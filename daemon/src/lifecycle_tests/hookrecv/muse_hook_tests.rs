@@ -80,3 +80,19 @@ async fn an_interrupt_with_the_turn_id_fails_the_turn_in_flight() {
 
     assert_eq!(status(&app, &turn).await, "failed");
 }
+
+#[tokio::test]
+async fn a_resumed_muse_session_is_verified_or_reported_as_a_mismatch() {
+    for (reported, outcome) in [("expected", "verified"), ("fresh", "mismatch")] {
+        let env = tt::env().await;
+        let app = env.app.clone();
+        let (bot_id, run, session) = muse_run(&app, &env.project_id).await;
+        let reported = if reported == "expected" { session.clone() } else { "01a265dc-0000-7000-8000-00000000f7e5".to_string() };
+        sqlx::query("UPDATE runs SET resume_session_id=?, native_session_id=NULL WHERE id=?").bind(&session).bind(&run).execute(&app.db).await.unwrap();
+        deliver(&app, &bot_id, fixture("session_start.json", &reported)).await;
+        let (got, requested): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT resume_outcome, resume_session_id FROM runs WHERE id=?").bind(&run).fetch_one(&app.db).await.unwrap();
+        assert_eq!(got.as_deref(), Some(outcome), "{reported}");
+        assert_eq!(requested, None);
+    }
+}

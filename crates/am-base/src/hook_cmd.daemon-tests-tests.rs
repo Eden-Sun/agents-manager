@@ -309,3 +309,73 @@
         assert!(!String::from_utf8_lossy(&output.stdout).contains("stdin-session"));
         std::fs::remove_dir_all(data).unwrap();
     }
+
+    #[test]
+    fn muse_stop_process_helper() {
+        let Some(dir) = std::env::var_os("MUSE_HOOK_TEST_DATA") else { return };
+        let port: u16 = std::env::var("MUSE_HOOK_TEST_PORT").unwrap().parse().unwrap();
+        run(HookArgs {
+            provider: "muse".into(), bot: "b-muse".into(), token: "fixture-only".into(),
+            port, data_dir: PathBuf::from(dir).to_string_lossy().into_owned(),
+            event: String::new(), payload_arg: None,
+        });
+    }
+
+    fn muse_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../crates/am-base/tests/fixtures/muse").join(name)
+    }
+
+    fn run_muse_hook(data: &std::path::Path, xdg_data: &std::path::Path, thread: &str, session: &str) -> Vec<serde_json::Value> {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{}::muse_stop_process_helper", module_path!().split_once("::").unwrap().1), "--nocapture"])
+            .env("MUSE_HOOK_TEST_DATA", data).env("MUSE_HOOK_TEST_PORT", port.to_string())
+            .env("XDG_DATA_HOME", xdg_data).env("MUSE_THREAD_ID", thread).env("MUSE_SESSION_ID", session)
+            .env_remove("AM_CHILD_OF")
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&std::fs::read(muse_fixture("stop.json")).unwrap()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "helper failed: {}", String::from_utf8_lossy(&output.stderr));
+        std::fs::read_to_string(data.join("bots/b-muse/hook-spool.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect()
+    }
+
+    fn muse_data_home(name: &str) -> (PathBuf, String) {
+        let stop: serde_json::Value = serde_json::from_slice(&std::fs::read(muse_fixture("stop.json")).unwrap()).unwrap();
+        let session = stop["session_id"].as_str().unwrap().to_string();
+        let xdg = fresh_data_dir(name);
+        let log_dir = xdg.join("muse/sessions/2026/12/11").join(&session);
+        std::fs::create_dir_all(&log_dir).unwrap();
+        std::fs::copy(muse_fixture("session.jsonl"), log_dir.join("session.jsonl")).unwrap();
+        (xdg, session)
+    }
+
+    #[test]
+    fn a_local_muse_stop_from_a_background_agent_thread_is_not_sent() {
+        let data = fresh_data_dir("muse-bg");
+        let (xdg, session) = muse_data_home("muse-bg-xdg");
+        assert!(run_muse_hook(&data, &xdg, "01a265dc-ffff-7000-8000-000000000000", &session).is_empty());
+        std::fs::remove_dir_all(data).unwrap();
+        std::fs::remove_dir_all(xdg).unwrap();
+    }
+
+    #[test]
+    fn a_local_muse_main_stop_is_spooled_with_the_prompt_read_from_the_session_log() {
+        let data = fresh_data_dir("muse-main");
+        let (xdg, session) = muse_data_home("muse-main-xdg");
+        let bodies = run_muse_hook(&data, &xdg, &session, &session);
+        assert_eq!(bodies.len(), 1);
+        let payload = &bodies[0]["payload"];
+        assert_eq!(payload["hook_event_name"], "Stop");
+        assert_eq!(payload["prompt_id"], payload["turn_id"]);
+        assert_eq!(payload["last_assistant_message"], "You chose Red.");
+        assert_eq!(payload["agm_user_text"], "Use your request_user_input tool to ask me: red or blue? Do nothing else.");
+        std::fs::remove_dir_all(data).unwrap();
+        std::fs::remove_dir_all(xdg).unwrap();
+    }

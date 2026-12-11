@@ -2270,7 +2270,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 return Ok(());
             }
             if let Some(r) = &run {
-                if provider == "claude" || provider == "agy" {
+                if matches!(provider.as_str(), "claude" | "agy" | "muse") {
                     consume_resume_session(app, &bot, r, session_id.as_deref()).await?;
                 }
                 if provider == "claude" && body.payload.get("source").and_then(Value::as_str) == Some("startup") {
