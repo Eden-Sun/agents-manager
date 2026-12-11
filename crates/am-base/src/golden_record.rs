@@ -732,7 +732,7 @@ fn mask_share_tokens(s: &str) -> std::borrow::Cow<'_, str> {
         let tail = &rest[head..];
         let run = tail.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_').count();
         if run > 0 && ((at_start && idx == 0) || run == SHARE_TOKEN_LEN) {
-            let hash = sha256_hex(tail[..run].as_bytes());
+            let hash = sha256_hex(&tail.as_bytes()[..run]);
             out.push_str(&format!("<sha256:{}>", sha256_hex(hash.as_bytes())));
         } else {
             out.push_str(&tail[..run]);
