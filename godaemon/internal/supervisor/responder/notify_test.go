@@ -442,3 +442,18 @@ func TestTheResponderGaveUpEventKeyKindAndPayloadSnapshot(t *testing.T) {
 		t.Fatalf("payload：%v", got)
 	}
 }
+
+func TestTheResponderNotifiesAndMarksOnlyItsOwnEvents(t *testing.T) {
+	e, p, _ := notifyEnv(t)
+	own := e.request(t, "approval:A1:requested")
+	patrol := e.request(t, "approval:A2:requested")
+	exec(t, e.ctx, e.s, "UPDATE supervisor_inbox SET role='patrol', claimed_by=NULL WHERE id=?", patrol)
+	e.idleRun(t)
+	e.notify(t)
+	if len(p.calls) != 1 || !strings.Contains(p.calls[0], "event_id="+own) || strings.Contains(p.calls[0], "event_id="+patrol) {
+		t.Fatalf("only the responder's own event is sent: %v", p.calls)
+	}
+	if n := scalar(t, e.ctx, e.s, "SELECT COUNT(*) FROM supervisor_inbox WHERE id=? AND state='pending' AND notify_turn_id IS NULL", patrol); n != 1 {
+		t.Fatal("the patrol's event stays pending and unbound")
+	}
+}
