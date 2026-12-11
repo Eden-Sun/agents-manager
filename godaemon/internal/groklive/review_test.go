@@ -43,6 +43,7 @@ func (l *lockFake) LockBot(_ context.Context, bot ports.BotID) (ports.BotLockGua
 }
 
 type readCall struct {
+	host          ports.HostID
 	session, pane string
 	source        ports.PaneReadSource
 	lines         uint32
@@ -56,8 +57,8 @@ type sessionHerdr struct {
 	calls   []readCall
 }
 
-func (h *sessionHerdr) PaneRead(_ context.Context, _ ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
-	h.calls = append(h.calls, readCall{session, pane, src, lines, h.lock.held})
+func (h *sessionHerdr) PaneRead(_ context.Context, fence ports.HostFence, session ports.SessionID, pane string, src ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
+	h.calls = append(h.calls, readCall{fence.HostID, session, pane, src, lines, h.lock.held})
 	return ports.HerdrPaneRead{Text: h.screens[session]}, nil
 }
 
@@ -75,7 +76,7 @@ func newSessFx(t *testing.T) *sessFx {
 	f.herdr = &sessionHerdr{lock: f.lock, screens: map[string]string{"sA": footer("Grok 4.7 (low)"), "sB": footer("Grok 4.8 (high)")}}
 	f.st = Store{DB: store, Locks: f.lock, Herdr: f.herdr,
 		PaneFor: func(_ context.Context, r db.Run) (Pane, bool) {
-			return Pane{Session: *r.HerdrSession}, r.HerdrSession != nil
+			return Pane{Fence: ports.HostFence{HostID: "h-" + r.ID}, Session: *r.HerdrSession}, r.HerdrSession != nil
 		},
 		Emit:     func(context.Context, string, map[string]any) {},
 		EmitStat: func(_ context.Context, id string) { f.status = append(f.status, id) }}
@@ -94,7 +95,7 @@ func (f *sessFx) runtime(t *testing.T, id string) string {
 func TestTwoRunsOnTheSamePaneIDReadThroughTheirOwnSessions(t *testing.T) {
 	f, ctx := newSessFx(t), context.Background()
 	SyncRuntime(ctx, f.st, "usr", "ru", "w1:p1", nil)
-	want := readCall{"sB", "w1:p1", ports.PaneReadVisible, 60, true}
+	want := readCall{"h-ru", "sB", "w1:p1", ports.PaneReadVisible, 60, true}
 	if len(f.herdr.calls) != 1 || f.herdr.calls[0] != want {
 		t.Fatalf("鎖內依 run 的 session 讀 visible 60 行：%+v", f.herdr.calls)
 	}
@@ -113,10 +114,21 @@ func TestTwoRunsOnTheSamePaneIDReadThroughTheirOwnSessions(t *testing.T) {
 	}
 }
 
-func TestReadVisibleOfAnUnknownRunReadsNothing(t *testing.T) {
-	f := newSessFx(t)
-	if _, ok := f.st.ReadVisible(context.Background(), "nope", "w1:p1", 60); ok || len(f.herdr.calls) != 0 {
-		t.Fatal("找不到 run 就不讀")
+func TestReadVisibleOfAnUnknownRunOrAnotherPaneReadsNothing(t *testing.T) {
+	f, ctx := newSessFx(t), context.Background()
+	for _, c := range []struct{ run, pane string }{{"nope", "w1:p1"}, {"ru", "w1:p2"}} {
+		if _, ok := f.st.ReadVisible(ctx, c.run, c.pane, 60); ok {
+			t.Fatalf("%s/%s 不讀", c.run, c.pane)
+		}
+	}
+	if err := f.st.DB.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET pane_id = NULL WHERE id = 'ru'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.st.ReadVisible(ctx, "ru", "", 60); ok || len(f.herdr.calls) != 0 {
+		t.Fatalf("沒有 pane 的 run 不讀：%+v", f.herdr.calls)
 	}
 }
 
