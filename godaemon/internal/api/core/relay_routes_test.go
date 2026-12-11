@@ -414,3 +414,68 @@ func TestARestrictedShareBotIsRefusedBeforeAnyPort(t *testing.T) {
 		t.Fatalf("a restricted bot reached a port: %v", g.log.calls)
 	}
 }
+
+func TestRelayAnnounceReadsTheToBotIDFieldNotTheRunID(t *testing.T) {
+	g := newRelayRig(t, ports.ModeReplay)
+	for _, c := range []struct {
+		form url.Values
+		code int
+		body string
+	}{
+		{url.Values{"bot_id": {"b1"}, "to_agent": {"w1-2"}, "to_bot_id": {"b1"}, "text": {"x"}}, 400, `{"error":"relay_recipient_mismatch"}`},
+		{url.Values{"bot_id": {"b1"}, "to_agent": {"w1-2"}, "to_run_id": {"b1"}, "text": {"x"}}, 200, `{}`},
+		{url.Values{"bot_id": {"b1"}, "to_agent": {"w1-2"}, "to_bot_id": {"b2"}, "to_run_id": {"r1"}, "text": {"x"}}, 200, `{}`},
+	} {
+		if code, body := g.post("/relay/announce", c.form, "tok-b1"); code != c.code || body != c.body {
+			t.Errorf("%v: got %d %s, want %d %s", c.form, code, body, c.code, c.body)
+		}
+	}
+}
+
+type modelSupport struct {
+	relaySupport
+	snap any
+}
+
+func (s modelSupport) CachedModels(_ context.Context, host, kind string, _ *string) (any, bool) {
+	s.log.add("models " + host + " " + kind)
+	return s.snap, true
+}
+
+func TestRelaySpawnBeginPassesTheModelFieldThrough(t *testing.T) {
+	g := newRelayRig(t, ports.ModeReplay)
+	g.deps.Support = modelSupport{relaySupport{marked{ports.ModeReplay}, g.log}, map[string]any{"models": []any{
+		map[string]any{"id": "gpt-7-sol"}, map[string]any{"id": "gpt-6-sol", "description": "Previous generation"}}}}
+	form := url.Values{"bot_id": {"b1"}, "purpose": {"agent"}, "kind": {"codex"}, "model": {" sol "}}
+	code, body := g.post("/relay/spawn/begin", form, "tok-b1")
+	if code != 200 || !strings.Contains(body, `"resolved_model":"gpt-7-sol"`) || g.log.since(0) != "fence local; models local codex" {
+		t.Fatalf("an alias resolves to the newest family member: %d %s %q", code, body, g.log.since(0))
+	}
+	g.deps.Gate.Release("b1", between(body, `"permit_id":"`, `"`))
+	form.Set("model", "gpt-6-sol")
+	code, body = g.post("/relay/spawn/begin", form, "tok-b1")
+	if code != 422 || !strings.Contains(body, `"reason":"previous_model_generation"`) || strings.Contains(body, "permit_id") {
+		t.Fatalf("a previous-generation model is refused: %d %s", code, body)
+	}
+	form.Del("model")
+	code, body = g.post("/relay/spawn/begin", form, "tok-b1")
+	if code != 200 || strings.Contains(body, "resolved_model") || strings.Count(g.log.since(0), "models") != 2 {
+		t.Fatalf("no model, no lookup: %d %s %q", code, body, g.log.since(0))
+	}
+}
+
+func TestRelayFormContentTypeIsTheFirstHeaderOnly(t *testing.T) {
+	g := newRelayRig(t, ports.ModeReplay)
+	second := func(ct string) http.Header {
+		h := tok("tok-b1")
+		h.Add("Content-Type", ct)
+		return h
+	}
+	before := g.up.hits
+	if w := formPost("/relay/pane", "text/plain", "bot_id=b1&pane_id=w1-8", second(formType)); w.Code != http.StatusTeapot || g.up.hits != before+1 {
+		t.Fatalf("axum reads only the first Content-Type, text/plain is a 415 in Rust: %d", w.Code)
+	}
+	if w := formPost("/relay/pane", formType, "bot_id=b1&pane_id=w1-8", second("text/plain")); w.Code != 200 || w.Body.String() != `{"pane_id":"w1-8","purpose":""}` {
+		t.Fatalf("a form first header is accepted whatever follows: %d %s", w.Code, w.Body.String())
+	}
+}

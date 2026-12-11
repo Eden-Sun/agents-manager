@@ -629,6 +629,8 @@ func TestAnnounceCarriesTheShimAckAndReplyToIntoTheRoleQueue(t *testing.T) {
 	}{
 		{ptr(" true "), ptr(" r-1 "), `1|r-1|herdr_shim`},
 		{ptr("1"), nil, `1||herdr_shim`},
+		{ptr(" 1 "), nil, `1||herdr_shim`},
+		{ptr("\t1\n"), nil, `1||herdr_shim`},
 		{ptr("yes"), nil, `0||herdr_shim`},
 		{nil, nil, `0||herdr_shim`},
 	} {
@@ -685,5 +687,61 @@ func TestRelayTargetFollowsTheSendersOwnHerdrSession(t *testing.T) {
 	f.exec("UPDATE runs SET herdr_session='' WHERE id=?", sr)
 	if r, _ := f.deps.relayTargetRun(f.ctx, "sender", "bot:target"); r != nil {
 		t.Fatalf("an empty sender session is used as-is, not replaced by the host default: %+v", r)
+	}
+}
+
+func TestAnEmptyHookTokenNeverMatchesAMissingTokenHeader(t *testing.T) {
+	f := newAnnounce(t)
+	f.flow()
+	f.exec("INSERT INTO bots (id,project_id,name,kind,identity,hook_token,created_at) VALUES ('blank','p','blank','claude','cc0','',?)", db.Now())
+	f.fakeRun("w2")
+	f.deps.Support = &fakeSupport{}
+	for _, h := range []http.Header{{}, {"X-Am-Bot-Token": {""}}} {
+		if r := f.deps.RelayAnnounce(f.ctx, h, RelayAnnounce{BotID: "blank", ToAgent: "bot:w2", Text: "x"}); r.Status != 401 || body(t, r) != `{"error":"unknown bot or bad token"}` {
+			t.Fatalf("announce %v: %d %s", h, r.Status, body(t, r))
+		}
+		if r := f.deps.RelayPane(f.ctx, h, RelayPane{BotID: "blank", PaneID: "p1"}); r.Status != 401 || body(t, r) != `{"error":"unknown bot or bad token"}` {
+			t.Fatalf("pane %v: %d %s", h, r.Status, body(t, r))
+		}
+	}
+}
+
+func TestAHostWithoutASessionLeavesTheTargetUnverified(t *testing.T) {
+	f := newAnnounce(t)
+	f.flow()
+	f.fakeRun("w2")
+	if r := f.send("tok-w1", RelayAnnounce{BotID: "w1", ToAgent: "bot:w2", Text: "x"}); r.Status != 200 || body(t, r) != `{}` {
+		t.Fatalf("with a session the target is found: %d %s", r.Status, body(t, r))
+	}
+	f.deps.Sessions = fakeSessions{m: map[string]string{}}
+	if r := f.send("tok-w1", RelayAnnounce{BotID: "w1", ToAgent: "bot:w2", Text: "x"}); r.Status != 403 || body(t, r) != `{"error":"relay_target_unverified","message":"無法確認目標 bot，請使用 bot ID"}` {
+		t.Fatalf("no session for the host: %d %s", r.Status, body(t, r))
+	}
+}
+
+type handoffWatch struct {
+	AnnounceWatch
+	notes *[]string
+}
+
+func (handoffWatch) Resolve(context.Context, string, string) (*db.Run, error) { return nil, nil }
+func (w handoffWatch) NoteHandoffDirect(_ context.Context, from, to string) {
+	*w.notes = append(*w.notes, from+"|"+to)
+}
+
+func TestAnUnresolvedAnnounceNotesTheHandoffDirect(t *testing.T) {
+	f := newAnnounce(t)
+	f.flow()
+	run := f.fakeRun("w2")
+	var notes []string
+	f.deps.Watch = handoffWatch{f.watch, &notes}
+	if r := f.send("tok-w1", RelayAnnounce{BotID: "w1", ToAgent: "bot:w2", DeliveryID: ptr("d-h"), Text: "handoff"}); r.Status != 200 || body(t, r) != `{}` {
+		t.Fatalf("%d %s", r.Status, body(t, r))
+	}
+	if len(notes) != 1 || notes[0] != "w1|"+run {
+		t.Fatalf("note_handoff_direct: %v", notes)
+	}
+	if r := f.send("tok-w1", RelayAnnounce{BotID: "w1", ToAgent: "bot:w2", DeliveryID: ptr("d-h2"), Text: "  "}); r.Status != 200 || len(notes) != 1 {
+		t.Fatalf("blank text skips resolve and the note: %d %v", r.Status, notes)
 	}
 }
