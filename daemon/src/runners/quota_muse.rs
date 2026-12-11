@@ -7,6 +7,43 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub const MUSE_POLL: Duration = Duration::from_secs(5 * 60);
+pub const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
+
+fn parks() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    static PARKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    PARKS.get_or_init(Default::default)
+}
+
+pub(crate) fn park_key(app: &App, host: &str) -> String {
+    format!("{}|{host}", app.data_dir.display())
+}
+
+pub(crate) fn park(key: &str) {
+    parks().lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), std::time::Instant::now() + RETRY_AFTER_FAILURE);
+}
+
+pub(crate) fn unpark(key: &str) {
+    parks().lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+}
+
+pub(crate) fn parked(key: &str) -> bool {
+    parks().lock().unwrap_or_else(|e| e.into_inner()).get(key).is_some_and(|until| std::time::Instant::now() < *until)
+}
+
+/// `None` = skipped this cycle (parked after a failure). `GET /api/quota?refresh=1` bypasses this.
+pub async fn refresh_muse_if_due(app: &Arc<App>, host: &str) -> Result<Option<bool>> {
+    let key = park_key(app, host);
+    if parked(&key) {
+        return Ok(None);
+    }
+    match refresh_muse(app, host).await {
+        Ok(v) => Ok(Some(v)),
+        Err(e) => {
+            park(&key);
+            Err(e)
+        }
+    }
+}
 
 async fn read_usage(app: &Arc<App>, host: &str, config_home: Option<&str>) -> Result<crate::quota::Quota> {
     let text = crate::runners::models::muse_cli(app, host, config_home, "usage --json").await?;
@@ -70,10 +107,11 @@ pub fn spawn_muse_poller(app: Arc<App>) {
                     for_each_host(pollable_hosts(&app).await, |host| {
                         let app = app.clone();
                         async move {
-                            match refresh_muse(&app, &host).await {
-                                Ok(true) => {}
-                                Ok(false) => tracing::debug!(host = %host, "muse not installed or disabled; muse quota stays null"),
-                                Err(e) => tracing::warn!(host = %host, error = %e, "muse quota refresh failed"),
+                            match refresh_muse_if_due(&app, &host).await {
+                                Ok(Some(true)) => {}
+                                Ok(Some(false)) => tracing::debug!(host = %host, "muse not installed or disabled; muse quota stays null"),
+                                Ok(None) => tracing::debug!(host = %host, "muse quota probe skipped (parked after a failure)"),
+                                Err(e) => tracing::warn!(host = %host, error = %e, retry_in_s = RETRY_AFTER_FAILURE.as_secs(), "muse quota refresh failed; parking this host"),
                             }
                         }
                     })
