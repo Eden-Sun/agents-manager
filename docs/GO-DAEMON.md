@@ -154,7 +154,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - core 只有一顆 `hookproc.Processor`（連同 `observed.Tracker`、`transcript.Env`），由 `c.lcObs.hooks`（`obsHooks.runtime()`）在第一次呼叫時建好並快取；入口是 `ProcessFor`、`ProcessLocked`、`ClaudeWorkingReport`。
 - 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀）：別的領域在自己的 wire 函式裡持鎖指派 `c.lcObs.peers.<欄位>`，型別見 `internal/lifecycle/observewire`。本領域不讀別的領域的 core 欄位，也不另建它們的實例。
 - 必要依賴（`obsRequired`：`queue`、`nudges`、`owed`、`keepWarm`、`cacheClock`、`loss`、`interrupts`、`background`、`alerts`、`messages`、`progress`、`rt.EventSink`、`rt.TurnClose`、`rt.PaneProbe`）缺任一項時 runtime 不建，三個入口都回 `errObsNotWired` 並列出缺項，不建半套。
-- 其餘走保守替身：沒有 host 權威就視為未連線；reconcile、撞單、codex notice 擷取、blocked reason 不做事；quota identities 一律未知；`quota.Store`、`agybusy.Tracker`、`agentrelay.Store` 在單一實例指派前由 observe 各建一顆暫用（每個 core 一顆，只寫 shadow DB；送達端看不到）。用到替身的項目列在 `lifecycleObserveWiring.Missing()`，負責單寫在 `obsFallbackNotes`。
+- 其餘走保守替身：沒有 host 權威就視為未連線；reconcile、撞單、codex notice 擷取、blocked reason 不做事；quota identities 一律未知；`quota.Store`、`agybusy.Tracker`、`agentrelay.Store` 在單一實例指派前由 observe 各建一顆暫用（每個 core 一顆，只寫 shadow DB；送達端看不到）。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。用到替身的項目列在 `lifecycleObserveWiring.Missing()`，負責單寫在 `obsFallbackNotes`。
 - 尚未接（等前面的單進 main）：`c.events.in` 的 `HookProcessor`／`StatusProcessor`／`Receipt` 等輸入（W8 #2526）、`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、#2540 的服務（`obsUnported2540` 七項目前回 `observewire.Unported`）、真 core 回放守門（錄製樣本在 #2504）。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
 

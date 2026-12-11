@@ -49,8 +49,8 @@ INSERT INTO runs (id, bot_id, state, agent_status, agent_status_since, pane_id, 
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('ra','ba','running','idle','pa','t','far');
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('rh','bh','running','idle','ph','t','local');
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, host) VALUES ('rk','kid','running','idle','pk','t','local');
-INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at)
-  VALUES ('t1','c','r','web','completed','ok','2020-01-01T00:00:00.000Z','2020-01-01T00:00:01.000Z');
+INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at, prompt_text)
+  VALUES ('t1','c','r','web','completed','ok','2020-01-01T00:00:00.000Z','2020-01-01T00:00:01.000Z','echo me');
 INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m1','c','t1','assistant','hi','hook','t');
 `
 
@@ -240,7 +240,7 @@ func (e *env) write(path, body string) {
 func (e *env) transcriptHost() transcript.Host {
 	return NewTranscriptHost(TranscriptDeps{
 		Clients: e.clients, Roots: e.roots, Homes: e.auth, Exec: portstest.NewFakeHostExecPort(portstest.NewCallLog()),
-		Probe: e.probe, Sink: e.sink, Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec, Echoes: e.unported,
+		Probe: e.probe, Sink: e.sink, Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec,
 		Child: e.unported, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.unported,
 	})
 }
@@ -592,8 +592,8 @@ func TestTranscriptHostEmitsTheStoredMessageAndTheTurn(t *testing.T) {
 	h.TurnUpdated(context.Background(), "t1")
 	eq(t, strings.Join(e.rec.messages, ","), "b:m1:hi", "messages")
 	eq(t, strings.Join(e.rec.turns, ","), "t1", "turns")
-	if _, err := h.EchoTexts(context.Background(), "t1"); !errors.Is(err, ErrUnported) {
-		t.Fatalf("echo texts = %v", err)
+	if got, err := h.EchoTexts(context.Background(), "t1"); err != nil || strings.Join(got, ",") != "echo me" {
+		t.Fatalf("echo texts = %q, %v", got, err)
 	}
 }
 

@@ -27,7 +27,7 @@ transcript.Host	AgyHome	lifecycle/agy_session.rs Site::of	observewire/transcript
 transcript.Host	ClaudeRoots	daemon/src/runners/claude_child_log.rs config_roots	observewire/transcript.go	TestTranscriptHostResolvesSitesHomesAndRoots	wired	
 transcript.Host	HerdrSession	daemon/src/runners/claude_child_log.rs herdr_session	observewire/transcript.go	TestHerdrSessionComesFromTheClaudeAgentBoundToThePane	wired	
 transcript.Host	PanePIDs	daemon/src/app_ports_p4obs.rs pids_in_pane	observewire/transcript.go	TestPanePIDsComeFromTheProcessDump	wired	ports.PaneProbe + memproc.PidsInPane
-transcript.Host	EchoTexts	lifecycle/poller.rs turn_echo_texts	observewire/transcript.go	TestTranscriptHostEmitsTheStoredMessageAndTheTurn	gap	Go 沒有 db::turn_user_messages_with_attachments／attach::delivered_texts；窄介面 TurnEchoes，預設回未支援
+transcript.Host	EchoTexts	lifecycle/poller.rs turn_echo_texts	observewire/transcript.go	TestTranscriptHostEmitsTheStoredMessageAndTheTurn	ported	直接呼叫 poller.TurnEchoTexts（#2539，main）
 transcript.Host	RecordRuntime	lifecycle/claude_child_log.rs record_runtime	observewire/transcript.go	TestRecordRuntimeWritesTheModelTheTranscriptShows	partial	child bot 需 child_runtime::follow（Go 未移植）：未跟上就不寫，與 Rust follow 失敗同路徑
 transcript.Host	RecordStatus	lifecycle/agy_session.rs record_status	observewire/transcript.go	TestRecordStatusEstimatesTheAgyContextFromTheTranscript,TestLastAssistantAtIsTheNewestAssistantRowWithATimestamp	partial	視窗大小要 [agy] context_window_tokens（ConfigReader 沒有）：暫用 Rust 預設 1048576
 hookproc.Host	LocalTranscriptAllowed/TranscriptAllowed	daemon/src/app_ports_p5.rs transcript_allowed／local_transcript_allowed	observewire/hook.go	TestTranscriptAllowedOnlyUnderTheBotsOwnRoots	wired	
