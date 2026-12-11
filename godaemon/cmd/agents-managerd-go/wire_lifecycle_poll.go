@@ -485,7 +485,7 @@ func (s pollScreens) ReadStyled(ctx context.Context, pane string) (live.Snapshot
 	if err != nil {
 		return live.Snapshot{}, err
 	}
-	if r.PaneID != pane || r.Source != string(ports.PaneReadVisible) {
+	if r.PaneID != pane || r.Source != string(ports.PaneReadVisible) || r.Truncated {
 		return live.Snapshot{}, ports.NewPortError(ports.PortConflict, "styled snapshot is truncated or for another pane or source")
 	}
 	return live.Snapshot{Text: r.Text, Format: r.Format}, nil

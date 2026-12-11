@@ -223,6 +223,7 @@ func TestRelayScreensRejectTruncatedOrForeignSnapshots(t *testing.T) {
 		t.Fatalf("screens for = %v %q", ok, pane)
 	}
 	e.herdr.ansi = []ports.HerdrPaneRead{
+		{Text: "a", PaneID: "w1:p1", Source: "visible", Truncated: true},
 		{Text: "b", PaneID: "w1:p9", Source: "visible"},
 		{Text: "c", PaneID: "w1:p1", Source: "recent"},
 		{Text: "d", PaneID: "w1:p1", Source: "visible", Format: "ansi"},
