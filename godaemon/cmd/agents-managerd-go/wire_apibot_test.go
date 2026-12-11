@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -345,9 +346,24 @@ func TestAPIBotPeersAreBoundToTheLifecycleRunDomain(t *testing.T) {
 		t.Fatal("peers.AgentMD is unwired")
 	}
 	project := db.Project{ID: "p-w1a", Host: "local", Path: t.TempDir()}
-	want := c.lcRun.run.Setup.LoadAgentMD(ctx, project, nil).Text
-	if md, err := c.apibot.env.AgentMD(ctx, project); err != nil || md == "" || md != want {
-		t.Fatalf("agent md = %q, %v; want lifecycle setup's %q", md, err, want)
+	if md, err := c.apibot.env.AgentMD(ctx, project); !errors.Is(err, &ports.PortError{Kind: ports.PortUnavailable}) || md != "" {
+		t.Fatalf("ConfigReader 未接時 agent md 要回 PortUnavailable，got %q, %v", md, err)
+	}
+	dir := t.TempDir()
+	global, proj := filepath.Join(dir, "global.md"), filepath.Join(dir, "proj.md")
+	if err := os.WriteFile(global, []byte("GLOBAL RULES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(proj, []byte("PROJECT RULES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.rt.ConfigReader = portstest.NewFakeConfigReader(ports.ConfigSnapshot{Agents: ports.AgentsConfig{
+		InstructionsFile: global, UserTimeZone: "Asia/Tokyo", Projects: map[string][]string{"p-w1a": {proj}},
+	}})
+	md, err := c.apibot.env.AgentMD(ctx, project)
+	g, p := strings.Index(md, "GLOBAL RULES"), strings.Index(md, "PROJECT RULES")
+	if err != nil || !strings.Contains(md, "Asia/Tokyo") || g < 0 || p < 0 || g > p {
+		t.Fatalf("agent md 要依序帶全域與專案文件：%q, %v", md, err)
 	}
 	if c.lcRun.peers.StopAPIBots == nil || c.lcRun.peers.StopAPIBots() != stop.APIBots(c.apibot.stop) {
 		t.Fatal("lifecycle stop must reach the apibot runtime through peers.StopAPIBots")

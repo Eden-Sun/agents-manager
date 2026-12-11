@@ -15,6 +15,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -99,17 +100,17 @@ func TestLoadAgentMDOrdersGlobalThenProjectAndSkipsTheRepoAgentsMD(t *testing.T)
 	write(t, filepath.Join(repo, "AGENTS.md"), "AGENTS", 0o644)
 	write(t, filepath.Join(repo, "extra.md"), "EXTRA", 0o644)
 	h.cfg.SetSnapshot(ports.ConfigSnapshot{Agents: ports.AgentsConfig{InstructionsFile: "~/g.md", Projects: map[string][]string{"proj": {repo + "/AGENTS.md", repo + "/extra.md"}}}})
-	md := h.LoadAgentMD(t.Context(), localProject(), nil)
+	md := mustLoadMD(t, h, localProject(), nil)
 	if !strings.HasPrefix(md.Text, "## 使用者時區\n") || !(strings.Index(md.Text, "GLOBAL") < strings.Index(md.Text, "AGENTS\n")) {
 		t.Fatal(md.Text)
 	}
-	skipped := h.LoadAgentMD(t.Context(), localProject(), &repo)
+	skipped := mustLoadMD(t, h, localProject(), &repo)
 	if strings.Contains(skipped.Text, "AGENTS\n") || !strings.Contains(skipped.Text, "EXTRA") {
 		t.Fatal(skipped.Text)
 	}
 	unknown := localProject()
 	unknown.Host = "gone"
-	got := h.LoadAgentMD(t.Context(), unknown, nil)
+	got := mustLoadMD(t, h, unknown, nil)
 	if len(got.Unreadable) != 2 || got.CLIDocsDisabled() {
 		t.Fatalf("%+v", got)
 	}
@@ -386,5 +387,29 @@ func TestProfileScriptsPreserveExactBytes(t *testing.T) {
 		if strings.Contains(e.Name(), ".tmp-") {
 			t.Error(e.Name())
 		}
+	}
+}
+
+func mustLoadMD(t *testing.T, h *harness, project db.Project, skip *string) AgentMD {
+	t.Helper()
+	md, err := h.LoadAgentMD(t.Context(), project, skip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return md
+}
+
+func TestLoadAgentMDRefusesWithoutTheAgentsConfig(t *testing.T) {
+	h := newHarness(t, "")
+	write(t, filepath.Join(h.home, "g.md"), "GLOBAL", 0o644)
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{Agents: ports.AgentsConfig{InstructionsFile: "~/g.md"}})
+	h.cfg.SetError(ports.NewPortError(ports.PortFailed, "config.toml 壞了"))
+	if md, err := h.LoadAgentMD(t.Context(), localProject(), nil); !errors.Is(err, &ports.PortError{Kind: ports.PortFailed}) || md.Text != "" {
+		t.Fatalf("AgentsFresh 失敗要原樣回錯、不回預設時區：%q %v", md.Text, err)
+	}
+	d := h.Deps
+	d.Config = nil
+	if md, err := d.LoadAgentMD(t.Context(), localProject(), nil); !errors.Is(err, &ports.PortError{Kind: ports.PortUnavailable}) || md.Text != "" {
+		t.Fatalf("沒接 ConfigReader 要回 PortUnavailable：%q %v", md.Text, err)
 	}
 }

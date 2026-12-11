@@ -36,6 +36,7 @@ type fakeHerdr struct {
 	failNext   map[string]error
 	alwaysFail map[string]error
 	onWait     func()
+	onCall     func(method string)
 	stubborn   bool
 }
 
@@ -48,6 +49,9 @@ func (h *fakeHerdr) id(prefix string) string {
 
 func (h *fakeHerdr) record(method string, params map[string]any) error {
 	h.calls = append(h.calls, herdrCall{method, params})
+	if h.onCall != nil {
+		h.onCall(method)
+	}
 	if err, ok := h.failNext[method]; ok {
 		delete(h.failNext, method)
 		return err
@@ -279,9 +283,11 @@ type startWorld struct {
 func (w *world) Fence(_ context.Context, host string) (*ports.HostFence, error) {
 	return &ports.HostFence{HostID: host, Generation: 1}, nil
 }
-func (w *world) IsCurrent(context.Context, ports.HostFence) (bool, error) { return true, nil }
-func (w *world) Home(context.Context, ports.HostFence) (string, error)    { return "/home/u", nil }
-func (w *world) TargetEpoch(context.Context, string) *int64               { return nil }
+func (w *world) IsCurrent(_ context.Context, f ports.HostFence) (bool, error) {
+	return w.rw.hostGen == 0 || f.Generation == w.rw.hostGen, nil
+}
+func (w *world) Home(context.Context, ports.HostFence) (string, error) { return "/home/u", nil }
+func (w *world) TargetEpoch(context.Context, string) *int64            { return nil }
 func (w *world) RunIfCurrent(_ context.Context, _ ports.HostFence, fn func() error) (bool, error) {
 	return true, fn()
 }

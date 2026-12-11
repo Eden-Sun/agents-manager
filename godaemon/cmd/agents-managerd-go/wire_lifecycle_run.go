@@ -29,8 +29,6 @@ var runGaps = map[string]string{
 	"hostauth":            "W6 #2525：hostauth.Manager 進 core 後指派 c.lcRun.auth.set",
 	"peers.Messages":      "W1D #2529：messages.Service",
 	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
-	"peers.Queue":         "W1B #2519：queue.Service（flush、revoke、MarkRunExited）",
-	"peers.Prompt":        "W1B #2519：prompt.Orchestrator／Prompts／Nudger",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
 	"peers.Trash":         "地基缺口：Rust bot_trash（move_in／gc_once）尚無 Go 實作",
 	"peers.StartLauncher": "地基缺口：Rust start 的 Launcher（pane_env、cage、persona）、fork_from、child_reconcile_safety 尚無 Go 編排",
@@ -38,7 +36,6 @@ var runGaps = map[string]string{
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
 	"attach-sweep":        "地基缺口：Rust attach::spawn_sweep／reconcile_orphans 尚無 Go 實作，迴圈與步驟 170 不登記",
 	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
-	"events inputs":       "W8 #2526：events.in 尚未進 main；ChildAlerts／Exits／DefaultConnected／SyncDefault 由 runChildAlerts／runExits／run.SetDefaultConnected／run.SyncDefault 提供，W8 合入後指派",
 }
 
 type runAuthority struct {
@@ -81,6 +78,10 @@ func wireLifecycleRun(c *core) error {
 		run: run, start: run.Start, stop: run.Stop, purger: run.Purger,
 		counts: base.Counts, alerts: run.AlertState, peers: peers, auth: auth,
 	}
+	c.events.in.ChildAlerts = runChildAlerts{c}
+	c.events.in.Exits = runExits{c}
+	c.events.in.DefaultConnected = run.SetDefaultConnected
+	c.events.in.SyncDefault = run.SyncDefault
 	for _, l := range run.Loops() {
 		if _, gap := runGaps[l.Name]; gap {
 			continue

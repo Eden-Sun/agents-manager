@@ -16,7 +16,7 @@ import (
 
 const LocalHost = "local"
 
-var ErrNotWired = errors.New("runwire：這個相依還沒接線")
+var ErrNotWired error = ports.NewPortError(ports.PortUnavailable, "runwire：這個相依還沒接線")
 
 type Base struct {
 	RT           *ports.RuntimeSet

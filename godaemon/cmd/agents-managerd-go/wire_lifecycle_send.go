@@ -5,6 +5,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -28,6 +29,18 @@ func wireLifecycleSend(c *core) error {
 	c.lcSend.send, c.lcSend.late = w, w.Late
 	if c.lcSend.keepWarm == nil {
 		c.lcSend.keepWarm = w.KeepWarm
+	}
+	if p := c.lcRun.peers; p != nil {
+		p.Queue = func() *queue.Service { return c.lcSend.send.Queue }
+		p.Prompt = func() *prompt.Orchestrator { return c.lcSend.send.Orchestrator }
+		p.Prompts = func() *prompt.Prompts { return c.lcSend.send.Prompts }
+		p.Nudger = func() *prompt.Nudger { return c.lcSend.send.Nudger }
+	}
+	if c.lcRun.stop != nil {
+		c.lcSend.peers.Stop = c.lcRun.stop
+	}
+	if c.lcRun.start != nil {
+		c.lcSend.peers.StartBot = c.lcRun.start.StartBot
 	}
 	for _, s := range w.RecoverSteps() {
 		if s.Order == sendwire.RearmQueueOrder {

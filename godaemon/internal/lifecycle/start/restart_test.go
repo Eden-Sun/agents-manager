@@ -336,3 +336,20 @@ type reconcileRestartLifecycle interface {
 }
 
 var _ reconcileRestartLifecycle = (*Service)(nil)
+
+func TestARestartWhoseHostIsReplacedDuringTheStopDoesNotStartAgain(t *testing.T) {
+	e := newEnv(t, "")
+	bot, run := e.botWithRun("user", "claude", "idle")
+	e.rw.hostGen = 1
+	e.rw.beforeStop = func() { e.rw.hostGen = 2 }
+	_, err := e.svc.RestartBot(context.Background(), bot.ID, ports.StartOpts{}, &ports.HostFence{HostID: "local", Generation: 1})
+	if lcBody(err)["reason"] != "host_superseded" {
+		t.Fatal(err)
+	}
+	if e.runState(run) != "stopped" || e.activeRun(bot.ID) != nil {
+		t.Fatal(e.runState(run), e.activeRun(bot.ID))
+	}
+	if slices.Contains(e.sw.herdr.methods(), "agent.start") || slices.Contains(e.sw.herdr.methods(), "pane.split") {
+		t.Fatal(e.sw.herdr.methods())
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -253,7 +254,7 @@ func (r *Run) OnChildBlocked(ctx context.Context, run db.Run) {
 }
 
 func (r *Run) MarkRunExited(ctx context.Context, runID, reason string) bool {
-	return !r.Base.markRunExited(ctx, runID, reason)
+	return r.Base.markRunExited(ctx, runID, reason) == queue.ExitNotRecorded
 }
 
 func (r *Run) SyncDefault(ctx context.Context) error {
