@@ -210,6 +210,9 @@ async fn a_muse_start_carries_its_flags_and_points_the_pane_at_the_staged_person
         assert!(args.windows(2).any(|w| w == pair), "{pair:?} in {args:?}");
     }
     assert!(args.contains(&"--trust-workspace".to_string()) && args.contains(&"--disable-sandbox".to_string()) && !args.contains(&"--yolo".to_string()), "{args:?}");
+    for field in ["context", "quota", "session_id"] {
+        assert!(args.windows(2).any(|w| w == ["-c".to_string(), format!("tui.hud.{field}=true")]), "狀態列的 {field} 欄要打開：{args:?}");
+    }
     assert!(!args.iter().any(|a| a.contains("MUSE-PERSONA-TAG")), "{args:?}");
     let file = e.app.data_dir.join("bots").join(&bot.id).join("persona.md");
     let full = std::fs::read_to_string(&file).expect("the full persona is staged beside the bot");
