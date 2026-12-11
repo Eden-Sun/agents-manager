@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -65,4 +66,19 @@ func TestLineAndParagraphSeparatorsAreWrittenRawLikeSerdeJSON(t *testing.T) {
 	f.err = bad("x y")
 	wantBytes(t, "POST withdraw (#2502 error)", send(http.MethodPost, "/api/turns/t1/withdraw", "", userHeaders()), http.StatusBadRequest,
 		"{\"error\":\"bad_request\",\"message\":\"x y\"}")
+}
+
+func TestAbortFieldsFollowRustsSortedJSONOrder(t *testing.T) {
+	routedEnv(t)
+	cur := *runtime.Load()
+	f := &fakes{}
+	cur.Stop = f
+	runtime.Store(&cur)
+	f.abort = stop.AbortResult{Aborted: []ports.TurnID{"t1"}, KeysSent: true}
+	wantBytes(t, "abort key_error null", send(http.MethodPost, "/api/bots/b1/abort", "", userHeaders()), http.StatusOK,
+		`{"aborted":["t1"],"key_error":null,"keys_sent":true}`)
+	msg := "pane gone\u2028x"
+	f.abort = stop.AbortResult{KeyError: &msg}
+	wantBytes(t, "abort key_error set", send(http.MethodPost, "/api/bots/b1/abort", "", userHeaders()), http.StatusOK,
+		"{\"aborted\":[],\"key_error\":\"pane gone\u2028x\",\"keys_sent\":false}")
 }
