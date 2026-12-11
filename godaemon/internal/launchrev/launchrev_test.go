@@ -3,6 +3,7 @@ package launchrev
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"strings"
@@ -211,3 +212,69 @@ func TestANullEnvHashesLikeAnEmptyOne(t *testing.T) {
 		t.Fatal("a null env must hash like an empty map, as Rust's unwrap_or_default does")
 	}
 }
+
+func TestAnEnvThatFailsHalfwayHashesLikeAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	if Of(db.Bot{ArgsJSON: "[]", EnvJSON: `{"A":"x","Z":1}`}) != Of(db.Bot{ArgsJSON: "[]", EnvJSON: "{}"}) {
+		t.Fatal("an env that does not decode as a whole is dropped whole, as Rust's unwrap_or_default does")
+	}
+}
+
+type nextFailsDriver struct{ err error }
+
+func (d nextFailsDriver) Open(string) (driver.Conn, error) { return nextFailsConn(d), nil }
+
+type nextFailsConn struct{ err error }
+
+func (c nextFailsConn) Prepare(string) (driver.Stmt, error) { return nextFailsStmt(c), nil }
+func (nextFailsConn) Close() error                          { return nil }
+func (nextFailsConn) Begin() (driver.Tx, error)             { return nil, errors.New("no tx") }
+
+type nextFailsStmt struct{ err error }
+
+func (nextFailsStmt) Close() error                               { return nil }
+func (nextFailsStmt) NumInput() int                              { return -1 }
+func (nextFailsStmt) Exec([]driver.Value) (driver.Result, error) { return nil, errors.New("no exec") }
+func (s nextFailsStmt) Query([]driver.Value) (driver.Rows, error) {
+	return nextFailsRows(s), nil
+}
+
+type nextFailsRows struct{ err error }
+
+func (nextFailsRows) Columns() []string           { return []string{"exists"} }
+func (nextFailsRows) Close() error                { return nil }
+func (r nextFailsRows) Next([]driver.Value) error { return r.err }
+
+type splitConn struct {
+	db.CoreConn
+	query *sql.DB
+}
+
+func (s splitConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return s.query.QueryContext(ctx, query, args...)
+}
+
+func TestARowIterationErrorIsReturnedAsIs(t *testing.T) {
+	t.Parallel()
+	store, _ := testdb.ShadowStore(t, `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b','p','rev','claude','h1','t');
+INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r','b','running','idle','t');`)
+	boom := errors.New("cursor broke")
+	broken := sql.OpenDB(connector{nextFailsDriver{boom}})
+	defer broken.Close()
+	var stamped bool
+	var got error
+	_ = store.Write(testCtx, func(q db.CoreConn) error {
+		stamped, got = StampLiveRevision(testCtx, splitConn{CoreConn: q, query: broken}, "r")
+		return nil
+	})
+	if stamped || !errors.Is(got, boom) {
+		t.Fatalf("a failing cursor must surface its own error and no stamp: stamped=%v err=%v", stamped, got)
+	}
+}
+
+type connector struct{ d driver.Driver }
+
+func (c connector) Connect(context.Context) (driver.Conn, error) { return c.d.Open("") }
+func (c connector) Driver() driver.Driver                        { return c.d }

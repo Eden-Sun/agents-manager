@@ -101,10 +101,10 @@ func (h deliveryHost) CodexHome(ctx context.Context, bot db.Bot) (string, bool) 
 	return home(ctx, bot)
 }
 
-type deadPanes struct{}
+type deadPanes struct{ w *Wiring }
 
-func (deadPanes) PaneTargetStale(ctx context.Context, p delivery.Pane, run db.Run) bool {
-	c, err := asClient(p)
+func (d deadPanes) PaneTargetStale(ctx context.Context, p delivery.Pane, run db.Run) bool {
+	c, err := d.w.own(p)
 	return err != nil || c.targetStale(ctx, run)
 }
 
@@ -164,7 +164,7 @@ func (m paneMarker) SetPaneTyped(ctx context.Context, run ports.RunID) error {
 type promptGuard struct{ w *Wiring }
 
 func (g promptGuard) FinalAgentPromptGuard(ctx context.Context, p delivery.Typist, run db.Run, bot db.Bot, target string) (string, bool) {
-	c, err := asClient(p)
+	c, err := g.w.own(p)
 	if err != nil {
 		return "host_changed", true
 	}

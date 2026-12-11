@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"reflect"
 	"sync"
 	"time"
 
@@ -53,7 +54,7 @@ type Service struct {
 }
 
 func New(d Deps) (*Service, error) {
-	if d.Store == nil || d.Clock == nil || d.Tasks == nil || d.Status == nil {
+	if missing(d.Store, d.Clock, d.Tasks, d.Status) {
 		return nil, ErrMissingDeps
 	}
 	return &Service{d: d, memory: map[string]prompt.RuntimeDebt{}, workers: map[string]struct{}{}}, nil
@@ -257,3 +258,16 @@ func (s *Service) Recover(ctx context.Context) error {
 }
 
 var _ prompt.LiveDebt = (*Service)(nil)
+
+func missing(vs ...any) bool {
+	for _, v := range vs {
+		if v == nil {
+			return true
+		}
+		r := reflect.ValueOf(v)
+		if k := r.Kind(); (k == reflect.Pointer || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Interface || k == reflect.Slice) && r.IsNil() {
+			return true
+		}
+	}
+	return false
+}

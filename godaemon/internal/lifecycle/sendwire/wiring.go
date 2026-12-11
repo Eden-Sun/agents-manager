@@ -115,7 +115,7 @@ func Build(env Env) (*Wiring, error) {
 		w.Late = lateproof.New(lateproof.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Host: lateHost{w}})
 	}
 	w.Delivery = delivery.Services{
-		Clock: rt.Clock, Files: rt.LocalFS, Host: deliveryHost{w}, DeadPanes: deadPanes{}, AgyScreen: agyScreen{w},
+		Clock: rt.Clock, Files: rt.LocalFS, Host: deliveryHost{w}, DeadPanes: deadPanes{w}, AgyScreen: agyScreen{w},
 		AgyInsert: w.AgyInsert, Resume: deliveryResume{w}, CwdPrompt: cwdPrompt{w}, Notices: codexNotices{w},
 		Marker: paneMarker{w}, Guard: promptGuard{w}, AgyState: w.AgyInsert, Late: lateBridge{w}, History: codexHistory{w},
 		Store: env.Store,
@@ -201,7 +201,7 @@ func Build(env Env) (*Wiring, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if w.DraftSubmit, err = prompt.NewDraftSubmitter(w.Orchestrator, prompt.DraftSubmitDeps{Draft: w.Draft, Panes: draftPanes{}, Memo: lazyMemo{w}}); err != nil {
+	if w.DraftSubmit, err = prompt.NewDraftSubmitter(w.Orchestrator, prompt.DraftSubmitDeps{Draft: w.Draft, Panes: draftPanes{w}, Memo: lazyMemo{w}}); err != nil {
 		return nil, err
 	}
 	return w, nil

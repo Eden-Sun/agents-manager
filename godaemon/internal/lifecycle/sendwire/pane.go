@@ -314,10 +314,10 @@ func (w *Wiring) clientWithFence(ctx context.Context, run db.Run, fence ports.Ho
 	return &paneClient{w: w, fence: fence, session: session}, nil
 }
 
-func asClient(c any) (*paneClient, error) {
+func (w *Wiring) own(c any) (*paneClient, error) {
 	p, ok := c.(*paneClient)
-	if !ok || p == nil {
-		return nil, upstream("run client was not built by the send wiring")
+	if !ok || p == nil || p.w != w {
+		return nil, upstream("run client was not built by this send wiring")
 	}
 	return p, nil
 }

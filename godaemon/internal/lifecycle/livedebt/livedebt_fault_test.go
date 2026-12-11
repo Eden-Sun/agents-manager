@@ -3,6 +3,7 @@ package livedebt
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
 const (
@@ -89,10 +92,13 @@ func TestNewRefusesEachMissingDep(t *testing.T) {
 	e := newEnv(t, "")
 	full := Deps{Store: e.store, Clock: apibotcore.NewLiveClock(), Tasks: e.tasks, Status: e.status}
 	for name, cut := range map[string]func(*Deps){
-		"store":  func(d *Deps) { d.Store = nil },
-		"clock":  func(d *Deps) { d.Clock = nil },
-		"tasks":  func(d *Deps) { d.Tasks = nil },
-		"status": func(d *Deps) { d.Status = nil },
+		"store":            func(d *Deps) { d.Store = nil },
+		"clock":            func(d *Deps) { d.Clock = nil },
+		"tasks":            func(d *Deps) { d.Tasks = nil },
+		"status":           func(d *Deps) { d.Status = nil },
+		"typed nil store":  func(d *Deps) { d.Store = (*db.CoreStore)(nil) },
+		"typed nil status": func(d *Deps) { d.Status = (*status)(nil) },
+		"typed nil tasks":  func(d *Deps) { d.Tasks = (*portstest.FakeBgTasks)(nil) },
 	} {
 		d := full
 		cut(&d)
@@ -236,25 +242,39 @@ func TestPendingCoversAHeldDebtWithoutAWorker(t *testing.T) {
 	}
 }
 
-func TestRetriesBackOffFromTheFastFirstDelay(t *testing.T) {
-	t.Parallel()
+func backoff(t *testing.T, fast bool, n int) []time.Duration {
+	t.Helper()
 	e := newEnv(t, failCommit)
 	if err := e.s.store(testCtx, debt("r", "base", "next")); err != nil {
 		t.Fatal(err)
 	}
-	clock := &sleeps{Clock: apibotcore.NewLiveClock(), limit: 4}
-	e.withClock(t, clock)
-	e.s.scheduleRetry(testCtx, "r")
-	e.tasks.Wait()
-	want := []time.Duration{fastRetry, 2 * fastRetry, 4 * fastRetry, 8 * fastRetry}
-	got := clock.taken()
-	if len(got) != len(want) {
-		t.Fatalf("sleeps %v", got)
+	clock := &sleeps{Clock: apibotcore.NewLiveClock(), limit: n}
+	tasks := &countingTasks{BgTasks: e.tasks}
+	s, err := New(Deps{Store: e.store, Clock: clock, Tasks: tasks, Status: e.status, Fast: fast})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("sleeps %v, want %v", got, want)
-		}
+	s.scheduleRetry(testCtx, "r")
+	e.tasks.Wait()
+	return clock.taken()
+}
+
+func TestRetriesBackOffFromTheFastFirstDelay(t *testing.T) {
+	t.Parallel()
+	ms := time.Millisecond
+	got := backoff(t, true, 4)
+	if want := []time.Duration{10 * ms, 20 * ms, 40 * ms, 80 * ms}; !slices.Equal(got, want) {
+		t.Fatalf("sleeps %v, want %v", got, want)
+	}
+}
+
+func TestRetriesStartAtAQuarterSecondAndCapAtThirtySeconds(t *testing.T) {
+	t.Parallel()
+	got := backoff(t, false, 10)
+	want := []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second,
+		8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second, 30 * time.Second}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sleeps %v, want %v", got, want)
 	}
 }
 
@@ -307,5 +327,18 @@ func TestAStampFailureAfterACommitIsAnError(t *testing.T) {
 	}
 	if got := e.text(t, runState); got != "claude-opus-5-5|base|next" {
 		t.Fatalf("the snapshot is committed and live_rev waits for the stamp: %s", got)
+	}
+}
+
+func TestARunDeletedRightAfterItsStampIsNotReported(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "UPDATE runs SET live_rev='fresh' WHERE id='r';"+
+		"CREATE TRIGGER vanish AFTER UPDATE OF launch_rev ON runs BEGIN DELETE FROM runs WHERE id = NEW.id; END;")
+	done, err := e.s.Retry(testCtx, "r")
+	if err != nil || !done {
+		t.Fatalf("done=%v err=%v", done, err)
+	}
+	if e.status.count() != 0 {
+		t.Fatal("a run that is gone has no bot to report")
 	}
 }

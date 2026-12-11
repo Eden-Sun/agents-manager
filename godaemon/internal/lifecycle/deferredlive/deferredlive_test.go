@@ -150,7 +150,7 @@ func TestASingleFieldKindKeepsItsRuleWhileAnApplyIsInFlight(t *testing.T) {
 	if !s.Defer(id, []string{"model"}, "base", "t1", true) {
 		t.Fatal("first")
 	}
-	queued, ok := s.takeForApply(id)
+	queued, gen, ok := s.takeForApply(id)
 	if !ok {
 		t.Fatal("take for apply")
 	}
@@ -160,7 +160,7 @@ func TestASingleFieldKindKeepsItsRuleWhileAnApplyIsInFlight(t *testing.T) {
 	if !s.Defer(id, []string{"model"}, "base", "t3", true) {
 		t.Fatal("same-field updates still defer")
 	}
-	s.requeue(id, queued)
+	s.requeue(id, gen, queued)
 	got, _ := s.take(id)
 	if !reflect.DeepEqual(got.Fields, []string{"model"}) || got.BaselineRev != "base" || got.TargetRev != "t3" || !got.SingleField {
 		t.Fatalf("%+v", got)
@@ -174,11 +174,11 @@ func TestABusyRequeueKeepsTheNewerTargetAndTheOlderBaseline(t *testing.T) {
 	if !s.Defer(id, []string{"fast"}, "b1", "t1", false) {
 		t.Fatal("first")
 	}
-	queued, _ := s.takeForApply(id)
+	queued, gen, _ := s.takeForApply(id)
 	if !s.Defer(id, []string{"effort"}, "b2", "t2", false) {
 		t.Fatal("second")
 	}
-	s.requeue(id, queued)
+	s.requeue(id, gen, queued)
 	got, _ := s.take(id)
 	if got.TargetRev != "t2" || got.BaselineRev != "b1" {
 		t.Fatalf("%+v", got)
@@ -195,8 +195,8 @@ func TestABusyRequeueWithoutANewerPatchRestoresItAsIs(t *testing.T) {
 	if !s.Defer(id, []string{"model", "fast"}, "b1", "t1", false) {
 		t.Fatal("first")
 	}
-	queued, _ := s.takeForApply(id)
-	s.requeue(id, queued)
+	queued, gen, _ := s.takeForApply(id)
+	s.requeue(id, gen, queued)
 	got, ok := s.take(id)
 	if !ok || !reflect.DeepEqual(got, queued) {
 		t.Fatalf("%+v", got)
