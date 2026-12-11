@@ -25,7 +25,8 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 	}
 	var edits []edit
 	var appended []string
-	var headers []int
+	var heads []*table
+	var headEdits, subs []edit
 	if err := mergeTable(od, nd, od.tables[0], nd.tables[0], "", owned, &edits); err != nil {
 		return "", err
 	}
@@ -46,11 +47,15 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 				if !strings.HasSuffix(text, "\n") {
 					text += "\n"
 				}
-				headers = append(headers, len(edits))
-				edits = append(edits, edit{child.prefixStart, child.prefixStart, text})
+				heads = append(heads, nt)
+				headEdits = append(headEdits, edit{child.prefixStart, child.prefixStart, text})
 				continue
 			}
-			appended = append(appended, text)
+			if at, ok := od.subtreeEnd(nt.keys); ok {
+				subs = append(subs, edit{at, at, insertionFor(od.src, at, nd.block(nt))})
+				continue
+			}
+			appended = append(appended, nd.src[nt.prefixStart:nt.headerStart]+text)
 			continue
 		}
 		if err := mergeElement(od, nd, ot, nt, nt.name, owned, &edits); err != nil {
@@ -70,13 +75,18 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 			return "", err
 		}
 	}
-	for _, i := range headers {
+	edits = append(edits, subs...)
+	first := len(edits)
+	for _, k := range byDepth(heads) {
+		edits = append(edits, headEdits[k])
+	}
+	for i := first; i < len(edits); i++ {
 		if rendersBefore(old, edits, i) {
 			edits[i].text = "\n" + edits[i].text
 		}
 	}
 	if len(appended) > 0 {
-		edits = append(edits, appendTables(old, len(od.tables) > 1, appended, edits))
+		edits = append(edits, appendTables(old, appended, edits))
 	}
 	return apply(old, edits)
 }
@@ -401,7 +411,7 @@ func trailerStart(src string) int {
 	return 0
 }
 
-func appendTables(old string, tabled bool, blocks []string, edits []edit) edit {
+func appendTables(old string, blocks []string, edits []edit) edit {
 	pos := trailerStart(old)
 	for _, e := range edits {
 		if e.start < pos && pos < e.end {
@@ -413,10 +423,6 @@ func appendTables(old string, tabled bool, blocks []string, edits []edit) edit {
 		b.WriteString("\n")
 	}
 	for _, block := range blocks {
-		if tabled {
-			b.WriteString("\n")
-		}
-		tabled = true
 		b.WriteString(block)
 		if !strings.HasSuffix(block, "\n") {
 			b.WriteString("\n")
@@ -432,6 +438,30 @@ func (d *doc) firstChild(keys []string) *table {
 		}
 	}
 	return nil
+}
+
+func (d *doc) subtreeEnd(keys []string) (int, bool) {
+	for n := len(keys) - 1; n > 0; n-- {
+		end := -1
+		for _, t := range d.tables[1:] {
+			if t.parent == nil && len(t.keys) >= n && slices.Equal(t.keys[:n], keys[:n]) {
+				end = max(end, d.elemEnd(t))
+			}
+		}
+		if end >= 0 {
+			return end, true
+		}
+	}
+	return 0, false
+}
+
+func byDepth(heads []*table) []int {
+	order := make([]int, len(heads))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return len(heads[order[a]].keys) < len(heads[order[b]].keys) })
+	return order
 }
 
 func rendersBefore(src string, edits []edit, i int) bool {

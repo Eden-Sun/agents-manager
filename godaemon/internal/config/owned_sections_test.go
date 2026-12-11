@@ -207,3 +207,16 @@ func TestAgentsHeaderGoesAboveAnExistingAgentsProjectsTable(t *testing.T) {
 		}
 	}
 }
+
+func TestJudgeKeysStayInJudgeWhenAgentsHeaderIsInsertedRightAfterIt(t *testing.T) {
+	path := scratch(t, "[judge]\nmodel = 'x'\n\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n")
+	text := update(t, path, func(c *config.Config) error { c.Judge.Enabled = true; return nil })
+	c, err := config.Parse([]byte(text))
+	if err != nil || !c.Judge.Enabled || c.Judge.Model != "x" || !reflect.DeepEqual(c.Agents.Projects["/srv/p"], config.AgentMdFiles{"AGENTS.md"}) {
+		t.Fatalf("%v %+v\n%s", err, c.Judge, text)
+	}
+	want := "[judge]\nmodel = 'x'\nenabled = true\n"
+	if !strings.HasPrefix(text, want) || !strings.Contains(text, "translate_min_probability = 0.5\n\n[agents]\nmodel_mode = \"claude\"\n\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\n") {
+		t.Fatalf("%q", text)
+	}
+}
