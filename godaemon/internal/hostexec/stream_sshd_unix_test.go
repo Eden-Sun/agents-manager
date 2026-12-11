@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"syscall"
 	"testing"
 	"time"
 
@@ -111,7 +110,7 @@ func TestStreamCancelStopsTheRemoteEvenWhenTheHostHasAControlMaster(t *testing.T
 		t.Fatalf("err=%v", err)
 	}
 	pid := readPid(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	killOnCleanup(t, pid)
 	waitDead(t, pid)
 	time.Sleep(3500 * time.Millisecond)
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {

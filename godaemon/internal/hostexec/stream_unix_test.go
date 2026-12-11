@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -29,8 +30,8 @@ func readPid(t *testing.T, path string) int {
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(path); err == nil && bytes.HasSuffix(b, []byte("\n")) {
 			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || pid <= 1 {
+				t.Fatalf("pid file %s holds %q, not a process id: %v", path, b, err)
 			}
 			return pid
 		}
@@ -40,11 +41,27 @@ func readPid(t *testing.T, path string) int {
 	return 0
 }
 
+var confirmedDead sync.Map
+
+func killOnCleanup(t *testing.T, pid int) {
+	t.Helper()
+	if pid <= 1 {
+		t.Fatalf("refusing to signal pid %d", pid)
+	}
+	t.Cleanup(func() {
+		if owner, ok := confirmedDead.LoadAndDelete(pid); ok && owner == t {
+			return
+		}
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	})
+}
+
 func waitDead(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if !alive(pid) {
+			confirmedDead.Store(pid, t)
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -367,7 +384,7 @@ func TestStreamCloseReclaimsTheStderrReaderEvenWhenAnotherGroupHoldsIt(t *testin
 		t.Fatal(err)
 	}
 	pid := readPid(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	killOnCleanup(t, pid)
 	_, _ = io.ReadAll(s)
 	started := time.Now()
 	_ = s.Close()
@@ -405,7 +422,7 @@ func TestStreamCloseStopsTheRemoteCommandInItsOwnSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := readPid(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	killOnCleanup(t, pid)
 	remote, err1 := syscall.Getpgid(pid)
 	local, err2 := syscall.Getpgid(s.cmd.Process.Pid)
 	if err1 != nil || err2 != nil || remote == local {
@@ -451,7 +468,7 @@ func TestStreamCancelStopsTheRemoteCommandWithOrWithoutStdinData(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := readPid(t, pidFile)
-		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+		killOnCleanup(t, pid)
 		cancel()
 		_ = s.Close()
 		waitDead(t, pid)
@@ -487,7 +504,7 @@ func TestStreamCloseStopsRemoteDescendantsThatOutliveTheScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := readPid(t, pidFile)
-		t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+		killOnCleanup(t, pid)
 		time.Sleep(200 * time.Millisecond)
 		if !alive(pid) {
 			t.Fatalf("%s: descendant died before Close", name)
@@ -565,7 +582,7 @@ func TestStreamCancelAfterTheWatchdogIsReadyStopsARemoteThatHasNotReadItsStdinDa
 		t.Fatalf("err=%v", err)
 	}
 	pid := readPid(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	killOnCleanup(t, pid)
 	waitDead(t, pid)
 	time.Sleep(3500 * time.Millisecond)
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
@@ -607,9 +624,8 @@ func TestStreamCancelBeforeTheWatchdogIsReadyNeverStartsTheRemoteScript(t *testi
 	}
 	waitFile(t, started)
 	time.Sleep(1500 * time.Millisecond)
-	if b, err := os.ReadFile(pidFile); err == nil {
-		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+	if _, err := os.Stat(pidFile); err == nil {
+		killOnCleanup(t, readPid(t, pidFile))
 		t.Fatal("the remote script ran although its connection was already gone")
 	}
 }
@@ -724,7 +740,7 @@ func TestStreamCloseSharesOneDeadlineAcrossItsWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := readPid(t, pidFile)
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	killOnCleanup(t, pid)
 	if out, err := io.ReadAll(s); err != nil || len(out) != 0 {
 		t.Fatalf("out=%q err=%v", out, err)
 	}
