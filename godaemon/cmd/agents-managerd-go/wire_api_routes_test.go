@@ -60,13 +60,31 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			t.Errorf("%s %s %s: want 503 not_wired for %s, got %d %s", c.method, c.path, c.body, c.what, w.Code, w.Body.String())
 		}
 	}
-	forwarded = nil
-	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/relay/announce", strings.NewReader("bot_id=b1"))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, r)
-	if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST /relay/announce" {
-		t.Errorf("relay routes stay with Rust while api.runtime.Relay is unassembled, got %d %v", w.Code, forwarded)
+	for _, c := range []struct{ path, form string }{
+		{"/relay/spawn/begin", "bot_id=b1&purpose=agent&pane_id=w1-5&child_name=k&kind=claude"},
+		{"/relay/spawn/finish", "bot_id=b1&permit_id=p1&pane_id=w1-5&purpose=agent"},
+		{"/relay/spawn/abort", "bot_id=b1&permit_id=p1"},
+		{"/relay/spawn/claim", "bot_id=b1&pane_id=w1-7"},
+		{"/relay/announce", "bot_id=b1&to_agent=bot%3Ab2&delivery_id=d&text=hi"},
+		{"/relay/pane", "bot_id=b1&pane_id=w1-9&purpose=x"},
+	} {
+		for name, creds := range map[string]map[string]string{
+			"no credential": {},
+			"ui token":      {"X-AM-Token": coreRouteToken},
+			"bot proof":     {"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": "tok1"},
+		} {
+			forwarded = nil
+			r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+c.path, strings.NewReader(c.form))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			for k, v := range creds {
+				r.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, r)
+			if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST "+c.path {
+				t.Errorf("%s with %s: relay routes stay with Rust while api.runtime.Relay is unassembled, got %d %v", c.path, name, w.Code, forwarded)
+			}
+		}
 	}
 }
 

@@ -7,3 +7,5 @@ daemon/src/runners/hookrecv.rs	receive 的 hook_inbox::accept（durable 寫入�
 (go)	api/core 的 Emit 進共用 eventbus	go_only	main.TestAPICoreEventsReachTheSharedBus
 (go)	core 群組啟用時 /api/state、stop、POST /api/projects（本機／遠端）由 Go 回 503 not_wired，不轉 Rust、不回 502／404	go_only	main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing
 daemon/src/runners/hookrecv.rs	receive 的 statusline 分流交給 status 處理	go_only	main.TestTheHookSinkLooksUpTheEventsRuntimeAtCallTime、main.TestAStatusLineIsHandedToTheEventsRuntime、main.TestAStatusLineWithoutAnEventsRuntimeIsLoggedNotSilentlyDropped
+daemon/src/reply_quote_route.rs	agents_fresh().time_zone()（Rust 不會讀失敗；時區名無效退 Asia/Taipei）	ported	core.TestAQuotedPromptWithoutTheUsersTimeZoneIsRefusedNotLabelledInTheDefault、core.TestAnUnknownTimeZoneNameStillFallsBackToTaipeiLikeRust
+(go)	core 群組啟用時六條 /relay/* 在 Relay 未組前都轉 Rust（無憑證／UI token／bot 憑證）	go_only	main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing
