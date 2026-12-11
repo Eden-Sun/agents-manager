@@ -49,5 +49,8 @@ func recheckStatus(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
+	if out.ScreenSummary != nil && *out.ScreenSummary == nil {
+		out.ScreenSummary = &[]string{}
+	}
 	apierr.JSON(w, http.StatusOK, out)
 }

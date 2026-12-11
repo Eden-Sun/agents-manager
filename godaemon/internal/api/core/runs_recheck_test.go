@@ -20,10 +20,12 @@ func TestRecheckStatusAnswersTheRunnersReportLikeRust(t *testing.T) {
 	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "idle", Reason: "empty_composer"}
 	want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
 		`{"run_id":"r1","outcome":"idle","reason":"empty_composer","turn_id":null,"changed":{"status":false,"turn":false,"composer_warning":false},"before":{"state":"","agent_status":""},"after":{"state":"","agent_status":""},"queued_scheduled":false,"background_jobs":0,"background_secs":null,"background_stuck":false}`)
-	e.f.recheck = RecheckResult{RunID: "r1", Outcome: "unreadable", Reason: "missing_composer", ScreenSummary: &[]string{}}
-	want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
-		`{"run_id":"r1","outcome":"unreadable","reason":"missing_composer","turn_id":null,"changed":{"status":false,"turn":false,"composer_warning":false},"before":{"state":"","agent_status":""},"after":{"state":"","agent_status":""},"queued_scheduled":false,"background_jobs":0,"background_secs":null,"background_stuck":false,"screen_summary":[]}`)
-	e.calls(t, "recheck:b:true,recheck:b:true,recheck:b:true")
+	for _, rows := range []*[]string{{}, new([]string)} {
+		e.f.recheck = RecheckResult{RunID: "r1", Outcome: "unreadable", Reason: "missing_composer", ScreenSummary: rows}
+		want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), http.StatusOK,
+			`{"run_id":"r1","outcome":"unreadable","reason":"missing_composer","turn_id":null,"changed":{"status":false,"turn":false,"composer_warning":false},"before":{"state":"","agent_status":""},"after":{"state":"","agent_status":""},"queued_scheduled":false,"background_jobs":0,"background_secs":null,"background_stuck":false,"screen_summary":[]}`)
+	}
+	e.calls(t, "recheck:b:true,recheck:b:true,recheck:b:true,recheck:b:true")
 }
 
 func TestRecheckStatusIsForTheUserAndAGMOnly(t *testing.T) {
