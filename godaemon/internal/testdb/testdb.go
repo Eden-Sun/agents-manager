@@ -22,6 +22,8 @@ var (
 	templateErr  error
 )
 
+func init() { db.SetOpenBudget(0) }
+
 func buildTemplate() ([]byte, error) {
 	_, self, _, _ := runtime.Caller(0)
 	fresh, err := os.ReadFile(filepath.Join(filepath.Dir(self), "..", "schemaguard", "fresh.sql"))

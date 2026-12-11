@@ -60,6 +60,16 @@ type Deps struct {
 	Nudges      Nudges
 	Effects     Effects
 	API         APIBots
+
+	Jobs        BackgroundJobs
+	Intents     RestartIntents
+	Holds       RestartHolds
+	Stopper     Stopper
+	Exits       Exits
+	Child       ChildOps
+	ChildSafety ChildSafety
+	Prompts     Prompts
+	Sends       Sends
 }
 
 type Service struct {
@@ -76,7 +86,9 @@ func New(d Deps) (*Service, error) {
 	if d.Store == nil || d.Locks == nil || d.Clock == nil || d.Tasks == nil || d.Events == nil || d.Status == nil ||
 		d.Queue == nil || d.Settle == nil || d.Messages == nil || d.Forks == nil || d.Naming == nil ||
 		d.Hosts == nil || d.Routes == nil || d.Identities == nil || d.Preflight == nil || d.Launcher == nil || d.Flags == nil ||
-		d.Transcripts == nil || d.Nudges == nil || d.Effects == nil || d.API == nil {
+		d.Transcripts == nil || d.Nudges == nil || d.Effects == nil || d.API == nil ||
+		d.Jobs == nil || d.Intents == nil || d.Holds == nil || d.Stopper == nil || d.Exits == nil || d.Child == nil ||
+		d.ChildSafety == nil || d.Prompts == nil || d.Sends == nil {
 		return nil, errors.New("start.New：Deps 每個欄位都必填")
 	}
 	s := &Service{d: d, starting: map[ports.BotID]bool{}}

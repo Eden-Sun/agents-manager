@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -52,7 +51,7 @@ func Open(dataDir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("開啟唯讀資料庫：%w", err)
 	}
 	db.SetMaxOpenConns(maxOpenConns)
-	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
+	ctx, cancel := openContext()
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()

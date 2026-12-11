@@ -154,7 +154,7 @@ func OpenRW(dataDir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("開啟寫入資料庫：%w", err)
 	}
 	db.SetMaxOpenConns(maxWriteConns)
-	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
+	ctx, cancel := openContext()
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()

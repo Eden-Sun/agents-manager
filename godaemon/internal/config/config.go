@@ -33,6 +33,7 @@ type Config struct {
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
 	Updates       UpdatesCfg       `toml:"updates"`
+	Quota         QuotaCfg         `toml:"quota"`
 	Build         BuildCfg         `toml:"build"`
 	Projects      []ProjectCfg     `toml:"projects,omitempty"`
 }

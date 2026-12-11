@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -334,6 +335,44 @@ func (m *apibotFakeMessages) EmitMessageAdded(_ context.Context, bot ports.BotID
 	m.got = append(m.got, bot+"/"+msg.ID)
 }
 
+func TestAPIBotPeersAreBoundToTheLifecycleRunDomain(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	peers := c.apibot.peers
+	if peers.Stop == nil || peers.Stop() != c.lcRun.stop || c.lcRun.stop == nil {
+		t.Fatal("peers.Stop must hand out the core's lifecycle stop.Service")
+	}
+	if peers.AgentMD == nil {
+		t.Fatal("peers.AgentMD is unwired")
+	}
+	project := db.Project{ID: "p-w1a", Host: "local", Path: t.TempDir()}
+	if md, err := c.apibot.env.AgentMD(ctx, project); !errors.Is(err, &ports.PortError{Kind: ports.PortUnavailable}) || md != "" {
+		t.Fatalf("ConfigReader 未接時 agent md 要回 PortUnavailable，got %q, %v", md, err)
+	}
+	dir := t.TempDir()
+	global, proj := filepath.Join(dir, "global.md"), filepath.Join(dir, "proj.md")
+	if err := os.WriteFile(global, []byte("GLOBAL RULES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(proj, []byte("PROJECT RULES"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.rt.ConfigReader = portstest.NewFakeConfigReader(ports.ConfigSnapshot{Agents: ports.AgentsConfig{
+		InstructionsFile: global, UserTimeZone: "Asia/Tokyo", Projects: map[string][]string{"p-w1a": {proj}},
+	}})
+	md, err := c.apibot.env.AgentMD(ctx, project)
+	g, p := strings.Index(md, "GLOBAL RULES"), strings.Index(md, "PROJECT RULES")
+	if err != nil || !strings.Contains(md, "Asia/Tokyo") || g < 0 || p < 0 || g > p {
+		t.Fatalf("agent md 要依序帶全域與專案文件：%q, %v", md, err)
+	}
+	if c.lcRun.peers.StopAPIBots == nil || c.lcRun.peers.StopAPIBots() != stop.APIBots(c.apibot.stop) {
+		t.Fatal("lifecycle stop must reach the apibot runtime through peers.StopAPIBots")
+	}
+	if _, gap := runGaps["peers.StopAPIBots"]; gap {
+		t.Error("peers.StopAPIBots is wired but still listed in runGaps")
+	}
+}
+
 func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c := shadowCore(t, nil)
 	bot := seedAPIBot(t, c)
@@ -341,7 +380,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c.state.Startup.SetReady(false)
 	_ = apibotStep(t, c).run(ctx)
 	peers := c.apibot.peers
-	want := []string{"peers.Stop", "peers.AgentMD", "peers.Messages", "peers.Auth"}
+	want := []string{"peers.Messages", "peers.Auth"}
 	if got := peers.missing(); !slices.Equal(got, want) {
 		t.Fatalf("unwired peers = %v, want %v", got, want)
 	}
@@ -350,6 +389,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 			t.Errorf("%s is unwired but has no apibotGaps entry", name)
 		}
 	}
+	peers.Stop, peers.AgentMD = nil, nil
 	if stopped, err := peers.StopBotLocked(ctx, nil); stopped || !errors.Is(err, stop.APIUpstream) {
 		t.Fatalf("stop without lifecycle stop = %v, %v", stopped, err)
 	}

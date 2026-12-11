@@ -25,8 +25,6 @@ const (
 )
 
 var apibotGaps = map[string]string{
-	"peers.Stop":     "W1A #2518：stop.Service 進 core 後指派；未接前 StopBotLocked／BeginStop 一律回 upstream",
-	"peers.AgentMD":  "W1A #2518：lifecycle setup 的 LoadAgentMD；未接前組系統提示回 upstream、回合不送出",
 	"peers.Messages": "W1D #2529：messages.Service；未接前 message_added 不送",
 	"peers.Auth":     "W6 #2525：hostauth.Manager（Resolve／IsCurrent）＋hosts/mgr 的實際連線狀態（ConnectedAt：該世代的 run 已連線）；未接前遠端專案一律視為未登記",
 	"config":         "W6 #2525：config shadow store 進 core 後改讀 store；現在每次讀 shadow 目錄的 config.toml",
@@ -157,6 +155,17 @@ func wireAPIBot(c *core) error {
 			_, err := db.APIBotRecoverUnknown(ctx, c.store, run)
 			return err
 		}},
+	}
+	peers.Stop = func() *stop.Service { return c.lcRun.stop }
+	peers.AgentMD = func(ctx context.Context, project db.Project) (string, error) {
+		if c.lcRun.run == nil {
+			return "", stop.APIUpstream
+		}
+		md, err := c.lcRun.run.Setup.LoadAgentMD(ctx, project, nil)
+		return md.Text, err
+	}
+	if c.lcRun.peers != nil {
+		c.lcRun.peers.StopAPIBots = func() stop.APIBots { return c.apibot.stop }
 	}
 	steps := apibotrt.RecoverySteps{
 		Recovery: recovery,

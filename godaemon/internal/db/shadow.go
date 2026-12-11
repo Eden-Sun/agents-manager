@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -51,7 +50,7 @@ func OpenShadowRW(shadowPath, liveDataDir string) (*sql.DB, error) {
 		return nil, fmt.Errorf("開啟 shadow 寫入資料庫：%w", err)
 	}
 	conn.SetMaxOpenConns(maxWriteConns)
-	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
+	ctx, cancel := openContext()
 	defer cancel()
 	if err := conn.PingContext(ctx); err != nil {
 		conn.Close()
