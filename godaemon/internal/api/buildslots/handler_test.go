@@ -1,14 +1,15 @@
 package buildslots
 
 import (
+	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -29,29 +30,44 @@ func (u *upstreamSpy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusTeapot)
 }
 
-const botSeed = "INSERT INTO projects(id,path,label,created_at) VALUES('p1','/test/p1','p1','t');\nINSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','bot-token','t');\n"
+const botSeed = "INSERT INTO projects(id,path,label,created_at) VALUES('p1','/test/p1','p1','t');\nINSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1','b1','claude','bot-token','t');\nINSERT INTO build_slots (holder, token, bot_id, purpose, host, status, since, last_seen, expires_at) VALUES ('stale', 'tok', NULL, 'test', 'local', 'held', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:01.000Z');\n"
 
-func configure(t *testing.T, groups string, open func(string) (buildcounts.Store, error)) *upstreamSpy {
+func liveShadowHandle(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	prevOpen, prevProbe := openStore, probe
-	openStore = open
-	probe = func(remotecargo.BuildTarget, string) (uint64, uint64, error) {
-		return 0, 0, errors.New("no ssh in tests")
+	live, _ := testdb.Fresh(t, botSeed)
+	shadowPath := filepath.Join(t.TempDir(), db.FileName)
+	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { openStore, probe = prevOpen, prevProbe })
-	t.Setenv(deps.P2GroupsEnv, groups)
-	dir, ro := testdb.Fresh(t, botSeed)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
-	t.Cleanup(deps.Reset)
-	return up
+	defer src.Close()
+	if _, err := src.Exec("VACUUM INTO '" + shadowPath + "'"); err != nil {
+		t.Fatal(err)
+	}
+	rw, err := db.OpenShadowRW(shadowPath, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rw.Close() })
+	return rw, filepath.Dir(shadowPath)
 }
 
-func shadow(t *testing.T) func(string) (buildcounts.Store, error) {
-	return func(string) (buildcounts.Store, error) {
-		store, _ := testdb.ShadowStore(t, "")
-		return store, nil
+func configure(t *testing.T, groups string, shadowMode bool) (*upstreamSpy, *sql.DB) {
+	t.Helper()
+	t.Setenv(deps.P2GroupsEnv, groups)
+	var (
+		handle *sql.DB
+		dir    string
+	)
+	if shadowMode {
+		handle, dir = liveShadowHandle(t)
+	} else {
+		dir, handle = testdb.Fresh(t, botSeed)
 	}
+	up := &upstreamSpy{}
+	deps.Configure(deps.Deps{DB: handle, DataDir: dir, UIToken: auth.Fixed(token), Upstream: up})
+	t.Cleanup(deps.Reset)
+	return up, handle
 }
 
 func get(headers ...string) *httptest.ResponseRecorder {
@@ -64,8 +80,17 @@ func get(headers ...string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestTheUserGetsTheBuildSlotSnapshot(t *testing.T) {
-	up := configure(t, group, shadow(t))
+func staleSlots(t *testing.T, h *sql.DB) int {
+	t.Helper()
+	var n int
+	if err := h.QueryRow("SELECT count(*) FROM build_slots WHERE holder = 'stale'").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestTheShadowHandleIsServedByGo(t *testing.T) {
+	up, h := configure(t, group, true)
 	w := get("X-AM-Token", token)
 	if w.Code != http.StatusOK || up.hits != 0 {
 		t.Fatal(w.Code, up.hits, w.Body.String())
@@ -79,10 +104,33 @@ func TestTheUserGetsTheBuildSlotSnapshot(t *testing.T) {
 			t.Errorf("missing %s: %v", k, v)
 		}
 	}
+	if staleSlots(t, h) != 0 {
+		t.Fatal("the shadow write pool reaps the expired held slot")
+	}
+}
+
+func TestTheFormalReadOnlyHandleGoesToRustAndWritesNothing(t *testing.T) {
+	up, h := configure(t, group, false)
+	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatal(w.Code, up.hits)
+	}
+	if staleSlots(t, h) != 1 {
+		t.Fatal("the live database is never written by Go")
+	}
+}
+
+func TestWithTheGroupOffTheShadowRequestGoesToRust(t *testing.T) {
+	up, h := configure(t, "", true)
+	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
+		t.Fatal(w.Code, up.hits)
+	}
+	if staleSlots(t, h) != 1 {
+		t.Fatal("a proxied request writes nothing")
+	}
 }
 
 func TestABotCannotReadTheBuildSlots(t *testing.T) {
-	up := configure(t, group, shadow(t))
+	up, _ := configure(t, group, true)
 	if w := get("X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "wrong"); w.Code != http.StatusUnauthorized {
 		t.Fatal("a bad bot token is unauthorized", w.Code)
 	}
@@ -91,11 +139,20 @@ func TestABotCannotReadTheBuildSlots(t *testing.T) {
 	}
 }
 
+func TestTheRouteIsRegisteredUserOnly(t *testing.T) {
+	if a, ok := deps.AccessOf(http.MethodGet, "/api/build-slots"); !ok || a != deps.UserOnly {
+		t.Fatal(a, ok)
+	}
+}
+
+func TestTheHandlerNeverRunsTheLockingCountScript(t *testing.T) {
+	if reflect.ValueOf(probe).Pointer() != reflect.ValueOf(buildcounts.ShadowProbe).Pointer() {
+		t.Fatal("the Go handler only runs on the shadow handle and must not flock remote slots")
+	}
+}
+
 func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
-	up := configure(t, group, func(string) (buildcounts.Store, error) {
-		t.Fatal("no store is opened without a database")
-		return nil, nil
-	})
+	up, _ := configure(t, group, true)
 	d := *deps.Current()
 	d.DB = nil
 	deps.Configure(d)
@@ -103,34 +160,5 @@ func TestWithoutADatabaseTheHandlerGoesToRust(t *testing.T) {
 	getStatus(w, httptest.NewRequest(http.MethodGet, "/api/build-slots", nil))
 	if w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatal(w.Code, up.hits)
-	}
-}
-
-func TestWithTheGroupOffOrNoStoreTheRequestGoesToRust(t *testing.T) {
-	up := configure(t, "", shadow(t))
-	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal("group off", w.Code, up.hits)
-	}
-	up = configure(t, group, func(string) (buildcounts.Store, error) { return nil, errors.New("no db") })
-	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal("no store", w.Code, up.hits)
-	}
-}
-
-func TestTheRealWritePoolServesTheSnapshotWhenTheGroupIsOn(t *testing.T) {
-	up := configure(t, group, openStore)
-	t.Cleanup(func() { db.CloseSharedRW(deps.Current().DataDir) })
-	if w := get("X-AM-Token", token); w.Code != http.StatusOK || up.hits != 0 {
-		t.Fatal("group on is served by Go", w.Code, up.hits, w.Body.String())
-	}
-	t.Setenv(deps.P2GroupsEnv, "")
-	if w := get("X-AM-Token", token); w.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatal("group off goes to Rust", w.Code, up.hits)
-	}
-}
-
-func TestTheRouteIsRegisteredUserOnly(t *testing.T) {
-	if a, ok := deps.AccessOf(http.MethodGet, "/api/build-slots"); !ok || a != deps.UserOnly {
-		t.Fatal(a, ok)
 	}
 }
