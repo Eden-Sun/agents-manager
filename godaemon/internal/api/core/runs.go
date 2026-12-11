@@ -58,6 +58,8 @@ type Runtime struct {
 	Compact   Compactor
 	Suggest   SuggestionAccepter
 	Terminal  TerminalSource
+	Login     BotLogin
+	LowPrio   LowPriorityPress
 	Policy    relay.Policy
 	Cluster   ClusterSource
 	Sessions  HostSessions
