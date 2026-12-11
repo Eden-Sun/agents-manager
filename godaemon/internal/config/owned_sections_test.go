@@ -230,3 +230,24 @@ func TestServerFollowsProjectsWithoutBlankLineLikeRust(t *testing.T) {
 		t.Fatalf("got  %q\nwant %q", text, want)
 	}
 }
+
+func TestOmittedTableKeepsItsHeaderUnknownKeysAndComments(t *testing.T) {
+	for _, seed := range []string{
+		"[codex]\nSTOP_HOOK = true # keep\n",
+		"[judge]\nENABLED = true # keep\n",
+		"[agents]\nMODEL_MODE = 'x' # keep\n",
+	} {
+		path := scratch(t, seed)
+		text := update(t, path, setHerdr("next"))
+		if !strings.HasPrefix(text, seed) {
+			t.Errorf("seed %q lost:\n%s", seed, text)
+		}
+		c, err := config.Parse([]byte(text))
+		if err != nil || c.Server.HerdrSession != "next" {
+			t.Errorf("seed %q: %v %q\n%s", seed, err, c.Server.HerdrSession, text)
+		}
+		if again, _ := openStore(t, path).Get(); again.Server.HerdrSession != "next" {
+			t.Errorf("seed %q: reopen %q", seed, again.Server.HerdrSession)
+		}
+	}
+}

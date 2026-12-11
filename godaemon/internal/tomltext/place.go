@@ -112,7 +112,7 @@ func (p *placer) visit(o, w *pnode, path []string) {
 				wk = w.idx[k.key]
 			}
 			kp := append(slices.Clip(path), k.key)
-			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) {
+			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) || k.tbl != nil && k.tbl.holdsUnowned(p.owned) {
 				p.visit(k, wk, kp)
 			}
 		}

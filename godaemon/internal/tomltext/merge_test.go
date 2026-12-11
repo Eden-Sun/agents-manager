@@ -86,3 +86,16 @@ func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
 		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
 	}
 }
+
+func TestOmittedTableWithUnownedKeysKeepsThemAndDropsTheOwnedOnes(t *testing.T) {
+	old := "# head\n[codex]\nSTOP_HOOK = true # keep\nhooks = false\n\n[s]\nx = 1\n"
+	owned := func(path string) bool { return path != "codex.STOP_HOOK" }
+	got, err := Merge(old, "[s]\nx = 2\n", owned)
+	if want := "# head\n[codex]\nSTOP_HOOK = true # keep\n\n[s]\nx = 2\n"; err != nil || got != want {
+		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
+	}
+	got, err = Merge("[codex]\nhooks = false\n\n[s]\nx = 1\n", "[s]\nx = 2\n", owned)
+	if want := "\n[s]\nx = 2\n"; err != nil || got != want {
+		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
+	}
+}
