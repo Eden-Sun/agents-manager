@@ -729,7 +729,13 @@ func (h *FakeHerdrPort) WorkspaceCreate(ctx context.Context, fence ports.HostFen
 		return ports.HerdrWorkspaceInfo{}, ports.HerdrPaneInfo{}, err
 	}
 	h.workspaceSeq = max(h.workspaceSeq, len(h.workspaces)) + 1
+	for _, taken := h.workspaces[fmt.Sprintf("ws-%d", h.workspaceSeq)]; taken; _, taken = h.workspaces[fmt.Sprintf("ws-%d", h.workspaceSeq)] {
+		h.workspaceSeq++
+	}
 	h.wsPaneSeq = max(h.wsPaneSeq, len(h.panes)) + 1
+	for _, taken := h.panes[fmt.Sprintf("pane-ws-%d", h.wsPaneSeq)]; taken; _, taken = h.panes[fmt.Sprintf("pane-ws-%d", h.wsPaneSeq)] {
+		h.wsPaneSeq++
+	}
 	w := ports.HerdrWorkspaceInfo{ID: fmt.Sprintf("ws-%d", h.workspaceSeq), Label: label}
 	p := ports.HerdrPaneInfo{ID: fmt.Sprintf("pane-ws-%d", h.wsPaneSeq), WorkspaceID: w.ID, Cwd: cwd}
 	if h.workspaces == nil {

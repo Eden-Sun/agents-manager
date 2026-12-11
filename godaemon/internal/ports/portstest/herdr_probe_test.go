@@ -93,3 +93,30 @@ func TestAWorkspaceCreatedAfterAnEarlierOneClosedNeverReusesALiveID(t *testing.T
 		t.Fatal(list)
 	}
 }
+
+func TestARootPaneNeverTakesTheIDOfAPaneAddedToALiveWorkspace(t *testing.T) {
+	ctx := context.Background()
+	h := NewFakeHerdrPort(nil)
+	fence := ports.HostFence{HostID: ports.ProbeSessionHost}
+	s := ports.ProbeSession
+	a, _, _ := h.WorkspaceCreate(ctx, fence, s, "/a", "a", nil)
+	b, _, _ := h.WorkspaceCreate(ctx, fence, s, "/b", "b", nil)
+	if err := h.WorkspaceClose(ctx, fence, s, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	added := ports.HerdrPaneInfo{ID: "pane-ws-3", WorkspaceID: b.ID, Cwd: "/b/split"}
+	h.SetPane(added)
+	c, cPane, err := h.WorkspaceCreate(ctx, fence, s, "/c", "c", nil)
+	if err != nil || cPane.ID == added.ID {
+		t.Fatal("c's root pane avoids a pane id b still holds", cPane, err)
+	}
+	if p, _ := h.PaneGet(ctx, fence, s, added.ID); p == nil || p.WorkspaceID != b.ID || p.Cwd != "/b/split" {
+		t.Fatal("b's added pane stays b's after c is created", p)
+	}
+	if err := h.WorkspaceClose(ctx, fence, s, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := h.PaneGet(ctx, fence, s, added.ID); p == nil || p.WorkspaceID != b.ID {
+		t.Fatal("closing c leaves b's added pane", p)
+	}
+}
