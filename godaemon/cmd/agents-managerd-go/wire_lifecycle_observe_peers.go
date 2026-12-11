@@ -90,8 +90,8 @@ var obsFallbackNotes = map[string]string{
 	"queue":          "W1B #2519：queue.Service 未指派",
 	"nudges":         "W1B #2519：resume nudger 未指派",
 	"owed":           "W1B #2519：owed deliveries 未指派",
-	"keepWarm":       "W1E #2530：keepwarm 未指派",
-	"cacheClock":     "W1E #2530：cacheclock.Clock 單一實例未指派",
+	"keepWarm":       "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 c.lcTurn.keepWarm",
+	"cacheClock":     "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 cacheclock.Clock 單一實例 c.lcTurn.ledger",
 	"loss":           "W1A #2518：start.Service（ContextLost）未指派",
 	"interrupts":     "W1A #2518：stop.Service 未指派",
 	"background":     "W1A #2518：背景工作計數未指派",
@@ -120,6 +120,12 @@ var obsFallbackNotes = map[string]string{
 }
 
 var obsUnported2540 = []string{"permission", "asks", "limitHits", "apiErrors", "statusline", "backgroundHook", "child"}
+
+func (p *obsPeers) bindTurn(ledger *cacheclock.Clock, warm observewire.WarmCompacts) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cacheClock, p.keepWarm = ledger, warm
+}
 
 func (w *lifecycleObserveWiring) Missing() []string {
 	r := w.hooks.resolve()
