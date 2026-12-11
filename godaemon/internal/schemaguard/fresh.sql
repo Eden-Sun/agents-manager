@@ -131,7 +131,7 @@ CREATE TABLE bot_update_restart (
 );
 CREATE TABLE bots (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api')),
+  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api')),
   model TEXT,
   effort TEXT,
   fast INTEGER NOT NULL DEFAULT 0,

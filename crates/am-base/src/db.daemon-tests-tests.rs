@@ -201,7 +201,7 @@
             .foreign_keys(true)
             .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
         let old = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
-        for stmt in SCHEMA.replace("CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok'))").split(";\n") {
+        for stmt in SCHEMA.replace("CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok'))").split(";\n") {
             let s = stmt.trim();
             if !s.is_empty() {
                 sqlx::query(s).execute(&old).await.unwrap();
@@ -1462,7 +1462,7 @@ END").execute(&mut *conn).await.unwrap();
             sqlx::query("ALTER TABLE runs DROP COLUMN codex_instant_interrupt").execute(&mut *tx).await.unwrap();
         }
         let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name='bots'").fetch_one(&mut *tx).await.unwrap();
-        let old = sql.replace("CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok','agy'))");
+        let old = sql.replace("CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok','agy'))");
         assert_ne!(sql, old);
         sqlx::query("PRAGMA writable_schema=ON").execute(&mut *tx).await.unwrap();
         sqlx::query("UPDATE sqlite_master SET sql=?WHERE name='bots'").bind(old).execute(&mut *tx).await.unwrap();
@@ -1636,7 +1636,7 @@ END").execute(&mut *conn).await.unwrap();
         {
             let mut conn = pool.acquire().await.unwrap();
             let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name='bots'").fetch_one(&mut *conn).await.unwrap();
-            let old = sql.replace("CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok','agy','claude-api'))");
+            let old = sql.replace("CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api'))", "CHECK (kind IN ('claude','codex','grok','agy','claude-api'))");
             assert_ne!(sql, old);
             sqlx::query("PRAGMA writable_schema=ON").execute(&mut *conn).await.unwrap();
             sqlx::query("UPDATE sqlite_master SET sql=? WHERE name='bots'").bind(old).execute(&mut *conn).await.unwrap();

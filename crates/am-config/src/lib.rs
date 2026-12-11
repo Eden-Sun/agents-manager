@@ -2101,6 +2101,7 @@ pub fn efforts_for_kind(kind: &str) -> &'static [&'static str] {
         "grok" => &["low", "medium", "high", "xhigh"],
         "codex" => &["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
         "agy" => &[],
+        "muse" => &["minimal", "low", "medium", "high", "xhigh", "max"],
         API_BOT_KIND => &["low", "medium", "high", "xhigh", "max"],
         OPENAI_API_KIND => OPENAI_USE_EFFORTS,
         _ => &[],
