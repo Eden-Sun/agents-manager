@@ -1628,12 +1628,25 @@ pub async fn clear_limit_hit_if_older_than(
     base: &str,
     success_at: chrono::DateTime<chrono::Utc>,
 ) -> bool {
+    clear_limit_hit_if_older_than_in_bucket(app, host, base, success_at, |_| true).await
+}
+
+/// 同 [`clear_limit_hit_if_older_than`]，另外要 `bucket_ok(撞限的桶)` 成立才清（鎖內判斷）：
+/// 模型專屬的桶（claude 的 `fable`／`opus`／`sonnet`）只認同模型的成功回合。
+pub async fn clear_limit_hit_if_older_than_in_bucket(
+    app: &(impl crate::capabilities::DataDir + crate::capabilities::Db + crate::capabilities::Emit + crate::quota::QuotaStaleKeys + crate::quota::QuotaTables),
+    host: &str,
+    base: &str,
+    success_at: chrono::DateTime<chrono::Utc>,
+    bucket_ok: impl Fn(Option<&str>) -> bool,
+) -> bool {
     let key = quota_key(host, base);
     let cache_write = cache_write_lock(&key).await;
     let mut quotas = app.quotas().lock().await;
     let Some(q) = quotas.get_mut(&key) else { return false };
-    let Some(hit_at) = q.limit_hit.as_ref().and_then(|h| parse_utc(&h.at)) else { return false };
-    if hit_at >= success_at {
+    let Some(hit) = q.limit_hit.as_ref() else { return false };
+    let Some(hit_at) = parse_utc(&hit.at) else { return false };
+    if hit_at >= success_at || !bucket_ok(hit.bucket.as_deref()) {
         return false;
     }
     q.limit_hit = None;
@@ -1652,6 +1665,15 @@ pub async fn clear_limit_hit_if_older_than(
     drop(cache_write);
     app.emit("quota_updated", json!({"kind": key, "host": host, "quota": quota_value(&out, stale)})).await;
     true
+}
+
+/// 成功回合能不能替 `bucket` 那一桶作證：帳號層級的桶（沒有模型）都能；模型專屬的桶只認確定在跑那個模型的 bot
+/// （[`bucket_blocks_model`] 的反面：opus 的成功說不出 Fable 用完了沒，模型不明也不算）。
+pub fn success_covers_bucket(bucket: Option<&str>, model: Option<&str>) -> bool {
+    match bucket.and_then(model_of_bucket) {
+        None => true,
+        Some(_) => model.is_some() && bucket_blocks_model(bucket, model),
+    }
 }
 
 /// 重啟後的回填來源：這一格的撞限是從「還在等額度的交辦」推回來的，不是誰真的看到橫幅。

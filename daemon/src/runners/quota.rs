@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::app_ports_r2a9::OwedLimitHitProbe;
 use crate::quota::{
-    billing_identity, clear_limit_hit, clear_limit_hit_if_older_than, cleared_at, cleared_at_key,
+    billing_identity, clear_limit_hit, cleared_at, cleared_at_key,
     for_each_host, identity_for_run, identity_shares_default, keys_for_bot, limit_hit_blocks_model, limit_hit_expired,
     pane_window_used, parse_utc, pollable_hosts, quota_base_default_aware, quota_base_for_host,
     quota_from_codex, quota_from_codex_status, quota_key, running_model,
@@ -216,7 +216,11 @@ pub async fn clear_limit_hit_for_bot_if_older_than(app: &Arc<App>, bot: &crate::
         }
     };
     let base = quota_base_for_host(&**app, &host, &bot.kind, identity.as_deref()).await;
-    let cleared = clear_limit_hit_if_older_than(app, &host, &base, success_at).await;
+    let model = running_model(app, bot).await;
+    let cleared = crate::quota::clear_limit_hit_if_older_than_in_bucket(app, &host, &base, success_at, |b| {
+        crate::quota::success_covers_bucket(b, model.as_deref())
+    })
+    .await;
     if cleared {
         crate::webpush::clear_quota_push(&crate::quota::quota_key(&host, &base));
         crate::judge::note_cleared(&app.db, &bot.id).await;
