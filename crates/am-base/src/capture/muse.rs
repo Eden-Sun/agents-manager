@@ -82,10 +82,11 @@ pub fn still_busy(screen: &str) -> bool {
 pub fn blocked(screen: &str) -> Option<Blocked> {
     let lines = plain_lines(screen);
     let tail: Vec<&str> = lines.iter().rev().map(|l| l.trim()).filter(|l| !l.is_empty()).take(14).collect();
-    if tail.contains(&"Do you trust this workspace?") && tail.iter().any(|l| l.starts_with("Use Up/Down or 1/2, then Enter.")) {
+    let last = tail.first().copied().unwrap_or_default();
+    if last.starts_with("Use Up/Down or 1/2, then Enter.") && tail.contains(&"Do you trust this workspace?") {
         return Some(Blocked::Trust);
     }
-    if tail.iter().any(|l| l.starts_with("Log in with browser")) && tail.iter().any(|l| l.ends_with("Esc to quit")) {
+    if last.starts_with("↓↑ to select") && last.ends_with("Esc to quit") && tail.iter().any(|l| l.starts_with("Log in with browser")) {
         return Some(Blocked::Login);
     }
     let (top, bottom) = frame(&lines)?;
@@ -115,8 +116,18 @@ pub fn is_hint_cell(cell: &Cell, marker: Option<&Cell>) -> bool {
     }
 }
 
-/// 輸入框的狀態。任何 [`Blocked`] 畫面、或找不到 `❯` 列都是 `Unready`。純文字讀分不出佔位字，會回 `NonEmpty`：
-/// 要判空請用帶樣式的讀法。
+/// 空輸入框輪換的佔位提示（1.4.28 的 `file-mentions`／`shell-mode`／`image-paste`）。純文字讀看不到灰字，只能認字串；
+/// 帶樣式的讀法不靠這張表。
+const PLACEHOLDERS: [&str; 3] =
+    ["Type @ to search and insert workspace file paths", "Start a message with ! to run a shell command yourself", "Paste an image with Ctrl+V"];
+
+fn is_placeholder(text: &str) -> bool {
+    let t = text.trim();
+    PLACEHOLDERS.iter().any(|p| t.starts_with(p))
+}
+
+/// 輸入框的狀態。任何 [`Blocked`] 畫面、或找不到 `❯` 列都是 `Unready`。純文字讀只認得 [`PLACEHOLDERS`] 裡的佔位字，
+/// 其餘灰字（指令的參數提示）會算成草稿。
 pub fn box_state(screen: &str) -> BoxState {
     if blocked(screen).is_some() {
         return BoxState::Unready;
@@ -129,7 +140,8 @@ pub fn box_state(screen: &str) -> BoxState {
     }
     let cells = styled_cells(raw[top + 1]);
     let marker = cells.first().copied();
-    let typed = cells[1..].iter().any(|c| !c.ch.is_whitespace() && !is_hint_cell(c, marker.as_ref()));
+    let typed = !is_placeholder(lines[top + 1].trim_start_matches('❯'))
+        && cells[1..].iter().any(|c| !c.ch.is_whitespace() && !is_hint_cell(c, marker.as_ref()));
     let more = lines[top + 2..bottom].iter().any(|l| !l.trim().is_empty());
     if typed || more {
         BoxState::NonEmpty
@@ -140,11 +152,7 @@ pub fn box_state(screen: &str) -> BoxState {
 
 /// 輸入框是空的 `❯`、而且沒有攔路畫面。回合進行中也成立（活動列在框外），要搭配 [`still_busy`] 用。
 pub fn awaits_input(screen: &str) -> bool {
-    if blocked(screen).is_some() {
-        return false;
-    }
-    let lines = plain_lines(screen);
-    frame(&lines).is_some_and(|(top, bottom)| bottom == top + 2 && lines[top + 1] == "❯")
+    box_state(screen) == BoxState::Empty
 }
 
 #[cfg(test)]
@@ -167,6 +175,11 @@ mod tests {
             "◈ Running command · Run sleep command — running (8s · esc to interrupt)",
             "◇ Request user input Color, Fruit — running (10s)",
             "◆ Compacting context (4s)",
+            "◇ Compacting context (1m 5s)",
+            "◇ Thinking (1h 2m 3s · esc to interrupt)",
+            "◈ Thinking (5s · ctrl+c to interrupt)",
+            "◇ Thinking (5s · esc to interrupt)   ",
+            "◇ X — running (2m 10s)",
         ] {
             assert!(is_working_line(busy), "{busy}");
         }
@@ -182,6 +195,23 @@ mod tests {
             "◆ I waited (about 5s) for it",
             "• Working (4s • esc to interrupt)",
             "  ◇ Thinking (1s · esc to interrupt)",
+            "● Thinking (5s · esc to interrupt)",
+            "Thinking (5s · esc to interrupt)",
+            "◇ Thinking (5s · esc to interrupt",
+            "◇ Thinking (5s · esc to cancel)",
+            "◇ Thinking (5s · esc to interrupt it)",
+            "◇ Thinking (5s · esc to interrupt · more)",
+            "◇ Thinking (soon · esc to interrupt)",
+            "◇ Thinking ( · esc to interrupt)",
+            "◇ Thinking (5 · esc to interrupt)",
+            "◇ Thinking (5s later · esc to interrupt)",
+            "◇ Thinking (esc to interrupt)",
+            "◇ Thinking (5s)",
+            "◇ Read the file (5s)",
+            "◇ Compacting context later (5s)",
+            "◇ Not Compacting context (5s)",
+            "◇ Request user input Color — running soon (5s)",
+            "◇ Compacting context (soon)",
         ] {
             assert!(!is_working_line(done), "{done}");
         }
@@ -242,6 +272,38 @@ mod tests {
         ] {
             assert_eq!(blocked(screen), None, "{name}");
         }
+    }
+
+    #[test]
+    fn quoted_trust_and_login_prompts_in_a_reply_are_not_blocking() {
+        let frame = "\n────────\n❯\n────────\n  muse-ember-1.1 · low\n";
+        let trust = format!("◆ It printed:\n  Do you trust this workspace?\n  Use Up/Down or 1/2, then Enter. Esc quits.\n{frame}");
+        let login = format!("◆ It printed:\n  Log in with browser · Enter to choose\n  ↓↑ to select · Esc to quit\n{frame}");
+        for screen in [trust, login] {
+            assert_eq!(blocked(&screen), None, "{screen}");
+            assert_eq!(box_state(&screen), BoxState::Empty);
+            assert!(awaits_input(&screen));
+        }
+        assert_eq!(blocked("Do you trust this workspace?\n⟩ 1  Trust and continue\n  2  Quit\n"), None, "少了最後一列的按鍵說明");
+        assert_eq!(blocked("  Log in with browser · Enter to choose\n  Set an API key\n"), None);
+    }
+
+    #[test]
+    fn a_placeholder_composer_awaits_input_in_both_readings() {
+        for (name, screen) in [("ansi", fx!("idle-placeholder.ansi")), ("txt", fx!("idle-placeholder.txt"))] {
+            assert!(awaits_input(screen), "{name}");
+            assert!(pane_awaits_input("muse", screen), "{name}");
+            assert_eq!(box_state(screen), BoxState::Empty, "{name}");
+            assert_eq!(composer_text("muse", screen), None, "{name}");
+        }
+        let frame = |row: &str| format!("◆ Hi.\n\n────────\n{row}\n────────\n  muse-ember-1.1 · low\n");
+        assert!(awaits_input(&frame("❯ Start a message with ! to run a shell command yourself")));
+        assert!(awaits_input(&frame("❯ Paste an image with Ctrl+V")));
+        assert!(!awaits_input(&frame("❯ Type something else")));
+        assert_eq!(box_state(&frame("❯ Type something else")), BoxState::NonEmpty);
+        assert!(!awaits_input(fx!("draft.ansi")));
+        assert!(!awaits_input(fx!("draft-multiline.ansi")));
+        assert!(!awaits_input(fx!("slash-menu.ansi")));
     }
 
     #[test]
