@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/compose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
@@ -124,5 +125,77 @@ func TestARemoteEmbedderRefusesAStaleHost(t *testing.T) {
 	site := &admin.RemoteSite{Conn: &admin.FencedConn{}, Host: "h"}
 	if _, ok := remoteSVGEmbed(site)(context.Background(), []byte(`<svg><image href="inbox/a.jpg"/></svg>`)); ok {
 		t.Fatal("a host whose authority is no longer current is unavailable")
+	}
+}
+
+func TestARemoteShareDownloadEmbedsItsInboxPhotos(t *testing.T) {
+	r := setupRemote(t, "svg-remote")
+	if err := writeFile(filepath.Join(r.inbox(), "p.jpg"), jpegBytes(t, 400, 300)); err != nil {
+		t.Fatal(err)
+	}
+	src := `<svg xmlns="http://www.w3.org/2000/svg"><image href="inbox/p.jpg"/><image href="inbox/nope.jpg"/></svg>`
+	r.put("poster.svg", src)
+	for _, q := range []string{"inline=1", ""} {
+		resp, body := r.download(r.token, "poster.svg", q)
+		if resp.StatusCode != 200 || !strings.Contains(string(body), "data:image/jpeg;base64,") || !strings.Contains(string(body), `data-am-embed="not_found"`) {
+			t.Fatalf("%q: %d %.200s", q, resp.StatusCode, body)
+		}
+		if resp.Header.Get("Content-Length") != strconv.Itoa(len(body)) {
+			t.Fatal(q, resp.Header.Get("Content-Length"), len(body))
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(r.outbox, "poster.svg"))
+	if err != nil || string(data) != src {
+		t.Fatal("the remote outbox SVG is never changed", err)
+	}
+}
+
+func TestTheRemoteSourceAndHostSlotsAreReleasedBeforeEmbedding(t *testing.T) {
+	r := setupRemote(t, "svg-release")
+	if err := writeFile(filepath.Join(r.inbox(), "p.jpg"), jpegBytes(t, 40, 30)); err != nil {
+		t.Fatal(err)
+	}
+	r.put("poster.svg", `<svg xmlns="http://www.w3.org/2000/svg"><image href="inbox/p.jpg"/></svg>`)
+	dl, res := r.fake.attach.OpenShareFile(bg, r.bot, "poster.svg")
+	if res != FileOpened || dl.embed == nil {
+		t.Fatal("a remote SVG download carries the remote embedder", res)
+	}
+	if len(admin.HostSlot(r.host)) == 0 || len(admin.HostDownloadSlot(r.host)) == 0 {
+		t.Fatal("the open download holds both host slots")
+	}
+	inner := dl.embed
+	entered := false
+	dl.embed = func(ctx context.Context, svg []byte) ([]byte, bool) {
+		entered = true
+		if r.sites.tr.closes.Load() == 0 {
+			t.Error("the source is closed before embedding")
+		}
+		if len(admin.HostSlot(r.host)) != 0 || len(admin.HostDownloadSlot(r.host)) != 0 {
+			t.Error("both host slots are back before the photo stats and fetch")
+		}
+		return inner(ctx, svg)
+	}
+	out, ok := r.portal.embedSVG(bg, "poster.svg", dl)
+	if !ok || !entered || !strings.Contains(string(out.Head), "data:image/jpeg;base64,") {
+		t.Fatal(ok, entered)
+	}
+	out.Close()
+}
+
+func TestASvgWithoutAWorkspaceIsSentAsIsEvenWhenTheComposeSlotIsTaken(t *testing.T) {
+	e := newEnv(t)
+	src := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><image href="inbox/p.jpg"/></svg>`)
+	release, ok := compose.DefaultSlots.Acquire(context.Background(), time.Second)
+	if !ok {
+		t.Fatal("slot")
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	dl := newDownload("poster.svg", uint64(len(src)), src, bytes.NewReader(nil), false, func() error { return nil })
+	dl.embed = e.fake.attach.localSVGEmbed(db.NewULID())
+	out, ok := e.portal.embedSVG(ctx, "poster.svg", dl)
+	if !ok || !bytes.Equal(out.Head, src) || out.Len != uint64(len(src)) {
+		t.Fatal("no workspace means the SVG is sent byte for byte without waiting for a compose slot", ok)
 	}
 }
