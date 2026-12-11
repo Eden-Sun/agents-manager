@@ -2463,3 +2463,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - W1E（#2530）拆走 keepwarm／TurnControl／TurnCloseServices／lateproof 之後的分工：`Env.Late`、`Env.KeepWarm` 可由 turn 領域提供同一顆實例（沒給才自建）；prompt 另有鎖內版本 `Orchestrator.PromptExpectRunLocked`、`Slash.CompactLocked`（呼叫端已握 bot 鎖，不重入）給 W1E 的 keepwarm 用。
 - `cmd/agents-managerd-go/wire_lifecycle_send.go`：`c.lcSend.send`（`*sendwire.Wiring`）、`c.lcSend.late`、`c.lcSend.keepWarm`、`c.lcSend.peers`（`sendwire.Ext`，別的領域在自己的 wire 函式裡指派掛點，呼叫當下才讀）。備好 events 輸入的轉接 `sendNudge`（`Nudger.Poke`）與 `sendQueueFlush`（`ScheduleFlushQueued`；`DeferredLive` 目前是空的，Go 還沒有 deferred live 的移植），指派到 `c.events.in.Nudge`／`Queue` 等 W8（#2526）的 events 接線進 main 再接；登記復原步驟 115 `queue rearm_retries`。本領域不登記背景迴圈：`keep-warm` 歸 W1E，`codex-live` 在 Go 還沒有迴圈本體。`DraftSubmitter`（`submit_draft`）也在 `Wiring.DraftSubmit`。
 - 對照表 `reports/go-p3-2519-test-mapping.tsv`。
+## P3 接線 W2：runners（#2521，`internal/runners/runwire`、`cmd/agents-managerd-go/wire_runners.go`）
+
+- `runwire` 只做轉接：把 runners 各消費端宣告的小介面接到既有正式實作，依賴以消費端小介面收（`Authority`＝`*hostauth.Manager`、`HostSessions`、`ToolsView`、`SpawnHerdrPort`＝`ports.HerdrPort` 的子集、webpush 的幾個方法），不自己建任何 port。
+- 已有的 adapter：`QuotaAccess`（`ports.QuotaAccess`，對應 Rust `AppQuotaAccess`）、`QuotaHosts`、`HostState`／`PassHosts`／`PaneHosts`／`HostNames`、`IntentStore`／`RestartHold`、`SpawnHints`、`SpawnHosts`（relay 的 `SpawnHosts`／`SpawnFence`／`SpawnHerdr`／`HerdrAgents`）、`Tools`（`KickTools`、`ToolLookup`、relay 的身份清單）、`KindPrefs`、`KickNotify`、`LoginExpiryPush`。
+- `SpawnFence.RunCurrent` 的回呼內只用 `IsCurrentNow`（查旗標、不取 authority gate）；回呼內再呼叫 `RunCurrent` 會在有 writer 排隊時死鎖，禁止。
+- `QuotaAccess.NoFiveHour` 由接線注入：Rust `quota::no_five_hour`（`[quota.claude]` 的 `no_five_hour`／`plan_label`、Ultra 方案）Go 還沒有，補上前不得把 `QuotaAccess` 接進 `RuntimeSet`。
+- `wire_runners.go` 目前只建不依賴其他領域的單一實例：`c.run.intents`（`FailureInbox` 已接）、`intentStore`、`restartHold`（共用 `c.holds`）、`kindPrefs`、`modelsCache`、`promptCache`、`relayLocks`、`spawnGate`、`quotaCache`（shadow 寫池）。其他領域要用就讀 `c.run.<欄位>`，不要另建。
+- 其餘 runners 介面與 W2 的背景迴圈卡在別張接線單（W6 的 hostauth／tools／config、W8 的 sink、W1 各段的 lifecycle 服務、W3、W4）或 Go 尚未移植的邏輯；逐項狀態在 `reports/go-p3-2521-test-mapping.tsv`（note 欄 `blocked <單>`／`gap`）。
