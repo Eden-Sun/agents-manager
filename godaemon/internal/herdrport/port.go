@@ -371,7 +371,7 @@ func processInfo(p herdr.ProcessInfo) ports.HerdrProcessInfo {
 }
 
 func paneInfo(p herdr.PaneInfo) ports.HerdrPaneInfo {
-	return ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), Agent: p.Agent}
+	return ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), ForegroundCwd: p.ForegroundCwd, Agent: p.Agent}
 }
 
 func paneRead(r herdr.PaneRead) ports.HerdrPaneRead {

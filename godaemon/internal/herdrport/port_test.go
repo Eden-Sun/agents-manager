@@ -141,7 +141,7 @@ func agentWire(name string) map[string]any {
 }
 
 func paneWire() map[string]any {
-	return map[string]any{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/repo", "agent": "codex", "scroll": map[string]any{"viewport_rows": 40}}
+	return map[string]any{"pane_id": "w1:p1", "workspace_id": "w1", "tab_id": "w1:t1", "cwd": "/repo", "foreground_cwd": "/repo/worktree", "agent": "codex", "scroll": map[string]any{"viewport_rows": 40}}
 }
 
 func wireReplies(method string, _ map[string]any) (any, *[2]string) {
@@ -215,7 +215,7 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	}
 	pane, err := p.PaneGet(ctx, fence, s, "w1:p1")
 	check("pane.get", err)
-	if pane == nil || pane.TabID != "w1:t1" {
+	if pane == nil || pane.TabID != "w1:t1" || pane.Cwd != "/repo" || pane.ForegroundCwd == nil || *pane.ForegroundCwd != "/repo/worktree" {
 		t.Fatalf("pane = %+v", pane)
 	}
 	read, err := p.PaneRead(ctx, fence, s, "w1:p1", ports.PaneReadVisible, 50)
