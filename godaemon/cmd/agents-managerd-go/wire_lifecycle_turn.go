@@ -100,7 +100,7 @@ func wireLifecycleTurn(c *core) error {
 	if err != nil {
 		return err
 	}
-	lateHost, err := lateproof.NewHost(lateproof.HostDeps{Store: c.store, Plain: rt, Styled: rt, Files: c.rt.LocalFS, Parser: rt, Turns: c.rt.TurnEvents, Watchdogs: slots})
+	lateHost, err := lateproof.NewHost(lateproof.HostDeps{Store: c.store, Plain: rt, Styled: rt, Files: c.rt.LocalFS, Parser: rt, Turns: rt, Watchdogs: slots})
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func wireLifecycleTurn(c *core) error {
 	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: lateHost})
 	w.windows = keepwarm.NewWindows(c.rt.Clock)
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
-	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: c.rt.EventSink, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
+	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
 	w.warmTick = keepwarm.NewRunner(c.rt.Clock, c.rt.BgTasks, c.state.Shutdown(), w.keepWarm.Sweep)
 	c.rt.TurnControl = control
 	c.rt.TurnClose = turnClose
@@ -421,4 +421,39 @@ func (r rtSlots) AppendSystemMessageIdempotent(ctx context.Context, bot ports.Bo
 		return m.AppendSystemMessageIdempotent(ctx, bot, content, key)
 	}
 	return unwiredTurn("system messages")
+}
+
+func (r rtSlots) Publish(ctx context.Context, event ports.TurnEvent) error {
+	if p := r.c.rt.TurnEvents; p != nil {
+		return p.Publish(ctx, event)
+	}
+	return unwiredTurn("turn events")
+}
+
+func (r rtSlots) TurnChanged(ctx context.Context, turn ports.TurnID) error {
+	if p := r.c.rt.TurnEvents; p != nil {
+		return p.TurnChanged(ctx, turn)
+	}
+	return unwiredTurn("turn events")
+}
+
+func (r rtSlots) Emit(ctx context.Context, event ports.EventEnvelope) (ports.EventSeq, error) {
+	if p := r.c.rt.EventSink; p != nil {
+		return p.Emit(ctx, event)
+	}
+	return 0, unwiredTurn("event sink")
+}
+
+func (r rtSlots) BotStatusChanged(ctx context.Context, bot ports.BotID) error {
+	if p := r.c.rt.EventSink; p != nil {
+		return p.BotStatusChanged(ctx, bot)
+	}
+	return unwiredTurn("event sink")
+}
+
+func (r rtSlots) CurrentSeq() ports.EventSeq {
+	if p := r.c.rt.EventSink; p != nil {
+		return p.CurrentSeq()
+	}
+	return 0
 }

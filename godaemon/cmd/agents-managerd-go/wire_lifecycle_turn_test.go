@@ -245,3 +245,73 @@ func TestTheKeepWarmAndLateProofInstancesAreOwnedByLcTurn(t *testing.T) {
 		t.Fatal("shared() must hand out the instances lcTurn itself drives")
 	}
 }
+
+type turnEventFakes struct{ calls []string }
+
+func (*turnEventFakes) PortMode() ports.Mode { return ports.ModeReplay }
+
+func (f *turnEventFakes) Publish(_ context.Context, e ports.TurnEvent) error {
+	f.calls = append(f.calls, "publish:"+string(e.BotID))
+	return nil
+}
+
+func (f *turnEventFakes) TurnChanged(_ context.Context, turn ports.TurnID) error {
+	f.calls = append(f.calls, "turn:"+string(turn))
+	return nil
+}
+
+func (f *turnEventFakes) Emit(_ context.Context, e ports.EventEnvelope) (ports.EventSeq, error) {
+	f.calls = append(f.calls, "emit:"+e.Kind)
+	return 7, nil
+}
+
+func (f *turnEventFakes) BotStatusChanged(_ context.Context, bot ports.BotID) error {
+	f.calls = append(f.calls, "status:"+string(bot))
+	return nil
+}
+
+func (f *turnEventFakes) CurrentSeq() ports.EventSeq { return 9 }
+
+func TestTheTurnDomainReadsTheEventPortsWhenCalledAndFailsClosedWithout(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	rt := rtSlots{c}
+	c.rt.TurnEvents, c.rt.EventSink = nil, nil
+	unavailable := func(err error) bool {
+		var pe *ports.PortError
+		return errors.As(err, &pe) && pe.Kind == ports.PortUnavailable
+	}
+	if err := rt.Publish(ctx, ports.TurnEvent{BotID: "b"}); !unavailable(err) {
+		t.Fatal(err)
+	}
+	if err := rt.TurnChanged(ctx, "t"); !unavailable(err) {
+		t.Fatal(err)
+	}
+	if seq, err := rt.Emit(ctx, ports.EventEnvelope{Kind: "k"}); seq != 0 || !unavailable(err) {
+		t.Fatal(seq, err)
+	}
+	if err := rt.BotStatusChanged(ctx, "b"); !unavailable(err) {
+		t.Fatal(err)
+	}
+	if rt.CurrentSeq() != 0 {
+		t.Fatal(rt.CurrentSeq())
+	}
+	f := &turnEventFakes{}
+	c.rt.TurnEvents, c.rt.EventSink = f, f
+	if err := rt.Publish(ctx, ports.TurnEvent{BotID: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if seq, err := rt.Emit(ctx, ports.EventEnvelope{Kind: "k"}); seq != 7 || err != nil {
+		t.Fatal(seq, err)
+	}
+	if err := rt.BotStatusChanged(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if rt.CurrentSeq() != 9 {
+		t.Fatal(rt.CurrentSeq())
+	}
+	c.lcTurn.lateHost.EmitTurn(ctx, "t9")
+	if !slices.Equal(f.calls, []string{"publish:b", "emit:k", "status:b", "turn:t9"}) {
+		t.Fatal("the late proof host must publish through the port wired after it was built", f.calls)
+	}
+}
