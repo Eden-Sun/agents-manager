@@ -74,3 +74,40 @@ func TestLocalSettingsReplaceALooseFileWithAPrivateOne(t *testing.T) {
 		t.Fatal("settings must be replaced privately")
 	}
 }
+
+func TestIdentitiesEnvRejectsEveryBreakingCharacter(t *testing.T) {
+	for _, c := range []struct {
+		name, home, want string
+		list             []tools.Identity
+	}{
+		{"separators and control in name or kind", "/h", "claude/ok", []tools.Identity{
+			identity("bad/name", "claude", nil), identity("bad:name", "claude", nil), identity("bad,name", "claude", nil),
+			identity("bad\nname", "claude", nil), identity("", "claude", nil), identity("k", "cla/ude", nil), identity("k2", "", nil),
+			identity("ok", "claude", nil),
+		}},
+		{"separators and control in a path", "/h", "claude/ok", []tools.Identity{
+			identity("cc3", "claude", map[string]string{"CLAUDE_CONFIG_DIR": "/h/a;b"}),
+			identity("cc4", "claude", map[string]string{"CLAUDE_CONFIG_DIR": "/h/a\x7fb"}),
+			identity("ok", "claude", nil),
+		}},
+		{"colon and equals stay in a path", "/h", "claude/cc1:CLAUDE_CONFIG_DIR=/h/a:b=c", []tools.Identity{
+			identity("cc1", "claude", map[string]string{"CLAUDE_CONFIG_DIR": "/h/a:b=c"}),
+		}},
+		{"account keys keep a fixed order", "/h", "claude/x:CLAUDE_CONFIG_DIR=/a,CODEX_HOME=/c,GROK_HOME=/g", []tools.Identity{
+			identity("x", "claude", map[string]string{"GROK_HOME": "/g", "CODEX_HOME": "/c", "CLAUDE_CONFIG_DIR": "/a"}),
+		}},
+		{"an empty value is left out", "/h", "claude/cc1", []tools.Identity{
+			identity("cc1", "claude", map[string]string{"CLAUDE_CONFIG_DIR": ""}),
+		}},
+		{"agy without a home writes no HOME", "", "agy/ag0", []tools.Identity{identity("ag0", "agy", nil)}},
+		{"agy with a breaking home writes no HOME", "/h;x", "agy/ag0", []tools.Identity{identity("ag0", "agy", nil)}},
+		{"agy with an empty HOME gets the real one", "/h", "agy/ag0:HOME=/h", []tools.Identity{
+			identity("ag0", "agy", map[string]string{"HOME": ""}),
+		}},
+		{"a non-agy default gets no HOME", "/h", "claude/cc0", []tools.Identity{identity("cc0", "claude", nil)}},
+	} {
+		if got := identitiesEnv(c.list, c.home); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
