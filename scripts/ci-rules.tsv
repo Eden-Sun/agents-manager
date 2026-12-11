@@ -46,6 +46,7 @@ web/src/lib/outboxList.ts|web,daemon|runners::am_base_tests::outbox::|@default
 web/src/lib/__fixtures__/codex-async-*|web,daemon,go|__am_base_crate__|@default
 web/src/lib/__fixtures__/*|web,go|-|@default
 crates/am-base/src/codex_async_question.rs|daemon,go|@rust|@default
+crates/am-base/src/outbox_delete_remote.py|daemon,go|@rust|@default
 daemon/src/runners/codex_async_question.rs|daemon,go|@rust|@default
 daemon/src/runners/codex_model_migration.rs|daemon,go|@rust|@default
 scripts/*.md|ops|-|@default
