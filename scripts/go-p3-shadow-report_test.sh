@@ -90,8 +90,8 @@ done
 m='[{"test":"TestP3ScopeMatrixAgreesWithRust","status":"pass"},{"test":"TestP3WebSocketMatrixAgreesWithRust","status":"pass"},{"test":"TestP3SharePortalSSEIsStillPending","status":"pass"}]'
 out=$(MATRIX_IN=$m build "$zero")
 [ "$(gate 1c <<<"$out")" = "未量測" ] || bad "pending share SSE is not a pass: $(gate 1c <<<"$out")"
-jq -r '.gate[] | select(.item | startswith("1c")) | .detail' <<<"$out" | grep -q 'SSE 仍待接' || bad "pending share SSE detail"
-render <<<"$out" | grep -q '分享 SSE 矩陣 `not_run`' || bad "markdown names the SSE matrix status"
+grep -q 'SSE 仍待接' <<<"$(jq -r '.gate[] | select(.item | startswith("1c")) | .detail' <<<"$out")" || bad "pending share SSE detail"
+grep -q '分享 SSE 矩陣 `not_run`' <<<"$(render <<<"$out")" || bad "markdown names the SSE matrix status"
 [ "$(MATRIX_IN='[]' build "$zero" | gate 1a)" = "未量測" ] || bad "a matrix that did not run is 未量測"
 
 [ "$(SNAPSHOT_IN=$(jq -c '.deny_calls = 1' <<<"$default_snapshot") build "$zero" | ready "--shadow-db")" = "未達" ] || bad "one denyPort call fails startup readiness"
@@ -109,7 +109,7 @@ out=$(SNAPSHOT_IN='{"build_ok":false,"build_error":"x"}' build "$zero")
 
 changed=$(jq -c '.core_tables[1].changed = [{"table":"bots","before":{"rows":2,"hash":"a"},"after":{"rows":2,"hash":"b"}}]' <<<"$default_snapshot")
 [ "$(SNAPSHOT_IN=$changed build "$zero" | ready "零核心表寫入（起關）")" = "未達" ] || bad "a changed core table fails"
-render <<<"$(SNAPSHOT_IN=$changed build "$zero")" | grep -q 'live.bots：2 列→2 列、雜湊 a→b' || bad "markdown lists the changed table"
+grep -q 'live.bots：2 列→2 列、雜湊 a→b' <<<"$(render <<<"$(SNAPSHOT_IN=$changed build "$zero")")" || bad "markdown lists the changed table"
 [ "$(SNAPSHOT_IN=$(jq -c '.core_tables[0].error = "after: boom"' <<<"$default_snapshot") build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "a table checksum error is 未量測"
 [ "$(SELFTEST_IN=fail build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "a failed checksum self-test is not trusted"
 [ "$(build "$zero" | ready "零核心表寫入（起關）")" = "通過" ] || bad "unchanged core tables pass"
@@ -118,7 +118,7 @@ render <<<"$(SNAPSHOT_IN=$changed build "$zero")" | grep -q 'live.bots：2 列�
 [ "$(build "$zero" | ready "#2544")" = "未達" ] || bad "an open #2544 row fails"
 [ "$(LEDGER_IN=null build "$zero" | ready "#2544")" = "未量測" ] || bad "no ledger is 未量測"
 [ "$(build "$zero" | jq -r '.p4_risks | length')" -ge 8 ] || bad "P4 risk list"
-render <<<"$(build "$zero")" | grep -q '^## P4 風險清單$' || bad "markdown P4 risk section"
+grep -q '^## P4 風險清單$' <<<"$(render <<<"$(build "$zero")")" || bad "markdown P4 risk section"
 
 [ "$(jq -r '.summary.wiring_missing, .summary.routes_pending, .summary.routes_go' <<<"$r" | tr '\n' ,)" = "2,6,4," ] || bad "summary numbers: $(jq -c .summary <<<"$r")"
 [ "$(jq -r '.wiring.pending_event_inputs_by_owner | map(.owner) | join(",")' <<<"$r")" = "W1D #2529,地基缺口" ] || bad "event input owners"
@@ -144,10 +144,34 @@ done
 shared=$(jq -c '.merges += [{"branch":"origin/go/2505","sha":"cccccccccccccccccccccccccccccccccccccccc","status":"merged"}]' <<<"$soak_ok")
 [ "$(SOAK_IN=$shared build null | gate 3)" = "通過" ] || bad "a shared non-queue overlay at the same SHA still scores"
 [ "$(MERGES_IN=$(jq -c '.[1].sha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"' <<<"$default_merges") SOAK_IN=$shared build null | gate 3)" = "未達" ] || bad "a shared non-queue overlay at another SHA fails gate 3"
+r3() { SOAK_IN=$1 build null | ready "零核心表寫入（1 小時壓測）"; }
+risk() { SOAK_IN=$1 build null | jq -r '.p4_risks[] | select(.risk == "shadow 期間寫入核心表") | .status'; }
+for mut in 'del(.core_tables[].changed)' 'del(.core_tables[1].changed)' '.core_tables[1].changed = null' '.core_tables[1].changed = "none"' \
+    'del(.core_tables[1])' '.core_tables[1].tables = 0' 'del(.core_tables[1].tables)' '.core_tables[1].tables = "3"' '.core_tables = [.core_tables[0], 7]' '.core_tables += [7]'; do
+    m=$(jq -c "$mut" <<<"$soak_ok")
+    [ "$(s3 "$m")" = "未達" ] || bad "incomplete core-table evidence must fail gate 3: $mut"
+    [ "$(r3 "$m")" = "未量測" ] || bad "incomplete core-table evidence is 未量測 in readiness: $mut → $(r3 "$m")"
+    [ "$(risk "$m")" != "已解" ] || bad "incomplete core-table evidence must not close the P4 risk: $mut"
+done
+m=$(jq -c '.core_tables[1].changed = [{"table":"bots"}]' <<<"$soak_ok")
+[ "$(s3 "$m"),$(r3 "$m"),$(risk "$m")" = "未達,未達,未解" ] || bad "a changed core table fails gate 3, readiness and the P4 risk alike"
+[ "$(r3 "$soak_ok"),$(risk "$soak_ok")" = "通過,已解" ] || bad "complete zero-change evidence passes readiness and closes the risk"
+m=$(jq -c '.core_tables[1].tables = 0 | .checks |= map(if .name == "核心表零寫入" then .pass = true else . end)' <<<"$soak_ok")
+[ "$(s3 "$m")" = "未達" ] || bad "zero tables alone fails gate 3"
+[ "$(SNAPSHOT_IN=$(jq -c '.core_tables[1].tables = 0' <<<"$default_snapshot") build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "zero tables in the startup snapshot is 未量測"
+[ "$(SNAPSHOT_IN=$(jq -c 'del(.core_tables[1].changed)' <<<"$default_snapshot") build "$zero" | ready "零核心表寫入（起關）")" = "未量測" ] || bad "missing changed in the startup snapshot is 未量測"
+for f in replay_requests_per_cycle replay_cycles requests duration_seconds; do
+    [ "$(s3 "$(jq -c --arg f "$f" '.[$f] |= tostring' <<<"$soak_ok")")" = "未達" ] || bad "a string $f must not count as positive"
+done
+m=$(MERGES_IN=$(jq -c '.[1].sha = "ccc3333"' <<<"$default_merges") SOAK_IN=$soak_ok build null | gate 3)
+[ "$m" = "未達" ] || bad "a short SHA on a report-only overlay fails gate 3"
+m=$(jq -c '.merges[1].sha = "ddd4444"' <<<"$soak_ok")
+[ "$(s3 "$m")" = "未達" ] || bad "a short SHA on a soak-only overlay fails gate 3"
+grep -q '通過僅適用基底 aaaaaaaaaaaa，最新 main eeeeeeeeeeee 未量測' <<<"$(jq -r '.gate[] | select(.item | startswith("3")) | .detail' <<<"$(MAIN_IN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee SOAK_IN=$soak_ok build null)")" || bad "gate 3 detail carries the pinned-base note"
 out=$(MAIN_IN=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee SOAK_IN=$soak_ok build null)
 [ "$(gate 3 <<<"$out")" = "通過" ] || bad "a soak pinned to the report base still scores"
-jq -r '.summary.soak' <<<"$out" | grep -q '通過僅適用基底 aaaaaaaaaaaa，最新 main eeeeeeeeeeee 未量測' || bad "pinned-base summary: $(jq -r .summary.soak <<<"$out")"
-render <<<"$out" | grep -q '^> ⚠️ 通過僅適用基底' || bad "markdown warns that the pass only covers the pinned base"
+grep -q '通過僅適用基底 aaaaaaaaaaaa，最新 main eeeeeeeeeeee 未量測' <<<"$(jq -r '.summary.soak' <<<"$out")" || bad "pinned-base summary: $(jq -r .summary.soak <<<"$out")"
+grep -q '^> ⚠️ 通過僅適用基底' <<<"$(render <<<"$out")" || bad "markdown warns that the pass only covers the pinned base"
 [ "$(SOAK_IN=$soak_ok build null | jq -r '.stale_note')" = null ] || bad "no stale note when base is main"
 [ "$(SOAK_IN=$soak_ok build null | jq -r '.soak.error_samples[0]')" = "GET /x: dial <addr>:9 refused" ] || bad "soak error samples are scrubbed"
 md=$(render <<<"$(SOAK_IN=$soak_ok build null)")
