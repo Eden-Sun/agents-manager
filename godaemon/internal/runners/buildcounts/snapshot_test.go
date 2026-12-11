@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -308,5 +309,86 @@ func TestAFreshConfigKeepsTheLastGoodBuildWhenTheFileBreaks(t *testing.T) {
 	}
 	if b := c.Fresh(); b.MaxConcurrent != 1 {
 		t.Fatal(b)
+	}
+}
+
+func remoteAt(t *testing.T, host string, max int) Build {
+	return parse(t, fmt.Sprintf("[build.remote]\nenabled = true\nuser = \"ubuntu\"\nhost = %q\nremote_root = \".cache/agents-manager/remote-cargo\"\nmax_concurrent = %d\n", host, max))
+}
+
+func TestAHotPoolOnThisMachineSharesItsSlotNamesWithNativeCargo(t *testing.T) {
+	dir, n, ok := remoteAt(t, "127.0.0.1", 3).sameMachineSlotPool(2, "/home/u")
+	if !ok || dir != "/home/u/.cache/agents-manager/remote-cargo/.slots" || n != 3 {
+		t.Fatal(dir, n, ok)
+	}
+	for _, h := range []string{"local", "localhost"} {
+		if _, _, ok := remoteAt(t, h, 1).sameMachineSlotPool(2, "/home/u"); !ok {
+			t.Fatal(h, "is this machine")
+		}
+	}
+}
+
+func TestARemoteHostElsewhereOrADisabledPoolGatesNothingLocally(t *testing.T) {
+	if _, _, ok := remoteAt(t, "r7.example", 3).sameMachineSlotPool(2, "/home/u"); ok {
+		t.Fatal("a host elsewhere is not a local pool")
+	}
+	off := remoteAt(t, "127.0.0.1", 3)
+	off.Remote.Enabled = false
+	if _, _, ok := off.sameMachineSlotPool(2, "/home/u"); ok {
+		t.Fatal("a disabled remote is not a local pool")
+	}
+}
+
+func TestAutoPoolSizeFallsBackToTheLocalBuildMaxAndAbsoluteRootsAreKept(t *testing.T) {
+	r := parse(t, "[build.remote]\nenabled = true\nuser = \"ubuntu\"\nhost = \"127.0.0.1\"\nremote_root = \"/srv/rc\"\nmax_concurrent = 0\n")
+	dir, n, ok := r.sameMachineSlotPool(2, "/home/u")
+	if !ok || dir != "/srv/rc/.slots" || n != 2 {
+		t.Fatal(dir, n, ok)
+	}
+	if _, _, ok := r.sameMachineSlotPool(0, "/home/u"); ok {
+		t.Fatal("a pool of zero gates nothing")
+	}
+}
+
+func TestProbeResultsExpireAfterFiveSeconds(t *testing.T) {
+	var probes atomic.Int64
+	at := time.Unix(1_000_000, 0)
+	prev := now
+	now = func() time.Time { return at }
+	t.Cleanup(func() { now = prev })
+	cfg := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"cache-ttl\"\n")
+	s := newSnap(t, cfg, func(remotecargo.BuildTarget, string) (uint64, uint64, error) { probes.Add(1); return 1, 0, nil })
+	snapshot(t, s)
+	at = at.Add(5*time.Second - time.Millisecond)
+	snapshot(t, s)
+	if probes.Load() != 1 {
+		t.Fatal("cached within 5s", probes.Load())
+	}
+	at = at.Add(time.Millisecond)
+	snapshot(t, s)
+	if probes.Load() != 2 {
+		t.Fatal("re-probed at 5s", probes.Load())
+	}
+}
+
+func TestCountsAreOnlyAttachedToTheRowOfTheSameTarget(t *testing.T) {
+	first := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"row-old\"\n")
+	second := parse(t, "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"row-new\"\n")
+	s := newSnap(t, first, func(remotecargo.BuildTarget, string) (uint64, uint64, error) { return 4, 1, nil })
+	calls := 0
+	s.Config = func() Build {
+		calls++
+		if calls == 1 {
+			return first
+		}
+		return second
+	}
+	v := snapshot(t, s)
+	row := host(v, 0)
+	if row["target"] != "me@row-old:22" {
+		t.Fatal(row)
+	}
+	if _, ok := row["active"]; ok || v["total_active"] != 0.0 || v["total_waiting"] != 0.0 {
+		t.Fatal("a row whose target changed under us gets no counts", row, v["total_active"], v["total_waiting"])
 	}
 }
