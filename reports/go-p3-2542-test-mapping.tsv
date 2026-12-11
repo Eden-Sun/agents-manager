@@ -31,7 +31,7 @@ daemon/src/api/relay_autostart_tests.rs	stopped_member_is_not_started_for_a_spec
 daemon/src/api/relay_autostart_tests.rs	stopped_member_outside_specialist_scope_is_not_started	TestAStoppedMemberOutsideTheSpecialistScopeIsNotStarted	done	
 daemon/src/api/relay_autostart_tests.rs	existing_start_is_waited_until_ready	TestAnExistingStartIsWaitedUntilReady	done	starting→running/idle 後放行、不重複啟動
 daemon/src/api/relay_autostart_tests.rs	stopped_member_is_started_and_relay_request_is_persisted	TestAStoppedMemberIsStartedAndTheRelayRequestIsPersisted	done	路由層：自動啟動後以 relay-request:<id> 進 queue-if-busy、請求轉 delivered（投遞本體是 lifecycle 假件）
-daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed；整句逐字等於 Rust 產生的 Ok(Ok(Err("NotFound(\"identity\")")))（timeout(JoinHandle) 兩層 Ok，審查者實跑 Rust 對過），另驗 Conflict(Object {…}) 形狀
+daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed；整句逐字等於 Rust 產生的 Ok(Err("NotFound(\"identity\")"))（api.rs 的 Ok(result) 已拆掉 timeout 外層，只剩 JoinHandle 一層 Ok；Rust 測試同步斷言前綴），另驗 Conflict(Object {…}) 形狀
 （Go 新增）		TestLcErrorsRenderLikeRustsDerivedDebug	done	member_start_failed 內層照 Rust format!("{:?}", LcError)：字串型變體 Kind("…")、Value 型 Kind(Object {…})（serde_json Debug，鍵排序）；非 LcError 當 Upstream
 （Go 新增）		TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure	done	member_start_timeout 逐字；啟動中 run 結束回「啟動中的 run 已結束」
 （Go 新增）		TestMemberReadinessRefusesTargetsThatAreNotTopLevelExpertMembers	done	無角色／child／正在停止／非專家專案／目標與送件者不存在

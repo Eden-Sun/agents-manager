@@ -102,5 +102,8 @@ async fn start_failure_is_returned_to_caller() {
     let (env, manager, worker) = fixture().await;
     sqlx::query("UPDATE bots SET identity='missing-autostart-test-identity' WHERE id=?").bind(&worker).execute(&env.app.db).await.unwrap();
     let err = ensure_relay_member_ready(&env.app, &manager, &worker).await.unwrap_err();
-    assert!(matches!(err, LcError::Unavailable(v) if v["error"] == "member_start_failed" && v["message"].as_str().unwrap().contains("start-worker")));
+    let LcError::Unavailable(v) = err else { panic!("{err:?}") };
+    assert_eq!(v["error"], "member_start_failed");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.starts_with("start-worker 無法自動啟動：Ok(Err(\"") && message.ends_with("\"))") && !message.contains("Ok(Ok("), "{message}");
 }

@@ -107,7 +107,7 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 			return checkRelayPolicy(ctx, rt, sender, target)
 		}
 		debug, _ := rustDebug(err.Error())
-		return &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "member_start_failed", "message": fmt.Sprintf("%s 無法自動啟動：Ok(Ok(Err(%s)))", to.Name, debug), "sent": false}}
+		return &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "member_start_failed", "message": fmt.Sprintf("%s 無法自動啟動：Ok(Err(%s))", to.Name, debug), "sent": false}}
 	case <-timer.C:
 		return &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "member_start_timeout", "message": fmt.Sprintf("%s 自動啟動等待就緒逾時；啟動可能仍在進行", to.Name), "sent": false}}
 	}
