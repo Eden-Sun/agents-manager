@@ -31,16 +31,18 @@ type rig struct {
 
 func newRig(t *testing.T, mutate func(*Config)) *rig {
 	t.Helper()
-	store, _ := testdb.ShadowStore(t, seed)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	gate := NewStartupGate()
 	gate.state.Store(gateReady)
-	cfg := Config{Store: store, Shutdown: ctx, Gate: gate, ShutdownJoinTimeout: 300 * time.Millisecond}
+	cfg := Config{Shutdown: ctx, Gate: gate, ShutdownJoinTimeout: 300 * time.Millisecond}
 	if mutate != nil {
 		mutate(&cfg)
 	}
-	return &rig{t: t, rt: New(cfg), store: store, shutdown: cancel}
+	if cfg.Store == nil {
+		cfg.Store, _ = testdb.ShadowStore(t, seed)
+	}
+	return &rig{t: t, rt: New(cfg), store: cfg.Store, shutdown: cancel}
 }
 
 func (g *rig) exec(query string, args ...any) {

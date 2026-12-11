@@ -128,12 +128,15 @@ func TestR2InconsistentAndUnresolvedEvidenceNeverPrunes(t *testing.T) {
 		"UPDATE turns SET delivery='unknown'",
 		"UPDATE runs SET state='running'",
 	} {
-		g := retentionFixture(t)
-		g.exec(mutation)
-		g.scanOK()
-		if g.sessions() != "1" {
-			t.Fatalf("unresolved fixture must remain: %s", mutation)
-		}
+		t.Run(mutation, func(t *testing.T) {
+			t.Parallel()
+			g := retentionFixture(t)
+			g.exec(mutation)
+			g.scanOK()
+			if g.sessions() != "1" {
+				t.Fatalf("unresolved fixture must remain: %s", mutation)
+			}
+		})
 	}
 }
 
