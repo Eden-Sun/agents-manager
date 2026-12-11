@@ -67,7 +67,7 @@ func Capture(ctx context.Context, store *db.CoreStore, h CaptureHost, botID, exp
 		return false, nil
 	}
 	if conv == "" {
-		conv, err = ensureConversation(ctx, store, botID)
+		conv, err = EnsureConversation(ctx, store, botID)
 		if err != nil {
 			return false, err
 		}
@@ -153,7 +153,7 @@ func Capture(ctx context.Context, store *db.CoreStore, h CaptureHost, botID, exp
 	return true, nil
 }
 
-func ensureConversation(ctx context.Context, store *db.CoreStore, bot string) (string, error) {
+func EnsureConversation(ctx context.Context, store *db.CoreStore, bot string) (string, error) {
 	var conv string
 	err := store.Write(ctx, func(q db.CoreConn) error {
 		if _, err := q.ExecContext(ctx, "INSERT INTO conversations (id, bot_id, created_at) VALUES (?,?,?) ON CONFLICT(bot_id) DO NOTHING", db.NewULID(), bot, db.Now()); err != nil {

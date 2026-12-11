@@ -56,11 +56,8 @@ func (w Wire) Service() *Service {
 		ArmFacts:     facts.ArmFacts,
 		VerdictInput: facts.VerdictInput,
 		QueueNudge: func(ctx context.Context, bot, text, crid string) (string, error) {
-			var conv string
-			if err := w.DB.Read(func(q db.CoreConn) error {
-				_, err := row(ctx, q, "SELECT id FROM conversations WHERE bot_id = ?", []any{bot}, &conv)
-				return err
-			}); err != nil {
+			conv, err := turnerror.EnsureConversation(ctx, w.DB, bot)
+			if err != nil {
 				return "", err
 			}
 			return w.QueueNudge(ctx, conv, bot, text, crid, agentrelay.DaemonSender)

@@ -5,6 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnerror"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -34,5 +38,35 @@ func TestFactsReadTheLatestTurnAndTheVerdictInputs(t *testing.T) {
 	}
 	if none, err := f.ArmFacts(context.Background(), "nope", "r1"); err != nil || none != nil {
 		t.Fatal(none, err)
+	}
+}
+
+func TestTheNudgeCreatesTheConversationWhenTheBotHasNone(t *testing.T) {
+	store, _ := testdb.ShadowStore(t, `
+INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/p1','p1','local','t');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b2','p1','fresh','claude','h2','t');
+`)
+	var gotConv string
+	s := Wire{
+		DB:    store,
+		Clock: portstest.NewFakeClock(1_790_000_000_000),
+		QueueNudge: func(_ context.Context, conv, bot, _, crid, from string) (string, error) {
+			gotConv = conv
+			if bot != "b2" || crid != CRIDPrefix+"t9" || from != agentrelay.DaemonSender {
+				t.Fatal(bot, crid, from)
+			}
+			return "n1", nil
+		},
+		FlushQueue: func(ports.BotID) {},
+	}.Service()
+	if _, err := s.d.QueueNudge(context.Background(), "b2", "x", CRIDPrefix+"t9"); err != nil {
+		t.Fatal(err)
+	}
+	if gotConv == "" {
+		t.Fatal("a conversation is created for a bot that has none")
+	}
+	again, err := turnerror.EnsureConversation(context.Background(), store, "b2")
+	if err != nil || again != gotConv {
+		t.Fatal("the created conversation is reused", again, gotConv, err)
 	}
 }
