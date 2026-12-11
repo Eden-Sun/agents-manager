@@ -135,12 +135,13 @@ func (f *orchFakes) AgySendNowSteer(context.Context) bool               { return
 func (f *orchFakes) CodexRunningVersion(db.Run) *string                 { return f.codexVersion }
 func (f *orchFakes) Restore(context.Context, db.Run) error              { return nil }
 func (f *orchFakes) WaitingOnBackground(ports.RunID, ports.TurnID) bool { return false }
-func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool, error) {
-	return "sess-expected", f.resumeWait, f.resumeWait > 0, nil
+func (f *orchFakes) Check(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) {
+	return "sess-expected", f.resumeWait, f.resumeWait > 0
 }
-func (f *orchFakes) Hold(context.Context, db.Bot, db.Run, string) (time.Duration, bool, error) {
-	return f.graceWait, f.graceWait > 0, nil
+func (f *orchFakes) Hold(context.Context, db.Bot, db.Run, string) (time.Duration, bool) {
+	return f.graceWait, f.graceWait > 0
 }
+func (f *orchFakes) Wired() error { return nil }
 func (f *orchFakes) Clear(context.Context, Client, db.Run, db.Bot, string, bool) error {
 	f.note("draft.clear")
 	return nil

@@ -19,3 +19,5 @@ daemon/src/main.rs	啟動復原 rearm 佇列、關機 join	TestShadowRunRearmsTh
 -	缺 ResumeGate 時一般與可排隊送出都在寫入前回尚未接上（Go 接線專有，Rust 恆有 resume gate）	TestAMissingResumeGateRefusesEveryPromptBeforeAnyWrite	無新訊息、回合、送鍵
 -	缺 stop 時可排隊 relay 不進排隊寫入（Go 接線專有）	TestAMissingStopServiceRefusesAQueueableRelayBeforeAnyWrite	
 -	缺 StartBot 不回報啟動成功（Go 接線專有）	TestAMissingStartServiceNeverReportsAStart	
+-	已有 in_flight 時缺 ResumeGate／stop 的 API 排隊與 relay 排隊也在寫入前拒絕（Go 接線專有）	TestMissingGatesAreCheckedBeforeTheInFlightQueueBranch	turn／message／conversation 列數不變、零送鍵
+-	首次送出（尚無 conversation）缺掛點時不建 conversation，submit_draft 同（Go 接線專有）	TestAMissingGateIsReportedBeforeAFirstPromptCreatesTheConversation	

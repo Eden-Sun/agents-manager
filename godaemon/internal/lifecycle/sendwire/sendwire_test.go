@@ -154,6 +154,7 @@ func TestKeepWarmTurnControlRechecksTheRunUnderTheBotLock(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "UPDATE runs SET state='exited', ended_at='2026-01-01T00:00:01.000Z' WHERE id='r';"+
 		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rb','b','running','idle','pane','test','2026-01-01T00:00:02.000Z');")
+	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
 	crid, old := "keep-warm:anchor-a", ports.RunID("r")
 	_, err := e.w.TurnControl.SendPrompt(testCtx, ports.PromptRequest{BotID: "b", Text: "any updates", ClientRequestID: &crid, ExpectedRunID: &old})
 	if turnKind(err) != ports.TurnBusy || !strings.Contains(err.Error(), "superseded_run") {
@@ -173,6 +174,7 @@ func TestKeepWarmTurnControlRechecksTheRunUnderTheBotLock(t *testing.T) {
 func TestKeepWarmTurnControlRefusesWhenATurnIsAlreadyInFlight(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('busy','c','r','web','in_flight','ok','2026-01-01T00:00:00.000Z');")
+	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
 	crid, run := "keep-warm:anchor-b", ports.RunID("r")
 	_, err := e.w.TurnControl.SendPrompt(testCtx, ports.PromptRequest{BotID: "b", Text: "any updates", ClientRequestID: &crid, ExpectedRunID: &run})
 	if turnKind(err) != ports.TurnBusy {
@@ -429,5 +431,70 @@ func TestAMissingStopServiceRefusesAQueueableRelayBeforeAnyWrite(t *testing.T) {
 	}
 	if n := e.count(t, "SELECT COUNT(*) FROM turns"); n != turns || e.typed() != 0 {
 		t.Fatalf("turns %d→%d typed %d", turns, n, e.typed())
+	}
+}
+
+const inFlightSeed = "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('busy','c','r','web','in_flight','ok','2026-01-01T00:00:00.000Z');"
+
+func (e *env) rows(t *testing.T) [3]int64 {
+	t.Helper()
+	return [3]int64{e.count(t, "SELECT COUNT(*) FROM turns"), e.count(t, "SELECT COUNT(*) FROM messages"), e.count(t, "SELECT COUNT(*) FROM conversations")}
+}
+
+func wantUnwired(t *testing.T, name string, err error, what string) {
+	t.Helper()
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcUpstream || !strings.Contains(lc.Message, what) {
+		t.Fatalf("%s: want %s reported unwired, got %v", name, what, err)
+	}
+}
+
+func queueables(o *prompt.Orchestrator, bot string) map[string]func() error {
+	return map[string]func() error{
+		"api_queue": func() error {
+			_, err := o.PromptFromAPIQueueIfBusy(testCtx, bot, "hi", "keep-warm:api-q", nil, prompt.RelaySrc{}, false, nil)
+			return err
+		},
+		"relay_queue": func() error {
+			from := "other"
+			_, err := o.PromptRelayedQueueable(testCtx, bot, "hi", "keep-warm:relay-q", &from, ports.QueueClassDaemonNotice)
+			return err
+		},
+	}
+}
+
+func TestMissingGatesAreCheckedBeforeTheInFlightQueueBranch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, inFlightSeed)
+	before := e.rows(t)
+	for name, send := range queueables(e.w.Orchestrator, "b") {
+		wantUnwired(t, name, send(), "resume gate")
+	}
+	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
+	from := "other"
+	_, err := e.w.Orchestrator.PromptRelayedQueueable(testCtx, "b", "hi", "keep-warm:relay-stop", &from, ports.QueueClassDaemonNotice)
+	wantUnwired(t, "relay_queue without stop", err, "stop service")
+	if after := e.rows(t); after != before || e.typed() != 0 {
+		t.Fatalf("turns/messages/conversations %v→%v typed %d", before, after, e.typed())
+	}
+}
+
+func TestAMissingGateIsReportedBeforeAFirstPromptCreatesTheConversation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "DELETE FROM conversations;")
+	before := e.rows(t)
+	if before[2] != 0 {
+		t.Fatalf("seed must leave no conversation: %v", before)
+	}
+	o := e.w.Orchestrator
+	_, err := o.Prompt(testCtx, "b", "hi", "keep-warm:first")
+	wantUnwired(t, "plain", err, "resume gate")
+	for name, send := range queueables(o, "b") {
+		wantUnwired(t, name, send(), "resume gate")
+	}
+	_, err = e.w.DraftSubmit.Submit(testCtx, "b", "tok", "keep-warm:draft")
+	wantUnwired(t, "submit_draft", err, "resume gate")
+	if after := e.rows(t); after != before || e.typed() != 0 {
+		t.Fatalf("turns/messages/conversations %v→%v typed %d", before, after, e.typed())
 	}
 }
