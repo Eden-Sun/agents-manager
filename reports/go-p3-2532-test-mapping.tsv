@@ -44,3 +44,4 @@ daemon/src/expert_cluster.rs	(new)	added: ClaimTarget 的 key.project_id 須等�
 daemon/src/expert_cluster.rs	(new)	added: PickToStartMember 的 manager_use（#2532 審查）	TestPickToStartSkipsMembersTheManagerMayNotUse
 daemon/src/expert_cluster.rs	(new)	added: StartOneIfNeeded 有閒置成員就不啟動（#2532 審查）	TestAClusterWithAnIdleMemberStartsNoOne
 daemon/src/expert_cluster.rs	(new)	added: MemberIdle 的 manager_use 與 quota_blocked（#2532 審查）	TestMemberIdleRequiresManagerUseAndUnblockedQuota
+daemon/src/expert_cluster.rs	(new)	added: context 依 f64::total_cmp（-0.0 勝 0.0）、完全平手依 id、Running 條件、未知 context 當 50（#2532 審查）	TestPickBestTieBreakersMatchRust
