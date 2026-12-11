@@ -304,6 +304,69 @@
       "unknown": []
     },
     {
+      "expected": "[judge]\nmodel = 'x'\nenabled = true\n\n[agents]\nm = 1\n\n[agents.projects]\nx = 1\n",
+      "name": "implicit_parent_after_table_gaining_key",
+      "next": "[agents]\nm = 1\n\n[agents.projects]\nx = 1\n\n[judge]\nmodel = \"x\"\nenabled = true\n",
+      "old": "[judge]\nmodel = 'x'\n\n[agents.projects]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[judge]\nmodel = 'x'\nenabled = true\n\n[agents]\nm = 1\n\n[agents.projects]\nx = 1\n",
+      "name": "implicit_parent_after_table_gaining_key_judge_first",
+      "next": "[judge]\nmodel = \"x\"\nenabled = true\n\n[agents]\nm = 1\n\n[agents.projects]\nx = 1\n",
+      "old": "[judge]\nmodel = 'x'\n\n[agents.projects]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1\nz = 2\n\n[s.sub]\nq = 1\n\n[a]\nm = 1\n\n[a.b]\nk = 1\n",
+      "name": "implicit_parent_after_table_gaining_key_and_subtable",
+      "next": "[a]\nm = 1\n\n[a.b]\nk = 1\n\n[s]\nx = 1\nz = 2\n\n[s.sub]\nq = 1\n",
+      "old": "[s]\nx = 1\n\n[a.b]\nk = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1\nz = 2\n\n[s.sub]\nq = 1\n\n[t]\ny = 1\n",
+      "name": "table_gaining_key_and_subtable_before_next_table",
+      "next": "[s]\nx = 1\nz = 2\n\n[s.sub]\nq = 1\n\n[t]\ny = 1\n",
+      "old": "[s]\nx = 1\n\n[t]\ny = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[a]\nm = 1\n\n[a.b]\nn = 2\n[a.b.c]\nk = 1\n",
+      "name": "implicit_parents_nested_same_offset",
+      "next": "[a.b]\nn = 2\n\n[a]\nm = 1\n\n[a.b.c]\nk = 1\n",
+      "old": "[a.b.c]\nk = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "r = 1\n\n[a]\nm = 1\n\n[a.b]\nn = 2\n\n[a.b.c]\nk = 1\n",
+      "name": "implicit_parents_nested_after_root_key",
+      "next": "r = 1\n\n[a.b]\nn = 2\n\n[a]\nm = 1\n\n[a.b.c]\nk = 1\n",
+      "old": "r = 1\n\n[a.b.c]\nk = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[agents]\nm = 1\n[server]\nx = 1\n",
+      "name": "append_table_without_blank_after_implicit_parent",
+      "next": "[agents]\nm = 1\n[server]\nx = 1\n",
+      "old": "[agents.projects]\nx = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "a = 1\n\n[t]\nk = 1\n",
+      "name": "append_first_table_with_blank_prefix",
+      "next": "a = 1\n\n[t]\nk = 1\n",
+      "old": "a = 1\n",
+      "unknown": []
+    },
+    {
+      "expected": "[s]\nx = 1\n\n[s.a]\nk = 1\n\n[s.b]\nq = 2\n\n[t]\ny = 1\n",
+      "name": "subtable_added_after_existing_subtable",
+      "next": "[s]\nx = 1\n\n[s.a]\nk = 1\n\n[s.b]\nq = 2\n\n[t]\ny = 1\n",
+      "old": "[s]\nx = 1\n\n[s.a]\nk = 1\n\n[t]\ny = 1\n",
+      "unknown": []
+    },
+    {
       "expected": "title = 1\n[[hosts]]\nid = \"n\"\n",
       "name": "aot_empty_old_add",
       "next": "title = 1\n[[hosts]]\nid = \"n\"\n",

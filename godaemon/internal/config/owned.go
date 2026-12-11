@@ -184,6 +184,7 @@ func renderOwned(base []byte, next Config) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	plain = "\n" + plain
 	unknown, err := unknownKeys(base)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnportedRewrite, err)
