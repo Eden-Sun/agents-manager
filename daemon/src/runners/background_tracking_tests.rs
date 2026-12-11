@@ -84,6 +84,11 @@ async fn grok_quota_poller_is_tracked_and_stops_at_shutdown() {
 }
 
 #[tokio::test]
+async fn muse_quota_poller_is_tracked_and_stops_at_shutdown() {
+    tracked_and_stops(false, crate::runners::quota_muse::spawn_muse_poller).await;
+}
+
+#[tokio::test]
 async fn agy_quota_poller_is_tracked_and_stops_at_shutdown() {
     tracked_and_stops(false, crate::runners::quota_agy::spawn_agy_poller).await;
 }

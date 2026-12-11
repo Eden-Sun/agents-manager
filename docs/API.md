@@ -2435,7 +2435,7 @@ agy 的 `payload` 是 stdin JSON（camelCase：`conversationId`、`transcriptPat
 
 ## 12. 模型、fast、attach、額度、工具、人設、GitHub
 
-### 12.1 `GET /api/models?kind=claude|codex|grok|agy&host=<name>&identity=<name>&refresh=1`
+### 12.1 `GET /api/models?kind=claude|codex|grok|agy|muse&host=<name>&identity=<name>&refresh=1`
 
 `herdr models --kind <kind> [--host <host>] [--identity <name>]` 使用同一條路由與 bot 憑證。`self_host=1` 在未指定 `host` 時取驗證後的 Bot／Child 所在主機。未帶 `self_host` 時仍預設 `local`。
 
@@ -2447,7 +2447,9 @@ Bot 呼叫此路由時，連線目的地是 daemon，`host` 則是要執行 CLI 
 
 某 host 上某 kind 可用的模型。`host` 省略 = `local`；快取 10 分鐘（key = host+kind+identity），`refresh=1` 強制重抓；遠端經 ssh 跑同一條管線。一般 Bot 只讀新鮮快取；未命中或過期回 503 `model_cache_miss`，請求本身不執行本機或遠端 CLI，但 daemon 會在背景排一趟刷新（#1890，見下段）。身份新增或刪除時，該名字（任何主機）的清單快取作廢，下一次讀取重抓（#1349）。一般 Bot 帶 `refresh=1|true|yes` 回 403 `user_only`；User 與已登記 AGM 角色維持現有即時探測行為。
 
-**最後抓到的清單（`stale`／`fetched_at`）**：每次成功的 CLI 查詢（codex／grok／agy，來源不是 `static`）都把結果寫到 `{data_dir}/models-last/<host>-<kind>-<identity>.json`（0600，暫存檔＋rename；檔名片段只留 `[A-Za-z0-9._-]`，被改過的補雜湊，不同 identity 不互蓋）。之後查詢失敗（或 agy 退回寫死清單）時先回這份：body 多 `"stale": true`，`fetched_at` 是當初抓到的時間；成功的回應沒有 `stale` 欄位。daemon 重啟後第一次查詢失敗也適用。檔案不存在、壞掉或沒有模型時才回錯誤（agy 退回寫死的 3.8 Flash 三檔；claude 本來就是寫死清單，不存）。stale 回應不進 10 分鐘記憶體快取，下次請求會再試一次。
+**最後抓到的清單（`stale`／`fetched_at`）**：每次成功的 CLI 查詢（codex／grok／agy／muse，來源不是 `static`）都把結果寫到 `{data_dir}/models-last/<host>-<kind>-<identity>.json`（0600，暫存檔＋rename；檔名片段只留 `[A-Za-z0-9._-]`，被改過的補雜湊，不同 identity 不互蓋）。之後查詢失敗（或 agy 退回寫死清單）時先回這份：body 多 `"stale": true`，`fetched_at` 是當初抓到的時間；成功的回應沒有 `stale` 欄位。daemon 重啟後第一次查詢失敗也適用。檔案不存在、壞掉或沒有模型時才回錯誤（agy 退回寫死的 3.8 Flash 三檔；claude 本來就是寫死清單，不存）。stale 回應不進 10 分鐘記憶體快取，下次請求會再試一次。
+
+**muse**（#2561）：`source = "muse-cli"`。清單來自 `muse exec --list-models`（在該主機的 `$HOME`、以該身份的 `XDG_CONFIG_HOME` 執行，帶 `MUSE_NO_AUTO_UPDATE=1`；需已登入）。每列 `display_name` 同 `id`、`is_default` 恆為 `false`（CLI 不標預設，由使用者選）、`default_effort` 為 `high`、`efforts` 為 `["minimal","low","medium","high","xhigh"]`、`service_tiers` 恆為空。未登入或 CLI 失敗時回上次抓到的清單（`stale: true`）；沒有上次清單就回錯誤，一般 Bot 照常是 503 `model_cache_miss`。
 
 **背景刷新（#1890）**：一般 Bot 的 `GET /api/models` 未命中或過期時，daemon 依同一格（host+kind+identity）排一趟刷新，跑的是 `refresh=1` 的同一條管線。請求本身仍回 503，不等刷新結果，Bot 不取得 `refresh` 權限。
 - 範圍：host 必須存在；`identity` 必須是這台 host 設定過、且 kind 相符的身份；不符合的格子不排程（回 `state:"none"`）。
@@ -2522,7 +2524,8 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
     "claude:cc1": { "…": "同上，account = \"cc1\"" },
     "mac_builder/claude": { "…": "mac_builder 上讀到的同一組欄位，host = \"mac_builder\"" },
     "grok": { "five_hour": null, "seven_day": {"used_pct": 14.0, "resets_at": "…", "low": false, "critical": false}, "plan": "SuperGrok", "updated_at": "…", "source": "grok-usage", "host": "local" },
-    "agy": { "five_hour": {"used_pct": 77.0, "resets_at": "…", "low": true, "critical": false}, "seven_day": {"used_pct": 2.0, "resets_at": "…", "low": false, "critical": false}, "plan": null, "updated_at": "…", "source": "agy-usage", "host": "local" }
+    "agy": { "five_hour": {"used_pct": 77.0, "resets_at": "…", "low": true, "critical": false}, "seven_day": {"used_pct": 2.0, "resets_at": "…", "low": false, "critical": false}, "plan": null, "updated_at": "…", "source": "agy-usage", "host": "local" },
+    "muse": { "five_hour": {"used_pct": 5.0, "resets_at": "…", "low": false, "critical": false}, "seven_day": {"used_pct": 1.0, "resets_at": "…", "low": false, "critical": false}, "plan": "Muse Code Everyday Usage", "updated_at": "…", "source": "muse-usage", "host": "local" }
 } }
 ```
 
@@ -2542,6 +2545,7 @@ Codex 清單排除上述改派值；app-server 的預設若是被排除的模型
   **身份是 run 起來時的那個**（issue #238，`quota::billing_identity`）：bot 在跑的時候改身份要重啟才生效，這段時間 pane 裡還是舊帳號，
   statusLine 讀數、撞限、成功回合清撞限、派送與排隊的閘門都記在／看 `runs.runtime_identity`；沒有 run、或 run 沒記（收編的 pane、升級前的舊列）
   才用 `bots.identity`。讀不到 run 時閘門照擋（不拿設定的身份猜）。
+- **muse**（#2561）：來源是 `muse usage --json`（不耗模型回合），每 5 分鐘、以及 `refresh=1` 時問一次；預設帳號寫裸 `muse`，env 帶 `XDG_CONFIG_HOME` 的 muse 身份另寫 `muse:<身份>`。`five_hour`＝CLI 的 `allowance.window`（短窗）、`seven_day`＝`allowance.weekly`，`used_pct`＝`usedPercent`（已用）、`resets_at`＝`resetsAtMs`、`plan`＝`tier`、`updated_at`＝`asOfMs`。沒裝 muse 的主機沒有這一格；未登入、或兩個窗都讀不出來時不寫入，保留上一筆讀數。
 - `used_pct` 0–100；`resets_at` RFC3339 或 `null`；`five_hour` / `seven_day` 任一可為 `null`。
   Codex `codex-app-server` 是完整權威讀數：依 `windowDurationMins` 分窗，只有 10080 分鐘週窗的方案（例如 `prolite`）回 `five_hour: null`，並清掉快取的舊 5h 窗；本機與遠端主機一致。兩個窗都讀不出來（空的 `rateLimits`、格式錯誤）不是讀數：daemon 當成探測失敗，不寫入，舊的窗與撞限保留（#1506）。部分 statusline 讀數仍沿用缺少的舊窗。缺窗不產生 low／critical 警示；權威週窗新鮮且未見底、沒有撞限時，AGM 額度判斷可回復可用。
 - `updated_at` 是這筆讀數的時間；`stale = true` 代表 daemon 剛重啟、先從 DB 的 `quota_cache` 回填上一輪讀數，新的探測尚未回來。這筆仍可畫量表，但 UI 要以淡色／年齡提示它不是最新值；新探測透過 `quota_updated` 回來後會變成 `stale = false`。執行中太久沒人更新（超過 30 分鐘，最慢的健康節奏是 claude `/usage` 的 10 分鐘）的讀數，`GET /api/quota` 也回 `stale = true`（探測壞掉時舊數字不會假裝新鮮）；`quota_updated` 事件帶的是剛寫入的讀數，一律 `stale = false`。讀數的重置時間已過時，開機回填沿用既有規則清掉過期的 `limit_hit`，不會拿舊的「用完了」擋派送。
