@@ -513,8 +513,8 @@ func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
-	if c.events.runtime != nil || len(c.loops) != 0 {
-		t.Fatalf("a status path that cannot project bot_status must not start: runtime=%v loops=%d", c.events.runtime, len(c.loops))
+	if n := eventsLoopCount(c); c.events.runtime != nil || n != 0 {
+		t.Fatalf("a status path that cannot project bot_status must not start: runtime=%v loops=%d", c.events.runtime, n)
 	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
@@ -523,9 +523,19 @@ func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
-	if c.events.runtime == nil || len(c.loops) != 3 {
-		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, len(c.loops))
+	if n := eventsLoopCount(c); c.events.runtime == nil || n != 3 {
+		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, n)
 	}
+}
+
+func eventsLoopCount(c *core) int {
+	n := 0
+	for _, l := range c.loops {
+		if knownLoops[l.name] == "W8" {
+			n++
+		}
+	}
+	return n
 }
 
 func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {

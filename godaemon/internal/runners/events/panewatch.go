@@ -34,15 +34,18 @@ func (r *Registry) WatchPane(parent context.Context, p PaneWatch) {
 		r.mu.Unlock()
 		return
 	}
+	t, ctx, ok := r.admitLocked(parent)
+	if !ok {
+		r.mu.Unlock()
+		return
+	}
 	r.nextGen++
 	gen := r.nextGen
 	r.gens[key] = gen
-	ctx, cancel := context.WithCancel(parent)
-	t := &task{cancel: cancel, done: make(chan struct{})}
 	r.watchers[key] = t
 	r.mu.Unlock()
 	go func() {
-		defer close(t.done)
+		defer r.finish(t)
 		switch p.run(ctx) {
 		case paneCancelled:
 		case paneRunEnded:

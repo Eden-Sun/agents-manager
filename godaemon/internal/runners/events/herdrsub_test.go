@@ -403,3 +403,79 @@ func TestStopAllReturnsOnlyAfterEveryGlobalLoopAndPaneWatcherHasReturned(t *test
 		t.Fatalf("StopAll returned with %d/2 global loops and %d/2 pane watchers finished", g, w)
 	}
 }
+
+type exitGate struct {
+	cancelled chan struct{}
+	release   chan struct{}
+	exited    atomic.Bool
+}
+
+func newExitGate() *exitGate {
+	return &exitGate{cancelled: make(chan struct{}, 1), release: make(chan struct{})}
+}
+
+func (g *exitGate) hold(ctx context.Context) {
+	<-ctx.Done()
+	g.cancelled <- struct{}{}
+	<-g.release
+	g.exited.Store(true)
+}
+
+func (g *exitGate) stopAllWaits(t *testing.T, r *Registry, stop func()) {
+	t.Helper()
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	<-g.cancelled
+	result := make(chan bool, 1)
+	go func() {
+		r.StopAll()
+		result <- g.exited.Load()
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(g.release)
+	if !<-result {
+		t.Fatal("StopAll returned while a task cancelled by a concurrent stop had not exited yet")
+	}
+	<-stopped
+}
+
+type gatedSessions struct {
+	Sessions
+	gate *exitGate
+}
+
+func (s *gatedSessions) Client(ctx context.Context, _, _ string) (Client, bool) {
+	s.gate.hold(ctx)
+	return nil, false
+}
+
+func TestStopAllWaitsForAGlobalLoopAConcurrentStopGlobalIsStillDraining(t *testing.T) {
+	r := NewRegistry()
+	g := newExitGate()
+	r.StartGlobal(context.Background(), LocalHost, "s", g.hold)
+	g.stopAllWaits(t, r, func() { r.StopGlobal(LocalHost, "s") })
+
+	var late atomic.Bool
+	r.StartGlobal(context.Background(), LocalHost, "s2", func(context.Context) { late.Store(true) })
+	time.Sleep(20 * time.Millisecond)
+	if late.Load() {
+		t.Fatal("StartGlobal after StopAll must not start a new loop")
+	}
+}
+
+func TestStopAllWaitsForAPaneWatcherAConcurrentUnwatchIsStillDraining(t *testing.T) {
+	r := NewRegistry()
+	g := newExitGate()
+	key := PaneKey{Host: LocalHost, Session: "s", Pane: "p"}
+	r.WatchPane(context.Background(), PaneWatch{Key: key, Sessions: &gatedSessions{gate: g}, Hooks: newRecHooks()})
+	g.stopAllWaits(t, r, func() { r.Unwatch(key) })
+
+	late := PaneKey{Host: LocalHost, Session: "s", Pane: "late"}
+	r.WatchPane(context.Background(), PaneWatch{Key: late, Sessions: &slowExitSessions{}, Hooks: newRecHooks()})
+	if r.HasWatcher(late) {
+		t.Fatal("WatchPane after StopAll must not register a new watcher")
+	}
+}
