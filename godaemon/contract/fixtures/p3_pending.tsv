@@ -6,10 +6,8 @@ POST	/api/bots/{id}/credential/rotate	P3-4n-a #2501
 PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 PATCH	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 DELETE	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-POST	/api/services/daemon-swap/restart-window	unassigned	未列入任何 P3 單
 GET	/api/judge/shadow	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/judge/collision-check	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
-POST	/api/services/daemon-swap/probe/{id}	unassigned	未列入任何 P3 單
 POST	/api/bots/{id}/terminal	P3-4n-b #2502	
 PUT	/api/bots/{id}/terminal	P3-4n-b #2502	
 PATCH	/api/bots/{id}/terminal	P3-4n-b #2502	
@@ -147,9 +145,6 @@ GET	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先�
 PUT	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/deploy/status	unassigned	未列入任何 P3 單
-POST	/api/deploy/wait/escalate	unassigned	未列入任何 P3 單
-POST	/api/deploy/wait/dismiss	unassigned	未列入任何 P3 單
 POST	/api/hosts/{name}/tools/install	P3-5b #2481	
 GET	/api/supervisor/responder/start	P3-4m #2492	
 POST	/api/supervisor/responder/start	P3-4m #2492	
@@ -276,7 +271,6 @@ POST	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501
 PUT	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 PATCH	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 DELETE	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-POST	/api/deploy/now	unassigned	未列入任何 P3 單
 POST	/api/mem/processes/kill	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/changelog/translation	P3-5i #2469	
