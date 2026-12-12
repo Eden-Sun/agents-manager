@@ -248,6 +248,8 @@ func (c openAICall) refresh(ctx context.Context, state map[string]any, clientID,
 }
 
 func (s *Service) writeOpenAIState(ctx context.Context, path string, data []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupBudget)
+	defer cancel()
 	dir, err := s.newStateDir(ctx, path)
 	if err != nil {
 		return err

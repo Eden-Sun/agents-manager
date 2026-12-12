@@ -3,6 +3,7 @@ package consolebalance
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strings"
 	"testing"
@@ -66,6 +67,58 @@ func TestAHungRenewalAfterShutdownGivesUpWithinItsBudget(t *testing.T) {
 		<-done
 		if strings.Contains(g.saved(t), "rt.NEW") {
 			t.Fatal("a renewal that never answered must not be saved")
+		}
+	})
+}
+
+type lateAnswer struct {
+	inner  *fakeOpenAI
+	delay  time.Duration
+	cancel context.CancelFunc
+}
+
+func (l lateAnswer) PortMode() ports.Mode { return l.inner.mode }
+
+func (l lateAnswer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path != "/oauth/token" {
+		return l.inner.RoundTrip(r)
+	}
+	l.cancel()
+	select {
+	case <-time.After(l.delay):
+		return l.inner.RoundTrip(r)
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+}
+
+type slowWrites struct {
+	*watchedFiles
+	delay time.Duration
+}
+
+func (f slowWrites) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	select {
+	case <-time.After(f.delay):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return f.watchedFiles.WriteFileAtomic(ctx, path, data, mode)
+}
+
+func TestALateRenewalStillGetsItsOwnTimeToBeSaved(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		g.login(t, time.Hour, "rt.OLD")
+		g.openai.token = func() (int, string) {
+			return 200, fmt.Sprintf(`{"access_token":%q,"refresh_token":"rt.NEW"}`, token(time.Now().Add(240*time.Hour)))
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		g.Service.HTTP = lateAnswer{inner: g.openai, delay: 29 * time.Second, cancel: cancel}
+		g.Service.Files = slowWrites{watchedFiles: g.files, delay: 2 * time.Second}
+		g.RunOpenAI(ctx)
+		if !strings.Contains(g.saved(t), "rt.NEW") {
+			t.Fatal("a renewal answered near the end of the budget was lost: the write shared the nearly spent deadline")
 		}
 	})
 }
