@@ -72,7 +72,7 @@ func (rv Resolver) childCheck(p Principal, r *http.Request) *Rejection {
 			return userOnly()
 		}
 		if decodeOK {
-			allowed, err := rv.scheduleReadAllows(p.ParentBotID, false, segs)
+			allowed, err := rv.scheduleReadAllows(r.Context(), p.ParentBotID, false, segs)
 			if err != nil {
 				return unavailable()
 			}
@@ -86,7 +86,7 @@ func (rv Resolver) childCheck(p Principal, r *http.Request) *Rejection {
 		return botScopeDenied(p.ChildID, "")
 	}
 	if !scheduleRead {
-		rej, err := rv.authorizeBotPath(p.ChildID, r.Method, segs)
+		rej, err := rv.authorizeBotPath(r.Context(), p.ChildID, r.Method, segs)
 		if err != nil {
 			return unavailable()
 		}

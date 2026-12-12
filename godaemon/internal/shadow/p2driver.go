@@ -25,7 +25,7 @@ type P2HTTPDriverOptions struct {
 	Handler        http.Handler
 	StateMachine   Driver
 	UIToken        string
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
 }
 
 type P2HTTPDriver struct {

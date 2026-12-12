@@ -56,7 +56,7 @@ var plan = []route{
 	{batch: "1B", pattern: "/api/supervisor/evidence", list: "messages", forwardsStranger: true, build: evidence},
 	{batch: "1B", pattern: "/api/supervisor/assignments", list: "assignments", forwardsStranger: true, build: assignments},
 	{batch: "1B", pattern: "/api/supervisor/assignments/{id}", forwardsStranger: true, build: assignment},
-	{batch: "1C", pattern: "/api/bots/{id}/messages", list: "messages", forwardsStranger: true, build: messages},
+	{batch: "1C", pattern: "/api/bots/{id}/messages", list: "messages", build: messages},
 }
 
 func selectRoutes(list string) ([]route, error) {
