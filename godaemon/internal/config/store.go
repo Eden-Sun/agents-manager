@@ -16,7 +16,7 @@ import (
 
 var ErrConfigChangedOnDisk = ports.NewPortError(ports.PortConflict, "config.toml changed on disk; keeping the file as it is")
 
-var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live ~/.config/agents-manager/config.toml")
+var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live config.toml")
 
 var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config.toml cannot be written by Go without losing or misplacing data; keeping the file as it is")
 
@@ -105,7 +105,10 @@ func shadowTarget(path string) (string, error) {
 		return "", ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
 	}
 	target := resolvePath(abs)
-	if sameLocation(target, resolvePath(live)) {
+	if sameLocation(target, live) {
+		return "", ErrLivePath
+	}
+	if dataDir := os.Getenv("AM_DATA_DIR"); dataDir != "" && sameLocation(target, filepath.Join(dataDir, fileName)) {
 		return "", ErrLivePath
 	}
 	return target, nil
@@ -114,6 +117,11 @@ func shadowTarget(path string) (string, error) {
 func sameLocation(a, b string) bool {
 	ra, rb := resolvePath(a), resolvePath(b)
 	if strings.EqualFold(ra, rb) {
+		return true
+	}
+	fa, aErr := os.Stat(ra)
+	fb, bErr := os.Stat(rb)
+	if aErr == nil && bErr == nil && os.SameFile(fa, fb) {
 		return true
 	}
 	da, errA := os.Stat(filepath.Dir(a))

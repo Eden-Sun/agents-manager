@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -99,7 +100,6 @@ func newRuntimeSet(c *core) ports.RuntimeSet {
 		ssh:           deny,
 		push:          deny,
 		stdio:         deny,
-		deployGit:     deny,
 		deployActions: shadowDeployActions{deny: deny},
 		herdrRoutes:   shadowHerdrRoutes{c},
 		herdrSocket:   func(context.Context, string) (*herdr.Client, error) { return nil, deny.refuse("讀 herdr socket") },
@@ -369,13 +369,30 @@ func (f shadowFS) openAppend(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := f.dir.OpenFile(rel, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	prior, err := f.dir.Lstat(rel)
+	flags := os.O_RDWR | os.O_APPEND | syscall.O_NONBLOCK
+	var h *os.File
+	if errors.Is(err, fs.ErrNotExist) {
+		h, err = f.dir.OpenFile(rel, flags|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			prior, err = f.dir.Lstat(rel)
+		}
+	}
+	if err != nil {
+		return nil, f.confine(path, err)
+	}
+	if prior != nil {
+		if !prior.Mode().IsRegular() {
+			return nil, &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+		}
+		h, err = f.dir.OpenFile(rel, flags, 0)
+	}
 	if err != nil {
 		return nil, f.confine(path, err)
 	}
 	st, err := h.Stat()
-	if err == nil && st.IsDir() {
-		err = &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not a regular file: %w", fs.ErrInvalid)}
+	if err == nil && (!st.Mode().IsRegular() || (prior != nil && !os.SameFile(prior, st))) {
+		err = &fs.PathError{Op: "open", Path: path, Err: fmt.Errorf("not the expected regular file: %w", fs.ErrInvalid)}
 	}
 	if err == nil {
 		err = f.soleLink(h, path)
@@ -416,15 +433,6 @@ type liveDB struct{ conn *sql.DB }
 func (liveDB) PortMode() ports.Mode { return ports.ModeLive }
 func (d liveDB) DB() *sql.DB        { return d.conn }
 func (d liveDB) IsShadow() bool     { return db.IsShadow(d.conn) }
-
-func (c *core) wireDeployPorts() {
-	c.deploy.now.Git = c.outbound.deployGit
-	c.deploy.now.Actions = c.outbound.deployActions
-}
-
-func (d *denyPort) Run(context.Context, string, ...string) (deploynow.Output, error) {
-	return deploynow.Output{}, d.refuse("deploy git")
-}
 
 func (c *core) liveHostEntry(host ports.HostID) (hostexec.HostEntry, bool) {
 	if c.hosts.auth == nil {

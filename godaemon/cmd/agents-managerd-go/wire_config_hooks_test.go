@@ -105,7 +105,6 @@ func TestShadowConfigValidationBeforeAnyWrite(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := shadowCore(t, func(o *options) {
-				o.port = 17781
 				seed := "[server]\nlisten = '127.0.0.1:17781'\n\n[[projects]]\nid = 'p1'\npath = '/tmp/hook-p1'\nlabel = 'p1'\nhost = 'local'\n\n[[projects.bots]]\nid = 'b1'\nname = 'first'\nkind = 'claude'\n\n[[projects]]\nid = 'p2'\npath = '/tmp/hook-p2'\nlabel = 'p2'\nhost = 'local'\n"
 				if err := os.WriteFile(filepath.Join(o.dataDir, "config.toml"), []byte(seed), 0o600); err != nil {
 					t.Fatal(err)

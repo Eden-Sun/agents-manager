@@ -214,6 +214,9 @@ func newShadowCore(opts options) (*core, error) {
 	if err := checkShadowIsolation(root, opts.shadowDB, opts.dataDir); err != nil {
 		return nil, err
 	}
+	if err := checkShadowPort(opts.port, opts.dataDir); err != nil {
+		return nil, err
+	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
@@ -287,9 +290,6 @@ func (c *core) wireDomains() error {
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
 			return fmt.Errorf("wire %s: %w", d.name, err)
-		}
-		if d.name == "deploy" {
-			c.wireDeployPorts()
 		}
 	}
 	return nil

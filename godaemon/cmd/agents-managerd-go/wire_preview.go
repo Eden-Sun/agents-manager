@@ -258,30 +258,37 @@ func (c *core) previewLiveSources() previewSources {
 }
 
 func wirePreview(c *core) error {
+	snapshotOnly := c.rt.Mode != ports.ModeLive
 	c.preview.sources = c.previewLiveSources()
 	hosts := previewHosts{previewSessions{c}, shareLinks{c}}
 	envs := preview.LiveEnvs{
-		Herdr:      previewHerdr{c},
-		Sessions:   previewSessions{c},
-		Probe:      previewProbe{c},
-		Exec:       shareExec{c},
-		Hosts:      hosts,
-		Management: previewManagementSession,
+		Herdr:        previewHerdr{c},
+		Sessions:     previewSessions{c},
+		Probe:        previewProbe{c},
+		Exec:         shareExec{c},
+		Hosts:        hosts,
+		Management:   previewManagementSession,
+		SnapshotOnly: snapshotOnly,
 	}
 	settings := preview.LiveSettings{Access: previewAccess{c}, Cfg: c.previewCfg}
 	events := preview.LiveEvents{Sink: &eventbus.Sink{Bus: c.bus}}
-	tunnels := previewTunnels{c: c, sealed: c.rt.Mode != ports.ModeLive}
-	proxy, err := preview.NewProxy(tunnels, previewAccess{c})
+	tunnels := previewTunnels{c: c, sealed: snapshotOnly}
+	newProxy := preview.NewProxy
+	if snapshotOnly {
+		newProxy = preview.NewSnapshotProxy
+	}
+	proxy, err := newProxy(tunnels, previewAccess{c})
 	if err != nil {
 		return err
 	}
 	svc, err := preview.New(preview.Deps{
-		Store:    c.store,
-		Envs:     envs,
-		Proxy:    proxy,
-		Events:   events,
-		Settings: settings,
-		Lifetime: shutdownCtx{done: c.state.Shutdown()},
+		Store:        c.store,
+		Envs:         envs,
+		Proxy:        proxy,
+		Events:       events,
+		Settings:     settings,
+		Lifetime:     shutdownCtx{done: c.state.Shutdown()},
+		SnapshotOnly: snapshotOnly,
 	})
 	if err != nil {
 		return err
