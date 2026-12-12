@@ -389,6 +389,7 @@
 | 改專案路徑時 daemon 中途被殺 | 設定檔已是新路徑、DB 還是舊的，重送同一個 path 回 200 但不補。Rust 與 Go 都有；要補得先記一筆 intent，第一階段不做。使用者斷線造成的那種由 `go/s1-q7-project-detach` 修掉 | `I/api/core/projects.go` 的 `patchProject` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
+| Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
 
 ## 13. 上正式環境前必須合入
