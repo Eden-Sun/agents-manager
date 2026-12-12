@@ -154,7 +154,7 @@ func (h *obsHooks) hookDeps(r obsResolved, tracker *observed.Tracker, asks *aska
 		Queue: r.queue, KeepWarm: r.keepWarm, Loss: r.loss, Nudges: r.nudges, Reconcile: r.reconcile,
 		Progress: r.progress, Claims: r.claims, Owed: r.owed, Tools: r.tools,
 		Quotas: r.quotas, QuotaIDs: r.quotaIDs, Limits: r.limits, Agy: w.agyWindow, Notices: r.notices,
-		Permission: tracker, Asks: asks, LimitHits: w.unported, APIErrors: w.unported,
+		Permission: tracker, Asks: asks, LimitHits: c.lcErr.marks, APIErrors: c.lcErr.nudges,
 		Statusline: w.statusline, Background: w.background,
 	}
 }
