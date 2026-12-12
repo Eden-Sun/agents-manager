@@ -476,31 +476,27 @@ func tsSQL(col string) string {
 }
 
 func (s *Store) SweepFinished(ctx context.Context) (int64, error) {
+	if err := s.ready(); err != nil {
+		return 0, err
+	}
 	ts := tsSQL("updated_at")
-	a, err := s.exec(ctx, strings.Replace(sqlSweepEndedTmpl, "{ts}", ts, 1), db.IsoIn(-endedKeep))
+	var count int64
+	err := s.Core.Write(ctx, func(q db.CoreConn) error {
+		if err := backfillPromoteProtectionOn(ctx, q, ""); err != nil {
+			return err
+		}
+		a, err := affected(q.ExecContext(ctx, strings.Replace(sqlSweepEndedTmpl, "{ts}", ts, 1), db.IsoIn(-endedKeep)))
+		if err != nil {
+			return err
+		}
+		b, err := affected(q.ExecContext(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep)))
+		count = a + b
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	b, err := s.exec(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep))
-	return a + b, err
-}
-
-func (s *Store) BeginPromote(ctx context.Context, subject, host, boot string, payload any, ttl int64) (string, error) {
-	body, err := encode(payload)
-	if err != nil {
-		return "", err
-	}
-	id, now := db.NewULID(), db.Now()
-	n, err := s.exec(ctx, `INSERT INTO intents (id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,created_at,updated_at,expires_at)
- SELECT ?,'promote',?,?,?,'staging','running',?,1,?,?,?
- WHERE NOT EXISTS (SELECT 1 FROM intents WHERE kind='promote' AND subject_id=? AND status IN ('pending','running'))`, id, subject, host, body, boot, now, now, db.IsoIn(ttl), subject)
-	if err != nil {
-		return "", err
-	}
-	if n != 1 {
-		return "", errors.New("previous promote still pending")
-	}
-	return id, nil
+	return count, nil
 }
 
 func (s *Store) SavePromote(ctx context.Context, id, boot, step string, payload any) error {
@@ -508,7 +504,9 @@ func (s *Store) SavePromote(ctx context.Context, id, boot, step string, payload 
 	if err != nil {
 		return err
 	}
-	n, err := s.exec(ctx, `UPDATE intents SET step=?,payload_json=?,updated_at=? WHERE id=? AND kind='promote' AND status='running' AND owner_boot=? AND (step IS NULL OR step!='preserve' OR ?='preserve')`, step, body, db.Now(), id, boot, step)
+	n, err := s.exec(ctx, `UPDATE intents SET step=?,payload_json=CASE WHEN json_valid(payload_json)
+		AND json_extract(payload_json,'$.protection_version')=1 THEN json_set(?, '$.protection_version', 1) ELSE ? END,
+		updated_at=? WHERE id=? AND kind='promote' AND status='running' AND owner_boot=? AND (step IS NULL OR step!='preserve' OR ?='preserve')`, step, body, body, db.Now(), id, boot, step)
 	if err != nil {
 		return err
 	}

@@ -106,7 +106,21 @@ func codexCompletion(body hookrecv.HookBody) (session, turn string, ok bool) {
 func discriminator(body hookrecv.HookBody) (string, bool) {
 	var label string
 	var keys []string
-	switch stringField(body.Payload, "hook_event_name", "hookEventName", "type") {
+	event := stringField(body.Payload, "hook_event_name", "hookEventName", "type")
+	if body.Provider == "muse" {
+		var field string
+		active, _ := object(body.Payload)["stop_hook_active"].(bool)
+		switch {
+		case event == "Stop" && !active:
+			field = "last_assistant_message"
+		case event == "UserPromptSubmit":
+			field = "prompt"
+		}
+		if field != "" {
+			return fmt.Sprintf("%s-sha256:%x", field, sha256.Sum256([]byte(stringField(body.Payload, field)))), true
+		}
+	}
+	switch event {
 	case "PostToolUse":
 		label, keys = "tool_use_id", []string{"tool_use_id", "toolUseId"}
 	case "SubagentStart", "SubagentStop":
@@ -127,6 +141,13 @@ func discriminator(body hookrecv.HookBody) (string, bool) {
 func DedupeKey(body hookrecv.HookBody) (string, bool) {
 	if session, turn, ok := codexCompletion(body); ok {
 		return fmt.Sprintf("codex|completed|%d:%s:%d:%s", len(session), session, len(turn), turn), true
+	}
+	if body.Provider == "muse" && stringField(body.Payload, "hook_event_name") == "Stop" {
+		session := stringField(body.Payload, "session_id")
+		turn := stringField(body.Payload, "prompt_id", "turn_id")
+		if d, ok := discriminator(body); ok && session != "" && turn != "" {
+			return fmt.Sprintf("muse|stop|%d:%s|%d:%s|%s", len(session), session, len(turn), turn, d), true
+		}
 	}
 	base, ok := legacyKey(body)
 	if !ok {

@@ -33,7 +33,6 @@ const (
 	sqlTargetTurn        = "SELECT status,delivery,delivery_verified,run_id,completed_at FROM turns WHERE id=?"
 	sqlAdvance           = "UPDATE relay_requests SET to_turn_id=?,to_run_id=?,state=?,attempts=CASE WHEN ? THEN 0 ELSE attempts END,answered_at=CASE WHEN ? THEN COALESCE(answered_at,?,?) ELSE answered_at END WHERE id=? AND state IN ('pending','delivered')"
 	sqlInsertUnabsorbed  = "SELECT EXISTS(SELECT 1 FROM turns t JOIN codex_steers s ON s.bot_id=? AND s.client_request_id=t.client_request_id WHERE t.conversation_id=? AND t.status='queued' AND s.turn_id=? AND s.created_at>?)"
-	sqlMixed             = "SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')"
 	sqlResultTmpl        = "SELECT CASE WHEN t.status='failed' AND t.delivery='unknown' THEN 'unconfirmed' ELSE t.status END,{} FROM turns t WHERE t.id=?"
 	sqlPreviousNotice    = "SELECT id,status,delivery,delivery_verified FROM turns WHERE conversation_id=? AND client_request_id=?"
 	sqlSetNoticeTurn     = "UPDATE relay_requests SET notice_turn_id=? WHERE id=?"

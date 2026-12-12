@@ -32,13 +32,25 @@ func passwordPath(dataDir string, r remoteCfg) (string, bool, error) {
 	return "", false, fmt.Errorf("[build.remote] password_id 格式不對（%q）；到設定頁重新輸入密碼", id)
 }
 
+func (r remoteCfg) passwordHeader() string {
+	return fmt.Sprintf("AGM1\x00%q\x00%q\x00%d\x00", r.Host, r.User, r.SSHPort)
+}
+
+func (t BuildTarget) PasswordRecord(password string) string {
+	return t.r.passwordHeader() + password
+}
+
 func passwordIsSet(dataDir string, r remoteCfg) bool {
 	p, ok, err := passwordPath(dataDir, r)
 	if err != nil || !ok {
 		return false
 	}
 	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular() && st.Size() > 0
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	_, set, err := readSecret(dataDir, r)
+	return err == nil && set
 }
 
 func readSecret(dataDir string, r remoteCfg) (string, bool, error) {
@@ -60,7 +72,11 @@ func readSecretWith(dataDir string, r remoteCfg, read func(string) ([]byte, erro
 		}
 		return "", false, err
 	}
-	s := strings.TrimRight(string(raw), "\r\n")
+	password, bound := strings.CutPrefix(string(raw), r.passwordHeader())
+	if !bound {
+		return "", false, nil
+	}
+	s := strings.TrimRight(password, "\r\n")
 	return s, s != "", nil
 }
 

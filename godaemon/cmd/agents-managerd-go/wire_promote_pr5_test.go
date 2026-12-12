@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -149,7 +151,7 @@ func TestPR5PreserveRejectsOutsideShadowRoot(t *testing.T) {
 	stat := fi.Sys().(*syscall.Stat_t)
 	p := map[string]any{"dest": outside, "source": "/other", "created": []string{outside}, "source_identity": promote.FileIdentity{Ino: 1}, "staged_identity": promote.FileIdentity{Dev: uint64(stat.Dev), Ino: uint64(stat.Ino)}}
 	ctx := context.Background()
-	in, err := c.hostSvc.promoter.D.BeginIntent(ctx, "promote", "child", p)
+	in, err := c.hostSvc.promoter.D.BeginIntent(ctx, "child", "", p)
 	if err != nil {
 		t.Fatal(err)
 	}

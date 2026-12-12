@@ -1,6 +1,7 @@
 package c4
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -206,9 +207,13 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		writeUpstream(w, err)
 		return
 	}
-	body := map[string]any{"bot_id": id, "conversation_id": conv, "turns": turns, "has_more": hasMore}
+	size := 512 * len(msgs)
 	out := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {
+		size += len(m.Content)
+		if m.TerminalSnapshot != nil {
+			size += len(*m.TerminalSnapshot)
+		}
 		out = append(out, messageJSON(m))
 	}
 	if p.Kind == auth.User {
@@ -217,8 +222,46 @@ func messages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	body["messages"] = out
-	writeJSON(w, http.StatusOK, body)
+	writeMessages(w, id, conv, hasMore, out, turns, size)
+}
+
+func writeMessages(w http.ResponseWriter, id, conv string, hasMore bool, out []map[string]any, turns []turn, size int) {
+	var buf bytes.Buffer
+	buf.Grow(size)
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	var err error
+	value := func(v any) {
+		if err == nil {
+			err = enc.Encode(v)
+			if err == nil {
+				buf.Truncate(buf.Len() - 1)
+			}
+		}
+	}
+	buf.WriteString(`{"bot_id":`)
+	value(id)
+	buf.WriteString(`,"conversation_id":`)
+	value(conv)
+	buf.WriteString(`,"has_more":`)
+	value(hasMore)
+	buf.WriteString(`,"messages":[`)
+	for i, m := range out {
+		if i != 0 {
+			buf.WriteByte(',')
+		}
+		value(m)
+	}
+	buf.WriteString(`],"turns":`)
+	value(turns)
+	buf.WriteByte('}')
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf.Bytes())
 }
 
 func writeBad(w http.ResponseWriter, msg string) {

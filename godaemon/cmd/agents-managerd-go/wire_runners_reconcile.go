@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -379,8 +380,10 @@ func (w *reconcileWorld) StopForDeleteLocked(ctx context.Context, bot string) er
 
 func (w *reconcileWorld) SoftDeleteChild(ctx context.Context, bot string) error {
 	if err := w.c.store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE bots SET deleted_at=? WHERE id=? AND deleted_at IS NULL", db.Now(), bot)
-		return err
+		if _, err := q.ExecContext(ctx, "UPDATE bots SET deleted_at=? WHERE id=? AND deleted_at IS NULL", db.Now(), bot); err != nil {
+			return err
+		}
+		return intents.CancelPromoteForDeleteOn(ctx, q, bot)
 	}); err != nil {
 		return err
 	}
@@ -448,7 +451,10 @@ func (t reconcileTurns) SettleOwedDeliveries(ctx context.Context, bot string) er
 	return s.Owed.SettleOwedDeliveries(ctx, bot)
 }
 
-func (reconcileTurns) HasProgressPoller(string) bool { return false }
+func (t reconcileTurns) HasProgressPoller(run string) bool {
+	progress := t.w.c.lcPoll.progress
+	return progress != nil && progress.Pollers().Has(run)
+}
 
 func (t reconcileTurns) ArmProgress(ctx context.Context, run, bot, turn string) {
 	turnSlots{t.w.c}.ArmProgress(ctx, run, bot, turn)
@@ -551,14 +557,8 @@ func wireRunnersIntents(c *core, w *reconcileWorld) error {
 	if err != nil {
 		return err
 	}
-	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
-		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
-	})
-	if err != nil {
-		return err
-	}
-	c.run.reconcile.restart, c.run.reconcile.deletes, c.run.reconcile.promote = restart, deletes, promote
-	return nil
+	c.run.reconcile.restart, c.run.reconcile.deletes = restart, deletes
+	return wirePromoteRecovery(c, w, boot)
 }
 
 func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error) {
@@ -634,6 +634,9 @@ func wireRunnersReconcile(c *core) error {
 	reconciled := false
 	c.recover = append(c.recover,
 		step{order: stepAdoptIntents, name: "adopt open intents", run: func(ctx context.Context) error {
+			if err := c.run.intents.BackfillPromoteProtection(ctx); err != nil {
+				slog.Warn("could not backfill promote protection; child retirement will recheck", "error", err)
+			}
 			if err := c.holds.AdoptOpenIntents(ctx, c.run.intents); err != nil {
 				slog.Error("open intents could not be adopted", "error", err)
 			}

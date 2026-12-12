@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrrecovery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
@@ -43,6 +43,7 @@ type Deps struct {
 	Tasks          ports.BgTasks
 	Clock          ports.Clock
 	DataDir        string
+	Files          ports.LocalFS
 	Timing         Timing
 }
 
@@ -224,11 +225,7 @@ func (s *Service) logLine(u update, phase, msg string) {
 	slog.Info("herdr update: "+msg, "update", u.id, "phase", phase)
 	line := fmt.Sprintf("%s %s %s %s %s\n", db.Now(), u.id, u.target, phase, strings.ReplaceAll(msg, "\n", " "))
 	file := filepath.Join(s.d.DataDir, LogFile)
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
-	if err == nil {
-		_, err = f.WriteString(line)
-		err = errors.Join(err, f.Close())
-	}
+	err := localfs.AppendLog(s.d.Files, file, line)
 	if err != nil {
 		slog.Warn("cannot append to herdr-update.log", "path", file, "error", err)
 	}

@@ -58,12 +58,13 @@ func UnknownIdentity(name, kind, source string, configDir *string) IdentityInfo 
 }
 
 type HostTools struct {
-	Tools           map[string]ToolInfo     `json:"tools"`
-	Identities      map[string]IdentityInfo `json:"identities"`
-	ShellIdentities []Identity              `json:"shell_identities"`
-	UTCOffsetSecs   *int                    `json:"utc_offset_secs"`
-	HerdrCLI        *string                 `json:"herdr_cli"`
-	CheckedAt       string                  `json:"checked_at"`
+	UnsyncableAliases []string                `json:"-"`
+	Tools             map[string]ToolInfo     `json:"tools"`
+	Identities        map[string]IdentityInfo `json:"identities"`
+	ShellIdentities   []Identity              `json:"shell_identities"`
+	UTCOffsetSecs     *int                    `json:"utc_offset_secs"`
+	HerdrCLI          *string                 `json:"herdr_cli"`
+	CheckedAt         string                  `json:"checked_at"`
 }
 
 type Identity = config.IdentityCfg

@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -106,7 +108,6 @@ func same(t *testing.T, what, got, want string) {
 func TestInjectedTextsMatchTheRustSourceByteForByte(t *testing.T) {
 	setup := rustSource(t, rustSetupSource)
 	same(t, "child_agent_rules", ChildAgentRules(), literalAfter(t, setup, "pub fn child_agent_rules() -> &'static str {"))
-	same(t, "REMOTE_HOOK_SH_TEMPLATE", remoteHookTemplate, literalAfter(t, setup, "const REMOTE_HOOK_SH_TEMPLATE: &str = "))
 	same(t, "HERDR_SKILL_DESC", herdrSkillDesc, literalAfter(t, setup, "const HERDR_SKILL_DESC: &str = "))
 	same(t, "skill rules", herdrSkillRulesFormat, strings.Replace(literalAfter(t, setup, "let rules = format!("), "{}", "%s", 1))
 	same(t, "agent_name_note", AgentNameNote("N"), rustFormat(literalAfter(t, setup, "pub fn agent_name_note(agent_name: &str) -> String {"), map[string]string{"agent_name": "N"}))
@@ -115,6 +116,13 @@ func TestInjectedTextsMatchTheRustSourceByteForByte(t *testing.T) {
 	same(t, "codex trailer", CodexCommitAttribution(ptr("M")), rustFormat(literalAfter(t, setup, "};\n    format!(\n        "), map[string]string{"trailer": rustFormat(attribution, map[string]string{"m": "M"})}))
 	same(t, "codex default trailer", CodexCommitAttribution(nil), rustFormat(literalAfter(t, setup, "};\n    format!(\n        "), map[string]string{"trailer": literalAfter(t, setup, "({m}) <noreply@openai.com>\"),\n        None => ")}))
 	same(t, "grok reference", PersonaArgs(testBot("grok"), "n", nil, ptr("/p"))[1], rustFormat(literalAfter(t, setup, "fn grok_rules_reference(path: &str) -> String {\n    let path = serde_json::to_string(path).expect(\"a path string serializes as JSON\");\n    format!("), map[string]string{"path": `"/p"`}))
+}
+
+func TestRemoteHookTemplateMatchesTheGoGolden(t *testing.T) {
+	const want = "33134d1d754ee8a2b07d8f75570b1fdafc6fecee3a8e0da8171980630d0ee522"
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(remoteHookTemplate))); got != want {
+		t.Fatalf("remote hook template SHA-256 = %s, want %s", got, want)
+	}
 }
 
 func TestAuxiliaryTextsMatchTheRustSource(t *testing.T) {

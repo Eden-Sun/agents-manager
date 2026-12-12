@@ -36,7 +36,7 @@ func TestMergeMatchesRustTomlEditFixture(t *testing.T) {
 	}
 	for _, c := range fixture.Merge {
 		unknown := unindexed(c.Unknown)
-		owned := func(path string) bool { return !slices.Contains(unknown, path) }
+		owned := func(path []string) bool { return !slices.Contains(unknown, joinKey(path)) }
 		got, err := Merge(c.Old, c.Next, owned)
 		if err != nil {
 			t.Errorf("%s: %v", c.Name, err)
@@ -71,7 +71,7 @@ func unindexed(paths []string) []string {
 func TestArrayOfTablesBecomingATableIsUnsupported(t *testing.T) {
 	old := "[[p]]\nid = \"1\"\n\n[t]\nk = 1\n"
 	for _, next := range []string{"[p]\nm = 1\n\n[t]\nk = 1\n", "[t]\nk = 1\n\n[p.x]\nk = 1\n", "[p]\nm = 1\n\n[p.x]\nk = 1\n"} {
-		if got, err := Merge(old, next, func(string) bool { return true }); !errors.Is(err, ErrUnsupported) {
+		if got, err := Merge(old, next, ownedAll); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: got %q, %v", next, got, err)
 		}
 	}
@@ -80,7 +80,7 @@ func TestArrayOfTablesBecomingATableIsUnsupported(t *testing.T) {
 func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
 	old := "[[p]]\nid = \"1\"\n\n[[p]]\nid = \"2\"\n"
 	next := "[[p]]\nid = \"2\"\n\n[[p]]\nid = \"1\"\n\n[judge]\nn = 1\n"
-	got, err := Merge(old, next, func(string) bool { return true })
+	got, err := Merge(old, next, ownedAll)
 	want := "[[p]]\nid = \"2\"\n[[p]]\nid = \"1\"\n\n[judge]\nn = 1\n"
 	if err != nil || got != want {
 		t.Fatalf("%v\n got %q\nwant %q", err, got, want)
@@ -89,7 +89,7 @@ func TestNewTableAfterReorderedArrayLandsAfterTheRewrittenRun(t *testing.T) {
 
 func TestOmittedTableWithUnownedKeysKeepsThemAndDropsTheOwnedOnes(t *testing.T) {
 	old := "# head\n[codex]\nSTOP_HOOK = true # keep\nhooks = false\n\n[s]\nx = 1\n"
-	owned := func(path string) bool { return path != "codex.STOP_HOOK" }
+	owned := func(path []string) bool { return !slices.Equal(path, []string{"codex", "STOP_HOOK"}) }
 	got, err := Merge(old, "[s]\nx = 2\n", owned)
 	if want := "# head\n[codex]\nSTOP_HOOK = true # keep\n\n[s]\nx = 2\n"; err != nil || got != want {
 		t.Fatalf("%v\n got %q\nwant %q", err, got, want)

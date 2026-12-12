@@ -300,6 +300,7 @@ func decode(original []byte) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	text = normalizeMultilineCRLF(text)
 	if err := tomltext.CheckTOML10(string(original)); err != nil {
 		return Config{}, err
 	}

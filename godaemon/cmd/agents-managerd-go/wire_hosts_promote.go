@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -14,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -28,6 +31,19 @@ import (
 )
 
 const promoteKind = "claude"
+
+type hostPromoter = promote.Service
+
+func wirePromoteRecovery(c *core, w *reconcileWorld, boot string) error {
+	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
+		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
+	})
+	if err != nil {
+		return err
+	}
+	c.run.reconcile.promote = promote
+	return nil
+}
 
 func wireHostPromote(c *core, rt *cclass.Runtime) {
 	c.hostSvc.promoter = &promote.Service{
@@ -122,8 +138,8 @@ func (o promoteOps) startResume(ctx context.Context, botID string) (string, erro
 	return string(run), err
 }
 
-func (o promoteOps) retire(ctx context.Context, botID, why string) (bool, error) {
-	out, err := o.c.run.reconcile.retire.Retire(ctx, botID, why, reconcile.RetireExplicit)
+func (o promoteOps) retire(ctx context.Context, botID, why, intentID string) (bool, error) {
+	out, err := o.c.run.reconcile.retire.RetirePromoted(ctx, botID, why, intentID)
 	return out == reconcile.RetireRetired, err
 }
 
@@ -313,9 +329,12 @@ func (d promoteDeps) IdentityConfigDir(ctx context.Context, identity *string) (s
 
 func (promoteDeps) NewID() string { return db.NewULID() }
 
-func (d promoteDeps) BeginIntent(ctx context.Context, kind, botID string, payload map[string]any) (promote.Intent, error) {
-	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, d.c.state.BootID(), payload, reconcile.DeleteIntentTTLSecs)
-	return promote.Intent{ID: id}, err
+func (d promoteDeps) BeginIntent(ctx context.Context, botID, recordedRunID string, payload map[string]any) (promote.Intent, error) {
+	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, d.c.state.BootID(), recordedRunID, payload, reconcile.DeleteIntentTTLSecs)
+	if errors.Is(err, intents.ErrPromoteInProgress) {
+		return promote.Intent{}, ports.NewLcConflict("promote_in_progress", nil)
+	}
+	return promote.Intent{ID: id}, apiUpstream(err)
 }
 
 func (d promoteDeps) AbandonIntent(ctx context.Context, in promote.Intent, why string) error {
@@ -336,6 +355,11 @@ func (d promoteDeps) Checkpoint(ctx context.Context, runID string, l promote.Loc
 
 func (d promoteDeps) StopBotLocked(ctx context.Context, guard ports.BotLockGuard) error {
 	_, err := d.c.lcRun.stop.StopBotLocked(ctx, guard)
+	return err
+}
+
+func (d promoteDeps) StopChildForPromoteLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
+	_, err := d.c.lcRun.stop.StopForPromoteLocked(ctx, guard, runID, intent.ID)
 	return err
 }
 
@@ -393,8 +417,8 @@ func (d promoteDeps) InsertSystemNote(ctx context.Context, botID, text string) {
 	_, _ = m.Insert(ctx, messages.NewMessage{ConversationID: conv, Role: "system", Content: text, Source: "system"})
 }
 
-func (d promoteDeps) RetireChild(ctx context.Context, botID string) (bool, error) {
-	return d.retire(ctx, botID, "promoted")
+func (d promoteDeps) RetireChild(ctx context.Context, botID string, intent promote.Intent) (bool, error) {
+	return d.retire(ctx, botID, "promoted", intent.ID)
 }
 
 func (d promoteDeps) world() *reconcileWorld { return &reconcileWorld{c: d.c} }
@@ -473,6 +497,6 @@ func (w *reconcileWorld) StartPromoted(ctx context.Context, botID string) error 
 	return err
 }
 
-func (w *reconcileWorld) RetireChild(ctx context.Context, childID, why string) (bool, error) {
-	return promoteOps{w.c}.retire(ctx, childID, why)
+func (w *reconcileWorld) RetireChild(ctx context.Context, childID, why, intentID string) (bool, error) {
+	return promoteOps{w.c}.retire(ctx, childID, why, intentID)
 }

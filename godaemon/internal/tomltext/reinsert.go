@@ -28,23 +28,24 @@ func Reinsert(old, from, group, child string, wanted func(parentID, id string) b
 	nested := func(d *doc, parent *table) []*table {
 		var out []*table
 		for _, c := range d.children(parent) {
-			if c.aot && c.name == group+"."+child {
+			if c.aot && c.name == joinKey([]string{group, child}) {
 				out = append(out, c)
 			}
 		}
 		return out
 	}
+	key := joinKey([]string{group})
 	end := len(base)
-	for _, t := range od.elems[group] {
+	for _, t := range od.elems[key] {
 		end = od.elemEnd(t)
 	}
 	var edits []edit
-	for _, fp := range fd.elems[group] {
+	for _, fp := range fd.elems[key] {
 		pid, ok := id(fd, fp)
 		if !ok {
 			continue
 		}
-		op := byID(od, od.elems[group], pid)
+		op := byID(od, od.elems[key], pid)
 		if op == nil {
 			if wanted("", pid) {
 				edits = append(edits, edit{end, end, fd.block(fp)})

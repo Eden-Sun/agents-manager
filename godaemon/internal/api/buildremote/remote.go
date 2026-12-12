@@ -44,12 +44,8 @@ func (rt *Runtime) sanitized(ctx context.Context, r config.BuildRemoteCfg) map[s
 }
 
 func (rt *Runtime) passwordSet(ctx context.Context, target remotecargo.BuildTarget) bool {
-	path, ok, err := target.PasswordFile(rt.DataDir)
-	if err != nil || !ok {
-		return false
-	}
-	st, err := rt.Files.Stat(ctx, path)
-	return err == nil && st.Mode().IsRegular() && st.Size() > 0
+	_, set, err := rt.secret(ctx, target)
+	return err == nil && set
 }
 
 func extraHosts(r config.BuildRemoteCfg) []map[string]any {

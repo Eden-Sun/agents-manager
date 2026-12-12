@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -51,6 +51,7 @@ type Upstream interface {
 type Deps struct {
 	Store             *db.CoreStore
 	DataDir           string
+	Files             ports.LocalFS
 	Hosts             Hosts
 	Events            Events
 	EmitBotStatus     func(ctx context.Context, botID string)
@@ -349,13 +350,7 @@ func (s *Service) logPath() string { return filepath.Join(s.d.DataDir, LogFile) 
 
 func (s *Service) logLine(line string) {
 	path := s.logPath()
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
-	if err == nil {
-		_, err = f.WriteString(db.Now() + " " + line + "\n")
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-	}
+	err := localfs.AppendLog(s.d.Files, path, db.Now()+" "+line+"\n")
 	if err != nil {
 		slog.Warn("could not write the cli-update log", "path", path, "error", err)
 	}

@@ -36,10 +36,11 @@ func (nobodyOwned) OpsAlert(context.Context, string, string, string) {}
 
 type projectedConfig struct {
 	*fakeConfig
-	svc   *projection.Service
-	store *config.Store
-	fail  map[string]error
-	after map[string]func()
+	svc              *projection.Service
+	store            *config.Store
+	fail             map[string]error
+	after            map[string]func()
+	beforeTrackedAdd func()
 }
 
 func (c *projectedConfig) step(name string, run func() error) error {
@@ -55,12 +56,44 @@ func (c *projectedConfig) step(name string, run func() error) error {
 	return nil
 }
 
+func (c *projectedConfig) BotEntryJSON(ctx context.Context, pid, id string) *string {
+	cfg, err := c.store.Get()
+	if err != nil {
+		return nil
+	}
+	for _, p := range cfg.Projects {
+		if p.ID == nil || *p.ID != pid {
+			continue
+		}
+		for _, b := range p.Bots {
+			if b.ID != nil && *b.ID == id {
+				s := `{"name":"entry"}`
+				return &s
+			}
+		}
+	}
+	return nil
+}
+
 func (c *projectedConfig) AddBotEntry(ctx context.Context, pid string, b config.BotCfg) error {
 	return c.step("add", func() error { return c.svc.AddBotEntry(ctx, pid, b) })
 }
 
 func (c *projectedConfig) RemoveBotEntry(ctx context.Context, pid, id string) error {
 	return c.step("remove", func() error { return c.svc.RemoveBotEntry(ctx, pid, id) })
+}
+
+func (c *projectedConfig) AddBotEntryTracked(ctx context.Context, pid string, b config.BotCfg) ([]byte, error) {
+	var written []byte
+	if c.beforeTrackedAdd != nil {
+		c.beforeTrackedAdd()
+	}
+	err := c.step("add", func() error { var err error; written, err = c.svc.AddBotEntryTracked(ctx, pid, b); return err })
+	return written, err
+}
+
+func (c *projectedConfig) RemoveBotEntryIfUnchanged(ctx context.Context, pid, id string, written []byte) error {
+	return c.step("remove", func() error { return c.svc.RemoveBotEntryIfUnchanged(ctx, pid, id, written) })
 }
 
 func (c *projectedConfig) SetBotForkFrom(ctx context.Context, pid, id string, from *string) error {
@@ -392,8 +425,8 @@ func TestAHireWhoseLaterStepFailsKeepsTheBotItCreated(t *testing.T) {
 		step, want, role, fork string
 		err                    error
 	}{
-		{"patch", "502 disk is gone", "executor", "", errors.New("disk is gone")},
-		{"fork", "409 conflict config_changed_on_disk", "specialist", "", config.ErrConfigChangedOnDisk},
+		{"patch", "409 conflict bot_created_member_setup_failed half", "executor", "", errors.New("disk is gone")},
+		{"fork", "409 conflict bot_created_member_setup_failed half", "specialist", "", config.ErrConfigChangedOnDisk},
 	} {
 		t.Run(c.step, func(t *testing.T) {
 			e := newHireEnv(t)

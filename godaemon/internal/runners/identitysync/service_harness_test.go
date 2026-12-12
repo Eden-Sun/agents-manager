@@ -19,15 +19,17 @@ import (
 const helperOKReply = `{"backup_path": null, "results": [{"name": "cc4", "status": "created", "reason": null, "created_dirs": []}]}`
 
 type fakeSyncExec struct {
-	mu        sync.Mutex
-	probe     string
-	helper    string
-	helperRC  int
-	probeRC   int
-	onProbe   func()
-	cmds      []string
-	stdins    [][]byte
-	helperRun int
+	mu           sync.Mutex
+	probe        string
+	helper       string
+	helperRC     int
+	helperStderr string
+	probeRC      int
+	onProbe      func()
+	onHelper     func()
+	cmds         []string
+	stdins       [][]byte
+	helperRun    int
 }
 
 func (f *fakeSyncExec) PortMode() ports.Mode { return ports.ModeReplay }
@@ -44,7 +46,10 @@ func (f *fakeSyncExec) Exec(ctx context.Context, _ ports.HostFence, cmd string, 
 		if err := ctx.Err(); err != nil {
 			return ports.ExecResult{}, err
 		}
-		return ports.ExecResult{Stdout: f.helper, ExitCode: f.helperRC}, nil
+		if f.onHelper != nil {
+			f.onHelper()
+		}
+		return ports.ExecResult{Stdout: f.helper, ExitCode: f.helperRC, Stderr: f.helperStderr}, nil
 	}
 	if f.onProbe != nil {
 		f.onProbe()

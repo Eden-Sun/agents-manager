@@ -392,3 +392,20 @@ func TestShadowStoreOutsideLiveDirOpens(t *testing.T) {
 		t.Fatalf("open shadow: %v", err)
 	}
 }
+
+func TestShadowStoreRefusesHardLinkedSettingsInACustomDataDir(t *testing.T) {
+	fakeHome(t)
+	live := t.TempDir()
+	t.Setenv("AM_DATA_DIR", live)
+	original := filepath.Join(live, "config.toml")
+	if err := os.WriteFile(original, []byte("# fake settings\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.Link(original, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.OpenShadowStore(t.Context(), alias, localfs.New()); !errors.Is(err, config.ErrLivePath) {
+		t.Fatalf("want ErrLivePath, got %v", err)
+	}
+}

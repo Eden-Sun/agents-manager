@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 func favourLLM(t *testing.T, store *db.CoreStore, a, b float64) *scriptedLLM {
 	t.Helper()
 	return &scriptedLLM{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","answers":{"q1_a":{"noul":` + ftoa(a) + `},"q1_b":{"noul":` + ftoa(b) + `}}}`), nil
+		return []byte(`{"model":"jev-1.14.0","answers":{"q1_a":{"noul":` + ftoa(a) + `},"q1_b":{"noul":` + ftoa(b) + `}}}`), nil
 	}}
 }
 
@@ -80,7 +81,7 @@ func askRowOf(t *testing.T, store *db.CoreStore) askRow {
 
 func TestAStaleFinalCheckKeepsTheModelTimingAndTokens(t *testing.T) {
 	llm := &scriptedLLM{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","usage":{"input_tokens":77},"answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}}}`), nil
+		return []byte(`{"model":"jev-1.14.0","usage":{"input_tokens":77},"answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}}}`), nil
 	}}
 	svc, store, _ := newRig(t, llm)
 	seedAskRun(t, store, "turn-1")
@@ -99,7 +100,7 @@ func TestAStaleFinalCheckKeepsTheModelTimingAndTokens(t *testing.T) {
 	if stale.matched != `{"tool_use_id":"tu-1"}` || stale.errMsg == nil || *stale.errMsg != "stale" {
 		t.Fatalf("stale row matched/error = %q / %v", stale.matched, stale.errMsg)
 	}
-	if stale.model == nil || *stale.model != "jev-1.13.0" || stale.ms == nil || *stale.ms != *landed.ms || stale.tokens == nil || *stale.tokens != 77 {
+	if stale.model == nil || *stale.model != "jev-1.14.0" || stale.ms == nil || *stale.ms != *landed.ms || stale.tokens == nil || *stale.tokens != 77 {
 		t.Fatalf("stale row lost model/ms/input_tokens: %+v", stale)
 	}
 }
@@ -246,5 +247,24 @@ func TestNoPromptToGoByMeansNoRequest(t *testing.T) {
 	}
 	if askOnce(t, svc, deps, cfgFor(true, "P1"), "run-ask", "tu-e", twoOptionInput()) || llm.count() != 0 {
 		t.Fatal("asked without a prompt")
+	}
+}
+
+func TestStoredAskHintPreservesRustNumbers(t *testing.T) {
+	llm := favourLLM(t, nil, 0.9, 0.2)
+	svc, store, _ := newRig(t, llm)
+	seedAskRun(t, store, "turn-1")
+	deps := &askDeps{fakeDeps: &fakeDeps{keyReady: true}, pending: true}
+	if !askOnce(t, svc, deps, cfgFor(true, "P1"), "run-ask", "tu-1", twoOptionInput()) {
+		t.Fatal("first ask should land")
+	}
+	mustExec(t, store, `UPDATE judge_shadow SET matched_line=json_set(matched_line, '$.questions', json('[{"count":9007199254740993,"score":0.00048699999999999997}]')) WHERE regex_verdict='ask_option'`)
+	pending, err := svc.LookupAsk(t.Context(), "run-ask", "tu-1")
+	if err != nil || pending.Kind != AskHint {
+		t.Fatalf("missing stored hint: %v", err)
+	}
+	got, err := serdejson.MarshalSortedString(pending.Hint["questions"])
+	if err != nil || got != `[{"count":9007199254740993,"score":0.000487}]` {
+		t.Fatalf("stored hint lost Rust numbers: %s, %v", got, err)
 	}
 }
