@@ -22,7 +22,7 @@ func (remotePrivAuth) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn fu
 func (remotePrivAuth) IsCurrent(context.Context, ports.HostFence) (bool, error) { return true, nil }
 func (remotePrivAuth) Home(context.Context, ports.HostFence) (string, error)    { return "/home/bot", nil }
 func (remotePrivAuth) Fence(_ context.Context, host ports.HostID) (*ports.HostFence, error) {
-	return &ports.HostFence{HostID: host}, nil
+	return &ports.HostFence{HostID: host, Generation: 7}, nil
 }
 
 type remotePrivIO struct {
