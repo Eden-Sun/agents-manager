@@ -59,6 +59,7 @@ GET /api/bots/{id}/base-snapshot childRefused
 GET /api/bots/{id}/local-image childRefused
 GET /api/bots/{id}/outbox childRefused
 GET /api/bots/{id}/outbox/file childRefused
+GET /api/bots/{id}/share childRefused
 GET /api/bots/{id}/turns/{turn_id}/api-timeline childRefused
 GET /api/build-slots childRefused
 GET /api/codex/stop-hook childRefused

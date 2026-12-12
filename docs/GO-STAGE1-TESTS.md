@@ -383,6 +383,7 @@
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
 | proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
 | host | 對帳或 herdr 維護收尾遇到同一 child 有未完成的 promote intent，或仍受 promote 保護，就保留 child 與草稿；即使 intent 失敗、回滾或已清掃，仍保護被停下來等待接續的 child，退休交易內也複查 | 直接收掉 child | 固定，測試見 `TestReconcileKeepsChildWithOpenPromote`、`TestRetireRechecksPromoteBeforeWriting`、`TestHerdrMaintenanceCloseKeepsChildWithOpenPromote`、`TestPromoteRollbackKeepsTheDraftThroughReconcileAndCanBeResent`、`TestFirstPromoteOfStoppedChildKeepsDraftThroughReconcileAndCanBeResent` |
+| sup | 子 agent 讀 `/api/supervisor` 底下的管理資料與 `/api/search/messages` 一律回 403 `role_required`，與 `docs/API.md` 的權限一致（`internal/deps/child.go` 的 `childRoleRequired`） | 放行 | 固定，2026-12-12 裁示 |
 
 ## 11. 等 Rust 建置恢復才能做
 
