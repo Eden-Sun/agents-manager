@@ -32,14 +32,17 @@ daemon/src/runners/pending_question.rs	a_local_bot_never_takes_the_remote_path	T
 daemon/src/runners/pending_question.rs	a_remote_bot_gets_jev_options_through_the_same_gate	TestARemoteBotGetsJevOptionsThroughTheSameGateWithTheTailsFreshness	handler 把遠端讀取的 fresh 原樣交給 Jev、回傳放進 jev_options；讀取次數與 hint_for 背景流程屬段十三 C（go-p3-2502-s13c-test-mapping.tsv） 與 judge
 daemon/src/runners/pending_question.rs	a_question_answered_while_jev_is_thinking_gets_no_hint	-	段十三 C（go-p3-2502-s13c-test-mapping.tsv）：投 Jev 後的現讀經 PendingQuestion（遠端 bounded tail）；judge 端流程在 internal/lifecycle/judge
 daemon/src/runners/pending_question.rs	impl PendingQuestion for App::question_pending	TestQuestionPendingComparesTheUnansweredToolUseID	internal/pendingquestion/pending_test.go（先前已移植）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
--	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）
+-	-	TestALocalBotReadsItsOwnTranscriptTailAndAsksJevWithAFreshRead	go_only：本機讀 TAIL_BYTES、fresh=true、Jev 收到 tool_use_id 與 input，回應逐位元比對
+-	-	TestALocalTranscriptThatCannotBeReadOrHasNoQuestionIsNull	go_only：讀不到、空檔、已回答都回 null 且不問 Jev
+-	-	TestAnAskWithoutQuestionsIsNotPendingAndJevIsNotAsked	go_only：input 沒有非空 questions 不算待答（同 pending_ask_entry 的 filter）
+-	-	TestALaterQuestionOfTheSameCallKeepsItsIndex	go_only：同一 call 第二題的 index 照帶
+-	-	TestACodexSnapshotIsUsedOnlyWhenItWasRead	go_only：Snapshot 的 None／Some(None)／Some(Some) 三種結果
+-	-	TestAnUnreadableCodexScreenAnswersAllNulls	go_only：讀不到畫面時三個欄位都是 null
+-	-	TestPendingQuestionBotKindsAndMissingRowsAnswerLikeRust	go_only：bot／run 不存在 404、非 claude 不讀檔、已刪 bot 照 db::bot 不濾 deleted
+-	-	TestPendingQuestionIsForTheUserOnly	go_only：bot_scope_matrix 對 bot principal 是 Forbidden（含 AGM、含自己）
+-	-	TestPendingQuestionWithoutItsDependenciesIsNotWired	go_only：走到的那條路缺依賴回 503 not_wired，不轉 Rust
+-	-	TestPendingQuestionGoesToRustUntilCoreIsConfigured	go_only：core 未設定時整條轉 Rust
+-	-	TestPendingQuestionWireShapeIsRusts	go_only：Rust 回應形狀、分支與 api.rs 路由逐字守門
+daemon/src/runners/codex_async_question_remote.rs	outer_deadline_and_caller_cancellation_leave_negative_cache_before_ssh_finishes	TestOuterDeadlineAndCallerCancellationLeaveNegativeCacheBeforeSSHFinishes	internal/lifecycle/remoterollout/pending_test.go；fetch 不理 ctx 也在 deadline 返回
+daemon/src/runners/codex_async_question_remote.rs	（pending 本體，無 Rust 單測）	TestRemotePendingReadsTheRolloutOnceAndKeepsItForTwentySeconds,TestConcurrentCallersShareOneRead,TestTheExecGetsOneSecondInsideATwoSecondRead,TestASlowHostIsCutAtTheDeadlineAndTheTimeoutIsCached,TestABadExitTruncatedEmptyOrOversizedTailIsNoneAndCached,TestTheScriptRunsUnderTheHostsRemotePath,TestTheCacheIsKeyedByRunSessionAndHostAuthority,TestACachedValueIsDroppedWhenTheRunOrHostMovedSinceTheRead,TestTheRunIsCheckedBeforeAndAfterTheExec,TestAnUnprovenLaunchHomeReadsNothing,TestAMalformedSessionOrMissingFenceReadsNothing,TestTheSlotTableEvictsStaleIdleSlotsAndRefusesWhenFull,TestAWaiterGivesUpAtItsOwnDeadlineWithoutTouchingTheSlot	go_only：remoterollout/pending_test.go，FRESH_FOR 邊界（差 1ns）、1 秒 SSH／2 秒整段、輸出上限 TailBytes+1、key、MAX_SLOTS 淘汰
 -	-	TestAShadowHostExecRefusalDegradesToTheScreenCount	go_only：影子模式拒絕埠回 PortUnavailable 時只回畫面題數，且失敗被快取（只呼叫一次）

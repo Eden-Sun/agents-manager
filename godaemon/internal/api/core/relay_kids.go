@@ -37,6 +37,10 @@ func writeText(w http.ResponseWriter, status int, text string) {
 }
 
 func relayKids(w http.ResponseWriter, r *http.Request, rt *Runtime) {
+	if rt.Statuslines == nil {
+		deps.Proxy(w, r)
+		return
+	}
 	botID, ok := relayKidsBotID(r)
 	if !ok {
 		deps.Proxy(w, r)

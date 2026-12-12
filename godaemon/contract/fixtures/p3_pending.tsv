@@ -26,7 +26,6 @@ PUT	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回
 PATCH	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/attachments	P3-4n-b #2502	
-POST	/api/bots/{id}/attachments	P3-4n-b #2502	
 PUT	/api/bots/{id}/attachments	P3-4n-b #2502	
 PATCH	/api/bots/{id}/attachments	P3-4n-b #2502	
 DELETE	/api/bots/{id}/attachments	P3-4n-b #2502	
@@ -100,12 +99,10 @@ PUT	/api/projects/{id}/lineage/claim/{claim_id}/abandon	rust-405	Rust 沒有這�
 PATCH	/api/projects/{id}/lineage/claim/{claim_id}/abandon	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/lineage/claim/{claim_id}/abandon	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/login	P3-4n-b #2502	
-POST	/api/bots/{id}/login	P3-4n-b #2502	
 PUT	/api/bots/{id}/login	P3-4n-b #2502	
 PATCH	/api/bots/{id}/login	P3-4n-b #2502	
 DELETE	/api/bots/{id}/login	P3-4n-b #2502	
 GET	/api/bots/{id}/low-priority	P3-4n-b #2502	
-POST	/api/bots/{id}/low-priority	P3-4n-b #2502	
 PUT	/api/bots/{id}/low-priority	P3-4n-b #2502	
 PATCH	/api/bots/{id}/low-priority	P3-4n-b #2502	
 DELETE	/api/bots/{id}/low-priority	P3-4n-b #2502	
@@ -143,7 +140,6 @@ GET	/api/supervisor/approvals/{id}/decide	P3-4m #2492
 PUT	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 PATCH	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
 DELETE	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-POST	/relay/kids	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
 GET	/api/supervisor/setup	P3-4m #2492	
 PUT	/api/supervisor/setup	P3-4m #2492	
 PATCH	/api/supervisor/setup	P3-4m #2492	
