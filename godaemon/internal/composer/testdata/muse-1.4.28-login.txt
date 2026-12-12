@@ -1,0 +1,9 @@
+u@host:/home/u/ws$ . /home/u/scratchp
+ad/env.sh; muse
+
+  Muse Code 1.4.28
+
+  Log in with browser · Enter to choose
+  Set an API key
+
+  ↓↑ to select · Esc to quit

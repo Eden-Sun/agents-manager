@@ -12,9 +12,7 @@ func init() {
 	routes.SetMethodMismatchHook(handleMethodMismatch)
 }
 
-var rustOnly405Routes = [][2]string{
-	{http.MethodPut, "/api/build/remote"},
-}
+var rustOnly405Routes [][2]string
 
 func RustOnlyRoute(method, pattern string) bool {
 	for _, e := range rustOnly405Routes {

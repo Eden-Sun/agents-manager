@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -48,7 +47,7 @@ func TestTimeZoneWriteKeepsCommentsUnknownKeysAndAgentProjects(t *testing.T) {
 	path := scratch(t, seed)
 	tz := "Europe/Berlin"
 	text := update(t, path, func(c *config.Config) error { c.Agents.UserTimeZone = &tz; return nil })
-	want := "projects = []\n# 手寫\n[agents]\ninstructions_file = '~/g.md' # 全域\nfuture_knob = 3\nmodel_mode = \"claude\"\nuser_time_zone = \"Europe/Berlin\"\n\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[future]\nx = 1\n\n[server]\nlisten = \"127.0.0.1:7788\"\nherdr_session = \"agents-manager\"\n"
+	want := "projects = []\n# 手寫\n[agents]\ninstructions_file = '~/g.md' # 全域\nfuture_knob = 3\nmodel_mode = \"claude\"\nuser_time_zone = \"Europe/Berlin\"\n\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[future]\nx = 1\n\n[server]\nlisten = \"127.0.0.1:7788\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if text != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
 	}
@@ -58,7 +57,7 @@ func TestTimeZoneOnAFileWithoutAgentsAppendsTheSection(t *testing.T) {
 	path := scratch(t, seedText)
 	tz := "Asia/Tokyo"
 	text := update(t, path, func(c *config.Config) error { c.Agents.UserTimeZone = &tz; return nil })
-	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"agents-manager\"\n\n[claude_api]\nenabled = true  # not ours\n\n[agents]\nmodel_mode = \"claude\"\nuser_time_zone = \"Asia/Tokyo\"\n"
+	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"agents-manager\"\n\n[claude_api]\nenabled = true  # not ours\nkey_file = \"~/.config/agents-manager/anthropic-api-key\"\nendpoint = \"https://api.anthropic.com/v1/messages\"\ntimeout_ms = 60000\nconsole_balance_enabled = true\nconsole_balance_interval_minutes = 30\nconsole_state_file = \"~/.config/agents-manager/claude-console-state.json\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n\n[agents]\nmodel_mode = \"claude\"\nuser_time_zone = \"Asia/Tokyo\"\n"
 	if text != want {
 		t.Fatal(text)
 	}
@@ -71,7 +70,7 @@ func TestUpdatesSectionRoundTripsAndRemovedWhenEmpty(t *testing.T) {
 		t.Fatal(text)
 	}
 	text = update(t, path, func(c *config.Config) error { c.Updates.Auto = nil; return nil })
-	if text != "projects = []\n[server]\nherdr_session = 's'\nlisten = \"127.0.0.1:7788\"\n\n[claude_api]\nenabled = true\n" {
+	if text != "projects = []\n[server]\nherdr_session = 's'\nlisten = \"127.0.0.1:7788\"\n\n[claude_api]\nenabled = true\nkey_file = \"~/.config/agents-manager/anthropic-api-key\"\nendpoint = \"https://api.anthropic.com/v1/messages\"\ntimeout_ms = 60000\nconsole_balance_enabled = true\nconsole_balance_interval_minutes = 30\nconsole_state_file = \"~/.config/agents-manager/claude-console-state.json\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("%q", text)
 	}
 }
@@ -93,20 +92,31 @@ func TestFleetOperatorsAndAgentsResetRemoveTheTable(t *testing.T) {
 	path := scratch(t, seed)
 	update(t, path, func(c *config.Config) error { c.Agents.FleetOperators = []string{"01AGM"}; return nil })
 	text := update(t, path, func(c *config.Config) error { c.Agents.FleetOperators = nil; return nil })
-	if text != "projects = []\n"+seed {
+	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = 'h'\n\n[claude_api]\nenabled = true  # not ours\nkey_file = \"~/.config/agents-manager/anthropic-api-key\"\nendpoint = \"https://api.anthropic.com/v1/messages\"\ntimeout_ms = 60000\nconsole_balance_enabled = true\nconsole_balance_interval_minutes = 30\nconsole_state_file = \"~/.config/agents-manager/claude-console-state.json\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
+	if text != want {
 		t.Fatalf("%q", text)
 	}
 }
 
-func TestAgentProjectsStayUnownedAndRefused(t *testing.T) {
-	path := scratch(t, "[agents]\nmodel_mode = 'claude'\n")
-	before := mustRead(t, path)
-	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
-		c.Agents.Projects = map[string]config.AgentMdFiles{"/p": {"A.md"}}
+func TestAgentProjectsAreOwnedAndKeepTheirShape(t *testing.T) {
+	seed := "# 手寫說明\n[agents]\nmodel_mode = 'claude'\n\n[agents.projects]\n\"/p\" = 'A.md'\n\"/q\" = [\"B.md\", \"C.md\"]\n"
+	path := scratch(t, seed)
+	text := update(t, path, func(c *config.Config) error {
+		c.Agents.Projects["/p"] = config.AgentMdFiles{"/p2/A.md"}
 		return nil
 	})
-	if !errors.Is(err, config.ErrUnportedRewrite) || string(mustRead(t, path)) != string(before) {
-		t.Fatalf("err=%v", err)
+	if !strings.Contains(text, "# 手寫說明") || !strings.Contains(text, `"/p" = "/p2/A.md"`) || strings.Contains(text, `"/p" = [`) {
+		t.Fatalf("one-form must stay one-form after a path rewrite:\n%s", text)
+	}
+	if !strings.Contains(text, `"/q" =`) || strings.Contains(text, `"/q" = "B.md"`) {
+		t.Fatalf("many-form must stay many-form:\n%s", text)
+	}
+	got, err := config.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Agents.Projects["/p"], config.AgentMdFiles{"/p2/A.md"}) || !reflect.DeepEqual(got.Agents.Projects["/q"], config.AgentMdFiles{"B.md", "C.md"}) {
+		t.Fatalf("projects=%v", got.Agents.Projects)
 	}
 }
 
@@ -159,12 +169,12 @@ func TestUndoOfTimeZoneKeepsAConcurrentAutoUpdateEdit(t *testing.T) {
 func TestJudgeEditFillsEveryFieldLikeRustAndResetRemovesIt(t *testing.T) {
 	path := scratch(t, "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[judge]\nmodel = 'x' # 手改\n")
 	text := update(t, path, func(c *config.Config) error { c.Judge.Enabled = true; return nil })
-	want := "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[judge]\nmodel = 'x' # 手改\nenabled = true\nkey_file = \"~/.config/typesafe/api-key\"\nendpoint = \"https://api.typesafe.ai/v1/systemone\"\ntimeout_ms = 3000\nmax_per_hour = 60\ntranslate_min_probability = 0.5\n"
+	want := "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[judge]\nmodel = 'x' # 手改\nenabled = true\nkey_file = \"~/.config/typesafe/api-key\"\nendpoint = \"https://api.typesafe.ai/v1/systemone\"\ntimeout_ms = 3000\nmax_per_hour = 60\ntranslate_min_probability = 0.5\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if text != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
 	}
 	text = update(t, path, func(c *config.Config) error { c.Judge = config.DefaultConfig().Judge; return nil })
-	if text != "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n" {
+	if text != "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("%q", text)
 	}
 }
@@ -183,12 +193,12 @@ func TestReleaseTriageKeepsGhBinAndProjectIDs(t *testing.T) {
 	path := scratch(t, seed)
 	repo := "o/r"
 	text := update(t, path, func(c *config.Config) error { c.ReleaseTriage.Publish, c.ReleaseTriage.Repo = true, &repo; return nil })
-	want := "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[release_triage]\npublish = true\ngh_bin = '/opt/gh' # 自己的 gh\nproject_ids = [\"01P\"]\nrepo = \"o/r\"\n"
+	want := "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[release_triage]\npublish = true\ngh_bin = '/opt/gh' # 自己的 gh\nproject_ids = [\"01P\"]\nrepo = \"o/r\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if text != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", text, want)
 	}
 	text = update(t, path, func(c *config.Config) error { c.ReleaseTriage = config.ReleaseTriageCfg{}; return nil })
-	if text != "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n" {
+	if text != "projects = []\n[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("%q", text)
 	}
 }
@@ -197,15 +207,15 @@ func TestAgentsHeaderGoesAboveAnExistingAgentsProjectsTable(t *testing.T) {
 	cases := []struct{ seed, want string }{
 		{
 			"[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n",
-			"[agents]\nmodel_mode = \"claude\"\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+			"\n[agents]\nmodel_mode = \"claude\"\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n",
 		},
 		{
 			"# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"a\"\n",
-			"[agents]\nmodel_mode = \"claude\"\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+			"\n[agents]\nmodel_mode = \"claude\"\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n",
 		},
 		{
 			"['agents.extra']\nq = 1\n\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n",
-			"['agents.extra']\nq = 1\n\n[agents]\nmodel_mode = \"claude\"\n\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n",
+			"['agents.extra']\nq = 1\n\n[agents]\nmodel_mode = \"claude\"\n\n# c\n[agents.projects]\n\"/srv/p\" = 'AGENTS.md'\n\n[server]\nlisten = \"127.0.0.1:9999\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n",
 		},
 	}
 	for _, c := range cases {
@@ -234,7 +244,7 @@ func TestServerFollowsProjectsWithoutBlankLineLikeRust(t *testing.T) {
 	old := "[[projects]]\nid = \"p1\"\nlabel = \"x\"\npath = \"/srv/p\"\n"
 	path := scratch(t, old)
 	text := update(t, path, func(c *config.Config) error { c.Server.Listen = "0.0.0.0:1"; return nil })
-	want := old + "mode = \"parent_child\"\nhost = \"local\"\nbots = []\n[server]\nlisten = \"0.0.0.0:1\"\nherdr_session = \"agents-manager\"\n"
+	want := old + "mode = \"parent_child\"\nhost = \"local\"\nbots = []\n[server]\nlisten = \"0.0.0.0:1\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if text != want {
 		t.Fatalf("got  %q\nwant %q", text, want)
 	}

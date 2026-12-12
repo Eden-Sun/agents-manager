@@ -20,16 +20,18 @@ const (
 )
 
 var mimeTypes = map[string]string{
-	".html":  "text/html",
-	".js":    "text/javascript",
-	".css":   "text/css",
-	".woff2": "font/woff2",
-	".woff":  "application/font-woff",
-	".svg":   "image/svg+xml",
-	".png":   "image/png",
-	".webp":  "image/webp",
-	".ico":   "image/x-icon",
-	".map":   "text/plain",
+	".html":        "text/html",
+	".js":          "text/javascript",
+	".css":         "text/css",
+	".woff2":       "font/woff2",
+	".woff":        "application/font-woff",
+	".svg":         "image/svg+xml",
+	".png":         "image/png",
+	".webp":        "image/webp",
+	".ico":         "image/x-icon",
+	".map":         "text/plain",
+	".json":        "application/json",
+	".webmanifest": "application/manifest+json",
 }
 
 type file struct {
@@ -111,7 +113,9 @@ func (f *Files) Serve(w http.ResponseWriter, r *http.Request, name string) bool 
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
 	return true
 }
 

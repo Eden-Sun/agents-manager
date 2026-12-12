@@ -58,7 +58,7 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	raw, _ := os.ReadFile(path)
-	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[claude_api]\nenabled = true  # not ours\n"
+	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[claude_api]\nenabled = true  # not ours\nkey_file = \"~/.config/agents-manager/anthropic-api-key\"\nendpoint = \"https://api.anthropic.com/v1/messages\"\ntimeout_ms = 60000\nconsole_balance_enabled = true\nconsole_balance_interval_minutes = 30\nconsole_state_file = \"~/.config/agents-manager/claude-console-state.json\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if string(raw) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
@@ -234,7 +234,7 @@ func TestOwnedArraysEditInPlaceAndUnownedTextSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	want := "projects = []\n# head\n[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"agents-manager\"\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = [\"--y\"]\n\n[identities.env]\nA = '1'\n"
+	want := "projects = []\n# head\n[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"agents-manager\"\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = [\"--y\"]\n\n[identities.env]\nA = '1'\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
 	if string(raw) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
@@ -272,7 +272,7 @@ func TestEditOfUnownedSectionIsRefusedAndUntouched(t *testing.T) {
 	path := scratch(t, seedText)
 	before, _ := os.ReadFile(path)
 	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
-		c.ClaudeAPI.Enabled = false
+		c.Supervisor.NotifyIntervalSecs = 61
 		return nil
 	})
 	if !errors.Is(err, config.ErrUnportedRewrite) {
@@ -366,7 +366,7 @@ func TestInlineServerTableBecomesATableLikeRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	if string(raw) != "projects = []\n\n[server]\nlisten = \"127.0.0.1:9\"\nherdr_session = \"x\"\n" {
+	if string(raw) != "projects = []\n\n[server]\nlisten = \"127.0.0.1:9\"\nherdr_session = \"x\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("got %q", raw)
 	}
 }
@@ -380,7 +380,7 @@ func TestMissingOwnedDefaultIsWrittenLikeRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	if string(raw) != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
+	if string(raw) != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("got %q", raw)
 	}
 }

@@ -1,0 +1,14 @@
+
+  Muse Code 1.4.28
+
+❯ hello muse probe
+
+◆ echo: hello muse probe
+
+◇ Double checking (10s · esc to interrupt)
+└ Checking that the task is finished · send a message to skip
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  echo · /home/u/ws · Auto-review
