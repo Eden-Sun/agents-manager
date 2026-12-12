@@ -68,6 +68,7 @@ func (c *core) hostIdentitiesJSON(host string, ids map[string]tools.IdentityInfo
 func (c *core) hostChangeViews(h hostwire.HostChanges) hostwire.HostChanges {
 	h.ToolsJSON = c.hostToolsJSON
 	h.Identities = c.hostIdentitiesJSON
+	h.Shell = func(ids []tools.Identity) any { return identitiesJSON(ids) }
 	h.Baseline = c.hostSvc.baseline.View
 	h.ClaudeExpiry = func(host string) (any, bool) {
 		exp := c.hostSvc.expiry.Expiries(host)

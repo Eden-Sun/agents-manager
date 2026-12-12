@@ -284,6 +284,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 主機服務（`c.hostSvc`，`wire_hosts_baseline.go`、`wire_hosts_services.go`、`wire_hosts_login.go`）：每個有狀態的服務全行程只有一顆，別的領域從這裡取、不另建。
   - `hostbaseline.Service` 在 `wireHosts` 就建（hostloops 的偵測器、`BaselineDetected`、`host_changed` 的 `baseline`、`hostcrud` 都用它）；其餘在領域 `host_services` 建，排在 `supervisor_boot` 之後、`api` 之前，因為要用到 lifecycle 與 supervisor 的實例。
   - `hostshell.Service`、`reconcile.Side` 共用 `c.hostSvc.live`（`panelive.Cache`）；`reconcile.Panes`、`reconcile.Bulk`、`shellstream.Hub`、`loginassist.Assist`、`shellidentity.Service`、`quota.LoginExpiry`、`identitylogin.Service`、`toolinstall.Service`、`ghauth.Service`、`HostProbeLocks`、`quotaagy.ProbeErrors` 各一顆。W2 的對帳與額度 poller 要用這些實例。
+  - `GET /api/state` 的 `hosts`＝`c.hostsList`（`wire_hosts_state.go`，對照 Rust `api.rs` 的 `hosts_list`）：主機與順序取 `Sessions.Links`（`local` 在前、其餘依名稱，退役中的不列），每台以 `hostwire.HostChanges.View`（與 `host_changed` 同一份）為底，再補設定欄位。沒偵測過的主機 `tools`、`identities`、`shell_identities`、`tools_checked_at`、`baseline`、`claude_login_expires_at` 是 `null`，不像 `host_changed` 省略。`restart_batch`＝`c.hostSvc.bulk.RunningBatch`。
   - 影子模式：herdr 走 `c.rt.HerdrPort`，`shadowHerdrRoutes` 不給 client（取 client 計一次拒絕），腳本走拒絕的 `HostExec`，GitHub 的 HTTP 走 `c.deny`；`hostcrud` 只寫 shadow 目錄的 `config.toml`。
   - 關機：`Bulk.Close`、`hostcrud.Unbind`、`hostlogin.Reset`、`hostgh.Reset` 在 `onShutdown`；`Hub`、登入 watcher、工具安裝用 `c.lifetime()`；baseline 重試與裝置碼輪詢在 `BgTasks`。
   - `lcTurn.in` 的 `Hosts`、`Identities`、`HostEvents`、`Recheck` 在 `host_services` 指派。

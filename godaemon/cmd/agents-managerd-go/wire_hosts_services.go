@@ -98,6 +98,7 @@ func wireHostServices(c *core) error {
 	rt.ShellIDs = w.shellIDs
 	rt.Due = cclass.BulkDue{Bulk: w.bulk}
 	cclass.Configure(*rt)
+	c.api.state.Hosts = c.hostsList
 	c.api.state.RestartBatch = w.bulk.RunningBatch
 	c.onShutdown = append(c.onShutdown, w.bulk.Close, hostcrud.Unbind, hostlogin.Reset, hostgh.Reset)
 	return nil
