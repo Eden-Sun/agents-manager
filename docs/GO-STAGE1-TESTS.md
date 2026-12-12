@@ -385,6 +385,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
 | 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
 | codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
 | `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
@@ -417,7 +418,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 開機代號固定 | daemon 當掉重開後，做到一半的刪除、重啟、promote 不會被接手；上一輪的額度暫停認不出來 | `go/s1-q16-boot-id` |
 | JSON 整數變浮點 | 寫進 `supervisor_inbox.payload_json` 的大整數走樣 | `go/s1-q17-json-int` |
 | 空清單回 `null` | Rust 回 `[]`，呼叫端可能壞掉 | `go/s1-q18-empty-list` |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
