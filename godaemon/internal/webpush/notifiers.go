@@ -175,7 +175,10 @@ func (s *Service) sendMain(ctx context.Context, n *MainNotifier, bot db.Bot, kin
 	}
 	if jevCheck != nil && s.d.PushWorth != nil {
 		prob, err := s.d.PushWorth.Evaluate(ctx, *jevCheck)
-		if err == nil && prob != nil && !s.d.PushWorth.ShouldNotifyProb(*prob) {
+		switch {
+		case err != nil:
+			slog.Debug("web push: Jev filter failed, falling back to notify", "bot", bot.Name, "turn", key, "error", err)
+		case prob != nil && !s.d.PushWorth.ShouldNotifyProb(*prob):
 			slog.Info("web push: suppressed by Jev (low-priority reply)", "bot", bot.Name, "turn", key, "prob", *prob)
 			n.ReleaseThrottle(bot.ID, kind)
 			return

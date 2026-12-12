@@ -95,8 +95,6 @@ func (m *Models) codexRPCLocal(ctx context.Context, exe string, lines []string, 
 	if home != nil {
 		env["CODEX_HOME"] = *home
 	}
-	ctx, cancel := context.WithTimeout(ctx, localRPCTimeout)
-	defer cancel()
 	proc, err := m.Spawn.Spawn(ctx, ports.StdioSpec{Program: exe, Args: []string{"app-server"}, Env: env})
 	if err != nil {
 		return nil, fmt.Errorf("spawn %s app-server: %w", exe, err)
@@ -131,7 +129,13 @@ func (m *Models) codexRPCIn(ctx context.Context, host string, home *string, meth
 		exe = "codex"
 	}
 	if host == localHost {
-		return m.codexRPCLocal(ctx, exe, lines, home)
+		limited, cancel := context.WithTimeout(ctx, localRPCTimeout)
+		defer cancel()
+		resp, err := m.codexRPCLocal(limited, exe, lines, home)
+		if err != nil && ctx.Err() == nil && errors.Is(limited.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("codex app-server `%s` timed out", method)
+		}
+		return resp, err
 	}
 	quoted := make([]string, 0, len(lines))
 	for _, l := range lines {

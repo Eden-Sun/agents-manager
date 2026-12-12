@@ -4,7 +4,10 @@ import (
 	"context"
 	"runtime/debug"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
+	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -115,14 +118,24 @@ func (k claudeKeys) ClaudeKeyFile(context.Context) string {
 	return cfg.ClaudeAPI.KeyFile
 }
 
-func (k claudeKeys) ReadKey(context.Context, string) (string, error) {
-	return "", k.c.deny.refuse("讀 API 金鑰")
+func (k claudeKeys) ReadKey(ctx context.Context, path string) (string, error) {
+	if k.c.rt.Mode != ports.ModeLive {
+		return "", k.c.deny.refuse("讀 API 金鑰")
+	}
+	return keyfile.Store{Files: k.c.rt.LocalFS, Config: k.c.rt.ConfigReader}.ReadKey(ctx, path)
 }
 
-type claudeModelsAPI struct{ c *core }
+type sealedModelsAPI struct{ deny *denyPort }
 
-func (a claudeModelsAPI) ModelsPage(context.Context, string, *string) (any, error) {
-	return nil, a.c.deny.refuse("Anthropic Models API")
+func (a sealedModelsAPI) ModelsPage(context.Context, string, *string) (any, error) {
+	return nil, a.deny.refuse("Anthropic Models API")
+}
+
+func (c *core) claudeModelsAPI() runaux.ClaudeModelsAPI {
+	if c.rt.Mode != ports.ModeLive {
+		return sealedModelsAPI{c.deny}
+	}
+	return anthropic.ModelsClient{HTTP: apibotcore.NewLiveHTTP()}
 }
 
 func wireRunnersPush(c *core) {
@@ -133,7 +146,7 @@ func wireRunnersPush(c *core) {
 		DataDir:   c.shadowRoot,
 		Hosts:     runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
 		Models:    c.run.models,
-		ClaudeAPI: claudeModelsAPI{c},
+		ClaudeAPI: c.claudeModelsAPI(),
 		Keys:      claudeKeys{c},
 		Push:      push,
 	}

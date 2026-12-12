@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,15 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(c.wirings()); n != len(domains)-4 {
-		t.Fatalf("every domain but eventbus, lifecycle_observe_bind, projects_api and ai_text needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
+	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "build_remote", "api_botstart",
+		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch"}
+	for _, name := range unchecked {
+		if !slices.ContainsFunc(domains, func(d domain) bool { return d.name == name }) {
+			t.Errorf("%s is listed as having no wiring struct but is not a domain", name)
+		}
+	}
+	if n := len(c.wirings()); n != len(domains)-len(unchecked) {
+		t.Fatalf("every domain but %v needs its wiring struct checked: %d wirings, %d domains", unchecked, n, len(domains))
 	}
 	if !c.rt.DBContext.IsShadow() || c.rt.Mode != ports.ModeReplay {
 		t.Fatalf("core must sit on the shadow pool in replay mode, got shadow=%v mode=%s", c.rt.DBContext.IsShadow(), c.rt.Mode)

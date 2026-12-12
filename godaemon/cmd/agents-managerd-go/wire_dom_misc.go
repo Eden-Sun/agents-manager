@@ -41,7 +41,6 @@ var miscLoops = map[string]string{
 	"agy-kickstart":           "W2",
 	"reset-credit-expiry":     "W2",
 	"memstat":                 "W2",
-	"models-refresh":          "W2",
 	"default-session-poller":  "W2",
 	"autostart-pane-gone":     "W2",
 	"remote-purge":            "W2",

@@ -8,14 +8,12 @@ const (
 	gapCodexNotice    = "codex notice capture"
 	gapAdoptedCapture = "adopted capture"
 	gapTurnEvent      = "turn event"
-	gapPushTexts      = "webpush texts"
 )
 
 var runnersGaps = map[string]string{
-	gapPaneWatch:        "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	"codex app-server":  "codex 額度與模型清單的 StdioSpawner；shadow 一律拒絕",
-	gapPushTexts:        "webpush 的 PushWorth（judge 的值不值得通知）、Translator（msgtranslate.Service 還留在 wireAIText 裡）、BlockedText（life）未給：該推的照推、用原文；補在 c.misc.push",
-	"claude models API": "讀 Claude 金鑰與外連在 shadow 一律拒絕；新模型通知只看本機清單",
+	gapPaneWatch:                "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
+	"launcher codex app-server": "life：launcherSources 的 ModelSources.Spawn 沒給；啟動路徑沒命中模型快取時問不到本機 codex 清單，接 runnerSpawn{c}",
+	"relay models-refresh":      "bots（wire_api_relay.go）：RouteGap 還在等名為 models-refresh 的迴圈，Rust 與這裡都沒有這個迴圈，開子 agent 的路由因此一直轉 Rust；改查 c.run.modelsRefresh",
 }
 
 func runnerHookUnwired(what string, args ...any) {

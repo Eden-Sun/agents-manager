@@ -6,6 +6,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -42,6 +43,7 @@ type runnersWiring struct {
 	limits      lateLimits
 	peers       runnersPeers
 
+	translate     *msgtranslate.Service
 	models        *runaux.Models
 	modelsRefresh *runaux.Refresher
 	agyProbes     *rq.AgyProbes
