@@ -2252,6 +2252,8 @@ rename 失敗只跳過該 agent、保留 hint 下輪再試。既有 active run �
 herdr 還列著這個 agent（pane 被搬走）的不算，會被重新收編。`pane_closed` 結束的是子 agent 的 run 時，2 秒後自己排一次 reconcile。
 **AGM 的子 agent 不隱式退役**（#413）：上面兩條路與維護窗口收尾（§6.5.2）退役前，都要先過 §3.1「AGM 的 bot 一律不隱式刪」那份 `supervisor_owned` 判斷——目標是總管／角色本身、它們的 child、或總管專案底下的 bot 時**不軟刪**，改推一則 `child_retire_refused` 給巡檢（帶 bot、退役原因與最後一個 run 的 pane 狀態），由人決定要不要真的刪（`agm bot delete <id> --confirm-supervisor`）。同一顆一小時最多一則，而且那一小時**從上一則通知算起**（寫入前先找同一顆、一小時內的最新一則，沿用它那把去重鍵）：對帳每拍都跑，用牆上時鐘的固定小時格的話，相隔幾秒的兩次對帳只要跨過整點就落在不同格子、推兩則講同一件事的通知（#536，與 #442 同一類）。這裡**不挑事件狀態**（#442 的申請去重只認還沒結案的）——被擋下來的情況會一直成立，只認未結案等於巡檢一裁示完、下一拍就再推一則。讀不到「誰是 AGM 的」也不退役，下一輪再看。一般專案的子 agent 行為不變。這三條與 promote（§6.10a，含開機補完）寫 `deleted_at` 一律走同一個退役入口（`child_retire`），每次都記一行 `child retired`：原因（`reconcile_agent_gone`／`reconcile_run_already_ended`／`herdr_maintenance_closed`／`promoted`／`promote_recovered`）、程式呼叫位置、HTTP 呼叫端（背景是 `-`）；promote 是明講的動作，只記不擋。
 
+Go 對帳及 herdr 維護窗口收尾在隱式退役前與寫交易內，複查同一 child 的開放 promote intent 與持久保護。promote 將來源 run 轉成 `stopping` 時在同一交易記下保護。child 已停止且有錄存 session 時，建立 intent 的交易寫入保護。重送時把保護交給新 intent。回滾或耗盡重試後仍保留原 child 與草稿。成功接續後核對 intent，並在退休交易中解除保護及結案。明確刪除同一交易撤銷未完成的 promote 並解除保護。開機首次對帳與清掃前以仍在的舊 intent 補記，讀取失敗時保留 child 與草稿。Rust 沿用原本的隱式退役規則。
+
 **退役紀錄與「刻意／弄丟」怎麼分**（#554）：真的退役了（不是被擋、不是早就不在）就跟 `deleted_at` 同一個交易寫一列 `intents`（§3.1）：
 `kind = retire_child`、`subject_id`＝bot id、`status = done`，payload 帶 `why`（上面那五種原因）、`mode`、`call_site`、`requested_by`（HTTP 呼叫端，背景 `-`）、
 `boot_id`（哪一顆 daemon 做的）、`parent_bot_id`、最後一個 run 的 `id`／`state`／`pane_id`／`ended_at`／`exit_reason`、退役當下 herdr 對那個 pane 的回答（`pane`：`gone`／`present`／`unknown`），
