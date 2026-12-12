@@ -19,18 +19,20 @@ function KindSwitch({ host, kind }: { host: string; kind: BotKind }) {
   const busy = useStore((s) => Object.keys(s.busy).some((k) => k.startsWith('kind-disabled:')))
   const bots = useStore((s) => s.bots)
   const projects = useStore((s) => s.projects)
+  const connected = useStore((s) => (host === 'local' ? s.connected : s.hosts.find((h) => h.name === host)?.connected === true))
   const [confirm, setConfirm] = useState(false)
   const affected = useMemo(() => kindBots(bots, projects, host, kind).length, [bots, projects, host, kind])
   const off = disabledKinds.includes(api.kindPrefKey(host, kind))
   const disableLabel = host === 'local' ? t('停用本機 {kind}…', { kind }) : t('停用 {host} 的 {kind}…', { host, kind })
+  const confirmLabel = host === 'local' ? t('停用本機 {kind}', { kind }) : t('停用 {host} 的 {kind}', { host, kind })
   const enableLabel = host === 'local' ? t('啟用本機 {kind}', { kind }) : t('啟用 {host} 的 {kind}', { host, kind })
   return (
     <>
       {off ? <span className="identity-disabled-chip">{t('已停用')}</span> : null}
       <button
         type="button"
-        className={`mini-btn identity-login-btn${off ? ' is-off' : ''}`}
-        disabled={busy}
+        className={`mini-btn${off ? ' is-off' : ''}`}
+        disabled={busy || !connected}
         onClick={() => (off ? void setKindDisabled(host, kind, false) : setConfirm(true))}
       >
         {off ? enableLabel : disableLabel}
@@ -50,7 +52,7 @@ function KindSwitch({ host, kind }: { host: string; kind: BotKind }) {
                 n: affected,
               })
         }
-        confirmLabel={disableLabel}
+        confirmLabel={confirmLabel}
         danger
         onCancel={() => setConfirm(false)}
         onConfirm={() => {

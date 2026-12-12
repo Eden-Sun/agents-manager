@@ -664,6 +664,8 @@ export default {
   '顯示回額度列：額度列會再列出{host}的預設帳號': 'Show on quota bar: the quota bar will list the default account on {host} again',
   '從額度列隱藏：額度列不再列{host}的預設帳號（登入沒動，隨時可復原）': 'Hide from quota bar: the quota bar stops listing the default account on {host} (sign-in untouched; reversible)',
   '停用本機 {kind}…': 'Disable local {kind}…',
+  '停用本機 {kind}': 'Disable local {kind}',
+  '停用 {host} 的 {kind}': 'Disable {kind} on {host}',
   '啟用本機 {kind}': 'Enable local {kind}',
   '停用後本機的 {kind} 不會再被挑中、派工或啟動。目前本機有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。': 'After disabling, local {kind} will not be picked, dispatched to, or started. {n} local {kind} bots exist now: those already running are not affected, but they will stop on their next restart.',
   '停用 {host} 的 {kind}…': 'Disable {kind} on {host}…',
