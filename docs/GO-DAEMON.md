@@ -17,6 +17,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
+| `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -106,6 +107,20 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 ### misc
 
 `fs/dirs` 只處理本機；遠端主機、axum 可能解讀不同的 query 與 body 轉 Rust。OS 錯誤訊息由 `internal/rustio` 照 Rust `std::io::Error` 的顯示格式組出。
+
+### github
+
+本體在 `internal/github`（origin 偵測、120 秒快取、issues、submodules），路由在 `internal/api/github`。權限由 `internal/auth` 的 middleware 判：`refresh` 給使用者與 AGM 角色，三條 `GET` 給使用者與同專案的 bot。指令一律經 `HostExecPort`：`git` 15 秒、`gh` 40 秒，stdout 上限 64 MiB（Rust 沒有上限）。
+
+轉 Rust 的情形：沒有 `Configure` 或依賴不齊；`refresh` 的 `Deps.Events` 是 nil；專案 id 不是 UTF-8；`{number}` 不是 u64；query 的已知欄位重複、不是 UTF-8、`limit` 不是 u32，或 `url.ParseQuery` 不收。
+
+還沒接進 core，群組開了也全部轉 Rust。接線時：
+
+- `github.NewDetector(github.Deps{…})`；`Remote` 給主機的 `hosts.HostCfg`（取 `RemotePath` 與錯誤訊息裡的 ssh target）。`api/github.Configure(detector)` 依賴不齊時回 `false`。
+- `Deps.Events` 只能給 Go 的 `eventbus.Bus`，不能給 `deps.Emitter`：Rust `/internal/emit` 的白名單沒有 `project_changed`，送過去會被拒、瀏覽器收不到。
+- `*Detector` 直接符合 `projecthooks.GitHub` 與 `stateview.Sources` 的 `GitHub`。
+- `github.HostScan{Detector, Registry, Spawn, Shutdown}`：`Spawn` 給 `appstate.Background`；`SpawnDetectGithubHost(host)` 給 reconcile，`DetectAll(ctx)` 開機掃本機。整個行程共用一個 `Registry`。主機移除時呼叫 `Detector.ForgetHost`。
+- 偵測快取在 Go 行程內，Rust 的 `/api/state` 看不到；`github` 群組要跟由 Go 服務的 `/api/state` 一起開，否則 `refresh` 的結果不會出現在網頁的專案清單。
 
 ## 入口
 
