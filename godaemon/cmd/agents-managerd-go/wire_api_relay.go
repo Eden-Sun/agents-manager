@@ -193,7 +193,7 @@ func (a apiRelayActivity) PaneStillBusy(ctx context.Context, runID string) bool 
 	if err != nil || run.PaneID == nil {
 		return false
 	}
-	text, err := rtSlots{a.c}.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, 60)
+	text, err := rtSlots(a).ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, 60)
 	return err == nil && text != nil && poller.PaneStillBusy(a.c.rt.CaptureParser, *text)
 }
 

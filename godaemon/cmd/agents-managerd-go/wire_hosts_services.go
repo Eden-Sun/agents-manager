@@ -215,7 +215,7 @@ func (l bulkLifecycle) MarkRunExited(ctx context.Context, runID, reason string) 
 }
 
 func (l bulkLifecycle) EmitBotStatus(ctx context.Context, botID string) {
-	botStatusEmitter{l.c}.EmitBotStatus(ctx, botID)
+	botStatusEmitter(l).EmitBotStatus(ctx, botID)
 }
 
 type currentHosts struct{ c *core }
