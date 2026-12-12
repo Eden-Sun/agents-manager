@@ -2956,3 +2956,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `cli_updates` 與 `cli_update_chain_members` 在同一個寫交易，成員寫不進時整筆回滾（Rust 寫了再刪）。
   - 請求中途斷線不影響已寫入的安裝列。`Close`（關機）時進行中的工作不寫終態、不送 `cli_update_done`，列留在 `running`，由下一顆 daemon 的 `RecoverAtStartup` 接手。
   - 接手名單收在 `Service` 實例裡（Rust 是行程全域）。安裝指令被訊號終止時文字是 `terminated by signal`（`ExecResult` 不帶訊號編號）。DB 錯誤字樣是 Go 驅動的，不是 sqlx 的。
+
+## 身份的新增、刪除與同步（#2473、#2481，`internal/api/hostidentity`、`internal/runners/identitysync`）
+
+- `POST /api/identities`、`DELETE /api/identities/{name}`（P2 群組 `hostidentity`，`Configure` 前轉 Rust），對照 `daemon/src/api.rs` 的 `create_identity`／`delete_identity`。兩條都是 `policyUserOrAgm`：bot 要有總管角色；DELETE 另外放行 fleet operator（每次請求重讀名單）。handler 內各再驗一次。
+- 設定寫入走 `projection.Service.UpdateAndProject`。刪除先查使用中的 bot，再進寫入；中間被別的 bot 用上時由設定驗證擋下，回 409 `identity still used by bots`（`detail` 同 Rust），race 點 `delete_identity_after_check`。
+- 刪除後的順序：工具快取換成同名 shell 身份或移除 → 逐一清額度（原本有額度的才送 `quota_updated`，`quota: null`）→ 清該身份的模型快取 → `identities_changed`。
+- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds` 還沒有 `muse`，`kind: muse` 在 Go 回 400。

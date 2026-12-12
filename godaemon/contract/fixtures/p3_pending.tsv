@@ -228,7 +228,6 @@ PUT	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先�
 PATCH	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/panes/{id}/focus	P3-4i #2486	
 PUT	/api/panes/{id}/alias	P3-4i #2486	
-POST	/api/identities	P3-5a #2473	設定寫入層
 POST	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
@@ -316,7 +315,6 @@ GET	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權�
 PUT	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/identities/{name}	P3-5a #2473	設定寫入層
 POST	/api/panes/{id}/close	P3-4i #2486	
 GET	/api/supervisor/responder/stop	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/responder/stop	rust-405	Rust 沒有這個方法，授權層先回應
