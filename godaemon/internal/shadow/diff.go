@@ -664,12 +664,12 @@ func remapNewULIDRows(
 
 	var newExp, newAct []keyedRow
 	for rk, r := range expRows {
-		if isNewULIDRow(rk, r) {
+		if _, paired := actRows[rk]; !paired && isNewULIDRow(rk, r) {
 			newExp = append(newExp, keyedRow{origKey: rk, sig: rowSig(r), row: r})
 		}
 	}
 	for rk, r := range actRows {
-		if isNewULIDRow(rk, r) {
+		if _, paired := expRows[rk]; !paired && isNewULIDRow(rk, r) {
 			newAct = append(newAct, keyedRow{origKey: rk, sig: rowSig(r), row: r})
 		}
 	}
@@ -704,9 +704,6 @@ func remapNewULIDRows(
 		n = len(newAct)
 	}
 	for i := 0; i < n; i++ {
-		if newExp[i].origKey == newAct[i].origKey {
-			continue
-		}
 		placeholder := fmt.Sprintf("<NEW_ULID_%d>", i+1)
 		newKey := pkName + "=" + placeholder
 		delete(nextExp, newExp[i].origKey)
@@ -748,6 +745,26 @@ func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow
 	if len(httpRecords) == 0 || ev.TraceSeq == 0 {
 		return TimeWindow{}, true
 	}
+	if ev.TSMs > 0 {
+		var best *CapturedHTTP
+		covered := false
+		for i := range httpRecords {
+			h := &httpRecords[i]
+			if h.Seq == 0 || h.StartedMS <= 0 || ev.TSMs < h.StartedMS || ev.TSMs > h.TSMs {
+				continue
+			}
+			covered = true
+			if !h.Skipped && (best == nil || h.TSMs < best.TSMs) {
+				best = h
+			}
+		}
+		if best != nil {
+			return best.Window, true
+		}
+		if covered {
+			return TimeWindow{}, false
+		}
+	}
 	for i, h := range httpRecords {
 		if h.Seq == 0 {
 			continue
@@ -757,13 +774,7 @@ func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow
 			prevSeq = httpRecords[i-1].Seq
 		}
 		if ev.TraceSeq > prevSeq && ev.TraceSeq < h.Seq {
-			if h.Skipped {
-				return TimeWindow{}, false
-			}
-			if h.StartedMS > 0 && ev.TSMs > 0 {
-				return h.Window, ev.TSMs >= h.StartedMS
-			}
-			if ev.Reconcile {
+			if h.Skipped || h.StartedMS > 0 && ev.TSMs > 0 || ev.Reconcile {
 				return TimeWindow{}, false
 			}
 			if h.TSMs > 0 && ev.TSMs > 0 {

@@ -26,6 +26,10 @@ func (m *IDMap) Fix(ids map[string]bool) {
 }
 
 func (m *IDMap) Learn(expected, actual []byte) {
+	m.observe(expected, actual, true)
+}
+
+func (m *IDMap) observe(expected, actual []byte, pair bool) {
 	var e, a any
 	if json.Unmarshal(expected, &e) != nil || json.Unmarshal(actual, &a) != nil {
 		return
@@ -39,10 +43,10 @@ func (m *IDMap) Learn(expected, actual []byte) {
 		m.toAct = make(map[string]string)
 		m.toExp = make(map[string]string)
 	}
-	m.walk(e, a)
+	m.walk(e, a, pair)
 }
 
-func (m *IDMap) walk(e, a any) {
+func (m *IDMap) walk(e, a any, pair bool) {
 	switch ev := e.(type) {
 	case map[string]any:
 		av, ok := a.(map[string]any)
@@ -51,7 +55,7 @@ func (m *IDMap) walk(e, a any) {
 		}
 		for k, v := range ev {
 			if w, ok := av[k]; ok {
-				m.walk(v, w)
+				m.walk(v, w, pair)
 			}
 		}
 	case []any:
@@ -60,7 +64,7 @@ func (m *IDMap) walk(e, a any) {
 			return
 		}
 		for i := range ev {
-			m.walk(ev[i], av[i])
+			m.walk(ev[i], av[i], pair)
 		}
 	case string:
 		as, ok := a.(string)
@@ -73,7 +77,7 @@ func (m *IDMap) walk(e, a any) {
 			}
 			return
 		}
-		if _, seen := m.toAct[ev]; seen {
+		if !pair || m.toAct[ev] != "" {
 			return
 		}
 		if _, seen := m.toExp[as]; seen {

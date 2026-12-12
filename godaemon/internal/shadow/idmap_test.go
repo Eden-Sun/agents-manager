@@ -2,6 +2,7 @@ package shadow
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 )
 
@@ -131,5 +132,67 @@ func TestInitialTimestampsAreComparedExactly(t *testing.T) {
 	}
 	if diff(map[string]bool{old: true}) != 1 {
 		t.Fatal("a wrong created_at on an existing row must be reported")
+	}
+}
+
+func TestReadResponsesFixOnlyMatchingIDs(t *testing.T) {
+	const a, b, c = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P", "01M9G2DGE5AAAAAAAAAAAAAAAA"
+	for _, method := range []string{"GET", "HEAD"} {
+		t.Run(method, func(t *testing.T) {
+			env := &Env{}
+			call := func(method string, status int, expected, actual string) {
+				t.Helper()
+				d := P2HTTPDriver{handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Write([]byte(actual))
+				})}
+				raw, err := json.Marshal(HTTPEntry{Method: method, Path: "/api/test", Status: status, ResBody: json.RawMessage(expected)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := d.handleHTTP(t.Context(), env, TraceEntry{Raw: raw}); !ok || err != nil {
+					t.Fatalf("handled=%v err=%v", ok, err)
+				}
+			}
+			call(method, 200, `{"ids":["`+a+`","`+b+`"]}`, `{"ids":["`+a+`","`+c+`"]}`)
+			if len(env.IDs.Reverse()) != 0 {
+				t.Fatal("read paired distinct ids")
+			}
+			call("POST", 200, `{"id":"`+a+`"}`, `{"id":"`+b+`"}`)
+			if len(env.IDs.Reverse()) != 0 {
+				t.Fatal("POST remapped the existing id agreed on by a read")
+			}
+			call(method, 404, `{"id":"`+b+`"}`, `{"id":"`+b+`"}`)
+			call("POST", 200, `{"id":"`+b+`"}`, `{"id":"`+c+`"}`)
+			if env.IDs.Reverse()[c] != b {
+				t.Fatal("a mismatched status or differing read ids blocked a new pair")
+			}
+		})
+	}
+}
+
+func TestConcurrentHTTPWindowsRespectBothBoundsAndSkippedRequests(t *testing.T) {
+	a := CapturedHTTP{Seq: 5, StartedMS: 100, TSMs: 500, Window: TimeWindow{Seq: 5}}
+	b := CapturedHTTP{Seq: 4, StartedMS: 300, TSMs: 400, Window: TimeWindow{Seq: 4}}
+	skipped := b
+	skipped.Skipped = true
+	for _, tc := range []struct {
+		at      int64
+		records []CapturedHTTP
+		want    uint64
+	}{
+		{200, []CapturedHTTP{b, a}, 5},
+		{350, []CapturedHTTP{b, a}, 4},
+		{350, []CapturedHTTP{a, b}, 4},
+		{350, []CapturedHTTP{skipped, a}, 5},
+		{350, []CapturedHTTP{skipped}, 0},
+		{450, []CapturedHTTP{b, a}, 5},
+		{501, []CapturedHTTP{b, a}, 0},
+		{100, []CapturedHTTP{b, a}, 5},
+		{500, []CapturedHTTP{b, a}, 5},
+	} {
+		win, ok := attributedHTTPWindow(WSOutEntry{TraceSeq: 3, TSMs: tc.at}, tc.records)
+		if ok != (tc.want != 0) || ok && win.Seq != tc.want {
+			t.Errorf("at %d records=%v got %d,%v want %d", tc.at, tc.records, win.Seq, ok, tc.want)
+		}
 	}
 }

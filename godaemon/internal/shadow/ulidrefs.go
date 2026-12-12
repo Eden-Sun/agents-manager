@@ -260,21 +260,26 @@ type DerivedTimestamp struct {
 }
 
 type slackRules struct {
+	initial map[string]bool
 	ms      int64
 	allow   map[string]bool
 	derived map[string]DerivedTimestamp
 }
 
 func (o DiffOptions) slackRules(allow map[string]bool) slackRules {
-	r := slackRules{ms: o.TimestampSlackMS, allow: allow, derived: map[string]DerivedTimestamp{}}
+	r := slackRules{initial: o.InitialTimestamps, ms: o.TimestampSlackMS, allow: allow, derived: map[string]DerivedTimestamp{}}
 	for _, d := range o.DerivedTimestamps {
 		r.derived[strings.ToLower(d.Path)] = d
 	}
 	return r
 }
 
+func (r slackRules) within(exp, act string) bool {
+	return !r.initial[exp] && !r.initial[act] && withinSlack(exp, act, r.ms)
+}
+
 func (r slackRules) leaf(path, exp, act string) bool {
-	return r.allow[strings.ToLower(path)] && withinSlack(exp, act, r.ms)
+	return r.allow[strings.ToLower(path)] && r.within(exp, act)
 }
 
 func (r slackRules) derivedLeaf(path, key string, exp, act map[string]any) bool {
@@ -300,7 +305,7 @@ func (r slackRules) derivedLeaf(path, key string, exp, act map[string]any) bool 
 	if !ok1 || !ok2 || eo != ao || !slices.Contains(d.Offsets, eo) {
 		return false
 	}
-	return withinSlack(exp[key].(string), act[key].(string), r.ms)
+	return r.within(exp[key].(string), act[key].(string))
 }
 
 func cellWithinSlack(exp, act string, path string, r slackRules) bool {

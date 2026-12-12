@@ -377,3 +377,63 @@ INSERT INTO projects (id, path, label, created_at) VALUES ('` + existingB + `', 
 		t.Fatalf("a wrong created_at on a row from init.sqlite3 was tolerated: %+v", rep.HTTP)
 	}
 }
+
+func TestHTTPPrimaryKeysStayPairedWithoutULIDRefs(t *testing.T) {
+	const e1, e2 = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P"
+	const a1, a2 = "01M9G2DGE5AAAAAAAAAAAAAAAA", "01M9G2DGJ4TRF32EDHJPZ4QNWH"
+	seed := func(first, second string) string {
+		return fmt.Sprintf(`INSERT INTO projects (id,path,label,created_at) VALUES ('%s','/x','x','2026-12-10T01:00:00Z'),('%s','/y','y','2026-12-10T01:00:00Z');`, first, second)
+	}
+	_, initDB := testdb.Fresh(t, refsInit)
+	_, expDB := testdb.Fresh(t, refsInit+seed(e1, e2))
+	_, actDB := testdb.Fresh(t, refsInit+seed(a2, a1))
+	for _, ids := range []map[string]string{nil, {a1: e1}, {a1: e1, a2: e2}} {
+		rep, err := shadow.DiffDB(t.Context(), initDB, expDB, actDB, shadow.DiffOptions{
+			NormalizeNewULIDs: true, ActualIDs: ids,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ids) == 0 && rep.RowsDiff != 0 || len(ids) > 0 && rep.RowsDiff != 2 {
+			t.Errorf("learned=%v differing rows=%d", ids, rep.RowsDiff)
+		}
+		if slices.ContainsFunc(rep.Diffs, func(d shadow.DBDiffEntry) bool { return d.Kind != "column_mismatch" }) {
+			t.Errorf("learned=%v diffs=%+v", ids, rep.Diffs)
+		}
+	}
+}
+
+func TestInitialTimestampsBlockDBAndWSSlack(t *testing.T) {
+	const at, near = "2026-12-10T01:00:00.100Z", "2026-12-10T01:00:00.200Z"
+	const until, later = "2026-12-10T06:00:00.100Z", "2026-12-10T06:00:00.200Z"
+	body := func(start, end string) string {
+		return fmt.Sprintf(`{"at":"%s","until":"%s"}`, start, end)
+	}
+	seed := func(start, end string) string {
+		return fmt.Sprintf(`INSERT INTO projects (id,path,label,created_at) VALUES ('x','/x','%s','%s');`, body(start, end), start)
+	}
+	_, initDB := testdb.Fresh(t, refsInit)
+	_, expDB := testdb.Fresh(t, refsInit+seed(at, until))
+	_, actDB := testdb.Fresh(t, refsInit+seed(near, later))
+	for _, initial := range []string{"", at, near, until, later} {
+		o := shadow.DiffOptions{
+			TimestampSlackMS: 500, InitialTimestamps: map[string]bool{initial: true},
+			WriteTimestampWhitelist: []string{"projects.created_at", "projects.label.at", "ws.test.at"},
+			DerivedTimestamps: []shadow.DerivedTimestamp{
+				{Path: "projects.label.until", From: "at", Offsets: []time.Duration{5 * time.Hour}},
+				{Path: "ws.test.until", From: "at", Offsets: []time.Duration{5 * time.Hour}},
+			},
+		}
+		dbRep, err := shadow.DiffDB(t.Context(), initDB, expDB, actDB, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wsRep := shadow.DiffWSEvents([]shadow.WSOutEntry{{EventKind: "test", Data: []byte(body(at, until))}}, []shadow.CapturedWSEvent{{EventKind: "test", Data: []byte(body(near, later))}}, o)
+		columnDiff := func(name string) bool {
+			return slices.ContainsFunc(dbRep.Diffs, func(d shadow.DBDiffEntry) bool { return d.Column == name })
+		}
+		if columnDiff("created_at") != (initial == at || initial == near) || columnDiff("label") != (initial != "") || (wsRep.Diff > 0) != (initial != "") {
+			t.Errorf("initial=%q DB=%+v WS=%d", initial, dbRep.Diffs, wsRep.Diff)
+		}
+	}
+}
