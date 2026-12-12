@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
@@ -64,7 +65,7 @@ func (c *core) bindReconcileInputs() {
 	in.Reconcile = runner
 	in.RequestImmediatePass = runner.RequestImmediatePass
 	in.ReconcileAndAutostart = func(ctx context.Context, host string, autostart bool) {
-		messages.ReconcileAndAutostart(ctx, eventReconciler{runner}, host, autostart)
+		messages.ReconcileAndAutostart(ctx, eventReconciler{Runner: runner, startup: c.state.Startup}, host, autostart)
 	}
 	c.events.recovery.Authority = c.hosts.authority
 	c.events.recovery.PassLock = runner
@@ -136,9 +137,15 @@ func (n eventNotices) ScheduleCodexNoticeCapture(bot, run string) {
 	})
 }
 
-type eventReconciler struct{ *reconcile.Runner }
+type eventReconciler struct {
+	*reconcile.Runner
+	startup *appstate.Startup
+}
 
 func (r eventReconciler) AutostartAfterReconcile(ctx context.Context, host ports.HostID) {
+	if r.startup != nil && r.startup.WaitReady(ctx) != nil {
+		return
+	}
 	r.Runner.AutostartAfterReconcile(ctx, host, true)
 }
 

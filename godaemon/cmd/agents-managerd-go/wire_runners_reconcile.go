@@ -643,6 +643,7 @@ func wireRunnersReconcile(c *core) error {
 			return nil
 		}},
 		step{order: stepLocalReconcile, name: "reconcile local host", run: func(ctx context.Context) error {
+			c.probeLocalHerdr(ctx)
 			if err := c.run.reconcile.runner.ReconcileHost(ctx, hosts.LocalHost); err != nil {
 				slog.Error("startup reconcile failed", "host", hosts.LocalHost, "error", err)
 				return nil

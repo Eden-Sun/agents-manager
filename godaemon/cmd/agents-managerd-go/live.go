@@ -67,7 +67,8 @@ func newLiveCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = os.Stat(config.PathIn(opts.dataDir)); err != nil {
+	cfgInfo, err := os.Stat(config.PathIn(opts.dataDir))
+	if err != nil {
 		return nil, err
 	}
 	cfg, err := config.Load(opts.dataDir)
@@ -82,6 +83,7 @@ func newLiveCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
+	opts.existingInstall = cfgInfo.Mode().IsRegular() && (isRegularFile(db.Path(root)) || isRegularFile(filepath.Join(root, "ui-token")))
 	conn, store, release, err := db.OpenLiveCore(root)
 	if err != nil {
 		return nil, err
@@ -90,6 +92,11 @@ func newLiveCore(opts options) (*core, error) {
 	c := assembleCore(opts, instance, conn, store)
 	c.closeLive = release
 	return c, nil
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func (c *core) openLiveAPI() error {

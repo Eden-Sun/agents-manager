@@ -80,7 +80,7 @@ func (g *Global) Established(ctx context.Context, host, session string, role Rol
 		}
 		return
 	}
-	g.d.ReconcileAndAutostart(ctx, host, host != LocalHost)
+	g.d.ReconcileAndAutostart(ctx, host, host != LocalHost || role.Main)
 }
 
 func (g *Global) Handle(ctx context.Context, host, session string, ev herdr.Event) {

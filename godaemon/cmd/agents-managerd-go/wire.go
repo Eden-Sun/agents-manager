@@ -43,6 +43,9 @@ type options struct {
 	port      uint16
 	exe       string
 	state     *appstate.State
+
+	existingInstall bool
+	beforeWire      func(*core)
 }
 
 type loop struct {
@@ -196,6 +199,9 @@ func buildCore(opts options) (*core, error) {
 		return nil, err
 	}
 	c.rt = newRuntimeSet(c)
+	if opts.beforeWire != nil {
+		opts.beforeWire(c)
+	}
 	if err := c.wireDomains(); err != nil {
 		c.closeResources()
 		return nil, err

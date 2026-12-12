@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
 func TestLiveCoreStartup(t *testing.T) {
@@ -46,6 +48,9 @@ func TestLiveCoreStartup(t *testing.T) {
 		t.Fatalf("isolation failed: %d %v", rc, errno)
 	}
 	opts := liveFixture(t)
+	if err := os.WriteFile(config.PathIn(opts.dataDir), []byte("[server]\nlisten='127.0.0.1:45678'\nexternal_access=false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	checkFiles := preserveLiveFiles(t, opts.dataDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
