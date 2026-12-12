@@ -13,14 +13,16 @@ type Param struct {
 	text     *string
 	opt      **string
 	i64      **int64
+	u64      **uint64
 	flag     **bool
 }
 
-func Need(name string, dst *string) Param      { return Param{name: name, required: true, text: dst} }
-func Default(name string, dst *string) Param   { return Param{name: name, text: dst} }
-func Option(name string, dst **string) Param   { return Param{name: name, opt: dst} }
-func OptionI64(name string, dst **int64) Param { return Param{name: name, i64: dst} }
-func OptionBool(name string, dst **bool) Param { return Param{name: name, flag: dst} }
+func Need(name string, dst *string) Param       { return Param{name: name, required: true, text: dst} }
+func Default(name string, dst *string) Param    { return Param{name: name, text: dst} }
+func Option(name string, dst **string) Param    { return Param{name: name, opt: dst} }
+func OptionI64(name string, dst **int64) Param  { return Param{name: name, i64: dst} }
+func OptionU64(name string, dst **uint64) Param { return Param{name: name, u64: dst} }
+func OptionBool(name string, dst **bool) Param  { return Param{name: name, flag: dst} }
 
 func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
@@ -98,6 +100,33 @@ func parseI64(s string) (int64, string) {
 	return -n, ""
 }
 
+func parseU64(s string) (uint64, string) {
+	const invalid = "invalid digit found in string"
+	if s == "" {
+		return 0, "cannot parse integer from empty string"
+	}
+	digits := s
+	if s[0] == '+' {
+		digits = s[1:]
+	}
+	if digits == "" {
+		return 0, invalid
+	}
+	var n uint64
+	for i := 0; i < len(digits); i++ {
+		c := digits[i]
+		if c < '0' || c > '9' {
+			return 0, invalid
+		}
+		d := uint64(c - '0')
+		if n > (math.MaxUint64-d)/10 {
+			return 0, "number too large to fit in target type"
+		}
+		n = n*10 + d
+	}
+	return n, ""
+}
+
 func (p Param) set(v string) string {
 	switch {
 	case p.text != nil:
@@ -110,6 +139,12 @@ func (p Param) set(v string) string {
 			return p.name + ": " + why
 		}
 		*p.i64 = &n
+	case p.u64 != nil:
+		n, why := parseU64(v)
+		if why != "" {
+			return p.name + ": " + why
+		}
+		*p.u64 = &n
 	case p.flag != nil:
 		if v != "true" && v != "false" {
 			return p.name + ": provided string was not `true` or `false`"

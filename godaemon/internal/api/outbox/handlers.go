@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 )
@@ -88,7 +89,12 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	inlineQ := r.URL.Query().Get("inline")
+	inlineQ := ""
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		if pair[0] == "inline" {
+			inlineQ = pair[1]
+		}
+	}
 	inline := (inlineQ == "1" || inlineQ == "true") && outbox.IsInlineAllowed(name)
 	h := w.Header()
 	h.Set("Content-Type", outbox.MimeOf(name))
