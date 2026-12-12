@@ -238,8 +238,6 @@ func TestTheFailureClassifierKeepsRateLimitAuthAndInterruptsApart(t *testing.T) 
 		"API Error: You've hit your weekly limit":    FailureRateLimit,
 		"overloaded_error":                           FailureRateLimit,
 		"401 Unauthorized: invalid api key":          FailureAuth,
-		"API Error: 402 Payment Required":            FailureAPI,
-		"402 insufficient balance for api key":       FailureAPI,
 		"OAuth token expired; please login":          FailureAuth,
 		"API Error: 500 Internal Server Error":       FailureAPI,
 		"[Request interrupted by user]":              FailureInterrupted,

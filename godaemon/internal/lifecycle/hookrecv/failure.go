@@ -187,8 +187,6 @@ func ClassifyFailure(detail *string) FailureReason {
 		return FailureInterrupted
 	case classify.IsQuotaExhaustion(t) || containsAny(t, "rate limit", "rate_limit", "ratelimit", "quota", "429", "overloaded"):
 		return FailureRateLimit
-	case containsAny(t, "402"):
-		return FailureAPI
 	case containsAny(t, "auth", "401", "403", "credential", "unauthorized", "forbidden", "login", "api key", "api_key"):
 		return FailureAuth
 	case strings.TrimSpace(t) == "":
