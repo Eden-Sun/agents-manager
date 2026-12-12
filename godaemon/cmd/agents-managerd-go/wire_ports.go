@@ -60,7 +60,8 @@ func (m runtimeMeta) BotDir(botID ports.BotID) (string, error) {
 func (m runtimeMeta) ExePath() string           { return m.c.opts.exe }
 func (m runtimeMeta) ListenPort() uint16        { return m.c.opts.port }
 func (m runtimeMeta) BootID() string            { return m.c.state.BootID() }
-func (runtimeMeta) Isolated() bool              { return true }
+func (m runtimeMeta) Instance() string          { return m.c.instance }
+func (m runtimeMeta) Isolated() bool            { return m.c.instance != "" }
 func (m runtimeMeta) Shutdown() <-chan struct{} { return m.c.state.Shutdown() }
 
 type denyPort struct {

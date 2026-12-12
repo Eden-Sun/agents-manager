@@ -3132,7 +3132,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 | 來源 | 實作 |
 |---|---|
 | 分享的主機世代、連線、`remote_path` | `c.hosts.auth`、`c.hosts.link`、`auth.Resolve` |
-| instance | 組裝時由資料目錄算（`startup::instance_slug`：預設目錄＝無，其他＝路徑的 FNV-1a 64）；算不出來就維持未接。`herdrupgrade` 也讀這個 |
+| instance | 組裝時由資料目錄算（`startup::instance_slug`：預設目錄＝無，其他＝路徑的 FNV-1a 64）並放在 `RuntimeMeta.Instance()`，全 core 讀同一個值；算不出來就讓啟動失敗（同 Rust）。`herdrupgrade` 也讀這個 |
 | 分享設定、預覽設定 | `c.hosts.cfg.Get()` 的 `[share]`、`[preview]` |
 | bot 連線、身分環境 | `c.hosts.sessions`、`c.hosts.identities` |
 | 模型清單 | `lcRun.launcher.Models` |
@@ -3154,7 +3154,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 還沒有來源的：
 
 - `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
-- `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
+- `lcRun.run.Base.Instance`（lifecycle run、codex stop-hook、remote trash）、`spoolreplay.Deps.Instance`、`hostloops.Deps.Instance` 都取 `RuntimeMeta.Instance()`；`RuntimeMeta.Isolated()` 等於有實例名。
 - `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
 
 只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。`wireShare` 也呼叫 `wireShareBudget`，非 live 一律清掉遠端計量。

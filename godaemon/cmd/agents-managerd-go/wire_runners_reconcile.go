@@ -15,7 +15,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/panelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/paneidentity"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
@@ -80,7 +79,16 @@ func (w *reconcileWorld) Owned(ctx context.Context, host string) (*sharedOwned, 
 		return nil, false, err
 	}
 	owned, err := loadSharedOwned(ctx, w.c.store, host)
-	return owned, true, err
+	if err != nil {
+		return nil, true, err
+	}
+	if shells := w.c.hostSvc.shells; shells != nil {
+		for _, p := range shells.OwnPanes(host) {
+			owned.Workspaces[p.WorkspaceID] = true
+			owned.Panes[p.PaneID] = true
+		}
+	}
+	return owned, true, nil
 }
 
 func (w *reconcileWorld) StartBot(ctx context.Context, bot string) (string, error) {
@@ -496,7 +504,6 @@ func wireRunnersPanes(c *core, w *reconcileWorld) error {
 	if err != nil {
 		return err
 	}
-	ours := probews.Sessions{Registry: c.run.probes.spaces, SocketOf: func(context.Context, ports.HostID, ports.SessionID) (string, bool) { return "", false }}
 	scan, err := reconcile.NewPaneScan(reconcile.ScanDeps{
 		Panes: panes, Herdr: c.rt.HerdrPort,
 		Hosts: scanHosts{PassHosts: runwire.PassHosts{Hosts: table}, state: runwire.HostState{Hosts: table}, names: runwire.HostNames{Auth: c.hosts.auth}},
@@ -514,7 +521,7 @@ func wireRunnersPanes(c *core, w *reconcileWorld) error {
 			}
 			return owned, true, nil
 		},
-		IsOurs: ours.IsOursWorkspace,
+		IsOurs: c.probeSessions().IsOursWorkspace,
 		Inbox:  reconcile.StoreInbox{Store: c.store},
 		Settings: func(context.Context) reconcile.PaneSettings {
 			panes := runnerPanesCfg(c)

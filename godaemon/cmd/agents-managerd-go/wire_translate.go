@@ -176,6 +176,7 @@ func wireAIText(c *core) error {
 		},
 		Shutdown: c.state.Shutdown(),
 	}
+	c.misc.translate = translate
 	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber}); err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/cliupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
@@ -31,11 +32,13 @@ type miscWiring struct {
 	push     *webpush.Service
 	mem      *memproc.Service
 	stopHook *miscwrites.StopHook
+
+	translate *msgtranslate.Service
 }
 
 func init() {
 	const later = "misc-writes 的五條推播路由不用這一項；推播迴圈（webpush-*、schedulePush）接線時補在同一顆 c.misc.push"
-	for _, field := range []string{"PushWorth", "Translator", "ReadDelay", "LineWait"} {
+	for _, field := range []string{"ReadDelay", "LineWait"} {
 		allowedNil["misc.push.d."+field] = later
 	}
 }
@@ -47,6 +50,8 @@ func wireMiscWrites(c *core) error {
 		ReadMarks:   webpush.DBReadMarks{DB: c.store},
 		ResetSnooze: webpush.ResetSnooze{FS: c.rt.LocalFS, DataDir: c.shadowRoot},
 		BlockedText: c.blockedText(),
+		PushWorth:   pushWorth{c},
+		Translator:  pushTranslator{c},
 	})
 	if err != nil {
 		return err
