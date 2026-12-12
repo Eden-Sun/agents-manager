@@ -53,14 +53,17 @@ func (a *runAuthority) current() runwire.Authority {
 	return a.get()
 }
 
-type replayParser struct{ ports.CaptureParser }
+type modeParser struct {
+	ports.CaptureParser
+	mode ports.Mode
+}
 
-func (replayParser) PortMode() ports.Mode { return ports.ModeReplay }
+func (p modeParser) PortMode() ports.Mode { return p.mode }
 
 func wireLifecycleRun(c *core) error {
 	peers := &runwire.Peers{EmitDaemonStatus: c.emitDaemonStatus}
 	auth := &runAuthority{}
-	c.rt.CaptureParser = replayParser{claude.NewParser()}
+	c.rt.CaptureParser = modeParser{claude.NewParser(), c.rt.Mode}
 	path := os.Getenv("PATH")
 	home, _ := os.UserHomeDir()
 	base := &runwire.Base{
@@ -181,8 +184,8 @@ func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {
 			Cache: func() *runaux.ModelsCache { return c.run.modelsCache },
 			Prefs: func() runaux.KindPrefs { return c.run.kindPrefs },
 			Tools: runnerswire.Tools{View: c.hosts.tools, Config: config, Homes: c.hosts.auth},
-			Hosts: runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
-			Spawn: runnerSpawn{c},
+			Hosts: runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth, Entries: c.hosts.auth},
+			Spawn: c.outbound.stdio,
 			Pane:  func() runaux.AgyPanePort { return lateAgyModels{c} },
 		}),
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 )
 
@@ -106,6 +107,20 @@ func writeErr(w http.ResponseWriter, err error) {
 	if errors.As(err, &lc) {
 		writeLc(w, lc)
 		return
+	}
+	var m *maint.Error
+	if errors.As(err, &m) {
+		switch m.Kind {
+		case "bad":
+			writeLc(w, bad(m.Msg))
+			return
+		case "not_found":
+			writeLc(w, notFound("approval"))
+			return
+		case "conflict":
+			writeLc(w, conflict(m.Msg, m.Detail))
+			return
+		}
 	}
 	writeLc(w, up(err))
 }

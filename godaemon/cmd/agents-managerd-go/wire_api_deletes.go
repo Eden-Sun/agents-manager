@@ -151,6 +151,9 @@ func (a apiDeleteCleanup) RevokeProjectShares(ctx context.Context, projectID str
 type apiDeleteHosts struct{ c *core }
 
 func (a apiDeleteHosts) RemoteCanonicalDir(ctx context.Context, host, path string) (string, bool, error) {
+	if a.c.events.in.HostFence == nil {
+		return "", true, apiPortMissing("events.in.HostFence")
+	}
 	fence, ok := a.c.events.in.HostFence(ctx, host)
 	if !ok {
 		return "", false, nil

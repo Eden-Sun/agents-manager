@@ -148,13 +148,22 @@ func TestAnUnreadableCapSettingRefusesTheAPIBotUntilItIsReadableAgain(t *testing
 					e.running("bp4-claude")
 				}
 				deny := e.c.deny.Calls()
+				attempts := e.count("SELECT COUNT(*) FROM api_bot_attempts WHERE bot_id='bp4-claude'")
 				code, v := e.consult("bp4-claude", "bp4-unreadable")
-				if code != http.StatusBadGateway || v["error"] != "upstream" {
+				id, ok := v["request_id"].(string)
+				if code != http.StatusAccepted || !ok || id == "" || v["delivery"] != "pending" {
 					t.Fatalf("%d %v", code, v)
+				}
+				retryCode, retry := e.consult("bp4-claude", "bp4-unreadable")
+				if retryCode != http.StatusOK || retry["request_id"] != id || e.count("SELECT COUNT(*) FROM relay_requests WHERE client_request_id='bp4-unreadable'") != 1 {
+					t.Fatalf("retry=%d %v", retryCode, retry)
 				}
 				e.nothingStartedOrSent("bp4-claude", runs, deny)
 				e.c.api.relay.deps.Sweep(context.Background())
 				e.nothingStartedOrSent("bp4-claude", runs, deny)
+				if got := e.count("SELECT COUNT(*) FROM api_bot_attempts WHERE bot_id='bp4-claude'"); got != attempts {
+					t.Fatalf("attempts=%d, before=%d", got, attempts)
+				}
 				e.write(bp4Capped)
 				e.c.api.relay.deps.Sweep(context.Background())
 				if e.count("SELECT COUNT(*) FROM relay_requests WHERE client_request_id='bp4-unreadable' AND state='failed' AND error='api_total_cap_reached:cap=1:spent=1.5'") != 1 {

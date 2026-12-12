@@ -403,3 +403,46 @@ func TestAnonymousIsRefusedWith401AndNeverReachesRust(t *testing.T) {
 		t.Fatalf("anonymous = %d %s hits=%d", rec.Code, rec.Body.String(), up.hits)
 	}
 }
+
+func TestMessagesPathUTF8AfterAuthorization(t *testing.T) {
+	h, up := messagesChain(t, messagesDB(t, ""))
+	path := "/api/bots/%FF/messages"
+	rec := do(h, path, asUser())
+	if rec.Code != http.StatusBadRequest || decode(t, rec.Body.String()).(map[string]any)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized || up.hits != 0 {
+		t.Fatalf("anonymous: %d %s, forwarded %d", rec.Code, rec.Body.String(), up.hits)
+	}
+}
+
+func TestMessagesFiltersPreserveQueryTextAndUseLastValue(t *testing.T) {
+	h, _ := messagesChain(t, messagesDB(t, ""))
+	for _, raw := range []string{"%", "x;y"} {
+		t.Run(raw, func(t *testing.T) {
+			base := "/api/bots/b1/messages?"
+			role := do(h, base+"role="+raw, asUser())
+			if role.Code != http.StatusBadRequest || decode(t, role.Body.String()).(map[string]any)["message"] != "bad role `"+raw+"`" {
+				t.Errorf("role: %d %s", role.Code, role.Body.String())
+			}
+			turn := do(h, base+"turn_id="+raw, asUser())
+			if turn.Code != http.StatusOK || len(msgIDs(t, turn.Body.String())) != 0 {
+				t.Errorf("turn: %d %s", turn.Code, turn.Body.String())
+			}
+			before := do(h, base+"before="+raw, asUser())
+			body := decode(t, before.Body.String()).(map[string]any)
+			if before.Code != http.StatusNotFound || body["reason"] != "before_message_gone" || body["message_id"] != raw {
+				t.Errorf("before: %d %s", before.Code, before.Body.String())
+			}
+		})
+	}
+	const base = "/api/bots/b1/messages?"
+	rec := do(h, base+"role=system&role=%", asUser())
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("last invalid role: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, base+"role=%&role=system", asUser())
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(msgIDs(t, rec.Body.String()), []string{"m9"}) {
+		t.Errorf("last valid role: %d %s", rec.Code, rec.Body.String())
+	}
+}

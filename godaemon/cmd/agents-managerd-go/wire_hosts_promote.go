@@ -296,7 +296,7 @@ func (d promoteDeps) LocateLive(ctx context.Context, run *promote.ActiveRun) (pr
 	if err != nil {
 		home = ""
 	}
-	env := paneidentity.PsProcEnv{Hosts: d.c.hosts.auth, Exec: d.c.rt.HostExec}
+	env := paneidentity.RuntimeProcEnv{Port: d.c.rt.ProcEnv}
 	return promote.LocateLive(ctx, pids, home, func(ctx context.Context, pid int64) (map[string]string, bool) {
 		return env.EnvOf(ctx, hosts.LocalHost, pid)
 	})

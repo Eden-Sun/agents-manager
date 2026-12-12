@@ -21,7 +21,7 @@ func shadowHandler(web fs.FS, ready func() bool) http.Handler {
 		ExtraHosts:    access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
 		Upstream:      reject,
 	})
-	inner := deps.MarkServed(guard(server.New(web, shadowFallback(reject), func(*http.Request) bool { return true })))
+	inner := deps.MarkServed(guard(server.Standalone(web, shadowFallback(reject), func(*http.Request) bool { return true })))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !ready() {
 			w.Header().Set("Content-Type", "application/json")

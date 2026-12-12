@@ -35,9 +35,19 @@ func TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks(t *testing.T)
 	if home, err := os.UserHomeDir(); err != nil || home == "" || r.LocalHome() != home {
 		t.Fatalf("relocator home %q, want the user's home %q (%v)", r.LocalHome(), home, err)
 	}
-	if rt.Config != nil || rt.Hosts != nil {
-		t.Fatalf("an unwired config writer or host prober stays nil so the handlers answer not_wired: %T %T", rt.Config, rt.Hosts)
+	config, ok := rt.Config.(apiConfigWriter)
+	if !ok || rt.Hosts == nil {
+		t.Fatalf("config writer or host prober is not wired: %T %T", rt.Config, rt.Hosts)
 	}
+	if _, err := config.service(); err != nil {
+		t.Fatalf("wired config service: %v", err)
+	}
+	project := c.hosts.project
+	c.hosts.project = nil
+	t.Cleanup(func() { c.hosts.project = project })
+	_, err := config.service()
+	wantPortUnavailable(t, "config service", err, "projection.Service")
+	c.hosts.project = project
 	if h, ok := rt.Projects.(projecthooks.Hooks); !ok || h.Store != c.store {
 		t.Fatalf("project hooks %T", rt.Projects)
 	}
@@ -55,6 +65,12 @@ func wantPortUnavailable(t *testing.T, name string, err error, what string) {
 func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	ctx := context.Background()
 	s := apiStateSources{shadowCore(t, nil)}
+	if _, err := s.Config(ctx); err != nil {
+		t.Fatalf("wired Config: %v", err)
+	}
+	github := s.c.api.state.GitHub
+	t.Cleanup(func() { s.c.api.state.GitHub = github })
+	s.c.api.state.GitHub = nil
 	sources := stateSourcesWhat(s)
 	for name, c := range map[string]struct {
 		err  error
@@ -85,6 +101,12 @@ func stateSourcesWhat(s apiStateSources) string {
 func TestTheStateViewRefusesUntilItsSourcesAreWired(t *testing.T) {
 	c := shadowCore(t, nil)
 	ctx := context.Background()
+	if _, err := c.api.runtime.Views.StateJSON(ctx); err != nil {
+		t.Fatalf("wired StateJSON: %v", err)
+	}
+	github := c.api.state.GitHub
+	t.Cleanup(func() { c.api.state.GitHub = github })
+	c.api.state.GitHub = nil
 	_, err := c.api.runtime.Views.StateJSON(ctx)
 	wantPortUnavailable(t, "StateJSON", err, stateSourcesWhat(apiStateSources{c}))
 	if _, err = c.api.runtime.Views.HostBaseline(ctx); err != nil {
@@ -114,6 +136,12 @@ func (configuredStateSources) Config(context.Context) (stateview.Config, error) 
 func TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking(t *testing.T) {
 	c := shadowCore(t, nil)
 	v := stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: configuredStateSources{apiStateSources{c}}}, Baseline: apiStateSources{c}}
+	if _, err := v.StateJSON(context.Background()); err != nil {
+		t.Fatalf("wired StateJSON past Config: %v", err)
+	}
+	github := c.api.state.GitHub
+	t.Cleanup(func() { c.api.state.GitHub = github })
+	c.api.state.GitHub = nil
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("an unwired state source panicked once Config succeeded: %v", r)
