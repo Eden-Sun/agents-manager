@@ -3,15 +3,16 @@
 package hostexec
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -25,6 +26,20 @@ func TestGraceHelper(t *testing.T) {
 	if mode == "" {
 		return
 	}
+	lifetime, err := os.OpenFile(os.Getenv("AM_GRACE_LIFETIME"), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.SetNonblock(int(lifetime.Fd()), false); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		var data [1]byte
+		if _, err := lifetime.Read(data[:]); err != io.EOF {
+			os.Exit(2)
+		}
+		os.Exit(0)
+	}()
 	ready := os.Getenv("AM_GRACE_READY")
 	lock := os.Getenv("AM_GRACE_LOCK")
 	ch := make(chan os.Signal, 1)
@@ -34,11 +49,8 @@ func TestGraceHelper(t *testing.T) {
 		} else {
 			signal.Notify(ch, syscall.SIGTERM)
 		}
-		if err := os.WriteFile(os.Getenv("AM_GRACE_PID"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
-			os.Exit(2)
-		}
 		_, _ = os.Stdout.WriteString("child output\n")
-		f, err := os.OpenFile(ready, os.O_WRONLY, 0)
+		f, err := os.OpenFile(ready, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			os.Exit(3)
 		}
@@ -74,7 +86,7 @@ func TestGraceHelper(t *testing.T) {
 		if err := os.WriteFile(lock, []byte("held"), 0o600); err != nil {
 			os.Exit(5)
 		}
-		f, err := os.OpenFile(ready, os.O_WRONLY, 0)
+		f, err := os.OpenFile(ready, os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
 			os.Exit(6)
 		}
@@ -91,35 +103,67 @@ func TestGraceHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+func openGraceFIFO(t *testing.T, path string) *os.File {
+	t.Helper()
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func TestGraceHelperExitsWhenFixtureCloses(t *testing.T) {
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	lifetime := filepath.Join(dir, "lifetime")
+	openGraceFIFO(t, ready)
+	owner := openGraceFIFO(t, lifetime)
+	t.Setenv("AM_GRACE_HELPER", "child")
+	t.Setenv("AM_GRACE_READY", ready)
+	t.Setenv("AM_GRACE_LIFETIME", lifetime)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestGraceHelper$")
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, readErr := bufio.NewReader(out).ReadString('\n')
+	closeErr := owner.Close()
+	waitErr := cmd.Wait()
+	if line != "child output\n" || readErr != nil || closeErr != nil || waitErr != nil {
+		t.Fatalf("helper exit after fixture cleanup: stdout=%q, read=%v, close=%v, wait=%v", line, readErr, closeErr, waitErr)
+	}
+}
+
 func runGraceHelper(t *testing.T, mode string, wantSignals ...syscall.Signal) (ports.ExecResult, error, string) {
 	t.Helper()
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "ready")
-	pidFile := filepath.Join(dir, "pid")
+	lifetime := filepath.Join(dir, "lifetime")
 	leaderFile := filepath.Join(dir, "leader")
 	lock := filepath.Join(dir, "index.lock")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f, err := os.OpenFile(fifo, os.O_RDWR, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
+	f := openGraceFIFO(t, fifo)
+	openGraceFIFO(t, lifetime)
 	t.Setenv("AM_GRACE_HELPER", mode)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	t.Setenv("AM_GRACE_READY", fifo)
-	t.Setenv("AM_GRACE_PID", pidFile)
+	t.Setenv("AM_GRACE_LIFETIME", lifetime)
 	t.Setenv("AM_GRACE_LEADER", leaderFile)
 	t.Setenv("AM_GRACE_LOCK", lock)
-	t.Cleanup(func() {
-		data, err := os.ReadFile(pidFile)
-		if err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 1 {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
-		}
-	})
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
