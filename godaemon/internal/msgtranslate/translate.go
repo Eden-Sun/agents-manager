@@ -350,20 +350,20 @@ func (s *Service) attempt(ctx context.Context, id, content, effort, prevReason, 
 
 func (s *Service) attemptUpgraded(ctx context.Context, id, content, prevReason, model string) (attempt, *claudeapi.Error) {
 	a, err := s.attempt(ctx, id, content, "", prevReason, model)
-	if err == nil || ctx.Err() != nil || model == retryFallbackModel || !fallsBack(err.Kind) {
+	if err == nil || ctx.Err() != nil || model == retryFallbackModel || !fallsBack(err.Kind, model) {
 		return a, err
 	}
 	slog.Warn("translate retry model failed; retrying once with the default model", "model", model, "fallback", retryFallbackModel, "kind", string(err.Kind), "status", err.Status)
 	return s.attempt(ctx, id, content, "", prevReason, retryFallbackModel)
 }
 
-func fallsBack(kind claudeapi.Kind) bool {
+func fallsBack(kind claudeapi.Kind, model string) bool {
 	switch kind {
 	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
 		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
 		return true
 	case claudeapi.KindNoCredits:
-		return false
+		return claudeapi.ProviderOfModel(retryFallbackModel) != claudeapi.ProviderOfModel(model)
 	}
 	return false
 }
