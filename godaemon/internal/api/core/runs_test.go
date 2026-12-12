@@ -31,9 +31,9 @@ import (
 )
 
 const (
-	uiToken    = "ui-token-for-core-tests-0123456789abcdef"
-	plainToken = "bot-token-plain-0123456789abcdef0123"
-	agmToken   = "bot-token-agm-0123456789abcdef012345"
+	testUIToken = "ui-token-for-core-tests-0123456789abcdef"
+	plainToken  = "bot-token-plain-0123456789abcdef0123"
+	agmToken    = "bot-token-agm-0123456789abcdef012345"
 )
 
 const authSeed = `
@@ -280,7 +280,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Helper()
 	t.Setenv(deps.P2GroupsEnv, Group)
 	up := &upstream{}
-	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(uiToken), Upstream: up})
+	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(testUIToken), Upstream: up})
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
@@ -293,7 +293,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 }
 
 var (
-	asUser  = []string{"X-AM-Token", uiToken}
+	asUser  = []string{"X-AM-Token", testUIToken}
 	asPlain = []string{"X-AM-Bot-Id", "plain", "X-AM-Bot-Token", plainToken}
 	asAGM   = []string{"X-AM-Bot-Id", "agm", "X-AM-Bot-Token", agmToken}
 )

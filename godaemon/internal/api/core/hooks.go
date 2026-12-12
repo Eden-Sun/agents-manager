@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -52,19 +51,9 @@ func readHookBot(ctx context.Context, s *db.CoreStore, id string) hookrecv.BotAu
 	return b
 }
 
-func decodeHook(r *http.Request) (hookrecv.HookBody, bool) {
-	raw, ok := axumjson.JSONBody(r)
-	if !ok {
-		return hookrecv.HookBody{}, false
-	}
-	b, err := hookrecv.DecodeHookBody(string(raw))
-	return b, err == nil
-}
-
 func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	body, ok := decodeHook(r)
-	if !ok {
-		rejectJSON(w, r)
+	var body hookrecv.HookBody
+	if !decodeJSON(w, r, &body) {
 		return
 	}
 	bot := readHookBot(r.Context(), rt.Store, body.BotID)

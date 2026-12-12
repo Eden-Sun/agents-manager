@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -46,16 +47,11 @@ func deleteReady(rt *Runtime) error {
 	return nil
 }
 
-func confirmOf(r *http.Request) *string {
-	q := r.URL.Query()
-	if !q.Has("confirm") {
-		return nil
-	}
-	v := q.Get("confirm")
-	return &v
-}
-
 func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var confirm *string
+	if err := queryParams(r, axumjson.Option("confirm", &confirm)); err != nil {
+		return nil, err
+	}
 	if err := deleteReady(rt); err != nil {
 		return nil, err
 	}
@@ -66,7 +62,6 @@ func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[stri
 			return nil, err
 		}
 	}
-	confirm := confirmOf(r)
 	if err := requireConfirmPrincipal(ctx, rt, p, confirm); err != nil {
 		return nil, err
 	}
@@ -77,11 +72,14 @@ func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[stri
 }
 
 func deleteProjectRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var confirm *string
+	if err := queryParams(r, axumjson.Option("confirm", &confirm)); err != nil {
+		return nil, err
+	}
 	if err := deleteReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	confirm := confirmOf(r)
 	if err := requireConfirmPrincipal(ctx, rt, principalOf(ctx), confirm); err != nil {
 		return nil, err
 	}

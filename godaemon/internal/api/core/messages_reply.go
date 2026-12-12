@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -75,17 +73,6 @@ func whenLabel(at, now time.Time, loc *time.Location) string {
 		year = fmt.Sprintf("%+05d", ly)
 	}
 	return year + local.Format("-01-02 15:04")
-}
-
-func decodeReplyQuote(raw json.RawMessage) (*[2]string, bool) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, true
-	}
-	var id, quote string
-	if !axumjson.DecodeObject(raw, map[string]axumjson.Field{"message_id": {Dst: &id, Required: true}, "quote": {Dst: &quote, Required: true}}) {
-		return nil, false
-	}
-	return &[2]string{id, quote}, true
 }
 
 func (rt *Runtime) location(ctx context.Context) (*time.Location, error) {

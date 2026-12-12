@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,22 +17,19 @@ type Field struct {
 	Required bool
 }
 
-func bufferBody(r *http.Request) ([]byte, bool) {
+func readBody(r *http.Request) ([]byte, error) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	rest := r.Body
 	r.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(raw), rest), rest}
-	return raw, err == nil && len(raw) <= maxBody
+	return raw, err
 }
 
-func jsonContentType(h http.Header) bool {
-	mt, _, err := mime.ParseMediaType(h.Get("Content-Type"))
-	if err != nil {
-		return false
-	}
-	return mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
+func bufferBody(r *http.Request) ([]byte, bool) {
+	raw, err := readBody(r)
+	return raw, err == nil && len(raw) <= maxBody
 }
 
 func JSONBody(r *http.Request) ([]byte, bool) {
