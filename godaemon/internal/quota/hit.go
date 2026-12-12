@@ -63,8 +63,14 @@ func recalibrateLimitHitAt(hit LimitHit, fresh *Quota, now time.Time, grokPct bo
 			switch *hit.Bucket {
 			case "five_hour":
 				full = fresh.FiveHour != nil && fresh.FiveHour.Critical()
-			case "seven_day":
+			case "seven_day", AgyGeminiWeeklyBucket:
 				full = fresh.SevenDay != nil && fresh.SevenDay.Critical()
+			case AgyGeminiBucket:
+				full = fresh.FiveHour != nil && fresh.FiveHour.Critical()
+			case AgyClaudeGPTBucket:
+				full = fresh.ClaudeGPTFiveHour != nil && fresh.ClaudeGPTFiveHour.Critical()
+			case AgyClaudeGPTWeeklyBucket:
+				full = fresh.ClaudeGPTWeekly != nil && fresh.ClaudeGPTWeekly.Critical()
 			default:
 				full = true
 			}
@@ -87,8 +93,12 @@ func recalibrateLimitHitAt(hit LimitHit, fresh *Quota, now time.Time, grokPct bo
 	switch *hit.Bucket {
 	case "five_hour", AgyGeminiBucket:
 		w, length = fresh.FiveHour, 5*time.Hour
+	case AgyGeminiWeeklyBucket:
+		w, length = fresh.SevenDay, 7*24*time.Hour
 	case AgyClaudeGPTBucket:
 		w, length = fresh.ClaudeGPTFiveHour, 5*time.Hour
+	case AgyClaudeGPTWeeklyBucket:
+		w, length = fresh.ClaudeGPTWeekly, 7*24*time.Hour
 	case "seven_day", "fable", "opus", "sonnet":
 		w, length = fresh.SevenDay, 7*24*time.Hour
 		if *hit.Bucket == "fable" {
