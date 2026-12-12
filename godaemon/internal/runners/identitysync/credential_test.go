@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -30,7 +31,7 @@ func TestCredentialAliasesAreBlockedWithoutRetainingValues(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parsed := parseSyncAliases("AM_ALIAS alias cc3='"+tc.body+"'\n", "/home/example")
-			if len(parsed) != 1 || parsed[0].blocked != tc.name || parsed[0].line != "" || strings.Contains(fmt.Sprintf("%+v", parsed), "FAKE_VALUE") {
+			if len(parsed) != 1 || parsed[0].blocked != idalias.Blocked || parsed[0].line != "" || strings.Contains(fmt.Sprintf("%+v", parsed), "FAKE_VALUE") {
 				t.Fatalf("unsafe parse: %+v", parsed)
 			}
 		})
@@ -51,7 +52,7 @@ func TestBlockedAliasesDoNotAffectOtherCandidatesOrLeakFromTheRemote(t *testing.
 	}
 	remote := parseSyncAliases("AM_ALIAS alias cc2='--token=FAKE_VALUE claude'\n", "/home/example")
 	v := compare(safe, remoteState{home: "/home/example", aliases: map[string]aliasIdentity{"cc2": remote[0]}}, nil, "remote")
-	if v.status != "different" || v.synced || !strings.Contains(fmt.Sprint(v.note), "--token") || strings.Contains(fmt.Sprint(v), "FAKE_VALUE") {
+	if v.status != "different" || v.synced || v.note != idalias.Note || strings.Contains(fmt.Sprint(v), "FAKE_VALUE") {
 		t.Fatalf("remote: %+v", v)
 	}
 	configured := safe
@@ -99,7 +100,7 @@ func TestPlanAndApplyNeverExposeBlockedLocalOrRemoteAlias(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".bashrc"), []byte(rc), 0600); err != nil {
 		t.Fatal(err)
 	}
-	x := &credentialExec{FakeHostExecPort: portstest.NewFakeHostExecPort(nil), output: "AM_SYNC home /home/example\nAM_SYNC shell bash\n"}
+	x := &credentialExec{FakeHostExecPort: portstest.NewFakeHostExecPort(nil), output: "AM_SYNC home /home/example\nAM_SYNC shell bash\nAM_SYNC end\n"}
 	s := &Service{d: Deps{Config: credentialConfig{}, Hosts: credentialHosts{}, Exec: x, Tools: tools.NewCache(), LocalEnv: func(k string) string {
 		if k == "HOME" {
 			return dir
@@ -111,7 +112,7 @@ func TestPlanAndApplyNeverExposeBlockedLocalOrRemoteAlias(t *testing.T) {
 	for _, c := range configured {
 		if c.name == "cc3" {
 			found++
-			if c.blocked != "TOKEN" {
+			if c.blocked != idalias.Blocked {
 				t.Fatalf("configured identity bypassed blocked alias: %+v", c)
 			}
 		}
@@ -134,7 +135,7 @@ func TestPlanAndApplyNeverExposeBlockedLocalOrRemoteAlias(t *testing.T) {
 			blocked = row
 		}
 	}
-	if blocked == nil || blocked["can_apply"] != false || blocked["alias_line"] != nil || !strings.Contains(fmt.Sprint(blocked["note"]), "TOKEN") {
+	if blocked == nil || blocked["can_apply"] != false || blocked["alias_line"] != nil || blocked["note"] != idalias.Note {
 		t.Fatalf("plan: %v", plan)
 	}
 	result, err := s.Apply(context.Background(), "remote", []string{"cc3", "cc2"}, false)
@@ -144,16 +145,24 @@ func TestPlanAndApplyNeverExposeBlockedLocalOrRemoteAlias(t *testing.T) {
 	if strings.Contains(fmt.Sprint(plan, result, x.inputs), "FAKE_VALUE") || !strings.Contains(fmt.Sprint(result), "alias_contains_credentials") || !strings.Contains(fmt.Sprint(x.inputs), "cc2") {
 		t.Fatalf("unsafe output")
 	}
-	x.output = "AM_SYNC home /home/example\nAM_SYNC shell bash\nAM_ALIAS alias cc2='TOKEN=FAKE_VALUE claude'\n"
+	x.output = "AM_SYNC home /home/example\nAM_SYNC shell bash\nAM_ALIAS alias cc2='TOKEN=FAKE_VALUE claude'\nAM_SYNC end\n"
 	plan, err = s.Plan(context.Background(), "remote")
 	if err != nil || strings.Contains(fmt.Sprint(plan), "FAKE_VALUE") {
 		t.Fatalf("remote plan: %v %v", plan, err)
 	}
+	foundRemote := false
 	for _, item := range plan["items"].([]any) {
 		row := item.(map[string]any)
-		if row["name"] == "cc2" && row["can_apply"] != false {
+		if row["name"] != "cc2" {
+			continue
+		}
+		foundRemote = true
+		if row["can_apply"] != false || row["note"] != idalias.Note {
 			t.Fatalf("remote conflict: %v", row)
 		}
+	}
+	if !foundRemote {
+		t.Fatal("cc2 is missing from the remote conflict plan")
 	}
 	x.fail = true
 	_, err = s.Plan(context.Background(), "remote")

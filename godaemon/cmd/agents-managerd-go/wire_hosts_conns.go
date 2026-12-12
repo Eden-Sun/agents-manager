@@ -172,7 +172,7 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
 		Detector:    detector,
 		DetectHooks: hooks,
-		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
+		Aliases:     hostloops.ToolsAliases{Cache: cache, Auth: auth, Exec: c.rt.HostExec},
 		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
 		Exec:        c.rt.HostExec,
 		Instance:    c.rt.RuntimeMeta.Instance(),

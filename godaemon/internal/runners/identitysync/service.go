@@ -6,21 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -31,11 +32,18 @@ const syncTimeout = 30 * time.Second
 
 var ErrMissingDeps = errors.New("identitysync: every dependency is required")
 
-//go:embed probe.sh
-var probe string
+//go:embed files.py
+var filesBody string
+
+//go:embed probe.py
+var probeBody string
+
+var probe = "LC_ALL=C python3 -B -I -c " + hosts.SHQuote(idalias.Python+"\n"+filesBody+"\n"+probeBody) + " 2>/dev/null"
 
 //go:embed helper.py
-var helper string
+var helperBody string
+
+var helper = idalias.Python + "\n" + filesBody + "\n" + helperBody
 
 type Config interface {
 	Get() (config.Config, error)
@@ -140,13 +148,18 @@ func (s *Service) localRCAliases(home string) []aliasIdentity {
 	if strings.HasSuffix(s.d.LocalEnv("SHELL"), "/zsh") {
 		rc = ".zshrc"
 	}
-	text, err := os.ReadFile(filepath.Join(home, rc))
-	if err != nil || !utf8.Valid(text) {
+	file, err := localfs.OpenRegularFile(filepath.Join(home, rc))
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	text, err := io.ReadAll(file)
+	if err != nil {
 		return nil
 	}
 	var b strings.Builder
 	for _, line := range strings.Split(string(text), "\n") {
-		if t := strings.TrimSpace(line); strings.Contains(t, "=") {
+		if t := idalias.Trim(line); strings.HasPrefix(t, "alias ") || strings.HasPrefix(t, "alias\t") {
 			b.WriteString("AM_ALIAS " + t + "\n")
 		}
 	}
@@ -160,28 +173,51 @@ func (s *Service) localCandidates(identities []config.IdentityCfg) []candidate {
 	}
 	var out []candidate
 	seen := map[string]bool{}
-	blockedNames := map[string]bool{}
-	for _, a := range s.localRCAliases(home) {
+	blocked := map[string]bool{}
+	snapshot, _ := s.d.Tools.Snapshot(tools.LocalHost)
+	localAliases := s.localRCAliases(home)
+	for _, name := range snapshot.UnsyncableAliases {
+		blocked[name] = true
+	}
+	for _, a := range localAliases {
 		if a.blocked != "" {
-			blockedNames[a.cfg.Name] = true
+			blocked[a.cfg.Name] = true
 		}
-		if configured(a.cfg.Name) && a.blocked == "" {
+	}
+	for _, name := range slices.Sorted(maps.Keys(blocked)) {
+		if kind, _, ok := idalias.Spec(name); ok {
+			seen[name] = true
+			out = append(out, candidate{name: name, kind: kind, source: tools.SourceShell, env: map[string]string{}, blocked: idalias.Blocked})
+		}
+	}
+	for _, a := range localAliases {
+		if seen[a.cfg.Name] || configured(a.cfg.Name) {
 			continue
 		}
 		seen[a.cfg.Name] = true
-		out = append(out, candidate{name: a.cfg.Name, kind: a.cfg.Kind, source: tools.SourceShell, env: normalizeEnv(a.cfg.Env, home), rawAlias: a.line, blocked: a.blocked})
+		out = append(out, candidate{name: a.cfg.Name, kind: a.cfg.Kind, source: tools.SourceShell, env: a.cfg.Env, rawAlias: a.line})
 	}
-	shell, _ := s.d.Tools.ShellIdentities(tools.LocalHost)
-	for _, i := range shell {
+	for _, i := range snapshot.ShellIdentities {
 		if _, ok := syncableSpec(i.Name); !ok || seen[i.Name] || configured(i.Name) {
 			continue
 		}
-		out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceShell, env: normalizeEnv(i.Env, home)})
+		if idalias.ValidConfig(i.Kind, i.Env, i.Args) {
+			out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceShell, env: normalizeEnv(i.Env, home)})
+		} else {
+			out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceShell, env: map[string]string{}, blocked: idalias.Blocked})
+		}
 	}
 	for _, i := range identities {
-		if i.Host == tools.LocalHost && !blockedNames[i.Name] {
-			out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceConfig, env: normalizeEnv(i.Env, home), args: i.Args})
+		if i.Host != tools.LocalHost || blocked[i.Name] {
+			continue
 		}
+		c := candidate{name: i.Name, kind: i.Kind, source: tools.SourceConfig, env: map[string]string{}}
+		if idalias.ValidConfig(i.Kind, i.Env, i.Args) {
+			c.env, c.args = normalizeEnv(i.Env, home), i.Args
+		} else {
+			c.blocked = idalias.Blocked
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -211,20 +247,12 @@ func (s *Service) ssh(ctx context.Context, fence ports.HostFence, script string,
 	if withPath {
 		script = hosts.RemotePathPrefix(entry.Cfg.RemotePath) + script
 	}
-	res, err := s.d.Exec.Exec(ports.WithExecOutputLimit(ports.WithExecBudget(ctx, syncTimeout), math.MaxInt64), fence, script, stdin)
-	switch {
-	case res.ExitCode != 0:
-		why := strings.TrimSpace(res.Stderr)
-		if why == "" {
-			why = "no stderr"
-		}
-		return "", upstream(fmt.Sprintf("ssh %s failed (exit status: %d): %s", entry.Cfg.SSH, res.ExitCode, why))
-	case errors.Is(err, context.DeadlineExceeded) && stdin != nil:
-		return "", upstream(fmt.Sprintf("ssh to %s timed out", entry.Cfg.SSH))
-	case errors.Is(err, context.DeadlineExceeded):
-		return "", upstream(fmt.Sprintf("ssh to %s timed out after %ds", entry.Cfg.SSH, int64(syncTimeout.Seconds())))
-	case err != nil:
-		return "", upstream(fmt.Sprintf("run ssh %s: %s", entry.Cfg.SSH, err.Error()))
+	res, err := s.d.Exec.Exec(ports.WithExecOutputLimit(ports.WithExecBudget(ctx, syncTimeout), 1<<20), fence, script, stdin)
+	if res.ExitCode != 0 {
+		return "", upstream(fmt.Sprintf("identity sync command failed (exit status: %d)", res.ExitCode))
+	}
+	if err != nil || res.StdoutTruncated || res.StderrTruncated {
+		return "", upstream("identity sync command failed")
 	}
 	return res.Stdout, nil
 }
@@ -247,14 +275,18 @@ func probeField(out, prefix, fallback string) string {
 func (s *Service) probeRemote(ctx context.Context, fence ports.HostFence) (remoteState, error) {
 	out, err := s.ssh(ctx, fence, probe, nil, true)
 	if err != nil {
-		return remoteState{}, upstream("identity sync probe failed")
+		return remoteState{}, err
 	}
 	st := remoteState{home: probeField(out, "AM_SYNC home ", ""), shell: probeField(out, "AM_SYNC shell ", "bash"), aliases: map[string]aliasIdentity{}}
-	if !strings.HasPrefix(st.home, "/") {
-		return remoteState{}, upstream("remote HOME is not an absolute path")
+	if !strings.HasPrefix(st.home, "/") || !idalias.ValidPath(st.home) || !strings.HasSuffix(idalias.Trim(out), "\nAM_SYNC end") || (st.shell != "bash" && st.shell != "zsh") {
+		return remoteState{}, upstream("identity sync probe failed")
 	}
 	for _, a := range parseSyncAliases(out, st.home) {
 		st.aliases[a.cfg.Name] = a
+	}
+	cached, _ := s.d.Tools.Snapshot(fence.HostID)
+	for _, name := range cached.UnsyncableAliases {
+		st.aliases[name] = aliasIdentity{blocked: idalias.Blocked}
 	}
 	return st, nil
 }
@@ -269,7 +301,7 @@ func (st remoteState) rc() string {
 func (s *Service) identities() ([]config.IdentityCfg, error) {
 	cfg, err := s.d.Config.Get()
 	if err != nil {
-		return nil, upstream(err.Error())
+		return nil, upstream("identity sync configuration unavailable")
 	}
 	return cfg.Identities, nil
 }
@@ -296,12 +328,15 @@ func different(note string, remoteEnv any) verdict {
 
 func compare(c candidate, st remoteState, identities []config.IdentityCfg, host string) verdict {
 	if c.blocked != "" {
-		return different(fmt.Sprintf("%s：別名含憑證（%s），請改用登入", c.name, c.blocked), nil)
+		return different(idalias.Note, nil)
 	}
 	if remote, ok := st.aliases[c.name]; ok && remote.blocked != "" {
-		return different(fmt.Sprintf("%s：別名含憑證（%s），請改用登入", c.name, remote.blocked), nil)
+		return different(idalias.Note, nil)
 	}
 	same, configured := configuredOn(identities, host, c.name)
+	if configured && !idalias.ValidConfig(same.Kind, same.Env, same.Args) {
+		return different(idalias.Note, nil)
+	}
 	if c.source == tools.SourceShell {
 		if configured {
 			return different("遠端已有同名的設定身份，不覆寫", nil)
@@ -317,6 +352,9 @@ func compare(c candidate, st remoteState, identities []config.IdentityCfg, host 
 		return different("遠端已有同名的 alias 但目錄不同，不覆寫", env)
 	}
 	if !configured {
+		if _, exists := st.aliases[c.name]; exists {
+			return different("遠端已有同名的 alias，不覆寫", nil)
+		}
 		return verdict{status: "missing"}
 	}
 	env := normalizeEnv(same.Env, st.home)
@@ -346,9 +384,13 @@ func (s *Service) Plan(ctx context.Context, host string) (map[string]any, error)
 			already++
 			continue
 		}
+		env, alias := c.env, c.alias()
+		if v.note == idalias.Note {
+			env, alias = map[string]string{}, nil
+		}
 		items = append(items, map[string]any{
 			"name": c.name, "kind": c.kind, "source": c.source, "status": v.status, "can_apply": v.status == "missing",
-			"local_env": c.env, "remote_env": v.remoteEnv, "alias_line": c.alias(), "note": v.note,
+			"local_env": env, "remote_env": v.remoteEnv, "alias_line": alias, "note": v.note,
 		})
 	}
 	return map[string]any{"host": host, "remote_shell": st.shell, "remote_rc": st.rc(), "already_synced": already, "items": items}, nil
@@ -358,7 +400,6 @@ type batch struct {
 	local      []candidate
 	results    []any
 	writes     []any
-	configAdds []candidate
 	created    []tools.CreatedIdentity
 	backupPath any
 }
@@ -373,6 +414,10 @@ func (b *batch) find(name string) (candidate, bool) {
 }
 
 func (b *batch) choose(names []string, dryRun bool, taken func(c candidate) bool) {
+	b.chooseRemote(names, dryRun, taken, func(candidate) bool { return false })
+}
+
+func (b *batch) chooseRemote(names []string, dryRun bool, taken, remoteBlocked func(candidate) bool) {
 	seen := map[string]bool{}
 	for _, name := range names {
 		if seen[name] {
@@ -383,8 +428,8 @@ func (b *batch) choose(names []string, dryRun bool, taken func(c candidate) bool
 		switch {
 		case !ok:
 			b.results = append(b.results, map[string]any{"name": name, "status": "skipped", "reason": "not_found_on_local", "created_dirs": []any{}})
-		case c.blocked != "":
-			b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "alias_contains_credentials", "message": fmt.Sprintf("%s：別名含憑證（%s），請改用登入", name, c.blocked), "created_dirs": []any{}})
+		case c.blocked != "" || remoteBlocked(c):
+			b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "alias_contains_credentials", "message": idalias.Note, "created_dirs": []any{}})
 		case taken(c):
 			b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "already_exists", "created_dirs": []any{}})
 		case dryRun:
@@ -392,51 +437,70 @@ func (b *batch) choose(names []string, dryRun bool, taken func(c candidate) bool
 				"reason": nil, "message": nil, "alias_line": c.alias(), "created_dirs": dirsOf(c.env)})
 		default:
 			b.writes = append(b.writes, map[string]any{"name": c.name, "alias_line": c.alias(), "dirs": dirsOf(c.env)})
-			if c.source == tools.SourceConfig {
-				b.configAdds = append(b.configAdds, c)
-			}
 		}
 	}
 }
 
-func (b *batch) absorb(reply any) {
+func (b *batch) absorb(reply any, remoteHome string) {
 	doc, _ := reply.(map[string]any)
-	if path, ok := doc["backup_path"].(string); ok {
+	if path, ok := doc["backup_path"].(string); ok && strings.HasPrefix(path, remoteHome+"/.config/agents-manager/shell-alias-backups/") && idalias.ValidPath(path) {
 		b.backupPath = path
 	}
 	rows, _ := doc["results"].([]any)
+	expected := map[string]bool{}
+	for _, write := range b.writes {
+		expected[write.(map[string]any)["name"].(string)] = true
+	}
+	seen := make(map[string]int)
 	for _, row := range rows {
 		r, _ := row.(map[string]any)
 		name, _ := r["name"].(string)
-		status, ok := r["status"].(string)
-		if !ok {
-			status = "skipped"
+		if expected[name] {
+			seen[name]++
 		}
-		dirs, ok := r["created_dirs"]
-		if !ok {
-			dirs = []any{}
+	}
+	for _, row := range rows {
+		r, _ := row.(map[string]any)
+		name, _ := r["name"].(string)
+		if !expected[name] || seen[name] != 1 {
+			continue
 		}
-		out := map[string]any{"name": name, "kind": nil, "source": nil, "status": status, "reason": r["reason"], "message": nil, "alias_line": nil, "created_dirs": dirs}
-		if c, known := b.find(name); known {
-			out["kind"], out["source"], out["alias_line"] = c.kind, c.source, c.alias()
-			if status == "created" {
-				created := tools.CreatedIdentity{Name: c.name, Kind: c.kind, Source: c.source}
-				if dir, ok := c.env["CLAUDE_CONFIG_DIR"]; ok {
-					created.ConfigDir = &dir
+		c, _ := b.find(name)
+		status, reason, message, alias := "skipped", any("already_exists"), any(nil), c.alias()
+		var dirs []string
+		if r["status"] == "created" && r["reason"] == nil {
+			status, reason = "created", nil
+			for _, v := range dirsOf(c.env) {
+				if entries, ok := r["created_dirs"].([]any); ok && slices.Contains(entries, any(v)) {
+					dirs = append(dirs, v)
 				}
-				b.created = append(b.created, created)
 			}
+		} else if r["reason"] == idalias.Blocked {
+			reason, message, alias = idalias.Blocked, idalias.Note, nil
 		}
-		b.results = append(b.results, out)
+		b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": status, "reason": reason, "message": message, "alias_line": alias, "created_dirs": append([]string{}, dirs...)})
+	}
+	for _, name := range slices.Sorted(maps.Keys(expected)) {
+		if seen[name] != 1 {
+			b.results = append(b.results, map[string]any{"name": name, "status": "skipped", "reason": "invalid_helper_result", "created_dirs": []any{}})
+		}
 	}
 }
 
-func (s *Service) writeRemote(ctx context.Context, fence ports.HostFence, b *batch) error {
+func helperError(why string) string {
+	switch why {
+	case "no_home", "unknown_shell", "symlink", "not_a_file", "bad_dir", "syntax_check_unavailable", "syntax_check_failed", "rc_changed", "io_error":
+		return why
+	}
+	return "identity_sync_helper_failed"
+}
+
+func (s *Service) writeRemote(ctx context.Context, fence ports.HostFence, b *batch, remoteHome string) error {
 	req, err := serdejson.Marshal(map[string]any{"items": b.writes})
 	if err != nil {
 		return upstream(err.Error())
 	}
-	out, err := s.ssh(ctx, fence, "python3 -I -c "+hosts.SHQuote(helper), req, false)
+	out, err := s.ssh(ctx, fence, "python3 -I -c "+hosts.SHQuote(helper)+" 2>/dev/null", req, false)
 	if err != nil {
 		return err
 	}
@@ -446,40 +510,64 @@ func (s *Service) writeRemote(ctx context.Context, fence ports.HostFence, b *bat
 	}
 	if doc, ok := reply.(map[string]any); ok {
 		if why, ok := doc["error"].(string); ok {
-			return ports.NewLcConflict("identity_sync_failed", map[string]any{"host": fence.HostID, "reason": why})
+			return ports.NewLcConflict("identity_sync_failed", map[string]any{"host": fence.HostID, "reason": helperError(why)})
 		}
 	}
-	b.absorb(reply)
+	b.absorb(reply, remoteHome)
 	return nil
 }
 
-func (s *Service) addConfig(ctx context.Context, fence ports.HostFence, remoteHome string, c candidate) error {
+func (s *Service) addConfig(ctx context.Context, fence ports.HostFence, remoteHome string, c candidate) (string, error) {
 	host := fence.HostID
-	if err := s.d.Projection.UpdateAndProject(ctx, func(cfg *config.Config) error {
-		if _, ok := configuredOn(cfg.Identities, host, c.name); !ok {
-			args := slices.Clone(c.args)
-			if args == nil {
-				args = []string{}
+	refused := errors.New("identity sync refused")
+	reason := "host_changed"
+	commit := func(ctx context.Context) error {
+		return s.d.Projection.UpdateAndProject(ctx, func(cfg *config.Config) error {
+			snapshot, _ := s.d.Tools.Snapshot(host)
+			if slices.Contains(snapshot.UnsyncableAliases, c.name) {
+				reason = idalias.Blocked
+				return refused
 			}
+			if identity, exists := configuredOn(cfg.Identities, host, c.name); exists {
+				reason = "already_exists"
+				if !idalias.ValidConfig(identity.Kind, identity.Env, identity.Args) {
+					reason = idalias.Blocked
+				}
+				return refused
+			}
+			args := append([]string{}, c.args...)
 			cfg.Identities = append(cfg.Identities, config.IdentityCfg{Name: c.name, Kind: c.kind, Host: host, Env: maps.Clone(c.env), Args: args})
-		}
-		return nil
-	}); err != nil {
-		return ports.NewLcConflict("config.toml was not changed", map[string]any{"reason": "identity_sync_config_failed", "message": err.Error()})
+			reason = ""
+			return nil
+		})
 	}
-	if c.kind != "agy" {
-		return nil
+	var err error
+	if guarded, ok := s.d.Hosts.(interface {
+		RunIfCurrent(context.Context, ports.HostFence, func(context.Context) error) (bool, error)
+	}); ok {
+		_, err = guarded.RunIfCurrent(ctx, fence, commit)
+	} else if entry, ok := s.d.Hosts.Resolve(host); ok && entry.Generation == fence.Generation {
+		err = commit(ctx)
+	}
+	if errors.Is(err, refused) {
+		return reason, nil
+	}
+	if err != nil {
+		return "", ports.NewLcConflict("config.toml was not changed", map[string]any{"reason": "identity_sync_config_failed"})
+	}
+	if reason != "" || c.kind != "agy" {
+		return reason, nil
 	}
 	raw, ok := tools.AgyIdentityHome(c.env)
 	if !ok {
-		return nil
+		return "", nil
 	}
 	dir := config.ExpandHome(raw, remoteHome)
 	if dir == remoteHome {
-		return nil
+		return "", nil
 	}
-	_, err := s.ssh(ctx, fence, tools.AgyShadowHomeSh(dir, remoteHome), nil, false)
-	return err
+	_, err = s.ssh(ctx, fence, tools.AgyShadowHomeSh(dir, remoteHome), nil, false)
+	return "", err
 }
 
 func (s *Service) Apply(ctx context.Context, host string, names []string, dryRun bool) (map[string]any, error) {
@@ -504,36 +592,72 @@ func (s *Service) Apply(ctx context.Context, host string, names []string, dryRun
 		return nil, err
 	}
 	b := &batch{local: s.localCandidates(identities), results: []any{}}
-	b.choose(names, dryRun, func(c candidate) bool {
+	b.chooseRemote(names, dryRun, func(c candidate) bool {
 		if _, ok := configuredOn(identities, host, c.name); ok {
 			return true
 		}
-		remote, ok := st.aliases[c.name]
-		return ok && (c.source == tools.SourceShell || remote.blocked != "")
+		_, ok := st.aliases[c.name]
+		return ok
+	}, func(c candidate) bool {
+		if st.aliases[c.name].blocked != "" {
+			return true
+		}
+		i, ok := configuredOn(identities, host, c.name)
+		return ok && !idalias.ValidConfig(i.Kind, i.Env, i.Args)
 	})
 	ctx = context.WithoutCancel(ctx)
 	if len(b.writes) > 0 {
-		if err := s.writeRemote(ctx, fence, b); err != nil {
+		if err := s.writeRemote(ctx, fence, b, st.home); err != nil {
 			return nil, err
 		}
 	}
-	for _, c := range b.configAdds {
-		if err := s.addConfig(ctx, fence, st.home, c); err != nil {
-			return nil, err
+	addedConfig := false
+	for _, item := range b.results {
+		row := item.(map[string]any)
+		if row["status"] != "created" {
+			continue
 		}
+		c, ok := b.find(row["name"].(string))
+		if !ok {
+			continue
+		}
+		if c.source == tools.SourceConfig {
+			reason, err := s.addConfig(ctx, fence, st.home, c)
+			if err != nil {
+				return nil, err
+			}
+			if reason != "" {
+				row["status"], row["reason"] = "skipped", reason
+				if reason == idalias.Blocked {
+					row["message"] = idalias.Note
+				}
+				continue
+			}
+			addedConfig = true
+		}
+		created := tools.CreatedIdentity{Name: c.name, Kind: c.kind, Source: c.source}
+		if dir, ok := c.env["CLAUDE_CONFIG_DIR"]; ok {
+			created.ConfigDir = &dir
+		}
+		b.created = append(b.created, created)
 	}
-	if len(b.created) > 0 || len(b.configAdds) > 0 {
-		s.publish(ctx, fence, b)
+	if len(b.created) > 0 {
+		s.publish(ctx, fence, b, addedConfig)
 	}
+
 	return map[string]any{"host": host, "dry_run": dryRun, "backup_path": b.backupPath, "shell": st.shell, "results": b.results}, nil
 }
 
-func (s *Service) publish(ctx context.Context, fence ports.HostFence, b *batch) {
+func (s *Service) publish(ctx context.Context, fence ports.HostFence, b *batch, addedConfig bool) {
+	entry, ok := s.d.Hosts.Resolve(fence.HostID)
+	if !ok || entry.Generation != fence.Generation {
+		return
+	}
 	s.d.Tools.RecordCreatedIdentities(fence.HostID, db.Now(), b.created)
 	for _, c := range b.created {
 		s.d.ForgetModels(c.Name)
 	}
-	if len(b.configAdds) > 0 {
+	if addedConfig {
 		s.d.Emit(ctx, "identities_changed", map[string]any{})
 	}
 	s.d.HostChanged(ctx, fence)
