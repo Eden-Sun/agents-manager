@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/strictjson"
 )
 
@@ -165,7 +166,7 @@ func ParseEntry(raw []byte) (CacheEntry, error) {
 		}
 	}
 	var e CacheEntry
-	if err := json.Unmarshal(raw, &e); err != nil {
+	if err := serdejson.UnmarshalWithOptions(raw, &e, serdejson.UnmarshalOptions{DefaultMissingFields: true}); err != nil {
 		return CacheEntry{}, err
 	}
 	return e, nil
