@@ -288,8 +288,8 @@ func (w *world) IsCurrent(_ context.Context, f ports.HostFence) (bool, error) {
 }
 func (w *world) Home(context.Context, ports.HostFence) (string, error) { return "/home/u", nil }
 func (w *world) TargetEpoch(context.Context, string) *int64            { return nil }
-func (w *world) RunIfCurrent(_ context.Context, _ ports.HostFence, fn func() error) (bool, error) {
-	return true, fn()
+func (w *world) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
+	return true, fn(ctx)
 }
 func (w *world) Stdout(context.Context, string, string, time.Duration, string) (string, error) {
 	return w.sw.stdout, nil

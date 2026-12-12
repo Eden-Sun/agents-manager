@@ -156,7 +156,7 @@ func TestStartHostsRefuseAStaleGeneration(t *testing.T) {
 	}
 	before := len(e.host.Log.Snapshot())
 	ran := false
-	current, err := h.RunIfCurrent(e.ctx, *old, func() error { ran = true; return nil })
+	current, err := h.RunIfCurrent(e.ctx, *old, func(context.Context) error { ran = true; return nil })
 	if current || ran || err != nil {
 		t.Errorf("RunIfCurrent(stale) = %v ran=%v err=%v", current, ran, err)
 	}

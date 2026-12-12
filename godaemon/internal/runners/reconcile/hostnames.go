@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -21,8 +22,6 @@ const (
 	freshAdoptionWindow  = 10 * time.Minute
 	unverifiedWarnWindow = time.Hour
 )
-
-var cliKinds = []string{"claude", "codex", "grok", "agy"}
 
 func prefixScore(parent, name string) int {
 	if len(name) > len(parent)+1 && strings.HasPrefix(name, parent) && name[len(parent)] == '-' {
@@ -113,7 +112,7 @@ func knownKind(value *string) (string, bool) {
 		return "", false
 	}
 	v := strings.ToLower(strings.TrimSpace(*value))
-	for _, k := range cliKinds {
+	for _, k := range config.CLIKinds {
 		if k == v {
 			return k, true
 		}

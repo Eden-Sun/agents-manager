@@ -35,13 +35,14 @@ type lifecycleRunWiring struct {
 
 	launcher *runwire.LauncherSources
 	guards   runwire.GuardRefresher
+
+	captureHookless func(ctx context.Context, runID ports.RunID, bot ports.BotID, seed bool) error
 }
 
 var runGaps = map[string]string{
 	"peers.Messages":      "W1D #2529：messages.Service",
 	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
-	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
-	"peers.StartLauncher": "#2490：Launcher 已接；還缺 StartupDigest（proj 的 ledger 摘要，指派 c.lcRun.launcher.StartupDigest）、Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測；fork_from、child_reconcile_safety 由 L9 做",
+	"peers.StartLauncher": "#2490：Launcher 已接；還缺 Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
 	"guards.Spawn":        "W2 #2521：遠端守門熱更新已建好，host 領域把 c.hosts.conns.peers.AfterTighten 指到 c.lcRun.guards.Spawn",
 	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
@@ -118,6 +119,9 @@ func wireLifecycleRun(c *core) error {
 		launcher: launcher, guards: c.guardRefresher(run),
 	}
 	auth.set(func() runwire.Authority { return c.hosts.auth })
+	if err := wireLifecycleRunStart(c, run); err != nil {
+		return err
+	}
 	c.events.in.ChildAlerts = runChildAlerts{c}
 	c.events.in.Exits = runExits{c}
 	c.events.in.DefaultConnected = run.SetDefaultConnected
