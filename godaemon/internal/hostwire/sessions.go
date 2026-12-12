@@ -34,6 +34,8 @@ func (s *Sessions) ready() error {
 	return nil
 }
 
+func (s *Sessions) Ready() error { return s.ready() }
+
 func (s *Sessions) LocalConnected() bool {
 	if s == nil || s.Conns == nil {
 		return false
