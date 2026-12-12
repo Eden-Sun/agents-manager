@@ -172,6 +172,13 @@ func (j StartBackgroundJobs) Refresh(ctx context.Context, run db.Run, kind strin
 	}
 }
 
+func (j StartBackgroundJobs) ReadOnce(ctx context.Context, run db.Run, kind string) (uint32, bool) {
+	if f := j.B.Peers.ReadBackgroundJobs; f != nil {
+		return f(ctx, run, kind)
+	}
+	return 0, false
+}
+
 func (j StartBackgroundJobs) Known(run ports.RunID) (uint32, bool) {
 	return j.B.Counts.Known(run)
 }

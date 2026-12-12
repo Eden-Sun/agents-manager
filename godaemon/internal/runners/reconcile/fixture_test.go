@@ -233,6 +233,14 @@ func (j *fakeJobs) Refresh(_ context.Context, run db.Run, kind string) {
 	}
 }
 
+func (j *fakeJobs) ReadOnce(_ context.Context, run db.Run, _ string) (uint32, bool) {
+	j.Refresh(context.Background(), run, "")
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n, ok := j.known[run.ID]
+	return n, ok
+}
+
 func (j *fakeJobs) Known(runID string) (uint32, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()

@@ -225,7 +225,7 @@ func classifyClaude(p any) HookKind {
 		}
 		return HookKind{Type: UserInterrupt, SessionID: str(p, "session_id"), PromptID: str(p, "prompt_id"), Source: str(p, "source")}
 	case "StopFailure":
-		legacy := failureDetail(p)
+		legacy := FailureDetail(p)
 		reason, ok := FailureReason(0), false
 		if e := trimmed(str(p, "error")); e != nil {
 			reason, ok = reasonOfErrorEnum(*e)
