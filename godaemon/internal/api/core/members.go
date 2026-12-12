@@ -148,7 +148,7 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 		if allowed, err = isProjectManager(ctx, rt.Store, p.BotID, pid); err != nil {
 			return nil, err
 		}
-	case auth.Service, auth.Unauthenticated:
+	case auth.Service, auth.Child, auth.Unauthenticated:
 	}
 	if !allowed || project.Mode != "expert" {
 		return nil, forbidden("manager_role_scope")
@@ -238,7 +238,7 @@ func checkAdoptPrincipal(ctx context.Context, rt *Runtime, p auth.Principal, pro
 			return forbidden("manager_role_scope")
 		}
 		return nil
-	case auth.Service, auth.Unauthenticated:
+	case auth.Service, auth.Child, auth.Unauthenticated:
 	}
 	return forbidden("user_only")
 }

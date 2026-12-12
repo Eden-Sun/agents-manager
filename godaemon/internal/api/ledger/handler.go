@@ -84,13 +84,14 @@ func callerInProject(ctx context.Context, d *sql.DB, p auth.Principal, projectID
 	switch p.Kind {
 	case auth.User:
 		return nil
-	case auth.Bot:
+	case auth.Bot, auth.Child:
 	case auth.Unauthenticated, auth.Service:
 		return forbidden("user_or_project_bot")
 	}
+	id, _ := p.CallerBot()
 	var own string
 	var deleted sql.NullString
-	err := d.QueryRowContext(ctx, "SELECT project_id, deleted_at FROM bots WHERE id = ?", p.BotID).Scan(&own, &deleted)
+	err := d.QueryRowContext(ctx, "SELECT project_id, deleted_at FROM bots WHERE id = ?", id).Scan(&own, &deleted)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return forbidden("unknown_bot")
 	}
@@ -109,6 +110,9 @@ func requireWriter(ctx context.Context, d *sql.DB, p auth.Principal, projectID s
 	}
 	if p.Kind == auth.User {
 		return actorUser, nil
+	}
+	if p.Kind != auth.Bot {
+		return "", forbidden("role_required")
 	}
 	ok, err := store.IsProjectManagementActor(ctx, d, projectID, p.BotID)
 	if err != nil {

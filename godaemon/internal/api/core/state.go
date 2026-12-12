@@ -33,8 +33,10 @@ func getState(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]any
 		}
 		state["host_baseline_sync"] = sync
 		return state, nil
-	case auth.Bot:
-		return rt.Views.ViewForBot(ctx, p.BotID)
+	case auth.Bot, auth.Child:
+		if id, ok := p.CallerBot(); ok {
+			return rt.Views.ViewForBot(ctx, id)
+		}
 	case auth.Service, auth.Unauthenticated:
 	}
 	return nil, forbidden("user_only")
