@@ -89,32 +89,6 @@ func TestStandaloneWithoutDistSaysSoOnEveryShellRoute(t *testing.T) {
 	}
 }
 
-func TestUpstreamModeForwardsEveryNoUpstreamPathExactlyOnce(t *testing.T) {
-	type call struct{ method, path string }
-	calls := []call{
-		{http.MethodGet, "/settings"}, {http.MethodHead, "/settings"}, {http.MethodGet, "/bots/abc"},
-		{http.MethodGet, "/bots/abc/x"}, {http.MethodGet, "/assets/missing.js"}, {http.MethodGet, "/api"},
-		{http.MethodGet, "/api/zzz"}, {http.MethodPost, "/api/zzz"}, {http.MethodGet, "/ws"}, {http.MethodGet, "/ws/x"},
-		{http.MethodGet, "/hook/x"}, {http.MethodGet, "/internal/x"}, {http.MethodGet, "/relay/x"},
-		{http.MethodGet, "/build-slots/x"}, {http.MethodPost, "/settings"}, {http.MethodPut, "/settings"},
-		{http.MethodDelete, "/settings"}, {http.MethodGet, "/apis"}, {http.MethodGet, "/wsx"},
-	}
-	for _, c := range calls {
-		var hits int
-		h := New(builtWeb(), countingUpstream(&hits), always)
-		rec := send(h, c.method, c.path, nil)
-		if c.path == "/internal/x" {
-			if rec.Code != http.StatusNotFound || hits != 0 {
-				t.Fatalf("%s %s = %d with %d upstream hits, want Go's own 404", c.method, c.path, rec.Code, hits)
-			}
-			continue
-		}
-		if rec.Code != http.StatusTeapot || rec.Body.String() != "rust" || hits != 1 {
-			t.Fatalf("%s %s = %d %q with %d upstream hits, want upstream once", c.method, c.path, rec.Code, rec.Body.String(), hits)
-		}
-	}
-}
-
 func TestIsolatedAnswersTheShellWithoutAnUpstream(t *testing.T) {
 	var hits int
 	reject := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ })

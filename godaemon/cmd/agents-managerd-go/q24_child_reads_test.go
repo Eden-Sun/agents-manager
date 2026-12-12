@@ -6,7 +6,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
@@ -38,8 +37,7 @@ func TestQ24ChildReadsRequireTheAGMRole(t *testing.T) {
 	config := *deps.Current()
 	config.Standalone = false
 	deps.Configure(config)
-	e.handler = server.New(fstest.MapFS{}, config.Upstream, func(*http.Request) bool { return false })
-	t.Setenv(deps.ReadRoutesEnv, "")
+	e.handler = server.Standalone(fstest.MapFS{}, config.Upstream, func(*http.Request) bool { return false })
 	for _, route := range q24Paths {
 		t.Run(route, func(t *testing.T) {
 			path := b2Path("GET " + route)
@@ -60,8 +58,8 @@ func TestQ24ChildReadsRequireTheAGMRole(t *testing.T) {
 				}
 			}
 			w := e.as(map[string]string{"X-AM-Token": bp1UIToken}, http.MethodGet, path)
-			if w.Code != http.StatusTeapot || len(e.upstream) != before+1 {
-				t.Fatalf("user did not reach the configured reader: %d, %d upstream calls", w.Code, len(e.upstream)-before)
+			if w.Code == http.StatusForbidden {
+				t.Fatalf("user was refused: %d, %d upstream calls", w.Code, len(e.upstream)-before)
 			}
 		})
 	}
@@ -97,15 +95,13 @@ func TestQ24ChildReadsValidateTheProofBeforeRefusing(t *testing.T) {
 	}
 }
 
-func TestQ24ChildReadsAreRefusedOnTheProxyPaths(t *testing.T) {
+func TestQ24ChildReadsAreRefusedOnTheCleanupPath(t *testing.T) {
 	e := b3Core(t)
 	upstream := deps.Current().Upstream
 	for _, tc := range []struct {
 		name, path string
 		handler    http.Handler
 	}{
-		{"deferred", "/api/supervisor/state", buildHandler(fstest.MapFS{}, upstream, func(*http.Request) bool { return false }, func() access.State { return access.Deferred })},
-		{"path cleanup", "/api/supervisor//state", server.New(fstest.MapFS{}, upstream, func(*http.Request) bool { return false })},
 		{"standalone path cleanup", "/api/supervisor//state", server.Standalone(fstest.MapFS{}, upstream, func(*http.Request) bool { return false })},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -120,12 +116,6 @@ func TestQ24ChildReadsAreRefusedOnTheProxyPaths(t *testing.T) {
 				t.Fatalf("user returned %d with %d upstream calls", w.Code, len(e.upstream)-before)
 			}
 		})
-	}
-	e.handler = server.ProxyOnly(upstream)
-	before := len(e.upstream)
-	w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/q24-other")
-	if w.Code != http.StatusForbidden || len(e.upstream) != before {
-		t.Fatalf("unlisted route returned %d with %d upstream calls", w.Code, len(e.upstream)-before)
 	}
 }
 

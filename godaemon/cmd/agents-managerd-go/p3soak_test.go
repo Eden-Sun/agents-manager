@@ -328,7 +328,7 @@ func TestP3Soak(t *testing.T) {
 	res.BaseGoroutines = runtime.NumGoroutine()
 	runDone := make(chan error, 1)
 	go func() {
-		runDone <- run([]string{"--port", port, "--data-dir", dataDir, "--upstream", upstream.URL, "--shadow-db", shadowPath, "--shadow-run"})
+		runDone <- run([]string{"--port", port, "--data-dir", dataDir, "--shadow-db", shadowPath, "--shadow-run"})
 	}()
 	client := &http.Client{Timeout: 30 * time.Second}
 	base := "http://" + addr

@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -16,20 +15,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 const (
-	defaultPort     = 7791
-	rustPort        = 7788
-	defaultUpstream = "http://127.0.0.1:7788"
+	defaultPort = 7791
+	formalPort  = 7788
 )
 
 var afterBuild func(*core)
@@ -73,20 +67,16 @@ func serve(ctx context.Context, args []string) error {
 	live := flags.Bool("live", false, "run the standalone daemon on an existing database")
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 requires --live)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
-	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
-	webSource := flags.String("web", webEmbedded, "who serves the front page and static files: embedded or upstream")
 	shadowDB := flags.String("shadow-db", "", "absolute path of an isolated shadow copy of the database; builds the go-p3 wiring on it")
 	shadowRun := flags.Bool("shadow-run", false, "with --shadow-db: also run startup recovery and background loops against replay ports")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	var shadowRequested, explicitPort, explicitDir, explicitUpstream bool
+	var shadowRequested, explicitPort, explicitDir bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "data-dir":
 			explicitDir = true
-		case "upstream":
-			explicitUpstream = true
 		case "shadow-db":
 			shadowRequested = true
 		case "port":
@@ -94,8 +84,8 @@ func serve(ctx context.Context, args []string) error {
 		}
 	})
 	if *live {
-		if shadowRequested || *shadowRun || explicitUpstream || *webSource != webEmbedded {
-			return errors.New("--live cannot use shadow or upstream options")
+		if shadowRequested || *shadowRun {
+			return errors.New("--live cannot use shadow options")
 		}
 		if !explicitDir && os.Getenv("AM_DATA_DIR") != "" {
 			*dataDir = os.Getenv("AM_DATA_DIR")
@@ -112,24 +102,21 @@ func serve(ctx context.Context, args []string) error {
 		if !explicitPort {
 			return errors.New("--shadow-db requires an explicit --port <unused-port>")
 		}
-		if *port == rustPort || *port == defaultPort {
+		if *port == formalPort || *port == defaultPort {
 			return fmt.Errorf("--shadow-db cannot use reserved port %d; choose another --port <unused-port>", *port)
 		}
 		if *shadowDB == "" {
 			return errors.New("--shadow-db requires an absolute database path")
 		}
 	}
-	if !*live && *port == rustPort {
-		return fmt.Errorf("port %d is reserved for the Rust daemon", rustPort)
+	if !*live && !shadowRequested {
+		return errors.New("needs --live or --shadow-db: the Go daemon no longer fronts the Rust daemon")
 	}
 	if *port < 1 || *port > 65535 {
 		return fmt.Errorf("invalid port %d", *port)
 	}
 	if *shadowRun && *shadowDB == "" {
 		return errors.New("--shadow-run needs --shadow-db")
-	}
-	if err := checkWebSource(*webSource, *shadowDB); err != nil {
-		return err
 	}
 	web, err := webui.FS()
 	if err != nil {
@@ -160,17 +147,6 @@ func serve(ctx context.Context, args []string) error {
 			afterBuild(wired)
 		}
 		handler = shadowHandler(web, wired.state.Startup.IsReady)
-	} else {
-		up, err := proxy.NewWithShutdown(*upstream, ctx.Done())
-		if err != nil {
-			return err
-		}
-		up = deps.Forwarded(up)
-		if err := initAPI(*dataDir, up); err != nil {
-			return err
-		}
-		initEmitter(*upstream, os.Getenv("AM_GATEWAY_SECRET"))
-		handler = buildHandler(web, up, ownWeb(*webSource), access.RustState(*upstream, deps.Current().UIToken.Current))
 	}
 
 	srv := httpsrv.New(handler)
@@ -210,10 +186,6 @@ func serve(ctx context.Context, args []string) error {
 		defer cancel()
 		return srv.Shutdown(shutdownCtx)
 	}
-}
-
-func buildHandler(web fs.FS, up http.Handler, own func(*http.Request) bool, external func() access.State) http.Handler {
-	return deps.MarkServed(access.Guard(access.FromEnv(external, server.ProxyOnly(up)))(server.New(web, up, own)))
 }
 
 func defaultDataDir() string {

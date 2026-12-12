@@ -18,13 +18,11 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -68,7 +66,6 @@ func newLivePushTest(t *testing.T) *livePushTest {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	deps.Configure(deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, Upstream: notReady, Gate: gate, Standalone: true})
-	t.Setenv(deps.ReadRoutesEnv, "")
 	t.Setenv(deps.P2GroupsEnv, "")
 	c.rt.Mode = ports.ModeLive
 	if err := wireEventBus(c); err != nil {
@@ -264,42 +261,6 @@ func TestLiveWSDisconnectsBothClientsWhenTheSessionChanges(t *testing.T) {
 				t.Fatalf("%d upgraded requests went upstream", got)
 			}
 		})
-	}
-}
-
-func TestFrontDoorWSStillForwardsTheUpgradeToItsUpstream(t *testing.T) {
-	var forwarded atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded.Add(1)
-		c, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		defer c.CloseNow()
-		_ = c.Write(t.Context(), websocket.MessageText, []byte(`{"type":"rust-fixture"}`))
-	}))
-	t.Cleanup(upstream.Close)
-	up, err := proxy.New(upstream.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	up = deps.Forwarded(up)
-	deps.Configure(deps.Deps{Upstream: up})
-	t.Cleanup(deps.Reset)
-	liveWS.Store(nil)
-	t.Setenv(deps.ReadRoutesEnv, "/ws")
-	srv := httptest.NewServer(buildHandler(fstest.MapFS{}, up, func(*http.Request) bool { return false }, func() access.State { return access.Disabled }))
-	t.Cleanup(srv.Close)
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
-	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, srv.URL+"/ws?token="+liveWSTestToken, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.CloseNow()
-	if resp.Header.Get(deps.ServedByHeader) != "" || readLivePush(t, conn, 4*time.Second).Type != "rust-fixture" || forwarded.Load() != 1 {
-		t.Fatalf("front door failed to forward the single upgrade: count %d", forwarded.Load())
 	}
 }
 

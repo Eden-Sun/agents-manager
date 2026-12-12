@@ -92,20 +92,6 @@ func TestAnOpenGateIsHeldWhileTheHandlerRuns(t *testing.T) {
 	}
 }
 
-func TestAWriteChecksTheDatabaseAgainAfterProbingRust(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "gated")
-	_, ro := testdb.Fresh(t, "")
-	up := &rust{ready: true}
-	g := configureGate(t, up, ro, true, false)
-	gateProbe, handlerRan = g, 0
-	if w := send("POST", "/test/gated", "127.0.0.1"); w.Code != http.StatusTeapot || handlerRan != 0 {
-		t.Fatalf("= %d, handler ran %d times", w.Code, handlerRan)
-	}
-	if got := strings.Join(up.seen, ","); got != "GET /api/healthz,POST /test/gated" || g.held != 0 {
-		t.Fatalf("upstream saw %s, still held %d", got, g.held)
-	}
-}
-
 func TestTheHandlerGetsThePoolPublishedBeforeItEntered(t *testing.T) {
 	_, first := testdb.Fresh(t, "")
 	_, second := testdb.Fresh(t, "")

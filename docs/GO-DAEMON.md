@@ -1,6 +1,6 @@
 # Go 版 daemon 的路由接手與開關
 
-Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upstream`，預設 `http://127.0.0.1:7788`）前面：沒有登記的路由一律原樣反代給 Rust。SQLite 驅動、寫池守門、交易時間上限與雙行程壓測見 [GO-SQLITE.md](GO-SQLITE.md)。
+Go daemon（`godaemon/`）是正式版，只有 `--live`（含 `serve`）與 `--shadow-db` 兩種模式。舊的前門模式（擋在 Rust 前面、沒登記的路由反代給 Rust，旗標 `--upstream`、`--web`）與 `AM_GO_READ_ROUTES` 已移除；不帶這兩個模式旗標啟動會直接拒絕。下面提到前門、`--upstream` 或轉 Rust 的段落是歷史紀錄，只剩影子回放工具（`cmd/shadow-replay`）還會用到 P2 群組。SQLite 驅動、寫池守門、交易時間上限與雙行程壓測見 [GO-SQLITE.md](GO-SQLITE.md)。
 
 ## 執行檔命令列相容性
 
@@ -66,21 +66,11 @@ Rust 同時提供頂層 `-V/--version`、`-h/--help` 與 `help [子命令]`。Go
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
-P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把它們退回 Rust；要逐條控制 `GET` 用下面的 `AM_GO_READ_ROUTES`。
+P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把它們退回 Rust；（逐條控制 `GET` 的 `AM_GO_READ_ROUTES` 已移除。）
 
-### 唯讀允許清單（`AM_GO_READ_ROUTES`）
+### 唯讀允許清單（`AM_GO_READ_ROUTES`，已移除）
 
-逗號分隔的 `GET` pattern，寫法和 `deps.Route`／`deps.RouteGroup` 登記的字串完全相同（例 `/api/projects/{id}/panes`，不帶 `GET `）；前後空白與空項目會略過。`HEAD` 跟著同一條 `GET`。
-
-| 設定 | `GET` | 寫入 |
-|---|---|---|
-| 沒設 | 照上面：P2 之前的唯讀路由由 Go 回，群組內的看 `AM_GO_P2_GROUPS` | 看 `AM_GO_P2_GROUPS` |
-| 有設（含空字串） | 只有列出的由 Go 回，其餘在認證之前就轉 Rust，群組開著也一樣 | 同上，不受清單影響 |
-
-- 列出的 pattern 屬於某個 P2 群組時只開那一條 `GET`，同路徑的寫入與群組其他路由不會跟著打開。
-- 清單裡有沒登記成 `GET` 的 pattern 就拒絕啟動，錯誤訊息列出是哪幾個。
-- `/healthz` 不受清單影響。`GET /ws` 經 `deps.RouteStream` 登記（群組 `ws`），可以列進清單；守門（清單或 `AM_GO_P2_GROUPS`）或資料庫守門沒過時，新連線在握手前轉 Rust（見「P3 事件匯流排與 `/ws`」）。
-- `deps.IsGoOwnedRoute` 用同一個判斷，不含下面資料庫守門的即時狀態。
+這個環境變數已拿掉，設了也不會有作用，`/ws` 等讀取路由的守門只看 `AM_GO_P2_GROUPS` 與 `Deps.Standalone`。
 
 ### 開啟前置條件
 
@@ -145,7 +135,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 | `no_go_sample` | 有真實樣本得到 200，但沒有一個是 Go 自己回的（例如全部 `forwarded`）；`go_samples` 是 Go 自己回的樣本數 | 否 |
 | `empty_data` | 有樣本，但清單都是空的；只提醒 | 是 |
 
-隔離環境跑一輪：`godaemon/cmd/cutover-diff/run-isolated.sh`（Linux；參數原樣傳給工具）。它起測試用 Rust 與 Go、灌 `isolated-seed.sql`，不碰正式環境。`--test-skip-served-by` 略過標頭檢查，只給隔離環境用，任一邊是 7788 時拒絕。
+原本的隔離環境腳本 `run-isolated.sh`（起測試用 Rust 與 Go、灌 `isolated-seed.sql`）靠 Go 的前門模式，已和前門模式一起移除。
 
 ### 切換入口（`scripts/ops/go-front/`）
 

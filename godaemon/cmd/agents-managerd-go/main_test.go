@@ -11,10 +11,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 )
 
-func TestRunRefusesRustPort(t *testing.T) {
-	err := run([]string{"--port", "7788", "--data-dir", t.TempDir()})
-	if err == nil || !strings.Contains(err.Error(), "reserved") {
-		t.Fatalf("port 7788 must be refused, got %v", err)
+func TestRunNeedsLiveOrShadowMode(t *testing.T) {
+	err := run([]string{"--port", "7799", "--data-dir", t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "--live or --shadow-db") {
+		t.Fatalf("a run without a mode must be refused, got %v", err)
 	}
 }
 
@@ -59,11 +59,5 @@ func TestDispatchLeavesServeArgsAlone(t *testing.T) {
 		if _, ok := dispatch(args, nil, io.Discard, io.Discard); ok {
 			t.Fatalf("dispatch(%v) must fall through to serve", args)
 		}
-	}
-}
-
-func TestRunRejectsBadUpstream(t *testing.T) {
-	if err := run([]string{"--upstream", "not-a-url", "--data-dir", t.TempDir()}); err == nil {
-		t.Fatal("a bad --upstream must abort startup")
 	}
 }
