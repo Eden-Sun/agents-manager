@@ -47,7 +47,7 @@ func wireAPIPending(c *core) error {
 			},
 			LaunchRev: launchrev.Of, Now: c.rt.Clock.Now,
 		}),
-		judge: judge.New(c.store, c.rt.JudgeLLM, c.rt.Clock),
+		judge: c.lcPoll.judge,
 	}
 	async, err := codexasync.New(c.lifetime(), codexasync.Deps{
 		Store: c.store, Panes: c.rt.RunPaneReader, Sessions: live,
