@@ -173,7 +173,27 @@ func configTree(c Config) (map[string]any, error) {
 	if _, err := toml.Decode(buf.String(), &m); err != nil {
 		return nil, err
 	}
-	return normalizeTree(m).(map[string]any), nil
+	tree := normalizeTree(m).(map[string]any)
+	if len(c.Agents.Projects) > 0 {
+		agents, _ := tree["agents"].(map[string]any)
+		if agents == nil {
+			agents = map[string]any{}
+			tree["agents"] = agents
+		}
+		projects, _ := agents["projects"].(map[string]any)
+		if projects == nil {
+			projects = map[string]any{}
+			agents["projects"] = projects
+		}
+		for key, files := range c.Agents.Projects {
+			if len(files) == 0 {
+				if v, present := projects[key]; !present || v == nil {
+					projects[key] = []any{}
+				}
+			}
+		}
+	}
+	return tree, nil
 }
 
 func configFromTree(m map[string]any) (Config, error) {
