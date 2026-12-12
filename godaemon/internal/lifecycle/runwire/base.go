@@ -27,6 +27,9 @@ type Base struct {
 	Intents      *intents.Store
 	DataDir      string
 	Instance     string
+	Home         string
+	GrokHome     string
+	FoldersRoot  func() (*string, error)
 	LocalSession string
 	Counts       *lcaux.BackgroundCounts
 	Peers        *Peers

@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/bottrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -78,7 +81,7 @@ func TestLoopsAndRecoverySteps(t *testing.T) {
 		t.Errorf("loops = %v", names)
 	}
 	steps := r.Recover()
-	if len(steps) != 1 || steps[0].Order != 140 {
+	if len(steps) != 4 || steps[0].Order != 140 || steps[1].Order != 150 || steps[1].Name != "shim_refresh_at_startup" || steps[2].Order != 160 || steps[2].Name != "grok_agy_hook_heal" || steps[3].Order != 170 || steps[3].Name != "attach_reconcile_orphans" {
 		t.Errorf("steps = %+v", steps)
 	}
 }
@@ -287,14 +290,33 @@ func TestUnwiredPeersFailClosedAndWiredPeersForward(t *testing.T) {
 	if _, err := (LateQueue{B: e.b}).RevokeQueuedTurn(e.ctx, "t", "why"); !errors.Is(err, ErrNotWired) {
 		t.Errorf("RevokeQueuedTurn err = %v", err)
 	}
-	if _, err := (SetupCodexHooks{B: e.b}).InstallLocal(e.ctx, "/x"); !errors.Is(err, ErrNotPorted) {
-		t.Errorf("codex InstallLocal err = %v", err)
+	if _, err := (SetupCodexHooks{B: e.b}).InstallRemote(e.ctx, ports.HostFence{}, "/x", "r"); err == nil {
+		t.Errorf("codex InstallRemote err = %v", err)
 	}
-	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if _, err := (SetupCLIHooks{B: e.b}).InstallRemoteAgy(e.ctx, ports.HostFence{}, nil); err == nil {
+		t.Errorf("agy remote install err = %v", err)
+	}
+	if trusted, err := (SetupCodexHooks{B: e.b}).InstallLocal(e.ctx, filepath.Join(t.TempDir(), "codex")); err != nil || trusted {
+		t.Errorf("codex InstallLocal = %v %v", trusted, err)
+	}
+	if _, err := os.Stat(filepath.Join(e.b.DataDir, "codex-hook.sh")); err != nil {
+		t.Errorf("codex dispatcher 沒寫進資料目錄：%v", err)
+	}
+	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); err == nil {
+		t.Error("沒有家目錄卻裝了 agy hook")
+	}
+	e.b.Home = t.TempDir()
+	if err := (SetupCLIHooks{B: e.b}).InstallLocalAgy(e.ctx); err != nil {
 		t.Errorf("agy install err = %v", err)
 	}
-	if s := (SetupRemoteGuard{B: e.b}).Script(); !strings.Contains(s, "exit 2") || strings.Contains(s, "exit 0") {
-		t.Errorf("沒移植的 kill guard 不是 fail-closed：%q", s)
+	if _, err := os.Stat(filepath.Join(e.b.Home, ".gemini", "config", "hooks.json")); err != nil {
+		t.Errorf("agy hooks.json 沒寫進家目錄：%v", err)
+	}
+	if err := e.b.HealCLIHooks(e.ctx); err != nil {
+		t.Errorf("heal err = %v", err)
+	}
+	if s := e.b.RemoteGuard().Script(); s != killguard.RemoteScript() || strings.Contains(s, "__") {
+		t.Errorf("remote kill guard = %q", s)
 	}
 	if _, ok := (StartRoutes{B: e.b}).Herdr(e.ctx, LocalHost, "s", nil); ok {
 		t.Error("沒接線卻拿到 herdr client")
@@ -340,8 +362,31 @@ func TestStopTrashAttachmentsDirIsUnderTheDataDir(t *testing.T) {
 	if got := (StopTrash{B: e.b}).AttachmentsDir("b"); got != e.b.DataDir+"/attachments/b" {
 		t.Errorf("dir = %q", got)
 	}
-	if _, _, err := (StopTrash{B: e.b}).MoveIn(e.ctx, "b", stop.TrashKind("workspace"), "/x"); err == nil {
-		t.Error("沒移植的回收區回成功")
+	trash := StopTrash{B: e.b}
+	outside := filepath.Join(t.TempDir(), "ws")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashShareWorkspace, outside); err == nil || moved {
+		t.Errorf("shadow 模式把資料目錄外的工作區搬走了：%v %v", moved, err)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("資料目錄外的工作區不見了：%v", err)
+	}
+	dir := filepath.Join(e.b.DataDir, "bots", "b")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	to, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashBotDir, dir)
+	if err != nil || !moved || !strings.HasPrefix(to, bottrash.Root(e.b.DataDir)) {
+		t.Fatalf("MoveIn = %q %v %v", to, moved, err)
+	}
+	if _, moved, err := trash.MoveIn(e.ctx, "b", stop.TrashBotDir, dir); err != nil || moved {
+		t.Errorf("不存在的目錄 = %v %v", moved, err)
+	}
+	trash.GC(e.ctx)
+	if _, err := os.Stat(to); err != nil {
+		t.Errorf("沒過期的那一份被清了：%v", err)
 	}
 }
 
