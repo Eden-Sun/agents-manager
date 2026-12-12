@@ -34,7 +34,7 @@ func (p remoteDirProber) ProbeRemoteDir(ctx context.Context, host, path string) 
 		return "", false
 	}
 	dir, ok := field("AM_DIR=")
-	if !ok {
+	if !ok || (dir != "0" && dir != "1") {
 		return false, "", &ports.LcError{Kind: ports.LcUpstream, Body: map[string]any{"error": "upstream", "reason": "remote_directory_probe_no_answer"}}
 	}
 	home, _ := field("AM_HOME=")

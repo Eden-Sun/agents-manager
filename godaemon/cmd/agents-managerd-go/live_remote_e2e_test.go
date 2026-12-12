@@ -100,6 +100,26 @@ func (s *fakeRemoteHerdrState) register(h *remotelab.FakeHerdr) {
 		}
 		return map[string]any{"snapshot": map[string]any{"workspaces": ws, "panes": ps}}, "", ""
 	})
+	h.Handle("workspace.get", func(p map[string]any) (any, string, string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		id, _ := p["workspace_id"].(string)
+		w, ok := s.workspaces[id]
+		if !ok {
+			return nil, "workspace_not_found", id
+		}
+		return map[string]any{"workspace": w}, "", ""
+	})
+	h.Handle("tab.create", func(p map[string]any) (any, string, string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.nextID++
+		pid := fmt.Sprintf("pane-%d", s.nextID)
+		pane := map[string]any{"pane_id": pid, "workspace_id": p["workspace_id"], "tab_id": fmt.Sprintf("tab-%d", s.nextID), "revision": 1}
+		s.panes[pid] = pane
+		s.paneEnv[pid] = envOf(p["env"])
+		return map[string]any{"root_pane": pane}, "", ""
+	})
 	h.Handle("workspace.list", func(map[string]any) (any, string, string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -162,6 +182,12 @@ func (s *fakeRemoteHerdrState) register(h *remotelab.FakeHerdr) {
 		format, _ := p["format"].(string)
 		s.mu.Lock()
 		text := claudeScreen(s.composer[pid])
+		if a := s.agents[pid]; a != nil && a.Kind == "codex" {
+			text = "• Done.\n\n\u001b[0m\u001b[1m\u001b[48;2;59;64;76m›\u001b[0m\u001b[48;2;59;64;76m \u001b[0m\u001b[2m\u001b[48;2;59;64;76mAsk Codex to do anything\u001b[0m\u001b[48;2;59;64;76m   \u001b[0m\n\n  gpt-5 · ~/project\n"
+			if s.composer[pid] != "" {
+				text = "› " + s.composer[pid] + "\n"
+			}
+		}
 		s.mu.Unlock()
 		return map[string]any{"read": map[string]any{"text": text, "pane_id": pid, "source": source, "format": format, "revision": 1, "truncated": false}}, "", ""
 	})
@@ -276,7 +302,7 @@ func (s *fakeRemoteHerdrState) register(h *remotelab.FakeHerdr) {
 			}
 		}
 		name, _ := p["name"].(string)
-		kind, _ := p["agent"].(string)
+		kind, _ := p["kind"].(string)
 		if kind == "" {
 			kind = "claude"
 		}

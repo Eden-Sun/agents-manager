@@ -12,8 +12,6 @@ var liveUnsetKnown = map[string]string{}
 
 func init() {
 	for _, e := range [][2]string{
-		{"lifeDomain.lcRun.run.Base.Peers.CreateImportedBot", "hai-12 owns this (default herdr session import)"},
-		{"lifeDomain.lcRun.run.Base.Peers.DefaultHerdr", "hai-12 owns this (default herdr session poll)"},
 		{"lifeDomain.lcRun.run.Base.RT.ConfigProjection.Service.NewID", "unused by runwire callers"},
 		{"lifeDomain.lcRun.run.Base.RT.ConfigProjection.Service.NewToken", "unused by runwire callers"},
 		{"lifeDomain.lcRun.run.Base.RT.ControllerRuntime.Loop.enter", "optional observer, nil-checked"},
