@@ -29,7 +29,21 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
-P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把它們退回 Rust。
+P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把它們退回 Rust；要逐條控制 `GET` 用下面的 `AM_GO_READ_ROUTES`。
+
+### 唯讀允許清單（`AM_GO_READ_ROUTES`）
+
+逗號分隔的 `GET` pattern，寫法和 `deps.Route`／`deps.RouteGroup` 登記的字串完全相同（例 `/api/projects/{id}/panes`，不帶 `GET `）；前後空白與空項目會略過。`HEAD` 跟著同一條 `GET`。
+
+| 設定 | `GET` | 寫入 |
+|---|---|---|
+| 沒設 | 照上面：P2 之前的唯讀路由由 Go 回，群組內的看 `AM_GO_P2_GROUPS` | 看 `AM_GO_P2_GROUPS` |
+| 有設（含空字串） | 只有列出的由 Go 回，其餘在認證之前就轉 Rust，群組開著也一樣 | 同上，不受清單影響 |
+
+- 列出的 pattern 屬於某個 P2 群組時只開那一條 `GET`，同路徑的寫入與群組其他路由不會跟著打開。
+- 清單裡有沒登記成 `GET` 的 pattern 就拒絕啟動，錯誤訊息列出是哪幾個。
+- `/healthz` 不受清單影響。`GET /ws` 不是經 `deps` 登記，不能列；目前一律轉 Rust（見「P3 事件匯流排與 `/ws`」），把它接進正式路由表時要一併納入清單。
+- `deps.IsGoOwnedRoute` 用同一個判斷，不含下面資料庫守門的即時狀態。
 
 ### 開啟前置條件
 
@@ -99,6 +113,27 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
+
+### 資料庫守門（`db.Watched`、`deps.Gate`）
+
+Go 要服務的每個請求，以及 `--web embedded` 的首頁與靜態檔，都先確認兩件事，任一不符就把請求轉 Rust，不回錯；`/healthz` 不查：
+
+1. `PRAGMA user_version` 等於 `schemaguard.PinnedVersion`（較舊、較新都算不符）。
+2. 資料目錄裡的資料庫檔和目前開著的是同一個檔（`os.SameFile`）。換版失敗回滾（`daemon-swap.sh`）以 rename 換掉資料庫檔時，開著的連線讀到的仍是舊檔。
+
+- 不符之後由背景重新開檔（同時只有一個，失敗隔 1 秒、由下一個請求觸發），重跑 `schemaguard.Check`，通過才換上新的連線池；重開期間的請求都轉 Rust。
+- 換池時共用寫池（`db.SharedRW`）一起換掉。舊的讀池與寫池留到換池前就在跑的請求全部離開才關。
+- 啟動時 schema 不符、檔案不存在或打不開，行程照樣起來，全部轉 Rust，符合後自動恢復。`ui-token`、`config.toml` 讀不到仍然拒絕啟動。
+- 狀態改變時各記一行 log，原因不變就不重複記。
+- 寫入路由在探 Rust 之後、進 handler 之前再確認一次：等探測結果的期間資料庫檔可能已被換掉。
+- 確認之後、handler 用資料庫之前的窗口沒有處理：Rust 在這之間停掉、換檔的話，該請求可能讀到或寫進舊檔。Rust migrate 最後才蓋 `user_version`，所以升版中途 Go 也可能短暫讀到新舊混合的 schema。
+- `--shadow-db` 不經這道守門。
+
+### `X-AM-Served-By`
+
+Go 自己回的回應帶 `X-AM-Served-By: go`，包含 `/healthz`、嵌入前端、401／403／404。轉發給 Rust 的回應一律不帶：Rust 回的同名標頭會被拿掉（含 101、1xx），用戶端送來的不會轉給 Rust；反代自己產生的 502、寫入前探測原樣帶回的非 200 也不帶。`--shadow-db` 不加。
+
+### 寫入前的探測
 
 每次寫入都探一次、不快取：寫入是使用者操作等級的低頻，換到 Rust 重啟後沒有過期狀態。探測與寫入之間 Rust 剛好重啟的窗口沒有處理。讀取路由不經這道閘。
 
@@ -207,7 +242,18 @@ query 有重複欄位、解不開的 `%` 或非 UTF-8 時一律轉 Rust。
 
 ## 入口
 
-對外存取是否開著，以 Rust 實際狀態為準（`access.Guard`）：非純 loopback 的請求才向 `--upstream`（限 loopback）查 `GET /api/settings/external-access` 的 `available`，不讀 `config.toml`；查不到就當關閉，所以 Rust 啟動中的 LAN 請求在 Go 是 403。空的 `Host` 回 `bad origin`（Go 分不出「沒帶」與「帶空值」，HTTP/1.0 沒帶 `Host` 也一併拒絕）。UI token 在啟動時載入，重生後要重啟 Go。
+對外存取是否開著，以 Rust 實際狀態為準（`access.Guard`）：非純 loopback 的請求才向 `--upstream`（限 loopback）查 `GET /api/settings/external-access` 的 `available`，不讀 `config.toml`。
+
+| Rust 的回答 | 非純 loopback 的請求 |
+|---|---|
+| `available` 為真 | 照常進 Go 的路由 |
+| 200 但關閉、其他狀態碼、看不懂的內容 | 403 |
+| 503 `starting` | 整個請求走反代，由 Rust 回 |
+| 沒有回答：連不上、逾時、答到一半斷線 | 同上；Rust 沒起來時瀏覽器拿到反代的 502 |
+
+走反代時不會執行任何 Go handler（含 `/healthz` 與嵌入前端），`bad origin` 仍然先擋，`/internal/*` 的 404 與 request target 檢查也照舊由 Go 擋。`--upstream` 不是 loopback 或讀不到 UI token 時當作關閉。空的 `Host` 回 `bad origin`（Go 分不出「沒帶」與「帶空值」，HTTP/1.0 沒帶 `Host` 也一併拒絕）。UI token 在啟動時載入，重生後要重啟 Go。
+
+`--web embedded|upstream`（預設 `embedded`）決定首頁與靜態檔誰送：`upstream` 時 `GET`／`HEAD` 一律轉 Rust，前端跟著 Rust 的版本走。`/healthz` 與 `/internal/*` 的 404 不變。`--shadow-db` 沒有上游，不能和 `--web upstream` 一起用。
 
 路徑含字面 `.`、`..` 或空段（`ServeMux` 會回 307 的那些）不進 Go 的路由與靜態檔，整個請求原樣轉 Rust（#2405），順序在 request target 檢查與 `/internal/*` 404 之後。反代遇到 Go 認為需要編碼的位元組只編那幾個，不重編整條路徑（`%2F` 保持原樣）。
 
