@@ -25,10 +25,10 @@ var (
 
 func wireAPIBotStart(c *core) error {
 	c.lcRun.peers.StartAPIBots = func() start.APIBots {
-		if c.apibot.native == nil {
+		if c.apibot.apiStart == nil {
 			return nil
 		}
-		return startAPIBots{c.apibot.native}
+		return c.apibot.apiStart.API
 	}
 	c.lcSend.peers.IdleWakeLocked = func(ctx context.Context, bot ports.BotID, why string) error {
 		return c.sup.w.IdleSleepWakeLocked(context.WithoutCancel(ctx), bot, why)

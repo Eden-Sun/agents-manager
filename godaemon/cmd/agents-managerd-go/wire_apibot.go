@@ -25,11 +25,10 @@ const (
 )
 
 var apibotGaps = map[string]string{
-	"config":        "config watcher（外部改檔重讀）尚未移植：c.hosts.cfg 只認自己寫的內容，改讀它會看不到手改的 config.toml；現在每次讀 shadow 目錄的 config.toml",
-	"sandbox":       "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
-	"web defaults":  "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
-	"events":        "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
-	"native prompt": "#2547：api_native_prompt 受理路徑，commit 後呼叫 c.apibot.prod.SpawnNative",
+	"config":       "config watcher（外部改檔重讀）尚未移植：c.hosts.cfg 只認自己寫的內容，改讀它會看不到手改的 config.toml；現在每次讀 shadow 目錄的 config.toml",
+	"sandbox":      "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
+	"web defaults": "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
+	"events":       "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
 }
 
 type apibotAuthority interface {
@@ -98,6 +97,9 @@ type apibotWiring struct {
 	sweeper   *runner.Sweeper
 	retention *apibotrt.Retention
 	stop      *apibotrt.APIBots
+	apiCap    *apibotCap
+	apiStart  *apibotStart
+	apiPrompt *apibotPrompt
 }
 
 func wireAPIBot(c *core) error {
@@ -153,6 +155,9 @@ func wireAPIBot(c *core) error {
 			_, err := db.APIBotRecoverUnknown(ctx, c.store, run)
 			return err
 		}},
+	}
+	if err := wireAPIBotPorts(c); err != nil {
+		return err
 	}
 	peers.Stop = func() *stop.Service { return c.lcRun.stop }
 	peers.AgentMD = func(ctx context.Context, project db.Project) (string, error) {
