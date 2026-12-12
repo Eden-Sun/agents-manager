@@ -146,6 +146,8 @@ Rust 會自動部署最新的綠燈主幹，Go 的 binary 不會跟著換。
 |---|---|
 | `cmd/agents-managerd-go/wire_runners_quota.go` 的 `QuotaAccess` | 模式寫死成影子（`ModeReplay`），轉 live 前要改成跟著 core 的模式 |
 | `cliupdate` 與 `updatechain` 的 `RecoverAtStartup` | 目前刻意沒有呼叫。轉 live 時要在開機接上，先 cliupdate 再 updatechain |
+| `internal/runners/runaux/models.go` | 遠端查模型與用券沒帶主機的 `remote_path`，codex 用 npm 裝的遠端主機會用不了券；修正在 `go/s1-remote-path` |
+| 增聘（`internal/api/core/members.go`） | 呼叫端斷線時角色與分岔來源沒寫進去；修正在 `go/t-members`，合入前不開放增聘 |
 | `wire_supervisor.go` 的健康門檻 | 還用程式預設值，設定檔的 `[supervisor]` 不生效；改法在未合的 `go/2534-supcfg` |
 
 額度依賴沒接齊時「不建 quotaStore、不起迴圈」的保護已退場（lead 2026-12-12 裁示），不用補回。
