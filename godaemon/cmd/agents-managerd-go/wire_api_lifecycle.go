@@ -316,7 +316,7 @@ func (a apiPrompts) PromptStartingOrQueue(ctx context.Context, bot, text, crid s
 	if err := a.startingGate(ctx, bot, promptShape{attachments: len(attachments) > 0, reply: relay.ReplyJSON != nil, queueIfBusy: queueIfBusy}); err != nil {
 		return ports.PromptOut{}, err
 	}
-	src := start.Relay{From: relay.From, Unverified: relay.Unverified, Auth: relay.Auth, ReplyJSON: relay.ReplyJSON, QueueClass: relay.QueueClass}
+	src := start.Relay{From: relay.From, Unverified: relay.Unverified, Daemon: relay.Daemon, Auth: relay.Auth, ReplyJSON: relay.ReplyJSON, QueueClass: relay.QueueClass}
 	out, err := a.c.lcRun.start.PromptStartingOrQueue(ctx, bot, text, crid, attachments, src, queueIfBusy)
 	return out, apiUpstream(err)
 }
