@@ -59,7 +59,7 @@ func w71Core(v reflect.Value, name string, want *core, out map[string]string) {
 
 func TestEveryFieldOfTheAPIRuntimeIsWiredOrNamedHere(t *testing.T) {
 	c := shadowCore(t, nil)
-	allowed := map[string]string{"Config": "nil"}
+	allowed := map[string]string{}
 	got := map[string]string{}
 	seen := w71Unwired(reflect.ValueOf(&c.api.runtime).Elem(), "", c, got)
 	for _, name := range slices.Sorted(maps.Keys(got)) {
