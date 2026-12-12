@@ -120,7 +120,7 @@ func (s *fakeSide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	user := r.Header.Get(tokenHeader) == fakeToken
-	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) && !badTranslateLimit(r) && !badLineageID(r) {
+	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) && !badTranslateLimit(r) {
 		w.Header().Set(servedByHeader, servedByGo)
 	}
 	if s.override != nil && s.override(w, r, nth) {
@@ -130,6 +130,9 @@ func (s *fakeSide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !user:
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"missing or bad API credential"}`))
+	case badLineageID(r):
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("{\"error\":\"bad_request\",\"message\":\"Invalid URL: Invalid UTF-8 in `id`\"}"))
 	case badLineageQuery(r):
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"bad_request","message":"Failed to deserialize query string: invalid query"}`))

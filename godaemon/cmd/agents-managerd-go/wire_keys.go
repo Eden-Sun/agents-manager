@@ -21,37 +21,37 @@ type shadowKeyFiles struct {
 }
 
 func (f shadowKeyFiles) ReadFile(context.Context, string, int64) ([]byte, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) ReadDir(context.Context, string) ([]fs.DirEntry, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) Stat(context.Context, string) (fs.FileInfo, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) Lstat(context.Context, string) (fs.FileInfo, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) OpenRegular(context.Context, string) (ports.FileHandle, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) OpenFollow(context.Context, string) (ports.FileHandle, error) {
-	return nil, f.c.deny.refuse("讀金鑰檔")
+	return nil, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) StatIdentity(context.Context, string) (ports.FileStat, error) {
-	return ports.FileStat{}, f.c.deny.refuse("讀金鑰檔")
+	return ports.FileStat{}, f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) Readlink(context.Context, string) (string, error) {
-	return "", f.c.deny.refuse("讀金鑰檔")
+	return "", f.c.outbound.guard("讀金鑰檔")
 }
 
 func (f shadowKeyFiles) Canonicalize(context.Context, string) (string, error) {
-	return "", f.c.deny.refuse("讀金鑰檔")
+	return "", f.c.outbound.guard("讀金鑰檔")
 }
