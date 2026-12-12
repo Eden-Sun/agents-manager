@@ -50,7 +50,7 @@
 
 | 編號 | 要測什麼 | Go 位置 | 對照 Rust | 風險 | 建議 |
 |---|---|---|---|---|---|
-| W7-1 | 逐欄檢查 `c.api.runtime`：每個介面欄位都不是 nil，或在允許清單內（`Config`、`Patching`、`Creation`、`Cleanup`、`Hosts` 等現況沒接的）。用 reflect 走訪含內嵌 struct，日後新增欄位沒接要紅 | `C/wire_api.go`、`C/wire_dom_bots.go`、`I/api/core` 的 `Runtime` | `D/api.rs` | 高 | ember |
+| W7-1 | 逐欄檢查 `c.api.runtime`：每個介面欄位都不是 nil；config-writer 合入後允許清單應為空。用 reflect 走訪含內嵌 struct，日後新增欄位沒接要紅 | `C/wire_api.go`、`C/wire_dom_bots.go`、`I/api/core` 的 `Runtime` | `D/api.rs` | 高 | ember |
 | W7-2 | 寫入路由缺依賴：stop、withdraw、abandon、prompt、draft、送鍵、compact、login、low-priority 各抽掉一個依賴，回 503 `not_wired`，且 `turns`／`messages` 列數不變、`ReplayHerdr` 沒有收到任何送鍵 | `C/wire_api.go`、`C/wire_api_botstart.go`、`I/api/core/runs_stop.go` | `D/api.rs` | 高 | ember |
 | W7-3 | start／restart：`apiBotStartGate` 逐項抽掉依賴都要擋，擋下時沒有新的 `runs` 列、沒有開 pane；全部接齊時放行 | `C/wire_api_lifecycle.go` | `L/lifecycle/start.rs` | 高 | ember |
 | W7-4 | 單一實例：`c.lcTurn` 的 keep-warm、`c.lcPoll.judge`、`c.bgCounts`、`c.run.quotaStore`、`c.pending.codexAsync`，與 api runtime、observe、supervisor 拿到的是同一個指標。每一項各一條 | `C/wire_api.go`、`C/wire_lifecycle_turn.go`、`C/wire_supervisor_judge.go` | — | 高 | ember |
@@ -146,7 +146,7 @@
 | L-29 | 信任設定寫入（遠端）：校驗碼不符時不覆寫；讀到截斷內容是錯誤不是空檔；rename 前中斷不留暫存檔；連不上只警告、不超過時間上限 | `I/trust/remote.go` | `B/trust.daemon-tests-remote_tests.rs` 11 條 | 高 | ember |
 | L-30 | 遠端 hook 安裝：codex 與 agy 的設定檔先備份再寫、只動自己的區塊、移除時使用者的 hook 與信任鍵留著、主機換代不寫 | `I/lifecycle/clihooks/codex_remote.go`、`I/lifecycle/clihooks/remote.go`、`I/agy/hookcfg.go` | `B/codex_hook.rs`、`B/agy_remote.rs` | 高 | ember |
 | L-31 | 受限分享工作區進回收區：`folders_root` 讀不到不搬；影子模式拒絕資料目錄以外的路徑；還原時原位置已有東西不覆蓋；附件清理遇到主機權限沒接時保留那一列 | `I/bottrash`、`I/attachsweep/sweep.go` | `B/bot_trash.daemon-tests-tests.rs`、`B/attach.daemon-tests-tests.rs`（剔除已翻的） | 高 | haiku |
-| L-32 | 內嵌副本不漂移：`kill_guard.sh`、agy 遠端腳本、muse shim 與 Rust 那份逐位元組相同 | `I/lifecycle/setup`、`I/agy`、`I/muse` | `B/kill_guard.sh`、`B/agy_remote`、`B/muse_hook.rs` | 高 | haiku |
+| L-32 | 內嵌副本不漂移：`kill_guard.sh`、agy 的兩支 python 與 Rust 那份逐位元組相同；agy 分派腳本從 Rust 的 `dispatch_sh` 還原後逐位元組比對（muse 包裝移到 R-7） | `I/killguard`、`I/agy` | `B/kill_guard.sh`、`B/agy_remote.rs` | 高 | haiku |
 | L-33 | 守門熱更新：主機連上後對該主機每顆跑著的 bot 各做一次；設定讀不到要重試；影子模式不寫遠端 | `I/lifecycle/setup/guardrefresh.go`、`I/lifecycle/runwire/guardrefresh.go` | `L/lifecycle/guard_refresh.rs` | 中 | haiku |
 | L-34 | `fork`：同一個 `client_request_id` 在 planned、created、started 重送只有一顆；參數不同回不符；config 寫入後啟動失敗時保留 bot 與原因；撞名改名；請求中斷仍開完 | `I/api/botops/fork.go`、`I/api/botops/forkops.go` | `D/fork.rs` 20 條 | 高 | ember |
 | L-35 | `restore`：同名活 bot、專案或 parent 已刪要拒絕；`deleted_cfg_json` 解不開退回 DB 欄位；config 寫入失敗時 bot 仍是已刪 | `I/api/botops/restore.go`、`I/api/botops/restore_files.go` | `D/api/child_restore_tests.rs`、`D/api/handoff_restore_tests.rs`、`D/api/bot_restore_cfg.rs` | 高 | haiku |
@@ -218,6 +218,8 @@
 | H-24 | `refuse` 的順序：bot 打 herdr-update、integration 安裝時，不存在的主機也回 403 `ui_only`（Rust 是 404） | `I/api/hostherdr` | `D/herdr_integration.rs`：`bot_callers_are_refused_but_the_ui_is_not` | 低 | haiku |
 | H-25 | 重啟閒置與排程重啟：child 與預設 session 的 bot 不動；已排程的在閒下來後重啟一次並清旗標；取消後不重啟 | `I/api/hostchain`、`I/api/cclass/update_restart.go` | `D/update_restart.rs` 5 條 | 中 | haiku |
 | H-26 | baseline 自動補齊被關機打斷：套用腳本在「備份後」「換檔前」「兩個檔之間」各中斷一次（真 `sh`、暫存家目錄），每個設定檔都是完整的舊內容或完整的新內容，不留 `.am-baseline.*` 暫存檔；重開後的下一次偵測會重做並補齊，備份可還原 | `I/hostbaseline/service.go` 的 `AfterDetect`、`I/hosts/baseline/apply_scripts.go` | 刻意不同，見第 10 節；腳本對照 `B/host_baseline/apply.rs` | 高 | ember |
+| H-27 | 主機事件：刪掉 `internal/hostevents` 時沒搬的 5 條案例移到 `hostwire`（原內容 `f607aa045^:godaemon/internal/hostevents/hostevents_test.go`），`hostchanged_test.go` 已涵蓋的不重寫 | `I/hostwire` | `D/runners/events.rs` | 中 | haiku |
+| H-28 | herdr 更新期間擋送件：`stopping`／`restarting`／`rolling_back` 時，送件、排隊補送、排程、API bot 四個入口都被擋，`resuming` 起放開；走真的組裝。途中改 SSH 目標時，換檔、重啟、回滾都不對新目標執行；cli-update 與 herdr 更新同時開始只跑一個 | `C/wire_hosts_herdr.go`、`I/runners/herdrupgrade` | `D/herdr_upgrade.rs` | 高 | ember |
 
 ## 5. proj：專案
 
@@ -318,6 +320,9 @@
 | C-10 | muse 啟動：參數順序、環境隔離、人設寫不進去拒絕啟動、影子目錄逾時或失敗只警告、hook JSON 超過 900 bytes 時寫檔由 shim 展開；遠端 shim 寫入失敗拒絕啟動 | `I/lifecycle/start`、`I/lifecycle/runwire/start_launcher.go`、`C/wire_hosts_muse.go` | `D/lifecycle_tests/muse_args.rs`、`B/muse_identity.rs` 10 條 | 高 | ember |
 | C-11 | muse 登入失效提示與裝新版後重啟的反例：回覆只是引用那句話不提示；忙碌、有背景工作、版本相同或未知都不重啟 | `C/wire_muse_runs.go`、`I/lifecycle/loginprompt`、`I/runners/cliupdate/muse.go` | `B/login_prompt/tests.rs`、`D/runners/bulk_restart.rs` | 中 | haiku |
 | C-12 | muse 預設帳號：沒有自己設定目錄的 muse 身份等同預設帳號；自己有目錄的落在自己的鍵 | `I/quota`、`I/muse/identity.go` | `B/muse_identity.rs`：`a_muse_identity_without_its_own_config_home_is_the_default_account` | 低 | haiku |
+| C-13 | muse 長草稿（#2570）：畫面看得到的尾段與原文相符才按 Enter。樣本 `muse-1.4.28-draft-tall-wrap` 的 `.txt` 與 `.ansi` 在 `origin/fix/muse-long-composer`，複製到 Go 的 `testdata`，逐位元組相同。另含 tab 畫成空格、變體符號遺失、長串 `=` 折行三種 | `I/composer/muse.go`、`I/lifecycle/delivery/send.go` | `B/capture/muse.rs`：`visible_tail_matches_only_when_the_visible_rows_are_the_sent_tail` | 高 | ember |
+| C-14 | muse 長草稿：看得到的尾段與原文不符時不按 Enter，回報沒送出，也不清掉使用者的字 | 同 C-13 | 同 C-13 | 高 | ember |
+| C-15 | muse 長草稿：首列不在畫面時，composer 文字回「沒有」，不可回半截；框內的分隔線與選項文字不可判成權限確認 | `I/composer/composer.go`、`I/composer/muse.go` | `B/composer_parse.rs` 的 `composer_text`、`B/capture/muse.rs`：`a_draft_taller_than_the_viewport_with_rule_and_choice_lines_inside_is_not_unready` | 高 | ember |
 
 ## 9. 全域檢查與會過時的既有測試
 
@@ -345,7 +350,7 @@
 | 領域 | Go 的行為 | Rust | 狀態 |
 |---|---|---|---|
 | 共用 | SQLite 忙碌回 503 `db_busy` | 502 `upstream` | 固定 |
-| 共用 | 主機換代後舊 fence 在執行前就拒絕 | 沿用手上的連線跑完 | 固定 |
+| 共用 | 主機換代後舊 fence 在執行前就拒絕，包含清理剛開的 pane：不送 `pane.close`，記 WARN（含 pane 編號）並留給人看 | 沿用手上的連線跑完，剛開的 pane 也用舊連線去關 | 固定，測試見 L-25 |
 | 共用 | 已開始的寫入、搬 pane、登入、安裝、用券不因請求斷線中止 | 斷線丟掉 future | 固定 |
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
@@ -369,12 +374,14 @@
 | R-4 | B-14 的錯誤原文用真 serde_json／axum 產黃金檔；M-15 的簡轉繁同樣 | `I/api/axumjson`、`I/msgtranslate/zhconvert` | 中 | haiku |
 | R-5 | muse 黃金檔用 `I/muse/testdata/golden_gen.rs` 重產，比對 Rust 最新的 muse 判讀 | `I/muse` | 中 | haiku |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
+| R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
 ## 12. 整理時發現、不是測試能補的
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| 刪 bot、刪專案還不會執行 | `apicore.Runtime` 還沒接 `Config`，刪除路由在寫入之前回 503。由 `go/2527-config-writer` 接上，合入時要另外核對這條接線；B-5 等它合入再派 | `C/wire_api.go` |
+| 改專案路徑途中斷線只做一半 | 設定檔寫成新路徑後斷線，`bots.cwd`、附件、pane 別名仍是舊的，重送回 200 卻沒補；`go/s1-q7-project-detach` 修正中，上正式環境前必須合入（#2527） | `I/api/core/projects.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
+| `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
