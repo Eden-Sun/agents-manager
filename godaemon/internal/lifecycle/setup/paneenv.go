@@ -52,7 +52,7 @@ func identityEntry(i tools.Identity, home string) (string, bool) {
 	case "agy":
 		keys = append(keys, "HOME")
 	case "muse":
-		keys = append(keys, "XDG_CONFIG_HOME", "XDG_DATA_HOME")
+		keys = append(keys, muse.AccountKeys[:]...)
 	}
 	var kvs []string
 	for _, key := range keys {

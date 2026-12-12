@@ -114,6 +114,11 @@ var p2Groups = map[string][]string{
 		"GET /api/codex/stop-hook",
 		"POST /api/codex/stop-hook/trust",
 	},
+	"share": {
+		"GET /api/bots/{id}/share",
+		"POST /api/bots/{id}/share",
+		"POST /api/bots/{id}/share/rotate",
+	},
 	"preview": {
 		"POST /api/bots/{id}/preview",
 		"DELETE /api/bots/{id}/preview",
