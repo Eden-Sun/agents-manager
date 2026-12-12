@@ -89,6 +89,7 @@ func wireHostServices(c *core) error {
 	if err := wireHostShims(c); err != nil {
 		return err
 	}
+	c.hosts.conns.peers.AfterTighten = func(_ context.Context, host string) { c.lcRun.guards.Spawn(c.lifetime(), host) }
 	w := &c.hostSvc
 	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.deny, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
 	if err != nil {

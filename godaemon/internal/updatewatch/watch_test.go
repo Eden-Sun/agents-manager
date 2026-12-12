@@ -146,6 +146,8 @@ type env struct {
 	target   map[string]string
 	disks    *DiskVersions
 	w        *Watcher
+
+	beforeWrite func()
 }
 
 func newEnv(t *testing.T, seed string) *env {
@@ -177,6 +179,15 @@ func newEnv(t *testing.T, seed string) *env {
 	w, err := New(Deps{
 		Store: store,
 		Disk:  e.disks,
+		RunIfCurrent: func(ctx context.Context, f ports.HostFence, fn func(context.Context) error) (bool, error) {
+			if e.beforeWrite != nil {
+				e.beforeWrite()
+			}
+			if !e.disks.IsCurrent(ctx, f) {
+				return false, nil
+			}
+			return true, fn(ctx)
+		},
 		ReadPane: func(_ context.Context, run db.Run, _ int) (string, bool) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
@@ -596,5 +607,71 @@ func TestWatcherRefusesMissingDependenciesAndStopsWithItsContext(t *testing.T) {
 	}
 	if len(e.retained) != 0 {
 		t.Fatal("no round may run before the first period")
+	}
+}
+
+func TestAHostThatReconnectedBeforeTheWriteGetsNoNotice(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	e.bot("cx", "codex")
+	e.set("pane-cx", codexMenu, e.screens)
+	e.seedDisk("local", "codex", sp("codex-cli 0.154.0"))
+	e.beforeWrite = func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.gen["local"]++
+	}
+	e.sweep()
+	if n := e.notice("r-cx"); n != nil || len(e.bots) != 0 {
+		t.Fatalf("a notice judged on the old host generation must not be written: %s %v", val(n), e.bots)
+	}
+	e.beforeWrite = nil
+	e.set("codex@local", "codex-cli 0.154.0", e.disk)
+	e.sweep()
+	if e.notice("r-cx") == nil {
+		t.Fatal("the next round writes it for the new generation")
+	}
+}
+
+func TestANoticeGoesOnlyToTheRunWhoseScreenShowedIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	for _, id := range []string{"cx", "other"} {
+		e.bot(id, "codex")
+	}
+	e.set("pane-cx", codexMenu, e.screens)
+	e.set("pane-other", "› hi\n", e.screens)
+	e.seedDisk("local", "codex", nil)
+	e.sweep()
+	if e.notice("r-cx") == nil || e.notice("r-other") != nil || !reflect.DeepEqual(e.bots, []string{"cx"}) {
+		t.Fatalf("cx=%s other=%s announced=%v", val(e.notice("r-cx")), val(e.notice("r-other")), e.bots)
+	}
+}
+
+func TestARoundPrunesWithEveryActiveRunBeforeItReadsAnyPane(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "")
+	lines := map[string]int{}
+	var order []string
+	e.w.d.RetainRuns = func(_ context.Context, active []string) {
+		slices.Sort(active)
+		order = append(order, "retain "+strings.Join(active, ","))
+	}
+	e.w.d.ReadPane = func(_ context.Context, run db.Run, n int) (string, bool) {
+		order = append(order, "read")
+		lines[run.BotID] = n
+		return "", false
+	}
+	for _, k := range []string{"claude", "codex", "grok", "agy"} {
+		e.bot(k, k)
+	}
+	e.bot("starting", "claude")
+	e.exec("UPDATE runs SET state='starting' WHERE id='r-starting'")
+	e.sweep()
+	if len(order) != 5 || order[0] != "retain r-agy,r-claude,r-codex,r-grok,r-starting" {
+		t.Fatalf("a run that is still starting keeps its state, and pruning comes first: %v", order)
+	}
+	if !reflect.DeepEqual(lines, map[string]int{"claude": 80, "codex": 80, "grok": 60, "agy": 60}) {
+		t.Fatalf("lines read = %v", lines)
 	}
 }

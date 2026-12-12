@@ -301,7 +301,10 @@ func TestSourcesAndSQLMatchTheRustRunner(t *testing.T) {
 	for _, want := range []string{
 		`const ATTEMPTS_FILE: &str = "` + AttemptsFile + `";`,
 		`"upstream update watcher", SWEEP, Duration::from_secs(60),`,
-		`const PRELOGIN_KINDS: [&str; 4] = ["claude", "codex", "grok", "agy"];`,
+		`const PRELOGIN_KINDS: [&str; 5] = ["claude", "codex", "grok", "agy", "muse"];`,
+		`"SELECT status, result FROM cli_updates WHERE id = ?"`,
+		`"這台的安裝正在進行中"`, `"安裝紀錄不見了"`, `format!("讀安裝紀錄失敗：{e}")`,
+		`"claude" | "codex" | "muse" => {`,
 		`const PRELOGIN_TIMEOUT: Duration = Duration::from_secs(300);`,
 		`let timeout = Duration::from_secs(300);`,
 		`let wrapped = "exec 2>&1\ngrok update";`,
