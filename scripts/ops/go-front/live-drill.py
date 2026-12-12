@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -22,10 +23,12 @@ HOME = ROOT / "home"
 PORT = 18788
 SESSION = "live-drill"
 URL = f"http://127.0.0.1:{PORT}"
-BOTS = ("drill-first", "drill-second", "drill-third")
+SCHEDULER = "drill-scheduler"
+BOTS = ("drill-first", "drill-second", "drill-third", "drill-scheduler")
 ACTIVE = "drill-inflight"
 QUEUED = "drill-queued-once"
 RETURNED = "drill-after-rollback"
+SCHEDULED = "drill-scheduled-once"
 CHECKS = (
     "isolation",
     "rust_ready",
@@ -38,7 +41,9 @@ CHECKS = (
     "takeover_stopped_before_rollback",
     "rollback_preserves_runs_and_panes",
     "rollback_accepts_new_turn_without_replay",
+    "scheduled_occurrence_fires_once",
     "final_shutdown",
+    "no_duplicate_bot_starts",
     "no_unwired_markers",
 )
 UNWIRED_MARKERS = ("not wired", "尚未接上", "live_not_wired", "unwired", "not_wired")
@@ -175,13 +180,20 @@ def journal(name):
     return [json.loads(line) for line in log.read_text().splitlines() if line]
 
 
+FINAL_OCCURRENCE = ("done", "failed", "cancelled", "unknown")
+
+
+def occurrences(schedule_id):
+    return db("SELECT status,source FROM schedule_occurrences WHERE schedule_id=?", (schedule_id,))
+
+
 def delivered(name, text):
     return journal(name).count(["prompt", text])
 
 
 def snapshot():
     rows = active_runs()
-    require(tuple(row[0] for row in rows) == BOTS, "running bot set changed")
+    require(sorted(row[0] for row in rows) == sorted(BOTS), "running bot set changed")
     panes = {pane["pane_id"] for pane in rpc("pane.list")["panes"]}
     require(len({row[2] for row in rows}) == len(BOTS), "bots need distinct panes")
     pids = {}
@@ -240,14 +252,15 @@ def fake_bot():
     def composer(text, busy=False):
         rule = "─" * 20
         status = "✻ Working… (esc to cancel)\n" if busy else ""
-        print(f"\x1b[2J\x1b[H{text}\n{status}{rule}\n❯ \n{rule}\n  manual mode\x1b[2A\r\x1b[2C",
+        title = "⠋" if busy else "✳"
+        print(f"\x1b]0;{title} Claude Code\x07\x1b[2J\x1b[H{text}\n{status}{rule}\n❯ \n{rule}\n  manual mode\x1b[2A\r\x1b[2C",
               end="", flush=True)
 
     composer("Claude Code")
     hook("SessionStart", source="startup")
     for line in sys.stdin:
         text = line.replace("\x1b[200~", "").replace("\x1b[201~", "").strip()
-        if text not in (ACTIVE, QUEUED, RETURNED):
+        if text not in (ACTIVE, QUEUED, RETURNED, SCHEDULED):
             continue
         add_event(name, "prompt", text)
         prompt_id = str(uuid.uuid4())
@@ -282,7 +295,8 @@ def prepare():
         f'\n[[projects]]\nlabel = "Live drill"\npath = "{ROOT / "project"}"\n'
         + "".join(
             f'\n[[projects.bots]]\nname = "{name}"\nkind = "claude"\n'
-            f'[projects.bots.env]\nDRILL_BOT = "{name}"\n'
+            + ('role = "scheduler"\n' if name == SCHEDULER else "")
+            + f'[projects.bots.env]\nDRILL_BOT = "{name}"\n'
             for name in BOTS
         )
     )
@@ -354,12 +368,25 @@ def pending_checks():
     return {name: {"result": "FAIL", "detail": "not run"} for name in CHECKS}
 
 
-def emit_report(mode, checks):
-    print(json.dumps({"mode": mode, "checks": checks}, indent=2))
+def emit_report(mode, checks, stop):
+    print(json.dumps({"mode": mode, "stop": stop, "checks": checks}, indent=2))
     return int(any(row["result"] != "PASS" for row in checks.values()))
 
 
-def drill(mode, outer_net, outer_pid):
+def halt(processes, proc, how):
+    if how == "term":
+        processes.stop(proc)
+        return
+    require(proc.poll() is None, "daemon exited before the kill")
+    proc.kill()
+    try:
+        status = proc.wait(timeout=10)
+    except subprocess.TimeoutExpired as error:
+        raise DrillFailure("killed daemon did not exit") from error
+    require(status == -signal.SIGKILL, f"daemon was not SIGKILLed (status {status})")
+
+
+def drill(mode, outer_net, outer_pid, stop_how="term"):
     os.umask(0o077)
     checks = pending_checks()
     processes = Processes()
@@ -413,7 +440,17 @@ def drill(mode, outer_net, outer_pid):
         require(delivered(BOTS[0], QUEUED) == 0, "queue sent before takeover")
         passed()
 
-        processes.stop(first)
+        scheduled_at = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=10)).strftime("%Y-%m-%dT%H:%M:%S")
+        status, created = request(
+            f"/api/projects/{db('SELECT id FROM projects')[0][0]}/schedules",
+            {"client_request_id": "drill-scheduled-once", "name": "drill scheduled", "prompt": SCHEDULED,
+             "bot_id": ids[SCHEDULER], "tz": "UTC", "spec": {"mode": "once", "at": scheduled_at}},
+            token=token, timeout=10,
+        )
+        require(status in (200, 201), f"schedule create returned HTTP {status} ({created})")
+        schedule_id = db("SELECT id FROM schedules")[0][0]
+
+        halt(processes, first, stop_how)
         require(listener_closed(), "Rust listener stayed open")
         require(snapshot() == original, "Rust shutdown changed the runs or panes")
         passed()
@@ -439,7 +476,7 @@ def drill(mode, outer_net, outer_pid):
             checks[stage]["detail"] = str(error)
             stage = "takeover_stopped_before_rollback"
 
-        processes.stop(second)
+        halt(processes, second, stop_how)
         require(listener_closed(), "takeover listener stayed open")
         require(snapshot() == original, "takeover shutdown changed the runs or panes")
         passed()
@@ -459,7 +496,14 @@ def drill(mode, outer_net, outer_pid):
         require(delivered(BOTS[1], RETURNED) == 1, "rollback prompt was not sent exactly once")
         passed()
 
-        processes.stop(last)
+        wait_for(lambda: any(row[0] in FINAL_OCCURRENCE for row in occurrences(schedule_id)),
+                 "scheduled occurrence reaching a final state", seconds=120)
+        require(occurrences(schedule_id) == [("done", "scheduled")],
+                f"scheduled occurrence did not finish exactly once: {occurrences(schedule_id)}")
+        require(delivered(SCHEDULER, SCHEDULED) == 1, "scheduled prompt was not delivered exactly once")
+        passed()
+
+        halt(processes, last, stop_how)
         require(listener_closed() and snapshot() == original, "final shutdown changed the fixture")
         passed()
     except (DrillFailure, OSError, ValueError, sqlite3.Error) as error:
@@ -469,6 +513,11 @@ def drill(mode, outer_net, outer_pid):
             with contextlib.suppress(Exception):
                 sys.stderr.write("PANES " + json.dumps(rpc("pane.list"))[:3000] + "\n")
         processes.close()
+    starts = {name: sum(1 for event in journal(name) if event[0] == "start") for name in BOTS}
+    checks["no_duplicate_bot_starts"] = {
+        "result": "PASS" if all(count == 1 for count in starts.values()) else "FAIL",
+        "detail": json.dumps(starts),
+    }
     hits = unwired_scan()
     checks["no_unwired_markers"] = {
         "result": "FAIL" if hits and mode == "rust-to-go-to-rust" else "PASS",
@@ -477,6 +526,10 @@ def drill(mode, outer_net, outer_pid):
     if any(row["result"] != "PASS" for row in checks.values()):
         with contextlib.suppress(Exception):
             sys.stderr.write("turns: " + json.dumps(db("SELECT t.status,m.role,m.content FROM turns t LEFT JOIN messages m ON m.turn_id=t.id ORDER BY t.rowid")) + "\n")
+            sys.stderr.write("occurrences: " + json.dumps(db("SELECT schedule_id,status,source,waiting_reason,error,scheduled_for FROM schedule_occurrences")) + "\n")
+            sys.stderr.write("schedules: " + json.dumps(db("SELECT id,bot_id,mode,next_due,enabled FROM schedules")) + "\n")
+            sys.stderr.write("runs: " + json.dumps(db("SELECT bot_id,state,agent_status,ended_at IS NULL FROM runs")) + "\n")
+            sys.stderr.write("queued: " + json.dumps(db("SELECT id,awaits_idle,next_flush_at FROM turns WHERE status='queued'")) + "\n")
             for name in BOTS:
                 sys.stderr.write(f"events {name}: {journal(name)}\n")
             for line in (ROOT / "logs/rust-first").read_text(errors="replace").splitlines():
@@ -484,7 +537,10 @@ def drill(mode, outer_net, outer_pid):
                     sys.stderr.write("RUSTLOG " + line[:400] + "\n")
         for log in sorted((ROOT / "logs").glob("*")):
             sys.stderr.write(f"--- {log.name} (tail)\n" + "".join(log.read_text(errors="replace").splitlines(True)[-40:]))
-    return emit_report(mode, checks)
+            for line in log.read_text(errors="replace").splitlines():
+                if any(word in line for word in ("FLUSHDBG", "schedul", "occurrence", "WARN", "ERROR", "shutting")):
+                    sys.stderr.write(f"MATCH {log.name}: {line[:300]}\n")
+    return emit_report(mode, checks, stop_how)
 
 
 def main():
@@ -492,6 +548,7 @@ def main():
     parser.add_argument("--rust", required=True, type=Path, help="existing Rust daemon executable")
     parser.add_argument("--herdr", required=True, type=Path, help="existing herdr executable")
     parser.add_argument("--go", type=Path, help="existing Go daemon executable with --live; omit for Rust baseline")
+    parser.add_argument("--stop", choices=("term", "kill"), default="term", help="how each daemon is stopped: SIGTERM, or SIGKILL with no shutdown")
     options = parser.parse_args()
     binaries = {"rust": options.rust, "herdr": options.herdr}
     if options.go:
@@ -519,7 +576,7 @@ def main():
     command += [
         "--chdir", str(ROOT), "--", "/usr/bin/python3", "-c",
         "import runpy, sys; raise SystemExit(runpy.run_path('/inputs/drill.py')['drill'](*sys.argv[1:]))",
-        mode, os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid"),
+        mode, os.readlink("/proc/self/ns/net"), os.readlink("/proc/self/ns/pid"), options.stop,
     ]
     try:
         result = subprocess.run(command, timeout=260, check=False, stdout=subprocess.PIPE, text=True)
@@ -531,7 +588,7 @@ def main():
         reason = "drill exceeded its 260-second limit"
     checks = pending_checks()
     checks["isolation"]["detail"] = reason
-    return emit_report(mode, checks)
+    return emit_report(mode, checks, options.stop)
 
 
 if __name__ == "__main__":
