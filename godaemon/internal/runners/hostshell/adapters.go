@@ -2,6 +2,7 @@ package hostshell
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -79,4 +80,10 @@ func (e *Effects) WakeStream(host, paneID string) {
 	if f := e.wake.Load(); f != nil {
 		(*f)(host, paneID)
 	}
+}
+
+func (s *Service) ForgetHost(host string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shells = slices.DeleteFunc(s.shells, func(sh Shell) bool { return sh.Host == host })
 }

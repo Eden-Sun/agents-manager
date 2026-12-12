@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
@@ -162,7 +161,7 @@ type hostConns struct {
 	loops *hostloops.Set
 }
 
-func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache) (*hostConns, error) {
+func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector) (*hostConns, error) {
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
@@ -175,7 +174,7 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache) (*hostCo
 	}
 	set, err := hostloops.New(hostloops.Deps{
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
-		Detector:    hostloops.ToolsDetector{Deps: tools.Deps{Exec: c.rt.HostExec, Auth: auth, Cache: cache, Now: db.Now, Config: peers.identities}},
+		Detector:    detector,
 		DetectHooks: hooks,
 		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
 		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
