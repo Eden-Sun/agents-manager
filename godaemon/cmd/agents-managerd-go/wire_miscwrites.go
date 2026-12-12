@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexhook"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
@@ -215,7 +214,7 @@ func (p memPanes) readSocket(ctx context.Context, host, paneID, socket string, l
 	if _, err := p.c.rt.LocalFS.Stat(ctx, socket); err != nil {
 		return miscwrites.PaneText{}, upstreamText("herdr socket `" + socket + "` 不在了")
 	}
-	client := herdr.NewClient(socket)
+	client := newHerdrClient(socket)
 	read, err := client.PaneRead(paneID, string(ports.PaneReadVisible), lines)
 	if err != nil {
 		return miscwrites.PaneText{}, upstreamText(err.Error())

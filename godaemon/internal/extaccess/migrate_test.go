@@ -27,12 +27,10 @@ func TestExternalAccessMigrationDistinguishesOldInstallationsFromFirstLaunch(t *
 		{true, true, direct, false},
 	} {
 		path := filepath.Join(t.TempDir(), "config.toml")
-		body := ""
 		if c.existing {
-			body = "[server]\nlisten = \"0.0.0.0:7788\"\n"
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
+			if err := os.WriteFile(path, []byte("[server]\nlisten = \"0.0.0.0:7788\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		ctx := context.Background()
 		store, err := config.OpenShadowStore(ctx, path, localfs.New())

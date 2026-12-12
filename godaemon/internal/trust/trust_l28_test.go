@@ -154,7 +154,7 @@ func TestL28ClaudeMergeKeepsEveryOtherField(t *testing.T) {
 	if len(ap) != 3 {
 		t.Fatalf("want 3 projects, got %d", len(ap))
 	}
-	for _, k := range claudeKeys {
+	for _, k := range []string{"hasTrustDialogAccepted", "hasClaudeMdExternalIncludesApproved", "hasClaudeMdExternalIncludesWarningShown"} {
 		if ap["/data/proj/main"].(map[string]any)[k] != true {
 			t.Fatalf("new project lacks %s", k)
 		}
@@ -265,29 +265,43 @@ func TestL28GrokMergeWritesWhatGrokWritesAndLeavesATrustedFolderAlone(t *testing
 }
 
 func TestL28AgyMergeMergesIntoTheUsersSettingsAndIsIdempotent(t *testing.T) {
-	store := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "settings.json")
+	home := t.TempDir()
+	store := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	l28Write(t, store, `{"colorScheme":"light","statusLine":{"type":"command","command":"/x"}}`)
-	agy := func(path string) (bool, error) {
-		return UpdateFile(context.Background(), localfs.New(), store, func(existing string) (string, bool, error) {
-			return AgyMerge(existing, []string{path})
-		})
+	svc := l28Service(home)
+	bot := db.Bot{Kind: "agy", EnvJSON: "{}"}
+	if msgs := svc.local(context.Background(), bot, "/w/a"); len(msgs) != 0 {
+		t.Fatal(msgs)
 	}
-	if changed, err := agy("/w/a"); err != nil || !changed {
-		t.Fatal(changed, err)
+	before := l28Read(t, store)
+	stamp := time.Unix(1000000000, 0)
+	if err := os.Chtimes(store, stamp, stamp); err != nil {
+		t.Fatal(err)
 	}
-	if changed, err := agy("/w/a"); err != nil || changed {
-		t.Fatalf("already trusted must not rewrite: changed=%v err=%v", changed, err)
+	info, err := os.Stat(store)
+	if err != nil {
+		t.Fatal(err)
 	}
-	v := l28JSON(t, l28Read(t, store))
+	if msgs := svc.local(context.Background(), bot, "/w/a"); len(msgs) != 0 {
+		t.Fatal(msgs)
+	}
+	after, err := os.Stat(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l28Read(t, store) != before || !after.ModTime().Equal(info.ModTime()) {
+		t.Fatal("already trusted file was rewritten")
+	}
+	v := l28JSON(t, before)
 	if !reflect.DeepEqual(v["trustedWorkspaces"], []any{"/w/a"}) || v["colorScheme"] != "light" {
 		t.Fatalf("%v", v)
 	}
 	if v["statusLine"].(map[string]any)["command"] != "/x" {
-		t.Fatalf("statusLine belongs to another path and must be untouched: %v", v["statusLine"])
+		t.Fatalf("statusLine changed: %v", v["statusLine"])
 	}
 	l28Write(t, store, "{ nope")
-	if _, err := agy("/w/b"); err == nil {
-		t.Fatal("a settings file it does not understand must be refused")
+	if msgs := svc.local(context.Background(), bot, "/w/b"); len(msgs) == 0 {
+		t.Fatal("invalid settings accepted")
 	}
 	if got := l28Read(t, store); got != "{ nope" {
 		t.Fatalf("refused file was rewritten: %q", got)
@@ -316,8 +330,11 @@ func TestL28CanonicalResolvesSymlinksAndSurvivesAMissingDirectory(t *testing.T) 
 }
 
 func TestL28ConcurrentPretrustsOfOneStoreLoseNothing(t *testing.T) {
-	store := filepath.Join(t.TempDir(), ".claude.json")
+	home := t.TempDir()
+	store := filepath.Join(home, ".claude.json")
 	l28Write(t, store, `{"numStartups": 9}`)
+	svc := l28Service(home)
+	bot := db.Bot{Kind: "claude", EnvJSON: "{}"}
 	const n = 12
 	for round := range 20 {
 		var wg sync.WaitGroup
@@ -327,10 +344,12 @@ func TestL28ConcurrentPretrustsOfOneStoreLoseNothing(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				path := fmt.Sprintf("/w/%d/%d", round, i)
-				_, err := UpdateFile(context.Background(), localfs.New(), store, func(existing string) (string, bool, error) {
-					return ClaudeMerge(existing, []string{path})
-				})
-				errs <- err
+				msgs := svc.local(context.Background(), bot, path)
+				if len(msgs) != 0 {
+					errs <- fmt.Errorf("%v", msgs)
+				} else {
+					errs <- nil
+				}
 			}()
 		}
 		wg.Wait()
@@ -354,13 +373,12 @@ func TestL28MarkTrustedIsAtomicAndIdempotentOnDisk(t *testing.T) {
 	home := t.TempDir()
 	store := filepath.Join(home, ".claude.json")
 	l28Write(t, store, `{"numStartups": 9, "projects": {"/keep": {"lastCost": 2}}}`)
-	claude := func() (bool, error) {
-		return UpdateFile(context.Background(), localfs.New(), store, func(existing string) (string, bool, error) {
-			return ClaudeMerge(existing, []string{"/w1", "/w2"})
-		})
-	}
-	if changed, err := claude(); err != nil || !changed {
-		t.Fatal(changed, err)
+	svc := l28Service(home)
+	bot := db.Bot{Kind: "claude", EnvJSON: "{}"}
+	for _, path := range []string{"/w1", "/w2"} {
+		if msgs := svc.local(context.Background(), bot, path); len(msgs) != 0 {
+			t.Fatal(msgs)
+		}
 	}
 	v := l28JSON(t, l28Read(t, store))
 	projects := v["projects"].(map[string]any)
@@ -371,11 +389,25 @@ func TestL28MarkTrustedIsAtomicAndIdempotentOnDisk(t *testing.T) {
 		t.Fatalf("new projects missing: %v", projects)
 	}
 	before := l28Read(t, store)
-	if changed, err := claude(); err != nil || changed {
-		t.Fatalf("already trusted must not rewrite: changed=%v err=%v", changed, err)
+	stamp := time.Unix(1000000000, 0)
+	if err := os.Chtimes(store, stamp, stamp); err != nil {
+		t.Fatal(err)
 	}
-	if l28Read(t, store) != before {
-		t.Fatal("a no-op pre-trust changed the file")
+	info, err := os.Stat(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/w1", "/w2"} {
+		if msgs := svc.local(context.Background(), bot, path); len(msgs) != 0 {
+			t.Fatal(msgs)
+		}
+	}
+	after, err := os.Stat(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l28Read(t, store) != before || !after.ModTime().Equal(info.ModTime()) {
+		t.Fatal("a no-op pre-trust rewrote the file")
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil {
@@ -385,7 +417,6 @@ func TestL28MarkTrustedIsAtomicAndIdempotentOnDisk(t *testing.T) {
 		t.Fatalf("temp files left behind: %v", entries)
 	}
 
-	svc := l28Service(home)
 	if msgs := svc.local(context.Background(), db.Bot{Kind: "shell", EnvJSON: "{}"}, "/w1"); len(msgs) != 0 {
 		t.Fatalf("a kind without a store must do nothing: %v", msgs)
 	}
@@ -400,28 +431,42 @@ func TestL28MarkTrustedIsAtomicAndIdempotentOnDisk(t *testing.T) {
 		t.Fatalf("codex trust: %v", got)
 	}
 	first := l28Read(t, cx)
-	if msgs := svc.local(context.Background(), db.Bot{Kind: "codex", EnvJSON: "{}"}, "/w1"); len(msgs) != 0 || l28Read(t, cx) != first {
+	if err := os.Chtimes(cx, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	cxInfo, err := os.Stat(cx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := svc.local(context.Background(), db.Bot{Kind: "codex", EnvJSON: "{}"}, "/w1")
+	cxAfter, err := os.Stat(cx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 0 || l28Read(t, cx) != first || !cxInfo.ModTime().Equal(cxAfter.ModTime()) {
 		t.Fatalf("second pre-trust must leave the file alone: %v", msgs)
 	}
 }
 
 func TestL28MarkTrustedKeepsTheOriginalFileMode(t *testing.T) {
-	store := filepath.Join(t.TempDir(), ".claude.json")
+	home := t.TempDir()
+	store := filepath.Join(home, ".claude.json")
 	l28Write(t, store, "{}")
-	if err := os.Chmod(store, 0o600); err != nil {
+	if err := os.Chmod(store, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := UpdateFile(context.Background(), localfs.New(), store, func(existing string) (string, bool, error) {
-		return ClaudeMerge(existing, []string{"/w"})
-	}); err != nil || !changed {
-		t.Fatal(changed, err)
+	if msgs := l28Service(home).local(context.Background(), db.Bot{Kind: "claude", EnvJSON: "{}"}, "/w"); len(msgs) != 0 {
+		t.Fatal(msgs)
 	}
 	fi, err := os.Stat(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	if fi.Mode().Perm() != 0o640 {
 		t.Fatalf("mode changed to %o", fi.Mode().Perm())
+	}
+	if l28JSON(t, l28Read(t, store))["projects"].(map[string]any)["/w"].(map[string]any)["hasTrustDialogAccepted"] != true {
+		t.Fatal("workspace not trusted")
 	}
 }
 
@@ -433,10 +478,8 @@ func TestL28MarkTrustedResolvesSymlinksAndKeepsTheSymlink(t *testing.T) {
 	if err := os.Symlink(target, store); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := UpdateFile(context.Background(), localfs.New(), store, func(existing string) (string, bool, error) {
-		return ClaudeMerge(existing, []string{"/workspace"})
-	}); err != nil || !changed {
-		t.Fatal(changed, err)
+	if msgs := l28Service(dir).local(context.Background(), db.Bot{Kind: "claude", EnvJSON: "{}"}, "/workspace"); len(msgs) != 0 {
+		t.Fatal(msgs)
 	}
 	fi, err := os.Lstat(store)
 	if err != nil {
@@ -447,7 +490,20 @@ func TestL28MarkTrustedResolvesSymlinksAndKeepsTheSymlink(t *testing.T) {
 	}
 	v := l28JSON(t, l28Read(t, target))
 	if v["projects"].(map[string]any)["/workspace"].(map[string]any)["hasTrustDialogAccepted"] != true {
-		t.Fatalf("the symlink target did not get the trust: %v", v)
+		t.Fatalf("symlink target not trusted: %v", v)
+	}
+}
+
+func TestL28GrokLocalWritesTrustedFolder(t *testing.T) {
+	home := t.TempDir()
+	path := "/workspace"
+	if msgs := l28Service(home).local(context.Background(), db.Bot{Kind: "grok", EnvJSON: "{}"}, path); len(msgs) != 0 {
+		t.Fatal(msgs)
+	}
+	store := filepath.Join(home, ".grok", "trusted_folders.toml")
+	folders := l28TOML(t, l28Read(t, store))["folders"].(map[string]any)
+	if folders[path].(map[string]any)["trusted"] != true {
+		t.Fatalf("folder not trusted: %v", folders)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -176,6 +177,9 @@ func TestPutSettingsRejectsBadInputWithTheRustMessageAndWritesNothing(t *testing
 		{"timeout above one day", enabled(map[string]any{"timeout_secs": 86401}), "timeout_secs 最多 86400 秒（0＝不設上限）"},
 		{"host characters are checked before ssh_port", enabled(map[string]any{"host": "h;id", "ssh_port": 0}), "remote Cargo host 含不支援的字元"},
 		{"enabled and user are checked before host characters", map[string]any{"enabled": true, "host": "h;id", "user": ""}, missing},
+		{"ssh_port is checked before the three limits", enabled(map[string]any{"ssh_port": 0, "shared_idle_hours": 0, "max_concurrent": 65, "timeout_secs": 86401}), "ssh_port must be 1..65535"},
+		{"shared_idle_hours is checked before max_concurrent and timeout_secs", enabled(map[string]any{"ssh_port": 22, "shared_idle_hours": 0, "max_concurrent": 65, "timeout_secs": 86401}), "shared_idle_hours 至少 1（要清就把 max_shared_dirs 設小）"},
+		{"max_concurrent is checked before timeout_secs", enabled(map[string]any{"ssh_port": 22, "max_concurrent": 65, "timeout_secs": 86401}), "max_concurrent 最多 64（0＝依遠端核數與 RAM 自動算）"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -242,7 +246,8 @@ func TestPutSettingsAnswersPasswordSetAndNeverEchoesThePassword(t *testing.T) {
 
 func TestPutSettingsKeepsClearsOrReplacesThePasswordAsAsked(t *testing.T) {
 	dir := t.TempDir()
-	startRuntime(t, dir, nil, nil)
+	store := startRuntime(t, dir, nil, nil)
+	seedRemote(t, store, "b", "ci")
 	legacy := filepath.Join(dir, remotecargo.PasswordFileName)
 	if err := os.WriteFile(legacy, []byte("legacy-pw\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -269,7 +274,7 @@ func TestPutSettingsKeepsClearsOrReplacesThePasswordAsAsked(t *testing.T) {
 		t.Fatalf("replace: secret = %q, want pw2", secret)
 	}
 
-	if w := putJSON(t, enabled(map[string]any{"host": "c"})); w.Code != http.StatusOK {
+	if w := putJSON(t, enabled(nil)); w.Code != http.StatusOK {
 		t.Fatalf("keep after replace: status = %d: %s", w.Code, w.Body)
 	}
 	if _, secret := pairOnDisk(t, dir); secret != "pw2" {
@@ -334,7 +339,7 @@ func TestPutSettingsReportsAHandEditedConfigAsConflictAndWritesNothing(t *testin
 func TestPutSettingsKeepsThePasswordOutOfTheLog(t *testing.T) {
 	var buf bytes.Buffer
 	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	dir := t.TempDir()
@@ -362,33 +367,79 @@ func TestPutSettingsKeepsThePasswordOutOfTheLog(t *testing.T) {
 	}
 }
 
-func TestBotPutIsForwardedToRustAndChangesNothing(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, Group)
-	dataDir, handle := testdb.Fresh(t, botSeed)
-	up := &upstreamSpy{}
-	deps.Configure(deps.Deps{DB: handle, DataDir: dataDir, UIToken: auth.Fixed(uiToken), Upstream: up})
-	t.Cleanup(deps.Reset)
-	store := startRuntime(t, dataDir, nil, nil)
-	seedRemote(t, store, "old-host", "")
-
-	raw, err := json.Marshal(enabled(map[string]any{"password": testPassword}))
+func configAndPasswordFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodPut, "/api/build/remote", bytes.NewReader(raw))
-	r.Header.Set("X-AM-Bot-Id", "b1")
-	r.Header.Set("X-AM-Bot-Token", "bot-token")
-	w := httptest.NewRecorder()
-	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+	out := map[string]string{}
+	for _, e := range entries {
+		if e.Name() != "config.toml" && !strings.HasPrefix(e.Name(), remotecargo.PasswordFileName) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[e.Name()] = string(raw)
+	}
+	return out
+}
 
-	if up.hits != 1 {
-		t.Fatalf("bot PUT must be forwarded to Rust, which refuses bots (UserOnly); hits = %d, status = %d", up.hits, w.Code)
+func TestBotWritesAreForwardedToRustAndChangeNothing(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   map[string]any
+	}{
+		{"PUT settings", http.MethodPut, "/api/build/remote", enabled(map[string]any{"password": testPassword})},
+		{"POST test", http.MethodPost, "/api/build/remote/test", nil},
+		{"POST install-toolchain", http.MethodPost, "/api/build/remote/install-toolchain", nil},
 	}
-	if host, _ := pairOnDisk(t, dataDir); host != "old-host" {
-		t.Fatalf("a bot PUT changed the config host to %q", host)
-	}
-	if files := passwordFiles(t, dataDir); len(files) != 0 {
-		t.Fatalf("a bot PUT staged password files: %v", files)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv(deps.P2GroupsEnv, Group)
+			dataDir, handle := testdb.Fresh(t, botSeed)
+			up := &upstreamSpy{}
+			deps.Configure(deps.Deps{DB: handle, DataDir: dataDir, UIToken: auth.Fixed(uiToken), Upstream: up})
+			t.Cleanup(deps.Reset)
+			execs := 0
+			exec := func(ctx context.Context, line string, stdin []byte) (ports.ExecResult, error) {
+				execs++
+				return refuseExec(ctx, line, stdin)
+			}
+			store := startRuntime(t, dataDir, nil, exec)
+			seedRemote(t, store, "old-host", "")
+			if err := os.WriteFile(filepath.Join(dataDir, remotecargo.PasswordFileName), []byte("old-pw"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := configAndPasswordFiles(t, dataDir)
+
+			var raw []byte
+			if c.body != nil {
+				var err error
+				if raw, err = json.Marshal(c.body); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := httptest.NewRequest(c.method, c.path, bytes.NewReader(raw))
+			r.Header.Set("X-AM-Bot-Id", "b1")
+			r.Header.Set("X-AM-Bot-Token", "bot-token")
+			w := httptest.NewRecorder()
+			routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+
+			if up.hits != 1 {
+				t.Fatalf("bot request must be forwarded to Rust, which refuses bots (UserOnly); hits = %d, status = %d", up.hits, w.Code)
+			}
+			if execs != 0 {
+				t.Fatalf("a bot request reached the local exec %d times", execs)
+			}
+			if after := configAndPasswordFiles(t, dataDir); !maps.Equal(before, after) {
+				t.Fatalf("a bot request changed config or password files:\nbefore %v\nafter  %v", before, after)
+			}
+		})
 	}
 }
 

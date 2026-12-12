@@ -117,7 +117,7 @@ func TestAReadThatPassedTheGateReadsTheOldPoolAfterAReplace(t *testing.T) {
 		t.Fatal("the gate verified a replaced file")
 	}
 	<-swapped
-	close(m20ReadRelease)
+	m20ReadRelease <- struct{}{}
 	w := <-out
 	if w.Code != 200 || w.Body.String() != "v1" {
 		t.Fatalf("in-flight read after replace = %d %s, want the old pool's v1", w.Code, w.Body)

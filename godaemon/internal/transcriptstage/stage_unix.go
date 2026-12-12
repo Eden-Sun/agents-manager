@@ -149,7 +149,9 @@ func StageFile(src, destDir, name string) (Staged, error) {
 			return again, rerr
 		}
 		if backup != "" {
-			_ = fsbound.RenameNoreplaceIn(dir, backup, name)
+			if err := fsbound.RenameNoreplaceIn(dir, backup, name); err == nil {
+				_ = fsbound.UnlinkIn(dir, backup)
+			}
 		}
 		_ = fsbound.UnlinkIn(dir, tmp)
 		return Staged{}, err
