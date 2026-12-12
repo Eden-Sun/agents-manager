@@ -235,3 +235,14 @@
   color: var(--text);
   font-weight: 650;
 }
+
+@media (width <= 640px) {
+  .mem-pop-argv {
+    width: 100%;
+    max-width: 0;
+  }
+
+  .mem-pop-owner {
+    max-width: 80px;
+  }
+}
