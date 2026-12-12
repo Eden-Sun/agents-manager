@@ -2885,7 +2885,7 @@ POST／PATCH 還收到這個欄位（舊網頁快取）時照收、直接忽略�
 - `owner`／`repo` 來自專案自己的 `.git/config`，偵測時驗字元與長度，owner 拒絕開頭／結尾 `-` 與連續 `--`，且 URL 必須剛好是 owner/repo（允許尾端斜線與 `.git`）；瀏覽器 issue 子路徑不會被當成 repository。
 - gh 失敗的 502 訊息分類：限流（`GitHub API 限流了，稍後再試`）、找不到（repo／issue 不存在或帳號看不到）、未登入、未安裝、其他；訊息最多 400 字（gh 有時把整份 JSON／HTML 吐進 stderr）。
 - `agm issue claim` 的認領／交回標記（issue 留言裡的 `<!-- agm:issue-claim … -->`）只認 `author_association` 是 OWNER／MEMBER／COLLABORATOR 的留言；陌生人在公開 repo 貼的標記不能鎖票、也撤不掉別人的認領。
-- `GET /api/projects/{id}/submodules?refresh=1` → `{"project_id","submodules":[{"path":"vendor/foo","github":{…}|null}]}`（快取 2 分鐘）。
+- `GET /api/projects/{id}/submodules?refresh=1` → `{"project_id","submodules":[{"path":"vendor/foo","github":{…}|null}]}`（快取 2 分鐘）。還沒 checkout 的 submodule 仍列出 `path`，`github` 為 `null`。
   `repo=<submodule path>` 相對專案根，省略 = 專案本身；不在清單或沒有 GitHub origin → 400。
 - 錯誤：`project.github` 為 `null` → `400 project has no GitHub origin`；`gh` 不存在／未登入／失敗 → 502（遠端走 `POST /api/hosts/{name}/gh/login`）；project 不存在 404。
 
