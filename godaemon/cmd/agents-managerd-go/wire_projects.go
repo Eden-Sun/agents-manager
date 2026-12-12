@@ -22,16 +22,15 @@ const (
 )
 
 var projectsGaps = map[string]string{
-	"hooks.Reconcile":    "life：c.lcRun.peers.Reconcile（reconcile.Runner）沒有人建；未接前回 projecthooks.ErrReconcileNotWired",
-	"github.HostDetect":  "life：reconcile.HostPassDeps.Survey 的 SpawnDetectGithubHost 要給 c.projects.scan；未接前遠端主機連上後不掃 GitHub origin",
-	"ledger.StartIngest": "life：start.Relay 沒有 Daemon 欄位，分不出 daemon 自己排的回合；補上後 start.Sends 的 IngestUserPrompt 給 c.projects.ingest.IngestStartPrompt",
-	"ledger.Deploy":      "cut：buildSHAFull 與 c.rt.RuntimeMeta.ExePath 是 Go 執行檔自己的，不是線上 daemon 的；接管前 ConfigureDeploy 不呼叫，需要 deploy_state 的回應轉 Rust",
-	"git.Live":           "cut：projgit 只收 live 的 HostExec；影子模式一律轉 Rust，切到 live 的 core 自動接上",
-	"peers.Quotas":       "misc（#2564 M10）：quota.Store 單一實例與 runnersPeersOf 的 quotaIDs／quotaHosts；同一顆要同時放進 c.run.quotaStore 與 c.lcObs.peers.quotas，且早於 projects_api",
-	"lineage.Refresh":    "misc：codex 的 prompt cache 巡檢（promptcache.Refresher）沒有人呼叫；要用 c.lcTurn.ledger.PromptCache()，不是 c.run.promptCache 那顆",
-	"members.Config":     "bots：api/core.Runtime.Config（ConfigWriter）沒有實作，建立、改、刪專案與 bot 回 503 not_wired",
-	"members.Creation":   "bots：api/core.Runtime.Creation（BotCreation）沒有人接",
-	"members.Patching":   "bots：api/core.Runtime.Patching（BotPatching）沒有人接",
+	"hooks.Reconcile":   "life：c.lcRun.peers.Reconcile（reconcile.Runner）沒有人建；未接前回 projecthooks.ErrReconcileNotWired",
+	"github.HostDetect": "life：reconcile.HostPassDeps.Survey 的 SpawnDetectGithubHost 要給 c.projects.scan；未接前遠端主機連上後不掃 GitHub origin",
+	"ledger.Deploy":     "cut：buildSHAFull 與 c.rt.RuntimeMeta.ExePath 是 Go 執行檔自己的，不是線上 daemon 的；接管前 ConfigureDeploy 不呼叫，需要 deploy_state 的回應轉 Rust",
+	"git.Live":          "cut：projgit 只收 live 的 HostExec；影子模式一律轉 Rust，切到 live 的 core 自動接上",
+	"peers.Quotas":      "misc（#2564 M10）：quota.Store 單一實例與 runnersPeersOf 的 quotaIDs／quotaHosts；同一顆要同時放進 c.run.quotaStore 與 c.lcObs.peers.quotas，且早於 projects_api",
+	"lineage.Refresh":   "misc：codex 的 prompt cache 巡檢（promptcache.Refresher）沒有人呼叫；要用 c.lcTurn.ledger.PromptCache()，不是 c.run.promptCache 那顆",
+	"members.Config":    "bots：api/core.Runtime.Config（ConfigWriter）沒有實作，建立、改、刪專案與 bot 回 503 not_wired",
+	"members.Creation":  "bots：api/core.Runtime.Creation（BotCreation）沒有人接",
+	"members.Patching":  "bots：api/core.Runtime.Patching（BotPatching）沒有人接",
 }
 
 type projectsWiring struct {

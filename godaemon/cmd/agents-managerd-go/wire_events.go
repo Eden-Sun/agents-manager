@@ -538,7 +538,7 @@ func wireEvents(c *core) error {
 	if d := deps.Current(); d != nil {
 		token = d.UIToken
 	}
-	handler, err := ws.New(ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token})
+	handler, err := ws.New(ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token, ShellStream: c.hostSvc.hub})
 	if err != nil {
 		return err
 	}

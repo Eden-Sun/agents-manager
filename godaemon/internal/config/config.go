@@ -11,6 +11,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
 )
 
 const (
@@ -47,15 +48,6 @@ type Config struct {
 	Agy                AgyCfg                `toml:"agy"`
 	HostBaseline       HostBaselineCfg       `toml:"host_baseline"`
 	Golden             GoldenCfg             `toml:"golden"`
-}
-
-type BuildCfg struct {
-	LeaseTTLSecs *uint64        `toml:"lease_ttl_secs,omitempty"`
-	Remote       BuildRemoteCfg `toml:"remote"`
-}
-
-type BuildRemoteCfg struct {
-	SSHPort *uint16 `toml:"ssh_port,omitempty"`
 }
 
 type IdentityCfg struct {
@@ -237,6 +229,7 @@ func DefaultConfig() Config {
 	return Config{
 		Supervisor:         DefaultSupervisorCfg(),
 		Panes:              DefaultPanesCfg(),
+		Build:              DefaultBuildCfg(),
 		ChangelogTranslate: DefaultChangelogTranslateCfg(),
 		OpenAIAPI:          DefaultOpenAICfg(),
 		Agy:                DefaultAgyCfg(),
@@ -284,11 +277,12 @@ func Load(dataDir string) (Config, error) {
 	return cfg, nil
 }
 
-func parseFile(raw []byte) (Config, error) {
-	cfg, err := Parse(raw)
+func parseFile(path string, raw []byte) (Config, error) {
+	cfg, err := decode(raw)
 	if err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
+	warnUnknownKeys(path, raw)
 	WarnHostBaselineOnce(cfg)
 	return cfg, nil
 }
@@ -304,6 +298,9 @@ func Parse(raw []byte) (Config, error) {
 func decode(original []byte) (Config, error) {
 	text, tree, _, err := exactCase(original)
 	if err != nil {
+		return Config{}, err
+	}
+	if err := tomltext.CheckTOML10(string(original)); err != nil {
 		return Config{}, err
 	}
 	if err := checkUnsigned(tree); err != nil {
@@ -332,6 +329,9 @@ func decode(original []byte) (Config, error) {
 	if err := projectDefaults(raw, &cfg); err != nil {
 		return Config{}, err
 	}
+	if err := cfg.Build.finish(text); err != nil {
+		return Config{}, err
+	}
 	cfg.Supervisor.clamp()
 	cfg.Agy.clamp()
 	for _, id := range required.Identities {
@@ -351,11 +351,9 @@ func decode(original []byte) (Config, error) {
 		}
 	}
 	switch cfg.Agents.ModelMode {
-	case "":
-		cfg.Agents.ModelMode = ports.DefaultModelMode
 	case "claude", "claude_codex":
 	default:
-		return Config{}, fmt.Errorf("invalid agents.model_mode %q", cfg.Agents.ModelMode)
+		return Config{}, fmt.Errorf("unknown variant `%s`, expected `claude` or `claude_codex`", cfg.Agents.ModelMode)
 	}
 	for i := range cfg.Hosts {
 		var given struct {

@@ -113,7 +113,11 @@ func wireHosts(c *core) error {
 	auth := hostauth.New(home, hostauth.Hooks{})
 	auth.SetExec(c.rt.HostExec)
 	cache := tools.NewCache()
-	conns, err := wireHostConns(c, auth, cache)
+	detector, err := wireHostBaseline(c, auth, cache, store)
+	if err != nil {
+		return err
+	}
+	conns, err := wireHostConns(c, auth, cache, detector)
 	if err != nil {
 		return err
 	}
@@ -150,16 +154,18 @@ func wireHosts(c *core) error {
 		return cfg.Identities, err
 	}}
 	c.rt.ConfigProjection = projection.Port{Service: project, Mode: ports.ModeReplay}
-	c.hosts.changes = hostwire.HostChanges{
-		Auth: auth, Conns: link, Tools: c.hosts.tools,
+	c.hosts.changes = c.hostChangeViews(hostwire.HostChanges{
+		Auth: auth, Conns: link, Tools: c.hosts.tools, Herdr: conns.mgr.VersionSummary,
 		Emit: func(ctx context.Context, kind string, payload any) error { return c.bus.Emit(ctx, kind, payload) },
-	}
+	})
 	c.hosts.recheck = hostwire.IdentityRecheck{
 		Deps: tools.Deps{
 			Exec: c.deny, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
 			Config: identities,
 		},
 		HostChanged: c.hosts.changes.HostChanged,
+		LoggedIn:    c.identityLoggedIn,
+		ClearPrompt: func(host, identity string) { c.lcTurn.loginNeed.Clear(host, identity) },
 	}
 
 	conns.peers.Identities = identities
@@ -279,13 +285,16 @@ func (e hostEvents) HostChanged(ctx context.Context, fence ports.HostFence) {
 	e.c.hosts.changes.HostChanged(ctx, fence)
 }
 
-func (e hostEvents) BaselineDetected(_ context.Context, host string, _ ports.HostFence, _ string) {
-	unwired("BaselineDetected", host)
+func (e hostEvents) BaselineDetected(ctx context.Context, host string, fence ports.HostFence, checkedAt string) {
+	e.c.hostSvc.baseline.AfterDetect(ctx, host, fence, checkedAt)
 }
 
 func (e hostEvents) ForgetHostObservations(ctx context.Context, host string) {
 	e.c.hosts.tools.Forget(host)
+	e.c.hostSvc.baselines.Forget(host)
 	e.c.hosts.guards.SetHost(host, nil)
+	e.c.forgetHostServices(ctx, host)
+	e.c.lcTurn.loginNeed.ForgetHost(host)
 	e.c.projects.forgetHost(ctx, host)
 }
 

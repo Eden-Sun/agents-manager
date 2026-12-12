@@ -71,6 +71,7 @@ type core struct {
 	shadowWork string
 
 	hosts     hostsWiring
+	hostSvc   hostServicesWiring
 	lcRun     lifecycleRunWiring
 	lcObs     lifecycleObserveWiring
 	lcPoll    lifecyclePollWiring
@@ -87,6 +88,7 @@ type core struct {
 	preview   previewWiring
 	pending   apiPendingWiring
 	prompts   promptsWiring
+	misc      miscWiring
 	projects  projectsWiring
 	api       apiWiring
 	schedules schedulesWiring
@@ -141,6 +143,7 @@ var domains = []domain{
 	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
+	{"host_services", wireHostServices},
 	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
@@ -148,6 +151,7 @@ var domains = []domain{
 	{"preview", wirePreview},
 	{"api_pending", wireAPIPending},
 	{"lifecycle_prompts", wireLifecyclePrompts},
+	{"misc_writes", wireMiscWrites},
 	{"projects", wireProjects},
 	{"api", wireAPI},
 	{"projects_api", wireProjectRoutes},
@@ -412,6 +416,7 @@ type wiring struct {
 func (c *core) wirings() []wiring {
 	return []wiring{
 		{"hosts", c.hosts},
+		{"hostSvc", c.hostSvc},
 		{"lcRun", c.lcRun},
 		{"lcObs", c.lcObs},
 		{"lcPoll", c.lcPoll},
@@ -428,6 +433,7 @@ func (c *core) wirings() []wiring {
 		{"preview", c.preview},
 		{"pending", c.pending},
 		{"prompts", c.prompts},
+		{"misc", c.misc},
 		{"projects", c.projects},
 		{"api", c.api},
 		{"schedules", c.schedules},

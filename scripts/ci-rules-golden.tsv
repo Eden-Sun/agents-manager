@@ -44,6 +44,10 @@ crates/am-base/src/release_triage/fixtures/codex_releases_0.155.json|daemon,go|@
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust
+crates/am-base/src/muse.rs|daemon,go|@rust
+crates/am-base/src/muse_identity.rs|daemon,go|@rust
+crates/am-base/src/muse_hook.rs|daemon,go|@rust
+crates/am-base/tests/fixtures/muse/stop.json|daemon,go|@rust
 crates/x.md|daemon|@rust
 docs/AGENT-VERIFY.md|-|-
 docs/CHATGPT-CONSULT.md|-|-

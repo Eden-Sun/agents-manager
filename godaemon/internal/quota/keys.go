@@ -27,6 +27,8 @@ func ConfigDirVar(kind string) (string, bool) {
 		return "GROK_HOME", true
 	case "agy":
 		return "HOME", true
+	case "muse":
+		return "XDG_CONFIG_HOME", true
 	}
 	return "", false
 }

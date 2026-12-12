@@ -10,6 +10,8 @@ func InstallShellCommand(kind string) (string, bool) {
 		return `sh -c 'if command -v npm >/dev/null 2>&1; then npm i -g @openai/codex; elif command -v brew >/dev/null 2>&1; then brew install codex; else echo "codex needs npm or Homebrew: install Node.js (https://nodejs.org) or Homebrew (https://brew.sh) first" >&2; exit 1; fi'`, true
 	case grokKind:
 		return "curl -fsSL https://x.ai/cli/install.sh | bash", true
+	case museKind:
+		return "curl -fsSL https://dev.meta.ai/install.sh | bash", true
 	}
 	return "", false
 }
@@ -33,6 +35,10 @@ func InstallPrompt(kind string) (string, bool) {
 		name = "xAI Grok CLI"
 		note = "官方安裝腳本"
 		login = "grok login"
+	case museKind:
+		name = "Meta Muse Code"
+		note = "官方安裝腳本"
+		login = "muse login"
 	}
 	return fmt.Sprintf(
 		"請在這台機器上安裝並登入 %s，步驟如下，逐步執行並回報每一步的輸出：\n"+

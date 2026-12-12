@@ -1,7 +1,8 @@
 package tomltext
 
 func Reinsert(old, from, group, child string, wanted func(parentID, id string) bool) (string, error) {
-	od, err := scan(old)
+	base := endWithNewline(old)
+	od, err := scan(base)
 	if err != nil {
 		return "", err
 	}
@@ -33,7 +34,7 @@ func Reinsert(old, from, group, child string, wanted func(parentID, id string) b
 		}
 		return out
 	}
-	end := len(old)
+	end := len(base)
 	for _, t := range od.elems[group] {
 		end = od.elemEnd(t)
 	}
@@ -46,7 +47,7 @@ func Reinsert(old, from, group, child string, wanted func(parentID, id string) b
 		op := byID(od, od.elems[group], pid)
 		if op == nil {
 			if wanted("", pid) {
-				edits = append(edits, edit{end, end, insertionFor(old, end, fd.block(fp))})
+				edits = append(edits, edit{end, end, fd.block(fp)})
 			}
 			continue
 		}
@@ -56,11 +57,11 @@ func Reinsert(old, from, group, child string, wanted func(parentID, id string) b
 			if !ok || byID(od, nested(od, op), bid) != nil || !wanted(pid, bid) {
 				continue
 			}
-			edits = append(edits, edit{at, at, insertionFor(old, at, fd.block(fb))})
+			edits = append(edits, edit{at, at, fd.block(fb)})
 		}
 	}
 	if len(edits) == 0 {
 		return old, nil
 	}
-	return applyRaw(old, edits)
+	return applyRaw(base, edits)
 }

@@ -41,6 +41,8 @@ type Deps struct {
 	Tasks  ports.BgTasks
 	NowRFC func() string
 
+	ToolsInstalled func(host string)
+
 	SpawnDetect     func(host string)
 	HostChanged     func(ctx context.Context, fence ports.HostFence)
 	EmitHostChanged func(ctx context.Context, fence ports.HostFence)
@@ -65,6 +67,7 @@ func New(d Deps) (*Service, error) {
 		{"Auto", d.Auto == nil},
 		{"Tasks", d.Tasks == nil},
 		{"NowRFC", d.NowRFC == nil},
+		{"ToolsInstalled", d.ToolsInstalled == nil},
 		{"SpawnDetect", d.SpawnDetect == nil},
 		{"HostChanged", d.HostChanged == nil},
 		{"EmitHostChanged", d.EmitHostChanged == nil},
@@ -121,6 +124,7 @@ func (s *Service) detect(ctx context.Context, host string, fence ports.HostFence
 		s.d.HostChanged(ctx, fence)
 		return tools.HostTools{}, "", err
 	}
+	s.d.ToolsInstalled(host)
 	report := baseline.Report{CheckedAt: s.d.NowRFC()}
 	if os, ok := baseline.OSOf(got.ProbeOut); ok {
 		report.OS = &os
@@ -150,6 +154,11 @@ func (s *Service) notify(ctx context.Context, host string, report baseline.Repor
 func (s *Service) Detect(ctx context.Context, host string, fence ports.HostFence) (string, error) {
 	_, checkedAt, err := s.detect(ctx, host, fence)
 	return checkedAt, err
+}
+
+func (s *Service) DetectTools(ctx context.Context, host string, fence ports.HostFence) (tools.HostTools, error) {
+	ht, _, err := s.detect(ctx, host, fence)
+	return ht, err
 }
 
 func (s *Service) View(host string) (any, bool) {
@@ -400,8 +409,8 @@ func (s *Service) AfterDetect(ctx context.Context, host string, fence ports.Host
 	if err != nil {
 		return
 	}
-	out, err := s.runIfCurrent(ctx, fence, script, baseline.ScriptTimeout(prepared.Writes))
-	if errors.Is(err, ErrSuperseded) || ctx.Err() != nil {
+	out, err := s.runIfCurrent(context.WithoutCancel(ctx), fence, script, baseline.ScriptTimeout(prepared.Writes))
+	if errors.Is(err, ErrSuperseded) {
 		return
 	}
 	done := false

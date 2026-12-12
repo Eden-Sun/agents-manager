@@ -52,12 +52,13 @@ type Config struct {
 	EmbeddedCLI string
 	Setup       SetupPorts
 
-	Supervisor  func() controller.Config
-	Thresholds  func() health.Thresholds
-	Hosts       func(ctx context.Context) ([]health.HostLink, error)
-	Guards      func(ctx context.Context) ([]health.GuardPending, error)
-	Snapshot    func(ctx context.Context) (map[string]any, error)
-	CodeCommits func(ctx context.Context) uint64
+	Supervisor      func() controller.Config
+	Thresholds      func() health.Thresholds
+	ResponderNotify func() responder.NotifyConfig
+	Hosts           func(ctx context.Context) ([]health.HostLink, error)
+	Guards          func(ctx context.Context) ([]health.GuardPending, error)
+	Snapshot        func(ctx context.Context) (map[string]any, error)
+	CodeCommits     func(ctx context.Context) uint64
 }
 
 func (c Config) missing() []string {
@@ -121,15 +122,16 @@ type Wiring struct {
 	Deploy     *patrol.Deploy
 	Patrol     *patrol.Service
 
-	triage       releaseTriageCache
-	missingParts sync.Map
+	triage             releaseTriageCache
+	missingParts       sync.Map
+	responderDeadlines *health.DeadlineCache
 }
 
 func Build(cfg Config) (*Wiring, error) {
 	if m := cfg.missing(); len(m) > 0 {
 		return nil, fmt.Errorf("%w: %s", ErrMissingConfig, strings.Join(m, ", "))
 	}
-	w := &Wiring{}
+	w := &Wiring{responderDeadlines: &health.DeadlineCache{}}
 	if cfg.StartManager == nil && cfg.Starter != nil {
 		cfg.StartManager = func(ctx context.Context, note string) error { return w.Patrol.StartManager(ctx, &note) }
 	}
@@ -201,7 +203,7 @@ func Build(cfg Config) (*Wiring, error) {
 		}
 	}
 	w.Segments = &Segments{
-		Store: cfg.Store, Faults: w.Faults, Dog: watchdog, Sleep: w.Sleep, Emit: maint.Emit(cfg.Emit),
+		Store: cfg.Store, Faults: w.Faults, Dog: watchdog, Responder: w.ResponderDeps, Sleep: w.Sleep, Emit: maint.Emit(cfg.Emit),
 		Spawn: func(f func()) {
 			cfg.Spawner.Go(context.Background(), "idle sleep sweep", func(context.Context) { f() })
 		},

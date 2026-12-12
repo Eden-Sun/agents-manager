@@ -75,6 +75,7 @@ type QuotaStore interface {
 	IsStale(key string) bool
 	SeedLimitHit(host, base, until, message string, bucket *string) bool
 	Snapshot(hosts []string) map[string]any
+	NoFiveHour(key string) bool
 }
 
 type BackgroundCounts interface {
@@ -131,6 +132,7 @@ type Sources struct {
 	DeployUserEscalated      func(approvalID string) bool
 	ReleaseTriageHealthProbe func(ctx context.Context) (json.RawMessage, bool, error)
 	DueActionsSnapshot       func(ctx context.Context) (json.RawMessage, error)
+	QuotaSnapshot            func(ctx context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error)
 }
 
 func (s Sources) prompter() (Prompter, error) {

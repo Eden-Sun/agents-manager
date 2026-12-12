@@ -16,17 +16,16 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorowned"
 )
 
 const herdrMaintArmOrder = 205
 
 type herdrMaintInputs struct {
-	Owned          func(ctx context.Context) (reconcile.RetireOwned, error)
 	UpgradeRunning func(host string) bool
 }
 
 var pendingHerdrMaintInputs = map[string]string{
-	"Owned":          "go/2545 的 internal/supervisorowned：Load 回的 Owned 有 Owns＋Role，child retire 的 AGM 守門要用",
 	"UpgradeRunning": "host（daemon/src/herdr_upgrade.rs）：那台主機的 herdr 升級進行中旗標，接上後 herdr recovery 的 Maintenance 就齊",
 }
 
@@ -62,15 +61,28 @@ func (g retirementGuard) RetirementBlock(ctx context.Context, botID string) (*st
 
 func (c *core) herdrMaintGuard() herdrmaint.Guard { return retirementGuard{c.store} }
 
+func (c *core) retireOwned(ctx context.Context) (reconcile.RetireOwned, error) {
+	var owned *supervisorowned.Owned
+	err := c.store.Read(func(q db.CoreConn) error {
+		var err error
+		owned, err = supervisorowned.Load(ctx, q)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return owned, nil
+}
+
 func (c *core) herdrMaintRetirer() herdrmaint.Retirer {
-	if c.maint.in.Owned == nil || c.rt.HostRuntime == nil || c.rt.HerdrPort == nil {
+	if c.rt.HostRuntime == nil || c.rt.HerdrPort == nil {
 		return nil
 	}
 	retire, err := reconcile.NewChildRetire(reconcile.RetireDeps{
 		Store:        c.store,
 		Routes:       c.rt.HostRuntime,
 		Herdr:        c.rt.HerdrPort,
-		Owned:        c.maint.in.Owned,
+		Owned:        c.retireOwned,
 		Maintenance:  c.maint.svc,
 		Drafts:       retireDrafts{c},
 		Events:       c.bus,

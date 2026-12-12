@@ -1,0 +1,161 @@
+package config
+
+import (
+	"github.com/BurntSushi/toml"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
+)
+
+type fullDoc struct {
+	Server             ServerCfg              `toml:"server"`
+	Supervisor         SupervisorCfg          `toml:"supervisor"`
+	Identities         []IdentityCfg          `toml:"identities,omitempty"`
+	Hosts              []HostCfg              `toml:"hosts,omitempty"`
+	Projects           []ProjectCfg           `toml:"projects"`
+	Panes              PanesCfg               `toml:"panes"`
+	Build              BuildCfg               `toml:"build"`
+	ReleaseTriage      *triageDoc             `toml:"release_triage"`
+	Judge              *judgeDoc              `toml:"judge"`
+	ChangelogTranslate *ChangelogTranslateCfg `toml:"changelog_translate"`
+	ClaudeAPI          *claudeAPIDoc          `toml:"claude_api"`
+	OpenAIAPI          *openAIAPIDoc          `toml:"openai_api"`
+	Agents             *fullAgentsDoc         `toml:"agents"`
+	Codex              *CodexCfg              `toml:"codex"`
+	Claude             *ClaudeCfg             `toml:"claude"`
+	CodexHistory       *CodexHistoryCfg       `toml:"codex_history"`
+	Agy                *AgyCfg                `toml:"agy"`
+	Ledger             *LedgerCfg             `toml:"ledger"`
+	Share              *ShareCfg              `toml:"share"`
+	HostBaseline       *hostBaselineDoc       `toml:"host_baseline"`
+	Updates            *UpdatesCfg            `toml:"updates"`
+	Preview            *PreviewCfg            `toml:"preview"`
+	Golden             *goldenDoc             `toml:"golden"`
+	Quota              *quotaDoc              `toml:"quota"`
+}
+
+type claudeAPIDoc struct {
+	Enabled                       bool                       `toml:"enabled"`
+	KeyFile                       string                     `toml:"key_file"`
+	Endpoint                      string                     `toml:"endpoint"`
+	TimeoutMS                     uint64                     `toml:"timeout_ms"`
+	AdminKeyFile                  *string                    `toml:"admin_key_file"`
+	BalanceAnchorUSD              *float64                   `toml:"balance_anchor_usd"`
+	BalanceAnchorAt               *string                    `toml:"balance_anchor_at"`
+	ConsoleBalanceEnabled         bool                       `toml:"console_balance_enabled"`
+	ConsoleBalanceIntervalMinutes uint64                     `toml:"console_balance_interval_minutes"`
+	ConsoleStateFile              string                     `toml:"console_state_file"`
+	APIBot                        *APIBotCfg                 `toml:"api_bot"`
+	Uses                          map[string]claudeAPIUseDoc `toml:"uses,omitempty"`
+	Groups                        map[string]claudeAPIUseDoc `toml:"groups,omitempty"`
+}
+
+type claudeAPIUseDoc struct {
+	Enabled    *bool   `toml:"enabled"`
+	Model      string  `toml:"model,omitempty"`
+	Effort     string  `toml:"effort,omitempty"`
+	MaxPerHour *uint32 `toml:"max_per_hour"`
+	Auto       *bool   `toml:"auto"`
+	RetryModel *string `toml:"retry_model"`
+	Provider   string  `toml:"provider,omitempty"`
+}
+
+type openAIAPIDoc struct {
+	Enabled                       bool             `toml:"enabled"`
+	KeyFile                       string           `toml:"key_file"`
+	BalanceAnchorUSD              *float64         `toml:"balance_anchor_usd"`
+	BalanceAnchorAt               *string          `toml:"balance_anchor_at"`
+	ConsoleBalanceEnabled         bool             `toml:"console_balance_enabled"`
+	ConsoleBalanceIntervalMinutes uint64           `toml:"console_balance_interval_minutes"`
+	ConsoleStateFile              string           `toml:"console_state_file"`
+	ConsoleOrgID                  *string          `toml:"console_org_id"`
+	APIBot                        *OpenAIAPIBotCfg `toml:"api_bot"`
+	VoiceInput                    *VoiceInputCfg   `toml:"voice_input"`
+}
+
+type fullAgentsDoc struct {
+	ModelMode        string         `toml:"model_mode"`
+	InstructionsFile *string        `toml:"instructions_file"`
+	Projects         map[string]any `toml:"projects,omitempty"`
+	UserTimeZone     *string        `toml:"user_time_zone"`
+	FleetOperators   []string       `toml:"fleet_operators,omitempty"`
+}
+
+type hostBaselineDoc struct {
+	Sync map[string]string `toml:"sync"`
+}
+
+type goldenDoc struct {
+	RecordDir     *string `toml:"record_dir"`
+	RedactContent bool    `toml:"redact_content,omitdefault=true"`
+	Trace         bool    `toml:"trace,omitempty"`
+}
+
+type quotaDoc struct {
+	Claude QuotaClaudeCfg `toml:"claude"`
+}
+
+func fullText(c Config, seen []byte) (string, error) {
+	d, o := DefaultConfig(), ownedView(c)
+	doc := fullDoc{
+		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
+		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
+		ChangelogTranslate: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
+		Codex:              o.Codex, Claude: o.Claude,
+		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy),
+		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
+		Updates: o.Updates, Preview: unlessDefault(c.Preview, d.Preview),
+	}
+	if a := unlessDefault(c.ClaudeAPI, d.ClaudeAPI); a != nil {
+		doc.ClaudeAPI = &claudeAPIDoc{a.Enabled, a.KeyFile, a.Endpoint, a.TimeoutMS, a.AdminKeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt,
+			a.ConsoleBalanceEnabled, a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile,
+			unlessDefault(a.APIBot, d.ClaudeAPI.APIBot), claudeAPIUseDocs(a.Uses), claudeAPIUseDocs(a.Groups)}
+	}
+	if a := unlessDefault(c.OpenAIAPI, d.OpenAIAPI); a != nil {
+		doc.OpenAIAPI = &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
+			a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
+			unlessDefault(a.APIBot, d.OpenAIAPI.APIBot), unlessDefault(a.VoiceInput, d.OpenAIAPI.VoiceInput)}
+	}
+	if a := o.Agents; a != nil {
+		doc.Agents = &fullAgentsDoc{a.ModelMode, a.InstructionsFile, agentProjectsDoc(c.Agents.Projects, seen), a.UserTimeZone, a.FleetOperators}
+	}
+	if len(c.HostBaseline.Sync) > 0 {
+		sync := map[string]string{}
+		for host, mode := range c.HostBaseline.Sync {
+			sync[host] = mode.String()
+		}
+		doc.HostBaseline = &hostBaselineDoc{sync}
+	}
+	if g := unlessDefault(c.Golden, d.Golden); g != nil {
+		v := goldenDoc(*g)
+		doc.Golden = &v
+	}
+	if q := unlessDefault(c.Quota, d.Quota); q != nil {
+		doc.Quota = &quotaDoc{q.Claude}
+	}
+	return tomltext.Encode(doc)
+}
+
+func claudeAPIUseDocs(m map[string]ClaudeAPIUseCfg) map[string]claudeAPIUseDoc {
+	out := make(map[string]claudeAPIUseDoc, len(m))
+	for k, v := range m {
+		out[k] = claudeAPIUseDoc(v)
+	}
+	return out
+}
+
+func agentProjectsDoc(m map[string]AgentMdFiles, seen []byte) map[string]any {
+	var given struct {
+		Agents struct {
+			Projects map[string]any `toml:"projects"`
+		} `toml:"agents"`
+	}
+	_, _ = toml.Decode(string(seen), &given)
+	out := make(map[string]any, len(m))
+	for k, files := range m {
+		if one, ok := given.Agents.Projects[k].(string); ok && len(files) == 1 && files[0] == one {
+			out[k] = one
+		} else {
+			out[k] = []string(files)
+		}
+	}
+	return out
+}
