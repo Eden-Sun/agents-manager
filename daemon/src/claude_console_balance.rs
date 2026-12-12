@@ -403,12 +403,14 @@ fn remaining(deadline: Instant) -> Duration {
 /// 讀一次 Billing 頁。**一定** `close`，成功才把更新過的 cookie 寫回 `state_path`。
 pub async fn fetch_once<R: BrowserRunner>(r: &R, state_path: &Path) -> ConsoleSnapshot {
     let deadline = Instant::now() + TOTAL_BUDGET;
+    clean_stale_state_files(state_path);
     let _ = r.run(args(&["--session", SESSION, "close"]), CLOSE_BUDGET).await;
     tokio::time::sleep(POST_CLOSE_WAIT.min(remaining(deadline))).await;
     let result = fetch_inner(r, state_path, deadline).await;
     if let Err(e) = r.run(args(&["--session", SESSION, "close"]), CLOSE_BUDGET).await {
         tracing::warn!("claude console balance: close failed: {e}");
     }
+    if let Some(tmp) = state_tmp_path(state_path) { let _ = std::fs::remove_file(tmp); }
     let fetched_at = am_base::db::iso_at(Utc::now());
     match result {
         Ok(ParseOutcome::Ok(d)) => ConsoleSnapshot { status: Status::Ok, data: Some(d), fetched_at, error: None },
@@ -452,6 +454,27 @@ async fn fetch_inner<R: BrowserRunner>(r: &R, state_path: &Path, deadline: Insta
 }
 
 /// `state save` 到同目錄的 0600 暫存檔 → 驗證有 cookie → chmod 600 → rename 蓋回原檔。
+fn state_tmp_path(state_path: &Path) -> Option<PathBuf> {
+    let dir = state_path.parent()?;
+    let name = state_path.file_name()?.to_string_lossy();
+    Some(dir.join(format!(".{name}.tmp{}", std::process::id())))
+}
+
+fn clean_stale_state_files(state_path: &Path) {
+    let Some(dir) = state_path.parent() else { return };
+    let Some(name) = state_path.file_name() else { return };
+    let prefix = format!(".{}.tmp", name.to_string_lossy());
+    let own = format!("{prefix}{}", std::process::id());
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(suffix) = name.strip_prefix(&prefix) else { continue };
+        if name == own || suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) { continue; }
+        if entry.file_type().is_ok_and(|kind| kind.is_file()) { let _ = std::fs::remove_file(entry.path()); }
+    }
+}
+
 async fn save_state_back<R: BrowserRunner>(r: &R, state_path: &Path, deadline: Instant) -> Result<(), String> {
     let dir = state_path.parent().ok_or("state path has no parent")?;
     let name = state_path.file_name().ok_or("state path has no file name")?.to_string_lossy().into_owned();
