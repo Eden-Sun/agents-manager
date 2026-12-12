@@ -131,7 +131,7 @@ printf 'go\n' > "$HOME/.config/agents-manager/daemon.engine"
 echo "#!/bin/sh" > "$REPO/target/release/agents-managerd-go"; chmod 755 "$REPO/target/release/agents-managerd-go"
 : > "$FIX/up-after-start"
 equals "selector=go 且 binary 在：exit 0" "$(run)" "0"
-check "selector=go 傳 --engine go 給 daemon-start.py" "${STARTPY} --engine go --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
+check "selector=go 傳 --engine go 給 daemon-start.py" "${STARTPY} --engine go --data-dir $HOME/.config/agents-manager --live-args --live --port 7788 --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
 teardown
 
 setup
