@@ -33,6 +33,7 @@ var postLLMKeep = [...]string{"hook_event_name", "session_id", "turn_id", "promp
 
 const (
 	CarriedUserText = "agm_user_text"
+	HooksFile       = "muse-hooks.json"
 
 	hookTimeoutSecs = 5
 	sessionLogTail  = 2 * 1024 * 1024
@@ -58,12 +59,12 @@ func HooksConfig(command string, local bool) map[string]any {
 	return out
 }
 
-func HookArgs(command string, local bool) ([]string, error) {
-	s, err := serdejson.MarshalString(HooksConfig(command, local))
-	if err != nil {
-		return nil, err
-	}
-	return []string{"-c", "hooks=" + s}, nil
+func HooksJSON(command string, local bool) (string, error) {
+	return serdejson.MarshalString(HooksConfig(command, local))
+}
+
+func HookArgs(hooksFile string) []string {
+	return []string{"-c", "hooks=@" + hooksFile}
 }
 
 func Normalize(payload any) {

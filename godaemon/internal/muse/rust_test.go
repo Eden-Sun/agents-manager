@@ -222,12 +222,8 @@ func runCase(t *testing.T, name string, args []*string) any {
 		return rows
 	case "shadow_sh":
 		return ShadowSH(ShadowDirs(env(0), s(1)))
-	case "hook_args":
-		v, err := HookArgs(s(0), s(1) == "local")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
+	case "hooks_config":
+		return HooksConfig(s(0), s(1) == "local")
 	case "normalize":
 		v := object(0)
 		Normalize(v)
