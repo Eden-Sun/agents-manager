@@ -7,10 +7,10 @@ if [ "${AGM_E2E_ISOLATED:-}" != 1 ]; then
     echo "e2e: 只准在 3060 的隔離環境跑（要求 AGM_E2E_ISOLATED=1）" >&2
     exit 3
 fi
-E2E_SEL="${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual}"
+E2E_SEL="${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy}"
 E2E_NEED="AGM_E2E_GO_BIN AGM_E2E_CHECKOUT AGM_E2E_HERDR"
 case " ${E2E_SEL} " in *" swap_manual "* | *" health_fail "* | *" engine_mv "* | *" engine_stuck "* | *" engine_slowstop "* | *" boot "*) E2E_NEED="${E2E_NEED} AGM_E2E_RUST_BIN AGM_E2E_RUST_DB_RS" ;; esac
-case " ${E2E_SEL} " in *" go_"*) E2E_NEED="${E2E_NEED} AGM_E2E_GO_NEW_BIN AGM_E2E_OLD_SHA AGM_E2E_NEW_SHA" ;; esac
+case " ${E2E_SEL} " in *" go_"*) E2E_NEED="${E2E_NEED} AGM_E2E_GO_NEW_BIN AGM_E2E_OLD_SHA AGM_E2E_NEW_SHA AGM_E2E_OLD_CHECKOUT" ;; esac
 for v in $E2E_NEED; do
     [ -n "$(eval echo "\${$v:-}")" ] || { echo "e2e: 缺 $v" >&2; exit 2; }
 done
@@ -81,7 +81,7 @@ for a in "$@"; do
 done
 case "$sub:$op" in
   lease:acquire) echo '{"lease":{"held":true,"fence":"f-e2e"},"approval":{"id":"ap-e2e"},"safety":{"escalated":false},"lease_token":"tok-e2e"}' ;;
-  lease:safety) echo '{"safe":true,"status":"idle"}' ;;
+  lease:safety) echo '{"safe":'"${STUB_SAFE:-true}"',"status":"idle"}' ;;
   lease:renew | lease:release) echo '{"ok":true}' ;;
   lease:status) echo '{"held":true}' ;;
   state:*) echo '{"bots":[{"id":"b1","name":"alpha"}]}' ;;
@@ -471,11 +471,11 @@ test_go_manual() {
     prev_go=$(ls "$AM_GO_BIN".prev-"$AGM_E2E_OLD_SHA"-* 2>/dev/null | head -1)
     if [ -n "$prev_go" ] && [ "$(hash16 "$prev_go")" = "$GO_OLD_HASH" ]; then ok "換版時換下來的舊 Go 留在 ${prev_go##*/}（hash 正確）"; else bad "找不到換下來的舊 Go 備份"; fi
     wrong_pid=$(live_pid "$AM_GO_BIN")
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev_go" --old-hash 0000000000000000 >"$S/engine-bad.out" 2>&1; echo $?)
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev_go" --old-hash 0000000000000000 --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-bad.out" 2>&1; echo $?)
     check_eq "錯的 --old-hash 被拒絕（rc=1）" 1 "$rc"
     check_eq "被拒絕後新 Go 仍是原來那顆（沒被停）" "$wrong_pid" "$(live_pid "$AM_GO_BIN")"
     probe_start manual
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev_go" --old-hash "$GO_OLD_HASH" >"$S/engine.out" 2>&1; echo $?)
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev_go" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine.out" 2>&1; echo $?)
     probe_stop "手動退回 Go→舊 Go（rollback-go）"
     check_eq "手動退回 rc=0" 0 "$rc"
     check_eq "手動退回後跑的是舊 Go（binary hash）" "$GO_OLD_HASH" "$(exe_hash)"
@@ -484,7 +484,76 @@ test_go_manual() {
     check_eq "手動退回後 bot 數量不變" "$BOTS_BEFORE" "$(bot_count)"
 }
 
-for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual}; do
+find_prev() {
+    ls "$AM_GO_BIN".prev-"$AGM_E2E_OLD_SHA"-* 2>/dev/null | head -1
+}
+
+test_go_copy_fail() {
+    go_swap_run || return
+    local pid_before rc
+    pid_before=$(live_pid "$AM_GO_BIN")
+    chmod 0555 "$REPO/target/release"
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$(find_prev)" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-copy.out" 2>&1; echo $?)
+    chmod 0755 "$REPO/target/release"
+    check_eq "複製舊 build 失敗：rollback-go rc=1" 1 "$rc"
+    check_eq "複製失敗後 daemon pid 不變（沒有停）" "$pid_before" "$(live_pid "$AM_GO_BIN")"
+    check_eq "複製失敗後跑的仍是新 build" "$GO_NEW_HASH" "$(exe_hash)"
+    check "複製失敗的 log 寫明沒有停 daemon" "沒有停任何 daemon" "$S/engine-copy.out"
+    check_eq "複製失敗後沒留下 .restore 殘檔" 0 "$(ls "$AM_GO_BIN".restore.* 2>/dev/null | wc -l | tr -d ' ')"
+}
+
+test_go_rename_fail() {
+    go_swap_run || return
+    local rc prev
+    prev=$(find_prev)
+    mkdir -p "$S/mvfail"
+    cat > "$S/mvfail/mv" <<'STUB'
+#!/bin/bash
+src="${@: -2:1}"
+dst="${@: -1}"
+case "$src" in
+  *.restore.*) [ "$dst" = "$MV_FAIL_DEST" ] && exit 1 ;;
+esac
+exec /bin/mv "$@"
+STUB
+    chmod +x "$S/mvfail/mv"
+    probe_start rename
+    rc=$(MV_FAIL_DEST="$AM_GO_BIN" PATH="$S/mvfail:$PATH" bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-rename.out" 2>&1; echo $?)
+    probe_stop "第二次改名失敗後的恢復"
+    check_eq "第二次改名失敗：rollback-go rc=1" 1 "$rc"
+    check_eq "第二次改名失敗後 daemon 回到換下去前的新 build（binary hash）" "$GO_NEW_HASH" "$(exe_hash)"
+    health_sha "$AGM_E2E_NEW_SHA" && ok "第二次改名失敗後 daemon 回報新 sha" || bad "第二次改名失敗後 daemon 沒有回報新 sha"
+    check "log 寫明已把目前的 binary 放回並重啟" "已把目前的 binary 放回並重啟" "$S/engine-rename.out"
+    check_eq "選擇檔仍是 go" go "$(cat "$DATA/daemon.engine" 2>/dev/null)"
+}
+
+test_go_schema_new() {
+    go_swap_run || return
+    local pid_before rc prev
+    prev=$(find_prev)
+    pid_before=$(live_pid "$AM_GO_BIN")
+    "$BIN/sqlite3" "$DATA/agents-manager.sqlite3" "pragma user_version = 125"
+    check_eq "測試前 DB user_version 已設成 125" 125 "$("$BIN/sqlite3" "$DATA/agents-manager.sqlite3" "pragma user_version")"
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-schema.out" 2>&1; echo $?)
+    check_eq "DB schema 比舊 build 新：rollback-go rc=1" 1 "$rc"
+    check_eq "拒絕後 daemon pid 不變" "$pid_before" "$(live_pid "$AM_GO_BIN")"
+    check_eq "拒絕後跑的仍是新 build" "$GO_NEW_HASH" "$(exe_hash)"
+    check "schema 拒絕的 log 寫明版本" "比舊 build 支援的" "$S/engine-schema.out"
+    check_eq "拒絕後 DB user_version 未被改動" 125 "$("$BIN/sqlite3" "$DATA/agents-manager.sqlite3" "pragma user_version")"
+}
+
+test_go_lease_busy() {
+    go_swap_run || return
+    local pid_before rc prev
+    prev=$(find_prev)
+    pid_before=$(live_pid "$AM_GO_BIN")
+    rc=$(STUB_SAFE=false bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-lease.out" 2>&1; echo $?)
+    check_eq "restart lease 不安全：rollback-go rc=1" 1 "$rc"
+    check_eq "lease 拒絕後 daemon pid 不變" "$pid_before" "$(live_pid "$AM_GO_BIN")"
+    check "lease 拒絕的 log 寫明 lease" "restart lease 不安全" "$S/engine-lease.out"
+}
+
+for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy}; do
     "test_${t}"
 done
 

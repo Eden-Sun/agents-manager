@@ -28,7 +28,7 @@ usage:
   daemon-engine.sh status [--repo <dir>] [--data-dir <dir>] [--port <port>]
   daemon-engine.sh use <rust|go> [--data-dir <dir>]
   daemon-engine.sh rollback-rust [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct] [--force]
-  daemon-engine.sh rollback-go --prev <舊 Go binary> --old-hash <sha256 前 16 碼> [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct]
+  daemon-engine.sh rollback-go --prev <舊 Go binary> --old-hash <sha256 前 16 碼> --old-checkout <舊 commit 的 checkout> [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct]
 EOF
 }
 
@@ -46,6 +46,7 @@ shift
 TARGET_SET=""
 PREV_BIN=""
 OLD_HASH=""
+OLD_CHECKOUT=""
 if [ "${CMD}" = "use" ]; then
     [ "$#" -gt 0 ] || { usage; exit 2; }
     TARGET_SET="$1"
@@ -63,6 +64,7 @@ while [ "$#" -gt 0 ]; do
         --force) FORCE=1; shift ;;
         --prev) require_value "$@"; PREV_BIN="$2"; shift 2 ;;
         --old-hash) require_value "$@"; OLD_HASH="$2"; shift 2 ;;
+        --old-checkout) require_value "$@"; OLD_CHECKOUT="$2"; shift 2 ;;
         -h | --help) usage; exit 0 ;;
         *) echo "daemon-engine: unknown argument: $1" >&2; usage; exit 2 ;;
     esac
@@ -280,11 +282,12 @@ case "${CMD}" in
         exit 1
         ;;
     rollback-go)
-        [ -n "${PREV_BIN}" ] && [ -n "${OLD_HASH}" ] || {
-            echo "daemon-engine: rollback-go 需要 --prev 與 --old-hash" >&2
+        [ -n "${PREV_BIN}" ] && [ -n "${OLD_HASH}" ] && [ -n "${OLD_CHECKOUT}" ] || {
+            echo "daemon-engine: rollback-go 需要 --prev、--old-hash 與 --old-checkout" >&2
             exit 2
         }
         DEST="${AM_GO_BIN:-${REPO}/target/release/agents-managerd-go}"
+        DB_FILE="${DAEMON_DB:-${DATA_DIR}/agents-manager.sqlite3}"
         [ -f "${PREV_BIN}" ] && [ -x "${PREV_BIN}" ] && [ ! -L "${PREV_BIN}" ] || {
             echo "daemon-engine: 找不到可執行的舊 Go binary：${PREV_BIN}" >&2
             exit 1
@@ -301,44 +304,110 @@ case "${CMD}" in
             echo "daemon-engine: ${PREV_BIN} 的 sha256 不是 ${OLD_HASH}；沒有停任何 daemon、沒有動 binary" >&2
             exit 1
         }
+        OLD_FULL="$(git -C "${OLD_CHECKOUT}" rev-parse HEAD 2>/dev/null || true)"
+        case "${OLD_FULL}" in
+            ''|*[!0-9a-f]*)
+                echo "daemon-engine: 讀不到 --old-checkout 的 HEAD（${OLD_CHECKOUT}）；沒有停任何 daemon" >&2
+                exit 1 ;;
+        esac
+        PREV_VERSION="$("${PREV_BIN}" --version 2>/dev/null | head -n 1 || true)"
+        [ "$(awk '{print $3}' <<<"${PREV_VERSION}")" = "${OLD_FULL}" ] || {
+            echo "daemon-engine: ${PREV_BIN} 的 --version 不是 ${OLD_FULL}；沒有停任何 daemon、沒有動 binary" >&2
+            exit 1
+        }
+        OLD_UV="$("${PYTHON_BIN}" - "${OLD_CHECKOUT}/godaemon/internal/schemaguard/pinned_gen.go" <<'PY' 2>/dev/null || true
+import re, sys
+m = re.search(r"PinnedVersion\s+int64\s*=\s*(\d+)", open(sys.argv[1]).read())
+print(m.group(1) if m else "")
+PY
+)"
+        DB_UV="$("${SQLITE_BIN}" -readonly "${DB_FILE}" "pragma user_version" 2>/dev/null || true)"
+        case "${OLD_UV}" in
+            ''|*[!0-9]*)
+                echo "daemon-engine: 讀不到舊 build 的 schema 版本（pinned_gen.go）；沒有停任何 daemon" >&2
+                exit 1 ;;
+        esac
+        case "${DB_UV}" in
+            ''|*[!0-9]*)
+                echo "daemon-engine: 讀不到 DB 的 user_version（${DB_FILE}）；沒有停任何 daemon" >&2
+                exit 1 ;;
+        esac
+        if [ "${DB_UV}" -gt "${OLD_UV}" ]; then
+            echo "daemon-engine: DB schema ${DB_UV} 比舊 build 支援的 ${OLD_UV} 還新，拒絕退回；沒有停任何 daemon" >&2
+            exit 1
+        fi
+        LEASE_SAFE="$("${AGM_BIN:-agm}" lease safety --owner "${OWNER:-rollback-go}" 2>/dev/null | "${PYTHON_BIN}" -c 'import json, sys
+try:
+    print(json.load(sys.stdin).get("safe") is True)
+except Exception:
+    print(False)' || true)"
+        [ "${LEASE_SAFE}" = True ] || {
+            echo "daemon-engine: restart lease 不安全（換版或部署持有 lease，或有 bot 在跑）；沒有停任何 daemon" >&2
+            exit 1
+        }
+        RESTORE="${DEST}.restore.$$"
+        if ! cp -p "${PREV_BIN}" "${RESTORE}" || [ "$(shasum -a 256 "${RESTORE}" | cut -c1-16)" != "${OLD_HASH}" ]; then
+            rm -f "${RESTORE}"
+            echo "daemon-engine: 複製舊 binary 失敗或 hash 不符；沒有停任何 daemon、沒有動 binary" >&2
+            exit 1
+        fi
         PIDS="$(daemon_pids)"
         for p in ${PIDS}; do
             verify_pid "${p}" || {
+                rm -f "${RESTORE}"
                 echo "daemon-engine: 守門拒絕 pid ${p}；沒有停任何 daemon、沒有動 binary" >&2
                 exit 1
             }
         done
         for p in ${PIDS}; do
             stop_pid "${p}" || {
+                rm -f "${RESTORE}"
                 echo "daemon-engine: 無法停止既有 daemon pid ${p}；binary 沒有動" >&2
                 exit 1
             }
         done
+        restart_go_build() {
+            local i=0
+            start_engine go "$1"
+            while [ "${i}" -lt "${WAIT_SECS}" ]; do
+                if bash "${HEALTH_SH}" --port "${PORT}" --data-dir "${DATA_DIR}" --engine go >/dev/null 2>&1; then
+                    return 0
+                fi
+                sleep 1
+                i=$((i + 1))
+            done
+            return 1
+        }
         UNDONE="${DEST}.undone-$(date +%Y%m%d-%H%M%S)-$$"
-        mv -f "${DEST}" "${UNDONE}" || {
-            echo "daemon-engine: 無法把目前的 binary 移到 ${UNDONE}" >&2
-            exit 1
-        }
-        if ! cp -p "${PREV_BIN}" "${DEST}.restore.$$" || [ "$(shasum -a 256 "${DEST}.restore.$$" | cut -c1-16)" != "${OLD_HASH}" ] || ! mv -f "${DEST}.restore.$$" "${DEST}"; then
-            rm -f "${DEST}.restore.$$"
-            echo "daemon-engine: 舊 binary 放回 ${DEST} 失敗；目前的 binary 在 ${UNDONE}，要人工處理" >&2
-            exit 1
-        fi
-        write_selector go || {
-            echo "daemon-engine: 寫選擇檔失敗（binary 已是舊版，daemon 未啟動）" >&2
-            exit 1
-        }
-        start_engine go "${DEST}"
-        i=0
-        while [ "${i}" -lt "${WAIT_SECS}" ]; do
-            if bash "${HEALTH_SH}" --port "${PORT}" --data-dir "${DATA_DIR}" --engine go >/dev/null 2>&1; then
-                printf 'rolled_back=go port=%s pids=%s undone=%s\n' "${PORT}" "$(daemon_pids | tr '\n' ',' | sed 's/,$//')" "${UNDONE}"
-                exit 0
+        recover_undone() {
+            local why="$1"
+            rm -f "${RESTORE}"
+            if [ -e "${UNDONE}" ]; then
+                rm -f "${DEST}"
+                mv -f "${UNDONE}" "${DEST}" || {
+                    echo "daemon-engine: ${why}；無法把 ${UNDONE} 放回 ${DEST}，要人工處理" >&2
+                    exit 1
+                }
             fi
-            sleep 1
-            i=$((i + 1))
-        done
-        echo "daemon-engine: 舊 Go 啟動後 ${WAIT_SECS} 秒內未通過健康檢查" >&2
+            if restart_go_build "${DEST}"; then
+                echo "daemon-engine: ${why}；已把目前的 binary 放回並重啟" >&2
+            else
+                echo "daemon-engine: ${why}；已把目前的 binary 放回，但重啟失敗，要人工處理" >&2
+            fi
+            exit 1
+        }
+        mv -f "${DEST}" "${UNDONE}" || recover_undone "第一次改名失敗"
+        mv -f "${RESTORE}" "${DEST}" || recover_undone "第二次改名失敗"
+        write_selector go || recover_undone "寫選擇檔失敗"
+        if restart_go_build "${DEST}"; then
+            printf 'rolled_back=go port=%s pids=%s undone=%s\n' "${PORT}" "$(daemon_pids | tr '\n' ',' | sed 's/,$//')" "${UNDONE}"
+            exit 0
+        fi
+        NEW_FULL="$("${UNDONE}" --version 2>/dev/null | head -n 1 | awk '{print $3}' || true)"
+        echo "daemon-engine: 舊 Go（${OLD_FULL}）啟動後未通過健康檢查；保留現況，不再自動退回。" >&2
+        echo "要改回新版（${NEW_FULL:-未知}），請在確認後執行（走 daemon-swap.sh 的完整守門）：" >&2
+        printf '  SWAP_NEWBIN=%q AM_GO_BIN=%q AGM_REPO=%q AM_DATA=%q AM_PORT_SWAP=%q AM_GO_LIVE_ARGS=%q \\\n    bash %q --engine go --sha %q --old %q --old-hash %q --owner <owner> --approval <approval> --checkout <新版 checkout>\n' \
+            "${UNDONE}" "${DEST}" "${REPO}" "${DATA_DIR}" "${PORT}" "${AM_GO_LIVE_ARGS:-}" "${SELF_DIR}/daemon-swap.sh" "${NEW_FULL}" "${OLD_FULL}" "${OLD_HASH}" >&2
         exit 1
         ;;
     *)

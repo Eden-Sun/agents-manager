@@ -130,12 +130,21 @@ bash "$B/daemon-health.sh" --engine rust --port 7788 --data-dir "$D"
 
 ## Go to Go update
 
-Use the same production shell as above. Set `SHA` to the approved full target commit, `OLD` to the full commit the running Go build was made from, `CAND` to the candidate binary already verified in section 2 (`sha256sum -c` and `--version` must show `SHA`), `C` to a clean checkout at `SHA`, and `OWNER` and `APPROVAL` as before. The restart window, lease and self-test checks in `daemon-swap.sh` apply unchanged. Keep `com.agm.daemon-update.timer` disabled.
+Replace every angle-bracket placeholder before running anything. None of them is a production value; the commit ids are whatever has been approved at the time.
+
+- `<approved-target-sha>`: full 40-character commit to install.
+- `<running-old-sha>`: full commit the running Go build was made from.
+- `<candidate-path>`: the candidate binary on this host, already verified in section 2 (`--version` must show `<approved-target-sha>`).
+- `<checkout-at-target>`: a clean checkout at `<approved-target-sha>`.
+- `<owner>` and `<approval-id>`: as for the Rust cutover.
+
+Keep `com.agm.daemon-update.timer` disabled. The restart window, lease and self-test checks in `daemon-swap.sh` apply unchanged.
 
 ```bash
 set -euo pipefail
 umask 077
-: "${SHA:?}" "${OLD:?}" "${CAND:?}" "${C:?}" "${OWNER:?}" "${APPROVAL:?}"
+export SHA='<approved-target-sha>' OLD='<running-old-sha>' CAND='<candidate-path>' C='<checkout-at-target>'
+export OWNER='<owner>' APPROVAL='<approval-id>'
 R="$HOME/project/agents-manager"
 D="$HOME/.config/agents-manager"
 B="$D/supervisor/AGM/bin"
@@ -152,12 +161,24 @@ cmp "$CAND" "$R/target/release/agents-managerd-go"
 bash "$B/daemon-health.sh" --engine go --port 7788 --data-dir "$D" --require-sha "$SHA"
 ```
 
-`daemon-swap.sh` keeps the replaced build as `target/release/agents-managerd-go.prev-<OLD>-<time>-<random>` and writes the rollback copy `…agents-managerd-go.bak-<OLD>` before it overwrites the binary. A failed health check restores the old build automatically; the selector stays `go`.
+`daemon-swap.sh` moves the replaced build to `target/release/agents-managerd-go.prev-<OLD>-<time>-<random>` and writes `…agents-managerd-go.bak-<OLD>` before it overwrites the binary. A failed health check restores the old build automatically, and the selector stays `go`.
 
-Manual way back to the previous Go build (only while Go still owns the instance). `daemon-swap.sh` refuses a downgrade by design, so use `rollback-go`. It checks the file hash before it stops anything and leaves the new build as `…agents-managerd-go.undone-*`.
+### Manual way back to the previous Go build
+
+Only while Go still owns the instance. `daemon-swap.sh` refuses a downgrade by design, so use `rollback-go`. It does all of its checks before it stops anything:
+
+1. The `--prev` file must match `--old-hash`, and its `--version` must show the commit of `--old-checkout`.
+2. The old build's schema (`pinned_gen.go` in `--old-checkout`) must be at least the database's `user_version` (read-only). A newer database is refused.
+3. `agm lease safety` must report safe. A running swap or deploy holding the restart lease is refused.
+4. The old binary is copied to `…agents-managerd-go.restore.<pid>` and its hash is checked.
+
+Only then does it stop the daemon. The current build is renamed to `…agents-managerd-go.undone-*` and the copy is renamed into place. If either rename or the selector write fails, the current build is put back and restarted. If the old build fails its health check, it is left running and the command that goes forward again is printed.
+
+Use a clean checkout of the old commit for `<checkout-at-running-old>` (for example `git worktree add --detach <dir> "$OLD"`). Scripts come from the installed bin of the branch that contains `rollback-go`.
 
 ```bash
 set -euo pipefail
+export OLD_CHECKOUT='<checkout-at-running-old>'
 R="$HOME/project/agents-manager"
 D="$HOME/.config/agents-manager"
 B="$D/supervisor/AGM/bin"
@@ -166,6 +187,6 @@ PREV=$(ls "$R/target/release/agents-managerd-go".prev-"$OLD"-* | head -1)
 bash "$B/daemon-engine.sh" status --repo "$R" --data-dir "$D" --port 7788
 AM_GO_LIVE_ARGS="--live --port 7788 --data-dir $D" bash "$B/daemon-engine.sh" rollback-go \
   --repo "$R" --data-dir "$D" --port 7788 --log "$D/daemon.log" --wait 60 \
-  --prev "$PREV" --old-hash "$OLD_HASH"
+  --prev "$PREV" --old-hash "$OLD_HASH" --old-checkout "$OLD_CHECKOUT"
 bash "$B/daemon-health.sh" --engine go --port 7788 --data-dir "$D" --require-sha "$OLD"
 ```
