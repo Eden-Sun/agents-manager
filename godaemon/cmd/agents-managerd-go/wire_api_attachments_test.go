@@ -102,7 +102,7 @@ func attachmentTestRequest(t *testing.T, c *core) func(string, string, string) *
 	t.Setenv(deps.P2GroupsEnv, "core,misc")
 	const token = "attachment-test"
 	deps.Configure(deps.Deps{
-		DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(token), Standalone: true,
+		DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(token), Standalone: true,
 		Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Errorf("unexpected upstream call: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusBadGateway)
@@ -182,7 +182,7 @@ func TestLiveAttachmentWiringUploadsReadsAndSweepsLocalAndRemote(t *testing.T) {
 				t.Fatalf("local copy %q, remote calls %v", copy, exec.fences)
 			}
 		} else {
-			want := filepath.Join(c.opts.dataDir, "attachments", host, filepath.Base(agent))
+			want := filepath.Join(c.shadowRoot, "attachments", host, filepath.Base(agent))
 			if copy != want || len(exec.fences) != 1 {
 				t.Fatalf("remote copy %q, calls %v", copy, exec.fences)
 			}

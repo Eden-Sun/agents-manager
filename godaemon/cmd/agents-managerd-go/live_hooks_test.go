@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
@@ -24,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
 type liveHookLog struct {
@@ -56,20 +58,22 @@ func (l *liveHookLog) unwired() []string {
 
 func liveHooksCore(t *testing.T) (*core, *modeTestSideEffects) {
 	t.Helper()
-	opts := shadowOptions(t)
-	shareRoot := filepath.Join(opts.dataDir, "share-fixture")
+	dir, _ := testdb.Fresh(t, "")
+	shareRoot := filepath.Join(dir, "share-fixture")
 	if err := os.MkdirAll(shareRoot, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(opts.dataDir, "config.toml"), []byte(fmt.Sprintf("[share]\nfolders_root = %q\n", shareRoot)), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(fmt.Sprintf("[share]\nfolders_root = %q\n", shareRoot)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	opts.mode = ports.ModeLive
-	c, err := newShadowCore(opts)
+	conn, store, release, err := db.OpenLiveCore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(c.closeShadowResources)
+	opts := options{live: true, dataDir: dir, configDir: dir, mode: ports.ModeLive, serveAPI: true, port: 45678, exe: "/fake/daemon", state: appstate.New("")}
+	c := assembleCore(opts, "fakeinstance", conn, store)
+	c.closeLive = release
+	t.Cleanup(c.closeResources)
 	t.Cleanup(releaseRouteRuntimes)
 	c.rt = newRuntimeSet(c)
 	out := &modeTestSideEffects{}
@@ -85,7 +89,7 @@ func liveHooksCore(t *testing.T) (*core, *modeTestSideEffects) {
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.validate(); err == nil || err.Error() != "接線不完整：\n  live mode must not use shadow DB" {
+	if err := c.validate(); err != nil {
 		t.Fatalf("live wiring validation: %v", err)
 	}
 	c.state.Stop()
@@ -414,7 +418,7 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 	check("preview connection", err)
 	_, _, err = (previewTunnels{c: c}).Open(ctx, "fake-host", 12345)
 	check("preview tunnel", err)
-	directDir := filepath.Join(c.shadowRoot, "bots", "fake-direct")
+	directDir := filepath.Join(c.dataRoot(), "bots", "fake-direct")
 	if err := os.MkdirAll(directDir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +426,7 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.share.prepare.Local.MarkShareKeep("fakekeep")
-	keep := filepath.Join(c.shadowRoot, "outbox", "fakekeep", outbox.ShareKeepMark)
+	keep := filepath.Join(c.dataRoot(), "outbox", "fakekeep", outbox.ShareKeepMark)
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("share keep: %v", err)
 	}
@@ -446,7 +450,7 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("direct local share prompt: %v", err)
 	}
-	if want := filepath.Join(c.shadowRoot, "bots", "fake-direct", admin.PromptFile); installed != want {
+	if want := filepath.Join(c.dataRoot(), "bots", "fake-direct", admin.PromptFile); installed != want {
 		t.Fatalf("prompt path %q, want %q", installed, want)
 	}
 	content, err := os.ReadFile(installed)
@@ -472,7 +476,7 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local share prompt: %v", err)
 	}
-	if want := filepath.Join(c.shadowRoot, "bots", "fake-bot", admin.PromptFile); path != want {
+	if want := filepath.Join(c.dataRoot(), "bots", "fake-bot", admin.PromptFile); path != want {
 		t.Fatalf("prompt path %q, want %q", path, want)
 	}
 	info, err := os.Stat(path)
@@ -511,7 +515,7 @@ func TestShadowHostHooksDoNotReachExternalPorts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("shadow prompt: %v", err)
 	}
-	if want := filepath.Join(c.shadowRoot, "bots", "fake-shadow", admin.PromptFile); path != want {
+	if want := filepath.Join(c.dataRoot(), "bots", "fake-shadow", admin.PromptFile); path != want {
 		t.Fatalf("shadow prompt path %q", path)
 	}
 	if _, err := c.share.prepare.Local.InstallPrompt("../fake-escape", []byte("fake")); err == nil {
@@ -521,7 +525,7 @@ func TestShadowHostHooksDoNotReachExternalPorts(t *testing.T) {
 		t.Fatalf("shadow hooks attempted %d external operations", got)
 	}
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(c.shadowRoot, "bots", "fake-link")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(c.dataRoot(), "bots", "fake-link")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.share.prepare.Local.InstallPrompt("fake-link", []byte("fake")); err == nil {
