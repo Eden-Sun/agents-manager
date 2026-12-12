@@ -2,10 +2,21 @@ package core
 
 import (
 	"context"
+	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
+
+type QueuedSender interface {
+	SendQueuedNow(ctx context.Context, bot ports.BotID, expectRun *ports.RunID) error
+}
+
+func init() {
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/send-queued-now", Group, deps.UserOnly, ready(sendQueuedNow))
+}
 
 type queuedSendNow interface {
 	SendQueuedNow(ctx context.Context, panes queue.QueuedPane, bot ports.BotID, expectRun *ports.RunID) error
@@ -20,4 +31,17 @@ type QueuedNow struct {
 
 func (q QueuedNow) SendQueuedNow(ctx context.Context, bot ports.BotID, expectRun *ports.RunID) error {
 	return q.Queue.SendQueuedNow(ctx, q.Panes, bot, expectRun)
+}
+
+func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
+	var expect *string
+	if !optionalBody(r, map[string]axumjson.Field{"expect_run_id": {Dst: &expect}}) {
+		rejectJSON(w, r)
+		return
+	}
+	if err := rt.Queued.SendQueuedNow(r.Context(), r.PathValue("id"), expect); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sent": true})
 }

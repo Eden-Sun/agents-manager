@@ -1,11 +1,23 @@
 package core
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
+
+type Withdrawer interface {
+	WithdrawTurn(ctx context.Context, turn ports.TurnID) (start.WithdrawnPrompt, error)
+	WithdrawTurnBySender(ctx context.Context, turn ports.TurnID, sender string) error
+}
+
+type Abandoner interface {
+	AbandonTurn(ctx context.Context, turn ports.TurnID) error
+}
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/turns/{id}/withdraw", Group, deps.UserAndBot, ready(withdrawTurn))
