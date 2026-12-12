@@ -310,7 +310,6 @@ POST	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/hosts/{name}/herdr-update	P3-5b #2481	
 GET	/api/supervisor/cli	P3-4m #2492	
 POST	/api/supervisor/cli	P3-4m #2492	
 PUT	/api/supervisor/cli	P3-4m #2492	
