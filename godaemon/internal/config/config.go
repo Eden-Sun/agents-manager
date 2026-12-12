@@ -29,6 +29,7 @@ type Config struct {
 	ReleaseTriage ReleaseTriageCfg `toml:"release_triage"`
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
+	MuseAPI       MuseAPICfg       `toml:"muse_api"`
 	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
