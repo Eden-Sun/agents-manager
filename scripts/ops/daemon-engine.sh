@@ -28,6 +28,7 @@ usage:
   daemon-engine.sh status [--repo <dir>] [--data-dir <dir>] [--port <port>]
   daemon-engine.sh use <rust|go> [--data-dir <dir>]
   daemon-engine.sh rollback-rust [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct] [--force]
+  daemon-engine.sh rollback-go --prev <舊 Go binary> --old-hash <sha256 前 16 碼> [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct]
 EOF
 }
 
@@ -43,6 +44,8 @@ CMD="$1"
 shift
 
 TARGET_SET=""
+PREV_BIN=""
+OLD_HASH=""
 if [ "${CMD}" = "use" ]; then
     [ "$#" -gt 0 ] || { usage; exit 2; }
     TARGET_SET="$1"
@@ -58,6 +61,8 @@ while [ "$#" -gt 0 ]; do
         --wait) require_value "$@"; WAIT_SECS="$2"; shift 2 ;;
         --direct) DIRECT=1; shift ;;
         --force) FORCE=1; shift ;;
+        --prev) require_value "$@"; PREV_BIN="$2"; shift 2 ;;
+        --old-hash) require_value "$@"; OLD_HASH="$2"; shift 2 ;;
         -h | --help) usage; exit 0 ;;
         *) echo "daemon-engine: unknown argument: $1" >&2; usage; exit 2 ;;
     esac
@@ -194,8 +199,14 @@ PY
 }
 
 start_rust() {
-    local start_args=("--engine" "rust" "--data-dir" "${DATA_DIR}")
-    [ -n "${AM_RUST_BIN:-}" ] && start_args+=("--bin" "${AM_RUST_BIN}")
+    start_engine rust "${AM_RUST_BIN:-}"
+}
+
+start_engine() {
+    local eng="$1" bin="$2"
+    local start_args=("--engine" "${eng}" "--data-dir" "${DATA_DIR}")
+    [ -n "${bin}" ] && start_args+=("--bin" "${bin}")
+    [ "${eng}" = go ] && [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_args+=("--live-args" "${AM_GO_LIVE_ARGS}")
     if [ "${DIRECT}" = 1 ]; then
         AM_DATA_DIR="${DATA_DIR}" "${PYTHON_BIN}" "${START_PY}" "${start_args[@]}" "${REPO}" "${DLOG}"
         return $?
@@ -266,6 +277,68 @@ case "${CMD}" in
             i=$((i + 1))
         done
         echo "daemon-engine: Rust 啟動後 ${WAIT_SECS} 秒內未通過健康檢查" >&2
+        exit 1
+        ;;
+    rollback-go)
+        [ -n "${PREV_BIN}" ] && [ -n "${OLD_HASH}" ] || {
+            echo "daemon-engine: rollback-go 需要 --prev 與 --old-hash" >&2
+            exit 2
+        }
+        DEST="${AM_GO_BIN:-${REPO}/target/release/agents-managerd-go}"
+        [ -f "${PREV_BIN}" ] && [ -x "${PREV_BIN}" ] && [ ! -L "${PREV_BIN}" ] || {
+            echo "daemon-engine: 找不到可執行的舊 Go binary：${PREV_BIN}" >&2
+            exit 1
+        }
+        [ -f "${DEST}" ] && [ ! -L "${DEST}" ] || {
+            echo "daemon-engine: 找不到目前的 Go binary：${DEST}" >&2
+            exit 1
+        }
+        [ "${PREV_BIN}" -ef "${DEST}" ] && {
+            echo "daemon-engine: --prev 就是目前的 binary，沒有可退回的舊版" >&2
+            exit 2
+        }
+        [ "$(shasum -a 256 "${PREV_BIN}" | cut -c1-16)" = "${OLD_HASH}" ] || {
+            echo "daemon-engine: ${PREV_BIN} 的 sha256 不是 ${OLD_HASH}；沒有停任何 daemon、沒有動 binary" >&2
+            exit 1
+        }
+        PIDS="$(daemon_pids)"
+        for p in ${PIDS}; do
+            verify_pid "${p}" || {
+                echo "daemon-engine: 守門拒絕 pid ${p}；沒有停任何 daemon、沒有動 binary" >&2
+                exit 1
+            }
+        done
+        for p in ${PIDS}; do
+            stop_pid "${p}" || {
+                echo "daemon-engine: 無法停止既有 daemon pid ${p}；binary 沒有動" >&2
+                exit 1
+            }
+        done
+        UNDONE="${DEST}.undone-$(date +%Y%m%d-%H%M%S)-$$"
+        mv -f "${DEST}" "${UNDONE}" || {
+            echo "daemon-engine: 無法把目前的 binary 移到 ${UNDONE}" >&2
+            exit 1
+        }
+        if ! cp -p "${PREV_BIN}" "${DEST}.restore.$$" || [ "$(shasum -a 256 "${DEST}.restore.$$" | cut -c1-16)" != "${OLD_HASH}" ] || ! mv -f "${DEST}.restore.$$" "${DEST}"; then
+            rm -f "${DEST}.restore.$$"
+            echo "daemon-engine: 舊 binary 放回 ${DEST} 失敗；目前的 binary 在 ${UNDONE}，要人工處理" >&2
+            exit 1
+        fi
+        write_selector go || {
+            echo "daemon-engine: 寫選擇檔失敗（binary 已是舊版，daemon 未啟動）" >&2
+            exit 1
+        }
+        start_engine go "${DEST}"
+        i=0
+        while [ "${i}" -lt "${WAIT_SECS}" ]; do
+            if bash "${HEALTH_SH}" --port "${PORT}" --data-dir "${DATA_DIR}" --engine go >/dev/null 2>&1; then
+                printf 'rolled_back=go port=%s pids=%s undone=%s\n' "${PORT}" "$(daemon_pids | tr '\n' ',' | sed 's/,$//')" "${UNDONE}"
+                exit 0
+            fi
+            sleep 1
+            i=$((i + 1))
+        done
+        echo "daemon-engine: 舊 Go 啟動後 ${WAIT_SECS} 秒內未通過健康檢查" >&2
         exit 1
         ;;
     *)
