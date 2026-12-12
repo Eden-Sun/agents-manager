@@ -36,6 +36,7 @@ type Deps struct {
 	Store       *db.CoreStore
 	Hosts       Hosts
 	Exec        ports.HostExecPort
+	Tasks       ports.BgTasks
 	LiveSession func(ctx context.Context, run db.Run, pane string) (session string, bound, reachable bool)
 	IdentityEnv func(ctx context.Context, host, name string) (map[string]string, bool)
 	LaunchRev   func(bot db.Bot) string

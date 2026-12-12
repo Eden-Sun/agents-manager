@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -111,15 +112,15 @@ func TestASlowOrFailingRemoteReadIsNone(t *testing.T) {
 		<-ctx.Done()
 		return "", false, ctx.Err()
 	}
-	if s, ok := Bounded(context.Background(), 20*time.Millisecond, block); ok || s != "" {
+	if s, ok := Bounded(context.Background(), appstate.NewBackground(), 20*time.Millisecond, block); ok || s != "" {
 		t.Fatal("timeout")
 	}
-	if s, ok := Bounded(context.Background(), RemoteReadTimeout, func(context.Context) (string, bool, error) {
+	if s, ok := Bounded(context.Background(), appstate.NewBackground(), RemoteReadTimeout, func(context.Context) (string, bool, error) {
 		return "", false, errors.New("ssh: connection reset")
 	}); ok || s != "" {
 		t.Fatal("error")
 	}
-	if s, ok := Bounded(context.Background(), RemoteReadTimeout, func(context.Context) (string, bool, error) { return "x", true, nil }); !ok || s != "x" {
+	if s, ok := Bounded(context.Background(), appstate.NewBackground(), RemoteReadTimeout, func(context.Context) (string, bool, error) { return "x", true, nil }); !ok || s != "x" {
 		t.Fatal(s)
 	}
 }
@@ -162,39 +163,39 @@ func TestQuestionPendingComparesTheUnansweredToolUseID(t *testing.T) {
 	run := db.Run{ID: "r", TranscriptPath: &path}
 	log := ask("t1", "q")
 	local := &fakeHost{host: "local", allowed: true, local: map[string]string{path: log}}
-	if !QuestionPending(ctx, local, db.Bot{ID: "b"}, run, "t1") || local.localMax != TailBytes {
+	if !QuestionPending(ctx, appstate.NewBackground(), local, db.Bot{ID: "b"}, run, "t1") || local.localMax != TailBytes {
 		t.Fatal("the local transcript tail carries the pending question")
 	}
-	if QuestionPending(ctx, local, db.Bot{ID: "b"}, run, "t2") {
+	if QuestionPending(ctx, appstate.NewBackground(), local, db.Bot{ID: "b"}, run, "t2") {
 		t.Fatal("another tool use id is not pending")
 	}
 	local.allowed = false
-	if QuestionPending(ctx, local, db.Bot{ID: "b"}, run, "t1") {
+	if QuestionPending(ctx, appstate.NewBackground(), local, db.Bot{ID: "b"}, run, "t1") {
 		t.Fatal("a transcript outside the allowed roots is not read")
 	}
 	local.allowed = true
-	if QuestionPending(ctx, local, db.Bot{ID: "b"}, db.Run{ID: "r"}, "t1") {
+	if QuestionPending(ctx, appstate.NewBackground(), local, db.Bot{ID: "b"}, db.Run{ID: "r"}, "t1") {
 		t.Fatal("no transcript path, no question")
 	}
 	for _, host := range []string{"local", "mac_builder"} {
 		unknown := &fakeHost{host: host, hostErr: errors.New("db"), allowed: true, local: map[string]string{path: log}, remote: log, remoteOK: true}
-		if QuestionPending(ctx, unknown, db.Bot{ID: "b"}, run, "t1") || unknown.remoteCall != 0 || unknown.localMax != 0 {
+		if QuestionPending(ctx, appstate.NewBackground(), unknown, db.Bot{ID: "b"}, run, "t1") || unknown.remoteCall != 0 || unknown.localMax != 0 {
 			t.Fatalf("a bot whose host cannot be looked up is not pending and nothing is read: %s", host)
 		}
 	}
 	remote := &fakeHost{host: "mac_builder", remote: log, remoteOK: true}
-	if !QuestionPending(ctx, remote, db.Bot{ID: "b"}, run, "t1") || remote.remoteMax != TailBytes {
+	if !QuestionPending(ctx, appstate.NewBackground(), remote, db.Bot{ID: "b"}, run, "t1") || remote.remoteMax != TailBytes {
 		t.Fatal("a remote run reads the pending tail")
 	}
 	if remote.deadline <= 4*time.Second || remote.deadline > 5*time.Second {
 		t.Fatalf("the remote read is bounded by REMOTE_READ_TIMEOUT so a request never hangs on ssh: %v", remote.deadline)
 	}
 	remote.remoteErr = errors.New("ssh")
-	if QuestionPending(ctx, remote, db.Bot{ID: "b"}, run, "t1") {
+	if QuestionPending(ctx, appstate.NewBackground(), remote, db.Bot{ID: "b"}, run, "t1") {
 		t.Fatal("a failing remote read is not pending")
 	}
 	answered := &fakeHost{host: "local", allowed: true, local: map[string]string{path: log + "\n" + answer("t1")}}
-	if QuestionPending(ctx, answered, db.Bot{ID: "b"}, run, "t1") {
+	if QuestionPending(ctx, appstate.NewBackground(), answered, db.Bot{ID: "b"}, run, "t1") {
 		t.Fatal("an answered question is not pending")
 	}
 }

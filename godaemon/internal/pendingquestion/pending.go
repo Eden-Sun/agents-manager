@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -104,7 +105,7 @@ type Host interface {
 	RemotePendingTail(ctx context.Context, bot db.Bot, run db.Run, host string, max int64) (string, bool, error)
 }
 
-func QuestionPending(ctx context.Context, h Host, bot db.Bot, run db.Run, tool string) bool {
+func QuestionPending(ctx context.Context, tasks ports.BgTasks, h Host, bot db.Bot, run db.Run, tool string) bool {
 	host, err := h.BotHost(ctx, bot.ID)
 	if err != nil {
 		return false
@@ -121,7 +122,7 @@ func QuestionPending(ctx context.Context, h Host, bot db.Bot, run db.Run, tool s
 		}
 		log, ok = h.ReadLocalTail(ctx, path, TailBytes)
 	} else {
-		log, ok = Bounded(ctx, RemoteReadTimeout, func(ctx context.Context) (string, bool, error) {
+		log, ok = Bounded(ctx, tasks, RemoteReadTimeout, func(ctx context.Context) (string, bool, error) {
 			return h.RemotePendingTail(ctx, bot, run, host, TailBytes)
 		})
 	}
@@ -132,7 +133,7 @@ func QuestionPending(ctx context.Context, h Host, bot db.Bot, run db.Run, tool s
 	return found && id == tool
 }
 
-func Bounded(ctx context.Context, timeout time.Duration, read func(context.Context) (string, bool, error)) (string, bool) {
+func Bounded(ctx context.Context, tasks ports.BgTasks, timeout time.Duration, read func(context.Context) (string, bool, error)) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	type result struct {
@@ -141,10 +142,12 @@ func Bounded(ctx context.Context, timeout time.Duration, read func(context.Conte
 		err error
 	}
 	done := make(chan result, 1)
-	go func() {
+	tasks.Go(ctx, "pending-question remote read", func(context.Context) {
+		var res result
+		defer func() { done <- res }()
 		s, ok, err := read(ctx)
-		done <- result{s, ok, err}
-	}()
+		res = result{s, ok, err}
+	})
 	select {
 	case r := <-done:
 		if r.err != nil {

@@ -89,10 +89,12 @@ func (r *Reader) readThrough(ctx context.Context, s *pendingSlot, fetch func(con
 	}
 	s.set, s.at, s.value, s.ok = true, r.now(), nil, false
 	done := make(chan fetched, 1)
-	go func() {
+	r.d.Tasks.Go(ctx, "codex remote pending read", func(context.Context) {
+		var res fetched
+		defer func() { done <- res }()
 		value, ok := fetch(ctx)
-		done <- fetched{value, ok}
-	}()
+		res = fetched{value, ok}
+	})
 	var got fetched
 	select {
 	case got = <-done:

@@ -35,9 +35,9 @@ func wireAPIPending(c *core) error {
 		local: pendingLocal{c: c, roots: roots},
 		remote: pendingquestion.NewRemote(observewire.NewPendingTailDeps(observewire.TranscriptDeps{
 			Clients: c.pendingClients(), Roots: roots, Homes: c.hosts.auth, Exec: c.rt.HostExec,
-		})),
+		}), c.rt.BgTasks),
 		rollouts: remoterollout.New(remoterollout.Deps{
-			Store: c.store, Hosts: rolloutHosts{c}, Exec: c.rt.HostExec, LiveSession: live.session,
+			Store: c.store, Hosts: rolloutHosts{c}, Exec: c.rt.HostExec, Tasks: c.rt.BgTasks, LiveSession: live.session,
 			IdentityEnv: func(ctx context.Context, host, name string) (map[string]string, bool) {
 				id := pendingIdentities{c}.ForHost(ctx, host, name)
 				if id == nil {
@@ -239,5 +239,5 @@ func (d askDeps) KeyReady(ctx context.Context) bool {
 }
 
 func (d askDeps) QuestionPending(ctx context.Context, bot db.Bot, run db.Run, tool string) bool {
-	return pendingquestion.QuestionPending(ctx, d.host, bot, run, tool)
+	return pendingquestion.QuestionPending(ctx, d.c.rt.BgTasks, d.host, bot, run, tool)
 }

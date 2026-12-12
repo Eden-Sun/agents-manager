@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -99,7 +100,7 @@ func newPQRig(t *testing.T, recorded *string, live string, reply func() (string,
 	e.auth.SetExec(shell)
 	deps := NewPendingTailDeps(TranscriptDeps{Clients: e.clients, Roots: e.roots, Homes: e.auth, Exec: shell, Probe: e.probe, Sink: e.sink,
 		Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec, Child: e.unported, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.unported})
-	return &pqRig{env: e, shell: shell, rem: pendingquestion.NewRemote(deps)}
+	return &pqRig{env: e, shell: shell, rem: pendingquestion.NewRemote(deps, appstate.NewBackground())}
 }
 
 func (g *pqRig) tail() (string, bool, bool) {
@@ -261,7 +262,7 @@ func TestTheShadowHostExecPortNeverReachesTheRemote(t *testing.T) {
 	g.auth.SetExec(replay)
 	deps := NewPendingTailDeps(TranscriptDeps{Clients: g.clients, Roots: g.roots, Homes: g.auth, Exec: replay, Probe: g.probe, Sink: g.sink,
 		Messages: g.rec, Loss: g.rec, Queue: g.rec, Nudges: g.rec, Child: g.unported, CacheClock: cacheclock.New(noWindows{}, g.clock), Agy: g.unported})
-	if log, ok, _ := pendingquestion.NewRemote(deps).PendingTail(context.Background(), g.bot("bq"), g.run("rq"), "far"); ok || log != "" {
+	if log, ok, _ := pendingquestion.NewRemote(deps, appstate.NewBackground()).PendingTail(context.Background(), g.bot("bq"), g.run("rq"), "far"); ok || log != "" {
 		t.Fatalf("%q %v", log, ok)
 	}
 	if len(g.shell.scripts) != 0 {
