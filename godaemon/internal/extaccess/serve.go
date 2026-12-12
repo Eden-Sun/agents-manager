@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 )
 
 type trackedListener struct {
@@ -66,7 +67,8 @@ func serve(ctx context.Context, l net.Listener, h http.Handler, done chan struct
 	tl := &trackedListener{Listener: l, conns: map[net.Conn]struct{}{}}
 	stop := context.AfterFunc(ctx, tl.shut)
 	defer stop()
-	srv := &http.Server{Handler: h, BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := httpsrv.New(h)
+	srv.BaseContext = func(net.Listener) context.Context { return ctx }
 	if err := srv.Serve(tl); err != nil && !errors.Is(err, net.ErrClosed) && !errors.Is(err, http.ErrServerClosed) {
 		slog.Warn("external listener stopped", "error", err.Error())
 	}

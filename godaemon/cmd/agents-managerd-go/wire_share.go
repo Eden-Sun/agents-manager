@@ -16,6 +16,7 @@ import (
 	apishare "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
@@ -349,7 +350,7 @@ func (c *core) sharePortalListener(ctx context.Context) {
 		<-ctx.Done()
 		return
 	}
-	srv := &http.Server{Handler: c.share.portal.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := httpsrv.New(c.share.portal.Handler())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
@@ -148,11 +149,8 @@ func serve(ctx context.Context, args []string) error {
 		handler = shadowHandler(web, wired.state.Startup.IsReady)
 	}
 
-	srv := &http.Server{
-		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := httpsrv.New(handler)
+	srv.Addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		if wired != nil {
