@@ -38,10 +38,10 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 	handler := routes.Handler(http.NotFoundHandler())
 	for _, c := range []struct{ method, path, body, what string }{
 		{http.MethodGet, "/api/state", "", stateSourcesWhat(apiStateSources{c0})},
-		{http.MethodPost, "/api/bots/b1/stop", "{}", "Stopper"},
+		{http.MethodPost, "/api/bots/b1/stop", "{}", "lcRun.peers.Messages"},
 		{http.MethodPost, "/api/bots/b1/recheck-status", "", "Rechecker"},
-		{http.MethodPost, "/api/bots/b1/compact", "{}", "compact"},
-		{http.MethodPost, "/api/bots/b1/keep-warm/skip", `{"skip":true}`, "keep_warm"},
+		{http.MethodPost, "/api/turns/t1/abandon", "", "lcRun.peers.Messages"},
+		{http.MethodPost, "/api/bots/b1/keep-warm/skip", `{"skip":true}`, "events.project"},
 		{http.MethodPost, "/api/projects", `{"path":` + jsonString(t, t.TempDir()) + `}`, "projects"},
 		{http.MethodPost, "/api/projects", `{"path":"/srv/app","host":"m4p"}`, "projects"},
 	} {
