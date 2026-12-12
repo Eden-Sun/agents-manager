@@ -199,7 +199,6 @@ POST	/api/hosts/{name}/identities/{identity}/logout	P3-5b #2481
 POST	/api/hosts/{name}/agy/logout	P3-5b #2481	
 POST	/api/hosts/{name}/kinds/{kind}/logout	P3-5b #2481	
 POST	/api/hosts/{name}/kinds/{kind}/prelogin-update	P3-5b #2481	
-POST	/api/hosts/{name}/agy/install	P3-5b #2481	
 POST	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
