@@ -15,6 +15,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
+func l23KeepEnv() map[string]any {
+	return map[string]any{
+		"AM_BOT_ID": "keep-bot", "AM_HOOK_TOKEN": "keep-hook", "AM_RUN_ID": "keep-run",
+		"AM_PORT": "keep-port", "AM_INSTANCE": "keep-inst", "AM_OUTBOX": "keep-outbox",
+		"CLAUDE_CODE_CHILD_SESSION": "keep-child", "CLAUDECODE": "keep-code",
+		"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "keep-suggest",
+	}
+}
+
 type l23FakeHosts struct {
 	lookupOK bool
 	home     string
@@ -104,8 +113,19 @@ func TestL23CageEnvironmentLocalRejectsWhenHomeUnreadable(t *testing.T) {
 	r := build(t, e)
 	r.Setup.Hosts = l23FakeHosts{lookupOK: true, homeErr: errors.New("home unreadable")}
 	x := l23Extras(t, r, nil, nil)
-	env := map[string]any{"AM_HOOK_TOKEN": "tok", "SECRET": "x"}
-	before := map[string]any{"AM_HOOK_TOKEN": "tok", "SECRET": "x"}
+	keep := l23KeepEnv()
+	env := map[string]any{"SECRET": "x"}
+	for k, v := range keep {
+		env[k] = v
+	}
+	mirror := func(m map[string]any) map[string]any {
+		out := make(map[string]any, len(m))
+		for k, v := range m {
+			out[k] = v
+		}
+		return out
+	}
+	before := mirror(env)
 	if err := x.CageEnvironment(e.ctx, env, db.Bot{ID: "b"}, LocalHost); err == nil {
 		t.Fatal("an unreadable home must refuse to cage")
 	}
@@ -125,7 +145,11 @@ func TestL23CageEnvironmentLocalAppliesIdentityHome(t *testing.T) {
 	cc1 := "cc1"
 	ids := []tools.Identity{{Name: "cc1", Env: map[string]string{"HOME": "~/.claude-cc1", "CLAUDE_CONFIG_DIR": "~/.claude-cc1"}}}
 	x := l23Extras(t, r, nil, ids)
-	env := map[string]any{"AM_HOOK_TOKEN": "tok", "SECRET": "x"}
+	keep := l23KeepEnv()
+	env := map[string]any{"SECRET": "x"}
+	for k, v := range keep {
+		env[k] = v
+	}
 	if err := x.CageEnvironment(e.ctx, env, db.Bot{ID: "b", Identity: &cc1}, LocalHost); err != nil {
 		t.Fatal(err)
 	}
@@ -137,6 +161,11 @@ func TestL23CageEnvironmentLocalAppliesIdentityHome(t *testing.T) {
 	}
 	if env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] != "1" {
 		t.Fatalf("cage env incomplete: %v", env)
+	}
+	for k, v := range keep {
+		if env[k] != v {
+			t.Fatalf("keep var %s = %v, want original %v", k, env[k], v)
+		}
 	}
 }
 
@@ -163,8 +192,13 @@ func TestL23CageEnvironmentRemoteOrderAndSiteFailure(t *testing.T) {
 
 	down := l23Extras(t, r, l23Sites{err: errors.New("db down")}, nil)
 	env2 := map[string]any{"AM_HOOK_TOKEN": "tok"}
-	if err := down.CageEnvironment(e.ctx, env2, db.Bot{ID: "b"}, "rem-1"); err == nil {
+	err := down.CageEnvironment(e.ctx, env2, db.Bot{ID: "b"}, "rem-1")
+	if err == nil {
 		t.Fatal("an unreachable remote site must refuse to cage")
+	}
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Body["reason"] != "share_host_unreachable" {
+		t.Fatalf("err = %v, want reason share_host_unreachable", err)
 	}
 	if !reflect.DeepEqual(env2, map[string]any{"AM_HOOK_TOKEN": "tok"}) {
 		t.Fatalf("env must be untouched on refusal: %v", env2)
