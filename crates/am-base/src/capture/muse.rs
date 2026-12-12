@@ -198,21 +198,22 @@ pub fn visible_tail_matches(screen: &str, sent: &str) -> Option<bool> {
     if rows.is_empty() {
         return None;
     }
-    if rows.iter().map(|r| r.chars().filter(|c| !c.is_whitespace()).count()).sum::<usize>() < 4 {
+    let strip = |s: &str| -> String {
+        s.chars().filter(|c| !c.is_whitespace() && *c != '\u{fe0e}' && *c != '\u{fe0f}').collect()
+    };
+    let want = strip(&rows.concat());
+    if want.chars().count() < 4 {
         return Some(false);
     }
-    let (head, tail) = rows.split_first()?;
-    let matched = sent.match_indices(*head).any(|(at, _)| {
-        let mut rest = &sent[at + head.len()..];
-        tail.iter().all(|row| match rest.trim_start().strip_prefix(*row) {
-            Some(after) => {
-                rest = after;
-                true
-            }
-            None => false,
-        }) && rest.trim().is_empty()
-    });
-    Some(matched)
+    Some(strip(sent).ends_with(&want))
+}
+
+pub fn first_line_in_view(screen: &str) -> bool {
+    let lines = plain_lines(screen);
+    match frame(&lines) {
+        Some((top, _)) => lines.get(top + 1).is_some_and(|l| l.starts_with('❯')),
+        None => false,
+    }
 }
 
 /// 輸入框是空的 `❯`、而且沒有攔路畫面。回合進行中也成立（活動列在框外），要搭配 [`still_busy`] 用。
@@ -381,6 +382,7 @@ mod tests {
             ("worked", fx!("worked.txt")),
             ("draft-tall", fx!("draft-tall.txt")),
             ("draft-tall-ansi", fx!("draft-tall.ansi")),
+            ("draft-tall-wrap", fx!("draft-tall-wrap.txt")),
         ] {
             assert_eq!(blocked(screen), None, "{name}");
         }
@@ -434,6 +436,7 @@ mod tests {
         assert_eq!(box_state(fx!("draft-multiline.ansi")), BoxState::NonEmpty);
         assert_eq!(box_state(fx!("draft-tall.txt")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
         assert_eq!(box_state(fx!("draft-tall.ansi")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
+        assert_eq!(box_state(fx!("draft-tall-wrap.txt")), BoxState::NonEmpty, "中文長行折行後續行仍是兩格縮排");
         assert_eq!(box_state(fx!("slash-menu.ansi")), BoxState::NonEmpty, "框裡有 `/`");
         for (name, screen) in [
             ("trust", fx!("trust.txt")),
@@ -477,6 +480,30 @@ mod tests {
         assert_eq!(visible_tail_matches(fx!("draft-tall.txt"), &other), Some(false), "尾列對不上就不適用送出");
         assert_eq!(visible_tail_matches(fx!("draft-multiline.ansi"), &sent), None, "首列在畫面內時不適用");
         assert_eq!(visible_tail_matches(fx!("approval-tall.txt"), &sent), None, "確認框不適用");
+        assert_eq!(composer_text("muse", fx!("draft-tall.txt")), None, "首列不在畫面內時不把框外的 ❯ 回音當草稿");
+        let phrase = "這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去";
+        let mut wrap_sent = String::new();
+        for i in 1..14 {
+            wrap_sent += &format!("dispatch line {i:02} of the long repro paste\n");
+        }
+        wrap_sent += &"=".repeat(220);
+        wrap_sent.push('\n');
+        for _ in 0..16 {
+            wrap_sent += phrase;
+            wrap_sent += phrase;
+            wrap_sent.push('\n');
+        }
+        wrap_sent += "中間有 tab\t在這裡\t之後還有字 tail-tab-check-line\n警告 ⚠️ 這一行含變體符號 tail-warning-check-line\n";
+        for i in 33..66 {
+            wrap_sent += &format!("dispatch line {i:02} of the long repro paste\n");
+        }
+        assert_eq!(visible_tail_matches(fx!("draft-tall-wrap.txt"), wrap_sent.trim_end()), Some(true), "tab 被畫成空格、折行續行都對得上尾段");
+        let rule = "─".repeat(80);
+        let scr = format!("{rule}\n  first visible row has   spaces here and ⚠ symbol\n  tail row ends here\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(visible_tail_matches(&scr, "earlier rows\nfirst visible row has\tspaces here and ⚠️ symbol\ntail row ends here"), Some(true), "tab 與變體符號不擋尾段核對");
+        let run = "=".repeat(220);
+        let scr2 = format!("{rule}\n  {}\n  {}\n  tail row\n{rule}\n  muse-ember-1.1 · low\n", "=".repeat(113), "=".repeat(107));
+        assert_eq!(visible_tail_matches(&scr2, &format!("before\n{run}\ntail row")), Some(true), "長串 ==== 的折行碎片也對得上");
     }
 
     #[test]

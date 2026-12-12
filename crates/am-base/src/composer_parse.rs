@@ -662,7 +662,7 @@ fn continuation_body(kind: &str, raw: &str, trimmed: String) -> String {
 }
 
 fn composer_text_rows(kind: &str, screen: &str, keep_blank_rows: bool, tail: Option<usize>) -> Option<String> {
-    if kind == "muse" && crate::capture::muse::box_state(screen) == BoxState::Unready {
+    if kind == "muse" && (crate::capture::muse::box_state(screen) == BoxState::Unready || !crate::capture::muse::first_line_in_view(screen)) {
         return None;
     }
     let plain = plain_without_hints(kind, screen);
