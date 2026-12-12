@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -437,4 +438,205 @@ func TestStopRequestedReturnsTheStopBotErrorWithoutEmittingAndKeepsDesiredRunnin
 		t.Fatalf("desired_running = %q, want 0", got)
 	}
 	assertCalls(t, h.rec, "StopBot")
+}
+
+func assignHarness(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t, true)
+	seedBot(t, h.s, "tgt")
+	seedBot(t, h.s, "tgt2")
+	return h
+}
+
+func baseAssign() patrol.AssignRequest {
+	return patrol.AssignRequest{TargetBotID: "tgt", Text: "do the thing", ClientRequestID: "crid-1", Ownership: []string{"a/x", "b/y"}}
+}
+
+func (h *harness) assignmentRows(t *testing.T) string {
+	t.Helper()
+	return scalarString(t, h.s, "SELECT count(*) FROM supervisor_assignments")
+}
+
+func TestAssignDispatchesTheSameClientRequestOnlyOnce(t *testing.T) {
+	h := assignHarness(t)
+	ctx := context.Background()
+
+	first, err := h.svc.Assign(ctx, baseAssign())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := h.svc.Assign(ctx, baseAssign())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first["id"] == nil || first["id"] != second["id"] {
+		t.Fatalf("ids = %v and %v, want the same id", first["id"], second["id"])
+	}
+	if got := h.assignmentRows(t); got != "1" {
+		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+	}
+	if h.rec.count("Dispatch") != 1 || h.rec.count("ScheduleAssignment") != 1 {
+		t.Fatalf("calls = %v, want one Dispatch and one ScheduleAssignment", h.rec.snapshot())
+	}
+}
+
+func TestAssignRacingCallsWithTheSameClientRequestCreateOneAssignment(t *testing.T) {
+	h := assignHarness(t)
+	ctx := context.Background()
+	start := make(chan struct{})
+	ids := make([]any, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			out, err := h.svc.Assign(ctx, baseAssign())
+			errs[i] = err
+			if out != nil {
+				ids[i] = out["id"]
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("caller %d: %v", i, err)
+		}
+	}
+	if ids[0] == nil || ids[0] != ids[1] {
+		t.Fatalf("ids = %v, want the same id", ids)
+	}
+	if got := h.assignmentRows(t); got != "1" {
+		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+	}
+	if n := h.rec.count("Dispatch"); n != 1 {
+		t.Fatalf("Dispatch called %d times, want 1", n)
+	}
+}
+
+func TestAssignRejectsAReusedClientRequestIDWithDifferentContent(t *testing.T) {
+	patrolRole := store.RolePatrol
+	cases := []struct {
+		name   string
+		change func(r *patrol.AssignRequest)
+		reason string
+		field  string
+	}{
+		{"another target bot", func(r *patrol.AssignRequest) { r.TargetBotID = "tgt2" }, "client_request_id already used for another bot", ""},
+		{"different text", func(r *patrol.AssignRequest) { r.Text = "do another thing" }, "text_mismatch", ""},
+		{"different expects_review", func(r *patrol.AssignRequest) { r.ExpectsReview = true }, "assignment_request_mismatch", "expects_review"},
+		{"different ownership", func(r *patrol.AssignRequest) { r.Ownership = []string{"a/x"} }, "assignment_request_mismatch", "ownership"},
+		{"different review_role", func(r *patrol.AssignRequest) { r.ReviewRole = &patrolRole }, "assignment_request_mismatch", "review_role"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := assignHarness(t)
+			ctx := context.Background()
+			if _, err := h.svc.Assign(ctx, baseAssign()); err != nil {
+				t.Fatal(err)
+			}
+			req := baseAssign()
+			c.change(&req)
+
+			_, err := h.svc.Assign(ctx, req)
+
+			lc := asLc(t, err, ports.LcConflict)
+			if lc.Body["reason"] != c.reason {
+				t.Fatalf("reason = %v, want %q", lc.Body["reason"], c.reason)
+			}
+			if c.field != "" && lc.Body["field"] != c.field {
+				t.Fatalf("field = %v, want %q", lc.Body["field"], c.field)
+			}
+			if got := h.assignmentRows(t); got != "1" {
+				t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+			}
+			if n := h.rec.count("Dispatch"); n != 1 {
+				t.Fatalf("Dispatch called %d times, want only the first one", n)
+			}
+		})
+	}
+}
+
+func TestAssignTreatsOwnershipInADifferentOrderAsTheSameRequest(t *testing.T) {
+	h := assignHarness(t)
+	ctx := context.Background()
+	first, err := h.svc.Assign(ctx, baseAssign())
+	if err != nil {
+		t.Fatal(err)
+	}
+	reordered := baseAssign()
+	reordered.Ownership = []string{"b/y", "a/x"}
+
+	second, err := h.svc.Assign(ctx, reordered)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first["id"] != second["id"] {
+		t.Fatalf("ids = %v and %v, want the same id", first["id"], second["id"])
+	}
+	if got := h.assignmentRows(t); got != "1" {
+		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+	}
+}
+
+func TestAssignRefusesInvalidRequestsWithoutCreatingOrDispatchingAnything(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(r *patrol.AssignRequest)
+		kind   ports.LcErrorKind
+	}{
+		{"a blank client_request_id", func(r *patrol.AssignRequest) { r.ClientRequestID = "  \t" }, ports.LcBad},
+		{"a blank text", func(r *patrol.AssignRequest) { r.Text = " \n " }, ports.LcBad},
+		{"a text one character over the limit", func(r *patrol.AssignRequest) {
+			r.Text = strings.Repeat("字", delivery.MaxProvableChars+1)
+		}, ports.LcUnprocessable},
+		{"a target bot that does not exist", func(r *patrol.AssignRequest) { r.TargetBotID = "nope" }, ports.LcNotFound},
+		{"a target bot that was deleted", func(r *patrol.AssignRequest) { r.TargetBotID = "gone" }, ports.LcNotFound},
+		{"an ack to a target that is not an AGM role", func(r *patrol.AssignRequest) { r.Ack = true }, ports.LcBad},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := assignHarness(t)
+			seedBot(t, h.s, "gone")
+			execSQL(t, h.s, "UPDATE bots SET deleted_at=? WHERE id='gone'", db.Now())
+			req := baseAssign()
+			c.change(&req)
+
+			_, err := h.svc.Assign(context.Background(), req)
+
+			lc := asLc(t, err, c.kind)
+			if c.kind == ports.LcUnprocessable && lc.Body["error"] != "text_too_long" {
+				t.Fatalf("body = %v, want error=text_too_long", lc.Body)
+			}
+			if got := h.assignmentRows(t); got != "0" {
+				t.Fatalf("supervisor_assignments rows = %s, want 0", got)
+			}
+			if n := h.rec.count("Dispatch"); n != 0 {
+				t.Fatalf("Dispatch called %d times, want 0", n)
+			}
+		})
+	}
+}
+
+func TestAssignAcceptsATextExactlyAtTheLimitCountingCharactersNotBytes(t *testing.T) {
+	h := assignHarness(t)
+	req := baseAssign()
+	req.Text = strings.Repeat("字", delivery.MaxProvableChars)
+
+	if _, err := h.svc.Assign(context.Background(), req); err != nil {
+		t.Fatalf("Assign = %v, want the text accepted", err)
+	}
+
+	if got := h.assignmentRows(t); got != "1" {
+		t.Fatalf("supervisor_assignments rows = %s, want 1", got)
+	}
+	if n := h.rec.count("Dispatch"); n != 1 {
+		t.Fatalf("Dispatch called %d times, want 1", n)
+	}
 }
