@@ -15,10 +15,12 @@ import (
 )
 
 type supervisorWiring struct {
-	w *supwire.Wiring
+	w     *supwire.Wiring
+	judge *supervisorJudge
 }
 
 func wireSupervisor(c *core) error {
+	hooks := &supervisorJudge{c: c}
 	w, err := supwire.Build(supwire.Config{
 		Sources: supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts },
 			HostIDs: func() supwire.HostIdentities { return c.hosts.identities },
@@ -52,6 +54,14 @@ func wireSupervisor(c *core) error {
 				}
 				return c.run.quotaStore
 			},
+			BotQuota:        c.supervisorBotQuota,
+			Identities:      c.supervisorQuotaIdentities,
+			Messages:        c.supervisorMessages,
+			Processes:       c.supervisorProcesses,
+			Judge:           hooks.provide,
+			Login:           c.supervisorLoginProbe,
+			RecordModel:     c.recordSupervisorModel,
+			ApplyLive:       c.applySupervisorLive,
 			BotConnected:    c.hosts.sessions.BotConnected,
 			HostConnected:   hostwire.EventSessions{Sessions: c.hosts.sessions}.HostConnected,
 			DaemonConnected: func() bool { return c.rt.DaemonConnection != nil && c.rt.DaemonConnection.DaemonConnected() },
@@ -68,6 +78,9 @@ func wireSupervisor(c *core) error {
 			DeployUserEscalated: func(approvalID string) bool {
 				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userEscalated(approvalID)
 			},
+			ReleaseTriageHealthProbe: c.triageHealthProbe,
+			DueActionsSnapshot:       c.dueActionsSnapshot,
+			QuotaSnapshot:            c.supervisorQuotaSnapshot,
 		},
 		Hosts:       c.hostLinks,
 		Guards:      c.guardPending,
@@ -83,17 +96,18 @@ func wireSupervisor(c *core) error {
 				slog.Warn("supervisor event was not published", "kind", kind, "error", err)
 			}
 		},
-		DataDir:     c.shadowRoot,
-		PersonaDoc:  personadoc.Patrol(),
-		EmbeddedCLI: herdrshim.AgmShim(),
-		Setup:       supervisorSetup(c),
-		Supervisor:  supwire.DefaultSupervisorConfig,
-		Thresholds:  supwire.DefaultThresholds,
+		DataDir:         c.shadowRoot,
+		PersonaDoc:      personadoc.Patrol(),
+		EmbeddedCLI:     herdrshim.AgmShim(),
+		Setup:           supervisorSetup(c),
+		Supervisor:      supwire.DefaultSupervisorConfig,
+		Thresholds:      supwire.DefaultThresholds,
+		ResponderNotify: c.responderNotifyConfig,
 	})
 	if err != nil {
 		return err
 	}
-	c.sup = supervisorWiring{w: w}
+	c.sup = supervisorWiring{w: w, judge: hooks}
 	w.AssignPorts(&c.rt)
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})
