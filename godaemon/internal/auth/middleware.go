@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
@@ -22,8 +23,12 @@ func Middleware(rv Resolver) func(http.Handler) http.Handler {
 				var bot, service *string
 				switch p.Kind {
 				case Bot:
-					if p.BotID != "" {
-						bot = &p.BotID
+					if p.BotID != "" && rv.DB != nil {
+						var name string
+						if err := rv.DB.QueryRowContext(ctx, "SELECT name FROM bots WHERE id = ? AND deleted_at IS NULL", p.BotID).Scan(&name); err == nil {
+							label := fmt.Sprintf("%s(%s)", p.BotID, name)
+							bot = &label
+						}
 					}
 				case Child:
 					if p.ChildID != "" {
