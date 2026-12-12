@@ -40,6 +40,11 @@ type MessageService interface {
 	TurnChanged(ctx context.Context, turnID ports.TurnID) error
 }
 
+type ClaudeObserver interface {
+	ClaudeWorkingReport(ctx context.Context, run db.Run) (observed.Report, error)
+	IdleReceiptState(ctx context.Context, q db.CoreConn, run db.Run) (observed.Report, error)
+}
+
 type QuotaHold struct {
 	TryLimitHitForBot func(ctx context.Context, bot db.Bot) (*quota.LimitHit, error)
 	RunningModel      func(ctx context.Context, bot db.Bot) *string
@@ -50,17 +55,11 @@ type QuotaHold struct {
 	QuotaBaseForHost  func(ctx context.Context, host ports.HostID, kind string, identity *string) string
 }
 
-type TurnCloseHooks struct {
-	AuthFailure func(ctx context.Context, bot ports.BotID, fence *ports.HostFence) error
-	TurnOK      func(ctx context.Context, bot ports.BotID, fence *ports.HostFence) error
-	ClearLimit  func(ctx context.Context, bot ports.BotID) error
-}
-
 type Ext struct {
 	Stop     StopService
 	Messages MessageService
 	AgyBusy  *agybusy.Tracker
-	Observed *observed.Tracker
+	Observed ClaudeObserver
 
 	StartBot func(ctx context.Context, bot ports.BotID) (ports.RunID, error)
 
@@ -100,7 +99,6 @@ type Ext struct {
 	Models             live.ModelList
 	ObserveCodexScreen func(ctx context.Context, run db.Run, screen string)
 	CodexNotices       delivery.CodexNotices
-	CodexCwdPrompt     delivery.CodexCwdPrompt
 	CodexHistory       delivery.CodexHistory
 	CodexHome          func(ctx context.Context, bot db.Bot) (string, bool)
 
@@ -108,8 +106,7 @@ type Ext struct {
 	CodexInstantInterrupt  func(ctx context.Context) bool
 	AgySendNowSteer        func(ctx context.Context) bool
 
-	Quota     QuotaHold
-	TurnClose TurnCloseHooks
+	Quota QuotaHold
 }
 
 func missing(v reflect.Value, prefix string, out *[]string) {

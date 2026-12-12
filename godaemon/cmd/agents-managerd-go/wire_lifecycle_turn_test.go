@@ -32,6 +32,10 @@ func (f *turnFakes) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func
 	return true, fn(ctx)
 }
 
+func (f *turnFakes) ArmStall(context.Context, ports.RunID, ports.BotID, ports.TurnID) {}
+
+func (f *turnFakes) ArmProgress(context.Context, ports.RunID, ports.BotID, ports.TurnID) {}
+
 func (f *turnFakes) ClearLimitHitForBot(context.Context, db.Bot) error { return nil }
 
 func (f *turnFakes) IdentityKnown(host, identity string) bool {
@@ -97,16 +101,16 @@ func TestLifecycleTurnIsWiredIntoTheRuntimeSet(t *testing.T) {
 
 func TestTurnInputsTableCatchesBothKindsOfDrift(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Limits = &turnFakes{}
+	c.lcTurn.in.Watchdogs = &turnFakes{}
 	got := c.lcTurn.inputProblems()
-	if len(got) != 1 || got[0] != "lcTurn.in.Limits 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Limits"]+"）" {
+	if len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Watchdogs"]+"）" {
 		t.Fatal(got)
 	}
-	saved := pendingTurnInputs["AuthPush"]
-	delete(pendingTurnInputs, "AuthPush")
-	defer func() { pendingTurnInputs["AuthPush"] = saved }()
-	c.lcTurn.in.Limits = nil
-	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AuthPush 是 nil，也沒登記在 pendingTurnInputs" {
+	saved := pendingTurnInputs["AgyAuth"]
+	delete(pendingTurnInputs, "AgyAuth")
+	defer func() { pendingTurnInputs["AgyAuth"] = saved }()
+	c.lcTurn.in.Watchdogs = nil
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AgyAuth 是 nil，也沒登記在 pendingTurnInputs" {
 		t.Fatal(got)
 	}
 }
