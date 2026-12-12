@@ -18,12 +18,7 @@ func IsSuperseded(err error) bool {
 	return errors.Is(err, tools.ErrSuperseded) || errors.Is(err, qm.ErrStaleFence)
 }
 
-func sleepOrDefault(sleep func(context.Context, time.Duration) error) func(context.Context, time.Duration) error {
-	if sleep != nil {
-		return sleep
-	}
-	return sleepCtx
-}
+var supersededSleep = sleepCtx
 
 func retrySuperseded[T any](ctx context.Context, sleep func(context.Context, time.Duration) error, probe func() (T, error)) (T, error) {
 	for retries := 0; ; retries++ {

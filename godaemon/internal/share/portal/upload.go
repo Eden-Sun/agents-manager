@@ -28,6 +28,7 @@ const (
 	CleanNameMaxBytes             = StoredNameMaxBytes - UlidPrefixBytes
 	uploadBodyLimit               = MaxUpload + 64*1024
 	defaultUploadWait             = 60 * time.Second
+	UploadReadTimeout             = 5 * time.Minute
 )
 
 var ole2Magic = []byte("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
@@ -215,7 +216,10 @@ func (p *Portal) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(UploadReadTimeout))
 	body, err := io.ReadAll(io.LimitReader(r.Body, uploadBodyLimit+1))
+	_ = rc.SetReadDeadline(time.Time{})
 	if err != nil {
 		http.Error(w, "Failed to buffer the request body", http.StatusBadRequest)
 		return

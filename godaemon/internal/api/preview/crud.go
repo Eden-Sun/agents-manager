@@ -21,6 +21,8 @@ func init() {
 	deps.RouteWrite(http.MethodDelete, "/api/bots/{id}/preview", "preview", deps.UserAndBot, http.HandlerFunc(serveStop))
 }
 
+const MaxStartBody = 2 << 20
+
 type startBody struct {
 	Mode *string `json:"mode"`
 	Port *uint16 `json:"port"`
@@ -61,7 +63,7 @@ func serveStart(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxStartBody))
 	if err != nil {
 		writeErr(w, &ports.LcError{Kind: ports.LcBad, Message: fmt.Sprintf("preview body: %v", err)})
 		return

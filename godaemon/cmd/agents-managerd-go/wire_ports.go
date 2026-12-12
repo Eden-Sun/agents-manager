@@ -16,7 +16,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
@@ -28,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrport"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
@@ -531,7 +531,7 @@ func (c *core) livePreviewLoopback(ctx context.Context, port uint16) bool {
 	if err != nil {
 		return false
 	}
-	srv := &http.Server{Handler: c.hosts.previewHandler(port), ReadHeaderTimeout: 10 * time.Second}
+	srv := httpsrv.New(c.hosts.previewHandler(port))
 	context.AfterFunc(c.lifetime(), func() { _ = srv.Close() })
 	go func() { _ = srv.Serve(ln) }()
 	return true
