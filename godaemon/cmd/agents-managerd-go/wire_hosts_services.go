@@ -31,6 +31,7 @@ import (
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shellidentity"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shimrefresh"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/toolinstall"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
@@ -58,6 +59,7 @@ type hostServicesWiring struct {
 	agy       *rq.AgyDeps
 
 	identityKinds *identitykind.Service
+	shims         *shimrefresh.Service
 }
 
 func init() {
@@ -82,6 +84,9 @@ func wireHostServices(c *core) error {
 		return err
 	}
 	if err := wireHostIdentityKinds(c); err != nil {
+		return err
+	}
+	if err := wireHostShims(c); err != nil {
 		return err
 	}
 	w := &c.hostSvc

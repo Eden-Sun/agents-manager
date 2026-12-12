@@ -72,7 +72,7 @@ func (s apiStateSources) missing() []apiStateGap {
 		{in.GitHub == nil, "github", "proj（#2564 P9）：github.Detector 單一實例"},
 		{in.RestartBatch == nil, "restart_batch", "host：c.hostSvc.bulk（wireHostServices 指派）"},
 		{in.PolicyRev == nil, "policy_rev", "life：Go 沒有實作 runtime_policy::policy_rev、runtime_overlay::policy_rev_now"},
-		{!in.ShimRefreshRecords, "remote_shim_stale", "Go 沒有實作 shim_refresh，IncidentState.SetRemoteShimStale 沒有呼叫端"},
+		{!in.ShimRefreshRecords, "remote_shim_stale", "host：c.hostSvc.shims（wireHostShims 指派）"},
 		{!in.LowPriorityScreensRecords, "low_priority", "life：poller 的 ObserveClaudeScreen 還沒接 lowpriority.ObserveScreen"},
 		{in.CLIUpdates == nil, "cli_updates", "host（#2564 C，go/2481-cliupdate）：Go 沒有實作 cli_update"},
 		{in.UpdateChains == nil, "update_chains", "host（#2564 J）：Go 沒有實作 update_chain"},
