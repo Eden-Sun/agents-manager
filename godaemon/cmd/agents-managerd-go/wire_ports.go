@@ -70,12 +70,16 @@ func (m runtimeMeta) Isolated() bool            { return m.c.instance != "" }
 func (m runtimeMeta) Shutdown() <-chan struct{} { return m.c.state.Shutdown() }
 
 type denyPort struct {
-	calls atomic.Int64
-	mu    sync.Mutex
-	by    map[string]int64
+	onRefusal func(string)
+	calls     atomic.Int64
+	mu        sync.Mutex
+	by        map[string]int64
 }
 
 func (d *denyPort) refuse(what string) error {
+	if d.onRefusal != nil {
+		d.onRefusal(what)
+	}
 	d.calls.Add(1)
 	d.mu.Lock()
 	if d.by == nil {
