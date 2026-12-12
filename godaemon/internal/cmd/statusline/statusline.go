@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const (
@@ -114,6 +115,7 @@ func inner(cfg config, stdin io.Reader, stdout, stderr io.Writer) {
 
 	done := make(chan struct{})
 	go func() {
+		defer gosafe.Recover("statusline.inner")
 		post(body, token, port, deadline)
 		close(done)
 	}()
@@ -168,6 +170,7 @@ func readStdinCapped(r io.Reader, budget time.Duration) (string, bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("statusline.readStdinCapped")
 		buf, truncated, err := readCapped(r, maxPayload)
 		if err != nil {
 			ch <- result{}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -119,7 +120,10 @@ func (d Deps) inspectBackground(ctx context.Context, run db.Run) BackgroundWork 
 	ictx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	done := make(chan BackgroundWork, 1)
-	go func() { done <- d.inspectBackgroundInner(ictx, run) }()
+	go func() {
+		defer gosafe.Recover("idlesleep.Deps.inspectBackground")
+		done <- d.inspectBackgroundInner(ictx, run)
+	}()
 	select {
 	case w := <-done:
 		return w

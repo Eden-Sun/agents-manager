@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -134,6 +135,7 @@ func (r *Runtime) Spawn(ctx context.Context, generation int64) bool {
 	}
 	r.wg.Add(1)
 	go func() {
+		defer gosafe.Recover("controller.Runtime.Spawn")
 		defer r.wg.Done()
 		defer r.live.CompareAndSwap(generation, -1)
 		r.restartLoop(ctx, generation)
@@ -330,6 +332,7 @@ func (r *Runtime) Respawn(ctx context.Context) {
 	r.c.d.Log.Warn("cannot read the supervisor row at startup; the AGM controller will be retried in the background", "error", err)
 	r.wg.Add(1)
 	go func() {
+		defer gosafe.Recover("controller.Runtime.Respawn")
 		defer r.wg.Done()
 		for attempt := 0; ; attempt++ {
 			if !sleepCtx(ctx, r.d.Respawn[min(attempt, len(r.d.Respawn)-1)]) {
@@ -372,6 +375,7 @@ func (r *Runtime) retryBackfill(ctx context.Context, host string) {
 	}
 	r.wg.Add(1)
 	go func() {
+		defer gosafe.Recover("controller.Runtime.retryBackfill")
 		defer r.wg.Done()
 		if sleepCtx(ctx, r.d.Backfill) {
 			r.BackfillQuotaLimitsOnce(ctx, host)

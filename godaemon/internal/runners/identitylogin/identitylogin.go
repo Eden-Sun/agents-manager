@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/hostshell"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
@@ -247,7 +248,10 @@ func (s *Service) Auth(ctx context.Context, host, identity string, logout bool) 
 	if err != nil {
 		return hostshell.Shell{}, err
 	}
-	go s.watch(watched{host: host, identity: identity, kind: idn.Kind, shell: shell, logout: logout, fence: fence})
+	go func() {
+		defer gosafe.Recover("identitylogin.Service.Auth")
+		s.watch(watched{host: host, identity: identity, kind: idn.Kind, shell: shell, logout: logout, fence: fence})
+	}()
 	return shell, nil
 }
 
@@ -282,7 +286,13 @@ func (s *Service) LogoutKind(ctx context.Context, host, kind string) (hostshell.
 	if err != nil {
 		return hostshell.Shell{}, err
 	}
-	go s.watch(watched{host: host, kind: kind, shell: shell, logout: true, fence: fence})
-	go s.detectWhenGone(host, shell.PaneID)
+	go func() {
+		defer gosafe.Recover("identitylogin.Service.LogoutKind")
+		s.watch(watched{host: host, kind: kind, shell: shell, logout: true, fence: fence})
+	}()
+	go func() {
+		defer gosafe.Recover("identitylogin.Service.LogoutKind")
+		s.detectWhenGone(host, shell.PaneID)
+	}()
 	return shell, nil
 }

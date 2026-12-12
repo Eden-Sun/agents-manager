@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type turnOutcomeKind int
@@ -149,6 +151,7 @@ func (r *APIBotRegistry) SpawnTracked(key RunTurnKey, task func(context.Context)
 	ctx, cancel := context.WithCancel(context.Background())
 	join := &registryJoin{done: make(chan struct{})}
 	go func() {
+		defer gosafe.Recover("core.APIBotRegistry.SpawnTracked")
 		res := joinResult{err: ErrJoinFailed()}
 		defer func() {
 			st.mu.Lock()

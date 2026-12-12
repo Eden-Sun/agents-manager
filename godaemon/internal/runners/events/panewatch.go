@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 )
@@ -45,6 +46,7 @@ func (r *Registry) WatchPane(parent context.Context, p PaneWatch) {
 	r.watchers[key] = t
 	r.mu.Unlock()
 	go func() {
+		defer gosafe.Recover("events.Registry.WatchPane")
 		defer r.finish(t)
 		switch p.run(ctx) {
 		case paneCancelled:

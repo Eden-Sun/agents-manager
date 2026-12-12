@@ -9,6 +9,8 @@ import (
 	"os"
 	"sync"
 	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type Call struct {
@@ -71,7 +73,10 @@ func (h *FakeHerdr) Listen() {
 		h.t.Fatal(err)
 	}
 	h.ln = ln
-	go h.accept(ln)
+	go func() {
+		defer gosafe.Recover("remotelab.FakeHerdr.Listen")
+		h.accept(ln)
+	}()
 }
 
 func (h *FakeHerdr) Close() {
@@ -94,7 +99,10 @@ func (h *FakeHerdr) accept(ln net.Listener) {
 		if err != nil {
 			return
 		}
-		go h.serve(conn)
+		go func() {
+			defer gosafe.Recover("remotelab.FakeHerdr.accept")
+			h.serve(conn)
+		}()
 	}
 }
 

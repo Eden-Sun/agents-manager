@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -25,7 +26,7 @@ type Checker struct {
 }
 
 func New(env Env, tracker *core.SvgTracker) *Checker {
-	return &Checker{Env: env, Tracker: tracker, Go: func(f func()) { go f() }}
+	return &Checker{Env: env, Tracker: tracker, Go: func(f func()) { go func() { defer gosafe.Recover("svgcheck.New"); f() }() }}
 }
 
 func (c *Checker) CheckFile(ctx context.Context, botID, name string) *core.SvgError {
@@ -66,7 +67,7 @@ func (c *Checker) SpawnCheck(botID string, files []core.SvgListFile) {
 	}
 	run := c.Go
 	if run == nil {
-		run = func(f func()) { go f() }
+		run = func(f func()) { go func() { defer gosafe.Recover("svgcheck.Checker.SpawnCheck"); f() }() }
 	}
 	run(func() {
 		ctx := context.Background()

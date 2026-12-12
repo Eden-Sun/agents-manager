@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -17,7 +18,10 @@ type subscription struct {
 
 func newSubscription(sub *herdr.Subscription) *subscription {
 	s := &subscription{sub: sub, out: make(chan ports.HerdrEvent), done: make(chan struct{})}
-	go s.pump()
+	go func() {
+		defer gosafe.Recover("herdrport.newSubscription")
+		s.pump()
+	}()
 	return s
 }
 

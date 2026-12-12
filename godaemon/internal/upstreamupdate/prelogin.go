@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
@@ -102,6 +103,7 @@ func runPreloginJob(lifetime context.Context, install LoginInstall, host, kind, 
 	}
 	got := make(chan outcome, 1)
 	go func() {
+		defer gosafe.Recover("upstreamupdate.runPreloginJob")
 		v, err := install(ctx, host, kind, target)
 		got <- outcome{v, err}
 	}()
@@ -134,6 +136,7 @@ func (p *Prelogins) With(lifetime context.Context, host, kind, target string, fr
 		}
 		p.jobs[key] = job
 		go func() {
+			defer gosafe.Recover("upstreamupdate.Prelogins.With")
 			job.result = runPreloginJob(lifetime, install, host, kind, target, from, timeout)
 			p.mu.Lock()
 			delete(p.jobs, key)

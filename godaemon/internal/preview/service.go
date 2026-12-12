@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -1153,7 +1154,10 @@ func withTimeout(ctx context.Context, d time.Duration, fn func(context.Context) 
 	c, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	done := make(chan bool, 1)
-	go func() { done <- fn(c) }()
+	go func() {
+		defer gosafe.Recover("preview.withTimeout")
+		done <- fn(c)
+	}()
 	select {
 	case v := <-done:
 		return v
@@ -1234,6 +1238,7 @@ func (s *Service) spawnWatcher(botID string) bool {
 	s.mu.Unlock()
 	ctx := s.d.Lifetime
 	go func() {
+		defer gosafe.Recover("preview.Service.spawnWatcher")
 		defer s.wg.Done()
 		defer s.unwatch(botID, gen)
 		wait := s.poll

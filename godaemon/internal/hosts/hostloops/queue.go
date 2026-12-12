@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"sync"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type jobQueue struct {
@@ -48,6 +50,7 @@ func (q *jobQueue) stop() {
 func (q *jobQueue) start(ctx context.Context, host string, fn func(context.Context, string)) {
 	q.jobs.Add(1)
 	go func() {
+		defer gosafe.Recover("hostloops.jobQueue.start")
 		defer q.jobs.Done()
 		fn(ctx, host)
 	}()

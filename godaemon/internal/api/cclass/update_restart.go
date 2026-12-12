@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -138,6 +139,7 @@ func worthRetrying(why string) bool {
 func Schedule(rt *Runtime, botID string) {
 	ctx := rt.background()
 	go func() {
+		defer gosafe.Recover("cclass.Schedule")
 		tries := 0
 		for {
 			out, ok := RunOnce(ctx, rt, botID)

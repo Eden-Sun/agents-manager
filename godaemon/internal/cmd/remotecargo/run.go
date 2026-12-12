@@ -3,6 +3,8 @@ package remotecargo
 import (
 	"io"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type runSpec struct {
@@ -26,6 +28,7 @@ func runProc(s starter, c command, spec runSpec) (int, error) {
 		_ = stdin.Close()
 	} else {
 		go func() {
+			defer gosafe.Recover("remotecargo.runProc")
 			_, _ = io.Copy(stdin, spec.stdin)
 			_ = stdin.Close()
 		}()
@@ -38,8 +41,14 @@ func runProc(s starter, c command, spec runSpec) (int, error) {
 		_, _ = io.Copy(dst, src)
 		copied <- struct{}{}
 	}
-	go relay(spec.stdout, proc.Stdout())
-	go relay(spec.stderr, proc.Stderr())
+	go func() {
+		defer gosafe.Recover("remotecargo.runProc")
+		relay(spec.stdout, proc.Stdout())
+	}()
+	go func() {
+		defer gosafe.Recover("remotecargo.runProc")
+		relay(spec.stderr, proc.Stderr())
+	}()
 	code, err := waitProcess(proc, spec.stop)
 	if err == nil {
 		timeout := time.After(2 * time.Second)

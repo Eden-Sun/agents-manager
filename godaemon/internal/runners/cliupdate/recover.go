@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -130,6 +131,7 @@ func (s *Service) startRecoverySweeper(runner Runner, retryInitial, retryMax, sw
 		wait, retryDelay = retryInitial, min(retryInitial*2, retryMax)
 	}
 	go func() {
+		defer gosafe.Recover("cliupdate.Service.startRecoverySweeper")
 		defer release()
 		for pause(s.ctx, wait) {
 			if s.sweepRecoveries(s.ctx, runner) {

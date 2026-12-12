@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
@@ -37,6 +38,7 @@ func execBytes(ctx context.Context, conn *FencedConn, host, script string, timeo
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("admin.execBytes")
 		b, err := io.ReadAll(io.LimitReader(rc, int64(limit)+1))
 		done <- result{b, err}
 	}()
@@ -319,6 +321,7 @@ func (r *RemoteSite) OutboxStream(ctx context.Context, name string, max uint64) 
 	type headRes struct{ line []byte }
 	hc := make(chan headRes, 1)
 	go func() {
+		defer gosafe.Recover("admin.RemoteSite.OutboxStream")
 		line := readStreamLine(br)
 		if bytes.HasPrefix(line, []byte(RFSVersionTag)) {
 			line = readStreamLine(br)
@@ -367,6 +370,7 @@ func (r *RemoteSite) OutboxStream(ctx context.Context, name string, max uint64) 
 	head := make([]byte, min(n, 64))
 	rd := make(chan error, 1)
 	go func() {
+		defer gosafe.Recover("admin.RemoteSite.OutboxStream")
 		_, err := io.ReadFull(br, head)
 		rd <- err
 	}()

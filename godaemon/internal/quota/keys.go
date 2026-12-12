@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type IdentityCfg struct {
@@ -147,6 +149,7 @@ func ForEachHost(hosts []string, f func(host string)) {
 	for _, h := range hosts {
 		wg.Add(1)
 		go func(h string) {
+			defer gosafe.Recover("quota.ForEachHost")
 			defer wg.Done()
 			f(h)
 		}(h)

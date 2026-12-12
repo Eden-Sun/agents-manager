@@ -18,6 +18,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 )
 
@@ -234,6 +235,7 @@ func (a *Access) Disable(ctx context.Context) error {
 	}
 	previews := make(chan struct{})
 	go func() {
+		defer gosafe.Recover("extaccess.Access.Disable")
 		defer close(previews)
 		if a.d.RestrictLocalPreviews != nil {
 			a.d.RestrictLocalPreviews(context.WithoutCancel(ctx))
@@ -313,7 +315,10 @@ func (a *Access) activate(sockets []socket, ep *epoch) {
 		ctx, cancel := context.WithCancel(ep.ctx)
 		b := &bound{cancel: cancel, done: make(chan struct{})}
 		a.listeners[s.addr] = b
-		go serve(ctx, s.l, h, b.done)
+		go func() {
+			defer gosafe.Recover("extaccess.Access.activate")
+			serve(ctx, s.l, h, b.done)
+		}()
 		slog.Info("external listener bound", "addr", s.addr.String())
 	}
 }

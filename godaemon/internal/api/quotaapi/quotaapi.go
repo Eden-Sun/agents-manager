@@ -16,6 +16,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -137,6 +138,7 @@ func (rt *Runtime) refresh(hosts []string) (finished bool) {
 			finish := make(chan struct{}, len(rt.Refreshers))
 			for _, f := range rt.Refreshers {
 				go func() {
+					defer gosafe.Recover("quotaapi.Runtime.refresh")
 					defer func() { finish <- struct{}{} }()
 					if _, err := f.Run(ctx, host); err != nil {
 						slog.Warn("quota refresh failed", "host", host, "kind", f.Kind, "error", err)
