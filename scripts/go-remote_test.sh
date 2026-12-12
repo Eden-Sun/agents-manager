@@ -114,17 +114,32 @@ chmod +x "$tmp/remote/.local/go/bin/go"
 gr bash scripts/go-remote.sh go build -o out ./cmd/agents-managerd-go
 [ "$rc" = 0 ] || bad "沒有網頁檔時只警告、不擋編譯，rc=$rc"
 grep -q '警告.*沒有 index.html' "$tmp/err" || bad "編 agents-managerd-go 而 dist 沒有 index.html 要警告：$(cat "$tmp/err")"
+shell_builds=(
+    'go build -ldflags "-X main.version=dev" ./cmd/agents-managerd-go'
+    'go build ./cmd/agents-managerd-go >build.log 2>&1'
+    'go test ./...; echo go build ./cmd/agents-managerd-go'
+    'go test ./cmd/agents-managerd-go; echo go build agents-managerd-go'
+    'go install ./...'
+    'go run ./cmd/agents-managerd-go'
+)
+for c in "${shell_builds[@]}"; do
+    gr bash scripts/go-remote.sh sh -c "$c"
+    [ "$rc" = 0 ] || bad "sh -c 缺網頁檔時應保留成功狀態：${c}，rc=$rc"
+    ! grep -q '警告' "$tmp/err" || bad "sh -c 缺網頁檔時不該警告：$c"
+done
 printf 'page\n' >"$repo/$web/index.html"
 printf 'js\n' >"$repo/$web/assets/a b.js"
 sent() {
     local what="$*"
     gr bash scripts/go-remote.sh "$@"
+    [ "$rc" = 0 ] || bad "$what 執行失敗，rc=$rc"
     { [ "$(cat "$d/$web/index.html")" = page ] && [ "$(cat "$d/$web/assets/a b.js")" = js ]; } || bad "$what 要把被忽略的網頁檔一併送去"
     ! grep -q '警告' "$tmp/err" || bad "$what 有網頁檔時不該警告"
 }
 kept() {
     local what="$*"
     gr bash scripts/go-remote.sh "$@"
+    [ "$rc" = 0 ] || bad "$what 執行失敗，rc=$rc"
     [ ! -e "$d/$web/index.html" ] || bad "$what 不產出 agents-managerd-go，不可多送網頁檔，免得測試多傳檔、快取鍵改變"
     ! grep -q '警告' "$tmp/err" || bad "$what 不產出 agents-managerd-go，不該警告"
 }
@@ -144,6 +159,9 @@ sent go build -o x cmd/agents-managerd-go/main.go
 sent go run ./cmd/agents-managerd-go --port 1
 sent sh -c 'go vet ./... && go build -o "out" ./cmd/agents-managerd-go'
 sent bash -c 'cd cmd && go build ./agents-managerd-go'
+for c in "${shell_builds[@]}"; do
+    sent sh -c "$c"
+done
 kept go test ./...
 kept go test -run 'go build agents-managerd-go' ./...
 kept go vet ./cmd/agents-managerd-go
@@ -155,7 +173,8 @@ kept go install ./cmd/cutover-diff
 kept go run ./cmd/cutover-diff agents-managerd-go
 kept go build -o /dev/null ./cmd/agents-managerd-go
 kept go build -o=/dev/null ./cmd/agents-managerd-go
-kept sh -c 'go test ./cmd/agents-managerd-go; echo go build agents-managerd-go'
+kept sh -c 'echo build'
+kept sh -c 'go test ./...'
 gr bash scripts/go-remote.sh --no-sync go build -o out ./cmd/agents-managerd-go
 grep -q '警告.*沒有 index.html' "$tmp/err" || bad "--no-sync 沿用沒有網頁檔的目錄編執行檔時要警告"
 

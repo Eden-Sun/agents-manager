@@ -101,7 +101,7 @@ export PATH="$HOME/.local/go/bin:$PATH"; go version
 cd godaemon && go build ./... && go vet ./... && go test ./...
 ```
 
-前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。`scripts/go-remote.sh` 只在指令會編出 `agents-managerd-go` 時才多送這個被忽略的目錄（測試不送），遠端沒有 `index.html` 就印警告。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791（7790 是 Rust daemon 內部在用），`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
+前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。`scripts/go-remote.sh` 直接執行 Go 指令時，會編出 `agents-managerd-go` 才多送這個被忽略的目錄，遠端沒有 `index.html` 就印警告。透過 `sh`、`bash` 或 `zsh` 的 `-c` 執行時，指令字串只要同時含有 `go` 和 `build`、`install`、`run` 其中之一就送，即使只出現在 `echo` 文字裡也一樣，缺檔時不警告。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791（7790 是 Rust daemon 內部在用），`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
 
 ### 靜態檢查工具（`scripts/check.sh go` 與 ubuntu-ci 的 go 段）
 

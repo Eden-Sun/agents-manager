@@ -63,9 +63,8 @@ norm_dir() {
     printf '%s' "${out[*]-}"
 }
 
-webbase=
 builds_web() {
-    local target=cmd/agents-managerd-go base="$webbase" sub='' out='' pkgs=() pkg line words old hit=1
+    local target=cmd/agents-managerd-go base='' sub='' out='' pkgs=() pkg
     while [ "$#" -gt 0 ] && [ "${1##*/}" != go ]; do
         case "${1##*/}" in
             sh | bash | zsh)
@@ -74,20 +73,10 @@ builds_web() {
                     shift
                 done
                 [ "$#" -gt 1 ] || return 1
-                old="$webbase"
-                while IFS= read -r line; do
-                    read -r -a words <<<"${line//[\"\'()]/ }"
-                    [ "${#words[@]}" -gt 0 ] || continue
-                    if [ "${words[0]}" = cd ]; then
-                        webbase="$(norm_dir "$webbase/${words[1]-}")"
-                    elif builds_web "${words[@]}"; then
-                        hit=0
-                    fi
-                done <<<"$(printf '%s\n' "$2" | tr ';&|' '\n\n\n')"
-                webbase="$old"
-                return "$hit"
+                [[ "$2" == *go* && ( "$2" == *build* || "$2" == *install* || "$2" == *run* ) ]] || return 1
+                webbin=shell
+                return 0
                 ;;
-            cd) return 1 ;;
         esac
         shift
     done
@@ -135,8 +124,8 @@ builds_web() {
     return 1
 }
 
-webbin=
-if builds_web "$@"; then webbin=1; fi
+webbin=direct
+if ! builds_web "$@"; then webbin=; fi
 
 owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
 owner="${owner//[^A-Za-z0-9._-]/_}"
@@ -189,7 +178,7 @@ if command -v flock >/dev/null 2>&1 && mkdir -p ~/agm-ci/w; then
         exec 217>&-
     done
 fi
-if [ -n '${webbin}' ] && [ ! -f internal/webui/dist/index.html ]; then
+if [ '${webbin}' = direct ] && [ ! -f internal/webui/dist/index.html ]; then
     echo "go-remote: 警告：遠端的 ${dist} 沒有 index.html，編出的 agents-managerd-go 沒有網頁，開首頁會回 503。先 bun run build，再把 web/dist 複製到 ${dist}，不要帶 --no-sync 重編" >&2
 fi
 exec ${cmd} </dev/null
