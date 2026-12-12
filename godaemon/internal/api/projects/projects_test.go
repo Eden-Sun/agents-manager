@@ -283,10 +283,11 @@ func TestUnauthenticatedUserOnlyIsRejectedAndProxiedRoutesGoToRust(t *testing.T)
 	if len(*f.upstream) != 0 {
 		t.Fatalf("user-only route reached Rust: %#v", *f.upstream)
 	}
-	for _, path := range []string{"/api/projects/p1/lineage", "/api/projects/p1/schedules"} {
-		f.get(t, path, nil)
+	if code, _ := f.get(t, "/api/projects/p1/lineage", nil); code != http.StatusUnauthorized {
+		t.Fatalf("lineage anonymous: status = %d", code)
 	}
-	if len(*f.upstream) != 2 {
+	f.get(t, "/api/projects/p1/schedules", nil)
+	if len(*f.upstream) != 1 {
 		t.Fatalf("anonymous proxied routes must go to Rust, got %#v", *f.upstream)
 	}
 }

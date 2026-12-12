@@ -47,7 +47,7 @@ type relayCandidate struct {
 }
 
 func init() {
-	deps.RouteGroup("/api/relay/resolve", Group, deps.UserAndBot, ready(relayViews(resolveRelayTarget)))
+	deps.RouteGroup("/api/relay/resolve", Group, deps.UserAndBot, ready(relayViews(relayResolvePorts, resolveRelayTarget)))
 }
 
 func policyErr(err error) error {

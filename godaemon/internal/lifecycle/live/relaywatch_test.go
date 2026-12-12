@@ -58,7 +58,7 @@ func (h *relayHooks) ScreensFor(context.Context, db.Run) (Screens, string, bool)
 	return h.tui, "pane", true
 }
 
-func (h *relayHooks) DismissCompletion(context.Context, string, string, string, string) (bool, error) {
+func (h *relayHooks) DismissCompletion(context.Context, Screens, string, string, string, string) (bool, error) {
 	return true, nil
 }
 

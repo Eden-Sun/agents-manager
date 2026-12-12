@@ -230,10 +230,7 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		path, body string
 		headers    []string
 	}{
-		{"p1/lineage", good, []string{"X-AM-Token", "", "X-AM-Bot-Id", "mgr", "X-AM-Bot-Token", "tok"}},
 		{"p1/lineage/advance", good, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
-		{"p1/lineage/retire", good, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "y"}},
-		{"p1/lineage", good, []string{"X-AM-Token", "wrong"}},
 		{"p1/lineage", good, []string{"Content-Type", "text/plain"}},
 		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, nil},
 		{"p1/lineage", `{"Line":"web","session_id":"s"}`, nil},
@@ -242,7 +239,6 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		{"p1/lineage", `{"line":"web","session_id":7}`, nil},
 		{"p1/lineage", `{"line":"web","session_id":"s","context_tokens":1.5}`, nil},
 		{"p1/lineage", `{"line":"web","session_id":"s","summary":"\ud800"}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"s","last_api_at":"yesterday"}`, nil},
 		{"p1/lineage", good + `{}`, nil},
 		{"p1/lineage", `{`, nil},
 		{"p1/lineage/claim", `{"line":"web"}`, nil},
