@@ -160,7 +160,7 @@ func serve(ctx context.Context, args []string) error {
 		}
 		handler = shadowHandler(web, wired.state.Startup.IsReady)
 	} else {
-		up, err := proxy.New(*upstream)
+		up, err := proxy.NewWithShutdown(*upstream, ctx.Done())
 		if err != nil {
 			return err
 		}
