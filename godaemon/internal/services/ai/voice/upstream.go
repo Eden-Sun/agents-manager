@@ -3,7 +3,6 @@ package voice
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime/multipart"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -101,10 +101,10 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 		return "", ErrUpstream
 	}
 	var reply struct {
-		Text *string `json:"text"`
+		Text string `json:"text"`
 	}
-	if json.Unmarshal(body, &reply) != nil || reply.Text == nil {
+	if serdejson.Unmarshal(body, &reply) != nil {
 		return "", ErrUpstream
 	}
-	return strings.TrimSpace(*reply.Text), nil
+	return strings.TrimSpace(reply.Text), nil
 }

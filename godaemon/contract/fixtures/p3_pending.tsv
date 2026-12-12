@@ -339,11 +339,10 @@ PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
-POST	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-GET	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-PUT	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-PATCH	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-DELETE	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
+GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/api-usage	P3-4f #2482	
 POST	/api/bots/{id}/api-usage	P3-4f #2482	
 PUT	/api/bots/{id}/api-usage	P3-4f #2482	
@@ -398,9 +397,6 @@ GET	/api/bots/{id}/send-queued-now	P3-4n-b #2502
 PUT	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
 PATCH	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
 DELETE	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
-POST	/api/messages/{id}/translate	P3-5i #2469	
-POST	/api/pending-questions/translate	P3-5i #2469	
-POST	/api/messages/{id}/translate-report	P3-5i #2469	
 POST	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
