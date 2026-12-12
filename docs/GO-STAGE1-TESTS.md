@@ -418,7 +418,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| JSON 整數變浮點 | 寫進 `supervisor_inbox.payload_json` 的大整數走樣 | `go/s1-q17-json-int` |
 | 空清單回 `null` | Rust 回 `[]`，呼叫端可能壞掉 | `go/s1-q18-empty-list` |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
