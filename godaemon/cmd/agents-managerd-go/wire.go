@@ -78,6 +78,7 @@ type core struct {
 	lcSend    lifecycleSendWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	maint     herdrMaintWiring
 	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
@@ -132,6 +133,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
+	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
@@ -380,6 +382,7 @@ func (c *core) validate() error {
 	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	problems = append(problems, c.lcTurn.inputProblems()...)
+	problems = append(problems, pendingProblems(c.maint.in, "maint.in", "pendingHerdrMaintInputs", pendingHerdrMaintInputs)...)
 	if len(problems) == 0 {
 		return nil
 	}
@@ -402,6 +405,7 @@ func (c *core) wirings() []wiring {
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"maint", c.maint},
 		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},
