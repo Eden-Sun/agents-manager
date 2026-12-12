@@ -170,7 +170,7 @@ func h12NewRig(t *testing.T) *h12Rig {
 			t.Fatalf("fence %s: %v", host, err)
 		}
 		paths := map[string]tools.ToolInfo{}
-		for _, kind := range []string{"claude", "codex", "grok"} {
+		for _, kind := range []string{"claude", "codex", "grok", "muse"} {
 			p := "/usr/local/bin/" + kind
 			paths[kind] = tools.ToolInfo{Installed: true, Path: &p}
 		}
@@ -203,6 +203,7 @@ func h12NewRig(t *testing.T) *h12Rig {
 				return []tools.Identity{
 					{Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-cc1-secret"}},
 					{Name: "cc0", Kind: "claude", Host: "local", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-cc0default"}},
+					{Name: "mu1", Kind: "muse", Env: map[string]string{"XDG_CONFIG_HOME": "~/.config-mu1-secret"}},
 				}
 			},
 		},
@@ -250,7 +251,7 @@ func TestLoginSendFailureClosesPaneAndReleasesSlot(t *testing.T) {
 }
 
 func TestKindLogoutSendsPlainCommandWithoutIdentityEnv(t *testing.T) {
-	want := map[string]string{"claude": "claude auth logout", "codex": "codex logout", "grok": "grok logout"}
+	want := map[string]string{"claude": "claude auth logout", "codex": "codex logout", "grok": "grok logout", "muse": "MUSE_NO_AUTO_UPDATE=1 muse logout"}
 	for kind, cmd := range want {
 		rig := h12NewRig(t)
 		if _, err := rig.svc.LogoutKind(context.Background(), "local", kind); err != nil {
@@ -277,6 +278,27 @@ func TestIdentityLogoutCarriesOnlyOwnEnv(t *testing.T) {
 	}
 	if !strings.HasSuffix(sent[0], "claude auth logout") {
 		t.Fatalf("logout command = %q", sent[0])
+	}
+}
+
+func TestMuseIdentityLoginLogoutCarriesOnlyOwnEnv(t *testing.T) {
+	rig := h12NewRig(t)
+	if _, err := rig.svc.Auth(context.Background(), "local", "mu1", false); err != nil {
+		t.Fatal(err)
+	}
+	_, _, sent := rig.shells.snapshot()
+	if len(sent) != 1 || !strings.Contains(sent[0], ".config-mu1-secret") || strings.Contains(sent[0], "cc1-secret") || !strings.HasSuffix(sent[0], "muse login") {
+		t.Fatalf("muse login command = %v", sent)
+	}
+	rig.shells.mu.Lock()
+	rig.shells.sent = nil
+	rig.shells.mu.Unlock()
+	if _, err := rig.svc.Auth(context.Background(), "local", "mu1", true); err != nil {
+		t.Fatal(err)
+	}
+	_, _, sent = rig.shells.snapshot()
+	if len(sent) != 1 || !strings.Contains(sent[0], ".config-mu1-secret") || !strings.HasSuffix(sent[0], "muse logout") {
+		t.Fatalf("muse logout command = %v", sent)
 	}
 }
 

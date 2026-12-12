@@ -2098,6 +2098,9 @@ export class MockTransport implements Transport {
     } else if (st.kind === 'agy') {
       pane.lines.push(`${pane.cwd.split('/').pop() ?? '~'} % ${command}`, 'Select login method:', '> 1. Google OAuth', `Open: ${MOCK_AGY_LOGIN_URL}`, "If you aren't automatically redirected, paste the authorization code below:")
       this.loginPanes.set(`${host || 'local'}/${shell.pane_id}`, { identity: name, codeSent: false, kind: 'agy' })
+    } else if (st.kind === 'muse') {
+      pane.lines.push(`${pane.cwd.split('/').pop() ?? '~'} % ${command}`, 'To sign in, open this link in your browser and approve:', `   ${MOCK_CODEX_DEVICE_URL}`, `   ${MOCK_CODEX_DEVICE_CODE}`, '')
+      this.loginPanes.set(`${host || 'local'}/${shell.pane_id}`, { identity: name, codeSent: false, kind: 'muse' })
     } else if (st.kind === 'codex') {
       pane.lines.push(`${pane.cwd.split('/').pop() ?? '~'} % ${command}`, 'Follow these steps to sign in with ChatGPT using device code authorization:', '1. Open this link in your browser and sign in to your account', `   ${MOCK_CODEX_DEVICE_URL}`, '2. Enter this one-time code (expires in 15 minutes)', `   ${MOCK_CODEX_DEVICE_CODE}`, '')
       this.loginPanes.set(`${host || 'local'}/${shell.pane_id}`, { identity: name, codeSent: false, kind: 'codex' })
@@ -2116,6 +2119,9 @@ export class MockTransport implements Transport {
     if (lp.kind === 'codex') {
       return { host, pane_id: pane, identity: lp.identity, kind: 'codex', flow: 'device', url: MOCK_CODEX_DEVICE_URL, device_code: MOCK_CODEX_DEVICE_CODE, awaiting_code: false, code_sent: false, failure: null }
     }
+    if (lp.kind === 'muse') {
+      return { host, pane_id: pane, identity: lp.identity, kind: 'muse', flow: 'device', url: MOCK_CODEX_DEVICE_URL, device_code: MOCK_CODEX_DEVICE_CODE, awaiting_code: false, code_sent: false, failure: null }
+    }
     if (lp.kind === 'agy') {
       return { host, pane_id: pane, identity: lp.identity, kind: 'agy', flow: 'code', url: MOCK_AGY_LOGIN_URL, device_code: null, awaiting_code: !lp.codeSent, code_sent: lp.codeSent, failure: null }
     }
@@ -2125,7 +2131,7 @@ export class MockTransport implements Transport {
   private loginCode(host: string, pane: string, code: string) {
     const lp = this.loginPanes.get(`${host}/${pane}`)
     if (!lp || !this.shells.has(`${host}/${pane}`)) throw new ApiError(404, { error: 'not_found', what: 'login pane' }, 'login pane not found')
-    if (lp.kind === 'codex') throw new ApiError(409, { error: 'conflict', reason: 'login_code_not_used', sent: false, message: '這個身份用裝置碼登入：到登入網站輸入畫面上的碼就好，不需要貼回終端' }, 'login_code_not_used')
+    if (lp.kind === 'codex' || lp.kind === 'muse') throw new ApiError(409, { error: 'conflict', reason: 'login_code_not_used', sent: false, message: '這個身份用裝置碼登入：到登入網站輸入畫面上的碼就好，不需要貼回終端' }, 'login_code_not_used')
     if (!/^[A-Za-z0-9_.~#:/+=%-]{1,1024}$/.test(code.trim())) throw new ApiError(400, { error: 'bad_request', message: 'code 只能有英數字與 _ . ~ # : / + = % -，最長 1024 字' }, 'bad request')
     if (lp.codeSent) {
       throw new ApiError(409, { error: 'conflict', reason: 'not_awaiting_code', sent: false, retryable: true, message: '登入終端現在不在等 code，一個字都沒送' }, 'not_awaiting_code')
@@ -4416,7 +4422,7 @@ export class MockTransport implements Transport {
     }
   }
 
-  private readonly loginPanes = new Map<string, { identity: string; codeSent: boolean; kind?: 'codex' | 'agy' }>()
+  private readonly loginPanes = new Map<string, { identity: string; codeSent: boolean; kind?: 'codex' | 'agy' | 'muse' }>()
 
   private openShell(host: string, cwd: string) {
     if (host !== 'local') {
