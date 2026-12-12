@@ -32,4 +32,5 @@ var hostLoops = map[string]string{
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
 	herdrintegration.LoopName: "W6",
+	externalRefreshLoopName:   "W6",
 }

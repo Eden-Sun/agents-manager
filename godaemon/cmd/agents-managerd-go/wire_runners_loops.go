@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	apibuildslots "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
@@ -60,11 +61,14 @@ func wireRunnersDB(c *core) error {
 
 func wireRunnersBuilds(c *core) {
 	home, err := os.UserHomeDir()
-	newCounts := buildcounts.NewShadow
+	var counts *buildcounts.Snapshotter
 	if c.rt.Mode == ports.ModeLive {
-		newCounts = buildcounts.New
+		counts = buildcounts.New(c.store, c.dataRoot(), c.configPath(), home, err == nil)
+		apibuildslots.Configure(counts)
+		c.onShutdown = append(c.onShutdown, apibuildslots.Reset)
+	} else {
+		counts = buildcounts.NewShadow(c.store, c.dataRoot(), c.configPath(), home, err == nil)
 	}
-	counts := newCounts(c.store, c.dataRoot(), c.configPath(), home, err == nil)
 	listeners := func() int {
 		if c.events.ws == nil {
 			return 0

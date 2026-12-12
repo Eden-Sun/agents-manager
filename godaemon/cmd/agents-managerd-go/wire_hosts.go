@@ -146,7 +146,7 @@ func wireHosts(c *core) error {
 		Interfaces:            c.outbound.interfaces,
 		PreviewPort:           func() uint16 { return c.previewCfg(c.lifetime()).Port() },
 		PreviewLoopback:       c.outbound.previewLoopback,
-		Handler:               func(port uint16) http.Handler { return c.hosts.previewHandler(port) },
+		Handler:               c.externalPortHandler,
 		RestrictLocalPreviews: func(ctx context.Context) { c.hosts.restrictPreviews(ctx) },
 		Shutdown:              c.lifetime(),
 	}, false)
@@ -205,18 +205,20 @@ func wireHosts(c *core) error {
 	}
 	cclass.Configure(*c.hosts.cclass)
 	c.onShutdown = append(c.onShutdown, cclass.Reset)
+	c.wireExternalRefresh(external)
 
 	c.recover = append(c.recover,
 		step{order: 10, name: "external-access-start", run: func(ctx context.Context) error {
-			external.Start(ctx, false)
-			return nil
+			return c.startExternalAccess(ctx, store, external)
 		}},
-		step{order: 80, name: "hosts-apply-config", run: func(context.Context) error {
+		step{order: 80, name: "hosts-apply-config", run: func(ctx context.Context) error {
 			cfg, err := store.Get()
 			if err != nil {
 				return err
 			}
-			conns.mgr.Apply(hostwire.HostCfgs(cfg.Hosts))
+			cfgs := hostwire.HostCfgs(cfg.Hosts)
+			conns.mgr.Apply(cfgs)
+			c.rebaseActiveRunHostEpochs(ctx, cfgs)
 			return nil
 		}},
 	)
@@ -251,13 +253,7 @@ func (c *core) hostEventInputs() hostEventInputs {
 			h.conns.hooks.SetLocalHerdrConnected(up)
 			c.emitDaemonStatus(ctx)
 		},
-		RefreshHerdrVersion: func(ctx context.Context, host string) {
-			if c.rt.Mode != ports.ModeLive {
-				slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
-				return
-			}
-			c.refreshHerdrVersion(ctx, host)
-		},
+		RefreshHerdrVersion: c.eventRefreshHerdrVersion,
 	}
 }
 

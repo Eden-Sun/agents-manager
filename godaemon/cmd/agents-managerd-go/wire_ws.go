@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -23,6 +24,11 @@ func wirePushSocket(c *core) error {
 	}
 	if c.rt.Mode == ports.ModeLive {
 		opts.CheckSession = c.liveSocketCheck(d)
+		if c.hosts.external != nil {
+			opts.AllowLAN = c.hosts.external.AllowLAN
+			opts.ExtraHosts = access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS"))
+			opts.Revoked = c.hosts.external.Lease
+		}
 	}
 	h, err := ws.New(opts)
 	if err != nil {

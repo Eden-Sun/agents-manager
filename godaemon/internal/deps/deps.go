@@ -10,11 +10,13 @@ import (
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 type Deps struct {
 	DB             *sql.DB
+	LiveStore      *db.CoreStore
 	DataDir        string
 	UIToken        auth.Token
 	ServiceTokens  map[string]auth.Token

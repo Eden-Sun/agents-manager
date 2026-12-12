@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/attach"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -128,8 +129,8 @@ func apiAdvisor(ctx context.Context, rt *Runtime, to *db.Bot, dispatch bool, p a
 		return to.Role != nil && *to.Role == "advisor", nil
 	}
 	var from *db.Bot
-	if p.Kind == auth.Bot {
-		b, err := rt.anyBot(ctx, p.BotID)
+	if caller, ok := p.CallerBot(); ok {
+		b, err := rt.anyBot(ctx, caller)
 		if err != nil {
 			return false, upstreamErr(err)
 		}
@@ -161,7 +162,7 @@ func apiKindGate(ctx context.Context, rt *Runtime, to *db.Bot, p auth.Principal,
 	if !kinds.IsAPI(to.Kind) {
 		return nil
 	}
-	dispatch := p.Kind == auth.Bot || b.relayFrom != nil
+	dispatch := p.Kind == auth.Bot || p.Kind == auth.Child || b.relayFrom != nil
 	advisor, err := apiAdvisor(ctx, rt, to, dispatch, p)
 	if err != nil {
 		return err
@@ -198,6 +199,9 @@ func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal
 		return nil, botUserOnly()
 	}
 	if (b.startIfStopped || b.sendNow) && !user {
+		if p.Kind != auth.Bot {
+			return nil, botUserOnly()
+		}
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {
 			return nil, upstreamErr(err)
@@ -231,6 +235,16 @@ func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal
 	var rel *relayauth.Relay
 	if user {
 		err = refuseUserRelay(ctx, rt.Store, id, b.relayFrom)
+	} else if p.Kind == auth.Child {
+		child, e := rt.anyBot(ctx, p.ChildID)
+		if e != nil {
+			return nil, upstreamErr(e)
+		}
+		claim := trimmed(b.relayFrom)
+		if child == nil || child.DeletedAt != nil || child.ManagedBy != "child" || child.ParentBotID == nil || *child.ParentBotID != p.ParentBotID || p.ChildID == agentrelay.DaemonSender || id != p.ParentBotID || p.ChildID == id || claim != "" && claim != p.ChildID {
+			return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "child_scope_denied"})
+		}
+		rel = &relayauth.Relay{From: p.ChildID}
 	} else {
 		claim := b.relayFrom
 		if trimmed(claim) == "" {
@@ -380,10 +394,10 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 }
 
 func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relayauth.Relay, id string, kind *string, crid string, b promptIn, attachments []string) (*promptReply, error) {
-	if p.Kind != auth.Bot {
+	sender, ok := p.CallerBot()
+	if !ok {
 		return nil, bad("expect_result requires a bot principal")
 	}
-	sender := p.BotID
 	if rel == nil || rel.From != sender {
 		return nil, bad("expect_result requires authenticated relay")
 	}

@@ -43,6 +43,16 @@ type RelayAnnounce struct {
 
 type RelayPane struct{ BotID, PaneID, Purpose string }
 
+func (d *Deps) LiveRouteProblem() string {
+	if why := d.ChildAuthProblem(); why != "" {
+		return why
+	}
+	if d != nil && d.Mode != ports.ModeLive {
+		return "relay 路由需要正式模式"
+	}
+	return d.RouteProblem()
+}
+
 func (d *Deps) RouteProblem() string {
 	if d == nil || d.Store == nil || d.Locks == nil || d.Gate == nil || d.Policy == nil || d.Roles == nil ||
 		d.Hosts == nil || d.Support == nil || d.Watch == nil || d.Sessions == nil || d.Relays == nil {

@@ -116,8 +116,8 @@ func TestEstablishedRunsRecoveryBeforeReconcileAndOnlyForTheMainSession(t *testi
 		recover bool
 		want    []string
 	}{
-		{"main, first connect", LocalHost, Role{Main: true}, false, []string{"reconcile:local:autostart=down", "version:local"}},
-		{"main, reconnect", LocalHost, Role{Main: true}, true, []string{"recover:local/s", "reconcile:local:autostart=down", "version:local"}},
+		{"main, first connect", LocalHost, Role{Main: true}, false, []string{"reconcile:local:autostart=up", "version:local"}},
+		{"main, reconnect", LocalHost, Role{Main: true}, true, []string{"recover:local/s", "reconcile:local:autostart=up", "version:local"}},
 		{"default session", LocalHost, Role{Default: true}, true, []string{"sync-default"}},
 		{"remote host", "far", Role{}, true, []string{"reconcile:far:autostart=up", "version:far"}},
 		{"extra local session", LocalHost, Role{}, false, []string{"reconcile:local:autostart=down"}},
