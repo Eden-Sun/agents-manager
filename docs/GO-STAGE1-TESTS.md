@@ -185,7 +185,7 @@
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
 | B-16 | `stateview`：`limit_hit` 逐顆查與 Rust 批次版同結果；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
-| B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊。等 Q2 合入再派 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
+| B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
 
 ## 4. host：主機、身份、安裝與更新
 
@@ -329,7 +329,7 @@
 | X-9 | host | `hostcrud` 寫死沒有細節的 400 原文改成 axum 原文；預設遠端根目錄寫死的測試改成依實例名 | `I/api/hostcrud`、`I/runners/remotepurge` | 低 | haiku |
 | X-10 | bots | `TestTheExecGetsOneSecondInsideATwoSecondRead` 高負載下會紅，改成比對絕對期限 | `I/lifecycle/remoterollout` | 低 | haiku |
 | X-11 | auth | `TestChildCredentialsAreNeverVerifiedHere` 斷言的是舊行為，改成 B-1 的新行為 | `I/auth` | 中 | haiku |
-| X-12 | cut | 重複參數與 Rust 一致：supervisor 六條清單、排程歷史、`translate-records`、`release-triage` 的已知欄位重複回 400 `duplicate field`，未知欄位重複照收，整數欄位空字串或超範圍回 400 原文；`panes` 的 `unowned` 與 outbox 的 `inline` 取最後一個。400 先於 404。等 Q1 合入再派 | `I/api/c1`、`I/api/c6`、`I/api/c7`、`I/runners/supapi/read.go`、`I/api/outbox` | 中 | haiku |
+| X-12 | cut | 重複參數與 Rust 一致：supervisor 六條清單、排程歷史、`translate-records`、`release-triage` 的已知欄位重複回 400 `duplicate field`，未知欄位重複照收，整數欄位空字串或超範圍回 400 原文；`panes` 的 `unowned` 與 outbox 的 `inline` 取最後一個。400 先於 404 | `I/api/c1`、`I/api/c6`、`I/api/c7`、`I/runners/supapi/read.go`、`I/api/outbox` | 中 | haiku |
 
 ## 10. 與 Rust 刻意不同：照 Go 現況寫測試
 
@@ -347,7 +347,7 @@
 | host | 關機取消跑到一半的 baseline 自動補齊；下次開機重做、不留半份 | 等它跑完 | 固定，測試見 H-26 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
-| bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，Q2 修改中，測試見 B-18 |
+| bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
@@ -368,7 +368,5 @@
 | 項目 | 現況 | 位置 |
 |---|---|---|
 | `/relay/spawn/*` 一直轉 Rust | `RouteGap` 等一個名為 `models-refresh` 的迴圈，Rust 與 Go 都沒有這個迴圈；應改查 `c.run.modelsRefresh`。bots 領域修改中，B-7 等它合入再派 | `C/wire_api_relay.go`、`C/wire_runners_gaps.go` |
-| Q1：重複參數 | 要與 Rust 一致，是程式修改，修改中。測試見 X-12 | 同 X-12 |
-| Q2：時間溢位 | 回 500 並記 log，現況是轉 Rust；修改中。測試見 B-18 | 同 B-18 |
 | W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。由 `opus-high-cc1` 補審，排在各領域的合併審查之後 | #2527 |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
