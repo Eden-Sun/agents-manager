@@ -436,6 +436,7 @@
 | Console 餘額暫存檔清理範圍過寬 | 清理會刪掉與暫存檔同樣命名樣式、超過十分鐘的使用者自建檔案或目錄。細節見工單 | `internal/services/ai/consolebalance/state_files.go` |
 | 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
+| agy 複本清理的失敗路徑（切換後再做） | 複本失敗後不補刪、不補登記；鎖定快照隨請求取消；身份讀不到時清掃改看預設帳號目錄，只刪該登記 id、不動別的檔，但找不到即註銷登記，身份目錄裡多留一份複本；「先登記再複製」未做（要改資料表） | 分支 `go/s1-schedules-fix`（`6468d4278`）、`internal/agycopy/agycopy.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
 | 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
 
