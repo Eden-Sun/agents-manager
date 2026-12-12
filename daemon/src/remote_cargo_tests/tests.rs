@@ -1245,12 +1245,12 @@ async fn password_file_is_private_and_metadata_does_not_echo_the_secret() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// 舊版設定（沒有 `password_id`）照舊讀固定檔名；`None`＝沿用（換主機也一樣）、`Some("")`＝清掉、新密碼＝換一份新檔、舊檔刪掉。
 /// 設定明確指到一份密碼檔而它不見了是錯誤，不能悄悄改用 key/agent；手改壞的 id 不能變成路徑。
 #[tokio::test]
 async fn saving_settings_keeps_clears_or_replaces_the_password_as_asked() {
     let dir = secret_dir();
     let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    store.update(|c| { c.build.remote.host = "b".into(); Ok(()) }).await.unwrap();
     std::fs::write(dir.join(PASSWORD_FILE), "legacy-pw\n").unwrap();
     let legacy = store.get().await.build.remote;
     assert_eq!(legacy.password_id, None);
@@ -1266,7 +1266,7 @@ async fn saving_settings_keeps_clears_or_replaces_the_password_as_asked() {
     assert_eq!(secret(&dir, &r).unwrap().as_deref(), Some("pw2"));
     assert_eq!(password_files(&dir), vec![(format!("{PASSWORD_FILE}.{id}"), 0o600)], "舊版固定檔名要刪掉");
 
-    let r = commit_remote(&store, &dir, None, |r| r.host = "c".into()).await.unwrap();
+    let r = commit_remote(&store, &dir, None, |r| r.host = "b".into()).await.unwrap();
     assert_eq!((r.password_id.as_deref(), secret(&dir, &r).unwrap().as_deref()), (Some(id.as_str()), Some("pw2")));
 
     let r = commit_remote(&store, &dir, Some(""), |_| {}).await.unwrap();
@@ -1283,6 +1283,109 @@ async fn saving_settings_keeps_clears_or_replaces_the_password_as_asked() {
         assert!(secret(&dir, &r).is_err(), "{bad}");
         assert!(!password_is_set(&dir, &r), "{bad}");
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn changing_target_discards_the_old_password() {
+    let changes: [fn(&mut BuildRemoteCfg); 3] = [
+        |r| r.host = "other-host".into(),
+        |r| r.user = "other-user".into(),
+        |r| r.ssh_port = 2222,
+    ];
+    for change in changes {
+        let dir = secret_dir();
+        let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+        commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = "new-host".into(); r.user = "ci".into(); }).await.unwrap();
+        let remote = commit_remote(&store, &dir, None, change).await.unwrap();
+        assert_eq!(remote.password_id.as_deref(), Some(""));
+        assert_eq!(secret(&dir, &remote).unwrap(), None);
+        assert_eq!(sanitized(&remote, &dir)["password_set"], false);
+        assert!(password_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn unchanged_target_and_explicit_passwords_are_preserved() {
+    let dir = secret_dir();
+    let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = "new-host".into(); r.user = "ci".into(); }).await.unwrap();
+    let remote = commit_remote(&store, &dir, None, |r| { r.host = " new-host ".into(); r.max_concurrent = 2; }).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_OLD_PASSWORD"));
+    let remote = commit_remote(&store, &dir, Some("FAKE_NEW_PASSWORD"), |r| r.host = "other-host".into()).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_NEW_PASSWORD"));
+    let remote = commit_remote(&store, &dir, Some(""), |r| r.host = "third-host".into()).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap(), None);
+    assert!(password_files(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_host_that_differs_only_in_case_is_another_target() {
+    for (old, new) in [("local", "LOCAL"), ("LOCAL", "local"), ("new-host", "NEW-HOST")] {
+        let dir = secret_dir();
+        let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+        commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = old.into(); r.user = "ci".into(); }).await.unwrap();
+        let remote = commit_remote(&store, &dir, None, |r| r.host = new.into()).await.unwrap();
+        assert_eq!(remote.password_id.as_deref(), Some(""), "{old} -> {new}");
+        assert_eq!(secret(&dir, &remote).unwrap(), None, "{old} -> {new}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn legacy_password_does_not_follow_a_changed_target() {
+    let dir = secret_dir();
+    let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    store.update(|c| { c.build.remote.host = "new-host".into(); Ok(()) }).await.unwrap();
+    std::fs::write(dir.join(PASSWORD_FILE), "FAKE_OLD_PASSWORD").unwrap();
+    let remote = commit_remote(&store, &dir, None, |_| {}).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_OLD_PASSWORD"));
+    let remote = commit_remote(&store, &dir, None, |r| r.host = "other-host".into()).await.unwrap();
+    assert_eq!(remote.password_id.as_deref(), Some(""));
+    assert_eq!(secret(&dir, &remote).unwrap(), None);
+    assert!(password_files(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_failed_target_change_keeps_the_old_pair() {
+    let dir = secret_dir();
+    let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| r.host = "new-host".into()).await.unwrap();
+    SECRET_FAULT.with(|f| f.set(Some(("config", Fault::Fail))));
+    let result = commit_remote(&store, &dir, None, |r| r.host = "other-host".into()).await;
+    SECRET_FAULT.with(|f| f.set(None));
+    assert!(result.is_err());
+    let remote = store.get().await.build.remote;
+    assert_eq!(remote.host, "new-host");
+    assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_OLD_PASSWORD"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn clearing_and_replacing_the_target_never_restores_the_password() {
+    let dir = secret_dir();
+    let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = "new-host".into(); r.user = "ci".into(); }).await.unwrap();
+    let remote = commit_remote(&store, &dir, None, |r| { r.enabled = false; r.host.clear(); r.user.clear(); }).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap(), None);
+    let remote = commit_remote(&store, &dir, None, |r| { r.enabled = true; r.host = "other-host".into(); r.user = "ci".into(); }).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap(), None);
+    assert!(password_files(&dir).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_disabled_target_does_not_carry_its_password_to_another_host() {
+    let dir = secret_dir();
+    let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+    commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = "new-host".into(); r.user = "ci".into(); }).await.unwrap();
+    commit_remote(&store, &dir, None, |r| r.enabled = false).await.unwrap();
+    let remote = commit_remote(&store, &dir, None, |r| { r.enabled = true; r.host = "other-host".into(); }).await.unwrap();
+    assert_eq!(secret(&dir, &remote).unwrap(), None);
+    assert!(password_files(&dir).is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
 
