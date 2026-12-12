@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -235,7 +236,7 @@ func newRemoteRig() *remoteRig {
 	f := &fakeRemote{run: &run, host: "far", fence: &ports.HostFence{HostID: "far", Generation: 3}, current: true, live: remoteSID,
 		tail: askLine("toolu_1"), tailOK: true}
 	g := &remoteRig{f: f, bot: db.Bot{ID: "b", Kind: "claude"}, run: run, now: time.Now()}
-	g.r = NewRemote(f)
+	g.r = NewRemote(f, appstate.NewBackground())
 	g.r.Clock = func(string) time.Time { return g.now }
 	return g
 }
@@ -405,7 +406,7 @@ func TestTheCheckAfterJevAlwaysReadsTheRemoteFreshWhileTheTailIsCached(t *testin
 		t.Fatal(ok, fresh)
 	}
 	for i := range 2 {
-		if !QuestionPending(ctx, h, g.bot, g.run, "toolu_1") || g.f.reads() != i+2 {
+		if !QuestionPending(ctx, appstate.NewBackground(), h, g.bot, g.run, "toolu_1") || g.f.reads() != i+2 {
 			t.Fatal("before and after asking Jev each read the remote", g.f.reads())
 		}
 	}
@@ -413,11 +414,11 @@ func TestTheCheckAfterJevAlwaysReadsTheRemoteFreshWhileTheTailIsCached(t *testin
 	if log, _, fresh := g.tail(); log != askLine("toolu_1") || fresh {
 		t.Fatal("the tail is still cached", fresh)
 	}
-	if QuestionPending(ctx, h, g.bot, g.run, "toolu_1") || g.f.reads() != 4 {
+	if QuestionPending(ctx, appstate.NewBackground(), h, g.bot, g.run, "toolu_1") || g.f.reads() != 4 {
 		t.Fatal("a question answered while Jev was thinking must not stay pending", g.f.reads())
 	}
 	g.f.set(func(f *fakeRemote) { f.live = "" })
-	if QuestionPending(ctx, h, g.bot, g.run, "toolu_1") || g.f.reads() != 4 {
+	if QuestionPending(ctx, appstate.NewBackground(), h, g.bot, g.run, "toolu_1") || g.f.reads() != 4 {
 		t.Fatal("no live session, no read")
 	}
 }

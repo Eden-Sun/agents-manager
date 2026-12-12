@@ -26,6 +26,7 @@ var p2Groups = map[string][]string{
 		"POST /api/bots/{id}/interrupt",
 		"POST /api/bots/{id}/keep-warm/skip",
 		"POST /api/bots/{id}/keys",
+		"POST /api/bots/{id}/member",
 		"POST /api/bots/{id}/prompt",
 		"POST /api/bots/{id}/recheck-status",
 		"POST /api/bots/{id}/restart",
@@ -36,6 +37,7 @@ var p2Groups = map[string][]string{
 		"POST /api/bots/{id}/text",
 		"POST /api/projects",
 		"POST /api/projects/{id}/bots",
+		"POST /api/projects/{id}/members",
 		"POST /api/turns/{id}/abandon",
 		"POST /api/turns/{id}/withdraw",
 		"POST /hook/{provider}",
@@ -86,6 +88,12 @@ var p2Groups = map[string][]string{
 	},
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
+	},
+	"herdr-maintenance": {
+		"POST /api/supervisor/herdr-maintenance/open",
+		"POST /api/supervisor/herdr-maintenance/end",
+		"POST /api/services/herdr-upgrade/notify",
+		"POST /api/services/herdr-upgrade/resume/{id}",
 	},
 	"preview": {
 		"POST /api/bots/{id}/preview",

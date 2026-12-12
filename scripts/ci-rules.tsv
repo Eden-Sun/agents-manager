@@ -55,8 +55,8 @@ crates/am-base/src/outbox_delete_remote.py|daemon,go|@rust|@default
 daemon/src/runners/codex_async_question.rs|daemon,go|@rust|@default
 daemon/src/runners/codex_model_migration.rs|daemon,go|@rust|@default
 scripts/*.md|ops|-|@default
-docs/goals/agm-supervisor-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
-docs/goals/agm-responder-persona.md|daemon|supervisor_tests::responder::,supervisor_tests::setup::|@default
+docs/goals/agm-supervisor-persona.md|daemon,go|supervisor_tests::responder::,supervisor_tests::setup::|@default
+docs/goals/agm-responder-persona.md|daemon,go|supervisor_tests::responder::,supervisor_tests::setup::|@default
 docs/API.md|daemon|api_route_methods_match_documented_inventory,ws_event_docs_tests::|@default
 daemon/tests/fixtures/api_bot/*|daemon|api_bot::|@default
 daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
@@ -118,6 +118,9 @@ daemon/src/drafts.rs|daemon,go|@rust|@default
 daemon/src/shell.rs|daemon,go|@rust|@default
 daemon/src/shell_identity_delete.rs|daemon,go|@rust|@default
 daemon/src/runners/login_assist.rs|daemon,go|@rust|@default
+daemon/src/runners/quota_agy.rs|daemon,go|@rust|@default
+daemon/src/tool_install_shell.rs|daemon,go|@rust|@default
+daemon/src/app_ports_p3.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist.rs|daemon,go|@rust|@default
 crates/am-base/src/muse_identity.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default
@@ -146,6 +149,8 @@ daemon/src/api_bot/runtime.rs|daemon,go|@rust|@default
 daemon/src/api_bot/prompt.rs|daemon,go|@rust|@default
 daemon/src/api_bot/native_prompt.rs|daemon,go|@rust|@default
 daemon/src/api_bot/startup_gate.rs|daemon,go|@rust|@default
+daemon/src/api_bot/timeline.rs|daemon,go|@rust|@default
+daemon/src/api_bot_turn_cost.rs|daemon,go|@rust|@default
 crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
@@ -156,7 +161,10 @@ daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
 daemon/src/state.rs|daemon,go|@rust|@default
 daemon/src/send_now_capability.rs|daemon,go|@rust|@default
 daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
+daemon/src/herdr_integration.rs|daemon,go|@rust|@default
 daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
+daemon/src/herdr_upgrade/real.rs|daemon,go|@rust|@default
+daemon/src/runners/herdr_maintenance.rs|daemon,go|@rust|@default
 daemon/src/role_policy.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/primary_order.rs|daemon,go|@rust|@default

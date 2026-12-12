@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/personadoc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
@@ -34,7 +35,9 @@ func wireSupervisor(c *core) error {
 			}
 		},
 		DataDir:     c.shadowRoot,
+		PersonaDoc:  personadoc.Patrol(),
 		EmbeddedCLI: herdrshim.AgmShim(),
+		Setup:       supervisorSetup(c),
 		Supervisor:  supwire.DefaultSupervisorConfig,
 		Thresholds:  supwire.DefaultThresholds,
 	})
@@ -46,7 +49,7 @@ func wireSupervisor(c *core) error {
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})
 	}
-	for _, s := range w.Recover() {
+	for _, s := range append(w.SetupRecover(), w.Recover()...) {
 		c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 	}
 	supapi.Configure(w.APIRuntime())

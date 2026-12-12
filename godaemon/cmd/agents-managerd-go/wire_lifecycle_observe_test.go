@@ -135,7 +135,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	want := []string{
 		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "child", "claims",
 		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
-		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
+		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile",
 		"remoteHomes", "sessions", "statusline", "tools",
 	}
 	if !reflect.DeepEqual(missing, want) {
