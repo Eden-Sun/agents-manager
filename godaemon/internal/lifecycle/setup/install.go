@@ -260,7 +260,7 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	}
 	out := []string{}
 	if restricted == nil {
-		out = PermissionArgs(bot.Kind, bot.AutoApprove != 0)
+		out = PermissionArgs(bot.Kind, bot.AutoApprove != 0, muse.IsAPIModel(trimmedOpt(bot.Model)))
 	}
 	if bot.Kind == muse.Kind {
 		out = append(append(muse.LaunchArgs(), out...), museHUDArgs()...)

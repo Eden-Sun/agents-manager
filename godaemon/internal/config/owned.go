@@ -33,6 +33,7 @@ var (
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
 			"console_org_id": true, "api_bot": true, "voice_input": true},
+		"muse_api": {"enabled": true, "key_file": true},
 	}
 	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
@@ -107,6 +108,7 @@ type ownedDoc struct {
 	Changelog  *ChangelogTranslateCfg `toml:"changelog_translate,omitempty"`
 	ClaudeAPI  *claudeAPIDoc          `toml:"claude_api,omitempty"`
 	OpenAIAPI  *openAIAPIDoc          `toml:"openai_api,omitempty"`
+	MuseAPI    *museAPIDoc            `toml:"muse_api,omitempty"`
 	Agents     *agentsDoc             `toml:"agents,omitempty"`
 	Codex      *CodexCfg              `toml:"codex,omitempty"`
 	Claude     *ClaudeCfg             `toml:"claude,omitempty"`
@@ -139,6 +141,19 @@ type agentsDoc struct {
 	FleetOperators   []string       `toml:"fleet_operators,omitempty"`
 }
 
+type museAPIDoc struct {
+	Enabled bool   `toml:"enabled"`
+	KeyFile string `toml:"key_file"`
+}
+
+func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
+	a := unlessDefault(c, d)
+	if a == nil {
+		return nil
+	}
+	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile}
+}
+
 func unlessDefault[T any](v, def T) *T {
 	if sameValue(v, def) {
 		return nil
@@ -151,7 +166,8 @@ func ownedView(c Config, seen []byte) ownedDoc {
 	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build,
 		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
-		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI)}
+		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
+		MuseAPI: museAPIDocOf(c.MuseAPI, d.MuseAPI)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
@@ -184,6 +200,7 @@ func unowned(c Config) Config {
 	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}
+	c.MuseAPI = MuseAPICfg{}
 	return c
 }
 
@@ -193,6 +210,7 @@ func withUnownedOf(from, c Config) Config {
 	from.Agents, from.Codex, from.Claude, from.Updates = c.Agents, c.Codex, c.Claude, c.Updates
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI
+	from.MuseAPI = c.MuseAPI
 	return from
 }
 func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {

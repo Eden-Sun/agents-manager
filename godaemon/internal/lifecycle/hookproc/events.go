@@ -202,28 +202,45 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if k.Reason == hookrecv.FailureInterrupted {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
-	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
-		flagLogin := e.provider == "claude" || e.provider == "agy"
-		if e.provider == muse.Kind {
-			field := func(keys ...string) string {
-				for _, key := range keys {
-					if v, ok := str(e.body.Payload, key); ok {
-						if t := strings.TrimSpace(v); t != "" {
-							return t
-						}
+	apiBot := e.bot.Kind == muse.Kind && e.bot.Model != nil && muse.IsAPIModel(*e.bot.Model)
+	billing := false
+	var museTexts []string
+	if e.provider == muse.Kind {
+		field := func(keys ...string) string {
+			for _, key := range keys {
+				if v, ok := str(e.body.Payload, key); ok {
+					if t := strings.TrimSpace(v); t != "" {
+						return t
 					}
 				}
-				return ""
 			}
-			detail := ""
-			if d := hookrecv.FailureDetail(e.body.Payload); d != nil {
-				detail = strings.TrimSpace(*d)
+			return ""
+		}
+		detail := ""
+		if d := hookrecv.FailureDetail(e.body.Payload); d != nil {
+			detail = strings.TrimSpace(*d)
+		}
+		museTexts = []string{
+			field("last_assistant_message", "lastAssistantMessage"),
+			field("error_details", "errorDetails"),
+			detail,
+		}
+		if apiBot {
+			for _, text := range museTexts {
+				if text != "" && muse.IsAPIBillingFailureLine(text) {
+					billing = true
+					break
+				}
 			}
-			for _, text := range []string{
-				field("last_assistant_message", "lastAssistantMessage"),
-				field("error_details", "errorDetails"),
-				detail,
-			} {
+			if !billing && muse.IsAPIBillingFailureLine(deref(k.Detail)) {
+				billing = true
+			}
+		}
+	}
+	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
+		flagLogin := e.provider == "claude" || e.provider == "agy"
+		if e.provider == muse.Kind && !apiBot {
+			for _, text := range museTexts {
 				if text != "" && muse.IsAuthFailureLine(text) {
 					flagLogin = true
 					break
@@ -240,7 +257,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if e.admitted != nil && seen == "" {
+	if e.admitted != nil && seen == "" && !apiBot {
 		if line, ok := quotaLine(k); ok {
 			if err := p.markLimitHit(ctx, e.bot, line); err != nil {
 				return "", err
@@ -275,10 +292,20 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	reason := k.Reason
+	if billing {
+		reason = hookrecv.FailureAPI
+	}
 	detail := strings.TrimSpace(deref(k.Detail))
-	note := "這一回合失敗收尾（" + k.Reason.Label() + "）：agent 沒有給原因。"
+	note := "這一回合失敗收尾（" + reason.Label() + "）：agent 沒有給原因。"
 	if detail != "" {
-		note = "這一回合失敗收尾（" + k.Reason.Label() + "）：" + detail
+		note = "這一回合失敗收尾（" + reason.Label() + "）：" + detail
+	}
+	if billing {
+		note = "這一回合失敗收尾（" + reason.Label() + "）：" + muse.APIBillingProblemMessage
+		if detail != "" {
+			note += "：" + detail
+		}
 	}
 	var message db.Message
 	err = p.write(ctx, func(q db.CoreConn) error {

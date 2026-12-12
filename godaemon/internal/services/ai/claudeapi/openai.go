@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 const (
@@ -43,7 +44,7 @@ func classError(c openai.ErrorClass) *Error {
 	case openai.ErrClassRateLimited:
 		return &Error{Kind: KindRateLimited, RetryAfterSecs: c.RetryAfterSecs}
 	case openai.ErrClassInsufficientQuota:
-		return statusError(http.StatusTooManyRequests)
+		return &Error{Kind: KindNoCredits, Status: http.StatusTooManyRequests}
 	case openai.ErrClassModelRejected, openai.ErrClassInvalidRequest:
 		return statusError(http.StatusBadRequest)
 	case openai.ErrClassUnknown:
@@ -110,7 +111,11 @@ func (c OpenAIClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, openAIErrorBodyCap))
 		retryAfter := res.Header.Get("Retry-After")
 		failure := statusError(res.StatusCode)
-		if openai.ClassifyHTTP(res.StatusCode, strings.ToValidUTF8(string(raw), "�"), &retryAfter).Kind == openai.ErrClassRateLimited {
+		switch openai.ClassifyHTTP(res.StatusCode, strings.ToValidUTF8(string(raw), "�"), &retryAfter).Kind {
+		case openai.ErrClassInsufficientQuota:
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
+			failure = &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
+		case openai.ErrClassRateLimited:
 			failure = rateLimited(retryAfter)
 		}
 		code, kind := openAIErrorCodes(raw)
@@ -147,6 +152,9 @@ func settleOpenAI(r Request, outcome openai.Outcome) (Outcome, *Usage, *Error) {
 	stop := "end_turn"
 	switch {
 	case outcome.Kind == openai.OutcomeFailed:
+		if outcome.Class.Kind == openai.ErrClassInsufficientQuota {
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
+		}
 		return Outcome{}, nil, classError(outcome.Class)
 	case outcome.Kind == openai.OutcomeTruncated:
 		return Outcome{}, nil, statusError(0)
@@ -168,5 +176,6 @@ func settleOpenAI(r Request, outcome openai.Outcome) (Outcome, *Usage, *Error) {
 	if output.Refusal != nil && stop == "refusal" {
 		text = *output.Refusal
 	}
+	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
 	return Outcome{Text: text, Model: r.Model, StopReason: stop, Usage: useUsage(output.Usage)}, nil, nil
 }

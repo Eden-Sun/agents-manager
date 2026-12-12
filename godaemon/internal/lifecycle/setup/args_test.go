@@ -61,8 +61,8 @@ func TestFullModelIDsAreVerbatimAndRetiredOnesRewritten(t *testing.T) {
 }
 
 func TestAgyTakesItsPermissionFlagAndAModelSlugButNoEffortOrFast(t *testing.T) {
-	argsAre(t, PermissionArgs("agy", true), "--dangerously-skip-permissions")
-	argsAre(t, PermissionArgs("agy", false))
+	argsAre(t, PermissionArgs("agy", true, false), "--dangerously-skip-permissions")
+	argsAre(t, PermissionArgs("agy", false, false))
 	for _, c := range [][3]string{
 		{"gemini-3.8-flash-high", "", "gemini-3.8-flash-high"},
 		{"claude-opus-5-5-high", "", "claude-opus-5-5-high"},
@@ -79,6 +79,15 @@ func TestAgyTakesItsPermissionFlagAndAModelSlugButNoEffortOrFast(t *testing.T) {
 	}
 	argsAre(t, ModelArgs(modelBot("agy", "", "", false)))
 	argsAre(t, PersonaArgs(testBot("agy"), "x", nil, nil))
+}
+
+func TestMuseAPIModelLaunchesAsTheRealModelWithoutContributorMode(t *testing.T) {
+	argsAre(t, ModelArgs(modelBot("muse", "muse-ember-1.1-api", "high", false)), "--model", "muse-ember-1.1", "--reasoning-effort", "high")
+	argsAre(t, ModelArgs(modelBot("muse", "muse-ember-1.1", "", false)), "--model", "muse-ember-1.1")
+	argsAre(t, PermissionArgs("muse", true, true), "--trust-workspace", "--disable-sandbox", "--approval-mode", "never")
+	argsAre(t, PermissionArgs("muse", false, true), "--disable-sandbox")
+	argsAre(t, PermissionArgs("muse", true, false), "--trust-workspace", "--disable-sandbox", "--approval-mode", "never", "--contributor-mode", "on")
+	argsAre(t, PermissionArgs("muse", false, false), "--disable-sandbox", "--contributor-mode", "on")
 }
 
 func TestGrokAndClaudeEffort(t *testing.T) {

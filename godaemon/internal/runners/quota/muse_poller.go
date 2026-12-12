@@ -55,6 +55,9 @@ func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *
 		Reason    string          `json:"reason"`
 		Allowance json.RawMessage `json:"allowance"`
 	}
+	if json.Unmarshal([]byte(text), &response) == nil && response.Reason == "api_key" {
+		return nil, nil
+	}
 	if json.Unmarshal([]byte(text), &response) != nil || response.Reason != "server_sent_no_usage" || string(response.Allowance) != "null" {
 		return nil, fmt.Errorf("unexpected `muse usage --json` output: %s", strings.TrimSpace(text))
 	}

@@ -173,3 +173,24 @@ test('登入過期：退回推算值並提示重新匯出', async () => {
     assert.match(tip, /估算/)
   })
 })
+
+test('餘額用完：晶片警示並寫明用完，點開有說明與帳單連結', async () => {
+  const exhaustedBalance = {
+    ...anchored,
+    credit_exhausted: true,
+    credit_exhausted_since: '2026-12-13T01:02:03.000Z',
+  }
+  await withBalances(exhaustedBalance, async () => {
+    await mount(<OpenAiBalanceChip />)
+    await settle()
+    assert.match(chip()!.className, /\bwarn\b/)
+    assert.equal(chip()!.querySelector('.quota-balance-v')?.textContent, 'OpenAI 餘額用完')
+    await act(async () => { click(chip()!) })
+    await settle()
+    const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
+    assert.match(dialog?.textContent ?? '', /OpenAI 帳戶沒有餘額了，請儲值後再試。/)
+    const link = dialog?.querySelector<HTMLAnchorElement>('a[href="https://platform.openai.com/settings/organization/billing/"]')
+    assert.ok(link, 'billing link must be present')
+    assert.match(link!.textContent ?? '', /前往 OpenAI 帳單頁儲值/)
+  })
+})

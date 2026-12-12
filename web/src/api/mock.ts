@@ -485,6 +485,7 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'muse-wonder-1.0', display_name: 'muse-wonder-1.0', description: '', is_default: true, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-wonder-1.0-contributor', display_name: 'muse-wonder-1.0-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-ember-1.1', display_name: 'muse-ember-1.1', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'muse-ember-1.1-api', display_name: 'Ember 1.1（API）', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-ember-1.0', display_name: 'muse-ember-1.0', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.3', display_name: 'muse-spark-1.3', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.3-contributor', display_name: 'muse-spark-1.3-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },

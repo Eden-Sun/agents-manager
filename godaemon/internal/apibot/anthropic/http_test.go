@@ -290,6 +290,16 @@ func TestHTTPErrorTruncatesLongMessageAndMasksSecrets(t *testing.T) {
 	}
 }
 
+func TestCreditBalanceTooLowIsItsOwnKind(t *testing.T) {
+	body := `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Console accounts page to add credits"}}`
+	c, _, _ := client(reply(400, nil, textBody(body)))
+	_, err := c.Complete(context.Background(), request(), nil)
+	got := apiError(t, err)
+	if got.Kind == nil || *got.Kind != "credit_balance_too_low" {
+		t.Fatalf("kind = %+v, want credit_balance_too_low", got.Kind)
+	}
+}
+
 func TestEchoedKeyNeverReachesErrorsOrLogs(t *testing.T) {
 	var logs bytes.Buffer
 	previous := slog.Default()
