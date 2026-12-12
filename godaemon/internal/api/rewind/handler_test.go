@@ -108,6 +108,7 @@ func postRewind(t *testing.T, msgID string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/bots/b1/rewind", strings.NewReader(`{"message_id":"`+msgID+`"}`))
 	req.SetPathValue("id", "b1")
+	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	serve(w, req)
 	return w
