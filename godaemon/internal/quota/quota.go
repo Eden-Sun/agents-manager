@@ -9,20 +9,22 @@ import (
 )
 
 const (
-	LocalHost            = "local"
-	CodexPoll            = 300 * time.Second
-	CodexPanePoll        = 60 * time.Second
-	LowRemainingPct      = 30.0
-	CriticalRemainingPct = 5.0
-	StaleAfter           = 30 * time.Minute
-	FiveHourLen          = 5 * time.Hour
-	SevenDayLen          = 7 * 24 * time.Hour
-	SameWindowSlack      = 5 * time.Minute
-	GrokPctClearsMax     = 256
-	AgyGeminiBucket      = "gemini"
-	AgyClaudeGPTBucket   = "claude_gpt"
-	ParkedSource         = "parked-assignment"
-	HeldSource           = "queued-prompt-hold"
+	LocalHost                = "local"
+	CodexPoll                = 300 * time.Second
+	CodexPanePoll            = 60 * time.Second
+	LowRemainingPct          = 30.0
+	CriticalRemainingPct     = 5.0
+	StaleAfter               = 30 * time.Minute
+	FiveHourLen              = 5 * time.Hour
+	SevenDayLen              = 7 * 24 * time.Hour
+	SameWindowSlack          = 5 * time.Minute
+	GrokPctClearsMax         = 256
+	AgyGeminiBucket          = "gemini"
+	AgyGeminiWeeklyBucket    = "gemini_weekly"
+	AgyClaudeGPTBucket       = "claude_gpt"
+	AgyClaudeGPTWeeklyBucket = "claude_gpt_weekly"
+	ParkedSource             = "parked-assignment"
+	HeldSource               = "queued-prompt-hold"
 )
 
 var KINDS = config.CLIKinds

@@ -20,7 +20,6 @@ const (
 
 const (
 	museFrameTail = 24
-	museZoneRows  = 60
 	museLoginTail = 14
 )
 
@@ -141,9 +140,9 @@ func MuseIsWorkingLine(line string) bool {
 }
 
 func museStatusRow(lines []string, top int) (string, bool) {
-	for i := top - 1; i >= max(top-museZoneRows, 0); i-- {
+	for i := top - 1; i >= 0; i-- {
 		l := lines[i]
-		if l != "" && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "└") && !strings.HasPrefix(l, "◆ Queued input") {
+		if l != "" && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "⚠") && !strings.HasPrefix(l, "└") && !strings.HasPrefix(l, "◆ Queued input") {
 			return l, true
 		}
 	}
@@ -190,7 +189,10 @@ func MuseBlocked(screen string) MuseBlock {
 	}) {
 		return MuseApproval
 	}
-	for i := top - 1; i >= max(top-museZoneRows, 0); i-- {
+	for i := top - 1; i >= 0; i-- {
+		if strings.HasPrefix(lines[i], "⚠") {
+			continue
+		}
 		if lines[i] != "" && !strings.HasPrefix(lines[i], " ") {
 			break
 		}

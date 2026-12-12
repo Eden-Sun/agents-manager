@@ -82,6 +82,7 @@ type TurnWire struct {
 	AwaitsStart      int64   `json:"awaits_start"`
 	AwaitsIdle       int64   `json:"awaits_idle"`
 	StartError       *string `json:"start_error"`
+	QueueClass       string  `json:"queue_class"`
 }
 
 func WireTurn(t db.Turn) TurnWire {
@@ -90,6 +91,6 @@ func WireTurn(t db.Turn) TurnWire {
 		Delivery: t.Delivery, ClientRequestID: t.ClientRequestID, NativeSessionID: t.NativeSessionID,
 		NativeTurnID: t.NativeTurnID, CreatedAt: t.CreatedAt, CompletedAt: t.CompletedAt,
 		DeliveryVerified: t.DeliveryVerified, AutoResend: t.AutoResend, AwaitsStart: t.AwaitsStart,
-		AwaitsIdle: t.AwaitsIdle, StartError: t.StartError,
+		AwaitsIdle: t.AwaitsIdle, StartError: t.StartError, QueueClass: t.QueueClass,
 	}
 }

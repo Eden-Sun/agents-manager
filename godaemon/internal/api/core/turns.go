@@ -34,6 +34,17 @@ func withdrawTurn(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeJSON(w, http.StatusOK, map[string]any{"withdrawn": true})
 		return
 	}
+	if rt.Relay != nil {
+		done, err := rt.Relay.WithdrawTurnByUser(r.Context(), turn)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if done {
+			writeJSON(w, http.StatusOK, map[string]any{"text": "", "attachments": []string{}})
+			return
+		}
+	}
 	restored, err := rt.Withdraw.WithdrawTurn(r.Context(), turn)
 	if err != nil {
 		writeErr(w, err)

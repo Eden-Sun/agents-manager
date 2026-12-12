@@ -95,3 +95,83 @@ func TestACreditsHitIsNotReleasedByAnAuthoritativeReading(t *testing.T) {
 	q.SevenDay.ResetsAt = strp("2026-10-19T14:00:00Z")
 	equal(t, RecalibrateLimitHit(credits, &q), &credits, "兩個窗都重開也不是 credits 回來的證據")
 }
+
+func TestAnAgyWeeklyHitSurvivesTheFiveHourRenewalAndClearsOnTheWeeklyRenewal(t *testing.T) {
+	now := clock()
+	at := now.Add(-2 * time.Hour)
+	hit := LimitHit{
+		Message: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 10h30m31s.",
+		Until:   strp(stampAt(at.Add(10*time.Hour + 30*time.Minute + 31*time.Second))),
+		At:      stampAt(at),
+		Bucket:  strp(AgyGeminiWeeklyBucket),
+	}
+	fresh := plainQuota(
+		winAt(9, at.Add(5*time.Hour)),
+		winAt(99.9, at.Add(7*24*time.Hour-time.Hour)),
+		nil,
+	)
+	fresh.Source = "agy-usage"
+	got := RecalibrateLimitHit(hit, &fresh)
+	if got == nil {
+		t.Fatal("5 小時窗換新不可清掉週撞限")
+	}
+	equal(t, got.Until, hit.Until, "週撞限不可被 5 小時窗的重置改早")
+	renewed := fresh.Clone()
+	renewed.SevenDay = winAt(0, at.Add(2*7*24*time.Hour))
+	check(t, RecalibrateLimitHit(hit, &renewed) == nil, "7 天窗真的回來才放行")
+	early := fresh.Clone()
+	early.SevenDay = winAt(99.9, at.Add(8*time.Hour))
+	got = RecalibrateLimitHit(hit, &early)
+	if got == nil || got.Until == nil || *got.Until != stampAt(at.Add(8*time.Hour)) {
+		t.Fatalf("同窗探測到的重置可以把恢復時間改早：%+v", got)
+	}
+	gptHit := hit
+	gptHit.Bucket = strp(AgyClaudeGPTWeeklyBucket)
+	gptFresh := plainQuota(nil, nil, nil)
+	gptFresh.Source = "agy-usage"
+	gptFresh.ClaudeGPTFiveHour = winAt(34, at.Add(5*time.Hour))
+	gptFresh.ClaudeGPTWeekly = winAt(99, at.Add(7*24*time.Hour-time.Hour))
+	got = RecalibrateLimitHit(gptHit, &gptFresh)
+	if got == nil {
+		t.Fatal("Claude/GPT 5 小時窗換新不可清掉該池週撞限")
+	}
+	equal(t, got.Until, gptHit.Until, "Claude/GPT 週撞限不可被 5 小時改早")
+	gptFresh.ClaudeGPTWeekly = winAt(0, at.Add(2*7*24*time.Hour))
+	check(t, RecalibrateLimitHit(gptHit, &gptFresh) == nil, "Claude/GPT 週窗回來才放行")
+}
+
+func TestAnOldAgyHitWithoutTheWeeklyMarkStillLoadsAsTheFiveHourBucket(t *testing.T) {
+	now := clock()
+	at := now.Add(-2 * time.Hour)
+	hit := LimitHit{
+		Message: "Individual quota reached. Resets in 3h.",
+		Until:   strp(stampAt(at.Add(3 * time.Hour))),
+		At:      stampAt(at),
+		Bucket:  strp(AgyGeminiBucket),
+	}
+	fresh := plainQuota(winAt(9, at.Add(5*time.Hour)), winAt(99.9, at.Add(7*24*time.Hour)), nil)
+	fresh.Source = "agy-usage"
+	check(t, RecalibrateLimitHit(hit, &fresh) == nil, "舊記錄沒有週標記：照舊當 5 小時窗，窗換新就放行")
+}
+
+func TestAWeeklyAgyHitSurvivesARestartThroughTheCache(t *testing.T) {
+	e := newTestEnv(t)
+	now := clock()
+	at := now.Add(-2 * time.Hour)
+	q := plainQuota(winAt(9, now.Add(3*time.Hour)), winAt(99.9, now.Add(6*24*time.Hour)), nil)
+	q.Source = "agy-usage"
+	q.LimitHit = &LimitHit{
+		Message: "Individual quota reached. Resets in 10h30m31s.",
+		Until:   strp(stampAt(at.Add(10*time.Hour + 30*time.Minute + 31*time.Second))),
+		At:      stampAt(at),
+		Bucket:  strp(AgyGeminiWeeklyBucket),
+	}
+	e.s.Set("local", "agy", q)
+	e.s = e.restart()
+	e.loadCache(t, e.s)
+	got := e.get(t, QuotaKey("local", "agy"))
+	if got.LimitHit == nil || got.LimitHit.Bucket == nil || *got.LimitHit.Bucket != AgyGeminiWeeklyBucket {
+		t.Fatalf("重啟後週撞限應還在：%+v", got.LimitHit)
+	}
+	equal(t, got.LimitHit.Until, q.LimitHit.Until, "重啟後恢復時間不變")
+}
