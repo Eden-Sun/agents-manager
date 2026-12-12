@@ -609,6 +609,25 @@ func TestAPercentageOutsideZeroToOneHundredNeverReachesTheCacheAsIs(t *testing.T
 	}
 }
 
+func TestSnapshotIncludesExplicitNullMuseQuotaBeforeTheFirstReading(t *testing.T) {
+	e := newTestEnv(t)
+	raw, err := json.Marshal(e.s.Snapshot([]string{LocalHost, "remote"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot struct {
+		Kinds map[string]json.RawMessage `json:"kinds"`
+	}
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"muse", "remote/muse"} {
+		if got := string(snapshot.Kinds[key]); got != "null" {
+			t.Errorf("quota %q = %q, want explicit null", key, got)
+		}
+	}
+}
+
 func TestAReadingNobodyRefreshedForHalfAnHourIsReportedStaleInTheSnapshot(t *testing.T) {
 	e := newTestEnv(t)
 	w := func() *Window { return wnd(10, nil) }
