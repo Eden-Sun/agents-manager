@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 )
 
 const expertNoChild = "專家模式沒有 child：用 agm peers 找同專案的頂層執行者／顧問，以 herdr agent prompt bot:<id> --expect-result 派工；管理者缺人手用 agm hire 增聘執行者。"
@@ -81,7 +83,8 @@ func isSpawnAuthority(method, escaped string) bool {
 func (rv Resolver) botCheck(bot string, r *http.Request) *Rejection {
 	escaped := r.URL.EscapedPath()
 	segs, decodeOK := decodedSegments(escaped)
-	if rej := rv.botSection(r.Context(), bot, r.Method, r.URL, segs, decodeOK); rej != nil {
+	ctx := configcheck.WithHTTPCaller(r.Context(), configcheck.DescribeRequest(r, &bot, nil))
+	if rej := rv.botSection(ctx, bot, r.Method, r.URL, segs, decodeOK); rej != nil {
 		return rej
 	}
 	if rej := rv.agmGate(bot, r.Method, escaped); rej != nil {

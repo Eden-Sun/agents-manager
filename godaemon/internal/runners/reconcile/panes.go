@@ -344,6 +344,16 @@ func (p *Panes) CloseTracked(ctx context.Context, host, paneID string, confirmed
 	if needsConfirm && !confirmed {
 		return nil, ports.NewLcConflict("service pane needs confirm=true", map[string]any{"reason": "service_pane", "pane": info, "unverified": facts == nil})
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, upstream(err)
+	}
+	detached := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		detached, cancel = context.WithDeadline(detached, deadline)
+		defer cancel()
+	}
+	ctx = detached
 	if err := p.closeAndConfirm(ctx, fence, sess, row.WorkspaceID, row.TabID, paneID); err != nil {
 		return nil, err
 	}
