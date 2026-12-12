@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 	MaxNudges    = 2
 	GiveUpAfter  = 90 * time.Second
 	RelayPoll    = 2 * time.Second
+	RelayTask    = "relay-watch"
 	relayNoTurn  = ""
 	giveUpReason = "別的 agent 交辦的這句話沒有被收下：字沒進輸入列，或補了 Enter 也沒有反應（畫面沒有重繪），agent 沒有接手，這一回合不會有回覆。"
 )
@@ -41,6 +43,7 @@ type Watch struct {
 	HeldSince       *time.Time
 	Nudges          int
 	SnapshotAtNudge *Snapshot
+	nudgedPane      string
 	claim           *watchClaim
 }
 
@@ -91,11 +94,12 @@ type RelayHooks interface {
 type Relay struct {
 	store    *db.CoreStore
 	hooks    RelayHooks
+	tasks    ports.BgTasks
 	registry *watchRegistry
 }
 
-func NewRelay(store *db.CoreStore, hooks RelayHooks) *Relay {
-	return &Relay{store: store, hooks: hooks, registry: newWatchRegistry()}
+func NewRelay(store *db.CoreStore, hooks RelayHooks, tasks ports.BgTasks) *Relay {
+	return &Relay{store: store, hooks: hooks, tasks: tasks, registry: newWatchRegistry()}
 }
 
 func (r *Relay) Resolve(ctx context.Context, fromBot, toRunID string) (*db.Run, error) {
@@ -348,7 +352,7 @@ func (r *Relay) Step(ctx context.Context, w *Watch, now time.Time) StepKind {
 		w.HeldSince = &t
 	}
 	since := *w.HeldSince
-	if w.SnapshotAtNudge != nil && composer.SameFrame(bot.Kind, w.SnapshotAtNudge.Text, read.Text) {
+	if w.SnapshotAtNudge != nil && w.nudgedPane == pane && sameSnapshot(bot.Kind, *w.SnapshotAtNudge, *read) {
 		slog.Warn("relayed composer unchanged after Enter; not retrying", "run", w.RunID)
 		w.Nudges = MaxNudges
 	}
@@ -363,7 +367,7 @@ func (r *Relay) Step(ctx context.Context, w *Watch, now time.Time) StepKind {
 	if err != nil {
 		return StepWaiting
 	}
-	if !composer.SameFrame(bot.Kind, candidate.Text, fresh.Text) || !composer.HoldsPrompt(bot.Kind, fresh.Text, w.Text) {
+	if !sameSnapshot(bot.Kind, candidate, fresh) || !composer.HoldsPrompt(bot.Kind, fresh.Text, w.Text) {
 		w.HeldSince = nil
 		return StepWaiting
 	}
@@ -400,12 +404,16 @@ func (r *Relay) Step(ctx context.Context, w *Watch, now time.Time) StepKind {
 		slog.Warn("could not re-send Enter for a relayed prompt", "error", err, "run", w.RunID)
 		return StepWaiting
 	}
-	w.SnapshotAtNudge = &fresh
+	w.SnapshotAtNudge, w.nudgedPane = &fresh, pane
 	w.Nudges++
 	t := now
 	w.HeldSince = &t
 	slog.Warn("relayed prompt was still in the composer; re-sent Enter", "run", w.RunID, "bot", w.BotID)
 	return StepNudged
+}
+
+func sameSnapshot(kind string, before, after Snapshot) bool {
+	return before.Format == after.Format && composer.SameFrame(kind, before.Text, after.Text)
 }
 
 func (r *Relay) inFlight(ctx context.Context, runID string) (*db.Turn, error) {
@@ -528,7 +536,7 @@ func (r *Relay) restoreOpenWatches(ctx context.Context, host string) ([]Watch, e
 	for _, x := range rows {
 		age := GiveUpAfter
 		if t, perr := time.Parse(time.RFC3339Nano, x.created); perr == nil {
-			age = time.Since(t)
+			age = max(now.Sub(t), 0)
 		}
 		mayFail := age < GiveUpAfter
 		started := now
@@ -548,26 +556,25 @@ func (r *Relay) spawn(ctx context.Context, w *Watch) {
 		}
 		w.claim = claim
 	}
-	go r.run(ctx, w)
+	r.tasks.Go(ctx, RelayTask, func(task context.Context) { r.run(task, w) })
 }
 
 func (r *Relay) run(ctx context.Context, w *Watch) {
 	if w.claim != nil {
 		defer w.claim.release()
 	}
-	ticker := time.NewTicker(RelayPoll)
-	defer ticker.Stop()
+	timer := time.NewTimer(RelayPoll)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-ticker.C:
-			switch r.Step(ctx, w, now) {
-			case StepDone, StepGaveUp:
-				return
-			case StepWaiting, StepNudged:
-			}
+		case <-timer.C:
 		}
+		if r.Step(ctx, w, time.Now()) == StepDone {
+			return
+		}
+		timer.Reset(RelayPoll)
 	}
 }
 

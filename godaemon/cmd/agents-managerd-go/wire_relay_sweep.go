@@ -19,17 +19,10 @@ type relaySweepInputs struct {
 
 var pendingRelaySweepInputs = map[string]string{
 	"RefreshBackground": "life：background_jobs::refresh 的 Go 實作指派 c.lcRun.peers.RefreshBackgroundJobs；未接前 child_done 那一段不跑",
-	"APIBots":           "cut：relay.APIBots 的總額上限、native start、native prompt 換掉 wire_api_relay.go 的 apiRelayAPIBots；未接前送給 API bot 的請求維持 pending",
 }
 
 func (c *core) relaySweepInputs() relaySweepInputs {
-	in := relaySweepInputs{RefreshBackground: c.lcRun.peers.RefreshBackgroundJobs}
-	if bots := c.api.relay.deps.APIBots; bots != nil {
-		if _, placeholder := bots.(apiRelayAPIBots); !placeholder {
-			in.APIBots = bots
-		}
-	}
-	return in
+	return relaySweepInputs{RefreshBackground: c.lcRun.peers.RefreshBackgroundJobs, APIBots: c.api.relay.deps.APIBots}
 }
 
 func wireRelaySweep(c *core) error {

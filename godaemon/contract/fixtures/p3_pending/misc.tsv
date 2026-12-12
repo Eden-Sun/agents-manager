@@ -1,0 +1,46 @@
+method	path	ticket	note
+GET	/	go-webui	Go 直接送嵌入的前端，不轉發
+GET	/api/bots/{id}/preview	P3-5j #2494	
+POST	/api/bots/{id}/preview	P3-5j #2494	
+PUT	/api/bots/{id}/preview	P3-5j #2494	
+PATCH	/api/bots/{id}/preview	P3-5j #2494	
+DELETE	/api/bots/{id}/preview	P3-5j #2494	
+GET	/api/bots/{id}/preview/ticket	P3-5j #2494	
+PUT	/api/bots/{id}/preview/ticket	P3-5j #2494	
+PATCH	/api/bots/{id}/preview/ticket	P3-5j #2494	
+DELETE	/api/bots/{id}/preview/ticket	P3-5j #2494	
+PUT	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/build/remote	unassigned	config.Store 還不擁有 [build]（#2564 M15 留下）；擁有後接在 internal/api/buildremote，密碼檔照 Rust commit_remote
+GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
+GET	/api/changelog/translation	P3-5i #2469	
+POST	/api/changelog/translation	P3-5i #2469	
+PUT	/api/claude-api/balance-anchor	P3-5i #2469	
+PUT	/api/claude-api/cap	P3-5i #2469	
+GET	/api/claude-api/ledger	P3-5i #2469	
+PUT	/api/claude-api/settings	P3-5i #2469	
+GET	/api/claude-update/review	P3-5i #2469	
+POST	/api/claude-update/review	P3-5i #2469	
+GET	/api/integration-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
+GET	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
+GET	/api/judge/shadow	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
+GET	/api/mem	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
+PUT	/api/openai-api/balance-anchor	P3-5i #2469	
+PUT	/api/openai-api/settings	P3-5i #2469	
+GET	/api/quota	unassigned	P1 B5 #2370 已關但 cmd 未接（Go 端轉發）
+POST	/api/quota/probe	P3-4k #2450	
+PUT	/api/quota/reset-credit/snooze	P3-4k #2450	
+DELETE	/api/quota/reset-credit/snooze	P3-4k #2450	
+POST	/api/quota/reset-credit/use	P3-4k #2450	
+GET	/api/upstream-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
+POST	/internal/emit	go-404	Go 入口一律 404、不轉發
+GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
