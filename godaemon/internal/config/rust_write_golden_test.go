@@ -178,8 +178,6 @@ func applyGoldenOp(c *config.Config, op string) error {
 	return nil
 }
 
-var goldenHeaderComment = []string{"lost # 政策"}
-
 var goldenSwapKeepsMore = []string{"extra # b 的註解", "extra # 主專案", "extra # 只開本機", "extra # 我的設定：手寫的，別洗掉",
 	"extra # 未來版本才有的區段", "extra # 未知鍵", "extra /future", "extra /projects/bots/secret_note"}
 
@@ -367,9 +365,6 @@ func TestConfigWritesKeepEverythingRustKeeps(t *testing.T) {
 				diff = goldenDiff(t, defaults, text[1], op, rust, got)
 			}
 			known := goldenKnown[name]
-			if text[0] == "policy_tables" && !slices.Contains([]string{"noop", "policy_clear", "policy_scalar", "project_del", "projects_clear"}, op) && got != text[1] {
-				known = goldenHeaderComment
-			}
 			if !slices.Equal(diff, known) {
 				t.Errorf("%s: want exactly the known differences %q, got %q", name, known, diff)
 			}
