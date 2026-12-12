@@ -322,7 +322,6 @@ GET	/api/bots/{id}/suggestion/accept	P3-4n-b #2502
 PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
-GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
@@ -336,7 +335,6 @@ PUT	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482
 PATCH	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 DELETE	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 POST	/api/bots/{id}/api_fresh_target	P3-4f #2482	
-POST	/api/bots/{id}/api-session/retire	P3-4f #2482	
 GET	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PUT	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PATCH	/api/bots/{id}/api-session/retire	P3-4f #2482	
