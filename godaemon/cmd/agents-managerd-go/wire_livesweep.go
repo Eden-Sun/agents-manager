@@ -196,6 +196,21 @@ func (c *core) syncCodexRuntime(ctx context.Context, run db.Run, pane, screen st
 }
 
 func (c *core) refreshCodexCache(ctx context.Context, run db.Run, pane string) {
+	host, err := c.botHost(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	if host != "local" {
+		if c.rt.Mode != ports.ModeLive {
+			return
+		}
+		c.lcTurn.ledger.PromptCache().SpawnRemoteOnce(ctx, c.rt.BgTasks, run.ID, func(ctx context.Context) { c.refreshCodexCacheNow(ctx, run, pane) })
+		return
+	}
+	c.refreshCodexCacheNow(ctx, run, pane)
+}
+
+func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string) {
 	session := run.NativeSessionID
 	if session == nil || strings.TrimSpace(*session) == "" {
 		got, ok := codexLive{c}.LiveSession(ctx, run, pane)
