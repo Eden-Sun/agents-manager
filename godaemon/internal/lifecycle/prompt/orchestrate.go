@@ -367,6 +367,12 @@ func heldByGrace(req PromptRequest) bool {
 }
 
 func (o *Orchestrator) innerLocked(ctx context.Context, guard ports.BotLockGuard, req PromptRequest, shareToken *string) (ports.PromptOut, error) {
+	detached, cancel, derr := detachAfterLock(ctx)
+	if derr != nil {
+		return ports.PromptOut{}, lcUp(derr)
+	}
+	defer cancel()
+	ctx = detached
 	if err := o.gatesWired(req); err != nil {
 		return ports.PromptOut{}, err
 	}
