@@ -302,7 +302,7 @@ func between(s, from, to string) string {
 	return v
 }
 
-func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
+func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) {
 	g := newRelayRig(t, ports.ModeReplay)
 	h := tok("tok-b1")
 	ctBody := "Form requests must have `Content-Type: application/x-www-form-urlencoded`"

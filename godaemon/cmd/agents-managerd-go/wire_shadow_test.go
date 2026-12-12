@@ -70,7 +70,8 @@ func usesByFunc(t *testing.T) (map[string][]string, map[string]int) {
 func TestShadowEntryPointsAreReachedOnlyThroughBuildCoreInShadowDBMode(t *testing.T) {
 	uses, guarded := usesByFunc(t)
 	want := map[string]string{
-		"openShadowPool":    "wire.go:buildCore",
+		"newShadowCore":     "wire.go:buildCore",
+		"openShadowPool":    "wire.go:newShadowCore",
 		"newRuntimeSet":     "wire.go:buildCore",
 		"shadowReplayPorts": "wire_ports.go:newRuntimeSet",
 		"buildCore":         "main.go:serve",
@@ -86,36 +87,38 @@ func TestShadowEntryPointsAreReachedOnlyThroughBuildCoreInShadowDBMode(t *testin
 	}
 }
 
-func TestOnlyWireShadowTouchesTheShadowPoolAndReplayEngine(t *testing.T) {
+func TestShadowPoolAndReplayEnginesHaveDedicatedFactories(t *testing.T) {
+	uses, _ := usesByFunc(t)
+	for name, factory := range map[string]string{
+		"OpenShadowRW":   "wire_shadow.go:openShadowPool",
+		"NewReplayHerdr": "wire_ports.go:shadowReplayPorts",
+		"NewReplayLLM":   "wire_ports.go:shadowReplayPorts",
+	} {
+		if got := uses[name]; len(got) != 1 || got[0] != factory {
+			t.Errorf("%s must be referenced exactly once, from %s; got %v", name, factory, got)
+		}
+	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	fset := token.NewFileSet()
-	seen := false
+	var replayImports []string
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
+		f, err := parser.ParseFile(fset, name, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
-		isRoot := name == "wire_shadow.go"
-		seen = seen || isRoot
 		for _, imp := range f.Imports {
-			if strings.HasSuffix(strings.Trim(imp.Path.Value, `"`), "/internal/shadow") && !isRoot {
-				t.Errorf("%s imports internal/shadow; only wire_shadow.go may", name)
+			if strings.HasSuffix(strings.Trim(imp.Path.Value, `"`), "/internal/shadow") {
+				replayImports = append(replayImports, name)
 			}
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && id.Name == "OpenShadowRW" && !isRoot {
-				t.Errorf("%s refers to OpenShadowRW; only wire_shadow.go may", name)
-			}
-			return true
-		})
 	}
-	if !seen {
-		t.Fatal("wire_shadow.go is missing")
+	if len(replayImports) != 1 || replayImports[0] != "wire_ports.go" {
+		t.Errorf("only wire_ports.go may import internal/shadow, got %v", replayImports)
 	}
 }
