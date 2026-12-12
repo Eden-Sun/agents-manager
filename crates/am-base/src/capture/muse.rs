@@ -94,8 +94,7 @@ pub fn blocked(screen: &str) -> Option<Blocked> {
         return Some(Blocked::Menu);
     }
     let inside = &lines[top + 1..bottom];
-    let scrolled_draft = inside.iter().find(|l| !l.trim().is_empty()).is_some_and(|l| l.starts_with("  "));
-    if !scrolled_draft && !inside.first().is_some_and(|l| l.starts_with('❯')) && inside.iter().any(|l| l.trim_start().starts_with('⟩')) {
+    if inside.iter().any(|l| l.starts_with("⟩ ")) {
         return Some(Blocked::Approval);
     }
     let panel = lines[top.saturating_sub(ZONE_ROWS)..top].iter().rev().take_while(|l| l.is_empty() || l.starts_with(' '));
@@ -160,11 +159,10 @@ pub fn box_state(screen: &str) -> BoxState {
     let lines = plain_lines(screen);
     let Some((top, bottom)) = frame(&lines) else { return BoxState::Unready };
     if !lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) {
-        let first = lines[top + 1..bottom].iter().find(|l| !l.trim().is_empty());
-        return match first {
-            Some(l) if l.starts_with("  ") => BoxState::NonEmpty,
-            _ => BoxState::Unready,
-        };
+        let inside = &lines[top + 1..bottom];
+        let all_indented = inside.iter().all(|l| l.trim().is_empty() || l.starts_with("  "));
+        let any_content = inside.iter().any(|l| !l.trim().is_empty());
+        return if all_indented && any_content { BoxState::NonEmpty } else { BoxState::Unready };
     }
     if top + 1 >= bottom {
         return BoxState::Unready;
@@ -179,6 +177,42 @@ pub fn box_state(screen: &str) -> BoxState {
     } else {
         BoxState::Empty
     }
+}
+
+/// 草稿首列不在畫面內時（框內所有非空列都是兩格縮排），畫面裡看得到的列是不是 `sent` 的尾段。
+/// 回 `None` 表示不適用（首列在畫面內、或不是這種草稿形狀）；`Some(true)` 才是對得上。
+pub fn visible_tail_matches(screen: &str, sent: &str) -> Option<bool> {
+    if blocked(screen).is_some() {
+        return None;
+    }
+    let lines = plain_lines(screen);
+    let (top, bottom) = frame(&lines)?;
+    if lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) {
+        return None;
+    }
+    let inside = &lines[top + 1..bottom];
+    if !inside.iter().all(|l| l.trim().is_empty() || l.starts_with("  ")) {
+        return None;
+    }
+    let rows: Vec<&str> = inside.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    if rows.is_empty() {
+        return None;
+    }
+    if rows.iter().map(|r| r.chars().filter(|c| !c.is_whitespace()).count()).sum::<usize>() < 4 {
+        return Some(false);
+    }
+    let (head, tail) = rows.split_first()?;
+    let matched = sent.match_indices(*head).any(|(at, _)| {
+        let mut rest = &sent[at + head.len()..];
+        tail.iter().all(|row| match rest.trim_start().strip_prefix(*row) {
+            Some(after) => {
+                rest = after;
+                true
+            }
+            None => false,
+        }) && rest.trim().is_empty()
+    });
+    Some(matched)
 }
 
 /// 輸入框是空的 `❯`、而且沒有攔路畫面。回合進行中也成立（活動列在框外），要搭配 [`still_busy`] 用。
@@ -328,6 +362,8 @@ mod tests {
     #[test]
     fn blocked_screens() {
         assert_eq!(blocked(fx!("trust.txt")), Some(Blocked::Trust));
+        assert_eq!(blocked(fx!("approval-tall.txt")), Some(Blocked::Approval), "幾十列指令的確認框");
+        assert_eq!(blocked(fx!("approval-rule.txt")), Some(Blocked::Approval), "指令內文有一整列 ─ 的確認框");
         assert_eq!(blocked(fx!("login.txt")), Some(Blocked::Login));
         assert_eq!(blocked(fx!("question.txt")), Some(Blocked::Question));
         assert_eq!(blocked(fx!("question-review.txt")), Some(Blocked::Question));
@@ -404,6 +440,8 @@ mod tests {
             ("login", fx!("login.txt")),
             ("question", fx!("question.txt")),
             ("approval", fx!("approval.txt")),
+            ("approval-tall", fx!("approval-tall.txt")),
+            ("approval-rule", fx!("approval-rule.txt")),
             ("model-menu", fx!("model-menu.txt")),
         ] {
             assert_eq!(box_state(screen), BoxState::Unready, "{name}");
@@ -429,6 +467,16 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert_eq!(composer_text("muse", &tall).as_deref(), Some(want.as_str()), "❯ 在 24 列窗口外也要讀得到草稿");
+    }
+
+    #[test]
+    fn visible_tail_matches_only_when_the_visible_rows_are_the_sent_tail() {
+        let sent = (1..=65).map(|i| format!("dispatch line {i:02} of the long repro paste")).collect::<Vec<_>>().join("\n");
+        assert_eq!(visible_tail_matches(fx!("draft-tall.txt"), &sent), Some(true), "看得到的列是這一則的尾段");
+        let other = sent.replace("dispatch line 65", "dispatch line sixty-five");
+        assert_eq!(visible_tail_matches(fx!("draft-tall.txt"), &other), Some(false), "尾列對不上就不適用送出");
+        assert_eq!(visible_tail_matches(fx!("draft-multiline.ansi"), &sent), None, "首列在畫面內時不適用");
+        assert_eq!(visible_tail_matches(fx!("approval-tall.txt"), &sent), None, "確認框不適用");
     }
 
     #[test]

@@ -88,7 +88,7 @@ mod tests {
         assert!(f.env.herdr.pane(&f.pane).unwrap().composer.is_empty(), "Enter 把字送出去了");
         assert!(alerts(&f).await.is_empty());
     }
-    /// 補按過、字還在：下一輪收成 failed（不是 completed_fallback）＋系統訊息＋ops_alert，不按第二次 Enter；再驗一次仍是這一則就清框（#2570）。
+    /// 補按過、字還在：下一輪收成 failed（不是 completed_fallback）＋系統訊息＋ops_alert，不按第二次、不清框。
     #[tokio::test]
     async fn a_prompt_still_in_the_composer_after_the_one_enter_fails_with_an_alert() {
         let f = fixture(&[PROMPT], true).await;
@@ -103,8 +103,8 @@ mod tests {
         assert_eq!(t.status, "failed", "不是 completed_fallback");
         assert_eq!(t.delivery, "unknown", "送達欄位不動");
         assert_eq!(enters(&f), 1, "不按第二次");
-        assert!(f.env.herdr.pane(&f.pane).unwrap().composer.is_empty(), "我們那一則已清掉，不留給下一則");
-        assert_eq!(f.env.herdr.calls_to("pane.send_keys").iter().filter(|c| c["keys"] == serde_json::json!(["ctrl+c"])).count(), 1, "清框用 ctrl+c 一次");
+        assert_eq!(f.env.herdr.pane(&f.pane).unwrap().composer, vec![PROMPT.to_string()], "不清框");
+        assert!(f.env.herdr.calls_to("pane.send_keys").iter().all(|c| c["keys"] == serde_json::json!(["Enter"])), "沒有 ctrl+c 之類的清框鍵");
         assert_eq!(alerts(&f).await, vec![format!("undelivered_draft:{}", f.turn_id)]);
         let note: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE '%Enter 沒有生效%'")
             .bind(&f.turn_id)
