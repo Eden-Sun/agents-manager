@@ -1,8 +1,13 @@
 package transcript
 
+import "github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
+
 const claudeTailPy = `import os
+import re
 import stat
 import sys
+
+preserved = re.compile(r'` + transcriptread.PreservedComponent + `')
 
 def open_dir(path):
     if not os.path.isabs(path) or '..' in path.split('/'):
@@ -20,6 +25,8 @@ def open_dir(path):
         raise
 
 def read_file(cwd_fd, filename, path, limit):
+    if any(preserved.fullmatch(part) for part in path.split('/')):
+        return None
     fd = None
     try:
         fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cwd_fd)
@@ -69,7 +76,7 @@ def read_root(root, sid, limit, seen_paths, matches):
         projects = os.open('projects', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
         try:
             for name in sorted(os.listdir(projects)):
-                if name.startswith('.'):
+                if name.startswith('.') or preserved.fullmatch(name):
                     continue
                 cwd = None
                 try:

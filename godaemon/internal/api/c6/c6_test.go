@@ -355,3 +355,20 @@ func TestSupervisorReadCursorsRequireExactlyTwoStrings(t *testing.T) {
 		})
 	}
 }
+
+func TestSupervisorStoredNumbersMatchRustJSON(t *testing.T) {
+	h := chain(t, openSeeded(t, `
+UPDATE supervisor_notes SET body='{"approval_id":"a1","score":0.00048699999999999997,"count":9007199254740993}' WHERE kind='approval_decision';
+UPDATE supervisor_incidents SET detail_json='{"score":0.00048699999999999997,"count":9007199254740993}' WHERE id='i1';
+UPDATE supervisor_incidents SET detail_json='{"score":1e400,"invalid_fixture":true}' WHERE id='i2';
+INSERT INTO supervisor_notes (id, supervisor_id, kind, body, created_at)
+VALUES ('bad-number', 'AGM', 'approval_decision', '{"approval_id":"a1","score":1e400,"invalid_fixture":true}', '2026-01-01T00:00:13Z');
+`))
+	for _, path := range []string{"/api/supervisor/approvals?id=a1", "/api/supervisor/incidents?all=1"} {
+		rec := do(h, path, asUser)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"count":9007199254740993,"score":0.000487`) ||
+			strings.Contains(rec.Body.String(), "invalid_fixture") {
+			t.Fatalf("%s did not retain Rust stored numbers: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+}

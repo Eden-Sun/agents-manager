@@ -115,14 +115,6 @@ func (e *env) run(t *testing.T) db.Run {
 	return *run
 }
 
-func turnKind(err error) ports.TurnErrorKind {
-	var te *ports.TurnError
-	if !errors.As(err, &te) {
-		return ""
-	}
-	return te.Kind
-}
-
 func TestSQLMatchesTheRustSource(t *testing.T) {
 	t.Parallel()
 	for rel, sqls := range map[string][]string{

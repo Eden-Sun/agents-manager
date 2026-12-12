@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -54,6 +55,7 @@ func promoteBot(ctx context.Context, q request) (any, error) {
 	if err := q.userOnly(); err != nil {
 		return nil, err
 	}
+	ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(q.Request, nil, nil))
 	if runtime.GOOS == "windows" {
 		return nil, &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{
 			"error": "unsupported_on_windows", "reason": "unsupported_on_windows", "feature": "trusted transcript promotion",
@@ -84,7 +86,7 @@ func detach(ctx context.Context, rt *Runtime, work func(context.Context) (map[st
 	done := make(chan detached, 1)
 	bg := context.WithoutCancel(ctx)
 	if rt.Background != nil {
-		bg = rt.Background
+		bg = context.WithoutCancel(configcheck.WithHTTPCaller(rt.Background, configcheck.HTTPCaller(ctx)))
 	}
 	go func() {
 		defer func() {

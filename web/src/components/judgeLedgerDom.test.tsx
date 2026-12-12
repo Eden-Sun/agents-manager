@@ -12,7 +12,7 @@ after(() => {
   teardownDom()
 })
 
-const SETTINGS = { enabled: false, projects: [], model: 'jev-1.13.0', key_present: false, key_error: null }
+const SETTINGS = { enabled: false, projects: [], model: 'jev-1.14.0', key_present: false, key_error: null }
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
 
 function stubApi(routes: Record<string, { status: number; body?: unknown }>) {
@@ -62,7 +62,7 @@ test('有資料：六個場景各一列計數、超過門檻照 SPEC 算、最�
       body: {
         enabled: false,
         projects: [],
-        model: 'jev-1.13.0',
+        model: 'jev-1.14.0',
         rows: [
           row({ regex_verdict: 'stuck_queued', at: ago(1), bot_id: 'bot-alfa-0001', jev_is_live_ui: 0.9, ms: 620 }),
           row({ regex_verdict: 'stuck_queued', at: ago(2), jev_is_live_ui: 0.3 }),
@@ -101,7 +101,7 @@ test('還沒被觸發過：明講，並列出六個場景的觸發條件', async
   setBots()
   stubApi({
     '/judge/settings': { status: 200, body: SETTINGS },
-    '/judge/shadow': { status: 200, body: { enabled: false, projects: [], model: 'jev-1.13.0', rows: [] } },
+    '/judge/shadow': { status: 200, body: { enabled: false, projects: [], model: 'jev-1.14.0', rows: [] } },
   })
   const root = await mount(<JudgePanel />)
   await settle()
@@ -146,7 +146,7 @@ test('帳本只拿到最近 200 筆時要講清楚：「全部」與「近 7 天
   const rows = Array.from({ length: 200 }, () => row({ regex_verdict: 'stuck_queued', at: ago(1), jev_is_live_ui: 0.1 }))
   stubApi({
     '/judge/settings': { status: 200, body: SETTINGS },
-    '/judge/shadow': { status: 200, body: { enabled: true, projects: [], model: 'jev-1.13.0', rows } },
+    '/judge/shadow': { status: 200, body: { enabled: true, projects: [], model: 'jev-1.14.0', rows } },
   })
   const root = await mount(<JudgePanel />)
   await settle()

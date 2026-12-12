@@ -54,11 +54,15 @@ gr() {
 }
 
 mkdir -p "$tmp/remote/agm-ci/stale" "$tmp/remote/agm-ci/fresh"
-touch -d '2 days ago' "$tmp/remote/agm-ci/stale"
+touch -t "$(date -v-2d +%Y%m%d%H%M 2>/dev/null || date -d '2 days ago' +%Y%m%d%H%M)" "$tmp/remote/agm-ci/stale"
 gr bash scripts/go-remote.sh sh -c 'pwd; cat tracked.txt; echo to-stderr >&2; exit 7'
 [ "$rc" = 7 ] || bad "遠端指令的結束碼要原樣帶回，want 7 got $rc"
-grep -q 'agm-ci/w/1\.d/godaemon$' "$tmp/out" || bad "要在固定名額路徑 agm-ci/w/<k>.d/godaemon 下執行，Go 快取鍵才不隨工作樹變：$(cat "$tmp/out")"
-[ "$(readlink "$tmp/remote/agm-ci/w/1.d")" = "$(ls -d "$tmp"/remote/agm-ci/t_x-????????????)" ] || bad "名額路徑要指向這棵工作樹的同步目錄"
+if command -v flock >/dev/null 2>&1; then
+    grep -q 'agm-ci/w/1\.d/godaemon$' "$tmp/out" || bad "要在固定名額路徑 agm-ci/w/<k>.d/godaemon 下執行，Go 快取鍵才不隨工作樹變：$(cat "$tmp/out")"
+    [ "$(readlink "$tmp/remote/agm-ci/w/1.d")" = "$(ls -d "$tmp"/remote/agm-ci/t_x-????????????)" ] || bad "名額路徑要指向這棵工作樹的同步目錄"
+else
+    grep -q 'agm-ci/t_x-[0-9a-f]\{12\}/godaemon$' "$tmp/out" || bad "沒有 flock 時應在同步目錄直接執行：$(cat "$tmp/out")"
+fi
 grep -qx dirty "$tmp/out" || bad "要送工作樹的未提交改動，不是 HEAD"
 grep -qx to-stderr "$tmp/err" || bad "stderr 要原樣帶回"
 d="$(ls -d "$tmp"/remote/agm-ci/t_x-????????????)"
@@ -76,10 +80,10 @@ gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
 [ "$rc" = 0 ] || bad "--no-sync 要沿用上次同步的目錄，rc=$rc $(cat "$tmp/err")"
 gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
-[ "$(ls -d "$tmp"/remote/agm-ci/t_x-???????????? | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
-(cd "$tmp/remote/agm-ci/w" && exec 9>1.lock && flock -n 9 && cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h bash scripts/go-remote.sh --no-sync sh -c pwd) >"$tmp/out" 2>"$tmp/err" || bad "名額 1 被占用時要能執行：$(cat "$tmp/err")"
-grep -q 'agm-ci/w/2\.d/godaemon$' "$tmp/out" || bad "名額 1 被占用時要改用下一個名額：$(cat "$tmp/out")"
+[ "$(ls -d "$tmp"/remote/agm-ci/t_x-???????????? | wc -l | tr -d '[:space:]')" = 1 ] || bad "同一棵工作樹要固定一個目錄"
 if command -v flock >/dev/null 2>&1; then
+    (cd "$tmp/remote/agm-ci/w" && exec 9>1.lock && flock -n 9 && cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h bash scripts/go-remote.sh --no-sync sh -c pwd) >"$tmp/out" 2>"$tmp/err" || bad "名額 1 被占用時要能執行：$(cat "$tmp/err")"
+    grep -q 'agm-ci/w/2\.d/godaemon$' "$tmp/out" || bad "名額 1 被占用時要改用下一個名額：$(cat "$tmp/out")"
     cat >"$tmp/fake/fd9go" <<'EOF'
 #!/usr/bin/env bash
 exec 9>"$HOME/other.lock"
@@ -93,19 +97,23 @@ EOF
     [ "$(cat "$tmp/out")" = ran ] || bad "指令自己用 fd 9（go-slot 包裝就是）時，名額鎖與目錄鎖都不可放掉：$(cat "$tmp/out" "$tmp/err")"
 
     touch "$d/running"
-    (gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../running; sleep 3; ls ../running'; cp "$tmp/out" "$tmp/out.run"; exit "$rc") &
+    mkfifo "$tmp/run.ready" "$tmp/run.release"
+    exec 5<>"$tmp/run.ready" 6<>"$tmp/run.release"
+    (gr bash scripts/go-remote.sh --no-sync bash -c 'ls ../running && printf "%s\n" ready >&5 && read -r -t 10 release <&6 && ls ../running'; cp "$tmp/out" "$tmp/out.run"; exit "$rc") &
     run_pid=$!
-    for _ in $(seq 1 50); do [ "$(flock -n "$d.lock" echo free)" = free ] || break; sleep 0.1; done
+    read -r -t 10 ready <&5 || bad "執行中的指令應先拿到同步鎖並讀到檔案"
     env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h \
         AGM_GO_REMOTE_LOCK_WAIT=0 bash "$repo/scripts/go-remote.sh" --sync-only >/dev/null 2>"$tmp/err.sync" && bad "同一棵工作樹的指令還在跑時，同步不可換掉它的檔案"
     grep -q '等不到同步鎖' "$tmp/err.sync" || bad "等不到同步鎖要說明原因：$(cat "$tmp/err.sync")"
+    printf '%s\n' release >&6
     env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h \
         bash "$repo/scripts/go-remote.sh" --sync-only || bad "指令跑完後，排隊的同步要成功"
     wait "$run_pid" || bad "併跑同步時，執行中的指令不可看到檔案消失"
-    [ "$(wc -l <"$tmp/out.run")" = 2 ] || bad "執行中的指令前後要看到同一份檔案：$(cat "$tmp/out.run")"
+    exec 5>&- 6>&-
+    [ "$(wc -l <"$tmp/out.run" | tr -d '[:space:]')" = 2 ] || bad "執行中的指令前後要看到同一份檔案：$(cat "$tmp/out.run")"
     [ ! -e "$d/running" ] || bad "排隊的同步完成後要是新的一份"
+    [ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
 fi
-[ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
 
 web=godaemon/internal/webui/dist
 mkdir -p "$tmp/remote/.local/go/bin" "$repo/$web/assets"
@@ -194,6 +202,14 @@ for c in "go version" "go build -o out ./cmd/agents-managerd-go"; do
     gr sh -c 'PATH="$1:$PATH"; shift; exec "$@"' _ "$tmp/badgit" bash scripts/go-remote.sh $c
     [ "$rc" = 128 ] || bad "git ls-files 失敗（${c}）要當同步失敗，不可拿不完整的工作樹繼續，rc=$rc"
 done
+
+mkdir -p "$tmp/probe-bin"
+ln -s "$BASH" "$tmp/probe-bin/bash"
+for t in dirname env; do
+    ln -s "$(command -v "$t")" "$tmp/probe-bin/$t"
+done
+gr env PATH="$tmp/fake:$tmp/probe-bin" bash scripts/go-remote.sh --probe
+[ "$rc" = 0 ] || bad "--probe 沒有 timeout 時仍可透過 SSH 探測，rc=$rc：$(cat "$tmp/err")"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

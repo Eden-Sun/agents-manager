@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -76,6 +77,9 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 	if err := setupProc(cmd); err != nil {
 		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortUnavailable, s.what+": "+err.Error(), err)
 	}
+	if !canObserveProcExit {
+		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, s.what+": process exit observation unsupported")
+	}
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return ports.ExecResult{}, ports.NewPortErrorCause(ports.PortFailed, s.what+": pipe: "+err.Error(), err)
@@ -124,14 +128,22 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 		stdinDone <- nil
 	}
 
+	pid := cmd.Process.Pid
+	exitCh := make(chan error, 1)
+	reap := make(chan struct{})
 	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
-	var waitErr, stdinErr error
+	go func() {
+		_, err := procExited(pid, true)
+		exitCh <- err
+		<-reap
+		waitCh <- cmd.Wait()
+	}()
+	var exitErr, waitErr, stdinErr error
 	exited, pendingCopies, stdinPending := false, 2, true
 	timedOut, reapStuck := false, false
-	for !timedOut && (!exited || pendingCopies > 0 || stdinPending) {
+	for !timedOut && exitErr == nil && (!exited || pendingCopies > 0 || stdinPending) {
 		select {
-		case waitErr = <-waitCh:
+		case exitErr = <-exitCh:
 			exited = true
 		case <-copied:
 			pendingCopies--
@@ -142,15 +154,31 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 		}
 	}
 
-	if timedOut {
-		killProc(cmd)
-		if !exited {
-			select {
-			case waitErr = <-waitCh:
-			case <-time.After(p.cfg.ReapTimeout):
-				reapStuck = true
-			}
+	if timedOut && !exited {
+		exited, exitErr = procExited(pid, false)
+	}
+	if grace, ok := ports.ExecTermGrace(ctx); ok && timedOut && !exited && exitErr == nil {
+		signalGroup(pid, syscall.SIGTERM)
+		select {
+		case exitErr = <-exitCh:
+		case <-time.After(grace):
 		}
+	}
+	stopping := timedOut || exitErr != nil
+	if stopping {
+		if exitErr == nil {
+			signalGroup(pid, syscall.SIGKILL)
+		} else if !errors.Is(exitErr, syscall.ECHILD) {
+			_ = cmd.Process.Kill()
+		}
+	}
+	close(reap)
+	select {
+	case waitErr = <-waitCh:
+	case <-time.After(p.cfg.ReapTimeout):
+		reapStuck = true
+	}
+	if stopping {
 		drain := time.NewTimer(p.cfg.DrainTimeout)
 		defer drain.Stop()
 		for pendingCopies > 0 || stdinPending {
@@ -174,6 +202,9 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 		StdoutTruncated: outTrunc,
 		StderrTruncated: errTrunc,
 	}
+	if exitErr != nil {
+		return res, ports.NewPortErrorCause(ports.PortFailed, s.what+": observe process exit: "+exitErr.Error(), exitErr)
+	}
 	if timedOut {
 		verb := "canceled"
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -183,6 +214,9 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 			return res, ports.NewPortErrorCause(ports.PortFailed, s.what+" "+verb+": process did not exit after kill", ctx.Err())
 		}
 		return res, ports.NewPortErrorCause(ports.PortUnavailable, s.what+" "+verb, ctx.Err())
+	}
+	if reapStuck {
+		return res, ports.NewPortError(ports.PortFailed, s.what+": process did not finish reaping")
 	}
 	if waitErr != nil {
 		var ee *exec.ExitError
