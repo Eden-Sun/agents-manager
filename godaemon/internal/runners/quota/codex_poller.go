@@ -75,6 +75,7 @@ type CodexDeps struct {
 	Store        interface {
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
 		Get(key string) (qm.Quota, bool)
+		SetErrorReason(host, base, reason string, fence *qm.Fence) bool
 	}
 	Runs         func(ctx context.Context, host string) ([]CodexPaneRun, error)
 	ReadPane     func(ctx context.Context, fence ports.HostFence, paneID string) (string, error)
@@ -216,18 +217,7 @@ func codexLoginExpired(err error) bool {
 }
 
 func (d CodexDeps) noteErrorReason(host, base string, fence ports.HostFence, reason string) {
-	q, ok := d.Store.Get(qm.QuotaKey(host, base))
-	if !ok {
-		q = qm.Quota{Source: "codex-app-server", Host: host}
-		if d.Now != nil {
-			q.UpdatedAt = qm.FormatTime(d.Now())
-		} else {
-			q.UpdatedAt = qm.FormatTime(time.Now())
-		}
-	}
-	r := reason
-	q.ErrorReason = &r
-	_ = d.Store.SetFenced(host, base, q, qmFence(fence))
+	d.Store.SetErrorReason(host, base, reason, qmFence(fence))
 }
 
 func (d CodexDeps) refreshIdentities(ctx context.Context, host string, fence ports.HostFence) {
