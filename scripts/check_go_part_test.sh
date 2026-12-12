@@ -5,7 +5,7 @@ ROOT="$(pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-go-part.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
 fail=0
-sysbin="$(dirname "$(command -v dirname)")"
+sysbin="$(dirname "$(command -v dirname)"):/bin"
 
 realgo="$(command -v go || true)"
 [ -n "$realgo" ] || realgo="$HOME/.local/go/bin/go"
@@ -19,7 +19,7 @@ chmod +x "$tmp/fake/go"
 printf '#!/bin/sh\necho "gofmt $*" >> "%s/calls.log"\n[ -f "%s/gofmt.out" ] && cat "%s/gofmt.out"\nexit 0\n' "$tmp" "$tmp" "$tmp" >"$tmp/fake/gofmt"
 run_check() {
     rc=0
-    env -u AGM_GO_REMOTE AGM_GO_REMOTE_ENV=/dev/null PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" /bin/bash "$ROOT/scripts/check.sh" "$@" >"$tmp/out.log" 2>&1 || rc=$?
+    env -u AGM_GO_REMOTE AGM_GO_REMOTE_ENV=/dev/null PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" "$BASH" "$ROOT/scripts/check.sh" "$@" >"$tmp/out.log" 2>&1 || rc=$?
 }
 
 run_check go
@@ -83,28 +83,32 @@ go_test_line() {
 }
 godaemon_mod=github.com/Eden-Sun/agents-manager/godaemon
 
-restore_fakes
-rm -f "$tmp/calls.log"
-run_check go strict "godaemon/cmd/golden-replay/main.go"
-want="go test -race -count=1 ${godaemon_mod}/cmd/golden-replay"
-if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
-    printf 'FAIL: 葉套件改動應只測該套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
-    cat "$tmp/out.log" >&2
-    fail=1
-fi
-if ! grep -qx 'go build ./...' "$tmp/calls.log" || ! grep -qx 'go vet ./...' "$tmp/calls.log" || ! grep -qx 'staticcheck ./...' "$tmp/calls.log"; then
-    echo "FAIL: 受影響套件只能縮小 go test，gofmt／vet／build 仍要全樹" >&2
-    fail=1
-fi
+if [ -x "$realgo" ]; then
+    restore_fakes
+    rm -f "$tmp/calls.log"
+    run_check go strict "godaemon/cmd/golden-replay/main.go"
+    want="go test -race -count=1 ${godaemon_mod}/cmd/golden-replay"
+    if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
+        printf 'FAIL: 葉套件改動應只測該套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
+        cat "$tmp/out.log" >&2
+        fail=1
+    fi
+    if ! grep -qx 'go build ./...' "$tmp/calls.log" || ! grep -qx 'go vet ./...' "$tmp/calls.log" || ! grep -qx 'staticcheck ./...' "$tmp/calls.log"; then
+        echo "FAIL: 受影響套件只能縮小 go test，gofmt／vet／build 仍要全樹" >&2
+        fail=1
+    fi
 
-restore_fakes
-rm -f "$tmp/calls.log"
-run_check go strict "godaemon/internal/golden/golden.go"
-line="$(go_test_line)"
-if [ "$rc" != 0 ] || ! grep -q "${godaemon_mod}/internal/golden" <<<"$line" || ! grep -q "${godaemon_mod}/cmd/golden-replay" <<<"$line" || grep -q "${godaemon_mod}/internal/access" <<<"$line"; then
-    printf 'FAIL: 改到被 import 的套件，應測它加上所有反向依賴，且不含無關套件，got=%s rc=%s\n' "$line" "$rc" >&2
-    cat "$tmp/out.log" >&2
-    fail=1
+    restore_fakes
+    rm -f "$tmp/calls.log"
+    run_check go strict "godaemon/internal/golden/golden.go"
+    line="$(go_test_line)"
+    if [ "$rc" != 0 ] || ! grep -q "${godaemon_mod}/internal/golden" <<<"$line" || ! grep -q "${godaemon_mod}/cmd/golden-replay" <<<"$line" || grep -q "${godaemon_mod}/internal/access" <<<"$line"; then
+        printf 'FAIL: 改到被 import 的套件，應測它加上所有反向依賴，且不含無關套件，got=%s rc=%s\n' "$line" "$rc" >&2
+        cat "$tmp/out.log" >&2
+        fail=1
+    fi
+else
+    echo "check_go_part_test: 找不到真的 go（${realgo}），略過要 go list 的受影響套件兩條" >&2
 fi
 
 for files in "godaemon/go.mod" "godaemon/go.sum" "godaemon/internal/golden/testdata/x.json" "godaemon/contract/fixtures/a.json" "crates/am-base/src/db.rs"; do

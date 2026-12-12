@@ -29,7 +29,7 @@ import (
 
 const (
 	httpShutdownWait       = 20 * time.Second
-	backgroundShutdownWait = 30 * time.Second
+	backgroundShutdownWait = 3 * time.Minute
 )
 
 type options struct {
@@ -214,6 +214,9 @@ func newShadowCore(opts options) (*core, error) {
 	if err := checkShadowIsolation(root, opts.shadowDB, opts.dataDir); err != nil {
 		return nil, err
 	}
+	if err := checkShadowPort(opts.port, opts.dataDir); err != nil {
+		return nil, err
+	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
@@ -287,9 +290,6 @@ func (c *core) wireDomains() error {
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
 			return fmt.Errorf("wire %s: %w", d.name, err)
-		}
-		if d.name == "deploy" {
-			c.wireDeployPorts()
 		}
 	}
 	return nil
@@ -606,6 +606,11 @@ func (c *core) start(ctx context.Context) error {
 
 func (c *core) shutdown(srv *http.Server) []string {
 	c.state.Stop()
+	if c.preview.service != nil {
+		c.state.Background.Go(context.Background(), "preview-operations", func(context.Context) {
+			c.preview.service.Wait()
+		})
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.httpWait)
 		if err := srv.Shutdown(ctx); err != nil {

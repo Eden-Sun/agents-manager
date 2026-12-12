@@ -669,17 +669,22 @@ function RemoteCargoPanel() {
             <input value={root} spellCheck={false} onChange={(e) => setRoot(e.target.value)} />
           </label>
           <label className="field">
-            <span>{t('SSH 密碼（可留空使用 key / ssh-agent）')}</span>
+            <span>{passwordSet ? t('SSH 密碼') : t('SSH 密碼（可留空使用 key / ssh-agent）')}</span>
             <input
               type="password"
               value={password}
               autoComplete="new-password"
-              placeholder={passwordSet ? t('已安全儲存；留空不變') : t('未設定')}
+              placeholder={passwordSet ? t('已安全儲存') : t('未設定')}
               onChange={(e) => {
                 setPassword(e.target.value)
                 if (e.target.value) setClearPassword(false)
               }}
             />
+            {passwordSet ? (
+              <span className="hint">
+                {t('連線設定不變時留空，會沿用已存密碼。變更主機、SSH 帳號或連接埠後，若要用密碼登入，請重新輸入。')}
+              </span>
+            ) : null}
             <span className="hint">
               {t('密碼不寫入 config.toml、不回傳前端；daemon 只存 0600 secret file。密碼模式優先用 sshpass，沒有就走 ssh 自己的 askpass（OpenSSH 8.4+）。')}
             </span>

@@ -76,11 +76,33 @@ func undoTable(latest, before, applied map[string]any, path string) error {
 	return nil
 }
 
+func undoEqual(a, b any) bool {
+	if reflect.DeepEqual(a, b) {
+		return true
+	}
+	empty := func(v any) bool {
+		switch x := v.(type) {
+		case nil:
+			return true
+		case []any:
+			return len(x) == 0
+		case map[string]any:
+			return len(x) == 0
+		}
+		return false
+	}
+	return empty(a) && empty(b)
+}
+
 func undoValue(latest, before, applied any, path string) (any, error) {
-	if reflect.DeepEqual(before, applied) || reflect.DeepEqual(latest, before) {
+	equal := undoEqual
+	if undoFreeform(path) {
+		equal = reflect.DeepEqual
+	}
+	if equal(before, applied) || equal(latest, before) {
 		return latest, nil
 	}
-	if reflect.DeepEqual(latest, applied) {
+	if equal(latest, applied) {
 		return before, nil
 	}
 	lt, lok := latest.(map[string]any)
@@ -105,6 +127,39 @@ func undoValue(latest, before, applied any, path string) (any, error) {
 		}
 	}
 	return nil, fmt.Errorf("config rollback conflicts with a concurrent edit at %s", path)
+}
+
+func undoFreeform(path string) bool {
+	if strings.HasPrefix(path, "agents.projects.") {
+		return true
+	}
+	project, ok := strings.CutPrefix(path, "projects[")
+	if !ok {
+		return false
+	}
+	index, tail, ok := strings.Cut(project, "]")
+	if !ok {
+		return false
+	}
+	if _, err := strconv.ParseUint(index, 10, 0); err != nil {
+		return false
+	}
+	under := func(tail, field string) bool { return tail == field || strings.HasPrefix(tail, field+".") }
+	if under(tail, ".role_policy") {
+		return true
+	}
+	bot, ok := strings.CutPrefix(tail, ".bots[")
+	if !ok {
+		return false
+	}
+	index, tail, ok = strings.Cut(bot, "]")
+	if !ok {
+		return false
+	}
+	if _, err := strconv.ParseUint(index, 10, 0); err != nil {
+		return false
+	}
+	return under(tail, ".runtime_override")
 }
 
 func undoRows(v any) ([]any, bool) {

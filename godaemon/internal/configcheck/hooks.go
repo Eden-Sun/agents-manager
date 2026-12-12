@@ -3,7 +3,9 @@ package configcheck
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -17,11 +19,27 @@ type Hooks struct {
 func (Hooks) ValidateProjection(next config.Config) error { return Validate(next) }
 
 func (h Hooks) AuditExternalChange(ctx context.Context, path string, old, next config.Config) {
-	h.logger().LogAttrs(ctx, slog.LevelWarn, "config.toml changed outside this daemon; reloaded before applying update", h.attrs(ctx, path, old, next)...)
+	attrs := append([]slog.Attr{slog.String("noticed_by", auditCaller())}, h.attrs(ctx, path, old, next)...)
+	h.logger().LogAttrs(ctx, slog.LevelWarn, "config.toml changed outside this daemon; reloaded before applying update", attrs...)
 }
 
 func (h Hooks) AuditWrite(ctx context.Context, path string, old, next config.Config) {
-	h.logger().LogAttrs(ctx, slog.LevelInfo, "config.toml written", h.attrs(ctx, path, old, next)...)
+	attrs := append([]slog.Attr{slog.String("caller", auditCaller())}, h.attrs(ctx, path, old, next)...)
+	h.logger().LogAttrs(ctx, slog.LevelInfo, "config.toml written", attrs...)
+}
+
+func auditCaller() string {
+	pcs := make([]uintptr, 24)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	for {
+		frame, more := frames.Next()
+		if !strings.Contains(frame.Function, "/internal/config.") && !strings.Contains(frame.Function, "/internal/configcheck.") {
+			return frame.File + ":" + strconv.Itoa(frame.Line)
+		}
+		if !more {
+			return "-"
+		}
+	}
 }
 
 func (h Hooks) logger() *slog.Logger {

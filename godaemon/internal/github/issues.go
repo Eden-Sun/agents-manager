@@ -242,6 +242,20 @@ func (g *Detector) runOnHost(ctx context.Context, host, script string, timeout t
 	return g.run(ctx, *fence, script, timeout)
 }
 
+const submoduleListSH = ` || exit 0
+test -f .gitmodules || exit 0
+git config -z --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | xargs -0 sh -c '
+    newline=$(printf "\n_")
+    newline=${newline%_}
+    for entry do
+        case "$entry" in
+            *"$newline"*) p=${entry#*"$newline"} ;;
+            *) continue ;;
+        esac
+        printf "%s\000%s\000" "$p" "$(test -e "$p/.git" && git -C "$p" remote get-url origin 2>/dev/null)"
+    done
+' sh`
+
 func (g *Detector) ListSubmodules(ctx context.Context, p db.Project, refresh bool) ([]Submodule, *Error) {
 	if !refresh {
 		g.d.Submodules.mu.Lock()
@@ -251,27 +265,25 @@ func (g *Detector) ListSubmodules(ctx context.Context, p db.Project, refresh boo
 			return e.v, nil
 		}
 	}
-	script := PathFix + "cd " + hosts.SHQuote(p.Path) + " || exit 0\n" +
-		"test -f .gitmodules || exit 0\n" +
-		"git config --file .gitmodules --get-regexp '^submodule\\..*\\.path$' 2>/dev/null | sed 's/^[^ ]* //' | while IFS= read -r p; do\n" +
-		"printf '%s|%s\\n' \"$p\" \"$(test -e \"$p/.git\" && git -C \"$p\" remote get-url origin 2>/dev/null)\"\n" +
-		"done"
+	script := PathFix + "cd " + hosts.SHQuote(p.Path) + submoduleListSH
 	out, err := g.runOnHost(ctx, p.Host, script, GitTimeout)
 	if err != nil {
 		return nil, &Error{Kind: ErrUpstream, Msg: err.Error()}
 	}
 	subs := []Submodule{}
-	for _, line := range strings.Split(StripANSI(out), "\n") {
-		path, url, ok := strings.Cut(line, "|")
-		if !ok {
-			continue
+	for out != "" {
+		path, rest, hasPath := strings.Cut(out, "\x00")
+		url, tail, hasURL := strings.Cut(rest, "\x00")
+		if !hasPath || !hasURL {
+			break
 		}
+		out = tail
 		path = strings.Trim(strings.TrimSpace(path), "/")
 		if path == "" || !ValidRepoRel(path) {
 			continue
 		}
 		var gh *Info
-		if info, ok := ParseRemote(url); ok {
+		if info, ok := ParseRemote(StripANSI(url)); ok {
 			gh = &info
 		}
 		subs = append(subs, Submodule{Path: path, GitHub: gh})

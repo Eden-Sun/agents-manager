@@ -2,10 +2,12 @@ package preview
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -69,7 +71,9 @@ func serveStart(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, nil, err)
 		return
 	}
-	out, err := a.Service.Start(r.Context(), r.PathValue("id"), req)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+	defer cancel()
+	out, err := a.Service.Start(ctx, r.PathValue("id"), req)
 	writeResult(w, out, err)
 }
 
@@ -78,6 +82,8 @@ func serveStop(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
-	out, err := a.Service.Stop(r.Context(), r.PathValue("id"))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	out, err := a.Service.Stop(ctx, r.PathValue("id"))
 	writeResult(w, out, err)
 }

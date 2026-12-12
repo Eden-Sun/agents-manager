@@ -1,7 +1,6 @@
 package c6
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const supervisorID = "AGM"
@@ -146,9 +146,7 @@ func decisionsFor(ctx context.Context, d *sql.DB, ids []string) (map[string][]ma
 			return nil, err
 		}
 		var v map[string]any
-		dec := json.NewDecoder(strings.NewReader(body))
-		dec.UseNumber()
-		if err := dec.Decode(&v); err != nil || v == nil {
+		if err := serdejson.UnmarshalString(body, &v); err != nil || v == nil {
 			continue
 		}
 		id, ok := v["approval_id"].(string)
@@ -292,10 +290,8 @@ func countOpenIncidents(ctx context.Context, d *sql.DB) (int, error) {
 
 func incidentJSON(in incident) map[string]any {
 	var detail any = map[string]any{}
-	dec := json.NewDecoder(strings.NewReader(in.DetailJSON))
-	dec.UseNumber()
 	var v any
-	if err := dec.Decode(&v); err == nil {
+	if err := serdejson.UnmarshalString(in.DetailJSON, &v); err == nil {
 		detail = v
 	}
 	return map[string]any{
@@ -682,16 +678,14 @@ func writeUpstream(w http.ResponseWriter, err error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	raw, err := serdejson.MarshalSorted(v)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
+	_, _ = w.Write(raw)
 }
 
 func placeholders(n int) string {

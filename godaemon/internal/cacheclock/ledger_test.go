@@ -124,3 +124,16 @@ func TestRetainRunsAlsoSweepsTheSharedPromptCacheStore(t *testing.T) {
 		t.Fatal("結束的 run 沒清掉")
 	}
 }
+
+func TestStatuslineFingerprintUsesRustStoredNumbers(t *testing.T) {
+	c := New(fakeWindows{}, testClock())
+	a := `{"context_window":{"current_usage":{"score":0.00048699999999999997,"count":9007199254740993}}}`
+	same := `{"context_window":{"current_usage":{"score":0.000487,"count":9007199254740993}}}`
+	different := `{"context_window":{"current_usage":{"score":0.000487,"count":9007199254740992}}}`
+	if c.OnStatusline("fixture", sp(a), sp(same), testNow) {
+		t.Fatal("Rust-equivalent floats changed the fingerprint")
+	}
+	if !c.OnStatusline("fixture", sp(same), sp(different), testNow) {
+		t.Fatal("distinct large integers shared a fingerprint")
+	}
+}

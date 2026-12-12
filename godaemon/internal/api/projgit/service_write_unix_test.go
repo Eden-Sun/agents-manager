@@ -45,6 +45,7 @@ type gitExec struct {
 	dir    string
 	mu     sync.Mutex
 	calls  []gitCall
+	fences []uint64
 	before func(args string) (ports.ExecResult, error, bool)
 	after  func(args string)
 	budget time.Duration
@@ -55,6 +56,7 @@ func (e *gitExec) Exec(ctx context.Context, fence ports.HostFence, cmd string, s
 	budget, _ := ports.ExecBudget(ctx)
 	e.mu.Lock()
 	e.calls = append(e.calls, gitCall{args, budget})
+	e.fences = append(e.fences, fence.Generation)
 	e.mu.Unlock()
 	if e.before != nil {
 		if res, err, stop := e.before(args); stop {
@@ -84,7 +86,14 @@ func (e *gitExec) ran() []string {
 func (e *gitExec) forget() {
 	e.mu.Lock()
 	e.calls = nil
+	e.fences = nil
 	e.mu.Unlock()
+}
+
+func (e *gitExec) fenceGens() []uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]uint64(nil), e.fences...)
 }
 
 type gitWorld struct {
@@ -507,33 +516,61 @@ func TestAGitWriteInFlightFinishesAfterTheCallerIsGone(t *testing.T) {
 	}
 }
 
-func TestACallerGoneDuringAddStagesEverythingButNeverCommits(t *testing.T) {
+func TestACallerGoneDuringAddStillCommitsWhatWasStaged(t *testing.T) {
 	w := newGitRepo(t)
 	g, block := newGate(t, w)
 	filter := filepath.Join(w.base, "slow-clean")
-	put(t, filter, "#!/bin/sh\n"+block+"exec cat\n", 0o700)
+	started := hosts.SHQuote(filepath.Join(w.base, "clean-started"))
+	put(t, filter, "#!/bin/sh\nif [ ! -f "+started+" ]; then\n: > "+started+"\n"+block+"fi\nexec cat\n", 0o700)
 	put(t, filepath.Join(w.dir, ".git", "info", "attributes"), "*.slow filter=slow\n", 0o600)
 	rawGit(t, w.dir, "config", "filter.slow.clean", filter)
 	put(t, filepath.Join(w.dir, "big.slow"), "data\n", 0o600)
-	head := rawGit(t, w.dir, "rev-parse", "HEAD")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	got := make(chan error, 1)
 	go func() {
-		_, err := w.svc.Commit(ctx, "p1", "never made")
+		_, err := w.svc.Commit(ctx, "p1", "kept anyway")
 		got <- err
 	}()
 	g.wait(t, got)
+	wantRan(t, w, plainArgs, addArgs)
 	cancel()
 	g.open(t)
-	wantUpstream(t, result(t, got), "canceled")
-	wantRan(t, w, plainArgs, addArgs)
-	put(t, filter, "#!/bin/sh\nexec cat\n", 0o700)
-	if rawGit(t, w.dir, "rev-parse", "HEAD") != head {
-		t.Fatal("nothing may be committed once the caller is gone")
+	if err := result(t, got); err != nil {
+		t.Fatalf("the running add and following commit must finish after cancellation: %v", err)
 	}
-	if got := rawGit(t, w.dir, "status", "--porcelain"); got != "A  big.slow" {
-		t.Fatalf("the add that was running must have finished: %q", got)
+	wantRan(t, w, plainArgs, addArgs, "'commit' '-m' 'kept anyway'")
+	if got := rawGit(t, w.dir, "log", "-1", "--format=%s"); got != "kept anyway" {
+		t.Fatalf("HEAD subject = %q, want the commit to have landed", got)
+	}
+	if got := rawGit(t, w.dir, "show", "HEAD:big.slow"); got != "data" {
+		t.Fatalf("committed file = %q, want data", got)
+	}
+	if got := rawGit(t, w.dir, "status", "--porcelain"); got != "" {
+		t.Fatalf("tree must be clean after the landed commit: %q", got)
+	}
+	wantNoLock(t, w)
+}
+
+func TestACallerGoneAfterAddStillCommitsWhatWasStaged(t *testing.T) {
+	w := newGitRepo(t)
+	put(t, filepath.Join(w.dir, "a.txt"), "two\n", 0o600)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.exec.after = func(args string) {
+		if args == addArgs {
+			cancel()
+		}
+	}
+	if _, err := w.svc.Commit(ctx, "p1", "kept anyway"); err != nil {
+		t.Fatalf("once add has run, the commit must finish despite the caller being gone: %v", err)
+	}
+	wantRan(t, w, plainArgs, addArgs, "'commit' '-m' 'kept anyway'")
+	if got := rawGit(t, w.dir, "log", "-1", "--format=%s"); got != "kept anyway" {
+		t.Fatalf("HEAD subject = %q, want the commit to have landed", got)
+	}
+	if got := rawGit(t, w.dir, "status", "--porcelain"); got != "" {
+		t.Fatalf("tree must be clean after the landed commit: %q", got)
 	}
 	wantNoLock(t, w)
 }

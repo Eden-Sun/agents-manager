@@ -39,7 +39,7 @@ func rustMethods(t *testing.T) map[string]bool {
 	}
 	keys := map[string]bool{}
 	routes, spans := rustRoutesIn(t, body)
-	rustCheckCalls(t, file, body, spans)
+	rustCheckCalls(t, file, body, spans, outer)
 	for _, r := range routes {
 		switch {
 		case r.at < api:
@@ -65,7 +65,7 @@ func rustModuleRoutes(t *testing.T, module, prefix string, keys map[string]bool)
 	file := filepath.Join(rustSrcDir, filepath.FromSlash(strings.ReplaceAll(module, "::", "/"))+".rs")
 	body := rustFnBody(t, rustCleaned(t, file), "pub fn routes(")
 	routes, spans := rustRoutesIn(t, body)
-	rustCheckCalls(t, file, body, spans)
+	rustCheckCalls(t, file, body, spans, len(body))
 	for _, r := range routes {
 		addRustRoute(keys, prefix, r)
 	}
@@ -80,8 +80,14 @@ func addRustRoute(keys map[string]bool, prefix string, r rustRoute) {
 	}
 }
 
-func rustCheckCalls(t *testing.T, file, body string, spans [][2]int) {
+func rustCheckCalls(t *testing.T, file, body string, spans [][2]int, moduleMergeEnd int) {
 	t.Helper()
+	if call := rustUnsupportedCall(body, spans, moduleMergeEnd); call != "" {
+		t.Fatalf("%s: %q is a call the Rust route parser does not understand; teach rustRoutesIn about it or extend rustCheckCalls", file, call)
+	}
+}
+
+func rustUnsupportedCall(body string, spans [][2]int, moduleMergeEnd int) string {
 	masked := rustMaskStrings(body)
 	for _, loc := range rustCallScan.FindAllStringIndex(masked, -1) {
 		at := loc[0]
@@ -96,10 +102,25 @@ func rustCheckCalls(t *testing.T, file, body string, spans [][2]int) {
 		ok := rustKnownCall.MatchString(rest)
 		if inRoute {
 			ok = rustChainMerge.MatchString(rest)
+		} else if at >= moduleMergeEnd && strings.HasPrefix(rest, ".merge(") {
+			ok = false
 		}
 		if !ok {
-			t.Fatalf("%s: %q is a call the Rust route parser does not understand; teach rustRoutesIn about it or extend rustCheckCalls", file, rest[:min(len(rest), 80)])
+			return rest[:min(len(rest), 80)]
 		}
+	}
+	return ""
+}
+
+func TestRustRouteParserRejectsAnOuterModuleMerge(t *testing.T) {
+	const merge = ".merge(crate::example::routes())"
+	const api = "let api = Router::new()" + merge + ";\n"
+	const outer = "let router = Router::new()" + `.nest("/api", api)`
+	if call := rustUnsupportedCall(api+outer+";", nil, len(api)); call != "" {
+		t.Fatalf("supported calls were rejected: %q", call)
+	}
+	if call := rustUnsupportedCall(api+outer+merge+";", nil, len(api)); !strings.HasPrefix(call, merge) {
+		t.Fatalf("outer module merge was not rejected: %q", call)
 	}
 }
 

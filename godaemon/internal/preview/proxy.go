@@ -75,6 +75,14 @@ type Proxy struct {
 }
 
 func NewProxy(ops TunnelOps, access ExternalAccess) (*Proxy, error) {
+	return newProxy(ops, access, false)
+}
+
+func NewSnapshotProxy(ops TunnelOps, access ExternalAccess) (*Proxy, error) {
+	return newProxy(ops, access, true)
+}
+
+func newProxy(ops TunnelOps, access ExternalAccess, snapshotOnly bool) (*Proxy, error) {
 	if ops == nil || access == nil {
 		return nil, errors.New("preview.NewProxy：TunnelOps 與 ExternalAccess 必填")
 	}
@@ -84,6 +92,9 @@ func NewProxy(ops TunnelOps, access ExternalAccess) (*Proxy, error) {
 		now:    time.Now,
 		random: rand.Reader,
 		st:     &proxyState{tunnels: map[string]Tunnel{}, tickets: map[string]ticket{}, sessions: map[string]session{}},
+	}
+	if snapshotOnly {
+		return p, nil
 	}
 	p.transport = &http.Transport{
 		Proxy:              nil,
@@ -416,6 +427,10 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, t Tunnel, origin string) {
+	if p.transport == nil {
+		plain(w, http.StatusServiceUnavailable, "預覽代理無法使用。")
+		return
+	}
 	base, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	if lease := p.access.Lease(r); lease != nil {
@@ -473,6 +488,9 @@ func validHeaderValue(v string) bool {
 }
 
 func (p *Proxy) Serve(ctx context.Context, port, apiPort uint16, onReady func()) bool {
+	if p.transport == nil {
+		return false
+	}
 	if port == apiPort {
 		slog.Error("preview proxy not started: [preview] proxy_port must differ from the management API port", "port", port)
 		return false

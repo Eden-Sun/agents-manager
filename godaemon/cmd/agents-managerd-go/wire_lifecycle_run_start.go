@@ -49,7 +49,10 @@ func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 	}
 	forks := runwire.ConfigForks{Config: c.hosts.cfg.Get}
 	flags := runwire.ConfigFlags{Config: c.hosts.cfg.Get}
-	transcripts := runwire.StagedTranscripts{Store: c.store, Allow: c.transcriptWriteAllowed}
+	var transcripts start.Transcripts = runwire.StagedTranscripts{Store: c.store, Allow: c.transcriptWriteAllowed}
+	if c.rt.Mode != ports.ModeLive {
+		transcripts = shadowStartTranscripts{Transcripts: transcripts, refuse: c.outbound.guard}
+	}
 	preflight := runwire.LaunchPreflight{Run: run, Trust: trusted, HostIdentities: c.lcRun.launcher.Identities}
 	effects := runwire.LaunchEffects{
 		Store: c.store,
@@ -105,6 +108,17 @@ func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 	peers.StartSends = func() start.Sends { return sends }
 	peers.StartPreflight = func() start.Preflight { return preflight }
 	return nil
+}
+
+const shadowAnchorWrite = "寫入對話倒回錨點"
+
+type shadowStartTranscripts struct {
+	start.Transcripts
+	refuse func(string) error
+}
+
+func (t shadowStartTranscripts) RewindAnchor(context.Context, string) {
+	_ = t.refuse(shadowAnchorWrite)
 }
 
 func (c *core) transcriptWriteAllowed(path string) error {

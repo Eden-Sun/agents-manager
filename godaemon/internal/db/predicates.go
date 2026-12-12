@@ -13,6 +13,8 @@ const (
 	TurnReplyOrderSQL           = "ORDER BY m.source='system', m.created_at DESC, m.rowid DESC LIMIT 1"
 )
 
+const MixedTurnInputSQL = "SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')"
+
 var CompactNotePrefixes = [4]string{"Claude 閒置壓縮", "Claude 自動壓縮（context 快滿）", "手動 /compact", "Claude 壓縮了對話"}
 
 func IsKeepWarmCrid(crid string) bool {

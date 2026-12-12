@@ -6,26 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
-
-func (e *runnerEnv) exec(sql string, args ...any) {
-	e.t.Helper()
-	if err := e.live.Store.Write(context.Background(), func(q db.CoreConn) error {
-		_, err := q.ExecContext(context.Background(), sql, args...)
-		return err
-	}); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-func (e *runnerEnv) run(id, kind, host, state string) {
-	e.exec("INSERT OR IGNORE INTO projects(id,path,label,host,created_at) VALUES(?,?,'x',?,'t')", "p-"+host, "/"+host, host)
-	e.exec("INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES(?,?,?,?,?,'t')", "b-"+id, "p-"+host, id, kind, "k-"+id)
-	e.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES(?,?,?,'t')", id, "b-"+id, state)
-}
 
 func TestAFailedTargetIsNeverRetriedEvenAcrossRestarts(t *testing.T) {
 	t.Parallel()
