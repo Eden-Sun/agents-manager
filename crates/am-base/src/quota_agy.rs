@@ -134,6 +134,7 @@ fn is_claude_gpt(group_name: &str, bucket_name: &str) -> bool {
 
 /// `command.data.groups[].buckets[]`：Gemini 組（bucket id 精確為 `gemini-weekly`／`gemini-5h`）填 `agy` 的
 /// five_hour／seven_day；Argon 組另存 `argon_weekly`（只有週窗）；Claude/GPT 組存 `claude_gpt_five_hour`／`claude_gpt_weekly`。
+/// agy 1.5.28 起缺剩餘數值時省略 `remaining_amount` 與 `remaining_fraction`（或給 null）、計次桶只給前者：認得的桶仍建列、該窗留空（未知），不編百分比。
 fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let groups = v.get("command")?.get("data")?.get("groups")?.as_array()?;
     let mut out: Vec<(&'static str, Quota)> = Vec::new();
@@ -152,16 +153,20 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
             };
             let Some(slot) = slot else { continue };
             let Some(window) = bucket_window(bucket) else { continue };
-            let Some(left) = bucket.get("remaining_fraction").and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) else {
+            let fraction = bucket.get("remaining_fraction");
+            let left = fraction.and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x));
+            let counted = bucket.get("remaining_amount").and_then(Value::as_f64).is_some_and(|x| x.is_finite() && x >= 0.0);
+            if left.is_none() && !counted && matches!(fraction, Some(&Value::Number(_))) {
                 continue;
-            };
-            let w = Window { observed_at: None, used_pct: ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets_at: bucket.get("reset_time").and_then(reset_time) };
+            }
             let row = if let Some(row) = out.iter_mut().find(|(k, _)| *k == "agy") {
                 row
             } else {
                 out.push(quota_row("agy", now));
                 out.last_mut().expect("just pushed")
             };
+            let Some(left) = left else { continue };
+            let w = Window { observed_at: None, used_pct: ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets_at: bucket.get("reset_time").and_then(reset_time) };
             match (slot, window) {
                 ("argon", _) => row.1.argon_weekly = Some(Box::new(w)),
                 ("claude_gpt", UsageWindow::FiveHour) => row.1.claude_gpt_five_hour = Some(Box::new(w)),
@@ -177,7 +182,8 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
 
 /// 文字表格的一列：`組名  窗口名  NN%  重置時刻`（tab 或兩格以上空白分隔；窗口名與百分比之間只有一格空白也認）。
 /// 回傳 `(組名, 窗口名, 剩餘%, 重置時刻)`；重置時刻是 epoch 0 或讀不懂就是 `None`。
-fn text_row(line: &str) -> Option<(String, String, f64, Option<String>)> {
+/// 剩餘是 `quota info unavailable` 或計次的 `<N> remaining` 時剩餘回 `None`（認得這一列，但不知道百分比）。
+fn text_row(line: &str) -> Option<(String, String, Option<f64>, Option<String>)> {
     let cols: Vec<&str> = if line.contains('\t') {
         line.split('\t').map(str::trim).collect()
     } else {
@@ -186,16 +192,23 @@ fn text_row(line: &str) -> Option<(String, String, f64, Option<String>)> {
     let (group, rest) = cols.split_first()?;
     let joined = rest.join(" ");
     let words: Vec<&str> = joined.split_whitespace().collect();
-    let at = words.iter().position(|w| parse_remaining(w).is_some())?;
-    let left = parse_remaining(words[at])?;
-    let resets_at = (at + 1..words.len()).find_map(|j| {
-        parse_reset(words[j]).or_else(|| parse_reset(&words[j..(j + 3).min(words.len())].join(" ")))
-    });
-    Some((group.to_string(), words[..at].join(" "), left, resets_at))
+    let resets_after = |at: usize| {
+        (at + 1..words.len()).find_map(|j| parse_reset(words[j]).or_else(|| parse_reset(&words[j..(j + 3).min(words.len())].join(" "))))
+    };
+    if let Some(at) = words.iter().position(|w| parse_remaining(w).is_some()) {
+        let left = parse_remaining(words[at])?;
+        return Some((group.to_string(), words[..at].join(" "), Some(left), resets_after(at)));
+    }
+    let lowered: Vec<String> = words.iter().map(|w| w.to_ascii_lowercase()).collect();
+    let unavailable = (0..words.len().saturating_sub(2)).find(|&i| lowered[i] == "quota" && lowered[i + 1] == "info" && lowered[i + 2] == "unavailable");
+    let counted = (1..words.len()).find(|&i| lowered[i] == "remaining" && words[i - 1].parse::<f64>().is_ok_and(|v| v.is_finite() && v >= 0.0));
+    let at = unavailable.or(counted)?;
+    Some((group.to_string(), words[..at].join(" "), None, resets_after(at)))
 }
 
 /// 文字列表（舊版 `response`，或沒有 JSON 時的純文字）：只留 Gemini 與 Claude/GPT 的 5 小時與週窗，各自第一筆為準。
 /// 組名認不得、窗口名認不得、百分比讀不懂的列略過；一列都沒有就 `None`。
+/// 剩餘是 `quota info unavailable` 或計次的列認得這一窗、只是不知道百分比，該窗留 `None`（未知）。
 fn parse_rows(text: &str, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let mut row = quota_row("agy", now);
     let mut any = false;
@@ -206,6 +219,8 @@ fn parse_rows(text: &str, now: &str) -> Option<Vec<(&'static str, Quota)>> {
             continue;
         }
         let Some(window) = window_of_text(&label) else { continue };
+        any = true;
+        let Some(left) = left else { continue };
         let w = Window { observed_at: None, used_pct: (100.0 - left).clamp(0.0, 100.0), resets_at };
         any |= match (claude_gpt, window) {
             (true, UsageWindow::FiveHour) if row.1.claude_gpt_five_hour.is_none() => {

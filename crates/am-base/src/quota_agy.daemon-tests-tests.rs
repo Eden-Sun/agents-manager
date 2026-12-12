@@ -224,6 +224,70 @@ Claude and GPT models  Five Hour Limit Remaining 60%   1970-01-01 00:00:00 UTC\n
     }
 
     #[test]
+    fn missing_remaining_fields_are_unknown_not_a_parse_failure_or_exhausted() {
+        let v = json!({"command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "window": "weekly", "reset_time": "2026-10-11T15:39:29Z"},
+                {"id": "gemini-5h", "window": "five_hour"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "claude-gpt-weekly", "window": "weekly", "remaining_fraction": null, "remaining_amount": null},
+                {"id": "claude-gpt-5h", "window": "five_hour", "remaining_amount": null, "reset_time": "2026-10-05T15:30:00Z"}
+            ]}
+        ]}}}).to_string();
+        let got = parse_usage(&v).expect("缺剩餘欄位也要讀得到，歸為未知");
+        assert_eq!(got.len(), 1);
+        let g = &got[0].1;
+        assert!(g.five_hour.is_none() && g.seven_day.is_none() && g.claude_gpt_five_hour.is_none() && g.claude_gpt_weekly.is_none() && g.argon_weekly.is_none(), "缺少剩餘欄位的窗是未知，不是 100% 已用");
+        assert!(g.limit_hit.is_none());
+        let res = read_usage("local", Some(0), &v).expect("read_usage 不回 unreadable");
+        assert!(res[0].1.five_hour.is_none() && res[0].1.seven_day.is_none());
+        let counted = json!({"command": {"data": {"groups": [{"name": "Claude and GPT models", "buckets": [{"id": "claude-gpt-weekly", "window": "weekly", "remaining_amount": 42}]}]}}}).to_string();
+        let g = &parse_usage(&counted).expect("只有計次剩餘也要讀得到")[0].1;
+        assert!(g.claude_gpt_weekly.is_none(), "計次桶沒有比例可換算，未知不編數字");
+    }
+
+    #[test]
+    fn quota_info_unavailable_text_is_unknown_not_a_parse_failure_or_exhausted() {
+        let text = "Gemini Models\tWeekly Limit Remaining\tquota info unavailable\t2026-10-11T15:39:29Z\nGemini Models\tFive Hour Limit Remaining\tQuota Info Unavailable\t2026-10-05T15:00:00Z\n";
+        let got = parse_usage(text).expect("quota info unavailable 也要讀得到，歸為未知");
+        let g = &got[0].1;
+        assert!(g.seven_day.is_none() && g.five_hour.is_none(), "印 quota info unavailable 的窗是未知，不是 100% 已用");
+        let legacy = json!({"response": "Gemini Models\tWeekly Limit Remaining\tquota info unavailable\t2026-10-11T15:39:29Z\n"}).to_string();
+        let g = &parse_usage(&legacy).expect("legacy response 同樣認得")[0].1;
+        assert!(g.seven_day.is_none());
+        let res = read_usage("local", Some(0), text).expect("read_usage 不回 unreadable");
+        assert!(res[0].1.seven_day.is_none() && res[0].1.five_hour.is_none());
+        let counted_text = "Claude and GPT models\tWeekly Limit Remaining\t42 remaining\n";
+        let g = &parse_usage(counted_text).expect("只有計次剩餘的文字也要讀得到")[0].1;
+        assert!(g.claude_gpt_weekly.is_none(), "計次文字沒有百分比，未知不編數字");
+    }
+
+    #[test]
+    fn mixed_buckets_keep_known_windows_and_leave_missing_or_counted_ones_unknown() {
+        let v = json!({"command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.98, "reset_time": "2026-10-11T15:39:29Z"},
+                {"id": "gemini-5h", "window": "five_hour", "reset_time": "2026-10-05T15:00:00Z"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "claude-gpt-weekly", "window": "weekly", "remaining_amount": 42},
+                {"id": "claude-gpt-5h", "window": "five_hour", "remaining_fraction": 0.67, "remaining_amount": 7, "reset_time": "2026-10-05T15:30:00Z"}
+            ]}
+        ]}}}).to_string();
+        let g = &parse_usage(&v).expect("混合樣本")[0].1;
+        assert!((g.seven_day.as_ref().unwrap().used_pct - 2.0).abs() < 1e-9, "有剩餘比例的窗照常換算");
+        assert!(g.five_hour.is_none(), "缺剩餘欄位的桶是未知，不是 100% 已用");
+        assert!(g.claude_gpt_weekly.is_none(), "計次桶沒有比例可換算，未知不編數字");
+        assert!((g.claude_gpt_five_hour.as_ref().unwrap().used_pct - 33.0).abs() < 1e-9, "有比例時用比例，不用計次");
+        let text = "Gemini Models\tWeekly Limit Remaining\t97%\t2026-12-12T23:43:15Z\nGemini Models\tFive Hour Limit Remaining\tquota info unavailable\t2026-12-06T04:43:00Z\nClaude and GPT models\tWeekly Limit Remaining\t42 remaining\n";
+        let g = &parse_usage(text).expect("混合文字")[0].1;
+        assert!((g.seven_day.as_ref().unwrap().used_pct - 3.0).abs() < 1e-9);
+        assert!(g.five_hour.is_none());
+        assert!(g.claude_gpt_weekly.is_none(), "計次文字沒有百分比，未知不編數字");
+    }
+
+    #[test]
     fn extra_columns_a_missing_reset_and_out_of_range_percentages_are_tolerated() {
         let r = json!({"response": "Gemini Models\tWeekly Limit Remaining\t120%\nClaude and GPT models\tWeekly Limit Remaining\t40%\tnote\t2026-10-11T00:00:00+00:00\n"}).to_string();
         let got = parse_usage(&r).unwrap();
