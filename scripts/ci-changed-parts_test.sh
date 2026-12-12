@@ -63,7 +63,7 @@ check "daemon ops" "crates/am-supervisor/src/mission/store.rs"
 check "daemon ops go" "crates/am-supervisor/src/supervisor/store.rs"
 check "daemon" "daemon/src/main.rs"
 
-check "daemon ops" "ops/host-baseline/baseline.toml"
+check "daemon ops go" "ops/host-baseline/baseline.toml"
 check "daemon ops" "scripts/project-cargo.sh"
 check "daemon ops go" "scripts/ops/host-baseline-sync-mac-verify.sh"
 check "web daemon" "web/src/lib/outboxList.ts"

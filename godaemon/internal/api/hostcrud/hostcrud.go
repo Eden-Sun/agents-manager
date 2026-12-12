@@ -55,6 +55,9 @@ type Env struct {
 	EmitDaemonStatus   func(ctx context.Context)
 	RefreshTools       func(ctx context.Context, host string) (map[string]any, error)
 	BackupList         func(ctx context.Context, host string) (map[string]any, error)
+	BaselinePlan       func(ctx context.Context, host string) (map[string]any, error)
+	BaselineApply      func(ctx context.Context, host, planRev string, ids *[]string) (map[string]any, error)
+	BaselineRestore    func(ctx context.Context, host, backupID string) (map[string]any, error)
 }
 
 var (
@@ -100,6 +103,8 @@ func (h *Handlers) hostErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusConflict, "host_superseded", map[string]any{"error": "conflict", "reason": "host_superseded"})
 	case errors.Is(err, ErrBackupList):
 		writeErr(w, http.StatusServiceUnavailable, "", map[string]any{"error": "unavailable", "reason": "backup_list_failed"})
+	case errors.As(err, &lc) && lc.Kind == ports.LcUnavailable:
+		writeErr(w, http.StatusServiceUnavailable, "", lc.Body)
 	case errors.As(err, &lc):
 		writeJSON(w, lc.HTTPStatus(), lc.Body)
 	default:
@@ -136,6 +141,9 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/reconnect", group, deps.UserOnly, serve((*Handlers).reconnect))
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/tools/refresh", group, deps.UserOnly, serve((*Handlers).refreshTools))
 	deps.RouteGroup("/api/hosts/{name}/baseline/backups", group, deps.UserOnly, serve((*Handlers).baselineBackups))
+	deps.RouteGroup("/api/hosts/{name}/baseline/plan", group, deps.UserOnly, serve((*Handlers).baselinePlan))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/baseline/apply", group, deps.UserOnly, serve((*Handlers).baselineApply))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/baseline/restore", group, deps.UserOnly, serve((*Handlers).baselineRestore))
 }
 
 func serve(fn func(*Handlers, http.ResponseWriter, *http.Request)) http.Handler {
