@@ -2692,3 +2692,9 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
   - 前景程序比對逐一看 `argv` 與 `argv0` 的檔名，pid 沒給的也算一顆（同 Rust `Option<i64>` 比對）。裝置碼流程（`IsDeviceFlow`）是 codex 與 muse；muse 的畫面由 `ParseMuseScreen` 解析（#2561）。
   - `loginassist.HostAccess` 把 `hostauth.Manager` 與 `herdrport.Hosts` 接成 `Hosts`。
+- `internal/runners/shellidentity`（`daemon/src/shell_identity_delete.rs`）：刪除一個由 shell 啟動檔直接宣告的 Claude `ccN` alias。`*shellidentity.Service` 就是 `cclass.ShellIdentityDeleter`。
+  - 流程同 Rust：identity 獨占圍籬→取主機圍籬並在 `RunIfCurrent` 內執行→確認來源是 shell（config 同名優先）→引用檢查（bot／執行中 run／supervisor／supervisor_role，SQL 逐字）→worker `snapshot`→login shell probe→嚴格解析出唯一候選→`prepare`（回覆遺失改 `verify_backup`）→`commit`→寫後 probe→再查引用→同一世代才從工具快取移除並發 `HostChanged`。commit 之後任何一步失敗都做條件式還原，回覆帶 `backup_path`／`restored`。
+  - 主機端 worker 是 `worker.py`（`go:embed`，守門測試與 Rust `HOST_WORKER` 逐字比對）。指令一律 `hosts.SHQuote` 組裝：遠端 `python3 -c '<worker>'`、請求走 stdin；本機多帶 `HOME=… SHELL=…`。worker 逾時 20 秒、probe 8 秒（`ports.WithExecBudget`＋context）。
+  - 接線條件：`Hosts`＝`hostauth.Manager`、`Exec`＝`ports.HostExecPort`、`Identities`＝`shellidentity.CacheIdentities{tools.Cache, HostAuthority, config identities}`；`Fence`＝`shellidentity.ProcessFence{}`（轉接 `internal/identityfence`，與啟動路徑的 `Admit` 同一把；等待中呼叫端離開就放棄，晚到的鎖立即釋放）；`HostChanged` 接 host 事件。同主機鎖已在 `api/cclass` 的路由。
+  - 已知差異：備份檔名的亂數來源是 `crypto/rand`（Rust 是 ULID），一樣取 SHA-256 前 32 碼。
+- `cclass.DueRestarter` 的本體是 `reconcile.Bulk.RestartOneWhenDue`（`cclass.BulkDue` 轉接），不另寫一份。
