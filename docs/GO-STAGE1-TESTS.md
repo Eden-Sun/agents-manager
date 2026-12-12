@@ -368,5 +368,6 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。分兩份補審中，結果留言在 #2527 | #2527 |
+| 刪 bot、刪專案還不會執行 | `apicore.Runtime` 還沒接 `Config`，刪除路由在寫入之前回 503。由 `go/2527-config-writer` 接上，合入時要另外核對這條接線；B-5 等它合入再派 | `C/wire_api.go` |
+| pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
