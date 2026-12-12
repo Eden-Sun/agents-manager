@@ -128,7 +128,7 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		max  int
 	}{
 		{"db.OpenShadowRW(", "wire_shadow.go", 1},
-		{"shadow.New", "wire_ports.go", 2},
+		{"shadow.New", "wire_shadow.go", 2},
 		{"db.NewCoreStore(", "wire.go", 1},
 		{"eventbus.NewBus(", "wire.go", 1},
 		{"eventbus.NewTurnBus(", "wire.go", 1},
