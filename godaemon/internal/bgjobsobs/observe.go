@@ -12,6 +12,7 @@ type Deps struct {
 	Counts        *lcaux.BackgroundCounts
 	Services      func(ctx context.Context, run db.Run, pane string) uint32
 	Reconcile     func(runID string, screen uint32) uint32
+	RetainHooks   func(active []string)
 	EmitBotStatus func(ctx context.Context, botID string)
 }
 
@@ -34,6 +35,8 @@ func (d Deps) Observe(ctx context.Context, run db.Run, kind, screen, pane string
 		}
 	}
 }
+
+func (d Deps) RetainRuns(active []string) { d.Counts.RetainRuns(active, d.RetainHooks) }
 
 func (d Deps) Refresh(ctx context.Context, run db.Run, kind string, read func(ctx context.Context, run db.Run, lines uint32) (string, bool)) bool {
 	if run.State != "running" || (kind != "claude" && kind != "codex" && kind != "agy") || run.PaneID == nil {
