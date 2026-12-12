@@ -2,6 +2,7 @@ package identitysync
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -23,8 +24,9 @@ var syncable = []spec{
 }
 
 type aliasIdentity struct {
-	cfg  config.IdentityCfg
-	line string
+	cfg     config.IdentityCfg
+	line    string
+	blocked string
 }
 
 func syncableSpec(name string) (spec, bool) {
@@ -98,6 +100,24 @@ func normalizeAliasCmd(cmd, home string) string {
 	return strings.ReplaceAll(cmd, home+"/", "$HOME/")
 }
 
+var sensitivePart = regexp.MustCompile(`(?i)(?:^|[\s;&|\x22\x27])([a-z_][a-z0-9_]*)=|(?:^|[\s;&|\x22\x27])(--[a-z0-9_-]+)`)
+
+func credentialName(cmd string) string {
+	for _, match := range sensitivePart.FindAllStringSubmatch(strings.ReplaceAll(cmd, `\`, ""), -1) {
+		name := match[1]
+		if name == "" {
+			name = match[2]
+		}
+		upper := strings.ToUpper(name)
+		for _, part := range []string{"TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH"} {
+			if strings.Contains(upper, part) {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
 func parseSyncAliases(out, home string) []aliasIdentity {
 	found := map[string]aliasIdentity{}
 	for _, line := range strings.Split(out, "\n") {
@@ -116,6 +136,10 @@ func parseSyncAliases(out, home string) []aliasIdentity {
 			continue
 		}
 		raw := strings.TrimSpace(unquoteAliasBody(body))
+		if blocked := credentialName(raw); blocked != "" {
+			found[name] = aliasIdentity{cfg: config.IdentityCfg{Name: name, Kind: s.kind, Env: map[string]string{}, Args: []string{}}, blocked: blocked}
+			continue
+		}
 		if !slices.ContainsFunc(strings.Fields(raw), func(w string) bool { return w == s.bin || strings.HasSuffix(w, "/"+s.bin) }) {
 			continue
 		}
@@ -129,7 +153,7 @@ func parseSyncAliases(out, home string) []aliasIdentity {
 		} else if strings.Contains(cmd, s.envKey+"=") {
 			continue
 		}
-		found[name] = aliasIdentity{config.IdentityCfg{Name: name, Kind: s.kind, Env: env, Args: []string{}}, "alias " + name + "='" + cmd + "'"}
+		found[name] = aliasIdentity{cfg: config.IdentityCfg{Name: name, Kind: s.kind, Env: env, Args: []string{}}, line: "alias " + name + "='" + cmd + "'"}
 	}
 	list := make([]aliasIdentity, 0, len(found))
 	for _, name := range slices.Sorted(maps.Keys(found)) {

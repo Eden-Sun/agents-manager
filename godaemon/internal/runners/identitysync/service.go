@@ -119,10 +119,11 @@ type candidate struct {
 	env      map[string]string
 	args     []string
 	rawAlias string
+	blocked  string
 }
 
 func (c candidate) alias() any {
-	if c.source != tools.SourceShell {
+	if c.blocked != "" || c.source != tools.SourceShell {
 		return nil
 	}
 	if c.rawAlias != "" {
@@ -159,12 +160,16 @@ func (s *Service) localCandidates(identities []config.IdentityCfg) []candidate {
 	}
 	var out []candidate
 	seen := map[string]bool{}
+	blockedNames := map[string]bool{}
 	for _, a := range s.localRCAliases(home) {
-		if configured(a.cfg.Name) {
+		if a.blocked != "" {
+			blockedNames[a.cfg.Name] = true
+		}
+		if configured(a.cfg.Name) && a.blocked == "" {
 			continue
 		}
 		seen[a.cfg.Name] = true
-		out = append(out, candidate{name: a.cfg.Name, kind: a.cfg.Kind, source: tools.SourceShell, env: normalizeEnv(a.cfg.Env, home), rawAlias: a.line})
+		out = append(out, candidate{name: a.cfg.Name, kind: a.cfg.Kind, source: tools.SourceShell, env: normalizeEnv(a.cfg.Env, home), rawAlias: a.line, blocked: a.blocked})
 	}
 	shell, _ := s.d.Tools.ShellIdentities(tools.LocalHost)
 	for _, i := range shell {
@@ -174,7 +179,7 @@ func (s *Service) localCandidates(identities []config.IdentityCfg) []candidate {
 		out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceShell, env: normalizeEnv(i.Env, home)})
 	}
 	for _, i := range identities {
-		if i.Host == tools.LocalHost {
+		if i.Host == tools.LocalHost && !blockedNames[i.Name] {
 			out = append(out, candidate{name: i.Name, kind: i.Kind, source: tools.SourceConfig, env: normalizeEnv(i.Env, home), args: i.Args})
 		}
 	}
@@ -227,7 +232,7 @@ func (s *Service) ssh(ctx context.Context, fence ports.HostFence, script string,
 type remoteState struct {
 	home    string
 	shell   string
-	aliases map[string]config.IdentityCfg
+	aliases map[string]aliasIdentity
 }
 
 func probeField(out, prefix, fallback string) string {
@@ -242,14 +247,14 @@ func probeField(out, prefix, fallback string) string {
 func (s *Service) probeRemote(ctx context.Context, fence ports.HostFence) (remoteState, error) {
 	out, err := s.ssh(ctx, fence, probe, nil, true)
 	if err != nil {
-		return remoteState{}, err
+		return remoteState{}, upstream("identity sync probe failed")
 	}
-	st := remoteState{home: probeField(out, "AM_SYNC home ", ""), shell: probeField(out, "AM_SYNC shell ", "bash"), aliases: map[string]config.IdentityCfg{}}
+	st := remoteState{home: probeField(out, "AM_SYNC home ", ""), shell: probeField(out, "AM_SYNC shell ", "bash"), aliases: map[string]aliasIdentity{}}
 	if !strings.HasPrefix(st.home, "/") {
 		return remoteState{}, upstream("remote HOME is not an absolute path")
 	}
 	for _, a := range parseSyncAliases(out, st.home) {
-		st.aliases[a.cfg.Name] = a.cfg
+		st.aliases[a.cfg.Name] = a
 	}
 	return st, nil
 }
@@ -290,6 +295,12 @@ func different(note string, remoteEnv any) verdict {
 }
 
 func compare(c candidate, st remoteState, identities []config.IdentityCfg, host string) verdict {
+	if c.blocked != "" {
+		return different(fmt.Sprintf("%s：別名含憑證（%s），請改用登入", c.name, c.blocked), nil)
+	}
+	if remote, ok := st.aliases[c.name]; ok && remote.blocked != "" {
+		return different(fmt.Sprintf("%s：別名含憑證（%s），請改用登入", c.name, remote.blocked), nil)
+	}
 	same, configured := configuredOn(identities, host, c.name)
 	if c.source == tools.SourceShell {
 		if configured {
@@ -299,7 +310,7 @@ func compare(c candidate, st remoteState, identities []config.IdentityCfg, host 
 		if !ok {
 			return verdict{status: "missing"}
 		}
-		env := normalizeEnv(remote.Env, st.home)
+		env := normalizeEnv(remote.cfg.Env, st.home)
 		if maps.Equal(env, c.env) {
 			return verdict{synced: true}
 		}
@@ -372,6 +383,8 @@ func (b *batch) choose(names []string, dryRun bool, taken func(c candidate) bool
 		switch {
 		case !ok:
 			b.results = append(b.results, map[string]any{"name": name, "status": "skipped", "reason": "not_found_on_local", "created_dirs": []any{}})
+		case c.blocked != "":
+			b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "alias_contains_credentials", "message": fmt.Sprintf("%s：別名含憑證（%s），請改用登入", name, c.blocked), "created_dirs": []any{}})
 		case taken(c):
 			b.results = append(b.results, map[string]any{"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "already_exists", "created_dirs": []any{}})
 		case dryRun:
@@ -495,8 +508,8 @@ func (s *Service) Apply(ctx context.Context, host string, names []string, dryRun
 		if _, ok := configuredOn(identities, host, c.name); ok {
 			return true
 		}
-		_, ok := st.aliases[c.name]
-		return c.source == tools.SourceShell && ok
+		remote, ok := st.aliases[c.name]
+		return ok && (c.source == tools.SourceShell || remote.blocked != "")
 	})
 	ctx = context.WithoutCancel(ctx)
 	if len(b.writes) > 0 {
