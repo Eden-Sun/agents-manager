@@ -273,6 +273,8 @@ crates/am-share/src/share/svg_check.rs|daemon,go|@rust|@default
 crates/am-share/src/share/remote_io.rs|daemon,go|@rust|@default
 crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/*|daemon,go|@rust|@default
+crates/am-base/src/kill_guard.sh|daemon,go|@rust|@default
+crates/am-base/src/agy_remote.rs|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default
