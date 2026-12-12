@@ -16,6 +16,8 @@ import (
 func (c *core) assignStopPeers() {
 	p := c.lcRun.peers
 	p.StopPreview = c.stopPreview
+	p.WriteRemotePrivateFile = c.writeRemotePrivateFile
+	p.ClaudeWorkingReport = c.claudeWorkingState
 	p.RestoreAgyEcho = c.restoreAgyEcho
 	p.RecordDelivery = func(ctx context.Context, bot ports.BotID, turn ports.TurnID, rec stop.DeliveryRecord, at string) {
 		if s := c.lcSend.send; s != nil && s.Owed != nil {
@@ -31,6 +33,9 @@ func (c *core) assignStopPeers() {
 		}
 		slog.Warn("run exit not recorded: queue service is not wired", "run", run, "reason", reason)
 		return queue.ExitNotRecorded
+	}
+	p.ModelsList = func(ctx context.Context, host, kind string) (map[string]any, error) {
+		return sendModels{c}.ModelsList(ctx, host, kind, nil, false)
 	}
 	p.UnwatchPane = func(_ context.Context, host, session, pane string) {
 		c.events.registry.Unwatch(paneKey(host, session, pane))

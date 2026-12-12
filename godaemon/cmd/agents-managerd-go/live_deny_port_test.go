@@ -57,6 +57,9 @@ func zzFindDeny(v reflect.Value, path string, seen map[uintptr]bool, depth int, 
 		zzFindDeny(v.Elem(), path, seen, depth+1, out)
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
+			if v.Type().PkgPath() == "context" && v.Type().Name() == "cancelCtx" && v.Type().Field(i).Name == "done" {
+				continue
+			}
 			zzFindDeny(v.Field(i), fmt.Sprintf("%s.%s", path, v.Type().Field(i).Name), seen, depth+1, out)
 		}
 	case reflect.Slice, reflect.Array:
