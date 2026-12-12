@@ -353,6 +353,7 @@ func TestAMaintenanceReconnectIsLeftAlone(t *testing.T) {
 
 func TestRecoveryInputsArePendingUntilWiredThenMustBeUnlisted(t *testing.T) {
 	var w eventsWiring
+	w.recovery.Maintenance = &recoveryMaintenance{}
 	for _, p := range pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs) {
 		t.Errorf("unexpected problem with nothing wired: %s", p)
 	}

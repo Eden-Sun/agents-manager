@@ -12,7 +12,9 @@ type herdrUpdateIn struct {
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/herdr-update", group, deps.UserAndBot,
-		serve(func(rt *Runtime) bool { return rt.Upgrade != nil },
+		serve(func(rt *Runtime) bool {
+			return rt.Upgrade != nil && (rt.UpgradeGaps == nil || len(rt.UpgradeGaps()) == 0)
+		},
 			uiOnly("herdr 更新會中斷所有 bot，只給使用者在 UI 上按", postHerdrUpdate)))
 }
 

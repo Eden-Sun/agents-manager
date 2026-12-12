@@ -104,8 +104,12 @@ func TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending(t *testing.T) {
 			t.Errorf("rt.%s is wired but still listed in pendingPorts (%s)", name, owner)
 		}
 	}
-	if _, ok := c.rt.Maintenance.(supwire.Window); !ok {
-		t.Errorf("rt.Maintenance = %T, want the real window reader", c.rt.Maintenance)
+	gate, ok := c.rt.Maintenance.(herdrSendGate)
+	if !ok || gate.registry != c.hostUp.registry {
+		t.Fatalf("rt.Maintenance = %T, want the herdr update gate over the one registry", c.rt.Maintenance)
+	}
+	if _, ok := gate.MaintenancePort.(supwire.Window); !ok {
+		t.Errorf("behind the gate = %T, want the real window reader", gate.MaintenancePort)
 	}
 	if _, ok := c.sup.w.FailureInbox().(intents.SupervisorInbox); !ok {
 		t.Errorf("intent failures must land in the supervisor inbox, got %T", c.sup.w.FailureInbox())

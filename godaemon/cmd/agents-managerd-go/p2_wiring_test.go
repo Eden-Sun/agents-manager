@@ -176,6 +176,25 @@ var p2Groups = map[string][]string{
 		"POST /api/hosts/{name}/kinds/{kind}/prelogin-update",
 		"POST /api/hosts/{name}/tools/install",
 	},
+	"hostupdate": {
+		"POST /api/hosts/{name}/cli-update",
+	},
+	"hostherdr": {
+		"POST /api/hosts/{name}/herdr-update",
+		"POST /api/hosts/{name}/herdr-integration",
+	},
+	"hostchain": {
+		"POST /api/hosts/{name}/agy/install",
+		"POST /api/update-chain",
+		"POST /api/bots/restart-idle",
+		"PATCH /api/bots/restart-idle",
+		"DELETE /api/bots/restart-idle",
+	},
+	"hostidentity": {
+		"POST /api/identities",
+		"DELETE /api/identities/{name}",
+		"POST /api/hosts/{name}/identities/sync",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",

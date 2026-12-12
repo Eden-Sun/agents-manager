@@ -42,6 +42,7 @@ func wireHostLogins(c *core) error {
 			Emit:  func(ctx context.Context, kind string, payload map[string]any) { c.hostEmit(ctx, kind, payload) },
 		}
 	}
+	w.login = rt
 	hostlogin.Configure(rt)
 	return nil
 }

@@ -51,6 +51,7 @@ type hostServicesWiring struct {
 	shellIDs  *shellidentity.Service
 	expiry    *rq.LoginExpiry
 	logins    *identitylogin.Service
+	login     hostlogin.Runtime
 	installer *toolinstall.Service
 	github    ghauth.Service
 	locks     *rq.HostProbeLocks

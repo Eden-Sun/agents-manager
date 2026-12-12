@@ -25,9 +25,7 @@ type herdrMaintInputs struct {
 	UpgradeRunning func(host string) bool
 }
 
-var pendingHerdrMaintInputs = map[string]string{
-	"UpgradeRunning": "host（daemon/src/herdr_upgrade.rs）：那台主機的 herdr 升級進行中旗標，接上後 herdr recovery 的 Maintenance 就齊",
-}
+var pendingHerdrMaintInputs = map[string]string{}
 
 type herdrMaintWiring struct {
 	svc *herdrmaint.Service
