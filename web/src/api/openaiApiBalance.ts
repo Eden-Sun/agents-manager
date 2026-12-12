@@ -29,6 +29,8 @@ export interface OpenAiApiBalance {
   remaining_usd?: number
   uncertain_usd?: number
   remaining_floor_usd?: number
+  credit_exhausted?: boolean
+  credit_exhausted_since?: string | null
   console?: OpenAiConsoleBalance
 }
 
@@ -64,6 +66,8 @@ export function toOpenAiApiBalance(raw: unknown): OpenAiApiBalance {
     remaining_usd: usd(r.remaining_usd),
     uncertain_usd: usd(r.uncertain_usd),
     remaining_floor_usd: usd(r.remaining_floor_usd),
+    credit_exhausted: r.credit_exhausted === true,
+    credit_exhausted_since: optStr(r.credit_exhausted_since),
     console: toOpenAiConsoleBalance(r.console),
   }
 }

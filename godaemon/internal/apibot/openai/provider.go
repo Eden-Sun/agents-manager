@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -585,7 +586,8 @@ func buildHTTPError(status int, body string, retryAfter, requestID *string) *cor
 		return &core.APIError{Code: core.CodeRateLimited, RetryAfterSecs: cls.RetryAfterSecs}
 	case ErrClassInsufficientQuota:
 		k := "insufficient_quota"
-		return &core.APIError{Code: core.CodeHTTP, Status: uint16(status), Kind: &k, Message: msgPtr, RequestID: requestID}
+		msg := "OpenAI 沒有餘額，請儲值"
+		return &core.APIError{Code: core.CodeHTTP, Status: uint16(status), Kind: &k, Message: &msg, RequestID: requestID}
 	case ErrClassAuth:
 		k := "authentication_error"
 		return &core.APIError{Code: core.CodeHTTP, Status: uint16(status), Kind: &k, Message: msgPtr, RequestID: requestID}
@@ -909,10 +911,17 @@ func validateEndpoint(endpoint string) bool {
 
 func (p *OpenAiProvider) Send(ctx context.Context, transport core.Transport, request core.QuotedRequest, progress func(core.StreamProgress)) (core.Response, error) {
 	resp, err := p.sendInner(ctx, transport, request, progress)
+	if err == nil {
+		creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
+		return resp, nil
+	}
 	if err != nil {
 		var ae *core.APIError
 		if errors.As(err, &ae) {
 			scrubbed := ScrubError(ae, transport.Key)
+			if scrubbed != nil && scrubbed.Kind != nil && (*scrubbed.Kind == "insufficient_quota" || *scrubbed.Kind == "credit_balance_exhausted") {
+				creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
+			}
 			if scrubbed != nil && scrubbed.Code == core.CodeHTTP {
 				kindVal := ""
 				if scrubbed.Kind != nil {
@@ -1088,6 +1097,14 @@ func (p *OpenAiProvider) sendInner(ctx context.Context, transport core.Transport
 		stopReason = "incomplete:" + reason
 	case OutcomeFailed:
 		masked := truncRunes(judge.Mask(outcome.Message), 500)
+		if outcome.Class.Kind == ErrClassInsufficientQuota {
+			msg := "OpenAI 沒有餘額，請儲值"
+			return core.Response{}, &core.APIError{
+				Code:    core.CodeStreamAborted,
+				Kind:    nonEmptyPtr(outcome.Code),
+				Message: &msg,
+			}
+		}
 		return core.Response{}, &core.APIError{
 			Code:    core.CodeStreamAborted,
 			Kind:    nonEmptyPtr(outcome.Code),

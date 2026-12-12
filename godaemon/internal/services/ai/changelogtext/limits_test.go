@@ -344,6 +344,7 @@ func TestEachFailureIsNamedAndKeepsWhatItCost(t *testing.T) {
 		"refused without a time":    {claudeapi.Error{Kind: claudeapi.KindRateLimited}, nil, "rate_limited", 15 * time.Second},
 		"refused for no time":       {claudeapi.Error{Kind: claudeapi.KindRateLimited, RetryAfterSecs: secs(0)}, nil, "rate_limited", time.Second},
 		"refused for too long":      {claudeapi.Error{Kind: claudeapi.KindRateLimited, RetryAfterSecs: secs(99_999)}, nil, "rate_limited", time.Hour},
+		"out of credits":            {claudeapi.Error{Kind: claudeapi.KindNoCredits, Status: 429}, nil, "no_credits", time.Hour},
 		"a server error":            {claudeapi.Error{Kind: claudeapi.KindServer, Status: 502}, spent, "http", time.Minute},
 		"a key that does not work":  {claudeapi.Error{Kind: claudeapi.KindAuth, Status: 401}, nil, "http", time.Minute},
 		"usage without its numbers": {claudeapi.Error{Kind: claudeapi.KindServer}, &claudeapi.Usage{CacheReadInputTokens: n(3)}, "http", time.Minute},

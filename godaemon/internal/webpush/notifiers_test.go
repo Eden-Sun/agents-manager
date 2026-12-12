@@ -521,6 +521,10 @@ func TestIncidentsSystemAlertsUpdatesResetCreditsAndAuthQuota(t *testing.T) {
 	if _, ok := SystemAlertNotice("ops_alert", map[string]any{"reason": "check_failing"}); ok {
 		t.Fatal("non-whitelisted reason must return false")
 	}
+	credit, ok := SystemAlertNotice("openai_credit_exhausted", nil)
+	if !ok || credit["title"] != "OpenAI 餘額用完" || credit["tag"] != "ops:openai_credit_exhausted" {
+		t.Fatalf("credit alert=%+v ok=%v", credit, ok)
+	}
 	if !ShouldPushSystemAlert(true, true, false) || ShouldPushSystemAlert(false, true, false) || ShouldPushSystemAlert(true, false, false) || ShouldPushSystemAlert(true, true, true) {
 		t.Fatal("ShouldPushSystemAlert gate mismatch")
 	}

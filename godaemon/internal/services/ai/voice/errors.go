@@ -27,6 +27,7 @@ var (
 	ErrTimeout          = Error{http.StatusGatewayTimeout, "transcription_timeout"}
 	ErrUpstream         = Error{http.StatusBadGateway, "transcription_upstream_error"}
 	ErrRateLimited      = Error{http.StatusTooManyRequests, "transcription_rate_limited"}
+	ErrNoCredits        = Error{http.StatusTooManyRequests, "transcription_no_credits"}
 	ErrBotNotFound      = Error{http.StatusNotFound, "bot_not_found"}
 )
 
