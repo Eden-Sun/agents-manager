@@ -3175,10 +3175,10 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.
 - `quota.AgyLogout` 與額度探測共用 `<host>#agy` 那把鎖，刪憑證、清額度快照、改登入旗標在同一個 fence 內。
 - 接線條件：
   - `identitylogin.Deps`：`Hosts`＝`hostauth.Manager`（要用會發 ticket 的 `Fence`，不是 `CurrentFence`），`Shells`、`Assist` 與 `cclass` 用同一個實例，`Clients`＝`herdrport.Hosts`，`Recheck`＝`hostwire.IdentityRecheck`，`Prompts`＝`loginprompt.Service`，`Detect`＝`hostloops.Set.Detect`，`Muse` 由 cut 領域提供（沒給時只記 log）。
-  - `identitylogin.PreloginDeps`：`InUse`＝`upstreamupdate.Live.InUse`，`Snapshot`／`NoteInstalled`＝`upstreamupdate.Watch`，`Install` 是 `wire_hosts_prelogin.go` 的 `loginInstaller`（claude／codex 走 `cliupdate.Service`、agy 走 agy install、grok 走自更新，對照 Rust `install_once`），由 `wireHostUpdates` 補進 `c.hostSvc.login` 後重新 `Configure`。
+  - `identitylogin.PreloginDeps`：`InUse`＝`upstreamupdate.Live.InUse`，`Snapshot`／`NoteInstalled`＝`upstreamupdate.Watch`，`Install` 是 `wire_hosts_prelogin.go` 的 `loginInstaller`（claude／codex／muse 走 `cliupdate.Service`、agy 走 agy install、grok 走自更新，對照 Rust `install_once`），由 `wireHostUpdates` 補進 `c.hostSvc.login` 後重新 `Configure`。
   - `toolinstall.Deps`：`Detect` 對照 Rust `detect_with_fence`（含寫基線與 `host_tools_installed` 後續），必須把主機換代回成 `tools.ErrSuperseded`；`Prompts`＝lifecycle 的 `Prompt`。
   - `quota.AgyLogout`：`Deps` 與額度 poller 用同一份 `AgyDeps`（同一把 `Locks`）。
-- 未涵蓋：Go 的 `tools` 登入／安裝指令、`upstreamupdate` 的登入前更新清單與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、登入前更新回 `skipped`、安裝回 400。
+- 未涵蓋：Go 的 `tools` 登入／安裝指令與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、安裝回 400。
 ## 身份的新增、刪除與同步（#2473、#2481，`internal/api/hostidentity`、`internal/runners/identitysync`）
 
 - `POST /api/identities`、`DELETE /api/identities/{name}`（P2 群組 `hostidentity`，`Configure` 前轉 Rust），對照 `daemon/src/api.rs` 的 `create_identity`／`delete_identity`。兩條都是 `policyUserOrAgm`：bot 要有總管角色；DELETE 另外放行 fleet operator（每次請求重讀名單）。handler 內各再驗一次。
@@ -3226,6 +3226,7 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 
 - `muse.go`＝`crates/am-base/src/muse.rs`（模型清單、額度、指令列），`identity.go`＝`muse_identity.rs`（身分、環境隔離、登入判讀、版本、影子目錄腳本），`hook.go`＝`muse_hook.rs`（hook 設定、payload 整形、從 session log 補使用者訊息）。除 `shadow.go` 外只有純函式與受限讀檔；模型與額度的輪詢由 M6 接。
 - hook 接收（M5）：`internal/cmd/hook` 丟掉背景 thread 與被截斷的 `PostLLMCall`、`Stop` 補 `agm_user_text`；`hookinbox.Accept` 入庫前 `Normalize`；`hookrecv.Classify` 正規化後只有 `SessionStart`／`Stop`／`StopFailure`／`Interrupt` 走 claude 分類，其餘忽略。`hookproc` 與 claude 同路的只有送出開回合、記 prompt id、接回 session 三處；認證失敗標登入、喚醒閒置、compact、背景工作、權限通知都不含 muse（照 Rust）。
+- 更新（M8）：`upstreamupdate` 的巡邏、通知、自動安裝與登入前更新，以及 `cliupdate` 的安裝，都收 muse，網址、指令、鎖與逾時取 `internal/muse` 的常數；所有 kind 讀磁碟版本都帶 `MUSE_NO_AUTO_UPDATE=1`。照 Rust 不收 muse 的：自動更新設定頁、release triage、`updatewatch` 與 `reconcile.IsCandidate`，所以裝好後開出的重啟批次不含 muse bot，要手動重啟才換版。
 - `shadow.go`＝`ensure_shadow`：在 bot 或身分所在的主機執行 `ShadowSH`，經 `HostExecPort` 核對 fence；本機上限 20 秒、遠端 30 秒。啟動（`setup.PaneEnvForFence`）與身分登入（`identitylogin`）共用，失敗只記警告、照常繼續，同 Rust。
 - 啟動（M4）：參數順序是 `LaunchArgs`、權限、HUD、`-c hooks=…`，之後才是模型、身分與 bot 自己的參數；`resume <id>` 接在最後（codex 才放最前）。pane env 合併完身分、bot 與 role overlay 之後才 `IsolatePaneEnv`；人設寫 `persona.md`，路徑放 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE`，寫不進去就不啟動。pane 起好後另送 `PaneUnsetLine`，送失敗只記警告。子 agent 原地重啟不帶 `LaunchArgs`、HUD 與 hook，同 Rust。
 - `LoginScreen` 的欄位與 `runners/loginassist.Screen` 相同、可直接轉型；定義放這裡是因為 Rust 的 `login_assist` 會呼叫 muse 的解析，反過來匯入會循環。

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
@@ -23,7 +24,7 @@ const (
 	AgyManifestBase   = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 )
 
-var Kinds = [5]string{"claude", "codex", "herdr", "grok", "agy"}
+var Kinds = [6]string{"claude", "codex", "herdr", "grok", "agy", muse.Kind}
 
 func versionString(s string) (string, bool) {
 	parts, ok := rstime.ParseVersion(s)
@@ -86,6 +87,9 @@ func SourceURL(kind string) string {
 	}
 	if kind == "agy" {
 		return AgyManifestBase
+	}
+	if kind == muse.Kind {
+		return muse.ChannelURL
 	}
 	return npmClaudePage
 }

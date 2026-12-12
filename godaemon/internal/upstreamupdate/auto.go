@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -101,7 +102,7 @@ func (r *Runner) fail(ctx context.Context, host, kind, reason string) {
 }
 
 func (r *Runner) installOne(ctx context.Context, host, kind, target string) {
-	if kind == "claude" || kind == "codex" {
+	if kind == "claude" || kind == "codex" || kind == muse.Kind {
 		err := r.Installer.CLIUpdate(ctx, host, kind, target)
 		if errors.Is(err, ErrInstallBusy) {
 			slog.Info("auto_update: cli_update conflict, skipping", "host", host, "kind", kind, "target", target)

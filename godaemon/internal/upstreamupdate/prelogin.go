@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 const PreloginTimeout = 300 * time.Second
 
-var preloginKinds = [4]string{"claude", "codex", "grok", "agy"}
+var preloginKinds = [5]string{"claude", "codex", "grok", "agy", muse.Kind}
 
 type PreloginResult struct {
 	State  string
