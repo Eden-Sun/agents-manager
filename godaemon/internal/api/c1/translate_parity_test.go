@@ -68,3 +68,21 @@ func TestMessageTranslateRecordMatchesRustCacheJSON(t *testing.T) {
 		t.Fatalf("Rust body mismatch, status %d, proxied %d\n got %s\nwant %s", rec.Code, sp.hits, rec.Body.String(), want)
 	}
 }
+
+func TestTranslateRecordUsesRustLongDecimals(t *testing.T) {
+	dir, _, h := serve(t, "other")
+	for _, tc := range []struct{ raw, want string }{
+		{"0.00048699999999999997", "0.000487"},
+		{"0.0004890000000000001", "0.0004890000000000001"},
+		{"0.00023500000000000002", "0.000235"},
+		{"0.0007819999999999999", "0.0007819999999999999"},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			writeCache(t, dir, "m1", translationFixtureContent, `{"translation":"測試譯文","model":"","prompt_version":"4","cost_usd":`+tc.raw+`,"attempt_log":[{"model":"fixture","cost_usd":`+tc.raw+`,"checks":{"seq":9007199254740993,"empty":""}}]}`)
+			rec := get(h, "/api/messages/m1/translate-record", user)
+			if rec.Code != http.StatusOK || strings.Count(rec.Body.String(), `"cost_usd":`+tc.want+`,`) != 2 || !strings.Contains(rec.Body.String(), `"seq":9007199254740993`) {
+				t.Fatalf("Rust stored-number mismatch: %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}

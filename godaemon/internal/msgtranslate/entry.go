@@ -3,14 +3,11 @@ package msgtranslate
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/strictjson"
 )
 
 const (
@@ -37,10 +34,10 @@ type AttemptLog struct {
 	JevProb       *float64 `json:"jev_prob,omitempty"`
 	CostUSD       *float64 `json:"cost_usd,omitempty"`
 	Text          *string  `json:"text,omitempty"`
-	TextTruncated bool     `json:"text_truncated,omitempty"`
-	SameAsFinal   bool     `json:"same_as_final,omitempty"`
-	HasText       bool     `json:"has_text,omitempty"`
-	Checks        any      `json:"checks,omitempty"`
+	TextTruncated bool     `json:"text_truncated,omitempty" serde:"default"`
+	SameAsFinal   bool     `json:"same_as_final,omitempty" serde:"default"`
+	HasText       bool     `json:"has_text,omitempty" serde:"default"`
+	Checks        any      `json:"checks,omitempty" serde:"default"`
 }
 
 type Retro struct {
@@ -67,15 +64,15 @@ type CacheEntry struct {
 	PromptVersion       string        `json:"prompt_version"`
 	CostUSD             *float64      `json:"cost_usd,omitempty"`
 	JevProb             *float64      `json:"jev_prob,omitempty"`
-	LowConfidence       bool          `json:"low_confidence,omitempty"`
+	LowConfidence       bool          `json:"low_confidence,omitempty" serde:"default"`
 	Rejected            *string       `json:"rejected,omitempty"`
 	RejectedAt          *string       `json:"rejected_at,omitempty"`
 	RejectedTranslation *string       `json:"rejected_translation,omitempty"`
 	RejectDetail        *RejectDetail `json:"reject_detail,omitempty"`
 	ReportSentAt        *string       `json:"report_sent_at,omitempty"`
 	Effort              *string       `json:"effort,omitempty"`
-	AttemptLog          []AttemptLog  `json:"attempt_log,omitempty"`
-	Retros              []Retro       `json:"retros,omitempty"`
+	AttemptLog          []AttemptLog  `json:"attempt_log,omitempty" serde:"default"`
+	Retros              []Retro       `json:"retros,omitempty" serde:"default"`
 	MessageID           *string       `json:"message_id,omitempty"`
 	BotID               *string       `json:"bot_id,omitempty"`
 	ProjectID           *string       `json:"project_id,omitempty"`
@@ -133,60 +130,11 @@ func CachePath(dataDir, key string) string {
 }
 
 func ParseEntry(raw []byte) (CacheEntry, error) {
-	top, err := strictjson.Object(raw, "translation", "model", "prompt_version")
-	if err != nil {
-		return CacheEntry{}, err
-	}
-	if rd, ok := top["reject_detail"]; ok && !isNull(rd) {
-		if _, err := strictjson.Object(rd, "check", "src_latin", "src_cjk", "reply_latin", "reply_cjk", "identical", "models", "attempts"); err != nil {
-			return CacheEntry{}, fmt.Errorf("reject_detail: %w", err)
-		}
-	}
-	if al, ok := top["attempt_log"]; ok && !isNull(al) {
-		if err := checkAttempts(al); err != nil {
-			return CacheEntry{}, err
-		}
-	}
-	if rs, ok := top["retros"]; ok && !isNull(rs) {
-		var retros []json.RawMessage
-		if err := json.Unmarshal(rs, &retros); err != nil {
-			return CacheEntry{}, err
-		}
-		for _, r := range retros {
-			if _, err := strictjson.Object(r, "at", "message_id", "bot_id", "project_id", "model", "prompt_version", "attempts", "low_confidence", "local_checks", "source", "translation"); err != nil {
-				return CacheEntry{}, fmt.Errorf("retros: %w", err)
-			}
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(r, &fields); err != nil {
-				return CacheEntry{}, err
-			}
-			if err := checkAttempts(fields["attempts"]); err != nil {
-				return CacheEntry{}, fmt.Errorf("retros: %w", err)
-			}
-		}
-	}
 	var e CacheEntry
-	if err := serdejson.UnmarshalWithOptions(raw, &e, serdejson.UnmarshalOptions{DefaultMissingFields: true}); err != nil {
+	if err := serdejson.Unmarshal(raw, &e); err != nil {
 		return CacheEntry{}, err
 	}
 	return e, nil
-}
-
-func checkAttempts(raw json.RawMessage) error {
-	var list []json.RawMessage
-	if err := json.Unmarshal(raw, &list); err != nil {
-		return err
-	}
-	for _, a := range list {
-		if _, err := strictjson.Object(a, "model"); err != nil {
-			return fmt.Errorf("attempt: %w", err)
-		}
-	}
-	return nil
-}
-
-func isNull(raw json.RawMessage) bool {
-	return strings.TrimSpace(string(raw)) == "null"
 }
 
 func LoadEntry(path string) (CacheEntry, bool) {
