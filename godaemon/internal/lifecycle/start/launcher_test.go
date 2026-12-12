@@ -81,9 +81,10 @@ func (f *fakeLaunch) InstallShim(_ context.Context, bot db.Bot, _ db.Project) (s
 func (f *fakeLaunch) PaneEnv(context.Context, db.Bot, string, string, string, *string, *ports.HostFence) (map[string]string, error) {
 	return maps.Clone(f.paneEnv), f.paneEnvErr
 }
-func (f *fakeLaunch) CageEnvironment(_ context.Context, env map[string]any, _ db.Bot, _ string) {
+func (f *fakeLaunch) CageEnvironment(_ context.Context, env map[string]any, _ db.Bot, _ string) error {
 	f.caged++
 	env["CAGED"] = "1"
+	return nil
 }
 func (f *fakeLaunch) LoadAgentMD(_ context.Context, _ db.Project, skip *string) (setup.AgentMD, error) {
 	if skip == nil {

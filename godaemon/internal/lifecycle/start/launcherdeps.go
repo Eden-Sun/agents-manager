@@ -12,7 +12,7 @@ type LauncherExtras interface {
 	AgentName(projectLabel, botID string) string
 	PrepareRestrictedBot(ctx context.Context, bot db.Bot, host string) (*string, error)
 	PaneEnv(ctx context.Context, bot db.Bot, host, runID, agent string, shimDir *string, fence *ports.HostFence) (map[string]string, error)
-	CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string)
+	CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string) error
 	StartupDigest(ctx context.Context, projectID, botID string) (string, bool, error)
 	InstallRestrictedPrompt(ctx context.Context, bot db.Bot, host, workspace string, env map[string]any) (string, error)
 	RestrictedLaunchArgs(env map[string]any, promptPath string) []string
@@ -43,8 +43,8 @@ func (d SetupLauncherDeps) PaneEnv(ctx context.Context, bot db.Bot, host, runID,
 	return d.Extras.PaneEnv(ctx, bot, host, runID, agent, shimDir, fence)
 }
 
-func (d SetupLauncherDeps) CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string) {
-	d.Extras.CageEnvironment(ctx, env, bot, host)
+func (d SetupLauncherDeps) CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string) error {
+	return d.Extras.CageEnvironment(ctx, env, bot, host)
 }
 
 func (d SetupLauncherDeps) StartupDigest(ctx context.Context, projectID, botID string) (string, bool, error) {

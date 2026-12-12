@@ -2,6 +2,7 @@ package start
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -15,7 +16,7 @@ type EnvironmentDeps interface {
 	PrepareRestrictedBot(ctx context.Context, bot db.Bot, host string) (*string, error)
 	InstallShim(ctx context.Context, bot db.Bot, project db.Project) (string, bool)
 	PaneEnv(ctx context.Context, bot db.Bot, host, runID, agent string, shimDir *string, fence *ports.HostFence) (map[string]string, error)
-	CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string)
+	CageEnvironment(ctx context.Context, env map[string]any, bot db.Bot, host string) error
 	LoadAgentMD(ctx context.Context, project db.Project, skipAgentsMDIn *string) (setup.AgentMD, error)
 	PushUnreadableAlert(ctx context.Context, bot db.Bot, unreadable []string)
 	InstallChildInstructions(ctx context.Context, bot db.Bot, project db.Project, shimDir *string, text string) (string, bool)
@@ -36,7 +37,7 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 	out.Agent = deps.AgentName(project.Label, bot.ID)
 	restricted, err := deps.PrepareRestrictedBot(ctx, bot, host)
 	if err != nil {
-		return out, err
+		return out, lcOrUp(err)
 	}
 	out.Restricted = restricted
 	if restricted == nil {
@@ -53,7 +54,9 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 		env[k] = v
 	}
 	if restricted != nil {
-		deps.CageEnvironment(ctx, env, bot, host)
+		if err := deps.CageEnvironment(ctx, env, bot, host); err != nil {
+			return out, lcOrUp(err)
+		}
 	}
 	var full setup.AgentMD
 	if restricted == nil {
@@ -137,6 +140,14 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 	out.Env = env
 	out.AgentMD = md
 	return out, nil
+}
+
+func lcOrUp(err error) error {
+	var lc *ports.LcError
+	if errors.As(err, &lc) {
+		return lc
+	}
+	return up(err)
 }
 
 type LauncherDeps interface {
