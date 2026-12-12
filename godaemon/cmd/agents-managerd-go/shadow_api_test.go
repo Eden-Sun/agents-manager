@@ -60,7 +60,7 @@ func TestWhatOnlyRustCouldAnswerIsRefusedWithItsMethodAndRoute(t *testing.T) {
 		{http.MethodPost, "/api/release-triage/auto", shadowNoUpstream, "/api/release-triage/auto"},
 		{http.MethodPost, "/api/release-triage/publish", shadowNoUpstream, "/api/release-triage/publish"},
 		{http.MethodPost, "/api/fs/dirs", shadowRefused, "/api/fs/dirs"},
-		{http.MethodGet, "/elsewhere", shadowNoUpstream, nil},
+		{http.MethodGet, "/build-slots/x", shadowNoUpstream, nil},
 	} {
 		code, got := daemonCall(t, h, c.method, c.path, ui, map[string]any{})
 		want := map[string]any{"error": "unavailable", "reason": c.reason, "method": c.method, "route": c.route, "registered": c.route != nil}
@@ -125,7 +125,7 @@ func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
 
 func refusedCore(t *testing.T, opts options) string {
 	t.Helper()
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err == nil {
 		c.shutdown(nil)
 		t.Error("it started")
@@ -209,7 +209,7 @@ func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
 	opts.serveAPI = true
 	link(t, t.TempDir(), filepath.Join(filepath.Dir(opts.shadowDB), "harmless"))
 	t.Setenv("AM_DATA_DIR", filepath.Join(filepath.Dir(filepath.Dir(opts.shadowDB)), "not-made-yet"))
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatalf("a shadow of its own: %v", err)
 	}
@@ -255,7 +255,7 @@ func TestTheShadowTokenIsAFileOfItsOwn(t *testing.T) {
 				}
 				return
 			}
-			core, err := buildCore(opts)
+			core, err := buildCoreForTest(t, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestPathsOutsideTheAPIAreAnsweredWithoutAnUpstream(t *testing.T) {
 		{http.MethodGet, "/api/nothing/here", http.StatusNotFound, "not_found"},
 		{http.MethodPost, "/x/../api/bots", http.StatusNotFound, "not_found"},
 		{http.MethodPost, "/elsewhere", http.StatusMethodNotAllowed, nil},
-		{http.MethodGet, "/elsewhere", http.StatusServiceUnavailable, "unavailable"},
+		{http.MethodGet, "/build-slots/x", http.StatusServiceUnavailable, "unavailable"},
 	} {
 		if code, got := daemonCall(t, h, c.method, c.path, ui, nil); code != c.status || got["error"] != c.what {
 			t.Errorf("%s %s = %d %v, want %d %v", c.method, c.path, code, got, c.status, c.what)
