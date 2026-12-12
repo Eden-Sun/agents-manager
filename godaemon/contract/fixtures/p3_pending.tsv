@@ -379,7 +379,6 @@ GET	/api/bots/{id}/start	P3-4n-a #2501
 PUT	/api/bots/{id}/start	P3-4n-a #2501	
 PATCH	/api/bots/{id}/start	P3-4n-a #2501	
 DELETE	/api/bots/{id}/start	P3-4n-a #2501	
-POST	/api/hosts/{name}/cli-update	P3-5b #2481	
 POST	/api/update-chain	P3-5k #2499	update_restart
 GET	/api/projects/{id}/bots	P3-4n-a #2501	
 PUT	/api/projects/{id}/bots	P3-4n-a #2501	
