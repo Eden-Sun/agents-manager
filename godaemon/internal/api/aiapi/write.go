@@ -413,7 +413,7 @@ func putOpenAISettings(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	if in.KeyFile != nil && strings.TrimSpace(*in.KeyFile) != prevKey {
-		creditwatch.Clear()
+		creditwatch.Clear(creditwatch.ProviderOpenAI)
 	}
 	return rt.openAISettings(ctx)
 }
@@ -462,7 +462,7 @@ func putOpenAIAnchor(rt *Runtime, r *http.Request) (map[string]any, error) {
 		c.OpenAIAPI.BalanceAnchorUSD, c.OpenAIAPI.BalanceAnchorAt = usd, at
 	})
 	if err == nil {
-		creditwatch.Clear()
+		creditwatch.Clear(creditwatch.ProviderOpenAI)
 	}
 	return out, err
 }

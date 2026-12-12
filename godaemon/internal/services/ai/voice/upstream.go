@@ -93,7 +93,7 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 	if resp.StatusCode == http.StatusTooManyRequests {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 		if openai.ClassifyHTTP(resp.StatusCode, strings.ToValidUTF8(string(raw), "\uFFFD"), nil).Kind == openai.ErrClassInsufficientQuota {
-			creditwatch.RecordExhausted()
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
 			return "", ErrNoCredits
 		}
 		return "", ErrRateLimited
@@ -114,6 +114,6 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 	if serdejson.Unmarshal(body, &reply) != nil {
 		return "", ErrUpstream
 	}
-	creditwatch.RecordSuccess()
+	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
 	return strings.TrimSpace(reply.Text), nil
 }

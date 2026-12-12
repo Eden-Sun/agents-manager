@@ -23,3 +23,14 @@ func TestAnthropicCreditBalanceTooLowIsNoCreditsNotGenericRejection(t *testing.T
 		t.Fatalf("plain streaming 400: %+v", err)
 	}
 }
+
+func TestOpenAIStreamCreditEventsAreNoCreditsNotRejected(t *testing.T) {
+	errorEvent := "event: error\ndata: {\"type\":\"error\",\"sequence_number\":2,\"error\":{\"message\":\"You have no credits remaining.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}\n\n"
+	failedEvent := "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"status\":\"failed\",\"error\":{\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\",\"message\":\"You have no credits remaining.\"}}}\n\n"
+	for name, wire := range map[string]string{"error event": openAIStart + errorEvent, "response.failed": openAIStart + failedEvent} {
+		_, _, err := OpenAIClient{HTTP: wired(200, nil, 0, io.EOF, wire)}.Send(t.Context(), openAIRequest())
+		if err == nil || err.Kind != KindNoCredits || err.Status != 429 {
+			t.Errorf("%s: %+v, want kind=no_credits status=429", name, err)
+		}
+	}
+}

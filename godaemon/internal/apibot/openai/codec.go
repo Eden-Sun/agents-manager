@@ -735,7 +735,11 @@ func (a *ResponseAssembler) onEvent(kind string, data any, updates *[]Update) er
 		failed := failedOutcome(errVal)
 		a.terminal = &failed
 	case "error":
-		failed := failedOutcome(data)
+		errVal := pointerValue(data, "error")
+		if errVal == nil {
+			errVal = data
+		}
+		failed := failedOutcome(errVal)
 		a.terminal = &failed
 	}
 	return nil

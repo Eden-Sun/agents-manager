@@ -113,7 +113,7 @@ func (c OpenAIClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 		failure := statusError(res.StatusCode)
 		switch openai.ClassifyHTTP(res.StatusCode, strings.ToValidUTF8(string(raw), "�"), &retryAfter).Kind {
 		case openai.ErrClassInsufficientQuota:
-			creditwatch.RecordExhausted()
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
 			failure = &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
 		case openai.ErrClassRateLimited:
 			failure = rateLimited(retryAfter)
@@ -153,7 +153,7 @@ func settleOpenAI(r Request, outcome openai.Outcome) (Outcome, *Usage, *Error) {
 	switch {
 	case outcome.Kind == openai.OutcomeFailed:
 		if outcome.Class.Kind == openai.ErrClassInsufficientQuota {
-			creditwatch.RecordExhausted()
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
 		}
 		return Outcome{}, nil, classError(outcome.Class)
 	case outcome.Kind == openai.OutcomeTruncated:
@@ -176,6 +176,6 @@ func settleOpenAI(r Request, outcome openai.Outcome) (Outcome, *Usage, *Error) {
 	if output.Refusal != nil && stop == "refusal" {
 		text = *output.Refusal
 	}
-	creditwatch.RecordSuccess()
+	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
 	return Outcome{Text: text, Model: r.Model, StopReason: stop, Usage: useUsage(output.Usage)}, nil, nil
 }

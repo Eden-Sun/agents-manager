@@ -912,7 +912,7 @@ func validateEndpoint(endpoint string) bool {
 func (p *OpenAiProvider) Send(ctx context.Context, transport core.Transport, request core.QuotedRequest, progress func(core.StreamProgress)) (core.Response, error) {
 	resp, err := p.sendInner(ctx, transport, request, progress)
 	if err == nil {
-		creditwatch.RecordSuccess()
+		creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
 		return resp, nil
 	}
 	if err != nil {
@@ -920,7 +920,7 @@ func (p *OpenAiProvider) Send(ctx context.Context, transport core.Transport, req
 		if errors.As(err, &ae) {
 			scrubbed := ScrubError(ae, transport.Key)
 			if scrubbed != nil && scrubbed.Kind != nil && (*scrubbed.Kind == "insufficient_quota" || *scrubbed.Kind == "credit_balance_exhausted") {
-				creditwatch.RecordExhausted()
+				creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
 			}
 			if scrubbed != nil && scrubbed.Code == core.CodeHTTP {
 				kindVal := ""
@@ -1097,6 +1097,14 @@ func (p *OpenAiProvider) sendInner(ctx context.Context, transport core.Transport
 		stopReason = "incomplete:" + reason
 	case OutcomeFailed:
 		masked := truncRunes(judge.Mask(outcome.Message), 500)
+		if outcome.Class.Kind == ErrClassInsufficientQuota {
+			msg := "OpenAI 沒有餘額，請儲值"
+			return core.Response{}, &core.APIError{
+				Code:    core.CodeStreamAborted,
+				Kind:    nonEmptyPtr(outcome.Code),
+				Message: &msg,
+			}
+		}
 		return core.Response{}, &core.APIError{
 			Code:    core.CodeStreamAborted,
 			Kind:    nonEmptyPtr(outcome.Code),

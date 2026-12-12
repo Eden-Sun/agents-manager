@@ -258,7 +258,7 @@ func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt, console)
 	if err == nil {
 		out["enabled"] = c.Enabled
-		if since := creditwatch.Since(); since != nil {
+		if since := creditwatch.Since(creditwatch.ProviderOpenAI); since != nil {
 			out["credit_exhausted"] = true
 			out["credit_exhausted_since"] = nowISO(*since)
 		} else {

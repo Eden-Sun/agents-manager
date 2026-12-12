@@ -5,55 +5,65 @@ import (
 	"time"
 )
 
+const (
+	ProviderOpenAI     = "openai"
+	ProviderAnthropic  = "anthropic"
+	ProviderGemini     = "gemini"
+)
+
 type Watcher struct {
 	mu      sync.Mutex
-	since   *time.Time
+	since   map[string]*time.Time
 	now     func() time.Time
-	OnFirst func()
+	OnFirst func(provider string)
 }
 
 func New() *Watcher {
-	return &Watcher{now: time.Now}
+	return &Watcher{since: map[string]*time.Time{}, now: time.Now}
 }
 
 var Default = New()
 
-func (w *Watcher) Record() bool {
+func (w *Watcher) Record(provider string) bool {
 	w.mu.Lock()
-	if w.since != nil {
+	if w.since == nil {
+		w.since = map[string]*time.Time{}
+	}
+	if w.since[provider] != nil {
 		w.mu.Unlock()
 		return false
 	}
 	t := w.now()
-	w.since = &t
+	w.since[provider] = &t
 	cb := w.OnFirst
 	w.mu.Unlock()
 	if cb != nil {
-		cb()
+		cb(provider)
 	}
 	return true
 }
 
-func (w *Watcher) Clear() {
+func (w *Watcher) Clear(provider string) {
 	w.mu.Lock()
-	w.since = nil
+	delete(w.since, provider)
 	w.mu.Unlock()
 }
 
-func (w *Watcher) Snapshot() *time.Time {
+func (w *Watcher) Snapshot(provider string) *time.Time {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.since == nil {
+	t := w.since[provider]
+	if t == nil {
 		return nil
 	}
-	t := *w.since
-	return &t
+	got := *t
+	return &got
 }
 
-func RecordExhausted() bool { return Default.Record() }
+func RecordExhausted(provider string) bool { return Default.Record(provider) }
 
-func RecordSuccess() { Default.Clear() }
+func RecordSuccess(provider string) { Default.Clear(provider) }
 
-func Clear() { Default.Clear() }
+func Clear(provider string) { Default.Clear(provider) }
 
-func Since() *time.Time { return Default.Snapshot() }
+func Since(provider string) *time.Time { return Default.Snapshot(provider) }
