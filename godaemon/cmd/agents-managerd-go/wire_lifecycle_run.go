@@ -62,6 +62,7 @@ func (p modeParser) PortMode() ports.Mode { return p.mode }
 
 func wireLifecycleRun(c *core) error {
 	peers := &runwire.Peers{EmitDaemonStatus: c.emitDaemonStatus}
+	wireDefaultSessionPeers(c, peers)
 	auth := &runAuthority{}
 	c.rt.CaptureParser = modeParser{claude.NewParser(), c.rt.Mode}
 	path := os.Getenv("PATH")
