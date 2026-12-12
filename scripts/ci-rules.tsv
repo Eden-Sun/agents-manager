@@ -247,6 +247,10 @@ crates/am-base/src/codex_update.rs|daemon,go|@rust|@default
 crates/am-base/src/hosts.rs|daemon,go|@rust|@default
 crates/am-base/src/quota_claude.rs|daemon,go|@rust|@default
 crates/am-base/src/pane_identity.rs|daemon,go|@rust|@default
+crates/am-base/src/muse.rs|daemon,go|@rust|@default
+crates/am-base/src/muse_identity.rs|daemon,go|@rust|@default
+crates/am-base/src/muse_hook.rs|daemon,go|@rust|@default
+crates/am-base/tests/fixtures/muse/*|daemon,go|@rust|@default
 crates/am-base/src/child_reconcile_safety.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/turn_controller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/fence.rs|daemon,go|@rust|@default
