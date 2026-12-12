@@ -80,3 +80,24 @@ func TestRequiredInputsCoverEveryInterfaceInputOfTheEventLoops(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateReadsEmbeddedStructsAsTheFieldsOfTheirHolder(t *testing.T) {
+	type subDeps struct{ Run func() }
+	type Half struct {
+		Relay *subDeps
+		Other func()
+	}
+	type runtime struct{ Half }
+	type partDeps struct{ Half }
+	type sample struct {
+		runtime runtime
+		deps    partDeps
+		Half
+	}
+	got := nilFields(reflect.ValueOf(sample{runtime: runtime{}, deps: partDeps{}}), "s", true)
+	sort.Strings(got)
+	want := []string{"s.Other 是 nil", "s.Relay 是 nil", "s.deps.Other 是 nil", "s.deps.Relay 是 nil", "s.runtime.Relay 是 nil"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}

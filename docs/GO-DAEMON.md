@@ -53,7 +53,7 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-contract.sh`（P2 群組加 `rewind`、`schedules` 全開）：
 
 - 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入與標成 `rust-405` 的方法；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
-- Go 沒註冊的路由列在 `contract/fixtures/p3_pending.tsv`（方法、路徑、單號、備註），必須被轉到 Rust。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`rust-405`（Go 已接手同路徑的其他方法，Rust 沒有這個方法；使用者送要拿 405）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
+- Go 沒註冊的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。領域照 #2564：`sup`（supervisor、release-triage、deploy、services）、`proj`（projects、base-snapshot）、`bots`（#2502／#2482 的讀取與訊息類、relay、state／session 等核心入口）、`life`（#2501 的 bots 部分、panes、hook、rewind）、`host`（hosts、shells、settings、identities、build remote、更新鏈）、`misc`（apibot 設定、quota、push、mem、models、judge、preview、share、翻譯語音、ws）。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`rust-405`（Go 已接手同路徑的其他方法，Rust 沒有這個方法；使用者送要拿 405）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
 - 矩陣裡的 Go 路由來自 `contract/p3_routes_test.go` 的 blank import，必須與 `cmd/agents-managerd-go` 一致（測試會比對）。
 - `/ws` 與 `shells/{pane_id}/stream`：14 種路徑別名 × 13 種憑證組合（含 Origin），比握手狀態碼，只有使用者本人能 101。
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
@@ -2488,6 +2488,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 ## P3-4n 後半：runs／turns／messages／prompt／stop／hooks 路由（#2502，`internal/api/core`）
 
 - 只掛 shadow router：寫入路由群組 `core`（`AM_GO_P2_GROUPS`）預設關閉，不切 7788；`Configure` 前一律 `deps.Proxy` 給 Rust。
+- `Runtime` 按領域拆：共用欄位（`Store`／`Locks`／`Emit`／`Caller`／`Config`／`Views`）與 `Configure` 在 `runtime.go`，其餘內嵌自 `runtime_bots.go`、`runtime_relay.go`、`runtime_life.go`、`runtime_proj.go`。新依賴加在自己領域的檔，必填的寫進該檔的 `ready()`；路由在各自的 handler 檔用 `init` 登記。Go 1.27 起內嵌欄位可直接當複合字面值的鍵，組裝端照寫 `Runtime{Stop: …}`。cmd 的 `validate()` 把內嵌 struct 的欄位當成外層欄位，`allowedNil` 路徑不變（例 `api.runtime.Relay`）。
 - 已移植：`POST /api/bots/{id}/stop`（有停到 run 回 200 `{}`、沒有 204）、`/interrupt`（選填 `turn_id`）、`/abort`（`expected_run_id`／`expected_turn_id` 要成對）、`/send-queued-now`（只限使用者）、`POST /api/turns/{id}/withdraw`（使用者回原文與附件；派出它的 bot 回 `{"withdrawn":true}`）、`/abandon`。
 - 權限：bot 能不能呼叫由 `auth.Middleware`（`policy_table.go`，對照 `bot_scope_matrix.rs`）判；stop／interrupt／abort／abandon 為 user_or_agm，withdraw 為 user_only 加派工者例外，send-queued-now 為 user_only。child 憑證的請求一律轉 Rust。
 - 錯誤回應照 Rust `LcError::into_response`：`NotFound`→`{"error":"not_found","what"}`、`Bad`→`{"error":"bad_request","message"}`、`Upstream`→502、`Unavailable` 帶 `Retry-After`（`retry_after_secs`，預設 10、至少 1）。Go 無法逐字重現 axum 拒收訊息的 body（型別錯、多餘欄位）一律轉 Rust。

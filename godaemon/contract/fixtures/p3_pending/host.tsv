@@ -1,0 +1,64 @@
+method	path	ticket	note
+POST	/api/bots/restart-idle	P3-5k #2499	update_restart
+PATCH	/api/bots/restart-idle	P3-5k #2499	update_restart
+DELETE	/api/bots/restart-idle	P3-5k #2499	update_restart
+POST	/api/bots/update-restart	P3-5k #2499	
+PATCH	/api/bots/update-restart	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/update-restart	P3-5k #2499	
+GET	/api/bots/{id}/promote	P3-5k #2499	
+POST	/api/bots/{id}/promote	P3-5k #2499	
+PUT	/api/bots/{id}/promote	P3-5k #2499	
+PATCH	/api/bots/{id}/promote	P3-5k #2499	
+DELETE	/api/bots/{id}/promote	P3-5k #2499	
+GET	/api/build/remote	unassigned	未列入任何 P3 單
+PUT	/api/build/remote	unassigned	未列入任何 P3 單
+POST	/api/build/remote/install-toolchain	unassigned	未列入任何 P3 單
+POST	/api/build/remote/test	unassigned	未列入任何 P3 單
+GET	/api/codex/stop-hook	unassigned	未列入任何 P3 單
+POST	/api/codex/stop-hook/trust	unassigned	未列入任何 P3 單
+POST	/api/hosts	P3-5b #2481	
+DELETE	/api/hosts/{name}	P3-5b #2481	
+POST	/api/hosts/{name}/agy/install	P3-5b #2481	
+POST	/api/hosts/{name}/agy/logout	P3-5b #2481	
+POST	/api/hosts/{name}/baseline/apply	P3-5b #2481	
+GET	/api/hosts/{name}/baseline/backups	P3-5b #2481	
+GET	/api/hosts/{name}/baseline/plan	P3-5b #2481	
+POST	/api/hosts/{name}/baseline/restore	P3-5b #2481	
+POST	/api/hosts/{name}/cli-update	P3-5b #2481	
+GET	/api/hosts/{name}/gh	P3-5b #2481	
+POST	/api/hosts/{name}/gh/cancel	P3-5b #2481	
+POST	/api/hosts/{name}/gh/login	P3-5b #2481	
+POST	/api/hosts/{name}/herdr-integration	P3-5b #2481	
+POST	/api/hosts/{name}/herdr-update	P3-5b #2481	
+POST	/api/hosts/{name}/identities/sync	P3-5b #2481	
+GET	/api/hosts/{name}/identities/sync-plan	P3-5b #2481	
+POST	/api/hosts/{name}/identities/{identity}/login	P3-5b #2481	
+POST	/api/hosts/{name}/identities/{identity}/logout	P3-5b #2481	
+POST	/api/hosts/{name}/identities/{identity}/recheck	P3-5b #2481	
+POST	/api/hosts/{name}/kinds/{kind}/logout	P3-5b #2481	
+POST	/api/hosts/{name}/kinds/{kind}/prelogin-update	P3-5b #2481	
+POST	/api/hosts/{name}/reconnect	P3-5b #2481	
+DELETE	/api/hosts/{name}/shell-identities/{identity}	P3-5k #2499	host_shells／shell_identity_delete
+GET	/api/hosts/{name}/shells	P3-5k #2499	host_shells／shell_identity_delete
+POST	/api/hosts/{name}/shells	P3-5k #2499	host_shells／shell_identity_delete
+DELETE	/api/hosts/{name}/shells/{pane_id}	P3-5k #2499	host_shells／shell_identity_delete
+POST	/api/hosts/{name}/shells/{pane_id}/keys	P3-5k #2499	host_shells／shell_identity_delete
+GET	/api/hosts/{name}/shells/{pane_id}/login	P3-5k #2499	host_shells／shell_identity_delete
+POST	/api/hosts/{name}/shells/{pane_id}/login/code	P3-5k #2499	host_shells／shell_identity_delete
+GET	/api/hosts/{name}/shells/{pane_id}/stream	P3-5k #2499	host_shells／shell_identity_delete
+GET	/api/hosts/{name}/shells/{pane_id}/terminal	P3-5k #2499	host_shells／shell_identity_delete
+POST	/api/hosts/{name}/shells/{pane_id}/text	P3-5k #2499	host_shells／shell_identity_delete
+POST	/api/hosts/{name}/tools/install	P3-5b #2481	
+POST	/api/hosts/{name}/tools/refresh	P3-5b #2481	
+POST	/api/identities	P3-5a #2473	設定寫入層
+DELETE	/api/identities/{name}	P3-5a #2473	設定寫入層
+GET	/api/integration-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
+POST	/api/order	P3-5k #2499	
+GET	/api/settings/auto-update	P3-5k #2499	
+PUT	/api/settings/auto-update	P3-5k #2499	
+GET	/api/settings/external-access	P3-5k #2499	
+PUT	/api/settings/external-access	P3-5k #2499	
+GET	/api/settings/time-zone	P3-5k #2499	
+PUT	/api/settings/time-zone	P3-5k #2499	
+POST	/api/update-chain	P3-5k #2499	update_restart
+GET	/api/upstream-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線

@@ -505,6 +505,10 @@ func structFields(v reflect.Value, path string, all bool) []string {
 	var problems []string
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			problems = append(problems, structFields(v.Field(i), path, all)...)
+			continue
+		}
 		ft := f.Type
 		for ft.Kind() == reflect.Ptr {
 			ft = ft.Elem()
@@ -540,6 +544,10 @@ func depsFields(v reflect.Value, path string) []string {
 	var problems []string
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i)
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			problems = append(problems, depsFields(v.Field(i), path)...)
+			continue
+		}
 		fp := path + "." + f.Name
 		fv := v.Field(i)
 		if req, ok := requiredInField(fv, fp); ok {

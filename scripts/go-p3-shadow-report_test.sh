@@ -37,9 +37,17 @@ conflict_needs_skip docs/GO-DAEMON.md scripts/ci-rules.tsv && bad "doc and tsv c
 conflict_needs_skip docs/GO-DAEMON.md godaemon/internal/x/y.go || bad "a Go conflict skips the branch"
 conflict_needs_skip godaemon/go.sum || bad "go.sum conflicts skip the branch"
 
-printf 'method\tpath\tticket\tnote\nGET\t/a\tP3-1 #1\t\nPOST\t/a\tP3-1 #1\t\nGET\t/b\trust-405\tx\n' >"$tmp/p.tsv"
-got=$(pending_routes "$tmp/p.tsv" | jq -c .)
+mkdir "$tmp/pending"
+printf 'method\tpath\tticket\tnote\nGET\t/a\tP3-1 #1\t\nPOST\t/a\tP3-1 #1\t\n' >"$tmp/pending/a.tsv"
+printf 'method\tpath\tticket\tnote\nGET\t/b\trust-405\tx\n' >"$tmp/pending/b.tsv"
+got=$(pending_routes "$tmp/pending" | jq -c .)
 [ "$got" = '{"total":3,"by_ticket":[{"ticket":"P3-1 #1","count":2},{"ticket":"rust-405","count":1}]}' ] || bad "pending_routes: $got"
+[ "$(pending_routes "$tmp/no-such-dir")" = null ] || bad "pending_routes without a directory must be null"
+printf 'GET\t/a\trust-405\tx\n' >>"$tmp/pending/b.tsv"
+if pending_routes "$tmp/pending" >/dev/null 2>"$tmp/dup.err"; then bad "a route listed in two files must fail"; fi
+grep -q 'GET /a' "$tmp/dup.err" || bad "the duplicate route must be named: $(cat "$tmp/dup.err")"
+real=godaemon/contract/fixtures/p3_pending
+[ "$(pending_routes "$real" | jq .total)" = "$(awk 'FNR > 1' "$real"/*.tsv | wc -l)" ] || bad "pending_routes must count every row in $real"
 
 default_events='{"X":"W1D #2529（說明）","Y":"地基缺口：沒有"}'
 default_snapshot='{"build_ok":true,"start_ok":true,"shutdown_left":null,"deny_calls":0,"wiring_missing":{"a.x":["P","Q"],"a.y":["P","Q"]},"build_error":"open /home/u/x.db: token=abc","core_tables":[{"db":"shadow_source","tables":3,"changed":[]},{"db":"live","tables":3,"changed":[]}]}'

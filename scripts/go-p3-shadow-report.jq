@@ -76,7 +76,7 @@ def mark: if . == "通過" then "✅ 通過" elif . == "待簽核" then "🟡 �
   "",
   (if .routes.test_counts then "Go 已接手 \(.routes.test_counts.go)／共 \(.routes.test_counts.total)，pending \(.routes.test_counts.pending)（`TestP3PendingListCoversEveryUnportedRoute`）。" else "未取得 Go 接手數（整合樹沒有 go/2505 的 P3 路由測試或測試沒跑）。" end),
   "",
-  (if .routes.pending then table(["單號", "剩餘路由"]; .routes.pending.by_ticket | map([(.ticket | if . == "" then "（空）" else . end), .count])) else "整合樹沒有 `contract/fixtures/p3_pending.tsv`。" end),
+  (if .routes.pending then table(["單號", "剩餘路由"]; .routes.pending.by_ticket | map([(.ticket | if . == "" then "（空）" else . end), .count])) else "整合樹沒有 `contract/fixtures/p3_pending/`。" end),
   "",
   "## (3) 6a 權限矩陣",
   "",

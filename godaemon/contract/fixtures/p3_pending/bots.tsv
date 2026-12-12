@@ -1,0 +1,152 @@
+method	path	ticket	note
+GET	/api	unassigned	核心入口，未列入任何 P3 單
+POST	/api	unassigned	核心入口，未列入任何 P3 單
+PUT	/api	unassigned	核心入口，未列入任何 P3 單
+PATCH	/api	unassigned	核心入口，未列入任何 P3 單
+DELETE	/api	unassigned	核心入口，未列入任何 P3 單
+GET	/api/bots/{id}/abort	P3-4n-b #2502	
+POST	/api/bots/{id}/abort	P3-4n-b #2502	
+PUT	/api/bots/{id}/abort	P3-4n-b #2502	
+PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
+DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
+GET	/api/bots/{id}/api-session/retire	P3-4f #2482	
+POST	/api/bots/{id}/api-session/retire	P3-4f #2482	
+PUT	/api/bots/{id}/api-session/retire	P3-4f #2482	
+PATCH	/api/bots/{id}/api-session/retire	P3-4f #2482	
+DELETE	/api/bots/{id}/api-session/retire	P3-4f #2482	
+GET	/api/bots/{id}/api-usage	P3-4f #2482	
+POST	/api/bots/{id}/api-usage	P3-4f #2482	
+PUT	/api/bots/{id}/api-usage	P3-4f #2482	
+PATCH	/api/bots/{id}/api-usage	P3-4f #2482	
+DELETE	/api/bots/{id}/api-usage	P3-4f #2482	
+GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
+POST	/api/bots/{id}/api_fresh_target	P3-4f #2482	
+PUT	/api/bots/{id}/api_fresh_target	P3-4f #2482	
+PATCH	/api/bots/{id}/api_fresh_target	P3-4f #2482	
+DELETE	/api/bots/{id}/api_fresh_target	P3-4f #2482	
+GET	/api/bots/{id}/attachments	P3-4n-b #2502	
+POST	/api/bots/{id}/attachments	P3-4n-b #2502	
+PUT	/api/bots/{id}/attachments	P3-4n-b #2502	
+PATCH	/api/bots/{id}/attachments	P3-4n-b #2502	
+DELETE	/api/bots/{id}/attachments	P3-4n-b #2502	
+GET	/api/bots/{id}/compact	P3-4n-b #2502	
+POST	/api/bots/{id}/compact	P3-4n-b #2502	
+PUT	/api/bots/{id}/compact	P3-4n-b #2502	
+PATCH	/api/bots/{id}/compact	P3-4n-b #2502	
+DELETE	/api/bots/{id}/compact	P3-4n-b #2502	
+GET	/api/bots/{id}/composer-draft	P3-4n-b #2502	
+POST	/api/bots/{id}/composer-draft	P3-4n-b #2502	
+PUT	/api/bots/{id}/composer-draft	P3-4n-b #2502	
+PATCH	/api/bots/{id}/composer-draft	P3-4n-b #2502	
+DELETE	/api/bots/{id}/composer-draft	P3-4n-b #2502	
+GET	/api/bots/{id}/interrupt	P3-4n-b #2502	
+POST	/api/bots/{id}/interrupt	P3-4n-b #2502	
+PUT	/api/bots/{id}/interrupt	P3-4n-b #2502	
+PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
+DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502	
+GET	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
+POST	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
+PUT	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
+PATCH	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
+DELETE	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502	
+GET	/api/bots/{id}/keys	P3-4n-b #2502	
+POST	/api/bots/{id}/keys	P3-4n-b #2502	
+PUT	/api/bots/{id}/keys	P3-4n-b #2502	
+PATCH	/api/bots/{id}/keys	P3-4n-b #2502	
+DELETE	/api/bots/{id}/keys	P3-4n-b #2502	
+POST	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/local-image	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/login	P3-4n-b #2502	
+POST	/api/bots/{id}/login	P3-4n-b #2502	
+PUT	/api/bots/{id}/login	P3-4n-b #2502	
+PATCH	/api/bots/{id}/login	P3-4n-b #2502	
+DELETE	/api/bots/{id}/login	P3-4n-b #2502	
+GET	/api/bots/{id}/low-priority	P3-4n-b #2502	
+POST	/api/bots/{id}/low-priority	P3-4n-b #2502	
+PUT	/api/bots/{id}/low-priority	P3-4n-b #2502	
+PATCH	/api/bots/{id}/low-priority	P3-4n-b #2502	
+DELETE	/api/bots/{id}/low-priority	P3-4n-b #2502	
+POST	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/messages	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/pending-question	P3-4n-b #2502	
+POST	/api/bots/{id}/pending-question	P3-4n-b #2502	
+PUT	/api/bots/{id}/pending-question	P3-4n-b #2502	
+PATCH	/api/bots/{id}/pending-question	P3-4n-b #2502	
+DELETE	/api/bots/{id}/pending-question	P3-4n-b #2502	
+GET	/api/bots/{id}/prompt	P3-4n-b #2502	
+POST	/api/bots/{id}/prompt	P3-4n-b #2502	
+PUT	/api/bots/{id}/prompt	P3-4n-b #2502	
+PATCH	/api/bots/{id}/prompt	P3-4n-b #2502	
+DELETE	/api/bots/{id}/prompt	P3-4n-b #2502	
+GET	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/recheck-status	P3-4n-b #2502	
+POST	/api/bots/{id}/recheck-status	P3-4n-b #2502	
+PUT	/api/bots/{id}/recheck-status	P3-4n-b #2502	
+PATCH	/api/bots/{id}/recheck-status	P3-4n-b #2502	
+DELETE	/api/bots/{id}/recheck-status	P3-4n-b #2502	
+POST	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
+POST	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
+PUT	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
+PATCH	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
+DELETE	/api/bots/{id}/send-queued-now	P3-4n-b #2502	
+GET	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
+POST	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
+PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
+PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
+DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
+GET	/api/bots/{id}/terminal	P3-4n-b #2502	
+POST	/api/bots/{id}/terminal	P3-4n-b #2502	
+PUT	/api/bots/{id}/terminal	P3-4n-b #2502	
+PATCH	/api/bots/{id}/terminal	P3-4n-b #2502	
+DELETE	/api/bots/{id}/terminal	P3-4n-b #2502	
+GET	/api/bots/{id}/text	P3-4n-b #2502	
+POST	/api/bots/{id}/text	P3-4n-b #2502	
+PUT	/api/bots/{id}/text	P3-4n-b #2502	
+PATCH	/api/bots/{id}/text	P3-4n-b #2502	
+DELETE	/api/bots/{id}/text	P3-4n-b #2502	
+GET	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
+POST	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
+PUT	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
+PATCH	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
+DELETE	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
+GET	/api/healthz	unassigned	核心入口，未列入任何 P3 單
+GET	/api/relay-requests	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
+GET	/api/relay/resolve	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
+GET	/api/search/messages	P3-4n-b #2502	
+POST	/api/search/messages	P3-4n-b #2502	
+PUT	/api/search/messages	P3-4n-b #2502	
+PATCH	/api/search/messages	P3-4n-b #2502	
+DELETE	/api/search/messages	P3-4n-b #2502	
+GET	/api/session	unassigned	核心入口，未列入任何 P3 單
+GET	/api/state	unassigned	核心入口，未列入任何 P3 單
+POST	/api/turns/{id}/abandon	P3-4n-b #2502	
+POST	/api/turns/{id}/withdraw	P3-4n-b #2502	
+POST	/relay/announce	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
+POST	/relay/kids	unassigned	邏輯在 P3-4j #2485（已關），缺路由接線
+POST	/relay/pane	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
+POST	/relay/spawn/abort	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
+POST	/relay/spawn/begin	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
+POST	/relay/spawn/claim	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust
+POST	/relay/spawn/finish	P3-relay #2544	Go handler 在 api/core（核心群組），api/core 接進 cmd 前仍轉 Rust

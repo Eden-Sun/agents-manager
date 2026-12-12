@@ -50,10 +50,17 @@ unported_counts() {
 }
 
 pending_routes() {
-    local file=$1
-    [ -f "$file" ] || { echo 'null'; return 0; }
-    awk -F'\t' 'NR > 1 && NF >= 3 { print $3 }' "$file" |
-        jq -Rn '[inputs] | {total: length, by_ticket: (group_by(.) | map({ticket: .[0], count: length}) | sort_by(-.count))}'
+    local dir=$1 tickets
+    [ -d "$dir" ] || { echo 'null'; return 0; }
+    tickets=$(awk -F'\t' '
+        FNR > 1 && NF >= 3 {
+            key = $1 " " $2
+            if (key in seen) { printf "pending 路由重複：%s（%s、%s）\n", key, seen[key], FILENAME >"/dev/stderr"; bad = 1 }
+            seen[key] = FILENAME
+            print "\t" $3
+        }
+        END { exit bad }' "$dir"/*.tsv) || return 1
+    jq -Rn '[inputs | select(startswith("\t")) | ltrimstr("\t")] | {total: length, by_ticket: (group_by(.) | map({ticket: .[0], count: length}) | sort_by(-.count))}' <<<"$tickets"
 }
 
 conflict_needs_skip() {
@@ -430,6 +437,9 @@ main() {
     events_tsv=null
     grep -qs '^var pendingEventInputs = ' "$cmd/wire_events.go" && events_tsv=$(parse_go_map "$cmd/wire_events.go" pendingEventInputs | tsv_to_object)
 
+    local routes_json
+    routes_json=$(pending_routes "$int/godaemon/contract/fixtures/p3_pending")
+
     local report="$work/report.json"
     jq -n \
         --arg generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -442,7 +452,7 @@ main() {
         --argjson ports "$ports_tsv" --argjson events "$events_tsv" \
         --argjson unported "$(unported_counts "$int/godaemon")" \
         --argjson ledger "$(unported_ledger)" --arg table_selftest "$table_selftest" \
-        --argjson routes "$(pending_routes "$int/godaemon/contract/fixtures/p3_pending.tsv")" \
+        --argjson routes "$routes_json" \
         --arg routes_line "$routes_line" \
         --argjson snapshot "${snapshot:-null}" \
         --argjson scenarios "${scenarios:-null}" \
