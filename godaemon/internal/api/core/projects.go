@@ -334,13 +334,19 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		}
 		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", target)
 		if *handedOffTo == nil && rt.Projects != nil {
-			if p, err := projectByID(ctx, rt.Store, id); err == nil && p != nil {
-				rt.Tasks.Go(context.WithoutCancel(ctx), "reconcile project host", func(bg context.Context) {
-					if err := rt.Projects.ReconcileHost(bg, p.Host); err != nil {
-						slog.Warn("reconcile after taking a project back failed", "host", p.Host, "error", err)
-					}
-				})
-			}
+			rt.Tasks.Go(context.WithoutCancel(ctx), "reconcile project host", func(bg context.Context) {
+				p, err := projectByID(bg, rt.Store, id)
+				if err != nil {
+					slog.Warn("reconcile after taking a project back failed", "project_id", id, "error", err)
+					return
+				}
+				if p == nil {
+					return
+				}
+				if err := rt.Projects.ReconcileHost(bg, p.Host); err != nil {
+					slog.Warn("reconcile after taking a project back failed", "host", p.Host, "error", err)
+				}
+			})
 		}
 	}
 	rt.Emit("project_changed", map[string]any{"project_id": id})

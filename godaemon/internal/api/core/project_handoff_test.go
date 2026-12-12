@@ -207,7 +207,40 @@ func TestProjectTakebackWithoutHooksOrProjectDoesNotReconcile(t *testing.T) {
 	w = httptest.NewRecorder()
 	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 	bg.Wait()
-	if w.Code != 200 || h.calls.Load() != 0 || len(tasks.passed) != 0 {
+	if w.Code != 200 || h.calls.Load() != 0 || len(tasks.passed) != 1 {
 		t.Fatalf("missing status=%d calls=%d tasks=%d", w.Code, h.calls.Load(), len(tasks.passed))
+	}
+}
+
+type cancelAfterPatch struct {
+	ConfigWriter
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterPatch) PatchProject(ctx context.Context, id string, p ProjectPatch) error {
+	if err := c.ConfigWriter.PatchProject(ctx, id, p); err != nil {
+		return err
+	}
+	c.cancel()
+	return nil
+}
+
+func TestProjectTakebackLookupSurvivesRequestDisconnectAfterWrite(t *testing.T) {
+	e, h, bg := handoffEnv(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.rt.Config = cancelAfterPatch{ConfigWriter: e.cfg, cancel: cancel}
+	w := httptest.NewRecorder()
+	routes.Handler(http.NotFoundHandler()).ServeHTTP(w, handoffRequest(ctx, `{"handed_off_to":null}`))
+	if host := receiveHandoff(t, h.started); host != "local" {
+		t.Fatalf("host=%q", host)
+	}
+	h.unblock()
+	if err := receiveHandoff(t, h.completed); err != nil {
+		t.Fatalf("reconcile saw a canceled context: %v", err)
+	}
+	bg.Wait()
+	if n := h.calls.Load(); n != 1 {
+		t.Fatalf("takeback reconciled %d times", n)
 	}
 }
