@@ -208,11 +208,19 @@ func TestAMuseSubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
 		e.museSetup()
 		e.turn("t1", "rc", "cc", "external", "")
 		if c.later != "" {
-			e.museEvent(museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆"), c.later)
+			raw, err := json.Marshal(map[string]any{"bot_id": "c", "provider": "muse", "run_id": "rc", "received_at": c.later,
+				"payload": museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.sql("INSERT INTO hook_events (id, bot_id, provider, source, body_json, received_at) VALUES ('later-stop','c','muse','http',?,?)", string(raw), c.later)
 		}
 		e.museEvent(museSubmit(museTurnOne, "終端打的一句"), c.received)
 		if got := e.users("t1"); got != c.want {
 			t.Fatal(name, got)
+		}
+		if e.status("t1") != "in_flight" {
+			t.Fatal(name, "the turn in flight must stay open", e.status("t1"))
 		}
 	}
 }
