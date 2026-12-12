@@ -52,23 +52,38 @@ func (p *Processor) beforeTurnComplete(ctx context.Context, e *event) {
 			}
 		}
 	}
-	if e.provider == "grok" && e.admitted != nil && reply != nil && e.run != nil {
-		if at, ok := p.grokSuccessAt(ctx, e, *reply); ok {
+	if (e.provider == "grok" || e.provider == "claude") && e.admitted != nil && reply != nil && e.run != nil {
+		if at, ok := p.limitClearedByReplyAt(ctx, e, *reply); ok {
 			p.Host.ClearLimitHitOlderThan(ctx, e.bot, at)
 		}
 	}
 }
 
-func (p *Processor) grokSuccessAt(ctx context.Context, e *event, reply string) (time.Time, bool) {
+func (p *Processor) limitClearedByReplyAt(ctx context.Context, e *event, reply string) (time.Time, bool) {
 	none := time.Time{}
-	if e.bot.Kind != "grok" || strings.TrimSpace(reply) == "" || hookrecv.GrokReplyIsFailure(reply) {
+	claude := e.bot.Kind == "claude"
+	if !(claude || e.bot.Kind == "grok") || strings.TrimSpace(reply) == "" || hookrecv.GrokReplyIsFailure(reply) {
 		return none, false
 	}
-	fired := parseTime(e.body.ReceivedAt)
-	if fired == nil || fired.After(p.Clock.Now().Add(5*time.Second)) {
+	host, err := p.botHost(ctx, e.bot.ID)
+	if err != nil {
 		return none, false
 	}
-	if host, err := p.botHost(ctx, e.bot.ID); err != nil || host != "local" {
+	now := p.Clock.Now()
+	var fired time.Time
+	switch {
+	case host == "local":
+		at := parseTime(e.body.ReceivedAt)
+		if at == nil {
+			return none, false
+		}
+		fired = *at
+	case claude && e.body.ReceivedAt != nil:
+		fired = now
+	default:
+		return none, false
+	}
+	if fired.After(now.Add(5 * time.Second)) {
 		return none, false
 	}
 	turn, err := p.inFlight(ctx, e.run.ID)
@@ -76,7 +91,7 @@ func (p *Processor) grokSuccessAt(ctx context.Context, e *event, reply string) (
 		return none, false
 	}
 	delivered := parseTime(turn.DeliveredAt)
-	if delivered == nil || turn.Delivery != "ok" || turn.Origin == "external" || delivered.After(*fired) {
+	if delivered == nil || turn.Delivery != "ok" || turn.Origin == "external" || delivered.After(fired) {
 		return none, false
 	}
 	return *delivered, true
