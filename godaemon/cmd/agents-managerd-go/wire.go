@@ -41,6 +41,8 @@ type options struct {
 	port      uint16
 	exe       string
 	state     *appstate.State
+
+	existingInstall bool
 }
 
 type loop struct {

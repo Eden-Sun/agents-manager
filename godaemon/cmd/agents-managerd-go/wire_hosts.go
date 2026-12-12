@@ -180,11 +180,11 @@ func wireHosts(c *core) error {
 	}
 	cclass.Configure(*c.hosts.cclass)
 	c.onShutdown = append(c.onShutdown, cclass.Reset)
+	c.wireExternalRefresh(external)
 
 	c.recover = append(c.recover,
 		step{order: 10, name: "external-access-start", run: func(ctx context.Context) error {
-			external.Start(ctx, false)
-			return nil
+			return c.startExternalAccess(ctx, store, external)
 		}},
 		step{order: 80, name: "hosts-apply-config", run: func(context.Context) error {
 			cfg, err := store.Get()
