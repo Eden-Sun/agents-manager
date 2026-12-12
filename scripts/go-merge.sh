@@ -3,12 +3,14 @@ set -euo pipefail
 
 usage() {
     cat >&2 <<'EOF'
-用法：scripts/go-merge.sh [--checked] <分支>
-      scripts/go-merge.sh --stage [基底，預設 go/stage1] <分支>
-  把 origin/<分支> 接到最新 origin/main，跑 scripts/ci-rules_test.sh 與遠端 Go 全套（gofmt、build、vet、test -race），綠了直接推上 origin/main。
+用法：scripts/go-merge.sh <分支>
+      scripts/go-merge.sh --stage [基底] <分支>
+      scripts/go-merge.sh --main [--checked] <分支>
   全程在暫時的 worktree 做，不碰主樹、不 force push；可以多人同時跑。
-  --checked    改動含 Rust、web、ops 檔時必帶，表示已經另外跑過 scripts/check.sh changed 且是綠的
-  --stage      把分支併進最新的 origin/<基底>（merge commit），只跑 gofmt 與 go build ./... 就推到該基底；不跑測試、不看 --checked。只給一個名字時那是分支。基底不可以是 main
+  預設         把 origin/<分支> 併進最新的 origin/go/stage1（merge commit），遠端 gofmt 乾淨、go build ./... 編得過就推；不跑測試
+  --stage      同預設，可另外指定基底（不可以是 main）；只給一個名字時那是分支
+  --main       把 origin/<分支> 接到最新 origin/main，跑 scripts/ci-rules_test.sh 與遠端 Go 全套（gofmt、build、vet、test -race），綠了直接推上 origin/main
+  --checked    只能和 --main 一起用：改動含 Rust、web、ops 檔時必帶，表示已經另外跑過 scripts/check.sh changed 且是綠的
 遠端建置機的設定與 scripts/go-remote.sh 相同：AGM_GO_REMOTE、AGM_GO_REMOTE_SSH_OPTS，或 ${AGM_GO_REMOTE_ENV:-~/.config/agents-manager/go-remote.env}。
 結束碼：0 已推上（或本來就在目標裡）；2 用法或設定錯誤；3 衝突；4 檢查失敗；5 推不上去；6 含 Rust、web、ops 檔卻沒帶 --checked；75 遠端建置機不可用。
 EOF
@@ -156,13 +158,14 @@ remote_checks() {
 }
 
 main() {
-    local checked=0 after_stage="" conf d pkgs list tested tries=0 max=3
-    mode=full target=main branch=""
+    local checked=0 to_main=0 to_stage=0 after_stage="" conf d pkgs list tested tries=0 max=5
+    mode=stage target=go/stage1 branch=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --checked) checked=1 ;;
+            --main) to_main=1 ;;
             --stage)
-                mode=stage target=go/stage1 max=5
+                to_stage=1
                 case "${2:-}" in
                     '' | -*) ;;
                     *)
@@ -186,9 +189,15 @@ main() {
         target="$after_stage"
     fi
     [ -n "$branch" ] || { usage; exit 2; }
+    if [ "$to_main" = 1 ]; then
+        [ "$to_stage" = 0 ] || die 2 "--main 和 --stage 不能一起用"
+        mode=full target=main max=3
+    elif [ "$checked" = 1 ]; then
+        die 2 "--checked 只能和 --main 一起用"
+    fi
     git check-ref-format "refs/heads/$branch" && [ "$branch" != main ] || die 2 "分支名不能用：${branch}"
     git check-ref-format "refs/heads/$target" && [ "$target" != "$branch" ] || die 2 "基底名不能用：${target}"
-    [ "$mode" != stage ] || [ "$target" != main ] || die 2 "--stage 不跑測試，不可以推 main"
+    [ "$mode" != stage ] || [ "$target" != main ] || die 2 "這個模式不跑測試，不可以推 main；要推 main 請用 --main"
 
     ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     conf="${AGM_GO_REMOTE_ENV:-$HOME/.config/agents-manager/go-remote.env}"
