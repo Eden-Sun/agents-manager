@@ -146,7 +146,7 @@
 | L-29 | 信任設定寫入（遠端）：校驗碼不符時不覆寫；讀到截斷內容是錯誤不是空檔；rename 前中斷不留暫存檔；連不上只警告、不超過時間上限 | `I/trust/remote.go` | `B/trust.daemon-tests-remote_tests.rs` 11 條 | 高 | ember |
 | L-30 | 遠端 hook 安裝：codex 與 agy 的設定檔先備份再寫、只動自己的區塊、移除時使用者的 hook 與信任鍵留著、主機換代不寫 | `I/lifecycle/clihooks/codex_remote.go`、`I/lifecycle/clihooks/remote.go`、`I/agy/hookcfg.go` | `B/codex_hook.rs`、`B/agy_remote.rs` | 高 | ember |
 | L-31 | 受限分享工作區進回收區：`folders_root` 讀不到不搬；影子模式拒絕資料目錄以外的路徑；還原時原位置已有東西不覆蓋；附件清理遇到主機權限沒接時保留那一列 | `I/bottrash`、`I/attachsweep/sweep.go` | `B/bot_trash.daemon-tests-tests.rs`、`B/attach.daemon-tests-tests.rs`（剔除已翻的） | 高 | haiku |
-| L-32 | 內嵌副本不漂移：`kill_guard.sh`、agy 遠端腳本、muse shim 與 Rust 那份逐位元組相同 | `I/lifecycle/setup`、`I/agy`、`I/muse` | `B/kill_guard.sh`、`B/agy_remote`、`B/muse_hook.rs` | 高 | haiku |
+| L-32 | 內嵌副本不漂移：`kill_guard.sh`、agy 的兩支 python 與 Rust 那份逐位元組相同；agy 分派腳本從 Rust 的 `dispatch_sh` 還原後逐位元組比對（muse 包裝移到 R-7） | `I/killguard`、`I/agy` | `B/kill_guard.sh`、`B/agy_remote.rs` | 高 | haiku |
 | L-33 | 守門熱更新：主機連上後對該主機每顆跑著的 bot 各做一次；設定讀不到要重試；影子模式不寫遠端 | `I/lifecycle/setup/guardrefresh.go`、`I/lifecycle/runwire/guardrefresh.go` | `L/lifecycle/guard_refresh.rs` | 中 | haiku |
 | L-34 | `fork`：同一個 `client_request_id` 在 planned、created、started 重送只有一顆；參數不同回不符；config 寫入後啟動失敗時保留 bot 與原因；撞名改名；請求中斷仍開完 | `I/api/botops/fork.go`、`I/api/botops/forkops.go` | `D/fork.rs` 20 條 | 高 | ember |
 | L-35 | `restore`：同名活 bot、專案或 parent 已刪要拒絕；`deleted_cfg_json` 解不開退回 DB 欄位；config 寫入失敗時 bot 仍是已刪 | `I/api/botops/restore.go`、`I/api/botops/restore_files.go` | `D/api/child_restore_tests.rs`、`D/api/handoff_restore_tests.rs`、`D/api/bot_restore_cfg.rs` | 高 | haiku |
@@ -374,6 +374,7 @@
 | R-4 | B-14 的錯誤原文用真 serde_json／axum 產黃金檔；M-15 的簡轉繁同樣 | `I/api/axumjson`、`I/msgtranslate/zhconvert` | 中 | haiku |
 | R-5 | muse 黃金檔用 `I/muse/testdata/golden_gen.rs` 重產，比對 Rust 最新的 muse 判讀 | `I/muse` | 中 | haiku |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
+| R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
 ## 12. 整理時發現、不是測試能補的
 
