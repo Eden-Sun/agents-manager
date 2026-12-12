@@ -100,14 +100,11 @@ type eventsInputs struct {
 }
 
 var pendingEventInputs = map[string]string{
-	"Observers":     "W3 #2522（go/2480m idlesleep ObserveStatus）",
-	"Stall":         "W1D #2529（poller 的 stall 計時）",
-	"CodexNotice":   "W1B #2519（delivery.CodexNotices）",
-	"SessionPause":  "W2 #2521（sessionpaused）",
-	"ExternalTurns": "W1C #2520（外部起的回合）",
-	"Composer":      "W1B #2519（go/2470c composerdraft）",
-	"Transcript":    "W1C #2520（閒置時同步 transcript）",
-	"Reconcile":     "W2 #2521（reconcile.Runner）",
+	"Observers":    "W3 #2522（go/2480m idlesleep ObserveStatus）",
+	"CodexNotice":  "W1B #2519（delivery.CodexNotices）",
+	"SessionPause": "W2 #2521（sessionpaused）",
+	"Composer":     "W1B #2519（go/2470c composerdraft）",
+	"Reconcile":    "W2 #2521（reconcile.Runner）",
 
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",

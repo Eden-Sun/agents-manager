@@ -388,7 +388,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - `internal/lifecycle/backgroundhook`（Rust `background_hook`）：claude Stop 的 `background_tasks`／`session_crons`。快照表 core 只有一顆 `c.lcObs.hookJobs`：`Hook.BackgroundStop` 寫入，livesweep 的 `Reconcile`／`RetainHooks` 與 `runwire.Peers.HookDetails` 讀同一顆；`HookJobs` 留給手動重查（`recheck.Jobs`）。60 秒寬限用單調時鐘。
   - `internal/lifecycle/statuslinemodel`（`adopt_statusline_model`）：claude 只改該 run 的 `runs.runtime_model`（限 starting／running，別名與同家族不算分歧）；agy 走 `agylive.Record`。
   - `internal/lifecycle/childruntime`（`child_runtime`）：`Follow`／`FollowWith`／`FollowWithFast` 是 child 設定跟隨的唯一 SQL，`claudelive`、`groklive`、`agylive` 的 store 與 transcript 的 `RecordRuntime` 共用。
-  - `internal/lifecycle/askanswers`（`runners::ask_answers`）：`AfterTurnEnd` 接在 hook 收尾；`AfterFallback` 給終端備援收回合用，poller 尚未呼叫，實例在 `obsHooks.runtime()` 的 `asks`。transcript 先過 `LocalTranscriptAllowed`，再以 `transcriptread.ReadTail` 讀（不跟隨符號連結、只讀一般檔）。
+  - `internal/lifecycle/askanswers`（`runners::ask_answers`）：`AfterTurnEnd` 接在 hook 收尾；`AfterFallback` 由 `poller.FallbackTimers` 在終端備援收完回合後呼叫，實例在 `obsHooks.runtime()` 的 `asks`。transcript 先過 `LocalTranscriptAllowed`，再以 `transcriptread.ReadTail` 讀（不跟隨符號連結、只讀一般檔）。
   - permission Notification 直接用 core 的 `observed.Tracker.ObservePermissionNotification`。
   - 撞限標記與 API 錯誤續行提示由 `c.lcErr` 提供（L5，見「API 斷線續行提示與畫面錯誤擷取」）；`obsUnported` 目前是空的。
 - 尚未接（等前面的單進 main）：真 core 回放守門（錄製樣本在 #2504）。`messages`、`progress`、`claims`、`limits`、`agyBusy` 由 lifecycle poll 指派；`hook-spool-scanner` 也由它登記。
@@ -401,14 +401,19 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 交給別的領域：`c.lcRun.peers`、`c.lcObs.peers`（持鎖）、`c.lcSend.peers`、`c.events.in` 的 `TurnChanged`／`RemoteDrain`／`Fallback`／`WantsReconcile`。比它晚建的服務（send、turnerr、relay、maint、projects、pending）都在呼叫當下才讀。`c.apibot.peers` 每次接線都重建，所以 `Messages` 由包住 `apibot` 那一步的 `init` 在它建完後指派。
 - `stuck-turn-sweeper` 每輪呼叫 `c.lcRun.peers.SweepChildDone`（`wire_relay_sweep.go`）。回合完成後的 child done 通知在 `RefreshBackgroundJobs` 沒接時不送。死 pane 掃描在 herdr 維護窗口開著或讀不到時不做；pane 讀不到不算消失。
 - codex 的 `native_session_id` 補綁（`poller.RefreshCodexSession`）：只有同主機世代、同 pane、同 terminal 的 codex 才綁，觀察超過 5 秒作廢；`obsRequired` 沒接齊時不綁。
-- 還沒接的列在 `pollGaps`，碰到時回 `ErrNotWired` 並各記一次 warn：輪詢中的 pane 狀態校正、無 hook 擷取、`ArmStall`、codex app-server 歷史等。
+- 輪詢中的 pane 狀態校正走 `observed.Tracker.BeginPoll`／`ObservePoll`：token 在讀畫面之前就帶著 run 的戳記與 client（主機世代），讀完才套用，期間換主機就不套。`ObservePoll` 自己取 bot 鎖，呼叫端不可持鎖。
+- 卡住重送（`poller.StallWatch`，`wire_lifecycle_poll_stall.go`）：送達 3 秒後先看一次，字還在框裡就補 Enter；到期限（本機 12 秒，遠端再加一輪 spool 掃描）畫面上完全沒有這則才重送，一個回合最多 1 次，額度記在 `turns.resend_count`；都沒用才判失敗。每一步都重新取 bot 鎖、核對 `appstate.StallTimers` 的世代、run 狀態與在飛回合；DB 讀不到就 10 秒後整輪再看，不判失敗。打過字卻證明不了的記 `delivery='unknown'`，交 `c.lcTurn.lateProof`。接在 `sendwire.Ext.ArmStall`、`events.in.Stall`、`c.lcTurn.in.Watchdogs`。
+- 影子模式不送鍵：replay 的 `HerdrPort` 只記錄寫入、回成功，所以 `MayType` 在補 Enter 與認領重送額度之前就拒絕；補 Enter 當成沒補，重送記成被擋下（`typing_not_allowed`）。
+- 外部回合（`poller.ExternalTurns.Begin`，`wire_lifecycle_poll_external.go`）：自己取 bot 鎖；run 要是 running 且沒有回合在飛（讀不到就不開），再用 `LiveApplyWindows.Match` 壓掉現場套用設定造成的假回合。
+- 無 hook 擷取（`poller.Hookless`）：`CaptureLocked` 給已持 bot 鎖的備援計時器，`Capture` 自己取鎖，給接手既有 pane 用（`c.lcRun.captureHookless`）。grok／agy／claude 先同步對話檔，讀不到才刮畫面；codex 先看本機 rollout。`Spawn` 是轉閒置 2 秒後的對話檔同步（`events.in.Transcript`），只同步、不刮畫面。`obsRequired` 沒接齊時擷取回錯誤，不改刮畫面。
+- 還沒接的列在 `pollGaps`，每列寫明等誰；程式走到時回 `ErrNotWired` 或保守預設，各記一次 warn。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
 
 - `c.rt.TurnControl`＝`turnports.Control`（照 Rust `AppTurnControl` 分派到 start／stop／prompt／slash，錯誤照 `map_error`）；`c.rt.TurnClose`＝`turnclose.Services`。
 - keepwarm 的 TurnControl 是 `turnports.KeepWarm`：取 daemon 的 bot 鎖後重查 run 的在飛回合與 bot 的排隊回合，有就回 `TurnBusy`，沒有才用 prompt 的 `PromptExpectRunLocked`／`CompactLocked` 在同一把鎖內送（task 42）。
 - `keepwarm.Windows`／`Service`／`Runner`、`cacheclock.Clock`、`lateproof.Service` 全 daemon 只有一份，在這裡建；別的領域用 `c.lcTurn.shared()`（`turnShared{Windows, Ledger, KeepWarm, Runner, Late}`）取，只收不建；lifecycle observe 的 `cacheClock`、`keepWarm` 由這裡呼叫 `c.lcObs.peers.bindTurn` 交出。
-- 別的領域提供的服務走 `c.lcTurn.in`（`turnInputs`）：沒接上的欄位登記在 `pendingTurnInputs`（值是負責的單），接上的人同時刪掉那一列；未接時代理一律回 `PortUnavailable`（ArmStall／ArmProgress 只記 warn），不回成功。接到 typed nil（nil 指標包成介面）在呼叫時同樣當未接，`inputProblems()`（併在 `core.validate()`）也會報出來擋啟動。`Start`／`Stop`／`Interrupts`／`Prompts`／`Slash`／`Locked`／`Limits`／`AuthPush` 由 `lifecycle_send` 指派；剩 `Watchdogs`（ArmStall 還沒有 Go 實作，ArmProgress 要跟它一起給）與 `AgyAuth`（Rust `runners/agy_auth` 還沒移植）。
+- 別的領域提供的服務走 `c.lcTurn.in`（`turnInputs`）：沒接上的欄位登記在 `pendingTurnInputs`（值是負責的單），接上的人同時刪掉那一列；未接時代理一律回 `PortUnavailable`（ArmStall／ArmProgress 只記 warn），不回成功。接到 typed nil（nil 指標包成介面）在呼叫時同樣當未接，`inputProblems()`（併在 `core.validate()`）也會報出來擋啟動。`Start`／`Stop`／`Interrupts`／`Prompts`／`Slash`／`Locked`／`Limits`／`AuthPush` 由 `lifecycle_send` 指派，`Watchdogs` 由 `lifecycle_poll` 指派；剩 `AgyAuth`（Rust `runners/agy_auth` 還沒移植）。
 - 復原步驟：70 `keepwarm rearm_windows`、110 `lateproof recover`。迴圈：`keep-warm`（每 30 秒 `Runner.Tick`；Rust 由 supervisor 控制迴圈驅動，Go 由這條迴圈驅動，W3 不要再呼叫）、`late-proof-sweep`（每 15 秒）。
 - login_prompt（`internal/lifecycle/loginprompt`，對照 `am-base/src/login_prompt.rs`＋`daemon/src/runners/login_prompt.rs`）：`Registry` 是 Rust `App.login_needed` 的記憶體帳（`(host, identity)`→`{since, via}`，不存 DB），單一實例在 `c.lcTurn.loginNeed`；host 快照要帶 `login_needed` 就呼叫 `Registry.Decorate`，身份探測翻成已登入、登入協助完成時呼叫 `Clear`／`Service.ClearAndPush`，主機改指時 `ForgetHost`。`Service.OnAuthFailure`／`OnTurnOK` 接在 `turnclose.Services` 後面：回合身份照 `quota.BillingIdentity`（run 的 `runtime_identity` 優先），標記與清除都在 `RunIfCurrent` 內（舊世代不動新世代）；agy 轉給 `AgyAuth`。tools 身份表、`host_changed`、auth 推播、重探、agy auth 走 `c.lcTurn.in`，未接時不推、不重探，只記帳。
 - late proof 判「框已空」先過 `delivery.Recognizers`（claude 的 cold resume／選單、agy 的阻擋對話框視為未就緒，同 Rust `delivery::box_state_within`）；agy 對話框辨識未接時 agy 一律視為未就緒，不升級。其餘用 `AppHost`：讀畫面走 `RunPaneReader`／`StyledPaneReader`，`IsScreenBusy` 用 `CaptureParser`；尚未接上時讀取回錯、parser 視為不忙。`c.rt.TurnEvents`／`EventSink`（W8）同樣在呼叫時才讀：未接時發事件回 `PortUnavailable`（只記 warn），接線順序不影響。
@@ -913,7 +918,7 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 - agy 副本管理：`clone_conversation`、`remove_script`、`sweep_copies`、`retarget`。
 - 測試 `read_tail_directory_swap_keeps_the_opened_directory_fd`（fd 交換競態）。
 - `golden_record` trace（未移植）。
-- 屏幕路徑的 hookless capture（`capture_hookless_turn_locked` 的 startup menu 等）：Go 版 transcript 不含畫面擷取，`TestWithoutASessionNothingIsStored` 只驗證沒有 session 時不寫入。
+- 屏幕路徑的 hookless capture（`capture_hookless_turn_locked` 的 startup menu 等）在 `poller.Hookless`；Go 版 transcript 不含畫面擷取，`TestWithoutASessionNothingIsStored` 只驗證沒有 session 時不寫入。
 
 ## P3 bot 啟動前置（P3-2f，`internal/lifecycle/setup`）
 
@@ -1980,7 +1985,7 @@ Go 測試讀的 Rust 檔（fixtures、`tui_prompts.rs` 本身）都在 `scripts/
 
 ## P3 回合安全網（P3-2p，`internal/lifecycle/stuckturns` 等）
 
-分段移植 `poller`、`observed_status`、`late_proof`、`stuck_turns`；`turn_controller`、`fence` 已在 P3-0o。畫面相關部分（`try_fallback`、`live_*`、重送、hookless 擷取）等 P3-2c（#2467）的 `screen` 合併後再接。
+分段移植 `poller`、`observed_status`、`late_proof`、`stuck_turns`；`turn_controller`、`fence` 已在 P3-0o。`try_fallback` 在 `fallback.go`，卡住重送在 `stall.go`／`resend.go`，外部回合在 `external.go`，hookless 擷取在 `hookless_capture.go`。
 
 ### 畫面函式（`lifecycle/poller/screenfn.go`、`composer/holds.go`）
 
@@ -2171,7 +2176,7 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 | Rust | Go | 說明 |
 |---|---|---|
 | `Stamp`、`Owned`、`receipt`／`forget`／`needed` | `stamp`、`owner`、`Tracker.receipt／forget／Needed` | 登記表是 `Tracker.mu` 保護的葉鎖；key 與 Rust 相同（run id、`menu:`、`fblocked:`、`stale-working:`） |
-| `observe`、`finish` | `Tracker.Observe`、`Tracker.Finish` | bot 鎖 → `Host.RunIfCurrent` → 單一 `Store.Write`；`Begin` 回傳 `stamp`，供 poller 的 `Observed` 轉接 |
+| `observe`、`finish` | `Tracker.Observe`、`Tracker.Finish` | bot 鎖 → `Host.RunIfCurrent` → 單一 `Store.Write`；poller 走 `BeginPoll`／`ObservePoll`（token 含 `stamp` 與讀畫面前解析的 client） |
 | `claude_idle_evidence`、`idle_seen_before` | `ClaudeIdleEvidence`、`idleSeenBefore` | 時間走 `Clock.MonoNow`；`menu()` 直接用 `tuiprompts` |
 | `settle_stale_working`、`working_since`、`recent_main_precompact`、`idle_receipt_state`、`claude_working_report` | 同名 Go 函式 | SQL 逐字保留；`settle` 用 `TryLockBot` |
 | `retain_menu_receipts` | `RetainMenuReceipts` | |
@@ -2676,7 +2681,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - busy_send（`BusySender`）：使用者、relay、daemon 通知各一個 `awaits_idle` 槽；讀槽到寫入在同一個寫入交易裡，搶輸或撞唯一索引一律回 409 `queue_slot_taken`，`holder` 說是誰佔的（user／start／daemon／agm／bot，自稱的 relay 不帶名字）。附件綁定在同一交易（`AttachTx`），AGM 歸屬經 `AgmOwnership`。實作可直接當 `OrchestratorDeps.Busy`。
 - steer（`codex_steer.rs` → `Steerer`）：插隊不建新回合，那一句記成進行中回合的補充（`sent_via=supplement`），回 `send_now: "steered"`。打字前先在 `codex_steers` 記 `pending`，同一個 request id 重送以記憶體快取（上限 1024、滿了淘汰一筆）或 DB 帳為準、不再打第二次；字不同回 409；一個字都沒進 pane 就撤掉 pending 帳。claude 2.1.281 起走 `ClaudeSteerDelivery`（`queue.SendNow.SteerDelivery`），其餘走一般送出。補記訊息或綁附件失敗回 503（`sent:true`），重送只補記。實作可直接當 `OrchestratorDeps.Steer`。
 - 插隊送出（claude send-now）：`OrchestratorDeps.SendNow` 直接用 `queue.SendNow`、`Interrupt` 用 `stop.Service`（編譯期斷言）；打字、按鍵、送達證據由 delivery 的 `SendNowServices` 提供。欠著收尾的 owed_delivery 仍未移植：run 結束、停 bot、Esc 與 hook 補帳那幾條路徑隨 P3-2o 接線。
-- 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`begin_external_turn` 移植時以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試延後到那時轉譯）。
+- 接線待辦：`queue.Gates.AcceptResumeMenu`／`WithdrawUnlessResumed` 與 `delivery.ClaudeResumeMenu` 改接本套件；`NudgeServices.QueueNudge` 接本單第三段的 `QueueForNextTurn`（`daemon` lane）；`poller.ExternalTurns` 以 `LiveApplyWindows.Match` 壓掉 live apply 自己造成的外部回合（三條 daemon 測試還沒轉譯）。
 
 ## P3 lifecycle shadow 回放（P3-2r，#2504）
 
@@ -3053,7 +3058,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 換身份搬 claude 對話檔在 `internal/transcriptstage`：來源與目的地逐層 `O_NOFOLLOW` 開啟，先寫暫存再以不覆寫的改名就位；目的地已有較長且前綴相同的檔就沿用，內容分歧時舊檔改名保留；失敗回 `transcript_missing`，改開新對話。目的地要先過 `Allow`，非 live 模式只放行 shadow 目錄內（先解 symlink），`rewind.AnchorEnsure` 用同一道檢查。
   - 預先信任工作目錄在 `internal/trust`（Rust `trust.rs`）：本機經 `RuntimeSet.LocalFS`，遠端在 `RunIfCurrent` 內以校驗碼比對後寫入，整段最多 8 秒；失敗只帶警告，留給 CLI 的信任對話框。
   - CLI 安裝預檢照 Rust：明確找不到就拒絕，探測本身跑不起來記 warn 後續行。
-  - 具名的待接輸入：`c.lcRun.captureHookless`（無 hook 的 adopted pane 擷取）、`c.events.in.ExternalTurns`、`peers.ScheduleCodexNoticeCapture`；未接時分別記 warn 或回 `ErrNotWired`。
+  - `c.lcRun.captureHookless`（無 hook 的 adopted pane 擷取）與 `c.events.in.ExternalTurns` 由 `lifecycle_poll` 指派；具名的待接輸入：`peers.ScheduleCodexNoticeCapture`；未接時分別記 warn 或回 `ErrNotWired`。
 - 啟停入口（`wire_api_botstart.go`，`POST /api/bots/{id}/start`、`/restart`）：`apiBotStarts` 實作 `apicore.BotLifecycle`，同檔指派 `peers.StartAPIBots`（`c.apibot.native`，與 `APINativeStart` 同一顆）與 `c.lcSend.peers.IdleWakeLocked`（呼叫端已持 bot 鎖，不再取鎖；脫離請求生命週期）。
   - `apiBotStartGate` 每次請求都查：送達的 `Ext` 全齊、`schedulesStartPeers`、hostauth、Launcher、bot_status 投影、supervisor、API bot runtime。缺任何一項，這兩條路由整條轉 Rust，不會只用 Go 做一半；目前還缺 `peers.Messages`、`peers.Reconcile` 等，所以仍由 Rust 處理，接齊後自動改由 Go 服務。
   - 重啟合併用全 core 一顆 `restartcoalesce.Table`。領頭的失敗或 panic 都會放開等待者；等待者的請求取消就離開，不會接手成為領頭去重啟。
