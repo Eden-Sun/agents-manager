@@ -7,8 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/nativeprompt"
-	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/delivertext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -16,7 +14,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
@@ -98,9 +95,7 @@ func (c *core) bindSendPeers() {
 		})
 		return owns, err
 	}
-	p.ReplyCompose = func(text string, replyJSON *string) string {
-		return delivertext.Candidates(text, nil, replyJSON)[0]
-	}
+	p.ReplyCompose = delivertext.Compose
 	p.APINativePromptTTL, p.APINativePrompt = native.promptTTL, native.prompt
 	p.CodexInstantInterrupt = func(ctx context.Context) bool { on, _ := flags.SendNowFlags(ctx); return on }
 	p.AgySendNowSteer = func(ctx context.Context) bool { _, on := flags.SendNowFlags(ctx); return on }
@@ -287,42 +282,10 @@ func (m sendModels) ModelsList(ctx context.Context, host, kind string, identity 
 type sendNative struct{ c *core }
 
 func (n sendNative) promptTTL(ctx context.Context, bot ports.BotID, text, crid string, ttlSecs int64, attachments []string, replyJSON *string) (ports.PromptOut, error) {
-	c := n.c
-	p, err := apibotrt.NewPrompter(c.apibot.native, apibotrt.PromptDeps{
-		Maintenance: c.rt.Maintenance, Attachments: nativeAttachments{runwire.StartingSends{Store: c.store}},
-		Compose: c.lcSend.peers.ReplyCompose, Spawner: c.apibot.prod, Publish: c.lcSend.send.Prompts.PublishPromptMessage,
-	})
-	if err != nil {
-		return ports.PromptOut{}, err
-	}
-	return nativeprompt.PromptAPI{Prompter: p}.APINativePromptTTL(ctx, bot, text, crid, ttlSecs, attachments, replyJSON)
+	return n.c.apibot.apiPrompt.APINativePromptTTL(ctx, bot, text, crid, ttlSecs, attachments, replyJSON)
 }
 
 func (n sendNative) prompt(ctx context.Context, bot ports.BotID, text, crid string) error {
 	_, err := n.promptTTL(ctx, bot, text, crid, nativePromptTTLSecs, nil, nil)
 	return err
-}
-
-type nativeAttachments struct{ s runwire.StartingSends }
-
-var _ apibotrt.PromptAttachments = nativeAttachments{}
-
-func (a nativeAttachments) Resolve(ctx context.Context, bot string, ids []string) ([]apibotrt.PromptAttachment, error) {
-	files, err := a.s.ResolveAttachments(ctx, bot, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]apibotrt.PromptAttachment, len(files))
-	for i, f := range files {
-		out[i] = apibotrt.PromptAttachment{ID: f.ID, Name: f.Name, MIME: f.Mime, Size: f.Size, Path: f.Path}
-	}
-	return out, nil
-}
-
-func (a nativeAttachments) BindTx(ctx context.Context, q db.CoreConn, messageID string, items []apibotrt.PromptAttachment) error {
-	files := make([]start.Attachment, len(items))
-	for i, f := range items {
-		files[i] = start.Attachment{ID: f.ID, Name: f.Name, Mime: f.MIME, Size: f.Size, Path: f.Path}
-	}
-	return a.s.BindAttachmentsTx(ctx, q, messageID, files)
 }

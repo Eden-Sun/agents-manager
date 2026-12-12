@@ -19,8 +19,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
-const apiRelayPromptTTLSecs = 300
-
 type apibotCap struct {
 	apicap.Checker
 	c *core
@@ -218,6 +216,6 @@ func (a apiRelayAPIBots) NativeStart(ctx context.Context, bot string) (*string, 
 }
 
 func (a apiRelayAPIBots) NativePrompt(ctx context.Context, bot, text, crid string) (string, error) {
-	out, err := a.c.apibot.apiPrompt.APINativePromptTTL(ctx, bot, text, crid, apiRelayPromptTTLSecs, nil, nil)
+	out, err := a.c.apibot.apiPrompt.APINativePromptTTL(ctx, bot, text, crid, nativePromptTTLSecs, nil, nil)
 	return out.TurnID, err
 }
