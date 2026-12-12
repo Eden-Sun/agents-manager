@@ -120,6 +120,7 @@ var domains = []domain{
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
 	{"lifecycle_agyimages", wireLifecycleAgyImages},
+	{"lifecycle_codexhistory", wireCodexHistory},
 	{"runners", wireRunners},
 	{"lifecycle_turnerr", wireLifecycleTurnErr},
 	{"lifecycle_observe_bind", wireLifecycleObserveBind},
