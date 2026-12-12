@@ -77,6 +77,18 @@ offset=$(stat -c %s "$D/daemon.log")
 
 ## 4. Swap and check
 
+Allow up to 60 seconds after SIGTERM before either script escalates to SIGKILL. This covers 20 seconds for HTTP requests and 30 seconds for background work. Let the script finish. The rollback command’s `--wait 60` separately allows Rust to become ready.
+
+On 3060, polling `/api/session` every 20 ms measured these gaps from the last HTTP 200 on the outgoing daemon to the first on its replacement.
+
+| Operation | Gap |
+| --- | ---: |
+| Rust → Go | 1.538 s |
+| Go → Rust after an injected health failure | 1.580 s |
+| Manual Go → Rust | 1.443 s |
+
+The failed swap took 5.171 s from the last Rust response to the first restored Rust response. Go served requests in between. The isolated drill used real binaries, skipped the paid probe and disabled settling. Production timing may differ.
+
 ```bash
 AGM_REPO="$R" AM_DATA="$D" AM_PORT_SWAP=7788 bash "$B/daemon-swap.sh" --engine go --sha "$SHA" --old "$old" --old-hash "$hash" --owner "$OWNER" --approval "$APPROVAL" --checkout "$C"
 cmp "$S/candidate" "$R/target/release/agents-managerd-go"
