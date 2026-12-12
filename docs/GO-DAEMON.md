@@ -2651,3 +2651,54 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 對照 Rust `daemon/src/runners/db_pool.rs`：每 30 秒看一次連線池，有閒置連線就跳過；沒有就在 5 秒內試取一條，取不到記 `sqlite_pool_health` 警告（`size`、`idle`、`max`、`waited_ms`，逾時的錯誤寫成 pool timed out），讓 DB 卡住的 runner 不必自己回報也看得出原因。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`。關機途中被取消的試取不記警告（Rust 用 `select` 直接丟掉試取，同樣不記）。
 
 - 未接線：等 Go 接手寫入、有自己的主連線池時登記背景迴圈。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+
+## P3 一次性 Claude API 呼叫與帳本（P3-5i，#2469，`internal/services/ai/claudeapi`）
+
+對應 `daemon/src/claude_api.rs` 的呼叫端（`complete*`、`complete_recorded`、保險絲、記憶體帳本、`spend.jsonl`）。測試對照：`reports/go-p3-5i-test-mapping.tsv`。
+
+- `API.Complete(ctx, UseRequest, Options)`：兩層開關 → 組設定問題 → 模型歸屬（`ProviderOfModel`）→ 讀 key → 每小時名額（`MaxPerHour == 0` 不限）→ **送一次** → 記帳本；不重試。`Options` 對應 Rust 的 `complete_at_least`（`MinTimeoutMS`）、`complete_with_effort`、`complete_with_model`。
+- 失敗也記用量：`anthropic.Client.OneShotWithUsage` 在非 2xx（含 429）時讀錯誤 body 的 `usage`，帳本的 token 累計照 Rust 把它算進去；`200` 但沒有文字或 `refusal` 用回覆自己的 `usage`。
+- `API.Recorded`（Rust `complete_recorded`）：呼叫端自己管預算，只送一次並記帳本；`classify` 回空字串才算成功、才落花費檔。
+- 花費檔 `{data_dir}/claude-api/spend.jsonl`：走 `ports.LocalFS`（目錄 0700、檔 0600、鍵排序同 serde_json），超過 512 KiB 在寫入時裁成最近 90 天；`ReadSpendSince` 只算 anthropic 的行（舊行沒有 `provider` 視為 anthropic）。
+- 帳本 `Ledger`：最近 200 筆＋行程期間累計（總計、每用途、每供應商）；`SnapshotFor` 的 JSON 形狀同 Rust。
+
+### 缺的地基與刻意不做
+
+- 設定解析：Go 的 `config` 只有 `[claude_api]` 四個欄位。`claude_use_state`／`groups`／`uses`／`[changelog_translate]`／`[openai_api]` 由 `claudeapi.Settings` 介面給（回一份已解析的 `Plan`），正式實作待設定地基單；沒有接線前不會送出任何請求。
+- OpenAI 文字 client（Rust `openai_text::OpenAiTextClient`）未移植：`API.OpenAI` 為 nil 時回 `openai_not_configured`，不會改走 Claude。
+- 設定端點（`/api/claude-api/settings`、`/ledger`、`/balance`、`/cap`）、餘額（`claude_api_balance`）、上限（`claude_api_cap`）不在本單。
+- 已知差異：Go 的一次性 client 只連官方主機（`officialURL`），Rust 用設定的 `endpoint`；`200` 但 body 不是 JSON 時 Rust 記 `empty text`、Go 記 `response body is not a messages reply`，兩者帳本分類同為 `bad_response`。
+
+### 訊息翻譯流程（P3-5i 段三，`internal/msgtranslate`、`internal/lifecycle/judge/translate.go`）
+
+對應 `daemon/src/message_translate.rs` 的寫入側（`translate*`、`post_translate`、問卷 `translate_questions`、`post_translate_report`）。紀錄列表側（`entry.go`、`checks.go`）是先前的單。
+
+- `Service.Translate／TranslateWith／TranslateRedo`：快取命中 → 簡體本地轉換 → 負面標記 → 同一快取鍵 single-flight → 上游。上游最多兩次嘗試：本地檢查或 Jev 低於門檻就重試；`untranslated`／`partially_untranslated`／`japanese_output`／`markdown_structure` 且有 `retry_model` 時升級模型（effort 照設定），否則同模型 effort 往上一階；升級模型那一家不可用（`openai_not_configured`）退回 `claude-sonnet-5-5`。
+- 快取檔 `{data_dir}/message-translate/{sha256}.json`（0600，走 `ports.LocalFS`）：欄位順序與省略規則同 Rust serde（`CacheEntry` 的 `omitempty`），`save` 沒帶 retros 時保留舊檔的 retros。重翻 60 秒內沿用剛寫好的譯文；重翻沒過不覆蓋舊譯文。
+- 錯誤本體同 Rust `LcError`：品質沒過 422 `translate_rejected`（`reason`、`translation`、`detail`）；沒開或沒 key 409 `claude_api_not_configured`；OpenAI 沒開 409 `openai_not_configured`；其餘 502 `translate_failed: …`。
+- Jev 忠實度檢查：`judge.Service.EvaluateTranslateFidelity`（Rust `check_jev`），verdict `translate_fidelity`、遮罩後各截 6000 字、fail-open。
+- 問卷：一份一次呼叫、結構化輸出、id 與題數逐一核對，快取 `pq-{sha256}.json`。
+- 回報：10 分鐘內同一則只送一次，送給專案的 manager bot。
+
+缺的地基：`ZHConverter`（OpenCC `zh_convert` 未移植，nil＝不走本地轉換）、`Service.Use`／`MinProb`（設定解析）、`Service.Inbox`（接 `supervisor/store` 的 inbox 寫入）、HTTP 路由與 principal 判斷（`Post*` 以 `user bool` 收）。
+
+### changelog 影響分析的 API 摘要（P3-5i 段四，`internal/services/ai/review`）
+
+對應 `daemon/src/claude_review_api.rs` 全部，以及 `claude_review.rs` 的純函式（`task_text`、`changelog_body`）。
+
+- `Service.Start`：同一把鎖內判斷「這一版有沒有人在跑」並占位（`pending`），背景最多三次 API 呼叫，驗證錯誤回饋進下一次 prompt；成功或 failed 都落帳，不退給 bot。自動請求不重試失敗，手動可以。
+- 帳本 `{data_dir}/changelog-review/<kind>-<版>.json` 與 `fp-<sha256>.json`（0600、pretty JSON、欄位順序同 serde）；`pending` 超過 900 秒視為失敗；沒有指紋的舊摘要照讀。
+- `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
+- herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
+
+缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同（測試以手寫的 JSON 字串比對雜湊）。
+
+### 語音轉錄（P3-5i 段五，`internal/services/ai/voice`）
+
+對應 `daemon/src/voice_transcription.rs` 與 `voice_audio.rs` 的容器結構檢查。
+
+- `Service.Transcribe`：只收 user；上傳名額一次一件、同時只有一件轉錄；指紋＝`sha256(bot_id ‖ 0 ‖ 音訊)`。同一 `request_id` 重送回放 120 秒內的結果（含上游明確錯誤，不重打）；指紋不同回 `request_id_conflict`；結果過期後依 `voice_transcription_requests` 回 `transcription_expired`（已完成）或 `transcription_unconfirmed`。呼叫端斷線不影響背景轉錄。
+- 上游只經 `ports.APIHTTPPort`（shadow 下不會真的打出去）：multipart 欄位順序 `model`、`prompt`、`languages[]`×2、`file`、`keywords[]`；45 秒逾時回 `transcription_timeout`，其他傳輸錯誤回 `transcription_unconfirmed`；回覆上限 64 KiB。
+- `Container`：Ogg 分頁（序號、旗標、CRC）、MP4 box、WebM EBML（未知長度的 segment／cluster 補回實際長度）與 `OpusSamples`。SQL 三句與常數由測試對 Rust 原始碼逐字守門。
+
+缺的地基：Rust 用 symphonia 解封裝並解碼 AAC 來驗軌數、codec 與 60 秒上限，Go 沒有對應函式庫（要新依賴或自寫解封裝，需另行決定）。`Service.Validate` 是注入點；沒接時 `Unverified` 一律回 `audio_duration_unverified`，不放行未驗時長的音訊。另外待接線：HTTP 路由與 principal、`[openai_api].voice_input` 設定讀取、30 秒上傳逾時（路由層的讀取期限）。過期結果改為下次查詢時清掉，不另起計時工作。
