@@ -7,8 +7,8 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
