@@ -114,6 +114,7 @@
         let missing = env.repo.join("libs/missing");
         std::fs::create_dir_all(&checked_out).unwrap();
         std::fs::create_dir_all(&missing).unwrap();
+        tt::git::run(&env.repo, &["remote", "add", "origin", "git@github.com:owner/parent.git"]);
         tt::git::run(&checked_out, &["init", "-q"]);
         tt::git::run(&checked_out, &["remote", "add", "origin", "git@github.com:owner/lib.git"]);
         std::fs::write(
