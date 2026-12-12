@@ -2,6 +2,8 @@ package aiapi
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
@@ -38,7 +40,9 @@ func KickDetected(_ context.Context, event map[string]any) {
 		from = &oldest
 	}
 	rt.Changelog.Spawn(func(ctx context.Context) {
-		_, _ = rt.review(ctx, reviewBody{Auto: true, Kind: &kind, From: from, To: &to})
+		if _, err := rt.review(ctx, reviewBody{Auto: true, Kind: &kind, From: from, To: &to}); errors.Is(err, errOnlyRustKnows) {
+			slog.Info("automatic update review left to Rust", "kind", kind, "version", to, "gap", rt.Review.Triage.Service.AnalysisGap())
+		}
 	})
 	rt.Changelog.Spawn(func(ctx context.Context) { rt.Changelog.AutoKick(ctx, kind, text(from), to) })
 }
