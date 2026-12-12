@@ -60,7 +60,7 @@ func TestWhatOnlyRustCouldAnswerIsRefusedWithItsMethodAndRoute(t *testing.T) {
 		{http.MethodPost, "/api/release-triage/auto", shadowNoUpstream, "/api/release-triage/auto"},
 		{http.MethodPost, "/api/release-triage/publish", shadowNoUpstream, "/api/release-triage/publish"},
 		{http.MethodPost, "/api/fs/dirs", shadowRefused, "/api/fs/dirs"},
-		{http.MethodGet, "/elsewhere", shadowNoUpstream, nil},
+		{http.MethodGet, "/build-slots/x", shadowNoUpstream, nil},
 	} {
 		code, got := daemonCall(t, h, c.method, c.path, ui, map[string]any{})
 		want := map[string]any{"error": "unavailable", "reason": c.reason, "method": c.method, "route": c.route, "registered": c.route != nil}
@@ -287,7 +287,7 @@ func TestPathsOutsideTheAPIAreAnsweredWithoutAnUpstream(t *testing.T) {
 		{http.MethodGet, "/api/nothing/here", http.StatusNotFound, "not_found"},
 		{http.MethodPost, "/x/../api/bots", http.StatusNotFound, "not_found"},
 		{http.MethodPost, "/elsewhere", http.StatusMethodNotAllowed, nil},
-		{http.MethodGet, "/elsewhere", http.StatusServiceUnavailable, "unavailable"},
+		{http.MethodGet, "/build-slots/x", http.StatusServiceUnavailable, "unavailable"},
 	} {
 		if code, got := daemonCall(t, h, c.method, c.path, ui, nil); code != c.status || got["error"] != c.what {
 			t.Errorf("%s %s = %d %v, want %d %v", c.method, c.path, code, got, c.status, c.what)
