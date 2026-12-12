@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
@@ -43,13 +44,17 @@ func (c *Client) AgentGet(target string) (*AgentInfo, error) {
 }
 
 func (c *Client) AgentStart(name, kind, paneID string, args []string, timeoutMS uint64) (AgentInfo, error) {
+	return c.AgentStartContext(context.Background(), name, kind, paneID, args, timeoutMS)
+}
+
+func (c *Client) AgentStartContext(ctx context.Context, name, kind, paneID string, args []string, timeoutMS uint64) (AgentInfo, error) {
 	folded := make([]string, len(args))
 	for i, a := range args {
 		folded[i] = FoldNewlines(a)
 	}
 	params := map[string]any{"name": name, "kind": kind, "pane_id": paneID, "args": FitCommandLine(folded), "timeout_ms": timeoutMS}
 	var a AgentInfo
-	if err := c.callAs("agent.start", params, "agent", &a); err != nil {
+	if err := c.callAsContext(ctx, "agent.start", params, "agent", &a); err != nil {
 		return AgentInfo{}, err
 	}
 	return a, nil
