@@ -62,15 +62,22 @@ func TestALocalGitTimeoutTermsTheGroupBeforeKillingIt(t *testing.T) {
 	w := newGitRepo(t)
 	put(t, filepath.Join(w.dir, "a.txt"), "two\n", 0o600)
 	marker := filepath.Join(w.base, "termed")
-	hook := "#!/bin/sh\ntrap 'echo termed > " + marker + "; exit 143' TERM\nsleep 30\n"
+	g, block := newGate(t, w)
+	hook := "#!/bin/sh\ntrap 'echo termed > " + marker + "; exit 143' TERM\n" + block
 	put(t, filepath.Join(w.dir, ".git", "hooks", "pre-commit"), hook, 0o700)
 	w.exec.before = func(args string) (ports.ExecResult, error, bool) {
 		if strings.Contains(args, "'commit'") {
-			w.exec.budget = 300 * time.Millisecond
+			w.exec.budget = 2 * time.Second
 		}
 		return ports.ExecResult{}, nil, false
 	}
-	_, err := w.svc.Commit(context.Background(), "p1", "slow hook")
+	done := make(chan error, 1)
+	go func() {
+		_, err := w.svc.Commit(context.Background(), "p1", "slow hook")
+		done <- err
+	}()
+	g.wait(t, done)
+	err := result(t, done)
 	wantUpstream(t, err, "git command timed out")
 	if _, statErr := os.Stat(marker); statErr != nil {
 		t.Fatalf("the hook never saw SIGTERM (only SIGKILL leaves no trap run): %v", statErr)
