@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 )
 
@@ -178,7 +179,10 @@ func (w *Watched) startReopen() {
 	}
 	w.reopening = true
 	w.work.Add(1)
-	go w.reopen()
+	go func() {
+		defer gosafe.Recover("db.Watched.startReopen")
+		w.reopen()
+	}()
 }
 
 func (w *Watched) reopen() {

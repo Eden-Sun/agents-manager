@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -85,7 +86,10 @@ func (s *Service) ForStart(ctx context.Context, bot db.Bot, host, cwd string) []
 	ctx, cancel := context.WithTimeout(ctx, remoteBudget)
 	defer cancel()
 	done := make(chan []string, 1)
-	go func() { done <- s.onHost(ctx, bot, host, cwd) }()
+	go func() {
+		defer gosafe.Recover("trust.Service.ForStart")
+		done <- s.onHost(ctx, bot, host, cwd)
+	}()
 	select {
 	case errs := <-done:
 		return errs

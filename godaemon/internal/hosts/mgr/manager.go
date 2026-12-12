@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -162,6 +163,7 @@ func (m *Manager) launchLocked(r *run) {
 	}
 	m.wg.Add(1)
 	go func() {
+		defer gosafe.Recover("mgr.Manager.launchLocked")
 		defer m.wg.Done()
 		m.supervise(r.ctx, r)
 	}()
@@ -176,6 +178,7 @@ func (m *Manager) goTracked(fn func()) {
 	m.wg.Add(1)
 	m.mu.Unlock()
 	go func() {
+		defer gosafe.Recover("mgr.Manager.goTracked")
 		defer m.wg.Done()
 		fn()
 	}()

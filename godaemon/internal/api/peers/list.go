@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
@@ -177,6 +178,7 @@ func (d *Deps) agentGet(ctx context.Context, fence ports.HostFence, session, pan
 	defer cancel()
 	got := make(chan *ports.HerdrAgentInfo, 1)
 	go func() {
+		defer gosafe.Recover("peers.Deps.agentGet")
 		agent, err := d.Agents.AgentGet(ctx, fence, session, pane)
 		if err != nil {
 			agent = nil

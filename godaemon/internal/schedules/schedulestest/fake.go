@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	lcq "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -85,6 +86,7 @@ func (r *Recorder) Go(ctx context.Context, name string, fn func(context.Context)
 	r.note("spawn %s", name)
 	r.Wait.Add(1)
 	go func() {
+		defer gosafe.Recover("schedulestest.Recorder.Go")
 		defer r.Wait.Done()
 		fn(ctx)
 	}()

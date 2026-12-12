@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const relayRetryAfter = 30 * time.Second
@@ -142,7 +144,10 @@ func (r *Relay) spawn() (*relayProc, error) {
 		return nil, fmt.Errorf("spawn herdr relay: %w", err)
 	}
 	p := &relayProc{cmd: cmd, stdin: stdin, lines: make(chan relayLine), done: make(chan struct{})}
-	go readRelayLines(bufio.NewReader(stdout), p)
+	go func() {
+		defer gosafe.Recover("herdr.Relay.spawn")
+		readRelayLines(bufio.NewReader(stdout), p)
+	}()
 	return p, nil
 }
 

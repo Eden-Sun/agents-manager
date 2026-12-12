@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const (
@@ -87,6 +88,7 @@ func countsOf(t remotecargo.BuildTarget, dataDir string, probe Probe) *counts {
 	}
 	done := make(chan *counts, 1)
 	go func() {
+		defer gosafe.Recover("buildcounts.countsOf")
 		a, w, err := probe(t, dataDir)
 		if err != nil {
 			done <- nil
@@ -206,6 +208,7 @@ func (s *Snapshotter) Enrich(v map[string]any) {
 	for i, t := range targets {
 		wg.Add(1)
 		go func() {
+			defer gosafe.Recover("buildcounts.Snapshotter.Enrich")
 			defer wg.Done()
 			results[i] = countsOf(t, s.DataDir, s.Probe)
 		}()

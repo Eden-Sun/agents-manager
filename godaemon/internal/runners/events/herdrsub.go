@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 )
@@ -220,6 +221,7 @@ func (r *Registry) StartGlobal(parent context.Context, host, session string, run
 		<-old.done
 	}
 	go func() {
+		defer gosafe.Recover("events.Registry.StartGlobal")
 		defer r.finish(t)
 		run(ctx)
 	}()

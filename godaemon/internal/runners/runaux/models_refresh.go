@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -234,7 +235,10 @@ func (l *Ledger) run(ctx context.Context, key string, fetch func(context.Context
 	fctx, cancel := context.WithTimeout(ctx, l.fetchTimeout)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- fetch(fctx) }()
+	go func() {
+		defer gosafe.Recover("runaux.Ledger.run")
+		done <- fetch(fctx)
+	}()
 	var err error
 	select {
 	case err = <-done:

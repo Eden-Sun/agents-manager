@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -202,7 +203,10 @@ func (e *FastEdges) attempt(ctx context.Context, store *db.CoreStore, run string
 		}
 	}
 	if out.startSweeper {
-		go e.runSweeper(context.WithoutCancel(ctx), store)
+		go func() {
+			defer gosafe.Recover("live.FastEdges.attempt")
+			e.runSweeper(context.WithoutCancel(ctx), store)
+		}()
 	}
 	if !out.follow {
 		return nil

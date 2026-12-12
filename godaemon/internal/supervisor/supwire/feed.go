@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 )
 
@@ -22,6 +23,7 @@ func (f Feed) Subscribe() (<-chan controller.FeedItem, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
+		defer gosafe.Recover("supwire.Feed.Subscribe")
 		defer close(done)
 		defer close(out)
 		defer rx.Close()

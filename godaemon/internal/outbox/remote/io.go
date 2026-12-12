@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -153,6 +154,7 @@ func File(ctx context.Context, t *Target, requested string, inline bool) (*Downl
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("remote.File")
 		o, err := ReadOpening(br)
 		done <- result{o, err}
 	}()
@@ -225,7 +227,10 @@ type exactBody struct {
 func newExactBody(head []byte, r io.Reader, closer io.Closer, length uint64, idle time.Duration, release func()) *exactBody {
 	remaining := length - min(length, uint64(len(head)))
 	b := &exactBody{head: head, remaining: remaining, idle: idle, chunks: make(chan chunk), closer: closer, release: release, stop: make(chan struct{})}
-	go b.pump(r, remaining)
+	go func() {
+		defer gosafe.Recover("remote.newExactBody")
+		b.pump(r, remaining)
+	}()
 	return b
 }
 

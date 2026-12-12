@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type queueFullError struct {
@@ -47,6 +49,7 @@ func startLease(s starter, c command, token string, stop stopFunc, stderr io.Wri
 	var mu sync.Mutex
 	relayDone := make(chan struct{})
 	go func() {
+		defer gosafe.Recover("remotecargo.startLease")
 		defer close(relayDone)
 		sc := bufio.NewScanner(proc.Stderr())
 		for sc.Scan() {
@@ -67,6 +70,7 @@ func startLease(s starter, c command, token string, stop stopFunc, stderr io.Wri
 	}
 	got := make(chan handshakeResult, 1)
 	go func() {
+		defer gosafe.Recover("remotecargo.startLease")
 		hs, obs, err := readHandshake(reader)
 		got <- handshakeResult{hs, obs, err}
 	}()
