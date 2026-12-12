@@ -147,7 +147,7 @@ func (s *scriptedLLM) count() int {
 
 func noulReply(question string, p float64) func(map[string]any) ([]byte, error) {
 	return func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","answers":{"` + question + `":{"type":"noul","noul":` + ftoa(p) + `}},"usage":{"input_tokens":400}}`), nil
+		return []byte(`{"model":"jev-1.14.0","answers":{"` + question + `":{"type":"noul","noul":` + ftoa(p) + `}},"usage":{"input_tokens":400}}`), nil
 	}
 }
 
@@ -181,5 +181,5 @@ func (f *fakeDeps) ReadPane(_ context.Context, run db.Run, _, _ string) (string,
 }
 
 func cfgFor(enabled bool, projects ...string) Config {
-	return Config{Enabled: enabled, Projects: projects, MaxPerHour: 100, Model: "jev-1.13.0"}
+	return Config{Enabled: enabled, Projects: projects, MaxPerHour: 100, Model: "jev-1.14.0"}
 }
