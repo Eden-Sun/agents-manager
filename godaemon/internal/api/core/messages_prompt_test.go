@@ -145,15 +145,12 @@ func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
 	}
 }
 
-func TestBotRelayAndQuotedPromptsStayWithRust(t *testing.T) {
+func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
 	e := newEnv(t)
 	for _, c := range []struct {
 		body    string
 		headers []string
 	}{
-		{`{"text":"x"}`, asPlain},
-		{`{"text":"x","relay_from":"plain"}`, asUser},
-		{`{"text":"x","reply_quote":{"message_id":"m","quote":"q"}}`, asPlain},
 		{`{"text":"x","reply_quote":{"message_id":"m"}}`, asUser},
 		{`{"text":"x","attachments":[1]}`, asUser},
 		{`{"text":"x","attachments":null}`, asUser},
@@ -165,15 +162,4 @@ func TestBotRelayAndQuotedPromptsStayWithRust(t *testing.T) {
 		}
 	}
 	e.calls(t, "")
-}
-
-func TestTheBotKindReadMatchesTheSchema(t *testing.T) {
-	e := newEnv(t)
-	kind, role, err := botKindRole(context.Background(), e.store, "adv")
-	if err != nil || kind == nil || *kind != "claude-api" || role == nil || *role != "advisor" {
-		t.Fatalf("kind=%v role=%v err=%v", kind, role, err)
-	}
-	if kind, _, err := botKindRole(context.Background(), e.store, "no-such"); err != nil || kind != nil {
-		t.Fatalf("missing bot: %v %v", kind, err)
-	}
 }

@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expectreq"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relaypolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -90,6 +92,46 @@ type fakes struct {
 	reconcile func()
 	followups map[string]map[string]any
 	followed  []string
+	start     func(bot string) error
+	intercept map[string]any
+	idle      bool
+	claim     *string
+	capHit    bool
+	apiStart  *string
+	apiOut    ports.PromptOut
+	apiErr    error
+}
+
+func (f *fakes) Intercept(_ context.Context, in responder.Incoming) (map[string]any, error) {
+	f.calls = append(f.calls, "intercept:"+in.TargetBotID+":"+in.FromBotID)
+	return f.intercept, nil
+}
+func (f *fakes) MemberIdle(context.Context, string) bool { return f.idle }
+func (f *fakes) ClaimTarget(_ context.Context, _, bot, _ string) (*string, error) {
+	f.calls = append(f.calls, "claim:"+bot)
+	if f.claim == nil {
+		return &bot, nil
+	}
+	return f.claim, nil
+}
+func (f *fakes) TotalCapReached(context.Context, string) (bool, string, string, error) {
+	return f.capHit, "1", "1.5", nil
+}
+func (f *fakes) NativeStart(_ context.Context, bot string) (*string, error) {
+	f.calls = append(f.calls, "api-start:"+bot)
+	return f.apiStart, nil
+}
+func (f *fakes) APINativePromptTTL(_ context.Context, bot ports.BotID, text, crid string, ttl int64, attachments []string, _ *string) (ports.PromptOut, error) {
+	f.calls = append(f.calls, fmt.Sprintf("api-prompt:%s:%s:%s:%d:%v", bot, text, crid, ttl, attachments))
+	return f.apiOut, f.apiErr
+}
+
+func (f *fakes) StartBot(_ context.Context, bot ports.BotID) (ports.RunID, error) {
+	f.calls = append(f.calls, "start:"+bot)
+	if f.start == nil {
+		return "", nil
+	}
+	return "", f.start(bot)
 }
 
 func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
@@ -285,7 +327,8 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	store := openShadow(t)
 	f := &fakes{stopped: true}
 	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
-		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f}); err != nil {
+		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
+		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
@@ -299,6 +342,16 @@ var (
 )
 
 func (e *env) do(method, path, body string, headers []string) *httptest.ResponseRecorder {
+	return e.serve(e.req(method, path, body, headers))
+}
+
+func (e *env) serve(r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func (e *env) req(method, path, body string, headers []string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "127.0.0.1"
 	if body != "" {
@@ -307,9 +360,7 @@ func (e *env) do(method, path, body string, headers []string) *httptest.Response
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
-	w := httptest.NewRecorder()
-	e.h.ServeHTTP(w, r)
-	return w
+	return r
 }
 
 func want(t *testing.T, w *httptest.ResponseRecorder, status int, body string) {

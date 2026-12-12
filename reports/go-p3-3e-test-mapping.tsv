@@ -1,5 +1,5 @@
 rust_file	rust_test	go_test	status	note
-crates/am-supervisor/src/relay_auth.rs	（authenticate 規則表）	relay_test.go:*	done	決策層；HTTP 接線未做
+crates/am-supervisor/src/relay_auth.rs	（authenticate 規則表）	internal/relayauth/relayauth_test.go:*	done	#2542 併進 relayauth（responder 那份無正式呼叫端已刪，案例併過去：BotIDHeader 前後空白、查詢失敗 upstream）；HTTP 接線見 api/core/messages_prompt_bot.go
 daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa	TestAnotherBotsTokenCannotSpeakAsAlfa	done	決策層，不含 DB 寫入斷言
 daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http	TestNobodyCanClaimToBeTheDaemonOverHTTP	done	
 daemon/src/api/relay_from_auth_tests.rs	a_bot_with_its_own_token_is_a_verified_relay	TestABotWithItsOwnTokenIsAVerifiedRelay	done	

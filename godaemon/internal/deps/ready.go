@@ -48,6 +48,7 @@ func rustReady(upstream http.Handler, w http.ResponseWriter, r *http.Request) bo
 	if got.status == http.StatusOK {
 		return true
 	}
+	w.Header().Del(ServedByHeader)
 	for _, name := range []string{"Content-Type", "Retry-After"} {
 		if v := got.header.Get(name); v != "" {
 			w.Header().Set(name, v)

@@ -27,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitykind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shellidentity"
@@ -57,6 +58,7 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	agy       *rq.AgyDeps
 	muse      *rq.MuseDeps
+	promoter  *promote.Service
 
 	identityKinds *identitykind.Service
 	shims         *shimrefresh.Service
@@ -87,6 +89,7 @@ func wireHostServices(c *core) error {
 	if err := wireHostShims(c); err != nil {
 		return err
 	}
+	c.hosts.conns.peers.AfterTighten = func(_ context.Context, host string) { c.lcRun.guards.Spawn(c.lifetime(), host) }
 	w := &c.hostSvc
 	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.deny, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
 	if err != nil {
@@ -106,6 +109,7 @@ func wireHostServices(c *core) error {
 	rt.Login = w.assist
 	rt.ShellIDs = w.shellIDs
 	rt.Due = cclass.BulkDue{Bulk: w.bulk}
+	wireHostPromote(c, rt)
 	cclass.Configure(*rt)
 	c.api.state.Hosts = c.hostsList
 	c.api.state.RestartBatch = w.bulk.RunningBatch
