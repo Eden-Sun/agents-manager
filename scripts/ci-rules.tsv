@@ -96,6 +96,10 @@ daemon/src/child_retire.rs|daemon,go|@rust|@default
 daemon/src/runners/pane_identity.rs|daemon,go|@rust|@default
 daemon/src/drafts.rs|daemon,go|@rust|@default
 daemon/src/shell.rs|daemon,go|@rust|@default
+daemon/src/runners/login_assist.rs|daemon,go|@rust|@default
+crates/am-base/src/login_assist.rs|daemon,go|@rust|@default
+crates/am-base/src/muse_identity.rs|daemon,go|@rust|@default
+crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/reconcile.rs|daemon,go|@rust|@default

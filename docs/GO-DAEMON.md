@@ -2451,7 +2451,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
 - 段四：`GET /api/hosts/{name}/shells/{pane_id}/stream`（#2544，對照 `daemon/src/shell_stream.rs`）。路由在 `cclass`（`deps.SelfAuthenticated`，不經 `/api` 驗證層），`Runtime.Stream` 未接時轉 Rust；握手在 `ws.Handler.ServeShellStream`，與 `/ws` 共用連線上限、UI token、Origin、`Revoked` 與 64 KiB 入站上限。拒絕順序同 axum 擷取：路徑參數非 UTF-8（400 `Invalid URL: Invalid UTF-8 in \`name\``）→ 升級標頭 → `bad origin` → `mixed credentials` → `bad token` → 名額 503；`source`／`format` 錯在升級後送 `{"code":"bad_format"|"bad_source","type":"error"}` 就關。
   - `internal/shellstream`：`Hub` 一個 `(host, pane, cols, rows)` 一條讀取迴圈；observe（`herdr.StartObserve`）優先，起不來或一幀都沒給就該 host 冷卻 60 秒改快照輪詢（50ms→1s 自適應，畫面沒變只讀不查身分，每秒確認一次）；回放從最近完整幀起算、超過 1024 幀或 256 KiB 重開 observe；每個觀看者緩衝 16 幀，落後時重送整段回放。wire 鍵序同 serde_json（排序），錯誤碼只給 `not_found`／`upstream`／`bad_request`／`error`。
-  - 依賴：`shellstream.Source`（`ObserveCmd`／`ReadQuick`／`GeometryChecked`，對照 `shell::observe_client`／`read_quick`／`geometry_checked`）尚無正式實作；送字／送鍵成功後經 `Runtime.ShellWake`（接 `Hub.Wake`）叫醒迴圈。與 Rust 的差異：冷卻與登記表掛在 `Hub` 實例上（Rust 是以 `App` 位址為鍵的行程全域）；關機（`Hub` 的 `Background` 結束）時收掉登記、觀看端直接斷線，不送錯誤幀。
+  - 依賴：`shellstream.Source`（`ObserveCmd`／`ReadQuick`／`GeometryChecked`，對照 `shell::observe_client`／`read_quick`／`geometry_checked`）由 `hostshell.StreamSource` 實作；送字／送鍵成功後經 `hostshell.Effects.BindStream`（接 `Hub.Wake`）叫醒迴圈。與 Rust 的差異：冷卻與登記表掛在 `Hub` 實例上（Rust 是以 `App` 位址為鍵的行程全域）；關機（`Hub` 的 `Background` 結束）時收掉登記、觀看端直接斷線，不送錯誤幀。
 ## 分享入口 portal 與 SSE（P3-5e，`internal/share/portal`）
 
 移植 `crates/am-share/src/share/portal.rs` 的分享入口：`GET /s/{token}`、`/api/info`、`/api/messages`（GET 歷史、POST 送訊息）、`/api/events`（SSE）與全站 fallback 404。`Portal.Handler()` 回傳整包 `http.Handler`，外層一律套 security headers。
@@ -2672,3 +2672,23 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `POST /build-slots/{acquire,renew,release}`（非 `/api`，P2 群組 `build`，`SelfAuthenticated`）：照 Rust `runners::build_scheduler` 的 `post_*` 與 `am_base::build_scheduler`。本體在 `internal/runners/buildlease`（`Lease.Acquire`／`Renew`／`ReleaseAs`，FIFO 號碼牌、每顆 bot 32 列上限、20 秒存活門檻、60 秒收 waiting、acquire 就地收過期 held），每次都在 `buildcounts.SlotLock` 底下（三個動作從頭到尾持鎖，handler 一律用這把共用實例）。acquire 的兩次回收照 Rust 各自先提交（第二次失敗時第一次已提交的刪除不還原），之後的查詢與唯一一筆寫入（發租或排隊）在同一個寫交易；發租失敗時回收照樣生效。DB 錯誤的 502 `message` 照 sqlx Display 寫成 `error returned from database: (code: <擴充碼>) <errmsg>`；回應用 `serdejson`（U+2028／U+2029 不轉義，同 serde_json）；`buildslots.Sweeper`（#2552）接線時也要拿同一把鎖。身份驗證照 Rust `authenticate`（bot hook token＋body `bot_id`、或 UI token，不可混用；受限分享 bot 403；查 DB 失敗 502）。回應與錯誤 body 逐位元組照 Rust（鍵排序同 `json!`）；acquire 的 `local_slot_dir` 照 Rust `Path::join`／`PathBuf::push` 依平台拼接、不正規化（Windows 認磁碟機與 UNC 前綴，分隔字元 `\`；只有磁碟代號的基底如 `D:` 不加分隔符，得 `D:.slots`；verbatim `\\?\` 的 `.`／`..` 正規化未移植），放進 JSON 前照 `Path::display().to_string()` 有損轉成 UTF-8（每段無效位元組一個 U+FFFD，`internal/utf8lossy`）。
 - 表單只在 Go 確定與 `serde_urlencoded` 同解時才接手：`Content-Type` 開頭不是 `application/x-www-form-urlencoded`、超過 2 MiB、`url.ParseQuery` 失敗（含 `;`、壞的 `%`）、解碼後不是 UTF-8、必填欄位缺、已知欄位重複，一律轉 Rust（axum 的 415／422／413 由 Rust 回）。
 - 影子守門：store 直接包 deps 登記的 handle（`db.NewCoreStore(deps.Current().DB)`），影子模式（`shadow.Env`／`P2HTTPDriver`）登記的是 `OpenShadowRW` 寫池，Go 自己處理；正式模式的 deps.DB 是唯讀 `db.Open`，`NewCoreStore` 拒絕而轉 Rust，零 live DB 寫入；租約路徑不呼叫遠端數名額探測、不建 `.slots` 目錄、不碰 herdr。測試對照：`reports/go-p3-2544-lease-test-mapping.tsv`。
+
+## C 類路由的本體（P3-5k2，#2515）
+
+`api/cclass` 的介面由下列套件實作；`cmd/agents-managerd-go` 尚未接線，接線前 `cclass` 群維持轉 Rust。
+
+- `internal/runners/hostshell`（`daemon/src/shell.rs`）：host shell 的開／列／讀／送字／送鍵／關。`cclass.ShellService{*hostshell.Service}` 是 `HostShells` 的實作。
+  - 記憶體白名單（`Service` 內，重啟即空）＋`panes` 表兩份白名單；打字前一律即時複查（`LiveVerdict`），只快取 `ReadOnly` 3 秒，`Typeable` 不快取；讀不到就 409 `pane_state_unknown`。
+  - 每台主機一把開啟鎖，名額（8）檢查與登記在鎖內；等鎖時呼叫端取消即放棄。
+  - 驗證與後續輸入釘在同一個 herdr session（session 換了回 404）；pane id 被重用（workspace／tab 不同）視為不在。
+  - 依賴：`Hosts.ClientFor`（主機不存在回 `LcNotFound("host")`、沒 session／沒連線回 `LcUpstream`，訊息由接線的實作照 Rust `client_for` 給）、`Hosts.Home`、`TrackedPanes`（`*reconcile.Panes`）、`SpawnHints`（`spawnhints.Store`）、`SideEffects`（清 shell 草稿、忘掉登入輔助、喚醒 shell stream）。
+  - 接線條件：`Deps.Live` 與 `reconcile.Side.Live` 要是同一個 `panelive.Cache`（不給就自建，兩邊會各記各的）；正式環境只建一個 `Service`（白名單在裡面）。
+  - 接線用的轉接：`hostshell.HostAccess`（`herdrport.Hosts`＋`hostauth.Manager` → `Hosts`）、`hostshell.Effects`（→ `SideEffects`；`Drafts` 給 `reconcile.Side`，`BindLogin(Assist.Forget)`、`BindStream(Hub.Wake)` 事後補，解掉 Service↔Assist、Service↔Hub 的相依環，沒綁就不做事）。
+  - 推送串流的來源：`hostshell.NewStreamSource(Service, herdrport.Routes)` 實作 `shellstream.Source`，對照 `observe_client`／`read_quick`／`geometry_checked`：三者都先過白名單、釘住 session；只有 `GeometryChecked` 再問 herdr 是不是同一顆 pane。喚醒在 `SendText`／`SendKeys` 成功後由 `Effects` 發出（同 Rust），所以 `cclass.Runtime.ShellWake` 留空，兩個都接會多叫醒一次。
+  - 地基小改：`reconcile` 匯出 `FactsFrom`、`(*Panes).CloseAndConfirm`。
+- `internal/runners/loginassist`（`crates/am-base/src/login_assist.rs`＋`daemon/src/runners/login_assist.rs`）：登入 pane 的帳、畫面解析、送 code。`*loginassist.Assist` 的 `Status`／`SubmitCode` 即 `cclass.LoginAssist`。
+  - 只認 daemon 自己開的登入 pane（`Reserve`→`Register`；`Reservation.Release` 對應 Rust 的 drop）；`(host, identity)` 同時只有一個登入流程；帳上 20 分鐘過期；shell 不在或 `created_at` 對不上就 404 並忘掉。
+  - 送 code：先驗字元、再讀畫面、查前景程序、佔位（`code_sent`）、打字、複查同一顆 CLI 還在才按 Enter，不在就 `ctrl+u` 並回 409 `not_awaiting_code`；之後每 500 毫秒讀一次、最多 8 秒。網址與 code 不進 log。
+  - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
+  - 前景程序比對逐一看 `argv` 與 `argv0` 的檔名，pid 沒給的也算一顆（同 Rust `Option<i64>` 比對）。裝置碼流程（`IsDeviceFlow`）是 codex 與 muse；muse 的畫面由 `ParseMuseScreen` 解析（#2561）。
+  - `loginassist.HostAccess` 把 `hostauth.Manager` 與 `herdrport.Hosts` 接成 `Hosts`。
