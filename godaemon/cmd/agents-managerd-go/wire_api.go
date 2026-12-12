@@ -35,7 +35,7 @@ func wireAPI(c *core) error {
 	c.api.runtime = apicore.Runtime{
 		Store: c.store, Tasks: c.rt.BgTasks, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit, Config: apiConfigWriter{c},
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
-		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
+		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome, FleetOperators: c.fleetOperators},
 		Projects:  c.projects.hooks,
 		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c},
 		Creation: apiCreation{shareCreation: shareCreation{c: c}},
