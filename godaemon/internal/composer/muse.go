@@ -185,7 +185,14 @@ func MuseBlocked(screen string) MuseBlock {
 		return MuseMenu
 	}
 	inside := lines[top+1 : bottom]
-	if !(len(inside) > 0 && strings.HasPrefix(inside[0], "❯")) && slices.ContainsFunc(inside, func(l string) bool {
+	scrolledDraft := false
+	for _, l := range inside {
+		if strings.TrimSpace(l) != "" {
+			scrolledDraft = strings.HasPrefix(l, "  ")
+			break
+		}
+	}
+	if !scrolledDraft && !(len(inside) > 0 && strings.HasPrefix(inside[0], "❯")) && slices.ContainsFunc(inside, func(l string) bool {
 		return strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "⟩")
 	}) {
 		return MuseApproval
@@ -223,7 +230,22 @@ func MuseBoxState(screen string) BoxState {
 	raw := Lines(screen)
 	lines := musePlainLines(raw)
 	top, bottom, ok := museFrame(lines)
-	if !ok || top+1 >= bottom || !strings.HasPrefix(lines[top+1], "❯") {
+	if !ok {
+		return BoxUnready
+	}
+	if !strings.HasPrefix(lines[top+1], "❯") {
+		for _, l := range lines[top+1 : bottom] {
+			if strings.TrimSpace(l) == "" {
+				continue
+			}
+			if strings.HasPrefix(l, "  ") {
+				return BoxNonEmpty
+			}
+			break
+		}
+		return BoxUnready
+	}
+	if top+1 >= bottom {
 		return BoxUnready
 	}
 	cells := StyledCells(raw[top+1])

@@ -341,7 +341,7 @@ func TestSameStrTreatsNilAsItsOwnValue(t *testing.T) {
 func TestFailingATurnThatAlreadyEndedChangesNothing(t *testing.T) {
 	f, h, _ := guardFixture(t, []string{prompt})
 	f.exec("UPDATE turns SET status='completed' WHERE id='t'")
-	rec, err := f.c.failUndelivered(f.ctx, f.run(), db.Bot{ID: "b", Name: "a-ci"}, f.turn())
+	rec, err := f.c.failUndelivered(f.ctx, f.run(), db.Bot{ID: "b", Name: "a-ci"}, f.turn(), []string{prompt})
 	if err != nil || rec != stuckturns.Wait {
 		t.Fatal(rec, err)
 	}
@@ -354,7 +354,7 @@ func TestFailingATurnThatAlreadyEndedChangesNothing(t *testing.T) {
 func TestAFailWriteErrorIsReturned(t *testing.T) {
 	f, _, _ := guardFixture(t, []string{prompt})
 	failTurnUpdates(f, "status")
-	rec, err := f.c.failUndelivered(f.ctx, f.run(), db.Bot{ID: "b", Name: "a-ci"}, f.turn())
+	rec, err := f.c.failUndelivered(f.ctx, f.run(), db.Bot{ID: "b", Name: "a-ci"}, f.turn(), []string{prompt})
 	if err == nil || rec != stuckturns.Proceed {
 		t.Fatalf("fail write error = %v %v", rec, err)
 	}
