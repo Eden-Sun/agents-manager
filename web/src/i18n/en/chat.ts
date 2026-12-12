@@ -254,8 +254,6 @@ export default {
   '撤回並放回': 'Withdraw and return',
   '撤回': 'Withdraw',
   '撤回這則排隊中的通知': 'Withdraw this queued notice',
-  '現在插入': 'Insert now',
-  '立刻插隊送出這則排隊中的訊息：打斷目前這一回合，改送這一句': 'Send this queued message right away: it interrupts the current turn and sends this one instead',
   '另有 {n} 則通知排隊，會在你的訊息之後送': { one: '{n} more notice is queued and will be sent after your message', other: '{n} more notices are queued and will be sent after your message' },
   '其他 bot：': 'Another Bot: ',
   '通知：': 'Notice: ',

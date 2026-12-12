@@ -1513,7 +1513,6 @@ export class MockTransport implements Transport {
     if (action === 'abort') return this.abort(botId, q.get('expected_run_id'), q.get('expected_turn_id'))
         if (action === 'login') return this.login(botId)
         if (action === 'prompt') return this.prompt(botId, b)
-        if (action === 'send-queued-now') return this.sendQueuedNow(botId, b)
         if (action === 'suggestion' && seg[3] === 'accept') return this.acceptSuggestion(botId, b)
         if (action === 'keys') return this.keys(botId, b)
         if (action === 'text') return this.text(botId, b)
@@ -4362,65 +4361,6 @@ export class MockTransport implements Transport {
     return { text: userMessage?.content ?? '', attachments }
   }
 
-  private sendQueuedNow(botId: string, b: Rec) {
-    const bot = this.bot(botId)
-    const run = this.activeRun(botId)
-    if (!run) throw new ApiError(404, { error: 'not_found', reason: 'run not found' }, 'not found')
-    const expectRun = typeof b.expect_run_id === 'string' ? b.expect_run_id : null
-    if (expectRun && expectRun !== run.id) {
-      throw new ApiError(409, { error: 'conflict', reason: 'run mismatch', run_id: run.id }, 'conflict')
-    }
-    if (bot.kind !== 'claude') {
-      throw new ApiError(409, { error: 'conflict', reason: 'send_now_unsupported' }, 'conflict')
-    }
-    const turn = this.turns
-      .filter((t) => t.bot_id === botId && t.status === 'queued' && t.awaits_idle === 1 && t.queue_class === 'user')
-      .sort((a, z) => a.created_at.localeCompare(z.created_at))[0]
-    if (!turn) throw new ApiError(409, { error: 'conflict', reason: 'nothing_queued' }, 'conflict')
-    const msg = this.messages.find((m) => m.turn_id === turn.id && m.role === 'user')
-    if (msg) msg.sent_via = 'send_now'
-    this.updateTurn(turn, { status: 'in_flight', awaits_idle: 0 })
-    setAgentStatus(run, 'working')
-    this.emitBotStatus(botId)
-    later(() => this.finishTurn(botId, turn, 'hook'), 2500)
-    return { sent: true }
-  }
-
-  queuedLanesScene(botId: string) {
-    const bot = this.bots.find((b) => b.id === botId)
-    if (!bot) return
-    if (!this.activeRun(botId)) {
-      try {
-        this.start(botId)
-      } catch {
-        return
-      }
-    }
-    const run = this.activeRun(botId)
-    if (!run) return
-    Object.assign(bot, { kind: 'claude' })
-    setAgentStatus(run, 'working')
-    const conversation_id = this.conv(botId)
-    this.turns = this.turns.filter((t) => t.bot_id !== botId || t.status === 'completed')
-    const at = (secAgo: number) => new Date(Date.now() - secAgo * 1000).toISOString()
-    const mk = (id: string, status: MockTurn['status'], lane: string, ago: number) => {
-      this.turns.push({ id, conversation_id, run_id: run.id, bot_id: botId, origin: 'web', status, delivery: status === 'in_flight' ? 'ok' : 'pending', client_request_id: id, created_at: at(ago), completed_at: null, awaits_idle: status === 'queued' ? 1 : 0, queue_class: lane })
-      return { conversation_id, turn_id: id, bot_id: botId, incomplete: 0 }
-    }
-    const open = mk(ulid('turn'), 'in_flight', 'user', 30)
-    this.addMessage({ ...open, role: 'user', source: 'web', content: '正在跑的這一回合：把三個佇列的畫面都做出來' })
-    this.addMessage({ ...open, role: 'assistant', source: 'hook', content: '正在處理，跑完這一輪。' })
-    const userQ = mk(ulid('turn'), 'queued', 'user', 20)
-    this.addMessage({ ...userQ, role: 'user', source: 'web', content: '使用者排隊中的這句，先送這句' })
-    const other = this.bots.find((b) => b.id !== botId && b.project_id === bot.project_id) ?? this.bots.find((b) => b.id !== botId)
-    const relayQ = mk(ulid('turn'), 'queued', 'relay', 15)
-    this.addMessage({ ...relayQ, role: 'user', source: 'web', relay_from: other?.id ?? 'daemon', content: '其他 bot 派來排隊的通知' })
-    const daemonQ = mk(ulid('turn'), 'queued', 'daemon', 10)
-    this.addMessage({ ...daemonQ, role: 'user', source: 'web', relay_from: 'daemon', content: '[daemon 請求結果通知，不是新請求]\n目標的這一回合已回覆。' })
-    this.emitBotStatus(botId)
-    this.forceResync()
-  }
-
   private abandon(turnId: string) {
     const turn = this.turns.find((t) => t.id === turnId)
     if (!turn) throw new ApiError(404, { reason: 'turn not found' }, 'not found')
@@ -4866,7 +4806,6 @@ function installDevHelpers(mock: MockTransport) {
     runtime: (botIdOrName: string, patch: { runtime_model?: string | null; runtime_fast?: boolean; agent_status?: MockRun['agent_status'] }) =>
       mock.setRuntime(mock.botIdByName(botIdOrName) ?? botIdOrName, patch),
     agyWaiting: (botIdOrName: string, opts?: Parameters<MockTransport['agyWaitingScene']>[1]) => mock.agyWaitingScene(mock.botIdByName(botIdOrName) ?? botIdOrName, opts),
-    queuedLanes: (botIdOrName: string) => mock.queuedLanesScene(mock.botIdByName(botIdOrName) ?? botIdOrName),
     background: (botIdOrName: string, opts?: Parameters<MockTransport['backgroundScene']>[1]) =>
       mock.backgroundScene(mock.botIdByName(botIdOrName) ?? botIdOrName, opts),
     cacheAge: (botIdOrName: string, minutesAgo: number, compacted = false) => mock.setCacheAge(mock.botIdByName(botIdOrName) ?? botIdOrName, minutesAgo, compacted),

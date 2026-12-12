@@ -7,34 +7,32 @@ import { ApiError } from './types.ts'
 before(() => void useManualMockClock(true))
 after(() => void useManualMockClock(false))
 
-test('mock 三條佇列：queued_turn 先取使用者那條，send-queued-now 只送使用者那則且只送一次', async () => {
+test('mock 三條佇列：queued_turn 先取使用者那條，relay 排隊可撤回', async () => {
   const mock = new MockTransport()
   const internals = mock as unknown as {
-    bots: { id: string; name: string }[]
-    turns: { id: string; queue_class?: string; status: string }[]
-    messages: { turn_id: string | null; sent_via?: string | null }[]
+    bots: { id: string; name: string; project_id: string }[]
+    turns: { id: string; bot_id: string; queue_class?: string; status: string; awaits_idle?: number; created_at: string; conversation_id: string }[]
+    messages: { turn_id: string | null; relay_from?: string | null }[]
+    conv: (botId: string) => string
+    addMessage: (m: Record<string, unknown>) => { id: string }
   }
   const botId = internals.bots.find((bot) => bot.name === 'am-claude')!.id
-  mock.queuedLanesScene(botId)
-  const lanes = internals.turns.filter((t) => t.status === 'queued').map((t) => t.queue_class).sort()
-  assert.deepEqual(lanes, ['daemon', 'relay', 'user'])
+  const other = internals.bots.find((bot) => bot.id !== botId)!
+  const conv = internals.conv(botId)
+  const seed = (id: string, lane: string, agoSec: number) => {
+    internals.turns.push({ id, bot_id: botId, queue_class: lane, status: 'queued', awaits_idle: 1, created_at: new Date(Date.now() - agoSec * 1000).toISOString(), conversation_id: conv })
+  }
+  seed('lane-relay', 'relay', 30)
+  seed('lane-daemon', 'daemon', 20)
+  seed('lane-user', 'user', 10)
+  internals.addMessage({ conversation_id: conv, turn_id: 'lane-relay', bot_id: botId, role: 'user', content: 'relay 排隊那則', source: 'web', incomplete: 0, relay_from: other.id })
   const snapshot = await mock.request('GET', '/state') as { projects: { bots: { id: string; queued_turn?: { id: string; queue_class?: string } | null }[] }[] }
   const projected = snapshot.projects.flatMap((project) => project.bots).find((bot) => bot.id === botId)?.queued_turn
-  assert.equal(projected?.queue_class, 'user', 'queued_turn 先送使用者那條')
-  await assert.rejects(
-    () => mock.request('POST', `/bots/${botId}/send-queued-now`, { expect_run_id: 'wrong-run' }),
-    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'run mismatch',
-  )
-  await mock.request('POST', `/bots/${botId}/send-queued-now`, {})
-  const sentMsg = internals.messages.find((m) => m.sent_via === 'send_now')
-  assert.ok(sentMsg, '使用者那則被送出')
-  assert.equal(internals.turns.find((t) => t.id === sentMsg!.turn_id)?.status, 'in_flight')
-  assert.equal(internals.turns.filter((t) => t.status === 'queued').length, 2, '通知與 relay 還排著')
-  await assert.rejects(
-    () => mock.request('POST', `/bots/${botId}/send-queued-now`, {}),
-    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'nothing_queued',
-    '再按一次：沒有東西可送，不重送',
-  )
+  assert.equal(projected?.id, 'lane-user', 'queued_turn 先送使用者那條，不是先排的 relay')
+  assert.equal(projected?.queue_class, 'user')
+  await mock.request('POST', '/turns/lane-relay/withdraw')
+  assert.equal(internals.turns.find((t) => t.id === 'lane-relay')?.status, 'failed', 'relay 排隊可撤回')
+  assert.equal(internals.turns.find((t) => t.id === 'lane-user')?.status, 'queued', '使用者的排隊沒被動到')
 })
 
 test('mock prompt persists one awaits_idle turn, rejects a second slot, and withdraws with text and attachment IDs', async () => {

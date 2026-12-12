@@ -19,24 +19,6 @@ export function SendQueuedNowButton({ botId, inFlightTurnId, inputEmpty }: { bot
   )
 }
 
-export function QueuedInsertButton({ botId }: { botId: string }) {
-  const t = useT()
-  const [gone, setGone] = useState(false)
-  const { busy, click } = useSendQueuedNow(botId, () => setGone(true))
-  if (gone) return null
-  return (
-    <button
-      type="button"
-      className="mini-btn"
-      disabled={busy}
-      title={t('立刻插隊送出這則排隊中的訊息：打斷目前這一回合，改送這一句')}
-      onClick={() => void click()}
-    >
-      {t('現在插入')}
-    </button>
-  )
-}
-
 export function SupplementSendNow({ msg: m }: { msg: Pick<Message, 'role' | 'sent_via' | 'turn_id' | 'bot_id'> }) {
   const t = useT()
   const botId = m.bot_id ?? ''

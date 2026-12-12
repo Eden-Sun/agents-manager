@@ -1,4 +1,4 @@
-import { QueuedInsertButton, SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
+import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
 import { ReplyQuoteBlock } from './ReplyQuoteBlock'
 import { ReplyQuoteCard } from './ReplyQuoteCard'
@@ -1022,7 +1022,6 @@ function Composer({
               {t('ESC 中斷')}
             </button>
           ) : null}
-          {state.inFlightTurnId && sendNowSupported && !isApiKind(botKind) ? <QueuedInsertButton botId={botId} /> : null}
           <button
             type="button"
             className="mini-btn"

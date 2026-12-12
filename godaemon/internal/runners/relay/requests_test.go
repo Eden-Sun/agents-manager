@@ -6,11 +6,13 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
@@ -753,6 +755,92 @@ func TestWithdrawNotifiesEverySenderOfTheTurnAndRefusesCollisions(t *testing.T) 
 	}
 	if ok, _ := f.deps.WithdrawTurn(f.ctx, turn, den); ok {
 		t.Fatal("second withdraw is a no-op")
+	}
+}
+
+
+func TestUserWithdrawRelayTurnSettlesEverySharingRequestExactlyOnce(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	x, y, target := f.bot("x", "claude"), f.bot("y", "claude"), f.bot("t", "claude")
+	conv := f.conv(target)
+	r2 := f.request(y, target, "", "delivered")
+	turn := db.NewULID()
+	f.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,queue_class,awaits_idle,created_at) VALUES(?,?,'external','queued','pending',?,'relay',1,?)", turn, conv, "relay-request:"+r2, db.Now())
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,created_at) VALUES(?,?,?,'user','one','web',?,?)", db.NewULID(), conv, turn, x, db.Now())
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,created_at) VALUES(?,?,?,'user','two','web',?,?)", db.NewULID(), conv, turn, y, db.Now())
+	r1 := f.request(x, target, turn, "pending")
+	done, err := f.deps.WithdrawTurnByUser(f.ctx, turn)
+	if err != nil || !done {
+		t.Fatal(done, err)
+	}
+	if st := f.str("SELECT status FROM turns WHERE id=?", turn); *st != "failed" {
+		t.Fatal("turn =", *st)
+	}
+	for _, id := range []string{r1, r2} {
+		if st := f.str("SELECT state||'|'||error FROM relay_requests WHERE id=?", id); *st != "failed|"+msgUserWithdrawn {
+			t.Fatalf("request %s = %s", id, *st)
+		}
+	}
+	if n := f.int64("SELECT COUNT(*) FROM relay_requests WHERE client_request_id=? AND state='failed' AND error=?", WithdrawnPrefix+turn, msgUserWithdrawn); n != 2 {
+		t.Fatalf("notify records = %d, want one per sender", n)
+	}
+	if n := f.int64("SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE '%放回輸入框%'", turn); n != 0 {
+		t.Fatal("relay withdraw note must not claim the text went back to the input")
+	}
+	done, err = f.deps.WithdrawTurnByUser(f.ctx, turn)
+	if err != nil || done {
+		t.Fatal("second withdraw must be a no-op", done, err)
+	}
+	if n := f.int64("SELECT COUNT(*) FROM relay_requests WHERE client_request_id=?", WithdrawnPrefix+turn); n != 2 {
+		t.Fatalf("notify records after second withdraw = %d", n)
+	}
+	other := db.NewULID()
+	f.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,queue_class,awaits_idle,created_at) VALUES(?,?,'web','queued','pending','user',1,?)", other, conv, db.Now())
+	if done, err := f.deps.WithdrawTurnByUser(f.ctx, other); err != nil || done {
+		t.Fatal("user lane turn is not withdrawn here", done, err)
+	}
+	if st := f.str("SELECT status FROM turns WHERE id=?", other); *st != "queued" {
+		t.Fatal("user lane turn changed:", *st)
+	}
+}
+
+func TestUserWithdrawRacingClaimNeverBothSendsAndWithdraws(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	x, target := f.bot("x", "claude"), f.bot("t", "claude")
+	conv := f.conv(target)
+	runID := db.NewULID()
+	f.exec("INSERT INTO runs(id,bot_id,state,started_at) VALUES(?,?,?,?)", runID, target, "running", db.Now())
+	for i := range 20 {
+		turn := db.NewULID()
+		f.exec("INSERT INTO turns(id,conversation_id,origin,status,delivery,queue_class,awaits_idle,created_at) VALUES(?,?,'external','queued','pending','relay',1,?)", turn, conv, db.Now())
+		reqID := f.request(x, target, turn, "pending")
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, _ = f.deps.WithdrawTurnByUser(f.ctx, turn)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = f.store.Write(f.ctx, func(q db.CoreConn) error {
+				_, err := turnctl.ClaimQueued(f.ctx, q, turn, runID)
+				return err
+			})
+		}()
+		close(start)
+		wg.Wait()
+		turnStatus := f.str("SELECT status FROM turns WHERE id=?", turn)
+		reqState := f.str("SELECT state FROM relay_requests WHERE id=?", reqID)
+		withdrawn := *turnStatus == "failed" && *reqState == "failed"
+		claimed := *turnStatus == "in_flight" && *reqState == "pending"
+		if withdrawn == claimed {
+			t.Fatalf("iter %d: turn=%s request=%s, want exactly one winner", i, *turnStatus, *reqState)
+		}
 	}
 }
 
