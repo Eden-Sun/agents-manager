@@ -2189,18 +2189,27 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - `hostbaseline.Gate`／`Record`／`AllApplied`／`Auto`：host_baseline 自動補齊的狀態機（MaxFailures=3，退避 5 分、30 分；計畫變了重置），每台一把鎖（`TryLock`）。
 - `mgr.RefreshVersion`／`VersionSummary`：herdr 版本的 app 層刷新。先量前值、ping、再確認 fence 仍是現在那台（已被換掉就丟棄，不寫進新主機的快取），有變才推 `HostChanged`。
 - P3-5b 第二段兩個 partial 缺口已補：`disconnected_since` 只記第一次斷線（測試直接驗證）；重連後不回傳舊錯誤（測試驗證）。`ssh_put` 父目錄連結拒絕原本已在 `SSHPutScript` 內，補上對應測試。
-- Plan／manifest 的 fixture：`hostbaseline.Plan` 目前只帶 `PlanRev` 與 `Fixable`，由測試直接給。`crates/am-base/src/host_baseline/{plan,manifest,apply}.rs` 尚未移植，所以依計畫內容判斷的測試標為 partial，依 apply 渲染的測試標為 deferred。
+- `hostbaseline.Plan`／`Outcome`／`ApplyRun` 是 `hosts/baseline` 同名型別的別名、`SyncMode` 是 `config.HostBaselineSyncMode`，只有一份。Rust `plan`／`manifest`／`apply` 的測試尚未轉譯（#2564 階段內不寫測試）。
 
 - master 生命週期的競態已修：`startMaster` 在 spawn 前、掛上 master 後、ping 成功後都檢查 ctx，取消時只殺自己這顆 master（`killOwnMaster`，不碰 ctl 路徑，避免誤殺同名的新 master）；`killMaster` 只等行程結束，不等 stderr EOF（ProxyCommand 可能持有 stderr），kill 後關閉 stderr 讓 logger 收尾。
 
 ### 本段刻意不做（等接線階段）
 
-- `/hosts/*` CRUD 路由與 shadow router 掛載；bot scope 登記（`bot_scope_matrix`）與 `policy_table.go` 的 `/api/hosts` 對照。
 - `Hooks` 的組裝：daemon 由 W6 的 `hostConnHooks`（`wire_hosts_conns.go`）提供，`IsSharedHost`、`HostChanged`、`ForgetHostObservations`、`HostRemoved` 轉給 `hostEvents`（見上方 W6 段）；套件內測試用 `NopHooks` 或 recorder。
-- `host_baseline_auto` 的 `after_detect`（需要 plan／apply 渲染與 `cached_baseline_plan`）、`schedule_retry`（需要 BgTasks／Shutdown）。
 - `herdr_version` 的 `refresh_all`（逐台 `PROBE_BUDGET` 並行）與 poller，以及 `probe_herdr_cli` 的接線（`#1302` 測試歸此）。
 - quota 清除、baseline 與 shim incident 的清除（`forgetting_*`），歸 app 層 `ForgetHostObservations`。
 - redactguard：本段新增的型別（`LocalRun`、`StdinRun`、`RemoteCanonicalDir`）只帶本機命令輸出與路徑，沒有憑證；`HostCfg` 也不含憑證。若接線時把 ssh_opts 或 token 放進這些結構，需補登記。
+
+## P3 主機 CRUD 與 baseline 補齊（#2481，`internal/api/hostcrud`、`internal/hosts/baseline`、`internal/hostbaseline`）
+
+- 路由（群組 `hostcrud`，user-only）：`POST /api/hosts`、`DELETE /api/hosts/{name}`、`POST …/reconnect`、`POST …/tools/refresh`、`GET …/baseline/plan`、`GET …/baseline/backups`、`POST …/baseline/apply`、`POST …/baseline/restore`。`hostcrud.Bind` 之前一律轉 Rust；`tools/install` 未移植。
+- 宣告檔與模板：`internal/hosts/baseline/assets/` 是 `ops/host-baseline/` 的副本（go:embed 出不了 module），改來源後在 godaemon 跑 `go generate ./internal/hosts/baseline`。解析守門與 Rust 同一套（安全字元、相對路徑、釘版不收浮動參照、codex 的 model／effort／service_tier 拒絕），壞的宣告檔回「未知」，不 panic。
+- `BuildOn`／`Prepare` 各擋一次 codex 禁寫鍵。`plan_rev` 是動作清單照 serde 序列化後的 `ShortHash`，與 Rust 同值，兩邊可以互相接手同一份計畫。
+- 腳本：`commonSh`、`applySh`、`restoreSh` 等由 Rust 字面值機械抽出；只在主機上讀寫，輸出只有 `AM_BA`／`AM_BR`／`AM_BK` 標記行。
+- `hostbaseline.New(Deps)`：注入唯一的 `hostauth.Manager`、`ports.HostExecPort`、`tools.Cache`、config store、`baseline.Cache`、`Auto`（手動 apply／restore 與自動補齊共用每台一把鎖，拿不到回 409 `sync_busy`）。腳本一律在 `RunIfCurrent` 裡跑（60 秒，有安裝動作 900 秒），主機已換回 409 `host_superseded`；遠端加 `remote_path` 前綴、非 0 結束算失敗，本機只看輸出。
+- `Service.Detect` 實作 `hostloops.Detector`：探測腳本後面接 baseline 腳本，成功才寫 `baseline.Cache` 並推 `ops_alert`；失敗只標 `failed_at`／`error`、保留舊結果並推 `host_changed`。要有 baseline 資料必須用它，不能用 `hostloops.ToolsDetector`（那個只跑工具探測）。
+- `Service.AfterDetect` 對應 `host_baseline_auto::after_detect`：接在 `BaselineDetected`；失敗照 5 分、30 分退避，重試由 `ports.BgTasks` 追蹤，關機即取消。
+- 組裝：`hostcrud.Bind(hostcrud.Env{…}.WithBaseline(svc))`；`Service.View` 給 `host_changed` 的 `baseline`，`baseline.Cache.Forget` 接 `ForgetHostObservations`。
 
 ## hookrecv 測試轉譯對照（2447k，`reports/go-p3-2447-hookrecv-test-mapping.tsv`）
 
