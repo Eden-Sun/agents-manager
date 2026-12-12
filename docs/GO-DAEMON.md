@@ -87,6 +87,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 | `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（1B／1C 沒有憑證、`translate-records` 看不懂的 `limit`、`lineage` 重複或解不開的參數），只確認回應相同 | 不計 |
 | `errors` | 連線失敗、逾時、Rust 回 5xx、憑證被拒 | 否 |
 | `no_sample` | 沒有任何一個真實樣本得到 200 | 否 |
+| `no_go_sample` | 有真實樣本得到 200，但沒有一個是 Go 自己回的（例如全部 `forwarded`）；`go_samples` 是 Go 自己回的樣本數 | 否 |
 | `empty_data` | 有樣本，但清單都是空的；只提醒 | 是 |
 
 隔離環境跑一輪：`godaemon/cmd/cutover-diff/run-isolated.sh`（Linux；參數原樣傳給工具）。它起測試用 Rust 與 Go、灌 `isolated-seed.sql`，不碰正式環境。`--test-skip-served-by` 略過標頭檢查，只給隔離環境用，任一邊是 7788 時拒絕。
