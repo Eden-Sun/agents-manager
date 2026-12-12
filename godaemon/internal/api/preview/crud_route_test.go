@@ -69,18 +69,25 @@ func TestABotCannotReadAnotherBotsPreview(t *testing.T) {
 
 func TestPreviewRoutesGoToRustUntilTheGroupIsOpenAndTheServiceInstalled(t *testing.T) {
 	for _, c := range []struct {
-		name               string
-		groupOn, installed bool
-		wantRust           bool
+		name                   string
+		groupOn, installed     bool
+		wantRust, wantNotWired bool
 	}{
-		{"group off", false, true, true},
-		{"group on, not installed", true, false, true},
-		{"group on, installed", true, true, false},
+		{"group off", false, true, true, false},
+		{"group on, not installed", true, false, false, true},
+		{"group on, installed", true, true, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
 				up := setup(t, c.groupOn, c.installed)
 				w := call(m, "/api/bots/b1/preview", "", asUser()...)
+				if c.wantNotWired {
+					const body = `{"error":"unavailable","reason":"not_wired","what":"preview service"}`
+					if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || up.hits != 0 {
+						t.Fatalf("%s: must be answered 503 not_wired by Go, not forwarded: %d %s (hits %d)", m, w.Code, w.Body, up.hits)
+					}
+					continue
+				}
 				if c.wantRust != (w.Code == http.StatusTeapot && up.hits == 1) {
 					t.Fatalf("%s: %d %s (hits %d)", m, w.Code, w.Body, up.hits)
 				}

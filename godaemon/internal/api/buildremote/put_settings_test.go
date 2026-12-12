@@ -246,7 +246,8 @@ func TestPutSettingsAnswersPasswordSetAndNeverEchoesThePassword(t *testing.T) {
 
 func TestPutSettingsKeepsClearsOrReplacesThePasswordAsAsked(t *testing.T) {
 	dir := t.TempDir()
-	startRuntime(t, dir, nil, nil)
+	store := startRuntime(t, dir, nil, nil)
+	seedRemote(t, store, "b", "ci")
 	legacy := filepath.Join(dir, remotecargo.PasswordFileName)
 	if err := os.WriteFile(legacy, []byte("legacy-pw\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -273,7 +274,7 @@ func TestPutSettingsKeepsClearsOrReplacesThePasswordAsAsked(t *testing.T) {
 		t.Fatalf("replace: secret = %q, want pw2", secret)
 	}
 
-	if w := putJSON(t, enabled(map[string]any{"host": "c"})); w.Code != http.StatusOK {
+	if w := putJSON(t, enabled(nil)); w.Code != http.StatusOK {
 		t.Fatalf("keep after replace: status = %d: %s", w.Code, w.Body)
 	}
 	if _, secret := pairOnDisk(t, dir); secret != "pw2" {

@@ -1,6 +1,7 @@
 package hostchain
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -13,7 +14,7 @@ func postAgyInstall(rt *Runtime, r *http.Request) (int, any, error) {
 	if err := requireUser(r); err != nil {
 		return 0, nil, err
 	}
-	ctx, host := r.Context(), r.PathValue("name")
+	ctx, host := context.WithoutCancel(r.Context()), r.PathValue("name")
 	rt.ClearAttempt(ctx, host, "agy")
 	done, err := rt.Agy.Install(ctx, host)
 	var ie *agyinstall.InstallError

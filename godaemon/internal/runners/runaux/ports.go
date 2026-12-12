@@ -13,6 +13,7 @@ const (
 
 type HostTable interface {
 	Fence(ctx context.Context, host string) (ports.HostFence, bool)
+	RemotePath(ctx context.Context, fence ports.HostFence) (string, bool)
 	IsCurrent(ctx context.Context, fence ports.HostFence) bool
 	Names(ctx context.Context) []string
 }
