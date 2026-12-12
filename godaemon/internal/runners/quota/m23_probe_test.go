@@ -22,6 +22,8 @@ type museQuotaWrite struct {
 
 type museProbeStore struct{ writes []museQuotaWrite }
 
+func (*museProbeStore) Get(string) (qm.Quota, bool) { return qm.Quota{}, false }
+
 func (s *museProbeStore) SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error {
 	if fence == nil || q.FiveHour == nil || q.SevenDay == nil || q.SevenDay.UsedPct != 1 ||
 		q.Source != "muse-usage" || q.Plan == nil || *q.Plan != "Fake Tier" {

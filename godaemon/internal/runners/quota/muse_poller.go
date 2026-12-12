@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -33,23 +34,44 @@ type MuseDeps struct {
 	Identities   func(ctx context.Context, host string) []tools.Identity
 	Base         func(host, kind string, identity *string) string
 	Store        interface {
+		Get(key string) (qm.Quota, bool)
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
 	}
 	Backoff *Backoff
 }
 
-func (d MuseDeps) readUsage(ctx context.Context, host string, configHome *string) (qm.Quota, error) {
+func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *string) (*qm.Quota, error) {
 	text, err := d.CLI(ctx, host, configHome, "usage --json")
 	if err != nil {
-		return qm.Quota{}, err
+		return nil, err
 	}
 	if q := muse.QuotaFromUsage(text); q != nil {
-		return *q, nil
+		return q, nil
 	}
 	if muse.NotLoggedIn(text) {
-		return qm.Quota{}, errors.New("muse is not logged in")
+		return nil, errors.New("muse is not logged in")
 	}
-	return qm.Quota{}, fmt.Errorf("unexpected `muse usage --json` output: %s", strings.TrimSpace(text))
+	var response struct {
+		Reason    string          `json:"reason"`
+		Allowance json.RawMessage `json:"allowance"`
+	}
+	if json.Unmarshal([]byte(text), &response) != nil || response.Reason != "server_sent_no_usage" || string(response.Allowance) != "null" {
+		return nil, fmt.Errorf("unexpected `muse usage --json` output: %s", strings.TrimSpace(text))
+	}
+	q, ok := d.Store.Get(qm.QuotaKey(host, base))
+	if !ok {
+		return nil, nil
+	}
+	now := d.Backoff.now()
+	for _, w := range []*qm.Window{q.FiveHour, q.SevenDay} {
+		if w != nil && w.ResetsAt != nil {
+			if reset, valid := qm.ParseUTC(*w.ResetsAt); valid && !reset.After(now) {
+				*w = qm.Window{}
+			}
+		}
+	}
+	q.UpdatedAt = qm.FormatTime(now)
+	return &q, nil
 }
 
 func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
@@ -89,21 +111,26 @@ func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
 		if home == nil {
 			continue
 		}
-		q, err := d.readUsage(ctx, host, home)
+		base := d.Base(host, muse.Kind, &name)
+		q, err := d.readUsage(ctx, host, base, home)
 		if err != nil {
 			slog.Warn("muse identity quota refresh failed", "host", host, "identity", name, "error", err)
 			continue
 		}
-		if err := d.Store.SetFenced(host, d.Base(host, muse.Kind, &name), q, qmFence(fence)); err != nil {
-			return false, err
+		if q != nil {
+			if err := d.Store.SetFenced(host, base, *q, qmFence(fence)); err != nil {
+				return false, err
+			}
 		}
 	}
-	q, err := d.readUsage(ctx, host, nil)
+	q, err := d.readUsage(ctx, host, muse.Kind, nil)
 	if err != nil {
 		return false, err
 	}
-	if err := d.Store.SetFenced(host, muse.Kind, q, qmFence(fence)); err != nil {
-		return false, err
+	if q != nil {
+		if err := d.Store.SetFenced(host, muse.Kind, *q, qmFence(fence)); err != nil {
+			return false, err
+		}
 	}
 	return true, nil
 }
