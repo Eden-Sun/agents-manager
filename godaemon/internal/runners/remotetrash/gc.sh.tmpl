@@ -1,0 +1,70 @@
+T={t}
+{guard}C={cutoff}
+MAXK={max_kb}
+KNOWN={known_sh}
+n=0
+ev=0
+unk=0
+am_owned() {{
+b=$1; id=${{b%%.*}}; rest=${{b#*.}}
+[ "$id" != "$b" ] || return 1
+case " $KNOWN " in *" $id "*) ;; *) return 1;; esac
+case "$rest" in
+*.*) kind=${{rest%.*}}; ms=${{rest##*.}}
+case "$kind" in attachments|share_workspace) ;; *) return 1;; esac;;
+*) ms=$rest;;
+esac
+case "$ms" in ''|*[!0-9]*) return 1;; esac
+printf '%s\n' "$ms"
+}}
+am_size() {{
+s=$(du -sk "$1" 2>/dev/null) || return 1
+set -- $s
+case "$1" in ''|*[!0-9]*) return 1;; esac
+printf '%s\n' "$1"
+}}
+am_list() {{
+for d in "$T"/*; do
+[ -d "$d" ] || continue
+b=${{d##*/}}
+ms=$(am_owned "$b") || continue
+case "$b" in *[[:space:]]*) continue;; esac
+k=$(am_size "$d") || k=-
+printf '%s %s %s\n' "$ms" "$k" "$b"
+done
+}}
+seq=0
+am_take() {{
+seq=$((seq+1)); s="$1.$$-$seq.deleting"
+if [ -e "$T/$s" ] || [ -L "$T/$s" ]; then return 1; fi
+mv "$T/$1" "$T/$s" 2>/dev/null || return 1
+rm -rf "$T/$s" 2>/dev/null
+return 0
+}}
+if [ -d "$T" ]; then
+for d in "$T"/*.deleting; do
+[ -d "$d" ] && [ ! -L "$d" ] || continue
+b=${{d##*/}}; id=${{b%%.*}}
+case " $KNOWN " in *" $id "*) rm -rf "$d" 2>/dev/null;; esac
+done
+for d in "$T"/*; do
+[ -d "$d" ] || continue
+b=${{d##*/}}
+ms=$(am_owned "$b") || continue
+if [ "$ms" -le "$C" ]; then am_take "$b" && n=$((n+1)); fi
+done
+list=$(am_list | sort -n)
+unk=$(printf '%s\n' "$list" | awk '$2=="-"{{n++}} END{{print n+0}}')
+total=$(printf '%s\n' "$list" | awk '{{s+=$2}} END{{print s+0}}')
+cnt=$(printf '%s\n' "$list" | grep -c '[^[:space:]]')
+i=0
+for b in $(printf '%s\n' "$list" | awk '{{print $3}}'); do
+i=$((i+1))
+[ "$i" -lt "$cnt" ] || break
+[ "$unk" -eq 0 ] || break
+[ "$total" -gt "$MAXK" ] || break
+k=$(am_size "$T/$b") || break
+if am_take "$b"; then ev=$((ev+1)); total=$((total-k)); fi
+done
+fi
+printf 'AM_TRASH_GC %s %s %s\n' "$n" "$ev" "$unk"
