@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/updatesread"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/changelog"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
@@ -20,6 +21,7 @@ func wireUpdatesRead(c *core) error {
 		return err
 	}
 	c.updates.changelog = service
+	c.events.in.ChangelogDetected = aiapi.KickDetected
 	c.events.in.CodexChangelog = func(ctx context.Context) (string, error) { return service.Fetch(ctx, "codex") }
 	updatesread.Configure(updatesread.Runtime{
 		Changelog: func() (func(ctx context.Context, host, kind, from, to string) changelog.Reply, bool) {

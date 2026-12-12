@@ -24,9 +24,7 @@ func (d miscDomain) wirings() []wiring {
 	}
 }
 
-var miscAllowedNil = map[string]string{
-	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
-}
+var miscAllowedNil = map[string]string{}
 
 var miscPendingPorts = map[string]string{}
 
