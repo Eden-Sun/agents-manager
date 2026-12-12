@@ -41,6 +41,7 @@ func wireHostBaseline(c *core, auth *hostauth.Manager, cache *tools.Cache, store
 
 func (c *core) hostToolsInstalled(host string) {
 	ctx := c.lifetime()
+	c.hostSvc.identityKinds.CleanupHost(ctx, host)
 	c.sup.w.BackfillQuotaLimits(ctx, host)
 	c.lcSend.send.Queue.BackfillOnce(ctx, host)
 }
@@ -68,6 +69,7 @@ func (c *core) hostIdentitiesJSON(host string, ids map[string]tools.IdentityInfo
 func (c *core) hostChangeViews(h hostwire.HostChanges) hostwire.HostChanges {
 	h.ToolsJSON = c.hostToolsJSON
 	h.Identities = c.hostIdentitiesJSON
+	h.Shell = func(ids []tools.Identity) any { return identitiesJSON(ids) }
 	h.Baseline = c.hostSvc.baseline.View
 	h.ClaudeExpiry = func(host string) (any, bool) {
 		exp := c.hostSvc.expiry.Expiries(host)
