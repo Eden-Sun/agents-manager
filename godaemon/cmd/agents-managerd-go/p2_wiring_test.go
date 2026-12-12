@@ -136,6 +136,27 @@ var p2Groups = map[string][]string{
 		"POST /api/bots/update-restart",
 		"DELETE /api/bots/update-restart",
 	},
+	"hostcrud": {
+		"POST /api/hosts",
+		"DELETE /api/hosts/{name}",
+		"POST /api/hosts/{name}/reconnect",
+		"POST /api/hosts/{name}/tools/refresh",
+		"POST /api/hosts/{name}/baseline/apply",
+		"POST /api/hosts/{name}/baseline/restore",
+	},
+	"hostgh": {
+		"POST /api/hosts/{name}/gh/login",
+		"POST /api/hosts/{name}/gh/cancel",
+	},
+	"hostlogin": {
+		"POST /api/hosts/{name}/identities/{identity}/login",
+		"POST /api/hosts/{name}/identities/{identity}/logout",
+		"POST /api/hosts/{name}/identities/{identity}/recheck",
+		"POST /api/hosts/{name}/agy/logout",
+		"POST /api/hosts/{name}/kinds/{kind}/logout",
+		"POST /api/hosts/{name}/kinds/{kind}/prelogin-update",
+		"POST /api/hosts/{name}/tools/install",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",

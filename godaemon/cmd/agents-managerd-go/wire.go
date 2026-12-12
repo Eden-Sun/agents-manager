@@ -71,6 +71,7 @@ type core struct {
 	shadowWork string
 
 	hosts     hostsWiring
+	hostSvc   hostServicesWiring
 	lcRun     lifecycleRunWiring
 	lcObs     lifecycleObserveWiring
 	lcPoll    lifecyclePollWiring
@@ -137,6 +138,7 @@ var domains = []domain{
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
+	{"host_services", wireHostServices},
 	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
@@ -405,6 +407,7 @@ type wiring struct {
 func (c *core) wirings() []wiring {
 	return []wiring{
 		{"hosts", c.hosts},
+		{"hostSvc", c.hostSvc},
 		{"lcRun", c.lcRun},
 		{"lcObs", c.lcObs},
 		{"lcPoll", c.lcPoll},
