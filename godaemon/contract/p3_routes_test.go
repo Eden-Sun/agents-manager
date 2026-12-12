@@ -19,6 +19,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/github"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
