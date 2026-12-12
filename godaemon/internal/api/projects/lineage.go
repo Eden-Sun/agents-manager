@@ -3,10 +3,14 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
+	"net/url"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 var lineageStates = []string{"checkpoint", "active", "retired"}
@@ -36,16 +40,44 @@ func optTrim(v string) *string {
 	return &t
 }
 
+func singleText(values []string) bool {
+	return len(values) == 0 || (len(values) == 1 && utf8.ValidString(values[0]))
+}
+
 func invalidLineage(field, message string) *apiError {
 	return &apiError{status: http.StatusBadRequest, body: map[string]any{"error": "bad_request", "reason": "invalid_lineage_field", "field": field, "message": message}}
 }
 
+func lineageRead(ep endpoint) endpoint {
+	return func(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+		p, _ := auth.FromContext(r.Context())
+		if !utf8.ValidString(r.PathValue("id")) || (p.Kind == auth.Bot && !deps.P2GroupEnabled(lineage.Group)) {
+			deps.Proxy(w, r)
+			return nil
+		}
+		return ep(d, w, r)
+	}
+}
+
+func lineageReader(d deps.Deps, r *http.Request) *apiError {
+	id := r.PathValue("id")
+	if e := lineage.CheckReader(r, d.DB, id); e != nil {
+		return &apiError{status: e.Status, body: e.Body}
+	}
+	_, e := liveProject(r.Context(), d.DB, id)
+	return e
+}
+
 func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
-	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || !singleText(q["line"]) || !singleText(q["state"]) {
+		deps.Proxy(w, r)
+		return nil
+	}
+	if apiErr := lineageReader(d, r); apiErr != nil {
 		return apiErr
 	}
-	q := r.URL.Query()
 	line := optTrim(q.Get("line"))
 	if line != nil && !lineage.ValidLine(*line) {
 		return invalidLineage("line", "1–64 chars of [A-Za-z0-9._-], starting with a letter or digit")
@@ -79,7 +111,7 @@ func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError 
 
 func lineageStats(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
-	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
+	if apiErr := lineageReader(d, r); apiErr != nil {
 		return apiErr
 	}
 	lines, err := lineStats(r, d, id)

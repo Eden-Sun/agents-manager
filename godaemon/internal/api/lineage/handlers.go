@@ -3,7 +3,6 @@ package lineage
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
@@ -51,16 +51,14 @@ func serve(ep endpoint) http.Handler {
 	})
 }
 
-func (c call) liveProject() *apierr.Error {
-	var deleted sql.NullString
-	err := c.d.DB.QueryRowContext(c.r.Context(), "SELECT deleted_at FROM projects WHERE id = ?", c.projectID).Scan(&deleted)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
-		return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": "project"}}
+func (c call) writer() (holder *string, e *apierr.Error) {
+	ctx := c.r.Context()
+	p, _ := auth.FromContext(ctx)
+	if holder, e = requireWriter(ctx, c.d.DB, p, c.projectID); e != nil {
+		return nil, e
 	}
-	if err != nil {
-		return apierr.Upstream(err)
-	}
-	return nil
+	_, e = liveProject(ctx, c.d.DB, c.projectID)
+	return holder, e
 }
 
 func write[T any](c call, fn func(context.Context, *sql.Tx) (T, error)) (T, *apierr.Error) {
@@ -115,12 +113,12 @@ func create(c call) (any, *apierr.Error, bool) {
 	if !ok {
 		return nil, nil, true
 	}
-	if e := c.liveProject(); e != nil {
+	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
-	in, e, unsure := parseSession(b, false)
-	if e != nil || unsure {
-		return nil, e, unsure
+	in, e := parseSession(b, false)
+	if e != nil {
+		return nil, e, false
 	}
 	if in.claimID != nil {
 		return nil, invalid("claim_id", "only supported on advance"), false
@@ -147,12 +145,12 @@ func advance(c call) (any, *apierr.Error, bool) {
 	if !ok {
 		return nil, nil, true
 	}
-	if e := c.liveProject(); e != nil {
+	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
-	in, e, unsure := parseSession(b, opt(b.ClaimID) != nil)
-	if e != nil || unsure {
-		return nil, e, unsure
+	in, e := parseSession(b, opt(b.ClaimID) != nil)
+	if e != nil {
+		return nil, e, false
 	}
 	if in.claimID == nil && in.sessionID == nil {
 		return nil, invalid("session_id", idRule), false
@@ -195,7 +193,8 @@ func claim(c call) (any, *apierr.Error, bool) {
 	}) {
 		return nil, nil, true
 	}
-	if e := c.liveProject(); e != nil {
+	holder, e := c.writer()
+	if e != nil {
 		return nil, e, false
 	}
 	line, mode = strings.TrimSpace(line), strings.TrimSpace(mode)
@@ -213,7 +212,7 @@ func claim(c call) (any, *apierr.Error, bool) {
 		return nil, invalid("work_session_id", idRule), false
 	}
 	claimed, e := write(c, func(ctx context.Context, tx *sql.Tx) (Claimed, error) {
-		return claimInTx(ctx, tx, c.projectID, line, mode, nil, backup, work)
+		return claimInTx(ctx, tx, c.projectID, line, mode, holder, backup, work)
 	})
 	return claimed, e, false
 }
@@ -231,7 +230,7 @@ func setWorkSession(c call) (any, *apierr.Error, bool) {
 	if !axumjson.Decode(c.r, map[string]axumjson.Field{"work_session_id": {Dst: &work, Required: true}}) {
 		return nil, nil, true
 	}
-	if e := c.liveProject(); e != nil {
+	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
 	claimID, e := c.claimID()
@@ -249,7 +248,7 @@ func setWorkSession(c call) (any, *apierr.Error, bool) {
 }
 
 func abandon(c call) (any, *apierr.Error, bool) {
-	if e := c.liveProject(); e != nil {
+	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
 	claimID, e := c.claimID()
@@ -271,7 +270,7 @@ func retire(c call) (any, *apierr.Error, bool) {
 	if !axumjson.Decode(c.r, map[string]axumjson.Field{"session_id": {Dst: &sessionID, Required: true}}) {
 		return nil, nil, true
 	}
-	if e := c.liveProject(); e != nil {
+	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
 	sessionID = strings.TrimSpace(sessionID)
@@ -297,6 +296,6 @@ func init() {
 		{http.MethodPatch, base + "/claim/{claim_id}", setWorkSession},
 		{http.MethodPost, base + "/claim/{claim_id}/abandon", abandon},
 	} {
-		deps.RouteWrite(rt.method, rt.path, "lineage", deps.UserAndProxiedBot, serve(rt.ep))
+		deps.RouteWrite(rt.method, rt.path, Group, deps.UserAndBot, serve(rt.ep))
 	}
 }
