@@ -147,9 +147,13 @@ func (rt *Runtime) commit(ctx context.Context, password *string, apply func(*con
 	}
 	var remote config.BuildRemoteCfg
 	err := rt.Config.Update(ctx, func(cfg *config.Config) error {
+		old := cfg.Build.Remote
 		apply(&cfg.Build.Remote)
 		if staged != nil {
 			cfg.Build.Remote.PasswordID = staged
+		} else if !strings.EqualFold(strings.TrimSpace(old.Host), strings.TrimSpace(cfg.Build.Remote.Host)) || old.User != cfg.Build.Remote.User || remotecargo.TargetOf(old).SSHPort() != remotecargo.TargetOf(cfg.Build.Remote).SSHPort() {
+			cleared := ""
+			cfg.Build.Remote.PasswordID = &cleared
 		}
 		remote = cfg.Build.Remote
 		return nil
