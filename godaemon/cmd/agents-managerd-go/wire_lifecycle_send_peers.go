@@ -29,10 +29,7 @@ import (
 
 const nativePromptTTLSecs = 300
 
-var pendingSendPeers = map[string]string{
-	"ArmStall":       "life L4：arm_stall／resend 還沒有 Go 實作",
-	"AgyImagesBegin": "life L8：agy 圖片收集",
-}
+var pendingSendPeers = map[string]string{}
 
 func (w lifecycleSendWiring) gaps() []string {
 	var out []string
