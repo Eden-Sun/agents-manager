@@ -286,6 +286,12 @@ func (p *Port) AgentWaitReady(ctx context.Context, fence ports.HostFence, sessio
 	})
 }
 
+func (p *Port) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error {
+	return do(p, ctx, fence, session, func(c *herdr.Client) error {
+		return c.AgentPrompt(ctx, target, text, timeout)
+	})
+}
+
 func (p *Port) AgentSendKeys(ctx context.Context, fence ports.HostFence, session ports.SessionID, target string, keys []string) error {
 	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.AgentSendKeys(target, keys) })
 }
@@ -411,9 +417,3 @@ func agentInfo(a herdr.AgentInfo) ports.HerdrAgentInfo {
 	return out
 }
 
-func (p *Port) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error {
-	return do(p, ctx, fence, session, func(c *herdr.Client) error {
-		_, err := c.CallTimeout("agent.prompt", map[string]string{"target": target, "text": text}, timeout)
-		return err
-	})
-}

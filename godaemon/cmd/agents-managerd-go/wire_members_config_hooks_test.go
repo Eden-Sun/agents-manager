@@ -18,7 +18,7 @@ func TestShadowAdoptRejectsIDAlreadyInAnotherProject(t *testing.T) {
 	t.Setenv(deps.P2GroupsEnv, "core")
 	c := shadowCore(t, func(o *options) {
 		o.port = 17788
-		seed := "[server]\nlisten='127.0.0.1:17788'\n\n[[projects]]\nid='p1'\npath='/tmp/members-p1'\nlabel='p1'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss1'\nname='boss1'\nkind='claude'\nrole='manager'\n\n[[projects]]\nid='p2'\npath='/tmp/members-p2'\nlabel='p2'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss2'\nname='boss2'\nkind='claude'\nrole='manager'\n\n[[projects.bots]]\nid='kid'\nname='kid'\nkind='claude'\n"
+		seed := "[server]\nlisten='127.0.0.1:17789'\n\n[[projects]]\nid='p1'\npath='/tmp/members-p1'\nlabel='p1'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss1'\nname='boss1'\nkind='claude'\nrole='manager'\n\n[[projects]]\nid='p2'\npath='/tmp/members-p2'\nlabel='p2'\nhost='local'\nmode='expert'\n\n[[projects.bots]]\nid='boss2'\nname='boss2'\nkind='claude'\nrole='manager'\n\n[[projects.bots]]\nid='kid'\nname='kid'\nkind='claude'\n"
 		if err := os.WriteFile(filepath.Join(o.dataDir, "config.toml"), []byte(seed), 0o600); err != nil {
 			t.Fatal(err)
 		}

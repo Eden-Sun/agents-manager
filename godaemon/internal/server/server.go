@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
@@ -19,14 +20,17 @@ type health struct {
 }
 
 func New(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	upstream = deps.ProtectChildRoleReads(upstream)
 	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb, false)), upstream)
 }
 
 func Standalone(web fs.FS, fallback http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	fallback = deps.ProtectChildRoleReads(fallback)
 	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb, true)), fallback)
 }
 
 func ProxyOnly(upstream http.Handler) http.Handler {
+	upstream = deps.ProtectChildRoleReads(upstream)
 	return front(upstream, upstream)
 }
 

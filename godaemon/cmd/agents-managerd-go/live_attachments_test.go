@@ -50,7 +50,7 @@ func setupLiveRemoteHarness(t *testing.T, lab *remotelab.Lab, token string) (*co
 
 	deps.Configure(deps.Deps{
 		DB:         c.conn,
-		DataDir:    c.opts.dataDir,
+		DataDir:    c.dataRoot(),
 		UIToken:    auth.Fixed(token),
 		Standalone: true,
 		Upstream:   http.NotFoundHandler(),
@@ -233,7 +233,7 @@ func TestLiveAttachmentsLocalAndRemote(t *testing.T) {
 		if wRSym := doAttachReq(h, http.MethodPost, "/api/bots/b-rsym/attachments?name=bad.txt", tok, "text/plain", []byte("bad")); wRSym.Code == 200 {
 			t.Fatalf("remote symlink upload must fail: %d %s", wRSym.Code, wRSym.Body.String())
 		}
-		if entries, err := os.ReadDir(filepath.Join(c.opts.dataDir, "attachments", "b-rsym")); err == nil && len(entries) != 0 {
+		if entries, err := os.ReadDir(filepath.Join(c.dataRoot(), "attachments", "b-rsym")); err == nil && len(entries) != 0 {
 			t.Fatalf("failed remote upload left local staging files: %v", entries)
 		}
 		var failedState string

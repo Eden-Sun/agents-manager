@@ -17,6 +17,7 @@ import (
 
 func init() {
 	deps.RouteGroup("/api/state", "m20state", deps.UserAndBot, served)
+	deps.RouteGroup("/api/bots/{id}/messages", "m20state", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/prompt", "m20relay", deps.UserAndBot, served)
 	deps.RouteGroup("/test/m20read", "m20read", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/test/m20write", "m20write", deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,19 +95,19 @@ func TestAChildIsForwardedWhenTheRouteIsNotListed(t *testing.T) {
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{true}})
 
-	w := m20SendChild(http.MethodGet, "/api/state", "payload")
-	if w.Code != http.StatusTeapot || len(up.seen) != 1 || up.seen[0] != "GET /api/state" || up.bodies[0] != "payload" {
+	w := m20SendChild(http.MethodGet, "/api/bots/kid1/messages", "payload")
+	if w.Code != http.StatusTeapot || len(up.seen) != 1 || up.seen[0] != "GET /api/bots/kid1/messages" || up.bodies[0] != "payload" {
 		t.Fatalf("unlisted child read = %d seen=%v bodies=%q", w.Code, up.seen, up.bodies)
 	}
 }
 
 func TestAChildIsForwardedWhenTheGateIsClosed(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/api/state")
+	t.Setenv(deps.ReadRoutesEnv, "/api/bots/{id}/messages")
 	t.Setenv(deps.P2GroupsEnv, "m20relay")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false, false}})
 
-	w := m20SendChild(http.MethodGet, "/api/state", "payload")
+	w := m20SendChild(http.MethodGet, "/api/bots/kid1/messages", "payload")
 	if w.Code != http.StatusTeapot || len(up.seen) != 1 || up.bodies[0] != "payload" {
 		t.Fatalf("gate-closed child read = %d seen=%v bodies=%q", w.Code, up.seen, up.bodies)
 	}
@@ -124,8 +125,18 @@ func TestAChildIsForwardedWhenNeitherListedNorThroughTheGate(t *testing.T) {
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false}})
 
-	w := m20SendChild(http.MethodGet, "/api/state", "payload")
+	w := m20SendChild(http.MethodGet, "/api/bots/kid1/messages", "payload")
 	if w.Code != http.StatusTeapot || len(up.seen) != 1 || up.bodies[0] != "payload" {
 		t.Fatalf("both-fail child read = %d seen=%v bodies=%q", w.Code, up.seen, up.bodies)
+	}
+}
+
+func TestALocalChildRouteDoesNotForwardWhenTheDatabaseGateIsClosed(t *testing.T) {
+	t.Setenv(deps.ReadRoutesEnv, "/api/state")
+	up := &m20Rust{}
+	m20Configure(t, up, &fakeGate{answers: []bool{false}})
+	w := m20SendChild(http.MethodGet, "/api/state", "")
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "child_scope_denied") || len(up.seen) != 0 {
+		t.Fatalf("gate-closed local read = %d %s, upstream saw %v", w.Code, w.Body, up.seen)
 	}
 }

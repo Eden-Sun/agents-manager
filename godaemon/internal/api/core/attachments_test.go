@@ -37,6 +37,7 @@ func newAttachRig(t *testing.T) *attachRig {
 		t.Fatal(err)
 	}
 	e.exec("UPDATE projects SET path=? WHERE id='p1'", proj+"/")
+	e.rt.Mode = ports.ModeReplay
 	e.rt.Attach = ShadowAttachments{Root: root, RootDir: dir, Hosts: func(_ context.Context, name string) (bool, bool) {
 		return name == "local", name == "local" || name == "far"
 	}}
@@ -343,9 +344,11 @@ func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredGoesToRust(t *te
 	}
 	liveWrite := &liveMarked{}
 	g.e.rt.Attach = liveWrite
+	g.e.rt.Mode = ports.ModeLive
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != 200 || !liveWrite.wrote {
 		t.Fatalf("a live-marked port must be used: %d wrote=%v %s", w.Code, liveWrite.wrote, w.Body.String())
 	}
+	g.e.rt.Mode = ports.ModeReplay
 	rows := g.count()
 	reset()
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != http.StatusTeapot || g.up.hits != 1 {

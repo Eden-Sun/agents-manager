@@ -9,8 +9,20 @@ import (
 const agentReadyPoll = 500 * time.Millisecond
 
 func (c *Client) AgentList() ([]AgentInfo, error) {
+	return c.AgentListContext(context.Background())
+}
+
+func (c *Client) AgentListContext(ctx context.Context) ([]AgentInfo, error) {
+	timeout := defaultCallTimeout
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < timeout {
+		timeout = time.Until(deadline)
+	}
+	raw, err := c.callContext(ctx, "agent.list", map[string]any{}, timeout)
+	if err != nil {
+		return nil, err
+	}
 	var agents []AgentInfo
-	if err := c.callAs("agent.list", map[string]any{}, "agents", &agents); err != nil {
+	if err := decodeField(raw, "agents", "agent.list", &agents); err != nil {
 		return nil, err
 	}
 	for i := range agents {
@@ -112,6 +124,11 @@ func lastStatus(s *AgentStatus) string {
 		return "none"
 	}
 	return string(*s)
+}
+
+func (c *Client) AgentPrompt(ctx context.Context, target, text string, timeout time.Duration) error {
+	_, err := c.callContext(ctx, "agent.prompt", map[string]string{"target": target, "text": text}, timeout)
+	return err
 }
 
 func (c *Client) AgentSendKeys(target string, keys []string) error {

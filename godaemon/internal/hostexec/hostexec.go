@@ -34,16 +34,16 @@ type HostEntry struct {
 }
 
 type Config struct {
-	Local               ports.LocalFS
-	LocalGeneration     uint64
-	ReadLocalGeneration func() uint64
-	Resolve             func(host ports.HostID) (HostEntry, bool)
-	SSHBinary       string
-	DefaultTimeout  time.Duration
-	PutTimeout      time.Duration
-	MaxOutput       int64
-	DrainTimeout    time.Duration
-	ReapTimeout     time.Duration
+	Local                  ports.LocalFS
+	LocalGeneration        uint64
+	CurrentLocalGeneration func() uint64
+	Resolve                func(host ports.HostID) (HostEntry, bool)
+	SSHBinary              string
+	DefaultTimeout         time.Duration
+	PutTimeout             time.Duration
+	MaxOutput              int64
+	DrainTimeout           time.Duration
+	ReapTimeout            time.Duration
 }
 
 type Port struct {
@@ -203,8 +203,8 @@ func (p *Port) ReadFile(ctx context.Context, fence ports.HostFence, path string,
 
 func (p *Port) checkLocalFence(fence ports.HostFence) error {
 	generation := p.cfg.LocalGeneration
-	if p.cfg.ReadLocalGeneration != nil {
-		generation = p.cfg.ReadLocalGeneration()
+	if p.cfg.CurrentLocalGeneration != nil {
+		generation = p.cfg.CurrentLocalGeneration()
 	}
 	if fence.Generation != generation {
 		return ports.NewPortError(ports.PortConflict, fmt.Sprintf("stale host fence for %s: generation %d, current %d", LocalHost, fence.Generation, generation))
