@@ -394,6 +394,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 遠端清理收到空字串或空白實例名 | 不拒絕：空字串落到預設根、空白拼進路徑。正常啟動只會產生有效名稱，Rust 底層相同 | `I/hosts/hosts.go`、`I/runners/remotetrash` |
 | 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
 | 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
 | promote 保留檔沒有自動清理 | `<原名>.preserved-<ULID>` 可能包含後續寫入的對話，需依通知位置人工確認。舊待辦若缺身分，原件不動且記 WARN | `internal/runners/promote/preserve_unix.go` |
