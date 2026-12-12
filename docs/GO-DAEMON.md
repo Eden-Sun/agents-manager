@@ -2817,12 +2817,19 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Env.ShareStatus`：側欄燈號字串。
 - `Env.StorageFull`：分享預算 `budget::is_full`。
 - `Env.ShareBaseURL`：`[share] base_url` 設定。
-- `Deps.Page`：嵌入的 `web/dist/share.html`；沒接時回 placeholder。`/assets/*` 也還沒接。
 - 監聽器：`CheckListen` 已移植；實際開 share listener 屬接線。
 - `Deps.SvgCheck`：`svg_check::spawn_check` 的背景檢查與提醒（`core.SvgTracker` 已移植，排程與送提醒還沒接）。
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
-延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+**分享頁與 `/assets/*`**（`assets.go`，對照 am-base `assets.rs` 的 `file_response` 與 portal 的 `page`／`asset`）：
+
+- `Deps.Web`＝`NewWeb(dist)`，來源是 `internal/webui` 嵌入的 `dist`（複製步驟見 `docs/BUILD-CACHE.md`）。沒有 `share.html` 時照樣編得過、起得來，分享頁回佔位頁、`/assets/*` 一律 404。
+- 開機時從 `share.html` 起，沿內容裡出現的檔名一路找到分享頁會載入的檔，只服務這些；主 UI 專用的 `main-*` 等檔回 404。Rust 是 `assets/` 底下副檔名符合就給，這裡依派工收緊。
+- 只收 `.js .css .woff2 .woff .svg .png .webp .ico .map`，路徑段為空或以 `.` 開頭一律 404；查的是開機時建好的表，請求路徑不會碰檔案系統。找不到是 `{"error":"not_found"}`、`no-store`；GET／HEAD 以外的方法 405。
+- `ETag` 是內容的 SHA-256 前 16 bytes，`If-None-Match` 相符回 304；`Vary: Accept-Encoding`。`/assets/*` 的 200 是 `public, max-age=31536000, immutable`，其餘（含 304、分享頁）`no-store`；CSP 與其他安全標頭同全站。
+- 文字類且 512 bytes 以上依 `Accept-Encoding` 壓 gzip（每檔壓一次後留著）。Rust 另有 brotli 且優先；Go 沒有 brotli 編碼器的依賴，只收 br 的用戶端拿到原文。
+
+延後：SVG 照片內嵌（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
 
 ## P3 herdr 重連復原（#2537，`internal/herdrrecovery`）
 
@@ -3074,11 +3081,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 還沒有來源的：
 
-- 分享頁（`page`）：Go 的 portal 沒有服務前端的 `assets/`，接上 `share.html` 只會是白頁，先維持佔位頁（#2493）。
 - `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
 - `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
 - `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
-- 建立分享 bot（`Creation.ReserveShareBot`）還沒有人接；它會在 `folders_root` 真的建資料夾，接的人在 shadow 下要自己擋。
+- 建立分享 bot：`c.share.creation`（`wire_share_create.go`）已實作 `api/core.BotCreation` 的 `ReserveShareBot`、`FinishShareBot`、`KeepNewRemoteShare`，等 bots 領域組 `Runtime.Creation` 時嵌進去。非 live 一律拒絕（503 `not_wired`，`what: share folders`），在讀設定、碰檔案系統與遠端之前就擋；收尾與遠端標記不跟請求 ctx 一起取消。live 才會真的刪除回滾的資料夾。
+
+踢掉既有訪客：關分享、換連結在 bot 鎖內提交後呼叫 `portal.Kick`；刪 bot、刪專案由 `admin.RevokeBotShare`／`RevokeProjectShares` 呼叫。被叫醒的 SSE 拿同一把 bot 鎖重新驗 token，驗不過就斷。改「允許 iframe 嵌入」不換 token，也不踢人（同 Rust），下次載入頁面才套用新標頭；受限／信任建立後不能改。
 
 只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。`wireShare` 也呼叫 `wireShareBudget`，非 live 一律清掉遠端計量。
 

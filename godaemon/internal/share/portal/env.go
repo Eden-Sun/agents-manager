@@ -62,7 +62,7 @@ type Deps struct {
 	Locks    Locks
 	Bus      Bus
 	Env      Env
-	Page     func(ctx context.Context) ([]byte, string, bool)
+	Web      *Web
 	SvgCheck func(botID string, files []core.SvgListFile)
 }
 

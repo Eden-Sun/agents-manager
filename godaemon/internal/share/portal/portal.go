@@ -71,6 +71,7 @@ func (p *Portal) Handler() http.Handler {
 	mux.HandleFunc("POST /s/{token}/api/upload", p.upload)
 	mux.HandleFunc("GET /s/{token}/api/files", p.files)
 	mux.HandleFunc("GET /s/{token}/api/files/{name}", p.file)
+	mux.HandleFunc(assetsPrefix+"{path...}", p.asset)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { notFound(w) })
 	return p.securityHeaders(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !cleanPath(r.URL.Path) {
@@ -237,7 +238,11 @@ func (p *Portal) applyHeaders(h http.Header, r *http.Request, status int) {
 	embed := status == http.StatusOK && p.embedForPath(r.Context(), r.URL.Path)
 	h.Del("Access-Control-Allow-Origin")
 	h.Del("Access-Control-Allow-Credentials")
-	h.Set("Cache-Control", "no-store")
+	cache := "no-store"
+	if status == http.StatusOK && strings.HasPrefix(r.URL.EscapedPath(), assetsPrefix) {
+		cache = assetCacheControl
+	}
+	h.Set("Cache-Control", cache)
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	if embed {

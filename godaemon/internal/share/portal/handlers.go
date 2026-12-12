@@ -24,13 +24,10 @@ func (p *Portal) page(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer g.Unlock()
-	if p.d.Page != nil {
-		if body, ctype, ok := p.d.Page(r.Context()); ok {
-			w.Header().Set("Content-Type", ctype)
-			_, _ = w.Write(body)
-			return
-		}
+	g.Unlock()
+	if p.d.Web != nil && p.d.Web.page != nil {
+		p.d.Web.page.serve(w, r)
+		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, placeholderPage)

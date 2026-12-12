@@ -27,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/portal"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/svgcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 type shareWiring struct {
@@ -42,13 +43,13 @@ type shareWiring struct {
 	env        portal.LiveEnv
 	portalDeps portal.Deps
 	portal     *portal.Portal
+	creation   shareCreation
 }
 
 var errShareSeam = admin.ErrNotWired
 
 type shareSources struct {
 	local      admin.CoreLocalShare
-	page       func(context.Context) ([]byte, string, bool)
 	remind     func(context.Context, string, string, string) error
 	notifyFull func(context.Context, string, uint64) error
 	authority  admin.HostFences
@@ -278,17 +279,20 @@ func wireShare(c *core) error {
 		Prompts:         sharePrompts{c},
 	}
 	checker := svgcheck.New(shareSVG{svgcheck.OutboxReader{Sites: site, Bots: store, DataDir: c.shadowRoot}, c}, sharecore.NewSvgTracker())
+	dist, err := webui.FS()
+	if err != nil {
+		return err
+	}
+	web, err := portal.NewWeb(dist)
+	if err != nil {
+		return err
+	}
 	pdeps := portal.Deps{
-		Store: c.store,
-		Locks: c.state.BotLocks,
-		Bus:   c.bus,
-		Env:   env,
-		Page: func(ctx context.Context) ([]byte, string, bool) {
-			if page := c.share.sources.page; page != nil {
-				return page(ctx)
-			}
-			return nil, "", false
-		},
+		Store:    c.store,
+		Locks:    c.state.BotLocks,
+		Bus:      c.bus,
+		Env:      env,
+		Web:      web,
 		SvgCheck: checker.SpawnCheck,
 	}
 	c.share = shareWiring{
@@ -296,7 +300,7 @@ func wireShare(c *core) error {
 		store:      store,
 		conns:      conns,
 		site:       site,
-		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.shadowRoot, RemoveAll: c.shareRemoveAll, Canonicalize: filepath.EvalSymlinks},
+		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.shadowRoot, RemoveAll: c.shareRemover(), Canonicalize: filepath.EvalSymlinks},
 		prepare:    admin.PrepareDeps{Store: store, Local: local, Sites: site},
 		keep:       admin.KeepDeps{Store: store, Sites: site, Local: local, Kick: portal.Kick},
 		ids:        admin.LiveIdentities{Lookup: shareIdentities{c}},
@@ -304,6 +308,7 @@ func wireShare(c *core) error {
 		env:        env,
 		portalDeps: pdeps,
 		portal:     portal.New(pdeps),
+		creation:   shareCreation{c},
 	}
 	c.configureShareAPI()
 	listener := c.sharePortalListener
