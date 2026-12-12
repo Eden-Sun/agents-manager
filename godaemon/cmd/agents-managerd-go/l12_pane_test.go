@@ -343,7 +343,7 @@ func l12Build(t *testing.T, opts options) *l12World {
 		return nil
 	}}
 	domains = slices.Insert(slices.Insert(slices.Clone(saved), at+1, after), at, before)
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

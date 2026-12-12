@@ -116,7 +116,7 @@ func TestPatchRenamesTheProjectAndRejectsABlankLabel(t *testing.T) {
 	wantLc(t, err, ports.LcNotFound, "")
 }
 
-func TestPatchHandsAProjectOffAndAnHTTPNullLeavesItAlone(t *testing.T) {
+func TestPatchHandsAProjectOffAndNullClearsIt(t *testing.T) {
 	e := newCoreEnv(t)
 	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"handed_off_to":" agm-host "}`); err != nil {
 		t.Fatal(err)
@@ -124,28 +124,40 @@ func TestPatchHandsAProjectOffAndAnHTTPNullLeavesItAlone(t *testing.T) {
 	if h := e.cfg.patches[0].HandedOffTo; h == nil || *h == nil || **h != "agm-host" {
 		t.Fatalf("handoff = %v", h)
 	}
-	for _, body := range []string{`{"handed_off_to":"  "}`, `{"handed_off_to":3}`} {
+	for _, body := range []string{`{"handed_off_to":""}`, `{"handed_off_to":"  "}`, `{"handed_off_to":3}`} {
 		_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", body)
 		wantLc(t, err, ports.LcBad, "")
+	}
+	if len(e.cfg.patches) != 1 {
+		t.Fatal("invalid handoff was written")
 	}
 	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"handed_off_to":null,"role_policy":null}`); err != nil {
 		t.Fatal(err)
 	}
 	last := e.cfg.patches[len(e.cfg.patches)-1]
+	if last.HandedOffTo == nil || *last.HandedOffTo != nil || last.RolePolicy == nil || len(*last.RolePolicy) != 0 {
+		t.Fatalf("null must clear both fields: %+v", last)
+	}
+	if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	last = e.cfg.patches[len(e.cfg.patches)-1]
 	if last.HandedOffTo != nil || last.RolePolicy != nil {
-		t.Fatalf("serde reads null into Option<Value> as None: nothing changes over HTTP, got %+v", last)
+		t.Fatalf("omitted fields changed: %+v", last)
 	}
 }
 
 func TestOnlyTheUserSetsModeManagerPolicyDeputyOrDispatch(t *testing.T) {
 	e := newCoreEnv(t)
 	agm := e.agm()
-	for _, body := range []string{`{"mode":"expert"}`, `{"manager_bot_id":"x"}`, `{"role_policy":{}}`, `{"deputy":null}`, `{"specialist_dispatch":false}`} {
+	for _, body := range []string{`{"mode":"expert"}`, `{"manager_bot_id":"x"}`, `{"role_policy":{}}`, `{"role_policy":null}`, `{"deputy":null}`, `{"specialist_dispatch":false}`} {
 		_, err := e.call(asBot(agm), patchProject, "PATCH", "/api/projects/p1", body)
 		wantLc(t, err, ports.LcForbidden, "user_only")
 	}
 	e.bot("b-plain", "plain", "t")
 	_, err := e.call(asBot("b-plain"), patchProject, "PATCH", "/api/projects/p1", `{"label":"x"}`)
+	wantLc(t, err, ports.LcForbidden, "user_only")
+	_, err = e.call(asBot("b-plain"), patchProject, "PATCH", "/api/projects/p1", `{"handed_off_to":null}`)
 	wantLc(t, err, ports.LcForbidden, "user_only")
 	if _, err := e.call(asBot(agm), patchProject, "PATCH", "/api/projects/p1", `{"label":"x"}`); err != nil {
 		t.Fatalf("an AGM role may rename: %v", err)
@@ -157,6 +169,13 @@ func TestOnlyTheUserSetsModeManagerPolicyDeputyOrDispatch(t *testing.T) {
 
 func TestRolePolicyIsValidatedPerRole(t *testing.T) {
 	e := newCoreEnv(t)
+	for _, body := range []string{`{"role_policy":1}`, `{"role_policy":[]}`, `{"role_policy":true}`} {
+		_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", body)
+		wantLc(t, err, ports.LcBadValue, "invalid_role_policy")
+	}
+	if len(e.cfg.patches) != 0 {
+		t.Fatal("invalid policy was written")
+	}
 	_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"role_policy":{"boss":{}}}`)
 	lc := wantLc(t, err, ports.LcBadValue, "invalid_role_policy")
 	if lc.Body["role"] != "boss" {
@@ -171,6 +190,15 @@ func TestRolePolicyIsValidatedPerRole(t *testing.T) {
 	}
 	if rp := e.cfg.patches[0].RolePolicy; rp == nil || *(*rp)["manager"].KeepWarmAfterMin != 30 {
 		t.Fatalf("%v", rp)
+	}
+	for _, body := range []string{`{"role_policy":null}`, `{"role_policy":{}}`} {
+		if _, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", body); err != nil {
+			t.Fatal(err)
+		}
+		rp := e.cfg.patches[len(e.cfg.patches)-1].RolePolicy
+		if rp == nil || len(*rp) != 0 {
+			t.Fatalf("policy not cleared: %v", rp)
+		}
 	}
 }
 
