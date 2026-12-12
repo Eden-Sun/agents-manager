@@ -315,6 +315,34 @@ func TestSwapWindowServiceCredentialsAreScoped(t *testing.T) {
 		}
 	}
 }
+func TestSwapWindowRejectsInvalidCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		path    string
+		headers http.Header
+		message string
+	}{
+		{"restart_window", swapPath, swapService("daemon-swap", "swap-token"), "commit 要是 7～64 碼十六進位的 git sha"},
+		{"lease_acquire", "/api/supervisor/leases/restart/acquire", userHeader(), "commit must be 7-64 hex characters (a git sha)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := swapNew(t)
+			body := map[string]any{"owner": "ops", "commit": "main"}
+			if tc.name == "lease_acquire" {
+				body["approval_id"] = "missing"
+			}
+			w := f.post(tc.path, tc.headers, body)
+			m := swapMap(t, w)
+			if w.Code != http.StatusBadRequest || len(m) != 2 || m["error"] != "bad_request" || m["message"] != tc.message {
+				t.Fatalf("invalid commit = %d %s, want 400 bad_request with %q", w.Code, w.Body, tc.message)
+			}
+			if approvals, leases := f.count("SELECT count(*) FROM supervisor_approvals"), f.count("SELECT count(*) FROM supervisor_leases"); approvals != 0 || leases != 0 {
+				t.Fatalf("invalid commit wrote %d approvals and %d leases", approvals, leases)
+			}
+		})
+	}
+}
+
 func TestSwapWindowUnreadableStateFailsClosed(t *testing.T) {
 	f := swapNew(t)
 	w := f.ask("ops", "abc1234")
