@@ -107,7 +107,7 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 
 - 收件：`ingest.Service.IngestUserPrompt` 已填進 `sendwire.Ext.IngestUserPrompt`，`[ledger] auto_ingest` 每次從 `c.hosts.cfg` 的記憶體值讀（同 Rust `cfg().get()`，手改檔案不熱載入）。啟動路徑（`start.Sends`）未接：`start.Relay` 沒有 `Daemon` 欄位，User lane 的 daemon 回合分辨不出；補上後接 `c.projects.ingest.IngestStartPrompt`。
 - 代班改派與摘要：`ledger.DeputyLedger` 已在 `wireAPIRelay` 填進 `relay.Deps.Ledger`。
-- 提醒：`c.projects.sweepReminders` 已建好、還沒有呼叫端；要接在 `c.lcRun.peers.SweepChildDone` 裡 child_done、relay_requests、relay_deputy 之後。`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
+- 提醒：`c.projects.sweepReminders` 由 `c.lcRun.peers.SweepChildDone` 的最後一段呼叫（見「relay 週期清掃」）。`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
 - 啟動摘要：`ledger.StartupDigestFor` 已指派給 `c.lcRun.launcher.StartupDigest`。
 - `ConfigureDeploy` 不呼叫：Go 拿得到的 sha 與執行檔路徑是 Go 自己的，不是線上 daemon 的。
 
@@ -2363,6 +2363,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - Recheck（#2543，`wire_api_recheck.go`）：入口在 `internal/runners/recheck`（一顆 bot 同時只判一次、鎖探測、遠端 hook 收取、等 hook 收件匣、reconcile、補 progress poller、判定、composer 警示與佇列排程），畫面觀察與判定沿用 `internal/lifecycle/recheck`。`c.api.recheck.warnings` 是唯一一顆 `ComposerWarnings`，同時接給 `c.lcRun.peers.ComposerWarning` 與 `c.lcSend.peers` 的 Mark／Clear；`Retain` 等 `events.in.RetainRunState`。bot 與 run 的檢查照 Rust 先回 404／409／422，之後才查依賴（`recheckEnv.Ready`），缺一項就回 503 not_wired，這時還沒寫 DB、沒送鍵。`ports.HerdrPaneInfo.AgentStatus` 是為它新增的：判定要的是 `pane.get` 的狀態，不是 `agent.get` 的。
 - `/relay/*`（#2544）歸 core 群組，依賴缺時轉 Rust（見下一條）。
 - relay 相關 port（#2544，`wire_api_relay.go`）：`c.api.relay.deps` 是 core 唯一一顆 `runners/relay.Deps`，同時給 `Runtime.Relay`、`Followups`、`relaypolicy.Deputy` 與 `expertcluster.Deputy`；`c.api.relay.watch` 是唯一一顆 `live.Relay`，relay-watch 重掛要用它；`agentrelay.Store` 單一實例放 `c.lcObs.peers.relays`，announce 與 hook 認領共用。晚接的依賴由轉接型別的 `RouteGap(路由)` 在請求當下回報，缺就由 api/core 整條轉 Rust：`/api/relay/resolve` 等 quota.Store 與 reconcile.Runner；`/relay/spawn/{begin,finish,abort}`（permit 在行程內，三條同進退）等 `c.api.relay.notePurpose`（reconcile.PaneScan）、StartPreflight、models-refresh 迴圈；`/relay/spawn/claim` 等 reconcile.Runner；`/relay/pane` 等 reconcile.Runner 與 notePurpose；`/relay/announce` 等 ArmProgress 與 SweepDeadPanes。`/api/relay-requests` 與 `/relay/kids` 已由 Go 回。`Ledger`＝`ledger.DeputyLedger`；`APIBots` 在 core 沒有可接的實例，呼叫一律回 not_wired。
+- relay 週期清掃（#2564 S7b，`wire_relay_sweep.go`，`wireRelaySweep` 排在 `domains` 最後）：指派 `c.lcRun.peers.SweepChildDone`，照 Rust `s6_l::sweep_child_done` 依序跑 `ChildDoneSweep`（child_done）→ `Sweep`（relay_requests，含 followup）→ `DeputySweep`（relay_deputy）→ `c.projects.sweepReminders`（ledger_reminders）。各段自己記錯誤、不回傳，前段失敗不擋後段。
+  - 用的就是 `c.api.relay.deps` 那一顆，不另建 `relay.Deps`；鎖（`c.run.relayLocks`）、閘（`c.run.spawnGate`）、收件（`c.lcRun.run.Inbox`）因此與路由同一份。
+  - 送出前先過與 `POST /api/bots/{id}/prompt`（`queue_if_busy`）同一道依賴檢查。依賴沒接齊時回 `relay.ErrNotWired`：`relay_requests` 不加 `attempts`、不標 `failed`、不發告警，child_done 不記失敗 turn，留到下一輪。其他送出錯誤照 Rust 計次。
+  - 還沒有來源的依賴登記在 `pendingRelaySweepInputs`，啟動時核對：`RefreshBackground` 沒接時 child_done 那一段整段不跑（不知道背景工作還在不在跑，不能通知 parent 已完成）；`APIBots` 沒接時，目標是 API bot 的請求維持 `pending`。
 - `GET /api/bots/{id}/pending-question` 的四個依賴（`wire_api_pending.go`，#2502）：單一實例放 `c.pending`（`remote`＝`pendingquestion.Remote`、`rollouts`＝`remoterollout.Reader`、`codexAsync`＝`codexasync.Observer`、`judge`＝`judge.Service`），之後的 survey-watcher、events、judge 接線取用這幾顆，不另建。主機、session、身份直接用 `c.hosts` 的實例；路徑守門是 `c.lcObs.roots` 的同一份 `LocalTranscriptAllowed`，只把身份來源換成 `c.hosts.identities`。影子模式不給使用者家目錄：本機 transcript 守門一律不過、本機 codex rollout 一律讀不到（前者回 null，後者只回畫面題數）；遠端走拒絕埠，同樣降級；judge 金鑰不讀，所以只會回已存的建議、不會新問。
 - HookSink（`apiHookSink`）：`OfferStatusline` 在收到 hook 當下才查 `c.events.runtime`（`wireAPI` 早於 `wireEvents`，events runtime 要等 pendingEventInputs 清空才建），有就交給 `SubmitStatusLine`，沒有就 `slog.Warn` 記下丟掉的那筆，不靜默。`WakeInbox` 不動作：hook 已寫進 durable 收件匣，events worker 每 5 秒（`hookPollEvery`）輪詢，少了喚醒只是延遲，不會漏。
 
