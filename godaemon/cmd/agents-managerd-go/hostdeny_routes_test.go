@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -21,11 +22,28 @@ import (
 )
 
 const (
-	hostDenyUIToken = "ui-hostdeny-token"
-	hostDenySvcID   = "daemon-swap"
-	hostDenySvcTok  = "svc-hostdeny-token"
-	hostDenyBody    = `{"name":"box1","ssh":"me@box1","kind":"claude","via_bot_id":"b1","confirm":true}`
+	hostDenyUIToken    = "ui-hostdeny-token"
+	hostDenySvcID      = "daemon-swap"
+	hostDenySvcTok     = "svc-hostdeny-token"
+	hostDenyBody       = `{"name":"box1","ssh":"me@box1","kind":"claude","via_bot_id":"b1","confirm":true}`
+	hostDenyChildSpawn = "spawn-1"
+	hostDenyChildTok   = "child-token-1"
 )
+
+type hostDenyChildAuth struct{}
+
+func (hostDenyChildAuth) ChildAuthWired() bool { return true }
+
+func (hostDenyChildAuth) AuthenticateChild(_ context.Context, spawnID, token string) (string, string, int) {
+	if spawnID == hostDenyChildSpawn && token == hostDenyChildTok {
+		return "child-1", "b1", 0
+	}
+	return "", "", http.StatusUnauthorized
+}
+
+var hostDenyRoutesElsewhere = map[string]string{
+	"GET /api/integration-updates": "bot 可讀，不在主機管理拒絕表裡",
+}
 
 var hostDenyGroups = []string{"hostcrud", "hostgh", "hostlogin", "hostupdate", "hostherdr", "hostchain", "hostidentity"}
 
@@ -170,6 +188,8 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 			_, _ = w.Write([]byte(`{"error":"forbidden","reason":"user_only"}`))
 		}),
 	})
+	deps.SetChildAuthenticator(hostDenyChildAuth{})
+	t.Cleanup(func() { deps.SetChildAuthenticator(nil) })
 	t.Cleanup(deps.Reset)
 	t.Setenv(deps.P2GroupsEnv, strings.Join(hostDenyGroups, ","))
 	handler := routes.Handler(http.NotFoundHandler())
@@ -182,13 +202,12 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 	}
 
 	principals := []struct {
-		name      string
-		headers   map[string]string
-		forwarded bool
+		name    string
+		headers map[string]string
 	}{
-		{"bot", map[string]string{"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": "tok1"}, false},
-		{"child", map[string]string{"X-AM-Child-Spawn-Id": "spawn-1", "X-AM-Child-Token": "child-token-1"}, true},
-		{"service", map[string]string{"X-AM-Service-Id": hostDenySvcID, "X-AM-Service-Token": hostDenySvcTok}, false},
+		{"bot", map[string]string{"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": "tok1"}},
+		{"child", map[string]string{"X-AM-Child-Spawn-Id": hostDenyChildSpawn, "X-AM-Child-Token": hostDenyChildTok}},
+		{"service", map[string]string{"X-AM-Service-Id": hostDenySvcID, "X-AM-Service-Token": hostDenySvcTok}},
 	}
 
 	send := func(route string, headers map[string]string) (int, string, []string) {
@@ -205,7 +224,6 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 	}
 
 	for _, route := range table {
-		method, path := hostDenyTarget(route)
 		for _, p := range principals {
 			before := hostDenyState(t, ro, home, dir)
 			code, body, seen := send(route, p.headers)
@@ -213,20 +231,47 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 			if code != http.StatusForbidden {
 				t.Errorf("%s as %s: want 403, got %d %s", route, p.name, code, body)
 			}
+			if p.name == "child" {
+				want := hostDenyChildBody(route)
+				if body != want {
+					t.Errorf("%s as child: want %s, got %s", route, want, body)
+				}
+			}
 			if before != after {
 				t.Errorf("%s as %s changed state (DB or files) before the 403", route, p.name)
 			}
-			if p.forwarded {
-				if want := []string{method + " " + path}; !slices.Equal(seen, want) {
-					t.Errorf("%s as %s: child credentials must be forwarded to Rust exactly once, got %v", route, p.name, seen)
-				}
-			} else if len(seen) != 0 {
+			if len(seen) != 0 {
 				t.Errorf("%s as %s: Go must refuse without forwarding, but Rust was called: %v", route, p.name, seen)
 			}
 		}
 		code, body, _ := send(route, map[string]string{"X-AM-Token": hostDenyUIToken})
 		if code == http.StatusForbidden && strings.Contains(body, "user_only") {
 			t.Errorf("%s as the user is refused as user_only: the table no longer reaches the handler", route)
+		}
+	}
+}
+
+func hostDenyChildBody(route string) string {
+	if method, _, _ := strings.Cut(route, " "); method == http.MethodGet {
+		return `{"error":"forbidden","reason":"user_only"}`
+	}
+	return `{"error":"child_scope_denied"}`
+}
+
+func TestEveryRouteInTheHostManagementGroupsIsInTheDenyTable(t *testing.T) {
+	covered := map[string]bool{}
+	for _, route := range hostDenyRoutes {
+		covered[route] = true
+	}
+	for _, c := range hdWiredRoutes {
+		covered[c.route] = true
+	}
+	for _, group := range hostDenyGroups {
+		for _, route := range hostP2Routes[group] {
+			if _, ok := hostDenyRoutesElsewhere[route]; ok || covered[route] {
+				continue
+			}
+			t.Errorf("%s is registered in group %s but is not in the host-management deny table", route, group)
 		}
 	}
 }
