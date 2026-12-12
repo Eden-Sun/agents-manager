@@ -863,6 +863,12 @@
   color: var(--text-faint);
 }
 
+.quota-pop-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (width <= 640px) {
 
   .main-head .quota-bars-open,

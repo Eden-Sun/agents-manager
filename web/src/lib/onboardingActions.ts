@@ -29,7 +29,7 @@ export function releaseInstall(key: string, id: string): boolean {
 
 const busyKey = (host: string, kind: BotKind) => `install:${host || 'local'}:${kind}`
 
-export async function installKindOnHost(host: string, kind: BotKind): Promise<boolean> {
+export async function installKindOnHost(host: string, kind: BotKind, opts?: { openShell?: boolean }): Promise<boolean> {
   const s = useStore.getState()
   if (kind === 'agy') return s.installAgy(host)
   const key = busyKey(host, kind)
@@ -40,7 +40,9 @@ export async function installKindOnHost(host: string, kind: BotKind): Promise<bo
   try {
     const r = await api.installToolInShell(host, kind, installId)
     if (!ownsInstall(key, installId)) return true
-    useStore.getState().viewHostShell({ host: host || 'local', pane_id: r.pane_id, tab_id: '', workspace_id: '', cwd: r.cwd, created_at: '' })
+    if (opts?.openShell !== false) {
+      useStore.getState().viewHostShell({ host: host || 'local', pane_id: r.pane_id, tab_id: '', workspace_id: '', cwd: r.cwd, created_at: '' })
+    }
     const targetHost = hostLabel(!host || host === 'local' ? 'local' : host)
     useStore.getState().notify('info', t('已在 {host} 開 shell 安裝 {kind}，裝完會自動重新偵測', { host: targetHost, kind }))
     setTimeout(() => releaseInstall(key, installId), 16 * 60_000)
