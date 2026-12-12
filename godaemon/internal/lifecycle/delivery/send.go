@@ -632,6 +632,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 			return truncatedResult(empty()), nil
 		}
 	}
+	if bot.Kind == "muse" && state == composer.BoxNonEmpty {
+		if matched, applies := composer.MuseVisibleTailMatches(seen, text); applies && !matched {
+			return done(unproven("composer_unreadable")), nil
+		}
+	}
 	switch state {
 	case composer.BoxNonEmpty:
 	case composer.BoxEmpty:

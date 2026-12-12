@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
@@ -34,7 +33,6 @@ const (
 
 	failedNote = "這一則貼進了輸入框，但 Enter 沒有生效（送達證不出來）；daemon 補按過一次 Enter，字還留在框裡，所以標成失敗、沒有清掉輸入框。" +
 		"請到終端看一下：要送就按 Enter，不要就清掉；框裡有字的期間，之後的訊息都送不進去。"
-	clearedNote = "這一則貼進了輸入框，但 Enter 沒有生效（送達證不出來）；daemon 補按過一次 Enter 仍沒送出，已標成失敗，輸入框裡這一則的字也清掉了，之後的訊息可以正常送達。"
 )
 
 type Client interface {
@@ -357,7 +355,7 @@ func (c *Checker) stillInBox(ctx context.Context, run db.Run, bot db.Bot, turn d
 	if ok {
 		return c.PressEnterOnce(ctx, run, bot.Kind, turn, sent)
 	}
-	return c.failUndelivered(ctx, run, bot, turn, sent)
+	return c.failUndelivered(ctx, run, bot, turn)
 }
 
 var errDismiss = errors.New("codex completion could not be dismissed with the draft intact")
@@ -453,64 +451,7 @@ func sameStr(a, b *string) bool {
 	return *a == *b
 }
 
-func (c *Checker) clearOurDraft(ctx context.Context, run db.Run, bot db.Bot, turn db.Turn, sent []string) bool {
-	if len(sent) == 0 {
-		return false
-	}
-	client, err := c.d.Host.ClientFor(ctx, run)
-	if err != nil {
-		return false
-	}
-	pane := ""
-	if run.PaneID != nil {
-		pane = *run.PaneID
-	}
-	cleared := false
-	_, _ = c.d.Host.RunIfCurrent(ctx, client.Fence(), func(ctx context.Context) error {
-		same, err := c.stillTheSame(ctx, run, turn)
-		if err != nil || !same {
-			return err
-		}
-		screen, err := client.ReadComposer(ctx, pane)
-		if err != nil {
-			return err
-		}
-		holds := false
-		for _, p := range sent {
-			if composer.HoldsPrompt(bot.Kind, screen, p) {
-				holds = true
-				break
-			}
-		}
-		if !holds {
-			return nil
-		}
-		if err := client.SendKeys(ctx, pane, []string{"ctrl+c"}); err != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(700 * time.Millisecond):
-		}
-		screen, err = client.ReadComposer(ctx, pane)
-		if err != nil {
-			return err
-		}
-		if composer.BoxStateWithin(bot.Kind, screen, composer.TypedTail(sent[0])) == composer.BoxEmpty {
-			cleared = true
-		}
-		return nil
-	})
-	return cleared
-}
-
-func (c *Checker) failUndelivered(ctx context.Context, run db.Run, bot db.Bot, turn db.Turn, sent []string) (stuckturns.Recovery, error) {
-	cleared := c.clearOurDraft(ctx, run, bot, turn, sent)
-	note := failedNote
-	if cleared {
-		note = clearedNote
-	}
+func (c *Checker) failUndelivered(ctx context.Context, run db.Run, bot db.Bot, turn db.Turn) (stuckturns.Recovery, error) {
 	var m db.Message
 	applied := false
 	err := c.d.DB.Write(ctx, func(q db.CoreConn) error {
@@ -519,7 +460,7 @@ func (c *Checker) failUndelivered(ctx context.Context, run db.Run, bot db.Bot, t
 			return err
 		}
 		applied = true
-		m, err = messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: turn.ConversationID, TurnID: &turn.ID, Role: "system", Content: note, Source: "system"})
+		m, err = messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: turn.ConversationID, TurnID: &turn.ID, Role: "system", Content: failedNote, Source: "system"})
 		return err
 	})
 	if err != nil {
@@ -528,18 +469,12 @@ func (c *Checker) failUndelivered(ctx context.Context, run db.Run, bot db.Bot, t
 	if !applied {
 		return stuckturns.Wait, nil
 	}
-	slog.Warn("an unproven prompt stayed in the composer after one Enter; turn failed", "turn", turn.ID, "bot", bot.Name, "run", run.ID, "cleared", cleared)
+	slog.Warn("an unproven prompt stayed in the composer after one Enter; turn failed", "turn", turn.ID, "bot", bot.Name, "run", run.ID)
 	c.d.Host.EmitMessageAdded(ctx, ports.BotID(bot.ID), m)
 	c.d.Host.EmitTurn(ctx, ports.TurnID(turn.ID))
-	if cleared {
-		c.alert(ctx, bot, turn, "undelivered_draft",
-			"這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，輸入框裡這一則的字已清掉。",
-			"輸入框已清掉這一則，之後的送達會恢復。")
-	} else {
-		c.alert(ctx, bot, turn, "undelivered_draft",
-			"這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，字還留在框裡。",
-			"到終端看這顆 bot 的輸入框：要送就按 Enter，不要就清掉，之後的送達才會恢復。")
-	}
+	c.alert(ctx, bot, turn, "undelivered_draft",
+		"這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，字還留在框裡。",
+		"到終端看這顆 bot 的輸入框：要送就按 Enter，不要就清掉，之後的送達才會恢復。")
 	return stuckturns.Failed, nil
 }
 
