@@ -213,7 +213,6 @@ PATCH	/api/projects/{id}/schedules	rust-405	Rust 沒有這個方法，授權層�
 DELETE	/api/projects/{id}/schedules	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/upstream-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/integration-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
-POST	/api/hosts/{name}/herdr-integration	P3-5b #2481	
 GET	/api/bots/{id}/promote	P3-5k #2499	
 PUT	/api/bots/{id}/promote	P3-5k #2499	
 PATCH	/api/bots/{id}/promote	P3-5k #2499	
@@ -295,7 +294,6 @@ POST	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/hosts/{name}/herdr-update	P3-5b #2481	
 PUT	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
