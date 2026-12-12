@@ -161,6 +161,14 @@ func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
 			link(t, root, at)
 			t.Setenv("AM_DATA_DIR", filepath.Join(at, "not-yet"))
 		},
+		"AM_DATA_DIR linked to a folder inside it": func(t *testing.T, root, _ string, _ *options) {
+			inside, at := filepath.Join(root, "inside"), filepath.Join(t.TempDir(), "alias")
+			if err := os.Mkdir(inside, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link(t, inside, at)
+			t.Setenv("AM_DATA_DIR", at)
+		},
 		"the live data dir": func(_ *testing.T, _, live string, o *options) { o.shadowDB = filepath.Join(live, db.FileName) },
 		"a folder linked to the live one": func(t *testing.T, root, live string, _ *options) {
 			link(t, live, filepath.Join(root, "agm"))
@@ -200,7 +208,7 @@ func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
 	opts := shadowOptions(t)
 	opts.serveAPI = true
 	link(t, t.TempDir(), filepath.Join(filepath.Dir(opts.shadowDB), "harmless"))
-	t.Setenv("AM_DATA_DIR", filepath.Join(t.TempDir(), "elsewhere"))
+	t.Setenv("AM_DATA_DIR", filepath.Join(filepath.Dir(filepath.Dir(opts.shadowDB)), "not-made-yet"))
 	c, err := buildCore(opts)
 	if err != nil {
 		t.Fatalf("a shadow of its own: %v", err)
