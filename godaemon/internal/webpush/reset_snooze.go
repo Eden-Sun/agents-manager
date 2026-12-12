@@ -97,7 +97,10 @@ func (r ResetSnooze) Clear(ctx context.Context, key string, now time.Time) (bool
 		return false, nil
 	}
 	delete(live, key)
-	return true, r.write(ctx, snoozePath(r.DataDir), live)
+	if err := r.write(ctx, snoozePath(r.DataDir), live); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r ResetSnooze) forgetSeen(ctx context.Context, key string) {

@@ -20,7 +20,6 @@ import (
 )
 
 var pendingPorts = map[string]string{
-	"QuotaAccess":    "W2",
 	"SystemMessages": "W1D",
 }
 
