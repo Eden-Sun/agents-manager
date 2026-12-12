@@ -20,10 +20,7 @@ GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授�
 PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/build/remote	unassigned	未列入任何 P3 單
-PUT	/api/build/remote	unassigned	未列入任何 P3 單
-POST	/api/build/remote/install-toolchain	unassigned	未列入任何 P3 單
-POST	/api/build/remote/test	unassigned	未列入任何 P3 單
+PUT	/api/build/remote	unassigned	config.Store 還不擁有 [build]（#2564 M15 留下）；擁有後接在 internal/api/buildremote，密碼檔照 Rust commit_remote
 GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/changelog/translation	P3-5i #2469	
 POST	/api/changelog/translation	P3-5i #2469	

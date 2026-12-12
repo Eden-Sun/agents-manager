@@ -42,11 +42,15 @@ func passwordIsSet(dataDir string, r remoteCfg) bool {
 }
 
 func readSecret(dataDir string, r remoteCfg) (string, bool, error) {
+	return readSecretWith(dataDir, r, os.ReadFile)
+}
+
+func readSecretWith(dataDir string, r remoteCfg, read func(string) ([]byte, error)) (string, bool, error) {
 	p, ok, err := passwordPath(dataDir, r)
 	if err != nil || !ok {
 		return "", false, err
 	}
-	raw, err := os.ReadFile(p)
+	raw, err := read(p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && r.PasswordID == nil {
 			return "", false, nil
@@ -120,8 +124,10 @@ func passwordModeFor(s starter, dataDir string) (passwordMode, string, error) {
 		p, err := askpassHelper(dataDir)
 		return passwordAskpass, p, err
 	}
-	return passwordNone, "", errors.New("這台機器沒有 `sshpass`，ssh 也太舊（OpenSSH 8.4 以下沒有 SSH_ASKPASS_REQUIRE）。裝 sshpass、升級 ssh，或把密碼清掉改用 SSH 金鑰／agent")
+	return passwordNone, "", errNoPasswordMode
 }
+
+var errNoPasswordMode = errors.New("這台機器沒有 `sshpass`，ssh 也太舊（OpenSSH 8.4 以下沒有 SSH_ASKPASS_REQUIRE）。裝 sshpass、升級 ssh，或把密碼清掉改用 SSH 金鑰／agent")
 
 func authFor(s starter, r remoteCfg, dataDir string) (sshAuth, error) {
 	if r.isLocal() {

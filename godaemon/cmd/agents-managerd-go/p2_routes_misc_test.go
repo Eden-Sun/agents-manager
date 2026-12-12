@@ -1,6 +1,11 @@
 package main
 
 var miscP2Routes = map[string][]string{
+	"build-remote": {
+		"GET /api/build/remote",
+		"POST /api/build/remote/test",
+		"POST /api/build/remote/install-toolchain",
+	},
 	"ai-text": {
 		"POST /api/bots/{id}/voice/transcriptions",
 		"POST /api/messages/{id}/translate",

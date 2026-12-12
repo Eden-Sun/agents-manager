@@ -58,7 +58,6 @@ var pollGaps = map[string]string{
 	"sendwire.Ext.ArmStall":                "L4：arm_stall／resend 尚無 Go 實作",
 	"sendwire.Ext.Observed":                "W1C #2520：observed.Tracker 是 c.lcObs.hooks 晚建的實例，Ext 只收指標，沒有晚綁定的入口",
 	"relay.OnCompletedTurn":                "c.lcRun.peers.RefreshBackgroundJobs 沒有人指派（見 pendingRelaySweepInputs）：不知道背景工作還在不在跑，不能通知 parent 已完成",
-	"judge.Service":                        "wire_api_pending.go 另建一顆 judge.Service；要改用 c.lcPoll.judge，保險絲計數才不會分兩份",
 	"probews.Registry":                     "W2 #2521：額度與模型探測要用 c.lcPoll.probes 這一顆登記 workspace，尚未接",
 	"spoolreplay.Deps.Instance":            "RuntimeMeta 沒有 instance slug，先用預設實例",
 }
