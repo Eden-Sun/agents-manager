@@ -100,9 +100,7 @@ type eventsInputs struct {
 	RetainBotState   func(ctx context.Context, live []string)
 }
 
-var pendingEventInputs = map[string]string{
-	"ChangelogDetected": "misc M2（go/2538-misc）：changelog_translate::kick_detected 尚無 Go 實作",
-}
+var pendingEventInputs = map[string]string{}
 
 type statusInputs struct {
 	Counts     *lcaux.BackgroundCounts
