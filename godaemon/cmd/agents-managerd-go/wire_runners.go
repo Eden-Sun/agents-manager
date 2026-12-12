@@ -72,7 +72,7 @@ func wireRunners(c *core) error {
 		limits:      lateLimits{store: c.store, run: &c.run},
 	}
 	c.run.peers = runnersPeersOf(c)
-	c.run.quotaStore = quota.NewStore(c.shadowRoot, c.run.peers.quotaIDs, c.run.peers.quotaHosts, cache, func(kind string, payload map[string]any) {
+	c.run.quotaStore = quota.NewStore(c.dataRoot(), c.run.peers.quotaIDs, c.run.peers.quotaHosts, cache, func(kind string, payload map[string]any) {
 		c.runnerEmit(c.lifetime(), kind, payload)
 	})
 	wireRunnersModels(c)

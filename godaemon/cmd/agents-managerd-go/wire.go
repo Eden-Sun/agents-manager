@@ -33,6 +33,7 @@ const (
 )
 
 type options struct {
+	configDir string
 	live      bool
 	dataDir   string
 	shadowDB  string
@@ -251,10 +252,12 @@ func newShadowCore(opts options) (*core, error) {
 	if err != nil {
 		return fail(fmt.Errorf("算不出實例名：%w", err))
 	}
-	return assembleCore(opts, root, instance, conn, store, dir, work), nil
+	c := assembleCore(opts, instance, conn, store)
+	c.shadowRoot, c.shadowDir, c.shadowWork = root, dir, work
+	return c, nil
 }
 
-func assembleCore(opts options, root, instance string, conn *sql.DB, store *db.CoreStore, dir *os.Root, work string) *core {
+func assembleCore(opts options, instance string, conn *sql.DB, store *db.CoreStore) *core {
 	state := opts.state
 	if state == nil {
 		state = appstate.Daemon()
@@ -269,9 +272,6 @@ func assembleCore(opts options, root, instance string, conn *sql.DB, store *db.C
 		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
 		deny:       &denyPort{},
-		shadowRoot: root,
-		shadowDir:  dir,
-		shadowWork: work,
 		instance:   instance,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
@@ -283,11 +283,18 @@ func assembleCore(opts options, root, instance string, conn *sql.DB, store *db.C
 	return c
 }
 
+func (c *core) dataRoot() string {
+	if c.opts.live {
+		return c.opts.dataDir
+	}
+	return c.shadowRoot
+}
+
 func (c *core) closeResources() {
 	for i := len(c.onShutdown) - 1; i >= 0; i-- {
 		c.onShutdown[i]()
 	}
-	if c.closeLive != nil {
+	if c.opts.live {
 		c.closeLive()
 		return
 	}
@@ -296,10 +303,18 @@ func (c *core) closeResources() {
 }
 
 func (c *core) closeShadowResources() {
+	if c.opts.live || !db.IsShadow(c.conn) {
+		return
+	}
 	if err := c.conn.Close(); err != nil {
 		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
 	}
-	_ = c.shadowDir.RemoveAll(c.shadowWork)
+	if c.shadowDir == nil {
+		return
+	}
+	if c.shadowRoot != "" && c.shadowDir.Name() == c.shadowRoot && filepath.Base(c.shadowWork) == c.shadowWork && strings.HasPrefix(c.shadowWork, ".agm-core-") {
+		_ = c.shadowDir.RemoveAll(c.shadowWork)
+	}
 	c.shadowDir.Close()
 }
 

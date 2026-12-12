@@ -86,7 +86,8 @@ func newLiveCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := assembleCore(opts, root, instance, conn, store, nil, "")
+	opts.configDir, opts.dataDir = opts.dataDir, root
+	c := assembleCore(opts, instance, conn, store)
 	c.closeLive = release
 	return c, nil
 }
@@ -95,7 +96,7 @@ func (c *core) openLiveAPI() error {
 	if err := deps.CheckReadRoutes(); err != nil {
 		return err
 	}
-	dir := c.shadowRoot
+	dir := c.dataRoot()
 	path := filepath.Join(dir, "ui-token")
 	raw, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

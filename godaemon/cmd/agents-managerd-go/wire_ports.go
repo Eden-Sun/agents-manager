@@ -140,9 +140,9 @@ func (shadowBgTasks) PortMode() ports.Mode { return ports.ModeReplay }
 type runtimeMeta struct{ c *core }
 
 func (m runtimeMeta) PortMode() ports.Mode { return m.c.opts.mode }
-func (m runtimeMeta) DataDir() string      { return m.c.shadowRoot }
+func (m runtimeMeta) DataDir() string      { return m.c.dataRoot() }
 func (m runtimeMeta) BotDir(botID ports.BotID) (string, error) {
-	return ports.BotDirUnder(m.c.shadowRoot, botID)
+	return ports.BotDirUnder(m.c.dataRoot(), botID)
 }
 func (m runtimeMeta) ExePath() string           { return m.c.opts.exe }
 func (m runtimeMeta) ListenPort() uint16        { return m.c.opts.port }

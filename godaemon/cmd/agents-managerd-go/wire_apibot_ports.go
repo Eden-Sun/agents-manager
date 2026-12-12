@@ -133,7 +133,7 @@ func (s apibotCapLimits) CapLimits(ctx context.Context) (apicap.Limits, error) {
 		}
 		return apicap.Limits{}, errAPIBotCapUnreadable
 	}
-	raw, err := s.c.rt.LocalFS.ReadFile(ctx, config.PathIn(s.c.rt.RuntimeMeta.DataDir()), 0)
+	raw, err := s.c.rt.LocalFS.ReadFile(ctx, s.c.configPath(), 0)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return refuse("missing")
