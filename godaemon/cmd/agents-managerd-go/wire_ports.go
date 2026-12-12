@@ -219,6 +219,14 @@ func (f shadowFS) Remove(ctx context.Context, path string) error {
 }
 
 func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	return f.writeFileAtomic(ctx, path, data, mode, nil)
+}
+
+func (f shadowFS) WriteFileAtomicChecked(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
+	return f.writeFileAtomic(ctx, path, data, mode, beforeRename)
+}
+
+func (f shadowFS) writeFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -251,6 +259,11 @@ func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte,
 	}
 	if err := h.Close(); err != nil {
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(); err != nil {
+			return err
+		}
 	}
 	if err := f.dir.Rename(tmp, rel); err != nil {
 		return f.confine(path, err)

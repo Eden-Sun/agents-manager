@@ -76,11 +76,29 @@ func undoTable(latest, before, applied map[string]any, path string) error {
 	return nil
 }
 
+func undoEqual(a, b any) bool {
+	if reflect.DeepEqual(a, b) {
+		return true
+	}
+	empty := func(v any) bool {
+		switch x := v.(type) {
+		case nil:
+			return true
+		case []any:
+			return len(x) == 0
+		case map[string]any:
+			return len(x) == 0
+		}
+		return false
+	}
+	return empty(a) && empty(b)
+}
+
 func undoValue(latest, before, applied any, path string) (any, error) {
-	if reflect.DeepEqual(before, applied) || reflect.DeepEqual(latest, before) {
+	if undoEqual(before, applied) || undoEqual(latest, before) {
 		return latest, nil
 	}
-	if reflect.DeepEqual(latest, applied) {
+	if undoEqual(latest, applied) {
 		return before, nil
 	}
 	lt, lok := latest.(map[string]any)

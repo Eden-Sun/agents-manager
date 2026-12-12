@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"reflect"
 
 	"github.com/BurntSushi/toml"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 var ErrChangedAfterCreate = ports.NewPortError(ports.PortConflict, "config.toml changed after this change created it; keeping the file as it is")
+
+var errChangedDuringRestore = errors.New("config.toml changed during the restore write")
 
 type Change struct {
 	Before, Next Config
@@ -119,6 +120,13 @@ func (s *Store) restoreIfExpected(ctx context.Context, expected, text []byte) (b
 		return false, nil
 	}
 	if text == nil {
+		disk, err := s.readDisk(ctx)
+		if err != nil {
+			return false, err
+		}
+		if !sameDisk(disk, expected) {
+			return false, nil
+		}
 		if err := s.fs.Remove(ctx, s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove %s: %w", s.path, err)
 		}
@@ -128,7 +136,20 @@ func (s *Store) restoreIfExpected(ctx context.Context, expected, text []byte) (b
 	if info, statErr := s.fs.Stat(ctx, s.path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
-	if err := s.fs.WriteFileAtomic(ctx, s.path, text, mode); err != nil {
+	err = s.fs.WriteFileAtomicChecked(ctx, s.path, text, mode, func() error {
+		disk, err := s.readDisk(ctx)
+		if err != nil {
+			return err
+		}
+		if !sameDisk(disk, expected) {
+			return errChangedDuringRestore
+		}
+		return nil
+	})
+	if errors.Is(err, errChangedDuringRestore) {
+		return false, nil
+	}
+	if err != nil {
 		return false, fmt.Errorf("write %s: %w", s.path, err)
 	}
 	return true, nil
@@ -166,7 +187,7 @@ func cloneTree(m map[string]any) map[string]any {
 
 func configTree(c Config) (map[string]any, error) {
 	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(emptyAsNil(reflect.ValueOf(c)).Interface()); err != nil {
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return nil, err
 	}
 	m := map[string]any{}

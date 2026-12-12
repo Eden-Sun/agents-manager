@@ -57,7 +57,10 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		if nd.find(ot.name) != nil || !owned(ot.name) {
 			continue
 		}
-		if !ot.holdsUnowned(owned) {
+		if !ot.holdsUnowned(owned) && !hasDescendant(nd, ot.name) {
+			if od.rangeHasForeign(ot) {
+				return "", ErrUnsupported
+			}
 			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
 			continue
 		}
@@ -111,6 +114,9 @@ func mergeGroup(od, nd *doc, name string, owned func(string) bool, edits *[]edit
 func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owned func(string) bool, edits *[]edit) error {
 	if len(ne) == 0 {
 		for _, e := range oe {
+			if od.rangeHasForeign(e) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{e.prefixStart, od.elemEnd(e), ""})
 		}
 		return nil
@@ -141,6 +147,9 @@ func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owne
 	}
 	for i, e := range oe {
 		if !used[i] {
+			if od.rangeHasForeign(e) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{e.prefixStart, od.elemEnd(e), ""})
 		}
 	}
@@ -299,6 +308,15 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 			found = found || c.name == o.name
 		}
 		if !found && owned(o.name) {
+			if hasDescendant(nd, o.name) {
+				if err := mergeElement(od, nd, o, &table{name: o.name}, o.name, owned, edits); err != nil {
+					return err
+				}
+				continue
+			}
+			if od.rangeHasForeign(o) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{o.prefixStart, od.elemEnd(o), ""})
 		}
 	}
@@ -379,6 +397,10 @@ func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool
 	}
 	for _, oe := range ot.entries {
 		if _, ok := nt.lookup(oe.key); !ok && owned(joinPath(path, oe.key)) {
+			full := joinPath(path, oe.key)
+			if strings.Contains(od.src[oe.prefixStart:oe.lineStart], "#") && (len(nd.elems[full]) > 0 || nd.find(full) != nil) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{oe.prefixStart, oe.lineEnd, ""})
 		}
 	}
@@ -458,4 +480,36 @@ func applyRaw(src string, edits []edit) (string, error) {
 	}
 	b.WriteString(src[at:])
 	return b.String(), nil
+}
+
+func hasDescendant(d *doc, name string) bool {
+	prefix := name + "."
+	for _, t := range d.tables {
+		if strings.HasPrefix(t.name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *doc) rangeHasForeign(e *table) bool {
+	end := d.elemEnd(e)
+	for _, t := range d.tables {
+		if t.root || t == e || t.prefixStart < e.prefixStart || t.prefixStart >= end {
+			continue
+		}
+		if !d.inSubtree(t, e) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *doc) inSubtree(t, e *table) bool {
+	for p := t; p != nil; p = p.parent {
+		if p == e {
+			return true
+		}
+	}
+	return false
 }

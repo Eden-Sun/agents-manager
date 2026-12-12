@@ -749,6 +749,10 @@ func (f *FakeLocalFS) move(o, nw string) {
 }
 
 func (f *FakeLocalFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	return f.WriteFileAtomicChecked(ctx, path, data, mode, nil)
+}
+
+func (f *FakeLocalFS) WriteFileAtomicChecked(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
@@ -769,6 +773,11 @@ func (f *FakeLocalFS) WriteFileAtomic(ctx context.Context, path string, data []b
 	key := filepath.Join(parent, filepath.Base(p))
 	if n, ok := f.nodes[key]; ok && n.dir {
 		return &fs.PathError{Op: "rename", Path: p, Err: errors.New("is a directory")}
+	}
+	if beforeRename != nil {
+		if err := beforeRename(); err != nil {
+			return err
+		}
 	}
 	f.nodes[key] = &fsNode{data: append([]byte(nil), data...), mode: mode.Perm()}
 	return nil
