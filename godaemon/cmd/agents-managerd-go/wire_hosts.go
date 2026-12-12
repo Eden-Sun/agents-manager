@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -76,11 +75,7 @@ func shadowConfigPath(c *core) (string, error) {
 
 func wireHosts(c *core) error {
 	ctx := context.Background()
-	path, err := shadowConfigPath(c)
-	if err != nil {
-		return fmt.Errorf("shadow config: %w", err)
-	}
-	store, err := config.OpenShadowStore(ctx, path, c.rt.LocalFS)
+	store, err := c.openConfigStore(ctx)
 	if err != nil {
 		return err
 	}
