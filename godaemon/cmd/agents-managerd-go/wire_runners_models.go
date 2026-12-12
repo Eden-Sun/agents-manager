@@ -37,7 +37,7 @@ func wireRunnersModels(c *core) {
 		Files:   c.rt.LocalFS,
 		Exec:    c.rt.HostExec,
 		Spawn:   runnerSpawn{c},
-		Hosts:   runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
+		Hosts:   runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth, Entries: c.hosts.auth},
 		Tools:   c.runnerTools(),
 		Prefs:   c.run.kindPrefs,
 		Pane:    lateAgyModels{c},
