@@ -2,22 +2,17 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"sort"
 	"strings"
-	"sync/atomic"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -31,10 +26,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
-const (
-	wsGroup        = "ws"
-	defaultSession = "default"
-)
+const defaultSession = "default"
 
 type eventsInputs struct {
 	TurnChanged func(ctx context.Context, turn ports.TurnID) error
@@ -537,15 +529,9 @@ func wireEventBus(c *core) error {
 
 func wireEvents(c *core) error {
 	c.bindLivesweep()
-	var token auth.Token
-	if d := deps.Current(); d != nil {
-		token = d.UIToken
-	}
-	handler, err := ws.New(ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token, ShellStream: c.hostSvc.hub})
-	if err != nil {
+	if err := wirePushSocket(c); err != nil {
 		return err
 	}
-	c.events.ws = handler
 	h := c.hostEventInputs()
 	c.events.in.Sessions = h.Sessions
 	c.events.in.RunSessions = h.Sessions
@@ -619,44 +605,4 @@ func (w *eventsWiring) inputProblems() []string {
 	problems := pendingProblems(w.in, "events.in", "pendingEventInputs", pendingEventInputs)
 	problems = append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
 	return append(problems, pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)...)
-}
-
-var liveWS atomic.Pointer[ws.Handler]
-
-func serveWS(w http.ResponseWriter, r *http.Request) {
-	h := liveWS.Load()
-	if h == nil {
-		deps.Proxy(w, r)
-		return
-	}
-	h.ServeHTTP(w, r)
-}
-
-func init() {
-	deps.RouteStream("/ws", wsGroup, http.HandlerFunc(serveWS))
-}
-
-func (c *core) publishWS() {
-	liveWS.Store(c.events.ws)
-	if deps.ServedByGo(http.MethodGet, "/ws") {
-		deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
-			if kind == "bot_read_seen" {
-				return c.botReadSeen(ctx, payload)
-			}
-			return c.bus.Emit(ctx, kind, payload)
-		}})
-	}
-}
-
-func (c *core) botReadSeen(ctx context.Context, payload any) error {
-	in, _ := payload.(map[string]any)
-	bot, ok := in["bot_id"].(string)
-	if !ok {
-		return errors.New("bot_read_seen: bad_body")
-	}
-	if c.misc.push == nil {
-		return errors.New("bot_read_seen: web push is not wired")
-	}
-	c.misc.push.OnBotRead(ctx, bot)
-	return nil
 }

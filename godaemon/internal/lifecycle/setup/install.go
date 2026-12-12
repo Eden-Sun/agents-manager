@@ -53,7 +53,7 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 		}
 	}
 	museHooks := ""
-	museDirCheck := ""
+	makeDir := "mkdir -p \"$D\"\n"
 	permissions := "chmod go-rwx \"$D\"/* 2>/dev/null || true\n"
 	if bot.Kind == muse.Kind {
 		envPath, err := muse.RunEnvPath(p.Dir, runID)
@@ -69,7 +69,11 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 			return p, err
 		}
 		permissions = "[ ! -L \"$D/hook.sh\" ] && [ ! -L \"$D/claude-settings.json\" ] || exit 1\n"
-		museDirCheck = "[ ! -L \"$D\" ] && [ \"$(cd -P \"$D\" && pwd -P)\" = \"$D\" ] || exit 1\n"
+		root := strings.TrimSuffix(p.Dir, "/bots/"+bot.ID)
+		makeDir = "R=" + hosts.SHQuote(root) + "\nmkdir -p \"$R\"\n" +
+			"R=$(CDPATH= cd -P \"$R\" && pwd -P)\n" +
+			"B=\"$R/bots\"\nD=\"$B/" + bot.ID + "\"\n" +
+			"[ ! -L \"$B\" ] && [ ! -L \"$D\" ] || exit 1\nmkdir -p \"$D\"\n"
 		museHooks = "(cd -P \"$D\" && [ \"$(pwd -P)\" = \"$D\" ] || exit 1\n" +
 			"file=" + hosts.SHQuote(filepath.Base(hookPath)) + "\n" +
 			"T=$(mktemp ./.muse-hooks.XXXXXXXX) || exit 1\ntrap 'rm -f \"$T\"' EXIT\n" +
@@ -77,7 +81,7 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 			"\nAM_MUSE_HOOKS_EOF\n[ ! -L \"$file\" ] && [ ! -d \"$file\" ] && mv -f \"$T\" \"./$file\")\n"
 	}
 	script := "set -e\numask 077\nD=" + hosts.SHQuote(p.Dir) +
-		"\nmkdir -p \"$D\"\n" + museDirCheck + "chmod 700 \"$D\"\n" + permissions + "cat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
+		"\n" + makeDir + "chmod 700 \"$D\"\n" + permissions + "cat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
 		"AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n" + string(settings) +
 		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + museHooks + "KG=" + hosts.SHQuote(p.KillGuard) +
 		"\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n" + d.Guard.Script() +

@@ -174,3 +174,61 @@ func TestMuseShimCleansItsTempAndDoesNotExecAfterPublishFails(t *testing.T) {
 		t.Fatalf("the real executable ran: %v", err)
 	}
 }
+
+func TestMuseShimAcceptsLinkedDataRoot(t *testing.T) {
+	f := newMuseFixture(t)
+	root := filepath.Dir(filepath.Dir(f.dir))
+	alias := filepath.Join(t.TempDir(), "linked data")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	f.config(t, "run-1")
+	config := filepath.Join(alias, "bots", "fixture", "run-1-muse-hooks.json")
+	if err := f.run(t, "run-1", config, "fake-token"); err != nil {
+		t.Fatalf("shim refused linked data root: %v", err)
+	}
+	if raw, err := os.ReadFile(f.log); err != nil || !strings.Contains(string(raw), `{"fixture":"run-1"}`) {
+		t.Fatalf("fake muse did not receive run settings: %q, %v", raw, err)
+	}
+}
+
+func TestMuseShimRejectsLinksBelowDataRoot(t *testing.T) {
+	for _, layer := range []string{"bots", "bot", "bin"} {
+		t.Run(layer, func(t *testing.T) {
+			f := newMuseFixture(t)
+			config := f.config(t, "run-1")
+			reader := "#!/bin/sh\n: > \"$MUSE_TEST_LOG.read\"\nexec /bin/cat \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(f.realBin, "cat"), []byte(reader), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link := map[string]string{"bots": filepath.Dir(f.dir), "bot": f.dir, "bin": filepath.Dir(f.shim)}[layer]
+			moved := filepath.Join(t.TempDir(), layer)
+			if err := os.Rename(link, moved); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(moved, link); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.run(t, "run-1", config, "fake-token"); err == nil {
+				t.Fatal("shim accepted a link below the data root")
+			}
+			if _, err := os.Stat(f.log + ".read"); !os.IsNotExist(err) {
+				t.Fatalf("shim read the linked settings: %v", err)
+			}
+			if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+				t.Fatalf("fake muse was invoked: %v", err)
+			}
+		})
+	}
+}
+
+func TestMuseShimRejectsSameBotAndRunUnderAnotherRoot(t *testing.T) {
+	f, other := newMuseFixture(t), newMuseFixture(t)
+	f.config(t, "run-1")
+	if err := f.run(t, "run-1", other.config(t, "run-1"), "fake-token"); err == nil {
+		t.Fatal("shim accepted settings from another root")
+	}
+	if _, err := os.Stat(f.log); !os.IsNotExist(err) {
+		t.Fatalf("fake muse was invoked: %v", err)
+	}
+}

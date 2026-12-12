@@ -12,10 +12,18 @@ func MarkServed(h http.Handler) http.Handler {
 }
 
 func Forwarded(upstream http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Del(ServedByHeader)
-		upstream.ServeHTTP(unmarked{w}, r)
-	})
+	return ProtectChildRoleReads(forwarded{upstream})
+}
+
+type forwarded struct{ upstream http.Handler }
+
+func (f forwarded) ForwardPath(r *http.Request) string {
+	return forwardPath(f.upstream, r)
+}
+
+func (f forwarded) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r.Header.Del(ServedByHeader)
+	f.upstream.ServeHTTP(unmarked{w}, r)
 }
 
 type unmarked struct{ http.ResponseWriter }

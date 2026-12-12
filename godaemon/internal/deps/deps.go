@@ -38,6 +38,9 @@ const (
 var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
+	if d.Upstream != nil {
+		d.Upstream = ProtectChildRoleReads(d.Upstream)
+	}
 	current.Store(&d)
 }
 
@@ -252,6 +255,10 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			return
 		}
 		child := wiredChildAuth()
+		if rule == childRoleRequired && auth.CarriesChildCredentials(r.Header) {
+			refuseChildWithoutRole(w, r, d, child)
+			return
+		}
 		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
