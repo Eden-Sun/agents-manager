@@ -68,6 +68,13 @@ var p2Groups = map[string][]string{
 		"POST /api/fs/dirs",
 		"GET /api/attachments/{id}",
 	},
+	"misc-reads": {
+		"GET /api/models",
+		"GET /api/mem/processes",
+		"GET /api/push/vapid-key",
+		"GET /api/push/subscriptions",
+		"GET /api/push/settings",
+	},
 }
 
 const p2Token = "ui-p2-wiring-token"
@@ -95,6 +102,10 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 			t.Fatal(err)
 		}
 	}
+	vapid := `{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"}`
+	if err := os.WriteFile(filepath.Join(dir, "vapid.json"), []byte(vapid), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var seen []string
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
@@ -113,6 +124,9 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		target := path
 		if strings.HasSuffix(path, "/outbox/file") || strings.HasSuffix(path, "/local-image") {
 			target += "?path=a.png"
+		}
+		if path == "/api/models" {
+			target += "?kind=claude-api"
 		}
 		r := httptest.NewRequest(method, "http://127.0.0.1"+target, nil)
 		r.Header.Set("X-AM-Token", token)
