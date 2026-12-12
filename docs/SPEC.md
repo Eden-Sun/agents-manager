@@ -4729,7 +4729,7 @@ codex 5 分、claude 60 秒、grok 30 秒；每輪對 `local` + 每台已連線�
 
 ### 15.1 量什麼
 整棵 **herdr 進程樹**（herdr + 底下的 pane 與 agent CLI）。樹根 = 執行檔名是 `herdr` 的 process（argv 裡剛好有這字的不算），herdr 底下再開 herdr 只算一次。
-每台主機每 15 秒 `ps -Awwo pid=,ppid=,rss=,args=`（遠端走 ssh master），變化超過 1 MiB 才推 `mem_updated`。量不到用 `error` 回報，不從清單消失。端點 `GET /api/mem`。
+本機取樣不依賴 herdr 連線。每台主機每 15 秒 `ps -Awwo pid=,ppid=,rss=,args=`（遠端走 ssh master），變化超過 1 MiB 才推 `mem_updated`。量不到用 `error` 回報，不從清單消失。端點 `GET /api/mem`。
 `GET /api/mem`、`GET /api/mem/processes` 與任意 pane 畫面預覽僅 User principal 可讀；Bot（包含 AGM 角色）在解析主機或讀 pane 前即被拒絕，Service principal 的 scope 不包含這些路徑。Bot 讀取自己的 bot tree 中的終端，應使用其有權限的 `/api/bots/{id}/terminal`。
 
 ### 15.1a 這台機器還剩多少與整機 CPU 使用率

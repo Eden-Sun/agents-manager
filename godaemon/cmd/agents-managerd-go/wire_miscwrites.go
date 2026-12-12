@@ -101,6 +101,9 @@ type memHosts struct{ c *core }
 func (m memHosts) HostNames(context.Context) []string { return m.c.hosts.auth.Names() }
 
 func (m memHosts) Connected(name string) (connected, known bool) {
+	if name == hosts.LocalHost && m.c.rt.Mode == ports.ModeLive {
+		return true, true
+	}
 	st, ok := m.c.hosts.link.StatusOf(name)
 	return st.Connected, ok
 }
