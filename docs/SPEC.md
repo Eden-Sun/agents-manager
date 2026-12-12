@@ -3738,6 +3738,7 @@ max_input_chars={n}
   `POST /api/bots/{id}/rewind`（`crates/am-base/src/rewind.rs`，HTTP handler 在 `daemon/src/runners/rewind.rs`）。成功後那則的原文接回網頁輸入框**最前面**（原本打到一半的字留著），畫面上那則與之後收成淡色＋「已倒回」。
 - **範圍**：claude 與 AG Man 啟動的 agy（`inject_hooks=1`，見下方 agy 一段）；codex／grok 409 `unsupported_kind`，匯入的 agy 也是。子 agent 也可以（daemon 本來就對子 agent 的 pane 打字）；從使用者自己 default session 匯入的
   不行（§6.5.1：只看不代打）。bot 要在跑而且**閒著**（idle、沒有在飛或排隊的回合）；從檢查到打完字都**持 bot 鎖**，期間 prompt 進不來。
+- Go 的 `rewind` 群組只在正式執行模式操作終端。送字或按鍵前重新核對主機代次、Herdr session、pane 所屬 run 和原生對話 ID。Claude 的舊 run 訊息須能確認與目前對話同一個 session，否則拒絕倒回。
 - **做法：驅動 TUI 自己的 `/rewind`**（使用者 2026-09-23 裁示）。同一個 session、同一個 jsonl 內分支：session id 不變、不多一個檔、**不重啟**，被倒掉的原文 CLI 會自己放回輸入列。
   不用的做法：`--resume-session-at`（2.1.280 只在 print 模式生效，help 原文「Ignored outside print mode」；2.1.289 互動模式實測仍忽略）；daemon 自己截斷 transcript 另存新 session 再 `--resume`
   （要理解 transcript 格式、要重啟、換 session id——#405 第一版，已放棄）。

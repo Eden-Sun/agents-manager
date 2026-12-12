@@ -52,6 +52,7 @@ func wireAPI(c *core) error {
 	}
 	c.api.runtime.BotPromptPorts = c.apiBotPromptPorts()
 	wireAPIDeletes(c)
+	wireRewind(c)
 	return apicore.Configure(c.api.runtime)
 }
 

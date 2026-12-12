@@ -186,6 +186,17 @@ func (r *Runner) locked(ctx context.Context, bot db.Bot, conv string, agyBot boo
 				return err
 			}
 		} else if msg.TurnID != nil {
+			const matchesRun = `SELECT COUNT(*) FROM turns t LEFT JOIN runs r ON r.id=t.run_id
+ WHERE t.id=? AND t.conversation_id=? AND (t.run_id IS NULL OR r.bot_id=?)
+ AND CASE WHEN ` + sessionOf + ` IS NULL THEN t.run_id IS NULL OR t.run_id=?
+ ELSE ` + sessionOf + `=? END`
+			matches, err := scalarInt(ctx, q, matchesRun, *msg.TurnID, conv, bot.ID, run.ID, currentSession)
+			if err != nil {
+				return err
+			}
+			if matches != 1 {
+				return ports.NewLcConflict(string(rw.NotInMenu), map[string]any{"message": "無法確認這則訊息屬於目前的對話，沒有倒回。"})
+			}
 			if dropped, err = turnDropped(ctx, q, *msg.TurnID); err != nil {
 				return err
 			}
