@@ -449,7 +449,7 @@ func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":"1"}`, `{"expected_version":1.5}`, `{"expected_version":1,"zzz":1}`} {
 		answered(422, "PATCH", "p1/ledger/L1", body)
 	}
-	check("PATCH", "p1/ledger/L1", `{"expected_version":1,"status":"é"}`)
+	f.invalid("PATCH", "p1/ledger/L1", `{"expected_version":1,"status":"é"}`, `未知的狀態 "é"`)
 	answered(400, "GET", "p1/ledger?status=open&status=all", "")
 	answered(400, "GET", "p1/ledger?status=a;b", "")
 	answered(415, "POST", "p1/ledger", create, "Content-Type", "text/plain")

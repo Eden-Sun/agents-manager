@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -54,7 +55,6 @@ type Step struct {
 type Run struct {
 	Base *Base
 
-	Watches          *messages.PaneWatches
 	Stop             *stop.Service
 	Purger           *stop.Purger
 	Start            *start.Service
@@ -66,6 +66,16 @@ type Run struct {
 	DefaultConnected *DefaultConnected
 	Overlay          RunOverlay
 	Inbox            InboxPusher
+}
+
+type stopWatches struct{ b *Base }
+
+func (w stopWatches) Unwatch(key messages.PaneKey) {
+	if f := w.b.Peers.UnwatchPane; f != nil {
+		f(context.Background(), key.Host, key.Session, key.Pane)
+		return
+	}
+	slog.Warn("pane watcher left in place: the event registry is not wired", "host", key.Host, "pane", key.Pane)
 }
 
 func Build(b *Base, opts Options) (*Run, error) {
@@ -84,7 +94,6 @@ func Build(b *Base, opts Options) (*Run, error) {
 	}
 	r := &Run{
 		Base:             b,
-		Watches:          messages.NewPaneWatches(),
 		AlertState:       lcaux.NewAlertState(),
 		DefaultConnected: &DefaultConnected{v: flag},
 		Overlay:          RunOverlay{B: b},
@@ -102,7 +111,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Transcripts: LateTranscripts{B: b},
 		Events:      StartEvents{B: b},
 		Status:      statusEmitter{b},
-		Watches:     r.Watches,
+		Watches:     stopWatches{b},
 		Queue:       LateQueue{B: b},
 		Runtime:     StopRuntime{B: b},
 		Turns:       StopTurns{B: b},

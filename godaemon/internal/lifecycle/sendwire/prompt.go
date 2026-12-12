@@ -22,9 +22,7 @@ import (
 )
 
 const (
-	liveScreenRows      = 60
-	agyPermissionReason = "dialog_open"
-	agyPermissionLabel  = "agy 等待工具權限確認：到「終端」分頁回答"
+	liveScreenRows = 60
 )
 
 type promptHosts struct{ w *Wiring }
@@ -169,7 +167,7 @@ func (a agyDialogs) ToolConfirmationPending(run ports.RunID) (string, string, bo
 	if busy == nil || !busy.ToolConfirmationPending(run) {
 		return "", "", false
 	}
-	return agyPermissionReason, agyPermissionLabel, true
+	return agyscreen.Permission.Reason(), agyscreen.Permission.Label(), true
 }
 
 func (a agyDialogs) AgentPromptReason(kind, plain string) (string, bool) {

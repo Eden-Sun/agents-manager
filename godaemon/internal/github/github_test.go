@@ -744,8 +744,8 @@ export NO_COLOR=1\nunset CLICOLOR_FORCE FORCE_COLOR CLICOLOR 2>/dev/null\n";`,
 		`format!("{PATH_FIX}git -C {} remote get-url origin 2>/dev/null", sh_quote(path))`,
 		`"{PATH_FIX}cd {} || exit 0\n\
          test -f .gitmodules || exit 0\n\
-         git config --file .gitmodules --get-regexp '^submodule\\..*\\.path$' 2>/dev/null | sed 's/^[^ ]*
-           printf '%s|%s\\n' \"$p\" \"$(git -C \"$p\" remote get-url origin 2>/dev/null)\"\n\
+         git config --file .gitmodules --get-regexp '^submodule\\..*\\.path$' 2>/dev/null | sed 's/^[^ ]* //' | while IFS= read -r p; do\n\
+           printf '%s|%s\\n' \"$p\" \"$(test -e \"$p/.git\" && git -C \"$p\" remote get-url origin 2>/dev/null)\"\n\
          done",`,
 		`"{PATH_FIX}gh issue list --repo {} --state {state} --limit {limit} --json number,title,state,labels,url,updatedAt,author,body",`,
 		`cmd.push_str(&format!(" --search {}", sh_quote(q)));`,

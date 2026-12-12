@@ -79,6 +79,10 @@ type TurnSupport interface {
 	CodexInterruptedAfter(ctx context.Context, bot db.Bot, run db.Run, sent []string) bool
 }
 
+type PaneUnwatcher interface {
+	Unwatch(messages.PaneKey)
+}
+
 type Deps struct {
 	Store       *db.CoreStore
 	Locks       ports.BotLock
@@ -90,7 +94,7 @@ type Deps struct {
 	Transcripts ports.TranscriptAccess
 	Events      Events
 	Status      messages.BotStatus
-	Watches     *messages.PaneWatches
+	Watches     PaneUnwatcher
 	Queue       Queue
 	Runtime     Runtime
 	Turns       TurnSupport

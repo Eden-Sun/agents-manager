@@ -36,6 +36,7 @@ type shareWiring struct {
 	conns      admin.Conns
 	site       admin.LiveSiteEnv
 	admin      admin.AdminDeps
+	made       *shareMadeFolders
 	prepare    admin.PrepareDeps
 	keep       admin.KeepDeps
 	ids        admin.LiveIdentities
@@ -209,6 +210,9 @@ func (c *core) shareInstance() (string, bool) {
 func (c *core) shareRemoveAll(path string) error {
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) || !strings.HasPrefix(clean, c.shadowRoot+string(filepath.Separator)) {
+		if c.rt.Mode == ports.ModeLive {
+			return c.removeMadeShareFolder(path)
+		}
 		return c.deny.refuse("刪除 shadow 目錄外的 " + path)
 	}
 	relative, err := filepath.Rel(c.shadowRoot, clean)
@@ -295,7 +299,8 @@ func wireShare(c *core) error {
 		store:      store,
 		conns:      conns,
 		site:       site,
-		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.shadowRoot, RemoveAll: c.shareRemoveAll, Canonicalize: filepath.EvalSymlinks},
+		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.shadowRoot, RemoveAll: c.shareRemoveAll, Created: c.shareFolderMade, Kept: c.shareFolderKept, Canonicalize: filepath.EvalSymlinks},
+		made:       &shareMadeFolders{},
 		prepare:    admin.PrepareDeps{Store: store, Local: local, Sites: site},
 		keep:       admin.KeepDeps{Store: store, Sites: site, Local: local, Kick: portal.Kick},
 		ids:        admin.LiveIdentities{Lookup: shareIdentities{c}},
@@ -416,12 +421,8 @@ func (c *core) shareLiveSources() shareSources {
 }
 
 func (c *core) shareInstanceSource() func() (string, bool) {
-	slug, named, err := instanceSlug(c.rt.RuntimeMeta.DataDir())
-	if err != nil {
-		c.log.Warn("share instance unknown", "error", err)
-		return nil
-	}
-	return func() (string, bool) { return slug, named }
+	slug := c.rt.RuntimeMeta.Instance()
+	return func() (string, bool) { return slug, slug != "" }
 }
 
 func realDir(dir string) (string, error) {

@@ -224,6 +224,7 @@ type RuntimeMeta interface {
 	ExePath() string
 	ListenPort() uint16
 	BootID() string
+	Instance() string
 	Isolated() bool
 	Shutdown() <-chan struct{}
 }

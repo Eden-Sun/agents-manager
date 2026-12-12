@@ -69,6 +69,7 @@ type core struct {
 	shadowRoot string
 	shadowDir  *os.Root
 	shadowWork string
+	instance   string
 
 	supDomain
 	projDomain
@@ -215,6 +216,10 @@ func buildCore(opts options) (*core, error) {
 	if state == nil {
 		state = appstate.Daemon()
 	}
+	instance, _, err := instanceSlug(root)
+	if err != nil {
+		return fail(fmt.Errorf("算不出實例名：%w", err))
+	}
 	c := &core{
 		opts:       opts,
 		state:      state,
@@ -228,6 +233,7 @@ func buildCore(opts options) (*core, error) {
 		shadowRoot: root,
 		shadowDir:  dir,
 		shadowWork: work,
+		instance:   instance,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),

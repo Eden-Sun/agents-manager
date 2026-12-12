@@ -254,6 +254,19 @@ func (s *Service) find(host, paneID string) (Shell, bool) {
 	return Shell{}, false
 }
 
+type OwnPane struct {
+	WorkspaceID string
+	PaneID      string
+}
+
+func (s *Service) OwnPanes(host string) []OwnPane {
+	var out []OwnPane
+	for _, sh := range s.forHost(host) {
+		out = append(out, OwnPane{WorkspaceID: sh.WorkspaceID, PaneID: sh.PaneID})
+	}
+	return out
+}
+
 func (s *Service) forHost(host string) []Shell {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -35,24 +35,26 @@ type Deploy struct {
 
 type DeployLookup func(ctx context.Context, item Item) *string
 
+func (d *Deploy) Ready() bool {
+	return d != nil && d.FS != nil && d.Exec != nil && d.Hosts != nil && d.LiveSHA != nil
+}
+
 func (d *Deploy) For(ctx context.Context, projectPath string) (DeployLookup, bool) {
-	if d == nil || d.FS == nil || d.Exe == "" {
+	if d == nil {
 		return nil, false
 	}
+	none := func(context.Context, Item) *string { return nil }
 	repo := d.repoDir(ctx)
 	if !sameRepo(projectPath, repo) {
-		return func(context.Context, Item) *string { return nil }, true
-	}
-	if d.Exec == nil || d.Hosts == nil || d.LiveSHA == nil {
-		return nil, false
+		return none, true
 	}
 	live, ok := d.LiveSHA(ctx)
 	if !ok || live == "" {
-		return nil, false
+		return none, true
 	}
 	fence, err := d.Hosts.CurrentFence(ctx, hosts.LocalHost)
 	if err != nil || fence == nil {
-		return nil, false
+		return none, true
 	}
 	g := repoGit{d: d, fence: *fence, repo: repo}
 	return func(ctx context.Context, item Item) *string { return g.state(ctx, live, item) }, true

@@ -36,10 +36,7 @@ type turnInputs struct {
 	AgyAuth    loginprompt.AgyAuth
 }
 
-var pendingTurnInputs = map[string]string{
-	"Watchdogs": "life L4：ArmStall 還沒有 Go 實作；ArmProgress 已有 c.lcPoll.progress，兩個要一起給",
-	"AgyAuth":   "misc：Rust runners/agy_auth 的 on_turn_auth_failure 還沒有 Go 實作（c.run.agy 已建）；未接時 agy 回合的登出只記 warn",
-}
+var pendingTurnInputs = map[string]string{}
 
 type lifecycleTurnWiring struct {
 	in        turnInputs

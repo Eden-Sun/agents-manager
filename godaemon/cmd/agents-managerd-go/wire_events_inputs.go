@@ -21,22 +21,8 @@ import (
 
 const (
 	codexNoticeDelay      = 500 * time.Millisecond
-	idleTranscriptDelay   = 2 * time.Second
 	sessionPauseReadLines = 80
-	gapEventAgyDialog     = "sendwire.Ext.AgyDialog"
 )
-
-var eventInputGaps = map[string]string{
-	gapEventAgyDialog: "life：agy_screen::blocking_dialog 尚無 Go 實作，c.lcSend.peers.AgyDialog 是 nil；未接前 agy 的對話框不補標 blocked、也不判斷輸入框有沒有卡住的草稿",
-}
-
-var eventGapWarned sync.Map
-
-func eventGap(name string) {
-	if _, loaded := eventGapWarned.LoadOrStore(name, true); !loaded {
-		slog.Warn("接線缺口：events", "method", name, "reason", eventInputGaps[name])
-	}
-}
 
 func (c *core) bindEventInputs() error {
 	in := &c.events.in
@@ -62,11 +48,9 @@ func (c *core) bindEventInputs() error {
 	}
 	notices := eventNotices{c}
 	in.Observers = eventObservers{c}
-	in.Stall = eventStalls{c}
 	in.CodexNotice = notices
 	in.SessionPause = pause
 	in.Composer = composer
-	in.Transcript = eventTranscripts{c}
 	if c.lcRun.peers.ScheduleCodexNoticeCapture == nil {
 		c.lcRun.peers.ScheduleCodexNoticeCapture = notices.ScheduleCodexNoticeCapture
 	}
@@ -136,10 +120,6 @@ func (o eventObservers) ObserveAgentStatus(run, status string) {
 
 func (o eventObservers) ObserveIdleStatus(run, status string) { o.c.sup.w.ObserveStatus(run, status) }
 
-type eventStalls struct{ c *core }
-
-func (s eventStalls) CancelStall(_ context.Context, run string) { s.c.state.StallTimers.Cancel(run) }
-
 type eventNotices struct{ c *core }
 
 func (n eventNotices) ScheduleCodexNoticeCapture(bot, run string) {
@@ -160,39 +140,6 @@ func (n eventNotices) ScheduleCodexNoticeCapture(bot, run string) {
 	})
 }
 
-type eventTranscripts struct{ c *core }
-
-func (t eventTranscripts) Spawn(run, bot string) {
-	c := t.c
-	c.rt.BgTasks.Go(c.lifetime(), "idle transcript sync", func(ctx context.Context) {
-		if c.rt.Clock.Sleep(ctx, idleTranscriptDelay) != nil {
-			return
-		}
-		guard, err := c.rt.BotLock.LockBot(ctx, bot)
-		if err != nil {
-			slog.Warn("idle transcript sync failed", "run", run, "error", err)
-			return
-		}
-		defer guard.Unlock()
-		if err := t.sync(ctx, run); err != nil {
-			slog.Warn("idle transcript sync failed", "run", run, "error", err)
-		}
-	})
-}
-
-func (t eventTranscripts) sync(ctx context.Context, run string) error {
-	inFlight, err := events.Store{S: t.c.store}.InFlightTurn(ctx, run)
-	if err != nil || inFlight {
-		return err
-	}
-	rt, err := t.c.lcObs.hooks.runtime()
-	if err != nil {
-		return err
-	}
-	_, err = rt.transcript.Sync(ctx, run)
-	return err
-}
-
 type eventReconciler struct{ *reconcile.Runner }
 
 func (r eventReconciler) AutostartAfterReconcile(ctx context.Context, host ports.HostID) {
@@ -200,12 +147,7 @@ func (r eventReconciler) AutostartAfterReconcile(ctx context.Context, host ports
 }
 
 func (c *core) agyDialogLabel(run db.Run, screen string) (label *string, open, readable bool) {
-	dialog := c.lcSend.peers.AgyDialog
-	if dialog == nil {
-		eventGap(gapEventAgyDialog)
-		return nil, false, false
-	}
-	if _, text, ok := dialog(screen); ok {
+	if _, text, ok := c.lcSend.peers.AgyDialog(screen); ok {
 		return &text, true, true
 	}
 	if c.lcPoll.agyBusy.ToolConfirmationPending(run.ID) {
@@ -221,10 +163,6 @@ func (c *core) composerDraftPresent(ctx context.Context, run db.Run) (present, r
 		bot, err = db.Fetch[db.Bot](ctx, q, run.BotID)
 		return err
 	}); err != nil || bot == nil || len(composerdraft.Actions(bot.Kind)) == 0 {
-		return false, false
-	}
-	if bot.Kind == "agy" && c.lcSend.peers.AgyDialog == nil {
-		eventGap(gapEventAgyDialog)
 		return false, false
 	}
 	pane, ok := c.apiPaneForRun(ctx, run)
