@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
@@ -308,5 +309,38 @@ func TestPersonaBuildInputsAndWritingSurfacesStayOnTheProxy(t *testing.T) {
 		if rec := do(h, path, asUser); rec.Code != http.StatusNotFound {
 			t.Errorf("%s should fall through, got %d", path, rec.Code)
 		}
+	}
+}
+
+func TestAssignmentDetailPathUTF8AfterAuthorization(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	rec := do(h, "/api/supervisor/assignments/%FF", asUser)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	wantJSON(t, rec.Body.String(), "{\"error\":\"bad_request\",\"message\":\"Invalid URL: Invalid UTF-8 in `id`\"}")
+}
+
+func TestSupervisorReadCursorsRequireExactlyTwoStrings(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	for _, endpoint := range []struct{ name, prefix, message string }{
+		{"evidence", "/api/supervisor/evidence?q=test&before=", "invalid evidence cursor"},
+		{"assignments", "/api/supervisor/assignments?before=", "invalid assignment cursor"},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			for _, cursor := range []string{`["a",null]`, `[null,null]`, `[null,"a"]`, `["a"]`, `["a","b","c"]`, `["a",1]`, `[1,"a"]`} {
+				t.Run(cursor, func(t *testing.T) {
+					rec := do(h, endpoint.prefix+url.QueryEscape(cursor), asUser)
+					if rec.Code != http.StatusBadRequest {
+						t.Fatalf("cursor: %d %s", rec.Code, rec.Body.String())
+					}
+					wantJSON(t, rec.Body.String(), `{"error":"bad_request","message":"`+endpoint.message+`"}`)
+				})
+			}
+			rec := do(h, endpoint.prefix+url.QueryEscape(`["",""]`), asUser)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("two empty strings: %d %s", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }

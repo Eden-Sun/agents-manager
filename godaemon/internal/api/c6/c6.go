@@ -425,14 +425,17 @@ func parseCursor(s string) ([]string, error) {
 	if len(s) > 512 {
 		return nil, errors.New("cursor too long")
 	}
-	var c []string
+	var c []*string
 	if err := json.Unmarshal([]byte(s), &c); err != nil {
 		return nil, err
 	}
 	if len(c) != 2 {
 		return nil, errors.New("cursor arity")
 	}
-	return c, nil
+	if c[0] == nil || c[1] == nil {
+		return nil, errors.New("cursor contains null")
+	}
+	return []string{*c[0], *c[1]}, nil
 }
 
 func cursorString(createdAt, id string) string {
@@ -607,6 +610,9 @@ func statusFilter(raw string) (string, []any, bool) {
 }
 
 func assignmentDetail(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
