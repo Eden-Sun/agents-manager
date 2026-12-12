@@ -56,7 +56,8 @@ func wantPortUnavailable(t *testing.T, name string, err error, what string) {
 func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	ctx := context.Background()
 	u := apiUnwired{}
-	s := apiStateSources{}
+	s := apiStateSources{shadowCore(t, nil)}
+	sources := stateSourcesWhat(s)
 	for name, c := range map[string]struct {
 		err  error
 		what string
@@ -84,16 +85,14 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 		"SendKeys":            {u.SendKeys(ctx, "b", nil, nil), "Typist"},
 		"SendTextRecorded":    {func() error { _, err := u.SendTextRecorded(ctx, "b", "x", true, nil, true); return err }(), "Typist"},
 		"ComposerDraft":       {func() error { _, err := u.ComposerDraft(ctx, "b"); return err }(), "DraftReader"},
-		"Baseline":            {func() error { _, err := u.Baseline(ctx); return err }(), "stateview.BaselineSource"},
 		"Recheck":             {func() error { _, err := u.Recheck(ctx, "b"); return err }(), "Rechecker"},
-		"Sources.Config":      {func() error { _, err := s.Config(ctx); return err }(), "stateview.Sources"},
-		"Sources.Previews":    {func() error { _, err := s.Previews(ctx); return err }(), "stateview.Sources"},
-		"Sources.RunValue":    {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), "stateview.Sources"},
-		"Sources.Top":         {func() error { _, err := s.Top(ctx); return err }(), "stateview.Sources"},
+		"Sources.Config":      {func() error { _, err := s.Config(ctx); return err }(), sources},
+		"Sources.RunValue":    {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), sources},
+		"Sources.Top":         {func() error { _, err := s.Top(ctx); return err }(), sources},
 	} {
 		wantPortUnavailable(t, name, c.err, c.what)
 	}
-	if s.Connected() || s.BotConnected(ctx, dbBot(), "local") || s.LaunchStale(dbBot(), dbRun()) || s.Deferred("b") || s.LocalShimStale("b", true) {
+	if s.Connected() || s.BotConnected(ctx, dbBot(), "local") || s.LaunchStale(dbBot(), dbRun()) || s.Deferred("b") || s.LocalShimStale("b", false) {
 		t.Fatal("unwired state sources never claim a connection, staleness or a deferral")
 	}
 	if rev, known := s.PolicyRevNow(dbBot(), nil, false); known || rev != "" {
@@ -101,13 +100,22 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	}
 }
 
+func stateSourcesWhat(s apiStateSources) string {
+	var names []string
+	for _, g := range s.missing() {
+		names = append(names, g.source)
+	}
+	return "stateview.Sources: " + strings.Join(names, ", ")
+}
+
 func TestTheStateViewRefusesUntilItsSourcesAreWired(t *testing.T) {
 	c := shadowCore(t, nil)
 	ctx := context.Background()
 	_, err := c.api.runtime.Views.StateJSON(ctx)
-	wantPortUnavailable(t, "StateJSON", err, "stateview.Sources")
-	_, err = c.api.runtime.Views.HostBaseline(ctx)
-	wantPortUnavailable(t, "HostBaseline", err, "stateview.BaselineSource")
+	wantPortUnavailable(t, "StateJSON", err, stateSourcesWhat(apiStateSources{c}))
+	if _, err = c.api.runtime.Views.HostBaseline(ctx); err != nil {
+		t.Fatalf("HostBaseline reads the wired settings: %v", err)
+	}
 }
 
 func TestAPICoreEventsReachTheSharedBus(t *testing.T) {
@@ -131,12 +139,12 @@ func (configuredStateSources) Config(context.Context) (stateview.Config, error) 
 
 func TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking(t *testing.T) {
 	c := shadowCore(t, nil)
-	v := stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: configuredStateSources{}}, Baseline: apiUnwired{}}
+	v := stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: configuredStateSources{apiStateSources{c}}}, Baseline: apiStateSources{c}}
 	defer func() {
 		if r := recover(); r != nil {
 			t.Fatalf("an unwired state source panicked once Config succeeded: %v", r)
 		}
 	}()
 	_, err := v.StateJSON(context.Background())
-	wantPortUnavailable(t, "StateJSON past Config", err, "stateview.Sources")
+	wantPortUnavailable(t, "StateJSON past Config", err, stateSourcesWhat(apiStateSources{c}))
 }
