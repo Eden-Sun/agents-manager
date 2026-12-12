@@ -121,6 +121,7 @@ func (c *core) openLiveAPI() error {
 	})
 	c.onShutdown = append(c.onShutdown, func() { liveWS.Store(nil); deps.SetEmitter(nil); deps.Reset() })
 	c.serveRemoteDirs()
+	c.serveBuildSlots()
 	c.recover = append(c.recover, step{order: -1, name: "project-config", run: func(ctx context.Context) error {
 		return c.hosts.project.ProjectAtStartup(ctx, projection.BulkDeleteAllowedByEnv())
 	}})

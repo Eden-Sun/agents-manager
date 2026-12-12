@@ -60,7 +60,11 @@ func wireRunnersDB(c *core) error {
 
 func wireRunnersBuilds(c *core) {
 	home, err := os.UserHomeDir()
-	counts := buildcounts.NewShadow(c.store, c.dataRoot(), c.configPath(), home, err == nil)
+	newCounts := buildcounts.NewShadow
+	if c.rt.Mode == ports.ModeLive {
+		newCounts = buildcounts.New
+	}
+	counts := newCounts(c.store, c.dataRoot(), c.configPath(), home, err == nil)
 	listeners := func() int {
 		if c.events.ws == nil {
 			return 0
