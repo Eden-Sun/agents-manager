@@ -152,16 +152,21 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
             };
             let Some(slot) = slot else { continue };
             let Some(window) = bucket_window(bucket) else { continue };
-            let Some(left) = bucket.get("remaining_fraction").and_then(Value::as_f64).filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) else {
-                continue;
+            let left = match bucket.get("remaining_fraction") {
+                None | Some(Value::Null) => None,
+                Some(raw) => match raw.as_f64().filter(|x| x.is_finite() && (0.0..=1.0).contains(x)) {
+                    Some(x) => Some(x),
+                    None => continue,
+                },
             };
-            let w = Window { observed_at: None, used_pct: ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets_at: bucket.get("reset_time").and_then(reset_time) };
             let row = if let Some(row) = out.iter_mut().find(|(k, _)| *k == "agy") {
                 row
             } else {
                 out.push(quota_row("agy", now));
                 out.last_mut().expect("just pushed")
             };
+            let Some(left) = left else { continue };
+            let w = Window { observed_at: None, used_pct: ((1.0 - left) * 100.0).clamp(0.0, 100.0), resets_at: bucket.get("reset_time").and_then(reset_time) };
             match (slot, window) {
                 ("argon", _) => row.1.argon_weekly = Some(Box::new(w)),
                 ("claude_gpt", UsageWindow::FiveHour) => row.1.claude_gpt_five_hour = Some(Box::new(w)),
@@ -175,9 +180,18 @@ fn parse_group_usage(v: &Value, now: &str) -> Option<Vec<(&'static str, Quota)>>
     (!out.is_empty()).then_some(out)
 }
 
+/// agy 1.5.28 起缺剩餘數值時印 `quota info unavailable`，計次型的桶印 `<N> remaining`：都沒有比例，回 `(起點, 字數)`。
+fn unknown_remaining_at(words: &[&str]) -> Option<(usize, usize)> {
+    words
+        .windows(3)
+        .position(|w| w.iter().map(|s| s.to_ascii_lowercase()).eq(["quota", "info", "unavailable"]))
+        .map(|i| (i, 3))
+        .or_else(|| words.windows(2).position(|w| w[0].replace(',', "").parse::<u64>().is_ok() && w[1].eq_ignore_ascii_case("remaining")).map(|i| (i, 2)))
+}
+
 /// 文字表格的一列：`組名  窗口名  NN%  重置時刻`（tab 或兩格以上空白分隔；窗口名與百分比之間只有一格空白也認）。
-/// 回傳 `(組名, 窗口名, 剩餘%, 重置時刻)`；重置時刻是 epoch 0 或讀不懂就是 `None`。
-fn text_row(line: &str) -> Option<(String, String, f64, Option<String>)> {
+/// 回傳 `(組名, 窗口名, 剩餘%, 重置時刻)`；剩餘% 是 `None`＝agy 說這格沒有比例（[`unknown_remaining_at`]），未知、不是用盡；重置時刻是 epoch 0 或讀不懂就是 `None`。
+fn text_row(line: &str) -> Option<(String, String, Option<f64>, Option<String>)> {
     let cols: Vec<&str> = if line.contains('\t') {
         line.split('\t').map(str::trim).collect()
     } else {
@@ -186,16 +200,21 @@ fn text_row(line: &str) -> Option<(String, String, f64, Option<String>)> {
     let (group, rest) = cols.split_first()?;
     let joined = rest.join(" ");
     let words: Vec<&str> = joined.split_whitespace().collect();
-    let at = words.iter().position(|w| parse_remaining(w).is_some())?;
-    let left = parse_remaining(words[at])?;
-    let resets_at = (at + 1..words.len()).find_map(|j| {
+    let (at, left, len) = match words.iter().position(|w| parse_remaining(w).is_some()) {
+        Some(at) => (at, parse_remaining(words[at]), 1),
+        None => {
+            let (at, len) = unknown_remaining_at(&words)?;
+            (at, None, len)
+        }
+    };
+    let resets_at = (at + len..words.len()).find_map(|j| {
         parse_reset(words[j]).or_else(|| parse_reset(&words[j..(j + 3).min(words.len())].join(" ")))
     });
     Some((group.to_string(), words[..at].join(" "), left, resets_at))
 }
 
 /// 文字列表（舊版 `response`，或沒有 JSON 時的純文字）：只留 Gemini 與 Claude/GPT 的 5 小時與週窗，各自第一筆為準。
-/// 組名認不得、窗口名認不得、百分比讀不懂的列略過；一列都沒有就 `None`。
+/// 組名認不得、窗口名認不得、百分比讀不懂的列略過；剩餘未知的列只算讀到（窗口留空），不填數字；一列都沒有就 `None`。
 fn parse_rows(text: &str, now: &str) -> Option<Vec<(&'static str, Quota)>> {
     let mut row = quota_row("agy", now);
     let mut any = false;
@@ -206,26 +225,16 @@ fn parse_rows(text: &str, now: &str) -> Option<Vec<(&'static str, Quota)>> {
             continue;
         }
         let Some(window) = window_of_text(&label) else { continue };
+        any = true;
+        let Some(left) = left else { continue };
         let w = Window { observed_at: None, used_pct: (100.0 - left).clamp(0.0, 100.0), resets_at };
-        any |= match (claude_gpt, window) {
-            (true, UsageWindow::FiveHour) if row.1.claude_gpt_five_hour.is_none() => {
-                row.1.claude_gpt_five_hour = Some(Box::new(w));
-                true
-            }
-            (true, UsageWindow::SevenDay) if row.1.claude_gpt_weekly.is_none() => {
-                row.1.claude_gpt_weekly = Some(Box::new(w));
-                true
-            }
-            (false, UsageWindow::FiveHour) if row.1.five_hour.is_none() => {
-                row.1.five_hour = Some(w);
-                true
-            }
-            (false, UsageWindow::SevenDay) if row.1.seven_day.is_none() => {
-                row.1.seven_day = Some(w);
-                true
-            }
-            _ => false,
-        };
+        match (claude_gpt, window) {
+            (true, UsageWindow::FiveHour) if row.1.claude_gpt_five_hour.is_none() => row.1.claude_gpt_five_hour = Some(Box::new(w)),
+            (true, UsageWindow::SevenDay) if row.1.claude_gpt_weekly.is_none() => row.1.claude_gpt_weekly = Some(Box::new(w)),
+            (false, UsageWindow::FiveHour) if row.1.five_hour.is_none() => row.1.five_hour = Some(w),
+            (false, UsageWindow::SevenDay) if row.1.seven_day.is_none() => row.1.seven_day = Some(w),
+            _ => {}
+        }
     }
     any.then(|| vec![row])
 }
@@ -647,6 +656,107 @@ mod tests {
         assert!(res[0].1.limit_hit.is_none());
         assert!((res[0].1.five_hour.as_ref().unwrap().used_pct - 40.0).abs() < 1e-6);
         assert!((res[0].1.seven_day.as_ref().unwrap().used_pct - 20.0).abs() < 1e-6);
+    }
+
+    fn no_windows(q: &Quota) -> bool {
+        q.five_hour.is_none() && q.seven_day.is_none() && q.claude_gpt_five_hour.is_none() && q.claude_gpt_weekly.is_none() && q.argon_weekly.is_none() && q.limit_hit.is_none()
+    }
+
+    #[test]
+    fn agy_1_5_28_buckets_without_remaining_values_are_unknown_not_a_parse_failure_or_exhausted() {
+        let raw = json!({"conversation_id": "", "status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "reset_time": "2026-12-19T09:04:47Z"},
+                {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": null, "remaining_amount": null, "reset_time": "2026-12-12T19:04:47Z"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "reset_time": "2026-12-19T16:30:57Z"},
+                {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_amount": 0}
+            ]},
+            {"name": "Gemini 4 Argon", "buckets": [
+                {"id": "gemini-argon-wtu-weekly", "window": "weekly", "reset_time": "2026-12-19T08:02:23Z"}
+            ]}
+        ]}}})
+        .to_string();
+        let parsed = parse_usage(&raw).expect("缺剩餘數值仍是讀得懂的輸出");
+        assert_eq!(parsed.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["agy"]);
+        assert!(no_windows(&parsed[0].1), "沒有比例就是未知：不編 0% 剩餘、不標撞限");
+        assert_eq!(parsed[0].1.source, "agy-usage");
+        let res = read_usage("local", Some(0), &raw).expect("不是 unreadable 探測失敗");
+        assert!(no_windows(&res[0].1));
+        let local = read_local_run("local", false, &raw, "", 40).expect("本機探測同樣成功");
+        assert!(no_windows(&local[0].1));
+    }
+
+    #[test]
+    fn agy_1_5_28_mixed_buckets_keep_the_known_ones_and_leave_the_missing_ones_unknown() {
+        let raw = json!({"command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.8, "remaining_amount": 80, "reset_time": "2026-12-19T09:04:47Z"},
+                {"id": "gemini-5h", "window": "5h", "reset_time": "2026-12-12T19:04:47Z"}
+            ]},
+            {"name": "Claude and GPT models", "buckets": [
+                {"id": "3p-weekly", "window": "weekly", "remaining_amount": 120, "reset_time": "2026-12-19T16:30:57Z"},
+                {"id": "3p-5h", "window": "5h", "remaining_fraction": 0.5, "reset_time": "2026-12-12T21:30:57Z"}
+            ]}
+        ]}}})
+        .to_string();
+        let got = read_usage("local", Some(0), &raw).expect("mixed usage ok");
+        assert_eq!(got.len(), 1);
+        let q = &got[0].1;
+        let week = q.seven_day.as_ref().expect("gemini weekly 有比例");
+        assert!((week.used_pct - 20.0).abs() < 1e-9);
+        assert_eq!(week.resets_at.as_deref(), Some("2026-12-19T09:04:47.000Z"));
+        assert!(q.five_hour.is_none(), "gemini 5h 缺比例是未知");
+        assert!(q.claude_gpt_weekly.is_none(), "只有計次 remaining_amount、沒有比例：未知，不是用盡");
+        let c5 = q.claude_gpt_five_hour.as_ref().expect("Claude/GPT 5h 有比例");
+        assert!((c5.used_pct - 50.0).abs() < 1e-9);
+        assert!(q.limit_hit.is_none());
+    }
+
+    #[test]
+    fn quota_info_unavailable_and_counted_text_rows_are_unknown_not_a_parse_failure() {
+        let text = "Gemini Models          Weekly Limit Remaining     quota info unavailable   2026-12-19 23:43 UTC\n\
+Gemini Models          Five Hour Limit Remaining  quota info unavailable\n\
+Claude and GPT models  Weekly Limit Remaining     Quota info unavailable\n\
+Claude and GPT models  Five Hour Limit Remaining  1,200 remaining   2026-12-12 04:43 UTC\n";
+        let (group, label, left, resets_at) = text_row("Gemini Models          Weekly Limit Remaining     quota info unavailable   2026-12-19 23:43 UTC").expect("unavailable row");
+        assert_eq!(group, "Gemini Models");
+        assert_eq!(label, "Weekly Limit Remaining");
+        assert!(left.is_none(), "沒有比例，不是 0%");
+        assert_eq!(resets_at.as_deref(), Some("2026-12-19T23:43:00.000Z"));
+        let (group, label, left, resets_at) = text_row("Claude and GPT models  Five Hour Limit Remaining  1,200 remaining").expect("counted row");
+        assert_eq!(group, "Claude and GPT models");
+        assert_eq!(label, "Five Hour Limit Remaining");
+        assert!(left.is_none() && resets_at.is_none());
+        let got = parse_usage(text).expect("quota info unavailable 是讀得懂的輸出");
+        assert_eq!(got.iter().map(|(k, _)| *k).collect::<Vec<_>>(), ["agy"]);
+        assert!(no_windows(&got[0].1));
+        let local = read_local_run("local", false, text, "", 40).expect("不是 unreadable 探測失敗");
+        assert!(no_windows(&local[0].1));
+        let legacy = json!({"response": "Gemini Models\tWeekly Limit Remaining\tquota info unavailable\t2026-12-19T15:39:29Z\n"}).to_string();
+        assert!(no_windows(&parse_usage(&legacy).expect("舊版 response 也認得")[0].1));
+        assert!(parse_usage("Gemini Models  Weekly Limit Remaining  info unavailable\n").is_none(), "不完整的字樣不算");
+        assert!(parse_usage("Gemini Models  Weekly Limit Remaining  remaining\n").is_none(), "沒有數字的 remaining 不算");
+    }
+
+    #[test]
+    fn quota_info_unavailable_text_rows_mixed_with_percentages_keep_the_known_windows() {
+        let text = "Gemini Models          Weekly Limit Remaining     97%   2026-12-19 23:43 UTC\n\
+Gemini Models          Five Hour Limit Remaining  quota info unavailable\n\
+Claude and GPT models  Weekly Limit Remaining     quota info unavailable   2026-12-17 17:17 UTC\n\
+Claude and GPT models  Five Hour Limit Remaining 100%   1970-01-01 00:00 UTC\n";
+        let got = parse_usage(text).expect("mixed text parsed");
+        let g = &got[0].1;
+        let week = g.seven_day.as_ref().unwrap();
+        assert!((week.used_pct - 3.0).abs() < 1e-9);
+        assert_eq!(week.resets_at.as_deref(), Some("2026-12-19T23:43:00.000Z"));
+        assert!(g.five_hour.is_none());
+        assert!(g.claude_gpt_weekly.is_none());
+        let c5 = g.claude_gpt_five_hour.as_ref().unwrap();
+        assert!(c5.used_pct.abs() < 1e-9);
+        assert_eq!(c5.resets_at, None);
+        assert!(g.limit_hit.is_none());
     }
 
     #[test]
