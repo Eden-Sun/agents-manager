@@ -356,6 +356,7 @@
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
+| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；有 pane 則重試 | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | 關機取消跑到一半的 baseline 自動補齊；下次開機重做、不留半份 | 等它跑完 | 固定，測試見 H-26 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |

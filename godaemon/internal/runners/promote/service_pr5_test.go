@@ -84,7 +84,11 @@ func TestPR5RemoveCreatedSkipsDisallowedPaths(t *testing.T) {
 		}
 		return nil
 	}
-	RemoveCreated([]string{keep, keepDir, gone}, allow)
+	source := filepath.Join(root, "source.jsonl")
+	if err := os.WriteFile(source, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	RemoveCreated([]string{keep, keepDir, gone}, source, allow)
 	if !pr2Exists(keep) || !pr2Exists(filepath.Join(keepDir, "inner.jsonl")) {
 		t.Fatal("disallowed paths must survive RemoveCreated")
 	}
@@ -98,7 +102,7 @@ func TestPR5RemoveCreatedRefusingGateTouchesNothing(t *testing.T) {
 	if err := os.WriteFile(p, []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	RemoveCreated([]string{p}, func(string) error { return errors.New("pr5 no gate") })
+	RemoveCreated([]string{p}, p, func(string) error { return errors.New("pr5 no gate") })
 	if !pr2Exists(p) {
 		t.Fatal("without an allowing gate the staged copy must survive")
 	}

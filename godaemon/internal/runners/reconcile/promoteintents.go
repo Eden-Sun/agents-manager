@@ -23,7 +23,7 @@ const (
 	sqlPromoteSource  = "SELECT transcript_path FROM runs WHERE bot_id = ? AND native_session_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 1"
 	sqlPromoteSeed    = "INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES (?,?,'stopped','idle',?,?,?,?)"
 	sqlPromoteRuns    = "SELECT COUNT(*) FROM runs WHERE bot_id = ?"
-	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (ended_at IS NULL OR (ended_at <> started_at AND agent_status <> 'unknown'))"
+	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (state IN ('running','stopping') OR (state <> 'starting' AND (ended_at IS NULL OR (ended_at <> started_at AND agent_status <> 'unknown'))))"
 )
 
 type FileIdentity struct {
@@ -214,6 +214,48 @@ func (r *PromoteRecovery) count(ctx context.Context, stmt, botID string) (int64,
 	return n, err
 }
 
+func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) (int64, error) {
+	guard, ok := r.deps.Locks.TryLockBot(botID)
+	if !ok {
+		return 0, errors.New("the promoted bot is locked; retry later")
+	}
+	defer guard.Unlock()
+	var started int64
+	err := r.deps.Store.Write(ctx, func(q db.CoreConn) error {
+		active, err := db.ActiveRun(ctx, q, botID)
+		if err != nil {
+			return err
+		}
+		if active != nil && active.State == "starting" {
+			if active.PaneID != nil && *active.PaneID != "" {
+				return errors.New("the promoted bot is still starting with a pane")
+			}
+			res, err := q.ExecContext(ctx, "UPDATE runs SET state='exited', ended_at=?, agent_status='unknown' WHERE id=? AND state='starting' AND (pane_id IS NULL OR pane_id='')", db.Now(), active.ID)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return errors.New("the promoted run changed while recovering")
+			}
+		}
+		started, err = scanCount(ctx, q, sqlPromoteStarted, botID)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	if started == 0 {
+		if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
+			return 0, fmt.Errorf("cannot finalize the promoted transcript: %v", err)
+		}
+	}
+	return started, nil
+}
+
 func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	childID := intent.SubjectID
 	var top any
@@ -299,14 +341,9 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		return r.deps.Intents.Abandon(ctx, intent.ID, whyChildNeverStopped)
 	}
 
-	startedBefore, err := r.count(ctx, sqlPromoteStarted, newID)
+	startedBefore, err := r.preparePromoted(ctx, newID, source, dest, sessionID, sourceIdentity, stagedIdentity)
 	if err != nil {
 		return err
-	}
-	if startedBefore == 0 {
-		if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
-			return fmt.Errorf("cannot finalize the promoted transcript: %v", err)
-		}
 	}
 
 	inCfg := r.deps.World.ConfigHasBot(ctx, newID)

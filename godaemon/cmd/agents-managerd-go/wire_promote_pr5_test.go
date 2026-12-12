@@ -81,8 +81,10 @@ func TestPR5RemoveCreatedThroughWorldSkipsDisallowed(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "staged-pr5.jsonl")
 	pr5WriteTranscript(t, inside, "x\n")
 	pr5WriteTranscript(t, outside, "x\n")
+	source := filepath.Join(c.shadowRoot, "source-pr5.jsonl")
+	pr5WriteTranscript(t, source, "x\n")
 	w := &reconcileWorld{c: c}
-	w.RemoveCreated([]string{outside, inside})
+	w.RemoveCreated([]string{outside, inside}, source)
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("disallowed path must survive recovery removal: %v", err)
 	}
