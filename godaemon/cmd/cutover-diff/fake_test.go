@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -119,7 +120,7 @@ func (s *fakeSide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	user := r.Header.Get(tokenHeader) == fakeToken
-	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) && !badTranslateLimit(r) {
+	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) && !badTranslateLimit(r) && !badLineageID(r) {
 		w.Header().Set(servedByHeader, servedByGo)
 	}
 	if s.override != nil && s.override(w, r, nth) {
@@ -129,12 +130,54 @@ func (s *fakeSide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !user:
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"missing or bad API credential"}`))
+	case badLineageQuery(r):
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"bad_request","message":"Failed to deserialize query string: invalid query"}`))
 	case !known:
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":"not_found"}`))
 	default:
 		_, _ = w.Write([]byte(body))
 	}
+}
+
+func badLineageID(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/api/projects/")
+	if !ok {
+		return false
+	}
+	var id string
+	if s, ok := strings.CutSuffix(rest, "/lineage/stats"); ok {
+		id = s
+	} else if s, ok := strings.CutSuffix(rest, "/lineage"); ok {
+		id = s
+	} else {
+		return false
+	}
+	return id != "" && !strings.Contains(id, "/") && !utf8.ValidString(id)
+}
+
+func badLineageQuery(r *http.Request) bool {
+	if !strings.HasPrefix(r.URL.Path, "/api/projects/") || !strings.HasSuffix(r.URL.Path, "/lineage") || strings.HasSuffix(r.URL.Path, "/lineage/stats") {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, pair := range strings.Split(r.URL.RawQuery, "&") {
+		if pair == "" {
+			continue
+		}
+		rawName, rawValue, _ := strings.Cut(pair, "=")
+		name, err1 := url.QueryUnescape(rawName)
+		value, err2 := url.QueryUnescape(rawValue)
+		if err1 != nil || err2 != nil || !utf8.ValidString(name) || !utf8.ValidString(value) {
+			return true
+		}
+		if (name == "line" || name == "state") && seen[name] {
+			return true
+		}
+		seen[name] = true
+	}
+	return false
 }
 
 func badTranslateLimit(r *http.Request) bool {

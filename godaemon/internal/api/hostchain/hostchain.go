@@ -58,7 +58,4 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/agy/install", Group, deps.UserOnly, serve(wired, postAgyInstall))
 	deps.RouteWrite(http.MethodPost, "/api/update-chain", Group, deps.UserAndBot, serve(restartable, postUpdateChain))
 	deps.RouteWrite(http.MethodPost, "/api/bots/restart-idle", Group, deps.UserAndBot, serve(restartable, postRestartIdle))
-	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
-		deps.RouteWrite(method, "/api/bots/restart-idle", Group, deps.UserAndBot, http.HandlerFunc(restartIdlePostOnly))
-	}
 }

@@ -263,7 +263,7 @@ func TestTheFailureDetailIsReadFromWhicheverFieldCarriesIt(t *testing.T) {
 		`{"hook_event_name":"StopFailure","session_id":"s"}`:               "<nil>",
 		`{"reason":"  "}`: "<nil>",
 	} {
-		if got := val(failureDetail(decode(t, raw))); got != want {
+		if got := val(FailureDetail(decode(t, raw))); got != want {
 			t.Error(raw, got, want)
 		}
 	}

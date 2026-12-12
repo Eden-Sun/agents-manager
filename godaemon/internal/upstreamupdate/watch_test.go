@@ -23,8 +23,8 @@ type fakeSources struct {
 
 func newFake(claude, codex Result, claudeDisk, codexDisk string) *fakeSources {
 	return &fakeSources{
-		upstream: map[string]Result{"claude": claude, "codex": codex, "herdr": Ok("0.9.3"), "grok": Ok("1.0.46"), "agy": Ok("1.4.5")},
-		disk:     map[string]string{"claude": claudeDisk, "codex": codexDisk, "herdr": "herdr 0.9.3", "grok": "grok 1.0.46 (2765805b9442)", "agy": "1.4.5"},
+		upstream: map[string]Result{"claude": claude, "codex": codex, "herdr": Ok("0.9.3"), "grok": Ok("1.0.46"), "agy": Ok("1.4.5"), "muse": Ok("1.4.28")},
+		disk:     map[string]string{"claude": claudeDisk, "codex": codexDisk, "herdr": "herdr 0.9.3", "grok": "grok 1.0.46 (2765805b9442)", "agy": "1.4.5", "muse": "1.4.28"},
 		idle:     map[string]bool{},
 	}
 }

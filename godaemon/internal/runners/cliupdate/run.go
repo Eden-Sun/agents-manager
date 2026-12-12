@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 )
@@ -105,6 +106,9 @@ func (s *Service) run(ctx context.Context, runner Runner, host, updateID, target
 	if !s.current(ctx, fence) {
 		return j.finish(ctx, j.superseded("改通知", versions))
 	}
+	if kind == muse.Kind {
+		s.d.ForgetDiskVersion(host, kind)
+	}
 	notices, ok := s.markInstalledUntilDurable(ctx, host, kind, before, after, fence)
 	if !ok {
 		return j.finish(ctx, j.superseded("改通知", versions))
@@ -113,7 +117,9 @@ func (s *Service) run(ctx context.Context, runner Runner, host, updateID, target
 	if !s.current(ctx, fence) {
 		return j.finish(ctx, j.superseded("確認通知持久化", noticed))
 	}
-	s.d.ForgetDiskVersion(host, kind)
+	if kind != muse.Kind {
+		s.d.ForgetDiskVersion(host, kind)
+	}
 	if !s.noteInstalled(ctx, fence, kind, host, after) {
 		return j.finish(ctx, j.superseded("更新上游快照", noticed))
 	}

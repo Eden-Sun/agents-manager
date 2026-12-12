@@ -122,7 +122,7 @@ func newRunnerEnv(t *testing.T) *runnerEnv {
 	}
 	installed := tools.ToolInfo{Installed: true, LoggedIn: bp(true)}
 	e.tools["local"] = tools.HostTools{
-		Tools:    map[string]tools.ToolInfo{"claude": installed, "codex": installed, "grok": installed, "agy": installed},
+		Tools:    map[string]tools.ToolInfo{"claude": installed, "codex": installed, "grok": installed, "agy": installed, "muse": installed},
 		HerdrCLI: sp("herdr 0.9.2"),
 	}
 	e.bodies[NpmClaudeLatest] = `{"version":"2.1.283"}`
@@ -133,6 +133,7 @@ func newRunnerEnv(t *testing.T) *runnerEnv {
 	e.bodies["disk:codex"] = "codex-cli 0.156.1"
 	e.bodies["disk:grok"] = "grok 1.0.46 (abc)"
 	e.bodies["disk:agy"] = "1.4.2"
+	e.bodies["disk:muse"] = "1.4.27"
 	r, err := NewRunner(&Runner{
 		Watch:        &Watch{},
 		Emit:         e.emit,
@@ -174,7 +175,7 @@ func TestNothingIsInstalledUnlessTheKindIsSetToAutoUpdate(t *testing.T) {
 	if !reflect.DeepEqual(e.kicked, []string{"claude", "codex", "herdr", "grok", "agy", "muse"}) {
 		t.Fatalf("every emitted event is handed to the changelog translation: %v", e.kicked)
 	}
-	for _, ev := range evs[:5] {
+	for _, ev := range evs {
 		if ev["notify"] != "update" {
 			t.Errorf("%v must notify", ev["kind"])
 		}
@@ -185,10 +186,10 @@ func TestAutoUpdateInstallsEachBehindHostOncePerTarget(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	e := newRunnerEnv(t)
-	e.auto = []string{"claude", "codex", "agy", "grok", "herdr"}
+	e.auto = []string{"claude", "codex", "agy", "grok", "herdr", "muse"}
 	e.install.detected = "1.0.47"
 	e.r.TickAndAutoInstall(ctx)
-	want := []string{"cli:local:claude:2.1.283", "cli:local:codex:0.157.0", "grok:local", "detect:local:grok", "agy:local"}
+	want := []string{"cli:local:claude:2.1.283", "cli:local:codex:0.157.0", "grok:local", "detect:local:grok", "agy:local", "cli:local:muse:1.4.28"}
 	if !reflect.DeepEqual(e.install.calls, want) {
 		t.Fatalf("installs = %v\nwant %v", e.install.calls, want)
 	}

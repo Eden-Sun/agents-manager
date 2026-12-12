@@ -11,9 +11,6 @@ var hostP2Routes = map[string][]string{
 		"PUT /api/settings/auto-update",
 		"PUT /api/settings/external-access",
 		"POST /api/bots/{id}/promote",
-		"PUT /api/bots/{id}/promote",
-		"PATCH /api/bots/{id}/promote",
-		"DELETE /api/bots/{id}/promote",
 		"DELETE /api/hosts/{name}/shell-identities/{identity}",
 		"POST /api/order",
 		"POST /api/hosts/{name}/shells",
@@ -57,8 +54,6 @@ var hostP2Routes = map[string][]string{
 		"POST /api/hosts/{name}/agy/install",
 		"POST /api/update-chain",
 		"POST /api/bots/restart-idle",
-		"PATCH /api/bots/restart-idle",
-		"DELETE /api/bots/restart-idle",
 	},
 	"hostidentity": {
 		"POST /api/identities",
