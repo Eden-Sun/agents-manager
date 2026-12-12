@@ -152,7 +152,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### schema 守門（Go 版）
 
-`godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後一行產生 `pinned_gen.go`；`TestPinnedMatchesDbRs` 會逐字核對，過期就重跑 generate。
+`godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `schemaguard.History()`（凍結的 Rust 124 版加上 `Migrations`）的最後一版產生 `pinned_gen.go`；`TestPinnedMatchesHistory` 會核對，過期就重跑 generate。`TestBaseMatchesFrozenDbRs` 確認起點仍等於 `crates/am-base/src/db.rs` 的最後一行。
 
 標準答案是 `internal/schemaguard/fresh.sql`，即全新 DB 的 `sqlite_master`（依 `sqlite3 -readonly <db> "SELECT sql || ';' FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name;"` 匯出）。`TestFreshDBFingerprintMatchesPinned` 要求它的指紋等於釘住的值；schema 升版時必須重新匯出，否則測試會紅。
 

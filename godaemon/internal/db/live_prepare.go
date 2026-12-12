@@ -1,8 +1,10 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -45,7 +47,12 @@ func prepareLiveDB(dataDir string) error {
 	case version == schemaguard.PinnedVersion:
 		return nil
 	case version != 0 || (info != nil && info.Size() != 0):
-		return fmt.Errorf("資料庫 schema %d 過舊，請先用 Rust 版升級到 %d", version, schemaguard.PinnedVersion)
+		res, err := schemaguard.Migrate(context.Background(), db, path)
+		if err != nil {
+			return err
+		}
+		slog.Info("資料庫 schema 已升級", "from", res.From, "to", res.To, "backup", res.Backup)
+		return nil
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

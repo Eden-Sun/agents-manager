@@ -129,7 +129,7 @@ func TestDeliberateColumnChangeIsCaught(t *testing.T) {
 	}
 }
 
-func TestPinnedMatchesDbRs(t *testing.T) {
+func TestBaseMatchesFrozenDbRs(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "crates", "am-base", "src", "db.rs"))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,20 @@ func TestPinnedMatchesDbRs(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := pins[len(pins)-1]
+	if last.Version != BaseVersion || last.Fingerprint != BaseFingerprint {
+		t.Fatalf("Go 升級起點要等於凍結的 Rust db.rs 最後一版：db.rs = (%d, %s)，BaseVersion = (%d, %s)", last.Version, last.Fingerprint, BaseVersion, BaseFingerprint)
+	}
+}
+
+func TestPinnedMatchesHistory(t *testing.T) {
+	pins := History()
+	for i := 1; i < len(pins); i++ {
+		if pins[i].Version != pins[i-1].Version+1 {
+			t.Fatalf("History 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
+		}
+	}
+	last := pins[len(pins)-1]
 	if last.Version != PinnedVersion || last.Fingerprint != PinnedFingerprint {
-		t.Fatalf("pinned_gen.go is stale: db.rs last = (%d, %s), generated = (%d, %s); run go generate", last.Version, last.Fingerprint, PinnedVersion, PinnedFingerprint)
+		t.Fatalf("pinned_gen.go 過期：History 最後 = (%d, %s)，產生的 = (%d, %s)；請跑 go generate", last.Version, last.Fingerprint, PinnedVersion, PinnedFingerprint)
 	}
 }

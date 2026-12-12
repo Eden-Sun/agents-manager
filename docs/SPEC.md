@@ -123,6 +123,9 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
 
 - axum + tokio + serde；SQLite 用 sqlx（每條連線 `foreign_keys=ON`、`journal_mode=WAL`）。
   - **效能索引與 optimize（db-perf 2026-11-26，SCHEMA 111）**：`turns_queued_lane`（`status='queued'`）與 `turns_active_status`（`status IN ('queued','in_flight')`）只收排隊與送達臨界區會問的列；`DELIVERY_CRITICAL_PREDICATE` 自己帶 `status IN (…)`，否則 SQLite 不會用 partial index。`PRAGMA optimize`（`analysis_limit=1000`）啟動後跑一次、之後每 24 小時一次（`runners/db_optimize.rs`）。`/api/state` 超過 200 ms 寫一行 `slow /api/state`，附各段毫秒（`state_timing.rs`）。
+- **Go 版的 schema 升級**（2026-12-12）：Rust 停在 schema 124（`schemaguard.BaseVersion`）。之後的 schema 變更寫成 `godaemon/internal/schemaguard/migrate.go` 的 `Migrations` 一版一項（`Version`、`Fingerprint`、`Up`；要重建被參照的表時設 `NoForeignKeys`，提交前跑 `foreign_key_check`），同時改 `fresh.sql` 並 `go generate` 產生 `pinned_gen.go`。
+  正式 daemon 開機（`db.OpenLiveCore`，持有 `daemon.lock`）發現 DB 版本介於 124 與 `PinnedVersion` 之間時，先 `VACUUM INTO` 備份成 `agents-manager.sqlite3.v<舊版>.bak`（已存在就加時間戳），再逐版各用一個 `BEGIN IMMEDIATE` 交易套用、同交易內蓋 `user_version`；某一版失敗只回滾那一版、daemon 不啟動，DB 停在上一版。比 124 舊的請先用 `rust-legacy` 升到 124；比 `PinnedVersion` 新的照舊拒絕。其他開法（唯讀池、寫池、shadow、維護連線）不升級，版本不符照舊拒絕。
+  `TestRealMigrationsTakeTheBaseSchemaToFresh` 拿凍結的 124 版 schema（`schemaguard/testdata/base_v124.sql`）跑完整份 `Migrations`，結果要通過 `schemaguard.Check`（版本、指紋、漂移都對）。
 - **DB schema 只支援現行版本**：`db::migrate` 只跑 `CREATE … IF NOT EXISTS`（加上 supervisor 的 migration），不升級更舊的檔案；
   已移除功能留下的表與欄位（`teams`、`team_*`、`bots.team_id`…）在既有檔案裡原樣保留、不讀。
   **trigger 例外**（issue #186）：內容由程式產生的守衛（`turns_status_transition`、`supervisor_assignments_status_transition`，
