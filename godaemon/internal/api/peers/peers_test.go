@@ -390,11 +390,6 @@ func TestCandidatesAreRankedByTrackThenIdlenessAndSayWhyNot(t *testing.T) {
 		t.Errorf("%v\n%v", cands[1], cands[2])
 	}
 
-	w.exec("UPDATE runs SET agent_status='done' WHERE bot_id='b1'")
-	if c := w.pick(w.ok("b1", "p1/peers?for=feature-x"), "candidates", "b1"); c["score"] != 1100.0 || reasons(c) != "額度未知|同 track|閒著" {
-		t.Errorf("one that just finished is free too: %v", c)
-	}
-
 	w.exec("UPDATE runs SET state='starting' WHERE bot_id='b1'")
 	if c := w.pick(w.ok("b1", "p1/peers?for=feature-x"), "candidates", "b1"); c["eligible"] != false || reasons(c) != "未執行|額度未知|同 track|閒著" {
 		t.Errorf("a run still starting takes nothing: %v", c)
@@ -745,6 +740,16 @@ func TestTheScreenStatusCountsOnlyFromTheRightPaneOnTheSameConnection(t *testing
 	if !slices.Contains(w.asked, "host box") || !slices.Contains(w.asked, "agent main w1:p1") {
 		t.Error(w.asked)
 	}
+	blocked := w.agent
+	w.agent = func(_ context.Context, pane string) (*ports.HerdrAgentInfo, error) {
+		return &ports.HerdrAgentInfo{PaneID: pane, Status: "done"}, nil
+	}
+	w.exec("UPDATE runs SET agent_status='working'")
+	if c := w.pick(w.ok("user", "p1/peers?for=x"), "candidates", "e"); c["score"] != 100.0 || reasons(c) != "額度未知|閒著" {
+		t.Error("one that just finished is free:", c)
+	}
+	w.exec("UPDATE runs SET agent_status='idle'")
+	w.agent = blocked
 	w.stale = true
 	if got := see(); got != asStored {
 		t.Error("the connection was replaced meanwhile:", got)
