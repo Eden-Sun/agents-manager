@@ -121,6 +121,23 @@ func missing(v reflect.Value, prefix string, out *[]string) {
 	}
 }
 
+func FieldNames() []string {
+	var out []string
+	fieldNames(reflect.TypeOf(Ext{}), "", &out)
+	return out
+}
+
+func fieldNames(t reflect.Type, prefix string, out *[]string) {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		name := prefix + f.Name
+		*out = append(*out, name)
+		if f.Type.Kind() == reflect.Struct {
+			fieldNames(f.Type, name+".", out)
+		}
+	}
+}
+
 func (e Ext) Missing() []string {
 	var out []string
 	missing(reflect.ValueOf(e), "", &out)
