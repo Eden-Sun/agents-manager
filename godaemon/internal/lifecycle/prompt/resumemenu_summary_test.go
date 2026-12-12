@@ -155,7 +155,13 @@ func TestSummaryResumeUnfocusedNeverSendsAKey(t *testing.T) {
 }
 
 func TestSummaryResumeStopsWhenMenuChangesAfterDown(t *testing.T) {
-	for name, changed := range map[string]string{"old menu": actualMenu(t), "gone": idleScreen, "jumped": summaryOn(3)} {
+	for name, changed := range map[string]string{
+		"old menu":       actualMenu(t),
+		"gone":           idleScreen,
+		"jumped":         summaryOn(3),
+		"missing option": strings.Replace(summaryOn(2), "  3. Don't ask again\n", "", 1),
+		"missing footer": strings.Replace(summaryOn(2), "enter to confirm · esc to cancel\n", "", 1),
+	} {
 		t.Run(name, func(t *testing.T) {
 			e := newMenuEnv(t, summaryOn(1))
 			e.client.onKey = func(screen, key string) string { return changed }
@@ -164,6 +170,32 @@ func TestSummaryResumeStopsWhenMenuChangesAfterDown(t *testing.T) {
 			}
 			if !reflect.DeepEqual(e.client.keys, [][]string{{"down"}}) {
 				t.Fatal(e.client.keys)
+			}
+		})
+	}
+}
+
+func TestSummaryResumeRedrawRemainsPendingUntilNextAttempt(t *testing.T) {
+	for name, partial := range map[string]string{
+		"missing option": strings.Replace(summaryOn(2), "  3. Don't ask again\n", "", 1),
+		"missing footer": strings.Replace(summaryOn(2), "enter to confirm · esc to cancel\n", "", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newMenuEnv(t, summaryOn(1))
+			e.client.onKey = func(screen, key string) string { return partial }
+			if ok, err := e.menu.AcceptIfShown(testCtx, e.run); ok || !isPending(err) {
+				t.Fatalf("redraw accepted=%v err=%v", ok, err)
+			}
+			if !reflect.DeepEqual(e.client.keys, [][]string{{"down"}}) {
+				t.Fatalf("keys during redraw: %v", e.client.keys)
+			}
+			e.client.setScreen(summaryOn(2))
+			e.client.onKey = moveSummary
+			if ok, err := e.menu.AcceptIfShown(testCtx, e.run); !ok || err != nil {
+				t.Fatalf("retry accepted=%v err=%v", ok, err)
+			}
+			if !reflect.DeepEqual(e.client.keys, [][]string{{"down"}, {"down"}, {"enter"}}) {
+				t.Fatalf("keys after retry: %v", e.client.keys)
 			}
 		})
 	}
