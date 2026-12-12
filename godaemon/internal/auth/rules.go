@@ -3,10 +3,12 @@ package auth
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
@@ -75,7 +77,11 @@ func (rv Resolver) botTargetVerdict(ctx context.Context, caller, method string, 
 			return verdictAllow, nil
 		}
 	}
-	if ok, err := rv.fleetOperatorOver(ctx, caller, method, segs, tb); err != nil || ok {
+	ok, shared, err := rv.fleetOperatorDecision(ctx, caller, method, segs, tb)
+	if ok {
+		logFleetOperation(ctx, caller, method, segs, tb, shared)
+	}
+	if err != nil || ok {
 		return allowOr(ok, err)
 	}
 	return verdictTargetBot, nil
@@ -213,28 +219,46 @@ func fleetShareOp(method string, segs []string) bool {
 }
 
 func (rv Resolver) fleetOperatorOver(ctx context.Context, caller, method string, segs []string, tb botRow) (bool, error) {
+	ok, _, err := rv.fleetOperatorDecision(ctx, caller, method, segs, tb)
+	return ok, err
+}
+
+func (rv Resolver) fleetOperatorDecision(ctx context.Context, caller, method string, segs []string, tb botRow) (ok, shared bool, err error) {
 	restore := subSegment(segs) == "restore"
 	if !fleetOperatorOp(method, segs) || tb.id == caller || tb.parent.Valid || tb.managedBy == "child" || (tb.deleted.Valid && !restore) {
-		return false, nil
+		return false, false, nil
 	}
 	fleet, err := rv.isFleetOperator(ctx, caller)
 	if err != nil || !fleet {
-		return false, err
+		return false, false, err
 	}
-	shared, err := rv.isShareBot(tb.id)
+	shared, err = rv.isShareBot(tb.id)
 	if err != nil {
-		return false, nil
+		return false, false, nil
 	}
 	if shared && !fleetShareOp(method, segs) {
-		return false, nil
+		return false, shared, nil
 	}
 	if restore || subSegment(segs) == "stop" || method == http.MethodDelete {
 		role, err := rv.roleOf(tb.id)
 		if err != nil || role != "" {
-			return false, err
+			return false, shared, err
 		}
 	}
-	return true, nil
+	return true, shared, nil
+}
+
+func logFleetOperation(ctx context.Context, caller, method string, segs []string, tb botRow, share bool) {
+	op := "patch"
+	switch {
+	case len(segs) > 3:
+		op = segs[3]
+	case method == http.MethodDelete:
+		op = "delete"
+	}
+	slog.Info("fleet operator cross-project bot operation", "http", configcheck.HTTPCaller(ctx),
+		"fleet_operator", caller, "target_bot", tb.id, "target_name", tb.name, "target_project", tb.projectID,
+		"method", method, "op", op, "share", share)
 }
 
 func (rv Resolver) FleetOperatorOverPatch(ctx context.Context, caller string, target db.Bot) (bool, error) {
