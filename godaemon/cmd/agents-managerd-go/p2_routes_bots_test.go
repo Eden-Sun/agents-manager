@@ -2,6 +2,11 @@ package main
 
 var botsP2Routes = map[string][]string{
 	"core": {
+		"POST /api/bots/{id}/api-session/retire",
+		"POST /api/bots/{id}/attachments",
+		"POST /api/bots/{id}/login",
+		"POST /api/bots/{id}/low-priority",
+		"POST /relay/kids",
 		"POST /api/bots/{id}/abort",
 		"POST /api/bots/{id}/compact",
 		"POST /api/bots/{id}/interrupt",

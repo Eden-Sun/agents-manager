@@ -181,7 +181,7 @@ func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {
 			Cache: func() *runaux.ModelsCache { return c.run.modelsCache },
 			Prefs: func() runaux.KindPrefs { return c.run.kindPrefs },
 			Tools: runnerswire.Tools{View: c.hosts.tools, Config: config, Homes: c.hosts.auth},
-			Hosts: runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
+			Hosts: runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth, Entries: c.hosts.auth},
 			Spawn: runnerSpawn{c},
 			Pane:  func() runaux.AgyPanePort { return lateAgyModels{c} },
 		}),
