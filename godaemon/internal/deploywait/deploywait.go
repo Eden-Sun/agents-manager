@@ -55,8 +55,12 @@ func (s *Service) save(ctx context.Context, w *Wait) {
 			err = nil
 		}
 	} else {
+		state := *w
+		if state.Blockers == nil {
+			state.Blockers = []Blocker{}
+		}
 		var raw []byte
-		if raw, err = serdejson.Marshal(w); err == nil {
+		if raw, err = serdejson.Marshal(&state); err == nil {
 			err = s.FS.WriteFileAtomic(ctx, p, raw, 0o600)
 		}
 	}
