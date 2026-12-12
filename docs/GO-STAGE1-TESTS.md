@@ -435,4 +435,5 @@
 |---|---|---|
 | 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
 | Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
-| AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |
+| 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
+| 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
