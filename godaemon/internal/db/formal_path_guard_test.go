@@ -24,6 +24,12 @@ var (
 
 const shadowCompositionRoot = "cmd/agents-managerd-go/wire_shadow.go"
 
+const maintenanceOpener = "cmd/agents-managerd-go/wire_runners_loops.go"
+
+func maintenanceAllowed(rel string) bool {
+	return rel == maintenanceOpener || filepath.ToSlash(filepath.Dir(rel)) == "internal/db"
+}
+
 type allowance struct {
 	rawSQL, shadowPool, shadowImport, testdbImport bool
 }
@@ -94,6 +100,9 @@ func violations(file string, src []byte, rawSQLAllowed, shadowAllowed, shadowImp
 		case *ast.Ident:
 			if x.Name == "OpenShadowRW" && !shadowAllowed {
 				out = append(out, at(x.Pos(), "refers to OpenShadowRW (the shadow pool is for tests, CoreStore, internal/testdb and internal/shadow only)"))
+			}
+			if x.Name == "OpenMaintenance" && !maintenanceAllowed(file) {
+				out = append(out, at(x.Pos(), "refers to OpenMaintenance (it has no write authorizer; only the optimize loop in "+maintenanceOpener+" may open it)"))
 			}
 			if x.Name == "SetNowFunc" && !shadowAllowed {
 				out = append(out, at(x.Pos(), "refers to SetNowFunc (global clock override is for tests and internal/shadow only)"))
@@ -166,6 +175,24 @@ func TestFormalCodeReferencesNeitherTheShadowPoolNorARawSQLHandle(t *testing.T) 
 	}
 	for _, v := range found {
 		t.Error(v)
+	}
+}
+
+func TestOnlyTheOptimizeLoopMayOpenTheMaintenanceConnection(t *testing.T) {
+	t.Parallel()
+	src := []byte("package x\n\nimport \"github.com/Eden-Sun/agents-manager/godaemon/internal/db\"\n\nvar open = db.OpenMaintenance\n")
+	for rel, want := range map[string]int{
+		maintenanceOpener: 0,
+		"cmd/agents-managerd-go/wire_runners_db.go": 1,
+		"internal/supervisor/store/store.go":        1,
+	} {
+		got, err := violations(rel, src, false, false, false, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != want {
+			t.Errorf("%s: violations = %v, want %d", rel, got, want)
+		}
 	}
 }
 
