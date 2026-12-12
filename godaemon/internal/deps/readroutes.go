@@ -21,6 +21,9 @@ func listedReads() (patterns []string, limited bool) {
 }
 
 func servedByGo(method, pattern, group string) bool {
+	if standalone() {
+		return true
+	}
 	if method == http.MethodGet {
 		if patterns, limited := listedReads(); limited {
 			return slices.Contains(patterns, pattern)

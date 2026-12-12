@@ -265,6 +265,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 		t.Fatalf("group on = %d %s hits=%d, want the shadow DB row served by Go", w.Code, w.Body, *hits)
 	}
 
+	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
 	shadow := shadowHandler(fstest.MapFS{"index.html": {Data: []byte("<html>")}}, func() bool { return true })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/supervisor/inbox", nil)
@@ -272,7 +273,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 	req.RemoteAddr = "127.0.0.1:40000"
 	req.Header.Set("X-AM-Token", supUIToken)
 	shadow.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != shadowUnwiredBody || *hits != 0 {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), shadowNoUpstream) || *hits != 0 {
 		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s hits=%d", rec.Code, rec.Body, *hits)
 	}
 }

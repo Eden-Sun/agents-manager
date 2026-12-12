@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -636,7 +637,23 @@ func (c *core) publishWS() {
 	liveWS.Store(c.events.ws)
 	if deps.P2GroupEnabled(wsGroup) {
 		deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
+			if kind == "bot_read_seen" {
+				return c.botReadSeen(ctx, payload)
+			}
 			return c.bus.Emit(ctx, kind, payload)
 		}})
 	}
+}
+
+func (c *core) botReadSeen(ctx context.Context, payload any) error {
+	in, _ := payload.(map[string]any)
+	bot, ok := in["bot_id"].(string)
+	if !ok {
+		return errors.New("bot_read_seen: bad_body")
+	}
+	if c.misc.push == nil {
+		return errors.New("bot_read_seen: web push is not wired")
+	}
+	c.misc.push.OnBotRead(ctx, bot)
+	return nil
 }
