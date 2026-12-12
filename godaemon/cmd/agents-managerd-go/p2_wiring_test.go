@@ -83,6 +83,11 @@ var p2Groups = map[string][]string{
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
 	},
+	"preview": {
+		"POST /api/bots/{id}/preview",
+		"DELETE /api/bots/{id}/preview",
+		"POST /api/bots/{id}/preview/ticket",
+	},
 	"schedules": {
 		"POST /api/projects/{id}/schedules",
 		"POST /api/projects/{id}/schedules/rebind",

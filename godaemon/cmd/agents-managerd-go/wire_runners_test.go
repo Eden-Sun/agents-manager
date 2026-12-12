@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/bgstuck"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
@@ -258,7 +259,7 @@ func w2Loops(c *core) []string {
 
 func TestRunnersWiringWithoutItsPeersRegistersNoW2LoopAndTouchesNothingOutside(t *testing.T) {
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); len(got) != 0 {
+	if got := w2Loops(c); !slices.Equal(got, []string{bgstuck.LoopName}) {
 		t.Fatalf("W2 loops %v are registered but their dependencies are not wired yet", got)
 	}
 	if c.run.quotaStore != nil {
@@ -270,7 +271,7 @@ func TestRunnersWiringWithoutItsPeersRegistersNoW2LoopAndTouchesNothingOutside(t
 func TestRunnersCreditExpiryLoopTicksIntoTheShadowCopyAndJoinsOnShutdown(t *testing.T) {
 	withRunnersPeers(t, runnersPeers{quotaIDs: stubQuotaIDs{}, quotaHosts: stubQuotaHosts{}})
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); !slices.Equal(got, []string{creditExpiryLoopName}) {
+	if got := w2Loops(c); !slices.Equal(got, []string{creditExpiryLoopName, bgstuck.LoopName}) {
 		t.Fatalf("W2 loops = %v", got)
 	}
 	expires := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)

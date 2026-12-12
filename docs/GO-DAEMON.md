@@ -234,7 +234,18 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `events.Store`（`internal/runners/events/store.go`）是 `StatusStore`／`CloseStore` 的正式實作，寫入的兩句 SQL 與 child 判斷逐字對 `daemon/src/runners/events.rs`，`LiveBotsOnHost` 對 `am-base` 的 `live_bots_on_host`（Go 只取 id）。
 - 由事件引發、要活過該次訂閱的工作一律掛在 daemon 生命週期（`c.lifetime()`，關機時才取消）：pane／workspace 關閉的重試、agent 偵測後延遲 2 秒的 reconcile、herdr 版本刷新、`runtime.SubmitStatusLine`（不收 ctx，呼叫端無從傳入請求 ctx）、`runtime.WatchPane`、`runtime.SpawnGlobal`。
 - 給別的領域用的入口：`c.events.runtime.SubmitStatusLine(body)`（W7 的 statusline hook）、`WatchPane(host, session, pane)`（start／reconcile）、`SpawnGlobalForHost(ctx, host)`（W6 host supervisor 連上遠端主機時）。本機主 session 與 default session 的訂閱由 `events-global` 迴圈啟動，關機時 `Registry.StopAll()` 等所有訂閱與 pane watcher 結束。
-- 還沒接的：`herdr_recovery`（重連復原；`internal/herdrrecovery` 已在 main，`RecoverAfterReconnect` 的組裝等 `PassLock`／`Restarter`／`Maintenance` 的提供者）。尚未移植的：title poller（`spawn_title_poller`）、update watcher、upstream update、claude session watch。
+- title poller（#2538）：`events.TitlePoller`，每 4 秒對本機與連線中的主機各呼叫一次 `in.PollTitles`，主 session 不是 `default` 且 default 連線中時再掃一次 default session（fallback 為主 session）。迴圈名 `title-poller`。
+- claude session watch（#2538）：`internal/claudesessionwatch`，逐條對 `daemon/src/claude_session_watch.rs`（90 秒後第一輪、之後每 300 秒）。碰機器的只有 `Real.Exec`，接線時走 `c.rt.HostExec`（shadow 下是 `denyPort`，所以不讀也不裝任何 hook，只把「跑了 180 秒仍沒 session」的告警寫進 shadow DB）。迴圈名 `claude-session-watch`。`Preflight` 已移植但還沒有呼叫端（`ShimInstallPort::claude_hook_preflight` 屬 W1A）。
+- 與 Rust 相同的已知行為：補裝失敗的退避時間戳每一輪都會重蓋，巡檢不中斷時實際上不會在 1 小時後重試。
+- upstream update（#2538）：`internal/upstreamupdate`，對照 `am-base/upstream_update.rs` 與 `daemon/src/runners/upstream_update.rs`。迴圈名 `upstream-update`（60 秒後第一輪、之後每 600 秒）：每個 kind 比上游與各主機磁碟版本、每個上游版本只通知一次、開了自動更新的 kind 對落後且在用的主機各試裝一次。
+  - 連外與碰機器都走 port：上游版本的 HTTP 走 `ports.APIHTTPPort`（P3 固定是 `c.deny`，所以 claude／herdr／grok 在 shadow 下一律是「查不到上游」的 error 快照）、`<kind> --version` 與 `grok update` 走 `c.rt.HostExec`、`upstream-update.last.json` 與 `auto-update-attempts.json` 走 `c.rt.LocalFS`（只能寫 shadow 目錄）。
+  - 還沒有 Go 實作、以輸入欄位留口的：codex releases 快取（`CodexChangelog`）、agy manifest（`AgyLatest`）、`cli_update::start`（`CLIUpdate`）、`agy_install::install`（`AgyInstall`）、changelog 翻譯觸發（`ChangelogDetected`）。
+  - 已移植但沒有呼叫端：`Runner.RefreshNow`（停用／啟用 kind 後重算）、`Runner.Items`（`GET /api/upstream-updates` 的內容）、`PlanPrelogin`／`Prelogins.With`（登入前更新；claude／codex 的安裝要等 `cli_update`）。`update_chain.rs`（更新鏈 API 與開機恢復）未移植。
+- update watcher（#2538）：`internal/updatewatch`，對照 `am-base/update_watch.rs` 與 `daemon/src/runners/update_watch.rs`。迴圈名 `update-watcher`（每 30 秒）：讀每個 running claude／codex／grok／agy run 的畫面交給觀察者（`ObserveRunScreen`），claude／codex 再比磁碟版本、上游目標與畫面提示決定 `runs.update_notice`（`UPDATE … AND update_notice IS ?` 逐字，搶輸就留新值）。
+  - 磁碟版本以 `<kind>@<host>` 快取 300 秒並綁 host fence：換了連線（generation 變）就重讀，讀的途中 host 換掉就丟棄；探測走 `c.rt.HostExec`（shadow 下被 `c.deny` 擋，等於「讀不到磁碟版本」）。畫面走 `c.rt.RunPaneReader`（W6 未接前每輪只清帳、不觀察）。
+  - claude 的上游目標取 upstream update 的快照（`Watch.LatestTargetForHost`），codex 取 `release_triage` 最大版本。
+  - 每輪依 active run／live bot 清 per-run／per-bot 帳：`codexupdate.RetainRuns` 由接線直接呼叫，其餘交 `RetainRunState`／`RetainBotState`；列舉 active run 失敗的那一輪不清。
+- herdr 重連復原（#2537 的 `internal/herdrrecovery`）：`cmd/agents-managerd-go/wire_herdrrecovery.go` 把 `GlobalDeps.RecoverAfterReconnect` 接成 `reconnectRecovery.Recover`，只處理本機主 session 的重連，跨重連共用一顆 `Guard`（互斥），有報告就 `Publish`。提供者列在 `pendingRecoveryInputs`：`Authority`（W6）、`PassLock`（W2，`reconcile.Runner.LockHostPass`）、`Restarter`（W1A）、`Maintenance`（W6）；四項有任一未接時重連復原不動作。
 
 | Rust 來源 | Go | 語意 |
 |---|---|---|
@@ -755,6 +766,7 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | `am_lifecycle::child_alerts` | `lcaux/child_alerts.go` | `AlertState`（葉節點鎖取代 process 全域 static）、`QuestionFromScreen`、`AlertableQuestion`（畫面判定以 `AlertScreenClassifier` 小介面注入；`tui_prompts` 已於 P3-2a 移植，生產端接線待 P3-2b）、`FenceFor`、`QuoteLines`、`AlertMessageFor`、`BlockedChildren`、`ParentToTell`、`LastInboundIsOurAlert`、`LastAlertSent`、`KeepTelling` |
 | `am_lifecycle::child_done` | `lcaux/child_done.go` | `NearlySameReply`、`NoticeReplyLimit`、`ChildDoneMessageFor*`、`UnsentComposerConflict`、`AttemptOf`、`ChildAlreadyReported`、`RecordUnsentAttempt`、`AlertUndeliverable`（以 `InboxPusher` 窄介面注入）、`SupplementedReplies`、`ClipReply`、`JoinReplies` |
 | `am_lifecycle::background_jobs` | `lcaux/background_jobs.go` | `BackgroundCounts`（實作 `JobCounts`，葉節點鎖＋`ports.Clock`）、`ParseBackgroundJobs`、`ServiceShells`、`ListeningPIDs`、`Services`（走 `ports.HerdrPort`＋`ports.HostExecPort`）、`IdentityRecoveryReason`、`RunJSON`（未移植之 overlay 以 `RunOverlayProvider` 介面注入） |
+| `runners::background_stuck` | `runners/bgstuck` | `NotifyDue`（`TakeNewlyStuckNow` → 查 run 的 bot → emit bot status → `PromptFromAPIQueueIfBusy` 送 daemon 通知，crid `bg-stuck:<run>:<since>`，文字逐字照 Rust）、`Run`（先等 60 秒再輪詢）。接線 `cmd/agents-managerd-go/wire_bgstuck.go`：restartable loop `background-stuck`，讀 core 唯一 `c.bgCounts`；Orchestrator 呼叫當下讀 `c.lcSend.send`，未接回 `PortUnavailable` |
 | `am_lifecycle::default_session` | `lcaux/default_session.go` | `HerdrSessionID`、`SessionAbsent`、`SameWorkdir`、`ValidBotName`、`ImportedName`、`RefuseDefaultSession`、`SyncDefaultSession`（鎖序：`DefaultSync` → `BotLock` → `DefaultSessionProjection` → `CoreStore.Write`） |
 
 - 已知差異：`tui_prompts` 判定已於 P3-2a 移植（生產端接線待 P3-2b）；未移植之 `background_hook`／`agy_waiting`／`blocked_reason`／`prompt_suggestion`／`compacting`／`turn_error` 皆以消費端小介面預留接點，待對應單合入後在組裝層接線。
@@ -960,7 +972,7 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 | `folder.rs::instructions`、`folder.rs::ensure_inbox`、`folder.rs::read_md` | `Instructions`、`EnsureInbox`（`folder_bound_unix.go`） | 全部檔案操作走 `internal/fsbound`：`OpenBoundDir`／`OpenBoundFile`／`OpenEntry`（每一層 `O_NOFOLLOW`，非一般檔不讀）、`ReadDirBound`、`MakeNewDir`（`mkdirat` 0700；已存在改走 `OpenDirEntry`，對齊 Rust `create_bound_child` 的 EEXIST 分支）。記憶檔排序（`MEMORY.md` 先、其餘字典序）、上限（每檔 32 KiB、總計 96 KiB、記憶最多 64 個）、截斷停在完整 UTF-8 字元、非 UTF-8 或空白檔略過，全部照 Rust。`EnsureInbox` 資料夾不存在就失敗（`fs.ErrNotExist`），不重建。非 unix：`EnsureInbox` 回 `unsupported_on_windows`，`Instructions` 回空字串（不載入指示，fail closed） |
 | `svg_check.rs`（well-formed 檢核，SPEC §20） | `CheckSVG`、`CheckSVGBytes`、`SvgReminder`、`SvgRequestID`、`SvgVersionFingerprint`、`SvgTracker`（`Claim`／`MarkBroken`／`MarkHealthy`／`Forget`／`PlanCheck`） | 不是 script／事件屬性／外部參照／foreignObject 的安全過濾（Rust 沒有那些規則，Go 也不加）。quick-xml 0.41 的 reader 子集自寫在 `svgxml.go`：文字與 `&` 參照、標籤與屬性迭代器（`AttrError` 各種位置與訊息）、結束標籤名稱比對、PI／註解／CDATA、DOCTYPE 內部子集狀態機、BOM（位置不計 BOM，與 Rust 一致）。錯誤位置與訊息以 golden 表逐位元組對齊 |
 | `store.rs`（表操作） | `RestrictedWorkspace`、`Profiles`、`SharedIDs`、`InsertShareBot`、`DeleteRestricted`、`QueueKeep`、`PendingKeeps`、`SettleKeep`、`ForgetKeep`、`NoteKeepFailure`、`HostOfBot`、`IsActiveShare`、`Share`、`IsTrusted`、`SetAllowEmbed`、`EmbedAllowed`、`NewToken`、`TokenHash`、`TokenShapeOK`、`SetShareEnabled`、`EnableShare`、`RotateShare`、`DisableShare`、`ResolveShare`、`TouchShare`、`RevokeBot`、`ProjectShareIDs`、`RevokeProject` | 讀走 `CoreStore.Read`，寫走 `CoreStore.Write`（交易內只用傳入的 `q`）。`SetShareEnabled` 的交易語意照 Rust（初次開啟失敗整段回滾，不留公開 token）。`RacePoint` 是測試接縫（對應 `race_point::hit`），正式路徑為 nil |
-| `budget.rs`（本機部分） | `Measured`、`Place`（本機變體）、`MeasureLocal`（`budget_unix.go`）、`Refresh`、`IsFull`、`Sweep`、`Cached`、`SandboxMaxBytes`、`RefreshEvery` | 量測走 `internal/outbox` 的 `TreeUsage`／`OpenTrustedDir`（新增，對齊 am-base 的 `tree_usage`／`open_trusted_dir`：fd-bound、不跟符號連結、深度 0 跳過 `.am-share-keep`、200000 項與 32 層上限）。位置用一條 SQL 讀 `shared_bots`＋`projects.host`；讀不到，或主機不是 `local`，回 `ErrUnavailable`（fail closed）。快取「同位置才重用」與巡邏「只有巡邏量到的值才成為下一輪的上一次」照 Rust。|
+| `budget.rs`（本機部分） | `Measured`、`Place`（本機變體）、`MeasureLocal`（`budget_unix.go`）、`Refresh`、`IsFull`、`Sweep`、`Cached`、`SandboxMaxBytes`、`RefreshEvery` | 量測走 `internal/outbox` 的 `TreeUsage`／`OpenTrustedDir`（新增，對齊 am-base 的 `tree_usage`／`open_trusted_dir`：fd-bound、不跟符號連結、深度 0 跳過 `.am-share-keep`、200000 項與 32 層上限）。位置用一條 SQL 讀 `shared_bots`＋`projects.host`；讀不到回 `ErrUnavailable`（fail closed）；非 `local` 主機見下方「已知差異」的遠端段。快取「同位置才重用」與巡邏「只有巡邏量到的值才成為下一輪的上一次」照 Rust。|
 
 ### 與 Rust 的已知差異
 
@@ -975,8 +987,7 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 
 ### budget 的已知差異
 
-- 遠端：`remote_fs.rs` 的 `measure`、`parse_measure`、`prune_outbox` 與 `site::resolve` 屬遠端 site 單。Go 端遇到非 `local` 主機的受限 bot 回 `ErrUnavailable`（分享頁 503，不當作沒滿）；`Sweep` 略過遠端列（不通知、不做保留政策）。`budget_remote_tests.rs` 整檔（全部經 SSH 腳本或 `RemoteSite`）歸遠端 site 單。
-- `Place` 只有本機變體；遠端變體（主機名、連線弱指標、工作目錄）在遠端 site 單加入。
+- 遠端（#2544）：`core.RemoteBudget`（`ConnKey`／`Measure`／`Connected`／`PruneOutbox`）由 `admin.RemoteBudget` 轉接 `Resolve`＋`RemoteSite.Measure`／`PruneOutbox`，`SetRemoteBudget` 設定。`Place` 帶 `Host`＋`Conn`（`FencedConn` 指標字串，對應 Rust `Weak::ptr_eq`：換連線即新位置）。沒設定、主機沒有連線、量不到或量測沒帶主機一律 `ErrUnavailable`（分享頁 503）且不記值。`Sweep` 遠端主機未連線整個跳過；連上先做 outbox 保留政策（14 天／500 MiB／1000 檔，失敗只 warn）再只量受限分享。啟動時 `wireShareBudget`：非 `ModeLive` 或沒有 `SiteEnv` 一律不設（影子模式不量遠端）；`ModeLive` 的 `SiteEnv` 正式實作等 P4 切換。
 - `Sweep` 的列表查詢失敗回 `error`（Rust 記 warning 後回空清單），由呼叫端決定記錄方式；逐顆量測失敗照 Rust 跳過。Go core 目前沒有 tracing，量測失敗只是「不擋、不通知」。
 - 非 unix：`MeasureLocal` 回錯誤，`IsFull` 因此視為沒滿，與 Rust 的 Windows stub 同行為（量不到不擋）。
 - Rust 的 `set_cached_for_test`／`clear_cached_for_test`（test-hooks）未匯出，Go 測試用套件內的 `clearCached`。
@@ -1019,6 +1030,11 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 | `budget_remote_tests::a_measurement_from_the_old_place_is_never_reused`（工作目錄換了的本機版） | `TestAMovedWorkspaceIsRemeasured` |
 | `share_tests` 的 `is_full`、`sweep`（同一段滿只報一次）本機部分 | `TestIsFullMeasuresTheRestrictedBotAndReusesAFreshValue`、`TestIsFullIsFalseForTrustedAndUnknownBots`、`TestSweepAnnouncesANewlyFullBotOnce` |
 | （新增，Rust 無對應）非 `local` 主機 fail closed；`addSaturating` 不回繞 | `TestANonLocalHostFailsClosed`、`TestAddSaturatingNeverWraps` |
+| `budget_remote_tests::a_remote_restricted_bot_is_measured_over_ssh_and_remembered` | `TestARemoteRestrictedBotIsMeasuredAndRemembered`（core，假 RemoteBudget）、`TestTheRemoteBudgetMeasuresTheSharedBotOnItsHostAndNamesThatConnection`（admin，真腳本） |
+| `budget_remote_tests::remote_is_full_fails_closed_when_there_is_no_fresh_value_and_no_way_to_measure` | `TestRemoteIsFullFailsClosedWithoutAFreshValueOrAWayToMeasure`、`TestTheRemoteBudgetReportsAMeasurementItCannotTrust` |
+| `budget_remote_tests::remote_is_full_fails_closed_and_does_not_cache_when_unreadable_child_exists` | 腳本層由 `TestMeasureFailsClosedWhenWorkspaceOrOutboxHasUnreadableDescendant` 釘住；budget 層的「量不到不記值」同上一列 |
+| `budget_remote_tests::the_sweep_prunes_then_measures_remote_bots_skips_down_hosts_and_announces_a_full_one_once` | `TestTheSweepPrunesThenMeasuresRemoteBotsSkipsDownHostsAndAnnouncesOnce`、`TestTheRemoteBudgetPrunesTheOutboxWithTheSharePolicy` |
+| （新增，Rust 無對應）遠端守門與接線 | `TestRemoteGuardsFailClosed`、`TestAnotherConnectionIsADifferentPlace`、`TestAFullRemoteValueIsRecheckedWhileAnEmptyOneIsReused`、`TestASweepWithoutARemoteBudgetSkipsRemoteHosts`、`TestAFailedPruneStillMeasuresTheRestrictedBot`、`TestTheRemoteBudgetTellsConnectionsAndHostsApart`、`TestTheRemoteBudgetRefusesLocalAndUnknownBots`、`TestTheSharePruneLimitsMatchRust`、`TestOnlyALiveDaemonMeasuresRemoteShareBudgets`、`TestBuildingTheShadowCoreLeavesRemoteShareBudgetsUnmeasured` |
 
 `store.rs` 沒有自己的 Rust 測試（行為由 portal／share 測試間接釘住）；Go 的 `store_test.go` 依 Rust 文件註解釘住下列行為：token 形狀與雜湊、重複開啟不重發 token、重產使舊連結失效、關閉後不可解析、`allow_embed` 只對信任分享生效、已刪 bot／專案不可解析、專案刪除回傳並撤銷連結、保留佇列的 seq 只結清同一版。
 
@@ -2297,6 +2313,9 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `HasAPIBots`（`retention_scan.go`）是 barrier 與線上掃描共用的「有沒有 API bot」查詢（含已軟刪除），SQL 與 `startup_gate.rs`／`retention.rs` 逐字相同。`RetentionScanOnce` 對應 `retention::scan_once`：gate 未開或關機中不掃；每頁 64 筆；沒有 owner run 的候選只記延後原因；其餘依序取 bot lifecycle lock → `RetentionGuard` → 寫入交易內 `RetentionProve`＋`RetentionDeleteOn`，任一步不成立就延後、不刪。排程（誰定期呼叫）尚未接線。
 - `retention_tests.rs` 的轉譯在 `retention_test.go`（#2533，19 條；10 條等 #2523 的路由／intent／ticker 接線）。與 Rust 已知差異（寫入層共用，非掃描本身）：shadow 寫入交易有 2 秒預算，證明超時時 `RetentionProve` 回 `api_retention_storage`、本輪延後不刪（Rust 無預算；`-race` 下 4096 筆收據會撞到，測試帶 30 秒預算）。交易內回錯時 `WithWriteTx` 會回滾，回滾失敗回 `db.ErrWriteTxRollback`（不再 `errors.Is` 交易內的錯誤，呼叫端把自己的哨兵當正常延後時也擋不掉），對應 Rust `tx.rollback().await?`（retention.rs:86、91）。延後原因的 log 在回滾前寫（Rust 在回滾後），不影響資料。
 - 生命週期 owner（`detached`）panic 時回 `unconfirmed` 並保留隔離標記，不讓整個行程崩潰（對應 Rust tokio task panic）；`own()` 在寫 finalized proof 前有 race point `api_same_run_proof_before_cas`。
+- API prompt 路徑（#2547）：`runtime.Prompter.Prompt` 對應 `native_prompt.rs`（SQL 逐字，守門 `TestNativePromptAndFreshTargetSQLMatchTheRustSourcesVerbatim`）。`runtime.NewPrompter(native, PromptDeps)` 建立，五個依賴缺一就回 `ErrPrompterNotReady`（不放進 `NativeDeps`：cmd 的 apibot 接線不准有 nil 欄位，prompt 路由接線時才建）：`Maintenance`（維護窗口）、`Attachments`（`Resolve` 回完整附件，交易內 `BindTx` 收 Resolve 過的附件）、`Compose`（reply quote 組字）、`Spawner`（`NativeSpawner`，正式為 W4 的 `(*runtime.Production).SpawnNative`）、`Publish`。同一 client_request_id 重送時，`attachments_json` 照 Rust `Vec<Attachment>` 完整解碼（缺 id／name／mime／size／path 任一欄就視為空清單），與這次的附件 id 不同即 unconfirmed。`nativeprompt.PromptAPI` 把它轉成 `prompt.APIBot`。`runtime.Native.FreshTarget` 對應 `api_fresh_target`（bot gate 最多等 3 秒）。
+- `identityForTurn`：`ExistingSessionOwner` 回 `(_, true, err)`（session 存在但 owner run 查詢失敗）是 unconfirmed，`(_, false, err)` 是 upstream。
+- `stop.Deps.Race`（選填）是 stop 服務 race point 的對外入口；`SettleHooks.AfterCommitPrePublish` 是 completion commit 與 cursor publish 之間的掛點。
 - 未移植：`startup_gate_tests` 中依賴 `App` 整機的測試（1 MiB 堆疊、fake dependencies、port 預設值），留給 spawn／wiring 段。
 
 ### P3-4f：explicit retire 與 retention 證明（#2482）
@@ -2687,3 +2706,132 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `POST /build-slots/{acquire,renew,release}`（非 `/api`，P2 群組 `build`，`SelfAuthenticated`）：照 Rust `runners::build_scheduler` 的 `post_*` 與 `am_base::build_scheduler`。本體在 `internal/runners/buildlease`（`Lease.Acquire`／`Renew`／`ReleaseAs`，FIFO 號碼牌、每顆 bot 32 列上限、20 秒存活門檻、60 秒收 waiting、acquire 就地收過期 held），每次都在 `buildcounts.SlotLock` 底下（三個動作從頭到尾持鎖，handler 一律用這把共用實例）。acquire 的兩次回收照 Rust 各自先提交（第二次失敗時第一次已提交的刪除不還原），之後的查詢與唯一一筆寫入（發租或排隊）在同一個寫交易；發租失敗時回收照樣生效。DB 錯誤的 502 `message` 照 sqlx Display 寫成 `error returned from database: (code: <擴充碼>) <errmsg>`；回應用 `serdejson`（U+2028／U+2029 不轉義，同 serde_json）；`buildslots.Sweeper`（#2552）接線時也要拿同一把鎖。身份驗證照 Rust `authenticate`（bot hook token＋body `bot_id`、或 UI token，不可混用；受限分享 bot 403；查 DB 失敗 502）。回應與錯誤 body 逐位元組照 Rust（鍵排序同 `json!`）；acquire 的 `local_slot_dir` 照 Rust `Path::join`／`PathBuf::push` 依平台拼接、不正規化（Windows 認磁碟機與 UNC 前綴，分隔字元 `\`；只有磁碟代號的基底如 `D:` 不加分隔符，得 `D:.slots`；verbatim `\\?\` 的 `.`／`..` 正規化未移植），放進 JSON 前照 `Path::display().to_string()` 有損轉成 UTF-8（每段無效位元組一個 U+FFFD，`internal/utf8lossy`）。
 - 表單只在 Go 確定與 `serde_urlencoded` 同解時才接手：`Content-Type` 開頭不是 `application/x-www-form-urlencoded`、超過 2 MiB、`url.ParseQuery` 失敗（含 `;`、壞的 `%`）、解碼後不是 UTF-8、必填欄位缺、已知欄位重複，一律轉 Rust（axum 的 415／422／413 由 Rust 回）。
 - 影子守門：store 直接包 deps 登記的 handle（`db.NewCoreStore(deps.Current().DB)`），影子模式（`shadow.Env`／`P2HTTPDriver`）登記的是 `OpenShadowRW` 寫池，Go 自己處理；正式模式的 deps.DB 是唯讀 `db.Open`，`NewCoreStore` 拒絕而轉 Rust，零 live DB 寫入；租約路徑不呼叫遠端數名額探測、不建 `.slots` 目錄、不碰 herdr。測試對照：`reports/go-p3-2544-lease-test-mapping.tsv`。
+## SQLite 維護：`PRAGMA optimize`（#2544 缺口，`internal/runners/dboptimize`）
+
+對照 Rust `daemon/src/runners/db_optimize.rs`：啟動先跑一次，之後每 24 小時一次；每次在同一條連線上先 `PRAGMA analysis_limit = 1000` 再 `PRAGMA optimize`，失敗只記 log、迴圈不停。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`（對應 Rust 的 `spawn_restartable`）。
+
+- 連線池：`db.OpenRW` 的 authorizer 拒絕帶參數的 PRAGMA，所以只能交給擁有 DB 的寫入者連線池；`TestTheGuardedWritePoolRefusesOptimizeSoTheOwnerPoolMustRunIt` 鎖住這個現況。
+- 未接線：shadow 期 Go 不擁有 DB，等 Go 接手寫入後再登記背景迴圈。Rust 端沒有測試，Go 測試是新補的守門。
+## SQLite 連線池飢餓偵測（#2544 缺口，`internal/runners/dbpool`）
+
+對照 Rust `daemon/src/runners/db_pool.rs`：每 30 秒看一次連線池，有閒置連線就跳過；沒有就在 5 秒內試取一條，取不到記 `sqlite_pool_health` 警告（`size`、`idle`、`max`、`waited_ms`，逾時的錯誤寫成 pool timed out），讓 DB 卡住的 runner 不必自己回報也看得出原因。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`。關機途中被取消的試取不記警告（Rust 用 `select` 直接丟掉試取，同樣不記）。
+
+- 未接線：等 Go 接手寫入、有自己的主連線池時登記背景迴圈。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+
+## P3 一次性 Claude API 呼叫與帳本（P3-5i，#2469，`internal/services/ai/claudeapi`）
+
+對應 `daemon/src/claude_api.rs` 的呼叫端（`complete*`、`complete_recorded`、保險絲、記憶體帳本、`spend.jsonl`）。測試對照：`reports/go-p3-5i-test-mapping.tsv`。
+
+- `API.Complete(ctx, UseRequest, Options)`：兩層開關 → 組設定問題 → 模型歸屬（`ProviderOfModel`）→ 讀 key → 每小時名額（`MaxPerHour == 0` 不限）→ **送一次** → 記帳本；不重試。`Options` 對應 Rust 的 `complete_at_least`（`MinTimeoutMS`）、`complete_with_effort`、`complete_with_model`。
+- 失敗也記用量：`anthropic.Client.OneShotWithUsage` 在非 2xx（含 429）時讀錯誤 body 的 `usage`，帳本的 token 累計照 Rust 把它算進去；`200` 但沒有文字或 `refusal` 用回覆自己的 `usage`。
+- `API.Recorded`（Rust `complete_recorded`）：呼叫端自己管預算，只送一次並記帳本；`classify` 回空字串才算成功、才落花費檔。
+- 花費檔 `{data_dir}/claude-api/spend.jsonl`：走 `ports.LocalFS`（目錄 0700、檔 0600、鍵排序同 serde_json），超過 512 KiB 在寫入時裁成最近 90 天；`ReadSpendSince` 只算 anthropic 的行（舊行沒有 `provider` 視為 anthropic）。
+- 帳本 `Ledger`：最近 200 筆＋行程期間累計（總計、每用途、每供應商）；`SnapshotFor` 的 JSON 形狀同 Rust。
+
+### 缺的地基與刻意不做
+
+- 設定解析：Go 的 `config` 只有 `[claude_api]` 四個欄位。`claude_use_state`／`groups`／`uses`／`[changelog_translate]`／`[openai_api]` 由 `claudeapi.Settings` 介面給（回一份已解析的 `Plan`），正式實作待設定地基單；沒有接線前不會送出任何請求。
+- OpenAI 文字 client（Rust `openai_text::OpenAiTextClient`）未移植：`API.OpenAI` 為 nil 時回 `openai_not_configured`，不會改走 Claude。
+- 設定端點（`/api/claude-api/settings`、`/ledger`、`/balance`、`/cap`）、餘額（`claude_api_balance`）、上限（`claude_api_cap`）不在本單。
+- 已知差異：Go 的一次性 client 只連官方主機（`officialURL`），Rust 用設定的 `endpoint`；`200` 但 body 不是 JSON 時 Rust 記 `empty text`、Go 記 `response body is not a messages reply`，兩者帳本分類同為 `bad_response`。
+
+### 訊息翻譯流程（P3-5i 段三，`internal/msgtranslate`、`internal/lifecycle/judge/translate.go`）
+
+對應 `daemon/src/message_translate.rs` 的寫入側（`translate*`、`post_translate`、問卷 `translate_questions`、`post_translate_report`）。紀錄列表側（`entry.go`、`checks.go`）是先前的單。
+
+- `Service.Translate／TranslateWith／TranslateRedo`：快取命中 → 簡體本地轉換 → 負面標記 → 同一快取鍵 single-flight → 上游。上游最多兩次嘗試：本地檢查或 Jev 低於門檻就重試；`untranslated`／`partially_untranslated`／`japanese_output`／`markdown_structure` 且有 `retry_model` 時升級模型（effort 照設定），否則同模型 effort 往上一階；升級模型那一家不可用（`openai_not_configured`）退回 `claude-sonnet-5-5`。
+- 快取檔 `{data_dir}/message-translate/{sha256}.json`（0600，走 `ports.LocalFS`）：欄位順序與省略規則同 Rust serde（`CacheEntry` 的 `omitempty`），`save` 沒帶 retros 時保留舊檔的 retros。重翻 60 秒內沿用剛寫好的譯文；重翻沒過不覆蓋舊譯文。
+- 錯誤本體同 Rust `LcError`：品質沒過 422 `translate_rejected`（`reason`、`translation`、`detail`）；沒開或沒 key 409 `claude_api_not_configured`；OpenAI 沒開 409 `openai_not_configured`；其餘 502 `translate_failed: …`。
+- Jev 忠實度檢查：`judge.Service.EvaluateTranslateFidelity`（Rust `check_jev`），verdict `translate_fidelity`、遮罩後各截 6000 字、fail-open。
+- 問卷：一份一次呼叫、結構化輸出、id 與題數逐一核對，快取 `pq-{sha256}.json`。
+- 回報：10 分鐘內同一則只送一次，送給專案的 manager bot。
+
+缺的地基：`ZHConverter`（OpenCC `zh_convert` 未移植，nil＝不走本地轉換）、`Service.Use`／`MinProb`（設定解析）、`Service.Inbox`（接 `supervisor/store` 的 inbox 寫入）、HTTP 路由與 principal 判斷（`Post*` 以 `user bool` 收）。
+
+### changelog 影響分析的 API 摘要（P3-5i 段四，`internal/services/ai/review`）
+
+對應 `daemon/src/claude_review_api.rs` 全部，以及 `claude_review.rs` 的純函式（`task_text`、`changelog_body`）。
+
+- `Service.Start`：同一把鎖內判斷「這一版有沒有人在跑」並占位（`pending`），背景最多三次 API 呼叫，驗證錯誤回饋進下一次 prompt；成功或 failed 都落帳，不退給 bot。自動請求不重試失敗，手動可以。
+- 帳本 `{data_dir}/changelog-review/<kind>-<版>.json` 與 `fp-<sha256>.json`（0600、pretty JSON、欄位順序同 serde）；`pending` 超過 900 秒視為失敗；沒有指紋的舊摘要照讀。
+- `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
+- herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
+
+缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同（測試以手寫的 JSON 字串比對雜湊）。
+
+### 語音轉錄（P3-5i 段五，`internal/services/ai/voice`）
+
+對應 `daemon/src/voice_transcription.rs` 與 `voice_audio.rs` 的容器結構檢查。
+
+- `Service.Transcribe`：只收 user；上傳名額一次一件、同時只有一件轉錄；指紋＝`sha256(bot_id ‖ 0 ‖ 音訊)`。同一 `request_id` 重送回放 120 秒內的結果（含上游明確錯誤，不重打）；指紋不同回 `request_id_conflict`；結果過期後依 `voice_transcription_requests` 回 `transcription_expired`（已完成）或 `transcription_unconfirmed`。呼叫端斷線不影響背景轉錄。
+- 上游只經 `ports.APIHTTPPort`（shadow 下不會真的打出去）：multipart 欄位順序 `model`、`prompt`、`languages[]`×2、`file`、`keywords[]`；45 秒逾時回 `transcription_timeout`，其他傳輸錯誤回 `transcription_unconfirmed`；回覆上限 64 KiB。
+- `Container`：Ogg 分頁（序號、旗標、CRC）、MP4 box、WebM EBML（未知長度的 segment／cluster 補回實際長度）與 `OpusSamples`。SQL 三句與常數由測試對 Rust 原始碼逐字守門。
+
+缺的地基：Rust 用 symphonia 解封裝並解碼 AAC 來驗軌數、codec 與 60 秒上限，Go 沒有對應函式庫（要新依賴或自寫解封裝，需另行決定）。`Service.Validate` 是注入點；沒接時 `Unverified` 一律回 `audio_duration_unverified`，不放行未驗時長的音訊。另外待接線：HTTP 路由與 principal、`[openai_api].voice_input` 設定讀取、30 秒上傳逾時（路由層的讀取期限）。過期結果改為下次查詢時清掉，不另起計時工作。
+## P3 語音轉寫（P3-5i，#2469，`internal/services/ai/voice`）
+
+- `voice_transcription.rs` 的服務層（輸入檢查、單一上傳槽、結果快取與重播、上游請求與回應分類、`voice_transcriptions` 落地）在 `service.go`、`admissions.go`、`upstream.go`、`input.go`、`store_sql.go`；HTTP 走 `ports.APIHTTPPort`。路由 handler 尚未移植。
+- `voice_audio.rs` 的容器檢查在 `audio.go`（嗅探、Ogg 頁 CRC、MP4 box、WebM 串流 cluster 補長度）。時長檢查在 `demux*.go`，`ValidateAudio`／`ValidateFormat` 是服務預設的 `Validate`。
+- 時長改成純解封裝，不引入第三方庫：
+  - MP4：讀 `moov/trak` 的 `tkhd` 軌號、`mdhd` timescale、`stsd` 的 `mp4a`＋`esds`（OTI 0x40／0x66–0x68，AudioSpecificConfig 的 AOT 必須是 AAC-LC、取樣率、frameLengthFlag 決定 1024／960）。樣本來自 `stts`／`stsz`／`stsc`／`stco`／`co64` 與分段的 `trex`／`tfhd`／`tfdt`／`trun`。
+  - Ogg：Opus 從 lacing 組回封包，第一包必須是 `OpusHead`，略過 `OpusTags`。
+  - WebM：讀 `Info` 的 TimestampScale、`Tracks`、`Cluster` 的 SimpleBlock／BlockGroup（含 BlockDuration、DefaultDuration 與四種 lacing）。
+  - Ogg 與 WebM 都用 `OpusSamples` 逐包累計。
+- 單軌、codec、包數上限（Opus 24100、AAC 6100）、60 秒（樣本數與時間跨度兩者）與 Empty／Invalid／Unsupported／TooLong／DurationUnverified 的分類照 Rust 順序。
+- 已知差異：
+  - 不解碼 AAC，所以驗不出 AAC 負載本身損壞，只擋空樣本與超出檔案範圍的樣本。Rust 經 symphonia 解碼時會回 `invalid_audio`；Go 會放行，交由上游轉寫回錯。
+  - Segment 之後的多餘頂層元素直接略過。
+- 測試：`audio_test.go` 逐條轉譯 Rust 五條 voice_audio 測試，七個 fixture 內嵌在 `fixtures_test.go`（原始位元組）與 `fixtures_packed_test.go`（gzip＋base64）。這樣不放 testdata，避免觸發全樹檢查，也避開遠端同步過濾 `.mp4`。`demux_test.go` 自建 MP4（含分段）、WebM、Ogg 來驗各守門。
+- portal（#2495）的檔案送出端還沒有呼叫 `EmbedLocal`／`EmbedRemote`（Rust `embed_photos`／`svg_response`）；`Deps.SvgCheck` 由組裝端以 `svgcheck.New(env, tracker).SpawnCheck` 接上。`RemindBot`（以 daemon 名義送後台訊息）由組裝端提供。
+
+## P3 runners B 組：獨立背景迴圈（#2552）
+
+都是領域套件，不碰 composition root；W2（#2521）接線時用 `SpawnRestartable` 登記。對外副作用只走 `ports`（`HostExecPort`、`LocalFS`、`Clock`、`BotLock`）與 `db.CoreStore`，影子模式由 port 的實作擋。逐條對照在 `reports/go-p3-2552-test-mapping.tsv`。
+
+| 套件 | Rust | 節奏（第一拍＝先睡一個間隔，可取消） |
+| --- | --- | --- |
+| `lifecycle/lcaux.DefaultSessionPoller` | `runners/default_session.rs` | 8 秒；session 不在只記 debug，同一個錯誤只 warn 一次 |
+| `runners/bgstuck` | `runners/background_stuck.rs` | 60 秒；每段背景工作只通知一次 |
+| `runners/remotepurge` | `remote_purge.rs`（base＋runner） | 5 分鐘掃連著的遠端主機（每台各自一個 goroutine）；`SpawnSweep` 是主機連上那一刻的掃描（不看退避，關機後不開） |
+| `runners/remotetrash` | `remote_trash.rs`（base＋runner） | 沒有自己的迴圈，由 remote-purge 每輪先呼叫 `GCHost`；`RestoreFor` 給還原 API |
+| `runners/buildslots` | `runners/build_scheduler.rs`、`build_counts.rs` | sweeper 30 秒、推播 5 秒（有人聽 WS 且摘要有變才推） |
+| `runners/pretranslate` | `message_pretranslate.rs` | 訂閱事件，不是定時；同時最多 2 則，失敗後冷卻 120 秒，關機時等在飛的結束 |
+| `github` | `github.rs` | 偵測由 `HostScan` 觸發；issues 快取 120 秒 |
+| `resetsnooze` | `reset_offer_snooze.rs` | 無迴圈 |
+| `ledger`（`RedirectToDeputyInTx`、digest） | `ledger.rs` | 無迴圈 |
+
+- `remotetrash` 的四段遠端腳本（`guard`／`restore`／`ids`／`gc`）以 `*.sh.tmpl` 內嵌，內容就是 Rust `format!` 字面值（`{{`、`}}`、`{name}` 寫法相同），`TestScriptsAreVerbatim` 逐字比對 `crates/am-base/src/remote_trash.rs`；改 Rust 腳本要同步這四個檔。逾時：還原 10 秒，其餘 30 秒。
+- 補還原的退避（`remote_restore_backoff`）：第一次失敗等 5 分鐘、之後加倍、上限 6 小時；滿 12 次停止自動重試並發一則 `ops_alert`（`remote_restore_gave_up`，同一台同一顆只一則）。
+- 尚未接上、需要別張票的部分：`buildslots.Pusher` 的 `Snapshot`（`/api/build-slots` 本體與 `[build]` 設定未移植）、`pretranslate.Translator`（#2469）、github issues／submodules 的 HTTP 路由、還原 API 呼叫 `RestoreFor`。
+## P3 對帳後補開與被打斷的刪除／promote 補完（P3-4i 段 F，#2513，`internal/runners/reconcile`）
+
+對照表：`reports/go-p3-2513-test-mapping.tsv`。
+
+### 補開（`autostart_revive.rs`、`runners/autostart_revive.rs` → `revive.go`）
+
+- `AutostartReviver` 實作段 E 留下的 `Reviver`：`SpawnRevive` 丟背景、不讓對帳呼叫端等；`Revive` 只在該主機開機那輪 autostart 已是 `Done`、herdr 不在維護中（讀不到維護狀態也不動）時逐顆處理。
+- 資格（`eligible`）拿 bot 鎖前後各驗一次：bot 還在、autostart、不是 child、專案沒移交、仍在這台已連線的主機、沒有 active run、最後一個 run 就是遺失的那顆且退出原因是 `agent not found during reconcile` 或 `pane gone`。
+- 同一顆 lost run 只決定一次（已有 `bot_lost:<bot>:<run>` 就不碰）；30 分鐘內 `restarted`／`failed` 滿 3 次只記 `backoff`。結果寫 supervisor inbox `bot_lost`（payload 欄位與 Rust 相同）。
+- `SweepLostByPaneGone`／`RunPaneGoneSweeper`：每 30 秒撈最近 30 分內最後一個 run 是 `exited/pane gone` 的 autostart 非 child bot，依主機交給 `SpawnRevive`。
+- 與 Rust 的差異：Rust 的 `shutdown` token 與 `background_tasks` tracker 對應 `ReviveDeps.Shutdown`（已取消就不再補開、等鎖時放棄）與 `Wait()`（等進行中的補開做完，之後不再收新的）；進行中的啟動與 DB 讀寫用 `context.WithoutCancel`，關機不會中斷已開始的啟動。`race_point` 改為測試鉤子 `beforeStart`。啟動 panic 記成 `failed` 並放鎖（Rust 的 `JoinError`）。
+- 接線條件：`ReviveDeps.Boot` 給同一個 `*Runner`（`AutostartStatus`）；`Runner` 建構需要 `Reviver`，組裝端先建 reviver 並以晚綁定的轉接物件提供 `Boot`。`LockedStarter.StartBotLocked` 必須在呼叫端已持有的 bot 鎖內啟動、不可再取同一把鎖；`RunPaneGoneSweeper` 傳 daemon 生命週期 ctx；關機順序先取消 `Shutdown` 再 `Wait()`。
+
+### 被打斷的刪除（`delete_intents.rs` → `deleteintents.go`）
+
+- `DeleteRecovery.RecoverHost`：這台主機上還開著的 `delete_bot`／`delete_project` intent 各補一次，補不成丟背景照 `RecoveryRetryDelay` 重試；`DriveOnce` 認領一次並補一輪，失敗經 intents store 記帳（滿 5 次 `failed`＋AGM inbox）。
+- 補完邏輯照 Rust：依序鎖住快照裡的 bot（`LockBotsInOrder`）→ 重讀 intent 仍是 `running` → 母 bot／專案還活著就 `abandoned`（config 已拿掉但軟刪未投影則報錯重試）→ 排 retention、清草稿、撤分享、逐顆停／軟刪／清目錄、發事件、`done`。停機不確定（`StopForDeleteLocked` 回錯）就不清目錄。
+- handler 端的 `Begin`／`Abandon`／`Complete`／`SpawnRetry` 一併移植（`Begin` 走 `InsertClaimed`，寫不進去回 `LcUpstream`）。
+- 停機、軟刪、清目錄、撤分享、清草稿、config 查詢、retention 排程屬尚未接線的模組，收在消費端介面 `DeleteWorld`；組裝端接上 `api::stop_for_delete_locked`、`soft_delete_child`、`lifecycle::purge_bot_dir`、`share::revoke_*`、`drafts::clear_keys` 的 Go 對應。`StopForDeleteLocked` 與 `SoftDeleteChild` 在呼叫端已持有的 bot 鎖內執行，不可再取同一把鎖。
+
+### 被打斷的 promote（`promote_intents.rs` → `promoteintents.go`）
+
+- `PromoteRecovery.RecoverHost` 只在 `local` 動、只收 `promote`；child 還在跑＝承諾之前，收回複製（`RemoveCreated`，反序）並 `abandoned`；否則往前補完：最終同步 transcript → 目標 bot 沒建就建 → 沒有 run 就種下 session（`started_at`＝`ended_at`）→ 沒真的起過就 native resume 啟動 → 收掉 child（只有 `Retired` 才排 retention）→ `done`。
+- `finalize_staged_transcript`、`user_bot_cfg`＋投影、native resume 啟動、`child_retire` 經 `PromoteWorld` 注入；`CreatePromotedBot` 的實作要包含 Rust 的 `identity_fence::admit` 與 `admit_identity_still_exists`，`StartPromoted` 用 `resume_native`＋`resume_required`。
+- 與 Rust 的差異：`FileIdentity` 解碼失敗的錯誤文字後半段不同（前綴 `the promote intent has invalid <key>: ` 相同）；背景重試掛在各自的 `tasks` 下，`Close()` 會取消並等它們（Rust 是脫離的 `tokio::spawn`）。
+- 接線條件：`RunnerDeps.Boot` 的 `RecoverDeleteIntents`／`RecoverPromoteIntents` 接這兩個 `RecoverHost`；三種 intent 共用同一個 intents store 與同一個 boot id。
+
+### 段 E 留下的 58 條對帳測試（`reconcile_tests/*`）
+
+- 52 條已轉成 Go（`hostpass_adopt_test.go`、`autostart_compat_test.go`），對照見 `reports/go-p3-2513-test-mapping.tsv`；`reports/go-p3-2486-test-mapping.tsv` 原本的 `todo（段 F）` 已全數改寫。
+- 6 條不在本套件：`mark_delivery` 的「只記第一次」、`default_session` 兩條（清睡眠標記、睡著後不收舊清單）、child 憑證經 router 的 e2e、schema migrate（Go 不做）。前三條 Go 尚無對應測試，接線那幾單要補。
+- 帳號比對（`pane_identity`）、畫面校正（`codex_live`）、線索到達後排一輪對帳（`hookrecv`／`credential_spawn`）屬其他模組：本套件只驗交給它們的參數與下一輪對帳的結果。

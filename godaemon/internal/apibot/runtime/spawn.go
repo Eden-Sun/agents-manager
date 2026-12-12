@@ -175,6 +175,9 @@ func (r *Runtime) identityForTurn(ctx context.Context, p SpawnPorts, key FullKey
 	}
 	old, exists, err := p.ExistingSessionOwner(ctx, key.BotID)
 	if err != nil {
+		if exists {
+			return core.AdapterIdentity{}, nil, nil, stop.APIUnconfirmed
+		}
 		return core.AdapterIdentity{}, nil, nil, stop.APIUpstream
 	}
 	if !exists {

@@ -72,3 +72,9 @@ func RemoteOutboxDir(home, instance string, hasInstance bool, botID string) (str
 	}
 	return prefix + "/" + hosts.RemoteRootFor(instance, hasInstance) + "/outbox/" + botID, true
 }
+
+func FileIdentityHelpers(lsofPath string) string { return fileIdentityHelpers(lsofPath) }
+
+func FileIdentityHelpersWithPaths(lsofPath, fallback string) string {
+	return fileIdentityHelpersWithPaths(lsofPath, fallback)
+}

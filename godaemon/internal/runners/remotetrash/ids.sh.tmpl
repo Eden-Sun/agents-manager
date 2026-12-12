@@ -1,0 +1,14 @@
+T={t}
+{guard}if [ -d "$T" ]; then
+for e in "$T"/*; do
+[ -d "$e" ] || continue
+b=${{e##*/}}
+id=${{b%%.*}}
+ms=${{b#*.}}
+[ "$id" != "$b" ] || continue
+case "$ms" in ''|*[!0-9]*) continue;; esac
+case "$id" in *[[:space:]]*) continue;; esac
+printf 'AM_ID %s\n' "$id"
+done
+fi
+printf 'AM_IDS_END\n'
