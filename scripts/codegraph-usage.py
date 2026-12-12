@@ -143,12 +143,18 @@ def _classify_call(c: Call) -> str | None:
 def _files_in(c: Call) -> set[str]:
     return set(FILE_TOKEN.findall(c.text))
 
+def is_preserved_transcript(path):
+    return any(
+        re.search(r".+\.preserved-[0-7][0-9A-HJKMNP-TV-Z]{25}$", component, re.IGNORECASE)
+        for name in (path, os.path.realpath(path)) for component in name.split(os.sep)
+    )
+
 def collect(days: float):
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
     calls: list[Call] = []
     for pat in CLAUDE_ROOTS:
         for f in glob.glob(pat + '/**/*.jsonl', recursive=True):
-            if os.path.getmtime(f) >= since.timestamp():
+            if not is_preserved_transcript(f) and os.path.getmtime(f) >= since.timestamp():
                 calls += list(_claude(f, since))
     for pat in CODEX_ROOTS:
         for f in glob.glob(pat + '/**/*.jsonl', recursive=True):

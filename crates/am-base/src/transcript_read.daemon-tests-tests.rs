@@ -28,6 +28,30 @@
     }
 
     #[test]
+    fn preserved_transcripts_and_nested_jsonl_are_excluded() {
+        let root = tmp("preserved");
+        let projects = root.join("projects");
+        let cwd = projects.join("-work");
+        let suffix = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let archived = cwd.join(format!("session.preserved-{suffix}/subagents"));
+        std::fs::create_dir_all(&archived).unwrap();
+        let current = cwd.join("live.jsonl");
+        let backup = cwd.join(format!("session.jsonl.preserved-{suffix}"));
+        let nested = archived.join("agent.jsonl");
+        for file in [&current, &backup, &nested] {
+            std::fs::write(file, b"{}\n").unwrap();
+        }
+        let alias = cwd.join("alias.jsonl");
+        std::os::unix::fs::symlink(&nested, &alias).unwrap();
+        for file in [&backup, &nested, &alias] {
+            assert!(!path_within_roots(&file.to_string_lossy(), std::slice::from_ref(&projects)));
+            assert!(open_regular(file).is_err());
+        }
+        assert!(path_within_roots(&current.to_string_lossy(), &[projects]));
+        assert!(open_regular(&current).is_ok());
+    }
+
+    #[test]
     fn a_symlinked_projects_root_cannot_expand_the_trusted_boundary() {
         let base = tmp("root-link");
         let config = base.join(".claude-own");

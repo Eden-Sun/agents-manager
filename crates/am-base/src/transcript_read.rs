@@ -11,12 +11,22 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 /// 一次讀「基準位移之後新長的部分」的上限。回合送出到驗證之間 transcript 不會長這麼多；真的超過就當讀不到（不是沒有命中）。
+pub fn is_preserved_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        component.as_os_str().to_string_lossy().rsplit_once(".preserved-")
+            .is_some_and(|(name, suffix)| !name.is_empty() && suffix.parse::<ulid::Ulid>().is_ok())
+    })
+}
+
 pub(crate) const MAX_SINCE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// 只開一般檔：FIFO 用 `O_NONBLOCK` 開就不會卡住、之後 `metadata` 說不是一般檔就退；`/dev/zero` 之類的裝置同樣被擋
 /// （它們的 `len()` 是 0，後面照 `read_to_end` 就是讀到記憶體滿）。
 #[cfg(unix)]
 pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    if is_preserved_path(path) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "preserved transcripts are excluded"));
+    }
     let anchored = path.ancestors().find(|p| matches!(p.file_name(), Some(n) if n == "projects" || n == "sessions"));
     let f = if let Some(root) = anchored {
         let root_meta = std::fs::symlink_metadata(root)?;
@@ -28,7 +38,7 @@ pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
         let root_name = root.file_name().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "transcript root has no name"))?;
         let expected = config.join(root_name);
         let resolved = std::fs::canonicalize(root)?;
-        if resolved != expected || !resolved.starts_with(&config) {
+        if is_preserved_path(&resolved) || resolved != expected || !resolved.starts_with(&config) {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "transcript root escaped its account directory"));
         }
         let rel = path.strip_prefix(root).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "transcript is outside its root"))?;
@@ -82,6 +92,7 @@ pub fn read_since(path: &Path, offset: u64, what: &str) -> std::io::Result<Vec<u
 pub fn path_within_roots(path: &str, roots: &[PathBuf]) -> bool {
     let p = Path::new(path);
     if !p.is_absolute()
+        || is_preserved_path(p)
         || path.chars().any(char::is_control)
         || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
         || p.extension().and_then(|e| e.to_str()) != Some("jsonl")
@@ -103,7 +114,7 @@ pub fn path_within_roots(path: &str, roots: &[PathBuf]) -> bool {
     let mut cur = Some(p);
     while let Some(c) = cur {
         if let Ok(resolved) = std::fs::canonicalize(c) {
-            return under(&resolved);
+            return !is_preserved_path(&resolved) && under(&resolved);
         }
         cur = c.parent();
     }
@@ -161,6 +172,7 @@ pub async fn transcript_allowed_for(src: &impl TranscriptRoots, path: &str) -> b
         Some(false) => {
             let p = Path::new(path);
             p.is_absolute()
+                && !is_preserved_path(p)
                 && !path.chars().any(char::is_control)
                 && !p.components().any(|c| matches!(c, std::path::Component::ParentDir))
                 && p.extension().and_then(|e| e.to_str()) == Some("jsonl")
@@ -196,6 +208,7 @@ pub fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
         || parts.next() != Some(Component::RootDir)
         || parts.any(|p| !matches!(p, Component::Normal(name) if !name.to_string_lossy().contains(':')))
         || !path.ancestors().any(|p| matches!(p.file_name(), Some(n) if n == "projects" || n == "sessions"))
+        || is_preserved_path(path)
         || path.extension().is_none_or(|e| e != "jsonl")
     {
         return Err(denied());

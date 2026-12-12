@@ -34,6 +34,7 @@ pub fn is_claude_transcript(src: &Path) -> bool {
     let Some(projects_dir) = cwd_dir.parent() else { return false };
     let real_dir = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir());
     src.extension() == Some(OsStr::new("jsonl"))
+        && !am_base::transcript_read::is_preserved_path(src)
         && !src.components().any(|c| matches!(c, std::path::Component::ParentDir))
         && projects_dir.file_name() == Some(OsStr::new("projects"))
         && real_dir(projects_dir)
@@ -45,6 +46,7 @@ pub fn is_claude_transcript(src: &Path) -> bool {
 pub fn has_claude_transcript_shape(path: &str) -> bool {
     let p = Path::new(path);
     p.is_absolute()
+        && !am_base::transcript_read::is_preserved_path(p)
         && !path.chars().any(char::is_control)
         && !p.components().any(|c| matches!(c, std::path::Component::ParentDir))
         && p.extension() == Some(OsStr::new("jsonl"))
@@ -177,10 +179,16 @@ pub fn copy_dir_private(src: &Path, dest: &Path) -> std::io::Result<()> {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "companion source is not a real directory"));
     }
     let (src_config, src_parts) = companion_dir_parts(src)?;
-    let (dest_config, dest_parts) = companion_dir_parts(dest)?;
     let src_fd = crate::trusted_open::open_bound_dir(&src_config, &src_parts, None)?;
+    let (dest_config, dest_parts) = companion_dir_parts(dest)?;
     let dest_fd = crate::trusted_open::create_private_bound_dirs(&dest_config, &dest_parts)?;
     copy_bound_dir(&src_fd, &dest_fd)
+}
+
+pub fn copy_companion_to(src: &Path, dest: &std::fs::File) -> std::io::Result<()> {
+    let (src_config, src_parts) = companion_dir_parts(src)?;
+    let src_fd = crate::trusted_open::open_bound_dir(&src_config, &src_parts, None)?;
+    copy_bound_dir(&src_fd, dest)
 }
 
 fn companion_dir_parts(path: &Path) -> std::io::Result<(PathBuf, Vec<&OsStr>)> {

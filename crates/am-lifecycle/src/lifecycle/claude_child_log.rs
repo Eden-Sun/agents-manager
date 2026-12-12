@@ -343,6 +343,7 @@ fn within_projects(path: &str, roots: &[String]) -> bool {
             && components.next().is_none()
     });
     p.is_absolute()
+        && !am_base::transcript_read::is_preserved_path(p)
         && !path.chars().any(char::is_control)
         && !p.components().any(|c| matches!(c, std::path::Component::ParentDir))
         && p.extension().and_then(|e| e.to_str()) == Some("jsonl")

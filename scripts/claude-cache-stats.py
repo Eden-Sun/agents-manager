@@ -29,6 +29,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 import sys
 
@@ -75,12 +76,20 @@ def positive_float(value):
         raise argparse.ArgumentTypeError("requires a positive finite number")
     return number
 
+def is_preserved_transcript(path):
+    return any(
+        re.search(r".+\.preserved-[0-7][0-9A-HJKMNP-TV-Z]{25}$", component, re.IGNORECASE)
+        for name in (path, os.path.realpath(path)) for component in name.split(os.sep)
+    )
+
 def session_files(root, projects, max_files):
     base = os.path.expanduser(root)
     seen = set()
     count = 0
     for pattern in ("*/*.jsonl", "*/*/subagents/*.jsonl"):
         for path in glob.iglob(os.path.join(base, pattern)):
+            if is_preserved_transcript(path):
+                continue
             count += 1
             if count > max_files:
                 raise AuditError("max-files exceeded")

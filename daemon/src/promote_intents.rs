@@ -16,7 +16,7 @@ use crate::config::LOCAL_HOST;
 use crate::db;
 use crate::intents::{self, Intent};
 use crate::lifecycle::{self, StartOpts};
-use crate::promote::FileIdentity;
+use crate::promote::{CopyIdentities, FileIdentity};
 use crate::runners::restart_intents::Outcome;
 use crate::state::App;
 use serde_json::json;
@@ -94,6 +94,12 @@ pub async fn drive_once(app: &Arc<App>, id: &str) -> Outcome {
     };
     if is_rollback(&intent) {
         return attempt_rollback(app, &intent).await;
+    }
+    if let Some(why) = s(&intent.payload(), "staging_error") {
+        match mark_rollback(app, id, &why, None).await {
+            Ok(rollback) => return attempt_rollback(app, &rollback).await,
+            Err(why) => return Outcome::Retry(why),
+        }
     }
     let child = match db::bot(&app.db, &subject).await {
         Ok(child) => child,
@@ -281,7 +287,11 @@ async fn rollback(app: &Arc<App>, intent: &Intent) -> Result<(), String> {
         return Err("the promoted bot is the source bot".into());
     }
     let source = recorded_source(app, &p, &intent.subject_id, &session_id).await?;
-    let expected = (parse_file_identity(&p, "source_identity")?, parse_file_identity(&p, "staged_identity")?);
+    let expected = CopyIdentities {
+        source: parse_file_identity(&p, "source_identity")?,
+        dest: parse_file_identity(&p, "staged_identity")?,
+        companion: parse_file_identity(&p, "companion_identity")?,
+    };
     let created: Vec<PathBuf> = match p.get("created") {
         None => Vec::new(),
         Some(value) => serde_json::from_value(value.clone()).map_err(|e| format!("invalid staged entries: {e}"))?,
@@ -290,12 +300,32 @@ async fn rollback(app: &Arc<App>, intent: &Intent) -> Result<(), String> {
         return Err("the staged transcript is the source".into());
     }
     crate::promote::stop_and_remove_rollback_bot(app, &new_id).await?;
-    tokio::task::spawn_blocking(move || {
-        crate::promote::undo_created(&created, std::path::Path::new(&dest), std::path::Path::new(&source), expected)
+    let (result, preserved) = tokio::task::spawn_blocking(move || {
+        let mut preserved = Vec::new();
+        let result = crate::promote::preserve_created(&created, std::path::Path::new(&dest), std::path::Path::new(&source), expected, &mut preserved);
+        (result, preserved)
     })
     .await
-    .map_err(|e| format!("cannot join transcript rollback: {e}"))?
-    .map_err(|e| format!("cannot undo the staged transcript: {e}"))?;
+    .map_err(|e| format!("cannot join transcript rollback: {e}"))?;
+    for path in preserved {
+        let location = path.to_string_lossy();
+        let key = format!("ops_alert:daemon:promote_preserved:{}:{}", intent.id, path.file_name().unwrap_or_default().to_string_lossy());
+        let alert = crate::supervisor_inbox::ops_alert_payload(
+            "promote_preserved",
+            &intent.subject_id,
+            json!({"intent_id": intent.id, "preserved_path": location}),
+            format!("升級收回後保留對話複本：{location}"),
+            "需要查看時請開啟保留路徑。這些檔案不會自動清理。",
+        );
+        if crate::supervisor_inbox::push_ops_alert(&app.db, &key, Some(&intent.subject_id), &alert)
+            .await
+            .map_err(|e| format!("cannot notify the supervisor of preserved copy {location}: {e:#}"))?
+            .is_some()
+        {
+            app.emit("supervisor_changed", json!({"ops_alert": key})).await;
+        }
+    }
+    result.map_err(|e| format!("cannot preserve the staged transcript: {e}"))?;
     let finished = sqlx::query(
         "UPDATE intents SET status = 'abandoned', last_error = 'promote rolled back', updated_at = ?
          WHERE id = ? AND kind = 'promote' AND host = ? AND step = 'rollback' AND status IN ('pending','running','failed')",

@@ -99,6 +99,17 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(total[6], "1")  # measured denominator
         self.assertEqual(total[7:9], ["0.1", "0.1"])
 
+    def test_preserved_companion_jsonl_is_excluded(self):
+        self.write([request()])
+        archived = self.project / "session.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV" / "subagents"
+        archived.mkdir(parents=True)
+        (archived / "nested.jsonl").write_text(json.dumps(request("extra", "extra")) + "\n")
+        (self.project / "session.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV").write_text(json.dumps(request("extra", "flat")) + "\n")
+        rc, out, _ = self.call()
+        self.assertEqual(rc, 0)
+        total = next(line for line in out.splitlines() if line.startswith("TOTAL")).split()
+        self.assertEqual(total[1], "1")
+
     def test_unknown_not_zero_and_invalid_usage(self):
         self.write([request(usage={"input_tokens": True, "cache_creation_input_tokens": -1,
                                    "cache_read_input_tokens": "30"})])

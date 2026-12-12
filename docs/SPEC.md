@@ -2195,7 +2195,7 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    只有 claude 才複製（codex／grok 的對話檔不在 `projects/`，以前會被整份丟進 claude 的目錄）；來源要是 `…/projects/<cwd>/<id>.jsonl` 形狀的一般檔，projects、cwd 與檔案本身都不能是 symlink，硬連結也拒絕；`..`、控制字元與其他路徑
    （`transcript_path` 是 hook payload 記的字串）一律不複製、回 `transcript_missing` 改開新對話。來源透過已驗證的 fd 讀，目的 projects／cwd 逐層 `openat(O_NOFOLLOW)`；先寫同目錄暫存檔（0600、fsync）再以不覆寫的硬連結原子發布，複製中途失敗或被殺不會在最終路徑留半份檔；
    目標已有同名檔時：一樣不動、**比來源長（來源是它的前綴）不蓋**、是來源的前綴才蓋、分岔就把目標改名成 `<name>.jsonl.replaced-<時間>` 留在旁邊再放來源；新建目錄 0700、檔 0600
-   （不管來源權限）；同一目標並行複製時，輸家重查已原子發布的檔並套用同一組規則，不把競爭誤報成 `transcript_missing`。附屬目錄只收一般檔與目錄。promote 另外：附屬目錄複製到一半失敗不留半份目錄。`transcript-transfer` 同理拒絕符號連結、不帶走附屬目錄裡的連結，暫存檔先清掉再 `O_EXCL` 新建。
+   （不管來源權限）；同一目標並行複製時，輸家重查已原子發布的檔並套用同一組規則，不把競爭誤報成 `transcript_missing`。附屬目錄只收一般檔與目錄。promote 的附屬目錄複製失敗會進入收回流程，已建立的複本依 §6.10a 保留。`transcript-transfer` 同理拒絕符號連結、不帶走附屬目錄裡的連結，暫存檔先清掉再 `O_EXCL` 新建。
    等的期間變成 `working`／`blocked`、有人排了派工或送了回合、接回是 `mismatch`／`unverified`／沒有 hook 可驗、使用者中斷，這一輪就取消，
    AGM 或使用者的派工因此可以先佔。排進去之後才發現 run 換掉或接回不是 `verified` 的，flush 把它撤掉並在聊天室說明。
    同一個 run 只補一次（`client_request_id = resume-nudge:<run_id>`）；等待記在行程記憶體裡，daemon 在這段時間重啟就不補。
@@ -3512,6 +3512,8 @@ max_input_chars={n}
 - 新 bot 的 cwd 是專案路徑，不是 child 的 worktree，CLI 只會去新 cwd 對應的 projects 目錄找，所以 transcript **複製**過去（來源留著；目標已有內容不同的同名檔就拒絕，相同視為上次留下的）。
 - 停機前的複製是預檢與 staging；確認 child 已停止後，必須再次讀取來源並確認它是完整、穩定的 JSONL，再把這次 promote 建立且 inode 身份未變的 staged 檔原子更新成最終副本，之後才建 bot、seed 與 resume。intent 保存來源路徑及來源／staged 檔案身份，開機 recovery 在 seed 前執行相同的最終同步；舊 intent 沒有 ownership 身份時，只能在目的內容已等於來源時完成，不覆寫來源不同或非本次建立的目的檔。最終讀取失敗、來源變動、資料不完整或 staged 檔被替換時，不宣稱 promote 成功，留 intent 供 recovery 重試。
 - 順序把不可逆的一步排最後：驗證 → 找 session → 預先複製 → 停 child（先把 session 記在它的 run 上，停不掉就收回複製）→ 最終同步 → 建 user bot（設定從 child 帶、`inject_hooks` 開、`autostart` 關）並種下 `native_session_id` → `resume_native`＋`resume_required` 啟動 → 收 child 紀錄。啟動失敗把新 bot 與複製收回；child 已停、紀錄與 session 還在，同一個請求可再送。
+- promote 收回時，主檔和已建立的附屬目錄各自在原目錄原子改名為 `<原檔名>.preserved-<ULID>`。新 bot 從未啟動時也保留複本。碰撞換 ULID，改名失敗原地保留並重試。新 bot 停止未確認時保留設定和複本。
+  開機補完與手動收回共用流程，通知列出保留位置。session 掃描、resume 與額度統計排除保留檔與整棵保留目錄，含內層 `.jsonl`。保留項目由人處理。
 - 預設名字沿用 child，但同專案 live 名字唯一、child 自己還占著，所以預設是 `<名>-1`；明給的名字撞名就 409。
 
 ### 6.11 閒置太久就收起來，只留 resume（AGM 巡檢，2026-09-17）

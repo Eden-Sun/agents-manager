@@ -132,19 +132,27 @@ async fn locate_recorded(app: &impl crate::capabilities::Db, bot_id: &str) -> Re
 #[path = "promote_undo.rs"]
 mod promote_undo;
 
-pub(crate) fn undo_created(
+pub(crate) fn preserve_created(
     created: &[PathBuf],
     dest: &FsPath,
     source: &FsPath,
-    expected: (Option<FileIdentity>, Option<FileIdentity>),
+    expected: CopyIdentities,
+    preserved: &mut Vec<PathBuf>,
 ) -> std::io::Result<()> {
     #[cfg(unix)]
-    return promote_undo::undo_created(created, dest, source, expected, db::ulid);
+    return promote_undo::preserve_created(created, dest, source, expected, preserved);
     #[cfg(not(unix))]
     {
-        let _ = (created, dest, source, expected);
+        let _ = (created, dest, source, expected, preserved);
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "trusted transcript rollback is unavailable"))
     }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct CopyIdentities {
+    pub(crate) source: Option<FileIdentity>,
+    pub(crate) dest: Option<FileIdentity>,
+    pub(crate) companion: Option<FileIdentity>,
 }
 
 #[derive(Debug, Default)]
@@ -155,6 +163,8 @@ struct Staged {
     source: PathBuf,
     source_identity: Option<FileIdentity>,
     dest_identity: Option<FileIdentity>,
+    companion_identity: Option<FileIdentity>,
+    staging_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -194,7 +204,8 @@ fn file_version(file: &std::fs::File) -> std::io::Result<FileVersion> {
 
 impl Staged {
     fn undo(&self) {
-        if let Err(e) = undo_created(&self.created, &self.dest, &self.source, (self.source_identity, self.dest_identity)) {
+        let expected = CopyIdentities { source: self.source_identity, dest: self.dest_identity, companion: self.companion_identity };
+        if let Err(e) = preserve_created(&self.created, &self.dest, &self.source, expected, &mut Vec::new()) {
             tracing::warn!(dest = %self.dest.display(), error = %e, "could not undo transcript staging");
         }
     }
@@ -206,7 +217,7 @@ impl Staged {
 fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result<Staged, LcError> {
     use lifecycle::transcript_stage as ts;
     let dest = dest_dir.join(format!("{session_id}.jsonl"));
-    let mut staged = Staged { created: vec![], dest: dest.clone(), source: src.to_path_buf(), source_identity: None, dest_identity: None };
+    let mut staged = Staged { dest: dest.clone(), source: src.to_path_buf(), ..Staged::default() };
     let bad = |e: std::io::Error| refuse("transcript_copy_failed", json!({"message": e.to_string()}));
     if !ts::is_claude_transcript(src) {
         return Err(refuse("transcript_copy_failed", json!({"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})));
@@ -262,18 +273,22 @@ fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result
     };
     staged.created.push(dest.clone());
     staged.dest_identity = Some(identity);
-    if let (Some(parent), Some(stem)) = (src.parent(), src.file_stem()) {
-        let cs = parent.join(stem);
-        let source_is_dir = std::fs::symlink_metadata(&cs).is_ok_and(|m| m.file_type().is_dir());
-        let destination_exists = crate::trusted_open::open_dir_entry_in(&dest_fd, stem).is_ok()
-            || crate::trusted_open::open_entry_in(&dest_fd, stem).is_ok();
-        if source_is_dir && !destination_exists {
-            let cd = dest_dir.join(stem);
-            match ts::copy_dir_private(&cs, &cd) {
-                Ok(()) => staged.created.push(cd),
-                Err(_) => {
-                    let _ = crate::trusted_open::remove_tree_in(&dest_fd, stem);
+    if let Some(stem) = src.file_stem() {
+        let cs = src.with_extension("");
+        if std::fs::symlink_metadata(&cs).is_ok_and(|m| m.file_type().is_dir()) {
+            match crate::trusted_open::make_new_dir_in(&dest_fd, stem, 0o700) {
+                Ok(dir) => {
+                    staged.created.push(dest_dir.join(stem));
+                    let result = (|| {
+                        staged.companion_identity = Some(file_identity(&dir)?);
+                        ts::copy_companion_to(&cs, &dir)
+                    })();
+                    if let Err(e) = result {
+                        staged.staging_error = Some(format!("cannot stage the transcript companion: {e}"));
+                    }
                 }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => staged.staging_error = Some(format!("cannot create the transcript companion: {e}")),
             }
         }
     }
@@ -366,8 +381,11 @@ pub(crate) fn finalize_staged_transcript(
         std::io::copy(&mut source, &mut out)?;
         out.flush()?;
         out.sync_all()?;
-        drop(out);
+        let identity = file_identity(&out)?;
         let mut staged = crate::trusted_open::open_entry_in(&dest_fd, &tmp_name)?;
+        if file_identity(&staged)? != identity {
+            return Err(std::io::Error::other("final transcript temporary file was replaced"));
+        }
         validate_complete_transcript(&mut staged)?;
         if file_version(&source)? != before {
             return Err(std::io::Error::new(std::io::ErrorKind::Other, "source transcript changed during final copy"));
@@ -382,7 +400,6 @@ pub(crate) fn finalize_staged_transcript(
         }
         crate::trusted_open::rename_in(&dest_fd, &tmp_name, dest_name)?;
         let published = crate::trusted_open::open_entry_in(&dest_fd, dest_name)?;
-        let identity = file_identity(&staged)?;
         if file_identity(&published)? != identity {
             return Err(std::io::Error::new(std::io::ErrorKind::Other, "final transcript publication could not be verified"));
         }
@@ -576,6 +593,7 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
         "child_id": id, "new_id": new_id, "project_id": child.project_id, "name": name, "model": model, "effort": effort,
         "session_id": located.session_id, "source": located.src.to_string_lossy(), "dest": staged.dest.to_string_lossy(),
         "source_identity": staged.source_identity, "staged_identity": staged.dest_identity,
+        "companion_identity": staged.companion_identity, "staging_error": staged.staging_error,
         "created": staged.created.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
     });
     let intent = match crate::delete_intents::begin(&app, "promote", &id, LOCAL_HOST, &payload).await {
@@ -587,6 +605,11 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     };
     #[cfg(test)]
     crate::race_point::hit("promote_after_intent", &id).await;
+
+    if let Some(why) = &staged.staging_error {
+        let rolled_back = crate::promote_intents::request_rollback(&app, &intent, why, None).await;
+        return Err(refuse("transcript_copy_failed", json!({"message": why, "rolled_back": rolled_back})));
+    }
 
     if let Some(r) = &run {
         if let Err(why) = checkpoint_session(&app, r, &located).await {
@@ -879,6 +902,14 @@ mod tests {
             LcError::Conflict(v) => v["reason"].as_str().unwrap_or_default().to_string(),
             other => format!("{other:?}"),
         }
+    }
+
+    fn preserved_paths(path: &FsPath) -> Vec<PathBuf> {
+        let prefix = format!("{}.preserved-", path.file_name().unwrap().to_string_lossy());
+        std::fs::read_dir(path.parent().unwrap()).unwrap().flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|entry| entry.path())
+            .collect()
     }
 
     async fn cfg_bot_names(r: &Rig) -> Vec<String> {
@@ -1249,20 +1280,21 @@ mod tests {
         assert_eq!(child_state(&r).await, (false, Some("running".into())), "整個不動");
     }
 
-    /// 附屬目錄複製到一半失敗：不留下半份目錄（它不在 `created` 裡，收回時也不會被清）。
     #[tokio::test]
-    async fn a_half_copied_companion_directory_is_not_left_behind() {
-        use std::os::unix::fs::PermissionsExt;
+    async fn a_failed_companion_copy_is_preserved_before_the_child_stops() {
         let r = rig(true).await;
         let companion = r.src().with_extension("");
         std::fs::create_dir_all(&companion).unwrap();
-        for n in ["a.txt", "b.txt", "c.txt"] {
-            std::fs::write(companion.join(n), "x").unwrap();
-        }
-        std::fs::set_permissions(companion.join("b.txt"), std::fs::Permissions::from_mode(0o000)).unwrap();
-        let _ = promote(&r, PromoteReq { name: Some("kid-half".into()), ..Default::default() }).await;
-        std::fs::set_permissions(companion.join("b.txt"), std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(!r.dest().with_extension("").exists(), "半份附屬目錄被留下來了");
+        let shared = companion.join("shared.txt");
+        std::fs::write(&shared, b"source data").unwrap();
+        std::fs::hard_link(&shared, companion.join("linked.txt")).unwrap();
+        let err = promote(&r, PromoteReq { name: Some("kid-half".into()), ..Default::default() }).await.unwrap_err();
+        assert_eq!(reason(err), "transcript_copy_failed");
+        assert_eq!(child_state(&r).await, (false, Some("running".into())));
+        let dest = r.dest().with_extension("");
+        assert!(!dest.exists());
+        assert!(preserved_paths(&dest).iter().any(|path| path.is_dir()));
+        assert_eq!(std::fs::read(&shared).unwrap(), b"source data");
     }
 
     #[tokio::test]
@@ -1374,7 +1406,7 @@ mod tests {
         assert_eq!(reason(err), "promote_start_failed");
         assert!(cfg_bot_names(&r).await.is_empty(), "新 bot 收回");
         assert!(!r.dest().exists(), "複製的檔收回");
-        assert!(r.src().is_file(), "來源不動");
+        assert_eq!(std::fs::read(&preserved_paths(&r.dest())[0]).unwrap(), std::fs::read(r.src()).unwrap());
         let (deleted, active) = child_state(&r).await;
         assert!(!deleted && active.is_none(), "child 紀錄還在、已停");
         let live: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots WHERE deleted_at IS NULL AND managed_by = 'user'").fetch_one(&r.e.app.db).await.unwrap();
@@ -1507,7 +1539,7 @@ mod tests {
 
     /// 承諾之前（intent 寫了、child 還沒停）死掉：收回複製、abandoned，child 照跑，可原樣重送。
     #[tokio::test]
-    async fn a_promote_killed_before_the_child_was_stopped_is_abandoned_and_the_copy_removed() {
+    async fn a_promote_killed_before_the_child_was_stopped_is_abandoned_and_the_copy_preserved() {
         let r = rig(true).await;
         die_at(&r, "promote_after_intent").await;
         assert!(r.dest().exists(), "死的當下複製還在");
@@ -1515,6 +1547,13 @@ mod tests {
         crate::promote_intents::recover_host(&app2, LOCAL_HOST).await;
         assert_eq!(intent_status(&app2, &r.child).await, vec!["abandoned"]);
         assert!(!r.dest().exists(), "複製收回");
+        let kept = preserved_paths(&r.dest());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), std::fs::read(r.src()).unwrap());
+        let alerts: Vec<String> = sqlx::query_scalar("SELECT payload_json FROM supervisor_inbox WHERE kind = 'ops_alert' AND event_key LIKE 'ops_alert:daemon:promote_preserved:%'")
+            .fetch_all(&app2.db).await.unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert!(alerts[0].contains(kept[0].to_str().unwrap()));
         let deleted: Option<String> = sqlx::query_scalar("SELECT deleted_at FROM bots WHERE id = ?").bind(&r.child).fetch_one(&app2.db).await.unwrap();
         assert!(deleted.is_none() && db::active_run(&app2.db, &r.child).await.unwrap().is_some(), "child 照跑");
     }

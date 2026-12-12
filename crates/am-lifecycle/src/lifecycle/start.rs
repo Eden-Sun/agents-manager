@@ -427,6 +427,9 @@ fn resume_args_by_kind(kind: &str, session_id: &str) -> Result<Vec<String>, &'st
     if session_id.trim().is_empty() {
         return Err("no_session_id");
     }
+    if kind == "claude" && am_base::transcript_read::is_preserved_path(std::path::Path::new(session_id)) {
+        return Err("transcript_missing");
+    }
     match kind {
         "claude" | "grok" => Ok(vec!["--resume".into(), session_id.into()]),
         "codex" | "muse" => Ok(vec!["resume".into(), session_id.into()]),
@@ -690,6 +693,11 @@ fn stage_cross_identity_transcript_local_fs(
     fname: &std::ffi::OsStr,
     new_projects: &std::path::Path,
 ) -> Result<(), &'static str> {
+    if am_base::transcript_read::is_preserved_path(src)
+        || std::fs::canonicalize(src).is_ok_and(|path| am_base::transcript_read::is_preserved_path(&path))
+    {
+        return Err("transcript_missing");
+    }
     let same = match (std::fs::canonicalize(old_projects), std::fs::canonicalize(new_projects)) {
         (Ok(a), Ok(b)) => a == b,
         _ => old_projects == new_projects,
@@ -2952,6 +2960,14 @@ mod codex_resume_cwd_tests {
     use super::*;
 
     /// 換了 cwd 之後 `codex resume` 仍要帶 `-C`：不帶就回到存下的舊目錄；權限覆寫跟在後面，兩者都在。
+    #[test]
+    fn claude_resume_rejects_a_preserved_session_name() {
+        assert_eq!(
+            resume_args_by_kind("claude", "s1.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+            Err("transcript_missing")
+        );
+    }
+
     #[test]
     fn a_codex_resume_pins_the_cwd_and_the_permission_override() {
         let mut argv = resume_args_by_kind("codex", "s1").unwrap();

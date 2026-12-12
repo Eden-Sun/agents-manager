@@ -38,13 +38,18 @@ def read_file(cwd_fd, filename, path, limit):
         if fd is not None:
             os.close(fd)
 
+def preserved_name(name):
+    prefix, marker, suffix = name.rpartition('.preserved-')
+    return bool(prefix and marker and len(suffix) == 26 and suffix[0] in '01234567'
+                and all(c in '0123456789ABCDEFGHJKMNPQRSTVWXYZ' for c in suffix.upper()))
+
 def read_recorded(root, recorded, sid, limit):
     root_path = root.rstrip('/') or '/'
     prefix = root_path.rstrip('/') + '/projects/' if root_path != '/' else '/projects/'
     if not recorded.startswith(prefix):
         return None
     parts = recorded[len(prefix):].split('/')
-    if len(parts) != 2 or parts[0] in ('', '.', '..') or parts[1] != sid + '.jsonl':
+    if len(parts) != 2 or parts[0] in ('', '.', '..') or preserved_name(parts[0]) or parts[1] != sid + '.jsonl':
         return None
 
     root_fd = open_dir(root)
@@ -67,7 +72,7 @@ def read_root(root, sid, limit, seen_paths, matches):
         projects = os.open('projects', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
         try:
             for name in sorted(os.listdir(projects)):
-                if name.startswith('.'):
+                if name.startswith('.') or preserved_name(name):
                     continue
                 cwd = None
                 try:
