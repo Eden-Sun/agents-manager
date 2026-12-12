@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -48,9 +50,10 @@ func removeStateDirBounded(ctx context.Context, path string) {
 	}
 }
 
-func (s *Service) cleanStale(ctx context.Context, statePath string) {
+func (s *Service) cleanStale(ctx context.Context, statePath string, includeAtomic bool) {
 	dir := filepath.Dir(statePath)
 	prefix := statePrefix(statePath)
+	atomicPrefix := "." + filepath.Base(statePath) + ".am-tmp."
 	entries, err := s.Files.ReadDir(ctx, dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
@@ -63,8 +66,9 @@ func (s *Service) cleanStale(ctx context.Context, statePath string) {
 		if ctx.Err() != nil {
 			return
 		}
-		suffix, ok := strings.CutPrefix(entry.Name(), prefix)
-		if !ok {
+		suffix, own := strings.CutPrefix(entry.Name(), prefix)
+		atomic, legacy := strings.CutPrefix(entry.Name(), atomicPrefix)
+		if !own && !(includeAtomic && legacy) {
 			continue
 		}
 		info, err := entry.Info()
@@ -74,12 +78,35 @@ func (s *Service) cleanStale(ctx context.Context, statePath string) {
 		path := filepath.Join(dir, entry.Name())
 		if nonce, ok := strings.CutPrefix(suffix, "-"); ok && len(nonce) == 32 && strings.Trim(nonce, "0123456789abcdef") == "" && info.IsDir() {
 			removeStateDir(path)
-		} else if suffix != "" && strings.Trim(suffix, "0123456789") == "" && info.Mode().IsRegular() {
+		} else if info.Mode().IsRegular() && (own && suffix != "" && strings.Trim(suffix, "0123456789") == "" ||
+			includeAtomic && legacy && abandonedAtomicState(atomic)) {
 			if err := s.Files.Remove(ctx, path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				slog.Warn("console balance: state_temp_cleanup")
 			}
 		}
 	}
+}
+
+func abandonedAtomicState(suffix string) bool {
+	pidText, seqText, ok := strings.Cut(suffix, ".")
+	if !ok {
+		return false
+	}
+	pid, err := strconv.ParseUint(pidText, 10, 31)
+	if err != nil || pid == 0 || strconv.FormatUint(pid, 10) != pidText {
+		return false
+	}
+	seq, err := strconv.ParseUint(seqText, 10, 64)
+	if err != nil || strconv.FormatUint(seq, 10) != seqText {
+		return false
+	}
+	proc, err := os.FindProcess(int(pid))
+	if err != nil {
+		return errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH)
+	}
+	defer proc.Release()
+	err = proc.Signal(syscall.Signal(0))
+	return errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH)
 }
 
 func (s *Service) checkStateFile(ctx context.Context, path string) error {

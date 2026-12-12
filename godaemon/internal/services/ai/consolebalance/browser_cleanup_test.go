@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -93,7 +94,7 @@ func TestStaleStateCleanupOnlyRemovesMatchingRegularFiles(t *testing.T) {
 	if err := os.Symlink(g.path, link); err != nil {
 		t.Fatal(err)
 	}
-	g.cleanStale(t.Context(), g.path)
+	g.cleanStale(t.Context(), g.path, false)
 	if _, err := os.Lstat(filepath.Join(dir, names[0])); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale: %v", err)
 	}
@@ -609,6 +610,79 @@ func TestAFailedCleanupIsLoggedAndRetriedOnTheNextRound(t *testing.T) {
 		stop()
 		if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("cleanup was not retried: %v", err)
+		}
+	})
+}
+
+func TestOpenAIStartupCleansOnlyAbandonedAtomicStateFiles(t *testing.T) {
+	g := newRig(t)
+	g.cfg.OpenAIAPI.ConsoleBalanceEnabled = false
+	g.cfg.ClaudeAPI.ConsoleBalanceEnabled = false
+	writer := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^$")
+	if err := writer.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		root := filepath.Dir(g.path)
+		dead := fmt.Sprintf(".state.json.am-tmp.%d.", writer.Process.Pid)
+		live := fmt.Sprintf(".state.json.am-tmp.%d.1", os.Getpid())
+		checked := map[string]struct {
+			age    time.Duration
+			remove bool
+		}{
+			dead + "1":       {11 * time.Minute, true},
+			dead + "2":       {9 * time.Minute, false},
+			live:             {11 * time.Minute, false},
+			dead + "3.extra": {11 * time.Minute, false},
+			dead + "04":      {11 * time.Minute, false},
+			dead:             {11 * time.Minute, false},
+			fmt.Sprintf(".other.json.am-tmp.%d.1", writer.Process.Pid): {11 * time.Minute, false},
+			".state.json.am-tmp.0.8":                                   {11 * time.Minute, false},
+		}
+		for name, c := range checked {
+			path := filepath.Join(root, name)
+			if err := os.WriteFile(path, []byte("fake old state"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			markStateAge(t, path, c.age)
+		}
+		dir := filepath.Join(root, dead+"5")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		markStateAge(t, dir, 11*time.Minute)
+		link := filepath.Join(root, dead+"6")
+		if err := os.Symlink(filepath.Join(root, live), link); err != nil {
+			t.Fatal(err)
+		}
+		ts := unix.NsecToTimespec(time.Now().Add(-11 * time.Minute).UnixNano())
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, link, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			t.Fatal(err)
+		}
+
+		stop := g.start(t, g.RunClaude)
+		synctest.Wait()
+		stop()
+		if _, err := os.Lstat(filepath.Join(root, dead+"1")); err != nil {
+			t.Fatalf("Claude changed the OpenAI file: %v", err)
+		}
+
+		stop = g.start(t, g.RunOpenAI)
+		synctest.Wait()
+		stop()
+		for name, c := range checked {
+			if _, err := os.Lstat(filepath.Join(root, name)); !c.remove && err != nil || c.remove && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s: remove=%t, stat=%v", name, c.remove, err)
+			}
+		}
+		for _, path := range []string{dir, link} {
+			if _, err := os.Lstat(path); err != nil {
+				t.Error(err)
+			}
+		}
+		if len(g.openai.calls) != 0 || len(g.browser.taken()) != 0 {
+			t.Fatal("startup cleanup started a query")
 		}
 	})
 }

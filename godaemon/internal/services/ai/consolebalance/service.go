@@ -176,7 +176,7 @@ func (s *Service) loop(ctx context.Context, vendor string, kept *slot, live func
 		} else {
 			if s.Files.PortMode() == ports.ModeLive {
 				if path, err := absoluteStatePath(stateFile(cfg)); err == nil {
-					s.cleanStale(ctx, path)
+					s.cleanStale(ctx, path, vendor == "openai")
 				}
 			}
 			wait = s.refresh(ctx, vendor, kept, live, pick(ctx, cfg), fetch)
