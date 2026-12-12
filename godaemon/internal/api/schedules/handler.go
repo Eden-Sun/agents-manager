@@ -1,6 +1,7 @@
 package schedules
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,6 +31,29 @@ func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
 		return nil, false
 	}
 	return wired.api, true
+}
+
+type bodyReader struct {
+	io.Reader
+	io.Closer
+}
+
+func keepBody(r *http.Request) (restore func()) {
+	if r.Body == nil {
+		return func() {}
+	}
+	orig, read := r.Body, &bytes.Buffer{}
+	r.Body = bodyReader{io.TeeReader(orig, read), orig}
+	return func() { r.Body = bodyReader{io.MultiReader(read, orig), orig} }
+}
+
+func writeBaseErr(w http.ResponseWriter, r *http.Request, e *apierr.Error, restore func()) {
+	if schedules.IsBaseNotPorted(e) {
+		restore()
+		deps.Proxy(w, r)
+		return
+	}
+	e.Write(w)
 }
 
 func readBody(r *http.Request) ([]byte, *apierr.Error) {
@@ -113,6 +137,7 @@ func createSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	restore := keepBody(r)
 	in := schedules.DefaultCreateInput()
 	if e := decodeBody(r, &in, "client_request_id", "name", "prompt", "bot_id", "tz", "spec", "spec.mode"); e != nil {
 		e.Write(w)
@@ -120,7 +145,7 @@ func createSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	s, e := api.Create(r.Context(), r.PathValue("id"), in)
 	if e != nil {
-		e.Write(w)
+		writeBaseErr(w, r, e, restore)
 		return
 	}
 	writeOK(w, schedules.ScheduleJSON(s))
@@ -131,6 +156,7 @@ func rebindSchedules(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	restore := keepBody(r)
 	var body struct {
 		ScheduleIDs []string `json:"schedule_ids"`
 		BotID       string   `json:"bot_id"`
@@ -141,7 +167,7 @@ func rebindSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e := api.Rebind(r.Context(), r.PathValue("id"), body.ScheduleIDs, body.BotID)
 	if e != nil {
-		e.Write(w)
+		writeBaseErr(w, r, e, restore)
 		return
 	}
 	writeOK(w, out)
@@ -152,6 +178,7 @@ func patchSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	restore := keepBody(r)
 	var in schedules.PatchInput
 	if e := decodeBody(r, &in); e != nil {
 		e.Write(w)
@@ -159,7 +186,7 @@ func patchSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	v, e := api.Patch(r.Context(), r.PathValue("id"), in)
 	if e != nil {
-		e.Write(w)
+		writeBaseErr(w, r, e, restore)
 		return
 	}
 	writeOK(w, v)
