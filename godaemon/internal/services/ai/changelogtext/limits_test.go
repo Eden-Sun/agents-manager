@@ -134,12 +134,22 @@ func TestABlockedBackgroundTranslationIsTriedOnceMore(t *testing.T) {
 			b.script(waitsFor(release), good)
 			b.svc.AutoKick(t.Context(), "claude", "", "2.1.5")
 			b.svc.AutoKick(t.Context(), "agy", "", "2.1.5")
-			time.Sleep(2 * time.Minute)
+			time.Sleep(30 * time.Second)
+			b.svc.AutoKick(t.Context(), "agy", "", "2.1.5")
+			time.Sleep(40 * time.Second)
 			close(release)
 			time.Sleep(3 * time.Hour)
 			b.wantSent(1, "a second refusal is the last")
+			b.kinds("codex")
+			again := make(chan struct{})
+			b.script(good)
+			b.steps[0], b.steps[1] = waitsFor(again), good
+			b.svc.AutoKick(t.Context(), "codex", "", "2.1.5")
 			b.svc.AutoKick(t.Context(), "agy", "", "2.1.5")
-			b.wantSent(2, "the next detection")
+			b.wantSent(2, "the next detection, blocked again")
+			close(again)
+			time.Sleep(time.Minute + time.Millisecond)
+			b.wantSent(3, "the next detection is tried once more too")
 		})
 	})
 	t.Run("hourly", func(t *testing.T) {
@@ -179,6 +189,8 @@ func TestABlockedBackgroundTranslationIsTriedOnceMore(t *testing.T) {
 				b.svc.AutoKick(t.Context(), "claude", "2.1.3", "2.1.5")
 				time.Sleep(2 * time.Minute)
 			}
+			time.Sleep(56*time.Minute - 30*time.Second)
+			b.svc.AutoKick(t.Context(), "claude", "2.1.3", "2.1.5")
 			time.Sleep(3 * time.Hour)
 			b.wantSent(1, "failures are not repeated in the background")
 		})
@@ -270,9 +282,7 @@ func TestAttemptsStopAtTheLimitUntilAnHourAfterTheLastOne(t *testing.T) {
 			onBed(t, func(t *testing.T, b *bed) {
 				b.set(func(cfg *config.ChangelogTranslateCfg) { cfg.MaxAttempts = c.limit })
 				for i := range c.sends {
-					if i > 0 {
-						time.Sleep(time.Hour)
-					}
+					time.Sleep(time.Duration(backoffSecs(i)) * time.Second)
 					b.script(timesOut)
 					b.post(whole)
 					b.wantSent(i+1, "under the limit")
@@ -302,6 +312,21 @@ func TestAttemptsStopAtTheLimitUntilAnHourAfterTheLastOne(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestTheHourAtTheLimitStartsWhenTheLastAttemptEnded(t *testing.T) {
+	onBed(t, func(t *testing.T, b *bed) {
+		b.set(func(c *config.ChangelogTranslateCfg) { c.MaxAttempts = 1 })
+		b.script(func(ctx context.Context, r claudeapi.Request) (claudeapi.Outcome, *claudeapi.Usage, *claudeapi.Error) {
+			time.Sleep(10 * time.Minute)
+			return timesOut(ctx, r)
+		})
+		b.post(whole)
+		time.Sleep(12 * time.Minute)
+		if got := b.get(whole); got.failure() != "failed/budget/attempts" || got.RetryAfter != in(58*time.Minute) {
+			t.Errorf("want a wait of 58 more minutes: %s", got.raw)
+		}
+	})
 }
 
 func TestEachFailureIsNamedAndKeepsWhatItCost(t *testing.T) {

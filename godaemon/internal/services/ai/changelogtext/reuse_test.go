@@ -119,6 +119,38 @@ func TestAFinishedWiderTranslationCoversAFailedNarrowOne(t *testing.T) {
 	})
 }
 
+func TestAJobThatIsNotAWholeTranslationIsNotReused(t *testing.T) {
+	texts := []text{{"2.1.5", "- Added widgets for the update window"}, {"2.1.4", "- Fixed the status line"}}
+	for name, c := range map[string]struct {
+		edit   func(j *job)
+		reused bool
+	}{
+		"whole":                  {func(*job) {}, true},
+		"without one section":    {func(j *job) { j.Sections = j.Sections[:1] }, false},
+		"that failed":            {func(j *job) { j.Attempts[0].State = "failed" }, false},
+		"that was interrupted":   {func(j *job) { j.Attempts[0].State = "interrupted" }, false},
+		"without its text noted": {func(j *job) { j.Source = nil }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			onBed(t, func(t *testing.T, b *bed) {
+				b.seed("claude", "## 2.1.6\n- Newer\n"+notes)
+				wide := storedJob("wide", time.Minute, append([]text{{"2.1.6", "- Newer"}}, texts...)...)
+				wide.Scope = "prompt=2|kind=claude|lang=zh-Hant|model=claude-haiku-5-5|effort=low|max_input_chars=6000"
+				wide.Sections[0], wide.Sections[1] = wide.Sections[1], wide.Sections[0]
+				c.edit(&wide)
+				b.put(wide)
+				want := "absent"
+				if c.reused {
+					want = "completed"
+				}
+				if got := b.get(whole); got.Status != want || got.Reused != c.reused {
+					t.Errorf("want %s: %s", want, got.raw)
+				}
+			})
+		})
+	}
+}
+
 func TestTheSameContentAskedTogetherIsSentOnce(t *testing.T) {
 	onBed(t, func(t *testing.T, b *bed) {
 		b.set(func(c *config.ChangelogTranslateCfg) { c.MaxInFlight = 5 })
@@ -207,8 +239,17 @@ func TestOnlyWhatFitsIsSentAndTheRestIsNamed(t *testing.T) {
 			})
 		})
 	}
-	if got := limitsOf(config.Config{ChangelogTranslate: config.ChangelogTranslateCfg{MaxInputChars: 99_999}}).maxInputChars; got != 12_000 {
-		t.Errorf("the input limit tops out at %d, want 12000", got)
+	low := limitsOf(config.Config{ChangelogTranslate: config.ChangelogTranslateCfg{Effort: "ultra", Model: "  ", MaxTokens: new(uint32(99_999))}})
+	want := limits{
+		model: "claude-haiku-5-5", lang: "zh-Hant", effort: "low", endpoint: "https://api.anthropic.com/v1/messages", keyFile: low.keyFile,
+		timeoutMS: 1, maxInputChars: 1, maxTokens: 128_000, maxInFlight: 1, maxPerHour: 0, maxAttempts: 3,
+	}
+	if low != want {
+		t.Errorf("limits of an empty section = %+v, want %+v", low, want)
+	}
+	high := limitsOf(config.Config{ChangelogTranslate: config.ChangelogTranslateCfg{MaxInputChars: 99_999, MaxPerHour: 99_999, MaxAttempts: 99}})
+	if high.maxInputChars != 12_000 || high.maxPerHour != 1000 || high.maxAttempts != 8 {
+		t.Errorf("limits top out at %+v, want 12000 characters, 1000 an hour and 8 attempts", high)
 	}
 }
 

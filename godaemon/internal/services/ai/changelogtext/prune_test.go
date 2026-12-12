@@ -287,6 +287,16 @@ func TestACoveringTranslationMustReallyCover(t *testing.T) {
 			t.Errorf("a translation %s covers: %v, want %v", name, got, c.want)
 		}
 	}
+	middle, top := storedJob("middle", whileBack, a, bb), storedJob("top", time.Minute, a, bb, text{"v3", "c"})
+	for _, first := range [][]job{{middle, top}, {top, middle}} {
+		jobs := first
+		for i := range 100 {
+			jobs = append(jobs, storedJob(fmt.Sprint("s", i), whileBack, a))
+		}
+		if got := planPrune(jobs, now); len(got) != 1 || got[0].witness != top.Fingerprint {
+			t.Errorf("want one removal vouched for by the widest: %v", got)
+		}
+	}
 	old, gone := narrow, storedJob("gone", longAgo, a, bb)
 	old.Scope = ""
 	nameless := storedJob("nameless", whileBack, a, bb)
@@ -346,6 +356,14 @@ func TestARemovalPlannedEarlierIsCheckedAgain(t *testing.T) {
 			t.Error("removed although the wider one is being redone")
 		}
 		b.put(wide)
+		again := storedJob("narrow", whileBack, a)
+		again.Attempts = append(again.Attempts, next)
+		b.put(again)
+		apply(pair)
+		if !b.hot("narrow") {
+			t.Error("removed although it is being redone")
+		}
+		b.put(storedJob("narrow", whileBack, a))
 		apply(pair)
 		if b.hot("narrow") || !b.hot("wide") || len(b.archived("narrow").Attempts) != 1 {
 			t.Error("a covered one was not moved")
