@@ -36,6 +36,7 @@ const (
 )
 
 type reconcileRun struct {
+	probes  *paneidentity.Probes
 	runner  *reconcile.Runner
 	reviver *reconcile.AutostartReviver
 	retire  *reconcile.ChildRetire
@@ -579,9 +580,10 @@ func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error
 		return nil, err
 	}
 	c.run.reconcile.retire = retire
+	c.run.reconcile.probes = paneidentity.NewProbes()
 	identity, err := paneidentity.New(paneidentity.Deps{
 		Store: c.store, Hosts: c.hosts.auth, ProcEnv: paneidentity.PsProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec},
-		Identities: runnerIdentities{c}, Admit: w, Events: c.bus, Status: w, Probes: paneidentity.NewProbes(),
+		Identities: runnerIdentities{c}, Admit: w, Events: c.bus, Status: w, Probes: c.run.reconcile.probes,
 	})
 	if err != nil {
 		return nil, err
