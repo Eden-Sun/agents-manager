@@ -79,6 +79,7 @@ type HerdrEventEntry struct {
 type WSOutEntry struct {
 	TraceSeq  uint64          `json:"-"`
 	TSMs      int64           `json:"-"`
+	Reconcile bool            `json:"-"`
 	WSSeq     uint64          `json:"ws_seq"`
 	EventKind string          `json:"event_kind"`
 	Data      json.RawMessage `json:"data,omitempty"`
@@ -245,14 +246,23 @@ func (b *Bundle) HerdrWriteIntents() ([]HerdrRPCEntry, error) {
 
 func (b *Bundle) WSOuts() ([]WSOutEntry, error) {
 	var out []WSOutEntry
+	afterSnapshot := false
 	for _, e := range b.Trace {
 		if e.Kind != "ws_out" {
+			afterSnapshot = false
+			if e.Kind == "herdr_read" {
+				if rpc, err := e.AsHerdrRPC(); err == nil && rpc.Method == "session.snapshot" {
+					afterSnapshot = true
+				}
+			}
 			continue
 		}
 		ev, err := e.AsWSOut()
 		if err != nil {
 			return nil, err
 		}
+		ev.Reconcile = afterSnapshot && ev.EventKind == "project_changed"
+		afterSnapshot = false
 		out = append(out, ev)
 	}
 	return out, nil
