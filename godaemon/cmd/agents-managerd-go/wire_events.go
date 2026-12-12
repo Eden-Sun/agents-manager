@@ -2,12 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
 	"sort"
+	"strings"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -90,7 +91,7 @@ type eventsInputs struct {
 	AgyLatest          func(ctx context.Context) (string, error)
 	AutoUpdateKinds    func(ctx context.Context) []string
 	ChangelogDetected  func(ctx context.Context, event map[string]any)
-	CLIUpdate          func(ctx context.Context, host, kind, target string) error
+	CLIUpdate          func(ctx context.Context, host, kind, target string) (updateID string, err error)
 	AgyInstall         func(ctx context.Context, host string) (string, error)
 
 	ObserveRunScreen func(ctx context.Context, run db.Run, kind, screen string)
@@ -125,9 +126,7 @@ var pendingEventInputs = map[string]string{
 	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
 	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
 
-	"ObserveRunScreen": "W1D #2529（update watcher 每輪畫面的觀察者：background_jobs、claude_live、prompt_suggestion、codex_live＋prompt_cache.refresh_codex、grok_live、agy_live）",
-	"RetainRunState":   "W1D #2529（update watcher 每輪依 active run 清 per-run 帳：background_jobs、claude_live、agy_live、prompt_suggestion、compacting、cache_clock、prompt_cache、pane_typed、survey、codex_model_migration、blocked_reason）",
-	"RetainBotState":   "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
+	"RetainBotState": "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
 }
 
 type statusInputs struct {
@@ -211,21 +210,52 @@ func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.
 		},
 		ClaudeTarget: func(host string) (string, bool) { return upstream.Watch.LatestTargetForHost("claude", host) },
 		BotStatus:    botStatusEmitter{c}.EmitBotStatus,
+		RunIfCurrent: c.hosts.auth.RunIfCurrent,
 	})
 }
 
-func (c *core) hostExec(ctx context.Context, host, script string) (ports.ExecResult, error) {
-	fence, ok := c.events.in.HostFence(ctx, host)
-	if !ok {
-		return ports.ExecResult{}, errors.New("主機不存在或連線中斷")
+func (c *core) hostExec(ctx context.Context, fence ports.HostFence, script string) (ports.ExecResult, error) {
+	if fence.HostID == events.LocalHost {
+		return c.rt.HostExec.Exec(ctx, fence, script, nil)
 	}
-	return c.rt.HostExec.Exec(ctx, fence, script, nil)
+	entry, ok := c.hosts.auth.Resolve(fence.HostID)
+	if !ok {
+		return ports.ExecResult{}, fmt.Errorf("找不到主機 %s", fence.HostID)
+	}
+	res, err := c.rt.HostExec.Exec(ctx, fence, hosts.RemotePathPrefix(entry.Cfg.RemotePath)+script, nil)
+	if err != nil {
+		return ports.ExecResult{}, err
+	}
+	if res.ExitCode != 0 {
+		why := strings.TrimSpace(res.Stderr)
+		if why == "" {
+			why = "no stderr"
+		}
+		return ports.ExecResult{}, fmt.Errorf("ssh %s failed (exit status: %d): %s", entry.Cfg.SSH, res.ExitCode, why)
+	}
+	return res, nil
+}
+
+func (c *core) hostConnected(ctx context.Context, host string) bool {
+	for _, h := range c.events.in.Hosts(ctx) {
+		if h.Name == host {
+			return h.Local || h.Connected
+		}
+	}
+	return false
 }
 
 func (c *core) installedVersion(ctx context.Context, host, kind string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, upstreamupdate.VersionTimeout)
 	defer cancel()
-	res, err := c.hostExec(ctx, host, upstreamupdate.InstalledVersionScript(kind))
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return "", fmt.Errorf("unknown host `%s`", host)
+	}
+	if !c.hostConnected(ctx, host) {
+		return "", fmt.Errorf("host `%s` 未連線，讀不到磁碟上的 `%s` 版本", host, kind)
+	}
+	res, err := c.hostExec(ctx, fence, upstreamupdate.InstalledVersionScript(kind))
 	if err != nil {
 		return "", err
 	}
@@ -240,20 +270,28 @@ func (c *core) emitUpstream(ctx context.Context, kind string, payload map[string
 
 type upstreamInstaller struct{ c *core }
 
-func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) error {
+func (u upstreamInstaller) shadow() bool { return u.c.rt.Mode != ports.ModeLive }
+
+func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) (string, error) {
+	if u.shadow() {
+		return "", u.c.deny.refuse("cli update")
+	}
 	return u.c.events.in.CLIUpdate(ctx, host, kind, target)
 }
 
 func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string, error) {
+	if u.shadow() {
+		return "", u.c.deny.refuse("agy install")
+	}
 	return u.c.events.in.AgyInstall(ctx, host)
 }
 
-func (u upstreamInstaller) GrokUpdate(ctx context.Context, host string) error {
-	return u.c.grokUpdate(ctx, host)
+func (u upstreamInstaller) GrokUpdate(ctx context.Context, fence ports.HostFence) error {
+	return u.c.grokUpdateAt(ctx, fence)
 }
 
-func (u upstreamInstaller) DetectVersion(ctx context.Context, host, kind string) (string, bool) {
-	return u.c.detectVersion(ctx, host, kind)
+func (u upstreamInstaller) DetectVersion(ctx context.Context, fence ports.HostFence, kind string) (string, bool) {
+	return u.c.detectVersionAt(ctx, fence, kind)
 }
 
 func (c *core) hostNames(ctx context.Context) []string {
@@ -287,6 +325,10 @@ func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
 		AutoKinds:    in.AutoUpdateKinds,
 		KindDisabled: in.KindDisabled,
 		KickDetected: in.ChangelogDetected,
+		Fence:        in.HostFence,
+		IsCurrent:    c.hostIsCurrent,
+		Lifetime:     c.lifetime(),
+		Shadow:       c.rt.Mode != ports.ModeLive,
 	})
 }
 
@@ -297,9 +339,12 @@ func (c *core) hostScript(ctx context.Context, host, script string) (string, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, claudesessionwatch.ExecTimeout)
 	defer cancel()
-	res, err := c.rt.HostExec.Exec(ctx, fence, script, nil)
+	res, err := c.hostExec(ctx, fence, script)
 	if err != nil {
 		return "", err
+	}
+	if host != events.LocalHost {
+		return res.Stdout, nil
 	}
 	return res.Stdout + res.Stderr, nil
 }
@@ -517,6 +562,7 @@ func wireEventBus(c *core) error {
 }
 
 func wireEvents(c *core) error {
+	c.bindLivesweep()
 	var token auth.Token
 	if d := deps.Current(); d != nil {
 		token = d.UIToken

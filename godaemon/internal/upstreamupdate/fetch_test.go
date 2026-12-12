@@ -111,7 +111,7 @@ func TestInstalledVersionScriptAndParsingMatchTheRustSource(t *testing.T) {
 	}
 	src := string(raw)
 	for _, want := range []string{
-		`"{}; printf 'AM_VER=%s\\n' \"$([ -n \"$p\" ] && \"$p\" --version 2>/dev/null </dev/null | head -1 | tr -d '\\r')\""`,
+		`"{}; printf 'AM_VER=%s\\n' \"$([ -n \"$p\" ] && {} \"$p\" --version 2>/dev/null </dev/null | head -1 | tr -d '\\r')\""`,
 		`pub const HTTP_RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1000)];`,
 		`anyhow!("抓 {what} 失敗：HTTP {}", resp.status())`,
 		`anyhow!("抓 {what} 失敗：{e}")`,
@@ -140,7 +140,7 @@ func TestInstalledVersionScriptAndParsingMatchTheRustSource(t *testing.T) {
 		t.Fatal("a fetch constant drifted from the Rust value")
 	}
 	script := InstalledVersionScript("codex")
-	if !strings.HasSuffix(script, `; printf 'AM_VER=%s\n' "$([ -n "$p" ] && "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`) || !strings.Contains(script, `command -v codex`) {
+	if !strings.HasSuffix(script, `; printf 'AM_VER=%s\n' "$([ -n "$p" ] && MUSE_NO_AUTO_UPDATE=1 "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`) || !strings.Contains(script, `command -v codex`) {
 		t.Fatalf("script = %s", script)
 	}
 	if v, err := ParseInstalledVersion("codex", "noise\nAM_VER=codex-cli 0.157.0\n"); err != nil || v != "0.157.0" {
