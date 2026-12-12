@@ -93,6 +93,9 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 	if !strings.Contains(out, "AM_INSTALLED") {
 		return p, errors.New("remote hook install did not confirm:\n" + strings.TrimSpace(out))
 	}
+	if bot.Kind == muse.Kind {
+		d.pruneRemoteMuseStart(ctx, h, p.Dir, bot.ID, runID)
+	}
 	logger.Info("remote hook installed", "host", h.Name, "bot", bot.Name, "dir", p.Dir)
 	return p, nil
 }
@@ -182,7 +185,7 @@ func (d Deps) prepareLocalMuseDir(ctx context.Context, dir string) error {
 	return d.createPrivateDir(ctx, dir)
 }
 
-func (d Deps) localMuseArgs(ctx context.Context, dir string, parts []string, runID string) ([]string, error) {
+func (d Deps) localMuseArgs(ctx context.Context, dir, botID string, parts []string, runID string) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		return nil, errors.New("the muse shim needs a POSIX shell")
 	}
@@ -209,6 +212,7 @@ func (d Deps) localMuseArgs(ctx context.Context, dir string, parts []string, run
 	if err := d.FS.WriteFileAtomic(ctx, path, []byte(hooks), 0o600); err != nil {
 		return nil, err
 	}
+	d.pruneLocalMuseStart(ctx, dir, botID, runID)
 	if _, err := d.InstallLocalShim(ctx, dir, []string{herdrshim.NameMuse}); err != nil {
 		return nil, err
 	}
@@ -425,7 +429,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
 		}
 	case muse.Kind:
-		return d.localMuseArgs(ctx, dir, parts(muse.Kind), runID)
+		return d.localMuseArgs(ctx, dir, bot.ID, parts(muse.Kind), runID)
 	}
 	return nil, nil
 }

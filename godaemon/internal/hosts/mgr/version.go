@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"reflect"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -33,7 +34,7 @@ func (m *Manager) RefreshVersion(ctx context.Context, name string, fence ports.H
 	if c := m.Client(name); c != nil {
 		_, _ = c.PingContext(ctx)
 	}
-	if ctx.Err() != nil {
+	if ctxcut.Err(ctx) != nil {
 		return false
 	}
 	current := func() bool {
