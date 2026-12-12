@@ -48,6 +48,30 @@ func TestAgyProbeAsksForTokenAndParserReadsIt(t *testing.T) {
 	}
 }
 
+func TestProbeIncludesMuseAndDisablesAutoUpdateForVersionChecks(t *testing.T) {
+	for _, want := range []string{
+		"for k in claude codex grok agy muse; do",
+		`MUSE_NO_AUTO_UPDATE=1 "$p" --version 2>/dev/null </dev/null`,
+	} {
+		if !strings.Contains(ProbeSh, want) {
+			t.Errorf("probe is missing %q", want)
+		}
+	}
+}
+
+func TestParseProbeIncludesMuseAmongTheFiveCLIKinds(t *testing.T) {
+	const path = "/fake/bin/muse"
+	const version = "Muse Code 1.4.28"
+	got := ParseProbe("AM_PATH muse " + path + "\nAM_VER muse " + version + "\nAM_LOGIN muse 1\n")
+	if len(got) != 5 {
+		t.Fatalf("got %d CLI kinds, want 5", len(got))
+	}
+	muse := got["muse"]
+	if !muse.Installed || !eqStr(muse.Path, strp(path)) || !eqStr(muse.Version, strp(version)) || !eqBool(muse.LoggedIn, boolp(true)) {
+		t.Fatalf("Muse probe = %+v", muse)
+	}
+}
+
 func TestParseUTCOffset(t *testing.T) {
 	cases := []struct {
 		in   string
