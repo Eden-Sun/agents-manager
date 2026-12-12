@@ -94,7 +94,7 @@ type previewTunnels struct {
 
 func (t previewTunnels) Open(ctx context.Context, host string, remote uint16) (uint16, uint64, error) {
 	if t.sealed {
-		return 0, 0, t.c.deny.refuse("preview SSH forward")
+		return 0, 0, t.c.outbound.guard("preview SSH forward")
 	}
 	ops := t.c.preview.sources.tunnels
 	if ops == nil {
@@ -315,7 +315,7 @@ func (p previewHostProbe) sealed() bool {
 	if p.c.rt.Mode == ports.ModeLive {
 		return false
 	}
-	_ = p.c.deny.refuse("預覽讀本機行程")
+	_ = p.c.outbound.guard("預覽讀本機行程")
 	return true
 }
 

@@ -29,13 +29,14 @@ type refTable struct {
 	act     []map[string]sql.NullString
 }
 
-func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tables []string, ignoreColSet, ignoreTblSet, tsSet map[string]bool) (*ulidRefs, error) {
+func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tables []string, ignoreColSet, ignoreTblSet, tsSet map[string]bool, actualIDs map[string]string) (*ulidRefs, error) {
+	fixed := httpIDs(actualIDs)
 	var work []refTable
 	for _, table := range tables {
 		if ignoreTblSet[strings.ToLower(table)] {
 			continue
 		}
-		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table)
+		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table, actualIDs, fixed)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +64,7 @@ func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, ta
 	return refs, nil
 }
 
-func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string) (refTable, bool, error) {
+func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string, actualIDs map[string]string, fixed map[string]bool) (refTable, bool, error) {
 	cols, err := tableColumns(ctx, expectedDB, table)
 	if err != nil {
 		return refTable{}, false, nil
@@ -84,7 +85,7 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 	}
 	t := refTable{name: table, cols: cols, pk: pks[0].Name, initIDs: map[string]bool{}}
 	if initDB != nil {
-		if rows, err := readTableRows(ctx, initDB, table, cols, false, false, nil); err == nil {
+		if rows, err := readTableRows(ctx, initDB, table, cols, false, false, nil, nil); err == nil {
 			for _, r := range rows {
 				t.initIDs[r[t.pk].String] = true
 			}
@@ -93,13 +94,14 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 	for _, side := range []struct {
 		conn *sql.DB
 		dst  *[]map[string]sql.NullString
-	}{{expectedDB, &t.exp}, {actualDB, &t.act}} {
-		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil)
+		ids  map[string]string
+	}{{expectedDB, &t.exp, nil}, {actualDB, &t.act, actualIDs}} {
+		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil, side.ids)
 		if err != nil {
 			return refTable{}, false, fmt.Errorf("read %s for ulid refs: %w", table, err)
 		}
 		for _, r := range rows {
-			if id := r[t.pk]; id.Valid && isULIDString(id.String) && !t.initIDs[id.String] {
+			if id := r[t.pk]; id.Valid && isULIDString(id.String) && !t.initIDs[id.String] && !fixed[id.String] {
 				*side.dst = append(*side.dst, r)
 			}
 		}
@@ -147,7 +149,17 @@ func pairRefTable(t refTable, refs, fresh, next *ulidRefs, ignoreColSet, tsSet m
 	}
 	usedAct := make([]bool, len(act))
 	var restExp []keyed
+	var open []keyed
 	for _, e := range exp {
+		j := slices.IndexFunc(act, func(a keyed) bool { return a.id == e.id })
+		if j < 0 {
+			open = append(open, e)
+			continue
+		}
+		usedAct[j] = true
+		assign(e.id, e.id)
+	}
+	for _, e := range open {
 		found := false
 		for j, a := range act {
 			if !usedAct[j] && a.sig == e.sig {
@@ -249,21 +261,26 @@ type DerivedTimestamp struct {
 }
 
 type slackRules struct {
+	initial map[string]bool
 	ms      int64
 	allow   map[string]bool
 	derived map[string]DerivedTimestamp
 }
 
 func (o DiffOptions) slackRules(allow map[string]bool) slackRules {
-	r := slackRules{ms: o.TimestampSlackMS, allow: allow, derived: map[string]DerivedTimestamp{}}
+	r := slackRules{initial: o.InitialTimestamps, ms: o.TimestampSlackMS, allow: allow, derived: map[string]DerivedTimestamp{}}
 	for _, d := range o.DerivedTimestamps {
 		r.derived[strings.ToLower(d.Path)] = d
 	}
 	return r
 }
 
+func (r slackRules) within(exp, act string) bool {
+	return !r.initial[exp] && !r.initial[act] && withinSlack(exp, act, r.ms)
+}
+
 func (r slackRules) leaf(path, exp, act string) bool {
-	return r.allow[strings.ToLower(path)] && withinSlack(exp, act, r.ms)
+	return r.allow[strings.ToLower(path)] && r.within(exp, act)
 }
 
 func (r slackRules) derivedLeaf(path, key string, exp, act map[string]any) bool {
@@ -289,7 +306,7 @@ func (r slackRules) derivedLeaf(path, key string, exp, act map[string]any) bool 
 	if !ok1 || !ok2 || eo != ao || !slices.Contains(d.Offsets, eo) {
 		return false
 	}
-	return withinSlack(exp[key].(string), act[key].(string), r.ms)
+	return r.within(exp[key].(string), act[key].(string))
 }
 
 func cellWithinSlack(exp, act string, path string, r slackRules) bool {
@@ -366,7 +383,7 @@ func prepareULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, 
 		return nil, err
 	}
 	return buildULIDRefs(ctx, initDB, expectedDB, actualDB, mergeSortedStrings(expTables, actTables),
-		buildIgnoreSet(normalizeList(opts.IgnoreDBColumns)), buildIgnoreSet(normalizeList(opts.IgnoreDBTables)), opts.tsWhitelist())
+		buildIgnoreSet(normalizeList(opts.IgnoreDBColumns)), buildIgnoreSet(normalizeList(opts.IgnoreDBTables)), opts.tsWhitelist(), opts.ActualIDs)
 }
 
 func (r *ulidRefs) substitute(v any, expected bool) any {

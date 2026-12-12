@@ -1036,12 +1036,15 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 		if d.APIBots == nil {
 			return nil, true, errAPIBotsMissing
 		}
-		reached, capUSD, spentUSD, err := d.APIBots.TotalCapReached(ctx, *toKind)
+		reached, capUSD, spentUSD, err := d.APIBots.TotalCapReached(CapWaitContext(ctx), *toKind)
 		if err != nil {
-			return nil, true, err
+			return nil, true, CapUnreadable(ctx, d.Store, id)
 		}
 		if reached {
 			return nil, true, d.exec(ctx, sqlFailPending, "api_total_cap_reached:cap="+capUSD+":spent="+spentUSD, id)
+		}
+		if err := CapReadable(ctx, d.Store, id); err != nil {
+			return nil, true, err
 		}
 		var run *db.Run
 		if err := d.read(func(q db.CoreConn) error {
