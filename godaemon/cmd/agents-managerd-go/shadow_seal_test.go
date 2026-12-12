@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -215,21 +216,14 @@ func TestShadowPreviewKeepsRowsWithoutProbingOrBinding(t *testing.T) {
 	if tunnels.opens.Load() != 0 || tunnels.closes.Load() != 0 || c.deny.CallsFor("preview SSH forward") != 0 {
 		t.Error("snapshot attempted a preview tunnel")
 	}
-	raw, err := listener.SyscallConn()
-	if err != nil {
+	if err := listener.SetDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	var acceptErr error
-	if err := raw.Control(func(fd uintptr) {
-		var conn int
-		conn, _, acceptErr = syscall.Accept(int(fd))
-		if acceptErr == nil {
-			_ = syscall.Close(conn)
-		}
-	}); err != nil {
-		t.Fatal(err)
+	conn, acceptErr := listener.Accept()
+	if conn != nil {
+		conn.Close()
 	}
-	if !errors.Is(acceptErr, syscall.EAGAIN) && !errors.Is(acceptErr, syscall.EWOULDBLOCK) {
+	if !errors.Is(acceptErr, os.ErrDeadlineExceeded) {
 		t.Fatalf("fake preview accepted a connection or failed unexpectedly: %v", acceptErr)
 	}
 }

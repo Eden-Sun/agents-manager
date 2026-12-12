@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 	"modernc.org/sqlite"
@@ -32,7 +31,7 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	if !filepath.IsAbs(dataDir) {
 		return nil, nil, nil, errors.New("live data directory must be absolute")
 	}
-	lock, err := os.OpenFile(filepath.Join(dataDir, "daemon.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	lock, err := AcquireDaemonLock(dataDir)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -46,16 +45,6 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 			lock.Close()
 		}
 	}()
-	info, err := lock.Stat()
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
-		return nil, nil, nil, errors.New("invalid daemon.lock")
-	}
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return nil, nil, nil, fmt.Errorf("daemon.lock: another daemon may be running: %w", err)
-	}
 	if err = lock.Truncate(0); err != nil {
 		return nil, nil, nil, err
 	}
@@ -105,4 +94,25 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 			lock.Close()
 		})
 	}, nil
+}
+
+func AcquireDaemonLock(dataDir string) (*os.File, error) {
+	lock, err := openDaemonLock(filepath.Join(dataDir, "daemon.lock"))
+	if err != nil {
+		return nil, err
+	}
+	info, err := lock.Stat()
+	if err == nil && (!info.Mode().IsRegular() || NlinkFile(lock, info) != 1) {
+		err = errors.New("invalid daemon.lock")
+	}
+	if err == nil {
+		if err = tryDaemonLock(lock); err != nil {
+			err = fmt.Errorf("daemon.lock: another daemon may be running: %w", err)
+		}
+	}
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
 }
