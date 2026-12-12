@@ -597,7 +597,7 @@ func (c *core) runLabel() string {
 }
 
 func (c *core) start(ctx context.Context) error {
-	if !c.opts.shadowRun && !c.opts.live {
+	if !c.opts.shadowRun && c.rt.Mode != ports.ModeLive {
 		return nil
 	}
 	c.state.Startup.SetReady(false)
