@@ -114,6 +114,22 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race -count=1 ./...`（在 `godaemon/`）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`，缺工具只印 `go: 略過（缺 X）` 並繼續，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
 
+### 本機名額（Go，使用者 2026-12-12）
+
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。兩支腳本不進 git，改完要 `install -m 755` 到兩處。
+
+| 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
+|---|---|---|---|
+| 整套測試（`./...` 或 40 個以上套件） | 3 | 1 | 10 GB |
+| 其他測試 | 6 | 3 | 5 GB |
+| build／vet | 4 | 2 | 5 GB |
+
+- 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 14（白天 10）時不在本機開新的。整套 `-race` 預設送遠端。
+- 沙箱是 bwrap＋systemd scope：獨立的 PID 與網路、空的家目錄與 `/run`、原始碼唯讀、CPU 權重 20。所以碰不到正式 daemon、herdr 與憑證，也不能連外。要寫回原始碼（更新 golden 檔、`go generate`）時不適用。
+- 快取是 `~/.cache/agents-manager/go-local/gocache`，各工作樹共用同一個沙箱路徑；每小時最多一次清掉一天沒用到的檔。
+- 只想用遠端：`AGM_GO_WHERE=remote go test …`。`go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
+- 實測（16 核、62 GB）：一份整套測試 358 秒、2.0 GB；三份同時 385 秒、各約 2.0 GB。
+
 ### Go 檢查走遠端建置機（#2507）
 
 本機負載高時 `go test -race ./...` 會拖到逾時，`scripts/check.sh` 的 go 段可以改在遠端建置機跑。設定放 repo 外，不進 git：環境變數 `AGM_GO_REMOTE`（`user@host`）與 `AGM_GO_REMOTE_SSH_OPTS`（額外 ssh 參數，例如 ControlPath），或寫成 `~/.config/agents-manager/go-remote.env`（shell 語法，`scripts/go-remote.sh` 每次執行自動 source；路徑可用 `AGM_GO_REMOTE_ENV` 改，不存在就當沒設定）。遠端要有同版 Go（`~/.local/go/bin`）與 gcc。

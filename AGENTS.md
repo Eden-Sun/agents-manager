@@ -37,7 +37,7 @@
 - **新增／修改資料表、欄位、索引、trigger（含各子模組的 `migrate`）＝升 `SCHEMA_VERSION`**：在 `godaemon/internal/schemaguard/history.go` 最後加一版（指紋照 `schemaguard` 測試失敗訊息給的值，並重新產生 `pinned_gen.go`）。升版後 `rust-legacy` 的執行檔開不了這個 DB，等於不能再退回 Rust，動手前先問使用者，不准改既有那幾行。沒升版＝pin 測試紅，而且舊 binary 會照開一個它不懂的 schema。已合流的別人的 schema 變更沒升版時，以主幹現況重算、併進同一版，不要只顧自己那一行。
 
 ## Go 開發建置
-- 建置與測試一律走遠端建置機：`scripts/go-remote.sh go vet ./...`、`scripts/go-remote.sh go test ./internal/<套件>/...`（在 `godaemon/` 下跑，送的是目前工作樹）。不在正式機上建整棵樹。
+- 建置與測試在 `godaemon/` 下直接用 `go build`／`go vet`／`go test`（使用者 2026-12-12）：PATH 上的 `go` 包裝會自動挑本機沙箱或遠端建置機，名額與隔離見 [BUILD-CACHE](docs/BUILD-CACHE.md)「本機名額」。**禁止**設 `AGM_GO_LOCAL=1` 或直接叫 `go.real`：那會繞過沙箱與名額，測試會碰到正式 daemon。整套 `-race` 一律在遠端，`scripts/go-remote.sh` 照舊可用。
 - 這台機器上不跑會停、起、換 daemon 的腳本或它們的測試（`daemon-swap`、`daemon-engine`、`daemon-start`、`go-front`），只在隔離的遠端機跑。
 - 自動更新（`com.agm.daemon-update.timer`）在流程改成建 Go 之前保持停用。
 
