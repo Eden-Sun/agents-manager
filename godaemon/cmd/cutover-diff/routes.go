@@ -305,7 +305,6 @@ func lineage(r route, p *pool) []request {
 	for _, name := range []string{"line", "state"} {
 		for _, q := range textEdges(name) {
 			b.edges(id, "", q)
-			b.out[len(b.out)-1].forwarded = strings.ContainsAny(q, "%;&")
 		}
 	}
 	b.badIDs(first)
