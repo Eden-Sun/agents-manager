@@ -38,6 +38,7 @@ func wireAPI(c *core) error {
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
 		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger,
+		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
 	}
 	return apicore.Configure(c.api.runtime)
 }
