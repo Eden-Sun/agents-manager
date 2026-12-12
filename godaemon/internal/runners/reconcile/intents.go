@@ -41,6 +41,7 @@ type Intent struct {
 	SubjectID   string
 	Host        string
 	PayloadJSON string
+	Step        *string
 	Status      string
 	OwnerBoot   *string
 	Attempts    int64

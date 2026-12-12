@@ -152,7 +152,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     migration 框架。
   - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote；另有當下做完、只留紀錄的 retire_child），
     daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
-    認領用 CAS（`owner_boot`），補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
+    認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
     拒絕（沒動任何東西）標 `abandoned`、失敗標 `failed`（不推 AGM，呼叫端已拿到錯誤）。**開機／主機重連對帳成功之後、autostart 判斷之前**
     （`restart_intents::recover_host`）讀還開著的 restart intent 檢查世界：有新 run（含 intent 記的那顆之後又起過、現在已停的 run，例如使用者起了又停）＝`done`、不再拉起；舊 run 還 running／starting＝`abandoned`（`stopping` 從沒記過）；
@@ -175,6 +175,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     開機（`promote_intents::recover_host`）檢查：child 還在跑＝停 child 從沒發生→收回複製、`abandoned`（可原樣重送）；child 已停／已收掉→**往前補完、不回滾**
     （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；補不成 5 次 `failed`＋AGM inbox。handler 活著時的失敗仍照原樣回滾並收成 `abandoned`。
     「沒起過」＝這顆除了種下的那列之外沒有別的 run；種下的那列以 `started_at = ended_at` 認，所以兩欄**必須綁同一個時間戳**（`promote_intents::seed_session_run`，handler 與補完共用）——各取一次 `now()` 跨毫秒時會被當成「起過了」而跳過 resume、直接記 `done`（#401）。
+    Go 在發布複本前先建立 `step=staging` 的 promote intent，從獨占暫存 fd 記錄裝置及 inode，再以不覆寫改名發布。發布完成記 `ready`，最終同步先記新舊身分，替換後確認新身分。開機遇到 `staging` 或 `preserve` 只收回複本。手動與開機收回先記錄 `preserve`。若需撤回新 bot，每次在 child 鎖內嘗試取得原 `new_id` 的鎖，拿不到就重試。重新檢查並停妥該 bot 後才按 ID 移除設定、補齊 DB 軟刪，同名不同 ID 不受影響。接著將本次建立的主檔與整棵附屬目錄改名為同目錄的 `<原名>.preserved-<ULID>`，不碰來源、不比較內容、不改權限，AGM inbox 按保留位置去重通知。身分不明或改名失敗留在原處，`preserve` 待辦不因次數或期限結案。保留與通知完成才標記 `abandoned`。逐層辨認非空原名加完整 `.preserved-<26 碼 ULID>` 後綴（首碼 0–7），保留路徑及其子目錄排除於 session 掃描、resume 與用量讀取，無自動清理。
+    Go 補完額外在目標 bot 鎖內處理 `starting`：沒有 pane 時結束該 run 並按未啟動流程重試。目標鎖被占用，或 `starting` 已有 pane 時，沿用原退避等待，不扣補完次數；同一 intent 連續等待 10 分鐘算一次失敗並重新起算，次數用完通知 AGM。等待時間在 daemon 重啟後重新起算。每次領取 promote 補完待辦時，期限至少延至領取後一小時。本次啟動已領取且期限未到的 promote 不受七天清掃中斷。對帳標記過期前再核對期限、持有人與步驟，避免舊快照提前結案。同步複本後釋放目標鎖才呼叫啟動。Rust 仍將 `starting` run 視為已啟動。
     **只是紀錄：`retire_child`**（#554，v22）：child 退役（§6.5a 的 `child_retire`）當下就做完、沒有補做這回事，直接寫一列 `done`（`intents::record_done`），
     跟 `deleted_at` 同一個交易——寫不進去就不退役。存在只為了事後（例如換版腳本）查得到是誰、為什麼收掉的；payload 與 `cause` 的判準見 §6.5a。一樣 24 小時後由清掃收掉。
     **機制 B：啟動版本（#353）**：`needs_restart` 從資料算——`launch_rev::of(bot)`（啟動相關設定正規化後的雜湊）在 run 啟動時記進 `runs.launch_rev`，
@@ -5551,6 +5553,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - 不算故障：使用者停掉的 bot（最後一個 run 是 `stopped`）、等使用者回答的 blocked、短暫排隊、AGM 自己的 idle/busy。
   一鍵重啟停掉了 bot 卻沒能開回來（start 在前置檢查就失敗、沒建新 run）時，剛停掉的 run 改記 `exited`，不算使用者停的。量不到回 `unknown`，不併進 `healthy`。全部走 30 秒 cheap probe。
   探針的查詢出錯（例如 schema 漂移）時，它那一類 incident 不開也不解，`system_health` 回 `unknown` 並列 `blind_probes`（上一輪沒跑起來的探針；真的有 degraded／critical 時照舊取較嚴重者）。
+  成功讀取 incident 且沒有查詢失敗的探針時，`blind_probes` 回 `[]`。
 - controller、health／incident 與遠端 spool scanner 是受監督的背景迴圈：task panic 後以有界退避重啟；daemon 收到關閉訊號時取消這些迴圈並停止接受新的 HTTP，連線收完後等待迴圈退出，再關 SSH masters。idle sweep、遠端 spool 重試與 follow-up drain 也受 task tracker 管理；迴圈有 30 秒離開取消點，超過就記錄並 abort。
 - supervisor 與 responder watchdog 的重試時間仍寫入 DB，並在本行程配單調 deadline；時鐘往回調不會延長已排定的重試，daemon 重啟則按持久化 UTC 時間恢復。
 - 更新巡檢交接摘要時，`summary`、`summary_version`、handoff note 與舊 note 清理同在一筆交易；note 寫入失敗就連摘要版本一起回滾。
@@ -5627,6 +5630,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
     **`working` 也不算**（issue #1677，2026-10-13 使用者按了「現在換版」仍被 console-pm 長回合＋一則排隊訊息擋了 70 分鐘）：flush 在 working 時一個字都不會打（`flush_queued_locked` 的閘門讀同一欄 `runs.agent_status`），排隊那一筆在 DB 裡、跨 daemon 重啟保得住（`reconcile::rearm_progress` 重掛所有 queued）；換版期間回合結束的訊號由 hook spool 與 herdr 狀態邊在新 daemon 補上，照原順序送出、不重複（測試 `a_prompt_queued_behind_a_working_turn_is_sent_once_after_a_restart_that_took_the_window`）。算進臨界區的話，只要有一顆 bot 跑長回合又排著一則訊息，部署就整個小時拿不到窗口，連「現在換版」也沒用。一轉成 `idle`／`unknown` 就回到臨界區（flush 隨時會領）；**flush 認領之後、打字之前還要再看一次維護窗口**：讀完 run（idle）到認領之間 bot 轉 working、窗口恰好此時拿走的那一瞬，acquire 不擋（working），所以靠認領後的複查收尾——窗口握著（或讀不到）就把那一筆放回佇列、一個字都不打（測試 `a_window_taken_between_the_flush_check_and_the_claim_stops_the_typing`）；這條放回**不花送達重試**（issue #1683：窗口不是送不進去，不該把 `flush_retries` 加一、也不能在上限時把還沒送出的訊息判 failed）：走 `turn_controller::return_to_queue_unspent`（`in_flight → queued`、拔 run、`flush_retries` 不動、`next_flush_at` 設成租約到期；讀不到就 10 秒），並掛 timer；寫不進去同樣記成欠著、補寫時也不花重試（測試 `a_window_seen_after_the_claim_spends_no_delivery_retry`、`a_window_release_that_cannot_be_written_is_owed_and_still_spends_no_retry`）；認領先 commit 的話（`in_flight`＋`pending`）acquire 的條件式 UPDATE 被擋，兩邊加起來才是「acquire 回 Ok 之後不會有任何一個字進 pane」。
     臨界區還剩的：`status='in_flight'` 且 `delivery='pending'`——daemon 正在往 pane 打字／送出）、**別人**還握著的租約、讀不到狀態的 bot（`unreadable`）。
   - **自己的租約不擋自己**（AGM 2026-09-16，58d3587 的規格漏洞）：跟這次 acquire **同一個 owner** 握著的租約不算擋。標準換版是同一人先拿 rebuild、build 完再拿 restart；把自己手上的 rebuild 也算成「別人握著窗口」，restart 就會被卡到 rebuild 自己到期為止（09:26Z 實測：k8bw2f 握 rebuild fence 21，restart 的 safety 列出來的就是它自己）。別人的照擋，「窗口一次只給一個人」的語意不變。唯讀 safety 帶 `owner` 時套同一條規則，不帶就維持舊行為（每一把都算擋）；`held_leases` 每一筆都帶 `owner` 與 `own`。全靜止模式本來就不看租約，不受影響。
+    `held_leases` 為空時回 `[]`。
   - **不再擋**：bot 只是在 `working`／思考（已送達的 `in_flight`）。`blocked` 照舊只回報不擋。`delivery='unknown'` 是停在那裡等人處理的狀態，不算臨界區。
   - **放寬只會放寬**（review 2 總管 4）：`safe = 全靜止 || 縮小封鎖面的條件`。全靜止成立的窗口，等滿門檻之後也一定成立——
     以前是二選一，等超過 30 分鐘反而多擋全靜止不看的兩樣（放回佇列、正在閒置的 queued；別人握著的租約，其互斥由 acquire 本身把關）。
@@ -5656,6 +5660,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   且「拿到窗口→§3a 複查 abort 退回交還」的循環同一 sha 最多每 30 分鐘推一則；`wait.auto_escalated` 表示等待門檻已自動放寬。除首次超過 3 分鐘設 `wake:true` 叫醒巡檢外，其餘轉換皆為 `wake:false` 僅做紀錄。
   首次 inbox 通知寫入失敗時保留原 `event_key`（`deploy_waiting:<id>:<rev>`）、內容與 `wake`，每拍冪等補送，成功才清除待送狀態（issue #1485）；不因 `notified_at` 已設定而漏送，也不重複發首次 WS。後續通知（使用者操作、拿到窗口、換版完成、放棄）的 inbox 寫入失敗時，同樣排進 `pending_events`（照 rev 順序、`event_key` 與內容排隊當下凍結），每拍依序冪等重送、送達才清；前一則送不進就不越過它送後面的。有待送的等待記錄不因結束過期而清掉；換掉一次部署時，它還沒送出的通知搬到新的那次（issue #1507）。
   狀態存 `<data_dir>/deploy-wait.json`，跨過換版那次重啟；新增的 `pending_first`、`pending_events` 欄位缺省為空，相容舊檔，待送通知可在重啟後補送。以暫存檔＋fsync＋rename 寫入（不會留半份）；開機讀到壞檔會改名成 `deploy-wait.json.corrupt-<時間>` 並記 error、讀不了的檔原樣不動，都不會被當成「沒有等待」靜默覆寫（issue #869）。`GET /api/state` 的 `deploy_wait` 供重整對帳。
+  等待狀態落盤時，空的 `blockers` 寫為 `[]`。 讀取舊檔時，`blockers: null` 也視為空清單。
   使用者調度（只收 UI token）：「現在換版」＝這次部署的自動核准當成已等滿門檻（working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋），只認同一個 owner、
   `decided_by=service(daemon-swap)` 的核准，AGM 親手核的與下一次部署都不受影響，並順手叫排程器跑一輪；「先等」＝收起通知，到門檻照樣自動放寬。
   放寬持續到**這次部署結束**（換好或放棄），拿到窗口在換（`Swapping`）時仍算數；daemon-swap 拿到窗口後換 binary 前的複查（§3a）帶 restart-window 回應裡的

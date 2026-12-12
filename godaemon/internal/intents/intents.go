@@ -262,6 +262,12 @@ func (s *Store) Claim(ctx context.Context, id, boot string) (bool, error) {
 	return n == 1, err
 }
 
+func (s *Store) ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error) {
+	const promoteRecoveryTTLSeconds = 60 * 60
+	n, err := s.exec(ctx, sqlClaimPromoteRecovery, boot, db.Now(), id, db.IsoIn(promoteRecoveryTTLSeconds))
+	return n == 1, err
+}
+
 func (s *Store) InsertClaimed(ctx context.Context, kind, subject, host string, payload any, ttlSecs int64, boot string) (string, bool, error) {
 	if err := s.ready(); err != nil {
 		return "", false, err
@@ -315,6 +321,10 @@ func (s *Store) Fail(ctx context.Context, id, why string) (bool, error) {
 }
 
 func (s *Store) FailAndNotify(ctx context.Context, id, why string) (bool, error) {
+	return s.failAndNotify(ctx, id, why, nil)
+}
+
+func (s *Store) failAndNotify(ctx context.Context, id, why string, expired *Intent) (bool, error) {
 	if err := s.ready(); err != nil {
 		return false, err
 	}
@@ -328,7 +338,13 @@ func (s *Store) FailAndNotify(ctx context.Context, id, why string) (bool, error)
 	var n int64
 	err = s.Core.Write(ctx, func(q db.CoreConn) error {
 		var err error
-		n, err = affected(q.ExecContext(ctx, sqlFail, why, db.Now(), id))
+		stmt := sqlFail
+		args := []any{why, db.Now(), id}
+		if expired != nil && expired.Kind == "promote" {
+			stmt += " AND expires_at=? AND owner_boot IS ? AND step IS ?"
+			args = append(args, expired.ExpiresAt, expired.OwnerBoot, expired.Step)
+		}
+		n, err = affected(q.ExecContext(ctx, stmt, args...))
 		if err != nil || n != 1 {
 			return err
 		}
@@ -352,6 +368,28 @@ func (s *Store) RecordFailure(ctx context.Context, id, why string) (bool, error)
 	}
 	_, err := s.exec(ctx, sqlRequeue, why, db.Now(), id)
 	return false, err
+}
+
+func (s *Store) RecordPromoteRecoveryFailure(ctx context.Context, id, boot, why string) (bool, error) {
+	if err := s.ready(); err != nil {
+		return false, err
+	}
+	var gaveUp bool
+	err := s.Core.Write(ctx, func(q db.CoreConn) error {
+		i, err := queryOne(ctx, q, sqlRecordPromoteRecoveryFailure, why, db.Now(), MaxAttempts, id, boot)
+		if err != nil || i == nil {
+			return err
+		}
+		gaveUp = i.Status == "failed"
+		if !gaveUp {
+			return nil
+		}
+		if s.Inbox == nil {
+			return ErrInboxMissing
+		}
+		return s.Inbox.PushFailed(ctx, q, *i, why)
+	})
+	return err == nil && gaveUp, err
 }
 
 func (s *Store) RecordFailureOnOwned(ctx context.Context, id, boot, why string) (bool, error) {
@@ -396,12 +434,16 @@ func (s *Store) ExpireOverdue(ctx context.Context, now, boot string, knownHosts 
 	var out []Intent
 	for _, i := range open {
 		overdue := cmpTS(i.ExpiresAt, now) <= 0
+		owned := i.OwnerBoot != nil && *i.OwnerBoot == boot
+		if i.Kind == "promote" && ((i.Step != nil && *i.Step == "preserve") || (owned && !overdue)) {
+			continue
+		}
 		why := ""
 		switch {
 		case cmpTS(i.CreatedAt, hardCutoff) <= 0:
 			why = fmt.Sprintf("still not completed %d days after it was committed; giving up", HardTTLSecs/86_400)
 		case !overdue:
-		case i.OwnerBoot != nil && *i.OwnerBoot == boot:
+		case owned:
 			why = "expired before it could be completed"
 		case len(knownHosts) > 0 && !contains(knownHosts, i.Host):
 			why = fmt.Sprintf("host `%s` is no longer configured; nobody will ever complete this", i.Host)
@@ -409,7 +451,7 @@ func (s *Store) ExpireOverdue(ctx context.Context, now, boot string, knownHosts 
 		if why == "" {
 			continue
 		}
-		failed, err := s.FailAndNotify(ctx, i.ID, why)
+		failed, err := s.failAndNotify(ctx, i.ID, why, &i)
 		if err != nil {
 			return out, err
 		}
@@ -441,4 +483,37 @@ func (s *Store) SweepFinished(ctx context.Context) (int64, error) {
 	}
 	b, err := s.exec(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep))
 	return a + b, err
+}
+
+func (s *Store) BeginPromote(ctx context.Context, subject, host, boot string, payload any, ttl int64) (string, error) {
+	body, err := encode(payload)
+	if err != nil {
+		return "", err
+	}
+	id, now := db.NewULID(), db.Now()
+	n, err := s.exec(ctx, `INSERT INTO intents (id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,created_at,updated_at,expires_at)
+ SELECT ?,'promote',?,?,?,'staging','running',?,1,?,?,?
+ WHERE NOT EXISTS (SELECT 1 FROM intents WHERE kind='promote' AND subject_id=? AND status IN ('pending','running'))`, id, subject, host, body, boot, now, now, db.IsoIn(ttl), subject)
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", errors.New("previous promote still pending")
+	}
+	return id, nil
+}
+
+func (s *Store) SavePromote(ctx context.Context, id, boot, step string, payload any) error {
+	body, err := encode(payload)
+	if err != nil {
+		return err
+	}
+	n, err := s.exec(ctx, `UPDATE intents SET step=?,payload_json=?,updated_at=? WHERE id=? AND kind='promote' AND status='running' AND owner_boot=? AND (step IS NULL OR step!='preserve' OR ?='preserve')`, step, body, db.Now(), id, boot, step)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("promote no longer owned")
+	}
+	return nil
 }

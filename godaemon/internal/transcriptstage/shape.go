@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 type Outcome int
@@ -30,6 +32,6 @@ func climbs(path string) bool {
 }
 
 func HasClaudeShape(path string) bool {
-	return strings.HasPrefix(path, "/") && !strings.ContainsFunc(path, unicode.IsControl) && !climbs(path) && jsonl(path) &&
+	return !transcriptread.Preserved(path) && strings.HasPrefix(path, "/") && !strings.ContainsFunc(path, unicode.IsControl) && !climbs(path) && jsonl(path) &&
 		filepath.Base(filepath.Dir(filepath.Dir(path))) == "projects"
 }

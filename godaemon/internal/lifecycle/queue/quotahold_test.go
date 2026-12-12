@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -136,6 +137,48 @@ func TestAHoldFromThePreviousBootHoldsUntilTheBackfillThenMemoryTakesOver(t *tes
 	e.expect("q", "in_flight/ok/r")
 	if e.turn("q").QuotaHold != nil {
 		t.Fatal("hold not cleared")
+	}
+}
+
+func TestDaemonBootRestoresOnlyEarlierQuotaHolds(t *testing.T) {
+	boot := appstate.Daemon().BootID()
+	for _, c := range []struct {
+		name    string
+		owner   string
+		restore bool
+	}{
+		{"previous", appstate.New("").BootID(), true},
+		{"legacy", "daemon", true},
+		{"current", boot, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.f.identity = ptr("cc-a")
+			e.restart(c.owner)
+			until := later(e, 2*time.Hour)
+			if err := e.s.StampQueued(t.Context(), "b", e.f.identity, *limit(until, "five_hour")); err != nil {
+				t.Fatal(err)
+			}
+			stamped := e.turn("q").QuotaHold
+			if stamped == nil {
+				t.Fatal("quota hold was not persisted")
+			}
+			e.restart(boot)
+			e.stopTasks()
+			if got := blockingHit(e); (got != nil) != c.restore || got != nil && (got.Until == nil || *got.Until != *until) {
+				t.Fatalf("quota hold at startup = %v, want prior hold = %v", got, c.restore)
+			}
+			e.exec("UPDATE turns SET quota_hold=? WHERE id='q'", *stamped)
+			e.s.BackfillOnce(t.Context(), "local")
+			e.s.BackfillOnce(t.Context(), "local")
+			want := 0
+			if c.restore {
+				want = 1
+			}
+			if got := len(e.f.restored); got != want {
+				t.Fatalf("quota hold restored %d times, want %d", got, want)
+			}
+		})
 	}
 }
 

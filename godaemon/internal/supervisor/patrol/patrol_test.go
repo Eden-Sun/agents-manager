@@ -13,8 +13,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
@@ -638,5 +640,35 @@ func TestAssignAcceptsATextExactlyAtTheLimitCountingCharactersNotBytes(t *testin
 	}
 	if n := h.rec.count("Dispatch"); n != 1 {
 		t.Fatalf("Dispatch called %d times, want 1", n)
+	}
+}
+
+func TestSanitizedStateKeepsInboxIntegersFromDB(t *testing.T) {
+	ctx := t.Context()
+	h := newHarness(t, false)
+	const want = `{"counts":[24644474,9007199254740993]}`
+	payload := map[string]any{"counts": []any{int64(24644474), int64(9007199254740993)}}
+	id, inserted, err := supervisorinbox.PushInbox(ctx, h.s, "fixture", "health_changed", nil, nil, nil, payload)
+	if err != nil || !inserted {
+		t.Fatalf("seed inbox: inserted=%v err=%v", inserted, err)
+	}
+	if raw := scalarString(t, h.s, "SELECT payload_json FROM supervisor_inbox WHERE id=?", id); raw != want {
+		t.Fatalf("stored payload = %s, want %s", raw, want)
+	}
+	state, err := h.svc.SanitizedState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, ok := state["pending_inbox"].([]any)
+	if !ok || len(pending) != 1 {
+		t.Fatalf("pending inbox = %#v", state["pending_inbox"])
+	}
+	event, ok := pending[0].(map[string]any)
+	if !ok || event["id"] != id {
+		t.Fatalf("pending event = %#v, want id %s", pending[0], id)
+	}
+	raw, err := serdejson.MarshalSorted(event["payload"])
+	if err != nil || string(raw) != want {
+		t.Fatalf("projected payload = %s (%v), want %s", raw, err, want)
 	}
 }

@@ -3,6 +3,11 @@ package appstate
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -232,5 +237,33 @@ func TestStateBootIDAndDefaults(t *testing.T) {
 	s := New("x")
 	if s.PortMode() != ports.ModeLive || !s.Startup.IsReady() {
 		t.Fatal("State defaults wrong")
+	}
+}
+
+func TestDaemonBootIDIsStableAndUniqueAcrossProcesses(t *testing.T) {
+	boot := Daemon().BootID()
+	if again := Daemon().BootID(); again != boot {
+		t.Fatalf("boot ID changed within a process: %q != %q", again, boot)
+	}
+	const childArg = "print-daemon-boot-id"
+	if os.Args[len(os.Args)-1] == childArg {
+		fmt.Println(boot)
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), exe, "-test.run=^TestDaemonBootIDIsStableAndUniqueAcrossProcesses$", "--", childArg).CombinedOutput()
+	if err != nil {
+		t.Fatalf("second process failed: %v: %s", err, out)
+	}
+	other, _, _ := strings.Cut(string(out), "\n")
+	if other == boot {
+		t.Fatalf("two processes shared the boot ID %q", boot)
+	}
+	ulid := regexp.MustCompile(`^[0-7][0-9A-HJKMNP-TV-Z]{25}$`)
+	if !ulid.MatchString(boot) || !ulid.MatchString(other) {
+		t.Fatalf("expected two ULIDs, got %q and %q", boot, other)
 	}
 }
