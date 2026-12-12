@@ -44,6 +44,10 @@ func authFilePath(configHome string) string {
 	return configHome + "/muse/auth.json"
 }
 
+func APIAuthFilePath(home string) string {
+	return authFilePath(APIConfigHome(home))
+}
+
 func PrepareAPIKey(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, home string, key []byte) error {
 	configHome := APIConfigHome(home)
 	script := "[ -f " + hosts.SHQuote(authFilePath(configHome)) + " ] && exit 0\n" +

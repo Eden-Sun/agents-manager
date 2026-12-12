@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -193,7 +194,11 @@ func botArgs(bot db.Bot) []string {
 }
 
 func (c ChildOps) ChildArgs(ctx context.Context, bot db.Bot, host string) ([]string, error) {
-	args := setup.PermissionArgs(bot.Kind, bot.AutoApprove != 0)
+	model := ""
+	if bot.Model != nil {
+		model = *bot.Model
+	}
+	args := setup.PermissionArgs(bot.Kind, bot.AutoApprove != 0, muse.IsAPIModel(model))
 	extras := launcherExtras{r: c.Run, src: c.Launcher}
 	overlay, err := extras.OverlayFor(ctx, bot)
 	if err != nil {
