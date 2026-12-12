@@ -169,10 +169,10 @@ Only while Go still owns the instance. `daemon-swap.sh` refuses a downgrade by d
 
 1. The `--prev` file must match `--old-hash`, and its `--version` must show the commit of `--old-checkout`.
 2. The old build's schema (`pinned_gen.go` in `--old-checkout`) must be at least the database's `user_version` (read-only). A newer database is refused.
-3. `agm lease safety` must report safe. A running swap or deploy holding the restart lease is refused.
+3. Lease gate. If the daemon answers its health check, `agm lease safety` must report safe (no bot working or delivering), and no other swap or deploy may hold the restart lease. If the daemon does not answer, this gate is skipped and the command says so. A swap or deploy lock file (`daemon-update.lock` with a live owner, or a `daemon-swap.lease-token.*` file) is refused in every case. `--force` only skips the bots-busy part of the gate. It never skips the lock files, a held lease, unreadable state, hash, version, schema or pid checks.
 4. The old binary is copied to `…agents-managerd-go.restore.<pid>` and its hash is checked.
 
-Only then does it stop the daemon. The current build is renamed to `…agents-managerd-go.undone-*` and the copy is renamed into place. If either rename or the selector write fails, the current build is put back and restarted. If the old build fails its health check, it is left running and the command that goes forward again is printed.
+Only then does it stop the daemon. The current build is renamed to `…agents-managerd-go.undone-*` and the copy is renamed into place. If either rename or the selector write fails, the current build is put back and restarted; if that restart also fails, the message gives the binary path and the start command. If the old build fails its health check, it is left running and the command that goes forward again is printed.
 
 Use a clean checkout of the old commit for `<checkout-at-running-old>` (for example `git worktree add --detach <dir> "$OLD"`). Scripts come from the installed bin of the branch that contains `rollback-go`.
 

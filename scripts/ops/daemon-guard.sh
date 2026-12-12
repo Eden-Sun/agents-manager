@@ -9,8 +9,8 @@ dg_real() {
     realpath -m -- "$1" 2>/dev/null || printf '%s\n' "$1"
 }
 
-dg_lock_holders() {
-    local lock="$1" st dev maj min key
+dg_lock_key() {
+    local lock="$1" st dev maj min
     [ -f "$lock" ] && [ ! -L "$lock" ] || return 1
     st=$(stat -Lc '%D %i' -- "$lock" 2>/dev/null) || return 1
     set -- $st
@@ -18,14 +18,39 @@ dg_lock_holders() {
     dev=$((16#$1))
     maj=$(( (dev >> 8) & 0xfff ))
     min=$(( (dev & 0xff) | ((dev >> 12) & 0xfff00) ))
-    key=$(printf '%02x:%02x:%s' "$maj" "$min" "$2")
-    if [ -r /proc/locks ]; then
-        awk -v key="$key" '$2 == "FLOCK" && $6 == key { print $5 }' /proc/locks
+    printf '%02x:%02x:%s\n' "$maj" "$min" "$2"
+}
+
+dg_proc_locks_holders() {
+    awk -v key="$1" '$2 == "FLOCK" && $6 == key { print $5 }' /proc/locks
+}
+
+dg_fdinfo_holds() {
+    awk -v pid="$1" -v key="$2" '$1 == "lock:" && $3 == "FLOCK" && $5 == "WRITE" && $6 == pid && $7 == key { found = 1 } END { exit !found }' /proc/"$1"/fdinfo/* 2>/dev/null
+}
+
+dg_lock_holders() {
+    local lock="$1" pid="${2:-}" key h n=0
+    if [ ! -r /proc/locks ]; then
+        dg_probe_locked "$lock" || return 0
+        lsof -t -- "$lock" 2>/dev/null || true
         return 0
     fi
-    dg_probe_locked "$lock" || return 0
-    lsof -t -- "$lock" 2>/dev/null || true
-    return 0
+    key=$(dg_lock_key "$lock") || return 1
+    if [ -n "$pid" ] && dg_fdinfo_holds "$pid" "$key"; then
+        printf '%s\n' "$pid"
+        return 0
+    fi
+    while :; do
+        h=$(dg_proc_locks_holders "$key")
+        if [ -n "$h" ]; then
+            printf '%s\n' "$h"
+            return 0
+        fi
+        n=$((n + 1))
+        [ "$n" -ge "${DG_LOCK_READS:-5}" ] && return 0
+        sleep "${DG_LOCK_GAP:-0.2}"
+    done
 }
 
 dg_probe_locked() {
@@ -68,7 +93,7 @@ dg_verify() {
         dg_fail "$pid" "埠 ${port} 不是正式埠 7788，必須明確指定資料目錄（AM_DATA 或 --data-dir）"
         return 1
     fi
-    holders=$(dg_lock_holders "${data}/daemon.lock") || {
+    holders=$(dg_lock_holders "${data}/daemon.lock" "$pid") || {
         dg_fail "$pid" "讀不到 ${data}/daemon.lock 的持有者（需要 Linux 的 /proc/locks）"
         return 1
     }

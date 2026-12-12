@@ -7,7 +7,7 @@ if [ "${AGM_E2E_ISOLATED:-}" != 1 ]; then
     echo "e2e: 只准在 3060 的隔離環境跑（要求 AGM_E2E_ISOLATED=1）" >&2
     exit 3
 fi
-E2E_SEL="${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy}"
+E2E_SEL="${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}"
 E2E_NEED="AGM_E2E_GO_BIN AGM_E2E_CHECKOUT AGM_E2E_HERDR"
 case " ${E2E_SEL} " in *" swap_manual "* | *" health_fail "* | *" engine_mv "* | *" engine_stuck "* | *" engine_slowstop "* | *" boot "*) E2E_NEED="${E2E_NEED} AGM_E2E_RUST_BIN AGM_E2E_RUST_DB_RS" ;; esac
 case " ${E2E_SEL} " in *" go_"*) E2E_NEED="${E2E_NEED} AGM_E2E_GO_NEW_BIN AGM_E2E_OLD_SHA AGM_E2E_NEW_SHA AGM_E2E_OLD_CHECKOUT" ;; esac
@@ -81,7 +81,7 @@ for a in "$@"; do
 done
 case "$sub:$op" in
   lease:acquire) echo '{"lease":{"held":true,"fence":"f-e2e"},"approval":{"id":"ap-e2e"},"safety":{"escalated":false},"lease_token":"tok-e2e"}' ;;
-  lease:safety) echo '{"safe":'"${STUB_SAFE:-true}"',"status":"idle"}' ;;
+  lease:safety) echo '{"safe":'"${STUB_SAFE:-true}"',"working":'"${STUB_WORKING:-[]}"',"delivering":[],"in_flight":[],"held_leases":'"${STUB_HELD:-[]}"',"unreadable":[],"status":"idle"}' ;;
   lease:renew | lease:release) echo '{"ok":true}' ;;
   lease:status) echo '{"held":true}' ;;
   state:*) echo '{"bots":[{"id":"b1","name":"alpha"}]}' ;;
@@ -552,10 +552,55 @@ test_go_lease_busy() {
     rc=$(STUB_SAFE=false bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$prev" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-lease.out" 2>&1; echo $?)
     check_eq "restart lease 不安全：rollback-go rc=1" 1 "$rc"
     check_eq "lease 拒絕後 daemon pid 不變" "$pid_before" "$(live_pid "$AM_GO_BIN")"
-    check "lease 拒絕的 log 寫明 lease" "restart lease 不安全" "$S/engine-lease.out"
+    check "lease 拒絕的 log 寫明 bot 忙碌" "bot 忙碌中" "$S/engine-lease.out"
 }
 
-for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy}; do
+test_go_broken() {
+    go_swap_run go-broken || return
+    local rc bad_pid
+    bad_pid=$(live_pid "$AM_GO_BIN")
+    kill -STOP "$bad_pid"
+    health_sha "$AGM_E2E_NEW_SHA" && bad "停住的新 build 仍回應健康檢查（測試前提不成立）" || ok "新 build 被 SIGSTOP，不回應健康檢查"
+    rc=$(STUB_SAFE=false DAEMON_STOP_WAIT_SECS=3 bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --prev "$(find_prev)" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-broken.out" 2>&1; echo $?)
+    check_eq "新 build 不回應：rollback-go rc=0（lease 閘門略過，即使 agm 會說不安全）" 0 "$rc"
+    check "log 寫明略過 lease 閘門" "略過 lease 閘門" "$S/engine-broken.out"
+    check_eq "退回後跑的是舊 Go（binary hash）" "$GO_OLD_HASH" "$(exe_hash)"
+    health_sha "$AGM_E2E_OLD_SHA" && ok "退回後 daemon 回報舊 sha" || bad "退回後 daemon 沒有回報舊 sha"
+}
+
+test_go_lease_force() {
+    go_swap_run go-lease-force || return
+    local rc
+    rc=$(STUB_SAFE=false STUB_WORKING='[{"bot_id":"b1","name":"bot-a"}]' bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --force --prev "$(find_prev)" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-force.out" 2>&1; echo $?)
+    check_eq "bot 忙碌 + --force：rollback-go rc=0" 0 "$rc"
+    check "log 寫明 --force 略過忙碌的 bot" "--force 略過忙碌的 bot" "$S/engine-force.out"
+    check_eq "--force 退回後跑的是舊 Go（binary hash）" "$GO_OLD_HASH" "$(exe_hash)"
+}
+
+test_go_force_held() {
+    go_swap_run go-force-held || return
+    local rc pid_before
+    pid_before=$(live_pid "$AM_GO_BIN")
+    rc=$(STUB_SAFE=false STUB_HELD='[{"name":"other-swap","own":false}]' bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --force --prev "$(find_prev)" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-held.out" 2>&1; echo $?)
+    check_eq "別人持有 restart lease + --force：rollback-go rc=1" 1 "$rc"
+    check_eq "持有 lease 拒絕後 daemon pid 不變" "$pid_before" "$(live_pid "$AM_GO_BIN")"
+    check "log 寫明 --force 不略過 lease 持有" "--force 不略過" "$S/engine-held.out"
+}
+
+test_go_deploy_lock() {
+    go_swap_run go-deploy-lock || return
+    local rc pid_before
+    pid_before=$(live_pid "$AM_GO_BIN")
+    mkdir -p "$AGM_DIR/daemon-update.lock"
+    printf '%s %s\n' "$$" "$(date +%s)" > "$AGM_DIR/daemon-update.lock/owner"
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-go --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 --force --prev "$(find_prev)" --old-hash "$GO_OLD_HASH" --old-checkout "$AGM_E2E_OLD_CHECKOUT" >"$S/engine-deploy.out" 2>&1; echo $?)
+    check_eq "部署鎖檔還在（owner 行程活著）+ --force：rollback-go rc=1" 1 "$rc"
+    check_eq "部署鎖拒絕後 daemon pid 不變" "$pid_before" "$(live_pid "$AM_GO_BIN")"
+    check "log 寫明鎖檔、--force 不略過" "--force 也不會略過" "$S/engine-deploy.out"
+    rm -rf "${AGM_DIR:?}/daemon-update.lock"
+}
+
+for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}; do
     "test_${t}"
 done
 
