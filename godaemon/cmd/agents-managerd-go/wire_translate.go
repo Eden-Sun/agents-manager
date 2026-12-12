@@ -169,7 +169,7 @@ func wireAIText(c *core) error {
 	}
 	c.ai.http = c.deny
 	cfg := &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
-	keys := keyfile.Store{Files: c.rt.LocalFS}
+	keys := c.keyStore()
 	dataDir := c.rt.RuntimeMeta.DataDir()
 	api := &claudeapi.API{
 		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},

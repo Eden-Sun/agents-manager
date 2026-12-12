@@ -44,6 +44,10 @@ func FromContext(ctx context.Context) (Principal, bool) {
 	return p, ok
 }
 
+func WriteRejection(w http.ResponseWriter, rej *Rejection) {
+	writeRejection(w, rej)
+}
+
 func writeRejection(w http.ResponseWriter, rej *Rejection) {
 	if rej.Body != "" {
 		w.Header().Set("Content-Type", "application/json")
