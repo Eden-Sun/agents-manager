@@ -16,6 +16,7 @@ type museScreenFake struct {
 	afterEnter string
 	sent       []string
 	keys       []string
+	events     *[]string
 }
 
 func (f *museScreenFake) ReadStyled(context.Context, string, string, uint32) (string, error) {
@@ -25,11 +26,17 @@ func (f *museScreenFake) PaneSize(context.Context, string) (uint32, bool, error)
 func (f *museScreenFake) AgentSessionBound(context.Context, string) bool         { return true }
 func (f *museScreenFake) SendText(_ context.Context, _, text string) error {
 	f.sent = append(f.sent, text)
+	if f.events != nil {
+		*f.events = append(*f.events, "sendtext")
+	}
 	f.screen = f.afterSend
 	return nil
 }
 func (f *museScreenFake) SendKeys(_ context.Context, _ string, keys []string) error {
 	f.keys = append(f.keys, strings.Join(keys, " "))
+	if f.events != nil {
+		*f.events = append(*f.events, "key:"+strings.Join(keys, " "))
+	}
 	if keys[0] == "Enter" {
 		f.screen = f.afterEnter
 	}
