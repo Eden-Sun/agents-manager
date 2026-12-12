@@ -34,6 +34,7 @@ func wireAPI(c *core) error {
 		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
 		Hooks:  apiHookSink{events: c.statusLineSubmitter},
 		Agents: apiAgents{c: c}, Recheck: u,
+		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
 	}
 	return apicore.Configure(c.api.runtime)
 }
