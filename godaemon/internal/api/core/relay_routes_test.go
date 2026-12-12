@@ -374,28 +374,28 @@ func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
 	}
 }
 
-func TestRelayRoutesStayInRustUnlessEveryPortIsShadowMarked(t *testing.T) {
+func TestRelayRoutesAreRefusedUnlessEveryPortMatchesTheMode(t *testing.T) {
 	for name, setup := range map[string]func(*relayRig){
 		"unwired": func(g *relayRig) { g.e.rt.Relay = nil },
 		"unmarked herdr fence": func(g *relayRig) {
 			g.deps.Hosts = unmarkedHosts{g.deps.Hosts}
 		},
-		"live-marked support": func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
-		"live-marked watch":   func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
-		"no gate":             func(g *relayRig) { g.deps.Gate = nil },
-		"no policy":           func(g *relayRig) { g.deps.Policy = nil },
-		"no roles":            func(g *relayRig) { g.deps.Roles = nil },
-		"no watch":            func(g *relayRig) { g.deps.Watch = nil },
-		"no locks":            func(g *relayRig) { g.deps.Locks = nil },
-		"no sessions":         func(g *relayRig) { g.deps.Sessions = nil },
-		"no relays":           func(g *relayRig) { g.deps.Relays = nil },
-		"unmarked sessions":   func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
-		"live mode": func(g *relayRig) {
+		"live-marked support":     func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
+		"live-marked watch":       func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
+		"no gate":                 func(g *relayRig) { g.deps.Gate = nil },
+		"no policy":               func(g *relayRig) { g.deps.Policy = nil },
+		"no roles":                func(g *relayRig) { g.deps.Roles = nil },
+		"no watch":                func(g *relayRig) { g.deps.Watch = nil },
+		"no locks":                func(g *relayRig) { g.deps.Locks = nil },
+		"no sessions":             func(g *relayRig) { g.deps.Sessions = nil },
+		"no relays":               func(g *relayRig) { g.deps.Relays = nil },
+		"unmarked sessions":       func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
+		"live mode, replay ports": func(g *relayRig) { g.deps.Mode = ports.ModeLive },
+		"live mode, one replay port": func(g *relayRig) {
 			g.deps.Mode = ports.ModeLive
 			g.deps.Hosts = relayHosts{marked{ports.ModeLive}, g.log, g.deps.Hosts.(relayHosts).h}
 			g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log}
 			g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store}
-			g.deps.Sessions = relaySessions{marked{ports.ModeLive}, g.log}
 		},
 	} {
 		g := newRelayRig(t, ports.ModeReplay)
