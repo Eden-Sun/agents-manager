@@ -56,7 +56,7 @@ print(ids[-1] if len(ids) > 1 else "")' "$AGM_DIR/runtime.json" 2>/dev/null) || 
 fi
 PROBE_SKIPS="$AGM_DIR/daemon-swap.probe-skips"
 PROBE_TRIES="${SWAP_PROBE_TRIES:-12}"
-SETTLE="${SWAP_SETTLE_SECS:-45}"
+SETTLE="${SWAP_SETTLE_SECS:-10}"
 WINDOW_TRIES="${SWAP_WINDOW_TRIES:-12}"
 WINDOW_WAIT="${SWAP_WINDOW_WAIT_SECS:-15}"
 SETTLE_TRIES="${SWAP_PROBE_SETTLE_TRIES:-12}"
