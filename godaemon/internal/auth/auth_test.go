@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -141,15 +142,52 @@ func TestServiceScopeIsExact(t *testing.T) {
 	}
 }
 
-func TestChildCredentialsAreNeverVerifiedHere(t *testing.T) {
-	rv := newResolver(t)
-	if rec := call(rv, "GET", "/api/state", map[string]string{"X-AM-Child-Spawn-Id": "nope", "X-AM-Child-Token": "t"}); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("child credentials: want 503 (forwarded by deps), got %d", rec.Code)
+type testChildAuth struct {
+	calls int
+}
+
+func (*testChildAuth) ChildAuthWired() bool { return true }
+
+func (a *testChildAuth) AuthenticateChild(_ context.Context, spawn, token string) (string, string, int) {
+	a.calls++
+	if spawn != "test-spawn" || token != "test-child-token" {
+		return "", "", http.StatusUnauthorized
 	}
-	if CarriesChildCredentials(http.Header{"X-Am-Child-Token": {"t"}}) != true {
+	return "test-child", "bot-a", 0
+}
+
+func TestChildCredentialsResolveToTheChildAndRejectMixedProof(t *testing.T) {
+	rv := newResolver(t)
+	proof := map[string]string{headerChildSpawn: "test-spawn", headerChildToken: "test-child-token"}
+	if rec := call(rv, http.MethodGet, "/api/state", proof); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("child without authenticator: want 503, got %d", rec.Code)
+	}
+	child := &testChildAuth{}
+	rv.Child = child
+	if rec := call(rv, http.MethodGet, "/api/state", map[string]string{headerChildSpawn: "unknown", headerChildToken: "test-child-token"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown child spawn: want 401, got %d", rec.Code)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/state", nil)
+	for key, value := range proof {
+		req.Header.Set(key, value)
+	}
+	got, rej := rv.Authorize(req)
+	want := Principal{Kind: Child, ChildID: "test-child", ParentBotID: "bot-a"}
+	if got != want || rej != nil || child.calls != 2 {
+		t.Fatalf("valid child: principal=%+v rejection=%+v auth calls=%d", got, rej, child.calls)
+	}
+	for _, header := range []string{headerUIToken, headerBotToken} {
+		mixed := req.Clone(req.Context())
+		mixed.Header.Set(header, uiToken)
+		if principal, rej := rv.Authorize(mixed); principal != (Principal{}) || rej == nil || rej.Status != http.StatusUnauthorized || child.calls != 2 {
+			t.Errorf("mixed %s: principal=%+v rejection=%+v auth calls=%d", header, principal, rej, child.calls)
+		}
+	}
+	if !CarriesChildCredentials(http.Header{"X-Am-Child-Token": {"test-child-token"}}) {
 		t.Fatal("child token header not detected")
 	}
-	if IsUserRequest(map[string][]string{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"t"}}, Fixed(uiToken)) {
+	if IsUserRequest(http.Header{"X-Am-Token": {uiToken}, "X-Am-Child-Token": {"test-child-token"}}, Fixed(uiToken)) {
 		t.Fatal("user request carrying child credentials must not count as a user request")
 	}
 }
