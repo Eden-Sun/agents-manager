@@ -19,7 +19,7 @@ import (
 )
 
 func lcNotPorted(name string) error {
-	return &ports.LcError{Kind: ports.LcUnavailable, Message: notPorted(name).Error()}
+	return &ports.LcError{Kind: ports.LcUnavailable, Message: notPorted(name).Error(), Body: unavailableBody("not_ported", name)}
 }
 
 type Reads struct{ Store *db.CoreStore }
@@ -87,46 +87,6 @@ func (l LoopCtl) OnTurnDone(ctx context.Context, turnID, status string) {
 func (l LoopCtl) LateReplyForTurn(ctx context.Context, turnID, status string) {
 	l.C.LateReplyForTurn(ctx, turnID, status)
 }
-
-type APICtl struct{ C *controller.Controller }
-
-var _ supapi.Controller = APICtl{}
-
-func (a APICtl) Reconcile(ctx context.Context) { a.C.Reconcile(ctx) }
-
-func (a APICtl) Dispatch(ctx context.Context, assignmentID string) { a.C.Dispatch(ctx, assignmentID) }
-
-func (APICtl) StartRequested(context.Context) error {
-	return lcNotPorted("supervisor::start_requested")
-}
-
-func (APICtl) StopRequested(context.Context) error { return lcNotPorted("supervisor::stop_requested") }
-
-func (APICtl) Assign(context.Context, supapi.AssignRequest) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::assign")
-}
-
-func (APICtl) CheckAssignable(context.Context, string) error {
-	return lcNotPorted("supervisor::check_assignable")
-}
-
-type Status struct{}
-
-var _ supapi.Status = Status{}
-
-func (Status) StatusJSON(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::status_json")
-}
-
-func (Status) SanitizedState(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::sanitized_state")
-}
-
-func (Status) HealthSnapshot(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::health::snapshot (needs status_json)")
-}
-
-func (Status) KillGuardHealth() any { return nil }
 
 type Setup struct {
 	FS         ports.LocalFS

@@ -2,12 +2,12 @@ package supapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
@@ -154,45 +154,9 @@ func getInbox(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any
 func inboxJSON(rows []store.InboxRow) []any {
 	out := make([]any, 0, len(rows))
 	for _, e := range rows {
-		out = append(out, inboxEventJSON(e))
+		out = append(out, patrol.InboxEventJSON(e))
 	}
 	return out
-}
-
-func inboxEventJSON(e store.InboxRow) map[string]any {
-	var payload any
-	if err := json.Unmarshal([]byte(e.PayloadJSON), &payload); err != nil {
-		payload = map[string]any{}
-	}
-	var wake any
-	if e.Wake != nil {
-		wake = *e.Wake != 0
-	}
-	return map[string]any{
-		"id":            e.ID,
-		"event_key":     e.EventKey,
-		"assignment_id": strOrNil(e.AssignmentID),
-		"bot_id":        strOrNil(e.BotID),
-		"turn_id":       strOrNil(e.TurnID),
-		"kind":          e.Kind,
-		"payload":       payload,
-		"state":         e.State,
-		"notify": map[string]any{
-			"turn_id":      strOrNil(e.NotifyTurnID),
-			"delivery":     strOrNil(e.NotifyDelivery),
-			"attempts":     e.NotifyAttempts,
-			"next_at":      strOrNil(e.NotifyNextAt),
-			"error":        strOrNil(e.NotifyError),
-			"delivered_at": strOrNil(e.DeliveredAt),
-		},
-		"role":        strOrNil(e.Role),
-		"wake":        wake,
-		"claimed_by":  strOrNil(e.ClaimedBy),
-		"acked_by":    strOrNil(e.AckedBy),
-		"merged_into": strOrNil(e.MergedInto),
-		"created_at":  e.CreatedAt,
-		"updated_at":  e.UpdatedAt,
-	}
 }
 
 func getMaintenanceSafety(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {

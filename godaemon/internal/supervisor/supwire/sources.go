@@ -2,10 +2,12 @@ package supwire
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -23,8 +25,12 @@ func unwired(name string) error { return fmt.Errorf("%w: %s", ErrUnwired, name) 
 
 func notPorted(name string) error { return fmt.Errorf("%w: %s", ErrNotPorted, name) }
 
+func unavailableBody(reason, what string) map[string]any {
+	return map[string]any{"error": "unavailable", "reason": reason, "what": what, "retryable": false}
+}
+
 func lcUnwired(name string) error {
-	return &ports.LcError{Kind: ports.LcUnavailable, Message: unwired(name).Error()}
+	return &ports.LcError{Kind: ports.LcUnavailable, Message: unwired(name).Error(), Body: unavailableBody("not_wired", name)}
 }
 
 type Prompter interface {
@@ -115,6 +121,16 @@ type Sources struct {
 	RecordModel  func(ctx context.Context, botID, model, effort string) error
 	ApplyLive    func(ctx context.Context, botID string, keys []string) bool
 	StartManager func(ctx context.Context, note string) error
+
+	BotConnected    func(ctx context.Context, botID string) bool
+	HostConnected   func(ctx context.Context, host string) bool
+	DaemonConnected func() bool
+	ReleaseTriage   func() (config.ReleaseTriageCfg, error)
+
+	DeployBehind             func(ctx context.Context) (ports.DeployBehindInfo, error)
+	DeployUserEscalated      func(approvalID string) bool
+	ReleaseTriageHealthProbe func(ctx context.Context) (json.RawMessage, bool, error)
+	DueActionsSnapshot       func(ctx context.Context) (json.RawMessage, error)
 }
 
 func (s Sources) prompter() (Prompter, error) {

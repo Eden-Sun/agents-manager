@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -43,18 +44,7 @@ type Controller interface {
 	CheckAssignable(ctx context.Context, targetBotID string) error
 }
 
-type AssignRequest struct {
-	TargetBotID     string
-	Text            string
-	ClientRequestID string
-	SourceTurnID    *string
-	Ownership       []string
-	ExpectsReview   bool
-	ReviewRole      *store.Role
-	Actor           *store.Role
-	Ack             bool
-	ReplyTo         *string
-}
+type AssignRequest = patrol.AssignRequest
 
 type AcquireRequest struct {
 	Resource      string
