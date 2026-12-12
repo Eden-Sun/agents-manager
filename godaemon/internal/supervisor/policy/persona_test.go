@@ -81,7 +81,7 @@ func TestBuildInputsDeclareThePersonaAndTheDaemonCrates(t *testing.T) {
 			t.Fatalf("%s missing from BuildInputs", w)
 		}
 	}
-	if len(BuildInputs) != 9 {
+	if len(BuildInputs) != 10 {
 		t.Fatalf("len = %d", len(BuildInputs))
 	}
 	j := BuildInputsJSON()

@@ -308,11 +308,6 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	_, err = rt.Controller.Assign(e.ctx, supapi.AssignRequest{})
 	unavailable("Assign", err)
 	unavailable("CheckAssignable", rt.Controller.CheckAssignable(e.ctx, "bot"))
-	_, _, _, err = rt.Setup.EnsureEnv(e.ctx)
-	unavailable("EnsureEnv", err)
-	_, err = rt.Setup.EffectivePersona(e.ctx)
-	unavailable("EffectivePersona", err)
-	unavailable("ProjectPersona", rt.Setup.ProjectPersona(e.ctx, "bot", "text"))
 
 	if _, err := w.Probes.DeployBehind(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("DeployBehind = %v", err)
