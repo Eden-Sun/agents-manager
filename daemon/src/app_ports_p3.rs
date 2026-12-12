@@ -76,13 +76,17 @@ impl HostHooks for App {
     fn forget_host_observations(app: &Arc<Self>, name: &str) -> impl Future<Output = ()> + Send {
         let app = app.clone();
         let name = name.to_string();
-        async move { forget_host_observations(&app, &name).await }
+        async move {
+            crate::gh_auth::forget_host(&app, &name).await;
+            forget_host_observations(&app, &name).await
+        }
     }
 
     fn host_removed(app: &Arc<Self>, name: &str) -> impl Future<Output = ()> + Send {
         let app = app.clone();
         let name = name.to_string();
         async move {
+            crate::gh_auth::forget_host(&app, &name).await;
             forget_host_observations(&app, &name).await;
             app.emit("host_changed", json!({"name": name, "connected": false, "error": "removed"})).await;
             crate::state::emit_daemon_status(&app).await;

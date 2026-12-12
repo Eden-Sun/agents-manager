@@ -14,10 +14,13 @@ use serde_json::{json, Value};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
+
+static DEVICE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 const GH_TIMEOUT: Duration = Duration::from_secs(40);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(60);
@@ -38,6 +41,7 @@ pub struct DeviceSession {
     pub expires_at: Instant,
     pub error: Option<String>,
     device_code: String,
+    sequence: u64,
     poll: Option<JoinHandle<()>>,
 }
 
@@ -272,22 +276,37 @@ async fn run_script(app: &impl crate::hosts::HostsAccess, host: &str, script: &s
     conn.ssh_exec_path_timeout(script, timeout).await
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 struct LoginTarget {
+    fence: crate::hosts::HostFence,
     ssh: String,
     port: u16,
     opts: Vec<String>,
 }
 
-fn login_target(conn: &crate::hosts::HostConn) -> Option<LoginTarget> {
-    let cfg = conn.cfg.as_ref()?;
-    Some(LoginTarget { ssh: cfg.ssh.clone(), port: cfg.ssh_port, opts: cfg.ssh_opts.clone() })
+async fn capture_login_target(app: &impl crate::hosts::HostsAccess, host: &str) -> Result<Option<LoginTarget>, LcError> {
+    let fence = app.hosts().fence(host).await.ok_or_else(|| LcError::NotFound("host".into()))?;
+    if host == LOCAL_HOST { return Ok(None); }
+    let cfg = fence.conn().cfg.as_ref().ok_or_else(|| LcError::Upstream("主機已更換".into()))?;
+    Ok(Some(LoginTarget { ssh: cfg.ssh.clone(), port: cfg.ssh_port, opts: cfg.ssh_opts.clone(), fence: fence.clone() }))
 }
 
-async fn capture_login_target(app: &impl crate::hosts::HostsAccess, host: &str) -> Result<Option<LoginTarget>, LcError> {
-    if host == LOCAL_HOST { return Ok(None); }
-    let conn = app.hosts().get(host).await.ok_or_else(|| LcError::Upstream("主機已更換".into()))?;
-    login_target(&conn).map(Some).ok_or_else(|| LcError::Upstream("主機已更換".into()))
+async fn login_fence(app: &impl crate::hosts::HostsAccess, host: &str, target: Option<&LoginTarget>) -> Result<crate::hosts::HostFence> {
+    let target = target.ok_or_else(|| anyhow!("主機已更換"))?;
+    let fence = app.hosts().fence(host).await.ok_or_else(|| anyhow!("主機已更換"))?;
+    let cfg = fence.conn().cfg.as_ref().ok_or_else(|| anyhow!("主機已更換"))?;
+    if cfg.ssh != target.ssh || cfg.ssh_port != target.port || cfg.ssh_opts != target.opts ||
+        (!Arc::ptr_eq(fence.conn(), target.fence.conn()) && !target.fence.is_current_now()) {
+        anyhow::bail!("主機已更換");
+    }
+    Ok(fence)
+}
+
+async fn run_login_script(app: &impl crate::hosts::HostsAccess, host: &str, script: &str, timeout: Duration, target: Option<&LoginTarget>) -> Result<String> {
+    if host == LOCAL_HOST { return run_script(app, host, script, timeout).await; }
+    let fence = login_fence(app, host, target).await?;
+    app.hosts().run_if_current(&fence, fence.conn().ssh_exec_path_timeout(script, timeout)).await
+        .ok_or_else(|| anyhow!("主機已更換"))?
 }
 
 async fn run_script_stdin(app: &impl crate::hosts::HostsAccess, host: &str, script: &str, data: &[u8], timeout: Duration, target: Option<&LoginTarget>) -> Result<String> {
@@ -311,9 +330,9 @@ async fn run_script_stdin(app: &impl crate::hosts::HostsAccess, host: &str, scri
         }
         return Ok(String::from_utf8_lossy(&o.stdout).to_string());
     }
-    let conn = app.hosts().get(host).await.ok_or_else(|| anyhow!("主機已更換"))?;
-    if target.is_none() || login_target(&conn).as_ref() != target { anyhow::bail!("主機已更換"); }
-    conn.ssh_exec_path_stdin(script, data, timeout).await
+    let fence = login_fence(app, host, target).await?;
+    app.hosts().run_if_current(&fence, fence.conn().ssh_exec_path_stdin(script, data, timeout)).await
+        .ok_or_else(|| anyhow!("主機已更換"))?
 }
 
 fn status_script() -> String {
@@ -338,35 +357,48 @@ async fn read_status(app: &impl crate::hosts::HostsAccess, host: &str) -> Result
     Ok(parse_probe(&out))
 }
 
-async fn switch_user(app: &impl crate::hosts::HostsAccess, host: &str, user: &str) -> Result<(), LcError> {
+async fn read_login_status(app: &impl crate::hosts::HostsAccess, host: &str, target: Option<&LoginTarget>) -> Result<GhStatus, LcError> {
+    let out = run_login_script(app, host, &status_script(), GH_TIMEOUT, target).await.map_err(up)?;
+    Ok(parse_probe(&out))
+}
+
+async fn switch_user(app: &impl crate::hosts::HostsAccess, host: &str, user: &str, target: Option<&LoginTarget>) -> Result<(), LcError> {
     let script = format!(
         "{PATH_FIX}gh auth switch --hostname github.com --user {}",
         sh_quote(user)
     );
-    run_script(app, host, &script, GH_TIMEOUT).await.map_err(up)?;
+    run_login_script(app, host, &script, GH_TIMEOUT, target).await.map_err(up)?;
     Ok(())
 }
 
-async fn logout_user(app: &impl crate::hosts::HostsAccess, host: &str, user: &str) -> Result<(), LcError> {
+async fn logout_user(app: &impl crate::hosts::HostsAccess, host: &str, user: &str, target: Option<&LoginTarget>) -> Result<(), LcError> {
     let script = format!(
         "{PATH_FIX}gh auth logout --hostname github.com --user {}",
         sh_quote(user)
     );
-    run_script(app, host, &script, GH_TIMEOUT).await.map_err(up)?;
+    run_login_script(app, host, &script, GH_TIMEOUT, target).await.map_err(up)?;
     Ok(())
 }
 
 /// Keyring `default` vs `hosts.yml` on macOS: `gh auth switch` refuses, and the dead
 /// active token keeps winning. Dropping only an *invalid* active account lets the
 /// remaining valid one become active. Never logs out a working account.
-async fn drop_invalid_active(app: &impl crate::hosts::HostsAccess, host: &str, st: &GhStatus) -> Result<bool, LcError> {
+fn propagate_host_change(result: Result<(), LcError>) -> Result<bool, LcError> {
+    match result {
+        Ok(()) => Ok(true),
+        Err(LcError::Upstream(ref message)) if message == "主機已更換" => Err(LcError::Upstream(message.clone())),
+        Err(_) => Ok(false),
+    }
+}
+
+async fn drop_invalid_active(app: &impl crate::hosts::HostsAccess, host: &str, st: &GhStatus, target: Option<&LoginTarget>) -> Result<bool, LcError> {
     let bad = st.accounts.iter().find(|a| a.active && !a.ok).map(|a| a.login.clone());
     let good = st.accounts.iter().find(|a| a.ok).map(|a| a.login.clone());
     let (Some(bad), Some(good)) = (bad, good) else {
         return Ok(false);
     };
-    logout_user(app, host, &bad).await?;
-    let _ = switch_user(app, host, &good).await;
+    logout_user(app, host, &bad, target).await?;
+    propagate_host_change(switch_user(app, host, &good, target).await)?;
     Ok(true)
 }
 
@@ -384,7 +416,7 @@ async fn apply_token(app: &impl crate::hosts::HostsAccess, host: &str, token: &s
     if !payload.ends_with(&[b'\n']) {
         payload.push(b'\n');
     }
-    run_script_stdin(app, host, &script, &payload, LOGIN_TIMEOUT, target).await.map_err(up)?;
+    run_script_stdin(app, host, &script, &payload, LOGIN_TIMEOUT, target).await.map_err(|e| up(e.to_string().replace(token, "[redacted]")))?;
     Ok(())
 }
 
@@ -446,6 +478,10 @@ async fn abort_device(app: &impl crate::gh_auth::GhDevice, host: &str) {
     }
 }
 
+pub(crate) async fn forget_host(app: &impl crate::gh_auth::GhDevice, host: &str) {
+    abort_device(app, host).await;
+}
+
 pub async fn cancel(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAccess), host: &str) -> Result<Value, LcError> {
     ensure_host(app, host).await?;
     abort_device(app, host).await;
@@ -454,19 +490,18 @@ pub async fn cancel(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
 }
 
 pub async fn login(app: &Arc<App>, host: &str, mode: Option<&str>, user: Option<&str>) -> Result<Value, LcError> {
-    ensure_host(app, host).await?;
     let mode = LoginMode::parse(mode)?;
     let target = capture_login_target(app, host).await?;
     match mode {
         LoginMode::Auto => login_auto(app, host, target).await,
         LoginMode::Copy => login_copy(app, host, target.as_ref()).await,
         LoginMode::Device => login_device(app, host, target).await,
-        LoginMode::Switch => login_switch(app, host, user).await,
+        LoginMode::Switch => login_switch(app, host, user, target.as_ref()).await,
     }
 }
 
 async fn login_auto(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -> Result<Value, LcError> {
-    let st = read_status(app, host).await?;
+    let st = read_login_status(app, host, target.as_ref()).await?;
     if !st.installed {
         return Err(LcError::Upstream("gh 未安裝（brew install gh）".into()));
     }
@@ -478,16 +513,16 @@ async fn login_auto(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -> 
         return Ok(st.to_json(host, Some("auto"), None, None));
     }
     if let Some(u) = st.switchable().map(str::to_string) {
-        if switch_user(app, host, &u).await.is_ok() {
-            let st = read_status(app, host).await?;
+        if propagate_host_change(switch_user(app, host, &u, target.as_ref()).await)? {
+            let st = read_login_status(app, host, target.as_ref()).await?;
             if st.logged_in() {
                 abort_device(app, host).await;
                 return Ok(st.to_json(host, Some("switch"), None, None));
             }
         }
     }
-    if drop_invalid_active(app, host, &st).await? {
-        let st = read_status(app, host).await?;
+    if drop_invalid_active(app, host, &st, target.as_ref()).await? {
+        let st = read_login_status(app, host, target.as_ref()).await?;
         if st.logged_in() {
             abort_device(app, host).await;
             return Ok(st.to_json(host, Some("switch"), None, None));
@@ -507,8 +542,8 @@ fn should_auto_copy(host: &str, remote_status_known: bool, local_logged_in: bool
     host != LOCAL_HOST && remote_status_known && local_logged_in
 }
 
-async fn login_switch(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAccess), host: &str, user: Option<&str>) -> Result<Value, LcError> {
-    let st = read_status(app, host).await?;
+async fn login_switch(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAccess), host: &str, user: Option<&str>, target: Option<&LoginTarget>) -> Result<Value, LcError> {
+    let st = read_login_status(app, host, target).await?;
     let user = match user.map(str::trim).filter(|s| !s.is_empty()) {
         Some(u) => u.to_string(),
         None => st
@@ -516,8 +551,8 @@ async fn login_switch(app: &(impl crate::gh_auth::GhDevice + crate::hosts::Hosts
             .map(str::to_string)
             .ok_or_else(|| LcError::Bad("沒有可切換的有效 gh 帳號".into()))?,
     };
-    switch_user(app, host, &user).await?;
-    let st = read_status(app, host).await?;
+    switch_user(app, host, &user, target).await?;
+    let st = read_login_status(app, host, target).await?;
     if st.logged_in() {
         abort_device(app, host).await;
     }
@@ -541,12 +576,16 @@ async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
     drop(token);
     apply?;
     if let Some(acct) = local.account().map(str::to_string) {
-        let _ = switch_user(app, host, &acct).await;
+        propagate_host_change(switch_user(app, host, &acct, target).await)?;
     }
-    let mut st = read_status(app, host).await?;
+    let mut st = read_login_status(app, host, target).await?;
     if !st.logged_in() {
-        let _ = drop_invalid_active(app, host, &st).await;
-        st = read_status(app, host).await?;
+        if let Err(e) = drop_invalid_active(app, host, &st, target).await {
+            if let LcError::Upstream(ref message) = e {
+                if message == "主機已更換" { return Err(e); }
+            }
+        }
+        st = read_login_status(app, host, target).await?;
     }
     if st.logged_in() {
         abort_device(app, host).await;
@@ -558,13 +597,14 @@ async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
 }
 
 async fn login_device(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -> Result<Value, LcError> {
-    let st = read_status(app, host).await?;
+    let st = read_login_status(app, host, target.as_ref()).await?;
     if !st.installed {
         return Err(LcError::Upstream("gh 未安裝（brew install gh）".into()));
     }
     abort_device(app, host).await;
     let started = start_device().await.map_err(up)?;
     let expires_at = Instant::now() + Duration::from_secs(started.expires_in.max(30));
+    let sequence = DEVICE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let session = DeviceSession {
         user_code: started.user_code.clone(),
         verification_uri: started.verification_uri.clone(),
@@ -572,22 +612,29 @@ async fn login_device(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -
         expires_at,
         error: None,
         device_code: started.device_code.clone(),
+        sequence,
         poll: None,
     };
     let pending = session.pending_json();
-    {
-        let mut g = app.gh_device.lock().await;
-        g.insert(host.to_string(), session);
+    if host == LOCAL_HOST {
+        app.gh_device.lock().await.insert(host.to_string(), session);
+    } else {
+        let fence = login_fence(app, host, target.as_ref()).await.map_err(up)?;
+        app.hosts().run_if_current(&fence, async {
+            app.gh_device.lock().await.insert(host.to_string(), session);
+        }).await.ok_or_else(|| LcError::Upstream("主機已更換".into()))?;
     }
     let poll_app = Arc::clone(app);
     let poll_host = host.to_string();
     let device_code = started.device_code;
     let interval = Duration::from_secs(started.interval.max(5));
     let handle = tokio::spawn(async move {
-        poll_device(poll_app, poll_host, device_code, expires_at, interval, target).await;
+        poll_device(poll_app, poll_host, device_code, expires_at, interval, target, sequence).await;
     });
-    if let Some(s) = app.gh_device.lock().await.get_mut(host) {
+    if let Some(s) = app.gh_device.lock().await.get_mut(host).filter(|s| s.sequence == sequence) {
         s.poll = Some(handle);
+    } else {
+        handle.abort();
     }
     Ok(st.to_json(host, Some("device"), Some(pending), None))
 }
@@ -751,10 +798,10 @@ fn url_encode(s: &str) -> String {
     out
 }
 
-async fn set_device_error(app: &impl crate::gh_auth::GhDevice, host: &str, device_code: &str, msg: String) {
+async fn set_device_error(app: &impl crate::gh_auth::GhDevice, host: &str, device_code: &str, sequence: u64, msg: String) {
     let mut g = app.gh_device().lock().await;
     if let Some(s) = g.get_mut(host) {
-        if s.device_code == device_code {
+        if s.sequence == sequence && s.device_code == device_code {
             s.error = Some(redact_secrets(&msg));
             s.poll = None;
         }
@@ -774,6 +821,7 @@ async fn poll_device(
     expires_at: Instant,
     interval: Duration,
     target: Option<LoginTarget>,
+    sequence: u64,
 ) {
     poll_device_with_exchange(
         app,
@@ -782,6 +830,7 @@ async fn poll_device(
         expires_at,
         interval,
         target,
+        sequence,
         exchange_token_owned,
     )
     .await;
@@ -794,6 +843,7 @@ async fn poll_device_with_exchange<F>(
     expires_at: Instant,
     mut interval: Duration,
     target: Option<LoginTarget>,
+    sequence: u64,
     mut exchange: F,
 ) where
     F: FnMut(String) -> ExchangeFuture + Send,
@@ -807,6 +857,7 @@ async fn poll_device_with_exchange<F>(
                 &app,
                 &host,
                 &device_code,
+                sequence,
                 "裝置碼已過期，請再點一次登入".into(),
             )
             .await;
@@ -818,6 +869,7 @@ async fn poll_device_with_exchange<F>(
                 &app,
                 &host,
                 &device_code,
+                sequence,
                 "裝置碼已過期，請再點一次登入".into(),
             )
             .await;
@@ -826,7 +878,7 @@ async fn poll_device_with_exchange<F>(
         {
             let g = app.gh_device().lock().await;
             match g.get(&host) {
-                Some(s) if s.device_code == device_code && s.error.is_none() => {}
+                Some(s) if s.sequence == sequence && s.device_code == device_code && s.error.is_none() => {}
                 _ => return,
             }
         }
@@ -837,7 +889,7 @@ async fn poll_device_with_exchange<F>(
                 retry_interval = interval;
             }
             Ok(TokenPoll::Denied) => {
-                set_device_error(&app, &host, &device_code, "GitHub 拒絕授權".into()).await;
+                set_device_error(&app, &host, &device_code, sequence, "GitHub 拒絕授權".into()).await;
                 return;
             }
             Ok(TokenPoll::Expired) => {
@@ -845,29 +897,34 @@ async fn poll_device_with_exchange<F>(
                     &app,
                     &host,
                     &device_code,
+                    sequence,
                     "裝置碼已過期，請再點一次登入".into(),
                 )
                 .await;
                 return;
             }
             Ok(TokenPoll::Token(token)) => {
+                {
+                    let g = app.gh_device().lock().await;
+                    if !g.get(&host).is_some_and(|s| s.sequence == sequence && s.error.is_none()) { return; }
+                }
                 let apply = apply_token(&app, &host, &token, target.as_ref()).await;
                 drop(token);
                 match apply {
                     Ok(()) => {
                         let mut g = app.gh_device().lock().await;
-                        if g.get(&host).is_some_and(|s| s.device_code == device_code) {
+                        if g.get(&host).is_some_and(|s| s.sequence == sequence && s.device_code == device_code) {
                             g.remove(&host);
                         }
                     }
                     Err(e) => {
-                        set_device_error(&app, &host, &device_code, lc_msg(&e)).await;
+                        set_device_error(&app, &host, &device_code, sequence, lc_msg(&e)).await;
                     }
                 }
                 return;
             }
             Ok(TokenPoll::OAuthError(error)) => {
-                set_device_error(&app, &host, &device_code, error).await;
+                set_device_error(&app, &host, &device_code, sequence, error).await;
                 return;
             }
             Err(_) => {
@@ -1080,6 +1137,129 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changed_target_rejects_each_login_step() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-target";
+        let mut cfg = crate::config::HostCfg { name: host.into(), ssh: "fake-first".into(), ..Default::default() };
+        app.hosts.insert_remote_for_test(cfg.clone()).await;
+        let target = capture_login_target(&app, host).await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        crate::hosts::set_ssh_fake_io(host, move |_, _| { seen.fetch_add(1, Ordering::SeqCst); Ok(Vec::new()) });
+        cfg.ssh = "fake-second".into();
+        app.hosts.insert_remote_for_test(cfg).await;
+        assert!(read_login_status(&app, host, target.as_ref()).await.is_err());
+        assert!(switch_user(&app, host, "fake-user", target.as_ref()).await.is_err());
+        assert!(logout_user(&app, host, "fake-user", target.as_ref()).await.is_err());
+        assert!(apply_token(&app, host, "fake-test-token", target.as_ref()).await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn replacement_after_write_rejects_following_login_steps() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-post-write";
+        let mut cfg = crate::config::HostCfg { name: host.into(), ssh: "fake-first".into(), ..Default::default() };
+        app.hosts.insert_remote_for_test(cfg.clone()).await;
+        let target = capture_login_target(&app, host).await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let seen = calls.clone();
+        crate::hosts::set_ssh_fake_io(host, move |_, _| { seen.fetch_add(1, Ordering::SeqCst); Ok(Vec::new()) });
+        let seen = calls.clone();
+        crate::hosts::set_ssh_fake(host, move |_| { seen.fetch_add(1, Ordering::SeqCst); Ok(String::new()) });
+        apply_token(&app, host, "fake-test-token", target.as_ref()).await.unwrap();
+        cfg.ssh = "fake-second".into();
+        app.hosts.insert_remote_for_test(cfg).await;
+        assert!(switch_user(&app, host, "fake-user", target.as_ref()).await.is_err());
+        assert!(read_login_status(&app, host, target.as_ref()).await.is_err());
+        assert!(logout_user(&app, host, "fake-user", target.as_ref()).await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn sent_value_is_removed_from_remote_error() {
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-redaction";
+        let cfg = crate::config::HostCfg { name: host.into(), ssh: "fake-first".into(), ..Default::default() };
+        app.hosts.insert_remote_for_test(cfg).await;
+        let target = capture_login_target(&app, host).await.unwrap();
+        crate::hosts::set_ssh_fake_io(host, |_, _| Err(anyhow!("failed: fake-test-value")));
+        let error = apply_token(&app, host, "fake-test-value", target.as_ref()).await.err().unwrap();
+        assert!(!lc_msg(&error).contains("fake-test-value"));
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_host_aborts_its_poll() {
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-removed";
+        let handle = tokio::spawn(std::future::pending::<()>());
+        let abort = handle.abort_handle();
+        app.gh_device.lock().await.insert(host.into(), DeviceSession {
+            user_code: "FAKE-CODE".into(), verification_uri: "https://example.test".into(),
+            verification_uri_complete: None, expires_at: Instant::now() + Duration::from_secs(60),
+            error: None, device_code: "fake-code".into(), sequence: 1, poll: Some(handle),
+        });
+        forget_host(&app, host).await;
+        tokio::task::yield_now().await;
+        assert!(abort.is_finished());
+        assert!(!app.gh_device.lock().await.contains_key(host));
+    }
+
+    #[tokio::test]
+    async fn replacement_during_exchange_cannot_write_token() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        tokio::time::pause();
+        let host = "fake-exchange".to_string();
+        let cfg = crate::config::HostCfg { name: host.clone(), ssh: "fake-first".into(), ..Default::default() };
+        app.hosts.insert_remote_for_test(cfg).await;
+        let target = capture_login_target(&app, &host).await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        crate::hosts::set_ssh_fake_io(&host, move |_, _| { observed.fetch_add(1, Ordering::SeqCst); Ok(Vec::new()) });
+        let expires = Instant::now() + Duration::from_secs(60);
+        app.gh_device.lock().await.insert(host.clone(), DeviceSession {
+            user_code: "FAKE-CODE".into(), verification_uri: "https://example.test".into(),
+            verification_uri_complete: None, expires_at: expires, error: None,
+            device_code: "fake-code".into(), sequence: 1, poll: None,
+        });
+        let exchange_app = app.clone();
+        let exchange_host = host.clone();
+        let exchange = move |_: String| {
+            let app = exchange_app.clone();
+            let host = exchange_host.clone();
+            Box::pin(async move {
+                app.gh_device.lock().await.get_mut(&host).unwrap().sequence = 2;
+                Ok(TokenPoll::Token("fake-test-value".into()))
+            }) as ExchangeFuture
+        };
+        poll_device_with_exchange(app.clone(), host.clone(), "fake-code".into(), expires, Duration::from_secs(1), target, 1, exchange).await;
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(app.gh_device.lock().await[&host].sequence, 2);
+    }
+
+    #[tokio::test]
+    async fn old_sequence_does_not_mark_new_session() {
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-target";
+        app.gh_device.lock().await.insert(host.into(), DeviceSession {
+            user_code: "FAKE-CODE".into(), verification_uri: "https://example.test".into(),
+            verification_uri_complete: None, expires_at: Instant::now() + Duration::from_secs(60),
+            error: None, device_code: "fake-code".into(), sequence: 2, poll: None,
+        });
+        set_device_error(&app, host, "fake-code", 1, "fake-error".into()).await;
+        assert!(app.gh_device.lock().await[host].error.is_none());
+    }
+
+    #[tokio::test]
     async fn transient_device_poll_errors_retry_with_backoff_until_expiration() {
         let e = crate::testing::env().await;
         let app = e.app.clone();
@@ -1096,6 +1276,7 @@ mod tests {
                 expires_at,
                 error: None,
                 device_code: device_code.clone(),
+                sequence: 0,
                 poll: None,
             },
         );
@@ -1117,6 +1298,7 @@ mod tests {
             expires_at,
             Duration::from_secs(1),
             None,
+            0,
             exchange,
         )
         .await;
@@ -1150,6 +1332,7 @@ mod tests {
                 expires_at,
                 error: None,
                 device_code: device_code.clone(),
+                sequence: 0,
                 poll: None,
             },
         );
@@ -1171,6 +1354,7 @@ mod tests {
             expires_at,
             Duration::from_secs(1),
             None,
+            0,
             exchange,
         )
         .await;
