@@ -105,7 +105,6 @@ var obsFallbackNotes = map[string]string{
 	"claims":       "W1D #2529：judge.CollisionSpawner 缺 CheckClaimCollision 介面，暫不查撞單",
 	"limits":       "W1D #2529：judge 的 NoteCleared 未指派，清撞限後不通知 judge",
 	"notices":      "W1B #2519：delivery.CodexNotices 缺 ScheduleCodexNoticeCapture 介面，暫不排擷取",
-	"blocked":      "W1A #2518：pending_question 的 blocked reason 表未移植，暫視為沒有",
 	"quotaIDs":     "W2 #2521：quota.Identities 未指派，身份一律未知",
 	"quotas":       "W2 #2521：quota.Store 單一實例未指派，暫用 observe 自建的一顆（只寫 shadow DB）",
 	"agyBusy":      "W1D #2539：agybusy.Tracker 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",

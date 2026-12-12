@@ -42,7 +42,6 @@ var runGaps = map[string]string{
 	"setup hooks":         "地基缺口：codex／grok／agy hook 安裝與遠端 kill guard 尚無 Go 實作",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
 	"attach-sweep":        "地基缺口：Rust attach::spawn_sweep／reconcile_orphans 尚無 Go 實作，迴圈與步驟 170 不登記",
-	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
 }
 
 type runAuthority struct {
