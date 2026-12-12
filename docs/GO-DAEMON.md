@@ -113,6 +113,31 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 
 隔離環境跑一輪：`godaemon/cmd/cutover-diff/run-isolated.sh`（Linux；參數原樣傳給工具）。它起測試用 Rust 與 Go、灌 `isolated-seed.sql`，不碰正式環境。`--test-skip-served-by` 略過標頭檢查，只給隔離環境用，任一邊是 7788 時拒絕。
 
+### 切換入口（`scripts/ops/go-front/`）
+
+執行檔 `agents-managerd-go` 與 `cutover-diff` 放 `~/.local/share/agm-go-front/bin/`。`com.agm.go-front.service` 是 Go 前門的 systemd user 單元範本，`go-front.sh` 是切換用的腳本。兩者都還沒安裝、沒在真環境跑過，也沒列進 `install-manifest.tsv`，`ops-sync` 不會裝也不會比對。
+
+```sh
+mkdir -p ~/.local/share/agm-go-front/bin
+install -m 644 scripts/ops/go-front/com.agm.go-front.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now com.agm.go-front.service
+```
+
+| 子指令 | 做什麼 |
+|---|---|
+| `status` | 唯讀。各入口指到哪、兩邊是否回應、正在跑的 Go 開了哪些路由，並抽查一條是不是真的由 Go 回 |
+| `routes <清單或 1A/1B/1C>` | 整份取代 `routes.env` 並重啟 Go 前門；`''` 是全部轉 Rust。15 次輪詢內沒有以新清單正常回應就還原舊清單再重啟 |
+| `compare` | 對開著的路由跑 `cutover-diff`，把正在跑的執行檔 sha256 記進 `compare.json`。`cutover-diff` 的報告沒有版本，`to-go` 靠這份比對 |
+| `to-go --https <port>` | 依序確認 Go 健康、經 Go 拿得到 Rust 的 `/api/healthz`、最近一次 `compare` 通過且 sha256 相同並涵蓋所有開著的路由，才改入口；改完從入口驗證，失敗、中斷或其他入口的設定變了就自動改回 |
+| `to-rust --https <port>` | 退回 7788。不需要 Go、`jq`、備份或鎖；預設印出可直接貼上的 `tailscale` 指令 |
+
+- `routes`、`to-go`、`to-rust` 沒帶 `--yes` 只印要做什麼；`to-go` 這時仍會做唯讀檢查。
+- 檔案都在 `~/.local/share/agm-go-front/`，動手前的清單與完整 serve 設定存在 `backups/`。換了 Go 執行檔要重啟並重跑 `compare`。
+- `to-go` 只接受 HTTPS、`/` 目前指到 7788、沒有額外設定、沒開 funnel 的入口：`tailscale serve` 對開著 funnel 的 port 會順便關掉 funnel。`to-rust` 遇到開著 funnel 的入口改用 `tailscale funnel`，維持公開狀態。
+- serve 設定的備份只供對照；其他入口若被別人同時改動，腳本只警告，不會替它們還原。
+- 單元用 `env -i` 起 Go，只帶 `HOME`、`PATH`、`AM_GO_READ_ROUTES`、`AM_ALLOWED_HOSTS`，所以 bot 的 `AM_*`／`HERDR_*` 和 `AM_GO_P2_GROUPS`、`AM_GATEWAY_SECRET` 都進不去。`routes.env` 不存在時清單是空的，全部轉 Rust。Rust 有設 `AM_ALLOWED_HOSTS` 時，要用 drop-in 設成一樣的值。
+- 單元不依賴 Rust 的啟動順序；`ui-token` 或 `config.toml` 還沒有時 Go 會退出，由 systemd 每 2 秒重試，不設次數上限。
+
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。

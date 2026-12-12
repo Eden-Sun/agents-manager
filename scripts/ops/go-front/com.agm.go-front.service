@@ -1,0 +1,16 @@
+[Unit]
+Description=AGM Go 前門（127.0.0.1:7791 → Rust 7788）
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=%h
+Environment=AM_GO_READ_ROUTES=
+Environment=AM_ALLOWED_HOSTS=
+EnvironmentFile=-%h/.local/share/agm-go-front/routes.env
+ExecStart=/usr/bin/env -i HOME=%h PATH=/usr/local/bin:/usr/bin:/bin AM_GO_READ_ROUTES=${AM_GO_READ_ROUTES} AM_ALLOWED_HOSTS=${AM_ALLOWED_HOSTS} %h/.local/share/agm-go-front/bin/agents-managerd-go --port 7791 --web upstream --upstream http://127.0.0.1:7788 --data-dir %h/.config/agents-manager
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
