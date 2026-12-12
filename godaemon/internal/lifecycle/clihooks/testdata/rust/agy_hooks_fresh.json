@@ -1,0 +1,38 @@
+{
+  "agents-manager": {
+    "PreInvocation": [
+      {
+        "command": "'{DATA}/agy-hook.sh' PreInvocation",
+        "timeout": 5,
+        "type": "command"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "'{DATA}/agy-hook.sh' PreToolUse",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "run_command|manage_task|call_mcp_tool|mcp_.*"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "'{DATA}/agy-hook.sh' SessionStart",
+        "timeout": 5,
+        "type": "command"
+      }
+    ],
+    "Stop": [
+      {
+        "command": "'{DATA}/agy-hook.sh' Stop",
+        "timeout": 5,
+        "type": "command"
+      }
+    ],
+    "enabled": true
+  }
+}
