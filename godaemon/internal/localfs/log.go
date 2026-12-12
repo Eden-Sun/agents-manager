@@ -9,7 +9,7 @@ import (
 )
 
 func AppendLog(files ports.LocalFS, path, line string) error {
-	if files == nil {
+	if files == nil || files.PortMode() == ports.ModeLive {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
 		if err != nil {
 			return err

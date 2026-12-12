@@ -176,11 +176,17 @@ func TestShadowPreviewKeepsRowsWithoutProbingOrBinding(t *testing.T) {
 		if code != http.StatusOK || out["status"] != "running" || out["port"] != float64(fakePort) || out["command"] != "fake command" || out["host"] != host {
 			t.Errorf("GET %s = %d %v", path, code, out)
 		}
-		if code, out := daemonCall(t, h, http.MethodPost, path, ui, map[string]any{"mode": "attach", "port": fakePort}); code != http.StatusConflict {
+		if code, out := daemonCall(t, h, http.MethodPost, path, ui, map[string]any{"mode": "attach", "port": fakePort}); code != http.StatusConflict || out["reason"] != "preview_unavailable" {
 			t.Errorf("POST %s = %d %v", path, code, out)
 		}
 		if code, out := daemonCall(t, h, http.MethodPost, path+"/ticket", ui, nil); code != http.StatusConflict {
 			t.Errorf("ticket %s = %d %v", path, code, out)
+		}
+		if code, out := daemonCall(t, h, http.MethodDelete, path, ui, nil); code != http.StatusConflict || out["reason"] != "preview_stop_failed" {
+			t.Errorf("DELETE %s = %d %v", path, code, out)
+		}
+		if c.preview.service.StopForBot(t.Context(), bot) {
+			t.Errorf("internal stop changed snapshot for %s", bot)
 		}
 		var status, updated string
 		if err := c.conn.QueryRow("SELECT status, updated_at FROM bot_previews WHERE bot_id = ?", bot).Scan(&status, &updated); err != nil || status != "running" || updated != "t" {
@@ -262,16 +268,24 @@ func TestShadowUpdateLogsKeepExternalFilesByteIdentical(t *testing.T) {
 		{"claude", cliupdate.LogFile, "cli_update_done"},
 		{"herdr", herdrupgrade.LogFile, herdrupgrade.EventDone},
 	} {
-		for _, mode := range []string{"symlink", "hardlink", "regular"} {
+		for _, mode := range []string{"symlink", "internal symlink", "hardlink", "regular"} {
 			t.Run(tc.kind+"/"+mode, func(t *testing.T) {
 				c, h, ui := shadowRunAPI(t, nil)
 				log := filepath.Join(c.shadowRoot, tc.name)
 				external := filepath.Join(t.TempDir(), "fake-outside")
 				original := "untouched fake bytes\x00\xff"
 				writeToken(t, external, original)
+				if mode == "internal symlink" {
+					external = filepath.Join(c.shadowRoot, "unrelated")
+					writeToken(t, external, original)
+				}
 				switch mode {
-				case "symlink":
-					if err := os.Symlink(external, log); err != nil {
+				case "symlink", "internal symlink":
+					target := external
+					if mode == "internal symlink" {
+						target = filepath.Base(external)
+					}
+					if err := os.Symlink(target, log); err != nil {
 						t.Fatal(err)
 					}
 				case "hardlink":

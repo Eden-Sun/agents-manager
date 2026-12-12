@@ -291,9 +291,6 @@ func (c *core) wireDomains() error {
 		if err := d.wire(c); err != nil {
 			return fmt.Errorf("wire %s: %w", d.name, err)
 		}
-		if d.name == "deploy" {
-			c.wireDeployPorts()
-		}
 	}
 	return nil
 }

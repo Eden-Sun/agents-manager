@@ -106,3 +106,33 @@ func TestShadowRejectsSharedFilesInConfiguredDataDirectory(t *testing.T) {
 		})
 	}
 }
+
+func TestShadowRejectsDanglingSymlinksBeforeStartupWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		link   string
+		target func(*testing.T) string
+	}{
+		{"within shadow", "fixture-alias", func(*testing.T) string { return "missing" }},
+		{"outside shadow", "service-tokens", func(t *testing.T) string {
+			return filepath.Join(t.TempDir(), "missing")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateShadowTestEnv(t)
+			opts := shadowOptions(t)
+			opts.serveAPI = true
+			root := filepath.Dir(opts.shadowDB)
+			if err := os.Symlink(tc.target(t), filepath.Join(root, tc.link)); err != nil {
+				t.Fatal(err)
+			}
+			before := wholeTree(t, root)
+			if why := refusedCore(t, opts); !strings.Contains(why, "懸空符號連結") {
+				t.Fatalf("expected startup to refuse the dangling symlink, got %q", why)
+			}
+			if !reflect.DeepEqual(before, wholeTree(t, root)) {
+				t.Fatal("rejected startup changed the fixture")
+			}
+		})
+	}
+}

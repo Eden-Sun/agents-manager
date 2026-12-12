@@ -342,7 +342,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - token：用影子目錄的 `ui-token`（`X-AM-Token` header，`/ws` 用 `?token=`）。沒有就產生一顆（0600），不印進 log；service token 放影子目錄的 `service-tokens/<id>.token`。兩者必須是唯一硬連結的一般檔案，符號連結不收。不要把正式的 `ui-token` 複製進去。bot token 看影子 DB。
   - 上游：沒有。原本會轉 Rust 的請求一律回 503 `{"error":"unavailable","reason":"shadow_no_upstream","method":"GET","route":"/api/models","registered":true}`，不帶 `X-AM-Served-By`；Go 沒登記這個方法與路徑時 `route` 是 `null`、`registered` 是 `false`。內容不含實際路徑、query、body 與憑證。
   - 刻意拒絕：`reason` 是 `shadow_refused`（其餘欄位相同，帶 `X-AM-Served-By: go`）。目前只有 `POST /api/fs/dirs`，它會在影子目錄外建資料夾。依賴沒接上的仍回 `not_wired`，碰主機、herdr、外部 HTTP 的回各路由自己的錯誤。
-  - 影子根目錄或 DB（解開符號連結後）等於、包含或位於正式資料目錄（含設定指定的資料目錄）時拒絕啟動；影子根目錄裡有符號連結指到那些地方也一樣。 影子續接會略過對話檔的倒回錨點寫入。
+  - 影子根目錄或 DB（解開符號連結後）等於、包含或位於正式資料目錄（含設定指定的資料目錄）時拒絕啟動；影子根目錄裡有符號連結指到那些地方，或有懸空符號連結，也會拒絕啟動。影子續接會略過對話檔的倒回錨點寫入。
 - 開 shadow 寫池（`db.OpenShadowRW`）與 import `internal/shadow` 只准出現在 `cmd/agents-managerd-go/wire_shadow.go`：`internal/db` 的 formal-path 守門只對這個檔的完整路徑放行（raw `sql.Open` 仍不准），cmd 其他檔與正式程式碼照擋；它的入口 `openShadowPool`／`shadowReplayPorts` 只由 `buildCore`／`newRuntimeSet` 呼叫，`buildCore` 只在 `--shadow-db` 分支內呼叫（`wire_shadow_test.go`）。
 - 單一實例只在 `wire.go` 的 `buildCore` 建：shadow 寫池、`db.CoreStore`、`eventbus.Bus`、`eventbus.TurnBus`（`c.turns`，`messages.Deps.Turns`、`supapi` 等共用）、`intents.Holds`、`appstate.Daemon()`。`events.Worker` 只准在 `wire_events.go`、`hostauth.Manager` 與 `config` shadow store 只准在 `wire_hosts.go` 各建一次（`TestOnlyWirePortsBuildsSideEffectingPorts`）。
 - 各領域檔（lifecycle 分 run／observe／poll／turn／send 五個：`c.lcRun`、`c.lcObs`、`c.lcPoll`、`c.lcTurn`、`c.lcSend`）提供 `wire<領域>(c *core) error`，只建構：服務指標放進自己的 `<領域>Wiring`、背景迴圈 append 到 `c.loops`（名稱必須在 `knownLoops`）、復原步驟 append 到 `c.recover`、關機收尾用 `c.onShutdown`（反序執行，早於關 DB）。

@@ -401,12 +401,9 @@ func checkShadowIsolation(root, shadowDB, liveDataDir string) error {
 			if err := refuse("影子根目錄裡的符號連結 "+path+" 指到的", real); err != nil {
 				return err
 			}
-			if len(liveFiles) == 0 {
-				return nil
-			}
-			st, err = os.Stat(real)
+			st, err = os.Stat(path)
 			if errors.Is(err, fs.ErrNotExist) {
-				return nil
+				return fmt.Errorf("影子根目錄裡有懸空符號連結 %s：%w", path, err)
 			}
 			if err != nil {
 				return err
