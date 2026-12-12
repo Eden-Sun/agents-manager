@@ -12,6 +12,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
+var serviceTokenIDs = []string{"daemon-swap", "herdr-upgrade"}
+
 func initAPI(dataDir string, upstream http.Handler) error {
 	if err := deps.CheckReadRoutes(); err != nil {
 		return err
@@ -30,7 +32,7 @@ func initAPI(dataDir string, upstream http.Handler) error {
 		DB:             live.Pool(),
 		DataDir:        dataDir,
 		UIToken:        token,
-		ServiceTokens:  auth.ServiceTokenSources(dataDir, "daemon-swap", "herdr-upgrade"),
+		ServiceTokens:  auth.ServiceTokenSources(dataDir, serviceTokenIDs...),
 		FleetOperators: cfg.Agents.FleetOperators,
 		Upstream:       upstream,
 		Gate:           live,

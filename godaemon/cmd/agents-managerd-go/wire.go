@@ -36,6 +36,7 @@ type options struct {
 	dataDir   string
 	shadowDB  string
 	shadowRun bool
+	serveAPI  bool
 	mode      ports.Mode
 	port      uint16
 	exe       string
@@ -187,6 +188,9 @@ func buildCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkShadowIsolation(root, opts.shadowDB, opts.dataDir); err != nil {
+		return nil, err
+	}
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return nil, fmt.Errorf("開 shadow 根目錄 %s：%w", root, err)
@@ -243,6 +247,11 @@ func buildCore(opts options) (*core, error) {
 	}
 	c.rt = newRuntimeSet(c)
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
+	if opts.serveAPI {
+		if err := c.openShadowAPI(); err != nil {
+			return fail(fmt.Errorf("影子 /api：%w", err))
+		}
+	}
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
 			return fail(fmt.Errorf("wire %s: %w", d.name, err))
@@ -250,6 +259,9 @@ func buildCore(opts options) (*core, error) {
 	}
 	if err := c.validate(); err != nil {
 		return fail(err)
+	}
+	if opts.serveAPI {
+		c.publishWS()
 	}
 	return c, nil
 }

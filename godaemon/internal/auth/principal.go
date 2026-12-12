@@ -66,10 +66,12 @@ func LoadUIToken(dataDir string) (string, error) {
 	return t.Current()
 }
 
+func ServiceTokenPath(id string) string { return filepath.Join(serviceTokenDir, id+".token") }
+
 func ServiceTokenSources(dataDir string, ids ...string) map[string]Token {
 	out := map[string]Token{}
 	for _, id := range ids {
-		out[id] = &FileToken{path: filepath.Join(dataDir, serviceTokenDir, id+".token")}
+		out[id] = &FileToken{path: filepath.Join(dataDir, ServiceTokenPath(id))}
 	}
 	return out
 }

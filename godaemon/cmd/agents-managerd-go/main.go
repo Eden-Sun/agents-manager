@@ -91,7 +91,7 @@ func serve(ctx context.Context, args []string) error {
 	var wired *core
 	if *shadowDB != "" {
 		exe, _ := os.Executable()
-		wired, err = buildCore(options{dataDir: *dataDir, shadowDB: *shadowDB, shadowRun: *shadowRun, mode: ports.ModeReplay, port: uint16(*port), exe: exe})
+		wired, err = buildCore(options{dataDir: *dataDir, shadowDB: *shadowDB, shadowRun: *shadowRun, serveAPI: true, mode: ports.ModeReplay, port: uint16(*port), exe: exe})
 		if err != nil {
 			return err
 		}

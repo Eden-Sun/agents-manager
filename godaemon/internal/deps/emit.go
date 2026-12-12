@@ -115,6 +115,9 @@ func P2GroupEnabled(group string) bool {
 	if group == "" {
 		return false
 	}
+	if standalone() {
+		return true
+	}
 	for _, g := range strings.Split(os.Getenv(P2GroupsEnv), ",") {
 		if strings.TrimSpace(g) == group {
 			return true

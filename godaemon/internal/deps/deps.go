@@ -20,6 +20,8 @@ type Deps struct {
 	FleetOperators []string
 	Upstream       http.Handler
 	Gate           Gate
+	Standalone     bool
+	Refuse         func(method, pattern string) http.Handler
 }
 
 type Access int
@@ -161,6 +163,12 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			return
 		}
 		serve := func(d Deps) {
+			h := h
+			if d.Refuse != nil {
+				if no := d.Refuse(method, pattern); no != nil {
+					h = no
+				}
+			}
 			if a == SelfAuthenticated {
 				h.ServeHTTP(w, r)
 				return
@@ -170,7 +178,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
 				serve(d)
-			} else if rustReady(d.Upstream, w, r) {
+			} else if d.Standalone || rustReady(d.Upstream, w, r) {
 				whileReadable(&d, w, r, serve)
 			}
 		})
