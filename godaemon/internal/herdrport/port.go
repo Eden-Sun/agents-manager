@@ -407,6 +407,7 @@ func agentInfo(a herdr.AgentInfo) ports.HerdrAgentInfo {
 		Status:                string(a.AgentStatus),
 		TerminalTitleStripped: a.TerminalTitleStripped,
 		TerminalID:            a.TerminalID,
+		Cwd:                   a.Cwd,
 	}
 	if len(a.AgentSession) > 0 && string(a.AgentSession) != "null" {
 		var s ports.HerdrAgentSession

@@ -136,7 +136,7 @@ func (f *fakeHerdr) methods() []string {
 }
 
 func agentWire(name string) map[string]any {
-	return map[string]any{"name": name, "agent": "codex", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t1", "pane_id": "w1:p1",
+	return map[string]any{"name": name, "agent": "codex", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t1", "pane_id": "w1:p1", "cwd": "/repo",
 		"terminal_id": "term-1", "agent_session": map[string]any{"agent": "codex", "kind": "id", "value": "sess-1"}}
 }
 
@@ -267,7 +267,7 @@ func TestEveryPortMethodCallsTheHerdrMethodRustUses(t *testing.T) {
 	}
 	agents, err := p.AgentList(ctx, fence, s)
 	check("agent.list", err)
-	want := ports.HerdrAgentInfo{Name: "a", Kind: "codex", PaneID: "w1:p1", WorkspaceID: "w1", TabID: "w1:t1", Status: "idle", TerminalID: strp("term-1"), AgentSession: &ports.HerdrAgentSession{Kind: strp("id"), Value: "sess-1"}}
+	want := ports.HerdrAgentInfo{Name: "a", Kind: "codex", PaneID: "w1:p1", WorkspaceID: "w1", TabID: "w1:t1", Status: "idle", Cwd: strp("/repo"), TerminalID: strp("term-1"), AgentSession: &ports.HerdrAgentSession{Kind: strp("id"), Value: "sess-1"}}
 	if len(agents) != 1 || !reflect.DeepEqual(agents[0], want) {
 		t.Fatalf("agents = %+v", agents)
 	}

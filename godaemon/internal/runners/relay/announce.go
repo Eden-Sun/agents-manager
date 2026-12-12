@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
@@ -47,8 +48,8 @@ func (d *Deps) RouteProblem() string {
 		d.Hosts == nil || d.Support == nil || d.Watch == nil || d.Sessions == nil || d.Relays == nil {
 		return "relay 路由的依賴沒接齊"
 	}
-	if d.Mode != ports.ModeReplay {
-		return "relay 路由在 go-p3 只接影子（replay）模式，Mode 是 " + string(d.Mode)
+	if d.Mode != ports.ModeReplay && d.Mode != ports.ModeLive {
+		return "relay 路由不認得執行模式 " + strconv.Quote(string(d.Mode))
 	}
 	for _, f := range []struct {
 		name string
@@ -57,8 +58,8 @@ func (d *Deps) RouteProblem() string {
 		if f.v == nil {
 			continue
 		}
-		if m, ok := f.v.(ports.ModeMarker); !ok || m.PortMode() != ports.ModeReplay {
-			return f.name + " 沒有標 replay 的 PortMode（會碰真 pane、真 herdr 或正式家目錄）"
+		if m, ok := f.v.(ports.ModeMarker); !ok || m.PortMode() != d.Mode {
+			return f.name + " 的 PortMode 與 relay 的執行模式 " + string(d.Mode) + " 不一致"
 		}
 	}
 	return ""
