@@ -80,6 +80,7 @@ crates/am-lifecycle/src/daemon_notice.rs|daemon,go|@rust|@default
 daemon/src/runners/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/child_credentials.rs|daemon,go|@rust|@default
 crates/am-base/src/credential_spawn.rs|daemon,go|@rust|@default
+crates/am-base/src/upstream_update.rs|daemon,go|@rust|@default
 daemon/src/expert_peers.rs|daemon,go|@rust|@default
 daemon/src/expert_cluster.rs|daemon,go|@rust|@default
 daemon/src/relay_title.rs|daemon,go|@rust|@default
@@ -88,6 +89,12 @@ crates/am-config/src/lib.rs|daemon,go|@rust|@default
 daemon/src/runners/bulk_restart.rs|daemon,go|@rust|@default
 daemon/src/runners/reconcile.rs|daemon,go|@rust|@default
 daemon/src/runners/events.rs|daemon,go|@rust|@default
+daemon/src/claude_session_watch.rs|daemon,go|@rust|@default
+daemon/src/runners/upstream_update.rs|daemon,go|@rust|@default
+crates/am-base/src/changelog.rs|daemon,go|@rust|@default
+crates/am-base/src/update_watch.rs|daemon,go|@rust|@default
+daemon/src/runners/update_watch.rs|daemon,go|@rust|@default
+crates/am-base/src/release_triage/ledger.rs|daemon,go|@rust|@default
 daemon/src/runners/panes.rs|daemon,go|@rust|@default
 daemon/src/runners/app_ports_p11.rs|daemon,go|@rust|@default
 daemon/src/panes.rs|daemon,go|@rust|@default
@@ -151,7 +158,6 @@ crates/am-base/src/cargo_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_shim.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_busy.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/hookrecv.rs|daemon,go|@rust|@default
-crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/limit_banner.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/screen.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/unsent_draft.rs|daemon,go|@rust|@default
