@@ -523,3 +523,64 @@ func TestAMuseSpoolStopCannotReplaceANewerReply(t *testing.T) {
 		})
 	}
 }
+
+func TestAMixedMuseReplyStaysPrivateAcrossResultNotices(t *testing.T) {
+	t.Parallel()
+	const first = "fake private short reply"
+	const full = "fake private complete response"
+	for _, timing := range []string{"after_notice", "before_notice_turn", "existing_correction"} {
+		t.Run(timing, func(t *testing.T) {
+			e := setup(t)
+			e.museSetup()
+			e.museSent("original", "Original prompt", e.ago(time.Minute))
+			e.say("assignment", "cc", "original", "user", "Original prompt", "web")
+			e.say("supplement", "cc", "original", "user", "fake private supplement", "web")
+			e.sql("UPDATE messages SET sent_via='supplement' WHERE id='supplement'")
+			if !e.museInbox("c", museStop(museTurnOne, first), e.ago(50*time.Second), true) {
+				t.Fatal("initial Stop was not accepted")
+			}
+			e.sql("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES('mixed','x','c','mixed-key','Original prompt','[]','original','answered',?)", db.IsoIn(-60))
+			revise := func() {
+				if !e.museInbox("c", museStop(museTurnOne, full), e.ago(40*time.Second), true) {
+					t.Fatal("updated Stop was not accepted")
+				}
+			}
+			prompter := museNoticePrompter{e: e, beforeFirstNotice: func(text string) {
+				if !strings.Contains(text, "無法可靠歸屬回覆") || strings.Contains(text, "fake private") {
+					t.Fatalf("initial notice revealed mixed input or reply: %q", text)
+				}
+				if timing == "before_notice_turn" {
+					revise()
+				}
+			}}
+			d := relay.Deps{Store: e.p.DB, Locks: relay.NewLocks(), Policy: museNoticePolicy{}, Prompter: prompter}
+			d.Sweep(ctx)
+			d.Sweep(ctx)
+			if got := e.one("SELECT state FROM relay_requests WHERE id='mixed'"); got != "notified" {
+				t.Fatalf("initial result notice was not delivered: %q", got)
+			}
+
+			wantCorrections := "0"
+			if timing == "existing_correction" {
+				e.sql(`INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,completed_at)
+					VALUES ('legacy','cc','rc','external','completed','ok','muse-stop-followup:original:legacy',?,?)`, db.Now(), db.Now())
+				e.say("legacy-reply", "cc", "legacy", "assistant", full, "hook")
+				wantCorrections = "1"
+			} else if timing == "after_notice" {
+				revise()
+			}
+			d.Sweep(ctx)
+			if got := e.one("SELECT COUNT(*) FROM turns WHERE client_request_id GLOB 'muse-stop-followup:original:*'"); got != wantCorrections {
+				t.Errorf("correction turns = %s, want %s", got, wantCorrections)
+			}
+			if timing != "existing_correction" && e.museAssistant("original") != full {
+				t.Error("the target conversation lost the revised reply")
+			}
+			notices := e.one(`SELECT COALESCE(group_concat(m.content), '') FROM turns t JOIN messages m ON m.turn_id=t.id
+				WHERE t.client_request_id GLOB 'relay-result:mixed:*' AND m.role='user'`)
+			if !strings.Contains(notices, "無法可靠歸屬回覆") || strings.Contains(notices, "fake private") {
+				t.Fatalf("requester notices contain unexpected content: %q", notices)
+			}
+		})
+	}
+}

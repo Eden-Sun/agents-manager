@@ -800,13 +800,22 @@ func TestRelayRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
 		"sqlExistingTurn": sqlExistingTurn, "sqlMarkUnavailable": sqlMarkUnavailable, "sqlCluster": sqlCluster,
 		"sqlFailPending": sqlFailPending, "sqlHasInflight": sqlHasInflight, "sqlFailUndeliverable": sqlFailUndeliverable,
 		"sqlAttemptPlus": sqlAttemptPlus, "sqlTargetTurn": sqlTargetTurn, "sqlAdvance": sqlAdvance,
-		"sqlInsertUnabsorbed": sqlInsertUnabsorbed, "sqlMixed": sqlMixed, "sqlResultTmpl": sqlResultTmpl,
+		"sqlInsertUnabsorbed": sqlInsertUnabsorbed, "sqlResultTmpl": sqlResultTmpl,
 		"sqlPreviousNotice": sqlPreviousNotice, "sqlSetNoticeTurn": sqlSetNoticeTurn, "sqlMarkNotified": sqlMarkNotified,
 		"sqlFailUnconfirmed": sqlFailUnconfirmed, "sqlNoticeAttempt": sqlNoticeAttempt, "sqlFailRetryLimit": sqlFailRetryLimit,
 		"sqlFailDenied": sqlFailDenied, "sqlFailNoticeUnknown": sqlFailNoticeUnknown,
 	} {
 		if !strings.Contains(rust, stmt) {
 			t.Errorf("%s is not verbatim in relay_requests.rs:\n%s", name, stmt)
+		}
+	}
+	if !strings.Contains(rust, db.MixedTurnInputSQL) {
+		predicates, err := os.ReadFile("../../../../crates/am-base/src/db/predicates.rs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(predicates), db.MixedTurnInputSQL) {
+			t.Errorf("mixed input SQL drifted: %s", db.MixedTurnInputSQL)
 		}
 	}
 	for _, c := range []string{`pub const WITHDRAWN_PREFIX: &str = "withdrawn:";`, "const INSERT_ABSORB_WAIT_SECS: i64 = 600;", `get("AM_RELAY_FOLLOWUP_SEC", 7200)`, `get("AM_RELAY_FOLLOWUP_MERGE_SEC", 120)`, msgPlainWithdrawn, msgBasisMissing, msgDeputyGone, msgSpecialistGone, msgAlreadyTerminal, errUndeliverable, errTemporarilyNoDeliver} {

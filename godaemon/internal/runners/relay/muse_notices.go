@@ -23,8 +23,8 @@ func noticeIncludesReply(notice, reply, kind string) bool {
 	return ok && strings.HasPrefix(block, fence+"text\n"+excerpt+"\n"+fence+"\n")
 }
 
-func (d *Deps) markResultNotified(ctx context.Context, id, to string, turn *string, combined bool) error {
-	if turn == nil || combined {
+func (d *Deps) markResultNotified(ctx context.Context, id, to string, turn *string, supplemented bool) error {
+	if turn == nil || supplemented {
 		return d.exec(ctx, sqlMarkNotified, db.Now(), id)
 	}
 
@@ -42,9 +42,10 @@ func (d *Deps) markResultNotified(ctx context.Context, id, to string, turn *stri
 				ORDER BY created_at DESC,rowid DESC LIMIT 1)
 			WHERE r.id=? AND r.state='answered' AND t.id=? AND t.status='completed'
 			  AND b.kind='muse' AND m.source='hook' AND m.updated_at IS NOT NULL
+			  AND NOT (`+db.MixedTurnInputSQL+`)
 			  AND NOT EXISTS (SELECT 1 FROM turns f WHERE f.conversation_id=t.conversation_id
 			    AND f.origin='external' AND f.client_request_id GLOB ?)`,
-			[]any{id, *turn, link + "*"}, &conv, &run, &reply, &kind)
+			[]any{id, *turn, *turn, link + "*"}, &conv, &run, &reply, &kind)
 		if err != nil {
 			return err
 		}

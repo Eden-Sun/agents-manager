@@ -751,6 +751,16 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		}
 	}
 	if chosen != nil {
+		if correction {
+			var mixed bool
+			if err := d.read(func(q db.CoreConn) error {
+				var err error
+				mixed, err = exists(ctx, q, db.MixedTurnInputSQL, turn)
+				return err
+			}); err != nil || mixed {
+				return err
+			}
+		}
 		var orig, prev *string
 		if err := d.read(func(q db.CoreConn) error {
 			var err error
@@ -1131,7 +1141,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			if unabsorbed, err = exists(ctx, q, sqlInsertUnabsorbed, to, toConv, *turn, db.IsoIn(-insertAbsorbWaitSecs)); err != nil || unabsorbed {
 				return err
 			}
-			mixed, err = exists(ctx, q, sqlMixed, *turn)
+			mixed, err = exists(ctx, q, db.MixedTurnInputSQL, *turn)
 			return err
 		}); err != nil || unabsorbed {
 			return err
@@ -1186,7 +1196,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			return err
 		}
 		if prevDelivery == "ok" && prevVerified == 1 && prevStatus != "queued" {
-			return d.markResultNotified(ctx, id, to, turn, mixed || supplemented)
+			return d.markResultNotified(ctx, id, to, turn, supplemented)
 		}
 		if prevStatus == "queued" || (prevStatus == "in_flight" && prevDelivery != "failed") {
 			return nil

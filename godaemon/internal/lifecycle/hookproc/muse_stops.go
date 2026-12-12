@@ -115,8 +115,16 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
 		if err != nil {
 			return err
 		}
+		createCorrection := noticed || latest != turn
+		if createCorrection {
+			mixed, _, err := scalar[bool](ctx, q, db.MixedTurnInputSQL, turn)
+			if err != nil || mixed && latest != turn {
+				return err
+			}
+			createCorrection = !mixed
+		}
 		now := db.Now()
-		if noticed || latest != turn {
+		if createCorrection {
 			resultTurn = db.NewULID()
 			if _, err := q.ExecContext(ctx, `INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,completed_at,source_event_id)
                VALUES (?,?,?,'external','completed','ok',?,?,?,?)`, resultTurn, original.ConversationID, original.RunID, link+resultTurn, now, now, eventID); err != nil {
