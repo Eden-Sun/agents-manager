@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
@@ -16,8 +15,6 @@ import (
 )
 
 const (
-	Delay = 500 * time.Millisecond
-
 	BannerNotice = "codex 畫面上有帳號安全提醒橫幅（`Press a number to choose`）。橫幅開著時打字，開頭的數字會被 codex 當成選項吃掉，" +
 		"所以這則訊息沒有送出（一個字都沒打）；daemon 也不會替你按 Esc 或任何鍵。請到「終端」處理橫幅（選一個選項，或按 Esc 關掉），" +
 		"關掉後排著的訊息會照常重試送出。"
@@ -27,14 +24,9 @@ const (
 
 type Deps struct {
 	Store        *db.CoreStore
-	Clock        ports.Clock
-	Locks        ports.BotLock
-	Tasks        ports.BgTasks
-	Lifetime     context.Context
 	Insert       func(ctx context.Context, m messages.NewMessage) (db.Message, error)
 	Emit         func(ctx context.Context, kind string, payload map[string]any)
 	ObserveCodex func(ctx context.Context, run db.Run, screen string)
-	Capture      func(ctx context.Context, bot ports.BotID, run ports.RunID) error
 }
 
 type Service struct {
@@ -46,26 +38,10 @@ type Service struct {
 var _ delivery.CodexNotices = (*Service)(nil)
 
 func New(d Deps) (*Service, error) {
-	if d.Store == nil || d.Clock == nil || d.Locks == nil || d.Tasks == nil || d.Lifetime == nil || d.Insert == nil || d.Emit == nil || d.ObserveCodex == nil || d.Capture == nil {
+	if d.Store == nil || d.Insert == nil || d.Emit == nil || d.ObserveCodex == nil {
 		return nil, errors.New("codexnotice: missing dependency")
 	}
 	return &Service{d: d, open: map[ports.RunID]struct{}{}}, nil
-}
-
-func (s *Service) ScheduleCodexNoticeCapture(bot, run string) {
-	s.d.Tasks.Go(s.d.Lifetime, "codex notice capture", func(ctx context.Context) {
-		if err := s.d.Clock.Sleep(ctx, Delay); err != nil {
-			return
-		}
-		guard, err := s.d.Locks.LockBot(ctx, bot)
-		if err != nil {
-			return
-		}
-		defer guard.Unlock()
-		if err := s.d.Capture(ctx, bot, run); err != nil {
-			slog.Debug("codex notice capture failed", "bot", bot, "run", run, "error", err)
-		}
-	})
 }
 
 func (s *Service) ObserveHookReview(ctx context.Context, run db.Run, screen string) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
@@ -62,7 +63,7 @@ type Deps struct {
 	Locks    Locks
 	Bus      Bus
 	Env      Env
-	Page     func(ctx context.Context) ([]byte, string, bool)
+	Embedded func(w http.ResponseWriter, r *http.Request, name string) bool
 	SvgCheck func(botID string, files []core.SvgListFile)
 }
 

@@ -16,11 +16,7 @@ type recoveryInputs struct {
 	Maintenance herdrrecovery.Maintenance
 }
 
-var pendingRecoveryInputs = map[string]string{
-	"Authority": "W6 #2525（hosts 的 HostAuthority：Fence／IsCurrent）",
-	"PassLock":  "W2 #2521（reconcile.Runner.LockHostPass，與 reconcile 同一張 host pass 鎖）",
-	"Restarter": "W1A #2518（restart_bot_resume_native，沿用收到的 ctx）",
-}
+var pendingRecoveryInputs = map[string]string{}
 
 type reconnectRecovery struct {
 	c     *core

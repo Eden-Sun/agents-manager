@@ -97,6 +97,9 @@ type apibotWiring struct {
 	sweeper   *runner.Sweeper
 	retention *apibotrt.Retention
 	stop      *apibotrt.APIBots
+	apiCap    *apibotCap
+	apiStart  *apibotStart
+	apiPrompt *apibotPrompt
 }
 
 func wireAPIBot(c *core) error {
@@ -152,6 +155,9 @@ func wireAPIBot(c *core) error {
 			_, err := db.APIBotRecoverUnknown(ctx, c.store, run)
 			return err
 		}},
+	}
+	if err := wireAPIBotPorts(c); err != nil {
+		return err
 	}
 	peers.Stop = func() *stop.Service { return c.lcRun.stop }
 	peers.AgentMD = func(ctx context.Context, project db.Project) (string, error) {

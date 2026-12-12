@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -18,7 +19,7 @@ func newRelayFixtureAt(t *testing.T, screens ...string) (*Relay, *db.CoreStore, 
 		steps = append(steps, readStep{text: s})
 	}
 	h := &relayHooks{tui: &scriptedTUI{reads: map[string][]readStep{"pane": steps}}}
-	return NewRelay(store, h), store, h, path
+	return NewRelay(store, h, appstate.NewBackground()), store, h, path
 }
 
 func relayUnreadable(t *testing.T, path, table string) func() {

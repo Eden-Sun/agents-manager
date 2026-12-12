@@ -258,7 +258,7 @@ func TestCollectDueClosesDefersWithBackoffAndGivesUpOldMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []string
-	CollectDue(ctx, d, now, func(_ context.Context, m Mark) (string, error) {
+	CollectDue(ctx, d, func() time.Time { return now }, func(_ context.Context, m Mark) (string, error) {
 		seen = append(seen, m.TurnID)
 		if m.TurnID == "ok" {
 			return "done", nil
@@ -289,7 +289,7 @@ func TestCollectDueKeepsAMarkExactlyAtTheGiveUpAge(t *testing.T) {
 	if err := MarkOpen(ctx, d, "edge", "b1", "local", "c1", nil, nil, false, "2026-11-24T12:00:00.000Z"); err != nil {
 		t.Fatal(err)
 	}
-	CollectDue(ctx, d, now, func(context.Context, Mark) (string, error) { return "", errors.New("later") })
+	CollectDue(ctx, d, func() time.Time { return now }, func(context.Context, Mark) (string, error) { return "", errors.New("later") })
 	if st, n, _, _ := markRow(t, d, "edge"); st != "open" || n != 1 {
 		t.Fatalf("edge = %s %d", st, n)
 	}
@@ -320,7 +320,7 @@ func TestSweepRemovesExpiredAndOverCapFilesOnceAndClosesStaleMarks(t *testing.T)
 	if err := MarkOpen(ctx, d, "fresh", "b1", "local", "c1", nil, nil, false, "2026-11-26T11:00:00.000Z"); err != nil {
 		t.Fatal(err)
 	}
-	Sweep(ctx, d, now)
+	Sweep(ctx, d, now, func(_ context.Context, p string) error { return os.Remove(p) })
 	for _, p := range []string{old, big} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s not removed: %v", p, err)

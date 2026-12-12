@@ -13,7 +13,6 @@ import (
 )
 
 var hostConnGaps = map[string]string{
-	"peers.RearmRelay":   "W1D #2529：relay-watch rearm",
 	"peers.BeforeDetect": "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
 }
 

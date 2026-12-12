@@ -46,6 +46,7 @@ type runnersWiring struct {
 	modelsRefresh *runaux.Refresher
 	agyProbes     *rq.AgyProbes
 	agy           *rq.AgyDeps
+	pollers       quotaPollers
 	probes        *quotaRun
 	remoteTrash   *remotetrash.Trash
 	remotePurge   *remotepurge.Sweeper

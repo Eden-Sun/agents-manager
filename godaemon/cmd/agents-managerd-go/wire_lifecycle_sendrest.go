@@ -7,21 +7,18 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexnotice"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumegate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/agyauth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/composerwatch"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/sessionpause"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 )
 
 func (c *core) bindSendRest() error {
-	p, in, io := &c.lcSend.peers, &c.events.in, liveIO{c}
+	p := &c.lcSend.peers
 	emit := func(ctx context.Context, kind string, payload map[string]any) { c.runnerEmit(ctx, kind, payload) }
 
 	gate, err := resumegate.New(resumegate.Deps{Store: c.store, Clock: c.rt.Clock, Messages: c.lcPoll.messages})
@@ -42,41 +39,12 @@ func (c *core) bindSendRest() error {
 	}
 
 	notices, err := codexnotice.New(codexnotice.Deps{
-		Store: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, Tasks: c.rt.BgTasks, Lifetime: c.lifetime(),
-		Insert: c.lcPoll.messages.Insert, Emit: emit, ObserveCodex: p.ObserveCodexScreen, Capture: pollEffects{c}.CaptureUsageNotices,
+		Store: c.store, Insert: c.lcPoll.messages.Insert, Emit: emit, ObserveCodex: p.ObserveCodexScreen,
 	})
 	if err != nil {
 		return err
 	}
-	p.CodexNotices, in.CodexNotice = notices, notices
-	c.lcRun.peers.ScheduleCodexNoticeCapture = notices.ScheduleCodexNoticeCapture
-
-	drafts, err := composerwatch.New(composerwatch.Deps{
-		Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Lifetime: c.lifetime(),
-		Pane: func(ctx context.Context, run db.Run) (composerdraft.Pane, bool) {
-			pane, ok := c.apiPaneForRun(ctx, run)
-			return apiDraftPane{pane}, ok
-		},
-		Snapshot: c.lcSend.send.Draft.Snapshot, Emit: emit,
-	})
-	if err != nil {
-		return err
-	}
-	in.Composer = drafts
-
-	paused, err := sessionpause.New(sessionpause.Deps{
-		Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Lifetime: c.lifetime(), Marks: c.lcObs.paused,
-		ReadVisible:          io.ReadVisible,
-		ToolConfirmation:     func(run ports.RunID) bool { return p.AgyBusy != nil && p.AgyBusy.ToolConfirmationPending(run) },
-		EmitBotStatus:        io.emitStatus,
-		FlushQueued:          c.lcSend.send.Queue.ScheduleFlushQueued,
-		ComposerIdle:         drafts.OnIdle,
-		CloseAfterMenuClosed: c.lcPoll.stuck.CloseAfterSessionPaused,
-	})
-	if err != nil {
-		return err
-	}
-	in.SessionPause = paused
+	p.CodexNotices = notices
 
 	auth, err := agyauth.New(agyauth.Deps{
 		Agy:             func() *rq.AgyDeps { return c.run.agy },

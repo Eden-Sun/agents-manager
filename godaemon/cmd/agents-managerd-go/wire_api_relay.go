@@ -45,14 +45,14 @@ type apiRelayWiring struct {
 
 func wireAPIRelay(c *core) {
 	sessions := apiRelaySessions{c.hosts.sessions}
-	watch := live.NewRelay(c.store, apiRelayHooks{c: c, sessions: sessions})
+	watch := live.NewRelay(c.store, apiRelayHooks{c: c, sessions: sessions}, c.rt.BgTasks)
 	cluster := &apiRelayCluster{c: c}
 	late := apiRelayQuota{c}
 	hosts := apiRelayHosts{runwire.SpawnHosts{Auth: c.hosts.authority, Sessions: c.rt.HostRuntime, Herdr: c.rt.HerdrPort}}
 	d := &relay.Deps{
 		Store: c.store, Locks: c.run.relayLocks, Gate: c.run.spawnGate, Clock: c.rt.Clock, Mode: c.rt.Mode,
 		Prompter: apiRelayPrompter{c.lcSend.send.Orchestrator}, Turns: c.lcSend.send.Orchestrator, Announce: c.lcSend.send.Queue,
-		Inbox: c.lcRun.run.Inbox, Clusters: cluster, Ledger: ledger.DeputyLedger{Store: c.store}, APIBots: apiRelayAPIBots{},
+		Inbox: c.lcRun.run.Inbox, Clusters: cluster, Ledger: ledger.DeputyLedger{Store: c.store}, APIBots: apiRelayAPIBots{c},
 		Activity: apiRelayActivity{c}, Background: apiRelayBackground{c},
 		Hosts: hosts, Herdr: hosts, Roles: relay.StoreRoles{Store: c.store},
 		Support: apiRelaySupport{
@@ -186,22 +186,6 @@ func (p apiRelayPrompter) PromptQueueIfBusy(ctx context.Context, bot, text, crid
 	}
 	from.Auth = src.Auth
 	return p.o.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, attachments, from, false, nil)
-}
-
-type apiRelayAPIBots struct{}
-
-var _ relay.APIBots = apiRelayAPIBots{}
-
-func (apiRelayAPIBots) TotalCapReached(context.Context, string) (bool, string, string, error) {
-	return false, "", "", apiPortMissing("relay.APIBots")
-}
-
-func (apiRelayAPIBots) NativeStart(context.Context, string) (*string, error) {
-	return nil, apiPortMissing("relay.APIBots")
-}
-
-func (apiRelayAPIBots) NativePrompt(context.Context, string, string, string) (string, error) {
-	return "", apiPortMissing("relay.APIBots")
 }
 
 type apiRelayActivity struct{ c *core }

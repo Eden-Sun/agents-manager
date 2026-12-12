@@ -255,6 +255,7 @@ type Deps struct {
 	BotHost      func(ctx context.Context, botID string) (string, error)
 	ClaudeTarget func(host string) (string, bool)
 	BotStatus    func(ctx context.Context, botID string)
+	RunIfCurrent func(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
 }
 
 type Watcher struct {
@@ -264,7 +265,7 @@ type Watcher struct {
 
 func New(d Deps) (*Watcher, error) {
 	if d.Store == nil || d.Disk == nil || d.Disk.Fence == nil || d.Disk.IsCurrent == nil || d.Disk.Probe == nil || d.ReadPane == nil ||
-		d.Observe == nil || d.RetainRuns == nil || d.RetainBots == nil || d.BotHost == nil || d.ClaudeTarget == nil || d.BotStatus == nil {
+		d.Observe == nil || d.RetainRuns == nil || d.RetainBots == nil || d.BotHost == nil || d.ClaudeTarget == nil || d.BotStatus == nil || d.RunIfCurrent == nil {
 		return nil, errors.New("update watch: every dependency is required")
 	}
 	return &Watcher{d: d, every: Sweep}, nil
@@ -425,20 +426,22 @@ func (w *Watcher) sweepOne(ctx context.Context, run db.Run) {
 	if seen != nil {
 		slog.Info("有新版等著處理", "run", run.ID, "bot", run.BotID, "kind", kind)
 	}
-	if !w.d.Disk.IsCurrent(ctx, fence) {
-		return
-	}
 	var affected int64
-	err = w.d.Store.Write(ctx, func(q db.CoreConn) error {
-		res, err := q.ExecContext(ctx, sqlSetNotice, seen, run.ID, run.UpdateNotice)
-		if err != nil {
+	current, err := w.d.RunIfCurrent(ctx, fence, func(ctx context.Context) error {
+		return w.d.Store.Write(ctx, func(q db.CoreConn) error {
+			res, err := q.ExecContext(ctx, sqlSetNotice, seen, run.ID, run.UpdateNotice)
+			if err != nil {
+				return err
+			}
+			affected, err = res.RowsAffected()
 			return err
-		}
-		affected, err = res.RowsAffected()
-		return err
+		})
 	})
 	if err != nil {
 		slog.Warn("could not write update_notice", "run", run.ID, "error", err)
+		return
+	}
+	if !current {
 		return
 	}
 	if affected != 1 {
