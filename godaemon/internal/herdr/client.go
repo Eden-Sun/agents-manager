@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
 )
 
 const (
@@ -195,7 +197,7 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 }
 
 func (c *Client) callContext(ctx context.Context, method string, params any, timeout time.Duration) (json.RawMessage, error) {
-	if err := ctx.Err(); err != nil {
+	if err := ctxcut.Err(ctx); err != nil {
 		return nil, err
 	}
 	id := c.nextID()
@@ -276,7 +278,7 @@ func (c *Client) exchange(ctx context.Context, line []byte, method string, timeo
 }
 
 func ctxOr(ctx context.Context, err error) error {
-	if cerr := ctx.Err(); cerr != nil {
+	if cerr := ctxcut.Err(ctx); cerr != nil {
 		return cerr
 	}
 	return err
@@ -344,7 +346,7 @@ func (c *Client) PingContext(ctx context.Context) (Pong, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if cerr := ctx.Err(); cerr != nil {
+	if cerr := ctxcut.Err(ctx); cerr != nil {
 		return Pong{}, cerr
 	}
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -77,7 +78,7 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 	req.Header.Set("Authorization", "Bearer "+u.Key)
 	req.Header.Set("Content-Type", u.ContentType)
 	transport := func(err error) error {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctxcut.Err(ctx), context.DeadlineExceeded) {
 			return ErrTimeout
 		}
 		return ErrUnconfirmed
