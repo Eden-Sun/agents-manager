@@ -6,7 +6,6 @@ import (
 	"os"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
@@ -16,21 +15,21 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 )
 
 type apiWiring struct {
 	hookInbox hookinbox.Inbox
 	runtime   apicore.Runtime
+	state     apiStateInputs
 }
 
 func wireAPI(c *core) error {
-	c.api = apiWiring{hookInbox: hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}}
-	u := apiUnwired{}
+	c.api = apiWiring{hookInbox: hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}, state: c.api.state}
+	u, state := apiUnwired{}, apiStateSources{c}
 	c.api.runtime = apicore.Runtime{
 		Store: c.store, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
-		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: apiStateSources{}}, Baseline: u},
+		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  projecthooks.Hooks{Store: c.store},
 		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: apiHookSink{events: c.statusLineSubmitter},
@@ -42,41 +41,6 @@ func wireAPI(c *core) error {
 func apiLocalHome() string {
 	home, _ := os.UserHomeDir()
 	return home
-}
-
-type apiStateSources struct{}
-
-var _ stateview.Sources = apiStateSources{}
-
-func (apiStateSources) Config(context.Context) (stateview.Config, error) {
-	return stateview.Config{}, apiPortMissing("stateview.Sources")
-}
-func (apiStateSources) Connected() bool                                         { return false }
-func (apiStateSources) Asleep(context.Context) map[string]stateview.SleepMarker { return nil }
-func (apiStateSources) Previews(context.Context) (map[string]any, error) {
-	return nil, apiPortMissing("stateview.Sources")
-}
-func (apiStateSources) LimitHits(context.Context, []db.Bot) map[string]quota.LimitHit { return nil }
-func (apiStateSources) StaleHosts() map[string]bool                                   { return nil }
-func (apiStateSources) LocalShimStale(string, bool) bool                              { return false }
-func (apiStateSources) BotConnected(context.Context, db.Bot, string) bool             { return false }
-func (apiStateSources) RunValue(context.Context, db.Bot, *db.Run, *cacheclock.LastTurn) (any, error) {
-	return nil, apiPortMissing("stateview.Sources")
-}
-func (apiStateSources) PolicyRevNow(db.Bot, map[string]any, bool) (string, bool) { return "", false }
-func (apiStateSources) LaunchStale(db.Bot, db.Run) bool                          { return false }
-func (apiStateSources) Deferred(string) bool                                     { return false }
-func (apiStateSources) LowPriority(string) any                                   { return nil }
-func (apiStateSources) ClusterNames(string, []db.Bot, map[string]db.Run) map[string]string {
-	return nil
-}
-func (apiStateSources) GitHub(context.Context, string) any { return nil }
-func (apiStateSources) Top(context.Context) (stateview.Top, error) {
-	return stateview.Top{}, apiPortMissing("stateview.Sources")
-}
-
-func (apiUnwired) Baseline(context.Context) (stateview.BaselineConfig, error) {
-	return stateview.BaselineConfig{}, apiPortMissing("stateview.BaselineSource")
 }
 
 func (c *core) apiEmit(kind string, payload map[string]any) {

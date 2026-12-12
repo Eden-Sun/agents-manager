@@ -22,7 +22,7 @@ import (
 const coreRouteToken = "ui-core-route-token"
 
 func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
-	_ = shadowCore(t, nil)
+	c0 := shadowCore(t, nil)
 	_, ro := testdb.Fresh(t, "")
 	var forwarded []string
 	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +37,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 	t.Setenv(deps.P2GroupsEnv, "core")
 	handler := routes.Handler(http.NotFoundHandler())
 	for _, c := range []struct{ method, path, body, what string }{
-		{http.MethodGet, "/api/state", "", "stateview.Sources"},
+		{http.MethodGet, "/api/state", "", stateSourcesWhat(apiStateSources{c0})},
 		{http.MethodPost, "/api/bots/b1/stop", "{}", "Stopper"},
 		{http.MethodPost, "/api/bots/b1/recheck-status", "", "Rechecker"},
 		{http.MethodPost, "/api/bots/b1/compact", "{}", "compact"},
