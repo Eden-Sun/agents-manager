@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/paneidentity"
@@ -131,7 +130,7 @@ func wireHosts(c *core) error {
 			return nil, c.deny.refuse("對外 listener")
 		},
 		Interfaces:  func() ([]netip.Addr, error) { return nil, c.deny.refuse("列網路介面") },
-		PreviewPort: func() uint16 { return preview.DefaultProxyPort },
+		PreviewPort: func() uint16 { return c.previewCfg(c.lifetime()).Port() },
 		PreviewLoopback: func(context.Context, uint16) bool {
 			_ = c.deny.refuse(previewLoopbackRefusal)
 			return false
@@ -193,7 +192,6 @@ func wireHosts(c *core) error {
 		Now:        time.Now,
 		Background: c.lifetime(),
 	}
-	c.assignHostEvents()
 	cclass.Configure(*c.hosts.cclass)
 	c.onShutdown = append(c.onShutdown, cclass.Reset)
 
@@ -212,59 +210,6 @@ func wireHosts(c *core) error {
 		}},
 	)
 	return nil
-}
-
-func (c *core) assignHostEvents() {
-	in := &c.events.in
-	in.Hosts = func(context.Context) []events.TitleHost {
-		links, err := c.hosts.sessions.Links()
-		if err != nil {
-			slog.Warn("host links unreadable; no host this round", "error", err)
-			return nil
-		}
-		out := make([]events.TitleHost, len(links))
-		for i, l := range links {
-			out[i] = events.TitleHost{Name: l.Name, Local: l.Name == hosts.LocalHost, Connected: l.Connected}
-		}
-		return out
-	}
-	in.HostFence = func(ctx context.Context, host string) (ports.HostFence, bool) {
-		fence, err := c.hosts.auth.Fence(ctx, host)
-		if err != nil || fence == nil {
-			return ports.HostFence{}, false
-		}
-		return *fence, true
-	}
-	in.ClaudeIdentities = func(_ context.Context, host string) []string {
-		seen, known := c.hosts.tools.Snapshot(host)
-		var out []string
-		for _, id := range tools.IdentitiesForHost(c.configIdentities(), host, seen.ShellIdentities, known) {
-			if id.Kind == "claude" {
-				out = append(out, id.Name)
-			}
-		}
-		return out
-	}
-	in.HostTools = c.hosts.tools.Snapshot
-	in.HerdrServerVersion = func(_ context.Context, host string) (string, bool) {
-		st, _ := c.hosts.link.StatusOf(host)
-		client := c.hosts.conns.mgr.Client(host)
-		if !st.Connected || client == nil {
-			return "", false
-		}
-		pong, ok := client.LastPong()
-		return pong.Version, ok
-	}
-	in.AutoUpdateKinds = func(ctx context.Context) []string {
-		cfg, err := c.hosts.cfg.Fresh(ctx)
-		if err != nil {
-			slog.Warn("auto update kinds unreadable; updating nothing this round", "error", err)
-			return nil
-		}
-		return cfg.Updates.Auto
-	}
-	c.events.status.Flags = apiSendNowFlags{c}
-	c.events.recovery.Authority = c.hosts.auth
 }
 
 type hostEventInputs struct {

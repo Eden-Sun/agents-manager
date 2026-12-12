@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 )
 
 type syncBody struct {
+	_      struct{} `serde:"SyncBody"`
 	Names  []string `json:"names"`
-	DryRun bool     `json:"dry_run,default"`
+	DryRun bool     `json:"dry_run" serde:"default"`
 }
 
 func (rt *Runtime) syncPlan(ctx context.Context, r *http.Request, p auth.Principal) (map[string]any, error) {
@@ -24,7 +26,7 @@ func (rt *Runtime) applySync(ctx context.Context, r *http.Request, p auth.Princi
 		return nil, forbidden("user_only")
 	}
 	var b syncBody
-	if err := decodeBody(r, &b); err != nil {
+	if err := axumjson.Body(r, &b); err != nil {
 		return nil, err
 	}
 	return rt.Sync.Apply(ctx, r.PathValue("name"), b.Names, b.DryRun)

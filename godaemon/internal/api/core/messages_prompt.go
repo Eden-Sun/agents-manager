@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -92,11 +93,19 @@ func parseCacheTTL(kind *string, raw *string) (*int64, error) {
 }
 
 func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
+	p := principal(r)
+	if p.Kind != auth.User {
+		if gap := rt.botPromptGap(r.URL.Path); gap != "" {
+			slog.Info("bot prompt stays on Rust: the Go path is not fully wired", "path", r.URL.Path, "missing", gap)
+			deps.Proxy(w, r)
+			return
+		}
+	}
 	b, attachments, quote, ok := decodePrompt(w, r)
 	if !ok {
 		return
 	}
-	out, err := runPrompt(r.Context(), rt, r.Header, principal(r), r.PathValue("id"), b, attachments, quote)
+	out, err := runPrompt(r.Context(), rt, r.Header, p, r.PathValue("id"), b, attachments, quote)
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -3,18 +3,27 @@ package hostchain
 import (
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/cliupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/updatechain"
 )
 
+type installIn struct {
+	_             struct{} `serde:"InstallIn"`
+	Host          string   `json:"host"`
+	Kind          string   `json:"kind"`
+	TargetVersion string   `json:"target_version"`
+}
+
 type chainBody struct {
-	Installs []updatechain.InstallIn `json:"installs" serde:"default"`
+	_        struct{}    `serde:"ChainIn"`
+	Installs []installIn `json:"installs" serde:"default"`
 }
 
 func postUpdateChain(rt *Runtime, r *http.Request) (int, any, error) {
 	var body chainBody
-	if err := decodeBody(r, &body); err != nil {
+	if err := axumjson.Body(r, &body); err != nil {
 		return 0, nil, err
 	}
 	if err := cliupdate.RefuseBotCaller(r.Header); err != nil {
@@ -23,7 +32,11 @@ func postUpdateChain(rt *Runtime, r *http.Request) (int, any, error) {
 	if err := requireUser(r); err != nil {
 		return 0, nil, err
 	}
-	out, err := rt.Chains.Start(r.Context(), r.Header, body.Installs)
+	installs := make([]updatechain.InstallIn, len(body.Installs))
+	for i, in := range body.Installs {
+		installs[i] = updatechain.InstallIn{Host: in.Host, Kind: in.Kind, TargetVersion: in.TargetVersion}
+	}
+	out, err := rt.Chains.Start(r.Context(), r.Header, installs)
 	if err != nil {
 		return 0, nil, err
 	}

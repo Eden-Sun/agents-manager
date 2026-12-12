@@ -461,6 +461,7 @@ func wireRunnersQuota(c *core) {
 		Now:             now,
 	}
 	c.run.agy = &agy
+	c.run.pollers = quotaPollers{codex: &codex, claude: &claude, grok: &grok}
 	refresh := rq.AgyLoginRefresh{Deps: agy}
 	kick := &rq.AgyKickstart{
 		DB: c.store, Fences: auth, Tools: c.runnerTools(), Probes: probes, Quotas: store,

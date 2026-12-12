@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
@@ -34,9 +35,8 @@ func (h pollStuckHost) LocalTranscriptAllowed(ctx context.Context, bot db.Bot, p
 	return h.c.lcObs.roots.LocalTranscriptAllowed(ctx, bot, path)
 }
 
-func (h pollStuckHost) CodexExactReply(context.Context, db.Bot, db.Run, []string) (string, bool) {
-	_ = pollGap("stuckturns.Host.CodexExactReply")
-	return "", false
+func (h pollStuckHost) CodexExactReply(ctx context.Context, bot db.Bot, run db.Run, sent []string) (string, bool) {
+	return codexrollout.ExactReply(ctx, h.c.lcRun.peers.CodexHistory(), bot, run, sent)
 }
 
 func (h pollStuckHost) CodexHome(ctx context.Context, bot db.Bot) (string, bool) {

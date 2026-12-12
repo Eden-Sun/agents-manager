@@ -2,10 +2,7 @@ package hostcrud
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"regexp"
 	"slices"
@@ -14,6 +11,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -136,7 +134,7 @@ func Bind(env Env) { current.Store(&Handlers{env: env}) }
 func Unbind() { current.Store(nil) }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/hosts", group, deps.UserOnly, serve((*Handlers).create))
+	deps.RouteWrite(http.MethodPost, "/api/hosts", group, deps.UserAndBot, serveBody((*Handlers).create))
 	deps.RouteWrite(http.MethodDelete, "/api/hosts/{name}", group, deps.UserOnly, serve((*Handlers).delete))
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/reconnect", group, deps.UserOnly, serve((*Handlers).reconnect))
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/tools/refresh", group, deps.UserOnly, serve((*Handlers).refreshTools))
@@ -146,27 +144,50 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/baseline/restore", group, deps.UserOnly, serve((*Handlers).baselineRestore))
 }
 
-func serve(fn func(*Handlers, http.ResponseWriter, *http.Request)) http.Handler {
+func serveBody(fn func(*Handlers, http.ResponseWriter, *http.Request)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := current.Load()
 		if h == nil {
 			deps.Proxy(w, r)
 			return
 		}
-		p, ok := principalOf(r.Context())
-		if !ok {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "principal_unknown"})
-			return
-		}
-		if p.Kind != auth.User {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
-			return
-		}
 		fn(h, w, r)
 	})
 }
 
+func serve(fn func(*Handlers, http.ResponseWriter, *http.Request)) http.Handler {
+	return serveBody(func(h *Handlers, w http.ResponseWriter, r *http.Request) {
+		if requireUser(w, r) {
+			fn(h, w, r)
+		}
+	})
+}
+
+func requireUser(w http.ResponseWriter, r *http.Request) bool {
+	p, ok := principalOf(r.Context())
+	switch {
+	case !ok:
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "principal_unknown"})
+	case p.Kind != auth.User:
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
+	default:
+		return true
+	}
+	return false
+}
+
+func extracted(w http.ResponseWriter, r *http.Request, err error) bool {
+	if err == nil {
+		return true
+	}
+	if !axumjson.WriteRefused(w, err) {
+		deps.Proxy(w, r)
+	}
+	return false
+}
+
 type newHost struct {
+	_             struct{}  `serde:"NewHost"`
 	Name          string    `json:"name"`
 	SSH           string    `json:"ssh"`
 	SSHPort       *uint16   `json:"ssh_port"`
@@ -219,9 +240,9 @@ func findHost(cfg config.Config, name string) (config.HostCfg, bool) {
 
 func (h *Handlers) create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	var confirmed string
 	var b newHost
-	if rej := decodeBody(r, &b); rej != nil {
-		writeJSON(w, rej.status, map[string]any{"error": "bad_request", "message": rej.message})
+	if !extracted(w, r, axumjson.Query(r, axumjson.Default("confirm", &confirmed))) || !extracted(w, r, axumjson.Body(r, &b)) || !requireUser(w, r) {
 		return
 	}
 	if b.Name == LocalHost {
@@ -285,7 +306,7 @@ func (h *Handlers) create(w http.ResponseWriter, r *http.Request) {
 	if b.SharedSession != nil {
 		cfg.SharedSession = *b.SharedSession
 	}
-	confirm := r.URL.Query().Get("confirm") == "repoint"
+	confirm := confirmed == "repoint"
 	isRepoint := hasPrev && repointsHost(prev, cfg)
 	var repointBots []string
 	if isRepoint {
@@ -529,31 +550,6 @@ func writeCfgErr(w http.ResponseWriter, err error) {
 	}
 	writeJSON(w, lc.HTTPStatus(), lc.Body)
 }
-
-type bodyRejection struct {
-	status  int
-	message string
-}
-
-func decodeBody(r *http.Request, v any) *bodyRejection {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{http.StatusRequestEntityTooLarge, "Failed to buffer the request body: length limit exceeded"}
-	}
-	mt, _, perr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if perr != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{http.StatusUnsupportedMediaType, "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{http.StatusBadRequest, "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.Unmarshal(raw, v); err != nil {
-		return &bodyRejection{http.StatusUnprocessableEntity, "Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
-	}
-	return nil
-}
-
-const maxBody = 2 << 20
 
 func onHost(p config.ProjectCfg, name string) bool {
 	return p.Host != nil && *p.Host == name
