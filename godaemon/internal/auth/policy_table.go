@@ -104,7 +104,7 @@ var botRoutePolicies = []routePolicy{
 	{"PUT", "/api/openai-api/balance-anchor", policyUserOnly},
 	{"GET", "/api/claude-update/review", policyUserOrAgm},
 	{"POST", "/api/claude-update/review", policyUserOrAgm},
-	{"POST", "/api/bots/{id}/credential/rotate", policyUserOrAgm},
+	{"POST", "/api/bots/{id}/credential/rotate", policyUserOnly},
 	{"POST", "/api/bots/restart-idle", policyUserOrAgm},
 	{"PATCH", "/api/bots/{id}", policyUserOrAgm},
 	{"DELETE", "/api/bots/{id}", policyUserOrAgm},

@@ -29,6 +29,10 @@ func init() {
 	deps.RouteGroup("/api/bots/{id}/messages", "sa-core", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/pane-authorize", "sa-panes", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "sa-misc", deps.UserAndProxiedBot, served)
+	deps.RouteGroup("/api/quota", "sa-quota", deps.UserAndBot, served)
+	deps.RouteGroup("/api/models", "sa-misc", deps.UserAndBot, served)
+	deps.RouteGroup("/api/integration-updates", "sa-herdr", deps.UserAndBot, served)
+	deps.RouteGroup("/api/upstream-updates", "sa-updates", deps.UserAndBot, served)
 }
 
 func TestStandaloneServesProxiedBotAndChildRoutesWithoutUpstream(t *testing.T) {
@@ -78,6 +82,16 @@ INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES 
 	}
 	if w := do("GET", "/api/supervisor/approvals", "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusForbidden {
 		t.Fatalf("standalone child on supervisor approvals: want 403, got %d %s", w.Code, w.Body)
+	}
+	for _, path := range []string{"/api/quota", "/api/models?kind=codex", "/api/integration-updates", "/api/upstream-updates"} {
+		if w := do("GET", path, "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusOK {
+			t.Fatalf("standalone child GET %s: want 200, got %d %s", path, w.Code, w.Body)
+		}
+	}
+	for _, path := range []string{"/api/quota?refresh=1", "/api/models?refresh=1"} {
+		if w := do("GET", path, "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusForbidden {
+			t.Fatalf("standalone child GET %s: want 403, got %d %s", path, w.Code, w.Body)
+		}
 	}
 	if len(up.seen) != 0 {
 		t.Fatalf("standalone forwarded %v to upstream, want 0", up.seen)

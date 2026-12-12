@@ -301,7 +301,13 @@ func gate(a Access, method, pattern string, child childRule, noUpstream bool, h 
 
 func childStandaloneAllowed(method, pattern string) bool {
 	switch method + " " + pattern {
-	case "GET /api/bots/{id}/messages", "POST /api/bots/{id}/prompt", "POST /api/pane-authorize":
+	case "GET /api/bots/{id}/messages",
+		"GET /api/integration-updates",
+		"GET /api/models",
+		"GET /api/quota",
+		"GET /api/upstream-updates",
+		"POST /api/bots/{id}/prompt",
+		"POST /api/pane-authorize":
 		return true
 	}
 	return false
