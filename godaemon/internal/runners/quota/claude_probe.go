@@ -82,7 +82,6 @@ type ClaudeDeps struct {
 	Rules           ClaudeRuleStore
 	QuotaCfg        func(ctx context.Context) config.QuotaCfg
 	Now             func() time.Time
-	Sleep           func(ctx context.Context, d time.Duration) error
 }
 
 func (d ClaudeDeps) superseded(ctx context.Context, fence ports.HostFence, format, host string) error {
@@ -340,7 +339,7 @@ func (d ClaudeDeps) SweepStale(ctx context.Context, hosts []string) {
 func (d ClaudeDeps) PollOnce(ctx context.Context, hosts []string) {
 	SyncNoFiveHour(d.Rules, d.QuotaCfg(ctx))
 	qm.ForEachHost(hosts, func(host string) {
-		ok, err := retrySuperseded(ctx, sleepOrDefault(d.Sleep), func() (bool, error) { return d.RefreshClaude(ctx, host) })
+		ok, err := retrySuperseded(ctx, supersededSleep, func() (bool, error) { return d.RefreshClaude(ctx, host) })
 		switch {
 		case IsSuperseded(err):
 			slog.Info("claude quota refresh superseded by a host reconnect; retrying on the next poll", "host", host, "error", err)

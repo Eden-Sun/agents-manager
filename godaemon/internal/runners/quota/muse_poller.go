@@ -38,7 +38,6 @@ type MuseDeps struct {
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
 	}
 	Backoff *Backoff
-	Sleep   func(ctx context.Context, d time.Duration) error
 }
 
 func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *string) (*qm.Quota, error) {
@@ -140,7 +139,7 @@ func (d MuseDeps) RefreshMuseIfDue(ctx context.Context, host string) (*bool, err
 	if d.Backoff.CoolingDown(host) {
 		return nil, nil
 	}
-	ok, err := retrySuperseded(ctx, sleepOrDefault(d.Sleep), func() (bool, error) { return d.RefreshMuse(ctx, host) })
+	ok, err := retrySuperseded(ctx, supersededSleep, func() (bool, error) { return d.RefreshMuse(ctx, host) })
 	if err != nil {
 		if !IsSuperseded(err) {
 			d.Backoff.Park(host, MuseRetryAfterFailure)

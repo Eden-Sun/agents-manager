@@ -38,6 +38,14 @@ func (restartRules) SweepNoFiveHour() []string                            { retu
 
 type restartSleep struct{ calls []time.Duration }
 
+func recordSupersededSleep(t *testing.T) *restartSleep {
+	s := &restartSleep{}
+	prev := supersededSleep
+	supersededSleep = s.sleep
+	t.Cleanup(func() { supersededSleep = prev })
+	return s
+}
+
 func (s *restartSleep) sleep(_ context.Context, d time.Duration) error {
 	s.calls = append(s.calls, d)
 	return nil
@@ -92,11 +100,10 @@ func TestClaudeRestartRaceIsRetriedNotParked(t *testing.T) {
 	f := newClaudeFixture(t)
 	f.h.screen = qm.ClaudeAuthBegin + "\n{\"loggedIn\":true}\n" + qm.ClaudeAuthEnd + "\n" + remoteUsage + "\n" + qm.ClaudeUsageDone + "0\n"
 	store := qm.NewStore(t.TempDir(), nil, &restartHosts{stale: 1}, restartCache{}, nil)
-	var sleep restartSleep
+	sleep := recordSupersededSleep(t)
 	f.d.Store = store
 	f.d.Rules = restartRules{}
 	f.d.QuotaCfg = func(context.Context) config.QuotaCfg { return config.QuotaCfg{} }
-	f.d.Sleep = sleep.sleep
 	f.d.PollOnce(context.Background(), []string{"m4p"})
 	if _, ok := store.Get("m4p/claude:cc1"); !ok {
 		t.Fatal("the retry after a host reconnect should publish the reading")
@@ -112,8 +119,7 @@ func TestClaudeRealProbeFailureStillParks(t *testing.T) {
 	f.d.Store = &staleThenOK{stale: 0, err: errors.New("disk full"), set: map[string]qm.Quota{}}
 	f.d.Rules = restartRules{}
 	f.d.QuotaCfg = func(context.Context) config.QuotaCfg { return config.QuotaCfg{} }
-	var sleep restartSleep
-	f.d.Sleep = sleep.sleep
+	sleep := recordSupersededSleep(t)
 	f.d.PollOnce(context.Background(), []string{"m4p"})
 	if !f.d.State.CoolingDown("m4p/claude:cc1", false, false) || len(sleep.calls) != 0 {
 		t.Fatal("a real failure parks and is not retried", sleep.calls)
@@ -125,7 +131,7 @@ func TestMuseRestartRaceIsRetriedNotParked(t *testing.T) {
 	exe := "/fixture/muse"
 	fence := ports.HostFence{HostID: "local", Generation: 3}
 	store := &staleThenOK{stale: 1, set: map[string]qm.Quota{}}
-	var sleep restartSleep
+	sleep := recordSupersededSleep(t)
 	d := MuseDeps{
 		Disabled:  func(context.Context, string, string) bool { return false },
 		Fence:     func(context.Context, string) (*ports.HostFence, error) { return &fence, nil },
@@ -140,7 +146,6 @@ func TestMuseRestartRaceIsRetriedNotParked(t *testing.T) {
 		Base:         func(_, kind string, id *string) string { return qm.QuotaBase(kind, id) },
 		Store:        store,
 		Backoff:      NewBackoff(clock.Now),
-		Sleep:        sleep.sleep,
 	}
 	got, err := d.RefreshMuseIfDue(context.Background(), "local")
 	if err != nil || got == nil || !*got {
@@ -155,7 +160,7 @@ func TestMuseRealProbeFailureStillParks(t *testing.T) {
 	clock := portstest.NewFakeClock(0)
 	exe := "/fixture/muse"
 	fence := ports.HostFence{HostID: "local", Generation: 3}
-	var sleep restartSleep
+	sleep := recordSupersededSleep(t)
 	d := MuseDeps{
 		Disabled:  func(context.Context, string, string) bool { return false },
 		Fence:     func(context.Context, string) (*ports.HostFence, error) { return &fence, nil },
@@ -170,7 +175,6 @@ func TestMuseRealProbeFailureStillParks(t *testing.T) {
 		Base:         func(_, kind string, id *string) string { return qm.QuotaBase(kind, id) },
 		Store:        &staleThenOK{err: errors.New("disk full"), set: map[string]qm.Quota{}},
 		Backoff:      NewBackoff(clock.Now),
-		Sleep:        sleep.sleep,
 	}
 	if _, err := d.RefreshMuseIfDue(context.Background(), "local"); err == nil || !d.Backoff.CoolingDown("local") || len(sleep.calls) != 0 {
 		t.Fatal("a real failure parks muse and is not retried", err, sleep.calls)
