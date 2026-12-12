@@ -52,6 +52,9 @@ func capActivity(s string) string {
 }
 
 func LiveReply(kind, text string) (string, bool) {
+	if kind == "muse" {
+		return composer.MuseExtractReply(text)
+	}
 	cleaned, ok := screen.CleanScreen(kind, text)
 	if !ok {
 		return "", false
@@ -508,7 +511,7 @@ func PaneStillBusy(parser ports.CaptureParser, screenText string) bool {
 			return true
 		}
 	}
-	return false
+	return composer.MuseStillBusy(s)
 }
 
 func IsScreenBusy(parser ports.CaptureParser, screenText string) bool {
@@ -546,6 +549,10 @@ func (s Screens) StripEchoedPrompt(text, prompt string) string {
 }
 
 func (s Screens) AwaitsInput(kind, text string) bool { return composer.PaneAwaitsInput(kind, text) }
+
+func (s Screens) NeedsStyledRead(kind, text string) bool {
+	return kind == "muse" && composer.BoxStateFor(kind, text) == composer.BoxNonEmpty && !PaneStillBusy(s.Parser, text)
+}
 
 func (s Screens) HasGrokLimitNotice(text string) bool {
 	return len(screen.GrokLimitNoticeLines(text)) > 0

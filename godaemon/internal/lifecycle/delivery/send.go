@@ -654,6 +654,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 	if !dismissed {
 		return done(unproven("codex_completion_unresolved")), nil
 	}
+	if gap := submitGap(bot.Kind); gap > 0 {
+		if err := s.Clock.Sleep(ctx, gap); err != nil {
+			return Typing{}, err
+		}
+	}
 	return Typing{Ready: true, Typed: ready}, nil
 }
 

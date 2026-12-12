@@ -100,6 +100,9 @@ func CodexCompactionDuration(text string) (string, bool) {
 }
 
 func CleanScreen(kind, text string) (string, bool) {
+	if kind == "muse" {
+		return "", false
+	}
 	if kind == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
 			return "", false
@@ -256,6 +259,10 @@ func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool, 
 			return "", false, ErrNoClaudeParser
 		}
 		reply, ok := parser.ExtractReply(withoutFeedbackSurvey(text))
+		return reply, ok, nil
+	}
+	if kind == "muse" {
+		reply, ok := composer.MuseExtractReply(text)
 		return reply, ok, nil
 	}
 	reply, ok := extractCodexReply(kind, text)

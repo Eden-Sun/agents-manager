@@ -112,7 +112,6 @@ GET	/api/supervisor/ops-alerts	P3-4m #2492
 PUT	/api/supervisor/ops-alerts	P3-4m #2492	
 PATCH	/api/supervisor/ops-alerts	P3-4m #2492	
 DELETE	/api/supervisor/ops-alerts	P3-4m #2492	
-DELETE	/api/hosts/{name}	P3-5b #2481	
 POST	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
@@ -135,11 +134,6 @@ PATCH	/api/supervisor/setup	P3-4m #2492
 DELETE	/api/supervisor/setup	P3-4m #2492	
 GET	/api/models	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/build/remote/test	unassigned	未列入任何 P3 單
-POST	/api/hosts/{name}/tools/refresh	P3-5b #2481	
-GET	/api/hosts/{name}/baseline/plan	P3-5b #2481	
-GET	/api/hosts/{name}/baseline/backups	P3-5b #2481	
-POST	/api/hosts/{name}/baseline/apply	P3-5b #2481	
-POST	/api/hosts/{name}/baseline/restore	P3-5b #2481	
 GET	/api/hosts/{name}/identities/sync-plan	P3-5b #2481	
 POST	/api/hosts/{name}/identities/sync	P3-5b #2481	
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -178,16 +172,12 @@ PUT	/api/bots/{id}/preview/ticket	P3-5j #2494
 PATCH	/api/bots/{id}/preview/ticket	P3-5j #2494	
 DELETE	/api/bots/{id}/preview/ticket	P3-5j #2494	
 POST	/api/panes/{id}/adopt	P3-4i #2486	
-GET	/api/bots/{id}/base-snapshot	P3-5f #2459	
-POST	/api/bots/{id}/base-snapshot	P3-5f #2459	
-PUT	/api/bots/{id}/base-snapshot	P3-5f #2459	
-PATCH	/api/bots/{id}/base-snapshot	P3-5f #2459	
-DELETE	/api/bots/{id}/base-snapshot	P3-5f #2459	
-GET	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-POST	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-PUT	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-PATCH	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
-DELETE	/api/bots/{id}/base-snapshot/build	P3-5f #2459	
+POST	/api/bots/{id}/base-snapshot	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/base-snapshot	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/member	P3-4n-a #2501	
 POST	/api/bots/{id}/member	P3-4n-a #2501	
 PUT	/api/bots/{id}/member	P3-4n-a #2501	
@@ -395,7 +385,6 @@ GET	/api/bots/{id}/start	P3-4n-a #2501
 PUT	/api/bots/{id}/start	P3-4n-a #2501	
 PATCH	/api/bots/{id}/start	P3-4n-a #2501	
 DELETE	/api/bots/{id}/start	P3-4n-a #2501	
-POST	/api/hosts	P3-5b #2481	
 POST	/api/hosts/{name}/cli-update	P3-5b #2481	
 POST	/api/update-chain	P3-5k #2499	update_restart
 GET	/api/projects/{id}/bots	P3-4n-a #2501	
@@ -415,7 +404,6 @@ PUT	/api/supervisor/responder/setup	rust-405	Rust 沒有這個方法，授權層
 PATCH	/api/supervisor/responder/setup	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/responder/setup	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/supervisor/herdr-maintenance	P3-4m #2492	
-POST	/api/hosts/{name}/reconnect	P3-5b #2481	
 POST	/api/services/herdr-upgrade/resume/{id}	unassigned	未列入任何 P3 單
 GET	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/read	rust-405	Rust 沒有這個方法，授權層先回應

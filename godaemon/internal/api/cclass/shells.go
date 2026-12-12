@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -76,7 +77,7 @@ func CheckKeys(keys []string) error {
 	}
 	for _, k := range keys {
 		if k == "" || utf8.RuneCountInString(k) > maxKeyLen || strings.IndexFunc(k, func(c rune) bool { return unicode.IsControl(c) || unicode.IsSpace(c) }) >= 0 {
-			return bad(fmt.Sprintf("bad key name %s", strconv.Quote(k)))
+			return bad(fmt.Sprintf("bad key name %s", core.RustStrDebug(k)))
 		}
 	}
 	return nil

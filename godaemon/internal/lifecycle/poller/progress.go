@@ -12,11 +12,13 @@ import (
 
 type PaneRead struct {
 	Text     string
+	Format   string
 	Revision uint64
 }
 
 type Pane interface {
 	Read(ctx context.Context, pane string, source ports.PaneReadSource, lines uint32) (PaneRead, error)
+	ReadStyled(ctx context.Context, pane string, source ports.PaneReadSource, lines uint32) (PaneRead, error)
 }
 
 type State interface {
@@ -32,6 +34,7 @@ type Screen interface {
 	LiveAlert(kind, text string) string
 	StripEchoedPrompt(text, prompt string) string
 	AwaitsInput(kind, text string) bool
+	NeedsStyledRead(kind, text string) bool
 	HasGrokLimitNotice(text string) bool
 }
 
@@ -303,7 +306,7 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 	if status != "blocked" {
 		p.grokScanned = false
 	}
-	if status == "blocked" || !s.d.Screen.AwaitsInput(kind, read.Text) {
+	if status == "blocked" || !(s.d.Screen.AwaitsInput(kind, read.Text) || s.styledAwaitsInput(ctx, client, kind, *run.PaneID, read.Text)) {
 		p.quiet = 0
 		return stepContinue
 	}
@@ -327,6 +330,14 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 		p.quiet = 0
 	}
 	return stepContinue
+}
+
+func (s *Service) styledAwaitsInput(ctx context.Context, client Pane, kind, pane, plain string) bool {
+	if !s.d.Screen.NeedsStyledRead(kind, plain) {
+		return false
+	}
+	read, err := client.ReadStyled(ctx, pane, ports.PaneReadRecentUnwrapped, 160)
+	return err == nil && read.Format == "ansi" && s.d.Screen.AwaitsInput(kind, read.Text)
 }
 
 func (s *Service) captureUnderLock(ctx context.Context, p *poll) bool {
