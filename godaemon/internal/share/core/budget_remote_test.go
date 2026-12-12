@@ -125,18 +125,18 @@ func TestRemoteIsFullFailsClosedWithoutAFreshValueOrAWayToMeasure(t *testing.T) 
 		t.Fatalf("fresh value is used: %v %v", full, err)
 	}
 	clearCached("r1")
-	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("down host and no value: %v", err)
 	}
 	f.connected, f.err = true, errors.New("ssh: connection reset")
-	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("measure error: %v", err)
 	}
 	if c := cached("r1"); c != nil {
 		t.Fatalf("an unmeasured value is not cached: %v", c)
 	}
 	SetRemoteBudget(nil)
-	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no remote budget wired: %v", err)
 	}
 }
@@ -145,10 +145,10 @@ func TestRemoteGuardsFailClosed(t *testing.T) {
 	ctx := context.Background()
 	f := &fakeRemote{connected: true, key: "c1", noKey: true}
 	cached := remoteStore(t, f)
-	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a host without a connection: %v", err)
 	}
-	if _, err := Refresh(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := Refresh(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("refresh, a host without a connection: %v", err)
 	}
 	for _, c := range f.seen() {
@@ -157,10 +157,10 @@ func TestRemoteGuardsFailClosed(t *testing.T) {
 		}
 	}
 	f.noKey, f.noHost = false, true
-	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := IsFull(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a measurement that names no host: %v", err)
 	}
-	if _, err := Refresh(ctx, remoteTestStore, t.TempDir(), "r1"); err != ErrUnavailable {
+	if _, err := Refresh(ctx, remoteTestStore, t.TempDir(), "r1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("refresh, a measurement that names no host: %v", err)
 	}
 	if c := cached("r1"); c != nil {

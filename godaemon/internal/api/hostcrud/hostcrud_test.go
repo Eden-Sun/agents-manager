@@ -458,7 +458,7 @@ func TestReconnectReportsTheOutcomeAndUnknownHostIs404(t *testing.T) {
 
 func TestEveryHostsRouteIsUserOnly(t *testing.T) {
 	h := newHarness(t, baseHost("box1", "me@box1"))
-	for _, fn := range []func(*Handlers, http.ResponseWriter, *http.Request){(*Handlers).create, (*Handlers).delete, (*Handlers).reconnect, (*Handlers).refreshTools, (*Handlers).baselineBackups} {
+	for _, fn := range []func(*Handlers, http.ResponseWriter, *http.Request){(*Handlers).create, (*Handlers).delete, (*Handlers).reconnect, (*Handlers).refreshTools, (*Handlers).baselineBackups, (*Handlers).baselineApply, (*Handlers).baselineRestore} {
 		for _, kind := range []auth.Kind{auth.Bot, auth.Service} {
 			r := h.do(fn, kind, http.MethodPost, "/api/hosts/box1", `{"name":"x","ssh":"y"}`, "name", "box1")
 			if r.status != http.StatusForbidden || r.body["reason"] != "user_only" {

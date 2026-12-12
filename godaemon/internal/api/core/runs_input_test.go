@@ -48,16 +48,24 @@ func TestKeysTextAndDraftAreUserOnlyAndOddBodiesGoToRust(t *testing.T) {
 			t.Fatalf("%s %s = %d %s", c.method, c.path, w.Code, w.Body)
 		}
 	}
-	for _, c := range []struct{ path, body string }{
-		{"/api/bots/b/keys", `{}`},
-		{"/api/bots/b/keys", `{"keys":null}`},
-		{"/api/bots/b/keys", `{"keys":[1]}`},
-		{"/api/bots/b/keys", `{"keys":["á "]}`},
-		{"/api/bots/b/text", `{"text":"a","enter":1}`},
-		{"/api/bots/b/text", `{}`},
+	env422 := func(msg string) string {
+		return `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: ` + msg + `"}`
+	}
+	for _, c := range []struct {
+		path, body string
+		code       int
+		want       string
+	}{
+		{"/api/bots/b/keys", `{}`, http.StatusUnprocessableEntity, env422("missing field `keys` at line 1 column 2")},
+		{"/api/bots/b/keys", `{"keys":null}`, http.StatusUnprocessableEntity, env422("keys: invalid type: null, expected a sequence at line 1 column 12")},
+		{"/api/bots/b/keys", `{"keys":[1]}`, http.StatusUnprocessableEntity, env422("keys[0]: invalid type: integer `1`, expected a string at line 1 column 10")},
+		{"/api/bots/b/keys", `{"keys":["á "]}`, http.StatusBadRequest, `{"error":"bad_request","message":"bad key name \"á \""}`},
+		{"/api/bots/b/text", `{"text":"a","enter":1}`, http.StatusUnprocessableEntity, env422("enter: invalid type: integer `1`, expected a boolean at line 1 column 21")},
+		{"/api/bots/b/text", `{}`, http.StatusUnprocessableEntity, env422("missing field `text` at line 1 column 2")},
 	} {
-		if w := e.do(http.MethodPost, c.path, c.body, asUser); w.Code != http.StatusTeapot {
-			t.Fatalf("%s %s = %d %s", c.path, c.body, w.Code, w.Body)
+		before := len(e.up.hits)
+		if w := e.do(http.MethodPost, c.path, c.body, asUser); w.Code != c.code || w.Body.String() != c.want || len(e.up.hits) != before {
+			t.Fatalf("%s %s = %d %s hits %d, want %d %s", c.path, c.body, w.Code, w.Body, len(e.up.hits), c.code, c.want)
 		}
 	}
 	e.calls(t, "")

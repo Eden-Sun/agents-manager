@@ -339,7 +339,11 @@ func TestShutdownStopsBeforeAdmissionAndBeforeUpstream(t *testing.T) {
 
 func TestStorageFailuresAreNamed(t *testing.T) {
 	audio := fixture(t, "short.ogg")
-	s, rw := newService(t, roundTrip(func(*http.Request) (*http.Response, error) { return reply(200, `{"text":"x"}`), nil }))
+	var calls atomic.Int32
+	s, rw := newService(t, roundTrip(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return reply(200, `{"text":"x"}`), nil
+	}))
 	if _, err := rw.Exec("INSERT INTO voice_transcription_requests (request_id, fingerprint, completed) VALUES (?, ?, 0)", testID, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
@@ -358,9 +362,15 @@ func TestStorageFailuresAreNamed(t *testing.T) {
 	if got := reason(s.Run(context.Background(), a, audio, nil)); got != "transcription_unconfirmed" {
 		t.Fatal(got)
 	}
-	_ = rw.Close()
+	if _, err := rw.Exec("CREATE TRIGGER refuse_voice_insert BEFORE INSERT ON voice_transcription_requests BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	calls.Store(0)
 	if got := reason(transcribe(s, nextID, audio)); got != "voice_storage_unavailable" {
 		t.Fatal(got)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("a refused insert reached the paid API %d time(s)", calls.Load())
 	}
 }
 

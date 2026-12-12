@@ -147,19 +147,18 @@ func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
 
 func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
 	e := newEnv(t)
-	for _, c := range []struct {
-		body    string
-		headers []string
-	}{
-		{`{"text":"x","reply_quote":{"message_id":"m"}}`, asUser},
-		{`{"text":"x","attachments":[1]}`, asUser},
-		{`{"text":"x","attachments":null}`, asUser},
-		{`{"text":null}`, asUser},
-		{`{"text":"x","unknown":1}`, asUser},
-	} {
-		if w := e.do(http.MethodPost, "/api/bots/b/prompt", c.body, c.headers); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d %s", c.body, w.Code, w.Body)
-		}
+	cases := []struct{ body, want string }{
+		{`{"text":"x","reply_quote":{"message_id":"m"}}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: reply_quote: missing field ` + "`quote`" + ` at line 1 column 44"}`},
+		{`{"text":"x","attachments":[1]}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: attachments[0]: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 28"}`},
+		{`{"text":"x","attachments":null}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: attachments: invalid type: null, expected a sequence at line 1 column 30"}`},
+		{`{"text":null}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: text: invalid type: null, expected a string at line 1 column 12"}`},
+	}
+	for _, c := range cases {
+		want(t, e.do(http.MethodPost, "/api/bots/b/prompt", c.body, asUser), http.StatusUnprocessableEntity, c.want)
 	}
 	e.calls(t, "")
+	want(t, e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"x","unknown":1}`, asUser), http.StatusOK, `{"turn_id":"","message_id":"","delivery":""}`)
+	if len(e.f.calls) != 1 || !strings.HasPrefix(e.f.calls[0], "prompt:b:x:") || !strings.HasSuffix(e.f.calls[0], ":[]:false:-") {
+		t.Fatalf("an unknown field is ignored like Rust and reaches the lifecycle once: %v", e.f.calls)
+	}
 }
