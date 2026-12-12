@@ -2963,3 +2963,6 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 設定寫入走 `projection.Service.UpdateAndProject`。刪除先查使用中的 bot，再進寫入；中間被別的 bot 用上時由設定驗證擋下，回 409 `identity still used by bots`（`detail` 同 Rust），race 點 `delete_identity_after_check`。
 - 刪除後的順序：工具快取換成同名 shell 身份或移除 → 逐一清額度（原本有額度的才送 `quota_updated`，`quota: null`）→ 清該身份的模型快取 → `identities_changed`。
 - 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds` 還沒有 `muse`，`kind: muse` 在 Go 回 400。
+- `GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`（只限 User），對照 `daemon/src/identity_sync.rs`。只同步 alias 與目錄，不讀、不寫、不回傳憑證；可同步的名字是 `cc`／`co`／`gk` 加 0–6 與 `ag1`–`ag6`。探測與寫入腳本是 `probe.sh`、`helper.py`（`go:embed`，與 Rust 的 `PROBE`／`HELPER` 逐字相同），請求走 stdin，先備份 rc、語法檢查過才換檔。
+- 同一台主機的套用由每台一把的鎖排隊；取得鎖後才取主機圍籬與探測。遠端寫入開始後脫離請求生命週期，不會因呼叫端斷線停在「alias 寫了、設定檔沒寫」。
+- 接線條件：`Configure` 需要 `Runtime` 全部欄位，其中 `Sync`＝`identitysync.New(Deps)`，`HostChanged` 接 `hostwire.HostChanges.HostChanged`，`ForgetModels(name)` 清掉模型快取裡 `host/kind/identity` 第三段等於該名字的項目。

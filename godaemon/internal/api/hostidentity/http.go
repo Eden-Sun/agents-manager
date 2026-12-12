@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitysync"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -67,11 +68,12 @@ type Runtime struct {
 	FleetOperators func(ctx context.Context) []string
 	Emit           func(ctx context.Context, kind string, payload map[string]any)
 	SpawnDetect    func(host string)
+	Sync           *identitysync.Service
 }
 
 func (rt Runtime) missing() bool {
 	return rt.Store == nil || rt.Config == nil || rt.Projection == nil || rt.Hosts == nil || rt.Exec == nil || rt.Tools == nil ||
-		rt.Quotas == nil || rt.ForgetModels == nil || rt.FleetOperators == nil || rt.Emit == nil || rt.SpawnDetect == nil
+		rt.Quotas == nil || rt.ForgetModels == nil || rt.FleetOperators == nil || rt.Emit == nil || rt.SpawnDetect == nil || rt.Sync == nil
 }
 
 var current atomic.Pointer[Runtime]
@@ -89,6 +91,8 @@ func Reset() { current.Store(nil) }
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/identities", Group, deps.UserAndBot, serve((*Runtime).createIdentity))
 	deps.RouteWrite(http.MethodDelete, "/api/identities/{name}", Group, deps.UserAndBot, serve((*Runtime).deleteIdentity))
+	deps.RouteGroup("/api/hosts/{name}/identities/sync-plan", Group, deps.UserOnly, serve((*Runtime).syncPlan))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/identities/sync", Group, deps.UserOnly, serve((*Runtime).applySync))
 }
 
 type handler func(rt *Runtime, ctx context.Context, r *http.Request, p auth.Principal) (map[string]any, error)
