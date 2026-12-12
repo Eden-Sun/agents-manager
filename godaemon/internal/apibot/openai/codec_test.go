@@ -673,8 +673,8 @@ func TestStreamErrorEventsClassifyCreditExhausted(t *testing.T) {
 	errorEvent := "event: error\ndata: {\"type\":\"error\",\"sequence_number\":2,\"error\":{\"message\":\"You have no credits remaining.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}\n\n"
 	failedEvent := "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"status\":\"failed\",\"error\":{\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\",\"message\":\"You have no credits remaining.\"}}}\n\n"
 	for name, raw := range map[string]string{
-		"error event":        errorEvent,
-		"response.failed":    failedEvent,
+		"error event":       errorEvent,
+		"response.failed":   failedEvent,
 		"error then failed": errorEvent + failedEvent,
 	} {
 		out, _, err := runAssemble([]byte(raw), len(raw))
