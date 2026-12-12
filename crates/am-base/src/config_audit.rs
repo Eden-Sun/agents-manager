@@ -46,11 +46,17 @@ pub fn describe_request(req: &axum::extract::Request, verified_bot: Option<&str>
         req.uri().path(),
         header("user-agent"),
         header("origin"),
-        header("referer"),
+        referer_origin(h.get("referer").and_then(|v| v.to_str().ok())),
         verified_bot.unwrap_or("-"),
         verified_service.unwrap_or("-"),
         header("x-am-caller"),
     )
+}
+
+fn referer_origin(value: Option<&str>) -> String {
+    let Some(url) = value.and_then(|s| reqwest::Url::parse(s).ok()) else { return "-".into() };
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() { return "-".into(); }
+    url.origin().ascii_serialization().chars().take(160).collect()
 }
 
 /// 兩份 config 之間 bot／專案的差異。bot 以 id 為鍵（還沒補 id 的手寫列用 `?<name>`），顯示成 `id(name)`。
@@ -268,6 +274,30 @@ mod tests {
         let line = describe_request(&req(&[]), None, None);
         assert!(line.starts_with("DELETE /api/bots/b1 peer=-"), "{line}");
         assert!(line.contains("bot=- service=- caller_self_reported=-"), "{line}");
+    }
+
+    #[test]
+    fn invalid_referer_is_not_recorded() {
+        for value in ["/fake-secret?code=fake-code", "javascript:fake-secret", "https://example.test:bad/fake-secret"] {
+            assert_eq!(referer_origin(Some(value)), "-");
+        }
+        assert_eq!(referer_origin(Some("https://EXAMPLE.test:443/fake-secret")), "https://example.test");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn write_audit_keeps_only_the_referer_origin() {
+        let (buf, _guard) = capture::start();
+        let request = req(&[("referer", "https://fake-user:fake-pass@example.test:8443/share/fake-share?code=fake-code#fake-fragment")]);
+        let caller = describe_request(&request, None, None);
+        HTTP_CALLER.scope(caller, async {
+            let config = cfg("");
+            log_write(Location::caller(), Path::new("/fake/config"), &config, &config);
+        }).await;
+        let log = buf.text();
+        assert!(log.contains("referer=https://example.test:8443"), "{log}");
+        for secret in ["fake-user", "fake-pass", "fake-share", "fake-code", "fake-fragment"] {
+            assert!(!log.contains(secret), "{log}");
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]
