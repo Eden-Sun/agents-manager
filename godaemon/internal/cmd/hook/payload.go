@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
 
@@ -76,6 +77,15 @@ func enrichAgyPayload(payload map[string]any, event string) {
 	if ex.HasUser {
 		payload["lastUserMessage"] = ex.User
 	}
+}
+
+func enrichMusePayload(payload map[string]any) {
+	var home *string
+	if h, err := os.UserHomeDir(); err == nil {
+		home = &h
+	}
+	dir, _ := muse.DataDir(os.Getenv("XDG_DATA_HOME"), home)
+	muse.Enrich(payload, dir)
 }
 
 func hookBody(bot, provider string, payload map[string]any, receivedAt string, truncated bool, runID *string) map[string]any {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -219,8 +220,8 @@ func parseFor(kind, text string) Screen {
 		return ParseDeviceScreen(text)
 	case "agy":
 		return ParseAgyScreen(text)
-	case "muse":
-		return ParseMuseScreen(text)
+	case muse.Kind:
+		return Screen(muse.ParseLoginScreen(text))
 	}
 	return ParseScreen(text)
 }

@@ -110,6 +110,8 @@ func requireConfirmPrincipal(ctx context.Context, rt *Runtime, p auth.Principal,
 	switch p.Kind {
 	case auth.Unauthenticated, auth.User, auth.Service:
 		return nil
+	case auth.Child:
+		return denied
 	case auth.Bot:
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {

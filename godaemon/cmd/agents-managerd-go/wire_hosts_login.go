@@ -6,6 +6,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -21,6 +22,7 @@ func wireHostLogins(c *core) error {
 		Hosts: c.hosts.auth, Shells: w.shells, Clients: w.clients, Herdr: c.rt.HerdrPort, Assist: w.assist,
 		Tools: c.hosts.recheck.Deps, Recheck: c.hosts.recheck, Prompts: c.lcTurn.logins,
 		HostChanged: c.hosts.changes.HostChanged, Detect: c.hosts.conns.loops.Detect, Lifetime: c.lifetime(),
+		Muse: muse.Shadow{Exec: c.rt.HostExec},
 	})
 	if err != nil {
 		return err
@@ -42,6 +44,7 @@ func wireHostLogins(c *core) error {
 			Emit:  func(ctx context.Context, kind string, payload map[string]any) { c.hostEmit(ctx, kind, payload) },
 		}
 	}
+	w.login = rt
 	hostlogin.Configure(rt)
 	return nil
 }
@@ -57,17 +60,7 @@ func wireHostAgy(c *core) {
 		Tools: cache, Store: quotas, Errors: w.agyErrors, Locks: w.locks, Now: c.rt.Clock.Now,
 		Backoff: rq.NewFencedCooldowns(c.rt.Clock.Now), AuthDenied: rq.NewFencedCooldowns(c.rt.Clock.Now),
 		EmitHostChanged: c.hosts.changes.HostChanged,
-		Detect: func(ctx context.Context, host string) error {
-			fence, err := auth.Fence(ctx, host)
-			if err != nil {
-				return err
-			}
-			if fence == nil {
-				return ports.NewPortError(ports.PortNotFound, "host `"+host+"` is not configured")
-			}
-			_, err = w.baseline.DetectTools(ctx, host, *fence)
-			return err
-		},
+		Detect:          c.detectHostTools,
 		Identities: func(ctx context.Context, host string) []tools.Identity {
 			list, _ := c.lcRun.launcher.Identities(ctx, host)
 			return list

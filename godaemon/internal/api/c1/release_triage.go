@@ -36,8 +36,11 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.Kind == auth.Bot {
-		all, decided, err := triageledger.SeesAll(ctx, st.DB, p.BotID)
+	if caller, ok := p.CallerBot(); ok {
+		all, decided := false, true
+		if p.Kind == auth.Bot {
+			all, decided, err = triageledger.SeesAll(ctx, st.DB, caller)
+		}
 		if err != nil || !decided {
 			deps.Proxy(w, r)
 			return
@@ -48,7 +51,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 				if row.Status != "dispatched" || row.AssignedBotID == nil {
 					continue
 				}
-				ours, err := triageledger.BotWithin(ctx, st.DB, p.BotID, *row.AssignedBotID)
+				ours, err := triageledger.BotWithin(ctx, st.DB, caller, *row.AssignedBotID)
 				if err != nil {
 					deps.Proxy(w, r)
 					return

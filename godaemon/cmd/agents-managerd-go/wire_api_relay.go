@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
@@ -67,6 +68,7 @@ func wireAPIRelay(c *core) {
 		Menu: apiRelayMenu{c}, Deputy: d, Starter: apiRelayStarter{c.lcRun.start}, Clock: c.rt.Clock,
 	}
 	c.api.relay = apiRelayWiring{deps: d, watch: watch, cluster: cluster}
+	deps.SetChildAuthenticator(apiChildAuth{d})
 }
 
 func (c *core) relayStore() *agentrelay.Store {

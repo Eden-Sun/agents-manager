@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 const totalBudget = 2500 * time.Millisecond
@@ -179,9 +180,16 @@ func inner(a Args, stdin io.Reader, stdout, stderr io.Writer) {
 		return
 	}
 
+	if a.Provider == "muse" &&
+		(muse.IsBackgroundThread(os.Getenv("MUSE_THREAD_ID"), os.Getenv("MUSE_SESSION_ID")) || muse.IsOversizedLLMCall(text, truncated)) {
+		return
+	}
 	payload := parsePayload(text)
 	if a.Provider == "agy" {
 		enrichAgyPayload(payload, a.Event)
+	}
+	if a.Provider == "muse" {
+		enrichMusePayload(payload)
 	}
 	var runID *string
 	if v, ok := os.LookupEnv("AM_RUN_ID"); ok {

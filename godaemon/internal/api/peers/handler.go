@@ -148,8 +148,9 @@ func (d *Deps) caller(ctx context.Context, projectID string) (*db.Bot, *apierr.E
 	switch p.Kind {
 	case auth.User:
 		return nil, nil
-	case auth.Bot:
-		bot, err := read(d.Store, func(q db.CoreConn) (*db.Bot, error) { return db.Fetch[db.Bot](ctx, q, p.BotID) })
+	case auth.Bot, auth.Child:
+		id, _ := p.CallerBot()
+		bot, err := read(d.Store, func(q db.CoreConn) (*db.Bot, error) { return db.Fetch[db.Bot](ctx, q, id) })
 		if err != nil {
 			return nil, apierr.Upstream(err)
 		}

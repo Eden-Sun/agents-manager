@@ -673,8 +673,8 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	if err := (upstreamInstaller{c}).GrokUpdate(ctx, "local"); err == nil {
 		t.Fatal("grok update must stop at the denied exec port")
 	}
-	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); !ok || v != "1.0.46" {
-		t.Fatalf("detected grok version = %q, %v", v, ok)
+	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); ok {
+		t.Fatalf("the version must come from a fresh detection, not the cached tools: %q", v)
 	}
 
 	rt.updates.Round(ctx)

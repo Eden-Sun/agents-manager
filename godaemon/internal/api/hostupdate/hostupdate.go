@@ -31,7 +31,10 @@ type Runtime struct {
 	Updates      Updater
 	Runner       cliupdate.Runner
 	ClearAttempt func(ctx context.Context, host, kind string)
+	Gaps         func() []string
 }
+
+func (rt *Runtime) ready() bool { return rt != nil && (rt.Gaps == nil || len(rt.Gaps()) == 0) }
 
 var current atomic.Pointer[Runtime]
 
@@ -58,7 +61,7 @@ type updateBody struct {
 
 func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
 	rt := current.Load()
-	if rt == nil {
+	if !rt.ready() {
 		deps.Proxy(w, r)
 		return
 	}

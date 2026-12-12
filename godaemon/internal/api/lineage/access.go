@@ -37,14 +37,15 @@ func callerInProject(ctx context.Context, d *sql.DB, p auth.Principal, projectID
 	switch p.Kind {
 	case auth.User:
 		return nil, nil
-	case auth.Bot:
+	case auth.Bot, auth.Child:
 	case auth.Unauthenticated, auth.Service:
 		return nil, forbidden("user_or_project_bot")
 	}
-	c := caller{id: p.BotID}
+	id, _ := p.CallerBot()
+	c := caller{id: id}
 	var own string
 	var parent, deleted sql.NullString
-	err := d.QueryRowContext(ctx, "SELECT project_id, managed_by, parent_bot_id, role, deleted_at FROM bots WHERE id = ?", p.BotID).
+	err := d.QueryRowContext(ctx, "SELECT project_id, managed_by, parent_bot_id, role, deleted_at FROM bots WHERE id = ?", id).
 		Scan(&own, &c.managedBy, &parent, &c.role, &deleted)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return nil, forbidden("unknown_bot")
@@ -82,7 +83,7 @@ func requireWriter(ctx context.Context, d *sql.DB, p auth.Principal, projectID s
 	if e != nil || bot == nil {
 		return nil, e
 	}
-	if bot.hasParent {
+	if p.Kind != auth.Bot || bot.hasParent {
 		return nil, errRoleRequired()
 	}
 	mode, e := liveProject(ctx, d, projectID)

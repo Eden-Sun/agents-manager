@@ -137,7 +137,7 @@ func patchFleetAllowed(ctx context.Context, rt *Runtime, p auth.Principal, id st
 			return false, nil
 		}
 		return rt.Patching.FleetOperatorOver(ctx, p.BotID, *target)
-	case auth.Service, auth.Unauthenticated:
+	case auth.Service, auth.Child, auth.Unauthenticated:
 	}
 	return false, nil
 }

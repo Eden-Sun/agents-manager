@@ -7,7 +7,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/relaytitle"
@@ -83,8 +82,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	var caller *string
-	if p := principal(r); p.Kind == auth.Bot {
-		caller = &p.BotID
+	if id, ok := principal(r).CallerBot(); ok {
+		caller = &id
 	}
 	active := is(activeOnly, "1")
 	if active && (from == nil || *from == "") {

@@ -38,6 +38,7 @@ func Configure(d Deps) {
 
 func Reset() {
 	current.Store(nil)
+	SetChildAuthenticator(nil)
 }
 
 func Current() *Deps {
@@ -147,13 +148,15 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 	routeGroups[full] = group
 	routeMetaMu.Unlock()
 
+	rule := childRuleFor(method, pattern)
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
 			return
 		}
-		if d.DB == nil || (group != "" && !P2GroupEnabled(group)) || forwardToRust(*d, a, r) {
+		child := wiredChildAuth()
+		if d.DB == nil || (group != "" && !P2GroupEnabled(group)) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}
@@ -164,25 +167,28 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			h.ServeHTTP(w, r)
 			return
 		}
-		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators})(gate(a, h)).ServeHTTP(w, r)
+		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators, Child: child})(gate(a, rule, h)).ServeHTTP(w, r)
 	}))
 }
 
-func gate(a Access, h http.Handler) http.Handler {
+func gate(a Access, child childRule, h http.Handler) http.Handler {
+	kinds := []auth.Kind{auth.User}
 	switch a {
 	case UserAndBot:
-		return auth.Require(auth.User, auth.Bot)(h)
+		kinds = append(kinds, auth.Bot)
 	case UserBotAndService:
-		return auth.Require(auth.User, auth.Bot, auth.Service)(h)
+		kinds = append(kinds, auth.Bot, auth.Service)
 	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
-		return auth.Require(auth.User)(h)
 	}
-	return auth.Require(auth.User)(h)
+	if child == childServed {
+		kinds = append(kinds, auth.Child)
+	}
+	return auth.Require(kinds...)(h)
 }
 
-func forwardToRust(d Deps, a Access, r *http.Request) bool {
+func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
 	if auth.CarriesChildCredentials(r.Header) {
-		return true
+		return !childHere
 	}
 	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
 }

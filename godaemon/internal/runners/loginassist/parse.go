@@ -7,27 +7,24 @@ import (
 )
 
 const (
-	Prompt             = "Paste code here if prompted >"
-	OutcomeWait        = 8 * time.Second
-	OutcomePoll        = 500 * time.Millisecond
-	MaxAge             = 20 * time.Minute
-	MaxCodeLen         = 1024
-	maxURLLen          = 4096
-	ReadLines          = 80
-	CodexDeviceURL     = "https://auth.openai.com/codex/device"
-	AgyCodePrompt      = "If you aren't automatically redirected, paste the authorization code below:"
-	AgyMenuTitle       = "Select login method:"
-	AgyMenuGoogle      = "1. Google OAuth"
-	agyFailure         = "Got an error:"
-	agyBackHint        = "Press any key to go back."
-	AgyMaxMenuPicks    = 3
-	urlPunctuation     = "-._~:/?#[]@!$&'()*+,;=%"
-	codePunctuation    = "_.~#:/+=%-"
-	loginFailed        = "Login failed"
-	failureMaxChars    = 200
-	museDevicePrefix   = "https://auth.meta.com/oauth/device/"
-	museURLPunctuation = "-._~:/?&=%"
-	museMaxURLLen      = 512
+	Prompt          = "Paste code here if prompted >"
+	OutcomeWait     = 8 * time.Second
+	OutcomePoll     = 500 * time.Millisecond
+	MaxAge          = 20 * time.Minute
+	MaxCodeLen      = 1024
+	maxURLLen       = 4096
+	ReadLines       = 80
+	CodexDeviceURL  = "https://auth.openai.com/codex/device"
+	AgyCodePrompt   = "If you aren't automatically redirected, paste the authorization code below:"
+	AgyMenuTitle    = "Select login method:"
+	AgyMenuGoogle   = "1. Google OAuth"
+	agyFailure      = "Got an error:"
+	agyBackHint     = "Press any key to go back."
+	AgyMaxMenuPicks = 3
+	urlPunctuation  = "-._~:/?#[]@!$&'()*+,;=%"
+	codePunctuation = "_.~#:/+=%-"
+	loginFailed     = "Login failed"
+	failureMaxChars = 200
 )
 
 type Screen struct {
@@ -223,37 +220,6 @@ func ParseDeviceScreen(text string) Screen {
 }
 
 func IsDeviceFlow(kind string) bool { return kind == "codex" || kind == "muse" }
-
-func museDeviceCode(url string) (string, bool) {
-	parts := strings.FieldsFunc(url, func(c rune) bool { return c == '?' || c == '&' })
-	for _, kv := range parts[1:] {
-		if code, ok := strings.CutPrefix(kv, "code="); ok {
-			return code, true
-		}
-	}
-	return "", false
-}
-
-func ParseMuseScreen(text string) Screen {
-	ls := lines(text, asIs)
-	var out Screen
-	for i := len(ls) - 1; i >= 0; i-- {
-		at := strings.Index(ls[i], museDevicePrefix)
-		if at < 0 {
-			continue
-		}
-		url := strings.Fields(ls[i][at:])[0]
-		code, ok := museDeviceCode(url)
-		if !ok {
-			continue
-		}
-		if len(url) <= museMaxURLLen && ValidDeviceCode(code) && all(url, func(c rune) bool { return asciiAlnum(c) || strings.ContainsRune(museURLPunctuation, c) }) {
-			out.URL, out.DeviceCode = &url, &code
-			break
-		}
-	}
-	return out
-}
 
 func AgyMenuCursor(text string) (onGoogle, isMenu bool) {
 	ls := lines(text, strings.TrimSpace)
