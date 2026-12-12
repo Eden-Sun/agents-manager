@@ -93,12 +93,12 @@ func (s Service) abortDevice(host string) {
 	}
 }
 
-func (s Service) abortLoginDevice(ctx context.Context, host string) bool {
+func (s Service) abortLoginDevice(ctx context.Context, host string) {
 	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
 	s.devices.mu.Lock()
 	defer s.devices.mu.Unlock()
 	if scope == nil || s.devices.serial[host] != scope.serial || s.devices.epoch[host] != scope.epoch {
-		return false
+		return
 	}
 	if old := s.devices.byHost[host]; old != nil {
 		delete(s.devices.byHost, host)
@@ -106,7 +106,6 @@ func (s Service) abortLoginDevice(ctx context.Context, host string) bool {
 			old.stopPoll()
 		}
 	}
-	return true
 }
 
 func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, error) {
@@ -117,10 +116,10 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	if !st.Installed {
 		return nil, upstream(notInstalled)
 	}
-	if !s.abortLoginDevice(ctx, host) {
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
+	if scope == nil || !s.isLoginCurrent(scope) {
 		return nil, upstream("主機已更換")
 	}
-	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
 	started, err := s.startDevice(ctx)
 	if err != nil {
 		return nil, up(err)
@@ -137,7 +136,7 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	}
 	pending := s.pendingJSON(d)
 	s.devices.mu.Lock()
-	if scope != nil && (s.devices.epoch[host] != scope.epoch || s.devices.serial[host] != scope.serial) {
+	if s.devices.epoch[host] != scope.epoch || s.devices.serial[host] != scope.serial {
 		s.devices.mu.Unlock()
 		stop()
 		return nil, upstream("主機已更換")
@@ -148,11 +147,11 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	s.devices.byHost[host] = d
 	s.devices.mu.Unlock()
 	interval := seconds(max(started.interval, 5))
+	pollScope := *scope
+	pollScope.device = d
 	s.d.Tasks.Go(pollCtx, "gh-device-poll", func(task context.Context) {
 		defer stop()
-		if scope != nil {
-			task = context.WithValue(task, loginScopeKey{}, scope)
-		}
+		task = context.WithValue(task, loginScopeKey{}, &pollScope)
 		s.pollDevice(task, host, started.deviceCode, expiresAt, interval)
 	})
 	return st.toJSON(host, "device", pending, nil), nil

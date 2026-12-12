@@ -300,25 +300,86 @@ func TestTransientBackoffNeverExceedsThirtySeconds(t *testing.T) {
 		t.Fatalf("waits=%v", clock.waits)
 	}
 }
-func TestStartingANewDeviceLoginStopsTheOldPollBeforeRequestingTheCode(t *testing.T) {
-	r := newTargetRig(t)
-	r.start(t)
-	sawStopped := false
-	r.http.Handle = func(req *http.Request) (*http.Response, error) {
-		r.svc.devices.mu.Lock()
-		sawStopped = r.svc.devices.byHost["remote"] == nil
-		r.svc.devices.mu.Unlock()
-		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"device_code":"fake-new-device","user_code":"FAKE-CODE","expires_in":120,"interval":5}`))}, nil
+func TestNewDeviceCodeReplacesTheOldPollOnlyAfterSuccess(t *testing.T) {
+	for _, success := range []bool{false, true} {
+		t.Run(map[bool]string{false: "failed", true: "succeeded"}[success], func(t *testing.T) {
+			r := newTargetRig(t)
+			defer func() {
+				r.svc.abortDevice("remote")
+				r.tasks.Wait()
+			}()
+			r.start(t)
+			old := r.svc.devices.byHost["remote"]
+			var activeDuringRequest bool
+			r.http.Handle = func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/login/oauth/access_token" {
+					return tokenReply(200, `{"access_token":"fake-test-token"}`)(req)
+				}
+				activeDuringRequest = r.svc.stillPolling("remote", old.deviceCode)
+				if !success {
+					return tokenReply(503, `{}`)(req)
+				}
+				return tokenReply(200, `{"device_code":"fake-new-device","user_code":"FAKE-NEW"}`)(req)
+			}
+			mode := "device"
+			reply, err := r.svc.Login(context.Background(), "remote", &mode, nil)
+			if success {
+				if err != nil {
+					t.Fatal(err)
+				}
+				pending, _ := reply["pending"].(map[string]any)
+				if pending["user_code"] != "FAKE-NEW" ||
+					r.svc.stillPolling("remote", old.deviceCode) {
+					t.Fatal("new device code did not replace the old one")
+				}
+			} else {
+				if err == nil {
+					t.Fatal("replacement succeeded despite the upstream failure")
+				}
+				r.clock.Advance(5 * time.Second)
+				r.tasks.Wait()
+				if r.exec.writeCount() != 1 {
+					t.Fatal("previous authorization did not complete")
+				}
+			}
+			if !activeDuringRequest {
+				t.Fatal("previous poll stopped before the new request returned")
+			}
+		})
 	}
-	mode := "device"
-	if _, err := r.svc.Login(context.Background(), "remote", &mode, nil); err != nil {
-		t.Fatal(err)
-	}
-	if !sawStopped {
-		t.Fatal("previous session was not stopped")
-	}
-	r.svc.abortDevice("remote")
-	r.tasks.Wait()
+}
+
+func TestLateDeviceCodeCannotReplaceNewerDeviceCode(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newTargetRig(t)
+		defer func() {
+			r.svc.abortDevice("remote")
+			r.tasks.Wait()
+		}()
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		r.http.Handle = func(req *http.Request) (*http.Response, error) {
+			if len(r.http.Seen()) == 1 {
+				close(entered)
+				<-release
+				return tokenReply(200, `{"device_code":"fake-older-device","user_code":"FAKE-OLDER"}`)(req)
+			}
+			return tokenReply(200, `{"device_code":"fake-newer-device","user_code":"FAKE-NEWER"}`)(req)
+		}
+		mode := "device"
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.svc.Login(context.Background(), "remote", &mode, nil)
+			done <- err
+		}()
+		<-entered
+		_, newerErr := r.svc.Login(context.Background(), "remote", &mode, nil)
+		close(release)
+		olderErr := <-done
+		if newerErr != nil || olderErr == nil || !r.svc.stillPolling("remote", secret{value: "fake-newer-device"}) {
+			t.Fatalf("newer error=%v, older error=%v, newer session must stay active", newerErr, olderErr)
+		}
+	})
 }
 
 func TestPossibleSentFailureIsNotRetried(t *testing.T) {

@@ -4029,6 +4029,7 @@ claude 的 statusLine 每次重繪都呼叫、沒有回合語意，不進 spool�
 - `GET /api/state` 帶 `hosts: [{name, ssh, herdr_session, connected, error?}]`、`projects[].host`；`POST /api/hosts`、`DELETE /api/hosts/:name`（需無 live project、active orphan run 與未完成的遠端 bot 目錄／shim 清理；共用 session 不清外部擁有的 bot 目錄）、`POST /api/hosts/:name/reconnect`；
   `POST /api/projects` 可帶 `host`。WS `daemon_status {herdr_connected, hosts}`、`host_changed`。細節見 `API.md`。
 - GitHub CLI 登入狀態是 `true`／`false`／`null`：JSON 探測不支援時以 `gh api user` 確認作用中帳號，仍無法判定就保留未知。未知不等於登出；`auto` 走裝置碼，不複製本機 token。只有遠端狀態明確且未登入、且本機登入狀態確認可用時，`auto` 才能把本機 token 複製到遠端。
+- Go daemon 的 GitHub CLI 裝置登入會保留仍有效的裝置碼，直到較新的請求成功取得替代碼。已移除的主機再收到登入請求時回 404。
 - UI：sidebar Project 標題顯示 host 徽章（本機不顯示）；新增 Project 表單有主機下拉，目錄選擇器跟著切換；主機管理表單列出連線狀態與重連；host 斷線時其 bot 燈號灰。有專案掛著的遠端主機離線時，主畫面頂端紅色警示條寫出主機、離線多久（`hosts[].disconnected_since`）、影響幾顆 bot（點開可選那顆）與「立即重連」；側欄該專案左側紅線、bot 反灰且狀態字為「主機離線」，徽章為 `@<host> 離線`；打開那台上的 bot，聊天區頂端有離線橫幅、輸入框提示送不出去（UI-DECISIONS「遠端主機離線要一眼看得到」）。
 - **shell 的鍵盤直通**（使用者 2026-09-16；2026-09-17 改成預設開、改名）：shell 面板打開就是「鍵盤直通」，終端本身收鍵盤，每一下按鍵原樣送進那個 pane（`…/shells/{pane}/keys`），
   貼上走 `…/text` 且 `enter:false`（不拆成鍵——換行會變成 Enter 直接執行）。輪詢從 1 秒加快到 0.25 秒。直通時沒有指令列也沒有虛擬鍵；關掉直通才出現「打一行、Enter 送出」的指令列。

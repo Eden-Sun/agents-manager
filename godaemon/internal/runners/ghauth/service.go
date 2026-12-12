@@ -87,6 +87,7 @@ type loginScope struct {
 	target hosts.HostCfg
 	epoch  uint64
 	serial uint64
+	device *session
 }
 
 func (s Service) captureLogin(host string) (*loginScope, error) {
@@ -98,12 +99,12 @@ func (s Service) captureLogin(host string) (*loginScope, error) {
 	s.devices.mu.Unlock()
 	entry, ok := s.d.Hosts.Resolve(host)
 	if !ok {
-		return nil, errors.New("主機已更換")
+		return nil, &ports.LcError{Kind: ports.LcNotFound, Message: "host"}
 	}
 	entry.Cfg.SSHOpts = slices.Clone(entry.Cfg.SSHOpts)
 	scope := &loginScope{host: host, target: entry.Cfg, epoch: epoch}
 	if !s.isLoginCurrent(scope) {
-		return nil, errors.New("主機已更換")
+		return nil, upstream("主機已更換")
 	}
 	return scope, nil
 }
@@ -114,7 +115,13 @@ func (s Service) isLoginCurrent(scope *loginScope) bool {
 	}
 	s.devices.mu.Lock()
 	defer s.devices.mu.Unlock()
-	return s.devices.epoch[scope.host] == scope.epoch && (scope.serial == 0 || s.devices.serial[scope.host] == scope.serial)
+	if s.devices.epoch[scope.host] != scope.epoch {
+		return false
+	}
+	if scope.device != nil {
+		return s.devices.byHost[scope.host] == scope.device
+	}
+	return scope.serial == 0 || s.devices.serial[scope.host] == scope.serial
 }
 
 func sameLoginTarget(a, b hosts.HostCfg) bool {
@@ -376,7 +383,7 @@ func (s Service) Login(ctx context.Context, host string, mode, user *string) (ma
 	}
 	scope, err := s.captureLogin(host)
 	if err != nil {
-		return nil, up(err)
+		return nil, err
 	}
 	if scope == nil {
 		scope = &loginScope{host: host}

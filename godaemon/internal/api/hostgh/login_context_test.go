@@ -118,3 +118,26 @@ func TestLoginAfterLogoutSurvivesDisconnectButStopsOnShutdown(t *testing.T) {
 		})
 	}
 }
+
+func TestLoginOnRemovedHostReturnsNotFound(t *testing.T) {
+	svc, err := ghauth.New(ghauth.Deps{
+		Hosts: loginHosts{}, Exec: &loginExec{}, HTTP: &portstest.FakeAPIHTTP{},
+		Clock: portstest.NewFakeClock(0), Tasks: &portstest.FakeBgTasks{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.ForgetHost("removed")
+	Configure(Runtime{GitHub: svc})
+	defer Reset()
+	req := httptest.NewRequest(http.MethodPost, "/api/hosts/removed/gh/login", strings.NewReader(`{"mode":"device"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-AM-Token", "fake-ui-token")
+	req.SetPathValue("name", "removed")
+	handler := auth.Middleware(auth.Resolver{UIToken: auth.Fixed("fake-ui-token")})(serve(login))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"what":"host"`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
