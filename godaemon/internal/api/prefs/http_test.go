@@ -119,7 +119,7 @@ func TestTheDefaultAccountOfAnyKindCanBeHiddenAndShownAgain(t *testing.T) {
 	want(t, f.rows(identities), []string{"local|agy|@default|0|0", "local|grok|@default|0|0"})
 	code, out := f.do("identities/x/disabled", `{"kind":"nope","disabled":true}`)
 	want(t, code, 400)
-	want(t, out, map[string]any{"error": "bad_request", "message": "kind must be one of claude | codex | grok | agy"})
+	want(t, out, map[string]any{"error": "bad_request", "message": "kind must be one of claude | codex | grok | agy | muse"})
 }
 
 func TestABlankIdentityDisableHostFallsBackToLocal(t *testing.T) {
