@@ -297,3 +297,59 @@ fn exe_chain_dirs_follows_two_hop_symlink_chain() {
     assert_eq!(exe_chain_dirs(&pkg.join("real")), vec![pkg.clone()]);
     assert!(exe_chain_dirs(Path::new("agent-browser")).is_empty());
 }
+
+struct LateStateRunner {
+    tmp: StdMutex<Option<PathBuf>>,
+    closes: StdMutex<usize>,
+}
+
+impl BrowserRunner for LateStateRunner {
+    fn run(&self, a: Vec<String>, _timeout: Duration) -> impl Future<Output = Result<String, String>> + Send {
+        let result = if a.iter().any(|v| v == "save") {
+            *self.tmp.lock().unwrap() = Some(PathBuf::from(a.last().unwrap()));
+            Err("timeout".to_string())
+        } else if a.iter().any(|v| v == "close") {
+            let mut closes = self.closes.lock().unwrap();
+            *closes += 1;
+            if *closes == 2 {
+                std::fs::write(self.tmp.lock().unwrap().as_ref().unwrap(), "fake late state").unwrap();
+            }
+            Ok(String::new())
+        } else if a.iter().any(|v| v == "text") {
+            Ok(EN_PAGE.to_string())
+        } else {
+            Ok(String::new())
+        };
+        async move { result }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn late_state_write_is_removed_after_closing() {
+    let (_d, path) = state_dir("fake original state");
+    let runner = LateStateRunner { tmp: StdMutex::new(None), closes: StdMutex::new(0) };
+    let _ = fetch_once(&runner, &path).await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake original state");
+    assert!(!state_tmp_path(&path).unwrap().exists());
+}
+
+#[test]
+fn stale_state_cleanup_only_removes_matching_regular_files() {
+    let (_d, path) = state_dir("fake original state");
+    let dir = path.parent().unwrap();
+    let stale = dir.join(format!(".state.json.tmp{}0", std::process::id()));
+    let own = state_tmp_path(&path).unwrap();
+    let other = dir.join(".state.json.tmp-not-a-number");
+    let link = dir.join(".state.json.tmp123456789123456789");
+    std::fs::write(&stale, "fake").unwrap();
+    std::fs::write(&own, "fake").unwrap();
+    std::fs::write(&other, "fake").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    clean_stale_state_files(&path);
+    assert!(!stale.exists());
+    assert!(own.exists() && other.exists());
+    #[cfg(unix)]
+    assert!(std::fs::symlink_metadata(link).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "fake original state");
+}
