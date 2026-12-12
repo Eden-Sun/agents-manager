@@ -40,7 +40,7 @@ type kindPrefsBody struct {
 }
 
 func init() {
-	deps.Route("/api/capabilities", deps.UserAndBot, http.HandlerFunc(capabilities))
+	deps.Route("/api/capabilities", deps.UserAndBot|deps.LiveService, http.HandlerFunc(capabilities))
 	deps.Route("/api/model-mode", deps.UserOnly, http.HandlerFunc(modelMode))
 	deps.Route("/api/identity-prefs", deps.UserAndBot, http.HandlerFunc(identityPrefs))
 	deps.Route("/api/kind-prefs", deps.UserAndBot, http.HandlerFunc(kindPrefs))

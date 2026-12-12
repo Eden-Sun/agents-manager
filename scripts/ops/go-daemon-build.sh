@@ -65,7 +65,21 @@ fi
 if [ "${BUILD_WEB}" = 1 ]; then
     WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
     [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
-    "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
+    (
+        if ! command -v node >/dev/null 2>&1; then
+            bun_path="$(type -P "$BUN_BIN")" || {
+                echo "go-daemon-build: --build-web 找不到 Bun，請設定 BUN_BIN 或加入 PATH" >&2
+                exit 1
+            }
+            case "$bun_path" in /*) ;; *) bun_path="$PWD/$bun_path" ;; esac
+            node_dir="$(mktemp -d "${TMPDIR:-/tmp}/go-daemon-node.XXXXXX")"
+            trap '/bin/rm -f "${node_dir:?}/node"; rmdir "$node_dir"' EXIT
+            ln -s "$bun_path" "$node_dir/node"
+            export PATH="$node_dir:$PATH"
+            BUN_BIN="$bun_path"
+        fi
+        "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
+    )
 fi
 
 WEB_DIST="${REPO}/web/dist"

@@ -131,5 +131,32 @@ bash "${REPO}/scripts/ops/go-daemon-build.sh" --repo "${REPO}" --out "${OUT_REMO
 equals "--remote 建置取回產物成功" "0" "${rc}"
 equals "--remote 產物帶入正確 SHA" "agents-managerd-go go1.27.4 ${SHA_REMOTE}" "$("${OUT_REMOTE}" --version)"
 
+setup_repo "${REPO}"
+cp "$HERE/build-web-bundle.py" "${REPO}/scripts/ops/"
+for tool in cat chmod dirname git grep head ln mkdir mktemp mv python3 rmdir sed tr uname; do
+    ln -s "$(command -v "$tool")" "${TMP}/bin/$tool"
+done
+cat > "${TMP}/bin/bun" <<'STUB'
+#!/bin/bash
+set -eu
+if [ "${0##*/}" = node ]; then
+    printf 'bun' > "$NODE_LOG"
+elif [ "$1" = run ]; then
+    node
+    mkdir -p "$4"
+    printf '<script></script>' > "$4/index.html"
+fi
+STUB
+chmod +x "${TMP}/bin/bun"
+export NODE_LOG="${TMP}/node.log"
+rc=0
+PATH="${TMP}/bin" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null 2>"${TMP}/err" || rc=$?
+equals "缺 node 時用 Bun 建置網頁" "0" "$rc"
+equals "網頁建置能透過 node 執行 Bun" "bun" "$(cat "$NODE_LOG")"
+printf '#!/bin/bash\nprintf node > "$NODE_LOG"\n' > "${TMP}/bin/node"
+chmod +x "${TMP}/bin/node"
+PATH="${TMP}/bin" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null
+equals "保留既有 node" "node" "$(cat "$NODE_LOG")"
+
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

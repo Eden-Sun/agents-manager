@@ -36,6 +36,7 @@ const (
 	UserAndProxiedBot
 	SelfAuthenticated
 	UserBotAndService
+	LiveService Access = 1 << 8
 )
 
 var current atomic.Pointer[Deps]
@@ -251,7 +252,8 @@ func recordRoute(method, pattern, group string, a Access) {
 	routeMetaMu.Unlock()
 }
 
-func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+func register(method, pattern, group string, write bool, access Access, h http.Handler) {
+	a := access &^ LiveService
 	recordRoute(method, pattern, group, a)
 
 	rule := childRuleFor(method, pattern)
@@ -289,7 +291,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(resolverFor(d, child))(gate(a, rule, d.Live, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(access, rule, d.Live, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
@@ -303,7 +305,10 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 
 func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
 	kinds := []auth.Kind{auth.User}
-	switch a {
+	if live && a&LiveService != 0 {
+		kinds = append(kinds, auth.Service)
+	}
+	switch a &^ LiveService {
 	case UserAndBot:
 		kinds = append(kinds, auth.Bot)
 	case UserBotAndService:
