@@ -3,10 +3,16 @@ package hostbaseline
 import (
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 )
 
+func fixable(rev, id, action string) Plan {
+	return Plan{PlanRev: rev, Actions: []baseline.FixAction{{ID: id, Action: action}}}
+}
+
 func planWithFix() Plan {
-	return Plan{PlanRev: "rev-fix", Fixable: []string{"codex.config.toml:features.hooks"}}
+	return fixable("rev-fix", "codex.config.toml:features.hooks", baseline.MergeKey)
 }
 
 func TestOffAndAskNeverApply(t *testing.T) {
@@ -32,7 +38,7 @@ func TestAutoAppliesAFixablePlanOnceAndNotAgainForTheSamePlan(t *testing.T) {
 }
 
 func TestAFailedInstallBacksOffAndIsNotRetriedInALoop(t *testing.T) {
-	p := Plan{PlanRev: "rev-rtk", Fixable: []string{"tool.rtk"}}
+	p := fixable("rev-rtk", "tool.rtk", baseline.InstallTool)
 	t0 := time.Now()
 	var s AutoState
 	for i := 0; i < MaxFailures; i++ {
