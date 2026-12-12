@@ -145,6 +145,7 @@ var domains = []domain{
 	{"build_remote", wireBuildRemote},
 	{"projects", wireProjects},
 	{"api", wireAPI},
+	{"outbox", wireOutbox},
 	{"api_botstart", wireAPIBotStart},
 	{"projects_api", wireProjectRoutes},
 	{"panes_api", wireAPIPanes},

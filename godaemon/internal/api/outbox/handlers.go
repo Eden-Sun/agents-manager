@@ -1,19 +1,44 @@
 package outbox
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
+	outboxremote "github.com/Eden-Sun/agents-manager/godaemon/internal/outbox/remote"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 const localHost = "local"
+
+var (
+	remoteMu  sync.RWMutex
+	remoteEnv outboxremote.Env
+)
+
+func ConfigureRemote(env outboxremote.Env) {
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	remoteEnv = env
+}
+
+func ResetRemote() {
+	ConfigureRemote(nil)
+}
+
+func currentRemote() outboxremote.Env {
+	remoteMu.RLock()
+	defer remoteMu.RUnlock()
+	return remoteEnv
+}
 
 type place struct {
 	host, path, cwd string
@@ -28,6 +53,64 @@ func lookupPlace(d deps.Deps, r *http.Request, botID string) (place, bool) {
 		return place{}, false
 	}
 	return p, true
+}
+
+func lookupPlaceAny(d deps.Deps, r *http.Request, botID string) (place, bool) {
+	var p place
+	err := d.DB.QueryRowContext(r.Context(),
+		`SELECT p.host, p.path, COALESCE(b.cwd, '') FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`,
+		botID).Scan(&p.host, &p.path, &p.cwd)
+	if err != nil {
+		return place{}, false
+	}
+	return p, true
+}
+
+func inlineRequested(r *http.Request) bool {
+	inlineQ := ""
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		if pair[0] == "inline" {
+			inlineQ = pair[1]
+		}
+	}
+	return inlineQ == "1" || inlineQ == "true"
+}
+
+func writeRemoteErr(w http.ResponseWriter, err error) {
+	var lc *ports.LcError
+	if !errors.As(err, &lc) {
+		apierr.JSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": err.Error()})
+		return
+	}
+	status := lc.HTTPStatus()
+	body := lc.Body
+	switch lc.Kind {
+	case ports.LcNotFound:
+		if body == nil {
+			body = map[string]any{"error": "not_found", "what": lc.Message}
+		}
+	case ports.LcBad:
+		if body == nil {
+			body = map[string]any{"error": "bad_request", "message": lc.Message}
+		}
+	case ports.LcUpstream:
+		if body == nil {
+			body = map[string]any{"error": "upstream", "message": lc.Message}
+		}
+	case ports.LcUnavailable:
+		if v, ok := body["retry_after_secs"]; ok {
+			switch n := v.(type) {
+			case int:
+				w.Header().Set("Retry-After", strconv.Itoa(max(n, 1)))
+			case int64:
+				w.Header().Set("Retry-After", strconv.FormatInt(max(n, 1), 10))
+			}
+		}
+	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	apierr.JSON(w, status, body)
 }
 
 func hasRows(d deps.Deps, r *http.Request, query, botID string) (bool, bool) {
@@ -53,6 +136,26 @@ func isAgyPath(requested string) bool {
 func list(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
+	if env := currentRemote(); env != nil {
+		p, found := lookupPlaceAny(d, r, id)
+		if !found || p.host != localHost {
+			if found {
+				if agy, ok := hasRows(d, r, `SELECT EXISTS(SELECT 1 FROM agy_images WHERE bot_id = ?)`, id); !ok || agy {
+					return false
+				}
+			}
+			body, handled, err := outboxremote.ListFor(r.Context(), env, id, uint64(time.Now().Unix()))
+			if err != nil {
+				writeRemoteErr(w, err)
+				return true
+			}
+			if !handled {
+				return false
+			}
+			apierr.JSON(w, http.StatusOK, body)
+			return true
+		}
+	}
 	if _, ok := lookupPlace(d, r, id); !ok {
 		return false
 	}
@@ -74,6 +177,30 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
 	requested, ok := single(r, "path")
+	if env := currentRemote(); env != nil {
+		p, found := lookupPlaceAny(d, r, id)
+		if !found || p.host != localHost {
+			if !ok {
+				writeRemoteErr(w, outboxremote.Invalid())
+				return true
+			}
+			if isAgyPath(requested) {
+				return false
+			}
+			target, err := outboxremote.ResolveTarget(r.Context(), env, id)
+			if err != nil {
+				writeRemoteErr(w, err)
+				return true
+			}
+			dl, err := outboxremote.File(r.Context(), target, requested, inlineRequested(r))
+			if err != nil {
+				writeRemoteErr(w, err)
+				return true
+			}
+			_ = dl.Write(w)
+			return true
+		}
+	}
 	if !ok || isAgyPath(requested) {
 		return false
 	}
@@ -89,13 +216,7 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	inlineQ := ""
-	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
-		if pair[0] == "inline" {
-			inlineQ = pair[1]
-		}
-	}
-	inline := (inlineQ == "1" || inlineQ == "true") && outbox.IsInlineAllowed(name)
+	inline := inlineRequested(r) && outbox.IsInlineAllowed(name)
 	h := w.Header()
 	h.Set("Content-Type", outbox.MimeOf(name))
 	h.Set("Content-Disposition", outbox.ContentDisposition(name, inline))
@@ -113,12 +234,35 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func remove(w http.ResponseWriter, r *http.Request) bool {
-	if !outbox.DeleteSupported() {
-		return false
-	}
 	d := *deps.Current()
 	id := r.PathValue("id")
 	requested, ok := single(r, "path")
+	if env := currentRemote(); env != nil {
+		p, found := lookupPlaceAny(d, r, id)
+		if !found || p.host != localHost {
+			if !ok {
+				writeRemoteErr(w, outboxremote.Invalid())
+				return true
+			}
+			if isAgyPath(requested) {
+				return false
+			}
+			target, err := outboxremote.ResolveTarget(r.Context(), env, id)
+			if err != nil {
+				writeRemoteErr(w, err)
+				return true
+			}
+			if err := outboxremote.Delete(r.Context(), target, requested); err != nil {
+				writeRemoteErr(w, err)
+				return true
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return true
+		}
+	}
+	if !outbox.DeleteSupported() {
+		return false
+	}
 	if !ok || isAgyPath(requested) {
 		return false
 	}
@@ -136,6 +280,17 @@ func image(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
 	requested, ok := single(r, "path")
+	if env := currentRemote(); env != nil {
+		p, found := lookupPlaceAny(d, r, id)
+		if !found || p.host != localHost {
+			if !found {
+				apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "bot"})
+				return true
+			}
+			apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "image"})
+			return true
+		}
+	}
 	if !ok {
 		return false
 	}
