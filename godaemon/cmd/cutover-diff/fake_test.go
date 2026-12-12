@@ -120,7 +120,7 @@ func (s *fakeSide) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	user := r.Header.Get(tokenHeader) == fakeToken
-	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) && !badTranslateLimit(r) {
+	if s.isGo && (user || !proxiesStrangers(r.URL.Path)) {
 		w.Header().Set(servedByHeader, servedByGo)
 	}
 	if s.override != nil && s.override(w, r, nth) {
@@ -181,11 +181,6 @@ func badLineageQuery(r *http.Request) bool {
 		seen[name] = true
 	}
 	return false
-}
-
-func badTranslateLimit(r *http.Request) bool {
-	limit := r.URL.Query().Get("limit")
-	return r.URL.Path == "/api/translate-records" && r.URL.Query().Has("limit") && (limit == "" || strings.ContainsAny(limit, "-+.abc9"))
 }
 
 func proxiesStrangers(path string) bool {

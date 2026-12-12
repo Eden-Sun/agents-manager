@@ -237,3 +237,32 @@ func mustSelect(t *testing.T, list string) []route {
 	}
 	return routes
 }
+
+func TestTranslateLimitCasesFailWhenForwardedToRust(t *testing.T) {
+	rust, goSide := newSide(t, false), newSide(t, true)
+	expected := map[string]bool{"limit=-1": false, "limit=99999999999999999999": false, "limit=abc": false, "limit=": false, "limit=1.5": false, "limit=%2B1": false}
+	goSide.override = func(w http.ResponseWriter, r *http.Request, _ int) bool {
+		if r.URL.Path == "/api/translate-records" {
+			if _, ok := expected[r.URL.RawQuery]; ok {
+				w.Header().Del(servedByHeader)
+			}
+		}
+		return false
+	}
+	out := runTool(t, rust, goSide, "--routes", "/api/translate-records")
+	report := out.route(t, "/api/translate-records")
+	if out.code != exitFail || out.rep.Passed || report.Passed || report.NotServedByGo != len(expected) || report.Forwarded != 0 {
+		t.Fatalf("exit=%d report=%+v", out.code, report.counts)
+	}
+	for _, finding := range report.Findings {
+		if _, ok := expected[finding.Request]; !ok || finding.Outcome != outcomeNotServed {
+			t.Fatalf("unexpected finding: %+v", finding)
+		}
+		expected[finding.Request] = true
+	}
+	for query, seen := range expected {
+		if !seen {
+			t.Errorf("missing not-served finding for %s", query)
+		}
+	}
+}
