@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,7 @@ type Deps struct {
 type deviceSessions struct {
 	mu     sync.Mutex
 	byHost map[string]*session
+	epoch  map[string]uint64
 }
 
 type Service struct {
@@ -73,7 +75,61 @@ func New(d Deps) (Service, error) {
 	if d.Hosts == nil || d.Exec == nil || d.HTTP == nil || d.Clock == nil || d.Tasks == nil {
 		return Service{}, errors.New("ghauth.New：Hosts、Exec、HTTP、Clock、Tasks 必填")
 	}
-	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}}}, nil
+	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}, epoch: map[string]uint64{}}}, nil
+}
+
+type loginScopeKey struct{}
+
+type loginScope struct {
+	host   string
+	target hosts.HostCfg
+	epoch  uint64
+}
+
+func (s Service) captureLogin(host string) (*loginScope, error) {
+	if host == hosts.LocalHost {
+		return nil, nil
+	}
+	s.devices.mu.Lock()
+	epoch := s.devices.epoch[host]
+	s.devices.mu.Unlock()
+	entry, ok := s.d.Hosts.Resolve(host)
+	if !ok {
+		return nil, errors.New("主機已更換")
+	}
+	entry.Cfg.SSHOpts = slices.Clone(entry.Cfg.SSHOpts)
+	scope := &loginScope{host: host, target: entry.Cfg, epoch: epoch}
+	if !s.isLoginCurrent(scope) {
+		return nil, errors.New("主機已更換")
+	}
+	return scope, nil
+}
+
+func (s Service) isLoginCurrent(scope *loginScope) bool {
+	if scope == nil {
+		return true
+	}
+	s.devices.mu.Lock()
+	defer s.devices.mu.Unlock()
+	return s.devices.epoch[scope.host] == scope.epoch
+}
+
+func sameLoginTarget(a, b hosts.HostCfg) bool {
+	return a.SSH == b.SSH && a.SSHPort == b.SSHPort && slices.Equal(a.SSHOpts, b.SSHOpts)
+}
+
+func (s Service) ForgetHost(host string) {
+	if s.devices == nil {
+		return
+	}
+	s.devices.mu.Lock()
+	s.devices.epoch[host]++
+	d := s.devices.byHost[host]
+	delete(s.devices.byHost, host)
+	if d != nil && d.stopPoll != nil {
+		d.stopPoll()
+	}
+	s.devices.mu.Unlock()
 }
 
 type LoginMode string
@@ -119,7 +175,8 @@ func (s Service) runScript(ctx context.Context, host, script string, stdin []byt
 	if host == hosts.LocalHost {
 		return s.runLocal(ctx, script, stdin)
 	}
-	return s.runRemote(ctx, host, script, stdin, timeout)
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
+	return s.runRemote(ctx, host, script, stdin, timeout, scope)
 }
 
 func (s Service) runLocal(ctx context.Context, script string, stdin []byte) (string, error) {
@@ -150,13 +207,31 @@ func (s Service) runLocal(ctx context.Context, script string, stdin []byte) (str
 	return utf8lossy.String([]byte(res.Stdout)), nil
 }
 
-func (s Service) runRemote(ctx context.Context, host, script string, stdin []byte, timeout time.Duration) (string, error) {
-	entry, ok := s.d.Hosts.Resolve(host)
-	if !ok {
-		return "", fmt.Errorf("unknown host `%s`", host)
+func (s Service) runRemote(ctx context.Context, host, script string, stdin []byte, timeout time.Duration, scope *loginScope) (string, error) {
+	var entry hostexec.HostEntry
+	var res ports.ExecResult
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		var ok bool
+		entry, ok = s.d.Hosts.Resolve(host)
+		if !ok {
+			if scope != nil {
+				return "", errors.New("主機已更換")
+			}
+			return "", fmt.Errorf("unknown host `%s`", host)
+		}
+		if scope != nil && (!s.isLoginCurrent(scope) || scope.host != host || !sameLoginTarget(scope.target, entry.Cfg)) {
+			return "", errors.New("主機已更換")
+		}
+		fence := ports.HostFence{HostID: host, Generation: entry.Generation}
+		res, err = s.d.Exec.Exec(ctx, fence, hosts.RemotePathPrefix(entry.Cfg.RemotePath)+script, stdin)
+		var pe *ports.PortError
+		if scope != nil && attempt == 0 && ctx.Err() == nil && errors.As(err, &pe) && pe.Kind == ports.PortConflict && strings.HasPrefix(pe.Message, "stale host fence for ") {
+			continue
+		}
+		break
 	}
-	fence := ports.HostFence{HostID: host, Generation: entry.Generation}
-	res, err := s.d.Exec.Exec(ctx, fence, hosts.RemotePathPrefix(entry.Cfg.RemotePath)+script, stdin)
+
 	target := entry.Cfg.SSH
 	if timedOut(ctx, err) {
 		if stdin != nil {
@@ -232,7 +307,7 @@ func (s Service) applyToken(ctx context.Context, host string, token secret) erro
 		return bad("empty github token")
 	}
 	if _, err := s.runScript(ctx, host, applyTokenScript, []byte(value+"\n"), loginTimeout); err != nil {
-		return up(err)
+		return up(errors.New(strings.ReplaceAll(err.Error(), value, "<redacted>")))
 	}
 	return nil
 }
@@ -282,6 +357,13 @@ func (s Service) Cancel(ctx context.Context, host string) (map[string]any, error
 func (s Service) Login(ctx context.Context, host string, mode, user *string) (map[string]any, error) {
 	if err := s.ensureHost(ctx, host); err != nil {
 		return nil, err
+	}
+	scope, err := s.captureLogin(host)
+	if err != nil {
+		return nil, up(err)
+	}
+	if scope != nil {
+		ctx = context.WithValue(ctx, loginScopeKey{}, scope)
 	}
 	m, err := ParseLoginMode(mode)
 	if err != nil {

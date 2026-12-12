@@ -99,6 +99,7 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 		return nil, upstream(notInstalled)
 	}
 	s.abortDevice(host)
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
 	started, err := s.startDevice(ctx)
 	if err != nil {
 		return nil, up(err)
@@ -115,11 +116,22 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	}
 	pending := s.pendingJSON(d)
 	s.devices.mu.Lock()
+	if scope != nil && s.devices.epoch[host] != scope.epoch {
+		s.devices.mu.Unlock()
+		stop()
+		return nil, upstream("主機已更換")
+	}
+	if old := s.devices.byHost[host]; old != nil && old.stopPoll != nil {
+		old.stopPoll()
+	}
 	s.devices.byHost[host] = d
 	s.devices.mu.Unlock()
 	interval := seconds(max(started.interval, 5))
 	s.d.Tasks.Go(pollCtx, "gh-device-poll", func(task context.Context) {
 		defer stop()
+		if scope != nil {
+			task = context.WithValue(task, loginScopeKey{}, scope)
+		}
 		s.pollDevice(task, host, started.deviceCode, expiresAt, interval)
 	})
 	return st.toJSON(host, "device", pending, nil), nil
