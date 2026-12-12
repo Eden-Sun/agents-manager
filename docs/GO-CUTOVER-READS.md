@@ -149,9 +149,11 @@ Rust 會自動部署最新的綠燈主幹，Go 的 binary 不會跟著換。
 | `internal/runners/runaux/models.go` | 遠端查模型與用券沒帶主機的 `remote_path`，codex 用 npm 裝的遠端主機會用不了券；修正在 `go/s1-remote-path` |
 | 對外 port 寫死成「一律拒絕」（`c.deny`） | 下列接線沒有隨執行模式切換，轉 live 後仍會拒絕，功能會默默不動：`wire_apibot.go:128`（API bot）、`wire_translate.go:170`（AI 呼叫）、`wire_hosts_conns.go:167`（SSH 連線）、`wire_hosts.go:162`／`:176`／`:180`（主機、kind、pane 探測）、`wire_hosts_services.go:89`（gh 登入）、`wire_hosts_cli.go:68`（agy 安裝）、`wire_codex_reset.go:11`（重置預告）、`wire_updatesread.go:19`（changelog）、`wire_events.go:281`（新版偵測）、`wire_ports.go:34`／`:35`（主機指令與環境）。要改成經 `wire_ports.go` 依模式給真的或拒絕的那一份，並加一條「live 組裝裡沒有任何拒絕用的 port」的測試 |
 | gh 登入（`internal/runners/ghauth`） | 憑證處理要修正，在 `go/s1-ghauth-fix`，合入前不開放主機登入 |
-| 增聘（`internal/api/core/members.go`） | 呼叫端斷線時角色與分岔來源沒寫進去；修正在 `go/s1-members-fix`，合入前不開放增聘 |
+| 增聘（`internal/api/core/members.go`） | 呼叫端斷線時角色與分岔來源沒寫進去；修正在 `go/s1-members-fix-2`，合入前不開放增聘 |
 | `wire_supervisor.go` 的健康門檻 | 還用程式預設值，設定檔的 `[supervisor]` 不生效；改法在未合的 `go/2534-supcfg` |
 | 主介面子路徑（`internal/server/server.go`） | Go 單獨跑時，重新整理 `/bots/<id>`、`/settings` 回 503；修正在 `go/s1-webui-files`。前面還有 Rust 時不會壞，不擋第一批，Rust 停用前必須合入 |
+| 由 Go 送 `/ws`（`cmd/agents-managerd-go/wire_events.go`） | 握手後不再看守門：守門關閉或資料庫換檔時，已連線的瀏覽器收不到通知，會停在舊畫面，Go 與 Rust 的事件也各送各的。第一批的 `/ws` 一律由 Rust 送，碰不到；把 `/ws` 列進 Go 之前必須先處理 |
+| 手動替換資料庫檔 | 舊連線池不夠用時會依路徑開到新檔，同一個讀取可能一半舊一半新。正常換版碰不到（那時 Go 已全部轉 Rust）；手動替換前先停 Go |
 
 ### 轉 live 時必須實測
 
