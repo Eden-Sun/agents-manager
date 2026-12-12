@@ -57,7 +57,7 @@ func wireAPIBotOps(c *core) error {
 		Files: botops.Files{
 			DataDir: c.rt.RuntimeMeta.DataDir(), Home: home, BotDir: c.rt.RuntimeMeta.BotDir, Allow: c.transcriptWriteAllowed,
 		},
-		LifecycleGate: c.botOpsLifecycleGate, PaneGate: c.botOpsPaneGate, RestoreGate: c.botOpsRestoreGate,
+		LifecycleGate: c.botOpsLifecycleGate, RotateGate: c.botOpsRotateGate, PaneGate: c.botOpsPaneGate, RestoreGate: c.botOpsRestoreGate,
 	}); err != nil {
 		return err
 	}

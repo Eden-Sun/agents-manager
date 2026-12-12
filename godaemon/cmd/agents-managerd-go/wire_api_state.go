@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 )
@@ -23,15 +24,12 @@ import (
 type apiStateInputs struct {
 	Hosts        func(ctx context.Context) (any, error)
 	GitHub       func(ctx context.Context, projectID string) any
-	PolicyRev    func(bot db.Bot, rolePolicy map[string]any, isShare bool) string
 	RestartBatch func() (string, bool)
 	CLIUpdates   func(ctx context.Context) any
 	UpdateChains func(ctx context.Context) any
 	CodexReset   func(ctx context.Context) any
 	HerdrUpdates func(ctx context.Context) any
 	DeployWait   func(ctx context.Context) any
-
-	LowPriorityScreensRecords bool
 }
 
 type apiStateGap struct{ source, owner string }
@@ -64,8 +62,6 @@ func (s apiStateSources) missing() []apiStateGap {
 		{peers == nil || peers.Compacting == nil, "run.compacting_since", "life：runwire.Peers.Compacting 沒有人接"},
 		{peers == nil || peers.TurnErrorKind == nil, "run.turn_error_kind", "life：runwire.Peers.TurnErrorKind 沒有人接"},
 		{in.GitHub == nil, "github", "proj（#2564 P9）：github.Detector 單一實例"},
-		{in.PolicyRev == nil, "policy_rev", "life：Go 沒有實作 runtime_policy::policy_rev、runtime_overlay::policy_rev_now"},
-		{!in.LowPriorityScreensRecords, "low_priority", "life：poller 的 ObserveClaudeScreen 還沒接 lowpriority.ObserveScreen"},
 		{in.CodexReset == nil, "codex_reset", "misc：wireCodexReset 沒有指派 CodexReset"},
 		{in.HerdrUpdates == nil, "herdr_updates", "sup（#2564 S4，go/s1-sup-herdrmaint）：Go 沒有實作 herdr_upgrade"},
 		{in.DeployWait == nil, "deploy_wait", "sup（#2564 S2，go/s1-sup-deploy）：Go 沒有實作 deploy_wait"},
@@ -255,12 +251,13 @@ func (f apiSendNowFlags) SendNowFlags(context.Context) (codexInstantInterrupt, a
 	return cfg.Codex.InstantInterrupt, cfg.Agy.SendNowSteer
 }
 
-func (s apiStateSources) PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
-	rev := s.c.api.state.PolicyRev
-	if rev == nil {
+func (apiStateSources) PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
+	rev, err := runtimeoverlay.PolicyRevNow(bot, rolePolicy, isShare)
+	if err != nil {
+		slog.Warn("cannot compute the runtime policy revision; drift is not reported", "bot", bot.ID, "error", err)
 		return "", false
 	}
-	return rev(bot, rolePolicy, isShare), true
+	return rev, true
 }
 
 func (s apiStateSources) LaunchStale(bot db.Bot, run db.Run) bool { return launchrev.IsStale(bot, run) }
