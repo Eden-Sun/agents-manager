@@ -19,7 +19,7 @@ func wireHostLogins(c *core) error {
 	logins, err := identitylogin.New(identitylogin.Deps{
 		Hosts: c.hosts.auth, Shells: w.shells, Clients: w.clients, Herdr: c.rt.HerdrPort, Assist: w.assist,
 		Tools: c.hosts.recheck.Deps, Recheck: c.hosts.recheck, Prompts: c.lcTurn.logins,
-		HostChanged: c.hosts.changes.HostChanged, Detect: c.hosts.conns.loops.Detect, Lifetime: c.lifetime(),
+		HostChanged: hostEvents{c}.HostChanged, Detect: c.hosts.conns.loops.Detect, Lifetime: c.lifetime(),
 		Muse: muse.Shadow{Exec: c.rt.HostExec},
 	})
 	if err != nil {

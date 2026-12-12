@@ -26,7 +26,7 @@ func wireHostBaseline(c *core, auth *hostauth.Manager, cache *tools.Cache, store
 		Cache: w.baselines, Auto: hostbaseline.NewAuto(), Tasks: c.rt.BgTasks, NowRFC: db.Now,
 		ToolsInstalled:  c.hostToolsInstalled,
 		SpawnDetect:     func(host string) { c.hosts.conns.loops.Detect(host) },
-		HostChanged:     changed,
+		HostChanged:     hostEvents{c}.HostChanged,
 		EmitHostChanged: changed,
 		PushOpsAlert: func(ctx context.Context, key string, payload map[string]any) (bool, error) {
 			_, pushed, err := supervisorinbox.PushOpsAlert(ctx, c.store, key, nil, payload)

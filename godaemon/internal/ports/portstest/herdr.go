@@ -190,6 +190,7 @@ type FakeHerdrPort struct {
 	wsPaneSeq    int
 	tabs         map[string]ports.HerdrTabInfo
 	snapshot     json.RawMessage
+	probeSocket  string
 	waitOK       bool
 	sub          *FakeHerdrSubscription
 	calls        []RecordedHerdrCall
@@ -264,6 +265,12 @@ func (h *FakeHerdrPort) SetSubscription(sub *FakeHerdrSubscription) {
 func (h *FakeHerdrPort) SetSnapshot(snapshot json.RawMessage) {
 	h.mu.Lock()
 	h.snapshot = append(json.RawMessage(nil), snapshot...)
+	h.mu.Unlock()
+}
+
+func (h *FakeHerdrPort) SetProbeSocket(socket string) {
+	h.mu.Lock()
+	h.probeSocket = socket
 	h.mu.Unlock()
 }
 
@@ -866,6 +873,22 @@ func (h *FakeHerdrPort) EnsureProbeSession(ctx context.Context, fence ports.Host
 		return "", err
 	}
 	return ports.ProbeSession, nil
+}
+
+func (h *FakeHerdrPort) ProbeSocket(ctx context.Context, fence ports.HostFence, session ports.SessionID) (string, error) {
+	if err := ctxErr(ctx); err != nil {
+		return "", err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recordLocked(RecordedHerdrCall{Method: "probe_socket", Fence: fence, Session: session})
+	if err := h.popErrLocked("probe_socket"); err != nil {
+		return "", err
+	}
+	if h.probeSocket == "" {
+		return "", ports.NewPortError(ports.PortUnavailable, "no probe socket was set")
+	}
+	return h.probeSocket, nil
 }
 
 func (h *FakeHerdrPort) TabClose(ctx context.Context, fence ports.HostFence, session ports.SessionID, tabID string) (bool, error) {

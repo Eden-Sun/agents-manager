@@ -551,6 +551,10 @@ func (h *ReplayHerdr) EnsureProbeSession(ctx context.Context, fence ports.HostFe
 	return ports.ProbeSession, nil
 }
 
+func (h *ReplayHerdr) ProbeSocket(_ context.Context, fence ports.HostFence, session ports.SessionID) (string, error) {
+	return "", ports.NewPortError(ports.PortUnavailable, "replay has no herdr socket for session `"+session+"` on host `"+fence.HostID+"`")
+}
+
 func (h *ReplayHerdr) TabList(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrTabInfo, error) {
 	entry, err := h.popRead(ctx, "tab.list")
 	if err != nil {
