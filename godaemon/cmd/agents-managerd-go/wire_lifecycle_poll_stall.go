@@ -62,7 +62,7 @@ func (h pollStallHost) MayType(what string) error {
 	if h.c.rt.Mode == ports.ModeLive {
 		return nil
 	}
-	return h.c.deny.refuse(what)
+	return h.c.outbound.guard(what)
 }
 
 func (h pollStallHost) HasHookActivity(ctx context.Context, bot ports.BotID, since string, turn ports.TurnID) bool {
