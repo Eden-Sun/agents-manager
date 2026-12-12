@@ -119,6 +119,36 @@ it('不再提供給新 Bot／重新提供：本機按下去列上出現「不提
   assert.ok(btn(row('cc1'), '不再提供給新 Bot'))
 })
 
+it('「更多」是會切換的次級按鈕：展開／收合同步 aria-expanded、啟用態與操作抽屜列（#2442）', async () => {
+  await open()
+  const r = row('cc1')
+  assert.equal(r.querySelector('details.identity-more') === null, true, '不再用 details/summary 展開操作')
+  const toggle = btn(r, '更多')!
+  assert.ok(toggle, '「更多」要是按鈕')
+  assert.equal(toggle.tagName, 'BUTTON')
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false', '初始收合')
+  assert.equal(toggle.classList.contains('is-open'), false, '初始無啟用態')
+  const body = r.querySelector<HTMLElement>('.identity-more-body')!
+  assert.ok(body, '操作抽屜列存在')
+  assert.equal(toggle.getAttribute('aria-controls'), body.id, 'aria-controls 指向抽屜列')
+  assert.equal(body.hidden, true, '初始收合時抽屜列隱藏')
+  await click(toggle)
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true', '展開後 aria-expanded=true')
+  assert.equal(toggle.classList.contains('is-open'), true, '展開時按鈕呈啟用態')
+  assert.equal(r.querySelector('.identity-more')?.classList.contains('is-open'), true, '展開時外層也呈啟用態')
+  assert.equal(body.hidden, false, '展開後抽屜列顯示')
+  assert.match(body.textContent ?? '', /一般/)
+  assert.ok(btn(body, '不再提供給新 Bot'), '一般組有「不再提供給新 Bot」')
+  const danger = body.querySelector('.identity-menu-group.is-danger')!
+  assert.ok(danger, '危險操作組獨立存在')
+  assert.match(danger.textContent ?? '', /危險操作/)
+  assert.ok(btn(danger, '移除身份設定…'), '危險組有「移除身份設定…」')
+  await click(toggle)
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false', '再點一次收合')
+  assert.equal(toggle.classList.contains('is-open'), false, '收合後移除啟用態')
+  assert.equal(body.hidden, true, '收合後抽屜列再隱藏')
+})
+
 it('新增身份後出現在清單；用不到就能刪（要先確認）', async () => {
   const requests = await open()
   await mock.request('POST', '/identities', { name: 'dom3id', kind: 'claude', env: { CLAUDE_CONFIG_DIR: '$HOME/.claude-dom3' } })
