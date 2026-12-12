@@ -32,6 +32,9 @@ func (c *core) assignStopPeers() {
 		slog.Warn("run exit not recorded: queue service is not wired", "run", run, "reason", reason)
 		return queue.ExitNotRecorded
 	}
+	p.ModelsList = func(ctx context.Context, host, kind string) (map[string]any, error) {
+		return sendModels{c}.ModelsList(ctx, host, kind, nil, false)
+	}
 	p.UnwatchPane = func(_ context.Context, host, session, pane string) {
 		c.events.registry.Unwatch(paneKey(host, session, pane))
 	}

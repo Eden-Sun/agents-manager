@@ -71,7 +71,7 @@ func wireLifecycleObserve(c *core) error {
 		}),
 		statusline: statuslinemodel.New(statuslinemodel.Deps{
 			Store: c.store, EmitBotStatus: io.emitStatus,
-			Agy: agylive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus},
+			Agy: liveAgy{agylive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		}),
 		child:     obsChild{io},
 		agyWindow: obsAgyWindow{c.hosts.cfg},
