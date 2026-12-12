@@ -88,7 +88,7 @@ var obsFallbackNotes = map[string]string{
 	"claims":       "life L1（#2564）：judge.CollisionSpawner 未指派，暫不查撞單",
 	"limits":       "life L1（#2564）：清撞限未指派，清撞限後不通知 judge；quotas 也沒接時回錯誤、撞限保留",
 	"reconcile":    "life（#2564）：已接到 c.lcRun.peers.Reconcile，core 還沒有人建 reconcile.Runner，暫不排延後 pass",
-	"notices":      "life L1（#2564）：已接到 c.lcRun.peers.ScheduleCodexNoticeCapture，500 ms 延後排程與 poller.NoticeHost 還沒有實作，暫不排擷取",
+	"notices":      "life L1（#2564）：已接到 c.lcRun.peers.ScheduleCodexNoticeCapture，由 misc M18a 指派（wire_events_inputs.go）",
 	"quotaIDs":     "misc M10（#2564）：runnersPeersOf 未給 quotaIDs，身份一律未知",
 	"quotas":       "misc M10（#2564）：runnersPeersOf 未給齊，c.run.quotaStore 還沒建；statusline 讀到的額度丟棄、不另建替身",
 	"rt.EventSink": "W8 #2526",
