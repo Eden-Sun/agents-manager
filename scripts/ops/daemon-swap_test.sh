@@ -284,6 +284,11 @@ STUB
   cat > "$ROOT/bin/curl" <<'STUB'
 #!/bin/bash
 # 回滾起回的舊 binary（內容是 old-binary）：成不成功由 STUB_SESSION_OK_AFTER_ROLLBACK 決定（issue #1102：回滾後也要驗它起得來）。
+if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
+  starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
+  if [ "$starts" -ge 2 ]; then [ -n "$STUB_SESSION_OK_AFTER_FORWARD" ] && exit 0 || exit 7; fi
+  [ -n "$STUB_SESSION_OK" ] && exit 0 || exit 7
+fi
 if [ "$(cat "$AGM_REPO/target/release/agents-managerd" 2>/dev/null)" = old-binary ]; then [ -n "$STUB_SESSION_OK_AFTER_ROLLBACK" ] && exit 0 || exit 7; fi
 # 第二次啟動（launchctl submit 或 systemd-run）之後＝往前修那次重啟；成不成功由 STUB_SESSION_OK_AFTER_FORWARD 決定。
 starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
@@ -297,7 +302,11 @@ echo "$*" >> "$AGM_DIR/launchctl.log"
 case "$1" in
   submit) : > "$AGM_DIR/started"; echo launchctl >> "$AGM_DIR/starts.log"
           [ -z "${STUB_MUTATE_DB:-}" ] || [ -e "$AGM_DIR/mutated" ] || { printf 'mutated-by-new-binary\n' > "$DAEMON_DB"; : > "$AGM_DIR/mutated"; }
-          echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+          if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
+            echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
+          else
+            echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+          fi
           echo "$STUB_UV_AFTER_START" > "$ROOT/uv" ;;
 esac
 exit 0
@@ -308,7 +317,11 @@ STUB
 echo "$*" >> "$AGM_DIR/systemd-run.log"
 echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" >> "$AGM_DIR/systemd-run.env"
 echo systemd-run >> "$AGM_DIR/starts.log"
-echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
+  echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
+else
+  echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+fi
 echo "$STUB_UV_AFTER_START" > "$ROOT/uv"
 exit "${STUB_SYSTEMD_RUN_RC:-0}"
 STUB
@@ -2135,6 +2148,48 @@ setup 10 10
 export STUB_DAEMON_DIRTY=true
 rc=$(run)
 check_eq "新 daemon 說自己是髒樹建的 → 回滾（rc=7）" "7" "$rc"
+unset STUB_DAEMON_DIRTY
+teardown
+
+setup_go_bin() {
+  mkdir -p "$CHECKOUT/godaemon/internal/schemaguard"
+  printf 'package schemaguard\nconst PinnedVersion int64 = %s\n' "$1" > "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go"
+  { echo '#!/bin/sh'
+    echo '[ "$1" = --version ] && printf "agents-managerd-go go1.27.4 %s\n" "$STUB_BIN_VERSION_SHA"; exit 0'
+    echo 'new-go-binary'; } > "$CHECKOUT/target/release/agents-managerd-go"
+  chmod +x "$CHECKOUT/target/release/agents-managerd-go"
+}
+
+setup 10 10
+export AGM_OPS_PLATFORM=linux
+setup_go_bin 10
+rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
+check_eq "從 Rust 換成 Go（--engine go）成功 rc=0" "0" "$rc"
+check_eq "daemon.engine 寫入 go" "go" "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine")"
+check "systemd-run 帶 --engine go" " $HERE/daemon-start.py --engine go --data-dir $AM_DATA $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
+check "有安裝並啟動 agents-managerd-go" "new-go-binary" "$AGM_DIR/started-binary.log"
+check_eq "切換到 Go 時保留原本的 Rust binary 以供退回" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+teardown
+
+setup 10 9
+export AGM_OPS_PLATFORM=linux
+setup_go_bin 10
+rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
+check_eq "Go 版不跑 migrate：DB 落後 pinned schema 時拒絕換版（rc=3）" "3" "$rc"
+check "log 講明 Go 版不跑 migrate" "Go 版不跑 migrate" "$SWAP_LOG"
+check_file "拒絕時不建 daemon.engine" no "$AM_DATA/daemon.engine"
+check_file "拒絕時不安裝 agents-managerd-go" no "$AGM_REPO/target/release/agents-managerd-go"
+teardown
+
+setup 10 10
+export AGM_OPS_PLATFORM=linux STUB_DAEMON_DIRTY=true
+setup_go_bin 10
+rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
+check_eq "換成 Go 後驗證失敗 → 自動回滾回 Rust（rc=7）" "7" "$rc"
+check_file "回滾後清除原本不存在的 daemon.engine" no "$AM_DATA/daemon.engine"
+check_file "回滾後清掉未曾存在的 agents-managerd-go" no "$AGM_REPO/target/release/agents-managerd-go"
+check_eq "回滾後 Rust binary 完整保留" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check "回滾後改回啟動 Rust" " $HERE/daemon-start.py $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
 teardown
 
 unbalanced=$(awk '/^ *setup( |$|;)/ { if (open) print last; open = 1; last = NR }
