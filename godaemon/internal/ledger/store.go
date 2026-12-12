@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
@@ -62,39 +62,11 @@ func conflict(current Item) *apierr.Error {
 	}}
 }
 
-func rustDebug(s string) (string, bool) {
-	var out strings.Builder
-	out.WriteByte('"')
-	for _, c := range s {
-		switch {
-		case c == '"' || c == '\\':
-			out.WriteByte('\\')
-			out.WriteRune(c)
-		case c == '\n':
-			out.WriteString(`\n`)
-		case c == '\r':
-			out.WriteString(`\r`)
-		case c == '\t':
-			out.WriteString(`\t`)
-		case c >= ' ' && c <= '~', c >= 0x4e00 && c <= 0x9fff && unicode.IsLetter(c):
-			out.WriteRune(c)
-		default:
-			return "", false
-		}
-	}
-	out.WriteByte('"')
-	return out.String(), true
-}
-
 func checkStatus(status string) error {
 	if slices.Contains(Statuses, status) {
 		return nil
 	}
-	quoted, ok := rustDebug(status)
-	if !ok {
-		return ErrNeedsRust
-	}
-	return Invalid("未知的狀態 " + quoted)
+	return Invalid("未知的狀態 " + axumjson.RustDebug(status))
 }
 
 func normalizeDeploySHA(raw string) (*string, error) {
