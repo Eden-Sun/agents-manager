@@ -436,6 +436,7 @@
 | Console 餘額暫存檔清理範圍過寬 | 清理會刪掉與暫存檔同樣命名樣式、超過十分鐘的使用者自建檔案或目錄。細節見工單 | `internal/services/ai/consolebalance/state_files.go` |
 | 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
+| agy 複本清理的失敗路徑（切換後再做） | 複本失敗後不補刪、不補登記；鎖定快照隨請求取消；身份讀不到時清掃改看預設帳號目錄，只刪該登記 id、不動別的檔，但找不到即註銷登記，身份目錄裡多留一份複本；「先登記再複製」未做（要改資料表） | 分支 `go/s1-schedules-fix`（`6468d4278`）、`internal/agycopy/agycopy.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
 | 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
 
@@ -445,6 +446,11 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
-| 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
-| 正式模式主幹未接 | Go 單獨跑不起來：正式模式總開關還關著，沒有正式組裝路徑，影子以外都無法使用（影子測不到） | `go/s1-live-core` 與其他 `go/s1-live-*` |
+| 子 agent 在正式模式的授權與本地處理 | 子 agent 的請求仍轉 Rust、授權沒在本地判；子 agent 唯讀與 user_only 路由的守門在正式模式不完整（影子測不到） | `go/s1-live-authz` |
+| 停機期間完成的回覆遺失、relay 路由不通、建資料夾被拒 | 停機期間結束的回合開機後被標失敗、回覆遺失；relay、子 agent 登記、憑證輪替在正式模式不通；遠端選目錄時新建資料夾被拒；認領的子 agent 沒有工作目錄 | `go/s1-live-l2-fixes` |
+| 主機與外部存取、ws 撤銷 | Console 餘額輪詢未登記、遠端額度快照缺 SSH 探測、開機對帳與 herdr 版本沒接上，ws 撤銷未接（影子測不到） | `go/s1-live-hostgaps` |
+| 專案功能正式模式 | 附件、專案共用資料夾的所有權檢查、管理 session 接線在正式模式不完整（影子測不到） | `go/s1-live-projects` |
+| 遠端 bot 端到端未驗 | 遠端 outbox、附件上傳、遠端 exec／herdr／events 的接線已寫但沒有端到端驗證，遠端 bot 在正式模式是否能用未知 | `go/s1-live-remote` |
+| 付費返回後關機未落帳 | 付費返回後若在落帳前關機，落帳與寫快取會被取消，付費回應遺失而重打；API bot 關機時不等待 | `go/s1-live-paid-persist` |
+| 啟動復原與設定點未呼叫 | 開機不收尾被中斷的判斷與更新（`judge.SettleInterrupted`、`cliupdate`／`updatechain.RecoverAtStartup`）；拖延中的 hook 脫水列不進 incident 狀態 | `go/s1-live-setters` |
+| 換版／退回腳本（須先改成測試不可能碰到 7788） | 換版與退回的引擎選擇、健康檢查、一鍵退回到 Rust 未接，正式切換與退回無法安全執行 | `go/s1-live-deploy` |
