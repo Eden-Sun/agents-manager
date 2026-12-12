@@ -22,11 +22,6 @@ const (
 	sqlReapStaleWaiting = "DELETE FROM build_slots WHERE status = 'waiting' AND last_seen <= ?"
 )
 
-type SlotLock struct{ mu sync.Mutex }
-
-func (l *SlotLock) Lock()   { l.mu.Lock() }
-func (l *SlotLock) Unlock() { l.mu.Unlock() }
-
 func reap(ctx context.Context, store *db.CoreStore, stmt, bound string) int64 {
 	var n int64
 	err := store.Write(ctx, func(q db.CoreConn) error {
@@ -43,7 +38,7 @@ func reap(ctx context.Context, store *db.CoreStore, stmt, bound string) int64 {
 	return n
 }
 
-func Sweep(ctx context.Context, store *db.CoreStore, lock *SlotLock) (held, waiting int64) {
+func Sweep(ctx context.Context, store *db.CoreStore, lock sync.Locker) (held, waiting int64) {
 	lock.Lock()
 	defer lock.Unlock()
 	held = reap(ctx, store, sqlReapExpiredHeld, db.Now())
@@ -54,10 +49,10 @@ func Sweep(ctx context.Context, store *db.CoreStore, lock *SlotLock) (held, wait
 type Sweeper struct {
 	Clock ports.Clock
 	Store *db.CoreStore
-	Lock  *SlotLock
+	Lock  sync.Locker
 }
 
-func NewSweeper(clock ports.Clock, store *db.CoreStore, lock *SlotLock) Sweeper {
+func NewSweeper(clock ports.Clock, store *db.CoreStore, lock sync.Locker) Sweeper {
 	return Sweeper{Clock: clock, Store: store, Lock: lock}
 }
 
