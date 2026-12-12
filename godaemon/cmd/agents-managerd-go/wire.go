@@ -137,6 +137,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
 	{"herdr_maintenance", wireHerdrMaint},
