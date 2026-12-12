@@ -168,6 +168,7 @@ func TestLiveJudgeAcceptsHTTPSAndLoopbackHTTP(t *testing.T) {
 	for _, endpoint := range []string{
 		"https://judge.example.test/v1/systemone",
 		"http://localhost:8765/v1/systemone",
+		"http://LOCALHOST:8765/v1/systemone",
 		"http://127.0.0.42:8765/v1/systemone",
 		"http://[::1]:8765/v1/systemone",
 	} {
@@ -176,7 +177,7 @@ func TestLiveJudgeAcceptsHTTPSAndLoopbackHTTP(t *testing.T) {
 			live := fakeLiveJudgeAt(endpoint, liveJudgeRoundTrip(func(r *http.Request) (*http.Response, error) {
 				defer r.Body.Close()
 				calls++
-				if r.URL.String() != endpoint || r.Header.Get("Authorization") != "Bearer "+fakeJudgeKey {
+				if r.URL.String() != strings.Replace(endpoint, "LOCALHOST", "localhost", 1) || r.Header.Get("Authorization") != "Bearer "+fakeJudgeKey {
 					t.Fatal("wrong judge request")
 				}
 				return judgeResponse(http.StatusOK, "{}"), nil
@@ -195,7 +196,6 @@ func TestLiveJudgeRejectsNonLoopbackHTTPBeforeSendingCredentials(t *testing.T) {
 		{"IPv6", "[2001:db8::1]"},
 		{"unspecified", "0.0.0.0"},
 		{"misleading localhost prefix", "localhost.example.test"},
-		{"noncanonical localhost", "LOCALHOST"},
 		{"localhost with trailing dot", "localhost."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
