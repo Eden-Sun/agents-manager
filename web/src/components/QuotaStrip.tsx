@@ -35,7 +35,7 @@ import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft
 import { RULE_5H, RULE_WEEKLY, fmtLeft, fmtLeftLong, msUntil, resetBadge } from '../lib/quotaReset'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
-import { carriedOverAt } from '../lib/quotaWindowAge'
+import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
 import { limitHitWhen } from '../lib/limitHitWhen'
 import './quotaStrip.css'
@@ -131,10 +131,22 @@ function staleAge(iso: string, now: number, t: ReturnType<typeof useT>): string 
   return hours % 24 ? t('{days} 天{hours} 小時', { days, hours: hours % 24 }) : t('{days} 天', { days })
 }
 
-function staleSuffix(q: KindQuota | null, now: number, t: ReturnType<typeof useT>): string {
-  if (!q?.stale) return ''
+function staleSuffix(q: KindQuota | null, now: number, t: ReturnType<typeof useT>, kind?: BotKind): string {
+  if (!q) return ''
+  if (!q.stale && !(kind && readingOverPeriod(kind, q.updated_at, now))) return ''
   const age = staleAge(q.updated_at, now, t)
   return age ? t('（上次讀數，{age}前）', { age }) : t('（上次讀數）')
+}
+
+function shortAge(iso: string, now: number): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ''
+  const mins = Math.max(0, Math.floor((now - at) / 60_000))
+  if (mins < 1) return '<1m'
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m ? `${h}h${m}m` : `${h}h`
 }
 
 function entryLabel(entry: QuotaEntry): string {
@@ -182,7 +194,9 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
     const age = staleAge(at, now, t)
     parts.push(age ? t('{name}是沿用 {age}前的讀數', { name, age }) : t('{name}是沿用的讀數', { name }))
   }
-  if (q?.stale) parts.push(staleSuffix(q, now, t))
+  if (q?.error_reason === 'login_expired') parts.push(t('登入過期，需重新登入'))
+  const staleNote = staleSuffix(q, now, t, entry.kind)
+  if (staleNote) parts.push(staleNote)
   return parts.join(t('，'))
 }
 
@@ -532,6 +546,7 @@ function Gauge({
   )
   const claudeExpiry =
     entry.kind === 'claude' ? claudeExpiryState(expiryMap[entry.identity ?? 'cc0'], now) : null
+  const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
   let windows: WindowBar[]
   if (compact && seven !== null) {
     const shown: WindowBar = windowBar(weekLabel(entry.kind), seven, q?.seven_day, q?.updated_at)
@@ -668,6 +683,11 @@ function Gauge({
           <span aria-hidden="true" className="quota-kind-icon">
             <KindIcon kind={entry.kind} />
           </span>
+          {ageHint ? (
+            <sup className="quota-age-hint" title={staleSuffix(q, now, t, entry.kind)}>
+              {ageHint}
+            </sup>
+          ) : null}
           {claudeExpiry ? (
             <span
               className={`quota-expiry-badge ${claudeExpiry.stage}`}
@@ -927,6 +947,7 @@ function PopPool({
   now,
   hit,
   title,
+  updatedAt,
 }: {
   icon: string
   label: string
@@ -934,6 +955,7 @@ function PopPool({
   now: number
   hit: boolean
   title: string
+  updatedAt?: string | null
 }) {
   const t = useT()
   if (pool.notStarted) {
@@ -965,6 +987,8 @@ function PopPool({
         const w = p.window
         const left = msUntil(w.resets_at, now)
         const notStarted = w.used_pct === 0 && !w.resets_at
+        const ageAt = windowUpdatedAt(w, updatedAt)
+        const ageText = ageAt ? staleAge(ageAt, now, t) : ''
         return (
           <div key={tag} className="quota-pop-line quota-pool-win">
             <span className="quota-win">
@@ -990,6 +1014,7 @@ function PopPool({
               </span>
               {notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
             </span>
+            {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
           </div>
         )
       })}
@@ -1004,6 +1029,7 @@ function PopWindow({
   w,
   now,
   hit,
+  updatedAt,
 }: {
   icon: string
   name: string
@@ -1011,11 +1037,14 @@ function PopWindow({
   w: QuotaWindow | null | undefined
   now: number
   hit: boolean
+  updatedAt?: string | null
 }) {
   const t = useT()
   const pct = remaining(w)
   if (pct === null) return null
   const left = msUntil(w?.resets_at, now)
+  const ageAt = windowUpdatedAt(w, updatedAt)
+  const ageText = ageAt ? staleAge(ageAt, now, t) : ''
   return (
     <div className="quota-pop-line">
       <span className="quota-win">
@@ -1039,6 +1068,7 @@ function PopWindow({
         </span>
         {left === null ? '—' : fmtLeftLong(left)}
       </span>
+      {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
     </div>
   )
 }
@@ -1053,6 +1083,8 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   })
   const supported = QUERYABLE.includes(entry.kind)
   const loggedOut = useLoggedOut(entry, host)
+  const loginExpired = q?.error_reason === 'login_expired'
+  const staleNote = loginExpired ? '' : staleSuffix(q, now, t, entry.kind)
   const reason = useNoReadingReason(entry, host)
   const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
   const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity && !windowsLocal
@@ -1085,7 +1117,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         {q?.plan ? <span className="quota-plan">{q.plan}</span> : null}
         <DisableToggle on={off} label={entryLabel(entry)} onToggle={toggle} />
       </div>
-      {q?.stale ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleSuffix(q, now, t) })}</p> : null}
+      {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
         <p className="quota-pop-note">{t('CLI 不支援額度查詢')}</p>
       ) : agyMissing ? (
@@ -1095,11 +1127,13 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         </>
       ) : !known || (five === null && seven === null && fable === null && (entry.kind !== 'agy' || (remaining(q?.argon_weekly) === null && pool === null))) ? (
         <>
-          <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
+          <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || loginExpired || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
             {reason === 'missing'
               ? t('{host} 沒有安裝 {kind}。', { host: hostLabel(host, t), kind: KIND_LABEL[entry.kind] })
               : reason === 'unsupported' && !loggedOut
                 ? t('Windows 上還不能查 {kind} 的額度。', { kind: KIND_LABEL[entry.kind] })
+                : loginExpired
+                ? t('{host} 上這個帳號登入過期，需重新登入。', { host: hostLabel(host, t) })
                 : loggedOut
               ? t('{host} 上這個帳號未登入。', { host: hostLabel(host, t) })
               : agyQuotaError
@@ -1111,7 +1145,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                   ? t('背景查詢中')
                   : t('尚未取得（啟動一個 {kind} bot 後回報）', { kind: KIND_LABEL[entry.kind] })}
           </p>
-          {loggedOut && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
+          {(loggedOut || loginExpired) && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
         </>
       ) : (
         entry.kind === 'agy' ? (
@@ -1123,17 +1157,18 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pairPool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
+                updatedAt={q?.updated_at}
                 title={pairTitle(q?.five_hour, q?.seven_day, Boolean(q?.limit_hit), t)}
               />
             ) : (
               <>
-                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
-                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
+                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
               </>
             )}
             {q?.argon_weekly ? (
               <>
-                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
                 <p className="quota-pop-note">{t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')}</p>
               </>
             ) : null}
@@ -1144,6 +1179,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
+                updatedAt={q?.updated_at}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
                   poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, Boolean(q?.limit_hit), t),
@@ -1167,19 +1203,25 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
               <span className="quota-reset">{t('這個方案沒有 5 小時上限，只看週額度')}</span>
             </div>
           ) : (
-            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
+            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
           <PopLimitHit hit={q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
         )
       )}
       {}
-      {loggedOut && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
+      {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
         <>
           <p className="quota-pop-note warn">{t('{host} 上這個帳號未登入，上面是登出前的舊讀數。', { host: hostLabel(host, t) })}</p>
+          <PopLogin entry={entry} host={host} />
+        </>
+      ) : null}
+      {loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
+        <>
+          <p className="quota-pop-note warn">{t('{host} 上這個帳號登入過期，需重新登入，上面是過期前的舊讀數。', { host: hostLabel(host, t) })}</p>
           <PopLogin entry={entry} host={host} />
         </>
       ) : null}

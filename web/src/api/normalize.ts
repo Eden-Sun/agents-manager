@@ -1020,6 +1020,7 @@ export function toKindQuota(v: unknown, key?: string): KindQuota | null {
     updated_at: str(pick(v, 'updated_at')),
     stale: bool(pick(v, 'stale'), false),
     host: str(pick(v, 'host'), hostOfQuotaKey(key ?? '')),
+    error_reason: optStr(pick(v, 'error_reason')),
     held_bots: toHeldBots(pick(v, 'held_bots')),
     reset_offer_snoozed_until: 'reset_offer_snoozed_until' in v ? optStr(pick(v, 'reset_offer_snoozed_until')) : undefined,
   }
