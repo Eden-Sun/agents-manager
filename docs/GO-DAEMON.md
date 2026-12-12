@@ -939,7 +939,7 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 | `folder.rs::instructions`、`folder.rs::ensure_inbox`、`folder.rs::read_md` | `Instructions`、`EnsureInbox`（`folder_bound_unix.go`） | 全部檔案操作走 `internal/fsbound`：`OpenBoundDir`／`OpenBoundFile`／`OpenEntry`（每一層 `O_NOFOLLOW`，非一般檔不讀）、`ReadDirBound`、`MakeNewDir`（`mkdirat` 0700；已存在改走 `OpenDirEntry`，對齊 Rust `create_bound_child` 的 EEXIST 分支）。記憶檔排序（`MEMORY.md` 先、其餘字典序）、上限（每檔 32 KiB、總計 96 KiB、記憶最多 64 個）、截斷停在完整 UTF-8 字元、非 UTF-8 或空白檔略過，全部照 Rust。`EnsureInbox` 資料夾不存在就失敗（`fs.ErrNotExist`），不重建。非 unix：`EnsureInbox` 回 `unsupported_on_windows`，`Instructions` 回空字串（不載入指示，fail closed） |
 | `svg_check.rs`（well-formed 檢核，SPEC §20） | `CheckSVG`、`CheckSVGBytes`、`SvgReminder`、`SvgRequestID`、`SvgVersionFingerprint`、`SvgTracker`（`Claim`／`MarkBroken`／`MarkHealthy`／`Forget`／`PlanCheck`） | 不是 script／事件屬性／外部參照／foreignObject 的安全過濾（Rust 沒有那些規則，Go 也不加）。quick-xml 0.41 的 reader 子集自寫在 `svgxml.go`：文字與 `&` 參照、標籤與屬性迭代器（`AttrError` 各種位置與訊息）、結束標籤名稱比對、PI／註解／CDATA、DOCTYPE 內部子集狀態機、BOM（位置不計 BOM，與 Rust 一致）。錯誤位置與訊息以 golden 表逐位元組對齊 |
 | `store.rs`（表操作） | `RestrictedWorkspace`、`Profiles`、`SharedIDs`、`InsertShareBot`、`DeleteRestricted`、`QueueKeep`、`PendingKeeps`、`SettleKeep`、`ForgetKeep`、`NoteKeepFailure`、`HostOfBot`、`IsActiveShare`、`Share`、`IsTrusted`、`SetAllowEmbed`、`EmbedAllowed`、`NewToken`、`TokenHash`、`TokenShapeOK`、`SetShareEnabled`、`EnableShare`、`RotateShare`、`DisableShare`、`ResolveShare`、`TouchShare`、`RevokeBot`、`ProjectShareIDs`、`RevokeProject` | 讀走 `CoreStore.Read`，寫走 `CoreStore.Write`（交易內只用傳入的 `q`）。`SetShareEnabled` 的交易語意照 Rust（初次開啟失敗整段回滾，不留公開 token）。`RacePoint` 是測試接縫（對應 `race_point::hit`），正式路徑為 nil |
-| `budget.rs`（本機部分） | `Measured`、`Place`（本機變體）、`MeasureLocal`（`budget_unix.go`）、`Refresh`、`IsFull`、`Sweep`、`Cached`、`SandboxMaxBytes`、`RefreshEvery` | 量測走 `internal/outbox` 的 `TreeUsage`／`OpenTrustedDir`（新增，對齊 am-base 的 `tree_usage`／`open_trusted_dir`：fd-bound、不跟符號連結、深度 0 跳過 `.am-share-keep`、200000 項與 32 層上限）。位置用一條 SQL 讀 `shared_bots`＋`projects.host`；讀不到，或主機不是 `local`，回 `ErrUnavailable`（fail closed）。快取「同位置才重用」與巡邏「只有巡邏量到的值才成為下一輪的上一次」照 Rust。|
+| `budget.rs`（本機部分） | `Measured`、`Place`（本機變體）、`MeasureLocal`（`budget_unix.go`）、`Refresh`、`IsFull`、`Sweep`、`Cached`、`SandboxMaxBytes`、`RefreshEvery` | 量測走 `internal/outbox` 的 `TreeUsage`／`OpenTrustedDir`（新增，對齊 am-base 的 `tree_usage`／`open_trusted_dir`：fd-bound、不跟符號連結、深度 0 跳過 `.am-share-keep`、200000 項與 32 層上限）。位置用一條 SQL 讀 `shared_bots`＋`projects.host`；讀不到回 `ErrUnavailable`（fail closed）；非 `local` 主機見下方「已知差異」的遠端段。快取「同位置才重用」與巡邏「只有巡邏量到的值才成為下一輪的上一次」照 Rust。|
 
 ### 與 Rust 的已知差異
 
@@ -954,8 +954,7 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 
 ### budget 的已知差異
 
-- 遠端：`remote_fs.rs` 的 `measure`、`parse_measure`、`prune_outbox` 與 `site::resolve` 屬遠端 site 單。Go 端遇到非 `local` 主機的受限 bot 回 `ErrUnavailable`（分享頁 503，不當作沒滿）；`Sweep` 略過遠端列（不通知、不做保留政策）。`budget_remote_tests.rs` 整檔（全部經 SSH 腳本或 `RemoteSite`）歸遠端 site 單。
-- `Place` 只有本機變體；遠端變體（主機名、連線弱指標、工作目錄）在遠端 site 單加入。
+- 遠端（#2544）：`core.RemoteBudget`（`ConnKey`／`Measure`／`Connected`／`PruneOutbox`）由 `admin.RemoteBudget` 轉接 `Resolve`＋`RemoteSite.Measure`／`PruneOutbox`，`SetRemoteBudget` 設定。`Place` 帶 `Host`＋`Conn`（`FencedConn` 指標字串，對應 Rust `Weak::ptr_eq`：換連線即新位置）。沒設定、主機沒有連線、量不到或量測沒帶主機一律 `ErrUnavailable`（分享頁 503）且不記值。`Sweep` 遠端主機未連線整個跳過；連上先做 outbox 保留政策（14 天／500 MiB／1000 檔，失敗只 warn）再只量受限分享。啟動時 `wireShareBudget`：非 `ModeLive` 或沒有 `SiteEnv` 一律不設（影子模式不量遠端）；`ModeLive` 的 `SiteEnv` 正式實作等 P4 切換。
 - `Sweep` 的列表查詢失敗回 `error`（Rust 記 warning 後回空清單），由呼叫端決定記錄方式；逐顆量測失敗照 Rust 跳過。Go core 目前沒有 tracing，量測失敗只是「不擋、不通知」。
 - 非 unix：`MeasureLocal` 回錯誤，`IsFull` 因此視為沒滿，與 Rust 的 Windows stub 同行為（量不到不擋）。
 - Rust 的 `set_cached_for_test`／`clear_cached_for_test`（test-hooks）未匯出，Go 測試用套件內的 `clearCached`。
@@ -998,6 +997,11 @@ SQL 逐字取自 Rust（`sql.go`），`rustsource_test.go` 以字面路徑讀 `s
 | `budget_remote_tests::a_measurement_from_the_old_place_is_never_reused`（工作目錄換了的本機版） | `TestAMovedWorkspaceIsRemeasured` |
 | `share_tests` 的 `is_full`、`sweep`（同一段滿只報一次）本機部分 | `TestIsFullMeasuresTheRestrictedBotAndReusesAFreshValue`、`TestIsFullIsFalseForTrustedAndUnknownBots`、`TestSweepAnnouncesANewlyFullBotOnce` |
 | （新增，Rust 無對應）非 `local` 主機 fail closed；`addSaturating` 不回繞 | `TestANonLocalHostFailsClosed`、`TestAddSaturatingNeverWraps` |
+| `budget_remote_tests::a_remote_restricted_bot_is_measured_over_ssh_and_remembered` | `TestARemoteRestrictedBotIsMeasuredAndRemembered`（core，假 RemoteBudget）、`TestTheRemoteBudgetMeasuresTheSharedBotOnItsHostAndNamesThatConnection`（admin，真腳本） |
+| `budget_remote_tests::remote_is_full_fails_closed_when_there_is_no_fresh_value_and_no_way_to_measure` | `TestRemoteIsFullFailsClosedWithoutAFreshValueOrAWayToMeasure`、`TestTheRemoteBudgetReportsAMeasurementItCannotTrust` |
+| `budget_remote_tests::remote_is_full_fails_closed_and_does_not_cache_when_unreadable_child_exists` | 腳本層由 `TestMeasureFailsClosedWhenWorkspaceOrOutboxHasUnreadableDescendant` 釘住；budget 層的「量不到不記值」同上一列 |
+| `budget_remote_tests::the_sweep_prunes_then_measures_remote_bots_skips_down_hosts_and_announces_a_full_one_once` | `TestTheSweepPrunesThenMeasuresRemoteBotsSkipsDownHostsAndAnnouncesOnce`、`TestTheRemoteBudgetPrunesTheOutboxWithTheSharePolicy` |
+| （新增，Rust 無對應）遠端守門與接線 | `TestRemoteGuardsFailClosed`、`TestAnotherConnectionIsADifferentPlace`、`TestAFullRemoteValueIsRecheckedWhileAnEmptyOneIsReused`、`TestASweepWithoutARemoteBudgetSkipsRemoteHosts`、`TestAFailedPruneStillMeasuresTheRestrictedBot`、`TestTheRemoteBudgetTellsConnectionsAndHostsApart`、`TestTheRemoteBudgetRefusesLocalAndUnknownBots`、`TestTheSharePruneLimitsMatchRust`、`TestOnlyALiveDaemonMeasuresRemoteShareBudgets`、`TestBuildingTheShadowCoreLeavesRemoteShareBudgetsUnmeasured` |
 
 `store.rs` 沒有自己的 Rust 測試（行為由 portal／share 測試間接釘住）；Go 的 `store_test.go` 依 Rust 文件註解釘住下列行為：token 形狀與雜湊、重複開啟不重發 token、重產使舊連結失效、關閉後不可解析、`allow_embed` 只對信任分享生效、已刪 bot／專案不可解析、專案刪除回傳並撤銷連結、保留佇列的 seq 只結清同一版。
 
