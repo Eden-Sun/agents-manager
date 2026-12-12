@@ -41,7 +41,6 @@ var schedulesGaps = map[string]string{
 	"Turns":   "life 領域 #2529：messages.Service 還沒指派到 c.lcRun.peers.Messages",
 	"Queue":   "life 領域 #2519：sendwire.Ext（c.lcSend.peers）沒接齊，排隊的提示送不出去",
 	"Starter": "life 領域 #2490：start／stop 的 peers（schedulesStartPeers）、hostauth 或 Launcher 沒接齊，bot 起不來",
-	"Base":    "life 領域：agy_session::load 綁 session 還沒有 Go 實作；建好後指派 c.schedules.peers.AgySessions",
 }
 
 var schedulesStartPeers = []string{
@@ -117,7 +116,7 @@ func schedulesUnready(d schedules.LiveDeps) []string {
 		out = append(out, strings.TrimSuffix(name+"："+schedulesGaps[name], "："))
 	}
 	if _, ok := d.Base.(*schedules.BaseNotPorted); ok {
-		out = append(out, "Base："+schedulesGaps["Base"])
+		out = append(out, "Base：start／send 還沒建好，或 agycopy 建不起來")
 	}
 	for _, f := range []struct {
 		name string

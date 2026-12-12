@@ -14,7 +14,6 @@ const (
 var runnersGaps = map[string]string{
 	gapStuckTurns:               "life：stuckturns.Service 尚未進 core；對帳後不補收卡住的回合",
 	gapPaneWatch:                "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	gapCodexNotice:              "life：c.lcRun.peers.ScheduleCodexNoticeCapture 未指派",
 	gapAdoptedCapture:           "life：c.lcRun.peers.StartChildOps 未指派",
 	gapTurnEvent:                "life #2529：c.lcRun.peers.Messages 未指派，啟動復原不送 turn 事件、不寫系統訊息",
 	"HerdrPort.SessionSnapshot": "host：ports.HerdrPort 沒有 session.snapshot；runnerHerdr 認到有這個方法的實作就用，沒有時對帳與 pane 掃描整輪不做、不清任何紀錄",

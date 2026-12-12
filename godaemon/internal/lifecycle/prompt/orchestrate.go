@@ -40,8 +40,11 @@ func relayAllowedParamsSQL() string {
 }
 
 type Attachment struct {
-	ID        string
-	AgentPath string
+	ID   string
+	Name string
+	Mime string
+	Size int64
+	Path string
 }
 
 type Attachments interface {

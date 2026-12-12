@@ -31,6 +31,9 @@ func wireLifecycleSend(c *core) error {
 	p.Nudger = func() *prompt.Nudger { return c.lcSend.send.Nudger }
 	c.bindSendPeers()
 	c.bindTurnInputs()
+	if err := c.bindSendRest(); err != nil {
+		return err
+	}
 	for _, s := range w.RecoverSteps() {
 		c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 	}
