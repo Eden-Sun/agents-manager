@@ -28,6 +28,7 @@ func wireAPI(c *core) error {
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  projecthooks.Hooks{Store: c.store},
+		APIUsage:  apiUsagePorts(c),
 		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c},
 		Prompt: apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
