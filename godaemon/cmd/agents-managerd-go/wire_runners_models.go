@@ -3,16 +3,22 @@ package main
 import (
 	"context"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
 type runnerSpawn struct{ c *core }
 
-func (runnerSpawn) PortMode() ports.Mode { return ports.ModeReplay }
+var _ ports.StdioSpawner = runnerSpawn{}
 
-func (s runnerSpawn) Spawn(context.Context, ports.StdioSpec) (ports.StdioProcess, error) {
-	return nil, s.c.deny.refuse("codex app-server")
+func (s runnerSpawn) PortMode() ports.Mode { return s.c.rt.Mode }
+
+func (s runnerSpawn) Spawn(ctx context.Context, spec ports.StdioSpec) (ports.StdioProcess, error) {
+	if s.c.rt.Mode != ports.ModeLive {
+		return nil, s.c.deny.refuse("codex app-server")
+	}
+	return hostexec.Stdio{}.Spawn(ctx, spec)
 }
 
 type lateAgyModels struct{ c *core }

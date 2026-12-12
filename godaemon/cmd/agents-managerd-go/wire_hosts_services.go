@@ -193,6 +193,10 @@ func (c *core) forgetHostServices(ctx context.Context, host string) {
 			}
 		}
 	}
+	if probes := c.run.probes; probes != nil {
+		probes.claude.ForgetHost(host)
+		probes.grok.ForgetHost(host)
+	}
 	c.run.modelsCache.ForgetHost(host)
 	w.shells.ForgetHost(host)
 	w.assist.ForgetHost(host)

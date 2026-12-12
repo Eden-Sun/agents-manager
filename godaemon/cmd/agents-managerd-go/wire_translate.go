@@ -168,6 +168,7 @@ func wireAIText(c *core) error {
 		},
 		Store: c.store, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
 	}
+	c.run.translate = translate
 	transcriber := &voice.Service{
 		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.deny, Validate: voice.ValidateFormat,
 		Endpoint: voice.KeyedEndpoint(cfg.voice, keys), Settings: cfg.voice,

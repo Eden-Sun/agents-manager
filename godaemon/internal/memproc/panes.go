@@ -36,25 +36,31 @@ func baseNoJS(s string) string {
 }
 
 func isAgentCLIName(name string) bool {
-	return containsStr(agentCLIs, name) || strings.HasPrefix(name, "muse-bin-")
+	return containsStr(agentCLIs, name) || strings.HasPrefix(name, museBinPrefix)
 }
 
 func isAgentCLI(argv string) bool {
+	_, ok := agentCLIOf(argv)
+	return ok
+}
+
+func agentCLIOf(argv string) (string, bool) {
 	exe := baseNoJS(exeName(argv))
 	if isAgentCLIName(exe) {
-		return true
+		return exe, true
 	}
 	if !containsStr(scriptRunners, exe) {
-		return false
+		return "", false
 	}
 	fields := strings.Fields(argv)
 	for _, a := range fields[min(1, len(fields)):] {
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
-		return isAgentCLIName(baseNoJS(a))
+		script := baseNoJS(a)
+		return script, isAgentCLIName(script)
 	}
-	return false
+	return "", false
 }
 
 func PaneFactsForShell(out, paneID string, shellPID int32) (PaneFacts, bool) {

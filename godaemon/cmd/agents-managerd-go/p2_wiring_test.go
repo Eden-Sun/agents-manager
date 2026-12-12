@@ -162,11 +162,36 @@ func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
 	}
 }
 
+var p2NeedsRuntime = []string{
+	"GET /api/bots/{id}/fork",
+	"GET /api/bots/{id}/restore",
+	"GET /api/bots/{id}/credential/rotate",
+	"GET /api/bots/{id}/pane/move-to-tab",
+	"GET /api/bots/{id}/role",
+	"GET /api/bots/{id}/share",
+	"GET /api/build/remote",
+	"GET /api/changelog",
+	"GET /api/codex/stop-hook",
+	"GET /api/integration-updates",
+	"GET /api/judge/settings",
+	"GET /api/judge/shadow",
+	"GET /api/mem",
+	"GET /api/mem/processes/pane",
+	"GET /api/quota",
+	"GET /api/upstream-updates",
+}
+
 func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 	do, names := p2Setup(t)
 	for _, group := range names {
 		for _, route := range p2Groups[group] {
 			code, seen := do(group, route, p2Token)
+			if slices.Contains(p2NeedsRuntime, route) {
+				if !forwardedOnly(route, code, seen) {
+					t.Errorf("%s with group %s has no runtime here and must go to Rust untouched, got %d %v", route, group, code, seen)
+				}
+				continue
+			}
 			if strings.HasPrefix(route, "GET ") {
 				if code != http.StatusOK || len(seen) != 0 {
 					t.Errorf("%s with group %s must be served by Go, got %d %v", route, group, code, seen)

@@ -23,7 +23,7 @@ func EndCompacting(ctx context.Context, marks *compacting.Tracker, events Status
 }
 
 func LoginAfterReply(ctx context.Context, svc ports.TurnCloseServices, kind string, bot ports.BotID, reply string, fence *ports.HostFence) error {
-	if kind != "claude" && kind != "codex" {
+	if !loginline.HasLoginPrompt(kind) {
 		return nil
 	}
 	if loginline.IsAuthFailure(kind, reply) {

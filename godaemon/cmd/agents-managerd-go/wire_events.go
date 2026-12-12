@@ -179,6 +179,8 @@ func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.
 		ClaudeTarget: func(host string) (string, bool) { return upstream.Watch.LatestTargetForHost("claude", host) },
 		BotStatus:    botStatusEmitter{c}.EmitBotStatus,
 		RunIfCurrent: c.hosts.auth.RunIfCurrent,
+		MuseVersion:  c.museRunningVersion,
+		MuseJobs:     c.recheckMuseJobs,
 	})
 }
 

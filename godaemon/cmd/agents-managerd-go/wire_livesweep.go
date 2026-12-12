@@ -234,5 +234,6 @@ func wireLivesweep(c *core) error {
 		AgyLive: &agylive.Live{Compactions: c.lcObs.agyCompactions, Banners: agylive.NewBanners()},
 		Jobs:    c.livesweep.jobs,
 	}
+	c.livesweep.observer.Jobs.MuseShells = c.museShells
 	return nil
 }

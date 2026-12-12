@@ -17,6 +17,5 @@ func wireHostShims(c *core) error {
 	}
 	c.hostSvc.shims = shims
 	c.hosts.conns.peers.RefreshShims = shims.Spawn
-	c.api.state.ShimRefreshRecords = true
 	return nil
 }

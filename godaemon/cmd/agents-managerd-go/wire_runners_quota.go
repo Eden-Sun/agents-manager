@@ -59,6 +59,7 @@ type quotaRun struct {
 	lastCfg config.QuotaCfg
 	tagMu   sync.Mutex
 	locks   *rq.HostProbeLocks
+	grok    *rq.Backoff
 	marked  rq.MarkedPane
 	claude  *rq.ClaudeProbeState
 	errors  *quotaagy.ProbeErrors
@@ -66,10 +67,10 @@ type quotaRun struct {
 	live    *live.Runtime
 }
 
-func (q *quotaRun) quotaCfg(context.Context) config.QuotaCfg {
+func (q *quotaRun) quotaCfg(ctx context.Context) config.QuotaCfg {
 	q.cfgMu.Lock()
 	defer q.cfgMu.Unlock()
-	cfg, err := q.c.hosts.cfg.Get()
+	cfg, err := q.c.hosts.cfg.Fresh(ctx)
 	if err != nil {
 		slog.Warn("quota config unreadable; keeping the last rules", "error", err)
 		return q.lastCfg
@@ -365,9 +366,11 @@ func wireRunnersQuota(c *core) {
 	push := runnersPush{c}
 	auth := c.hosts.auth
 	spaces := c.lcPoll.probes
+	grokBackoff := rq.NewBackoff(now)
 	q := &quotaRun{
 		c:      c,
 		locks:  rq.NewHostProbeLocks(),
+		grok:   grokBackoff,
 		marked: rq.MarkedPane{Clock: c.rt.Clock, Probe: spaces},
 		claude: rq.NewClaudeProbeState(now),
 		errors: c.hostSvc.agyErrors,
@@ -378,7 +381,7 @@ func wireRunnersQuota(c *core) {
 		Dirs: q.claudeDirs, Detected: q.detectedExpiries,
 		Push: runwire.LoginExpiryPush{Push: push, Cleared: push}, Emit: q,
 	})
-	clients := rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: q, Sockets: c.probeSockets()}
+	clients := rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: q, Sockets: c.rt.HerdrPort}
 	probes := rq.NewAgyProbes(c.rt.HostExec, auth, clients, q.marked, q.locks)
 	c.run.probes = q
 	c.run.agyProbes = probes
@@ -431,11 +434,9 @@ func wireRunnersQuota(c *core) {
 			return c.run.kindPrefs.KindDisabled(ctx, host, "grok") || c.run.kindPrefs.IdentityDisabled(ctx, host, "grok", grokDefaultAccount)
 		},
 		Fence: auth.Fence, IsCurrent: q.isCurrent, Home: auth.Home, Tools: c.hosts.tools, Detect: q.detect, MarkLoggedOut: q.markGrokLoggedOut,
-		Client: func(context.Context, ports.HostFence) (rq.ProbeClient, error) {
-			return rq.ProbeClient{}, runnersUnwired("the grok probe client")
-		},
+		Client: clients.GrokClient,
 		Label:  func(ctx context.Context, host string) string { return q.label(ctx, host, rq.GrokProbeLabel) },
-		Probes: spaces, Store: store, Locks: q.locks, Backoff: rq.NewBackoff(now), Sleep: c.rt.Clock.Sleep, Now: now,
+		Probes: spaces, Store: store, Locks: q.locks, Backoff: grokBackoff, Sleep: c.rt.Clock.Sleep, Now: now,
 		NewName: func() string { return rq.GrokProbeName(db.NewULID()) },
 	}
 
@@ -471,7 +472,6 @@ func wireRunnersQuota(c *core) {
 		exp := q.expiry.Expiries(host)
 		return exp, len(exp) > 0
 	}
-	c.hosts.recheck.HostChanged = q.hostChanged
 	c.hosts.recheck.LoggedIn = func(ctx context.Context, host, name string, _ ports.HostFence) {
 		agy.OnIdentityLoggedIn(ctx, host, name)
 	}

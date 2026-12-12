@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/unsentdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
-	runquota "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
@@ -208,22 +207,13 @@ func (c *core) assignPollEvents() {
 	}
 }
 
-func (c *core) probeSockets() runquota.ProbeSockets {
-	p, _ := c.rt.HerdrPort.(runquota.ProbeSockets)
-	return p
-}
-
 func (c *core) probeSessions() probews.Sessions {
 	return probews.Sessions{Registry: c.lcPoll.probes, SocketOf: func(ctx context.Context, host ports.HostID, session ports.SessionID) (string, bool) {
-		p := c.probeSockets()
-		if p == nil {
-			return "", false
-		}
 		fence, err := c.hosts.auth.Fence(ctx, host)
 		if err != nil || fence == nil {
 			return "", false
 		}
-		socket, err := p.ProbeSocket(ctx, *fence, session)
+		socket, err := c.rt.HerdrPort.ProbeSocket(ctx, *fence, session)
 		return socket, err == nil && socket != ""
 	}}
 }
