@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
-	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
@@ -40,37 +41,27 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 }
 
 func listTranslateRecords(w http.ResponseWriter, r *http.Request) {
+	var projectID, before, filter *string
+	var limitPtr *uint64
+	if !axumbody.Query(w, r,
+		axumjson.Option("project_id", &projectID),
+		axumjson.OptionU64("limit", &limitPtr),
+		axumjson.Option("before", &before),
+		axumjson.Option("filter", &filter),
+	) {
+		return
+	}
 	st := deps.Current()
-	q := r.URL.Query()
 
 	limit := uint64(50)
-	if q.Has("limit") {
-		n, err := strconv.ParseUint(q.Get("limit"), 10, 64)
-		if err != nil {
-			deps.Proxy(w, r)
-			return
-		}
-		limit = n
+	if limitPtr != nil {
+		limit = *limitPtr
 	}
 	if limit < 1 {
 		limit = 1
 	}
 	if limit > 200 {
 		limit = 200
-	}
-
-	var projectID, before, filter *string
-	if q.Has("project_id") {
-		v := q.Get("project_id")
-		projectID = &v
-	}
-	if q.Has("before") {
-		v := q.Get("before")
-		before = &v
-	}
-	if q.Has("filter") {
-		v := q.Get("filter")
-		filter = &v
 	}
 
 	all := msgtranslate.CollectRecords(filepath.Join(st.DataDir, msgtranslate.CacheDir))
