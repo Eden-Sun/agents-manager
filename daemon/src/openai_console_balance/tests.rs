@@ -147,7 +147,7 @@ fn assert_no_secrets(v: &Value) {
 }
 
 async fn run(st: &OpenAiConsoleState, ep: &Endpoints, path: &Path, org_id: Option<&str>) -> Value {
-    let o = fetch_outcome(st, ep, path, org_id, TZ, now()).await;
+    let o = fetch_outcome(st, ep, path, org_id, TZ, now(), &CancellationToken::new()).await;
     let snap = match o {
         Outcome::Ok(d) => ConsoleSnapshot { status: Status::Ok, data: Some(d), fetched_at: "t".into(), error: None },
         Outcome::LoggedOut(w) => ConsoleSnapshot { status: Status::LoggedOut, data: None, fetched_at: "t".into(), error: Some(w.into()) },
@@ -275,4 +275,99 @@ fn state_publication_failure_leaves_existing_bytes_and_no_temporary_directory() 
     assert_eq!(write_state(&path, &json!({"access_token": "fake replacement"})).unwrap_err(), "state_write");
     assert_eq!(std::fs::read(&original).unwrap(), b"fake original OpenAI state");
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+}
+
+async fn enable_console_for_test(app: &Arc<App>, path: &Path) {
+    let state_file = path.to_str().unwrap().to_owned();
+    app.cfg.update(move |cfg| {
+        cfg.openai_api.enabled = true;
+        cfg.openai_api.console_balance_enabled = true;
+        cfg.openai_api.console_state_file = state_file;
+        Ok(())
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_waits_for_the_renewal_body_and_saves_it_without_querying_balance() {
+    use axum::body::{Body, Bytes};
+    use axum::response::{IntoResponse, Response};
+    use futures::StreamExt as _;
+    use tokio::sync::Notify;
+
+    let env = crate::testing::env().await;
+    let dir = crate::testing::scratch_dir("am-oai-console-shutdown");
+    let path = state_file(&dir, Utc::now().timestamp() + 3600);
+    enable_console_for_test(&env.app, &path).await;
+    let body_started = Arc::new(Notify::new());
+    let release_body = Arc::new(Notify::new());
+    let login_calls = Arc::new(AtomicUsize::new(0));
+    let router = Router::new()
+        .route("/token", post({
+            let body_started = body_started.clone();
+            let release_body = release_body.clone();
+            move || {
+                let body_started = body_started.clone();
+                let release_body = release_body.clone();
+                async move {
+                    let payload = json!({"access_token": "fake-new-access", "refresh_token": "fake-rotated-refresh"}).to_string();
+                    let first = futures::stream::iter([Ok::<_, std::convert::Infallible>(Bytes::from_static(b"{"))]);
+                    let rest = futures::stream::once(async move {
+                        body_started.notify_one();
+                        release_body.notified().await;
+                        Ok::<_, std::convert::Infallible>(Bytes::from(payload).slice(1..))
+                    });
+                    Response::new(Body::from_stream(first.chain(rest)))
+                }
+            }
+        }))
+        .route("/login", post({
+            let login_calls = login_calls.clone();
+            move || {
+                let login_calls = login_calls.clone();
+                async move {
+                    login_calls.fetch_add(1, Ordering::SeqCst);
+                    StatusCode::FORBIDDEN.into_response()
+                }
+            }
+        }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let endpoints = Endpoints { token: format!("{base}/token"), login: format!("{base}/login"), credit_grants: format!("{base}/grants") };
+
+    let refresh = refresh_with_endpoints(&env.app, &endpoints);
+    tokio::pin!(refresh);
+    tokio::select! {
+        _ = body_started.notified() => {}
+        result = &mut refresh => panic!("renewal ended before the response body was released: {result:?}"),
+    }
+    env.app.shutdown.cancel();
+    assert!(futures::poll!(refresh.as_mut()).is_pending());
+    release_body.notify_one();
+    assert_eq!(refresh.await, None);
+    server.abort();
+
+    let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["refresh_token"], "fake-rotated-refresh");
+    assert_eq!(saved["access_token"], "fake-new-access");
+    assert_eq!(login_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(env.app.claude_api.openai_console.snapshot.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn shutdown_already_requested_does_not_start_an_openai_renewal() {
+    let env = crate::testing::env().await;
+    let (mock, endpoints) = serve(200, 200).await;
+    let dir = crate::testing::scratch_dir("am-oai-console-stopped");
+    let path = state_file(&dir, Utc::now().timestamp() + 3600);
+    enable_console_for_test(&env.app, &path).await;
+    let original = std::fs::read(&path).unwrap();
+
+    env.app.shutdown.cancel();
+    assert_eq!(refresh_with_endpoints(&env.app, &endpoints).await, None);
+
+    assert_eq!(mock.token_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(mock.login_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
 }

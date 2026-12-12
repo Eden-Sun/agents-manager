@@ -19,6 +19,7 @@ use base64::Engine as _;
 use chrono::{DateTime, Datelike, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use crate::state::App;
 
@@ -278,7 +279,15 @@ pub fn write_state(state_path: &Path, v: &Value) -> Result<(), String> {
 }
 
 /// 讀一次（不含逾時包裝）。
-pub async fn fetch_outcome(st: &OpenAiConsoleState, ep: &Endpoints, state_path: &Path, org_id: Option<&str>, tz: chrono_tz::Tz, now: DateTime<Utc>) -> Outcome {
+async fn fetch_outcome(
+    st: &OpenAiConsoleState,
+    ep: &Endpoints,
+    state_path: &Path,
+    org_id: Option<&str>,
+    tz: chrono_tz::Tz,
+    now: DateTime<Utc>,
+    shutdown: &CancellationToken,
+) -> Outcome {
     let Ok(raw) = std::fs::read_to_string(state_path) else { return Outcome::Error("state_read".into()) };
     let Ok(state) = serde_json::from_str::<Value>(&raw) else { return Outcome::Error("state_parse".into()) };
     let Some(mut access) = state.get("access_token").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string) else {
@@ -303,6 +312,9 @@ pub async fn fetch_outcome(st: &OpenAiConsoleState, ep: &Endpoints, state_path: 
             let (Some(cid), Some(rt)) = (claims.client_id.as_deref(), refresh) else {
                 return Outcome::LoggedOut("refresh_unavailable");
             };
+            if shutdown.is_cancelled() {
+                return Outcome::Error("shutdown".into());
+            }
             match refresh_tokens(&client, ep, state_path, &state, cid, rt).await {
                 Ok(a) => access = a,
                 Err(e) => {
@@ -314,7 +326,15 @@ pub async fn fetch_outcome(st: &OpenAiConsoleState, ep: &Endpoints, state_path: 
         }
     }
 
-    let resp = match client.post(&ep.login).bearer_auth(&access).json(&json!({})).send().await {
+    tokio::select! {
+        biased;
+        _ = shutdown.cancelled() => Outcome::Error("shutdown".into()),
+        outcome = fetch_balance(&client, ep, &access, org_id, tz) => outcome,
+    }
+}
+
+async fn fetch_balance(client: &reqwest::Client, ep: &Endpoints, access: &str, org_id: Option<&str>, tz: chrono_tz::Tz) -> Outcome {
+    let resp = match client.post(&ep.login).bearer_auth(access).json(&json!({})).send().await {
         Ok(r) => r,
         Err(e) => return Outcome::Error(send_err(&e)),
     };
@@ -347,8 +367,17 @@ pub async fn fetch_outcome(st: &OpenAiConsoleState, ep: &Endpoints, state_path: 
 }
 
 /// 讀一次，含 30 秒總逾時，轉成快照。
-pub async fn fetch_once(st: &OpenAiConsoleState, ep: &Endpoints, state_path: &Path, org_id: Option<&str>, tz: chrono_tz::Tz) -> ConsoleSnapshot {
-    let outcome = tokio::time::timeout(TOTAL_BUDGET, fetch_outcome(st, ep, state_path, org_id, tz, Utc::now())).await.unwrap_or_else(|_| Outcome::Error("timeout".into()));
+async fn fetch_once(
+    st: &OpenAiConsoleState,
+    ep: &Endpoints,
+    state_path: &Path,
+    org_id: Option<&str>,
+    tz: chrono_tz::Tz,
+    shutdown: &CancellationToken,
+) -> ConsoleSnapshot {
+    let outcome = tokio::time::timeout(TOTAL_BUDGET, fetch_outcome(st, ep, state_path, org_id, tz, Utc::now(), shutdown))
+        .await
+        .unwrap_or_else(|_| Outcome::Error("timeout".into()));
     let fetched_at = am_base::db::iso_at(Utc::now());
     match outcome {
         Outcome::Ok(d) => ConsoleSnapshot { status: Status::Ok, data: Some(d), fetched_at, error: None },
@@ -377,17 +406,19 @@ async fn active(app: &Arc<App>, cleanup: bool) -> Option<Active> {
 
 /// 讀一次並放進快照；不該跑就清掉快照。
 pub async fn refresh(app: &Arc<App>) -> Option<Duration> {
+    refresh_with_endpoints(app, &Endpoints::official()).await
+}
+
+async fn refresh_with_endpoints(app: &Arc<App>, endpoints: &Endpoints) -> Option<Duration> {
     let st = &app.claude_api.openai_console;
     let Some(a) = active(app, true).await else {
         *st.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return None;
     };
-    let endpoints = Endpoints::official();
-    let snap = tokio::select! {
-        biased;
-        _ = app.shutdown.cancelled() => return None,
-        snap = fetch_once(st, &endpoints, &a.path, a.org_id.as_deref(), a.tz) => snap,
-    };
+    let snap = fetch_once(st, endpoints, &a.path, a.org_id.as_deref(), a.tz, &app.shutdown).await;
+    if app.shutdown.is_cancelled() {
+        return None;
+    }
     if snap.status != Status::Ok {
         tracing::warn!(status = snap.status.as_str(), error = snap.error.as_deref().unwrap_or(""), "openai console balance: fetch did not succeed");
     }
