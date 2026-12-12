@@ -35,7 +35,7 @@ func wireAPI(c *core) error {
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
 		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
 		Hooks:  apiHookSink{events: c.statusLineSubmitter},
-		Agents: apiAgents{c: c}, Recheck: u,
+		Agents: apiAgents{c: c}, Recheck: u, APISessions: apiSessions{c},
 		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger,
 	}

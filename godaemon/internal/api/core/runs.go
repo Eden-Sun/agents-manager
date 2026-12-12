@@ -93,6 +93,8 @@ type Runtime struct {
 	Relay      *relay.Deps
 	Attach     AttachmentFiles
 
+	APISessions APISessions
+
 	Statuslines kidscache.StatuslineReader
 }
 
