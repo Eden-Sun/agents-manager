@@ -81,8 +81,8 @@ func TestMuseInterruptTargetsTheTurnByItsTurnID(t *testing.T) {
 func TestMuseToolAndSubagentEventsNeverTouchATurn(t *testing.T) {
 	for _, event := range []string{"SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse", "PreLLMCall", "PostToolBatch", "ToolUseStart"} {
 		k := Classify("muse", museHook(t, event, `,"tool_name":"bash"`))
-		if k.Type != Ignore {
-			t.Fatalf("%s must be ignored for a muse turn, got %v", event, k.Type)
+		if k.Type != Ignore || k.Why != event {
+			t.Fatalf("%s must be ignored for a muse turn, got %v why=%q", event, k.Type, k.Why)
 		}
 	}
 }

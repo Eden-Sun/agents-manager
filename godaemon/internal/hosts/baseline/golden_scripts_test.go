@@ -27,30 +27,66 @@ func goldenRustLiteral(t *testing.T, name string) string {
 	return rest[:j]
 }
 
-func TestGoldenApplyScriptCarriesEveryRustBlockVerbatim(t *testing.T) {
+func goldenApply(t *testing.T, id string, blocks []string, lines string) string {
+	t.Helper()
+	apply := strings.ReplaceAll(goldenRustLiteral(t, "APPLY_SH"), "__AM_TOML_AWK__", goldenRustLiteral(t, "TOML_AWK"))
+	tail := strings.ReplaceAll(goldenRustLiteral(t, "APPLY_TAIL_SH"), "__AM_KEEP__", "10")
+	var s strings.Builder
+	s.WriteString(goldenRustLiteral(t, "COMMON_SH"))
+	s.WriteString("ba_id='" + id + "'\nba_rev='rev1'\n")
+	s.WriteString(apply)
+	for _, b := range blocks {
+		s.WriteString(goldenRustLiteral(t, b))
+	}
+	s.WriteString(lines)
+	s.WriteString(tail)
+	return s.String()
+}
+
+func TestGoldenApplyScriptIsTheRustCompositionExactly(t *testing.T) {
 	t.Parallel()
+	id := NewBackupID()
 	writes := []KeyWrite{
 		{kind: writeFile, Token: "claude-default/statusline-command.sh", mode: "700", content: "echo hi\n"},
 		{kind: writeInstall, tool: "rtk", command: "install-rtk"},
 		{kind: writeAgyRTK},
 	}
-	out, err := RenderApplySh(NewBackupID(), "rev1", writes)
+	out, err := RenderApplySh(id, "rev1", writes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden := map[string]string{
-		"COMMON_SH":     goldenRustLiteral(t, "COMMON_SH"),
-		"APPLY_SH":      strings.ReplaceAll(goldenRustLiteral(t, "APPLY_SH"), "__AM_TOML_AWK__", goldenRustLiteral(t, "TOML_AWK")),
-		"AGY_RTK_SH":    goldenRustLiteral(t, "AGY_RTK_SH"),
-		"FILE_SH":       goldenRustLiteral(t, "FILE_SH"),
-		"INSTALL_SH":    goldenRustLiteral(t, "INSTALL_SH"),
-		"APPLY_TAIL_SH": strings.ReplaceAll(goldenRustLiteral(t, "APPLY_TAIL_SH"), "__AM_KEEP__", "10"),
-		"file line":     "ba_file 0 'claude-default/statusline-command.sh' '700' <<'AM_TPL_EOF'\necho hi\nAM_TPL_EOF\n",
+	want := goldenApply(t, id, []string{"AGY_RTK_SH", "FILE_SH", "INSTALL_SH"},
+		"ba_file 0 'claude-default/statusline-command.sh' '700' <<'AM_TPL_EOF'\necho hi\nAM_TPL_EOF\n"+
+			"ba_install 1 'rtk' 'install-rtk'\n"+
+			"ba_agy_rtk 2\n")
+	if out != want {
+		t.Fatalf("apply script differs from the Rust composition (got %d bytes, want %d)", len(out), len(want))
 	}
-	for name, want := range golden {
-		if !strings.Contains(out, want) {
-			t.Fatalf("apply script lacks the Rust %s block", name)
-		}
+}
+
+func TestGoldenApplyScriptForATomlWriteIsExact(t *testing.T) {
+	t.Parallel()
+	id := NewBackupID()
+	out, err := RenderApplySh(id, "rev1", []KeyWrite{{kind: writeToml, Token: "codex/config.toml", table: "features", key: "rtk", literal: "true"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := goldenApply(t, id, nil, "ba_one 0 'codex/config.toml' toml 'features' 'rtk' 'true'\n")
+	if out != want {
+		t.Fatalf("toml apply script differs from the Rust composition (got %d bytes, want %d)", len(out), len(want))
+	}
+}
+
+func TestGoldenApplyScriptForAJsonWriteIsExact(t *testing.T) {
+	t.Parallel()
+	id := NewBackupID()
+	out, err := RenderApplySh(id, "rev1", []KeyWrite{{kind: writeJSON, Token: "claude-default/settings.json", key: "env.AM_FAKE_KEY", literal: `"fake"`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := goldenApply(t, id, nil, "ba_one 0 'claude-default/settings.json' json 'env.AM_FAKE_KEY' '\"fake\"'\n")
+	if out != want {
+		t.Fatalf("json apply script differs from the Rust composition (got %d bytes, want %d)", len(out), len(want))
 	}
 }
 
