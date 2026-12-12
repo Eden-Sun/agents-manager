@@ -362,7 +362,7 @@
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
-| proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後尚未排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
+| proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
 
 ## 11. 等 Rust 建置恢復才能做

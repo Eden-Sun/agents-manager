@@ -328,7 +328,20 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		rt.Projects.WithdrawDisabledSpecialists(ctx, id)
 	}
 	if handedOffTo != nil {
-		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", *handedOffTo)
+		var target any
+		if *handedOffTo != nil {
+			target = **handedOffTo
+		}
+		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", target)
+		if *handedOffTo == nil && rt.Projects != nil {
+			if p, err := projectByID(ctx, rt.Store, id); err == nil && p != nil {
+				rt.Tasks.Go(context.WithoutCancel(ctx), "reconcile project host", func(bg context.Context) {
+					if err := rt.Projects.ReconcileHost(bg, p.Host); err != nil {
+						slog.Warn("reconcile after taking a project back failed", "host", p.Host, "error", err)
+					}
+				})
+			}
+		}
 	}
 	rt.Emit("project_changed", map[string]any{"project_id": id})
 	needsRestart := false
