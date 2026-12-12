@@ -28,7 +28,7 @@ const POST_LLM_KEEP: [&str; 6] = ["hook_event_name", "session_id", "turn_id", "p
 /// 這一回合的使用者訊息，放進 Stop payload 的鍵（與遠端 claude `hook.sh` 帶的同名，daemon 已認得）。
 pub const CARRIED_USER_TEXT: &str = "agm_user_text";
 
-/// `-c hooks=<這個 JSON>` 的值：Claude 相容的 `{事件: [{hooks: [{type, command, timeout}]}]}` 物件。
+/// 寫進 bot 目錄 `muse-hooks.json` 的內容，由 muse shim 展開成 `-c hooks=<這個 JSON>`：Claude 相容的 `{事件: [{hooks: [{type, command, timeout}]}]}` 物件。
 pub fn hooks_config(command: &str, local: bool) -> Value {
     let entry = |is_async: bool| {
         let mut h = json!({"type": "command", "command": command, "timeout": HOOK_TIMEOUT_SECS});
@@ -49,9 +49,8 @@ pub fn hooks_config(command: &str, local: bool) -> Value {
     Value::Object(out)
 }
 
-/// 啟動參數：`-c` `hooks=<JSON>`（只影響這次執行，不改使用者的 `settings.json`）。
-pub fn hook_args(command: &str, local: bool) -> Vec<String> {
-    vec!["-c".into(), format!("hooks={}", hooks_config(command, local))]
+pub fn hook_args(hooks_file: &str) -> Vec<String> {
+    vec!["-c".into(), format!("hooks=@{hooks_file}")]
 }
 
 /// 補 `prompt_id`（＝`turn_id`），`PostLLMCall` 只留 usage／model。重複呼叫結果相同。

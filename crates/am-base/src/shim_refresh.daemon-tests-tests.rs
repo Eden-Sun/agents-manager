@@ -48,6 +48,7 @@
         let bin = seed(&data, "01OLD", "#!/bin/sh\n# 舊版，沒有 marker\nexec cargo \"$@\"\n");
         let changed = refresh_all(&data).changed;
         assert_eq!(changed.len(), 5, "cargo／herdr 換版並補上安全工具與 agm：{changed:?}");
+        assert!(!bin.join("muse").exists());
         assert_eq!(std::fs::read_to_string(bin.join("cargo")).unwrap(), crate::cargo_shim::SHIM_SH);
         assert_eq!(std::fs::read_to_string(bin.join("herdr")).unwrap(), crate::herdr_shim::SHIM_SH);
         assert!(std::fs::read_to_string(bin.join("cargo")).unwrap().contains("AM_SHIM_MARKER"));
@@ -101,7 +102,7 @@
 
             let mut changed = refresh_all(&data).changed;
             changed.sort();
-            assert_eq!(changed, ["01MODE/agm", "01MODE/cargo", "01MODE/herdr", "01MODE/killall", "01MODE/pkill"].map(String::from), "{broken:o} 要算修過：{changed:?}");
+            assert_eq!(changed, ["01MODE/agm", "01MODE/cargo", "01MODE/herdr", "01MODE/killall", "01MODE/muse", "01MODE/pkill"].map(String::from), "{broken:o} 要算修過：{changed:?}");
             for (i, (name, content)) in shims().iter().enumerate() {
                 let p = bin.join(name);
                 assert_eq!(mode_of(&p), 0o755, "{name} 從 {broken:o} 要修回 0755");
@@ -404,12 +405,12 @@ case " $* " in *" -mmin +10 "*) rm -f "$1";; esac
         for bin in [local.join("bots/B/bin"), remote.join("bin")] {
             write_shim(&bin.join("herdr"), "#!/bin/sh\n# 舊\n", 0o755);
             write_shim(&bin.join("cargo"), crate::cargo_shim::SHIM_SH, 0o600);
-            for kill in ["pkill", "killall"] {
-                write_shim(&bin.join(kill), "#!/bin/sh\n# 舊\n", 0o755);
+            for name in ["pkill", "killall", "muse"] {
+                write_shim(&bin.join(name), "#!/bin/sh\n# 舊\n", 0o755);
             }
         }
         refresh_all(&local);
-        run_sync(&[&remote], &["herdr", "cargo", "pkill", "killall", "agm"], false);
+        run_sync(&[&remote], &["herdr", "cargo", "pkill", "killall", "agm", "muse"], false);
         for (name, content) in shims() {
             let l = local.join("bots/B/bin").join(name);
             let r = remote.join("bin").join(name);

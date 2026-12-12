@@ -38,12 +38,8 @@ fn remote_hooks_leave_out_the_large_llm_call_event() {
 }
 
 #[test]
-fn hook_args_pass_one_config_override() {
-    let args = hook_args("cmd", true);
-    assert_eq!(args[0], "-c");
-    let (key, json) = args[1].split_once('=').unwrap();
-    assert_eq!(key, "hooks");
-    assert_eq!(serde_json::from_str::<Value>(json).unwrap(), hooks_config("cmd", true));
+fn hook_args_point_at_the_hooks_file() {
+    assert_eq!(hook_args("/d/bots/b1/muse-hooks.json"), ["-c", "hooks=@/d/bots/b1/muse-hooks.json"]);
 }
 
 #[test]

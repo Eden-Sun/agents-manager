@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 ///
 /// **本機開機掃描（[`refresh_all`]）與遠端同步（[`remote_sync_script`]）讀的是同一份**——兩邊不會各改各的、
 /// 飄成兩套 shim（issue #124）。
-pub fn shims() -> [(&'static str, &'static str); 5] {
+pub fn shims() -> [(&'static str, &'static str); 6] {
     let kill = crate::kill_shim::shim_sh();
-    [("herdr", crate::herdr_shim::SHIM_SH), ("cargo", crate::cargo_shim::SHIM_SH), ("pkill", kill), ("killall", kill), ("agm", include_str!("../../../scripts/agm.py"))]
+    [("herdr", crate::herdr_shim::SHIM_SH), ("cargo", crate::cargo_shim::SHIM_SH), ("pkill", kill), ("killall", kill), ("agm", include_str!("../../../scripts/agm.py")), (crate::muse_shim::NAME, crate::muse_shim::SHIM_SH)]
 }
 
 /// shim 該有的權限。內容跟權限是兩件事，各自判：光內容對不代表 pane 打得起來。

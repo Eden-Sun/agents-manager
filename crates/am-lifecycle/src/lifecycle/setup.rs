@@ -757,8 +757,18 @@ async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&s
     let settings_text = serde_json::to_string_pretty(&settings)?;
     let sig = if bot.kind == "claude" { guard_refresh::guard_sig_for("claude", &p, bot, time_zone, instance) } else { None };
     let sig_line = sig.map(|s| format!("printf '%s' {} > \"$D/{}\"\n", sh_quote(&s), guard_refresh::GUARD_SIG_FILE)).unwrap_or_default();
+    let muse_hooks = if bot.kind == crate::muse_identity::KIND {
+        let cmd = shell_join(&[p.hook_sh.clone(), "muse".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]);
+        format!(
+            "cat > \"$D/{file}\" <<'AM_MUSE_HOOKS_EOF'\n{hooks}\nAM_MUSE_HOOKS_EOF\nchmod 600 \"$D/{file}\"\n",
+            file = am_base::muse_shim::HOOKS_FILE,
+            hooks = crate::muse_hook::hooks_config(&cmd, false),
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
-        "set -e\numask 077\nD={dir}\nmkdir -p \"$D\"\nchmod 700 \"$D\"\nchmod go-rwx \"$D\"/* 2>/dev/null || true\ncat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n{hook}AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n{settings}\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n{sig_line}KG={kg}\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n{guard}AM_KILL_GUARD_EOF\nchmod 700 \"$KT\"\nmv -f \"$KT\" \"$KG\"\nprintf 'AM_INSTALLED\\n'\n",
+        "set -e\numask 077\nD={dir}\nmkdir -p \"$D\"\nchmod 700 \"$D\"\nchmod go-rwx \"$D\"/* 2>/dev/null || true\ncat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n{hook}AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n{settings}\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n{sig_line}{muse_hooks}KG={kg}\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n{guard}AM_KILL_GUARD_EOF\nchmod 700 \"$KT\"\nmv -f \"$KT\" \"$KG\"\nprintf 'AM_INSTALLED\\n'\n",
         dir = sh_quote(&p.dir),
         kg = sh_quote(&p.kill_guard),
         guard = am_base::kill_guard::remote_kill_guard_sh(),
@@ -937,7 +947,10 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
                 }
                 vec![]
             }
-            "muse" => crate::muse_hook::hook_args(&shell_join(&[paths.hook_sh, "muse".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]), false),
+            "muse" => {
+                am_base::muse_shim::install_remote(&conn, &paths.dir).await?;
+                crate::muse_hook::hook_args(&format!("{}/{}", paths.dir, am_base::muse_shim::HOOKS_FILE))
+            }
             other => anyhow::bail!("unknown bot kind {other}"),
         };
         out.extend(hook_args);
@@ -1020,7 +1033,17 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             }
             vec![]
         }
-        "muse" => crate::muse_hook::hook_args(&shell_join(&hook_cmd_parts(app, bot, "muse")), true),
+        "muse" if cfg!(windows) => {
+            tracing::warn!(bot = %bot.name, "the muse shim needs a POSIX shell; the bot starts without hooks");
+            vec![]
+        }
+        "muse" => {
+            let hooks = crate::muse_hook::hooks_config(&shell_join(&hook_cmd_parts(app, bot, "muse")), true);
+            let path = dir.join(am_base::muse_shim::HOOKS_FILE);
+            write_private(&path, hooks.to_string().as_bytes())?;
+            am_base::muse_shim::install_local(&dir)?;
+            crate::muse_hook::hook_args(&path.to_string_lossy())
+        }
         other => anyhow::bail!("unknown bot kind {other}"),
     };
     out.extend(hook_args);
