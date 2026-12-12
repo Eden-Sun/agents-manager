@@ -44,10 +44,14 @@ type spawnBot struct {
 }
 
 func (d *Deps) loadSpawnBot(ctx context.Context, id string) (*spawnBot, error) {
+	return loadSpawnBot(ctx, d.read, id)
+}
+
+func loadSpawnBot(ctx context.Context, read func(func(db.CoreConn) error) error, id string) (*spawnBot, error) {
 	var b spawnBot
 	var ident, parent, deleted sql.NullString
 	var found bool
-	err := d.read(func(q db.CoreConn) error {
+	err := read(func(q db.CoreConn) error {
 		var err error
 		found, err = scanOne(ctx, q, sqlSpawnBot, []any{id}, &b.ID, &b.ProjectID, &b.Name, &b.Kind, &ident, &b.ManagedBy, &parent, &b.HookToken, &deleted)
 		return err
@@ -60,8 +64,12 @@ func (d *Deps) loadSpawnBot(ctx context.Context, id string) (*spawnBot, error) {
 }
 
 func (d *Deps) botHost(ctx context.Context, id string) (string, error) {
+	return botHost(ctx, d.read, id)
+}
+
+func botHost(ctx context.Context, read func(func(db.CoreConn) error) error, id string) (string, error) {
 	var h string
-	err := d.read(func(q db.CoreConn) error {
+	err := read(func(q db.CoreConn) error {
 		var err error
 		h, err = db.BotHost(ctx, q, id)
 		return err
@@ -70,8 +78,12 @@ func (d *Deps) botHost(ctx context.Context, id string) (string, error) {
 }
 
 func (d *Deps) activeRun(ctx context.Context, bot string) (*db.Run, error) {
+	return activeRun(ctx, d.read, bot)
+}
+
+func activeRun(ctx context.Context, read func(func(db.CoreConn) error) error, bot string) (*db.Run, error) {
 	var r *db.Run
-	err := d.read(func(q db.CoreConn) error {
+	err := read(func(q db.CoreConn) error {
 		var err error
 		r, err = db.ActiveRun(ctx, q, bot)
 		return err
@@ -97,10 +109,24 @@ func (d *Deps) AuthenticateChild(ctx context.Context, id, token string) (*ChildP
 	if d.ready() != nil {
 		return nil, http.StatusServiceUnavailable
 	}
+	return verifyChild(ctx, d.read, d.Herdr, id, token, func(stmt string) int {
+		if err := d.exec(ctx, stmt, id); err != nil {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusUnauthorized
+	})
+}
+
+func VerifyChild(ctx context.Context, q db.CoreConn, agents HerdrAgents, id, token string) (*ChildPrincipal, int) {
+	return verifyChild(ctx, func(read func(db.CoreConn) error) error { return read(q) }, agents, id, token,
+		func(string) int { return http.StatusUnauthorized })
+}
+
+func verifyChild(ctx context.Context, read func(func(db.CoreConn) error) error, herdr HerdrAgents, id, token string, revoke func(string) int) (*ChildPrincipal, int) {
 	var hash, parentID, state, expiresAt, host, session, paneID string
 	var childID, runID sql.NullString
 	var found bool
-	if err := d.read(func(q db.CoreConn) error {
+	if err := read(func(q db.CoreConn) error {
 		var err error
 		found, err = scanOne(ctx, q, sqlChildCredential, []any{id}, &hash, &parentID, &state, &expiresAt, &host, &session, &childID, &runID, &paneID)
 		return err
@@ -113,12 +139,6 @@ func (d *Deps) AuthenticateChild(ctx context.Context, id, token string) (*ChildP
 	if token == "" || !agentrelay.CtEq(hash, HashChildToken(token)) {
 		return nil, http.StatusUnauthorized
 	}
-	revoke := func(stmt string) int {
-		if err := d.exec(ctx, stmt, id); err != nil {
-			return http.StatusServiceUnavailable
-		}
-		return http.StatusUnauthorized
-	}
 	if state == "pending" {
 		if cmpTS(expiresAt, db.Now()) > 0 {
 			return nil, http.StatusConflict
@@ -128,28 +148,28 @@ func (d *Deps) AuthenticateChild(ctx context.Context, id, token string) (*ChildP
 	if state != "active" || !childID.Valid || !runID.Valid {
 		return nil, http.StatusUnauthorized
 	}
-	parent, err := d.loadSpawnBot(ctx, parentID)
+	parent, err := loadSpawnBot(ctx, read, parentID)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
 	if parent == nil || parent.DeletedAt != nil {
 		return nil, http.StatusUnauthorized
 	}
-	child, err := d.loadSpawnBot(ctx, childID.String)
+	child, err := loadSpawnBot(ctx, read, childID.String)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
 	if child == nil || child.DeletedAt != nil || child.ManagedBy != "child" || child.ParentBotID == nil || *child.ParentBotID != parentID {
 		return nil, http.StatusUnauthorized
 	}
-	current, err := d.botHost(ctx, child.ID)
+	current, err := botHost(ctx, read, child.ID)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
 	if current != host {
 		return nil, revoke(sqlRevokeCredential)
 	}
-	run, err := d.activeRun(ctx, child.ID)
+	run, err := activeRun(ctx, read, child.ID)
 	if err != nil {
 		return nil, http.StatusServiceUnavailable
 	}
@@ -159,11 +179,11 @@ func (d *Deps) AuthenticateChild(ctx context.Context, id, token string) (*ChildP
 	if !nonEmpty(run.TerminalID) && !nonEmpty(run.NativeSessionID) {
 		return nil, http.StatusServiceUnavailable
 	}
-	if d.Herdr == nil {
+	if herdr == nil {
 		return nil, http.StatusServiceUnavailable
 	}
 	actx, cancel := context.WithTimeout(ctx, herdrProbeTimeout)
-	agents, fenceCurrent, err := d.Herdr.AgentList(actx, host, session)
+	agents, fenceCurrent, err := herdr.AgentList(actx, host, session)
 	cancel()
 	if err != nil || !fenceCurrent {
 		return nil, http.StatusServiceUnavailable
