@@ -81,6 +81,7 @@ pub enum DeleteTarget<'a> {
     /// bot（例如剛建立、可能正要啟動）就拒絕——不能刪掉一顆沒被鎖住、可能正在跑的 bot（sol 四輪）。
     Project { id: &'a str, held: &'a HashSet<String> },
     Bot(&'a str),
+    PromoteRollbackBot(&'a str),
 }
 
 /// 目標此刻不在 config.toml（被外部改寫過，或本來就不是 config 管的列）：拒絕，什麼都不動。
@@ -123,10 +124,14 @@ pub fn delete_from_config<'a>(
 
 async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigStore, pool: &SqlitePool, target: DeleteTarget<'_>) -> Result<Deleting> {
     let _g = PROJECTION.lock().await;
+    let promote_rollback_id = match &target {
+        DeleteTarget::PromoteRollbackBot(id) => Some(*id),
+        _ => None,
+    };
     let db_bots: Vec<db::Bot> =
         db::live_bots(pool).await?.into_iter().filter(|b| b.managed_by == "user").collect();
     let db_projects = db::live_projects(pool).await?;
-    write_then_project(
+    let result = write_then_project(
         at,
         store,
         pool,
@@ -148,7 +153,7 @@ async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigSto
                     }
                     Deleting { projects: HashSet::from([id.to_string()]), bots }
                 }
-                DeleteTarget::Bot(id) => {
+                DeleteTarget::Bot(id) | DeleteTarget::PromoteRollbackBot(id) => {
                     if !cfg.projects.iter().any(|p| p.bots.iter().any(|b| b.id.as_deref() == Some(id))) {
                         return Err(anyhow::Error::new(NotInConfig(format!("bot `{id}`"))));
                     }
@@ -181,7 +186,29 @@ async fn delete_from_config_at(at: &'static Location<'static>, store: &ConfigSto
         |deleting| Some(deleting),
         false,
     )
-    .await
+    .await;
+    if let Some(id) = promote_rollback_id.filter(|_| matches!(&result, Err(e) if e.is::<NotInConfig>())) {
+        let mut tx = db::begin_write(pool).await?;
+        let bot = sqlx::query_as::<_, db::Bot>("SELECT * FROM bots WHERE id=? AND deleted_at IS NULL")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(bot) = bot {
+            let active: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM runs WHERE bot_id=? AND state IN ('starting','running','stopping'))",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if bot.managed_by != "user" || active {
+                bail!("cannot finish promote rollback for a live run or a non-user bot");
+            }
+            retire_bot(&mut tx, at, &bot, &db::now()).await?;
+        }
+        tx.commit().await?;
+        return Ok(Deleting { projects: HashSet::new(), bots: HashSet::from([id.to_string()]) });
+    }
+    result
 }
 
 fn live_ids(cfg: &crate::config::ConfigFile) -> (HashSet<String>, HashSet<String>) {

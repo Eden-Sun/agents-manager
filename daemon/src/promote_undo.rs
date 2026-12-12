@@ -69,11 +69,11 @@ fn preserve_entry(
             return Err(invalid("staged entry was replaced"));
         }
         let id = next();
-        if id.parse::<ulid::Ulid>().is_err() {
-            return Err(invalid("invalid preservation ID"));
-        }
         let mut preserved = prefix.clone();
-        preserved.push(id);
+        preserved.push(&id);
+        if id.len() != 26 || !crate::transcript_read::is_preserved_name(&preserved) {
+            return Err(invalid("invalid preservation name"));
+        }
         match rename_preserved(parent, name, &preserved) {
             Ok(()) => {
                 let path = path.with_file_name(&preserved);
@@ -109,8 +109,8 @@ fn find_preserved(
     let name = path.file_name().ok_or_else(|| invalid("missing staged name"))?;
     let prefix = preserved_prefix(name);
     for entry in crate::trusted_open::read_dir_bound(parent)? {
-        let suffix = entry.name.as_bytes().strip_prefix(prefix.as_bytes());
-        if !suffix.and_then(|s| std::str::from_utf8(s).ok()).is_some_and(|s| s.parse::<ulid::Ulid>().is_ok()) {
+        let Some(suffix) = entry.name.as_bytes().strip_prefix(prefix.as_bytes()) else { continue };
+        if suffix.len() != 26 || !crate::transcript_read::is_preserved_name(&entry.name) {
             continue;
         }
         if open_entry(parent, &entry.name, directory).and_then(|f| file_identity(&f)).ok() == Some(expected) {

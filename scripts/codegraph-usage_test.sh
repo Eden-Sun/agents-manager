@@ -28,15 +28,18 @@ with tempfile.TemporaryDirectory() as directory:
     project = root / "project"
     preserved = project / "session.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV" / "nested"
     preserved.mkdir(parents=True)
+    ordinary = project / "session.preserved-81ARZ3NDEKTSV4RRFFQ69G5FAV"
+    ordinary.mkdir()
     record = {"timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
               "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": "fixture"}}]}}
-    for path in (project / "live.jsonl", preserved / "nested.jsonl", project / "session.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV"):
+    for path in (project / "live.jsonl", ordinary / "ordinary.jsonl", preserved / "nested.jsonl",
+                 project / "session.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV"):
         path.write_text(json.dumps(record) + "\n")
     m.CLAUDE_ROOTS = [str(root)]
     m.CODEX_ROOTS = []
     m.GROK_GLOB = str(root / "no-grok")
     m.AGY_HISTORY = str(root / "no-agy")
-    assert [call.session for call in m.collect(1)[0]] == ["live.jsonl"]
+    assert sorted(call.session for call in m.collect(1)[0]) == ["live.jsonl", "ordinary.jsonl"]
 for b in bad:
     print('FAIL: classify%r want %r got %r' % (b[:2], b[2], b[3]))
 sys.exit(1 if bad else 0)

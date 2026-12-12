@@ -145,7 +145,7 @@ def _files_in(c: Call) -> set[str]:
 
 def is_preserved_transcript(path):
     return any(
-        re.search(r".+\.preserved-[0-7][0-9A-HJKMNP-TV-Z]{25}$", component, re.IGNORECASE)
+        re.fullmatch(r"(?s:.+)\.preserved-[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}", component)
         for name in (path, os.path.realpath(path)) for component in name.split(os.sep)
     )
 

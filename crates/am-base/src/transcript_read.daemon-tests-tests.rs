@@ -28,6 +28,29 @@
     }
 
     #[test]
+    fn preserved_names_require_a_nonempty_original_and_a_complete_crockford_ulid() {
+        let tail = "1ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let valid = format!("session.preserved-7{tail}");
+        assert!(is_preserved_path(&Path::new("project").join(&valid).join("nested/live.jsonl")));
+        assert!(is_preserved_name(std::ffi::OsStr::new(&valid.to_ascii_lowercase())));
+
+        for name in [
+            format!("session.preserved-8{tail}"),
+            format!("session.preserved-Z{tail}"),
+            format!(".preserved-0{tail}"),
+            format!("session.PRESERVED-0{tail}"),
+            format!("session.preserved-0{tail}0"),
+            format!("session.preserved-0{tail}\n"),
+            format!("session.preserved-0{}", &tail[1..]),
+            format!("session.preserved-0O{}", &tail[1..]),
+            format!("session.preserved-0K{}", &tail[1..]),
+        ] {
+            assert!(!is_preserved_name(std::ffi::OsStr::new(&name)), "{name:?}");
+            assert!(!is_preserved_path(&Path::new("project").join(name).join("nested/live.jsonl")));
+        }
+    }
+
+    #[test]
     fn preserved_transcripts_and_nested_jsonl_are_excluded() {
         let root = tmp("preserved");
         let projects = root.join("projects");

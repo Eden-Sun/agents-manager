@@ -105,10 +105,13 @@ class StatsTests(unittest.TestCase):
         archived.mkdir(parents=True)
         (archived / "nested.jsonl").write_text(json.dumps(request("extra", "extra")) + "\n")
         (self.project / "session.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV").write_text(json.dumps(request("extra", "flat")) + "\n")
+        ordinary = self.project / "session.preserved-81ARZ3NDEKTSV4RRFFQ69G5FAV" / "subagents"
+        ordinary.mkdir(parents=True)
+        (ordinary / "ordinary.jsonl").write_text(json.dumps(request("ordinary", "ordinary")) + "\n")
         rc, out, _ = self.call()
         self.assertEqual(rc, 0)
         total = next(line for line in out.splitlines() if line.startswith("TOTAL")).split()
-        self.assertEqual(total[1], "1")
+        self.assertEqual(total[1], "2")
 
     def test_unknown_not_zero_and_invalid_usage(self):
         self.write([request(usage={"input_tokens": True, "cache_creation_input_tokens": -1,

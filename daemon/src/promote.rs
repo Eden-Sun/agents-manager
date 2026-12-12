@@ -447,14 +447,9 @@ pub(crate) async fn stop_and_remove_rollback_bot(app: &Arc<App>, new_id: &str) -
             return Err(format!("cannot confirm the promoted bot stopped: {stopped:?}"));
         }
     }
-    let removed = crate::projection::delete_from_config(&app.cfg, &app.db, crate::projection::DeleteTarget::Bot(new_id)).await;
-    if let Err(e) = removed {
-        if !e.is::<crate::projection::NotInConfig>()
-            || db::bot(&app.db, new_id).await.map_err(|e| e.to_string())?.is_some_and(|bot| bot.deleted_at.is_none())
-        {
-            return Err(format!("cannot remove the promoted bot from configuration: {e:#}"));
-        }
-    }
+    crate::projection::delete_from_config(&app.cfg, &app.db, crate::projection::DeleteTarget::PromoteRollbackBot(new_id))
+        .await
+        .map_err(|e| format!("cannot remove the promoted bot from configuration: {e:#}"))?;
     app.emit("bot_changed", json!({"bot_id": new_id})).await;
     Ok(())
 }
@@ -1378,6 +1373,42 @@ mod tests {
         assert!(cfg_bot_names(&r).await.is_empty());
         assert_eq!(intent_status(&app, &r.child).await, vec!["abandoned"]);
         assert!(!r.dest().exists());
+    }
+
+    #[tokio::test]
+    async fn rollback_finishes_the_old_db_row_without_touching_a_same_name_replacement() {
+        let r = rig(true).await;
+        let app = &r.e.app;
+        let old = crate::testing::claude_bot(app, &r.e.project_id, "kid-top").await;
+        let replacement = db::ulid();
+        let cfg = user_bot_cfg(&old, &replacement, &old.name, &None, &None);
+        app.cfg.update(|current| {
+            let project = current.projects.iter_mut().find(|p| p.id.as_deref() == Some(r.e.project_id.as_str())).unwrap();
+            project.bots.push(cfg);
+            Ok(())
+        }).await.unwrap();
+        let before = std::fs::read(&app.cfg.path).unwrap();
+        let staged = stage_transcript(&r.src(), r.dest().parent().unwrap(), SID).unwrap();
+        let payload = json!({
+            "new_id": old.id, "session_id": SID, "source": staged.source, "dest": staged.dest,
+            "created": staged.created, "source_identity": staged.source_identity, "staged_identity": staged.dest_identity,
+        });
+        let intent = crate::delete_intents::begin(app, "promote", &r.child, LOCAL_HOST, &payload).await.unwrap();
+
+        let lock = app.bot_lock(&r.child).await;
+        let guard = lock.lock().await;
+        assert!(crate::promote_intents::request_rollback(app, &intent, "test interrupted projection", None).await);
+        drop(guard);
+        assert!(db::bot(&app.db, &old.id).await.unwrap().unwrap().deleted_at.is_some());
+        assert_eq!(intent_status(app, &r.child).await, vec!["abandoned"]);
+        assert_eq!(std::fs::read(&app.cfg.path).unwrap(), before);
+        assert_eq!(std::fs::read(&preserved_paths(&r.dest())[0]).unwrap(), std::fs::read(r.src()).unwrap());
+
+        crate::projection::project_config(&app.cfg, &app.db).await.unwrap();
+        assert!(db::bot(&app.db, &replacement).await.unwrap().unwrap().deleted_at.is_none());
+        stop_and_remove_rollback_bot(app, &old.id).await.unwrap();
+        assert!(db::bot(&app.db, &replacement).await.unwrap().unwrap().deleted_at.is_none());
+        assert!(db::bot(&app.db, &old.id).await.unwrap().unwrap().deleted_at.is_some());
     }
 
     #[tokio::test]

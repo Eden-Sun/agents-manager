@@ -10,14 +10,21 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
-/// 一次讀「基準位移之後新長的部分」的上限。回合送出到驗證之間 transcript 不會長這麼多；真的超過就當讀不到（不是沒有命中）。
-pub fn is_preserved_path(path: &Path) -> bool {
-    path.components().any(|component| {
-        component.as_os_str().to_string_lossy().rsplit_once(".preserved-")
-            .is_some_and(|(name, suffix)| !name.is_empty() && suffix.parse::<ulid::Ulid>().is_ok())
-    })
+pub fn is_preserved_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    let Some((original, suffix)) = name.rsplit_once(".preserved-") else { return false };
+    let bytes = suffix.as_bytes();
+    !original.is_empty()
+        && bytes.len() == 26
+        && matches!(bytes[0], b'0'..=b'7')
+        && bytes[1..].iter().all(|byte| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&byte.to_ascii_uppercase()))
 }
 
+pub fn is_preserved_path(path: &Path) -> bool {
+    path.components().any(|component| is_preserved_name(component.as_os_str()))
+}
+
+/// 一次讀「基準位移之後新長的部分」的上限。回合送出到驗證之間 transcript 不會長這麼多；真的超過就當讀不到（不是沒有命中）。
 pub(crate) const MAX_SINCE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// 只開一般檔：FIFO 用 `O_NONBLOCK` 開就不會卡住、之後 `metadata` 說不是一般檔就退；`/dev/zero` 之類的裝置同樣被擋
