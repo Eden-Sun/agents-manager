@@ -2105,11 +2105,11 @@ pub(crate) struct PatchProject {
     manager_bot_id: Option<String>,
     label: Option<String>,
     /// #708：字串＝移交給那台主機的 daemon，`null`＝收回，不帶＝不動。
-    #[serde(default)]
-    handed_off_to: Option<Value>,
+    #[serde(default, deserialize_with = "double_option_value")]
+    handed_off_to: Option<Option<Value>>,
     /// 專家模式角色政策（role -> policy 物件；B 期才用，現在只存、只讀）。`null`＝清掉，不帶＝不動。
-    #[serde(default)]
-    role_policy: Option<Value>,
+    #[serde(default, deserialize_with = "double_option_value")]
+    role_policy: Option<Option<Value>>,
     /// 專家模式副管理者：`{bot_id, after_sec?}`（`after_sec` 下限 60，預設 180）；`null`＝清掉。僅 User。
     #[serde(default, deserialize_with = "double_option_value")]
     deputy: Option<Option<Value>>,
@@ -2160,13 +2160,13 @@ pub(crate) async fn patch_project(
     };
     let handed_off_to = match &b.handed_off_to {
         None => None,
-        Some(Value::Null) => Some(None),
-        Some(Value::String(h)) if !h.trim().is_empty() => Some(Some(h.trim().to_string())),
+        Some(None | Some(Value::Null)) => Some(None),
+        Some(Some(Value::String(h))) if !h.trim().is_empty() => Some(Some(h.trim().to_string())),
         Some(_) => return Err(LcError::Bad("handed_off_to must be a non-empty host name or null".into())),
     };
     let parsed_role_policy: Option<BTreeMap<String, Value>> = match &b.role_policy {
         None => None,
-        Some(Value::Object(map)) => {
+        Some(Some(Value::Object(map))) => {
             let mut out = BTreeMap::new();
             for (role, policy) in map {
                 if !matches!(role.as_str(), "manager" | "executor" | "advisor" | "specialist") || !policy.is_object() {
@@ -2177,7 +2177,7 @@ pub(crate) async fn patch_project(
             }
             Some(out)
         }
-        Some(Value::Null) => Some(BTreeMap::new()),
+        Some(None | Some(Value::Null)) => Some(BTreeMap::new()),
         Some(_) => return Err(LcError::BadValue(json!({"error": "bad_request", "reason": "invalid_role_policy"}))),
     };
     let parsed_deputy: Option<Option<crate::config::DeputyCfg>> = match &b.deputy {

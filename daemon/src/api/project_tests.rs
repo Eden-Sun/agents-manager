@@ -136,7 +136,7 @@ async fn patch_hands_a_project_off_and_takes_it_back() {
         .await
         .unwrap();
     let pid = e.project_id.clone();
-    let patch = |v: Value| PatchProject { mode: None, manager_bot_id: None, label: None, handed_off_to: Some(v), ..Default::default() };
+    let patch = |v: Value| serde_json::from_value::<PatchProject>(json!({"handed_off_to": v})).unwrap();
     let state_flag = |app: Arc<App>| async move {
         let s = state_json(&app).await.unwrap();
         s["projects"].as_array().unwrap()[0]["handed_off_to"].clone()
@@ -147,10 +147,14 @@ async fn patch_hands_a_project_off_and_takes_it_back() {
     assert_eq!(app.cfg.get().await.projects[0].handed_off_to.as_deref(), Some("agm-host"), "written to config.toml");
     assert_eq!(state_flag(app.clone()).await, json!("agm-host"));
 
-    for bad in [json!("  "), json!(3)] {
+    for bad in [json!(""), json!("  "), json!(3)] {
         let err = patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::User), Json(patch(bad))).await.unwrap_err();
         assert!(matches!(err, LcError::Bad(_)), "got {err:?}");
     }
+    assert_eq!(db::project(&app.db, &pid).await.unwrap().unwrap().handed_off_to.as_deref(), Some("agm-host"));
+    assert_eq!(app.cfg.get().await.projects[0].handed_off_to.as_deref(), Some("agm-host"));
+    let denied = patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::Bot("ordinary-bot".into())), Json(patch(Value::Null))).await.unwrap_err();
+    assert!(matches!(denied, LcError::Forbidden(ref v) if v["reason"] == "user_only"), "{denied:?}");
     patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::User), Json(PatchProject { mode: None, manager_bot_id: None, label: Some("renamed".into()), handed_off_to: None, ..Default::default() }))
         .await
         .unwrap();
@@ -160,6 +164,37 @@ async fn patch_hands_a_project_off_and_takes_it_back() {
     assert!(db::project(&app.db, &pid).await.unwrap().unwrap().handed_off_to.is_none());
     assert!(app.cfg.get().await.projects[0].handed_off_to.is_none());
     assert_eq!(state_flag(app.clone()).await, Value::Null);
+}
+
+#[tokio::test]
+async fn patch_role_policy_distinguishes_null_omission_and_invalid_input() {
+    let e = crate::testing::env().await;
+    let (app, pid) = (e.app.clone(), e.project_id.clone());
+    app.cfg.update(|cfg| {
+        cfg.projects.push(crate::config::ProjectCfg { mode: "parent_child".into(), role_policy: Default::default(), deputy: None, specialist_dispatch: true,
+            id: Some(pid.clone()), path: e.repo.to_string_lossy().to_string(), label: "proj".into(), host: LOCAL_HOST.into(), bots: vec![], handed_off_to: None });
+        Ok(())
+    }).await.unwrap();
+    let patch = |principal: RequestPrincipal, body: Value| patch_project(State(app.clone()), Path(pid.clone()), Extension(principal), Json(serde_json::from_value::<PatchProject>(body).unwrap()));
+    let set = json!({"role_policy": {"manager": {"keep_warm": true}}});
+    patch(RequestPrincipal::User, set.clone()).await.unwrap();
+    patch(RequestPrincipal::User, json!({})).await.unwrap();
+    assert_eq!(db::project(&app.db, &pid).await.unwrap().unwrap().role_policy()["manager"]["keep_warm"], true);
+    for value in [json!("bad"), json!(3), json!([]), json!(true)] {
+        let err = patch(RequestPrincipal::User, json!({"role_policy": value})).await.unwrap_err();
+        assert!(matches!(err, LcError::BadValue(ref v) if v["reason"] == "invalid_role_policy"), "{err:?}");
+        assert_eq!(db::project(&app.db, &pid).await.unwrap().unwrap().role_policy()["manager"]["keep_warm"], true);
+        assert_eq!(app.cfg.get().await.projects.iter().find(|p| p.id.as_deref() == Some(pid.as_str())).unwrap().role_policy["manager"]["keep_warm"], true);
+    }
+    let denied = patch(RequestPrincipal::Bot("ordinary-bot".into()), json!({"role_policy": null})).await.unwrap_err();
+    assert!(matches!(denied, LcError::Forbidden(ref v) if v["reason"] == "user_only"), "{denied:?}");
+    assert_eq!(db::project(&app.db, &pid).await.unwrap().unwrap().role_policy()["manager"]["keep_warm"], true);
+    for clear in [Value::Null, json!({})] {
+        patch(RequestPrincipal::User, json!({"role_policy": clear})).await.unwrap();
+        assert!(db::project(&app.db, &pid).await.unwrap().unwrap().role_policy().is_empty());
+        assert!(app.cfg.get().await.projects.iter().find(|p| p.id.as_deref() == Some(pid.as_str())).unwrap().role_policy.is_empty());
+        patch(RequestPrincipal::User, set.clone()).await.unwrap();
+    }
 }
 
 /// issue #73 reopen：需要 DB 才判得出來的大量軟刪閘門，現在也在**落盤之前**擋下非刪除的 mutation。

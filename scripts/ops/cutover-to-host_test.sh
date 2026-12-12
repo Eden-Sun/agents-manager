@@ -91,6 +91,15 @@ class H(http.server.BaseHTTPRequestHandler):
                         if b["id"] == m.group(1):
                             b["run"] = None
                 json.dump(st, open(state_path, "w"))
+            pm = re.fullmatch(r"/api/projects/([^/]+)", self.path)
+            if self.command == "PATCH" and pm:
+                data = json.loads(body)
+                if "handed_off_to" in data and not (data["handed_off_to"] is None and os.path.exists(state_path + ".nohandback")):
+                    st = json.load(open(state_path))
+                    for p in st["projects"]:
+                        if p["id"] == pm.group(1):
+                            p["handed_off_to"] = data["handed_off_to"]
+                    json.dump(st, open(state_path, "w"))
         if os.path.exists(state_path + ".fail") and self.path in open(state_path + ".fail").read().split():
             return self._send(500, {"error": "boom"})
         if "/start" in self.path and os.path.exists(state_path + ".409"):
@@ -203,7 +212,10 @@ if [ -n "${CUTOVER_CRASH_AFTER_SHIP_MARKER:-}" ]; then
                 /usr/bin/touch "$path"
                 state=${path%/*}
                 /bin/rm -f "$state/PAM.json.gz" "$state/PAM-moved.json.gz"
-                kill -KILL "$PPID"
+                [ -f "$ROOT/cutover-pid" ] || exit 1
+                pid=$(cat "$ROOT/cutover-pid")
+                [ "$pid" = "$PPID" ] || exit 1
+                kill -KILL "$pid"
                 exit 0
                 ;;
         esac
@@ -313,7 +325,10 @@ teardown() {
 run() {
     local out="$1"; shift
     if [ -n "${CUTOVER_CRASH_AFTER_SHIP_MARKER:-}" ]; then
-        PATH="$ROOT/bin:$PATH" bash "$SCRIPT" "$@" > "$out" 2>&1
+        PATH="$ROOT/bin:$PATH" bash "$SCRIPT" "$@" > "$out" 2>&1 &
+        local pid=$!
+        printf '%s\n' "$pid" > "$ROOT/cutover-pid"
+        wait "$pid"
     else
         bash "$SCRIPT" "$@" > "$out" 2>&1
     fi
@@ -603,6 +618,18 @@ check_before "先收回再接回" "PATCH /api/projects/PAM" "POST /api/bots/P1/s
 check "Mac 協調者標回要跑" "POST /api/supervisor/start" "$ROOT/src-api.log"
 check "bootstrap 回原本載入的 com.agm.*" "bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.agm.dev-server.plist" "$ROOT/launchctl.log"
 check_no "原本沒載入的不 bootstrap" "com.agm.not-loaded.plist" "$ROOT/launchctl.log"
+teardown
+
+echo "# rollback：來源回應成功但沒有清掉移交狀態時停止"
+setup
+run "$ROOT/out" cutover --execute --foreground
+ST=$(ls -d "$ROOT"/src-data/cutover/*)
+: > "$ROOT/src-api.log"
+: > "$ROOT/src-state.json.nohandback"
+run "$ROOT/rb" rollback --state-dir "$ST" --from hand-back --execute --foreground
+check_eq "清不掉就失敗" 1 "$(cat "$ROOT/rb.rc")"
+check "錯誤指出專案 id" "專案 PAM 的 handed_off_to 未清除" "$ROOT/rb"
+check_no "未收回前不接回 bot" "POST /api/bots/P1/start" "$ROOT/src-api.log"
 teardown
 
 echo "# rollback 要 --state-dir"

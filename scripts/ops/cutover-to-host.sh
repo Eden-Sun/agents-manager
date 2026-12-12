@@ -454,9 +454,14 @@ do_start_src() {
 }
 
 do_hand_back() {
-    local id
+    local id state
     for id in $(project_ids "$STATE/snapshot.json"); do
         x shelper api PATCH "/api/projects/$id" --body '{"handed_off_to":null}' >/dev/null || die "清 handed_off_to 失敗：$id"
+        if [ "$EXECUTE" = 1 ]; then
+            state=$(shelper api GET /api/state) || die "讀回專案失敗：$id"
+            printf '%s' "$state" | jq -e --arg id "$id" '[.projects[] | select(.id == $id)] | length == 1 and (.[0] | has("handed_off_to") and .handed_off_to == null)' >/dev/null \
+                || die "專案 $id 的 handed_off_to 未清除"
+        fi
     done
 }
 
