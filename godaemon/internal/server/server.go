@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 const indexFile = "index.html"
@@ -78,8 +79,12 @@ func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) 
 	})
 }
 
+func cleanName(urlPath string) string {
+	return strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+}
+
 func isWeb(web fs.FS, urlPath string) bool {
-	name := strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+	name := cleanName(urlPath)
 	if name == "" {
 		return true
 	}
@@ -101,12 +106,18 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func webHandler(web fs.FS) http.Handler {
-	files := http.FileServerFS(web)
+	files := webui.NewFiles(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := fs.Stat(web, indexFile); err != nil {
 			http.Error(w, "web/dist 尚未建置：先 bun run build，再把 web/dist 複製到 godaemon/internal/webui/dist", http.StatusServiceUnavailable)
 			return
 		}
-		files.ServeHTTP(w, r)
+		name := cleanName(r.URL.Path)
+		if name == "" {
+			name = indexFile
+		}
+		if !files.Serve(w, r, name) {
+			http.NotFound(w, r)
+		}
 	})
 }
