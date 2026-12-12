@@ -2943,3 +2943,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `agyinstall.New(Deps)`：`Env`＝`NewReal(HostExecPort, hostauth.Manager, APIHTTPPort)`、`Hosts`＝`hostauth.Manager`、`Connected`、`Tools`＝工具快取、`Detector`＝`hostbaseline.Service`（裝完重新偵測）。
   - 給上游巡邏用：`(*Service).AgyInstall` 就是 `upstreamupdate.Installer` 的那個方法（忙碌回 `ErrInstallBusy`），`(*Service).Latest` 給 `Live.AgyLatest`。
   - 與 Rust 的差異：主機在執行前換代時 `HostExecPort` 拒絕舊 fence，回 `superseded`（Rust 沿原連線跑完才判）；manifest 最多讀 8 MiB；HTTP 與 JSON 的底層錯誤字樣是 Go 的。
+- `POST /api/update-chain`（`UserAndBot`，bot 由 handler 回 403 `ui_only`，同 Rust）：`internal/runners/updatechain` 對照 `daemon/src/update_chain.rs`。`Service` 有 `Start`、`RunningList`（`GET /api/state` 的 `update_chains`）、`RecoverAtStartup`、`Close`。
+  - 狀態以 `cli_update_chains`／`cli_update_chain_members` 為準；總時限 30 分鐘從 `started_at` 起算，重啟後接手不重新計時。
+  - `updatechain.New(lifetime, Deps)`：`Updates`＝`*cliupdate.Service`、`Runner`＝同一顆 `cliupdate.Real`、`Hosts`＝`hostauth.Manager`、`Bulk`＝整個 daemon 唯一那顆 `*reconcile.Bulk`、`ScheduleIDs` 包 `cclass.ScheduleIDs`、`Events`。
+  - 啟動時先 `cliupdate.RecoverAtStartup` 再 `updatechain.RecoverAtStartup`；**同一時間只能有一顆 daemon 跑恢復**，Go 與 Rust 並存時 Go 不可啟動。關機要先 `Close` 串接，再關 `cliupdate` 與 `Bulk`，否則「服務正在關閉」會被記成安裝沒開成。
+  - 關機時進行中的串接不寫終態、不送 `update_chain_done`，由下一顆 daemon 接手。請求中途斷線不影響已開始的串接。
+- `POST /api/bots/restart-idle`（`UserAndBot`，權限照 `policy_table.go`：使用者與 AGM 角色；handler 不再限 user-only，否則會擋掉 AGM 角色）：回 `reconcile.Bulk.Spawn` 的計畫。
+  - `PATCH`／`DELETE` 同一路徑由 Go 明確回 405（`Allow: POST`）：Rust 就是這個結果，不登記的話 Go 的路由會落到 `/api/bots/{id}`，變成對名為 `restart-idle` 的 bot 操作而回 404。
