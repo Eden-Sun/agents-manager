@@ -161,7 +161,9 @@ func agentProjectsDoc(m map[string]AgentMdFiles, seen []byte) map[string]any {
 	_, _ = toml.Decode(string(seen), &given)
 	out := make(map[string]any, len(m))
 	for k, files := range m {
-		if _, isOne := given.Agents.Projects[k].(string); isOne && len(files) == 1 {
+		if len(files) == 0 {
+			out[k] = []string{}
+		} else if _, isOne := given.Agents.Projects[k].(string); isOne && len(files) == 1 {
 			out[k] = files[0]
 		} else {
 			out[k] = []string(files)
