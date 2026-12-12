@@ -65,6 +65,7 @@ daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/runners/codex_async_question_tail.py|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/projection.rs|daemon,go|@rust|@default
+daemon/src/expert_member.rs|daemon,go|@rust|@default
 daemon/src/supervisor_owned.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
