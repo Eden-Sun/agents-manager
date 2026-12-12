@@ -20,12 +20,16 @@ var killShimTemplate string
 //go:embed assets/agm.py
 var agmPy string
 
+//go:embed assets/muse.sh
+var museSH string
+
 const (
 	NameHerdr   = "herdr"
 	NameCargo   = "cargo"
 	NamePkill   = "pkill"
 	NameKillall = "killall"
 	NameAgm     = "agm"
+	NameMuse    = "muse"
 )
 
 const killDeniedExit = 2
@@ -40,6 +44,8 @@ func HerdrShim() string { return herdrSH }
 func CargoShim() string { return cargoSH }
 
 func AgmShim() string { return agmPy }
+
+func MuseShim() string { return museSH }
 
 func KillShim() string {
 	return strings.NewReplacer(
@@ -56,5 +62,6 @@ func Shims() []Shim {
 		{Name: NamePkill, Content: kill},
 		{Name: NameKillall, Content: kill},
 		{Name: NameAgm, Content: agmPy},
+		{Name: NameMuse, Content: museSH},
 	}
 }
