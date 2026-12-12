@@ -272,7 +272,25 @@ async fn run_script(app: &impl crate::hosts::HostsAccess, host: &str, script: &s
     conn.ssh_exec_path_timeout(script, timeout).await
 }
 
-async fn run_script_stdin(app: &impl crate::hosts::HostsAccess, host: &str, script: &str, data: &[u8], timeout: Duration) -> Result<String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LoginTarget {
+    ssh: String,
+    port: u16,
+    opts: Vec<String>,
+}
+
+fn login_target(conn: &crate::hosts::HostConn) -> Option<LoginTarget> {
+    let cfg = conn.cfg.as_ref()?;
+    Some(LoginTarget { ssh: cfg.ssh.clone(), port: cfg.ssh_port, opts: cfg.ssh_opts.clone() })
+}
+
+async fn capture_login_target(app: &impl crate::hosts::HostsAccess, host: &str) -> Result<Option<LoginTarget>, LcError> {
+    if host == LOCAL_HOST { return Ok(None); }
+    let conn = app.hosts().get(host).await.ok_or_else(|| LcError::Upstream("主機已更換".into()))?;
+    login_target(&conn).map(Some).ok_or_else(|| LcError::Upstream("主機已更換".into()))
+}
+
+async fn run_script_stdin(app: &impl crate::hosts::HostsAccess, host: &str, script: &str, data: &[u8], timeout: Duration, target: Option<&LoginTarget>) -> Result<String> {
     if host == LOCAL_HOST {
         let mut cmd = Command::new("/bin/sh");
         cmd.arg("-c").arg(script);
@@ -293,7 +311,8 @@ async fn run_script_stdin(app: &impl crate::hosts::HostsAccess, host: &str, scri
         }
         return Ok(String::from_utf8_lossy(&o.stdout).to_string());
     }
-    let conn = app.hosts().get(host).await.ok_or_else(|| anyhow!("unknown host `{host}`"))?;
+    let conn = app.hosts().get(host).await.ok_or_else(|| anyhow!("主機已更換"))?;
+    if target.is_none() || login_target(&conn).as_ref() != target { anyhow::bail!("主機已更換"); }
     conn.ssh_exec_path_stdin(script, data, timeout).await
 }
 
@@ -353,7 +372,7 @@ async fn drop_invalid_active(app: &impl crate::hosts::HostsAccess, host: &str, s
 
 /// Feed a token to `gh auth login --with-token`. `data` is the only place the token exists
 /// on the wire; the script does not interpolate it.
-async fn apply_token(app: &impl crate::hosts::HostsAccess, host: &str, token: &str) -> Result<(), LcError> {
+async fn apply_token(app: &impl crate::hosts::HostsAccess, host: &str, token: &str, target: Option<&LoginTarget>) -> Result<(), LcError> {
     let token = token.trim();
     if token.is_empty() {
         return Err(LcError::Bad("empty github token".into()));
@@ -365,7 +384,7 @@ async fn apply_token(app: &impl crate::hosts::HostsAccess, host: &str, token: &s
     if !payload.ends_with(&[b'\n']) {
         payload.push(b'\n');
     }
-    run_script_stdin(app, host, &script, &payload, LOGIN_TIMEOUT).await.map_err(up)?;
+    run_script_stdin(app, host, &script, &payload, LOGIN_TIMEOUT, target).await.map_err(up)?;
     Ok(())
 }
 
@@ -437,21 +456,22 @@ pub async fn cancel(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
 pub async fn login(app: &Arc<App>, host: &str, mode: Option<&str>, user: Option<&str>) -> Result<Value, LcError> {
     ensure_host(app, host).await?;
     let mode = LoginMode::parse(mode)?;
+    let target = capture_login_target(app, host).await?;
     match mode {
-        LoginMode::Auto => login_auto(app, host).await,
-        LoginMode::Copy => login_copy(app, host).await,
-        LoginMode::Device => login_device(app, host).await,
+        LoginMode::Auto => login_auto(app, host, target).await,
+        LoginMode::Copy => login_copy(app, host, target.as_ref()).await,
+        LoginMode::Device => login_device(app, host, target).await,
         LoginMode::Switch => login_switch(app, host, user).await,
     }
 }
 
-async fn login_auto(app: &Arc<App>, host: &str) -> Result<Value, LcError> {
+async fn login_auto(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -> Result<Value, LcError> {
     let st = read_status(app, host).await?;
     if !st.installed {
         return Err(LcError::Upstream("gh 未安裝（brew install gh）".into()));
     }
     if !st.status_known() {
-        return login_device(app, host).await;
+        return login_device(app, host, target).await;
     }
     if st.logged_in() {
         abort_device(app, host).await;
@@ -476,11 +496,11 @@ async fn login_auto(app: &Arc<App>, host: &str) -> Result<Value, LcError> {
     if host != LOCAL_HOST {
         if let Ok(local) = read_status(app, LOCAL_HOST).await {
             if should_auto_copy(host, st.status_known(), local.logged_in()) {
-                return login_copy(app, host).await;
+                return login_copy(app, host, target.as_ref()).await;
             }
         }
     }
-    login_device(app, host).await
+    login_device(app, host, target).await
 }
 
 fn should_auto_copy(host: &str, remote_status_known: bool, local_logged_in: bool) -> bool {
@@ -504,7 +524,7 @@ async fn login_switch(app: &(impl crate::gh_auth::GhDevice + crate::hosts::Hosts
     Ok(st.to_json(host, Some("switch"), None, None))
 }
 
-async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAccess), host: &str) -> Result<Value, LcError> {
+async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAccess), host: &str, target: Option<&LoginTarget>) -> Result<Value, LcError> {
     if host == LOCAL_HOST {
         return Err(LcError::Bad("copy 只適用遠端主機（本機請用裝置碼）".into()));
     }
@@ -517,7 +537,7 @@ async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
         })));
     }
     let token = local_token(app).await?;
-    let apply = apply_token(app, host, &token).await;
+    let apply = apply_token(app, host, &token, target).await;
     drop(token);
     apply?;
     if let Some(acct) = local.account().map(str::to_string) {
@@ -537,7 +557,7 @@ async fn login_copy(app: &(impl crate::gh_auth::GhDevice + crate::hosts::HostsAc
     Ok(st.to_json(host, Some("copy"), None, None))
 }
 
-async fn login_device(app: &Arc<App>, host: &str) -> Result<Value, LcError> {
+async fn login_device(app: &Arc<App>, host: &str, target: Option<LoginTarget>) -> Result<Value, LcError> {
     let st = read_status(app, host).await?;
     if !st.installed {
         return Err(LcError::Upstream("gh 未安裝（brew install gh）".into()));
@@ -564,7 +584,7 @@ async fn login_device(app: &Arc<App>, host: &str) -> Result<Value, LcError> {
     let device_code = started.device_code;
     let interval = Duration::from_secs(started.interval.max(5));
     let handle = tokio::spawn(async move {
-        poll_device(poll_app, poll_host, device_code, expires_at, interval).await;
+        poll_device(poll_app, poll_host, device_code, expires_at, interval, target).await;
     });
     if let Some(s) = app.gh_device.lock().await.get_mut(host) {
         s.poll = Some(handle);
@@ -753,6 +773,7 @@ async fn poll_device(
     device_code: String,
     expires_at: Instant,
     interval: Duration,
+    target: Option<LoginTarget>,
 ) {
     poll_device_with_exchange(
         app,
@@ -760,6 +781,7 @@ async fn poll_device(
         device_code,
         expires_at,
         interval,
+        target,
         exchange_token_owned,
     )
     .await;
@@ -771,6 +793,7 @@ async fn poll_device_with_exchange<F>(
     device_code: String,
     expires_at: Instant,
     mut interval: Duration,
+    target: Option<LoginTarget>,
     mut exchange: F,
 ) where
     F: FnMut(String) -> ExchangeFuture + Send,
@@ -828,7 +851,7 @@ async fn poll_device_with_exchange<F>(
                 return;
             }
             Ok(TokenPoll::Token(token)) => {
-                let apply = apply_token(&app, &host, &token).await;
+                let apply = apply_token(&app, &host, &token, target.as_ref()).await;
                 drop(token);
                 match apply {
                     Ok(()) => {
@@ -1068,6 +1091,7 @@ mod tests {
             device_code,
             expires_at,
             Duration::from_secs(1),
+            None,
             exchange,
         )
         .await;
@@ -1121,6 +1145,7 @@ mod tests {
             device_code,
             expires_at,
             Duration::from_secs(1),
+            None,
             exchange,
         )
         .await;
