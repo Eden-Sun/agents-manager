@@ -62,6 +62,7 @@ type Runtime struct {
 	Now        func() time.Time
 	Hosts      func(ctx context.Context) []string
 	Background func(name string, fn func(context.Context))
+	NewTimer   func(time.Duration) ports.Timer
 	Refreshers []Refresher
 	Probe      ForceProbe
 	Redeem     *Redeem
@@ -72,6 +73,9 @@ var current atomic.Pointer[Runtime]
 func Configure(rt Runtime) error {
 	if rt.Known == nil || rt.Snapshot == nil || rt.Snooze == nil || rt.Now == nil || rt.Hosts == nil || rt.Background == nil {
 		return errors.New("quotaapi: the quota store, host table or reset snooze is not wired")
+	}
+	if len(rt.Refreshers) > 0 && rt.NewTimer == nil {
+		return errors.New("quotaapi: refresh timer is not wired")
 	}
 	if r := rt.Redeem; r != nil && (r.Get == nil || r.Base == nil || r.Home == nil || r.Consume == nil || r.RefreshCodex == nil || r.Held == nil || r.BotHost == nil || r.Prompt == nil) {
 		return errors.New("quotaapi: reset credit redemption is only partly wired")
@@ -144,12 +148,12 @@ func (rt *Runtime) refresh(hosts []string) (finished bool) {
 			}
 		})
 	})
-	timer := time.NewTimer(refreshWait)
+	timer := rt.NewTimer(refreshWait)
 	defer timer.Stop()
 	select {
 	case <-done:
 		return true
-	case <-timer.C:
+	case <-timer.C():
 		return false
 	}
 }
