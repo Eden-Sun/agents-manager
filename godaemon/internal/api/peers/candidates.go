@@ -1,0 +1,236 @@
+package peers
+
+import (
+	"context"
+	"database/sql"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
+	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
+)
+
+type candidate struct {
+	bot             db.Bot
+	eligible        bool
+	reasons         []string
+	score           int64
+	rankTier        uint32
+	specialistMatch bool
+	direct          *bool
+	forkHint        bool
+}
+
+func (c *candidate) deny(reason string) {
+	c.eligible = false
+	c.reasons = append(c.reasons, reason)
+}
+
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 32
+		}
+	}
+	return string(b)
+}
+
+func modelCostRank(model *string) uint32 {
+	if model == nil {
+		return 99
+	}
+	m := asciiLower(*model)
+	switch {
+	case strings.Contains(m, "haiku"):
+		return 1
+	case strings.Contains(m, "sonnet"):
+		return 2
+	case strings.Contains(m, "terra") || strings.Contains(m, "opus"):
+		return 3
+	}
+	return 99
+}
+
+func (d *Deps) candidates(ctx context.Context, v view, forTrack string) (any, *apierr.Error) {
+	var coordinator any
+	if v.isSpecialist {
+		coordinator = v.caller.ID
+	}
+	holder, err := queryOne[string](ctx, d.Store, sqlActiveTrackHolder, forTrack, v.project.ID, coordinator, coordinator, coordinator)
+	if err != nil {
+		return nil, apierr.Upstream(err)
+	}
+	lastTurns, err := read(d.Store, func(q db.CoreConn) (map[string]cacheclock.LastTurn, error) { return cacheclock.LastTurnsByBot(ctx, q) })
+	if err != nil {
+		lastTurns = nil
+	}
+	now := d.Clock.Now().UTC()
+	var found []*candidate
+	for _, bot := range v.bots {
+		isSpecialist := roleIs(bot, "specialist")
+		if bot.ProjectID != v.project.ID || (!isSpecialist && !roleIs(bot, "executor")) {
+			continue
+		}
+		if isSpecialist && (bot.Track == nil || *bot.Track != forTrack) {
+			continue
+		}
+		if v.caller != nil && v.caller.ID == bot.ID && roleIs(*v.caller, "specialist") {
+			continue
+		}
+		c, err := d.candidate(ctx, v, bot, forTrack, holder, lastTurns, now)
+		if err != nil {
+			return nil, apierr.Upstream(err)
+		}
+		found = append(found, c)
+	}
+	sort.SliceStable(found, func(i, j int) bool {
+		a, b := found[i], found[j]
+		switch {
+		case a.eligible != b.eligible:
+			return a.eligible
+		case a.specialistMatch != b.specialistMatch:
+			return a.specialistMatch
+		case a.score != b.score:
+			return a.score > b.score
+		case a.rankTier != b.rankTier:
+			return a.rankTier < b.rankTier
+		}
+		return a.bot.ID < b.bot.ID
+	})
+	var fork any
+	for _, c := range found {
+		if !c.forkHint {
+			continue
+		}
+		if sid, err := queryOne[string](ctx, d.Store, sqlLatestNativeSessionID, c.bot.ID); err == nil && sid != nil {
+			fork = map[string]any{"source_bot_id": c.bot.ID, "name": c.bot.Name, "kind": c.bot.Kind}
+			break
+		}
+	}
+	list := make([]any, len(found))
+	for i, c := range found {
+		list[i] = c.json()
+	}
+	out := map[string]any{"project_id": v.project.ID, "candidates": list, "fork_suggestion": fork}
+	if v.acting {
+		out["acting_deputy"] = true
+	}
+	return out, nil
+}
+
+func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, forTrack string, holder *string, lastTurns map[string]cacheclock.LastTurn, now time.Time) (*candidate, error) {
+	run, err := d.activeRun(ctx, bot.ID)
+	if err != nil {
+		return nil, err
+	}
+	status := "unknown"
+	if run != nil {
+		status = run.AgentStatus
+	}
+	if live, ok := d.liveStatus(ctx, v.project.Host, run); ok {
+		status = live
+	}
+	c := &candidate{bot: bot, eligible: true, reasons: []string{}, rankTier: modelCostRank(bot.Model), specialistMatch: roleIs(bot, "specialist")}
+	if kinds.IsAPI(bot.Kind) {
+		c.deny(apiNotDispatchable)
+	}
+	if bot.ManagerUse == 0 {
+		c.deny("使用者已停用")
+	}
+	host, err := read(d.Store, func(q db.CoreConn) (string, error) { return db.BotHost(ctx, q, bot.ID) })
+	if err != nil {
+		host = v.project.Host
+	}
+	if host != v.project.Host {
+		c.deny("跨主機")
+	}
+	if run == nil || run.State != "running" {
+		c.deny("未執行")
+	}
+	if status == "blocked" {
+		c.deny("已阻塞")
+	}
+
+	base := quota.QuotaBaseForHost(d.Identities, v.project.Host, bot.Kind, rq.IdentityForRun(bot, run))
+	if q, ok := d.Quotas.Get(quota.QuotaKey(v.project.Host, base)); !ok || q.FiveHour == nil {
+		c.reasons = append(c.reasons, "額度未知")
+	} else if q.FiveHour.UsedPct >= 85.0 {
+		c.deny("額度用盡")
+	}
+
+	if holder != nil && *holder != bot.ID {
+		name, err := queryOne[string](ctx, d.Store, sqlBotName, *holder)
+		if err != nil || name == nil {
+			name = holder
+		}
+		c.deny("track 已由 " + *name + " 進行中")
+	}
+
+	if v.isSpecialist {
+		if !c.specialistMatch {
+			_, ok := v.direct[bot.ID]
+			c.direct = &ok
+		}
+		if c.direct == nil || !*c.direct {
+			c.deny("需經管理者")
+		}
+	}
+
+	if c.specialistMatch {
+		c.reasons = append(c.reasons, "專家（同 track）")
+	}
+
+	last, err := queryOne[sql.NullString](ctx, d.Store, sqlLastRequestTrack, bot.ID)
+	sameTrack := err == nil && last != nil && last.Valid && last.String == forTrack
+	if sameTrack {
+		c.score += 1000
+		c.reasons = append(c.reasons, "同 track")
+	}
+	if status == "idle" || status == "done" {
+		c.score += 100
+		c.reasons = append(c.reasons, "閒著")
+	}
+	if cacheWarm(bot, lastTurns, now) {
+		c.score += 10
+		c.reasons = append(c.reasons, "cache 熱")
+	}
+	busy := status != "idle" && status != "done" && status != "unknown"
+	c.forkHint = bot.Kind == "codex" && sameTrack && busy
+	return c, nil
+}
+
+func cacheWarm(bot db.Bot, lastTurns map[string]cacheclock.LastTurn, now time.Time) bool {
+	switch bot.Kind {
+	case "codex":
+		return true
+	case "claude":
+		last, ok := lastTurns[bot.ID]
+		if !ok || last.CompletedAt == nil {
+			return false
+		}
+		completed, ok := quota.ParseUTC(*last.CompletedAt)
+		return ok && withinAnHour(now, completed)
+	}
+	return false
+}
+
+func (c *candidate) json() map[string]any {
+	out := map[string]any{
+		"id": c.bot.ID, "name": c.bot.Name, "role": c.bot.Role, "model": c.bot.Model,
+		"eligible": c.eligible, "score": c.score, "reasons": c.reasons,
+	}
+	if roleIs(c.bot, "executor") {
+		out["tier"] = expertcluster.TierOf(c.bot.Kind, c.bot.Model)
+	}
+	if c.direct != nil {
+		out["dispatch"] = dispatchLabel(*c.direct)
+	}
+	return out
+}

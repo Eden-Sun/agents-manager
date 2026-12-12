@@ -6,12 +6,8 @@ import (
 	"os"
 
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
@@ -32,7 +28,11 @@ func wireAPI(c *core) error {
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  projecthooks.Hooks{Store: c.store},
-		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: apiHookSink{events: c.statusLineSubmitter},
+		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c},
+		Prompt: apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
+		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
+		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
+		Hooks:  apiHookSink{events: c.statusLineSubmitter},
 		Agents: apiAgents{c: c}, Recheck: u,
 	}
 	return apicore.Configure(c.api.runtime)
@@ -91,48 +91,6 @@ func (s apiHookSink) OfferStatusline(body hookrecv.HookBody) {
 
 type apiUnwired struct{}
 
-func (apiUnwired) StopBot(context.Context, ports.BotID) (bool, error) {
-	return false, apiPortMissing("Stopper")
-}
-func (apiUnwired) InterruptTurn(context.Context, ports.BotID, *ports.TurnID) error {
-	return apiPortMissing("Stopper")
-}
-func (apiUnwired) AbortTurns(context.Context, ports.BotID, *stop.AbortTarget) (stop.AbortResult, error) {
-	return stop.AbortResult{}, apiPortMissing("Stopper")
-}
-func (apiUnwired) SendQueuedNow(context.Context, ports.BotID, *ports.RunID) error {
-	return apiPortMissing("QueuedSender")
-}
-func (apiUnwired) WithdrawTurn(context.Context, ports.TurnID) (start.WithdrawnPrompt, error) {
-	return start.WithdrawnPrompt{}, apiPortMissing("Withdrawer")
-}
-func (apiUnwired) WithdrawTurnBySender(context.Context, ports.TurnID, string) error {
-	return apiPortMissing("Withdrawer")
-}
-func (apiUnwired) AbandonTurn(context.Context, ports.TurnID) error {
-	return apiPortMissing("Abandoner")
-}
-func (apiUnwired) PromptFromAPI(context.Context, string, string, string, []string, prompt.RelaySrc, bool, *string) (ports.PromptOut, error) {
-	return ports.PromptOut{}, apiPortMissing("Prompter")
-}
-func (apiUnwired) PromptFromAPIQueueIfBusy(context.Context, string, string, string, []string, prompt.RelaySrc, bool, *string) (ports.PromptOut, error) {
-	return ports.PromptOut{}, apiPortMissing("Prompter")
-}
-func (apiUnwired) PromptStartingOrQueue(context.Context, string, string, string, []string, prompt.RelaySrc, bool) (ports.PromptOut, error) {
-	return ports.PromptOut{}, apiPortMissing("StartingPrompter")
-}
-func (apiUnwired) SubmitComposerDraft(context.Context, string, string, string) (ports.PromptOut, error) {
-	return ports.PromptOut{}, apiPortMissing("DraftSubmitter")
-}
-func (apiUnwired) SendKeys(context.Context, string, []string, *string) error {
-	return apiPortMissing("Typist")
-}
-func (apiUnwired) SendTextRecorded(context.Context, string, string, bool, *string, bool) (*db.Message, error) {
-	return nil, apiPortMissing("Typist")
-}
-func (apiUnwired) ComposerDraft(context.Context, string) (map[string]any, error) {
-	return nil, apiPortMissing("DraftReader")
-}
 func (apiUnwired) Recheck(context.Context, string) (apicore.RecheckResult, error) {
 	return apicore.RecheckResult{}, apiPortMissing("Rechecker")
 }

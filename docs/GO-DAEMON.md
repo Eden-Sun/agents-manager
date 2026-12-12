@@ -18,6 +18,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
+| `peers` | `GET /api/projects/{id}/peers` | 否 | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -126,6 +127,14 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 - `*Detector` 直接符合 `projecthooks.GitHub` 與 `stateview.Sources` 的 `GitHub`。
 - `github.HostScan{Detector, Registry, Spawn, Shutdown}`：`Spawn` 給 `appstate.Background`；`SpawnDetectGithubHost(host)` 給 reconcile，`DetectAll(ctx)` 開機掃本機。整個行程共用一個 `Registry`。主機移除時呼叫 `Detector.ForgetHost`。
 - 偵測快取在 Go 行程內，Rust 的 `/api/state` 看不到；`github` 群組要跟由 Go 服務的 `/api/state` 一起開，否則 `refresh` 的結果不會出現在網頁的專案清單。
+
+### peers
+
+`internal/api/peers` 對照 Rust `expert_peers::list`：不帶 `for` 回同事與群集，帶 `for` 回派工候選與 `fork_suggestion`。使用者與同專案的 bot 可讀；child 憑證在 `internal/deps` 就轉 Rust。每顆有 run 的 bot 問一次 herdr `agent.get`，上限 2 秒，問不到、pane 不符或 fence 已換代時，同事列表記 `unknown`，候選用 `runs.agent_status`。
+
+轉 Rust 的情形：沒有 `Configure` 或依賴不齊；專案 id 不是 UTF-8；`for` 重複、不是 UTF-8，或 `url.ParseQuery` 不收這個 query。
+
+還沒接進 core，群組開了也全部轉 Rust。接線呼叫 `peers.Configure(peers.Deps{Store, Clusters, Deputy, Agents, Hosts, Quotas, Identities, Clock})`，依賴不齊回 `false`：`Clusters` 給 `*expertcluster.Deps`、`Deputy` 給 `*relay.Deps`、`Agents` 給 `HerdrPort`、`Hosts` 給 `*hostauth.Manager`、`Quotas` 給 `*quota.Store`。
 
 ## 入口
 
@@ -2263,7 +2272,10 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 ### api/core 接線（W7，#2527，`wire_api.go`）
 
 - `wireAPI` 組 `api/core.Runtime` 並呼叫 `Configure`：`Store`＝共用 shadow store，`Inbox`＝`hookinbox.Inbox`，`Locks`＝`c.rt.BotLock`，`Emit` 發到 `c.bus`；`Views`＝`stateview.Views`、`Relocator`＝`projectrelocate.Relocator`（`LocalHome` 用使用者家目錄，`FleetOperators`／`Remote` 未接走保守路徑）、`Projects`＝`projecthooks.Hooks`（Relay／GitHub／Reconcile 未接）。
-- `Configure` 必填但尚未有實作的介面由 `apiUnwired` 頂著，一律回 `LcError{LcUnavailable}`，body 與 api/core 的 `notWired()` 同形（`error=unavailable`、`reason=not_wired`、`what`、`retryable=false`），HTTP 為 503＋`Retry-After`，不回成功、不回 502：Abandoner、DraftSubmitter、QueuedSender、StartingPrompter、Stopper、Withdrawer、Prompter、Typist、DraftReader。
+- `Configure` 必填但尚未有實作的介面由 `apiUnwired` 頂著，一律回 `LcError{LcUnavailable}`，body 與 api/core 的 `notWired()` 同形（`error=unavailable`、`reason=not_wired`、`what`、`retryable=false`），HTTP 為 503＋`Retry-After`，不回成功、不回 502：目前只剩 Rechecker。
+- 寫入與按鍵類 port（`wire_api_lifecycle.go`）：只持有 `*core` 的薄轉接，接到 `c.lcRun.stop`／`start`、`c.lcSend.send`、`c.lcTurn.keepWarm`。呼叫當下先依 bot kind 查 `c.lcSend.send.Missing()`、`c.lcRun.peers`、`c.lcRun.auth`、`c.events.project`，這條路徑用得到的缺一項就回 503 not_wired（`what` 為缺項，例 `lcRun.peers.Messages`），在寫 DB 或送鍵之前擋下；依賴補齊後自動開通，不必改這個檔。
+  - 沒有外部依賴、現在就可用：SendQueuedNow、SendKeys、不記訊息的 send_text、login、claude／grok 的 compact、終端讀取、草稿讀取（agy 要 `AgyDialog`）、附件（`ShadowAttachments`，影子根）。
+  - Suggest 留 nil：core 沒有 `promptsuggestion.Store` 的單一實例。
 - `GET /api/state`（`wire_api_state.go`）：`apiStateSources` 同時是 `stateview.Sources` 與 `BaselineSource`，只持有 `*core`，每個方法在呼叫當下才讀欄位，`wireAPI` 之後接上的也生效。第一步 `Config` 先查 `missing()`，只要有一項沒接，整條回 503 not_wired，`what` 為 `stateview.Sources: <缺項, …>`，不拿 nil／false／空清單充數。bot 視圖同樣由整份 state 裁出（含 `update_chains`、`codex_reset`、`github`、`limit_hit`），所以也一起擋。
   - core 還沒有實例的來源由 `c.api.state`（`apiStateInputs`）接收：負責的接線在自己的 `wire*` 指派一個欄位，缺項自動消失；早於 `wireAPI` 指派的值會保留。`ShimRefreshRecords`、`LowPriorityScreensRecords` 是寫入端旗標：讀取端已接（`IncidentState`、`lowpriority`），但沒有人寫入時表永遠是空的，不能當成「沒有」。
   - 各項的負責單寫在 `missing()` 的 `owner`。Go 完全沒有實作的：`policy_rev` 指紋、shim_refresh、cli_update、update_chain、codex_reset、herdr_upgrade、deploy_wait。
@@ -2271,7 +2283,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
   - 與 Rust 的差異：`limit_hit` 逐顆呼叫 `TryLimitHitForBot`（Rust 批次版與單筆版結果相同，批次只省查詢，也多了補寫失敗 5 秒內不重試）；影子的 herdr shim 讀 `c.shadowRoot` 底下的 bot 目錄，那裡沒有檔案，有 run 的本機 bot 會判成陳舊（`role_pending`），影子比對要排除。
 - `Configure` 不要求的 ConfigWriter（`Config`）、Hosts 不給替身、留 nil：handler 既有的 nil 守門直接回 503 not_wired（`what=projects` 等）。給替身會讓錯誤走 `cfgErr`→`up()` 變成 502，`RemoteCanonicalDir` 的 `known=false` 還會被誤報成 404 host。
 - `Agents`（`apiAgents`）在呼叫當下讀 `c.rt.ConfigReader`（W6 尚未接上），沒有就回 not_wired，帶 `reply_quote` 的 prompt 也因此回 503 not_wired，不會用預設時區寫出引用標籤；`Recheck` 由 `apiUnwired` 回 not_wired（runners/recheck 的依賴未齊，#2543）。`/relay/*`（#2544）歸 core 群組，`api.runtime.Relay` 在 relay.Deps 組好前留 nil（`allowedNil`），`RouteProblem` 讓它們一律轉 Rust。
-- #2502 段九、十的 relay 檢視 port（Policy、Cluster、Sessions、Reconcile、Followups）`wireAPI` 一律不給：`FollowupView`、`SessionForHost` 沒有錯誤回傳，替身只能回假資料，所以由 api/core 在缺任一時把兩條 GET 整條轉 Rust。段十一的 KeepWarm、Compact、Suggest、Terminal 也留 nil，由 handler 回 503 not_wired。
+- #2502 段九、十的 relay 檢視 port（Policy、Cluster、Sessions、Reconcile、Followups）`wireAPI` 一律不給：`FollowupView`、`SessionForHost` 沒有錯誤回傳，替身只能回假資料，所以由 api/core 在缺任一時把兩條 GET 整條轉 Rust。段十一的 Suggest 也留 nil，由 handler 回 503 not_wired。
 - HookSink（`apiHookSink`）：`OfferStatusline` 在收到 hook 當下才查 `c.events.runtime`（`wireAPI` 早於 `wireEvents`，events runtime 要等 pendingEventInputs 清空才建），有就交給 `SubmitStatusLine`，沒有就 `slog.Warn` 記下丟掉的那筆，不靜默。`WakeInbox` 不動作：hook 已寫進 durable 收件匣，events worker 每 5 秒（`hookPollEvery`）輪詢，少了喚醒只是延遲，不會漏。
 
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
