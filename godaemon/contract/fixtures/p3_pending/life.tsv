@@ -2,43 +2,18 @@ method	path	ticket	note
 GET	/api/bots/{id}	P3-4n-a #2501	
 POST	/api/bots/{id}	P3-4n-a #2501	
 PUT	/api/bots/{id}	P3-4n-a #2501	
-GET	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-POST	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-PATCH	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-DELETE	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
-GET	/api/bots/{id}/fork	P3-4n-a #2501	
-POST	/api/bots/{id}/fork	P3-4n-a #2501	
-PUT	/api/bots/{id}/fork	P3-4n-a #2501	
-PATCH	/api/bots/{id}/fork	P3-4n-a #2501	
-DELETE	/api/bots/{id}/fork	P3-4n-a #2501	
 GET	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-POST	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-PUT	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-PATCH	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-DELETE	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 GET	/api/bots/{id}/restart	P3-4n-a #2501	
 PUT	/api/bots/{id}/restart	P3-4n-a #2501	
 PATCH	/api/bots/{id}/restart	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
-GET	/api/bots/{id}/restore	P3-4n-a #2501	
-POST	/api/bots/{id}/restore	P3-4n-a #2501	
-PUT	/api/bots/{id}/restore	P3-4n-a #2501	
-PATCH	/api/bots/{id}/restore	P3-4n-a #2501	
-DELETE	/api/bots/{id}/restore	P3-4n-a #2501	
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/bots/{id}/role	P3-4n-a #2501	
-POST	/api/bots/{id}/role	P3-4n-a #2501	
-PUT	/api/bots/{id}/role	P3-4n-a #2501	
-PATCH	/api/bots/{id}/role	P3-4n-a #2501	
-DELETE	/api/bots/{id}/role	P3-4n-a #2501	
 GET	/api/bots/{id}/start	P3-4n-a #2501	
 PUT	/api/bots/{id}/start	P3-4n-a #2501	
 PATCH	/api/bots/{id}/start	P3-4n-a #2501	
