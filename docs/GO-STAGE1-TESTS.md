@@ -50,7 +50,7 @@
 
 | 編號 | 要測什麼 | Go 位置 | 對照 Rust | 風險 | 建議 |
 |---|---|---|---|---|---|
-| W7-1 | 逐欄檢查 `c.api.runtime`：每個介面欄位都不是 nil，或在允許清單內（`Config`、`Patching`、`Creation`、`Cleanup`、`Hosts` 等現況沒接的）。用 reflect 走訪含內嵌 struct，日後新增欄位沒接要紅 | `C/wire_api.go`、`C/wire_dom_bots.go`、`I/api/core` 的 `Runtime` | `D/api.rs` | 高 | ember |
+| W7-1 | 逐欄檢查 `c.api.runtime`：每個介面欄位都不是 nil；config-writer 合入後允許清單應為空。用 reflect 走訪含內嵌 struct，日後新增欄位沒接要紅 | `C/wire_api.go`、`C/wire_dom_bots.go`、`I/api/core` 的 `Runtime` | `D/api.rs` | 高 | ember |
 | W7-2 | 寫入路由缺依賴：stop、withdraw、abandon、prompt、draft、送鍵、compact、login、low-priority 各抽掉一個依賴，回 503 `not_wired`，且 `turns`／`messages` 列數不變、`ReplayHerdr` 沒有收到任何送鍵 | `C/wire_api.go`、`C/wire_api_botstart.go`、`I/api/core/runs_stop.go` | `D/api.rs` | 高 | ember |
 | W7-3 | start／restart：`apiBotStartGate` 逐項抽掉依賴都要擋，擋下時沒有新的 `runs` 列、沒有開 pane；全部接齊時放行 | `C/wire_api_lifecycle.go` | `L/lifecycle/start.rs` | 高 | ember |
 | W7-4 | 單一實例：`c.lcTurn` 的 keep-warm、`c.lcPoll.judge`、`c.bgCounts`、`c.run.quotaStore`、`c.pending.codexAsync`，與 api runtime、observe、supervisor 拿到的是同一個指標。每一項各一條 | `C/wire_api.go`、`C/wire_lifecycle_turn.go`、`C/wire_supervisor_judge.go` | — | 高 | ember |
@@ -380,7 +380,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| 刪 bot、刪專案還不會執行 | `apicore.Runtime` 還沒接 `Config`，刪除路由在寫入之前回 503。由 `go/2527-config-writer` 接上，合入時要另外核對這條接線；B-5 等它合入再派 | `C/wire_api.go` |
+| 改專案路徑途中斷線只做一半 | 設定檔寫成新路徑後斷線，`bots.cwd`、附件、pane 別名仍是舊的，重送回 200 卻沒補；`go/s1-q7-project-detach` 修正中，上正式環境前必須合入（#2527） | `I/api/core/projects.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
