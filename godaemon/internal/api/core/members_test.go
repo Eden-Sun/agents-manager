@@ -672,12 +672,12 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 func TestMemberSQLIsTheRustTextVerbatim(t *testing.T) {
 	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	for sql, file := range map[string]string{
-		latestNativeSessionSQL: "crates/am-base/src/db.rs",
-		detachChildSQL:         "daemon/src/expert_member.rs",
-		adoptSessionSQL:        "daemon/src/expert_member.rs",
-		adoptRoleMessage:       "daemon/src/expert_member.rs",
+		latestNativeSessionSQL: "../../../../crates/am-base/src/db.rs",
+		detachChildSQL:         "../../../../daemon/src/expert_member.rs",
+		adoptSessionSQL:        "../../../../daemon/src/expert_member.rs",
+		adoptRoleMessage:       "../../../../daemon/src/expert_member.rs",
 	} {
-		raw, err := os.ReadFile(filepath.Join("../../../..", file))
+		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"net/http"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 )
 
 type principalKey struct{}
@@ -15,7 +17,26 @@ func Middleware(rv Resolver) func(http.Handler) http.Handler {
 				writeRejection(w, rej)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+			ctx := context.WithValue(r.Context(), principalKey{}, p)
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+				var bot, service *string
+				switch p.Kind {
+				case Bot:
+					if p.BotID != "" {
+						bot = &p.BotID
+					}
+				case Child:
+					if p.ChildID != "" {
+						bot = &p.ChildID
+					}
+				case Service:
+					if p.ServiceID != "" {
+						service = &p.ServiceID
+					}
+				}
+				ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(r, bot, service))
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }
