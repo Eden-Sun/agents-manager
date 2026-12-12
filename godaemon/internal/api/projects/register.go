@@ -41,5 +41,5 @@ func init() {
 	register("/api/projects/{id}/panes", deps.UserOnly, panesForProject)
 	register("/api/projects/{id}/lineage", deps.UserAndBot, lineageRead(lineageList))
 	register("/api/projects/{id}/lineage/stats", deps.UserAndBot, lineageRead(lineageStats))
-	register("/api/projects/{id}/schedules", deps.UserAndProxiedBot, schedulesForProject)
+	register("/api/projects/{id}/schedules", deps.UserAndBot, schedulesForProject)
 }

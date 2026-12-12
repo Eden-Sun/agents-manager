@@ -275,7 +275,7 @@ func TestBotOnScopedRoutesIsProxiedToRust(t *testing.T) {
 	}
 }
 
-func TestUnauthenticatedUserOnlyIsRejectedAndProxiedRoutesGoToRust(t *testing.T) {
+func TestUnauthenticatedReadsAreRejectedWithoutReachingRust(t *testing.T) {
 	f := setup(t)
 	if code, _ := f.get(t, "/api/projects/p1/deleted-bots", nil); code != http.StatusUnauthorized {
 		t.Fatalf("deleted-bots anonymous: status = %d", code)
@@ -283,12 +283,13 @@ func TestUnauthenticatedUserOnlyIsRejectedAndProxiedRoutesGoToRust(t *testing.T)
 	if len(*f.upstream) != 0 {
 		t.Fatalf("user-only route reached Rust: %#v", *f.upstream)
 	}
-	if code, _ := f.get(t, "/api/projects/p1/lineage", nil); code != http.StatusUnauthorized {
-		t.Fatalf("lineage anonymous: status = %d", code)
+	for _, path := range []string{"/api/projects/p1/lineage", "/api/projects/p1/schedules"} {
+		if code, _ := f.get(t, path, nil); code != http.StatusUnauthorized {
+			t.Fatalf("%s anonymous: status = %d", path, code)
+		}
 	}
-	f.get(t, "/api/projects/p1/schedules", nil)
-	if len(*f.upstream) != 1 {
-		t.Fatalf("anonymous proxied routes must go to Rust, got %#v", *f.upstream)
+	if len(*f.upstream) != 0 {
+		t.Fatalf("anonymous reads reached Rust: %#v", *f.upstream)
 	}
 }
 

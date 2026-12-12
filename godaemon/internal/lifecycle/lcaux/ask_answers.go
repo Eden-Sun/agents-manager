@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 const (
@@ -309,39 +309,15 @@ func AskCarried(payload map[string]any) []AskRecord {
 	return out
 }
 
-func trimUTF8Tail(b []byte, max int) string {
-	if len(b) > max {
-		b = b[len(b)-max:]
-		for len(b) > 0 && !utf8.RuneStart(b[0]) {
-			b = b[1:]
-		}
-	}
-	return string(b)
-}
-
 func AskFromLocalTranscript(ctx context.Context, fs ports.LocalFS, path string) []AskRecord {
 	if fs == nil || path == "" {
 		return nil
 	}
-	fh, err := fs.OpenFollow(ctx, path)
-	if err != nil {
+	log, ok := transcriptread.ReadTail(ctx, fs, path, askTailBytes)
+	if !ok {
 		return nil
 	}
-	defer func() { _ = fh.Close() }()
-	st, err := fh.Stat(ctx)
-	if err != nil || st.Len <= 0 {
-		return nil
-	}
-	var offset int64
-	if st.Len > askTailBytes {
-		offset = st.Len - askTailBytes
-	}
-	readLen := int(st.Len - offset)
-	raw, err := fh.ReadAt(ctx, offset, readLen)
-	if err != nil || len(raw) == 0 {
-		return nil
-	}
-	recs := AsksFromTranscript(trimUTF8Tail(raw, askTailBytes))
+	recs := AsksFromTranscript(log)
 	if len(recs) > askMaxRecords {
 		recs = recs[len(recs)-askMaxRecords:]
 	}
