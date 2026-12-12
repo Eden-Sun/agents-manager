@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
@@ -172,11 +173,8 @@ func serve(ctx context.Context, args []string) error {
 		handler = buildHandler(web, up, ownWeb(*webSource), access.RustState(*upstream, deps.Current().UIToken.Current))
 	}
 
-	srv := &http.Server{
-		Addr:              net.JoinHostPort("127.0.0.1", strconv.Itoa(*port)),
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := httpsrv.New(handler)
+	srv.Addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 	ln, err := net.Listen("tcp", srv.Addr)
 	if err != nil {
 		if wired != nil {
