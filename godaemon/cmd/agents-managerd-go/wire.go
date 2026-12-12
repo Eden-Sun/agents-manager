@@ -171,6 +171,7 @@ var domains = []domain{
 	{"livesweep", wireLivesweep},
 	{"ai_text", wireAIText},
 	{"relay_sweep", wireRelaySweep},
+	{"lifecycle_relaywatch", wireLifecycleRelayWatch},
 }
 
 var allowedNil = map[string]string{

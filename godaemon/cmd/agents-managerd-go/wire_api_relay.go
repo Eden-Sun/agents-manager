@@ -45,7 +45,7 @@ type apiRelayWiring struct {
 
 func wireAPIRelay(c *core) {
 	sessions := apiRelaySessions{c.hosts.sessions}
-	watch := live.NewRelay(c.store, apiRelayHooks{c: c, sessions: sessions})
+	watch := live.NewRelay(c.store, apiRelayHooks{c: c, sessions: sessions}, c.rt.BgTasks)
 	cluster := &apiRelayCluster{c: c}
 	late := apiRelayQuota{c}
 	hosts := apiRelayHosts{runwire.SpawnHosts{Auth: c.hosts.authority, Sessions: c.rt.HostRuntime, Herdr: c.rt.HerdrPort}}
