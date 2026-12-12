@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
@@ -40,7 +41,7 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 			record = &rec
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"message_id": id, "record": record})
+	writeTranslateRecordJSON(w, map[string]any{"message_id": id, "record": record})
 }
 
 func listTranslateRecords(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +100,17 @@ func listTranslateRecords(w http.ResponseWriter, r *http.Request) {
 			kept[i].Attempts[j].Text = nil
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"records": kept, "next_before": nextBefore})
+	writeTranslateRecordJSON(w, map[string]any{"records": kept, "next_before": nextBefore})
+}
+
+func writeTranslateRecordJSON(w http.ResponseWriter, v any) {
+	raw, err := serdejson.MarshalSorted(v)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
 }
 
 func filterKeeps(filter *string, rec msgtranslate.Record) bool {

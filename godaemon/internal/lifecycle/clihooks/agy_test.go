@@ -168,6 +168,13 @@ func (f boundFS) WriteFileAtomic(ctx context.Context, p string, data []byte, mod
 	return f.FS.WriteFileAtomic(ctx, p, data, mode)
 }
 
+func (f boundFS) WriteFileAtomicChecked(ctx context.Context, p string, data []byte, mode fs.FileMode, beforeRename func() error) error {
+	if err := f.guard(p); err != nil {
+		return err
+	}
+	return f.FS.WriteFileAtomicChecked(ctx, p, data, mode, beforeRename)
+}
+
 var _ ports.LocalFS = boundFS{}
 
 func TestInstallLocalWritesOnlyThroughTheLocalFSPort(t *testing.T) {

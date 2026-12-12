@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -28,6 +30,19 @@ import (
 )
 
 const promoteKind = "claude"
+
+type hostPromoter = promote.Service
+
+func wirePromoteRecovery(c *core, w *reconcileWorld, boot string) error {
+	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
+		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
+	})
+	if err != nil {
+		return err
+	}
+	c.run.reconcile.promote = promote
+	return nil
+}
 
 func wireHostPromote(c *core, rt *cclass.Runtime) {
 	c.hostSvc.promoter = &promote.Service{

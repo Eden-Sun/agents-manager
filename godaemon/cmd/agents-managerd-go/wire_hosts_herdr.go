@@ -34,7 +34,7 @@ func wireHostHerdr(c *core) error {
 			instance, _ := c.shareInstance()
 			return herdrupgrade.RealOps{Auth: auth, Exec: c.rt.HostExec, DataDir: c.rt.RuntimeMeta.DataDir(), Instance: instance}.For(ctx, host)
 		},
-		RefreshVersion: c.refreshHerdrVersion, Emit: emit, Tasks: c.rt.BgTasks, Clock: c.rt.Clock, DataDir: c.rt.RuntimeMeta.DataDir(),
+		RefreshVersion: c.refreshHerdrVersion, Emit: emit, Tasks: c.rt.BgTasks, Clock: c.rt.Clock, DataDir: c.rt.RuntimeMeta.DataDir(), Files: c.rt.LocalFS,
 	})
 	if err != nil {
 		return err

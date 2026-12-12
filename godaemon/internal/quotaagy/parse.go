@@ -179,23 +179,19 @@ func parseGroupUsage(v any, now string) []Row {
 			if window == windowNone {
 				continue
 			}
-			left, ok := asF64(get(bucket, "remaining_fraction"))
-			if !ok || math.IsInf(left, 0) || math.IsNaN(left) || left < 0 || left > 1 {
+			raw := get(bucket, "remaining_fraction")
+			left, ok := asF64(raw)
+			if raw != nil && (!ok || math.IsInf(left, 0) || math.IsNaN(left) || left < 0 || left > 1) {
+				continue
+			}
+			if len(out) == 0 {
+				out = []Row{QuotaRow("agy", now)}
+			}
+			if raw == nil {
 				continue
 			}
 			w := &quota.Window{UsedPct: clamp((1-left)*100, 0, 100), ResetsAt: resetTime(get(bucket, "reset_time"))}
-			idx := -1
-			for i := range out {
-				if out[i].Key == "agy" {
-					idx = i
-					break
-				}
-			}
-			if idx < 0 {
-				out = append(out, QuotaRow("agy", now))
-				idx = len(out) - 1
-			}
-			q := &out[idx].Quota
+			q := &out[0].Quota
 			switch {
 			case slot == "argon":
 				q.ArgonWeekly = w
@@ -235,8 +231,24 @@ func clamp(v, lo, hi float64) float64 {
 
 type textRowOut struct {
 	group, label string
-	left         float64
+	left         *float64
 	resetsAt     *string
+}
+
+func unknownRemaining(words []string) (int, int) {
+	for i := 0; i+2 < len(words); i++ {
+		if strings.EqualFold(words[i], "quota") && strings.EqualFold(words[i+1], "info") && strings.EqualFold(words[i+2], "unavailable") {
+			return i, 3
+		}
+	}
+	for i := 0; i+1 < len(words); i++ {
+		if strings.EqualFold(words[i+1], "remaining") {
+			if _, err := strconv.ParseUint(strings.ReplaceAll(words[i], ",", ""), 10, 64); err == nil {
+				return i, 2
+			}
+		}
+	}
+	return -1, 0
 }
 
 func textRow(line string) (textRowOut, bool) {
@@ -256,19 +268,22 @@ func textRow(line string) (textRowOut, bool) {
 		return textRowOut{}, false
 	}
 	words := strings.Fields(strings.Join(cols[1:], " "))
-	at := -1
+	at, width := -1, 1
+	var left *float64
 	for i, w := range words {
-		if _, ok := parseRemaining(w); ok {
-			at = i
+		if pct, ok := parseRemaining(w); ok {
+			at, left = i, &pct
 			break
 		}
 	}
 	if at < 0 {
-		return textRowOut{}, false
+		at, width = unknownRemaining(words)
+		if at < 0 {
+			return textRowOut{}, false
+		}
 	}
-	left, _ := parseRemaining(words[at])
 	var resetsAt *string
-	for j := at + 1; j < len(words); j++ {
+	for j := at + width; j < len(words); j++ {
 		if r := parseReset(words[j]); r != nil {
 			resetsAt = r
 			break
@@ -312,16 +327,20 @@ func parseRows(text, now string) []Row {
 		if window == windowNone {
 			continue
 		}
-		w := &quota.Window{UsedPct: clamp(100-r.left, 0, 100), ResetsAt: r.resetsAt}
+		any = true
+		if r.left == nil {
+			continue
+		}
+		w := &quota.Window{UsedPct: clamp(100-*r.left, 0, 100), ResetsAt: r.resetsAt}
 		switch {
 		case claudeGPT && window == windowFiveHour && q.ClaudeGPTFiveHour == nil:
-			q.ClaudeGPTFiveHour, any = w, true
+			q.ClaudeGPTFiveHour = w
 		case claudeGPT && window == windowSevenDay && q.ClaudeGPTWeekly == nil:
-			q.ClaudeGPTWeekly, any = w, true
+			q.ClaudeGPTWeekly = w
 		case !claudeGPT && window == windowFiveHour && q.FiveHour == nil:
-			q.FiveHour, any = w, true
+			q.FiveHour = w
 		case !claudeGPT && window == windowSevenDay && q.SevenDay == nil:
-			q.SevenDay, any = w, true
+			q.SevenDay = w
 		}
 	}
 	if !any {

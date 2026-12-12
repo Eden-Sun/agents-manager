@@ -84,7 +84,7 @@ func TestAScheduledReportFinishesAndLandsAfterTheCallersContextIsCanceled(t *tes
 		default:
 		}
 		<-release
-		return []byte(`{"model":"jev-1.13.0","answers":{"claims_verified":{"noul":0.9},"asks_parent_action":{"noul":0.1}}}`), nil
+		return []byte(`{"model":"jev-1.14.0","answers":{"claims_verified":{"noul":0.9},"asks_parent_action":{"noul":0.1}}}`), nil
 	}}
 	ctx, cancel := context.WithCancel(context.Background())
 	spawn := &backgroundSpawner{}

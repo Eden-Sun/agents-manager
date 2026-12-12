@@ -77,16 +77,17 @@ type Sessions interface {
 }
 
 type LiveEnvs struct {
-	Herdr      LocalHerdr
-	Sessions   Sessions
-	Probe      LocalProbe
-	Exec       ShellExec
-	Hosts      ShellHosts
-	Management ports.SessionID
+	Herdr        LocalHerdr
+	Sessions     Sessions
+	Probe        LocalProbe
+	Exec         ShellExec
+	Hosts        ShellHosts
+	Management   ports.SessionID
+	SnapshotOnly bool
 }
 
 func (l LiveEnvs) local(fence ports.HostFence, session ports.SessionID) Env {
-	return LocalEnv{Herdr: l.Herdr, Fence: fence, Session: session, Probe: l.Probe, Shell: LocalShell{Exec: l.Exec, Hosts: l.Hosts}, OwnPID: int32(os.Getpid())}
+	return LocalEnv{Herdr: l.Herdr, Fence: fence, Session: session, Probe: l.Probe, Shell: LocalShell{Exec: l.Exec, Hosts: l.Hosts}, OwnPID: int32(os.Getpid()), snapshotOnly: l.SnapshotOnly}
 }
 
 func (l LiveEnvs) connected(ctx context.Context, session *ports.SessionID) (ports.HostFence, bool) {

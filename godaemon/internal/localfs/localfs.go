@@ -125,6 +125,14 @@ func (*FS) Remove(ctx context.Context, path string) error {
 }
 
 func (*FS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	return writeFileAtomic(ctx, path, data, mode, nil)
+}
+
+func (*FS) WriteFileAtomicChecked(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
+	return writeFileAtomic(ctx, path, data, mode, beforeRename)
+}
+
+func writeFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
@@ -156,6 +164,11 @@ func (*FS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode f
 	}
 	if err := f.Close(); err != nil {
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(); err != nil {
+			return err
+		}
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return err
