@@ -44,6 +44,9 @@ func liveProjectsCore(t *testing.T, seedConfig string) *core {
 	c.outbound.listen = func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
 		return nil, errors.New("test listener")
 	}
+	c.outbound.interfaces = func() ([]netip.Addr, error) {
+		return nil, nil
+	}
 	log := portstest.NewCallLog()
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(log)}
