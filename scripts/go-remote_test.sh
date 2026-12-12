@@ -208,7 +208,7 @@ ln -s "$BASH" "$tmp/probe-bin/bash"
 for t in dirname env; do
     ln -s "$(command -v "$t")" "$tmp/probe-bin/$t"
 done
-gr env PATH="$tmp/fake:$tmp/probe-bin${AM_CANARY_DIR:+:$AM_CANARY_DIR}" bash scripts/go-remote.sh --probe
+gr env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$tmp/probe-bin" bash scripts/go-remote.sh --probe
 [ "$rc" = 0 ] || bad "--probe 沒有 timeout 時仍可透過 SSH 探測，rc=${rc}：$(cat "$tmp/err")"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
