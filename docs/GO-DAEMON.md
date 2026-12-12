@@ -2593,6 +2593,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `projection.Port{Service, Mode}` 實作 `ports.ConfigProjection`（`UpdateAndProject(ctx, fn func(cfg map[string]any) error)`）：map 是 `config.Tree` 的結果，鍵名就是 TOML 鍵（`projects[i].bots[j].name`…），改完由 `config.FromTree` 轉回再走同一條 `Service.UpdateAndProject`，刪除閘與撤銷都相同。
 - `internal/api/core`（#2501）的 `ConfigWriter{CreateProject, PatchProject, RestoreProjectPath}` 是用例層介面，參數是 core 自己的型別（`NewProjectCfg`、`ProjectPatch`、`Relocation`），錯誤也是 core 自己的 `*ProjectionRefused`／`*ConfigInvalid`／`*NotInConfig`／`*DeleteRefused`。本套件不匯入 core（方向相反），接線時要一層薄轉接：三個方法各自呼叫 `Service.UpdateAndProject(ctx, func(*config.Config) error)` 改 `Projects`，再把 `*projection.ProjectionRefused`（同名欄位 `Detail`／`Bots`／`Projects`）、`*configcheck.Invalid`、`*projection.NotInConfig`、`*projection.DeleteRefused` 轉成 core 的型別；`config.ErrConfigChangedOnDisk` 兩邊是同一個值，不用轉。core 的 `cfgErr`／`projectionErr` 與本套件的 `CfgErr`／`Err` 產生相同的回應本文，擇一使用即可。
 
+## 專家專案的成員（`internal/api/core/members.go`，#2564 P6）
+
+- 路由（`core` 群組，收使用者與 bot；帶 child spawn 憑證的請求由 `deps` 轉 Rust）：`POST /api/projects/{id}/members` 增聘成員、`POST /api/bots/{id}/member` 把 child 原地轉成成員。檢查順序與錯誤本文照 `daemon/src/api.rs` 的 `hire_member`／`validate_fork_source` 與 `daemon/src/expert_member.rs`。
+- 增聘走 `createBot` → 以使用者身分 `patchBot` 角色與專長 → 有 `fork_from` 才寫設定檔。後兩步失敗時不收回已建立的 bot（同 Rust）。
+- 轉成員先寫設定檔，再在一個寫交易裡改 `bots`（有帶 `session_id` 才改最近一段 run）；交易失敗就把設定檔那筆收回。設定檔寫成之後，請求中斷不會取消改 DB 與收回。成功才送 `bot_changed`。
+- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 沒給 `Config`、`Creation`、`Patching`，群組開了兩條都回 503。
+- `ConfigWriter` 的 `AddBotEntry`／`RemoveBotEntry`／`SetBotForkFrom` 由 `projection.Service` 的同名方法實作（`internal/projection/members.go`），轉接層只需把錯誤轉成 core 的型別。
+
 ## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
 
 對照 `crates/am-share/src/share/{compose,svg_check,remote_io}.rs` 與 am-base `outbox.rs` 的 `share_file_read_with_limit`。測試對照：`reports/go-p3-2511-test-mapping.tsv`；三個 Rust 檔已在 `scripts/ci-rules.tsv` 列為 `daemon,go`。
