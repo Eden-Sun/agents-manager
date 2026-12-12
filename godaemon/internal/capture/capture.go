@@ -8,25 +8,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
 
-func isElapsedToken(s string) bool {
-	num, ok := strings.CutSuffix(s, "s")
-	if !ok {
-		num, ok = strings.CutSuffix(s, "m")
-	}
-	if !ok {
-		num, ok = strings.CutSuffix(s, "h")
-	}
-	if !ok || num == "" {
-		return false
-	}
-	for _, c := range num {
-		if !('0' <= c && c <= '9' || c == '.') {
-			return false
-		}
-	}
-	return true
-}
-
 func isAlphanumeric(r rune) bool {
 	return unicode.IsLetter(r) || unicode.Is(unicode.Other_Alphabetic, r) || unicode.IsNumber(r)
 }
@@ -49,7 +30,7 @@ func IsActivityShape(s string) bool {
 		return true
 	}
 	for _, t := range strings.FieldsFunc(inner, func(r rune) bool { return unicode.IsSpace(r) || r == '·' }) {
-		if isElapsedToken(strings.TrimSpace(t)) {
+		if composer.IsElapsedToken(strings.TrimSpace(t)) {
 			return true
 		}
 	}
