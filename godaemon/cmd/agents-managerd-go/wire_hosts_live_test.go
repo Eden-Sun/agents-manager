@@ -32,6 +32,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -754,6 +755,25 @@ func TestLiveBuildSlotsSharesSSHProbedSnapshotterAndShadowStaysSealed(t *testing
 		}
 		if _, err := os.Stat(marker); err == nil {
 			t.Fatal("shadow mode must never invoke ssh")
+		}
+	})
+}
+
+func TestLiveRegistersConsoleBalanceLoopsAndShadowSkipsThem(t *testing.T) {
+	t.Run("live", func(t *testing.T) {
+		c := liveHostCore(t, "", nil)
+		if !hasLoop(c, consolebalance.ClaudeLoopName) || !hasLoop(c, consolebalance.OpenAILoopName) {
+			t.Fatalf("live mode must register both console balance loops")
+		}
+	})
+
+	t.Run("shadow", func(t *testing.T) {
+		c := shadowCore(t, nil)
+		if hasLoop(c, consolebalance.ClaudeLoopName) || hasLoop(c, consolebalance.OpenAILoopName) {
+			t.Fatalf("shadow mode must not register console balance loops")
+		}
+		if c.ai.console == nil {
+			t.Fatal("console service must still be wired for API reads")
 		}
 	})
 }

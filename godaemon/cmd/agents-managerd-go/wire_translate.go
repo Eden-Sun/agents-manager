@@ -223,10 +223,12 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 	c.ai.console = &consolebalance.Service{
 		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: fence, HTTP: c.ai.http, Clock: c.rt.Clock,
 	}
-	c.loops = append(c.loops,
-		loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
-		loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
-	)
+	if c.rt.Mode == ports.ModeLive {
+		c.loops = append(c.loops,
+			loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
+			loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
+		)
+	}
 	err := aiapi.Configure(aiapi.Runtime{
 		Config: cfg.store, Fresh: cfg.fresh, Keys: keys, Files: c.rt.LocalFS, Now: c.rt.Clock.Now, DataDir: dataDir, Ledger: api.Ledger,
 		Official: &balance.Official{HTTP: c.ai.http, Clock: c.rt.Clock},
