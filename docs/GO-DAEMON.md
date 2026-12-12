@@ -923,9 +923,24 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 
 已知捷徑：
 
-- `repo_projects` 的名單由呼叫端傳入 `projectIDs`，Go 尚無 `[release_triage]` 設定段；名單內每個 ID 仍要存在且未刪除。
-- `hint_after_publish` 的帳本讀取（Rust `ledger::get`）由呼叫端做，`ScheduleOpened` 直接收 `triageledger.Row`：`triageledger.List` 需要 `*sql.DB`，而 judge 只拿得到 `db.CoreStore`；Go 端目前也還沒有 publish 路徑會呼叫它。
-- `source_url_for` 的 URL 常數在 `triageledger` 另寫一份，與 `cmd/releasetriagecheck/sources.go` 同值；兩邊合併留待 release-triage 整體移植。
+- `repo_projects` 的名單由呼叫端傳入 `projectIDs`（`releasetriage` 讀 `[release_triage] project_ids`）；名單內每個 ID 仍要存在且未刪除。
+- `hint_after_publish` 的帳本讀取由呼叫端做：`internal/releasetriage` 在 publish 之後以 `triageledger.Get` 重讀，再交給注入的 `IssueHint`；judge 服務還沒進 core，目前是 nil，judge 開著時記 warn 並略過。
+- `source_url_for` 的 URL 常數在 `triageledger` 另寫一份，與 `cmd/releasetriagecheck/sources.go` 同值。
+
+### release-triage 寫入端（#2564、#2544）
+
+| Rust | Go |
+| --- | --- |
+| `release_triage/ledger.rs` 的寫入與 publish intent | `internal/triageledger/{write,intents}.go` |
+| `verdict.rs`、`render_comment` | `internal/triageledger/{verdict,issue}.go` |
+| `issue.rs` 的 publish／去重／對帳／preflight／health_probe、`accept_submission` | `internal/releasetriage/{gh,publish,preflight,accept}.go` |
+| `release_triage_auto.rs` | `internal/releasetriage/{auto,notice}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
+| `POST /api/release-triage/{verdicts,dispatched,auto,publish}` | `internal/api/releasetriage`，群組 `release-triage`，預設關 |
+
+- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。shadow 下 `publish = true` 時，`verdicts` 會先落帳（停在 `judged`）再回 503。
+- 外部副作用前先寫 publish intent；重試先查遠端標記再決定要不要開票，順序與 Rust 相同。
+- 尚未接線：`TriageModel`（Claude API 用途 `release_triage`，nil 時 `enabled` 回 false、走 `fallback`；接的人要自己把 `BudgetFor` 的 token 數以模型上限封頂）、`IssueHint`（judge 服務）、`HostProbes.ReleaseTriageHealthProbe`（`Service.HealthProbe` 的簽名相同，可直接接）。
+- body 解不開時整個請求轉 Rust，由它回原本的拒絕內容。
 
 已知差異：
 

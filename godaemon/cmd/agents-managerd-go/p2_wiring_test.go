@@ -106,6 +106,12 @@ var p2Groups = map[string][]string{
 		"DELETE /api/bots/{id}/preview",
 		"POST /api/bots/{id}/preview/ticket",
 	},
+	"release-triage": {
+		"POST /api/release-triage/auto",
+		"POST /api/release-triage/dispatched",
+		"POST /api/release-triage/publish",
+		"POST /api/release-triage/verdicts",
+	},
 	"schedules": {
 		"POST /api/projects/{id}/schedules",
 		"POST /api/projects/{id}/schedules/rebind",
