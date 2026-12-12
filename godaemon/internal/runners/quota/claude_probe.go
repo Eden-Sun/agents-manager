@@ -82,13 +82,14 @@ type ClaudeDeps struct {
 	Rules           ClaudeRuleStore
 	QuotaCfg        func(ctx context.Context) config.QuotaCfg
 	Now             func() time.Time
+	Sleep           func(ctx context.Context, d time.Duration) error
 }
 
 func (d ClaudeDeps) superseded(ctx context.Context, fence ports.HostFence, format, host string) error {
 	if d.IsCurrent(ctx, fence) {
 		return nil
 	}
-	return fmt.Errorf(format, host)
+	return fmt.Errorf("%s: %w", fmt.Sprintf(format, host), qm.ErrStaleFence)
 }
 
 func (d ClaudeDeps) RefreshAccount(ctx context.Context, host, home, baseKey string, account *string, env map[string]string, withUsage bool, fence ports.HostFence) (*ClaudeProbeOutcome, error) {
@@ -124,7 +125,7 @@ func (d ClaudeDeps) RefreshAccount(ctx context.Context, host, home, baseKey stri
 		return nil, fmt.Errorf("claude probe on %s did not finish within %s; screen:\n%s", host, qm.ClaudeProbeTimeout, strings.TrimSpace(*timedOut))
 	}
 	if !d.IsCurrent(ctx, fence) {
-		return nil, fmt.Errorf("host `%s` was reconnected/reconfigured during the claude probe; stale result discarded", host)
+		return nil, fmt.Errorf("host `%s` was reconnected/reconfigured during the claude probe; stale result discarded: %w", host, qm.ErrStaleFence)
 	}
 	loggedIn, email, plan := tools.ReadLoginAnswer("claude", auth)
 	set, expires := LoginExpiryDecision(loggedIn, auth)
@@ -210,6 +211,8 @@ func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error
 			return false, err
 		}
 		switch {
+		case IsSuperseded(perr):
+			return false, perr
 		case perr != nil:
 			d.State.Park(full, t.Evidence.CLISaysLoggedOut)
 			slog.Warn("claude quota probe failed; parking this account", "host", host, "key", t.Key, "error", perr, "retry_in_s", int(FailureBackoff(t.Evidence).Seconds()))
@@ -337,8 +340,10 @@ func (d ClaudeDeps) SweepStale(ctx context.Context, hosts []string) {
 func (d ClaudeDeps) PollOnce(ctx context.Context, hosts []string) {
 	SyncNoFiveHour(d.Rules, d.QuotaCfg(ctx))
 	qm.ForEachHost(hosts, func(host string) {
-		ok, err := d.RefreshClaude(ctx, host)
+		ok, err := retrySuperseded(ctx, sleepOrDefault(d.Sleep), func() (bool, error) { return d.RefreshClaude(ctx, host) })
 		switch {
+		case IsSuperseded(err):
+			slog.Info("claude quota refresh superseded by a host reconnect; retrying on the next poll", "host", host, "error", err)
 		case err != nil:
 			slog.Warn("claude quota refresh failed", "host", host, "error", err)
 		case !ok:

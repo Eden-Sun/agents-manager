@@ -38,6 +38,7 @@ type MuseDeps struct {
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
 	}
 	Backoff *Backoff
+	Sleep   func(ctx context.Context, d time.Duration) error
 }
 
 func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *string) (*qm.Quota, error) {
@@ -92,7 +93,7 @@ func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
 		}
 	}
 	if !d.IsCurrent(ctx, fence) {
-		return false, fmt.Errorf("host `%s` changed before its muse quota probe", host)
+		return false, fmt.Errorf("host `%s` changed before its muse quota probe: %w", host, qm.ErrStaleFence)
 	}
 	ht, _ := d.Tools.Snapshot(host)
 	if t, ok := ht.Tools[muse.Kind]; !ok || t.Path == nil {
@@ -139,9 +140,11 @@ func (d MuseDeps) RefreshMuseIfDue(ctx context.Context, host string) (*bool, err
 	if d.Backoff.CoolingDown(host) {
 		return nil, nil
 	}
-	ok, err := d.RefreshMuse(ctx, host)
+	ok, err := retrySuperseded(ctx, sleepOrDefault(d.Sleep), func() (bool, error) { return d.RefreshMuse(ctx, host) })
 	if err != nil {
-		d.Backoff.Park(host, MuseRetryAfterFailure)
+		if !IsSuperseded(err) {
+			d.Backoff.Park(host, MuseRetryAfterFailure)
+		}
 		return nil, err
 	}
 	return &ok, nil
@@ -151,6 +154,8 @@ func (d MuseDeps) PollOnce(ctx context.Context, hosts []string) {
 	qm.ForEachHost(hosts, func(host string) {
 		got, err := d.RefreshMuseIfDue(ctx, host)
 		switch {
+		case IsSuperseded(err):
+			slog.Info("muse quota refresh superseded by a host reconnect; retrying on the next poll", "host", host, "error", err)
 		case err != nil:
 			slog.Warn("muse quota refresh failed; parking this host", "host", host, "error", err, "retry_in_s", int(MuseRetryAfterFailure.Seconds()))
 		case got == nil:

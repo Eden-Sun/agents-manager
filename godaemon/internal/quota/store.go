@@ -3,7 +3,6 @@ package quota
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -150,7 +149,7 @@ func (s *Store) Set(host, base string, q Quota) {
 
 func (s *Store) SetFenced(host, base string, q Quota, fence *Fence) error {
 	if !s.setInner(host, base, q, fence) {
-		return fmt.Errorf("host `%s` was reconnected/reconfigured during the quota probe; stale reading discarded", host)
+		return StaleFenceError{Host: host}
 	}
 	return nil
 }
