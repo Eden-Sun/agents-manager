@@ -94,6 +94,8 @@ export function useVoiceInput({
         return t('無法確認錄音長度，請重錄一次')
       case 'transcription_rate_limited':
         return t('OpenAI 暫時限流，稍後再試')
+      case 'transcription_no_credits':
+        return t('OpenAI 沒有餘額，請儲值後再試')
       case 'transcription_upstream_error':
         return t('OpenAI 轉錄失敗')
       case 'transcription_timeout':

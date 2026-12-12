@@ -195,3 +195,24 @@ func TestTheOpenAIFailureLogsTheCodeAndNoSecret(t *testing.T) {
 		t.Fatal("日誌要有錯誤代碼、不得有金鑰或原始內容", logs)
 	}
 }
+
+func TestOpenAINoCreditsFallsBackToClaudeOnce(t *testing.T) {
+	credit := liveReply{status: http.StatusTooManyRequests, body: `{"error":{"message":"You have no credits remaining.","type":"insufficient_quota","param":null,"code":"credit_balance_exhausted"}}`}
+	w := &liveWire{claude: []liveReply{claudeText(src504, "claude-haiku-5-5"), claudeText(good, "claude-sonnet-5-5")}, openAI: credit}
+	r := liveRig(t, w, 0)
+	out, err := r.Translate(bg, "m_live_credit_fb", src504)
+	if err != nil || out["translation"] != good || out["model"] != "claude-sonnet-5-5" ||
+		!reflect.DeepEqual(w.hostsSeen(), []string{liveClaudeHost, liveOpenAIHost, liveClaudeHost}) {
+		t.Fatal("OpenAI 餘額用完要退回 Claude 一次並回傳譯文", out, err, w.hostsSeen())
+	}
+}
+
+func TestClaudeNoCreditsWithClaudeRetryModelNeverResends(t *testing.T) {
+	credit := liveReply{status: http.StatusBadRequest, body: `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`}
+	w := &liveWire{claude: []liveReply{claudeText(src504, "claude-haiku-5-5"), credit, claudeText(good, "claude-sonnet-5-5")}}
+	r := liveRig(t, w, 0)
+	r.use.RetryModel = "claude-opus-5-5"
+	if _, err := r.Translate(bg, "m_live_credit_same", src504); err == nil || len(w.hostsSeen()) != 2 {
+		t.Fatal("同 provider 餘額不足不得再送第二次", err, w.hostsSeen())
+	}
+}
