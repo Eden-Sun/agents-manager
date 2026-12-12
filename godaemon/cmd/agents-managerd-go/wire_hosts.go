@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -55,21 +53,12 @@ type hostsWiring struct {
 	paneProbes       *paneidentity.Probes
 }
 
-type replayConfigReader struct{ config.StoreReader }
-
-func (replayConfigReader) PortMode() ports.Mode { return ports.ModeReplay }
-
-func (d *denyPort) Dump(context.Context, ports.HostID) (string, error) {
-	return "", d.refuse("pane probe dump")
+type modeConfigReader struct {
+	config.StoreReader
+	mode ports.Mode
 }
 
-func (d *denyPort) ShellTree(context.Context, ports.HostID, int32) (string, error) {
-	return "", d.refuse("pane probe shell tree")
-}
-
-func (d *denyPort) ListenPorts(context.Context, ports.HostID, []int32) ([]uint16, bool, error) {
-	return nil, false, d.refuse("pane probe listen ports")
-}
+func (p modeConfigReader) PortMode() ports.Mode { return p.mode }
 
 func shadowConfigPath(c *core) (string, error) {
 	path := filepath.Join(c.shadowRoot, "config.toml")
@@ -116,7 +105,7 @@ func wireHosts(c *core) error {
 	if err != nil {
 		return err
 	}
-	conns, err := wireHostConns(c, auth, cache, detector)
+	conns, err := wireHostConns(c, auth, cache, detector, cfg.Server.HerdrSession)
 	if err != nil {
 		return err
 	}
@@ -126,17 +115,12 @@ func wireHosts(c *core) error {
 		LocalSession: cfg.Server.HerdrSession, DefaultConnected: new(atomic.Bool),
 	}
 	external := extaccess.New(extaccess.Deps{
-		Config: store,
-		Port:   c.opts.port,
-		Listen: func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
-			return nil, c.deny.refuse("對外 listener")
-		},
-		Interfaces:  func() ([]netip.Addr, error) { return nil, c.deny.refuse("列網路介面") },
-		PreviewPort: func() uint16 { return c.previewCfg(c.lifetime()).Port() },
-		PreviewLoopback: func(context.Context, uint16) bool {
-			_ = c.deny.refuse(previewLoopbackRefusal)
-			return false
-		},
+		Config:                store,
+		Port:                  c.opts.port,
+		Listen:                c.outbound.listen,
+		Interfaces:            c.outbound.interfaces,
+		PreviewPort:           func() uint16 { return c.previewCfg(c.lifetime()).Port() },
+		PreviewLoopback:       c.outbound.previewLoopback,
 		Handler:               func(port uint16) http.Handler { return c.hosts.previewHandler(port) },
 		RestrictLocalPreviews: func(ctx context.Context) { c.hosts.restrictPreviews(ctx) },
 		Shutdown:              c.lifetime(),
@@ -153,7 +137,7 @@ func wireHosts(c *core) error {
 		cfg, err := store.Get()
 		return cfg.Identities, err
 	}}
-	c.rt.ConfigProjection = projection.Port{Service: project, Mode: ports.ModeReplay}
+	c.rt.ConfigProjection = projection.Port{Service: project, Mode: c.rt.Mode}
 	c.hosts.changes = c.hostChangeViews(hostwire.HostChanges{
 		Auth: auth, Conns: link, Tools: c.hosts.tools, Herdr: conns.mgr.VersionSummary,
 		Emit:         func(ctx context.Context, kind string, payload any) error { return c.bus.Emit(ctx, kind, payload) },
@@ -161,7 +145,7 @@ func wireHosts(c *core) error {
 	})
 	c.hosts.recheck = hostwire.IdentityRecheck{
 		Deps: tools.Deps{
-			Exec: c.deny, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
+			Exec: c.rt.HostExec, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
 			Config: identities,
 		},
 		HostChanged: hostEvents{c}.HostChanged,
@@ -172,14 +156,14 @@ func wireHosts(c *core) error {
 	conns.peers.Identities = identities
 	conns.peers.Events = func() hostloops.HostEvents { return hostEvents{c} }
 
-	c.rt.ConfigReader = replayConfigReader{config.StoreReader{Store: store}}
-	c.rt.HostRuntime = hostwire.Runtime{Mode: ports.ModeReplay, Sessions: sessions}
-	c.rt.DaemonConnection = hostwire.Connection{Mode: ports.ModeReplay, Sessions: sessions}
-	c.rt.KindProbe = hostwire.KindProbe{Mode: ports.ModeReplay, Auth: auth, Exec: c.deny}
-	panes := hostwire.PaneReader{Mode: ports.ModeReplay, Sessions: sessions, Herdr: c.rt.HerdrPort}
+	c.rt.ConfigReader = modeConfigReader{config.StoreReader{Store: store}, c.rt.Mode}
+	c.rt.HostRuntime = hostwire.Runtime{Mode: c.rt.Mode, Sessions: sessions}
+	c.rt.DaemonConnection = hostwire.Connection{Mode: c.rt.Mode, Sessions: sessions}
+	c.rt.KindProbe = hostwire.KindProbe{Mode: c.rt.Mode, Auth: auth, Exec: c.rt.HostExec}
+	c.wireHostPorts()
+	panes := hostwire.PaneReader{Mode: c.rt.Mode, Sessions: sessions, Herdr: c.rt.HerdrPort}
 	c.rt.RunPaneReader = panes
 	c.rt.StyledPaneReader = panes
-	c.rt.PaneProbe = c.deny
 
 	c.hosts.cclass = &cclass.Runtime{
 		Store:      c.store,

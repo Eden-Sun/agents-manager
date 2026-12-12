@@ -12,7 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrport"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostbaseline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
@@ -86,7 +85,7 @@ func wireHostServices(c *core) error {
 	}
 	c.hosts.conns.peers.AfterTighten = func(_ context.Context, host string) { c.lcRun.guards.Spawn(c.lifetime(), host) }
 	w := &c.hostSvc
-	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.deny, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
+	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.outbound.http, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
 	if err != nil {
 		return err
 	}
@@ -127,30 +126,16 @@ func serveShellStream(w http.ResponseWriter, r *http.Request) {
 	h.ServeShellStream(w, r)
 }
 
-type shadowHerdrRoutes struct{ c *core }
-
-var _ herdrport.Routes = shadowHerdrRoutes{}
-
-func (r shadowHerdrRoutes) HostClient(host ports.HostID) (*herdr.Client, bool) {
-	_, known := r.c.hosts.sessions.SessionForHost(host)
-	return nil, known
-}
-
-func (r shadowHerdrRoutes) SessionClient(ports.HostID, ports.SessionID) (*herdr.Client, bool) {
-	_ = r.c.deny.refuse("herdr client")
-	return nil, false
-}
-
 func wireHostShells(c *core) error {
 	w := &c.hostSvc
-	routes := shadowHerdrRoutes{c}
+	routes := c.outbound.herdrRoutes
 	w.clients = &herdrport.Hosts{Fences: c.hosts.auth, Sessions: hostwire.HerdrSessions{Sessions: c.hosts.sessions}, Routes: routes}
 	shared := c.run.reconcile
 	effects := &hostshell.Effects{Drafts: shared.side}
 	var err error
 	w.shells, err = hostshell.New(hostshell.Deps{
 		Store: c.store, Hosts: hostshell.HostAccess{Clients: w.clients, Homes: c.hosts.auth}, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe,
-		Hints:   spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: apiRelaySessions{c.hosts.sessions}},
+		Hints:   spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: apiRelaySessions{c.hosts.sessions, c.rt.Mode}},
 		Tracked: shared.panes, Side: effects, Live: shared.live, Now: c.rt.Clock.Now,
 	})
 	if err != nil {
@@ -230,7 +215,7 @@ func (l bulkLifecycle) MarkRunExited(ctx context.Context, runID, reason string) 
 }
 
 func (l bulkLifecycle) EmitBotStatus(ctx context.Context, botID string) {
-	botStatusEmitter{l.c}.EmitBotStatus(ctx, botID)
+	botStatusEmitter(l).EmitBotStatus(ctx, botID)
 }
 
 type currentHosts struct{ c *core }

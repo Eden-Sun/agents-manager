@@ -22,7 +22,6 @@ type route struct {
 	pattern          string
 	list             string
 	forwardsStranger bool
-	forwardsBadText  bool
 	build            func(r route, p *pool) []request
 }
 
@@ -48,8 +47,8 @@ var plan = []route{
 		build: perProject(func(s projectSample) bool { return s.panes > 0 })},
 	{batch: "1A", pattern: "/api/projects/{id}/deleted-bots", list: "bots",
 		build: perProject(func(s projectSample) bool { return len(s.deletedBots) > 0 })},
-	{batch: "1A", pattern: "/api/projects/{id}/lineage", list: "sessions", forwardsBadText: true, build: lineage},
-	{batch: "1A", pattern: "/api/projects/{id}/lineage/stats", list: "lines", forwardsBadText: true, build: perProject(hasLines)},
+	{batch: "1A", pattern: "/api/projects/{id}/lineage", list: "sessions", build: lineage},
+	{batch: "1A", pattern: "/api/projects/{id}/lineage/stats", list: "lines", build: perProject(hasLines)},
 	{batch: "1B", pattern: "/api/supervisor/approvals", list: "approvals", forwardsStranger: true, build: approvals},
 	{batch: "1B", pattern: "/api/supervisor/leases", list: "leases", forwardsStranger: true, build: fixed()},
 	{batch: "1B", pattern: "/api/supervisor/incidents", list: "incidents", forwardsStranger: true, build: incidents},
@@ -120,7 +119,7 @@ func (b *builder) strangers(id string) {
 func (b *builder) badIDs(id string) {
 	b.edge(unknownID, "unknown id", "")
 	for _, raw := range []string{"no%2Fsuch", "%FF", "%20"} {
-		b.out = append(b.out, request{label: "id " + raw, path: b.path(raw), forwarded: b.route.forwardsBadText && raw == "%FF"})
+		b.out = append(b.out, request{label: "id " + raw, path: b.path(raw)})
 	}
 	if id != "" {
 		b.out = append(b.out, request{label: "percent-encoded id", path: b.path(fmt.Sprintf("%%%02X", id[0]) + url.PathEscape(id[1:]))})
