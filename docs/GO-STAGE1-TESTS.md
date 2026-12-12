@@ -353,6 +353,7 @@
 | 共用 | 主機換代後舊 fence 在執行前就拒絕，包含清理剛開的 pane：不送 `pane.close`，記 WARN（含 pane 編號）並留給人看 | 沿用手上的連線跑完，剛開的 pane 也用舊連線去關 | 固定，測試見 L-25 |
 | 共用 | 已開始的寫入、搬 pane、登入、安裝、用券不因請求斷線中止 | 斷線丟掉 future | 固定 |
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
+| life | 遠端 agy 啟動時先預檢 hooks.json 與 settings.json 的合併結果。預檢失敗就不寫 dispatcher 或這兩份設定，bot 照常啟動 | 先寫 dispatcher，再依序合併兩份設定。安裝失敗時 bot 也照常啟動 | 固定，測試見 L-30 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
@@ -384,6 +385,12 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
+| codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
+| `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
+| 子 agent 路徑表把 `GET /api/session` 標成放行 | 實際回 403 `user_only`，與 Rust 一致；只是表標錯 | `I/deps/child.go` |
+| 子 agent 寫入未登錄的 `/api` 路徑 | Go 不自己拒絕，轉給 Rust 回 403；切掉 Rust 後要確認仍是拒絕 | `I/auth/child.go` |
+| 花費查詢失敗時按零計算 | 花費上限檢查會放行；是原有行為，不是本次改動 | `I/apibot` 的 `apicap.go` |
 | 遠端安裝 codex hook 時同時撤回 Stop 信任 | 讀完信任後、寫 `hooks.json` 前撤回，observation hooks 仍可能裝上；它們有自己的信任，再撤回一次即可（Stop 未信任時自動安裝不會裝回） | `I/lifecycle/clihooks/codex_remote.go` |
 | 不覆寫改名退路的「還原也失敗」沒有直接測試 | 行為與 Rust 相同（還原失敗保留備份）；要測得在產品碼加注入點，複審認為不值得 | `I/transcriptstage/stage_unix.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
@@ -410,8 +417,9 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
+| 開機代號固定 | daemon 當掉重開後，做到一半的刪除、重啟、promote 不會被接手；上一輪的額度暫停認不出來 | `go/s1-q16-boot-id` |
+| JSON 整數變浮點 | 寫進 `supervisor_inbox.payload_json` 的大整數走樣 | `go/s1-q17-json-int` |
+| 空清單回 `null` | Rust 回 `[]`，呼叫端可能壞掉 | `go/s1-q18-empty-list` |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| 回滾腳本收回專案（#2574） | Go 端已修合入；Rust 端與回滾腳本還在分支，切換主機後要回滾時專案可能停在「已移交」 | Rust `fix/2574-project-null` |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
 | 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |
