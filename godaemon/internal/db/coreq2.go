@@ -2,9 +2,7 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
-	"reflect"
 	"strings"
 )
 
@@ -16,14 +14,14 @@ type Project struct {
 	WorkspaceID        *string `db:"workspace_id"`
 	DeletedAt          *string `db:"deleted_at"`
 	CreatedAt          string  `db:"created_at"`
-	Position           int64   `db:"position"`
+	Position           int64   `db:"position,loose"`
 	HandedOffTo        *string `db:"handed_off_to"`
 	Mode               string  `db:"mode"`
 	ExecutorPoolJSON   string  `db:"executor_pool_json"`
 	RolePolicyJSON     string  `db:"role_policy_json"`
 	DeputyBotID        *string `db:"deputy_bot_id"`
 	DeputyAfterSec     *int64  `db:"deputy_after_sec"`
-	ExecutorGrantsJSON string  `db:"executor_grants_json"`
+	ExecutorGrantsJSON string  `db:"executor_grants_json,loose"`
 	SpecialistDispatch int64   `db:"specialist_dispatch"`
 }
 
@@ -77,17 +75,6 @@ func columnsOf[T Record](alias string) string {
 		}
 	}
 	return strings.Join(parts, ", ")
-}
-
-func scanRecord[T Record](rows *sql.Rows) (T, error) {
-	var v T
-	rv := reflect.ValueOf(&v).Elem()
-	fields := fieldsOf[T]()
-	ptrs := make([]any, len(fields))
-	for i, f := range fields {
-		ptrs[i] = rv.Field(f.index).Addr().Interface()
-	}
-	return v, rows.Scan(ptrs...)
 }
 
 func queryRecords[T Record](ctx context.Context, q CoreConn, stmt string, args ...any) ([]T, error) {

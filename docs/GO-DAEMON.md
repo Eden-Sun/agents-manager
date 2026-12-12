@@ -602,6 +602,9 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 
 - 卡住偵測的查詢失敗照 Rust 的 `unwrap_or`：存在性查詢視為不成立，session 查詢視為沒有 session，回合狀態視為 None（即已結束）；每次失敗以 `slog.Warn` 記一行。bot 清單的查詢失敗則回傳錯誤（Rust 為 `?`）。
 - 未移植：升級遷移測試（屬 `migrate`）、`install_guard`（trigger 已在 `fresh.sql`）。
+- 整列讀取（`Fetch`、`ActiveRun`、`LiveBots`、`TurnWithOwner` 等，`strict.go`）的解碼照 sqlx 0.8：文字欄只收儲存類型 TEXT 且內容是合法 UTF-8，`int64`／`bool` 只收 INTEGER，`float64` 只收 REAL；不符就整個讀取回 `ErrColumnDecode`，不轉型、不截斷。NULL 照 sqlx：指標欄是 nil，非指標欄是空字串／0／false（不報錯）。
+- Rust 的 struct 沒有、只有 Go 多讀的欄位標 `db:"…,loose"`，維持原本寬鬆的掃描：Rust 不解這些欄位，它們的壞值不能讓 Go 多失敗。之後 Rust 的 struct 有了該欄位就拿掉 `loose`。
+- 型別由驅動交出的值判斷（TEXT 是 `string`、BLOB 是 `[]byte`），SQL 不加 `typeof`，沒有額外的欄位成本。自己用 `rows.Scan` 讀少數欄位的查詢不經過這一層，仍是寬鬆的。
 
 ## 共用 kind 清單（`internal/kinds`）
 
