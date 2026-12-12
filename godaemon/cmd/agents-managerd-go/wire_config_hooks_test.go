@@ -212,6 +212,13 @@ func TestShadowConfigAuditExcludesSecretValues(t *testing.T) {
 	if !strings.Contains(text, "caller=") || !strings.Contains(text, "noticed_by=") {
 		t.Fatalf("missing audit callers: %s", text)
 	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "config.toml written") || strings.Contains(line, "changed outside this daemon") {
+			if !strings.Contains(line, "wire_config_hooks_test.go:") {
+				t.Fatalf("missing call site: %s", line)
+			}
+		}
+	}
 	if strings.Contains(text, "FAKE_SECRET_EXTERNAL") || strings.Contains(text, "FAKE_SECRET_INTERNAL") {
 		t.Fatal("audit log contains a secret value")
 	}
