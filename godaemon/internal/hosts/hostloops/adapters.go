@@ -39,6 +39,7 @@ func (d ToolsDetector) Detect(ctx context.Context, host string, fence ports.Host
 
 type ToolsAliases struct {
 	Cache *tools.Cache
+	Auth  ports.HostAuthority
 	Exec  ports.HostExecPort
 }
 
@@ -47,7 +48,7 @@ func (a ToolsAliases) Cached(host string) ([]tools.Identity, bool) {
 }
 
 func (a ToolsAliases) Poll(ctx context.Context, _ string, fence ports.HostFence) ([]tools.Identity, bool) {
-	return tools.PollAliases(ctx, a.Exec, fence)
+	return a.Cache.PollAliases(ctx, a.Auth, a.Exec, fence)
 }
 
 type MgrVersions struct {

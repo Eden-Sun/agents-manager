@@ -32,7 +32,6 @@ type obsRuntime struct {
 }
 
 type lifecycleObserveWiring struct {
-	unported       *observewire.Unported
 	compacting     *compacting.Tracker
 	paused         *sessionpaused.Tracker
 	agyCompactions *statusline.Compactions
@@ -53,14 +52,12 @@ func wireLifecycleObserve(c *core) error {
 	c.lcRun.peers.HookDetails = hookJobs.HookDetails
 	io := liveIO{c: c}
 	peers := &obsPeers{remoteHomes: obsCachedHomes{c.hosts.auth}}
-	unported := observewire.NewUnported()
 	roots := &observewire.RootDeps{
 		Store: c.store, Files: c.rt.LocalFS,
 		Identities: obsIdentities{peers}, Remote: obsRemoteHomes{peers},
 	}
 	c.rt.Transcripts = observewire.NewTranscriptAccess(c.rt.Mode, *roots)
 	c.lcObs = lifecycleObserveWiring{
-		unported:       unported,
 		compacting:     compacting.New(),
 		paused:         sessionpaused.New(),
 		agyCompactions: statusline.NewCompactions(),

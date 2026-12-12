@@ -4,6 +4,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
 )
 
 func trimSpace(s string) string {
@@ -66,15 +69,13 @@ if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || { command -
 if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
 `
 
-const AliasSh = `
-al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null )
-[ -n "$al" ] || al=$(cat "$HOME/.zshrc" 2>/dev/null)
-printf '%s\n' "$al" | grep -E "(^|[[:space:]])(alias[[:space:]]+)?cc[0-6]=" | while IFS= read -r line; do
-  printf 'AM_ALIAS %s\n' "$line"
-done
+var AliasSh = `
+if al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null </dev/null ); then
+    printf '%s\n' "$al" | LC_ALL=C python3 -B -I -c ` + hosts.SHQuote(idalias.Python) + ` aliases 2>/dev/null
+fi
 `
 
-var ProbeSh = probeHead + AliasSh
+var ProbeSh = probeHead + "{\n" + AliasSh + "} || :\n"
 
 const HerdrCLISh = `hp=$( "${SHELL:-/bin/sh}" -lic "command -v herdr" 2>/dev/null | tail -1 )
 case "$hp" in /*) ;; *) hp="" ;; esac

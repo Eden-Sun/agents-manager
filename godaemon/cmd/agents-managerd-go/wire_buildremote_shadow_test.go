@@ -45,7 +45,7 @@ func TestShadowBuildRemoteTestAndInstallFailThroughTheDenyPortWithoutSSH(t *test
 	for _, path := range []string{"/api/build/remote/test", "/api/build/remote/install-toolchain"} {
 		for _, withPassword := range []bool{true, false} {
 			if withPassword {
-				if err := os.WriteFile(passwordPath, []byte("pw\n"), 0o600); err != nil {
+				if err := os.WriteFile(passwordPath, []byte(remotecargo.TargetOf(config.BuildRemoteCfg{Host: "builder", User: "ci"}).PasswordRecord("pw\n")), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			} else if err := os.Remove(passwordPath); err != nil && !errors.Is(err, fs.ErrNotExist) {

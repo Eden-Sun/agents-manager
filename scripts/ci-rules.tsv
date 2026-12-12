@@ -26,6 +26,7 @@ crates/am-base/src/release_triage/fixtures/*|daemon,go|@rust|@default
 crates/am-config/src/lib.rs|daemon,go|@rust|@default
 crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 crates/am-config/src/openai_api.rs|daemon,go|@rust|@default
+crates/am-supervisor/src/supervisor/mod.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/assignment_state.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/controller.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/supervisor/store.rs|daemon,ops,go|@rust|__all__
@@ -90,6 +91,7 @@ daemon/src/runners/quota.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_requests.rs|daemon,go|@rust|@default
 daemon/src/runners/child_done.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/child_alerts.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/daemon_notice.rs|daemon,go|@rust|@default
 daemon/src/runners/credential_spawn.rs|daemon,go|@rust|@default
 daemon/src/child_credentials.rs|daemon,go|@rust|@default
@@ -140,7 +142,10 @@ crates/am-base/src/remote_purge.rs|daemon,go|@rust|@default
 crates/am-base/src/remote_trash.rs|daemon,go|@rust|@default
 daemon/src/runners/remote_trash.rs|daemon,go|@rust|@default
 crates/am-base/src/bot_trash.rs|daemon,go|@rust|@default
+daemon/src/git_quick.rs|daemon,go|@rust|@default
+crates/am-base/src/git_sh.rs|daemon,go|@rust|@default
 crates/am-base/src/github.rs|daemon,go|@rust|@default
+crates/am-base/src/github.daemon-tests-tests.rs|daemon,go|@rust|@default
 daemon/src/runners/github.rs|daemon,go|@rust|@default
 daemon/src/reset_offer_snooze.rs|daemon,go|@rust|@default
 crates/am-base/src/ledger.rs|daemon,go|@rust|@default
@@ -256,6 +261,7 @@ crates/am-lifecycle/src/send_ports.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/codex_model_migration.rs|daemon,go|@rust|@default
 crates/am-base/src/codex_update.rs|daemon,go|@rust|@default
 crates/am-base/src/hosts.rs|daemon,go|@rust|@default
+crates/am-base/src/quota.rs|daemon,go|@rust|@default
 crates/am-base/src/quota_claude.rs|daemon,go|@rust|@default
 crates/am-base/src/pane_identity.rs|daemon,go|@rust|@default
 crates/am-base/src/muse.rs|daemon,go|@rust|@default
@@ -270,6 +276,8 @@ crates/am-share/src/share/remote_fs.rs|daemon,go|@rust|@default
 crates/am-share/src/share/site.rs|daemon,go|@rust|@default
 crates/am-share/src/share/mod.rs|daemon,go|@rust|@default
 crates/am-share/src/share/admin.rs|daemon,go|@rust|@default
+daemon/src/runners/share_admin.rs|daemon,go|@rust|@default
+daemon/src/share_tests/mod.rs|daemon,go|@rust|@default
 crates/am-share/src/share/portal.rs|daemon,go|@rust|@default
 crates/am-share/src/share/cage.rs|daemon,go|@rust|@default
 crates/am-share/src/share/folder.rs|daemon,go|@rust|@default

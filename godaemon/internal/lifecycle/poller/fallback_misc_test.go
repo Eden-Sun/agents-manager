@@ -160,3 +160,19 @@ func TestAFallbackThatCannotReadWhatWasSentClosesNothing(t *testing.T) {
 	}
 	eq(t, e.one("SELECT content FROM messages WHERE turn_id=? AND role='assistant'", turn), "PONG", "reply")
 }
+
+func TestAMuseTurnWithoutAStopStillCompletesFromTheScreen(t *testing.T) {
+	e := newFB(t)
+	bot := e.bot("screen-only", "muse")
+	run := e.fakeRun(bot)
+	turn := e.aTurn(bot, run, "in_flight")
+	e.exec("UPDATE turns SET prompt_text='Do the test' WHERE id=?", turn)
+	e.setScreen(bot, "❯ Do the test\n\n◆ Screen-only reply.\n\n◆ Worked for 2s\n\n────────\n❯ \n────────\n  muse-ember-1.1 · high\n")
+	if !e.try(run, turn) {
+		t.Fatal("the screen should close the turn")
+	}
+	eq(t, e.status(turn), "completed_fallback", "status")
+	if got := e.strings("SELECT content FROM messages WHERE turn_id=? AND source='terminal_fallback'", turn); !slices.Equal(got, []string{"Screen-only reply."}) {
+		t.Fatal(got)
+	}
+}

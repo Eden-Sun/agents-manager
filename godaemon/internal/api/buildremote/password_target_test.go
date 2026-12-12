@@ -86,7 +86,7 @@ func TestLegacyPasswordIsKeptOnlyWhileTheTargetStaysTheSame(t *testing.T) {
 	dir := t.TempDir()
 	store := startRuntime(t, dir, nil, nil)
 	seedRemote(t, store, "new-host", "ci")
-	if err := os.WriteFile(filepath.Join(dir, remotecargo.PasswordFileName), []byte("FAKE_OLD_PASSWORD"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, remotecargo.PasswordFileName), []byte(remotecargo.TargetOf(config.BuildRemoteCfg{Host: "new-host", User: "ci"}).PasswordRecord("FAKE_OLD_PASSWORD")), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if w := putJSON(t, enabled(nil)); w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != true {
@@ -191,5 +191,56 @@ func TestAHostThatDiffersOnlyInCaseIsAnotherTarget(t *testing.T) {
 		if w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != false || len(passwordFiles(t, dir)) != 0 {
 			t.Errorf("%v: the old password followed the new target: %s", hosts, w.Body)
 		}
+	}
+}
+
+func TestBuildPasswordAfterReopeningSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to string
+		want           bool
+	}{
+		{"unchanged", "new-host", "new-host", true},
+		{"host", "new-host", "other-host", false},
+		{"case", "new-host", "NEW-HOST", false},
+		{"user", "ci-user", "other-user", false},
+		{"port", "ssh_port = 2233", "ssh_port = 2234", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			startRuntime(t, dir, nil, nil)
+			const fake = "FAKE_BUILD_PASSWORD"
+			w := putJSON(t, enabled(map[string]any{"user": "ci-user", "ssh_port": 2233, "password": fake}))
+			if w.Code != http.StatusOK {
+				t.Fatal(w.Body)
+			}
+			path := cfgPathIn(dir)
+			raw, err := os.ReadFile(path)
+			if err != nil || strings.Count(string(raw), tc.from) != 1 {
+				t.Fatalf("unexpected settings: %v", err)
+			}
+			if err := os.WriteFile(path, []byte(strings.Replace(string(raw), tc.from, tc.to, 1)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var inputs []string
+			startRuntime(t, dir, nil, func(_ context.Context, cmd string, stdin []byte) (ports.ExecResult, error) {
+				if cmd == remotecargo.PasswordModeScript {
+					return ports.ExecResult{Stdout: "sshpass"}, nil
+				}
+				inputs = append(inputs, string(stdin))
+				return ports.ExecResult{Stdout: "Linux x86_64\n"}, nil
+			})
+			w = postTo(serve((*Runtime).test))
+			want := ""
+			if tc.want {
+				want = fake
+			}
+			if len(inputs) != 1 || inputs[0] != want || w.Code != http.StatusOK || decodeBody(t, w)["password_auth"] != tc.want {
+				t.Errorf("probe inputs %q, response %d %s", inputs, w.Code, w.Body)
+			}
+			w = postTo(serve((*Runtime).settings))
+			if w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != tc.want {
+				t.Errorf("settings %d %s", w.Code, w.Body)
+			}
+		})
 	}
 }

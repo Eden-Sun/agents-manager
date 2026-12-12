@@ -98,3 +98,14 @@ func TestTheSweepTouchesNothingItCannotBeSureOf(t *testing.T) {
 		})
 	}
 }
+
+func TestX2DeadPaneSweepDoesNotActOnUndecodableRunList(t *testing.T) {
+	w := l9World(t)
+	l12Exec(t, w.core, "UPDATE runs SET pane_id=CAST(X'FF' AS TEXT) WHERE id='r2'")
+	l9Sweep(w)
+	l12Want(t, "runs", l9Runs(t, w), "r running", "r2 running")
+
+	l12Exec(t, w.core, "UPDATE runs SET pane_id='%2' WHERE id='r2'")
+	l9Sweep(w)
+	l12Want(t, "runs", l9Runs(t, w), "r exited ended", "r2 running")
+}
