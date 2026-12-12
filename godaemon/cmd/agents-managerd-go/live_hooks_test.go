@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -55,6 +56,13 @@ func (l *liveHookLog) unwired() []string {
 func liveHooksCore(t *testing.T) (*core, *modeTestSideEffects) {
 	t.Helper()
 	opts := shadowOptions(t)
+	shareRoot := filepath.Join(opts.dataDir, "share-fixture")
+	if err := os.MkdirAll(shareRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(opts.dataDir, "config.toml"), []byte(fmt.Sprintf("[share]\nfolders_root = %q\n", shareRoot)), 0600); err != nil {
+		t.Fatal(err)
+	}
 	opts.mode = ports.ModeLive
 	c, err := newShadowCore(opts)
 	if err != nil {
@@ -160,6 +168,8 @@ func TestLiveAPIAndSupervisorHooksReachTheirWiredServices(t *testing.T) {
 	_, err = sink.Emit(ctx, ports.EventEnvelope{})
 	check("event sink", err)
 	check("bot status", sink.BotStatusChanged(ctx, "fake-bot"))
+	(apibotEvents{c: c, peers: c.apibot.peers}).EmitMessageAdded(ctx, "fake-bot", db.Message{ID: "fake-message"})
+	(promoteDeps{c: c}).InsertSystemNote(ctx, "fake-bot", "fake")
 	check("turn event", c.rt.TurnEvents.TurnChanged(ctx, "fake-turn"))
 	check("bot read", c.botReadSeen(ctx, map[string]any{"bot_id": "fake-bot"}))
 	apiRelayBackground{c}.Refresh(ctx, "fake-run", "fake")
@@ -406,6 +416,27 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 	}
 	if err := os.Chmod(directDir, 0755); err != nil {
 		t.Fatal(err)
+	}
+	c.share.prepare.Local.MarkShareKeep("fakekeep")
+	keep := filepath.Join(c.shadowRoot, "outbox", "fakekeep", outbox.ShareKeepMark)
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("share keep: %v", err)
+	}
+	c.share.prepare.Local.UnmarkShareKeep("fakekeep")
+	if _, err := os.Stat(keep); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("share unkeep: %v", err)
+	}
+	root := filepath.Join(c.opts.dataDir, "share-fixture")
+	made := filepath.Join(root, "fake-folder")
+	if err := os.Mkdir(made, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c.shareFolderMade(made)
+	if err := c.removeMadeShareFolder(made); err != nil {
+		t.Fatalf("share rollback: %v", err)
+	}
+	if _, err := os.Stat(made); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("share folder remains: %v", err)
 	}
 	installed, err := c.share.prepare.Local.InstallPrompt("fake-direct", []byte("fake prompt"))
 	if err != nil {
