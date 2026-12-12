@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/toolinstall"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
 
 func wireHostLogins(c *core) error {
@@ -62,15 +61,4 @@ func (h agyTokenHosts) Connected(_ context.Context, fence ports.HostFence) bool 
 func (agyTokenHosts) LocalHome() (string, bool) {
 	home, err := os.UserHomeDir()
 	return home, err == nil && home != ""
-}
-
-func (c *core) webPush() *webpush.Service {
-	if c.schedules.peers.Push == nil {
-		return nil
-	}
-	svc, mode := c.schedules.peers.Push()
-	if mode != c.rt.Mode {
-		return nil
-	}
-	return svc
 }

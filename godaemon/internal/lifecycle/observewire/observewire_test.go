@@ -658,7 +658,7 @@ type gaps struct{ calls map[string]int }
 
 func (g *gaps) hit(what string) error {
 	g.calls[what]++
-	return ErrUnported
+	return errors.New("not ported to Go yet")
 }
 
 func (g *gaps) CachedHome(context.Context, string) (string, bool) {

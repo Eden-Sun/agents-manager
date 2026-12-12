@@ -65,7 +65,7 @@ func TestObserveWiringOwnsTheCaptureParserAndItsTrackers(t *testing.T) {
 
 func TestObserveWiringBuildsOneTrackerSetPerCore(t *testing.T) {
 	a, b := shadowCore(t, nil), shadowCore(t, nil)
-	if a.lcObs.compacting == b.lcObs.compacting || a.lcObs.paused == b.lcObs.paused || a.lcObs.unported == b.lcObs.unported ||
+	if a.lcObs.compacting == b.lcObs.compacting || a.lcObs.paused == b.lcObs.paused ||
 		a.lcObs.peers == b.lcObs.peers || a.lcObs.hooks == b.lcObs.hooks {
 		t.Fatal("two cores share observe state")
 	}
