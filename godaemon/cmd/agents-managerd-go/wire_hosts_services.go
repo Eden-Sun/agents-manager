@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitykind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shellidentity"
@@ -52,7 +51,7 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	agy       *rq.AgyDeps
 	muse      *rq.MuseDeps
-	promoter  *promote.Service
+	promoter  *hostPromoter
 
 	identityKinds *identitykind.Service
 	shims         *shimrefresh.Service
