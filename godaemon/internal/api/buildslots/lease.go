@@ -118,7 +118,7 @@ func leaseFor(w http.ResponseWriter, r *http.Request) (buildlease.Lease, *deps.D
 		deps.Proxy(w, r)
 		return buildlease.Lease{}, nil, false
 	}
-	store, err := db.NewCoreStore(d.DB)
+	store, err := storeFor(d)
 	if err != nil {
 		deps.Proxy(w, r)
 		return buildlease.Lease{}, nil, false
@@ -248,9 +248,8 @@ func authenticate(ctx context.Context, store *db.CoreStore, ui auth.Token, h htt
 }
 
 func postAcquire(w http.ResponseWriter, r *http.Request) {
-	f, ok := readForm(r, []string{"holder"}, "bot_id", "purpose", "host")
+	f, ok := requestForm(w, r, []string{"holder"}, "bot_id", "purpose", "host")
 	if !ok {
-		deps.Proxy(w, r)
 		return
 	}
 	l, d, ok := leaseFor(w, r)
@@ -323,9 +322,8 @@ func postAcquire(w http.ResponseWriter, r *http.Request) {
 }
 
 func postRenew(w http.ResponseWriter, r *http.Request) {
-	f, ok := readForm(r, []string{"holder", "token"})
+	f, ok := requestForm(w, r, []string{"holder", "token"})
 	if !ok {
-		deps.Proxy(w, r)
 		return
 	}
 	l, _, ok := leaseFor(w, r)
@@ -350,9 +348,8 @@ func postRenew(w http.ResponseWriter, r *http.Request) {
 }
 
 func postRelease(w http.ResponseWriter, r *http.Request) {
-	f, ok := readForm(r, []string{"holder", "token"}, "bot_id")
+	f, ok := requestForm(w, r, []string{"holder", "token"}, "bot_id")
 	if !ok {
-		deps.Proxy(w, r)
 		return
 	}
 	l, d, ok := leaseFor(w, r)

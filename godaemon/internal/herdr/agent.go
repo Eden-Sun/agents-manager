@@ -126,6 +126,11 @@ func lastStatus(s *AgentStatus) string {
 	return string(*s)
 }
 
+func (c *Client) AgentPrompt(ctx context.Context, target, text string, timeout time.Duration) error {
+	_, err := c.callContext(ctx, "agent.prompt", map[string]string{"target": target, "text": text}, timeout)
+	return err
+}
+
 func (c *Client) AgentSendKeys(target string, keys []string) error {
 	_, err := c.Call("agent.send_keys", map[string]any{"target": target, "keys": keys})
 	return err

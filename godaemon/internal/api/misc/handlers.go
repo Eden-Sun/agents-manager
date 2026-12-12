@@ -180,9 +180,8 @@ func validQuery(r *http.Request) (url.Values, bool) {
 	return q, true
 }
 
-func putModelMode(w http.ResponseWriter, r *http.Request, _ deps.Deps) {
-	if !validJSONValue(r) {
-		deps.Proxy(w, r)
+func putModelMode(w http.ResponseWriter, r *http.Request, d deps.Deps) {
+	if !validModelMode(w, r, d) {
 		return
 	}
 	apierr.JSON(w, http.StatusConflict, map[string]any{
@@ -200,27 +199,14 @@ func resolveHost(host *string) string {
 }
 
 func listDirs(w http.ResponseWriter, r *http.Request, d deps.Deps) {
-	q, ok := validQuery(r)
+	host, rawPath, hidden, ok := dirsRequest(w, r, d)
 	if !ok {
-		deps.Proxy(w, r)
 		return
-	}
-	host := q.Get("host")
-	if strings.TrimSpace(host) == "" {
-		host = localHost
 	}
 	if host != localHost {
-		deps.Proxy(w, r)
+		remoteListDirs(w, r, d, host, rawPath, hidden)
 		return
 	}
-	var rawPath *string
-	if q.Has("path") {
-		p := q.Get("path")
-		rawPath = &p
-	}
-	hiddenVal := q.Get("hidden")
-	hidden := hiddenVal == "1" || hiddenVal == "true" || hiddenVal == "yes"
-
 	home := homeDir()
 	raw, e := expandDirPath(rawPath, home)
 	if e != nil {
@@ -272,14 +258,13 @@ func listDirs(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 }
 
 func makeDir(w http.ResponseWriter, r *http.Request, d deps.Deps) {
-	b, ok := decodeMkdirBody(r)
+	b, ok := mkdirRequest(w, r, d)
 	if !ok {
-		deps.Proxy(w, r)
 		return
 	}
 	host := resolveHost(b.Host)
 	if host != localHost {
-		deps.Proxy(w, r)
+		remoteMakeDir(w, r, d, host, b)
 		return
 	}
 	name, e := checkNewDirName(b.Name)
@@ -329,13 +314,7 @@ func makeDir(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 		return
 	}
 	if isAlreadyExists(err) {
-		apierr.JSON(w, http.StatusConflict, map[string]any{
-			"error":   "conflict",
-			"reason":  "already_exists",
-			"name":    name,
-			"parent":  parent,
-			"message": "`" + name + "` already exists in " + parent + "; pick another name or choose that folder",
-		})
+		writeDirExists(w, name, parent)
 		return
 	}
 	badRequest("cannot create " + target + ": " + rustio.Format(err)).Write(w)

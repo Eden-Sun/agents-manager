@@ -22,6 +22,7 @@ type Deps struct {
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
+	Live           bool
 	Refuse         func(method, pattern string) http.Handler
 }
 
@@ -39,7 +40,11 @@ var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
 	if d.Upstream != nil {
-		d.Upstream = ProtectChildRoleReads(d.Upstream)
+		if d.Live {
+			d.Upstream = liveChildUpstream(d.Upstream)
+		} else {
+			d.Upstream = ProtectChildRoleReads(d.Upstream)
+		}
 	}
 	current.Store(&d)
 }
@@ -259,6 +264,14 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			refuseChildWithoutRole(w, r, d, child)
 			return
 		}
+		rule := rule
+		if d.Live && auth.CarriesChildCredentials(r.Header) {
+			if !liveChildOpen(method, pattern, rule) || !servedByGo(method, pattern, group) {
+				d.Upstream.ServeHTTP(w, r)
+				return
+			}
+			rule = childServed
+		}
 		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
@@ -274,7 +287,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(resolverFor(d, child))(gate(a, rule, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(a, rule, d.Live, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
@@ -286,14 +299,18 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 	}))
 }
 
-func gate(a Access, child childRule, h http.Handler) http.Handler {
+func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
 	kinds := []auth.Kind{auth.User}
 	switch a {
 	case UserAndBot:
 		kinds = append(kinds, auth.Bot)
 	case UserBotAndService:
 		kinds = append(kinds, auth.Bot, auth.Service)
-	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
+	case UserAndProxiedBot:
+		if live {
+			kinds = append(kinds, auth.Bot)
+		}
+	case UserOnly, SelfAuthenticated:
 	}
 	if child == childServed {
 		kinds = append(kinds, auth.Child)
@@ -305,5 +322,5 @@ func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
 	if auth.CarriesChildCredentials(r.Header) {
 		return !childHere
 	}
-	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+	return !d.Live && a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
 }

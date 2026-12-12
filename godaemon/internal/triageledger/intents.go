@@ -58,7 +58,7 @@ func readIntent(ctx context.Context, q Querier, kind, version, marker string) (*
 	return &in, rows.Err()
 }
 
-func EnsurePublishIntent(ctx context.Context, s *db.CoreStore, kind, version, marker, action string, target *int64) (PublishIntent, error) {
+func EnsurePublishIntent(ctx context.Context, s Store, kind, version, marker, action string, target *int64) (PublishIntent, error) {
 	if (action == ActionCreate) != (target == nil) {
 		return PublishIntent{}, errors.New("publish intent action 與 target 不一致")
 	}
@@ -93,7 +93,7 @@ func EnsurePublishIntent(ctx context.Context, s *db.CoreStore, kind, version, ma
 	return out, nil
 }
 
-func ReadPublishIntent(ctx context.Context, s *db.CoreStore, kind, version, marker string) (*PublishIntent, error) {
+func ReadPublishIntent(ctx context.Context, s Store, kind, version, marker string) (*PublishIntent, error) {
 	var out *PublishIntent
 	err := s.Read(func(q db.CoreConn) error {
 		var err error
@@ -103,7 +103,7 @@ func ReadPublishIntent(ctx context.Context, s *db.CoreStore, kind, version, mark
 	return out, err
 }
 
-func RecentCreateIntents(ctx context.Context, s *db.CoreStore) ([]RecentCreateIntent, error) {
+func RecentCreateIntents(ctx context.Context, s Store) ([]RecentCreateIntent, error) {
 	cutoff := time.Now().UTC().Add(-24 * time.Hour).Format(nanoLayout)
 	var out []RecentCreateIntent
 	err := s.Read(func(q db.CoreConn) error {

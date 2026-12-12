@@ -95,7 +95,7 @@ func wireSupervisor(c *core) error {
 				slog.Warn("supervisor event was not published", "kind", kind, "error", err)
 			}
 		},
-		DataDir:         c.shadowRoot,
+		DataDir:         c.dataRoot(),
 		PersonaDoc:      personadoc.Patrol(),
 		EmbeddedCLI:     herdrshim.AgmShim(),
 		Setup:           supervisorSetup(c),

@@ -107,25 +107,37 @@ func TestPutModelModeReturnsDeprecatedConflictAndProxiesNonUserOrBadJSON(t *test
 	cases := []struct {
 		body    string
 		headers []string
+		want    int
 	}{
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "tok"}},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "c1", "X-AM-Child-Token", "tok"}},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "wrong"}},
-		{`{"mode":"claude_codex"}`, []string{"Content-Type", "text/plain"}},
-		{`{`, nil},
-		{`{"a":1}{}`, nil},
-		{`{"a":"\ud800"}`, nil},
-		{strings.Repeat(`"x"`, 1<<20), nil},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "tok"}, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "c1", "X-AM-Child-Token", "tok"}, http.StatusForbidden},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "wrong"}, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"Content-Type", "text/plain"}, http.StatusTeapot},
+		{`{`, nil, http.StatusTeapot},
+		{`{"a":1}{}`, nil, http.StatusTeapot},
+		{`{"a":"\ud800"}`, nil, http.StatusTeapot},
+		{strings.Repeat(`"x"`, 1<<20), nil, http.StatusTeapot},
 	}
+	forwards := 0
 	for i, c := range cases {
+		before := len(*f.forwarded)
 		code, _, _ := f.doJSON(http.MethodPut, "/api/model-mode", c.body, c.headers...)
-		if code != http.StatusTeapot {
-			t.Fatalf("case %d: code=%d want 418", i, code)
+		if code != c.want {
+			t.Fatalf("case %d: code=%d want %d", i, code, c.want)
+		}
+		if c.want == http.StatusTeapot && len(*f.forwarded) != before+1 {
+			t.Fatalf("case %d: not forwarded to upstream", i)
+		}
+		if c.want == http.StatusForbidden && len(*f.forwarded) != before {
+			t.Fatalf("case %d: service principal was forwarded past the UserOnly gate", i)
+		}
+		if c.want == http.StatusTeapot {
+			forwards++
 		}
 	}
-	if len(*f.forwarded) != len(cases) {
-		t.Fatalf("forwarded=%d want %d", len(*f.forwarded), len(cases))
+	if len(*f.forwarded) != forwards {
+		t.Fatalf("forwarded=%d want %d", len(*f.forwarded), forwards)
 	}
 }
 

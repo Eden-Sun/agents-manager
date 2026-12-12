@@ -27,16 +27,22 @@ const markAsleepSQL = `INSERT INTO bot_sleeps (bot_id, native_session_id, idle_m
            idle_minutes=excluded.idle_minutes,
            slept_at=excluded.slept_at`
 
-const validSleepMarkersSQL = `SELECT s.bot_id, s.slept_at, s.idle_minutes, s.native_session_id
-         FROM bot_sleeps s WHERE (?1 IS NULL OR s.bot_id = ?1)
-         AND NOT EXISTS (
-             SELECT 1 FROM runs r WHERE r.bot_id = s.bot_id
-             AND julianday(r.started_at) > julianday(s.slept_at)
-             AND (r.state IN ('running', 'stopping', 'stopped') OR
-                  (r.state = 'exited' AND EXISTS (
-                      SELECT 1 FROM turns t WHERE t.run_id = r.id AND
-                      (t.delivered_at IS NOT NULL OR t.delivery IN ('ok', 'unverified')))))
-         )`
+const validSleepMarkersSQL = `WITH qualifying AS (
+           SELECT r.bot_id, julianday(r.started_at) AS started FROM runs r
+           WHERE (?1 IS NULL OR r.bot_id = ?1)
+           AND (r.state IN ('running', 'stopping', 'stopped') OR
+                (r.state = 'exited' AND EXISTS (
+                    SELECT 1 FROM turns t WHERE t.run_id = r.id AND
+                    (t.delivered_at IS NOT NULL OR t.delivery IN ('ok', 'unverified')))))
+         ), latest AS (
+           SELECT bot_id, MAX(started) AS started FROM qualifying GROUP BY bot_id
+         )
+         SELECT s.bot_id, s.slept_at, s.idle_minutes, s.native_session_id
+         FROM bot_sleeps s
+         JOIN bots b ON b.id = s.bot_id AND b.deleted_at IS NULL
+         LEFT JOIN latest l ON l.bot_id = s.bot_id
+         WHERE (?1 IS NULL OR s.bot_id = ?1)
+         AND COALESCE(l.started > julianday(s.slept_at), 0) = 0`
 
 func scalar[T any](ctx context.Context, s *db.CoreStore, query string, args ...any) (T, error) {
 	var out T

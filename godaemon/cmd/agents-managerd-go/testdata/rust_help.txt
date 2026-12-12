@@ -1,0 +1,14 @@
+Usage: agents-managerd <COMMAND>
+
+Commands:
+  serve                 Run the daemon
+  hook                  Hook callback invoked by the agent CLI. Always exits 0 with empty stdout
+  herdr-update-check    herdr 有沒有新版、對我們有沒有影響（issue #66）：純函式，不碰網路、不執行任何指令，也不會 觸發升級。三個輸入都由呼叫端（`scripts/ops/herdr-update-kick.sh`）自己去問；這裡只保證版本 比較是數值比較（不是字串比較，`457dd14` 那個 `0.9.0` 判成比 `0.10.0` 新的坑），CHANGELOG 段落擷取沒抓漏。JSON 印到 stdout；exit code：0＝比較成功（不論有沒有更新），2＝版本號看不懂。
+  release-triage-check  上游新版分診（issue #204）：抓 claude／codex 的 changelog，把 `(帳本已分診的最大版本, 最新正式版]` 每一版切成逐條 entry、用 `release_triage/rules.toml` 分桶、記進帳本，JSON 印到 stdout（`--json`； 契約 `{kind,from,to,pending:[{version,kept,unmatched,dropped_count}]}`）。抓不到 feed 時 exit 1， 這一輪不做（不當成沒有新版）。第一次跑只記磁碟版本當基準、不回 pending。
+  statusline            Claude Code statusLine command for daemon-started claude bots (v4.0): reports the rate limits to the daemon, then runs the user's own statusLine command. Always exits 0
+  remote-cargo          issue #104：cargo shim 的本機 helper；讀設定／密碼後把 verification 整個丟到外部 SSH 主機。
+  help                  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

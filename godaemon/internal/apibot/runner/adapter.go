@@ -416,7 +416,8 @@ func (a *Adapter) Complete(ctx context.Context, messages []core.Message) (core.R
 	durationMS := uint64(time.Since(start).Milliseconds())
 	key.Zero()
 
-	persist := context.WithoutCancel(ctx)
+	persist, stop := persistContext(ctx)
+	defer stop()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if sendErr == nil {

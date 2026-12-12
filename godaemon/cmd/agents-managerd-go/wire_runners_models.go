@@ -26,7 +26,7 @@ func wireRunnersModels(c *core) {
 		Tools:   c.runnerTools(),
 		Prefs:   c.run.kindPrefs,
 		Pane:    lateAgyModels{c},
-		DataDir: c.shadowRoot,
+		DataDir: c.dataRoot(),
 	})
 	ledger := runaux.NewLedger(c.lifetime(), c.rt.Clock, c.rt.BgTasks)
 	c.run.models = models

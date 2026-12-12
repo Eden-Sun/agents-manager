@@ -58,7 +58,7 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "build_remote", "api_botstart",
-		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish"}
+		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish", "outbox"}
 	for _, name := range unchecked {
 		if !slices.ContainsFunc(domains, func(d domain) bool { return d.name == name }) {
 			t.Errorf("%s is listed as having no wiring struct but is not a domain", name)

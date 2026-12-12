@@ -55,7 +55,7 @@ func TestDispatchRunsRegisteredSubcommand(t *testing.T) {
 }
 
 func TestDispatchLeavesServeArgsAlone(t *testing.T) {
-	for _, args := range [][]string{nil, {"--port", "7791"}, {"no-such-sub"}} {
+	for _, args := range [][]string{nil, {"--port", "7791"}, {"--live", "--data-dir", "/tmp/x"}} {
 		if _, ok := dispatch(args, nil, io.Discard, io.Discard); ok {
 			t.Fatalf("dispatch(%v) must fall through to serve", args)
 		}

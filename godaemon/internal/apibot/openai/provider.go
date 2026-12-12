@@ -728,10 +728,6 @@ func NewProvider(options core.SessionOptions, quoteProvider core.QuoteProvider, 
 	}, nil
 }
 
-func WithStandardPricing(options core.SessionOptions, httpClient ports.APIHTTPPort, clock ports.Clock) (*OpenAiProvider, error) {
-	return NewProvider(options, OpenAiQuote{}, httpClient, clock)
-}
-
 func (p *OpenAiProvider) ID() string                        { return ID }
 func (p *OpenAiProvider) Codec() core.Codec                 { return OpenAiCodec{} }
 func (p *OpenAiProvider) Model() string                     { return p.model }

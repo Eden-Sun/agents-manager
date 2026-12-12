@@ -338,15 +338,23 @@ func TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredGoesToRust(t *te
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != 503 || !strings.Contains(w.Body.String(), `"what":"attachments"`) {
 		t.Fatalf("a port not marked replay must not be used: %d %s", w.Code, w.Body.String())
 	}
-	g.e.rt.Attach = liveMarked{g.e.rt.Attach.(liveFiles)}
+	g.e.rt.Attach = otherMarked{g.e.rt.Attach.(liveFiles)}
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != 503 {
-		t.Fatalf("a live-marked port must not be used: %d %s", w.Code, w.Body.String())
+		t.Fatalf("a port with an unknown mode must not be used: %d %s", w.Code, w.Body.String())
 	}
+	liveWrite := &liveMarked{}
+	g.e.rt.Attach = liveWrite
+	g.e.rt.Mode = ports.ModeLive
+	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != 200 || !liveWrite.wrote {
+		t.Fatalf("a live-marked port must be used: %d wrote=%v %s", w.Code, liveWrite.wrote, w.Body.String())
+	}
+	g.e.rt.Mode = ports.ModeReplay
+	rows := g.count()
 	reset()
 	if w := upload("/api/bots/b1/attachments", "image/png", []byte("png"), userHeaders()); w.Code != http.StatusTeapot || g.up.hits != 1 {
 		t.Fatalf("an unconfigured runtime must forward to Rust: %d", w.Code)
 	}
-	if g.count() != 0 {
+	if g.count() != rows {
 		t.Fatal("rows written")
 	}
 }
@@ -412,9 +420,20 @@ func (liveFiles) Write(context.Context, AttachmentWrite) error {
 }
 func (liveFiles) Cleanup(context.Context, AttachmentWrite) {}
 
-type liveMarked struct{ liveFiles }
+type otherMarked struct{ liveFiles }
 
-func (liveMarked) PortMode() ports.Mode { return ports.ModeLive }
+func (otherMarked) PortMode() ports.Mode { return ports.Mode("other") }
+
+type liveMarked struct {
+	liveFiles
+	wrote bool
+}
+
+func (*liveMarked) PortMode() ports.Mode { return ports.ModeLive }
+func (l *liveMarked) Write(context.Context, AttachmentWrite) error {
+	l.wrote = true
+	return nil
+}
 
 func TestShadowAttachmentsCleanupAndDefaultHosts(t *testing.T) {
 	dir := t.TempDir()

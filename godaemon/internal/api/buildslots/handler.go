@@ -6,7 +6,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 )
@@ -25,14 +24,14 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	store, err := db.NewCoreStore(d.DB)
+	store, err := storeFor(d)
 	if err != nil {
 		deps.Proxy(w, r)
 		return
 	}
 	home, hasHome := os.LookupEnv("HOME")
 	s := buildcounts.NewShadow(store, d.DataDir, config.PathIn(d.DataDir), home, hasHome)
-	s.Probe = probe
+	s.Probe = probeFor(d)
 	v, err := s.Snapshot(r.Context())
 	if err != nil {
 		apierr.Upstream(err).Write(w)

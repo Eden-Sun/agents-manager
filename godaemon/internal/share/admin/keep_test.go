@@ -150,7 +150,7 @@ func TestRemoteKeepMarksFollowStartupAndRevokeAndADownHostOnlyWarns(t *testing.T
 func TestARevokeWhileTheHostIsDownIsRecordedAsPendingAndTheTokenStillDies(t *testing.T) {
 	e, f := remoteKeepEnv(t, "n38-down-app")
 	_, mark := e.shareBot(t, f, "b1", core.ProfileRestricted)
-	if tok, err := core.EnableShare(bg, e.store.DB, "b1"); err != nil || tok == nil {
+	if tok, err := enableShare(bg, e.store.DB, "b1"); err != nil || tok == nil {
 		t.Fatal(err)
 	}
 	KeepShareOutboxes(bg, e.keepDeps())
@@ -230,7 +230,7 @@ func TestAProjectRevokeWithOneHostDownStillKillsEveryTokenAndKeepsOnlyTheFailedM
 	e.shareBot(t, f, "b1", core.ProfileRestricted)
 	e.shareBot(t, f, "b2", core.ProfileRestricted)
 	for _, id := range []string{"b1", "b2"} {
-		if tok, err := core.EnableShare(bg, e.store.DB, id); err != nil || tok == nil {
+		if tok, err := enableShare(bg, e.store.DB, id); err != nil || tok == nil {
 			t.Fatal(err)
 		}
 	}

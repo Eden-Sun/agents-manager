@@ -22,6 +22,13 @@ import (
 
 const previewManagementSession = "agents-manager"
 
+func (c *core) previewMgmtSession() string {
+	if c.hosts.sessions != nil && c.hosts.sessions.LocalSession != "" {
+		return c.hosts.sessions.LocalSession
+	}
+	return previewManagementSession
+}
+
 type previewWiring struct {
 	sources  previewSources
 	envs     preview.LiveEnvs
@@ -267,7 +274,7 @@ func wirePreview(c *core) error {
 		Probe:        previewProbe{c},
 		Exec:         shareExec{c},
 		Hosts:        hosts,
-		Management:   previewManagementSession,
+		Management:   c.previewMgmtSession(),
 		SnapshotOnly: snapshotOnly,
 	}
 	settings := preview.LiveSettings{Access: previewAccess{c}, Cfg: c.previewCfg}

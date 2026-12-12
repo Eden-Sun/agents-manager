@@ -52,7 +52,13 @@ func existingPublicKey(ctx context.Context, dir string) (string, bool) {
 }
 
 func vapidKey(w http.ResponseWriter, r *http.Request) {
-	pub, ok := existingPublicKey(r.Context(), deps.Current().DataDir)
+	d := deps.Current()
+	pub, ok := existingPublicKey(r.Context(), d.DataDir)
+	if !ok && d.Live {
+		if created, err := webpush.PublicKeyFor(r.Context(), localfs.New(), d.DataDir); err == nil {
+			pub, ok = created, true
+		}
+	}
 	if !ok {
 		deps.Proxy(w, r)
 		return

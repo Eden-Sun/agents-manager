@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
@@ -110,17 +110,16 @@ func (j *Judge) rows(ctx context.Context, limit int64) ([]shadowRow, error) {
 }
 
 func judgeShadow(rt *Runtime, r *http.Request) (any, error) {
-	q, ok := plainQuery(r)
-	if !ok {
+	if _, ok := plainQuery(r); !ok {
 		return nil, errToRust
 	}
+	var given *int64
+	if err := axumjson.Query(r, axumjson.OptionI64("limit", &given)); err != nil {
+		return nil, err
+	}
 	limit := int64(defaultShadowRows)
-	if raw, given := q["limit"]; given {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			return nil, errToRust
-		}
-		limit = min(max(n, 1), maxShadowRows)
+	if given != nil {
+		limit = min(max(*given, 1), maxShadowRows)
 	}
 	cfg, projects, err := rt.Judge.config()
 	if err != nil {
