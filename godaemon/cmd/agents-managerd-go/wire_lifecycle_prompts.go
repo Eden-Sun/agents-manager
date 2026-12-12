@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
@@ -20,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/codexmigration"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/surveywatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
 
 type promptsWiring struct {
@@ -112,8 +114,27 @@ func (p promptsWiring) retainRuns(active []string) {
 	p.reasons.RetainRuns(active)
 }
 
-func (p promptsWiring) BlockedReasonText(_ context.Context, runID string) string {
-	r, _ := p.reasons.Of(runID)
+type promptBlockedText struct {
+	questions *apicore.Runtime
+	reasons   *blockedreason.Tracker
+}
+
+func (c *core) blockedText() webpush.BlockedTextProvider {
+	return promptBlockedText{
+		questions: &apicore.Runtime{
+			Store: c.store, PendingLocal: c.pending.local, PendingRemote: c.pending.remote,
+			CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
+		},
+		reasons: c.prompts.reasons,
+	}
+}
+
+func (t promptBlockedText) PendingQuestionText(ctx context.Context, botID string) string {
+	return t.questions.PendingQuestionText(ctx, botID)
+}
+
+func (t promptBlockedText) BlockedReasonText(_ context.Context, runID string) string {
+	r, _ := t.reasons.Of(runID)
 	return r.Text
 }
 

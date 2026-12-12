@@ -2916,10 +2916,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 ### blocked 原因、dangerous rm 與問卷巡邏（#2564 L7，`wire_lifecycle_prompts.go`）
 
 - `wireLifecyclePrompts` 排在 `api_pending` 之後，單一實例放 `c.prompts`：`reasons`（`blockedreason.Tracker`）、`dangerous`／`dangerousWatch`（`dangerousrm`）、`survey`（`surveydismiss.Dismisser`）、`codexMigration`、`watcher`（`surveywatch.Watcher`）。codex 非同步提問沿用 `c.pending.codexAsync`，`blockedreason` 的提問原因就存在那一顆，不另存。
-- 指派：`c.events.in` 的 `DangerousRm`、`DangerousBlock`、`Survey`、`CodexMigration`、`CodexQuestions`、`BlockedReasons`、`FalseBlocked`；`c.lcObs.peers.blocked`；`c.lcRun.peers` 的 `BlockedReason`、`SurveyLoop`；`c.lcSend.peers.DangerousRmNotify`。`FalseBlocked` 與巡邏的選單觀察在呼叫當下取 `c.lcObs.hooks.runtime()` 的 `observed.Tracker`，沒接齊回 `errObsNotWired`。
+- 指派：`c.events.in` 的 `DangerousRm`、`DangerousBlock`、`Survey`、`CodexMigration`、`CodexQuestions`、`BlockedReasons`、`FalseBlocked`；`c.lcObs.peers.blocked`；`c.lcRun.peers` 的 `BlockedReason`、`SurveyLoop`；`c.lcSend.peers.DangerousRmNotify`；`c.misc.push` 的 `BlockedText`（先取待答題目，沒有才用 blocked 原因，同 Rust `blocked_line`）。`FalseBlocked` 與巡邏的選單觀察在呼叫當下取 `c.lcObs.hooks.runtime()` 的 `observed.Tracker`，沒接齊回 `errObsNotWired`。
 - `survey-watcher`：60 秒一輪的選單觀察與 10 秒一輪的問卷巡邏，任一邊 panic 就一起收掉、由外層重啟。送鍵的只有問卷（`surveydismiss`）、Resume 選單（`prompt.ResumeMenu`）與 codex cwd 提示，影子模式只由 `ReplayHerdr` 記錄。問卷目標以主機 fence 的 generation 代替 Rust 的 `socket_path`，主機換代就不送。
 - dangerous rm 的通知只記在行程記憶體，同一句警語＋同一個指令只講一次；daemon 重啟時框還開著會再講一次（同 Rust）。daemon 從不替使用者按。
-- 還沒接：Session paused 的觀察（Go 沒有 `runners/session_paused`）——接 `events.in.SessionPause` 的值多提供 `Observe(ctx, run)`，巡邏就會呼叫；`c.prompts.retainRuns` 等 `events.in.RetainRunState`；`c.prompts.BlockedReasonText` 等 `webpush.Service` 進 core；`messages.Service` 接上前，確認框的系統訊息只留 warn。
+- 還沒接：Session paused 的觀察（Go 沒有 `runners/session_paused`）——接 `events.in.SessionPause` 的值多提供 `Observe(ctx, run)`，巡邏就會呼叫；`c.prompts.retainRuns` 等 `events.in.RetainRunState`；`messages.Service` 接上前，確認框的系統訊息只留 warn。
 
 ### W5 分享與預覽接線（#2524）
 

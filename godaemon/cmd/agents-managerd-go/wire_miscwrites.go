@@ -35,7 +35,7 @@ type miscWiring struct {
 
 func init() {
 	const later = "misc-writes 的五條推播路由不用這一項；推播迴圈（webpush-*、schedulePush）接線時補在同一顆 c.misc.push"
-	for _, field := range []string{"PushWorth", "Translator", "BlockedText", "ReadDelay", "LineWait"} {
+	for _, field := range []string{"PushWorth", "Translator", "ReadDelay", "LineWait"} {
 		allowedNil["misc.push.d."+field] = later
 	}
 }
@@ -46,6 +46,7 @@ func wireMiscWrites(c *core) error {
 		PushSubject: c.pushSubject,
 		ReadMarks:   webpush.DBReadMarks{DB: c.store},
 		ResetSnooze: webpush.ResetSnooze{FS: c.rt.LocalFS, DataDir: c.shadowRoot},
+		BlockedText: c.blockedText(),
 	})
 	if err != nil {
 		return err
