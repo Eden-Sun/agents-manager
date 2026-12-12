@@ -52,35 +52,25 @@ func init() {
 }
 
 type patchBotIn struct {
-	Role            json.RawMessage     `json:"role" serde:"default"`
-	Model           json.RawMessage     `json:"model" serde:"default"`
-	Effort          json.RawMessage     `json:"effort" serde:"default"`
+	_               struct{}            `serde:"PatchBot"`
+	Role            **string            `json:"role" serde:"default"`
+	Model           **string            `json:"model" serde:"default"`
+	Effort          **string            `json:"effort" serde:"default"`
 	Fast            *bool               `json:"fast"`
-	Persona         json.RawMessage     `json:"persona" serde:"default"`
+	Persona         **string            `json:"persona" serde:"default"`
 	Args            *[]string           `json:"args"`
 	Autostart       *bool               `json:"autostart"`
-	AutoLowPriority *bool               `json:"auto_low_priority"`
+	AutoLowPriority *bool               `json:"auto_low_priority" serde:"default"`
 	Name            *string             `json:"name"`
 	InjectHooks     *bool               `json:"inject_hooks"`
 	AutoApprove     *bool               `json:"auto_approve"`
 	Primary         *bool               `json:"primary"`
 	ManagerUse      *bool               `json:"manager_use"`
-	Track           json.RawMessage     `json:"track" serde:"default"`
+	Track           **string            `json:"track" serde:"default"`
 	RuntimeOverride json.RawMessage     `json:"runtime_override" serde:"default"`
-	Identity        json.RawMessage     `json:"identity" serde:"default"`
+	Identity        **string            `json:"identity" serde:"default"`
 	Env             *map[string]string  `json:"env"`
 	EnvMerge        *map[string]*string `json:"env_merge"`
-}
-
-func triString(raw json.RawMessage, field string) (**string, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	var v *string
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: " + field + ": invalid type, expected a string"}
-	}
-	return &v, nil
 }
 
 type botPatch struct {
@@ -176,24 +166,15 @@ func patchBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 	if err := decodeBody(r, &in); err != nil {
 		return nil, err
 	}
-	b := &botPatch{in: in, env: in.Env}
-	var err error
-	for _, f := range []struct {
-		raw  json.RawMessage
-		name string
-		dst  ***string
-	}{{in.Role, "role", &b.role}, {in.Model, "model", &b.model}, {in.Effort, "effort", &b.effortIn}, {in.Persona, "persona", &b.persona},
-		{in.Track, "track", &b.track}, {in.Identity, "identity", &b.identity}} {
-		if *f.dst, err = triString(f.raw, f.name); err != nil {
-			return nil, err
-		}
-	}
+	b := &botPatch{in: in, env: in.Env, role: in.Role, model: in.Model, effortIn: in.Effort, persona: in.Persona, track: in.Track, identity: in.Identity}
 	if len(in.RuntimeOverride) > 0 {
 		b.overrideRaw = true
 		if string(in.RuntimeOverride) != "null" {
-			if b.overrideValue, err = decodeNumbers(in.RuntimeOverride); err != nil {
+			v, err := decodeNumbers(in.RuntimeOverride)
+			if err != nil {
 				return nil, err
 			}
+			b.overrideValue = v
 		}
 	}
 	return patchBot(ctx, rt, r.PathValue("id"), principalOf(ctx), b)

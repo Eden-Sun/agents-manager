@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export CHECK_RUST=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-disk-hint.XXXXXX")"

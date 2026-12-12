@@ -36,12 +36,14 @@ func stopBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 }
 
 func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var turn *string
-	if !optionalBody(r, map[string]axumjson.Field{"turn_id": {Dst: &turn}}) {
-		rejectJSON(w, r)
+	var b struct {
+		_      struct{} `serde:"InterruptBody"`
+		TurnID *string  `json:"turn_id"`
+	}
+	if !decodeOptionalJSON(w, r, &b) {
 		return
 	}
-	if err := rt.Stop.InterruptTurn(r.Context(), r.PathValue("id"), turn); err != nil {
+	if err := rt.Stop.InterruptTurn(r.Context(), r.PathValue("id"), b.TurnID); err != nil {
 		writeErr(w, err)
 		return
 	}

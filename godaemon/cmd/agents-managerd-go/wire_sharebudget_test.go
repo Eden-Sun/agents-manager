@@ -11,6 +11,8 @@ import (
 
 type budgetSiteEnv struct{}
 
+func (budgetSiteEnv) RemoteWired() error { return nil }
+
 func (budgetSiteEnv) ShareSiteRow(context.Context, string, bool) (*admin.SiteRow, error) {
 	return nil, nil
 }

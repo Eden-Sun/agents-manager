@@ -11,13 +11,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/toolinstall"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
 
 func wireHostLogins(c *core) error {
 	w := &c.hostSvc
-	w.locks = rq.NewHostProbeLocks()
 	logins, err := identitylogin.New(identitylogin.Deps{
 		Hosts: c.hosts.auth, Shells: w.shells, Clients: w.clients, Herdr: c.rt.HerdrPort, Assist: w.assist,
 		Tools: c.hosts.recheck.Deps, Recheck: c.hosts.recheck, Prompts: c.lcTurn.logins,
@@ -37,7 +35,7 @@ func wireHostLogins(c *core) error {
 		return err
 	}
 	rt := hostlogin.Runtime{Identities: logins, Installer: w.installer}
-	if wireHostAgy(c); w.agy != nil {
+	if w.agy = c.run.agy; w.agy != nil {
 		rt.AgyLogout = rq.AgyLogout{
 			Deps:  *w.agy,
 			Token: rq.NewAgyTokenProbe(c.rt.HostExec, c.rt.LocalFS, agyTokenHosts{c}),
@@ -47,50 +45,6 @@ func wireHostLogins(c *core) error {
 	w.login = rt
 	hostlogin.Configure(rt)
 	return nil
-}
-
-func wireHostAgy(c *core) {
-	quotas := c.run.quotaStore
-	if quotas == nil {
-		return
-	}
-	w, auth, cache := &c.hostSvc, c.hosts.auth, c.hosts.tools
-	w.agy = &rq.AgyDeps{
-		Fence: auth.Fence, IsCurrent: currentHosts{c}.IsCurrent, RunIfCurrent: auth.RunIfCurrent, Home: auth.Home,
-		Tools: cache, Store: quotas, Errors: w.agyErrors, Locks: w.locks, Now: c.rt.Clock.Now,
-		Backoff: rq.NewFencedCooldowns(c.rt.Clock.Now), AuthDenied: rq.NewFencedCooldowns(c.rt.Clock.Now),
-		EmitHostChanged: c.hosts.changes.HostChanged,
-		Detect:          c.detectHostTools,
-		Identities: func(ctx context.Context, host string) []tools.Identity {
-			list, _ := c.lcRun.launcher.Identities(ctx, host)
-			return list
-		},
-		KindDisabled: func(ctx context.Context, host string) bool { return c.run.kindPrefs.KindDisabled(ctx, host, "agy") },
-		DisabledIdentities: func(ctx context.Context, host string) []string {
-			var off []string
-			list, _ := c.lcRun.launcher.Identities(ctx, host)
-			for _, idn := range list {
-				if idn.Kind == "agy" && c.run.kindPrefs.IdentityDisabled(ctx, host, "agy", idn.Name) {
-					off = append(off, idn.Name)
-				}
-			}
-			return off
-		},
-		SetLoggedInQuiet: func(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool {
-			changed := cache.SetLoggedIn(ctx, auth, fence, host, "agy", loggedIn)
-			if changed && loggedIn {
-				turnSlots{c}.ClearAuthPush(host, "agy", "")
-			}
-			return changed
-		},
-		RecordIdentityLogin: func(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool {
-			login := c.hosts.recheck.Deps.RecordIdentityLogin(ctx, host, name, fence, &loggedIn, nil, nil)
-			if login.BecameLoggedIn {
-				c.lcTurn.loginNeed.Clear(host, name)
-			}
-			return login.Changed
-		},
-	}
 }
 
 func (c *core) identityLoggedIn(ctx context.Context, host, identity string, _ ports.HostFence) {

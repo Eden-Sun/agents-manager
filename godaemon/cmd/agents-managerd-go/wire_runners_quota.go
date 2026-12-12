@@ -56,22 +56,18 @@ func coreRunnersPeers(c *core) runnersPeers {
 	}
 }
 
-type toolsWriter func(ctx context.Context, host string, fence ports.HostFence, fn func(*tools.HostTools) bool) bool
-
 type quotaRun struct {
-	c         *core
-	cfgMu     sync.Mutex
-	lastCfg   config.QuotaCfg
-	tagMu     sync.Mutex
-	locks     *rq.HostProbeLocks
-	spaces    *probews.Registry
-	marked    rq.MarkedPane
-	claude    *rq.ClaudeProbeState
-	errors    *quotaagy.ProbeErrors
-	expiry    *rq.LoginExpiry
-	live      *live.Runtime
-	writeFor  toolsWriter
-	warnWrite sync.Once
+	c       *core
+	cfgMu   sync.Mutex
+	lastCfg config.QuotaCfg
+	tagMu   sync.Mutex
+	locks   *rq.HostProbeLocks
+	spaces  *probews.Registry
+	marked  rq.MarkedPane
+	claude  *rq.ClaudeProbeState
+	errors  *quotaagy.ProbeErrors
+	expiry  *rq.LoginExpiry
+	live    *live.Runtime
 }
 
 func (q *quotaRun) quotaCfg(context.Context) config.QuotaCfg {
@@ -87,11 +83,7 @@ func (q *quotaRun) quotaCfg(context.Context) config.QuotaCfg {
 }
 
 func (q *quotaRun) writeTools(ctx context.Context, host string, fence ports.HostFence, fn func(*tools.HostTools) bool) bool {
-	if q.writeFor == nil {
-		q.warnWrite.Do(func() { runnerHookUnwired(gapToolsWrite, "host", host) })
-		return false
-	}
-	return q.writeFor(ctx, host, fence, fn)
+	return q.c.hosts.tools.Update(ctx, q.c.hosts.auth, host, fence, fn)
 }
 
 func (q *quotaRun) isCurrent(ctx context.Context, fence ports.HostFence) bool {
@@ -383,7 +375,7 @@ func wireRunnersQuota(c *core) {
 		spaces: spaces,
 		marked: rq.MarkedPane{Clock: c.rt.Clock, Probe: spaces},
 		claude: rq.NewClaudeProbeState(now),
-		errors: quotaagy.NewProbeErrors(),
+		errors: c.hostSvc.agyErrors,
 	}
 	q.live = live.NewRuntime(c.store, q)
 	q.expiry = rq.NewLoginExpiry(rq.ExpiryDeps{
@@ -470,6 +462,7 @@ func wireRunnersQuota(c *core) {
 		Sleep:           c.rt.Clock.Sleep,
 		Now:             now,
 	}
+	c.run.agy = &agy
 	refresh := rq.AgyLoginRefresh{Deps: agy}
 	kick := &rq.AgyKickstart{
 		DB: c.store, Fences: auth, Tools: c.runnerTools(), Probes: probes, Quotas: store,

@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 type runnerSessions struct{ c *core }
@@ -26,6 +27,21 @@ func (c *core) runnerHosts() runwire.Hosts {
 	}}
 }
 
+func (c *core) pollableHosts(context.Context) []string {
+	links, err := c.hosts.sessions.Links()
+	if err != nil {
+		slog.Warn("host links unreadable; this round polls no host", "error", err)
+		return nil
+	}
+	var out []string
+	for _, l := range links {
+		if l.Name == hosts.LocalHost || l.Connected {
+			out = append(out, l.Name)
+		}
+	}
+	return out
+}
+
 func (c *core) connectedHosts(context.Context) []string {
 	links, err := c.hosts.sessions.Links()
 	if err != nil {
@@ -39,6 +55,15 @@ func (c *core) connectedHosts(context.Context) []string {
 		}
 	}
 	return out
+}
+
+func (c *core) configIdentities() []tools.Identity {
+	cfg, err := c.hosts.cfg.Get()
+	if err != nil {
+		slog.Warn("identities unreadable", "error", err)
+		return nil
+	}
+	return cfg.Identities
 }
 
 func (c *core) runnerTools() runwire.Tools {

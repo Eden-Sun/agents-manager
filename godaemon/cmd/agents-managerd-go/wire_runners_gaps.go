@@ -11,7 +11,6 @@ const (
 	gapRemoveCreated  = "removing the files a promotion created"
 	gapPushTranslate  = "webpush translator"
 	gapBlockedReason  = "run.blocked_reason"
-	gapToolsWrite     = "tools cache write"
 )
 
 var runnersGaps = map[string]string{
@@ -21,7 +20,6 @@ var runnersGaps = map[string]string{
 	gapAdoptedCapture:           "life：c.lcRun.peers.StartChildOps 未指派",
 	gapTurnEvent:                "life #2529：c.lcRun.peers.Messages 未指派，啟動復原不送 turn 事件、不寫系統訊息",
 	gapRemoveCreated:            "promote 領域：Rust promote::remove_created 未移植",
-	gapToolsWrite:               "host：tools.Cache 沒有匯出帶 fence 的寫入；額度探測得到的登入狀態與到期日不寫回快取（指派 quotaRun.writeFor）",
 	"promote":                   "promote 領域：finalize_staged_transcript／create_promoted_bot 未移植；promote intent 留著重試",
 	"HerdrPort.SessionSnapshot": "host：ports.HerdrPort 沒有 session.snapshot；runnerHerdr 認到有這個方法的實作就用，沒有時對帳與 pane 掃描整輪不做、不清任何紀錄",
 	"probe sockets":             "host：HerdrProbeClients.Sockets 與 probews.Sessions.SocketOf；未接前探測用的 workspace 認不出來",

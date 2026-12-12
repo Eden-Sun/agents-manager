@@ -30,21 +30,23 @@ func init() {
 }
 
 type hireMemberIn struct {
-	Name     string  `json:"name"`
-	Kind     *string `json:"kind" serde:"default"`
-	Model    *string `json:"model" serde:"default"`
-	Effort   *string `json:"effort" serde:"default"`
-	Identity *string `json:"identity" serde:"default"`
-	Role     *string `json:"role" serde:"default"`
-	Track    *string `json:"track" serde:"default"`
-	ForkFrom *string `json:"fork_from" serde:"default"`
+	_        struct{} `serde:"HireMember"`
+	Name     string   `json:"name"`
+	Kind     *string  `json:"kind" serde:"default"`
+	Model    *string  `json:"model" serde:"default"`
+	Effort   *string  `json:"effort" serde:"default"`
+	Identity *string  `json:"identity" serde:"default"`
+	Role     *string  `json:"role" serde:"default"`
+	Track    *string  `json:"track" serde:"default"`
+	ForkFrom *string  `json:"fork_from" serde:"default"`
 }
 
 type adoptMemberIn struct {
-	Role      *string `json:"role"`
-	Effort    *string `json:"effort"`
-	SessionID *string `json:"session_id"`
-	Track     *string `json:"track"`
+	_         struct{} `serde:"AdoptMember"`
+	Role      *string  `json:"role"`
+	Effort    *string  `json:"effort"`
+	SessionID *string  `json:"session_id"`
+	Track     *string  `json:"track"`
 }
 
 func liveBotByID(ctx context.Context, s *db.CoreStore, id string) (*db.Bot, error) {
