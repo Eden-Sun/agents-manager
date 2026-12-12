@@ -31,5 +31,5 @@ func (c *core) detectedIdentities(_ context.Context, host string) ([]tools.Ident
 		slog.Warn("settings unreadable; identities of another kind are left alone", "host", host, "error", err)
 		return nil, false
 	}
-	return tools.IdentitiesForHost(cfg.Identities, host, ht.ShellIdentities, true), true
+	return ht.IdentitiesForHost(cfg.Identities, host, true), true
 }

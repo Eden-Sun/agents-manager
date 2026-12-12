@@ -266,7 +266,7 @@ func (p stopHookPort) CodexIdentities(_ context.Context, host string) ([]tools.I
 		return nil, err
 	}
 	snap, known := p.c.hosts.tools.Snapshot(host)
-	return slices.DeleteFunc(tools.IdentitiesForHost(cfg.Identities, host, snap.ShellIdentities, known), func(id tools.Identity) bool {
+	return slices.DeleteFunc(snap.IdentitiesForHost(cfg.Identities, host, known), func(id tools.Identity) bool {
 		return id.Kind != "codex"
 	}), nil
 }

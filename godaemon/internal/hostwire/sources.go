@@ -124,7 +124,7 @@ func (i Identities) IdentityForHost(ctx context.Context, host ports.HostID, name
 		return nil, err
 	}
 	ht, known := i.Tools.Snapshot(host)
-	id, ok := tools.IdentityForHost(tools.IdentitiesForHost(cfg, host, ht.ShellIdentities, known), name)
+	id, ok := tools.IdentityForHost(ht.IdentitiesForHost(cfg, host, known), name)
 	if !ok {
 		if strings.TrimSpace(name) != "agy" {
 			return nil, nil

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 const l29CWD = "/home/user/zz-proj"
@@ -251,5 +252,48 @@ func TestRemotePreTrustResolvesSymlinksAndKeepsTheSymlink(t *testing.T) {
 	}
 	if !b.trusted(target, l29CWD) || b.json(target)["numStartups"] != 1.0 {
 		t.Fatal("要寫進連結指到的檔並保留內容")
+	}
+}
+
+func TestRemotePaneEnvDoesNotFallBackToARejectedAliasName(t *testing.T) {
+	b := newRemoteBox(t, `
+[[identities]]
+name = "cc1"
+kind = "claude"
+[identities.env]
+CLAUDE_CONFIG_DIR = "$HOME/.fixture"
+TOKEN = "FAKE_HOSTLESS_VALUE"
+`)
+	ctx := context.Background()
+	if err := b.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "INSERT INTO projects (id,path,label,host,created_at) VALUES ('fixture','/fixture','fixture','gpu','t')")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fence, err := b.hosts.auth.Fence(ctx, "gpu")
+	if err != nil || fence == nil {
+		t.Fatalf("fixture authority: %v", err)
+	}
+	name := "cc1"
+	bot := db.Bot{ID: "fixture-bot", ProjectID: "fixture", Kind: "claude", EnvJSON: "{}", Identity: &name}
+	for _, blocked := range [][]string{nil, {"cc1"}} {
+		if !b.hosts.tools.Publish(ctx, b.hosts.auth, "gpu", tools.HostTools{UnsyncableAliases: blocked}, *fence) {
+			t.Fatal("snapshot was not published")
+		}
+		env, err := b.lcRun.run.Setup.PaneEnv(ctx, bot, "gpu", "fixture-run", "fixture-bot", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := env["TOKEN"]; (got == "FAKE_HOSTLESS_VALUE") != (len(blocked) == 0) {
+			t.Fatal("remote pane resolved the wrong identity")
+		}
+		if len(blocked) > 0 && (env["CLAUDE_CONFIG_DIR"] != "" || strings.Contains(env["AM_IDENTITIES"], "cc1")) {
+			t.Fatal("the rejected identity was propagated to the remote pane")
+		}
+		fence, err = b.hosts.auth.Fence(ctx, "gpu")
+		if err != nil || fence == nil {
+			t.Fatalf("fixture authority: %v", err)
+		}
 	}
 }

@@ -62,13 +62,7 @@ func (c *Cache) publish(ctx context.Context, auth ports.HostAuthority, host stri
 		return false
 	}
 	if previous := c.hosts[host]; previous != nil && !aliasComplete {
-		ht.ShellIdentities = slices.Clone(previous.ShellIdentities)
-		for _, name := range previous.UnsyncableAliases {
-			if !slices.Contains(ht.UnsyncableAliases, name) {
-				ht.UnsyncableAliases = append(ht.UnsyncableAliases, name)
-			}
-		}
-		sort.Strings(ht.UnsyncableAliases)
+		ht.carryAliasSnapshot(*previous)
 	}
 	ht.ShellIdentities = slices.DeleteFunc(ht.ShellIdentities, func(i Identity) bool { return slices.Contains(ht.UnsyncableAliases, i.Name) })
 	for _, name := range ht.UnsyncableAliases {
@@ -97,10 +91,23 @@ func (c *Cache) write(ctx context.Context, auth ports.HostAuthority, host string
 	return fn(ht)
 }
 
-func execText(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, cmd string, budget time.Duration) (string, error) {
+func (ht *HostTools) carryAliasSnapshot(previous HostTools) {
+	ht.ShellIdentities = slices.Clone(previous.ShellIdentities)
+	for _, name := range previous.UnsyncableAliases {
+		if !slices.Contains(ht.UnsyncableAliases, name) {
+			ht.UnsyncableAliases = append(ht.UnsyncableAliases, name)
+		}
+	}
+	sort.Strings(ht.UnsyncableAliases)
+}
+
+func execText(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, cmd string, budget time.Duration, requireComplete bool) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	res, err := exec.Exec(cctx, fence, cmd, nil)
+	if requireComplete && (err != nil || res.StdoutTruncated || res.StderrTruncated || res.ExitCode != 0) {
+		return "", fmt.Errorf("tool probe failed (exit %d)", res.ExitCode)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -122,24 +129,28 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	}
 	tools := ParseProbe(out)
 	shell, blocked := parseAliasSnapshot(out)
+	complete := aliasProbeComplete(out)
 	ht := HostTools{
 		Tools:             tools,
-		Identities:        detectIdentities(ctx, d, host, fence, tools, shell),
 		ShellIdentities:   shell,
 		UnsyncableAliases: blocked,
 		UTCOffsetSecs:     ParseUTCOffset(out),
 		HerdrCLI:          ParseHerdrCLI(out),
 		CheckedAt:         d.Now(),
 	}
-	if !d.Cache.publish(ctx, d.Auth, host, ht, fence, aliasProbeComplete(out)) {
+	if previous, ok := d.Cache.snapshot(host); ok && !complete {
+		ht.carryAliasSnapshot(previous)
+	}
+	ht.Identities = detectIdentities(ctx, d, host, fence, tools, ht.ShellIdentities, ht.UnsyncableAliases)
+	if !d.Cache.publish(ctx, d.Auth, host, ht, fence, complete) {
 		return Detection{}, SupersededError{Host: host}
 	}
 	ht, _ = d.Cache.snapshot(host)
 	return Detection{Tools: ht, ProbeOut: privateProbeOutput(out)}, nil
 }
 
-func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, tools map[string]ToolInfo, shell []Identity) map[string]IdentityInfo {
-	all := MergeIdentities(d.Config(ctx), host, shell, true)
+func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, tools map[string]ToolInfo, shell []Identity, blocked []string) map[string]IdentityInfo {
+	all := mergeIdentities(d.Config(ctx), host, shell, true, blocked)
 	if len(all) == 0 {
 		return map[string]IdentityInfo{}
 	}
@@ -212,7 +223,7 @@ func detectIdentities(ctx context.Context, d Deps, host string, fence ports.Host
 		kinds[it.Name] = it.Kind
 	}
 	script := IdentityProbeSh(items)
-	probed, err := execText(ctx, d.Exec, fence, script, IdentityProbeTimeout)
+	probed, err := execText(ctx, d.Exec, fence, script, IdentityProbeTimeout, false)
 	if err == nil {
 		for name, info := range ParseIdentityProbe(probed, kinds, d.Now()) {
 			if prev, ok := out[name]; ok {
@@ -245,7 +256,7 @@ func prevIdentity(known map[string]IdentityInfo, name string) *IdentityInfo {
 }
 
 func ProbeHerdrCLI(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence) *string {
-	out, err := execText(ctx, exec, fence, HerdrCLISh, ProbeTimeout)
+	out, err := execText(ctx, exec, fence, HerdrCLISh, ProbeTimeout, false)
 	if err != nil {
 		return nil
 	}
@@ -257,13 +268,7 @@ func aliasProbeComplete(out string) bool {
 }
 
 func execProbe(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, script string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, ProbeTimeout)
-	defer cancel()
-	res, err := exec.Exec(ctx, fence, script, nil)
-	if err != nil || res.StdoutTruncated || res.StderrTruncated || res.ExitCode != 0 {
-		return "", fmt.Errorf("tool probe failed (exit %d)", res.ExitCode)
-	}
-	return res.Stdout, nil
+	return execText(ctx, exec, fence, script, ProbeTimeout, true)
 }
 
 func privateProbeOutput(out string) string {
@@ -323,13 +328,13 @@ func EnsureAgyShadowHome(ctx context.Context, exec ports.HostExecPort, fence por
 	if dir == realHome {
 		return nil
 	}
-	_, err := execText(ctx, exec, fence, AgyShadowHomeSh(dir, realHome), AgyShadowTimeout)
+	_, err := execText(ctx, exec, fence, AgyShadowHomeSh(dir, realHome), AgyShadowTimeout, false)
 	return err
 }
 
 func (d Deps) identityForHostCached(ctx context.Context, host, name string) (Identity, bool) {
 	cached, known := d.Cache.snapshot(host)
-	list := IdentitiesForHost(d.Config(ctx), host, cached.ShellIdentities, known)
+	list := cached.IdentitiesForHost(d.Config(ctx), host, known)
 	return IdentityForHost(list, name)
 }
 
@@ -385,7 +390,7 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 		script += " " + q
 	}
 	script += " " + LoginProbeStderr(idn.Kind) + " </dev/null"
-	answer, err := execText(ctx, d.Exec, fence, script, AgyShadowTimeout)
+	answer, err := execText(ctx, d.Exec, fence, script, AgyShadowTimeout, false)
 	if err != nil {
 		return out
 	}

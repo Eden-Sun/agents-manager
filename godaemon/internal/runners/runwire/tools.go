@@ -33,7 +33,7 @@ var _ runaux.ToolLookup = Tools{}
 
 func (t Tools) identities(host string) []tools.Identity {
 	cached, known := t.View.Snapshot(host)
-	return tools.IdentitiesForHost(t.Config(), host, cached.ShellIdentities, known)
+	return cached.IdentitiesForHost(t.Config(), host, known)
 }
 
 func (t Tools) CachedPath(_ context.Context, host, kind string) (string, bool) {

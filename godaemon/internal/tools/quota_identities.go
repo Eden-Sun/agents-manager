@@ -13,7 +13,7 @@ var _ qm.Identities = QuotaIdentities{}
 
 func (q QuotaIdentities) IdentityForHost(host, name string) (qm.IdentityCfg, bool) {
 	cached, known := q.Cache.snapshot(host)
-	list := IdentitiesForHost(q.Config(), host, cached.ShellIdentities, known)
+	list := cached.IdentitiesForHost(q.Config(), host, known)
 	id, ok := IdentityForHost(list, name)
 	if !ok {
 		return qm.IdentityCfg{}, false

@@ -105,7 +105,7 @@ func (q *quotaRun) detect(ctx context.Context, host string) error {
 
 func (q *quotaRun) identities(_ context.Context, host string) []tools.Identity {
 	seen, known := q.c.hosts.tools.Snapshot(host)
-	return tools.IdentitiesForHost(q.c.configIdentities(), host, seen.ShellIdentities, known)
+	return seen.IdentitiesForHost(q.c.configIdentities(), host, known)
 }
 
 func (q *quotaRun) names(ctx context.Context, stmt string, args ...any) ([]string, error) {

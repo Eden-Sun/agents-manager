@@ -44,7 +44,7 @@ func (a apiCreation) IdentityKind(_ context.Context, host, name string) (string,
 		return "", false
 	}
 	ht, known := a.c.hosts.tools.Snapshot(host)
-	id, ok := tools.IdentityForHost(tools.IdentitiesForHost(cfg.Identities, host, ht.ShellIdentities, known), name)
+	id, ok := tools.IdentityForHost(ht.IdentitiesForHost(cfg.Identities, host, known), name)
 	if !ok {
 		return "", false
 	}
