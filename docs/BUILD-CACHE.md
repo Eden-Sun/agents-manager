@@ -124,9 +124,15 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### 合併 Go 分支（`scripts/go-merge.sh`，#2564）
 
-`scripts/go-merge.sh <分支> [目標]`：目標預設 `go/stage1`，不可以是 `main`。分支先推到 origin；腳本在暫時的 worktree 把它併進最新的 `origin/<目標>`（merge commit），遠端 `gofmt -l` 乾淨、`go build ./...` 編得過就推，印出 hash。**不跑測試**。不碰主樹、不 force，可以多人同時跑；撞到別人先推會自動重併重編（最多 10 次）。
+`scripts/go-merge.sh [--checked] <分支>`：分支要先推到 origin。在暫時的 worktree 把 `origin/<分支>` rebase 到最新 `origin/main`，跑 `scripts/ci-rules_test.sh` 與遠端 Go 全套（`gofmt -l`、`go build`、`go vet`、`go test -race -count=1`，都是 `./...`），綠了直接推上 `origin/main`（不 force），印出 hash。主樹不動，可以多人同時跑。
 
-衝突列出檔案並 exit 3，只有 `docs/GO-DAEMON.md` 與 `scripts/ci-rules.tsv` 自動兩邊都留。其他結束碼：2 用法或設定錯誤、4 gofmt／build 失敗、5 推不上去、75 遠端不可用（不退回本機）。遠端每次用新的 `~/agm-merge/run.*`，跑完就刪，不碰 `go-remote.sh` 的 `~/agm-ci`。
+- 衝突：列出檔案、還原、exit 3。只有 `docs/GO-DAEMON.md` 與 `scripts/ci-rules.tsv` 兩邊都留；但 `ci-rules.tsv` 合出同一樣式兩列不同內容時只有第一列會生效，一樣 exit 3。
+- 改動屬於 Rust、web、ops 的檢查範圍（照 `scripts/ci-rules.tsv`；`ci-rules.tsv`、`ci-rules-golden.tsv`、`p3_pending*` 除外）就 exit 6：先在分支上跑 `scripts/check.sh changed`，綠了再加 `--checked`。`--checked` 只放行這一關，Go 全套照跑。
+- 別人先推了主幹：重接、只重跑受影響的套件（`scripts/check-go-affected.sh`，與上一輪驗過的內容比），最多 3 次，再撞就 exit 5。推送被拒但主幹沒變也是 exit 5，不重試。
+- 遠端設定同上；沒設定 exit 2，連不上或中途斷線 exit 75，**不退回本機**。每次用新的 `~/agm-merge/run.*`，跑完就刪；`~/agm-merge/w/<k>.d` 是固定名額路徑（8 個），讓 Go 編譯快取不隨目錄失效。不碰 `go-remote.sh` 的 `~/agm-ci`。
+- 檢查失敗 exit 4。staticcheck、exhaustive 與三平台 build 不在這裡跑，分支自己的 `scripts/check.sh changed` 才有。
+
+`scripts/go-merge.sh --stage [基底] <分支>`（go-p3 階段內用這個）：基底預設 `go/stage1`，不可以是 `main`；只給一個名字時那是分支。把分支併進最新的基底（merge commit），遠端 `gofmt -l` 乾淨、`go build ./...` 編得過就推到該基底。不跑測試、`vet` 與 `ci-rules_test.sh`，不看 `--checked`，也不查 `ci-rules.tsv` 重複樣式；撞到別人先推自動重併重編，最多 5 次。其餘（衝突處理、暫時 worktree、遠端目錄、結束碼）同上。
 
 ### schema 守門（Go 版）
 
