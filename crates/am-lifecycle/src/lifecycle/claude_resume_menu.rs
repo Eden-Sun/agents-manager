@@ -67,7 +67,8 @@ async fn current_body(
 }
 
 /// `true` 只代表警告已關閉；原訊息仍由 delivery 的 transcript/session fence 證明。
-/// 只在游標已停在 Resume 時按一次 Enter；不移動游標。畫面改變或權威失效時不盲按、不重貼訊息。
+/// 舊框只在游標已停在 Resume 時按一次 Enter；2.1.341 摘要框逐格往下移游標到 `Don't ask again` 再按 Enter，
+/// 每一步都重讀畫面並核對權威。畫面改變或權威失效時不盲按、不重貼訊息。
 pub fn accept_if_shown<'a>(
     app: &'a (impl Db + HerdrRoutes + HostsAccess),
     run: &'a db::Run,
@@ -320,7 +321,8 @@ async fn accept_on_body_inner(
     };
     let mut answered = false;
     let mut seen = false;
-    for _ in 0..2 {
+    let mut summary_from: Option<u8> = None;
+    for _ in 0..4 {
         let read = client.pane_read(pane, "visible", 80).await?;
         let Some(choice) = cold_resume_choice(&read.text) else {
             if seen
@@ -341,9 +343,20 @@ async fn accept_on_body_inner(
         if answered {
             return Err(give_up_after_observation(app, run, &bot, client, STILL_SHOWN, true, now, observed_menu_pending).await);
         }
-        if choice != ResumeChoice::Resume {
-            return Err(give_up_after_observation(app, run, &bot, client, CURSOR_NOT_ON_RESUME, true, now, observed_menu_pending).await);
-        }
+        let confirm = matches!(choice, ResumeChoice::Resume | ResumeChoice::SummaryPrompt(3));
+        let keys: &[&str] = match choice {
+            ResumeChoice::Resume | ResumeChoice::SummaryPrompt(3) => &["enter"],
+            ResumeChoice::SummaryPrompt(n @ 1..=2) => {
+                if summary_from.is_some_and(|from| n != from + 1) {
+                    return Err(give_up_after_observation(app, run, &bot, client, SCREEN_CHANGED, true, now, observed_menu_pending).await);
+                }
+                summary_from = Some(n);
+                &["down"]
+            }
+            _ => {
+                return Err(give_up_after_observation(app, run, &bot, client, CURSOR_NOT_ON_RESUME, true, now, observed_menu_pending).await);
+            }
+        };
         #[cfg(feature = "test-hooks")]
         super::race_point::hit("cold_resume_before_key", &run.id).await;
         if !current(app, run, client).await? {
@@ -361,13 +374,15 @@ async fn accept_on_body_inner(
             return Err(give_up_after_observation(app, run, &bot, client, AUTHORITY_CHANGED, false, now, observed_menu_pending).await);
         }
         let sent = app.hosts()
-            .run_if_current(&client.fence, client.pane_send_keys(pane, &["enter"]))
+            .run_if_current(&client.fence, client.pane_send_keys(pane, keys))
             .await;
         let Some(sent) = sent else {
             return Err(give_up_after_observation(app, run, &bot, client, AUTHORITY_CHANGED, false, now, observed_menu_pending).await);
         };
         sent?;
-        answered = true;
+        if confirm {
+            answered = true;
+        }
         tokio::time::sleep(pane_settle(SETTLE)).await;
     }
     Err(give_up_after_observation(app, run, &bot, client, STILL_SHOWN, seen, now, observed_menu_pending).await)

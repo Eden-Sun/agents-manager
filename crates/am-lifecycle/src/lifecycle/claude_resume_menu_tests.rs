@@ -2,6 +2,7 @@ use super::*;
 use crate::tui_prompts::{cold_resume_choice, ResumeChoice};
 const ACTUAL: &str = include_str!("fixtures/claude-2.1.304-cold-resume.txt");
 const SYNTHETIC: &str = include_str!("fixtures/claude-2.1.304-cold-resume-unsent-synthetic.txt");
+const SUMMARY: &str = include_str!("fixtures/claude-2.1.341-cold-resume-summary.txt");
 #[test]
 fn cold_resume_actual_is_not_ready_an_error_a_reply_or_a_human_question() {
     assert_eq!(cold_resume_choice(ACTUAL), Some(ResumeChoice::Resume));
@@ -80,6 +81,67 @@ fn cold_resume_synthetic_all_of_limit_and_wrapped_warning_are_supported() {
         startup_status("codex", ACTUAL, AgentStatus::Idle),
         AgentStatus::Idle
     );
+}
+#[test]
+fn cold_resume_summary_prompt_is_not_ready_an_error_a_reply_or_a_human_question() {
+    assert_eq!(cold_resume_choice(SUMMARY), Some(ResumeChoice::SummaryPrompt(1)));
+    for reported in [AgentStatus::Idle, AgentStatus::Blocked] {
+        assert_eq!(
+            startup_status("claude", SUMMARY, reported),
+            AgentStatus::Unknown
+        );
+    }
+    assert_eq!(
+        super::super::delivery::box_state("claude", SUMMARY),
+        crate::composer_parse::BoxState::Unready
+    );
+    assert!(super::super::screen::clean_screen("claude", SUMMARY).is_none());
+    assert!(super::super::screen::extract_reply("claude", SUMMARY).is_none());
+    assert!(crate::turn_error::api_error_line(SUMMARY).is_none());
+    assert!(!crate::tui_prompts::awaits_menu_choice(SUMMARY));
+    assert!(crate::tui_prompts::permission_prompt(SUMMARY).is_none());
+    assert!(crate::child_alerts::alertable_question(SUMMARY).is_none());
+    assert_eq!(
+        startup_status("codex", SUMMARY, AgentStatus::Idle),
+        AgentStatus::Idle
+    );
+}
+#[test]
+fn cold_resume_summary_prompt_reports_the_focused_option() {
+    let on_second = SUMMARY
+        .replace("❯ 1. Resume from summary", "  1. Resume from summary")
+        .replace("  2. Resume full session as-is", "❯ 2. Resume full session as-is");
+    assert_ne!(on_second, SUMMARY);
+    assert_eq!(cold_resume_choice(&on_second), Some(ResumeChoice::SummaryPrompt(2)));
+    let on_third = on_second
+        .replace("❯ 2. Resume full session as-is", "  2. Resume full session as-is")
+        .replace("  3. Don't ask again", "❯ 3. Don't ask again");
+    assert_ne!(on_third, on_second);
+    assert_eq!(cold_resume_choice(&on_third), Some(ResumeChoice::SummaryPrompt(3)));
+    let unfocused = SUMMARY.replace("❯ 1. Resume from summary", "  1. Resume from summary");
+    assert_eq!(cold_resume_choice(&unfocused), Some(ResumeChoice::SummaryPrompt(0)));
+    let wrapped = SUMMARY.replace(
+        "Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.",
+        "Resuming the full session uses a lot of your usage limits. Resuming from a\n  summary uses less.",
+    );
+    assert_ne!(wrapped, SUMMARY);
+    assert_eq!(cold_resume_choice(&wrapped), Some(ResumeChoice::SummaryPrompt(1)));
+}
+#[test]
+fn cold_resume_summary_lookalikes_never_authorize_keys() {
+    for screen in [
+        SUMMARY.replace("\n  3. Don't ask again", ""),
+        SUMMARY.replace("Don't ask again", "Cancel"),
+        SUMMARY.replace("Resume from a summary uses less", "Resume from a summary uses more"),
+        SUMMARY.replace("This session is 11h 9m old and 340.1k tokens.", "This session is brand new."),
+        SUMMARY.replace("340.1k tokens", "340.1k"),
+        format!("{SUMMARY}\n● This is just a quoted example.\n"),
+        format!("{SUMMARY}\n────────────────\n❯\n────────────────\n"),
+        format!("{SUMMARY}\n────────────────\n❯ a user's draft\n────────────────\n"),
+        "The menu said: Resume from summary uses less. And don't ask again.\nThis session is a quoted line.\n".to_string(),
+    ] {
+        assert_eq!(cold_resume_choice(&screen), None, "{screen}");
+    }
 }
 #[test]
 fn cold_resume_warn_table_writes_each_reason_once_per_run() {

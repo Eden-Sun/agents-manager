@@ -10,6 +10,7 @@ mod tests {
     use crate::tui_prompts::{cold_resume_choice, ResumeChoice};
     const ACTUAL: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.304-cold-resume.txt");
     const SYNTHETIC: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.304-cold-resume-unsent-synthetic.txt");
+    const SUMMARY: &str = include_str!("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.341-cold-resume-summary.txt");
     fn synthetic_on_resume() -> String {
         let moved = SYNTHETIC.replace(
             "    Resume\n  ❯ Start a new conversation",
@@ -473,6 +474,47 @@ mod tests {
             assert!(env.herdr.calls_to("pane.send_keys").is_empty(), "{name}");
             assert_eq!(env.herdr.pane(&pane).unwrap().cold_resume_menu.as_deref(), Some(menu.as_str()), "{name}");
         }
+    }
+    #[tokio::test]
+    async fn cold_resume_summary_start_moves_down_twice_to_dont_ask_again() {
+        let (env, _, run, _) = fixture(Some(SUMMARY)).await;
+        sqlx::query("UPDATE runs SET state='starting' WHERE id=?")
+            .bind(&run.id)
+            .execute(&env.app.db)
+            .await
+            .unwrap();
+        assert_eq!(
+            after_start(&env.app, "claude", &run.id, AgentStatus::Blocked, None).await,
+            AgentStatus::Idle
+        );
+        let keys: Vec<_> = env.herdr.calls_to("pane.send_keys").into_iter().map(|p| p["keys"].clone()).collect();
+        assert_eq!(keys, vec![json!(["down"]), json!(["down"]), json!(["enter"])]);
+        let pane = run.pane_id.clone().unwrap();
+        assert!(env.herdr.pane(&pane).unwrap().cold_resume_menu.is_none());
+    }
+    #[tokio::test]
+    async fn cold_resume_summary_on_second_option_moves_once() {
+        let on_second = SUMMARY
+            .replace("❯ 1. Resume from summary", "  1. Resume from summary")
+            .replace("  2. Resume full session as-is", "❯ 2. Resume full session as-is");
+        assert_ne!(on_second, SUMMARY);
+        assert_eq!(cold_resume_choice(&on_second), Some(ResumeChoice::SummaryPrompt(2)));
+        let (env, _, run, _) = fixture(Some(&on_second)).await;
+        assert!(accept_if_shown(&env.app, &run).await.unwrap());
+        let keys: Vec<_> = env.herdr.calls_to("pane.send_keys").into_iter().map(|p| p["keys"].clone()).collect();
+        assert_eq!(keys, vec![json!(["down"]), json!(["enter"])]);
+    }
+    #[tokio::test]
+    async fn cold_resume_summary_unfocused_never_sends_a_key() {
+        let unfocused = SUMMARY.replace("❯ 1. Resume from summary", "  1. Resume from summary");
+        assert_ne!(unfocused, SUMMARY);
+        assert_eq!(cold_resume_choice(&unfocused), Some(ResumeChoice::SummaryPrompt(0)));
+        let (env, _, run, _) = fixture(Some(&unfocused)).await;
+        let pane = run.pane_id.clone().unwrap();
+        let err = accept_if_shown(&env.app, &run).await.unwrap_err();
+        assert_eq!(err.to_string(), PENDING);
+        assert!(env.herdr.calls_to("pane.send_keys").is_empty());
+        assert_eq!(env.herdr.pane(&pane).unwrap().cold_resume_menu.as_deref(), Some(unfocused.as_str()));
     }
     #[tokio::test]
     async fn cold_resume_alert_waits_sixty_seconds_dedupes_and_omits_screen_and_session() {

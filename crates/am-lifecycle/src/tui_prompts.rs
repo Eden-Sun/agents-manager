@@ -689,14 +689,22 @@ pub enum ResumeChoice {
     Resume,
     NewConversation,
     Unfocused,
+    /// Claude 2.1.341 的三選項冷續接框（`Resume from summary`／`Resume full session as-is`／`Don't ask again`）：
+    /// 夾帶目前游標在哪一項（1～3），0 表示沒有游標或多個游標。
+    SummaryPrompt(u8),
 }
 
 /// Claude 2.1.304 的冷快取警告。只認最底下完整的框，不能把回覆引文或其他 Resume 選單當成授權。
 /// 啟動時選項帶編號；idle 變體沒有編號，輸入中的訊息由 CLI 自己保留。
+/// 2.1.341 起同一位置改成三選項摘要框（見 [`cold_summary_prompt_choice`]），兩種文案都認。
 pub fn cold_resume_choice(screen: &str) -> Option<ResumeChoice> {
     let plain = crate::composer_parse::strip_ansi(screen);
     let raw: Vec<&str> = plain.lines().filter(|l| !l.trim().is_empty()).collect();
     let tail = &raw[raw.len().saturating_sub(24)..];
+    cold_resume_choice_in(tail).or_else(|| cold_summary_prompt_choice(tail))
+}
+
+fn cold_resume_choice_in(tail: &[&str]) -> Option<ResumeChoice> {
     let title = tail.iter().rposition(|l| norm_line(l) == "resume this conversation?")?;
     if title == 0 || !is_solid_rule(tail[title - 1]) {
         return None;
@@ -730,6 +738,46 @@ pub fn cold_resume_choice(screen: &str) -> Option<ResumeChoice> {
         (false, false) => Some(ResumeChoice::Unfocused),
         _ => None,
     }
+}
+
+/// Claude 2.1.341 的冷續接摘要框：說明先講 session 年齡與「Resuming the full session uses …」，
+/// 選項依序是 `1. Resume from summary …`、`2. Resume full session as-is`、`3. Don't ask again`，
+/// 最底是 `enter to confirm · esc to cancel`。守門照 [`cold_resume_choice_in`] 的形狀：
+/// 說明與三個選項各自成行、框裡沒有對話輸出或實線、輸入列不是空的，缺任何一段都不認。
+fn cold_summary_prompt_choice(tail: &[&str]) -> Option<ResumeChoice> {
+    let start = tail.iter().rposition(|l| norm_line(l).contains("this session is"))?;
+    let body = &tail[start..];
+    if composer_is_idle(body) || body.iter().any(|l| is_agent_output_line(l) || is_solid_rule(l)) {
+        return None;
+    }
+    let normalized: Vec<String> = body.iter().map(|l| norm_line(l)).collect();
+    let option = |from: usize, prefix: &str| normalized[from..].iter().position(|l| l.starts_with(prefix)).map(|i| from + i);
+    let first = option(0, "1. resume from summary")?;
+    let second = option(first + 1, "2. resume full session as-is")?;
+    let third = normalized[second..]
+        .iter()
+        .position(|l| l.replace('’', "'").starts_with("3. don't ask again"))
+        .map(|i| second + i)?;
+    let explanation = flatten(&body[..first].join(" "));
+    if !explanation.contains("this session is")
+        || !explanation.contains("old and")
+        || !explanation.contains("tokens")
+        || !explanation.contains("resuming the full session uses")
+        || !explanation.contains("resuming from a summary uses less")
+        || !normalized.last()?.starts_with("enter to confirm")
+    {
+        return None;
+    }
+    let cursor = |i: usize| body[i].trim_start().starts_with('❯');
+    let focused = [first, second, third]
+        .into_iter()
+        .enumerate()
+        .find(|(_, i)| cursor(*i))
+        .map_or(0, |(n, _)| (n + 1) as u8);
+    if [first, second, third].iter().filter(|&&i| cursor(i)).count() > 1 {
+        return Some(ResumeChoice::SummaryPrompt(0));
+    }
+    Some(ResumeChoice::SummaryPrompt(focused))
 }
 
 /// 2.1.287 的 held message 框：別的 session 用 SendMessage 送來、但兩邊權限模式不同，訊息被扣住等使用者決定（#775）。
