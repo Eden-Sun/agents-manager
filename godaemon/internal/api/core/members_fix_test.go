@@ -219,8 +219,10 @@ func TestAnEditedNewEntrySurvivesFailedDetach(t *testing.T) {
 		}
 	}
 	e.ddl("CREATE TRIGGER boom BEFORE UPDATE OF managed_by ON bots BEGIN SELECT RAISE(ABORT,'no detach'); END")
-	if _, err := e.adopt(user, "kid", `{"role":"advisor"}`); err == nil {
-		t.Fatal("detach must fail")
+	_, err := e.adopt(user, "kid", `{"role":"advisor"}`)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcUpstream || !strings.Contains(lc.Message, "no detach") {
+		t.Fatalf("detach error = %v", err)
 	}
 	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
 		t.Fatalf("row = %q", got)
