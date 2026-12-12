@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -54,7 +55,11 @@ func WritePrivate(ctx context.Context, lfs ports.LocalFS, path string, data []by
 	return lfs.WriteFileAtomic(ctx, path, data, privateFileMode)
 }
 
+var vapidMu sync.Mutex
+
 func loadOrCreateKey(ctx context.Context, lfs ports.LocalFS, dir string) (*ecdsa.PrivateKey, error) {
+	vapidMu.Lock()
+	defer vapidMu.Unlock()
 	p := vapidPath(dir)
 	if raw, err := lfs.ReadFile(ctx, p, 0); err == nil {
 		var vf vapidFile
