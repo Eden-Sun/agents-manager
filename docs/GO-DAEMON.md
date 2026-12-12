@@ -1674,6 +1674,19 @@ Rust 的 `poller` 畫面函式在 Go 為純函式，claude 專屬判斷走注入
 
 claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 實作後補測，見 `reports/go-p3-2c-test-mapping.tsv`。
 
+### 選單收據與誤報 blocked（`lifecycle/observed/menu*.go`、`false_blocked.go`）
+
+| Rust（`observed_status`） | Go（`*observed.Tracker`） | 說明 |
+|---|---|---|
+| `observe_menu`、`observe_permission_notification` | `ObserveMenu`、`ObservePermissionNotification` | 畫面有選單就以 CAS 寫 `blocked` 並留收據（`menu:<run>`）；連續兩次讀到畫面已清才以 CAS 改回 `unknown`。拿不到 bot 鎖時 permission 路徑回 `ErrPermissionObservationBusy` 讓 hook 重試 |
+| `menu_owned`、`false_blocked_owned`、`other_menu_owner`、`eligible_menu_turn`、`reset_menu_clear_count` | `MenuOwned`、`FalseBlockedOwned`、私有同名 | |
+| `settle_false_blocked`、`reblock_if_prompt`、`clears` | `SettleFalseBlocked`、`ReblockIfPrompt`、`Tracker.clear` | 兩次讀取且相隔至少 1 秒（`Clock` 計時）才改；`RetainMenuReceipts` 一併修剪 `clear` |
+| `race_point("observed_menu_before_cas")` | `racepoint.Hit(ctx, PointMenuBeforeCAS, run)` | |
+
+hookless：`is_hookless`、`truncate_hookless_reply` → `poller.IsHookless`、`TruncateHooklessReply`（`HooklessReplyMax`、`AdoptedCaptureDelay`）。
+
+未接線：`runners/events` 的 `FalseBlocked` 與 hookrecv 的 permission Notification 尚未注入 `*observed.Tracker`；`remote_permission_notification_is_processed_once_from_inbox`、`prompt_submit_does_not_confirm_delivery` 隨接線補測。
+
 ### 段一：卡住回合收尾（`internal/lifecycle/stuckturns`）
 
 | Rust | Go | 說明 |
