@@ -295,7 +295,7 @@ func busy(c reconcile.Cand) bool {
 	}
 	switch why.Code() {
 	case reconcile.SkipWorking.Code(), reconcile.SkipBlocked.Code(), reconcile.SkipUnknownStatus.Code(),
-		reconcile.SkipTurnInFlight.Code(), reconcile.SkipBackgroundJobs(0).Code():
+		reconcile.SkipTurnInFlight.Code(), reconcile.SkipBackgroundJobs(0).Code(), reconcile.SkipStateUnreadable.Code():
 		return true
 	}
 	return false

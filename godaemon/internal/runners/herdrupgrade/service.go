@@ -84,6 +84,12 @@ type update struct {
 	host    string
 	session string
 	target  string
+	state   *updateState
+}
+
+type updateState struct {
+	window  *Window
+	swapped []swapped
 }
 
 func (s *Service) sessionForResponse(host string) string {
@@ -155,7 +161,7 @@ func (s *Service) Start(ctx context.Context, host string, targetVersion *string)
 	if err != nil {
 		return nil, &ports.LcError{Kind: ports.LcUpstream, Message: "讀不到 bot 狀態，沒有開始：" + err.Error()}
 	}
-	u := update{id: db.NewULID(), host: host, session: s.sessionForResponse(host), target: target}
+	u := update{id: db.NewULID(), host: host, session: s.sessionForResponse(host), target: target, state: &updateState{}}
 	holder, claimed := s.d.Registry.claim(Progress{
 		UpdateID:             u.id,
 		Host:                 host,
@@ -185,7 +191,15 @@ func (s *Service) Start(ctx context.Context, host string, targetVersion *string)
 	}
 	s.d.Tasks.Go(context.WithoutCancel(ctx), taskName, func(ctx context.Context) {
 		defer s.d.Registry.release(u.id)
-		done := s.run(ctx, ops, u)
+		done := func() (result map[string]any) {
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("herdr update panicked", "update", u.id, "panic", r)
+					result = s.panicResult(context.WithoutCancel(ctx), u, r)
+				}
+			}()
+			return s.run(ctx, ops, u)
+		}()
 		s.d.Registry.release(u.id)
 		s.emit(ctx, EventDone, done)
 	})
@@ -204,6 +218,33 @@ func (s *Service) Start(ctx context.Context, host string, targetVersion *string)
 		"will_resume":            resume,
 		"children_lost":          childrenJSON(plan.Children),
 	}, nil
+}
+
+func (s *Service) panicResult(ctx context.Context, u update, r any) map[string]any {
+	detail := fmt.Sprintf("更新途中發生未預期錯誤（%v）", r)
+	if u.state != nil {
+		if len(u.state.swapped) > 0 {
+			detail += fmt.Sprintf("；已換的檔案沒有自動換回，備份在 %s", backups(u.state.swapped))
+		}
+		if u.state.window != nil {
+			if _, err := s.closeWindow(ctx, *u.state.window, "更新發生未預期錯誤，關閉維護窗口"); err != nil {
+				slog.Warn("herdr update: closing the maintenance window after a panic failed", "update", u.id, "error", err)
+			}
+			u.state.window = nil
+		}
+	}
+	var failedPhase *string
+	if list := s.d.Registry.RunningList(); len(list) > 0 {
+		phase := list[0].Phase
+		failedPhase = &phase
+	}
+	return map[string]any{
+		"update_id": u.id, "host": u.host, "ok": false, "from": optional(nil), "to": u.target,
+		"resumed": []any{}, "failed": []any{}, "children_lost": []any{},
+		"phase": "done", "failed_phase": optional(failedPhase), "session": u.session,
+		"manual_upgrade_command": manualUpgradeCommand, "binaries": []any{},
+		"reason": "panicked", "detail": detail,
+	}
 }
 
 func childrenJSON(kids []herdrrecovery.LostChild) []any {

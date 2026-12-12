@@ -121,19 +121,26 @@ func nonNil(list []any) []any {
 	return list
 }
 
+func (s *Service) failStep(ctx context.Context, out outcome, reason, detail string) outcome {
+	if ctx.Err() != nil {
+		return out.fail(reason, shutdownNote)
+	}
+	return out.fail(reason, detail)
+}
+
 func (s *Service) steps(ctx context.Context, ops Ops, u update) outcome {
 	var out outcome
 	s.phase(ctx, u, phaseDownloading, "下載到 staging")
 	install, err := ops.InstallPath(ctx, u.session)
 	if err != nil {
-		return out.fail("install_path_unsupported", err.Error())
+		return s.failStep(ctx, out, "install_path_unsupported", err.Error())
 	}
 	cli, hasCLI, err := ops.CLIPath(ctx, install)
 	if err != nil {
-		return out.fail("install_path_unsupported", err.Error())
+		return s.failStep(ctx, out, "install_path_unsupported", err.Error())
 	}
 	if err := ops.PreflightRestart(ctx, u.session, install); err != nil {
-		return out.fail("restart_unsupported", err.Error()+"；什麼都沒動，請自己重啟 herdr server")
+		return s.failStep(ctx, out, "restart_unsupported", err.Error()+"；什麼都沒動，請自己重啟 herdr server")
 	}
 	if v, err := ops.BinaryVersion(ctx, install); err == nil {
 		out.from = &v
@@ -153,17 +160,17 @@ func (s *Service) steps(ctx context.Context, ops Ops, u update) outcome {
 	}
 	staging, err := ops.Staging(ctx, u.target)
 	if err != nil {
-		return out.fail("download_failed", err.Error())
+		return s.failStep(ctx, out, "download_failed", err.Error())
 	}
 	if err := ops.Download(ctx, u.target, staging); err != nil {
-		return out.fail("download_failed", err.Error())
+		return s.failStep(ctx, out, "download_failed", err.Error())
 	}
 	if err := ops.VerifyDownload(ctx, u.target, staging); err != nil {
-		return out.fail("checksum_mismatch", fmt.Sprintf("下載的 binary 沒通過校驗（沒有執行它）：%s；現行 binary 沒動", err))
+		return s.failStep(ctx, out, "checksum_mismatch", fmt.Sprintf("下載的 binary 沒通過校驗（沒有執行它）：%s；現行 binary 沒動", err))
 	}
 	got, err := ops.BinaryVersion(ctx, staging)
 	if err != nil || !sameVersion(got, u.target) {
-		return out.fail("version_mismatch", fmt.Sprintf("下載的 binary 回報 %s，不是 %s；現行 binary 沒動", debugResult(fmt.Sprintf("%q", got), err), u.target))
+		return s.failStep(ctx, out, "version_mismatch", fmt.Sprintf("下載的 binary 回報 %s，不是 %s；現行 binary 沒動", debugResult(fmt.Sprintf("%q", got), err), u.target))
 	}
 	s.logLine(u, phaseDownloading, fmt.Sprintf("staging %s = %s；現行 %s", staging, got, strings.Join(labels, "；")))
 
@@ -208,6 +215,9 @@ func (s *Service) waitIdleAndOpenWindow(ctx context.Context, u update) (Window, 
 			if window == nil {
 				return refuse("maintenance_busy", "已經有別人開著 herdr 維護窗口；什麼都沒動")
 			}
+			if u.state != nil {
+				u.state.window = window
+			}
 			s.d.Registry.setPhase(u.id, phaseStopping)
 			recheck, err := s.affected(hard, u.host)
 			if err == nil && len(recheck.Busy) == 0 && ctx.Err() == nil {
@@ -217,6 +227,8 @@ func (s *Service) waitIdleAndOpenWindow(ctx context.Context, u update) (Window, 
 			s.logLine(u, phaseWaitingIdle, "開窗口時又忙起來了："+debugResult(debugList(recheck.Busy), err))
 			if _, err := s.closeWindow(hard, *window, "又忙起來了，晚點再試"); err != nil {
 				slog.Warn("herdr update: could not close the maintenance window; it expires on its own", "error", err)
+			} else if u.state != nil {
+				u.state.window = nil
 			}
 		}
 		if s.d.Clock.MonoNow() >= deadline {
@@ -248,17 +260,27 @@ func (s *Service) replaceAndResume(ctx context.Context, ops Ops, u update, out o
 		}
 		backup, err := ops.Swap(ctx, staging, bin.path, from)
 		if err == nil {
-			done = append(done, swapped{install: bin.path, backup: backup})
+			sw := swapped{install: bin.path, backup: backup}
+			done = append(done, sw)
+			if u.state != nil {
+				u.state.swapped = append(u.state.swapped, sw)
+			}
 			continue
 		}
 		if ops.SwapOutcomeUncertain() {
-			done = append(done, swapped{install: bin.path, backup: backupPath(bin.path, from)})
+			sw := swapped{install: bin.path, backup: backupPath(bin.path, from)}
+			done = append(done, sw)
+			if u.state != nil {
+				u.state.swapped = append(u.state.swapped, sw)
+			}
 			swapErr = err
 			break
 		}
 		undo := restoreAll(ctx, ops, done)
 		if _, cerr := s.closeWindow(ctx, window, "換 binary 失敗，沒有重啟"); cerr != nil {
 			slog.Warn("herdr update: could not close the maintenance window; it expires on its own", "error", cerr)
+		} else if u.state != nil {
+			u.state.window = nil
 		}
 		tail := ""
 		switch {
@@ -296,6 +318,9 @@ func (s *Service) replaceAndResume(ctx context.Context, ops Ops, u update, out o
 	if err != nil {
 		s.logLine(u, phaseResuming, fmt.Sprintf("關維護窗口失敗（%s），會在截止時間自己結束", err))
 	} else {
+		if u.state != nil {
+			u.state.window = nil
+		}
 		s.logLine(u, phaseResuming, "維護窗口關了；退休的子 agent："+debugList(retired))
 	}
 	return out
