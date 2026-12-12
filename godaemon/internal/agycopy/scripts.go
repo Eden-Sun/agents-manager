@@ -2,8 +2,8 @@ package agycopy
 
 import (
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
-	"fmt"
 	"strings"
 	"time"
 
@@ -33,17 +33,31 @@ func NewConversationID() string {
 
 func sqlText(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
+//go:embed copy_files.py
+var copyFilesPython string
+
+func copyFilesScript() string {
+	return `agy_copy_files() {
+    command -v python3 >/dev/null 2>&1 || { echo "agy copy file operation refused: python3 unavailable" >&2; return 1; }
+    python3 - "$@" <<'AGM_AGY_COPY_PY'
+` + copyFilesPython + `AGM_AGY_COPY_PY
+}
+`
+}
+
 func CloneScript(agyDir, src, next string) string {
 	d := hosts.SHQuote(agyDir)
 	target := strings.TrimRight(agyDir, "/") + "/conversations/" + next + ".db"
 	vacuum := hosts.SHQuote("VACUUM INTO " + sqlText(target))
 	relabel := hosts.SHQuote("UPDATE trajectory_meta SET cascade_id=" + sqlText(next))
-	return "set -e; D=" + d + "; S=" + src + "; N=" + next + "; command -v sqlite3 >/dev/null 2>&1 || { echo " + sqlite3Mark + "; echo " + sqlite3Mark + " >&2; exit 4; }; " +
+	return copyFilesScript() + "set -e; D=" + d + "; S=" + hosts.SHQuote(src) + "; N=" + hosts.SHQuote(next) +
+		"; command -v sqlite3 >/dev/null 2>&1 || { echo " + sqlite3Mark + "; echo " + sqlite3Mark + " >&2; exit 4; }; " +
 		`[ -f "$D/conversations/$S.db" ] || { echo "no conversation $S" >&2; exit 3; }; ` +
-		`trap 'rm -f "$D/conversations/$N.db"; rm -rf "$D/brain/$N"' EXIT; ` +
+		`DB_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" || :; fi; exit "$RC"' EXIT; ` +
+		`DB_OWNER=$(agy_copy_files reserve-db "$D" "$N"); ` +
 		`sqlite3 "$D/conversations/$S.db" ` + vacuum + "; " +
 		`sqlite3 "$D/conversations/$N.db" ` + relabel + "; " +
-		`if [ -d "$D/brain/$S" ]; then cp -R "$D/brain/$S" "$D/brain/$N"; fi; trap - EXIT; echo ` + cloneOK
+		`agy_copy_files clone-brain "$D" "$S" "$N"; trap - EXIT; echo ` + cloneOK
 }
 
 func RemoveScript(agyDir string, ids []string) string {
@@ -53,8 +67,8 @@ func RemoveScript(agyDir string, ids []string) string {
 			valid = append(valid, id)
 		}
 	}
-	return fmt.Sprintf("D=%s; for N in %s; do ", hosts.SHQuote(agyDir), strings.Join(valid, " ")) +
-		`C="$D/conversations/$N.db"; B="$D/brain/$N"; ` +
-		`if [ -L "$C" ] || [ -L "$B" ]; then continue; fi; ` +
-		`rm -f "$C" "$C-wal" "$C-shm" && { [ ! -d "$B" ] || rm -rf "$B"; } && echo "` + goneMark + ` $N"; done; :`
+	if len(valid) == 0 {
+		return ":"
+	}
+	return copyFilesScript() + "agy_copy_files remove " + hosts.SHQuote(agyDir) + " " + strings.Join(valid, " ")
 }
