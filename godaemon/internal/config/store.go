@@ -171,6 +171,17 @@ func (s *Store) Change(ctx context.Context, edit func(*Config) error) (Change, e
 }
 
 func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, guard func(Config) error) (Change, error) {
+	return s.changeGuarded(ctx, edit, guard, nil, false)
+}
+
+func (s *Store) ChangeGuardedIfWritten(ctx context.Context, expected []byte, edit func(*Config) error, guard func(Config) error) (Change, error) {
+	if expected == nil {
+		return Change{}, ErrConfigChangedOnDisk
+	}
+	return s.changeGuarded(ctx, edit, guard, expected, true)
+}
+
+func (s *Store) changeGuarded(ctx context.Context, edit func(*Config) error, guard func(Config) error, expected []byte, check bool) (Change, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -184,6 +195,9 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	disk, err := s.readDisk(ctx)
 	if err != nil {
 		return Change{}, err
+	}
+	if check && !sameDisk(disk, expected) {
+		return Change{}, ErrConfigChangedOnDisk
 	}
 	if err := s.adoptDisk(ctx, disk); err != nil {
 		return Change{}, err
