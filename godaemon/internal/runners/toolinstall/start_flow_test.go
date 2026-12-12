@@ -108,13 +108,7 @@ func newFlow(t *testing.T, detect func(host string) (tools.HostTools, error)) *f
 
 func (f *flow) nextEvent(t *testing.T) map[string]any {
 	t.Helper()
-	select {
-	case ev := <-f.events:
-		return ev
-	case <-time.After(5 * time.Second):
-		t.Fatal("no tool_install_done event within 5s")
-		return nil
-	}
+	return recvEvent(t, f.events)
 }
 
 func waitSlotFree(t *testing.T, s *Service, k slot) {
