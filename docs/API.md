@@ -3571,7 +3571,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 ### 專案專家模式與成員
 
-`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
+`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。`role_policy` 不帶時不變，`null` 或 `{}` 清除；非物件回 400 `invalid_role_policy`，非 User 即使送 `null` 也回 403 `user_only`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
 
 `POST /api/projects/{id}/members` 的 `fork_from`（C 期，2026-11；`agm hire --fork-from <bot>`）：從來源 bot 分岔出新成員，來源必須是同專案、同主機、`kind=codex`、有 codex session 的 bot，新成員也必須是 `codex`。違反回 400 `fork_source_not_found`／`fork_source_other_project`／`fork_source_other_host`／`fork_source_not_codex`／`fork_target_not_codex`，或 409 `fork_source_no_session`（`reason` 欄位同錯誤碼）。kind／model／effort 由使用者或 manager 自行指定，context 仍依角色 policy 與 bot 覆寫。來源記在 config（`fork_from`，不進 DB）：新成員**第一次啟動**（還沒有自己的 session）用 `codex fork <來源最近的 session>` 分岔；之後重啟走它自己的 session，不再分岔來源。`POST /api/projects/{id}/bots` 等其他路由不變。`GET /api/projects/{id}/peers?for=<track>` 的回應多一個 `fork_suggestion`（`null` 或 `{source_bot_id, name, kind}`）：同 track 有 codex 執行者正忙且有 session 時指給 manager 看，只是提示，不會自動 fork。
 

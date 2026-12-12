@@ -162,8 +162,12 @@ func decodeNumbers(raw json.RawMessage) (any, error) {
 var roleNames = map[string]bool{"manager": true, "executor": true, "advisor": true, "specialist": true}
 
 func parseRolePolicy(raw json.RawMessage) (*map[string]runtimepolicy.RuntimeSettings, error) {
-	if !present(raw) {
+	if len(raw) == 0 {
 		return nil, nil
+	}
+	if string(raw) == "null" {
+		out := map[string]runtimepolicy.RuntimeSettings{}
+		return &out, nil
 	}
 	v, err := decodeNumbers(raw)
 	if err != nil {
@@ -198,11 +202,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		return nil, err
 	}
 	p := principalOf(ctx)
-	userOnly := b.Mode != nil || b.ManagerBotID != nil || present(b.RolePolicy) || len(b.Deputy) > 0 || b.SpecialistDispatch != nil
+	userOnly := b.Mode != nil || b.ManagerBotID != nil || len(b.RolePolicy) > 0 || len(b.Deputy) > 0 || b.SpecialistDispatch != nil
 	if userOnly && p.Kind != auth.User {
 		return nil, forbidden("user_only")
 	}
-	if p.Kind == auth.Bot && (b.Label != nil || present(b.HandedOffTo)) {
+	if p.Kind == auth.Bot && (b.Label != nil || len(b.HandedOffTo) > 0) {
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {
 			return nil, up(err)
@@ -259,6 +263,10 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		label = &l
 	}
 	var handedOffTo **string
+	if len(b.HandedOffTo) > 0 {
+		var hp *string
+		handedOffTo = &hp
+	}
 	if present(b.HandedOffTo) {
 		var h string
 		if json.Unmarshal(b.HandedOffTo, &h) != nil || strings.TrimSpace(h) == "" {
@@ -320,7 +328,7 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		rt.Projects.WithdrawDisabledSpecialists(ctx, id)
 	}
 	if handedOffTo != nil {
-		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", **handedOffTo)
+		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", *handedOffTo)
 	}
 	rt.Emit("project_changed", map[string]any{"project_id": id})
 	needsRestart := false
