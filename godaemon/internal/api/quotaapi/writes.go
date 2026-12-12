@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -73,6 +74,24 @@ type useBody struct {
 	CreditID *string `json:"credit_id" serde:"default"`
 }
 
+type pendingReset struct {
+	id    string
+	hasID bool
+	count int64
+	at    time.Time
+}
+
+var resetState = struct {
+	sync.Mutex
+	keys    map[string]bool
+	credits map[string]bool
+	pending map[string]pendingReset
+}{keys: map[string]bool{}, credits: map[string]bool{}, pending: map[string]pendingReset{}}
+
+func resetBusy(host string) error {
+	return ports.NewLcConflict("reset_credit_in_progress", map[string]any{"host": host})
+}
+
 func useResetCredit(rt *Runtime, r *http.Request) (response, error) {
 	var in useBody
 	if !decodeBody(r, &in) {
@@ -85,23 +104,64 @@ func useResetCredit(rt *Runtime, r *http.Request) (response, error) {
 	if !rt.Known(r.Context(), host) {
 		return response{}, unknownHost(host)
 	}
-	return rt.Redeem.redeem(context.WithoutCancel(r.Context()), host, nonBlank(in.Identity), nonBlank(in.CreditID))
+	return rt.Redeem.redeem(context.WithoutCancel(r.Context()), host, nonBlank(in.Identity), nonBlank(in.CreditID), rt.Now)
 }
 
-func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *string) (response, error) {
+func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *string, now func() time.Time) (response, error) {
 	base := d.Base(host, identity)
 	key := qm.QuotaKey(host, base)
+	resetState.Lock()
+	if resetState.keys[key] {
+		resetState.Unlock()
+		return response{}, resetBusy(host)
+	}
+	resetState.keys[key] = true
+	resetState.Unlock()
+	var heldID string
+	heldCredit := false
+	defer func() {
+		resetState.Lock()
+		delete(resetState.keys, key)
+		if heldCredit {
+			delete(resetState.credits, heldID)
+		}
+		resetState.Unlock()
+	}()
 	stored, ok := d.Get(key)
 	if !ok || stored.ResetCredits == nil || stored.ResetCredits.Available <= 0 {
 		return response{}, ports.NewLcConflict("no_reset_credit", map[string]any{"host": host})
 	}
 	var wireID any
+	resetState.Lock()
+	pending, hasPending := resetState.pending[key]
+	resetState.Unlock()
 	if len(stored.ResetCredits.Credits) > 0 {
-		credit := rq.PickCredit(stored.ResetCredits, creditID)
+		if hasPending && pending.hasID && rq.PickCredit(stored.ResetCredits, &pending.id) == nil {
+			resetState.Lock()
+			delete(resetState.pending, key)
+			resetState.Unlock()
+			hasPending = false
+		}
+		wanted := creditID
+		if wanted == nil && hasPending && pending.hasID {
+			wanted = &pending.id
+		}
+		credit := rq.PickCredit(stored.ResetCredits, wanted)
 		if credit == nil {
 			return response{}, notFound("credit")
 		}
+		resetState.Lock()
+		if resetState.credits[credit.ID] {
+			resetState.Unlock()
+			return response{}, resetBusy(host)
+		}
+		heldID = credit.ID
+		heldCredit = true
+		resetState.credits[heldID] = true
+		resetState.Unlock()
 		wireID = credit.ID
+	} else if hasPending && !pending.hasID && pending.count == stored.ResetCredits.Available && now().Sub(pending.at) < 10*time.Minute {
+		return response{}, resetBusy(host)
 	}
 	var home *string
 	if identity != nil {
@@ -114,6 +174,9 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 	if err != nil {
 		return response{}, upstream(err.Error())
 	}
+	resetState.Lock()
+	resetState.pending[key] = pendingReset{id: heldID, hasID: heldCredit, count: stored.ResetCredits.Available, at: now()}
+	resetState.Unlock()
 	raw, err := d.Consume(ctx, host, home, rq.CreditConsumeMethod, map[string]any{"idempotencyKey": once, "creditId": wireID})
 	if err != nil {
 		return response{}, upstream(err.Error())
@@ -122,6 +185,11 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 	outcome, err := rq.ParseOutcome(answer)
 	if err != nil {
 		return response{}, unexpectedOutcome(answer, raw)
+	}
+	if outcome == rq.OutcomeNothingToReset || outcome == rq.OutcomeNoCredit {
+		resetState.Lock()
+		delete(resetState.pending, key)
+		resetState.Unlock()
 	}
 	if _, err := d.RefreshCodex(ctx, host); err != nil {
 		slog.Warn("reset credit used; quota refresh failed", "host", host, "error", err)

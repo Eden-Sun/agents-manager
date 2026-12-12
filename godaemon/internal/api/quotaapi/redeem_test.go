@@ -71,6 +71,11 @@ func (g *redeemRig) alive(ctx context.Context, what string) {
 
 func (g *redeemRig) install(t *testing.T) {
 	t.Helper()
+	resetState.Lock()
+	clear(resetState.keys)
+	clear(resetState.credits)
+	clear(resetState.pending)
+	resetState.Unlock()
 	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		g.upstream++
 		w.WriteHeader(http.StatusTeapot)
