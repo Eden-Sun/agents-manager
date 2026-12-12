@@ -69,20 +69,19 @@ type placement struct {
 
 type placer struct {
 	od, nd *doc
-	owned  func(string) bool
+	owned  func([]string) bool
 	last   *table
 	out    []placement
 	err    error
 }
 
-func placements(od, nd *doc, owned func(string) bool) ([]placement, error) {
+func placements(od, nd *doc, owned func([]string) bool) ([]placement, error) {
 	p := &placer{od: od, nd: nd, owned: owned}
 	p.visit(od.tree(), nd.tree(), nil)
 	return p.out, p.err
 }
 
 func (p *placer) visit(o, w *pnode, path []string) {
-	name := strings.Join(path, ".")
 	switch {
 	case o != nil && o.aot:
 		if w != nil && !w.aot {
@@ -97,7 +96,7 @@ func (p *placer) visit(o, w *pnode, path []string) {
 		return
 	case o != nil && o.tbl != nil:
 		p.last = o.tbl
-	case w != nil && w.tbl != nil && !w.aot && p.od.find(w.tbl.name) == nil && p.owned(name):
+	case w != nil && w.tbl != nil && !w.aot && p.od.find(w.tbl.keys) == nil && p.owned(path):
 		if o == nil || len(w.tbl.entries) > 0 {
 			p.out = append(p.out, placement{anchor: p.last, nt: w.tbl, head: o != nil})
 		}
@@ -107,7 +106,7 @@ func (p *placer) visit(o, w *pnode, path []string) {
 			p.err = ErrUnsupported
 			return
 		}
-		if _, wasEntry := p.od.tables[0].lookup(name); p.owned(name) && !wasEntry {
+		if !p.od.hasRootEntry(path) && p.owned(path) {
 			for _, e := range w.elems {
 				p.out = append(p.out, placement{anchor: p.last, nt: e.tbl})
 			}
@@ -121,7 +120,7 @@ func (p *placer) visit(o, w *pnode, path []string) {
 				wk = w.idx[k.key]
 			}
 			kp := append(slices.Clip(path), k.key)
-			if wk != nil || w == nil || !p.owned(strings.Join(kp, ".")) || k.tbl != nil && k.tbl.holdsUnowned(p.owned) {
+			if wk != nil || w == nil || !p.owned(kp) || k.tbl != nil && k.tbl.holdsUnowned(p.owned) {
 				p.visit(k, wk, kp)
 			}
 		}
