@@ -136,7 +136,7 @@ stop_pid() {
     local pid="$1" j=0
     verify_pid "${pid}" || return 1
     "${KILL_BIN}" -TERM "${pid}" 2>/dev/null || true
-    while [ "${j}" -lt 30 ]; do
+    while [ "${j}" -lt 60 ]; do
         "${KILL_BIN}" -0 "${pid}" 2>/dev/null || return 0
         sleep 1
         j=$((j + 1))

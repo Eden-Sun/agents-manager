@@ -27,6 +27,12 @@ SWAP="${AGM_SWAP_SCRIPT:-$DEPLOY/scripts/ops/daemon-swap.sh}"
 NICE="${NICE_BIN:-nice}"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+rust_selected() {
+  local file="${AM_DATA:-${AM_DATA_DIR:-$HOME/.config/agents-manager}}/daemon.engine"
+  [ "${AM_DAEMON_ENGINE:-rust}" = rust ] && [ ! -L "$file" ] || return 1
+  [ ! -e "$file" ] || { [ -f "$file" ] && [ "$(tr -d '[:space:]' < "$file")" = rust ]; }
+}
+rust_selected || { log "Rust update skipped: engine selector"; exit 0; }
 DECISION="$DIR/daemon-update.decision.json"
 DECISION_INTERVAL="${AGM_KICK_INTERVAL_SECS:-300}"
 CANDS=""
@@ -505,6 +511,7 @@ OLDHASH=$(shasum -a 256 "$LIVE_BIN" 2>/dev/null | cut -c1-16)
 [ -f "$SWAP" ] || { note_check "找不到換版腳本 ${SWAP}"; exit 0; }
 log "換版 ${BUILT_SHA} → ${SHORT}"
 SWAP_RC=0
+rust_selected || { log "Rust swap skipped: engine selector changed"; exit 0; }
 AGM_DIR="$DIR" AGM_REPO="$REPO" bash "$SWAP" --sha "$TARGET" --old "$BUILT_SHA" --old-hash "$OLDHASH" --owner "$OWNER" --checkout "$DEPLOY" >> "$LOG" 2>&1 || SWAP_RC=$?
 case "$SWAP_RC" in
   0)

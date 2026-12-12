@@ -284,6 +284,24 @@ hold_lock() { ( exec flock "$1" sleep 30 ) >/dev/null 2>&1 & SLEEPERS="$SLEEPERS
 
 setup
 CIT="$HOME/.cache/agents-manager/ci/repo/target"
+DT="$HOME/.cache/agents-manager/deploy-checkout/target"
+WT="$REPO/.claude/worktrees/release/target"
+RT="$RC/archive/shared/target"
+blob "$CIT/release/agents-managerd" 1500
+blob "$DT/release/agents-managerd-go" 1500
+blob "$WT/release/agents-managerd.bak-old" 1
+blob "$RT/release/agents-managerd-go.prev-old" 1
+mkdir -p "$WT/debug/.fingerprint"
+old "$WT/debug/.fingerprint" "$RC/archive"
+equals "daemon retention" "$(run_cap)" "0"
+exists "CI Rust" "$CIT/release/agents-managerd"
+exists "deploy Go" "$DT/release/agents-managerd-go"
+exists "worktree backup" "$WT/release/agents-managerd.bak-old"
+exists "pool previous" "$RT/release/agents-managerd-go.prev-old"
+teardown
+
+setup
+CIT="$HOME/.cache/agents-manager/ci/repo/target"
 blob "$CIT/debug/deps/a" 400; blob "$CIT/debug/incremental/c/x" 1200; blob "$CIT/x86_64-unknown-linux-gnu/release/incremental/c/y" 100
 equals "CI 超過上限 exit 0" "$(run_cap)" "0"
 exists "CI 超過上限：先刪 incremental，deps 留著" "$CIT/debug/deps/a"
