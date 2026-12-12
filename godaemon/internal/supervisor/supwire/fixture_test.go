@@ -191,6 +191,8 @@ func (f *fakeQuotaStore) SeedLimitHit(host, base, until, message string, bucket 
 
 func (f *fakeQuotaStore) Snapshot([]string) map[string]any { return map[string]any{} }
 
+func (f *fakeQuotaStore) NoFiveHour(string) bool { return false }
+
 type fakeBackground struct{ known map[string]uint32 }
 
 func (f fakeBackground) Known(runID string) (uint32, bool) {

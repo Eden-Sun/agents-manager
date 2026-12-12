@@ -243,7 +243,7 @@ func TestTheQuotaAdapterReadsTheStoreAndTheBotServices(t *testing.T) {
 	if err != nil || snap == nil || snap.FiveHour == nil || snap.FiveHour.UsedPct != 90 || snap.Source != "test" {
 		t.Fatalf("port QuotaReading = %+v, %v", snap, err)
 	}
-	if _, err := port.QuotaSnapshot(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if _, err := port.QuotaSnapshot(e.ctx); !errors.Is(err, ErrUnwired) {
 		t.Fatalf("QuotaSnapshot = %v", err)
 	}
 }
@@ -654,7 +654,7 @@ func TestTheTickRunsThroughTheLoopControllerAndNamesWhatItSkips(t *testing.T) {
 	}
 	skipped := w.Segments.Skipped()
 	slices.Sort(skipped)
-	if !slices.Equal(skipped, []string{"primary_keep_warm", "responder_notify", "responder_watchdog", "watchdog"}) {
+	if !slices.Equal(skipped, []string{"primary_keep_warm", "responder_notify", "watchdog"}) {
 		t.Fatalf("skipped segments = %v", skipped)
 	}
 	stats := w.Timing.Snapshot(e.host.Clock.Now())
