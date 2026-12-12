@@ -147,5 +147,5 @@ func placeEdit(od, nd *doc, pl placement) edit {
 			text += "\n"
 		}
 	}
-	return edit{at, at, insertionFor(od.src, at, text)}
+	return edit{at, at, text}
 }
