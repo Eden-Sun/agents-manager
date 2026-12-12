@@ -84,6 +84,7 @@ type core struct {
 	preview   previewWiring
 	api       apiWiring
 	schedules schedulesWiring
+	triage    releaseTriageWiring
 	events    eventsWiring
 	livesweep livesweepWiring
 
@@ -137,6 +138,7 @@ var domains = []domain{
 	{"preview", wirePreview},
 	{"api", wireAPI},
 	{"schedules", wireSchedules},
+	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
 	{"livesweep", wireLivesweep},
 }
@@ -407,6 +409,7 @@ func (c *core) wirings() []wiring {
 		{"preview", c.preview},
 		{"api", c.api},
 		{"schedules", c.schedules},
+		{"triage", c.triage},
 		{"events", c.events},
 		{"livesweep", c.livesweep},
 	}
