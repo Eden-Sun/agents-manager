@@ -130,6 +130,10 @@ func (s *Service) Kill(ctx context.Context, host string, pid int32, signal strin
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	ctx = context.WithoutCancel(ctx)
 	res, err := s.Exec.Exec(ctx, fence, killScript(target, sig), nil)
 	if err != nil {
 		return nil, nil, err

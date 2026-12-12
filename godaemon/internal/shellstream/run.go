@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
@@ -80,6 +81,7 @@ func (h *Hub) observeOnce(e *entry) (outcome, time.Duration) {
 		}
 	}()
 	go func() {
+		defer gosafe.Recover("shellstream.Hub.observeOnce")
 		defer close(msgs)
 		for {
 			m, ok := stream.Next()

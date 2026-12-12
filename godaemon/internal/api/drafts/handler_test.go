@@ -385,22 +385,31 @@ func TestForwardsWhatGoCannotReproduceAndWritesNothing(t *testing.T) {
 			t.Fatalf("%s: code %d forwarded %v", name, code, (*f.forwarded)[before:])
 		}
 	}
-	for name, body := range map[string]string{
-		"missing text": `{}`, "null text": `{"text":null}`, "null client": `{"text":"x","client_id":null}`,
-		"number": `{"text":1}`, "unknown field": `{"text":"x","z":1}`, "duplicate": `{"text":"x","text":"y"}`,
-		"broken": `{`, "array": `["x"]`, "huge": `{"text":"` + strings.Repeat("a", 2<<20) + `"}`,
-	} {
-		check(name, "/api/drafts/bot:b1", body)
+	answered := func(name, path, body string, status int, headers ...string) {
+		t.Helper()
+		if code, out := f.request("PUT", path, body, headers...); code != status || len(*f.forwarded) != 0 {
+			t.Fatalf("%s: code %d %v forwarded %v, want %d", name, code, out, *f.forwarded, status)
+		}
 	}
-	check("content type", "/api/drafts/bot:b1", good, "Content-Type", "text/plain")
-	check("non utf8 key", "/api/drafts/bot:%ff", good)
+	for name, c := range map[string]struct {
+		body   string
+		status int
+	}{
+		"missing text": {`{}`, 422}, "null text": {`{"text":null}`, 422}, "null client": {`{"text":"x","client_id":null}`, 422},
+		"number": {`{"text":1}`, 422}, "duplicate": {`{"text":"x","text":"y"}`, 422},
+		"broken": {`{`, 400}, "huge": {`{"text":"` + strings.Repeat("a", 2<<20) + `"}`, 413},
+	} {
+		answered(name, "/api/drafts/bot:b1", c.body, c.status)
+	}
+	answered("content type", "/api/drafts/bot:b1", good, 415, "Content-Type", "text/plain")
+	answered("non utf8 key", "/api/drafts/bot:%ff", good, 400)
 	check("bot caller", "/api/drafts/bot:b1", good, "X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok")
 	deps.SetEmitter(nil)
 	check("no emitter", "/api/drafts/bot:b1", good)
 	t.Setenv("AM_GO_P2_GROUPS", "lineage")
 	check("group off", "/api/drafts/bot:b1", good)
 	if len(f.listed()) != 0 {
-		t.Fatal("forwarded requests must not write")
+		t.Fatal("forwarded and refused requests must not write")
 	}
 }
 

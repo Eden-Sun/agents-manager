@@ -3,6 +3,7 @@ package tomltext
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -32,7 +33,7 @@ type doc struct {
 	src    string
 	tables []*table
 	elems  map[string][]*table
-	order  []string
+	order  []*table
 }
 
 func (d *doc) children(t *table) []*table {
@@ -61,13 +62,21 @@ func (d *doc) block(t *table) string {
 	return b
 }
 
-func (d *doc) find(name string) *table {
+func (d *doc) find(path []string) *table {
 	for _, t := range d.tables {
-		if !t.root && !t.aot && t.parent == nil && t.name == name {
+		if !t.root && !t.aot && t.parent == nil && slices.Equal(t.keys, path) {
 			return t
 		}
 	}
 	return nil
+}
+
+func (d *doc) hasRootEntry(path []string) bool {
+	if len(path) != 1 {
+		return false
+	}
+	_, ok := d.tables[0].lookup(path[0])
+	return ok
 }
 
 func (t *table) lookup(key string) (entry, bool) {
@@ -107,22 +116,22 @@ func scan(src string) (*doc, error) {
 			}
 			t.prefixStart = prevEnd
 			if t.aot {
-				if outer := nearestElement(lastElem, t.name); outer != nil {
+				if outer := nearestElement(lastElem, t.keys); outer != nil {
 					t.parent = outer
 				} else {
 					if _, ok := d.elems[t.name]; !ok {
-						d.order = append(d.order, t.name)
+						d.order = append(d.order, t)
 					}
 					d.elems[t.name] = append(d.elems[t.name], t)
 				}
-				for name := range lastElem {
-					if strings.HasPrefix(name, t.name+".") {
+				for name, element := range lastElem {
+					if descendantOf(element.keys, t.keys) {
 						delete(lastElem, name)
 					}
 				}
 				lastElem[t.name] = t
 			} else {
-				t.parent = nearestElement(lastElem, t.name)
+				t.parent = nearestElement(lastElem, t.keys)
 			}
 			cur = t
 			d.tables = append(d.tables, t)
@@ -211,7 +220,7 @@ func parseHeader(src string, lineStart, q int) (*table, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	return &table{name: strings.Join(keys, "."), keys: keys, aot: aot, headerStart: lineStart, headerEnd: end, bodyEnd: end}, end, nil
+	return &table{name: joinKey(keys), keys: keys, aot: aot, headerStart: lineStart, headerEnd: end, bodyEnd: end}, end, nil
 }
 
 func parseKeyPath(src string, p int) ([]string, int, error) {
@@ -241,7 +250,15 @@ func parseKey(src string, p int) (string, int, error) {
 		if err != nil {
 			return "", 0, err
 		}
-		return src[p+1 : end-1], end, nil
+		inner := src[p+1 : end-1]
+		if src[p] == '"' {
+			unescaped, ok := unescapeBasic(inner)
+			if !ok {
+				return "", 0, fmt.Errorf("tomltext: malformed quoted key")
+			}
+			return unescaped, end, nil
+		}
+		return inner, end, nil
 	}
 	start := p
 	for p < len(src) && isBare(src[p]) {
@@ -272,9 +289,13 @@ func quotedEnd(src string, p int) (int, error) {
 	return 0, fmt.Errorf("tomltext: unterminated quoted key")
 }
 
-func nearestElement(lastElem map[string]*table, name string) *table {
-	for i := strings.LastIndex(name, "."); i > 0; i = strings.LastIndex(name[:i], ".") {
-		if e, ok := lastElem[name[:i]]; ok {
+func descendantOf(path, parent []string) bool {
+	return len(path) > len(parent) && slices.Equal(path[:len(parent)], parent)
+}
+
+func nearestElement(lastElem map[string]*table, path []string) *table {
+	for i := len(path) - 1; i > 0; i-- {
+		if e, ok := lastElem[joinKey(path[:i])]; ok {
 			return e
 		}
 	}

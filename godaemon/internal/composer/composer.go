@@ -35,7 +35,7 @@ type hintCh struct {
 
 func PromptEchoPrefix(kind string) (string, bool) {
 	switch kind {
-	case "claude", "grok":
+	case "claude", "grok", "muse":
 		return "❯ ", true
 	case "codex":
 		return "› ", true
@@ -92,7 +92,7 @@ func ComposerTail(kind string, lines []string) int {
 		}
 		return ComposerTailRows
 	}
-	if kind != "claude" {
+	if kind != "claude" && kind != "muse" {
 		return ComposerTailRows
 	}
 	if _, ok := locateComposer(kind, lines, false, ComposerTailRows); ok {
@@ -207,7 +207,7 @@ func locateComposer(kind string, lines []string, drop bool, tail int) (composerR
 		if i < end && cells[i].Ch == glyph {
 			row := composerRow{idx: idx, boxed: boxed, marker: marker}
 			for _, c := range cells[i+1 : end] {
-				row.afterGlyph = append(row.afterGlyph, hintCh{ch: c.Ch, hint: isHintCell(c, marker)})
+				row.afterGlyph = append(row.afterGlyph, hintCh{ch: c.Ch, hint: hintCell(kind, c, marker)})
 			}
 			return row, true
 		}
@@ -225,7 +225,7 @@ func markerRowContent(kind string, c composerRow, particles bool) []hintCh {
 	if len(content) > 0 && (content[0].ch == ' ' || content[0].ch == ' ') {
 		content = content[1:]
 	}
-	if c.boxed || particles || kind == "claude" || kind == "agy" {
+	if c.boxed || particles || kind == "claude" || kind == "agy" || kind == "muse" {
 		for len(content) > 0 && unicode.IsSpace(content[len(content)-1].ch) {
 			content = content[:len(content)-1]
 		}
@@ -335,7 +335,7 @@ func PlainWithoutHints(kind, screen string) string {
 	isPH := kind == "agy" && IsAgyPlaceholder(hintText(content))
 	var row strings.Builder
 	for i, x := range cells {
-		if i > at && (isHintCell(x, c.marker) || isPH) {
+		if i > at && (hintCell(kind, x, c.marker) || isPH) {
 			row.WriteRune(' ')
 		} else {
 			row.WriteRune(x.Ch)
@@ -358,6 +358,9 @@ func BoxStateFor(kind, screen string) BoxState {
 }
 
 func BoxStateWithin(kind, screen string, tail int) BoxState {
+	if kind == "muse" {
+		return MuseBoxState(screen)
+	}
 	if kind == "codex" {
 		screen = CodexMainConversation(screen)
 	}
@@ -454,6 +457,9 @@ func lonePromptRow(line string, marker rune) bool {
 }
 
 func PaneAwaitsInput(kind, text string) bool {
+	if kind == "muse" {
+		return MuseAwaitsInput(text)
+	}
 	marker, ok := promptMarker(kind)
 	if !ok {
 		return false
@@ -544,6 +550,9 @@ func continuationBody(kind, raw, trimmed string) string {
 }
 
 func composerTextRows(kind, screen string, keepBlankRows bool, tail int) (string, bool) {
+	if kind == "muse" && (MuseBoxState(screen) == BoxUnready || !MuseFirstLineInView(screen)) {
+		return "", false
+	}
 	plain := PlainWithoutHints(kind, screen)
 	prefix, ok := PromptEchoPrefix(kind)
 	if !ok {
@@ -595,6 +604,9 @@ func composerTextRows(kind, screen string, keepBlankRows bool, tail int) (string
 			body = continuationBody(kind, line, row)
 		}
 		if n > 0 && ((body == "" && !keepBlankRows) || isBoxRule(body) || IsBoxBottom(body)) {
+			break
+		}
+		if n > 0 && kind == "muse" && strings.HasPrefix(out[0], "/") {
 			break
 		}
 		out = append(out, body)

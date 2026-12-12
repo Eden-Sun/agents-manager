@@ -3,7 +3,10 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -98,6 +101,31 @@ func (p *ProjectCfg) ClearInvalidDeputy() bool {
 		p.Deputy = nil
 	}
 	return !ok
+}
+
+func checkRuntimeOverrides(tree map[string]any) error {
+	invalid := func(row map[string]any) bool {
+		value, present := row["runtime_override"]
+		_, table := value.(map[string]any)
+		return present && !table
+	}
+	projects, _ := normalizeTree(tree["projects"]).([]any)
+	for i, row := range projects {
+		project, _ := row.(map[string]any)
+		label, _ := project["label"].(string)
+		if invalid(project) {
+			return fmt.Errorf("projects[%d].runtime_override must be a table (project %q)", i, label)
+		}
+		bots, _ := project["bots"].([]any)
+		for j, entry := range bots {
+			bot, _ := entry.(map[string]any)
+			if invalid(bot) {
+				name, _ := bot["name"].(string)
+				return fmt.Errorf("projects[%d].bots[%d].runtime_override must be a table (project %q, bot %q)", i, j, label, name)
+			}
+		}
+	}
+	return nil
 }
 
 func projectDefaults(raw []byte, cfg *Config) error {
@@ -212,6 +240,14 @@ func JSONValue(v any) any {
 			out[i] = JSONValue(e)
 		}
 		return out
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = JSONValue(e)
+		}
+		return out
+	case time.Time:
+		return map[string]any{"$__toml_private_datetime": datetimeText(x)}
 	case json.Number:
 		if n, err := x.Int64(); err == nil {
 			return n
@@ -233,6 +269,14 @@ func JSONValue(v any) any {
 		return float64(x)
 	}
 	return v
+}
+
+func datetimeText(t time.Time) string {
+	format := "2006-01-02T15:04:05.999999999Z07:00"
+	if local, ok := strings.CutSuffix(t.Location().String(), "-local"); ok {
+		format = map[string]string{"datetime": "2006-01-02T15:04:05.999999999", "date": "2006-01-02", "time": "15:04:05.999999999"}[local]
+	}
+	return t.Format(format)
 }
 
 var (

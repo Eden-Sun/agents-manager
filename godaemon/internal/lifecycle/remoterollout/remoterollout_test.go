@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -211,7 +212,7 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, started_at, runtime_
 		}
 		return "rev:" + id + ":" + b.EnvJSON
 	}
-	e.r = New(Deps{Store: store, Hosts: e.hosts, Exec: e.exec,
+	e.r = New(Deps{Store: store, Hosts: e.hosts, Exec: e.exec, Tasks: appstate.NewBackground(),
 		LiveSession: func(context.Context, db.Run, string) (string, bool, bool) { return e.live, e.bound, e.reach },
 		IdentityEnv: func(_ context.Context, host, name string) (map[string]string, bool) {
 			v, ok := e.ids[host+"/"+name]

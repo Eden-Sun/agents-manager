@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,36 +229,38 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 	good := `{"line":"web","session_id":"s"}`
 	cases := []struct {
 		path, body string
+		status     int
 		headers    []string
 	}{
-		{"p1/lineage", good, []string{"X-AM-Token", "", "X-AM-Bot-Id", "mgr", "X-AM-Bot-Token", "tok"}},
-		{"p1/lineage/advance", good, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
-		{"p1/lineage/retire", good, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "y"}},
-		{"p1/lineage", good, []string{"X-AM-Token", "wrong"}},
-		{"p1/lineage", good, []string{"Content-Type", "text/plain"}},
-		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, nil},
-		{"p1/lineage", `{"Line":"web","session_id":"s"}`, nil},
-		{"p1/lineage", `{"line":"web","line":"web","session_id":"s"}`, nil},
-		{"p1/lineage", `{"line":null,"session_id":"s"}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":7}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"s","context_tokens":1.5}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"s","summary":"\ud800"}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"s","last_api_at":"yesterday"}`, nil},
-		{"p1/lineage", good + `{}`, nil},
-		{"p1/lineage", `{`, nil},
-		{"p1/lineage/claim", `{"line":"web"}`, nil},
-		{"p1/lineage/retire", `{}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"s","summary":"` + strings.Repeat("x", 3<<20) + `"}`, nil},
-		{"p1/lineage", `{"line":"web","session_id":"roll-2"}`, nil},
+		{"p1/lineage/advance", good, 403, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
+		{"p1/lineage", good, 415, []string{"Content-Type", "text/plain"}},
+		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, 422, nil},
+		{"p1/lineage", `{"Line":"web","session_id":"s"}`, 422, nil},
+		{"p1/lineage", `{"line":"web","line":"web","session_id":"s"}`, 422, nil},
+		{"p1/lineage", `{"line":null,"session_id":"s"}`, 422, nil},
+		{"p1/lineage", `{"line":"web","session_id":7}`, 422, nil},
+		{"p1/lineage", `{"line":"web","session_id":"s","context_tokens":1.5}`, 422, nil},
+		{"p1/lineage", `{"line":"web","session_id":"s","summary":"\ud800"}`, 400, nil},
+		{"p1/lineage", good + `{}`, 400, nil},
+		{"p1/lineage", `{`, 400, nil},
+		{"p1/lineage/claim", `{"line":"web"}`, 422, nil},
+		{"p1/lineage/retire", `{}`, 422, nil},
+		{"p1/lineage", `{"line":"web","session_id":"s","summary":"` + strings.Repeat("x", 3<<20) + `"}`, 413, nil},
+		{"p1/lineage", `{"line":"web","session_id":"roll-2"}`, 418, nil},
 	}
 	for i, c := range cases {
-		code, _, _ := f.do("POST", c.path, c.body, c.headers...)
-		if code != http.StatusTeapot || len(*f.forwarded) != i+1 || (*f.forwarded)[i] != "POST /api/projects/"+c.path+" "+c.body {
-			t.Fatalf("case %d %s: code %d, not forwarded intact", i, c.path, code)
+		*f.forwarded = nil
+		code, out, _ := f.do("POST", c.path, c.body, c.headers...)
+		var want []string
+		if c.status == http.StatusTeapot {
+			want = []string{"POST /api/projects/" + c.path + " " + c.body}
+		}
+		if code != c.status || !slices.Equal(*f.forwarded, want) {
+			t.Fatalf("case %d %s: code %d %v, want %d, forwarded %d", i, c.path, code, out, c.status, len(*f.forwarded))
 		}
 	}
 	if f.count() != 0 {
-		t.Fatal("forwarded requests wrote rows")
+		t.Fatal("forwarded and refused requests wrote rows")
 	}
 }
 

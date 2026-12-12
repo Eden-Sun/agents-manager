@@ -9,7 +9,7 @@ import (
 )
 
 func TestUnclassifiedFallsBackToTheRules(t *testing.T) {
-	if v, ok := (Unclassified{}).Classify("已完成"); ok || v != "" {
+	if v, ok := (Unclassified{}).Classify(context.Background(), "已完成"); ok || v != "" {
 		t.Fatalf("shadow model must not classify: %q %v", v, ok)
 	}
 }

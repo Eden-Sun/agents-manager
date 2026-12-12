@@ -12,6 +12,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -76,7 +78,7 @@ func CheckKeys(keys []string) error {
 	}
 	for _, k := range keys {
 		if k == "" || utf8.RuneCountInString(k) > maxKeyLen || strings.IndexFunc(k, func(c rune) bool { return unicode.IsControl(c) || unicode.IsSpace(c) }) >= 0 {
-			return bad(fmt.Sprintf("bad key name %s", strconv.Quote(k)))
+			return bad(fmt.Sprintf("bad key name %s", core.RustStrDebug(k)))
 		}
 	}
 	return nil
@@ -142,7 +144,8 @@ func listHostShells(ctx context.Context, q request) (any, error) {
 }
 
 type newShell struct {
-	CWD *string `json:"cwd"`
+	_   struct{} `serde:"NewShell"`
+	CWD *string  `json:"cwd"`
 }
 
 func openHostShell(ctx context.Context, q request) (any, error) {
@@ -150,7 +153,7 @@ func openHostShell(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var body newShell
-	if _, err := decodeOptional(q.Request, &body); err != nil {
+	if err := axumjson.OptionalBody(q.Request, &body); err != nil {
 		return nil, err
 	}
 	sh, err := shells(q.rt)
@@ -210,8 +213,9 @@ func echoWanted(r *http.Request) bool {
 }
 
 type shellTextIn struct {
-	Text  string `json:"text"`
-	Enter *bool  `json:"enter"`
+	_     struct{} `serde:"ShellTextIn"`
+	Text  string   `json:"text"`
+	Enter *bool    `json:"enter"`
 }
 
 func hostShellText(ctx context.Context, q request) (any, error) {
@@ -219,7 +223,7 @@ func hostShellText(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var b shellTextIn
-	if err := decodeBody(q.Request, &b); err != nil {
+	if err := axumjson.Body(q.Request, &b); err != nil {
 		return nil, err
 	}
 	if err := CheckText(b.Text); err != nil {
@@ -239,6 +243,7 @@ func hostShellText(ctx context.Context, q request) (any, error) {
 }
 
 type shellKeysIn struct {
+	_    struct{} `serde:"ShellKeysIn"`
 	Keys []string `json:"keys"`
 }
 
@@ -247,7 +252,7 @@ func hostShellKeys(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var b shellKeysIn
-	if err := decodeBody(q.Request, &b); err != nil {
+	if err := axumjson.Body(q.Request, &b); err != nil {
 		return nil, err
 	}
 	if err := CheckKeys(b.Keys); err != nil {
@@ -308,7 +313,8 @@ func hostShellLoginStatus(ctx context.Context, q request) (any, error) {
 }
 
 type loginCodeIn struct {
-	Code string `json:"code"`
+	_    struct{} `serde:"LoginCodeIn"`
+	Code string   `json:"code"`
 }
 
 func hostShellLoginCode(ctx context.Context, q request) (any, error) {
@@ -316,7 +322,7 @@ func hostShellLoginCode(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var b loginCodeIn
-	if err := decodeBody(q.Request, &b); err != nil {
+	if err := axumjson.Body(q.Request, &b); err != nil {
 		return nil, err
 	}
 	la, err := loginAssist(q.rt)

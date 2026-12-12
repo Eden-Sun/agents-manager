@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type countingTunnels struct {
@@ -72,6 +74,13 @@ func TestPreviewWatcherLoopJoinsAnInFlightWatcherOnShutdown(t *testing.T) {
 	wireExec(t, c, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/w','p','m4p','t')")
 	wireExec(t, c, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','b1','claude','tok','t')")
 	wireExec(t, c, "INSERT INTO bot_previews (bot_id, host, port, dir, status, started_at, updated_at, source) VALUES ('b1','m4p',5173,'/w','running','t','t','attached')")
+	c.recover = slices.DeleteFunc(c.recover, func(s step) bool { return s.name == "preview reconcile_all" })
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return l.name == "preview-watcher" })
+	c.rt.Mode = ports.ModeLive
+	if err := wirePreview(c); err != nil {
+		t.Fatal(err)
+	}
+	c.rt.Mode = ports.ModeReplay
 	gate := &gatedTunnels{entered: make(chan struct{}), release: make(chan struct{})}
 	c.preview.sources.tunnels = gate
 	released := false

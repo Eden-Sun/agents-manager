@@ -61,6 +61,9 @@ type ConfigWriter interface {
 	BotEntryJSON(ctx context.Context, projectID, botID string) *string
 	CreateBot(ctx context.Context, projectID string, b NewBotCfg) (CreatedBot, error)
 	PatchBot(ctx context.Context, botID string, p BotPatch) error
+	AddBotEntry(ctx context.Context, projectID string, b config.BotCfg) error
+	RemoveBotEntry(ctx context.Context, projectID, botID string) error
+	SetBotForkFrom(ctx context.Context, projectID, botID string, forkFrom *string) error
 }
 
 func cfgErr(err error) *ports.LcError {

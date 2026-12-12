@@ -7,8 +7,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -18,7 +20,8 @@ func init() {
 }
 
 type updateRestartBody struct {
-	BotIDs []string `json:"bot_ids"`
+	_      struct{} `serde:"Body"`
+	BotIDs []string `json:"bot_ids" serde:"default"`
 }
 
 func updateRestartSnapshot(ctx context.Context, s *db.CoreStore) (map[string]any, error) {
@@ -50,7 +53,7 @@ func postUpdateRestart(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var body updateRestartBody
-	if err := decodeBodyDefault(q.Request, &body); err != nil {
+	if err := axumjson.Body(q.Request, &body); err != nil {
 		return nil, err
 	}
 	rt := q.rt
@@ -103,7 +106,7 @@ func deleteUpdateRestart(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var body updateRestartBody
-	if err := decodeBodyDefault(q.Request, &body); err != nil {
+	if err := axumjson.Body(q.Request, &body); err != nil {
 		return nil, err
 	}
 	rt := q.rt
@@ -136,6 +139,7 @@ func worthRetrying(why string) bool {
 func Schedule(rt *Runtime, botID string) {
 	ctx := rt.background()
 	go func() {
+		defer gosafe.Recover("cclass.Schedule")
 		tries := 0
 		for {
 			out, ok := RunOnce(ctx, rt, botID)

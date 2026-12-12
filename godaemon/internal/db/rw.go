@@ -126,9 +126,16 @@ func authorizeWith(forbidden map[string]bool, action sqlite.AuthorizerActionCode
 	return sqlite.AuthorizerOK
 }
 
-func RWDSN(path string) (string, error) {
+func checkDSNPath(path string) error {
 	if strings.ContainsAny(path, "?#%") {
-		return "", fmt.Errorf("資料庫路徑含 ?、# 或 %%（file: URI 會解碼），無法組成 DSN：%s", path)
+		return fmt.Errorf("資料庫路徑含 ?、# 或 %%（file: URI 會解碼），無法組成 DSN：%s", path)
+	}
+	return nil
+}
+
+func RWDSN(path string) (string, error) {
+	if err := checkDSNPath(path); err != nil {
+		return "", err
 	}
 	return "file:" + path +
 		"?mode=rw" +
@@ -141,7 +148,10 @@ func RWDSN(path string) (string, error) {
 }
 
 func OpenRW(dataDir string) (*sql.DB, error) {
-	path := Path(dataDir)
+	return OpenRWFile(Path(dataDir))
+}
+
+func OpenRWFile(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("開啟寫入資料庫：%w", err)
 	}

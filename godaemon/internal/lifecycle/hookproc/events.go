@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -201,9 +202,38 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if k.Reason == hookrecv.FailureInterrupted {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
-	if k.Reason == hookrecv.FailureAuth && (e.provider == "claude" || e.provider == "agy") && e.admitted != nil {
-		if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
-			slog.Warn("could not flag the login of a bot after an auth failure", "bot", e.bot.Name, "error", err)
+	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
+		flagLogin := e.provider == "claude" || e.provider == "agy"
+		if e.provider == muse.Kind {
+			field := func(keys ...string) string {
+				for _, key := range keys {
+					if v, ok := str(e.body.Payload, key); ok {
+						if t := strings.TrimSpace(v); t != "" {
+							return t
+						}
+					}
+				}
+				return ""
+			}
+			detail := ""
+			if d := hookrecv.FailureDetail(e.body.Payload); d != nil {
+				detail = strings.TrimSpace(*d)
+			}
+			for _, text := range []string{
+				field("last_assistant_message", "lastAssistantMessage"),
+				field("error_details", "errorDetails"),
+				detail,
+			} {
+				if text != "" && muse.IsAuthFailureLine(text) {
+					flagLogin = true
+					break
+				}
+			}
+		}
+		if flagLogin {
+			if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
+				slog.Warn("could not flag the login of a bot after an auth failure", "bot", e.bot.Name, "error", err)
+			}
 		}
 	}
 	seen, err := p.seenTurn(ctx, e.bot.ID, k.SessionID, k.TurnID)
@@ -630,7 +660,7 @@ func (p *Processor) identity(ctx context.Context, e *event) error {
 		return nil
 	}
 	run := *e.run
-	if e.provider == "claude" || e.provider == "agy" {
+	if e.provider == "claude" || e.provider == "agy" || e.provider == "muse" {
 		if err := p.consumeResumeSession(ctx, e.bot, run, k.SessionID); err != nil {
 			return err
 		}

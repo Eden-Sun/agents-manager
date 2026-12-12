@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
@@ -307,6 +308,67 @@ func TestPersonaBuildInputsAndWritingSurfacesStayOnTheProxy(t *testing.T) {
 	for _, path := range []string{"/api/supervisor/persona", "/api/supervisor/responder/persona", "/api/supervisor/build-inputs", "/api/supervisor/handoff", "/api/supervisor/inbox", "/api/supervisor/maintenance/safety"} {
 		if rec := do(h, path, asUser); rec.Code != http.StatusNotFound {
 			t.Errorf("%s should fall through, got %d", path, rec.Code)
+		}
+	}
+}
+
+func TestAssignmentDetailPathUTF8AfterAuthorization(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	rec := do(h, "/api/supervisor/assignments/%FF", asUser)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	wantJSON(t, rec.Body.String(), "{\"error\":\"bad_request\",\"message\":\"Invalid URL: Invalid UTF-8 in `id`\"}")
+}
+
+func TestSupervisorReadCursorsRequireExactlyTwoStrings(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	for _, endpoint := range []struct{ name, prefix, message string }{
+		{"evidence", "/api/supervisor/evidence?q=test&before=", "invalid evidence cursor"},
+		{"assignments", "/api/supervisor/assignments?before=", "invalid assignment cursor"},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			for _, cursor := range []string{`["a",null]`, `[null,null]`, `[null,"a"]`, `["a"]`, `["a","b","c"]`, `["a",1]`, `[1,"a"]`, `null`, `["a","\uD800"]`} {
+				t.Run(cursor, func(t *testing.T) {
+					rec := do(h, endpoint.prefix+url.QueryEscape(cursor), asUser)
+					if rec.Code != http.StatusBadRequest {
+						t.Fatalf("cursor: %d %s", rec.Code, rec.Body.String())
+					}
+					wantJSON(t, rec.Body.String(), `{"error":"bad_request","message":"`+endpoint.message+`"}`)
+				})
+			}
+			rec := do(h, endpoint.prefix+url.QueryEscape(`["",""]`), asUser)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("two empty strings: %d %s", rec.Code, rec.Body.String())
+			}
+			for _, tc := range []struct{ name, cursor string }{
+				{"paired_surrogate", `["a","\uD83D\uDE00"]`},
+				{"plain", `["a","b"]`},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					rec := do(h, endpoint.prefix+url.QueryEscape(tc.cursor), asUser)
+					if rec.Code != http.StatusOK {
+						t.Fatalf("cursor: %d %s", rec.Code, rec.Body.String())
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSupervisorStoredNumbersMatchRustJSON(t *testing.T) {
+	h := chain(t, openSeeded(t, `
+UPDATE supervisor_notes SET body='{"approval_id":"a1","score":0.00048699999999999997,"count":9007199254740993}' WHERE kind='approval_decision';
+UPDATE supervisor_incidents SET detail_json='{"score":0.00048699999999999997,"count":9007199254740993}' WHERE id='i1';
+UPDATE supervisor_incidents SET detail_json='{"score":1e400,"invalid_fixture":true}' WHERE id='i2';
+INSERT INTO supervisor_notes (id, supervisor_id, kind, body, created_at)
+VALUES ('bad-number', 'AGM', 'approval_decision', '{"approval_id":"a1","score":1e400,"invalid_fixture":true}', '2026-01-01T00:00:13Z');
+`))
+	for _, path := range []string{"/api/supervisor/approvals?id=a1", "/api/supervisor/incidents?all=1"} {
+		rec := do(h, path, asUser)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"count":9007199254740993,"score":0.000487`) ||
+			strings.Contains(rec.Body.String(), "invalid_fixture") {
+			t.Fatalf("%s did not retain Rust stored numbers: %d %s", path, rec.Code, rec.Body.String())
 		}
 	}
 }

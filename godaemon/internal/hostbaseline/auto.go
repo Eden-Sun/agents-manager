@@ -3,24 +3,28 @@ package hostbaseline
 import (
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 )
 
 const MaxFailures = 3
 
 var backoff = [...]time.Duration{5 * time.Minute, 30 * time.Minute}
 
-type SyncMode int
+type SyncMode = config.HostBaselineSyncMode
 
 const (
-	ModeOff SyncMode = iota
-	ModeAsk
-	ModeAuto
+	ModeOff  = config.HostBaselineOff
+	ModeAsk  = config.HostBaselineAsk
+	ModeAuto = config.HostBaselineAuto
 )
 
-type Plan struct {
-	PlanRev string
-	Fixable []string
-}
+type (
+	Plan     = baseline.Plan
+	Outcome  = baseline.Outcome
+	ApplyRun = baseline.ApplyRun
+)
 
 type AutoState struct {
 	PlanRev    string
@@ -29,23 +33,11 @@ type AutoState struct {
 	RetryAfter time.Time
 }
 
-type Outcome struct {
-	ID     string
-	Result string
-	Reason string
-}
-
-type ApplyRun struct {
-	Outcomes      []Outcome
-	BackupWritten bool
-	Error         string
-}
-
 func Gate(mode SyncMode, plan Plan, state AutoState, now time.Time) (bool, string) {
 	switch {
 	case mode != ModeAuto:
 		return false, "not_auto"
-	case len(plan.Fixable) == 0:
+	case len(plan.Fixable()) == 0:
 		return false, "nothing_to_fix"
 	case state.PlanRev != plan.PlanRev:
 		return true, ""
@@ -64,7 +56,7 @@ func AllApplied(run ApplyRun) bool {
 		return false
 	}
 	for _, o := range run.Outcomes {
-		if o.Result != "applied" && o.Result != "present" {
+		if o.Result != baseline.Applied && o.Result != baseline.Present {
 			return false
 		}
 	}

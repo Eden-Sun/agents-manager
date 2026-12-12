@@ -29,7 +29,7 @@ func TestRustStartingSendsEveryExternalRouteToRustAndRunsNoGoHandler(t *testing.
 	web := fstest.MapFS{"index.html": {Data: []byte("<html>web</html>")}, "app.js": {Data: []byte("x")}}
 	paths := []string{"/healthz", "/", "/index.html", "/app.js", "/api/settings/time-zone"}
 
-	h := buildHandler(web, p, func() access.State { return access.Deferred })
+	h := buildHandler(web, p, ownWeb(webEmbedded), func() access.State { return access.Deferred })
 	for _, path := range paths {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		r.Host, r.RemoteAddr = "device.tail123.ts.net", tailnetPeer
@@ -53,7 +53,7 @@ func TestEnabledExternalRoutesStillAnswerInGo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := buildHandler(fstest.MapFS{"index.html": {Data: []byte("<html>web</html>")}}, p, func() access.State { return access.Enabled })
+	h := buildHandler(fstest.MapFS{"index.html": {Data: []byte("<html>web</html>")}}, p, ownWeb(webEmbedded), func() access.State { return access.Enabled })
 	r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	r.Host, r.RemoteAddr = "device.tail123.ts.net", tailnetPeer
 	rec := httptest.NewRecorder()

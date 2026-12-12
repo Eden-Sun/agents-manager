@@ -3,88 +3,49 @@ package tools
 import (
 	"sort"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
 )
 
-func unquote(s string) string {
-	t := trimSpace(s)
-	for _, q := range []byte{'\'', '"'} {
-		if len(t) >= 2 && t[0] == q && t[len(t)-1] == q {
-			return t[1 : len(t)-1]
+func parseAliasSnapshot(out string) ([]Identity, []string) {
+	found := make(map[string]Identity)
+	refused := make(map[string]bool)
+	for _, line := range rustLines(out) {
+		if !strings.HasPrefix(line, "AM_ALIAS ") && !strings.HasPrefix(line, "AM_ALIAS_BLOCKED ") {
+			continue
+		}
+		d, ok := idalias.Parse(line)
+		if !ok || refused[d.Name] {
+			continue
+		}
+		if d.Blocked {
+			refused[d.Name] = true
+			delete(found, d.Name)
+		} else if contains(ShellIdentityNames, d.Name) {
+			env := map[string]string{}
+			if value, ok := d.Env[d.Key]; ok {
+				env[d.Key] = value
+			}
+			found[d.Name] = Identity{Name: d.Name, Kind: d.Kind, Env: env}
 		}
 	}
-	return t
-}
-
-func configDirOf(cmd string) *string {
-	const key = "CLAUDE_CONFIG_DIR="
-	at := strings.Index(cmd, key)
-	if at < 0 {
-		return nil
-	}
-	for _, w := range strings.Fields(cmd[:at]) {
-		if !strings.Contains(w, "=") {
-			return nil
+	var identities []Identity
+	for _, name := range ShellIdentityNames {
+		if id, ok := found[name]; ok {
+			identities = append(identities, id)
 		}
 	}
-	rest := cmd[at+len(key):]
-	var val string
-	if rest != "" && (rest[0] == '\'' || rest[0] == '"') {
-		val = strings.SplitN(rest[1:], string(rest[0]), 2)[0]
-	} else if f := strings.Fields(rest); len(f) > 0 {
-		val = f[0]
+	var blocked []string
+	for name := range refused {
+		blocked = append(blocked, name)
 	}
-	val = trimSpace(val)
-	if val == "" {
-		return nil
-	}
-	return &val
+	sort.Strings(blocked)
+	return identities, blocked
 }
 
 func ParseShellIdentities(out string) []Identity {
-	found := make(map[string]Identity)
-	for _, line := range rustLines(out) {
-		rest, ok := strings.CutPrefix(trimSpace(line), "AM_ALIAS ")
-		if !ok {
-			continue
-		}
-		rest = trimSpace(rest)
-		rest = strings.TrimPrefix(rest, "alias ")
-		name, body, ok := strings.Cut(rest, "=")
-		if !ok {
-			continue
-		}
-		name = trimSpace(name)
-		if !contains(ShellIdentityNames, name) {
-			continue
-		}
-		cmd := trimSpace(unquote(body))
-		if !hasClaudeWord(cmd) {
-			continue
-		}
-		env := map[string]string{}
-		if dir := configDirOf(cmd); dir != nil {
-			env["CLAUDE_CONFIG_DIR"] = *dir
-		} else if strings.Contains(cmd, "CLAUDE_CONFIG_DIR=") {
-			continue
-		}
-		found[name] = Identity{Name: name, Kind: claudeKind, Env: env}
-	}
-	var out2 []Identity
-	for _, n := range ShellIdentityNames {
-		if id, ok := found[n]; ok {
-			out2 = append(out2, id)
-		}
-	}
-	return out2
-}
-
-func hasClaudeWord(cmd string) bool {
-	for _, w := range strings.Fields(cmd) {
-		if w == "claude" || strings.HasSuffix(w, "/claude") {
-			return true
-		}
-	}
-	return false
+	identities, _ := parseAliasSnapshot(out)
+	return identities
 }
 
 func contains(list []string, s string) bool {
@@ -102,6 +63,10 @@ type SourcedIdentity struct {
 }
 
 func MergeIdentities(config []Identity, host string, shell []Identity, shellKnown bool) []SourcedIdentity {
+	return mergeIdentities(config, host, shell, shellKnown, nil)
+}
+
+func mergeIdentities(config []Identity, host string, shell []Identity, shellKnown bool, blocked []string) []SourcedIdentity {
 	if trimSpace(host) == "" {
 		host = LocalHost
 	}
@@ -128,7 +93,9 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 	}
 	if shellKnown {
 		for _, i := range shell {
-			push(i, SourceShell)
+			if !contains(blocked, i.Name) {
+				push(i, SourceShell)
+			}
 		}
 	}
 	if host != LocalHost {
@@ -136,7 +103,7 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 			if !Hostless(i) {
 				continue
 			}
-			if !shellKnown && contains(ShellIdentityNames, i.Name) {
+			if contains(blocked, i.Name) || (!shellKnown && contains(ShellIdentityNames, i.Name)) {
 				continue
 			}
 			push(i, SourceConfig)
@@ -146,7 +113,11 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 }
 
 func IdentitiesForHost(config []Identity, host string, shell []Identity, shellKnown bool) []Identity {
-	merged := MergeIdentities(config, host, shell, shellKnown)
+	return (HostTools{ShellIdentities: shell}).IdentitiesForHost(config, host, shellKnown)
+}
+
+func (ht HostTools) IdentitiesForHost(config []Identity, host string, shellKnown bool) []Identity {
+	merged := mergeIdentities(config, host, ht.ShellIdentities, shellKnown, ht.UnsyncableAliases)
 	list := make([]Identity, 0, len(merged))
 	for _, m := range merged {
 		list = append(list, m.Identity)

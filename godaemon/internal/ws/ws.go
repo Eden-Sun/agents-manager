@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	PingEvery       = 20 * time.Second
-	SendTimeout     = 30 * time.Second
-	MaxConnections  = 64
-	MaxInboundBytes = 64 * 1024
+	PingEvery         = 20 * time.Second
+	SendTimeout       = 30 * time.Second
+	MaxConnections    = 64
+	MaxInboundBytes   = 64 * 1024
+	sessionCheckEvery = time.Second
 )
 
 var machineCredentialHeaders = []string{
@@ -40,6 +41,7 @@ type Options struct {
 	AllowLAN       func() bool
 	ExtraHosts     []string
 	Revoked        func(*http.Request) <-chan struct{}
+	CheckSession   func(context.Context) bool
 	Decorate       func(ctx context.Context, data map[string]any)
 	PingEvery      time.Duration
 	SendTimeout    time.Duration
@@ -97,6 +99,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.connections.Add(-1)
+	var check func(context.Context) bool
+	if h.o.CheckSession != nil {
+		if !h.o.CheckSession(r.Context()) {
+			reject(w, http.StatusServiceUnavailable, "websocket unavailable")
+			return
+		}
+		presented := query["token"]
+		check = func(ctx context.Context) bool {
+			return h.tokenOK(presented) && h.o.CheckSession(ctx)
+		}
+	}
 	var revoked <-chan struct{}
 	if h.o.Revoked != nil {
 		revoked = h.o.Revoked(r)
@@ -107,7 +120,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(MaxInboundBytes)
-	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked)
+	h.serve(context.WithoutCancel(r.Context()), conn, parseSince(query), revoked, check)
 }
 
 func (h *Handler) tokenOK(presented string) bool {
@@ -130,7 +143,7 @@ func (h *Handler) takeSlot() bool {
 	}
 }
 
-func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uint64, revoked <-chan struct{}) {
+func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uint64, revoked <-chan struct{}, check func(context.Context) bool) {
 	select {
 	case <-revoked:
 		return
@@ -152,7 +165,24 @@ func (h *Handler) serve(parent context.Context, conn *websocket.Conn, since *uin
 			}
 		})
 	}
-	h.pump(ctx, conn, since)
+	if check != nil {
+		h.o.Background.Go(ctx, "ws-session", func(task context.Context) {
+			ticker := time.NewTicker(sessionCheckEvery)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ticker.C:
+					if !check(task) {
+						cancel()
+						return
+					}
+				case <-task.Done():
+					return
+				}
+			}
+		})
+	}
+	h.pump(ctx, conn, since, check)
 }
 
 func drain(ctx context.Context, conn *websocket.Conn) {
@@ -168,7 +198,7 @@ func drain(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64) {
+func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64, check func(context.Context) bool) {
 	sub := h.o.Bus.Subscribe()
 	defer sub.Close()
 	if h.subscribed != nil {
@@ -180,6 +210,9 @@ func (h *Handler) pump(ctx context.Context, conn *websocket.Conn, since *uint64)
 		}
 		timed, cancel := context.WithTimeout(ctx, h.o.SendTimeout)
 		defer cancel()
+		if check != nil && !check(timed) {
+			return false
+		}
 		return conn.Write(timed, websocket.MessageText, frame) == nil
 	}
 	frame := func(e eventbus.WsEvent) []byte {

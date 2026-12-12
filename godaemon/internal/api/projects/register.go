@@ -39,7 +39,7 @@ func liveProject(ctx context.Context, db *sql.DB, id string) (projectRow, *apiEr
 func init() {
 	register("/api/projects/{id}/deleted-bots", deps.UserOnly, deletedBots)
 	register("/api/projects/{id}/panes", deps.UserOnly, panesForProject)
-	register("/api/projects/{id}/lineage", deps.UserAndProxiedBot, lineageList)
-	register("/api/projects/{id}/lineage/stats", deps.UserAndProxiedBot, lineageStats)
-	register("/api/projects/{id}/schedules", deps.UserAndProxiedBot, schedulesForProject)
+	register("/api/projects/{id}/lineage", deps.UserAndBot, lineageRead(lineageList))
+	register("/api/projects/{id}/lineage/stats", deps.UserAndBot, lineageRead(lineageStats))
+	register("/api/projects/{id}/schedules", deps.UserAndBot, schedulesForProject)
 }

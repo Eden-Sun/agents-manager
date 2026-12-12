@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -20,8 +20,6 @@ const (
 	defaultAccount     = "@default"
 	agyDefaultIdentity = "ag0"
 )
-
-var cliKinds = []string{"claude", "codex", "grok", "agy"}
 
 type input struct {
 	kind string
@@ -37,35 +35,68 @@ type change struct {
 }
 
 type endpoint struct {
-	param    string
-	flagKey  string
-	wantKind bool
-	plan     func(value string, in input, host, now string) (change, *apierr.Error)
+	param string
+	read  func(w http.ResponseWriter, r *http.Request) (input, bool)
+	plan  func(value string, in input, host, now string) (change, *apierr.Error)
+}
+
+type disableIn struct {
+	_        struct{} `serde:"DisableIn"`
+	Kind     string   `json:"kind"`
+	Disabled bool     `json:"disabled"`
+	Host     *string  `json:"host" serde:"default"`
+}
+
+type agyKickstartIn struct {
+	_       struct{} `serde:"AgyKickstartIn"`
+	Host    *string  `json:"host" serde:"default"`
+	Enabled bool     `json:"enabled"`
+}
+
+type kindDisableIn struct {
+	_        struct{} `serde:"KindDisableIn"`
+	Host     *string  `json:"host"`
+	Disabled bool     `json:"disabled"`
+}
+
+func readDisable(w http.ResponseWriter, r *http.Request) (input, bool) {
+	var b disableIn
+	ok := axumbody.Read(w, r, &b)
+	return input{kind: b.Kind, flag: b.Disabled, host: b.Host}, ok
+}
+
+func readKickstart(w http.ResponseWriter, r *http.Request) (input, bool) {
+	var b agyKickstartIn
+	ok := axumbody.Read(w, r, &b)
+	return input{flag: b.Enabled, host: b.Host}, ok
+}
+
+func readKindDisable(w http.ResponseWriter, r *http.Request) (input, bool) {
+	var b kindDisableIn
+	ok := axumbody.Read(w, r, &b)
+	return input{flag: b.Disabled, host: b.Host}, ok
 }
 
 func init() {
 	for pattern, ep := range map[string]endpoint{
-		"/api/identities/{name}/disabled":      {param: "name", flagKey: "disabled", wantKind: true, plan: identityDisabled},
-		"/api/identities/{name}/agy-kickstart": {param: "name", flagKey: "enabled", plan: agyKickstart},
-		"/api/kinds/{kind}/disabled":           {param: "kind", flagKey: "disabled", plan: kindDisabled},
+		"/api/identities/{name}/disabled":      {param: "name", read: readDisable, plan: identityDisabled},
+		"/api/identities/{name}/agy-kickstart": {param: "name", read: readKickstart, plan: agyKickstart},
+		"/api/kinds/{kind}/disabled":           {param: "kind", read: readKindDisable, plan: kindDisabled},
 	} {
 		deps.RouteWrite(http.MethodPut, pattern, "prefs", deps.UserAndProxiedBot, ep)
 	}
 }
 
 func (ep endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	value := r.PathValue(ep.param)
-	if !deps.CanEmit() || !utf8.ValidString(value) {
+	if !deps.CanEmit() {
 		deps.Proxy(w, r)
 		return
 	}
-	var in input
-	fields := map[string]axumjson.Field{ep.flagKey: {Dst: &in.flag, Required: true}, "host": {Dst: &in.host}}
-	if ep.wantKind {
-		fields["kind"] = axumjson.Field{Dst: &in.kind, Required: true}
+	if !axumbody.Path(w, r, ep.param) {
+		return
 	}
-	if !axumjson.Decode(r, fields) {
-		deps.Proxy(w, r)
+	in, ok := ep.read(w, r)
+	if !ok {
 		return
 	}
 	rw, err := db.SharedRW(deps.Current().DataDir)
@@ -80,7 +111,7 @@ func (ep endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			host = h
 		}
 	}
-	c, e := ep.plan(value, in, host, db.Now())
+	c, e := ep.plan(r.PathValue(ep.param), in, host, db.Now())
 	if e != nil {
 		e.Write(w)
 		return
@@ -108,8 +139,8 @@ func bad(message string) *apierr.Error {
 }
 
 func identityDisabled(name string, in input, host, now string) (change, *apierr.Error) {
-	if !slices.Contains(cliKinds, in.kind) {
-		return change{}, bad("kind must be one of claude | codex | grok | agy")
+	if !slices.Contains(config.CLIKinds, in.kind) {
+		return change{}, bad("kind must be one of claude | codex | grok | agy | muse")
 	}
 	identity := strings.TrimSpace(name)
 	if identity == "" {
@@ -142,7 +173,7 @@ func agyKickstart(name string, in input, host, now string) (change, *apierr.Erro
 }
 
 func kindDisabled(kind string, in input, host, now string) (change, *apierr.Error) {
-	if !slices.Contains(cliKinds, kind) {
+	if !slices.Contains(config.CLIKinds, kind) {
 		return change{}, bad("kind must be claude | codex | grok | agy")
 	}
 	return change{

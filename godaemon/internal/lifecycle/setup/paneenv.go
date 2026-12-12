@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -45,9 +47,12 @@ func identityEntry(i tools.Identity, home string) (string, bool) {
 	if !tokenOK(i.Kind, badName) || !tokenOK(i.Name, badName) {
 		return "", false
 	}
-	keys := accountKeys
-	if i.Kind == "agy" {
-		keys = append(append([]string{}, accountKeys...), "HOME")
+	keys := slices.Clone(accountKeys)
+	switch i.Kind {
+	case "agy":
+		keys = append(keys, "HOME")
+	case "muse":
+		keys = append(keys, muse.AccountKeys[:]...)
 	}
 	var kvs []string
 	for _, key := range keys {
@@ -218,6 +223,11 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 					logger.Warn("agy shadow HOME could not be prepared", "host", host, "identity", *name, "error", err)
 				}
 			}
+			if bot.Kind == muse.Kind {
+				if err := (muse.Shadow{Exec: d.Exec}).EnsureShadow(ctx, h.Fence, id.Env, home); err != nil {
+					logger.Warn("muse shadow XDG dirs could not be prepared", "host", host, "identity", *name, "error", err)
+				}
+			}
 		}
 	}
 	env["AM_IDENTITIES"] = identitiesEnv(identities, home)
@@ -230,6 +240,9 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	}
 	for k, v := range overlay {
 		env[k] = v
+	}
+	if bot.Kind == muse.Kind {
+		muse.IsolatePaneEnv(env)
 	}
 	project, err := db.ProjectByID(ctx, d.DB, bot.ProjectID)
 	if err != nil {

@@ -143,9 +143,9 @@ func (h *fakeCLIHooks) InstallLocalAgy(context.Context) error {
 	h.log = append(h.log, "agy")
 	return h.agyErr
 }
-func (h *fakeCLIHooks) InstallRemoteAgy(context.Context, ports.HostFence, *string) error {
+func (h *fakeCLIHooks) InstallRemoteAgy(context.Context, ports.HostFence, *string) (bool, error) {
 	h.log = append(h.log, "agy-remote")
-	return h.agyErr
+	return h.agyErr == nil, h.agyErr
 }
 func (h *fakeCLIHooks) MergeRemoteGrok(existing *string, dispatcher, guard string) string {
 	if h.merge != nil {

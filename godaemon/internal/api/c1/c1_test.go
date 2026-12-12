@@ -294,12 +294,15 @@ func TestTranslateRecordsOrdersPagesFiltersAndStripsAttemptText(t *testing.T) {
 	}
 }
 
-func TestTranslateRecordsWithABadLimitIsLeftToRust(t *testing.T) {
+func TestTranslateRecordsWithABadLimitIsRejectedByGo(t *testing.T) {
 	dir, sp, h := serve(t, "other")
 	seedRecords(t, dir)
 	rec := get(h, "/api/translate-records?limit=abc", user)
-	if rec.Code != http.StatusTeapot || sp.hits != 1 {
-		t.Fatalf("status %d hits %d; Rust owns the error body for a bad query", rec.Code, sp.hits)
+	if rec.Code != http.StatusBadRequest || sp.hits != 0 {
+		t.Fatalf("status %d hits %d; Go owns the error body for a bad query", rec.Code, sp.hits)
+	}
+	if rec.Body.String() != `{"error":"bad_request","message":"Failed to deserialize query string: limit: invalid digit found in string"}` {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 }
 
@@ -334,5 +337,17 @@ func TestLiveReadOnlySmoke(t *testing.T) {
 	}
 	if !json.Valid(rec.Body.Bytes()) {
 		t.Fatal("body is not JSON")
+	}
+}
+
+func TestTranslateRecordPathUTF8AfterAuthorization(t *testing.T) {
+	_, sp, h := serve(t, "other")
+	path := "/api/messages/%FF/translate-record"
+	rec := get(h, path, user)
+	if rec.Code != http.StatusBadRequest || decode(t, rec)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get(h, path, root); rec.Code != http.StatusForbidden || sp.hits != 0 {
+		t.Fatalf("bot: %d %s, forwarded %d", rec.Code, rec.Body.String(), sp.hits)
 	}
 }

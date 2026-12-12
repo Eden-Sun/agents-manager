@@ -69,6 +69,28 @@ func IsShadow(conn *sql.DB) bool {
 	return ok
 }
 
+func AdoptShadowRW(dataDir string, conn *sql.DB) (func(), error) {
+	if !IsShadow(conn) {
+		return nil, errors.New("只收 OpenShadowRW 開的 shadow 寫池")
+	}
+	sharedRW.Lock()
+	defer sharedRW.Unlock()
+	if sharedRW.byDir[dataDir] != nil {
+		return nil, fmt.Errorf("資料目錄 %s 已經有共用寫池", dataDir)
+	}
+	if sharedRW.byDir == nil {
+		sharedRW.byDir = map[string]*sql.DB{}
+	}
+	sharedRW.byDir[dataDir] = conn
+	return func() {
+		sharedRW.Lock()
+		defer sharedRW.Unlock()
+		if sharedRW.byDir[dataDir] == conn {
+			delete(sharedRW.byDir, dataDir)
+		}
+	}, nil
+}
+
 func resolveShadowPath(shadowPath, liveDataDir string) (string, error) {
 	if shadowPath == "" || !filepath.IsAbs(shadowPath) {
 		return "", fmt.Errorf("shadow 資料庫路徑必須是非空絕對路徑：%q", shadowPath)

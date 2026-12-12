@@ -32,6 +32,10 @@ func (f *turnFakes) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func
 	return true, fn(ctx)
 }
 
+func (f *turnFakes) ArmStall(context.Context, ports.RunID, ports.BotID, ports.TurnID) {}
+
+func (f *turnFakes) ArmProgress(context.Context, ports.RunID, ports.BotID, ports.TurnID) {}
+
 func (f *turnFakes) ClearLimitHitForBot(context.Context, db.Bot) error { return nil }
 
 func (f *turnFakes) IdentityKnown(host, identity string) bool {
@@ -97,16 +101,15 @@ func TestLifecycleTurnIsWiredIntoTheRuntimeSet(t *testing.T) {
 
 func TestTurnInputsTableCatchesBothKindsOfDrift(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Limits = &turnFakes{}
+	pendingTurnInputs["Watchdogs"] = "test"
+	defer delete(pendingTurnInputs, "Watchdogs")
 	got := c.lcTurn.inputProblems()
-	if len(got) != 1 || got[0] != "lcTurn.in.Limits 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Limits"]+"）" {
+	if len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 已接上，請把它從 pendingTurnInputs 移除（原登記 test）" {
 		t.Fatal(got)
 	}
-	saved := pendingTurnInputs["AuthPush"]
-	delete(pendingTurnInputs, "AuthPush")
-	defer func() { pendingTurnInputs["AuthPush"] = saved }()
-	c.lcTurn.in.Limits = nil
-	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AuthPush 是 nil，也沒登記在 pendingTurnInputs" {
+	delete(pendingTurnInputs, "Watchdogs")
+	c.lcTurn.in.Watchdogs = nil
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 是 nil，也沒登記在 pendingTurnInputs" {
 		t.Fatal(got)
 	}
 }
@@ -115,6 +118,7 @@ func TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout(t *testing.T) {
 	c := shadowCore(t, nil)
 	seedTurnBot(t, c, "")
 	ctx := context.Background()
+	c.lcTurn.in.Start, c.lcTurn.in.Hosts = nil, nil
 	var te *ports.TurnError
 	if _, err := c.rt.TurnControl.StartBot(ctx, "b"); !errors.As(err, &te) || te.Kind != ports.TurnFailed {
 		t.Fatal(err)
@@ -326,6 +330,10 @@ func TestEveryUnwiredTurnSlotFailsClosedWithoutPanicking(t *testing.T) {
 
 func TestATypedNilTurnInputIsUnwiredWhenCalledAndReportedAtStartup(t *testing.T) {
 	c := shadowCore(t, nil)
+	wired := c.lcTurn.in
+	if got := c.lcTurn.inputProblems(); len(got) != 0 {
+		t.Fatalf("wired inputProblems = %v", got)
+	}
 	typedNil := reflect.Zero(reflect.TypeOf((*turnSlots)(nil)))
 	fields := reflect.TypeOf(turnInputs{})
 	for i := 0; i < fields.NumField(); i++ {
@@ -337,8 +345,11 @@ func TestATypedNilTurnInputIsUnwiredWhenCalledAndReportedAtStartup(t *testing.T)
 		reflect.ValueOf(&c.lcTurn.in).Elem().Field(i).Set(typedNil)
 		t.Run(name, func(t *testing.T) {
 			assertTurnSlotsFailClosed(t, turnSlots{c})
+			c.lcTurn.in = wired
+			reflect.ValueOf(&c.lcTurn.in).Elem().Field(i).Set(typedNil)
 			want := "lcTurn.in." + name + " 接到 typed nil（nil 指標包成介面），呼叫時一律當未接；請接真的實例或保持 nil"
-			if got := c.lcTurn.inputProblems(); !slices.Equal(got, []string{want}) {
+			missing := "lcTurn.in." + name + " 是 nil，也沒登記在 pendingTurnInputs"
+			if got := c.lcTurn.inputProblems(); !slices.Equal(got, []string{missing, want}) {
 				t.Fatalf("inputProblems = %v", got)
 			}
 			if err := c.validate(); err == nil || !strings.Contains(err.Error(), want) {

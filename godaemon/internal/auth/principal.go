@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"errors"
@@ -16,12 +17,15 @@ const (
 	User
 	Bot
 	Service
+	Child
 )
 
 type Principal struct {
-	Kind      Kind
-	BotID     string
-	ServiceID string
+	Kind        Kind
+	BotID       string
+	ServiceID   string
+	ChildID     string
+	ParentBotID string
 }
 
 type Rejection struct {
@@ -51,7 +55,8 @@ type Resolver struct {
 	DB             *sql.DB
 	UIToken        Token
 	ServiceTokens  map[string]Token
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
+	Child          ChildAuthenticator
 }
 
 func LoadUIToken(dataDir string) (string, error) {
@@ -62,10 +67,12 @@ func LoadUIToken(dataDir string) (string, error) {
 	return t.Current()
 }
 
+func ServiceTokenPath(id string) string { return filepath.Join(serviceTokenDir, id+".token") }
+
 func ServiceTokenSources(dataDir string, ids ...string) map[string]Token {
 	out := map[string]Token{}
 	for _, id := range ids {
-		out[id] = &FileToken{path: filepath.Join(dataDir, serviceTokenDir, id+".token")}
+		out[id] = &FileToken{path: filepath.Join(dataDir, ServiceTokenPath(id))}
 	}
 	return out
 }
@@ -77,7 +84,7 @@ func (rv Resolver) Resolve(r *http.Request) (Principal, *Rejection) {
 	hasChild := present(h, headerChildSpawn) || present(h, headerChildToken)
 	hasUI := present(h, headerUIToken)
 	if hasChild {
-		return Principal{}, unavailable()
+		return rv.resolveChild(r, hasBot || hasService || hasUI)
 	}
 	if hasBot || hasService {
 		if hasBot == hasService || hasUI {
@@ -168,11 +175,15 @@ func unavailable() *Rejection {
 }
 
 func headerText(h http.Header, key string) string {
+	return strings.TrimSpace(headerVisible(h, key))
+}
+
+func headerVisible(h http.Header, key string) string {
 	raw := h.Get(key)
 	for i := 0; i < len(raw); i++ {
 		if c := raw[i]; c != '\t' && (c < 0x20 || c > 0x7e) {
 			return ""
 		}
 	}
-	return strings.TrimSpace(raw)
+	return raw
 }

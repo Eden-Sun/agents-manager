@@ -412,6 +412,11 @@ func (g *rig16) api() APIBots {
 		svc, err := stop.New(stop.Deps{Store: g.store, Locks: g.locks, Herdr: portstest.NewFakeHerdrPort(log), Hosts: stopHosts16{hosts},
 			Clock: portstest.NewFakeClock(1_700_000_000_000), Tasks: tasks, FS: localfs.New(), Transcripts: portstest.NewFakeTranscriptAccess(),
 			Events: world, Status: world, Watches: messages.NewPaneWatches(), Queue: world, Runtime: world, Turns: world,
+			Race: func(point, id string) {
+				if fn, ok := g.races.LoadAndDelete(point + "|" + id); ok {
+					fn.(func())()
+				}
+			},
 			API: APIBots{Runtime: g.rt, Recover: g.recoverUnknown, BeginTx: func(ctx context.Context, key stop.APIRunKey, mode stop.APIBeginStopMode, shutdown <-chan struct{}) (stop.APIBeginStopResult, error) {
 				if g.beginTx != nil {
 					return g.beginTx(ctx, key, mode, shutdown)

@@ -152,7 +152,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     migration 框架。
   - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote；另有當下做完、只留紀錄的 retire_child），
     daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
-    認領用 CAS（`owner_boot`），補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
+    認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
     拒絕（沒動任何東西）標 `abandoned`、失敗標 `failed`（不推 AGM，呼叫端已拿到錯誤）。**開機／主機重連對帳成功之後、autostart 判斷之前**
     （`restart_intents::recover_host`）讀還開著的 restart intent 檢查世界：有新 run（含 intent 記的那顆之後又起過、現在已停的 run，例如使用者起了又停）＝`done`、不再拉起；舊 run 還 running／starting＝`abandoned`（`stopping` 從沒記過）；
@@ -175,6 +175,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     開機（`promote_intents::recover_host`）檢查：child 還在跑＝停 child 從沒發生→收回複製、`abandoned`（可原樣重送）；child 已停／已收掉→**往前補完、不回滾**
     （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；補不成 5 次 `failed`＋AGM inbox。handler 活著時的失敗仍照原樣回滾並收成 `abandoned`。
     「沒起過」＝這顆除了種下的那列之外沒有別的 run；種下的那列以 `started_at = ended_at` 認，所以兩欄**必須綁同一個時間戳**（`promote_intents::seed_session_run`，handler 與補完共用）——各取一次 `now()` 跨毫秒時會被當成「起過了」而跳過 resume、直接記 `done`（#401）。
+    Go 在發布複本前先建立 `step=staging` 的 promote intent，從獨占暫存 fd 記錄裝置及 inode，再以不覆寫改名發布。發布完成記 `ready`，最終同步先記新舊身分，替換後確認新身分。開機遇到 `staging` 或 `preserve` 只收回複本。手動與開機收回先記錄 `preserve`。若需撤回新 bot，每次在 child 鎖內嘗試取得原 `new_id` 的鎖，拿不到就重試。重新檢查並停妥該 bot 後才按 ID 移除設定、補齊 DB 軟刪，同名不同 ID 不受影響。接著將本次建立的主檔與整棵附屬目錄改名為同目錄的 `<原名>.preserved-<ULID>`，不碰來源、不比較內容、不改權限，AGM inbox 按保留位置去重通知。身分不明或改名失敗留在原處，`preserve` 待辦不因次數或期限結案。保留與通知完成才標記 `abandoned`。逐層辨認非空原名加完整 `.preserved-<26 碼 ULID>` 後綴（首碼 0–7），保留路徑及其子目錄排除於 session 掃描、resume 與用量讀取，無自動清理。
+    Go 補完額外在目標 bot 鎖內處理 `starting`：沒有 pane 時結束該 run 並按未啟動流程重試。目標鎖被占用，或 `starting` 已有 pane 時，沿用原退避等待，不扣補完次數；同一 intent 連續等待 10 分鐘算一次失敗並重新起算，次數用完通知 AGM。等待時間在 daemon 重啟後重新起算。每次領取 promote 補完待辦時，期限至少延至領取後一小時。本次啟動已領取且期限未到的 promote 不受七天清掃中斷。對帳標記過期前再核對期限、持有人與步驟，避免舊快照提前結案。同步複本後釋放目標鎖才呼叫啟動。Rust 仍將 `starting` run 視為已啟動。
     **只是紀錄：`retire_child`**（#554，v22）：child 退役（§6.5a 的 `child_retire`）當下就做完、沒有補做這回事，直接寫一列 `done`（`intents::record_done`），
     跟 `deleted_at` 同一個交易——寫不進去就不退役。存在只為了事後（例如換版腳本）查得到是誰、為什麼收掉的；payload 與 `cause` 的判準見 §6.5a。一樣 24 小時後由清掃收掉。
     **機制 B：啟動版本（#353）**：`needs_restart` 從資料算——`launch_rev::of(bot)`（啟動相關設定正規化後的雜湊）在 run 啟動時記進 `runs.launch_rev`，
@@ -340,6 +342,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   **鎖順序**：刪除是唯一會同時持多把 per-bot 鎖的路徑，兩支 DELETE 都「依 id 排序、一次拿齊」（`DELETE /api/bots/:id` 拿 parent＋所有 descendants，拿鎖途中若認領了新 child 就全放掉重來，三次後 409 `children_changed`），再用 locked 版停機；持一把再補拿另一把會與另一支互等成死鎖（ULID 不保證 parent 比 child 小）。
   其他情況真的要刪這麼多就帶 `AM_ALLOW_BULK_DELETE=1` 重啟 daemon：`serve` 啟動時讀一次，**只放行啟動那一次投影**；之後 runtime 的重投不吃這個 env（env 留在行程裡，config 再被外部換掉時照樣擋）。
 - **資料目錄隔離**：資料目錄依序取 `[server] data_dir` > `--config` 所在目錄 > `AM_DATA_DIR` > `~/.config/agents-manager`。非預設的 `--config` **一定**把 SQLite／`ui-token`／spool 帶到設定檔旁邊，不沿用預設目錄；「旁邊」是 `--config` 字面所在的目錄（目錄段照常展開 symlink），`config.toml` 本身是 symlink 時**不**跟到目標目錄（否則指到 dotfiles 的設定檔會悄悄開一顆空 DB）；`AM_DATA_DIR` 與算出來的不一致就拒絕啟動並說明。
+- **Go 獨立模式**需明確指定 `--live`，不能與影子或上游選項混用。未指定時維持前門或影子模式。`--data-dir` 指向既有設定檔所在目錄，預設取 `AM_DATA_DIR` 或預設目錄。獨立模式只在持有同一把單例鎖且既有資料庫結構相符時啟動，監聽本機回環位址，埠取自 `--port` 或 `[server] listen`。啟動復原成功後才接受寫入。
 - **同一資料目錄只准一顆 daemon**：啟動時對 `<資料目錄>/daemon.lock` 拿 `flock(LOCK_EX|LOCK_NB)`（拿到才寫自己的 pid 進去），拿不到就拒絕啟動、**不做任何寫入**（重啟時前一顆還在收攤，最多等 5 秒再判定失敗）；鎖綁在 fd 上，行程死掉自動放開（`startup.rs`）。
   順序是**唯讀解析設定 → 建立資料目錄 → 拿鎖 → 才允許建立目錄／寫檔**：`ConfigStore::load` 在設定檔不存在時會寫一份預設 config，那是共用設定，還沒拿到鎖的程序不能碰。拿鎖後重讀的設定若把 `data_dir` 改掉也拒絕啟動（拿著 A 的鎖寫 B 的 DB）。
 - **資料目錄要跟著 bot 與 hook 走**：`hook.sh`／statusLine／grok dispatcher 的 argv 一律寫死 `--data-dir <解析後的資料目錄>`，本機 pane env 另外注入 `AM_DATA_DIR`（`pane_env`），herdr shim 也往子 agent 傳。
@@ -1779,7 +1782,7 @@ abort 之後照常 flush 出去（但先照下一段等寬限）。要取消排�
 補足原本的 700ms 固定等待再讀畫面（#2226）。
 
 **重啟時卡在送出途中**（`in_flight` 而 `delivery='pending'`）：那一格的收尾者只活在上一個行程裡，開機時由 `rearm_progress` 收——
-鍵可能已經按下去，所以標成 `unknown`（不是當成沒送，也不是把回合結掉），交給既有的放棄／人工判斷。
+鍵可能已經按下去，所以標成 `unknown`（不是當成沒送，也不是把回合結掉），交給既有的放棄／人工判斷。復原若發現目前行程已在輪詢該 run，會保留原輪詢器與回合的送達狀態。
 沒收的話那顆 bot 之後每則 prompt 都 409，而且 §18.10 的 safety 會一直把它讀成「正在送達臨界區」而擋住重啟窗口。
 同一輪也會把**送出時間不在未來、且兩分鐘內剛送出**（`delivery='ok'`）的 in-flight turn 補回 stall watchdog；更舊的不補，否則 12 秒後會把舊訊息再送一次。
 「剛送出」看 `turns.delivered_at`（送出的那一刻；`mark_delivery` 只記第一次，之後不改），不看 `created_at`——排隊的 turn 的
@@ -2167,10 +2170,11 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    需要再送出時只對仍逐字相符的草稿補 Enter，再由原 session transcript 證明送達。
    **按鍵的授權（#1909）**：畫面仍符合冷快取警告且游標已停在 `Resume` 才按一次 Enter；游標在 `Start a new conversation` 或沒有游標一律不按、
    也不移焦。按之前連讀兩次，pane id、source、truncated、文字必須完全相同，且 run／host 世代／session／pane 在讀之間與按鍵前各查一次，兩者缺一不可。
+   舊大型對話若顯示三選項的 `Resume from summary` 選單（#2488），每次只按一個 Down，重新驗證畫面、授權及游標恰好前進一格，只有游標在第 3 項 `Don't ask again` 才按 Enter；游標沒動或畫面變更就停止，不選摘要。Go 也拒絕可見輸入提示後的引文，且每次 Down 後比對整個畫面的文字，無法區分時不按鍵。
    **不用 `pane.read` 的 revision 當證據**：herdr 0.9.5 實測恆回 0，舊的 `revision == 0` 守門讓這條在真環境從沒按下過鍵、巡檢卡了 35 分鐘。
    看不準時保留待重試，不當成錯誤、回答或交給使用者的 blocked choice；放棄時每個 run 每種原因只寫一次 WARN
    （固定原因字串：`cursor_not_on_resume`、`screen_changed_between_reads`、`run_host_session_or_pane_changed`、`read_not_visible_or_truncated`、
-   `menu_still_shown_after_enter`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
+   `menu_still_shown_after_enter`、`cursor_did_not_move_after_down`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
    同一個 active run 的可信冷選單必須在每次巡檢都持續看到，且累計 60 秒（watcher 約每 10 秒一次）才推一筆 `ops_alert`；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤都重置計時，排除短暫重繪與換 run 的 pending。
    key 為 `ops_alert:daemon:claude_cold_resume_stuck:<run_id>`，只含固定原因、bot 名／ID、run ID 與靜態處理建議，不含畫面文字、prompt、native／resume session id、token 或 key。
    一般 bot 與協調者本身卡住時不帶 `to_role`，沿用巡檢預設；若角色紀錄確認卡住的是巡檢本人，才帶 `to_role:"responder"` 交給協調者。此告警只通知，不更動任何 Resume 按鍵守門。
@@ -2250,6 +2254,8 @@ rename 失敗只跳過該 agent、保留 hint 下輪再試。既有 active run �
 herdr 還列著這個 agent（pane 被搬走）的不算，會被重新收編。`pane_closed` 結束的是子 agent 的 run 時，2 秒後自己排一次 reconcile。
 **AGM 的子 agent 不隱式退役**（#413）：上面兩條路與維護窗口收尾（§6.5.2）退役前，都要先過 §3.1「AGM 的 bot 一律不隱式刪」那份 `supervisor_owned` 判斷——目標是總管／角色本身、它們的 child、或總管專案底下的 bot 時**不軟刪**，改推一則 `child_retire_refused` 給巡檢（帶 bot、退役原因與最後一個 run 的 pane 狀態），由人決定要不要真的刪（`agm bot delete <id> --confirm-supervisor`）。同一顆一小時最多一則，而且那一小時**從上一則通知算起**（寫入前先找同一顆、一小時內的最新一則，沿用它那把去重鍵）：對帳每拍都跑，用牆上時鐘的固定小時格的話，相隔幾秒的兩次對帳只要跨過整點就落在不同格子、推兩則講同一件事的通知（#536，與 #442 同一類）。這裡**不挑事件狀態**（#442 的申請去重只認還沒結案的）——被擋下來的情況會一直成立，只認未結案等於巡檢一裁示完、下一拍就再推一則。讀不到「誰是 AGM 的」也不退役，下一輪再看。一般專案的子 agent 行為不變。這三條與 promote（§6.10a，含開機補完）寫 `deleted_at` 一律走同一個退役入口（`child_retire`），每次都記一行 `child retired`：原因（`reconcile_agent_gone`／`reconcile_run_already_ended`／`herdr_maintenance_closed`／`promoted`／`promote_recovered`）、程式呼叫位置、HTTP 呼叫端（背景是 `-`）；promote 是明講的動作，只記不擋。
 
+Go 對帳及 herdr 維護窗口收尾在隱式退役前與寫交易內，複查同一 child 的開放 promote intent 與持久保護。promote 將來源 run 轉成 `stopping` 時在同一交易記下保護。child 已停止且有錄存 session 時，建立 intent 的交易寫入保護。重送時把保護交給新 intent。回滾或耗盡重試後仍保留原 child 與草稿。成功接續後核對 intent，並在退休交易中解除保護及結案。明確刪除同一交易撤銷未完成的 promote 並解除保護。開機首次對帳與清掃前以仍在的舊 intent 補記，讀取失敗時保留 child 與草稿。Rust 沿用原本的隱式退役規則。
+
 **退役紀錄與「刻意／弄丟」怎麼分**（#554）：真的退役了（不是被擋、不是早就不在）就跟 `deleted_at` 同一個交易寫一列 `intents`（§3.1）：
 `kind = retire_child`、`subject_id`＝bot id、`status = done`，payload 帶 `why`（上面那五種原因）、`mode`、`call_site`、`requested_by`（HTTP 呼叫端，背景 `-`）、
 `boot_id`（哪一顆 daemon 做的）、`parent_bot_id`、最後一個 run 的 `id`／`state`／`pane_id`／`ended_at`／`exit_reason`、退役當下 herdr 對那個 pane 的回答（`pane`：`gone`／`present`／`unknown`），
@@ -2306,7 +2312,8 @@ child 轉成 `blocked` 並且**穩定 8 秒**（daemon 自己按掉的對話框�
 - **不只靠那一條 `blocked` 邊**（#192）：狀態事件到的那一刻讀不到 pane 的 run（`active_runs_for_pane` 出錯）時，那一則不丟，
   2、5、15、30 秒後重放——同一個 pane 之後又來了更新的事件就不再算數。重放也讀不到、或事件漏了，還有定時的安全網：
   每分鐘（跟卡住回合的掃描同一輪）掃一遍「活著、`agent_status='blocked'`、有 parent」的子 agent，沒有通知工作在跑的
-  就補一個（不再等 8 秒）。同一個問題照指紋不重講、同一次 blocked 照冪等鍵不多送，已經不 blocked 的不在這一批；
+  就補一個（不再等 8 秒）。查詢先依 run 狀態和 child 資格選出候選，再解碼入選的 run。每次補送只讀這個 child 與 parent 各自的
+  active run，所以其他 run 的欄位解碼失敗不會阻斷通知。同一個問題照指紋不重講，同一次 blocked 照冪等鍵不多送；
 - **「講過了」要真的送到**（#567）：通知排進 parent 的佇列之後，可能被 #562 的短上限（約兩分鐘）收成 failed、或 parent 的
   run 沒了被撤掉——那是傳輸失敗，不是「講過了」。同一個問題要不要再講看 parent 對話裡這一串的最後一則：還在排／正在送
   或已送達就不講（同一次 blocked 最多一則在路上）；使用者 `withdraw` 撤回的＝這一次 blocked 不再送；字沒送出去就收成 failed 的，
@@ -3736,6 +3743,7 @@ max_input_chars={n}
   `POST /api/bots/{id}/rewind`（`crates/am-base/src/rewind.rs`，HTTP handler 在 `daemon/src/runners/rewind.rs`）。成功後那則的原文接回網頁輸入框**最前面**（原本打到一半的字留著），畫面上那則與之後收成淡色＋「已倒回」。
 - **範圍**：claude 與 AG Man 啟動的 agy（`inject_hooks=1`，見下方 agy 一段）；codex／grok 409 `unsupported_kind`，匯入的 agy 也是。子 agent 也可以（daemon 本來就對子 agent 的 pane 打字）；從使用者自己 default session 匯入的
   不行（§6.5.1：只看不代打）。bot 要在跑而且**閒著**（idle、沒有在飛或排隊的回合）；從檢查到打完字都**持 bot 鎖**，期間 prompt 進不來。
+- Go 的 `rewind` 群組只在正式執行模式操作終端。送字或按鍵前重新核對主機代次、Herdr session、pane 所屬 run 和原生對話 ID。Claude 的舊 run 訊息須能確認與目前對話同一個 session，否則拒絕倒回。
 - **做法：驅動 TUI 自己的 `/rewind`**（使用者 2026-09-23 裁示）。同一個 session、同一個 jsonl 內分支：session id 不變、不多一個檔、**不重啟**，被倒掉的原文 CLI 會自己放回輸入列。
   不用的做法：`--resume-session-at`（2.1.280 只在 print 模式生效，help 原文「Ignored outside print mode」；2.1.289 互動模式實測仍忽略）；daemon 自己截斷 transcript 另存新 session 再 `--resume`
   （要理解 transcript 格式、要重啟、換 session id——#405 第一版，已放棄）。
@@ -3845,6 +3853,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   shim 在建立會繼承 bot proof 的 pane／child agent 前取得 spawn permit；permit 捕獲目前 host、session 與可選的 active run；managed shell 沒有 active run 時仍可取得 permit，這允許母 CLI 停止後、同 host/session 上仍執行的 child 繼續建立 pane。輪替在讀 descendants 前立起同 daemon 共用的 fence。permit 未完成且未過期（60 秒；`agent start` 帶 `--timeout` 時涵蓋它再加 30 秒、上限 330 秒）時輪替回 409，fence 存在時 shim 不呼叫 herdr；`finish` 確認 host、session 與 active run 仍符合 permit（run 仍缺席可完成；run 出現或 ID 改變、host/session 改變則拒絕），再用捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在（空 shell pane 不要求已有 agent），原子綁定唯一 `pane_id` 並登記到 `panes` inventory 才釋放 permit。找不到 pane 時回 503 並保留 permit，允許相同 pane id 重試。同一 permit 並行重送不能登記第二個 pane，finish 註冊期間的 abort 不會釋放它；登記失敗保留 pane 綁定，只有相同 pane id 可重試（不同 id 回 409）。herdr 失敗且沒有新 pane id、或 shim 被中斷，走 `POST /relay/spawn/abort` 釋放（#664）。Bot 或 DB 讀取失敗時 spawn／rotation 都 fail closed。遠端 bot 以 `AM_DAEMON_URL` 取得 permit；沒有位址或 daemon 不可達時拒絕開 child。
 
 ### 7.3 WebSocket `/ws`
+- Go 正式模式使用同一顆 core 的事件匯流排推播。守門關閉、UI token 失效、資料庫換檔或 core 關機時，中斷該 core 已升級的連線。資料庫換檔後由新 core 接手連線。Go 前門模式繼續轉給 Rust。
 - 事件帶遞增 `seq`（記憶體，daemon 重啟從 0）。客戶端帶 `?since=`；daemon 保留最近 200 則，補不齊或 seq 倒退 → `{"type":"resync","seq":<現在的 seq>}`（lag 掉的那條也一樣帶 seq），客戶端重新 `GET /state` 與訊息，並整份重拉只靠事件維持的資料（額度、輸入框草稿、身份停用名單；身份停用與草稿在重連時也重拉）。重連／`resync` 後也會遞增排程 revision，讓已掛載的排程列表與詳情重新讀取；正常 `schedules_changed` 仍按專案與排程 id 精準刷新。
   `App::emit` 在送進 live bus 與 replay ring 前，遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫）；只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位。像 `service_tokens` 這類憑證集合不能只因鍵名以 `_tokens` 結尾就放行。
   **心跳**（issue #760）：daemon 每 20 秒送 `{"type":"ping"}`（無 seq、不進環）；客戶端前景裡 60 秒沒收到任何幀、或切回前景時靜默超過 35 秒，就判定半開並主動重連，重連走既有的 `since`／resync。　**只在這個分頁見過 `ping` 之後才用靜默判半開**（舊 daemon 不送心跳，安靜時整條線沒有幀；不加這個條件的話舊 daemon 搭新前端閒置每分鐘重連、整份重抓 state 與對話）；旗標跨重連保留。
@@ -4027,6 +4036,7 @@ claude 的 statusLine 每次重繪都呼叫、沒有回合語意，不進 spool�
 - `GET /api/state` 帶 `hosts: [{name, ssh, herdr_session, connected, error?}]`、`projects[].host`；`POST /api/hosts`、`DELETE /api/hosts/:name`（需無 live project、active orphan run 與未完成的遠端 bot 目錄／shim 清理；共用 session 不清外部擁有的 bot 目錄）、`POST /api/hosts/:name/reconnect`；
   `POST /api/projects` 可帶 `host`。WS `daemon_status {herdr_connected, hosts}`、`host_changed`。細節見 `API.md`。
 - GitHub CLI 登入狀態是 `true`／`false`／`null`：JSON 探測不支援時以 `gh api user` 確認作用中帳號，仍無法判定就保留未知。未知不等於登出；`auto` 走裝置碼，不複製本機 token。只有遠端狀態明確且未登入、且本機登入狀態確認可用時，`auto` 才能把本機 token 複製到遠端。
+- Go daemon 的 GitHub CLI 裝置登入會保留仍有效的裝置碼，直到較新的請求成功取得替代碼。已移除的主機再收到登入請求時回 404。
 - UI：sidebar Project 標題顯示 host 徽章（本機不顯示）；新增 Project 表單有主機下拉，目錄選擇器跟著切換；主機管理表單列出連線狀態與重連；host 斷線時其 bot 燈號灰。有專案掛著的遠端主機離線時，主畫面頂端紅色警示條寫出主機、離線多久（`hosts[].disconnected_since`）、影響幾顆 bot（點開可選那顆）與「立即重連」；側欄該專案左側紅線、bot 反灰且狀態字為「主機離線」，徽章為 `@<host> 離線`；打開那台上的 bot，聊天區頂端有離線橫幅、輸入框提示送不出去（UI-DECISIONS「遠端主機離線要一眼看得到」）。
 - **shell 的鍵盤直通**（使用者 2026-09-16；2026-09-17 改成預設開、改名）：shell 面板打開就是「鍵盤直通」，終端本身收鍵盤，每一下按鍵原樣送進那個 pane（`…/shells/{pane}/keys`），
   貼上走 `…/text` 且 `enter:false`（不拆成鍵——換行會變成 Enter 直接執行）。輪詢從 1 秒加快到 0.25 秒。直通時沒有指令列也沒有虛擬鍵；關掉直通才出現「打一行、Enter 送出」的指令列。
@@ -4503,8 +4513,10 @@ daemon 重啟後 re-arm 的 poller 走同一條路，不需要記憶體裡的 ho
 
 ### 12a.7 額度：`agy -p "/usage"`（`quota_agy.rs`）
 數字來自 `agy -p "/usage" --output-format json`——唯讀指令，**不開對話、不耗額度**，所以不開探測 pane（跟 grok 不同）：`d=$(mktemp -d); cd "$d"; AGY_CLI_DISABLE_AUTO_UPDATE=true <agy 路徑> -p /usage --output-format json </dev/null; rm -rf "$d"`，cwd 是拋棄式暫存目錄、不碰信任清單、40 秒逾時（`sh_local` 整個 process group 一起收）。本機直接跑；**遠端改在那台 herdr 的 pane 裡跑**（跟 claude 額度探測同一套 `run_marked_pane`，label 前綴 `am-quota-agy`；殘留看 `probe_ws` 的 ID 登記，不看 label）——macOS 的 agy 憑證在 login Keychain，純 ssh 讀不到（`agy -p /usage` 印 `Authentication required` 後卡住），pane 在 launchd 起的 herdr 底下才讀得到；pane 裡打的是同一段（stdout 與 stderr 都留在畫面、前後印 `AM_AGY_BEGIN`／`AM_AGY_DONE=<rc>` 標記）。畫面出現 `Authentication required` 就**不等逾時**，直接判定未登入（本機探測逾時時，逾時前已讀到的 stdout 若已有完整的額度 JSON 就照讀、不算逾時（#1725）；stdout／stderr 同樣會檢查這個字：agy 印了之後會卡住等人開網址，不能因為逾時丟掉輸出而認不出，#870）（`tools.agy.logged_in=false`，網頁出現登入鈕；登入偵測冷卻 5 分鐘，不因 Keychain 裡還有項目就翻回去）。其他失敗（逾時、讀不懂、agy 非 0 結束、pane 開不起來）**不改登入旗標**，原因記在記憶體、隨 `hosts[].tools.agy.quota_error`（`{reason,message,at}`）送出，下一次成功才清；網頁寫「已登入，但額度暫時拿不到：…」，不再停在永遠的「背景查詢中」。那台沒裝 agy（`tools` 偵測到的路徑為空）就不探測、不報錯。
-新版回應在 `command.data.groups[].buckets[]`；只讀 Gemini 組的 weekly 與 five-hour 桶，欄位含 `id`／`window`、`remaining_fraction`（0–1 的剩餘比例）與 `reset_time`（RFC3339）。Claude/GPT 組略過；兩個 Gemini 窗口都寫進唯一的 `agy` key，`window`／桶名辨認 weekly 與 5h 後分別填 `seven_day`／`five_hour`；`used_pct = (1 − remaining_fraction) × 100`，超出範圍或讀不懂就略過該桶，重置時間讀不出來就 `None`。Gemini 組只認 bucket id 精確為 `gemini-weekly`／`gemini-5h` 的桶（不靠組名或含 `gemini` 字樣，免得別的桶蓋掉）。
-**Gemini 4 Argon 組**（2026-11-21 修：舊版把它的 `gemini-argon-wtu-weekly` 當成 Gemini 週額度、蓋掉真正的 `gemini-weekly`）：組名或桶 id 含 `argon` 的週桶寫進 `argon_weekly`（`Quota.argon_weekly`，`skip_serializing_if` none，只有那個帳號有 Argon 組才出現在 API；ag1 沒有就沒有這個 key）。Argon 不扣 Gemini 額度、**沒有 5 小時限制**，5h 桶不填、整桶略過；完整 `agy-usage` 讀數不再含 Argon 桶時清掉舊的 `argon_weekly`（避免上游把 Argon 併回 Gemini 組後仍殘留過時 `Ar` 條），非完整來源（如 `agy-limit-hit`）仍沿用上一份。網頁 agy 晶片末端多一段「Argon 7d xx%」（剩餘方向）。舊版 tab 分隔 `response` 仍相容，只能填 Gemini 的 `seven_day`。`fable`／`plan` 仍為 `None`，`source = "agy-usage"`。不是 JSON 或沒有可讀 Gemini 窗口→解析回 `None`、呼叫端回錯、**不寫任何東西**，舊讀數留著（過 `STALE_AFTER` 自己標陳舊）。舊版保存的 `agy:claude-gpt` 本機與遠端快照在載入 cache 時刪除，之後也不接受寫入。
+新版回應在 `command.data.groups[].buckets[]`；Gemini 組讀 weekly 與 five-hour 桶，欄位含 `id`／`window`、`remaining_fraction`（0–1 的剩餘比例）與 `reset_time`（RFC3339）。Claude/GPT 組另計。兩個 Gemini 窗口都寫進唯一的 `agy` key，`window`／桶名辨認 weekly 與 5h 後分別填 `seven_day`／`five_hour`；`used_pct = (1 − remaining_fraction) × 100`，比例非空但超出範圍或類型錯誤就略過該桶，重置時間讀不出來就 `None`。Gemini 組只認 bucket id 精確為 `gemini-weekly`／`gemini-5h` 的桶（不靠組名或含 `gemini` 字樣，免得別的桶蓋掉）。
+**Gemini 4 Argon 組**（2026-11-21 修：舊版把它的 `gemini-argon-wtu-weekly` 當成 Gemini 週額度、蓋掉真正的 `gemini-weekly`）：組名或桶 id 含 `argon` 的週桶寫進 `argon_weekly`（`Quota.argon_weekly`，`skip_serializing_if` none，只有那個帳號有 Argon 組才出現在 API；ag1 沒有就沒有這個 key）。Argon 不扣 Gemini 額度、**沒有 5 小時限制**，5h 桶不填、整桶略過；完整 `agy-usage` 讀數不再含 Argon 桶時清掉舊的 `argon_weekly`（避免上游把 Argon 併回 Gemini 組後仍殘留過時 `Ar` 條），非完整來源（如 `agy-limit-hit`）仍沿用上一份。網頁 agy 晶片末端多一段「Argon 7d xx%」（剩餘方向）。舊版保存的 `agy:claude-gpt` 本機與遠端快照在載入 cache 時刪除，之後也不接受寫入。
+
+Go 也支援舊版 `response` 和純文字表格的 Gemini、Claude/GPT 五小時與週窗。`fable`／`plan` 仍為 `None`，`source = "agy-usage"`。Go 遇到已辨識的桶缺少 `remaining_fraction` 或為 `null`，以及文字版的 `quota info unavailable` 或 `<N> remaining`，保留額度列並將該窗留空（#2497）。全未知仍算探測成功，不推算百分比或新增撞限。快取沿用 Gemini 舊窗的原觀測時間，清空缺值的 Argon 和 Claude/GPT 窗。明確的 0% 剩餘才算已用 100%。JSON 比例類型錯誤或超出 0 到 1 時略過該桶。整份無可辨識的列才回解析失敗，保留舊讀數。
 
 **Claude／GPT 組（2026-12-06 #2334，使用者：agy 的第三條額度）**：組名或桶 id 含 `claude`／`gpt` 的 5h 與週桶寫進 `claude_gpt_five_hour`／`claude_gpt_weekly`（同樣 `skip_serializing_if` none，沒有該組就沒有 key）。這一池不扣 Gemini 額度，撞限時 `limit_hit.bucket = "claude_gpt"`，Gemini 撞限是 `"gemini"`（舊版的 `five_hour` 撞限對 agy 改為 `gemini`）。撞限分桶只看**模型**（`quota::bucket_blocks_model`）：`claude_gpt` 只擋跑 `claude-*`／`gpt-*` 的 bot，`gemini` 只擋其餘（模型認不出就照舊擋）。agy 撞哪一池看 bot 跑的模型（認不出才看橫幅字樣含 claude／gpt）。協調者與專家挑人時，agy bot 跑 Claude／GPT 模型就用 `quota::pool_view` 把 5h／7d 換成那一池的窗，不看 Gemini 的。`reset_time` 為 `1970-01-01T00:00:00Z`（或更早，文字版 `1970-01-01 00:00 UTC` 同樣認）視為尚未開窗（`resets_at` 為 `None`）；沒有 JSON 時照文字表格讀（`組名  窗口名  NN%  重置時刻`，tab 或兩格以上空白分隔），不當成已過期。快取保留規則與 `argon_weekly` 相同（非 `agy-usage` 來源沒帶這組時沿用上一份，`resets_at` 過了的讀數載回時照舊丟掉解不開的時間）。網頁 agy 卡片在 Gemini 與 Argon 之後多一條 `C` 血條（2026-12-06 方案 B，見 `docs/UI-DECISIONS.md`）：瓶頸窗（剩餘較低的那窗，相同時選 5h）的實色前景，另一窗較高時底層畫淡色外層；popover 列同一條，標 5h／7d，說明與兩窗明細放在列的 `title`。兩窗都未開始時實色滿格、popover 寫「尚未開始」。
 輪詢每 60 秒（`AGY_POLL`，與 codex 狀態列頻率一致），失敗冷卻 15 分鐘；`GET /api/quota?refresh=1` 不走冷卻、一律真的探測。`quota::set` 對 agy 只寫 Gemini 的裸 `agy` key。
@@ -4616,8 +4628,8 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 - **啟動參數**：一律帶 `--disable-sandbox --contributor-mode on`（這台的 bubblewrap sandbox 起不來；使用者 2026-12-11 裁示 muse 用貢獻者模式，明寫不靠預設）；`auto_approve` 開著再加 `--trust-workspace --approval-mode never`。不用 `--yolo`（它另外開 async questions）。有設定就帶 `--model <id>`、`--reasoning-effort <e>`（`minimal`～`max`）。有 session id 時 `resume <id>`（子命令，排最前面）。pane env 帶 `MUSE_NO_AUTO_UPDATE=1`。
 - **persona 與 AG Man 規則**：muse 1.4.28 沒有系統提示旗標。完整 persona 寫進 bot 目錄的 `persona.md`（同 claude），pane env 的 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE` 指向它，muse 把內容接在系統提示後面（exec 與 TUI 實測）。寫不進去就拒絕啟動。這是 muse 的內部變數，升版後要重驗。
 - **安裝與登入探測**：`PROBE_SH` 找 `muse` 的絕對路徑與 `--version`（帶 `MUSE_NO_AUTO_UPDATE=1`，讀版本不觸發 launcher 的背景下載）；`${XDG_CONFIG_HOME:-~/.config}/muse/auth.json` 非空＝預設帳號已登入（只看檔案在不在，不讀內容）。安裝指令 `curl -fsSL https://dev.meta.ai/install.sh | bash`。
-- **終端快照判讀**（`capture::muse`，1.4.28 實錄 fixture；畫面特徵見 `reports/muse-tui-probe.md`）：忙碌＝框上方第一列頂格內容列是 `◇/◈/◆ … (<經過時間> · esc to interrupt)`、`… — running (<經過時間>)` 或 `Compacting context (<經過時間>)`（含回覆後的 `Double checking`），併入 `pane_still_busy`；攔路畫面 `blocked`＝信任提示、登入選單、提問面板（框上方）、權限確認（取代輸入框）、`/model`／`/effort`／`/hud` 選單（框下方），此時 `box_state`＝`Unready`、`pane_awaits_input`＝否；輸入框的灰字佔位與參數提示不算草稿（帶樣式讀看顏色；純文字讀只認得已知的三句佔位字串，參數提示會算成草稿）；`pane_awaits_input`＝沒有攔路畫面且框為空。信任／登入畫面只在它是畫面最後一段時才算（回覆裡引用同樣字串不算）。送字後要隔 ≥300 ms 再送 Enter（緊接的 Enter 被當成貼上的換行或被吞掉，slash 指令亦同），一次 Enter 即送出。
-- **派送**：muse 一律走「daemon 自己打字」的路徑（不走 herdr `agent.prompt`，它的送字與 Enter 間隔無法由 daemon 保證）：`delivery::submit_gap("muse")`＝300 ms，字進框確認後再等這段才按送出鍵；送達證據是回音列（`❯ <原文>`，`Proof::EchoRow`），攔路畫面時 `box_state`＝`Unready` 不打字、可重試。`agent_prompt_dialog_reason("muse")`：登入選單＝`needs_login`、框下選單＝`picker_open`、其餘攔路畫面＝`dialog_open`。
+- **終端快照判讀**（`capture::muse`，1.4.28 實錄 fixture；畫面特徵見 `reports/muse-tui-probe.md`）：忙碌＝框上方第一列頂格內容列是 `◇/◈/◆ … (<經過時間> · esc to interrupt)`、`… — running (<經過時間>)` 或 `Compacting context (<經過時間>)`（含回覆後的 `Double checking`），併入 `pane_still_busy`；攔路畫面 `blocked`＝信任提示、登入選單、提問面板（框上方）、權限確認（取代輸入框）、`/model`／`/effort`／`/hud` 選單（框下方），此時 `box_state`＝`Unready`、`pane_awaits_input`＝否；輸入框的灰字佔位與參數提示不算草稿（帶樣式讀看顏色；純文字讀只認得已知的三句佔位字串，參數提示會算成草稿）；`pane_awaits_input`＝沒有攔路畫面且框為空。信任／登入畫面只在它是畫面最後一段時才算（回覆裡引用同樣字串不算）。草稿高過可視範圍時（框內所有非空列都是兩格縮排、首列 `❯` 在畫面外，含中文長行折行的續行）判 `NonEmpty`，不會因看不到 `❯` 就判 `Unready` 不送；權限確認以框內頂格 `⟩ ` 列判 `blocked`（`blocked` 先於草稿判定，草稿內文有縮排的 `⟩` 列不算）。送字後要隔 ≥300 ms 再送 Enter（緊接的 Enter 被當成貼上的換行或被吞掉，slash 指令亦同），一次 Enter 即送出。
+- **派送**：muse 一律走「daemon 自己打字」的路徑（不走 herdr `agent.prompt`，它的送字與 Enter 間隔無法由 daemon 保證）：`delivery::submit_gap("muse")`＝300 ms，字進框確認後再等這段才按送出鍵；送達證據是回音列（`❯ <原文>`，`Proof::EchoRow`），攔路畫面時 `box_state`＝`Unready` 不打字、可重試。`agent_prompt_dialog_reason("muse")`：登入選單＝`needs_login`、框下選單＝`picker_open`、其餘攔路畫面＝`dialog_open`。草稿首列不在畫面內時，按 Enter 前先核對看得到的列是這一則文字的尾段（兩邊去空白與變體符號後比結尾），不符就不按、走 `composer_unreadable` 失敗處理；`composer_text` 在 muse 框首列不是 `❯` 時回無，不把框外舊的 `❯` 回音當草稿。
 - **狀態列欄位**：啟動一律帶 `-c tui.hud.context=true -c tui.hud.quota=true -c tui.hud.session_id=true`（`setup::muse_hud_args`，單次覆寫、不寫 `settings.json`），狀態列才有 `ctx N%`、`5h N% · week N%`（都是**已用**）與 `session <uuid>`。
 - **hook**：每次啟動以 `-c hooks=<JSON>` 注入，回合開收、中斷與 session 綁定見 §4.1 的 muse 段。
 - **尚未支援**：models API、額度、fork。補上後改寫本節。
@@ -5551,6 +5563,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - 不算故障：使用者停掉的 bot（最後一個 run 是 `stopped`）、等使用者回答的 blocked、短暫排隊、AGM 自己的 idle/busy。
   一鍵重啟停掉了 bot 卻沒能開回來（start 在前置檢查就失敗、沒建新 run）時，剛停掉的 run 改記 `exited`，不算使用者停的。量不到回 `unknown`，不併進 `healthy`。全部走 30 秒 cheap probe。
   探針的查詢出錯（例如 schema 漂移）時，它那一類 incident 不開也不解，`system_health` 回 `unknown` 並列 `blind_probes`（上一輪沒跑起來的探針；真的有 degraded／critical 時照舊取較嚴重者）。
+  成功讀取 incident 且沒有查詢失敗的探針時，`blind_probes` 回 `[]`。
 - controller、health／incident 與遠端 spool scanner 是受監督的背景迴圈：task panic 後以有界退避重啟；daemon 收到關閉訊號時取消這些迴圈並停止接受新的 HTTP，連線收完後等待迴圈退出，再關 SSH masters。idle sweep、遠端 spool 重試與 follow-up drain 也受 task tracker 管理；迴圈有 30 秒離開取消點，超過就記錄並 abort。
 - supervisor 與 responder watchdog 的重試時間仍寫入 DB，並在本行程配單調 deadline；時鐘往回調不會延長已排定的重試，daemon 重啟則按持久化 UTC 時間恢復。
 - 更新巡檢交接摘要時，`summary`、`summary_version`、handoff note 與舊 note 清理同在一筆交易；note 寫入失敗就連摘要版本一起回滾。
@@ -5561,6 +5574,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 
 1. **等安全窗口**：`GET /api/supervisor/maintenance/safety`，唯讀快照。
 2. **取得排他窗口**：`POST /api/supervisor/leases/{resource}/acquire`，在同一個 supervisor lock 裡重驗核准與 idle，單一條件式 UPDATE 拿租約；搶同一窗口只有一個成功。
+   輸入驗證失敗回 400，找不到核准回 404，核准條件不符或窗口未達安全條件回 409。
 
 - 核准是紀錄：申請者、purpose、範圍、`target_commit`、有效期、決定者、理由。acquire 逐項核對（purpose 不符、過期、撤銷、commit 不同都拒）；release 時標 `consumed`——一次核准一個窗口。
 - **核准不會永遠有效**：申請與裁示都沒給 `expires_in_secs` 的核准，核准後 24 小時失效（`Approval::effective_expiry`；明寫的有效期照寫的算）。過期的不能 acquire／renew、不計入升級計時（`oldest_live_window_approval`），租約的期限也不超過它。`target_commit`／acquire 的 `commit` 只收 7～64 碼十六進位的 git sha。daemon-swap 的自動核准（`swap_window`）只沿用、只取代**自己核准的**自動單，AGM 親手核的 restart 單不碰。
@@ -5626,6 +5640,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
     **`working` 也不算**（issue #1677，2026-10-13 使用者按了「現在換版」仍被 console-pm 長回合＋一則排隊訊息擋了 70 分鐘）：flush 在 working 時一個字都不會打（`flush_queued_locked` 的閘門讀同一欄 `runs.agent_status`），排隊那一筆在 DB 裡、跨 daemon 重啟保得住（`reconcile::rearm_progress` 重掛所有 queued）；換版期間回合結束的訊號由 hook spool 與 herdr 狀態邊在新 daemon 補上，照原順序送出、不重複（測試 `a_prompt_queued_behind_a_working_turn_is_sent_once_after_a_restart_that_took_the_window`）。算進臨界區的話，只要有一顆 bot 跑長回合又排著一則訊息，部署就整個小時拿不到窗口，連「現在換版」也沒用。一轉成 `idle`／`unknown` 就回到臨界區（flush 隨時會領）；**flush 認領之後、打字之前還要再看一次維護窗口**：讀完 run（idle）到認領之間 bot 轉 working、窗口恰好此時拿走的那一瞬，acquire 不擋（working），所以靠認領後的複查收尾——窗口握著（或讀不到）就把那一筆放回佇列、一個字都不打（測試 `a_window_taken_between_the_flush_check_and_the_claim_stops_the_typing`）；這條放回**不花送達重試**（issue #1683：窗口不是送不進去，不該把 `flush_retries` 加一、也不能在上限時把還沒送出的訊息判 failed）：走 `turn_controller::return_to_queue_unspent`（`in_flight → queued`、拔 run、`flush_retries` 不動、`next_flush_at` 設成租約到期；讀不到就 10 秒），並掛 timer；寫不進去同樣記成欠著、補寫時也不花重試（測試 `a_window_seen_after_the_claim_spends_no_delivery_retry`、`a_window_release_that_cannot_be_written_is_owed_and_still_spends_no_retry`）；認領先 commit 的話（`in_flight`＋`pending`）acquire 的條件式 UPDATE 被擋，兩邊加起來才是「acquire 回 Ok 之後不會有任何一個字進 pane」。
     臨界區還剩的：`status='in_flight'` 且 `delivery='pending'`——daemon 正在往 pane 打字／送出）、**別人**還握著的租約、讀不到狀態的 bot（`unreadable`）。
   - **自己的租約不擋自己**（AGM 2026-09-16，58d3587 的規格漏洞）：跟這次 acquire **同一個 owner** 握著的租約不算擋。標準換版是同一人先拿 rebuild、build 完再拿 restart；把自己手上的 rebuild 也算成「別人握著窗口」，restart 就會被卡到 rebuild 自己到期為止（09:26Z 實測：k8bw2f 握 rebuild fence 21，restart 的 safety 列出來的就是它自己）。別人的照擋，「窗口一次只給一個人」的語意不變。唯讀 safety 帶 `owner` 時套同一條規則，不帶就維持舊行為（每一把都算擋）；`held_leases` 每一筆都帶 `owner` 與 `own`。全靜止模式本來就不看租約，不受影響。
+    `held_leases` 為空時回 `[]`。
   - **不再擋**：bot 只是在 `working`／思考（已送達的 `in_flight`）。`blocked` 照舊只回報不擋。`delivery='unknown'` 是停在那裡等人處理的狀態，不算臨界區。
   - **放寬只會放寬**（review 2 總管 4）：`safe = 全靜止 || 縮小封鎖面的條件`。全靜止成立的窗口，等滿門檻之後也一定成立——
     以前是二選一，等超過 30 分鐘反而多擋全靜止不看的兩樣（放回佇列、正在閒置的 queued；別人握著的租約，其互斥由 acquire 本身把關）。
@@ -5655,6 +5670,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
   且「拿到窗口→§3a 複查 abort 退回交還」的循環同一 sha 最多每 30 分鐘推一則；`wait.auto_escalated` 表示等待門檻已自動放寬。除首次超過 3 分鐘設 `wake:true` 叫醒巡檢外，其餘轉換皆為 `wake:false` 僅做紀錄。
   首次 inbox 通知寫入失敗時保留原 `event_key`（`deploy_waiting:<id>:<rev>`）、內容與 `wake`，每拍冪等補送，成功才清除待送狀態（issue #1485）；不因 `notified_at` 已設定而漏送，也不重複發首次 WS。後續通知（使用者操作、拿到窗口、換版完成、放棄）的 inbox 寫入失敗時，同樣排進 `pending_events`（照 rev 順序、`event_key` 與內容排隊當下凍結），每拍依序冪等重送、送達才清；前一則送不進就不越過它送後面的。有待送的等待記錄不因結束過期而清掉；換掉一次部署時，它還沒送出的通知搬到新的那次（issue #1507）。
   狀態存 `<data_dir>/deploy-wait.json`，跨過換版那次重啟；新增的 `pending_first`、`pending_events` 欄位缺省為空，相容舊檔，待送通知可在重啟後補送。以暫存檔＋fsync＋rename 寫入（不會留半份）；開機讀到壞檔會改名成 `deploy-wait.json.corrupt-<時間>` 並記 error、讀不了的檔原樣不動，都不會被當成「沒有等待」靜默覆寫（issue #869）。`GET /api/state` 的 `deploy_wait` 供重整對帳。
+  等待狀態落盤時，空的 `blockers` 寫為 `[]`。 讀取舊檔時，`blockers: null` 也視為空清單。
   使用者調度（只收 UI token）：「現在換版」＝這次部署的自動核准當成已等滿門檻（working 不擋，送達臨界區、別人的租約、讀不到狀態照樣擋），只認同一個 owner、
   `decided_by=service(daemon-swap)` 的核准，AGM 親手核的與下一次部署都不受影響，並順手叫排程器跑一輪；「先等」＝收起通知，到門檻照樣自動放寬。
   放寬持續到**這次部署結束**（換好或放棄），拿到窗口在換（`Swapping`）時仍算數；daemon-swap 拿到窗口後換 binary 前的複查（§3a）帶 restart-window 回應裡的

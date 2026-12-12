@@ -10,11 +10,16 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
+
+const defaultRollbackTimeout = 30 * time.Second
+
+var rollbackTimeout = defaultRollbackTimeout
 
 type ConfigStore interface {
 	ChangeGuarded(ctx context.Context, edit func(*config.Config) error, guard func(config.Config) error) (config.Change, error)
@@ -168,16 +173,21 @@ func (s *Service) ProjectAtStartup(ctx context.Context, allowBulk bool) error {
 }
 
 func (s *Service) UpdateAndProject(ctx context.Context, f func(cfg *config.Config) error) error {
+	_, err := s.updateAndProjectCapture(ctx, f, nil)
+	return err
+}
+
+func (s *Service) updateAndProjectCapture(ctx context.Context, f func(cfg *config.Config) error, expected []byte) (config.Change, error) {
 	leave, err := enter(ctx)
 	if err != nil {
-		return err
+		return config.Change{}, err
 	}
 	defer leave()
 	rows, owned, recent, err := s.implicitInputs(ctx)
 	if err != nil {
-		return err
+		return config.Change{}, err
 	}
-	return s.writeThenProject(ctx,
+	return s.writeThenProjectCapture(ctx,
 		func(cfg *config.Config) error {
 			if err := f(cfg); err != nil {
 				return err
@@ -197,7 +207,7 @@ func (s *Service) UpdateAndProject(ctx context.Context, f func(cfg *config.Confi
 			return refused
 		},
 		func() *Deleting { return nil },
-		false)
+		false, expected)
 }
 
 func (s *Service) DeleteFromConfig(ctx context.Context, target DeleteTarget) (Deleting, error) {
@@ -293,8 +303,37 @@ func withoutDeleted(cfg config.Config, allow Deleting) config.Config {
 	return cfg
 }
 
+type rollbackFailure struct {
+	original, restore error
+}
+
+func (e rollbackFailure) Error() string {
+	return fmt.Sprintf("%v；還原也失敗，設定與資料庫可能不一致（%v）", e.original, e.restore)
+}
+
+func (e rollbackFailure) Is(target error) bool {
+	return errors.Is(e.original, target)
+}
+
 func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) error, guard func(config.Config) error, allow func() *Deleting, allowBulk bool) error {
-	change, err := s.Config.ChangeGuarded(ctx,
+	_, err := s.writeThenProjectCapture(ctx, f, guard, allow, allowBulk, nil)
+	return err
+}
+
+func (s *Service) writeThenProjectCapture(ctx context.Context, f func(*config.Config) error, guard func(config.Config) error, allow func() *Deleting, allowBulk bool, expected []byte) (config.Change, error) {
+	changeFn := s.Config.ChangeGuarded
+	if expected != nil {
+		strict, ok := s.Config.(interface {
+			ChangeGuardedIfWritten(context.Context, []byte, func(*config.Config) error, func(config.Config) error) (config.Change, error)
+		})
+		if !ok {
+			return config.Change{}, errors.New("config guarded rollback is not wired")
+		}
+		changeFn = func(ctx context.Context, edit func(*config.Config) error, guard func(config.Config) error) (config.Change, error) {
+			return strict.ChangeGuardedIfWritten(ctx, expected, edit, guard)
+		}
+	}
+	change, err := changeFn(ctx,
 		func(cfg *config.Config) error {
 			if err := f(cfg); err != nil {
 				return err
@@ -310,17 +349,19 @@ func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) e
 		})
 	if err != nil {
 		s.alertOnRefusal(ctx, err)
-		return err
+		return config.Change{}, err
 	}
 	if err := s.projectRows(ctx, change.Next, allow(), allowBulk); err != nil {
-		if restore := s.Config.Undo(context.WithoutCancel(ctx), change); restore != nil {
+		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancelRestore()
+		if restore := s.Config.Undo(restoreCtx, change); restore != nil {
 			s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore)
-			return fmt.Errorf("config rollback failed: %v: %w", restore, err)
+			return config.Change{}, rollbackFailure{original: err, restore: restore}
 		}
 		s.logger().Warn("投影失敗，config.toml 已退回這次寫入之前")
-		return err
+		return config.Change{}, err
 	}
-	return nil
+	return change, nil
 }
 
 func (s *Service) normalize(cfg *config.Config) {

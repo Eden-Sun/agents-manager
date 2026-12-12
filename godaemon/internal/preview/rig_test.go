@@ -228,6 +228,11 @@ func seedSQL(projectID, repo string) string {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	t.Parallel()
+	return newSerialRig(t)
+}
+
+func newSerialRig(t *testing.T) *rig {
+	t.Helper()
 	dir := t.TempDir()
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real

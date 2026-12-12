@@ -63,6 +63,8 @@ func (m *memConfig) Get() (config.Config, error) {
 	return m.cfg, nil
 }
 
+func (m *memConfig) Fresh(context.Context) (config.Config, error) { return m.Get() }
+
 func (m *memConfig) Update(_ context.Context, edit func(*config.Config) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -86,6 +88,7 @@ type env struct {
 	rt    *Runtime
 	cfg   *memConfig
 	emits *emitLog
+	up    *rustSpy
 }
 
 func newEnv(t *testing.T) *env {
@@ -141,7 +144,8 @@ func (e *env) bot(name string) string {
 func (e *env) routed() {
 	e.t.Helper()
 	e.t.Setenv(deps.P2GroupsEnv, group)
-	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(uiToken), Upstream: &rustSpy{}})
+	e.up = &rustSpy{}
+	deps.Configure(deps.Deps{DB: e.conn, DataDir: e.live, UIToken: auth.Fixed(uiToken), Upstream: e.up})
 	e.t.Cleanup(deps.Reset)
 	Configure(*e.rt)
 	e.t.Cleanup(Reset)

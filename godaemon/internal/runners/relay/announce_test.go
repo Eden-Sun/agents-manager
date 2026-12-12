@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -56,7 +57,7 @@ func (h *relayHooks) ScreensFor(context.Context, db.Run) (live.Screens, string, 
 	h.note("screens")
 	return nil, "", false
 }
-func (h *relayHooks) DismissCompletion(context.Context, string, string, string, string) (bool, error) {
+func (h *relayHooks) DismissCompletion(context.Context, live.Screens, string, string, string, string) (bool, error) {
 	h.note("dismiss")
 	return false, nil
 }
@@ -90,7 +91,7 @@ func newAnnounce(t *testing.T) *announceFix {
 	e := &env{t: t, ctx: context.Background(), store: store, pid: "p"}
 	f := &announceFix{env: e, path: path, hooks: &relayHooks{fakeSessions: fakeSessions{m: map[string]string{"local": "test"}}},
 		relays: agentrelay.New(portstest.NewFakeClock(0)), policy: &fakePolicy{}}
-	f.watch = &watchSpy{Relay: live.NewRelay(store, f.hooks)}
+	f.watch = &watchSpy{Relay: live.NewRelay(store, f.hooks, appstate.NewBackground())}
 	e.deps = &Deps{Store: store, Locks: NewLocks(), Policy: f.policy, Watch: f.watch, Sessions: f.hooks.fakeSessions, Relays: f.relays,
 		Emit: func(kind string, _ map[string]any) { f.emits = append(f.emits, kind) }}
 	return f
@@ -504,7 +505,7 @@ func TestRelayPaneAuthAndUnrecordedPurpose(t *testing.T) {
 	}
 }
 
-func TestRelayRoutesOnlyAcceptAFullyWiredReplaySet(t *testing.T) {
+func TestRelayRoutesOnlyAcceptASetMarkedForTheirMode(t *testing.T) {
 	f := newSpawn(t)
 	full := func() *Deps {
 		d := *f.deps
@@ -514,6 +515,25 @@ func TestRelayRoutesOnlyAcceptAFullyWiredReplaySet(t *testing.T) {
 	}
 	if p := full().RouteProblem(); p != "" {
 		t.Fatalf("a replay-marked set must be accepted: %s", p)
+	}
+	live := full()
+	live.Mode, live.Watch, live.Sessions = ports.ModeLive, liveWatch{}, liveSessions{}
+	live.Hosts, live.Support, live.Herdr = liveHosts{f.hosts}, liveSupport{f.support}, nil
+	if p := live.RouteProblem(); p != "" {
+		t.Fatalf("a live-marked set must be accepted in live mode: %s", p)
+	}
+	for name, mutate := range map[string]func(*Deps){
+		"replay hosts":    func(d *Deps) { d.Hosts = replayHosts{f.hosts} },
+		"replay support":  func(d *Deps) { d.Support = replaySupport{f.support} },
+		"replay watch":    func(d *Deps) { d.Watch = replayWatch{} },
+		"replay sessions": func(d *Deps) { d.Sessions = replaySessions{} },
+		"unmarked herdr":  func(d *Deps) { d.Herdr = herdrAgents{f.herdr} },
+	} {
+		d := *live
+		mutate(&d)
+		if d.RouteProblem() == "" {
+			t.Errorf("live mode accepted %s", name)
+		}
 	}
 	var nilDeps *Deps
 	if nilDeps.RouteProblem() == "" {
@@ -599,6 +619,18 @@ func (replayWatch) PortMode() ports.Mode { return ports.ModeReplay }
 type liveWatch struct{ AnnounceWatch }
 
 func (liveWatch) PortMode() ports.Mode { return ports.ModeLive }
+
+type liveSessions struct{ fakeSessions }
+
+func (liveSessions) PortMode() ports.Mode { return ports.ModeLive }
+
+type liveHosts struct{ SpawnHosts }
+
+func (liveHosts) PortMode() ports.Mode { return ports.ModeLive }
+
+type liveSupport struct{ SpawnSupport }
+
+func (liveSupport) PortMode() ports.Mode { return ports.ModeLive }
 
 type replaySessions struct{ fakeSessions }
 

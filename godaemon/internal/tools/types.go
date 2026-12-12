@@ -19,9 +19,10 @@ const (
 	codexKind          = "codex"
 	grokKind           = "grok"
 	agyKind            = "agy"
+	museKind           = "muse"
 )
 
-var Kinds = []string{"claude", "codex", "grok", "agy"}
+var Kinds = config.CLIKinds
 
 var ShellIdentityNames = []string{"cc0", "cc1", "cc2", "cc3", "cc4", "cc5", "cc6"}
 
@@ -57,12 +58,13 @@ func UnknownIdentity(name, kind, source string, configDir *string) IdentityInfo 
 }
 
 type HostTools struct {
-	Tools           map[string]ToolInfo     `json:"tools"`
-	Identities      map[string]IdentityInfo `json:"identities"`
-	ShellIdentities []Identity              `json:"shell_identities"`
-	UTCOffsetSecs   *int                    `json:"utc_offset_secs"`
-	HerdrCLI        *string                 `json:"herdr_cli"`
-	CheckedAt       string                  `json:"checked_at"`
+	UnsyncableAliases []string                `json:"-"`
+	Tools             map[string]ToolInfo     `json:"tools"`
+	Identities        map[string]IdentityInfo `json:"identities"`
+	ShellIdentities   []Identity              `json:"shell_identities"`
+	UTCOffsetSecs     *int                    `json:"utc_offset_secs"`
+	HerdrCLI          *string                 `json:"herdr_cli"`
+	CheckedAt         string                  `json:"checked_at"`
 }
 
 type Identity = config.IdentityCfg

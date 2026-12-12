@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -307,6 +308,7 @@ func (d *Deps) spawnMemberStart(ctx context.Context, members []Member) (*string,
 	done := make(chan struct{})
 	starter := d.Starter
 	go func() {
+		defer gosafe.Recover("expertcluster.Deps.spawnMemberStart")
 		defer close(done)
 		if starter == nil {
 			slog.Warn("cluster auto-start failed", "bot", id, "error", "starter not wired")

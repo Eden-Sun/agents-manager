@@ -8,10 +8,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexasync"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -615,5 +618,72 @@ func TestPendingQuestionWireShapeIsRusts(t *testing.T) {
 	}
 	if !strings.Contains(string(api), `.route("/bots/{id}/pending-question", get(crate::runners::pending_question::get_pending_question))`) {
 		t.Fatal("api.rs route changed")
+	}
+}
+
+type pqRemoteDeps struct {
+	g     *pqRig
+	mu    sync.Mutex
+	tail  string
+	reads int
+}
+
+func (d *pqRemoteDeps) Run(ctx context.Context, id string) (r *db.Run, err error) {
+	err = d.g.store.Read(func(q db.CoreConn) error { r, err = db.Fetch[db.Run](ctx, q, id); return err })
+	return r, err
+}
+
+func (d *pqRemoteDeps) BotHost(ctx context.Context, bot string) (h string, err error) {
+	err = d.g.store.Read(func(q db.CoreConn) error { h, err = db.BotHost(ctx, q, bot); return err })
+	return h, err
+}
+
+func (*pqRemoteDeps) Fence(_ context.Context, host string) (*ports.HostFence, error) {
+	return &ports.HostFence{HostID: host, Generation: 1}, nil
+}
+
+func (*pqRemoteDeps) IsCurrent(context.Context, ports.HostFence) bool { return true }
+
+func (*pqRemoteDeps) LiveSession(context.Context, db.Run) (string, bool) {
+	return "99b1f189-867f-4f13-87d7-fb9464ef4041", true
+}
+
+func (d *pqRemoteDeps) TailForSession(context.Context, db.Bot, db.Run, string, string, int64) (string, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reads++
+	return d.tail, true, nil
+}
+
+func TestARemoteBotsPollingIsThrottledAndOnlyTheRealReadIsFreshForJev(t *testing.T) {
+	g := newPQ(t)
+	g.remoteClaude(t, "", false, false)
+	d := &pqRemoteDeps{g: g, tail: pqAskLine}
+	rem := pendingquestion.NewRemote(d, appstate.NewBackground())
+	now := time.Now()
+	rem.Clock = func(string) time.Time { return now }
+	runtime.Load().PendingRemote = rem
+	for range 3 {
+		if q := questionAt(t, g.get(t, "b"), 0); q["question"] != "連線方式？" {
+			t.Fatal(q)
+		}
+	}
+	if d.reads != 1 || len(g.remote.calls) != 0 {
+		t.Fatalf("reads = %d", d.reads)
+	}
+	var fresh []string
+	for _, c := range g.jev.calls {
+		fresh = append(fresh, strings.Split(c, ":")[3])
+	}
+	if strings.Join(fresh, ",") != "true,false,false" {
+		t.Fatalf("jev fresh = %v", fresh)
+	}
+	d.mu.Lock()
+	d.tail = pqAskLine + "\n" + `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1"}]}}`
+	d.mu.Unlock()
+	now = now.Add(pendingquestion.FreshFor)
+	wantJSON(t, g.get(t, "b"), `{"jev_options":null,"questions":null}`)
+	if d.reads != 2 {
+		t.Fatal(d.reads)
 	}
 }

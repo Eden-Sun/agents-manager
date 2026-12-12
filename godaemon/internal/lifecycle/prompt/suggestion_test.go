@@ -558,7 +558,7 @@ func TestAnUnreadableBoxAfterTabIsReportedWithTabSent(t *testing.T) {
 	eq(t, g.keys(), "tab")
 }
 
-func TestASleepCutShortAfterTabStops(t *testing.T) {
+func TestACancelAfterTabStillSubmitsOnce(t *testing.T) {
 	t.Parallel()
 	e := newSuggEnv(t, suggestion)
 	cut, at := false, -1
@@ -566,9 +566,22 @@ func TestASleepCutShortAfterTabStops(t *testing.T) {
 	e.pane.afterTab = func(p *draftPane) { at = p.reads }
 	run := "r"
 	_, err := e.a.Accept(cutCtx{bg(), &cut}, "b", suggestion, &run, "c1")
+	eq(t, err, nil, "a cancel after the lock no longer aborts the submit")
+	if e.pane.reads <= at {
+		t.Fatalf("the box must still be read after the tab settle: reads=%d at=%d", e.pane.reads, at)
+	}
+	eq(t, e.keys(), "tab,Enter", "Tab then exactly one Enter despite the cancel")
+	eq(t, e.count("turns"), int64(1))
+}
+
+func TestACancelBeforeTheLockSendsNothing(t *testing.T) {
+	t.Parallel()
+	e := newSuggEnv(t, suggestion)
+	cut := true
+	run := "r"
+	_, err := e.a.Accept(cutCtx{bg(), &cut}, "b", suggestion, &run, "c1")
 	eq(t, lcKind(err), ports.LcUpstream, "upstream")
-	eq(t, e.pane.reads, at, "the box is not read after a cut sleep")
-	eq(t, e.keys(), "tab", "no Enter after a cut sleep")
+	eq(t, e.keys(), "", "no keys at all when cancelled before the lock")
 	eq(t, e.count("turns"), int64(0))
 }
 

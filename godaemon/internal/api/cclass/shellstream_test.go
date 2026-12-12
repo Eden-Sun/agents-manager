@@ -2,12 +2,14 @@ package cclass
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
 func TestASendWakesThePushStreamBeforeTheEchoAndAFailedOneDoesNot(t *testing.T) {
@@ -59,7 +61,7 @@ func TestTheStreamRouteIsGoOwnedOnlyOnceTheStreamIsWired(t *testing.T) {
 	const path = "/api/hosts/local/shells/w1%3Ap1/stream?token=" + uiToken
 	e := newEnv(t)
 	e.routed()
-	up := deps.Current().Upstream.(*rustSpy)
+	up := e.up
 	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatalf("沒接推送串流時轉給 Rust: %d hits=%d", w.Code, up.hits)
 	}
@@ -80,11 +82,37 @@ func TestTheStreamRouteIsGoOwnedOnlyOnceTheStreamIsWired(t *testing.T) {
 	child := upgradeHeaders()
 	child.Set("X-AM-Child-Spawn-Id", "c1")
 	child.Set("X-AM-Child-Token", "t")
-	if w := send(http.MethodGet, path, "", child); w.Code != http.StatusTeapot || stream.hits != 2 {
-		t.Fatalf("帶 child 憑證照舊轉給 Rust: %d", w.Code)
+	if w := send(http.MethodGet, path, "", child); w.Code != http.StatusSwitchingProtocols || stream.hits != 3 || up.hits != 1 {
+		t.Fatalf("帶 child 憑證由 Go 的串流接手（拒絕由串流本身做）: %d stream=%d rust=%d", w.Code, stream.hits, up.hits)
 	}
 	t.Setenv(deps.P2GroupsEnv, "")
-	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || stream.hits != 2 {
+	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || stream.hits != 3 {
 		t.Fatalf("群組關掉時轉給 Rust: %d", w.Code)
+	}
+}
+
+func TestTheRealStreamHandlerRefusesChildCredentialsWhetherOrNotTheUITokenIsThere(t *testing.T) {
+	h, err := ws.New(ws.Options{UIToken: auth.Fixed(uiToken)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/hosts/{name}/shells/{pane_id}/stream", h.ServeShellStream)
+	child := upgradeHeaders()
+	child.Set("X-AM-Child-Spawn-Id", "c1")
+	child.Set("X-AM-Child-Token", "t")
+	for _, path := range []string{"/api/hosts/local/shells/w1%3Ap1/stream", "/api/hosts/local/shells/w1%3Ap1/stream?token=" + uiToken} {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Host = "127.0.0.1"
+		for k, vs := range child {
+			for _, v := range vs {
+				r.Header.Add(k, v)
+			}
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized || w.Body.String() != "mixed credentials" {
+			t.Errorf("%s: %d %q, want 401 mixed credentials", path, w.Code, w.Body.String())
+		}
 	}
 }

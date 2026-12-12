@@ -12,6 +12,7 @@ var BuildInputs = []string{
 	"docs/goals/agm-responder-persona.md",
 	"scripts/agm.py",
 	"godaemon/internal/eventbus/testdata/ws_frames.json",
+	":(exclude)crates/am-base/src/go_fixtures.rs",
 }
 
 func BuildInputsJSON() map[string]any {

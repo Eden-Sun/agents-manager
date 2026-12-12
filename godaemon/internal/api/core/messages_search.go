@@ -2,11 +2,10 @@ package core
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -25,22 +24,6 @@ const searchMessagesSQL = `SELECT c.bot_id, b.deleted_at IS NOT NULL AS bot_dele
 
 func init() {
 	deps.RouteGroup("/api/search/messages", Group, deps.UserAndBot, http.HandlerFunc(searchMessages))
-}
-
-func singleQuery(r *http.Request, keys ...string) (map[string]*string, bool) {
-	q := r.URL.Query()
-	out := map[string]*string{}
-	for _, k := range keys {
-		v, ok := q[k]
-		if !ok {
-			continue
-		}
-		if len(v) != 1 {
-			return nil, false
-		}
-		out[k] = &v[0]
-	}
-	return out, true
 }
 
 func likeEscape(s string) string {
@@ -133,24 +116,16 @@ func snippetAround(content string, needle []rune, width int) string {
 }
 
 func searchMessages(w http.ResponseWriter, r *http.Request) {
-	q, ok := singleQuery(r, "q", "limit")
-	if !ok || (q["q"] != nil && !utf8.ValidString(*q["q"])) {
-		deps.Proxy(w, r)
+	var q *string
+	var given *int64
+	if !decodeQuery(w, r, axumjson.Option("q", &q), axumjson.OptionI64("limit", &given)) {
 		return
 	}
 	limit := int64(200)
-	if raw := q["limit"]; raw != nil {
-		n, err := strconv.ParseInt(*raw, 10, 64)
-		if err != nil {
-			deps.Proxy(w, r)
-			return
-		}
-		limit = n
+	if given != nil {
+		limit = *given
 	}
-	needle := ""
-	if q["q"] != nil {
-		needle = strings.TrimSpace(*q["q"])
-	}
+	needle := trimmed(q)
 	if needle == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"q": "", "bots": []any{}})
 		return

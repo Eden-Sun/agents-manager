@@ -205,7 +205,7 @@ func TestOnlyTheTailOfTheScreenLeavesTheMachine(t *testing.T) {
 }
 
 func TestTheRequestCarriesNoBotOrProjectIdentity(t *testing.T) {
-	body := RequestBody("jev-1.13.0", "grok", "You hit your weekly limit.", "screen", true)
+	body := RequestBody("jev-1.14.0", "grok", "You hit your weekly limit.", "screen", true)
 	state := body["state"].(map[string]any)
 	keys := make([]string, 0, len(state))
 	for k := range state {
@@ -219,7 +219,7 @@ func TestTheRequestCarriesNoBotOrProjectIdentity(t *testing.T) {
 			t.Fatalf("state misses %s: %v", want, keys)
 		}
 	}
-	if body["model"] != "jev-1.13.0" {
+	if body["model"] != "jev-1.14.0" {
 		t.Fatal(body["model"])
 	}
 }

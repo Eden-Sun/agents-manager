@@ -12,7 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stuckturns"
@@ -55,8 +54,7 @@ type Peers struct {
 	CaptureUsageNotices func(ctx context.Context, bot ports.BotID, run ports.RunID) error
 	TryFallback         func(ctx context.Context, run ports.RunID, expected *ports.TurnID) (bool, error)
 
-	MarkRunExited     func(ctx context.Context, runID, reason string) queue.RunExit
-	DismissCompletion func(ctx context.Context, pane, kind, screen, text string) (bool, error)
+	MarkRunExited func(ctx context.Context, runID, reason string) queue.RunExit
 
 	EmitDaemonStatus           func(ctx context.Context)
 	WatchPane                  func(ctx context.Context, host, session, paneID string)
@@ -66,17 +64,14 @@ type Peers struct {
 	CreateImportedBot          func(ctx context.Context, projectID, botID, agentName, kind string, pickName func(map[string]struct{}) string) (string, error)
 
 	RefreshBackgroundJobs func(ctx context.Context, run db.Run, kind string) bool
+	ReadBackgroundJobs    func(ctx context.Context, run db.Run, kind string) (uint32, bool)
 	StopPreview           func(ctx context.Context, bot ports.BotID, fence *ports.HostFence) bool
 	CancelAPIErrorNudge   func(bot ports.BotID)
 	RecordDelivery        func(ctx context.Context, bot ports.BotID, turn ports.TurnID, rec stop.DeliveryRecord, at string)
 	RestoreAgyEcho        func(ctx context.Context, fence ports.HostFence, session ports.SessionID, pane string)
-	Trash                 func() stop.Trash
 
 	WriteRemotePrivateFile func(ctx context.Context, fence ports.HostFence, dir, name string, data []byte) error
 	ModelsList             func(ctx context.Context, host, kind string) (map[string]any, error)
-	CodexHooks             func() setup.CodexHooks
-	CLIHooks               func() setup.CLIHooks
-	RemoteGuard            func() setup.RemoteGuard
 
 	Nudger       func() *prompt.Nudger
 	Prompts      func() *prompt.Prompts
@@ -101,9 +96,8 @@ type Peers struct {
 	MainSession   func() string
 	WakeHookInbox func()
 
-	AgyImagesLoop   func(ctx context.Context)
-	AttachSweepLoop func(ctx context.Context)
-	SurveyLoop      func(ctx context.Context)
+	AgyImagesLoop func(ctx context.Context)
+	SurveyLoop    func(ctx context.Context)
 
 	ComposerWarning  func(runID string) bool
 	AgyWaiting       func(statusJSON *string, runID string, onScreen uint32) any

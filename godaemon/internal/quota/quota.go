@@ -3,6 +3,9 @@ package quota
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -22,7 +25,7 @@ const (
 	HeldSource           = "queued-prompt-hold"
 )
 
-var KINDS = []string{"claude", "codex", "grok", "agy"}
+var KINDS = config.CLIKinds
 
 type Bucket int
 
@@ -166,7 +169,7 @@ type quotaIn struct {
 
 func (q *Quota) UnmarshalJSON(raw []byte) error {
 	var in quotaIn
-	if err := json.Unmarshal(raw, &in); err != nil {
+	if err := serdejson.Unmarshal(raw, &in); err != nil {
 		return err
 	}
 	if in.UpdatedAt == nil || in.Source == nil || in.Host == nil {

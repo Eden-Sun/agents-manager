@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 )
 
@@ -67,6 +68,7 @@ func (r *Runtime) StopProof(ctx context.Context, key RunKey) (StopProof, error) 
 	}
 	done := make(chan joined, 1)
 	go func() {
+		defer gosafe.Recover("runtime.Runtime.StopProof")
 		j, err := r.registry.StopAndJoinRun(key.RunID)
 		done <- joined{j, err}
 	}()
@@ -318,7 +320,7 @@ func (r *Runtime) Install(spec RunSpec) (Installed, error) {
 	}
 	r.controls[spec.Key] = &controlRecord{identity: id, cancel: ticket.Cancel, joined: cell}
 	r.mu.Unlock()
-	go r.own(spec, ticket, cell, id)
+	r.startOwner(spec, ticket, cell, id)
 	return Installed{Cancel: ticket.Cancel, Joined: cell}, nil
 }
 
@@ -348,6 +350,7 @@ func (r *Runtime) own(spec RunSpec, ticket *core.RunTicket, cell *joinCell, id *
 	}()
 	ch := make(chan ticketResult, 1)
 	go func() {
+		defer gosafe.Recover("runtime.Runtime.own")
 		o, err := ticket.Join()
 		ch <- ticketResult{o, err}
 	}()

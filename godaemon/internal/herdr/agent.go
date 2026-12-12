@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"fmt"
 	"time"
 )
@@ -8,8 +9,20 @@ import (
 const agentReadyPoll = 500 * time.Millisecond
 
 func (c *Client) AgentList() ([]AgentInfo, error) {
+	return c.AgentListContext(context.Background())
+}
+
+func (c *Client) AgentListContext(ctx context.Context) ([]AgentInfo, error) {
+	timeout := defaultCallTimeout
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < timeout {
+		timeout = time.Until(deadline)
+	}
+	raw, err := c.callContext(ctx, "agent.list", map[string]any{}, timeout)
+	if err != nil {
+		return nil, err
+	}
 	var agents []AgentInfo
-	if err := c.callAs("agent.list", map[string]any{}, "agents", &agents); err != nil {
+	if err := decodeField(raw, "agents", "agent.list", &agents); err != nil {
 		return nil, err
 	}
 	for i := range agents {
@@ -43,13 +56,17 @@ func (c *Client) AgentGet(target string) (*AgentInfo, error) {
 }
 
 func (c *Client) AgentStart(name, kind, paneID string, args []string, timeoutMS uint64) (AgentInfo, error) {
+	return c.AgentStartContext(context.Background(), name, kind, paneID, args, timeoutMS)
+}
+
+func (c *Client) AgentStartContext(ctx context.Context, name, kind, paneID string, args []string, timeoutMS uint64) (AgentInfo, error) {
 	folded := make([]string, len(args))
 	for i, a := range args {
 		folded[i] = FoldNewlines(a)
 	}
 	params := map[string]any{"name": name, "kind": kind, "pane_id": paneID, "args": FitCommandLine(folded), "timeout_ms": timeoutMS}
 	var a AgentInfo
-	if err := c.callAs("agent.start", params, "agent", &a); err != nil {
+	if err := c.callAsContext(ctx, "agent.start", params, "agent", &a); err != nil {
 		return AgentInfo{}, err
 	}
 	return a, nil
@@ -107,6 +124,11 @@ func lastStatus(s *AgentStatus) string {
 		return "none"
 	}
 	return string(*s)
+}
+
+func (c *Client) AgentPrompt(ctx context.Context, target, text string, timeout time.Duration) error {
+	_, err := c.callContext(ctx, "agent.prompt", map[string]string{"target": target, "text": text}, timeout)
+	return err
 }
 
 func (c *Client) AgentSendKeys(target string, keys []string) error {

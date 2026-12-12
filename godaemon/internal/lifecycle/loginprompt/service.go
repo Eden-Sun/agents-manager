@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/loginline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
@@ -100,7 +101,7 @@ func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.Ho
 		s.d.Agy.OnTurnAuthFailure(ctx, bot, *fence)
 		return nil
 	}
-	if (bot.Kind != "claude" && bot.Kind != "codex") || fence == nil {
+	if !loginline.HasLoginPrompt(bot.Kind) || fence == nil {
 		return nil
 	}
 	host := fence.HostID
@@ -130,7 +131,7 @@ func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.Ho
 }
 
 func (s *Service) OnTurnOK(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
-	if (bot.Kind != "claude" && bot.Kind != "codex") || fence == nil || s.d.Registry.Empty() {
+	if !loginline.HasLoginPrompt(bot.Kind) || fence == nil || s.d.Registry.Empty() {
 		return nil
 	}
 	identity, ok := s.turnIdentity(ctx, bot)

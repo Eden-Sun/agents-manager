@@ -100,7 +100,7 @@ func deleteProject(ctx context.Context, rt *Runtime, id, requestedBy string) (ma
 	}
 	slog.Warn("project delete requested", "project_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishProjectDelete(bg, rt, id, project.Host, held, inProject, snapshot, requestedBy, locks)
 	})
@@ -113,7 +113,7 @@ func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held
 	gate := rt.ExpertGate(host)
 	gate.Lock()
 	defer gate.Unlock()
-	intent, err := rt.Intents.Begin(ctx, "delete_project", id, host, map[string]any{"bots": snapshot, "requested_by": requestedBy})
+	intent, err := rt.Intents.Begin(ctx, "delete_project", id, host, map[string]any{"bots": snapshot, "requested_by": intentRequester(requestedBy)})
 	if err != nil {
 		return nil, err
 	}

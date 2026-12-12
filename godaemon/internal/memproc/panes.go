@@ -7,7 +7,7 @@ import (
 
 var shellExes = []string{"bash", "zsh", "sh", "fish", "dash", "ksh", "login", "-zsh", "-bash"}
 
-var agentCLIs = []string{"claude", "codex", "grok", "agy"}
+var agentCLIs = []string{"claude", "codex", "grok", "agy", "muse"}
 
 var scriptRunners = []string{"node", "bun", "deno"}
 
@@ -35,22 +35,32 @@ func baseNoJS(s string) string {
 	return base
 }
 
+func isAgentCLIName(name string) bool {
+	return containsStr(agentCLIs, name) || strings.HasPrefix(name, museBinPrefix)
+}
+
 func isAgentCLI(argv string) bool {
+	_, ok := agentCLIOf(argv)
+	return ok
+}
+
+func agentCLIOf(argv string) (string, bool) {
 	exe := baseNoJS(exeName(argv))
-	if containsStr(agentCLIs, exe) {
-		return true
+	if isAgentCLIName(exe) {
+		return exe, true
 	}
 	if !containsStr(scriptRunners, exe) {
-		return false
+		return "", false
 	}
 	fields := strings.Fields(argv)
 	for _, a := range fields[min(1, len(fields)):] {
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
-		return containsStr(agentCLIs, baseNoJS(a))
+		script := baseNoJS(a)
+		return script, isAgentCLIName(script)
 	}
-	return false
+	return "", false
 }
 
 func PaneFactsForShell(out, paneID string, shellPID int32) (PaneFacts, bool) {

@@ -1,13 +1,14 @@
 package schedcore
 
 import (
+	"context"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
 type Model interface {
-	Classify(reply string) (string, bool)
+	Classify(ctx context.Context, reply string) (string, bool)
 }
 
 var (
@@ -32,14 +33,14 @@ func valid(s string) bool {
 	return false
 }
 
-func Classify(model Model, reply string) string {
+func Classify(ctx context.Context, model Model, reply string) string {
 	if strings.TrimSpace(reply) == "" {
 		return "unknown"
 	}
 	if model == nil {
 		return Rules(reply)
 	}
-	v, ok := model.Classify(reply)
+	v, ok := model.Classify(ctx, reply)
 	if !ok {
 		return Rules(reply)
 	}

@@ -3,11 +3,8 @@ package core
 import (
 	"context"
 	"database/sql"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
-	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -15,10 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 )
 
-const (
-	hookBotSQL      = "SELECT kind, hook_token, deleted_at FROM bots WHERE id = ?"
-	maxHookBodySize = 2 << 20
-)
+const hookBotSQL = "SELECT kind, hook_token, deleted_at FROM bots WHERE id = ?"
 
 type HookInbox interface {
 	Accept(ctx context.Context, body hookrecv.HookBody, source hookinbox.Source) (hookinbox.Accepted, error)
@@ -57,23 +51,9 @@ func readHookBot(ctx context.Context, s *db.CoreStore, id string) hookrecv.BotAu
 	return b
 }
 
-func decodeHook(r *http.Request) (hookrecv.HookBody, bool) {
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return hookrecv.HookBody{}, false
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxHookBodySize+1))
-	if err != nil || len(raw) > maxHookBodySize {
-		return hookrecv.HookBody{}, false
-	}
-	b, err := hookrecv.DecodeHookBody(string(raw))
-	return b, err == nil
-}
-
 func receiveHook(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	body, ok := decodeHook(r)
-	if !ok {
-		deps.Proxy(w, r)
+	var body hookrecv.HookBody
+	if !decodeJSON(w, r, &body) {
 		return
 	}
 	bot := readHookBot(r.Context(), rt.Store, body.BotID)

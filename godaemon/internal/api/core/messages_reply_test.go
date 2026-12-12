@@ -166,3 +166,23 @@ func TestTheSameDayCheckAlsoUsesChronoTzForNow(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAQuotedPromptWithoutTheUsersTimeZoneIsRefusedNotLabelledInTheDefault(t *testing.T) {
+	e := newEnv(t)
+	e.f.agentsErr = notWired("ConfigReader")
+	e.message(t, "ma", "c", "assistant", "先把 API 拆開", "2026-12-04T01:54:00Z", "")
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"ma","quote":"先把"}}`, asUser)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"what":"ConfigReader"`) || len(e.f.relays) != 0 {
+		t.Fatalf("an unreadable [agents] config must refuse the quote like an unwired port, got %d %s relays=%d", w.Code, w.Body, len(e.f.relays))
+	}
+}
+
+func TestAnUnknownTimeZoneNameStillFallsBackToTaipeiLikeRust(t *testing.T) {
+	e := newEnv(t)
+	e.f.tz = "Mars/Olympus"
+	e.message(t, "ma", "c", "assistant", "先把 API 拆開", "2026-12-04T01:54:00Z", "")
+	w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"好","reply_quote":{"message_id":"ma","quote":"先把"}}`, asUser)
+	if w.Code != http.StatusOK || len(e.f.relays) != 1 || e.f.relays[0].ReplyJSON == nil || !strings.Contains(*e.f.relays[0].ReplyJSON, `"when":"2026-12-04 09:54"`) {
+		t.Fatalf("%d %s %v", w.Code, w.Body, e.f.relays)
+	}
+}

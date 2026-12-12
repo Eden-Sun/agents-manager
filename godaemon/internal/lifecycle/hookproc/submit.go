@@ -18,7 +18,7 @@ const submitLeadsTurn = 10 * time.Second
 
 func (p *Processor) ignored(ctx context.Context, e *event, eventID *string) error {
 	switch {
-	case e.provider == "claude" && e.kind.Why == "UserPromptSubmit":
+	case (e.provider == "claude" || e.provider == "muse") && e.kind.Why == "UserPromptSubmit":
 		return p.userPromptSubmit(ctx, e, eventID)
 	case e.provider == "agy" && e.kind.Why == hookrecv.AgyNotIdleReason && e.run != nil:
 		return p.agyNotIdle(ctx, e, eventID)
@@ -195,7 +195,7 @@ func submitPredatesTurn(ctx context.Context, q db.CoreConn, run db.Run, received
 	if !ok1 || !ok2 || opened.Instant.Sub(fired.Instant) > submitLeadsTurn {
 		return true, nil
 	}
-	later, _, err := scalar[bool](ctx, q, "SELECT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider='claude'\n"+
+	later, _, err := scalar[bool](ctx, q, "SELECT EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider IN ('claude','muse')\n"+
 		"            AND julianday(e.received_at)>julianday(?)\n"+
 		"            AND json_extract(e.body_json,'$.run_id')=?\n"+
 		"            AND json_extract(e.body_json,'$.payload.hook_event_name') IN ('UserPromptSubmit','Stop','StopFailure')\n"+

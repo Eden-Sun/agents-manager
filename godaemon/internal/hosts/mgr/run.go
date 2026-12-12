@@ -181,11 +181,11 @@ func (m *Manager) startMaster(ctx context.Context, r *run, remoteSock string) er
 }
 
 func (m *Manager) killMaster(r *run) {
-	r.client.SetRelay(nil)
 	if m.replay {
 		m.killOwnMaster(r)
 		return
 	}
+	r.client.SetRelay(nil)
 	ctl := m.ctlPath(r.name)
 	if _, err := os.Stat(ctl); err == nil {
 		octx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

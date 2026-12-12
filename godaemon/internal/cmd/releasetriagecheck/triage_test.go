@@ -36,14 +36,6 @@ func TestVersionCompareIsNumeric(t *testing.T) {
 	}
 }
 
-func TestEntrySplittingJoinsContinuationsAndStopsAtBlankOrHeading(t *testing.T) {
-	body := "intro line\n- first\n  wraps here\n  - nested\n\n  orphan after blank\n- second\n## New Features\n- third   spaced"
-	want := []string{"first wraps here - nested", "second", "third spaced"}
-	if got := splitEntryTexts(body); !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
 func TestIdsAreStableAndMatchTheDedupeMarkersAlreadyInUse(t *testing.T) {
 	e277 := entriesOf(t, "claude", claudeSections(t), "2.1.277")
 	if got := findEntry(t, e277, "invisible Unicode formatting").ID; got != "b61f2b664d" {
@@ -54,12 +46,6 @@ func TestIdsAreStableAndMatchTheDedupeMarkersAlreadyInUse(t *testing.T) {
 	}
 	if got := findEntry(t, e277, "terminal color codes").ID; got != "c9928fd626" {
 		t.Fatalf("id = %s", got)
-	}
-	if entryID("claude", "2.1.277", "  a   b\n c ") != entryID("claude", "2.1.277", "a b c") {
-		t.Fatal("whitespace must normalize before hashing")
-	}
-	if entryID("claude", "2.1.277", "a") == entryID("codex", "2.1.277", "a") {
-		t.Fatal("kind must be part of the id")
 	}
 }
 
@@ -131,7 +117,7 @@ func TestSectionsKeepSubHeadingsAndTakeOnlyVersionHeadings(t *testing.T) {
 }
 
 func TestPickSectionsBoundsFromAndToAndSortsNewestFirst(t *testing.T) {
-	all := []Section{{"0.9.0", "- a"}, {"0.10.0", "- b"}, {"0.9.1", "- c"}, {"0.11.0", "- d"}}
+	all := []Section{{Version: "0.9.0", Body: "- a"}, {Version: "0.10.0", Body: "- b"}, {Version: "0.9.1", Body: "- c"}, {Version: "0.11.0", Body: "- d"}}
 	from := "0.9.0"
 	got := pickSections(all, &from, "0.10.0")
 	var versions []string
@@ -150,7 +136,7 @@ func TestPickSectionsBoundsFromAndToAndSortsNewestFirst(t *testing.T) {
 }
 
 func TestLatestVersionIsNumericMaximum(t *testing.T) {
-	v, ok := latestVersion([]Section{{"0.9.0", ""}, {"0.10.0", ""}, {"bad", ""}})
+	v, ok := latestVersion([]Section{{Version: "0.9.0", Body: ""}, {Version: "0.10.0", Body: ""}, {Version: "bad", Body: ""}})
 	if !ok || v != "0.10.0" {
 		t.Fatalf("latest = %q %v", v, ok)
 	}

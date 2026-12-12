@@ -145,7 +145,11 @@ func isDelimiterCell(cell string) bool {
 }
 
 type delimiterRow struct {
-	cells []string
+	indent       string
+	leadingPipe  bool
+	trailingPipe bool
+	cells        []string
+	hasCR        bool
 }
 
 func parseDelimiterRow(line string) (delimiterRow, bool) {
@@ -167,7 +171,13 @@ func parseDelimiterRow(line string) (delimiterRow, bool) {
 			return delimiterRow{}, false
 		}
 	}
-	return delimiterRow{cells: cells}, true
+	return delimiterRow{
+		indent:       body[:indentLen],
+		leadingPipe:  strings.HasPrefix(trimmed, "|"),
+		trailingPipe: strings.HasSuffix(trimmed, "|"),
+		cells:        cells,
+		hasCR:        body != line,
+	}, true
 }
 
 func tableHeaderCols(line string) (int, bool) {

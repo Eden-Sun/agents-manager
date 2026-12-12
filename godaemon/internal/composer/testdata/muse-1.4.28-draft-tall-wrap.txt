@@ -1,0 +1,55 @@
+⚠ Usage running low · 5h: 18% left · resets 3:22 AM · as of 3:12 AM · /usage
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去這是一行很長的中文文字用來測試折行之後是
+  否仍然縮排兩格繼續延伸到下一列去
+  中間有 tab    在這裡    之後還有字 tail-tab-check-line
+  警告 ⚠️ 這一行含變體符號 tail-warning-check-line
+  dispatch line 33 of the long repro paste
+  dispatch line 34 of the long repro paste
+  dispatch line 35 of the long repro paste
+  dispatch line 36 of the long repro paste
+  dispatch line 37 of the long repro paste
+  dispatch line 38 of the long repro paste
+  dispatch line 39 of the long repro paste
+  dispatch line 40 of the long repro paste
+  dispatch line 41 of the long repro paste
+  dispatch line 42 of the long repro paste
+  dispatch line 43 of the long repro paste
+  dispatch line 44 of the long repro paste
+  dispatch line 45 of the long repro paste
+  dispatch line 46 of the long repro paste
+  dispatch line 47 of the long repro paste
+  dispatch line 48 of the long repro paste
+  dispatch line 49 of the long repro paste
+  dispatch line 50 of the long repro paste
+  dispatch line 51 of the long repro paste
+  dispatch line 52 of the long repro paste
+  dispatch line 53 of the long repro paste
+  dispatch line 54 of the long repro paste
+  dispatch line 55 of the long repro paste
+  dispatch line 56 of the long repro paste
+  dispatch line 57 of the long repro paste
+  dispatch line 58 of the long repro paste
+  dispatch line 59 of the long repro paste
+  dispatch line 60 of the long repro paste
+  dispatch line 61 of the long repro paste
+  dispatch line 62 of the long repro paste
+  dispatch line 63 of the long repro paste
+  dispatch line 64 of the long repro paste
+  dispatch line 65 of the long repro paste
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · high · /tmp/muse2570c · Auto-review

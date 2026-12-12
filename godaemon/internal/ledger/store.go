@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
@@ -33,6 +33,7 @@ type Patch struct {
 	WaitFor, DueAt, OwnerBotID, DeploySHA *string
 	CloseReason                           *string
 	MergeInto                             string
+	DeployStateKnown                      bool
 }
 
 type event struct {
@@ -61,39 +62,11 @@ func conflict(current Item) *apierr.Error {
 	}}
 }
 
-func rustDebug(s string) (string, bool) {
-	var out strings.Builder
-	out.WriteByte('"')
-	for _, c := range s {
-		switch {
-		case c == '"' || c == '\\':
-			out.WriteByte('\\')
-			out.WriteRune(c)
-		case c == '\n':
-			out.WriteString(`\n`)
-		case c == '\r':
-			out.WriteString(`\r`)
-		case c == '\t':
-			out.WriteString(`\t`)
-		case c >= ' ' && c <= '~', c >= 0x4e00 && c <= 0x9fff && unicode.IsLetter(c):
-			out.WriteRune(c)
-		default:
-			return "", false
-		}
-	}
-	out.WriteByte('"')
-	return out.String(), true
-}
-
 func checkStatus(status string) error {
 	if slices.Contains(Statuses, status) {
 		return nil
 	}
-	quoted, ok := rustDebug(status)
-	if !ok {
-		return ErrNeedsRust
-	}
-	return Invalid("未知的狀態 " + quoted)
+	return Invalid("未知的狀態 " + axumjson.RustDebug(status))
 }
 
 func normalizeDeploySHA(raw string) (*string, error) {
@@ -108,30 +81,11 @@ func normalizeDeploySHA(raw string) (*string, error) {
 	return &t, nil
 }
 
-func exists(ctx context.Context, tx *sql.Tx, query string, args ...any) (bool, error) {
-	var one int
-	err := tx.QueryRowContext(ctx, query, args...).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func isManagementActor(ctx context.Context, tx *sql.Tx, projectID, botID string) (bool, error) {
-	deputy, err := exists(ctx, tx, "SELECT 1 FROM projects WHERE id = ? AND deputy_bot_id = ? AND deleted_at IS NULL", projectID, botID)
-	if err != nil || deputy {
-		return deputy, err
-	}
-	return exists(ctx, tx, `SELECT 1 FROM bots b JOIN projects p ON p.id = b.project_id
-		WHERE b.id = ? AND b.project_id = ? AND b.managed_by = 'user' AND b.parent_bot_id IS NULL AND b.deleted_at IS NULL AND p.deleted_at IS NULL
-		  AND ((p.mode = 'expert' AND b.role = 'manager') OR p.mode = 'parent_child')`, botID, projectID)
-}
-
 func checkOwner(ctx context.Context, tx *sql.Tx, projectID string, owner *string) error {
 	if owner == nil {
 		return nil
 	}
-	ok, err := isManagementActor(ctx, tx, projectID, *owner)
+	ok, err := IsProjectManagementActor(ctx, tx, projectID, *owner)
 	if err != nil || ok {
 		return err
 	}
@@ -300,7 +254,7 @@ func PatchInTx(ctx context.Context, tx *sql.Tx, projectID, ref string, expectedV
 	if err != nil {
 		return Item{}, err
 	}
-	if next.MayHaveDeployState() {
+	if !p.DeployStateKnown && next.MayHaveDeployState() {
 		return Item{}, ErrNeedsRust
 	}
 	version := cur.Version + 1

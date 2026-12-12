@@ -3,11 +3,9 @@ package hook
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -45,13 +43,6 @@ func hookToken(arg string) string {
 	return os.Getenv("AM_HOOK_TOKEN")
 }
 
-func portFromEnv() int {
-	if p, err := strconv.ParseUint(os.Getenv("AM_PORT"), 10, 16); err == nil {
-		return int(p)
-	}
-	return defaultPort
-}
-
 func post(body []byte, provider, token string, port int, deadline time.Time) error {
 	remaining := time.Until(deadline)
 	if remaining <= 0 {
@@ -72,7 +63,6 @@ func post(body []byte, provider, token string, port int, deadline time.Time) err
 	if err != nil {
 		return &postError{msg: "request: " + err.Error()}
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil

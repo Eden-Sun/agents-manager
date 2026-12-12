@@ -1,6 +1,6 @@
 rust_file	rust_test	go_test	go_file	status	note
 daemon/src/bot_scope_matrix.rs	bot_a_against_bot_b_matches_the_allow_table	TestP3ScopeMatrixAgreesWithRust	godaemon/contract/p3_matrix_test.go	已轉譯	全表 bot／child／none 三種身分＋使用者 GET 與 Go 已移植寫入路由；Rust 與 Go（前置 Rust）逐條比狀態碼與錯誤 body（遮罩各實例的 bot id／token／路徑）
-daemon/src/bot_scope_matrix.rs	the_committed_contract_fixture_matches_the_allow_table	TestP3PendingListCoversEveryUnportedRoute	godaemon/contract/p3_matrix_test.go	已轉譯	Rust 守 fixture 與允許表一致；Go 守每條路由不是 Go 已註冊就是列在 fixtures/p3_pending.tsv 並附單號
+daemon/src/bot_scope_matrix.rs	the_committed_contract_fixture_matches_the_allow_table	TestP3PendingListCoversEveryUnportedRoute	godaemon/contract/p3_matrix_test.go	已轉譯	Rust 守 fixture 與允許表一致；Go 守每條路由不是 Go 已註冊就是列在 fixtures/p3_pending/ 並附單號
 daemon/src/bot_scope_matrix.rs	serve_a_contract_target	startRust	godaemon/contract/p2_harness_linux_test.go	沿用	P2 harness 啟動兩顆隔離 Rust（direct／behind），Go 前置 behind，只寫 behind 的暫存 DB
 daemon/src/api/per_principal_auth_tests.rs	websocket_upgrade_rejects_mixed_bot_and_user_credentials	TestP3WebSocketMatrixAgreesWithRust	godaemon/contract/p3_matrix_test.go	已轉譯	/ws 與 shells/{pane_id}/stream：14 種路徑別名 × 13 種憑證組合（含 Origin），Rust 與 Go 握手狀態碼逐條一致，並斷言只有使用者本人 /ws 能 101
 daemon/src/bot_scope_matrix.rs	a_bot_cannot_publish_a_share_reply_with_its_prompt	-	-	待移植	P3-5d #2493（share 管理面）

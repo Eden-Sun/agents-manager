@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -631,6 +632,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 			return truncatedResult(empty()), nil
 		}
 	}
+	if bot.Kind == "muse" && state == composer.BoxNonEmpty {
+		if matched, applies := composer.MuseVisibleTailMatches(seen, text); applies && !matched {
+			return done(unproven("composer_unreadable")), nil
+		}
+	}
 	switch state {
 	case composer.BoxNonEmpty:
 	case composer.BoxEmpty:
@@ -653,6 +659,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 	}
 	if !dismissed {
 		return done(unproven("codex_completion_unresolved")), nil
+	}
+	if gap := submitGap(bot.Kind); gap > 0 {
+		if err := s.Clock.Sleep(ctx, gap); err != nil {
+			return Typing{}, err
+		}
 	}
 	return Typing{Ready: true, Typed: ready}, nil
 }
@@ -684,6 +695,9 @@ func (s Services) historyLanded(ctx context.Context, run db.Run, t Ready, text s
 
 func (s Services) ConfirmSubmitted(ctx context.Context, p Typist, run db.Run, bot db.Bot, text string, t Ready) (Delivered, error) {
 	read := func() (string, error) { return ReadComposer(ctx, p, t.Pane) }
+	if held, ok := t.mark.(io.Closer); ok {
+		defer held.Close()
+	}
 	if s.Late != nil {
 		s.Late.Clear(run.ID)
 	}

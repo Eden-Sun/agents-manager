@@ -103,14 +103,14 @@ func (f *orchFakes) IdleSleepWakeLocked(context.Context, ports.BotID, string) er
 func (f *orchFakes) Resolve(_ context.Context, _ ports.BotID, ids []string) ([]Attachment, error) {
 	out := make([]Attachment, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, Attachment{ID: id, AgentPath: "/tmp/" + id + ".png"})
+		out = append(out, Attachment{ID: id, Path: "/tmp/" + id + ".png"})
 	}
 	return out, nil
 }
 func (f *orchFakes) Bind(context.Context, string, []Attachment) error { return f.bindErr }
 func (f *orchFakes) DeliverText(text string, files []Attachment) string {
 	for _, a := range files {
-		text += " " + a.AgentPath
+		text += " " + a.Path
 	}
 	return text
 }

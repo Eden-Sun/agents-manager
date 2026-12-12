@@ -3,6 +3,8 @@ package c1
 import (
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -10,19 +12,22 @@ import (
 )
 
 func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
+	var kindPtr, versionPtr *string
+	if !axumbody.Query(w, r, axumjson.Option("kind", &kindPtr), axumjson.Option("version", &versionPtr)) {
+		return
+	}
 	st := deps.Current()
 	p, _ := auth.FromContext(r.Context())
-	q := r.URL.Query()
 	ctx := r.Context()
 
 	var kind *string
-	if v := q.Get("kind"); v != "" {
-		kind = &v
+	if kindPtr != nil && *kindPtr != "" {
+		kind = kindPtr
 	}
 	var version *string
-	if raw := q.Get("version"); q.Has("version") {
-		v := raw
-		if vs, ok := triageledger.VersionString(raw); ok {
+	if versionPtr != nil {
+		v := *versionPtr
+		if vs, ok := triageledger.VersionString(v); ok {
 			v = vs
 		}
 		if v != "" {
@@ -36,8 +41,11 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p.Kind == auth.Bot {
-		all, decided, err := triageledger.SeesAll(ctx, st.DB, p.BotID)
+	if caller, ok := p.CallerBot(); ok {
+		all, decided := false, true
+		if p.Kind == auth.Bot {
+			all, decided, err = triageledger.SeesAll(ctx, st.DB, caller)
+		}
 		if err != nil || !decided {
 			deps.Proxy(w, r)
 			return
@@ -48,7 +56,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 				if row.Status != "dispatched" || row.AssignedBotID == nil {
 					continue
 				}
-				ours, err := triageledger.BotWithin(ctx, st.DB, p.BotID, *row.AssignedBotID)
+				ours, err := triageledger.BotWithin(ctx, st.DB, caller, *row.AssignedBotID)
 				if err != nil {
 					deps.Proxy(w, r)
 					return

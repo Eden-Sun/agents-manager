@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -77,25 +75,16 @@ func whenLabel(at, now time.Time, loc *time.Location) string {
 	return year + local.Format("-01-02 15:04")
 }
 
-func decodeReplyQuote(raw json.RawMessage) (*[2]string, bool) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, true
+func (rt *Runtime) location(ctx context.Context) (*time.Location, error) {
+	cfg, err := rt.Agents.AgentsFresh(ctx)
+	if err != nil {
+		return nil, err
 	}
-	var id, quote string
-	if !axumjson.DecodeObject(raw, map[string]axumjson.Field{"message_id": {Dst: &id, Required: true}, "quote": {Dst: &quote, Required: true}}) {
-		return nil, false
-	}
-	return &[2]string{id, quote}, true
-}
-
-func (rt *Runtime) location(ctx context.Context) *time.Location {
-	if cfg, err := rt.Agents.AgentsFresh(ctx); err == nil {
-		if loc, err := time.LoadLocation(cfg.TimeZone()); err == nil {
-			return loc
-		}
+	if loc, err := time.LoadLocation(cfg.TimeZone()); err == nil {
+		return loc, nil
 	}
 	loc, _ := time.LoadLocation(ports.DefaultUserTimeZone)
-	return loc
+	return loc, nil
 }
 
 func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, text string, submitDraft bool, now time.Time) (*string, error) {
@@ -146,7 +135,11 @@ func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, t
 	if parsed.Leap {
 		at = at.Add(-time.Second)
 	}
-	out, err := serdejson.MarshalString(messages.ReplyQuote{MessageID: in[0], Who: who, When: whenLabel(at, now, rt.location(ctx)), Quote: quote})
+	loc, err := rt.location(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := serdejson.MarshalString(messages.ReplyQuote{MessageID: in[0], Who: who, When: whenLabel(at, now, loc), Quote: quote})
 	if err != nil {
 		return nil, &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
 	}

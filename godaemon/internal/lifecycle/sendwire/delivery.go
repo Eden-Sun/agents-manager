@@ -4,12 +4,10 @@ import (
 	"context"
 	"sync"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -126,16 +124,6 @@ func (r deliveryResume) AcceptIfShown(ctx context.Context, run db.Run) error {
 	return err
 }
 
-type cwdPrompt struct{ w *Wiring }
-
-func (p cwdPrompt) AnswerIfShown(ctx context.Context, run db.Run) (bool, error) {
-	answer := p.w.ext().CodexCwdPrompt
-	if answer == nil {
-		return false, unwired("codex cwd prompt")
-	}
-	return answer.AnswerIfShown(ctx, run)
-}
-
 type codexNotices struct{ w *Wiring }
 
 func (n codexNotices) ObserveHookReview(ctx context.Context, run db.Run, screen string) {
@@ -174,12 +162,12 @@ func (g promptGuard) FinalAgentPromptGuard(ctx context.Context, p delivery.Typis
 
 type lateBridge struct{ w *Wiring }
 
-func (l lateBridge) Clear(run ports.RunID) { l.w.Late.Clear(run) }
+func (l lateBridge) Clear(run ports.RunID) { l.w.env.Late.Clear(run) }
 
 func (l lateBridge) Remember(ctx context.Context, run ports.RunID, p delivery.LatePending) error {
 	pending := lateproof.NewPending(p.Kind, p.Pane, p.Proof, p.Offset, p.Baseline, p.Text, p.Since, l.w.env.RT.Clock.MonoNow())
-	l.w.Late.Note(run, pending)
-	return l.w.Late.PersistPending(ctx, run, pending)
+	l.w.env.Late.Note(run, pending)
+	return l.w.env.Late.PersistPending(ctx, run, pending)
 }
 
 type codexHistory struct{ w *Wiring }
@@ -197,41 +185,7 @@ func (h codexHistory) Landed(ctx context.Context, mark any, text string) bool {
 	return history != nil && history.Landed(ctx, mark, text)
 }
 
-type lateHost struct{ w *Wiring }
-
-func (h lateHost) ClientFor(ctx context.Context, run db.Run) (lateproof.Client, error) {
-	return h.w.clientForRun(ctx, run)
-}
-
-func (h lateHost) Evidence(ctx context.Context, kind string, proof delivery.Proof, offset uint64, screen, text string) (int, error) {
-	return h.w.Delivery.Evidence(ctx, kind, proof, offset, screen, text)
-}
-
-func (h lateHost) BoxEmpty(kind, screen, text string) bool {
-	return h.w.recognizers().BoxStateWithin(kind, screen, composer.TypedTail(text)) == composer.BoxEmpty
-}
-
-func (h lateHost) HasHookActivity(ctx context.Context, bot ports.BotID, since string, turn ports.TurnID) bool {
-	seen := h.w.ext().HasHookActivity
-	return seen != nil && seen(ctx, bot, since, turn)
-}
-
-func (h lateHost) IsScreenBusy(text string) bool {
-	parser := h.w.env.RT.CaptureParser
-	return parser != nil && poller.IsScreenBusy(parser, text)
-}
-
-func (h lateHost) EmitTurn(ctx context.Context, turn ports.TurnID) { h.w.emitTurn(ctx, turn) }
-
-func (h lateHost) ArmStall(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	h.w.armStall(ctx, run, bot, turn)
-}
-
-func (h lateHost) ArmProgress(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	h.w.armProgress(ctx, run, bot, turn)
-}
-
-func (w *Wiring) recognizers() delivery.Recognizers {
+func (w *Wiring) Recognizers() delivery.Recognizers {
 	return delivery.Recognizers{AgyBlockingDialog: func(screen string) bool {
 		_, blocked := agyScreen{w}.BlockingDialog(screen)
 		return blocked

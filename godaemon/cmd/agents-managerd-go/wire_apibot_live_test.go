@@ -8,6 +8,7 @@ import (
 	"time"
 
 	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
@@ -47,9 +48,14 @@ func TestAPIBotTurnsOfBothProvidersReachOnlyTheShadowDenyPort(t *testing.T) {
 			if err := os.WriteFile(keyPath, []byte("fixture-not-a-real-key\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			toml := "[claude_api]\nenabled = true\nkey_file = \"" + keyPath + "\"\n[claude_api.api_bot]\nenabled = true\nmax_turn_cost_microusd = 5000000\n" +
-				"[openai_api]\nenabled = true\nkey_file = \"" + keyPath + "\"\n[openai_api.api_bot]\nmax_turn_cost_microusd = 5000000\n"
-			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(toml), 0o600); err != nil {
+			cost := uint64(5_000_000)
+			if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
+				cfg.ClaudeAPI.Enabled, cfg.ClaudeAPI.KeyFile = true, keyPath
+				cfg.ClaudeAPI.APIBot.Enabled, cfg.ClaudeAPI.APIBot.MaxTurnCostMicrousd = true, &cost
+				cfg.OpenAIAPI.Enabled, cfg.OpenAIAPI.KeyFile = true, keyPath
+				cfg.OpenAIAPI.APIBot.MaxTurnCostMicrousd = &cost
+				return nil
+			}); err != nil {
 				t.Fatal(err)
 			}
 			c.state.Startup.SetReady(false)
@@ -67,6 +73,7 @@ func TestAPIBotTurnsOfBothProvidersReachOnlyTheShadowDenyPort(t *testing.T) {
 			auth := &apibotFakeAuthority{known: true, current: true, connected: true}
 			peers.Auth = func() apibotAuthority { return auth }
 			before := c.deny.Calls()
+			keysBefore, httpBefore := c.deny.CallsFor("讀金鑰檔"), c.deny.CallsFor("api http")
 			if err := c.apibot.prod.Spawn(ctx, apibotrt.FullKey{BotID: "b-net", RunID: "r-net", TurnID: "t-net"}); err != nil {
 				t.Fatalf("spawn: %v", err)
 			}
@@ -74,8 +81,12 @@ func TestAPIBotTurnsOfBothProvidersReachOnlyTheShadowDenyPort(t *testing.T) {
 				return apibotScalar(t, c, "SELECT status FROM turns WHERE id='t-net'") != "in_flight"
 			})
 			if c.deny.Calls() == before {
-				t.Fatal("the provider request must be refused by the shadow deny port")
+				t.Fatal("the provider must be refused by the shadow deny port")
 			}
+			if c.deny.CallsFor("讀金鑰檔") != keysBefore+1 || c.deny.CallsFor("api http") != httpBefore {
+				t.Fatal("shadow must deny the key read before any provider request")
+			}
+
 		})
 	}
 }

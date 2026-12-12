@@ -109,8 +109,8 @@ func TestShadowModeNeverOpensTheLiveDataDirNorReachesTheLiveUpstream(t *testing.
 			}
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
-			if strings.HasPrefix(p, "/api/") && resp.StatusCode != http.StatusServiceUnavailable {
-				t.Errorf("%s %s = %d, want 503 (unwired in shadow)", m, p, resp.StatusCode)
+			if strings.HasPrefix(p, "/api/") && m != http.MethodGet && resp.StatusCode < http.StatusBadRequest {
+				t.Errorf("%s %s = %d, want a refusal without the shadow UI token", m, p, resp.StatusCode)
 			}
 		}
 	}
@@ -122,7 +122,7 @@ func TestShadowModeNeverOpensTheLiveDataDirNorReachesTheLiveUpstream(t *testing.
 		t.Fatalf("shadow mode reached the live upstream %d times", n)
 	}
 	if deps.Current() != nil || deps.CanEmit() {
-		t.Fatal("shadow mode must not configure the live API dependencies or the live emitter")
+		t.Fatal("shadow mode must drop its API dependencies and emitter on shutdown")
 	}
 	if after := dirSnapshot(t, opts.dataDir); strings.Join(after, "\n") != strings.Join(before, "\n") {
 		t.Fatalf("shadow mode touched the live data dir:\nbefore %v\nafter  %v", before, after)
@@ -133,6 +133,8 @@ func TestShadowModeNeverOpensTheLiveDataDirNorReachesTheLiveUpstream(t *testing.
 }
 
 func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *testing.T) {
+	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
+	t.Cleanup(deps.Reset)
 	web := fstest.MapFS{"index.html": {Data: []byte("<html>")}}
 	ready := false
 	h := shadowHandler(web, func() bool { return ready })
@@ -148,13 +150,13 @@ func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *test
 		t.Fatalf("write before ready = %d %s", code, body)
 	}
 	ready = true
-	if code, body := do(http.MethodPost, "/api/drafts/k"); code != http.StatusServiceUnavailable || body != shadowUnwiredBody {
+	if code, body := do(http.MethodPost, "/api/drafts/k"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("unwired write after ready = %d %s", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusServiceUnavailable || body != shadowUnwiredBody {
-		t.Fatalf("unwired read = %d %s", code, body)
+	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusNotFound || !strings.Contains(body, "not_found") {
+		t.Fatalf("unknown read = %d %s", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/build-slots"); code != http.StatusServiceUnavailable || body != shadowUnwiredBody {
+	if code, body := do(http.MethodGet, "/api/build-slots"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("shadow never reaches the build-slot probe = %d %s", code, body)
 	}
 	if code, _ := do(http.MethodGet, "/"); code != http.StatusOK {

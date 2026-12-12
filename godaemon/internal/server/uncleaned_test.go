@@ -24,7 +24,7 @@ func TestPathsTheMuxWouldRedirectReachRustUnrewritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := httptest.NewServer(New(fstest.MapFS{"index.html": {Data: []byte("web")}, "a.js": {Data: []byte("js")}}, up))
+	gate := httptest.NewServer(New(fstest.MapFS{"index.html": {Data: []byte("web")}, "a.js": {Data: []byte("js")}}, up, always))
 	defer gate.Close()
 	send := func(method, target string) (int, string) {
 		conn, err := net.Dial("tcp", gate.Listener.Addr().String())

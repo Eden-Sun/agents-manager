@@ -178,7 +178,7 @@ func TestBuildCoreRefusesADBThatResolvesIntoAnotherTempWorkdir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.state.Stop()
 		c.conn.Close()
 		c.shadowDir.Close()
@@ -212,7 +212,7 @@ func TestBuildCoreRunsSQLiteOnlyOnAPrivateCopyNeverOnTheGivenDB(t *testing.T) {
 	if before[18] != 1 {
 		t.Fatalf("fixture must start in rollback-journal mode, header %v", before[18:20])
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestBuildCoreRefusesAShadowDBWithAnUnmergedWAL(t *testing.T) {
 	if err := os.WriteFile(opts.shadowDB+"-wal", []byte("pending"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("a shadow db with an unmerged -wal must be refused instead of copied without it")
 	}
@@ -255,7 +255,7 @@ func TestBuildCoreRefusesASymlinkSourceWhoseRealNameHasTheWAL(t *testing.T) {
 	if err := os.Symlink("real.sqlite3", opts.shadowDB); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("a symlink source must be refused: its -wal sits beside the real name, not the alias")
 	}
@@ -276,7 +276,7 @@ func TestBuildCoreRefusesASourceWithCommittedRowsStillInTheWAL(t *testing.T) {
 	if st, err := os.Stat(opts.shadowDB + "-wal"); err != nil || st.Size() == 0 {
 		t.Fatalf("fixture must leave committed rows in the -wal: %v %v", st, err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("a source with committed rows in its -wal must be refused instead of copied without them")
 	}
@@ -292,7 +292,7 @@ func TestBuildCoreRemovesThePrivateCopyWhenWiringOrValidationFails(t *testing.T)
 	} {
 		domains = append(slices.Clone(saved), domain{"broken", bad})
 		opts := shadowOptions(t)
-		if c, err := buildCore(opts); err == nil {
+		if c, err := buildCoreForTest(t, opts); err == nil {
 			c.shutdown(nil)
 			t.Fatalf("%s failure must fail buildCore", name)
 		}
@@ -308,5 +308,30 @@ func assertNoPrivateCopies(t *testing.T, root string) {
 	}
 	if len(left) > 0 {
 		t.Errorf("a failed buildCore must remove its private copy, found %v", left)
+	}
+}
+
+func TestShadowAtomicWriteInvokesPreRenameCheck(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	path := filepath.Join(c.shadowRoot, "checked-config.toml")
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject := errors.New("changed")
+	calls := 0
+	err := c.rt.LocalFS.WriteFileAtomicChecked(ctx, path, []byte("new"), 0600, func() error { calls++; return reject })
+	if !errors.Is(err, reject) || calls != 1 {
+		t.Fatalf("check calls=%d err=%v", calls, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "old" {
+		t.Fatalf("disk=%q err=%v", b, err)
+	}
+	err = c.rt.LocalFS.WriteFileAtomicChecked(ctx, path, []byte("new"), 0600, func() error { calls++; return nil })
+	if err != nil || calls != 2 {
+		t.Fatalf("check calls=%d err=%v", calls, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "new" {
+		t.Fatalf("disk=%q err=%v", b, err)
 	}
 }

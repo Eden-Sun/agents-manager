@@ -2,30 +2,31 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"sort"
-	"sync/atomic"
+	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
-const (
-	wsGroup        = "ws"
-	defaultSession = "default"
-)
+const defaultSession = "default"
 
 type eventsInputs struct {
 	TurnChanged func(ctx context.Context, turn ports.TurnID) error
@@ -64,46 +65,33 @@ type eventsInputs struct {
 	DefaultConnected      func(ctx context.Context, up bool)
 	SyncDefault           func(ctx context.Context) error
 	RefreshHerdrVersion   func(ctx context.Context, host string)
-	RecoverAfterReconnect func(ctx context.Context, host, session string)
 	ReconcileAndAutostart func(ctx context.Context, host string, autostart bool)
 	WantsReconcile        func(ctx context.Context, host, session string, data map[string]any) bool
 	RequestImmediatePass  func(host string)
+
+	Hosts             func(ctx context.Context) []events.TitleHost
+	HostFence         func(ctx context.Context, host string) (ports.HostFence, bool)
+	PollTitles        func(ctx context.Context, host, session, fallback string)
+	DefaultIsUp       func() bool
+	ClaudeIdentities  func(ctx context.Context, host string) []string
+	IdentityConfigDir func(ctx context.Context, host, identity string) (string, error)
+
+	HostTools          func(host string) (tools.HostTools, bool)
+	KindDisabled       func(ctx context.Context, host, kind string) bool
+	HerdrServerVersion func(ctx context.Context, host string) (string, bool)
+	CodexChangelog     func(ctx context.Context) (string, error)
+	AgyLatest          func(ctx context.Context) (string, error)
+	AutoUpdateKinds    func(ctx context.Context) []string
+	ChangelogDetected  func(ctx context.Context, event map[string]any)
+	CLIUpdate          func(ctx context.Context, host, kind, target string) (updateID string, err error)
+	AgyInstall         func(ctx context.Context, host string) (string, error)
+
+	ObserveRunScreen func(ctx context.Context, run db.Run, kind, screen string)
+	RetainRunState   func(ctx context.Context, active []string)
+	RetainBotState   func(ctx context.Context, live []string)
 }
 
-var pendingEventInputs = map[string]string{
-	"TurnChanged":    "W1D #2529（messages.Service.TurnChanged）",
-	"Sessions":       "W6 #2525（各主機 herdr client、連線狀態）",
-	"DangerousRm":    "W1C #2520（dangerous_rm 狀態）",
-	"DangerousBlock": "W1C #2520（dangerous_rm 擋下通知）",
-	"Observers":      "W3 #2522（go/2480m idlesleep ObserveStatus）",
-	"Stall":          "W1D #2529（poller 的 stall 計時）",
-	"Nudge":          "W1B #2519（prompt 的 resume nudge）",
-	"Survey":         "W1A #2518（tuiprompts 問卷）",
-	"CodexNotice":    "W1B #2519（delivery.CodexNotices）",
-	"CodexMigration": "W1A #2518（codex model migration）",
-	"BlockedReasons": "W1A #2518（pending_question）",
-	"CodexQuestions": "W1A #2518（codex_async_question）",
-	"FalseBlocked":   "W1C #2520（誤判 blocked 的收斂）",
-	"SessionPause":   "W2 #2521（sessionpaused）",
-	"ExternalTurns":  "W1C #2520（外部起的回合）",
-	"RemoteDrain":    "W1D #2529（spoolreplay.Replayer）",
-	"Fallback":       "W1D #2529（poller 的 fallback 計時）",
-	"Prompt":         "W1B #2519（prompt suggestion）",
-	"Composer":       "W1B #2519（go/2470c composerdraft）",
-	"Queue":          "W1B #2519（queue.Service 的 flush／deferred live）",
-	"Restart":        "W6 #2525（update restart 排程）",
-	"Transcript":     "W1C #2520（閒置時同步 transcript）",
-	"Reconcile":      "W2 #2521（reconcile.Runner）",
-	"RunSessions":    "W6 #2525（Rust App::session_for_run：run.herdr_session，空的退回 session_for_bot）",
-
-	"MainSession":           "W6 #2525（[server].herdr_session）",
-	"MainConnected":         "W6 #2525（app.connected＋emit_daemon_status）",
-	"RefreshHerdrVersion":   "W6 #2525（refresh_herdr_version）",
-	"RecoverAfterReconnect": "#2537 已在 main（efe1a8a83）：指派 herdrrecovery.New(Deps) 的 Recover＋Publish；PassLock 用 reconcile.Runner.LockHostPass，Restarter 來自 W1A，Maintenance 為 herdr 升級／維護中旗標",
-	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
-	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
-	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
-}
+var pendingEventInputs = map[string]string{}
 
 type statusInputs struct {
 	Counts     *lcaux.BackgroundCounts
@@ -113,23 +101,19 @@ type statusInputs struct {
 	LimitHits  botstatus.LimitHits
 }
 
-var pendingStatusInputs = map[string]string{
-	"Counts":     "W1A #2518（c.lcRun.counts；W1D #2529 的 poller 也寫這一顆，Rust 畫面輪詢記下的「已知為 0」才進得了 run.background_jobs）",
-	"Overlay":    "W1A #2518（runwire.RunOverlay；CompactingSince 要讀 W1C #2520 observe 用的那一顆 compacting tracker，不另建）",
-	"CacheClock": "W1E #2530（c.lcTurn.ledger）",
-	"Flags":      "W6 #2525（設定的 codex.instant_interrupt／agy send-now steer）",
-	"LimitHits":  "W2 #2521（quota 的 TryLimitHitForBot；與 queue.QuotaServices、hookproc.Processor 讀同一個撞限來源）",
-}
+var pendingStatusInputs = map[string]string{}
 
 type eventsWiring struct {
-	in       eventsInputs
-	status   statusInputs
-	project  *botstatus.Projector
-	sink     *eventbus.Sink
-	turns    *eventbus.Turns
-	registry *events.Registry
-	ws       *ws.Handler
-	runtime  *eventsRuntime
+	in        eventsInputs
+	recovery  recoveryInputs
+	reconnect *reconnectRecovery
+	status    statusInputs
+	project   *botstatus.Projector
+	sink      *eventbus.Sink
+	turns     *eventbus.Turns
+	registry  *events.Registry
+	ws        *ws.Handler
+	runtime   *eventsRuntime
 }
 
 type eventsRuntime struct {
@@ -139,6 +123,199 @@ type eventsRuntime struct {
 	closer      *events.CloseHandler
 	global      *events.Global
 	worker      *events.Worker
+	titles      *events.TitlePoller
+	sessions    *claudesessionwatch.Watcher
+	upstream    *upstreamupdate.Runner
+	updates     *updatewatch.Watcher
+}
+
+func (c *core) hostIsCurrent(ctx context.Context, fence ports.HostFence) bool {
+	cur, ok := c.events.in.HostFence(ctx, fence.HostID)
+	return ok && cur.SameAuthority(fence)
+}
+
+func (c *core) readRunPane(ctx context.Context, run db.Run, lines int) (string, bool) {
+	if c.rt.RunPaneReader == nil || run.PaneID == nil {
+		return "", false
+	}
+	text, err := c.rt.RunPaneReader.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, uint32(lines))
+	if err != nil || text == nil {
+		return "", false
+	}
+	return *text, true
+}
+
+func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.Watcher, error) {
+	in := c.events.in
+	return updatewatch.New(updatewatch.Deps{
+		Store:    c.store,
+		Disk:     c.hostUp.disk,
+		ReadPane: c.readRunPane,
+		Observe:  in.ObserveRunScreen,
+		RetainRuns: func(ctx context.Context, active []string) {
+			codexupdate.RetainRuns(active)
+			in.RetainRunState(ctx, active)
+		},
+		RetainBots: in.RetainBotState,
+		BotHost: func(ctx context.Context, bot string) (string, error) {
+			var host string
+			err := c.store.Read(func(q db.CoreConn) error {
+				var err error
+				host, err = db.BotHost(ctx, q, bot)
+				return err
+			})
+			return host, err
+		},
+		ClaudeTarget: func(host string) (string, bool) { return upstream.Watch.LatestTargetForHost("claude", host) },
+		BotStatus:    botStatusEmitter{c}.EmitBotStatus,
+		RunIfCurrent: c.hosts.auth.RunIfCurrent,
+		MuseVersion:  c.museRunningVersion,
+		MuseJobs:     c.recheckMuseJobs,
+	})
+}
+
+func (c *core) hostExec(ctx context.Context, fence ports.HostFence, script string) (ports.ExecResult, error) {
+	if fence.HostID == events.LocalHost {
+		return c.rt.HostExec.Exec(ctx, fence, script, nil)
+	}
+	entry, ok := c.hosts.auth.Resolve(fence.HostID)
+	if !ok {
+		return ports.ExecResult{}, fmt.Errorf("找不到主機 %s", fence.HostID)
+	}
+	res, err := c.rt.HostExec.Exec(ctx, fence, hosts.RemotePathPrefix(entry.Cfg.RemotePath)+script, nil)
+	if err != nil {
+		return ports.ExecResult{}, err
+	}
+	if res.ExitCode != 0 {
+		why := strings.TrimSpace(res.Stderr)
+		if why == "" {
+			why = "no stderr"
+		}
+		return ports.ExecResult{}, fmt.Errorf("ssh %s failed (exit status: %d): %s", entry.Cfg.SSH, res.ExitCode, why)
+	}
+	return res, nil
+}
+
+func (c *core) hostConnected(ctx context.Context, host string) bool {
+	for _, h := range c.events.in.Hosts(ctx) {
+		if h.Name == host {
+			return h.Local || h.Connected
+		}
+	}
+	return false
+}
+
+func (c *core) installedVersion(ctx context.Context, host, kind string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, upstreamupdate.VersionTimeout)
+	defer cancel()
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return "", fmt.Errorf("unknown host `%s`", host)
+	}
+	if !c.hostConnected(ctx, host) {
+		return "", fmt.Errorf("host `%s` 未連線，讀不到磁碟上的 `%s` 版本", host, kind)
+	}
+	res, err := c.hostExec(ctx, fence, upstreamupdate.InstalledVersionScript(kind))
+	if err != nil {
+		return "", err
+	}
+	return upstreamupdate.ParseInstalledVersion(kind, res.Stdout)
+}
+
+func (c *core) emitUpstream(ctx context.Context, kind string, payload map[string]any) {
+	if err := c.bus.Emit(ctx, kind, payload); err != nil {
+		slog.Warn("upstream_update not emitted", "error", err)
+	}
+}
+
+type upstreamInstaller struct{ c *core }
+
+func (u upstreamInstaller) shadow() bool { return u.c.rt.Mode != ports.ModeLive }
+
+func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) (string, error) {
+	if u.shadow() {
+		return "", u.c.outbound.guard("cli update")
+	}
+	return u.c.events.in.CLIUpdate(ctx, host, kind, target)
+}
+
+func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string, error) {
+	if u.shadow() {
+		return "", u.c.outbound.guard("agy install")
+	}
+	return u.c.events.in.AgyInstall(ctx, host)
+}
+
+func (u upstreamInstaller) GrokUpdate(ctx context.Context, fence ports.HostFence) error {
+	return u.c.grokUpdateAt(ctx, fence)
+}
+
+func (u upstreamInstaller) DetectVersion(ctx context.Context, fence ports.HostFence, kind string) (string, bool) {
+	return u.c.detectVersionAt(ctx, fence, kind)
+}
+
+func (c *core) hostNames(ctx context.Context) []string {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]string, len(hosts))
+	for i, h := range hosts {
+		out[i] = h.Name
+	}
+	return out
+}
+
+func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
+	in := c.events.in
+	return upstreamupdate.NewRunner(&upstreamupdate.Runner{
+		Watch: c.hostUp.watch,
+		Emit:  c.emitUpstream,
+		Live: upstreamupdate.Live{
+			Store:              c.store,
+			Fetch:              upstreamupdate.HTTPFetch{RT: c.outbound.http, Delays: upstreamupdate.HTTPRetryDelays}.Get,
+			CodexChangelog:     in.CodexChangelog,
+			AgyLatest:          in.AgyLatest,
+			HostNames:          c.hostNames,
+			KindDisabled:       in.KindDisabled,
+			Tools:              in.HostTools,
+			InstalledVersion:   c.installedVersion,
+			HerdrServerVersion: in.HerdrServerVersion,
+		},
+		Last:         upstreamupdate.FileLast{FS: c.rt.LocalFS, Path: upstreamupdate.LastPath(c.rt.RuntimeMeta.DataDir())},
+		Attempts:     c.updateAttempts(),
+		Installer:    upstreamInstaller{c},
+		AutoKinds:    in.AutoUpdateKinds,
+		KindDisabled: in.KindDisabled,
+		KickDetected: in.ChangelogDetected,
+		Fence:        in.HostFence,
+		IsCurrent:    c.hostIsCurrent,
+		Lifetime:     c.lifetime(),
+		Shadow:       c.rt.Mode != ports.ModeLive,
+	})
+}
+
+func (c *core) hostScript(ctx context.Context, host, script string) (string, error) {
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return "", fmt.Errorf("找不到主機 %s", host)
+	}
+	ctx, cancel := context.WithTimeout(ctx, claudesessionwatch.ExecTimeout)
+	defer cancel()
+	res, err := c.hostExec(ctx, fence, script)
+	if err != nil {
+		return "", err
+	}
+	if host != events.LocalHost {
+		return res.Stdout, nil
+	}
+	return res.Stdout + res.Stderr, nil
+}
+
+func (c *core) sessionWatchHosts(ctx context.Context) []claudesessionwatch.Host {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]claudesessionwatch.Host, len(hosts))
+	for i, h := range hosts {
+		out[i] = claudesessionwatch.Host{Name: h.Name, Connected: h.Local || h.Connected}
+	}
+	return out
 }
 
 type botStatusEmitter struct{ c *core }
@@ -214,7 +391,7 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 		DefaultConnected:      in.DefaultConnected,
 		SyncDefault:           in.SyncDefault,
 		RefreshHerdrVersion:   in.RefreshHerdrVersion,
-		RecoverAfterReconnect: in.RecoverAfterReconnect,
+		RecoverAfterReconnect: c.events.reconnect.Recover,
 		ReconcileAndAutostart: in.ReconcileAndAutostart,
 		WantsReconcile:        in.WantsReconcile,
 		RequestImmediatePass:  in.RequestImmediatePass,
@@ -222,8 +399,38 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	titles, err := events.NewTitlePoller(events.TitleDeps{
+		Hosts:            in.Hosts,
+		SessionFor:       in.Sessions.SessionFor,
+		Poll:             in.PollTitles,
+		MainSession:      in.MainSession,
+		DefaultConnected: in.DefaultIsUp,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := claudesessionwatch.NewWatcher(c.store, claudesessionwatch.Real{
+		Exec:             c.hostScript,
+		ClaudeIdentities: in.ClaudeIdentities,
+		ConfigDir:        in.IdentityConfigDir,
+	}, c.sessionWatchHosts, c.rt.Clock.Now)
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := buildUpstreamRunner(c)
+	if err != nil {
+		return nil, err
+	}
+	updates, err := buildUpdateWatcher(c, upstream)
+	if err != nil {
+		return nil, err
+	}
 	return &eventsRuntime{
 		c:           c,
+		titles:      titles,
+		sessions:    sessions,
+		upstream:    upstream,
+		updates:     updates,
 		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
 		status:      status,
 		closer:      closer,
@@ -279,16 +486,26 @@ func (r *eventsRuntime) loops() []loop {
 		{name: "events-global", run: r.runGlobal},
 		{name: "hook-inbox-worker", restartable: true, run: r.worker.Run},
 		{name: "status-repair", run: r.status.RunRepairLoop},
+		{name: "title-poller", restartable: true, run: r.titles.Run},
+		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
+		{name: "upstream-update", restartable: true, run: r.upstream.Run},
+		{name: "update-watcher", restartable: true, run: r.updates.Run},
 	}
 }
 
-type shadowSink struct{ *eventbus.Sink }
+type modeSink struct {
+	*eventbus.Sink
+	mode ports.Mode
+}
 
-func (shadowSink) PortMode() ports.Mode { return ports.ModeReplay }
+func (p modeSink) PortMode() ports.Mode { return p.mode }
 
-type shadowTurns struct{ *eventbus.Turns }
+type modeTurns struct {
+	*eventbus.Turns
+	mode ports.Mode
+}
 
-func (shadowTurns) PortMode() ports.Mode { return ports.ModeReplay }
+func (p modeTurns) PortMode() ports.Mode { return p.mode }
 
 func wireEventBus(c *core) error {
 	c.events.sink = &eventbus.Sink{Bus: c.bus, BotStatus: func(ctx context.Context, bot ports.BotID) error {
@@ -303,22 +520,28 @@ func wireEventBus(c *core) error {
 		}
 		return ports.NewPortError(ports.PortUnavailable, "turn projection is not wired")
 	}}
-	c.rt.EventSink = shadowSink{c.events.sink}
-	c.rt.TurnEvents = shadowTurns{c.events.turns}
+	c.rt.EventSink = modeSink{c.events.sink, c.rt.Mode}
+	c.rt.TurnEvents = modeTurns{c.events.turns, c.rt.Mode}
 	c.events.registry = events.NewRegistry()
+	c.events.reconnect = &reconnectRecovery{c: c}
 	return nil
 }
 
 func wireEvents(c *core) error {
-	var token auth.Token
-	if d := deps.Current(); d != nil {
-		token = d.UIToken
-	}
-	handler, err := ws.New(ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token})
-	if err != nil {
+	c.bindLivesweep()
+	if err := wirePushSocket(c); err != nil {
 		return err
 	}
-	c.events.ws = handler
+	h := c.hostEventInputs()
+	c.events.in.Sessions = h.Sessions
+	c.events.in.RunSessions = h.Sessions
+	c.events.in.Restart = h.Restart
+	c.events.in.MainSession = h.MainSession
+	c.events.in.MainConnected = h.MainConnected
+	c.events.in.RefreshHerdrVersion = h.RefreshHerdrVersion
+	if err := c.bindEventInputs(); err != nil {
+		return err
+	}
 	if len(openFields(c.events.status)) == 0 && c.rt.HostRuntime != nil {
 		c.events.project = botstatus.New(botstatus.Deps{
 			Store:      c.store,
@@ -380,29 +603,6 @@ func pendingProblems(in any, path, table string, pending map[string]string) []st
 
 func (w *eventsWiring) inputProblems() []string {
 	problems := pendingProblems(w.in, "events.in", "pendingEventInputs", pendingEventInputs)
-	return append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
-}
-
-var liveWS atomic.Pointer[ws.Handler]
-
-func serveWS(w http.ResponseWriter, r *http.Request) {
-	h := liveWS.Load()
-	if h == nil || !deps.P2GroupEnabled(wsGroup) {
-		deps.Proxy(w, r)
-		return
-	}
-	h.ServeHTTP(w, r)
-}
-
-func init() {
-	routes.Register(http.MethodGet, "/ws", http.HandlerFunc(serveWS))
-}
-
-func (c *core) publishWS() {
-	liveWS.Store(c.events.ws)
-	if deps.P2GroupEnabled(wsGroup) {
-		deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
-			return c.bus.Emit(ctx, kind, payload)
-		}})
-	}
+	problems = append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
+	return append(problems, pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)...)
 }

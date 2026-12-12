@@ -2,6 +2,14 @@
 # 子 agent 的 pane（帶 AM_CHILD_OF）繼承的是母 bot 的身份：不送、也不 spool（#1004 本機、#1031 遠端）。
 [ -z "${AM_CHILD_OF:-}" ] || exit 0
 PROVIDER="$1"; BOT="$2"; TOKEN="$3"; shift 3
+if [ "$PROVIDER" = "muse" ] && [ -n "${1:-}" ]; then
+  if [ -r "$1" ]; then
+    while IFS= read -r AM_LINE; do
+      case "$AM_LINE" in AM_*=*|HERDR_*=*|XDG_DATA_HOME=*) export "$AM_LINE" ;; esac
+    done < "$1"
+  fi
+  AM_RUN_ID=${1##*/}
+fi
 [ "$PROVIDER" != "muse" ] || [ -z "${MUSE_THREAD_ID:-}" ] || [ -z "${MUSE_SESSION_ID:-}" ] || [ "$MUSE_THREAD_ID" = "$MUSE_SESSION_ID" ] || exit 0
 LIMIT=1048576
 DIR="$HOME/__AM_REMOTE_ROOT__/bots/$BOT"

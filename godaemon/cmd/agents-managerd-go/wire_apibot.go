@@ -12,7 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -25,13 +24,9 @@ const (
 )
 
 var apibotGaps = map[string]string{
-	"peers.Messages": "W1D #2529：messages.Service；未接前 message_added 不送",
-	"peers.Auth":     "W6 #2525：hostauth.Manager（Resolve／IsCurrent）＋hosts/mgr 的實際連線狀態（ConnectedAt：該世代的 run 已連線）；未接前遠端專案一律視為未登記",
-	"config":         "W6 #2525：config shadow store 進 core 後改讀 store；現在每次讀 shadow 目錄的 config.toml",
-	"sandbox":        "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
-	"web defaults":   "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
-	"events":         "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
-	"native prompt":  "#2547：api_native_prompt 受理路徑，commit 後呼叫 c.apibot.prod.SpawnNative",
+	"sandbox":      "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
+	"web defaults": "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
+	"events":       "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
 }
 
 type apibotAuthority interface {
@@ -100,14 +95,17 @@ type apibotWiring struct {
 	sweeper   *runner.Sweeper
 	retention *apibotrt.Retention
 	stop      *apibotrt.APIBots
+	apiCap    *apibotCap
+	apiStart  *apibotStart
+	apiPrompt *apibotPrompt
 }
 
 func wireAPIBot(c *core) error {
 	gate := apibotrt.NewStartupGate()
 	rt := apibotrt.New(apibotrt.Config{Store: c.store, Shutdown: c.lifetime(), Gate: gate})
-	peers := &apibotPeers{}
+	peers := &apibotPeers{Auth: func() apibotAuthority { return c.hosts.authority }}
 	src := apibotSources{c: c, peers: peers}
-	keys := keyfile.Store{Files: c.rt.LocalFS}
+	keys := c.keyStore()
 	env, err := turnenv.New(turnenv.Deps{
 		Config:        src.config,
 		ReadKey:       keys.ReadKey,
@@ -117,7 +115,7 @@ func wireAPIBot(c *core) error {
 		Sandbox:       src,
 		Exec:          c.rt.HostExec,
 		Remote:        src.remote,
-		BotWebDefault: func(config.Config, db.Bot) (bool, bool) { return false, false },
+		BotWebDefault: botWebDefault,
 	})
 	if err != nil {
 		return err
@@ -127,7 +125,7 @@ func wireAPIBot(c *core) error {
 		return err
 	}
 	prod, err := apibotrt.NewProduction(apibotrt.ProductionDeps{
-		Runtime: rt, Store: c.store, Clock: c.rt.Clock, HTTP: c.deny, Events: apibotEvents{c: c, peers: peers}, Sink: apibotSink{c}, Env: env,
+		Runtime: rt, Store: c.store, Clock: c.rt.Clock, HTTP: c.outbound.http, Events: apibotEvents{c: c, peers: peers}, Sink: apibotSink{c}, Env: env,
 	})
 	if err != nil {
 		return err
@@ -138,7 +136,7 @@ func wireAPIBot(c *core) error {
 	if err != nil {
 		return err
 	}
-	c.onShutdown = append(c.onShutdown, native.Close)
+	c.onShutdown = append(c.onShutdown, rt.WaitOwners, native.Close)
 	recovery := &apibotrt.Recovery{Runtime: rt, Store: c.store, StartupReady: c.state.Startup.IsReady}
 	c.apibot = apibotWiring{
 		peers:     peers,
@@ -155,6 +153,9 @@ func wireAPIBot(c *core) error {
 			_, err := db.APIBotRecoverUnknown(ctx, c.store, run)
 			return err
 		}},
+	}
+	if err := wireAPIBotPorts(c); err != nil {
+		return err
 	}
 	peers.Stop = func() *stop.Service { return c.lcRun.stop }
 	peers.AgentMD = func(ctx context.Context, project db.Project) (string, error) {
@@ -213,7 +214,7 @@ var errAPIBotSinkUnwired = ports.NewPortError(ports.PortUnavailable, "event sink
 
 type apibotSink struct{ c *core }
 
-func (apibotSink) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apibotSink) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (s apibotSink) Emit(ctx context.Context, event ports.EventEnvelope) (ports.EventSeq, error) {
 	if s.c.rt.EventSink == nil {
@@ -241,10 +242,10 @@ type apibotSources struct {
 	peers *apibotPeers
 }
 
-func (apibotSources) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apibotSources) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (s apibotSources) config(context.Context) (config.Config, error) {
-	return config.Load(s.c.rt.RuntimeMeta.DataDir())
+	return s.c.hosts.cfg.Get()
 }
 
 func (s apibotSources) turnTimeout(ctx context.Context) uint64 {
@@ -305,4 +306,15 @@ func (s apibotSources) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec
 		return port.ExecSandboxed(ctx, spec)
 	}
 	return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
+}
+
+func botWebDefault(cfg config.Config, bot db.Bot) (bool, bool) {
+	for _, p := range cfg.Projects {
+		for _, b := range p.Bots {
+			if (b.ID != nil && *b.ID == bot.ID) || b.Name == bot.Name {
+				return b.WebSearch, b.WebFetch
+			}
+		}
+	}
+	return false, false
 }

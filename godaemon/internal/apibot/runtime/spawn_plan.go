@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -148,6 +149,7 @@ func (t timedTools) Execute(ctx context.Context, call core.ToolCall) (string, bo
 	entry := timingEntry(call.Name, uint64(time.Since(start).Milliseconds()), !ok)
 	store := t.store
 	go func() {
+		defer gosafe.Recover("runtime.timedTools.Execute")
 		_ = store.Write(context.Background(), func(q db.CoreConn) error {
 			_, err := q.ExecContext(context.Background(),
 				"UPDATE api_bot_attempts SET usage_json = json_set(usage_json, '$.tools', json_insert(COALESCE(json_extract(usage_json, '$.tools'), '[]'), '$[#]', json(?))) WHERE id = ? AND usage_json IS NOT NULL AND json_valid(usage_json) AND json_type(usage_json) = 'object'",

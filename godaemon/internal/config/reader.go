@@ -2,34 +2,23 @@ package config
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
-
-type hotReadErr struct {
-	mtime time.Time
-	msg   string
-}
 
 type Reader struct {
 	path string
 	fs   ports.LocalFS
 
-	mu             sync.Mutex
-	cfg            Config
-	mtime          time.Time
-	hasMtime       bool
-	hotFingerprint [sha256.Size]byte
-	hotReadError   *hotReadErr
+	mu   sync.Mutex
+	cfg  Config
+	disk hotFile
 }
 
 var _ ports.ConfigReader = (*Reader)(nil)
@@ -48,16 +37,15 @@ func OpenReader(ctx context.Context, path string, lfs ports.LocalFS) (*Reader, e
 	if err := ctx.Err(); err != nil {
 		return nil, &ports.PortError{Kind: ports.PortUnavailable, Message: "open config canceled", Cause: err}
 	}
-	info, statErr := lfs.Stat(ctx, path)
+	_, statErr := lfs.Stat(ctx, path)
+	if statErr != nil && unresolvableSymlink(ctx, lfs, path) {
+		return nil, unresolvableSymlinkError(path)
+	}
 	if errors.Is(statErr, fs.ErrNotExist) {
-		if _, lstatErr := lfs.Lstat(ctx, path); lstatErr == nil {
-			return nil, fmt.Errorf("%s is an unresolvable symlink", path)
-		}
 		return &Reader{
-			path:           path,
-			fs:             lfs,
-			cfg:            DefaultConfig(),
-			hotFingerprint: sha256.Sum256(nil),
+			path: path,
+			fs:   lfs,
+			cfg:  DefaultConfig(),
 		}, nil
 	}
 	if statErr != nil {
@@ -67,17 +55,15 @@ func OpenReader(ctx context.Context, path string, lfs ports.LocalFS) (*Reader, e
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	cfg, err := parseFile(raw)
+	cfg, err := parseFile(path, raw)
 	if err != nil {
 		return nil, err
 	}
 	return &Reader{
-		path:           path,
-		fs:             lfs,
-		cfg:            cfg,
-		mtime:          info.ModTime(),
-		hasMtime:       true,
-		hotFingerprint: sha256.Sum256(raw),
+		path: path,
+		fs:   lfs,
+		cfg:  cfg,
+		disk: hotFile{seen: raw},
 	}, nil
 }
 
@@ -110,21 +96,7 @@ func (r *Reader) Identity(ctx context.Context, host ports.HostID, name string) (
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var fallback *ports.IdentityInfo
-	for _, id := range r.cfg.Identities {
-		if id.Name != name {
-			continue
-		}
-		if strings.TrimSpace(id.Host) == string(host) {
-			info := identityToPort(id)
-			return &info, nil
-		}
-		if id.IsHostless() && fallback == nil {
-			info := identityToPort(id)
-			fallback = &info
-		}
-	}
-	return fallback, nil
+	return identityIn(r.cfg, host, name), nil
 }
 
 func (r *Reader) Host(ctx context.Context, name ports.HostID) (*ports.HostCfgInfo, error) {
@@ -133,52 +105,42 @@ func (r *Reader) Host(ctx context.Context, name ports.HostID) (*ports.HostCfgInf
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, h := range r.cfg.Hosts {
-		if h.Name == string(name) {
-			info := hostToPort(h)
-			return &info, nil
+	return hostIn(r.cfg, name), nil
+}
+
+func identityIn(cfg Config, host ports.HostID, name string) *ports.IdentityInfo {
+	var fallback *ports.IdentityInfo
+	for _, id := range cfg.Identities {
+		if id.Name != name {
+			continue
+		}
+		if strings.TrimSpace(id.Host) == string(host) {
+			info := identityToPort(id)
+			return &info
+		}
+		if id.IsHostless() && fallback == nil {
+			info := identityToPort(id)
+			fallback = &info
 		}
 	}
-	return nil, nil
+	return fallback
+}
+
+func hostIn(cfg Config, name ports.HostID) *ports.HostCfgInfo {
+	for _, h := range cfg.Hosts {
+		if h.Name == string(name) {
+			info := hostToPort(h)
+			return &info
+		}
+	}
+	return nil
 }
 
 func (r *Reader) refreshHotSectionsLocked(ctx context.Context) {
-	info, err := r.fs.Stat(ctx, r.path)
-	if err != nil {
-		return
+	if _, parsed := r.disk.reload(ctx, r.fs, r.path); parsed != nil {
+		logHotChanges(r.path, r.cfg, *parsed)
+		copyHotSections(&r.cfg, *parsed)
 	}
-	mtime := info.ModTime()
-	raw, err := r.fs.ReadFile(ctx, r.path, 0)
-	if err != nil {
-		msg := err.Error()
-		if r.hotReadError == nil || !r.hotReadError.mtime.Equal(mtime) || r.hotReadError.msg != msg {
-			slog.Warn("config.toml changed on disk but could not be read; keeping in-memory [agents]", "path", r.path, "error", msg)
-		}
-		r.hotReadError = &hotReadErr{mtime: mtime, msg: msg}
-		return
-	}
-	r.hotReadError = nil
-	fp := sha256.Sum256(raw)
-	if fp == r.hotFingerprint {
-		r.mtime = mtime
-		r.hasMtime = true
-		return
-	}
-	r.hotFingerprint = fp
-	r.mtime = mtime
-	r.hasMtime = true
-	if strings.TrimSpace(string(raw)) == "" {
-		slog.Warn("config.toml changed on disk but is blank; keeping in-memory [agents]", "path", r.path)
-		return
-	}
-	parsed, err := parseFile(raw)
-	if err != nil {
-		slog.Warn("config.toml changed on disk but failed to parse; keeping in-memory [agents]", "path", r.path, "error", err)
-		return
-	}
-	r.cfg.Agents = parsed.Agents
-	r.cfg.Updates = parsed.Updates
-	r.cfg.Quota = parsed.Quota
 }
 
 func configToSnapshot(cfg Config) ports.ConfigSnapshot {

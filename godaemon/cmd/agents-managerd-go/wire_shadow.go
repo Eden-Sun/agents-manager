@@ -15,9 +15,3 @@ func openShadowPool(path, dataDir string) (*sql.DB, error) {
 func shadowReplayPorts() (ports.HerdrPort, ports.JudgeLLM) {
 	return shadow.NewReplayHerdr(nil, nil), shadow.NewReplayLLM()
 }
-
-type shadowDB struct{ conn *sql.DB }
-
-func (shadowDB) PortMode() ports.Mode { return ports.ModeReplay }
-func (d shadowDB) DB() *sql.DB        { return d.conn }
-func (d shadowDB) IsShadow() bool     { return db.IsShadow(d.conn) }

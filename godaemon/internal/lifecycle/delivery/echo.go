@@ -12,7 +12,7 @@ func EchoMarkers(kind string) []string {
 	switch kind {
 	case "claude":
 		return []string{"❯ ", "> "}
-	case "grok":
+	case "grok", "muse":
 		return []string{"❯ "}
 	case "codex":
 		return []string{"› "}

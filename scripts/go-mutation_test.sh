@@ -2,6 +2,11 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for d in "$HOME/go/bin" "$HOME/.local/go/bin"; do
+    if [ -d "$d" ]; then PATH="$d:$PATH"; fi
+done
+if ! command -v go >/dev/null 2>&1; then echo "skip - 沒有 go（go-mutation 只在建置機跑）"; exit 0; fi
+if ! command -v flock >/dev/null 2>&1; then echo "skip - 沒有 flock（go-mutation 只在建置機跑）"; exit 0; fi
 T="$(mktemp -d)"
 trap 'rm -rf "${T:?}"' EXIT
 export AGM_GO_MUTATION_LOCAL=1 AGM_GO_LOCAL=1 AGM_GO_MUTATION_LOCK="$T/lock" AGM_GO_MUTATION_SLOTS_DIR="$T/no-slots" GOFLAGS=-mod=mod

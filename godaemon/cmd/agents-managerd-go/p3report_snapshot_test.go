@@ -106,7 +106,7 @@ func TestP3ReportSnapshot(t *testing.T) {
 			snap.CoreTables = append(snap.CoreTables, p3CompareTables(w.label, befores[i], beforeErrs[i], w.path))
 		}
 	}()
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		snap.BuildError = err.Error()
 		return

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -16,9 +17,10 @@ func init() {
 }
 
 type setOrder struct {
-	Projects *[]string            `json:"projects"`
-	Bots     *map[string][]string `json:"bots"`
-	Primary  *[]string            `json:"primary"`
+	_        struct{}             `serde:"SetOrder"`
+	Projects *[]string            `json:"projects" serde:"default"`
+	Bots     *map[string][]string `json:"bots" serde:"default"`
+	Primary  *[]string            `json:"primary" serde:"default"`
 }
 
 func reorderBy[T any](items []T, want []string, idOf func(T) (string, bool)) []T {
@@ -65,7 +67,7 @@ func cfgID(v any) (string, bool) {
 
 func postOrder(ctx context.Context, q request) (any, error) {
 	var b setOrder
-	if err := decodeBody(q.Request, &b); err != nil {
+	if err := axumjson.Body(q.Request, &b); err != nil {
 		return nil, err
 	}
 	if b.Projects == nil && b.Bots == nil && b.Primary == nil {

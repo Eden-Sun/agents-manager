@@ -8,9 +8,12 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
+type RemoteRolloutFunc func(ctx context.Context, runID ports.RunID, botID ports.BotID, session ports.SessionID, offset *uint64, capBytes uint64) (*ports.RemoteRollout, bool, error)
+
 type transcriptAccess struct {
-	mode  ports.Mode
-	roots RootDeps
+	mode          ports.Mode
+	roots         RootDeps
+	remoteRollout RemoteRolloutFunc
 }
 
 func NewTranscriptAccess(mode ports.Mode, roots RootDeps) ports.TranscriptAccess {
@@ -36,8 +39,11 @@ func (a transcriptAccess) LocalCodexRolloutPath(ctx context.Context, bot ports.B
 	return path, ok, nil
 }
 
-func (a transcriptAccess) RemoteCodexRolloutRead(context.Context, ports.RunID, ports.BotID, ports.SessionID, *uint64, uint64) (*ports.RemoteRollout, bool, error) {
-	return nil, false, ports.NewPortError(ports.PortUnavailable, "remote codex rollout read is not ported to Go yet (runners/codex_async_question_remote)")
+func (a transcriptAccess) RemoteCodexRolloutRead(ctx context.Context, runID ports.RunID, botID ports.BotID, session ports.SessionID, offset *uint64, capBytes uint64) (*ports.RemoteRollout, bool, error) {
+	if a.mode != ports.ModeLive || a.remoteRollout == nil {
+		return nil, false, ports.NewPortError(ports.PortUnavailable, "remote codex rollout read is not ported to Go yet (runners/codex_async_question_remote)")
+	}
+	return a.remoteRollout(ctx, runID, botID, session, offset, capBytes)
 }
 
 func (a transcriptAccess) ReadSessionTranscript(context.Context, ports.BotID, string, ports.SessionID, *uint64, uint64) (*ports.TranscriptChunk, bool, error) {

@@ -29,17 +29,23 @@ import (
 
 const (
 	httpShutdownWait       = 20 * time.Second
-	backgroundShutdownWait = 30 * time.Second
+	backgroundShutdownWait = 3 * time.Minute
 )
 
 type options struct {
+	configDir string
+	live      bool
 	dataDir   string
 	shadowDB  string
 	shadowRun bool
+	serveAPI  bool
 	mode      ports.Mode
 	port      uint16
 	exe       string
 	state     *appstate.State
+
+	existingInstall bool
+	beforeWire      func(*core)
 }
 
 type loop struct {
@@ -55,8 +61,10 @@ type step struct {
 }
 
 type core struct {
+	closeLive  func()
 	opts       options
 	rt         ports.RuntimeSet
+	outbound   outboundPorts
 	state      *appstate.State
 	conn       *sql.DB
 	store      *db.CoreStore
@@ -69,22 +77,14 @@ type core struct {
 	shadowRoot string
 	shadowDir  *os.Root
 	shadowWork string
+	instance   string
 
-	hosts     hostsWiring
-	lcRun     lifecycleRunWiring
-	lcObs     lifecycleObserveWiring
-	lcPoll    lifecyclePollWiring
-	lcTurn    lifecycleTurnWiring
-	lcSend    lifecycleSendWiring
-	run       runnersWiring
-	sup       supervisorWiring
-	apibot    apibotWiring
-	share     shareWiring
-	preview   previewWiring
-	api       apiWiring
-	schedules schedulesWiring
-	events    eventsWiring
-	livesweep livesweepWiring
+	supDomain
+	projDomain
+	botsDomain
+	lifeDomain
+	hostDomain
+	miscDomain
 
 	loops      []loop
 	recover    []step
@@ -128,91 +128,106 @@ var domains = []domain{
 	{"lifecycle_poll", wireLifecyclePoll},
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
+	{"lifecycle_agyimages", wireLifecycleAgyImages},
+	{"lifecycle_codexhistory", wireCodexHistory},
 	{"runners", wireRunners},
+	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
+	{"host_services", wireHostServices},
+	{"host_updates", wireHostUpdates},
+	{"herdr_maintenance", wireHerdrMaint},
+	{"host_herdr", wireHostHerdr},
+	{"host_identities", wireHostIdentities},
+	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
 	{"preview", wirePreview},
+	{"api_pending", wireAPIPending},
+	{"lifecycle_prompts", wireLifecyclePrompts},
+	{"misc_writes", wireMiscWrites},
+	{"misc_state", wireMiscState},
+	{"build_remote", wireBuildRemote},
+	{"projects", wireProjects},
 	{"api", wireAPI},
-	{"schedules", wireSchedules},
+	{"outbox", wireOutbox},
+	{"api_botstart", wireAPIBotStart},
+	{"projects_api", wireProjectRoutes},
+	{"panes_api", wireAPIPanes},
+	{"botops_api", wireAPIBotOps},
+	{"releasetriage", wireReleaseTriage},
+	{"updates_read", wireUpdatesRead},
+	{"lifecycle_finish", wireLifecycleFinish},
+	{"codex_reset", wireCodexReset},
 	{"events", wireEvents},
+	{"runners_watch", wireRunnersWatch},
+	{"schedules", wireSchedules},
 	{"livesweep", wireLivesweep},
+	{"ai_text", wireAIText},
+	{"relay_sweep", wireRelaySweep},
+	{"lifecycle_relaywatch", wireLifecycleRelayWatch},
 }
 
-var allowedNil = map[string]string{
-	"events.project": "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
-	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
-	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
-}
+var allowedNil = mergeTables(supAllowedNil, projAllowedNil, botsAllowedNil, lifeAllowedNil, hostAllowedNil, miscAllowedNil)
 
-var knownLoops = map[string]string{
-	"late-proof-sweep":        "W1E",
-	"stuck-turn-sweeper":      "W1D",
-	"agy-images-collect":      "W1A",
-	"attach-sweep":            "W1A",
-	"bot-trash-gc":            "W1A",
-	"survey-watcher":          "W1A",
-	"hook-spool-scanner":      "W1C",
-	"keep-warm":               "W1E",
-	"codex-live":              "W1B",
-	"relay-watch":             "W1D",
-	"quota-codex-poller":      "W2",
-	"quota-claude-poller":     "W2",
-	"quota-grok-poller":       "W2",
-	"quota-agy-poller":        "W2",
-	"agy-login-watcher":       "W2",
-	"agy-identity-poller":     "W2",
-	"agy-kickstart":           "W2",
-	"reset-credit-expiry":     "W2",
-	"memstat":                 "W2",
-	"models-refresh":          "W2",
-	"default-session-poller":  "W2",
-	"autostart-pane-gone":     "W2",
-	"remote-purge":            "W2",
-	"background-stuck":        "W2",
-	"pane-scanner":            "W2",
-	"build-scheduler-sweeper": "W2",
-	"build-counts-push":       "W2",
-	"webpush-incident":        "W2",
-	"webpush-main":            "W2",
-	"webpush-new-models":      "W2",
-	"webpush-reset-credits":   "W2",
-	"message-pretranslate":    "W2",
-	"supervisor-health":       "W3",
-	"supervisor-runtime":      "W3",
-	"deploy-wait-ticker":      "W3",
-	"herdr-maintenance":       "W3",
-	"apibot-retention":        "W4",
-	"apibot-sweeper":          "W4",
-	"share-portal-listener":   "W5",
-	"share-budget-ticker":     "W5",
-	"share-outbox-keeper":     "W5",
-	"preview-watcher":         "W5",
-	"tools-detect":            "W6",
-	"tools-alias-poller":      "W6",
-	"host-baseline-poller":    "W6",
-	"herdr-version-poller":    "W6",
-	"remote-perms-poller":     "W6",
-	"host-supervisor":         "W6",
-	"schedules-poller":        "W9",
-	"events-global":           "W8",
-	"hook-inbox-worker":       "W8",
-	"status-repair":           "W8",
-	"title-poller":            "W8",
-	"update-watcher":          "W8",
-	"upstream-update":         "W8",
-	"claude-session-watch":    "W8",
+var knownLoops = mergeTables(supLoops, projLoops, botsLoops, lifeLoops, hostLoops, miscLoops)
+
+func mergeTables(tables ...map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, table := range tables {
+		for key, value := range table {
+			if _, dup := out[key]; dup {
+				panic("接線表重複登記 " + key)
+			}
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func buildCore(opts options) (*core, error) {
-	if opts.mode != ports.ModeReplay {
-		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
+	open := newShadowCore
+	if opts.live && opts.mode == ports.ModeLive && opts.shadowDB == "" && !opts.shadowRun && opts.serveAPI {
+		open = newLiveCore
+	} else if opts.mode != ports.ModeReplay || opts.live {
+		return nil, fmt.Errorf("invalid daemon mode %q; live requires --live", opts.mode)
 	}
+	wireShareBudget(opts.mode, nil)
+	c, err := open(opts)
+	if err != nil {
+		return nil, err
+	}
+	c.rt = newRuntimeSet(c)
+	if opts.beforeWire != nil {
+		opts.beforeWire(c)
+	}
+	if err := c.wireDomains(); err != nil {
+		c.closeResources()
+		return nil, err
+	}
+	if err := c.validate(); err != nil {
+		c.closeResources()
+		return nil, err
+	}
+	if opts.serveAPI {
+		c.publishWS()
+	}
+	return c, nil
+}
+
+func newShadowCore(opts options) (*core, error) {
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
 	root, err := shadowRootOf(opts.shadowDB, opts.dataDir)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkShadowIsolation(root, opts.shadowDB, opts.dataDir); err != nil {
+		return nil, err
+	}
+	if err := checkShadowPort(opts.port, opts.dataDir); err != nil {
 		return nil, err
 	}
 	dir, err := os.OpenRoot(root)
@@ -240,6 +255,16 @@ func buildCore(opts options) (*core, error) {
 	if err != nil {
 		return fail(err)
 	}
+	instance, _, err := instanceSlug(root)
+	if err != nil {
+		return fail(fmt.Errorf("算不出實例名：%w", err))
+	}
+	c := assembleCore(opts, instance, conn, store)
+	c.shadowRoot, c.shadowDir, c.shadowWork = root, dir, work
+	return c, nil
+}
+
+func assembleCore(opts options, instance string, conn *sql.DB, store *db.CoreStore) *core {
 	state := opts.state
 	if state == nil {
 		state = appstate.Daemon()
@@ -253,28 +278,70 @@ func buildCore(opts options) (*core, error) {
 		claudeLive: claudelive.NewBaselines(),
 		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
-		deny:       &denyPort{},
-		shadowRoot: root,
-		shadowDir:  dir,
-		shadowWork: work,
+		deny:       newDenyPort(opts),
+		instance:   instance,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),
 	}
-	if opts.shadowRun {
+	if opts.shadowRun || opts.live {
 		state.Startup.SetReady(false)
 	}
-	c.rt = newRuntimeSet(c)
+	return c
+}
+
+func (c *core) dataRoot() string {
+	if c.opts.live {
+		return c.opts.dataDir
+	}
+	return c.shadowRoot
+}
+
+func (c *core) closeResources() {
+	for i := len(c.onShutdown) - 1; i >= 0; i-- {
+		c.onShutdown[i]()
+	}
+	if c.opts.live {
+		c.closeLive()
+		return
+	}
+
+	c.closeShadowResources()
+}
+
+func (c *core) closeShadowResources() {
+	if c.opts.live || !db.IsShadow(c.conn) {
+		return
+	}
+	if err := c.conn.Close(); err != nil {
+		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
+	}
+	if c.shadowDir == nil {
+		return
+	}
+	if c.shadowRoot != "" && c.shadowDir.Name() == c.shadowRoot && filepath.Base(c.shadowWork) == c.shadowWork && strings.HasPrefix(c.shadowWork, ".agm-core-") {
+		_ = c.shadowDir.RemoveAll(c.shadowWork)
+	}
+	c.shadowDir.Close()
+}
+
+func (c *core) wireDomains() error {
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
-	for _, d := range domains {
-		if err := d.wire(c); err != nil {
-			return fail(fmt.Errorf("wire %s: %w", d.name, err))
+	if c.opts.live {
+		if err := c.openLiveAPI(); err != nil {
+			return err
+		}
+	} else if c.opts.serveAPI {
+		if err := c.openShadowAPI(); err != nil {
+			return fmt.Errorf("影子 /api：%w", err)
 		}
 	}
-	if err := c.validate(); err != nil {
-		return fail(err)
+	for _, d := range domains {
+		if err := d.wire(c); err != nil {
+			return fmt.Errorf("wire %s: %w", d.name, err)
+		}
 	}
-	return c, nil
+	return nil
 }
 
 func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
@@ -374,6 +441,7 @@ func (c *core) validate() error {
 	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	problems = append(problems, c.lcTurn.inputProblems()...)
+	problems = append(problems, pendingProblems(c.maint.in, "maint.in", "pendingHerdrMaintInputs", pendingHerdrMaintInputs)...)
 	if len(problems) == 0 {
 		return nil
 	}
@@ -387,23 +455,7 @@ type wiring struct {
 }
 
 func (c *core) wirings() []wiring {
-	return []wiring{
-		{"hosts", c.hosts},
-		{"lcRun", c.lcRun},
-		{"lcObs", c.lcObs},
-		{"lcPoll", c.lcPoll},
-		{"lcTurn", c.lcTurn},
-		{"lcSend", c.lcSend},
-		{"run", c.run},
-		{"sup", c.sup},
-		{"apibot", c.apibot},
-		{"share", c.share},
-		{"preview", c.preview},
-		{"api", c.api},
-		{"schedules", c.schedules},
-		{"events", c.events},
-		{"livesweep", c.livesweep},
-	}
+	return slices.Concat(c.supDomain.wirings(), c.projDomain.wirings(), c.botsDomain.wirings(), c.lifeDomain.wirings(), c.hostDomain.wirings(), c.miscDomain.wirings())
 }
 
 func (c *core) validatePorts() []string {
@@ -559,8 +611,15 @@ func depsFields(v reflect.Value, path string) []string {
 	return problems
 }
 
+func (c *core) runLabel() string {
+	if c.opts.live {
+		return "live"
+	}
+	return "shadow-run"
+}
+
 func (c *core) start(ctx context.Context) error {
-	if !c.opts.shadowRun {
+	if !c.opts.shadowRun && c.rt.Mode != ports.ModeLive {
 		return nil
 	}
 	c.state.Startup.SetReady(false)
@@ -569,23 +628,23 @@ func (c *core) start(ctx context.Context) error {
 	var failed []string
 	for _, s := range steps {
 		if ctx.Err() != nil {
-			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
+			c.log.Warn(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
 			return ctx.Err()
 		}
 		began := time.Now()
 		if err := s.run(ctx); err != nil {
 			failed = append(failed, s.name)
-			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
+			c.log.Warn(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
 			continue
 		}
-		c.log.Info("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
+		c.log.Info(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if len(failed) > 0 {
-		c.log.Warn("shadow-run 啟動復原有步驟失敗，不啟動背景迴圈、結束程序", "failed", failed)
-		return fmt.Errorf("shadow-run 啟動復原失敗：%s", strings.Join(failed, ", "))
+		c.log.Warn(c.runLabel()+" 啟動復原有步驟失敗，不啟動背景迴圈、結束程序", "failed", failed)
+		return fmt.Errorf("%s 啟動復原失敗：%s", c.runLabel(), strings.Join(failed, ", "))
 	}
 	for _, l := range c.loops {
 		if l.restartable {
@@ -593,16 +652,21 @@ func (c *core) start(ctx context.Context) error {
 		} else {
 			c.state.Background.Go(ctx, l.name, l.run)
 		}
-		c.log.Info("shadow-run 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
+		c.log.Info(c.runLabel()+" 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
 	}
 	c.loopsStarted = true
 	c.state.Startup.SetReady(true)
-	c.log.Info("shadow-run 就緒", "steps", len(steps), "loops", len(c.loops))
+	c.log.Info(c.runLabel()+" 就緒", "steps", len(steps), "loops", len(c.loops))
 	return nil
 }
 
 func (c *core) shutdown(srv *http.Server) []string {
 	c.state.Stop()
+	if c.preview.service != nil {
+		c.state.Background.Go(context.Background(), "preview-operations", func(context.Context) {
+			c.preview.service.Wait()
+		})
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.httpWait)
 		if err := srv.Shutdown(ctx); err != nil {
@@ -621,16 +685,9 @@ func (c *core) shutdown(srv *http.Server) []string {
 			if slices.Contains(left, l.name) {
 				result = "not_joined"
 			}
-			c.log.Info("shadow-run 背景迴圈", "loop", l.name, "result", result)
+			c.log.Info(c.runLabel()+" 背景迴圈", "loop", l.name, "result", result)
 		}
 	}
-	for i := len(c.onShutdown) - 1; i >= 0; i-- {
-		c.onShutdown[i]()
-	}
-	if err := c.conn.Close(); err != nil {
-		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
-	}
-	_ = c.shadowDir.RemoveAll(c.shadowWork)
-	_ = c.shadowDir.Close()
+	c.closeResources()
 	return left
 }

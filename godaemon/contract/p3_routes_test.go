@@ -11,23 +11,48 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/botops"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildremote"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c2"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c4"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c6"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/github"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/herdrmaint"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostchain"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostgh"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostherdr"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostidentity"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostupdate"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/panes"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/peers"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projgit"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/quotaapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/rewind"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/updatesread"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/herdrupdatecheck"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/hook"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/releasetriagecheck"
@@ -84,7 +109,7 @@ func daemonImports(t *testing.T, dir string, wantName string) []string {
 	return slices.Compact(out)
 }
 
-var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write)?\(|routes\.Register\(http\.Method`)
+var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write|Stream)?\(|routes\.Register\(http\.Method\w+, "`)
 
 func registersRoutes(t *testing.T, importPath string) bool {
 	t.Helper()

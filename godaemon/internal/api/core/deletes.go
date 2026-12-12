@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -32,11 +35,8 @@ const (
 	affectedSchedulesSQL = "SELECT id, name FROM schedules WHERE bot_id = ? AND deleted_at IS NULL ORDER BY id"
 )
 
-func httpCaller(rt *Runtime, r *http.Request) string {
-	if rt.Caller == nil {
-		return "-"
-	}
-	return rt.Caller(r)
+func httpCaller(r *http.Request) string {
+	return configcheck.HTTPCaller(r.Context())
 }
 
 func deleteReady(rt *Runtime) error {
@@ -46,16 +46,11 @@ func deleteReady(rt *Runtime) error {
 	return nil
 }
 
-func confirmOf(r *http.Request) *string {
-	q := r.URL.Query()
-	if !q.Has("confirm") {
-		return nil
-	}
-	v := q.Get("confirm")
-	return &v
-}
-
 func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var confirm *string
+	if err := queryParams(r, axumjson.Option("confirm", &confirm)); err != nil {
+		return nil, err
+	}
 	if err := deleteReady(rt); err != nil {
 		return nil, err
 	}
@@ -66,29 +61,31 @@ func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[stri
 			return nil, err
 		}
 	}
-	confirm := confirmOf(r)
 	if err := requireConfirmPrincipal(ctx, rt, p, confirm); err != nil {
 		return nil, err
 	}
 	if err := rt.Guards.GuardBotDelete(ctx, id, confirm); err != nil {
 		return nil, err
 	}
-	return deleteBot(ctx, rt, id, httpCaller(rt, r))
+	return deleteBot(ctx, rt, id, httpCaller(r))
 }
 
 func deleteProjectRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var confirm *string
+	if err := queryParams(r, axumjson.Option("confirm", &confirm)); err != nil {
+		return nil, err
+	}
 	if err := deleteReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	confirm := confirmOf(r)
 	if err := requireConfirmPrincipal(ctx, rt, principalOf(ctx), confirm); err != nil {
 		return nil, err
 	}
 	if err := rt.Guards.GuardProjectDelete(ctx, id, confirm); err != nil {
 		return nil, err
 	}
-	return deleteProject(ctx, rt, id, httpCaller(rt, r))
+	return deleteProject(ctx, rt, id, httpCaller(r))
 }
 
 func refuseLastManager(ctx context.Context, s *db.CoreStore, id string) error {
@@ -110,6 +107,8 @@ func requireConfirmPrincipal(ctx context.Context, rt *Runtime, p auth.Principal,
 	switch p.Kind {
 	case auth.Unauthenticated, auth.User, auth.Service:
 		return nil
+	case auth.Child:
+		return denied
 	case auth.Bot:
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {
@@ -242,28 +241,17 @@ const (
 	pointDetachDone               racepoint.Point = "detach_done"
 )
 
-func detach(ctx context.Context, key string, work func(context.Context) (map[string]any, error)) (map[string]any, error) {
-	type result struct {
-		out map[string]any
-		err error
-	}
-	done := make(chan result, 1)
-	bg := context.WithoutCancel(ctx)
-	go func() {
-		out, err := work(bg)
-		done <- result{out, err}
-		racepoint.Hit(bg, pointDetachDone, key)
-	}()
-	select {
-	case res := <-done:
-		return res.out, res.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+func writeChildDelete(ctx context.Context, store *db.CoreStore, stmt, botID string) error {
+	return store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, stmt, db.Now(), botID); err != nil {
+			return err
+		}
+		return intents.CancelPromoteForDeleteOn(ctx, q, botID)
+	})
 }
 
 func softDeleteChild(ctx context.Context, rt *Runtime, botID string) error {
-	if err := execSQL(ctx, rt.Store, softDeleteChildSQL, db.Now(), botID); err != nil {
+	if err := writeChildDelete(ctx, rt.Store, softDeleteChildSQL, botID); err != nil {
 		return err
 	}
 	rt.Cleanup.ScheduleRetentionAfterDelete()
@@ -357,7 +345,7 @@ func deleteBot(ctx context.Context, rt *Runtime, id, requestedBy string) (map[st
 	}
 	slog.Warn("bot delete requested", "bot", bot.Name, "bot_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishBotDelete(bg, rt, *bot, host, children, snapshot, requestedBy, locks)
 	})
@@ -365,14 +353,14 @@ func deleteBot(ctx context.Context, rt *Runtime, id, requestedBy string) (map[st
 
 func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, children []db.Bot, snapshot []any, requestedBy string, locks ports.BotLockSet) (map[string]any, error) {
 	id := bot.ID
-	intent, err := rt.Intents.Begin(ctx, "delete_bot", id, host, map[string]any{"bots": snapshot, "requested_by": requestedBy})
+	intent, err := rt.Intents.Begin(ctx, "delete_bot", id, host, map[string]any{"bots": snapshot, "requested_by": intentRequester(requestedBy)})
 	if err != nil {
 		return nil, err
 	}
 	racepoint.Hit(ctx, pointDeleteAfterIntent, id)
 	var decided error
 	if bot.ManagedBy == "child" {
-		if err := execSQL(ctx, rt.Store, deleteChildBotSQL, db.Now(), id); err != nil {
+		if err := writeChildDelete(ctx, rt.Store, deleteChildBotSQL, id); err != nil {
 			decided = up(err)
 		}
 	} else {

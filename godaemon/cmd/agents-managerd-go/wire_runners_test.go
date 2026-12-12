@@ -205,7 +205,7 @@ func watchedShadowCore(t *testing.T, edit func(*options)) (*core, *outsideWatch)
 		edit(&opts)
 	}
 	w := watchOutside(t, opts)
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,13 +256,13 @@ func w2Loops(c *core) []string {
 	return out
 }
 
-func TestRunnersWiringWithoutItsPeersRegistersNoW2LoopAndTouchesNothingOutside(t *testing.T) {
+func TestRunnersWiringRegistersEveryW2LoopAndTouchesNothingOutside(t *testing.T) {
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); len(got) != 0 {
-		t.Fatalf("W2 loops %v are registered but their dependencies are not wired yet", got)
+	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "message-pretranslate"}) {
+		t.Fatalf("W2 loops = %v", got)
 	}
-	if c.run.quotaStore != nil {
-		t.Fatal("the quota store must wait for its W6 identities and fences")
+	if c.run.quotaStore == nil {
+		t.Fatal("the quota store must be built in the shadow assembly")
 	}
 	w.check(t, c)
 }
@@ -270,7 +270,7 @@ func TestRunnersWiringWithoutItsPeersRegistersNoW2LoopAndTouchesNothingOutside(t
 func TestRunnersCreditExpiryLoopTicksIntoTheShadowCopyAndJoinsOnShutdown(t *testing.T) {
 	withRunnersPeers(t, runnersPeers{quotaIDs: stubQuotaIDs{}, quotaHosts: stubQuotaHosts{}})
 	c, w := watchedShadowCore(t, func(o *options) { o.shadowRun = true })
-	if got := w2Loops(c); !slices.Equal(got, []string{creditExpiryLoopName}) {
+	if got := w2Loops(c); !slices.Equal(got, []string{"quota-codex-poller", "quota-claude-poller", "quota-grok-poller", "quota-agy-poller", "agy-login-watcher", "agy-identity-poller", "agy-kickstart", "reset-credit-expiry", "webpush-incident", "webpush-main", "webpush-new-models", "webpush-reset-credits", "memstat", "db-pool", "db-optimize", "build-scheduler-sweeper", "build-counts-push", "default-session-poller", "remote-purge", "pane-scanner", "autostart-pane-gone", "background-stuck", "quota-muse-poller", "message-pretranslate"}) {
 		t.Fatalf("W2 loops = %v", got)
 	}
 	expires := time.Now().UTC().Add(2 * time.Hour).Format(time.RFC3339)
@@ -330,9 +330,8 @@ func TestRunnersLateBoundQuotaAndLimitClearerAreUnavailableUntilWired(t *testing
 			t.Fatalf("%s: want PortUnavailable, got %v", what, err)
 		}
 	}
-	if c.rt.QuotaAccess != nil {
-		t.Fatal("QuotaAccess is still pending (#2500 no_five_hour); this test covers the unwired path")
-	}
+	c.rt.QuotaAccess = nil
+	c.run.quotaStore = nil
 	snap, err := c.run.quota.Snapshot(ctx, "codex")
 	if snap != nil {
 		t.Fatalf("an unwired quota must not look like a reading: %+v", snap)

@@ -65,7 +65,7 @@ func TestSkipCodesAndLabelsMatchTheRustCoreVerbatim(t *testing.T) {
 	if !strings.Contains(src, `Skip::BackgroundJobs(_) => "background_jobs"`) || !strings.Contains(src, `format!("背景執行中（{n}）")`) {
 		t.Error("background_jobs code/label drifted")
 	}
-	if !strings.Contains(src, `matches!(c.kind.as_str(), "claude" | "codex") && c.has_update`) {
+	if !strings.Contains(src, `matches!(c.kind.as_str(), "claude" | "codex"`) || !strings.Contains(src, `) && c.has_update`) {
 		t.Error("is_candidate drifted")
 	}
 }

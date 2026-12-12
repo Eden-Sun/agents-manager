@@ -261,7 +261,7 @@ func TestAProjectsEditKeepsUnknownKeysAndUndoRestoresTheEditedText(t *testing.T)
 	}
 	want := strings.Replace(projectsText, "listen = '127.0.0.1:9'\n", "listen = '127.0.0.1:10'\nherdr_session = \"agents-manager\"\n", 1)
 	want = strings.Replace(want, "future = 1\n", "future = 1\nmode = \"parent_child\"\nhost = \"local\"\n", 1)
-	want = strings.Replace(want, "model = 'opus'\n", "model = 'opus'\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n", 1)
+	want = strings.Replace(want, "model = 'opus'\n", "model = 'opus'\nmanager_use = true\nargs = []\nautostart = false\ninject_hooks = true\nauto_approve = true\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n", 1)
 	if got := string(mustRead(t, path)); got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}

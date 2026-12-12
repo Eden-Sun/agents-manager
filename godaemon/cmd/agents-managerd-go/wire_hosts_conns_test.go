@@ -87,6 +87,8 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 		}
 	}
 	c.state.Startup.SetReady(true)
+	p.Reconcile, p.BeforeDetect = nil, nil
+	p.BeforeTighten, p.RefreshShims, p.AfterTighten = nil, nil, nil
 	o := &hostOrder{}
 	p.RearmRelay = func(context.Context, string) { o.add("rearm") }
 	p.Autostart = func(_ context.Context, host string, reconciled bool) {
@@ -109,6 +111,7 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 	p.BeforeDetect = func(context.Context, string) { o.add("before-detect") }
 	p.BeforeTighten = func(context.Context, string) { o.add("before-tighten") }
 	p.AfterTighten = func(context.Context, string) { o.add("after-tighten") }
+	p.RefreshShims = func(context.Context, string) {}
 	c.state.Startup.SetReady(false)
 	done := make(chan struct{})
 	go func() {
@@ -125,7 +128,7 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 	if want := []string{"reconcile", "rearm", "before-detect", "before-tighten", "after-tighten", "autostart gpu reconciled"}; !slices.Equal(o.got, want) {
 		t.Fatalf("got %v, want %v", o.got, want)
 	}
-	if got := p.missing(); !slices.Equal(got, []string{"peers.Identities", "peers.Events"}) {
+	if got := p.missing(); len(got) != 0 {
 		t.Fatalf("missing %v", got)
 	}
 }

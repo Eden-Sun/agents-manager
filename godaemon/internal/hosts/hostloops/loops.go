@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -224,6 +225,7 @@ func (s *Set) RefreshVersions(ctx context.Context) {
 	for _, name := range s.d.Hosts.Names() {
 		wg.Add(1)
 		go func() {
+			defer gosafe.Recover("hostloops.Set.RefreshVersions")
 			defer wg.Done()
 			pctx, cancel := context.WithTimeout(ctx, budget)
 			defer cancel()

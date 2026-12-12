@@ -3,14 +3,18 @@ package hook
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
 
@@ -78,6 +82,74 @@ func enrichAgyPayload(payload map[string]any, event string) {
 	}
 }
 
+type runEnv struct {
+	runID *string
+	vars  map[string]string
+	err   error
+}
+
+func loadRunEnv(path string) runEnv {
+	if strings.TrimSpace(path) == "" {
+		return runEnv{}
+	}
+	re := runEnv{vars: map[string]string{}}
+	if base := filepath.Base(path); base != "/" && base != "." {
+		re.runID = &base
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		re.err = err
+		return re
+	}
+	if !utf8.Valid(data) {
+		re.err = errors.New("stream did not contain valid UTF-8")
+		return re
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if k, v, ok := strings.Cut(line, "="); ok {
+			re.vars[k] = v
+		}
+	}
+	return re
+}
+
+func (e runEnv) lookup(key string) (string, bool) {
+	if v, ok := e.vars[key]; ok {
+		return v, true
+	}
+	return os.LookupEnv(key)
+}
+
+func (e runEnv) runIDValue() *string {
+	if e.runID != nil {
+		return e.runID
+	}
+	if v, ok := os.LookupEnv("AM_RUN_ID"); ok {
+		return &v
+	}
+	return nil
+}
+
+func (e runEnv) port() int {
+	if v, ok := e.lookup("AM_PORT"); ok {
+		if p, err := strconv.ParseUint(v, 10, 16); err == nil {
+			return int(p)
+		}
+	}
+	return defaultPort
+}
+
+func enrichMusePayload(payload map[string]any, re runEnv) {
+	var home *string
+	if h, err := os.UserHomeDir(); err == nil {
+		home = &h
+	}
+	xdg, _ := re.lookup("XDG_DATA_HOME")
+	dir, _ := muse.DataDir(xdg, home)
+	muse.Enrich(payload, dir)
+}
+
 func hookBody(bot, provider string, payload map[string]any, receivedAt string, truncated bool, runID *string) map[string]any {
 	body := map[string]any{
 		"bot_id":      bot,
@@ -112,6 +184,7 @@ func readStdinCapped(stdin io.Reader, budget time.Duration) (string, bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("hook.readStdinCapped")
 		buf, _ := io.ReadAll(io.LimitReader(stdin, maxPayload+1))
 		truncated := len(buf) > maxPayload
 		if truncated {

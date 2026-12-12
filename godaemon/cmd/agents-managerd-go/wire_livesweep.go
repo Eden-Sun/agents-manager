@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/bgjobsobs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -14,9 +15,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/livesweep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 type livesweepWiring struct {
+	jobs     *bgjobsobs.Deps
 	observer *livesweep.Observer
 }
 
@@ -130,6 +133,109 @@ func (d liveAgy) Read(ctx context.Context, runID, paneID, source string, lines u
 	return d.io.readForRun(ctx, runID, paneID, ports.PaneReadSource(source), lines)
 }
 
+func (c *core) residentServices(ctx context.Context, run db.Run, pane string) uint32 {
+	return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
+}
+
+func (c *core) bindLivesweep() {
+	in := &c.events.in
+	if in.ObserveRunScreen == nil {
+		in.ObserveRunScreen = c.observeRunScreen
+	}
+	if in.RetainRunState == nil {
+		in.RetainRunState = c.retainRunState
+	}
+}
+
+func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen string) {
+	c.livesweep.observer.Observe(ctx, run, kind, screen)
+	if run.PaneID == nil {
+		return
+	}
+	switch kind {
+	case "claude":
+		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
+	case "codex":
+		c.syncCodexRuntime(ctx, run, *run.PaneID, screen)
+		c.refreshCodexCache(ctx, run, *run.PaneID)
+	}
+}
+
+type sweepStyled struct {
+	c   *core
+	run db.Run
+}
+
+func (s sweepStyled) ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error) {
+	text, err := rtSlots{s.c}.ReadStyledRunPane(ctx, s.run.BotID, s.run.HerdrSession, pane, ports.PaneReadSource(source), lines)
+	if err != nil {
+		return "", err
+	}
+	if text == nil {
+		return "", errors.New("run 的 pane 讀不到畫面")
+	}
+	return *text, nil
+}
+
+func (c *core) syncCodexRuntime(ctx context.Context, run db.Run, pane, screen string) {
+	rt, io := c.run.probes.live, liveIO{c}
+	if !rt.HintMovesRuntime(ctx, run.ID, screen) {
+		return
+	}
+	unlock, err := io.LockBot(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if id, ok := (groklive.Store{DB: c.store}).ActiveRunID(ctx, run.BotID); !ok || id != run.ID {
+		return
+	}
+	if text, ok := io.readForRun(ctx, run.ID, pane, ports.PaneReadVisible, 60); ok {
+		rt.CorrectRuntimeFromScreen(ctx, run.ID, text)
+	}
+}
+
+func (c *core) refreshCodexCache(ctx context.Context, run db.Run, pane string) {
+	host, err := c.botHost(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	if host != "local" {
+		if c.rt.Mode != ports.ModeLive {
+			return
+		}
+		c.lcTurn.ledger.PromptCache().SpawnRemoteOnce(ctx, c.rt.BgTasks, run.ID, func(ctx context.Context) { c.refreshCodexCacheNow(ctx, run, pane) })
+		return
+	}
+	c.refreshCodexCacheNow(ctx, run, pane)
+}
+
+func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string) {
+	session := run.NativeSessionID
+	if session == nil || strings.TrimSpace(*session) == "" {
+		got, ok := codexLive{c}.LiveSession(ctx, run, pane)
+		if !ok {
+			return
+		}
+		session = &got
+	}
+	promptcache.Refresher{
+		Store: c.lcTurn.ledger.PromptCache(), BotHost: c.botHost, Rollouts: c.rt.Transcripts, Files: c.rt.LocalFS,
+		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink,
+	}.RefreshCodex(ctx, run.ID, run.BotID, session)
+}
+
+func (c *core) retainRunState(ctx context.Context, active []string) {
+	c.livesweep.observer.Retain(ctx, active)
+	c.api.suggest.store.RetainRuns(active)
+	c.lcObs.compacting.RetainRuns(active)
+	c.lcTurn.ledger.RetainRuns(active)
+	c.lcSend.send.RetainRuns(active)
+	c.lcPoll.agyBusy.RetainRuns(active)
+	c.prompts.retainRuns(active)
+	c.api.recheck.warnings.Retain(active)
+}
+
 func wireLivesweep(c *core) error {
 	if c.store == nil {
 		return errors.New("livesweep needs the core store")
@@ -140,15 +246,9 @@ func wireLivesweep(c *core) error {
 		Grok:    liveGrok{groklive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		Agy:     liveAgy{agylive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		Bases:   c.claudeLive,
-		AgyLive: &agylive.Live{Compactions: statusline.NewCompactions(), Banners: agylive.NewBanners()},
-		Jobs: &bgjobsobs.Deps{
-			Counts: c.bgCounts,
-			Services: func(ctx context.Context, run db.Run, pane string) uint32 {
-				return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
-			},
-			Reconcile:     func(_ string, screen uint32) uint32 { return screen },
-			EmitBotStatus: io.emitStatus,
-		},
+		AgyLive: &agylive.Live{Compactions: c.lcObs.agyCompactions, Banners: agylive.NewBanners()},
+		Jobs:    c.livesweep.jobs,
 	}
+	c.livesweep.observer.Jobs.MuseShells = c.museShells
 	return nil
 }

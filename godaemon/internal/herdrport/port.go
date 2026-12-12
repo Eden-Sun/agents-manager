@@ -129,6 +129,10 @@ func (p *Port) Subscribe(ctx context.Context, fence ports.HostFence, session por
 	return newSubscription(sub), nil
 }
 
+func (p *Port) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
+	return call(p, ctx, fence, session, (*herdr.Client).SessionSnapshot)
+}
+
 func (p *Port) PaneList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrPaneInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrPaneInfo, error) {
 		panes, err := c.PaneList(workspaceID)
@@ -138,7 +142,7 @@ func (p *Port) PaneList(ctx context.Context, fence ports.HostFence, session port
 
 func (p *Port) PaneGet(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) (*ports.HerdrPaneInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (*ports.HerdrPaneInfo, error) {
-		pane, err := c.PaneGet(paneID)
+		pane, err := c.PaneGetContext(ctx, paneID)
 		if err != nil || pane == nil {
 			return nil, err
 		}
@@ -149,7 +153,7 @@ func (p *Port) PaneGet(ctx context.Context, fence ports.HostFence, session ports
 
 func (p *Port) PaneRead(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string, source ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrPaneRead, error) {
-		r, err := c.PaneRead(paneID, source.String(), lines)
+		r, err := c.PaneReadContext(ctx, paneID, source.String(), lines)
 		return paneRead(r), err
 	})
 }
@@ -189,19 +193,19 @@ func (p *Port) PaneProcessInfo(ctx context.Context, fence ports.HostFence, sessi
 
 func (p *Port) PaneShell(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) (ports.HerdrPaneShell, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrPaneShell, error) {
-		s, err := c.PaneShell(paneID)
+		s, err := c.PaneShellContext(ctx, paneID)
 		return ports.HerdrPaneShell{ShellPID: s.ShellPID, ForegroundProcesses: mapSlice(s.ForegroundProcesses, processInfo)}, err
 	})
 }
 
 func (p *Port) PaneWaitForOutput(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string, source ports.PaneReadSource, lines uint32, needle string, timeout time.Duration) (bool, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (bool, error) {
-		return c.PaneWaitForOutput(paneID, source.String(), lines, needle, timeout)
+		return c.PaneWaitForOutputContext(ctx, paneID, source.String(), lines, needle, timeout)
 	})
 }
 
 func (p *Port) PaneSendText(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID, text string) error {
-	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.PaneSendText(paneID, text) })
+	return do(p, ctx, fence, session, func(c *herdr.Client) error { return c.PaneSendTextContext(ctx, paneID, text) })
 }
 
 func (p *Port) PaneSendKeys(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string, keys []string) error {
@@ -256,7 +260,7 @@ func (p *Port) AgentGet(ctx context.Context, fence ports.HostFence, session port
 
 func (p *Port) AgentStart(ctx context.Context, fence ports.HostFence, session ports.SessionID, name, kind, paneID string, args []string, timeoutMS uint64) (ports.HerdrAgentInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrAgentInfo, error) {
-		a, err := c.AgentStart(name, kind, paneID, args, timeoutMS)
+		a, err := c.AgentStartContext(ctx, name, kind, paneID, args, timeoutMS)
 		return agentInfo(a), err
 	})
 }
@@ -279,6 +283,12 @@ func (p *Port) AgentWaitReady(ctx context.Context, fence ports.HostFence, sessio
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrAgentInfo, error) {
 		a, err := c.AgentWaitReady(kind, target, statuses(until), timeoutMS)
 		return agentInfo(a), err
+	})
+}
+
+func (p *Port) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error {
+	return do(p, ctx, fence, session, func(c *herdr.Client) error {
+		return c.AgentPrompt(ctx, target, text, timeout)
 	})
 }
 
@@ -371,7 +381,12 @@ func processInfo(p herdr.ProcessInfo) ports.HerdrProcessInfo {
 }
 
 func paneInfo(p herdr.PaneInfo) ports.HerdrPaneInfo {
-	return ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), ForegroundCwd: p.ForegroundCwd, Agent: p.Agent}
+	out := ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), ForegroundCwd: p.ForegroundCwd, Agent: p.Agent}
+	if p.AgentStatus != nil {
+		status := string(*p.AgentStatus)
+		out.AgentStatus = &status
+	}
+	return out
 }
 
 func paneRead(r herdr.PaneRead) ports.HerdrPaneRead {
@@ -392,6 +407,7 @@ func agentInfo(a herdr.AgentInfo) ports.HerdrAgentInfo {
 		Status:                string(a.AgentStatus),
 		TerminalTitleStripped: a.TerminalTitleStripped,
 		TerminalID:            a.TerminalID,
+		Cwd:                   a.Cwd,
 	}
 	if len(a.AgentSession) > 0 && string(a.AgentSession) != "null" {
 		var s ports.HerdrAgentSession

@@ -1,0 +1,4 @@
+STPhrases.txt.gz, STCharacters.txt.gz, TWPhrases.txt.gz and TWVariants.txt.gz are
+unmodified dictionaries of Open Chinese Convert (OpenCC), https://github.com/BYVoid/OpenCC,
+taken from the ferrous-opencc 0.4.0 crate that the Rust daemon links, and compressed with gzip.
+Licensed under the Apache License, Version 2.0, https://www.apache.org/licenses/LICENSE-2.0.

@@ -573,3 +573,27 @@ func TestTheProxyNeverAddsForwardedHeadersOfItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotProxyNeverForwardsEvenWithAnAuthorizedSession(t *testing.T) {
+	var hits atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	addr := upstream.Listener.Addr().(*net.TCPAddr)
+	tunnels := &fakeTunnel{upstream: uint16(addr.Port)}
+	p, err := NewSnapshotProxy(tunnels, &passAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openTunnel(t, p, "fixture", uint16(addr.Port))
+	cookie := cookieFor(t, p, "fixture")
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Cookie", cookie)
+	resp := send(p, req)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || hits.Load() != 0 {
+		t.Fatalf("snapshot response = %d, fake upstream hits = %d", resp.StatusCode, hits.Load())
+	}
+}

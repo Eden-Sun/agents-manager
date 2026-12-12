@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -304,16 +305,16 @@ func TestTheScannerAndTheRetryStopOnShutdown(t *testing.T) {
 func TestTheStuckCounterOnlyCountsConsecutiveRounds(t *testing.T) {
 	e := setup(t)
 	n := func(v int64) *int64 { return &v }
-	e.noteFoldStuck("mac2", "b1", n(8))
-	e.noteFoldStuck("mac2", "b1", n(16))
+	e.NoteFoldStuck("mac2", "b1", n(8))
+	e.NoteFoldStuck("mac2", "b1", n(16))
 	if s, _ := e.FoldStuck("mac2", "b1"); s != (Stuck{Rounds: 2, Bytes: 16}) {
 		t.Fatal(s)
 	}
-	e.noteFoldStuck("mac2", "b1", nil)
+	e.NoteFoldStuck("mac2", "b1", nil)
 	if _, ok := e.FoldStuck("mac2", "b1"); ok {
 		t.Fatal("cleared")
 	}
-	e.noteFoldStuck("mac2", "b1", n(8))
+	e.NoteFoldStuck("mac2", "b1", n(8))
 	if s, _ := e.FoldStuck("mac2", "b1"); s.Rounds != 1 {
 		t.Fatal(s)
 	}
@@ -593,5 +594,24 @@ func TestALocalSpoolIsReplayedByTheScanAndNotAgain(t *testing.T) {
 	e.ScanOnce(ctx)
 	if e.rows("a") != 1 {
 		t.Fatal("an acknowledged spool must not replay again", e.rows("a"))
+	}
+}
+
+func TestTheFoldStuckSinkSeesEveryRoundAndTheClear(t *testing.T) {
+	e := setup(t)
+	var seen []string
+	e.OnFoldStuck(func(key string, v *ports.SpoolFoldStuck) {
+		if v == nil {
+			seen = append(seen, key+" clear")
+			return
+		}
+		seen = append(seen, fmt.Sprintf("%s %d %d", key, v.Rounds, v.Bytes))
+	})
+	n := func(v int64) *int64 { return &v }
+	e.NoteFoldStuck("mac2", "b1", n(8))
+	e.NoteFoldStuck("mac2", "b1", n(16))
+	e.NoteFoldStuck("mac2", "b1", nil)
+	if want := []string{"mac2/b1 1 8", "mac2/b1 2 16", "mac2/b1 clear"}; !slices.Equal(seen, want) {
+		t.Fatalf("sink saw %v, want %v", seen, want)
 	}
 }

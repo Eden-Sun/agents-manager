@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -91,7 +92,7 @@ func newCoreEnv(t *testing.T) *coreEnv {
 	e.del = &fakeDelete{e: e, purgeOK: true}
 	e.create = &fakeCreation{identities: map[string]string{"cc1": "claude"}}
 	e.patch = &fakePatching{fleet: map[string]bool{}}
-	e.rt = &Runtime{Store: s, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
+	e.rt = &Runtime{Store: s, Tasks: &portstest.FakeBgTasks{}, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
 		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} },
 		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del, Creation: e.create, Patching: e.patch}
 	return e
@@ -227,6 +228,12 @@ func (f *fakeConfig) BotEntryJSON(context.Context, string, string) *string {
 	s := `{"name":"entry"}`
 	return &s
 }
+
+func (f *fakeConfig) AddBotEntry(context.Context, string, config.BotCfg) error { return f.err }
+
+func (f *fakeConfig) RemoveBotEntry(context.Context, string, string) error { return f.err }
+
+func (f *fakeConfig) SetBotForkFrom(context.Context, string, string, *string) error { return f.err }
 
 func (f *fakeConfig) CreateBot(_ context.Context, pid string, b NewBotCfg) (CreatedBot, error) {
 	f.mu.Lock()

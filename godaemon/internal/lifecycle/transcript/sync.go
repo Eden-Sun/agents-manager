@@ -162,10 +162,10 @@ func (e Env) sessionInputs(ctx context.Context, bot BotRow, run RunRow) (map[str
 	return taken, cwd, err
 }
 
-func (e Env) syncAgy(ctx context.Context, bot BotRow, run RunRow, site Site) (Synced, error) {
+func (e Env) LoadAgy(ctx context.Context, bot BotRow, run RunRow, site Site) (sid, text string, ok bool, err error) {
 	home, ok, err := e.H.AgyHome(ctx, bot, run)
 	if err != nil || !ok {
-		return Synced{Unavailable: true}, err
+		return "", "", false, err
 	}
 	var known *string
 	if run.NativeSessionID != nil && AgyValidSessionID(*run.NativeSessionID) {
@@ -179,7 +179,7 @@ func (e Env) syncAgy(ctx context.Context, bot BotRow, run RunRow, site Site) (Sy
 	}
 	taken, _, err := e.sessionInputs(ctx, bot, run)
 	if err != nil {
-		return Synced{}, err
+		return "", "", false, err
 	}
 	recorded := ""
 	if site.IsLocal() && run.TranscriptPath != nil && localRegularFile(ctx, site, *run.TranscriptPath) {
@@ -194,24 +194,31 @@ func (e Env) syncAgy(ctx context.Context, bot BotRow, run RunRow, site Site) (Sy
 		t, ok := mtimes[id]
 		return t, ok
 	}
-	sid, ok := AgyPickConversation(open, known, taken, mtime)
+	sid, ok = AgyPickConversation(open, known, taken, mtime)
 	if !ok && known != nil {
 		if _, seen := mtimes[*known]; seen {
 			sid, ok = *known, true
 		}
 	}
 	if !ok {
-		return Synced{Unavailable: true}, nil
+		return "", "", false, nil
 	}
 	path := AgyPathOf(home, recorded, sid, site.IsLocal())
 	if known == nil || *known != sid || derefOptional(run.TranscriptPath) != path {
 		if err := e.bindTranscript(ctx, run.ID, sid, path); err != nil {
-			return Synced{}, err
+			return "", "", false, err
 		}
 	}
-	text, ok := site.Tail(ctx, path, MaxReadBytes)
-	if !ok {
-		return Synced{Unavailable: true}, nil
+	if text, ok = site.Tail(ctx, path, MaxReadBytes); !ok {
+		return "", "", false, nil
+	}
+	return sid, text, true, nil
+}
+
+func (e Env) syncAgy(ctx context.Context, bot BotRow, run RunRow, site Site) (Synced, error) {
+	sid, text, ok, err := e.LoadAgy(ctx, bot, run, site)
+	if err != nil || !ok {
+		return Synced{Unavailable: true}, err
 	}
 	if err := e.H.ConsumeResume(ctx, bot, run, sid); err != nil {
 		return Synced{}, err

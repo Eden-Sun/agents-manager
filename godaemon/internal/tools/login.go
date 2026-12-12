@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 var ClaudeLoginArgs = []string{"auth", "status", "--json"}
@@ -18,12 +19,14 @@ func LoginStatusArgs(kind string) []string {
 		return []string{"login", "status"}
 	case grokKind, agyKind:
 		return []string{"models"}
+	case museKind:
+		return muse.LoginStatusArgs[:]
 	}
 	return nil
 }
 
 func LoginProbeStderr(kind string) string {
-	if kind == agyKind {
+	if kind == agyKind || kind == museKind {
 		return "2>&1"
 	}
 	return "2>/dev/null"
@@ -50,6 +53,8 @@ func IdentityLoginCommand(kind string, env map[string]string) (string, bool) {
 		login = "grok login"
 	case agyKind:
 		login = "agy"
+	case museKind:
+		login = muse.LoginCommand
 	default:
 		return "", false
 	}
@@ -67,6 +72,8 @@ func IdentityLogoutCommand(kind string, env map[string]string) (string, bool) {
 		logout = "grok logout"
 	case agyKind:
 		logout = `sh -c 'rm -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"'`
+	case museKind:
+		logout = muse.LogoutCommand
 	default:
 		return "", false
 	}
@@ -139,6 +146,10 @@ func ReadLoginAnswer(kind, body string) (*bool, *string, *string) {
 			if strings.Contains(l, "\t") {
 				return boolPtr(true), nil, nil
 			}
+		}
+	case museKind:
+		if in, known := muse.ReadLoginAnswer(text); known {
+			return &in, nil, nil
 		}
 	}
 	return nil, nil, nil
@@ -240,7 +251,7 @@ func IdentityProbeSh(items []IdentityProbe) string {
 			}
 		}
 		b.WriteString(" __AM_IDENT_BODY=$( ")
-		b.WriteString(" " + hosts.SHQuote(it.Bin))
+		b.WriteString(" " + muse.VersionEnvPrefix + " " + hosts.SHQuote(it.Bin))
 		for _, a := range args {
 			b.WriteString(" " + hosts.SHQuote(a))
 		}

@@ -79,6 +79,10 @@ type TurnSupport interface {
 	CodexInterruptedAfter(ctx context.Context, bot db.Bot, run db.Run, sent []string) bool
 }
 
+type PaneUnwatcher interface {
+	Unwatch(messages.PaneKey)
+}
+
 type Deps struct {
 	Store       *db.CoreStore
 	Locks       ports.BotLock
@@ -90,11 +94,12 @@ type Deps struct {
 	Transcripts ports.TranscriptAccess
 	Events      Events
 	Status      messages.BotStatus
-	Watches     *messages.PaneWatches
+	Watches     PaneUnwatcher
 	Queue       Queue
 	Runtime     Runtime
 	Turns       TurnSupport
 	API         APIBots
+	Race        func(point, id string)
 }
 
 type Service struct {
@@ -115,13 +120,16 @@ func New(d Deps) (*Service, error) {
 		d.Transcripts == nil || d.Events == nil || d.Status == nil || d.Watches == nil || d.Queue == nil || d.Runtime == nil || d.Turns == nil || d.API == nil {
 		return nil, errors.New("stop.New：Deps 每個欄位都必填")
 	}
+	if d.Race == nil {
+		d.Race = func(string, string) {}
+	}
 	s := &Service{
 		d:       d,
 		ledger:  make(map[ports.BotID][]pending),
 		holds:   make(map[ports.BotID]time.Time),
 		echoes:  make(map[ports.BotID]InterruptedTurn),
 		prompts: make(map[ports.BotID]promptOfTurn),
-		race:    func(string, string) {},
+		race:    d.Race,
 	}
 	settler, err := runstate.NewSettler(runstate.SettleDeps{
 		Store: d.Store, Locks: d.Locks, Clock: d.Clock, Tasks: d.Tasks,

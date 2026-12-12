@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c2"
@@ -18,13 +19,17 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c6"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 )
 

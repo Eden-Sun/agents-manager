@@ -1,0 +1,4 @@
+method	path	ticket	note
+GET	/	go-webui	Go 直接送嵌入的前端，不轉發
+POST	/internal/emit	go-404	Go 入口一律 404、不轉發
+GET	/ws	unassigned	已由 cmd/agents-managerd-go/wire_events.go 的 deps.RouteStream 登記，契約測試不載入 main 套件所以看不到

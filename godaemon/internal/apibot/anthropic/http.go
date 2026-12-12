@@ -51,6 +51,7 @@ type wire struct {
 	beta        string
 	body        []byte
 	lenient     bool
+	failedUsage *any
 }
 
 func fail(code core.ErrorCode) *core.APIError { return &core.APIError{Code: code} }
@@ -137,6 +138,12 @@ func (c Client) exchange(ctx context.Context, u *url.URL, w wire, progress Progr
 		return none, fail(core.CodeTransportUnknown)
 	}
 	defer res.Body.Close()
+	var failedBody []byte
+	if w.failedUsage != nil && (res.StatusCode < 200 || res.StatusCode >= 300) {
+		failedBody, _ = io.ReadAll(io.LimitReader(res.Body, errorBodyCap))
+		*w.failedUsage = usageOf(failedBody)
+		res.Body = io.NopCloser(bytes.NewReader(failedBody))
+	}
 	if res.StatusCode == http.StatusTooManyRequests {
 		out := fail(core.CodeRateLimited)
 		if secs, err := strconv.ParseUint(strings.TrimPrefix(res.Header.Get("retry-after"), "+"), 10, 64); err == nil {
@@ -250,6 +257,19 @@ func httpError(res *http.Response, key string) *core.APIError {
 	}
 	slog.Warn("api bot http error response", "error", fmt.Sprint(out))
 	return out
+}
+
+func usageOf(data []byte) any {
+	var parsed any
+	if serdejson.Unmarshal(data, &parsed) != nil {
+		return nil
+	}
+	top, _ := objectOf(parsed)
+	usage, ok := objectOf(top["usage"])
+	if !ok {
+		return nil
+	}
+	return usage
 }
 
 func visibleASCII(s string) bool {

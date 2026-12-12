@@ -1,0 +1,3 @@
+rust_file	rust_test	status	go_test	note
+runners/db_pool.rs	acquisition_probe_detects_exhaustion_and_recovery	done	dbpool.TestAcquisitionProbeDetectsExhaustionAndRecovery	另驗警告欄位
+runners/db_pool.rs	pool_health_is_tracked_and_stops_at_shutdown	done	dbpool.TestPoolHealthIsTrackedAndStopsAtShutdown	appstate.Background 取代 TaskTracker

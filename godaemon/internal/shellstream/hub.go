@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 )
 
@@ -126,6 +127,7 @@ func (h *Hub) attach(k Key) joined {
 	j := h.join(k)
 	if j.spawn {
 		go func() {
+			defer gosafe.Recover("shellstream.Hub.attach")
 			defer close(j.entry.done)
 			h.run(j.entry)
 		}()

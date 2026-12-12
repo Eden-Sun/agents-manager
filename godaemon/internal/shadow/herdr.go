@@ -230,6 +230,25 @@ func (h *ReplayHerdr) Ping(ctx context.Context, _ ports.HostFence) (ports.HerdrP
 	return out, nil
 }
 
+func (h *ReplayHerdr) SessionSnapshot(ctx context.Context, _ ports.HostFence, _ ports.SessionID) (json.RawMessage, error) {
+	entry, err := h.popRead(ctx, "session.snapshot")
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(entry.Result, &object); err != nil || len(object) == 0 {
+		return nil, ports.NewPortError(ports.PortUnavailable, "recorded session.snapshot has no snapshot")
+	}
+	inner, wrapped := object["snapshot"]
+	if !wrapped {
+		return entry.Result, nil
+	}
+	if err := json.Unmarshal(inner, &object); err != nil || string(inner) == "null" {
+		return nil, ports.NewPortError(ports.PortUnavailable, "recorded session.snapshot has no snapshot")
+	}
+	return inner, nil
+}
+
 func (h *ReplayHerdr) PaneList(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrPaneInfo, error) {
 	entry, err := h.popRead(ctx, "pane.list")
 	if err != nil {
@@ -530,6 +549,10 @@ func (h *ReplayHerdr) EnsureProbeSession(ctx context.Context, fence ports.HostFe
 		return "", err
 	}
 	return ports.ProbeSession, nil
+}
+
+func (h *ReplayHerdr) ProbeSocket(_ context.Context, fence ports.HostFence, session ports.SessionID) (string, error) {
+	return "", ports.NewPortError(ports.PortUnavailable, "replay has no herdr socket for session `"+session+"` on host `"+fence.HostID+"`")
 }
 
 func (h *ReplayHerdr) TabList(ctx context.Context, _ ports.HostFence, _ ports.SessionID, _ string) ([]ports.HerdrTabInfo, error) {

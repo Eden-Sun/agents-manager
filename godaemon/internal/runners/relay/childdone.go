@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -66,6 +67,7 @@ func (d *Deps) OnCompletedTurn(ctx context.Context, turnID string) {
 		return
 	}
 	go func() {
+		defer gosafe.Recover("relay.Deps.OnCompletedTurn")
 		defer done()
 		if err := d.NotifyTurn(ctx, turnID); err != nil {
 			slog.Warn("child done initial reconciliation failed", "turn", turnID, "error", err)
@@ -118,6 +120,7 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
+			defer gosafe.Recover("relay.Deps.ChildDoneSweep")
 			defer wg.Done()
 			defer func() { <-sem }()
 			n := 0
@@ -683,8 +686,8 @@ func (d *Deps) sendChildNotice(ctx context.Context, c *cdChildRow, st cdStateRow
 	}
 	child := c.ID
 	_, perr := d.Turns.PromptRelayedQueueable(ctx, ports.BotID(c.Parent), message, crid, &child, ports.QueueClassDaemonNotice)
-	if perr == nil {
-		return nil
+	if perr == nil || errors.Is(perr, ErrNotWired) {
+		return perr
 	}
 	var lc *ports.LcError
 	if !(errors.As(perr, &lc) && lc.Kind == ports.LcConflict && lcaux.UnsentComposerConflict(lc.Body)) {

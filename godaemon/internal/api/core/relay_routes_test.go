@@ -302,9 +302,10 @@ func between(s, from, to string) string {
 	return v
 }
 
-func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
+func TestRelayFormDecodingMatchesAxumAndFallsBackWithoutChildAuth(t *testing.T) {
 	g := newRelayRig(t, ports.ModeReplay)
 	h := tok("tok-b1")
+	ctBody := "Form requests must have `Content-Type: application/x-www-form-urlencoded`"
 	for _, c := range []struct{ path, ctype, body string }{
 		{"/relay/pane", "application/json", `{"bot_id":"b1","pane_id":"p"}`},
 		{"/relay/pane", "", "bot_id=b1&pane_id=p"},
@@ -315,60 +316,86 @@ func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
 		{"/relay/pane", formType + "; x=\xc3\xa9", "bot_id=b1&pane_id=p"},
 		{"/relay/pane", formType + "; x=\x01", "bot_id=b1&pane_id=p"},
 		{"/relay/pane", "text/plain, " + formType, "bot_id=b1&pane_id=p"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=p&x=%ff"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=p&%ff=1"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=p&\xff=1"},
-		{"/relay/pane", formType, "bot_id=b1"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=p&pane_id=q"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=%zz"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=p;x"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=%ff"},
-		{"/relay/announce", formType, "bot_id=b1&to_agent=bot:b2"},
-		{"/relay/spawn/finish", formType, "bot_id=b1&pane_id=p"},
-		{"/relay/spawn/abort", formType, "bot_id=b1"},
-		{"/relay/spawn/claim", formType, "bot_id=b1"},
-		{"/relay/spawn/begin", formType, "purpose=pane"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=" + strings.Repeat("a", maxBody)},
 	} {
 		before := g.up.hits
 		w := formPost(c.path, c.ctype, c.body, h)
-		if w.Code != http.StatusTeapot || g.up.hits != before+1 {
-			t.Errorf("%s %q %.40q: got %d, want it forwarded", c.path, c.ctype, c.body, w.Code)
+		if w.Code != http.StatusUnsupportedMediaType || w.Body.String() != ctBody || g.up.hits != before {
+			t.Errorf("%s %q %.40q: got %d %s hits %d, want 415 %s", c.path, c.ctype, c.body, w.Code, w.Body, g.up.hits, ctBody)
 		}
+	}
+	serde422 := func(msg string) string {
+		return "Failed to deserialize form body: " + msg
+	}
+	for _, c := range []struct{ path, body, want string }{
+		{"/relay/pane", "bot_id=b1", serde422("missing field `pane_id`")},
+		{"/relay/pane", "bot_id=b1&pane_id=p&pane_id=q", serde422("duplicate field `pane_id`")},
+		{"/relay/announce", "bot_id=b1&to_agent=bot:b2", serde422("missing field `text`")},
+		{"/relay/spawn/finish", "bot_id=b1&pane_id=p", serde422("missing field `permit_id`")},
+		{"/relay/spawn/abort", "bot_id=b1", serde422("missing field `permit_id`")},
+		{"/relay/spawn/claim", "bot_id=b1", serde422("missing field `pane_id`")},
+		{"/relay/spawn/begin", "purpose=pane", serde422("missing field `bot_id`")},
+	} {
+		before := g.up.hits
+		w := formPost(c.path, formType, c.body, h)
+		if w.Code != http.StatusUnprocessableEntity || w.Body.String() != c.want || g.up.hits != before {
+			t.Errorf("%s %.40q: got %d %s hits %d, want 422 %s", c.path, c.body, w.Code, w.Body, g.up.hits, c.want)
+		}
+	}
+	for _, c := range []struct{ body, pane string }{
+		{"bot_id=b1&pane_id=p&x=%ff", "p"},
+		{"bot_id=b1&pane_id=p&%ff=1", "p"},
+		{"bot_id=b1&pane_id=p&\xff=1", "p"},
+		{"bot_id=b1&pane_id=%zz", "%zz"},
+		{"bot_id=b1&pane_id=p;x", "p;x"},
+		{"bot_id=b1&pane_id=%ff", "\ufffd"},
+	} {
+		before := g.up.hits
+		w := formPost("/relay/pane", formType, c.body, h)
+		want := `{"pane_id":"` + c.pane + `","purpose":""}`
+		if w.Code != http.StatusOK || w.Body.String() != want || g.up.hits != before {
+			t.Errorf("%q: got %d %s hits %d, want 200 %s", c.body, w.Code, w.Body, g.up.hits, want)
+		}
+	}
+	before := g.up.hits
+	w := formPost("/relay/pane", formType, "bot_id=b1&pane_id="+strings.Repeat("a", (2<<20)), h)
+	if w.Code != http.StatusRequestEntityTooLarge || w.Body.String() != "Failed to buffer the request body: length limit exceeded" || g.up.hits != before {
+		t.Errorf("oversized: got %d %s hits %d, want 413 not forwarded", w.Code, w.Body, g.up.hits)
 	}
 	child := http.Header{}
 	child.Set("X-AM-Child-Spawn-Id", "s")
 	child.Set("X-AM-Child-Token", "t")
-	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusTeapot {
-		t.Fatalf("child credentials must go to Rust: %d", w.Code)
+	before = g.up.hits
+	logBefore := g.log.n()
+	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusForbidden || g.up.hits != before {
+		t.Fatalf("unverified child credentials must be refused: %d %s hits %d", w.Code, w.Body, g.up.hits)
 	}
-	if g.log.n() != 0 {
-		t.Fatalf("forwarded requests touched ports: %v", g.log.calls)
+	if g.log.n() != logBefore {
+		t.Fatalf("refused child request touched ports: %v", g.log.calls)
 	}
 }
 
-func TestRelayRoutesStayInRustUnlessEveryPortIsShadowMarked(t *testing.T) {
+func TestRelayRoutesAreRefusedUnlessEveryPortMatchesTheMode(t *testing.T) {
 	for name, setup := range map[string]func(*relayRig){
 		"unwired": func(g *relayRig) { g.e.rt.Relay = nil },
 		"unmarked herdr fence": func(g *relayRig) {
 			g.deps.Hosts = unmarkedHosts{g.deps.Hosts}
 		},
-		"live-marked support": func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
-		"live-marked watch":   func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
-		"no gate":             func(g *relayRig) { g.deps.Gate = nil },
-		"no policy":           func(g *relayRig) { g.deps.Policy = nil },
-		"no roles":            func(g *relayRig) { g.deps.Roles = nil },
-		"no watch":            func(g *relayRig) { g.deps.Watch = nil },
-		"no locks":            func(g *relayRig) { g.deps.Locks = nil },
-		"no sessions":         func(g *relayRig) { g.deps.Sessions = nil },
-		"no relays":           func(g *relayRig) { g.deps.Relays = nil },
-		"unmarked sessions":   func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
-		"live mode": func(g *relayRig) {
+		"live-marked support":     func(g *relayRig) { g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log} },
+		"live-marked watch":       func(g *relayRig) { g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store} },
+		"no gate":                 func(g *relayRig) { g.deps.Gate = nil },
+		"no policy":               func(g *relayRig) { g.deps.Policy = nil },
+		"no roles":                func(g *relayRig) { g.deps.Roles = nil },
+		"no watch":                func(g *relayRig) { g.deps.Watch = nil },
+		"no locks":                func(g *relayRig) { g.deps.Locks = nil },
+		"no sessions":             func(g *relayRig) { g.deps.Sessions = nil },
+		"no relays":               func(g *relayRig) { g.deps.Relays = nil },
+		"unmarked sessions":       func(g *relayRig) { g.deps.Sessions = unmarkedSessions{g.deps.Sessions} },
+		"live mode, replay ports": func(g *relayRig) { g.deps.Mode = ports.ModeLive },
+		"live mode, one replay port": func(g *relayRig) {
 			g.deps.Mode = ports.ModeLive
 			g.deps.Hosts = relayHosts{marked{ports.ModeLive}, g.log, g.deps.Hosts.(relayHosts).h}
 			g.deps.Support = relaySupport{marked{ports.ModeLive}, g.log}
 			g.deps.Watch = relayWatch{marked{ports.ModeLive}, g.log, g.e.store}
-			g.deps.Sessions = relaySessions{marked{ports.ModeLive}, g.log}
 		},
 	} {
 		g := newRelayRig(t, ports.ModeReplay)
@@ -472,8 +499,8 @@ func TestRelayFormContentTypeIsTheFirstHeaderOnly(t *testing.T) {
 		return h
 	}
 	before := g.up.hits
-	if w := formPost("/relay/pane", "text/plain", "bot_id=b1&pane_id=w1-8", second(formType)); w.Code != http.StatusTeapot || g.up.hits != before+1 {
-		t.Fatalf("axum reads only the first Content-Type, text/plain is a 415 in Rust: %d", w.Code)
+	if w := formPost("/relay/pane", "text/plain", "bot_id=b1&pane_id=w1-8", second(formType)); w.Code != http.StatusUnsupportedMediaType || g.up.hits != before {
+		t.Fatalf("axum reads only the first Content-Type, text/plain is a 415 in Rust: %d %s", w.Code, w.Body)
 	}
 	if w := formPost("/relay/pane", formType, "bot_id=b1&pane_id=w1-8", second("text/plain")); w.Code != 200 || w.Body.String() != `{"pane_id":"w1-8","purpose":""}` {
 		t.Fatalf("a form first header is accepted whatever follows: %d %s", w.Code, w.Body.String())

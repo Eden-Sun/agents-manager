@@ -1,8 +1,11 @@
 package access
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -43,10 +46,14 @@ func rustProbe(upstream string, uiToken func() (string, error)) func() State {
 		req.Header.Set("X-AM-Token", tok)
 		resp, err := client.Do(req)
 		if err != nil {
-			return Disabled
+			return unanswered(err)
 		}
 		defer resp.Body.Close()
-		body := io.LimitReader(resp.Body, 1<<16)
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		if err != nil {
+			return unanswered(err)
+		}
+		body := bytes.NewReader(raw)
 		if resp.StatusCode == http.StatusServiceUnavailable {
 			var starting struct {
 				Error string `json:"error"`
@@ -64,6 +71,15 @@ func rustProbe(upstream string, uiToken func() (string, error)) func() State {
 		}
 		return Disabled
 	}
+}
+
+func unanswered(err error) State {
+	var conn *net.OpError
+	var wait interface{ Timeout() bool }
+	if errors.As(err, &conn) || errors.As(err, &wait) && wait.Timeout() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return Deferred
+	}
+	return Disabled
 }
 
 type stateCache struct {

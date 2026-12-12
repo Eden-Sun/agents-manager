@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -43,6 +44,44 @@ func (m Measured) Full() bool {
 type Place struct {
 	Workspace string
 	Outbox    string
+	Host      string
+	Conn      string
+}
+
+type RemoteBudget interface {
+	ConnKey(ctx context.Context, host string) (string, bool)
+	Measure(ctx context.Context, botID string) (Place, Measured, error)
+	Connected(ctx context.Context, host string) bool
+	PruneOutbox(ctx context.Context, botID string) error
+}
+
+var (
+	remoteMu     sync.Mutex
+	remoteBudget RemoteBudget
+)
+
+func SetRemoteBudget(r RemoteBudget) {
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	remoteBudget = r
+}
+
+func CurrentRemoteBudget() RemoteBudget {
+	remoteMu.Lock()
+	defer remoteMu.Unlock()
+	return remoteBudget
+}
+
+func measureRemote(ctx context.Context, botID string, bySweep bool) (Measured, *Measured, error) {
+	r := CurrentRemoteBudget()
+	if r == nil {
+		return Measured{}, nil, ErrUnavailable
+	}
+	at, m, err := r.Measure(ctx, botID)
+	if err != nil || at.Host == "" {
+		return Measured{}, nil, ErrUnavailable
+	}
+	return m, record(botID, at, m, bySweep), nil
 }
 
 type cacheEntry struct {
@@ -117,7 +156,15 @@ func placeOf(ctx context.Context, s *db.CoreStore, dataDir, botID string) (Place
 		return Place{}, false, nil
 	}
 	if host != localHost {
-		return Place{}, false, errRemoteQuota
+		r := CurrentRemoteBudget()
+		if r == nil {
+			return Place{}, false, errRemoteQuota
+		}
+		key, ok := r.ConnKey(ctx, host)
+		if !ok {
+			return Place{}, false, ErrUnavailable
+		}
+		return Place{Workspace: workspace, Host: host, Conn: key}, true, nil
 	}
 	dir, _ := outbox.DirFor(dataDir, botID)
 	return Place{Workspace: workspace, Outbox: dir}, true, nil
@@ -141,6 +188,13 @@ func Refresh(ctx context.Context, s *db.CoreStore, dataDir, botID string) (*Refr
 	if err != nil || !ok {
 		return nil, err
 	}
+	if place.Host != "" {
+		m, prev, err := measureRemote(ctx, botID, true)
+		if err != nil {
+			return nil, err
+		}
+		return &Refreshed{Now: m, Before: prev}, nil
+	}
 	m, prev, ok := measureHere(dataDir, botID, place, true)
 	if !ok {
 		return nil, nil
@@ -161,6 +215,13 @@ func IsFull(ctx context.Context, s *db.CoreStore, dataDir, botID string) (bool, 
 		if age < limit {
 			return m.Full(), nil
 		}
+	}
+	if place.Host != "" {
+		m, _, err := measureRemote(ctx, botID, false)
+		if err != nil {
+			return false, err
+		}
+		return m.Full(), nil
 	}
 	m, _, ok := measureHere(dataDir, botID, place, false)
 	return ok && m.Full(), nil
@@ -189,8 +250,22 @@ func Sweep(ctx context.Context, s *db.CoreStore, dataDir string) ([]NewlyFull, e
 	}
 	var out []NewlyFull
 	for _, row := range rows {
-		if row.host != localHost || row.profile != ProfileRestricted {
+		local := row.host == localHost
+		restricted := row.profile == ProfileRestricted
+		if local && !restricted {
 			continue
+		}
+		if !local {
+			rb := CurrentRemoteBudget()
+			if rb == nil || !rb.Connected(ctx, row.host) {
+				continue
+			}
+			if err := rb.PruneOutbox(ctx, row.id); err != nil {
+				slog.Warn("remote share outbox retention pass failed", "bot", row.id, "host", row.host, "error", err)
+			}
+			if !restricted {
+				continue
+			}
 		}
 		r, err := Refresh(ctx, s, dataDir, row.id)
 		if err != nil || r == nil {

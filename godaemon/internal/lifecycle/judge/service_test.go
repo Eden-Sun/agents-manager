@@ -38,7 +38,7 @@ func (s *stubLLM) Evaluate(_ context.Context, req ports.JudgeRequest) (ports.Jud
 }
 
 func jevAnswer(noul float64) []byte {
-	return []byte(fmt.Sprintf(`{"model":"jev-1.13.0","answers":{"is_live_ui":{"type":"noul","noul":%v}},"usage":{"input_tokens":812}}`, noul))
+	return []byte(fmt.Sprintf(`{"model":"jev-1.14.0","answers":{"is_live_ui":{"type":"noul","noul":%v}},"usage":{"input_tokens":812}}`, noul))
 }
 
 type shadowView struct {
@@ -92,7 +92,7 @@ func sampleFor(run string) Sample {
 }
 
 func cfgOn(max int64) Config {
-	return Config{Enabled: true, Projects: []string{"P1"}, MaxPerHour: max, Model: "jev-1.13.0"}
+	return Config{Enabled: true, Projects: []string{"P1"}, MaxPerHour: max, Model: "jev-1.14.0"}
 }
 
 func TestConcurrentAsksNeverExceedTheHourlyFuse(t *testing.T) {
@@ -163,7 +163,7 @@ func TestAnAnswerIsRecordedAndLaterSettled(t *testing.T) {
 			t.Fatalf("送出的 body 含 %q：%s", bad, sent)
 		}
 	}
-	if !strings.HasPrefix(sent, `{"model":"jev-1.13.0","questions"`) {
+	if !strings.HasPrefix(sent, `{"model":"jev-1.14.0","questions"`) {
 		t.Fatalf("body 鍵序不是排序後的：%s", sent)
 	}
 

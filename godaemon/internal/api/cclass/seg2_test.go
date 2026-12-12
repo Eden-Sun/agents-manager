@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -476,10 +477,12 @@ type fakePromoter struct {
 	release chan struct{}
 	done    chan struct{}
 	ctxErr  error
+	caller  string
 }
 
 func (f *fakePromoter) Promote(ctx context.Context, id string, req PromoteRequest) (map[string]any, error) {
 	f.mu.Lock()
+	f.caller = configcheck.HTTPCaller(ctx)
 	f.calls = append(f.calls, id)
 	f.reqs = append(f.reqs, req)
 	release, done := f.release, f.done
@@ -580,6 +583,25 @@ func TestAPromoteWhoseHandlerIsDroppedStillFinishes(t *testing.T) {
 	defer fp.mu.Unlock()
 	if fp.ctxErr != nil {
 		t.Fatalf("the detached work must not see the caller's cancellation: %v", fp.ctxErr)
+	}
+}
+
+func TestAPromoteCarriesTheHTTPCallerIntoTheDetachedWork(t *testing.T) {
+	e := newEnv(t)
+	fp := &fakePromoter{}
+	e.rt.Promoter = fp
+	child := e.bot("child")
+	r := requestFor(http.MethodPost, "/api/bots/"+child+"/promote", "")
+	r.RemoteAddr = "203.0.113.7:5555"
+	r.Header.Set("X-AM-Caller", "tester")
+	r.SetPathValue("id", child)
+	if _, err := promoteBot(r.Context(), request{Request: r, rt: e.rt, principal: auth.Principal{Kind: auth.User}}); err != nil {
+		t.Fatal(err)
+	}
+	fp.mu.Lock()
+	defer fp.mu.Unlock()
+	if !strings.Contains(fp.caller, "POST /api/bots/"+child+"/promote") || !strings.Contains(fp.caller, "caller_self_reported=tester") {
+		t.Fatalf("requested_by must carry the real caller, got %q", fp.caller)
 	}
 }
 

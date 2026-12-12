@@ -29,6 +29,8 @@ func (f fenceOnly) IsCurrent(_ context.Context, fence ports.HostFence) bool {
 
 func (f fenceOnly) Names(context.Context) []string { return []string{localHost} }
 
+func (f fenceOnly) RemotePath(context.Context, ports.HostFence) (string, bool) { return "", true }
+
 type prefixedExec struct {
 	prefix string
 	next   ports.HostExecPort

@@ -124,6 +124,12 @@ func (a *SuggestionAcceptor) Accept(ctx context.Context, botID, expectText strin
 		return ports.PromptOut{}, lcUp(err)
 	}
 	defer guard.Unlock()
+	detached, cancel, derr := detachAfterLock(ctx)
+	if derr != nil {
+		return ports.PromptOut{}, lcUp(derr)
+	}
+	defer cancel()
+	ctx = detached
 	expect := strings.TrimSpace(expectText)
 	if expect == "" {
 		return ports.PromptOut{}, lcBad("suggestion must not be empty")

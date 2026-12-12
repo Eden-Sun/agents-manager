@@ -356,7 +356,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/restart` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/recheck-status` | UserOrAgm（使用者與已登記 AGM 角色）。一般 Bot → 403 `user_only`。觸發既有的收件與對帳流程後回報終端狀態，見下方「重新偵測狀態」 |
 | POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；pane 不重啟，回 `needs_restart:true` |
-| POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。舊 body 的 `pool_entry` 退役並忽略 |
+| POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。Go 若 bot 已建立但後續設定失敗，回 409 `bot_created_member_setup_failed`、`created=true`，帶 `bot_id` 與 `name`；不可原樣重送。舊 body 的 `pool_entry` 退役並忽略 |
 | POST | `/api/projects/{id}/lineage` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；登記一顆 active session |
 | POST | `/api/projects/{id}/lineage/advance` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；前移檢查點 |
 | POST | `/api/projects/{id}/lineage/retire` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；退役 |
@@ -914,7 +914,7 @@ turn JSON 帶 `awaits_start`（1＝bot 沒在跑時收下、在等它起來，is
 | `dialog_open` | claude 的「Switch model?」確認框（herdr 判成 idle；Enter 會替使用者按 Yes） | 按 Esc（No, go back）再送；退不掉才回 409 + system 訊息 |
 | `dangerous_rm_pending` | claude 2.1.281 的防誤刪框「Dangerous rm operation on …: <目標> / Do you want to proceed?」（bypass 模式也會跳，約 2 分鐘自動拒絕） | **不按任何鍵**（只有人能核准）：回 `{"reason":"dangerous_rm_pending","run_id","target","warning","message"}`，對話插一則帶目標與指令的 system 訊息（同一個框只插一次）；框關掉後排著的照常送（SPEC §3.1） |
 | `dialog_open` | claude 2.1.278 首次啟動的「Auto mode … Yes, set auto mode as my default permission mode／No, keep bypass permissions」推銷框（herdr 判 idle；2026-09-22 build child 卡了半小時） | 送 Down＋Enter 選「No, keep bypass permissions」再送；還在才回 409 + system 訊息 |
-| `cold_resume_pending` | claude 2.1.304 接回冷快取對話的額度警告（Resume／Start a new conversation） | 自動選 Resume 保留原 session，再確認原訊息送達；不交給使用者選。只在游標已停在 Resume 時按 Enter（不移焦；游標在別處就不按），按之前連讀兩次畫面文字須完全相同（不看 herdr 的 revision，它恆為 0）。畫面、run 或 host 世代變動使自動確認暫時無法完成時，打字前回 409＋`retryable:true`，可用同一請求重試（daemon.log 有一行 WARN 寫明原因）；同一 run 的可信冷選單必須在每次巡檢都持續看到且累計 60 秒才寫一筆 `ops_alert`，key 以 run 去重；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤會重置計時，不含畫面文字、prompt 或 session id；若卡住的是巡檢本人則路由協調者，否則沿用巡檢預設。已貼字則保留 `delivery:unknown`，不盲目重送。首訊息的 unsent-message 變體只有依 binary 固定字串合成的 fixture，尚未實機驗證。 |
+| `cold_resume_pending` | claude 2.1.304 接回冷快取對話的額度警告（Resume／Start a new conversation），或舊大型對話的三選項接回選單 | 自動選 Resume 保留原 session，再確認原訊息送達；不交給使用者選。舊警告只在游標已停在 Resume 時按 Enter（不移焦；游標在別處就不按）；三選項選單逐鍵驗證並移至第 3 項 Don't ask again 才按 Enter，不選摘要，畫面或游標非預期變動就停止。每顆鍵之前連讀兩次畫面文字須完全相同（不看 herdr 的 revision，它恆為 0），並驗證授權。畫面、run 或 host 世代變動使自動確認暫時無法完成時，打字前回 409＋`retryable:true`，可用同一請求重試（daemon.log 有一行 WARN 寫明原因）；同一 run 的可信冷選單必須在每次巡檢都持續看到且累計 60 秒才寫一筆 `ops_alert`，key 以 run 去重；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤會重置計時，不含畫面文字、prompt 或 session id；若卡住的是巡檢本人則路由協調者，否則沿用巡檢預設。已貼字則保留 `delivery:unknown`，不盲目重送。首訊息的 unsent-message 變體只有依 binary 固定字串合成的 fixture，尚未實機驗證。 |
 | `needs_login`／`dialog_open` | agy 的登入框（`Select login method:`）→ `needs_login`；首次啟動的色彩頁、「Terms of Service & Data Use」條款頁、「Do you trust the contents of this project?」信任框、工具權限確認框 → `dialog_open`（herdr 全判 idle；`tui_prompts` 之外另有 `agy_screen`） | **不按任何鍵、不送字**（條款頁一個 Enter 就切換「允許 Google 使用 Interactions 資料」）：回 409 `{"reason","run_id","message"}` + system 訊息，要使用者本人到「終端」分頁處理；run 同時被補標 `blocked`（`blocked_reason.code = agy_dialog`） |
 | `dialog_open` | grok 1.0.34 的「Do you trust the contents of this directory?」 | 先把 bot 的 cwd（沒有就專案目錄）寫進**那台主機**的信任紀錄（`trust::pretrust_for_start`，遠端經 ssh），畫面還在才按 `y`；還在才回 409 + system 訊息。讀不到 bot 在哪台主機、或讀不到專案目錄（不是「沒有」）時一個鍵都不按、不寫信任，直接 409（不插 system 訊息，排隊的 prompt 每次重試都會走到這裡），讀得回來再照常處理（#243） |
 
@@ -1104,10 +1104,11 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 | 409 | `composer_busy`／`rewind_ui_open` | 終端輸入列有字、或 rewind 選單本來就開著：一個字都沒打。`composer_busy` 另帶 `draft`（輸入列裡那段字）；使用者看過後可重送同一請求加 `{"clear_composer":true,"expect_composer":"<那段字>"}`，daemon 重讀一次，只有草稿完全相同（只正規化 CRLF/LF 換行）才 ctrl+c 清掉再倒回（2026-10-01） |
 | 409 | `composer_changed` | 帶了 `clear_composer`，但輸入列裡的字跟 `expect_composer` 不完全相同了（空白與圖片佔位也逐字比對）：沒動它，`draft` 是現在那段 |
 | 409 | `menu_not_shown` | 打了 `/rewind` 選單沒出來（已清掉打進去的字） |
-| 409 | `not_in_menu` | agy：選單裡找不到這則（目標屬於別的 session、目前 run 沒有 session、沒落地，或同正文的則數對不上——見 SPEC §6.13）；已退出，一個鍵都沒送進輸入列。還沒輸出就被中斷、沒有回覆的那一則不回這個：它本來就不在對話裡，照倒回成功處理（SPEC §6.13） |
+| 409 | `not_in_menu` | Go 的 Claude 路徑也會拒絕已知不同 session，或無法確認與目前對話同 session 的舊 run 訊息。agy：選單裡找不到這則（目標屬於別的 session、目前 run 沒有 session、沒落地，或同正文的則數對不上——見 SPEC §6.13）；已退出，一個鍵都沒送進輸入列。還沒輸出就被中斷、沒有回覆的那一則不回這個：它本來就不在對話裡，照倒回成功處理（SPEC §6.13） |
 | 409 | `confirm_not_shown`／`text_mismatch`／`restore_not_selected` | 確認頁沒出來、印的不是這則（body 的 `message` 帶畫面上的字）、游標不在 Restore；已退出，沒倒 |
 | 409 | `rewind_unconfirmed` | 按了 Restore 畫面沒離開選單：不知道倒了沒有，訊息沒標 |
-| 502 | — | 讀不到或打不進終端（herdr） |
+| 502 | — | 讀不到或打不進終端（herdr），或操作時 run、session、主機代次已更換 |
+| 503 | `not_wired` | Go 獨立服務的倒回依賴未接齊，或在影子模式 |
 
 409 都帶給使用者看的 `message`。成功推 WS `messages_rewound`。
 
@@ -1157,7 +1158,9 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 
 `ws://127.0.0.1:7788/ws?token=<token>`，重連帶 `&since=<最後收到的 seq>`。每則一行 `{ "seq": 12, "type": "bot_status", "data": { ... } }`。
 `seq` 從 1 遞增（daemon 重啟歸零），保留最近 200 則；補不齊或 seq 倒退會先送不帶 data 的 `{ "type": "resync", "seq": 12 }`，收到就重新 `GET /api/state` 與訊息。
-**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 UI token（`?token=`），那顆 token 在 daemon 行程存活期間不會輪替，所以沒有「輪替後舊連線還收得到事件」的情形；Bot 憑證輪替不影響 UI 的 WS。
+**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 UI token（`?token=`），Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
+
+Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連時，客戶端另取 `GET /api/state`。已升級的連線在閒置及送幀前都檢查 UI token、服務守門與資料庫。任何一項失效即斷線。資料庫換檔後，屬於舊資料庫的事件匯流排也拒絕新連線，直到新 core 接管。前門模式的升級請求轉給 Rust。
 
 **心跳**（issue #760）：瀏覽器看不到 WebSocket 的 ping 控制幀，所以 daemon 每 20 秒對每條連線送一個 text 幀 `{ "type": "ping" }`——**不帶 `seq`、不是事件、不進重播環、不推進 `seq`**，只讓客戶端有「線還活著」的證據。客戶端把它當存活證據丟掉（不進事件處理）；前景裡連續 60 秒沒收到任何幀就判定半開（睡眠、NAT／tailscale 逾時），主動關掉重連（`?since=` 補洞、重連後照常重拉 state）；切回前景（visible／focus／online）時靜默已超過 35 秒也直接重連，不只看 `readyState`。
 **`turn_progress` 不進那 200 則**（issue #482）：它是每個 run 每秒 4 幀，跟耐久事件共用額度的話，重播窗口＝`200 / (4 × 在跑的 run 數)`——20 顆同時在跑只剩 2.5 秒，而客戶端光是重連退避就 250ms～3 秒，於是每次重連都退化成全量 resync。它照樣即時廣播、照樣佔 `seq`，只是重連時不補送：下一幀 250ms 內就到，真相另有 `turn_updated` 與訊息。
@@ -1919,6 +1922,7 @@ Project 可在另一台機器，daemon 透過 SSH 轉發連遠端 herdr。`host`
 | `device` | daemon 向 GitHub 要裝置碼、立刻回 `pending {user_code, verification_uri, verification_uri_complete, expires_in}`；背景輪詢，授權後同樣 `--with-token` 餵給該主機 |
 
 回應同 GET 外加實際 `mode`；前端每 ~2 秒 GET，`logged_in:true` 完成、`error` 有字失敗。token、`device_code` 絕不出現在 JSON 或 log。
+Go daemon 取得新裝置碼後才取代原來的裝置碼。取得失敗時，原來仍有效的裝置碼可繼續完成登入。並行請求中，較早發出的請求若較晚回來，不會覆蓋較新的裝置碼。
 裝置碼輪詢中的暫時網路／回應解析錯誤與 HTTP 5xx 會以退避重試到 `expires_at`；期間仍呈現 `pending`，期限到了才回過期錯誤。`authorization_pending` 照原間隔等、`slow_down` 依 GitHub 要求加長間隔；明確 OAuth 錯誤（`access_denied`、`expired_token`，或其他非 pending／slow_down 的 OAuth `error` 欄位）會停止輪詢並回 `error`。
 錯誤：host 不存在 404；`mode` 不合法 400；`copy` 打在 `local` 400；`copy` 但本機未登入 `409 {"reason":"local_gh_not_logged_in"}`；沒有可切的帳號 400；上游失敗 502（message 已打碼）。
 
@@ -3067,7 +3071,7 @@ User-only（Bot、AGM role、Service 皆 403 `user_only`）。body `{"questions"
 
 User-only（2026-11-18）：`POST /api/messages/{id}/translate-report` 翻譯品質沒過（422 `translate_rejected`）時，把原因摘要以 `bot_request` 送進本專案 manager bot 的收件匣（`role='manager'`、頂層、未刪除；找不到 → 409 `no_manager`）。非 assistant 訊息 400；沒有被擋的譯文 → 409 `not_rejected`；Bot 呼叫 → 403 `user_only`。10 分鐘內同一則再按 → `200 {"sent": false, "reason": "duplicate", "sent_at"}`，送出時間記在快取的負面標記上（重啟也不重送）。回報內容含 `message_id`、`bot_id`、`project_id`、`reason`、`detail`、`summary`、`source_head`（原文前 200 字），不含整段原文。`422 translate_rejected` 的 body 另帶 `detail`：`{check, src_latin, src_cjk, reply_latin, reply_cjk, identical, models, attempts}`（只有數字與模型名）。
 
-**翻譯紀錄（2026-11-21）**：唯讀檢視快取檔（`message-translate/<key>.json`），不送管理者也不再寫入 `retros`（既有 `retros` 備註僅保留讀取相容）。`GET /api/messages/{id}/translate-record` 回 `{message_id, record}`（無快取為 null）；`GET /api/translate-records` 列所有已快取譯文（`project_id`、`filter=retried|failed|rejected`、`limit`≤200、`before`），回 `{records, next_before}`。一筆 `TranslateRecord` 含 `at`、`message_id`、`bot_id`、`project_id`、`status`（`done`／`rejected`）、`model`、`effort`、`prompt_version`、`cost_usd`、`attempts`、`retried`、`jev_prob`、`low_confidence`、`local_checks`、`check_failed`、`rejected`、`reject_detail`、`source`、`translation`（前 1500 字）、`notes`（既有舊備註，無則空陣列）。
+**翻譯紀錄（2026-11-21）**：唯讀檢視快取檔（`message-translate/<key>.json`），不送管理者也不再寫入 `retros`（既有 `retros` 備註僅保留讀取相容）。`GET /api/messages/{id}/translate-record` 回 `{message_id, record}`（無快取為 null）；`GET /api/translate-records` 列所有已快取譯文（`project_id`、`filter=retried|failed|rejected`、`limit`≤200、`before`），回 `{records, next_before}`。一筆 `TranslateRecord` 含 `at`、`message_id`、`bot_id`、`project_id`、`status`（`done`／`rejected`）、`model`、`effort`、`prompt_version`、`cost_usd`、`attempts`、`retried`、`jev_prob`、`low_confidence`、`local_checks`、`check_failed`、`rejected`、`reject_detail`、`source`、`translation`（前 1500 字）、`notes`（既有舊備註，無則空陣列）。 兩條路由都依 Rust 的 JSON 浮點規則讀取快取，回傳紀錄及各次嘗試的費用與評分。
 `attempts` 每筆多帶：`text`（這一次產出的譯文，截斷到前 1500 字；`text_truncated` 為 true 表示被截斷）、`checks`（這一次譯文的四項本地檢查，`true`＝有問題；舊快取為 null）、`same_as_final`（這次就是最終採用的譯文，快取不重複存，請看紀錄的 `translation`）、`has_text`（快取裡有這次的譯文）。被擋、未過、被升級重翻的每一次都有 `text`；舊快取沒有這些欄位就是 null／false。`GET /api/translate-records` 清單的 `attempts` 不帶 `text`（只帶 `has_text`），要展開再單獨 `GET /api/messages/{id}/translate-record` 取全文。
 
 User-only。把一則 **assistant** 訊息翻成繁體中文（zh-TW），走共用的 Claude API client（用途 `message_translate`，預設 Haiku／low，受 `[claude_api]` 總開關管；這個用途沒寫設定時預設開，`[claude_api.uses.message_translate] enabled = false` 才關）。`[claude_api.uses.message_translate] auto`（預設 true）決定網頁要不要對新到／最後 10 則英文訊息自動呼叫這個端點；`GET/PUT /api/claude-api/settings` 的 `uses[].auto` 讀寫它（其他用途為 null，PUT 帶 auto 會 400）。`auto` 開著時 daemon 也會在訊息落地當下預先翻（2026-11-10，SPEC §6.9e），寫進同一份快取：之後這支端點對那則是 `cached:true`、不扣費；預先翻失敗冷卻 120 秒，不影響這支端點的手動呼叫。
@@ -3216,7 +3220,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 
 ### 健康與 incident
 - `GET /api/supervisor/health` → `status`（`healthy`／`degraded`／`critical`）、AGM 狀態、bot running/busy/stopped 計數、host 連線、quota、`pending_assignments`（未結案，含 `awaiting_review`／`blocked`）、`background_stuck[]`（背景工作標著超過 1 小時的 bot：`{bot_id, name, kind, run_id, background_jobs, since, secs}`，只露出、不進 `status`，SPEC §6.14／#774）、`api_bots_stuck[]`（卡住的 claude-api bot：`{bot_id, name, reason}`，只露出、不進 `status`）、`codex_kill_guard`（`{status:"ok"|"not_effective", checked, not_effective:[{host, codex_home, status, message:"codex kill 守門未生效"}]}`：bot 啟動與設定頁讀到的各 codex 帳號目錄，kill 守門沒被信任的逐一列出，只露出、不進 `status`）、（另有 `release_triage`：`publish = true` 時帶 `repo`／`gh_auth_ok`／`gh_auth_error`／`repo_ok`／`repo_error`／`viewer_permission`／`can_write`／`issues_enabled`／`labels_missing[]`，否則 `null`；auth 綠不等於開得出 issue，repo 看不到、只有 READ、或標籤少一個都會讓 `gh issue create` 硬失敗）
-  `awaiting_review`、`inbox_open`（三者分開不相加）；`manager_health{status,supervisor_status,daemon_connected}` 與 `system_health{status,open_incidents,incidents,blind_probes}`（`blind_probes` 非空＝那幾類探針上一輪查詢失敗，`status` 至少是 `unknown`），頂層 `status` 取兩者較嚴重者。
+  `awaiting_review`、`inbox_open`（三者分開不相加）；`manager_health{status,supervisor_status,daemon_connected}` 與 `system_health{status,open_incidents,incidents,blind_probes}`（`blind_probes` 為空時回 `[]`。非空表示上一輪查詢失敗的探針，`status` 至少是 `unknown`），頂層 `status` 取兩者較嚴重者。
   `role_unavailable` 探針成功查到角色沒有 active run 時是已知的 `no_run`，不列為 blind，也不會阻擋同 kind incidents 收斂。
   daemon 每 30 秒檢查，指紋變化才推 WS `supervisor_health`；inbox `health_changed` 只在巡檢或協調者的嚴重度（`manager_health.status`／`responder_health.status`）或總管狀態（idle/busy 視為 running）真的改變時入列，總管 stopped/starting 期間不入列、恢復後補一則。
   `responder_health{status,responder_status,unavailable_reason,inbox_open,wake_pending,retry_at}` 單獨一格，**也併進**頂層 `status`（取較嚴重者）。
@@ -3351,12 +3355,13 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   沒有這種核准時 `waited_secs`／`escalation_approval_id` 是 `null`，`safe` 的判準完全照舊。
   `approval=<id>`＝只看**那一筆**核准等了多久（acquire 一律這樣算，用它自己的 `approval_id`）；不帶才退回看最早那筆還活著的。
   認不得、已消耗、被撤或過期的 id 不放寬也不報錯。
-  `owner=<name>`（CLI `--owner`）＝以這個人的身份問：**他自己握的租約不算擋**（只在升級時有差）。`held_leases` 每筆 `{resource,owner,own,fence,expires_at}`，
+  `owner=<name>`（CLI `--owner`）＝以這個人的身份問：**他自己握的租約不算擋**（只在升級時有差）。`held_leases` 每筆 `{resource,owner,own,fence,expires_at}`，為空時回 `[]`。
   `own:true` 就是發問者自己的。不帶 owner＝舊行為，每一把都算擋、`own` 一律 false；回傳的 `owner` 回聲讓呼叫端分得出舊 daemon 忽略了它。
   acquire 一律以自己的 `owner` 問（SPEC §18.10「自己的租約不擋自己」）。
 - `GET /api/supervisor/leases` → `{leases:[{resource,owner,approval_id,fence,target_commit,acquired_at,expires_at,released_at,held}]}`。
 - `POST /api/supervisor/leases/{rebuild|restart}/acquire {owner,approval_id,commit?,ttl_secs?,require_idle=true,exclude_bot_ids?,request_id?}` → `{lease,lease_token,approval,safety}`；帶 Bot proof 時 `owner` 必須逐字等於驗證後的 bot id，否則 403 `requester_not_the_caller`；同 lock 內重驗核准與 idle，
   搶輸 409 `lease_held`。`owner` 必須等於核准的 `requester`，否則 409 `approval_owner_mismatch`（別人的核准開不了你的窗口，也借不走它的等待）。
+  輸入驗證失敗回 400 `{"error":"bad_request","message":"…"}`，找不到核准回 404 `{"error":"not_found","what":"approval"}`。
   這張核准開過的窗口**過期沒 release**（執行端掛了），或已 release 卻因寫入失敗／daemon 中途死掉而沒記到 `consumed` 時，同一張再 acquire → 409 `approval_already_used`，並當場標 `consumed`（note `lease expired`）；要再開就重新申請。
   ttl 預設 900、上限 3600。`POST …/renew {owner,fence,ttl_secs?,lease_token}`、`POST …/release {owner,fence,lease_token}`；舊 fence 409 `lease_lost`；release 把核准標 `consumed`。
   **renew 不接受 `force`**（400）：force 只用來收掉持有者已經不在的窗口，不是替別人延長。
@@ -3571,7 +3576,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 ### 專案專家模式與成員
 
-`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
+`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。`role_policy` 不帶時不變，`null` 或 `{}` 清除；非物件回 400 `invalid_role_policy`，非 User 即使送 `null` 也回 403 `user_only`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
 
 `POST /api/projects/{id}/members` 的 `fork_from`（C 期，2026-11；`agm hire --fork-from <bot>`）：從來源 bot 分岔出新成員，來源必須是同專案、同主機、`kind=codex`、有 codex session 的 bot，新成員也必須是 `codex`。違反回 400 `fork_source_not_found`／`fork_source_other_project`／`fork_source_other_host`／`fork_source_not_codex`／`fork_target_not_codex`，或 409 `fork_source_no_session`（`reason` 欄位同錯誤碼）。kind／model／effort 由使用者或 manager 自行指定，context 仍依角色 policy 與 bot 覆寫。來源記在 config（`fork_from`，不進 DB）：新成員**第一次啟動**（還沒有自己的 session）用 `codex fork <來源最近的 session>` 分岔；之後重啟走它自己的 session，不再分岔來源。`POST /api/projects/{id}/bots` 等其他路由不變。`GET /api/projects/{id}/peers?for=<track>` 的回應多一個 `fork_suggestion`（`null` 或 `{source_bot_id, name, kind}`）：同 track 有 codex 執行者正忙且有 session 時指給 manager 看，只是提示，不會自動 fork。
 

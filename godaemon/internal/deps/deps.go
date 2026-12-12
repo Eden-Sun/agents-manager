@@ -1,23 +1,31 @@
 package deps
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 type Deps struct {
 	DB             *sql.DB
+	LiveStore      *db.CoreStore
 	DataDir        string
 	UIToken        auth.Token
 	ServiceTokens  map[string]auth.Token
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
 	Upstream       http.Handler
+	Gate           Gate
+	Standalone     bool
+	Live           bool
+	Refuse         func(method, pattern string) http.Handler
 }
 
 type Access int
@@ -33,11 +41,19 @@ const (
 var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
+	if d.Upstream != nil {
+		if d.Live {
+			d.Upstream = liveChildUpstream(d.Upstream)
+		} else {
+			d.Upstream = ProtectChildRoleReads(d.Upstream)
+		}
+	}
 	current.Store(&d)
 }
 
 func Reset() {
 	current.Store(nil)
+	SetChildAuthenticator(nil)
 }
 
 func Current() *Deps {
@@ -78,6 +94,31 @@ func RouteWrite(method, pattern, group string, a Access, h http.Handler) {
 	register(method, pattern, group, true, a, h)
 }
 
+func RouteStream(pattern, group string, h http.Handler) {
+	if group == "" {
+		panic("deps: grouped route " + pattern + " needs a P2 group")
+	}
+	recordRoute(http.MethodGet, pattern, group, SelfAuthenticated)
+	routes.Register(http.MethodGet, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := current.Load()
+		if d == nil || d.Upstream == nil {
+			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
+			return
+		}
+		if !servedByGo(http.MethodGet, pattern, group) || !DatabaseReady(r) {
+			d.Upstream.ServeHTTP(w, r)
+			return
+		}
+		if d.Refuse != nil {
+			if no := d.Refuse(http.MethodGet, pattern); no != nil {
+				no.ServeHTTP(w, r)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	}))
+}
+
 type registeredRoute struct {
 	method  string
 	pattern string
@@ -86,10 +127,12 @@ type registeredRoute struct {
 }
 
 var (
-	routeMetaMu sync.RWMutex
-	routeMeta   []registeredRoute
-	routeMux    *http.ServeMux
-	routeGroups map[string]string
+	routeMetaMu   sync.RWMutex
+	routeMeta     []registeredRoute
+	routeMux      *http.ServeMux
+	routePathMux  *http.ServeMux
+	routeGroups   map[string]string
+	routePathSeen map[string]bool
 )
 
 func RegisteredGroups() []string {
@@ -119,70 +162,167 @@ func AccessOf(method, pattern string) (Access, bool) {
 func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	routeMetaMu.RLock()
 	mux := routeMux
+	pathMux := routePathMux
 	groups := routeGroups
 	routeMetaMu.RUnlock()
 	if mux == nil {
 		return false, "", ""
 	}
-	_, pat := mux.Handler(r)
+	if r.Method == http.MethodConnect {
+		_, pat := mux.Handler(r)
+		if pat == "" || pat == "/" {
+			return false, "", ""
+		}
+		group := groups[pat]
+		method, pattern, _ := strings.Cut(pat, " ")
+		return servedByGo(method, pattern, group), group, pat
+	}
+	_, pat := pathMux.Handler(r)
 	if pat == "" || pat == "/" {
 		return false, "", ""
 	}
-	group := groups[pat]
-	if group != "" && !P2GroupEnabled(group) {
-		return false, group, pat
+	method := lookupMethod(r.Method)
+	entries := metaForPattern(pat)
+	for _, e := range entries {
+		if e.method == method {
+			return servedByGo(method, pat, e.group), e.group, method + " " + pat
+		}
 	}
-	return true, group, pat
+	if len(entries) == 0 {
+		return false, "", ""
+	}
+	group := entries[0].group
+	for _, e := range entries {
+		if e.method == http.MethodGet {
+			group = e.group
+		}
+	}
+	return serves405(entries, method, pat), group, r.Method + " " + pat
 }
 
-func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+func metaForPattern(pattern string) []registeredRoute {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	var out []registeredRoute
+	for _, e := range routeMeta {
+		if e.pattern == pattern {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func lookupMethod(method string) string {
+	if method == http.MethodHead {
+		return http.MethodGet
+	}
+	return method
+}
+
+func resolverFor(d Deps, child auth.ChildAuthenticator) auth.Resolver {
+	var fleet func(ctx context.Context) []string
+	if d.FleetOperators != nil {
+		var once sync.Once
+		var list []string
+		fleet = func(ctx context.Context) []string {
+			once.Do(func() { list = d.FleetOperators(ctx) })
+			return list
+		}
+	}
+	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: fleet, Child: child}
+}
+
+func recordRoute(method, pattern, group string, a Access) {
 	routeMetaMu.Lock()
 	full := method + " " + pattern
 	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: a})
 	if routeMux == nil {
 		routeMux = http.NewServeMux()
+		routePathMux = http.NewServeMux()
 		routeGroups = make(map[string]string)
+		routePathSeen = make(map[string]bool)
 	}
 	routeMux.HandleFunc(full, func(http.ResponseWriter, *http.Request) {})
 	routeGroups[full] = group
+	if !routePathSeen[pattern] {
+		routePathSeen[pattern] = true
+		routePathMux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) {})
+	}
 	routeMetaMu.Unlock()
+}
 
+func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+	recordRoute(method, pattern, group, a)
+
+	rule := childRuleFor(method, pattern)
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
 			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
 			return
 		}
-		if d.DB == nil || (group != "" && !P2GroupEnabled(group)) || forwardToRust(*d, a, r) {
+		child := wiredChildAuth()
+		if rule == childRoleRequired && auth.CarriesChildCredentials(r.Header) {
+			refuseChildWithoutRole(w, r, d, child)
+			return
+		}
+		rule := rule
+		if d.Live && auth.CarriesChildCredentials(r.Header) {
+			if !liveChildOpen(method, pattern, rule) || !servedByGo(method, pattern, group) {
+				d.Upstream.ServeHTTP(w, r)
+				return
+			}
+			rule = childServed
+		}
+		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}
-		if write && !rustReady(d.Upstream, w, r) {
-			return
+		serve := func(d Deps) {
+			h := h
+			if d.Refuse != nil {
+				if no := d.Refuse(method, pattern); no != nil {
+					h = no
+				}
+			}
+			if a == SelfAuthenticated {
+				h.ServeHTTP(w, r)
+				return
+			}
+			auth.Middleware(resolverFor(d, child))(gate(a, rule, d.Live, h)).ServeHTTP(w, r)
 		}
-		if a == SelfAuthenticated {
-			h.ServeHTTP(w, r)
-			return
-		}
-		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators})(gate(a, h)).ServeHTTP(w, r)
+		whileReadable(d, w, r, func(d Deps) {
+			if !write {
+				serve(d)
+			} else if d.Standalone || rustReady(d.Upstream, w, r) {
+				whileReadable(&d, w, r, serve)
+			}
+		})
 	}))
 }
 
-func gate(a Access, h http.Handler) http.Handler {
+func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
+	kinds := []auth.Kind{auth.User}
 	switch a {
 	case UserAndBot:
-		return auth.Require(auth.User, auth.Bot)(h)
+		kinds = append(kinds, auth.Bot)
 	case UserBotAndService:
-		return auth.Require(auth.User, auth.Bot, auth.Service)(h)
-	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
-		return auth.Require(auth.User)(h)
+		kinds = append(kinds, auth.Bot, auth.Service)
+	case UserAndProxiedBot:
+		if live {
+			kinds = append(kinds, auth.Bot)
+		}
+	case UserOnly, SelfAuthenticated:
 	}
-	return auth.Require(auth.User)(h)
+	if child == childServed {
+		kinds = append(kinds, auth.Child)
+	}
+	return auth.Require(kinds...)(h)
 }
 
-func forwardToRust(d Deps, a Access, r *http.Request) bool {
+func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
 	if auth.CarriesChildCredentials(r.Header) {
-		return true
+		return !childHere
 	}
-	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+	return !d.Live && a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
 }

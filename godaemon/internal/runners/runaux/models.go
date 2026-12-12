@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -49,6 +50,13 @@ func (m *Models) execRaw(ctx context.Context, host, script string, timeout time.
 	fence, ok := m.Hosts.Fence(ctx, host)
 	if !ok {
 		return ports.ExecResult{}, fmt.Errorf("unknown host `%s`", host)
+	}
+	if host != localHost {
+		path, ok := m.Hosts.RemotePath(ctx, fence)
+		if !ok {
+			return ports.ExecResult{}, fmt.Errorf("host `%s` changed generation; refusing to run", host)
+		}
+		script = hosts.RemotePathPrefix(path) + script
 	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -94,8 +102,6 @@ func (m *Models) codexRPCLocal(ctx context.Context, exe string, lines []string, 
 	if home != nil {
 		env["CODEX_HOME"] = *home
 	}
-	ctx, cancel := context.WithTimeout(ctx, localRPCTimeout)
-	defer cancel()
 	proc, err := m.Spawn.Spawn(ctx, ports.StdioSpec{Program: exe, Args: []string{"app-server"}, Env: env})
 	if err != nil {
 		return nil, fmt.Errorf("spawn %s app-server: %w", exe, err)
@@ -130,7 +136,13 @@ func (m *Models) codexRPCIn(ctx context.Context, host string, home *string, meth
 		exe = "codex"
 	}
 	if host == localHost {
-		return m.codexRPCLocal(ctx, exe, lines, home)
+		limited, cancel := context.WithTimeout(ctx, localRPCTimeout)
+		defer cancel()
+		resp, err := m.codexRPCLocal(limited, exe, lines, home)
+		if err != nil && ctx.Err() == nil && errors.Is(limited.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("codex app-server `%s` timed out", method)
+		}
+		return resp, err
 	}
 	quoted := make([]string, 0, len(lines))
 	for _, l := range lines {
@@ -312,6 +324,12 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 			return nil, err
 		}
 		source, models = src, list
+	case muse.Kind:
+		list, err := m.museModelList(ctx, host, identity)
+		if err != nil {
+			return nil, err
+		}
+		source, models = "muse-cli", list
 	default:
 		return nil, fmt.Errorf("unknown kind `%s`", kind)
 	}

@@ -102,7 +102,7 @@ func TestShimsOrderMatchesRustShimsFunction(t *testing.T) {
 	for _, sh := range Shims() {
 		names = append(names, sh.Name)
 	}
-	if got, want := strings.Join(names, " "), "herdr cargo pkill killall agm"; got != want {
+	if got, want := strings.Join(names, " "), "herdr cargo pkill killall agm muse"; got != want {
 		t.Fatalf("shim names = %q, want %q (crates/am-base/src/shim_refresh.rs shims())", got, want)
 	}
 }

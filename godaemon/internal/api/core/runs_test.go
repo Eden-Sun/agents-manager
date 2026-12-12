@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expectreq"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relaypolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,9 +33,9 @@ import (
 )
 
 const (
-	uiToken    = "ui-token-for-core-tests-0123456789abcdef"
-	plainToken = "bot-token-plain-0123456789abcdef0123"
-	agmToken   = "bot-token-agm-0123456789abcdef012345"
+	testUIToken = "ui-token-for-core-tests-0123456789abcdef"
+	plainToken  = "bot-token-plain-0123456789abcdef0123"
+	agmToken    = "bot-token-agm-0123456789abcdef012345"
 )
 
 const authSeed = `
@@ -83,12 +85,53 @@ type fakes struct {
 	out       ports.PromptOut
 	relays    []prompt.RelaySrc
 	tz        string
+	agentsErr error
 	recheck   RecheckResult
 	clusters  []expertcluster.Cluster
 	scope     *expertcluster.Scope
 	reconcile func()
 	followups map[string]map[string]any
 	followed  []string
+	start     func(bot string) error
+	intercept map[string]any
+	idle      bool
+	claim     *string
+	capHit    bool
+	apiStart  *string
+	apiOut    ports.PromptOut
+	apiErr    error
+}
+
+func (f *fakes) Intercept(_ context.Context, in responder.Incoming) (map[string]any, error) {
+	f.calls = append(f.calls, "intercept:"+in.TargetBotID+":"+in.FromBotID)
+	return f.intercept, nil
+}
+func (f *fakes) MemberIdle(context.Context, string) bool { return f.idle }
+func (f *fakes) ClaimTarget(_ context.Context, _, bot, _ string) (*string, error) {
+	f.calls = append(f.calls, "claim:"+bot)
+	if f.claim == nil {
+		return &bot, nil
+	}
+	return f.claim, nil
+}
+func (f *fakes) TotalCapReached(context.Context, string) (bool, string, string, error) {
+	return f.capHit, "1", "1.5", nil
+}
+func (f *fakes) NativeStart(_ context.Context, bot string) (*string, error) {
+	f.calls = append(f.calls, "api-start:"+bot)
+	return f.apiStart, nil
+}
+func (f *fakes) APINativePromptTTL(_ context.Context, bot ports.BotID, text, crid string, ttl int64, attachments []string, _ *string) (ports.PromptOut, error) {
+	f.calls = append(f.calls, fmt.Sprintf("api-prompt:%s:%s:%s:%d:%v", bot, text, crid, ttl, attachments))
+	return f.apiOut, f.apiErr
+}
+
+func (f *fakes) StartBot(_ context.Context, bot ports.BotID) (ports.RunID, error) {
+	f.calls = append(f.calls, "start:"+bot)
+	if f.start == nil {
+		return "", nil
+	}
+	return "", f.start(bot)
 }
 
 func (f *fakes) RedirectedOpen(context.Context, string, string) (bool, error) { return false, nil }
@@ -128,7 +171,7 @@ func (f *fakes) Recheck(ctx context.Context, bot string) (RecheckResult, error) 
 }
 
 func (f *fakes) AgentsFresh(context.Context) (ports.AgentsConfig, error) {
-	return ports.AgentsConfig{UserTimeZone: f.tz}, nil
+	return ports.AgentsConfig{UserTimeZone: f.tz}, f.agentsErr
 }
 
 func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {
@@ -279,12 +322,13 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Helper()
 	t.Setenv(deps.P2GroupsEnv, Group)
 	up := &upstream{}
-	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(uiToken), Upstream: up})
+	deps.Configure(deps.Deps{DB: openAuthDB(t, liveSeed), UIToken: auth.Fixed(testUIToken), Upstream: up})
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
-		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f}); err != nil {
+	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
+		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(reset)
@@ -292,12 +336,22 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 }
 
 var (
-	asUser  = []string{"X-AM-Token", uiToken}
+	asUser  = []string{"X-AM-Token", testUIToken}
 	asPlain = []string{"X-AM-Bot-Id", "plain", "X-AM-Bot-Token", plainToken}
 	asAGM   = []string{"X-AM-Bot-Id", "agm", "X-AM-Bot-Token", agmToken}
 )
 
 func (e *env) do(method, path, body string, headers []string) *httptest.ResponseRecorder {
+	return e.serve(e.req(method, path, body, headers))
+}
+
+func (e *env) serve(r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	return w
+}
+
+func (e *env) req(method, path, body string, headers []string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "127.0.0.1"
 	if body != "" {
@@ -306,9 +360,7 @@ func (e *env) do(method, path, body string, headers []string) *httptest.Response
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
-	w := httptest.NewRecorder()
-	e.h.ServeHTTP(w, r)
-	return w
+	return r
 }
 
 func want(t *testing.T, w *httptest.ResponseRecorder, status int, body string) {
@@ -344,11 +396,12 @@ func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
 	e.calls(t, "interrupt:b:-,interrupt:b:t1,interrupt:b:-")
 }
 
-func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
+func TestInterruptRejectsANonStringTurnIDWithoutForwarding(t *testing.T) {
 	e := newEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
-	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
-		t.Fatalf("got %d, hits %v", w.Code, e.up.hits)
+	wantBody := `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: turn_id: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 12"}`
+	if w.Code != http.StatusUnprocessableEntity || w.Body.String() != wantBody || len(e.up.hits) != 0 {
+		t.Fatalf("got %d %s hits %v, want 422 %s", w.Code, w.Body, e.up.hits, wantBody)
 	}
 	e.calls(t, "")
 }

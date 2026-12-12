@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
@@ -13,16 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-var hostConnGaps = map[string]string{
-	"peers.Identities":    "W6 #2525：config store 的 identities；未接前偵測只看到空身份清單",
-	"peers.Events":        "W6 #2525：hostwire.HostChanges（HostChanged／BaselineDetected／Forget／Removed／IsSharedHost）；未接前只記 warn",
-	"peers.Reconcile":     "W1A #2518：連上後的 reconcile；未接前一律視為失敗，不 rearm relay、autostart 帶 unreconciled",
-	"peers.RearmRelay":    "W1D #2529：relay-watch rearm",
-	"peers.BeforeDetect":  "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
-	"peers.BeforeTighten": "W2 #2521：remote purge 與 shim refresh",
-	"peers.AfterTighten":  "W2 #2521：remote guard",
-	"peers.Autostart":     "W2 #2521：主機連上後的 autostart",
-}
+var hostConnGaps = map[string]string{}
 
 type hostConnPeers struct {
 	Identities    func(ctx context.Context) []tools.Identity
@@ -31,6 +21,7 @@ type hostConnPeers struct {
 	RearmRelay    func(ctx context.Context, host string)
 	BeforeDetect  func(ctx context.Context, host string)
 	BeforeTighten func(ctx context.Context, host string)
+	RefreshShims  func(ctx context.Context, host string)
 	AfterTighten  func(ctx context.Context, host string)
 	Autostart     func(ctx context.Context, host string, reconciled bool)
 }
@@ -47,6 +38,7 @@ func (p *hostConnPeers) missing() []string {
 		{"peers.RearmRelay", p.RearmRelay != nil},
 		{"peers.BeforeDetect", p.BeforeDetect != nil},
 		{"peers.BeforeTighten", p.BeforeTighten != nil},
+		{"peers.RefreshShims", p.RefreshShims != nil},
 		{"peers.AfterTighten", p.AfterTighten != nil},
 		{"peers.Autostart", p.Autostart != nil},
 	} {
@@ -139,6 +131,7 @@ func (h hostConnHooks) BeforeDetect(ctx context.Context, host string) {
 
 func (h hostConnHooks) BeforeTighten(ctx context.Context, host string) {
 	call("BeforeTighten", h.p.BeforeTighten, ctx, host)
+	call("RefreshShims", h.p.RefreshShims, ctx, host)
 }
 
 func (h hostConnHooks) AfterTighten(ctx context.Context, host string) {
@@ -164,24 +157,28 @@ type hostConns struct {
 	loops *hostloops.Set
 }
 
-func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache) (*hostConns, error) {
+func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector, session string) (*hostConns, error) {
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
 	if err != nil {
 		return nil, err
 	}
-	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.deny, Hooks: hooks})
+	m, err := mgr.New(mgr.Config{
+		Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session),
+		Slug: c.rt.RuntimeMeta.Instance(), HasSlug: c.rt.RuntimeMeta.Isolated(), Hooks: hooks,
+	})
 	if err != nil {
 		return nil, err
 	}
 	set, err := hostloops.New(hostloops.Deps{
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
-		Detector:    hostloops.ToolsDetector{Deps: tools.Deps{Exec: c.rt.HostExec, Auth: auth, Cache: cache, Now: db.Now, Config: peers.identities}},
+		Detector:    detector,
 		DetectHooks: hooks,
-		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
-		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
+		Aliases:     hostAliases(c.rt.HostExec, auth, cache),
+		Versions:    hostVersions(c.rt.HostExec, auth, cache, m),
 		Exec:        c.rt.HostExec,
+		Instance:    c.rt.RuntimeMeta.Instance(),
 	})
 	if err != nil {
 		return nil, err
@@ -201,10 +198,10 @@ func (p *hostConnPeers) identities(ctx context.Context) []tools.Identity {
 	return p.Identities(ctx)
 }
 
-func (d *denyPort) StartMaster(_ context.Context, host string, _ []string) (ports.SSHMaster, error) {
-	return nil, d.refuse("ssh master " + host)
+func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {
+	return hostloops.ToolsAliases{Cache: cache, Auth: auth, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
 }
 
-func (d *denyPort) Control(context.Context, []string) ([]byte, error) {
-	return nil, d.refuse("ssh control")
+func hostVersions(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache, m *mgr.Manager) hostloops.MgrVersions {
+	return hostloops.MgrVersions{Mgr: m, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}, Cache: cache}
 }

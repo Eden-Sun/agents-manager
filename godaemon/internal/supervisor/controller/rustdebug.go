@@ -26,6 +26,8 @@ var lcVariant = map[ports.LcErrorKind]string{
 	ports.LcUpstream:      "Upstream",
 }
 
+func LcDebug(err error) string { return lcDebug(err) }
+
 func lcDebug(err error) string {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
