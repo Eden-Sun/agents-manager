@@ -262,24 +262,19 @@ async fn refresh_tokens(client: &reqwest::Client, ep: &Endpoints, state_path: &P
     Ok(access)
 }
 
-/// 同目錄 0600 暫存檔 → rename 蓋回。
 pub fn write_state(state_path: &Path, v: &Value) -> Result<(), String> {
     use std::io::Write as _;
-    let dir = state_path.parent().ok_or("state_path")?;
-    let name = state_path.file_name().ok_or("state_path")?.to_string_lossy().into_owned();
-    let tmp = dir.join(format!(".{name}.tmp{}", std::process::id()));
+    use crate::claude_console_balance::{StateDir, create_private_file, replace_state_file};
     let result = (|| {
-        crate::claude_console_balance::create_private_file(&tmp).map_err(|_| "state_write".to_string())?;
-        let bytes = serde_json::to_vec(v).map_err(|_| "state_write".to_string())?;
-        let mut f = std::fs::OpenOptions::new().write(true).open(&tmp).map_err(|_| "state_write".to_string())?;
-        f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|_| "state_write".to_string())?;
-        crate::claude_console_balance::set_mode_600(&tmp).map_err(|_| "state_write".to_string())?;
-        std::fs::rename(&tmp, state_path).map_err(|_| "state_write".to_string())
+        let dir = StateDir::new(state_path)?;
+        let tmp = dir.file();
+        let bytes = serde_json::to_vec(v).map_err(|_| "state_write")?;
+        let mut f = create_private_file(&tmp).map_err(|_| "state_write")?;
+        f.write_all(&bytes).and_then(|_| f.sync_all()).map_err(|_| "state_write")?;
+        drop(f);
+        replace_state_file(&tmp, state_path)
     })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    result.map_err(|_| "state_write".into())
 }
 
 /// 讀一次（不含逾時包裝）。
@@ -370,17 +365,12 @@ pub struct Active {
 }
 
 /// 設定現在要不要跑；不跑回 `None`（OpenAI API 沒開、console 關閉、登入態檔不存在）。
-pub async fn active(app: &Arc<App>) -> Option<Active> {
+async fn active(app: &Arc<App>, cleanup: bool) -> Option<Active> {
     let cfg = app.cfg.get().await;
     let c = &cfg.openai_api;
-    if !c.enabled || !c.console_balance_enabled {
-        return None;
-    }
-    let home = std::env::var("HOME").unwrap_or_default();
-    let path = PathBuf::from(crate::config::expand_home(&c.console_state_file, &home));
-    if !path.is_file() {
-        return None;
-    }
+    let path = crate::claude_console_balance::configured_state_path(
+        &c.console_state_file, c.enabled && c.console_balance_enabled, cleanup,
+    )?;
     let tz = cfg.agents.time_zone().parse().unwrap_or(chrono_tz::Asia::Taipei);
     Some(Active { path, every: Duration::from_secs(c.console_balance_interval_minutes.max(5) * 60), org_id: c.console_org_id.clone(), tz })
 }
@@ -388,11 +378,16 @@ pub async fn active(app: &Arc<App>) -> Option<Active> {
 /// 讀一次並放進快照；不該跑就清掉快照。
 pub async fn refresh(app: &Arc<App>) -> Option<Duration> {
     let st = &app.claude_api.openai_console;
-    let Some(a) = active(app).await else {
+    let Some(a) = active(app, true).await else {
         *st.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return None;
     };
-    let snap = fetch_once(st, &Endpoints::official(), &a.path, a.org_id.as_deref(), a.tz).await;
+    let endpoints = Endpoints::official();
+    let snap = tokio::select! {
+        biased;
+        _ = app.shutdown.cancelled() => return None,
+        snap = fetch_once(st, &endpoints, &a.path, a.org_id.as_deref(), a.tz) => snap,
+    };
     if snap.status != Status::Ok {
         tracing::warn!(status = snap.status.as_str(), error = snap.error.as_deref().unwrap_or(""), "openai console balance: fetch did not succeed");
     }
@@ -420,7 +415,7 @@ pub fn spawn_ticker(app: &Arc<App>) {
 
 /// `GET /api/openai-api/balance` 用。
 pub async fn current_json(app: &Arc<App>) -> Value {
-    let configured = active(app).await.is_some();
+    let configured = active(app, false).await.is_some();
     let snap = app.claude_api.openai_console.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
     console_json(snap.as_ref(), configured)
 }

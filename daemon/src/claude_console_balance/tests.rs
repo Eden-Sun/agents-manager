@@ -159,7 +159,7 @@ async fn fetch_ok_closes_and_writes_state_back() {
     use std::os::unix::fs::PermissionsExt;
     let (_d, p) = state_dir(r#"{"cookies":[{"name":"old"}]}"#);
     let r = FakeRunner::new(Ok(EN_PAGE.into()));
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Ok);
     assert_eq!(snap.data.unwrap().total_usd(), 96.99);
     assert_eq!(r.count("close"), 2, "先收殘留 session、讀完再收一次");
@@ -173,7 +173,7 @@ async fn fetch_ok_closes_and_writes_state_back() {
 async fn logged_out_does_not_touch_state_but_closes() {
     let (_d, p) = state_dir(r#"{"cookies":[{"name":"old"}]}"#);
     let r = FakeRunner::new(Ok("Continue with Google".into()));
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::LoggedOut);
     assert_eq!(r.count("save"), 0);
     assert!(std::fs::read_to_string(&p).unwrap().contains("old"));
@@ -184,21 +184,21 @@ async fn logged_out_does_not_touch_state_but_closes() {
 async fn open_failure_still_closes() {
     let (_d, p) = state_dir("{}");
     let mut r = FakeRunner::new(Ok(String::new()));
-    r.open_err = Some("boom".into());
-    let snap = fetch_once(&r, &p).await;
+    r.open_err = Some("agent-browser exited 1".into());
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Error);
-    assert_eq!(snap.error.as_deref(), Some("boom"));
+    assert_eq!(snap.error.as_deref(), Some("agent-browser exited 1"));
     assert_eq!(r.count("close"), 2);
 }
 
-const CONNECT_ERR: &str = "✗ Could not configure browser: Failed to connect: No such file or directory (os error 2)";
+const CONNECT_ERR: &str = "agent-browser connection failed (exit 1)";
 
 #[tokio::test(start_paused = true)]
 async fn open_retries_on_failed_to_connect_then_succeeds() {
     let (_d, p) = state_dir(r#"{"cookies":[{"name":"old"}]}"#);
     let r = FakeRunner::new(Ok(EN_PAGE.into()));
     r.open_errs_once.lock().unwrap().push(CONNECT_ERR.into());
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Ok);
     assert_eq!(r.count("open"), 2);
     assert_eq!(r.count("close"), 2);
@@ -209,9 +209,9 @@ async fn open_connect_failures_exhaust_retries_and_still_close() {
     let (_d, p) = state_dir("{}");
     let mut r = FakeRunner::new(Ok(EN_PAGE.into()));
     r.open_err = Some(CONNECT_ERR.into());
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Error);
-    assert!(snap.error.unwrap().contains("Failed to connect"));
+    assert_eq!(snap.error.as_deref(), Some(CONNECT_ERR));
     assert_eq!(r.count("open"), 1 + OPEN_RETRIES);
     assert_eq!(r.count("close"), 2);
 }
@@ -220,8 +220,8 @@ async fn open_connect_failures_exhaust_retries_and_still_close() {
 async fn open_non_connect_failure_is_not_retried() {
     let (_d, p) = state_dir("{}");
     let mut r = FakeRunner::new(Ok(String::new()));
-    r.open_err = Some("boom".into());
-    let _ = fetch_once(&r, &p).await;
+    r.open_err = Some("agent-browser exited 1".into());
+    let _ = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(r.count("open"), 1);
 }
 
@@ -229,7 +229,7 @@ async fn open_non_connect_failure_is_not_retried() {
 async fn get_text_failure_still_closes() {
     let (_d, p) = state_dir("{}");
     let r = FakeRunner::new(Err("get failed".into()));
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Error);
     assert_eq!(r.count("close"), 2);
 }
@@ -238,7 +238,7 @@ async fn get_text_failure_still_closes() {
 async fn unparseable_page_polls_then_parse_failed() {
     let (_d, p) = state_dir("{}");
     let r = FakeRunner::new(Ok("nothing useful".into()));
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::ParseFailed);
     assert_eq!(r.count("text"), MAX_POLLS);
     assert_eq!(r.count("close"), 2);
@@ -249,12 +249,12 @@ async fn bad_saved_state_keeps_original_file() {
     let (_d, p) = state_dir(r#"{"cookies":[{"name":"old"}]}"#);
     let mut r = FakeRunner::new(Ok(EN_PAGE.into()));
     r.saved = Some(r#"{"cookies":[]}"#.into());
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Ok, "寫回失敗不影響讀到的餘額");
     assert!(std::fs::read_to_string(&p).unwrap().contains("old"));
     assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1);
     r.saved = None;
-    let snap = fetch_once(&r, &p).await;
+    let snap = fetch_once(&r, &p, &CancellationToken::new()).await;
     assert_eq!(snap.status, Status::Ok);
     assert!(std::fs::read_to_string(&p).unwrap().contains("old"));
 }
@@ -301,18 +301,29 @@ fn exe_chain_dirs_follows_two_hop_symlink_chain() {
 struct LateStateRunner {
     tmp: StdMutex<Option<PathBuf>>,
     closes: StdMutex<usize>,
+    hang: bool,
+    saving: tokio::sync::Notify,
 }
 
 impl BrowserRunner for LateStateRunner {
-    fn run(&self, a: Vec<String>, _timeout: Duration) -> impl Future<Output = Result<String, String>> + Send {
+    fn run(&self, a: Vec<String>, timeout: Duration) -> impl Future<Output = Result<String, String>> + Send {
+        let mut wait = None;
         let result = if a.iter().any(|v| v == "save") {
             *self.tmp.lock().unwrap() = Some(PathBuf::from(a.last().unwrap()));
+            self.saving.notify_one();
+            if self.hang {
+                wait = Some(timeout);
+            }
             Err("timeout".to_string())
         } else if a.iter().any(|v| v == "close") {
             let mut closes = self.closes.lock().unwrap();
             *closes += 1;
             if *closes == 2 {
-                std::fs::write(self.tmp.lock().unwrap().as_ref().unwrap(), "fake late state").unwrap();
+                if self.hang {
+                    wait = Some(timeout);
+                } else {
+                    std::fs::write(self.tmp.lock().unwrap().as_ref().unwrap(), "fake late state").unwrap();
+                }
             }
             Ok(String::new())
         } else if a.iter().any(|v| v == "text") {
@@ -320,17 +331,24 @@ impl BrowserRunner for LateStateRunner {
         } else {
             Ok(String::new())
         };
-        async move { result }
+        async move {
+            if let Some(wait) = wait {
+                tokio::time::sleep(wait).await;
+                return Err("agent-browser timed out".into());
+            }
+            result
+        }
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn late_state_write_is_removed_after_closing() {
     let (_d, path) = state_dir("fake original state");
-    let runner = LateStateRunner { tmp: StdMutex::new(None), closes: StdMutex::new(0) };
-    let _ = fetch_once(&runner, &path).await;
+    let runner = late_runner(false);
+    let _ = fetch_once(&runner, &path, &CancellationToken::new()).await;
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "fake original state");
-    assert!(!state_tmp_path(&path).unwrap().exists());
+    assert!(!runner.tmp.lock().unwrap().as_ref().unwrap().exists());
+    assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
 }
 
 #[test]
@@ -338,7 +356,7 @@ fn stale_state_cleanup_only_removes_matching_regular_files() {
     let (_d, path) = state_dir("fake original state");
     let dir = path.parent().unwrap();
     let stale = dir.join(format!(".state.json.tmp{}0", std::process::id()));
-    let own = state_tmp_path(&path).unwrap();
+    let own = dir.join(format!(".state.json.tmp{}", std::process::id()));
     let other = dir.join(".state.json.tmp-not-a-number");
     let link = dir.join(".state.json.tmp123456789123456789");
     std::fs::write(&stale, "fake").unwrap();
@@ -346,10 +364,174 @@ fn stale_state_cleanup_only_removes_matching_regular_files() {
     std::fs::write(&other, "fake").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(&path, &link).unwrap();
+    mark_age(&stale, 11);
+    mark_age(&own, 9);
+    mark_age(&other, 11);
     clean_stale_state_files(&path);
     assert!(!stale.exists());
     assert!(own.exists() && other.exists());
     #[cfg(unix)]
     assert!(std::fs::symlink_metadata(link).unwrap().file_type().is_symlink());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "fake original state");
+}
+
+fn late_runner(hang: bool) -> LateStateRunner {
+    LateStateRunner {
+        tmp: StdMutex::new(None),
+        closes: StdMutex::new(0),
+        hang,
+        saving: tokio::sync::Notify::new(),
+    }
+}
+
+fn mark_age(path: &Path, minutes: u64) {
+    let modified = SystemTime::now() - Duration::from_secs(minutes * 60);
+    std::fs::File::open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn state_save_and_close_timeout_prevent_a_late_write() {
+    let (_d, path) = state_dir("fake original state");
+    let runner = late_runner(true);
+    let start = Instant::now();
+    let snap = fetch_once(&runner, &path, &CancellationToken::new()).await;
+    assert_eq!(snap.status, Status::Ok);
+    assert!(start.elapsed() >= TOTAL_BUDGET + CLOSE_BUDGET);
+    assert!(start.elapsed() < TOTAL_BUDGET + CLOSE_BUDGET + Duration::from_secs(1));
+    assert_eq!(*runner.closes.lock().unwrap(), 2);
+    assert_late_write_fails(&runner, &path);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_during_save_cancels_before_the_bounded_final_close() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, path) = state_dir("fake original state");
+    let runner = late_runner(true);
+    let shutdown = CancellationToken::new();
+    let (snap, shutdown_at) = tokio::join!(
+        fetch_once(&runner, &path, &shutdown),
+        async {
+            runner.saving.notified().await;
+            let tmp = runner.tmp.lock().unwrap().clone().unwrap();
+            let dir = tmp.parent().unwrap();
+            assert_eq!(dir.parent(), path.parent());
+            assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o777, 0o700);
+            shutdown.cancel();
+            Instant::now()
+        }
+    );
+    assert_eq!(snap.error.as_deref(), Some("agent-browser canceled"));
+    assert!(shutdown_at.elapsed() >= CLOSE_BUDGET);
+    assert!(shutdown_at.elapsed() < Duration::from_secs(30));
+    assert_eq!(*runner.closes.lock().unwrap(), 2);
+    assert_late_write_fails(&runner, &path);
+}
+
+fn assert_late_write_fails(runner: &LateStateRunner, path: &Path) {
+    let tmp = runner.tmp.lock().unwrap().clone().unwrap();
+    let err = std::fs::write(tmp, "fake late state").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    assert_eq!(std::fs::read(path).unwrap(), b"fake original state");
+    assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn disabled_or_missing_state_sweeps_only_old_matching_entries() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = crate::testing::scratch_dir("console-balance-start");
+    let path = root.join("fake-state");
+    let old_file = root.join(".fake-state.tmp123");
+    let recent_file = root.join(".fake-state.tmp456");
+    let old_dir = root.join(format!(".fake-state.tmp-{}", "a".repeat(32)));
+    let recent_dir = root.join(format!(".fake-state.tmp-{}", "b".repeat(32)));
+    let other_dir = root.join(format!(".fake-state.tmp-{}", "c".repeat(33)));
+    let link = root.join(format!(".fake-state.tmp-{}", "d".repeat(32)));
+    for p in [&old_file, &recent_file] {
+        std::fs::write(p, "fake state").unwrap();
+    }
+    for p in [&old_dir, &recent_dir, &other_dir] {
+        std::fs::create_dir(p).unwrap();
+        std::fs::write(p.join("fake-file"), "fake state").unwrap();
+    }
+    std::os::unix::fs::symlink(&other_dir, &link).unwrap();
+    let link_c = std::ffi::CString::new(link.as_os_str().as_bytes()).unwrap();
+    let time = (SystemTime::now() - std::time::UNIX_EPOCH).unwrap().as_secs() as libc::time_t - 660;
+    let times = [libc::timespec { tv_sec: time, tv_nsec: 0 }; 2];
+    assert_eq!(unsafe { libc::utimensat(libc::AT_FDCWD, link_c.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) }, 0);
+    for p in [&old_file, &old_dir, &other_dir] {
+        mark_age(p, 11);
+    }
+    for p in [&recent_file, &recent_dir] {
+        mark_age(p, 9);
+    }
+
+    std::fs::write(&path, "fake disabled state").unwrap();
+    assert!(configured_state_path(path.to_str().unwrap(), false, true).is_none());
+    assert!(!old_file.exists() && !old_dir.exists());
+    assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+    assert!(recent_file.exists() && recent_dir.exists() && other_dir.exists());
+
+    std::fs::write(&old_file, "fake state").unwrap();
+    mark_age(&old_file, 11);
+    std::fs::remove_file(&path).unwrap();
+    assert!(configured_state_path(path.to_str().unwrap(), true, true).is_none());
+    assert!(!old_file.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn browser_stderr_keeps_fake_state_out_of_log_and_response() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_d, path) = state_dir("fake original state");
+    let exe = path.with_file_name("fake-agent-browser");
+    std::fs::write(&exe, r#"#!/bin/sh
+printf '%s\n' 'fake-login-fragment' "$4" >&2
+exit 7
+"#).unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sink = crate::api_bot::LogSink::default();
+    let subscriber = tracing_subscriber::fmt().with_writer(sink.clone()).with_ansi(false).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let snap = fetch_once(&RealRunner { exe }, &path, &CancellationToken::new()).await;
+    let json = console_json(Some(&snap), true);
+    let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(json["error"], "agent-browser exited 7");
+    assert!(log.contains("agent-browser exited 7"));
+    for out in [&json.to_string(), &log] {
+        assert!(!out.contains("fake-login-fragment"));
+        assert!(!out.contains(path.to_str().unwrap()));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_is_never_published_as_state() {
+    let (_d, path) = state_dir("fake original state");
+    let ref_file = path.with_file_name("fake-linked-state");
+    std::fs::write(&ref_file, "fake replacement state").unwrap();
+    let dir = StateDir::new(&path).unwrap();
+    std::os::unix::fs::symlink(&ref_file, dir.file()).unwrap();
+    assert_eq!(replace_state_file(&dir.file(), &path).unwrap_err(), "state_temp_type");
+    assert_eq!(std::fs::read(&path).unwrap(), b"fake original state");
+}
+
+#[test]
+fn state_directories_are_unique_and_share_the_state_parent() {
+    let (_d, path) = state_dir("fake original state");
+    let a = StateDir::new(&path).unwrap();
+    let b = StateDir::new(&path).unwrap();
+    assert_ne!(a.file(), b.file());
+    assert_eq!(a.file().parent().unwrap().parent(), path.parent());
+    drop(a);
+    assert!(b.file().parent().unwrap().is_dir());
+}
+
+#[test]
+fn bare_state_name_is_made_absolute() {
+    let file = "fake-console-test-state";
+    assert_eq!(absolute_state_path(file), Some(std::env::current_dir().unwrap().join(file)));
 }

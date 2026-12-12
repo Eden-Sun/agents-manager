@@ -264,3 +264,15 @@ fn config_defaults() {
     assert_eq!(c.console_state_file, "~/.config/agents-manager/openai-console-state.json");
     assert!(c.console_org_id.is_none());
 }
+
+#[test]
+fn state_publication_failure_leaves_existing_bytes_and_no_temporary_directory() {
+    let root = crate::testing::scratch_dir("am-oai-console-write");
+    let path = root.join("fake-state");
+    std::fs::create_dir(&path).unwrap();
+    let original = path.join("fake-original");
+    std::fs::write(&original, b"fake original OpenAI state").unwrap();
+    assert_eq!(write_state(&path, &json!({"access_token": "fake replacement"})).unwrap_err(), "state_write");
+    assert_eq!(std::fs::read(&original).unwrap(), b"fake original OpenAI state");
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+}

@@ -6,26 +6,28 @@
 //!
 //! 規矩：
 //! - 固定 session `agm-console-balance`，讀完（含失敗路徑）一定 `close`；整個過程有總逾時，用 tokio 子行程，不擋 runtime。
-//! - 登入態檔不存在就不跑；內容、頁面文字以外的任何輸出都不進 log（只記錯誤類別與短訊息）。
-//! - 讀成功後用 `state save` 把更新過的 cookie 寫回同一檔（暫存檔 0600 → 驗證 → rename），延長登入態壽命。
 //! - 純解析（[`parse_console_billing`]）不碰 IO，中英文介面、未登入頁、格式變了都有單元測試。
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::io;
+use std::time::{Duration, SystemTime};
 
 use chrono::{Datelike, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use crate::state::App;
 
 pub const SESSION: &str = "agm-console-balance";
 const BILLING_URL: &str = "https://platform.claude.com/settings/billing";
-/// 整個讀取流程（open → 等頁面 → get text → state save → close）的總逾時。
 const TOTAL_BUDGET: Duration = Duration::from_secs(60);
+const STALE_AGE: Duration = Duration::from_secs(600);
 const CLOSE_BUDGET: Duration = Duration::from_secs(15);
+const CLEANUP_BUDGET: Duration = Duration::from_secs(10);
 const POLL_EVERY: Duration = Duration::from_secs(3);
 const MAX_POLLS: usize = 8;
 /// agent-browser 0.x `close` 之後幾秒內，同 session 的下一個指令會因 socket 已刪、背景 daemon 還在收而失敗
@@ -381,11 +383,13 @@ impl BrowserRunner for RealRunner {
                 cmd.env("PATH", p);
             }
             cmd.args(&args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-            let out = tokio::time::timeout(timeout, cmd.output()).await.map_err(|_| "agent-browser timed out".to_string())?.map_err(|e| format!("agent-browser spawn failed: {e}"))?;
+            let out = tokio::time::timeout(timeout, cmd.output()).await.map_err(|_| "agent-browser timed out".to_string())?.map_err(|_| "agent-browser spawn failed".to_string())?;
             if !out.status.success() {
-                let err = String::from_utf8_lossy(&out.stderr);
-                let first = err.lines().next().unwrap_or("").chars().take(160).collect::<String>();
-                return Err(format!("agent-browser exited {}: {first}", out.status.code().unwrap_or(-1)));
+                let code = out.status.code().unwrap_or(-1);
+                if String::from_utf8_lossy(&out.stderr).lines().next().is_some_and(|line| line.contains("Failed to connect")) {
+                    return Err(format!("agent-browser connection failed (exit {code})"));
+                }
+                return Err(format!("agent-browser exited {code}"));
             }
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         }
@@ -401,16 +405,29 @@ fn remaining(deadline: Instant) -> Duration {
 }
 
 /// 讀一次 Billing 頁。**一定** `close`，成功才把更新過的 cookie 寫回 `state_path`。
-pub async fn fetch_once<R: BrowserRunner>(r: &R, state_path: &Path) -> ConsoleSnapshot {
-    let deadline = Instant::now() + TOTAL_BUDGET;
-    clean_stale_state_files(state_path);
-    let _ = r.run(args(&["--session", SESSION, "close"]), CLOSE_BUDGET).await;
-    tokio::time::sleep(POST_CLOSE_WAIT.min(remaining(deadline))).await;
-    let result = fetch_inner(r, state_path, deadline).await;
-    if let Err(e) = r.run(args(&["--session", SESSION, "close"]), CLOSE_BUDGET).await {
-        tracing::warn!("claude console balance: close failed: {e}");
-    }
-    if let Some(tmp) = state_tmp_path(state_path) { let _ = std::fs::remove_file(tmp); }
+pub async fn fetch_once<R: BrowserRunner>(r: &R, state_path: &Path, shutdown: &CancellationToken) -> ConsoleSnapshot {
+    let result = match StateDir::new(state_path) {
+        Ok(dir) => {
+            let tmp = dir.file();
+            let deadline = Instant::now() + TOTAL_BUDGET;
+            let query = async {
+                let _ = close_browser(r).await;
+                tokio::time::sleep(POST_CLOSE_WAIT.min(remaining(deadline))).await;
+                fetch_inner(r, state_path, &tmp, deadline).await
+            };
+            let result = tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => Err("agent-browser canceled".into()),
+                result = query => result,
+            };
+            if let Err(e) = close_browser(r).await {
+                tracing::warn!("claude console balance: close failed: {e}");
+            }
+            dir.cleanup().await;
+            result
+        }
+        Err(e) => Err(e),
+    };
     let fetched_at = am_base::db::iso_at(Utc::now());
     match result {
         Ok(ParseOutcome::Ok(d)) => ConsoleSnapshot { status: Status::Ok, data: Some(d), fetched_at, error: None },
@@ -420,13 +437,19 @@ pub async fn fetch_once<R: BrowserRunner>(r: &R, state_path: &Path) -> ConsoleSn
     }
 }
 
-async fn fetch_inner<R: BrowserRunner>(r: &R, state_path: &Path, deadline: Instant) -> Result<ParseOutcome, String> {
+async fn close_browser<R: BrowserRunner>(r: &R) -> Result<(), String> {
+    tokio::time::timeout(CLOSE_BUDGET, r.run(args(&["--session", SESSION, "close"]), CLOSE_BUDGET))
+        .await
+        .map_err(|_| "agent-browser timed out".to_string())?
+}
+
+async fn fetch_inner<R: BrowserRunner>(r: &R, state_path: &Path, tmp: &Path, deadline: Instant) -> Result<ParseOutcome, String> {
     let state = state_path.to_string_lossy().into_owned();
     let mut attempt = 0;
     loop {
         match r.run(args(&["--session", SESSION, "--state", &state, "open", BILLING_URL]), remaining(deadline)).await {
             Ok(_) => break,
-            Err(e) if attempt < OPEN_RETRIES && e.contains("Failed to connect") && Instant::now() < deadline => {
+            Err(e) if attempt < OPEN_RETRIES && e.starts_with("agent-browser connection failed") && Instant::now() < deadline => {
                 attempt += 1;
                 tokio::time::sleep(OPEN_RETRY_EVERY.min(remaining(deadline))).await;
             }
@@ -446,58 +469,145 @@ async fn fetch_inner<R: BrowserRunner>(r: &R, state_path: &Path, deadline: Insta
         }
     }
     if matches!(outcome, ParseOutcome::Ok(_)) {
-        if let Err(e) = save_state_back(r, state_path, deadline).await {
+        if let Err(e) = save_state_back(r, state_path, tmp, deadline).await {
             tracing::warn!("claude console balance: state write-back skipped: {e}");
         }
     }
     Ok(outcome)
 }
 
-/// `state save` 到同目錄的 0600 暫存檔 → 驗證有 cookie → chmod 600 → rename 蓋回原檔。
-fn state_tmp_path(state_path: &Path) -> Option<PathBuf> {
-    let dir = state_path.parent()?;
-    let name = state_path.file_name()?.to_string_lossy();
-    Some(dir.join(format!(".{name}.tmp{}", std::process::id())))
+fn state_prefix(path: &Path) -> Option<String> {
+    Some(format!(".{}.tmp", path.file_name()?.to_string_lossy()))
 }
 
-fn clean_stale_state_files(state_path: &Path) {
-    let Some(dir) = state_path.parent() else { return };
-    let Some(name) = state_path.file_name() else { return };
-    let prefix = format!(".{}.tmp", name.to_string_lossy());
-    let own = format!("{prefix}{}", std::process::id());
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let Some(suffix) = name.strip_prefix(&prefix) else { continue };
-        if name == own || suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) { continue; }
-        if entry.file_type().is_ok_and(|kind| kind.is_file()) { let _ = std::fs::remove_file(entry.path()); }
+pub(crate) struct StateDir(PathBuf);
+
+impl StateDir {
+    pub(crate) fn new(path: &Path) -> Result<Self, String> {
+        let parent = path.parent().ok_or("state_path")?;
+        let prefix = state_prefix(path).ok_or("state_path")?;
+        let dir = parent.join(format!("{prefix}-{:032x}", rand::random::<u128>()));
+        create_state_dir(&dir).map_err(|_| "state_temp_create".to_string())?;
+        Ok(Self(dir))
+    }
+
+    pub(crate) fn file(&self) -> PathBuf {
+        self.0.join("state.json")
+    }
+
+    async fn cleanup(self) {
+        let cleanup = tokio::task::spawn_blocking(move || drop(self));
+        match tokio::time::timeout(CLEANUP_BUDGET, cleanup).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => tracing::warn!("console balance: state_temp_cleanup"),
+            Err(_) => tracing::warn!("console balance: state_temp_cleanup_timeout"),
+        }
     }
 }
 
-async fn save_state_back<R: BrowserRunner>(r: &R, state_path: &Path, deadline: Instant) -> Result<(), String> {
-    let dir = state_path.parent().ok_or("state path has no parent")?;
-    let name = state_path.file_name().ok_or("state path has no file name")?.to_string_lossy().into_owned();
-    let tmp = dir.join(format!(".{name}.tmp{}", std::process::id()));
-    let result = async {
-        create_private_file(&tmp).map_err(|e| format!("create tmp: {e}"))?;
-        r.run(args(&["--session", SESSION, "state", "save", &tmp.to_string_lossy()]), remaining(deadline)).await?;
-        validate_state_file(&tmp)?;
-        set_mode_600(&tmp).map_err(|e| format!("chmod: {e}"))?;
-        std::fs::rename(&tmp, state_path).map_err(|e| format!("rename: {e}"))
+impl Drop for StateDir {
+    fn drop(&mut self) {
+        remove_state_dir(&self.0);
     }
-    .await;
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
 }
 
 #[cfg(unix)]
-pub(crate) fn create_private_file(p: &Path) -> std::io::Result<()> {
+fn create_state_dir(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(path)
+}
+
+#[cfg(windows)]
+fn create_state_dir(path: &Path) -> io::Result<()> {
+    if path.symlink_metadata().is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    am_config::windows_fs::create_private_dir(path)
+}
+
+fn remove_state_dir(path: &Path) {
+    if let Err(e) = std::fs::remove_dir_all(path) {
+        if e.kind() != io::ErrorKind::NotFound {
+            tracing::warn!("console balance: state_temp_cleanup");
+        }
+    }
+}
+
+fn clean_stale_state_files(state_path: &Path) {
+    let (Some(dir), Some(prefix)) = (state_path.parent(), state_prefix(state_path)) else { return };
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            if e.kind() != io::ErrorKind::NotFound {
+                tracing::warn!("console balance: state_temp_scan");
+            }
+            return;
+        }
+    };
+    let now = SystemTime::now();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|name| name.strip_prefix(&prefix)) else { continue };
+        let Ok(info) = std::fs::symlink_metadata(entry.path()) else { continue };
+        if !info.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|age| age > STALE_AGE) {
+            continue;
+        }
+        if info.is_dir() && suffix.strip_prefix('-').is_some_and(|nonce| {
+            nonce.len() == 32 && nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) {
+            remove_state_dir(&entry.path());
+        } else if info.is_file() && !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()) {
+            if let Err(e) = std::fs::remove_file(entry.path()) {
+                if e.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!("console balance: state_temp_cleanup");
+                }
+            }
+        }
+    }
+}
+
+fn absolute_state_path(file: &str) -> Option<PathBuf> {
+    if file.is_empty() {
+        return None;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    std::path::absolute(crate::config::expand_home(file, &home)).ok()
+}
+
+pub(crate) fn configured_state_path(file: &str, enabled: bool, cleanup: bool) -> Option<PathBuf> {
+    let path = absolute_state_path(file)?;
+    if cleanup {
+        clean_stale_state_files(&path);
+    }
+    (enabled && path.is_file()).then_some(path)
+}
+
+async fn save_state_back<R: BrowserRunner>(r: &R, state_path: &Path, tmp: &Path, deadline: Instant) -> Result<(), String> {
+    create_private_file(tmp).map_err(|_| "state_temp_create")?;
+    r.run(args(&["--session", SESSION, "state", "save", &tmp.to_string_lossy()]), remaining(deadline)).await?;
+    check_state_file(tmp)?;
+    validate_state_file(tmp)?;
+    replace_state_file(tmp, state_path)
+}
+
+fn check_state_file(path: &Path) -> Result<(), String> {
+    if std::fs::symlink_metadata(path).is_ok_and(|info| info.is_file()) {
+        Ok(())
+    } else {
+        Err("state_temp_type".into())
+    }
+}
+
+pub(crate) fn replace_state_file(tmp: &Path, state_path: &Path) -> Result<(), String> {
+    check_state_file(tmp)?;
+    set_mode_600(tmp).map_err(|_| "state_temp_chmod")?;
+    std::fs::rename(tmp, state_path).map_err(|_| "state_replace".into())
+}
+
+#[cfg(unix)]
+pub(crate) fn create_private_file(p: &Path) -> io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let _ = std::fs::remove_file(p);
-    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p).map(|_| ())
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(p)
 }
 
 #[cfg(unix)]
@@ -508,7 +618,7 @@ pub(crate) fn set_mode_600(p: &Path) -> std::io::Result<()> {
 
 /// 寫回前確認新檔是 JSON 且至少有一個 cookie，免得把好的登入態換成壞檔。內容不外洩。
 fn validate_state_file(p: &Path) -> Result<(), String> {
-    let s = std::fs::read_to_string(p).map_err(|e| format!("read saved state: {e}"))?;
+    let s = std::fs::read_to_string(p).map_err(|_| "state_temp_read")?;
     let v: Value = serde_json::from_str(&s).map_err(|_| "saved state is not JSON".to_string())?;
     match v.get("cookies").and_then(|c| c.as_array()) {
         Some(c) if !c.is_empty() => Ok(()),
@@ -517,28 +627,27 @@ fn validate_state_file(p: &Path) -> Result<(), String> {
 }
 
 /// 設定現在要不要跑、登入態檔在哪；不跑回 `None`（含檔案不存在）。
-pub async fn active_state_path(app: &Arc<App>) -> Option<(PathBuf, Duration)> {
+async fn active_state_path(app: &Arc<App>, cleanup: bool) -> Option<(PathBuf, Duration)> {
     let cfg = app.cfg.get().await;
     let c = &cfg.claude_api;
-    if !c.console_balance_enabled {
-        return None;
-    }
-    let home = std::env::var("HOME").unwrap_or_default();
-    let path = PathBuf::from(crate::config::expand_home(&c.console_state_file, &home));
-    if !path.is_file() {
-        return None;
-    }
+    let path = configured_state_path(&c.console_state_file, c.console_balance_enabled, cleanup)?;
     let mins = c.console_balance_interval_minutes.max(5);
     Some((path, Duration::from_secs(mins * 60)))
 }
 
 /// 讀一次並放進快照；不該跑就清掉快照。
 pub async fn refresh(app: &Arc<App>) -> Option<Duration> {
-    let Some((path, every)) = active_state_path(app).await else {
+    let Some((path, every)) = active_state_path(app, true).await else {
         *app.claude_api.console_balance.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return None;
     };
-    let snap = fetch_once(&RealRunner::new(), &path).await;
+    if app.shutdown.is_cancelled() {
+        return None;
+    }
+    let snap = fetch_once(&RealRunner::new(), &path, &app.shutdown).await;
+    if app.shutdown.is_cancelled() {
+        return None;
+    }
     if snap.status != Status::Ok {
         tracing::warn!(status = snap.status.as_str(), error = snap.error.as_deref().unwrap_or(""), "claude console balance: fetch did not succeed");
     }
@@ -566,7 +675,7 @@ pub fn spawn_ticker(app: &Arc<App>) {
 
 /// `GET /api/claude-api/balance` 用。
 pub async fn current_json(app: &Arc<App>) -> Value {
-    let configured = active_state_path(app).await.is_some();
+    let configured = active_state_path(app, false).await.is_some();
     let snap = app.claude_api.console_balance.lock().unwrap_or_else(|e| e.into_inner()).clone();
     console_json(snap.as_ref(), configured)
 }
@@ -575,8 +684,8 @@ pub async fn current_json(app: &Arc<App>) -> Value {
 mod tests;
 
 #[cfg(windows)]
-pub(crate) fn create_private_file(p: &Path) -> std::io::Result<()> {
-    am_config::windows_fs::create_private_truncate(p).map(drop)
+pub(crate) fn create_private_file(p: &Path) -> io::Result<std::fs::File> {
+    am_config::windows_fs::create_private_truncate(p)
 }
 
 #[cfg(windows)]
