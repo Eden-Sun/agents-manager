@@ -4,28 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"regexp"
-	"time"
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
-var rfc3339 = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
-
 func normalizeAt(at, now string) (string, bool) {
-	if !rfc3339.MatchString(at) {
+	t, ok := rstime.ParseRFC3339(strings.TrimSpace(at))
+	if !ok {
 		return "", false
 	}
-	t, err := time.Parse(time.RFC3339Nano, at)
-	if err != nil {
-		return "", false
+	if out := t.ISOMillis(); out <= now {
+		return out, true
 	}
-	if y := t.UTC().Year(); y < 1 || y > 9999 {
-		return "", false
-	}
-	out := t.UTC().Format("2006-01-02T15:04:05.000Z")
-	if out > now {
-		return now, true
-	}
-	return out, true
+	return now, true
 }
 
 type Mark struct {

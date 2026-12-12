@@ -6,10 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -28,18 +27,13 @@ type endpoint func(call) (body any, e *apierr.Error, forward bool)
 func serve(ep endpoint) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := *deps.Current()
-		id := r.PathValue("id")
-		if !utf8.ValidString(id) || !utf8.ValidString(r.PathValue("claim_id")) {
-			deps.Proxy(w, r)
-			return
-		}
 		rw, err := db.SharedRW(d.DataDir)
 		if err != nil {
 			slog.Warn("lineage 寫入池開不起來，轉給 Rust", "error", err)
 			deps.Proxy(w, r)
 			return
 		}
-		body, e, forward := ep(call{r: r, d: d, rw: rw, projectID: id})
+		body, e, forward := ep(call{r: r, d: d, rw: rw, projectID: r.PathValue("id")})
 		switch {
 		case forward:
 			deps.Proxy(w, r)
@@ -48,6 +42,16 @@ func serve(ep endpoint) http.Handler {
 		default:
 			apierr.JSON(w, http.StatusOK, body)
 		}
+	})
+}
+
+func serveBody[B any](ep func(call, B) (any, *apierr.Error, bool)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b B
+		if !axumbody.Read(w, r, &b) {
+			return
+		}
+		serve(func(c call) (any, *apierr.Error, bool) { return ep(c, b) }).ServeHTTP(w, r)
 	})
 }
 
@@ -97,22 +101,7 @@ func (c call) syncTokens(homes []string, session *Session) {
 	}
 }
 
-func decodeSession(r *http.Request) (b sessionBody, ok bool) {
-	ok = axumjson.Decode(r, map[string]axumjson.Field{
-		"line": {Dst: &b.Line}, "session_id": {Dst: &b.SessionID}, "claim_id": {Dst: &b.ClaimID},
-		"role": {Dst: &b.Role}, "kind": {Dst: &b.Kind}, "parent_session_id": {Dst: &b.ParentSessionID},
-		"context_tokens": {Dst: &b.ContextTokens}, "input_tokens": {Dst: &b.InputTokens},
-		"cached_input_tokens": {Dst: &b.CachedInputTokens}, "output_tokens": {Dst: &b.OutputTokens},
-		"last_api_at": {Dst: &b.LastAPIAt}, "head_sha": {Dst: &b.HeadSHA}, "summary": {Dst: &b.Summary},
-	})
-	return b, ok
-}
-
-func create(c call) (any, *apierr.Error, bool) {
-	b, ok := decodeSession(c.r)
-	if !ok {
-		return nil, nil, true
-	}
+func create(c call, b sessionBody) (any, *apierr.Error, bool) {
 	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
@@ -140,11 +129,7 @@ func create(c call) (any, *apierr.Error, bool) {
 	return map[string]any{"session": session}, nil, false
 }
 
-func advance(c call) (any, *apierr.Error, bool) {
-	b, ok := decodeSession(c.r)
-	if !ok {
-		return nil, nil, true
-	}
+func advance(c call, b sessionBody) (any, *apierr.Error, bool) {
 	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
@@ -184,27 +169,19 @@ func advance(c call) (any, *apierr.Error, bool) {
 	return done, nil, false
 }
 
-func claim(c call) (any, *apierr.Error, bool) {
-	var line, mode string
-	var backup, work *string
-	if !axumjson.Decode(c.r, map[string]axumjson.Field{
-		"line": {Dst: &line, Required: true}, "mode": {Dst: &mode, Required: true},
-		"backup_session_id": {Dst: &backup}, "work_session_id": {Dst: &work},
-	}) {
-		return nil, nil, true
-	}
+func claim(c call, b claimBody) (any, *apierr.Error, bool) {
 	holder, e := c.writer()
 	if e != nil {
 		return nil, e, false
 	}
-	line, mode = strings.TrimSpace(line), strings.TrimSpace(mode)
+	line, mode := strings.TrimSpace(b.Line), strings.TrimSpace(b.Mode)
 	if !ValidLine(line) {
 		return nil, invalid("line", lineRule), false
 	}
 	if mode != "resume" && mode != "fork" {
 		return nil, invalid("mode", "resume or fork"), false
 	}
-	backup, work = opt(backup), opt(work)
+	backup, work := opt(b.BackupSessionID), opt(b.WorkSessionID)
 	if backup != nil && !validSessionID(*backup) {
 		return nil, invalid("backup_session_id", idRule), false
 	}
@@ -225,11 +202,7 @@ func (c call) claimID() (string, *apierr.Error) {
 	return id, nil
 }
 
-func setWorkSession(c call) (any, *apierr.Error, bool) {
-	var work string
-	if !axumjson.Decode(c.r, map[string]axumjson.Field{"work_session_id": {Dst: &work, Required: true}}) {
-		return nil, nil, true
-	}
+func setWorkSession(c call, b workSessionBody) (any, *apierr.Error, bool) {
 	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
@@ -237,7 +210,7 @@ func setWorkSession(c call) (any, *apierr.Error, bool) {
 	if e != nil {
 		return nil, e, false
 	}
-	work = strings.TrimSpace(work)
+	work := strings.TrimSpace(b.WorkSessionID)
 	if !validSessionID(work) {
 		return nil, invalid("work_session_id", idRule), false
 	}
@@ -265,15 +238,11 @@ func abandon(c call) (any, *apierr.Error, bool) {
 	return map[string]any{"claim": updated, "backup_session_id": backup}, e, false
 }
 
-func retire(c call) (any, *apierr.Error, bool) {
-	var sessionID string
-	if !axumjson.Decode(c.r, map[string]axumjson.Field{"session_id": {Dst: &sessionID, Required: true}}) {
-		return nil, nil, true
-	}
+func retire(c call, b retireBody) (any, *apierr.Error, bool) {
 	if _, e := c.writer(); e != nil {
 		return nil, e, false
 	}
-	sessionID = strings.TrimSpace(sessionID)
+	sessionID := strings.TrimSpace(b.SessionID)
 	if !validSessionID(sessionID) {
 		return nil, invalid("session_id", idRule), false
 	}
@@ -287,15 +256,19 @@ func init() {
 	const base = "/api/projects/{id}/lineage"
 	for _, rt := range []struct {
 		method, path string
-		ep           endpoint
+		h            http.Handler
 	}{
-		{http.MethodPost, base, create},
-		{http.MethodPost, base + "/advance", advance},
-		{http.MethodPost, base + "/retire", retire},
-		{http.MethodPost, base + "/claim", claim},
-		{http.MethodPatch, base + "/claim/{claim_id}", setWorkSession},
-		{http.MethodPost, base + "/claim/{claim_id}/abandon", abandon},
+		{http.MethodPost, base, serveBody(create)},
+		{http.MethodPost, base + "/advance", serveBody(advance)},
+		{http.MethodPost, base + "/retire", serveBody(retire)},
+		{http.MethodPost, base + "/claim", serveBody(claim)},
+		{http.MethodPatch, base + "/claim/{claim_id}", serveBody(setWorkSession)},
+		{http.MethodPost, base + "/claim/{claim_id}/abandon", serve(abandon)},
 	} {
-		deps.RouteWrite(rt.method, rt.path, Group, deps.UserAndBot, serve(rt.ep))
+		deps.RouteWrite(rt.method, rt.path, Group, deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if axumbody.Path(w, r, "id", "claim_id") {
+				rt.h.ServeHTTP(w, r)
+			}
+		}))
 	}
 }

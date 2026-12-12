@@ -4,10 +4,9 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -20,19 +19,22 @@ type updated struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+type putIn struct {
+	_        struct{} `serde:"PutIn"`
+	Text     string   `json:"text"`
+	ClientID string   `json:"client_id" serde:"default"`
+}
+
 func put(w http.ResponseWriter, r *http.Request) {
-	key := r.PathValue("key")
-	if !deps.CanEmit() || !utf8.ValidString(key) {
+	if !deps.CanEmit() {
 		deps.Proxy(w, r)
 		return
 	}
-	var text, clientID string
-	if !axumjson.Decode(r, map[string]axumjson.Field{
-		"text": {Dst: &text, Required: true}, "client_id": {Dst: &clientID},
-	}) {
-		deps.Proxy(w, r)
+	var b putIn
+	if !axumbody.Path(w, r, "key") || !axumbody.Read(w, r, &b) {
 		return
 	}
+	key, text, clientID := r.PathValue("key"), b.Text, b.ClientID
 	if e := validate(key, text, clientID); e != nil {
 		e.Write(w)
 		return
