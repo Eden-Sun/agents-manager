@@ -90,6 +90,7 @@ func TestLiveCoreStartup(t *testing.T) {
 	case err := <-done:
 		t.Fatalf("startup: %v", err)
 	}
+	waitLoopsEntered(t, &started, 10*time.Second)
 	if !c.loopsStarted || len(completed) != len(c.recover) || !completed["project-config"] || !completed["herdr maintenance arm_on_startup"] {
 		t.Errorf("incomplete startup: %d/%d steps", len(completed), len(c.recover))
 	}
