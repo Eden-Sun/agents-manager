@@ -299,6 +299,8 @@
 | S-16 | supervisor 的啟動步驟：清舊睡眠標記失敗時回錯；協調者併回巡檢專案只做一次；`LiveActions` 在影子一律拒絕 | `C/wire_supervisor_boot.go`、`I/deploynow/exec.go` | `D/supervisor_tests/responder.rs`：`the_responder_folds_into_the_manager_project_but_keeps_its_own_directory` | 中 | haiku |
 | S-17 | relay 清掃：依賴沒接齊時不加次數、不標 failed、不發告警；接齊後改派給副管理者與標 failed 各一條 | `C/wire_relay_sweep.go`、`I/runners/relay` | `D/runners/relay_requests.rs` 20 條、`D/runners/relay_deputy.rs` 9 條（剔除已翻的） | 高 | ember |
 | S-18 | `go/2492b` 與 `go/2492-burn-opu-H-clau-10` 兩份守門測試內容重疊，比對後留一份合進來 | 兩條分支 | — | 低 | haiku |
+| S-19 | 巡檢設定跟著 `[supervisor]`：九個欄位各給不同值，controller、health、responder 讀到的逐欄相同；`notify_max_attempts = 0` 夾成 1；直接手改檔案不生效、經 `Store.Update` 寫入後生效；檔案改壞時沿用記憶體那份。可參考 679d2826f 的測試，但它假設手改立即生效，不能照搬 | `C/wire_supervisor_sources.go`、`C/wire_supervisor.go` | `crates/am-supervisor/src/supervisor/incidents.rs` 的 `from_cfg` | 中 | haiku |
+| S-20 | 關 pane 與 fleet operator 稽核：送出關閉後請求斷線，資料列與草稿仍清完；送出前斷線則不關。fleet operator 跨專案放行只記一行 log、欄位與 Rust 相同，同專案與被拒的不記，內容不含 token | `I/runners/reconcile/panes.go` 的 `CloseTracked`、`I/auth/rules.go` 的 `logFleetOperation` | `daemon/src/api.rs` 的 `log_fleet_operation` | 低 | haiku |
 
 ## 8. cut：切換與 muse
 
@@ -372,5 +374,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。分兩份補審中，結果留言在 #2527 | #2527 |
+| 刪 bot、刪專案還不會執行 | `apicore.Runtime` 還沒接 `Config`，刪除路由在寫入之前回 503。由 `go/2527-config-writer` 接上，合入時要另外核對這條接線；B-5 等它合入再派 | `C/wire_api.go` |
+| pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
+| 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
