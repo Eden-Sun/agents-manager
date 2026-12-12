@@ -12,6 +12,13 @@ func setupProc(cmd *exec.Cmd) error {
 	return nil
 }
 
+func termProc(cmd *exec.Cmd) {
+	if cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+}
+
 func killProc(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return

@@ -143,7 +143,19 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 	}
 
 	if timedOut {
-		killProc(cmd)
+		gracefulExit := false
+		if grace, ok := ports.ExecTermGrace(ctx); ok && cmd.Process != nil {
+			termProc(cmd)
+			select {
+			case waitErr = <-waitCh:
+				exited = true
+				gracefulExit = true
+			case <-time.After(grace):
+			}
+		}
+		if !gracefulExit {
+			killProc(cmd)
+		}
 		if !exited {
 			select {
 			case waitErr = <-waitCh:
