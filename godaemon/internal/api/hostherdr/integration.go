@@ -11,9 +11,15 @@ type herdrIntegrationIn struct {
 }
 
 func init() {
+	deps.RouteGroup("/api/integration-updates", group, deps.UserAndBot,
+		serve(func(rt *Runtime) bool { return rt.Integration != nil }, getIntegrationUpdates))
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/herdr-integration", group, deps.UserAndBot,
 		serve(func(rt *Runtime) bool { return rt.Integration != nil },
 			uiOnly("herdr integration 更新會改那台的 agent 設定，只給使用者在設定頁按", postHerdrIntegration)))
+}
+
+func getIntegrationUpdates(rt *Runtime, _ *http.Request) (int, any, error) {
+	return http.StatusOK, rt.Integration.StatusJSON(), nil
 }
 
 func postHerdrIntegration(rt *Runtime, r *http.Request) (int, any, error) {

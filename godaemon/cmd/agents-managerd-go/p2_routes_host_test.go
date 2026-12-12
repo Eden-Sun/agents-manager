@@ -49,6 +49,7 @@ var hostP2Routes = map[string][]string{
 		"POST /api/hosts/{name}/cli-update",
 	},
 	"hostherdr": {
+		"GET /api/integration-updates",
 		"POST /api/hosts/{name}/herdr-update",
 		"POST /api/hosts/{name}/herdr-integration",
 	},
