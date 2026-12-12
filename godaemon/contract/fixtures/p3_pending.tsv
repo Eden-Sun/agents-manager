@@ -337,12 +337,10 @@ GET	/api/bots/{id}/voice/transcriptions	P3-5i #2469
 PUT	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 PATCH	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 DELETE	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-GET	/api/bots/{id}/api-usage	P3-4f #2482	
 POST	/api/bots/{id}/api-usage	P3-4f #2482	
 PUT	/api/bots/{id}/api-usage	P3-4f #2482	
 PATCH	/api/bots/{id}/api-usage	P3-4f #2482	
 DELETE	/api/bots/{id}/api-usage	P3-4f #2482	
-GET	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 POST	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 PUT	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 PATCH	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
