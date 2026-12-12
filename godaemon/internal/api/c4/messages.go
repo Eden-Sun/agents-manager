@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 )
@@ -29,7 +30,7 @@ const (
 )
 
 func init() {
-	deps.Route("/api/bots/{id}/messages", deps.UserAndProxiedBot, http.HandlerFunc(messages))
+	deps.Route("/api/bots/{id}/messages", deps.UserAndBot, http.HandlerFunc(messages))
 }
 
 type message struct {
@@ -133,8 +134,8 @@ func messageJSON(m message) map[string]any {
 
 func messages(w http.ResponseWriter, r *http.Request) {
 	p, ok := auth.FromContext(r.Context())
-	if !ok || p.Kind != auth.User {
-		forwardMessages(w, r)
+	if !ok || (p.Kind != auth.User && p.Kind != auth.Bot) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
 	d, ok := bound(w)
@@ -158,8 +159,16 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conv == "" {
-		forwardMessages(w, r)
-		return
+		store := messagesStore.Load()
+		if store == nil {
+			forwardMessages(w, r)
+			return
+		}
+		conv, err = db.EnsureConversationID(ctx, store, id)
+		if err != nil {
+			writeUpstream(w, err)
+			return
+		}
 	}
 	vals := r.URL.Query()
 	limit := messagesLimit(lastValue(vals, "limit"))
@@ -194,9 +203,11 @@ func messages(w http.ResponseWriter, r *http.Request) {
 	for _, m := range msgs {
 		out = append(out, messageJSON(m))
 	}
-	if err := stampAll(ctx, d, out); err != nil {
-		writeUpstream(w, err)
-		return
+	if p.Kind == auth.User {
+		if err := stampAll(ctx, d, out); err != nil {
+			writeUpstream(w, err)
+			return
+		}
 	}
 	body["messages"] = out
 	writeJSON(w, http.StatusOK, body)
