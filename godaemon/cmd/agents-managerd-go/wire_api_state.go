@@ -44,6 +44,7 @@ var (
 func (s apiStateSources) missing() []apiStateGap {
 	c, in := s.c, s.c.api.state
 	peers := c.lcRun.peers
+	_, hitsErr := c.lcErr.hits.deps()
 	var gaps []apiStateGap
 	for _, e := range []struct {
 		open   bool
@@ -51,7 +52,7 @@ func (s apiStateSources) missing() []apiStateGap {
 		owner  string
 	}{
 		{c.events.runtime == nil, "default_connected", "misc #2526：default session 的訂閱還沒建，沒有人寫 DefaultConnected"},
-		{c.events.status.LimitHits == nil, "limit_hit", "misc（#2564 M10）：quota.Store 與 TryLimitHitForBot"},
+		{hitsErr != nil, "limit_hit", "lifecycle turnerr：c.lcErr.hits（LimitHitsForBots）需要 quota store 與 quota ids"},
 		{c.lcRun.counts == nil, "run.background_jobs", "life：c.lcRun.counts"},
 		{c.lcTurn.ledger == nil, "run.cache", "life：c.lcTurn.ledger"},
 		{peers == nil || peers.ComposerWarning == nil, "run.composer_warning", "life：runwire.Peers.ComposerWarning 沒有人接"},
@@ -183,18 +184,21 @@ func (s apiStateSources) Previews(ctx context.Context) (map[string]any, error) {
 
 func (s apiStateSources) LimitHits(ctx context.Context, bots []db.Bot) map[string]quota.LimitHit {
 	out := map[string]quota.LimitHit{}
-	hits := s.c.events.status.LimitHits
-	if hits == nil {
+	if len(bots) == 0 {
 		return out
 	}
-	for _, bot := range bots {
-		hit, err := hits.TryLimitHitForBot(ctx, bot)
-		if err != nil {
-			slog.Debug("cannot tell whether this bot has hit its limit; no limit hit in the snapshot", "bot", bot.ID, "error", err)
-			continue
-		}
+	hits, err := s.c.lcErr.hits.LimitHitsForBots(ctx, bots)
+	if err != nil {
+		slog.Debug("cannot tell whether these bots have hit their limit; no limit hits in the snapshot", "error", err)
+		return out
+	}
+	if len(hits) != len(bots) {
+		slog.Warn("limit hit list does not match the bots; no limit hits in the snapshot", "bots", len(bots), "hits", len(hits))
+		return out
+	}
+	for i, hit := range hits {
 		if hit != nil {
-			out[bot.ID] = *hit
+			out[bots[i].ID] = *hit
 		}
 	}
 	return out
@@ -224,7 +228,15 @@ func (s apiStateSources) LocalShimStale(botID string, hasRun bool) bool {
 }
 
 func (s apiStateSources) BotConnected(ctx context.Context, bot db.Bot, host string) bool {
-	return botstatus.Connected(ctx, s.c.rt.HostRuntime, bot, host)
+	hosts, sessions := s.c.rt.HostRuntime, s.c.hosts.sessions
+	if hosts == nil || sessions.Ready() != nil {
+		return false
+	}
+	session, ok := sessions.SessionForBot(bot, host)
+	if !ok {
+		return false
+	}
+	return botstatus.ConnectedIn(ctx, hosts, session, host)
 }
 
 func (s apiStateSources) RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error) {

@@ -3,12 +3,15 @@ package core
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -39,6 +42,10 @@ func serve(h handlerFunc) http.Handler {
 			return
 		}
 		ctx := withPrincipal(r.Context(), p)
+		if isWriteMethod(r.Method) {
+			bot, service := verifiedCaller(ctx, rt, p)
+			ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(r, bot, service))
+		}
 		req := r.WithContext(ctx)
 		out, err := h(ctx, rt, req)
 		if errors.Is(err, errUnreadableBody) {
@@ -51,6 +58,38 @@ func serve(h handlerFunc) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+}
+
+func isWriteMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
+}
+
+func verifiedCaller(ctx context.Context, rt *Runtime, p auth.Principal) (bot, service *string) {
+	switch p.Kind {
+	case auth.Child:
+		if p.ChildID != "" {
+			return &p.ChildID, nil
+		}
+	case auth.Service:
+		if p.ServiceID != "" {
+			return nil, &p.ServiceID
+		}
+	case auth.Bot:
+		var found *db.Bot
+		_ = rt.Store.Read(func(q db.CoreConn) (err error) {
+			found, err = db.Fetch[db.Bot](ctx, q, p.BotID)
+			return err
+		})
+		if found != nil && found.DeletedAt == nil {
+			s := fmt.Sprintf("%s(%s)", found.ID, found.Name)
+			return &s, nil
+		}
+	}
+	return nil, nil
 }
 
 type principalKey struct{}

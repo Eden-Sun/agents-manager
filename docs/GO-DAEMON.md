@@ -279,16 +279,34 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 ### ai-api
 
-服務層在 `internal/services/ai/{claudeapi,apicap,balance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
+服務層在 `internal/services/ai/{claudeapi,apicap,balance,consolebalance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
 
 仍轉 Rust：
 
-- `config.toml` 讀不到或解析失敗。
-- 餘額：console 餘額有在跑（開關開著且登入態檔存在），快照只在 Rust 記憶體。
-- `POST claude-update/review` 走共用分診（claude／codex／agy／grok 且 `release_triage` 用途可用，或帳本已有這一版）：要條目切分（`build_entries` 只在 `internal/cmd/releasetriagecheck`）、`releasetriage.Service.Model` 與 binary diff 的外部行程。
+- `config.toml` 讀不到或解析失敗、讀 body 中途斷線。
+- 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto`、`/verdicts`、`/publish` 整條轉 Rust，在寫帳本之前就判斷。
+- 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP 與 `LocalFS`，缺一不可）。獨立 shadow（`Deps.Standalone`）沒有 Rust 可轉，才回下面的 `error` 快照。
 
 changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 
+共用分診（`claude_review/triage.rs` 的 `start`，`internal/api/aiapi/triage.go`）：
+
+- claude／codex／agy／grok 的 `POST claude-update/review` 在 `release_triage` 用途可用、或帳本已有這一版時走這裡；上游巡邏的 `KickDetected`（`auto`）也走這裡。條目用 `releasetriage.BuildEntries` 切，`InsertVersion` 只補帳本沒有的版本，不覆寫既有列。
+- 背景只處理 `pending`（分診）、手動時的 `failed`（重試）與 `judged`（只重跑 publish）；`dispatched`、`published`、`empty` 不動。
+- 手動、自動與排程（`POST /api/release-triage/auto`）都用 `c.triage.svc` 這一顆 `releasetriage.Service`，同一把 `analysing` 鎖。
+- 這把鎖只在一個行程內有效，所以三個入口共用一個條件 `c.triageGap`（`wire_releasetriage.go`）：HTTP 與 `HostExec` 都是 `ModeLive`，而且 `ai-api`、`release-triage` 兩個群組都由 Go 處理，少一項就全部留給 Rust。條件只看設定與 port，兩個群組不會互等。`KickDetected` 沒有請求可轉，不動作、記一行 log。
+- 切換限制：`ai-api` 與 `release-triage` 兩個群組要同一批切到 Go；Go 轉 live 前要先停掉 Rust 的上游巡邏，否則同一版可能付費兩次（Rust 巡邏的 `kick_detected` 不經路由群組，`c.triageGap` 擋不到）。只關 `release_triage` 用途不夠：巡邏還會觸發付費的 changelog 翻譯與 herdr 分析，兩邊共用設定檔時也會連 Go 一起關掉。
+- `releasetriage.APIModel` 是 `Service.Model` 的正式實作，由 `wireAIAPI` 指派，共用 core 唯一的 `claudeapi.API`。`Enabled` 看 `[claude_api]` 總開關、`release_triage` 用途開關與 key 檔；每小時名額、記帳在 `API.Complete`；輸出上限再以模型上限封頂。
+- claude 的 binary diff（`releasetriage.BinaryDiff`）走 `c.rt.HostExec`，逾時 150 秒，任何失敗都當作沒有；不是 `ModeLive` 就不執行。
+
+Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`internal/services/ai/consolebalance`）：
+
+- `c.ai.console` 一顆，快照在記憶體；兩支 balance GET 的 `console` 讀它。迴圈 `claude-console-balance`、`openai-console-balance` 啟動先讀一次，之後照設定的分鐘數（最少 5），不該跑就清掉快照、300 秒後再看。
+- Claude：agent-browser 走 `c.rt.HostExec`，固定 session，總逾時 60 秒；不論成敗、包含關機取消，最後都會 `close`（15 秒）。讀成功才把登入態寫回：同目錄 0600 暫存檔 → 驗證有 cookie → chmod 600 → rename，失敗刪暫存檔。
+- OpenAI：直接打官方端點，總逾時 30 秒；access token 剩不到 24 小時才續期，同一把 refresh token 失敗後不再試。逾時或關機中斷不算續期失敗。
+- Claude 的 `HostExec`、OpenAI 的 HTTP 或 `LocalFS` port 不是 `ModeLive` 時，該家不起瀏覽器、不讀登入態檔、不打網路，快照是 `error`，不記 WARN；只會 stat 登入態檔在不在。
+- 切換限制：Go 轉 live 前要先停掉 Rust 的兩個 Console 餘額迴圈——OpenAI 兩邊會搶同一把 refresh token 續期，Claude 兩邊會互關同名的 agent-browser session。
+- 登入態檔的權限與擁有者：Rust 讀檔前不檢查，Go 相同。錯誤只放類別、HTTP 狀態碼，或 agent-browser stderr 第一行的前 160 字。
 
 ## 入口
 
@@ -481,7 +499,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ### bot 的 fork、restore、credential/rotate、pane/move-to-tab、role（#2501，`internal/api/botops`、`cmd/agents-managerd-go/wire_api_botops.go`）
 
 - 群組 `bot-ops`（預設關）。權限照 `policy_table.go`，bot 進得來的再由 handler 判斷：`credential/rotate` 只收使用者；`role` 收使用者與同專案的專家模式管理者（規則同 Rust `expert_manager_over`）。child 憑證由 `deps` 擋下。
-- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 用 `apiBotStartGate`（同啟停路由）；`credential/rotate` 與 `/relay/spawn/{begin,finish,abort}` 共用 `spawnPermitGap`（`wire_api_spawnfence.go`：permit 與 rotation fence 在同一顆 `spawnGate`，必須同在 Go 或同在 Rust，群組 `core`、`bot-ops` 也要同時開）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Config`、`Patching`、`Creation` 目前沒有人接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
+- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 用 `apiBotStartGate`（同啟停路由）；`credential/rotate` 與 `/relay/spawn/{begin,finish,abort}` 共用 `spawnPermitGap`（`wire_api_spawnfence.go`：permit 與 rotation fence 在同一顆 `spawnGate`，必須同在 Go 或同在 Rust，群組 `core`、`bot-ops` 也要同時開）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Creation` 已接上（`wire_api_creation.go`），`Config`、`Patching` 還沒接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
 - `fork`：整個行程一次只做一件，斷線後在背景做完。`fork_ops` 記到哪一步，同一個 `client_request_id` 重送時從那一步接續，不會再建一顆。config 先寫、投影進 DB，啟動失敗不退回 bot，錯誤放在回應的 `start_error`。名字被用掉就換下一個可用的，不覆蓋。
 - `restore`：依序鎖 bot 與它的 parent，等鎖期間關係變了就重來，三次後回 409 `parent_changed`。同名的活 bot 存在就拒絕。設定檔目錄、附件、限制分享的資料夾與遠端目錄盡力還原，失敗只記 log。
 - `credential/rotate`：換 `hook_token` 與重啟 intent 在同一個寫交易，提交後舊憑證立即失效；重啟失敗不換回舊憑證，回 409 並帶 `credential_rotated: true`。憑證不進 log、回應、事件或 intent。
@@ -1166,12 +1184,12 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | `release_triage/ledger.rs` 的寫入與 publish intent | `internal/triageledger/{write,intents}.go` |
 | `verdict.rs`、`render_comment` | `internal/triageledger/{verdict,issue}.go` |
 | `issue.rs` 的 publish／去重／對帳／preflight／health_probe、`accept_submission` | `internal/releasetriage/{gh,publish,preflight,accept}.go` |
-| `release_triage_auto.rs` | `internal/releasetriage/{auto,notice}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
+| `release_triage_auto.rs` | `internal/releasetriage/{auto,notice,apimodel}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
 | `POST /api/release-triage/{verdicts,dispatched,auto,publish}` | `internal/api/releasetriage`，群組 `release-triage`，預設關 |
 
-- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。shadow 下 `publish = true` 時，`verdicts` 會先落帳（停在 `judged`）再回 503。
+- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。獨立 shadow 下 `verdicts`、`publish`、`auto` 因 `AnalysisGap()` 直接回 503，不落帳。
 - 外部副作用前先寫 publish intent；重試先查遠端標記再決定要不要開票，順序與 Rust 相同。
-- 尚未接線：`TriageModel`（Claude API 用途 `release_triage`，nil 時 `enabled` 回 false、走 `fallback`；接的人要自己把 `BudgetFor` 的 token 數以模型上限封頂）。
+- `TriageModel` 的正式實作是 `apimodel.go` 的 `APIModel`，由 `wireAIAPI` 指派（見 ai-api）。`build_entries` 與 `rules.toml` 在 `entries.go`、`rules.go`，`release-triage-check` 指令用同一份。
 - body 解不開時整個請求轉 Rust，由它回原本的拒絕內容。
 
 已知差異：
@@ -2629,7 +2647,8 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - session：帶 bot／child／service 六個 header 任一個就 403 `user_only`（帶 child header 的在 `deps` 就轉 Rust，答案相同）；再看 `access.CallerIsLocal`，不是就 403 `non-local request`；`deps.Deps.UIToken` 或 `Runtime.Port` 沒有值回 503 `not_wired`。Go 只讀既有的 token，不會產生新的。
 - `access.CallerIsLocal` 讀 `access.Guard` 記在 context 的真正 client 位址：從 loopback 進來又帶對 gateway secret 的，照 Rust `client_peer` 用 `X-AM-Client-Addr`，解析不了當遠端。**沒有經過 `access.Guard` 的請求一律拒絕**，所以之後對外 listener 的 handler 也要包在 `access.Guard` 裡，只包 `extaccess.Guard` 拿不到 token。
 - healthz：對 `Runtime.Store` 的池做 `SELECT 1`，最多等 2 秒，不代表 Rust 還活著；寫入前的就緒探測仍直接問 Rust。
-- `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。目前沒有人掛，未登記的路由照舊轉 Rust。沒有 Rust 上游之後，它要同時當 `server.New` 的 `upstream` 與 `deps.Deps.Upstream`；掛之前要先處理兩件事，否則會把它們誤報成 404：路徑對但方法不對（Rust 回 405）、群組沒開或依賴沒接而走 `deps.Proxy` 的路由。
+- `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。與 Rust 並存時未登記路徑照舊轉 Rust；影子（Standalone）模式由 `shadowFallback` 掛上，未登記的 `/api/…` 回這條 404、非 `/api` 的未知路徑非 GET/HEAD 回 405（Allow: GET,HEAD）。
+- 路徑對、方法不對的 405 由共用路由層統一回（`internal/routes` 先以只有路徑的 mux 找最具體 pattern，`internal/deps` 的 hook 判斷）：`/api` 底下先過 auth（含 agm gate 對該路徑任何未登記方法）才回 405，body 空、Allow 照登記順序組（GET 帶 HEAD）；只有該路徑每個已登記方法都由 Go 服務、且不在 Rust 專屬清單（目前只有 `PUT /api/build/remote`）才由 Go 回，否則原樣轉 Rust。靜態段優先於參數段（如 `PATCH /api/bots/update-restart` 不會落到 `{id}`）。
 
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
 
@@ -2875,7 +2894,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - shell 白名單、live 複查、關閉確認在 `HostShells` 介面，登入輔助在 `LoginAssist`；路由層做 query 預設與界線（`lines` 1–2000、預設 200、`+N` 照 Rust 接受、重複參數取最後一個）、`CheckText`／`CheckKeys`、`echo=ansi` 送後回讀（讀失敗回 `{"terminal":null}`，不讓送字變成錯誤）、關閉成功才清草稿、登入回應 `Cache-Control: no-store`。
   - shell identity 刪除：路由驗 `kind=claude`、host slug、`cc0`–`cc6`，同一台主機排隊（呼叫端離開就放棄等待）；遠端 worker 與 identity／host fence 在 `ShellIdentityDeleter`。
 - 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
-  - 同一路徑的 `GET`／`PUT`／`PATCH`／`DELETE` 由 Go 回 405（`Allow: POST`、空 body，同 axum）；未 `Configure` 前轉 Rust，bot 在授權層就是 403。
+  - 同一路徑的其他方法由共用路由層回 405（`Allow: POST`、空 body，同 axum）；群組未開時照舊轉 Rust，bot 在授權層就是 403。
   - 本體 `runners/promote.Service`（對照 `promote.rs`）：定位 session → 複製對話（0600／0700、臨時檔＋硬連結發佈，不覆寫既有檔）→ 寫 `promote` intent → 停 child → 最終同步 → 建 bot（`identityfence.Admit` 之下重驗身份、走 `projection.Service`）→ 種 session → `resume_required` 啟動 → `ChildRetire.RetireExplicitly` → `done`。`is_claude_transcript`／`is_prefix_of`／`copy_dir_private` 用 `transcriptstage`，開來源用 `localfs.OpenRegularFile`。
   - 組裝在 `wire_hosts_promote.go`：intent 的寫入／放棄／完成走 `c.run.reconcile.deletes`（`Begin`／`Abandon`／`Complete`，同 Rust 共用 `delete_intents`），種 session、重試與補完走 `c.run.reconcile.promote`，`reconcileWorld` 的四個 promote 函式也在這個檔。寫入與刪除對話檔前先過 `Service.Allow`（影子模式只准影子目錄內；沒接就拒絕）。
   - 與 Rust 的差異：工作登記在 `appstate.Background`，關機會等它到期限；等不到時 DB 會先關，所以關機期間（`Service.Halting`）的失敗一律不收回、不放棄 intent，留給下次開機補完（Rust 的 task 是直接被丟掉，不會跑到收回那段）。`promote_start_failed` 的 `message` 是 Go 的錯誤字串，不是 Rust 的 Debug 格式。
@@ -2962,7 +2981,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 路由（`core` 群組，收使用者與 bot；child 由認證層拒絕）：`POST /api/projects/{id}/members` 增聘成員、`POST /api/bots/{id}/member` 把 child 原地轉成成員。檢查順序與錯誤本文照 `daemon/src/api.rs` 的 `hire_member`／`validate_fork_source` 與 `daemon/src/expert_member.rs`。
 - 增聘走 `createBot` → 以使用者身分 `patchBot` 角色與專長 → 有 `fork_from` 才寫設定檔。後兩步失敗時不收回已建立的 bot（同 Rust）。
 - 轉成員先寫設定檔，再在一個寫交易裡改 `bots`（有帶 `session_id` 才改最近一段 run）；交易失敗就把設定檔那筆收回。設定檔寫成之後，請求中斷不會取消改 DB 與收回。成功才送 `bot_changed`。
-- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 沒給 `Config`、`Creation`、`Patching`，群組開了兩條都回 503。
+- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 已給 `Creation`，`Config`、`Patching` 還沒給，群組開了兩條都回 503。
 - `ConfigWriter` 的 `AddBotEntry`／`RemoveBotEntry`／`SetBotForkFrom` 由 `projection.Service` 的同名方法實作（`internal/projection/members.go`），轉接層只需把錯誤轉成 core 的型別。
 
 ## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
@@ -3163,7 +3182,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `internal/webui/dist` 要在編譯前手動從 `web/dist` 複製（見 `BUILD-CACHE.md`），沒有機制檢查新舊；漏複製時 portal 只有佔位頁、複製舊的就送舊頁。
 
-建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（指派還沒做）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
+建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（`wire_api_creation.go` 的 `apiCreation` 已指派並嵌入）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
 
 本機建立失敗的回滾（`AdminDeps.RemoveAll`＝`shareRemoveAll`，收件匣失敗、寫 DB 失敗、`FinishShareBot` 的 `created=false` 三處）：非 live 只准刪 shadow 根目錄內。live 另外只准刪「這次新建的」那一個（`wire_share_rollback.go`）：建好就記下路徑與 inode，收尾或回滾後移除紀錄；刪之前上層要正好是目前的分享資料夾根目錄、同名項目還是同一個真目錄，再從根目錄的 fd（`os.Root`）刪，不跟符號連結。其他一律拒絕。刪不掉只記 warn（帶路徑），不改回給呼叫端的錯誤；紀錄只在記憶體，daemon 在建立途中結束、或途中改了 `folders_root`，資料夾會留著。遠端照舊只 `rmdir`。
 
@@ -3261,7 +3280,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
 - herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
 
-`claude_review.rs` 的狀態與派工路徑在 `internal/api/aiapi/review.go`；共用分診的觸發（`claude_review/triage.rs` 的 `start`）未移植，見 ai-api 段。設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同。
+`claude_review.rs` 的狀態與派工路徑在 `internal/api/aiapi/review.go`；共用分診的觸發（`claude_review/triage.rs` 的 `start`）在 `internal/api/aiapi/triage.go`，見 ai-api 段。設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同。
 
 ### changelog 翻譯（`internal/services/ai/changelogtext`）
 
@@ -3400,7 +3419,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 啟動時先 `cliupdate.RecoverAtStartup` 再 `updatechain.RecoverAtStartup`；**同一時間只能有一顆 daemon 跑恢復**，Go 與 Rust 並存時 Go 不可啟動。關機要先 `Close` 串接，再關 `cliupdate` 與 `Bulk`，否則「服務正在關閉」會被記成安裝沒開成。
   - 關機時進行中的串接不寫終態、不送 `update_chain_done`，由下一顆 daemon 接手。請求中途斷線不影響已開始的串接。
 - `POST /api/bots/restart-idle`（`UserAndBot`，權限照 `policy_table.go`：使用者與 AGM 角色；handler 不再限 user-only，否則會擋掉 AGM 角色）：回 `reconcile.Bulk.Spawn` 的計畫。
-  - `PATCH`／`DELETE` 同一路徑由 Go 明確回 405（`Allow: POST`）：Rust 就是這個結果，不登記的話 Go 的路由會落到 `/api/bots/{id}`，變成對名為 `restart-idle` 的 bot 操作而回 404。
+  - 同一路徑的其他方法由共用路由層回 405（`Allow: POST`）：靜態段優先於參數段，不會落到 `/api/bots/{id}` 變成對名為 `restart-idle` 的 bot 操作。
 
 ## 身份登入／登出與工具安裝（#2481，`internal/api/hostlogin`）
 

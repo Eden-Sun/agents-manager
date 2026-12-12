@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"slices"
@@ -17,7 +18,7 @@ type Deps struct {
 	DataDir        string
 	UIToken        auth.Token
 	ServiceTokens  map[string]auth.Token
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
@@ -116,10 +117,12 @@ type registeredRoute struct {
 }
 
 var (
-	routeMetaMu sync.RWMutex
-	routeMeta   []registeredRoute
-	routeMux    *http.ServeMux
-	routeGroups map[string]string
+	routeMetaMu   sync.RWMutex
+	routeMeta     []registeredRoute
+	routeMux      *http.ServeMux
+	routePathMux  *http.ServeMux
+	routeGroups   map[string]string
+	routePathSeen map[string]bool
 )
 
 func RegisteredGroups() []string {
@@ -149,18 +152,74 @@ func AccessOf(method, pattern string) (Access, bool) {
 func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	routeMetaMu.RLock()
 	mux := routeMux
+	pathMux := routePathMux
 	groups := routeGroups
 	routeMetaMu.RUnlock()
 	if mux == nil {
 		return false, "", ""
 	}
-	_, pat := mux.Handler(r)
+	if r.Method == http.MethodConnect {
+		_, pat := mux.Handler(r)
+		if pat == "" || pat == "/" {
+			return false, "", ""
+		}
+		group := groups[pat]
+		method, pattern, _ := strings.Cut(pat, " ")
+		return servedByGo(method, pattern, group), group, pat
+	}
+	_, pat := pathMux.Handler(r)
 	if pat == "" || pat == "/" {
 		return false, "", ""
 	}
-	group := groups[pat]
-	method, pattern, _ := strings.Cut(pat, " ")
-	return servedByGo(method, pattern, group), group, pat
+	method := lookupMethod(r.Method)
+	entries := metaForPattern(pat)
+	for _, e := range entries {
+		if e.method == method {
+			return servedByGo(method, pat, e.group), e.group, method + " " + pat
+		}
+	}
+	if len(entries) == 0 {
+		return false, "", ""
+	}
+	group := entries[0].group
+	for _, e := range entries {
+		if e.method == http.MethodGet {
+			group = e.group
+		}
+	}
+	return serves405(entries, method, pat), group, r.Method + " " + pat
+}
+
+func metaForPattern(pattern string) []registeredRoute {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	var out []registeredRoute
+	for _, e := range routeMeta {
+		if e.pattern == pattern {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func lookupMethod(method string) string {
+	if method == http.MethodHead {
+		return http.MethodGet
+	}
+	return method
+}
+
+func resolverFor(d Deps, child auth.ChildAuthenticator) auth.Resolver {
+	var fleet func(ctx context.Context) []string
+	if d.FleetOperators != nil {
+		var once sync.Once
+		var list []string
+		fleet = func(ctx context.Context) []string {
+			once.Do(func() { list = d.FleetOperators(ctx) })
+			return list
+		}
+	}
+	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: fleet, Child: child}
 }
 
 func recordRoute(method, pattern, group string, a Access) {
@@ -169,10 +228,16 @@ func recordRoute(method, pattern, group string, a Access) {
 	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: a})
 	if routeMux == nil {
 		routeMux = http.NewServeMux()
+		routePathMux = http.NewServeMux()
 		routeGroups = make(map[string]string)
+		routePathSeen = make(map[string]bool)
 	}
 	routeMux.HandleFunc(full, func(http.ResponseWriter, *http.Request) {})
 	routeGroups[full] = group
+	if !routePathSeen[pattern] {
+		routePathSeen[pattern] = true
+		routePathMux.HandleFunc(pattern, func(http.ResponseWriter, *http.Request) {})
+	}
 	routeMetaMu.Unlock()
 }
 
@@ -202,7 +267,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators, Child: child})(gate(a, rule, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(a, rule, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {

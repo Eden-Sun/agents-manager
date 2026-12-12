@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
@@ -28,8 +29,9 @@ func (c *core) apiSendGate(names ...string) error {
 		return apiPortMissing("lcSend")
 	}
 	absent := c.lcSend.send.Missing()
+	known := sendwire.FieldNames()
 	for _, name := range names {
-		if slices.Contains(absent, name) {
+		if !slices.Contains(known, name) || slices.Contains(absent, name) {
 			return apiPortMissing("lcSend.peers." + name)
 		}
 	}
@@ -264,7 +266,7 @@ func deliveryNeeds(kind string) []string {
 	case "claude":
 		need = append(need, "LocalTranscriptAllowed")
 	case "codex":
-		need = append(need, "CodexCwdPrompt", "CodexHistory", "CodexHome", "CodexNotices", "ObserveCodexScreen")
+		need = append(need, "CodexHistory", "CodexHome", "CodexNotices", "ObserveCodexScreen")
 	case "agy":
 		need = append(need, "LocalTranscriptAllowed", "AgyBusy", "AgyDialog", "AgyImagesBegin", "AgyLastWrite", "CollectHooks")
 	case "grok":

@@ -177,11 +177,15 @@ func Connected(ctx context.Context, hosts ports.HostRuntime, bot db.Bot, host st
 	if err != nil || session == nil {
 		return false
 	}
+	return ConnectedIn(ctx, hosts, *session, host)
+}
+
+func ConnectedIn(ctx context.Context, hosts ports.HostRuntime, session ports.SessionID, host string) bool {
 	fence, err := hosts.CurrentFence(ctx, host)
 	if err != nil || fence == nil {
 		return false
 	}
-	ok, err := hosts.IsConnected(ctx, *fence, *session)
+	ok, err := hosts.IsConnected(ctx, *fence, session)
 	return err == nil && ok
 }
 

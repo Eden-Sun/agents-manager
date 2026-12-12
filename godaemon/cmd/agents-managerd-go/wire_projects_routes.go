@@ -12,6 +12,7 @@ func wireProjectRoutes(c *core) error {
 	wireProjectGit(c)
 	wireProjectPeers(c)
 	wireProjectLineage(c)
+	wireBotMessages(c)
 	return nil
 }
 

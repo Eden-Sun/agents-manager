@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/subtle"
 	"database/sql"
 	"errors"
@@ -54,7 +55,7 @@ type Resolver struct {
 	DB             *sql.DB
 	UIToken        Token
 	ServiceTokens  map[string]Token
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
 	Child          ChildAuthenticator
 }
 

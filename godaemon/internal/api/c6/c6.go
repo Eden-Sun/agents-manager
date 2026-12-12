@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -54,12 +55,19 @@ type approval struct {
 }
 
 func approvals(w http.ResponseWriter, r *http.Request) {
+	var idPtr *string
+	if !axumbody.Query(w, r, axumjson.Option("id", &idPtr)) {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
-	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	id := ""
+	if idPtr != nil {
+		id = strings.TrimSpace(*idPtr)
+	}
 	var rows []approval
 	var err error
 	if id != "" {
@@ -229,16 +237,21 @@ type incident struct {
 }
 
 func incidents(w http.ResponseWriter, r *http.Request) {
+	var allPtr *string
+	var limitPtr *int64
+	if !axumbody.Query(w, r, axumjson.Option("all", &allPtr), axumjson.OptionI64("limit", &limitPtr)) {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
 	}
-	all := isTruthy(r.URL.Query().Get("all"))
-	limit, err := limitParam(r, "limit", 100, 1, 1000)
-	if err != nil {
-		writeQueryError(w, err)
-		return
+	all := allPtr != nil && isTruthy(*allPtr)
+	limit := int64(100)
+	if limitPtr != nil {
+		limit = min(max(*limitPtr, 1), 1000)
 	}
+	var err error
 	scan := func(rows *sql.Rows) (incident, error) {
 		var in incident
 		err := rows.Scan(&in.ID, &in.Kind, &in.Resource, &in.Severity, &in.Status, &in.DetailJSON, &in.Occurrences, &in.FirstSeenAt, &in.LastSeenAt, &in.ResolvedAt)
@@ -315,41 +328,47 @@ type evidenceRow struct {
 }
 
 func evidence(w http.ResponseWriter, r *http.Request) {
+	var q string
+	var botIDPtr, projectIDPtr, beforePtr *string
+	var limitPtr *int64
+	if !axumbody.Query(w, r,
+		axumjson.Need("q", &q),
+		axumjson.Option("bot_id", &botIDPtr),
+		axumjson.Option("project_id", &projectIDPtr),
+		axumjson.Option("before", &beforePtr),
+		axumjson.OptionI64("limit", &limitPtr),
+	) {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
 	}
-	vals := r.URL.Query()
-	if !vals.Has("q") {
-		writeBad(w, "Failed to deserialize query string: missing field `q`")
-		return
-	}
-	needle := strings.TrimSpace(vals.Get("q"))
+	needle := strings.TrimSpace(q)
 	if needle == "" || utf8.RuneCountInString(needle) > 500 {
 		writeBad(w, "q must contain 1–500 characters")
 		return
 	}
 	var cursor []string
-	if s, present := vals["before"]; present {
-		c, err := parseCursor(s[0])
+	if beforePtr != nil {
+		c, err := parseCursor(*beforePtr)
 		if err != nil {
 			writeBad(w, "invalid evidence cursor")
 			return
 		}
 		cursor = c
 	}
-	limit, err := limitParam(r, "limit", 20, 1, 100)
-	if err != nil {
-		writeQueryError(w, err)
-		return
+	limit := int64(20)
+	if limitPtr != nil {
+		limit = min(max(*limitPtr, 1), 100)
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(needle) + "%"
 	var botID, projectID, cursorAt, cursorID any
-	if v, present := vals["bot_id"]; present {
-		botID = v[0]
+	if botIDPtr != nil {
+		botID = *botIDPtr
 	}
-	if v, present := vals["project_id"]; present {
-		projectID = v[0]
+	if projectIDPtr != nil {
+		projectID = *projectIDPtr
 	}
 	if cursor != nil {
 		cursorAt, cursorID = cursor[0], cursor[1]
@@ -507,26 +526,32 @@ func (a assignment) json() map[string]any {
 }
 
 func assignmentList(w http.ResponseWriter, r *http.Request) {
+	var beforePtr, statusPtr *string
+	var limitPtr *int64
+	if !axumbody.Query(w, r, axumjson.Option("before", &beforePtr), axumjson.OptionI64("limit", &limitPtr), axumjson.Option("status", &statusPtr)) {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
 	}
-	vals := r.URL.Query()
 	var cursor []string
-	if s, present := vals["before"]; present {
-		c, err := parseCursor(s[0])
+	if beforePtr != nil {
+		c, err := parseCursor(*beforePtr)
 		if err != nil {
 			writeBad(w, "invalid assignment cursor")
 			return
 		}
 		cursor = c
 	}
-	limit, err := limitParam(r, "limit", 200, 1, 500)
-	if err != nil {
-		writeQueryError(w, err)
-		return
+	limit := int64(200)
+	if limitPtr != nil {
+		limit = min(max(*limitPtr, 1), 500)
 	}
-	raw := vals.Get("status")
+	raw := ""
+	if statusPtr != nil {
+		raw = *statusPtr
+	}
 	statusSQL, statusArgs, valid := statusFilter(strings.TrimSpace(raw))
 	if !valid {
 		writeBad(w, fmt.Sprintf("status must be `open` or one of %s", quotedList(assignmentStates)))
@@ -643,22 +668,6 @@ func listRows[T any](ctx context.Context, d *sql.DB, query string, args []any, s
 		out = append(out, v)
 	}
 	return out, rows.Err()
-}
-
-func limitParam(r *http.Request, name string, def, lo, hi int64) (int64, error) {
-	s := r.URL.Query().Get(name)
-	if s == "" {
-		return def, nil
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0, err
-	}
-	return min(max(n, lo), hi), nil
-}
-
-func writeQueryError(w http.ResponseWriter, err error) {
-	http.Error(w, "invalid query: "+err.Error(), http.StatusBadRequest)
 }
 
 func writeBad(w http.ResponseWriter, msg string) {

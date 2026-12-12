@@ -3,6 +3,8 @@ package c1
 import (
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -10,19 +12,22 @@ import (
 )
 
 func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
+	var kindPtr, versionPtr *string
+	if !axumbody.Query(w, r, axumjson.Option("kind", &kindPtr), axumjson.Option("version", &versionPtr)) {
+		return
+	}
 	st := deps.Current()
 	p, _ := auth.FromContext(r.Context())
-	q := r.URL.Query()
 	ctx := r.Context()
 
 	var kind *string
-	if v := q.Get("kind"); v != "" {
-		kind = &v
+	if kindPtr != nil && *kindPtr != "" {
+		kind = kindPtr
 	}
 	var version *string
-	if raw := q.Get("version"); q.Has("version") {
-		v := raw
-		if vs, ok := triageledger.VersionString(raw); ok {
+	if versionPtr != nil {
+		v := *versionPtr
+		if vs, ok := triageledger.VersionString(v); ok {
 			v = vs
 		}
 		if v != "" {

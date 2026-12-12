@@ -1,6 +1,7 @@
-package releasetriagecheck
+package releasetriage
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -8,6 +9,8 @@ import (
 	_ "embed"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
 //go:embed rules.toml
@@ -35,10 +38,10 @@ type rulesFile struct {
 	Grok   profile `toml:"grok"`
 }
 
-type Classification struct {
-	Bucket     Bucket
-	Categories []string
-	Rules      []string
+type classification struct {
+	bucket     string
+	categories []string
+	rules      []string
 }
 
 var rules = loadRules()
@@ -63,11 +66,6 @@ func profileFor(kind string) (*profile, bool) {
 		return &rules.Grok, true
 	}
 	return nil, false
-}
-
-func supported(kind string) bool {
-	_, ok := profileFor(kind)
-	return ok
 }
 
 func isWordChar(c rune) bool {
@@ -244,38 +242,29 @@ func names(rs []rule) []string {
 	return out
 }
 
-func classify(kind, text string) (Classification, bool) {
+func classify(kind, text string) (classification, bool) {
 	p, ok := profileFor(kind)
 	if !ok {
-		return Classification{}, false
+		return classification{}, false
 	}
 	if hard := hits(p.HardDrop, text); len(hard) > 0 {
-		return Classification{Bucket: BucketDropped, Categories: []string{}, Rules: names(hard)}, true
+		return classification{bucket: triageledger.BucketDropped, categories: []string{}, rules: names(hard)}, true
 	}
 	kept := append(hits(p.Verbs, text), hits(p.Kept, text)...)
 	if len(kept) > 0 {
 		var categories []string
 		for _, r := range kept {
-			if r.Category != "" && !containsString(categories, r.Category) {
+			if r.Category != "" && !slices.Contains(categories, r.Category) {
 				categories = append(categories, r.Category)
 			}
 		}
 		if categories == nil {
 			categories = []string{}
 		}
-		return Classification{Bucket: BucketKept, Categories: categories, Rules: names(kept)}, true
+		return classification{bucket: triageledger.BucketKept, categories: categories, rules: names(kept)}, true
 	}
 	if soft := hits(p.SoftDrop, text); len(soft) > 0 {
-		return Classification{Bucket: BucketDropped, Categories: []string{}, Rules: names(soft)}, true
+		return classification{bucket: triageledger.BucketDropped, categories: []string{}, rules: names(soft)}, true
 	}
-	return Classification{Bucket: BucketUnmatched, Categories: []string{}, Rules: []string{}}, true
-}
-
-func containsString(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
+	return classification{bucket: bucketUnmatched, categories: []string{}, rules: []string{}}, true
 }
