@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -38,9 +39,9 @@ func rateLimited(retryAfter string) *Error {
 func transportError(parent, call context.Context, err error) *Error {
 	var timeout interface{ Timeout() bool }
 	switch {
-	case parent.Err() != nil:
+	case ctxcut.Err(parent) != nil:
 		return &Error{Kind: KindCancelled}
-	case call.Err() != nil, errors.As(err, &timeout) && timeout.Timeout():
+	case ctxcut.Err(call) != nil, errors.As(err, &timeout) && timeout.Timeout():
 		return &Error{Kind: KindTimeout}
 	}
 	return &Error{Kind: KindNetwork}
