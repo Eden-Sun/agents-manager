@@ -360,8 +360,14 @@ func (s Service) Cancel(ctx context.Context, host string) (map[string]any, error
 	if err := s.ensureHost(ctx, host); err != nil {
 		return nil, err
 	}
-	s.abortDevice(host)
 	s.devices.mu.Lock()
+	s.devices.serial[host]++
+	if d := s.devices.byHost[host]; d != nil {
+		delete(s.devices.byHost, host)
+		if d.stopPoll != nil {
+			d.stopPoll()
+		}
+	}
 	delete(s.devices.changed, host)
 	s.devices.mu.Unlock()
 	st, err := s.readStatus(ctx, host)

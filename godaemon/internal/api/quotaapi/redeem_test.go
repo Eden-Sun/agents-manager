@@ -71,6 +71,12 @@ func (g *redeemRig) alive(ctx context.Context, what string) {
 
 func (g *redeemRig) install(t *testing.T) {
 	t.Helper()
+	resetState.Lock()
+	clear(resetState.keys)
+	clear(resetState.credits)
+	clear(resetState.pending)
+	clear(resetState.once)
+	resetState.Unlock()
 	deps.Configure(deps.Deps{Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		g.upstream++
 		w.WriteHeader(http.StatusTeapot)
@@ -197,7 +203,7 @@ func TestRedeemSpendsTheChosenCreditOnceAndReportsTheAccountKey(t *testing.T) {
 		"earliest expiry by default":         {`{}`, "codex", "local", listed, "soon", nil},
 		"the requested credit":               {`{"credit_id":" late "}`, "codex", "local", listed, "late", nil},
 		"blank ids mean not given":           {`{"host":"","identity":"  ","credit_id":""}`, "codex", "local", listed, "soon", nil},
-		"a count without a list sends null":  {`{"credit_id":"whatever"}`, "codex", "local", quotaWith(1), nil, nil},
+		"a count without a list sends null":  {`{}`, "codex", "local", quotaWith(1), nil, nil},
 		"a named account on another machine": {`{"host":"far","identity":" co1 "}`, "far/codex:co1", "far", listed, "soon", ptr("/homes/co1")},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -253,6 +253,9 @@ func TestPlainBotIsReportedNotShareableAndRefusedAtTheRoute(t *testing.T) {
 	base := "https://box.tail.ts.net"
 	newShareEnv(t, &base)
 	code, out := serveJSON(t, serve(getShare), shareRequest(http.MethodGet, "plain", "", ""))
+	if code != http.StatusOK {
+		t.Fatalf("plain bot GET = %d %v, want 200", code, out)
+	}
 	want := map[string]any{"shareable": false, "enabled": false, "allow_embed": false}
 	for k, v := range want {
 		if out[k] != v {

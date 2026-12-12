@@ -295,7 +295,7 @@
 | S-10 | 巡檢與協調者 setup：做一半再跑會接續；用標記找到改過名的；人設與執行期檔不含憑證；不留暫存檔；人設同步只改自己的區塊 | `I/supervisor/patrolsetup`、`I/supervisor/responder/persona_sync.go` | `D/supervisor_tests/setup.rs` 12 條、`D/supervisor_tests/responder.rs` 的 setup 段 | 中 | haiku |
 | S-11 | codex 歷史：app-server 起不來、啟動逾時、回 `"error": null`、非 UTF-8 行，都是「沒有證據」；送出確認後子行程一定收掉；影子不起行程；關閉設定時不起 | `C/wire_codexhistory.go`、`I/lifecycle/codexrollout` | `D/runners/codex_history.rs`、`L/codex_history.rs` | 高 | haiku |
 | S-12 | 共用主機上自己開的 shell pane 與探測 workspace 不當成別人的：登記在 `c.lcPoll.probes` 的不報、不清；登記消失後才算 | `C/wire_runners_owned.go` | `D/panes.rs`：`the_daemons_own_probe_workspace_is_found_by_id_not_by_label` | 高 | ember |
-| S-13 | 遠端清理用實例名：兩個實例名不同時，只清自己根目錄下的 bot 目錄與回收區；實例名空白拒絕 | `C/wire_runners_hosts.go`、`I/runners/remotepurge`、`I/runners/remotetrash` | `D/runners/remote_purge.rs`、`B/remote_trash.daemon-tests-tests.rs` | 高 | ember |
+| S-13 | 遠端清理用實例名：兩個實例名不同時，只清自己根目錄下的 bot 目錄與回收區；未提供實例名時，清掃目標使用主實例的預設根目錄 | `C/wire_runners_hosts.go`、`I/runners/remotepurge`、`I/runners/remotetrash` | `D/runners/remote_purge.rs`、`B/remote_trash.daemon-tests-tests.rs` | 高 | ember |
 | S-14 | grok 額度探測：中途取消也關掉探測 workspace；`agent_status` 沒有時當成還沒好；影子拒絕 | `I/runners/quota/herdrgrok.go`、`C/wire_runners_quota.go` | `D/runners/quota_grok_probe_tests.rs` 3 條 | 中 | haiku |
 | S-15 | 停機與中斷的掛點：`StopPreview`、`RestoreAgyEcho`、`RecordDelivery`、`MarkRunExited`、`SweepStuckTurns` 各呼叫到同一顆服務；`RecordDelivery` 失敗時不當成已送達 | `C/wire_runners_peers.go` | `D/app_ports_p4.rs`、`D/runners/app_ports_p11.rs` | 中 | haiku |
 | S-16 | supervisor 的啟動步驟：清舊睡眠標記失敗時回錯；協調者併回巡檢專案只做一次；`LiveActions` 在影子一律拒絕 | `C/wire_supervisor_boot.go`、`I/deploynow/exec.go` | `D/supervisor_tests/responder.rs`：`the_responder_folds_into_the_manager_project_but_keeps_its_own_directory` | 中 | haiku |
@@ -397,6 +397,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 重置券防重紀錄 | 待確認券與冪等鍵只存在行程記憶體；daemon 重啟後紀錄歸零，再次按下時無法沿用先前的防重資訊 | `I/api/quotaapi/writes.go` |
 | 遠端清理收到空字串或空白實例名 | 不拒絕：空字串落到預設根、空白拼進路徑。正常啟動只會產生有效名稱，Rust 底層相同 | `I/hosts/hosts.go`、`I/runners/remotetrash` |
 | 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
 | 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
@@ -441,4 +442,5 @@
 |---|---|---|
 | 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
 | Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
-| AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |
+| 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
+| 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |

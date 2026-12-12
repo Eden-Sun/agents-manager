@@ -15,8 +15,13 @@ import (
 
 func runIdentityHelper(t *testing.T, home, shell, input string) map[string]any {
 	t.Helper()
+	return runIdentityHelperWithPath(t, home, shell, "/usr/bin:/bin", input)
+}
+
+func runIdentityHelperWithPath(t *testing.T, home, shell, path, input string) map[string]any {
+	t.Helper()
 	cmd := exec.Command("/bin/sh", "-c", "python3 -I -c "+hosts.SHQuote(helper))
-	cmd.Env = []string{"HOME=" + home, "SHELL=" + shell, "PATH=/usr/bin:/bin"}
+	cmd.Env = []string{"HOME=" + home, "SHELL=" + shell, "PATH=" + path}
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.Output()
 	if err != nil {
@@ -31,7 +36,11 @@ func runIdentityHelper(t *testing.T, home, shell, input string) map[string]any {
 
 func newFakeHome(t *testing.T) string {
 	t.Helper()
-	home := filepath.Join(t.TempDir(), "home")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(base, "home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +174,7 @@ func TestTheHelperRejectsParentDirectoryTraversalBeforeWritingAnything(t *testin
 func TestTheProbeReportsOnlyTheSevenNumberedAliasesFromTheRcFile(t *testing.T) {
 	home := newFakeHome(t)
 	rc := "alias cc1='CLAUDE_CONFIG_DIR=$HOME/.claude-cc1 claude'\n" +
+		"alias cc3='CLAUDE_CONFIG_DIR=$HOME/.x;TOKEN=FAKE_SECRET claude'\n" +
 		"alias co0='codex'\n" +
 		"alias gk2='grok'\n" +
 		"alias ag0='agy'\n" +
@@ -196,5 +206,8 @@ func TestTheProbeReportsOnlyTheSevenNumberedAliasesFromTheRcFile(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "AM_SYNC home "+home) {
 		t.Fatalf("probe 沒回報家目錄：%s", out)
+	}
+	if strings.Contains(string(out), "FAKE_SECRET") || !strings.Contains(string(out), "AM_ALIAS_BLOCKED cc3\n") {
+		t.Fatal("probe did not report the refused alias privately")
 	}
 }

@@ -38,7 +38,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
 
@@ -620,10 +619,6 @@ func (c *core) claudeAPI(keys keyfile.Store) (*aiConfig, *claudeapi.API) {
 		}
 	}
 	return c.ai.config, c.ai.api
-}
-
-func shadowReplayPorts() (ports.HerdrPort, ports.JudgeLLM) {
-	return shadow.NewReplayHerdr(nil, nil), shadow.NewReplayLLM()
 }
 
 type shadowDB struct{ conn *sql.DB }

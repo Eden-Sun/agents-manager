@@ -61,8 +61,18 @@ func TestQuotaDetectionIncludesRemotePath(t *testing.T) {
 func TestAliasPollIncludesRemotePath(t *testing.T) {
 	assertProbeVariants(t, func(t *testing.T, path string) string {
 		a, f, exec, log := probeFixture(t, path)
-		v := hostAliases(exec, a, tools.NewCache())
-		if _, ok := v.Poll(context.Background(), "box", f); !ok {
+		ctx := t.Context()
+		cache := tools.NewCache()
+		if !cache.Publish(ctx, a, "box", tools.HostTools{}, f) {
+			t.Fatal("could not seed alias snapshot")
+		}
+		pollFence, err := a.Fence(ctx, "box")
+		if err != nil || pollFence == nil {
+			t.Fatalf("poll fence: %v", err)
+		}
+		exec.SetExecResult(hosts.RemotePathPrefix(path)+tools.AliasSh, ports.ExecResult{Stdout: "AM_ALIAS_END\n"})
+		v := hostAliases(exec, a, cache)
+		if _, ok := v.Poll(ctx, "box", *pollFence); !ok {
 			t.Fatal("poll failed")
 		}
 		return probeCommand(t, log)
