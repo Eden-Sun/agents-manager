@@ -1,8 +1,10 @@
 package contract
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -13,37 +15,104 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
-const pendingFixture = "fixtures/p3_pending.tsv"
+const (
+	pendingDir    = "fixtures/p3_pending"
+	pendingHeader = "method\tpath\tticket\tnote"
+)
 
 var ticketShape = regexp.MustCompile(`^(P3-[0-9a-z-]+ #[0-9]+|unassigned|rust-405|go-404|go-webui)$`)
 
-type pendingRoute struct{ ticket, note string }
+type pendingRoute struct{ ticket, file string }
+
+func readPending(dir string) (map[string]pendingRoute, error) {
+	if _, err := os.Lstat(dir + ".tsv"); err == nil {
+		return nil, fmt.Errorf("%s.tsv was split by domain: move its rows into %s/<domain>.tsv and delete it", dir, dir)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.tsv"))
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s holds no .tsv file", dir)
+	}
+	out := map[string]pendingRoute{}
+	var problems []error
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		if lines[0] != pendingHeader {
+			problems = append(problems, fmt.Errorf("%s line 1: want the header %q, got %q", file, pendingHeader, lines[0]))
+		}
+		for i, line := range lines[1:] {
+			f := strings.Split(line, "\t")
+			if len(f) != 4 {
+				problems = append(problems, fmt.Errorf("%s line %d: want 4 tab-separated fields, got %q", file, i+2, line))
+				continue
+			}
+			key := f[0] + " " + f[1]
+			if first, dup := out[key]; dup {
+				problems = append(problems, fmt.Errorf("%s is listed twice, in %s and %s", key, first.file, file))
+				continue
+			}
+			if !ticketShape.MatchString(f[2]) {
+				problems = append(problems, fmt.Errorf("%s: %s has ticket %q; use \"P3-xx #n\", unassigned, rust-405, go-404 or go-webui", file, key, f[2]))
+			}
+			if f[2] == "unassigned" && strings.TrimSpace(f[3]) == "" {
+				problems = append(problems, fmt.Errorf("%s: unassigned %s needs a note saying where the logic lives", file, key))
+			}
+			out[key] = pendingRoute{ticket: f[2], file: file}
+		}
+	}
+	return out, errors.Join(problems...)
+}
 
 func loadPending(t *testing.T) map[string]pendingRoute {
 	t.Helper()
-	raw, err := os.ReadFile(pendingFixture)
+	out, err := readPending(pendingDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]pendingRoute{}
-	for i, line := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n")[1:] {
-		f := strings.Split(line, "\t")
-		if len(f) != 4 {
-			t.Fatalf("%s line %d: want 4 tab-separated fields, got %q", pendingFixture, i+2, line)
-		}
-		key := f[0] + " " + f[1]
-		if _, dup := out[key]; dup {
-			t.Fatalf("%s lists %s twice", pendingFixture, key)
-		}
-		if !ticketShape.MatchString(f[2]) {
-			t.Errorf("%s: %s has ticket %q; use \"P3-xx #n\", unassigned, rust-405, go-404 or go-webui", pendingFixture, key, f[2])
-		}
-		if f[2] == "unassigned" && strings.TrimSpace(f[3]) == "" {
-			t.Errorf("%s: unassigned %s needs a note saying where the logic lives", pendingFixture, key)
-		}
-		out[key] = pendingRoute{f[2], f[3]}
-	}
 	return out
+}
+
+func TestReadPendingMergesTheDomainFilesAndRefusesBadOnes(t *testing.T) {
+	const a, b = "GET\t/a\tP3-1 #1\t\n", "GET\t/b\trust-405\tx\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"merged":             {map[string]string{"p/x.tsv": pendingHeader + "\n" + a, "p/y.tsv": pendingHeader + "\n" + b, "p/z.tsv": pendingHeader + "\n"}, ""},
+		"same file twice":    {map[string]string{"p/x.tsv": pendingHeader + "\n" + a + a}, "GET /a is listed twice"},
+		"two files":          {map[string]string{"p/x.tsv": pendingHeader + "\n" + a, "p/y.tsv": pendingHeader + "\n" + b + a}, "GET /a is listed twice"},
+		"no header":          {map[string]string{"p/x.tsv": a + b}, "want the header"},
+		"no file":            {map[string]string{"p/x.txt": a}, "holds no .tsv"},
+		"old file came back": {map[string]string{"p/x.tsv": pendingHeader + "\n" + a, "p.tsv": pendingHeader + "\n" + b}, "was split by domain"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "p"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for file, body := range tc.files {
+				if err := os.WriteFile(filepath.Join(root, file), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := readPending(filepath.Join(root, "p"))
+			if tc.want == "" {
+				if err != nil || len(got) != 2 || got["GET /a"].ticket != "P3-1 #1" || got["GET /b"].ticket != "rust-405" {
+					t.Fatalf("got %v, %v", got, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want an error with %q, got %v", tc.want, err)
+			}
+		})
+	}
 }
 
 func botRows(t *testing.T) []Case {
@@ -78,12 +147,12 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 		if owned[routeKey(c.Method, c.Path)] {
 			ported++
 			if isPending {
-				t.Errorf("%s is served by Go now; drop it from %s", key, pendingFixture)
+				t.Errorf("%s is served by Go now; drop it from %s", key, p.file)
 			}
 			continue
 		}
 		if !isPending {
-			t.Errorf("%s is not served by Go and not in %s; list it with the ticket that ports it", key, pendingFixture)
+			t.Errorf("%s is not served by Go and not in %s/; list it in its domain's file with the ticket that ports it", key, pendingDir)
 			continue
 		}
 		tickets[p.ticket]++
@@ -102,9 +171,9 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 			}
 		}
 	}
-	for key := range pending {
+	for key, p := range pending {
 		if !listed[key] {
-			t.Errorf("%s lists %s, which is not in the scope matrix", pendingFixture, key)
+			t.Errorf("%s lists %s, which is not in the scope matrix", p.file, key)
 		}
 	}
 	names := make([]string, 0, len(tickets))

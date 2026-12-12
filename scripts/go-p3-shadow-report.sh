@@ -21,18 +21,21 @@ EOF
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 parse_go_map() {
-    local file=$1 var=$2
-    [ -f "$file" ] || return 0
+    local var=$1 f
+    local -a files=()
+    shift
+    for f in "$@"; do [ -f "$f" ] && files+=("$f"); done
+    [ "${#files[@]}" -gt 0 ] || return 0
     awk -v var="$var" '
-        $0 ~ "^var " var " = map\\[string\\]string\\{" { on = 1; next }
-        on && /^}/ { exit }
+        $0 ~ "^var " var " = map\\[string\\]string\\{" { on = /\{$/; next }
+        on && /^}/ { on = 0 }
         on && match($0, /^[[:space:]]*"[^"]+":[[:space:]]*"/) {
             line = $0
             sub(/^[[:space:]]*"/, "", line)
             key = line; sub(/".*/, "", key)
             val = line; sub(/^[^"]*":[[:space:]]*"/, "", val); sub(/",[[:space:]]*$/, "", val)
             printf "%s\t%s\n", key, val
-        }' "$file"
+        }' "${files[@]}"
 }
 
 tsv_to_object() {
@@ -50,10 +53,17 @@ unported_counts() {
 }
 
 pending_routes() {
-    local file=$1
-    [ -f "$file" ] || { echo 'null'; return 0; }
-    awk -F'\t' 'NR > 1 && NF >= 3 { print $3 }' "$file" |
-        jq -Rn '[inputs] | {total: length, by_ticket: (group_by(.) | map({ticket: .[0], count: length}) | sort_by(-.count))}'
+    local dir=$1 tickets
+    [ -d "$dir" ] || { echo 'null'; return 0; }
+    tickets=$(awk -F'\t' '
+        FNR > 1 && NF >= 3 {
+            key = $1 " " $2
+            if (key in seen) { printf "pending 路由重複：%s（%s、%s）\n", key, seen[key], FILENAME >"/dev/stderr"; bad = 1 }
+            seen[key] = FILENAME
+            print "\t" $3
+        }
+        END { exit bad }' "$dir"/*.tsv) || return 1
+    jq -Rn '[inputs | select(startswith("\t")) | ltrimstr("\t")] | {total: length, by_ticket: (group_by(.) | map({ticket: .[0], count: length}) | sort_by(-.count))}' <<<"$tickets"
 }
 
 conflict_needs_skip() {
@@ -426,9 +436,12 @@ main() {
     sup_tests=$(go_events_for "$sup_log" /internal/supervisor | jq -c '[.[] | select(.test | test("^TestShadowReplay"))]')
 
     local ports_tsv events_tsv
-    ports_tsv=$(parse_go_map "$cmd/wire_ports.go" pendingPorts | tsv_to_object)
+    ports_tsv=$(parse_go_map '[a-z]+PendingPorts' "$cmd"/wire_dom_*.go | tsv_to_object)
     events_tsv=null
-    grep -qs '^var pendingEventInputs = ' "$cmd/wire_events.go" && events_tsv=$(parse_go_map "$cmd/wire_events.go" pendingEventInputs | tsv_to_object)
+    grep -qs '^var pendingEventInputs = ' "$cmd/wire_events.go" && events_tsv=$(parse_go_map pendingEventInputs "$cmd/wire_events.go" | tsv_to_object)
+
+    local routes_json
+    routes_json=$(pending_routes "$int/godaemon/contract/fixtures/p3_pending")
 
     local report="$work/report.json"
     jq -n \
@@ -442,7 +455,7 @@ main() {
         --argjson ports "$ports_tsv" --argjson events "$events_tsv" \
         --argjson unported "$(unported_counts "$int/godaemon")" \
         --argjson ledger "$(unported_ledger)" --arg table_selftest "$table_selftest" \
-        --argjson routes "$(pending_routes "$int/godaemon/contract/fixtures/p3_pending.tsv")" \
+        --argjson routes "$routes_json" \
         --arg routes_line "$routes_line" \
         --argjson snapshot "${snapshot:-null}" \
         --argjson scenarios "${scenarios:-null}" \

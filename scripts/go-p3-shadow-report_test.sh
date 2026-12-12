@@ -10,14 +10,14 @@ bad() { printf 'FAIL: %s\n' "$*" >&2; fail=1; }
 # shellcheck source=scripts/go-p3-shadow-report.sh
 . scripts/go-p3-shadow-report.sh
 
-cat >"$tmp/wire_ports.go" <<'GO'
+cat >"$tmp/wire_dom_host.go" <<'GO'
 package main
 
 var other = map[string]string{
 	"Nope": "x",
 }
 
-var pendingPorts = map[string]string{
+var hostPendingPorts = map[string]string{
 	"ConfigReader": "W6",
 	"Maintenance":  "W3",
 
@@ -28,18 +28,31 @@ var after = map[string]string{
 	"Late": "y",
 }
 GO
-got=$(parse_go_map "$tmp/wire_ports.go" pendingPorts | tsv_to_object | jq -c .)
-want='{"ConfigReader":"W6","Maintenance":"W3","TurnClose":"W1E（含 \\\"引號\\\"）"}'
+printf 'package main\n\nvar lifePendingPorts = map[string]string{}\n\nvar lifeLoops = map[string]string{\n\t"keep-warm": "W1E",\n}\n' >"$tmp/wire_dom_life.go"
+printf 'package main\n\nvar miscPendingPorts = map[string]string{\n\t"QuotaAccess": "W2",\n}\n\nvar miscLoops = map[string]string{\n\t"memstat": "W2",\n}\n' >"$tmp/wire_dom_misc.go"
+got=$(parse_go_map '[a-z]+PendingPorts' "$tmp"/wire_dom_*.go | tsv_to_object | jq -c .)
+want='{"ConfigReader":"W6","Maintenance":"W3","TurnClose":"W1E（含 \\\"引號\\\"）","QuotaAccess":"W2"}'
 [ "$got" = "$want" ] || bad "parse_go_map: $got"
-[ "$(parse_go_map "$tmp/missing.go" pendingPorts | tsv_to_object)" = "{}" ] || bad "parse_go_map on a missing file must be empty"
+[ "$(parse_go_map pendingPorts "$tmp/missing.go" | tsv_to_object)" = "{}" ] || bad "parse_go_map on a missing file must be empty"
 
 conflict_needs_skip docs/GO-DAEMON.md scripts/ci-rules.tsv && bad "doc and tsv conflicts are union-resolved"
 conflict_needs_skip docs/GO-DAEMON.md godaemon/internal/x/y.go || bad "a Go conflict skips the branch"
 conflict_needs_skip godaemon/go.sum || bad "go.sum conflicts skip the branch"
 
-printf 'method\tpath\tticket\tnote\nGET\t/a\tP3-1 #1\t\nPOST\t/a\tP3-1 #1\t\nGET\t/b\trust-405\tx\n' >"$tmp/p.tsv"
-got=$(pending_routes "$tmp/p.tsv" | jq -c .)
+mkdir "$tmp/pending"
+printf 'method\tpath\tticket\tnote\nGET\t/a\tP3-1 #1\t\nPOST\t/a\tP3-1 #1\t\n' >"$tmp/pending/a.tsv"
+printf 'method\tpath\tticket\tnote\nGET\t/b\trust-405\tx\n' >"$tmp/pending/b.tsv"
+got=$(pending_routes "$tmp/pending" | jq -c .)
 [ "$got" = '{"total":3,"by_ticket":[{"ticket":"P3-1 #1","count":2},{"ticket":"rust-405","count":1}]}' ] || bad "pending_routes: $got"
+[ "$(pending_routes "$tmp/no-such-dir")" = null ] || bad "pending_routes without a directory must be null"
+printf 'GET\t/a\trust-405\tx\n' >>"$tmp/pending/b.tsv"
+if pending_routes "$tmp/pending" >/dev/null 2>"$tmp/dup.err"; then bad "a route listed in two files must fail"; fi
+grep -q 'GET /a' "$tmp/dup.err" || bad "the duplicate route must be named: $(cat "$tmp/dup.err")"
+cmd_dir=godaemon/cmd/agents-managerd-go
+[ "$(parse_go_map '[a-z]+PendingPorts' "$cmd_dir"/wire_dom_*.go | wc -l)" = "$(awk '/^var [a-z]+PendingPorts = /{on=/\{$/;next} /^}/{on=0} on' "$cmd_dir"/wire_dom_*.go | wc -l)" ] || bad "parse_go_map must read every pending port of the tree"
+for d in sup proj bots life host misc; do grep -q "^var ${d}PendingPorts = map" "$cmd_dir/wire_dom_$d.go" || bad "wire_dom_$d.go has no ${d}PendingPorts"; done
+real=godaemon/contract/fixtures/p3_pending
+[ "$(pending_routes "$real" | jq .total)" = "$(awk 'FNR > 1' "$real"/*.tsv | wc -l)" ] || bad "pending_routes must count every row in $real"
 
 default_events='{"X":"W1D #2529（說明）","Y":"地基缺口：沒有"}'
 default_snapshot='{"build_ok":true,"start_ok":true,"shutdown_left":null,"deny_calls":0,"wiring_missing":{"a.x":["P","Q"],"a.y":["P","Q"]},"build_error":"open /home/u/x.db: token=abc","core_tables":[{"db":"shadow_source","tables":3,"changed":[]},{"db":"live","tables":3,"changed":[]}]}'
@@ -102,7 +115,7 @@ out=$(HAS_CORE_IN=0 SNAPSHOT_IN=null build "$zero")
 [ "$(jq -r '.summary.pending_ports, .summary.wiring_missing' <<<"$out" | tr '\n' ,)" = "未量測,未量測," ] || bad "no W0/snapshot must be 未量測: $(jq -c .summary <<<"$out")"
 [ "$(ready RuntimeSet <<<"$out"),$(ready 各領域 <<<"$out"),$(ready "--shadow-db" <<<"$out"),$(ready "零核心表寫入（起關）" <<<"$out")" = "未量測,未量測,未量測,未量測" ] || bad "no W0/snapshot readiness: $(jq -c '[.readiness[].status]' <<<"$out")"
 md=$(render <<<"$out")
-grep -q 'pendingPorts（`wire_ports.go`）未量測' <<<"$md" || bad "markdown pendingPorts 未量測"
+grep -q 'pendingPorts（`wire_dom_\*.go`）未量測' <<<"$md" || bad "markdown pendingPorts 未量測"
 grep -q '剩 0' <<<"$md" && bad "markdown must not say 剩 0 without a snapshot"
 out=$(SNAPSHOT_IN='{"build_ok":false,"build_error":"x"}' build "$zero")
 [ "$(ready 各領域 <<<"$out")" = "未量測" ] || bad "a failed buildCore leaves Wiring.Missing unmeasured"
