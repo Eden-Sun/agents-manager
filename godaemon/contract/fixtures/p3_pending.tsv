@@ -262,20 +262,15 @@ PUT	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
-GET	/api/openai-api/settings	P3-5i #2469	
 PUT	/api/openai-api/settings	P3-5i #2469	
-GET	/api/claude-api/settings	P3-5i #2469	
 PUT	/api/claude-api/settings	P3-5i #2469	
 GET	/api/claude-api/ledger	P3-5i #2469	
-GET	/api/claude-api/balance	P3-5i #2469	
 POST	/api/projects/{id}/deleted-bots	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/deleted-bots	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/deleted-bots	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/deleted-bots	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/claude-api/balance-anchor	P3-5i #2469	
-GET	/api/openai-api/balance	P3-5i #2469	
 PUT	/api/openai-api/balance-anchor	P3-5i #2469	
-GET	/api/claude-api/cap	P3-5i #2469	
 PUT	/api/claude-api/cap	P3-5i #2469	
 GET	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應

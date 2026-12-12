@@ -16,6 +16,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
 | `misc-reads` | `GET /api/models`、`/api/mem/processes`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
+| `ai-api` | `GET /api/claude-api/settings`、`…/cap`、`…/balance`、`GET /api/openai-api/settings`、`…/balance` | 否 | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
@@ -186,6 +187,21 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 query 有重複欄位、解不開的 `%` 或非 UTF-8 時一律轉 Rust。
 
 沒接的：`GET /api/quota`（`App.quotas` 與每格的 `stale`、`quota_hold::recently_held` 只在記憶體，`quota_cache` 表推不回來）；`GET /api/mem`（主機清單與連線狀態在記憶體，遠端主機在同一個回應裡）；`GET /api/judge/settings`、`/api/judge/shadow`（`[judge]` 取自 Rust 記憶體的設定，手改 `config.toml` 要等重啟或下一次 API 寫入才進得來，讀檔會答得不一樣）。
+
+### ai-api
+
+服務層在 `internal/services/ai/{claudeapi,apicap,balance}`，路由在 `internal/api/aiapi`。只接五條 `GET`；金鑰只回 `key_present`／`key_error`。bot 打 `claude-api/settings`（Rust 是 `UserOrAgm`）轉 Rust 判斷，其餘四條由 Go 拒絕。設定每次從 `config.toml` 讀：手改檔案後 Rust 記憶體還是舊值時（`key_file`、`api_bot`、`balance_anchor_*` 要重啟或下一次寫入才重讀），兩邊會不同。
+
+另外轉 Rust：
+
+- `config.toml` 讀不到或解析失敗；`balance_anchor_at` 不是 RFC 3339。
+- 餘額：console 餘額有在跑（開關開著且登入態檔存在），快照只在 Rust 記憶體。
+- Claude 餘額：有錨點且 admin key 讀得到，而組裝端沒有 `aiapi.Configure(Runtime{Official: …})`。目前沒有組裝端呼叫它，Go 不會拿 admin key 連外。
+
+沒接：
+
+- 五條 `PUT`（兩個 `settings`、`cap`、兩個 `balance-anchor`）：`config.Store` 不擁有 `[claude_api]`、`[openai_api]`、`[changelog_translate]`（`internal/config/owned.go`），且正式設定檔沒有可寫的 Store；Rust 的 `cfg.get()` 也不會重讀這幾段，Go 寫了檔案 Rust 仍用舊值。
+- `GET /api/claude-api/ledger`：帳本是 Rust 行程的記憶體，Go 接手用途呼叫之前只會是空的。
 
 ## 入口
 
