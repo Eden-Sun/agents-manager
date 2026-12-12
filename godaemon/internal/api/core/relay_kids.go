@@ -2,11 +2,11 @@ package core
 
 import (
 	"log/slog"
-	"mime"
 	"net/http"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
@@ -16,34 +16,13 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/relay/kids", Group, deps.SelfAuthenticated, ready(relayKids))
 }
 
-func relayKidsBotID(r *http.Request) (string, bool) {
-	if ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || ct != "application/x-www-form-urlencoded" {
-		return "", false
-	}
-	if err := r.ParseForm(); err != nil {
-		return "", false
-	}
-	v, ok := r.PostForm["bot_id"]
-	if !ok {
-		return "", false
-	}
-	return v[0], true
-}
-
-func writeText(w http.ResponseWriter, status int, text string) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(text))
-}
-
 func relayKids(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if rt.Statuslines == nil {
 		deps.Proxy(w, r)
 		return
 	}
-	botID, ok := relayKidsBotID(r)
-	if !ok {
-		deps.Proxy(w, r)
+	var botID string
+	if !decodeForm(w, r, axumjson.Need("bot_id", &botID)) {
 		return
 	}
 	token := r.Header.Get("X-AM-Bot-Token")

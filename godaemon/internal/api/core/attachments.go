@@ -11,10 +11,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
 
 const (
@@ -197,44 +197,10 @@ func headerText(v string) bool {
 
 func formQuery(raw string) map[string]string {
 	out := map[string]string{}
-	for _, seq := range strings.Split(raw, "&") {
-		if seq == "" {
-			continue
-		}
-		k, v, _ := strings.Cut(seq, "=")
-		out[formDecode(k)] = formDecode(v)
+	for _, pair := range axumjson.ParsePairs(raw) {
+		out[pair[0]] = pair[1]
 	}
 	return out
-}
-
-func formDecode(s string) string {
-	b := make([]byte, 0, len(s))
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '+':
-			b = append(b, ' ')
-		case c == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
-			b = append(b, unhex(s[i+1])<<4|unhex(s[i+2]))
-			i += 2
-		default:
-			b = append(b, c)
-		}
-	}
-	return utf8lossy.String(b)
-}
-
-func isHex(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
-}
-
-func unhex(c byte) byte {
-	switch {
-	case c >= 'a':
-		return c - 'a' + 10
-	case c >= 'A':
-		return c - 'A' + 10
-	}
-	return c - '0'
 }
 
 func attachExtFor(name, mime string) string {
