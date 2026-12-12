@@ -18,10 +18,10 @@ case "$fmt_sh" in
   *) bad "check.sh fmt 範圍不是 workspace：$fmt_sh" ;;
 esac
 
-if grep -q -- '--workspace --exclude agents-manager-desktop --exclude agents-managerd --lib --bins' "$ROOT/AGENTS.md"; then
-  ok "AGENTS.md 的 clippy 指令涵蓋 workspace"
+if grep -q '`cargo clippy' "$ROOT/AGENTS.md"; then
+  bad "AGENTS.md 還叫人跑 cargo clippy（Rust 已凍結，不應再有這條指令）"
 else
-  bad "AGENTS.md 還只寫 cargo clippy -p agents-managerd（跟實際範圍不一致）"
+  ok "AGENTS.md 不再要求跑 cargo clippy（Rust 凍結）"
 fi
 
 echo "lint_scope: ${PASS} passed, ${FAIL} failed"
