@@ -94,7 +94,8 @@ pub fn blocked(screen: &str) -> Option<Blocked> {
         return Some(Blocked::Menu);
     }
     let inside = &lines[top + 1..bottom];
-    if !inside.first().is_some_and(|l| l.starts_with('❯')) && inside.iter().any(|l| l.trim_start().starts_with('⟩')) {
+    let scrolled_draft = inside.iter().find(|l| !l.trim().is_empty()).is_some_and(|l| l.starts_with("  "));
+    if !scrolled_draft && !inside.first().is_some_and(|l| l.starts_with('❯')) && inside.iter().any(|l| l.trim_start().starts_with('⟩')) {
         return Some(Blocked::Approval);
     }
     let panel = lines[top.saturating_sub(ZONE_ROWS)..top].iter().rev().take_while(|l| l.is_empty() || l.starts_with(' '));
@@ -158,7 +159,14 @@ pub fn box_state(screen: &str) -> BoxState {
     let raw: Vec<&str> = screen.lines().collect();
     let lines = plain_lines(screen);
     let Some((top, bottom)) = frame(&lines) else { return BoxState::Unready };
-    if !lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) || top + 1 >= bottom {
+    if !lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) {
+        let first = lines[top + 1..bottom].iter().find(|l| !l.trim().is_empty());
+        return match first {
+            Some(l) if l.starts_with("  ") => BoxState::NonEmpty,
+            _ => BoxState::Unready,
+        };
+    }
+    if top + 1 >= bottom {
         return BoxState::Unready;
     }
     let cells = styled_cells(raw[top + 1]);
@@ -335,6 +343,8 @@ mod tests {
             ("queued", fx!("queued.txt")),
             ("slash-menu", fx!("slash-menu.ansi")),
             ("worked", fx!("worked.txt")),
+            ("draft-tall", fx!("draft-tall.txt")),
+            ("draft-tall-ansi", fx!("draft-tall.ansi")),
         ] {
             assert_eq!(blocked(screen), None, "{name}");
         }
@@ -386,6 +396,8 @@ mod tests {
         assert_eq!(box_state(fx!("thinking.ansi")), BoxState::Empty, "回合中框是空的");
         assert_eq!(box_state(fx!("draft.ansi")), BoxState::NonEmpty);
         assert_eq!(box_state(fx!("draft-multiline.ansi")), BoxState::NonEmpty);
+        assert_eq!(box_state(fx!("draft-tall.txt")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
+        assert_eq!(box_state(fx!("draft-tall.ansi")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
         assert_eq!(box_state(fx!("slash-menu.ansi")), BoxState::NonEmpty, "框裡有 `/`");
         for (name, screen) in [
             ("trust", fx!("trust.txt")),
@@ -399,10 +411,32 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_taller_than_the_viewport_with_rule_and_choice_lines_inside_is_not_unready() {
+        let rule = "─".repeat(80);
+        let interior = format!("◆ Reply.\n\n{rule}\n❯ first line\n  {rule}\n  ⟩ quoted approval choice\n  more draft\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(blocked(&interior), None, "草稿內的 ⟩ 列不是權限確認");
+        assert_eq!(box_state(&interior), BoxState::NonEmpty, "框的上緣被草稿內的分隔線誤認，第一個可見列是縮排續行");
+        let approval = format!("◆ Reply.\n\n{rule}\nWould you like to run the following command?\n\n⟩ 1. Allow this stage once (y)\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(blocked(&approval), Some(Blocked::Approval));
+        assert_eq!(box_state(&approval), BoxState::Unready);
+        let mut tall = String::from("◆ Reply.\n\n────────\n❯ first line\n");
+        for i in 0..60 {
+            tall += &format!("  line {i}\n");
+        }
+        tall += "────────\n  muse-ember-1.1 · low\n";
+        let want = std::iter::once("first line".to_string())
+            .chain((0..60).map(|i| format!("line {i}")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(composer_text("muse", &tall).as_deref(), Some(want.as_str()), "❯ 在 24 列窗口外也要讀得到草稿");
+    }
+
+    #[test]
     fn the_shared_composer_entry_points_understand_muse() {
         use crate::composer_parse::box_state as shared;
         assert_eq!(shared("muse", fx!("idle-placeholder.ansi")), BoxState::Empty);
         assert_eq!(shared("muse", fx!("draft.ansi")), BoxState::NonEmpty);
+        assert_eq!(shared("muse", fx!("draft-tall.txt")), BoxState::NonEmpty);
         assert_eq!(shared("muse", fx!("approval.txt")), BoxState::Unready);
         assert!(pane_awaits_input("muse", fx!("idle-start.ansi")));
         assert!(pane_awaits_input("muse", fx!("thinking.txt")));

@@ -8,7 +8,7 @@
 //! 收尾前讀一次畫面：
 //! - 框裡逐列對得上這一則（[`super::poller::composer_holds_prompt`]）：用掉唯一一次重送額度（`claim_resend`，寫在 DB，
 //!   重啟也不會再按第二次），在 host 世代的 fence 裡重讀 run 與 in-flight turn 沒變才補按一次 Enter，這一輪不收、閒置重新計時；
-//!   額度已經用掉、字還在：收成 failed＋系統訊息＋`ops_alert`（`undelivered_draft:<turn>`），不清框。
+//!   額度已經用掉、字還在：收成 failed＋系統訊息＋`ops_alert`（`undelivered_draft:<turn>`）；收尾前再驗一次框裡仍是這一則，是就清框，不留給下一則（#2570）。
 //! - 框裡有字、但對不上（例如 TUI 把長段貼上摺起來）：一個鍵都不按，`ops_alert`（`undelivered_draft_suspect:<turn>`，同一個
 //!   key 只寫一次）之後照原本的收尾。
 //! - 框是空的：照原本的收尾。
@@ -229,7 +229,7 @@ async fn still_in_box(app: &impl StuckTurnContext, run: &db::Run, bot: &db::Bot,
     if db::claim_resend(app.db(), &turn.id, super::poller::MAX_PROMPT_RESENDS).await? {
         return press_enter_once(app, run, &bot.kind, turn, sent).await;
     }
-    fail_undelivered(app, run, bot, turn).await
+    fail_undelivered(app, run, bot, turn, sent).await
 }
 
 /// 補按一次 Enter：host 世代沒換、run 與 in-flight turn 還是同一筆、框裡的字仍然是這一則才按
@@ -286,23 +286,54 @@ async fn still_the_same(app: &impl StuckTurnContext, run: &db::Run, turn: &db::T
     Ok(matches!(db::in_flight_turn(app.db(), &run.id).await?, Some(t) if t.id == turn.id && t.delivery == "unknown"))
 }
 
-/// 補按過還在框裡：收成 failed（送達欄位不動）＋系統訊息＋`ops_alert`。框不清：那是人要決定的事。
-async fn fail_undelivered(app: &impl StuckTurnContext, run: &db::Run, bot: &db::Bot, turn: &db::Turn) -> anyhow::Result<Recovery> {
+async fn clear_our_draft(app: &impl StuckTurnContext, run: &db::Run, bot: &db::Bot, turn: &db::Turn, sent: &[String]) -> bool {
+    let Some(first) = sent.first() else { return false };
+    let Ok(client) = client_for_run(app, run).await else { return false };
+    let pane = run.pane_id.clone().unwrap_or_default();
+    let fenced = app.hosts().run_if_current(&client.fence, async {
+        if !still_the_same(app, run, turn).await? {
+            return anyhow::Ok(false);
+        }
+        let screen = super::delivery::read_composer(&client, &pane).await?;
+        if !sent.iter().any(|p| super::poller::composer_holds_prompt(&bot.kind, &screen, p)) {
+            return anyhow::Ok(false);
+        }
+        client.pane_send_keys(&pane, &["ctrl+c"]).await?;
+        tokio::time::sleep(super::pane_settle(std::time::Duration::from_millis(700))).await;
+        let screen = super::delivery::read_composer(&client, &pane).await?;
+        anyhow::Ok(crate::composer_parse::box_state_within(&bot.kind, &screen, super::delivery::typed_tail(first)) == crate::composer_parse::BoxState::Empty)
+    });
+    fenced.await.unwrap_or(Ok(false))
+}
+
+/// 補按過還在框裡、且再驗一次仍是這一則：收成 failed（送達欄位不動）＋系統訊息＋`ops_alert`，並清掉框裡這一則，不留給下一則。
+async fn fail_undelivered(app: &impl StuckTurnContext, run: &db::Run, bot: &db::Bot, turn: &db::Turn, sent: &[String]) -> anyhow::Result<Recovery> {
+    let cleared = clear_our_draft(app, run, bot, turn, sent).await;
     let mut tx = app.db().begin().await?;
     let out = super::turn_controller::fail_on(&mut tx, &turn.id, super::turn_controller::DeliveryOnFail::Keep, "字留在輸入框沒送出").await?;
     if out != super::turn_controller::Outcome::Applied {
         return Ok(Recovery::Wait);
     }
-    let note = "這一則貼進了輸入框，但 Enter 沒有生效（送達證不出來）；daemon 補按過一次 Enter，字還留在框裡，所以標成失敗、沒有清掉輸入框。\
-                請到終端看一下：要送就按 Enter，不要就清掉；框裡有字的期間，之後的訊息都送不進去。";
+    let note = if cleared {
+        "這一則貼進了輸入框，但 Enter 沒有生效（送達證不出來）；daemon 補按過一次 Enter 仍沒送出，已標成失敗，輸入框裡這一則的字也清掉了，之後的訊息可以正常送達。"
+    } else {
+        "這一則貼進了輸入框，但 Enter 沒有生效（送達證不出來）；daemon 補按過一次 Enter，字還留在框裡，所以標成失敗、沒有清掉輸入框。\
+                請到終端看一下：要送就按 Enter，不要就清掉；框裡有字的期間，之後的訊息都送不進去。"
+    };
     let m = insert_message_tx(&mut tx, &turn.conversation_id, Some(&turn.id), "system", note, "system", false, None).await?;
     tx.commit().await?;
-    tracing::warn!(turn = %turn.id, bot = %bot.name, run = %run.id, "an unproven prompt stayed in the composer after one Enter; turn failed");
+    tracing::warn!(turn = %turn.id, bot = %bot.name, run = %run.id, cleared, "an unproven prompt stayed in the composer after one Enter; turn failed");
     emit_message_added(app, &bot.id, m).await;
     app.emit_turn(&turn.id).await;
-    alert(app, bot, turn, "undelivered_draft",
-          "這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，字還留在框裡。",
-          "到終端看這顆 bot 的輸入框：要送就按 Enter，不要就清掉，之後的送達才會恢復。").await;
+    if cleared {
+        alert(app, bot, turn, "undelivered_draft",
+              "這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，輸入框裡這一則的字已清掉。",
+              "輸入框已清掉這一則，之後的送達會恢復。").await;
+    } else {
+        alert(app, bot, turn, "undelivered_draft",
+              "這一則貼進輸入框後 Enter 沒生效，daemon 補按一次 Enter 也沒送出；回合已標成失敗，字還留在框裡。",
+              "到終端看這顆 bot 的輸入框：要送就按 Enter，不要就清掉，之後的送達才會恢復。").await;
+    }
     Ok(Recovery::Failed)
 }
 

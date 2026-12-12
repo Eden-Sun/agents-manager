@@ -328,7 +328,7 @@ pub fn composer_tail(kind: &str, lines: &[&str]) -> usize {
         }
         return COMPOSER_TAIL;
     }
-    if kind != "claude" || locate_composer(kind, lines, false, COMPOSER_TAIL).is_some() {
+    if !matches!(kind, "claude" | "muse") || locate_composer(kind, lines, false, COMPOSER_TAIL).is_some() {
         return COMPOSER_TAIL;
     }
     let rule = |i: usize| is_rule_row(strip_ansi(lines[i]).trim());
