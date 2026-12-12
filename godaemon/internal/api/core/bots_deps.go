@@ -3,12 +3,26 @@ package core
 import (
 	"context"
 	"errors"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 )
 
 type ShareFolder struct {
 	Kind string
 	Name string
 	Path string
+}
+
+func (f *ShareFolder) SerdeTagged() (string, string, []axumjson.Variant) {
+	return "ShareFolderIn", "kind", []axumjson.Variant{{Tag: "new", Rust: "New", Fields: []string{"name"}}, {Tag: "existing", Rust: "Existing", Fields: []string{"path"}}}
+}
+
+func (f *ShareFolder) SetVariant(tag string, values []string) {
+	if f.Kind = tag; tag == "new" {
+		f.Name = values[0]
+	} else {
+		f.Path = values[0]
+	}
 }
 
 func (f ShareFolder) value() map[string]any {

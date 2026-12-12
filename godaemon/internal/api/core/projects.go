@@ -26,9 +26,10 @@ func init() {
 }
 
 type newProjectIn struct {
-	Path  string  `json:"path"`
-	Label *string `json:"label"`
-	Host  *string `json:"host"`
+	_     struct{} `serde:"NewProject"`
+	Path  string   `json:"path"`
+	Label *string  `json:"label"`
+	Host  *string  `json:"host"`
 }
 
 func canonicalPath(p string) (string, error) {
@@ -135,14 +136,15 @@ func projectByID(ctx context.Context, s *db.CoreStore, id string) (*db.Project, 
 }
 
 type patchProjectIn struct {
+	_                  struct{}        `serde:"PatchProject"`
 	Mode               *string         `json:"mode"`
 	ManagerBotID       *string         `json:"manager_bot_id"`
 	Label              *string         `json:"label"`
 	HandedOffTo        json.RawMessage `json:"handed_off_to" serde:"default"`
 	RolePolicy         json.RawMessage `json:"role_policy" serde:"default"`
 	Deputy             json.RawMessage `json:"deputy" serde:"default"`
-	SpecialistDispatch *bool           `json:"specialist_dispatch"`
-	Path               *string         `json:"path"`
+	SpecialistDispatch *bool           `json:"specialist_dispatch" serde:"default"`
+	Path               *string         `json:"path" serde:"default"`
 }
 
 func present(raw json.RawMessage) bool {

@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 )
@@ -23,11 +24,7 @@ func panicText(id uint64, p any) string {
 	default:
 		return fmt.Sprintf("task %d panicked", id)
 	}
-	shown, ok := rustDebug(msg)
-	if !ok {
-		return fmt.Sprintf("task %d panicked", id)
-	}
-	return fmt.Sprintf("task %d panicked with message %s", id, shown)
+	return fmt.Sprintf("task %d panicked with message %s", id, axumjson.RustDebug(msg))
 }
 
 func detach(ctx context.Context, tasks ports.BgTasks, key string, work func(context.Context) (map[string]any, error)) (map[string]any, error) {
