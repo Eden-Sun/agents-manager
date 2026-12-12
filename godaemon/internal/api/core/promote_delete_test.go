@@ -13,7 +13,7 @@ func TestExplicitChildDeleteCancelsPromoteProtectionInTheSoftDeleteTransaction(t
 	e.bot("kid", "kid", "tok")
 	e.exec("UPDATE bots SET managed_by='child' WHERE id='kid'")
 	store := &intents.Store{Core: e.store}
-	id, err := store.BeginPromote(e.ctx, "kid", "local", map[string]any{}, 3600, "boot")
+	id, err := store.BeginPromote(e.ctx, "kid", "local", "boot", map[string]any{}, 3600)
 	if err != nil {
 		t.Fatal(err)
 	}

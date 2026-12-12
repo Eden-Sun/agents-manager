@@ -83,7 +83,7 @@ func (s *Store) BackfillPromoteProtection(ctx context.Context) error {
 	return s.Core.Write(ctx, func(q db.CoreConn) error { return backfillPromoteProtectionOn(ctx, q, "") })
 }
 
-func (s *Store) BeginPromote(ctx context.Context, childID, host string, payload map[string]any, ttlSecs int64, boot string) (string, error) {
+func (s *Store) BeginPromote(ctx context.Context, childID, host, boot string, payload map[string]any, ttlSecs int64) (string, error) {
 	if err := s.ready(); err != nil {
 		return "", err
 	}
@@ -107,7 +107,8 @@ func (s *Store) BeginPromote(ctx context.Context, childID, host string, payload 
 			return err
 		}
 		now := db.Now()
-		if _, err := q.ExecContext(ctx, sqlInsertClaimed, id, "promote", childID, host, body, boot, now, now, db.IsoIn(ttlSecs)); err != nil {
+		if _, err := q.ExecContext(ctx, `INSERT INTO intents (id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,created_at,updated_at,expires_at)
+			VALUES (?,'promote',?,?,?,'staging','running',?,1,?,?,?)`, id, childID, host, body, boot, now, now, db.IsoIn(ttlSecs)); err != nil {
 			return err
 		}
 		note, err := promoteNoteOn(ctx, q, childID)

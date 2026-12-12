@@ -167,8 +167,8 @@ func effectiveExpiry(expiresAt, decidedAt *string) (string, bool) {
 }
 
 func reassignOne(ctx context.Context, s *db.CoreStore, e inboxEvent, reason, now string) (bool, error) {
-	var payload any
-	if err := json.Unmarshal([]byte(e.PayloadJSON), &payload); err != nil {
+	payload, err := serdejson.DecodeAny(e.PayloadJSON)
+	if err != nil {
 		payload = map[string]any{}
 	}
 	if m, ok := payload.(map[string]any); ok {

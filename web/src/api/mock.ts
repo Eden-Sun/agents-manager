@@ -73,7 +73,7 @@ const mockTinyAskQuestions = () => [
 
 const MOCK_TINY_ASK_JEV = {
   ledger_id: 'mock-ask-1',
-  model: 'jev-1.13.0',
+  model: 'jev-1.14.0',
   threshold: 0.7,
   margin: 0.15,
   questions: [{ index: 0, scores: [0.84, 0.12, 0.05], suggested: 0 }],

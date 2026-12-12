@@ -332,17 +332,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 計畫與各單範圍見 `reports/plan-go-p3-wiring.md`。
 
 - 不帶 `--shadow-db`：不建 `core`，行為與之前相同。
-- `--shadow-db <絕對路徑>`：`db.OpenShadowRW` 開隔離寫池、建 `core` 並 `validate()`；不跑啟動復原、不起背景迴圈。
+- `--port <未使用的埠> --shadow-db <絕對路徑>`：`db.OpenShadowRW` 開隔離寫池、建 `core` 並 `validate()`；不跑啟動復原、不起背景迴圈。
 - `--shadow-db … --shadow-run`：另外依 `order` 跑 `c.recover`（失敗記 warn 繼續）並啟動 `c.loops`。`buildCore` 一建好就把 `state.Startup` 設成未就緒（寫入路由回 503），`start` 跑完全部復原步驟、起完迴圈且沒有任何步驟失敗才設 ready；有步驟失敗或復原中途關機就維持未就緒（Rust 是記 warn 後照樣 ready，這裡較嚴，避免 API bot barrier 等依賴「復原期間獨占」的步驟誤判）。單獨帶 `--shadow-run` 會被拒絕。
 - `--shadow-run` 的驗收證據：每個復原步驟記一行 `shadow-run 復原步驟 order=… step=… result=ok|failed|skipped_shutdown`，每個迴圈啟動記 `shadow-run 背景迴圈 loop=… restartable=… result=started`，關機 join 後每個迴圈再記 `result=joined|not_joined`；就緒時記 `shadow-run 就緒`。單獨 `--shadow-db` 不印這些。
 - P3 只接 `ports.ModeReplay`；`buildCore` 對其他 mode 一律回錯（P4 切換單才放寬）。
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
 - 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，全部群組固定開（不看 `AM_GO_P2_GROUPS`、`AM_GO_READ_ROUTES`），只聽 127.0.0.1。
-  - 啟動：`agents-managerd-go --port 7791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
+  - 啟動：`agents-managerd-go --port 17791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
   - token：用影子目錄的 `ui-token`（`X-AM-Token` header，`/ws` 用 `?token=`）。沒有就產生一顆（0600），不印進 log；service token 放影子目錄的 `service-tokens/<id>.token`。兩者必須是唯一硬連結的一般檔案，符號連結不收。不要把正式的 `ui-token` 複製進去。bot token 看影子 DB。
   - 上游：沒有。原本會轉 Rust 的請求一律回 503 `{"error":"unavailable","reason":"shadow_no_upstream","method":"GET","route":"/api/models","registered":true}`，不帶 `X-AM-Served-By`；Go 沒登記這個方法與路徑時 `route` 是 `null`、`registered` 是 `false`。內容不含實際路徑、query、body 與憑證。
   - 刻意拒絕：`reason` 是 `shadow_refused`（其餘欄位相同，帶 `X-AM-Served-By: go`）。目前只有 `POST /api/fs/dirs`，它會在影子目錄外建資料夾。依賴沒接上的仍回 `not_wired`，碰主機、herdr、外部 HTTP 的回各路由自己的錯誤。
-  - 影子根目錄或 DB（解開符號連結後）等於、包含或位於正式資料目錄（`--data-dir`、`~/.config/agents-manager`、`$AM_DATA_DIR`）時拒絕啟動；影子根目錄裡有符號連結指到那些地方也一樣。
+  - 影子根目錄或 DB（解開符號連結後）等於、包含或位於正式資料目錄（含設定指定的資料目錄）時拒絕啟動；影子根目錄裡有符號連結指到那些地方，或有懸空符號連結，也會拒絕啟動。影子續接會略過對話檔的倒回錨點寫入。
 - 開 shadow 寫池（`db.OpenShadowRW`）與 import `internal/shadow` 只准出現在 `cmd/agents-managerd-go/wire_shadow.go`：`internal/db` 的 formal-path 守門只對這個檔的完整路徑放行（raw `sql.Open` 仍不准），cmd 其他檔與正式程式碼照擋；它的入口 `openShadowPool`／`shadowReplayPorts` 只由 `buildCore`／`newRuntimeSet` 呼叫，`buildCore` 只在 `--shadow-db` 分支內呼叫（`wire_shadow_test.go`）。
 - 單一實例只在 `wire.go` 的 `buildCore` 建：shadow 寫池、`db.CoreStore`、`eventbus.Bus`、`eventbus.TurnBus`（`c.turns`，`messages.Deps.Turns`、`supapi` 等共用）、`intents.Holds`、`appstate.Daemon()`。`events.Worker` 只准在 `wire_events.go`、`hostauth.Manager` 與 `config` shadow store 只准在 `wire_hosts.go` 各建一次（`TestOnlyWirePortsBuildsSideEffectingPorts`）。
 - 各領域檔（lifecycle 分 run／observe／poll／turn／send 五個：`c.lcRun`、`c.lcObs`、`c.lcPoll`、`c.lcTurn`、`c.lcSend`）提供 `wire<領域>(c *core) error`，只建構：服務指標放進自己的 `<領域>Wiring`、背景迴圈 append 到 `c.loops`（名稱必須在 `knownLoops`）、復原步驟 append 到 `c.recover`、關機收尾用 `c.onShutdown`（反序執行，早於關 DB）。

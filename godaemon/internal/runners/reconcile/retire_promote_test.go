@@ -160,7 +160,7 @@ func beginProtectedRetireTest(e *env, childID, runID, newID string) string {
 	e.t.Helper()
 	ctx := context.Background()
 	store := &intents.Store{Core: e.store}
-	id, err := store.BeginPromote(ctx, childID, "local", map[string]any{"new_id": newID}, 3600, "boot-1")
+	id, err := store.BeginPromote(ctx, childID, "local", "boot-1", map[string]any{"new_id": newID}, 3600)
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ func (f *fix) promoteDDL(stmt string) {
 func TestPromoteProtectionTransfersAtomicallyAfterFailureWithoutAnActiveRun(t *testing.T) {
 	f := newFix(t)
 	begin := func() (string, error) {
-		return f.s.BeginPromote(f.ctx, "child", "local", map[string]any{}, 3600, "boot")
+		return f.s.BeginPromote(f.ctx, "child", "local", "boot", map[string]any{}, 3600)
 	}
 	old, err := begin()
 	if err != nil {

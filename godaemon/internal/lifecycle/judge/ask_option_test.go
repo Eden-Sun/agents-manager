@@ -2,6 +2,7 @@ package judge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -88,7 +89,7 @@ func TestTheRequestIsOneNoulPerOptionWithMaskedState(t *testing.T) {
 		Question: "結果寄給 someone@example.com 嗎？",
 		Options:  []AskedOption{{Label: "內網", Description: "DB_PASSWORD=hunter2"}, {Label: "公網"}},
 	}
-	body := AskRequestBody("jev-1.13.0", "請走內網", []AskedQuestion{q})
+	body := AskRequestBody("jev-1.14.0", "請走內網", []AskedQuestion{q})
 	asked := body["questions"].(map[string]any)
 	if len(asked) != 2 || asked["q2_a"] == nil || asked["q2_b"] == nil {
 		t.Fatalf("keys = %v", asked)
@@ -149,7 +150,7 @@ func seedAskRun(t *testing.T, store *db.CoreStore, turn string) {
 
 func TestAnAnswerThatFavoursOneOptionLandsOnceAndIsHandedBack(t *testing.T) {
 	llm := &scriptedLLM{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}},"usage":{"input_tokens":88}}`), nil
+		return []byte(`{"model":"jev-1.14.0","answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}},"usage":{"input_tokens":88}}`), nil
 	}}
 	svc, store, _ := newRig(t, llm)
 	seedAskRun(t, store, "turn-ask")
@@ -180,7 +181,7 @@ func TestAnAnswerThatFavoursOneOptionLandsOnceAndIsHandedBack(t *testing.T) {
 	}
 	questions := hint["questions"].([]any)
 	first := questions[0].(map[string]any)
-	if first["suggested"] != float64(0) {
+	if first["suggested"] != json.Number("0") {
 		t.Fatalf("suggested = %v, want option 0", first["suggested"])
 	}
 	again, err := svc.LookupAsk(context.Background(), "run-ask", "tu-1")

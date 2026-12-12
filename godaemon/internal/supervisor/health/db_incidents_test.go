@@ -191,6 +191,30 @@ func TestAProbeThatCannotRunMakesTheSystemHalfUnknownNotHealthy(t *testing.T) {
 	}
 }
 
+func TestSystemHealthEncodesEmptyBlindProbesAsJSONArray(t *testing.T) {
+	ctx := context.Background()
+	s := healthShadowStore(t)
+	dir := t.TempDir()
+	assertEmpty := func() {
+		t.Helper()
+		raw, err := json.Marshal(SystemHealth(ctx, s, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(fields["blind_probes"]); got != "[]" {
+			t.Fatalf("blind_probes = %q, want []", got)
+		}
+	}
+	assertEmpty()
+	NoteBlind(dir, []string{KindBotStopped})
+	NoteBlind(dir, nil)
+	assertEmpty()
+}
+
 const inboxFaultSeed = "CREATE TABLE inbox_fault (id INTEGER PRIMARY KEY); CREATE TRIGGER fail_inbox_while_faulted BEFORE INSERT ON supervisor_inbox WHEN EXISTS (SELECT 1 FROM inbox_fault) BEGIN SELECT RAISE(ABORT, 'injected inbox failure'); END;"
 
 func TestAnIncidentAndItsNotificationLandTogether(t *testing.T) {
@@ -248,5 +272,59 @@ func TestAnIncidentAndItsNotificationLandTogether(t *testing.T) {
 	}
 	if n := inbox("incident_opened"); n != 1 {
 		t.Fatalf("incident_opened notifications = %d after the retries, want 1", n)
+	}
+}
+
+func incidentInboxDetail(t *testing.T, s *db.CoreStore, kind string) string {
+	t.Helper()
+	rows := inboxRows(t, s, kind)
+	if len(rows) != 1 {
+		t.Fatalf("%s inbox entries = %d, want one", kind, len(rows))
+	}
+	var payload struct {
+		Incident struct {
+			Detail json.RawMessage `json:"detail"`
+		} `json:"incident"`
+	}
+	if err := json.Unmarshal([]byte(rows[0].payload), &payload); err != nil {
+		t.Fatal(err)
+	}
+	return string(payload.Incident.Detail)
+}
+
+func TestIncidentInboxStoresExactIntegers(t *testing.T) {
+	ctx := t.Context()
+	s := healthShadowStore(t)
+	detail := map[string]any{"counts": []any{int64(24644474), int64(9007199254740993)}}
+	const want = `{"counts":[24644474,9007199254740993]}`
+	if _, opened, err := OpenIncident(ctx, s, KindSpoolFoldStuck, "fixture", "critical", detail, true); err != nil || !opened {
+		t.Fatalf("open: opened=%v err=%v", opened, err)
+	}
+	if row, err := ResolveIncident(ctx, s, KindSpoolFoldStuck, "fixture", true); err != nil || row == nil {
+		t.Fatalf("resolve: row=%v err=%v", row, err)
+	}
+	for _, kind := range []string{"incident_opened", "incident_resolved"} {
+		if got := incidentInboxDetail(t, s, kind); got != want {
+			t.Errorf("%s detail = %s, want %s", kind, got, want)
+		}
+	}
+}
+
+func TestSweepStoresExactSpoolClaimBytesInInbox(t *testing.T) {
+	s := healthShadowStore(t)
+	th := testThresholds()
+	src := observeSources(time.Now())
+	src.SpoolStuck = map[string]SpoolStuck{
+		"fixture": {Rounds: th.SpoolFoldStuckRounds, Bytes: 9007199254740993},
+	}
+	Sweep(t.Context(), s, src, th, &Detector{}, t.TempDir(), 0, func(string, map[string]any) {})
+	var detail struct {
+		ClaimBytes json.RawMessage `json:"claim_bytes"`
+	}
+	if err := json.Unmarshal([]byte(incidentInboxDetail(t, s, "incident_opened")), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(detail.ClaimBytes); got != "9007199254740993" {
+		t.Fatalf("stored claim_bytes = %s, want 9007199254740993", got)
 	}
 }

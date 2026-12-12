@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
@@ -42,7 +43,7 @@ type Incident struct {
 func (i Incident) ToJSON() map[string]any {
 	var detail any = map[string]any{}
 	var parsed map[string]any
-	if err := json.Unmarshal([]byte(i.DetailJSON), &parsed); err == nil {
+	if err := serdejson.UnmarshalString(i.DetailJSON, &parsed); err == nil {
 		detail = parsed
 	}
 	return map[string]any{

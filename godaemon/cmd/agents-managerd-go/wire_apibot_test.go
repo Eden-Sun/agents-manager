@@ -12,11 +12,13 @@ import (
 	"time"
 
 	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -189,8 +191,13 @@ func TestAPIBotAdaptersReachTheRealImplementations(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte("fixture-not-a-real-key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	toml := "[claude_api]\nenabled = true\nkey_file = \"" + keyPath + "\"\n[claude_api.api_bot]\nenabled = true\nmax_turn_cost_microusd = 5000000\nturn_timeout_secs = 900\n"
-	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(toml), 0o600); err != nil {
+	cost := uint64(5_000_000)
+	if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
+		cfg.ClaudeAPI.Enabled, cfg.ClaudeAPI.KeyFile = true, keyPath
+		cfg.ClaudeAPI.APIBot.Enabled, cfg.ClaudeAPI.APIBot.MaxTurnCostMicrousd = true, &cost
+		cfg.ClaudeAPI.APIBot.TurnTimeoutSecs = 900
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if limits, why := pre.Limits(ctx, claude); why != "" || limits.MaxTurnCostMicrousd != 5_000_000 {
@@ -199,11 +206,23 @@ func TestAPIBotAdaptersReachTheRealImplementations(t *testing.T) {
 	if limits, why := c.apibot.env.Limits(ctx, false); why != "" || limits == nil || limits.TurnTimeoutSecs != 900 {
 		t.Fatalf("turn limits from the shadow config = %+v, %q", limits, why)
 	}
-	secret, err := c.apibot.env.KeySource(false).Snapshot(ctx)
+	direct := keyfile.Store{Files: c.rt.LocalFS, Config: c.rt.ConfigReader}
+	keySource := apibotrt.ConfigKeySource{
+		Valid:   func(context.Context) bool { return true },
+		KeyFile: func(context.Context) string { return keyPath },
+		Read:    direct.ReadKey,
+	}
+	secret, err := keySource.Snapshot(ctx)
 	if err != nil || secret.IsEmpty() {
 		t.Fatalf("key source through keyfile.Store and the shadow fs: %v", err)
 	}
 	secret.Zero()
+	before := c.deny.CallsFor("讀金鑰檔")
+	secret, err = c.apibot.env.KeySource(false).Snapshot(ctx)
+	if err == nil || secret != nil || c.deny.CallsFor("讀金鑰檔") != before+1 {
+		t.Fatalf("shadow key source must refuse the read: %v", err)
+	}
+	afterKeyDenial := c.deny.Calls()
 	project := db.Project{ID: "p-w4", Host: "local", Path: t.TempDir()}
 	if why := pre.KeyReady(ctx, claude, project, apibotrt.StartLimits{}); why != "api_bot_workspace_unavailable" {
 		t.Fatalf("local tools must stay refused in shadow mode, got %q", why)
@@ -233,7 +252,7 @@ func TestAPIBotAdaptersReachTheRealImplementations(t *testing.T) {
 			t.Fatal("every apibot gap needs a name and an owner")
 		}
 	}
-	if n := c.deny.Calls(); n != 0 {
+	if n := c.deny.Calls() - afterKeyDenial; n != 0 {
 		t.Fatalf("adapters reached out %d times", n)
 	}
 }

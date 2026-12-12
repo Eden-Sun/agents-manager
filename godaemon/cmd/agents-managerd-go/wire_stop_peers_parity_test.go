@@ -17,6 +17,14 @@ import (
 
 func TestStopPreviewTransitionsTheCorePreviewRow(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.rt.Mode = ports.ModeLive
+	err := wirePreview(c)
+	c.rt.Mode = ports.ModeReplay
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnels := &countingTunnels{}
+	c.preview.sources.tunnels = tunnels
 	seedTurnBot(t, c, "")
 	wireExec(t, c, `INSERT INTO bot_previews (bot_id,host,port,dir,status,started_at,updated_at,source)
  VALUES ('b','m4p',5173,'/test','running','2026-01-01','2026-01-01','attached')`)
@@ -26,6 +34,9 @@ func TestStopPreviewTransitionsTheCorePreviewRow(t *testing.T) {
 	}
 	if rows := l3Rows(t, c, "SELECT status FROM bot_previews WHERE bot_id='b'"); !slices.Equal(rows, []string{"off"}) || c.deny.Calls() != before {
 		t.Fatalf("preview state = %v, denied calls = %d", rows, c.deny.Calls()-before)
+	}
+	if tunnels.opens.Load() != 0 || tunnels.closes.Load() != 0 {
+		t.Fatal("stopping the fixture reached the tunnel source")
 	}
 	backlog, _ := c.bus.Backlog(0)
 	for _, ev := range backlog {

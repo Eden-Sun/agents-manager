@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -25,9 +27,23 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
 const promoteKind = "claude"
+
+type hostPromoter = promote.Service
+
+func wirePromoteRecovery(c *core, w *reconcileWorld, boot string) error {
+	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
+		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
+	})
+	if err != nil {
+		return err
+	}
+	c.run.reconcile.promote = promote
+	return nil
+}
 
 func wireHostPromote(c *core, rt *cclass.Runtime) {
 	c.hostSvc.promoter = &promote.Service{
@@ -314,15 +330,15 @@ func (d promoteDeps) IdentityConfigDir(ctx context.Context, identity *string) (s
 func (promoteDeps) NewID() string { return db.NewULID() }
 
 func (d promoteDeps) BeginIntent(ctx context.Context, _, botID string, payload map[string]any) (promote.Intent, error) {
-	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, payload, reconcile.DeleteIntentTTLSecs, d.c.state.BootID())
+	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, d.c.state.BootID(), payload, reconcile.DeleteIntentTTLSecs)
 	if errors.Is(err, intents.ErrPromoteInProgress) {
 		return promote.Intent{}, ports.NewLcConflict("promote_in_progress", nil)
 	}
 	return promote.Intent{ID: id}, apiUpstream(err)
 }
 
-func (d promoteDeps) AbandonIntent(ctx context.Context, in promote.Intent, why string) {
-	d.c.run.reconcile.deletes.Abandon(ctx, in.ID, why)
+func (d promoteDeps) AbandonIntent(ctx context.Context, in promote.Intent, why string) error {
+	return d.c.run.intentStore.Abandon(ctx, in.ID, why)
 }
 
 func (d promoteDeps) CompleteIntent(ctx context.Context, in promote.Intent) {
@@ -337,7 +353,12 @@ func (d promoteDeps) Checkpoint(ctx context.Context, runID string, l promote.Loc
 	return promote.CheckpointSession(ctx, d.c.store, runID, l)
 }
 
-func (d promoteDeps) StopBotLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
+func (d promoteDeps) StopBotLocked(ctx context.Context, guard ports.BotLockGuard) error {
+	_, err := d.c.lcRun.stop.StopBotLocked(ctx, guard)
+	return err
+}
+
+func (d promoteDeps) StopChildForPromoteLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
 	_, err := d.c.lcRun.stop.StopForPromoteLocked(ctx, guard, runID, intent.ID)
 	return err
 }
@@ -366,14 +387,21 @@ func (d promoteDeps) StartResume(ctx context.Context, botID string) (string, err
 	return run, nil
 }
 
-func (d promoteDeps) StopBot(ctx context.Context, botID string) error {
-	_, err := d.c.lcRun.stop.StopBot(ctx, botID)
-	return err
+func (d promoteDeps) TryLockBot(botID string) (ports.BotLockGuard, bool) {
+	return d.c.rt.BotLock.TryLockBot(botID)
 }
 
 func (d promoteDeps) DeleteBotFromConfig(ctx context.Context, botID string) error {
 	_, err := d.c.hosts.project.DeleteFromConfig(ctx, projection.DeleteBot(botID))
-	return err
+	var absent *projection.NotInConfig
+	if err != nil && !errors.As(err, &absent) {
+		return err
+	}
+	bot, err := d.Bot(ctx, botID)
+	if err != nil || bot == nil || bot.Deleted {
+		return err
+	}
+	return d.world().SoftDeleteChild(ctx, botID)
 }
 
 func (d promoteDeps) InsertSystemNote(ctx context.Context, botID, text string) {
@@ -409,15 +437,46 @@ func (promoteDeps) Hit(ctx context.Context, point, botID string) {
 	racepoint.Hit(ctx, racepoint.Point(point), botID)
 }
 
-func (w *reconcileWorld) RemoveCreated(paths []string) {
-	promote.RemoveCreated(paths, w.c.transcriptWriteAllowed)
+func (d promoteDeps) SavePromote(ctx context.Context, in promote.Intent, step string, p map[string]any) error {
+	return d.c.run.intents.SavePromote(ctx, in.ID, d.c.state.BootID(), step, p)
 }
 
-func (w *reconcileWorld) FinalizeStagedTranscript(_ context.Context, source, dest, sessionID string, sourceIdentity, stagedIdentity *reconcile.FileIdentity) error {
+func (d promoteDeps) NotifyPreserved(ctx context.Context, in promote.Intent, paths []string) error {
+	return d.c.store.Write(ctx, func(q db.CoreConn) error {
+		for _, path := range paths {
+			_, _, err := supervisorinbox.PushInboxTx(ctx, q, "promote_preserved:"+in.ID+":"+path, "ops_alert", nil, nil, nil, map[string]any{"intent_id": in.ID, "path": path, "message": "promote 收回，對話複本已保留於 " + path})
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (w *reconcileWorld) loadPromotion(ctx context.Context, id string, p map[string]any) (*promote.Staged, error) {
+	d := promoteDeps{promoteOps{w.c}}
+	return promote.LoadStaged(p, func(step string, payload map[string]any) error {
+		return d.SavePromote(ctx, promote.Intent{ID: id}, step, payload)
+	})
+}
+
+func (w *reconcileWorld) RollbackPromote(ctx context.Context, id string, p map[string]any, why string) error {
+	st, err := w.loadPromotion(ctx, id, p)
+	if err != nil {
+		return err
+	}
+	return w.c.hostSvc.promoter.Rollback(ctx, promote.Intent{ID: id}, st, why)
+}
+
+func (w *reconcileWorld) FinalizeStagedTranscript(ctx context.Context, id string, p map[string]any, source, dest, sessionID string, sourceIdentity, stagedIdentity *reconcile.FileIdentity) error {
 	if err := w.c.transcriptWriteAllowed(dest); err != nil {
 		return err
 	}
-	return promote.FinalizeStagedTranscript(source, dest, sessionID, (*promote.FileIdentity)(sourceIdentity), (*promote.FileIdentity)(stagedIdentity), db.NewULID)
+	st, err := w.loadPromotion(ctx, id, p)
+	if err != nil {
+		return err
+	}
+	return st.Finalize(sessionID)
 }
 
 func (w *reconcileWorld) CreatePromotedBot(ctx context.Context, bot reconcile.PromotedBot) error {

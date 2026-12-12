@@ -21,7 +21,7 @@ func endWithNewline(src string) string {
 	return src
 }
 
-func Merge(old, next string, owned func(path string) bool) (string, error) {
+func Merge(old, next string, owned func(path []string) bool) (string, error) {
 	old = endWithNewline(old)
 	od, err := scan(old)
 	if err != nil {
@@ -32,21 +32,21 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		return "", err
 	}
 	var edits []edit
-	if err := mergeTable(od, nd, od.tables[0], nd.tables[0], "", owned, &edits); err != nil {
+	if err := mergeTable(od, nd, od.tables[0], nd.tables[0], owned, &edits); err != nil {
 		return "", err
 	}
 	for _, nt := range nd.tables[1:] {
 		if nt.parent != nil || nt.aot {
 			continue
 		}
-		if _, clash := od.tables[0].lookup(nt.name); clash {
+		if od.hasRootEntry(nt.keys) {
 			return "", ErrUnsupported
 		}
-		ot := od.find(nt.name)
+		ot := od.find(nt.keys)
 		if ot == nil {
 			continue
 		}
-		if err := mergeElement(od, nd, ot, nt, nt.name, owned, &edits); err != nil {
+		if err := mergeElement(od, nd, ot, nt, owned, &edits); err != nil {
 			return "", err
 		}
 	}
@@ -54,19 +54,22 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 		if ot.parent != nil || ot.aot {
 			continue
 		}
-		if nd.find(ot.name) != nil || !owned(ot.name) {
+		if nd.find(ot.keys) != nil || !owned(ot.keys) {
 			continue
 		}
-		if !ot.holdsUnowned(owned) {
+		if !ot.holdsUnowned(owned) && !hasDescendant(nd, ot.keys, nil) {
+			if od.rangeHasForeign(ot) {
+				return "", ErrUnsupported
+			}
 			edits = append(edits, edit{ot.prefixStart, od.elemEnd(ot), ""})
 			continue
 		}
-		if err := mergeElement(od, nd, ot, &table{name: ot.name}, ot.name, owned, &edits); err != nil {
+		if err := mergeElement(od, nd, ot, &table{}, owned, &edits); err != nil {
 			return "", err
 		}
 	}
-	for _, name := range groupNames(od, nd) {
-		if err := mergeGroup(od, nd, name, owned, &edits); err != nil {
+	for _, group := range arrayGroups(od, nd) {
+		if err := mergeGroup(od, nd, group, owned, &edits); err != nil {
 			return "", err
 		}
 	}
@@ -86,31 +89,34 @@ func Merge(old, next string, owned func(path string) bool) (string, error) {
 	return apply(old, edits)
 }
 
-func groupNames(od, nd *doc) []string {
+func arrayGroups(od, nd *doc) []*table {
 	seen := map[string]bool{}
-	var names []string
-	for _, n := range append(append([]string{}, od.order...), nd.order...) {
-		if !seen[n] {
-			seen[n] = true
-			names = append(names, n)
+	var groups []*table
+	for _, group := range append(slices.Clone(od.order), nd.order...) {
+		if !seen[group.name] {
+			seen[group.name] = true
+			groups = append(groups, group)
 		}
 	}
-	return names
+	return groups
 }
 
-func mergeGroup(od, nd *doc, name string, owned func(string) bool, edits *[]edit) error {
-	if !owned(name) {
+func mergeGroup(od, nd *doc, group *table, owned func([]string) bool, edits *[]edit) error {
+	if !owned(group.keys) {
 		return nil
 	}
-	if _, wasEntry := od.tables[0].lookup(name); len(od.elems[name]) == 0 && !wasEntry {
+	if len(od.elems[group.name]) == 0 && !od.hasRootEntry(group.keys) {
 		return nil
 	}
-	return mergeElems(od, nd, od.elems[name], nd.elems[name], name, od.tables[0].bodyEnd, owned, edits)
+	return mergeElems(od, nd, od.elems[group.name], nd.elems[group.name], od.tables[0].bodyEnd, owned, edits)
 }
 
-func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owned func(string) bool, edits *[]edit) error {
+func mergeElems(od, nd *doc, oe, ne []*table, emptyAnchor int, owned func([]string) bool, edits *[]edit) error {
 	if len(ne) == 0 {
 		for _, e := range oe {
+			if od.rangeHasForeign(e) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{e.prefixStart, od.elemEnd(e), ""})
 		}
 		return nil
@@ -129,18 +135,21 @@ func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owne
 		}
 	}
 	if reordered {
-		return reorderElems(od, nd, oe, ne, matched, name, owned, edits)
+		return reorderElems(od, nd, oe, ne, matched, owned, edits)
 	}
 	for k, n := range ne {
 		if matched[k] < 0 {
 			continue
 		}
-		if err := mergeElement(od, nd, oe[matched[k]], n, name, owned, edits); err != nil {
+		if err := mergeElement(od, nd, oe[matched[k]], n, owned, edits); err != nil {
 			return err
 		}
 	}
 	for i, e := range oe {
 		if !used[i] {
+			if od.rangeHasForeign(e) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{e.prefixStart, od.elemEnd(e), ""})
 		}
 	}
@@ -162,7 +171,7 @@ func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owne
 	return nil
 }
 
-func reorderElems(od, nd *doc, oe, ne []*table, matched []int, name string, owned func(string) bool, edits *[]edit) error {
+func reorderElems(od, nd *doc, oe, ne []*table, matched []int, owned func([]string) bool, edits *[]edit) error {
 	for i := 0; i+1 < len(oe); i++ {
 		if od.elemEnd(oe[i]) != oe[i+1].prefixStart {
 			return ErrUnsupported
@@ -177,7 +186,7 @@ func reorderElems(od, nd *doc, oe, ne []*table, matched []int, name string, owne
 		} else {
 			o := oe[matched[k]]
 			var local []edit
-			if err := mergeElement(od, nd, o, n, name, owned, &local); err != nil {
+			if err := mergeElement(od, nd, o, n, owned, &local); err != nil {
 				return err
 			}
 			from, to := o.prefixStart, od.elemEnd(o)
@@ -269,8 +278,8 @@ func slicesEqual(a, b []string) bool {
 	return true
 }
 
-func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bool, edits *[]edit) error {
-	if err := mergeTable(od, nd, ot, nt, path, owned, edits); err != nil {
+func mergeElement(od, nd *doc, ot, nt *table, owned func([]string) bool, edits *[]edit) error {
+	if err := mergeTable(od, nd, ot, nt, owned, edits); err != nil {
 		return err
 	}
 	oTabs, oGroups, order := splitChildren(od.children(ot), nil)
@@ -284,12 +293,12 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 			}
 		}
 		if match != nil {
-			if err := mergeElement(od, nd, match, c, c.name, owned, edits); err != nil {
+			if err := mergeElement(od, nd, match, c, owned, edits); err != nil {
 				return err
 			}
 			continue
 		}
-		if owned(c.name) {
+		if owned(c.keys) {
 			inserts = append(inserts, c)
 		}
 	}
@@ -298,29 +307,41 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 		for _, c := range nTabs {
 			found = found || c.name == o.name
 		}
-		if !found && owned(o.name) {
+		if !found && owned(o.keys) {
+			if hasDescendant(nd, o.keys, nt) {
+				if err := mergeElement(od, nd, o, &table{}, owned, edits); err != nil {
+					return err
+				}
+				continue
+			}
+			if od.rangeHasForeign(o) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{o.prefixStart, od.elemEnd(o), ""})
 		}
 	}
 	end := od.elemEnd(ot)
-	wasEntry := func(name string) bool {
-		_, ok := ot.lookup(strings.TrimPrefix(name, ot.name+"."))
+	wasEntry := func(group *table) bool {
+		if len(group.keys) != len(ot.keys)+1 {
+			return false
+		}
+		_, ok := ot.lookup(group.keys[len(ot.keys)])
 		return ok
 	}
-	for _, name := range order {
-		if owned(name) && (len(oGroups[name]) > 0 || wasEntry(name)) {
-			if err := mergeElems(od, nd, oGroups[name], nGroups[name], name, ot.bodyEnd, owned, edits); err != nil {
+	for _, group := range order {
+		if owned(group.keys) && (len(oGroups[group.name]) > 0 || wasEntry(group)) {
+			if err := mergeElems(od, nd, oGroups[group.name], nGroups[group.name], ot.bodyEnd, owned, edits); err != nil {
 				return err
 			}
 		}
 	}
 	for _, c := range inserts {
-		pos := childAnchor(od, ot, oTabs, c.name)
+		pos := childAnchor(od, ot, oTabs, c.keys)
 		*edits = append(*edits, edit{pos, pos, nd.block(c)})
 	}
-	for _, name := range order {
-		if owned(name) && len(oGroups[name]) == 0 && !wasEntry(name) {
-			if err := mergeElems(od, nd, nil, nGroups[name], name, end, owned, edits); err != nil {
+	for _, group := range order {
+		if owned(group.keys) && len(oGroups[group.name]) == 0 && !wasEntry(group) {
+			if err := mergeElems(od, nd, nil, nGroups[group.name], end, owned, edits); err != nil {
 				return err
 			}
 		}
@@ -328,7 +349,7 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 	return nil
 }
 
-func splitChildren(children []*table, order []string) ([]*table, map[string][]*table, []string) {
+func splitChildren(children []*table, order []*table) ([]*table, map[string][]*table, []*table) {
 	var tabs []*table
 	groups := map[string][]*table{}
 	for _, c := range children {
@@ -336,20 +357,20 @@ func splitChildren(children []*table, order []string) ([]*table, map[string][]*t
 			tabs = append(tabs, c)
 			continue
 		}
-		if !slices.Contains(order, c.name) {
-			order = append(order, c.name)
+		if !slices.ContainsFunc(order, func(t *table) bool { return t.name == c.name }) {
+			order = append(order, c)
 		}
 		groups[c.name] = append(groups[c.name], c)
 	}
 	return tabs, groups, order
 }
 
-func childAnchor(od *doc, ot *table, siblings []*table, name string) int {
-	for i := strings.LastIndex(name, "."); i > len(ot.name); i = strings.LastIndex(name[:i], ".") {
-		prefix := name[:i]
+func childAnchor(od *doc, ot *table, siblings []*table, path []string) int {
+	for i := len(path) - 1; i > len(ot.keys); i-- {
+		prefix := path[:i]
 		pos := -1
 		for _, o := range siblings {
-			if o.name == prefix || strings.HasPrefix(o.name, prefix+".") {
+			if slices.Equal(o.keys, prefix) || descendantOf(o.keys, prefix) {
 				pos = max(pos, od.elemEnd(o))
 			}
 		}
@@ -360,9 +381,9 @@ func childAnchor(od *doc, ot *table, siblings []*table, name string) int {
 	return od.elemEnd(ot)
 }
 
-func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool, edits *[]edit) error {
+func mergeTable(od, nd *doc, ot, nt *table, owned func([]string) bool, edits *[]edit) error {
 	for _, ne := range nt.entries {
-		full := joinPath(path, ne.key)
+		full := joinPath(ot.keys, ne.key)
 		if od.find(full) != nil {
 			return ErrUnsupported
 		}
@@ -378,7 +399,11 @@ func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool
 		}
 	}
 	for _, oe := range ot.entries {
-		if _, ok := nt.lookup(oe.key); !ok && owned(joinPath(path, oe.key)) {
+		full := joinPath(ot.keys, oe.key)
+		if _, ok := nt.lookup(oe.key); !ok && owned(full) {
+			if strings.Contains(od.src[oe.prefixStart:oe.lineStart], "#") && slices.ContainsFunc(nd.tables, func(t *table) bool { return slices.Equal(t.keys, full) }) {
+				return ErrUnsupported
+			}
 			*edits = append(*edits, edit{oe.prefixStart, oe.lineEnd, ""})
 		}
 	}
@@ -400,9 +425,9 @@ func insertEntry(ot *table, od, nd *doc, ne entry) edit {
 	return edit{ot.headerEnd, ot.headerEnd, line}
 }
 
-func (t *table) holdsUnowned(owned func(string) bool) bool {
+func (t *table) holdsUnowned(owned func([]string) bool) bool {
 	for _, e := range t.entries {
-		if !owned(joinPath(t.name, e.key)) {
+		if !owned(joinPath(t.keys, e.key)) {
 			return true
 		}
 	}
@@ -421,11 +446,8 @@ func rendersBefore(src string, edits []edit, i int) bool {
 	return err != nil || strings.TrimSpace(text) != ""
 }
 
-func joinPath(prefix, key string) string {
-	if prefix == "" {
-		return key
-	}
-	return prefix + "." + key
+func joinPath(prefix []string, key string) []string {
+	return append(slices.Clip(prefix), key)
 }
 
 func apply(src string, edits []edit) (string, error) {
@@ -458,4 +480,35 @@ func applyRaw(src string, edits []edit) (string, error) {
 	}
 	b.WriteString(src[at:])
 	return b.String(), nil
+}
+
+func hasDescendant(d *doc, path []string, parent *table) bool {
+	for _, t := range d.tables {
+		if t.parent == parent && descendantOf(t.keys, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *doc) rangeHasForeign(e *table) bool {
+	end := d.elemEnd(e)
+	for _, t := range d.tables {
+		if t.root || t == e || t.prefixStart < e.prefixStart || t.prefixStart >= end {
+			continue
+		}
+		if !d.inSubtree(t, e) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *doc) inSubtree(t, e *table) bool {
+	for p := t; p != nil; p = p.parent {
+		if p == e {
+			return true
+		}
+	}
+	return false
 }

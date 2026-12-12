@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
@@ -83,6 +84,7 @@ func wireHosts(c *core) error {
 	if err != nil {
 		return err
 	}
+	store.SetHooks(configcheck.Hooks{FS: c.rt.LocalFS})
 	cfg, err := store.Get()
 	if err != nil {
 		return err
@@ -143,7 +145,7 @@ func wireHosts(c *core) error {
 	})
 	c.hosts.recheck = hostwire.IdentityRecheck{
 		Deps: tools.Deps{
-			Exec: c.rt.HostExec, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
+			Exec: tools.RemotePathExec{HostExecPort: c.rt.HostExec, Resolve: auth.Resolve}, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
 			Config: identities,
 		},
 		HostChanged: hostEvents{c}.HostChanged,

@@ -3,6 +3,7 @@ package transcriptread
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,7 +15,23 @@ import (
 
 const MaxSinceBytes int64 = 32 * 1024 * 1024
 
+const PreservedComponent = `(?s)^.+\.preserved-[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`
+
+var preservedComponent = regexp.MustCompile(PreservedComponent)
+
+func Preserved(path string) bool {
+	for part := range strings.SplitSeq(path, "/") {
+		if preservedComponent.MatchString(part) {
+			return true
+		}
+	}
+	return false
+}
+
 func open(ctx context.Context, files ports.LocalFS, path string) (ports.FileHandle, int64, error) {
+	if Preserved(path) {
+		return nil, 0, fmt.Errorf("preserved transcript excluded")
+	}
 	h, err := files.OpenRegular(ctx, path)
 	if err != nil {
 		return nil, 0, err
@@ -60,7 +77,7 @@ func components(p string) []string {
 }
 
 func wellShaped(path string) bool {
-	if !strings.HasPrefix(path, "/") || strings.ContainsFunc(path, unicode.IsControl) {
+	if Preserved(path) || !strings.HasPrefix(path, "/") || strings.ContainsFunc(path, unicode.IsControl) {
 		return false
 	}
 	parts := components(path)
@@ -119,7 +136,7 @@ func PathWithinRoots(ctx context.Context, files ports.LocalFS, path string, root
 		}
 		return slices.ContainsFunc(roots, func(r string) bool {
 			real, ok := canonicalRoot(ctx, files, r)
-			return ok && under(resolved, real)
+			return ok && !Preserved(resolved) && under(resolved, real)
 		})
 	}
 	return false

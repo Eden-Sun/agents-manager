@@ -1,3 +1,5 @@
+//go:build unix
+
 package main
 
 import (
@@ -93,7 +95,7 @@ func (d *pr1LiveDeps) LocateLive(context.Context, *promote.ActiveRun) (promote.L
 	return promote.Located{SessionID: pr1SID, Src: d.src}, nil
 }
 
-func (d *pr1LiveDeps) StopBotLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
+func (d *pr1LiveDeps) StopChildForPromoteLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
 	d.stopCalls++
 	d.mark("stop")
 	if err := d.c.store.Write(ctx, func(q db.CoreConn) error {

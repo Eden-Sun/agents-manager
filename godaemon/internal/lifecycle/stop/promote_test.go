@@ -11,7 +11,7 @@ import (
 func (e *env) beginPromote() string {
 	e.t.Helper()
 	store := &intents.Store{Core: e.s.d.Store}
-	id, err := store.BeginPromote(bg, "b", "local", map[string]any{}, 3600, "boot")
+	id, err := store.BeginPromote(bg, "b", "local", "boot", map[string]any{}, 3600)
 	if err != nil {
 		e.t.Fatal(err)
 	}

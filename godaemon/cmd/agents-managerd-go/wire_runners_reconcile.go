@@ -554,14 +554,8 @@ func wireRunnersIntents(c *core, w *reconcileWorld) error {
 	if err != nil {
 		return err
 	}
-	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
-		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
-	})
-	if err != nil {
-		return err
-	}
-	c.run.reconcile.restart, c.run.reconcile.deletes, c.run.reconcile.promote = restart, deletes, promote
-	return nil
+	c.run.reconcile.restart, c.run.reconcile.deletes = restart, deletes
+	return wirePromoteRecovery(c, w, boot)
 }
 
 func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error) {

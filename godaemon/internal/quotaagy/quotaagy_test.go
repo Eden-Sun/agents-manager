@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -693,5 +694,90 @@ func TestKickOutcomeAndModelsSignIn(t *testing.T) {
 	}
 	if Tail("abcdef", 3) != "def" || Tail("ab", 3) != "ab" {
 		t.Fatal("tail")
+	}
+}
+
+func readAGYRow(t *testing.T, text string) quota.Quota {
+	t.Helper()
+	rows, fail := ReadLocalRun("local", false, text, "", 40)
+	if fail != nil || len(rows) != 1 || rows[0].Key != "agy" || rows[0].Quota.Source != "agy-usage" || rows[0].Quota.LimitHit != nil {
+		t.Fatalf("expected one successful agy reading: %+v, %+v", rows, fail)
+	}
+	return rows[0].Quota
+}
+
+func TestAGYUnknownBuckets(t *testing.T) {
+	for _, bucket := range []string{
+		`{"id":"gemini-weekly","reset_time":"2026-12-19T09:04:47Z"}`,
+		`{"id":"gemini-5h","remaining_fraction":null}`,
+		`{"id":"claude-5h","remaining_amount":0}`,
+		`{"id":"gemini-argon-wtu-weekly","remaining_amount":120}`,
+	} {
+		q := readAGYRow(t, `{"command":{"data":{"groups":[{"buckets":[`+bucket+`]}]}}}`)
+		body := quotaJSON(t, q)
+		for _, k := range []string{"five_hour", "seven_day", "limit_hit"} {
+			if v, ok := body[k]; !ok || v != nil {
+				t.Fatal(bucket, body)
+			}
+		}
+		for _, k := range []string{"argon_weekly", "claude_gpt_five_hour", "claude_gpt_weekly"} {
+			if _, ok := body[k]; ok {
+				t.Fatal(bucket, body)
+			}
+		}
+		if q.Exhausted(quota.FiveHour, time.Now()) || q.Exhausted(quota.SevenDay, time.Now()) {
+			t.Fatal("unknown quota blocked dispatch")
+		}
+	}
+}
+
+func TestAGYMixedBuckets(t *testing.T) {
+	q := readAGYRow(t, `{"command":{"data":{"groups":[{"buckets":[
+		{"id":"gemini-weekly","remaining_fraction":0.8,"reset_time":"2026-12-19T09:04:47Z"},
+		{"id":"gemini-5h"},{"id":"claude-weekly","remaining_amount":120},
+		{"id":"claude-5h","remaining_fraction":0.5},{"id":"claude-5h","remaining_fraction":null}
+	]}]}}}`)
+	if q.SevenDay == nil || !near(q.SevenDay.UsedPct, 20) || q.FiveHour != nil || q.ClaudeGPTWeekly != nil || q.ClaudeGPTFiveHour == nil || q.ClaudeGPTFiveHour.UsedPct != 50 {
+		t.Fatal(q)
+	}
+	eqStr(t, q.SevenDay.ResetsAt, strp("2026-12-19T09:04:47.000Z"), "weekly reset")
+}
+
+func TestAGYUnknownText(t *testing.T) {
+	for _, text := range []string{
+		"Gemini Models  Weekly Limit Remaining  Quota info unavailable  2026-12-19 23:43 UTC",
+		"Claude and GPT models  Five Hour Limit Remaining  1,200 remaining",
+		"Gemini Models  Five Hour Limit Remaining  0 REMAINING",
+		js(t, m{"response": "Gemini Models\tWeekly Limit Remaining\tquota info unavailable"}),
+	} {
+		q := readAGYRow(t, text)
+		if q.FiveHour != nil || q.SevenDay != nil || q.ClaudeGPTFiveHour != nil || q.ClaudeGPTWeekly != nil {
+			t.Fatal(text, q)
+		}
+	}
+	for _, bad := range []string{"info unavailable", "remaining", "-1 remaining", "quota info unavailable"} {
+		label := "Weekly"
+		if bad == "quota info unavailable" {
+			label = "Monthly"
+		}
+		if ParseUsage("Gemini Models  "+label+"  "+bad) != nil {
+			t.Fatal(bad)
+		}
+	}
+	q := readAGYRow(t, "Gemini Models  Weekly  quota info unavailable\nGemini Models  Weekly  97%\nClaude and GPT  Five Hour  1,200 remaining")
+	if q.SevenDay == nil || q.SevenDay.UsedPct != 3 || q.ClaudeGPTFiveHour != nil {
+		t.Fatal(q)
+	}
+}
+
+func TestAGYZeroRemaining(t *testing.T) {
+	for _, text := range []string{
+		`{"command":{"data":{"groups":[{"buckets":[{"id":"gemini-5h","remaining_fraction":0}]}]}}}`,
+		"Gemini Models  Five Hour Limit Remaining  0%",
+	} {
+		q := readAGYRow(t, text)
+		if q.FiveHour == nil || q.FiveHour.UsedPct != 100 || !q.Exhausted(quota.FiveHour, time.Now()) {
+			t.Fatal(text, q)
+		}
 	}
 }

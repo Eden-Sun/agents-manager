@@ -52,6 +52,7 @@ type LocalFS interface {
 	MkdirAll(ctx context.Context, path string, perm fs.FileMode) error
 	Rename(ctx context.Context, oldPath, newPath string) error
 	WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error
+	WriteFileAtomicChecked(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error
 	Remove(ctx context.Context, path string) error
 	OpenAppendPrivate(ctx context.Context, path string) (AppendHandle, error)
 	LockExclusive(ctx context.Context, path string) (io.Closer, error)

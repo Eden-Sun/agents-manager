@@ -574,6 +574,22 @@ func TestHookCodexTakesThePayloadFromArgv(t *testing.T) {
 	contains(t, sb.waitCalls(1)[0], "--state idle ", "--agent-session-id c-3")
 }
 
+func TestRemoteMuseHookUsesTheRunEnvFile(t *testing.T) {
+	sb := newSandbox(t, true)
+	envFile := filepath.Join(sb.dir, "run-from-file")
+	write(t, envFile, "HERDR_PANE_ID=muse-pane\nHERDR_SESSION=muse-session\nAM_RUN_ID=wrong-run\n", 0o600)
+	sb.run(`{"hook_event_name":"SessionStart","session_id":"muse-session-id"}`,
+		[]string{"muse", sb.bot, RemoteTokenSlot, envFile}, "HERDR_PANE_ID=", "HERDR_SESSION=", "AM_RUN_ID=old-run")
+	spool := sb.spool()
+	if len(spool) != 1 {
+		t.Fatalf("want one spooled event, got %q", spool)
+	}
+	if body := strictBody(t, spool[0]); body.RunID != "run-from-file" {
+		t.Errorf("spooled run = %q, want the env file's basename", body.RunID)
+	}
+	contains(t, sb.waitCalls(1)[0], "--session muse-session pane report-agent-session muse-pane ", "--agent-session-id muse-session-id")
+}
+
 func TestHookSessionStartOnlyReportsTheSession(t *testing.T) {
 	sb := newSandbox(t, true)
 	sb.run(`{"hook_event_name":"SessionStart","session_id":"s-2"}`, []string{"claude", sb.bot, "tok"})

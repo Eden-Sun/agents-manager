@@ -223,7 +223,20 @@ func (s *Service) Commit(ctx context.Context, id, message string) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	run := s.steps(ctx, p)
+	sess, err := s.git.Open(ctx, p.Host)
+	if err != nil {
+		return nil, upstream(err)
+	}
+	run := func(args []string, timeout time.Duration) (gitsh.Out, error) {
+		if err := ctx.Err(); err != nil {
+			return gitsh.Out{}, upstream(err)
+		}
+		out, err := sess.Git(context.WithoutCancel(ctx), p.Path, args, timeout)
+		if err != nil {
+			return gitsh.Out{}, upstream(err)
+		}
+		return out, nil
+	}
 	st, err := run([]string{"status", "--porcelain"}, gitsh.GitTimeout)
 	if err != nil {
 		return nil, err
@@ -238,9 +251,9 @@ func (s *Service) Commit(ctx context.Context, id, message string) (map[string]an
 	if !add.OK() {
 		return done("add", add)
 	}
-	out, err := run([]string{"commit", "-m", msg}, gitsh.GitTimeout)
+	out, err := sess.Git(context.WithoutCancel(ctx), p.Path, []string{"commit", "-m", msg}, gitsh.GitTimeout)
 	if err != nil {
-		return nil, err
+		return nil, upstream(err)
 	}
 	return done("commit", out)
 }
@@ -269,7 +282,21 @@ func (s *Service) Push(ctx context.Context, id string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pushWith(s.steps(ctx, p))
+	sess, err := s.git.Open(ctx, p.Host)
+	if err != nil {
+		return nil, upstream(err)
+	}
+	run := func(args []string, timeout time.Duration) (gitsh.Out, error) {
+		if err := ctx.Err(); err != nil {
+			return gitsh.Out{}, upstream(err)
+		}
+		out, err := sess.Git(context.WithoutCancel(ctx), p.Path, args, timeout)
+		if err != nil {
+			return gitsh.Out{}, upstream(err)
+		}
+		return out, nil
+	}
+	return pushWith(run)
 }
 
 func (s *Service) Pull(ctx context.Context, id string) (map[string]any, error) {

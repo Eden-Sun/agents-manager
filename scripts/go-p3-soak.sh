@@ -7,7 +7,7 @@ usage() {
   P3 Gate 2 第 3 項：1 小時隔離壓測。整合樹與 go-p3-shadow-report.sh 相同（origin/main＋合流佇列的下一張），
   另合 AM_P3_SOAK_FIXTURE_REF（預設 origin/go/2504，取 2r 的錄製 fixture）。
   在建置機（預設 scripts/go-remote.sh go）或本機（AM_P3_REPORT_GO=go）以 -tags p3soak 跑 TestP3Soak：
-  testdb 建的臨時資料目錄＋VACUUM 出來的 shadow DB 起 daemon（--shadow-db --shadow-run，隨機埠，上游是測試內的假 Rust），
+  testdb 建的臨時資料目錄＋VACUUM 出來的 shadow DB 起 daemon（--shadow-db --shadow-run --port <隨機可用埠>，上游是測試內的假 Rust），
   循環重放錄製的 HTTP 請求並以 AM_P3_SOAK_READERS（預設 8）個 worker 並發打 Go 的讀取路由；
   每 AM_P3_SOAK_SAMPLE（預設 10s）記 goroutine、RSS、heap、fd、DB 大小、錯誤數，結束後依門檻判定。
   正式 7788 與正式資料不碰；資料目錄與 DB 複本都在測試的 TempDir，跑完即刪。

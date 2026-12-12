@@ -49,6 +49,6 @@ func (s *State) Shutdown() <-chan struct{} { return s.Background.Shutdown() }
 
 func (s *State) Stop() { s.Background.Stop() }
 
-var daemonState = sync.OnceValue(func() *State { return New("daemon") })
+var daemonState = sync.OnceValue(func() *State { return New("") })
 
 func Daemon() *State { return daemonState() }

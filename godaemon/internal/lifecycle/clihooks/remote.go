@@ -59,12 +59,23 @@ func remoteReadScript(store string) string {
 		"if [ -f \"$F\" ]; then printf 'AM_SUM=%s\\n' \"$(cksum < \"$F\")\"; cat \"$F\"; else printf 'AM_SUM=missing\\n'; fi\n"
 }
 
-func remoteUpdateScript(store, sum, body string) string {
+type remoteUpdateGuard struct {
+	path string
+	sum  string
+}
+
+func remoteUpdateScript(store, sum, body string, guard *remoteUpdateGuard) string {
 	delim := "AM_UPDATE_EOF"
 	for strings.Contains(body, delim) {
 		delim += "_"
 	}
-	return "set -e\nF=" + hosts.SHQuote(store) + "\n" + remoteResolveSymlinkSH +
+	check := ""
+	if guard != nil {
+		check = "F=" + hosts.SHQuote(guard.path) + "\n" + remoteResolveSymlinkSH +
+			"cur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
+			"if [ \"$cur\" != " + hosts.SHQuote(guard.sum) + " ]; then printf 'AM_UPDATE_CHANGED\\n'; exit 0; fi\n"
+	}
+	return "set -e\n" + check + "F=" + hosts.SHQuote(store) + "\n" + remoteResolveSymlinkSH +
 		"D=$(dirname \"$F\")\nmkdir -p \"$D\"\ncur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
 		"if [ \"$cur\" != " + hosts.SHQuote(sum) + " ]; then printf 'AM_UPDATE_CHANGED\\n'; exit 0; fi\n" +
 		"T=\"$D/.$(basename \"$F\").am-update.$$.tmp\"\ntrap 'rm -f \"$T\"' EXIT\numask 077\ncat > \"$T\" <<'" + delim + "'\n" + body + "\n" + delim + "\n" +
@@ -112,6 +123,10 @@ func (r Remote) preflightFile(ctx context.Context, path string, merge MergeFunc)
 }
 
 func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (bool, error) {
+	return r.updateFile(ctx, store, merge, nil)
+}
+
+func (r Remote) updateFile(ctx context.Context, store string, merge MergeFunc, guard *remoteUpdateGuard) (bool, error) {
 	for range remoteRaceAttempts {
 		sum, existing, err := r.read(ctx, store)
 		if err != nil {
@@ -127,7 +142,7 @@ func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (
 		if err := checkRemoteReadSize(store, next); err != nil {
 			return false, err
 		}
-		out, err := r.run(ctx, remoteUpdateScript(store, sum, strings.TrimSuffix(next, "\n")))
+		out, err := r.run(ctx, remoteUpdateScript(store, sum, strings.TrimSuffix(next, "\n"), guard))
 		if err != nil {
 			return false, err
 		}

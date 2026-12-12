@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitykind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shellidentity"
@@ -52,7 +51,7 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	agy       *rq.AgyDeps
 	muse      *rq.MuseDeps
-	promoter  *promote.Service
+	promoter  *hostPromoter
 
 	identityKinds *identitykind.Service
 	shims         *shimrefresh.Service
@@ -90,7 +89,7 @@ func wireHostServices(c *core) error {
 		return err
 	}
 	w.github = gh
-	hostgh.Configure(hostgh.Runtime{GitHub: gh})
+	hostgh.Configure(hostgh.Runtime{GitHub: gh, Shutdown: c.lifetime()})
 	hostcrud.Bind(hostcrud.Env{
 		Store: c.hosts.cfg, Hosts: c.hosts.conns.mgr,
 		LiveProjects: hostcrud.DBLiveProjects(c.conn), BotsNeedingCleanup: hostcrud.DBBotsNeedingCleanup(c.conn, hostEvents{c}.IsSharedHost),
@@ -183,6 +182,7 @@ func (c *core) forgetHostServices(ctx context.Context, host string) {
 		probes.grok.ForgetHost(host)
 	}
 	c.run.modelsCache.ForgetHost(host)
+	w.github.ForgetHost(host)
 	w.shells.ForgetHost(host)
 	w.assist.ForgetHost(host)
 }

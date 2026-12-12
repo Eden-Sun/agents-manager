@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,35 +102,53 @@ func TestShareShadowModeNeverBindsThePortalEvenWithAValidListen(t *testing.T) {
 		t.Fatalf("the listen address must be a valid one so only the mode can refuse it: %v", err)
 	}
 	c.share.sources.settings = func() (shareSettings, bool) { return shareSettings{listen: &listen}, true }
-	accepts := func(run func(context.Context)) bool {
-		ctx, cancel := context.WithCancel(wireCtx)
-		done := make(chan struct{})
-		go func() {
-			run(ctx)
-			close(done)
-		}()
-		defer func() {
-			cancel()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the portal loop did not exit after cancel")
-			}
-		}()
-		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if conn, err := net.DialTimeout("tcp", listen, 100*time.Millisecond); err == nil {
-				conn.Close()
-				return true
-			}
+	addr, err := portal.CheckListen(listen, c.opts.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := c.deny.Calls()
+	if ln, err := c.outbound.listen(wireCtx, addr, true); err == nil {
+		ln.Close()
+		t.Fatal("shadow listener port must deny binding")
+	}
+	if c.deny.Calls() != before+1 {
+		t.Fatal("shadow listener denial must be recorded")
+	}
+	var calls atomic.Int64
+	bound := make(chan error, 1)
+	c.outbound.listen = func(ctx context.Context, addr netip.AddrPort, _ bool) (net.Listener, error) {
+		calls.Add(1)
+		ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr.String())
+		bound <- err
+		return ln, err
+	}
+	ctx, cancel := context.WithCancel(wireCtx)
+	done := make(chan struct{})
+	go func() { defer close(done); c.sharePortalListener(ctx) }()
+	select {
+	case err := <-bound:
+		if err != nil {
+			t.Fatalf("control: listener could not bind: %v", err)
 		}
-		return false
+	case <-time.After(10 * time.Second):
+		t.Fatal("control: listener did not bind")
 	}
-	if !accepts(c.sharePortalListener) {
-		t.Fatal("control: the unsealed listener must accept on this address, or the shadow check proves nothing")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("control: listener did not stop")
 	}
-	if accepts(loopNamed(t, c, "share-portal-listener")) {
-		t.Fatal("shadow mode accepted a TCP connection on the share portal")
+	if calls.Load() != 1 {
+		t.Fatalf("control: bind calls = %d", calls.Load())
 	}
+	ctx, cancel = context.WithCancel(wireCtx)
+	cancel()
+	loopNamed(t, c, "share-portal-listener")(ctx)
+	if calls.Load() != 1 {
+		t.Fatalf("shadow loop tried to bind: %d calls", calls.Load()-1)
+	}
+
 }
 
 func TestShareRemoteSiteNeedsEveryHostSourceAndTellsADefaultInstanceFromAMissingOne(t *testing.T) {
