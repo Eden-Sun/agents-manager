@@ -9,7 +9,7 @@ import (
 const shellStreamPattern = "/api/hosts/{name}/shells/{pane_id}/stream"
 
 func init() {
-	deps.RouteGroup(shellStreamPattern, group, deps.SelfAuthenticated, http.HandlerFunc(shellStream))
+	deps.RouteStream(shellStreamPattern, group, http.HandlerFunc(shellStream))
 }
 
 func shellStream(w http.ResponseWriter, r *http.Request) {

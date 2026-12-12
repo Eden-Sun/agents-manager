@@ -46,7 +46,7 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 
 - 列出的 pattern 屬於某個 P2 群組時只開那一條 `GET`，同路徑的寫入與群組其他路由不會跟著打開。
 - 清單裡有沒登記成 `GET` 的 pattern 就拒絕啟動，錯誤訊息列出是哪幾個。
-- `/healthz` 不受清單影響。`GET /ws` 不是經 `deps` 登記，不能列；目前一律轉 Rust（見「P3 事件匯流排與 `/ws`」），把它接進正式路由表時要一併納入清單。
+- `/healthz` 不受清單影響。`GET /ws` 經 `deps.RouteStream` 登記（群組 `ws`），可以列進清單；守門（清單或 `AM_GO_P2_GROUPS`）或資料庫守門沒過時，新連線在握手前轉 Rust（見「P3 事件匯流排與 `/ws`」）。
 - `deps.IsGoOwnedRoute` 用同一個判斷，不含下面資料庫守門的即時狀態。
 
 ### 開啟前置條件
@@ -501,8 +501,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
 
-- `GET /ws` 已註冊在 Go（`serveWS`）。只有 `core.publishWS()` 交出 `ws.Handler` 且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
-- `publishWS()` 時 `ws` 群組開著，寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
+- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。只有 `core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）且守門通過時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）：守門看 `AM_GO_READ_ROUTES` 有沒有列 `/ws`，沒設清單時看 `AM_GO_P2_GROUPS` 含不含 `ws`，影子模式（`Deps.Standalone`）一律通過。守門或資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`、`liveWS` 為 nil，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
+- `publishWS()` 時 `deps.ServedByGo(GET, /ws)` 為真（清單列出 `/ws`，或沒設清單時 `ws` 群組開著；影子模式一律真），寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；否則維持打 Rust 的 `/internal/emit`。守門沒過時新連線轉 Rust（瀏覽器連到 Rust），但 Go 寫入的事件仍進 Go 的 bus，那段期間連到 Rust 的瀏覽器收不到這些事件。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged` 在 bot_status 投影建好前、`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。
 - `bot_status` 投影（Rust `App::emit_bot_status`，Go `internal/botstatus`）整個 `core` 只有一顆 `c.events.project`，由 `wireEvents` 建；`ports.EventSink.BotStatusChanged` 與 `StatusPath` 都走它，要整份 payload 的路由用 `c.events.project.Payload`。它的五個跨領域輸入收在 `c.events.status`（`statusInputs`），登記表是 `pendingStatusInputs`，規則同上（擁有的領域指派並刪列）：`Counts` 必須是 poller 寫入背景工作數的那一顆 `lcaux.BackgroundCounts`（Rust 畫面輪詢記下的「已知為 0」才會出現在 `run.background_jobs`，否則是 null）；`Overlay.CompactingSince` 必須讀 observe 用的那一顆 compacting tracker；`LimitHits` 必須與 `queue.QuotaServices`、`hookproc.Processor` 讀同一個撞限來源（否則 `limit_hit` 恆為 null）；另有 `CacheClock`、`Flags`。`Store`／`Clock`／`Events` 用 `core` 自己的 store、`rt.Clock`、bus；`Hosts` 用 `rt.HostRuntime`（W6，已接）。Rust 在開機與各背景迴圈送的 `bot_status` 由各自的領域呼叫 `BotStatusChanged`，不在本單。五個輸入都已接上（`wire_events_inputs.go`）：`c.bgCounts`、`c.lcRun.run.Overlay`、`c.lcTurn.ledger`、`apiSendNowFlags`、`c.lcErr.hits`，投影在 `core` 建好時就存在。
@@ -545,7 +545,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ### 接線與切換點（尚未切）
 
-- `/ws` 掛 `GET /ws` 時放在 `access.Guard` 後面，**不要**包 `auth.Middleware`（瀏覽器只能用 `?token=`，handler 自己驗）。
+- `/ws` 經 `deps.RouteStream` 掛 `GET /ws`（與 shell stream 同一入口，放在 `access.Guard` 後面）：**不**包 `auth.Middleware`、**不**做 `forwardToRust`（瀏覽器只能用 `?token=`，handler 自己驗，帶機器憑證回 401 `mixed credentials`）；守門與資料庫守門在握手前決定轉 Rust 或進 handler，連線期間不握資料庫 lease。
 - `ws.New` 在有 `AllowLAN`、沒有 `Revoked` 時回錯誤，組裝端必須中止啟動。
 - 送出迴圈跑在 HTTP handler 的 goroutine，`Background.Wait` 不涵蓋它，`http.Server.Shutdown` 也不等已升級的連線：關機時先 `Background.Stop()`，等 `Handler.Connections() == 0` 之後才能關 DB（`Decorate` 會查 DB）。
 - 組裝時要給：`Background`、`AllowLAN`／`ExtraHosts`、`Revoked`（對外存取關閉時斷線，對照 `ExternalLease`）、`Decorate`（`message_added` 的 `relay_from_name` 與群集派工標示，對照 `ws_frame_text`；查詢尚未移植）。
@@ -2880,7 +2880,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 組裝在 `wire_hosts_promote.go`：intent 的寫入／放棄／完成走 `c.run.reconcile.deletes`（`Begin`／`Abandon`／`Complete`，同 Rust 共用 `delete_intents`），種 session、重試與補完走 `c.run.reconcile.promote`，`reconcileWorld` 的四個 promote 函式也在這個檔。寫入與刪除對話檔前先過 `Service.Allow`（影子模式只准影子目錄內；沒接就拒絕）。
   - 與 Rust 的差異：工作登記在 `appstate.Background`，關機會等它到期限；等不到時 DB 會先關，所以關機期間（`Service.Halting`）的失敗一律不收回、不放棄 intent，留給下次開機補完（Rust 的 task 是直接被丟掉，不會跑到收回那段）。`promote_start_failed` 的 `message` 是 Go 的錯誤字串，不是 Rust 的 Debug 格式。
   - 開機與主機重連的補完由對帳 `Runner` 呼叫 `core.recoverPromoteIntents`，只有 `ModeLive` 才動，影子模式一律略過（影子 DB 裡可能有 Rust 留下的 intent）。
-- 段四：`GET /api/hosts/{name}/shells/{pane_id}/stream`（#2544，對照 `daemon/src/shell_stream.rs`）。路由在 `cclass`（`deps.SelfAuthenticated`，不經 `/api` 驗證層），`Runtime.Stream` 未接時轉 Rust；握手在 `ws.Handler.ServeShellStream`，與 `/ws` 共用連線上限、UI token、Origin、`Revoked` 與 64 KiB 入站上限。拒絕順序同 axum 擷取：路徑參數非 UTF-8（400 `Invalid URL: Invalid UTF-8 in \`name\``）→ 升級標頭 → `bad origin` → `mixed credentials` → `bad token` → 名額 503；`source`／`format` 錯在升級後送 `{"code":"bad_format"|"bad_source","type":"error"}` 就關。
+- 段四：`GET /api/hosts/{name}/shells/{pane_id}/stream`（#2544，對照 `daemon/src/shell_stream.rs`）。路由在 `cclass`（`deps.RouteStream`：`SelfAuthenticated`、不經 `/api` 驗證層，也不經 `forwardToRust`，帶 child 等機器憑證由 handler 回 401 `mixed credentials`；守門或資料庫守門沒過時新連線在握手前轉 Rust，連線期間不握資料庫 lease），`Runtime.Stream` 未接時轉 Rust；握手在 `ws.Handler.ServeShellStream`，與 `/ws` 共用連線上限、UI token、Origin、`Revoked` 與 64 KiB 入站上限。拒絕順序同 axum 擷取：路徑參數非 UTF-8（400 `Invalid URL: Invalid UTF-8 in \`name\``）→ 升級標頭 → `bad origin` → `mixed credentials` → `bad token` → 名額 503；`source`／`format` 錯在升級後送 `{"code":"bad_format"|"bad_source","type":"error"}` 就關。
   - `internal/shellstream`：`Hub` 一個 `(host, pane, cols, rows)` 一條讀取迴圈；observe（`herdr.StartObserve`）優先，起不來或一幀都沒給就該 host 冷卻 60 秒改快照輪詢（50ms→1s 自適應，畫面沒變只讀不查身分，每秒確認一次）；回放從最近完整幀起算、超過 1024 幀或 256 KiB 重開 observe；每個觀看者緩衝 16 幀，落後時重送整段回放。wire 鍵序同 serde_json（排序），錯誤碼只給 `not_found`／`upstream`／`bad_request`／`error`。
   - 依賴：`shellstream.Source`（`ObserveCmd`／`ReadQuick`／`GeometryChecked`，對照 `shell::observe_client`／`read_quick`／`geometry_checked`）由 `hostshell.StreamSource` 實作；送字／送鍵成功後經 `hostshell.Effects.BindStream`（接 `Hub.Wake`）叫醒迴圈。與 Rust 的差異：冷卻與登記表掛在 `Hub` 實例上（Rust 是以 `App` 位址為鍵的行程全域）；關機（`Hub` 的 `Background` 結束）時收掉登記、觀看端直接斷線，不送錯誤幀。
 ## 分享入口 portal 與 SSE（P3-5e，`internal/share/portal`）
