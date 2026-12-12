@@ -45,7 +45,7 @@ func TestLiveCoreAssembly(t *testing.T) {
 	if err := flock(); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("ignored Rust lock")
 	}
@@ -55,7 +55,7 @@ func TestLiveCoreAssembly(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestLiveCoreRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestLiveCoreWrongSchema(t *testing.T) {
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.shutdown(nil)
 		t.Fatal("accepted future schema")
 	} else if !strings.Contains(err.Error(), "schema") {
@@ -206,7 +206,7 @@ func TestLiveCoreRejectsMixedModes(t *testing.T) {
 
 func TestLiveCoreStoreBoundary(t *testing.T) {
 	opts := liveFixture(t)
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 			opts := liveFixture(t)
 			dir := opts.dataDir
 			check := preserveLiveFiles(t, dir)
-			c, err := buildCore(opts)
+			c, err := buildCoreForTest(t, opts)
 			if err != nil {
 				t.Fatal(err)
 			}

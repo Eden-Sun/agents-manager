@@ -16,7 +16,7 @@ func TestLiveProjectRelocateAuthorizesOnlyUsersAndListedTopLevelFleetBots(t *tes
 	if err := os.WriteFile(config.PathIn(opts.dataDir), []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

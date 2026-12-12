@@ -140,17 +140,29 @@ func TestFrontgateAnUnlistedReadIsForwardedToRustOnceWithMethodPathQueryAndHeade
 	}
 }
 
-func TestFrontgateAListedReadWithChildCredentialsStillReachesRust(t *testing.T) {
+func TestFrontgateAListedChildReadOnAChildServedRouteIsCheckedByGoAndNeverForwarded(t *testing.T) {
 	rust, h := frontgateHandler(t, frontgateFirstBatch)
 	child := map[string]string{"X-AM-Token": "", "X-AM-Child-Spawn-Id": "s1", "X-AM-Child-Token": "t1"}
-	code, _ := frontgateAsk(h, http.MethodGet, "/api/capabilities", child)
+	code, by := frontgateAsk(h, http.MethodGet, "/api/capabilities", child)
+	if seen := rust.took(); len(seen) != 0 {
+		t.Fatalf("child GET listed on a child-served route: Rust saw %+v, want nothing", seen)
+	}
+	if by != "go" || code != http.StatusUnauthorized {
+		t.Fatalf("child GET listed on a child-served route: answered by %q with %d, want go with 401 for an unknown child", by, code)
+	}
+}
+
+func TestFrontgateAListedChildReadOnAChildToRustRouteStillReachesRust(t *testing.T) {
+	rust, h := frontgateHandler(t, frontgateFirstBatch)
+	child := map[string]string{"X-AM-Token": "", "X-AM-Child-Spawn-Id": "s1", "X-AM-Child-Token": "t1"}
+	code, _ := frontgateAsk(h, http.MethodGet, "/api/bots/x1/messages", child)
 	seen := rust.took()
-	want := frontgateSeen{method: "GET", path: "/api/capabilities", childSpawn: "s1", childToken: "t1"}
+	want := frontgateSeen{method: "GET", path: "/api/bots/x1/messages", childSpawn: "s1", childToken: "t1"}
 	if len(seen) != 1 || seen[0] != want {
-		t.Fatalf("child GET listed: Rust saw %+v, want exactly %+v", seen, want)
+		t.Fatalf("child GET on a child-to-Rust route: Rust saw %+v, want exactly %+v", seen, want)
 	}
 	if code != http.StatusTeapot {
-		t.Fatalf("child GET listed: status %d, want Rust's answer", code)
+		t.Fatalf("child GET on a child-to-Rust route: status %d, want Rust's answer", code)
 	}
 }
 

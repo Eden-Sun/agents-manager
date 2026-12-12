@@ -17,7 +17,7 @@ func TestLiveAssemblyHoldsNoDenyPort(t *testing.T) {
 	if err := os.WriteFile(config.PathIn(opts.dataDir), []byte("[server]\nlisten='127.0.0.1:45678'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
