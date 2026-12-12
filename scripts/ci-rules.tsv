@@ -188,6 +188,7 @@ web/*|web|-|@default
 crates/am-base/src/bot_input.rs|daemon,go|@rust|@default
 crates/am-base/src/race_point.rs|daemon,go|@rust|@default
 crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
+crates/am-base/src/herdr.rs|daemon,go|@rust|@default
 crates/am-base/src/tools.rs|daemon,go|@rust|@default
 crates/am-base/src/host_baseline.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
