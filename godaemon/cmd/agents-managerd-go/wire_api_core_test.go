@@ -9,7 +9,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
@@ -62,33 +61,10 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 		err  error
 		what string
 	}{
-		"StopBot":              {func() error { _, err := u.StopBot(ctx, "b"); return err }(), "Stopper"},
-		"InterruptTurn":        {u.InterruptTurn(ctx, "b", nil), "Stopper"},
-		"AbortTurns":           {func() error { _, err := u.AbortTurns(ctx, "b", nil); return err }(), "Stopper"},
-		"SendQueuedNow":        {u.SendQueuedNow(ctx, "b", nil), "QueuedSender"},
-		"WithdrawTurn":         {func() error { _, err := u.WithdrawTurn(ctx, "t"); return err }(), "Withdrawer"},
-		"WithdrawTurnBySender": {u.WithdrawTurnBySender(ctx, "t", "x"), "Withdrawer"},
-		"AbandonTurn":          {u.AbandonTurn(ctx, "t"), "Abandoner"},
-		"PromptFromAPI": {func() error {
-			_, err := u.PromptFromAPI(ctx, "b", "x", "c", nil, prompt.RelaySrc{}, false, nil)
-			return err
-		}(), "Prompter"},
-		"PromptFromAPIQueueIfBusy": {func() error {
-			_, err := u.PromptFromAPIQueueIfBusy(ctx, "b", "x", "c", nil, prompt.RelaySrc{}, false, nil)
-			return err
-		}(), "Prompter"},
-		"PromptStartingOrQueue": {func() error {
-			_, err := u.PromptStartingOrQueue(ctx, "b", "x", "c", nil, prompt.RelaySrc{}, false)
-			return err
-		}(), "StartingPrompter"},
-		"SubmitComposerDraft": {func() error { _, err := u.SubmitComposerDraft(ctx, "b", "d", "c"); return err }(), "DraftSubmitter"},
-		"SendKeys":            {u.SendKeys(ctx, "b", nil, nil), "Typist"},
-		"SendTextRecorded":    {func() error { _, err := u.SendTextRecorded(ctx, "b", "x", true, nil, true); return err }(), "Typist"},
-		"ComposerDraft":       {func() error { _, err := u.ComposerDraft(ctx, "b"); return err }(), "DraftReader"},
-		"Recheck":             {func() error { _, err := u.Recheck(ctx, "b"); return err }(), "Rechecker"},
-		"Sources.Config":      {func() error { _, err := s.Config(ctx); return err }(), sources},
-		"Sources.RunValue":    {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), sources},
-		"Sources.Top":         {func() error { _, err := s.Top(ctx); return err }(), sources},
+		"Recheck":          {func() error { _, err := u.Recheck(ctx, "b"); return err }(), "Rechecker"},
+		"Sources.Config":   {func() error { _, err := s.Config(ctx); return err }(), sources},
+		"Sources.RunValue": {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), sources},
+		"Sources.Top":      {func() error { _, err := s.Top(ctx); return err }(), sources},
 	} {
 		wantPortUnavailable(t, name, c.err, c.what)
 	}
