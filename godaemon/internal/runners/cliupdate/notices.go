@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
@@ -236,6 +237,9 @@ func (s *Service) installedNotice(n noticeText, kind, runID, running, after stri
 }
 
 func (s *Service) markInstalled(ctx context.Context, host, kind, before, after string, fence ports.HostFence) (count int, current bool, err error) {
+	if kind == muse.Kind {
+		return s.markMuseInstalled(ctx, host, after, fence)
+	}
 	runs, err := s.activeRuns(ctx)
 	if err != nil {
 		return 0, false, err

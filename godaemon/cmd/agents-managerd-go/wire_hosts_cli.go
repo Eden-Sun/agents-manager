@@ -60,7 +60,7 @@ func wireHostUpdates(c *core) error {
 	w.updates, err = cliupdate.New(c.lifetime(), cliupdate.Deps{
 		Store: c.store, DataDir: c.rt.RuntimeMeta.DataDir(), Hosts: auth, Events: c.bus,
 		EmitBotStatus: botStatusEmitter{c}.EmitBotStatus, Upstream: w.watch, NoteInstalled: c.noteInstalled,
-		ForgetDiskVersion: w.disk.Forget, HerdrUpgrading: w.registry.IsRunning,
+		ForgetDiskVersion: w.disk.Forget, HerdrUpgrading: w.registry.IsRunning, MuseVersion: c.museRunningVersion,
 	})
 	if err != nil {
 		return err

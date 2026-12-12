@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
@@ -256,6 +257,8 @@ type Deps struct {
 	ClaudeTarget func(host string) (string, bool)
 	BotStatus    func(ctx context.Context, botID string)
 	RunIfCurrent func(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
+	MuseVersion  func(ctx context.Context, run db.Run) (*string, error)
+	MuseJobs     func(ctx context.Context, run db.Run)
 }
 
 type Watcher struct {
@@ -265,7 +268,8 @@ type Watcher struct {
 
 func New(d Deps) (*Watcher, error) {
 	if d.Store == nil || d.Disk == nil || d.Disk.Fence == nil || d.Disk.IsCurrent == nil || d.Disk.Probe == nil || d.ReadPane == nil ||
-		d.Observe == nil || d.RetainRuns == nil || d.RetainBots == nil || d.BotHost == nil || d.ClaudeTarget == nil || d.BotStatus == nil || d.RunIfCurrent == nil {
+		d.Observe == nil || d.RetainRuns == nil || d.RetainBots == nil || d.BotHost == nil || d.ClaudeTarget == nil || d.BotStatus == nil || d.RunIfCurrent == nil ||
+		d.MuseVersion == nil || d.MuseJobs == nil {
 		return nil, errors.New("update watch: every dependency is required")
 	}
 	return &Watcher{d: d, every: Sweep}, nil
@@ -364,7 +368,14 @@ func (w *Watcher) SweepRuns(ctx context.Context, runs []db.Run, listErr error) {
 
 func (w *Watcher) sweepOne(ctx context.Context, run db.Run) {
 	kind, ok := w.botKind(ctx, run.BotID)
-	if !ok || (kind != "claude" && kind != "codex" && kind != "grok" && kind != "agy") || run.PaneID == nil {
+	if !ok || run.PaneID == nil {
+		return
+	}
+	if kind == muse.Kind {
+		w.sweepMuse(ctx, run)
+		return
+	}
+	if kind != "claude" && kind != "codex" && kind != "grok" && kind != "agy" {
 		return
 	}
 	lines := 80
@@ -420,6 +431,37 @@ func (w *Watcher) sweepOne(ctx context.Context, run db.Run) {
 		}
 		seen = ClaudeNotice(screenNotice, diskVersion, running, upstream, run.UpdateNotice)
 	}
+	w.writeNotice(ctx, run, kind, seen, fence)
+}
+
+func (w *Watcher) sweepMuse(ctx context.Context, run db.Run) {
+	w.d.MuseJobs(ctx, run)
+	running, err := w.d.MuseVersion(ctx, run)
+	if err != nil {
+		return
+	}
+	host, err := w.d.BotHost(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	disk, ok := w.d.Disk.Get(ctx, host, muse.Kind)
+	if !ok {
+		return
+	}
+	var seen *string
+	switch {
+	case running == nil:
+	case disk.Version == nil:
+		seen = run.UpdateNotice
+	default:
+		if text, ok := muse.InstalledText(*disk.Version, *running); ok {
+			seen = &text
+		}
+	}
+	w.writeNotice(ctx, run, muse.Kind, seen, disk.Fence)
+}
+
+func (w *Watcher) writeNotice(ctx context.Context, run db.Run, kind string, seen *string, fence ports.HostFence) {
 	if equalNotice(seen, run.UpdateNotice) {
 		return
 	}

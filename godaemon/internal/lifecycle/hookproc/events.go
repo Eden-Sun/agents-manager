@@ -201,7 +201,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if k.Reason == hookrecv.FailureInterrupted {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
-	if k.Reason == hookrecv.FailureAuth && (e.provider == "claude" || e.provider == "agy") && e.admitted != nil {
+	if k.Reason == hookrecv.FailureAuth && (e.provider == "claude" || e.provider == "agy" || e.provider == "muse") && e.admitted != nil {
 		if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
 			slog.Warn("could not flag the login of a bot after an auth failure", "bot", e.bot.Name, "error", err)
 		}

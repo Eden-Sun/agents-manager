@@ -238,5 +238,6 @@ func wireLivesweep(c *core) error {
 			EmitBotStatus: io.emitStatus,
 		},
 	}
+	c.livesweep.observer.Jobs.MuseShells = c.museShells
 	return nil
 }

@@ -1,6 +1,10 @@
 package reconcile
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+)
 
 type Cand struct {
 	BotID              string
@@ -122,8 +126,12 @@ func (s Skip) Label() string {
 
 func (s Skip) String() string { return s.Code() }
 
+func updatesByRestart(kind string) bool {
+	return kind == "claude" || kind == "codex" || kind == muse.Kind
+}
+
 func IsCandidate(c Cand) bool {
-	return (c.Kind == "claude" || c.Kind == "codex") && c.HasUpdate
+	return updatesByRestart(c.Kind) && c.HasUpdate
 }
 
 func SkipReason(c Cand) (Skip, bool) {
