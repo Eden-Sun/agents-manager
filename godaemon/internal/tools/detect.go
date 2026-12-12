@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -301,7 +302,7 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 	for _, a := range args {
 		quoted = append(quoted, hosts.SHQuote(a))
 	}
-	script += museVersionEnv + " " + hosts.SHQuote(bin)
+	script += muse.VersionEnvPrefix + " " + hosts.SHQuote(bin)
 	for _, q := range quoted {
 		script += " " + q
 	}
