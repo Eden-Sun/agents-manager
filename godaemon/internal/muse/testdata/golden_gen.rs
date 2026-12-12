@@ -39,7 +39,7 @@ fn run(name: &str, a: &[Option<String>]) -> Value {
         },
         "shadow_dirs" => json!(muse_identity::shadow_dirs(&env(0), s(1))),
         "shadow_sh" => json!(muse_identity::shadow_sh(&muse_identity::shadow_dirs(&env(0), s(1)))),
-        "hook_args" => json!(muse_hook::hook_args(s(0), s(1) == "local")),
+        "hooks_config" => muse_hook::hooks_config(s(0), s(1) == "local"),
         "normalize" => {
             let mut v: Value = serde_json::from_str(s(0)).unwrap();
             muse_hook::normalize(&mut v);

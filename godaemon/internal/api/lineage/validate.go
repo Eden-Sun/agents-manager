@@ -65,19 +65,38 @@ func lowerASCII(s string) string {
 }
 
 type sessionBody struct {
-	Line              string
-	SessionID         *string
-	ClaimID           *string
-	Role              *string
-	Kind              *string
-	ParentSessionID   *string
-	ContextTokens     *int64
-	InputTokens       *int64
-	CachedInputTokens *int64
-	OutputTokens      *int64
-	LastAPIAt         *string
-	HeadSHA           *string
-	Summary           *string
+	_                 struct{} `serde:"SessionBody,deny_unknown_fields"`
+	Line              string   `json:"line" serde:"default"`
+	SessionID         *string  `json:"session_id"`
+	ClaimID           *string  `json:"claim_id"`
+	Role              *string  `json:"role"`
+	Kind              *string  `json:"kind"`
+	ParentSessionID   *string  `json:"parent_session_id"`
+	ContextTokens     *int64   `json:"context_tokens"`
+	InputTokens       *int64   `json:"input_tokens"`
+	CachedInputTokens *int64   `json:"cached_input_tokens"`
+	OutputTokens      *int64   `json:"output_tokens"`
+	LastAPIAt         *string  `json:"last_api_at"`
+	HeadSHA           *string  `json:"head_sha"`
+	Summary           *string  `json:"summary"`
+}
+
+type claimBody struct {
+	_               struct{} `serde:"ClaimBody,deny_unknown_fields"`
+	Line            string   `json:"line"`
+	Mode            string   `json:"mode"`
+	BackupSessionID *string  `json:"backup_session_id"`
+	WorkSessionID   *string  `json:"work_session_id"`
+}
+
+type workSessionBody struct {
+	_             struct{} `serde:"ClaimWorkSessionBody,deny_unknown_fields"`
+	WorkSessionID string   `json:"work_session_id"`
+}
+
+type retireBody struct {
+	_         struct{} `serde:"RetireBody,deny_unknown_fields"`
+	SessionID string   `json:"session_id"`
 }
 
 type sessionInput struct {

@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -40,10 +41,6 @@ func optTrim(v string) *string {
 	return &t
 }
 
-func singleText(values []string) bool {
-	return len(values) == 0 || (len(values) == 1 && utf8.ValidString(values[0]))
-}
-
 func invalidLineage(field, message string) *apiError {
 	return &apiError{status: http.StatusBadRequest, body: map[string]any{"error": "bad_request", "reason": "invalid_lineage_field", "field": field, "message": message}}
 }
@@ -71,19 +68,18 @@ func lineageReader(d deps.Deps, r *http.Request) *apiError {
 
 func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || !singleText(q["line"]) || !singleText(q["state"]) {
-		deps.Proxy(w, r)
+	var rawLine, rawState string
+	if !axumbody.Query(w, r, axumjson.Default("line", &rawLine), axumjson.Default("state", &rawState)) {
 		return nil
 	}
 	if apiErr := lineageReader(d, r); apiErr != nil {
 		return apiErr
 	}
-	line := optTrim(q.Get("line"))
+	line := optTrim(rawLine)
 	if line != nil && !lineage.ValidLine(*line) {
 		return invalidLineage("line", "1–64 chars of [A-Za-z0-9._-], starting with a letter or digit")
 	}
-	state := optTrim(q.Get("state"))
+	state := optTrim(rawState)
 	if state != nil && !contains(lineageStates, *state) {
 		return invalidLineage("state", "checkpoint, active or retired")
 	}

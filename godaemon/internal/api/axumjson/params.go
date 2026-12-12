@@ -13,12 +13,14 @@ type Param struct {
 	text     *string
 	opt      **string
 	i64      **int64
+	flag     **bool
 }
 
 func Need(name string, dst *string) Param      { return Param{name: name, required: true, text: dst} }
 func Default(name string, dst *string) Param   { return Param{name: name, text: dst} }
 func Option(name string, dst **string) Param   { return Param{name: name, opt: dst} }
 func OptionI64(name string, dst **int64) Param { return Param{name: name, i64: dst} }
+func OptionBool(name string, dst **bool) Param { return Param{name: name, flag: dst} }
 
 func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
@@ -108,6 +110,12 @@ func (p Param) set(v string) string {
 			return p.name + ": " + why
 		}
 		*p.i64 = &n
+	case p.flag != nil:
+		if v != "true" && v != "false" {
+			return p.name + ": provided string was not `true` or `false`"
+		}
+		on := v == "true"
+		*p.flag = &on
 	}
 	return ""
 }

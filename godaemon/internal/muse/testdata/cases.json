@@ -1636,42 +1636,42 @@ null,
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "/bin/agents-managerd hook muse --bot b1",
 "local"
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "/bin/agents-managerd hook muse --bot b1",
 "remote"
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "\"/a b/x\" \\ <&> \u2028 \u4e2d\u0001",
 "local"
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "\"/a b/x\" \\ <&> \u2028 \u4e2d\u0001",
 "remote"
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "hook.sh muse b1 -",
 "local"
 ]
 ],
 [
-"hook_args",
+"hooks_config",
 [
 "hook.sh muse b1 -",
 "remote"
