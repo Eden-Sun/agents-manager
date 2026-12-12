@@ -419,7 +419,7 @@ go_swap_cmd() {
 }
 
 go_swap_run() {
-    go_start go-swap || { bad "舊 Go 起不來"; return 1; }
+    go_start "$1" || { bad "舊 Go 起不來"; return 1; }
     check_eq "起始：Go 在跑" go "$(live_engine)"
     health_sha "$AGM_E2E_OLD_SHA" && ok "起始：daemon 回報舊 sha" || bad "起始：daemon 沒有回報舊 sha"
     BOTS_BEFORE=$(bot_count)
@@ -438,7 +438,7 @@ go_swap_run() {
 }
 
 test_go_swap() {
-    go_swap_run
+    go_swap_run go-swap
 }
 
 test_go_health_fail() {
@@ -466,7 +466,7 @@ test_go_health_fail() {
 }
 
 test_go_manual() {
-    go_swap_run || return
+    go_swap_run go-manual || return
     local prev_go wrong_pid rc
     prev_go=$(ls "$AM_GO_BIN".prev-"$AGM_E2E_OLD_SHA"-* 2>/dev/null | head -1)
     if [ -n "$prev_go" ] && [ "$(hash16 "$prev_go")" = "$GO_OLD_HASH" ]; then ok "換版時換下來的舊 Go 留在 ${prev_go##*/}（hash 正確）"; else bad "找不到換下來的舊 Go 備份"; fi
@@ -489,7 +489,7 @@ find_prev() {
 }
 
 test_go_copy_fail() {
-    go_swap_run || return
+    go_swap_run go-copy-fail || return
     local pid_before rc
     pid_before=$(live_pid "$AM_GO_BIN")
     chmod 0555 "$REPO/target/release"
@@ -503,7 +503,7 @@ test_go_copy_fail() {
 }
 
 test_go_rename_fail() {
-    go_swap_run || return
+    go_swap_run go-rename-fail || return
     local rc prev
     prev=$(find_prev)
     mkdir -p "$S/mvfail"
@@ -528,7 +528,7 @@ STUB
 }
 
 test_go_schema_new() {
-    go_swap_run || return
+    go_swap_run go-schema-new || return
     local pid_before rc prev
     prev=$(find_prev)
     pid_before=$(live_pid "$AM_GO_BIN")
@@ -543,7 +543,7 @@ test_go_schema_new() {
 }
 
 test_go_lease_busy() {
-    go_swap_run || return
+    go_swap_run go-lease-busy || return
     local pid_before rc prev
     prev=$(find_prev)
     pid_before=$(live_pid "$AM_GO_BIN")
