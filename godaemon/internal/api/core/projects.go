@@ -319,7 +319,9 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	if relocate != nil {
 		if err := rt.Relocator.RewriteDB(ctx, id, *relocate); err != nil {
 			slog.Error("project path DB rewrite failed; restoring the old path in config", "project_id", id, "error", err)
-			if restore := rt.Config.RestoreProjectPath(context.WithoutCancel(ctx), id, *relocate); restore != nil {
+			restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+			defer cancelRestore()
+			if restore := rt.Config.RestoreProjectPath(restoreCtx, id, *relocate); restore != nil {
 				slog.Error("restoring the old project path failed", "project_id", id, "error", restore)
 			}
 			return nil, upMsg(err.Error())

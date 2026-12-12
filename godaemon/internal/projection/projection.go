@@ -10,11 +10,16 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
+
+const defaultRollbackTimeout = 30 * time.Second
+
+var rollbackTimeout = defaultRollbackTimeout
 
 type ConfigStore interface {
 	ChangeGuarded(ctx context.Context, edit func(*config.Config) error, guard func(config.Config) error) (config.Change, error)
@@ -313,7 +318,9 @@ func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) e
 		return err
 	}
 	if err := s.projectRows(ctx, change.Next, allow(), allowBulk); err != nil {
-		if restore := s.Config.Undo(context.WithoutCancel(ctx), change); restore != nil {
+		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancelRestore()
+		if restore := s.Config.Undo(restoreCtx, change); restore != nil {
 			s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore)
 			return fmt.Errorf("config rollback failed: %v: %w", restore, err)
 		}

@@ -1,6 +1,13 @@
 package core
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+const defaultSettleTimeout = 30 * time.Second
+
+var settleTimeout = defaultSettleTimeout
 
 func settle(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	if err := ctx.Err(); err != nil {
@@ -11,5 +18,6 @@ func settle(ctx context.Context) (context.Context, context.CancelFunc, error) {
 		out, cancel := context.WithDeadline(settled, deadline)
 		return out, cancel, nil
 	}
-	return settled, func() {}, nil
+	out, cancel := context.WithTimeout(settled, settleTimeout)
+	return out, cancel, nil
 }
