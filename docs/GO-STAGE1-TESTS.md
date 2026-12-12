@@ -363,7 +363,8 @@
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
-| misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| misc | 主介面與分享的靜態檔都只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| misc | 沒有上游時（影子模式）前端路由（重新整理 `/settings`、`/bots/<id>`）回 `index.html`；`/api`、`/ws` 回 404；`/hook`、`/internal`、`/relay`、`/build-slots` 不回 `index.html` | Rust 的 SPA fallback 對這些路徑也回 `index.html` | 固定，測試見 `standalone_test.go` |
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
 
