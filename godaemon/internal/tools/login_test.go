@@ -240,6 +240,9 @@ func TestIdentityLoginCommandsUseKindAndIdentityEnv(t *testing.T) {
 	if got, _ := IdentityLoginCommand("grok", nil); got != "grok login" {
 		t.Fatalf("grok login: %q", got)
 	}
+	if got, _ := IdentityLoginCommand("muse", nil); got != "MUSE_NO_AUTO_UPDATE=1 muse login" {
+		t.Fatalf("muse login: %q", got)
+	}
 	if _, ok := IdentityLoginCommand("other", nil); ok {
 		t.Fatal("unknown kind has no login")
 	}
@@ -255,6 +258,9 @@ func TestIdentityLogoutCommandsCarrySameConfigDir(t *testing.T) {
 	}
 	if got, _ := IdentityLogoutCommand("grok", nil); got != "grok logout" {
 		t.Fatalf("grok logout: %q", got)
+	}
+	if got, _ := IdentityLogoutCommand("muse", nil); got != "MUSE_NO_AUTO_UPDATE=1 muse logout" {
+		t.Fatalf("muse logout: %q", got)
 	}
 	if _, ok := IdentityLogoutCommand("other", nil); ok {
 		t.Fatal("unknown kind has no logout")

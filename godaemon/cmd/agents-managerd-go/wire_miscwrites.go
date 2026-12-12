@@ -50,6 +50,9 @@ func wireMiscWrites(c *core) error {
 		if provider == creditwatch.ProviderOpenAI {
 			push.SpawnSystemAlert(context.Background(), "openai_credit_exhausted", nil)
 		}
+		if provider == creditwatch.ProviderGemini {
+			push.SpawnSystemAlert(context.Background(), "gemini_credit_exhausted", nil)
+		}
 	}
 	stopHook, err := c.stopHook()
 	if err != nil {

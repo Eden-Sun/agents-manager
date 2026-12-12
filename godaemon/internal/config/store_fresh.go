@@ -41,6 +41,7 @@ func logHotChanges(path string, old, next Config) {
 		{"[updates]", !sameValue(old.Updates, next.Updates)},
 		{"[quota]", !sameValue(old.Quota, next.Quota)},
 		{"[openai_api]", !sameValue(old.OpenAIAPI, next.OpenAIAPI)},
+		{"[gemini_api]", !sameValue(old.GeminiAPI, next.GeminiAPI)},
 		{"[claude_api] uses/groups or [changelog_translate]", !sameValue(hotClaude(old), hotClaude(next))},
 	} {
 		if c.changed {

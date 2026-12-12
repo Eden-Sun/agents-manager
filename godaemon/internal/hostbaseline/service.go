@@ -42,6 +42,7 @@ type Deps struct {
 	NowRFC func() string
 
 	ToolsInstalled func(host string)
+	Disabled       func(ctx context.Context, host, kind string) bool
 
 	SpawnDetect     func(host string)
 	HostChanged     func(ctx context.Context, fence ports.HostFence)
@@ -109,7 +110,7 @@ func (s *Service) current(ctx context.Context, fence ports.HostFence) bool {
 
 func (s *Service) detect(ctx context.Context, host string, fence ports.HostFence) (tools.HostTools, string, error) {
 	probe := &probeExec{HostExecPort: s.d.Exec, s: s}
-	got, err := tools.Detect(ctx, tools.Deps{Exec: probe, Auth: s.d.Auth, Config: s.identities, Cache: s.d.Tools, Now: s.d.NowRFC}, host, fence)
+	got, err := tools.Detect(ctx, tools.Deps{Exec: probe, Auth: s.d.Auth, Config: s.identities, Disabled: s.d.Disabled, Cache: s.d.Tools, Now: s.d.NowRFC}, host, fence)
 	if err != nil {
 		if probe.probeErr == nil {
 			return tools.HostTools{}, "", err

@@ -171,7 +171,7 @@ func wireHosts(c *core) error {
 	c.hosts.recheck = hostwire.IdentityRecheck{
 		Deps: tools.Deps{
 			Exec: tools.RemotePathExec{HostExecPort: c.rt.HostExec, Resolve: auth.Resolve}, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
-			Config: identities,
+			Config: identities, Disabled: c.run.kindPrefs.KindDisabled,
 		},
 		HostChanged: hostEvents{c}.HostChanged,
 		LoggedIn:    c.identityLoggedIn,

@@ -35,6 +35,7 @@ var systemAlertReasons = map[string]bool{
 	"agents_gone_burst":        true,
 	"watchdog_gave_up":         true,
 	"openai_credit_exhausted":  true,
+	"gemini_credit_exhausted":  true,
 }
 
 func PlainPayload(title, body, tag, url string) map[string]any {
@@ -336,6 +337,9 @@ func SystemAlertNotice(kind string, payload map[string]any) (map[string]any, boo
 	case "openai_credit_exhausted":
 		title = "OpenAI 餘額用完"
 		body = "OpenAI 帳戶沒有可用餘額，語音、AI 用途與 API bot 的 OpenAI 請求會失敗；請到帳單頁儲值"
+	case "gemini_credit_exhausted":
+		title = "Gemini 額度用完"
+		body = "Gemini 帳戶額度用完，翻譯的 Gemini 請求會失敗並改用 Claude；請到 AI Studio 儲值"
 	case "agents_gone_burst":
 		title = "多顆 agent 同時消失"
 		host, _ := payload["host"].(string)

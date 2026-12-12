@@ -115,6 +115,12 @@ func (s *Service) StartChained(ctx context.Context, h http.Header, host string, 
 	if !supportedKind(kind) {
 		return nil, &ports.LcError{Kind: ports.LcBad, Message: fmt.Sprintf("kind 目前只收 claude、codex 或 muse，收到 `%s`", kind)}
 	}
+	if s.d.KindDisabled != nil && s.d.KindDisabled(ctx, host, kind) {
+		return nil, ports.NewLcConflict("kind_disabled", map[string]any{
+			"host": host, "kind": kind,
+			"message": fmt.Sprintf("主機 %s 的 %s 已停用（kind_prefs），略過更新", host, kind),
+		})
+	}
 	fence, err := s.d.Hosts.Fence(ctx, host)
 	if err != nil {
 		return nil, lcUpstream(err.Error())

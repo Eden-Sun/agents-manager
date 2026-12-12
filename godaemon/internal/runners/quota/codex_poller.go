@@ -68,6 +68,7 @@ type CodexDeps struct {
 		Snapshot(host string) (tools.HostTools, bool)
 	}
 	Detect       func(ctx context.Context, host string) error
+	KindDisabled func(ctx context.Context, host string) bool
 	RPC          func(ctx context.Context, host string, home *string, method string, params any) (any, error)
 	IdentityHome func(ctx context.Context, host string, identity *string, kind, varName string) (*string, error)
 	Identities   func(ctx context.Context, host string) []tools.Identity
@@ -168,6 +169,9 @@ func (d CodexDeps) RefreshFromPanes(ctx context.Context, host string) int {
 }
 
 func (d CodexDeps) RefreshCodex(ctx context.Context, host string) (bool, error) {
+	if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+		return false, nil
+	}
 	f, err := d.Fence(ctx, host)
 	if err != nil {
 		return false, err
@@ -256,6 +260,9 @@ func (d CodexDeps) refreshIdentities(ctx context.Context, host string, fence por
 
 func (d CodexDeps) PollOnce(ctx context.Context, hosts []string, askServer bool) {
 	qm.ForEachHost(hosts, func(host string) {
+		if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+			return
+		}
 		if askServer {
 			ok, err := d.RefreshCodex(ctx, host)
 			switch {

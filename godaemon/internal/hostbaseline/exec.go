@@ -75,7 +75,7 @@ func (p *probeExec) Exec(ctx context.Context, fence ports.HostFence, cmd string,
 	if stdin != nil {
 		return p.HostExecPort.Exec(ctx, fence, cmd, stdin)
 	}
-	if cmd != tools.ProbeSh {
+	if !tools.IsProbeScript(cmd) {
 		return p.s.execScript(ctx, fence, cmd, tools.IdentityProbeTimeout, "local probe")
 	}
 	timeout := tools.ProbeTimeout

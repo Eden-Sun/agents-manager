@@ -38,17 +38,18 @@ type Prompter interface {
 }
 
 type Deps struct {
-	Hosts       identitylogin.Fences
-	Shells      identitylogin.Shells
-	Herdr       Herdr
-	Detect      func(ctx context.Context, host string, fence ports.HostFence) (tools.HostTools, error)
-	HostChanged func(ctx context.Context, fence ports.HostFence)
-	Emit        func(ctx context.Context, kind string, payload map[string]any)
-	Store       *db.CoreStore
-	Prompts     Prompter
-	Lifetime    context.Context
-	Now         func() time.Time
-	Sleep       func(ctx context.Context, d time.Duration) bool
+	Hosts        identitylogin.Fences
+	Shells       identitylogin.Shells
+	Herdr        Herdr
+	Detect       func(ctx context.Context, host string, fence ports.HostFence) (tools.HostTools, error)
+	HostChanged  func(ctx context.Context, fence ports.HostFence)
+	Emit         func(ctx context.Context, kind string, payload map[string]any)
+	Store        *db.CoreStore
+	Prompts      Prompter
+	Lifetime     context.Context
+	Now          func() time.Time
+	Sleep        func(ctx context.Context, d time.Duration) bool
+	KindDisabled func(ctx context.Context, host, kind string) bool
 }
 
 type slot struct{ host, kind string }
@@ -138,6 +139,9 @@ func (s *Service) Start(ctx context.Context, host, kind string, requestedID *str
 		installID = *requestedID
 	default:
 		return nil, identitylogin.Bad("invalid install_id")
+	}
+	if s.d.KindDisabled != nil && s.d.KindDisabled(ctx, host, kind) {
+		return nil, ports.NewLcConflict("kind_disabled", map[string]any{"host": host, "kind": kind, "message": "主機 " + host + " 的 " + kind + " 已停用（kind_prefs），略過安裝"})
 	}
 	command, ok := tools.InstallShellCommand(kind)
 	if !ok {

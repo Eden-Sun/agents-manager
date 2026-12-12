@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchIntegrationUpdates, installIntegration, integrationErrText, type IntegrationHost } from '../api/integrationUpdates'
 import { useHerdrPlan } from '../hooks/useHerdrPlan'
 import { herdrHostBlocked, startHerdr, useHerdrUpdate } from '../store/herdrUpdate'
-import { useStore } from '../store/store'
+import { kindDisabled, useStore } from '../store/store'
 import { STATUS_LABEL, buildHostCheck, summaryText, updatableCount, type CheckAction, type CheckRow, type HostCheck } from '../store/updateCheck'
 import { ConfirmDialog } from './ConfirmDialog'
 import { AgyUpdateBody } from './AgyUpdateConfirm'
@@ -21,6 +21,7 @@ export function UpdateCheckPanel() {
   const localTools = useStore((s) => s.localTools)
   const localHerdr = useStore((s) => s.localHerdr)
   const upstream = useStore((s) => s.upstreamUpdates)
+  const disabledKinds = useStore((s) => s.disabledKinds)
   const cliUpdates = useStore((s) => s.cliUpdates)
   const startCliUpdate = useStore((s) => s.startCliUpdate)
   const installAgy = useStore((s) => s.installAgy)
@@ -54,8 +55,8 @@ export function UpdateCheckPanel() {
   const checks: HostCheck[] = useMemo(() => {
     void t
     const shared = new Set(hosts.filter((h) => h.shared_session).map((h) => h.name))
-    const one = (host: string, tools: Parameters<typeof buildHostCheck>[0]['tools'], herdr: Parameters<typeof buildHostCheck>[0]['herdr']) =>
-      buildHostCheck({
+    const one = (host: string, tools: Parameters<typeof buildHostCheck>[0]['tools'], herdr: Parameters<typeof buildHostCheck>[0]['herdr']) => {
+      const check = buildHostCheck({
         host,
         tools,
         herdr,
@@ -63,8 +64,16 @@ export function UpdateCheckPanel() {
         integration: snap?.find((h) => h.host === host) ?? null,
         herdrBlocked: herdrHostBlocked(host, shared),
       })
+      const st = useStore.getState()
+      const rows = check.rows.filter((r) => {
+        if (r.action?.kind === 'cli') return !kindDisabled(st, host, r.action.cliKind)
+        if (r.action?.kind === 'agy') return !kindDisabled(st, host, 'agy')
+        return true
+      })
+      return rows.length === check.rows.length ? check : { ...check, rows }
+    }
     return [one('local', localTools, localHerdr), ...hosts.map((h) => one(h.name, h.tools, h.herdr))]
-  }, [hosts, localTools, localHerdr, upstream, snap, t])
+  }, [hosts, localTools, localHerdr, upstream, snap, t, disabledKinds])
 
   const running = (host: string, a: CheckAction): boolean => {
     if (a.kind === 'cli') return cliUpdates.some((u) => u.host === host && u.kind === a.cliKind)

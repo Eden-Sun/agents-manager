@@ -77,6 +77,58 @@ fi
 
 var ProbeSh = probeHead + "{\n" + AliasSh + "} || :\n"
 
+func probeBlock(s, from, to string) string {
+	i := strings.Index(s, from)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i:]
+	if to == "" {
+		return rest
+	}
+	if j := strings.Index(rest, to); j >= 0 {
+		return rest[:j]
+	}
+	return rest
+}
+
+func ProbeHeadExcept(disabled map[string]bool) string {
+	kinds := make([]string, 0, len(Kinds))
+	for _, k := range Kinds {
+		if !disabled[k] {
+			kinds = append(kinds, k)
+		}
+	}
+	loopAt := strings.Index(probeHead, "for k in ")
+	loopLineEnd := strings.IndexByte(probeHead[loopAt:], '\n') + loopAt + 1
+	loopBodyEnd := strings.Index(probeHead[loopLineEnd:], "done\n") + loopLineEnd + len("done\n")
+	var b strings.Builder
+	b.WriteString(probeHead[:loopAt])
+	b.WriteString("for k in " + strings.Join(kinds, " ") + "; do\n")
+	b.WriteString(probeHead[loopLineEnd:loopBodyEnd])
+	if !disabled["claude"] {
+		b.WriteString(probeBlock(probeHead, "CD=\"${CLAUDE_CONFIG_DIR", "if [ -f \"${CODEX_HOME"))
+	}
+	if !disabled["codex"] {
+		b.WriteString(probeBlock(probeHead, "if [ -f \"${CODEX_HOME", "printf 'AM_TZ"))
+	}
+	b.WriteString(probeBlock(probeHead, "printf 'AM_TZ", "GH=\"${GROK_HOME"))
+	if !disabled["grok"] {
+		b.WriteString(probeBlock(probeHead, "GH=\"${GROK_HOME", "# agy "))
+	}
+	if !disabled["agy"] {
+		b.WriteString(probeBlock(probeHead, "# agy ", "if [ -s \"${XDG_CONFIG_HOME"))
+	}
+	if !disabled["muse"] {
+		b.WriteString(probeBlock(probeHead, "if [ -s \"${XDG_CONFIG_HOME", ""))
+	}
+	return b.String()
+}
+
+func IsProbeScript(cmd string) bool {
+	return strings.HasPrefix(strings.TrimLeft(cmd, " \t\r\n"), "# Login-shell") && strings.Contains(cmd, "am_abs()")
+}
+
 const HerdrCLISh = `hp=$( "${SHELL:-/bin/sh}" -lic "command -v herdr" 2>/dev/null | tail -1 )
 case "$hp" in /*) ;; *) hp="" ;; esac
 [ -n "$hp" ] || hp=$(command -v herdr 2>/dev/null)
