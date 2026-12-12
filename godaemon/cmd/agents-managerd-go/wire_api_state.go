@@ -66,7 +66,7 @@ func (s apiStateSources) missing() []apiStateGap {
 		{in.GitHub == nil, "github", "proj（#2564 P9）：github.Detector 單一實例"},
 		{in.PolicyRev == nil, "policy_rev", "life：Go 沒有實作 runtime_policy::policy_rev、runtime_overlay::policy_rev_now"},
 		{!in.LowPriorityScreensRecords, "low_priority", "life：poller 的 ObserveClaudeScreen 還沒接 lowpriority.ObserveScreen"},
-		{in.CodexReset == nil, "codex_reset", "Go 沒有實作 codex_reset"},
+		{in.CodexReset == nil, "codex_reset", "misc：wireCodexReset 沒有指派 CodexReset"},
 		{in.HerdrUpdates == nil, "herdr_updates", "sup（#2564 S4，go/s1-sup-herdrmaint）：Go 沒有實作 herdr_upgrade"},
 		{in.DeployWait == nil, "deploy_wait", "sup（#2564 S2，go/s1-sup-deploy）：Go 沒有實作 deploy_wait"},
 	} {

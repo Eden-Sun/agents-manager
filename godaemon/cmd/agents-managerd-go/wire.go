@@ -152,6 +152,7 @@ var domains = []domain{
 	{"releasetriage", wireReleaseTriage},
 	{"updates_read", wireUpdatesRead},
 	{"lifecycle_finish", wireLifecycleFinish},
+	{"codex_reset", wireCodexReset},
 	{"events", wireEvents},
 	{"runners_watch", wireRunnersWatch},
 	{"livesweep", wireLivesweep},
