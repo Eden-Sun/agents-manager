@@ -21,7 +21,7 @@ func (s shareCreation) live(what string) bool {
 	if s.c.rt.Mode == ports.ModeLive {
 		return true
 	}
-	s.c.log.Warn("share bot creation refused", "error", s.c.deny.refuse(what))
+	s.c.log.Warn("share bot creation refused", "error", s.c.outbound.guard(what))
 	return false
 }
 

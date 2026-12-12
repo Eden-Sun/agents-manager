@@ -89,7 +89,7 @@ func (p pendingIdentities) ForHost(ctx context.Context, host, name string) *port
 
 func (p pendingIdentities) LocalHome() string {
 	if p.c.rt.Mode != ports.ModeLive {
-		_ = p.c.deny.refuse("pending-question 讀使用者家目錄")
+		_ = p.c.outbound.guard("pending-question 讀使用者家目錄")
 		return ""
 	}
 	home, _ := os.UserHomeDir()
@@ -232,7 +232,7 @@ func (d askDeps) Emit(_ context.Context, event string, payload map[string]any) {
 
 func (d askDeps) KeyReady(ctx context.Context) bool {
 	if d.c.rt.Mode != ports.ModeLive {
-		_ = d.c.deny.refuse("judge 讀金鑰檔")
+		_ = d.c.outbound.guard("judge 讀金鑰檔")
 		return false
 	}
 	return judge.KeyReady(ctx, keyfile.Store{Files: d.c.rt.LocalFS, Config: d.c.rt.ConfigReader}, d.keyFile)

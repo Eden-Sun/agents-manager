@@ -38,7 +38,7 @@ func (c *core) pollBot(ctx context.Context, id ports.BotID) (*db.Bot, error) {
 type pollEffects struct{ c *core }
 
 func (e pollEffects) ClearTurnError(ctx context.Context, run ports.RunID, bot ports.BotID) error {
-	return turnerror.Clear(ctx, e.c.store, pollStatus{e.c}.emit, run, bot)
+	return turnerror.Clear(ctx, e.c.store, pollStatus(e).emit, run, bot)
 }
 
 func (e pollEffects) ClientFor(ctx context.Context, run db.Run) (poller.Pane, error) {
@@ -58,11 +58,11 @@ func (e pollEffects) ObserveCompaction(_ context.Context, run ports.RunID, text 
 }
 
 func (e pollEffects) BotStatusChanged(ctx context.Context, bot ports.BotID) {
-	pollStatus{e.c}.emit(ctx, bot)
+	pollStatus(e).emit(ctx, bot)
 }
 
 func (e pollEffects) CaptureUsageNotices(ctx context.Context, bot ports.BotID, run ports.RunID) error {
-	return poller.CaptureCodexUsageNotices(ctx, poller.NoticeDeps{DB: e.c.store, Banners: e.c.lcPoll.banners, Host: pollFallback{e.c}}, bot, run)
+	return poller.CaptureCodexUsageNotices(ctx, poller.NoticeDeps{DB: e.c.store, Banners: e.c.lcPoll.banners, Host: pollFallback(e)}, bot, run)
 }
 
 func (e pollEffects) Emit(ctx context.Context, kind string, payload map[string]any) error {
@@ -236,7 +236,7 @@ func (f pollFallback) EndCompacting(ctx context.Context, run ports.RunID, bot po
 func (f pollFallback) ForgetCompacting(run ports.RunID) { f.c.lcObs.compacting.End(run) }
 
 func (f pollFallback) EmitBotStatus(ctx context.Context, bot ports.BotID) {
-	pollStatus{f.c}.emit(ctx, bot)
+	pollStatus(f).emit(ctx, bot)
 }
 
 type pollTimerHost struct{ c *core }

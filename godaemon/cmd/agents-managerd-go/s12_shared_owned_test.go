@@ -170,7 +170,7 @@ func s12Shells(t *testing.T, c *core) *hostshell.Service {
 	shared := c.run.reconcile
 	svc, err := hostshell.New(hostshell.Deps{
 		Store: c.store, Hosts: s12Hosts{}, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe,
-		Hints:   spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: apiRelaySessions{c.hosts.sessions}},
+		Hints:   spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: apiRelaySessions{c.hosts.sessions, c.rt.Mode}},
 		Tracked: shared.panes, Side: &hostshell.Effects{Drafts: shared.side}, Live: shared.live, Now: c.rt.Clock.Now,
 	})
 	if err != nil {

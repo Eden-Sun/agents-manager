@@ -13,6 +13,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -133,6 +135,9 @@ func messageJSON(m message) map[string]any {
 }
 
 func messages(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	p, ok := auth.FromContext(r.Context())
 	if !ok || (p.Kind != auth.User && p.Kind != auth.Bot) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
@@ -170,9 +175,12 @@ func messages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	vals := r.URL.Query()
-	limit := messagesLimit(lastValue(vals, "limit"))
-	before, err := beforeRowid(ctx, d, conv, lastValue(vals, "before"))
+	vals := make(map[string]string)
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		vals[pair[0]] = pair[1]
+	}
+	limit := messagesLimit(vals["limit"])
+	before, err := beforeRowid(ctx, d, conv, vals["before"])
 	if err != nil {
 		if e, ok := err.(cursorError); ok {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "before message", "reason": e.reason, "message_id": e.messageID})
@@ -181,8 +189,8 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		writeUpstream(w, err)
 		return
 	}
-	turnFilter := lastValue(vals, "turn_id")
-	role := lastValue(vals, "role")
+	turnFilter := vals["turn_id"]
+	role := vals["role"]
 	if role != "" && !slices.Contains([]string{"user", "assistant", "system"}, role) {
 		writeBad(w, fmt.Sprintf("bad role `%s`", role))
 		return
@@ -253,14 +261,6 @@ func messagesLimit(raw string) int64 {
 		n = messagesDefaultLimit
 	}
 	return min(max(n, 1), messagesMaxLimit)
-}
-
-func lastValue(vals map[string][]string, key string) string {
-	v := vals[key]
-	if len(v) == 0 {
-		return ""
-	}
-	return v[len(v)-1]
 }
 
 type cursorError struct {
