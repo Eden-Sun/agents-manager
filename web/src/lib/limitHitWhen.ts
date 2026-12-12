@@ -12,3 +12,7 @@ export function limitHitWhen(until: string | null | undefined, now: number = Dat
 }
 
 import { sameZonedDay, userTimeZone, zonedParts } from './userTime'
+
+export function limitHitMessage(message: string): string {
+  return message.replace(/\s*resets in\s+.*$/i, '').trimEnd()
+}
