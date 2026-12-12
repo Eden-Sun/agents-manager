@@ -155,7 +155,7 @@ func wireAIText(c *core) error {
 		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.deny, Clock: c.rt.Clock}},
 		Spend:  &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
 	}
-	jev := judge.New(c.store, c.rt.JudgeLLM, c.rt.Clock)
+	jev := c.lcPoll.judge
 	translate := &msgtranslate.Service{
 		API: api, Auto: cfg.translateAuto, Use: cfg.translateUse, MinProb: cfg.translateMinProb,
 		Jev: func(ctx context.Context, messageID, source, translation string) *float64 {

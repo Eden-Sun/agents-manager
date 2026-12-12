@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
@@ -112,24 +111,10 @@ func (c *core) herdrNotifyGaps() []string {
 }
 
 func (c *core) herdrResumeGaps() []string {
-	if c.lcRun.start == nil || c.lcRun.peers == nil || c.sup.w == nil {
-		return []string{"start service"}
+	if err := c.apiBotStartGate(); err != nil {
+		return []string{err.Error()}
 	}
-	p := c.lcRun.peers
-	var out []string
-	for name, missing := range map[string]bool{
-		"StartHerdr": p.StartHerdr == nil, "StartForkSources": p.StartForkSources == nil, "StartNamingPolicy": p.StartNamingPolicy == nil,
-		"StartIdentities": p.StartIdentities == nil, "StartLauncher": p.StartLauncher == nil, "StartFlags": p.StartFlags == nil,
-		"StartTranscripts": p.StartTranscripts == nil, "StartEffects": p.StartEffects == nil, "StartAPIBots": p.StartAPIBots == nil,
-		"StartChildOps": p.StartChildOps == nil, "StartChildSafety": p.StartChildSafety == nil, "StartSends": p.StartSends == nil,
-		"StartPreflight": p.StartPreflight == nil,
-	} {
-		if missing {
-			out = append(out, "peers."+name)
-		}
-	}
-	sort.Strings(out)
-	return out
+	return nil
 }
 
 func (c *core) herdrNotify(ctx context.Context, bot, text, crid string) (ports.PromptOut, error) {

@@ -52,7 +52,6 @@ var pollGaps = map[string]string{
 	"poller.FallbackTimerHost.Hookless":    "L4：capture_hookless_turn_locked 尚無 Go 實作，畫面上的無 hook 回合不收",
 	"poller.FallbackTimerHost.AskAnswers":  "W1C #2520：c.lcObs.hooks 的 askanswers.Service 要 obsRequired 接齊才建得起來；未齊前備援收回合後不補記提問答案",
 	"stuckturns.Host.CodexExactReply":      "codexrollout 的 app-server source 要起 codex 行程，shadow 不接；改用 rollout 與畫面",
-	"judge.Sweeper.Tick":                   "W3 #2522：由 supervisor controller 的 tick 呼叫，尚未接 c.lcPoll.judgeSweep",
 	"judge.CollisionSpawner":               "W3 #2522／#2544：派工與 ledger 路由尚未呼叫 c.lcPoll.collisions",
 	"runwire.Peers.DismissCompletion":      "L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 改走 sendwire 的 Delivery",
 	"runwire.Peers.CodexHistory":           "codexrollout 的 app-server source 要起 codex 行程，shadow 不接",
