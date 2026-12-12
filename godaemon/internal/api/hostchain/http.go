@@ -1,22 +1,17 @@
 package hostchain
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
-	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
-
-const maxBody = 2 << 20
 
 func serve(ready func(*Runtime) bool, h func(rt *Runtime, r *http.Request) (int, any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -26,6 +21,10 @@ func serve(ready func(*Runtime) bool, h func(rt *Runtime, r *http.Request) (int,
 			return
 		}
 		status, out, err := h(rt, r)
+		if errors.Is(err, axumjson.ErrBodyUnread) {
+			deps.Proxy(w, r)
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -62,9 +61,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	var rej *bodyRejection
-	if errors.As(err, &rej) {
-		writeJSON(w, rej.status, map[string]any{"error": "bad_request", "message": rej.message})
+	if axumjson.WriteRefused(w, err) {
 		return
 	}
 	var e *ports.LcError
@@ -90,30 +87,4 @@ func writeErr(w http.ResponseWriter, err error) {
 	default:
 		writeJSON(w, e.HTTPStatus(), e.Body)
 	}
-}
-
-type bodyRejection struct {
-	status  int
-	message string
-}
-
-func (b *bodyRejection) Error() string { return b.message }
-
-func decodeBody(r *http.Request, v any) error {
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mt != "application/json" && (!strings.HasPrefix(mt, "application/") || !strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{http.StatusUnsupportedMediaType, "Expected request with `Content-Type: application/json`"}
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{http.StatusRequestEntityTooLarge, "Failed to buffer the request body: length limit exceeded"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{http.StatusBadRequest, "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.Unmarshal(raw, v); err != nil {
-		return &bodyRejection{http.StatusUnprocessableEntity,
-			"Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
-	}
-	return nil
 }

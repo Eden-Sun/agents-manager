@@ -30,7 +30,6 @@ GET	/api/claude-api/ledger	P3-5i #2469
 PUT	/api/claude-api/settings	P3-5i #2469	
 GET	/api/claude-update/review	P3-5i #2469	
 POST	/api/claude-update/review	P3-5i #2469	
-GET	/api/integration-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 PUT	/api/openai-api/balance-anchor	P3-5i #2469	
 PUT	/api/openai-api/settings	P3-5i #2469	
 GET	/api/upstream-updates	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線

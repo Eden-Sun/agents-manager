@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
@@ -134,7 +133,7 @@ func wireHosts(c *core) error {
 			return nil, c.deny.refuse("對外 listener")
 		},
 		Interfaces:  func() ([]netip.Addr, error) { return nil, c.deny.refuse("列網路介面") },
-		PreviewPort: func() uint16 { return preview.DefaultProxyPort },
+		PreviewPort: func() uint16 { return c.previewCfg(c.lifetime()).Port() },
 		PreviewLoopback: func(context.Context, uint16) bool {
 			_ = c.deny.refuse(previewLoopbackRefusal)
 			return false
