@@ -106,6 +106,7 @@ type fakeClient struct {
 	fence     ports.HostFence
 	screen    string
 	onEnter   func(screen string) string
+	onKey     func(screen string, key string) string
 	keys      [][]string
 	texts     []string
 	calls     []string
@@ -164,7 +165,9 @@ func (c *fakeClient) PaneSendKeys(_ context.Context, _ string, keys []string) er
 	defer c.mu.Unlock()
 	c.keys = append(c.keys, keys)
 	c.calls = append(c.calls, "pane.send_keys")
-	if c.onEnter != nil {
+	if c.onKey != nil {
+		c.screen = c.onKey(c.screen, keys[0])
+	} else if c.onEnter != nil {
 		c.screen = c.onEnter(c.screen)
 	}
 	return nil

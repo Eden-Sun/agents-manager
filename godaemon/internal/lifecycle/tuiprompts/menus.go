@@ -368,11 +368,17 @@ const (
 	ResumeResume ResumeChoice = iota
 	ResumeNewConversation
 	ResumeUnfocused
+	ResumeSummary
+	ResumeFullSession
+	ResumeDontAskAgain
 )
 
 func ColdResumeChoice(screen string) (ResumeChoice, bool) {
 	plain := composer.StripANSI(screen)
 	tail := tailOf(nonBlankLines(plain), 24)
+	if choice, ok := summaryResumeChoice(tail); ok {
+		return choice, true
+	}
 	title := -1
 	for i, l := range tail {
 		if normLine(l) == "resume this conversation?" {
@@ -426,6 +432,64 @@ func ColdResumeChoice(screen string) (ResumeChoice, bool) {
 	case !r && n:
 		return ResumeNewConversation, true
 	case !r && !n:
+		return ResumeUnfocused, true
+	}
+	return 0, false
+}
+
+func summaryResumeChoice(tail []string) (ResumeChoice, bool) {
+	title := -1
+	for i, line := range tail {
+		if strings.HasPrefix(normLine(line), "this session is ") {
+			title = i
+		}
+	}
+	if title < 0 {
+		return 0, false
+	}
+	body := tail[title:]
+	if ComposerIsIdle(body) || anyAgentOutput(body) {
+		return 0, false
+	}
+	for _, line := range body {
+		if isSolidRule(line) {
+			return 0, false
+		}
+	}
+	normalized := normAll(body)
+	for i := range normalized {
+		normalized[i] = strings.ReplaceAll(normalized[i], "’", "'")
+	}
+	summary, full, dismiss := -1, -1, -1
+	for i, line := range normalized {
+		switch {
+		case summary < 0 && strings.HasPrefix(line, "1. resume from summary"):
+			summary = i
+		case full < 0 && line == "2. resume full session as-is":
+			full = i
+		case dismiss < 0 && line == "3. don't ask again":
+			dismiss = i
+		}
+	}
+	if summary < 0 || full != summary+1 || dismiss != full+1 ||
+		dismiss+2 != len(normalized) || !strings.HasPrefix(normalized[len(normalized)-1], "enter to confirm") {
+		return 0, false
+	}
+	explanation := flatten(strings.Join(body[:summary], " "))
+	if !strings.Contains(explanation, " old and ") || !strings.Contains(explanation, "tokens") ||
+		!strings.Contains(explanation, "resuming the full session uses a lot of your usage limits") ||
+		!strings.Contains(explanation, "resuming from a summary uses less") {
+		return 0, false
+	}
+	cursor := func(i int) bool { return strings.HasPrefix(strings.TrimLeftFunc(body[i], unicode.IsSpace), "❯") }
+	switch a, b, c := cursor(summary), cursor(full), cursor(dismiss); {
+	case a && !b && !c:
+		return ResumeSummary, true
+	case !a && b && !c:
+		return ResumeFullSession, true
+	case !a && !b && c:
+		return ResumeDontAskAgain, true
+	case !a && !b && !c:
 		return ResumeUnfocused, true
 	}
 	return 0, false

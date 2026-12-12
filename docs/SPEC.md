@@ -2169,10 +2169,11 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    需要再送出時只對仍逐字相符的草稿補 Enter，再由原 session transcript 證明送達。
    **按鍵的授權（#1909）**：畫面仍符合冷快取警告且游標已停在 `Resume` 才按一次 Enter；游標在 `Start a new conversation` 或沒有游標一律不按、
    也不移焦。按之前連讀兩次，pane id、source、truncated、文字必須完全相同，且 run／host 世代／session／pane 在讀之間與按鍵前各查一次，兩者缺一不可。
+   舊大型對話若顯示三選項的 `Resume from summary` 選單（#2488），每次只按一個 Down，重新驗證畫面、授權及游標恰好前進一格，只有游標在第 3 項 `Don't ask again` 才按 Enter；游標沒動或畫面變更就停止，不選摘要。
    **不用 `pane.read` 的 revision 當證據**：herdr 0.9.5 實測恆回 0，舊的 `revision == 0` 守門讓這條在真環境從沒按下過鍵、巡檢卡了 35 分鐘。
    看不準時保留待重試，不當成錯誤、回答或交給使用者的 blocked choice；放棄時每個 run 每種原因只寫一次 WARN
    （固定原因字串：`cursor_not_on_resume`、`screen_changed_between_reads`、`run_host_session_or_pane_changed`、`read_not_visible_or_truncated`、
-   `menu_still_shown_after_enter`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
+   `menu_still_shown_after_enter`、`cursor_did_not_move_after_down`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
    同一個 active run 的可信冷選單必須在每次巡檢都持續看到，且累計 60 秒（watcher 約每 10 秒一次）才推一筆 `ops_alert`；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤都重置計時，排除短暫重繪與換 run 的 pending。
    key 為 `ops_alert:daemon:claude_cold_resume_stuck:<run_id>`，只含固定原因、bot 名／ID、run ID 與靜態處理建議，不含畫面文字、prompt、native／resume session id、token 或 key。
    一般 bot 與協調者本身卡住時不帶 `to_role`，沿用巡檢預設；若角色紀錄確認卡住的是巡檢本人，才帶 `to_role:"responder"` 交給協調者。此告警只通知，不更動任何 Resume 按鍵守門。

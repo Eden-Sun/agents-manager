@@ -30,6 +30,7 @@ const (
 	reasonAuthorityChanged  = "run_host_session_or_pane_changed"
 	reasonScreenChanged     = "screen_changed_between_reads"
 	reasonStillShown        = "menu_still_shown_after_enter"
+	reasonCursorStuck       = "cursor_did_not_move_after_down"
 
 	giveUpCap = 256
 	giveUpTTL = 24 * time.Hour
@@ -359,13 +360,18 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 	}
 	pane := *run.PaneID
 	answered, seen := false, false
-	for range 2 {
+	var expectedChoice *tuiprompts.ResumeChoice
+	previousChoice := tuiprompts.ResumeUnfocused
+	for range 4 {
 		read, err := c.PaneRead(ctx, pane, "visible", 80)
 		if err != nil {
 			return false, err
 		}
 		choice, shown := tuiprompts.ColdResumeChoice(read.Text)
 		if !shown {
+			if expectedChoice != nil {
+				return false, m.giveUpAfterObservation(ctx, run, *bot, c, reasonScreenChanged, false, observedPending)
+			}
 			if seen {
 				if err := m.markIdleAfterMenu(ctx, run, c, read.Text); err != nil {
 					return false, err
@@ -380,7 +386,20 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 		if answered {
 			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reasonStillShown, true, observedPending)
 		}
-		if choice != tuiprompts.ResumeResume {
+		if expectedChoice != nil && choice != *expectedChoice {
+			reason := reasonScreenChanged
+			if choice == previousChoice {
+				reason = reasonCursorStuck
+			}
+			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reason, true, observedPending)
+		}
+		key := ""
+		switch choice {
+		case tuiprompts.ResumeResume, tuiprompts.ResumeDontAskAgain:
+			key = "enter"
+		case tuiprompts.ResumeSummary, tuiprompts.ResumeFullSession:
+			key = "down"
+		default:
 			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reasonCursorNotOnResume, true, observedPending)
 		}
 		if m.beforeKey != nil {
@@ -407,7 +426,7 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 		}
 		var sendErr error
 		ran, err := m.d.Hosts.RunIfCurrent(ctx, c.Fence(), func(ctx context.Context) error {
-			sendErr = c.PaneSendKeys(ctx, pane, []string{"enter"})
+			sendErr = c.PaneSendKeys(ctx, pane, []string{key})
 			return sendErr
 		})
 		if !ran {
@@ -419,7 +438,16 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 		if err != nil {
 			return false, err
 		}
-		answered = true
+		answered = key == "enter"
+		expectedChoice = nil
+		if key == "down" {
+			previousChoice = choice
+			next := tuiprompts.ResumeFullSession
+			if choice == tuiprompts.ResumeFullSession {
+				next = tuiprompts.ResumeDontAskAgain
+			}
+			expectedChoice = &next
+		}
 		if err := m.d.Clock.Sleep(ctx, paneSettle(coldResumeSettle, m.d.Fast)); err != nil {
 			return false, err
 		}
