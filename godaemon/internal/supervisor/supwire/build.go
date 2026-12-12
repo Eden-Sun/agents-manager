@@ -321,7 +321,7 @@ func DefaultSupervisorConfig() controller.Config {
 }
 
 func DefaultThresholds() health.Thresholds {
-	return health.NewThresholds(120, 300, 7200, 5, approvalStalledAfterSecs)
+	return health.NewThresholds(120, 300, 7200, 5, ApprovalStalledAfterSecs)
 }
 
-const approvalStalledAfterSecs int64 = 1800
+const ApprovalStalledAfterSecs int64 = 1800

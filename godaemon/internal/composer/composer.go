@@ -550,7 +550,7 @@ func continuationBody(kind, raw, trimmed string) string {
 }
 
 func composerTextRows(kind, screen string, keepBlankRows bool, tail int) (string, bool) {
-	if kind == "muse" && MuseBoxState(screen) == BoxUnready {
+	if kind == "muse" && (MuseBoxState(screen) == BoxUnready || !MuseFirstLineInView(screen)) {
 		return "", false
 	}
 	plain := PlainWithoutHints(kind, screen)
