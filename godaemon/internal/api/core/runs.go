@@ -14,6 +14,7 @@ import (
 const Group = "core"
 
 type Runtime struct {
+	Mode   ports.Mode
 	Store  *db.CoreStore
 	Tasks  ports.BgTasks
 	Locks  ports.BotLock
@@ -21,7 +22,6 @@ type Runtime struct {
 	Config ConfigWriter
 	Views  Views
 	Port   uint16
-	Mode   ports.Mode
 	Relay  *relay.Deps
 
 	BotsRuntime

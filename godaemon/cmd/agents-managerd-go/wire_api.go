@@ -41,8 +41,7 @@ func wireAPI(c *core) error {
 		Creation: apiCreation{shareCreation: shareCreation{c: c}},
 		Prompt:   apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
-		Mode:   c.rt.Mode,
-		Attach: c.attachmentFiles(),
+		Mode: c.rt.Mode, Attach: c.attachmentFiles(),
 		Port:   c.opts.port,
 		Hooks:  apiHookSink{events: c.statusLineSubmitter, wake: c.wakeHookInbox},
 		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
@@ -53,6 +52,7 @@ func wireAPI(c *core) error {
 	}
 	c.api.runtime.BotPromptPorts = c.apiBotPromptPorts()
 	wireAPIDeletes(c)
+	wireRewind(c)
 	return apicore.Configure(c.api.runtime)
 }
 

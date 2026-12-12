@@ -14,7 +14,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/trust"
 )
 
@@ -24,7 +23,7 @@ func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 		Files: c.rt.LocalFS, Auth: run.Base.Auth, Cache: c.hosts.tools,
 		Lookup: c.hosts.identities.IdentityForHost,
 		Detect: func(ctx context.Context, host string, fence ports.HostFence) error {
-			_, err := tools.Detect(ctx, c.hosts.recheck.Deps, host, fence)
+			_, err := c.hostSvc.baseline.DetectTools(ctx, host, fence)
 			return err
 		},
 		Recheck: c.hosts.recheck.Recheck,

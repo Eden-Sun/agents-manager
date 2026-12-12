@@ -195,12 +195,18 @@ func (c *Client) CallTimeout(method string, params any, timeout time.Duration) (
 }
 
 func (c *Client) callContext(ctx context.Context, method string, params any, timeout time.Duration) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	id := c.nextID()
 	line, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
 	if err != nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(timeout)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
 	buf, err := c.exchangeRouted(ctx, append(line, '\n'), id, method, params, timeout, deadline)
 	if err != nil {
 		return nil, err
@@ -243,7 +249,7 @@ func (c *Client) exchange(ctx context.Context, line []byte, method string, timeo
 	if remaining <= 0 {
 		return "", timedOut(method, timeout)
 	}
-	conn, err := (&net.Dialer{Timeout: remaining}).Dial("unix", c.socket)
+	conn, err := (&net.Dialer{Timeout: remaining}).DialContext(ctx, "unix", c.socket)
 	if err != nil {
 		if isTimeout(err) {
 			return "", timedOut(method, timeout)
@@ -284,7 +290,11 @@ func mapTimeout(err error, method string, timeout time.Duration) error {
 }
 
 func (c *Client) callAs(method string, params any, field string, out any) error {
-	v, err := c.Call(method, params)
+	return c.callAsContext(context.Background(), method, params, field, out)
+}
+
+func (c *Client) callAsContext(ctx context.Context, method string, params any, field string, out any) error {
+	v, err := c.callContext(ctx, method, params, defaultCallTimeout)
 	if err != nil {
 		return err
 	}

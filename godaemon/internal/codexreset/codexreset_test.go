@@ -1,0 +1,165 @@
+package codexreset
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testNow = time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+
+func forecastAt(at time.Time) map[string]any {
+	return map[string]any{"updated_at": at.Format(time.RFC3339), "last_reset_at": nil, "official_signal": nil}
+}
+
+func feedOf(at time.Time, posts ...map[string]any) map[string]any {
+	tweets := make([]any, 0, len(posts))
+	for _, p := range posts {
+		tweets = append(tweets, p)
+	}
+	return map[string]any{"fetched_at": at.Format(time.RFC3339), "stale": false, "tweets": tweets}
+}
+
+func post(id, kind string, at time.Time, text, url string) map[string]any {
+	return map[string]any{"id": id, "kind": kind, "at": at.Format(time.RFC3339), "text": text, "url": url}
+}
+
+func mustUpdate(t *testing.T, old State, forecast, feed map[string]any) State {
+	t.Helper()
+	next, err := update(old, forecast, feed, testNow)
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	return next
+}
+
+func TestTheFirstRoundOnlyRecordsTheBaseline(t *testing.T) {
+	first := mustUpdate(t, State{}, forecastAt(testNow),
+		feedOf(testNow, post("1", "signal", testNow, "Global reset later today", "https://x.com/a/status/1")))
+	if !first.Initialized || !slices.Contains(first.Seen, "1") {
+		t.Fatalf("baseline not recorded: initialized=%v seen=%q", first.Initialized, first.Seen)
+	}
+	if first.Snapshot.Notice != nil {
+		t.Fatalf("first round notified %q, want no notice before a baseline exists", first.Snapshot.Notice.ID)
+	}
+}
+
+func TestAChangedPostNotifiesOnceAndRestartAndRepeatKeepTheSameNotice(t *testing.T) {
+	f := forecastAt(testNow)
+	baseline := mustUpdate(t, State{}, f, feedOf(testNow, post("1", "signal", testNow, "Global reset later today", "https://x.com/a/status/1")))
+	changed := mustUpdate(t, baseline, f, feedOf(testNow, post("2", "signal", testNow, "Global reset later today", "https://x.com/a/status/2")))
+	if got := changed.Snapshot.Notice; got == nil || got.ID != "2" {
+		t.Fatalf("changed notice = %+v, want post 2", got)
+	}
+
+	raw, err := json.Marshal(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restarted State
+	if err := json.Unmarshal(raw, &restarted); err != nil {
+		t.Fatal(err)
+	}
+	repeated := mustUpdate(t, restarted, f, feedOf(testNow, post("2", "signal", testNow, "Global reset later today", "https://x.com/a/status/2")))
+	if got := repeated.Snapshot.Notice; got == nil || got.ID != "2" {
+		t.Fatalf("repeat after restart notice = %+v, want the same post 2", got)
+	}
+	for _, id := range []string{"1", "2"} {
+		if !slices.Contains(restarted.Seen, id) {
+			t.Fatalf("restarted state forgot announced post %s: seen=%q", id, restarted.Seen)
+		}
+	}
+	if !slices.Equal(repeated.Seen, changed.Seen) {
+		t.Fatalf("seen after restart+repeat = %q, want %q", repeated.Seen, changed.Seen)
+	}
+
+	third := mustUpdate(t, repeated, f, feedOf(testNow.Add(time.Minute),
+		post("3", "signal", testNow.Add(time.Minute), "Global reset later today", "https://x.com/a/status/3"),
+		post("2", "signal", testNow, "Global reset later today", "https://x.com/a/status/2")))
+	if got := third.Snapshot.Notice; got == nil || got.ID != "3" {
+		t.Fatalf("a genuinely new post after a repeat notice = %+v, want post 3", got)
+	}
+}
+
+func TestAnUpcomingSignalThatOnlyAgesNeverCreatesAnotherNotice(t *testing.T) {
+	baseline := mustUpdate(t, State{}, forecastAt(testNow), feedOf(testNow))
+	f := forecastAt(testNow)
+	f["official_signal"] = map[string]any{"id": "post-2", "summary": "reset soon", "age_hours": 1}
+	announced := mustUpdate(t, baseline, f, feedOf(testNow))
+	id := ""
+	if got := announced.Snapshot.Notice; got != nil {
+		id = got.ID
+	}
+	if !strings.HasPrefix(id, "upcoming:") {
+		t.Fatalf("announced notice = %q, want an upcoming notice", id)
+	}
+
+	f2 := forecastAt(testNow)
+	f2["official_signal"] = map[string]any{"id": "post-2", "summary": "reset soon", "age_hours": 2}
+	repeated := mustUpdate(t, announced, f2, feedOf(testNow))
+	if !slices.Equal(repeated.Seen, announced.Seen) {
+		t.Fatalf("aging changed seen: %q -> %q", announced.Seen, repeated.Seen)
+	}
+	if got := repeated.Snapshot.Notice; got == nil || got.ID != id {
+		t.Fatalf("aging produced notice %+v, want the same %q", got, id)
+	}
+}
+
+func TestOnlyAnnouncedKindsAndRealSignalsCountAndAStaleInputIsRejected(t *testing.T) {
+	banked := mustUpdate(t, State{}, forecastAt(testNow),
+		feedOf(testNow, post("1", "banked", testNow, "Banked credits", "https://x.com/a/status/1")))
+	if banked.Snapshot.Upcoming || banked.Snapshot.LastResetAt != nil {
+		t.Fatalf("banked post promised a reset: upcoming=%v last_reset_at=%v", banked.Snapshot.Upcoming, banked.Snapshot.LastResetAt)
+	}
+
+	odds := forecastAt(testNow)
+	odds["probabilities"] = map[string]any{"rounded_24h": 99}
+	if mustUpdate(t, State{}, odds, feedOf(testNow)).Snapshot.Upcoming {
+		t.Fatal("forecast odds without an official signal were treated as an upcoming reset")
+	}
+
+	signal := forecastAt(testNow)
+	signal["official_signal"] = map[string]any{"summary": "Global reset later today"}
+	if !mustUpdate(t, State{}, signal, feedOf(testNow)).Snapshot.Upcoming {
+		t.Fatal("an official signal did not mark the reset upcoming")
+	}
+
+	stale := feedOf(testNow)
+	stale["stale"] = true
+	if _, err := update(State{}, forecastAt(testNow), stale, testNow); err == nil {
+		t.Fatal("a stale feed was accepted")
+	}
+	if _, err := update(State{}, forecastAt(testNow.Add(-2*time.Hour)), feedOf(testNow), testNow); err == nil {
+		t.Fatal("a forecast 2h old was accepted")
+	}
+}
+
+func TestAConfirmedResetNotifiesAndUntrustedLinksFallBackToTheSource(t *testing.T) {
+	f := forecastAt(testNow)
+	baseline := mustUpdate(t, State{}, f, feedOf(testNow))
+
+	withScript := mustUpdate(t, baseline, f, feedOf(testNow, post("1", "signal", testNow, "Global reset later today", "javascript:alert(1)")))
+	if got := withScript.Snapshot.Notice; got == nil || got.URL != Source {
+		t.Fatalf("javascript link notice = %+v, want the source home %q", got, Source)
+	}
+	withEvil := mustUpdate(t, baseline, f, feedOf(testNow, post("2", "signal", testNow, "Global reset later today", "https://evil.example/x")))
+	if got := withEvil.Snapshot.Notice; got == nil || got.URL != Source {
+		t.Fatalf("foreign-domain notice = %+v, want the source home %q", got, Source)
+	}
+	withX := mustUpdate(t, baseline, f, feedOf(testNow, post("3", "signal", testNow, "Global reset later today", "https://x.com/a/status/3")))
+	if got := withX.Snapshot.Notice; got == nil || !strings.HasPrefix(got.URL, "https://x.com/") {
+		t.Fatalf("allowed x.com link notice = %+v, want it kept", got)
+	}
+
+	confirmed := forecastAt(testNow)
+	confirmed["last_reset_at"] = testNow.Format(time.RFC3339)
+	reset := mustUpdate(t, withX, confirmed, feedOf(testNow))
+	if got := reset.Snapshot.Notice; got == nil || !strings.HasPrefix(got.ID, "reset:") || got.URL != Source {
+		t.Fatalf("confirmed reset notice = %+v, want a reset: notice pointing at the source", got)
+	}
+	if reset.Snapshot.LastResetAt == nil {
+		t.Fatal("confirmed reset did not record last_reset_at")
+	}
+}

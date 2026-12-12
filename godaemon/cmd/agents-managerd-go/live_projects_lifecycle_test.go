@@ -41,7 +41,7 @@ func TestLiveProjectsBotsMembersRolePromoteOutboxAndCleanup(t *testing.T) {
 	}
 	deps.Configure(deps.Deps{
 		DB:         c.conn,
-		DataDir:    c.shadowRoot,
+		DataDir:    c.dataRoot(),
 		UIToken:    auth.Fixed("live-tok"),
 		Standalone: true,
 		Upstream:   http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }),
@@ -186,7 +186,7 @@ func TestLiveProjectsBotsMembersRolePromoteOutboxAndCleanup(t *testing.T) {
 		t.Fatalf("DELETE hard bot = %d %s", wHard.Code, wHard.Body)
 	}
 
-	outboxDir := filepath.Join(c.shadowRoot, "outbox", botID)
+	outboxDir := filepath.Join(c.dataRoot(), "outbox", botID)
 	if err := os.MkdirAll(outboxDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestLiveProjectsBotsMembersRolePromoteOutboxAndCleanup(t *testing.T) {
 		t.Fatalf("GET scratchpad = %d, want 404", wScratch.Code)
 	}
 
-	orphanDir := filepath.Join(c.shadowRoot, "bots", "orphan-1")
+	orphanDir := filepath.Join(c.dataRoot(), "bots", "orphan-1")
 	if err := os.MkdirAll(orphanDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestLiveProjectsBotsMembersRolePromoteOutboxAndCleanup(t *testing.T) {
 	if _, err := os.Stat(orphanDir); !os.IsNotExist(err) {
 		t.Fatalf("orphanDir not removed: %v", err)
 	}
-	symBot := filepath.Join(c.shadowRoot, "bots", "orphan-sym")
+	symBot := filepath.Join(c.dataRoot(), "bots", "orphan-sym")
 	if err := os.Symlink(filepath.Dir(outsideSecret), symBot); err != nil {
 		t.Fatal(err)
 	}

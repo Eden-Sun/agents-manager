@@ -153,7 +153,7 @@ func TestNoteNamesTheHostAndWhichCredentialsWereUsed(t *testing.T) {
 	if got := describeAuth(r, dir); !strings.Contains(got, "/keys/k") {
 		t.Fatalf("identity: %q", got)
 	}
-	if err := os.WriteFile(filepath.Join(dir, passwordFileName), []byte("pw\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, passwordFileName), []byte(BuildTarget{r: r}.PasswordRecord("pw\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if got := describeAuth(r, dir); !strings.Contains(got, dir) || !strings.Contains(got, "/keys/k") {

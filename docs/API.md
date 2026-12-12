@@ -914,7 +914,7 @@ turn JSON 帶 `awaits_start`（1＝bot 沒在跑時收下、在等它起來，is
 | `dialog_open` | claude 的「Switch model?」確認框（herdr 判成 idle；Enter 會替使用者按 Yes） | 按 Esc（No, go back）再送；退不掉才回 409 + system 訊息 |
 | `dangerous_rm_pending` | claude 2.1.281 的防誤刪框「Dangerous rm operation on …: <目標> / Do you want to proceed?」（bypass 模式也會跳，約 2 分鐘自動拒絕） | **不按任何鍵**（只有人能核准）：回 `{"reason":"dangerous_rm_pending","run_id","target","warning","message"}`，對話插一則帶目標與指令的 system 訊息（同一個框只插一次）；框關掉後排著的照常送（SPEC §3.1） |
 | `dialog_open` | claude 2.1.278 首次啟動的「Auto mode … Yes, set auto mode as my default permission mode／No, keep bypass permissions」推銷框（herdr 判 idle；2026-09-22 build child 卡了半小時） | 送 Down＋Enter 選「No, keep bypass permissions」再送；還在才回 409 + system 訊息 |
-| `cold_resume_pending` | claude 2.1.304 接回冷快取對話的額度警告（Resume／Start a new conversation） | 自動選 Resume 保留原 session，再確認原訊息送達；不交給使用者選。只在游標已停在 Resume 時按 Enter（不移焦；游標在別處就不按），按之前連讀兩次畫面文字須完全相同（不看 herdr 的 revision，它恆為 0）。畫面、run 或 host 世代變動使自動確認暫時無法完成時，打字前回 409＋`retryable:true`，可用同一請求重試（daemon.log 有一行 WARN 寫明原因）；同一 run 的可信冷選單必須在每次巡檢都持續看到且累計 60 秒才寫一筆 `ops_alert`，key 以 run 去重；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤會重置計時，不含畫面文字、prompt 或 session id；若卡住的是巡檢本人則路由協調者，否則沿用巡檢預設。已貼字則保留 `delivery:unknown`，不盲目重送。首訊息的 unsent-message 變體只有依 binary 固定字串合成的 fixture，尚未實機驗證。 |
+| `cold_resume_pending` | claude 2.1.304 接回冷快取對話的額度警告（Resume／Start a new conversation），或舊大型對話的三選項接回選單 | 自動選 Resume 保留原 session，再確認原訊息送達；不交給使用者選。舊警告只在游標已停在 Resume 時按 Enter（不移焦；游標在別處就不按）；三選項選單逐鍵驗證並移至第 3 項 Don't ask again 才按 Enter，不選摘要，畫面或游標非預期變動就停止。每顆鍵之前連讀兩次畫面文字須完全相同（不看 herdr 的 revision，它恆為 0），並驗證授權。畫面、run 或 host 世代變動使自動確認暫時無法完成時，打字前回 409＋`retryable:true`，可用同一請求重試（daemon.log 有一行 WARN 寫明原因）；同一 run 的可信冷選單必須在每次巡檢都持續看到且累計 60 秒才寫一筆 `ops_alert`，key 以 run 去重；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤會重置計時，不含畫面文字、prompt 或 session id；若卡住的是巡檢本人則路由協調者，否則沿用巡檢預設。已貼字則保留 `delivery:unknown`，不盲目重送。首訊息的 unsent-message 變體只有依 binary 固定字串合成的 fixture，尚未實機驗證。 |
 | `needs_login`／`dialog_open` | agy 的登入框（`Select login method:`）→ `needs_login`；首次啟動的色彩頁、「Terms of Service & Data Use」條款頁、「Do you trust the contents of this project?」信任框、工具權限確認框 → `dialog_open`（herdr 全判 idle；`tui_prompts` 之外另有 `agy_screen`） | **不按任何鍵、不送字**（條款頁一個 Enter 就切換「允許 Google 使用 Interactions 資料」）：回 409 `{"reason","run_id","message"}` + system 訊息，要使用者本人到「終端」分頁處理；run 同時被補標 `blocked`（`blocked_reason.code = agy_dialog`） |
 | `dialog_open` | grok 1.0.34 的「Do you trust the contents of this directory?」 | 先把 bot 的 cwd（沒有就專案目錄）寫進**那台主機**的信任紀錄（`trust::pretrust_for_start`，遠端經 ssh），畫面還在才按 `y`；還在才回 409 + system 訊息。讀不到 bot 在哪台主機、或讀不到專案目錄（不是「沒有」）時一個鍵都不按、不寫信任，直接 409（不插 system 訊息，排隊的 prompt 每次重試都會走到這裡），讀得回來再照常處理（#243） |
 
@@ -1104,10 +1104,11 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 | 409 | `composer_busy`／`rewind_ui_open` | 終端輸入列有字、或 rewind 選單本來就開著：一個字都沒打。`composer_busy` 另帶 `draft`（輸入列裡那段字）；使用者看過後可重送同一請求加 `{"clear_composer":true,"expect_composer":"<那段字>"}`，daemon 重讀一次，只有草稿完全相同（只正規化 CRLF/LF 換行）才 ctrl+c 清掉再倒回（2026-10-01） |
 | 409 | `composer_changed` | 帶了 `clear_composer`，但輸入列裡的字跟 `expect_composer` 不完全相同了（空白與圖片佔位也逐字比對）：沒動它，`draft` 是現在那段 |
 | 409 | `menu_not_shown` | 打了 `/rewind` 選單沒出來（已清掉打進去的字） |
-| 409 | `not_in_menu` | agy：選單裡找不到這則（目標屬於別的 session、目前 run 沒有 session、沒落地，或同正文的則數對不上——見 SPEC §6.13）；已退出，一個鍵都沒送進輸入列。還沒輸出就被中斷、沒有回覆的那一則不回這個：它本來就不在對話裡，照倒回成功處理（SPEC §6.13） |
+| 409 | `not_in_menu` | Go 的 Claude 路徑也會拒絕已知不同 session，或無法確認與目前對話同 session 的舊 run 訊息。agy：選單裡找不到這則（目標屬於別的 session、目前 run 沒有 session、沒落地，或同正文的則數對不上——見 SPEC §6.13）；已退出，一個鍵都沒送進輸入列。還沒輸出就被中斷、沒有回覆的那一則不回這個：它本來就不在對話裡，照倒回成功處理（SPEC §6.13） |
 | 409 | `confirm_not_shown`／`text_mismatch`／`restore_not_selected` | 確認頁沒出來、印的不是這則（body 的 `message` 帶畫面上的字）、游標不在 Restore；已退出，沒倒 |
 | 409 | `rewind_unconfirmed` | 按了 Restore 畫面沒離開選單：不知道倒了沒有，訊息沒標 |
-| 502 | — | 讀不到或打不進終端（herdr） |
+| 502 | — | 讀不到或打不進終端（herdr），或操作時 run、session、主機代次已更換 |
+| 503 | `not_wired` | Go 獨立服務的倒回依賴未接齊，或在影子模式 |
 
 409 都帶給使用者看的 `message`。成功推 WS `messages_rewound`。
 
@@ -1157,7 +1158,9 @@ UI 標籤：`hook` 不標；`terminal_fallback` 或 `incomplete = 1` 標「終�
 
 `ws://127.0.0.1:7788/ws?token=<token>`，重連帶 `&since=<最後收到的 seq>`。每則一行 `{ "seq": 12, "type": "bot_status", "data": { ... } }`。
 `seq` 從 1 遞增（daemon 重啟歸零），保留最近 200 則；補不齊或 seq 倒退會先送不帶 data 的 `{ "type": "resync", "seq": 12 }`，收到就重新 `GET /api/state` 與訊息。
-**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 UI token（`?token=`），那顆 token 在 daemon 行程存活期間不會輪替，所以沒有「輪替後舊連線還收得到事件」的情形；Bot 憑證輪替不影響 UI 的 WS。
+**資源上限**（對抗式審查）：同時最多 64 條連線（第 65 條升級前回 `503`，一條斷線名額就回來）；client→server 的訊息／幀最多 64 KiB（這個 server 從不看 client 送來的內容，超過就斷線，tungstenite 預設是 64 MiB／16 MiB）；送一幀給 client 超過 30 秒送不出去（client 連上卻不讀、TCP 緩衝滿了）就放掉這條連線，client 重連後走 `?since=`／`resync` 補洞。慢 client 追不上時廣播通道（1024 則）會讓它收到 `resync` 而不是無限堆積。事件 payload 在 `emit` 遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫，含 snake/camel/hyphen 命名），只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位；像 `service_tokens` 這類憑證集合不會因 `_tokens` 結尾而被當成計數，所以 live event 與重播環都不會保留這些憑證欄位。WS 只認 UI token（`?token=`），Rust 的 UI token 在 daemon 行程存活期間固定，Bot 憑證輪替不影響 UI 的 WS。
+
+Go 正式模式由本機的事件匯流排提供 `/ws`。初次連線與重連時，客戶端另取 `GET /api/state`。已升級的連線在閒置及送幀前都檢查 UI token、服務守門與資料庫。任何一項失效即斷線。資料庫換檔後，屬於舊資料庫的事件匯流排也拒絕新連線，直到新 core 接管。前門模式的升級請求轉給 Rust。
 
 **心跳**（issue #760）：瀏覽器看不到 WebSocket 的 ping 控制幀，所以 daemon 每 20 秒對每條連線送一個 text 幀 `{ "type": "ping" }`——**不帶 `seq`、不是事件、不進重播環、不推進 `seq`**，只讓客戶端有「線還活著」的證據。客戶端把它當存活證據丟掉（不進事件處理）；前景裡連續 60 秒沒收到任何幀就判定半開（睡眠、NAT／tailscale 逾時），主動關掉重連（`?since=` 補洞、重連後照常重拉 state）；切回前景（visible／focus／online）時靜默已超過 35 秒也直接重連，不只看 `readyState`。
 **`turn_progress` 不進那 200 則**（issue #482）：它是每個 run 每秒 4 幀，跟耐久事件共用額度的話，重播窗口＝`200 / (4 × 在跑的 run 數)`——20 顆同時在跑只剩 2.5 秒，而客戶端光是重連退避就 250ms～3 秒，於是每次重連都退化成全量 resync。它照樣即時廣播、照樣佔 `seq`，只是重連時不補送：下一幀 250ms 內就到，真相另有 `turn_updated` 與訊息。

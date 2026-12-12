@@ -21,6 +21,7 @@ var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config stor
 var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config.toml cannot be written by Go without losing or misplacing data; keeping the file as it is")
 
 type Store struct {
+	live bool
 	link string
 	path string
 	fs   ports.LocalFS
@@ -34,7 +35,6 @@ type Store struct {
 
 	beforeCommit func()
 	hooks        Hooks
-	live         bool
 }
 
 func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store, error) {
@@ -48,11 +48,18 @@ func OpenLiveStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store,
 	return openStore(ctx, path, lfs, true)
 }
 
+func (s *Store) target() (string, error) {
+	if s.live {
+		return resolvePath(s.link), nil
+	}
+	return shadowTarget(s.link)
+}
+
 func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (*Store, error) {
 	if lfs == nil {
 		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires non-nil LocalFS")
 	}
-	s := &Store{link: path, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}, live: live}
+	s := &Store{link: path, live: live, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}}
 	target, err := s.target()
 	if err != nil {
 		return nil, err
@@ -66,6 +73,9 @@ func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (
 		return nil, err
 	}
 	if base == nil {
+		if live {
+			return nil, fmt.Errorf("live config: %w", fs.ErrNotExist)
+		}
 		if base, err = s.createDefault(ctx); err != nil {
 			return nil, err
 		}
@@ -105,17 +115,6 @@ func (s *Store) createDefault(ctx context.Context) ([]byte, error) {
 
 func sameDisk(a, b []byte) bool {
 	return (a == nil) == (b == nil) && bytes.Equal(a, b)
-}
-
-func (s *Store) target() (string, error) {
-	if !s.live {
-		return shadowTarget(s.link)
-	}
-	abs, err := filepath.Abs(s.link)
-	if err != nil {
-		return "", ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
-	}
-	return resolvePath(abs), nil
 }
 
 func shadowTarget(path string) (string, error) {

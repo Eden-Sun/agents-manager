@@ -37,6 +37,7 @@ func newAttachRig(t *testing.T) *attachRig {
 		t.Fatal(err)
 	}
 	e.exec("UPDATE projects SET path=? WHERE id='p1'", proj+"/")
+	e.rt.Mode = ports.ModeReplay
 	e.rt.Attach = ShadowAttachments{Root: root, RootDir: dir, Hosts: func(_ context.Context, name string) (bool, bool) {
 		return name == "local", name == "local" || name == "far"
 	}}

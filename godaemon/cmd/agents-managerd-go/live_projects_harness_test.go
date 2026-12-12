@@ -17,7 +17,9 @@ func liveProjectsCore(t *testing.T, seedConfig string) *core {
 	t.Helper()
 	opts := shadowOptions(t)
 	opts.mode = ports.ModeLive
-	root, err := filepath.EvalSymlinks(filepath.Dir(opts.shadowDB))
+	opts.live = true
+	opts.configDir = opts.dataDir
+	root, err := filepath.EvalSymlinks(opts.dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}

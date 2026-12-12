@@ -49,14 +49,13 @@ func TestQuotaDetectionIncludesRemotePath(t *testing.T) {
 	assertProbeVariants(t, func(t *testing.T, path string) string {
 		c := hostsCore(t)
 		a, _, exec, log := probeFixture(t, path)
-		c.hosts.auth = a
-		c.rt.HostExec = exec
+		rewireBaseline(t, c, a, exec)
 		q := quotaRun{c: c}
 		if err := q.detect(context.Background(), "box"); err != nil {
 			t.Fatal(err)
 		}
 		return probeCommand(t, log)
-	}, tools.ProbeSh)
+	}, baselineProbe())
 }
 func TestAliasPollIncludesRemotePath(t *testing.T) {
 	assertProbeVariants(t, func(t *testing.T, path string) string {

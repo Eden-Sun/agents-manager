@@ -1,0 +1,225 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+)
+
+const cacheLine = `{"timestamp":"2026-11-21T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":130000,"cached_input_tokens":105000,"output_tokens":2400},"last_token_usage":{"input_tokens":30000,"cached_input_tokens":25000,"output_tokens":400},"model_context_window":258400}}}` + "\n"
+
+type cacheConnStatus struct{}
+
+func (cacheConnStatus) StatusOf(string) (mgr.Status, bool) { return mgr.Status{Connected: true}, true }
+
+type cacheCountTasks struct {
+	ports.BgTasks
+	calls atomic.Int64
+}
+
+func (b *cacheCountTasks) Go(ctx context.Context, name string, fn func(context.Context)) {
+	b.calls.Add(1)
+	b.BgTasks.Go(ctx, name, fn)
+}
+
+type cacheExec struct {
+	modeTestHostExec
+	started chan struct{}
+	release chan struct{}
+	fail    bool
+}
+
+func (e *cacheExec) Exec(ctx context.Context, _ ports.HostFence, _ string, _ []byte) (ports.ExecResult, error) {
+	select {
+	case e.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-e.release:
+	case <-ctx.Done():
+		return ports.ExecResult{}, ctx.Err()
+	}
+	if e.fail {
+		return ports.ExecResult{}, errors.New("fake read failure")
+	}
+	return ports.ExecResult{Stdout: fmt.Sprintf("AM_ROLLOUT %d\n%s", len(cacheLine), cacheLine)}, nil
+}
+
+func cacheLiveCore(t *testing.T) (*core, db.Run, *cacheExec) {
+	t.Helper()
+	opts := shadowOptions(t)
+	opts.mode = ports.ModeLive
+	c, err := newShadowCore(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.closeShadowResources)
+	t.Cleanup(releaseRouteRuntimes)
+	c.rt = newRuntimeSet(c)
+	out := &modeTestSideEffects{}
+	c.outbound.http, c.outbound.ssh, c.outbound.push, c.outbound.stdio = out, out, out, out
+	c.outbound.deployGit, c.outbound.deployActions = out, out
+	e := &cacheExec{modeTestHostExec: modeTestHostExec{portstest.NewFakeHostExecPort(portstest.NewCallLog())}, started: make(chan struct{}, 4), release: make(chan struct{})}
+	h := portstest.NewFakeHerdrPort(portstest.NewCallLog())
+	h.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Kind: "codex", AgentSession: &ports.HerdrAgentSession{Value: "session-1"}})
+	c.rt.HostExec, c.rt.HerdrPort, c.rt.PaneProbe = e, modeTestHerdr{h}, modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	if err := c.wireDomains(); err != nil {
+		t.Fatal(err)
+	}
+	c.hosts.auth.Apply([]hosts.HostCfg{{Name: "test-host", SSH: "fake", HerdrSession: "fake-session"}})
+	c.hosts.authority.Conns = cacheConnStatus{}
+	c.hosts.sessions.Conns = cacheConnStatus{}
+	wireExec(t, c, `INSERT INTO projects (id,path,label,host,created_at) VALUES ('cache-p','/tmp/fake','p','test-host','t')`)
+	wireExec(t, c, `INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('cache-b','cache-p','cache','codex','fake','t')`)
+	wireExec(t, c, `INSERT INTO runs (id,bot_id,state,agent_status,pane_id,started_at,native_session_id) VALUES ('cache-r','cache-b','running','idle','pane','2026-01-01T00:00:00.000Z','session-1')`)
+	wireExec(t, c, `INSERT INTO lineage_sessions (id,project_id,line,session_id,state,created_at,updated_at) VALUES ('cache-l','cache-p','web','session-1','active','t','t')`)
+	var bot *db.Bot
+	var run *db.Run
+	if err := c.store.Read(func(q db.CoreConn) (err error) {
+		bot, err = db.Fetch[db.Bot](t.Context(), q, "cache-b")
+		if err != nil {
+			return err
+		}
+		run, err = db.Fetch[db.Run](t.Context(), q, "cache-r")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wireExec(t, c, `UPDATE runs SET launch_rev=? WHERE id='cache-r'`, launchrev.Of(*bot))
+	return c, *run, e
+}
+
+func TestLiveCodexCacheReadsInBackgroundOnceAndUpdatesLineage(t *testing.T) {
+	c, run, e := cacheLiveCore(t)
+	tasks := &cacheCountTasks{BgTasks: c.rt.BgTasks}
+	c.rt.BgTasks = tasks
+	defer func() {
+		select {
+		case <-e.release:
+		default:
+			close(e.release)
+		}
+		c.rt.BgTasks.Wait()
+	}()
+	returned := make(chan struct{})
+	go func() { c.refreshCodexCache(t.Context(), run, "pane"); close(returned) }()
+	select {
+	case <-e.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no remote read")
+	}
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("sweep blocked by remote read")
+	}
+	c.refreshCodexCache(t.Context(), run, "pane")
+	if got := tasks.calls.Load(); got != 1 {
+		t.Fatalf("started %d tasks for the same run", got)
+	}
+	close(e.release)
+	c.rt.BgTasks.Wait()
+	select {
+	case <-e.started:
+		t.Fatal("duplicate read during the same run")
+	default:
+	}
+	pct, ok := c.lcTurn.ledger.PromptCache().CodexContextPct("cache-r")
+	if !ok || pct < 11.60 || pct > 11.62 {
+		t.Fatalf("context = %v %v", pct, ok)
+	}
+	var in, cached, out, ctx int64
+	if err := c.conn.QueryRow(`SELECT input_tokens,cached_input_tokens,output_tokens,context_tokens FROM lineage_sessions WHERE id='cache-l'`).Scan(&in, &cached, &out, &ctx); err != nil {
+		t.Fatal(err)
+	}
+	if in != 130000 || cached != 105000 || out != 2400 || ctx != 30000 {
+		t.Fatalf("lineage = %d %d %d %d", in, cached, out, ctx)
+	}
+}
+
+func TestLiveCodexCacheDiscardsAReplacedHost(t *testing.T) {
+	c, run, e := cacheLiveCore(t)
+	defer func() {
+		select {
+		case <-e.release:
+		default:
+			close(e.release)
+		}
+		c.rt.BgTasks.Wait()
+	}()
+	c.refreshCodexCache(t.Context(), run, "pane")
+	select {
+	case <-e.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no remote read")
+	}
+	c.hosts.auth.Reconnect("test-host")
+	close(e.release)
+	c.rt.BgTasks.Wait()
+	if _, ok := c.lcTurn.ledger.PromptCache().CodexContextPct("cache-r"); ok {
+		t.Fatal("stale host wrote context")
+	}
+	var n int64
+	if err := c.conn.QueryRow(`SELECT COALESCE(context_tokens,0) FROM lineage_sessions WHERE id='cache-l'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("stale host wrote lineage: %d %v", n, err)
+	}
+}
+
+func TestShadowCodexCacheDoesNotCallRemotePorts(t *testing.T) {
+	c := shadowCore(t, nil)
+	wireExec(t, c, `INSERT INTO projects (id,path,label,host,created_at) VALUES ('cache-p','/tmp/fake','p','test-host','t')`)
+	wireExec(t, c, `INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('cache-b','cache-p','cache','codex','fake','t')`)
+	pane, session := "pane", "session-1"
+	before := c.deny.Calls()
+	tasks := &cacheCountTasks{BgTasks: c.rt.BgTasks}
+	c.rt.BgTasks = tasks
+	c.refreshCodexCache(t.Context(), db.Run{ID: "cache-r", BotID: "cache-b", PaneID: &pane, NativeSessionID: &session}, pane)
+	c.rt.BgTasks.Wait()
+	if tasks.calls.Load() != 0 {
+		t.Fatalf("shadow scheduled %d remote jobs", tasks.calls.Load())
+	}
+	if got := c.deny.Calls() - before; got != 0 {
+		t.Fatalf("shadow made %d remote calls", got)
+	}
+}
+
+func TestLiveCodexCacheBacksOffAfterReadFailure(t *testing.T) {
+	c, run, e := cacheLiveCore(t)
+	e.fail = true
+	defer func() {
+		select {
+		case <-e.release:
+		default:
+			close(e.release)
+		}
+		c.rt.BgTasks.Wait()
+	}()
+	c.refreshCodexCache(t.Context(), run, "pane")
+	select {
+	case <-e.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no remote read")
+	}
+	close(e.release)
+	c.rt.BgTasks.Wait()
+	c.refreshCodexCache(t.Context(), run, "pane")
+	c.rt.BgTasks.Wait()
+	select {
+	case <-e.started:
+		t.Fatal("failure was retried before the backoff expired")
+	default:
+	}
+	if _, ok := c.lcTurn.ledger.PromptCache().CodexContextPct("cache-r"); ok {
+		t.Fatal("failed read wrote context")
+	}
+}

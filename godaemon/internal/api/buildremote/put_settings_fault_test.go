@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/remotecargo"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -105,7 +106,7 @@ func TestPutSettingsRollsBackOrFinishesAtEveryStepAndKeepsConfigAndPasswordPaire
 				f := &faultFS{LocalFS: localfs.New(), cfgPath: cfgPathIn(dir)}
 				store := startRuntime(t, dir, f, nil)
 				seedRemote(t, store, "old-host", "")
-				if err := os.WriteFile(filepath.Join(dir, remotecargo.PasswordFileName), []byte("old-pw"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, remotecargo.PasswordFileName), []byte(remotecargo.TargetOf(config.BuildRemoteCfg{Host: "old-host", User: ""}).PasswordRecord("old-pw")), 0o600); err != nil {
 					t.Fatal(err)
 				}
 

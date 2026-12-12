@@ -10,7 +10,7 @@ import (
 )
 
 func TestLiveShareRemoveAllEnforcesMadeOwnershipUnderDataDirAndWithoutShadowDir(t *testing.T) {
-	c := liveProjectsCore(t, "")
+	c := liveProjectsCore(t, "[server]\nlisten = '127.0.0.1:9'\n")
 	root := filepath.Join(c.shadowRoot, "folders")
 	c.share.sources.settings = func() (shareSettings, bool) { return shareSettings{foldersRoot: &root}, true }
 

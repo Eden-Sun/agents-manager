@@ -14,6 +14,7 @@ import (
 
 type ConfigStore interface {
 	Get() (config.Config, error)
+	Fresh(ctx context.Context) (config.Config, error)
 	Update(ctx context.Context, edit func(*config.Config) error) error
 }
 
