@@ -386,18 +386,33 @@ fn sql_text(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+fn copy_files_script() -> String {
+    concat!(
+        r#"agy_copy_files() {
+    command -v python3 >/dev/null 2>&1 || { echo "agy copy file operation refused: python3 unavailable" >&2; return 1; }
+    python3 - "$@" <<'AGM_AGY_COPY_PY'
+"#,
+        include_str!("agy_copy_files.py"),
+        "AGM_AGY_COPY_PY\n}\n"
+    ).to_string()
+}
+
 pub fn clone_script(agy_dir: &str, src: &str, new: &str) -> String {
     let d = crate::hosts::sh_quote(agy_dir);
     let target = format!("{}/conversations/{new}.db", agy_dir.trim_end_matches('/'));
     let vacuum = crate::hosts::sh_quote(&format!("VACUUM INTO {}", sql_text(&target)));
     let relabel = crate::hosts::sh_quote(&format!("UPDATE trajectory_meta SET cascade_id={}", sql_text(new)));
+    let src = crate::hosts::sh_quote(src);
+    let new = crate::hosts::sh_quote(new);
+    let copy_files = copy_files_script();
     format!(
-        "set -e; D={d}; S={src}; N={new}; command -v sqlite3 >/dev/null 2>&1 || {{ echo {SQLITE3_MARK}; echo {SQLITE3_MARK} >&2; exit 4; }}; \
-         [ -f \"$D/conversations/$S.db\" ] || {{ echo \"no conversation $S\" >&2; exit 3; }}; \
-         trap 'rm -f \"$D/conversations/$N.db\"; rm -rf \"$D/brain/$N\"' EXIT; \
-         sqlite3 \"$D/conversations/$S.db\" {vacuum}; \
-         sqlite3 \"$D/conversations/$N.db\" {relabel}; \
-         if [ -d \"$D/brain/$S\" ]; then cp -R \"$D/brain/$S\" \"$D/brain/$N\"; fi; trap - EXIT; echo {CLONE_OK}"
+        r#"{copy_files}set -e; D={d}; S={src}; N={new}; command -v sqlite3 >/dev/null 2>&1 || {{ echo {SQLITE3_MARK}; echo {SQLITE3_MARK} >&2; exit 4; }};
+[ -f "$D/conversations/$S.db" ] || {{ echo "no conversation $S" >&2; exit 3; }};
+DB_OWNER=; BRAIN_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER$BRAIN_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" "$BRAIN_OWNER" || :; fi; exit "$RC"' EXIT;
+DB_OWNER=$(agy_copy_files reserve-db "$D" "$N");
+sqlite3 "$D/conversations/$S.db" {vacuum};
+sqlite3 "$D/conversations/$N.db" {relabel};
+if [ -d "$D/brain/$S" ]; then BRAIN_OWNER=$(agy_copy_files reserve-brain "$D" "$N"); cp -R "$D/brain/$S/." "$D/brain/$N"; fi; trap - EXIT; echo {CLONE_OK}"#
     )
 }
 
@@ -405,11 +420,10 @@ pub fn clone_script(agy_dir: &str, src: &str, new: &str) -> String {
 pub fn remove_script(agy_dir: &str, ids: &[String]) -> String {
     let d = crate::hosts::sh_quote(agy_dir);
     let list = ids.iter().filter(|id| valid_session_id(id)).cloned().collect::<Vec<_>>().join(" ");
-    format!(
-        "D={d}; for N in {list}; do C=\"$D/conversations/$N.db\"; B=\"$D/brain/$N\"; \
-         if [ -L \"$C\" ] || [ -L \"$B\" ]; then continue; fi; \
-         rm -f \"$C\" \"$C-wal\" \"$C-shm\" && {{ [ ! -d \"$B\" ] || rm -rf \"$B\"; }} && echo \"{GONE} $N\"; done; :"
-    )
+    if list.is_empty() {
+        return ":".into();
+    }
+    format!("{}agy_copy_files remove {d} {list}", copy_files_script())
 }
 
 /// 記下 AG Man 複出來的對話（清除只刪這裡記的）。base 複本要跟 `bot_base_snapshots` 的更新放在同一個交易裡寫，
@@ -639,3 +653,7 @@ mod tests {
         assert_eq!(pick_conversation(&[], None, &none, mtime), None);
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "agy_copy_files_tests.rs"]
+mod copy_files_tests;
