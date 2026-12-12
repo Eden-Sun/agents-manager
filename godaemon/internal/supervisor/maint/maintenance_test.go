@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -390,5 +391,25 @@ func TestSafetyEncodesEmptyHeldLeasesAsJSONArray(t *testing.T) {
 	}
 	if got := string(fields["held_leases"]); got != "[]" {
 		t.Fatalf("held_leases = %q, want []", got)
+	}
+}
+
+func TestLeaseReplayPreservesStoredNumbers(t *testing.T) {
+	s := shadowStore(t, "")
+	d := deps(s)
+	req := acquireReq("rebuild", "ops", approvedFor(t, s, "ops", "rebuild"))
+	id := "fixture-id"
+	req.RequestID = &id
+	if _, err := d.Acquire(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, s, `UPDATE supervisor_leases SET detail_json=json_set(detail_json, '$.safety', json('{"count":9007199254740993,"score":0.00048699999999999997}')) WHERE resource='rebuild'`)
+	got, err := d.Acquire(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := serdejson.MarshalSortedString(got["safety"])
+	if err != nil || got["replayed"] != true || body != `{"count":9007199254740993,"score":0.000487}` {
+		t.Fatalf("lease replay lost Rust stored numbers: %s, %v", body, err)
 	}
 }

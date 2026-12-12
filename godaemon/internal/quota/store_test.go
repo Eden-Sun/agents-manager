@@ -959,3 +959,18 @@ func TestARestoredLimitHitKeepsItsMomentAndBucketAndMeetsTheReadingAlreadyIn(t *
 	equal(t, *h.Until, resets, "until 截短到窗的重置")
 	equal(t, e.get2(t, s, "claude:r4").FiveHour.UsedPct, 3.0, "讀數不動")
 }
+
+func TestStoredQuotaUsesRustFloatRoundoff(t *testing.T) {
+	e := newTestEnv(t)
+	now := NowString()
+	data := `{"five_hour":{"used_pct":0.00048699999999999997},"source":"fixture","host":"local","updated_at":"` + now + `"}`
+	if _, err := e.db.Exec("INSERT INTO quota_cache (key, quota_json, updated_at) VALUES ('codex', ?, ?)", data, now); err != nil {
+		t.Fatal(err)
+	}
+	restarted := e.restart()
+	equal(t, e.loadCache(t, restarted), 1, "stored quota loaded")
+	got := e.get2(t, restarted, "codex").FiveHour
+	if got == nil || got.UsedPct != 0.000487 {
+		t.Fatalf("stored quota did not use Rust float roundoff: %+v", got)
+	}
+}

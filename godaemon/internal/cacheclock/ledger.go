@@ -1,13 +1,12 @@
 package cacheclock
 
 import (
-	"bytes"
-	"encoding/json"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 type KeepWarmWindows interface {
@@ -119,10 +118,8 @@ func apiFingerprintOf(statusJSON *string) (string, bool) {
 }
 
 func apiFingerprint(statusJSON string) (string, bool) {
-	dec := json.NewDecoder(bytes.NewReader([]byte(statusJSON)))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	v, err := serdejson.DecodeAny(statusJSON)
+	if err != nil {
 		return "", false
 	}
 	parts := []any{
@@ -141,11 +138,11 @@ func apiFingerprint(statusJSON string) (string, bool) {
 	if allNull {
 		return "", false
 	}
-	b, err := json.Marshal(parts)
+	b, err := serdejson.MarshalSortedString(parts)
 	if err != nil {
 		return "", false
 	}
-	return string(b), true
+	return b, true
 }
 
 func pointer(v any, keys ...string) any {

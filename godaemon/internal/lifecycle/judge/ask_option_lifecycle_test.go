@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 func favourLLM(t *testing.T, store *db.CoreStore, a, b float64) *scriptedLLM {
@@ -246,5 +247,24 @@ func TestNoPromptToGoByMeansNoRequest(t *testing.T) {
 	}
 	if askOnce(t, svc, deps, cfgFor(true, "P1"), "run-ask", "tu-e", twoOptionInput()) || llm.count() != 0 {
 		t.Fatal("asked without a prompt")
+	}
+}
+
+func TestStoredAskHintPreservesRustNumbers(t *testing.T) {
+	llm := favourLLM(t, nil, 0.9, 0.2)
+	svc, store, _ := newRig(t, llm)
+	seedAskRun(t, store, "turn-1")
+	deps := &askDeps{fakeDeps: &fakeDeps{keyReady: true}, pending: true}
+	if !askOnce(t, svc, deps, cfgFor(true, "P1"), "run-ask", "tu-1", twoOptionInput()) {
+		t.Fatal("first ask should land")
+	}
+	mustExec(t, store, `UPDATE judge_shadow SET matched_line=json_set(matched_line, '$.questions', json('[{"count":9007199254740993,"score":0.00048699999999999997}]')) WHERE regex_verdict='ask_option'`)
+	pending, err := svc.LookupAsk(t.Context(), "run-ask", "tu-1")
+	if err != nil || pending.Kind != AskHint {
+		t.Fatalf("missing stored hint: %v", err)
+	}
+	got, err := serdejson.MarshalSortedString(pending.Hint["questions"])
+	if err != nil || got != `[{"count":9007199254740993,"score":0.000487}]` {
+		t.Fatalf("stored hint lost Rust numbers: %s, %v", got, err)
 	}
 }
