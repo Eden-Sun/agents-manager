@@ -2,3 +2,11 @@ rust_file	rust_test	status	go_test
 crates/am-supervisor/src/supervisor/bot_requests.rs	verified_bot_id（task 98：header 存在但空白／非可見 ASCII 不降級）	ported	supapi.TestABlankOrNonASCIIBotHeaderIsAPresentEmptyProofNeverAMissingOne、supapi.TestAnUnprovableBotHeaderCannotAckAsTheUser、auth.TestABlankOrNonASCIIBotHeaderNeverResolvesAsTheUser
 daemon/src/runners/supervisor/api.rs	inbox role 解析（task 101：ParseRole ok=false 拒絕）	ported	supapi.TestAnInboxRoleThatDoesNotParseIsRefused
 daemon/src/runners/hookrecv.rs	receive 的 hook_inbox::accept（durable 寫入）	go_only	main.TestTheAPIHookInboxWritesTheSharedShadowStore（401／409／503 判定在 go/2502 api/core hooks.go，合併後補路由層驗收）
+(go)	wireAPI 組裝 api/core Runtime：Views／Relocator／ProjectHooks 用 #2541 真實作、共用 store／BotLock／hook 收件匣	go_only	main.TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks
+(go)	未接的 api/core 介面一律回 LcUnavailable not_wired、不回成功；Config／Hosts 留 nil 走 handler 守門	go_only	main.TestEveryUnwiredAPIPortRefusesWithUnavailable、main.TestTheStateViewRefusesUntilItsSourcesAreWired、main.TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking
+(go)	api/core 的 Emit 進共用 eventbus	go_only	main.TestAPICoreEventsReachTheSharedBus
+(go)	core 群組啟用時 /api/state、stop、POST /api/projects（本機／遠端）由 Go 回 503 not_wired，不轉 Rust、不回 502／404	go_only	main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing
+daemon/src/runners/hookrecv.rs	receive 的 statusline 分流交給 status 處理	go_only	main.TestTheHookSinkLooksUpTheEventsRuntimeAtCallTime、main.TestAStatusLineIsHandedToTheEventsRuntime、main.TestAStatusLineWithoutAnEventsRuntimeIsLoggedNotSilentlyDropped
+daemon/src/reply_quote_route.rs	agents_fresh().time_zone()（Rust 不會讀失敗；時區名無效退 Asia/Taipei）	ported	core.TestAQuotedPromptWithoutTheUsersTimeZoneIsRefusedNotLabelledInTheDefault、core.TestAnUnknownTimeZoneNameStillFallsBackToTaipeiLikeRust
+(go)	core 群組啟用時六條 /relay/* 在 Relay 未組前都轉 Rust（無憑證／UI token／bot 憑證）	go_only	main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing
+(go)	#2502 段九、十的 relay 檢視 port 缺任一（含具型別 nil）時 /api/relay/resolve、/api/relay-requests 整條轉 Rust；全接時由 Go 回；Configure 不要求這五個	go_only	core.TestRelayViewsGoToRustWhileAnyOfTheirPortsIsMissing、core.TestRelayViewsAreServedByGoOnceEveryPortIsWired、main.TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing

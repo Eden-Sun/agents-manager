@@ -83,6 +83,7 @@ type fakes struct {
 	out       ports.PromptOut
 	relays    []prompt.RelaySrc
 	tz        string
+	agentsErr error
 	recheck   RecheckResult
 	clusters  []expertcluster.Cluster
 	scope     *expertcluster.Scope
@@ -128,7 +129,7 @@ func (f *fakes) Recheck(ctx context.Context, bot string) (RecheckResult, error) 
 }
 
 func (f *fakes) AgentsFresh(context.Context) (ports.AgentsConfig, error) {
-	return ports.AgentsConfig{UserTimeZone: f.tz}, nil
+	return ports.AgentsConfig{UserTimeZone: f.tz}, f.agentsErr
 }
 
 func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {

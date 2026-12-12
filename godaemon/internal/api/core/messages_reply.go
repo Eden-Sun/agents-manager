@@ -88,14 +88,16 @@ func decodeReplyQuote(raw json.RawMessage) (*[2]string, bool) {
 	return &[2]string{id, quote}, true
 }
 
-func (rt *Runtime) location(ctx context.Context) *time.Location {
-	if cfg, err := rt.Agents.AgentsFresh(ctx); err == nil {
-		if loc, err := time.LoadLocation(cfg.TimeZone()); err == nil {
-			return loc
-		}
+func (rt *Runtime) location(ctx context.Context) (*time.Location, error) {
+	cfg, err := rt.Agents.AgentsFresh(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if loc, err := time.LoadLocation(cfg.TimeZone()); err == nil {
+		return loc, nil
 	}
 	loc, _ := time.LoadLocation(ports.DefaultUserTimeZone)
-	return loc
+	return loc, nil
 }
 
 func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, text string, submitDraft bool, now time.Time) (*string, error) {
@@ -146,7 +148,11 @@ func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, t
 	if parsed.Leap {
 		at = at.Add(-time.Second)
 	}
-	out, err := serdejson.MarshalString(messages.ReplyQuote{MessageID: in[0], Who: who, When: whenLabel(at, now, rt.location(ctx)), Quote: quote})
+	loc, err := rt.location(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out, err := serdejson.MarshalString(messages.ReplyQuote{MessageID: in[0], Who: who, When: whenLabel(at, now, loc), Quote: quote})
 	if err != nil {
 		return nil, &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
 	}
