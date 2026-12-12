@@ -1055,6 +1055,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_changed_target_never_receives_the_fake_token() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let e = crate::testing::env().await;
+        let app = e.app.clone();
+        let host = "fake-ghauth-target";
+        let mut cfg = crate::config::HostCfg { name: host.into(), ssh: "fake-first".into(), ..Default::default() };
+        app.hosts.insert_remote_for_test(cfg.clone()).await;
+        let target = capture_login_target(&app, host).await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        crate::hosts::set_ssh_fake_io(host, move |_script, _input| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        });
+        cfg.ssh = "fake-second".into();
+        app.hosts.insert_remote_for_test(cfg.clone()).await;
+        assert!(apply_token(&app, host, "fake-test-token", target.as_ref()).await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        cfg.ssh = "fake-first".into();
+        app.hosts.insert_remote_for_test(cfg).await;
+        assert!(apply_token(&app, host, "fake-test-token", target.as_ref()).await.is_ok());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn transient_device_poll_errors_retry_with_backoff_until_expiration() {
         let e = crate::testing::env().await;
         let app = e.app.clone();
