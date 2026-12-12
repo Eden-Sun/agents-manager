@@ -3,7 +3,9 @@ package configcheck
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
@@ -45,10 +47,29 @@ func DescribeRequest(r *http.Request, verifiedBot, verifiedService *string) stri
 		" peer=" + peer +
 		" ua=" + header("User-Agent") +
 		" origin=" + header("Origin") +
-		" referer=" + header("Referer") +
+		" referer=" + refererOrigin(r.Header.Get("Referer")) +
 		" bot=" + orDash(verifiedBot) +
 		" service=" + orDash(verifiedService) +
 		" caller_self_reported=" + header("X-AM-Caller")
+}
+
+func refererOrigin(raw string) string {
+	if !visibleASCII(raw) {
+		return "-"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" {
+		return "-"
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if port != "" && !(u.Scheme == "http" && port == "80") && !(u.Scheme == "https" && port == "443") {
+		host += ":" + port
+	}
+	return firstRunes(u.Scheme+"://"+host, 160)
 }
 
 func visibleASCII(s string) bool {

@@ -105,7 +105,7 @@ func inFlightTurn(ctx context.Context, s *db.CoreStore, runID string) (*db.Turn,
 
 func (d Deps) HeldLeases(ctx context.Context, owner *string) ([]map[string]any, error) {
 	now := db.Now()
-	var out []map[string]any
+	out := []map[string]any{}
 	for _, resource := range Resources {
 		l, err := store.LeaseByResource(ctx, d.Store, resource)
 		if err != nil {
