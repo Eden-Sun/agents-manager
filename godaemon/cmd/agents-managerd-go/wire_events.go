@@ -24,7 +24,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
@@ -620,7 +619,7 @@ var liveWS atomic.Pointer[ws.Handler]
 
 func serveWS(w http.ResponseWriter, r *http.Request) {
 	h := liveWS.Load()
-	if h == nil || !deps.P2GroupEnabled(wsGroup) {
+	if h == nil {
 		deps.Proxy(w, r)
 		return
 	}
@@ -628,12 +627,12 @@ func serveWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func init() {
-	routes.Register(http.MethodGet, "/ws", http.HandlerFunc(serveWS))
+	deps.RouteStream("/ws", wsGroup, http.HandlerFunc(serveWS))
 }
 
 func (c *core) publishWS() {
 	liveWS.Store(c.events.ws)
-	if deps.P2GroupEnabled(wsGroup) {
+	if deps.ServedByGo(http.MethodGet, "/ws") {
 		deps.SetEmitter(&deps.Emitter{Local: func(ctx context.Context, kind string, payload any) error {
 			if kind == "bot_read_seen" {
 				return c.botReadSeen(ctx, payload)

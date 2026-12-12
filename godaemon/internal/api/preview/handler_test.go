@@ -10,7 +10,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
 	pv "github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -60,6 +59,29 @@ type plainSettings struct{}
 func (plainSettings) AllowLAN() bool                        { return false }
 func (plainSettings) Preview(context.Context) pv.PreviewCfg { return pv.PreviewCfg{} }
 
+type stubTunnels struct{}
+
+func (stubTunnels) Open(context.Context, string, uint16) (uint16, uint64, error) {
+	return 0, 0, errors.New("no tunnels in this test")
+}
+func (stubTunnels) Close(context.Context, string, uint16, uint16) {}
+func (stubTunnels) Generation(context.Context, string) (uint64, bool) {
+	return 0, false
+}
+
+func assemble(t *testing.T, store *db.CoreStore) *Assembled {
+	t.Helper()
+	proxy, err := pv.NewProxy(stubTunnels{}, openAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := pv.New(pv.Deps{Store: store, Envs: noEnvs{}, Proxy: proxy, Events: noEvents{}, Settings: plainSettings{}, Lifetime: context.Background()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Assembled{Proxy: proxy, Service: svc, Missing: func() string { return "" }}
+}
+
 func setup(t *testing.T, groupOn, installed bool) *upstreamSpy {
 	t.Helper()
 	if groupOn {
@@ -71,16 +93,11 @@ func setup(t *testing.T, groupOn, installed bool) *upstreamSpy {
 	up := &upstreamSpy{}
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiToken), Upstream: up})
 	t.Cleanup(deps.Reset)
-	t.Cleanup(Reset)
 	if installed {
 		store, _ := testdb.ShadowStore(t, seed)
-		m := mgr.New(mgr.Config{LocalHome: t.TempDir()})
-		t.Cleanup(m.Shutdown)
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
-		if err := Configure(Runtime{Hosts: m, Access: openAccess{}, Store: store, Envs: noEnvs{}, Events: noEvents{}, Settings: plainSettings{}, Lifetime: ctx}); err != nil {
-			t.Fatal(err)
-		}
+		a := assemble(t, store)
+		Install(a)
+		t.Cleanup(func() { Reset(a) })
 	}
 	return up
 }
@@ -115,18 +132,25 @@ func TestTicketRouteIsUserOnlyAndABotNeverReachesTheServiceOrRust(t *testing.T) 
 
 func TestTicketRouteServesTheUserFromGoOnlyWhenItsGroupIsOpenAndTheServiceIsInstalled(t *testing.T) {
 	cases := []struct {
-		name               string
-		groupOn, installed bool
-		wantRust           bool
+		name                   string
+		groupOn, installed     bool
+		wantRust, wantNotWired bool
 	}{
-		{"group off", false, true, true},
-		{"group on, not installed", true, false, true},
-		{"group on, installed", true, true, false},
+		{"group off", false, true, true, false},
+		{"group on, not installed", true, false, false, true},
+		{"group on, installed", true, true, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			up := setup(t, c.groupOn, c.installed)
 			w := post("X-AM-Token", uiToken)
+			if c.wantNotWired {
+				const body = `{"error":"unavailable","reason":"not_wired","what":"preview service"}`
+				if w.Code != http.StatusServiceUnavailable || w.Body.String() != body || up.hits != 0 {
+					t.Fatalf("must be answered 503 not_wired by Go, not forwarded: %d %s (hits %d)", w.Code, w.Body, up.hits)
+				}
+				return
+			}
 			if c.wantRust {
 				if w.Code != http.StatusTeapot || up.hits != 1 {
 					t.Fatalf("must reach Rust: %d %s (hits %d)", w.Code, w.Body, up.hits)

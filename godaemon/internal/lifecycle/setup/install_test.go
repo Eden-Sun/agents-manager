@@ -163,7 +163,7 @@ func TestRemoteInstallRequiresItsConfirmationAndAValidBotID(t *testing.T) {
 	box, _ := h.hosts.Lookup(t.Context(), "box")
 	bad := testBot("claude")
 	bad.ID = "../x"
-	if _, err := h.installRemoteHook(t.Context(), box, bad, "Asia/Taipei", false); err == nil || !strings.Contains(err.Error(), "invalid bot id") {
+	if _, err := h.installRemoteHook(t.Context(), box, bad, "Asia/Taipei", false, ""); err == nil || !strings.Contains(err.Error(), "invalid bot id") {
 		t.Fatal(err)
 	}
 }
@@ -179,7 +179,7 @@ func TestRemoteInstallTightensTheBotDirAndRepairsOldModes(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p, err := h.installRemoteHook(t.Context(), box, testBot("claude"), "Asia/Taipei", false)
+	p, err := h.installRemoteHook(t.Context(), box, testBot("claude"), "Asia/Taipei", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

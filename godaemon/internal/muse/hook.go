@@ -1,6 +1,7 @@
 package muse
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,10 +35,23 @@ var postLLMKeep = [...]string{"hook_event_name", "session_id", "turn_id", "promp
 const (
 	CarriedUserText = "agm_user_text"
 	HooksFile       = "muse-hooks.json"
+	RunEnvDir       = "muse-hook-env"
 
 	hookTimeoutSecs = 5
 	sessionLogTail  = 2 * 1024 * 1024
 )
+
+func RunEnvPath(botDir, runID string) (string, error) {
+	if runID == "" {
+		return "", errors.New("muse hooks need the run id from the pane environment")
+	}
+	for _, c := range runID {
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '-' || c == '_') {
+			return "", errors.New("muse hooks need the run id from the pane environment")
+		}
+	}
+	return botDir + "/" + RunEnvDir + "/" + runID, nil
+}
 
 func HooksConfig(command string, local bool) map[string]any {
 	entry := func(async bool) []any {

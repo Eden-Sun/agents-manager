@@ -22,6 +22,27 @@ am_real_muse() {
     }
 }
 
+am_run_env() {
+    case "${AM_RUN_ID:-}" in '' | *[!A-Za-z0-9_-]*) return 1 ;; esac
+    _dir=$1/muse-hook-env
+    _tmp=$_dir/$AM_RUN_ID.tmp
+    (
+        umask 077
+        mkdir -p "$_dir" && chmod 700 "$_dir" && rm -f "$_tmp" || exit 1
+        for _k in AM_HOOK_TOKEN AM_BOT_ID AM_RUN_ID AM_PORT AM_DAEMON_URL AM_DATA_DIR AM_INSTANCE AM_REAL_HERDR HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH XDG_DATA_HOME; do
+            eval "_v=\${$_k:-}"
+            case "$_v" in '' | *"
+"*) continue ;; esac
+            printf '%s=%s\n' "$_k" "$_v" || exit 1
+        done > "$_tmp" && mv -f "$_tmp" "$_dir/$AM_RUN_ID"
+    ) 2>/dev/null || return 1
+    ls -1t "$_dir" 2>/dev/null | tail -n +4 | while IFS= read -r _f; do
+        case "$_f" in "$AM_RUN_ID" | *[!A-Za-z0-9._-]*) continue ;; esac
+        rm -f "$_dir/$_f"
+    done
+    return 0
+}
+
 AM_MUSE=$(am_real_muse)
 if [ -z "$AM_MUSE" ]; then
     printf 'agents-manager: PATH 上找不到真正的 muse\n' >&2
@@ -36,8 +57,11 @@ while [ "$_left" -gt 0 ]; do
     case "$_prev:$_arg" in
         -c:hooks=@/*)
             _file=${_arg#hooks=@}
-            if _json=$(cat "$_file" 2>/dev/null) && [ -n "$_json" ]; then
+            if [ -n "${AM_CHILD_OF:-}" ]; then
+                _arg='hooks={}'
+            elif _json=$(cat "$_file" 2>/dev/null) && [ -n "$_json" ]; then
                 _arg="hooks=$_json"
+                am_run_env "${_file%/*}" || printf 'agents-manager: 寫不進 muse 的 hook 環境檔，這次的 hook 事件改走 spool\n' >&2
             else
                 printf 'agents-manager: 讀不到 muse 的 hook 設定 %s，這次啟動不帶 hook\n' "$_file" >&2
                 _arg='hooks={}'

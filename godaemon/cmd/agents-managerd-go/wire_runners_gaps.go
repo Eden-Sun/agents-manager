@@ -11,8 +11,7 @@ const (
 )
 
 var runnersGaps = map[string]string{
-	gapPaneWatch:           "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	"relay models-refresh": "bots（wire_api_relay.go）：RouteGap 還在等名為 models-refresh 的迴圈，Rust 與這裡都沒有這個迴圈，開子 agent 的路由因此一直轉 Rust；改查 c.run.modelsRefresh",
+	gapPaneWatch: "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
 }
 
 func runnerHookUnwired(what string, args ...any) {

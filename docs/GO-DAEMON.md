@@ -46,7 +46,7 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 
 - 列出的 pattern 屬於某個 P2 群組時只開那一條 `GET`，同路徑的寫入與群組其他路由不會跟著打開。
 - 清單裡有沒登記成 `GET` 的 pattern 就拒絕啟動，錯誤訊息列出是哪幾個。
-- `/healthz` 不受清單影響。`GET /ws` 不是經 `deps` 登記，不能列；目前一律轉 Rust（見「P3 事件匯流排與 `/ws`」），把它接進正式路由表時要一併納入清單。
+- `/healthz` 不受清單影響。`GET /ws` 經 `deps.RouteStream` 登記（群組 `ws`），可以列進清單；守門（清單或 `AM_GO_P2_GROUPS`）或資料庫守門沒過時，新連線在握手前轉 Rust（見「P3 事件匯流排與 `/ws`」）。
 - `deps.IsGoOwnedRoute` 用同一個判斷，不含下面資料庫守門的即時狀態。
 
 ### 開啟前置條件
@@ -481,7 +481,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ### bot 的 fork、restore、credential/rotate、pane/move-to-tab、role（#2501，`internal/api/botops`、`cmd/agents-managerd-go/wire_api_botops.go`）
 
 - 群組 `bot-ops`（預設關）。權限照 `policy_table.go`，bot 進得來的再由 handler 判斷：`credential/rotate` 只收使用者；`role` 收使用者與同專案的專家模式管理者（規則同 Rust `expert_manager_over`）。child 憑證由 `deps` 擋下。
-- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 與 `credential/rotate` 用 `apiBotStartGate`（同啟停路由）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Config`、`Patching`、`Creation` 目前沒有人接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
+- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 用 `apiBotStartGate`（同啟停路由）；`credential/rotate` 與 `/relay/spawn/{begin,finish,abort}` 共用 `spawnPermitGap`（`wire_api_spawnfence.go`：permit 與 rotation fence 在同一顆 `spawnGate`，必須同在 Go 或同在 Rust，群組 `core`、`bot-ops` 也要同時開）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Config`、`Patching`、`Creation` 目前沒有人接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
 - `fork`：整個行程一次只做一件，斷線後在背景做完。`fork_ops` 記到哪一步，同一個 `client_request_id` 重送時從那一步接續，不會再建一顆。config 先寫、投影進 DB，啟動失敗不退回 bot，錯誤放在回應的 `start_error`。名字被用掉就換下一個可用的，不覆蓋。
 - `restore`：依序鎖 bot 與它的 parent，等鎖期間關係變了就重來，三次後回 409 `parent_changed`。同名的活 bot 存在就拒絕。設定檔目錄、附件、限制分享的資料夾與遠端目錄盡力還原，失敗只記 log。
 - `credential/rotate`：換 `hook_token` 與重啟 intent 在同一個寫交易，提交後舊憑證立即失效；重啟失敗不換回舊憑證，回 409 並帶 `credential_rotated: true`。憑證不進 log、回應、事件或 intent。
@@ -500,8 +500,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
 
-- `GET /ws` 已註冊在 Go（`serveWS`）。只有 `core.publishWS()` 交出 `ws.Handler` 且 `AM_GO_P2_GROUPS` 含 `ws` 時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）；其餘情況原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
-- `publishWS()` 時 `ws` 群組開著，寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；沒開就維持打 Rust 的 `/internal/emit`。
+- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。只有 `core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）且守門通過時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）：守門看 `AM_GO_READ_ROUTES` 有沒有列 `/ws`，沒設清單時看 `AM_GO_P2_GROUPS` 含不含 `ws`，影子模式（`Deps.Standalone`）一律通過。守門或資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`、`liveWS` 為 nil，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
+- `publishWS()` 時 `deps.ServedByGo(GET, /ws)` 為真（清單列出 `/ws`，或沒設清單時 `ws` 群組開著；影子模式一律真），寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；否則維持打 Rust 的 `/internal/emit`。守門沒過時新連線轉 Rust（瀏覽器連到 Rust），但 Go 寫入的事件仍進 Go 的 bus，那段期間連到 Rust 的瀏覽器收不到這些事件。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged` 在 bot_status 投影建好前、`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。
 - `bot_status` 投影（Rust `App::emit_bot_status`，Go `internal/botstatus`）整個 `core` 只有一顆 `c.events.project`，由 `wireEvents` 建；`ports.EventSink.BotStatusChanged` 與 `StatusPath` 都走它，要整份 payload 的路由用 `c.events.project.Payload`。它的五個跨領域輸入收在 `c.events.status`（`statusInputs`），登記表是 `pendingStatusInputs`，規則同上（擁有的領域指派並刪列）：`Counts` 必須是 poller 寫入背景工作數的那一顆 `lcaux.BackgroundCounts`（Rust 畫面輪詢記下的「已知為 0」才會出現在 `run.background_jobs`，否則是 null）；`Overlay.CompactingSince` 必須讀 observe 用的那一顆 compacting tracker；`LimitHits` 必須與 `queue.QuotaServices`、`hookproc.Processor` 讀同一個撞限來源（否則 `limit_hit` 恆為 null）；另有 `CacheClock`、`Flags`。`Store`／`Clock`／`Events` 用 `core` 自己的 store、`rt.Clock`、bus；`Hosts` 用 `rt.HostRuntime`（W6，已接）。Rust 在開機與各背景迴圈送的 `bot_status` 由各自的領域呼叫 `BotStatusChanged`，不在本單。五個輸入都已接上（`wire_events_inputs.go`）：`c.bgCounts`、`c.lcRun.run.Overlay`、`c.lcTurn.ledger`、`apiSendNowFlags`、`c.lcErr.hits`，投影在 `core` 建好時就存在。
@@ -544,7 +544,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 ### 接線與切換點（尚未切）
 
-- `/ws` 掛 `GET /ws` 時放在 `access.Guard` 後面，**不要**包 `auth.Middleware`（瀏覽器只能用 `?token=`，handler 自己驗）。
+- `/ws` 經 `deps.RouteStream` 掛 `GET /ws`（與 shell stream 同一入口，放在 `access.Guard` 後面）：**不**包 `auth.Middleware`、**不**做 `forwardToRust`（瀏覽器只能用 `?token=`，handler 自己驗，帶機器憑證回 401 `mixed credentials`）；守門與資料庫守門在握手前決定轉 Rust 或進 handler，連線期間不握資料庫 lease。
 - `ws.New` 在有 `AllowLAN`、沒有 `Revoked` 時回錯誤，組裝端必須中止啟動。
 - 送出迴圈跑在 HTTP handler 的 goroutine，`Background.Wait` 不涵蓋它，`http.Server.Shutdown` 也不等已升級的連線：關機時先 `Background.Stop()`，等 `Handler.Connections() == 0` 之後才能關 DB（`Decorate` 會查 DB）。
 - 組裝時要給：`Background`、`AllowLAN`／`ExtraHosts`、`Revoked`（對外存取關閉時斷線，對照 `ExternalLease`）、`Decorate`（`message_added` 的 `relay_from_name` 與群集派工標示，對照 `ws_frame_text`；查詢尚未移植）。
@@ -2606,8 +2606,9 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
   - 沒有外部依賴、現在就可用：SendQueuedNow、SendKeys、不記訊息的 send_text、login、claude／grok 的 compact、終端讀取、草稿讀取（agy 要 `AgyDialog`）、附件（`ShadowAttachments`，影子根）。
   - Suggest（`wire_api_suggest.go`）：`c.api.suggest.store` 是 core 唯一一顆 `promptsuggestion.Store`，同一顆接給 `Runtime.Suggest`、`c.lcRun.peers.PromptSuggestion`（`/api/state` 與 bot_status 的投影）與 `c.events.in.Prompt`（run 離開 idle 的 Forget、idle 邊的 OnIdle）。30 秒巡邏的 `ObserveSweep` 與 `RetainRuns` 等 `events.in.ObserveRunScreen`／`RetainRunState` 掛上。
 - `GET /api/state`（`wire_api_state.go`）：`apiStateSources` 同時是 `stateview.Sources` 與 `BaselineSource`，只持有 `*core`，每個方法在呼叫當下才讀欄位，`wireAPI` 之後接上的也生效。第一步 `Config` 先查 `missing()`，只要有一項沒接，整條回 503 not_wired，`what` 為 `stateview.Sources: <缺項, …>`，不拿 nil／false／空清單充數。bot 視圖同樣由整份 state 裁出（含 `update_chains`、`codex_reset`、`github`、`limit_hit`），所以也一起擋。
-  - core 還沒有實例的來源由 `c.api.state`（`apiStateInputs`）接收：負責的接線在自己的 `wire*` 指派一個欄位，缺項自動消失；早於 `wireAPI` 指派的值會保留。`ShimRefreshRecords`、`LowPriorityScreensRecords` 是寫入端旗標：讀取端已接（`IncidentState`、`lowpriority`），但沒有人寫入時表永遠是空的，不能當成「沒有」。
-  - 各項的負責單寫在 `missing()` 的 `owner`。Go 完全沒有實作的：`policy_rev` 指紋、cli_update、update_chain、codex_reset、herdr_upgrade、deploy_wait。
+  - core 還沒有實例的來源由 `c.api.state`（`apiStateInputs`）接收：負責的接線在自己的 `wire*` 指派一個欄位，缺項自動消失；早於 `wireAPI` 指派的值會保留。`policy_rev` 直接呼叫 `runtimeoverlay.PolicyRevNow`，`low_priority` 讀 poller 寫入的 `lowpriority` 狀態，`agy_waiting` 由 `c.agyWaiting`（`wire_api_state_agy.go`）讀唯一的 agybusy tracker 與 `send.Held`。
+  - 各項的負責單寫在 `missing()` 的 `owner`。
+  - `codex_reset`（`internal/codexreset`、`wire_codex_reset.go`）：啟動時讀資料目錄的 `codex-reset.json`（與 Rust 同格式，影子模式讀寫影子目錄），之後每 30 分鐘抓一次；成功才原子寫檔、換快照、發 `codex_reset_updated`，失敗只記 warn、沿用上一份。影子模式的 HTTP 走 `c.deny` 一律拒絕，所以沒有檔案時固定回 `null`。公告網址自帶 WHATWG 正規化，只收 https 的三個已知網域；非 ASCII 網域不做 IDNA，直接換成來源首頁。
   - 設定（`create_request_id`、`auto_low_priority`、`identities`、`host_baseline`、送出插話的兩個開關）一律讀 `c.hosts.cfg`，影子模式那是 `c.shadowRoot` 裡的複本。
   - 與 Rust 的差異：`limit_hit` 逐顆呼叫 `TryLimitHitForBot`（Rust 批次版與單筆版結果相同，批次只省查詢，也多了補寫失敗 5 秒內不重試）；影子的 herdr shim 讀 `c.shadowRoot` 底下的 bot 目錄，那裡沒有檔案，有 run 的本機 bot 會判成陳舊（`role_pending`），影子比對要排除。
 - `Configure` 不要求的 ConfigWriter（`Config`）、Hosts 不給替身、留 nil：handler 既有的 nil 守門直接回 503 not_wired（`what=projects` 等）。給替身會讓錯誤走 `cfgErr`→`up()` 變成 502，`RemoteCanonicalDir` 的 `known=false` 還會被誤報成 404 host。
@@ -2879,7 +2880,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 組裝在 `wire_hosts_promote.go`：intent 的寫入／放棄／完成走 `c.run.reconcile.deletes`（`Begin`／`Abandon`／`Complete`，同 Rust 共用 `delete_intents`），種 session、重試與補完走 `c.run.reconcile.promote`，`reconcileWorld` 的四個 promote 函式也在這個檔。寫入與刪除對話檔前先過 `Service.Allow`（影子模式只准影子目錄內；沒接就拒絕）。
   - 與 Rust 的差異：工作登記在 `appstate.Background`，關機會等它到期限；等不到時 DB 會先關，所以關機期間（`Service.Halting`）的失敗一律不收回、不放棄 intent，留給下次開機補完（Rust 的 task 是直接被丟掉，不會跑到收回那段）。`promote_start_failed` 的 `message` 是 Go 的錯誤字串，不是 Rust 的 Debug 格式。
   - 開機與主機重連的補完由對帳 `Runner` 呼叫 `core.recoverPromoteIntents`，只有 `ModeLive` 才動，影子模式一律略過（影子 DB 裡可能有 Rust 留下的 intent）。
-- 段四：`GET /api/hosts/{name}/shells/{pane_id}/stream`（#2544，對照 `daemon/src/shell_stream.rs`）。路由在 `cclass`（`deps.SelfAuthenticated`，不經 `/api` 驗證層），`Runtime.Stream` 未接時轉 Rust；握手在 `ws.Handler.ServeShellStream`，與 `/ws` 共用連線上限、UI token、Origin、`Revoked` 與 64 KiB 入站上限。拒絕順序同 axum 擷取：路徑參數非 UTF-8（400 `Invalid URL: Invalid UTF-8 in \`name\``）→ 升級標頭 → `bad origin` → `mixed credentials` → `bad token` → 名額 503；`source`／`format` 錯在升級後送 `{"code":"bad_format"|"bad_source","type":"error"}` 就關。
+- 段四：`GET /api/hosts/{name}/shells/{pane_id}/stream`（#2544，對照 `daemon/src/shell_stream.rs`）。路由在 `cclass`（`deps.RouteStream`：`SelfAuthenticated`、不經 `/api` 驗證層，也不經 `forwardToRust`，帶 child 等機器憑證由 handler 回 401 `mixed credentials`；守門或資料庫守門沒過時新連線在握手前轉 Rust，連線期間不握資料庫 lease），`Runtime.Stream` 未接時轉 Rust；握手在 `ws.Handler.ServeShellStream`，與 `/ws` 共用連線上限、UI token、Origin、`Revoked` 與 64 KiB 入站上限。拒絕順序同 axum 擷取：路徑參數非 UTF-8（400 `Invalid URL: Invalid UTF-8 in \`name\``）→ 升級標頭 → `bad origin` → `mixed credentials` → `bad token` → 名額 503；`source`／`format` 錯在升級後送 `{"code":"bad_format"|"bad_source","type":"error"}` 就關。
   - `internal/shellstream`：`Hub` 一個 `(host, pane, cols, rows)` 一條讀取迴圈；observe（`herdr.StartObserve`）優先，起不來或一幀都沒給就該 host 冷卻 60 秒改快照輪詢（50ms→1s 自適應，畫面沒變只讀不查身分，每秒確認一次）；回放從最近完整幀起算、超過 1024 幀或 256 KiB 重開 observe；每個觀看者緩衝 16 幀，落後時重送整段回放。wire 鍵序同 serde_json（排序），錯誤碼只給 `not_found`／`upstream`／`bad_request`／`error`。
   - 依賴：`shellstream.Source`（`ObserveCmd`／`ReadQuick`／`GeometryChecked`，對照 `shell::observe_client`／`read_quick`／`geometry_checked`）由 `hostshell.StreamSource` 實作；送字／送鍵成功後經 `hostshell.Effects.BindStream`（接 `Hub.Wake`）叫醒迴圈。與 Rust 的差異：冷卻與登記表掛在 `Hub` 實例上（Rust 是以 `App` 位址為鍵的行程全域）；關機（`Hub` 的 `Background` 結束）時收掉登記、觀看端直接斷線，不送錯誤幀。
 ## 分享入口 portal 與 SSE（P3-5e，`internal/share/portal`）
@@ -3493,8 +3494,8 @@ P2 群組 `build-remote`（預設關），接線在 `cmd/agents-managerd-go/wire
 ## muse 地基（go-p3，#2564 M1，`internal/muse`）
 
 - `muse.go`＝`crates/am-base/src/muse.rs`（模型清單、額度、指令列），`identity.go`＝`muse_identity.rs`（身分、環境隔離、登入判讀、版本、影子目錄腳本），`hook.go`＝`muse_hook.rs`（hook 設定、payload 整形、從 session log 補使用者訊息）。除 `shadow.go` 外只有純函式與受限讀檔；模型與額度的輪詢由 M6 接。
-- hook 接收（M5）：`internal/cmd/hook` 丟掉背景 thread 與被截斷的 `PostLLMCall`、`Stop` 補 `agm_user_text`；`hookinbox.Accept` 入庫前 `Normalize`；`hookrecv.Classify` 正規化後只有 `SessionStart`／`Stop`／`StopFailure`／`Interrupt` 走 claude 分類，其餘忽略。`hookproc` 與 claude 同路的只有送出開回合、記 prompt id、接回 session 三處；認證失敗標登入含 muse（`loginline.HasLoginPrompt` 供 hook、終端備援與 `loginprompt` 共用，`StopFailure` 也標）；喚醒閒置、compact、權限通知都不含 muse（照 Rust）。
-- 啟動注入：`setup.InjectedArgs` 把 hooks JSON 寫進 bot 目錄的 `muse-hooks.json`（0600），參數只帶 `-c hooks=@<檔案>`，由 `bin/muse`（`herdrshim/assets/muse.sh`＝`crates/am-base/src/muse_shim.rs` 的 `SHIM_SH`）讀檔展開。JSON 約 2 KB，直接放參數會被 `herdr.FitCommandLine` 的 900 bytes 預算截斷。本機與遠端同一條，檔案或 shim 寫不進去就不啟動；Windows 本機不帶 hook、記 warn。`muse` 在 `herdrshim.Shims()` 裡，開機與遠端重連只換已經有的。
+- hook 接收（M5）：`internal/cmd/hook` 丟掉背景 thread 與被截斷的 `PostLLMCall`、`Stop` 補 `agm_user_text`；muse 的 hook 子行程不繼承 `AM_*`／`HERDR_*`／`XDG_*`，`--env-file <run 環境檔>` 先讀檔、檔裡沒有才讀環境（`AM_HOOK_TOKEN`／`AM_PORT`／`XDG_DATA_HOME`，`--token`／`--port` 旗標優先），run id 取檔名、讀不到檔只記 `hook.log` 一行照常送；`hookinbox.Accept` 入庫前 `Normalize`；`hookrecv.Classify` 正規化後只有 `SessionStart`／`Stop`／`StopFailure`／`Interrupt` 走 claude 分類，其餘忽略。`hookproc` 與 claude 同路的只有送出開回合、記 prompt id、接回 session 三處；認證失敗標登入含 muse（`loginline.HasLoginPrompt` 供 hook、終端備援與 `loginprompt` 共用，`StopFailure` 也標）；喚醒閒置、compact、權限通知都不含 muse（照 Rust）。
+- 啟動注入：`setup.InjectedArgs` 把 hooks JSON 寫進 bot 目錄的 `muse-hooks.json`（0600），參數只帶 `-c hooks=@<檔案>`，由 `bin/muse`（`herdrshim/assets/muse.sh`＝`crates/am-base/src/muse_shim.rs` 的 `SHIM_SH`）讀檔展開。JSON 約 2 KB，直接放參數會被 `herdr.FitCommandLine` 的 900 bytes 預算截斷。本機與遠端同一條，檔案或 shim 寫不進去就不啟動；Windows 本機不帶 hook、記 warn。`muse` 在 `herdrshim.Shims()` 裡，開機與遠端重連只換已經有的。本機指令尾端帶 `--env-file <bot 目錄>/muse-hook-env/<run id>`、遠端 `hook.sh` 帶同路徑做第 4 參數，shim 在 pane 裡把 `AM_*`／`HERDR_*`／`XDG_DATA_HOME` 寫成每 run 一份 0600 檔（只留最新 3 份）才展開 hook；run id 不合法在寫任何檔案前回錯、不啟動（其他 kind 不受影響），帶 `AM_CHILD_OF` 的子 agent 改 `hooks={}`、不掛 hook、不寫檔。
 - 更新（M8）：`upstreamupdate` 的巡邏、通知、自動安裝與登入前更新，以及 `cliupdate` 的安裝，都收 muse，網址、指令、鎖與逾時取 `internal/muse` 的常數；所有 kind 讀磁碟版本都帶 `MUSE_NO_AUTO_UPDATE=1`。照 Rust 不收 muse 的：自動更新設定頁、release triage。
 - 更新後重啟：`reconcile.IsCandidate` 收 muse，通知由 `updatewatch`（每 30 秒）與 `cliupdate`（裝完、開批次之前）寫，對照 Rust `runners/muse_update.rs`。執行中的版本取 pane 前景行程的執行檔名 `muse-bin-<版本>`（`memproc.MuseVersionOf`），讀不出來就不寫；磁碟較新才寫 `muse.InstalledText`。
 - muse 的背景工作數 pane 行程樹裡 muse 底下的 shell（`memproc.MuseBackgroundShells`，不含 hook 自己的），由 `bgjobsobs.Deps.Refresh` 記帳，`MuseShells` 由 `wireLivesweep` 指派。一鍵重啟按下去時的重讀走 `peers.RefreshBackgroundJobs`。

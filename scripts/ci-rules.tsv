@@ -65,6 +65,7 @@ daemon/src/api_bot/openai/fixtures/*|daemon,go|@rust|@default
 daemon/src/runners/codex_async_question_tail.py|daemon,go|@rust|@default
 daemon/src/bot_scope_matrix.rs|daemon,go|@rust|@default
 daemon/src/projection.rs|daemon,go|@rust|@default
+daemon/src/supervisor_owned.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
 daemon/src/supervisor_tests/shadow_fixture.rs|daemon,go|@rust|@default
@@ -197,6 +198,7 @@ crates/am-lifecycle/src/lifecycle/start.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/start_send.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/poller.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/judge.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/projection.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/bot_trash.rs|daemon,go|@rust|@default
 crates/am-base/src/agy_support.rs|daemon,go|@rust|@default
@@ -269,6 +271,7 @@ crates/am-share/src/share/compose.rs|daemon,go|@rust|@default
 crates/am-share/src/share/svg_check.rs|daemon,go|@rust|@default
 crates/am-share/src/share/remote_io.rs|daemon,go|@rust|@default
 crates/am-base/src/outbox_remote.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/lifecycle/*|daemon,go|@rust|@default
 crates/*|daemon|@rust|@default
 Cargo.toml|daemon|@rust|@default
 Cargo.lock|daemon|@rust|@default

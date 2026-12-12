@@ -36,7 +36,7 @@ func (d Deps) remoteBotDir(ctx context.Context, h Host, botID string) (RemoteHoo
 	return RemoteHookPaths{Dir: dir, HookSH: dir + "/hook.sh", Settings: dir + "/claude-settings.json", KillGuard: root + "/" + remoteKillGuardSH}, nil
 }
 
-func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZone string, interrupt bool) (RemoteHookPaths, error) {
+func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZone string, interrupt bool, runID string) (RemoteHookPaths, error) {
 	p, err := d.remoteBotDir(ctx, h, bot.ID)
 	if err != nil {
 		return p, err
@@ -53,7 +53,11 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 	}
 	museHooks := ""
 	if bot.Kind == muse.Kind {
-		hooks, err := muse.HooksJSON(shellJoin([]string{p.HookSH, muse.Kind, bot.ID, RemoteTokenSlot}), false)
+		envPath, err := muse.RunEnvPath(p.Dir, runID)
+		if err != nil {
+			return p, err
+		}
+		hooks, err := muse.HooksJSON(shellJoin([]string{p.HookSH, muse.Kind, bot.ID, RemoteTokenSlot, envPath}), false)
 		if err != nil {
 			return p, err
 		}
@@ -137,11 +141,16 @@ func (d Deps) syncRemoteShims(ctx context.Context, h Host, botDir string, names 
 	return err
 }
 
-func (d Deps) localMuseArgs(ctx context.Context, bot db.Bot, dir string, parts []string) ([]string, error) {
+func (d Deps) localMuseArgs(ctx context.Context, bot db.Bot, dir string, parts []string, runID string) ([]string, error) {
 	if runtime.GOOS == "windows" {
 		logger.Warn("the muse shim needs a POSIX shell; the bot starts without hooks", "bot", bot.Name)
 		return nil, nil
 	}
+	envPath, err := muse.RunEnvPath(dir, runID)
+	if err != nil {
+		return nil, err
+	}
+	parts = append(parts, "--env-file", envPath)
 	hooks, err := muse.HooksJSON(shellJoin(parts), true)
 	if err != nil {
 		return nil, err
@@ -208,12 +217,13 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	if restricted != nil && bot.Kind != "claude" {
 		return nil, errors.New("restricted share bot must be a claude bot")
 	}
+	runID := env["AM_RUN_ID"]
 	stopHook := bot.Kind == "codex" && d.codexStopHook(ctx)
 	var extra []string
 	if project.Host != localHost {
-		extra, err = d.remoteHookArgs(ctx, bot, project, env, restricted, stopHook)
+		extra, err = d.remoteHookArgs(ctx, bot, project, env, restricted, stopHook, runID)
 	} else {
-		extra, err = d.localHookArgs(ctx, bot, env, restricted, stopHook)
+		extra, err = d.localHookArgs(ctx, bot, env, restricted, stopHook, runID)
 	}
 	if err != nil {
 		return nil, err
@@ -221,14 +231,14 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	return append(out, extra...), nil
 }
 
-func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string, restricted *string, stopHook bool) ([]string, error) {
+func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string, restricted *string, stopHook bool, runID string) ([]string, error) {
 	h, err := d.lookup(ctx, project.Host)
 	if err != nil {
 		return nil, err
 	}
 	timeZone := d.agentsConfig(ctx).TimeZone()
 	interrupt := bot.Kind == "claude" && d.InterruptHook(ctx, project.Host)
-	paths, err := d.installRemoteHook(ctx, h, bot, timeZone, interrupt)
+	paths, err := d.installRemoteHook(ctx, h, bot, timeZone, interrupt, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +322,7 @@ func (d Deps) remoteCodexArgs(ctx context.Context, bot db.Bot, h Host, paths Rem
 	return codexNotificationArgs(legacy, trusted, readyErr), nil
 }
 
-func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]string, restricted *string, stopHook bool) ([]string, error) {
+func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]string, restricted *string, stopHook bool, runID string) ([]string, error) {
 	dir, err := d.Meta.BotDir(bot.ID)
 	if err != nil {
 		return nil, err
@@ -357,7 +367,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
 		}
 	case muse.Kind:
-		return d.localMuseArgs(ctx, bot, dir, parts(muse.Kind))
+		return d.localMuseArgs(ctx, bot, dir, parts(muse.Kind), runID)
 	}
 	return nil, nil
 }

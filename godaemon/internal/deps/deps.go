@@ -83,6 +83,31 @@ func RouteWrite(method, pattern, group string, a Access, h http.Handler) {
 	register(method, pattern, group, true, a, h)
 }
 
+func RouteStream(pattern, group string, h http.Handler) {
+	if group == "" {
+		panic("deps: grouped route " + pattern + " needs a P2 group")
+	}
+	recordRoute(http.MethodGet, pattern, group, SelfAuthenticated)
+	routes.Register(http.MethodGet, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := current.Load()
+		if d == nil || d.Upstream == nil {
+			http.Error(w, `{"error":"unavailable","reason":"not_configured"}`, http.StatusServiceUnavailable)
+			return
+		}
+		if !servedByGo(http.MethodGet, pattern, group) || !DatabaseReady(r) {
+			d.Upstream.ServeHTTP(w, r)
+			return
+		}
+		if d.Refuse != nil {
+			if no := d.Refuse(http.MethodGet, pattern); no != nil {
+				no.ServeHTTP(w, r)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	}))
+}
+
 type registeredRoute struct {
 	method  string
 	pattern string
@@ -138,7 +163,7 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 	return servedByGo(method, pattern, group), group, pat
 }
 
-func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+func recordRoute(method, pattern, group string, a Access) {
 	routeMetaMu.Lock()
 	full := method + " " + pattern
 	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: a})
@@ -149,6 +174,10 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 	routeMux.HandleFunc(full, func(http.ResponseWriter, *http.Request) {})
 	routeGroups[full] = group
 	routeMetaMu.Unlock()
+}
+
+func register(method, pattern, group string, write bool, a Access, h http.Handler) {
+	recordRoute(method, pattern, group, a)
 
 	rule := childRuleFor(method, pattern)
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

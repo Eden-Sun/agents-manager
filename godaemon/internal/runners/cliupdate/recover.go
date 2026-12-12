@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -230,6 +231,9 @@ func (s *Service) recoverRow(ctx context.Context, runner Runner, row recoveryRow
 	if row.from != nil {
 		from = *row.from
 	}
+	if kind == muse.Kind {
+		s.d.ForgetDiskVersion(host, kind)
+	}
 	notices, ok := s.markInstalledUntilDurable(ctx, host, kind, from, after, fence)
 	if !ok {
 		return r.finish(ctx, r.superseded(host+" 在改通知期間重連或改設定；沒有發布接手成功"))
@@ -237,7 +241,9 @@ func (s *Service) recoverRow(ctx context.Context, runner Runner, row recoveryRow
 	if !s.current(ctx, fence) {
 		return r.finish(ctx, r.superseded(host+" 在改通知持久化時重連或改設定；沒有發布接手成功"))
 	}
-	s.d.ForgetDiskVersion(host, kind)
+	if kind != muse.Kind {
+		s.d.ForgetDiskVersion(host, kind)
+	}
 	success := map[string]any{"to": after, "notices_updated": notices, "restart": nil}
 	if kind != "claude" {
 		success["restart_error"] = "daemon 在安裝途中重啟過，這次沒有自動重啟 bot；按一般的 ⌃⌃ 重啟套用"
