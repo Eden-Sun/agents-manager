@@ -3,14 +3,13 @@ package review
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/changelog"
 )
 
 const maxBodyChars = 8000
 
-type Section struct {
-	Version string
-	Body    string
-}
+type Section = changelog.Section
 
 func truncate(s string, n int) string {
 	r := []rune(s)

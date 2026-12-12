@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
@@ -21,8 +22,43 @@ var (
 		"judge": {"enabled": true, "projects": true, "key_file": true, "endpoint": true, "model": true,
 			"timeout_ms": true, "max_per_hour": true, "translate_min_probability": true},
 		"release_triage": {"publish": true, "gh_bin": true, "repo": true, "project_ids": true},
+		"changelog_translate": {"enabled": true, "auto": true, "key_file": true, "endpoint": true, "model": true, "lang": true,
+			"effort": true, "timeout_ms": true, "max_input_chars": true, "max_tokens": true, "max_in_flight": true,
+			"max_queued": true, "max_per_hour": true, "max_attempts": true},
+		"claude_api": {"enabled": true, "key_file": true, "endpoint": true, "timeout_ms": true, "admin_key_file": true,
+			"balance_anchor_usd": true, "balance_anchor_at": true, "console_balance_enabled": true,
+			"console_balance_interval_minutes": true, "console_state_file": true, "api_bot": true, "uses": true, "groups": true},
+		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
+			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
+			"console_org_id": true, "api_bot": true, "voice_input": true},
+	}
+	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
+		"retry_model": true, "provider": true}
+	ownedSubtableKeys = map[string]map[string]bool{
+		"claude_api.api_bot":     tomlKeys(APIBotCfg{}),
+		"openai_api.api_bot":     tomlKeys(OpenAIAPIBotCfg{}),
+		"openai_api.voice_input": tomlKeys(VoiceInputCfg{}),
 	}
 )
+
+func tomlKeys(v any) map[string]bool {
+	t, out := reflect.TypeOf(v), map[string]bool{}
+	for i := range t.NumField() {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("toml"), ",")
+		out[name] = true
+	}
+	return out
+}
+
+func ownedAPIPath(parts []string) bool {
+	if keys, ok := ownedSubtableKeys[parts[0]+"."+parts[1]]; ok {
+		return len(parts) == 3 && keys[parts[2]]
+	}
+	if parts[0] != "claude_api" || parts[1] != "uses" && parts[1] != "groups" {
+		return false
+	}
+	return len(parts) == 3 || len(parts) == 4 && ownedClaudeUseKeys[parts[3]]
+}
 
 func Owned(path string) bool {
 	parts := strings.Split(path, ".")
@@ -43,22 +79,28 @@ func Owned(path string) bool {
 		return ownedProjectPath(parts[1:])
 	}
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
+		if len(parts) > 2 {
+			return ownedAPIPath(parts)
+		}
 		return len(parts) == 1 || len(parts) == 2 && keys[parts[1]]
 	}
 	return false
 }
 
 type ownedDoc struct {
-	Server     ServerCfg     `toml:"server"`
-	Identities []IdentityCfg `toml:"identities,omitempty"`
-	Hosts      []HostCfg     `toml:"hosts,omitempty"`
-	Projects   []ProjectCfg  `toml:"projects"`
-	Triage     *triageDoc    `toml:"release_triage,omitempty"`
-	Judge      *judgeDoc     `toml:"judge,omitempty"`
-	Agents     *agentsDoc    `toml:"agents,omitempty"`
-	Codex      *CodexCfg     `toml:"codex,omitempty"`
-	Claude     *ClaudeCfg    `toml:"claude,omitempty"`
-	Updates    *UpdatesCfg   `toml:"updates,omitempty"`
+	Server     ServerCfg              `toml:"server"`
+	Identities []IdentityCfg          `toml:"identities,omitempty"`
+	Hosts      []HostCfg              `toml:"hosts,omitempty"`
+	Projects   []ProjectCfg           `toml:"projects"`
+	Triage     *triageDoc             `toml:"release_triage,omitempty"`
+	Judge      *judgeDoc              `toml:"judge,omitempty"`
+	Changelog  *ChangelogTranslateCfg `toml:"changelog_translate,omitempty"`
+	ClaudeAPI  *claudeAPIDoc          `toml:"claude_api,omitempty"`
+	OpenAIAPI  *openAIAPIDoc          `toml:"openai_api,omitempty"`
+	Agents     *agentsDoc             `toml:"agents,omitempty"`
+	Codex      *CodexCfg              `toml:"codex,omitempty"`
+	Claude     *ClaudeCfg             `toml:"claude,omitempty"`
+	Updates    *UpdatesCfg            `toml:"updates,omitempty"`
 }
 
 type judgeDoc struct {
@@ -96,7 +138,9 @@ func unlessDefault[T any](v, def T) *T {
 func ownedView(c Config) ownedDoc {
 	d := DefaultConfig()
 	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
-		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude)}
+		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
+		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
+		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
@@ -127,6 +171,7 @@ func unowned(c Config) Config {
 	c.Agents = AgentsConfig{Projects: c.Agents.Projects}
 	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
+	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}
 	return c
 }
 
@@ -135,6 +180,7 @@ func withUnownedOf(from, c Config) Config {
 	c.Agents.Projects = from.Agents.Projects
 	from.Agents, from.Codex, from.Claude, from.Updates = c.Agents, c.Codex, c.Claude, c.Updates
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
+	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI
 	return from
 }
 func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {

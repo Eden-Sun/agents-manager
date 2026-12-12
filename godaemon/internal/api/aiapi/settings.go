@@ -3,6 +3,7 @@ package aiapi
 import (
 	"context"
 	"math"
+	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -26,7 +27,15 @@ func satAdd(a, b int64) int64 {
 	return sum
 }
 
-func claudeSettings(ctx context.Context, _ *deps.Deps, cfg config.Config) (map[string]any, error) {
+func claudeSettings(rt *Runtime, r *http.Request) (map[string]any, error) {
+	return rt.claudeSettings(r.Context())
+}
+
+func (rt *Runtime) claudeSettings(ctx context.Context) (map[string]any, error) {
+	cfg, err := rt.fresh(ctx)
+	if err != nil {
+		return nil, err
+	}
 	uses := []any{}
 	for _, d := range config.ClaudeAPIUses {
 		s, _ := cfg.ClaudeUseState(d.ID)
@@ -52,21 +61,21 @@ func claudeSettings(ctx context.Context, _ *deps.Deps, cfg config.Config) (map[s
 			"retry_model": s.RetryModel, "default_retry_model": g.RetryModel,
 		})
 	}
-	problem := keyProblem(ctx, cfg.ClaudeAPI.KeyFile)
+	problem := rt.keyProblem(ctx, cfg.ClaudeAPI.KeyFile)
 	return map[string]any{
 		"enabled":     cfg.ClaudeAPI.Enabled,
 		"key_present": problem == nil,
 		"key_error":   problem,
 		"models":      config.ClaudeAPIModels,
 		"efforts":     config.ClaudeAPIEfforts,
-		"openai":      openAIStatus(ctx, cfg.OpenAIAPI),
+		"openai":      rt.openAIStatus(ctx, cfg.OpenAIAPI),
 		"groups":      groups,
 		"uses":        uses,
 	}, nil
 }
 
-func openAIStatus(ctx context.Context, o config.OpenAICfg) map[string]any {
-	problem := keyProblem(ctx, o.KeyFile)
+func (rt *Runtime) openAIStatus(ctx context.Context, o config.OpenAICfg) map[string]any {
+	problem := rt.keyProblem(ctx, o.KeyFile)
 	var reason *string
 	if !o.Enabled {
 		s := "OpenAI 未啟用（[openai_api] enabled）"
@@ -82,11 +91,19 @@ func openAIStatus(ctx context.Context, o config.OpenAICfg) map[string]any {
 	}
 }
 
-func claudeCap(ctx context.Context, d *deps.Deps, cfg config.Config) (map[string]any, error) {
+func claudeCap(rt *Runtime, r *http.Request) (map[string]any, error) {
+	return rt.claudeCap(r.Context())
+}
+
+func (rt *Runtime) claudeCap(ctx context.Context) (map[string]any, error) {
+	cfg, err := rt.stored()
+	if err != nil {
+		return nil, err
+	}
 	limits := apicap.LimitsOf(cfg.ClaudeAPI.APIBot)
 	spent := 0.0
 	if limits.TotalCapSince != nil {
-		micro, err := apicap.SpentSince(ctx, d.DB, claudeapi.ProviderAnthropic, *limits.TotalCapSince)
+		micro, err := apicap.SpentSince(ctx, deps.DB(), claudeapi.ProviderAnthropic, *limits.TotalCapSince)
 		if err != nil {
 			return nil, bad("query cap spent error: " + err.Error())
 		}
@@ -95,13 +112,21 @@ func claudeCap(ctx context.Context, d *deps.Deps, cfg config.Config) (map[string
 	return apicap.Body(limits, spent), nil
 }
 
-func openAISettings(ctx context.Context, d *deps.Deps, cfg config.Config) (map[string]any, error) {
+func openAISettings(rt *Runtime, r *http.Request) (map[string]any, error) {
+	return rt.openAISettings(r.Context())
+}
+
+func (rt *Runtime) openAISettings(ctx context.Context) (map[string]any, error) {
+	cfg, err := rt.fresh(ctx)
+	if err != nil {
+		return nil, err
+	}
 	o := cfg.OpenAIAPI
 	since := epoch
 	if o.APIBot.TotalCapSince != nil {
 		since = *o.APIBot.TotalCapSince
 	}
-	bots, err := apicap.SpentSince(ctx, d.DB, claudeapi.ProviderOpenAI, since)
+	bots, err := apicap.SpentSince(ctx, deps.DB(), claudeapi.ProviderOpenAI, since)
 	if err != nil {
 		bots = 0
 	}
@@ -110,10 +135,10 @@ func openAISettings(ctx context.Context, d *deps.Deps, cfg config.Config) (map[s
 		from, _ = rstime.ParseRFC3339(epoch)
 	}
 	var uses int64
-	for _, e := range claudeapi.ReadProviderSpendSince(ctx, files, d.DataDir, from, claudeapi.ProviderOpenAI) {
+	for _, e := range claudeapi.ReadProviderSpendSince(ctx, rt.Files, rt.DataDir, from, claudeapi.ProviderOpenAI) {
 		uses += e.MicroUSD
 	}
-	problem := keyProblem(ctx, o.KeyFile)
+	problem := rt.keyProblem(ctx, o.KeyFile)
 	return map[string]any{
 		"enabled":     o.Enabled,
 		"key_file":    o.KeyFile,
