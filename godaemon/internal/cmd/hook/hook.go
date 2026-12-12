@@ -27,6 +27,7 @@ type Args struct {
 	Port       int
 	DataDir    string
 	Event      string
+	EnvFile    string
 	PayloadArg *string
 }
 
@@ -69,7 +70,7 @@ func parseArgs(argv []string, stderr io.Writer) (Args, int, bool) {
 		}
 		name, val, hasEq := strings.Cut(arg, "=")
 		switch name {
-		case "--bot", "--token", "--port", "--data-dir", "--event":
+		case "--bot", "--token", "--port", "--data-dir", "--event", "--env-file":
 		default:
 			return fail("unexpected argument '" + name + "' found")
 		}
@@ -96,6 +97,8 @@ func parseArgs(argv []string, stderr io.Writer) (Args, int, bool) {
 			a.DataDir = val
 		case "--event":
 			a.Event = val
+		case "--env-file":
+			a.EnvFile = val
 		}
 		i++
 	}
@@ -184,17 +187,18 @@ func inner(a Args, stdin io.Reader, stdout, stderr io.Writer) {
 		(muse.IsBackgroundThread(os.Getenv("MUSE_THREAD_ID"), os.Getenv("MUSE_SESSION_ID")) || muse.IsOversizedLLMCall(text, truncated)) {
 		return
 	}
+	runEnv := loadRunEnv(a.EnvFile)
+	if runEnv.err != nil {
+		logLineIn(dataDir, a.Bot, "run env unreadable: "+runEnv.err.Error())
+	}
 	payload := parsePayload(text)
 	if a.Provider == "agy" {
 		enrichAgyPayload(payload, a.Event)
 	}
 	if a.Provider == "muse" {
-		enrichMusePayload(payload)
+		enrichMusePayload(payload, runEnv)
 	}
-	var runID *string
-	if v, ok := os.LookupEnv("AM_RUN_ID"); ok {
-		runID = &v
-	}
+	runID := runEnv.runIDValue()
 	body := hookBody(a.Bot, a.Provider, payload, nowRFC3339(), truncated, runID)
 	encoded, err := encodeJSON(body)
 	if err != nil {
@@ -204,9 +208,13 @@ func inner(a Args, stdin io.Reader, stdout, stderr io.Writer) {
 
 	port := a.Port
 	if port == 0 {
-		port = portFromEnv()
+		port = runEnv.port()
 	}
-	perr := post([]byte(encoded), a.Provider, hookToken(a.Token), port, deadline)
+	token := a.Token
+	if token == "" {
+		token, _ = runEnv.lookup("AM_HOOK_TOKEN")
+	}
+	perr := post([]byte(encoded), a.Provider, token, port, deadline)
 	switch {
 	case perr == nil:
 	case isRejected(perr) && !worthSpooling(perr.(*postError).code):

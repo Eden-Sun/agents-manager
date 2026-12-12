@@ -167,7 +167,7 @@ func TestInstallScriptsMatchTheRustTemplates(t *testing.T) {
 	host, _ := h.hosts.Lookup(t.Context(), "box")
 	h.exec.handler = replies(func(string) (string, error) { return "AM_INSTALLED\n", nil })
 	bot := testBot("claude")
-	p, err := h.installRemoteHook(t.Context(), host, bot, "Asia/Taipei", false)
+	p, err := h.installRemoteHook(t.Context(), host, bot, "Asia/Taipei", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
