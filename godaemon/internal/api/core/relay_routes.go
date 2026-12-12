@@ -28,7 +28,7 @@ func init() {
 
 func relayRoute(h func(http.ResponseWriter, *http.Request, *relay.Deps)) http.Handler {
 	return ready(func(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-		if rt.Relay.RouteProblem() != "" {
+		if rt.Relay.RouteProblem() != "" || routeGap(r.URL.Path, rt.Relay.Hosts, rt.Relay.Support, rt.Relay.Watch, rt.Relay.Sessions) != "" {
 			deps.Proxy(w, r)
 			return
 		}
