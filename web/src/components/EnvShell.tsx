@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { useStore } from '../store/store'
+import { kindDisabled, useStore } from '../store/store'
 import {
   ENV_TABS,
   getRememberedTab,
@@ -35,6 +35,8 @@ export function EnvShell() {
   const localTools = useStore((s) => s.localTools)
   const localHerdr = useStore((s) => s.localHerdr)
   const upstream = useStore((s) => s.upstreamUpdates)
+  const disabledKinds = useStore((s) => s.disabledKinds)
+  void disabledKinds
 
   const onboarding = useOnboarding()
 
@@ -66,7 +68,15 @@ export function EnvShell() {
       integration: integrationSnap?.find((h) => h.host === 'local') ?? null,
       herdrBlocked: herdrHostBlocked('local', shared),
     })
-    updatesCount += updatableCount(localCheck.rows)
+    const visible = (host: string, rows: typeof localCheck.rows) => {
+      const st = useStore.getState()
+      return rows.filter((r) => {
+        if (r.action?.kind === 'cli') return !kindDisabled(st, host, r.action.cliKind)
+        if (r.action?.kind === 'agy') return !kindDisabled(st, host, 'agy')
+        return true
+      })
+    }
+    updatesCount += updatableCount(visible('local', localCheck.rows))
     for (const h of hosts) {
       const hc = buildHostCheck({
         host: h.name,
@@ -76,7 +86,7 @@ export function EnvShell() {
         integration: integrationSnap?.find((item) => item.host === h.name) ?? null,
         herdrBlocked: herdrHostBlocked(h.name, shared),
       })
-      updatesCount += updatableCount(hc.rows)
+      updatesCount += updatableCount(visible(h.name, hc.rows))
     }
   }
 

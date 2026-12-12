@@ -2493,6 +2493,7 @@ export const useStore = create<StoreState>((set, get) => {
       set((s) => ({
         disabledKinds: disabled ? (s.disabledKinds.includes(key) ? s.disabledKinds : [...s.disabledKinds, key]) : s.disabledKinds.filter((k) => k !== key),
       }))
+      if (!disabled) void get().refreshTools(host)
     })
   },
 

@@ -64,7 +64,7 @@ func TestBodyRejectionsPrecedeTheHandler(t *testing.T) {
 		{"too_large", "application/json", strings.Repeat(" ", (2<<20)+1), "Failed to buffer the request body: length limit exceeded", 413},
 		{"empty_json", "application/json", "", "EOF while parsing a value", 400},
 		{"empty_without_type", "", "", "Expected request with", 415},
-		{"valid_control", "application/json", `{"disabled":true}`, "kind must be claude | codex | grok | agy", 400},
+		{"valid_control", "application/json", `{"disabled":true}`, "kind must be claude | codex | grok | agy | muse", 400},
 	} {
 		req := httptest.NewRequest(method, path, strings.NewReader(c.raw))
 		req.Header.Set("X-AM-Token", credential)

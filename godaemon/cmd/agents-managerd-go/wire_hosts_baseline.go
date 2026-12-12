@@ -25,6 +25,7 @@ func wireHostBaseline(c *core, auth *hostauth.Manager, cache *tools.Cache, store
 		Auth: auth, Exec: c.rt.HostExec, Tools: cache, Store: store,
 		Cache: w.baselines, Auto: hostbaseline.NewAuto(), Tasks: c.rt.BgTasks, NowRFC: db.Now,
 		ToolsInstalled:  c.hostToolsInstalled,
+		Disabled:        c.run.kindPrefs.KindDisabled,
 		SpawnDetect:     func(host string) { c.hosts.conns.loops.Detect(host) },
 		HostChanged:     hostEvents{c}.HostChanged,
 		EmitHostChanged: changed,

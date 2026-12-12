@@ -602,6 +602,7 @@ export class MockTransport implements Transport {
     'openai-api': { ...TOOLS_ALL_OK['openai-api'] },
   }
   private disabledIdentities: string[] = []
+  private disabledKinds: { host: string; kind: string }[] = []
 
   private localIdentityStatus: Record<string, MockIdentityStatus> = {
     cc0: { name: 'cc0', kind: 'claude', logged_in: true, account: 'me@example.com', plan: 'max', source: 'config' },
@@ -1287,6 +1288,18 @@ export class MockTransport implements Transport {
       return at ? { locked: true, session_id: `mock-base-${id}`, locked_at: at } : { locked: false }
     }
     if (method === 'GET' && rawPath === '/state') return this.state()
+    if (method === 'GET' && rawPath === '/kind-prefs') {
+      return { disabled: this.disabledKinds.map((d) => ({ ...d })) }
+    }
+    if (method === 'PUT' && seg[0] === 'kinds' && seg[2] === 'disabled') {
+      const host = typeof b.host === 'string' ? b.host : ''
+      const kind = seg[1] ?? ''
+      const disabled = b.disabled === true
+      const at = this.disabledKinds.findIndex((d) => d.host === host && d.kind === kind)
+      if (disabled && at < 0) this.disabledKinds.push({ host, kind })
+      if (!disabled && at >= 0) this.disabledKinds.splice(at, 1)
+      return { host, kind, disabled }
+    }
     if (rawPath === '/settings/time-zone' && (method === 'GET' || method === 'PUT')) {
       if (method === 'PUT') {
         const z = typeof b.time_zone === 'string' ? b.time_zone : ''
