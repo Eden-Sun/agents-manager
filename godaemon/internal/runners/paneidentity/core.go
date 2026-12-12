@@ -71,6 +71,8 @@ func defaultDir(kind string) (string, bool) {
 		return "~/.codex", true
 	case "agy":
 		return "~", true
+	case "muse":
+		return "~/.config", true
 	}
 	return "", false
 }

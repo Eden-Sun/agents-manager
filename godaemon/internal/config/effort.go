@@ -11,6 +11,7 @@ var (
 	claudeEffortList = []string{"low", "medium", "high", "xhigh", "max"}
 	grokEffortList   = []string{"low", "medium", "high", "xhigh"}
 	codexEffortList  = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+	museEffortList   = []string{"minimal", "low", "medium", "high", "xhigh", "max"}
 	openAIUseEfforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
 )
 
@@ -22,6 +23,8 @@ func EffortsForKind(kind string) []string {
 		return grokEffortList
 	case "codex":
 		return codexEffortList
+	case "muse":
+		return museEffortList
 	case kinds.ClaudeAPI:
 		return claudeEffortList
 	case kinds.OpenAIAPI:

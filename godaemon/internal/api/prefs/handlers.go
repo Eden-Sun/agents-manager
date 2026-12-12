@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -20,8 +21,6 @@ const (
 	defaultAccount     = "@default"
 	agyDefaultIdentity = "ag0"
 )
-
-var cliKinds = []string{"claude", "codex", "grok", "agy"}
 
 type input struct {
 	kind string
@@ -108,8 +107,8 @@ func bad(message string) *apierr.Error {
 }
 
 func identityDisabled(name string, in input, host, now string) (change, *apierr.Error) {
-	if !slices.Contains(cliKinds, in.kind) {
-		return change{}, bad("kind must be one of claude | codex | grok | agy")
+	if !slices.Contains(config.CLIKinds, in.kind) {
+		return change{}, bad("kind must be one of claude | codex | grok | agy | muse")
 	}
 	identity := strings.TrimSpace(name)
 	if identity == "" {
@@ -142,7 +141,7 @@ func agyKickstart(name string, in input, host, now string) (change, *apierr.Erro
 }
 
 func kindDisabled(kind string, in input, host, now string) (change, *apierr.Error) {
-	if !slices.Contains(cliKinds, kind) {
+	if !slices.Contains(config.CLIKinds, kind) {
 		return change{}, bad("kind must be claude | codex | grok | agy")
 	}
 	return change{
