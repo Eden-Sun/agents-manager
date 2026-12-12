@@ -333,6 +333,8 @@
 | X-10 | bots | `TestTheExecGetsOneSecondInsideATwoSecondRead` 高負載下會紅，改成比對絕對期限 | `I/lifecycle/remoterollout` | 低 | haiku |
 | X-11 | auth | `TestChildCredentialsAreNeverVerifiedHere` 斷言的是舊行為，改成 B-1 的新行為 | `I/auth` | 中 | haiku |
 | X-12 | cut | 重複參數與 Rust 一致：supervisor 六條清單、排程歷史、`translate-records`、`release-triage` 的已知欄位重複回 400 `duplicate field`，未知欄位重複照收，整數欄位空字串或超範圍回 400 原文；`panes` 的 `unowned` 與 outbox 的 `inline` 取最後一個。400 先於 404 | `I/api/c1`、`I/api/c6`、`I/api/c7`、`I/runners/supapi/read.go`、`I/api/outbox` | 中 | haiku |
+| X-13 | 共用 | 方法不支援的共用 405：沒憑證 401；`agm_gate` 的 29 條路徑一般 bot 403 `role_required`、AGM 角色與使用者 405；`Allow` 為 `GET,HEAD,POST,PUT,PATCH,DELETE` 順序、body 空；`/api/session`、`/api/healthz`、`/relay/*`、`/hook/*`、`/build-slots/*`、`/ws` 不驗證；同路徑任一方法的群組沒開、或 `AM_GO_READ_ROUTES` 沒列到就轉 Rust；`PATCH /api/bots/update-restart` 回 405、不可改到 bot；已登記方法的 `PathValue` 與百分號編碼不變；影子模式未知 `/api` 路徑 404 | `I/deps/methodnotallowed.go`、`I/routes`、`C/shadow_http.go`；對照 `D/api.rs` 的 `router`／`auth` | 高 | ember |
+| X-14 | 共用 | 契約檢查的小洞：`rustKnownCall` 把外層 router 的 `.merge(crate::…::routes())` 當成認得，但裡面的路由不會被解析；改成 `t.Fatal`。現在沒有這種寫法 | `godaemon/contract/rust_methods_test.go` | 低 | haiku |
 
 ## 10. 與 Rust 刻意不同：照 Go 現況寫測試
 
