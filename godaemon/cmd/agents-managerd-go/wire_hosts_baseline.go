@@ -41,6 +41,7 @@ func wireHostBaseline(c *core, auth *hostauth.Manager, cache *tools.Cache, store
 
 func (c *core) hostToolsInstalled(host string) {
 	ctx := c.lifetime()
+	c.hostSvc.identityKinds.CleanupHost(ctx, host)
 	c.sup.w.BackfillQuotaLimits(ctx, host)
 	c.lcSend.send.Queue.BackfillOnce(ctx, host)
 }

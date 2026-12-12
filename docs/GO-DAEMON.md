@@ -288,8 +288,9 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - 影子模式：herdr 走 `c.rt.HerdrPort`，`shadowHerdrRoutes` 不給 client（取 client 計一次拒絕），腳本走拒絕的 `HostExec`，GitHub 的 HTTP 走 `c.deny`；`hostcrud` 只寫 shadow 目錄的 `config.toml`。
   - 關機：`Bulk.Close`、`hostcrud.Unbind`、`hostlogin.Reset`、`hostgh.Reset` 在 `onShutdown`；`Hub`、登入 watcher、工具安裝用 `c.lifetime()`；baseline 重試與裝置碼輪詢在 `BgTasks`。
   - `lcTurn.in` 的 `Hosts`、`Identities`、`HostEvents`、`Recheck` 在 `host_services` 指派。
-  - `ForgetHostObservations` 的順序：tools、baseline、guard 待辦、額度（`c.run.quotaStore` 有值時逐鍵清並推 `quota_updated`）、shell 白名單、登入輔助、登入提示、GitHub。還沒清的：pane_identity 的主機探測、`remote_shim_stale`、claude／grok 額度退避、模型清單快取，等各自的實例接上。
-  - 還空著：`hostSvc.agy`（等 `c.run.quotaStore`，建好後 `wireHostAgy` 會接上 `AgyLogout`，在那之前 agy 登出轉 Rust）、`agy.Probes`（額度 poller 指派）、`Prelogin`、`identitylogin.Deps.Muse`、`recheck.Unpark`（等 `quota.ClaudeProbeState`）、登入到期推播（等 `c.schedules.peers.Push`）、偵測成功後的 `identity_kind::cleanup_host`（沒有 Go 實作；另外兩個後續 `BackfillQuotaLimits`、`Queue.BackfillOnce` 已接在 `Deps.ToolsInstalled`）。
+  - `ForgetHostObservations` 的順序：tools、baseline、`remote_shim_stale`、guard 待辦、額度（`c.run.quotaStore` 有值時逐鍵清並推 `quota_updated`）、模型清單快取（`<host>/` 開頭）、shell 白名單、登入輔助、登入提示、GitHub。還沒清的：pane_identity 的主機探測（等 `paneidentity.Probes` 的單一實例，用 `ResetHost`）、claude 與 grok 的額度退避（等額度 poller 建 `ClaudeProbeState`、`Backoff`，用 `ForgetHost`）。
+  - 偵測成功後的後續 `c.hostToolsInstalled`（`hostbaseline.Deps.ToolsInstalled`）依 Rust `host_tools_installed` 的順序：`identitykind.Service.CleanupHost`、`BackfillQuotaLimits`、`Queue.BackfillOnce`。`internal/runners/identitykind` 對照 `identity_kind::cleanup_host`：把帶著別的 kind 身份的 bot 清成 NULL 並推 `bot_changed`（`managed_by='user'` 只記 warn），再刪 quota 表裡 `<kind>:<別的 kind 的身份>` 的鍵。這台沒有偵測結果或設定讀不到時什麼都不做；`c.run.quotaStore` 還沒建時只做 bot 那一半。
+  - 還空著：`hostSvc.agy`（等 `c.run.quotaStore`，建好後 `wireHostAgy` 會接上 `AgyLogout`，在那之前 agy 登出轉 Rust）、`agy.Probes`（額度 poller 指派）、`Prelogin`、`identitylogin.Deps.Muse`、`recheck.Unpark`（等 `quota.ClaudeProbeState`）、登入到期推播（等 `c.schedules.peers.Push`）。
 
 ### lifecycle observe 接線（go-p3 W1C，#2520，`cmd/agents-managerd-go/wire_lifecycle_observe*.go`、`internal/lifecycle/observewire`）
 

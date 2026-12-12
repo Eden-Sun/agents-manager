@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/ghauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/hostshell"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitykind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -55,6 +56,8 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	locks     *rq.HostProbeLocks
 	agy       *rq.AgyDeps
+
+	identityKinds *identitykind.Service
 }
 
 func init() {
@@ -76,6 +79,9 @@ func wireHostServices(c *core) error {
 		return err
 	}
 	if err := wireHostLogins(c); err != nil {
+		return err
+	}
+	if err := wireHostIdentityKinds(c); err != nil {
 		return err
 	}
 	w := &c.hostSvc
@@ -193,6 +199,7 @@ func (c *core) forgetHostServices(ctx context.Context, host string) {
 			}
 		}
 	}
+	c.run.modelsCache.ForgetHost(host)
 	w.shells.ForgetHost(host)
 	w.assist.ForgetHost(host)
 }
