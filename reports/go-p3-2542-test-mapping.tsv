@@ -1,27 +1,27 @@
 rust_file	rust_test	go_test	status	note
-daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa	TestAnotherBotsTokenCannotSpeakAsAlfa	partial	403 relay_from_mismatch 已驗；「不留 turn／訊息」在段 h 路由測試補
-daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http	TestNobodyCanClaimToBeTheDaemonOverHTTP	partial	兩種 token 皆 403 relay_from_reserved；counts 在段 h
-daemon/src/api/relay_from_auth_tests.rs	a_bot_with_its_own_token_is_a_verified_relay	TestABotWithItsOwnTokenIsAVerifiedRelay	partial	驗證結果 from=alfa；寫入 relay_from／relay_unverified=0 在段 h
-daemon/src/api/relay_from_auth_tests.rs	an_unsigned_relay_is_refused_and_writes_nothing	TestAnUnsignedRelayIsRefused	partial	403 relay_from_token_required；不寫入／不推 message_added 在段 h
-daemon/src/api/relay_from_auth_tests.rs	a_present_but_unusable_token_is_a_mismatch_not_a_missing_one	TestAPresentButUnusableTokenIsAMismatchNotAMissingOne	partial	空／空白／非 UTF-8 皆 mismatch，另加控制字元與非 ASCII；counts 在段 h
-daemon/src/api/relay_from_auth_tests.rs	a_wrong_token_never_reveals_whether_the_bot_exists	TestAWrongTokenNeverRevealsWhetherTheBotExists	partial	活／不存在／已刪同為 403、不存在沒帶 400；counts 在段 h
-daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself	TestABotCannotRelayAMessageToItself	partial	兩種 token 皆 400 relay_self、bravo 放行；counts 在段 h
+daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa	TestAnotherBotsTokenCannotSpeakAsAlfa	done	403 relay_from_mismatch（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http	TestNobodyCanClaimToBeTheDaemonOverHTTP	done	兩種 token 皆 403 relay_from_reserved（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	a_bot_with_its_own_token_is_a_verified_relay	TestABotWithItsOwnTokenIsAVerifiedRelay	done	驗證結果 from=alfa（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	an_unsigned_relay_is_refused_and_writes_nothing	TestAnUnsignedRelayIsRefused	done	403 relay_from_token_required（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	a_present_but_unusable_token_is_a_mismatch_not_a_missing_one	TestAPresentButUnusableTokenIsAMismatchNotAMissingOne	done	空／空白／非 UTF-8 皆 mismatch，另加控制字元與非 ASCII（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	a_wrong_token_never_reveals_whether_the_bot_exists	TestAWrongTokenNeverRevealsWhetherTheBotExists	done	活／不存在／已刪同為 403、不存在沒帶 400（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
+daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself	TestABotCannotRelayAMessageToItself	done	兩種 token 皆 400 relay_self、bravo 放行（決策層 internal/relayauth；路由與零寫入見下方「（路由）」列）
 （Go 新增）		TestAnIDHeaderThatIsNotTheClaimIsAMismatch	done	X-AM-Bot-Id 與 claim 不符／非可見 ASCII 一律 mismatch，多值取第一個（HeaderMap::get）
 （Go 新增）		TestAnOmittedOrBlankClaimIsTheUserThemself	done	
 （Go 新增）		TestMessagesAreRustsWordForWord	done	訊息逐字守門（crates/am-supervisor/src/relay_auth.rs）
 crates/am-supervisor/src/supervisor/bot_requests.rs	intercept（既有）	internal/supervisor/responder（既有測試）	done	Go 已移植 responder.Intercept（段 b 不需新程式），路由在段 h 以介面接
-crates/am-base/src/attach.daemon-tests-tests.rs	save_lands_a_ready_row_that_resolves_and_reads_back（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 回一筆已驗；save／read 不屬本單
-crates/am-base/src/attach.daemon-tests-tests.rs	resolving_an_old_upload_protects_it_from_the_sweep_until_it_is_bound（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 刷新 created_at、已綁的不刷新；sweep／bind 不屬本單
+crates/am-base/src/attach.daemon-tests-tests.rs	save_lands_a_ready_row_that_resolves_and_reads_back（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 回一筆已驗。仍是 partial：save／read 是上傳與下載路由的事，不在 #2542 範圍
+crates/am-base/src/attach.daemon-tests-tests.rs	resolving_an_old_upload_protects_it_from_the_sweep_until_it_is_bound（resolve 部分）	TestAReadyAttachmentInTheProjectResolvesAndIsTouched	partial	resolve 刷新 created_at、已綁的不刷新。仍是 partial：sweep 與 bind 是附件清理與送出交易的事，不在 #2542 範圍
 （Go 新增）		TestOnlyTheRecipientsProjectAndReadyRowsResolve	done	別專案／staging／不存在一律 unknown attachment 且整批回滾；no such bot；空清單不查 bot
 （Go 新增）		TestResolveSQLIsRustsWordForWord	done	SQL 與錯誤字串逐字守門（crates/am-base/src/attach.rs）
 daemon/src/runners/child_done.rs	parent_lock（既有）	internal/runners/relay/locks.go（relay.Locks）	done	Go 以 relay.Locks 同鍵 relay-request:<id> 與 relay runner 共用；段 e 的 Create 持鎖到呼叫端 Unlock（對應 Rust _guard 持到函式結束）
 daemon/src/runners/relay_requests.rs	origin_request_for（既有）	internal/runners/relay（OriginRequestFor）	done	段 d 不需新程式
-daemon/src/api/relay_result_api_tests.rs	same_authenticated_request_id_queues_only_once	TestSameAuthenticatedRequestIDCreatesOnlyOnce	partial	同 request_id 只建一筆、回同 id 已驗；「只建一個 turn」在段 h
+daemon/src/api/relay_result_api_tests.rs	same_authenticated_request_id_queues_only_once	TestSameAuthenticatedRequestIDCreatesOnlyOnce	done	同 request_id 只建一筆、回同 id；只投一次見 TestTheSameAuthenticatedRequestIDQueuesOnlyOnce
 （Go 新增）		TestConcurrentCreatesWithTheSameRequestIDMakeOneRow	done	16 個並發 Create 只一筆、只一個 Inserted
 daemon/src/api/prompt_route_tests.rs	a_reused_request_id_with_different_text_is_a_409_not_the_first_result（expect_result 版）	TestAReusedRequestIDWithDifferentContentIsAConflict	done	文字或附件不同皆 409 conflict reason 逐字
-daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_moved_returns_the_original	TestRetryingAClusterRequestAfterItMovedReturnsTheOriginal	partial	改派後三種狀態重送都回原筆、不建第二筆、不同文字 409；claim_target 改派與「不建 turn」在段 h
+daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_moved_returns_the_original	TestRetryingAClusterRequestAfterItMovedReturnsTheOriginal	done	改派後三種狀態重送都回原筆、不建第二筆、不同文字 409；真 claim_target 改派與不投遞見「（路由）」列
 （Go 新增）		TestARedirectedRequestIsFoundUnderItsOriginalTarget	done	redirected_from 命中
-daemon/src/api/relay_result_api_tests.rs	first_request_holds_lock_during_sweep_and_respects_terminal_state	TestTheFirstRequestHoldsItsLockAndSeesATerminalStateSetMeanwhile	partial	插入後鎖已持有（sweep 的 TryLock 失敗）、期間改成 failed／delivered 會被讀回；回應與 turn 計數在段 h
+daemon/src/api/relay_result_api_tests.rs	first_request_holds_lock_during_sweep_and_respects_terminal_state	TestTheFirstRequestHoldsItsLockAndSeesATerminalStateSetMeanwhile	done	插入後鎖已持有（sweep 的 TryLock 失敗）、期間改成 failed／delivered 會被讀回；回應與不投遞見「（路由）」列
 daemon/src/api/relay_result_api_tests.rs	relay_made_during_a_relayed_turn_records_its_origin_and_shows_for_the_first_sender（寫入部分）	TestARelayMadeDuringARelayedTurnRecordsItsOrigin	done	處理轉達回合中派工記 origin、回合結束後不記；列表部分見 go-p3-2502 TestRelayRequestRowsCarryEveryRustField
 （Go 新增）		TestFailAndAttachOnlyTouchAPendingUndeliveredRequest	done	FailUndelivered 遇同 delivery key 的 turn 不失敗、AttachTurn 只在 verified 才轉 delivered、failed 不接 turn、Fail、APIInFlight、附件 JSON 不跳脫 <>&
 （Go 新增）		TestExpectResultSQLIsRustsWordForWord	done	八段 SQL 與兩個訊息逐字守門（daemon/src/api.rs）
@@ -31,25 +31,25 @@ daemon/src/api/relay_autostart_tests.rs	stopped_member_is_not_started_for_a_spec
 daemon/src/api/relay_autostart_tests.rs	stopped_member_outside_specialist_scope_is_not_started	TestAStoppedMemberOutsideTheSpecialistScopeIsNotStarted	done	
 daemon/src/api/relay_autostart_tests.rs	existing_start_is_waited_until_ready	TestAnExistingStartIsWaitedUntilReady	done	starting→running/idle 後放行、不重複啟動
 daemon/src/api/relay_autostart_tests.rs	stopped_member_is_started_and_relay_request_is_persisted	TestAStoppedMemberIsStartedAndTheRelayRequestIsPersisted	done	路由層：自動啟動後以 relay-request:<id> 進 queue-if-busy、請求轉 delivered（投遞本體是 lifecycle 假件）
-daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed；整句逐字等於 Rust 產生的 Ok(Err("NotFound(\"identity\")"))（api.rs 的 Ok(result) 已拆掉 timeout 外層，只剩 JoinHandle 一層 Ok；Rust 測試同步斷言前綴），另驗 Conflict(Object {…}) 形狀
+daemon/src/api/relay_autostart_tests.rs	start_failure_is_returned_to_caller	TestAStartFailureIsReturnedToTheCaller	done	503 member_start_failed；整句逐字等於 Rust 產生的 Ok(Err("NotFound(\"identity\")"))（api.rs 的 Ok(result) 已拆掉 timeout 外層，只剩 JoinHandle 一層 Ok；Rust 現行測試只斷言含 start-worker），另驗 Conflict(Object {…}) 形狀
 （Go 新增）		TestLcErrorsRenderLikeRustsDerivedDebug	done	member_start_failed 內層照 Rust format!("{:?}", LcError)：字串型變體 Kind("…")、Value 型 Kind(Object {…})（serde_json Debug，鍵排序）；非 LcError 當 Upstream
 （Go 新增）		TestAStartThatOutlivesTheWaitIsATimeoutAndTheRunEndingIsAFailure	done	member_start_timeout 逐字；啟動中 run 結束回「啟動中的 run 已結束」
 （Go 新增）		TestMemberReadinessRefusesTargetsThatAreNotTopLevelExpertMembers	done	無角色／child／正在停止／非專家專案／目標與送件者不存在
-daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_total_cap_error_fails_relay_request（額度部分）	TestTheClaudeTotalCapFailsOnceSpentPassesIt	partial	cap=1、spent=1.5 判定與錯誤字串已驗；請求轉 failed 與回應在段 h
-daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_stopped_auto_starts_or_fails_request_on_start_error（字串部分）	TestStartFailuresMapToRustsStrings	partial	Refused→start_failed:<reason> 等五種對應；請求與回應在段 h。Go 的 start.APIStart 沒有 ClearedButStartUnconfirmed（只出現在 fresh 模式，relay 用 Resume）
+daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_total_cap_error_fails_relay_request（額度部分）	TestTheClaudeTotalCapFailsOnceSpentPassesIt	done	cap=1、spent=1.5 判定與錯誤字串；請求轉 failed 與回應見 TestClaudeAPIAdvisorTotalCapErrorFailsTheRelayRequest
+daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_stopped_auto_starts_or_fails_request_on_start_error（字串部分）	TestStartFailuresMapToRustsStrings	done	Refused→start_failed:<reason> 等四種對應；請求與回應見 TestClaudeAPIAdvisorStoppedAutoStartsOrFailsTheRequest。Go 的 start.APIStart 沒有 ClearedButStartUnconfirmed（只出現在 fresh 模式，relay 用 Resume）
 （Go 新增）		TestSpentCountsRecordedReservedAndUnknownAttempts	done	recorded／reserved／unknown 計入、failed 不計、預留飽和、負預留當 0
 （Go 新增）		TestTheOpenAICapUsesItsOwnProviderAndRoundedCap	done	openai 用自己的 provider 與 round 後的 cap；負值、無限、空 since 不設限；設定錯誤上拋
 （Go 新增）		TestUSDFormattingIsRusts	done	format_usd_pretty
 （Go 新增）		TestFailureStringsAreRusts	done	失敗字串逐字守門（api.rs）；spent SQL 由 db.ProviderSpentMicrousd 提供（語意同 claude_api_cap.rs，空白排版不同，未逐字守門）
-daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa（路由）	TestAnotherBotsTokenCannotSpeakAsAlfa	done	HTTP 層 bravo 的憑證冒 alfa → 403 relay_from_mismatch；lifecycle 沒被呼叫＝不留 turn／訊息
-daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http（路由）	TestNobodyCanClaimToBeTheDaemonOverHTTP	done	不帶／帶 alfa 憑證皆 403 relay_from_reserved
+daemon/src/api/relay_from_auth_tests.rs	another_bots_token_cannot_speak_as_alfa（路由）	TestAnotherBotsTokenCannotSpeakAsAlfa	done	HTTP 層 bravo 的憑證冒 alfa → 403 relay_from_mismatch；lifecycle 沒被呼叫＝不留 turn／訊息；拒絕時 turns／messages／relay_requests 皆 0 筆
+daemon/src/api/relay_from_auth_tests.rs	nobody_can_claim_to_be_the_daemon_over_http（路由）	TestNobodyCanClaimToBeTheDaemonOverHTTP	done	不帶／帶 alfa 憑證皆 403 relay_from_reserved；拒絕時 turns／messages／relay_requests 皆 0 筆
 daemon/src/api/relay_from_auth_tests.rs	a_bot_with_its_own_token_is_a_verified_relay（路由）	TestABotWithItsOwnTokenIsAVerifiedRelay	done	200；RelaySrc From=alfa、Unverified=false（Rust 存 relay_from、relay_unverified=0 由 lifecycle 依此寫）
-daemon/src/api/relay_from_auth_tests.rs	an_unsigned_relay_is_refused_and_writes_nothing＋the_start_if_stopped_path_refuses_an_unsigned_relay_too	TestAnUnsignedRelayIsRefusedAndWritesNothing	done	403 relay_from_token_required；start_if_stopped 同樣 403；lifecycle 沒被呼叫（不會有 message_added）
-daemon/src/api/relay_from_auth_tests.rs	draft_actions_need_the_confirmed_draft_and_the_user_themself（轉送部分）	TestRelayedDraftActionsAreRefusedBeforeTheLifecycle	partial	轉送的 clear/submit_draft 400 已驗；composer_busy／draft_changed／送出是 lifecycle 的事
-daemon/src/api/relay_from_auth_tests.rs	requests_to_agm_follow_the_same_rule（路由）	TestRequestsToTheResponderFollowTheSameRule	partial	不符 403、簽名 202（回 intercept 結果）、未簽 403、只攔一次；收件匣寫入由 responder.Intercept 自己的測試守
-daemon/src/api/relay_from_auth_tests.rs	a_present_but_unusable_token_is_a_mismatch_not_a_missing_one（路由）	TestAPresentButUnusableTokenIsAMismatchNotAMissingOne	done	HTTP 層空白／非 UTF-8 token 在 auth 中介層就 401（Rust 測試直呼 handler 繞過中介層）；不降級成未簽
-daemon/src/api/relay_from_auth_tests.rs	a_wrong_token_never_reveals_whether_the_bot_exists（路由）	TestAWrongTokenNeverRevealsWhetherTheBotExists	done	活／不存在／已刪皆 403 mismatch；不存在且不帶 token 400
-daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself（路由）	TestABotCannotRelayAMessageToItself	done	兩種皆 400 relay_self、bravo→target 200
+daemon/src/api/relay_from_auth_tests.rs	an_unsigned_relay_is_refused_and_writes_nothing＋the_start_if_stopped_path_refuses_an_unsigned_relay_too	TestAnUnsignedRelayIsRefusedAndWritesNothing	done	403 relay_from_token_required；start_if_stopped 同樣 403；lifecycle 沒被呼叫（不會有 message_added）；拒絕時 turns／messages／relay_requests 皆 0 筆
+daemon/src/api/relay_from_auth_tests.rs	draft_actions_need_the_confirmed_draft_and_the_user_themself（轉送部分）	TestRelayedDraftActionsAreRefusedBeforeTheLifecycle	partial	轉送的 clear/submit_draft 400 已驗；沒帶 expect_draft_token 的 400 見 TestARequestRustWouldRefuseNeverReachesTheLifecycle。仍是 partial：composer_busy／draft_changed／送出屬 lifecycle，由 internal/lifecycle/prompt 的 TestSubmitRechecksTheComposerAfterCommitAndRetractsBeforeEnter、TestSubmittingTheDraftPressesEnterAndOpensAProvenTurn 守，路由層用 DraftSubmitter 假件，沒有一條從 HTTP 打到 pane 的測試
+daemon/src/api/relay_from_auth_tests.rs	requests_to_agm_follow_the_same_rule（路由）	TestRequestsToAGMAreQueuedOnlyWhenSigned＋TestRequestsToTheResponderFollowTheSameRule	done	真 responder.Intercept 寫 supervisor_inbox：不符 403 零筆、簽名 202 一筆且 sender_verified=true、未簽 403 不加筆
+daemon/src/api/relay_from_auth_tests.rs	a_present_but_unusable_token_is_a_mismatch_not_a_missing_one（路由）	TestAPresentButUnusableTokenIsAMismatchNotAMissingOne	done	HTTP 層空白／非 UTF-8 token 在 auth 中介層就 401（Rust 測試直呼 handler 繞過中介層）；不降級成未簽；拒絕時 turns／messages／relay_requests 皆 0 筆
+daemon/src/api/relay_from_auth_tests.rs	a_wrong_token_never_reveals_whether_the_bot_exists（路由）	TestAWrongTokenNeverRevealsWhetherTheBotExists	done	活／不存在／已刪皆 403 mismatch；不存在且不帶 token 400；拒絕時 turns／messages／relay_requests 皆 0 筆
+daemon/src/api/relay_from_auth_tests.rs	a_bot_cannot_relay_a_message_to_itself（路由）	TestABotCannotRelayAMessageToItself	done	兩種皆 400 relay_self、bravo→target 200；拒絕時 turns／messages／relay_requests 皆 0 筆
 daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_non_advisor_dispatch_is_forbidden	TestClaudeAPINonAdvisorDispatchIsForbidden	done	403 member_not_dispatchable，訊息逐字
 daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_refuses_attachments_and_non_expect_result	TestClaudeAPIAdvisorRefusesAttachmentsAndNonExpectResult	done	
 daemon/src/api/claude_api_advisor_relay_tests.rs	claude_api_advisor_total_cap_error_fails_relay_request	TestClaudeAPIAdvisorTotalCapErrorFailsTheRelayRequest	done	額度判定由 apicap 測試守（花費 SQL 實算）；路由測試用假 APICap 驗 delivery=failed、請求 failed 且 error 含 api_total_cap_reached
@@ -69,8 +69,6 @@ daemon/src/api/relay_result_api_tests.rs	retrying_a_cluster_request_after_it_mov
 （Go 新增）		TestTheRouteGuardsRustsResponseStrings	done	回應字串與 permanent 判定逐字守門（api.rs）
 （Go 新增）		TestAPaddedIDHeaderForTheClaimedBotPasses	done	原 responder.TestTheBotIDHeaderMustBeTheClaimedBot 的前後空白案例（去重併入）
 （Go 新增）		TestALookupFailureIsUpstreamAndNeverVerified	done	原 responder 同名測試（去重併入）；查不到 bot 時 upstream、不回 Relay
-（Go 新增）		TestAPaddedIDHeaderForTheClaimedBotPasses	done	原 responder.TestTheBotIDHeaderMustBeTheClaimedBot 的前後空白案例（去重併入）
-（Go 新增）		TestALookupFailureIsUpstreamAndNeverVerified	done	原 responder 同名測試（去重併入）；查不到 bot 時 upstream、不回 Relay
 daemon/src/api/relay_result_api_tests.rs	replay_notified_request_after_new_conversation_does_not_deliver_again	TestReplayingANotifiedRequestAfterANewConversationDoesNotDeliverAgain	done	回原 request_id／state=notified／原 turn_id、新對話 0 個 turn、lifecycle 沒被呼叫
 （Go 新增）		TestAPlainSignedRelayStillPassesTheRelayPolicy	done	非 expect_result 的簽名轉送也走 relay policy（scheduler 目標 403），lifecycle 沒被呼叫
 （Go 新增）		TestABusyClusterMemberLeavesTheRequestPendingWithoutClaiming	done	群集成員忙 → 202 pending＋cluster，不 claim
@@ -81,3 +79,7 @@ daemon/src/api/relay_result_api_tests.rs	replay_notified_request_after_new_conve
 （Go 新增）		TestAStartedMemberIsStillCheckedAgainstTheRelayPolicy	done	自動啟動就緒後重查 relay policy
 （Go 新增）		TestAStartedMemberIsReadyOnlyOnceItsAgentIsIdle	done	running 但 agent working 不算就緒
 （Go 新增）		TestAResentRequestReturnsTheOriginalBeforeAnyNewCheck	done	Rust 先查舊 request 再做轉達權限／附件／啟動成員：成員已停、權限已撤銷（scheduler）、附件已刪三種重送都回原 request、不呼叫 lifecycle；拿掉 Existing 分支三條全紅
+daemon/src/api/relay_result_api_tests.rs	origin_is_the_relay_request_whose_turn_the_sender_is_running	internal/runners/relay TestOriginRequestForFindsTheInFlightRequestTurn（既有）	done	
+（Go 新增）		TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly	done	七個 port 逐一拿掉：bot 憑證、expect_result、簽名 relay、user 帶 relay_from 都回 503 not_wired 並指出 what、零寫入；同一狀態下使用者 prompt 仍 200
+（Go 新增）		TestTheUserPathNeedsNoneOfTheBotPorts	done	七個 port 全空時使用者五種送法皆 200
+（Go 新增）		TestChildCredentialsAreForwardedWholeToRust	done	X-AM-Child-Token（含空值、與 bot／user 憑證並存）整條轉 Rust，core 與 DB 都沒動

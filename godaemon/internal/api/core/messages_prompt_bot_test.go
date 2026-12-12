@@ -90,6 +90,7 @@ func TestAnotherBotsTokenCannotSpeakAsAlfa(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 }
 
 func TestNobodyCanClaimToBeTheDaemonOverHTTP(t *testing.T) {
@@ -101,6 +102,7 @@ func TestNobodyCanClaimToBeTheDaemonOverHTTP(t *testing.T) {
 		}
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 }
 
 func TestABotWithItsOwnTokenIsAVerifiedRelay(t *testing.T) {
@@ -124,6 +126,7 @@ func TestAnUnsignedRelayIsRefusedAndWritesNothing(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 }
 
 func TestRelayedDraftActionsAreRefusedBeforeTheLifecycle(t *testing.T) {
@@ -164,6 +167,7 @@ func TestAPresentButUnusableTokenIsAMismatchNotAMissingOne(t *testing.T) {
 		}
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 }
 
 func TestAWrongTokenNeverRevealsWhetherTheBotExists(t *testing.T) {
@@ -179,6 +183,7 @@ func TestAWrongTokenNeverRevealsWhetherTheBotExists(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 }
 
 func TestABotCannotRelayAMessageToItself(t *testing.T) {
@@ -190,6 +195,7 @@ func TestABotCannotRelayAMessageToItself(t *testing.T) {
 		}
 	}
 	e.calls(t, "")
+	e.nothingWritten(t)
 	body, h := relayed("bravo", asBravo, "self-ok", "")
 	if w := e.do(http.MethodPost, "/api/bots/b/prompt", body, h); w.Code != http.StatusOK {
 		t.Fatalf("%d %s", w.Code, w.Body)

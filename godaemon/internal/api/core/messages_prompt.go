@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -19,7 +18,6 @@ import (
 )
 
 const (
-	botKindRoleSQL   = "SELECT kind, role FROM bots WHERE id = ?"
 	maxRequestIDLen  = 200
 	withdrawnPrefix  = "withdrawn:"
 	relayReqPrefix   = "relay-request:"
@@ -111,30 +109,6 @@ func validateRequestID(label, s string) (string, error) {
 
 func badValue(body map[string]any) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcBadValue, Body: body}
-}
-
-func botKindRole(ctx context.Context, s *db.CoreStore, id string) (kind, role *string, err error) {
-	err = s.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, botKindRoleSQL, id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		if !rows.Next() {
-			return rows.Err()
-		}
-		var k string
-		var r sql.NullString
-		if err := rows.Scan(&k, &r); err != nil {
-			return err
-		}
-		kind = &k
-		if r.Valid {
-			role = &r.String
-		}
-		return rows.Err()
-	})
-	return kind, role, err
 }
 
 func parseCacheTTL(kind *string, raw *string) (*int64, error) {
