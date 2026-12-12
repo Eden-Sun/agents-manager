@@ -75,7 +75,7 @@ import { quotaForIdentity, weeklyOnlyKind } from './quotaLookup'
 import { botStatusConnTarget } from './botStatusConn'
 import { paneReadOnly } from '../lib/shellAccess'
 import { groupByProject, withPane, withoutPane } from '../lib/paneLists'
-import { prependDraft, queuedSendFor } from './queuedSend'
+import { isUserQueueLane, prependDraft, queuedSendFor } from './queuedSend'
 import { noteQueuedTurn, startingSend, startingSendLabel } from './startingSend'
 import { asUncommittedSend, noteInFlightTurn, uncommittedSendText } from './uncommittedSend'
 import { suggestionFailureText } from './promptSuggestion'
@@ -582,6 +582,7 @@ export interface StoreState {
 
   cancelStartingSend: (botId: string) => Promise<void>
   withdrawQueuedSend: (botId: string) => Promise<void>
+  withdrawQueuedNotice: (botId: string, turnId: string) => Promise<void>
 }
 
 let noticeSeq = 0
@@ -1416,6 +1417,22 @@ export const useStore = create<StoreState>((set, get) => {
       get().setDraft(key, prependDraft(text, get().drafts[key] ?? ''))
       get().setDraftCursor(key, text.length)
       if (withdrawnReply) useReplyQuotes.getState().setQuote(botId, withdrawnReply)
+      await get().loadMessages(botId)
+    })
+  },
+
+  async withdrawQueuedNotice(botId, turnId) {
+    const turn = get().turns[botId]?.[turnId]
+    if (!turn || turn.status !== 'queued' || isUserQueueLane(turn)) return
+    await guarded(set, get, `withdraw-notice:${turnId}`, async () => {
+      try {
+        await api.withdrawTurn(turnId)
+      } catch (e) {
+        get().notify('error', t('撤不回來（可能已經送出）：{reason}', { reason: errText(e) }))
+        await Promise.all([get().refreshState(), get().loadMessages(botId)])
+        return
+      }
+      markWithdrawnTurn(set, get, botId, turnId)
       await get().loadMessages(botId)
     })
   },
@@ -3748,7 +3765,7 @@ export function composerState(state: StoreState, botId: string | null): Composer
     const reason = waiting?.insertable ? t('回合進行中') : waiting ? t('agy 暫時收不了，送出會先排隊') : t('這回合還在跑，送出會排到結束後')
     return { ...base, disabled: false, queued: true, supplement: waiting?.insertable ?? false, reason, inFlightTurnId: inflight.id }
   }
-  const queued = Object.values(state.turns[botId] ?? {}).find((t) => t.status === 'queued')
+  const queued = Object.values(state.turns[botId] ?? {}).find((t) => t.status === 'queued' && t.awaitsIdle && isUserQueueLane(t))
   if (queued) return { ...base, disabled: false, queued: true, reason: t('已有訊息排隊中，等它送出後再試') }
   return { disabled: false, reason: '', queued: false, inFlightTurnId: null, unknownTurnId: null }
 }

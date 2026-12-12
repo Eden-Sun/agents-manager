@@ -2125,3 +2125,10 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 取捨：角標蓋住氣泡底邊線，視覺上是「貼在泡泡上的標籤」，不再是獨立一行。代價是底列按鈕與角標在垂直上錯開，角標不能擋到按鈕的點擊區。
 - 附帶：`.msg.live .caret`（串流中的游標）原本靠 `.bubble` 右下角定位，現在因為 `.bubble` 成為定位基準而落在氣泡右下角。這正是原本 CSS 的意圖。
 
+
+## 排隊三條 lane 在網頁只認使用者那條；通知改灰字一行（#2592，2026-12-12）
+
+- 回合投影（`/api/state` 的 `queued_turn`、WS `turn_updated`、訊息頁 turns）帶 `queue_class`（`user`、`relay`、`daemon`）。缺欄位或空字串視為使用者那條（舊資料維持原行為）。
+- 輸入框上方的「已排隊」列、`撤回並放回`、composer 的「已有訊息排隊中」提示只看使用者 lane；`queuedSendFor`、`startingSend` 與 composer 狀態都只認這條。通知或 relay 排著時輸入框可打可送，不顯示任何擋字提示。
+- relay 與 daemon 通知排隊改成輸入框外一行可收合的灰字「另有 N 則通知排隊，會在你的訊息之後送」；展開看內文。relay 可撤回，但內文不進輸入框（daemon 對 relay lane 撤回回空字串、system 說明不寫「放回輸入框」）；daemon 通知不可撤。
+- 使用者訊息排著、且該 run 支援 send-now（`send_now_supported`、非 API bot）時，排隊列提供「現在插入」，走既有 `send-queued-now`。送出中按鈕停用、不重試、失敗不先刪本機排隊列：daemon 在 bot 鎖內以 `expect_run_id` 與畫面排隊提示把關，只按一次鍵且不寫 DB；回合在按下同時結束時回 `nothing_queued` 或 run 不符，原排隊原封不動。

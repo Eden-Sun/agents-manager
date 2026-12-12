@@ -1,5 +1,6 @@
 import type { Message, Turn } from '../api/types'
 import { t } from '../lib/i18n'
+import { isUserQueueLane } from './queuedSend'
 
 export interface StartingSend {
   turnId: string
@@ -10,7 +11,7 @@ export interface StartingSend {
 
 export function startingSend(turns: Record<string, Turn> | undefined, messages: Message[] | undefined): StartingSend | null {
   const turn = Object.values(turns ?? {})
-    .filter((t) => t.status === 'queued' && t.awaitsStart)
+    .filter((t) => t.status === 'queued' && t.awaitsStart && isUserQueueLane(t))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
   if (!turn) return null
   const msg = (messages ?? []).find((m) => m.turn_id === turn.id && m.role === 'user')

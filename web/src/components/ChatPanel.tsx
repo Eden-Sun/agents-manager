@@ -1,4 +1,4 @@
-import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
+import { QueuedInsertButton, SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
 import { ReplyQuoteBlock } from './ReplyQuoteBlock'
 import { ReplyQuoteCard } from './ReplyQuoteCard'
@@ -36,7 +36,7 @@ import { useVoiceInput } from './useVoiceInput'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
-import { queuedSendFor } from '../store/queuedSend'
+import { queuedNoticesFor, queuedSendFor } from '../store/queuedSend'
 import { isImeEnter } from '../lib/ime'
 import { msgTimeLabel, msgTimeTitle } from '../lib/msgTime'
 import { useLocalDay } from '../hooks/useLocalDay'
@@ -839,6 +839,16 @@ function Composer({
     }),
   )
   const queuedEscOffered = Boolean(queued) && runWorking && !isApiKind(botKind) && !state.inFlightTurnId
+  const noticesKey = useStore(
+    useShallow((s) => {
+      const list = queuedNoticesFor(s, botId)
+      return { key: list.length ? JSON.stringify(list) : null }
+    }),
+  ).key
+  const notices = noticesKey ? (JSON.parse(noticesKey) as ReturnType<typeof queuedNoticesFor>) : null
+  const withdrawQueuedNotice = useStore((s) => s.withdrawQueuedNotice)
+  const [noticesOpen, setNoticesOpen] = useState(false)
+  const [noticeBusy, setNoticeBusy] = useState<string | null>(null)
   const queuedAttachments = useStore((s) =>
     queued
       ? (s.messages[botId] ?? []).find((message) => message.turn_id === queued.turnId && message.role === 'user')?.attachments ?? NO_QUEUED_ATTACHMENTS
@@ -1012,6 +1022,7 @@ function Composer({
               {t('ESC 中斷')}
             </button>
           ) : null}
+          {state.inFlightTurnId && sendNowSupported && !isApiKind(botKind) ? <QueuedInsertButton botId={botId} /> : null}
           <button
             type="button"
             className="mini-btn"
@@ -1021,6 +1032,45 @@ function Composer({
           >
             {withdrawing ? t('撤回中…') : t('撤回並放回')}
           </button>
+        </div>
+      ) : null}
+      {notices ? (
+        <div className="composer-queued-notice" role="status">
+          <button
+            type="button"
+            className="composer-queued-notice-toggle"
+            aria-expanded={noticesOpen}
+            onClick={() => setNoticesOpen((open) => !open)}
+          >
+            {noticesOpen ? t('收起') : t('展開')}
+          </button>
+          <span>{t('另有 {n} 則通知排隊，會在你的訊息之後送', { n: notices.length })}</span>
+          {noticesOpen ? (
+            <div className="composer-queued-notice-list">
+              {notices.map((notice) => (
+                <div className="composer-queued-notice-item" key={notice.turnId}>
+                  <span className="composer-queued-notice-text" title={notice.text}>
+                    {notice.lane === 'relay' ? t('其他 bot：') : t('通知：')}
+                    {notice.text}
+                  </span>
+                  {notice.lane === 'relay' ? (
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={noticeBusy === notice.turnId}
+                      title={t('撤回這則排隊中的通知')}
+                      onClick={() => {
+                        setNoticeBusy(notice.turnId)
+                        void withdrawQueuedNotice(botId, notice.turnId).finally(() => setNoticeBusy(null))
+                      }}
+                    >
+                      {noticeBusy === notice.turnId ? t('撤回中…') : t('撤回')}
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {showLock ? (

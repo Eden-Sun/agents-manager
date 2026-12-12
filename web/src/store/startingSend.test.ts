@@ -17,6 +17,12 @@ test('a queued turn the daemon took for a stopped bot is the one waiting for the
   assert.equal(startingSendLabel(failed!, true), '啟動中，起來後自動送出：', '按了重新啟動、run 起來了：舊原因不算數')
 })
 
+test('relay lane 的 awaits_start 不是使用者的啟動中寄送', () => {
+  assert.equal(startingSend({ t1: turn({ queue_class: 'relay' }) }, [msg({})]), null)
+  assert.equal(startingSend({ t1: turn({ queue_class: 'daemon' }) }, [msg({})]), null)
+  assert.equal(startingSend({ t1: turn({ queue_class: 'user' }) }, [msg({})])?.turnId, 't1')
+})
+
 test('AGM queued dispatches and already-sent turns are not a starting send', () => {
   assert.equal(startingSend({ t1: turn({ awaitsStart: false }) }, [msg({})]), null, 'AGM 派工排的')
   assert.equal(startingSend({ t1: turn({ status: 'in_flight' }) }, [msg({})]), null, '已經送出去了')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { queuedSendFor } from './queuedSend.ts'
+import { queuedNoticesFor, queuedSendFor } from './queuedSend.ts'
 import type { Message, Turn } from '../api/types.ts'
 
 const turn = (extra: Partial<Turn> = {}) =>
@@ -40,6 +40,28 @@ const message = (extra: Partial<Message> = {}) =>
     created_at: '2026-09-30T00:00:00Z',
     ...extra,
   }) as Message
+
+test('queuedSendFor 只認使用者那條，通知與 relay 不算，缺 queue_class 的舊回合照舊算', () => {
+  const relay = turn({ id: 'tr', queue_class: 'relay', created_at: '2026-09-30T00:00:01Z' })
+  const daemon = turn({ id: 'td', queue_class: 'daemon', created_at: '2026-09-30T00:00:02Z' })
+  const msgs = [
+    message({ id: 'mr', turn_id: 'tr', content: '別的 bot 的話' }),
+    message({ id: 'md', turn_id: 'td', content: 'daemon 通知' }),
+  ]
+  assert.equal(queuedSendFor({ turns: { b1: { tr: relay, td: daemon } }, messages: { b1: msgs } }, 'b1'), null, '只有通知排著：沒有使用者的排隊')
+  const both = {
+    turns: { b1: { tr: relay, t1: turn({ queue_class: 'user', created_at: '2026-09-30T00:00:03Z' }), td: daemon } },
+    messages: { b1: [...msgs, message()] },
+  }
+  assert.deepEqual(queuedSendFor(both, 'b1'), { turnId: 't1', text: '排隊那句', attachments: ['a1'] }, '兩者都在：顯示使用者自己那筆')
+  const legacy = { turns: { b1: { t1: turn({ queue_class: undefined }) } }, messages: { b1: [message()] } }
+  assert.equal(queuedSendFor(legacy, 'b1')?.turnId, 't1', '缺欄位維持原行為')
+  assert.deepEqual(queuedNoticesFor(both, 'b1'), [
+    { turnId: 'tr', lane: 'relay', text: '別的 bot 的話' },
+    { turnId: 'td', lane: 'daemon', text: 'daemon 通知' },
+  ])
+  assert.deepEqual(queuedNoticesFor(legacy, 'b1'), [])
+})
 
 test('queuedSendFor projects only an awaits_idle queued turn and its user message', () => {
   const state = {

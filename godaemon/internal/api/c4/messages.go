@@ -82,13 +82,14 @@ type turn struct {
 	AwaitsStart      int64   `json:"awaits_start"`
 	AwaitsIdle       int64   `json:"awaits_idle"`
 	StartError       *string `json:"start_error"`
+	QueueClass       *string `json:"queue_class"`
 }
 
-const turnCols = `id, conversation_id, run_id, origin, status, delivery, client_request_id, native_session_id, native_turn_id, created_at, completed_at, delivery_verified, auto_resend, awaits_start, awaits_idle, start_error`
+const turnCols = `id, conversation_id, run_id, origin, status, delivery, client_request_id, native_session_id, native_turn_id, created_at, completed_at, delivery_verified, auto_resend, awaits_start, awaits_idle, start_error, queue_class`
 
 func scanTurn(rows *sql.Rows) (turn, error) {
 	var t turn
-	err := rows.Scan(&t.ID, &t.ConversationID, &t.RunID, &t.Origin, &t.Status, &t.Delivery, &t.ClientRequestID, &t.NativeSessionID, &t.NativeTurnID, &t.CreatedAt, &t.CompletedAt, &t.DeliveryVerified, &t.AutoResend, &t.AwaitsStart, &t.AwaitsIdle, &t.StartError)
+	err := rows.Scan(&t.ID, &t.ConversationID, &t.RunID, &t.Origin, &t.Status, &t.Delivery, &t.ClientRequestID, &t.NativeSessionID, &t.NativeTurnID, &t.CreatedAt, &t.CompletedAt, &t.DeliveryVerified, &t.AutoResend, &t.AwaitsStart, &t.AwaitsIdle, &t.StartError, &t.QueueClass)
 	return t, err
 }
 

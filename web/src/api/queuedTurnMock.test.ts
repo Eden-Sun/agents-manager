@@ -1,7 +1,41 @@
-import test from 'node:test'
+import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { MockTransport } from './mock.ts'
+import { useManualMockClock } from './mockClock.ts'
 import { ApiError } from './types.ts'
+
+before(() => void useManualMockClock(true))
+after(() => void useManualMockClock(false))
+
+test('mock 三條佇列：queued_turn 先取使用者那條，send-queued-now 只送使用者那則且只送一次', async () => {
+  const mock = new MockTransport()
+  const internals = mock as unknown as {
+    bots: { id: string; name: string }[]
+    turns: { id: string; queue_class?: string; status: string }[]
+    messages: { turn_id: string | null; sent_via?: string | null }[]
+  }
+  const botId = internals.bots.find((bot) => bot.name === 'am-claude')!.id
+  mock.queuedLanesScene(botId)
+  const lanes = internals.turns.filter((t) => t.status === 'queued').map((t) => t.queue_class).sort()
+  assert.deepEqual(lanes, ['daemon', 'relay', 'user'])
+  const snapshot = await mock.request('GET', '/state') as { projects: { bots: { id: string; queued_turn?: { id: string; queue_class?: string } | null }[] }[] }
+  const projected = snapshot.projects.flatMap((project) => project.bots).find((bot) => bot.id === botId)?.queued_turn
+  assert.equal(projected?.queue_class, 'user', 'queued_turn 先送使用者那條')
+  await assert.rejects(
+    () => mock.request('POST', `/bots/${botId}/send-queued-now`, { expect_run_id: 'wrong-run' }),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'run mismatch',
+  )
+  await mock.request('POST', `/bots/${botId}/send-queued-now`, {})
+  const sentMsg = internals.messages.find((m) => m.sent_via === 'send_now')
+  assert.ok(sentMsg, '使用者那則被送出')
+  assert.equal(internals.turns.find((t) => t.id === sentMsg!.turn_id)?.status, 'in_flight')
+  assert.equal(internals.turns.filter((t) => t.status === 'queued').length, 2, '通知與 relay 還排著')
+  await assert.rejects(
+    () => mock.request('POST', `/bots/${botId}/send-queued-now`, {}),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'nothing_queued',
+    '再按一次：沒有東西可送，不重送',
+  )
+})
 
 test('mock prompt persists one awaits_idle turn, rejects a second slot, and withdraws with text and attachment IDs', async () => {
   const mock = new MockTransport()

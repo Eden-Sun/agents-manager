@@ -80,6 +80,27 @@ func TestWithdrawingAWaitingSendReturnsItsTextAndAttachmentsOnce(t *testing.T) {
 	}
 }
 
+func TestWithdrawRelayQueuedTurnReturnsNoTextAndNoDraftNote(t *testing.T) {
+	e := newEnv(t, "")
+	ctx := context.Background()
+	bot := e.bot("relay-withdraw", "claude")
+	conv := e.conv(bot.ID)
+	turn := db.NewULID()
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, client_request_id, created_at, queue_class, awaits_idle) VALUES (?,?,'external','queued','pending','relay-crid',?,'relay',1)", turn, conv, db.Now())
+	e.exec("INSERT INTO messages (id, conversation_id, turn_id, role, content, source, relay_from, created_at) VALUES (?,?,?,'user','其他 bot 派來的排隊訊息','web','sender-bot',?)", db.NewULID(), conv, turn, db.Now())
+	got, err := e.svc.WithdrawTurn(ctx, turn)
+	if err != nil || got.Text != "" || len(got.Attachments) != 0 {
+		t.Fatal(got, err)
+	}
+	sameList(t, e.values("SELECT status||'/'||delivery FROM turns WHERE id=?", turn), []string{"failed/failed"})
+	if n := e.count("SELECT COUNT(*) FROM messages WHERE turn_id=? AND role='system' AND content LIKE '%放回輸入框%'", turn); n != 0 {
+		t.Fatal(n)
+	}
+	if _, err := e.svc.WithdrawTurn(ctx, turn); !isConflict(err) {
+		t.Fatal("撤掉的不能再取消一次", err)
+	}
+}
+
 func TestOnlyTheVerifiedSenderMayWithdrawItsQueuedRelay(t *testing.T) {
 	e := newEnv(t, "")
 	ctx := context.Background()

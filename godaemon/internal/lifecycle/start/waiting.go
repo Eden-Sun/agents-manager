@@ -162,6 +162,8 @@ func (s *Service) WithdrawTurnBySender(ctx context.Context, turn ports.TurnID, s
 	return nil
 }
 
+const relayWithdrawnWhy = "使用者撤回了這則其他 bot 派來的排隊訊息：沒有送出，不會再送。"
+
 func WithdrawnNote(text string, awaitedStart bool) string {
 	flat := strings.Join(strings.Fields(text), " ")
 	quote := flat
@@ -210,14 +212,18 @@ func (s *Service) WithdrawTurn(ctx context.Context, turn ports.TurnID) (Withdraw
 	if !found {
 		return WithdrawnPrompt{}, up(sql.ErrNoRows)
 	}
-	restores := awaitsStart == 1 || (awaitsIdle == 1 && origin == "web")
+	relay := queueClass == string(ports.QueueClassRelay) && (awaitsIdle == 1 || awaitsStart == 1)
+	restores := !relay && (awaitsStart == 1 || (awaitsIdle == 1 && origin == "web"))
 	notice := queueClass == string(ports.QueueClassDaemonNotice)
 	refused := conflict("turn is not waiting for its bot to start", map[string]any{"turn_id": turn, "status": status})
-	if status != "queued" || !(restores || notice) {
+	if status != "queued" || !(restores || notice || relay) {
 		return WithdrawnPrompt{}, refused
 	}
 	var out WithdrawnPrompt
 	why := lcaux.WithdrawnWhy
+	if relay {
+		why = relayWithdrawnWhy
+	}
 	if restores {
 		var content string
 		var encoded sql.NullString

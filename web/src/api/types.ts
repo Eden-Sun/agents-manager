@@ -499,6 +499,7 @@ export interface Turn {
   awaitsIdle: boolean
   startError: string | null
   client_request_id: string | null
+  queue_class?: string | null
   created_at: string
   completed_at: string | null
 }
