@@ -279,9 +279,10 @@ func (s *Service) watch(in install) {
 		s.d.Emit(ctx, EventDone, completion(in, end, false, true))
 		return
 	}
-	s.d.HostChanged(ctx, in.fence)
 	if err != nil {
 		slog.Warn("re-detect after tool install failed", "host", in.host, "error", err)
+	} else {
+		s.d.HostChanged(ctx, in.fence)
 	}
 	s.finish(ctx, in, end, err == nil && detected.Tools[in.kind].Installed)
 }

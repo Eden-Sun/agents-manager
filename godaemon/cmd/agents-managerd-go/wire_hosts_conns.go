@@ -17,7 +17,6 @@ var hostConnGaps = map[string]string{
 	"peers.RearmRelay":    "W1D #2529：relay-watch rearm",
 	"peers.BeforeDetect":  "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
 	"peers.BeforeTighten": "W2 #2521：remote purge",
-	"peers.AfterTighten":  "W2 #2521：remote guard",
 	"peers.Autostart":     "W2 #2521：主機連上後的 autostart",
 }
 
