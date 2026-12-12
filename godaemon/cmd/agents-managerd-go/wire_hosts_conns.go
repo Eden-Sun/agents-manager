@@ -196,7 +196,7 @@ func (p *hostConnPeers) identities(ctx context.Context) []tools.Identity {
 }
 
 func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {
-	return hostloops.ToolsAliases{Cache: cache, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
+	return hostloops.ToolsAliases{Cache: cache, Auth: auth, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
 }
 
 func hostVersions(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache, m *mgr.Manager) hostloops.MgrVersions {
