@@ -404,6 +404,26 @@ mod tests {
         (result, store.get().await, toml::from_str(latest).unwrap())
     }
 
+    #[tokio::test]
+    async fn a_concurrent_empty_value_in_freeform_config_refuses_undo() {
+        for section in ["[projects.role_policy.manager]", "[projects.bots.runtime_override]"] {
+            let mut prefix = "[[projects]]\nid='project'\npath='/fake'\nlabel='project'\n".to_string();
+            if section.contains("bots") {
+                prefix.push_str("[[projects.bots]]\nid='bot'\nname='worker'\nkind='claude'\n");
+            }
+            prefix.push_str(section);
+            let before = format!("{prefix}\nskip=['x']\nkeep='yes'\n");
+            let applied = format!("{prefix}\nkeep='yes'\n");
+            for empty in ["[]", "{}"] {
+                let latest = format!("{prefix}\nskip={empty}\nkeep='yes'\n");
+                let (result, actual, expected) = undo_on_disk(&before, &applied, &latest).await;
+                let error = result.unwrap_err();
+                assert!(error.to_string().contains("skip"), "{error:#}");
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
     fn project(id: &str, host: &str, path: &str, bots: &[(&str, &str)]) -> String {
         let bots: String = bots.iter().map(|(id, name)| format!("[[projects.bots]]\nid='{id}'\nname='{name}'\nkind='claude'\n")).collect();
         format!("[[projects]]\nid='{id}'\nlabel='{id}'\nhost='{host}'\npath='{path}'\n{bots}")
