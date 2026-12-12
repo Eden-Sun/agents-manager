@@ -17,9 +17,26 @@ var DefaultWriteTimestampFields = []string{
 	"bots.created_at",
 	"composer_drafts.updated_at",
 	"http.GET /api/drafts.updated_at",
-	"http.PATCH /api/projects/{id}/ledger/items/{item_id}.updated_at",
-	"http.POST /api/projects/{id}/ledger/items.created_at",
-	"http.POST /api/projects/{id}/ledger/items.updated_at",
+	"http.GET /api/projects/{id}/ledger.created_at",
+	"http.GET /api/projects/{id}/ledger.updated_at",
+	"http.GET /api/projects/{id}/lineage.created_at",
+	"http.GET /api/projects/{id}/lineage.updated_at",
+	"http.PATCH /api/projects/{id}/ledger/{item_id}.created_at",
+	"http.PATCH /api/projects/{id}/ledger/{item_id}.updated_at",
+	"http.PATCH /api/projects/{id}/lineage/claim/{claim_id}.created_at",
+	"http.PATCH /api/projects/{id}/lineage/claim/{claim_id}.updated_at",
+	"http.POST /api/projects/{id}/ledger.created_at",
+	"http.POST /api/projects/{id}/ledger.updated_at",
+	"http.POST /api/projects/{id}/lineage.created_at",
+	"http.POST /api/projects/{id}/lineage.updated_at",
+	"http.POST /api/projects/{id}/lineage/advance.created_at",
+	"http.POST /api/projects/{id}/lineage/advance.updated_at",
+	"http.POST /api/projects/{id}/lineage/claim.created_at",
+	"http.POST /api/projects/{id}/lineage/claim.updated_at",
+	"http.POST /api/projects/{id}/lineage/claim/{claim_id}/abandon.created_at",
+	"http.POST /api/projects/{id}/lineage/claim/{claim_id}/abandon.updated_at",
+	"http.POST /api/projects/{id}/lineage/retire.created_at",
+	"http.POST /api/projects/{id}/lineage/retire.updated_at",
 	"http.PUT /api/drafts/{key}.updated_at",
 	"http.PUT /api/identities/{name}/agy-kickstart.updated_at",
 	"http.PUT /api/identities/{name}/disabled.updated_at",
@@ -29,6 +46,10 @@ var DefaultWriteTimestampFields = []string{
 	"ledger_events.created_at",
 	"ledger_items.created_at",
 	"ledger_items.updated_at",
+	"lineage_claims.created_at",
+	"lineage_claims.updated_at",
+	"lineage_sessions.created_at",
+	"lineage_sessions.updated_at",
 	"projects.created_at",
 	"ws.agy_kickstart_prefs_changed.updated_at",
 	"ws.draft_updated.updated_at",
@@ -242,6 +263,7 @@ type DiffOptions struct {
 	TimestampSlackMS        int64
 	DerivedTimestamps       []DerivedTimestamp
 	refs                    *ulidRefs
+	ActualIDs               map[string]string
 }
 
 type dbColumn struct {
@@ -373,7 +395,7 @@ func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
 			continue
 		}
 		expNorm, expStr := prepareJSON(r.ExpectedBody, false, opts.RedactContent, ignoreMap, nil)
-		actNorm, actStr := prepareJSON(r.ActualBody, true, opts.RedactContent, ignoreMap, opts.Tracker)
+		actNorm, actStr := prepareJSON([]byte(replaceIDs(string(r.ActualBody), opts.ActualIDs)), true, opts.RedactContent, ignoreMap, opts.Tracker)
 		scope := "http." + r.RoutePattern
 		if r.RoutePattern == "" {
 			scope = "http." + r.Method + " " + r.Path
@@ -488,17 +510,17 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 			continue
 		}
 
-		expRows, err := readTableRows(ctx, expectedDB, table, commonCols, false, opts.RedactContent, nil)
+		expRows, err := readTableRows(ctx, expectedDB, table, commonCols, false, opts.RedactContent, nil, nil)
 		if err != nil {
 			return rep, fmt.Errorf("read expected %s: %w", table, err)
 		}
-		actRows, err := readTableRows(ctx, actualDB, table, commonCols, opts.MaskActualDB, opts.RedactContent, opts.Tracker)
+		actRows, err := readTableRows(ctx, actualDB, table, commonCols, opts.MaskActualDB, opts.RedactContent, opts.Tracker, opts.ActualIDs)
 		if err != nil {
 			return rep, fmt.Errorf("read actual %s: %w", table, err)
 		}
 		var initRows map[string]map[string]sql.NullString
 		if initDB != nil && initSet[table] {
-			initRows, err = readTableRows(ctx, initDB, table, commonCols, false, opts.RedactContent, nil)
+			initRows, err = readTableRows(ctx, initDB, table, commonCols, false, opts.RedactContent, nil, nil)
 			if err != nil {
 				return rep, fmt.Errorf("read init %s: %w", table, err)
 			}
@@ -725,6 +747,9 @@ func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow
 	if len(httpRecords) == 0 || ev.TraceSeq == 0 {
 		return TimeWindow{}, true
 	}
+	if ev.Reconcile {
+		return TimeWindow{}, false
+	}
 	for i, h := range httpRecords {
 		if h.Seq == 0 {
 			continue
@@ -815,7 +840,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 	}
 	actNorms := make([]normWS, len(actual))
 	for i, a := range actual {
-		n, s := prepareJSON(a.Data, opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
+		n, s := prepareJSON([]byte(replaceIDs(string(a.Data), opts.ActualIDs)), opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
 		n = opts.refs.substitute(n, false)
 		actNorms[i] = normWS{kind: a.EventKind, norm: n, str: s}
 	}
@@ -1108,7 +1133,7 @@ func tableColumns(ctx context.Context, conn *sql.DB, table string) ([]dbColumn, 
 	return out, rows.Err()
 }
 
-func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool, tracker *MaskTracker) (map[string]map[string]sql.NullString, error) {
+func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool, tracker *MaskTracker, ids map[string]string) (map[string]map[string]sql.NullString, error) {
 	selectCols := make([]string, len(cols))
 	for i, c := range cols {
 		selectCols[i] = fmt.Sprintf("CAST(%s AS TEXT)", quoteIdent(c.Name))
@@ -1142,6 +1167,9 @@ func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbCol
 		rowMap := make(map[string]sql.NullString, len(cols))
 		for i, c := range cols {
 			v := vals[i]
+			if v.Valid {
+				v.String = replaceIDs(v.String, ids)
+			}
 			if applyMask && v.Valid {
 				v.String = maskDBColumnValue(table, c.Name, v.String, redactContent, tracker)
 			}

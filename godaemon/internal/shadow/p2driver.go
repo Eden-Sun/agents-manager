@@ -1,7 +1,6 @@
 package shadow
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -194,6 +193,7 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 		query = *h.Query
 		target += "?" + query
 	}
+	target = env.IDs.Forward(target)
 
 	var bodyReader io.Reader
 	omittedReq := false
@@ -201,7 +201,7 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 		if isOmittedBody(h.ReqBody) {
 			omittedReq = true
 		} else {
-			bodyReader = bytes.NewReader(h.ReqBody)
+			bodyReader = strings.NewReader(env.IDs.Forward(string(h.ReqBody)))
 		}
 	}
 
@@ -274,6 +274,13 @@ func (d *P2HTTPDriver) handleHTTP(ctx context.Context, env *Env, entry TraceEntr
 
 	captured.ActualStatus = rec.Code
 	captured.ActualBody = append([]byte(nil), rec.Body.Bytes()...)
+	if learnsIDs(h.Status, rec.Code, h.ResBody) {
+		env.IDs.Learn(h.ResBody, captured.ActualBody)
+	}
 	env.RecordHTTP(captured)
 	return true, nil
+}
+
+func learnsIDs(expectedStatus, actualStatus int, expectedBody json.RawMessage) bool {
+	return actualStatus == expectedStatus && !isOmittedBody(expectedBody)
 }

@@ -84,7 +84,7 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 	}
 	t := refTable{name: table, cols: cols, pk: pks[0].Name, initIDs: map[string]bool{}}
 	if initDB != nil {
-		if rows, err := readTableRows(ctx, initDB, table, cols, false, false, nil); err == nil {
+		if rows, err := readTableRows(ctx, initDB, table, cols, false, false, nil, nil); err == nil {
 			for _, r := range rows {
 				t.initIDs[r[t.pk].String] = true
 			}
@@ -94,7 +94,7 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 		conn *sql.DB
 		dst  *[]map[string]sql.NullString
 	}{{expectedDB, &t.exp}, {actualDB, &t.act}} {
-		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil)
+		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil, nil)
 		if err != nil {
 			return refTable{}, false, fmt.Errorf("read %s for ulid refs: %w", table, err)
 		}
