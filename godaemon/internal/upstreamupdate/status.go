@@ -207,6 +207,9 @@ func NoticeText(s Status) string {
 	if s.Kind == "agy" {
 		return fmt.Sprintf("agy 上游有新版 %s（%s）：到設定頁「更新檢查」按更新（官方 manifest＋sha512 驗證，不跑 install.sh）；跑著的 agy bot 不會被打斷，重啟才會換版", latest, s.behindInUse("%s 磁碟上是 %s"))
 	}
+	if s.Kind == "muse" {
+		return fmt.Sprintf("muse 上游有新版 %s（%s）：由 AG Man 安裝（`%s`，下載約 450 MB）；跑著的 muse bot 不會自己換版，裝好後重啟才換", latest, s.behindInUse("%s 磁碟上是 %s"), MuseInstall)
+	}
 	if s.Kind != "claude" {
 		return fmt.Sprintf("%s 上游有新版 %s（%s）：需先安裝，裝好才會出現「重啟套用」", s.Kind, latest, s.behindInUse("%s 磁碟上是 %s"))
 	}
@@ -238,6 +241,8 @@ func ErrorText(s Status) string {
 		from = "x.ai 的 grok 發佈位置"
 	} else if s.Kind == "agy" {
 		from = "agy 官方 manifest"
+	} else if s.Kind == "muse" {
+		from = "muse-stable channel"
 	}
 	why := "未知原因"
 	if s.Error != nil {

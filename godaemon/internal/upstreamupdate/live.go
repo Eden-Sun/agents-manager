@@ -69,6 +69,9 @@ func upstreamURL(kind string) (string, bool) {
 	if kind == "grok" {
 		return GrokStableURL, true
 	}
+	if kind == "muse" {
+		return MuseChannelURL, true
+	}
 	return "", false
 }
 
@@ -93,6 +96,9 @@ func (l Live) FetchLatest(ctx context.Context, kind string) (string, error) {
 	}
 	if kind == "grok" {
 		return GrokLatest(raw)
+	}
+	if kind == "muse" {
+		return MuseLatest(raw)
 	}
 	return HerdrLatest(raw)
 }
@@ -152,10 +158,7 @@ func (l Live) Installed(ctx context.Context, host, kind string) (string, error) 
 	return *ht.HerdrCLI, nil
 }
 
-func (l Live) InUse(ctx context.Context, host, kind string) bool {
-	if kind == "herdr" {
-		return true
-	}
+func (l Live) Running(ctx context.Context, host, kind string) (int64, error) {
 	var running int64
 	err := l.Store.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, sqlRunningCount, kind, host)
@@ -170,6 +173,14 @@ func (l Live) InUse(ctx context.Context, host, kind string) bool {
 		}
 		return rows.Err()
 	})
+	return running, err
+}
+
+func (l Live) InUse(ctx context.Context, host, kind string) bool {
+	if kind == "herdr" {
+		return true
+	}
+	running, err := l.Running(ctx, host, kind)
 	if err != nil {
 		slog.Warn("upstream_update: 查不到 run，當作在用", "host", host, "kind", kind, "error", err)
 		return true

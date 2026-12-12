@@ -9,7 +9,7 @@ import (
 
 const PreloginTimeout = 300 * time.Second
 
-var preloginKinds = [4]string{"claude", "codex", "grok", "agy"}
+var preloginKinds = [5]string{"claude", "codex", "grok", "agy", "muse"}
 
 type PreloginResult struct {
 	State  string

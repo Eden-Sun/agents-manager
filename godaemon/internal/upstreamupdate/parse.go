@@ -21,9 +21,11 @@ const (
 	GrokStableURL     = "https://storage.googleapis.com/grok-build-public-artifacts/cli/stable"
 	GrokUpdateCommand = "grok update"
 	AgyManifestBase   = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+	MuseChannelURL    = "https://api.meta.ai/muse-code/channels/muse-stable"
+	MuseInstall       = "MUSE_NO_AUTO_UPDATE=0 MUSE_SYNC_UPDATE=1 muse --version"
 )
 
-var Kinds = [5]string{"claude", "codex", "herdr", "grok", "agy"}
+var Kinds = [6]string{"claude", "codex", "herdr", "grok", "agy", "muse"}
 
 func versionString(s string) (string, bool) {
 	parts, ok := rstime.ParseVersion(s)
@@ -87,6 +89,9 @@ func SourceURL(kind string) string {
 	if kind == "agy" {
 		return AgyManifestBase
 	}
+	if kind == "muse" {
+		return MuseChannelURL
+	}
 	return npmClaudePage
 }
 
@@ -118,6 +123,38 @@ func GrokLatest(body string) (string, error) {
 		head = head[:60]
 	}
 	return "", fmt.Errorf("grok 的 stable 指標看不懂：「%s」", string(head))
+}
+
+func museCore(raw string) (string, bool) {
+	core, _, _ := strings.Cut(raw, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == "" || len(p) > 9 || strings.Trim(p, "0123456789") != "" {
+			return "", false
+		}
+	}
+	return core, true
+}
+
+func MuseLatest(body string) (string, error) {
+	var doc any
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		return "", fmt.Errorf("讀 muse channel 回應失敗：%v", err)
+	}
+	root, _ := doc.(map[string]any)
+	raw, ok := root["version"].(string)
+	if !ok {
+		return "", errors.New("muse channel 回應沒有 version")
+	}
+	core, ok := museCore(raw)
+	if !ok {
+		head := []rune(raw)
+		return "", fmt.Errorf("muse channel 的 version 看不懂：「%s」", string(head[:min(len(head), 60)]))
+	}
+	return core, nil
 }
 
 func rustLines(s string) []string {
