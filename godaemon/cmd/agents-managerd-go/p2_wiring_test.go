@@ -163,11 +163,6 @@ func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
 }
 
 var p2NeedsRuntime = []string{
-	"GET /api/bots/{id}/credential/rotate",
-	"GET /api/bots/{id}/fork",
-	"GET /api/bots/{id}/pane/move-to-tab",
-	"GET /api/bots/{id}/restore",
-	"GET /api/bots/{id}/role",
 	"GET /api/bots/{id}/share",
 	"GET /api/build/remote",
 	"GET /api/changelog",
@@ -191,10 +186,12 @@ var p2NeedsRuntime = []string{
 
 func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 	do, names := p2Setup(t)
+	uncheckedReads := slices.Clone(p2NeedsRuntime)
 	for _, group := range names {
 		for _, route := range p2Groups[group] {
 			code, seen := do(group, route, p2Token)
-			if slices.Contains(p2NeedsRuntime, route) {
+			if i := slices.Index(uncheckedReads, route); i >= 0 && strings.HasPrefix(route, "GET ") {
+				uncheckedReads = slices.Delete(uncheckedReads, i, i+1)
 				if !forwardedOnly(route, code, seen) {
 					t.Errorf("%s with group %s has no runtime here and must go to Rust untouched, got %d %v", route, group, code, seen)
 				}
@@ -210,5 +207,8 @@ func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 				t.Errorf("%s with group %s must reach Go's readiness gate, got %d %v", route, group, code, seen)
 			}
 		}
+	}
+	if len(uncheckedReads) != 0 {
+		t.Errorf("runtime-dependent GETs missing from the P2 group matrix: %v", uncheckedReads)
 	}
 }
