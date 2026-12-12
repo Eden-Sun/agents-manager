@@ -86,7 +86,7 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 | `/api/bots/{id}` 與 `/api/bots/{id}/…` | 該路由註冊的 GET／POST／PATCH／DELETE | 否；`POST /prompt` 是例外 | 本 bot、其後代 child。角色 bot 不會因此取得通用 bot API 跨讀寫權；`/prompt` 仍須通過 `relay_auth` 的 sender proof；`/keys`、`/text` 仍 User-only；上傳附件只可寫本 bot 或 child。 |
 | `/api/projects/{id}` 與 `/api/projects/{id}/…` | 該路由註冊的 GET／POST／PATCH／DELETE | 否 | 專案內含本 bot 或其後代 child 即屬授權範圍。Git、Issue、建立 bot 等一般專案操作不隨角色擴權。 |
 | `/api/turns/{id}/abandon`、`/withdraw`；`/api/attachments/{id}` | POST；GET | 否 | 由 turn 的 conversation 或 attachment row 反查擁有 bot，再套用本 bot／後代 child 範圍；AGM 角色不會因此取得跨 bot 的回合或附件。`/withdraw` 只給 User（一般 Bot 與 AGM 角色均 403 `user_only`，#989），`/abandon` 給 User 與已登記 AGM 角色。沒有獨立的 `/api/runs/{id}` 路由。 |
-| `/api/search/messages`、敏感的 `/api/supervisor…` GET | GET | User／AGM 角色 | 這些跨 bot 或內含管理狀態的讀取只限 User 與已登記 AGM 角色；一般 Bot 回 403 `role_required`，Service 仍受明列 path scope 限制。 |
+| `/api/search/messages`、敏感的 `/api/supervisor…` GET | GET | User／AGM 角色 | 這些跨 bot 或內含管理狀態的讀取只限 User 與已登記 AGM 角色；一般 Bot 與 child 憑證回 403 `role_required`，Service 仍受明列 path scope 限制。 |
 | `/api/supervisor/assignments/{id}`、`/review` | GET；POST | 只限授權交辦 | 一般 Bot 的 GET 由 AGM gate 拒絕；User 與已登記 AGM 角色可讀。`/review` 仍需既有 AGM 角色閘。 |
 | `/api/state` | GET | User 或 Bot principal | User 取得完整狀態；Bot 只取得自己與 descendants 所在的 projects/bots，並移除全域 hosts／identities／updates／deploy wait／default session 資訊及 Bot 設定秘密、已讀狀態。 |
 | `/api/drafts[/{key}]`、read-mark、memory/process（`POST /api/mem/processes/kill` 例外：已登記 AGM 角色可呼叫，見完整表）、`/api/intents`、`/api/build-slots` | GET／PUT／POST | 僅 User | 跨 bot／主機診斷、recovery journal、build 佇列、草稿、read marks 與 pane preview 是 UI 狀態；Bot（含 AGM 角色）一律 `403 user_only`。 |

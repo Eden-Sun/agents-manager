@@ -1,5 +1,6 @@
 //! Supervisor composition adapters: HTTP handlers and App-backed middleware.
 
+use crate::api::RequestPrincipal;
 use crate::state::App;
 use axum::extract::State;
 use axum::middleware::Next;
@@ -20,6 +21,9 @@ pub mod runtime;
 
 /// Route middleware stays at the App boundary; the lower role checks only need the DB port.
 pub async fn gate_plain_bots(State(app): State<Arc<App>>, req: axum::extract::Request, next: Next) -> Response {
+    if let Some(RequestPrincipal::Child { child_id, .. }) = req.extensions().get::<RequestPrincipal>() {
+        return bot_requests::plain_bot_forbidden(child_id, "這支只給 AGM 角色（巡檢／協調者）或使用者").into_response();
+    }
     match bot_requests::forbid_plain_bot(&app, req.headers()).await {
         Ok(()) => next.run(req).await,
         Err(error) => error.into_response(),

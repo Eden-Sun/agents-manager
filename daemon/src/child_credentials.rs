@@ -97,6 +97,15 @@ mod tests {
         sqlx::query("UPDATE child_credentials SET state='active',child_bot_id=?,run_id=? WHERE spawn_id=?").bind(&child.id).bind(&run_id).bind(&spawn).execute(&e.app.db).await.unwrap();
         let active = router.clone().oneshot(request("GET", "/api/state")).await.unwrap();
         assert_eq!(active.status(), StatusCode::OK);
+        for path in ["/api/search/messages?q=hello", "/api/supervisor", "/api/supervisor/state", "/api/supervisor/inbox", "/api/supervisor/assignments", "/api/supervisor/evidence", "/api/supervisor/responder"] {
+            let gated = router.clone().oneshot(request("GET", path)).await.unwrap();
+            assert_eq!(gated.status(), StatusCode::FORBIDDEN, "{path}");
+            let body: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(gated.into_body(), 64 * 1024).await.unwrap()).unwrap();
+            assert_eq!(body["reason"], "role_required", "{path}");
+            assert_eq!(body["bot_id"], child.id.as_str(), "{path}");
+            let user = Request::builder().method("GET").uri(path).header("host", "127.0.0.1:7799").header("X-AM-Token", &e.app.ui_token).body(Body::empty()).unwrap();
+            assert_ne!(router.clone().oneshot(user).await.unwrap().status(), StatusCode::FORBIDDEN, "{path}");
+        }
         sqlx::query("UPDATE runs SET native_session_id=NULL WHERE id=?").bind(&run_id).execute(&e.app.db).await.unwrap();
         let unknown = router.clone().oneshot(request("GET", "/api/state")).await.unwrap();
         assert_eq!(unknown.status(), StatusCode::SERVICE_UNAVAILABLE);
