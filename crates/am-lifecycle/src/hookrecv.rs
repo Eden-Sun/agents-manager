@@ -2451,6 +2451,10 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 Some(r) => db::in_flight_turn(app.db(), &r.id).await?,
                 None => None,
             };
+            let too_early = match target.as_ref().filter(|_| provider == "muse") {
+                Some(t) => muse_stops::predates_delivery(app, body, t).await?,
+                None => false,
+            };
             let (target, user) = match target {
                 Some(t) if t.delivery == "unknown" => {
                     let seen = Box::pin(completion_user_texts(
@@ -2472,7 +2476,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                             )).await?;
                             let ours = with_supplements(app, &t.id, t.prompt_text.as_deref()).await?;
                             let late_prompt = with_supplements(app, &late.id, turn_prompt(app, &late).await?.as_deref()).await?;
-                            if (none_match(ours.as_deref(), &seen) || (provider == "muse" && ours.is_none()))
+                            if (too_early || none_match(ours.as_deref(), &seen) || (provider == "muse" && ours.is_none()))
                                 && !seen.is_empty()
                                 && late_prompt.is_some()
                                 && !none_match(late_prompt.as_deref(), &seen)
@@ -2488,13 +2492,9 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 }
                 other => (other, user),
             };
-            if provider == "muse" {
-                if let Some(t) = &target {
-                    if muse_stops::predates_delivery(app, body, t).await? {
-                        tracing::info!(turn = %t.id, bot = %bot.id, "muse Stop predates delivery; leaving the turn in flight");
-                        return Ok(());
-                    }
-                }
+            if let Some(t) = target.as_ref().filter(|_| too_early) {
+                tracing::info!(turn = %t.id, bot = %bot.id, "muse Stop predates delivery; leaving the turn in flight");
+                return Ok(());
             }
             let body_text = assistant.clone().unwrap_or_default();
 

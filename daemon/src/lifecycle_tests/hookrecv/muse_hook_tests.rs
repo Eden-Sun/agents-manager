@@ -155,7 +155,7 @@ async fn a_muse_stop_beyond_the_log_tail_recovers_any_matching_submit_and_leaves
     let old = sent_turn(app, &bot, &run, "Please finish task alpha", &muse_at(-6000)).await;
     let submitted = muse_at(-5000);
     assert!(receive_at(app, &bot, submit_for(session, "alpha", "Please finish task alpha"), &submitted, false).await);
-    assert!(receive_at(app, &bot, submit_for(session, "alpha", "A queued sentence from the same hook id"), &submitted, false).await);
+    assert!(receive_at(app, &bot, submit_for(session, "alpha", "Please finish task beta"), &submitted, false).await);
     let original_message = fallback(app, &bot, &old).await;
     let next = sent_turn(app, &bot, &run, "Please finish task beta", &muse_at(-2000)).await;
 
