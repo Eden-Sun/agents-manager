@@ -9,7 +9,7 @@ scripts/ops/claude-release-kick.sh  bin/claude-release-kick.sh
 scripts/ops/claude_binary_diff.py  bin/claude_binary_diff.py
 scripts/ops/build-web-bundle.py    bin/build-web-bundle.py
 scripts/ops/daemon-update-kick.sh   bin/daemon-update-kick.sh
-scripts/ops/daemon-boot.sh          bin/daemon-boot.sh          linux
+scripts/ops/daemon-boot.sh          bin/daemon-boot.sh          linux shared
 # 換版與開機腳本（daemon-*、post-swap-check）互相以同層路徑找對方，整組標 shared，首次安裝即裝齊。
 scripts/ops/daemon-guard.sh         bin/daemon-guard.sh         shared
 scripts/ops/daemon-engine.sh        bin/daemon-engine.sh        shared

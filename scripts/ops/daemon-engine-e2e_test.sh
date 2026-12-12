@@ -337,7 +337,7 @@ open("$S/slow.started", "w").close()
 time.sleep(40)
 open("$S/slow.clean", "w").close()
 PY
-    AM_GO_LIVE_ARGS="-I $S/slow.py" start_engine go >/dev/null 2>&1
+    python3 "$HERE/daemon-start.py" --engine go --data-dir "$DATA" --bin "$AM_GO_BIN" --live-args "-I $S/slow.py" "$REPO" "$DAEMON_LOG" >/dev/null 2>&1
     sleep 2
     local sp rc
     sp=$(live_pid "$AM_GO_BIN")
