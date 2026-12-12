@@ -191,9 +191,14 @@ func (s *Service) run(ctx context.Context, job Job, fp string) bool {
 			prompt += fmt.Sprintf("\nPrevious attempt failed validation or API processing: %s. Correct the response and return the required JSON.\n", failure)
 		}
 	}
+	if done == nil && ctx.Err() != nil {
+		return false
+	}
+	persist, stop := claudeapi.PersistContext(ctx)
+	defer stop()
 	s.gate.Lock()
 	defer s.gate.Unlock()
-	rec, ok := LoadFingerprint(ctx, s.Files, s.DataDir, fp)
+	rec, ok := LoadFingerprint(persist, s.Files, s.DataDir, fp)
 	if !ok {
 		rec = blank(job)
 	}
@@ -201,16 +206,16 @@ func (s *Service) run(ctx context.Context, job Job, fp string) bool {
 	rec.Fingerprint, rec.AnsweredAt = fp, &now
 	if done == nil {
 		rec.Status, rec.ErrorKind, rec.FellBack = "failed", &failure, false
-		_ = Save(ctx, s.Files, s.DataDir, rec)
+		_ = Save(persist, s.Files, s.DataDir, rec)
 		return false
 	}
 	rec.Status, rec.Result, rec.Model, rec.InputTokens, rec.OutputTokens = "completed", &done.text, &done.model, nil, nil
 	if done.usage != nil {
 		rec.InputTokens, rec.OutputTokens = done.usage.InputTokens, done.usage.OutputTokens
 	}
-	_ = Save(ctx, s.Files, s.DataDir, rec)
+	_ = Save(persist, s.Files, s.DataDir, rec)
 	if job.Kind == "herdr" {
-		s.markHerdrKickDone(ctx, job.To)
+		s.markHerdrKickDone(persist, job.To)
 	}
 	return true
 }
