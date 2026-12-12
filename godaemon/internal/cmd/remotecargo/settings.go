@@ -15,6 +15,8 @@ const (
 	InstallScript                = installSh
 	AskpassScript                = askpassScript
 
+	PasswordFileName = passwordFileName
+
 	PasswordModeScript = `if command -v sshpass >/dev/null 2>&1; then echo sshpass; else ssh -V 2>&1; fi`
 )
 
@@ -33,6 +35,8 @@ type InstallResult = installResult
 func ParseProbe(stdout string) ProbeResult { return parseProbe(stdout) }
 
 func ParseInstall(stdout string) InstallResult { return parseInstall(stdout) }
+
+func ValidateTarget(host, user, root string) error { return validateTarget(host, user, root) }
 
 func AskpassPath(dataDir string) string { return filepath.Join(dataDir, askpassFileName) }
 

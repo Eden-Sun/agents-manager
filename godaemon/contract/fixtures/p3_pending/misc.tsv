@@ -20,7 +20,6 @@ GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授�
 PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
-PUT	/api/build/remote	unassigned	config.Store 還不擁有 [build]（#2564 M15 留下）；擁有後接在 internal/api/buildremote，密碼檔照 Rust commit_remote
 GET	/api/changelog/translation	P3-5i #2469	
 POST	/api/changelog/translation	P3-5i #2469	
 PUT	/api/claude-api/balance-anchor	P3-5i #2469	
