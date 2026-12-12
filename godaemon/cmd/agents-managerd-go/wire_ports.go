@@ -31,6 +31,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/paneidentity"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
@@ -452,6 +453,7 @@ func (c *core) wireHostPorts() {
 		if c.rt.PaneProbe == nil {
 			c.rt.PaneProbe = memproc.NewLivePaneProbe(c.rt.HostRuntime, c.rt.HostExec, c.rt.LocalFS)
 		}
+		c.rt.ProcEnv = paneidentity.LiveProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec, Connected: c.mgrHosts().Connected}
 	}
 }
 
