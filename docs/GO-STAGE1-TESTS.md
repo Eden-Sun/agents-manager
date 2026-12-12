@@ -356,6 +356,7 @@
 | life | 遠端 agy 啟動時先預檢 hooks.json 與 settings.json 的合併結果。預檢失敗就不寫 dispatcher 或這兩份設定，bot 照常啟動 | 先寫 dispatcher，再依序合併兩份設定。安裝失敗時 bot 也照常啟動 | 固定，測試見 L-30 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
+| life | Claude 大型對話續接選單拒絕輸入框中的引文；每次 Down 後確認整份選單未變才繼續 | Rust 對照版只檢查選項與游標，可能誤認引文或切換後的畫面 | 固定，見 `TestSummaryResumeRejectsQuotedInputBeforeKeys`、`TestSummaryResumeStopsIfMenuIdentityChangesAfterDown`（#2488） |
 | host | gh 裝置登入取得新裝置碼後才停止前一次輪詢；較早發出的請求若較晚返回，無法覆蓋已登記的新裝置碼 | 先停止前一次輪詢再取得新裝置碼 | 固定，測試見 `TestNewDeviceCodeReplacesTheOldPollOnlyAfterSuccess`、`TestLateDeviceCodeCannotReplaceNewerDeviceCode` |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
 | host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
