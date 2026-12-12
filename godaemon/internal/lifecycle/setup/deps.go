@@ -149,6 +149,9 @@ func (d Deps) sshExec(ctx context.Context, h Host, script string) (string, error
 	if res.ExitCode != 0 {
 		return "", errors.New("ssh " + h.Name + " failed (exit " + strconv.Itoa(int(res.ExitCode)) + "): " + strings.TrimSpace(res.Stderr))
 	}
+	if res.StdoutTruncated {
+		return "", errors.New("remote output was truncated")
+	}
 	return res.Stdout, nil
 }
 

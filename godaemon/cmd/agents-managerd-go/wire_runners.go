@@ -100,7 +100,7 @@ type lateQuota struct{ rt *ports.RuntimeSet }
 
 var _ ports.QuotaAccess = lateQuota{}
 
-func (lateQuota) PortMode() ports.Mode { return ports.ModeReplay }
+func (p lateQuota) PortMode() ports.Mode { return p.rt.Mode }
 
 func (q lateQuota) access() (ports.QuotaAccess, error) {
 	if q.rt == nil || q.rt.QuotaAccess == nil {

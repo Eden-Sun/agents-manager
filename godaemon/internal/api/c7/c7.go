@@ -130,6 +130,9 @@ func panes(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleGet(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	if apischedules.BotReadStaysOnRust(r) {
 		deps.Proxy(w, r)
 		return
@@ -167,6 +170,9 @@ func scheduleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleHistory(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	if apischedules.BotReadStaysOnRust(r) {
 		deps.Proxy(w, r)
 		return

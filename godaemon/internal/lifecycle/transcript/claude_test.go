@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 const claudeSID = "99b1f189-867f-4f13-87d7-fb9464ef4041"
@@ -456,5 +457,69 @@ func TestRemoteScanReadsOnlyAUniqueCandidateThroughExecPort(t *testing.T) {
 	cwrite(t, filepath.Join(root, "projects", "-two", claudeSID+".jsonl"), "REMOTE-TWO")
 	if _, _, ok, _ := ClaudeTail(ctx, site, []string{root}, claudeSID, ""); ok {
 		t.Fatal("remote ambiguity must also fail closed")
+	}
+}
+
+func TestClaudeSkipsPreservedTrees(t *testing.T) {
+	cfg := t.TempDir()
+	p := filepath.Join(cfg, "projects", "side.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV", claudeSID+".jsonl")
+	cwrite(t, p, "secret")
+	if WithinProjects(p, []string{cfg}) {
+		t.Fatal(p)
+	}
+	if _, ok := recordedUnder(cfg, claudeSID, p); ok {
+		t.Fatal("recorded path")
+	}
+	for _, site := range []Site{{Host: "local", Files: localfs.New()}, remoteSite()} {
+		for _, recorded := range []string{"", p} {
+			if _, _, ok, err := ClaudeTail(context.Background(), site, []string{cfg}, claudeSID, recorded); ok || err != nil {
+				t.Fatal(site.Host, recorded, err)
+			}
+		}
+	}
+	if _, _, ok, err := claudeRemoteTail(context.Background(), remoteSite(), []string{cfg}, claudeSID, p); ok || err != nil {
+		t.Fatal("remote script", ok, err)
+	}
+}
+
+func TestGoAndPythonPreservedComponentsAgree(t *testing.T) {
+	const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	for _, tc := range []struct {
+		name string
+		skip bool
+	}{
+		{"account.preserved-work", false},
+		{"foo.preserved-", false},
+		{".preserved-" + id, false},
+		{"name.preserved-" + id[:25], false},
+		{"name.preserved-" + id + "0", false},
+		{"name.preserved-" + id + ".config", false},
+		{"name.preserved-8" + id[1:], false},
+		{"name.preserved-" + id[:25] + "I", false},
+		{"name.preserved-" + id[:25] + "o", false},
+		{"name.preserved-" + id[:25] + "U", false},
+		{"name.preserved-" + id[:25] + "l", false},
+		{"name.preserved-" + id, true},
+		{"s.jsonl.preserved-" + strings.ToLower(id), true},
+		{"name.preserved-7" + id[1:], true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := filepath.Join(t.TempDir(), tc.name, "cfg")
+			p := filepath.Join(cfg, "projects", "cwd", claudeSID+".jsonl")
+			cwrite(t, p, "user")
+			if transcriptread.Preserved(p) != tc.skip || WithinProjects(p, []string{cfg}) == tc.skip {
+				t.Fatal("Go shape", p)
+			}
+			for _, rec := range []string{"", p} {
+				_, body, ok, err := ClaudeTail(context.Background(), Site{Host: "local", Files: localfs.New()}, []string{cfg}, claudeSID, rec)
+				if err != nil || ok == tc.skip || ok && body != "user" {
+					t.Fatal("Go", rec, ok, err)
+				}
+				_, body, ok, err = claudeRemoteTail(context.Background(), remoteSite(), []string{cfg}, claudeSID, rec)
+				if err != nil || ok == tc.skip || ok && body != "user" {
+					t.Fatal("Python", rec, ok, err)
+				}
+			}
+		})
 	}
 }

@@ -510,9 +510,12 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 
 func deliverAPI(ctx context.Context, rt *Runtime, rid, id, kind, key string, b promptIn, attachments []string) (ports.PromptOut, *promptReply, error) {
 	var none ports.PromptOut
-	reached, capUSD, spentUSD, err := rt.APICap.TotalCapReached(ctx, kind)
+	reached, capUSD, spentUSD, err := rt.APICap.TotalCapReached(relay.CapWaitContext(ctx), kind)
 	if err != nil {
-		return none, nil, upstreamErr(err)
+		if markErr := relay.CapUnreadable(ctx, rt.Store, rid); markErr != nil {
+			slog.Warn("could not record unreadable API spending cap", "request", rid)
+		}
+		return none, pending(rid, nil), nil
 	}
 	if reached {
 		reason := "api_total_cap_reached:cap=" + capUSD + ":spent=" + spentUSD

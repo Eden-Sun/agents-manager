@@ -274,3 +274,26 @@ func TestRunPaneReaderResolvesTheSessionLikeRunPaneClientAndFallsBackToAPlainRea
 		t.Fatal("other styled errors surface")
 	}
 }
+func TestPreflightProbeKeepsRemotePathExactlyOnce(t *testing.T) {
+	ctx := context.Background()
+	raw := ProbeCommand("codex")
+	for _, path := range []string{"", "/opt/fake tools/bin"} {
+		a := hostauth.New("/fake/home", hostauth.Hooks{})
+		a.Apply([]hosts.HostCfg{{Name: "box", SSH: "fake-target", HerdrSession: "fake", RemotePath: path}})
+		log := portstest.NewCallLog()
+		exec := portstest.NewFakeHostExecPort(log)
+		k := KindProbe{Mode: ports.ModeReplay, Auth: a, Exec: exec}
+		if _, err := k.ProbeKind(ctx, "box", "codex"); err != nil {
+			t.Fatal(err)
+		}
+		calls := log.Snapshot()
+		if len(calls) != 1 {
+			t.Fatalf("calls=%v", calls)
+		}
+		got := calls[0].Detail["cmd"].(string)
+		want := hosts.RemotePathPrefix(path) + raw
+		if got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+}

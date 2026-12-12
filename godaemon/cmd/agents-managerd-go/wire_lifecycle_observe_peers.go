@@ -81,6 +81,8 @@ type obsResolved struct {
 }
 
 var obsFallbackNotes = map[string]string{
+	"notices":      "life：通知服務尚未接好時不排通知",
+	"blocked":      "life：blocked 狀態服務尚未接好時不執行清除",
 	"keepWarm":     "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 c.lcTurn.keepWarm",
 	"cacheClock":   "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 cacheclock.Clock 單一實例 c.lcTurn.ledger",
 	"messages":     "life L1（#2564）：messages.Service 未指派",

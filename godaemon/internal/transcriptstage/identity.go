@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 const Missing = "transcript_missing"
@@ -30,6 +32,9 @@ func (s Stager) allowed(dest string) error {
 }
 
 func (s Stager) SwitchIdentity(botName, src, newProjects string) string {
+	if transcriptread.Preserved(src) {
+		return Missing
+	}
 	if _, err := os.Stat(src); err != nil {
 		return Missing
 	}

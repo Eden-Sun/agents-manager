@@ -131,6 +131,9 @@ func TestReplayModeNeverTouchesSSHOrRemoteExec(t *testing.T) {
 		close(joined)
 	}()
 	m.Apply([]hosts.HostCfg{gpuCfg()})
+	if m.Client("gpu") != nil {
+		t.Fatal("replay constructed a real herdr client")
+	}
 	time.Sleep(100 * time.Millisecond)
 	if st, ok := m.StatusOf("gpu"); !ok || st.Connected || st.Error != ReplayError {
 		t.Fatalf("status %+v %v", st, ok)

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -128,6 +129,33 @@ func TestClaimIsACASThatOnlyTakesOverADeadBootsIntent(t *testing.T) {
 	}
 }
 
+func TestDaemonBootClaimsPriorIntentsOnce(t *testing.T) {
+	boot := appstate.Daemon().BootID()
+	for _, previous := range []struct {
+		name string
+		boot string
+	}{
+		{"generated", appstate.New("").BootID()},
+		{"legacy", "daemon"},
+	} {
+		for _, kind := range []string{"delete_bot", "delete_project", "restart", "promote"} {
+			t.Run(previous.name+"/"+kind, func(t *testing.T) {
+				f := newFix(t)
+				a := f.insert(kind, "fixture-target", "local", nil, 900)
+				if !f.claim(a.ID, previous.boot) || !f.claim(a.ID, boot) {
+					t.Fatal("a prior boot's intent must be claimed by the current boot")
+				}
+				if f.claim(a.ID, appstate.Daemon().BootID()) {
+					t.Fatal("the current boot must not claim its own running intent")
+				}
+				if got := f.get(a.ID); got.OwnerBoot == nil || *got.OwnerBoot != boot || got.Attempts != 2 {
+					t.Fatalf("claim must set the current owner and count exactly one takeover: %+v", got)
+				}
+			})
+		}
+	}
+}
+
 func TestClaimRacesHaveExactlyOneWinner(t *testing.T) {
 	f := newFix(t)
 	a := f.insert("promote", "bot-race", "local", map[string]any{}, 900)
@@ -170,6 +198,62 @@ func TestAFailingIntentIsRetriedAFewTimesThenGivenUp(t *testing.T) {
 	d := f.get(a.ID)
 	if d.Status != "failed" || d.LastError == nil || *d.LastError != "disk full" || f.claim(a.ID, "boot-x") {
 		t.Fatal(d)
+	}
+}
+
+func TestPromoteRecoveryChargesFailuresAndNotifiesAtomically(t *testing.T) {
+	f := newFix(t)
+	a := f.insert("promote", "bot-promote", "local", map[string]any{}, 3600)
+	if !f.claim(a.ID, "old-boot") {
+		t.Fatal("original claim failed")
+	}
+	claim := func() {
+		t.Helper()
+		ok, err := f.s.ClaimPromoteRecovery(f.ctx, a.ID, "boot")
+		if err != nil || !ok {
+			t.Fatalf("promote claim: %v %v", ok, err)
+		}
+	}
+	for want := int64(1); want < MaxAttempts; want++ {
+		claim()
+		claim()
+		i := f.get(a.ID)
+		if i.Attempts != want || i.Status != "running" || i.OwnerBoot == nil || *i.OwnerBoot != "boot" {
+			t.Fatal(i)
+		}
+		if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "old-boot", "stale worker"); err != nil || gaveUp || f.get(a.ID).Attempts != want {
+			t.Fatalf("stale worker charged a failure: %v %v", gaveUp, err)
+		}
+		if want == MaxAttempts-1 {
+			f.s.Inbox = failingInbox{}
+			if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "disk full"); err == nil || gaveUp {
+				t.Fatalf("inbox failure did not abort: %v %v", gaveUp, err)
+			}
+			if got := f.get(a.ID); got.Status != "running" || got.Attempts != want {
+				t.Fatalf("inbox failure left a partial update: %v", got)
+			}
+			f.s.Inbox = SupervisorInbox{}
+		}
+		gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "disk full")
+		if err != nil || gaveUp != (want+1 == MaxAttempts) || f.get(a.ID).Attempts != want+1 {
+			t.Fatalf("failure %d: %v %v", want+1, gaveUp, err)
+		}
+	}
+	i := f.get(a.ID)
+	if i.Status != "failed" || i.LastError == nil || *i.LastError != "disk full" {
+		t.Fatal(i)
+	}
+	if ok, err := f.s.ClaimPromoteRecovery(f.ctx, a.ID, "boot"); err != nil || ok {
+		t.Fatalf("terminal promote claimed: %v %v", ok, err)
+	}
+	if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "again"); err != nil || gaveUp {
+		t.Fatalf("terminal promote failed again: %v %v", gaveUp, err)
+	}
+	var notices int
+	if err := f.s.Core.Read(func(q db.CoreConn) error {
+		return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind = 'intent_failed'")
+	}); err != nil || notices != 1 {
+		t.Fatalf("notices=%d err=%v", notices, err)
 	}
 }
 
@@ -400,4 +484,94 @@ func read(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestPromoteStagingCannotStealOrReversePreservation(t *testing.T) {
+	f := newFix(t)
+	id, err := f.s.BeginPromote(f.ctx, "kid", "local", "boot", map[string]any{"new_id": "bot"}, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := f.get(id); i.Step == nil || *i.Step != "staging" {
+		t.Fatal(i)
+	}
+	if _, err = f.s.BeginPromote(f.ctx, "kid", "local", "other", nil, 3600); err == nil {
+		t.Fatal("overwrote open intent")
+	}
+	if err = f.s.SavePromote(f.ctx, id, "other", "ready", nil); err == nil {
+		t.Fatal("lost ownership")
+	}
+	if err = f.s.SavePromote(f.ctx, id, "boot", "preserve", map[string]any{"dest": "here"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.SavePromote(f.ctx, id, "boot", "ready", nil); err == nil {
+		t.Fatal("resumed promotion")
+	}
+	if expired, e := f.s.ExpireOverdue(f.ctx, "2099-01-01T00:00:00Z", "boot", nil); e != nil || len(expired) > 0 {
+		t.Fatal(expired, e)
+	}
+	if i := f.get(id); i.Step == nil || *i.Step != "preserve" || i.PayloadJSON != `{"dest":"here"}` {
+		t.Fatal(i)
+	}
+}
+
+func TestExpiredPromoteWaitsForRecoveryBudget(t *testing.T) {
+	f := newFix(t)
+	p := f.insert("promote", "slow", "local", map[string]any{}, -3600)
+	if !f.claim(p.ID, "old") {
+		t.Fatal("original claim")
+	}
+	if got := f.expire("boot", []string{"local"}); len(got) != 0 {
+		t.Fatal(got)
+	}
+	for attempt := int64(1); attempt < MaxAttempts; attempt++ {
+		if ok, err := f.s.ClaimPromoteRecovery(f.ctx, p.ID, "boot"); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		expired, err := f.s.ExpireOverdue(f.ctx, db.IsoIn(10*60), "boot", []string{"local"})
+		if err != nil || len(expired) != 0 {
+			t.Fatalf("host reconciliation interrupted wait %d: %v %v", attempt, expired, err)
+		}
+		if got := f.get(p.ID); got.Status != "running" || got.Attempts != attempt {
+			t.Fatal(got)
+		}
+		gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, p.ID, "boot", "wait limit")
+		if err != nil || gaveUp != (attempt+1 == MaxAttempts) {
+			t.Fatal(gaveUp, err)
+		}
+		if got := f.expire("boot", []string{"local"}); len(got) != 0 {
+			t.Fatal("expired between retries", got)
+		}
+		wantNotices := 0
+		if gaveUp {
+			wantNotices = 1
+		}
+		var notices int
+		if err := f.s.Core.Read(func(q db.CoreConn) error {
+			return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind='intent_failed'")
+		}); err != nil || notices != wantNotices {
+			t.Fatal(attempt, notices, err)
+		}
+	}
+}
+
+func TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout(t *testing.T) {
+	f := newFix(t)
+	p := f.insert("promote", "slow", "local", nil, -5)
+	f.claim(p.ID, "boot")
+	snapshot := f.get(p.ID)
+	if ok, err := f.s.ClaimPromoteRecovery(f.ctx, p.ID, "boot"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if failed, err := f.s.failAndNotify(f.ctx, p.ID, "expired", &snapshot); failed || err != nil {
+		t.Fatal("stale expiry", failed, err)
+	}
+	f.exec("UPDATE intents SET created_at=? WHERE id=?", db.IsoIn(-HardTTLSecs-1), p.ID)
+	if expired := f.expire("boot", []string{"local"}); len(expired) != 0 {
+		t.Fatal("active wait crossed hard cutoff", expired)
+	}
+	f.exec("UPDATE intents SET created_at=? WHERE id=?", db.Now(), p.ID)
+	if expired, err := f.s.ExpireOverdue(f.ctx, db.IsoIn(3601), "boot", []string{"local"}); err != nil || len(expired) != 1 || expired[0].ID != p.ID {
+		t.Fatal("abandoned recovery never expires", expired, err)
+	}
 }
