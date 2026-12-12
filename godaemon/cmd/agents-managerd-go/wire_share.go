@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -213,7 +212,7 @@ func (c *core) shareRemoveAll(path string) error {
 		if c.rt.Mode == ports.ModeLive {
 			return c.removeMadeShareFolder(path)
 		}
-		return c.deny.refuse("刪除 shadow 目錄外的 " + path)
+		return c.outbound.guard("刪除 shadow 目錄外的 " + path)
 	}
 	relative, err := filepath.Rel(c.shadowRoot, clean)
 	if err != nil {
@@ -341,7 +340,7 @@ func (c *core) sharePortalListener(ctx context.Context) {
 		<-ctx.Done()
 		return
 	}
-	ln, err := net.Listen("tcp", addr.String())
+	ln, err := c.outbound.listen(ctx, addr, true)
 	if err != nil {
 		slog.Error("share portal not started: bind failed", "addr", addr.String(), "error", err)
 		<-ctx.Done()

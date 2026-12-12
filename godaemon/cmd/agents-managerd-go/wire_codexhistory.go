@@ -16,7 +16,7 @@ func wireCodexHistory(c *core) error {
 	if c.lcRun.peers == nil || c.lcObs.roots == nil {
 		return errors.New("lifecycle_codexhistory 要排在 lifecycle_run、lifecycle_observe 之後")
 	}
-	hook := codexrollout.NewHistoryHook(&codexrollout.AppServerSource{Spawner: runnerSpawn{c}, ClientVersion: codexHistoryClientVersion})
+	hook := codexrollout.NewHistoryHook(&codexrollout.AppServerSource{Spawner: c.outbound.stdio, ClientVersion: codexHistoryClientVersion})
 	host := codexrollout.NewHistoryHost(codexHistoryEnv{c}, hook)
 	c.lcRun.peers.CodexHistory = func() codexrollout.CodexHistoryHost { return host }
 	c.lcSend.peers.CodexHistory = codexDeliveryHistory{host}

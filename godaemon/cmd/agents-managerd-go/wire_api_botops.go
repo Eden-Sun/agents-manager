@@ -31,7 +31,7 @@ type botOpsPanes struct{ c *core }
 
 func (p botOpsPanes) MovePaneToOwnTab(ctx context.Context, botID ports.BotID) error {
 	if p.c.rt.Mode != ports.ModeLive {
-		return p.c.deny.refuse("pane.move_to_tab")
+		return p.c.outbound.guard("pane.move_to_tab")
 	}
 	return p.c.lcRun.stop.MovePaneToOwnTab(ctx, botID)
 }
