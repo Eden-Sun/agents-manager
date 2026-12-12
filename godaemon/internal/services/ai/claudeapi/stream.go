@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -84,9 +85,14 @@ func (e *streamEvents) feed(chunk []byte) *Error {
 		if !ok {
 			continue
 		}
-		event := decodeReply([]byte(strings.TrimFunc(data, unicode.IsSpace)))
-		if event == nil {
+		raw := strings.TrimFunc(data, unicode.IsSpace)
+		parsed, err := serdejson.DecodeAny(raw)
+		if err != nil {
 			return e.failed()
+		}
+		event, ok := parsed.(map[string]any)
+		if !ok {
+			continue
 		}
 		if err := e.apply(event); err != nil {
 			return err

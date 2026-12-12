@@ -388,6 +388,9 @@
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 改專案路徑時 daemon 中途被殺 | 設定檔已是新路徑、DB 還是舊的，重送同一個 path 回 200 但不補。Rust 與 Go 都有；要補得先記一筆 intent，第一階段不做。使用者斷線造成的那種由 `go/s1-q7-project-detach` 修掉 | `I/api/core/projects.go` 的 `patchProject` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
+| API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
+| Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
+| 收回專案後立刻又移交 | 對帳已讀到「未移交」的快照，移交才完成，這一輪仍可能清掉該專案的 workspace 對應或動到它的 pane。Rust 與 Go 都有；要同時改兩邊，第一階段不做。收回後等對帳跑完再移交即可避開 | `I/runners/reconcile/hostpass.go`、Rust `daemon/src/reconcile.rs` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
 
 ## 13. 上正式環境前必須合入
@@ -398,8 +401,8 @@
 |---|---|---|
 | 不支援不覆寫改名的檔案系統沒有退路 | 換身份搬對話檔時，`<sid>.jsonl` 從原名消失，只剩備份檔 | `go/s1-q8-noreplace` |
 | 改專案路徑途中斷線只做一半（#2527） | 設定檔是新路徑，`bots.cwd`、附件、pane 別名仍是舊的；重送回 200 卻沒補 | `go/s1-q7-project-detach` |
-| 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | 待派 |
-| 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | 待派（`C/wire_apibot_ports.go` 的 `CapLimits`） |
+| 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | `go/s1-q12-remote-trunc` |
+| 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null`；Rust `fix/2574-project-null` |
-| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | `go/s1-q11-sched-order` |
+| PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null-2`；Rust `fix/2574-project-null` |
+| 正式模式的排程沒有 Claude API 可用 | `ModeLive` 下 `c.schedules.peers.ClaudeAPI` 沒有人指派，分類模型是 nil，整組排程接線提前返回、poller 不登記：切換後排程不會觸發。`C/wire_schedules_test.go` 目前還要求它是 nil。補的時候一併加一條到期排程的真影子組裝測試 | 待派（`C/wire_schedules.go`） |

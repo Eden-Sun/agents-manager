@@ -41,7 +41,7 @@ func shadowCore(t *testing.T, edit func(*options)) *core {
 	if edit != nil {
 		edit(&opts)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +327,14 @@ func TestLiveModeIsRefusedInP3(t *testing.T) {
 	for _, mode := range []ports.Mode{ports.ModeLive, ""} {
 		opts := shadowOptions(t)
 		opts.mode = mode
-		if c, err := buildCore(opts); err == nil {
+		if c, err := buildCoreForTest(t, opts); err == nil {
 			c.conn.Close()
 			t.Fatalf("mode %q must be refused", mode)
 		}
 	}
 	opts := shadowOptions(t)
 	opts.shadowDB = filepath.Join(opts.dataDir, db.FileName)
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.conn.Close()
 		t.Fatal("the live database must never be opened as the shadow pool")
 	}

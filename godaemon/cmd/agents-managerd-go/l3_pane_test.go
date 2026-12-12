@@ -156,7 +156,7 @@ func l3Restart(t *testing.T, c *core) (*core, *l3Pane) {
 	}
 	l3DDL(t, c, "VACUUM INTO '"+opts.shadowDB+"'")
 	c.state.Stop()
-	again, err := buildCore(opts)
+	again, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
