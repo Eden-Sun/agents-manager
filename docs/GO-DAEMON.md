@@ -19,7 +19,7 @@ Rust 同時提供頂層 `-V/--version`、`-h/--help` 與 `help [子命令]`。Go
 
 ## P2 路由群（`AM_GO_P2_GROUPS`）
 
-`AM_GO_P2_GROUPS` 是逗號分隔的群組名（前後空白會去掉，大小寫要完全相符，不認得的名字沒有作用）。**預設全關**：未設時下表所有路由原樣轉 Rust。
+`AM_GO_P2_GROUPS` 是逗號分隔的群組名（前後空白會去掉，大小寫要完全相符，不認得的名字沒有作用）。**預設全關**：未設時下表群組不由 Go 回應（`ws` 見 `/ws` 段），live 模式回 404。
 
 | 群組 | 路由 | 需要 emitter | Rust 最低版本（含該 commit） |
 |---|---|---|---|
@@ -66,32 +66,19 @@ Rust 同時提供頂層 `-V/--version`、`-h/--help` 與 `help [子命令]`。Go
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
-P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把它們退回 Rust；（逐條控制 `GET` 的 `AM_GO_READ_ROUTES` 已移除。）
+P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會讓它們失效。
 
-### 唯讀允許清單（`AM_GO_READ_ROUTES`，已移除）
+### 開啟
 
-這個環境變數已拿掉，設了也不會有作用，`/ws` 等讀取路由的守門只看 `AM_GO_P2_GROUPS` 與 `Deps.Standalone`。
-
-### 開啟前置條件
-
-1. Rust daemon 的版本含上表的 commit。舊版仍會讓 Go 寫入成功，但 WS 事件送不到（只在 Go log 留 `WS emit failed`），其他瀏覽器不會同步。
-2. 需要 emitter 的群組：Go 與 Rust 兩個行程設**同一個** `AM_GATEWAY_SECRET`，且 Go 的 `--upstream` 是 loopback。Go 沒有 emitter 時這些寫入原樣轉 Rust；Rust 沒設或值不同時 Go 偵測不到，事件會遺失。
-3. 開之前驗 emit 通道（不推任何事件）：
-
-   ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 -X POST http://127.0.0.1:7788/internal/emit \
-     -H "X-AM-Gateway-Secret: $AM_GATEWAY_SECRET" -d '{"kind":"probe"}'
-   ```
-
-   `400`＝通；`404`＝Rust 沒設 secret 或版本沒有這條路由；`403`＝secret 不符或版本缺 guard 修正。
-
-4. 設 `AM_GO_P2_GROUPS=<群組,…>` 後啟動 Go 行程。client 要打 Go 的 port 才會經過 Go。
+設 `AM_GO_P2_GROUPS=<群組,…>` 後以 `--live` 啟動 Go 行程。未開的群組路由回 404。
 
 ### 回滾
 
-把群組從 `AM_GO_P2_GROUPS` 拿掉（或整個 unset），重啟 Go 行程。環境變數只在啟動時帶入，不重啟不會生效；Rust 不必重啟。兩邊寫同一個 DB，沒有資料要搬回。
+把群組從 `AM_GO_P2_GROUPS` 拿掉（或整個 unset），重啟 Go 行程，該群組的路由就回 404。沒有退回 Rust 的路徑；前門模式已移除。
 
-### 合約測試
+### 合約測試（歷史，需要 Rust 對照行程）
+
+以下比對對象是 Rust 對照行程。Rust 退場後已不能執行，保留作紀錄。
 
 `godaemon/contract/run-p2-contract.sh`（Linux；不在 `check.sh` 裡，改 P2 路由或 Rust 對應端點後手動跑）起兩個相同的隔離 Rust 測試 daemon，一個直打、一個前面擋 Go，分別在群組全開與全關下比：
 
@@ -109,7 +96,9 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
 - harness 送出的請求都帶 `Idempotency-Key` 並可重放：Rust 對沒讀完 body 的請求回應後會關連線，連線池重用到剛被關的連線時 Go 才會重送，不會隨機 EOF。
 
-### 回應比對工具（cutover-diff）
+### 回應比對工具（cutover-diff，歷史）
+
+比對對象同樣是 Rust，只作紀錄。
 
 `godaemon/cmd/cutover-diff` 對切換方案 1A＋1B＋1C 的 25 條唯讀 GET，依「Rust → Go → Rust」各打一次並比對。只送 `GET`、只連 loopback、不跟隨 redirect、不用環境變數的 proxy。
 
@@ -137,36 +126,19 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 
 原本的隔離環境腳本 `run-isolated.sh`（起測試用 Rust 與 Go、灌 `isolated-seed.sql`）靠 Go 的前門模式，已和前門模式一起移除。
 
-### 切換入口（`scripts/ops/go-front/`）
+### 切換入口（已移除）
 
-執行檔 `agents-managerd-go` 與 `cutover-diff` 放 `~/.local/share/agm-go-front/bin/`。`com.agm.go-front.service` 是 Go 前門的 systemd user 單元範本，`go-front.sh` 是切換用的腳本。兩者都還沒安裝、沒在真環境跑過，也沒列進 `install-manifest.tsv`，`ops-sync` 不會裝也不會比對。
+前門切換（`scripts/ops/go-front/`）只服務已移除的 Rust 前門模式。目錄裡的腳本與 `com.agm.go-front.service` 仍引用 `--upstream`、`--web upstream` 與 `AM_GO_READ_ROUTES`，執行檔已不接受這些旗標，待另案刪除，不要安裝或執行。
 
-```sh
-mkdir -p ~/.local/share/agm-go-front/bin
-install -m 644 scripts/ops/go-front/com.agm.go-front.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now com.agm.go-front.service
-```
+## 接手的共通規則（live 模式）
 
-| 子指令 | 做什麼 |
-|---|---|
-| `status` | 唯讀。各入口指到哪、兩邊是否回應、正在跑的 Go 開了哪些路由，並抽查一條是不是真的由 Go 回 |
-| `routes <清單或 1A/1B/1C>` | 整份取代 `routes.env` 並重啟 Go 前門；`''` 是全部轉 Rust。15 次輪詢內沒有以新清單正常回應就還原舊清單再重啟 |
-| `compare` | 對開著的路由跑 `cutover-diff`，把正在跑的執行檔 sha256 記進 `compare.json`。`cutover-diff` 的報告沒有版本，`to-go` 靠這份比對 |
-| `to-go --https <port>` | 依序確認 Go 健康、經 Go 拿得到 Rust 的 `/api/healthz`、最近一次 `compare` 通過且 sha256 相同並涵蓋所有開著的路由，才改入口；改完從入口驗證，失敗、中斷或其他入口的設定變了就自動改回 |
-| `to-rust --https <port>` | 退回 7788。不需要 Go、`jq`、備份或鎖；預設印出可直接貼上的 `tailscale` 指令 |
+- 沒有 Rust 行程可轉發。沒接線的路由，或群組未開的路由，由 `Upstream`（`http.NotFoundHandler`）回 404。
+- 寫入路由用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記；群組未開或非使用者請求由認證層或 404 擋下，不進 handler。
+- `X-AM-Served-By: go` 仍由 Go 自己回的回應帶上。轉發給 Rust 的分支已不存在。
 
-- `routes`、`to-go`、`to-rust` 沒帶 `--yes` 只印要做什麼；`to-go` 這時仍會做唯讀檢查。
-- 檔案都在 `~/.local/share/agm-go-front/`，動手前的清單與完整 serve 設定存在 `backups/`。換了 Go 執行檔要重啟並重跑 `compare`。
-- `to-go` 只接受 HTTPS、`/` 目前指到 7788、沒有額外設定、沒開 funnel 的入口：`tailscale serve` 對開著 funnel 的 port 會順便關掉 funnel。`to-rust` 遇到開著 funnel 的入口改用 `tailscale funnel`，維持公開狀態。
-- serve 設定的備份只供對照；其他入口若被別人同時改動，腳本只警告，不會替它們還原。
-- 單元用 `env -i` 起 Go，只帶 `HOME`、`PATH`、`AM_GO_READ_ROUTES`、`AM_ALLOWED_HOSTS`，所以 bot 的 `AM_*`／`HERDR_*` 和 `AM_GO_P2_GROUPS`、`AM_GATEWAY_SECRET` 都進不去。`routes.env` 不存在時清單是空的，全部轉 Rust。Rust 有設 `AM_ALLOWED_HOSTS` 時，要用 drop-in 設成一樣的值。
-- 單元不依賴 Rust 的啟動順序；`ui-token` 或 `config.toml` 還沒有時 Go 會退出，由 systemd 每 2 秒重試，不設次數上限。
+### 資料庫守門（`db.Watched`、`deps.Gate`，待核對）
 
-## 接手的共通規則
-
-Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
-
-### 資料庫守門（`db.Watched`、`deps.Gate`）
+以下是前門時期的描述，其中「轉 Rust」的部分已不適用；換檔後重開連線池的機制仍在（`internal/db/watched.go`），細節待逐條核對。
 
 Go 要服務的每個請求，以及 `--web embedded` 的首頁與靜態檔，都先確認兩件事，任一不符就把請求轉 Rust，不回錯；`/healthz` 不查：
 
@@ -181,21 +153,9 @@ Go 要服務的每個請求，以及 `--web embedded` 的首頁與靜態檔，�
 - 確認之後、handler 用資料庫之前的窗口沒有處理：Rust 在這之間停掉、換檔的話，該請求可能讀到或寫進舊檔。Rust migrate 最後才蓋 `user_version`，所以升版中途 Go 也可能短暫讀到新舊混合的 schema。
 - `--shadow-db` 不經這道守門。
 
-### `X-AM-Served-By`
-
-Go 自己回的回應帶 `X-AM-Served-By: go`，包含 `/healthz`、嵌入前端、401／403／404。轉發給 Rust 的回應一律不帶：Rust 回的同名標頭會被拿掉（含 101、1xx），用戶端送來的不會轉給 Rust；反代自己產生的 502、寫入前探測原樣帶回的非 200 也不帶。`--shadow-db` 不加。
-
-### 寫入前的探測
-
-每次寫入都探一次、不快取：寫入是使用者操作等級的低頻，換到 Rust 重啟後沒有過期狀態。探測與寫入之間 Rust 剛好重啟的窗口沒有處理。讀取路由不經這道閘。
-
-child 憑證（`X-AM-Child-Spawn-Id`／`X-AM-Child-Token`，#2544）由 `internal/auth/child.go` 驗證：身分是 `auth.Child`（`ChildID`、`ParentBotID`），狀態碼與檢查順序照 `api.rs` 的 `auth`。驗證函式是 `deps.SetChildAuthenticator` 注入的介面，core 給 `c.api.relay.deps`（`wire_api_child.go`）；沒有注入，或 `RouteProblem()` 不為空（目前只有影子模式會接齊）時，帶 child 憑證的請求整條轉 Rust。每條路由的處理列在 `internal/deps/child.go` 的 `childRules`：`childServed` 由 handler 回、`childRefused` 由 Go 驗證後拒絕、`childToRust` 轉 Rust。沒列到的 `GET` 與 `/api` 以外的路由轉 Rust；沒列到的 `/api` 寫入一律拒絕（Rust 只給 child 寫 parent 的 prompt 與 `pane-authorize`）。新路由要放行 child，handler 必須先用 `Principal.CallerBot()` 處理 `Child`，再列進表。
-
-Go 只處理 UI token 使用者；bot、service 的請求原樣轉 Rust（`outbox` 的路由是 `UserOnly`，非使用者的非 child 請求由 Go 拒絕）。寫入路由共用同一個寫池（`db.SharedRW`），body 解析共用 `internal/api/axumjson`，寫出共用 `internal/api/axumbody`（`Read`／`ReadOptional`／`Query`／`Path`，`api/core` 也用它）。ledger、lineage、projgit、aitext、drafts、prefs、readmarks、schedules 的 body、query 與路徑參數（不是 UTF-8 時 400 ``Invalid URL: Invalid UTF-8 in `<參數>` ``）由 Go 照 axum 拒收：先 Path，再 Query／Json，最後才是 handler 裡的 403／404；轉 Rust 的只剩讀 body 中途斷線。`panes`、`hostlogin` 還用 `axumjson.Decode`，可能被拒的 body 仍轉 Rust。
-
-`/internal/emit` 的請求帶 gateway secret 但不帶 `X-AM-Client-Addr`，Rust 的 `external_access::guard` 對這條路徑沿用真實連線位址；其他路徑仍把這種請求當外部連線。emit 在 commit 之後送，失敗不回滾。
-
 ## 各群組的行為
+
+以下各段的「轉 Rust」條件是 Go 接手前的歷史描述。live 模式的實際結果是 404，或 handler 自己回的 503 `not_wired`。逐段改寫仍待辦。
 
 以下只列共通規則之外的部分。
 
@@ -331,25 +291,6 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - 切換限制：Go 轉 live 前要先停掉 Rust 的兩個 Console 餘額迴圈——OpenAI 兩邊會搶同一把 refresh token 續期，Claude 兩邊會互關同名的 agent-browser session。
 - 登入態檔的權限與擁有者：Rust 讀檔前不檢查，Go 相同。錯誤只放類別、HTTP 狀態碼，或 agent-browser stderr 第一行的前 160 字。
 
-## 入口
-
-對外存取是否開著，以 Rust 實際狀態為準（`access.Guard`）：非純 loopback 的請求才向 `--upstream`（限 loopback）查 `GET /api/settings/external-access` 的 `available`，不讀 `config.toml`。
-
-| Rust 的回答 | 非純 loopback 的請求 |
-|---|---|
-| `available` 為真 | 照常進 Go 的路由 |
-| 200 但關閉、其他狀態碼、看不懂的內容 | 403 |
-| 503 `starting` | 整個請求走反代，由 Rust 回 |
-| 沒有回答：連不上、逾時、答到一半斷線 | 同上；Rust 沒起來時瀏覽器拿到反代的 502 |
-
-走反代時不會執行任何 Go handler（含 `/healthz` 與嵌入前端），`bad origin` 仍然先擋，`/internal/*` 的 404 與 request target 檢查也照舊由 Go 擋。`--upstream` 不是 loopback 或讀不到 UI token 時當作關閉。空的 `Host` 回 `bad origin`（Go 分不出「沒帶」與「帶空值」，HTTP/1.0 沒帶 `Host` 也一併拒絕）。UI token 在啟動時載入，重生後要重啟 Go。
-
-`--web embedded|upstream`（預設 `embedded`）決定首頁與靜態檔誰送：`upstream` 時 `GET`／`HEAD` 一律轉 Rust，前端跟著 Rust 的版本走。`/healthz` 與 `/internal/*` 的 404 不變。`--shadow-db` 沒有上游，不能和 `--web upstream` 一起用。
-
-路徑含字面 `.`、`..` 或空段（`ServeMux` 會回 307 的那些）不進 Go 的路由與靜態檔，整個請求原樣轉 Rust（#2405），順序在 request target 檢查與 `/internal/*` 404 之後。反代遇到 Go 認為需要編碼的位元組只編那幾個，不重編整條路徑（`%2F` 保持原樣）。
-
-Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target 先回 400：未編碼的 `<` `>`、DEL、非 UTF-8、path 裡的反引號、query 裡的 `"`；未編碼的 `#` 也回 400（Rust 會截掉後段，Go 取較嚴格的一邊）。
-
 ## P3 接線地基（W0，#2517，`cmd/agents-managerd-go/wire*.go`）
 
 計畫與各單範圍見 `reports/plan-go-p3-wiring.md`。
@@ -360,7 +301,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `--shadow-run` 的驗收證據：每個復原步驟記一行 `shadow-run 復原步驟 order=… step=… result=ok|failed|skipped_shutdown`，每個迴圈啟動記 `shadow-run 背景迴圈 loop=… restartable=… result=started`，關機 join 後每個迴圈再記 `result=joined|not_joined`；就緒時記 `shadow-run 就緒`。單獨 `--shadow-db` 不印這些。
 - P3 只接 `ports.ModeReplay`；`buildCore` 對其他 mode 一律回錯（P4 切換單才放寬）。
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
-- 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，全部群組固定開（不看 `AM_GO_P2_GROUPS`、`AM_GO_READ_ROUTES`），只聽 127.0.0.1。
+- 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，全部群組固定開（不看 `AM_GO_P2_GROUPS`），只聽 127.0.0.1。
   - 啟動：`agents-managerd-go --port 17791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
   - token：用影子目錄的 `ui-token`（`X-AM-Token` header，`/ws` 用 `?token=`）。沒有就產生一顆（0600），不印進 log；service token 放影子目錄的 `service-tokens/<id>.token`。兩者必須是唯一硬連結的一般檔案，符號連結不收。不要把正式的 `ui-token` 複製進去。bot token 看影子 DB。
   - 上游：沒有。原本會轉 Rust 的請求一律回 503 `{"error":"unavailable","reason":"shadow_no_upstream","method":"GET","route":"/api/models","registered":true}`，不帶 `X-AM-Served-By`；Go 沒登記這個方法與路徑時 `route` 是 `null`、`registered` 是 `false`。內容不含實際路徑、query、body 與憑證。
@@ -541,7 +482,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
 
-- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。只有 `core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）且守門通過時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）：守門看 `AM_GO_READ_ROUTES` 有沒有列 `/ws`，沒設清單時看 `AM_GO_P2_GROUPS` 含不含 `ws`，影子模式（`Deps.Standalone`）一律通過。守門或資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`、`liveWS` 為 nil，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
+- `GET /ws` 經 `deps.RouteStream` 登記在 Go（`serveWS`，群組 `ws`）。只有 `core.publishWS()` 交出 `ws.Handler`（`liveWS` 非 nil）且守門通過時由 Go 服務（token 驗不過就地拒絕，不再落到 Rust）：守門看 `AM_GO_P2_GROUPS` 含不含 `ws`，影子模式（`Deps.Standalone`）一律通過。守門或資料庫守門（`deps.DatabaseReady` 只在握手前核對一次、核對完就放掉 lease，連線期間不握）沒過、或 `liveWS` 是 nil 時，新連線原樣反代到 Rust。執行檔只有 `--shadow-db` 會呼叫 `publishWS()`（寫入路由的事件進同一顆 bus；`bot_read_seen` 跟 Rust 一樣只收推播，不廣播）；非 shadow 模式不建 `core`、`liveWS` 為 nil，`/ws` 一律到 Rust，等 P4 把 `core` 掛上正式路由表。Go 的 bus 上只有 Go 自己發的事件，Rust 發的不會出現。目前只收 loopback 來源（`AllowLAN`／`Revoked` 等 W6 的 external access）。
 - `publishWS()` 時 `deps.ServedByGo(GET, /ws)` 為真（清單列出 `/ws`，或沒設清單時 `ws` 群組開著；影子模式一律真），寫入路由的 `deps.EmitAfterCommit` 才改發到 Go 的 bus（`deps.Emitter.Local`）；否則維持打 Rust 的 `/internal/emit`。守門沒過時新連線轉 Rust（瀏覽器連到 Rust），但 Go 寫入的事件仍進 Go 的 bus，那段期間連到 Rust 的瀏覽器收不到這些事件。
 - `ports.EventSink`／`ports.TurnEvents` 由 `wireEventBus` 最先接上（其他領域建構時就拿得到），包的是 `buildCore` 那一顆 `eventbus.Bus`；`Turns` 讀 shadow 寫池。`BotStatusChanged` 在 bot_status 投影建好前、`TurnChanged` 在對應輸入接上前回 `PortUnavailable`。
 - `runners/events` 需要的跨領域依賴收在 `c.events.in`（`eventsInputs`）。**由擁有該服務的領域在自己的 `wire<領域>` 裡指派**（例 W1B：`c.events.in.Queue = …`），並同時刪掉 `pendingEventInputs` 的那一列；`validate()` 兩邊都查。
