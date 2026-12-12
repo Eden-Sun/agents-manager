@@ -147,6 +147,7 @@ var domains = []domain{
 	{"livesweep", wireLivesweep},
 	{"ai_text", wireAIText},
 	{"relay_sweep", wireRelaySweep},
+	{"lifecycle_relaywatch", wireLifecycleRelayWatch},
 }
 
 var allowedNil = mergeTables(supAllowedNil, projAllowedNil, botsAllowedNil, lifeAllowedNil, hostAllowedNil, miscAllowedNil)
