@@ -78,13 +78,6 @@ func NewPanes(deps PaneDeps) (*Panes, error) {
 
 func (p *Panes) ready() bool { return p != nil && p.deps.Store != nil }
 
-func hostOr(host string) string {
-	if host == "" {
-		return dbview.LocalHost
-	}
-	return host
-}
-
 func upstream(err error) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: err.Error(), Cause: err}
 }
@@ -106,6 +99,7 @@ func paneJSON(p dbview.Pane) map[string]any {
 	out := map[string]any{}
 	_ = json.Unmarshal(raw, &out)
 	delete(out, "alias")
+	out["listen_ports"] = p.ListenPorts
 	return out
 }
 
@@ -141,7 +135,7 @@ func (p *Panes) Focus(ctx context.Context, paneID, host string) (map[string]any,
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	fence, session, err := p.deps.Hosts.ClientFor(ctx, hostOr(host))
+	fence, session, err := p.deps.Hosts.ClientFor(ctx, host)
 	if err != nil {
 		return nil, lcOf(err)
 	}
@@ -161,7 +155,6 @@ func (p *Panes) Adopt(ctx context.Context, paneID, host string, in AdoptIn) (map
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	host = hostOr(host)
 	var project *string
 	if in.OwnerBotID != nil {
 		var bot *db.Bot
@@ -286,7 +279,6 @@ func (p *Panes) CloseTracked(ctx context.Context, host, paneID string, confirmed
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	host = hostOr(host)
 	row, err := p.row(ctx, host, paneID)
 	if err != nil {
 		return nil, upstream(err)
@@ -385,7 +377,6 @@ func (p *Panes) SetAlias(ctx context.Context, paneID, host, alias string) (map[s
 	if !validAlias(alias) {
 		return nil, &ports.LcError{Kind: ports.LcBad, Message: msgAliasInvalid}
 	}
-	host = hostOr(host)
 	row, err := p.row(ctx, host, paneID)
 	if err != nil {
 		return nil, upstream(err)

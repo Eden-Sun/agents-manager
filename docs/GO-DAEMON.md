@@ -22,6 +22,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
 | `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` | 否（`mem_updated` 走 Go 的事件匯流排，見下） | — |
+| `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` | 否（`panes_changed` 走 Go 的事件匯流排） | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -308,6 +309,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 接線：`projgit.New(projgit.Deps{DB, Auth, Exec, Remote})` 成功後 `projgit.Configure(service)`。依賴缺少、或 `Auth`／`Exec` 的 `PortMode` 不是 live 時 `New` 回錯，shadow／replay 因此不會對真的工作目錄執行 git。`Remote` 回主機設定（`hostauth.Manager.Resolve` 的 `Cfg`）。
 - 寫入的 git 指令不跟著呼叫端斷線中止（避免留下 `index.lock`），斷線後不再執行下一步。
 - core 由 `wire_projects_routes.go` 呼叫 `Configure`；影子模式的 `HostExec` 不是 live，`New` 回錯，四條轉 Rust。`Remote` 與 GitHub 偵測共用 `c.remoteHostCfg`（`c.hosts.auth.Resolve`，跟 fence 同一個來源）。
+
+### pane 操作與 pane-authorize（#2486，`internal/api/panes`、`internal/runners/reconcile/panes.go`、`cmd/agents-managerd-go/wire_api_panes.go`）
+
+- 群組 `panes`（預設關）。四條 `/api/panes/{id}/…` 只給使用者（`UserOnly`），`POST /api/pane-authorize` 只有 bot 會過（使用者回 403 `forbidden`）；child 憑證的請求由 `deps` 一律轉 Rust，`Authority` 已收 `Caller.IsChildPrincipal`，等 Go 的 auth 認得 child 才會用到。
+- 轉 Rust 的條件：群組沒開、沒 `Configure`、query 解不開、path 不是 UTF-8、body 是 axum 可能拒絕的形式（`internal/api/axumjson`）。`host` 沒帶＝本機，帶空字串就照空字串查（404），重複時取最後一個。
+- `Authority.Authorize` 對照 `daemon/src/pane_authority.rs`：bot、專案、run、run 的主機、session、herdr 的 pane 與 agent 清單、兩條歸屬查詢，任何一步讀不到就回錯，不放行。對 herdr 的查詢都帶同一個 host fence 與 session。
+- 全 core 只有一顆 `reconcile.Panes`，跟它的 `Side` 與 `panelive.Cache` 一起放在 `c.panes`；之後接 `PaneScan` 與 `hostshell`（`Deps.Tracked`、`Deps.Live`）要用同一組。
+- 影子模式：`pane.focus`、`pane.close`、`tab.close` 由 `sealedPaneHerdr` 拒絕（`PortUnavailable`，回 502 `upstream`），不會回成功；`adopt` 與 `alias` 只寫 shadow 資料庫。
 
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 

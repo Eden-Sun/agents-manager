@@ -36,6 +36,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/panes"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/peers"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"

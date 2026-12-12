@@ -142,7 +142,7 @@ func TestACloseThatHerdrRefusesKeepsTheRowAndReportsTheFailure(t *testing.T) {
 
 func TestFocusAsksHerdrForExactlyThatPane(t *testing.T) {
 	pe := newPaneEnv(t)
-	body, err := pe.p.Focus(context.Background(), "w1:p1", "")
+	body, err := pe.p.Focus(context.Background(), "w1:p1", "local")
 	if err != nil || !reflect.DeepEqual(body, map[string]any{"focused": true, "pane_id": "w1:p1"}) {
 		t.Fatal(body, err)
 	}
@@ -160,7 +160,7 @@ func TestFocusAsksHerdrForExactlyThatPane(t *testing.T) {
 func TestFocusingAPaneHerdrDoesNotKnowIsAnUpstreamError(t *testing.T) {
 	pe := newPaneEnv(t)
 	pe.herdr.EnqueueErr("pane.focus", errors.New("herdr error pane_not_found: w9:pNope"))
-	_, err := pe.p.Focus(context.Background(), "w9:pNope", "")
+	_, err := pe.p.Focus(context.Background(), "w9:pNope", "local")
 	if lc := lcKind(t, err, ports.LcUpstream); !strings.Contains(lc.Message, "pane_not_found") {
 		t.Fatal(lc.Message)
 	}
@@ -264,7 +264,7 @@ func TestAdoptFillsOwnerAndPurposeButNeverOptsIntoGCSilently(t *testing.T) {
 	pe.exec("UPDATE panes SET orphan_notified_at='x', gc_optin=0 WHERE pane_id='w1:p4'")
 	b := pe.bot("owner", "claude", "p-local")
 	purpose := "dev server"
-	out, err := pe.p.Adopt(context.Background(), "w1:p4", "", AdoptIn{OwnerBotID: &b, Purpose: &purpose})
+	out, err := pe.p.Adopt(context.Background(), "w1:p4", "local", AdoptIn{OwnerBotID: &b, Purpose: &purpose})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,11 +282,11 @@ func TestAdoptFillsOwnerAndPurposeButNeverOptsIntoGCSilently(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	missing := "nope"
-	_, err = pe.p.Adopt(context.Background(), "w1:p4", "", AdoptIn{OwnerBotID: &missing})
+	_, err = pe.p.Adopt(context.Background(), "w1:p4", "local", AdoptIn{OwnerBotID: &missing})
 	if lc := lcKind(t, err, ports.LcNotFound); lc.Message != "bot" {
 		t.Fatal(lc)
 	}
-	_, err = pe.p.Adopt(context.Background(), "w1:none", "", AdoptIn{})
+	_, err = pe.p.Adopt(context.Background(), "w1:none", "local", AdoptIn{})
 	if lc := lcKind(t, err, ports.LcNotFound); lc.Message != "pane" {
 		t.Fatal(lc)
 	}
@@ -299,22 +299,22 @@ func TestAliasIsUserDisplayMetadataKeyedByIdentity(t *testing.T) {
 	pe := newPaneEnv(t)
 	pe.pane("w1:p5", "shell")
 	for _, bad := range []string{strings.Repeat("字", 121), "a\tb", "a\x7fb"} {
-		_, err := pe.p.SetAlias(context.Background(), "w1:p5", "", bad)
+		_, err := pe.p.SetAlias(context.Background(), "w1:p5", "local", bad)
 		if lc := lcKind(t, err, ports.LcBad); lc.Message != msgAliasInvalid {
 			t.Fatal(lc)
 		}
 	}
-	out, err := pe.p.SetAlias(context.Background(), "w1:p5", "", "  "+strings.Repeat("字", 120)+"  ")
+	out, err := pe.p.SetAlias(context.Background(), "w1:p5", "local", "  "+strings.Repeat("字", 120)+"  ")
 	if err != nil || out["alias"] != strings.Repeat("字", 120) {
 		t.Fatal(out, err)
 	}
 	if got := pe.strings("SELECT key FROM pane_aliases"); !reflect.DeepEqual(got, []string{`["local",null,["command",null]]`}) {
 		t.Fatal(got)
 	}
-	if _, err := pe.p.SetAlias(context.Background(), "w1:p5", "", "api"); err != nil || pe.count("SELECT COUNT(*) FROM pane_aliases WHERE alias='api'") != 1 {
+	if _, err := pe.p.SetAlias(context.Background(), "w1:p5", "local", "api"); err != nil || pe.count("SELECT COUNT(*) FROM pane_aliases WHERE alias='api'") != 1 {
 		t.Fatal(err)
 	}
-	out, err = pe.p.SetAlias(context.Background(), "w1:p5", "", "   ")
+	out, err = pe.p.SetAlias(context.Background(), "w1:p5", "local", "   ")
 	if err != nil || out["alias"] != nil || pe.count("SELECT COUNT(*) FROM pane_aliases") != 0 {
 		t.Fatal(out, err)
 	}
@@ -327,7 +327,7 @@ func TestAliasIsUserDisplayMetadataKeyedByIdentity(t *testing.T) {
 	if n != 3 {
 		t.Fatal(n)
 	}
-	_, err = pe.p.SetAlias(context.Background(), "w1:none", "", "x")
+	_, err = pe.p.SetAlias(context.Background(), "w1:none", "local", "x")
 	lcKind(t, err, ports.LcNotFound)
 }
 
