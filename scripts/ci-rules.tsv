@@ -156,6 +156,7 @@ daemon/src/runners/s6_l.rs|daemon,go|@rust|@default
 daemon/src/state.rs|daemon,go|@rust|@default
 daemon/src/send_now_capability.rs|daemon,go|@rust|@default
 daemon/src/herdr_recovery.rs|daemon,go|@rust|@default
+daemon/src/herdr_integration.rs|daemon,go|@rust|@default
 daemon/src/herdr_upgrade.rs|daemon,go|@rust|@default
 daemon/src/herdr_upgrade/real.rs|daemon,go|@rust|@default
 daemon/src/runners/herdr_maintenance.rs|daemon,go|@rust|@default

@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrintegration"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrupgrade"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -24,7 +25,8 @@ const (
 )
 
 type Runtime struct {
-	Upgrade *herdrupgrade.Service
+	Upgrade     *herdrupgrade.Service
+	Integration *herdrintegration.Service
 }
 
 var current atomic.Pointer[Runtime]
