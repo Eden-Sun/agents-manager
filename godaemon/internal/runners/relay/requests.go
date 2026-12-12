@@ -840,7 +840,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		}); err != nil {
 			return err
 		}
-		if correction && prev != nil && noticeIncludesReply(*prev, *chosen, kind) || !correction && IsRepeat(*chosen, []*string{orig, prev}) {
+		if correction && prev != nil && noticeIncludesReply(*prev, id, *chosen, kind) || !correction && IsRepeat(*chosen, []*string{orig, prev}) {
 			return nil
 		}
 		limit := lcaux.NoticeReplyLimit(kind)
@@ -1292,7 +1292,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			}
 			return d.exec(ctx, sqlFailUnconfirmed, db.Now(), id)
 		}
-		return d.exec(ctx, sqlNoticeAttempt, fmt.Sprintf("notification %s/%s", prevStatus, prevDelivery), id, attempts)
+		return d.exec(ctx, sqlClearLinkAttempt, fmt.Sprintf("notification %s/%s", prevStatus, prevDelivery), id, attempts)
 	}
 	if attempts >= 4 {
 		if err := d.alert(ctx, "relay_result_undeliverable", "relay_result_undeliverable:", id, from, to); err != nil {
@@ -1324,7 +1324,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	foundQ := false
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
-		foundQ, err = scanOne(ctx, q, sqlQueuedDaemonNotice, []any{conv}, &qID, &qCRID, &qText)
+		foundQ, err = scanOne(ctx, q, sqlQueuedNotice, []any{conv}, &qID, &qCRID, &qText)
 		return err
 	}); err != nil {
 		return err
@@ -1351,7 +1351,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			failed: isFailedStatus(status),
 			tail:   status != "denied" && status != "unavailable",
 		}
-		if err := d.mergeResultNotice(ctx, qID, qCRID, ns(qText), b, id, creatorID); err != nil {
+		if err := d.mergeResultNotice(ctx, qID, qCRID, ns(qText), b, id, creatorID, from); err != nil {
 			if errors.Is(err, errMergeLostRace) {
 				return nil
 			}
@@ -1562,7 +1562,7 @@ func (d *Deps) memberSection(ctx context.Context, id string) (mergedSection, err
 
 var errMergeLostRace = errors.New("relay result merge lost the claim race")
 
-func (d *Deps) mergeResultNotice(ctx context.Context, turnID, crid string, oldText *string, b mergedSection, bID, creatorID string) error {
+func (d *Deps) mergeResultNotice(ctx context.Context, turnID, crid string, oldText *string, b mergedSection, bID, creatorID, recipient string) error {
 	var members []string
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
@@ -1599,7 +1599,7 @@ func (d *Deps) mergeResultNotice(ctx context.Context, turnID, crid string, oldTe
 	if len(text) > 12*1024 {
 		return nil
 	}
-	return d.write(ctx, func(q db.CoreConn) error {
+	err := d.write(ctx, func(q db.CoreConn) error {
 		n, err := execN(ctx, q, sqlMergePromptText, text, turnID, crid, oldText)
 		if err != nil {
 			return err
@@ -1620,6 +1620,10 @@ func (d *Deps) mergeResultNotice(ctx context.Context, turnID, crid string, oldTe
 		_, err = q.ExecContext(ctx, sqlSetNoticeLink, turnID, creatorID)
 		return err
 	})
+	if err == nil && d.Emit != nil {
+		d.emitMergedNotice(ctx, turnID, recipient)
+	}
+	return err
 }
 
 func (d *Deps) mergedLinkOutcome(ctx context.Context, id, link, to string, turn *string, supplemented bool, attempts int64, from string) (bool, error) {
@@ -1648,5 +1652,5 @@ func (d *Deps) mergedLinkOutcome(ctx context.Context, id, link, to string, turn 
 		}
 		return true, d.exec(ctx, sqlFailUnconfirmed, db.Now(), id)
 	}
-	return true, d.exec(ctx, sqlClearNoticeLinkRetry, fmt.Sprintf("notification %s/%s", status, delivery), id, attempts, link)
+	return true, d.exec(ctx, sqlClearLinkRetry, fmt.Sprintf("notification %s/%s", status, delivery), id, attempts, link)
 }

@@ -1,12 +1,14 @@
 package relay
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 )
 
@@ -333,5 +335,218 @@ func TestMergeVersusClaimRaceNeverLosesOrDoubles(t *testing.T) {
 		if l := f.link(ra); l != nil && *l != creator {
 			t.Fatalf("iter %d: creator linked elsewhere", i)
 		}
+	}
+}
+
+func (f *reqFx) museAnswered(from, reply string) (string, string, string) {
+	uid := db.NewULID()
+	tb := f.bot("muse-"+uid[len(uid)-6:], "muse")
+	run := f.run(tb)
+	conv := f.conv(tb)
+	target := f.turn(conv, run, "completed", db.Now(), db.Now())
+	f.exec("INSERT INTO messages(id,conversation_id,turn_id,role,content,source,created_at,updated_at) VALUES(?,?,?,'assistant',?,'hook',?,?)", db.NewULID(), conv, target, reply, db.Now(), db.Now())
+	return f.request(from, tb, target, "delivered"), conv, target
+}
+
+type museMergeFx struct {
+	f       *reqFx
+	p       pair
+	ids     []string
+	convs   []string
+	turns   []string
+	creator string
+}
+
+func setupMergedMuse(t *testing.T) *museMergeFx {
+	t.Helper()
+	f := newReqFx(t)
+	m := &museMergeFx{f: f, p: f.pair(true)}
+	for _, reply := range []string{"OLDONE reply", "OLDTWO reply", "OLDTHREE reply"} {
+		id, conv, target := f.museAnswered(m.p.a, reply)
+		m.ids = append(m.ids, id)
+		m.convs = append(m.convs, conv)
+		m.turns = append(m.turns, target)
+		f.deps.Sweep(f.ctx)
+	}
+	creator, text := f.noticeTurn(m.p.ac)
+	if creator == "" || !strings.Contains(text, "3 筆結果") {
+		t.Fatalf("setup merge missing: %q", text)
+	}
+	m.creator = creator
+	return m
+}
+
+func (m *museMergeFx) corrections(i int) int64 {
+	return m.f.int64("SELECT COUNT(*) FROM turns WHERE conversation_id=? AND origin='external'", m.convs[i])
+}
+
+func (m *museMergeFx) updateReply(i int, text string) {
+	m.f.exec("UPDATE messages SET content=? WHERE turn_id=? AND role='assistant'", text, m.turns[i])
+}
+
+func (m *museMergeFx) noticeTexts() string {
+	v := m.f.str("SELECT COALESCE(GROUP_CONCAT(prompt_text),'') FROM turns WHERE conversation_id=?", m.p.ac)
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func (m *museMergeFx) followupAll(t *testing.T) {
+	t.Helper()
+	cfg := FollowCfg{WindowSec: 7200, MergeSec: 0}
+	for range 2 {
+		for _, id := range m.ids {
+			if err := m.f.deps.followup(m.f.ctx, id, cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func (m *museMergeFx) wantCorrections(t *testing.T, want [3]int64) {
+	t.Helper()
+	for i, w := range want {
+		if got := m.corrections(i); got != w {
+			t.Fatalf("corrections[%d] = %d, want %d", i, got, w)
+		}
+	}
+}
+
+func (m *museMergeFx) wantNotified(t *testing.T) {
+	t.Helper()
+	for _, id := range m.ids {
+		if st := m.f.str("SELECT state FROM relay_requests WHERE id=?", id); *st != "notified" {
+			t.Fatalf("request %s state = %s, want notified", id, *st)
+		}
+	}
+}
+
+func TestMergedMuseReplyUpdatedWhileQueued(t *testing.T) {
+	t.Parallel()
+	m := setupMergedMuse(t)
+	m.updateReply(1, "NEWTWO reply")
+	m.f.deliverNotice(m.creator, m.p.arun)
+	m.f.deps.Sweep(m.f.ctx)
+	m.wantNotified(t)
+	m.wantCorrections(t, [3]int64{0, 1, 0})
+	m.followupAll(t)
+	texts := m.noticeTexts()
+	if n := strings.Count(texts, "NEWTWO reply"); n != 1 {
+		t.Fatalf("NEWTWO count = %d, want 1:\n%s", n, texts)
+	}
+	if n := strings.Count(texts, "OLDONE reply"); n != 1 {
+		t.Fatalf("OLDONE count = %d, want 1", n)
+	}
+	if n := strings.Count(texts, "OLDTHREE reply"); n != 1 {
+		t.Fatalf("OLDTHREE count = %d, want 1", n)
+	}
+	if n := m.f.notices(m.p.ac); n != 2 {
+		t.Fatalf("notices = %d, want merged plus one followup", n)
+	}
+}
+
+func TestMergedMuseReplyUpdatedAfterClaim(t *testing.T) {
+	t.Parallel()
+	m := setupMergedMuse(t)
+	m.f.deliverNotice(m.creator, m.p.arun)
+	m.updateReply(1, "NEWTWO reply")
+	m.wantCorrections(t, [3]int64{0, 0, 0})
+	m.f.deps.Sweep(m.f.ctx)
+	m.wantNotified(t)
+	m.wantCorrections(t, [3]int64{0, 1, 0})
+	m.followupAll(t)
+	texts := m.noticeTexts()
+	if n := strings.Count(texts, "NEWTWO reply"); n != 1 {
+		t.Fatalf("NEWTWO count = %d, want 1:\n%s", n, texts)
+	}
+	if n := m.f.notices(m.p.ac); n != 2 {
+		t.Fatalf("notices = %d, want merged plus one followup", n)
+	}
+}
+
+func TestMergedMuseReplyNotUpdated(t *testing.T) {
+	t.Parallel()
+	m := setupMergedMuse(t)
+	m.f.deliverNotice(m.creator, m.p.arun)
+	m.f.deps.Sweep(m.f.ctx)
+	m.wantNotified(t)
+	m.wantCorrections(t, [3]int64{0, 0, 0})
+	m.followupAll(t)
+	texts := m.noticeTexts()
+	for _, reply := range []string{"OLDONE reply", "OLDTWO reply", "OLDTHREE reply"} {
+		if n := strings.Count(texts, reply); n != 1 {
+			t.Fatalf("%s count = %d, want 1", reply, n)
+		}
+	}
+	if n := m.f.notices(m.p.ac); n != 1 {
+		t.Fatalf("notices = %d, want the merged notice only", n)
+	}
+}
+
+func TestNoticeAttemptsCountRealSendsOnly(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(true)
+	id := f.answeredReply(p.a, "b1", "ALPHA reply")
+	sends := 0
+	for range 16 {
+		f.deps.Sweep(f.ctx)
+		turnID := f.str("SELECT id FROM turns WHERE conversation_id=? AND queue_class='daemon' AND status='queued'", p.ac)
+		if turnID == nil {
+			continue
+		}
+		sends++
+		f.exec("UPDATE turns SET status='failed',delivery='failed',completed_at=? WHERE id=?", db.Now(), *turnID)
+	}
+	if sends != 4 {
+		t.Fatalf("real sends = %d, want 4", sends)
+	}
+	if n := f.prompter.n(); n != 4 {
+		t.Fatalf("prompter calls = %d, want 4", n)
+	}
+	if st := f.str("SELECT state FROM relay_requests WHERE id=?", id); *st != "failed" {
+		t.Fatalf("state = %s, want failed after 4 sends", *st)
+	}
+	if a := f.int64("SELECT attempts FROM relay_requests WHERE id=?", id); a != 4 {
+		t.Fatalf("attempts = %d, want 4", a)
+	}
+	if n := f.inbox.count("relay_result_undeliverable:" + id); n != 1 {
+		t.Fatalf("alerts = %d, want 1", n)
+	}
+}
+
+func TestMergeEmitsMessageAndTurnUpdates(t *testing.T) {
+	t.Parallel()
+	f := newReqFx(t)
+	p := f.pair(true)
+	var mu sync.Mutex
+	var events []string
+	f.deps.Emit = func(kind string, payload map[string]any) {
+		mu.Lock()
+		events = append(events, fmt.Sprintf("%s %v", kind, payload))
+		mu.Unlock()
+	}
+	f.answeredReply(p.a, "b1", "ALPHA reply")
+	f.deps.Sweep(f.ctx)
+	creator, _ := f.noticeTurn(p.ac)
+	mu.Lock()
+	events = nil
+	mu.Unlock()
+	f.answeredReply(p.a, "b2", "BETA reply")
+	f.deps.Sweep(f.ctx)
+	mu.Lock()
+	defer mu.Unlock()
+	var sawMessage, sawTurn bool
+	for _, e := range events {
+		if strings.HasPrefix(e, eventbus.KindMessageAdded) && strings.Contains(e, "2 筆結果") {
+			sawMessage = true
+		}
+		if strings.HasPrefix(e, eventbus.KindTurnUpdated) && strings.Contains(e, creator) {
+			sawTurn = true
+		}
+	}
+	if !sawMessage || !sawTurn {
+		t.Fatalf("merge must emit message and turn updates, got %v", events)
 	}
 }
