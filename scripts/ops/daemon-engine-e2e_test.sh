@@ -44,6 +44,7 @@ reap_e2e() {
 cleanup() {
     local p
     reap_e2e
+    herdr_server_stop
     for p in $(pgrep -f "herdr --session e2e-[a-z-]*-$$" 2>/dev/null || true); do kill -KILL "$p" 2>/dev/null || true; done
     if [ "${AGM_E2E_KEEP:-}" != 1 ]; then rm -rf "$TMP"; else echo "e2e: 保留 $TMP" >&2; fi
 }
@@ -149,6 +150,16 @@ WRAP
     export AM_GO_LIVE_ARGS="--live --port $PORT --data-dir $DATA"
     unset AM_DATA_DIR AM_DAEMON_ENGINE SWAP_NEWBIN
     export DAEMON_ENGINE_WAIT_SECS=60
+    herdr_server_stop
+    "$S/bin/herdr" server >"$S/herdr-server.log" 2>&1 &
+    HERDR_SRV_PID=$!
+    local hi=0
+    while [ "$hi" -lt 30 ] && ! "$S/bin/herdr" pane list >/dev/null 2>&1; do sleep 1; hi=$((hi + 1)); done
+}
+
+herdr_server_stop() {
+    [ -n "${HERDR_SRV_PID:-}" ] && kill -TERM "$HERDR_SRV_PID" 2>/dev/null
+    HERDR_SRV_PID=""
 }
 
 start_engine() {
