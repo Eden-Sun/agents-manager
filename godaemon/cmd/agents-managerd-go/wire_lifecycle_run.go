@@ -20,7 +20,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
 
 type lifecycleRunWiring struct {
@@ -40,7 +39,7 @@ type lifecycleRunWiring struct {
 }
 
 var runGaps = map[string]string{
-	"peers.StartLauncher": "#2490：Launcher 已接；還缺 Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測",
+	"peers.StartLauncher": "#2490：Launcher 已接；還缺模型清單的 codex app-server spawner 與遠端 agy pane 探測",
 }
 
 type runAuthority struct {
@@ -104,6 +103,10 @@ func wireLifecycleRun(c *core) error {
 			o, err := runtimeoverlay.For(ctx, c.conn, bot)
 			return o.Env, err
 		},
+		InterruptHook: func(_ context.Context, host string) bool {
+			has, _ := c.claudeInterruptHook(host)
+			return has
+		},
 	})
 	if err != nil {
 		return err
@@ -142,14 +145,10 @@ func (c *core) guardRefresher(run *runwire.Run) runwire.GuardRefresher {
 			return ok && st.Connected
 		},
 		InterruptHook: func(_ context.Context, host string) *bool {
-			if c.events.runtime == nil || c.events.runtime.upstream == nil {
+			has, known := c.claudeInterruptHook(host)
+			if !known {
 				return nil
 			}
-			v, ok := c.events.runtime.upstream.Watch.InstalledClaudeVersion(host)
-			if !ok {
-				return nil
-			}
-			has := upstreamupdate.ClaudeHasInterruptHook(&v)
 			return &has
 		},
 		SetPending: func(host string, pending []setup.GuardPending) {

@@ -12,9 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-var hostConnGaps = map[string]string{
-	"peers.BeforeDetect": "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
-}
+var hostConnGaps = map[string]string{}
 
 type hostConnPeers struct {
 	Identities    func(ctx context.Context) []tools.Identity

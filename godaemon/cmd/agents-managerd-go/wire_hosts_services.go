@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
@@ -19,7 +18,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	lcrunwire "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/panelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/ghauth"
@@ -43,9 +41,6 @@ type hostServicesWiring struct {
 	agyErrors *quotaagy.ProbeErrors
 
 	clients   *herdrport.Hosts
-	live      *panelive.Cache
-	side      *reconcile.Side
-	panes     *reconcile.Panes
 	bulk      *reconcile.Bulk
 	shells    *hostshell.Service
 	hub       *shellstream.Hub
@@ -150,18 +145,13 @@ func wireHostShells(c *core) error {
 	w := &c.hostSvc
 	routes := shadowHerdrRoutes{c}
 	w.clients = &herdrport.Hosts{Fences: c.hosts.auth, Sessions: hostwire.HerdrSessions{Sessions: c.hosts.sessions}, Routes: routes}
-	w.live = panelive.New(time.Now)
-	w.side = &reconcile.Side{Store: c.store, Events: c.bus, Live: w.live}
-	panes, err := reconcile.NewPanes(reconcile.PaneDeps{Store: c.store, Hosts: w.clients, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe, Side: w.side, Events: c.bus})
-	if err != nil {
-		return err
-	}
-	w.panes = panes
-	effects := &hostshell.Effects{Drafts: w.side}
+	shared := c.run.reconcile
+	effects := &hostshell.Effects{Drafts: shared.side}
+	var err error
 	w.shells, err = hostshell.New(hostshell.Deps{
 		Store: c.store, Hosts: hostshell.HostAccess{Clients: w.clients, Homes: c.hosts.auth}, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe,
 		Hints:   spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: apiRelaySessions{c.hosts.sessions}},
-		Tracked: panes, Side: effects, Live: w.live, Now: time.Now,
+		Tracked: shared.panes, Side: effects, Live: shared.live, Now: c.rt.Clock.Now,
 	})
 	if err != nil {
 		return err

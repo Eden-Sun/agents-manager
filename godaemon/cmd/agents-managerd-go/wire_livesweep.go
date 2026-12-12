@@ -19,6 +19,7 @@ import (
 )
 
 type livesweepWiring struct {
+	jobs     *bgjobsobs.Deps
 	observer *livesweep.Observer
 }
 
@@ -215,6 +216,7 @@ func (c *core) retainRunState(ctx context.Context, active []string) {
 	c.lcObs.compacting.RetainRuns(active)
 	c.lcTurn.ledger.RetainRuns(active)
 	c.lcSend.send.RetainRuns(active)
+	c.lcPoll.agyBusy.RetainRuns(active)
 	c.prompts.retainRuns(active)
 	c.api.recheck.warnings.Retain(active)
 }
@@ -230,13 +232,7 @@ func wireLivesweep(c *core) error {
 		Agy:     liveAgy{agylive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		Bases:   c.claudeLive,
 		AgyLive: &agylive.Live{Compactions: c.lcObs.agyCompactions, Banners: agylive.NewBanners()},
-		Jobs: &bgjobsobs.Deps{
-			Counts:        c.bgCounts,
-			Services:      c.residentServices,
-			Reconcile:     c.lcObs.hookJobs.Reconcile,
-			RetainHooks:   c.lcObs.hookJobs.RetainRuns,
-			EmitBotStatus: io.emitStatus,
-		},
+		Jobs:    c.livesweep.jobs,
 	}
 	c.livesweep.observer.Jobs.MuseShells = c.museShells
 	return nil

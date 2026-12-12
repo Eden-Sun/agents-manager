@@ -26,9 +26,7 @@ func (d lifeDomain) wirings() []wiring {
 
 var lifeAllowedNil = map[string]string{}
 
-var lifePendingPorts = map[string]string{
-	"SystemMessages": "W1D",
-}
+var lifePendingPorts = map[string]string{}
 
 var lifeLoops = map[string]string{
 	"late-proof-sweep":   "W1E",
@@ -40,5 +38,4 @@ var lifeLoops = map[string]string{
 	"hook-spool-scanner": "W1C",
 	"keep-warm":          "W1E",
 	"codex-live":         "W1B",
-	"relay-watch":        "W1D",
 }
