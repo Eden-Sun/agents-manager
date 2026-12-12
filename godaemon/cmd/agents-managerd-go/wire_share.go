@@ -207,11 +207,11 @@ func (c *core) shareInstance() (string, bool) {
 }
 
 func (c *core) shareRemoveAll(path string) error {
+	if c.rt.Mode == ports.ModeLive {
+		return c.removeMadeShareFolder(path)
+	}
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) || !strings.HasPrefix(clean, c.shadowRoot+string(filepath.Separator)) {
-		if c.rt.Mode == ports.ModeLive {
-			return c.removeMadeShareFolder(path)
-		}
 		return c.outbound.guard("刪除 shadow 目錄外的 " + path)
 	}
 	relative, err := filepath.Rel(c.shadowRoot, clean)
