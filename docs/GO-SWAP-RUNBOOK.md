@@ -2,7 +2,9 @@
 
 Use an operator Bash shell on production with the service user's home. Set `BUILDER` to the SSH alias for 3060, `SHA` to the approved full stage1 revision, `OWNER` to the restart owner and `APPROVAL` to the approval ID. Use one shell throughout. Stop on any error. Keep daemon-update disabled until its Rust build pipeline is replaced. Release triage can stay enabled.
 
-## 1. Pin the checkout and verify Rust
+## 1. Pin a separate checkout and verify Rust
+
+Leave the shared main tree and its untracked files untouched. Only the detached checkout needs to be clean. The shared tree remains `AGM_REPO` and owns the running binaries.
 
 ```bash
 set -euo pipefail
@@ -23,9 +25,13 @@ test "$(sqlite3 -readonly "$DB" 'PRAGMA user_version')" = 124
 df -h "$R" "$D"
 git fetch origin go/stage1
 test "$(git rev-parse origin/go/stage1)" = "$SHA"
-S=$(mktemp -d "$HOME/agm-cutover.XXXXXXXX")
+mkdir -p "$HOME/.cache/agents-manager"
+S=$(mktemp -d "$HOME/.cache/agents-manager/cutover.XXXXXXXX")
+chmod 0700 "$S"
 C="$S/checkout"
 git worktree add --detach "$C" "$SHA"
+test "$(git -C "$C" rev-parse HEAD)" = "$SHA"
+test -z "$(git -C "$C" status --porcelain)"
 O="$C/scripts/ops"
 rust="$R/target/release/agents-managerd"
 old=$("$rust" --version | awk '{print $3}')
@@ -52,10 +58,15 @@ git -C "$1/src" checkout --detach "$2"
 test "$(git -C "$1/src" rev-parse HEAD)" = "$2"
 bash "$1/src/scripts/ops/go-daemon-build.sh" --repo "$1/src" --build-web --require-clean --out "$1/candidate"
 cd "$1"
+./candidate --version > candidate.version
 sha256sum candidate > candidate.sha256
 BUILD
-scp "$BUILDER:$W/candidate" "$BUILDER:$W/candidate.sha256" "$S/"
+scp "$BUILDER:$W/candidate" "$BUILDER:$W/candidate.sha256" "$BUILDER:$W/candidate.version" "$S/"
 (cd "$S" && sha256sum -c candidate.sha256)
+chmod 0700 "$S/candidate"
+"$S/candidate" --version > "$S/received.version"
+cmp "$S/candidate.version" "$S/received.version"
+test "$(awk '{print $3}' "$S/received.version")" = "$SHA"
 bash "$O/go-daemon-install.sh" --repo "$C" --bin "$S/candidate"
 cmp "$S/candidate" "$C/target/release/agents-managerd-go"
 ```
@@ -69,7 +80,10 @@ bash "$O/ops-install.sh" --repo "$C" --ref "$SHA" --dir "$A" --platform linux --
 bash "$O/ops-install.sh" --repo "$C" --ref "$SHA" --dir "$A" --platform linux
 for f in daemon-{boot,guard,engine,health,swap,update-kick}.sh daemon-start.py kick-common.sh disk-gc.sh release-triage-kick.sh; do cmp "$O/$f" "$B/$f"; done
 cp -p "$rust" "$S/rust"
-sqlite3 "$DB" ".backup '$S/pre-swap.sqlite3'"
+sqlite3 -readonly "$DB" ".backup '$S/pre-swap.sqlite3'"
+chmod 0600 "$S/pre-swap.sqlite3"
+test "$(stat -c %a "$S")" = 700
+test "$(stat -c %a "$S/pre-swap.sqlite3")" = 600
 test "$(sqlite3 -readonly "$S/pre-swap.sqlite3" 'PRAGMA user_version; PRAGMA quick_check;')" = $'124\nok'
 inode=$(stat -c %i "$D/daemon.log")
 offset=$(stat -c %s "$D/daemon.log")
