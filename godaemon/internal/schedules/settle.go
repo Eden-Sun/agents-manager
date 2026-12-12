@@ -106,7 +106,7 @@ func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcor
 		if next == "" {
 			continue
 		}
-		outcome := settleOutcome(next, limit, reply, model)
+		outcome := settleOutcome(ctx, next, limit, reply, model)
 		dryRun := occ.Source == "dry_run"
 		content := ""
 		if reply != nil {
@@ -225,7 +225,7 @@ func classifyTurn(t *turnRow) (next string, errTxt *string, limit bool) {
 	return "", nil, false
 }
 
-func settleOutcome(next string, limit bool, reply *replyRow, model schedcore.Model) string {
+func settleOutcome(ctx context.Context, next string, limit bool, reply *replyRow, model schedcore.Model) string {
 	if limit {
 		return "failed"
 	}
@@ -234,7 +234,7 @@ func settleOutcome(next string, limit bool, reply *replyRow, model schedcore.Mod
 		if reply != nil {
 			text = reply.content
 		}
-		return schedcore.Classify(model, text)
+		return schedcore.Classify(ctx, model, text)
 	}
 	if next == "failed" {
 		return "failed"
