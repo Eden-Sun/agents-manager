@@ -63,13 +63,13 @@ func init() {
 	write := func(pattern string, a deps.Access, h handler) {
 		deps.RouteWrite(http.MethodPost, pattern, Group, a, serve(h))
 	}
-	write("/api/hosts/{name}/identities/{identity}/login", deps.UserAndProxiedBot, identityAuth(false))
-	write("/api/hosts/{name}/identities/{identity}/logout", deps.UserAndProxiedBot, identityAuth(true))
-	write("/api/hosts/{name}/identities/{identity}/recheck", deps.UserAndProxiedBot, recheck)
-	write("/api/hosts/{name}/agy/logout", deps.UserAndProxiedBot, agyLogout)
-	write("/api/hosts/{name}/kinds/{kind}/logout", deps.UserAndProxiedBot, kindLogout)
+	write("/api/hosts/{name}/identities/{identity}/login", deps.UserAndBot, identityAuth(false))
+	write("/api/hosts/{name}/identities/{identity}/logout", deps.UserAndBot, identityAuth(true))
+	write("/api/hosts/{name}/identities/{identity}/recheck", deps.UserAndBot, recheck)
+	write("/api/hosts/{name}/agy/logout", deps.UserAndBot, agyLogout)
+	write("/api/hosts/{name}/kinds/{kind}/logout", deps.UserAndBot, kindLogout)
 	write("/api/hosts/{name}/kinds/{kind}/prelogin-update", deps.UserOnly, prelogin)
-	write("/api/hosts/{name}/tools/install", deps.UserAndProxiedBot, installTool)
+	write("/api/hosts/{name}/tools/install", deps.UserAndBot, installTool)
 }
 
 func serve(h handler) http.Handler {
@@ -80,7 +80,7 @@ func serve(h handler) http.Handler {
 			return
 		}
 		out, err := h(rt, r)
-		if errors.Is(err, errProxy) {
+		if errors.Is(err, errProxy) || errors.Is(err, axumjson.ErrBodyUnread) {
 			deps.Proxy(w, r)
 			return
 		}
@@ -183,13 +183,20 @@ func prelogin(rt *Runtime, r *http.Request) (any, error) {
 	return map[string]any{"host": host, "kind": kind, "state": res.State, "from": res.From, "to": res.To, "reason": res.Reason}, nil
 }
 
+type installToolIn struct {
+	_         struct{} `serde:"InstallTool"`
+	Kind      string   `json:"kind"`
+	ViaBotID  *string  `json:"via_bot_id" serde:"default"`
+	InstallID *string  `json:"install_id" serde:"default"`
+}
+
 func installTool(rt *Runtime, r *http.Request) (any, error) {
-	var kind string
-	var via, installID *string
-	if rt.Installer == nil || !axumjson.Decode(r, map[string]axumjson.Field{
-		"kind": {Dst: &kind, Required: true}, "via_bot_id": {Dst: &via}, "install_id": {Dst: &installID},
-	}) {
+	if rt.Installer == nil {
 		return nil, errProxy
+	}
+	var b installToolIn
+	if err := axumjson.Body(r, &b); err != nil {
+		return nil, err
 	}
 	if err := requireUser(r); err != nil {
 		return nil, err
@@ -200,16 +207,16 @@ func installTool(rt *Runtime, r *http.Request) (any, error) {
 			"error": "unsupported_on_windows", "reason": "unsupported_on_windows", "feature": "CLI installer",
 		}}
 	}
-	if via != nil {
-		if bot := strings.TrimSpace(*via); bot != "" {
-			out, err := rt.Installer.ViaBot(r.Context(), host, kind, bot)
+	if b.ViaBotID != nil {
+		if bot := strings.TrimSpace(*b.ViaBotID); bot != "" {
+			out, err := rt.Installer.ViaBot(r.Context(), host, b.Kind, bot)
 			if err != nil {
 				return nil, err
 			}
 			return map[string]any{"turn_id": out.TurnID, "message_id": out.MessageID, "delivery": out.Delivery}, nil
 		}
 	}
-	return rt.Installer.Start(r.Context(), host, kind, installID)
+	return rt.Installer.Start(r.Context(), host, b.Kind, b.InstallID)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -225,6 +232,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
+	if axumjson.WriteRefused(w, err) {
+		return
+	}
 	var e *ports.LcError
 	if !errors.As(err, &e) {
 		e = &ports.LcError{Kind: ports.LcUpstream, Message: err.Error(), Cause: err}

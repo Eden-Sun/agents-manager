@@ -2481,6 +2481,7 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - `hostbaseline.New(Deps)`：注入唯一的 `hostauth.Manager`、`ports.HostExecPort`、`tools.Cache`、config store、`baseline.Cache`、`Auto`（手動 apply／restore 與自動補齊共用每台一把鎖，拿不到回 409 `sync_busy`）。腳本一律在 `RunIfCurrent` 裡跑（60 秒，有安裝動作 900 秒），主機已換回 409 `host_superseded`；遠端加 `remote_path` 前綴、非 0 結束算失敗，本機只看輸出。
 - `Service.Detect` 實作 `hostloops.Detector`：探測腳本後面接 baseline 腳本，成功才寫 `baseline.Cache` 並推 `ops_alert`；失敗只標 `failed_at`／`error`、保留舊結果並推 `host_changed`。要有 baseline 資料必須用它，不能用 `hostloops.ToolsDetector`（那個只跑工具探測）。
 - `Service.AfterDetect` 對應 `host_baseline_auto::after_detect`：接在 `BaselineDetected`；失敗照 5 分、30 分退避，等待中的重試由 `ports.BgTasks` 追蹤，關機即取消；已經開始跑的腳本不隨關機取消（同 Rust），由 `Background.WaitFor` 的 30 秒總時限約束。
+- 主機相關套件（`hostcrud`、`hostgh`、`hostchain`、`hostherdr`、`hostupdate`、`hostidentity`、`hostlogin`、`cclass`）的 JSON body 一律用 `axumjson.Body`／`OptionalBody`，拒收由 `axumjson.WriteRefused` 寫出：415、400、422 是 `{"error":"bad_request","message"}`，413 是純文字，原文照 axum；`POST /api/hosts` 的 `confirm` 與 `DELETE /api/identities/{name}` 的 `host` 用 `axumjson.Query`，重複時 400。body 錯誤早於 handler 內的使用者檢查，晚於授權層。只有讀 body 途中斷線才轉 Rust。
 - 組裝（`cmd/agents-managerd-go/wire_hosts_baseline.go`，已接）：`hostcrud.Bind(hostcrud.Env{…}.WithBaseline(svc))`；`Deps.ToolsInstalled` 在工具偵測成功後呼叫（Rust `host_tools_installed`）；`Service.DetectTools` 給 `toolinstall`；`Service.View` 給 `host_changed` 的 `baseline`，`baseline.Cache.Forget` 接 `ForgetHostObservations`。
 
 ## hookrecv 測試轉譯對照（2447k，`reports/go-p3-2447-hookrecv-test-mapping.tsv`）
@@ -2831,7 +2832,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## P3 herdr 一鍵更新與 herdr integration（go-p3，#2481，`internal/runners/herdrupgrade`、`internal/api/hostherdr`）
 
-- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋handler 內的 User 檢查，bot 才拿得到 Rust 的 403 `ui_only`；Go 在查主機與解析 body 之前就先擋。
+- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋handler 內的 User 檢查，bot 才拿得到 Rust 的 403 `ui_only`；先解析 body（同 axum 擷取順序），再擋 bot，最後才查主機（`herdr-update` 的 Rust 先查主機，bot 帶不存在的主機時 Rust 回 404、Go 回 403）。
 - `POST /api/hosts/{name}/herdr-update` → `herdrupgrade.Service.Start`（對照 `herdr_upgrade.rs`、`herdr_upgrade/real.rs`）：檢查與佔位後 202，流程用 `Tasks.Go` 在背景跑，最後推 `herdr_update_done`。
 - 進行中的那一筆在 `herdrupgrade.Registry`（每個行程一顆，沒有依賴，可以比 `Service` 先建）：`IsRunning(host)`（cli-update）、`Gate()`（送出入口，只在 `stopping`／`restarting`／`rolling_back` 回 true）、`RunningList()`（`/api/state` 的 `herdr_updates`）、`HerdrUpgradeRunning`（`herdrrecovery.Maintenance`）。
 - 動機器的步驟在 `Ops`；正式實作 `RealOps.For(ctx, host)`，每次執行都向 hostauth 取現行 fence 再交給 `ports.HostExecPort`。更新途中重連換代不會讓還原失敗；SSH 目標（`ssh`／埠／`ssh_opts`）被改掉就不再執行。
@@ -3266,7 +3267,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## 主機 CLI 一鍵安裝（#2481，`internal/runners/cliupdate`、`internal/api/hostupdate`）
 
-- `POST /api/hosts/{name}/cli-update`（P2 群組 `hostupdate`，`UserOnly`，handler 再驗一次；`Configure` 前轉 Rust），對照 `daemon/src/cli_update.rs`。安裝鎖、reaper 與探測腳本逐字照 Rust；`LockedScript`／`LockedMark` 匯出給 agy 安裝用。
+- `POST /api/hosts/{name}/cli-update`（P2 群組 `hostupdate`，`UserAndBot`，handler 解析 body 後以 `cliupdate.RefuseBotCaller` 回 bot 403 `ui_only`；`Configure` 前轉 Rust），對照 `daemon/src/cli_update.rs`。安裝鎖、reaper 與探測腳本逐字照 Rust；`LockedScript`／`LockedMark` 匯出給 agy 安裝用。
 - `cliupdate.Service`：`Start`／`StartChained`（`chainID` 給 update_chain）、`RunningList`（`GET /api/state` 的 `cli_updates`）、`RecoverAtStartup`、`Close`。會動機器的四件事走 `Runner`，正式版 `Real` 以 `ports.HostExecPort`＋開始時的 fence 執行。
 - 依賴以 `Deps` 注入：上游快照目標（`Upstream`）、`NoteInstalled`、`ForgetDiskVersion`、`HerdrUpgrading`。通知文字直接用 `codexupdate`／`upstreamupdate`／`updatewatch`。缺任何一個 `New` 回 `ErrMissingDeps`。
 - `cmd` 接線在 `wire_hosts_cli.go`（`c.hostUp`，domain `host_updates`，排在 `host_services` 之後、`herdr_maintenance` 之前）：`Upstream`＝`c.hostUp.watch`、`HerdrUpgrading`＝`c.hostUp.registry.IsRunning`、重啟走 `c.hostSvc.bulk`。重啟 bot 的依賴還有缺（`c.restartGaps()`）時 `hostupdate.Runtime.Gaps` 不為空，路由轉 Rust。
@@ -3294,7 +3295,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 ## 身份登入／登出與工具安裝（#2481，`internal/api/hostlogin`）
 
-P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.go` 已接 `Identities` 與 `Installer`；`AgyLogout` 等 `c.run.quotaStore`；`Prelogin` 由 `wire_hosts_cli.go` 補上。`hostlogin.Configure` 之前一律轉 Rust，`Runtime` 的個別欄位沒給時只有用到它的路由轉 Rust。
+P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.go` 已接 `Identities` 與 `Installer`；`AgyLogout` 等 `c.run.quotaStore`；`Prelogin` 由 `wire_hosts_cli.go` 補上。`hostlogin.Configure` 之前一律轉 Rust，`Runtime` 的個別欄位沒給時只有用到它的路由轉 Rust。權限是 `UserAndBot`，過了授權層的 AGM bot 由 handler 回 403 `user_only`，不轉 Rust。
 
 | 路由（都是 POST） | `Runtime` 欄位 | 實作 |
 |---|---|---|

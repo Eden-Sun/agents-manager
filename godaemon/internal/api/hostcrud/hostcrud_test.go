@@ -132,7 +132,7 @@ func TestCreateHostRejectsMalformedBodiesLikeAxum(t *testing.T) {
 	if _, ok := h.cfg.host("plain"); ok {
 		t.Fatal("nothing may be written")
 	}
-	if r := h.create(`{"name":`); r.status != http.StatusBadRequest || r.body["message"] != "Failed to parse the request body as JSON" {
+	if r := h.create(`{"name":`); r.status != http.StatusBadRequest || r.body["message"] != "Failed to parse the request body as JSON: name: EOF while parsing a value at line 1 column 8" {
 		t.Fatalf("%d %s", r.status, r.raw)
 	}
 	if r := h.create(`{"name":"x"}`); r.status != http.StatusUnprocessableEntity {

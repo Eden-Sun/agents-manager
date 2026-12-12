@@ -2,15 +2,12 @@ package hostgh
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
-	"strings"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -19,8 +16,6 @@ import (
 )
 
 const group = "hostgh"
-
-const maxBody = 2 << 20
 
 type GitHubAuth interface {
 	Status(ctx context.Context, host string) (map[string]any, error)
@@ -42,7 +37,7 @@ func Reset() { current.Store(nil) }
 
 func init() {
 	deps.RouteGroup("/api/hosts/{name}/gh", group, deps.UserOnly, serve(status))
-	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/gh/login", group, deps.UserOnly, serve(login))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/gh/login", group, deps.UserAndBot, serve(login))
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/gh/cancel", group, deps.UserOnly, serve(cancel))
 }
 
@@ -55,16 +50,11 @@ func serve(h handler) http.Handler {
 			deps.Proxy(w, r)
 			return
 		}
-		p, ok := auth.FromContext(r.Context())
-		if !ok {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "principal_unknown"})
-			return
-		}
-		if p.Kind != auth.User {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden", "reason": "user_only"})
-			return
-		}
 		out, err := h(rt.GitHub, r)
+		if errors.Is(err, axumjson.ErrBodyUnread) {
+			deps.Proxy(w, r)
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -73,24 +63,45 @@ func serve(h handler) http.Handler {
 	})
 }
 
+func requireUser(r *http.Request) error {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "principal_unknown"}}
+	}
+	if p.Kind != auth.User {
+		return &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "forbidden", "reason": "user_only"}}
+	}
+	return nil
+}
+
 func status(gh GitHubAuth, r *http.Request) (map[string]any, error) {
+	if err := requireUser(r); err != nil {
+		return nil, err
+	}
 	return gh.Status(r.Context(), r.PathValue("name"))
 }
 
 type loginBody struct {
-	Mode *string `json:"mode"`
-	User *string `json:"user"`
+	_    struct{} `serde:"GhLoginBody"`
+	Mode *string  `json:"mode"`
+	User *string  `json:"user"`
 }
 
 func login(gh GitHubAuth, r *http.Request) (map[string]any, error) {
 	var b loginBody
-	if err := decodeBody(r, &b); err != nil {
+	if err := axumjson.Body(r, &b); err != nil {
+		return nil, err
+	}
+	if err := requireUser(r); err != nil {
 		return nil, err
 	}
 	return gh.Login(r.Context(), r.PathValue("name"), b.Mode, b.User)
 }
 
 func cancel(gh GitHubAuth, r *http.Request) (map[string]any, error) {
+	if err := requireUser(r); err != nil {
+		return nil, err
+	}
 	return gh.Cancel(r.Context(), r.PathValue("name"))
 }
 
@@ -107,9 +118,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	var br *bodyRejection
-	if errors.As(err, &br) {
-		writeJSON(w, br.status, map[string]any{"error": "bad_request", "message": br.message})
+	if axumjson.WriteRefused(w, err) {
 		return
 	}
 	var lc *ports.LcError
@@ -128,29 +137,4 @@ func writeErr(w http.ResponseWriter, err error) {
 	case ports.LcUpstream, ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": lc.Error()})
 	}
-}
-
-type bodyRejection struct {
-	status  int
-	message string
-}
-
-func (b *bodyRejection) Error() string { return b.message }
-
-func decodeBody(r *http.Request, v any) error {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{status: http.StatusRequestEntityTooLarge, message: "Failed to buffer the request body: length limit exceeded"}
-	}
-	mt, _, perr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if perr != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{status: http.StatusUnsupportedMediaType, message: "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{status: http.StatusBadRequest, message: "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.Unmarshal(raw, v); err != nil {
-		return &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
-	}
-	return nil
 }
