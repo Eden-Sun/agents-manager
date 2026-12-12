@@ -2571,6 +2571,19 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 鎖：`Deps.PassLock` 必須是 reconcile 用的那一顆 `*reconcile.Runner`（全行程只建一顆；`Runner.LockHostPass` 與 `ReconcileHost`／延後與事件觸發的 reconcile 共用同一把 host pass 鎖，對齊 Rust `reconcile::host_pass_lock`），不得另做一張鎖表。`passlock_test.go` 有編譯期斷言與「復原與 reconcile 互相排隊」測試。
 - 不重入：`LockHostPass` 回傳帶標記的 ctx，`Recover` 用它呼叫 `Restarter`；`Restarter` 的實作若在這個 ctx 上再拿同一把鎖，`hostLock` 回 `reconcile.ErrHostPassReentry`（記為該顆 failed），不會死鎖。Restarter 的正式實作不應再取這把鎖。
 - fence：`Deps.Authority.IsCurrent(fence)` 在開頭、backoff 之後、每次重啟之前各查一次。開頭不是現行（或查詢失敗）回 nil、不取鎖；backoff 之後回 report、`skipped=host_fence_stale`（不算一次嘗試）；重啟途中則停止其餘重啟，已接回的照列，`skipped=host_fence_stale`。
+
+## P3 herdr 一鍵更新與 herdr integration（go-p3，#2481，`internal/runners/herdrupgrade`、`internal/api/hostherdr`）
+
+- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋handler 內的 User 檢查，bot 才拿得到 Rust 的 403 `ui_only`；Go 在查主機與解析 body 之前就先擋。
+- `POST /api/hosts/{name}/herdr-update` → `herdrupgrade.Service.Start`（對照 `herdr_upgrade.rs`、`herdr_upgrade/real.rs`）：檢查與佔位後 202，流程用 `Tasks.Go` 在背景跑，最後推 `herdr_update_done`。
+- 進行中的那一筆在 `herdrupgrade.Registry`（每個行程一顆，沒有依賴，可以比 `Service` 先建）：`IsRunning(host)`（cli-update）、`Gate()`（送出入口，只在 `stopping`／`restarting`／`rolling_back` 回 true）、`RunningList()`（`/api/state` 的 `herdr_updates`）、`HerdrUpgradeRunning`（`herdrrecovery.Maintenance`）。
+- 動機器的步驟在 `Ops`；正式實作 `RealOps.For(ctx, host)`，每次執行都向 hostauth 取現行 fence 再交給 `ports.HostExecPort`。更新途中重連換代不會讓還原失敗；SSH 目標（`ssh`／埠／`ssh_opts`）被改掉就不再執行。
+- 關機：換 binary 之前取消就結束、關窗口、什麼都不動；開始換之後改用 `context.WithoutCancel`，不會停在「換了但沒還原」。
+- 維護窗口寫入在 `herdrupgrade.Windows`（對照 `runners/herdr_maintenance.rs`）：`OpenAs`／`CloseAs`／`Close`／`Active`／`Row`／`ArmExpiry`。`arm_on_startup` 與 `/api/supervisor/herdr-maintenance*` 路由不在這裡。
+- `Bots.RelayToParent` 只送一次（`prompt_relayed_queueable`，sender 是 daemon、lane 是 relay）；12 次、間隔 10 秒的重試在 `Service`。
+- `internal/runners/herdrintegration`（對照 `herdr_integration.rs`）：`Service.StatusJSON()` 回 `GET /api/integration-updates` 的整份 JSON（Rust `get_status` 同形狀，不觸發抓取），該路由由 misc 領域註冊；`POST /api/hosts/{name}/herdr-integration` 走 `Service.Install`。`Service.Run(ctx)` 是巡檢迴圈（先等 60 秒，之後每輪隔 600 秒：`Sweep` 再 `AutoInstall`），由組裝端掛進 core loops，名稱用 `LoopName`。
+- 自動安裝只有 grok／antigravity-cli，每主機每家每個行程一次；狀態都在同一顆 `Service`，路由與迴圈必須共用它。安裝開始後不因請求斷線而中止。
+
 ## 專案與 bot 的可寫模型、config→DB 投影（P3-5l，#2510）
 
 ### 段一：`[[projects]]`／`[[projects.bots]]` 可寫（`internal/config/projects.go`、`internal/tomltext`）
@@ -2599,6 +2612,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `projection.Port{Service, Mode}` 實作 `ports.ConfigProjection`（`UpdateAndProject(ctx, fn func(cfg map[string]any) error)`）：map 是 `config.Tree` 的結果，鍵名就是 TOML 鍵（`projects[i].bots[j].name`…），改完由 `config.FromTree` 轉回再走同一條 `Service.UpdateAndProject`，刪除閘與撤銷都相同。
 - `internal/api/core`（#2501）的 `ConfigWriter{CreateProject, PatchProject, RestoreProjectPath}` 是用例層介面，參數是 core 自己的型別（`NewProjectCfg`、`ProjectPatch`、`Relocation`），錯誤也是 core 自己的 `*ProjectionRefused`／`*ConfigInvalid`／`*NotInConfig`／`*DeleteRefused`。本套件不匯入 core（方向相反），接線時要一層薄轉接：三個方法各自呼叫 `Service.UpdateAndProject(ctx, func(*config.Config) error)` 改 `Projects`，再把 `*projection.ProjectionRefused`（同名欄位 `Detail`／`Bots`／`Projects`）、`*configcheck.Invalid`、`*projection.NotInConfig`、`*projection.DeleteRefused` 轉成 core 的型別；`config.ErrConfigChangedOnDisk` 兩邊是同一個值，不用轉。core 的 `cfgErr`／`projectionErr` 與本套件的 `CfgErr`／`Err` 產生相同的回應本文，擇一使用即可。
+
+## 專家專案的成員（`internal/api/core/members.go`，#2564 P6）
+
+- 路由（`core` 群組，收使用者與 bot；帶 child spawn 憑證的請求由 `deps` 轉 Rust）：`POST /api/projects/{id}/members` 增聘成員、`POST /api/bots/{id}/member` 把 child 原地轉成成員。檢查順序與錯誤本文照 `daemon/src/api.rs` 的 `hire_member`／`validate_fork_source` 與 `daemon/src/expert_member.rs`。
+- 增聘走 `createBot` → 以使用者身分 `patchBot` 角色與專長 → 有 `fork_from` 才寫設定檔。後兩步失敗時不收回已建立的 bot（同 Rust）。
+- 轉成員先寫設定檔，再在一個寫交易裡改 `bots`（有帶 `session_id` 才改最近一段 run）；交易失敗就把設定檔那筆收回。設定檔寫成之後，請求中斷不會取消改 DB 與收回。成功才送 `bot_changed`。
+- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 沒給 `Config`、`Creation`、`Patching`，群組開了兩條都回 503。
+- `ConfigWriter` 的 `AddBotEntry`／`RemoveBotEntry`／`SetBotForkFrom` 由 `projection.Service` 的同名方法實作（`internal/projection/members.go`），轉接層只需把錯誤轉成 core 的型別。
 
 ## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
 

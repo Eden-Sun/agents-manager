@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -227,6 +228,12 @@ func (f *fakeConfig) BotEntryJSON(context.Context, string, string) *string {
 	s := `{"name":"entry"}`
 	return &s
 }
+
+func (f *fakeConfig) AddBotEntry(context.Context, string, config.BotCfg) error { return f.err }
+
+func (f *fakeConfig) RemoveBotEntry(context.Context, string, string) error { return f.err }
+
+func (f *fakeConfig) SetBotForkFrom(context.Context, string, string, *string) error { return f.err }
 
 func (f *fakeConfig) CreateBot(_ context.Context, pid string, b NewBotCfg) (CreatedBot, error) {
 	f.mu.Lock()
