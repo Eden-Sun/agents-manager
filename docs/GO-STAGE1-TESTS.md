@@ -399,7 +399,6 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| `[server]` 啟動設定 | 目前 Go 入口依 `--port` 與 `--data-dir` 啟動，不以設定檔的 `listen`、`data_dir` 決定監聽與資料目錄；Rust 會採用設定。Go 正式模式入口尚未啟用，接線時須一併處理 | `C/main.go`；Rust `daemon/src/serve.rs`、`daemon/src/startup.rs` |
 | `[golden]` 錄製設定 | 開發用途，Go daemon 刻意不接 `record_dir`、`redact_content`、`trace`；Rust 開機會依設定啟用。Go hook 的環境變數錄製另有接線 | `I/config/section_golden.go`；Rust `daemon/src/serve.rs` |
 | 重置券防重紀錄 | 待確認券與冪等鍵只存在行程記憶體；daemon 重啟後紀錄歸零，再次按下時無法沿用先前的防重資訊 | `I/api/quotaapi/writes.go` |
 | 遠端清理收到空字串或空白實例名 | 不拒絕：空字串落到預設根、空白拼進路徑。正常啟動只會產生有效名稱，Rust 底層相同 | `I/hosts/hosts.go`、`I/runners/remotetrash` |
