@@ -108,6 +108,14 @@ func (f fx) wantGo(target string, headers []string, status int, body string) {
 	}
 }
 
+func (f fx) wantChildRefused(target string) {
+	f.t.Helper()
+	code, got := f.get(target, asChild)
+	if code != http.StatusForbidden || got != `{"error":"child_scope_denied"}` || len(*f.forwarded) != 0 {
+		f.t.Errorf("%s with child credentials must be refused by Go and never forwarded, got %d %s (forwarded %v)", target, code, got, *f.forwarded)
+	}
+}
+
 func (f fx) wantRust(target string, headers []string) {
 	f.t.Helper()
 	code, got := f.get(target, headers)
@@ -128,7 +136,7 @@ func TestEveryRouteGoesToRustWhileTheGroupIsOffAndForChildren(t *testing.T) {
 	f.write("vapid.json", generatorKey)
 	targets := append([]string{"/api/models?kind=claude-api", "/api/models?kind=grok"}, userOnlyPaths...)
 	for _, target := range targets {
-		f.wantRust(target, asChild)
+		f.wantChildRefused(target)
 	}
 	t.Setenv(deps.P2GroupsEnv, "misc,outbox")
 	for _, target := range targets {

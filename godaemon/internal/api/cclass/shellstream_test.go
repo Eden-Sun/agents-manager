@@ -61,7 +61,7 @@ func TestTheStreamRouteIsGoOwnedOnlyOnceTheStreamIsWired(t *testing.T) {
 	const path = "/api/hosts/local/shells/w1%3Ap1/stream?token=" + uiToken
 	e := newEnv(t)
 	e.routed()
-	up := deps.Current().Upstream.(*rustSpy)
+	up := e.up
 	if w := send(http.MethodGet, path, "", upgradeHeaders()); w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatalf("沒接推送串流時轉給 Rust: %d hits=%d", w.Code, up.hits)
 	}
