@@ -75,6 +75,33 @@ it('登出：先跳確認、確認前不送；確認後送 logout，這一列變
   assert.ok(btn(row('cc1'), '登入'))
 })
 
+it('「更多」是帶 aria-expanded 的按鈕：點開出現一般／危險操作兩組，再點一次收合', async () => {
+  await open()
+  assert.match(chip('cc0'), /已登入/)
+  const more = row('cc0').querySelector<HTMLButtonElement>('button.identity-more-btn')!
+  assert.ok(more, '「更多」是 button')
+  assert.equal(row('cc0').querySelector('details.identity-more'), null)
+  const body = document.getElementById(more.getAttribute('aria-controls')!)!
+  assert.ok(body.classList.contains('identity-more-body'), 'aria-controls 指向操作區')
+  assert.equal(more.getAttribute('aria-expanded'), 'false')
+  assert.equal(body.hidden, true, '收合時操作區隱藏')
+  assert.match(more.textContent ?? '', /更多.*▾/)
+  await click(more)
+  assert.equal(more.getAttribute('aria-expanded'), 'true')
+  assert.ok(more.classList.contains('is-open'), '展開時按鈕是啟用態')
+  assert.match(more.textContent ?? '', /更多.*▴/)
+  assert.equal(body.hidden, false, '展開後操作區顯示')
+  const groups = [...body.querySelectorAll('.identity-menu-group')]
+  assert.deepEqual(groups.map((g) => g.querySelector('.identity-menu-label')?.textContent), ['一般', '危險操作'])
+  assert.ok(groups[1]!.classList.contains('is-danger'))
+  assert.ok(btn(groups[1]!, '登出此帳號…'), '登出鍵在危險操作組')
+  assert.ok(groups[0]!.querySelector('button'), '一般組有操作鍵')
+  await click(more)
+  assert.equal(more.getAttribute('aria-expanded'), 'false')
+  assert.ok(!more.classList.contains('is-open'))
+  assert.equal(body.hidden, true, '再點一次收合')
+})
+
 it('登出：取消不送請求', async () => {
   const requests = await open()
   await click(btn(row('cc1'), '登入')!)

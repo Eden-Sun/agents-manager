@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export CHECK_RUST=1
 unset CHECK_TESTS CHECK_MAX_LOAD
 
 unset CHECK_TESTS
