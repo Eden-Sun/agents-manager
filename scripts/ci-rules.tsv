@@ -118,6 +118,9 @@ daemon/src/drafts.rs|daemon,go|@rust|@default
 daemon/src/shell.rs|daemon,go|@rust|@default
 daemon/src/shell_identity_delete.rs|daemon,go|@rust|@default
 daemon/src/runners/login_assist.rs|daemon,go|@rust|@default
+daemon/src/runners/quota_agy.rs|daemon,go|@rust|@default
+daemon/src/tool_install_shell.rs|daemon,go|@rust|@default
+daemon/src/app_ports_p3.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist.rs|daemon,go|@rust|@default
 crates/am-base/src/muse_identity.rs|daemon,go|@rust|@default
 crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default

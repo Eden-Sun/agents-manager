@@ -16,8 +16,6 @@ POST	/api/bots/{id}/composer-draft	P3-4n-b #2502
 PUT	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 PATCH	/api/bots/{id}/composer-draft	P3-4n-b #2502	
 DELETE	/api/bots/{id}/composer-draft	P3-4n-b #2502	
-POST	/api/hosts/{name}/identities/{identity}/login	P3-5b #2481	
-POST	/api/hosts/{name}/identities/{identity}/recheck	P3-5b #2481	
 POST	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/scratchpad	rust-405	Rust 沒有這個方法，授權層先回應
@@ -144,7 +142,6 @@ GET	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先�
 PUT	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/hosts/{name}/tools/install	P3-5b #2481	
 GET	/api/supervisor/responder/start	P3-4m #2492	
 POST	/api/supervisor/responder/start	P3-4m #2492	
 PUT	/api/supervisor/responder/start	P3-4m #2492	
@@ -196,10 +193,6 @@ PUT	/api/bots/{id}/restart	P3-4n-a #2501
 PATCH	/api/bots/{id}/restart	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
 POST	/api/release-triage/verdicts	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
-POST	/api/hosts/{name}/identities/{identity}/logout	P3-5b #2481	
-POST	/api/hosts/{name}/agy/logout	P3-5b #2481	
-POST	/api/hosts/{name}/kinds/{kind}/logout	P3-5b #2481	
-POST	/api/hosts/{name}/kinds/{kind}/prelogin-update	P3-5b #2481	
 POST	/api/hosts/{name}/agy/install	P3-5b #2481	
 GET	/api/supervisor/responder/persona	P3-4m #2492	
 PUT	/api/supervisor/responder/persona	P3-4m #2492	
