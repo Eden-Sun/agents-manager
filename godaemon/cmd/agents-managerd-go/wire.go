@@ -79,6 +79,7 @@ type core struct {
 	lcErr     lifecycleErrWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	supBoot   supervisorBootWiring
 	maint     herdrMaintWiring
 	deploy    deployWiring
 	apibot    apibotWiring
@@ -137,6 +138,7 @@ var domains = []domain{
 	{"runners", wireRunners},
 	{"lifecycle_turnerr", wireLifecycleTurnErr},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
 	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
@@ -413,6 +415,7 @@ func (c *core) wirings() []wiring {
 		{"lcErr", c.lcErr},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"supBoot", c.supBoot},
 		{"maint", c.maint},
 		{"deploy", c.deploy},
 		{"apibot", c.apibot},
