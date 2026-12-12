@@ -16,6 +16,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -200,14 +201,15 @@ func TestLiveUpstreamReadsEachKindFromItsOwnSource(t *testing.T) {
 	e.bodies[NpmClaudeLatest] = `{"version":"2.1.283"}`
 	e.bodies[GrokStableURL] = "1.0.47\n"
 	e.bodies[HerdrReleasesAPI] = `[{"tag_name":"v0.9.3","prerelease":false,"draft":false,"body":"x"}]`
-	for kind, want := range map[string]string{"claude": "2.1.283", "grok": "1.0.47", "herdr": "0.9.3", "codex": "0.157.0"} {
+	e.bodies[muse.ChannelURL] = `{"version":"1.4.28-R1"}`
+	for kind, want := range map[string]string{"claude": "2.1.283", "grok": "1.0.47", "herdr": "0.9.3", "codex": "0.157.0", "muse": "1.4.28"} {
 		if v, err := e.live.Upstream(ctx, kind); err != nil || v != want {
 			t.Errorf("%s: %q, %v", kind, v, err)
 		}
 	}
-	want := []string{"claude 上游版本 " + NpmClaudeLatest, "grok 上游版本 " + GrokStableURL, "herdr 上游版本 " + HerdrReleasesAPI}
+	want := []string{"claude 上游版本 " + NpmClaudeLatest, "grok 上游版本 " + GrokStableURL, "herdr 上游版本 " + HerdrReleasesAPI, "muse 上游版本 " + muse.ChannelURL}
 	got := append([]string{}, e.fetched...)
-	if len(got) != 3 {
+	if len(got) != 4 {
 		t.Fatalf("codex goes through the changelog, the rest through one fetch each: %v", got)
 	}
 	for _, w := range want {
@@ -390,7 +392,7 @@ func TestLoginUpdatesOnlyAnIdleBehindHostAndNeverBlocksOtherwise(t *testing.T) {
 	if p := PlanPrelogin(true, false, &unknown, "h-a", "grok"); planState(p) != "current" || p.Done.To != nil || val(p.Done.From) != "1.0.92" {
 		t.Fatalf("an unknown upstream opens the login without a target: %+v", p.Done)
 	}
-	if !PreloginSupported("agy") || PreloginSupported("herdr") {
+	if !PreloginSupported("agy") || !PreloginSupported("muse") || PreloginSupported("herdr") {
 		t.Fatal("prelogin kinds drifted")
 	}
 }

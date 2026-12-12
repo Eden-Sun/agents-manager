@@ -136,6 +136,9 @@ func TestShadowModeNeverReachesAnInstaller(t *testing.T) {
 			t.Fatal("shadow mode records no attempt")
 		}
 	}
+	if e.r.Attempts.Has(ctx, "local", "muse", "1.4.28") {
+		t.Fatal("shadow mode records no attempt")
+	}
 	if len(e.install.calls) != 0 || len(e.failures()) != 0 {
 		t.Fatalf("shadow mode must not install or announce a failure: %v %v", e.install.calls, e.failures())
 	}

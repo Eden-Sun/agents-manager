@@ -275,6 +275,23 @@ func TestAnAgyHostBehindTheManifestIsAnUpdateAndAnEqualOneIsLatest(t *testing.T)
 	}
 	has(t, ErrorText(failed), "agy 官方 manifest")
 	lacks(t, ErrorText(failed), "GitHub")
+	museS := BuildStatus("muse", Ok("1.4.28"), []Disk{disk("local", "1.4.28"), disk("mac_builder", "1.4.27")}, nil)
+	if !museS.HasUpdate || museS.Hosts[0].Behind || !museS.Hosts[1].Behind || val(museS.TargetVersion) != "1.4.28" || museS.SourceURL != "https://api.meta.ai/muse-code/channels/muse-stable" {
+		t.Fatalf("%+v", museS)
+	}
+	text = NoticeText(museS)
+	has(t, text, "muse 上游有新版 1.4.28", "mac_builder 磁碟上是 1.4.27", "下載約 450 MB")
+	lacks(t, text, "local", "muse update", "muse install")
+	museLatest := BuildStatus("muse", Ok("1.4.28"), []Disk{disk("local", "1.4.28")}, nil)
+	if museLatest.HasUpdate || ShouldNotify(museLatest, nil) {
+		t.Fatalf("%+v", museLatest)
+	}
+	museFailed := BuildStatus("muse", Failed("channel 回 HTTP 503"), []Disk{disk("local", "1.4.27")}, nil)
+	if museFailed.HasUpdate {
+		t.Fatalf("%+v", museFailed)
+	}
+	has(t, ErrorText(museFailed), "muse-stable channel")
+	lacks(t, ErrorText(museFailed), "npm", "GitHub")
 }
 
 func TestABehindHostThatIsNotInUseIsNotAnUpdate(t *testing.T) {
