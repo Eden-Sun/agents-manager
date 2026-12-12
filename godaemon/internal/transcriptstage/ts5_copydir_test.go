@@ -3,6 +3,8 @@
 package transcriptstage
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,7 +101,40 @@ func TestTS5CopyDirPrivateDoesNotOverwriteExistingDestination(t *testing.T) {
 	}
 }
 
+func TestTS5SwitchIdentityCopiesCompanionsOnSuccess(t *testing.T) {
+	_, destCompanion, _ := ts5Companions(t)
+	root := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(destCompanion))))
+	src := filepath.Join(root, "old", "projects", "key", "sid.jsonl")
+	if err := os.WriteFile(src, []byte("main conversation"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newProjects := filepath.Join(root, "new", "projects")
+	stager := Stager{Allow: func(string) error { return nil }}
+	if got := stager.SwitchIdentity("bot-a", src, newProjects); got != "" {
+		t.Fatalf("SwitchIdentity = %q, want success", got)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(destCompanion, "a.txt"):        "companion a",
+		filepath.Join(destCompanion, "sub", "b.txt"): "companion b",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Fatalf("%s = %q, want %q", path, got, want)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(newProjects, "key", "sid.jsonl")); err != nil || string(got) != "main conversation" {
+		t.Fatalf("main dest = %q, %v", got, err)
+	}
+}
+
 func TestTS5SwitchIdentityStillSucceedsWhenCompanionCopyFails(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	defer slog.SetDefault(prev)
 	root := t.TempDir()
 	srcDir := filepath.Join(root, "old", "projects", "key")
 	if err := os.MkdirAll(filepath.Join(srcDir, "sid"), 0o755); err != nil {
@@ -130,5 +165,11 @@ func TestTS5SwitchIdentityStillSucceedsWhenCompanionCopyFails(t *testing.T) {
 	}
 	if string(got) != "main conversation" {
 		t.Fatalf("main dest = %q", got)
+	}
+	if !strings.Contains(logBuf.String(), "附屬目錄複製失敗") {
+		t.Fatalf("companion copy failure must be logged as warn, log = %q", logBuf.String())
+	}
+	if got, err := os.ReadFile(filepath.Join(destCompanion, "a.txt")); err != nil || string(got) != "already here" {
+		t.Fatalf("existing dest companion = %q, %v, want untouched", got, err)
 	}
 }

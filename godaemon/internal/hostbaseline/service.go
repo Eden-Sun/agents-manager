@@ -313,7 +313,7 @@ func (s *Service) Apply(ctx context.Context, host, planRev string, ids *[]string
 		if err != nil {
 			return nil, err
 		}
-		out, err := s.runIfCurrent(ctx, fence, script, baseline.ScriptTimeout(prepared.Writes))
+		out, err := s.runIfCurrent(context.WithoutCancel(ctx), fence, script, baseline.ScriptTimeout(prepared.Writes))
 		if errors.Is(err, ErrSuperseded) {
 			return nil, superseded(host)
 		}
@@ -354,7 +354,7 @@ func (s *Service) Restore(ctx context.Context, host, backupID string) (map[strin
 	if err != nil {
 		return nil, badValue(map[string]any{"reason": "invalid_backup_id"})
 	}
-	out, err := s.runIfCurrent(ctx, fence, script, WriteTimeout)
+	out, err := s.runIfCurrent(context.WithoutCancel(ctx), fence, script, WriteTimeout)
 	if errors.Is(err, ErrSuperseded) {
 		return nil, superseded(host)
 	}

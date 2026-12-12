@@ -30,12 +30,19 @@ func ts2MustErr(t *testing.T, src, destDir string) {
 	if _, err := os.Stat(filepath.Join(destDir, "sid.jsonl")); !os.IsNotExist(err) {
 		t.Fatalf("dest appeared despite rejection (stat err = %v)", err)
 	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(destDir)))
+	if _, err := os.Stat(filepath.Join(root, "new")); !os.IsNotExist(err) {
+		t.Fatalf("new identity root was created despite rejection (stat err = %v)", err)
+	}
 }
 
 func TestTS2StageFileRejectsHardLinkedSource(t *testing.T) {
 	root, src, destDir := ts2Setup(t)
 	if err := os.Link(src, filepath.Join(root, "elsewhere.jsonl")); err != nil {
 		t.Fatal(err)
+	}
+	if IsClaudeTranscript(src) {
+		t.Fatal("hard-linked source must not pass IsClaudeTranscript")
 	}
 	ts2MustErr(t, src, destDir)
 }
@@ -73,7 +80,11 @@ func TestTS2StageFileRejectsProjectsRootSymlink(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "old", "projects"), filepath.Join(alias, "projects")); err != nil {
 		t.Fatal(err)
 	}
-	ts2MustErr(t, filepath.Join(alias, "projects", "key", "sid.jsonl"), destDir)
+	src := filepath.Join(alias, "projects", "key", "sid.jsonl")
+	if IsClaudeTranscript(src) {
+		t.Fatal("source under a symlinked projects root must not pass IsClaudeTranscript")
+	}
+	ts2MustErr(t, src, destDir)
 }
 
 func TestTS2StageFileRejectsSourceCwdSymlink(t *testing.T) {
@@ -85,7 +96,11 @@ func TestTS2StageFileRejectsSourceCwdSymlink(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "old", "projects", "key"), filepath.Join(oldProjects, "key")); err != nil {
 		t.Fatal(err)
 	}
-	ts2MustErr(t, filepath.Join(oldProjects, "key", "sid.jsonl"), destDir)
+	src := filepath.Join(oldProjects, "key", "sid.jsonl")
+	if IsClaudeTranscript(src) {
+		t.Fatal("source under a symlinked cwd dir must not pass IsClaudeTranscript")
+	}
+	ts2MustErr(t, src, destDir)
 }
 
 func TestTS2StageFileRejectsDestinationCwdSymlinkWithoutWritingThrough(t *testing.T) {
@@ -116,6 +131,9 @@ func TestTS2StageFileRejectsDestinationCwdSymlinkWithoutWritingThrough(t *testin
 func TestTS2StageFileRejectsDotDotPath(t *testing.T) {
 	root, _, destDir := ts2Setup(t)
 	src := root + "/old/projects/key/../key/sid.jsonl"
+	if IsClaudeTranscript(src) {
+		t.Fatal("a path with .. must not pass IsClaudeTranscript")
+	}
 	ts2MustErr(t, src, destDir)
 }
 
