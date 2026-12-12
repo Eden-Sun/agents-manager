@@ -182,7 +182,7 @@ func TestOnlyTheOptimizeLoopMayOpenTheMaintenanceConnection(t *testing.T) {
 	t.Parallel()
 	src := []byte("package x\n\nimport \"github.com/Eden-Sun/agents-manager/godaemon/internal/db\"\n\nvar open = db.OpenMaintenance\n")
 	for rel, want := range map[string]int{
-		maintenanceOpener:                           0,
+		maintenanceOpener: 0,
 		"cmd/agents-managerd-go/wire_runners_db.go": 1,
 		"internal/supervisor/store/store.go":        1,
 	} {
