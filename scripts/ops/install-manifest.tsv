@@ -15,6 +15,7 @@ scripts/ops/daemon-health.sh   bin/daemon-health.sh   shared
 scripts/ops/daemon-engine.sh   bin/daemon-engine.sh   shared
 scripts/ops/daemon-swap.sh   bin/daemon-swap.sh   shared
 scripts/ops/daemon-boot.sh   bin/daemon-boot.sh   linux shared
+scripts/ops/go-front/post-swap-check.sh  bin/post-swap-check.sh  shared
 scripts/ops/disk-gc.sh              bin/disk-gc.sh              linux
 scripts/ops/codegraph-lag-kick.sh  bin/codegraph-lag-kick.sh  linux
 scripts/ops/codegraph-lag.py        bin/codegraph-lag.py        linux

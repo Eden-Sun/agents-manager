@@ -7,6 +7,7 @@ DLOG="${DAEMON_LOG:-$AM_DATA/daemon.log}"
 PORT="${AM_PORT_CHECK:-7788}"
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)" || exit 1
 START_PY="${AGM_START_PY:-$SELF_DIR/daemon-start.py}"
+GO_LIVE_ARGS="${AM_GO_LIVE_ARGS:---live --port ${PORT} --data-dir ${AM_DATA}}"
 WAIT_SECS="${DAEMON_BOOT_WAIT_SECS:-60}"
 SYSTEMD_RUN="${SYSTEMD_RUN_BIN:-systemd-run}"
 CURL="${CURL_BIN:-curl}"
@@ -91,7 +92,7 @@ log "daemon 沒在跑（engine=${ENGINE}），用 systemd-run 起 ${BIN_PATH}（
 if [ "${ENGINE}" = "go" ]; then
   START_ARGS=(--engine go --data-dir "${AM_DATA}")
   [ -n "${AM_GO_BIN:-}" ] && START_ARGS+=(--bin "${AM_GO_BIN}")
-  [ -n "${AM_GO_LIVE_ARGS:-}" ] && START_ARGS+=(--live-args "${AM_GO_LIVE_ARGS}")
+  START_ARGS+=(--live-args "${GO_LIVE_ARGS}")
   "$SYSTEMD_RUN" --user --collect --unit="am-daemon-boot-$(date +%s)" -p Type=forking -p KillMode=process \
     -- "$PYTHON" "$START_PY" "${START_ARGS[@]}" "$AGM_REPO" "$DLOG" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
 else

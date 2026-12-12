@@ -419,7 +419,7 @@ stop_daemon() {
         "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
         ${AM_RUST_BIN:+"$AM_RUST_BIN"} ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
-    while [ $j -lt 60 ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
+    while [ $j -lt ${DAEMON_STOP_WAIT_SECS:-60} ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1
     j=0
     while [ $j -lt 5 ]; do
