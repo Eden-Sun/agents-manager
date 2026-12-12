@@ -400,8 +400,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 對應 Rust `runners/update_watch.rs` 的 `sweep_runs` 每輪對每個 running run 順手做的觀察：`claude_live`、`grok_live`、`agy_live` 與 `runners::background_jobs::observe`。Rust 沒有獨立迴圈，Go 也不另起：`livesweep.Observer` 只提供 `Observe(ctx, run, kind, screen)` 與 `Retain(ctx, active)`，由 update watcher 傳入它已讀好的畫面（grok／agy visible 60 行、claude／codex 80 行）與完整 active ID 集合。
 - 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
-- 每輪由正式 update watcher（#2538，`update-watcher` 迴圈，每 30 秒）呼叫：`bindLivesweep` 把 `ObserveRunScreen`／`RetainRunState` 接到本 Observer，`RetainRunState` 另外清 compacting、cache clock、prompt cache 與送字側的 per-run 帳。agy 壓縮前 token 的帳與 hook 共用 `c.lcObs.agyCompactions`。
-- 還沒接的 Rust 步驟列在 `sweepGaps`（`TestEveryRustSweepStepIsWiredOrListedAsAGap` 逐一對 Rust 原始碼）：claude prompt suggestion、codex runtime、codex prompt cache 重讀，以及問卷、codex 換模型、blocked 原因、composer warnings 的清帳。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
+- 每輪由正式 update watcher（#2538，`update-watcher` 迴圈，每 30 秒）呼叫：`bindLivesweep` 把 `ObserveRunScreen`／`RetainRunState` 接到 `c.observeRunScreen`／`c.retainRunState`。前者除了本 Observer，claude 另跑 prompt suggestion 的 `ObserveSweep`，codex 另跑 runtime 校正（跟額度探測共用 `c.run.probes.live`）與 prompt cache 重讀（`c.lcTurn.ledger.PromptCache()`，lineage token 寫回用 `lineage.TokenWriter`）；後者清各元件的 per-run 帳（含 compacting、cache clock、送字側、問卷、codex 換模型、blocked 原因、composer warnings）。agy 壓縮前 token 的帳與 hook 共用 `c.lcObs.agyCompactions`。
+- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新；`RetainBotState`（per-bot 帳）仍在 `pendingEventInputs`。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
 
 ### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
 

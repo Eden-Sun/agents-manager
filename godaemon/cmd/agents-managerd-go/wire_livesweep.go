@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/bgjobsobs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -13,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/livesweep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 )
 
 type livesweepWiring struct {
@@ -133,35 +136,87 @@ func (c *core) residentServices(ctx context.Context, run db.Run, pane string) ui
 	return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
 }
 
-var sweepGaps = map[string]string{
-	"prompt_suggestion::retain_runs":           "promptsuggestion.Store 還沒有 core 實例（#2519），沒有帳可清",
-	"codex_model_migration::retain_runs":       "codexmigration.Tracker 還沒有 core 實例（#2529）",
-	"blocked_reason::retain_runs":              "blocked_reason 尚無 Go 實作（#2529）",
-	"tui_prompts::retain_survey_runs":          "surveydismiss.Dismisser 還沒有 core 實例（#2518）",
-	"recheck_status::retain_composer_warnings": "recheck.ComposerWarnings 還沒有 core 實例（#2529）",
-	"prompt_suggestion::observe_sweep":         "要 StyledPaneReader（#2525）與 promptsuggestion.Observer（#2519）",
-	"codex_live::sync_runtime":                 "codex_live 尚無 Go 實作（#2519）",
-	"prompt_cache::refresh_codex":              "promptcache.Refresher 還沒接 lineage 與 bot 主機來源，缺 native_session_id 時的 agent_get 補值也要一起（#2519）",
-}
-
 func (c *core) bindLivesweep() {
 	in := &c.events.in
 	if in.ObserveRunScreen == nil {
-		in.ObserveRunScreen = func(ctx context.Context, run db.Run, kind, screen string) {
-			c.livesweep.observer.Observe(ctx, run, kind, screen)
-		}
+		in.ObserveRunScreen = c.observeRunScreen
 	}
 	if in.RetainRunState == nil {
 		in.RetainRunState = c.retainRunState
 	}
 }
 
+func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen string) {
+	c.livesweep.observer.Observe(ctx, run, kind, screen)
+	if run.PaneID == nil {
+		return
+	}
+	switch kind {
+	case "claude":
+		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
+	case "codex":
+		c.syncCodexRuntime(ctx, run, *run.PaneID, screen)
+		c.refreshCodexCache(ctx, run, *run.PaneID)
+	}
+}
+
+type sweepStyled struct {
+	c   *core
+	run db.Run
+}
+
+func (s sweepStyled) ReadStyled(ctx context.Context, pane, source string, lines uint32) (string, error) {
+	text, err := rtSlots{s.c}.ReadStyledRunPane(ctx, s.run.BotID, s.run.HerdrSession, pane, ports.PaneReadSource(source), lines)
+	if err != nil {
+		return "", err
+	}
+	if text == nil {
+		return "", errors.New("run 的 pane 讀不到畫面")
+	}
+	return *text, nil
+}
+
+func (c *core) syncCodexRuntime(ctx context.Context, run db.Run, pane, screen string) {
+	rt, io := c.run.probes.live, liveIO{c}
+	if !rt.HintMovesRuntime(ctx, run.ID, screen) {
+		return
+	}
+	unlock, err := io.LockBot(ctx, run.BotID)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if id, ok := (groklive.Store{DB: c.store}).ActiveRunID(ctx, run.BotID); !ok || id != run.ID {
+		return
+	}
+	if text, ok := io.readForRun(ctx, run.ID, pane, ports.PaneReadVisible, 60); ok {
+		rt.CorrectRuntimeFromScreen(ctx, run.ID, text)
+	}
+}
+
+func (c *core) refreshCodexCache(ctx context.Context, run db.Run, pane string) {
+	session := run.NativeSessionID
+	if session == nil || strings.TrimSpace(*session) == "" {
+		got, ok := codexLive{c}.LiveSession(ctx, run, pane)
+		if !ok {
+			return
+		}
+		session = &got
+	}
+	promptcache.Refresher{
+		Store: c.lcTurn.ledger.PromptCache(), BotHost: c.botHost, Rollouts: c.rt.Transcripts, Files: c.rt.LocalFS,
+		Lineage: lineage.TokenWriter{RW: c.conn}, Events: c.rt.EventSink,
+	}.RefreshCodex(ctx, run.ID, run.BotID, session)
+}
+
 func (c *core) retainRunState(ctx context.Context, active []string) {
 	c.livesweep.observer.Retain(ctx, active)
+	c.api.suggest.store.RetainRuns(active)
 	c.lcObs.compacting.RetainRuns(active)
 	c.lcTurn.ledger.RetainRuns(active)
-	c.run.promptCache.RetainRuns(active)
 	c.lcSend.send.RetainRuns(active)
+	c.prompts.retainRuns(active)
+	c.api.recheck.warnings.Retain(active)
 }
 
 func wireLivesweep(c *core) error {
