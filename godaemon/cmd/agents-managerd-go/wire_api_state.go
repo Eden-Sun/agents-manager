@@ -31,7 +31,6 @@ type apiStateInputs struct {
 	HerdrUpdates func(ctx context.Context) any
 	DeployWait   func(ctx context.Context) any
 
-	ShimRefreshRecords        bool
 	LowPriorityScreensRecords bool
 }
 
@@ -53,11 +52,6 @@ func (s apiStateSources) missing() []apiStateGap {
 		source string
 		owner  string
 	}{
-		{c.hosts.cfg == nil, "settings", "host：c.hosts.cfg"},
-		{c.rt.DaemonConnection == nil, "connected", "host：rt.DaemonConnection"},
-		{c.rt.HostRuntime == nil, "bot_connected", "host：rt.HostRuntime"},
-		{in.Hosts == nil, "hosts", "host：c.hostsList（wireHostServices 指派）"},
-		{c.events.in.MainSession == nil, "herdr_session", "host：[server].herdr_session"},
 		{c.events.runtime == nil, "default_connected", "misc #2526：default session 的訂閱還沒建，沒有人寫 DefaultConnected"},
 		{c.events.status.LimitHits == nil, "limit_hit", "misc（#2564 M10）：quota.Store 與 TryLimitHitForBot"},
 		{c.lcRun.counts == nil, "run.background_jobs", "life：c.lcRun.counts"},
@@ -70,12 +64,8 @@ func (s apiStateSources) missing() []apiStateGap {
 		{peers == nil || peers.Compacting == nil, "run.compacting_since", "life：runwire.Peers.Compacting 沒有人接"},
 		{peers == nil || peers.TurnErrorKind == nil, "run.turn_error_kind", "life：runwire.Peers.TurnErrorKind 沒有人接"},
 		{in.GitHub == nil, "github", "proj（#2564 P9）：github.Detector 單一實例"},
-		{in.RestartBatch == nil, "restart_batch", "host：c.hostSvc.bulk（wireHostServices 指派）"},
 		{in.PolicyRev == nil, "policy_rev", "life：Go 沒有實作 runtime_policy::policy_rev、runtime_overlay::policy_rev_now"},
-		{!in.ShimRefreshRecords, "remote_shim_stale", "host：c.hostSvc.shims（wireHostShims 指派）"},
 		{!in.LowPriorityScreensRecords, "low_priority", "life：poller 的 ObserveClaudeScreen 還沒接 lowpriority.ObserveScreen"},
-		{in.CLIUpdates == nil, "cli_updates", "host（#2564 C，go/2481-cliupdate）：Go 沒有實作 cli_update"},
-		{in.UpdateChains == nil, "update_chains", "host（#2564 J）：Go 沒有實作 update_chain"},
 		{in.CodexReset == nil, "codex_reset", "Go 沒有實作 codex_reset"},
 		{in.HerdrUpdates == nil, "herdr_updates", "sup（#2564 S4，go/s1-sup-herdrmaint）：Go 沒有實作 herdr_upgrade"},
 		{in.DeployWait == nil, "deploy_wait", "sup（#2564 S2，go/s1-sup-deploy）：Go 沒有實作 deploy_wait"},

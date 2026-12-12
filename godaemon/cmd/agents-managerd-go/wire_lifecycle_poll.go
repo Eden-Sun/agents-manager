@@ -50,7 +50,6 @@ type lifecyclePollWiring struct {
 var pollGaps = map[string]string{
 	"runwire.Peers.DismissCompletion": "等 life L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 與 stall 走 sendwire 的 Delivery",
 	"relay.OnCompletedTurn":           "等 life：background_jobs::refresh 的 Go 實作要指派 c.lcRun.peers.RefreshBackgroundJobs（見 pendingRelaySweepInputs）；不知道背景工作還在不在跑，不能通知 parent 已完成",
-	"probews.Registry":                "等 misc：wire_runners_quota.go 另建一顆 probews.Registry，要改用 c.lcPoll.probes，兩邊登記的 workspace 才一致",
 }
 
 type pollGapError struct{ name string }
@@ -213,21 +212,13 @@ func (c *core) assignPollEvents() {
 	}
 }
 
-type probeSocketer interface {
-	ProbeSocket(ctx context.Context, fence ports.HostFence, session ports.SessionID) (string, error)
-}
-
 func (c *core) probeSessions() probews.Sessions {
 	return probews.Sessions{Registry: c.lcPoll.probes, SocketOf: func(ctx context.Context, host ports.HostID, session ports.SessionID) (string, bool) {
-		p, ok := c.rt.HerdrPort.(probeSocketer)
-		if !ok {
-			return "", false
-		}
 		fence, err := c.hosts.auth.Fence(ctx, host)
 		if err != nil || fence == nil {
 			return "", false
 		}
-		socket, err := p.ProbeSocket(ctx, *fence, session)
+		socket, err := c.rt.HerdrPort.ProbeSocket(ctx, *fence, session)
 		return socket, err == nil && socket != ""
 	}}
 }

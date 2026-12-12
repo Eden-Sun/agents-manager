@@ -25,7 +25,6 @@ const (
 )
 
 var apibotGaps = map[string]string{
-	"config":       "config watcher（外部改檔重讀）尚未移植：c.hosts.cfg 只認自己寫的內容，改讀它會看不到手改的 config.toml；現在每次讀 shadow 目錄的 config.toml",
 	"sandbox":      "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
 	"web defaults": "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
 	"events":       "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
@@ -247,7 +246,7 @@ type apibotSources struct {
 func (apibotSources) PortMode() ports.Mode { return ports.ModeReplay }
 
 func (s apibotSources) config(context.Context) (config.Config, error) {
-	return config.Load(s.c.rt.RuntimeMeta.DataDir())
+	return s.c.hosts.cfg.Get()
 }
 
 func (s apibotSources) turnTimeout(ctx context.Context) uint64 {

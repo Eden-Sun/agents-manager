@@ -92,7 +92,6 @@ var obsFallbackNotes = map[string]string{
 	"quotas":       "misc M10（#2564）：runnersPeersOf 未給齊，c.run.quotaStore 還沒建；statusline 讀到的額度丟棄、不另建替身",
 	"rt.EventSink": "W8 #2526",
 	"rt.TurnClose": "W1E #2530",
-	"rt.PaneProbe": "W6 #2525",
 }
 
 const obsNotBound = "wireLifecycleObserveBind 還沒指派"

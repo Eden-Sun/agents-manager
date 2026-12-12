@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -45,8 +43,12 @@ func TestAPIBotConfigWebToolsReadTheShadowConfigBots(t *testing.T) {
 	if s, f := c.apibot.env.ConfigWebTools(ctx, row); s || f {
 		t.Fatalf("without config = (%v,%v), want (false,false)", s, f)
 	}
-	toml := "[[projects]]\npath = \"/tmp/w4\"\nlabel = \"w4\"\n\n[[projects.bots]]\nid = \"" + bot + "\"\nname = \"w4\"\nkind = \"claude-api\"\nweb_search = true\n"
-	if err := os.WriteFile(filepath.Join(c.rt.RuntimeMeta.DataDir(), "config.toml"), []byte(toml), 0o600); err != nil {
+	if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
+		cfg.Projects = append(cfg.Projects, config.ProjectCfg{
+			Path: "/tmp/w4", Label: "w4", Bots: []config.BotCfg{{ID: &bot, Name: "w4", Kind: "claude-api", WebSearch: true}},
+		})
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if s, f := c.apibot.env.ConfigWebTools(ctx, row); !s || f {

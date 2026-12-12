@@ -2,13 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"strings"
-	"sync"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
@@ -109,7 +105,7 @@ func (c *core) bindHostInputs() {
 	in.HostTools = c.hosts.tools.Snapshot
 	in.KindDisabled = c.run.kindPrefs.KindDisabled
 	in.HerdrServerVersion = c.herdrServerVersion
-	in.AutoUpdateKinds = (&autoUpdateKinds{c: c}).read
+	in.AutoUpdateKinds = c.autoUpdateKinds
 }
 
 type eventObservers struct{ c *core }
@@ -205,40 +201,17 @@ func (c *core) herdrServerVersion(_ context.Context, host string) (string, bool)
 	return pong.Version, ok
 }
 
-type autoUpdateKinds struct {
-	c    *core
-	mu   sync.Mutex
-	seen bool
-	last []string
-}
-
-func (a *autoUpdateKinds) read(ctx context.Context) []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	raw, err := a.c.rt.LocalFS.ReadFile(ctx, a.c.hosts.cfg.Path(), 0)
-	if err == nil && strings.TrimSpace(string(raw)) == "" {
-		err = errors.New("config.toml is blank")
-	}
-	var cfg config.Config
-	if err == nil {
-		cfg, err = config.Parse(raw)
-	}
+func (c *core) autoUpdateKinds(ctx context.Context) []string {
+	cfg, err := c.hosts.cfg.Fresh(ctx)
 	if err != nil {
-		slog.Warn("[updates] could not be re-read; keeping the last value", "error", err)
-		if a.seen {
-			return a.last
-		}
-		if cfg, err = a.c.hosts.cfg.Get(); err != nil {
-			return nil
-		}
-		return cfg.Updates.Auto
+		slog.Warn("[updates] unreadable; updating nothing this round", "error", err)
+		return nil
 	}
-	a.seen, a.last = true, cfg.Updates.Auto
-	return a.last
+	return cfg.Updates.Auto
 }
 
 func (c *core) retainEventBots(_ context.Context, live []string) {
-	c.run.reconcile.probes.RetainBots(live)
+	c.hosts.paneProbes.RetainBots(live)
 	c.lcRun.stop.RetainBots(live)
 	c.lcSend.send.RetainBots(live)
 	c.lcErr.nudges.RetainBots(live)
