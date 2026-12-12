@@ -101,13 +101,14 @@ type RemoteDeps interface {
 
 type Remote struct {
 	D       RemoteDeps
+	Tasks   ports.BgTasks
 	Cache   *TailCache
 	Clock   func(runID string) time.Time
 	Timeout time.Duration
 }
 
-func NewRemote(d RemoteDeps) *Remote {
-	return &Remote{D: d, Cache: &TailCache{}, Clock: func(string) time.Time { return time.Now() }, Timeout: RemoteReadTimeout}
+func NewRemote(d RemoteDeps, tasks ports.BgTasks) *Remote {
+	return &Remote{D: d, Tasks: tasks, Cache: &TailCache{}, Clock: func(string) time.Time { return time.Now() }, Timeout: RemoteReadTimeout}
 }
 
 func (r *Remote) liveSession(ctx context.Context, run db.Run) (string, bool) {
@@ -136,7 +137,7 @@ func (r *Remote) PendingTail(ctx context.Context, bot db.Bot, run db.Run, host s
 	key := CacheKey(run.ID, run.StartedAt, run.PaneID, host, fence.HostID, fence.Generation, session)
 	moved := false
 	log, ok, fresh := r.Cache.ReadThrough(ctx, key, func() time.Time { return r.Clock(run.ID) }, func() (string, bool) {
-		log, ok := Bounded(ctx, r.Timeout, func(ctx context.Context) (string, bool, error) {
+		log, ok := Bounded(ctx, r.Tasks, r.Timeout, func(ctx context.Context) (string, bool, error) {
 			return r.D.TailForSession(ctx, bot, run, host, session, TailBytes)
 		})
 		if !r.D.IsCurrent(ctx, *fence) || !r.runIsCurrent(ctx, bot, run, host) {

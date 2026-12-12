@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexasync"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pendingquestion"
@@ -658,7 +659,7 @@ func TestARemoteBotsPollingIsThrottledAndOnlyTheRealReadIsFreshForJev(t *testing
 	g := newPQ(t)
 	g.remoteClaude(t, "", false, false)
 	d := &pqRemoteDeps{g: g, tail: pqAskLine}
-	rem := pendingquestion.NewRemote(d)
+	rem := pendingquestion.NewRemote(d, appstate.NewBackground())
 	now := time.Now()
 	rem.Clock = func(string) time.Time { return now }
 	runtime.Load().PendingRemote = rem
