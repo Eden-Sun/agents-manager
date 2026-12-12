@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -12,11 +11,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/remotepurge"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/remotetrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 )
-
-const creditExpiryLoopName = "reset-credit-expiry"
 
 type runnersPeers struct {
 	quotaIDs    quota.Identities
@@ -26,7 +25,7 @@ type runnersPeers struct {
 	creditEvery time.Duration
 }
 
-var runnersPeersOf = func(*core) runnersPeers { return runnersPeers{} }
+var runnersPeersOf = coreRunnersPeers
 
 type runnersWiring struct {
 	intents     *intents.Store
@@ -42,16 +41,20 @@ type runnersWiring struct {
 	quota       lateQuota
 	limits      lateLimits
 	peers       runnersPeers
+
+	models        *runaux.Models
+	modelsRefresh *runaux.Refresher
+	agyProbes     *rq.AgyProbes
+	agy           *rq.AgyDeps
+	probes        *quotaRun
+	remoteTrash   *remotetrash.Trash
+	remotePurge   *remotepurge.Sweeper
+	reconcile     reconcileRun
 }
 
 func wireRunners(c *core) error {
 	store := &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}}
-	peers := runnersPeersOf(c)
 	cache := quota.SQLCache{DB: c.conn}
-	var quotas *quota.Store
-	if peers.quotaIDs != nil && peers.quotaHosts != nil {
-		quotas = quota.NewStore(c.shadowRoot, peers.quotaIDs, peers.quotaHosts, cache, nil)
-	}
 	c.run = runnersWiring{
 		intents:     store,
 		intentStore: runwire.IntentStore{Store: store},
@@ -62,22 +65,25 @@ func wireRunners(c *core) error {
 		relayLocks:  relay.NewLocks(),
 		spawnGate:   relay.NewGate(),
 		quotaCache:  cache,
-		quotaStore:  quotas,
 		quota:       lateQuota{rt: &c.rt},
 		limits:      lateLimits{store: c.store, run: &c.run},
-		peers:       peers,
 	}
-	if quotas != nil {
-		every := peers.creditEvery
-		if every <= 0 {
-			every = rq.CreditExpiryEvery
-		}
-		alerts := rq.InboxCreditAlerts{Store: c.store}
-		c.loops = append(c.loops, loop{name: creditExpiryLoopName, run: func(ctx context.Context) {
-			rq.RunCreditExpiryTicker(ctx, c.rt.Clock, every, quotas.Readings, alerts, func(key, id string, err error) {
-				slog.Warn("reset credit expiry: pushing the alert failed", "key", key, "credit", id, "error", err)
-			})
-		}})
+	c.run.peers = runnersPeersOf(c)
+	c.run.quotaStore = quota.NewStore(c.shadowRoot, c.run.peers.quotaIDs, c.run.peers.quotaHosts, cache, func(kind string, payload map[string]any) {
+		c.runnerEmit(c.lifetime(), kind, payload)
+	})
+	wireRunnersModels(c)
+	wireRunnersQuota(c)
+	wireRunnersPush(c)
+	wireRunnersMemstat(c)
+	if err := wireRunnersDB(c); err != nil {
+		return err
+	}
+	wireRunnersBuilds(c)
+	wireRunnersDefaultSession(c)
+	wireRunnersRemotePurge(c)
+	if err := wireRunnersReconcile(c); err != nil {
+		return err
 	}
 	wireBackgroundStuck(c)
 	return nil

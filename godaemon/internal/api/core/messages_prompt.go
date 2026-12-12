@@ -2,13 +2,11 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -39,52 +37,12 @@ type DraftSubmitter interface {
 
 type promptIn struct {
 	text, crid, replyTo, draftToken, track, cluster, cacheTTL, relayFrom *string
-	attachments, replyQuote                                              json.RawMessage
 	expectResult, ack, sendNow, startIfStopped, queueIfBusy              bool
 	clearDraft, submitDraft, shareReplyVisible                           bool
 }
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/prompt", Group, deps.UserAndBot, ready(promptBot))
-}
-
-func decodePrompt(r *http.Request) (promptIn, []string, bool) {
-	var b promptIn
-	text := ""
-	b.text = &text
-	ok := axumjson.Decode(r, map[string]axumjson.Field{
-		"text": {Dst: b.text}, "client_request_id": {Dst: &b.crid}, "expect_result": {Dst: &b.expectResult},
-		"attachments": {Dst: &b.attachments}, "relay_from": {Dst: &b.relayFrom}, "ack": {Dst: &b.ack},
-		"reply_to": {Dst: &b.replyTo}, "reply_quote": {Dst: &b.replyQuote}, "send_now": {Dst: &b.sendNow},
-		"start_if_stopped": {Dst: &b.startIfStopped}, "queue_if_busy": {Dst: &b.queueIfBusy},
-		"clear_draft": {Dst: &b.clearDraft}, "submit_draft": {Dst: &b.submitDraft},
-		"expect_draft_token": {Dst: &b.draftToken}, "share_reply_visible": {Dst: &b.shareReplyVisible},
-		"track": {Dst: &b.track}, "cluster": {Dst: &b.cluster}, "cache_ttl": {Dst: &b.cacheTTL},
-	})
-	if !ok {
-		return b, nil, false
-	}
-	attachments, ok := stringList(b.attachments)
-	return b, attachments, ok
-}
-
-func stringList(raw json.RawMessage) ([]string, bool) {
-	out := []string{}
-	if raw == nil {
-		return out, true
-	}
-	var items []json.RawMessage
-	if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &items) != nil {
-		return nil, false
-	}
-	for _, item := range items {
-		var s string
-		if !axumjson.DecodeObject([]byte(`{"v":`+string(item)+`}`), map[string]axumjson.Field{"v": {Dst: &s, Required: true}}) {
-			return nil, false
-		}
-		out = append(out, s)
-	}
-	return out, true
 }
 
 func trimmed(s *string) string {
@@ -134,14 +92,8 @@ func parseCacheTTL(kind *string, raw *string) (*int64, error) {
 }
 
 func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	b, attachments, ok := decodePrompt(r)
+	b, attachments, quote, ok := decodePrompt(w, r)
 	if !ok {
-		rejectJSON(w, r)
-		return
-	}
-	quote, ok := decodeReplyQuote(b.replyQuote)
-	if !ok {
-		deps.Proxy(w, r)
 		return
 	}
 	out, err := runPrompt(r.Context(), rt, r.Header, principal(r), r.PathValue("id"), b, attachments, quote)

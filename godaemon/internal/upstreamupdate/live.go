@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -69,6 +70,9 @@ func upstreamURL(kind string) (string, bool) {
 	if kind == "grok" {
 		return GrokStableURL, true
 	}
+	if kind == muse.Kind {
+		return muse.ChannelURL, true
+	}
 	return "", false
 }
 
@@ -93,6 +97,9 @@ func (l Live) FetchLatest(ctx context.Context, kind string) (string, error) {
 	}
 	if kind == "grok" {
 		return GrokLatest(raw)
+	}
+	if kind == muse.Kind {
+		return muse.Latest(raw)
 	}
 	return HerdrLatest(raw)
 }

@@ -35,7 +35,7 @@ func TestSweepReapsDeadHeldAndStaleWaitingButLeavesLiveWaiters(t *testing.T) {
 	exec(insert, "live-waiter", "", "waiting", "2026-01-01T00:00:00.003Z", now, nil)
 	exec("UPDATE build_slots SET expires_at = '2020-01-01T00:00:00.000Z' WHERE holder = 'holder'")
 	exec("UPDATE build_slots SET last_seen = '2020-01-01T00:00:00.000Z' WHERE holder = 'dead-waiter'")
-	held, waiting := Sweep(ctx, store, &SlotLock{})
+	held, waiting := Sweep(ctx, store, &sync.Mutex{})
 	if held != 1 || waiting != 1 {
 		t.Fatalf("(held, waiting) = (%d, %d)", held, waiting)
 	}
@@ -64,7 +64,7 @@ func TestSweepReapsDeadHeldAndStaleWaitingButLeavesLiveWaiters(t *testing.T) {
 
 func TestSweepHoldsTheSlotLock(t *testing.T) {
 	store, _ := testdb.ShadowStore(t, "")
-	lock := &SlotLock{}
+	lock := &sync.Mutex{}
 	lock.Lock()
 	done := make(chan struct{})
 	go func() {
@@ -104,7 +104,7 @@ func TestTheSweeperWaitsThirtySecondsAndStopsAtShutdown(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		NewSweeper(clock, store, &SlotLock{}).Run(ctx)
+		NewSweeper(clock, store, &sync.Mutex{}).Run(ctx)
 		close(done)
 	}()
 	clock.BlockUntilWaiters(1)

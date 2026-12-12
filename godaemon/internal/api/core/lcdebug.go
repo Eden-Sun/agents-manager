@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -18,17 +19,10 @@ var lcVariant = map[ports.LcErrorKind]string{
 	ports.LcUpstream: "Upstream",
 }
 
-func strDebug(s string) string {
-	if d, ok := rustDebug(s); ok {
-		return d
-	}
-	return strconv.Quote(s)
-}
-
 func lcDebug(err error) string {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
-		return "Upstream(" + strDebug(err.Error()) + ")"
+		return "Upstream(" + axumjson.RustDebug(err.Error()) + ")"
 	}
 	name := lcVariant[lc.Kind]
 	switch lc.Kind {
@@ -37,7 +31,7 @@ func lcDebug(err error) string {
 		if msg == "" && lc.Cause != nil {
 			msg = lc.Cause.Error()
 		}
-		return name + "(" + strDebug(msg) + ")"
+		return name + "(" + axumjson.RustDebug(msg) + ")"
 	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
 	}
 	var b strings.Builder
@@ -54,7 +48,7 @@ func valueDebug(b *strings.Builder, v any) {
 	case bool:
 		fmt.Fprintf(b, "Bool(%t)", x)
 	case string:
-		b.WriteString("String(" + strDebug(x) + ")")
+		b.WriteString("String(" + axumjson.RustDebug(x) + ")")
 	case *string:
 		if x == nil {
 			b.WriteString("Null")
@@ -94,11 +88,11 @@ func valueDebug(b *strings.Builder, v any) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			b.WriteString(strDebug(k) + ": ")
+			b.WriteString(axumjson.RustDebug(k) + ": ")
 			valueDebug(b, x[k])
 		}
 		b.WriteString("}")
 	default:
-		b.WriteString("String(" + strDebug(fmt.Sprint(x)) + ")")
+		b.WriteString("String(" + axumjson.RustDebug(fmt.Sprint(x)) + ")")
 	}
 }

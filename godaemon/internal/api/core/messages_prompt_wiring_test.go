@@ -90,7 +90,7 @@ func TestChildCredentialsAreForwardedWholeToRust(t *testing.T) {
 		{"X-AM-Child-Token", "child-token"},
 		{"X-AM-Child-Token", ""},
 		{"X-AM-Child-Token", "child-token", "X-AM-Bot-Id", "alfa", "X-AM-Bot-Token", alfaToken},
-		{"X-AM-Child-Token", "child-token", "X-AM-Token", uiToken},
+		{"X-AM-Child-Token", "child-token", "X-AM-Token", testUIToken},
 	} {
 		for _, body := range []string{`{"text":"x"}`, `{"text":"x","relay_from":"alfa"}`, `{"text":"x","client_request_id":"kid","expect_result":true}`} {
 			before := len(e.up.hits)

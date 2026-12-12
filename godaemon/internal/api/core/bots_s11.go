@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -50,16 +49,18 @@ func init() {
 }
 
 func keepWarmSkip(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var skip bool
-	if !axumjson.Decode(r, map[string]axumjson.Field{"skip": {Dst: &skip, Required: true}}) {
-		rejectJSON(w, r)
+	var b struct {
+		_    struct{} `serde:"KeepWarmSkipIn"`
+		Skip bool     `json:"skip"`
+	}
+	if !decodeJSON(w, r, &b) {
 		return
 	}
 	if rt.KeepWarm == nil {
 		writeErr(w, notWired("keep_warm"))
 		return
 	}
-	got, err := rt.KeepWarm.SkipRoute(r.Context(), r.PathValue("id"), skip)
+	got, err := rt.KeepWarm.SkipRoute(r.Context(), r.PathValue("id"), b.Skip)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -81,16 +82,17 @@ func compactBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 }
 
 func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var suggestion string
-	var expect, given *string
-	if !axumjson.Decode(r, map[string]axumjson.Field{
-		"suggestion": {Dst: &suggestion, Required: true}, "expect_run_id": {Dst: &expect}, "client_request_id": {Dst: &given},
-	}) {
-		rejectJSON(w, r)
+	var b struct {
+		_               struct{} `serde:"SuggestionAcceptIn"`
+		Suggestion      string   `json:"suggestion"`
+		ExpectRunID     *string  `json:"expect_run_id"`
+		ClientRequestID *string  `json:"client_request_id"`
+	}
+	if !decodeJSON(w, r, &b) {
 		return
 	}
 	crid := db.NewULID()
-	if t := trimmed(given); t != "" {
+	if t := trimmed(b.ClientRequestID); t != "" {
 		var err error
 		if crid, err = validateRequestID("client_request_id", t); err != nil {
 			writeErr(w, err)
@@ -101,7 +103,7 @@ func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, notWired("suggestion_accept"))
 		return
 	}
-	out, err := rt.Suggest.Accept(r.Context(), r.PathValue("id"), suggestion, expect, crid)
+	out, err := rt.Suggest.Accept(r.Context(), r.PathValue("id"), b.Suggestion, b.ExpectRunID, crid)
 	if err != nil {
 		writeErr(w, err)
 		return
