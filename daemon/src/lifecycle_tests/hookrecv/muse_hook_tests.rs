@@ -266,11 +266,13 @@ async fn a_changed_muse_stop_after_the_notice_is_a_followup_for_its_own_request(
     let request = db::ulid();
     sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at,notified_at) VALUES(?,?,?,'request-key','Original prompt','[]',?,'notified',?,?)")
         .bind(&request).bind(&requester.id).bind(&bot).bind(&turn).bind(muse_at(-6000)).bind(muse_at(-4000)).execute(&app.db).await.unwrap();
+    let next = sent_turn(app, &bot, &run, "New request", &muse_at(-3500)).await;
     let correction = stop_for(&session, "same-id", "The final and substantially longer response");
     assert!(receive_at(app, &bot, correction.clone(), &muse_at(-3000), true).await);
     assert!(!receive_at(app, &bot, correction, &muse_at(0), true).await);
     assert_eq!(texts(app, &turn, "assistant").await, ["Short"]);
     let scan = follow_scan(app, &request, &requester.id, &bot, &turn).await.unwrap();
+    assert!(scan.ended);
     assert_eq!(scan.own.len(), 1);
     assert_eq!(texts(app, &scan.own[0].id, "assistant").await, ["The final and substantially longer response"]);
     let cfg = FollowCfg { window_sec: 7200, merge_sec: 0 };
@@ -281,7 +283,6 @@ async fn a_changed_muse_stop_after_the_notice_is_a_followup_for_its_own_request(
     assert_eq!(notice.len(), 1);
     assert!(notice[0].contains("後續") && notice[0].contains("The final and substantially longer response"));
 
-    let next = sent_turn(app, &bot, &run, "New request", &muse_at(0)).await;
     assert!(receive_at(app, &bot, stop_for(&session, "same-id", "Another correction"), &muse_at(0), true).await);
     assert_eq!(in_flight(app, &run).await.as_deref(), Some(next.as_str()));
     let scan = follow_scan(app, &request, &requester.id, &bot, &next).await.unwrap();
@@ -298,4 +299,96 @@ async fn a_muse_turn_without_a_stop_still_completes_from_the_screen() {
     assert!(crate::lifecycle::poller::test_seams::try_fallback(app, &run, Some(&turn)).await.unwrap());
     assert_eq!(status(app, &turn).await, "completed_fallback");
     assert_eq!(texts(app, &turn, "assistant").await, ["Screen-only reply."]);
+}
+
+#[tokio::test]
+async fn a_muse_revision_between_reading_and_recording_the_notice_gets_corrected() {
+    use crate::runners::relay_requests::{followup, sweep, FollowCfg};
+
+    const FULL: &str = "The complete response with its verification";
+    for revise_before_read in [false, true] {
+        let env = tt::env().await;
+        let app = &env.app;
+        let (bot, run, session) = muse_run(app, &env.project_id).await;
+        let requester = tt::claude_bot(app, &env.project_id, "muse-requester").await;
+        let requester_run = tt::fake_run(app, &requester.id).await;
+        sqlx::query("UPDATE runs SET agent_status='working' WHERE id=?")
+            .bind(requester_run).execute(&app.db).await.unwrap();
+        let turn = sent_turn(app, &bot, &run, "Original prompt", &muse_at(-6000)).await;
+        assert!(receive_at(app, &bot, stop_for(&session, "same-id", "Short excerpt"), &muse_at(-5000), true).await);
+        let request = db::ulid();
+        sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES(?,?,?,'request-key','Original prompt','[]',?,'answered',?)")
+            .bind(&request).bind(&requester.id).bind(&bot).bind(&turn).bind(muse_at(-6000)).execute(&app.db).await.unwrap();
+        let revise = {
+            let (app, bot, run, session, turn) = (app.clone(), bot.clone(), run.clone(), session.clone(), turn.clone());
+            move || async move {
+                assert!(receive_at(&app, &bot, stop_for(&session, "same-id", FULL), &muse_at(-4000), true).await);
+                assert_eq!(texts(&app, &turn, "assistant").await, [FULL]);
+                assert_eq!(turn_count(&app, &run).await, 1);
+            }
+        };
+        if revise_before_read {
+            revise().await;
+        } else {
+            crate::race_point::arm("prompt_before_bot_lock", &requester.id, revise);
+        }
+        sweep(app).await;
+        let (notice, text): (String, String) = sqlx::query_as(
+            "SELECT t.id,m.content FROM turns t JOIN messages m ON m.turn_id=t.id
+              WHERE t.client_request_id=? AND m.role='user'",
+        ).bind(format!("relay-result:{request}:r0")).fetch_one(&app.db).await.unwrap();
+        assert!(text.contains(if revise_before_read { FULL } else { "Short excerpt" }), "{text}");
+        sqlx::query("UPDATE turns SET status='in_flight',delivery='ok',delivery_verified=1 WHERE id=?")
+            .bind(notice).execute(&app.db).await.unwrap();
+
+        sweep(app).await;
+        let cfg = FollowCfg { window_sec: 7200, merge_sec: 0 };
+        followup(app, &request, &cfg).await.unwrap();
+        let corrections: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE client_request_id GLOB ?")
+            .bind(format!("muse-stop-followup:{turn}:*")).fetch_one(&app.db).await.unwrap();
+        let results: Vec<String> = sqlx::query_scalar(
+            "SELECT m.content FROM messages m JOIN turns t ON t.id=m.turn_id
+              WHERE t.client_request_id GLOB ? AND m.role='user'",
+        ).bind(format!("relay-result:{request}:f:*")).fetch_all(&app.db).await.unwrap();
+        if revise_before_read {
+            assert_eq!(corrections, 0);
+            assert!(results.is_empty());
+        } else {
+            assert_eq!(corrections, 1);
+            assert_eq!(results.len(), 1);
+            assert!(results[0].contains(FULL), "{results:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_muse_spool_stop_cannot_replace_a_newer_reply() {
+    const FULL: &str = "The complete response with its verification";
+    for notified in [false, true] {
+        let env = tt::env().await;
+        let app = &env.app;
+        let (bot, run, session) = muse_run(app, &env.project_id).await;
+        let turn = sent_turn(app, &bot, &run, "Original prompt", &muse_at(-6000)).await;
+        if notified {
+            assert!(receive_at(app, &bot, stop_for(&session, "same-id", "Initial excerpt"), &muse_at(-5000), true).await);
+            let requester = tt::claude_bot(app, &env.project_id, "muse-requester").await;
+            sqlx::query("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at,notified_at) VALUES(?,?,?,'request-key','Original prompt','[]',?,'notified',?,?)")
+                .bind(db::ulid()).bind(&requester.id).bind(&bot).bind(&turn).bind(muse_at(-6000)).bind(muse_at(-4500))
+                .execute(&app.db).await.unwrap();
+        }
+        assert!(receive_at(app, &bot, stop_for(&session, "same-id", FULL), &muse_at(-3000), true).await);
+        assert!(receive_at(app, &bot, stop_for(&session, "same-id", "Obsolete excerpt"), &muse_at(-4000), true).await);
+
+        let corrections: Vec<String> = sqlx::query_scalar(
+            "SELECT m.content FROM turns t JOIN messages m ON m.turn_id=t.id
+              WHERE t.client_request_id GLOB ? AND m.role='assistant' ORDER BY t.rowid",
+        ).bind(format!("muse-stop-followup:{turn}:*")).fetch_all(&app.db).await.unwrap();
+        if notified {
+            assert_eq!(corrections, [FULL]);
+            assert_eq!(texts(app, &turn, "assistant").await, ["Initial excerpt"]);
+        } else {
+            assert!(corrections.is_empty());
+            assert_eq!(texts(app, &turn, "assistant").await, [FULL]);
+        }
+    }
 }

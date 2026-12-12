@@ -45,6 +45,7 @@ pub(super) async fn revise_reply(
     turn: &str,
     reply: &str,
     event_id: Option<&str>,
+    received_at: Option<&str>,
 ) -> Result<Option<String>> {
     if reply.trim().is_empty() {
         return Ok(None);
@@ -58,14 +59,34 @@ pub(super) async fn revise_reply(
     .fetch_optional(&mut *tx)
     .await?;
     let Some((conv, run)) = original else { return Ok(None) };
-    let last: Option<(String, String)> = sqlx::query_as(
-        "SELECT id, content FROM messages WHERE turn_id=? AND role='assistant' AND source='hook' AND rewound_at IS NULL
-          ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    let link = format!("{}{turn}:", crate::muse_hook::STOP_FOLLOWUP_PREFIX);
+    let (latest, message_id, content, previous_at): (String, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT t.id,m.id,m.content,COALESCE(json_extract(e.body_json,'$.received_at'),json_extract(o.body_json,'$.received_at'))
+          FROM turns t LEFT JOIN hook_events e ON e.id=t.source_event_id
+          LEFT JOIN hook_events o ON o.id=(SELECT source_event_id FROM turns WHERE id=?)
+          LEFT JOIN messages m ON m.id=(SELECT id FROM messages
+            WHERE turn_id=t.id AND role='assistant' AND source='hook' AND rewound_at IS NULL
+            ORDER BY created_at DESC,rowid DESC LIMIT 1)
+          WHERE t.conversation_id=? AND (t.id=? OR (t.origin='external' AND t.client_request_id GLOB ?))
+          ORDER BY t.rowid DESC LIMIT 1",
     )
     .bind(turn)
-    .fetch_optional(&mut *tx)
+    .bind(&conv)
+    .bind(turn)
+    .bind(format!("{link}*"))
+    .fetch_one(&mut *tx)
     .await?;
-    if last.as_ref().is_some_and(|(_, content)| content == reply) {
+    let incoming = received_at.and_then(db::parse_ts);
+    let previous = previous_at.as_deref().and_then(db::parse_ts);
+    if incoming.as_ref().zip(previous.as_ref()).is_some_and(|(at, previous)| at < previous) {
+        return Ok(None);
+    }
+    if content.as_deref() == Some(reply) {
+        if let Some(event) = event_id.filter(|_| incoming.is_some()) {
+            sqlx::query("UPDATE turns SET source_event_id=? WHERE id=?")
+                .bind(event).bind(&latest).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         return Ok(None);
     }
 
@@ -80,7 +101,7 @@ pub(super) async fn revise_reply(
     .bind(turn)
     .fetch_one(&mut *tx)
     .await?;
-    let (turn, message) = if notice_recorded {
+    let (turn, message) = if notice_recorded || latest != turn {
         let followup = db::ulid();
         let now = db::now();
         sqlx::query(
@@ -90,7 +111,7 @@ pub(super) async fn revise_reply(
         .bind(&followup)
         .bind(&conv)
         .bind(&run)
-        .bind(format!("{}{turn}:{followup}", crate::muse_hook::STOP_FOLLOWUP_PREFIX))
+        .bind(format!("{link}{followup}"))
         .bind(&now)
         .bind(&now)
         .bind(event_id)
@@ -104,17 +125,13 @@ pub(super) async fn revise_reply(
             .bind(turn)
             .execute(&mut *tx)
             .await?;
-        let message = if let Some((id, _)) = last {
-            sqlx::query("UPDATE messages SET content=?, updated_at=? WHERE id=?")
-                .bind(reply)
-                .bind(db::now())
-                .bind(&id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query_as("SELECT *, rowid AS seq FROM messages WHERE id=?").bind(&id).fetch_one(&mut *tx).await?
-        } else {
-            tx.insert_message_tx(&conv, Some(turn), "assistant", reply, "hook", false, None).await?
+        let id = match message_id {
+            Some(id) => id,
+            None => tx.insert_message_tx(&conv, Some(turn), "assistant", reply, "hook", false, None).await?.id,
         };
+        sqlx::query("UPDATE messages SET content=?, updated_at=? WHERE id=?")
+            .bind(reply).bind(db::now()).bind(&id).execute(&mut *tx).await?;
+        let message = sqlx::query_as("SELECT *, rowid AS seq FROM messages WHERE id=?").bind(&id).fetch_one(&mut *tx).await?;
         (turn.to_string(), message)
     };
     tx.commit().await?;

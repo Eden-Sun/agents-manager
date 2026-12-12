@@ -2413,7 +2413,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                     if let Some(existing) = dup {
                         if provider == "muse" {
                             *accepted_turn_id = Box::pin(muse_stops::revise_reply(
-                                app, &bot.id, &existing, assistant.as_deref().unwrap_or_default(), event_id,
+                                app, &bot.id, &existing, assistant.as_deref().unwrap_or_default(), event_id, body.received_at.as_deref(),
                             )).await?;
                             return Ok(true);
                         }
