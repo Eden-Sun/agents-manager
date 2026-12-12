@@ -48,6 +48,7 @@ type Config struct {
 	DataDir     string
 	PersonaDoc  string
 	EmbeddedCLI string
+	Setup       SetupPorts
 
 	Supervisor  func() controller.Config
 	Thresholds  func() health.Thresholds
@@ -216,7 +217,9 @@ func (w *Wiring) APIRuntime() supapi.Runtime {
 		Emit:        w.cfg.Emit,
 		Status:      Status{},
 		Reads:       Reads{Store: w.cfg.Store},
-		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc},
+		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc, Patrol: w.patrolDeps()},
+		Responder:   ResponderAPI{w: w},
+		CLI:         CLIAPI{w: w},
 		Controller:  APICtl{C: w.Controller},
 		Maintenance: MaintAPI{Deps: w.Maint},
 		Turns:       w.Turns,
