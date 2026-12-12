@@ -101,16 +101,15 @@ func TestLifecycleTurnIsWiredIntoTheRuntimeSet(t *testing.T) {
 
 func TestTurnInputsTableCatchesBothKindsOfDrift(t *testing.T) {
 	c := shadowCore(t, nil)
-	c.lcTurn.in.Watchdogs = &turnFakes{}
+	pendingTurnInputs["Watchdogs"] = "test"
+	defer delete(pendingTurnInputs, "Watchdogs")
 	got := c.lcTurn.inputProblems()
-	if len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 已接上，請把它從 pendingTurnInputs 移除（原登記 "+pendingTurnInputs["Watchdogs"]+"）" {
+	if len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 已接上，請把它從 pendingTurnInputs 移除（原登記 test）" {
 		t.Fatal(got)
 	}
-	saved := pendingTurnInputs["AgyAuth"]
-	delete(pendingTurnInputs, "AgyAuth")
-	defer func() { pendingTurnInputs["AgyAuth"] = saved }()
+	delete(pendingTurnInputs, "Watchdogs")
 	c.lcTurn.in.Watchdogs = nil
-	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.AgyAuth 是 nil，也沒登記在 pendingTurnInputs" {
+	if got := c.lcTurn.inputProblems(); len(got) != 1 || got[0] != "lcTurn.in.Watchdogs 是 nil，也沒登記在 pendingTurnInputs" {
 		t.Fatal(got)
 	}
 }
@@ -119,6 +118,7 @@ func TestTheWiredTurnPortsReachTheirInputsAndFailClosedWithout(t *testing.T) {
 	c := shadowCore(t, nil)
 	seedTurnBot(t, c, "")
 	ctx := context.Background()
+	c.lcTurn.in.Start, c.lcTurn.in.Hosts = nil, nil
 	var te *ports.TurnError
 	if _, err := c.rt.TurnControl.StartBot(ctx, "b"); !errors.As(err, &te) || te.Kind != ports.TurnFailed {
 		t.Fatal(err)

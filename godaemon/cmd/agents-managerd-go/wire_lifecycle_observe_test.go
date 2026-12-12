@@ -77,6 +77,10 @@ func TestObserveWiringBuildsOneTrackerSetPerCore(t *testing.T) {
 func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 	c := shadowCore(t, nil)
 	h := c.lcObs.hooks
+	p := c.lcObs.peers
+	p.mu.Lock()
+	p.messages, p.progress = nil, nil
+	p.mu.Unlock()
 	err := h.ProcessFor(context.Background(), hookrecv.HookBody{}, nil)
 	if !errors.Is(err, errObsNotWired) {
 		t.Fatalf("a hook must be refused on a core with no peers, got %v", err)
@@ -133,10 +137,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 		t.Fatal("background counts must live in one table per core")
 	}
 	missing := c.lcObs.Missing()
-	want := []string{
-		"blocked", "claims", "limits", "messages",
-		"notices", "progress", "quotaIDs", "quotas", "reconcile",
-	}
+	want := []string{}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)
 	}

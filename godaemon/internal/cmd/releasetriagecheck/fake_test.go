@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -188,3 +189,5 @@ func checkFromFeed(l Ledger, kind string, all []Section, installed, since *strin
 	}
 	return check(l, kind, all, installed, since, target, time.Now(), func(string) {})
 }
+
+func containsString(list []string, s string) bool { return slices.Contains(list, s) }

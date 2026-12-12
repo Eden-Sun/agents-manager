@@ -21,6 +21,7 @@ type Options struct {
 	Emit   func(kind string, payload map[string]any)
 	Model  TriageModel
 	Judge  IssueHint
+	Gap    func() string
 }
 
 type Service struct {
@@ -35,6 +36,18 @@ func New(o Options) *Service {
 
 func (s *Service) Ready() bool {
 	return s != nil && s.Store != nil && s.Config != nil && s.Gh != nil && s.Emit != nil
+}
+
+func (s *Service) AnalysisGap() string {
+	switch {
+	case !s.Ready():
+		return "release-triage service"
+	case s.Model == nil:
+		return "release-triage model"
+	case s.Gap == nil:
+		return "release-triage process gate"
+	}
+	return s.Gap()
 }
 
 func lock(ctx context.Context, held chan struct{}) (func(), error) {

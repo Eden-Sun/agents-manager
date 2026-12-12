@@ -163,6 +163,7 @@
 | L-46 | agy 登入失效：對話框只標 blocked 不按鍵；舊世代的失敗不改現在的登入狀態；只標 bot 自己的身份；限流或 API 錯不算登出 | `I/runners/agyauth`、`I/agyscreen/dialog.go` | `D/runners/agy_auth/tests.rs` 10 條 | 中 | haiku |
 | L-47 | `rewind` 路由：影子模式不送鍵；缺依賴不送鍵；第一則、上一個 session 的目標拒絕 | `I/api/rewind` | `D/runners/rewind/tests.rs` 7 條 | 中 | haiku |
 | L-48 | recheck 關機時取消：已開始的 DB 寫入不是整筆完成就是整筆回滾，不留半套；還沒開始的寫入不再開始；重開機後再 recheck 一次結果正確、佇列不重送。在「讀完畫面」「交易中」「提交後、發事件前」三點各取消一次 | `I/runners/recheck`、`C/wire_api_recheck.go` | 刻意不同，見第 10 節 | 高 | ember |
+| L-49 | 送鍵途中請求斷線（prompt、建議句、草稿、text、送鍵、compact、login、low-priority）：在「等 bot 鎖」「剛拿到鎖」「打完字、Enter 之前」「Enter 之後」四點各取消一次。前兩點零送鍵、零記帳並放鎖；後兩點 Enter 送出、記帳做完、只送一次。low-priority 等鎖時斷線再按一次，`/low-priority` 只送出一次 | `I/lifecycle/prompt/slash.go` 的 `detachAfterLock`、`I/lifecycle/prompt/orchestrate.go`、`I/lowpriority/lpops/press.go` | 刻意不同，見第 10 節 | 高 | ember |
 
 ## 3. bots：API 核心
 
@@ -183,7 +184,7 @@
 | B-13 | pending-question 轉上游時帶齊 RuntimeIdentity、Identity、HerdrSession；漏一個要紅 | `C/wire_api_pending.go` | 同上 | 中 | haiku |
 | B-14 | `I/api/axumjson` 與 serde_json 的錯誤原文：語法錯、型別錯、缺欄、重複欄、陣列形式、行列位置、欄位路徑各一組固定輸入與預期字串；多餘欄位照收；415、413（純文字）、空 body；讀 body 中斷時保留已讀部分 | `I/api/axumjson` | `D/api/extractor_rejection_tests.rs`；第 11 節補黃金檔 | 中 | ember |
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
-| B-16 | `stateview`：`limit_hit` 逐顆查與 Rust 批次版同結果；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
+| B-16 | `/api/state` 的 `limit_hit` 用批次版：查詢次數不隨 bot 數增加；順序與長度對得上 bot；低優先權放行中的 bot 仍回撞限；欠帳寫不進去時 5 秒內不重試；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
 | B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
 
@@ -273,6 +274,8 @@
 | M-26 | 遠端建置設定寫入：驗證順序與各錯誤碼；密碼沿用、清掉、換新三種；寫到一半各步失敗後設定與密碼檔仍一致、權限 0600；沒寫 `user` 的額外主機拿不到第一台的密碼；密碼不進指令列、回應、log；test／install 影子回 502；bot 不能改 | `I/api/buildremote`、`I/cmd/remotecargo/settings.go` | `D/remote_cargo.rs` 的 `put_settings`、`commit_remote`；`D/remote_cargo_hosts.rs` 13 條 | 高 | haiku |
 | M-27 | 新掛上 `/api` 的影子模式：沒有上游的請求回 503 `shadow_no_upstream` 帶方法與路由；寫入只落在影子 DB 與影子根；影子路徑與正式資料目錄重疊（含 symlink）時拒絕啟動 | `C/shadow_api.go`、`C/shadow_http.go` | — | 高 | ember |
 | M-28 | codex 重置預告：第一輪只記基準不通知；重啟與重複內容不再通知；公告只是變舊不另發；確認重置才通知，非 https 或不在三個允許網域的連結換成來源首頁；快照檔原子寫入、壞檔不蓋掉；影子不連外 | `I/codexreset`、`C/wire_codex_reset.go` | `D/codex_reset.rs`：`baseline_restart_and_repeat_do_not_repeat_notifications`、`confirmed_reset_notifies_and_untrusted_links_are_replaced` 等 5 條 | 中 | haiku |
+| M-29 | 共用分診的歸屬：HTTP、`HostExec`、`ai-api`、`release-triage` 四個條件各缺一項時，手動 review、`auto`（含 `check_only`）、`verdicts`、`publish` 都整條轉 Rust，不寫帳本、不打模型；上游巡邏的自動觸發不動作；四項齊全時手動與排程並行只打一次付費 API；dispatched、published、empty 的列不動 | `I/releasetriage`、`I/api/aiapi/triage.go`、`I/api/releasetriage/handler.go`、`C/wire_releasetriage.go` | `D/claude_review/triage.rs`、`D/release_triage_auto.rs` | 高 | ember |
+| M-30 | Console 餘額迴圈：HTTP、`LocalFS`、`HostExec` 各種 live 組合下，非 live 不讀登入態檔、不續期、不把 refresh token 記成失敗；續期成功但寫回失敗；逾時與關機仍關瀏覽器並刪暫存檔；寫回 0600；登入態與頁面原文不進回應與 log | `I/services/ai/consolebalance`、`I/api/aiapi/aiapi.go` | `D/claude_console_balance/tests.rs`、`D/openai_console_balance/tests.rs` | 高 | ember |
 
 ## 7. sup：巡檢、部署、分診
 

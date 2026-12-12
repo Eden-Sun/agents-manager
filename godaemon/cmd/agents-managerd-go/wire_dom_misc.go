@@ -9,6 +9,7 @@ type miscDomain struct {
 	events    eventsWiring
 	livesweep livesweepWiring
 	updates   updatesWiring
+	ai        aiWiring
 }
 
 func (d miscDomain) wirings() []wiring {
@@ -21,6 +22,7 @@ func (d miscDomain) wirings() []wiring {
 		{"events", d.events},
 		{"livesweep", d.livesweep},
 		{"updates", d.updates},
+		{"ai", d.ai},
 	}
 }
 
@@ -68,4 +70,6 @@ var miscLoops = map[string]string{
 	"upstream-refresh":        "M2b",
 	"codex-reset":             "R",
 	"claude-session-watch":    "W8",
+	"claude-console-balance":  "M20",
+	"openai-console-balance":  "M20",
 }
