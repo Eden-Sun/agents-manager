@@ -600,6 +600,7 @@ mod disabled_kind_tests {
             tools,
             identities: Default::default(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: Some("herdr 0.9.3".into()),
             checked_at: crate::db::now(),
@@ -710,6 +711,7 @@ mod prelogin_tests {
                 })
                 .collect(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: String::new(),

@@ -43,7 +43,7 @@
         let conn = app.hosts.get("local").await.unwrap();
         conn.client.ping().await.unwrap();
         app.tools.lock().await.insert("local".into(), crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: Default::default(),
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: Default::default(),
             utc_offset_secs: None, herdr_cli: Some("herdr 0.8.2".into()), checked_at: crate::db::now(),
         });
         *env.herdr.pong.lock().unwrap() = ("0.9.1".into(), 22);
@@ -67,7 +67,7 @@
         let conn = app.hosts.get("local").await.unwrap();
         conn.client.ping().await.unwrap();
         app.tools.lock().await.insert("local".into(), crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: Default::default(),
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: Default::default(),
             utc_offset_secs: None, herdr_cli: Some("herdr 0.9.1".into()), checked_at: crate::db::now(),
         });
         env.herdr.fail_next("ping", crate::testing::Fault::Refuse);
@@ -84,7 +84,7 @@
         let fence = app.hosts.fence("build1").await.unwrap();
         app.hosts.insert_remote_for_test(cfg("target-b")).await;
         app.tools.lock().await.insert("build1".into(), crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: Default::default(),
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: Default::default(),
             utc_offset_secs: None, herdr_cli: Some("herdr 0.9.1".into()), checked_at: crate::db::now(),
         });
         crate::runners::herdr_version::refresh_with_fence(&app, "build1", &fence, Some("herdr 0.8.2".into())).await;
@@ -134,7 +134,7 @@ async fn a_hung_host_probe_does_not_delay_a_healthy_host() {
         conn.connected.store(true, std::sync::atomic::Ordering::SeqCst);
         *conn.remote_home.lock().await = Some("/home/x".into());
         app.tools.lock().await.insert(name.into(), crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: Default::default(),
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: Default::default(),
             utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
         });
     }

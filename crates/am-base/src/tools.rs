@@ -1,3 +1,4 @@
+pub mod identity_alias;
 //! Per-host CLI detection, per-identity login state and `ccN` alias discovery (see SPEC §16).
 //! Executables are looked up through the user's *login* shell: the daemon / non-interactive ssh has a bare PATH.
 //! Login is asked per host under the identity's env — the credential may live in the Keychain, not a file.
@@ -105,6 +106,8 @@ pub struct HostTools {
     pub identities: BTreeMap<String, IdentityInfo>,
     /// Re-read on every detection and never written back to `config.toml`.
     pub shell_identities: Vec<crate::config::IdentityCfg>,
+    #[serde(skip)]
+    pub unsyncable_aliases: Vec<String>,
     /// 那台主機當下的 UTC 偏移（秒，`date +%z`）；codex 撞限橫幅印的是那台的當地時間（#239）。讀不到就是 None，不猜。
     pub utc_offset_secs: Option<i32>,
     /// 那台 `herdr --version` 的原文（CLI 版本；server 版本看 ping，見 `herdr_version`）。讀不到＝None。
@@ -115,13 +118,14 @@ pub struct HostTools {
 /// Separate so the poller can re-run just the alias part without a CLI round trip (SPEC §16.5).
 macro_rules! alias_sh {
     () => {
-        r#"
-al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null )
-[ -n "$al" ] || al=$(cat "$HOME/.zshrc" 2>/dev/null)
-printf '%s\n' "$al" | grep -E "(^|[[:space:]])(alias[[:space:]]+)?cc[0-6]=" | while IFS= read -r line; do
-  printf 'AM_ALIAS %s\n' "$line"
-done
-"#
+        concat!(r#"
+if al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null </dev/null ); then
+    am_alias_policy=$(cat <<'AM_ALIAS_POLICY'
+"#, include_str!("tools/identity_alias.py"), r#"AM_ALIAS_POLICY
+)
+    printf '%s\n' "$al" | LC_ALL=C python3 -B -I -c "$am_alias_policy" aliases 2>/dev/null
+fi
+"#)
     };
 }
 pub const ALIAS_SH: &str = alias_sh!();
@@ -266,63 +270,31 @@ pub fn parse_probe(out: &str) -> BTreeMap<String, ToolInfo> {
 
 pub const SHELL_IDENTITY_NAMES: [&str; 7] = ["cc0", "cc1", "cc2", "cc3", "cc4", "cc5", "cc6"];
 
-fn unquote(s: &str) -> &str {
-    let t = s.trim();
-    for q in ['\'', '"'] {
-        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) {
-            return &t[1..t.len() - 1];
-        }
-    }
-    t
-}
-
-/// `CLAUDE_CONFIG_DIR=$HOME/.claude-cc1 claude …` → `$HOME/.claude-cc1`.
-/// Only a leading assignment counts (the only place a shell honours it); the flags are not ours.
-fn config_dir_of(cmd: &str) -> Option<String> {
-    const KEY: &str = "CLAUDE_CONFIG_DIR=";
-    let at = cmd.find(KEY)?;
-    if cmd[..at].split_whitespace().any(|w| !w.contains('=')) {
-        return None;
-    }
-    let rest = &cmd[at + KEY.len()..];
-    let val = match rest.chars().next() {
-        Some(q @ ('\'' | '"')) => rest[1..].split(q).next().unwrap_or(""),
-        _ => rest.split_whitespace().next().unwrap_or(""),
-    };
-    let val = val.trim();
-    (!val.is_empty()).then(|| val.to_string())
-}
-
-/// An alias without `CLAUDE_CONFIG_DIR` becomes an **empty env** identity — the default account
-/// (folded onto the bare `claude` quota key).
-pub fn parse_shell_identities(out: &str) -> Vec<crate::config::IdentityCfg> {
-    let mut found: BTreeMap<String, crate::config::IdentityCfg> = BTreeMap::new();
-    for line in out.lines() {
-        let Some(rest) = line.trim().strip_prefix("AM_ALIAS ") else { continue };
-        let rest = rest.trim().strip_prefix("alias ").unwrap_or(rest.trim());
-        let Some((name, body)) = rest.split_once('=') else { continue };
-        let name = name.trim();
-        if !SHELL_IDENTITY_NAMES.contains(&name) {
-            continue;
-        }
-        let cmd = unquote(body).trim().to_string();
-        if !cmd.split_whitespace().any(|w| w == "claude" || w.ends_with("/claude")) {
-            continue;
-        }
-        let mut env = BTreeMap::new();
-        match config_dir_of(&cmd) {
-            Some(dir) => {
-                env.insert("CLAUDE_CONFIG_DIR".to_string(), dir);
+fn alias_snapshot(out: &str) -> (Vec<crate::config::IdentityCfg>, Vec<String>) {
+    let mut found = BTreeMap::new();
+    let mut blocked = std::collections::BTreeSet::new();
+    for line in out.lines().filter(|line| line.starts_with("AM_ALIAS ") || line.starts_with("AM_ALIAS_BLOCKED ")) {
+        let Some((name, cmd)) = identity_alias::parse(line) else { continue };
+        if blocked.contains(&name) { continue }
+        match cmd {
+            Some(mut cmd) if SHELL_IDENTITY_NAMES.contains(&name.as_str()) => {
+                cmd.env.retain(|key, _| key == "CLAUDE_CONFIG_DIR");
+                found.insert(name.clone(), crate::config::IdentityCfg {
+                    name, kind: "claude".into(), host: None, env: cmd.env, args: vec![],
+                });
             }
-            None if cmd.contains("CLAUDE_CONFIG_DIR=") => continue,
-            None => {}
+            Some(_) => {}
+            None => {
+                found.remove(&name);
+                blocked.insert(name);
+            }
         }
-        found.insert(
-            name.to_string(),
-            crate::config::IdentityCfg { name: name.to_string(), kind: "claude".into(), host: None, env, args: vec![] },
-        );
     }
-    SHELL_IDENTITY_NAMES.iter().filter_map(|n| found.remove(*n)).collect()
+    (found.into_values().collect(), blocked.into_iter().collect())
+}
+
+pub fn parse_shell_identities(out: &str) -> Vec<crate::config::IdentityCfg> {
+    alias_snapshot(out).0
 }
 
 /// 一台主機看得到哪些身份，照優先序合併（SPEC §16.2）。**只有這一份規則**：啟動 bot 的
@@ -1253,12 +1225,13 @@ async fn detect_with_fence_checked<H: ToolsEnv>(app: &Arc<H>, host: &str, fence:
     let probed = if host == LOCAL_HOST { probe_local(&script).await } else { fence.conn().ssh_exec_path(&script).await };
     let out = match probed {
         Ok(out) => out,
-        Err(e) => {
+        Err(_) => {
+            let error = anyhow::anyhow!("tool probe failed");
             if app.hosts().is_current(fence).await {
-                crate::host_baseline::note_failure(&**app, host, &e).await;
+                crate::host_baseline::note_failure(&**app, host, &error).await;
             }
             H::host_changed(app, fence).await;
-            return Err(e);
+            return Err(error);
         }
     };
     let baseline = crate::host_baseline::BaselineReport {
@@ -1275,11 +1248,20 @@ async fn detect_with_fence_checked<H: ToolsEnv>(app: &Arc<H>, host: &str, fence:
         stale: false,
     };
     let tools = parse_probe(&out);
-    let shell_identities = parse_shell_identities(&out);
+    let (mut shell_identities, mut unsyncable_aliases) = alias_snapshot(&out);
+    if !out.lines().any(|line| line == "AM_ALIAS_END") {
+        if let Some(previous) = app.tools_cache().lock().await.get(host) {
+            shell_identities = previous.shell_identities.clone();
+            unsyncable_aliases.extend(previous.unsyncable_aliases.iter().cloned());
+            unsyncable_aliases.sort();
+            unsyncable_aliases.dedup();
+            shell_identities.retain(|i| !unsyncable_aliases.contains(&i.name));
+        }
+    }
     let identities = detect_identities(app, host, fence, &tools, &shell_identities).await;
     let utc_offset_secs = parse_utc_offset(&out);
     let herdr_cli = parse_herdr_cli(&out);
-    let ht = HostTools { tools, identities, shell_identities, utc_offset_secs, herdr_cli, checked_at: crate::db::now() };
+    let ht = HostTools { tools, identities, shell_identities, unsyncable_aliases, utc_offset_secs, herdr_cli, checked_at: crate::db::now() };
     if !install_host_tools_fenced(app, host, ht.clone(), fence).await {
         return Err(anyhow::Error::new(Superseded { host: host.to_string() }));
     }
@@ -1356,22 +1338,35 @@ pub fn spawn_detect<H: ToolsEnv>(app: Arc<H>, host: String) {
 const ALIAS_POLL_EVERY: Duration = Duration::from_secs(60);
 
 async fn poll_aliases<H: ToolsEnv>(app: &Arc<H>, host: &str) -> Option<Vec<crate::config::IdentityCfg>> {
+    let fence = app.hosts().fence(host).await?;
     let out = if host == LOCAL_HOST {
-        run_local(ALIAS_SH, PROBE_TIMEOUT).await
+        match crate::hosts::sh_local(ALIAS_SH, PROBE_TIMEOUT).await.ok()? {
+            Some(out) if out.status.success() => Ok(String::from_utf8_lossy(&out.stdout).to_string()),
+            _ => return None,
+        }
     } else {
-        let conn = app.hosts().get(host).await?;
-        if !conn.connected.load(std::sync::atomic::Ordering::Relaxed) {
+        if !fence.conn().connected.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        conn.ssh_exec_path(ALIAS_SH).await
+        fence.conn().ssh_exec_path(ALIAS_SH).await
     };
-    match out {
-        Ok(o) => Some(parse_shell_identities(&o)),
-        Err(e) => {
-            tracing::debug!(host, error = %e, "alias poll failed");
-            None
-        }
+    let Ok(out) = out else {
+        tracing::debug!(host, "alias poll failed");
+        return None;
+    };
+    if out.lines().last() != Some("AM_ALIAS_END") {
+        return None;
     }
+    let (identities, blocked) = alias_snapshot(&out);
+    let mut cache = app.tools_cache().lock().await;
+    if !app.hosts().is_current(&fence).await || !fence.claim_publish() {
+        return None;
+    }
+    let snapshot = cache.get_mut(host)?;
+    snapshot.shell_identities = identities.clone();
+    snapshot.identities.retain(|name, info| info.source != SOURCE_SHELL || !blocked.contains(name));
+    snapshot.unsyncable_aliases = blocked;
+    Some(identities)
 }
 
 /// Full [`detect`] only when the alias set changed; uncached hosts wait for their on-connect detection.

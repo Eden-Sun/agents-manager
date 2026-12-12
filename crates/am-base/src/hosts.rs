@@ -626,7 +626,10 @@ impl HostConn {
             .ok_or_else(|| anyhow::anyhow!("ssh to {} timed out", cfg.ssh))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            bail!("ssh {} failed ({}): {}", cfg.ssh, out.status, if err.is_empty() { "no stderr".into() } else { err });
+            return Err(SshCommandExit {
+                code: out.status.code(),
+                message: format!("ssh {} failed ({}): {}", cfg.ssh, out.status, if err.is_empty() { "no stderr".into() } else { err }),
+            }.into());
         }
         wrote.with_context(|| format!("write stdin to {}", cfg.ssh))?;
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
@@ -1024,6 +1027,20 @@ herdr session list 2>&1 | sed 's/^/AM_LIST /'
     }
 }
 
+#[derive(Debug)]
+pub struct SshCommandExit {
+    pub code: Option<i32>,
+    message: String,
+}
+
+impl std::fmt::Display for SshCommandExit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for SshCommandExit {}
+
 /// `ssh … /bin/sh -s` 的執行：script 走 stdin，**寫入與等待共用同一個 timeout**（#282 的同一個洞，見 [`run_with_stdin`]）。
 /// 以前 `write_all` 在 timeout 外面：script 大於 pipe buffer、遠端不讀（TCP 收下但不回話）時寫入永遠 pending，逾時根本不啟動。
 /// 寫入失敗（`sh -s` 先結束）不算錯，看 exit status／stderr 才是原因。
@@ -1034,7 +1051,10 @@ pub async fn run_script_over_stdin(cmd: tokio::process::Command, script: &str, t
         .ok_or_else(|| anyhow::anyhow!("ssh to {} timed out after {}s", target, timeout.as_secs()))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        bail!("ssh {} failed ({}): {}", target, out.status, if err.is_empty() { "no stderr".into() } else { err });
+        return Err(SshCommandExit {
+            code: out.status.code(),
+            message: format!("ssh {} failed ({}): {}", target, out.status, if err.is_empty() { "no stderr".into() } else { err }),
+        }.into());
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }

@@ -94,7 +94,7 @@ async fn an_identity_whose_name_a_shell_alias_still_carries_keeps_its_quota_read
     crate::testing::seed_project_config(&env).await;
     app.cfg.update(|f| { f.identities.push(ident("cc1", "claude", None)); Ok(()) }).await.unwrap();
     app.tools.lock().await.insert("local".into(), crate::tools::HostTools {
-        tools: Default::default(), identities: Default::default(), shell_identities: vec![ident("cc1", "claude", None)],
+        tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![ident("cc1", "claude", None)],
         utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
     });
     app.quotas.lock().await.insert("claude:cc1".into(), reading("local"));
@@ -207,6 +207,7 @@ async fn deleting_one_hosts_identity_leaves_the_other_hosts_cached_row() {
             tools: Default::default(),
             identities: Default::default(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: crate::db::now(),
@@ -227,6 +228,7 @@ async fn seed_shell_cc1(app: &Arc<App>) {
         tools: Default::default(),
         identities: Default::default(),
         shell_identities: vec![ident("cc1", "claude", None)],
+        unsyncable_aliases: Vec::new(),
         utc_offset_secs: None,
         herdr_cli: None,
         checked_at: crate::db::now(),

@@ -24,7 +24,7 @@ async fn set_muse(app: &Arc<crate::state::App>, path: Option<String>) {
     }
     app.tools.lock().await.insert(
         LOCAL_HOST.into(),
-        crate::tools::HostTools { tools, identities: Default::default(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
+        crate::tools::HostTools { tools, identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
     );
 }
 

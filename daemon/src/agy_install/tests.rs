@@ -306,6 +306,7 @@ async fn seed_agy(app: &Arc<App>, host: &str, version: &str) {
         tools: [("agy".to_string(), crate::tools::ToolInfo { installed: true, path: Some("/Users/me/.local/bin/agy".into()), version: Some(version.into()), logged_in: Some(true) })].into(),
         identities: Default::default(),
         shell_identities: vec![],
+        unsyncable_aliases: Vec::new(),
         utc_offset_secs: None,
         herdr_cli: None,
         checked_at: crate::db::now(),

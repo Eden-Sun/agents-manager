@@ -1214,7 +1214,7 @@ mod tests {
             env: Default::default(), args: vec![],
         };
         env.app.tools.lock().await.insert(host.clone(), crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: vec![identity],
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![identity],
             utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
         });
 

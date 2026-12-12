@@ -7,7 +7,7 @@ async fn set_grok(app: &std::sync::Arc<crate::state::App>, logged_in: Option<boo
     tools.insert("grok".to_string(), crate::tools::ToolInfo { installed: true, path: Some("/bin/true".into()), version: None, logged_in });
     app.tools.lock().await.insert(
         LOCAL_HOST.into(),
-        crate::tools::HostTools { tools, identities: Default::default(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
+        crate::tools::HostTools { tools, identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
     );
 }
 

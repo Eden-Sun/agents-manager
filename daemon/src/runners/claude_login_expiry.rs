@@ -451,6 +451,7 @@ mod tests {
             tools: BTreeMap::new(),
             identities: BTreeMap::new(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: String::new(),

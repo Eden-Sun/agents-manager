@@ -78,6 +78,7 @@
             tools: Default::default(),
             identities: Default::default(),
             shell_identities: dir.map(|d| vec![cfg("cc1", "claude", None, "CLAUDE_CONFIG_DIR", d)]).unwrap_or_default(),
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
         };
         app.tools.lock().await.insert("mac_builder".into(), shell(Some("$HOME/.claude-ccompany")));
@@ -648,10 +649,36 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
             tools: Default::default(),
             identities: Default::default(),
             shell_identities: Default::default(),
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: Some(marker.into()),
             checked_at: crate::db::now(),
         }
+    }
+
+    #[tokio::test]
+    async fn detection_keeps_blocked_alias_names_private_across_an_incomplete_probe() {
+        let env = crate::testing::env().await;
+        let app = &env.app;
+        let host = format!("alias-cache-fixture-{}", crate::db::ulid());
+        app.hosts.insert_remote_for_test(crate::config::HostCfg {
+            name: host.clone(), ssh: "unused".into(), ..Default::default()
+        }).await;
+        crate::hosts::set_ssh_fake(&host, |_| Ok(
+            "AM_ALIAS cc3='CLAUDE_CONFIG_DIR=$HOME/.x;TOKEN=FAKE_VALUE claude'\nAM_ALIAS_END\n".into()
+        ));
+        let fence = app.hosts.fence(&host).await.unwrap();
+        let detected = crate::tools::detect_with_fence(app, &host, &fence).await.unwrap();
+        assert_eq!(detected.unsyncable_aliases.as_slice(), ["cc3"]);
+        assert!(detected.shell_identities.is_empty());
+        assert!(!serde_json::to_string(&detected).unwrap().contains("FAKE_VALUE"));
+        assert!(!serde_json::to_string(&detected).unwrap().contains("unsyncable_aliases"));
+        crate::hosts::set_ssh_fake(&host, |_| Ok("AM_ALIAS cc3='claude'\n".into()));
+        let next = app.hosts.fence(&host).await.unwrap();
+        crate::tools::detect_with_fence(app, &host, &next).await.unwrap();
+        let cache = app.tools.lock().await;
+        assert_eq!(cache[&host].unsyncable_aliases.as_slice(), ["cc3"]);
+        assert!(cache[&host].shell_identities.is_empty());
     }
 
     async fn marker(app: &Arc<App>) -> Option<String> {
@@ -860,6 +887,7 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
             tools: [("claude".into(), ToolInfo { installed: true, path: Some("/usr/bin/claude".into()), version: None, logged_in: Some(true) })].into(),
             identities: [("cc1".into(), previous)].into(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: crate::db::now(),
@@ -907,6 +935,7 @@ AM_ALIAS cc2='CLAUDE_CONFIG_DIR=$HOME/.claude-cc2 claude --dangerously-skip-perm
             tools: Default::default(),
             identities: [("cx1".into(), previous)].into(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: crate::db::now(),

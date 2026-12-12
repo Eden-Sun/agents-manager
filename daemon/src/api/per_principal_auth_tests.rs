@@ -1017,6 +1017,7 @@ async fn a_plain_bot_model_cache_miss_does_not_spawn_the_cli() {
             })]),
             identities: BTreeMap::new(),
             shell_identities: Vec::new(),
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: db::now(),
@@ -2109,6 +2110,7 @@ async fn a_same_named_bot_somebody_else_made_is_never_adopted_as_the_agm_role() 
         crate::tools::HostTools {
             tools: Default::default(),
             identities: Default::default(),
+            unsyncable_aliases: Vec::new(),
             shell_identities: vec![
                 crate::config::IdentityCfg { name: row.identity.clone(), kind: "claude".into(), host: None, env: Default::default(), args: vec![] },
                 crate::config::IdentityCfg { name: sup.identity.clone(), kind: "claude".into(), host: None, env: Default::default(), args: vec![] },

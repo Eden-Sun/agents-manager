@@ -50,6 +50,7 @@ async fn identity_with_recheck_answer(app: &Arc<App>, dir: &std::path::Path, nam
             )]
             .into(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None, herdr_cli: None, checked_at: db::now(),
         },
     );

@@ -336,6 +336,7 @@ Claude and GPT models  Five Hour Limit Remaining 60%   1970-01-01 00:00:00 UTC\n
                 .collect(),
             identities: Default::default(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: crate::db::now(),

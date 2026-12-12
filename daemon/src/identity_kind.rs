@@ -126,6 +126,7 @@ mod tests {
                 tools: Default::default(),
                 identities: Default::default(),
                 shell_identities: vec![ident("cc0", "claude"), ident("cc1", "claude")],
+                unsyncable_aliases: Vec::new(),
                 utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
             },
         );

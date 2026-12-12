@@ -672,6 +672,7 @@
                 tools: Default::default(),
                 identities: Default::default(),
                 shell_identities: vec![ident("cc0", &[]), ident("cc1", &[("CLAUDE_CONFIG_DIR", "$HOME/.claude-cc1")])],
+                unsyncable_aliases: Vec::new(),
                 utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now(),
             },
         );
@@ -701,6 +702,7 @@
             crate::tools::HostTools {
                 tools: Default::default(),
                 identities: Default::default(),
+                unsyncable_aliases: Vec::new(),
                 shell_identities: vec![
                     ident("cc0", &[]),
                     ident("cc1", &[("CLAUDE_CONFIG_DIR", "$HOME/.claude-ccompany")]),
@@ -1537,7 +1539,7 @@
         let cc0 = crate::config::IdentityCfg { name: "cc0".into(), kind: "claude".into(), host: None, env: Default::default(), args: vec![] };
         app.tools.lock().await.insert(
             LOCAL_HOST.to_string(),
-            crate::tools::HostTools { tools: Default::default(), identities: Default::default(), shell_identities: vec![cc0], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
+            crate::tools::HostTools { tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![cc0], utc_offset_secs: None, herdr_cli: None, checked_at: crate::db::now() },
         );
         assert_eq!(resolve_quota_base(&app, LOCAL_HOST, "claude", Some("cc0")).await.unwrap(), "claude", "偵測完：cc0 就是預設帳號");
         assert_eq!(resolve_quota_base(&app, LOCAL_HOST, "claude", Some("nobody")).await.unwrap(), "claude:nobody", "偵測完還查不到：照舊分開");

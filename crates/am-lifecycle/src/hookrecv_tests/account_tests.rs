@@ -21,6 +21,7 @@ fn host_tools(identity: crate::tools::IdentityInfo) -> crate::tools::HostTools {
         tools: std::collections::BTreeMap::new(),
         identities: [(identity.name.clone(), identity)].into_iter().collect(),
         shell_identities: Vec::new(),
+        unsyncable_aliases: Vec::new(),
         utc_offset_secs: None, herdr_cli: None, checked_at: String::new(),
     }
 }

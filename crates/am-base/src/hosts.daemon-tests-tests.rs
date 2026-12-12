@@ -72,6 +72,7 @@
                 tools: Default::default(),
                 identities: Default::default(),
                 shell_identities: vec![],
+                unsyncable_aliases: Vec::new(),
                 utc_offset_secs: None,
                 herdr_cli: Some("herdr 0.9.7".into()),
                 checked_at: crate::db::now(),
@@ -517,7 +518,7 @@
             updated_at: crate::db::now(), source: "test".into(), account: None, host: String::new(),
         };
         let tools = || crate::tools::HostTools {
-            tools: Default::default(), identities: Default::default(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None,
+            tools: Default::default(), identities: Default::default(), unsyncable_aliases: Vec::new(), shell_identities: vec![], utc_offset_secs: None, herdr_cli: None,
             checked_at: crate::db::now(),
         };
         let shell = |host: &str| crate::api::shell::HostShell {

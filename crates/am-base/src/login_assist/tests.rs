@@ -390,6 +390,7 @@ async fn a_finished_login_clears_the_login_prompt_but_a_failed_one_keeps_it() {
                 tools: Default::default(),
                 identities: Default::default(),
                 shell_identities: vec![],
+                unsyncable_aliases: Vec::new(),
                 utc_offset_secs: None,
                 herdr_cli: None,
                 checked_at: crate::db::now(),

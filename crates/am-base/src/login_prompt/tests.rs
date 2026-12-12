@@ -30,6 +30,7 @@ async fn with_identities(app: &Arc<App>, list: &[(&str, Option<bool>)]) {
             tools: Default::default(),
             identities: list.iter().map(|(n, li)| (n.to_string(), identity(n, *li))).collect(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: db::now(),

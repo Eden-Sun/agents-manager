@@ -38,6 +38,7 @@ async fn with_identity(app: &Arc<App>, kind: &str, name: &str) {
             tools: Default::default(),
             identities: [(name.to_string(), info)].into_iter().collect(),
             shell_identities: vec![],
+            unsyncable_aliases: Vec::new(),
             utc_offset_secs: None,
             herdr_cli: None,
             checked_at: db::now(),
