@@ -29,7 +29,7 @@ async fn turn_identity(app: &Arc<App>, bot: &db::Bot) -> Option<String> {
     .filter(|i| !i.trim().is_empty())
 }
 
-/// 綁著身份的 claude bot 的回合因為授權失敗收尾：記下、推快照，並立刻重探該身份（不等探測週期）。
+/// 綁著身份的 claude／codex／muse bot 的回合因為授權失敗收尾：記下、推快照，並立刻重探該身份（不等探測週期）。
 /// 沒綁身份（用主機預設帳號）的 bot 不處理：沒有「哪個身份」可以提示。
 /// `admitted`：這一則放行時捕獲的主機世代（#1024）。agy 沒有它就什麼都不改（寧可漏記，不改錯主機）。
 pub async fn on_auth_failure(app: &Arc<App>, bot: &db::Bot, admitted: Option<&crate::hosts::HostFence>) {
@@ -40,7 +40,7 @@ pub async fn on_auth_failure(app: &Arc<App>, bot: &db::Bot, admitted: Option<&cr
         }
         return;
     }
-    if bot.kind != "claude" && bot.kind != "codex" {
+    if !has_login_prompt(&bot.kind) {
         return;
     }
     let Some(fence) = admitted else { return };
@@ -71,9 +71,9 @@ pub async fn on_auth_failure(app: &Arc<App>, bot: &db::Bot, admitted: Option<&cr
     });
 }
 
-/// 綁著身份的 claude bot 又正常答完一回合：那個身份是通的。
+/// 綁著身份的 claude／codex／muse bot 又正常答完一回合：那個身份是通的。
 pub async fn on_turn_ok(app: &Arc<App>, bot: &db::Bot, admitted: Option<&crate::hosts::HostFence>) {
-    if bot.kind != "claude" && bot.kind != "codex" {
+    if !has_login_prompt(&bot.kind) {
         return;
     }
     let Some(fence) = admitted else { return };

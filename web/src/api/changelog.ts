@@ -25,6 +25,10 @@ const AGY_SOURCE = 'https://raw.githubusercontent.com/google-antigravity/antigra
 const AGY_ALT_SOURCE = 'https://github.com/google-antigravity/antigravity-cli/releases'
 const GROK_SOURCE_BASE = 'https://storage.googleapis.com/grok-build-public-artifacts/cli/changelogs/'
 
+export function hasChangelog(kind: string): boolean {
+  return kind !== 'muse'
+}
+
 export function hasOwnSource(kind: string): boolean {
   return kind === 'agy' || kind === 'grok'
 }

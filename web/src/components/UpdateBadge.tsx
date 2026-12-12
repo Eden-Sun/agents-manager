@@ -6,6 +6,7 @@ import { updateRange } from '../lib/updateRange'
 import { isChildBot, passiveUpdateHint, updateBatchCounts } from '../lib/updateBatch'
 import { ConfirmDialog } from './ConfirmDialog'
 import { UpgradeIcon } from './UpgradeIcon'
+import { hasChangelog } from '../api/changelog'
 import { UpdateChangelog } from './UpdateChangelog'
 import { AgmReviewBox } from './AgmReviewBox'
 import './updateBadge.css'
@@ -86,7 +87,7 @@ export function UpdateBadge({ botId, variant = 'chip' }: { botId: string; varian
       busy={busy}
       asking={review.asking}
       changelog={
-        confirming ? (
+        confirming && hasChangelog(botKind) ? (
           <div className="update-split">
             <UpdateChangelog kind={botKind} host={host} from={range.from} to={range.to} />
             {canReview ? <AgmReviewBox kind={botKind} host={host} from={range.from} to={range.to} refreshKey={review.reviewKey} /> : null}

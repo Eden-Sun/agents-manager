@@ -78,6 +78,28 @@ async fn a_fallback_reply_marks_and_then_clears_login_needed() {
     assert!(crate::login_prompt::get(&app, HOST, "cc1").is_none(), "正常答完清掉標記");
 }
 
+/// muse 的回合由終端備援收尾時，整則登入錯誤一樣標、正常答完一樣清。
+#[tokio::test]
+async fn a_muse_fallback_reply_marks_and_then_clears_login_needed() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    with_identity(&app, "muse", "mu1").await;
+    let bot = tt::claude_bot(&app, &env.project_id, "muse-logout-fb").await;
+    sqlx::query("UPDATE bots SET kind='muse', identity='mu1' WHERE id=?").bind(&bot.id).execute(&app.db).await.unwrap();
+    let pane = format!("pane-{}", bot.id);
+    let screen = |reply: &str| format!("❯ 派工\n\n◆ {reply}\n\n────────\n❯\n────────\n  muse-ember-1.1 · low\n");
+
+    let (run, turn) = in_flight(&app, &bot).await;
+    env.herdr.set_screen(&pane, &screen("not logged in: run `muse login` first"));
+    assert!(try_fallback(&app, &run, Some(&turn)).await.unwrap());
+    assert!(crate::login_prompt::get(&app, HOST, "mu1").is_some());
+
+    let turn = crate::lifecycle::run_state::a_turn(&app, &bot.id, Some(&run), "in_flight").await;
+    env.herdr.set_screen(&pane, &screen("登入之後正常答完"));
+    assert!(try_fallback(&app, &run, Some(&turn)).await.unwrap());
+    assert!(crate::login_prompt::get(&app, HOST, "mu1").is_none());
+}
+
 async fn codex_with_rollout(env: &tt::Env, answer: &str) -> (db::Bot, String, String) {
     let app = env.app.clone();
     let session = "01a18888-0000-7000-8000-000000002233";

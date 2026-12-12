@@ -28,7 +28,7 @@ export function pendingLogins(s: LoginPromptInput): PendingLogin[] {
   const out: PendingLogin[] = []
   for (const { host, status } of sources) {
     for (const [identity, st] of Object.entries(status)) {
-      if (st.kind !== 'claude' && st.kind !== 'codex') continue
+      if (!['claude', 'codex', 'muse'].includes(st.kind)) continue
       const turn = st.login_needed ?? null
       if (st.logged_in !== false && !turn) continue
       const bots = s.bots

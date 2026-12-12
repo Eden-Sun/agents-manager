@@ -439,22 +439,68 @@ const AGENT_CLIS: &[&str] = &["claude", "codex", "grok", "agy", "muse"];
 /// agent CLI 有些是 node／bun 腳本：`node /…/bin/claude` 的行程名是 `node`，要看第一個非旗標的參數。
 const SCRIPT_RUNNERS: &[&str] = &["node", "bun", "deno"];
 
+/// muse 的執行檔名帶版本：`muse-bin-1.4.28-R10562.1`。
+const MUSE_BIN_PREFIX: &str = "muse-bin-";
+
 fn is_agent_cli_name(name: &str) -> bool {
-    AGENT_CLIS.contains(&name) || name.starts_with("muse-bin-")
+    AGENT_CLIS.contains(&name) || name.starts_with(MUSE_BIN_PREFIX)
 }
 
 /// 這個行程是不是 agent CLI 本身（看行程名，不看 argv 子字串）。`node next dev`、`python -m http.server` 這類 dev server 不是。
 pub(crate) fn is_agent_cli(argv: &str) -> bool {
+    agent_cli_name(argv).is_some()
+}
+
+fn agent_cli_name(argv: &str) -> Option<String> {
     let name = |s: &str| {
         let base = s.rsplit('/').next().unwrap_or(s);
         base.strip_suffix(".js").or_else(|| base.strip_suffix(".mjs")).unwrap_or(base).to_string()
     };
     let exe = name(exe_name(argv));
     if is_agent_cli_name(&exe) {
-        return true;
+        return Some(exe);
     }
-    SCRIPT_RUNNERS.contains(&exe.as_str())
-        && argv.split_whitespace().skip(1).find(|a| !a.starts_with('-')).is_some_and(|script| is_agent_cli_name(&name(script)))
+    if !SCRIPT_RUNNERS.contains(&exe.as_str()) {
+        return None;
+    }
+    argv.split_whitespace().skip(1).find(|a| !a.starts_with('-')).map(name).filter(|n| is_agent_cli_name(n))
+}
+
+/// 這些行程（argv）裡的 muse 跑的是哪一版（`x.y.z`）。沒有 muse、版本讀不懂、或同時有不同版本都回 `None`，不猜。
+pub fn muse_version_of<'a>(argvs: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut versions = argvs
+        .into_iter()
+        .filter_map(agent_cli_name)
+        .filter_map(|n| n.strip_prefix(MUSE_BIN_PREFIX).map(crate::muse_identity::core_version));
+    let first = versions.next()??;
+    versions.all(|v| v.as_deref() == Some(first.as_str())).then_some(first)
+}
+
+/// `shell_pid` 底下那顆 muse 正在跑的背景指令數：直接掛在 muse 底下的 shell（hook 自己的那一個不算；MCP server 是 `node`，不算）。
+/// `None`＝樹裡找不到這顆 shell 或底下沒有 muse，證明不了有沒有背景工作。
+pub fn muse_background_shells(out: &str, shell_pid: i32) -> Option<u32> {
+    let procs = parse_ps(split_sections(out).0);
+    let by_pid: HashMap<i32, &Proc> = procs.iter().map(|p| (p.pid, p)).collect();
+    let children = child_index(&procs);
+    let mut order = vec![shell_pid];
+    let mut seen: HashSet<i32> = HashSet::from([shell_pid]);
+    let mut at = 0;
+    while at < order.len() {
+        let pid = order[at];
+        at += 1;
+        let kids = children.get(&pid).map(Vec::as_slice).unwrap_or_default();
+        let is_muse = by_pid.get(&pid).and_then(|p| agent_cli_name(&p.argv)).is_some_and(|n| n.starts_with(MUSE_BIN_PREFIX));
+        if is_muse {
+            let shells = kids
+                .iter()
+                .filter_map(|k| by_pid.get(k))
+                .filter(|p| SHELLS.contains(&exe_name(&p.argv)) && !["hook muse ", "hook.sh"].iter().any(|h| p.argv.contains(h)))
+                .count();
+            return u32::try_from(shells).ok();
+        }
+        order.extend(kids.iter().copied().filter(|k| seen.insert(*k)));
+    }
+    None
 }
 
 /// 以 herdr 報的 shell pid 為根，沿 `ps -A` 的 ppid 樹把**全部子孫**算進這顆 pane（§6.5e 的 GC 守門）。
@@ -1135,6 +1181,31 @@ mod tests {
         for no in ["muse-bin", "muse-binfoo", "xmuse-bin-1.4.28", "claude-bin-1.4.28", "codex-bin-1.4.28", "node muse-bin"] {
             assert!(!is_agent_cli(no), "{no}");
         }
+    }
+
+    #[test]
+    fn the_running_muse_version_is_read_from_the_executable_name_or_not_at_all() {
+        let of = |argvs: &[&str]| muse_version_of(argvs.iter().copied());
+        assert_eq!(of(&["/home/u/.local/bin/muse-bin-1.4.28-R10562.1 -c a=b"]).as_deref(), Some("1.4.28"));
+        assert_eq!(of(&["-zsh", "node /x/bin/muse-bin-1.5.0-R1"]).as_deref(), Some("1.5.0"));
+        assert_eq!(of(&["muse-bin-1.4.28-R1", "muse-bin-1.4.28-R1"]).as_deref(), Some("1.4.28"));
+        assert_eq!(of(&["muse-bin-1.4.28-R1", "muse-bin-1.5.0-R1"]), None, "兩個版本：不猜");
+        assert_eq!(of(&["muse-bin-1.4.28-R1", "muse-bin-nightly"]), None);
+        for unknown in ["muse", "muse-bin-nightly", "muse-bin-1.4-R1", "/bin/bash /home/u/.local/bin/muse", "claude", "vim muse-bin-1.4.28-R1"] {
+            assert_eq!(of(&[unknown]), None, "{unknown}");
+        }
+        assert_eq!(of(&[]), None);
+    }
+
+    #[test]
+    fn muse_background_work_is_the_shells_directly_under_it() {
+        let tree = |rows: &str| format!("10 1 1 -zsh\n11 10 1 /h/muse-bin-1.4.28-R1 -c x\n12 11 1 node /h/codegraph serve --mcp\n{rows}---AM-ENV---\n");
+        assert_eq!(muse_background_shells(&tree(""), 10), Some(0), "MCP server 不算");
+        assert_eq!(muse_background_shells(&tree("13 11 1 /bin/bash -c scripts/check.sh\n14 13 1 bash scripts/wait.sh\n"), 10), Some(1), "巢狀的不重複算");
+        assert_eq!(muse_background_shells(&tree("13 11 1 sh -c /x/agents-managerd hook muse --bot b\n"), 10), Some(0), "hook 自己不算");
+        assert_eq!(muse_background_shells(&tree("13 11 1 sh /home/u/.agents-manager/hook.sh muse b -\n"), 10), Some(0), "遠端的 hook 也不算");
+        assert_eq!(muse_background_shells("10 1 1 -zsh\n---AM-ENV---\n", 10), None, "沒有 muse");
+        assert_eq!(muse_background_shells(&tree(""), 99), None, "不在樹裡");
     }
 
     #[test]

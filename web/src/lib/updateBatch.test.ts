@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Bot, Run } from '../api/types.ts'
 import { claudeInstallPlan, codexInstallPlan, isChildBot, mergeUpdateChips, passiveUpdateHint, readyLabel, updateBatchCounts } from './updateBatch.ts'
+import { updateRange } from './updateRange.ts'
 
 const NOTICE = 'Update installed · Restart to update'
 
@@ -383,4 +384,22 @@ test('agy 徽章也算一種更新 chip：手機單獨出現照舊一顆，跟�
   assert.equal(mergeUpdateChips(true, true, false, false, false, false, true), true, 'agy 跟重啟並存要合成一顆')
   assert.equal(mergeUpdateChips(true, false, false, false, false, true, true), true, 'agy 跟 grok 並存要合成一顆')
   assert.equal(mergeUpdateChips(false, true, true, true, true, true, true), false, '桌機照舊並排')
+})
+
+const MUSE_INSTALLED = 'muse 有新版 1.5.0（這個 run 跑的是 1.4.28），已安裝，重啟套用'
+
+test('muse 磁碟已是新版：閒置的可以重啟，在忙的照樣進「在忙」，沒有通知的不列', () => {
+  const bots = [bot('m-idle', { kind: 'muse' }), bot('m-busy', { kind: 'muse' }), bot('m-same', { kind: 'muse' })]
+  const runs = {
+    'm-idle': run('m-idle', { update_notice: MUSE_INSTALLED }),
+    'm-busy': run('m-busy', { update_notice: MUSE_INSTALLED, agent_status: 'working' }),
+    'm-same': run('m-same', { update_notice: null }),
+  }
+  const c = updateBatchCounts(bots, runs, none)
+  assert.deepEqual(c.ready.map((x) => x.name), ['m-idle'])
+  assert.deepEqual(c.busy.map((x) => [x.name, x.why, x.install]), [['m-busy', '正在跑', undefined]])
+})
+
+test('muse 的通知讀得出兩個版本', () => {
+  assert.deepEqual(updateRange('muse', MUSE_INSTALLED, null), { from: '1.4.28', to: '1.5.0' })
 })

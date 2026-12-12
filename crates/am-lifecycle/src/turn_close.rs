@@ -28,10 +28,10 @@ pub async fn end_compacting(app: &impl crate::capabilities::BotStatusEmit, run_i
     }
 }
 
-/// claude／codex 答完一回合：回覆是授權失敗那一句就標「這個身份要登入」並推播；其他非空回覆就清掉標記。
+/// claude／codex／muse 答完一回合：回覆是授權失敗那一句就標「這個身份要登入」並推播；其他非空回覆就清掉標記。
 /// `fence`：這一則放行時（或備援收尾當下）的主機世代。
 pub async fn login_after_reply(app: &impl TurnCloseServices, kind: &str, bot: &db::Bot, reply: &str, fence: Option<&HostFence>) {
-    if !matches!(kind, "claude" | "codex") {
+    if !crate::login_prompt::has_login_prompt(kind) {
         return;
     }
     if crate::login_prompt::is_auth_failure_line(kind, reply) {

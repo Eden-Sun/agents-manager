@@ -266,6 +266,75 @@ fn a_codex_auth_failure_must_be_the_whole_message() {
     ] {
         assert!(!is_codex_auth_failure_line(no), "{no:?}");
     }
-    assert!(!is_auth_failure_line("grok", "Not logged in · Please run /login"), "只有 claude／codex 有這條提示");
+    assert!(!is_auth_failure_line("grok", "Not logged in · Please run /login"), "grok 沒有這條提示");
     assert!(is_auth_failure_line("claude", "Not logged in · Please run /login"));
+}
+
+const MUSE_LOGGED_OUT: &str = "not logged in: run `muse login` first";
+
+async fn bound_muse(env: &tt::Env, name: &str, identity: &str) -> db::Bot {
+    let bot = bound_bot(env, name, identity).await;
+    sqlx::query("UPDATE bots SET kind = 'muse' WHERE id = ?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+    db::bot(&env.app.db, &bot.id).await.unwrap().unwrap()
+}
+
+fn muse(body: HookBody) -> HookBody {
+    HookBody { provider: "muse".into(), ..body }
+}
+
+/// muse 的 `Stop` 整則就是登入錯誤才標；引用那句話不算，正常答完清掉。
+#[tokio::test]
+async fn a_muse_reply_that_is_the_logged_out_error_marks_and_a_normal_reply_clears() {
+    let env = tt::env().await;
+    with_identities(&env.app, &[("mu1", Some(true))]).await;
+    let bot = bound_muse(&env, "muse-logout", "mu1").await;
+
+    let quoted = format!("我讀到的錯誤是 {MUSE_LOGGED_OUT}，所以先停下來");
+    process(&env.app, &muse(stop(&bot, "p1", &quoted))).await.unwrap();
+    assert_eq!(get(&env.app, HOST, "mu1"), None, "引用那句話不算");
+
+    process(&env.app, &muse(stop(&bot, "p2", MUSE_LOGGED_OUT))).await.unwrap();
+    assert!(get(&env.app, HOST, "mu1").is_some());
+
+    process(&env.app, &muse(stop(&bot, "p3", "好了，測試都過了"))).await.unwrap();
+    assert_eq!(get(&env.app, HOST, "mu1"), None, "又能正常答完一回合：通了");
+}
+
+/// muse 的 `StopFailure` 分類成授權失敗也標；API 錯誤、沒綁身份、未知身份不標。
+#[tokio::test]
+async fn a_muse_stop_failure_marks_only_a_known_bound_identity() {
+    let env = tt::env().await;
+    with_identities(&env.app, &[("mu1", Some(true))]).await;
+    let failure = |bot: &db::Bot, pid: &str, error: &str| {
+        muse(hook(bot, json!({"hook_event_name": "StopFailure", "session_id": "s1", "turn_id": pid, "error": error})))
+    };
+
+    let unbound = tt::claude_bot(&env.app, &env.project_id, "muse-unbound").await;
+    sqlx::query("UPDATE bots SET kind = 'muse' WHERE id = ?").bind(&unbound.id).execute(&env.app.db).await.unwrap();
+    tt::fake_run(&env.app, &unbound.id).await;
+    process(&env.app, &failure(&unbound, "p1", MUSE_LOGGED_OUT)).await.unwrap();
+    let ghost = bound_muse(&env, "muse-ghost", "mu-gone").await;
+    process(&env.app, &failure(&ghost, "p2", MUSE_LOGGED_OUT)).await.unwrap();
+    let bot = bound_muse(&env, "muse-failure", "mu1").await;
+    process(&env.app, &failure(&bot, "p3", "API Error: 500")).await.unwrap();
+    assert!(env.app.login_needed.lock().unwrap().is_empty());
+
+    process(&env.app, &failure(&bot, "p4", MUSE_LOGGED_OUT)).await.unwrap();
+    assert!(get(&env.app, HOST, "mu1").is_some());
+}
+
+/// 舊主機世代的 muse 回合不標、也不清新世代同名身份的記號。
+#[tokio::test]
+async fn a_stale_muse_turn_neither_marks_nor_clears() {
+    let env = tt::env().await;
+    with_identities(&env.app, &[("mu1", Some(true))]).await;
+    let bot = bound_muse(&env, "muse-stale", "mu1").await;
+    let admitted = env.app.hosts.fence(HOST).await.unwrap();
+    env.app.hosts.bump_generation_for_test(HOST).await;
+
+    crate::runners::login_prompt::on_auth_failure(&env.app, &bot, Some(&admitted)).await;
+    assert_eq!(get(&env.app, HOST, "mu1"), None);
+    assert!(mark(&env.app, HOST, "mu1", VIA_TURN));
+    crate::runners::login_prompt::on_turn_ok(&env.app, &bot, Some(&admitted)).await;
+    assert!(get(&env.app, HOST, "mu1").is_some());
 }

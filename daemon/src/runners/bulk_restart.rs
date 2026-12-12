@@ -28,7 +28,7 @@ async fn cand_of(app: &Arc<App>, run: &db::Run, bot: &db::Bot) -> anyhow::Result
         state: run.state.clone(),
         agent_status: run.agent_status.clone(),
         has_update: !notice.trim().is_empty(),
-        needs_manual_install: matches!(bot.kind.as_str(), "claude" | "codex")
+        needs_manual_install: matches!(bot.kind.as_str(), "claude" | "codex" | "muse")
             && notice.contains("需安裝"),
         turn_in_flight: db::in_flight_turn(&app.db, &run.id).await?.is_some(),
         default_session: crate::runners::app_ports_p11::in_default_session(run) || bot.herdr_session.as_deref() == Some("default"),
@@ -835,6 +835,36 @@ mod tests {
         assert!(go.is_empty());
         assert_eq!(skip[0].1, Skip::NeedsManualInstall);
     }
+    /// muse（#2561）：有通知才是候選，既有的跳過規則全部照用。
+    #[test]
+    fn a_muse_with_the_update_on_disk_joins_the_batch_under_the_same_skip_rules() {
+        let cands = [
+            cand("ready", "muse", "running", "idle", true, false),
+            cand("no-notice", "muse", "running", "idle", false, false),
+            cand("busy", "muse", "running", "working", true, false),
+            cand("asking", "muse", "running", "blocked", true, false),
+            cand("mid-turn", "muse", "running", "idle", true, true),
+            Cand { child: true, ..cand("kid", "muse", "running", "idle", true, false) },
+            Cand { background_jobs: Some(1), ..cand("bg", "muse", "running", "idle", true, false) },
+            Cand { default_session: true, ..cand("mine", "muse", "running", "idle", true, false) },
+            Cand { needs_manual_install: true, ..cand("not-installed", "muse", "running", "idle", true, false) },
+        ];
+        let (go, skip) = plan(&cands);
+        assert_eq!(go.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["ready"]);
+        assert_eq!(
+            skip.iter().map(|(c, w)| (c.name.as_str(), w.code())).collect::<Vec<_>>(),
+            [
+                ("busy", "working"),
+                ("asking", "blocked"),
+                ("mid-turn", "turn_in_flight"),
+                ("kid", "child"),
+                ("bg", "background_jobs"),
+                ("mine", "default_session"),
+                ("not-installed", "needs_manual_install"),
+            ]
+        );
+    }
+
     /// 2026-09-22：子 agent 列在跳過名單，理由 `child`，由父 bot 用 herdr 重開（推翻 2026-09-12 的「子 agent 也進來」）。
     #[test]
     fn children_are_listed_as_skipped_not_restarted() {

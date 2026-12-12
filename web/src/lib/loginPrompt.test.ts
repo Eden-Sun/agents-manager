@@ -152,3 +152,11 @@ test('codex 身份登入成功（探測回已登入、記號清掉）：不再�
   assert.deepEqual(pendingLogins(ok), [])
   assert.deepEqual(pruneDismissed(dismissed, pendingForPrune(ok, pendingLogins(ok), dismissed)), {})
 })
+
+test('muse 身份的回合登入失效也提示；沒有 bot 綁著就不提示', () => {
+  const muse = st({ name: 'mu1', kind: 'muse', login_needed: { since: 'T2', via: 'turn_auth_failure' } })
+  const hosts = [{ name: 'mac_builder', connected: true, identity_status: { mu1: muse } }]
+  const bots = [{ id: 'b2', name: 'emb', project_id: 'p-mac_builder', identity: 'mu1', kind: 'muse' as const }]
+  assert.deepEqual(pendingLogins(base({ hosts, bots })).map((p) => [p.identity, p.episode, p.via]), [['mu1', 'T2', 'turn']])
+  assert.deepEqual(pendingLogins(base({ hosts, bots: [] })), [])
+})

@@ -7,6 +7,7 @@ import { updateRange } from '../lib/updateRange'
 import { useT } from '../lib/i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { UpgradeIcon } from './UpgradeIcon'
+import { hasChangelog } from '../api/changelog'
 import { UpdateChangelog } from './UpdateChangelog'
 import { AgmReviewBox } from './AgmReviewBox'
 import { HerdrUpdateChip } from './HerdrUpdateChip'
@@ -212,7 +213,7 @@ export function RestartChip({ control }: { control?: DialogControl } = {}) {
         title={todo.count > 0 ? t('安裝新版並重啟？') : busyOnly ? (allScheduled ? t('這些 Bot 已排成閒下來自動重啟') : t('這些 Bot 都在忙：閒下來自動重啟？')) : t('重啟這些 Bot 來套用更新？')}
         body={
           <>
-            {confirming ? (
+            {confirming && hasChangelog(changelogKind) ? (
               <div className="update-split">
                 <UpdateChangelog kind={changelogKind} host={changelogHost} from={range.from} to={range.to} />
                 {}

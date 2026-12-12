@@ -1504,13 +1504,16 @@ async fn mark_installed_change_is_already_durable(app: &impl crate::capabilities
 /// 確認沒有 relevant row 時回 `Ok(0)`，只有這個成功證明的空結果可視為無操作。
 /// 跑著的版本：記憶體裡看過的 → 通知寫的起點 → 安裝前的磁碟版本（這個 process 是裝之前起的，不會比它新）。
 async fn mark_installed_with_fence(
-    app: &(impl crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::hosts::HostsAccess),
+    app: &(impl crate::capabilities::BotStatusEmit + crate::capabilities::Db + crate::capabilities::HerdrRoutes + crate::hosts::HostsAccess),
     host: &str,
     kind: &str,
     before: &str,
     after: &str,
     fence: Option<&HostFence>,
 ) -> anyhow::Result<Option<usize>> {
+    if let ("muse", Some(fence)) = (kind, fence) {
+        return crate::runners::muse_update::mark_installed(app, host, after, fence).await;
+    }
     let mut n = 0;
     for run in crate::db::all_active_runs(app.db()).await? {
         if let Some(fence) = fence {
@@ -1609,7 +1612,11 @@ async fn mark_installed_with_fence(
 /// DB 錯誤時維持 cli_updates 的 running 列並退避重試；run/recover 都要等通知轉換可證明持久化後才收尾。
 /// fence 失效就停止重試並拒絕發布成功，防止重試期間改寫同名新主機的通知。
 async fn mark_installed_until_durable(
-    app: &(impl crate::capabilities::BotStatusEmit + crate::capabilities::DataDir + crate::capabilities::Db + crate::hosts::HostsAccess),
+    app: &(impl crate::capabilities::BotStatusEmit
+          + crate::capabilities::DataDir
+          + crate::capabilities::Db
+          + crate::capabilities::HerdrRoutes
+          + crate::hosts::HostsAccess),
     host: &str,
     kind: &str,
     before: &str,
@@ -2707,6 +2714,14 @@ mod tests {
         let stale = start(&env.app, &HeaderMap::new(), "local", Some("muse"), Some("1.4.99"), Fake::new(&[], Ok(""))).await;
         assert!(matches!(stale, Err(LcError::Conflict(_))), "確認框的版本不是快照的目標就不裝");
 
+        let mut runs = Vec::new();
+        for (name, exe) in [("old", "muse-bin-1.4.28-R10562.1"), ("current", "muse-bin-1.5.0-R10700.1"), ("unreadable", "muse-bin-nightly")] {
+            let bot = crate::testing::claude_bot(&env.app, &env.project_id, name).await;
+            sqlx::query("UPDATE bots SET kind='muse' WHERE id=?").bind(&bot.id).execute(&env.app.db).await.unwrap();
+            env.herdr.set_argv(&format!("pane-{}", bot.id), &[exe]);
+            runs.push(crate::testing::fake_run(&env.app, &bot.id).await);
+        }
+
         let fake = Fake::new(&["Muse Code 1.4.28 (1.4.28-R10562.1)", "Muse Code 1.5.0 (1.5.0-R10700.1)"], Ok("Muse Code updated"));
         let started = start(&env.app, &HeaderMap::new(), "local", Some("muse"), Some("1.5.0"), fake.clone()).await.expect("muse 安裝要被接受");
         assert_eq!(started["kind"], "muse");
@@ -2716,6 +2731,10 @@ mod tests {
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!((result["from"].as_str(), result["to"].as_str()), (Some("1.4.28"), Some("1.5.0")), "{result}");
         assert_eq!(fake.restarts(), [("muse".to_string(), "local".to_string())], "裝好接著重啟那台閒置的 muse");
+        assert_eq!(result["notices_updated"], 1, "{result}");
+        assert!(notice_of(&env.app, &runs[0]).await.is_some_and(|n| n.contains("1.5.0") && n.contains("1.4.28") && n.contains("已安裝")), "開批次之前就要有通知");
+        assert_eq!(notice_of(&env.app, &runs[1]).await, None, "已經跑新版");
+        assert_eq!(notice_of(&env.app, &runs[2]).await, None, "版本讀不出來：不猜");
     }
 
     #[tokio::test]

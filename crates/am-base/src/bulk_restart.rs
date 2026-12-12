@@ -1,7 +1,7 @@
 //! 一鍵把「等著套用更新」的閒置 bot 全部 exit + resume（SPEC §6.9）。
 //!
 //! 跑的部分疊在既有單顆路徑（stop + `resume_native` start）上，沒有另一套啟動流程。
-//! 挑的規則刻意保守：只動帶著 update_notice 的閒置 claude／codex——批次最不能做的就是砍掉使用者正在等的回合。
+//! 挑的規則刻意保守：只動帶著 update_notice 的閒置 claude／codex／muse——批次最不能做的就是砍掉使用者正在等的回合。
 //!
 //! **codex 也進批次，但只收「磁碟已裝好」的那一種**（2026-09-22，issue「codex 有更新怎沒出現在
 //! header」）：codex 的更新通知有兩種文案（`codex_update.rs`）——磁碟已經裝好、這個 run 還跑舊版
@@ -9,6 +9,8 @@
 //! 「需安裝」）重啟一顆沒裝新版的 codex 換不到任何東西，所以仍然不進批次自動重啟，但要留在候選名單
 //! 裡、標成「需要手動安裝」才會出現在 header 與批次框（`Skip::NeedsManualInstall`），不能像以前那樣
 //! 整顆連候選都不算、在 header 上完全消失。
+//!
+//! muse 只有「磁碟已裝好、這個 run 還跑舊版」才有通知（SPEC §12b）；還沒裝的新版走上游快照，不寫進 run。
 
 /// 純資料，好寫測試。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,10 +97,10 @@ impl Skip {
     }
 }
 
-/// 非候選連「跳過」都不列，免得淹掉真正要看的那幾行。只有 claude／codex 會被 `update_watch` 寫
+/// 非候選連「跳過」都不列，免得淹掉真正要看的那幾行。只有 claude／codex／muse 會被 `update_watch` 寫
 /// `update_notice`（grok 沒有這條巡邏），但這裡仍明講而不是「任何 kind 都算」，跟寫入端的假設對齊。
 pub fn is_candidate(c: &Cand) -> bool {
-    matches!(c.kind.as_str(), "claude" | "codex") && c.has_update
+    matches!(c.kind.as_str(), "claude" | "codex" | "muse") && c.has_update
 }
 
 /// 這顆候選為什麼不能動；`None`＝可以重啟。順序即優先序，回報理由取第一個命中的（使用者最該先處理的那件）。

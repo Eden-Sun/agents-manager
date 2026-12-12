@@ -101,7 +101,12 @@ pub fn is_codex_auth_failure_line(text: &str) -> bool {
     refresh_failed || t.starts_with("unexpected status 401") || t.starts_with("401 unauthorized")
 }
 
-/// 這個 kind 的回合文字是不是授權失效（claude：沒登入那一行；codex：上面的整則錯誤）。其他 kind 一律不算。
+/// 回合文字會被拿來判登入失效的 kind（`turn_close` 與 `runners::login_prompt` 共用）；agy 另走 `agy_auth`。
+pub fn has_login_prompt(kind: &str) -> bool {
+    matches!(kind, "claude" | "codex" | "muse")
+}
+
+/// 這個 kind 的回合文字是不是授權失效（claude：沒登入那一行；codex、muse：整則錯誤）。其他 kind 一律不算。
 pub fn is_auth_failure_line(kind: &str, text: &str) -> bool {
     match kind {
         "claude" => is_not_logged_in_line(text),

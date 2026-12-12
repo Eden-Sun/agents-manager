@@ -1960,7 +1960,7 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 tracing::info!(bot = %bot.name, ?reason, "StopFailure 是使用者中斷的回聲：不算失敗");
                 return Ok(());
             }
-            if reason == FailureReason::Auth && (provider == "claude" || provider == "agy") && admitted.is_some() {
+            if reason == FailureReason::Auth && matches!(provider.as_str(), "claude" | "agy" | "muse") && admitted.is_some() {
                 app.login_on_auth_failure(&bot, admitted_fence.as_ref()).await;
             }
             let seen = seen_turn(app, &bot, session_id.as_deref(), turn_id.as_deref()).await?;

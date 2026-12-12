@@ -103,12 +103,20 @@ pub fn parse_login_screen(text: &str) -> crate::login_assist::LoginScreen {
 pub fn latest(body: &str) -> Result<String> {
     let v: Value = serde_json::from_str(body).map_err(|e| anyhow!("讀 muse channel 回應失敗：{e}"))?;
     let raw = v.get("version").and_then(Value::as_str).ok_or_else(|| anyhow!("muse channel 回應沒有 version"))?;
+    core_version(raw).ok_or_else(|| anyhow!("muse channel 的 version 看不懂：「{}」", raw.chars().take(60).collect::<String>()))
+}
+
+/// `1.4.28-R10562.1` → `1.4.28`。只收 `x.y.z[-build]`，其他回 `None`。
+pub(crate) fn core_version(raw: &str) -> Option<String> {
     let core = raw.split('-').next().unwrap_or("");
     let ok = core.split('.').count() == 3 && core.split('.').all(|p| !p.is_empty() && p.len() <= 9 && p.bytes().all(|b| b.is_ascii_digit()));
-    if !ok {
-        return Err(anyhow!("muse channel 的 version 看不懂：「{}」", raw.chars().take(60).collect::<String>()));
-    }
-    Ok(core.to_string())
+    ok.then(|| core.to_string())
+}
+
+/// 磁碟上已是新版、這個 run 還跑舊版時的 `runs.update_notice`；版本相同、磁碟較舊或任一邊讀不懂都是 `None`。
+pub fn installed_text(disk: &str, running: &str) -> Option<String> {
+    let (d, r) = (crate::changelog::parse_version(disk)?, crate::changelog::parse_version(running)?);
+    (d > r).then(|| format!("muse 有新版 {disk}（這個 run 跑的是 {running}），已安裝，重啟套用"))
 }
 
 /// 影子目錄：`$1`＝身分目錄、`$2`＝真目錄、`$3`＝不連回去的那一項（`muse`）。可重複執行，只補沒有的連結，不動已存在的檔案；
@@ -206,6 +214,16 @@ mod tests {
         assert_eq!(read_login_answer(r#"{"allowance":null,"reason":"unavailable"}"#), None);
         assert_eq!(read_login_answer("curl: (6) Could not resolve host"), None);
         assert_eq!(read_login_answer(""), None);
+    }
+
+    #[test]
+    fn the_restart_notice_needs_a_newer_disk_version_and_both_versions_readable() {
+        let text = installed_text("1.5.0", "1.4.28").expect("磁碟較新");
+        assert!(text.contains("1.5.0") && text.contains("1.4.28") && text.contains("已安裝") && !text.contains("需安裝"), "{text}");
+        assert_eq!(installed_text("1.4.28", "1.4.28"), None, "版本相同");
+        assert_eq!(installed_text("1.4.9", "1.4.28"), None, "磁碟較舊");
+        assert_eq!(installed_text("1.5.0", "unknown"), None, "執行中的版本讀不懂");
+        assert_eq!(installed_text("", "1.4.28"), None, "磁碟版本讀不懂");
     }
 
     #[test]
