@@ -49,7 +49,7 @@ func TestTS5CopyDirPrivateCopiesFilesSkipsSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{
-		filepath.Join(dest, "a.txt"):       "companion a",
+		filepath.Join(dest, "a.txt"):        "companion a",
 		filepath.Join(dest, "sub", "b.txt"): "companion b",
 	} {
 		got, err := os.ReadFile(path)
