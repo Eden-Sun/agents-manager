@@ -592,14 +592,14 @@ func TestTheBrowserIsClosedAndTheLoginFileSettledWhateverThePageDoes(t *testing.
 	}{
 		"read and saved":                {billingPage, freshState, nil, "ok", "", 1, 1, 1, freshState, "", 0.0, 96.99},
 		"signed out":                    {"Continue with Google PAGE-TEXT", freshState, nil, "logged_out", "", 1, 1, 0, oldState, "", nil, nil},
-		"open fails":                    {billingPage, freshState, map[string][]error{"open": {boom}}, "error", "agent-browser exited 1: boom", 1, 0, 0, oldState, "", nil, nil},
+		"open fails":                    {billingPage, freshState, map[string][]error{"open": {boom}}, "error", "agent-browser exited 1", 1, 0, 0, oldState, "", nil, nil},
 		"one failed connection":         {billingPage, freshState, map[string][]error{"open": {connect, nil}}, "ok", "", 2, 1, 1, freshState, "", 0.0, 96.99},
-		"never connects":                {billingPage, freshState, map[string][]error{"open": {connect}}, "error", "agent-browser exited 1: " + connectErr, 3, 0, 0, oldState, "", nil, nil},
-		"reading fails":                 {billingPage, freshState, map[string][]error{"get": {boom}}, "error", "agent-browser exited 1: boom", 1, 1, 0, oldState, "", nil, nil},
+		"never connects":                {billingPage, freshState, map[string][]error{"open": {connect}}, "error", "agent-browser connection failed (exit 1)", 3, 0, 0, oldState, "", nil, nil},
+		"reading fails":                 {billingPage, freshState, map[string][]error{"get": {boom}}, "error", "agent-browser exited 1", 1, 1, 0, oldState, "", nil, nil},
 		"page never makes sense":        {"nothing useful PAGE-TEXT", freshState, nil, "parse_failed", "", 1, 8, 0, oldState, "", nil, nil},
 		"saved login has no cookies":    {billingPage, `{"cookies":[]}`, nil, "ok", "", 1, 1, 1, oldState, "saved state has no cookies", 0.0, 96.99},
 		"saved login is not JSON":       {billingPage, "COOKIE", nil, "ok", "", 1, 1, 1, oldState, "saved state is not JSON", 0.0, 96.99},
-		"saving fails":                  {billingPage, freshState, map[string][]error{"save": {boom}}, "ok", "", 1, 1, 1, oldState, "agent-browser exited 1: boom", 0.0, 96.99},
+		"saving fails":                  {billingPage, freshState, map[string][]error{"save": {boom}}, "ok", "", 1, 1, 1, oldState, "agent-browser exited 1", 0.0, 96.99},
 		"closing fails after a reading": {billingPage, freshState, map[string][]error{"close": {nil, boom}}, "ok", "", 1, 1, 1, freshState, "close failed", 0.0, 96.99},
 	} {
 		t.Run(name, func(t *testing.T) {

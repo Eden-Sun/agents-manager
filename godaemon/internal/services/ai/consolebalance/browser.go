@@ -14,7 +14,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
@@ -24,6 +23,7 @@ const (
 	billingURL     = "https://platform.claude.com/settings/billing"
 	totalBudget    = 60 * time.Second
 	closeBudget    = 15 * time.Second
+	cleanupBudget  = 23 * time.Second
 	pollEvery      = 3 * time.Second
 	maxPolls       = 8
 	postCloseWait  = 3 * time.Second
@@ -107,16 +107,18 @@ func (b *browser) run(ctx context.Context, timeout time.Duration, args ...string
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "", errors.New("agent-browser timed out")
+	case errors.Is(err, context.Canceled):
+		return "", errors.New("agent-browser canceled")
 	case err != nil:
-		return "", fmt.Errorf("agent-browser spawn failed: %w", err)
+		return "", errors.New("agent-browser spawn failed")
 	case res.ExitCode == 127 && strings.TrimSpace(res.Stderr) == notInstalled:
 		return "", errors.New("agent-browser spawn failed: No such file or directory (os error 2)")
 	case res.ExitCode != 0:
-		first, _, _ := strings.Cut(utf8lossy.String([]byte(res.Stderr)), "\n")
-		if r := []rune(strings.TrimSuffix(first, "\r")); len(r) > 0 {
-			first = string(r[:min(len(r), 160)])
+		first, _, _ := strings.Cut(res.Stderr, "\n")
+		if strings.Contains(first, "Failed to connect") {
+			return "", fmt.Errorf("agent-browser connection failed (exit %d)", res.ExitCode)
 		}
-		return "", fmt.Errorf("agent-browser exited %d: %s", res.ExitCode, first)
+		return "", fmt.Errorf("agent-browser exited %d", res.ExitCode)
 	}
 	return utf8lossy.String([]byte(res.Stdout)), nil
 }
@@ -127,16 +129,19 @@ func (b *browser) close(ctx context.Context) error {
 }
 
 func (s *Service) fetchClaude(ctx context.Context, t target) snapshot {
+	dir, err := s.newStateDir(ctx, t.statePath)
+	if err != nil {
+		return failure("state_temp_create")
+	}
 	b := s.newBrowser(ctx)
-	b.cleanStale(ctx, t.statePath)
 	_ = b.close(ctx)
-	page, outcome, err := b.read(ctx, t.statePath)
-	if closeErr := b.close(context.WithoutCancel(ctx)); closeErr != nil {
+	page, outcome, err := b.read(ctx, t.statePath, filepath.Join(dir, "state.json"))
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupBudget)
+	defer cancel()
+	if closeErr := b.close(cleanupCtx); closeErr != nil {
 		slog.Warn("claude console balance: close failed", "error", closeErr)
 	}
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeBudget)
-	defer cancel()
-	_ = s.Files.Remove(cleanupCtx, stateTempPath(t.statePath))
+	removeStateDirBounded(cleanupCtx, dir)
 	switch {
 	case err != nil:
 		return snapshot{status: statusError, reason: err.Error()}
@@ -150,7 +155,7 @@ func (s *Service) fetchClaude(ctx context.Context, t target) snapshot {
 	}}
 }
 
-func (b *browser) read(ctx context.Context, statePath string) (billing, parseOutcome, error) {
+func (b *browser) read(ctx context.Context, statePath, tmp string) (billing, parseOutcome, error) {
 	if err := b.s.Clock.Sleep(ctx, min(postCloseWait, b.remaining())); err != nil {
 		return billing{}, parseFailed, err
 	}
@@ -159,7 +164,7 @@ func (b *browser) read(ctx context.Context, statePath string) (billing, parseOut
 		if err == nil {
 			break
 		}
-		if attempt >= openRetries || !strings.Contains(err.Error(), "Failed to connect") || b.expired() {
+		if attempt >= openRetries || !strings.HasPrefix(err.Error(), "agent-browser connection failed") || b.expired() {
 			return billing{}, parseFailed, err
 		}
 		if err := b.s.Clock.Sleep(ctx, min(openRetryEvery, b.remaining())); err != nil {
@@ -182,7 +187,7 @@ func (b *browser) read(ctx context.Context, statePath string) (billing, parseOut
 			continue
 		}
 		if outcome == parseOK {
-			if err := b.saveState(ctx, statePath); err != nil {
+			if err := b.saveState(ctx, statePath, tmp); err != nil {
 				slog.Warn("claude console balance: state write-back skipped", "error", err)
 			}
 		}
@@ -191,48 +196,20 @@ func (b *browser) read(ctx context.Context, statePath string) (billing, parseOut
 	return billing{}, parseFailed, nil
 }
 
-func stateTempPath(statePath string) string {
-	return filepath.Join(filepath.Dir(statePath), fmt.Sprintf(".%s.tmp%d", filepath.Base(statePath), os.Getpid()))
-}
-
-func (b *browser) cleanStale(ctx context.Context, statePath string) {
-	dir := filepath.Dir(statePath)
-	prefix := "." + filepath.Base(statePath) + ".tmp"
-	own := filepath.Base(stateTempPath(statePath))
-	entries, err := b.s.Files.ReadDir(ctx, dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		suffix, ok := strings.CutPrefix(name, prefix)
-		if !ok || name == own || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
-			continue
-		}
-		info, err := entry.Info()
-		if err == nil && info.Mode().IsRegular() {
-			_ = b.s.Files.Remove(ctx, filepath.Join(dir, name))
-		}
-	}
-}
-
-func (b *browser) saveState(ctx context.Context, statePath string) (err error) {
+func (b *browser) saveState(ctx context.Context, statePath, tmp string) error {
 	files := b.s.Files
-	tmp := stateTempPath(statePath)
-	defer func() {
-		if err != nil {
-			_ = files.Remove(context.WithoutCancel(ctx), tmp)
-		}
-	}()
 	if err := files.WriteFileAtomic(ctx, tmp, nil, 0o600); err != nil {
-		return errors.New("create tmp: " + rustio.Format(err))
+		return errors.New("state_temp_create")
 	}
 	if _, err := b.run(ctx, b.remaining(), "state", "save", tmp); err != nil {
 		return err
 	}
+	if err := b.s.checkStateFile(ctx, tmp); err != nil {
+		return err
+	}
 	raw, err := files.ReadFile(ctx, tmp, 0)
 	if err != nil {
-		return errors.New("read saved state: " + rustio.Format(err))
+		return errors.New("state_temp_read")
 	}
 	if !utf8.Valid(raw) {
 		return errors.New("read saved state: stream did not contain valid UTF-8")
@@ -245,11 +222,5 @@ func (b *browser) saveState(ctx context.Context, statePath string) (err error) {
 	if cookies, _ := doc["cookies"].([]any); len(cookies) == 0 {
 		return errors.New("saved state has no cookies")
 	}
-	if err := files.Chmod(ctx, tmp, 0o600); err != nil {
-		return errors.New("chmod: " + rustio.Format(err))
-	}
-	if err := files.Rename(ctx, tmp, statePath); err != nil {
-		return errors.New("rename: " + rustio.Format(err))
-	}
-	return nil
+	return b.s.replaceStateFile(ctx, tmp, statePath)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -87,11 +88,21 @@ type target struct {
 	zone      *time.Location
 }
 
+func absoluteStatePath(stateFile string) (string, error) {
+	if stateFile == "" {
+		return "", os.ErrNotExist
+	}
+	return filepath.Abs(config.ExpandHome(stateFile, os.Getenv("HOME")))
+}
+
 func (s *Service) target(ctx context.Context, enabled bool, stateFile string, minutes uint64) *target {
 	if !enabled {
 		return nil
 	}
-	path := config.ExpandHome(stateFile, os.Getenv("HOME"))
+	path, err := absoluteStatePath(stateFile)
+	if err != nil {
+		return nil
+	}
 	if st, err := s.Files.Stat(ctx, path); err != nil || !st.Mode().IsRegular() {
 		return nil
 	}
@@ -150,38 +161,48 @@ func (s *Service) OpenAILive() bool {
 }
 
 func (s *Service) RunClaude(ctx context.Context) {
-	s.loop(ctx, "claude", &s.claude, s.ClaudeLive, s.claudeTarget, s.fetchClaude)
+	s.loop(ctx, "claude", &s.claude, s.ClaudeLive, func(c config.Config) string { return c.ClaudeAPI.ConsoleStateFile }, s.claudeTarget, s.fetchClaude)
 }
 
 func (s *Service) RunOpenAI(ctx context.Context) {
-	s.loop(ctx, "openai", &s.openai, s.OpenAILive, s.openAITarget, s.fetchOpenAI)
+	s.loop(ctx, "openai", &s.openai, s.OpenAILive, func(c config.Config) string { return c.OpenAIAPI.ConsoleStateFile }, s.openAITarget, s.fetchOpenAI)
 }
 
-func (s *Service) loop(ctx context.Context, vendor string, kept *slot, live func() bool, pick func(context.Context, config.Config) *target, fetch func(context.Context, target) snapshot) {
+func (s *Service) loop(ctx context.Context, vendor string, kept *slot, live func() bool, stateFile func(config.Config) string, pick func(context.Context, config.Config) *target, fetch func(context.Context, target) snapshot) {
 	for ctx.Err() == nil {
 		wait := idleWait
 		if cfg, err := s.Config(); err != nil {
 			slog.Warn("console balance: config unreadable", "vendor", vendor, "error", err)
-		} else if t := pick(ctx, cfg); t == nil {
-			kept.set(nil)
 		} else {
-			wait = t.every
-			got := snapshot{status: statusError, reason: shadowRefusal}
-			reached := live()
-			if reached {
-				got = fetch(ctx, *t)
+			if s.Files.PortMode() == ports.ModeLive {
+				if path, err := absoluteStatePath(stateFile(cfg)); err == nil {
+					s.cleanStale(ctx, path)
+				}
 			}
-			if ctx.Err() != nil {
-				return
-			}
-			got.fetchedAt = rstime.Time{Instant: s.Clock.Now()}.ISOMillis()
-			if reached && got.status != statusOK {
-				slog.Warn("console balance: fetch did not succeed", "vendor", vendor, "status", got.status, "error", got.reason)
-			}
-			kept.set(&got)
+			wait = s.refresh(ctx, vendor, kept, live, pick(ctx, cfg), fetch)
 		}
 		if s.Clock.Sleep(ctx, wait) != nil {
 			return
 		}
 	}
+}
+
+func (s *Service) refresh(ctx context.Context, vendor string, kept *slot, live func() bool, t *target, fetch func(context.Context, target) snapshot) time.Duration {
+	if t == nil {
+		kept.set(nil)
+		return idleWait
+	}
+	got := snapshot{status: statusError, reason: shadowRefusal}
+	reached := live()
+	if reached {
+		got = fetch(ctx, *t)
+	}
+	if ctx.Err() == nil {
+		got.fetchedAt = rstime.Time{Instant: s.Clock.Now()}.ISOMillis()
+		if reached && got.status != statusOK {
+			slog.Warn("console balance: fetch did not succeed", "vendor", vendor, "status", got.status, "error", got.reason)
+		}
+		kept.set(&got)
+	}
+	return t.every
 }

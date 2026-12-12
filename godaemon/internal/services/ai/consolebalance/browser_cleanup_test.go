@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"golang.org/x/sys/unix"
 )
 
 type lateBrowser struct {
@@ -80,7 +81,11 @@ func TestStaleStateCleanupOnlyRemovesMatchingRegularFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	own := stateTempPath(g.path)
+	own := filepath.Join(dir, fmt.Sprintf(".state.json.tmp%d", os.Getpid()))
+	markStateAge(t, filepath.Join(dir, names[0]), 11*time.Minute)
+	for _, name := range names[1:] {
+		markStateAge(t, filepath.Join(dir, name), 11*time.Minute)
+	}
 	if err := os.WriteFile(own, []byte("fake"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +93,7 @@ func TestStaleStateCleanupOnlyRemovesMatchingRegularFiles(t *testing.T) {
 	if err := os.Symlink(g.path, link); err != nil {
 		t.Fatal(err)
 	}
-	g.newBrowser(t.Context()).cleanStale(t.Context(), g.path)
+	g.cleanStale(t.Context(), g.path)
 	if _, err := os.Lstat(filepath.Join(dir, names[0])); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("stale: %v", err)
 	}
@@ -125,7 +130,10 @@ func TestBrowserCommandsUseTheExpectedSessionAndArguments(t *testing.T) {
 		b := &lateBrowser{fakeBrowser: g.browser}
 		g.Exec = b
 		g.fetchClaude(t.Context(), target{statePath: g.path})
-		want := []string{"'--session' 'agm-console-balance' 'close'", "'--session' 'agm-console-balance' '--state' '" + g.path + "' 'open' '" + billingURL + "'", "'--session' 'agm-console-balance' 'get' 'text' 'body'", "'--session' 'agm-console-balance' 'state' 'save' '" + stateTempPath(g.path) + "'", "'--session' 'agm-console-balance' 'close'"}
+		want := []string{"'--session' 'agm-console-balance' 'close'", "'--session' 'agm-console-balance' '--state' '" + g.path + "' 'open' '" + billingURL + "'", "'--session' 'agm-console-balance' 'get' 'text' 'body'", "'--session' 'agm-console-balance' 'state' 'save' '" + b.tmp + "'", "'--session' 'agm-console-balance' 'close'"}
+		if filepath.Dir(filepath.Dir(b.tmp)) != filepath.Dir(g.path) || filepath.Base(b.tmp) != "state.json" {
+			t.Fatalf("invalid state save location %q", b.tmp)
+		}
 		if len(b.calls) != len(want) {
 			t.Fatalf("commands=%v", b.calls)
 		}
@@ -147,14 +155,14 @@ func (b browserReply) Exec(context.Context, ports.HostFence, string, []byte) (po
 	return b.result, nil
 }
 
-func TestBrowserReportsMissingExecutableAndOnlyFirstErrorLine(t *testing.T) {
+func TestBrowserReportsMissingExecutableAndOnlyExitCode(t *testing.T) {
 	g := newRig(t)
 	for _, row := range []struct {
 		result ports.ExecResult
 		want   string
 	}{
 		{ports.ExecResult{ExitCode: 127, Stderr: notInstalled + "\n"}, "agent-browser spawn failed: No such file or directory (os error 2)"},
-		{ports.ExecResult{ExitCode: 1, Stderr: "first line\nprivate second line"}, "agent-browser exited 1: first line"},
+		{ports.ExecResult{ExitCode: 1, Stderr: "first line\nprivate second line"}, "agent-browser exited 1"},
 	} {
 		g.Exec = browserReply{result: row.result}
 		_, err := g.newBrowser(t.Context()).run(t.Context(), time.Second, "close")
@@ -309,5 +317,298 @@ func TestShutdownWithAStuckFinalCloseFinishesWithinFifteenSeconds(t *testing.T) 
 			t.Fatalf("shutdown took %s", elapsed)
 		}
 		g.onlyTheStateFile(t)
+	})
+}
+
+func markStateAge(t *testing.T, path string, age time.Duration) {
+	t.Helper()
+	stamp := time.Now().Add(-age)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStartupCleansOnlyOldRecognizedStateWithoutFetching(t *testing.T) {
+	for _, vendor := range []string{"claude", "openai"} {
+		for _, enabled := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%t", vendor, enabled), func(t *testing.T) {
+				g := newRig(t)
+				g.cfg.ClaudeAPI.ConsoleBalanceEnabled = enabled
+				g.cfg.OpenAIAPI.ConsoleBalanceEnabled = enabled
+				run := g.RunClaude
+				if vendor == "openai" {
+					run = g.RunOpenAI
+				}
+				synctest.Test(t, func(t *testing.T) {
+					root := filepath.Dir(g.path)
+					if !enabled {
+						g.write(t, oldState, 0o600)
+					}
+					old := filepath.Join(root, ".state.json.tmp123")
+					recent := filepath.Join(root, ".state.json.tmp456")
+					invalid := filepath.Join(root, ".state.json.tmp123extra")
+					target := filepath.Join(root, "fake-unrelated")
+					link := filepath.Join(root, ".state.json.tmp-"+strings.Repeat("a", 32))
+					legacyLink := filepath.Join(root, ".state.json.tmp789")
+					staleDir := filepath.Join(root, ".state.json.tmp-"+strings.Repeat("b", 32))
+					recentDir := filepath.Join(root, ".state.json.tmp-"+strings.Repeat("c", 32))
+					badDir := filepath.Join(root, ".state.json.tmp-"+strings.Repeat("d", 33))
+					for _, path := range []string{old, recent, invalid} {
+						if err := os.WriteFile(path, []byte("fake"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					for _, path := range []string{staleDir, recentDir, badDir, target} {
+						if err := os.Mkdir(path, 0o700); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(filepath.Join(path, "fake-state"), []byte("fake"), 0o600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := os.Symlink(target, link); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(filepath.Join(target, "fake-state"), legacyLink); err != nil {
+						t.Fatal(err)
+					}
+					for _, path := range []string{old, invalid, staleDir, badDir, target} {
+						markStateAge(t, path, 11*time.Minute)
+					}
+					markStateAge(t, recent, 9*time.Minute)
+					markStateAge(t, recentDir, 9*time.Minute)
+					markStateAge(t, filepath.Join(target, "fake-state"), 11*time.Minute)
+					stamp := time.Now().Add(-11 * time.Minute)
+					ts := unix.NsecToTimespec(stamp.UnixNano())
+					for _, path := range []string{link, legacyLink} {
+						if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+							t.Fatal(err)
+						}
+					}
+
+					stop := g.start(t, run)
+					synctest.Wait()
+					stop()
+					if len(g.browser.taken()) != 0 || len(g.openai.calls) != 0 {
+						t.Fatal("startup cleanup started a query")
+					}
+					for _, path := range []string{old, staleDir} {
+						if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+							t.Fatalf("stale path still present or inaccessible: %v", err)
+						}
+					}
+					for _, path := range []string{recent, invalid, link, legacyLink, target, recentDir, badDir} {
+						if _, err := os.Lstat(path); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestSaveAndCloseTimeoutRejectsLateWrite(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		g.write(t, oldState, 0o600)
+		b := &lateBrowser{fakeBrowser: g.browser}
+		g.Exec = b
+		g.browser.fail["save"] = []error{errHang}
+		g.browser.fail["close"] = []error{nil, errHang}
+		g.browser.reached = make(chan string, 2)
+		done := make(chan snapshot, 1)
+		start := time.Now()
+		go func() { done <- g.fetchClaude(t.Context(), target{statePath: g.path}) }()
+		if step := <-g.browser.reached; step != "save" {
+			t.Fatalf("step=%q", step)
+		}
+		if step := <-g.browser.reached; step != "close" {
+			t.Fatalf("step=%q", step)
+		}
+		if info, err := os.Stat(filepath.Dir(b.tmp)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Fatalf("private save directory: info=%v err=%v", info, err)
+		}
+		if got := <-done; got.status != statusOK || time.Since(start) != 75*time.Second {
+			t.Fatalf("status=%s elapsed=%s", got.status, time.Since(start))
+		}
+		if err := os.WriteFile(b.tmp, []byte("fake state after both timeouts"), 0o600); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("late write should fail: %v", err)
+		}
+		if g.saved(t) != oldState {
+			t.Fatal("original changed")
+		}
+		g.onlyTheStateFile(t)
+	})
+}
+
+func TestBrowserFailureKeepsFakeCredentialsOutOfLogAndResponse(t *testing.T) {
+	for _, stage := range []string{"open", "get", "save", "close"} {
+		t.Run(stage, func(t *testing.T) {
+			g := newRig(t)
+			synctest.Test(t, func(t *testing.T) {
+				g.write(t, oldState, 0o600)
+				marker := "fake-console-private-fragment"
+				failure := fmt.Errorf("%s %s\nfake-second-line", g.path, marker)
+				g.browser.fail[stage] = []error{failure}
+				if stage == "close" {
+					g.browser.fail[stage] = []error{nil, failure}
+				}
+				g.oneRound(t, g.RunClaude)
+				body := g.ClaudeBody(t.Context(), g.cfg)
+				for _, value := range []string{g.log.String(), fmt.Sprint(body)} {
+					if strings.Contains(value, marker) || strings.Contains(value, g.path) || strings.Contains(value, "fake-second-line") {
+						t.Fatal("browser error text reached an output")
+					}
+				}
+				if !strings.Contains(g.log.String(), "agent-browser exited 1") {
+					t.Fatal("error classification missing from log")
+				}
+				if (stage == "open" || stage == "get") && body["error"] != "agent-browser exited 1" {
+					t.Fatalf("response=%v", body)
+				}
+			})
+		})
+	}
+}
+
+func TestBareStateFilenameUsesAbsolutePathForBothVendors(t *testing.T) {
+	g := newRig(t)
+	t.Chdir(filepath.Dir(g.path))
+	g.write(t, oldState, 0o600)
+	g.cfg.ClaudeAPI.ConsoleStateFile = "state.json"
+	g.cfg.OpenAIAPI.ConsoleStateFile = "state.json"
+	for _, got := range []*target{g.claudeTarget(t.Context(), g.cfg), g.openAITarget(t.Context(), g.cfg)} {
+		if got == nil || got.statePath != g.path {
+			t.Fatalf("target=%+v, want %s", got, g.path)
+		}
+	}
+}
+
+type linkedSaveBrowser struct {
+	*fakeBrowser
+	target string
+}
+
+func (b linkedSaveBrowser) Exec(ctx context.Context, fence ports.HostFence, script string, stdin []byte) (ports.ExecResult, error) {
+	if !strings.Contains(script, "'state' 'save'") {
+		return b.fakeBrowser.Exec(ctx, fence, script, stdin)
+	}
+	tmp := strings.Split(strings.TrimSuffix(script, "'"), "'")
+	path := tmp[len(tmp)-1]
+	if err := os.Remove(path); err != nil {
+		return ports.ExecResult{}, err
+	}
+	return ports.ExecResult{}, os.Symlink(b.target, path)
+}
+
+func TestSavedSymlinkCannotReplaceOriginalState(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		g.write(t, oldState, 0o600)
+		ref := filepath.Join(t.TempDir(), "fake-linked-state")
+		if err := os.WriteFile(ref, []byte(freshState), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g.Exec = linkedSaveBrowser{fakeBrowser: g.browser, target: ref}
+		g.oneRound(t, g.RunClaude)
+		if g.saved(t) != oldState || !strings.Contains(g.log.String(), "state_temp_type") {
+			t.Fatal("symlink was not rejected")
+		}
+		info, err := os.Stat(ref)
+		if err != nil || info.Mode().Perm() != 0o644 {
+			t.Fatalf("link target changed: %v %v", info, err)
+		}
+		g.onlyTheStateFile(t)
+	})
+}
+
+type failRenameFiles struct {
+	ports.LocalFS
+	dest string
+}
+
+func (f failRenameFiles) Rename(ctx context.Context, from, to string) error {
+	if to == f.dest {
+		return errors.New("fake rename failure")
+	}
+	return f.LocalFS.Rename(ctx, from, to)
+}
+
+func TestAtomicReplacementFailureKeepsEveryOriginalByte(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		g.write(t, oldState, 0o600)
+		g.Files = failRenameFiles{LocalFS: g.files, dest: g.path}
+		g.oneRound(t, g.RunClaude)
+		if g.saved(t) != oldState || !strings.Contains(g.log.String(), "state_replace") {
+			t.Fatal("Claude changed state or failed to classify a rename failure")
+		}
+		g.onlyTheStateFile(t)
+		if err := g.writeOpenAIState(t.Context(), g.path, []byte("fake OpenAI replacement")); err == nil || g.saved(t) != oldState {
+			t.Fatal("OpenAI changed state or missed the rename failure")
+		}
+		g.onlyTheStateFile(t)
+	})
+}
+
+func TestStateDirectoriesAreUniqueAndPrivate(t *testing.T) {
+	g := newRig(t)
+	a, err := g.newStateDir(t.Context(), g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := g.newStateDir(t.Context(), g.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Fatal("queries share a temporary directory")
+	}
+	for _, dir := range []string{a, b} {
+		if st, err := os.Stat(dir); err != nil || st.Mode().Perm() != 0o700 || filepath.Dir(dir) != filepath.Dir(g.path) {
+			t.Fatalf("unexpected save directory: %v %v", st, err)
+		}
+	}
+	removeStateDir(a)
+	if _, err := os.Stat(b); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type retryRemoveFiles struct {
+	ports.LocalFS
+	failed bool
+}
+
+func (f *retryRemoveFiles) Remove(ctx context.Context, path string) error {
+	if !f.failed {
+		f.failed = true
+		return errors.New("fake removal error")
+	}
+	return f.LocalFS.Remove(ctx, path)
+}
+
+func TestAFailedCleanupIsLoggedAndRetriedOnTheNextRound(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		old := filepath.Join(filepath.Dir(g.path), ".state.json.tmp101")
+		if err := os.WriteFile(old, []byte("fake old state"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		markStateAge(t, old, 11*time.Minute)
+		g.Files = &retryRemoveFiles{LocalFS: g.files}
+		stop := g.start(t, g.RunClaude)
+		synctest.Wait()
+		if _, err := os.Stat(old); err != nil || !strings.Contains(g.log.String(), "state_temp_cleanup") {
+			t.Fatal("failed removal was not logged and retained")
+		}
+		stop()
+		stop = g.start(t, g.RunClaude)
+		synctest.Wait()
+		stop()
+		if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("cleanup was not retried: %v", err)
+		}
 	})
 }
