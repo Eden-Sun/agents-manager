@@ -29,7 +29,7 @@ const (
 	retireHoldNameTaken          = "agent_name_taken: herdr refused to start `%s`; ownership is uncertain"
 	retireHoldClearedBody        = retireHoldCleared + " a later in-pane restart succeeded"
 	retireISOLayout              = "2006-01-02T15:04:05.000Z"
-	msgRetirePromote             = "the child has an open promote intent"
+	msgRetirePromote             = "the child has an unfinished promote"
 	msgRetireGrace               = "child retirement grace period ends at %s"
 	msgRetireRefusedAction       = "daemon 沒有刪它：這顆是 AGM 的（%s），隱式退役要人決定。確定不要了就 `agm bot delete %s --confirm-supervisor`；還要用就查它的 pane 為什麼不見了"
 	sqlRetireSoftDelete          = `UPDATE bots SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL
@@ -40,7 +40,11 @@ const (
 	sqlRetireNoticeKey    = `SELECT event_key FROM supervisor_inbox
           WHERE supervisor_id=? AND kind='child_retire_refused' AND bot_id=? AND created_at >= ?
           ORDER BY created_at DESC, rowid DESC LIMIT 1`
-	sqlRetirePromote     = "SELECT 'open' FROM intents WHERE kind = 'promote' AND subject_id = ? AND status IN ('pending','running') LIMIT 1"
+	sqlPromoteTargetRan = `SELECT EXISTS(SELECT 1 FROM intents i
+		JOIN bots b ON b.id=json_extract(i.payload_json,'$.new_id') AND b.deleted_at IS NULL
+		JOIN runs r ON r.bot_id=b.id
+		WHERE i.id=? AND (r.state IN ('running','stopping') OR
+			(r.state<>'starting' AND r.ended_at<>r.started_at AND r.agent_status<>'unknown')))`
 	sqlRetireHold        = "SELECT body FROM supervisor_notes WHERE supervisor_id=? AND kind='child_retirement_hold' ORDER BY created_at DESC, rowid DESC LIMIT 1"
 	sqlRetireGrace       = "SELECT body FROM supervisor_notes WHERE supervisor_id=? AND kind='child_retirement_grace' ORDER BY created_at DESC, rowid DESC LIMIT 1"
 	sqlRetireGraceInsert = "INSERT INTO supervisor_notes (id, supervisor_id, kind, body, version, created_at) VALUES (?,?,?,?,1,?)"
@@ -170,7 +174,14 @@ func retireCallSite(skip int) string {
 }
 
 func (c *ChildRetire) Retire(ctx context.Context, botID, why string, mode RetireMode) (RetireOutcome, error) {
-	return c.retireAt(ctx, botID, why, mode, retireCallSite(1))
+	return c.retireAt(ctx, botID, why, mode, retireCallSite(1), "")
+}
+
+func (c *ChildRetire) RetirePromoted(ctx context.Context, botID, why, intentID string) (RetireOutcome, error) {
+	if intentID == "" {
+		return "", intents.ErrPromoteSuperseded
+	}
+	return c.retireAt(ctx, botID, why, RetireExplicit, retireCallSite(1), intentID)
 }
 
 func (c *ChildRetire) RetireChild(ctx context.Context, botID, why string) (bool, error) {
@@ -184,7 +195,7 @@ func (c *ChildRetire) RetireExplicitly(ctx context.Context, botID, why string) (
 }
 
 func (c *ChildRetire) retireThroughPort(ctx context.Context, botID, why string, mode RetireMode, at string) (RetireOutcome, error) {
-	out, err := c.retireAt(ctx, botID, why, mode, at)
+	out, err := c.retireAt(ctx, botID, why, mode, at, "")
 	if err == nil && out == RetireRetired {
 		c.deps.AfterRetired()
 	}
@@ -234,11 +245,11 @@ func retireCmpTS(a, b string) int {
 }
 
 func RetirementBlockOn(ctx context.Context, q db.CoreConn, botID string) (*string, error) {
-	open, err := retireFirstString(ctx, q, sqlRetirePromote, botID)
+	protected, err := intents.PromoteProtectedOn(ctx, q, botID)
 	if err != nil {
 		return nil, fmt.Errorf("read open promote intent: %w", err)
 	}
-	if open != nil {
+	if protected {
 		reason := msgRetirePromote
 		return &reason, nil
 	}
@@ -298,7 +309,7 @@ func (s ChildSafety) ClearRetirementGrace(ctx context.Context, botID string) err
 	return s.note(ctx, botID, retireGraceKind, db.Now())
 }
 
-func (c *ChildRetire) retireAt(ctx context.Context, botID, why string, mode RetireMode, at string) (RetireOutcome, error) {
+func (c *ChildRetire) retireAt(ctx context.Context, botID, why string, mode RetireMode, at string, intentID string) (RetireOutcome, error) {
 	var bot *db.Bot
 	if err := c.deps.Store.Read(func(q db.CoreConn) error {
 		var err error
@@ -359,6 +370,18 @@ func (c *ChildRetire) retireAt(ctx context.Context, botID, why string, mode Reti
 		gate = 1
 	}
 	err = c.deps.Store.Write(ctx, func(q db.CoreConn) error {
+		if intentID != "" {
+			if err := intents.CheckPromoteOwnerOn(ctx, q, bot.ID, intentID); err != nil {
+				return err
+			}
+			ran, err := scanCount(ctx, q, sqlPromoteTargetRan, intentID)
+			if err != nil {
+				return err
+			}
+			if ran == 0 {
+				return errors.New("the promoted bot has no confirmed start")
+			}
+		}
 		if implicit {
 			to, err := db.BotHandedOffTo(ctx, q, bot.ID)
 			switch {
@@ -395,6 +418,9 @@ func (c *ChildRetire) retireAt(ctx context.Context, botID, why string, mode Reti
 			return err
 		}
 		if n > 0 {
+			if intentID != "" {
+				return intents.CompletePromoteRetirementOn(ctx, q, bot.ID, intentID)
+			}
 			return nil
 		}
 		still, err := retireStillHere(ctx, q, bot.ID)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -46,7 +47,7 @@ type PromoteWorld interface {
 	ConfigHasBot(ctx context.Context, botID string) bool
 	CreatePromotedBot(ctx context.Context, bot PromotedBot) error
 	StartPromoted(ctx context.Context, botID string) error
-	RetireChild(ctx context.Context, childID, why string) (retired bool, err error)
+	RetireChild(ctx context.Context, childID, why, intentID string) (retired bool, err error)
 	ScheduleRetentionAfterDelete()
 	PurgeBotDir(ctx context.Context, botID, host string)
 }
@@ -279,6 +280,9 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	var childActive *db.Run
 	if err := r.deps.Store.Read(func(q db.CoreConn) error {
 		var err error
+		if err := intents.CheckPromoteNoteOwnerOn(ctx, q, childID, intent.ID); err != nil {
+			return err
+		}
 		if child, err = db.Fetch[db.Bot](ctx, q, childID); err != nil {
 			return err
 		}
@@ -287,6 +291,9 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		}
 		return err
 	}); err != nil {
+		if errors.Is(err, intents.ErrPromoteSuperseded) {
+			return r.deps.Intents.Abandon(ctx, intent.ID, err.Error())
+		}
 		return fmt.Errorf("db: %w", err)
 	}
 	childLive := child != nil && child.DeletedAt == nil
@@ -338,7 +345,7 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		}
 	}
 	if childLive {
-		retired, err := r.deps.World.RetireChild(ctx, childID, whyPromoteRecovered)
+		retired, err := r.deps.World.RetireChild(ctx, childID, whyPromoteRecovered, intent.ID)
 		if err != nil {
 			return fmt.Errorf("cannot retire the child: %v", err)
 		}

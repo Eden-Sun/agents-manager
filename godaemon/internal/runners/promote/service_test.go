@@ -142,7 +142,7 @@ func (f *fakeDeps) SpawnRetry(_ Intent, why string)        { f.retries = append(
 func (f *fakeDeps) Checkpoint(context.Context, string, Located) error {
 	return f.checkpointErr
 }
-func (f *fakeDeps) StopBotLocked(context.Context, ports.BotLockGuard) error {
+func (f *fakeDeps) StopBotLocked(context.Context, ports.BotLockGuard, string, Intent) error {
 	if f.stopLockedErr != nil {
 		return f.stopLockedErr
 	}
@@ -193,7 +193,7 @@ func (f *fakeDeps) DeleteBotFromConfig(_ context.Context, id string) error {
 func (f *fakeDeps) InsertSystemNote(_ context.Context, _ string, text string) {
 	f.notes = append(f.notes, text)
 }
-func (f *fakeDeps) RetireChild(context.Context, string) (bool, error) {
+func (f *fakeDeps) RetireChild(context.Context, string, Intent) (bool, error) {
 	f.retireCalls++
 	if f.retireCalls <= f.retireFails {
 		return false, errors.New("disk I/O error")

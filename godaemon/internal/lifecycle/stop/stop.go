@@ -7,16 +7,18 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type options struct {
-	forRestart           bool
-	onlyIfIdle           bool
-	refuseBackgroundJobs bool
-	fence                *ports.HostFence
+	forRestart                bool
+	onlyIfIdle                bool
+	refuseBackgroundJobs      bool
+	fence                     *ports.HostFence
+	promoteRun, promoteIntent string
 }
 
 func (s *Service) StopBot(ctx context.Context, bot ports.BotID) (bool, error) {
@@ -32,6 +34,13 @@ func InDefaultSession(run db.Run) bool { return str(run.HerdrSession) == "defaul
 
 func (s *Service) StopBotLocked(ctx context.Context, guard ports.BotLockGuard) (bool, error) {
 	return s.stopLocked(ctx, guard, options{})
+}
+
+func (s *Service) StopForPromoteLocked(ctx context.Context, guard ports.BotLockGuard, runID, intentID string) (bool, error) {
+	if runID == "" || intentID == "" {
+		return false, intents.ErrPromoteSuperseded
+	}
+	return s.stopLocked(ctx, guard, options{promoteRun: runID, promoteIntent: intentID})
 }
 
 func (s *Service) StopBotLockedIfIdle(ctx context.Context, guard ports.BotLockGuard) (bool, error) {
@@ -68,6 +77,9 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	run, err := s.activeRun(ctx, botID)
 	if err != nil {
 		return false, up(err)
+	}
+	if o.promoteIntent != "" && (run == nil || run.ID != o.promoteRun) {
+		return false, conflict("promote_source_run_changed", nil)
 	}
 	if run == nil {
 		if o.fence != nil {
@@ -114,13 +126,14 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 
 	var moved runstate.Moved
 	var withdrawn []Withdrawn
+	var freshProtection bool
 	if o.onlyIfIdle {
 		err = s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
 			moved, err = AdmitIdleStop(ctx, q, run.ID, botID, o.forRestart, nil)
 			return err
 		})
 	} else {
-		moved, withdrawn, err = s.beginStop(ctx, run.ID, botID, !o.forRestart && !s.d.Runtime.RestartInProgress(botID))
+		moved, withdrawn, freshProtection, err = s.beginStop(ctx, run.ID, botID, !o.forRestart && !s.d.Runtime.RestartInProgress(botID), o.promoteIntent)
 	}
 	if err != nil {
 		return false, up(err)
@@ -128,7 +141,15 @@ func (s *Service) stopLocked(ctx context.Context, guard ports.BotLockGuard, o op
 	if done, ok, err := s.afterBegin(ctx, botID, run.ID, o.onlyIfIdle, moved, withdrawn); !ok {
 		return done, err
 	}
-	if err := s.signalStop(ctx, *bot, *run, c, target, o.fence); err != nil {
+	dispatched, err := s.signalStop(ctx, *bot, *run, c, target, o.fence)
+	if err != nil {
+		if freshProtection && !dispatched {
+			if releaseErr := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+				return intents.ReleaseUnsentPromoteStopOn(ctx, q, string(botID), run.ID, o.promoteIntent)
+			}); releaseErr != nil {
+				slog.Warn("could not release unsent promote stop protection; keeping the child", "bot", botID, "error", releaseErr)
+			}
+		}
 		return false, err
 	}
 	outcome := s.confirmStopped(ctx, *bot, *run, c, target)
@@ -167,26 +188,36 @@ func (s *Service) afterBegin(ctx context.Context, bot ports.BotID, run ports.Run
 	return false, false, nil
 }
 
-func (s *Service) beginStop(ctx context.Context, run ports.RunID, bot ports.BotID, withdraw bool) (moved runstate.Moved, withdrawn []Withdrawn, err error) {
+func (s *Service) beginStop(ctx context.Context, run ports.RunID, bot ports.BotID, withdraw bool, promoteIntent string) (moved runstate.Moved, withdrawn []Withdrawn, freshProtection bool, err error) {
 	err = s.d.Store.Write(ctx, func(q db.CoreConn) (err error) {
 		moved, err = runstate.Transition(ctx, q, run, runstate.Live, "stopping", nil)
-		if err != nil || moved == runstate.Lost || !withdraw {
+		if err != nil || moved == runstate.Lost {
 			return err
+		}
+		if promoteIntent != "" {
+			freshProtection, err = intents.ProtectPromoteStopOn(ctx, q, string(bot), string(run), promoteIntent)
+			if err != nil {
+				return err
+			}
+		}
+		if !withdraw {
+			return nil
 		}
 		withdrawn, err = s.d.Queue.WithdrawWaitingTx(ctx, q, bot)
 		return err
 	})
 	if err != nil {
-		return runstate.Lost, nil, err
+		return runstate.Lost, nil, false, err
 	}
-	return moved, withdrawn, nil
+	return moved, withdrawn, freshProtection, nil
 }
 
-func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c client, target string, fence *ports.HostFence) error {
+func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c client, target string, fence *ports.HostFence) (dispatched bool, err error) {
 	signal := func(ctx context.Context) error {
 		if err := s.FailInFlight(ctx, run.ID, "run stopped by user"); err != nil {
 			return s.TurnUnwritable(ctx, bot.ID, run.ID, "停", err)
 		}
+		dispatched = true
 		for range 2 {
 			_ = c.sendKeys(ctx, target, "ctrl+c")
 			_ = s.d.Clock.Sleep(ctx, 500*time.Millisecond)
@@ -196,20 +227,20 @@ func (s *Service) signalStop(ctx context.Context, bot db.Bot, run db.Run, c clie
 	if fence != nil {
 		ran, err := s.d.Hosts.RunIfCurrent(ctx, *fence, signal)
 		if err != nil {
-			return err
+			return dispatched, err
 		}
 		if !ran {
 			s.BackToRunning(ctx, run.ID)
 			s.notify(ctx, bot.ID)
-			return conflict("host_superseded", map[string]any{"bot_id": bot.ID, "host": fence.HostID})
+			return dispatched, conflict("host_superseded", map[string]any{"bot_id": bot.ID, "host": fence.HostID})
 		}
 	} else if err := signal(ctx); err != nil {
-		return err
+		return dispatched, err
 	}
 	if !s.d.Runtime.StopPreview(ctx, bot.ID, fence) && fence != nil {
 		slog.Info("skipped preview cleanup after the scoped host authority was superseded", "bot", bot.Name, "host", fence.HostID)
 	}
-	return nil
+	return dispatched, nil
 }
 
 type outcome string

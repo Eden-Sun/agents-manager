@@ -434,11 +434,25 @@ func tsSQL(col string) string {
 }
 
 func (s *Store) SweepFinished(ctx context.Context) (int64, error) {
+	if err := s.ready(); err != nil {
+		return 0, err
+	}
 	ts := tsSQL("updated_at")
-	a, err := s.exec(ctx, strings.Replace(sqlSweepEndedTmpl, "{ts}", ts, 1), db.IsoIn(-endedKeep))
+	var count int64
+	err := s.Core.Write(ctx, func(q db.CoreConn) error {
+		if err := backfillPromoteProtectionOn(ctx, q, ""); err != nil {
+			return err
+		}
+		a, err := affected(q.ExecContext(ctx, strings.Replace(sqlSweepEndedTmpl, "{ts}", ts, 1), db.IsoIn(-endedKeep)))
+		if err != nil {
+			return err
+		}
+		b, err := affected(q.ExecContext(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep)))
+		count = a + b
+		return err
+	})
 	if err != nil {
 		return 0, err
 	}
-	b, err := s.exec(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep))
-	return a + b, err
+	return count, nil
 }

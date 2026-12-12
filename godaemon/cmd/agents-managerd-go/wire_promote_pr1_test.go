@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
 )
@@ -91,10 +93,16 @@ func (d *pr1LiveDeps) LocateLive(context.Context, *promote.ActiveRun) (promote.L
 	return promote.Located{SessionID: pr1SID, Src: d.src}, nil
 }
 
-func (d *pr1LiveDeps) StopBotLocked(ctx context.Context, _ ports.BotLockGuard) error {
+func (d *pr1LiveDeps) StopBotLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent promote.Intent) error {
 	d.stopCalls++
 	d.mark("stop")
-	if _, err := d.c.conn.ExecContext(ctx, "UPDATE runs SET state='exited' WHERE bot_id='pr1child' AND state='running'"); err != nil {
+	if err := d.c.store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := intents.ProtectPromoteStopOn(ctx, q, string(guard.BotID()), runID, intent.ID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, "UPDATE runs SET state='stopped', ended_at=? WHERE id=? AND state='running'", db.Now(), runID)
+		return err
+	}); err != nil {
 		return err
 	}
 	if d.onStop != nil {

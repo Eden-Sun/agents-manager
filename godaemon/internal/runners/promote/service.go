@@ -71,7 +71,7 @@ type Deps interface {
 	CompleteIntent(ctx context.Context, in Intent)
 	SpawnRetry(in Intent, why string)
 	Checkpoint(ctx context.Context, runID string, l Located) error
-	StopBotLocked(ctx context.Context, guard ports.BotLockGuard) error
+	StopBotLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent Intent) error
 	AdmitIdentity(ctx context.Context, identity *string) (release func())
 	IdentityStillExists(ctx context.Context, identity *string) error
 	AddBotToConfig(ctx context.Context, projectID string, b config.BotCfg) error
@@ -80,7 +80,7 @@ type Deps interface {
 	StopBot(ctx context.Context, botID string) error
 	DeleteBotFromConfig(ctx context.Context, botID string) error
 	InsertSystemNote(ctx context.Context, botID, text string)
-	RetireChild(ctx context.Context, botID string) (retired bool, err error)
+	RetireChild(ctx context.Context, botID string, intent Intent) (retired bool, err error)
 	ScheduleRetention()
 	PurgeBotDir(ctx context.Context, botID string)
 	Emit(ctx context.Context, kind string, payload map[string]any)
@@ -264,7 +264,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 			s.giveUp(ctx, intent, staged, "checkpoint failed; rolled back")
 			return nil, refuse("promote_checkpoint_failed", map[string]any{"message": err.Error(), "child_stopped": false})
 		}
-		stopErr := d.StopBotLocked(ctx, guard)
+		stopErr := d.StopBotLocked(ctx, guard, run.ID, intent)
 		still, stillErr := d.ActiveRun(ctx, id)
 		if stopErr != nil || stillErr != nil || still != nil {
 			s.giveUp(ctx, intent, staged, "stop failed; rolled back")
@@ -322,7 +322,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 				time.Sleep(100 * time.Millisecond)
 			}
 		}
-		retired, err := d.RetireChild(ctx, id)
+		retired, err := d.RetireChild(ctx, id, intent)
 		retireErr = err
 		if err == nil {
 			if retired {
