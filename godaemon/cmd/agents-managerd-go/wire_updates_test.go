@@ -202,7 +202,7 @@ func TestLivesweepSharesTheCompactionLedgerWithTheHooks(t *testing.T) {
 	}
 }
 
-func TestEveryRustSweepStepIsWiredOrListedAsAGap(t *testing.T) {
+func TestEveryRustSweepStepIsKnown(t *testing.T) {
 	raw, err := os.ReadFile("../../../daemon/src/runners/update_watch.rs")
 	if err != nil {
 		t.Fatal(err)
@@ -221,14 +221,10 @@ func TestEveryRustSweepStepIsWiredOrListedAsAGap(t *testing.T) {
 		"cache_clock::retain_runs", "claude_live::observe", "claude_live::retain_runs", "codex_update::retain_runs",
 		"compacting::retain_runs", "grok_live::sync_runtime", "prompt_cache::retain_runs", "app_ports_p12::retain_pane_typed",
 		"app_ports_p12::retain_bot_state", "child_alerts::retain_bots", "pane_identity::retain_bots",
+		"prompt_suggestion::retain_runs", "prompt_suggestion::observe_sweep", "codex_live::sync_runtime", "prompt_cache::refresh_codex",
+		"codex_model_migration::retain_runs", "blocked_reason::retain_runs", "tui_prompts::retain_survey_runs",
 	}
-	want := slices.Clone(wired)
-	for step := range sweepGaps {
-		if step != "recheck_status::retain_composer_warnings" {
-			want = append(want, step)
-		}
-	}
-	slices.Sort(want)
+	want := slices.Sorted(slices.Values(wired))
 	if !reflect.DeepEqual(steps, want) {
 		t.Fatalf("Rust sweep steps changed:\n got %v\nwant %v", steps, want)
 	}
