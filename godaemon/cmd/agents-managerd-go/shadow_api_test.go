@@ -230,6 +230,12 @@ func TestTheShadowTokenIsAFileOfItsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, false},
+		"a link inside": {func(t *testing.T, at string) {
+			writeToken(t, filepath.Join(filepath.Dir(at), "other"), "other")
+			if err := os.Symlink("other", at); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
 		"shared with another file": {func(t *testing.T, at string) {
 			other := filepath.Join(t.TempDir(), "token")
 			writeToken(t, other, "other")
