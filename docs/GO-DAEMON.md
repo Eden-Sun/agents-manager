@@ -3144,9 +3144,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（指派還沒做）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
 
+本機建立失敗的回滾（`AdminDeps.RemoveAll`＝`shareRemoveAll`，收件匣失敗、寫 DB 失敗、`FinishShareBot` 的 `created=false` 三處）：非 live 只准刪 shadow 根目錄內。live 另外只准刪「這次新建的」那一個（`wire_share_rollback.go`）：建好就記下路徑與 inode，收尾或回滾後移除紀錄；刪之前上層要正好是目前的分享資料夾根目錄、同名項目還是同一個真目錄，再從根目錄的 fd（`os.Root`）刪，不跟符號連結。其他一律拒絕。刪不掉只記 warn（帶路徑），不改回給呼叫端的錯誤；紀錄只在記憶體，daemon 在建立途中結束、或途中改了 `folders_root`，資料夾會留著。遠端照舊只 `rmdir`。
+
 還沒有來源的：
 
-- 開 live 前：`AdminDeps.RemoveAll`（`shareRemoveAll`）只准刪 shadow 根目錄內的路徑，所以 live 建立失敗時本機新建的資料夾會留著、重試會回 409；Rust 是 `remove_dir_all` 這次建的那一個。遠端的 `RemoveCreatedFolder`（只 `rmdir`）不受影響。
 - `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
 - `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
 - `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
