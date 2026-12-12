@@ -48,12 +48,16 @@ func IsCodexAuthFailure(text string) bool {
 	return refreshFailed || strings.HasPrefix(t, "unexpected status 401") || strings.HasPrefix(t, "401 unauthorized")
 }
 
+var MuseAuthFailure func(text string) bool
+
 func IsAuthFailure(kind, text string) bool {
 	switch kind {
 	case "claude":
 		return IsNotLoggedIn(text)
 	case "codex":
 		return IsCodexAuthFailure(text)
+	case "muse":
+		return MuseAuthFailure != nil && MuseAuthFailure(text)
 	}
 	return false
 }

@@ -7,7 +7,7 @@ import (
 
 var shellExes = []string{"bash", "zsh", "sh", "fish", "dash", "ksh", "login", "-zsh", "-bash"}
 
-var agentCLIs = []string{"claude", "codex", "grok", "agy"}
+var agentCLIs = []string{"claude", "codex", "grok", "agy", "muse"}
 
 var scriptRunners = []string{"node", "bun", "deno"}
 
@@ -35,9 +35,13 @@ func baseNoJS(s string) string {
 	return base
 }
 
+func isAgentCLIName(name string) bool {
+	return containsStr(agentCLIs, name) || strings.HasPrefix(name, "muse-bin-")
+}
+
 func isAgentCLI(argv string) bool {
 	exe := baseNoJS(exeName(argv))
-	if containsStr(agentCLIs, exe) {
+	if isAgentCLIName(exe) {
 		return true
 	}
 	if !containsStr(scriptRunners, exe) {
@@ -48,7 +52,7 @@ func isAgentCLI(argv string) bool {
 		if strings.HasPrefix(a, "-") {
 			continue
 		}
-		return containsStr(agentCLIs, baseNoJS(a))
+		return isAgentCLIName(baseNoJS(a))
 	}
 	return false
 }

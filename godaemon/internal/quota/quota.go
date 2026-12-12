@@ -3,6 +3,8 @@ package quota
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 	HeldSource           = "queued-prompt-hold"
 )
 
-var KINDS = []string{"claude", "codex", "grok", "agy"}
+var KINDS = config.CLIKinds
 
 type Bucket int
 
