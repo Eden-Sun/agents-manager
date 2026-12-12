@@ -7,7 +7,7 @@ import (
 
 func (c *core) attachmentFiles() apicore.AttachmentFiles {
 	if c.rt.Mode == ports.ModeLive {
-		files := apicore.LiveAttachments{RootDir: c.opts.dataDir, Exec: c.rt.HostExec}
+		files := apicore.LiveAttachments{RootDir: c.dataRoot(), Exec: c.rt.HostExec}
 		if c.hosts.auth != nil {
 			files.Fence = c.hosts.auth.CurrentFence
 		}

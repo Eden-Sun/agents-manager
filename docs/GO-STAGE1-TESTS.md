@@ -400,9 +400,7 @@
 | 項目 | 現況 | 位置 |
 |---|---|---|
 | `[server]` 啟動設定 | 目前 Go 入口依 `--port` 與 `--data-dir` 啟動，不以設定檔的 `listen`、`data_dir` 決定監聽與資料目錄；Rust 會採用設定。Go 正式模式入口尚未啟用，接線時須一併處理 | `C/main.go`；Rust `daemon/src/serve.rs`、`daemon/src/startup.rs` |
-| 手改時區與自動更新後立即查設定 | Go 的 `GET /api/settings/time-zone` 與 `GET /api/settings/auto-update` 只讀記憶體；要等其他讀取觸發熱重載、設定寫入或重啟才看到手改值。Rust 的這兩個 GET 會主動熱重載 | `I/api/cclass/settings.go`、`I/config/store_fresh.go`；Rust `daemon/src/user_settings.rs`、`daemon/src/auto_update_settings.rs` |
-| 手改 changelog 翻譯熱載入欄位 | Go AI 設定的獨立熱載入不更新設定 store；讀過 AI 設定後，changelog 翻譯仍可能看到舊的 `enabled`、`model`、`effort`、`max_per_hour`，直到其他 store 熱重載、設定寫入或重啟。Rust 的熱重載會更新共用 store | `C/wire_translate.go`、`I/services/ai/changelogtext/service.go`；Rust `crates/am-config/src/lib.rs` |
-| `[golden]` 錄製設定 | Go 設定讀入 `record_dir`、`redact_content`、`trace`，但 daemon 沒有依該段啟用錄製；Rust 開機會依設定啟用。Go hook 的環境變數錄製另有接線 | `I/config/section_golden.go`；Rust `daemon/src/serve.rs` |
+| `[golden]` 錄製設定 | 開發用途，Go daemon 刻意不接 `record_dir`、`redact_content`、`trace`；Rust 開機會依設定啟用。Go hook 的環境變數錄製另有接線 | `I/config/section_golden.go`；Rust `daemon/src/serve.rs` |
 | 重置券防重紀錄 | 待確認券與冪等鍵只存在行程記憶體；daemon 重啟後紀錄歸零，再次按下時無法沿用先前的防重資訊 | `I/api/quotaapi/writes.go` |
 | 遠端清理收到空字串或空白實例名 | 不拒絕：空字串落到預設根、空白拼進路徑。正常啟動只會產生有效名稱，Rust 底層相同 | `I/hosts/hosts.go`、`I/runners/remotetrash` |
 | 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
@@ -447,8 +445,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
-| Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
 | 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
 | 正式模式主幹未接 | Go 單獨跑不起來：正式模式總開關還關著，沒有正式組裝路徑，影子以外都無法使用（影子測不到） | `go/s1-live-core` 與其他 `go/s1-live-*` |

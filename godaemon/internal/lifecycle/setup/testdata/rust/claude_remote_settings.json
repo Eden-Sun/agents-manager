@@ -1,0 +1,158 @@
+{
+  "autoContinueAtUsageLimit": false,
+  "crossSessionInbound": "refuse",
+  "feedbackSurveyRate": 0,
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "AskUserQuestion"
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "'/h/.config/agents-manager/kill-guard.sh' claude || { echo '擋下 Bash：廣域 kill 守門暫時無法執行（daemon 換版或 hook 逾時），為安全起見先不放行。請稍後重試同一條指令。' >&2; exit 2; }",
+            "onFailure": "block",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "/h/.config/agents-manager/bots/b/hook.sh claude b -",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "idleCompaction": false,
+  "outputStyle": "Concise",
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "remoteControlAtStartup": false,
+  "skipDangerousModePermissionPrompt": true,
+  "spinnerTipsEnabled": false,
+  "statusLine": {
+    "command": "/h/.config/agents-manager/bots/b/hook.sh statusline b -",
+    "type": "command"
+  },
+  "syncClaudeAiPlugins": false,
+  "syncClaudeAiSkills": false,
+  "timeFormat": "24-hour",
+  "timeZone": "Asia/Taipei",
+  "tui": "default"
+}
