@@ -256,3 +256,18 @@ func TestTS3StageFileCollisionCleansUpBackup(t *testing.T) {
 	}
 	t.Fatal("the rename collision never happened within the attempt budget")
 }
+
+func TestPreservedSideCannotResumeEvenInSameIdentity(t *testing.T) {
+	projects := filepath.Join(t.TempDir(), "projects")
+	dir := filepath.Join(projects, "side.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "sid.jsonl")
+	if err := os.WriteFile(p, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if HasClaudeShape(p) || IsClaudeTranscript(p) || (Stager{}).SwitchIdentity("bot", p, projects) != Missing {
+		t.Fatal("resumed preserved copy")
+	}
+}

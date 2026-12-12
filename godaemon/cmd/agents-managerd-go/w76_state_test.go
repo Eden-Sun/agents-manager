@@ -73,6 +73,11 @@ func TestTheWiredStateRouteRefusesEachMissingSourceForUserAndBot(t *testing.T) {
 		source  string
 		without func() func()
 	}{
+		{"config", w7Without(&c.hosts.cfg)},
+		{"hosts", w7Without(&c.api.state.Hosts)},
+		{"restart_batch", w7Without(&c.api.state.RestartBatch)},
+		{"cli_updates", w7Without(&c.api.state.CLIUpdates)},
+		{"update_chains", w7Without(&c.api.state.UpdateChains)},
 		{"default_connected", w7Without(&c.events.runtime)},
 		{"limit_hit", w7Without(&c.run.quotaStore)},
 		{"run.background_jobs", w7Without(&c.lcRun.counts)},
@@ -93,9 +98,20 @@ func TestTheWiredStateRouteRefusesEachMissingSourceForUserAndBot(t *testing.T) {
 			defer tc.without()()
 			for name, headers := range principals {
 				t.Run(name, func(t *testing.T) {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Fatalf("missing %s panicked: %v", tc.source, r)
+						}
+					}()
 					got := w7JSON(t, e.as(headers, http.MethodGet, "/api/state"), http.StatusServiceUnavailable)
 					if got["reason"] != "not_wired" {
 						t.Fatalf("missing %s did not refuse as not_wired: %v", tc.source, got)
+					}
+					switch tc.source {
+					case "config", "hosts", "restart_batch", "cli_updates", "update_chains", "github":
+						if got["what"] != tc.source {
+							t.Fatalf("missing %s: want what=%q, got %v", tc.source, tc.source, got)
+						}
 					}
 				})
 			}

@@ -28,3 +28,13 @@ func RenameNoreplaceIn(dir *os.File, oldName, newName string) error {
 	}
 	return renameNoreplace(FdOf(dir), oldName, newName)
 }
+
+func RenameExclusiveIn(dir *os.File, oldName, newName string) error {
+	if err := entryName(oldName); err != nil {
+		return err
+	}
+	if err := entryName(newName); err != nil {
+		return err
+	}
+	return renameExclusive(FdOf(dir), oldName, newName)
+}

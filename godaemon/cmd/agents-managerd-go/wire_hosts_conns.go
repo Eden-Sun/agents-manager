@@ -172,8 +172,8 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
 		Detector:    detector,
 		DetectHooks: hooks,
-		Aliases:     hostloops.ToolsAliases{Cache: cache, Auth: auth, Exec: c.rt.HostExec},
-		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
+		Aliases:     hostAliases(c.rt.HostExec, auth, cache),
+		Versions:    hostVersions(c.rt.HostExec, auth, cache, m),
 		Exec:        c.rt.HostExec,
 		Instance:    c.rt.RuntimeMeta.Instance(),
 	})
@@ -193,4 +193,12 @@ func (p *hostConnPeers) identities(ctx context.Context) []tools.Identity {
 		return nil
 	}
 	return p.Identities(ctx)
+}
+
+func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {
+	return hostloops.ToolsAliases{Cache: cache, Auth: auth, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
+}
+
+func hostVersions(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache, m *mgr.Manager) hostloops.MgrVersions {
+	return hostloops.MgrVersions{Mgr: m, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}, Cache: cache}
 }
