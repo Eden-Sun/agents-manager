@@ -442,7 +442,10 @@ func FollowCfgFromEnv() FollowCfg {
 	return FollowCfg{WindowSec: get("AM_RELAY_FOLLOWUP_SEC", 7200), MergeSec: get("AM_RELAY_FOLLOWUP_MERGE_SEC", 120)}
 }
 
-type ownTurn struct{ ID, Status, CreatedAt string }
+type ownTurn struct {
+	ID, Status, CreatedAt string
+	Correction            bool
+}
 
 type followScan struct {
 	Ended          bool
@@ -499,13 +502,13 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 			if link, ok := strings.CutPrefix(*r.crid, muse.StopFollowupPrefix); ok {
 				if parent, _, ok := strings.Cut(link, ":"); ok {
 					if parent == turn {
-						scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at})
+						scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at, Correction: true})
 					}
 					continue
 				}
 			}
 		}
-		if cmpTS(r.at, *created) == 0 {
+		if scan.Ended || cmpTS(r.at, *created) == 0 {
 			continue
 		}
 		self := r.origin == "external" && r.crid == nil && r.class == "user" && r.users == 0
@@ -518,7 +521,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		}
 		if !self {
 			scan.Ended = true
-			break
+			continue
 		}
 		scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at})
 	}
@@ -663,8 +666,15 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		}
 	}
 	var pending []ownTurn
+	afterCursor := false
 	for _, t := range scan.Own {
-		if throughAt == nil || cmpTS(t.CreatedAt, *throughAt) > 0 {
+		if scan.NoticedThrough != nil && t.ID == *scan.NoticedThrough {
+			afterCursor = true
+			continue
+		}
+		if throughAt == nil {
+			pending = append(pending, t)
+		} else if order := cmpTS(t.CreatedAt, *throughAt); order > 0 || order == 0 && t.Correction && afterCursor {
 			pending = append(pending, t)
 		}
 	}
@@ -716,6 +726,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 	answer := ""
 	silent := 0
 	var chosen *string
+	var correction bool
 	for i := len(pending) - 1; i >= 0; i-- {
 		var status string
 		var reply sql.NullString
@@ -733,6 +744,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		case usable && chosen == nil && answer == "":
 			r := reply.String
 			chosen = &r
+			correction = pending[i].Correction
 		case usable:
 		default:
 			silent++
@@ -746,11 +758,14 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 				return err
 			}
 			prev, err = optString(ctx, q, sqlPrevNotice, conv, "relay-result:"+id+":f:%")
+			if err == nil && correction && prev == nil {
+				prev, err = optString(ctx, q, sqlNoticeText, id)
+			}
 			return err
 		}); err != nil {
 			return err
 		}
-		if IsRepeat(*chosen, []*string{orig, prev}) {
+		if correction && prev != nil && noticeIncludesReply(*prev, *chosen, kind) || !correction && IsRepeat(*chosen, []*string{orig, prev}) {
 			return nil
 		}
 		limit := lcaux.NoticeReplyLimit(kind)
@@ -1168,7 +1183,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			return err
 		}
 		if prevDelivery == "ok" && prevVerified == 1 && prevStatus != "queued" {
-			return d.exec(ctx, sqlMarkNotified, db.Now(), id)
+			return d.markResultNotified(ctx, id, to, turn, mixed || supplemented)
 		}
 		if prevStatus == "queued" || (prevStatus == "in_flight" && prevDelivery != "failed") {
 			return nil

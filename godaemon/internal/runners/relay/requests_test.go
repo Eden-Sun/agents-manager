@@ -987,11 +987,17 @@ func TestALeapSecondNoticeExpiresWhenChronoSaysItIsPastTheWindow(t *testing.T) {
 func TestAMuseStopCorrectionFollowsOnlyItsOriginalRequest(t *testing.T) {
 	t.Parallel()
 	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	f.turn(f.p.bc, f.p.brun, "in_flight", at(-2500*time.Millisecond), "")
 	own := f.own("completed", -2*time.Second, ptrS("The complete response supersedes the initial text"))
 	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:"+f.t0+":"+own, own)
 	other := f.own("completed", -time.Second, ptrS("Correction for another request"))
 	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:other-parent:"+other, other)
+	f.own("completed", -500*time.Millisecond, ptrS("Unrelated response after new work"))
 	cfg := FollowCfg{WindowSec: 7200, MergeSec: 0}
+	scan, err := f.deps.followScan(f.ctx, f.id, f.p.a, f.p.b, f.t0)
+	if err != nil || !scan.Ended || len(scan.Own) != 1 || scan.Own[0].ID != own {
+		t.Fatalf("scan = %+v, err = %v", scan, err)
+	}
 	for range 2 {
 		if err := f.deps.followup(f.ctx, f.id, cfg); err != nil {
 			t.Fatal(err)

@@ -58,7 +58,7 @@ func (p *Processor) museStopPredatesDelivery(ctx context.Context, e *event, turn
 	return host == db.LocalHost, err
 }
 
-func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, text string, eventID *string) (string, error) {
+func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, text string, eventID, receivedAt *string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", nil
 	}
@@ -69,17 +69,42 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
 		if err != nil || original == nil || original.Status != "completed" {
 			return err
 		}
-		messageID, found, err := scalar[string](ctx, q, `SELECT id FROM messages
-          WHERE turn_id=? AND role='assistant' AND source='hook' AND rewound_at IS NULL
-          ORDER BY created_at DESC,rowid DESC LIMIT 1`, turn)
+		link := muse.StopFollowupPrefix + turn + ":"
+		var latest, messageID, content, previousAt string
+		rows, err := q.QueryContext(ctx, `SELECT t.id, COALESCE(m.id,''), COALESCE(m.content,''),
+                 COALESCE(json_extract(e.body_json,'$.received_at'),json_extract(o.body_json,'$.received_at'),'')
+            FROM turns t LEFT JOIN hook_events e ON e.id=t.source_event_id
+            LEFT JOIN hook_events o ON o.id=?
+            LEFT JOIN messages m ON m.id=(SELECT id FROM messages
+              WHERE turn_id=t.id AND role='assistant' AND source='hook' AND rewound_at IS NULL
+              ORDER BY created_at DESC,rowid DESC LIMIT 1)
+            WHERE t.conversation_id=? AND (t.id=? OR (t.origin='external' AND t.client_request_id GLOB ?))
+            ORDER BY t.rowid DESC LIMIT 1`, original.SourceEventID, original.ConversationID, turn, link+"*")
 		if err != nil {
 			return err
 		}
-		if found {
-			message, err := db.Fetch[db.Message](ctx, q, messageID)
-			if err != nil || message != nil && message.Content == text {
-				return err
+		if !rows.Next() {
+			err := rows.Err()
+			rows.Close()
+			return err
+		}
+		if err := rows.Scan(&latest, &messageID, &content, &previousAt); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		incoming, hasIncoming := rstime.ParseRFC3339(deref(receivedAt))
+		previous, hasPrevious := rstime.ParseRFC3339(previousAt)
+		if hasIncoming && hasPrevious && incoming.Instant.Before(previous.Instant) {
+			return nil
+		}
+		if content == text {
+			if eventID != nil && hasIncoming {
+				_, err = q.ExecContext(ctx, "UPDATE turns SET source_event_id=? WHERE id=?", eventID, latest)
 			}
+			return err
 		}
 		noticed, _, err := scalar[bool](ctx, q, `SELECT EXISTS(SELECT 1 FROM relay_requests r WHERE r.to_turn_id=? AND
            (r.notified_at IS NOT NULL OR EXISTS(
@@ -91,11 +116,10 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
 			return err
 		}
 		now := db.Now()
-		if noticed {
+		if noticed || latest != turn {
 			resultTurn = db.NewULID()
-			link := muse.StopFollowupPrefix + turn + ":" + resultTurn
 			if _, err := q.ExecContext(ctx, `INSERT INTO turns (id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,completed_at,source_event_id)
-               VALUES (?,?,?,'external','completed','ok',?,?,?,?)`, resultTurn, original.ConversationID, original.RunID, link, now, now, eventID); err != nil {
+               VALUES (?,?,?,'external','completed','ok',?,?,?,?)`, resultTurn, original.ConversationID, original.RunID, link+resultTurn, now, now, eventID); err != nil {
 				return err
 			}
 			messageID = ""
@@ -110,8 +134,17 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
 			return err
 		}
 		msg, err := messages.InsertTx(ctx, q, messages.NewMessage{ConversationID: original.ConversationID, TurnID: &resultTurn, Role: "assistant", Content: text, Source: "hook"})
+		if err != nil {
+			return err
+		}
+		if resultTurn == turn {
+			if _, err := q.ExecContext(ctx, "UPDATE messages SET updated_at=? WHERE id=?", now, msg.ID); err != nil {
+				return err
+			}
+			msg.UpdatedAt = &now
+		}
 		updated = &msg
-		return err
+		return nil
 	})
 	if err != nil || updated == nil {
 		return "", err

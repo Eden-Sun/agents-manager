@@ -586,7 +586,7 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 	}
 	if dup != "" {
 		if e.provider == "muse" {
-			return p.reviseMuseReply(ctx, bot, dup, text, eventID)
+			return p.reviseMuseReply(ctx, bot, dup, text, eventID, e.body.ReceivedAt)
 		}
 		if e.bot.Kind == "codex" && text == "" && e.admitted != nil && e.run != nil {
 			current, err := p.inFlight(ctx, e.run.ID)

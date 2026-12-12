@@ -1,6 +1,7 @@
 package hookproc
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
 const (
@@ -403,5 +407,118 @@ func TestAChangedMuseStopAfterNotificationMakesACorrectionLinkedToTheOriginal(t 
 	if e.museAssistant("original") != "Short" || e.turnsInRun("rc") != "2" ||
 		e.one("SELECT m.content FROM turns t JOIN messages m ON m.turn_id=t.id WHERE t.origin='external' AND t.client_request_id LIKE 'muse-stop-followup:original:%' AND m.role='assistant'") != "The final and substantially longer response" {
 		t.Fatal("original notice did not retain its separate correction", e.museAssistant("original"), e.turnsInRun("rc"))
+	}
+}
+
+type museNoticePolicy struct{}
+
+func (museNoticePolicy) PromptAllowed(context.Context, string, string, relay.Admission) error {
+	return nil
+}
+
+func (museNoticePolicy) PromptBasis(context.Context, string, string, relay.Admission) (*string, error) {
+	return nil, nil
+}
+
+type museNoticePrompter struct {
+	e                 env
+	beforeFirstNotice func(string)
+}
+
+func (p museNoticePrompter) PromptQueueIfBusy(_ context.Context, bot, text, key string, _ []string, _ relay.RelaySrc) (ports.PromptOut, error) {
+	if strings.HasSuffix(key, ":r0") {
+		p.beforeFirstNotice(text)
+	}
+	id := db.NewULID()
+	p.e.sql(`INSERT INTO turns (id,conversation_id,origin,status,delivery,delivery_verified,client_request_id,created_at,completed_at)
+		VALUES (?,?, 'web','completed','ok',1,?,?,?)`, id, "c"+bot, key, db.Now(), db.Now())
+	p.e.say(db.NewULID(), "c"+bot, id, "user", text, "web")
+	return ports.PromptOut{TurnID: ports.TurnID(id)}, nil
+}
+
+func TestAMuseRevisionBetweenReadingAndRecordingTheNoticeGetsCorrected(t *testing.T) {
+	t.Parallel()
+	for _, reviseBeforeRead := range []bool{false, true} {
+		name := "after reading"
+		if reviseBeforeRead {
+			name = "before reading"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			e.museSetup()
+			e.museSent("original", "Original prompt", e.ago(time.Minute))
+			e.museInbox("c", museStop(museTurnOne, "Short excerpt"), e.ago(50*time.Second), true)
+			e.sql("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES('request','x','c','req-key','Original prompt','[]','original','answered',?)", db.IsoIn(-60))
+			const full = "The complete response with its verification"
+			revise := func() {
+				e.museInbox("c", museStop(museTurnOne, full), e.ago(40*time.Second), true)
+				if e.museAssistant("original") != full || e.turnsInRun("rc") != "1" {
+					t.Fatal("expected the revision to update the original before the notification is recorded")
+				}
+			}
+			if reviseBeforeRead {
+				revise()
+			}
+			prompter := museNoticePrompter{e: e, beforeFirstNotice: func(text string) {
+				want := full
+				if !reviseBeforeRead {
+					want = "Short excerpt"
+				}
+				if !strings.Contains(text, want) {
+					t.Fatalf("first notice = %q, expected %q", text, want)
+				}
+				if !reviseBeforeRead {
+					revise()
+				}
+			}}
+			d := relay.Deps{Store: e.p.DB, Locks: relay.NewLocks(), Policy: museNoticePolicy{}, Prompter: prompter}
+			d.Sweep(ctx)
+			d.Sweep(ctx)
+			d.Sweep(ctx)
+			got := e.one(`SELECT COALESCE(group_concat(m.content), '') FROM turns t JOIN messages m ON m.turn_id=t.id
+				WHERE t.client_request_id GLOB 'relay-result:request:f:*' AND m.role='user'`)
+			count := e.one("SELECT COUNT(*) FROM turns WHERE client_request_id GLOB 'muse-stop-followup:original:*'")
+			if reviseBeforeRead {
+				if count != "0" || got != "" {
+					t.Fatal("a notice that already contains the revision needs no correction", count, got)
+				}
+			} else if count != "1" || !strings.Contains(got, full) {
+				t.Fatal("the stale persisted notice needs exactly one correction", count, got)
+			}
+		})
+	}
+}
+
+func TestAMuseSpoolStopCannotReplaceANewerReply(t *testing.T) {
+	t.Parallel()
+	for _, notified := range []bool{false, true} {
+		name := "unnotified"
+		if notified {
+			name = "notified"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			e.museSetup()
+			e.museSent("original", "Original prompt", e.ago(time.Minute))
+			const full = "The complete response with its verification"
+			if !notified {
+				e.museInbox("c", museStop(museTurnOne, full), e.ago(30*time.Second), true)
+				e.museInbox("c", museStop(museTurnOne, "Obsolete excerpt"), e.ago(40*time.Second), true)
+				if e.museAssistant("original") != full || e.turnsInRun("rc") != "1" {
+					t.Fatal("the older Stop replaced the complete response", e.museAssistant("original"))
+				}
+				return
+			}
+
+			e.museInbox("c", museStop(museTurnOne, "Initial excerpt"), e.ago(50*time.Second), true)
+			e.sql("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at,notified_at) VALUES('request','x','c','req-key','Original prompt','[]','original','notified',?,?)", e.ago(time.Minute), e.ago(45*time.Second))
+			e.museInbox("c", museStop(museTurnOne, full), e.ago(30*time.Second), true)
+			e.museInbox("c", museStop(museTurnOne, "Obsolete excerpt"), e.ago(40*time.Second), true)
+			got := e.one(`SELECT group_concat(m.content) FROM turns t JOIN messages m ON m.turn_id=t.id
+				WHERE t.client_request_id GLOB 'muse-stop-followup:original:*' AND m.role='assistant'`)
+			if got != full || e.museAssistant("original") != "Initial excerpt" || e.turnsInRun("rc") != "2" {
+				t.Fatal("the older Stop changed the correction", got, e.museAssistant("original"), e.turnsInRun("rc"))
+			}
+		})
 	}
 }
