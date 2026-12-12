@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"database/sql"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const (
@@ -231,6 +234,17 @@ func (rv Resolver) fleetOperatorOver(caller, method string, segs []string, tb bo
 		}
 	}
 	return true, nil
+}
+
+func (rv Resolver) FleetOperatorOverPatch(caller string, target db.Bot) (bool, error) {
+	tb := botRow{id: target.ID, managedBy: target.ManagedBy}
+	if target.ParentBotID != nil {
+		tb.parent = sql.NullString{String: *target.ParentBotID, Valid: true}
+	}
+	if target.DeletedAt != nil {
+		tb.deleted = sql.NullString{String: *target.DeletedAt, Valid: true}
+	}
+	return rv.fleetOperatorOver(caller, http.MethodPatch, []string{"api", "bots", target.ID}, tb)
 }
 
 func (rv Resolver) fleetOperatorRoute(caller, method string, segs []string) (bool, error) {
