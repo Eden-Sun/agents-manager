@@ -21,7 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 )
 
-const group = "ai-api"
+const Group = "ai-api"
 
 type ConfigStore interface {
 	Get() (config.Config, error)
@@ -56,10 +56,10 @@ func Reset() { current.Store(nil) }
 
 func init() {
 	get := func(pattern string, access deps.Access, h handler) {
-		deps.RouteGroup(pattern, group, access, serve(h))
+		deps.RouteGroup(pattern, Group, access, serve(h))
 	}
 	write := func(method, pattern string, access deps.Access, h handler) {
-		deps.RouteWrite(method, pattern, group, access, serve(h))
+		deps.RouteWrite(method, pattern, Group, access, serve(h))
 	}
 	get("/api/claude-api/settings", deps.UserAndProxiedBot, claudeSettings)
 	write(http.MethodPut, "/api/claude-api/settings", deps.UserAndProxiedBot, putClaudeSettings)
@@ -222,14 +222,25 @@ func (rt *Runtime) balanceBody(body map[string]any, err error, anchorAt *string,
 	return body, nil
 }
 
+func consoleBody(body map[string]any, live bool) (map[string]any, error) {
+	if d := deps.Current(); live || body["status"] == "not_configured" || d != nil && d.Standalone {
+		return body, nil
+	}
+	return nil, errOnlyRustKnows
+}
+
 func claudeBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 	cfg, err := rt.stored()
 	if err != nil {
 		return nil, err
 	}
 	c := cfg.ClaudeAPI
+	console, err := consoleBody(rt.Console.ClaudeBody(r.Context(), cfg), rt.Console.ClaudeLive())
+	if err != nil {
+		return nil, err
+	}
 	body, err := rt.source().Claude(r.Context(), c)
-	return rt.balanceBody(body, err, c.BalanceAnchorAt, rt.Console.ClaudeBody(r.Context(), cfg))
+	return rt.balanceBody(body, err, c.BalanceAnchorAt, console)
 }
 
 func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
@@ -238,7 +249,10 @@ func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	c := cfg.OpenAIAPI
-	console := rt.Console.OpenAIBody(r.Context(), cfg)
+	console, err := consoleBody(rt.Console.OpenAIBody(r.Context(), cfg), rt.Console.OpenAILive())
+	if err != nil {
+		return nil, err
+	}
 	body, err := rt.source().OpenAI(r.Context(), c)
 	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt, console)
 	if err == nil {

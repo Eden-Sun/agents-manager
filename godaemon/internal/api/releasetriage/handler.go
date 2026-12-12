@@ -24,7 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
-const group = "release-triage"
+const Group = "release-triage"
 
 const maxBody = 2 << 20
 
@@ -40,10 +40,10 @@ func Configure(s *releasetriage.Service) {
 func Reset() { current.Store(nil) }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/release-triage/verdicts", group, deps.UserAndBot, http.HandlerFunc(postVerdicts))
-	deps.RouteWrite(http.MethodPost, "/api/release-triage/dispatched", group, deps.UserAndBot, http.HandlerFunc(postDispatched))
-	deps.RouteWrite(http.MethodPost, "/api/release-triage/auto", group, deps.UserAndBot, http.HandlerFunc(postAuto))
-	deps.RouteWrite(http.MethodPost, "/api/release-triage/publish", group, deps.UserAndBot, http.HandlerFunc(postPublish))
+	deps.RouteWrite(http.MethodPost, "/api/release-triage/verdicts", Group, deps.UserAndBot, http.HandlerFunc(postVerdicts))
+	deps.RouteWrite(http.MethodPost, "/api/release-triage/dispatched", Group, deps.UserAndBot, http.HandlerFunc(postDispatched))
+	deps.RouteWrite(http.MethodPost, "/api/release-triage/auto", Group, deps.UserAndBot, http.HandlerFunc(postAuto))
+	deps.RouteWrite(http.MethodPost, "/api/release-triage/publish", Group, deps.UserAndBot, http.HandlerFunc(postPublish))
 }
 
 func service(w http.ResponseWriter, r *http.Request) (*releasetriage.Service, bool) {
@@ -283,6 +283,10 @@ type autoIn struct {
 func postAuto(w http.ResponseWriter, r *http.Request) {
 	s, ok := service(w, r)
 	if !ok {
+		return
+	}
+	if s.AnalysisGap() != "" {
+		deps.Proxy(w, r)
 		return
 	}
 	var in autoIn

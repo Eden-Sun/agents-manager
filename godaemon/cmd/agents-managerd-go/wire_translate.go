@@ -38,6 +38,7 @@ const (
 )
 
 type aiWiring struct {
+	http    ports.APIHTTPPort
 	console *consolebalance.Service
 }
 
@@ -163,13 +164,17 @@ func wireAIText(c *core) error {
 	if c.hosts.cfg == nil {
 		return errors.New("ai_text needs the config store from the hosts domain")
 	}
+	if c.triage.svc == nil {
+		return errors.New("ai_text needs the release-triage service wired first")
+	}
+	c.ai.http = c.deny
 	cfg := &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
 	keys := keyfile.Store{Files: c.rt.LocalFS}
 	dataDir := c.rt.RuntimeMeta.DataDir()
 	api := &claudeapi.API{
 		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
-		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.deny, Clock: c.rt.Clock}},
-		OpenAI: claudeapi.OpenAIClient{HTTP: c.deny}, OpenAIEndpoint: openai.OfficialEndpoint,
+		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.ai.http, Clock: c.rt.Clock}},
+		OpenAI: claudeapi.OpenAIClient{HTTP: c.ai.http}, OpenAIEndpoint: openai.OfficialEndpoint,
 		Spend: &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
 	}
 	jev := c.lcPoll.judge
@@ -187,7 +192,7 @@ func wireAIText(c *core) error {
 	}
 	c.run.translate = translate
 	transcriber := &voice.Service{
-		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.deny, Validate: voice.ValidateFormat,
+		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.ai.http, Validate: voice.ValidateFormat,
 		Endpoint: voice.KeyedEndpoint(cfg.voice, keys), Settings: cfg.voice,
 		Spawn: func(ctx context.Context, run func(context.Context)) {
 			c.state.Background.Go(ctx, voiceTaskName, run)
@@ -223,7 +228,7 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 	fence := ports.HostFence{HostID: hosts.LocalHost}
 	c.triage.svc.Model = releasetriage.APIModel{API: api, Config: cfg.store.Get}
 	c.ai.console = &consolebalance.Service{
-		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: fence, HTTP: c.deny, Clock: c.rt.Clock,
+		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: fence, HTTP: c.ai.http, Clock: c.rt.Clock,
 	}
 	c.loops = append(c.loops,
 		loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
@@ -231,10 +236,10 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 	)
 	err := aiapi.Configure(aiapi.Runtime{
 		Config: cfg.store, Fresh: cfg.fresh, Keys: keys, Files: c.rt.LocalFS, Now: c.rt.Clock.Now, DataDir: dataDir, Ledger: api.Ledger,
-		Official: &balance.Official{HTTP: c.deny, Clock: c.rt.Clock},
+		Official: &balance.Official{HTTP: c.ai.http, Clock: c.rt.Clock},
 		Console:  c.ai.console,
 		Changelog: &changelogtext.Service{
-			API: api, Client: claudeapi.StreamingClient{HTTP: c.deny}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
+			API: api, Client: claudeapi.StreamingClient{HTTP: c.ai.http}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
 			Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
 		},
 		Review: &aiapi.Review{

@@ -141,15 +141,19 @@ func (s *Service) OpenAIBody(ctx context.Context, cfg config.Config) map[string]
 	return s.openai.body(s.openAITarget(ctx, cfg) != nil)
 }
 
+func (s *Service) ClaudeLive() bool { return s.Exec.PortMode() == ports.ModeLive }
+
+func (s *Service) OpenAILive() bool { return s.HTTP.PortMode() == ports.ModeLive }
+
 func (s *Service) RunClaude(ctx context.Context) {
-	s.loop(ctx, "claude", &s.claude, s.claudeTarget, s.fetchClaude)
+	s.loop(ctx, "claude", &s.claude, s.ClaudeLive, s.claudeTarget, s.fetchClaude)
 }
 
 func (s *Service) RunOpenAI(ctx context.Context) {
-	s.loop(ctx, "openai", &s.openai, s.openAITarget, s.fetchOpenAI)
+	s.loop(ctx, "openai", &s.openai, s.OpenAILive, s.openAITarget, s.fetchOpenAI)
 }
 
-func (s *Service) loop(ctx context.Context, vendor string, kept *slot, pick func(context.Context, config.Config) *target, fetch func(context.Context, target) snapshot) {
+func (s *Service) loop(ctx context.Context, vendor string, kept *slot, live func() bool, pick func(context.Context, config.Config) *target, fetch func(context.Context, target) snapshot) {
 	for ctx.Err() == nil {
 		wait := idleWait
 		if cfg, err := s.Config(); err != nil {
@@ -159,14 +163,15 @@ func (s *Service) loop(ctx context.Context, vendor string, kept *slot, pick func
 		} else {
 			wait = t.every
 			got := snapshot{status: statusError, reason: shadowRefusal}
-			if s.Exec.PortMode() == ports.ModeLive {
+			reached := live()
+			if reached {
 				got = fetch(ctx, *t)
 			}
 			if ctx.Err() != nil {
 				return
 			}
 			got.fetchedAt = rstime.Time{Instant: s.Clock.Now()}.ISOMillis()
-			if got.status != statusOK {
+			if reached && got.status != statusOK {
 				slog.Warn("console balance: fetch did not succeed", "vendor", vendor, "status", got.status, "error", got.reason)
 			}
 			kept.set(&got)

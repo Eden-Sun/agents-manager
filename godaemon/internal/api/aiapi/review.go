@@ -470,6 +470,15 @@ func (rt *Runtime) review(ctx context.Context, b reviewBody) (map[string]any, er
 		}
 	}
 	v := rt.Review
+	triage := false
+	if triageledger.Supported(kind) {
+		if triage, err = rt.useReady(ctx, releasetriage.UseCase); err != nil {
+			return nil, err
+		}
+		if triage && v.Triage.Service.AnalysisGap() != "" {
+			return nil, errOnlyRustKnows
+		}
+	}
 	host := localHost
 	if b.Host != nil {
 		host = *b.Host
@@ -486,21 +495,17 @@ func (rt *Runtime) review(ctx context.Context, b reviewBody) (map[string]any, er
 	if to == "" {
 		return nil, ports.NewLcConflict("this host does not report a version yet", map[string]any{"reason": "no_version", "kind": kind, "host": host, "error": found.Error})
 	}
-	if triageledger.Supported(kind) {
-		ready, err := rt.useReady(ctx, releasetriage.UseCase)
+	if !triage {
+		state, err := v.triageState(ctx, kind, to)
 		if err != nil {
 			return nil, err
 		}
-		if !ready {
-			state, err := v.triageState(ctx, kind, to)
-			if err != nil {
-				return nil, err
-			}
-			ready = state != nil
+		if triage = state != nil; triage && v.Triage.Service.AnalysisGap() != "" {
+			return nil, errOnlyRustKnows
 		}
-		if ready {
-			return v.startTriage(ctx, kind, to, found, b.Auto)
-		}
+	}
+	if triage {
+		return v.startTriage(ctx, kind, to, found, b.Auto)
 	}
 	if kind == "herdr" && v.Service.Ready(ctx) {
 		return v.analyse(ctx, kind, to, found, b.Auto)

@@ -281,7 +281,11 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 服務層在 `internal/services/ai/{claudeapi,apicap,balance,consolebalance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
 
-仍轉 Rust：`config.toml` 讀不到或解析失敗、讀 body 中途斷線。
+仍轉 Rust：
+
+- `config.toml` 讀不到或解析失敗、讀 body 中途斷線。
+- 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto` 整條轉 Rust，在寫帳本之前就判斷。
+- 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP）。獨立 shadow（`Deps.Standalone`）沒有 Rust 可轉，才回下面的 `error` 快照。
 
 changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 
@@ -290,6 +294,7 @@ changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 - claude／codex／agy／grok 的 `POST claude-update/review` 在 `release_triage` 用途可用、或帳本已有這一版時走這裡；上游巡邏的 `KickDetected`（`auto`）也走這裡。條目用 `releasetriage.BuildEntries` 切，`InsertVersion` 只補帳本沒有的版本，不覆寫既有列。
 - 背景只處理 `pending`（分診）、手動時的 `failed`（重試）與 `judged`（只重跑 publish）；`dispatched`、`published`、`empty` 不動。
 - 手動、自動與排程（`POST /api/release-triage/auto`）都用 `c.triage.svc` 這一顆 `releasetriage.Service`，同一把 `analysing` 鎖。
+- 這把鎖只在一個行程內有效，所以三個入口共用一個條件 `c.triageGap`（`wire_releasetriage.go`）：HTTP 與 `HostExec` 都是 `ModeLive`，而且 `ai-api`、`release-triage` 兩個群組都由 Go 處理，少一項就全部留給 Rust。條件只看設定與 port，兩個群組不會互等。`KickDetected` 沒有請求可轉，不動作、記一行 log。
 - `releasetriage.APIModel` 是 `Service.Model` 的正式實作，由 `wireAIAPI` 指派，共用 core 唯一的 `claudeapi.API`。`Enabled` 看 `[claude_api]` 總開關、`release_triage` 用途開關與 key 檔；每小時名額、記帳在 `API.Complete`；輸出上限再以模型上限封頂。
 - claude 的 binary diff（`releasetriage.BinaryDiff`）走 `c.rt.HostExec`，逾時 150 秒，任何失敗都當作沒有；不是 `ModeLive` 就不執行。
 
@@ -298,7 +303,7 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - `c.ai.console` 一顆，快照在記憶體；兩支 balance GET 的 `console` 讀它。迴圈 `claude-console-balance`、`openai-console-balance` 啟動先讀一次，之後照設定的分鐘數（最少 5），不該跑就清掉快照、300 秒後再看。
 - Claude：agent-browser 走 `c.rt.HostExec`，固定 session，總逾時 60 秒；不論成敗、包含關機取消，最後都會 `close`（15 秒）。讀成功才把登入態寫回：同目錄 0600 暫存檔 → 驗證有 cookie → chmod 600 → rename，失敗刪暫存檔。
 - OpenAI：直接打官方端點，總逾時 30 秒；access token 剩不到 24 小時才續期，同一把 refresh token 失敗後不再試。逾時或關機中斷不算續期失敗。
-- `HostExec` 不是 `ModeLive` 時不起瀏覽器、不讀登入態檔、不打網路，快照是 `error`；只會 stat 登入態檔在不在。
+- Claude 的 `HostExec`、OpenAI 的 HTTP port 不是 `ModeLive` 時，該家不起瀏覽器、不讀登入態檔、不打網路，快照是 `error`，不記 WARN；只會 stat 登入態檔在不在。
 - 登入態檔的權限與擁有者：Rust 讀檔前不檢查，Go 相同。錯誤只放類別、HTTP 狀態碼，或 agent-browser stderr 第一行的前 160 字。
 
 ## 入口
