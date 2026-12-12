@@ -429,7 +429,5 @@
 | 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
 | Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |
-| Jev 預設版本 | Go 與 web 仍是舊版 | `go/s1-q22-jev` |
-| macOS Bash 3.2 與 submodules 腳本測試 | 遠端 Go 腳本在舊版 Bash 失敗；submodules 腳本被截斷沒有測試擋 | `go/s1-q23-bash32` |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
 | 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |
