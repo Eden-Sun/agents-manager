@@ -209,6 +209,7 @@ func buildCore(opts options) (*core, error) {
 	if opts.mode != ports.ModeReplay {
 		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
 	}
+	wireShareBudget(opts.mode, nil)
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}

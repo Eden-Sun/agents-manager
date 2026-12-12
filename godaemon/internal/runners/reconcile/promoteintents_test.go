@@ -1,0 +1,551 @@
+package reconcile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+)
+
+const promoteSID = "11111111-2222-3333-4444-555555555555"
+
+type fakePromoteWorld struct {
+	e          *env
+	mu         sync.Mutex
+	cfg        map[string]bool
+	calls      []string
+	removed    [][]string
+	finalized  []string
+	identities [][2]*FileIdentity
+	created    []PromotedBot
+	finalErr   error
+	createErr  error
+	startErr   error
+	retireErr  error
+	retention  int
+	purged     []string
+}
+
+func (w *fakePromoteWorld) note(s string) {
+	w.mu.Lock()
+	w.calls = append(w.calls, s)
+	w.mu.Unlock()
+}
+
+func (w *fakePromoteWorld) RemoveCreated(paths []string) {
+	w.note("remove")
+	w.mu.Lock()
+	w.removed = append(w.removed, append([]string(nil), paths...))
+	w.mu.Unlock()
+}
+
+func (w *fakePromoteWorld) FinalizeStagedTranscript(_ context.Context, source, dest, session string, src, staged *FileIdentity) error {
+	w.note("finalize")
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.finalErr != nil {
+		return w.finalErr
+	}
+	w.finalized = append(w.finalized, source+"→"+dest+"#"+session)
+	w.identities = append(w.identities, [2]*FileIdentity{src, staged})
+	return nil
+}
+
+func (w *fakePromoteWorld) ConfigHasBot(_ context.Context, id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.cfg[id]
+}
+
+func (w *fakePromoteWorld) CreatePromotedBot(_ context.Context, bot PromotedBot) error {
+	w.note("create")
+	w.mu.Lock()
+	err := w.createErr
+	if err == nil {
+		w.created = append(w.created, bot)
+		w.cfg[bot.NewID] = true
+	}
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	w.e.exec("INSERT INTO bots (id, project_id, name, kind, args_json, autostart, inject_hooks, hook_token, created_at) VALUES (?,?,?,'claude','[]',0,1,'tok',?)",
+		bot.NewID, bot.ProjectID, bot.Name, db.Now())
+	return nil
+}
+
+func (w *fakePromoteWorld) StartPromoted(_ context.Context, id string) error {
+	w.note("start")
+	w.mu.Lock()
+	err := w.startErr
+	w.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	time.Sleep(2 * time.Millisecond)
+	w.e.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES (?,?,'running','idle',?)", db.NewULID(), id, db.Now())
+	return nil
+}
+
+func (w *fakePromoteWorld) RetireChild(_ context.Context, id, why string) (bool, error) {
+	w.note("retire:" + why)
+	w.mu.Lock()
+	err := w.retireErr
+	w.mu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	if w.e.scalar("SELECT COUNT(*) FROM bots WHERE id=? AND deleted_at IS NULL", id) == int64(0) {
+		return false, nil
+	}
+	w.e.exec("UPDATE bots SET deleted_at=? WHERE id=?", db.Now(), id)
+	return true, nil
+}
+
+func (w *fakePromoteWorld) ScheduleRetentionAfterDelete() {
+	w.mu.Lock()
+	w.retention++
+	w.mu.Unlock()
+}
+
+func (w *fakePromoteWorld) PurgeBotDir(_ context.Context, id, host string) {
+	w.mu.Lock()
+	w.purged = append(w.purged, id+"@"+host)
+	w.mu.Unlock()
+}
+
+type promoteEnv struct {
+	*env
+	rec     *PromoteRecovery
+	intents *fakeIntents
+	world   *fakePromoteWorld
+	events  *recorder
+	locks   *appstate.BotLocks
+	child   string
+	newID   string
+}
+
+func newPromoteEnv(t *testing.T) *promoteEnv {
+	t.Helper()
+	e := newEnv(t)
+	pe := &promoteEnv{env: e, intents: newIntents(), world: &fakePromoteWorld{e: e, cfg: map[string]bool{}}, events: newRecorder(), locks: appstate.NewBotLocks(), newID: "new-bot"}
+	rec, err := NewPromoteRecovery(PromoteDeps{Store: e.store, Intents: pe.intents, World: pe.world, Locks: pe.locks, Events: pe.events, BootID: "boot-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.delay = func(int) time.Duration { return 5 * time.Millisecond }
+	t.Cleanup(rec.Close)
+	pe.rec = rec
+	parent := pe.bot("alfa", "claude", "p-local")
+	pe.child = pe.bot("kid", "claude", "p-local")
+	pe.exec("UPDATE bots SET managed_by='child', parent_bot_id=? WHERE id=?", parent, pe.child)
+	pe.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at) VALUES ('child-run',?,'running','idle',?,'/src/s.jsonl',?)",
+		pe.child, promoteSID, db.Now())
+	return pe
+}
+
+func (pe *promoteEnv) stopChild() {
+	pe.exec("UPDATE runs SET state='stopped', ended_at=? WHERE id='child-run'", db.Now())
+}
+
+func (pe *promoteEnv) payload(extra string) string {
+	return fmt.Sprintf(`{"new_id":%q,"name":"kid-top","project_id":"p-local","session_id":%q,"dest":"/dest/s.jsonl","created":["/dest","/dest/s.jsonl",7]%s}`, pe.newID, promoteSID, extra)
+}
+
+func (pe *promoteEnv) interrupted(payload string) string {
+	id := pe.intents.add("promote", pe.child, "local", payload)
+	old := "boot-1"
+	pe.intents.set(id, func(i *Intent) { i.Status, i.OwnerBoot, i.Attempts = "running", &old, 1 })
+	return id
+}
+
+func (pe *promoteEnv) childDeleted() bool {
+	return pe.scalar("SELECT COUNT(*) FROM bots WHERE id=? AND deleted_at IS NOT NULL", pe.child) == int64(1)
+}
+
+func (pe *promoteEnv) newRuns() int64 {
+	return pe.scalar("SELECT COUNT(*) FROM runs WHERE bot_id=?", pe.newID).(int64)
+}
+
+func TestAPromoteKilledAfterTheChildStoppedIsCompletedOnBoot(t *testing.T) {
+	for _, point := range []string{"promote_after_stop", "promote_after_create", "promote_after_start"} {
+		t.Run(point, func(t *testing.T) {
+			pe := newPromoteEnv(t)
+			pe.stopChild()
+			if point != "promote_after_stop" {
+				if err := pe.world.CreatePromotedBot(context.Background(), PromotedBot{ProjectID: "p-local", NewID: pe.newID, Name: "kid-top"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if point == "promote_after_start" {
+				if err := pe.rec.seedSessionRun(context.Background(), pe.child, pe.newID, promoteSID, "/dest/s.jsonl"); err != nil {
+					t.Fatal(err)
+				}
+				if err := pe.world.StartPromoted(context.Background(), pe.newID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pe.world.mu.Lock()
+			pe.world.calls, pe.world.created = nil, nil
+			pe.world.mu.Unlock()
+			id := pe.interrupted(pe.payload(`,"model":"opus","effort":null`))
+			ctx := context.Background()
+			pe.rec.RecoverHost(ctx, "local")
+			if !pe.childDeleted() || pe.intents.status(id) != "done" || pe.activeRunID(pe.newID) == "" {
+				t.Fatalf("child 收掉了、新 bot 起來了: %v", pe.world.calls)
+			}
+			runs := pe.newRuns()
+			pe.rec.RecoverHost(ctx, "local")
+			var wg sync.WaitGroup
+			for range 2 {
+				wg.Add(1)
+				go func() { defer wg.Done(); pe.rec.RecoverHost(ctx, "local") }()
+			}
+			wg.Wait()
+			if pe.newRuns() != runs || runs != 2 || pe.scalar("SELECT COUNT(*) FROM bots WHERE id=?", pe.newID) != int64(1) {
+				t.Fatalf("冪等，沒有多種／多起／多建：%d", runs)
+			}
+			want := map[string][]string{
+				"promote_after_stop":   {"finalize", "create", "start", "retire:promote_recovered"},
+				"promote_after_create": {"finalize", "start", "retire:promote_recovered"},
+				"promote_after_start":  {"finalize", "retire:promote_recovered"},
+			}[point]
+			if !reflect.DeepEqual(pe.world.calls, want) {
+				t.Fatalf("steps %v, want %v", pe.world.calls, want)
+			}
+			if point == "promote_after_stop" {
+				c := pe.world.created[0]
+				if c.Child.ID != pe.child || c.Name != "kid-top" || c.ProjectID != "p-local" || opt(c.Model) != "opus" || c.Effort != nil {
+					t.Fatalf("the target bot is created from the payload: %+v", c)
+				}
+			}
+			if pe.world.retention != 1 || !reflect.DeepEqual(pe.world.purged, []string{pe.child + "@local"}) {
+				t.Fatalf("retention=%d purged=%v", pe.world.retention, pe.world.purged)
+			}
+			var got []string
+			for _, ev := range pe.events.snapshot() {
+				for _, v := range ev.data {
+					got = append(got, ev.kind+":"+v.(string))
+				}
+			}
+			if !reflect.DeepEqual(got, []string{"bot_changed:" + pe.child, "bot_changed:" + pe.newID, "project_changed:p-local"}) {
+				t.Fatalf("events %v", got)
+			}
+		})
+	}
+}
+
+func TestAPromoteKilledBeforeTheChildWasStoppedIsAbandonedAndTheCopyRemoved(t *testing.T) {
+	pe := newPromoteEnv(t)
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.RecoverHost(context.Background(), "local")
+	if pe.intents.status(id) != "abandoned" || pe.childDeleted() || pe.activeRunID(pe.child) == "" {
+		t.Fatal("child 照跑")
+	}
+	if !reflect.DeepEqual(pe.world.removed, [][]string{{"/dest/s.jsonl", "/dest"}}) || !reflect.DeepEqual(pe.world.calls, []string{"remove"}) {
+		t.Fatalf("複製收回（反序、只收字串）：%v %v", pe.world.removed, pe.world.calls)
+	}
+}
+
+func TestAPromoteThatCannotBeCompletedGivesUpAndTellsAGM(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	pe.world.startErr = ports.NewLcConflict("native_resume_unavailable", nil)
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.RecoverHost(context.Background(), "local")
+	eventually(t, "the intent fails after MAX_ATTEMPTS", func() bool { return pe.intents.status(id) == "failed" })
+	pe.intents.mu.Lock()
+	notified := append([]string(nil), pe.intents.notified...)
+	pe.intents.mu.Unlock()
+	if !reflect.DeepEqual(notified, []string{id}) || pe.childDeleted() || pe.newRuns() != 1 {
+		t.Fatalf("AGM inbox 有一則 intent_failed、不回滾、只種一次：%v", notified)
+	}
+}
+
+func TestAPromoteWhoseFailureCannotBeRecordedIsStillRetriedByTheSameBoot(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	pe.world.startErr = errors.New("no transcript")
+	pe.intents.recordFails, pe.intents.ownedFails = true, true
+	id := pe.interrupted(pe.payload(""))
+	ctx := context.Background()
+	out := pe.rec.DriveOnce(ctx, id)
+	if !out.Retry() || pe.intents.status(id) != "running" || !strings.HasPrefix(out.Why, "cannot start the promoted bot: no transcript（且記不下失敗：") {
+		t.Fatalf("%v", out)
+	}
+	if out := pe.rec.DriveOnce(ctx, id); !out.Retry() {
+		t.Fatal("同一顆 boot 的下一輪要續做，不是 Finished")
+	}
+	pe.intents.recordFails, pe.intents.ownedFails = false, false
+	if out := pe.rec.DriveOnce(ctx, id); !out.Retry() || pe.intents.status(id) != "pending" {
+		t.Fatalf("失敗記下來了，之後照 MAX_ATTEMPTS 收斂：%v", out)
+	}
+}
+
+func TestASeedStraddlingAMillisecondStillStartsThePromotedBot(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	pe.rec.beforeSeed = func(string) { time.Sleep(5 * time.Millisecond) }
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.RecoverHost(context.Background(), "local")
+	seeded := pe.strings("SELECT started_at || '|' || ended_at || '|' || state || '|' || agent_status || '|' || native_session_id || '|' || transcript_path FROM runs WHERE bot_id = ? AND state='stopped'", pe.newID)
+	if len(seeded) != 1 {
+		t.Fatalf("%v", seeded)
+	}
+	parts := strings.Split(seeded[0], "|")
+	if parts[0] != parts[1] || parts[2] != "stopped" || parts[3] != "idle" || parts[4] != promoteSID || parts[5] != "/dest/s.jsonl" {
+		t.Fatalf("種的那列兩欄同一個時間戳：%v", parts)
+	}
+	if pe.activeRunID(pe.newID) == "" || pe.intents.status(id) != "done" {
+		t.Fatal("目標 bot 真的起來了")
+	}
+}
+
+func TestR2PromoteRecoveryRetiredOnlyEnqueuesScan(t *testing.T) {
+	for _, alreadyGone := range []bool{false, true} {
+		t.Run(fmt.Sprint(alreadyGone), func(t *testing.T) {
+			pe := newPromoteEnv(t)
+			pe.stopChild()
+			if alreadyGone {
+				pe.rec.beforeSeed = func(child string) { pe.exec("UPDATE bots SET deleted_at=? WHERE id=?", db.Now(), child) }
+			}
+			id := pe.interrupted(pe.payload(""))
+			if out := pe.rec.DriveOnce(context.Background(), id); !out.Finished() || pe.intents.status(id) != "done" {
+				t.Fatalf("%v", out)
+			}
+			want := 1
+			if alreadyGone {
+				want = 0
+			}
+			if pe.world.retention != want || len(pe.world.purged) != 1 {
+				t.Fatalf("retention=%d purged=%v", pe.world.retention, pe.world.purged)
+			}
+		})
+	}
+}
+
+func TestPromoteRecoveryFinalizesTheOwnedCopyBeforeNativeResume(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	id := pe.interrupted(pe.payload(`,"model":null,"effort":null,"source":"/payload/src.jsonl","source_identity":{"dev":66306,"ino":18446744073709551615},"staged_identity":{"dev":1,"ino":2,"extra":true}`))
+	if out := pe.rec.DriveOnce(context.Background(), id); !out.Finished() {
+		t.Fatalf("%v", out)
+	}
+	w := pe.world
+	if !reflect.DeepEqual(w.calls, []string{"finalize", "create", "start", "retire:promote_recovered"}) {
+		t.Fatalf("recovery must refresh before seeding or starting: %v", w.calls)
+	}
+	if !reflect.DeepEqual(w.finalized, []string{"/payload/src.jsonl→/dest/s.jsonl#" + promoteSID}) {
+		t.Fatalf("%v", w.finalized)
+	}
+	ids := w.identities[0]
+	if *ids[0] != (FileIdentity{Dev: 66306, Ino: 18446744073709551615}) || *ids[1] != (FileIdentity{Dev: 1, Ino: 2}) {
+		t.Fatalf("identities %+v %+v", ids[0], ids[1])
+	}
+	if got := pe.strings("SELECT transcript_path FROM runs WHERE bot_id = ? AND native_session_id = ? ORDER BY rowid DESC LIMIT 1", pe.newID, promoteSID); !reflect.DeepEqual(got, []string{"/dest/s.jsonl"}) {
+		t.Fatalf("seeded %v", got)
+	}
+}
+
+func TestAStoppedPromoteRecoveredBeforeFinalSyncUsesTheChildsRecordedTranscript(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	pe.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES ('older',?,'stopped','idle',?,'/src/older.jsonl','2020-01-01T00:00:00.000Z','2020-01-01T00:00:01.000Z')", pe.child, promoteSID)
+	pe.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES ('other-session',?,'stopped','idle','another','/src/other.jsonl','2099-01-01T00:00:00.000Z','2099-01-01T00:00:01.000Z')", pe.child)
+	id := pe.interrupted(pe.payload(""))
+	if out := pe.rec.DriveOnce(context.Background(), id); !out.Finished() || pe.intents.status(id) != "done" {
+		t.Fatalf("%v", out)
+	}
+	if !reflect.DeepEqual(pe.world.finalized, []string{"/src/s.jsonl→/dest/s.jsonl#" + promoteSID}) || pe.world.identities[0] != [2]*FileIdentity{nil, nil} {
+		t.Fatalf("%v", pe.world.finalized)
+	}
+	pe2 := pe.interrupted(pe.payload(""))
+	pe.exec("UPDATE runs SET transcript_path=NULL WHERE bot_id=?", pe.child)
+	pe.intents.set(pe2, func(i *Intent) { i.Status = "pending" })
+	if out := pe.rec.DriveOnce(context.Background(), pe2); !out.Retry() || out.Why != "the promote intent has no recorded source transcript" {
+		t.Fatalf("%v", out)
+	}
+}
+
+func TestPromoteRecoveryRefusesAnUnreadablePayloadOrIdentity(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	ctx := context.Background()
+	for payload, want := range map[string]string{
+		`not json`:       "the promote intent payload is unreadable",
+		`{"new_id":"x"}`: "the promote intent payload is unreadable",
+		`{"new_id":1,"name":"n","session_id":"s","dest":"d","project_id":"p"}`: "the promote intent payload is unreadable",
+		pe.payload(`,"source_identity":7`):                                     "the promote intent has invalid source_identity: ",
+		pe.payload(`,"source_identity":{"dev":1}`):                             "the promote intent has invalid source_identity: ",
+		pe.payload(`,"staged_identity":{"dev":-1,"ino":2}`):                    "the promote intent has invalid staged_identity: ",
+		pe.payload(`,"staged_identity":{"dev":1.5,"ino":2}`):                   "the promote intent has invalid staged_identity: ",
+	} {
+		id := pe.intents.add("promote", pe.child, "local", payload)
+		out := pe.rec.DriveOnce(ctx, id)
+		if !out.Retry() || !strings.HasPrefix(out.Why, want) || len(pe.world.calls) != 0 {
+			t.Fatalf("%s: %v", payload, out)
+		}
+		pe.intents.set(id, func(i *Intent) { i.Status = "abandoned" })
+	}
+}
+
+func TestPromoteRecoveryReportsEachStepThatCannotBeDone(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	ctx := context.Background()
+	id := pe.interrupted(pe.payload(""))
+	step := func(want string) {
+		t.Helper()
+		out := pe.rec.DriveOnce(ctx, id)
+		if !out.Retry() || out.Why != want {
+			t.Fatalf("want %q, got %v", want, out)
+		}
+		pe.intents.set(id, func(i *Intent) { i.Attempts = 1 })
+	}
+	pe.world.finalErr = errors.New("DestinationReplaced")
+	step("cannot finalize the promoted transcript: DestinationReplaced")
+	pe.world.finalErr, pe.world.createErr = nil, errors.New("not-in-config")
+	step("cannot create the promoted bot: not-in-config")
+	pe.world.createErr, pe.world.startErr = nil, ports.NewLcConflict("resume_required", nil)
+	step(`cannot start the promoted bot: ` + lcDebug(pe.world.startErr))
+	pe.world.startErr, pe.world.retireErr = nil, errors.New("boom")
+	step("cannot retire the child: boom")
+	pe.world.retireErr = nil
+	if out := pe.rec.DriveOnce(ctx, id); !out.Finished() || pe.intents.status(id) != "done" || pe.newRuns() != 2 {
+		t.Fatalf("%v", out)
+	}
+	gone := newPromoteEnv2(t, pe)
+	if out := pe.rec.DriveOnce(ctx, gone); !out.Retry() || out.Why != "the child is gone and the target bot was never created" {
+		t.Fatalf("%v", out)
+	}
+}
+
+func newPromoteEnv2(t *testing.T, pe *promoteEnv) string {
+	t.Helper()
+	id := pe.intents.add("promote", "no-such-child", "local", strings.Replace(pe.payload(`,"source":"/s"`), pe.newID, "another-new", 1))
+	return id
+}
+
+func TestPromoteRecoveryIsLocalOnlyAndLeavesOtherIntentsAlone(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	id := pe.interrupted(pe.payload(""))
+	del := pe.intents.add("delete_bot", pe.child, "local", `{"bots":[]}`)
+	ctx := context.Background()
+	pe.rec.RecoverHost(ctx, "far")
+	pe.intents.openFails = 1
+	pe.rec.RecoverHost(ctx, "local")
+	if pe.intents.status(id) != "running" || pe.intents.attempts(id) != 1 {
+		t.Fatal("a remote host or an unreadable list recovers nothing")
+	}
+	pe.intents.set(id, func(i *Intent) { i.Host = "elsewhere" })
+	pe.rec.RecoverHost(ctx, "local")
+	if pe.intents.status(id) != "done" || pe.intents.status(del) != "pending" {
+		t.Fatal("promote intents are recovered regardless of their host column; other kinds are not touched")
+	}
+}
+
+func TestALiveHandlerThatFinishedThePromoteWhileRecoveryWaitedForTheLockWins(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	id := pe.interrupted(pe.payload(""))
+	held, err := pe.locks.LockBot(context.Background(), ports.BotID(pe.child))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan Outcome, 1)
+	go func() { done <- pe.rec.DriveOnce(context.Background(), id) }()
+	eventually(t, "recovery claims the intent", func() bool { return pe.intents.attempts(id) == 2 })
+	pe.intents.set(id, func(i *Intent) { i.Status = "done" })
+	held.Unlock()
+	if out := <-done; !out.Finished() || len(pe.world.calls) != 0 {
+		t.Fatalf("%v %v", out, pe.world.calls)
+	}
+}
+
+func TestPromoteSpawnRetryDrivesUntilFinished(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	pe.world.mu.Lock()
+	pe.world.finalErr = errors.New("source busy")
+	pe.world.mu.Unlock()
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.SpawnRetry(id, "final transcript sync failed: source busy")
+	eventually(t, "the retry runs", func() bool { return pe.intents.attempts(id) >= 3 })
+	pe.world.mu.Lock()
+	pe.world.finalErr = nil
+	pe.world.mu.Unlock()
+	eventually(t, "the promote completes", func() bool { return pe.intents.status(id) == "done" })
+}
+
+func TestAZeroOrIncompletePromoteRecoveryFailsClosed(t *testing.T) {
+	pe := newPromoteEnv(t)
+	full := pe.rec.deps
+	for name, strip := range map[string]func(*PromoteDeps){
+		"store": func(d *PromoteDeps) { d.Store = nil }, "intents": func(d *PromoteDeps) { d.Intents = nil }, "world": func(d *PromoteDeps) { d.World = nil },
+		"locks": func(d *PromoteDeps) { d.Locks = nil }, "events": func(d *PromoteDeps) { d.Events = nil }, "boot": func(d *PromoteDeps) { d.BootID = "" },
+	} {
+		d := full
+		strip(&d)
+		if r, err := NewPromoteRecovery(d); err != ErrNotReady || r != nil {
+			t.Fatalf("missing %s must fail closed", name)
+		}
+	}
+	ctx := context.Background()
+	for _, r := range []*PromoteRecovery{nil, {}} {
+		r.RecoverHost(ctx, "local")
+		r.SpawnRetry("x", "y")
+		r.Close()
+		if out := r.DriveOnce(ctx, "x"); !out.Retry() {
+			t.Fatal("a zero recovery never reports Finished")
+		}
+	}
+}
+
+func TestPromoteIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
+	src := readRustSource(t, "../../../../daemon/src/promote_intents.rs")
+	for name, sql := range map[string]string{"sqlPromoteSource": sqlPromoteSource, "sqlPromoteSeed": sqlPromoteSeed, "sqlPromoteRuns": sqlPromoteRuns, "sqlPromoteStarted": sqlPromoteStarted} {
+		if !strings.Contains(src, `"`+collapseSpace(sql)+`"`) {
+			t.Errorf("%s is not verbatim in promote_intents.rs: %s", name, sql)
+		}
+	}
+	for _, s := range []string{
+		`if host != LOCAL_HOST {`,
+		`open.into_iter().filter(|i| i.kind == "promote")`,
+		`"the promote intent payload is unreadable"`,
+		`"the promote intent has no recorded source transcript"`,
+		`format!("the promote intent has invalid {key}: {e}")`,
+		`"` + whyChildNeverStopped + `"`,
+		`format!("cannot finalize the promoted transcript: {x:?}")`,
+		`"the child is gone and the target bot was never created"`,
+		`format!("cannot create the promoted bot: {x:#}")`,
+		`format!("cannot seed the session: {x}")`,
+		`format!("cannot start the promoted bot: {x:?}")`,
+		`format!("cannot retire the child: {x:#}")`,
+		`"` + whyPromoteRecovered + `"`,
+		`StartOpts { resume_native: true, resume_required: true, ..Default::default() }`,
+		`for path in created.iter().rev() {`,
+		`(s(&p, "new_id"), s(&p, "name"), s(&p, "session_id"), s(&p, "dest"), s(&p, "project_id"))`,
+		`lifecycle::purge_bot_dir(app, &child_id, LOCAL_HOST).await;`,
+		`format!("{why}（且記不下失敗：{e:#}）")`,
+		`format!("{why}（且記不下失敗：{e:#}；改寫回 pending 也失敗：{e2:#}）")`,
+	} {
+		if !strings.Contains(src, collapseSpace(s)) {
+			t.Errorf("promote_intents.rs drifted: %s", s)
+		}
+	}
+	if !strings.Contains(readRustSource(t, "../../../../daemon/src/promote.rs"), collapseSpace(`pub(crate) struct FileIdentity { pub(crate) dev: u64, pub(crate) ino: u64, }`)) {
+		t.Error("FileIdentity drifted")
+	}
+	if !strings.Contains(readRustSource(t, "../../../../crates/am-config/src/lib.rs"), `pub const LOCAL_HOST: &str = "local";`) || localHost != "local" {
+		t.Error("LOCAL_HOST drifted")
+	}
+}

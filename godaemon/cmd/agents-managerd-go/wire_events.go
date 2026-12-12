@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -11,6 +13,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
@@ -19,6 +24,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/updatewatch"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ws"
 )
 
@@ -64,10 +72,30 @@ type eventsInputs struct {
 	DefaultConnected      func(ctx context.Context, up bool)
 	SyncDefault           func(ctx context.Context) error
 	RefreshHerdrVersion   func(ctx context.Context, host string)
-	RecoverAfterReconnect func(ctx context.Context, host, session string)
 	ReconcileAndAutostart func(ctx context.Context, host string, autostart bool)
 	WantsReconcile        func(ctx context.Context, host, session string, data map[string]any) bool
 	RequestImmediatePass  func(host string)
+
+	Hosts             func(ctx context.Context) []events.TitleHost
+	HostFence         func(ctx context.Context, host string) (ports.HostFence, bool)
+	PollTitles        func(ctx context.Context, host, session, fallback string)
+	DefaultIsUp       func() bool
+	ClaudeIdentities  func(ctx context.Context, host string) []string
+	IdentityConfigDir func(ctx context.Context, host, identity string) (string, error)
+
+	HostTools          func(host string) (tools.HostTools, bool)
+	KindDisabled       func(ctx context.Context, host, kind string) bool
+	HerdrServerVersion func(ctx context.Context, host string) (string, bool)
+	CodexChangelog     func(ctx context.Context) (string, error)
+	AgyLatest          func(ctx context.Context) (string, error)
+	AutoUpdateKinds    func(ctx context.Context) []string
+	ChangelogDetected  func(ctx context.Context, event map[string]any)
+	CLIUpdate          func(ctx context.Context, host, kind, target string) error
+	AgyInstall         func(ctx context.Context, host string) (string, error)
+
+	ObserveRunScreen func(ctx context.Context, run db.Run, kind, screen string)
+	RetainRunState   func(ctx context.Context, active []string)
+	RetainBotState   func(ctx context.Context, live []string)
 }
 
 var pendingEventInputs = map[string]string{
@@ -93,10 +121,30 @@ var pendingEventInputs = map[string]string{
 	"Transcript":     "W1C #2520（閒置時同步 transcript）",
 	"Reconcile":      "W2 #2521（reconcile.Runner）",
 
-	"RecoverAfterReconnect": "#2537 已在 main（efe1a8a83）：指派 herdrrecovery.New(Deps) 的 Recover＋Publish；PassLock 用 reconcile.Runner.LockHostPass，Restarter 來自 W1A，Maintenance 為 herdr 升級／維護中旗標",
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
+
+	"Hosts":             "W6 #2525（hosts.list()：名稱、是否本機、是否連線）",
+	"HostFence":         "W6 #2525（hosts.fence(host)）",
+	"PollTitles":        "W1D #2529（herdr_for_session＋messages.Service.PollTitles）",
+	"DefaultIsUp":       "W1A #2518（default_connected 旗標）",
+	"ClaudeIdentities":  "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）",
+	"IdentityConfigDir": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）",
+
+	"HostTools":          "W6 #2525（tools.Cache 的每台主機快照）",
+	"KindDisabled":       "W1A #2518（identity_prefs::kind_disabled）",
+	"HerdrServerVersion": "W6 #2525（連線中主機最後一次 pong 的版本）",
+	"CodexChangelog":     "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
+	"AgyLatest":          "地基缺口：agy_install::latest_version 尚無 Go 實作",
+	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
+	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
+	"CLIUpdate":          "地基缺口：cli_update::start 尚無 Go 實作（衝突回 upstreamupdate.ErrInstallBusy）",
+	"AgyInstall":         "地基缺口：agy_install::install 尚無 Go 實作（忙碌回 upstreamupdate.ErrInstallBusy）",
+
+	"ObserveRunScreen": "W1D #2529（update watcher 每輪畫面的觀察者：background_jobs、claude_live、prompt_suggestion、codex_live＋prompt_cache.refresh_codex、grok_live、agy_live）",
+	"RetainRunState":   "W1D #2529（update watcher 每輪依 active run 清 per-run 帳：background_jobs、claude_live、agy_live、prompt_suggestion、compacting、cache_clock、prompt_cache、pane_typed、survey、codex_model_migration、blocked_reason）",
+	"RetainBotState":   "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
 }
 
 type statusInputs struct {
@@ -116,14 +164,16 @@ var pendingStatusInputs = map[string]string{
 }
 
 type eventsWiring struct {
-	in       eventsInputs
-	status   statusInputs
-	project  *botstatus.Projector
-	sink     *eventbus.Sink
-	turns    *eventbus.Turns
-	registry *events.Registry
-	ws       *ws.Handler
-	runtime  *eventsRuntime
+	in        eventsInputs
+	recovery  recoveryInputs
+	reconnect *reconnectRecovery
+	status    statusInputs
+	project   *botstatus.Projector
+	sink      *eventbus.Sink
+	turns     *eventbus.Turns
+	registry  *events.Registry
+	ws        *ws.Handler
+	runtime   *eventsRuntime
 }
 
 type eventsRuntime struct {
@@ -133,6 +183,159 @@ type eventsRuntime struct {
 	closer      *events.CloseHandler
 	global      *events.Global
 	worker      *events.Worker
+	titles      *events.TitlePoller
+	sessions    *claudesessionwatch.Watcher
+	upstream    *upstreamupdate.Runner
+	updates     *updatewatch.Watcher
+}
+
+func (c *core) hostIsCurrent(ctx context.Context, fence ports.HostFence) bool {
+	cur, ok := c.events.in.HostFence(ctx, fence.HostID)
+	return ok && cur.SameAuthority(fence)
+}
+
+func (c *core) readRunPane(ctx context.Context, run db.Run, lines int) (string, bool) {
+	if c.rt.RunPaneReader == nil || run.PaneID == nil {
+		return "", false
+	}
+	text, err := c.rt.RunPaneReader.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, uint32(lines))
+	if err != nil || text == nil {
+		return "", false
+	}
+	return *text, true
+}
+
+func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.Watcher, error) {
+	in := c.events.in
+	return updatewatch.New(updatewatch.Deps{
+		Store: c.store,
+		Disk: &updatewatch.DiskVersions{
+			Fence:     in.HostFence,
+			IsCurrent: c.hostIsCurrent,
+			Probe:     c.installedVersion,
+		},
+		ReadPane: c.readRunPane,
+		Observe:  in.ObserveRunScreen,
+		RetainRuns: func(ctx context.Context, active []string) {
+			codexupdate.RetainRuns(active)
+			in.RetainRunState(ctx, active)
+		},
+		RetainBots: in.RetainBotState,
+		BotHost: func(ctx context.Context, bot string) (string, error) {
+			var host string
+			err := c.store.Read(func(q db.CoreConn) error {
+				var err error
+				host, err = db.BotHost(ctx, q, bot)
+				return err
+			})
+			return host, err
+		},
+		ClaudeTarget: func(host string) (string, bool) { return upstream.Watch.LatestTargetForHost("claude", host) },
+		BotStatus:    botStatusEmitter{c}.EmitBotStatus,
+	})
+}
+
+func (c *core) hostExec(ctx context.Context, host, script string) (ports.ExecResult, error) {
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return ports.ExecResult{}, errors.New("主機不存在或連線中斷")
+	}
+	return c.rt.HostExec.Exec(ctx, fence, script, nil)
+}
+
+func (c *core) installedVersion(ctx context.Context, host, kind string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, upstreamupdate.VersionTimeout)
+	defer cancel()
+	res, err := c.hostExec(ctx, host, upstreamupdate.InstalledVersionScript(kind))
+	if err != nil {
+		return "", err
+	}
+	return upstreamupdate.ParseInstalledVersion(kind, res.Stdout)
+}
+
+func (c *core) emitUpstream(ctx context.Context, kind string, payload map[string]any) {
+	if err := c.bus.Emit(ctx, kind, payload); err != nil {
+		slog.Warn("upstream_update not emitted", "error", err)
+	}
+}
+
+type upstreamInstaller struct{ c *core }
+
+func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) error {
+	return u.c.events.in.CLIUpdate(ctx, host, kind, target)
+}
+
+func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string, error) {
+	return u.c.events.in.AgyInstall(ctx, host)
+}
+
+func (u upstreamInstaller) GrokUpdate(ctx context.Context, host string) error {
+	return upstreamupdate.GrokExec{Exec: u.c.hostExec}.Update(ctx, host, host == events.LocalHost)
+}
+
+func (u upstreamInstaller) DetectVersion(_ context.Context, host, kind string) (string, bool) {
+	ht, ok := u.c.events.in.HostTools(host)
+	if !ok || ht.Tools[kind].Version == nil {
+		return "", false
+	}
+	return *ht.Tools[kind].Version, true
+}
+
+func (c *core) hostNames(ctx context.Context) []string {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]string, len(hosts))
+	for i, h := range hosts {
+		out[i] = h.Name
+	}
+	return out
+}
+
+func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
+	in := c.events.in
+	return upstreamupdate.NewRunner(&upstreamupdate.Runner{
+		Watch: &upstreamupdate.Watch{},
+		Emit:  c.emitUpstream,
+		Live: upstreamupdate.Live{
+			Store:              c.store,
+			Fetch:              upstreamupdate.HTTPFetch{RT: c.deny, Delays: upstreamupdate.HTTPRetryDelays}.Get,
+			CodexChangelog:     in.CodexChangelog,
+			AgyLatest:          in.AgyLatest,
+			HostNames:          c.hostNames,
+			KindDisabled:       in.KindDisabled,
+			Tools:              in.HostTools,
+			InstalledVersion:   c.installedVersion,
+			HerdrServerVersion: in.HerdrServerVersion,
+		},
+		Last:         upstreamupdate.FileLast{FS: c.rt.LocalFS, Path: upstreamupdate.LastPath(c.rt.RuntimeMeta.DataDir())},
+		Attempts:     upstreamupdate.Attempts{FS: c.rt.LocalFS, Path: upstreamupdate.AttemptsPath(c.rt.RuntimeMeta.DataDir())},
+		Installer:    upstreamInstaller{c},
+		AutoKinds:    in.AutoUpdateKinds,
+		KindDisabled: in.KindDisabled,
+		KickDetected: in.ChangelogDetected,
+	})
+}
+
+func (c *core) hostScript(ctx context.Context, host, script string) (string, error) {
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return "", fmt.Errorf("找不到主機 %s", host)
+	}
+	ctx, cancel := context.WithTimeout(ctx, claudesessionwatch.ExecTimeout)
+	defer cancel()
+	res, err := c.rt.HostExec.Exec(ctx, fence, script, nil)
+	if err != nil {
+		return "", err
+	}
+	return res.Stdout + res.Stderr, nil
+}
+
+func (c *core) sessionWatchHosts(ctx context.Context) []claudesessionwatch.Host {
+	hosts := c.events.in.Hosts(ctx)
+	out := make([]claudesessionwatch.Host, len(hosts))
+	for i, h := range hosts {
+		out[i] = claudesessionwatch.Host{Name: h.Name, Connected: h.Local || h.Connected}
+	}
+	return out
 }
 
 type botStatusEmitter struct{ c *core }
@@ -208,7 +411,7 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 		DefaultConnected:      in.DefaultConnected,
 		SyncDefault:           in.SyncDefault,
 		RefreshHerdrVersion:   in.RefreshHerdrVersion,
-		RecoverAfterReconnect: in.RecoverAfterReconnect,
+		RecoverAfterReconnect: c.events.reconnect.Recover,
 		ReconcileAndAutostart: in.ReconcileAndAutostart,
 		WantsReconcile:        in.WantsReconcile,
 		RequestImmediatePass:  in.RequestImmediatePass,
@@ -216,8 +419,38 @@ func buildEventsRuntime(c *core) (*eventsRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
+	titles, err := events.NewTitlePoller(events.TitleDeps{
+		Hosts:            in.Hosts,
+		SessionFor:       in.Sessions.SessionFor,
+		Poll:             in.PollTitles,
+		MainSession:      in.MainSession,
+		DefaultConnected: in.DefaultIsUp,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := claudesessionwatch.NewWatcher(c.store, claudesessionwatch.Real{
+		Exec:             c.hostScript,
+		ClaudeIdentities: in.ClaudeIdentities,
+		ConfigDir:        in.IdentityConfigDir,
+	}, c.sessionWatchHosts, c.rt.Clock.Now)
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := buildUpstreamRunner(c)
+	if err != nil {
+		return nil, err
+	}
+	updates, err := buildUpdateWatcher(c, upstream)
+	if err != nil {
+		return nil, err
+	}
 	return &eventsRuntime{
 		c:           c,
+		titles:      titles,
+		sessions:    sessions,
+		upstream:    upstream,
+		updates:     updates,
 		statusLines: events.NewStatusLines(c.rt.BotLock, in.StatusProcessor, c.rt.BgTasks),
 		status:      status,
 		closer:      closer,
@@ -273,6 +506,10 @@ func (r *eventsRuntime) loops() []loop {
 		{name: "events-global", run: r.runGlobal},
 		{name: "hook-inbox-worker", restartable: true, run: r.worker.Run},
 		{name: "status-repair", run: r.status.RunRepairLoop},
+		{name: "title-poller", restartable: true, run: r.titles.Run},
+		{name: "claude-session-watch", restartable: true, run: r.sessions.Run},
+		{name: "upstream-update", restartable: true, run: r.upstream.Run},
+		{name: "update-watcher", restartable: true, run: r.updates.Run},
 	}
 }
 
@@ -300,6 +537,7 @@ func wireEventBus(c *core) error {
 	c.rt.EventSink = shadowSink{c.events.sink}
 	c.rt.TurnEvents = shadowTurns{c.events.turns}
 	c.events.registry = events.NewRegistry()
+	c.events.reconnect = &reconnectRecovery{c: c}
 	return nil
 }
 
@@ -381,7 +619,8 @@ func pendingProblems(in any, path, table string, pending map[string]string) []st
 
 func (w *eventsWiring) inputProblems() []string {
 	problems := pendingProblems(w.in, "events.in", "pendingEventInputs", pendingEventInputs)
-	return append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
+	problems = append(problems, pendingProblems(w.status, "events.status", "pendingStatusInputs", pendingStatusInputs)...)
+	return append(problems, pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)...)
 }
 
 var liveWS atomic.Pointer[ws.Handler]

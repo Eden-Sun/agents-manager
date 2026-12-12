@@ -16,7 +16,7 @@ import (
 )
 
 func cacheRead(c *TailCache, key string, now time.Time, reads *atomic.Int32, value string) string {
-	v, _, _ := c.ReadThrough(key, func() time.Time { return now }, func() (string, bool) {
+	v, _, _ := c.ReadThrough(context.Background(), key, func() time.Time { return now }, func() (string, bool) {
 		reads.Add(1)
 		return value, true
 	})
@@ -49,7 +49,7 @@ func TestAFailedReadIsNotRetriedWithinTheFreshWindow(t *testing.T) {
 	base := time.Now()
 	reads := 0
 	for range 3 {
-		v, ok, _ := c.ReadThrough("run-x", func() time.Time { return base }, func() (string, bool) {
+		v, ok, _ := c.ReadThrough(context.Background(), "run-x", func() time.Time { return base }, func() (string, bool) {
 			reads++
 			return "", false
 		})
@@ -74,7 +74,7 @@ func TestConcurrentRequestsShareOneRead(t *testing.T) {
 	}
 	first, second := make(chan res, 1), make(chan res, 1)
 	go func() {
-		v, _, fresh := c.ReadThrough("run-c", func() time.Time { return base }, func() (string, bool) {
+		v, _, fresh := c.ReadThrough(context.Background(), "run-c", func() time.Time { return base }, func() (string, bool) {
 			reads.Add(1)
 			close(started)
 			<-release
@@ -84,7 +84,7 @@ func TestConcurrentRequestsShareOneRead(t *testing.T) {
 	}()
 	<-started
 	go func() {
-		v, _, fresh := c.ReadThrough("run-c", func() time.Time { return base }, func() (string, bool) {
+		v, _, fresh := c.ReadThrough(context.Background(), "run-c", func() time.Time { return base }, func() (string, bool) {
 			reads.Add(1)
 			return "second", true
 		})

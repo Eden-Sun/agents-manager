@@ -1,0 +1,508 @@
+package remote
+
+import (
+	"bufio"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
+)
+
+const (
+	ListTimeout     = 30 * time.Second
+	FileHeadTimeout = 30 * time.Second
+	FileIdleTimeout = 60 * time.Second
+	FileSlots       = 4
+	defaultLsof     = "/usr/sbin/lsof"
+	walkMaxDepth    = 32
+	agyOutboxPrefix = "agy-images/"
+	shareKeepDays   = 14
+)
+
+//go:embed delete_remote.py
+var deleteRemotePy string
+
+var (
+	slotsMu sync.Mutex
+	slots   = map[string]chan struct{}{}
+)
+
+func FileSlot(host string) chan struct{} {
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
+	s, ok := slots[host]
+	if !ok {
+		s = make(chan struct{}, FileSlots)
+		slots[host] = s
+	}
+	return s
+}
+
+func RemoteDir(home, instance string, hasInstance bool, botID string) (string, bool) {
+	if botID == "" || !strings.HasPrefix(home, "/") {
+		return "", false
+	}
+	for _, r := range home {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	for i := 0; i < len(botID); i++ {
+		c := botID[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return "", false
+		}
+	}
+	var parts []string
+	for _, part := range strings.Split(home, "/") {
+		if part == "" {
+			continue
+		}
+		if part == "." || part == ".." {
+			return "", false
+		}
+		parts = append(parts, part)
+	}
+	prefix := ""
+	if len(parts) > 0 {
+		prefix = "/" + strings.Join(parts, "/")
+	}
+	return prefix + "/" + hosts.RemoteRootFor(instance, hasInstance) + "/outbox/" + botID, true
+}
+
+func UnreachableBody(host string) map[string]any {
+	return map[string]any{"reason": "outbox_remote_unreachable", "host": host}
+}
+
+func DirectoryIdentityHelpers() string {
+	return `am_enter_dir() {
+  case "$D" in /*) ;; *) return 1 ;; esac
+  CDPATH= cd -P / 2>/dev/null || return 1
+  rest=${D#/}
+  physical=/
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      */*) part=${rest%%/*}; rest=${rest#*/} ;;
+      *) part=$rest; rest= ;;
+    esac
+    [ -n "$part" ] || continue
+    if [ ! -d "$part" ]; then
+      if [ -e "$part" ] || [ -L "$part" ]; then return 1; else return 2; fi
+    fi
+    [ ! -L "$part" ] || return 1
+    if [ "$physical" = "/" ]; then expected="/$part"; else expected="$physical/$part"; fi
+    CDPATH= cd -P "$part" 2>/dev/null || return 1
+    physical=$(pwd -P) || return 1
+    [ "$physical" = "$expected" ] || return 1
+  done
+  [ "$D" -ef . ]
+}
+am_dir_same() {
+  [ ! -L "$D" ] && [ "$D" -ef . ]
+}
+`
+}
+
+func ListScript(dir string) string { return listScriptInner(dir, "", "", defaultLsof, false) }
+
+func ListScriptKeep(dir string) string { return listScriptInner(dir, "", "", defaultLsof, true) }
+
+func ListScriptRaceWithLsof(dir, beforeOpen, afterOpen, lsofPath string) string {
+	return listScriptInner(dir, beforeOpen, afterOpen, lsofPath, false)
+}
+
+func listScriptInner(dir, beforeOpen, afterOpen, lsofPath string, keep bool) string {
+	gc := ""
+	if !keep {
+		ttl := outbox.TTLSecs / 60
+		gc = fmt.Sprintf("if ! find . -mindepth 1 -type f -mmin +%d -cmin +%d -exec rm -f {} + 2>/dev/null; then\n  printf 'AM_OUTBOX_UNTRUSTED\\n'\n  exit 0\nfi\nfind . -mindepth 1 -type d -empty -delete 2>/dev/null", ttl, ttl)
+	}
+	return "D=" + hosts.SHQuote(dir) + "\n" + DirectoryIdentityHelpers() + `
+am_enter_dir
+enter_status=$?
+case "$enter_status" in
+  0) ;;
+  2) printf 'AM_OUTBOX_OK\nAM_OUTBOX_DONE\n'; exit 0 ;;
+  *) printf 'AM_OUTBOX_UNTRUSTED\n'; exit 0 ;;
+esac
+` + gc + `
+if stat -c %Y . >/dev/null 2>&1; then G=1; else G=; fi
+printf 'AM_OUTBOX_OK\n'
+am_list_entry() {
+  exec 3<&-
+  exec 3< "$F" || return 0
+  ` + afterOpen + `
+  if ! am_dir_same || [ -L "$F" ] || [ ! -f "$F" ]; then exec 3<&-; return 0; fi
+  cur=.
+  rest=${F#./}
+  while case "$rest" in */*) true;; *) false;; esac; do
+    comp=${rest%%/*}
+    rest=${rest#*/}
+    cur="$cur/$comp"
+    if [ -L "$cur" ] || [ ! -d "$cur" ]; then exec 3<&-; return 0; fi
+  done
+  ` + admin.FileIdentityHelpers(lsofPath) + `
+  if ! am_same; then exec 3<&-; return 0; fi
+  if [ -n "$G" ]; then
+    m=$(stat -L -c '%s %Y %Z' /dev/fd/3) || { exec 3<&-; return 0; }
+  else
+    m=$(stat -L -f '%z %m %c' /dev/fd/3) || { exec 3<&-; return 0; }
+  fi
+  if ! am_singlelink; then exec 3<&-; return 0; fi
+  h=$(head -c 64 <&3 | od -An -tx1 | tr -d ' \n')
+  printf '%s\t%s\t%s\n' "$m" "$h" "$N"
+  exec 3<&-
+}
+find . -mindepth 1 -maxdepth 33 \( -name '.*' -prune \) -o \( -type f ! -name '.*' -print \) 2>/dev/null | while IFS= read -r f; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  N=${f#./}
+  case "$N" in *[[:cntrl:]]*) continue;; esac
+  F="$f"
+  ` + beforeOpen + `
+  am_list_entry 2>/dev/null
+done
+printf 'AM_OUTBOX_DONE\n'
+`
+}
+
+func HexBytes(hex string) []byte {
+	out := []byte{}
+	for i := 0; i < len(hex)/2; i++ {
+		v, err := strconv.ParseUint(hex[i*2:i*2+2], 16, 8)
+		if err != nil {
+			continue
+		}
+		out = append(out, byte(v))
+	}
+	return out
+}
+
+func agyOutboxName(name string) bool {
+	rest, ok := strings.CutPrefix(name, agyOutboxPrefix)
+	if !ok {
+		return false
+	}
+	i := strings.LastIndexByte(rest, '.')
+	if i < 0 {
+		return false
+	}
+	sha, ext := rest[:i], rest[i+1:]
+	if len(sha) != 64 {
+		return false
+	}
+	for j := 0; j < len(sha); j++ {
+		c := sha[j]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	switch ext {
+	case "jpg", "png", "gif", "webp":
+		return true
+	}
+	return false
+}
+
+type Entry struct {
+	Name          string  `json:"name"`
+	Size          uint64  `json:"size"`
+	Modified      uint64  `json:"modified"`
+	ExpiresAt     *uint64 `json:"expires_at"`
+	RemainingSecs *uint64 `json:"remaining_secs"`
+}
+
+func ParseList(out string, now uint64) ([]Entry, bool) { return parseListWith(out, now, false) }
+
+func ParseListKeep(out string, now uint64) ([]Entry, bool) { return parseListWith(out, now, true) }
+
+func rustLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	s = strings.TrimSuffix(s, "\n")
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+	return lines
+}
+
+func parseListWith(out string, now uint64, keep bool) ([]Entry, bool) {
+	payload, ok := strings.CutPrefix(out, "AM_OUTBOX_OK\n")
+	if !ok {
+		return nil, false
+	}
+	payload, ok = strings.CutSuffix(payload, "AM_OUTBOX_DONE\n")
+	if !ok {
+		return nil, false
+	}
+	type row struct {
+		name                   string
+		size, modified, landed uint64
+	}
+	var files []row
+	for _, line := range rustLines(payload) {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		meta := strings.Fields(parts[0])
+		if len(meta) < 2 {
+			continue
+		}
+		size, err1 := strconv.ParseUint(meta[0], 10, 64)
+		modified, err2 := strconv.ParseUint(meta[1], 10, 64)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		var changed uint64
+		if len(meta) > 2 {
+			if c, err := strconv.ParseUint(meta[2], 10, 64); err == nil {
+				changed = c
+			}
+		}
+		name := parts[2]
+		if _, ok := SafeName("", name); !ok || agyOutboxName(name) || outbox.ContentIsWithheld(HexBytes(parts[1])) {
+			continue
+		}
+		files = append(files, row{name, size, modified, max(modified, changed)})
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		if files[i].landed != files[j].landed {
+			return files[i].landed > files[j].landed
+		}
+		return files[i].name < files[j].name
+	})
+	if len(files) > outbox.MaxEntries {
+		files = files[:outbox.MaxEntries]
+	}
+	entries := make([]Entry, 0, len(files))
+	for _, f := range files {
+		e := Entry{Name: f.name, Size: f.size, Modified: f.modified}
+		if !keep {
+			exp := f.landed + outbox.TTLSecs
+			rem := uint64(0)
+			if exp > now {
+				rem = exp - now
+			}
+			e.ExpiresAt, e.RemainingSecs = &exp, &rem
+		}
+		entries = append(entries, e)
+	}
+	return entries, true
+}
+
+func ListBody(dir, host string, keep bool, out string, execErr error, now uint64) map[string]any {
+	var ttl any = uint64(outbox.TTLSecs)
+	if keep {
+		ttl = nil
+	}
+	if execErr != nil {
+		return map[string]any{"files": []Entry{}, "ttl_secs": ttl, "reason": "outbox_remote_unreachable", "host": host}
+	}
+	files, ok := parseListWith(out, now, keep)
+	if !ok {
+		return map[string]any{"files": []Entry{}, "ttl_secs": ttl, "reason": "outbox_untrusted"}
+	}
+	if keep {
+		return map[string]any{"dir": dir, "host": host, "ttl_secs": nil, "kept": true, "keep_days": shareKeepDays, "files": files}
+	}
+	return map[string]any{"dir": dir, "host": host, "ttl_secs": uint64(outbox.TTLSecs), "files": files}
+}
+
+func DisconnectedListBody(host string, keep bool) map[string]any {
+	b := UnreachableBody(host)
+	b["files"] = []Entry{}
+	if keep {
+		b["ttl_secs"] = nil
+	} else {
+		b["ttl_secs"] = uint64(outbox.TTLSecs)
+	}
+	return b
+}
+
+func SafeName(dir, requested string) (string, bool) {
+	name := requested
+	if dir != "" {
+		if rest, ok := strings.CutPrefix(requested, dir); ok {
+			if r, ok := strings.CutPrefix(rest, "/"); ok {
+				name = r
+			}
+		}
+	}
+	if name == "" || strings.ContainsAny(name, "\x00\n\r\\") {
+		return "", false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	parts := strings.Split(name, "/")
+	if len(parts) > walkMaxDepth+1 {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == "" || strings.HasPrefix(p, ".") || p == ".." || outbox.WithheldName(p) {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+func FileScript(dir, name string) string {
+	return FileScriptRaceWithLsof(dir, name, "", "", defaultLsof)
+}
+
+func FileScriptRaceWithLsof(dir, name, gap, afterPathChecks, lsofPath string) string {
+	return "D=" + hosts.SHQuote(dir) + "\n" + DirectoryIdentityHelpers() + `
+if ! am_enter_dir; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
+F=./` + hosts.SHQuote(name) + `
+cur=.
+rest=${F#./}
+while case "$rest" in */*) true;; *) false;; esac; do
+  comp=${rest%%/*}
+  rest=${rest#*/}
+  cur="$cur/$comp"
+  if [ -L "$cur" ] || [ ! -d "$cur" ]; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
+done
+if stat -c %Y . >/dev/null 2>&1; then G=1; else G=; fi
+` + admin.FileIdentityHelpers(lsofPath) + `
+{
+` + gap + `
+if ! am_dir_same || [ -L "$F" ] || [ ! -f "$F" ]; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
+` + afterPathChecks + `
+if ! am_same || ! am_singlelink; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
+if [ -n "$G" ]; then
+  sz=$(stat -L -c '%s' /dev/fd/3 2>/dev/null)
+else
+  sz=$(stat -L -f '%z' /dev/fd/3 2>/dev/null)
+fi
+case "$sz" in ''|*[!0-9]*) printf 'AM_OUTBOX_MISSING\n'; exit 0;; esac
+if [ "$sz" -gt ` + strconv.FormatUint(outbox.MaxBytes, 10) + ` ]; then printf 'AM_OUTBOX_TOO_LARGE %s\n' "$sz"; exit 0; fi
+printf 'AM_OUTBOX_FILE %s\n' "$sz"
+if [ "$sz" -gt 0 ]; then head -c "$sz" <&3; fi
+exit 0
+} 2>/dev/null 3< "$F" || printf 'AM_OUTBOX_MISSING\n'
+`
+}
+
+type OpeningKind int
+
+const (
+	OpeningMissing OpeningKind = iota
+	OpeningTooLarge
+	OpeningFile
+)
+
+type Opening struct {
+	Kind OpeningKind
+	Len  uint64
+	Head []byte
+}
+
+func digits(s string) (uint64, bool) {
+	if s == "" || len(s) > 20 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	return n, err == nil
+}
+
+var errProtocol = errors.New("outbox remote: protocol error")
+
+func ReadOpening(r *bufio.Reader) (Opening, error) {
+	var line []byte
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return Opening{}, err
+		}
+		if b == '\n' {
+			break
+		}
+		if len(line) >= 64 {
+			return Opening{}, errProtocol
+		}
+		line = append(line, b)
+	}
+	s := string(line)
+	if !utf8.Valid(line) {
+		return Opening{}, errProtocol
+	}
+	s = strings.TrimRightFunc(s, unicode.IsSpace)
+	if s == "AM_OUTBOX_MISSING" {
+		return Opening{Kind: OpeningMissing}, nil
+	}
+	if n, ok := strings.CutPrefix(s, "AM_OUTBOX_TOO_LARGE "); ok {
+		v, ok := digits(n)
+		if !ok {
+			return Opening{}, errProtocol
+		}
+		return Opening{Kind: OpeningTooLarge, Len: v}, nil
+	}
+	n, ok := strings.CutPrefix(s, "AM_OUTBOX_FILE ")
+	if !ok {
+		return Opening{}, errProtocol
+	}
+	l, ok := digits(n)
+	if !ok || l > outbox.MaxBytes {
+		return Opening{}, errProtocol
+	}
+	head := make([]byte, min(l, 64))
+	if _, err := io.ReadFull(r, head); err != nil {
+		return Opening{}, err
+	}
+	return Opening{Kind: OpeningFile, Len: l, Head: head}, nil
+}
+
+func DeleteCommand() string {
+	return "if command -v python3 >/dev/null 2>&1; then exec python3 -I -c " + hosts.SHQuote(deleteRemotePy) + "; fi; printf 'unavailable\\n'"
+}
+
+func DeletePayload(dir, name string) ([]byte, error) {
+	return json.Marshal([]string{dir, name})
+}
+
+type DeleteOutcome int
+
+const (
+	DeleteDone DeleteOutcome = iota
+	DeleteGone
+	DeleteInvalid
+	DeleteChanged
+	DeleteUnavailable
+	DeleteFailed
+)
+
+func ParseDeleteResult(out string) (DeleteOutcome, string) {
+	switch s := strings.TrimSpace(out); s {
+	case "deleted":
+		return DeleteDone, ""
+	case "gone":
+		return DeleteGone, ""
+	case "untrusted":
+		return DeleteInvalid, ""
+	case "changed":
+		return DeleteChanged, ""
+	case "unavailable":
+		return DeleteUnavailable, ""
+	default:
+		if m, ok := strings.CutPrefix(s, "failed: "); ok {
+			return DeleteFailed, m
+		}
+		return DeleteFailed, "remote outbox delete failed"
+	}
+}

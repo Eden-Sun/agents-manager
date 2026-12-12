@@ -116,7 +116,7 @@ func wireAPIBot(c *core) error {
 		Sandbox:       src,
 		Exec:          c.rt.HostExec,
 		Remote:        src.remote,
-		BotWebDefault: func(config.Config, db.Bot) (bool, bool) { return false, false },
+		BotWebDefault: botWebDefault,
 	})
 	if err != nil {
 		return err
@@ -304,4 +304,15 @@ func (s apibotSources) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec
 		return port.ExecSandboxed(ctx, spec)
 	}
 	return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
+}
+
+func botWebDefault(cfg config.Config, bot db.Bot) (bool, bool) {
+	for _, p := range cfg.Projects {
+		for _, b := range p.Bots {
+			if (b.ID != nil && *b.ID == bot.ID) || b.Name == bot.Name {
+				return b.WebSearch, b.WebFetch
+			}
+		}
+	}
+	return false, false
 }

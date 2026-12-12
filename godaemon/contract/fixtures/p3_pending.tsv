@@ -113,11 +113,10 @@ PUT	/api/supervisor/ops-alerts	P3-4m #2492
 PATCH	/api/supervisor/ops-alerts	P3-4m #2492	
 DELETE	/api/supervisor/ops-alerts	P3-4m #2492	
 DELETE	/api/hosts/{name}	P3-5b #2481	
-GET	/api/projects/{id}/issues	P3-4n-a #2501	
-POST	/api/projects/{id}/issues	P3-4n-a #2501	
-PUT	/api/projects/{id}/issues	P3-4n-a #2501	
-PATCH	/api/projects/{id}/issues	P3-4n-a #2501	
-DELETE	/api/projects/{id}/issues	P3-4n-a #2501	
+POST	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/bots/{id}/pending-question	P3-4n-b #2502	
 PUT	/api/bots/{id}/pending-question	P3-4n-b #2502	
 PATCH	/api/bots/{id}/pending-question	P3-4n-b #2502	
@@ -221,11 +220,10 @@ POST	/api/hosts/{name}/kinds/{kind}/prelogin-update	P3-5b #2481
 POST	/api/hosts/{name}/agy/install	P3-5b #2481	
 GET	/api/supervisor/responder/persona	P3-4m #2492	
 PUT	/api/supervisor/responder/persona	P3-4m #2492	
-GET	/api/projects/{id}/issues/{number}	P3-4n-a #2501	
-POST	/api/projects/{id}/issues/{number}	P3-4n-a #2501	
-PUT	/api/projects/{id}/issues/{number}	P3-4n-a #2501	
-PATCH	/api/projects/{id}/issues/{number}	P3-4n-a #2501	
-DELETE	/api/projects/{id}/issues/{number}	P3-4n-a #2501	
+POST	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/projects/{id}/schedules/rebind	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/schedules/rebind	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/schedules/rebind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -345,11 +343,10 @@ GET	/api/openai-api/balance	P3-5i #2469
 PUT	/api/openai-api/balance-anchor	P3-5i #2469	
 GET	/api/claude-api/cap	P3-5i #2469	
 PUT	/api/claude-api/cap	P3-5i #2469	
-GET	/api/projects/{id}/github/refresh	P3-4n-a #2501	
-POST	/api/projects/{id}/github/refresh	P3-4n-a #2501	
-PUT	/api/projects/{id}/github/refresh	P3-4n-a #2501	
-PATCH	/api/projects/{id}/github/refresh	P3-4n-a #2501	
-DELETE	/api/projects/{id}/github/refresh	P3-4n-a #2501	
+GET	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/identities/{name}	P3-5a #2473	設定寫入層
 POST	/api/panes/{id}/close	P3-4i #2486	
 GET	/api/supervisor/responder/stop	P3-4m #2492	
@@ -413,11 +410,10 @@ GET	/api/supervisor/fallback	P3-4m #2492
 PUT	/api/supervisor/fallback	P3-4m #2492	
 PATCH	/api/supervisor/fallback	P3-4m #2492	
 DELETE	/api/supervisor/fallback	P3-4m #2492	
-GET	/api/projects/{id}/submodules	P3-4n-a #2501	
-POST	/api/projects/{id}/submodules	P3-4n-a #2501	
-PUT	/api/projects/{id}/submodules	P3-4n-a #2501	
-PATCH	/api/projects/{id}/submodules	P3-4n-a #2501	
-DELETE	/api/projects/{id}/submodules	P3-4n-a #2501	
+POST	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/supervisor/responder/setup	P3-4m #2492	
 POST	/api/supervisor/responder/setup	P3-4m #2492	
 PUT	/api/supervisor/responder/setup	P3-4m #2492	
