@@ -6,9 +6,9 @@ import (
 )
 
 const (
-	ProviderOpenAI     = "openai"
-	ProviderAnthropic  = "anthropic"
-	ProviderGemini     = "gemini"
+	ProviderOpenAI    = "openai"
+	ProviderAnthropic = "anthropic"
+	ProviderGemini    = "gemini"
 )
 
 type Watcher struct {

@@ -22,6 +22,7 @@ import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
+import { GeminiApiSettings } from './GeminiApiSettings'
 import { KindDisplayToggle } from './KindTag'
 import { KeepAwakeToggle } from './KeepAwakeToggle'
 import { LanguageToggle } from './LanguageToggle'
@@ -244,7 +245,7 @@ export function EnvShell() {
           hidden={activeTab !== 'claude-api'}
         >
           <h2 className="page-title">Claude API</h2>
-          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} />
+          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} />
         </section>
 
         <section
@@ -256,6 +257,17 @@ export function EnvShell() {
         >
           <h2 className="page-title">OpenAI API</h2>
           <OpenAiApiPanel />
+        </section>
+
+        <section
+          role="tabpanel"
+          id="env-panel-gemini-api"
+          aria-labelledby="env-tab-gemini-api"
+          className="env-tabpanel"
+          hidden={activeTab !== 'gemini-api'}
+        >
+          <h2 className="page-title">Gemini API</h2>
+          <GeminiApiSettings />
         </section>
 
         <section

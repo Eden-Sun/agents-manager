@@ -632,6 +632,7 @@ func (c *core) claudeAPI(keys keyfile.Store) (*aiConfig, *claudeapi.API) {
 			Settings: c.ai.config, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
 			Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.paidHTTPPort(), Clock: c.rt.Clock}},
 			OpenAI: claudeapi.OpenAIClient{HTTP: c.paidHTTPPort()}, OpenAIEndpoint: openai.OfficialEndpoint,
+			Gemini: claudeapi.GeminiClient{HTTP: c.paidHTTPPort()}, GeminiEndpoint: claudeapi.GeminiOfficialBase,
 			Spend: &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(c.rt.RuntimeMeta.DataDir())},
 		}
 	}

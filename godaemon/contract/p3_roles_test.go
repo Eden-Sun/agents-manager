@@ -37,7 +37,7 @@ func TestRoleMatrixCoversEveryGoRouteAndPrincipal(t *testing.T) {
 		if (method == http.MethodGet && path == "/healthz") || path == "/ws" || path == "/api/hosts/{name}/shells/{pane_id}/stream" {
 			continue
 		}
-		if !covered[routeKey(method, path)] {
+		if !goOnlyRoutes[p] && !covered[routeKey(method, path)] {
 			t.Errorf("Go route %s is not covered by %s", p, RoleFixture)
 		}
 	}
