@@ -211,8 +211,8 @@
         for script in [crate::tools::PROBE_SH, crate::tools::ALIAS_SH, crate::tools::HERDR_CLI_SH] {
             let prefix = remote_path_prefix("/opt/fake tools/bin");
             let wrapped = format!("{prefix}{script}");
-            assert_eq!(wrapped.strip_prefix(&prefix), Some(script));
-            assert_eq!(wrapped.matches(&prefix).count(), 1);
+            assert_eq!(wrapped.strip_prefix(prefix.as_str()), Some(script));
+            assert_eq!(wrapped.matches(prefix.as_str()).count(), 1);
             assert_eq!(format!("{}{script}", remote_path_prefix("")), script);
         }
     }
