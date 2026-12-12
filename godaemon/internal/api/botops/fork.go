@@ -87,11 +87,17 @@ func forkBot(ctx context.Context, rt *Runtime, q request) (map[string]any, error
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+	admitted := false
+	defer func() {
+		if !admitted {
+			<-forkLock
+		}
+	}()
 	op, err := admitFork(ctx, rt, q.id, requestID, requested)
 	if err != nil {
-		<-forkLock
 		return nil, err
 	}
+	admitted = true
 	return apicore.Detach(ctx, rt.Tasks, op.targetBotID, func(bg context.Context) (map[string]any, error) {
 		defer func() { <-forkLock }()
 		return finishFork(bg, rt, op)
