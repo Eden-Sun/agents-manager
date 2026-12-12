@@ -179,6 +179,10 @@ func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
 	if !gatedRoute(method, escaped) {
 		return nil
 	}
+	return rv.roleRequired(bot)
+}
+
+func (rv Resolver) roleRequired(bot string) *Rejection {
 	role, err := rv.roleOf(bot)
 	if err != nil {
 		return unavailable()
@@ -192,6 +196,22 @@ func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
 		"message": "這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者",
 		"bot_id":  bot,
 	})
+}
+
+func IsAgmGatedPattern(pattern string) bool {
+	for _, g := range agmGatePairs {
+		if g.pattern == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+func (rv Resolver) AgmGate405(p Principal, pattern string) *Rejection {
+	if p.Kind != Bot || !IsAgmGatedPattern(pattern) {
+		return nil
+	}
+	return rv.roleRequired(p.BotID)
 }
 
 func gatedRoute(method, escaped string) bool {

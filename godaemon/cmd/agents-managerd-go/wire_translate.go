@@ -156,7 +156,7 @@ func wireAIText(c *core) error {
 		return errors.New("ai_text needs the config store from the hosts domain")
 	}
 	cfg := &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
-	keys := keyfile.Store{Files: c.rt.LocalFS}
+	keys := c.keyStore()
 	dataDir := c.rt.RuntimeMeta.DataDir()
 	api := &claudeapi.API{
 		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},

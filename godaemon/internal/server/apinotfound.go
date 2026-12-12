@@ -7,6 +7,8 @@ import (
 
 const apiRouteNotFoundBody = `{"error":"not_found","what":"route"}`
 
+const APIRouteNotFoundBody = apiRouteNotFoundBody
+
 func APIRouteNotFound(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if p := r.URL.EscapedPath(); p != "/api" && !strings.HasPrefix(p, "/api/") {
