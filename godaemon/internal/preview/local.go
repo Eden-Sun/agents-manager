@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"net"
 	"strconv"
@@ -18,6 +19,7 @@ const (
 	localConnectWait = 400 * time.Millisecond
 	localRepoWait    = 5 * time.Second
 	localScanWait    = 10 * time.Second
+	cleanupWait      = 10 * time.Second
 )
 
 type LocalHerdr interface {
@@ -58,7 +60,11 @@ func (e LocalEnv) Spawn(ctx context.Context, targetPane, cwd, cmd string) (strin
 		err = e.Herdr.PaneSendKeys(ctx, e.Fence, e.Session, pane.ID, []string{"enter"})
 	}
 	if err != nil {
-		_ = e.Herdr.PaneClose(ctx, e.Fence, e.Session, pane.ID)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupWait)
+		defer cancel()
+		if closeErr := e.Herdr.PaneClose(cleanup, e.Fence, e.Session, pane.ID); closeErr != nil {
+			slog.Warn("preview: cannot close an unfinished pane", "pane", pane.ID, "error", closeErr)
+		}
 		return "", err
 	}
 	return pane.ID, nil
