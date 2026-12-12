@@ -58,7 +58,9 @@ func New(d Deps) (*Service, error) {
 	return &Service{d: d, watch: NewWatch()}, nil
 }
 
-func (s *Service) Snapshot() []any { return s.watch.Snapshot() }
+func (s *Service) StatusJSON() map[string]any {
+	return map[string]any{"hosts": s.watch.Snapshot()}
+}
 
 func (s *Service) loggedIn() map[Login]bool {
 	out := map[Login]bool{}

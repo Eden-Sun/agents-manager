@@ -2550,7 +2550,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 關機：換 binary 之前取消就結束、關窗口、什麼都不動；開始換之後改用 `context.WithoutCancel`，不會停在「換了但沒還原」。
 - 維護窗口寫入在 `herdrupgrade.Windows`（對照 `runners/herdr_maintenance.rs`）：`OpenAs`／`CloseAs`／`Close`／`Active`／`Row`／`ArmExpiry`。`arm_on_startup` 與 `/api/supervisor/herdr-maintenance*` 路由不在這裡。
 - `Bots.RelayToParent` 只送一次（`prompt_relayed_queueable`，sender 是 daemon、lane 是 relay）；12 次、間隔 10 秒的重試在 `Service`。
-- `internal/runners/herdrintegration`（對照 `herdr_integration.rs`）：`GET /api/integration-updates` 只回快照；`POST /api/hosts/{name}/herdr-integration` 走 `Service.Install`。`Service.Run(ctx)` 是巡檢迴圈（先等 60 秒，之後每輪隔 600 秒：`Sweep` 再 `AutoInstall`），由組裝端掛進 core loops，名稱用 `LoopName`。
+- `internal/runners/herdrintegration`（對照 `herdr_integration.rs`）：`Service.StatusJSON()` 回 `GET /api/integration-updates` 的整份 JSON（Rust `get_status` 同形狀，不觸發抓取），該路由由 misc 領域註冊；`POST /api/hosts/{name}/herdr-integration` 走 `Service.Install`。`Service.Run(ctx)` 是巡檢迴圈（先等 60 秒，之後每輪隔 600 秒：`Sweep` 再 `AutoInstall`），由組裝端掛進 core loops，名稱用 `LoopName`。
 - 自動安裝只有 grok／antigravity-cli，每主機每家每個行程一次；狀態都在同一顆 `Service`，路由與迴圈必須共用它。安裝開始後不因請求斷線而中止。
 
 ## 專案與 bot 的可寫模型、config→DB 投影（P3-5l，#2510）

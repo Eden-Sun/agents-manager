@@ -10,11 +10,10 @@ type herdrIntegrationIn struct {
 	Name string `json:"name"`
 }
 
-func integrationWired(rt *Runtime) bool { return rt.Integration != nil }
-
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/herdr-integration", group, deps.UserAndBot,
-		serve(integrationWired, uiOnly("herdr integration 更新會改那台的 agent 設定，只給使用者在設定頁按", postHerdrIntegration)))
+		serve(func(rt *Runtime) bool { return rt.Integration != nil },
+			uiOnly("herdr integration 更新會改那台的 agent 設定，只給使用者在設定頁按", postHerdrIntegration)))
 }
 
 func postHerdrIntegration(rt *Runtime, r *http.Request) (int, any, error) {
