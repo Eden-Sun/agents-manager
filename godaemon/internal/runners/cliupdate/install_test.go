@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,6 +41,7 @@ type fakeRunner struct {
 	restartHit    chan struct{}
 	probeGate     chan struct{}
 	probeHit      chan struct{}
+	versionHit    chan struct{}
 	probeHoldOnce bool
 }
 
@@ -64,6 +66,9 @@ func (f *fakeRunner) Version(context.Context, string, string, ports.HostFence) (
 	}
 	v := f.versions[0]
 	f.versions = f.versions[1:]
+	if f.versionHit != nil {
+		signal(f.versionHit)
+	}
 	return v, nil
 }
 
@@ -181,6 +186,7 @@ type fakeEvents struct {
 	mu     sync.Mutex
 	events []map[string]any
 	onDone func(id string) string
+	notify chan struct{}
 }
 
 func (e *fakeEvents) Emit(_ context.Context, kind string, payload any) error {
@@ -197,6 +203,9 @@ func (e *fakeEvents) Emit(_ context.Context, kind string, payload any) error {
 		m["__row_status"] = e.onDone(id)
 	}
 	e.events = append(e.events, m)
+	if e.notify != nil {
+		signal(e.notify)
+	}
 	return nil
 }
 
@@ -239,6 +248,7 @@ type cliEnv struct {
 	status  []string
 	noted   []string
 	forgot  []string
+	logs    chan string
 }
 
 func newCliEnv(t *testing.T) *cliEnv {
@@ -268,7 +278,7 @@ func newCliEnv(t *testing.T) *cliEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &cliEnv{conn: rw, plain: plain, store: store, hosts: newFakeHosts(), events: &fakeEvents{},
+	e := &cliEnv{conn: rw, plain: plain, store: store, hosts: newFakeHosts(), events: &fakeEvents{notify: make(chan struct{}, 1)},
 		up: &fakeUpstream{latest: map[string]string{}, behind: map[string]string{}}, dataDir: t.TempDir()}
 	e.events.onDone = func(id string) string {
 		var st string
@@ -354,16 +364,61 @@ func (e *cliEnv) fence(t *testing.T, host string) ports.HostFence {
 	return *f
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
+func waitFor(t *testing.T, what string, notify <-chan struct{}, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
 		if ok() {
 			return
 		}
-		time.Sleep(2 * time.Millisecond)
+		select {
+		case <-notify:
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
 	}
-	t.Fatalf("timed out waiting for %s", what)
+}
+
+type logCapture struct{ ch chan string }
+
+func (c *logCapture) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *logCapture) Handle(_ context.Context, r slog.Record) error {
+	select {
+	case c.ch <- r.Message:
+	default:
+	}
+	return nil
+}
+
+func (c *logCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *logCapture) WithGroup(string) slog.Handler { return c }
+
+func captureLogs(t *testing.T) chan string {
+	t.Helper()
+	ch := make(chan string, 64)
+	prev := slog.Default()
+	slog.SetDefault(slog.New(&logCapture{ch: ch}))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return ch
+}
+
+func (e *cliEnv) waitLog(t *testing.T, what, substr string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for {
+		select {
+		case msg := <-e.logs:
+			if strings.Contains(msg, substr) {
+				return
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
 }
 
 func pendingCodex(from, to string) string {
@@ -672,9 +727,15 @@ func (e *cliEnv) stampOf(t *testing.T, id string) string {
 
 func (e *cliEnv) awaitTerminalRetry(t *testing.T, id string) {
 	t.Helper()
-	eventually(t, "the finishing phase", func() bool { return e.phaseOf(t, id) == "finishing" })
+	e.waitLog(t, "the first failed terminal write", "could not record the cli-update result")
+	if ph := e.phaseOf(t, id); ph != "finishing" {
+		t.Fatalf("phase = %s, want finishing after the first failed terminal write", ph)
+	}
 	first := e.stampOf(t, id)
-	eventually(t, "the terminal write retry loop", func() bool { return e.stampOf(t, id) != first })
+	e.waitLog(t, "the terminal write retry loop", "could not record the cli-update result")
+	if got := e.stampOf(t, id); got == first {
+		t.Fatalf("the retry loop did not re-run setPhase: updated_at stayed %s", got)
+	}
 }
 
 func (e *cliEnv) slotHeld(id string) bool {
@@ -693,6 +754,7 @@ func TestASuccessfulTerminalWriteIsRetriedBeforeDoneAndReleasesTheSlot(t *testin
 	fake := newFakeRunner([]string{"codex-cli 0.155.1", "codex-cli 0.157.0"}, nil)
 	fake.restartGate = make(chan struct{})
 	fake.restartHit = make(chan struct{}, 1)
+	e.logs = captureLogs(t)
 	out := make(chan map[string]any, 1)
 	go func() {
 		out <- e.svc.run(context.Background(), fake, "local", "u-finish-ok", "0.157.0", "codex", ptr(e.fence(t, "local")))
@@ -735,6 +797,7 @@ func TestAFailedTerminalWriteIsRetriedBeforeDoneAndReleasesTheSlot(t *testing.T)
 	fake := newFakeRunner([]string{"codex-cli 0.155.1"}, errors.New("curl: (6) Could not resolve host"))
 	fake.installGate = make(chan struct{})
 	fake.installHit = make(chan struct{}, 1)
+	e.logs = captureLogs(t)
 	out := make(chan map[string]any, 1)
 	go func() {
 		out <- e.svc.run(context.Background(), fake, "local", "u-finish-failed", "0.157.0", "codex", ptr(e.fence(t, "local")))

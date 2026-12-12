@@ -106,7 +106,7 @@ func TestADaemonRestartMidInstallLaunchesNoSecondInstallerAndReconciles(t *testi
 	if startErr != nil || accepted["started"] != true {
 		t.Fatalf("the next update after recovery: got %v %v", accepted, startErr)
 	}
-	eventually(t, "the claimed slot to be released", func() bool {
+	waitFor(t, "the claimed slot to be released", e.events.notify, func() bool {
 		for _, r := range e.svc.RunningList(context.Background()) {
 			if r["update_id"] == "u-orphan" {
 				return false
@@ -337,7 +337,7 @@ func TestAStaleRecoveryEnumerationCannotSpawnAfterItsWorkerFinishes(t *testing.T
 	<-fake.probeHit
 	stale := row
 	close(fake.probeGate)
-	eventually(t, "the recovery worker to finish", func() bool { return len(e.events.done()) == 1 })
+	waitFor(t, "the recovery worker to finish", e.events.notify, func() bool { return len(e.events.done()) == 1 })
 	if e.svc.spawnRecoveryWorker(fake, stale) {
 		t.Fatal("a stale enumeration spawned a second recovery after the worker finished")
 	}
@@ -359,7 +359,7 @@ func TestAFailedStartupEnumerationIsRetriedAfterTheDbRecovers(t *testing.T) {
 	e.ddl(t, "ALTER TABLE cli_updates RENAME TO cli_updates_hidden")
 	e.svc.startRecoverySweeper(fake, 2*time.Millisecond, 8*time.Millisecond, 2*time.Millisecond)
 	e.ddl(t, "ALTER TABLE cli_updates_hidden RENAME TO cli_updates")
-	eventually(t, "the orphan to settle after the DB recovers", func() bool {
+	waitFor(t, "the orphan to settle after the DB recovers", e.events.notify, func() bool {
 		var st string
 		err := e.conn.QueryRow("SELECT status FROM cli_updates WHERE id = 'u-retry-enum'").Scan(&st)
 		return err == nil && st == "done"
@@ -387,6 +387,7 @@ func TestRecoveryKeepsItsDurableDebtUntilMarkInstalledSucceeds(t *testing.T) {
 	fake := newFakeRunner([]string{"codex-cli 0.157.0"}, nil)
 	fake.probeGate = make(chan struct{})
 	fake.probeHit = make(chan struct{}, 1)
+	fake.versionHit = make(chan struct{}, 1)
 	out := make(chan map[string]any, 1)
 	go func() { out <- e.svc.recoverRow(context.Background(), fake, row, time.Millisecond, 5*time.Second) }()
 	<-fake.probeHit
@@ -402,18 +403,19 @@ func TestRecoveryKeepsItsDurableDebtUntilMarkInstalledSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(fake.probeGate)
-	deadline := time.Now().Add(300 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if n := e.noticeOf(t, run); n == nil || *n != pending {
-			t.Fatalf("notice settled before its durable write landed: %v", n)
-		}
-		if st, _ := e.rowStatus(t, "u-debt"); st != "running" {
-			t.Fatalf("row settled before the notice debt was paid: %s", st)
-		}
-		if len(e.events.done()) != 0 {
-			t.Fatal("recovery published done while its notice write was still owed")
-		}
-		time.Sleep(2 * time.Millisecond)
+	select {
+	case <-fake.versionHit:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the version read that precedes the blocked notice write")
+	}
+	if n := e.noticeOf(t, run); n == nil || *n != pending {
+		t.Fatalf("notice settled before its durable write landed: %v", n)
+	}
+	if st, _ := e.rowStatus(t, "u-debt"); st != "running" {
+		t.Fatalf("row settled before the notice debt was paid: %s", st)
+	}
+	if len(e.events.done()) != 0 {
+		t.Fatal("recovery published done while its notice write was still owed")
 	}
 	if _, err := lockConn.ExecContext(context.Background(), "ROLLBACK"); err != nil {
 		t.Fatal(err)
