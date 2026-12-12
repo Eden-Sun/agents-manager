@@ -1,6 +1,10 @@
 package delivery
 
-import "github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+import (
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+)
 
 type DeliveredKind int
 
@@ -109,4 +113,12 @@ const (
 	ScanSource           = "recent_unwrapped"
 	MaxProvableChars     = 200_000
 	rowSafetyCols        = 6
+	museSubmitGap        = 300 * time.Millisecond
 )
+
+func submitGap(kind string) time.Duration {
+	if kind == "muse" {
+		return museSubmitGap
+	}
+	return 0
+}

@@ -45,6 +45,20 @@ func (s ShadowAttachments) Write(_ context.Context, w AttachmentWrite) error {
 	} else if !fi.IsDir() {
 		return fmt.Errorf("create %s: %w", w.Dir, syscall.ENOTDIR)
 	}
+	real := w.ProjectDir
+	for _, part := range []string{".agents-manager", "attachments"} {
+		real = path.Join(real, part)
+		fi, err := os.Lstat(real)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("create %s: %w", w.Dir, err)
+		}
+		if !fi.IsDir() {
+			return fmt.Errorf("create %s: %w", w.Dir, syscall.ENOTDIR)
+		}
+	}
 	base := mirrored(w.ProjectDir)
 	if err := s.Root.MkdirAll(base, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", w.Dir, err)

@@ -78,6 +78,7 @@ type core struct {
 	lcSend    lifecycleSendWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
 	preview   previewWiring
@@ -130,6 +131,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
+	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
 	{"preview", wirePreview},
@@ -196,6 +198,7 @@ var knownLoops = map[string]string{
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
 	"schedules-poller":        "W9",
+	"agy-copy-sweep":          "W9",
 	"events-global":           "W8",
 	"hook-inbox-worker":       "W8",
 	"status-repair":           "W8",
@@ -398,6 +401,7 @@ func (c *core) wirings() []wiring {
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},
 		{"preview", c.preview},
