@@ -149,11 +149,10 @@ DELETE	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回�
 GET	/api/projects/{id}	P3-4n-a #2501	
 POST	/api/projects/{id}	P3-4n-a #2501	
 PUT	/api/projects/{id}	P3-4n-a #2501	
-GET	/api/projects/{id}/git/pull	P3-4n-a #2501	
-POST	/api/projects/{id}/git/pull	P3-4n-a #2501	
-PUT	/api/projects/{id}/git/pull	P3-4n-a #2501	
-PATCH	/api/projects/{id}/git/pull	P3-4n-a #2501	
-DELETE	/api/projects/{id}/git/pull	P3-4n-a #2501	
+GET	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/git/pull	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/deploy/status	unassigned	未列入任何 P3 單
 POST	/api/deploy/wait/escalate	unassigned	未列入任何 P3 單
 POST	/api/deploy/wait/dismiss	unassigned	未列入任何 P3 單
@@ -253,11 +252,10 @@ PATCH	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先
 POST	/api/panes/{id}/focus	P3-4i #2486	
 PUT	/api/panes/{id}/alias	P3-4i #2486	
 POST	/api/identities	P3-5a #2473	設定寫入層
-GET	/api/projects/{id}/git	P3-4n-a #2501	
-POST	/api/projects/{id}/git	P3-4n-a #2501	
-PUT	/api/projects/{id}/git	P3-4n-a #2501	
-PATCH	/api/projects/{id}/git	P3-4n-a #2501	
-DELETE	/api/projects/{id}/git	P3-4n-a #2501	
+POST	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/panes	rust-405	Rust 沒有這個方法，授權層先回應
@@ -280,11 +278,10 @@ DELETE	/api/supervisor/start	P3-4m #2492
 POST	/api/supervisor/herdr-maintenance/open	P3-4m #2492	
 GET	/api/mem	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 POST	/api/release-triage/publish	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
-GET	/api/projects/{id}/git/commit	P3-4n-a #2501	
-POST	/api/projects/{id}/git/commit	P3-4n-a #2501	
-PUT	/api/projects/{id}/git/commit	P3-4n-a #2501	
-PATCH	/api/projects/{id}/git/commit	P3-4n-a #2501	
-DELETE	/api/projects/{id}/git/commit	P3-4n-a #2501	
+GET	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 POST	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 PUT	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
@@ -313,11 +310,10 @@ POST	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層
 PUT	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/projects/{id}/git/push	P3-4n-a #2501	
-POST	/api/projects/{id}/git/push	P3-4n-a #2501	
-PUT	/api/projects/{id}/git/push	P3-4n-a #2501	
-PATCH	/api/projects/{id}/git/push	P3-4n-a #2501	
-DELETE	/api/projects/{id}/git/push	P3-4n-a #2501	
+GET	/api/projects/{id}/git/push	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/git/push	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/git/push	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/git/push	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/hosts/{name}/gh	P3-5b #2481	
 POST	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/outbox	rust-405	Rust 沒有這個方法，授權層先回應
