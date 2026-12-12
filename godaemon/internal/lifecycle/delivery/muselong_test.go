@@ -22,8 +22,10 @@ type museScreenFake struct {
 func (f *museScreenFake) ReadStyled(context.Context, string, string, uint32) (string, error) {
 	return f.screen, nil
 }
-func (f *museScreenFake) PaneSize(context.Context, string) (uint32, bool, error) { return 80, true, nil }
-func (f *museScreenFake) AgentSessionBound(context.Context, string) bool         { return true }
+func (f *museScreenFake) PaneSize(context.Context, string) (uint32, bool, error) {
+	return 80, true, nil
+}
+func (f *museScreenFake) AgentSessionBound(context.Context, string) bool { return true }
 func (f *museScreenFake) SendText(_ context.Context, _, text string) error {
 	f.sent = append(f.sent, text)
 	if f.events != nil {
@@ -100,8 +102,8 @@ func TestMuseLongDraftTailMatchPressesEnter(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name string
-		sent string
+		name   string
+		sent   string
 		screen string
 	}{
 		{"tall wrap fixture with tab and long equals run", museWrapSent(), string(fixture)},
