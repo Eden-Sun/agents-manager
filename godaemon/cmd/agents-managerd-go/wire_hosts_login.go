@@ -60,17 +60,7 @@ func wireHostAgy(c *core) {
 		Tools: cache, Store: quotas, Errors: w.agyErrors, Locks: w.locks, Now: c.rt.Clock.Now,
 		Backoff: rq.NewFencedCooldowns(c.rt.Clock.Now), AuthDenied: rq.NewFencedCooldowns(c.rt.Clock.Now),
 		EmitHostChanged: c.hosts.changes.HostChanged,
-		Detect: func(ctx context.Context, host string) error {
-			fence, err := auth.Fence(ctx, host)
-			if err != nil {
-				return err
-			}
-			if fence == nil {
-				return ports.NewPortError(ports.PortNotFound, "host `"+host+"` is not configured")
-			}
-			_, err = w.baseline.DetectTools(ctx, host, *fence)
-			return err
-		},
+		Detect:          c.detectHostTools,
 		Identities: func(ctx context.Context, host string) []tools.Identity {
 			list, _ := c.lcRun.launcher.Identities(ctx, host)
 			return list

@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -312,6 +313,12 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 			return nil, err
 		}
 		source, models = src, list
+	case muse.Kind:
+		list, err := m.museModelList(ctx, host, identity)
+		if err != nil {
+			return nil, err
+		}
+		source, models = "muse-cli", list
 	default:
 		return nil, fmt.Errorf("unknown kind `%s`", kind)
 	}

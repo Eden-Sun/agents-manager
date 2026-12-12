@@ -56,6 +56,7 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	locks     *rq.HostProbeLocks
 	agy       *rq.AgyDeps
+	muse      *rq.MuseDeps
 }
 
 func init() {
@@ -78,6 +79,7 @@ func wireHostServices(c *core) error {
 	if err := wireHostLogins(c); err != nil {
 		return err
 	}
+	wireHostMuse(c)
 	w := &c.hostSvc
 	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.deny, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
 	if err != nil {
