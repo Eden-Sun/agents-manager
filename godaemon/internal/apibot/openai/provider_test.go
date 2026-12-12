@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 type queuedReply struct {
@@ -1266,5 +1267,34 @@ func TestFakeAPIHTTPSupportsStreamingCancellationAndTimeout(t *testing.T) {
 		t.Fatalf("expected CodeCancelled, got %v", sendErr)
 	} else if !strings.Contains(ae.Error(), "Cancelled") {
 		t.Fatalf("unexpected error string: %v", ae.Error())
+	}
+}
+
+func TestStreamCreditExhaustedEventsSurfaceClearMessageAndRecord(t *testing.T) {
+	creditwatch.Clear(creditwatch.ProviderOpenAI)
+	defer creditwatch.Clear(creditwatch.ProviderOpenAI)
+	client := newFakeHTTP()
+	provider := mustLuna(t, client.Port)
+	req, err := provider.Encode("medium", "sys", freshState().Messages, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errorEvent := "event: error\ndata: {\"type\":\"error\",\"sequence_number\":2,\"error\":{\"message\":\"You have no credits remaining.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}\n\n"
+	failedEvent := "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"status\":\"failed\",\"error\":{\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\",\"message\":\"You have no credits remaining.\"}}}\n\n"
+	for name, wire := range map[string]string{"error event": errorEvent, "response.failed": failedEvent} {
+		client.enqueueBytes(200, http.Header{"Content-Type": []string{"text/event-stream"}}, []byte(wire))
+		_, sendErr := provider.Send(context.Background(), testTransport(OfficialEndpoint), req, nil)
+		ae := apiErrorOf(t, sendErr)
+		if ae.Code != core.CodeStreamAborted || ae.Kind == nil || *ae.Kind != "credit_balance_exhausted" {
+			t.Errorf("%s: %+v", name, ae)
+			continue
+		}
+		if ae.Message == nil || !strings.Contains(*ae.Message, "沒有餘額") {
+			t.Errorf("%s: message=%+v", name, ae.Message)
+		}
+		if creditwatch.Since(creditwatch.ProviderOpenAI) == nil {
+			t.Errorf("%s: exhaustion not recorded", name)
+		}
+		creditwatch.Clear(creditwatch.ProviderOpenAI)
 	}
 }

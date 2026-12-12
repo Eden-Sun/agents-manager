@@ -20,6 +20,7 @@ const (
 	KindOpenAINotConfigured Kind = "openai_not_configured"
 	KindBadConfig           Kind = "bad_config"
 	KindCancelled           Kind = "cancelled"
+	KindNoCredits           Kind = "no_credits"
 )
 
 type Error struct {
@@ -61,6 +62,11 @@ func (e *Error) Error() string {
 		return name + " returned an unusable response: " + e.Detail
 	case KindOpenAINotConfigured:
 		return "OpenAI 未啟用或未設定金鑰（" + e.Detail + "）"
+	case KindNoCredits:
+		if e.Provider == ProviderOpenAI {
+			return "OpenAI 沒有餘額，請儲值（https://platform.openai.com/settings/organization/billing/）"
+		}
+		return "Claude 餘額不足，請儲值"
 	case KindBadConfig:
 		return "api use is misconfigured: " + e.Detail
 	case KindCancelled:

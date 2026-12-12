@@ -28,6 +28,10 @@ func statusError(status int) *Error {
 	}
 }
 
+func anthropicCreditTooLow(raw []byte) bool {
+	return strings.Contains(strings.ToLower(string(raw)), "credit balance is too low")
+}
+
 func rateLimited(retryAfter string) *Error {
 	secs, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(retryAfter), "+"), 10, 64)
 	if err != nil {
@@ -95,6 +99,9 @@ func (c Client) Send(ctx context.Context, r Request) (Outcome, *Usage, *Error) {
 	case res.StatusCode == http.StatusTooManyRequests:
 		return Outcome{}, usage, rateLimited(res.Header.Get("Retry-After"))
 	case res.StatusCode < 200 || res.StatusCode > 299:
+		if anthropicCreditTooLow(raw) {
+			return Outcome{}, usage, &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
+		}
 		return Outcome{}, usage, statusError(res.StatusCode)
 	}
 	content, _ := reply["content"].([]any)

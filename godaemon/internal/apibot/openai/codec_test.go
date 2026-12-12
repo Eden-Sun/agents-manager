@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -668,6 +669,39 @@ func TestToolArgumentsMustBeAJSONObject(t *testing.T) {
 	}
 }
 
+func TestStreamErrorEventsClassifyCreditExhausted(t *testing.T) {
+	errorEvent := "event: error\ndata: {\"type\":\"error\",\"sequence_number\":2,\"error\":{\"message\":\"You have no credits remaining.\",\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\"}}\n\n"
+	failedEvent := "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"resp_1\",\"status\":\"failed\",\"error\":{\"type\":\"insufficient_quota\",\"param\":null,\"code\":\"credit_balance_exhausted\",\"message\":\"You have no credits remaining.\"}}}\n\n"
+	for name, raw := range map[string]string{
+		"error event":        errorEvent,
+		"response.failed":    failedEvent,
+		"error then failed": errorEvent + failedEvent,
+	} {
+		out, _, err := runAssemble([]byte(raw), len(raw))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if out.Kind != OutcomeFailed || out.Class.Kind != ErrClassInsufficientQuota || out.Code != "credit_balance_exhausted" {
+			t.Fatalf("%s: outcome=%+v class=%+v", name, out.Kind, out.Class)
+		}
+	}
+}
+
+func TestBuildHTTPErrorCreditExhaustedMessageAndKind(t *testing.T) {
+	body := `{"error":{"code":"credit_balance_exhausted","type":"insufficient_quota","message":"You have no credits remaining. Add credits on the billing page."}}`
+	got := buildHTTPError(429, body, nil, nil)
+	if got.Kind == nil || *got.Kind != "insufficient_quota" {
+		t.Fatalf("kind = %+v", got.Kind)
+	}
+	if got.Message == nil || *got.Message != "OpenAI 沒有餘額，請儲值" {
+		t.Fatalf("message = %+v", got.Message)
+	}
+	rate := buildHTTPError(429, `{"error":{"code":"rate_limit_exceeded","type":"requests","message":"slow down"}}`, nil, nil)
+	if rate.Code != core.CodeRateLimited {
+		t.Fatalf("rate code = %+v", rate.Code)
+	}
+}
+
 func TestHTTPErrorsAreClassifiedByKind(t *testing.T) {
 	mkBody := func(code, kind string) string {
 		b, _ := serdejson.MarshalString(map[string]any{
@@ -689,6 +723,15 @@ func TestHTTPErrorsAreClassifiedByKind(t *testing.T) {
 	}
 	if got := ClassifyHTTP(429, mkBody("insufficient_quota", "insufficient_quota"), strPtr("30")); got.Kind != ErrClassInsufficientQuota {
 		t.Fatalf("429 quota: %+v", got)
+	}
+	if got := ClassifyHTTP(429, mkBody("credit_balance_exhausted", ""), nil); got.Kind != ErrClassInsufficientQuota {
+		t.Fatalf("429 credit_balance_exhausted without type: %+v", got)
+	}
+	if got := ClassifyError("credit_balance_exhausted", ""); got.Kind != ErrClassInsufficientQuota {
+		t.Fatalf("stream error credit_balance_exhausted: %+v", got)
+	}
+	if got := ClassifyError("rate_limit_exceeded", "requests"); got.Kind != ErrClassRateLimited {
+		t.Fatalf("stream error rate limit: %+v", got)
 	}
 	seven := uint64(7)
 	if got := ClassifyHTTP(429, mkBody("rate_limit_exceeded", "requests"), strPtr("7")); got.Kind != ErrClassRateLimited || got.RetryAfterSecs == nil || *got.RetryAfterSecs != seven {

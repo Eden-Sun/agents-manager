@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
@@ -257,6 +258,13 @@ func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt, console)
 	if err == nil {
 		out["enabled"] = c.Enabled
+		if since := creditwatch.Since(creditwatch.ProviderOpenAI); since != nil {
+			out["credit_exhausted"] = true
+			out["credit_exhausted_since"] = nowISO(*since)
+		} else {
+			out["credit_exhausted"] = false
+			out["credit_exhausted_since"] = nil
+		}
 	}
 	return out, err
 }

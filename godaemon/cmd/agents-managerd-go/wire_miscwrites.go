@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/cliupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
@@ -44,6 +45,11 @@ func wireMiscWrites(c *core) error {
 	})
 	if err != nil {
 		return err
+	}
+	creditwatch.Default.OnFirst = func(provider string) {
+		if provider == creditwatch.ProviderOpenAI {
+			push.SpawnSystemAlert(context.Background(), "openai_credit_exhausted", nil)
+		}
 	}
 	stopHook, err := c.stopHook()
 	if err != nil {
