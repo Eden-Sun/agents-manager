@@ -1,6 +1,14 @@
 #!/bin/bash
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
+REAL_HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$REAL_HERE/ops-test-guard.sh"
+ops_test_guard
+. "$REAL_HERE/daemon-guard-fake.sh"
+HERE="$(mktemp -d "${TMPDIR:-/tmp}/daemon-swap-test.XXXXXX")"
+trap 'rm -rf "$HERE"' EXIT
+cp "$REAL_HERE/daemon-swap.sh" "$HERE/daemon-swap.sh"
+ln -s "$REAL_HERE/daemon-start.py" "$HERE/daemon-start.py"
+printf 'dg_verify() { return 0; }\n' > "$HERE/daemon-guard.sh"
 SCRIPT="$HERE/daemon-swap.sh"
 PASS=0
 FAIL=0
@@ -782,7 +790,7 @@ check "講清楚不要用上一輪的數字" "不要用上一輪的數字猜" "$
 check_no "沒有動到 binary" "submit" "$AGM_DIR/launchctl.log"
 teardown
 
-REAL_DB_RS="$HERE/../../crates/am-base/src/db.rs"
+REAL_DB_RS="$REAL_HERE/../../crates/am-base/src/db.rs"
 REAL_UV=$(awk '/^pub const SCHEMA_HISTORY/ {on=1; next} on && /^\];/ {exit} on && match($0, /^[[:space:]]*\([0-9]+,/) {v=$0; sub(/^[[:space:]]*\(/, "", v); sub(/,.*/, "", v); last=v} END {print last}' "$REAL_DB_RS")
 case "$REAL_UV" in
   ''|*[!0-9]*) echo "FAIL - 從真的 db.rs 算不出版本（拿到 '$REAL_UV'）"; FAIL=$((FAIL + 1)) ;;
@@ -2191,6 +2199,31 @@ check_file "回滾後清掉未曾存在的 agents-managerd-go" no "$AGM_REPO/tar
 check_eq "回滾後 Rust binary 完整保留" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
 check "回滾後改回啟動 Rust" " $HERE/daemon-start.py $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
 teardown
+
+setup 10 10
+SWAP_PORT=7788
+guard_fake_install "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
+export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)
+SWAP_MARKS="$ROOT/fake-marks.log"
+if guard_fake_start "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve" "$AM_DATA" "$SWAP_PORT" "$SWAP_MARKS"; then
+  SWAP_FAKE_PID="$GUARD_FAKE_PID"
+  unset AM_PORT_SWAP
+  export STUB_PID="$SWAP_FAKE_PID"
+  rc=$( (sleep() { :; }; export -f sleep; bash "$REAL_HERE/daemon-swap.sh" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" >"$ROOT/swap.out" 2>&1); echo $? )
+  check_eq "真的守門時換版被擋下（rc 非 0）" "yes" "$([ "$rc" -ne 0 ] && echo yes || echo "no:$rc")"
+  check "守門訊息寫進換版輸出" "daemon-guard: 拒絕停" "$ROOT/swap.out"
+  check_file "假 daemon 沒有收到任何 signal" no "$SWAP_MARKS"
+  if kill -0 "$SWAP_FAKE_PID" 2>/dev/null; then
+    echo "ok   - 假 daemon 仍活著"; PASS=$((PASS + 1))
+  else
+    echo "FAIL - 假 daemon 被換版殺掉了"; FAIL=$((FAIL + 1))
+  fi
+  kill -KILL "$SWAP_FAKE_PID" 2>/dev/null || true
+else
+  echo "FAIL - 換版守門測試的假 daemon 沒起來"; FAIL=$((FAIL + 1))
+fi
+teardown
+
 
 unbalanced=$(awk '/^ *setup( |$|;)/ { if (open) print last; open = 1; last = NR }
                   /^ *teardown( *$|;| *#)|; *teardown *$/ { open = 0 }' "$0" | tr '\n' ' ')

@@ -2,6 +2,11 @@
 set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+DG_EXPLICIT_DATA=0
+[ -n "${AM_DATA_DIR:-${AM_DATA:-}}" ] && DG_EXPLICIT_DATA=1
+DG_EXPLICIT_PORT=0
+[ -n "${AM_PORT_CHECK:-${AM_PORT_SWAP:-}}" ] && DG_EXPLICIT_PORT=1
+. "${SELF_DIR}/daemon-guard.sh"
 REPO="${AGM_REPO:-$(cd "${SELF_DIR}/../.." && pwd)}"
 DATA_DIR="${AM_DATA_DIR:-${AM_DATA:-$HOME/.config/agents-manager}}"
 DLOG="${DAEMON_LOG:-}"
@@ -47,8 +52,8 @@ fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo) require_value "$@"; REPO="$2"; shift 2 ;;
-        --data-dir) require_value "$@"; DATA_DIR="$2"; shift 2 ;;
-        --port) require_value "$@"; PORT="$2"; shift 2 ;;
+        --data-dir) require_value "$@"; DATA_DIR="$2"; DG_EXPLICIT_DATA=1; shift 2 ;;
+        --port) require_value "$@"; PORT="$2"; DG_EXPLICIT_PORT=1; shift 2 ;;
         --log) require_value "$@"; DLOG="$2"; shift 2 ;;
         --wait) require_value "$@"; WAIT_SECS="$2"; shift 2 ;;
         --direct) DIRECT=1; shift ;;
@@ -123,6 +128,9 @@ daemon_pids() {
 
 stop_pid() {
     local pid="$1" j=0
+    dg_verify "${pid}" "${DATA_DIR}" "${PORT}" "${DG_EXPLICIT_DATA}" "${DG_EXPLICIT_PORT}" \
+        "${REPO}/target/release/agents-managerd" "${REPO}/target/release/agents-managerd-go" \
+        ${AM_RUST_BIN:+"${AM_RUST_BIN}"} ${AM_GO_BIN:+"${AM_GO_BIN}"} || return 1
     "${KILL_BIN}" -TERM "${pid}" 2>/dev/null || true
     while [ "${j}" -lt 30 ]; do
         "${KILL_BIN}" -0 "${pid}" 2>/dev/null || return 0

@@ -1,6 +1,12 @@
 #!/bin/bash
 set -u
 
+DG_EXPLICIT_DATA=0
+[ -n "${AM_DATA:-}" ] && DG_EXPLICIT_DATA=1
+DG_EXPLICIT_PORT=0
+[ -n "${AM_PORT_SWAP:-}" ] && DG_EXPLICIT_PORT=1
+. "$(cd "$(dirname "$0")" && pwd)/daemon-guard.sh"
+
 AGM_DIR="${AGM_DIR:-$HOME/.config/agents-manager/supervisor/AGM}"
 AGM_REPO="${AGM_REPO:-$HOME/project/agents-manager}"
 AM_DATA="${AM_DATA:-$HOME/.config/agents-manager}"
@@ -409,6 +415,9 @@ dpid() { daemon_pids | head -1; }
 stop_daemon() {
     local pid="$1" j=0
     [ -n "$pid" ] || return 0
+    dg_verify "$pid" "$AM_DATA" "$PORT" "$DG_EXPLICIT_DATA" "$DG_EXPLICIT_PORT" \
+        "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
+        ${AM_RUST_BIN:+"$AM_RUST_BIN"} ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
     while [ $j -lt 30 ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1

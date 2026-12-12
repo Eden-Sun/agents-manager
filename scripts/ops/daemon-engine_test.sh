@@ -1,13 +1,21 @@
 #!/bin/bash
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+REAL_HERE="$(cd "$(dirname "$0")" && pwd)"
+. "${REAL_HERE}/ops-test-guard.sh"
+ops_test_guard
+HERE="$(mktemp -d "${TMPDIR:-/tmp}/daemon-engine-scripts.XXXXXX")"
+trap '/bin/rm -rf "${HERE}"' EXIT
+cp "${REAL_HERE}/daemon-engine.sh" "${HERE}/daemon-engine.sh"
+ln -s "${REAL_HERE}/daemon-start.py" "${HERE}/daemon-start.py"
+ln -s "${REAL_HERE}/daemon-health.sh" "${HERE}/daemon-health.sh"
+printf 'dg_verify() { return 0; }\n' > "${HERE}/daemon-guard.sh"
 SCRIPT="${HERE}/daemon-engine.sh"
 PASS=0
 FAIL=0
-. "${HERE}/../test-assertions.sh"
+. "${REAL_HERE}/../test-assertions.sh"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/daemon-engine-test.XXXXXX")"
-trap '/bin/rm -rf "${TMP}"' EXIT
+trap '/bin/rm -rf "${TMP}" "${HERE}"' EXIT
 
 mkdir -p "${TMP}/repo/target/release" "${TMP}/repo/crates/am-base/src" "${TMP}/data" "${TMP}/bin"
 printf 'const SCHEMA_HISTORY: &[(i64, &str)] = &[(10, "aaa")];\n' > "${TMP}/repo/crates/am-base/src/db.rs"
