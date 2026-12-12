@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -98,6 +99,10 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 			return nil, notFound("host")
 		}
 		if err != nil {
+			var lc *ports.LcError
+			if errors.As(err, &lc) && lc.Kind == ports.LcUnavailable {
+				return nil, err
+			}
 			return nil, bad(err.Error())
 		}
 		path = dir

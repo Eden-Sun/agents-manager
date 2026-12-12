@@ -128,7 +128,9 @@ var _ apicap.LimitsSource = apibotCapLimits{}
 
 func (s apibotCapLimits) CapLimits(ctx context.Context) (apicap.Limits, error) {
 	refuse := func(why string) (apicap.Limits, error) {
-		slog.Warn("API bot dispatch refused: the total cap settings cannot be read", "reason", why)
+		if !relay.IsCapWaitContext(ctx) {
+			slog.Warn("API bot dispatch refused: the total cap settings cannot be read", "reason", why)
+		}
 		return apicap.Limits{}, errAPIBotCapUnreadable
 	}
 	raw, err := s.c.rt.LocalFS.ReadFile(ctx, config.PathIn(s.c.rt.RuntimeMeta.DataDir()), 0)

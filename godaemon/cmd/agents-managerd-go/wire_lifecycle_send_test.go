@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -87,6 +89,39 @@ func TestSendEventInputsReachTheSendServices(t *testing.T) {
 
 func TestShadowRunRearmsTheQueueAndShutsDownClean(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
+	allowed := map[string][]string{
+		"host exec":            {"/github.(*Detector).run", "/runaux.(*Models).execRaw", "/tools.execText"},
+		"api http":             {"/codexreset.portTransport.RoundTrip", "/upstreamupdate.HTTPFetch.Get"},
+		previewLoopbackRefusal: {".wireHosts.func"},
+	}
+	var mu sync.Mutex
+	var unexpected []string
+	var observed int64
+	c.deny.onRefusal = func(what string) {
+		pcs := make([]uintptr, 32)
+		n := runtime.Callers(2, pcs)
+		frames := runtime.CallersFrames(pcs[:n])
+		matched := false
+		var names []string
+		for {
+			frame, more := frames.Next()
+			names = append(names, frame.Function)
+			for _, owner := range allowed[what] {
+				if strings.Contains(frame.Function, owner) {
+					matched = true
+				}
+			}
+			if !more {
+				break
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		observed++
+		if !matched {
+			unexpected = append(unexpected, what+": "+strings.Join(names, " | "))
+		}
+	}
 	ctx := db.WithWriteTxBudget(context.Background(), c.bgWait)
 	if err := c.store.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
@@ -105,7 +140,12 @@ INSERT INTO turns (id, conversation_id, origin, status, delivery, created_at) VA
 	if left := c.shutdown(nil); len(left) != 0 {
 		t.Fatalf("shutdown left %v running", left)
 	}
-	if n := c.deny.Calls() - c.deny.CallsFor(previewLoopbackRefusal); n != 0 {
-		t.Fatalf("the shadow run reached out %d times", n)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(unexpected) != 0 || observed != c.deny.Calls() {
+		t.Fatalf("unknown or unrecorded outbound attempts: %v observed=%d denied=%d", unexpected, observed, c.deny.Calls())
+	}
+	if c.deny.CallsFor("host exec") == 0 {
+		t.Fatal("startup must reject the project detection attempt")
 	}
 }
