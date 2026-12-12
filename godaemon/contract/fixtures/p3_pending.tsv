@@ -5,7 +5,6 @@ PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501
 PATCH	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 DELETE	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 GET	/api/judge/shadow	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
-POST	/api/judge/collision-check	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 POST	/api/bots/{id}/terminal	P3-4n-b #2502	
 PUT	/api/bots/{id}/terminal	P3-4n-b #2502	
 PATCH	/api/bots/{id}/terminal	P3-4n-b #2502	
@@ -32,16 +31,9 @@ GET	/api/bots/{id}/abort	P3-4n-b #2502
 PUT	/api/bots/{id}/abort	P3-4n-b #2502	
 PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
 DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
-GET	/api/codex/stop-hook	unassigned	未列入任何 P3 單
-POST	/api/codex/stop-hook/trust	unassigned	未列入任何 P3 單
 GET	/api/push/vapid-key	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
 GET	/api/push/subscriptions	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-POST	/api/push/subscriptions	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-DELETE	/api/push/subscriptions	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-POST	/api/push/test	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
 GET	/api/push/settings	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-PUT	/api/push/settings	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-POST	/api/push/presence	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
 GET	/api/build/remote	unassigned	未列入任何 P3 單
 PUT	/api/build/remote	unassigned	未列入任何 P3 單
 POST	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
@@ -245,7 +237,6 @@ POST	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501
 PUT	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 PATCH	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
 DELETE	/api/bots/{id}/pane/move-to-tab	P3-4n-a #2501	
-POST	/api/mem/processes/kill	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/changelog/translation	P3-5i #2469	
 POST	/api/changelog/translation	P3-5i #2469	
@@ -256,7 +247,6 @@ GET	/api/bots/{id}/interrupt	P3-4n-b #2502
 PUT	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
 DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502	
-GET	/api/mem/processes/pane	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
@@ -277,7 +267,6 @@ PUT	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/cli	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
-PUT	/api/judge/settings	unassigned	邏輯在 P3-2h／2h2（已關），缺路由接線
 GET	/api/openai-api/settings	P3-5i #2469	
 PUT	/api/openai-api/settings	P3-5i #2469	
 GET	/api/claude-api/settings	P3-5i #2469	

@@ -21,6 +21,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `peers` | `GET /api/projects/{id}/peers` | 否 | — |
 | `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
+| `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` | 否（`mem_updated` 走 Go 的事件匯流排，見下） | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -3138,3 +3139,23 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go` 尚未匯入與�
 - `runwire.StopTrash`：share workspace 要落在 `share.folders_root`（讀不到設定就不搬）；主機共用旗標讀不到時當成共用、遠端目錄留在原地；hostauth 還沒接時附件清理把非本機主機一律當遠端、保留那一列。
 - `internal/attachsweep`：Rust `attach::reconcile_orphans`（復原步驟 170 `attach_reconcile_orphans`）與 `sweep_unreferenced`（`attach-sweep` 迴圈，開機一次、之後每 6 小時）。本機刪檔走 `ports.LocalFS.Remove`、遠端走 `HostExecPort`：shadow 模式下兩者都被擋，列只在 shadow DB 轉成 failed，真的附件檔不動。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。
+
+## 推播、judge、mem 與 codex stop-hook 的寫入路由（#2564 M8、M16，`internal/api/miscwrites`）
+
+P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_miscwrites.go`；`Configure` 之前整條轉 Rust，`Runtime` 的個別欄位是 nil 時只有用到它的路由轉 Rust。解析不過的 body、重複的 query 鍵一律轉 Rust。
+
+| 路由 | `Runtime` 欄位 | 誰由 Go 處理 |
+|---|---|---|
+| `/api/push/*`（五條） | `Push`＝`webpush.Service` | 使用者（其餘由認證層拒絕） |
+| `PUT /api/judge/settings` | `Judge` | 使用者；bot 轉 Rust |
+| `POST /api/judge/collision-check` | `Collision` | 使用者與 bot（只有帶自己憑證的 bot 會成功，使用者得 403 `bot_only`） |
+| `POST /api/mem/processes/kill` | `Mem` | 使用者；bot 轉 Rust |
+| `GET /api/mem/processes/pane` | `Mem` | 使用者 |
+| `GET /api/codex/stop-hook`、`POST …/trust` | `StopHook` | 使用者；bot（含 fleet operator）轉 Rust |
+
+- `c.misc.push` 是唯一的 `webpush.Service`：在席、去重與檔案鎖都在這顆實例裡，日後的推播迴圈與 `schedulePush` 必須共用它。shadow 下送推播的 port 是 `denyPort`。
+- `PUT /api/judge/settings` 寫 `[judge]` 走 `config.Store`。有帶 token 時先寫同目錄的 0600 暫存檔，設定寫成功才 rename 過去；rename 失敗就還原設定並回 502。金鑰不進回應、錯誤與 log。shadow 下不讀金鑰檔，也寫不到 shadow 根目錄外。
+- 撞題檢查用 `c.pending.judge` 那一顆 judge，回 202 後在背景跑；judge 停用或讀不到金鑰時仍回 202。
+- 砍行程的守門都在 `memproc.Service.Kill`（重新取樣、同一顆行程、herdr 樹內、不是 herdr／daemon／bot）；pid 與 signal 的格式在查主機之前先擋。shadow 下取樣與送訊號都被拒。
+- `c.misc.mem` 的 `Processes(ctx, host)` 與 `Sample(ctx)` 本機、遠端都能用，是 `GET /api/mem`、`GET /api/mem/processes` 遠端部分的待接點。
+- stop-hook 逐主機（`local` 在前，其餘照設定檔順序）、逐 codex 身份回報；安裝與讀取都走 `lcRun.run.Base` 的 `Codex()`／`RemoteCodex(fence)`（`lifecycle/clihooks`），與啟動 bot 時同一把 CODEX_HOME 鎖；`config.toml` 只做文字層編輯。codex 版本用 `cliupdate.Real.Version`，讀不到就不帶失敗策略。shadow 下不讀使用者家目錄，本機項目一律 `unavailable`、`trust` 回 502。
