@@ -251,9 +251,7 @@ func (c *core) hostEventInputs() hostEventInputs {
 			h.conns.hooks.SetLocalHerdrConnected(up)
 			c.emitDaemonStatus(ctx)
 		},
-		RefreshHerdrVersion: func(ctx context.Context, host string) {
-			slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
-		},
+		RefreshHerdrVersion: c.refreshHerdrVersionOnEstablish,
 	}
 }
 

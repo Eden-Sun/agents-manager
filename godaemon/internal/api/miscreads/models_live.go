@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -81,9 +82,12 @@ func (m *Models) cacheOnly(ctx context.Context, who auth.Principal) (bool, error
 
 func listModels(rt *Runtime, r *http.Request) (any, error) {
 	q, ok := plainQuery(r)
-	kind, given := q["kind"]
-	if !ok || !given {
+	if !ok {
 		return nil, errToRust
+	}
+	var kind string
+	if err := axumjson.Query(r, axumjson.Need("kind", &kind)); err != nil {
+		return nil, err
 	}
 	if kinds.IsAPI(kind) {
 		list, ok := apiBotModels(kind)

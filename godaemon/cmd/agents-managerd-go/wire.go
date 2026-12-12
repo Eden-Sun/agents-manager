@@ -320,6 +320,7 @@ func (c *core) closeShadowResources() {
 
 func (c *core) wireDomains() error {
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
+	c.wireBuildSlotsLive()
 	if c.opts.live {
 		if err := c.openLiveAPI(); err != nil {
 			return err
