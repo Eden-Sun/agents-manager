@@ -35,13 +35,6 @@ func send(h http.Handler, method, target string, hdr map[string]string) *httptes
 	return rec
 }
 
-func countingUpstream(hits *int) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*hits++
-		upstream.ServeHTTP(w, r)
-	})
-}
-
 func gunzipBody(t *testing.T, b []byte) string {
 	t.Helper()
 	r, err := gzip.NewReader(bytes.NewReader(b))

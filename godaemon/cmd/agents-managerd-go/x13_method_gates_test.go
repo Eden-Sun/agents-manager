@@ -195,7 +195,6 @@ func TestX13AllowIncludesOrderedWriteMethods(t *testing.T) {
 }
 
 func TestX13MethodMismatchForwardsWithPartialOwnership(t *testing.T) {
-	const route = "/api/projects/{id}/schedules"
 	const uri = "/api/projects/one%2ftwo/schedules?probe=%2F"
 	const body = `{"probe":"body"}`
 	for _, tc := range []struct {
