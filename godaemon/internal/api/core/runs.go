@@ -73,6 +73,8 @@ type Runtime struct {
 	APISessions APISessions
 
 	Statuslines kidscache.StatuslineReader
+
+	BotPromptPorts
 }
 
 var runtime atomic.Pointer[Runtime]
