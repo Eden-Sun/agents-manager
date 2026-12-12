@@ -185,8 +185,8 @@ func MuseBlocked(screen string) MuseBlock {
 		return MuseMenu
 	}
 	inside := lines[top+1 : bottom]
-	if !(len(inside) > 0 && strings.HasPrefix(inside[0], "❯")) && slices.ContainsFunc(inside, func(l string) bool {
-		return strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "⟩")
+	if slices.ContainsFunc(inside, func(l string) bool {
+		return strings.HasPrefix(l, "⟩ ")
 	}) {
 		return MuseApproval
 	}
@@ -223,7 +223,27 @@ func MuseBoxState(screen string) BoxState {
 	raw := Lines(screen)
 	lines := musePlainLines(raw)
 	top, bottom, ok := museFrame(lines)
-	if !ok || top+1 >= bottom || !strings.HasPrefix(lines[top+1], "❯") {
+	if !ok {
+		return BoxUnready
+	}
+	if !strings.HasPrefix(lines[top+1], "❯") {
+		allIndented := true
+		anyContent := false
+		for _, l := range lines[top+1 : bottom] {
+			if strings.TrimSpace(l) == "" {
+				continue
+			}
+			anyContent = true
+			if !strings.HasPrefix(l, "  ") {
+				allIndented = false
+			}
+		}
+		if allIndented && anyContent {
+			return BoxNonEmpty
+		}
+		return BoxUnready
+	}
+	if top+1 >= bottom {
 		return BoxUnready
 	}
 	cells := StyledCells(raw[top+1])
@@ -235,6 +255,62 @@ func MuseBoxState(screen string) BoxState {
 		return BoxNonEmpty
 	}
 	return BoxEmpty
+}
+
+func MuseVisibleTailMatches(screen, sent string) (bool, bool) {
+	if MuseBlocked(screen) != MuseNotBlocked {
+		return false, false
+	}
+	lines := musePlainLines(Lines(screen))
+	top, bottom, ok := museFrame(lines)
+	if !ok || strings.HasPrefix(lines[top+1], "❯") {
+		return false, false
+	}
+	var rows []string
+	nonWS := 0
+	for _, l := range lines[top+1 : bottom] {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		if !strings.HasPrefix(l, "  ") {
+			return false, false
+		}
+		row := strings.TrimSpace(l)
+		rows = append(rows, row)
+		for _, r := range row {
+			if !unicode.IsSpace(r) {
+				nonWS++
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return false, false
+	}
+	if nonWS < 4 {
+		return false, true
+	}
+	head := rows[0]
+	for at := 0; at < len(sent); {
+		i := strings.Index(sent[at:], head)
+		if i < 0 {
+			break
+		}
+		rest := sent[at+i+len(head):]
+		ok := true
+		for _, row := range rows[1:] {
+			rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+			if !strings.HasPrefix(rest, row) {
+				ok = false
+				break
+			}
+			rest = rest[len(row):]
+		}
+		if ok && strings.TrimSpace(rest) == "" {
+			return true, true
+		}
+		at += i + 1
+	}
+	return false, true
 }
 
 func MuseAwaitsInput(screen string) bool { return MuseBoxState(screen) == BoxEmpty }
