@@ -14,17 +14,11 @@ import (
 	supstore "github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
-var miscStateGaps = map[string]string{
-	"quota pollers": "misc M4（#2564）：wireRunnersQuota 的 codex、claude、grok 三份 deps 是區域變數，core 上拿不到；露出後在 quotaPollers 回傳並給 true。未接前 live 的 GET /api/quota?refresh=1、POST /api/quota/probe、POST /api/quota/reset-credit/use 整條轉 Rust",
-}
-
 type quotaPollers struct {
 	codex  *rq.CodexDeps
 	claude *rq.ClaudeDeps
 	grok   *rq.GrokDeps
 }
-
-func (c *core) quotaPollers() (quotaPollers, bool) { return quotaPollers{}, false }
 
 func wireMiscState(c *core) error {
 	if err := miscreads.Configure(miscreads.Runtime{
@@ -56,7 +50,8 @@ func wireMiscState(c *core) error {
 	}
 	if c.rt.Mode != ports.ModeLive {
 		c.sealQuotaActions(&rt)
-	} else if p, ok := c.quotaPollers(); ok && c.run.agy != nil && c.hostSvc.muse != nil {
+	} else {
+		p := c.run.pollers
 		rt.Refreshers = []quotaapi.Refresher{
 			{Kind: "codex", Run: p.codex.RefreshCodex},
 			{Kind: "claude", Run: p.claude.RefreshClaude},
