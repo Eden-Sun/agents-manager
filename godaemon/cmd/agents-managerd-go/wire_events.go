@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
@@ -541,7 +543,13 @@ func wireEvents(c *core) error {
 	if d := deps.Current(); d != nil {
 		token = d.UIToken
 	}
-	handler, err := ws.New(ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token, ShellStream: c.hostSvc.hub})
+	wsOpts := ws.Options{Bus: c.bus, Background: c.state.Background, UIToken: token, ShellStream: c.hostSvc.hub}
+	if c.rt.Mode == ports.ModeLive && c.hosts.external != nil {
+		wsOpts.AllowLAN = c.hosts.external.AllowLAN
+		wsOpts.ExtraHosts = access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS"))
+		wsOpts.Revoked = c.hosts.external.Lease
+	}
+	handler, err := ws.New(wsOpts)
 	if err != nil {
 		return err
 	}

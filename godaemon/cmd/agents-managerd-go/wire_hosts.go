@@ -121,7 +121,7 @@ func wireHosts(c *core) error {
 		Interfaces:            c.outbound.interfaces,
 		PreviewPort:           func() uint16 { return c.previewCfg(c.lifetime()).Port() },
 		PreviewLoopback:       c.outbound.previewLoopback,
-		Handler:               func(port uint16) http.Handler { return c.hosts.previewHandler(port) },
+		Handler:               c.externalPortHandler,
 		RestrictLocalPreviews: func(ctx context.Context) { c.hosts.restrictPreviews(ctx) },
 		Shutdown:              c.lifetime(),
 	}, false)

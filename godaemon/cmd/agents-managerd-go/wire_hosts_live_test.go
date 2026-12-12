@@ -2,23 +2,53 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 type listenRecorder struct {
 	mu    sync.Mutex
 	addrs []netip.AddrPort
+	real  map[netip.AddrPort]string
 }
 
 func (r *listenRecorder) listen(_ context.Context, addr netip.AddrPort, _ bool) (net.Listener, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
+	if r.real == nil {
+		r.real = map[netip.AddrPort]string{}
+	}
 	r.addrs = append(r.addrs, addr)
+	r.real[addr] = ln.Addr().String()
 	r.mu.Unlock()
-	return net.Listen("tcp", "127.0.0.1:0")
+	return ln, nil
+}
+
+func (r *listenRecorder) realAddr(port uint16) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for ap, real := range r.real {
+		if ap.Port() == port {
+			return real
+		}
+	}
+	return ""
 }
 
 func (r *listenRecorder) count() int {
@@ -134,5 +164,136 @@ func TestShadowAssemblyHasNoExternalAccess(t *testing.T) {
 	_ = recoverStep(t, c, "external-access-start").run(context.Background())
 	if c.hosts.external.Enabled() {
 		t.Fatal("shadow must never enable external access")
+	}
+	rec := httptest.NewRecorder()
+	c.externalPortHandler(c.opts.port).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("shadow external management handler = %d, want 404", rec.Code)
+	}
+}
+
+func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t *testing.T) {
+	var rec *listenRecorder
+	const token = "live-mgmt-token"
+	c := liveHostCore(t, "[server]\nexternal_access = true", func(c *core) {
+		rec = externalFixture(c)
+		deps.Configure(deps.Deps{
+			DB:         c.conn,
+			DataDir:    c.shadowRoot,
+			UIToken:    auth.Fixed(token),
+			Standalone: true,
+			Upstream:   http.NotFoundHandler(),
+		})
+		t.Cleanup(deps.Reset)
+	})
+	c.publishWS()
+	t.Cleanup(func() { liveWS.Store(nil) })
+
+	if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.state.Stop)
+
+	mgmtAddr := rec.realAddr(c.opts.port)
+	previewAddr := rec.realAddr(7800)
+	if mgmtAddr == "" || previewAddr == "" {
+		t.Fatalf("expected both external listeners, got mgmt=%q preview=%q", mgmtAddr, previewAddr)
+	}
+
+	doReq := func(addr, path, host, origin, tok string) (int, http.Header, string) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if host != "" {
+			req.Host = host
+		}
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		if tok != "" {
+			req.Header.Set("X-AM-Token", tok)
+		}
+		resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Header, string(b)
+	}
+
+	code, hdr, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "http://10.9.8.7:7791", token)
+	if code != http.StatusOK || hdr.Get(deps.ServedByHeader) != "go" {
+		t.Fatalf("external management API = %d hdr=%v body=%s", code, hdr, body)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil || parsed["enabled"] != true {
+		t.Fatalf("unexpected external-access body %q: %v", body, err)
+	}
+
+	if code, _, _ := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "http://10.9.8.7:7791", ""); code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated external API = %d, want 401", code)
+	}
+
+	if code, _, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "https://evil.example", token); code != http.StatusForbidden || !strings.Contains(body, "bad origin") {
+		t.Fatalf("bad origin = %d %s, want 403 bad origin", code, body)
+	}
+
+	if code, hdr, body := doReq(mgmtAddr, "/", "10.9.8.7:7791", "", ""); code == http.StatusNotFound || hdr.Get(deps.ServedByHeader) != "go" {
+		t.Fatalf("external management UI = %d hdr=%v body=%s", code, hdr, body)
+	}
+
+	if code, _, body := doReq(previewAddr, "/api/settings/external-access", "10.9.8.7:7800", "", token); code != http.StatusUnauthorized || !strings.Contains(body, "預覽授權") {
+		t.Fatalf("preview port must route to preview proxy, got %d %s", code, body)
+	}
+
+	wsHeaders := http.Header{"Origin": []string{"http://10.9.8.7:7791"}}
+	conn, resp, err := websocket.Dial(testCtx(t), "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+		Host:       "10.9.8.7:7791",
+		HTTPHeader: wsHeaders,
+	})
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("external ws dial failed (status=%d): %v", status, err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+
+	unlock, err := c.hosts.external.Lock(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.hosts.external.Disable(context.Background())
+	unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, _, err := conn.Read(readCtx); err == nil {
+		t.Fatal("external websocket must close when external access is disabled")
+	}
+
+	recW := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7791/api/settings/external-access", nil)
+	req.RemoteAddr = "10.9.8.9:43210"
+	req.Header.Set("X-AM-Token", token)
+	c.externalPortHandler(c.opts.port).ServeHTTP(recW, req)
+	if recW.Code != http.StatusForbidden || !strings.Contains(recW.Body.String(), "external_access_disabled") {
+		t.Fatalf("disabled external management = %d %s", recW.Code, recW.Body.String())
+	}
+
+	recHost := httptest.NewRecorder()
+	reqHost := httptest.NewRequest(http.MethodGet, "http://10.9.8.7:7791/api/settings/external-access", nil)
+	reqHost.RemoteAddr = "10.9.8.9:43210"
+	reqHost.Header.Set("X-AM-Token", token)
+	c.externalPortHandler(c.opts.port).ServeHTTP(recHost, reqHost)
+	if recHost.Code != http.StatusForbidden || !strings.Contains(recHost.Body.String(), "bad origin") {
+		t.Fatalf("disabled external host = %d %s", recHost.Code, recHost.Body.String())
 	}
 }
