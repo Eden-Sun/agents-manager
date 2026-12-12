@@ -163,6 +163,7 @@
 | L-46 | agy 登入失效：對話框只標 blocked 不按鍵；舊世代的失敗不改現在的登入狀態；只標 bot 自己的身份；限流或 API 錯不算登出 | `I/runners/agyauth`、`I/agyscreen/dialog.go` | `D/runners/agy_auth/tests.rs` 10 條 | 中 | haiku |
 | L-47 | `rewind` 路由：影子模式不送鍵；缺依賴不送鍵；第一則、上一個 session 的目標拒絕 | `I/api/rewind` | `D/runners/rewind/tests.rs` 7 條 | 中 | haiku |
 | L-48 | recheck 關機時取消：已開始的 DB 寫入不是整筆完成就是整筆回滾，不留半套；還沒開始的寫入不再開始；重開機後再 recheck 一次結果正確、佇列不重送。在「讀完畫面」「交易中」「提交後、發事件前」三點各取消一次 | `I/runners/recheck`、`C/wire_api_recheck.go` | 刻意不同，見第 10 節 | 高 | ember |
+| L-49 | 送鍵途中請求斷線（prompt、建議句、草稿、text、送鍵、compact、login、low-priority）：在「等 bot 鎖」「剛拿到鎖」「打完字、Enter 之前」「Enter 之後」四點各取消一次。前兩點零送鍵、零記帳並放鎖；後兩點 Enter 送出、記帳做完、只送一次。low-priority 等鎖時斷線再按一次，`/low-priority` 只送出一次 | `I/lifecycle/prompt/slash.go` 的 `detachAfterLock`、`I/lifecycle/prompt/orchestrate.go`、`I/lowpriority/lpops/press.go` | 刻意不同，見第 10 節 | 高 | ember |
 
 ## 3. bots：API 核心
 
