@@ -32,6 +32,8 @@ func (s Store) Who(ctx context.Context, runID string) (Who, bool) {
 		ok := rows.Next()
 		if ok {
 			err = rows.Scan(&botID)
+		} else {
+			err = rows.Err()
 		}
 		if cerr := rows.Close(); err == nil {
 			err = cerr

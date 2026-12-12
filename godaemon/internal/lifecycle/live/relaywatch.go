@@ -456,6 +456,8 @@ func (r *Relay) giveUp(ctx context.Context, w *Watch) StepKind {
 		}
 		if rows.Next() {
 			err = rows.Scan(&conv)
+		} else {
+			err = rows.Err()
 		}
 		rows.Close()
 		if err != nil {

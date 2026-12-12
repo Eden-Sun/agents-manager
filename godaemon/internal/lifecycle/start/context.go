@@ -80,6 +80,9 @@ func (s *Service) RetireContextLost(ctx context.Context, botID ports.BotID, sess
 			}
 			pairs = append(pairs, [2]string{id.String, msg.String})
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		if err := rows.Close(); err != nil {
 			return err
 		}

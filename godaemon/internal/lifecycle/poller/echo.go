@@ -60,6 +60,8 @@ func TurnEchoTexts(ctx context.Context, store *db.CoreStore, turnID ports.TurnID
 				prompt.Close()
 				return err
 			}
+		} else if err := prompt.Err(); err != nil {
+			return err
 		}
 		if err := prompt.Close(); err != nil {
 			return err

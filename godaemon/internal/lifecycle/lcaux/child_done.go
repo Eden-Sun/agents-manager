@@ -313,6 +313,8 @@ func SupplementedReplies(ctx context.Context, store *db.CoreStore, turnID string
 				rows.Close()
 				return err
 			}
+		} else if err := rows.Err(); err != nil {
+			return err
 		}
 		if err := rows.Close(); err != nil {
 			return err

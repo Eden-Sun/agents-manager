@@ -40,6 +40,8 @@ func (s *Service) PersistPendingAt(ctx context.Context, run ports.RunID, p Pendi
 		found := rows.Next()
 		if found {
 			err = rows.Scan(&turn)
+		} else {
+			err = rows.Err()
 		}
 		rows.Close()
 		if err != nil {

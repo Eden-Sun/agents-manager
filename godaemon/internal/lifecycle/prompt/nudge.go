@@ -296,8 +296,9 @@ func (n *Nudger) Arm(ctx context.Context, bot db.Bot, runID, busy string) {
 			if rows.Scan(&sess, &outcome) == nil {
 				found = true
 			}
+			return nil
 		}
-		return nil
+		return rows.Err()
 	})
 	resumed := found && (sess != nil || (outcome != nil && *outcome == "verified"))
 	if !resumed {

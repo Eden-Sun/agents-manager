@@ -124,6 +124,8 @@ func startupCheckpointOn(ctx context.Context, q db.CoreConn, id core.AdapterIden
 	found := rows.Next()
 	if found {
 		err = rows.Scan(&version, &raw)
+	} else {
+		err = rows.Err()
 	}
 	if cerr := rows.Close(); err == nil {
 		err = cerr
@@ -256,6 +258,8 @@ func startupMessageMatchesOn(ctx context.Context, q db.CoreConn, id core.Adapter
 	}
 	if rows.Next() {
 		err = rows.Scan(&count)
+	} else if err = rows.Err(); err == nil {
+		err = errors.New("COUNT(*) returned no row")
 	}
 	if cerr := rows.Close(); err == nil {
 		err = cerr

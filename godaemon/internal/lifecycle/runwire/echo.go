@@ -28,6 +28,8 @@ func (b *Base) TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, 
 				rows.Close()
 				return err
 			}
+		} else if err := rows.Err(); err != nil {
+			return err
 		}
 		if err := rows.Close(); err != nil {
 			return err

@@ -324,6 +324,8 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 		var hasShared bool
 		if rows.Next() {
 			err = rows.Scan(&hasShared)
+		} else {
+			err = rows.Err()
 		}
 		rows.Close()
 		if err != nil {
@@ -348,6 +350,9 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 			keys = append(keys, k)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
 		for _, k := range keys {
 			next, ok := RewriteAliasKey(k, rel.Host, rel.Old, rel.New)
 			if !ok {

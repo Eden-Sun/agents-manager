@@ -92,6 +92,9 @@ func GetRole(ctx context.Context, s *db.CoreStore, role Role) (*RoleRow, error) 
 		}
 		defer rows.Close()
 		if !rows.Next() {
+			if err := rows.Err(); err != nil {
+				return err
+			}
 			return fmt.Errorf("supervisor_roles row %s missing after insert", role.AsStr())
 		}
 		out, err = scanStruct[RoleRow](rows)

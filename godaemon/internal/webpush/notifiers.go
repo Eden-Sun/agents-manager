@@ -2,6 +2,7 @@ package webpush
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -1100,19 +1101,10 @@ func (s *Service) SpawnSchedulePush(ctx context.Context, t ScheduleTransition) {
 		var started *string
 		if s.d.Store != nil {
 			_ = s.d.Store.Read(func(q db.CoreConn) error {
-				if rows, err := q.QueryContext(runCtx, "SELECT tz FROM schedules WHERE id = ?", t.ScheduleID); err == nil {
-					if rows.Next() {
-						_ = rows.Scan(&tz)
-					}
-					rows.Close()
-				}
-				if rows, err := q.QueryContext(runCtx, "SELECT first_started_at FROM schedule_occurrences WHERE id = ?", t.OccurrenceID); err == nil {
-					if rows.Next() {
-						_ = rows.Scan(&started)
-					}
-					rows.Close()
-				}
-				return nil
+				return errors.Join(
+					scanFirst(runCtx, q, "SELECT tz FROM schedules WHERE id = ?", t.ScheduleID, &tz),
+					scanFirst(runCtx, q, "SELECT first_started_at FROM schedule_occurrences WHERE id = ?", t.OccurrenceID, &started),
+				)
 			})
 		}
 		now := s.d.Clock.Now().UTC()
@@ -1134,4 +1126,16 @@ func (s *Service) SpawnSchedulePush(ctx context.Context, t ScheduleTransition) {
 		return
 	}
 	fn(context.WithoutCancel(ctx))
+}
+
+func scanFirst(ctx context.Context, q db.CoreConn, query string, arg, dest any) error {
+	rows, err := q.QueryContext(ctx, query, arg)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		return rows.Scan(dest)
+	}
+	return rows.Err()
 }

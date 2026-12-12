@@ -329,6 +329,9 @@ func (d *Deps) redirect(ctx context.Context, managerID, deputyID string, after u
 			}
 			cands = append(cands, c)
 		}
+		if err := rs.Err(); err != nil {
+			return err
+		}
 		if err := rs.Close(); err != nil {
 			return err
 		}
@@ -408,6 +411,9 @@ func (d *Deps) digest(ctx context.Context, managerID string) error {
 			}
 			r.From, r.Error, r.Reply = ns(from), ns(e), ns(reply)
 			rows = append(rows, r)
+		}
+		if err := rs.Err(); err != nil {
+			return err
 		}
 		if err := rs.Close(); err != nil {
 			return err
