@@ -35,7 +35,7 @@ func TestLiveDatabaseStartsFreshAndRepairsOnlyOnLiveReopen(t *testing.T) {
 	c = open()
 	defer c.shutdown(nil)
 	w, err := db.SharedRW(dir)
-	if err != nil || w != c.conn || w.Stats().MaxOpenConnections != 1 || db.IsShadow(w) {
+	if err != nil || w != c.conn || w.Stats().MaxOpenConnections != db.LiveMaxConns || db.IsShadow(w) {
 		t.Fatalf("live writer mismatch: %v", err)
 	}
 	var stamp string

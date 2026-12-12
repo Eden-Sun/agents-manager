@@ -23,7 +23,7 @@ func livePool(t *testing.T, dir string) (*sql.DB, *CoreStore, func()) {
 func TestLiveOpenPublishesOneGuardedWriterAndReopensWithoutDDL(t *testing.T) {
 	dir := t.TempDir()
 	conn, store, release := livePool(t, dir)
-	if IsShadow(conn) || conn.Stats().MaxOpenConnections != 1 {
+	if IsShadow(conn) || conn.Stats().MaxOpenConnections != LiveMaxConns {
 		t.Fatalf("shadow=%v stats=%+v", IsShadow(conn), conn.Stats())
 	}
 	if w, err := SharedRW(dir); err != nil || w != conn {

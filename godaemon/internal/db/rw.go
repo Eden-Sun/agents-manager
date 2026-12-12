@@ -178,9 +178,17 @@ func OpenRWFile(path string) (*sql.DB, error) {
 }
 
 type writeLane struct {
-	sem    chan struct{}
-	nextAt time.Time
-	budget atomic.Int64
+	sem     chan struct{}
+	nextAt  time.Time
+	budget  atomic.Int64
+	unpaced atomic.Bool
+}
+
+func (l *writeLane) pace() time.Duration {
+	if l.unpaced.Load() {
+		return 0
+	}
+	return writeYield
 }
 
 var lanes sync.Map
@@ -224,7 +232,7 @@ func commitWrite(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error 
 			return fmt.Errorf("%w: %w", ErrWriteTxBegin, ctx.Err())
 		}
 	}
-	defer func() { lane.nextAt = time.Now().Add(writeYield) }()
+	defer func() { lane.nextAt = time.Now().Add(lane.pace()) }()
 
 	txctx, cancel := txContext(ctx, writeTxBudgetOf(ctx, lane))
 	defer cancel()
