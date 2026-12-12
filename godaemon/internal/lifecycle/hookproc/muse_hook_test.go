@@ -177,7 +177,6 @@ func TestAMuseSubagentAndToolEventsLeaveTheTurnAlone(t *testing.T) {
 	e.museSetup()
 	e.museEvent(museSubmit(museTurnOne, "請跑測試"), e.real(3*time.Second))
 	turn := e.inFlightIn("rc")
-	before := e.log.all()
 	for _, event := range []map[string]any{
 		{"hook_event_name": "SubagentStart", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore"},
 		{"hook_event_name": "SubagentStop", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore", "last_assistant_message": "子代理的話"},
@@ -190,7 +189,7 @@ func TestAMuseSubagentAndToolEventsLeaveTheTurnAlone(t *testing.T) {
 	if e.status(turn) != "in_flight" || e.museAssistant(turn) != "" || e.turnsInRun("rc") != "1" {
 		t.Fatal("subagent and tool events never end or answer the turn", e.status(turn), e.museAssistant(turn))
 	}
-	if len(e.log.all()) != len(before) && e.interruptedAny() {
+	if e.interruptedAny() {
 		t.Fatal("subagent and tool events never interrupt the turn", e.log.all())
 	}
 }
@@ -208,11 +207,19 @@ func TestAMuseSubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
 		e.museSetup()
 		e.turn("t1", "rc", "cc", "external", "")
 		if c.later != "" {
-			e.museEvent(museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆"), c.later)
+			raw, err := json.Marshal(map[string]any{"bot_id": "c", "provider": "muse", "run_id": "rc", "received_at": c.later,
+				"payload": museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.sql("INSERT INTO hook_events (id, bot_id, provider, source, body_json, received_at) VALUES ('later-stop','c','muse','http',?,?)", string(raw), c.later)
 		}
 		e.museEvent(museSubmit(museTurnOne, "終端打的一句"), c.received)
 		if got := e.users("t1"); got != c.want {
 			t.Fatal(name, got)
+		}
+		if e.status("t1") != "in_flight" {
+			t.Fatal(name, "the turn in flight must stay open", e.status("t1"))
 		}
 	}
 }
