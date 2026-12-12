@@ -374,7 +374,7 @@
 |---|---|---|---|---|
 | R-1 | 對真 Rust 跑 `contract/run-p2-contract.sh`，版本要相符；先前用較舊的 Rust 測試檔跑，`TestP2WritesMatchRust/groups-on` 紅，原因未確認 | `godaemon/contract` | 高 | ember |
 | R-2 | `cutover-diff/run-isolated.sh` 從沒執行過，跑出 25 條 GET 的統計；`X-AM-Served-By` 已在，不要帶 `--test-skip-served-by` | `godaemon/cmd/cutover-diff` | 高 | ember |
-| R-3 | 完成：真 Rust `ConfigStore::update` 產的 1,584 筆寫回（36 份設定 × 44 種改動），Go 保留的註解、未知鍵與內容要和 Rust 一樣；剩兩種已知差異列在測試的 `goldenKnown`、`goldenHeaderComment` | `I/config/rust_write_golden_test.go`，產生器 `I/config/testdata/rust_write_gen.rs` | 高 | — |
+| R-3 | 完成：真 Rust `ConfigStore::update` 產的 1,584 筆寫回（36 份設定 × 44 種改動），Go 保留的註解、未知鍵與內容要和 Rust 一樣；已知差異逐筆列在測試的 `goldenKnown`、`goldenHeaderComment`，多一項少一項都會紅 | `I/config/rust_write_golden_test.go`，產生器 `I/config/testdata/rust_write_gen.rs` | 高 | — |
 | R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
 | R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
@@ -393,6 +393,7 @@
 | Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
 | 收回專案後立刻又移交 | 對帳已讀到「未移交」的快照，移交才完成，這一輪仍可能清掉該專案的 workspace 對應或動到它的 pane。Rust 與 Go 都有；要同時改兩邊，第一階段不做。收回後等對帳跑完再移交即可避開 | `I/runners/reconcile/hostpass.go`、Rust `daemon/src/reconcile.rs` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
+| 設定檔黃金檔的三種清除沒測到 | `external_clear`、`dispatch_on`、`model_clear` 沒有「原本有值」的輸入；下次重產黃金檔時補 | `I/config/testdata/rust_write_cases.json` |
 
 ## 13. 上正式環境前必須合入
 

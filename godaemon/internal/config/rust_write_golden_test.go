@@ -178,12 +178,20 @@ func applyGoldenOp(c *config.Config, op string) error {
 	return nil
 }
 
-var goldenKnown = map[string]string{
-	"dotted_in_row/env_set":  "Owned splits env key names on dots, so the whole file is rewritten",
-	"override_table/env_set": "Owned splits env key names on dots, so the whole file is rewritten",
-}
+var goldenHeaderComment = []string{"lost # 政策"}
 
-const goldenHeaderComment = "the comment on a [projects.role_policy] header that only holds tables is dropped"
+var goldenSwapKeepsMore = []string{"extra # b 的註解", "extra # 主專案", "extra # 只開本機", "extra # 我的設定：手寫的，別洗掉",
+	"extra # 未來版本才有的區段", "extra # 未知鍵", "extra /future", "extra /projects/bots/secret_note"}
+
+var goldenKnown = map[string][]string{
+	"dotted_in_row/env_set":      {"lost # 點"},
+	"override_table/env_set":     {"lost # env", "lost # 模型", "lost # 行尾"},
+	"hand/bots_swap":             goldenSwapKeepsMore,
+	"crlf/bots_swap":             goldenSwapKeepsMore,
+	"empty_override/bots_swap":   {"extra # 空的"},
+	"two_projects/projects_swap": {"extra # 標頭", "extra # 檔中註解", "extra # 檔尾", "extra # 第一個", "extra # 行尾", "extra # 鍵註解", "extra /projects/future"},
+	"sections/codex_reset":       {"extra /codex"},
+}
 
 var (
 	goldenDefaults = regexp.MustCompile(`(?m)^\[(?:supervisor|panes)\]\n(?:[a-z_]+ = .*\n)+`)
@@ -196,52 +204,85 @@ func goldenShape(s string) string {
 	return strings.TrimSpace(goldenBlank.ReplaceAllString(s, "\n"))
 }
 
-func goldenLost(rust, goText string) []string {
-	var lost []string
+func goldenDiff(t *testing.T, defaults map[string]any, rust, goText string) []string {
+	t.Helper()
 	r, errR := config.Parse([]byte(rust))
 	g, errG := config.Parse([]byte(goText))
-	if errR != nil || errG != nil || !config.Equal(r, g) {
-		return []string{"the two files do not mean the same"}
+	if errR != nil || errG != nil {
+		t.Fatalf("unreadable: rust %v, go %v", errR, errG)
 	}
-	for _, line := range strings.Split(rust, "\n") {
-		if i := strings.Index(line, "#"); i >= 0 && !strings.Contains(goText, strings.TrimSpace(line[i:])) {
-			lost = append(lost, line[i:])
+	var out []string
+	if !config.Equal(r, g) {
+		out = append(out, "settings differ")
+	}
+	for _, side := range [][3]string{{"lost ", rust, goText}, {"extra ", goText, rust}} {
+		for _, line := range strings.Split(side[1], "\n") {
+			if i := strings.Index(line, "#"); i >= 0 && !strings.Contains(side[2], strings.TrimSpace(line[i:])) {
+				out = append(out, side[0]+strings.TrimSpace(line[i:]))
+			}
 		}
 	}
-	var rt, gt map[string]any
-	if toml.Unmarshal([]byte(rust), &rt) != nil || toml.Unmarshal([]byte(goText), &gt) != nil {
-		return append(lost, "unreadable")
+	rt, gt := goldenTree(t, rust), goldenTree(t, goText)
+	for name := range defaults {
+		section, _ := rt[name].(map[string]any)
+		kept, _ := gt[name].(map[string]any)
+		for k, v := range section {
+			if _, ok := kept[k]; !ok && reflect.DeepEqual(v, defaults[name].(map[string]any)[k]) {
+				delete(section, k)
+			}
+		}
+		if len(section) == 0 && kept == nil {
+			delete(rt, name)
+		}
 	}
-	delete(rt, "supervisor")
-	delete(rt, "panes")
-	return append(lost, goldenMissing(rt, gt, "")...)
+	out = append(out, goldenKeys("", rt, gt)...)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
-func goldenMissing(rust, goValue any, path string) []string {
+func goldenTree(t *testing.T, text string) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := toml.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func goldenKeys(path string, rust, goValue any) []string {
 	switch r := rust.(type) {
 	case map[string]any:
 		g, ok := goValue.(map[string]any)
 		if !ok {
-			return []string{path}
+			return []string{"changed " + path}
 		}
 		var out []string
 		for k, v := range r {
-			out = append(out, goldenMissing(v, g[k], path+"/"+k)...)
+			if w, ok := g[k]; ok {
+				out = append(out, goldenKeys(path+"/"+k, v, w)...)
+			} else {
+				out = append(out, "lost "+path+"/"+k)
+			}
+		}
+		for k := range g {
+			if _, ok := r[k]; !ok {
+				out = append(out, "extra "+path+"/"+k)
+			}
 		}
 		return out
 	case []map[string]any:
 		g, ok := goValue.([]map[string]any)
 		if !ok || len(g) != len(r) {
-			return []string{path}
+			return []string{"changed " + path}
 		}
 		var out []string
 		for i := range r {
-			out = append(out, goldenMissing(r[i], g[i], path)...)
+			out = append(out, goldenKeys(path, r[i], g[i])...)
 		}
 		return out
 	}
 	if !reflect.DeepEqual(rust, goValue) {
-		return []string{path}
+		return []string{"changed " + path}
 	}
 	return nil
 }
@@ -267,6 +308,16 @@ func TestConfigWritesKeepEverythingRustKeeps(t *testing.T) {
 		t.Fatalf("%d texts × %d ops, %d golden lines", len(cases.Texts), len(cases.Ops), len(lines))
 	}
 	total, same := 0, 0
+	var full []string
+	if err := json.Unmarshal([]byte(lines[len(cases.Ops)+slices.Index(cases.Ops, "herdr")]), &full); err != nil {
+		t.Fatal(err)
+	}
+	defaults := map[string]any{"supervisor": nil, "panes": nil}
+	for name, v := range goldenTree(t, full[0]) {
+		if _, ok := defaults[name]; ok {
+			defaults[name] = v
+		}
+	}
 	for i, text := range cases.Texts {
 		for j, op := range cases.Ops {
 			var want any
@@ -277,22 +328,27 @@ func TestConfigWritesKeepEverythingRustKeeps(t *testing.T) {
 				want = w[0]
 			}
 			got, rust := goldenWrite(t, text[1], op), want.(string)
+			name := text[0] + "/" + op
 			total++
 			if goldenShape(got) == goldenShape(rust) {
 				same++
+			}
+			var diff []string
+			if failed := strings.HasSuffix(rust, "_err"); failed || strings.HasSuffix(got, "_err") {
+				if got != rust {
+					t.Errorf("%s: rust %.40q, go %.40q", name, rust, got)
+				}
 				continue
 			}
-			name := text[0] + "/" + op
-			reason := goldenKnown[name]
-			if text[0] == "policy_tables" && !slices.Contains([]string{"policy_scalar", "project_del", "projects_clear"}, op) {
-				reason = goldenHeaderComment
+			if got != rust {
+				diff = goldenDiff(t, defaults, rust, got)
 			}
-			lost := goldenLost(rust, got)
-			switch {
-			case len(lost) == 0 && reason != "":
-				t.Errorf("%s is fixed (%s): take it off the known list", name, reason)
-			case len(lost) > 0 && reason == "":
-				t.Errorf("%s lost %q\n--- rust\n%s\n--- go\n%s", name, lost, rust, got)
+			known := goldenKnown[name]
+			if text[0] == "policy_tables" && !slices.Contains([]string{"noop", "policy_clear", "policy_scalar", "project_del", "projects_clear"}, op) && got != text[1] {
+				known = goldenHeaderComment
+			}
+			if !slices.Equal(diff, known) {
+				t.Errorf("%s: want exactly the known differences %q, got %q", name, known, diff)
 			}
 		}
 	}
@@ -308,12 +364,18 @@ func goldenWrite(t *testing.T, text, op string) string {
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	failed := func(what string) string {
+		if now, err := os.ReadFile(path); err != nil || string(now) != text {
+			t.Errorf("a failed write changed the file (%v):\n%s", err, now)
+		}
+		return what
+	}
 	s, err := config.OpenShadowStore(context.Background(), path, localfs.New())
 	if err != nil {
-		return "load_err"
+		return failed("load_err")
 	}
 	if err := s.Update(context.Background(), func(c *config.Config) error { return applyGoldenOp(c, op) }); err != nil {
-		return "update_err"
+		return failed("update_err")
 	}
 	out, err := os.ReadFile(path)
 	if err != nil {
