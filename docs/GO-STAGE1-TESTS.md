@@ -355,7 +355,7 @@
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
-| host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
+| host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回時改名保留複本 | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
@@ -367,6 +367,12 @@
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
 | proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
+
+### Promote 收回的 Go／Rust 共用契約（#2564）
+
+手動收回與開機補完走同一條路。新 bot 從未啟動時也一律保留複本。主檔與整棵附屬目錄各自在同一檔案系統以不覆寫的原子改名移到 `<原檔名>.preserved-<ULID>`，撞名換 ULID。改名失敗時原地留著並保留待辦。來源 session 檔及原 child 的對話位元不變。若要改保留項目權限，只用不跟隨 symlink 的已開啟 fd，驗明是一般檔或目錄，並確認一般檔的連結數為 1。其餘項目保持原狀並記 WARN。通知列出保留路徑。
+
+session 掃描、resume 與額度統計排除符合保留格式的檔案及整棵目錄，包含內層 `.jsonl`。驗收覆蓋原比對點後追加、內層新增、硬連結另一端權限、撞名及重複收回。Go 產品碼與測試依此驗收。
 
 ## 11. 等 Rust 建置恢復才能做
 
@@ -384,6 +390,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| Promote 保留的對話複本 | 保留檔與整棵保留目錄沒有自動清理。位置由收回通知提供，檢查內容後由人處理 | `I/runners/promote`、Rust `daemon/src/promote_undo.rs` |
 | 不覆寫改名退路的「還原也失敗」沒有直接測試 | 行為與 Rust 相同（還原失敗保留備份）；要測得在產品碼加注入點，複審認為不值得 | `I/transcriptstage/stage_unix.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
