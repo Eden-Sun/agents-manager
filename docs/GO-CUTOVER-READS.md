@@ -130,11 +130,25 @@ Rust 會自動部署最新的綠燈主幹，Go 的 binary 不會跟著換。
 |---|---|
 | Go 轉 live 時只能有一顆 daemon 在跑 | promote、cli-update、update-chain 開機時會接手資料庫裡還沒做完的工作；兩顆並存會把同一件做兩次 |
 | `ai-api` 與 `release-triage` 兩個群組同一批切 | 只切一邊時，分診仍由 Rust 處理 |
-| 切上面這一批之前，先停掉 Rust 的上游巡邏 | Rust 的巡邏不受 Go 群組開關影響，兩邊會對同一版各呼叫一次付費 API |
+| 切上面這一批之前，先停掉 Rust 的上游巡邏；只關 `release_triage` 用途不夠 | 巡邏還會觸發付費的 changelog 翻譯與 herdr 分析，兩邊會對同一版各付一次錢；兩邊共用設定檔時，關用途也會把 Go 一起關掉 |
+| Go 轉 live 前先停掉 Rust 的兩個 Console 餘額迴圈 | 兩邊會搶同一個 OpenAI refresh token、互關 Claude 的瀏覽器 session |
+| gh 的三條路由同一批切 | 裝置碼登入的狀態只在記憶體，跨行程接不起來 |
+| 切換前拿正式設定檔的內容驗一次 Go 載入 | Go 比 Rust 嚴：`runtime_override` 不是表，或浮點欄位寫了超過 2^53 的整數，整份拒收 |
+| 開 `hostlogin`、`hostidentity` 前，確認 muse 的登入、安裝與建立身份不會回 400 | 移植時曾缺 muse |
 | `share` 群組與分享入口的監聽同一批切 | 移植者註明兩者要一起切，切之前先查清楚只切一邊的後果 |
 | 編譯 Go 前先把最新的 `web/dist` 複製到 `godaemon/internal/webui/dist` | 沒有檢查：漏了只會送佔位頁，複製到舊的就送舊頁 |
 | Go 要在有 `.git` 的 checkout 裡編譯，不可加 `-buildvcs=false` | 否則執行檔不知道自己的 commit，ledger 的 `deploy_state` 不會出現，也不報錯 |
 | 執行檔放在 repo 外時，確認它找得到主樹 | 找不到時 `deploy_state` 同樣不會出現 |
+
+### 轉 live 前必改的程式
+
+| 位置 | 要改什麼 |
+|---|---|
+| `cmd/agents-managerd-go/wire_runners_quota.go` 的 `QuotaAccess` | 模式寫死成影子（`ModeReplay`），轉 live 前要改成跟著 core 的模式 |
+| `cliupdate` 與 `updatechain` 的 `RecoverAtStartup` | 目前刻意沒有呼叫。轉 live 時要在開機接上，先 cliupdate 再 updatechain |
+| `wire_supervisor.go` 的健康門檻 | 還用程式預設值，設定檔的 `[supervisor]` 不生效；改法在未合的 `go/2534-supcfg` |
+
+額度依賴沒接齊時「不建 quotaStore、不起迴圈」的保護已退場（lead 2026-12-12 裁示），不用補回。
 
 ## 考慮過但不採用
 
