@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/cliupdate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/updatechain"
 )
@@ -49,13 +48,4 @@ func postRestartIdle(rt *Runtime, r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	return http.StatusAccepted, plan, nil
-}
-
-func restartIdlePostOnly(w http.ResponseWriter, r *http.Request) {
-	if current.Load() == nil {
-		deps.Proxy(w, r)
-		return
-	}
-	w.Header().Set("Allow", http.MethodPost)
-	w.WriteHeader(http.StatusMethodNotAllowed)
 }

@@ -2629,7 +2629,8 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - session：帶 bot／child／service 六個 header 任一個就 403 `user_only`（帶 child header 的在 `deps` 就轉 Rust，答案相同）；再看 `access.CallerIsLocal`，不是就 403 `non-local request`；`deps.Deps.UIToken` 或 `Runtime.Port` 沒有值回 503 `not_wired`。Go 只讀既有的 token，不會產生新的。
 - `access.CallerIsLocal` 讀 `access.Guard` 記在 context 的真正 client 位址：從 loopback 進來又帶對 gateway secret 的，照 Rust `client_peer` 用 `X-AM-Client-Addr`，解析不了當遠端。**沒有經過 `access.Guard` 的請求一律拒絕**，所以之後對外 listener 的 handler 也要包在 `access.Guard` 裡，只包 `extaccess.Guard` 拿不到 token。
 - healthz：對 `Runtime.Store` 的池做 `SELECT 1`，最多等 2 秒，不代表 Rust 還活著；寫入前的就緒探測仍直接問 Rust。
-- `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。目前沒有人掛，未登記的路由照舊轉 Rust。沒有 Rust 上游之後，它要同時當 `server.New` 的 `upstream` 與 `deps.Deps.Upstream`；掛之前要先處理兩件事，否則會把它們誤報成 404：路徑對但方法不對（Rust 回 405）、群組沒開或依賴沒接而走 `deps.Proxy` 的路由。
+- `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。與 Rust 並存時未登記路徑照舊轉 Rust；影子（Standalone）模式由 `shadowFallback` 掛上，未登記的 `/api/…` 回這條 404、非 `/api` 的未知路徑非 GET/HEAD 回 405（Allow: GET,HEAD）。
+- 路徑對、方法不對的 405 由共用路由層統一回（`internal/routes` 先以只有路徑的 mux 找最具體 pattern，`internal/deps` 的 hook 判斷）：`/api` 底下先過 auth（含 agm gate 對該路徑任何未登記方法）才回 405，body 空、Allow 照登記順序組（GET 帶 HEAD）；只有該路徑每個已登記方法都由 Go 服務、且不在 Rust 專屬清單（目前只有 `PUT /api/build/remote`）才由 Go 回，否則原樣轉 Rust。靜態段優先於參數段（如 `PATCH /api/bots/update-restart` 不會落到 `{id}`）。
 
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
 
@@ -2875,7 +2876,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - shell 白名單、live 複查、關閉確認在 `HostShells` 介面，登入輔助在 `LoginAssist`；路由層做 query 預設與界線（`lines` 1–2000、預設 200、`+N` 照 Rust 接受、重複參數取最後一個）、`CheckText`／`CheckKeys`、`echo=ansi` 送後回讀（讀失敗回 `{"terminal":null}`，不讓送字變成錯誤）、關閉成功才清草稿、登入回應 `Cache-Control: no-store`。
   - shell identity 刪除：路由驗 `kind=claude`、host slug、`cc0`–`cc6`，同一台主機排隊（呼叫端離開就放棄等待）；遠端 worker 與 identity／host fence 在 `ShellIdentityDeleter`。
 - 段三：`POST /api/bots/{id}/promote`（UserOrAgm 進 handler 後仍只收使用者；body 解析錯誤先於身份檢查，同 axum 擷取順序）：先查已移交（409 `handed_off`），本體以 `Promoter` 注入並 detach（呼叫端斷線不取消）；Windows 回 422 `unsupported_on_windows`。
-  - 同一路徑的 `GET`／`PUT`／`PATCH`／`DELETE` 由 Go 回 405（`Allow: POST`、空 body，同 axum）；未 `Configure` 前轉 Rust，bot 在授權層就是 403。
+  - 同一路徑的其他方法由共用路由層回 405（`Allow: POST`、空 body，同 axum）；群組未開時照舊轉 Rust，bot 在授權層就是 403。
   - 本體 `runners/promote.Service`（對照 `promote.rs`）：定位 session → 複製對話（0600／0700、臨時檔＋硬連結發佈，不覆寫既有檔）→ 寫 `promote` intent → 停 child → 最終同步 → 建 bot（`identityfence.Admit` 之下重驗身份、走 `projection.Service`）→ 種 session → `resume_required` 啟動 → `ChildRetire.RetireExplicitly` → `done`。`is_claude_transcript`／`is_prefix_of`／`copy_dir_private` 用 `transcriptstage`，開來源用 `localfs.OpenRegularFile`。
   - 組裝在 `wire_hosts_promote.go`：intent 的寫入／放棄／完成走 `c.run.reconcile.deletes`（`Begin`／`Abandon`／`Complete`，同 Rust 共用 `delete_intents`），種 session、重試與補完走 `c.run.reconcile.promote`，`reconcileWorld` 的四個 promote 函式也在這個檔。寫入與刪除對話檔前先過 `Service.Allow`（影子模式只准影子目錄內；沒接就拒絕）。
   - 與 Rust 的差異：工作登記在 `appstate.Background`，關機會等它到期限；等不到時 DB 會先關，所以關機期間（`Service.Halting`）的失敗一律不收回、不放棄 intent，留給下次開機補完（Rust 的 task 是直接被丟掉，不會跑到收回那段）。`promote_start_failed` 的 `message` 是 Go 的錯誤字串，不是 Rust 的 Debug 格式。
@@ -3400,7 +3401,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 啟動時先 `cliupdate.RecoverAtStartup` 再 `updatechain.RecoverAtStartup`；**同一時間只能有一顆 daemon 跑恢復**，Go 與 Rust 並存時 Go 不可啟動。關機要先 `Close` 串接，再關 `cliupdate` 與 `Bulk`，否則「服務正在關閉」會被記成安裝沒開成。
   - 關機時進行中的串接不寫終態、不送 `update_chain_done`，由下一顆 daemon 接手。請求中途斷線不影響已開始的串接。
 - `POST /api/bots/restart-idle`（`UserAndBot`，權限照 `policy_table.go`：使用者與 AGM 角色；handler 不再限 user-only，否則會擋掉 AGM 角色）：回 `reconcile.Bulk.Spawn` 的計畫。
-  - `PATCH`／`DELETE` 同一路徑由 Go 明確回 405（`Allow: POST`）：Rust 就是這個結果，不登記的話 Go 的路由會落到 `/api/bots/{id}`，變成對名為 `restart-idle` 的 bot 操作而回 404。
+  - 同一路徑的其他方法由共用路由層回 405（`Allow: POST`）：靜態段優先於參數段，不會落到 `/api/bots/{id}` 變成對名為 `restart-idle` 的 bot 操作。
 
 ## 身份登入／登出與工具安裝（#2481，`internal/api/hostlogin`）
 
