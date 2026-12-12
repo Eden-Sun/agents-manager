@@ -207,6 +207,17 @@
     }
 
     #[test]
+    fn remote_path_prefix_preserves_probe_scripts_once() {
+        for script in [crate::tools::PROBE_SH, crate::tools::ALIAS_SH, crate::tools::HERDR_CLI_SH] {
+            let prefix = remote_path_prefix("/opt/fake tools/bin");
+            let wrapped = format!("{prefix}{script}");
+            assert_eq!(wrapped.strip_prefix(&prefix), Some(script));
+            assert_eq!(wrapped.matches(&prefix).count(), 1);
+            assert_eq!(format!("{}{script}", remote_path_prefix("")), script);
+        }
+    }
+
+    #[test]
     fn remote_path_is_one_quoted_path_entry() {
         assert_eq!(remote_path_prefix(""), "");
         assert_eq!(remote_path_prefix("  "), "");
