@@ -20,15 +20,6 @@ func NewTranscriptAccess(mode ports.Mode, roots RootDeps) ports.TranscriptAccess
 	return transcriptAccess{mode: mode, roots: roots}
 }
 
-func WithRemoteRollout(base ports.TranscriptAccess, fn RemoteRolloutFunc) ports.TranscriptAccess {
-	t, ok := base.(transcriptAccess)
-	if !ok || t.mode != ports.ModeLive {
-		return base
-	}
-	t.remoteRollout = fn
-	return t
-}
-
 func (a transcriptAccess) PortMode() ports.Mode { return a.mode }
 
 func (a transcriptAccess) LocalCodexRolloutPath(ctx context.Context, bot ports.BotID, session ports.SessionID) (string, bool, error) {
