@@ -175,8 +175,10 @@ func (w *reconcileWorld) MarkRunExited(ctx context.Context, run, reason string) 
 	return queue.ExitNotRecorded
 }
 
-func (w *reconcileWorld) SweepStuckTurns(_ context.Context, host string) {
-	runnerHookUnwired(gapStuckTurns, "host", host)
+func (w *reconcileWorld) SweepStuckTurns(ctx context.Context, host string) {
+	if !w.c.sweepStuckTurns(ctx, host) {
+		runnerHookUnwired(gapStuckTurns, "host", host)
+	}
 }
 
 func (w *reconcileWorld) WatchPane(_ context.Context, host, session, pane string) {
@@ -622,6 +624,7 @@ func wireRunnersReconcile(c *core) error {
 		return err
 	}
 	c.lcRun.peers.Reconcile = func() *reconcile.Runner { return c.run.reconcile.runner }
+	c.assignStopPeers()
 	c.hosts.conns.peers.Reconcile = r.runner.ReconcileHost
 	c.hosts.conns.peers.Autostart = func(ctx context.Context, host string, reconciled bool) {
 		c.run.reconcile.runner.AutostartAfterReconcile(ctx, host, reconciled)
