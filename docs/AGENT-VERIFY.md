@@ -19,7 +19,7 @@ CHECK_MAX_LOAD=40 scripts/check.sh windows-gnu
 Linux 的 `CHECK_RUST=1 scripts/check.sh changed` 在 Rust 原始碼或建置輸入有改動時執行此步（沒設 `CHECK_RUST=1` 就略過並印未驗證）。Ubuntu CI 以 daemon 段上次成功的 SHA 比較，沒有可用基準時先驗一次。使用 MinGW 的 Cargo 留在已配置工具鏈的 Linux 主機，避免派到缺少目標工具鏈的共用建置池。
 
 ## 驗證（收尾前必跑）
-- **推送前不跑 Rust 建置**（使用者 2026-12-12：太慢太吃資源）：`scripts/check.sh changed` 改到 Rust 時預設不跑任何會編譯的步驟（`cargo check`／`test`、crate 測試、Rust 測試掛載檢查、windows-gnu），當下與結尾各印一次「Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1」，結束碼只反映 web／ops／ob／go。Rust 改動推自己的分支並在 commit 與回報標「Rust 未驗證」，由 lead 安排統一驗。`CHECK_RUST=1 scripts/check.sh changed` 才跑下面寫的 daemon／crate 檢查，由 lead 指派時使用。明確指定的 `check.sh daemon`／`windows-gnu`／`macos-local`／`clippy`／`all`、無參數的整樹檢查與 ubuntu-ci 不受影響，但同樣會編 Rust，推送前不要自己跑。
+- **推送前不跑 Rust 建置**（使用者 2026-12-12：太慢太吃資源）：`scripts/check.sh changed` 改到 Rust 時預設不跑任何會編譯的步驟（`cargo check`／`test`、crate 測試、windows-gnu；Rust 測試掛載檢查只用 git 與 grep，照跑），當下與結尾各印一次「Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1」，結束碼只反映 web／ops／ob／go 與掛載檢查。Rust 改動推自己的分支並在 commit 與回報標「Rust 未驗證」，由 lead 安排統一驗。`CHECK_RUST=1 scripts/check.sh changed` 才跑下面寫的 daemon／crate 檢查，由 lead 指派時使用。明確指定的 `check.sh daemon`／`windows-gnu`／`macos-local`／`clippy`／`all`、無參數的整樹檢查與 ubuntu-ci 不受影響，但同樣會編 Rust，推送前不要自己跑。
 - **隔離 daemon 測 agy 的收尾順序**：清 data dir 之前，必須先還原 agy 全域設定，即移除 `~/.gemini/config/hooks.json` 裡該隔離 daemon 加的 hook 區塊，並把 `~/.gemini/antigravity-cli/settings.json` 的 `statusLine` 改回正式 daemon 的 `agy-hook.sh state` dispatcher；否則 agy 所有工具呼叫都會因指向已刪除腳本的 hook 而 exit 127（2026-12-03 事故）。
 - **瀏覽器簡稱（使用者 2026-10-14）**：對話與派工中的 `ab` 一律指 `agent-browser`；實際 CLI 指令仍用 `agent-browser`，沿用自己的 `--session <agent 名>`，做完 `close`。
 - Claude 端另有 project skill `verify`（`.claude/skills/verify/`，issue #747）在 commit 前叫起同一個 `scripts/check.sh changed`；它只是這條規則的入口，不另有判斷，Ubuntu Full CI 仍非同步。

@@ -10,7 +10,7 @@ mkdir -p "$fx/scripts" "$fx/web" "$fx/godaemon" "$fx/bin" "$tmp/home"
 for f in check.sh ci-changed-parts.sh ci-daemon-filters.sh ci-rules.tsv check-go-affected.sh web-test-shards.sh wait-load.sh; do
     cp "$ROOT/scripts/$f" "$fx/scripts/"
 done
-printf '#!/usr/bin/env bash\necho mount >>"$AM_TEST_MOUNT_LOG"\n' >"$fx/scripts/rust_test_mount_test.sh"
+printf '#!/usr/bin/env bash\necho mount >>"$AM_TEST_MOUNT_LOG"\nexit "${AM_TEST_MOUNT_RC:-0}"\n' >"$fx/scripts/rust_test_mount_test.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/scripts/ci-daemon-filters_test.sh"
 
 cat >"$fx/bin/git" <<'SH'
@@ -47,7 +47,7 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; cat "$out" "$AM_TEST_CARGO_LOG" >&2; exit
 notice='!! Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1'
 skipped() {
     [ ! -s "$AM_TEST_CARGO_LOG" ] || fail "${1}：沒設 CHECK_RUST 卻叫了 cargo／rustc"
-    [ ! -s "$AM_TEST_MOUNT_LOG" ] || fail "${1}：沒設 CHECK_RUST 卻跑了 rust_test_mount"
+    [ "$(grep -c mount "$AM_TEST_MOUNT_LOG")" = 1 ] || fail "${1}：rust_test_mount 不編譯，略過建置時仍要跑一次"
     [ "$(grep -cxF "$notice" "$out")" = 2 ] || fail "${1}：未驗證那一行要印兩次（當下與結尾）"
     [ "$(tail -1 "$out")" = "$notice" ] || fail "${1}：最後一行要是未驗證"
 }
@@ -76,6 +76,9 @@ changed $'daemon/src/queue.rs\nweb/src/a.ts' || fail 'web 與 Rust 混改要過'
 skipped 'web 與 Rust 混改'
 grep -q '^bunx tsc -b' "$AM_TEST_WEB_LOG" || fail 'Rust 略過時 web 檢查要照跑'
 
+if AM_TEST_MOUNT_RC=1 changed daemon/src/queue.rs; then fail 'Rust 測試掛載紅時要非零'; fi
+skipped '掛載紅'
+
 if AM_TEST_WEB_RC=1 changed $'daemon/src/queue.rs\nweb/src/a.ts'; then fail 'web 紅時要非零'; fi
 skipped 'web 紅'
 
@@ -85,6 +88,7 @@ grep -q '^go vet' "$AM_TEST_GO_LOG" || fail 'Rust 略過時 go 檢查要照跑'
 
 changed web/src/a.ts || fail '只改 web 要過'
 ! grep -qF 'Rust 建置已略過' "$out" || fail '沒改 Rust 不該印未驗證'
+[ ! -s "$AM_TEST_MOUNT_LOG" ] || fail '沒改 Rust 不該跑 rust_test_mount'
 
 CHECK_RUST=1 changed daemon/src/queue.rs || fail 'CHECK_RUST=1 要過'
 grep -q '^test -p agents-managerd --locked -- .*queue::' "$AM_TEST_CARGO_LOG" || fail 'CHECK_RUST=1 沒跑改到模組的測試'
@@ -94,4 +98,4 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 ! grep -qF 'Rust 建置已略過' "$out" || fail 'CHECK_RUST=1 不該印未驗證'
 
-echo 'check-changed-no-rust: 預設不叫 cargo 並印未驗證、CHECK_RUST=1 照舊'
+echo 'check-changed-no-rust: 預設不叫 cargo、照跑測試掛載檢查並印未驗證、CHECK_RUST=1 照舊'

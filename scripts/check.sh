@@ -131,6 +131,13 @@ touches_rust() {
     grep -Eq '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain(\.toml)?$|^\.cargo/)' <<<"$1"
 }
 
+check_rust_mount() {
+    if [ "${CHECK_TESTS:-}" != none ] && [ -f scripts/rust_test_mount_test.sh ] && grep -qx daemon <<<"$1" && ! grep -qx ops <<<"$1"; then
+        step "daemon: Rust 測試檔掛載（scripts/rust_test_mount_test.sh）"
+        bash scripts/rust_test_mount_test.sh
+    fi
+}
+
 check_windows_gnu_for_changes() {
     if [ "$RUST_SKIPPED" = 0 ] && [ "$(uname -s)" = Linux ] && touches_rust "$1"; then
         check_windows_gnu
@@ -549,6 +556,7 @@ check_changed() {
         if [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ]; then
             echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：沒設 CHECK_RUST=1，不會跑任何 daemon 測試" >&2
         fi
+        check_rust_mount "$parts"
         parts="$(grep -vx daemon <<<"$parts" || true)"
         if [ -z "$parts" ]; then
             macos_local_hint "$files"
@@ -594,10 +602,7 @@ check_changed() {
         elif grep -qx '__all__' <<<"$filters" || [ -n "$filters" ]; then
             daemon_tests_will_run=1
         fi
-        if [ "${CHECK_TESTS:-}" != none ] && [ -f scripts/rust_test_mount_test.sh ] && ! grep -qx ops <<<"$parts"; then
-            step "daemon: Rust 測試檔掛載（scripts/rust_test_mount_test.sh）"
-            bash scripts/rust_test_mount_test.sh
-        fi
+        check_rust_mount "$parts"
         if [ ! -f web/dist/index.html ]; then
             step "daemon: temporary web/dist stub (skip web build on the Rust fast path)"
             mkdir -p web/dist
