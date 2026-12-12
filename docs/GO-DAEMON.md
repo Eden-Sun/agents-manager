@@ -2486,7 +2486,7 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 
 Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7、待接線 11。待接線是 Go 尚未實作的行為，不是測試缺口，接線時照下列約束做：
 
-- grok 撞限比較：hookproc 只請求 `clear_limit`；「撞限晚於送出」與「同帳號別顆 bot 的撞限」由 Host（`ClearLimitHitOlderThan`、帳號額度）比較，接線時在 Host 端補測。
+- grok 與 claude 的撞限比較（claude 同 Rust 0afca584b；遠端 claude 以 daemon 收到 Stop 的時刻當觸發時間，遠端 grok 不清）：hookproc 只請求 `clear_limit`；「撞限晚於送出」與「同帳號別顆 bot 的撞限」由 Host（`ClearLimitHitOlderThan`、帳號額度）比較，接線時在 Host 端補測。
 - codex limit 依身份（`codex:<identity>`）清限：屬 turnclose，待接線。
 - codex PreToolUse 攔截日誌：`LogToolBlocks` 已有單元測試；turn 收為 completed 需要本機 codex home（`LocalCodexHome`）與 rollout 檔，hookproc harness 尚未提供。
 - api_error 續行：畫面補讀（`capture_after_stop_failure`）與續行提示（`api_error_nudge`）Go 尚未移植；永久性與額度類失敗不續行、不補讀，已轉譯。
