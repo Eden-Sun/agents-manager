@@ -19,6 +19,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
 | `peers` | `GET /api/projects/{id}/peers` | 否 | — |
+| `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
@@ -2907,7 +2908,13 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 問卷：一份一次呼叫、結構化輸出、id 與題數逐一核對，快取 `pq-{sha256}.json`。
 - 回報：10 分鐘內同一則只送一次，送給專案的 manager bot。
 
-缺的地基：`ZHConverter`（OpenCC `zh_convert` 未移植，nil＝不走本地轉換）、`Service.Use`／`MinProb`（設定解析）、`Service.Inbox`（接 `supervisor/store` 的 inbox 寫入）、HTTP 路由與 principal 判斷（`Post*` 以 `user bool` 收）。
+接線（#2564，`cmd/agents-managerd-go/wire_translate.go`，路由在 `internal/api/aitext`，群組 `ai-text`，預設關）：
+
+- 簡轉繁 `LocalZH` 在 `internal/msgtranslate/zhconvert`：內嵌 ferrous-opencc 0.4.0 的 s2twp 字典（gzip 後約 440 KB），圍欄碼、行內 code 與網址不轉。
+- 設定由 `aiConfig` 供應：以 config store 為底，每次呼叫重讀 `config.toml`，只有 Rust `claude_fresh` 會熱重載的欄位取檔案值；檔案讀不到、空白或解析失敗就沿用上一份。
+- 整個行程共用一顆 `claudeapi.API`，上游走 core 的 HTTP port（shadow 一律拒絕外連）；claudeapi 還沒有 OpenAI 文字 client，`retry_model` 設 OpenAI 模型時退回 `claude-sonnet-5-5`。
+- 背景預翻 `message-pretranslate` 在 `pretranslate.New` 就訂閱事件匯流排，不會漏掉迴圈啟動前的訊息；訂閱只有一份，不重啟。
+- 轉 Rust 的條件：群組沒開、非使用者請求、沒 `Configure`、`force`／`retranslate` 不是單一的 `true`／`false`、問卷 body 是 axum 可能拒絕的形式。
 
 ### changelog 影響分析的 API 摘要（P3-5i 段四，`internal/services/ai/review`）
 
@@ -2928,10 +2935,10 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 上游只經 `ports.APIHTTPPort`（shadow 下不會真的打出去）：multipart 欄位順序 `model`、`prompt`、`languages[]`×2、`file`、`keywords[]`；45 秒逾時回 `transcription_timeout`，其他傳輸錯誤回 `transcription_unconfirmed`；回覆上限 64 KiB。
 - `Container`：Ogg 分頁（序號、旗標、CRC）、MP4 box、WebM EBML（未知長度的 segment／cluster 補回實際長度）與 `OpusSamples`。SQL 三句與常數由測試對 Rust 原始碼逐字守門。
 
-缺的地基：Rust 用 symphonia 解封裝並解碼 AAC 來驗軌數、codec 與 60 秒上限，Go 沒有對應函式庫（要新依賴或自寫解封裝，需另行決定）。`Service.Validate` 是注入點；沒接時 `Unverified` 一律回 `audio_duration_unverified`，不放行未驗時長的音訊。另外待接線：HTTP 路由與 principal、`[openai_api].voice_input` 設定讀取、30 秒上傳逾時（路由層的讀取期限）。過期結果改為下次查詢時清掉，不另起計時工作。
+`Service.Validate` 接 `ValidateFormat`（軌數、codec 與 60 秒上限都驗）。HTTP 層在 `internal/api/aitext/voice.go`：只收使用者，multipart 只准 `request_id`、`audio` 各一次，body 上限 `MaxMultipartBytes`，讀取期限 30 秒；設定與金鑰每次重讀，`[openai_api]` 或 `voice_input` 沒開回 503 `voice_disabled`，金鑰讀不到回 503 `voice_key_unavailable`（不帶原因）。
 ## P3 語音轉寫（P3-5i，#2469，`internal/services/ai/voice`）
 
-- `voice_transcription.rs` 的服務層（輸入檢查、單一上傳槽、結果快取與重播、上游請求與回應分類、`voice_transcriptions` 落地）在 `service.go`、`admissions.go`、`upstream.go`、`input.go`、`store_sql.go`；HTTP 走 `ports.APIHTTPPort`。路由 handler 尚未移植。
+- `voice_transcription.rs` 的服務層（輸入檢查、單一上傳槽、結果快取與重播、上游請求與回應分類、`voice_transcriptions` 落地）在 `service.go`、`admissions.go`、`upstream.go`、`input.go`、`store_sql.go`；HTTP 走 `ports.APIHTTPPort`。路由 handler 在 `internal/api/aitext`。
 - `voice_audio.rs` 的容器檢查在 `audio.go`（嗅探、Ogg 頁 CRC、MP4 box、WebM 串流 cluster 補長度）。時長檢查在 `demux*.go`，`ValidateAudio`／`ValidateFormat` 是服務預設的 `Validate`。
 - 時長改成純解封裝，不引入第三方庫：
   - MP4：讀 `moov/trak` 的 `tkhd` 軌號、`mdhd` timescale、`stsd` 的 `mp4a`＋`esds`（OTI 0x40／0x66–0x68，AudioSpecificConfig 的 AOT 必須是 AAC-LC、取樣率、frameLengthFlag 決定 1024／960）。樣本來自 `stts`／`stsz`／`stsc`／`stco`／`co64` 與分段的 `trex`／`tfhd`／`tfdt`／`trun`。

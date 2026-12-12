@@ -1,0 +1,185 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/pretranslate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
+)
+
+const (
+	pretranslateLoopName = "message-pretranslate"
+	voiceTaskName        = "voice-transcription"
+)
+
+type aiConfig struct {
+	store *config.Store
+	files ports.LocalFS
+
+	mu   sync.Mutex
+	seen []byte
+	hot  *config.Config
+}
+
+func (a *aiConfig) base() (config.Config, bool) {
+	cfg, err := a.store.Get()
+	if err != nil {
+		slog.Warn("ai-text 讀不到設定", "error", err)
+		return config.Config{}, false
+	}
+	return cfg, true
+}
+
+func (a *aiConfig) refreshLocked(ctx context.Context) {
+	raw, err := a.files.ReadFile(ctx, a.store.Path(), 0)
+	if err != nil || (a.seen != nil && bytes.Equal(raw, a.seen)) {
+		return
+	}
+	a.seen = append([]byte{}, raw...)
+	if len(bytes.TrimSpace(raw)) == 0 {
+		slog.Warn("config.toml changed on disk but is blank; keeping the last [claude_api]/[openai_api]", "path", a.store.Path())
+		return
+	}
+	next, err := config.Parse(raw)
+	if err != nil {
+		slog.Warn("config.toml changed on disk but could not be parsed; keeping the last [claude_api]/[openai_api]", "path", a.store.Path(), "error", err)
+		return
+	}
+	a.hot = &next
+}
+
+func (a *aiConfig) fresh(ctx context.Context) (config.Config, bool) {
+	cfg, ok := a.base()
+	if !ok {
+		return cfg, false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.refreshLocked(ctx)
+	if h := a.hot; h != nil {
+		cfg.OpenAIAPI = h.OpenAIAPI
+		cfg.ClaudeAPI.Enabled, cfg.ClaudeAPI.Uses, cfg.ClaudeAPI.Groups = h.ClaudeAPI.Enabled, h.ClaudeAPI.Uses, h.ClaudeAPI.Groups
+		cfg.ChangelogTranslate.Enabled, cfg.ChangelogTranslate.Model = h.ChangelogTranslate.Enabled, h.ChangelogTranslate.Model
+		cfg.ChangelogTranslate.Effort, cfg.ChangelogTranslate.MaxPerHour = h.ChangelogTranslate.Effort, h.ChangelogTranslate.MaxPerHour
+	}
+	return cfg, true
+}
+
+func (a *aiConfig) Use(ctx context.Context, useCase string) (claudeapi.Plan, bool) {
+	cfg, ok := a.fresh(ctx)
+	if !ok {
+		return claudeapi.Plan{}, false
+	}
+	state, ok := cfg.ClaudeUseState(useCase)
+	if !ok {
+		return claudeapi.Plan{}, false
+	}
+	plan := claudeapi.Plan{
+		Enabled: state.Enabled, MasterEnabled: cfg.ClaudeAPI.Enabled, Model: state.Model, Effort: state.Effort, MaxPerHour: state.MaxPerHour,
+		KeyFile: cfg.ClaudeAPI.KeyFile, Endpoint: cfg.ClaudeAPI.Endpoint, TimeoutMS: cfg.ClaudeAPI.TimeoutMS,
+		OpenAIEnabled: cfg.OpenAIAPI.Enabled, OpenAIKeyFile: cfg.OpenAIAPI.KeyFile,
+	}
+	if useCase == "changelog_translate" {
+		plan.KeyFile = cfg.ChangelogTranslateKeyFile()
+	}
+	for _, def := range config.ClaudeAPIUses {
+		if def.ID != useCase {
+			continue
+		}
+		plan.Group, plan.Legacy = def.Group, def.LegacySection != ""
+		if g, ok := cfg.ClaudeAPI.Groups[def.Group]; ok {
+			plan.GroupProblem, _ = config.ClaudeAPIGroupProblem(def.Group, g)
+		}
+	}
+	return plan, true
+}
+
+func (a *aiConfig) translateAuto(ctx context.Context) bool {
+	cfg, ok := a.fresh(ctx)
+	if !ok || !cfg.ClaudeAPI.Enabled {
+		return false
+	}
+	state, ok := cfg.ClaudeUseState(msgtranslate.UseCase)
+	return ok && state.Enabled && state.Auto != nil && *state.Auto
+}
+
+func (a *aiConfig) translateUse(ctx context.Context) msgtranslate.UseInfo {
+	cfg, _ := a.fresh(ctx)
+	state, ok := cfg.ClaudeUseState(msgtranslate.UseCase)
+	if !ok {
+		return msgtranslate.UseInfo{Provider: config.APIProviderAnthropic}
+	}
+	return msgtranslate.UseInfo{Effort: state.Effort, Provider: state.Provider, RetryModel: state.RetryModel}
+}
+
+func (a *aiConfig) judge() judge.Config {
+	cfg, _ := a.base()
+	return judge.Config{Enabled: cfg.Judge.Enabled, Projects: cfg.Judge.Projects, MaxPerHour: int64(cfg.Judge.MaxPerHour), Model: cfg.Judge.Model}
+}
+
+func (a *aiConfig) translateMinProb(context.Context) float64 {
+	cfg, ok := a.base()
+	if !ok {
+		return ports.DefaultJudgeTranslateMinProb
+	}
+	return cfg.Judge.TranslateMinProbability
+}
+
+func (a *aiConfig) voice(ctx context.Context) voice.Settings {
+	cfg, ok := a.fresh(ctx)
+	return voice.Settings{Enabled: ok && cfg.OpenAIAPI.Enabled && cfg.OpenAIAPI.VoiceInput.Enabled, KeyFile: cfg.OpenAIAPI.KeyFile}
+}
+
+func wireAIText(c *core) error {
+	if c.hosts.cfg == nil {
+		return errors.New("ai_text needs the config store from the hosts domain")
+	}
+	cfg := &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
+	keys := keyfile.Store{Files: c.rt.LocalFS}
+	dataDir := c.rt.RuntimeMeta.DataDir()
+	api := &claudeapi.API{
+		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
+		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.deny, Clock: c.rt.Clock}},
+		Spend:  &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
+	}
+	jev := judge.New(c.store, c.rt.JudgeLLM, c.rt.Clock)
+	translate := &msgtranslate.Service{
+		API: api, Auto: cfg.translateAuto, Use: cfg.translateUse, MinProb: cfg.translateMinProb,
+		Jev: func(ctx context.Context, messageID, source, translation string) *float64 {
+			return jev.EvaluateTranslateFidelity(ctx, cfg.judge(), messageID, source, translation)
+		},
+		ZH: msgtranslate.LocalZH{},
+		Inbox: func(ctx context.Context, eventKey, managerID string, payload map[string]any) error {
+			_, _, err := supervisorinbox.PushInbox(ctx, c.store, eventKey, "bot_request", nil, &managerID, nil, payload)
+			return err
+		},
+		Store: c.store, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
+	}
+	transcriber := &voice.Service{
+		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.deny, Validate: voice.ValidateFormat,
+		Endpoint: voice.KeyedEndpoint(cfg.voice, keys), Settings: cfg.voice,
+		Spawn: func(ctx context.Context, run func(context.Context)) {
+			c.state.Background.Go(ctx, voiceTaskName, run)
+		},
+		Shutdown: c.state.Shutdown(),
+	}
+	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber}); err != nil {
+		return err
+	}
+	auto := pretranslate.New(pretranslate.Deps{Clock: c.rt.Clock, Store: c.store, Events: c.bus, Translator: translate})
+	c.loops = append(c.loops, loop{name: pretranslateLoopName, run: auto.Run})
+	return nil
+}
