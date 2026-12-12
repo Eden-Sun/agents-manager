@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -97,7 +98,7 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 		model = opt.Model
 	}
 	openai := ProviderOfModel(model) == ProviderOpenAI
-	if openai && !(UseAllowsOpenAI(req.UseCase) && GroupAllowsOpenAI(plan.Group)) {
+	if openai && !(config.ClaudeAPIUseAllowsOpenAI(req.UseCase) && config.ClaudeAPIGroupAllowsOpenAI(plan.Group)) {
 		return Reply{}, &Error{Kind: KindBadConfig, Detail: fmt.Sprintf("model `%s` is an OpenAI model; `%s` may not use OpenAI", model, req.UseCase)}
 	}
 	endpoint, client := plan.Endpoint, a.Claude

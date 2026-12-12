@@ -1,29 +1,12 @@
 package claudeapi
 
-import (
-	"slices"
-	"strings"
-)
+import "github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 
 const (
-	ProviderAnthropic = "anthropic"
-	ProviderOpenAI    = "openai"
+	ProviderAnthropic = config.APIProviderAnthropic
+	ProviderOpenAI    = config.APIProviderOpenAI
 )
 
-var (
-	Efforts            = []string{"low", "medium", "high", "xhigh", "max"}
-	OpenAIUseModels    = []string{"gpt-6-luna"}
-	OpenAIAPIBotModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"}
-)
+var Efforts = config.ClaudeAPIEfforts
 
-func ProviderOfModel(model string) string {
-	m := strings.TrimSpace(model)
-	if slices.Contains(OpenAIUseModels, m) || slices.Contains(OpenAIAPIBotModels, m) {
-		return ProviderOpenAI
-	}
-	return ProviderAnthropic
-}
-
-func GroupAllowsOpenAI(group string) bool { return group == "translate" }
-
-func UseAllowsOpenAI(use string) bool { return use == "message_translate" }
+func ProviderOfModel(model string) string { return config.APIProviderOfModel(model) }

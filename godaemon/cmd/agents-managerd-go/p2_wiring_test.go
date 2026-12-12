@@ -22,6 +22,13 @@ var p2Groups = map[string][]string{
 		"POST /api/messages/{id}/translate-report",
 		"POST /api/pending-questions/translate",
 	},
+	"ai-api": {
+		"GET /api/claude-api/settings",
+		"GET /api/claude-api/cap",
+		"GET /api/claude-api/balance",
+		"GET /api/openai-api/settings",
+		"GET /api/openai-api/balance",
+	},
 	"core": {
 		"DELETE /api/bots/{id}",
 		"DELETE /api/projects/{id}",
