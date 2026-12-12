@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -77,17 +78,16 @@ func flag(b bool) int64 {
 }
 
 func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, ok := singleQuery(r, "from", "to", "open", "active")
-	if !ok {
-		deps.Proxy(w, r)
+	var from, to, open, activeOnly *string
+	if !decodeQuery(w, r, axumjson.Option("from", &from), axumjson.Option("to", &to), axumjson.Option("open", &open), axumjson.Option("active", &activeOnly)) {
 		return
 	}
 	var caller *string
 	if p := principal(r); p.Kind == auth.Bot {
 		caller = &p.BotID
 	}
-	active := is(q["active"], "1")
-	if active && (q["from"] == nil || *q["from"] == "") {
+	active := is(activeOnly, "1")
+	if active && (from == nil || *from == "") {
 		writeErr(w, badValue(map[string]any{"error": "bad_request", "reason": "active_requires_from"}))
 		return
 	}
@@ -102,9 +102,9 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	err := rt.Store.Read(func(cq db.CoreConn) error {
 		res, err := cq.QueryContext(ctx, relayRequestsSQL,
 			caller, caller, caller, flag(active), caller,
-			q["from"], q["from"], flag(active), q["from"],
-			q["to"], q["to"],
-			flag(is(q["open"], "1")), flag(active), cutoff)
+			from, from, flag(active), from,
+			to, to,
+			flag(is(open, "1")), flag(active), cutoff)
 		if err != nil {
 			return err
 		}

@@ -186,13 +186,6 @@ func asInt(v any) (int64, bool) {
 
 func bad(msg string) *ports.LcError { return &ports.LcError{Kind: ports.LcBad, Message: msg} }
 
-func optionalBody(r *http.Request, fields map[string]axumjson.Field) (present, ok bool) {
-	if r.Header.Get("Content-Type") == "" {
-		return false, true
-	}
-	return true, axumjson.Decode(r, fields)
-}
-
 func principal(r *http.Request) auth.Principal {
 	p, _ := auth.FromContext(r.Context())
 	return p
@@ -213,8 +206,8 @@ func stopBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 
 func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	var turn *string
-	if _, ok := optionalBody(r, map[string]axumjson.Field{"turn_id": {Dst: &turn}}); !ok {
-		deps.Proxy(w, r)
+	if !optionalBody(r, map[string]axumjson.Field{"turn_id": {Dst: &turn}}) {
+		rejectJSON(w, r)
 		return
 	}
 	if err := rt.Stop.InterruptTurn(r.Context(), r.PathValue("id"), turn); err != nil {
@@ -225,14 +218,15 @@ func interruptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 }
 
 func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q := r.URL.Query()
-	runID, hasRun := q["expected_run_id"]
-	turnID, hasTurn := q["expected_turn_id"]
+	var runID, turnID *string
+	if !decodeQuery(w, r, axumjson.Option("expected_run_id", &runID), axumjson.Option("expected_turn_id", &turnID)) {
+		return
+	}
 	var target *stop.AbortTarget
 	switch {
-	case !hasRun && !hasTurn:
-	case hasRun && hasTurn && runID[0] != "" && turnID[0] != "":
-		target = &stop.AbortTarget{RunID: runID[0], TurnID: turnID[0]}
+	case runID == nil && turnID == nil:
+	case runID != nil && turnID != nil && *runID != "" && *turnID != "":
+		target = &stop.AbortTarget{RunID: *runID, TurnID: *turnID}
 	default:
 		writeErr(w, bad("expected_run_id and expected_turn_id must be given together"))
 		return
@@ -251,8 +245,8 @@ func abortBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 
 func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	var expect *string
-	if _, ok := optionalBody(r, map[string]axumjson.Field{"expect_run_id": {Dst: &expect}}); !ok {
-		deps.Proxy(w, r)
+	if !optionalBody(r, map[string]axumjson.Field{"expect_run_id": {Dst: &expect}}) {
+		rejectJSON(w, r)
 		return
 	}
 	if err := rt.Queued.SendQueuedNow(r.Context(), r.PathValue("id"), expect); err != nil {
