@@ -448,7 +448,10 @@ func (t reconcileTurns) SettleOwedDeliveries(ctx context.Context, bot string) er
 	return s.Owed.SettleOwedDeliveries(ctx, bot)
 }
 
-func (reconcileTurns) HasProgressPoller(string) bool { return false }
+func (t reconcileTurns) HasProgressPoller(run string) bool {
+	progress := t.w.c.lcPoll.progress
+	return progress != nil && progress.Pollers().Has(run)
+}
 
 func (t reconcileTurns) ArmProgress(ctx context.Context, run, bot, turn string) {
 	turnSlots{t.w.c}.ArmProgress(ctx, run, bot, turn)
