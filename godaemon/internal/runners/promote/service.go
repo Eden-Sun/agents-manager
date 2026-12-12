@@ -66,7 +66,7 @@ type Deps interface {
 	LocateRecorded(ctx context.Context, botID string) (Located, error)
 	IdentityConfigDir(ctx context.Context, identity *string) (string, error)
 	NewID() string
-	BeginIntent(ctx context.Context, kind, botID string, payload map[string]any) (Intent, error)
+	BeginIntent(ctx context.Context, botID, recordedRunID string, payload map[string]any) (Intent, error)
 	SavePromote(ctx context.Context, in Intent, step string, payload map[string]any) error
 	NotifyPreserved(ctx context.Context, in Intent, paths []string) error
 	AbandonIntent(ctx context.Context, in Intent, why string) error
@@ -291,7 +291,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 		"child_id": id, "new_id": newID, "project_id": child.ProjectID, "name": name, "model": model, "effort": effort,
 		"session_id": located.SessionID, "source": located.Src, "dest": dest,
 	}
-	intent, err := d.BeginIntent(ctx, "promote", id, payload)
+	intent, err := d.BeginIntent(ctx, id, located.RecordedRunID, payload)
 	if err != nil {
 		return nil, err
 	}

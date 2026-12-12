@@ -329,8 +329,8 @@ func (d promoteDeps) IdentityConfigDir(ctx context.Context, identity *string) (s
 
 func (promoteDeps) NewID() string { return db.NewULID() }
 
-func (d promoteDeps) BeginIntent(ctx context.Context, _, botID string, payload map[string]any) (promote.Intent, error) {
-	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, d.c.state.BootID(), payload, reconcile.DeleteIntentTTLSecs)
+func (d promoteDeps) BeginIntent(ctx context.Context, botID, recordedRunID string, payload map[string]any) (promote.Intent, error) {
+	id, err := d.c.run.intents.BeginPromote(ctx, botID, hosts.LocalHost, d.c.state.BootID(), recordedRunID, payload, reconcile.DeleteIntentTTLSecs)
 	if errors.Is(err, intents.ErrPromoteInProgress) {
 		return promote.Intent{}, ports.NewLcConflict("promote_in_progress", nil)
 	}

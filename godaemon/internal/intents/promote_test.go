@@ -23,7 +23,7 @@ func (f *fix) promoteDDL(stmt string) {
 func TestPromoteProtectionTransfersAtomicallyAfterFailureWithoutAnActiveRun(t *testing.T) {
 	f := newFix(t)
 	begin := func() (string, error) {
-		return f.s.BeginPromote(f.ctx, "child", "local", "boot", map[string]any{}, 3600)
+		return f.s.BeginPromote(f.ctx, "child", "local", "boot", "", map[string]any{}, 3600)
 	}
 	old, err := begin()
 	if err != nil {
@@ -73,6 +73,18 @@ func TestPromoteProtectionTransfersAtomicallyAfterFailureWithoutAnActiveRun(t *t
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBeginPromoteRollsBackIfRecordedRunProtectionCannotBeWritten(t *testing.T) {
+	f := newFix(t)
+	f.promoteDDL("CREATE TRIGGER reject_recorded_protection BEFORE INSERT ON supervisor_notes BEGIN SELECT RAISE(ABORT,'reject recorded protection'); END")
+	id, err := f.s.BeginPromote(f.ctx, "child", "local", "boot", "recorded-run", map[string]any{}, 3600)
+	if id != "" || err == nil {
+		t.Fatalf("failed to roll back the intent: id=%q err=%v", id, err)
+	}
+	if open, err := f.s.Open(f.ctx); err != nil || len(open) != 0 {
+		t.Fatalf("the failed protection left an open intent: %v %v", open, err)
 	}
 }
 

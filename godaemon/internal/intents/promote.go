@@ -83,7 +83,7 @@ func (s *Store) BackfillPromoteProtection(ctx context.Context) error {
 	return s.Core.Write(ctx, func(q db.CoreConn) error { return backfillPromoteProtectionOn(ctx, q, "") })
 }
 
-func (s *Store) BeginPromote(ctx context.Context, childID, host, boot string, payload map[string]any, ttlSecs int64) (string, error) {
+func (s *Store) BeginPromote(ctx context.Context, childID, host, boot, recordedRunID string, payload map[string]any, ttlSecs int64) (string, error) {
 	if err := s.ready(); err != nil {
 		return "", err
 	}
@@ -112,11 +112,17 @@ func (s *Store) BeginPromote(ctx context.Context, childID, host, boot string, pa
 			return err
 		}
 		note, err := promoteNoteOn(ctx, q, childID)
-		if err != nil || note == nil || note.IntentID == "" {
+		if err != nil {
 			return err
 		}
-		note.IntentID = id
-		return savePromoteNoteOn(ctx, q, childID, *note)
+		if note != nil && note.IntentID != "" {
+			note.IntentID = id
+			return savePromoteNoteOn(ctx, q, childID, *note)
+		}
+		if recordedRunID != "" {
+			return savePromoteNoteOn(ctx, q, childID, promoteProtection{IntentID: id, RunID: recordedRunID})
+		}
+		return nil
 	})
 	if err != nil {
 		return "", err

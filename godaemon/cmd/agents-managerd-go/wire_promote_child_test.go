@@ -18,7 +18,7 @@ type promoteRetirementWorld struct {
 	starts int
 }
 
-func (w *promoteRetirementWorld) FinalizeStagedTranscript(context.Context, string, string, string, *reconcile.FileIdentity, *reconcile.FileIdentity) error {
+func (w *promoteRetirementWorld) FinalizeStagedTranscript(context.Context, string, map[string]any, string, string, string, *reconcile.FileIdentity, *reconcile.FileIdentity) error {
 	return nil
 }
 
@@ -161,6 +161,43 @@ func TestPromoteRollbackKeepsTheDraftThroughReconcileAndCanBeResent(t *testing.T
 	}
 	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM supervisor_notes WHERE supervisor_id='pr1child' AND kind='promote_retirement_protection' AND json_extract(body,'$.intent_id')<>''"); n != 0 {
 		t.Fatal("successful retirement left a live protection")
+	}
+}
+
+func TestFirstPromoteOfStoppedChildKeepsDraftThroughReconcileAndCanBeResent(t *testing.T) {
+	var repo, cfgDir, dataDir string
+	opts := shadowOptions(t)
+	pr1Options(t, &repo, &cfgDir, &dataDir)(&opts)
+	w := l12Build(t, opts)
+	w.pane.SetSnapshot(json.RawMessage(`{"panes":[],"workspaces":[]}`))
+	c := w.core
+	pr1Seed(t, c, repo, cfgDir)
+	c.hosts.sessions.DefaultConnected.Store(true)
+	pr1Exec(t, c, "UPDATE runs SET state='stopped', ended_at='2026-01-02T00:00:00Z', pane_id='gone-pane' WHERE id='pr1run'")
+	pr1Exec(t, c, "INSERT INTO composer_drafts(key,text,rev,updated_at) VALUES('bot:pr1child','draft to preserve',1,?)", db.Now())
+	deps := &promoteRetryDeps{pr1LiveDeps: &pr1LiveDeps{Deps: c.hostSvc.promoter.D, c: c}}
+	c.hostSvc.promoter.D = deps
+
+	if _, err := c.hostSvc.promoter.Promote(wireCtx, "pr1child", promote.Request{}); err == nil || deps.starts != 1 || deps.stopCalls != 0 {
+		t.Fatalf("first promote: %v, starts=%d stops=%d", err, deps.starts, deps.stopCalls)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM intents WHERE kind='promote' AND subject_id='pr1child' AND status='abandoned'"); n != 1 {
+		t.Fatalf("abandoned intent count=%d", n)
+	}
+	if err := c.run.reconcile.runner.ReconcileHost(wireCtx, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM bots WHERE id='pr1child' AND deleted_at IS NULL"); n != 1 {
+		t.Fatal("reconcile retired the child after its first failed promote")
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM composer_drafts WHERE key='bot:pr1child' AND text='draft to preserve'"); n != 1 {
+		t.Fatal("reconcile cleared the draft after the first failed promote")
+	}
+	if _, err := c.hostSvc.promoter.Promote(wireCtx, "pr1child", promote.Request{}); err != nil || deps.starts != 2 || deps.stopCalls != 0 {
+		t.Fatalf("resend: %v, starts=%d stops=%d", err, deps.starts, deps.stopCalls)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM intents WHERE kind='retire_child' AND subject_id='pr1child' AND status='done'"); n != 1 {
+		t.Fatalf("successful retry retired the child %d times", n)
 	}
 }
 
