@@ -106,6 +106,36 @@
         assert_eq!(v[0]["number"], 21);
     }
 
+    #[tokio::test]
+    async fn submodules_are_listed_from_gitmodules_even_when_not_checked_out() {
+        use crate::testing as tt;
+        let env = tt::env().await;
+        let checked_out = env.repo.join("libs/checked out");
+        let missing = env.repo.join("libs/missing");
+        std::fs::create_dir_all(&checked_out).unwrap();
+        std::fs::create_dir_all(&missing).unwrap();
+        tt::git::run(&checked_out, &["init", "-q"]);
+        tt::git::run(&checked_out, &["remote", "add", "origin", "git@github.com:owner/lib.git"]);
+        std::fs::write(
+            env.repo.join(".gitmodules"),
+            "[submodule \"missing\"]\n\tpath = libs/missing\n\turl = https://github.com/owner/missing.git\n\
+             [submodule \"lib\"]\n\tpath = libs/checked out\n\turl = https://github.com/owner/lib.git\n",
+        )
+        .unwrap();
+        let p = db::project(&env.app.db, &env.project_id).await.unwrap().unwrap();
+
+        let subs = list_submodules(&env.app, &p, true).await.unwrap();
+
+        assert_eq!(
+            subs,
+            vec![
+                Submodule { path: "libs/checked out".into(), github: parse_github_remote("git@github.com:owner/lib.git") },
+                Submodule { path: "libs/missing".into(), github: None },
+            ]
+        );
+        assert_eq!(subs[0].github.as_ref().unwrap().url, "https://github.com/owner/lib");
+    }
+
     #[test]
     fn host_detection_claims_coalesce_only_the_same_app_and_host() {
         let registry = Arc::new(HostDetectionRegistry::default());
