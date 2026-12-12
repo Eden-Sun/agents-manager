@@ -25,7 +25,7 @@ const RAW = [
     ],
   },
 ]
-const jev = (questions: unknown[]) => ({ ledger_id: 'L1', model: 'jev-1.13.0', threshold: 0.7, margin: 0.15, questions })
+const jev = (questions: unknown[]) => ({ ledger_id: 'L1', model: 'jev-1.14.0', threshold: 0.7, margin: 0.15, questions })
 const CLEAR = jev([{ index: 0, scores: [0.91, 0.08], suggested: 0 }])
 const CLOSE = jev([{ index: 0, scores: [0.85, 0.8], suggested: null }])
 

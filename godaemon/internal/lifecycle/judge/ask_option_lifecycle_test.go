@@ -11,7 +11,7 @@ import (
 func favourLLM(t *testing.T, store *db.CoreStore, a, b float64) *scriptedLLM {
 	t.Helper()
 	return &scriptedLLM{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","answers":{"q1_a":{"noul":` + ftoa(a) + `},"q1_b":{"noul":` + ftoa(b) + `}}}`), nil
+		return []byte(`{"model":"jev-1.14.0","answers":{"q1_a":{"noul":` + ftoa(a) + `},"q1_b":{"noul":` + ftoa(b) + `}}}`), nil
 	}}
 }
 
@@ -80,7 +80,7 @@ func askRowOf(t *testing.T, store *db.CoreStore) askRow {
 
 func TestAStaleFinalCheckKeepsTheModelTimingAndTokens(t *testing.T) {
 	llm := &scriptedLLM{reply: func(map[string]any) ([]byte, error) {
-		return []byte(`{"model":"jev-1.13.0","usage":{"input_tokens":77},"answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}}}`), nil
+		return []byte(`{"model":"jev-1.14.0","usage":{"input_tokens":77},"answers":{"q1_a":{"noul":0.9},"q1_b":{"noul":0.2}}}`), nil
 	}}
 	svc, store, _ := newRig(t, llm)
 	seedAskRun(t, store, "turn-1")
@@ -99,7 +99,7 @@ func TestAStaleFinalCheckKeepsTheModelTimingAndTokens(t *testing.T) {
 	if stale.matched != `{"tool_use_id":"tu-1"}` || stale.errMsg == nil || *stale.errMsg != "stale" {
 		t.Fatalf("stale row matched/error = %q / %v", stale.matched, stale.errMsg)
 	}
-	if stale.model == nil || *stale.model != "jev-1.13.0" || stale.ms == nil || *stale.ms != *landed.ms || stale.tokens == nil || *stale.tokens != 77 {
+	if stale.model == nil || *stale.model != "jev-1.14.0" || stale.ms == nil || *stale.ms != *landed.ms || stale.tokens == nil || *stale.tokens != 77 {
 		t.Fatalf("stale row lost model/ms/input_tokens: %+v", stale)
 	}
 }

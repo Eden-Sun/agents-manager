@@ -27,7 +27,7 @@ func reportRig(t *testing.T, claims, asks float64, fail bool) (*Service, *script
 			return nil, errors.New("http 500")
 		}
 		return json.Marshal(map[string]any{
-			"model": "jev-1.13.0",
+			"model": "jev-1.14.0",
 			"answers": map[string]any{
 				"claims_verified":    map[string]any{"type": "noul", "noul": claims},
 				"asks_parent_action": map[string]any{"type": "noul", "noul": asks},
@@ -203,7 +203,7 @@ func TestTheFlagThresholdAndTheTwoMeasuredQuestions(t *testing.T) {
 	if got := both.Reasons(); len(got) != 2 || got[0] != "missing_verification" || got[1] != "needs_parent_action" {
 		t.Fatalf("reasons = %v", got)
 	}
-	body := ReportRequestBody("jev-1.13.0", "cargo test 通過。commit abcdef1。")
+	body := ReportRequestBody("jev-1.14.0", "cargo test 通過。commit abcdef1。")
 	state := body["state"].(map[string]any)
 	if len(state) != 1 || state["report"] == nil {
 		t.Fatalf("state = %v", state)
