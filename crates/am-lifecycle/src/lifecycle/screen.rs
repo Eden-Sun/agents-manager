@@ -2088,6 +2088,23 @@ https://chatgpt.com/codex/settings/usage to purchase more credits or try again a
         assert_eq!(extract_reply("claude", screen).as_deref(), Some("好的，已完成。"));
     }
 
+    /// 2026-12-11 實機 w17:p1EC（muse 1.4.28）：回合結束後框裡是佔位字 `Ask to monitor …`，它不是回音。
+    #[test]
+    fn a_muse_reply_is_read_from_above_the_composer_frame() {
+        let screen = include_str!("fixtures/muse-1.4.28-idle-monitor-tip.txt");
+        let reply = extract_reply("muse", screen).expect("有回覆");
+        assert!(reply.starts_with("已推送 47047e245"), "{reply}");
+        assert!(reply.ends_with("待你整合。"), "{reply}");
+        assert_eq!(reply.lines().count(), 5, "只有最後一段與它的續行：{reply}");
+        assert!(!reply.contains("Ask to monitor") && !reply.contains("Worked for") && !reply.contains("check 已綠"), "{reply}");
+        let echo = last_prompt_echo_text("muse", screen).expect("有回音");
+        assert!(echo.starts_with("lead 派工（試用第 2 題"), "{echo}");
+        let lines: Vec<&str> = screen.lines().collect();
+        assert_eq!(after_last_prompt_echo("muse", &lines), 1, "框裡的佔位字列不是回音");
+        assert_eq!(clean_screen("muse", screen), None);
+        assert_eq!(crate::lifecycle::poller::live_reply("muse", screen).as_deref(), Some(reply.as_str()));
+    }
+
     #[test]
     fn extract_reply_prefers_marker() {
         let screen = "❯ Reply with PONG\n⏺ PONG\n✻ Cooked for 5s\n──────\n❯\n";

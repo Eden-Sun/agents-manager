@@ -2083,3 +2083,46 @@ async fn a_prompt_still_in_the_box_is_not_watched_in_the_background() {
     late_proof::arm(&app, &f.run_id, &f.bot_id, &f.turn_id);
     assert!(late_proof::armed_in_tests().lock().unwrap().iter().all(|(t, _)| *t != f.turn_id));
 }
+
+/// muse 的佔位字會輪換、換版會新增：純文字讀成草稿時，閒置網改讀帶樣式的畫面（灰字＝佔位字）。
+#[tokio::test]
+async fn an_unknown_muse_tip_awaits_input_only_through_a_styled_read() {
+    let row = "\u{1b}[0m\u{1b}[38;2;90;160;255m❯ \u{1b}[0m\u{1b}[38;2;103;108;116mA tip a later version adds\u{1b}[0m";
+    let frame = |above: &str, row: &str| format!("❯ go\n\n{above}\n\n────────\n{row}\n────────\n  muse-ember-1.1 · low\n");
+    let styled = frame("◆ Done.", row);
+    let plain = frame("◆ Done.", "❯ A tip a later version adds");
+
+    let f = fixture("muse", &styled).await;
+    let (run, _) = run_and_bot(&f).await;
+    let client = client_for_run(&f.env.app, &run).await.unwrap();
+    assert!(!pane_awaits_input("muse", &plain), "純文字讀不出佔位字");
+    assert!(muse_styled_awaits_input(&client, "muse", "pane-17", &plain).await);
+    assert_eq!(count(&f, "pane.read"), 1);
+
+    let busy = frame("◇ Thinking (5s · esc to interrupt)", "❯ A tip a later version adds");
+    assert!(!muse_styled_awaits_input(&client, "muse", "pane-17", &busy).await, "還在忙就不必讀");
+    assert!(!muse_styled_awaits_input(&client, "muse", "pane-17", &frame("◆ Done.", "❯")).await, "純文字已是空框");
+    assert_eq!(count(&f, "pane.read"), 1);
+
+    let draft = "\u{1b}[0m\u{1b}[38;2;90;160;255m❯ \u{1b}[0m\u{1b}[38;2;230;232;236mA tip a later version adds\u{1b}[0m";
+    f.env.herdr.set_screen("pane-17", &frame("◆ Done.", draft));
+    assert!(!muse_styled_awaits_input(&client, "muse", "pane-17", &plain).await, "亮字是使用者的草稿");
+
+    let f = fixture("muse", &plain).await;
+    f.env.herdr.ignore_ansi.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (run, _) = run_and_bot(&f).await;
+    let client = client_for_run(&f.env.app, &run).await.unwrap();
+    assert!(!muse_styled_awaits_input(&client, "muse", "pane-17", &plain).await, "herdr 只回純文字");
+
+    let f = fixture("muse", &styled).await;
+    f.env.herdr.reject_ansi.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (run, _) = run_and_bot(&f).await;
+    let client = client_for_run(&f.env.app, &run).await.unwrap();
+    assert!(!muse_styled_awaits_input(&client, "muse", "pane-17", &plain).await, "herdr 不認得 format: ansi");
+
+    let f = fixture("claude", &styled).await;
+    let (run, _) = run_and_bot(&f).await;
+    let client = client_for_run(&f.env.app, &run).await.unwrap();
+    assert!(!muse_styled_awaits_input(&client, "claude", "pane-17", &plain).await);
+    assert_eq!(count(&f, "pane.read"), 0, "非 muse 不讀畫面");
+}

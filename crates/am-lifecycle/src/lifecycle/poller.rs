@@ -277,7 +277,7 @@ pub async fn arm_progress(app: &impl LcHost, run_id: &str, bot_id: &str, turn_id
             if agent_status != "blocked" {
                 grok_scanned = false;
             }
-            if agent_status == "blocked" || !(pane_awaits_input(&bot.kind, &read.text) || muse_styled_awaits_input(&client, &bot.kind, &pane).await) {
+            if agent_status == "blocked" || !(pane_awaits_input(&bot.kind, &read.text) || muse_styled_awaits_input(&client, &bot.kind, &pane, &read.text).await) {
                 quiet = 0;
                 continue;
             }
@@ -446,6 +446,9 @@ async fn pane_prompt_echo(app: &(impl crate::capabilities::Db + crate::capabilit
 
 /// Everything printed since the prompt echo, chrome and reply markers (`⏺ ` / `• `) removed.
 pub fn live_reply(kind: &str, text: &str) -> Option<String> {
+    if kind == "muse" {
+        return crate::capture::muse::extract_reply(text);
+    }
     let cleaned = clean_screen(kind, text)?;
     let out: Vec<String> = cleaned
         .lines()
@@ -463,10 +466,14 @@ pub const ACTIVITY_MAX: usize = crate::capture::ACTIVITY_MAX;
 
 pub use am_base::composer_parse::pane_awaits_input;
 
-/// muse 的佔位字只有顏色能跟草稿分開：純文字讀判不出空輸入框時，再讀一次帶樣式的畫面。
-async fn muse_styled_awaits_input(client: &HerdrClient, kind: &str, pane: &str) -> bool {
+/// muse 的佔位字只有顏色能跟草稿分開：純文字讀成「框裡有字」而且畫面不在忙時，才再讀一次帶樣式的畫面。
+async fn muse_styled_awaits_input(client: &HerdrClient, kind: &str, pane: &str, plain: &str) -> bool {
     kind == "muse"
-        && crate::composer_parse::read_styled_snapshot(client, pane, "recent_unwrapped", 160).await.is_ok_and(|read| pane_awaits_input(kind, &read.text))
+        && crate::composer_parse::box_state(kind, plain) == crate::composer_parse::BoxState::NonEmpty
+        && !pane_still_busy(plain)
+        && crate::composer_parse::read_styled_snapshot(client, pane, "recent_unwrapped", 160)
+            .await
+            .is_ok_and(|read| read.format == "ansi" && pane_awaits_input(kind, &read.text))
 }
 /// 空 composer 靜止幾輪才算等輸入。herdr 說閒著且畫面印過東西 → 14 秒（2026-09-06 grok 卡 working
 /// 的安全網）；herdr 說 working 或這回合什麼都沒印過 → 63 秒（2026-09-13 GROK 還在想就被關）。
@@ -2448,6 +2455,7 @@ pub mod test_seams {
     use super::*;
     pub async fn try_fallback(app: &impl LcHost, run_id: &str, expected_turn: Option<&str>) -> anyhow::Result<bool> { super::try_fallback(app, run_id, expected_turn).await }
     pub fn is_no_reply_notice(text: &str) -> bool { super::is_no_reply_notice(text) }
+    pub async fn muse_styled_awaits_input(client: &HerdrClient, kind: &str, pane: &str, plain: &str) -> bool { super::muse_styled_awaits_input(client, kind, pane, plain).await }
     pub const HOOKLESS_REPLY_MAX: usize = super::HOOKLESS_REPLY_MAX;
     pub const STALL_SECS: u64 = super::STALL_SECS;
     #[cfg(feature = "test-hooks")]

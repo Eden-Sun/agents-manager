@@ -193,6 +193,12 @@ fn is_event_row(row: &str, next: Option<&str>) -> bool {
         || ["◆ Worked for ", "◆ Context compacted", "◆ Queued input", "◆ Interrupted"].iter().any(|p| row.starts_with(p))
 }
 
+/// 掛在文字段下面的工具紀錄：前後都是空列的單獨一列縮排字（`  Read a.txt`）。純文字分不出它與單行段落，只認看過的字頭。
+fn is_tool_record(body: &[&str], i: usize) -> bool {
+    let alone = body[i - 1].is_empty() && body.get(i + 1).is_none_or(|l| l.is_empty());
+    alone && ["Read ", "Structured user input answered", "Model interrupted"].iter().any(|p| body[i].trim_start().starts_with(p))
+}
+
 /// 最後一則回音之後、框以上的最後一段回覆文字（`◆ <文字>` 與它的縮排續行）。
 pub fn extract_reply(screen: &str) -> Option<String> {
     let lines = plain_lines(screen);
@@ -201,13 +207,15 @@ pub fn extract_reply(screen: &str) -> Option<String> {
     let body = &refs[prompt_echo_row(&refs).map_or(0, |i| i + 1).min(end)..end];
     let at = (0..body.len()).rev().find(|&i| body[i].starts_with("◆ ") && !is_event_row(body[i], body.get(i + 1).copied()))?;
     let mut out = vec![body[at]["◆ ".len()..].trim().to_string()];
-    for line in &body[at + 1..] {
+    for (i, line) in body.iter().enumerate().skip(at + 1) {
         match line.strip_prefix("  ") {
+            Some(_) if is_tool_record(body, i) => out.push(String::new()),
             Some(rest) => out.push(rest.to_string()),
             None if line.is_empty() => out.push(String::new()),
             None => break,
         }
     }
+    out.dedup_by(|a, b| a.is_empty() && b.is_empty());
     let text = out.join("\n");
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
@@ -445,6 +453,8 @@ mod tests {
         assert_eq!(extract_reply(failed).as_deref(), Some("Starting."));
         let paragraphs = "❯ go\n\n◆ First.\n\n  Second paragraph.\n\n◆ Worked for 2s · 1:00 PM · 11/Dec\n\n────────\n❯\n────────\n  muse-ember-1.1\n";
         assert_eq!(extract_reply(paragraphs).as_deref(), Some("First.\n\nSecond paragraph."));
+        let record = "❯ go\n\n◆ Reading a.txt now.\n\n  Read a.txt\n\n◇ Thinking (2s · esc to interrupt)\n\n────────\n❯\n────────\n  muse-ember-1.1\n";
+        assert_eq!(extract_reply(record).as_deref(), Some("Reading a.txt now."), "掛在文字段下的工具紀錄不是回覆");
         assert_eq!(extract_reply("❯ go\n\n◆ Interrupted · Report issues with /feedback\n\n────────\n❯\n────────\n  m\n"), None);
     }
 }
