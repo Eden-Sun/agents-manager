@@ -32,6 +32,7 @@ func wireLifecycleFinish(c *core) error {
 	}
 	c.rt.SystemMessages = systemMessages{c}
 	c.hosts.conns.peers.BeforeDetect = c.resubscribeAndReplay
+	c.addLocalSpoolReplay()
 	return nil
 }
 
