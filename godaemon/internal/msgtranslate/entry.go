@@ -333,7 +333,13 @@ func CollectRecords(dir string) []Record {
 
 func Records(dir string) iter.Seq[Record] {
 	return func(yield func(Record) bool) {
-		entries, err := os.ReadDir(dir)
+		directory, err := os.Open(dir)
+		if err != nil {
+			return
+		}
+		defer directory.Close()
+
+		entries, err := directory.ReadDir(-1)
 		if err != nil {
 			return
 		}
