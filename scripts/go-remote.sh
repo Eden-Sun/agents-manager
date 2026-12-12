@@ -69,7 +69,7 @@ if [ "$mode" = run ] || [ "$mode" = sync ]; then
                 if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
             done |
             tar --null -T - -cf - | "${pack[@]}"
-    ) | rssh "mkdir -p ~/agm-ci && find ~/agm-ci -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name '${owner}-${hash}' ! -name w -exec rm -rf {} + ; rm -rf ~/'${dir}' && mkdir -p ~/'${dir}' && ${unpack} | tar -xf - -C ~/'${dir}'" || {
+    ) | rssh "mkdir -p ~/agm-ci && find ~/agm-ci -mindepth 1 -maxdepth 1 -type d -mmin +1440 ! -name '${owner}-${hash}' ! -name w -exec rm -rf {} + ; if command -v flock >/dev/null 2>&1; then exec 8>~/'${dir}.lock' && flock -w ${AGM_GO_REMOTE_LOCK_WAIT:-1800} 8 || { echo 'go-remote: 同一棵工作樹的遠端指令還在跑，等不到同步鎖' >&2; exit 1; }; fi; rm -rf ~/'${dir}' && mkdir -p ~/'${dir}' && ${unpack} | tar -xf - -C ~/'${dir}'" || {
         rc=$?
         echo "go-remote: 送檔到遠端 ~/${dir} 失敗（rc=${rc}）" >&2
         exit "$rc"
@@ -79,17 +79,20 @@ fi
 
 cmd="$(printf '%q ' "$@")"
 rssh bash -s <<EOF
+if command -v flock >/dev/null 2>&1 && [ -d ~/'${dir}' ]; then
+    exec 218>~/'${dir}.lock' && flock -s -w ${AGM_GO_REMOTE_LOCK_WAIT:-1800} 218 || { echo "go-remote: 同一棵工作樹正在同步，等不到鎖" >&2; exit 1; }
+fi
 cd ~/'${dir}/godaemon' || { echo "go-remote: 遠端沒有 ~/${dir}（先不帶 --no-sync 同步一次）" >&2; exit 2; }
 touch ~/'${dir}'
 export PATH="\$HOME/.local/go/bin:\$HOME/go/bin:\$PATH"
 if command -v flock >/dev/null 2>&1 && mkdir -p ~/agm-ci/w; then
     for k in \$(seq 1 ${AGM_GO_REMOTE_SLOTS:-12}); do
-        exec 9>~/agm-ci/w/\$k.lock || continue
-        if flock -n 9; then
+        exec 217>~/agm-ci/w/\$k.lock || continue
+        if flock -n 217; then
             ln -sfn ~/'${dir}' ~/agm-ci/w/\$k.d && cd ~/agm-ci/w/\$k.d/godaemon && break
-            flock -u 9
+            flock -u 217
         fi
-        exec 9>&-
+        exec 217>&-
     done
 fi
 exec ${cmd} </dev/null
