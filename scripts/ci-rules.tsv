@@ -146,6 +146,8 @@ daemon/src/api_bot/runtime.rs|daemon,go|@rust|@default
 daemon/src/api_bot/prompt.rs|daemon,go|@rust|@default
 daemon/src/api_bot/native_prompt.rs|daemon,go|@rust|@default
 daemon/src/api_bot/startup_gate.rs|daemon,go|@rust|@default
+daemon/src/api_bot/timeline.rs|daemon,go|@rust|@default
+daemon/src/api_bot_turn_cost.rs|daemon,go|@rust|@default
 crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
