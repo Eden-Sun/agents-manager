@@ -183,7 +183,6 @@ GET	/api/bots/{id}/restart	P3-4n-a #2501
 PUT	/api/bots/{id}/restart	P3-4n-a #2501	
 PATCH	/api/bots/{id}/restart	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
-POST	/api/hosts/{name}/agy/install	P3-5b #2481	
 POST	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
@@ -253,7 +252,6 @@ POST	/api/changelog/translation	P3-5i #2469
 POST	/internal/emit	go-404	Go 入口一律 404、不轉發
 POST	/api/build/remote/install-toolchain	unassigned	未列入任何 P3 單
 GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
-POST	/api/bots/restart-idle	P3-5k #2499	update_restart
 GET	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PUT	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
@@ -343,7 +341,6 @@ GET	/api/bots/{id}/start	P3-4n-a #2501
 PUT	/api/bots/{id}/start	P3-4n-a #2501	
 PATCH	/api/bots/{id}/start	P3-4n-a #2501	
 DELETE	/api/bots/{id}/start	P3-4n-a #2501	
-POST	/api/update-chain	P3-5k #2499	update_restart
 GET	/api/projects/{id}/bots	P3-4n-a #2501	
 PUT	/api/projects/{id}/bots	P3-4n-a #2501	
 PATCH	/api/projects/{id}/bots	P3-4n-a #2501	
@@ -406,8 +403,6 @@ POST	/api/supervisor/maintenance/safety	P3-4m #2492
 PUT	/api/supervisor/maintenance/safety	P3-4m #2492	
 PATCH	/api/supervisor/maintenance/safety	P3-4m #2492	
 DELETE	/api/supervisor/maintenance/safety	P3-4m #2492	
-PATCH	/api/bots/restart-idle	P3-5k #2499	update_restart
-DELETE	/api/bots/restart-idle	P3-5k #2499	update_restart
 PATCH	/api/bots/update-restart	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/supervisor/leases	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/leases	rust-405	Rust 沒有這個方法，授權層先回應
