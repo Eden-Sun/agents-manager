@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -19,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 )
 
 const group = "ai-api"
@@ -37,6 +37,7 @@ type Runtime struct {
 	DataDir   string
 	Ledger    *claudeapi.Ledger
 	Official  *balance.Official
+	Console   *consolebalance.Service
 	Changelog *changelogtext.Service
 	Review    *Review
 }
@@ -44,8 +45,8 @@ type Runtime struct {
 var current atomic.Pointer[Runtime]
 
 func Configure(rt Runtime) error {
-	if rt.Config == nil || rt.Fresh == nil || rt.Keys == nil || rt.Files == nil || rt.Now == nil || rt.Ledger == nil || rt.Official == nil || rt.Changelog == nil || rt.Review == nil {
-		return errors.New("aiapi: Config、Fresh、Keys、Files、Now、Ledger、Official、Changelog、Review 都要給")
+	if rt.Config == nil || rt.Fresh == nil || rt.Keys == nil || rt.Files == nil || rt.Now == nil || rt.Ledger == nil || rt.Official == nil || rt.Console == nil || rt.Changelog == nil || rt.Review == nil || rt.Review.Triage == nil {
+		return errors.New("aiapi: Config、Fresh、Keys、Files、Now、Ledger、Official、Console、Changelog、Review（含 Triage）都要給")
 	}
 	current.Store(&rt)
 	return nil
@@ -203,19 +204,11 @@ func (rt *Runtime) keyProblem(ctx context.Context, path string) *string {
 	return &text
 }
 
-func (rt *Runtime) consoleRuns(ctx context.Context, enabled bool, stateFile string) bool {
-	if !enabled {
-		return false
-	}
-	st, err := rt.Files.Stat(ctx, config.ExpandHome(stateFile, os.Getenv("HOME")))
-	return err == nil && st.Mode().IsRegular()
-}
-
 func (rt *Runtime) source() balance.Source {
 	return balance.Source{DB: deps.DB(), Files: rt.Files, DataDir: rt.DataDir, Keys: rt.Keys, Official: rt.Official, Now: rt.Now}
 }
 
-func (rt *Runtime) balanceBody(body map[string]any, err error, anchorAt *string) (map[string]any, error) {
+func (rt *Runtime) balanceBody(body map[string]any, err error, anchorAt *string, console map[string]any) (map[string]any, error) {
 	var calc balance.CalcError
 	switch {
 	case errors.Is(err, balance.ErrBadAnchor):
@@ -225,7 +218,7 @@ func (rt *Runtime) balanceBody(body map[string]any, err error, anchorAt *string)
 	case err != nil:
 		return nil, err
 	}
-	body["console"] = map[string]any{"status": "not_configured"}
+	body["console"] = console
 	return body, nil
 }
 
@@ -235,11 +228,8 @@ func claudeBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	c := cfg.ClaudeAPI
-	if rt.consoleRuns(r.Context(), c.ConsoleBalanceEnabled, c.ConsoleStateFile) {
-		return nil, errOnlyRustKnows
-	}
 	body, err := rt.source().Claude(r.Context(), c)
-	return rt.balanceBody(body, err, c.BalanceAnchorAt)
+	return rt.balanceBody(body, err, c.BalanceAnchorAt, rt.Console.ClaudeBody(r.Context(), cfg))
 }
 
 func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
@@ -248,11 +238,9 @@ func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, err
 	}
 	c := cfg.OpenAIAPI
-	if rt.consoleRuns(r.Context(), c.Enabled && c.ConsoleBalanceEnabled, c.ConsoleStateFile) {
-		return nil, errOnlyRustKnows
-	}
+	console := rt.Console.OpenAIBody(r.Context(), cfg)
 	body, err := rt.source().OpenAI(r.Context(), c)
-	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt)
+	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt, console)
 	if err == nil {
 		out["enabled"] = c.Enabled
 	}

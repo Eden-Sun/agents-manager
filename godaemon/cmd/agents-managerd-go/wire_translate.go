@@ -12,14 +12,17 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/pretranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/review"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -31,7 +34,12 @@ const (
 	voiceTaskName        = "voice-transcription"
 	changelogTaskName    = "changelog-translate"
 	reviewTaskName       = "changelog-review"
+	triageTaskName       = "release-triage"
 )
+
+type aiWiring struct {
+	console *consolebalance.Service
+}
 
 type aiConfig struct {
 	store *config.Store
@@ -212,9 +220,19 @@ func (c *core) background(name string) func(run func(context.Context)) {
 
 func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) error {
 	dataDir := c.rt.RuntimeMeta.DataDir()
+	fence := ports.HostFence{HostID: hosts.LocalHost}
+	c.triage.svc.Model = releasetriage.APIModel{API: api, Config: cfg.store.Get}
+	c.ai.console = &consolebalance.Service{
+		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: fence, HTTP: c.deny, Clock: c.rt.Clock,
+	}
+	c.loops = append(c.loops,
+		loop{name: consolebalance.ClaudeLoopName, run: c.ai.console.RunClaude},
+		loop{name: consolebalance.OpenAILoopName, run: c.ai.console.RunOpenAI},
+	)
 	err := aiapi.Configure(aiapi.Runtime{
 		Config: cfg.store, Fresh: cfg.fresh, Keys: keys, Files: c.rt.LocalFS, Now: c.rt.Clock.Now, DataDir: dataDir, Ledger: api.Ledger,
 		Official: &balance.Official{HTTP: c.deny, Clock: c.rt.Clock},
+		Console:  c.ai.console,
 		Changelog: &changelogtext.Service{
 			API: api, Client: claudeapi.StreamingClient{HTTP: c.deny}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
 			Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
@@ -234,6 +252,7 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 				},
 			},
 			Store: c.store, Lookup: c.updates.changelog.Lookup, Behind: c.hostUp.watch.BehindTargetForHost, Assign: c.sup.w.Patrol.Assign,
+			Triage: &aiapi.Triage{Service: c.triage.svc, Exec: c.rt.HostExec, Fence: fence, Spawn: c.background(triageTaskName)},
 		},
 	})
 	if err != nil {

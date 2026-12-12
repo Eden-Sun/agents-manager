@@ -42,6 +42,7 @@ type Review struct {
 	Lookup  changelogtext.Lookup
 	Behind  func(kind, host string) (string, bool)
 	Assign  func(ctx context.Context, in patrol.AssignRequest) (map[string]any, error)
+	Triage  *Triage
 }
 
 var apiSource = "api"
@@ -490,12 +491,15 @@ func (rt *Runtime) review(ctx context.Context, b reviewBody) (map[string]any, er
 		if err != nil {
 			return nil, err
 		}
-		state, err := v.triageState(ctx, kind, to)
-		if err != nil {
-			return nil, err
+		if !ready {
+			state, err := v.triageState(ctx, kind, to)
+			if err != nil {
+				return nil, err
+			}
+			ready = state != nil
 		}
-		if ready || state != nil {
-			return nil, errOnlyRustKnows
+		if ready {
+			return v.startTriage(ctx, kind, to, found, b.Auto)
 		}
 	}
 	if kind == "herdr" && v.Service.Ready(ctx) {
