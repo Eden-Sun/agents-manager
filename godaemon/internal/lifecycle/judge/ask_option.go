@@ -2,7 +2,6 @@ package judge
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -276,7 +275,7 @@ func (s *Service) LookupAsk(ctx context.Context, runID, toolUseID string) (AskPe
 	}
 	for _, row := range rows {
 		var v map[string]any
-		if err := json.Unmarshal([]byte(row.matched), &v); err != nil {
+		if err := serdejson.UnmarshalString(row.matched, &v); err != nil {
 			continue
 		}
 		if v["tool_use_id"] != toolUseID {

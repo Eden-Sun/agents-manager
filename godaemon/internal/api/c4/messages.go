@@ -1,6 +1,7 @@
 package c4
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -13,7 +14,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 )
@@ -29,7 +33,7 @@ const (
 )
 
 func init() {
-	deps.Route("/api/bots/{id}/messages", deps.UserAndProxiedBot, http.HandlerFunc(messages))
+	deps.Route("/api/bots/{id}/messages", deps.UserAndBot, http.HandlerFunc(messages))
 }
 
 type message struct {
@@ -132,9 +136,12 @@ func messageJSON(m message) map[string]any {
 }
 
 func messages(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	p, ok := auth.FromContext(r.Context())
-	if !ok || p.Kind != auth.User {
-		forwardMessages(w, r)
+	if !ok || (p.Kind != auth.User && p.Kind != auth.Bot) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
 	d, ok := bound(w)
@@ -158,12 +165,23 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conv == "" {
-		forwardMessages(w, r)
-		return
+		store := messagesStore.Load()
+		if store == nil {
+			forwardMessages(w, r)
+			return
+		}
+		conv, err = db.EnsureConversationID(ctx, store, id)
+		if err != nil {
+			writeUpstream(w, err)
+			return
+		}
 	}
-	vals := r.URL.Query()
-	limit := messagesLimit(lastValue(vals, "limit"))
-	before, err := beforeRowid(ctx, d, conv, lastValue(vals, "before"))
+	vals := make(map[string]string)
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		vals[pair[0]] = pair[1]
+	}
+	limit := messagesLimit(vals["limit"])
+	before, err := beforeRowid(ctx, d, conv, vals["before"])
 	if err != nil {
 		if e, ok := err.(cursorError); ok {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "before message", "reason": e.reason, "message_id": e.messageID})
@@ -172,8 +190,8 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		writeUpstream(w, err)
 		return
 	}
-	turnFilter := lastValue(vals, "turn_id")
-	role := lastValue(vals, "role")
+	turnFilter := vals["turn_id"]
+	role := vals["role"]
 	if role != "" && !slices.Contains([]string{"user", "assistant", "system"}, role) {
 		writeBad(w, fmt.Sprintf("bad role `%s`", role))
 		return
@@ -189,17 +207,61 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		writeUpstream(w, err)
 		return
 	}
-	body := map[string]any{"bot_id": id, "conversation_id": conv, "turns": turns, "has_more": hasMore}
+	size := 512 * len(msgs)
 	out := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {
+		size += len(m.Content)
+		if m.TerminalSnapshot != nil {
+			size += len(*m.TerminalSnapshot)
+		}
 		out = append(out, messageJSON(m))
 	}
-	if err := stampAll(ctx, d, out); err != nil {
-		writeUpstream(w, err)
+	if p.Kind == auth.User {
+		if err := stampAll(ctx, d, out); err != nil {
+			writeUpstream(w, err)
+			return
+		}
+	}
+	writeMessages(w, id, conv, hasMore, out, turns, size)
+}
+
+func writeMessages(w http.ResponseWriter, id, conv string, hasMore bool, out []map[string]any, turns []turn, size int) {
+	var buf bytes.Buffer
+	buf.Grow(size)
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	var err error
+	value := func(v any) {
+		if err == nil {
+			err = enc.Encode(v)
+			if err == nil {
+				buf.Truncate(buf.Len() - 1)
+			}
+		}
+	}
+	buf.WriteString(`{"bot_id":`)
+	value(id)
+	buf.WriteString(`,"conversation_id":`)
+	value(conv)
+	buf.WriteString(`,"has_more":`)
+	value(hasMore)
+	buf.WriteString(`,"messages":[`)
+	for i, m := range out {
+		if i != 0 {
+			buf.WriteByte(',')
+		}
+		value(m)
+	}
+	buf.WriteString(`],"turns":`)
+	value(turns)
+	buf.WriteByte('}')
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	body["messages"] = out
-	writeJSON(w, http.StatusOK, body)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf.Bytes())
 }
 
 func writeBad(w http.ResponseWriter, msg string) {
@@ -242,14 +304,6 @@ func messagesLimit(raw string) int64 {
 		n = messagesDefaultLimit
 	}
 	return min(max(n, 1), messagesMaxLimit)
-}
-
-func lastValue(vals map[string][]string, key string) string {
-	v := vals[key]
-	if len(v) == 0 {
-		return ""
-	}
-	return v[len(v)-1]
 }
 
 type cursorError struct {

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ INSERT INTO messages (id, conversation_id, turn_id, role, content, source, incom
 `
 
 func withFleet(rv Resolver, ids ...string) Resolver {
-	rv.FleetOperators = ids
+	rv.FleetOperators = func(context.Context) []string { return ids }
 	return rv
 }
 

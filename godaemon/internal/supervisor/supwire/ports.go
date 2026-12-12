@@ -51,8 +51,11 @@ func (p *PortQuotaOps) LimitClearedSince(ctx context.Context, botID ports.BotID,
 	return p.q.LimitClearedSince(ctx, botID, since)
 }
 
-func (p *PortQuotaOps) QuotaSnapshot(context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error) {
-	return nil, notPorted("typed quota snapshot of every key (quota::snapshot)")
+func (p *PortQuotaOps) QuotaSnapshot(ctx context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error) {
+	if p.q.src.QuotaSnapshot == nil {
+		return nil, unwired("typed quota snapshot of every key")
+	}
+	return p.q.src.QuotaSnapshot(ctx)
 }
 
 func (p *PortQuotaOps) QuotaReading(ctx context.Context, key ports.QuotaKey) (*ports.QuotaSnapshot, error) {
@@ -157,20 +160,29 @@ func (h *HostProbes) IdentityForHost(ctx context.Context, host ports.HostID, nam
 	return nil, unwired("host identities")
 }
 
-func (h *HostProbes) DeployBehind(context.Context) (ports.DeployBehindInfo, error) {
+func (h *HostProbes) DeployBehind(ctx context.Context) (ports.DeployBehindInfo, error) {
+	if h.src.DeployBehind != nil {
+		return h.src.DeployBehind(ctx)
+	}
 	return ports.DeployBehindInfo{}, notPorted("deploy_now::behind")
 }
 
-func (h *HostProbes) ReleaseTriageHealthProbe(context.Context) (json.RawMessage, bool, error) {
+func (h *HostProbes) ReleaseTriageHealthProbe(ctx context.Context) (json.RawMessage, bool, error) {
+	if h.src.ReleaseTriageHealthProbe != nil {
+		return h.src.ReleaseTriageHealthProbe(ctx)
+	}
 	return nil, false, notPorted("release_triage::issue::health_probe")
 }
 
-func (h *HostProbes) DueActionsSnapshot(context.Context) (json.RawMessage, error) {
+func (h *HostProbes) DueActionsSnapshot(ctx context.Context) (json.RawMessage, error) {
+	if h.src.DueActionsSnapshot != nil {
+		return h.src.DueActionsSnapshot(ctx)
+	}
 	return nil, notPorted("due_actions::snapshot")
 }
 
 func (h *HostProbes) PrimaryKeepWarmTick(context.Context) error {
-	return notPorted("runners::primary_keep_warm::tick")
+	return notPorted("runners::primary_keep_warm::tick (the keep-warm loop drives keepwarm.Runner)")
 }
 
 func (h *HostProbes) IsShareBot(ctx context.Context, botID ports.BotID) (bool, error) {
@@ -221,7 +233,9 @@ func (l *LocalAccount) BackgroundJobsDuration(runID ports.RunID) (ports.Backgrou
 	return ports.BackgroundJobsDuration{OldestUnixSecs: d.Since, ElapsedSecs: d.Secs, HasRunning: d.Stuck}, true
 }
 
-func (l *LocalAccount) DeployUserEscalated(string) bool { return false }
+func (l *LocalAccount) DeployUserEscalated(approvalID string) bool {
+	return l.src.DeployUserEscalated != nil && l.src.DeployUserEscalated(approvalID)
+}
 
 type IncidentState struct {
 	mode     ports.Mode
@@ -283,18 +297,6 @@ func (s *IncidentState) SetRemoteShimStale(host string, why *string) {
 		return
 	}
 	s.shims[host] = *why
-}
-
-type BotLamp struct{ mode ports.Mode }
-
-func NewBotLamp(mode ports.Mode) BotLamp { return BotLamp{mode: mode} }
-
-var _ ports.BotLamp = BotLamp{}
-
-func (b BotLamp) PortMode() ports.Mode { return b.mode }
-
-func (BotLamp) BotLamp(context.Context, ports.BotID, *ports.RunID) (string, error) {
-	return "", notPorted("api::lamp")
 }
 
 type Window struct {

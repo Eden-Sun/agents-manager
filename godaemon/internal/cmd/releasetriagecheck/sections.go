@@ -6,11 +6,6 @@ import (
 	"unicode"
 )
 
-type Section struct {
-	Version string
-	Body    string
-}
-
 type sectionAcc struct {
 	version string
 	body    []string

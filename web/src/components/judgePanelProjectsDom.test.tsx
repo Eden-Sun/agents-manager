@@ -24,9 +24,9 @@ test('設定含 * 時，全域列已勾選、逐一專案也顯示已勾並停�
     const path = String(input).replace(/^\/api/, '').split('?')[0]
     if (path === '/session') return new Response(JSON.stringify({ token: 'test-token' }), { status: 200 })
     if (path === '/judge/settings') {
-      return new Response(JSON.stringify({ enabled: true, projects: ['*'], model: 'jev-1.13.0', key_present: true, key_error: null }), { status: 200 })
+      return new Response(JSON.stringify({ enabled: true, projects: ['*'], model: 'jev-1.14.0', key_present: true, key_error: null }), { status: 200 })
     }
-    if (path === '/judge/shadow') return new Response(JSON.stringify({ enabled: true, projects: ['*'], model: 'jev-1.13.0', rows: [] }), { status: 200 })
+    if (path === '/judge/shadow') return new Response(JSON.stringify({ enabled: true, projects: ['*'], model: 'jev-1.14.0', rows: [] }), { status: 200 })
     return new Response('{}', { status: 404 })
   }) as unknown as typeof fetch
 

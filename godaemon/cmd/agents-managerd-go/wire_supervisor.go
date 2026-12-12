@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/personadoc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
@@ -15,8 +19,70 @@ type supervisorWiring struct {
 }
 
 func wireSupervisor(c *core) error {
+	hooks := supervisorJudge{c}
 	w, err := supwire.Build(supwire.Config{
-		Sources:     supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts }},
+		Sources: supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts },
+			HostIDs: func() supwire.HostIdentities { return c.hosts.identities },
+			Prompter: func() supwire.Prompter {
+				if c.lcSend.send == nil || c.lcSend.send.Orchestrator == nil {
+					return nil
+				}
+				return c.lcSend.send.Orchestrator
+			},
+			Queue: func() supwire.Queue {
+				if c.lcSend.send == nil || c.lcSend.send.Queue == nil {
+					return nil
+				}
+				return c.lcSend.send.Queue
+			},
+			Starter: func() supwire.Starter {
+				if c.lcRun.start == nil {
+					return nil
+				}
+				return c.lcRun.start
+			},
+			Stopper: func() supwire.Stopper {
+				if c.lcRun.stop == nil {
+					return nil
+				}
+				return c.lcRun.stop
+			},
+			QuotaStore: func() supwire.QuotaStore {
+				if c.run.quotaStore == nil {
+					return nil
+				}
+				return c.run.quotaStore
+			},
+			BotQuota:        c.supervisorBotQuota,
+			Identities:      c.supervisorQuotaIdentities,
+			Messages:        c.supervisorMessages,
+			Processes:       c.supervisorProcesses,
+			Judge:           hooks.provide,
+			Login:           c.supervisorLoginProbe,
+			RecordModel:     c.recordSupervisorModel,
+			ApplyLive:       c.applySupervisorLive,
+			BotConnected:    c.hosts.sessions.BotConnected,
+			HostConnected:   hostwire.EventSessions{Sessions: c.hosts.sessions}.HostConnected,
+			DaemonConnected: func() bool { return c.rt.DaemonConnection != nil && c.rt.DaemonConnection.DaemonConnected() },
+			ReleaseTriage: func() (config.ReleaseTriageCfg, error) {
+				cfg, err := c.hosts.cfg.Get()
+				return cfg.ReleaseTriage, err
+			},
+			DeployBehind: func(ctx context.Context) (ports.DeployBehindInfo, error) {
+				if c.deploy.now == nil {
+					return ports.DeployBehindInfo{}, fmt.Errorf("%w: deploy service", supwire.ErrUnwired)
+				}
+				return c.deploy.now.DeployBehind(ctx)
+			},
+			DeployUserEscalated: func(approvalID string) bool {
+				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userEscalated(approvalID)
+			},
+			ReleaseTriageHealthProbe: c.triageHealthProbe,
+			DueActionsSnapshot:       c.dueActionsSnapshot,
+			QuotaSnapshot:            c.supervisorQuotaSnapshot,
+		},
+		Hosts:       c.hostLinks,
+		Guards:      c.guardPending,
 		Locks:       c.rt.BotLock,
 		FS:          c.rt.LocalFS,
 		Panes:       supwire.LazyPanes{Get: func() ports.RunPaneReader { return c.rt.RunPaneReader }, Mode: c.rt.Mode},
@@ -29,10 +95,13 @@ func wireSupervisor(c *core) error {
 				slog.Warn("supervisor event was not published", "kind", kind, "error", err)
 			}
 		},
-		DataDir:     c.shadowRoot,
-		EmbeddedCLI: herdrshim.AgmShim(),
-		Supervisor:  supwire.DefaultSupervisorConfig,
-		Thresholds:  supwire.DefaultThresholds,
+		DataDir:         c.shadowRoot,
+		PersonaDoc:      personadoc.Patrol(),
+		EmbeddedCLI:     herdrshim.AgmShim(),
+		Setup:           supervisorSetup(c),
+		Supervisor:      c.supervisorControllerConfig,
+		Thresholds:      c.supervisorThresholds,
+		ResponderNotify: c.responderNotifyConfig,
 	})
 	if err != nil {
 		return err
@@ -42,7 +111,7 @@ func wireSupervisor(c *core) error {
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})
 	}
-	for _, s := range w.Recover() {
+	for _, s := range append(w.SetupRecover(), w.Recover()...) {
 		c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 	}
 	supapi.Configure(w.APIRuntime())

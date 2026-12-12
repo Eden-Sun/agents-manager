@@ -34,7 +34,7 @@ cp scripts/go-remote.sh scripts/check.sh "$repo/scripts/"
     git init -q
     git config user.email t@example.invalid
     git config user.name t
-    printf 'ignored.txt\n' >.gitignore
+    printf 'ignored.txt\n/godaemon/internal/webui/dist/*\n' >.gitignore
     printf 'package x\n' >godaemon/x.go
     printf 'tracked\n' >godaemon/tracked.txt
     printf 'gone\n' >godaemon/gone.txt
@@ -54,14 +54,18 @@ gr() {
 }
 
 mkdir -p "$tmp/remote/agm-ci/stale" "$tmp/remote/agm-ci/fresh"
-touch -d '2 days ago' "$tmp/remote/agm-ci/stale"
+touch -t "$(date -v-2d +%Y%m%d%H%M 2>/dev/null || date -d '2 days ago' +%Y%m%d%H%M)" "$tmp/remote/agm-ci/stale"
 gr bash scripts/go-remote.sh sh -c 'pwd; cat tracked.txt; echo to-stderr >&2; exit 7'
 [ "$rc" = 7 ] || bad "遠端指令的結束碼要原樣帶回，want 7 got $rc"
-grep -q 'agm-ci/w/1\.d/godaemon$' "$tmp/out" || bad "要在固定名額路徑 agm-ci/w/<k>.d/godaemon 下執行，Go 快取鍵才不隨工作樹變：$(cat "$tmp/out")"
-[ "$(readlink "$tmp/remote/agm-ci/w/1.d")" = "$(ls -d "$tmp"/remote/agm-ci/t_x-*)" ] || bad "名額路徑要指向這棵工作樹的同步目錄"
+if command -v flock >/dev/null 2>&1; then
+    grep -q 'agm-ci/w/1\.d/godaemon$' "$tmp/out" || bad "要在固定名額路徑 agm-ci/w/<k>.d/godaemon 下執行，Go 快取鍵才不隨工作樹變：$(cat "$tmp/out")"
+    [ "$(readlink "$tmp/remote/agm-ci/w/1.d")" = "$(ls -d "$tmp"/remote/agm-ci/t_x-????????????)" ] || bad "名額路徑要指向這棵工作樹的同步目錄"
+else
+    grep -q 'agm-ci/t_x-[0-9a-f]\{12\}/godaemon$' "$tmp/out" || bad "沒有 flock 時應在同步目錄直接執行：$(cat "$tmp/out")"
+fi
 grep -qx dirty "$tmp/out" || bad "要送工作樹的未提交改動，不是 HEAD"
 grep -qx to-stderr "$tmp/err" || bad "stderr 要原樣帶回"
-d="$(ls -d "$tmp"/remote/agm-ci/t_x-*)"
+d="$(ls -d "$tmp"/remote/agm-ci/t_x-????????????)"
 [ -f "$d/godaemon/untracked.txt" ] || bad "未追蹤未忽略的檔要送"
 [ -f "$d/godaemon/assets/logo.png" ] || bad "godaemon/ 內的媒體檔要送"
 [ ! -e "$d/ignored.txt" ] || bad "被忽略的檔不送"
@@ -76,10 +80,136 @@ gr bash scripts/go-remote.sh --no-sync sh -c 'ls ../marker'
 [ "$rc" = 0 ] || bad "--no-sync 要沿用上次同步的目錄，rc=$rc $(cat "$tmp/err")"
 gr bash scripts/go-remote.sh sh -c 'test ! -e ../marker'
 [ "$rc" = 0 ] || bad "同步前要先清掉舊目錄"
-[ "$(ls -d "$tmp"/remote/agm-ci/t_x-* | wc -l)" = 1 ] || bad "同一棵工作樹要固定一個目錄"
-(cd "$tmp/remote/agm-ci/w" && exec 9>1.lock && flock -n 9 && cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h bash scripts/go-remote.sh --no-sync sh -c pwd) >"$tmp/out" 2>"$tmp/err" || bad "名額 1 被占用時要能執行：$(cat "$tmp/err")"
-grep -q 'agm-ci/w/2\.d/godaemon$' "$tmp/out" || bad "名額 1 被占用時要改用下一個名額：$(cat "$tmp/out")"
-[ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
+[ "$(ls -d "$tmp"/remote/agm-ci/t_x-???????????? | wc -l | tr -d '[:space:]')" = 1 ] || bad "同一棵工作樹要固定一個目錄"
+if command -v flock >/dev/null 2>&1; then
+    (cd "$tmp/remote/agm-ci/w" && exec 9>1.lock && flock -n 9 && cd "$repo" && env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h bash scripts/go-remote.sh --no-sync sh -c pwd) >"$tmp/out" 2>"$tmp/err" || bad "名額 1 被占用時要能執行：$(cat "$tmp/err")"
+    grep -q 'agm-ci/w/2\.d/godaemon$' "$tmp/out" || bad "名額 1 被占用時要改用下一個名額：$(cat "$tmp/out")"
+    cat >"$tmp/fake/fd9go" <<'EOF'
+#!/usr/bin/env bash
+exec 9>"$HOME/other.lock"
+flock -n 9
+flock -n "$HOME/agm-ci/w/1.lock" true && echo slot-released
+flock -n "$(readlink "$HOME/agm-ci/w/1.d").lock" true && echo dir-released
+echo ran
+EOF
+    chmod +x "$tmp/fake/fd9go"
+    gr bash scripts/go-remote.sh --no-sync "$tmp/fake/fd9go"
+    [ "$(cat "$tmp/out")" = ran ] || bad "指令自己用 fd 9（go-slot 包裝就是）時，名額鎖與目錄鎖都不可放掉：$(cat "$tmp/out" "$tmp/err")"
+
+    touch "$d/running"
+    mkfifo "$tmp/run.ready" "$tmp/run.release"
+    exec 5<>"$tmp/run.ready" 6<>"$tmp/run.release"
+    (gr bash scripts/go-remote.sh --no-sync bash -c 'ls ../running && printf "%s\n" ready >&5 && read -r -t 10 release <&6 && ls ../running'; cp "$tmp/out" "$tmp/out.run"; exit "$rc") &
+    run_pid=$!
+    read -r -t 10 ready <&5 || bad "執行中的指令應先拿到同步鎖並讀到檔案"
+    env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h \
+        AGM_GO_REMOTE_LOCK_WAIT=0 bash "$repo/scripts/go-remote.sh" --sync-only >/dev/null 2>"$tmp/err.sync" && bad "同一棵工作樹的指令還在跑時，同步不可換掉它的檔案"
+    grep -q '等不到同步鎖' "$tmp/err.sync" || bad "等不到同步鎖要說明原因：$(cat "$tmp/err.sync")"
+    printf '%s\n' release >&6
+    env -u AGM_GO_REMOTE_SSH_OPTS PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin:/usr/bin:/bin" HOME="$tmp/home" AM_AGENT_NAME="t/x" AGM_GO_REMOTE_ENV="$tmp/none.env" AGM_GO_REMOTE=u@h \
+        bash "$repo/scripts/go-remote.sh" --sync-only || bad "指令跑完後，排隊的同步要成功"
+    wait "$run_pid" || bad "併跑同步時，執行中的指令不可看到檔案消失"
+    exec 5>&- 6>&-
+    [ "$(wc -l <"$tmp/out.run" | tr -d '[:space:]')" = 2 ] || bad "執行中的指令前後要看到同一份檔案：$(cat "$tmp/out.run")"
+    [ ! -e "$d/running" ] || bad "排隊的同步完成後要是新的一份"
+    [ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
+fi
+
+web=godaemon/internal/webui/dist
+mkdir -p "$tmp/remote/.local/go/bin" "$repo/$web/assets"
+printf '#!/bin/sh\ntrue\n' >"$tmp/remote/.local/go/bin/go"
+chmod +x "$tmp/remote/.local/go/bin/go"
+gr bash scripts/go-remote.sh go build -o out ./cmd/agents-managerd-go
+[ "$rc" = 0 ] || bad "沒有網頁檔時只警告、不擋編譯，rc=$rc"
+grep -q '警告.*沒有 index.html' "$tmp/err" || bad "編 agents-managerd-go 而 dist 沒有 index.html 要警告：$(cat "$tmp/err")"
+shell_builds=(
+    'go build -ldflags "-X main.version=dev" ./cmd/agents-managerd-go'
+    'go build ./cmd/agents-managerd-go >build.log 2>&1'
+    'go test ./...; echo go build ./cmd/agents-managerd-go'
+    'go test ./cmd/agents-managerd-go; echo go build agents-managerd-go'
+    'go install ./...'
+    'go run ./cmd/agents-managerd-go'
+)
+for c in "${shell_builds[@]}"; do
+    gr bash scripts/go-remote.sh sh -c "$c"
+    [ "$rc" = 0 ] || bad "sh -c 缺網頁檔時應保留成功狀態：${c}，rc=$rc"
+    ! grep -q '警告' "$tmp/err" || bad "sh -c 缺網頁檔時不該警告：$c"
+done
+for flags in -ce -ec; do
+    gr bash scripts/go-remote.sh bash "$flags" 'go build ./cmd/agents-managerd-go'
+    [ "$rc" = 0 ] || bad "bash $flags 缺網頁檔時應保留成功狀態，rc=$rc"
+    ! grep -q '警告' "$tmp/err" || bad "bash $flags 缺網頁檔時不該警告"
+done
+printf 'page\n' >"$repo/$web/index.html"
+printf 'js\n' >"$repo/$web/assets/a b.js"
+sent() {
+    local what="$*"
+    gr bash scripts/go-remote.sh "$@"
+    [ "$rc" = 0 ] || bad "$what 執行失敗，rc=$rc"
+    { [ "$(cat "$d/$web/index.html")" = page ] && [ "$(cat "$d/$web/assets/a b.js")" = js ]; } || bad "$what 要把被忽略的網頁檔一併送去"
+    ! grep -q '警告' "$tmp/err" || bad "$what 有網頁檔時不該警告"
+}
+kept() {
+    local what="$*"
+    gr bash scripts/go-remote.sh "$@"
+    [ "$rc" = 0 ] || bad "$what 執行失敗，rc=$rc"
+    [ ! -e "$d/$web/index.html" ] || bad "$what 不產出 agents-managerd-go，不可多送網頁檔，免得測試多傳檔、快取鍵改變"
+    ! grep -q '警告' "$tmp/err" || bad "$what 不產出 agents-managerd-go，不該警告"
+}
+mkdir -p "$repo/godaemon/cmd/agents-managerd-go"
+printf 'package main\n' >"$repo/godaemon/cmd/agents-managerd-go/main.go"
+sent go build -o out ./cmd/agents-managerd-go
+sent env GOOS=darwin go build ./cmd/agents-managerd-go
+sent go build -o out ./...
+sent go build -tags x -o=bin/ ./cmd/...
+sent go install ./...
+sent go install ./cmd/...
+sent go -C cmd/agents-managerd-go build .
+sent go -C cmd/agents-managerd-go build
+sent go build -C cmd -o x ./agents-managerd-go/../agents-managerd-go
+sent go build github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go
+sent go build -o x cmd/agents-managerd-go/main.go
+sent go run ./cmd/agents-managerd-go --port 1
+sent sh -c 'go vet ./... && go build -o "out" ./cmd/agents-managerd-go'
+sent bash -c 'cd cmd && go build ./agents-managerd-go'
+for c in "${shell_builds[@]}"; do
+    sent sh -c "$c"
+done
+for flags in -ce -ec; do
+    sent bash "$flags" 'go build ./cmd/agents-managerd-go'
+done
+kept go test ./...
+kept go test -run 'go build agents-managerd-go' ./...
+kept go vet ./cmd/agents-managerd-go
+kept go build ./...
+kept go build ./cmd/agents-managerd-go ./cmd/cutover-diff
+kept go build -o bin/ ./internal/...
+kept go build -o agents-managerd-go ./cmd/cutover-diff
+kept go install ./cmd/cutover-diff
+kept go run ./cmd/cutover-diff agents-managerd-go
+kept go build -o /dev/null ./cmd/agents-managerd-go
+kept go build -o=/dev/null ./cmd/agents-managerd-go
+kept sh -c 'echo build'
+kept sh -c 'go test ./...'
+gr bash scripts/go-remote.sh --no-sync go build -o out ./cmd/agents-managerd-go
+grep -q '警告.*沒有 index.html' "$tmp/err" || bad "--no-sync 沿用沒有網頁檔的目錄編執行檔時要警告"
+
+mkdir -p "$tmp/badgit"
+printf '#!/bin/sh\ncase " $* " in *" ls-files "*) printf "godaemon/x.go\\0"; exit 128 ;; esac\nexit 0\n' >"$tmp/badgit/git"
+chmod +x "$tmp/badgit/git"
+for c in "go version" "go build -o out ./cmd/agents-managerd-go"; do
+    # shellcheck disable=SC2086
+    gr sh -c 'PATH="$1:$PATH"; shift; exec "$@"' _ "$tmp/badgit" bash scripts/go-remote.sh $c
+    [ "$rc" = 128 ] || bad "git ls-files 失敗（${c}）要當同步失敗，不可拿不完整的工作樹繼續，rc=$rc"
+done
+
+mkdir -p "$tmp/probe-bin"
+ln -s "$BASH" "$tmp/probe-bin/bash"
+for t in dirname env; do
+    ln -s "$(command -v "$t")" "$tmp/probe-bin/$t"
+done
+gr env PATH="$tmp/fake:$tmp/probe-bin" bash scripts/go-remote.sh --probe
+[ "$rc" = 0 ] || bad "--probe 沒有 timeout 時仍可透過 SSH 探測，rc=$rc：$(cat "$tmp/err")"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

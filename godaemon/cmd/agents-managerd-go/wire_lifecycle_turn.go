@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
@@ -35,22 +36,7 @@ type turnInputs struct {
 	AgyAuth    loginprompt.AgyAuth
 }
 
-var pendingTurnInputs = map[string]string{
-	"Start":      "W1A #2518（start.Service；進 main 後 W1E 取 c.lcRun.start）",
-	"Stop":       "W1A #2518（stop.Service；進 main 後 W1E 取 c.lcRun.stop）",
-	"Interrupts": "W1A #2518（stop.Service.InterruptTurn）",
-	"Prompts":    "W1B #2519（prompt.Orchestrator；進 main 後 W1E 改讀 c.lcSend.send）",
-	"Slash":      "W1B #2519（prompt.Slash）",
-	"Locked":     "W1B #2519（prompt 的 PromptExpectRunLocked／CompactLocked）",
-	"Hosts":      "W6 #2525（hostauth.Manager 的 Fence、RunIfCurrent）",
-	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
-	"Watchdogs":  "W1D #2539（poller 的 ArmStall 尚無 Go 實作；ArmProgress 在 c.lcPoll.progress）",
-	"Identities": "W6 #2525（core 的 tools.Cache 單一實例；IdentityKnown 已在 tools 套件）",
-	"HostEvents": "W6 #2525（emit_host_changed，app_ports_p13）",
-	"AuthPush":   "W2 #2521（webpush spawn_auth_push／clear_auth_push／clear_auth_push_all_kinds）",
-	"Recheck":    "W6 #2525（tools.RecheckIdentityLogin 要 tools.Deps：Exec／Auth／Config／Cache，core 還沒有這組）",
-	"AgyAuth":    "W2 #2521（runners/agy_auth on_turn_auth_failure）",
-}
+var pendingTurnInputs = map[string]string{}
 
 type lifecycleTurnWiring struct {
 	in        turnInputs
@@ -105,7 +91,7 @@ func wireLifecycleTurn(c *core) error {
 		return err
 	}
 	w.control, w.warmTurns, w.turnClose, w.lateHost = control, warmTurns, turnClose, lateHost
-	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: lateHost})
+	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: turnLateHost{AppHost: lateHost, c: c}})
 	w.windows = keepwarm.NewWindows(c.rt.Clock)
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
@@ -122,6 +108,18 @@ func wireLifecycleTurn(c *core) error {
 		loop{name: "late-proof-sweep", run: w.runLateProofSweep},
 	)
 	return nil
+}
+
+type turnLateHost struct {
+	*lateproof.AppHost
+	c *core
+}
+
+var _ lateproof.Host = turnLateHost{}
+
+func (h turnLateHost) BoxEmpty(kind, screen, text string) bool {
+	send := h.c.lcSend.send
+	return send != nil && send.Recognizers().BoxStateWithin(kind, screen, composer.TypedTail(text)) == composer.BoxEmpty
 }
 
 func (w *lifecycleTurnWiring) rearmWindows(ctx context.Context) error {
@@ -376,7 +374,7 @@ func (s turnSlots) ArmProgress(ctx context.Context, run ports.RunID, bot ports.B
 
 type rtSlots struct{ c *core }
 
-func (rtSlots) PortMode() ports.Mode { return ports.ModeReplay }
+func (p rtSlots) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (r rtSlots) ReadRunPane(ctx context.Context, bot ports.BotID, session *ports.SessionID, pane string, source ports.PaneReadSource, lines uint32) (*string, error) {
 	if p := r.c.rt.RunPaneReader; p != nil {

@@ -24,6 +24,7 @@ type HerdrPaneInfo struct {
 	Agent       *string `json:"agent,omitempty"`
 
 	ForegroundCwd *string `json:"foreground_cwd,omitempty"`
+	AgentStatus   *string `json:"agent_status,omitempty"`
 }
 
 type HerdrAgentInfo struct {
@@ -136,6 +137,7 @@ type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
 	Subscribe(ctx context.Context, fence HostFence, session SessionID, subscriptions []map[string]any) (HerdrSubscription, error)
+	SessionSnapshot(ctx context.Context, fence HostFence, session SessionID) (json.RawMessage, error)
 
 	PaneList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrPaneInfo, error)
 	PaneGet(ctx context.Context, fence HostFence, session SessionID, paneID string) (*HerdrPaneInfo, error)
@@ -167,6 +169,7 @@ type HerdrPort interface {
 	WorkspaceCreate(ctx context.Context, fence HostFence, session SessionID, cwd, label string, env map[string]string) (HerdrWorkspaceInfo, HerdrPaneInfo, error)
 	WorkspaceClose(ctx context.Context, fence HostFence, session SessionID, workspaceID string) error
 	EnsureProbeSession(ctx context.Context, fence HostFence) (SessionID, error)
+	ProbeSocket(ctx context.Context, fence HostFence, session SessionID) (string, error)
 
 	TabList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrTabInfo, error)
 	TabCreate(ctx context.Context, fence HostFence, session SessionID, workspaceID, cwd, label string, env map[string]string) (HerdrPaneInfo, error)

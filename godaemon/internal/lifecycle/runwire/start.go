@@ -54,8 +54,8 @@ func (h StartHosts) TargetEpoch(_ context.Context, host string) *int64 {
 	return nil
 }
 
-func (h StartHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func() error) (bool, error) {
-	return h.B.Auth.RunIfCurrent(ctx, fence, func(context.Context) error { return fn() })
+func (h StartHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	return h.B.Auth.RunIfCurrent(ctx, fence, fn)
 }
 
 func (h StartHosts) Stdout(ctx context.Context, host, script string, timeout time.Duration, what string) (string, error) {
@@ -172,6 +172,13 @@ func (j StartBackgroundJobs) Refresh(ctx context.Context, run db.Run, kind strin
 	}
 }
 
+func (j StartBackgroundJobs) ReadOnce(ctx context.Context, run db.Run, kind string) (uint32, bool) {
+	if f := j.B.Peers.ReadBackgroundJobs; f != nil {
+		return f(ctx, run, kind)
+	}
+	return 0, false
+}
+
 func (j StartBackgroundJobs) Known(run ports.RunID) (uint32, bool) {
 	return j.B.Counts.Known(run)
 }
@@ -258,7 +265,7 @@ func (p StartPrompts) ComposeReply(text string, replyJSON *string) string {
 }
 
 func relaySrc(r start.Relay) prompt.RelaySrc {
-	return prompt.RelaySrc{From: r.From, Unverified: r.Unverified, QueueClass: r.QueueClass, Auth: r.Auth, ReplyJSON: r.ReplyJSON}
+	return prompt.RelaySrc{From: r.From, Unverified: r.Unverified, Daemon: r.Daemon, QueueClass: r.QueueClass, Auth: r.Auth, ReplyJSON: r.ReplyJSON}
 }
 
 func (p StartPrompts) PromptFromAPI(ctx context.Context, bot, text, crid string, attachments []string, relay start.Relay, queueIfBusy bool) (ports.PromptOut, error) {

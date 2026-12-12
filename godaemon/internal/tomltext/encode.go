@@ -46,18 +46,19 @@ func structFields(rv reflect.Value) []field {
 			name = sf.Name
 		}
 		fv := rv.Field(i)
+		given := false
 		if fv.Kind() == reflect.Pointer {
 			if fv.IsNil() {
 				continue
 			}
-			fv = fv.Elem()
+			fv, given = fv.Elem(), true
 		}
 		for _, opt := range strings.Split(opts, ",") {
 			if v, ok := strings.CutPrefix(opt, "omitdefault="); ok {
 				omitDefault = v
 			}
 		}
-		if strings.Contains(opts, "omitempty") && isEmpty(fv) {
+		if !given && strings.Contains(opts, "omitempty") && isEmpty(fv) {
 			continue
 		}
 		if omitDefault != "" {
@@ -101,7 +102,7 @@ func encodeTable(out *strings.Builder, path []string, rv reflect.Value, header b
 		out.WriteString("[" + joinKey(path) + "]\n")
 	}
 	for _, f := range kvs {
-		tok, err := inlineOrMultiline(f.val)
+		tok, err := inline(f.val)
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.name, err)
 		}
@@ -110,7 +111,7 @@ func encodeTable(out *strings.Builder, path []string, rv reflect.Value, header b
 	for _, f := range subs {
 		sub := append(append([]string{}, path...), f.name)
 		if f.val.Kind() == reflect.Map {
-			if err := encodeMap(out, sub, f.val); err != nil {
+			if err := encodeMap(out, sub, f.val, true); err != nil {
 				return err
 			}
 			continue
@@ -153,24 +154,6 @@ func keyText(k string) string {
 	return EditString(k)
 }
 
-func inlineOrMultiline(v reflect.Value) (string, error) {
-	v = deref(v)
-	if v.Kind() == reflect.Slice && v.Len() > 1 {
-		var b strings.Builder
-		b.WriteString("[\n")
-		for i := 0; i < v.Len(); i++ {
-			tok, err := inline(v.Index(i))
-			if err != nil {
-				return "", err
-			}
-			b.WriteString("    " + tok + ",\n")
-		}
-		b.WriteString("]")
-		return b.String(), nil
-	}
-	return inline(v)
-}
-
 func inline(v reflect.Value) (string, error) {
 	k := v.Kind()
 	switch {
@@ -198,7 +181,23 @@ func inline(v reflect.Value) (string, error) {
 			}
 			parts[i] = tok
 		}
-		return "[" + strings.Join(parts, ", ") + "]", nil
+		if len(parts) > 1 {
+			return "[\n    " + strings.Join(parts, ",\n    ") + ",\n]", nil
+		}
+		return "[" + strings.Join(parts, "") + "]", nil
+	case k == reflect.Map:
+		if v.Len() == 0 {
+			return "{}", nil
+		}
+		var parts []string
+		for _, key := range sortedKeys(v) {
+			tok, err := inline(v.MapIndex(key))
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, keyText(key.String())+" = "+tok)
+		}
+		return "{ " + strings.Join(parts, ", ") + " }", nil
 	}
 	return "", fmt.Errorf("tomltext: unsupported kind %s", k)
 }
@@ -227,31 +226,65 @@ func formatFloat(f float64) string {
 	return s
 }
 
-func encodeMap(out *strings.Builder, path []string, m reflect.Value) error {
+func sortedKeys(m reflect.Value) []reflect.Value {
 	keys := m.MapKeys()
 	sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+	return keys
+}
+
+func isSliceOfMaps(v reflect.Value) bool {
+	if v.Kind() != reflect.Slice || v.Len() == 0 {
+		return false
+	}
+	for i := 0; i < v.Len(); i++ {
+		if deref(v.Index(i)).Kind() != reflect.Map {
+			return false
+		}
+	}
+	return true
+}
+
+func encodeMap(out *strings.Builder, path []string, m reflect.Value, header bool) error {
 	var kvs, subs []reflect.Value
-	for _, k := range keys {
-		if v := deref(m.MapIndex(k)); v.Kind() == reflect.Map {
+	for _, k := range sortedKeys(m) {
+		if v := deref(m.MapIndex(k)); isTableValue(v) || isSliceOfMaps(v) {
 			subs = append(subs, k)
 		} else if v.IsValid() {
 			kvs = append(kvs, k)
 		}
 	}
-	if len(kvs) > 0 || len(subs) == 0 {
+	if header && (len(kvs) > 0 || len(subs) == 0) {
 		startBlock(out)
 		out.WriteString("[" + joinKey(path) + "]\n")
 	}
 	for _, k := range kvs {
-		tok, err := inlineOrMultiline(deref(m.MapIndex(k)))
+		tok, err := inline(deref(m.MapIndex(k)))
 		if err != nil {
 			return fmt.Errorf("%s: %w", k.String(), err)
 		}
 		out.WriteString(keyText(k.String()) + " = " + tok + "\n")
 	}
 	for _, k := range subs {
-		if err := encodeMap(out, append(append([]string{}, path...), k.String()), deref(m.MapIndex(k))); err != nil {
-			return err
+		sub := append(append([]string{}, path...), k.String())
+		v := deref(m.MapIndex(k))
+		if v.Kind() == reflect.Struct {
+			if err := encodeTable(out, sub, v, true); err != nil {
+				return err
+			}
+			continue
+		}
+		if v.Kind() == reflect.Map {
+			if err := encodeMap(out, sub, v, true); err != nil {
+				return err
+			}
+			continue
+		}
+		for i := 0; i < v.Len(); i++ {
+			startBlock(out)
+			out.WriteString("[[" + joinKey(sub) + "]]\n")
+			if err := encodeMap(out, sub, deref(v.Index(i)), false); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

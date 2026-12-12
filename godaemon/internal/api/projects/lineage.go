@@ -3,10 +3,14 @@ package projects
 import (
 	"context"
 	"database/sql"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"net/http"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 var lineageStates = []string{"checkpoint", "active", "retired"}
@@ -40,17 +44,44 @@ func invalidLineage(field, message string) *apiError {
 	return &apiError{status: http.StatusBadRequest, body: map[string]any{"error": "bad_request", "reason": "invalid_lineage_field", "field": field, "message": message}}
 }
 
+func lineageRead(ep endpoint) endpoint {
+	return func(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+		if !axumbody.Path(w, r, "id") {
+			return nil
+		}
+		p, _ := auth.FromContext(r.Context())
+		_, bot := p.CallerBot()
+		if bot && !deps.P2GroupEnabled(lineage.Group) {
+			deps.Proxy(w, r)
+			return nil
+		}
+		return ep(d, w, r)
+	}
+}
+
+func lineageReader(d deps.Deps, r *http.Request) *apiError {
+	id := r.PathValue("id")
+	if e := lineage.CheckReader(r, d.DB, id); e != nil {
+		return &apiError{status: e.Status, body: e.Body}
+	}
+	_, e := liveProject(r.Context(), d.DB, id)
+	return e
+}
+
 func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
-	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
+	var rawLine, rawState string
+	if !axumbody.Query(w, r, axumjson.Default("line", &rawLine), axumjson.Default("state", &rawState)) {
+		return nil
+	}
+	if apiErr := lineageReader(d, r); apiErr != nil {
 		return apiErr
 	}
-	q := r.URL.Query()
-	line := optTrim(q.Get("line"))
+	line := optTrim(rawLine)
 	if line != nil && !lineage.ValidLine(*line) {
 		return invalidLineage("line", "1–64 chars of [A-Za-z0-9._-], starting with a letter or digit")
 	}
-	state := optTrim(q.Get("state"))
+	state := optTrim(rawState)
 	if state != nil && !contains(lineageStates, *state) {
 		return invalidLineage("state", "checkpoint, active or retired")
 	}
@@ -79,7 +110,7 @@ func lineageList(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError 
 
 func lineageStats(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 	id := r.PathValue("id")
-	if _, apiErr := liveProject(r.Context(), d.DB, id); apiErr != nil {
+	if apiErr := lineageReader(d, r); apiErr != nil {
 		return apiErr
 	}
 	lines, err := lineStats(r, d, id)

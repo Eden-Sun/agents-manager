@@ -107,7 +107,7 @@ func TrustEdit(configText, key, hash string) (string, bool, error) {
 		}
 	}
 
-	if doc.insertDottedTrustedHash(targetSectionPath, formattedVal) {
+	if doc.insertDottedKey(targetSectionPath, "trusted_hash", formattedVal) {
 		return finalizeTOMLEdit(doc.render())
 	}
 
@@ -333,7 +333,7 @@ func (d *tomlDoc) replaceEntryValue(fullPath []string, afterEq string) bool {
 	return false
 }
 
-func (d *tomlDoc) insertDottedTrustedHash(targetPath []string, formattedVal string) bool {
+func (d *tomlDoc) insertDottedKey(targetPath []string, leaf, formattedVal string) bool {
 	lastRoot := -1
 	for i, e := range d.rootEntries {
 		if hasPathPrefix(e.fullKeys, targetPath) && len(e.fullKeys) > len(targetPath) {
@@ -368,12 +368,12 @@ func (d *tomlDoc) insertDottedTrustedHash(targetPath []string, formattedVal stri
 		if prefixCount-1 < len(ref.dotPrefixes) && ref.dotPrefixes[prefixCount-1] != "" {
 			beforePrefix = ref.dotPrefixes[prefixCount-1]
 		}
-		full := append(append([]string(nil), targetPath...), "trusted_hash")
+		full := append(append([]string(nil), targetPath...), leaf)
 		newEntry := tomlEntry{
-			keys:     append(keyPrefix, "trusted_hash"),
-			rawKeys:  append(rawPrefix, "trusted_hash"),
+			keys:     append(keyPrefix, leaf),
+			rawKeys:  append(rawPrefix, leaf),
 			fullKeys: full,
-			beforeEq: beforePrefix + ".trusted_hash =",
+			beforeEq: beforePrefix + "." + leaf + " =",
 			afterEq:  formattedVal,
 			newline:  "\n",
 		}
@@ -398,12 +398,12 @@ func (d *tomlDoc) insertDottedTrustedHash(targetPath []string, formattedVal stri
 		if prefixCount-1 < len(ref.dotPrefixes) && ref.dotPrefixes[prefixCount-1] != "" {
 			beforePrefix = ref.dotPrefixes[prefixCount-1]
 		}
-		full := append(append([]string(nil), targetPath...), "trusted_hash")
+		full := append(append([]string(nil), targetPath...), leaf)
 		newEntry := tomlEntry{
-			keys:     append(keyPrefix, "trusted_hash"),
-			rawKeys:  append(rawPrefix, "trusted_hash"),
+			keys:     append(keyPrefix, leaf),
+			rawKeys:  append(rawPrefix, leaf),
 			fullKeys: full,
-			beforeEq: beforePrefix + ".trusted_hash =",
+			beforeEq: beforePrefix + "." + leaf + " =",
 			afterEq:  formattedVal,
 			newline:  "\n",
 		}

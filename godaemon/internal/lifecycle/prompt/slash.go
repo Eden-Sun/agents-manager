@@ -156,11 +156,33 @@ func lcBadValue(body map[string]any) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcBadValue, Body: body}
 }
 
-func (s *Slash) lock(ctx context.Context, bot string) (ports.BotLockGuard, error) {
-	if bot == "" {
-		return nil, lcNotFound("bot")
+func detachAfterLock(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	if err := ctx.Err(); err != nil {
+		return ctx, func() {}, err
 	}
-	return s.d.Locks.LockBot(ctx, ports.BotID(bot))
+	detached := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		detached, cancel = context.WithTimeout(detached, time.Until(deadline))
+		return detached, cancel, nil
+	}
+	return detached, func() {}, nil
+}
+
+func (s *Slash) lock(ctx context.Context, bot string) (ports.BotLockGuard, context.Context, context.CancelFunc, error) {
+	if bot == "" {
+		return nil, ctx, func() {}, lcNotFound("bot")
+	}
+	guard, err := s.d.Locks.LockBot(ctx, ports.BotID(bot))
+	if err != nil {
+		return nil, ctx, func() {}, err
+	}
+	detached, cancel, err := detachAfterLock(ctx)
+	if err != nil {
+		guard.Unlock()
+		return nil, ctx, func() {}, err
+	}
+	return guard, detached, cancel, nil
 }
 
 func readBot(ctx context.Context, store *db.CoreStore, id string) (bot *db.Bot, err error) {
@@ -226,11 +248,12 @@ func (s *Slash) MarkPaneTyped(ctx context.Context, runID string) error {
 }
 
 func (s *Slash) SendKeys(ctx context.Context, botID string, keys []string, expectRunID *string) error {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return err
 	}
 	defer g.Unlock()
+	defer cancel()
 	bot, run, err := s.botAndRun(ctx, botID)
 	if err != nil {
 		return err
@@ -282,11 +305,12 @@ func DaemonNoticeRelay(from *string) RelaySrc {
 func DaemonSystemRelay() RelaySrc { return RelaySrc{QueueClass: ports.QueueClassUser, Daemon: true} }
 
 func (s *Slash) SendTextRecorded(ctx context.Context, botID, text string, enter bool, expectRunID *string, record bool) (*db.Message, error) {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer g.Unlock()
+	defer cancel()
 	run, err := readActiveRun(ctx, s.d.Store, botID)
 	if err != nil {
 		return nil, lcUp(err)
@@ -406,11 +430,12 @@ func (s *Slash) ApplyLiveSetting(ctx context.Context, botID string, fields []str
 }
 
 func (s *Slash) applyWithRun(ctx context.Context, botID string, fields []string) LiveApplyOutcome {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return LiveApplyOutcome{Kind: LiveFailed, Reason: "bot_missing"}
 	}
 	defer g.Unlock()
+	defer cancel()
 	bot, err := readBot(ctx, s.d.Store, botID)
 	if err != nil {
 		return LiveApplyOutcome{Kind: LiveFailed, Reason: "bot_read_failed: " + err.Error()}
@@ -422,20 +447,22 @@ func (s *Slash) applyWithRun(ctx context.Context, botID string, fields []string)
 }
 
 func (s *Slash) ApplyLiveSettingWithRevision(ctx context.Context, botID string, fields []string, baseline, target string) LiveApplyOutcome {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return LiveApplyOutcome{Kind: LiveFailed, Reason: "bot_missing"}
 	}
 	defer g.Unlock()
+	defer cancel()
 	return s.applyLocked(ctx, botID, fields, baseline, target, nil)
 }
 
 func (s *Slash) ApplyLiveSettingInterrupting(ctx context.Context, botID string, fields []string, baseline, target string) (LiveApplyOutcome, bool) {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return LiveApplyOutcome{Kind: LiveFailed, Reason: "bot_missing"}, false
 	}
 	defer g.Unlock()
+	defer cancel()
 	interrupted := false
 	out := s.applyLocked(ctx, botID, fields, baseline, target, &interrupted)
 	return out, interrupted
@@ -853,11 +880,12 @@ type LoginOut struct {
 }
 
 func (s *Slash) gatedTyping(ctx context.Context, botID string, command func(kind string) (string, bool), unsupported, what string) (LoginOut, error) {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return LoginOut{}, err
 	}
 	defer g.Unlock()
+	defer cancel()
 	bot, err := readBot(ctx, s.d.Store, botID)
 	if err != nil {
 		return LoginOut{}, lcUp(err)
@@ -907,11 +935,12 @@ func (s *Slash) LowPriority(ctx context.Context, botID string) (LoginOut, error)
 }
 
 func (s *Slash) Compact(ctx context.Context, botID string, expectedRunID *string) (LoginOut, error) {
-	g, err := s.lock(ctx, botID)
+	g, ctx, cancel, err := s.lock(ctx, botID)
 	if err != nil {
 		return LoginOut{}, err
 	}
 	defer g.Unlock()
+	defer cancel()
 	return s.CompactLocked(ctx, g, botID, expectedRunID)
 }
 
@@ -922,6 +951,12 @@ func (s *Slash) CompactLocked(ctx context.Context, guard ports.BotLockGuard, bot
 	if err := ownLock(guard, botID); err != nil {
 		return LoginOut{}, err
 	}
+	detached, cancel, derr := detachAfterLock(ctx)
+	if derr != nil {
+		return LoginOut{}, lcUp(derr)
+	}
+	defer cancel()
+	ctx = detached
 	bot, err := readBot(ctx, s.d.Store, botID)
 	if err != nil {
 		return LoginOut{}, lcUp(err)

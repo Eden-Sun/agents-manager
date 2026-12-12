@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,35 +102,53 @@ func TestShareShadowModeNeverBindsThePortalEvenWithAValidListen(t *testing.T) {
 		t.Fatalf("the listen address must be a valid one so only the mode can refuse it: %v", err)
 	}
 	c.share.sources.settings = func() (shareSettings, bool) { return shareSettings{listen: &listen}, true }
-	accepts := func(run func(context.Context)) bool {
-		ctx, cancel := context.WithCancel(wireCtx)
-		done := make(chan struct{})
-		go func() {
-			run(ctx)
-			close(done)
-		}()
-		defer func() {
-			cancel()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the portal loop did not exit after cancel")
-			}
-		}()
-		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			if conn, err := net.DialTimeout("tcp", listen, 100*time.Millisecond); err == nil {
-				conn.Close()
-				return true
-			}
+	addr, err := portal.CheckListen(listen, c.opts.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := c.deny.Calls()
+	if ln, err := c.outbound.listen(wireCtx, addr, true); err == nil {
+		ln.Close()
+		t.Fatal("shadow listener port must deny binding")
+	}
+	if c.deny.Calls() != before+1 {
+		t.Fatal("shadow listener denial must be recorded")
+	}
+	var calls atomic.Int64
+	bound := make(chan error, 1)
+	c.outbound.listen = func(ctx context.Context, addr netip.AddrPort, _ bool) (net.Listener, error) {
+		calls.Add(1)
+		ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr.String())
+		bound <- err
+		return ln, err
+	}
+	ctx, cancel := context.WithCancel(wireCtx)
+	done := make(chan struct{})
+	go func() { defer close(done); c.sharePortalListener(ctx) }()
+	select {
+	case err := <-bound:
+		if err != nil {
+			t.Fatalf("control: listener could not bind: %v", err)
 		}
-		return false
+	case <-time.After(10 * time.Second):
+		t.Fatal("control: listener did not bind")
 	}
-	if !accepts(c.sharePortalListener) {
-		t.Fatal("control: the unsealed listener must accept on this address, or the shadow check proves nothing")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("control: listener did not stop")
 	}
-	if accepts(loopNamed(t, c, "share-portal-listener")) {
-		t.Fatal("shadow mode accepted a TCP connection on the share portal")
+	if calls.Load() != 1 {
+		t.Fatalf("control: bind calls = %d", calls.Load())
 	}
+	ctx, cancel = context.WithCancel(wireCtx)
+	cancel()
+	loopNamed(t, c, "share-portal-listener")(ctx)
+	if calls.Load() != 1 {
+		t.Fatalf("shadow loop tried to bind: %d calls", calls.Load()-1)
+	}
+
 }
 
 func TestShareRemoteSiteNeedsEveryHostSourceAndTellsADefaultInstanceFromAMissingOne(t *testing.T) {
@@ -219,6 +238,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 	c := shadowCore(t, nil)
 	ws := filepath.Join(c.shadowRoot, "ws-lb")
 	tok := shareBotOn(t, c, "lb", "pl", "local", ws)
+	c.share.sources.botLinks = nil
 	if code, body := portalDo(c, http.MethodGet, "/s/"+tok+"/api/info", ""); code != http.StatusServiceUnavailable || !notWiredBody(body, "bot links") {
 		t.Fatalf("info without bot links must be 503 not_wired, never a disconnected lamp: %d %s", code, body)
 	}
@@ -233,6 +253,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 		t.Fatalf("info with bot links: %d %s", code, body)
 	}
 	send := `{"text":"hi","client_request_id":"c1"}`
+	c.share.sources.prompts = nil
 	if code, body := portalDo(c, http.MethodPost, "/s/"+tok+"/api/messages", send); code != http.StatusServiceUnavailable || !notWiredBody(body, "share prompts") {
 		t.Fatalf("send without a prompt source: %d %s", code, body)
 	}
@@ -246,6 +267,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 
 func TestShareBaseURLIsNotWiredUntilSettingsAreWiredThenFollowsRust(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.share.sources.settings = nil
 	if _, err := admin.BaseURL(wireCtx, c.share.admin); !isNotWired(err, "share settings") {
 		t.Fatalf("no settings source: 503 not_wired, never 502, got %v", err)
 	}

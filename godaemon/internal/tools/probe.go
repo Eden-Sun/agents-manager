@@ -4,6 +4,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
 )
 
 func trimSpace(s string) string {
@@ -36,11 +39,11 @@ am_abs() {
   case "$_p" in /*) ;; *) _p="" ;; esac
   printf '%s' "$_p"
 }
-for k in claude codex grok agy; do
+for k in claude codex grok agy muse; do
   p=$(am_abs "$k")
   printf 'AM_PATH %s %s\n' "$k" "$p"
   if [ -n "$p" ]; then
-    v=$( "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
+    v=$( MUSE_NO_AUTO_UPDATE=1 "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
     printf 'AM_VER %s %s\n' "$k" "$v"
   fi
 done
@@ -63,17 +66,16 @@ GH="${GROK_HOME:-$HOME/.grok}"
 if [ -s "$GH/auth.json" ] && grep -Eq '"[^"]+"[[:space:]]*:[[:space:]]*("[^"]+"|\{)' "$GH/auth.json" 2>/dev/null; then printf 'AM_LOGIN grok 1\n'; else printf 'AM_LOGIN grok 0\n'; fi
 # agy 的憑證：Linux 是 600 的檔案；macOS 放 login Keychain（service ` + "`gemini`" + `、account ` + "`antigravity`" + `），沒有那個檔。
 if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || { command -v security >/dev/null 2>&1 && security find-generic-password -s gemini -a antigravity >/dev/null 2>&1; }; then printf 'AM_LOGIN agy 1\n'; else printf 'AM_LOGIN agy 0\n'; fi
+if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
 `
 
-const AliasSh = `
-al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null )
-[ -n "$al" ] || al=$(cat "$HOME/.zshrc" 2>/dev/null)
-printf '%s\n' "$al" | grep -E "(^|[[:space:]])(alias[[:space:]]+)?cc[0-6]=" | while IFS= read -r line; do
-  printf 'AM_ALIAS %s\n' "$line"
-done
+var AliasSh = `
+if al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null </dev/null ); then
+    printf '%s\n' "$al" | LC_ALL=C python3 -B -I -c ` + hosts.SHQuote(idalias.Python) + ` aliases 2>/dev/null
+fi
 `
 
-var ProbeSh = probeHead + AliasSh
+var ProbeSh = probeHead + "{\n" + AliasSh + "} || :\n"
 
 const HerdrCLISh = `hp=$( "${SHELL:-/bin/sh}" -lic "command -v herdr" 2>/dev/null | tail -1 )
 case "$hp" in /*) ;; *) hp="" ;; esac

@@ -15,59 +15,16 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-var p2Groups = map[string][]string{
-	"lineage": {
-		"POST /api/projects/{id}/lineage",
-		"POST /api/projects/{id}/lineage/advance",
-		"POST /api/projects/{id}/lineage/retire",
-		"POST /api/projects/{id}/lineage/claim",
-		"PATCH /api/projects/{id}/lineage/claim/{claim_id}",
-		"POST /api/projects/{id}/lineage/claim/{claim_id}/abandon",
-	},
-	"drafts": {
-		"PUT /api/drafts/{key}",
-	},
-	"prefs": {
-		"PUT /api/identities/{name}/disabled",
-		"PUT /api/identities/{name}/agy-kickstart",
-		"PUT /api/kinds/{kind}/disabled",
-	},
-	"readmarks": {
-		"POST /api/bots/{id}/read",
-	},
-	"ledger": {
-		"GET /api/projects/{id}/ledger",
-		"POST /api/projects/{id}/ledger",
-		"PATCH /api/projects/{id}/ledger/{item_id}",
-	},
-	"outbox": {
-		"GET /api/bots/{id}/outbox",
-		"GET /api/bots/{id}/outbox/file",
-		"DELETE /api/bots/{id}/outbox/file",
-		"GET /api/bots/{id}/local-image",
-	},
-	"preview": {"POST /api/bots/{id}/preview/ticket"},
-	"rewind": {
-		"POST /api/bots/{id}/rewind",
-	},
-	"schedules": {
-		"POST /api/projects/{id}/schedules",
-		"POST /api/projects/{id}/schedules/rebind",
-		"PATCH /api/schedules/{id}",
-		"DELETE /api/schedules/{id}",
-		"POST /api/schedules/{id}/run",
-	},
-	"build": {
-		"POST /build-slots/acquire",
-		"POST /build-slots/renew",
-		"POST /build-slots/release",
-	},
-	"misc": {
-		"PUT /api/model-mode",
-		"GET /api/fs/dirs",
-		"POST /api/fs/dirs",
-		"GET /api/attachments/{id}",
-	},
+var p2Groups = mergeP2Routes(supP2Routes, projP2Routes, botsP2Routes, lifeP2Routes, hostP2Routes, miscP2Routes)
+
+func mergeP2Routes(domains ...map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	for _, domain := range domains {
+		for group, list := range domain {
+			out[group] = append(out[group], list...)
+		}
+	}
+	return out
 }
 
 const p2Token = "ui-p2-wiring-token"
@@ -95,6 +52,10 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 			t.Fatal(err)
 		}
 	}
+	vapid := `{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"}`
+	if err := os.WriteFile(filepath.Join(dir, "vapid.json"), []byte(vapid), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var seen []string
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
@@ -114,6 +75,9 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		if strings.HasSuffix(path, "/outbox/file") || strings.HasSuffix(path, "/local-image") {
 			target += "?path=a.png"
 		}
+		if path == "/api/models" {
+			target += "?kind=claude-api"
+		}
 		r := httptest.NewRequest(method, "http://127.0.0.1"+target, nil)
 		r.Header.Set("X-AM-Token", token)
 		w := httptest.NewRecorder()
@@ -128,7 +92,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	return do, names
 }
 
-var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 
 func p2Target(route string) (string, string) {
 	method, pattern, _ := strings.Cut(route, " ")
@@ -198,11 +162,41 @@ func TestP2RoutesGoToRustUnlessTheirOwnGroupIsEnabled(t *testing.T) {
 	}
 }
 
+var p2NeedsRuntime = []string{
+	"GET /api/bots/{id}/share",
+	"GET /api/build/remote",
+	"GET /api/changelog",
+	"GET /api/changelog/translation",
+	"GET /api/claude-api/balance",
+	"GET /api/claude-api/cap",
+	"GET /api/claude-api/ledger",
+	"GET /api/claude-api/settings",
+	"GET /api/claude-update/review",
+	"GET /api/codex/stop-hook",
+	"GET /api/integration-updates",
+	"GET /api/judge/settings",
+	"GET /api/judge/shadow",
+	"GET /api/mem",
+	"GET /api/mem/processes/pane",
+	"GET /api/openai-api/balance",
+	"GET /api/openai-api/settings",
+	"GET /api/quota",
+	"GET /api/upstream-updates",
+}
+
 func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 	do, names := p2Setup(t)
+	uncheckedReads := slices.Clone(p2NeedsRuntime)
 	for _, group := range names {
 		for _, route := range p2Groups[group] {
 			code, seen := do(group, route, p2Token)
+			if i := slices.Index(uncheckedReads, route); i >= 0 && strings.HasPrefix(route, "GET ") {
+				uncheckedReads = slices.Delete(uncheckedReads, i, i+1)
+				if !forwardedOnly(route, code, seen) {
+					t.Errorf("%s with group %s has no runtime here and must go to Rust untouched, got %d %v", route, group, code, seen)
+				}
+				continue
+			}
 			if strings.HasPrefix(route, "GET ") {
 				if code != http.StatusOK || len(seen) != 0 {
 					t.Errorf("%s with group %s must be served by Go, got %d %v", route, group, code, seen)
@@ -213,5 +207,8 @@ func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 				t.Errorf("%s with group %s must reach Go's readiness gate, got %d %v", route, group, code, seen)
 			}
 		}
+	}
+	if len(uncheckedReads) != 0 {
+		t.Errorf("runtime-dependent GETs missing from the P2 group matrix: %v", uncheckedReads)
 	}
 }

@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"reflect"
 
 	"github.com/BurntSushi/toml"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 var ErrChangedAfterCreate = ports.NewPortError(ports.PortConflict, "config.toml changed after this change created it; keeping the file as it is")
+
+var errChangedDuringRestore = errors.New("config.toml changed during the restore write")
 
 type Change struct {
 	Before, Next Config
@@ -38,13 +39,17 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(disk, c.Written) {
+	if sameDisk(disk, c.Written) {
 		restored, err := s.restoreIfExpected(ctx, c.Written, c.Base)
 		if err != nil {
 			return err
 		}
 		if restored {
 			s.cfg, s.base = c.Before, c.Base
+			s.settleLocked(c.Base)
+			if c.Base != nil {
+				s.seen = c.Base
+			}
 			s.hooks.AuditWrite(ctx, s.path, c.Next, c.Before)
 			return nil
 		}
@@ -55,14 +60,8 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if c.Base == nil {
 		return ErrChangedAfterCreate
 	}
-	if !bytes.Equal(disk, s.base) {
-		old := s.cfg
-		if err := s.reloadLocked(disk); err != nil {
-			return err
-		}
-		if !Equal(old, s.cfg) {
-			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
-		}
+	if err := s.adoptDisk(ctx, disk); err != nil {
+		return err
 	}
 	reloaded := s.cfg
 	latest, err := configTree(s.cfg)
@@ -92,13 +91,11 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := undoEnsureNoNewDuplicates(mergedTree, latest, before); err != nil {
 		return err
 	}
+	next = withUnownedOf(s.cfg, next)
 	if Equal(next, s.cfg) {
 		return nil
 	}
-	if !Equal(unowned(next), unowned(s.cfg)) {
-		return fmt.Errorf("%w: undo changes a section Go does not own yet", ErrUnportedRewrite)
-	}
-	text, err := renderUndo(s.base, c.Base, next)
+	text, err := render(s.base, c.Base, s.seen, next)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", s.path, err)
 	}
@@ -119,10 +116,17 @@ func (s *Store) restoreIfExpected(ctx context.Context, expected, text []byte) (b
 	if err != nil {
 		return false, err
 	}
-	if !bytes.Equal(disk, expected) {
+	if !sameDisk(disk, expected) {
 		return false, nil
 	}
 	if text == nil {
+		disk, err := s.readDisk(ctx)
+		if err != nil {
+			return false, err
+		}
+		if !sameDisk(disk, expected) {
+			return false, nil
+		}
 		if err := s.fs.Remove(ctx, s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false, fmt.Errorf("remove %s: %w", s.path, err)
 		}
@@ -132,7 +136,20 @@ func (s *Store) restoreIfExpected(ctx context.Context, expected, text []byte) (b
 	if info, statErr := s.fs.Stat(ctx, s.path); statErr == nil {
 		mode = info.Mode().Perm()
 	}
-	if err := s.fs.WriteFileAtomic(ctx, s.path, text, mode); err != nil {
+	err = s.fs.WriteFileAtomicChecked(ctx, s.path, text, mode, func() error {
+		disk, err := s.readDisk(ctx)
+		if err != nil {
+			return err
+		}
+		if !sameDisk(disk, expected) {
+			return errChangedDuringRestore
+		}
+		return nil
+	})
+	if errors.Is(err, errChangedDuringRestore) {
+		return false, nil
+	}
+	if err != nil {
 		return false, fmt.Errorf("write %s: %w", s.path, err)
 	}
 	return true, nil
@@ -170,14 +187,34 @@ func cloneTree(m map[string]any) map[string]any {
 
 func configTree(c Config) (map[string]any, error) {
 	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(emptyAsNil(reflect.ValueOf(c)).Interface()); err != nil {
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return nil, err
 	}
 	m := map[string]any{}
 	if _, err := toml.Decode(buf.String(), &m); err != nil {
 		return nil, err
 	}
-	return normalizeTree(m).(map[string]any), nil
+	tree := normalizeTree(m).(map[string]any)
+	if len(c.Agents.Projects) > 0 {
+		agents, _ := tree["agents"].(map[string]any)
+		if agents == nil {
+			agents = map[string]any{}
+			tree["agents"] = agents
+		}
+		projects, _ := agents["projects"].(map[string]any)
+		if projects == nil {
+			projects = map[string]any{}
+			agents["projects"] = projects
+		}
+		for key, files := range c.Agents.Projects {
+			if len(files) == 0 {
+				if v, present := projects[key]; !present || v == nil {
+					projects[key] = []any{}
+				}
+			}
+		}
+	}
+	return tree, nil
 }
 
 func configFromTree(m map[string]any) (Config, error) {

@@ -1,0 +1,46 @@
+
+  Muse Code 1.4.28
+
+❯ hello muse probe
+
+◆ echo: hello muse probe
+
+❯ second
+
+◆ echo: second
+
+❯ t0.05
+  t0.15
+
+◆ echo: t0.05
+  t0.15
+
+❯ t0.3
+
+◆ echo: t0.3
+
+◆ Worked for 1m 03s · 4:12 PM · 11/Dec
+
+❯ //hud
+
+◆ echo: //hud
+
+◈ Double checking (14s · esc to interrupt)
+└ Checking that the task is finished · send a message to skip
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  HUD
+  filter
+
+⟩ Model                 On
+  Effort                On
+  Path                  On
+  Permissions           On
+  Context               Off
+  Branch                Off
+  ↓ 4 more
+  Current model name
+  ↑↓ move · enter/space toggle · type to filter · esc close
+  echo · /home/u/ws · Auto-review

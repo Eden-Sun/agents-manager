@@ -2,20 +2,24 @@ package supwire
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrolsetup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 func lcNotPorted(name string) error {
-	return &ports.LcError{Kind: ports.LcUnavailable, Message: notPorted(name).Error()}
+	return &ports.LcError{Kind: ports.LcUnavailable, Message: notPorted(name).Error(), Body: unavailableBody("not_ported", name)}
 }
 
 type Reads struct{ Store *db.CoreStore }
@@ -84,62 +88,28 @@ func (l LoopCtl) LateReplyForTurn(ctx context.Context, turnID, status string) {
 	l.C.LateReplyForTurn(ctx, turnID, status)
 }
 
-type APICtl struct{ C *controller.Controller }
-
-var _ supapi.Controller = APICtl{}
-
-func (a APICtl) Reconcile(ctx context.Context) { a.C.Reconcile(ctx) }
-
-func (a APICtl) Dispatch(ctx context.Context, assignmentID string) { a.C.Dispatch(ctx, assignmentID) }
-
-func (APICtl) StartRequested(context.Context) error {
-	return lcNotPorted("supervisor::start_requested")
-}
-
-func (APICtl) StopRequested(context.Context) error { return lcNotPorted("supervisor::stop_requested") }
-
-func (APICtl) Assign(context.Context, supapi.AssignRequest) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::assign")
-}
-
-func (APICtl) CheckAssignable(context.Context, string) error {
-	return lcNotPorted("supervisor::check_assignable")
-}
-
-type Status struct{}
-
-var _ supapi.Status = Status{}
-
-func (Status) StatusJSON(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::status_json")
-}
-
-func (Status) SanitizedState(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::sanitized_state")
-}
-
-func (Status) HealthSnapshot(context.Context) (map[string]any, error) {
-	return nil, lcNotPorted("supervisor::health::snapshot (needs status_json)")
-}
-
-func (Status) KillGuardHealth() any { return nil }
-
 type Setup struct {
 	FS         ports.LocalFS
 	DataDir    string
 	PersonaDoc string
+	Patrol     patrolsetup.Deps
 }
 
 var _ supapi.Setup = Setup{}
 
 const managerBotName = "AGM"
 
-func (Setup) EnsureEnv(context.Context) (string, string, any, error) {
-	return "", "", nil, lcNotPorted("supervisor::setup::ensure_env")
+func (s Setup) EnsureEnv(ctx context.Context) (string, string, any, error) {
+	out, err := patrolsetup.EnsureEnv(ctx, s.Patrol)
+	if err != nil {
+		return "", "", nil, setupErr(err)
+	}
+	return out.ProjectID, out.BotID, deployedJSON(out.Deployed), nil
 }
 
-func (Setup) EffectivePersona(context.Context) (string, error) {
-	return "", lcNotPorted("supervisor::setup::effective_persona")
+func (s Setup) EffectivePersona(ctx context.Context) (string, error) {
+	text, _, err := patrolsetup.EffectivePersona(ctx, s.Patrol.Store, s.PersonaDoc)
+	return text, setupErr(err)
 }
 
 func (s Setup) PersonaBody() string { return responder.PersonaBody(s.PersonaDoc) }
@@ -153,8 +123,12 @@ func (s Setup) WriteFile(path string, data []byte) error {
 	return s.FS.WriteFileAtomic(context.Background(), path, data, 0o644)
 }
 
-func (Setup) ProjectPersona(context.Context, string, string) error {
-	return lcNotPorted("supervisor api::apply_persona (config projection)")
+func (s Setup) ProjectPersona(ctx context.Context, botID, text string) error {
+	err := patrolsetup.ProjectPersona(ctx, s.Patrol, botID, text)
+	if errors.Is(err, config.ErrConfigChangedOnDisk) {
+		return projection.CfgErr(err)
+	}
+	return setupErr(err)
 }
 
 type Candidate struct {

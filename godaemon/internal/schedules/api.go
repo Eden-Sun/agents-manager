@@ -35,7 +35,7 @@ func badRequest(msg string) *apierr.Error {
 }
 
 func notFound(what string) *apierr.Error {
-	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "message": what}}
+	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": what}}
 }
 
 func conflict(body map[string]any) *apierr.Error {
@@ -46,7 +46,11 @@ func baseNotPorted() *apierr.Error {
 	return &apierr.Error{Status: http.StatusNotImplemented, Body: map[string]any{"error": "unsupported", "reason": "base_snapshot_not_ported"}}
 }
 
-func checkCRID(crid string) *apierr.Error {
+func IsBaseNotPorted(e *apierr.Error) bool {
+	return e != nil && e.Status == http.StatusNotImplemented && e.Body["reason"] == "base_snapshot_not_ported"
+}
+
+func CheckCRID(crid string) *apierr.Error {
 	if !cridRE.MatchString(crid) {
 		return badRequest("client_request_id 要是 1 到 128 個字元（英數字與 - _ . :）")
 	}
@@ -93,6 +97,22 @@ type API struct {
 	store  *db.CoreStore
 	runner *Runner
 	host   Host
+	base   *BaseService
+}
+
+func (a *API) SetBase(b *BaseService) { a.base = b }
+
+func (a *API) requireBase(ctx context.Context, q db.CoreConn, botID string) *apierr.Error {
+	if a.base == nil {
+		return baseNotPorted()
+	}
+	return RequireKindTx(ctx, q, botID)
+}
+
+func (a *API) ensureBase(botID, projectID string) {
+	if a.base != nil {
+		a.base.SpawnEnsure(botID, projectID)
+	}
 }
 
 func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
@@ -100,9 +120,10 @@ func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
 }
 
 type SlotIn struct {
-	Time  string  `json:"time"`
-	Label string  `json:"label"`
-	Until *string `json:"until,omitempty"`
+	_     struct{} `serde:"Slot"`
+	Time  string   `json:"time"`
+	Label string   `json:"label" serde:"default"`
+	Until *string  `json:"until,omitempty" serde:"default"`
 }
 
 type SpecIn struct {
@@ -115,18 +136,19 @@ type SpecIn struct {
 }
 
 type CreateInput struct {
-	ClientRequestID   string `json:"client_request_id"`
-	Name              string `json:"name"`
-	Prompt            string `json:"prompt"`
-	BotID             string `json:"bot_id"`
-	TZ                string `json:"tz"`
-	Spec              SpecIn `json:"spec"`
-	Notify            string `json:"notify"`
-	ClearAfter        bool   `json:"clear_after"`
-	FromBase          bool   `json:"from_base"`
-	RetryCount        int64  `json:"retry_count"`
-	RetryIntervalMins int64  `json:"retry_interval_mins"`
-	RetryDeadlineMins int64  `json:"retry_deadline_mins"`
+	_                 struct{} `serde:"CreateIn"`
+	ClientRequestID   string   `json:"client_request_id"`
+	Name              string   `json:"name"`
+	Prompt            string   `json:"prompt"`
+	BotID             string   `json:"bot_id"`
+	TZ                string   `json:"tz"`
+	Spec              SpecIn   `json:"spec"`
+	Notify            string   `json:"notify" serde:"default"`
+	ClearAfter        bool     `json:"clear_after" serde:"default"`
+	FromBase          bool     `json:"from_base" serde:"default"`
+	RetryCount        int64    `json:"retry_count" serde:"default"`
+	RetryIntervalMins int64    `json:"retry_interval_mins" serde:"default"`
+	RetryDeadlineMins int64    `json:"retry_deadline_mins" serde:"default"`
 }
 
 func DefaultCreateInput() CreateInput {
@@ -182,7 +204,7 @@ func (a *API) requireEligible(ctx context.Context, q db.CoreConn, botID, project
 }
 
 func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Schedule, *apierr.Error) {
-	if e := checkCRID(in.ClientRequestID); e != nil {
+	if e := CheckCRID(in.ClientRequestID); e != nil {
 		return nil, e
 	}
 	if e := checkText(in.Name, in.Prompt); e != nil {
@@ -231,8 +253,9 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 			return errAbort
 		}
 		if in.FromBase {
-			apiErr = baseNotPorted()
-			return errAbort
+			if apiErr = a.requireBase(ctx, q, in.BotID); apiErr != nil {
+				return errAbort
+			}
 		}
 		s := &Schedule{
 			ID: db.NewULID(), ProjectID: projectID, BotID: in.BotID, Name: strings.TrimSpace(in.Name), Prompt: in.Prompt,
@@ -261,6 +284,9 @@ func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Sc
 	}
 	if err != nil {
 		return nil, dbErr(err)
+	}
+	if out.FromBase == 1 {
+		a.ensureBase(out.BotID, projectID)
 	}
 	a.announce(ctx, projectID, out.ID)
 	return out, nil
@@ -428,18 +454,19 @@ func (a *API) head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
 }
 
 type PatchInput struct {
-	Name              *string `json:"name"`
-	Prompt            *string `json:"prompt"`
-	BotID             *string `json:"bot_id"`
-	TZ                *string `json:"tz"`
-	Spec              *SpecIn `json:"spec"`
-	Notify            *string `json:"notify"`
-	ClearAfter        *bool   `json:"clear_after"`
-	FromBase          *bool   `json:"from_base"`
-	RetryCount        *int64  `json:"retry_count"`
-	RetryIntervalMins *int64  `json:"retry_interval_mins"`
-	RetryDeadlineMins *int64  `json:"retry_deadline_mins"`
-	Enabled           *bool   `json:"enabled"`
+	_                 struct{} `serde:"PatchIn"`
+	Name              *string  `json:"name"`
+	Prompt            *string  `json:"prompt"`
+	BotID             *string  `json:"bot_id"`
+	TZ                *string  `json:"tz"`
+	Spec              *SpecIn  `json:"spec"`
+	Notify            *string  `json:"notify"`
+	ClearAfter        *bool    `json:"clear_after"`
+	FromBase          *bool    `json:"from_base"`
+	RetryCount        *int64   `json:"retry_count"`
+	RetryIntervalMins *int64   `json:"retry_interval_mins"`
+	RetryDeadlineMins *int64   `json:"retry_deadline_mins"`
+	Enabled           *bool    `json:"enabled"`
 }
 
 func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]any, *apierr.Error) {
@@ -455,6 +482,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	now := time.Now().UTC()
 	nowS := db.Now()
 	var revoked *Withdrawn
+	var patched *Schedule
 	var out map[string]any
 	var apiErr *apierr.Error
 	err := a.store.Write(ctx, func(q db.CoreConn) error {
@@ -533,8 +561,9 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 			}
 		}
 		if fromBase && (botChanged || (in.FromBase != nil && *in.FromBase)) {
-			apiErr = baseNotPorted()
-			return errAbort
+			if apiErr = a.requireBase(ctx, q, botID); apiErr != nil {
+				return errAbort
+			}
 		}
 		mode, specJSON := cur.Mode, cur.SpecJSON
 		spec := schedcore.Spec{}
@@ -596,6 +625,7 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 		if err != nil || s == nil {
 			return err
 		}
+		patched = s
 		out, err = a.withOpen(ctx, q, s)
 		return err
 	})
@@ -608,6 +638,9 @@ func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]
 	unlock()
 	if revoked != nil {
 		a.host.AnnounceRevoked(ctx, revoked.TurnID, revoked.Revoked)
+	}
+	if patched != nil && patched.FromBase == 1 {
+		a.ensureBase(patched.BotID, patched.ProjectID)
 	}
 	a.announce(ctx, head.ProjectID, head.ID)
 	return out, nil
@@ -673,7 +706,7 @@ type RunInput struct {
 
 func (a *API) RunNow(ctx context.Context, key string, in RunInput) (map[string]any, *apierr.Error) {
 	if in.ClientRequestID != "" {
-		if e := checkCRID(in.ClientRequestID); e != nil {
+		if e := CheckCRID(in.ClientRequestID); e != nil {
 			return nil, e
 		}
 	}
@@ -836,10 +869,14 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 		bots[s.BotID] = true
 		heads = append(heads, *s)
 	}
+	needsBase := false
 	for _, h := range heads {
 		if h.FromBase == 1 && h.BotID != botID {
-			return nil, baseNotPorted()
+			needsBase = true
 		}
+	}
+	if needsBase && a.base == nil {
+		return nil, baseNotPorted()
 	}
 	lockIDs := make([]string, 0, len(bots))
 	for b := range bots {
@@ -883,8 +920,9 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 				continue
 			}
 			if cur.FromBase == 1 {
-				apiErr = baseNotPorted()
-				return errAbort
+				if apiErr = a.requireBase(ctx, q, botID); apiErr != nil {
+					return errAbort
+				}
 			}
 			open, err := OpenOccurrence(ctx, q, cur.ID)
 			if err != nil {
@@ -917,6 +955,9 @@ func (a *API) Rebind(ctx context.Context, projectID string, ids []string, botID 
 	}
 	for _, w := range revokes {
 		a.host.AnnounceRevoked(ctx, w.TurnID, w.Revoked)
+	}
+	if needsBase {
+		a.ensureBase(botID, projectID)
 	}
 	for _, id := range ids {
 		a.announce(ctx, projectID, id)

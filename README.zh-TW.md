@@ -147,7 +147,7 @@ Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料�
 ## 開發
 
 ```bash
-scripts/check.sh changed    # 只驗證相對於 origin/main 的改動
+scripts/check.sh changed    # 只驗證相對於 origin/main 的改動（Rust 建置要設 CHECK_RUST=1 才跑）
 cargo dev                   # 同時啟動 daemon (:7788) 與 Vite (:5173)，cargo down 停止
 ```
 

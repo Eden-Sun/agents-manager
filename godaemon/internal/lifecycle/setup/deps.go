@@ -50,7 +50,7 @@ type CodexHooks interface {
 type CLIHooks interface {
 	InstallLocalGrok(ctx context.Context, env map[string]string) error
 	InstallLocalAgy(ctx context.Context) error
-	InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) error
+	InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) (changed bool, err error)
 	MergeRemoteGrok(existing *string, dispatcher, guard string) string
 }
 
@@ -148,6 +148,9 @@ func (d Deps) sshExec(ctx context.Context, h Host, script string) (string, error
 	}
 	if res.ExitCode != 0 {
 		return "", errors.New("ssh " + h.Name + " failed (exit " + strconv.Itoa(int(res.ExitCode)) + "): " + strings.TrimSpace(res.Stderr))
+	}
+	if res.StdoutTruncated {
+		return "", errors.New("remote output was truncated")
 	}
 	return res.Stdout, nil
 }

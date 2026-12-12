@@ -14,7 +14,16 @@ import (
 )
 
 type fakeHosts struct {
-	names []string
+	names  []string
+	remote map[string]string
+	stale  map[string]bool
+}
+
+func (h *fakeHosts) RemotePath(_ context.Context, fence ports.HostFence) (string, bool) {
+	if h.stale[fence.HostID] {
+		return "", false
+	}
+	return h.remote[fence.HostID], true
 }
 
 func (h *fakeHosts) Fence(_ context.Context, host string) (ports.HostFence, bool) {

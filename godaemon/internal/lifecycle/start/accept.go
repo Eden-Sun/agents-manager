@@ -19,6 +19,7 @@ const resumeRetry = 30 * time.Second
 type Relay struct {
 	From       *string
 	Unverified bool
+	Daemon     bool
 	Auth       *string
 	ReplyJSON  *string
 	QueueClass ports.QueueClass

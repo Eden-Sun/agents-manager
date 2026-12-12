@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -89,7 +90,7 @@ func resumeArgsByKind(kind, sessionID string) ([]string, string) {
 	switch kind {
 	case "claude", "grok":
 		return []string{"--resume", sessionID}, ""
-	case "codex":
+	case "codex", muse.Kind:
 		return []string{"resume", sessionID}, ""
 	case "agy":
 		if transcript.AgyValidSessionID(strings.TrimSpace(sessionID)) {

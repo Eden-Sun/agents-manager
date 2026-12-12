@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/clihooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -92,129 +92,55 @@ type SetupCodexHooks struct{ B *Base }
 
 var _ setup.CodexHooks = SetupCodexHooks{}
 
-func (c SetupCodexHooks) inner() setup.CodexHooks {
-	if c.B.Peers.CodexHooks == nil {
-		return nil
-	}
-	return c.B.Peers.CodexHooks()
-}
-
 func (c SetupCodexHooks) LockHome(ctx context.Context, host, codexHome string) (func(), error) {
-	if in := c.inner(); in != nil {
-		return in.LockHome(ctx, host, codexHome)
-	}
-	return nil, ErrNotPorted
+	return c.B.Codex().LockHome(ctx, host, codexHome)
 }
 
 func (c SetupCodexHooks) ObserveLocal(ctx context.Context, codexHome string) {
-	if in := c.inner(); in != nil {
-		in.ObserveLocal(ctx, codexHome)
-	}
+	c.B.Codex().ObserveLocal(ctx, codexHome)
 }
 
 func (c SetupCodexHooks) InstallLocal(ctx context.Context, codexHome string) (bool, error) {
-	if in := c.inner(); in != nil {
-		return in.InstallLocal(ctx, codexHome)
-	}
-	return false, ErrNotPorted
+	return c.B.Codex().InstallLocal(ctx, codexHome)
 }
 
 func (c SetupCodexHooks) ReconcileLocal(ctx context.Context, codexHome string, keepTrusted bool) error {
-	if in := c.inner(); in != nil {
-		return in.ReconcileLocal(ctx, codexHome, keepTrusted)
-	}
-	return ErrNotPorted
+	return c.B.Codex().ReconcileLocal(ctx, codexHome, keepTrusted)
 }
 
 func (c SetupCodexHooks) ObserveRemote(ctx context.Context, fence ports.HostFence, codexHome, root string) {
-	if in := c.inner(); in != nil {
-		in.ObserveRemote(ctx, fence, codexHome, root)
-	}
+	c.B.RemoteCodex(fence).Observe(ctx, codexHome, root)
 }
 
 func (c SetupCodexHooks) InstallRemote(ctx context.Context, fence ports.HostFence, codexHome, root string) (bool, error) {
-	if in := c.inner(); in != nil {
-		return in.InstallRemote(ctx, fence, codexHome, root)
-	}
-	return false, ErrNotPorted
+	return c.B.RemoteCodex(fence).Install(ctx, codexHome, root)
 }
 
 func (c SetupCodexHooks) ReconcileRemote(ctx context.Context, fence ports.HostFence, codexHome, command string, keepTrusted bool) (bool, error) {
-	if in := c.inner(); in != nil {
-		return in.ReconcileRemote(ctx, fence, codexHome, command, keepTrusted)
-	}
-	return false, ErrNotPorted
+	return c.B.RemoteCodex(fence).Reconcile(ctx, codexHome, command, keepTrusted)
 }
 
 type SetupCLIHooks struct{ B *Base }
 
 var _ setup.CLIHooks = SetupCLIHooks{}
 
-func (c SetupCLIHooks) inner() setup.CLIHooks {
-	if c.B.Peers.CLIHooks == nil {
-		return nil
-	}
-	return c.B.Peers.CLIHooks()
-}
-
 func (c SetupCLIHooks) InstallLocalGrok(ctx context.Context, env map[string]string) error {
-	if in := c.inner(); in != nil {
-		return in.InstallLocalGrok(ctx, env)
-	}
-	return ErrNotPorted
+	_, err := c.B.Grok().InstallLocal(ctx, env, c.B.Home)
+	return err
 }
 
 func (c SetupCLIHooks) InstallLocalAgy(ctx context.Context) error {
-	if in := c.inner(); in != nil {
-		return in.InstallLocalAgy(ctx)
+	if c.B.Home == "" {
+		return errors.New("no home dir; cannot install the agy hooks")
 	}
-	return ErrNotPorted
+	_, err := c.B.Agy().InstallAt(ctx, c.B.Home)
+	return err
 }
 
-func (c SetupCLIHooks) InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) error {
-	if in := c.inner(); in != nil {
-		return in.InstallRemoteAgy(ctx, fence, home)
-	}
-	return ErrNotPorted
+func (c SetupCLIHooks) InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) (bool, error) {
+	return c.B.RemoteAgy(fence).Install(ctx, home)
 }
 
-func (c SetupCLIHooks) MergeRemoteGrok(existing *string, dispatcher, guard string) string {
-	if in := c.inner(); in != nil {
-		return in.MergeRemoteGrok(existing, dispatcher, guard)
-	}
-	if existing != nil {
-		return *existing
-	}
-	return ""
-}
-
-type SetupRemoteGuard struct{ B *Base }
-
-var _ setup.RemoteGuard = SetupRemoteGuard{}
-
-func (g SetupRemoteGuard) inner() setup.RemoteGuard {
-	if g.B.Peers.RemoteGuard == nil {
-		return nil
-	}
-	return g.B.Peers.RemoteGuard()
-}
-
-func (g SetupRemoteGuard) Script() string {
-	if in := g.inner(); in != nil {
-		return in.Script()
-	}
-	return "#!/bin/sh\necho 'agents-manager: kill guard is not ported to the Go daemon yet; refusing' >&2\nexit 2\n"
-}
-
-func (g SetupRemoteGuard) Signature(bot db.Bot, paths setup.RemoteHookPaths, timeZone string) (string, string, bool) {
-	if in := g.inner(); in != nil {
-		return in.Signature(bot, paths, timeZone)
-	}
-	return "", "", false
-}
-
-func (g SetupRemoteGuard) NoteStarted(ctx context.Context, fence ports.HostFence, paths setup.RemoteHookPaths, bot db.Bot, timeZone string) {
-	if in := g.inner(); in != nil {
-		in.NoteStarted(ctx, fence, paths, bot, timeZone)
-	}
+func (SetupCLIHooks) MergeRemoteGrok(existing *string, dispatcher, guard string) string {
+	return clihooks.GrokHooksMergedRemote(existing, dispatcher, guard)
 }

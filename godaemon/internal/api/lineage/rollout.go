@@ -9,33 +9,35 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-const (
-	localHost = "local"
-)
+var toolCache atomic.Pointer[tools.Cache]
+
+func ConfigureTools(c *tools.Cache) { toolCache.Store(c) }
+
+func ResetTools() { toolCache.Store(nil) }
 
 type usage struct {
 	input, cached, output int64
 }
 
-func configIdentityEnv(dataDir, name string) (map[string]string, bool) {
+func localIdentityEnv(dataDir, name string) (env map[string]string, known bool) {
 	cfg, err := config.Load(dataDir)
 	if err != nil {
 		return nil, false
 	}
-	for _, hostless := range []bool{false, true} {
-		for _, id := range cfg.Identities {
-			host := strings.TrimSpace(id.Host)
-			if id.Name == name && (host == "") == hostless && (hostless || host == localHost) {
-				return id.Env, true
-			}
-		}
+	var shell []tools.Identity
+	detected := false
+	if c := toolCache.Load(); c != nil {
+		shell, detected = c.ShellIdentities(tools.LocalHost)
 	}
-	return nil, false
+	id, found := tools.IdentityForHost(tools.IdentitiesForHost(cfg.Identities, tools.LocalHost, shell, detected), name)
+	return id.Env, found || detected
 }
 
 func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID string) ([]string, bool) {
@@ -59,7 +61,7 @@ func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID
 	if err != nil {
 		return nil, false
 	}
-	if host != localHost || home == "" {
+	if host != tools.LocalHost || home == "" {
 		return nil, true
 	}
 	var env map[string]string
@@ -68,8 +70,8 @@ func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID
 	}
 	value, set := env["CODEX_HOME"]
 	if !set && identity.String != "" {
-		idEnv, found := configIdentityEnv(dataDir, identity.String)
-		if !found {
+		idEnv, known := localIdentityEnv(dataDir, identity.String)
+		if !known {
 			return nil, false
 		}
 		value = idEnv["CODEX_HOME"]

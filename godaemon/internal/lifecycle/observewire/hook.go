@@ -38,6 +38,10 @@ type HostToolsTable interface {
 	HostTools(ctx context.Context) map[string]tools.HostTools
 }
 
+type QuotaWriter interface {
+	Set(host, key string, q quota.Quota)
+}
+
 type LimitClearer interface {
 	ClearLimitHitForBotIfOlderThan(ctx context.Context, bot db.Bot, successAt time.Time) (bool, error)
 }
@@ -85,7 +89,7 @@ type HookDeps struct {
 	Claims     ClaimChecker
 	Owed       OwedSettler
 	Tools      HostToolsTable
-	Quotas     *quota.Store
+	Quotas     QuotaWriter
 	QuotaIDs   quota.Identities
 	Limits     LimitClearer
 	Agy        AgyWindow
@@ -147,15 +151,27 @@ func (h hookHost) TranscriptAllowed(ctx context.Context, bot db.Bot, path string
 }
 
 func (h hookHost) AdmittedHostFence(ctx context.Context, bot db.Bot) *ports.HostFence {
-	host, err := h.d.Roots.botHost(ctx, bot.ID)
+	return admittedFence(ctx, h.d.Roots, h.d.Hosts, bot)
+}
+
+func admittedFence(ctx context.Context, roots RootDeps, hosts HostGate, bot db.Bot) *ports.HostFence {
+	host, err := roots.botHost(ctx, bot.ID)
 	if err != nil {
 		return nil
 	}
-	fence, err := h.d.Hosts.Fence(ctx, host)
+	fence, err := hosts.Fence(ctx, host)
 	if err != nil {
 		return nil
 	}
 	return fence
+}
+
+func AdmittedEpoch(ctx context.Context, roots RootDeps, hosts HostGate, bot db.Bot) (int64, bool) {
+	fence := admittedFence(ctx, roots, hosts, bot)
+	if fence == nil {
+		return 0, false
+	}
+	return TargetEpoch(hosts, *fence)
 }
 
 func (h hookHost) TargetEpoch(_ context.Context, fence ports.HostFence) (int64, bool) {

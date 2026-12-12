@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -47,8 +49,8 @@ func init() {
 	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(drafts))
 	deps.Route("/api/intents", deps.UserOnly, http.HandlerFunc(intents))
 	deps.Route("/api/panes", deps.UserOnly, http.HandlerFunc(panes))
-	deps.Route("/api/schedules/{id}", deps.UserAndProxiedBot, http.HandlerFunc(scheduleGet))
-	deps.Route("/api/schedules/{id}/history", deps.UserAndProxiedBot, http.HandlerFunc(scheduleHistory))
+	deps.Route("/api/schedules/{id}", deps.UserAndBot, http.HandlerFunc(scheduleGet))
+	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 }
 
 func drafts(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +99,12 @@ func panes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	unowned := r.URL.Query().Get("unowned")
+	unowned := ""
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		if pair[0] == "unowned" {
+			unowned = pair[1]
+		}
+	}
 	onlyUnowned := unowned == "1" || unowned == "true"
 	var list []dbview.Pane
 	var err error
@@ -123,6 +130,13 @@ func panes(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleGet(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
+	if apischedules.BotReadStaysOnRust(r) {
+		deps.Proxy(w, r)
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
@@ -156,6 +170,17 @@ func scheduleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleHistory(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
+	if apischedules.BotReadStaysOnRust(r) {
+		deps.Proxy(w, r)
+		return
+	}
+	var limitPtr, offsetPtr *int64
+	if !axumbody.Query(w, r, axumjson.OptionI64("limit", &limitPtr), axumjson.OptionI64("offset", &offsetPtr)) {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
@@ -176,8 +201,15 @@ func scheduleHistory(w http.ResponseWriter, r *http.Request) {
 		writeUpstream(w, err)
 		return
 	}
-	limit, offset, ok := historyParams(w, r)
-	if !ok {
+	limit, offset := int64(20), int64(0)
+	if limitPtr != nil {
+		limit = *limitPtr
+	}
+	if offsetPtr != nil {
+		offset = *offsetPtr
+	}
+	if limit < 1 || limit > maxHistoryLimit || offset < 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "limit 要在 1 到 100 之間，offset 不能是負的"})
 		return
 	}
 	occs, err := dbview.History(ctx, d, id, limit, offset)
@@ -186,32 +218,6 @@ func scheduleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"occurrences": occs, "limit": limit, "offset": offset})
-}
-
-func historyParams(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
-	limit, offset := int64(20), int64(0)
-	q := r.URL.Query()
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "limit 要是整數"})
-			return 0, 0, false
-		}
-		limit = n
-	}
-	if v := q.Get("offset"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "offset 要是整數"})
-			return 0, 0, false
-		}
-		offset = n
-	}
-	if limit < 1 || limit > maxHistoryLimit || offset < 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "bad_request", "message": "limit 要在 1 到 100 之間，offset 不能是負的"})
-		return 0, 0, false
-	}
-	return limit, offset, true
 }
 
 func bound(w http.ResponseWriter) (*sql.DB, bool) {

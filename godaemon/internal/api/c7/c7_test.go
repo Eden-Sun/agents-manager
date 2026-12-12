@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -224,4 +225,32 @@ func TestUnboundIsUnavailable(t *testing.T) {
 
 func routesHandler() http.Handler {
 	return routes.Handler(http.NotFoundHandler())
+}
+
+func TestScheduleReadPathUTF8BeforeQuery(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	for _, path := range []string{"/api/schedules/%FF", "/api/schedules/%FF/history", "/api/schedules/%FF/history?limit=oops"} {
+		t.Run(path, func(t *testing.T) {
+			rec := do(h, path, asUser())
+			if rec.Code != http.StatusBadRequest || decode(t, rec)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+				t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
+				t.Fatalf("anonymous: %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestScheduleStoredNumbersMatchRustJSON(t *testing.T) {
+	h := chain(t, openSeeded(t, `
+UPDATE schedules SET spec_json='{"time":"12:00","score":0.00048699999999999997,"count":9007199254740993}' WHERE id='sch1';
+UPDATE schedule_occurrences SET runner_json='{"score":0.00048699999999999997,"count":9007199254740993}' WHERE id='occ-1';
+`))
+	for _, path := range []string{"/api/schedules/sch1", "/api/schedules/sch1/history"} {
+		rec := do(h, path, asUser())
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"count":9007199254740993,"score":0.000487`) {
+			t.Fatalf("%s did not retain Rust stored numbers: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
 }

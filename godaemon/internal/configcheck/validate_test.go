@@ -228,14 +228,14 @@ func TestProjectAndBotRulesFollowRust(t *testing.T) {
 	mustFail(t, "bot 名字帶 @", withProjects(proj(nil, "x", bot(nil, "a@b"))), "invalid bot name")
 	k := bot(nil, "a")
 	k.Kind = "gemini"
-	mustFail(t, "未知 bot kind", withProjects(proj(nil, "x", k)), "invalid bot kind `gemini` (must be claude, codex, grok, agy, claude-api, openai-api)")
+	mustFail(t, "未知 bot kind", withProjects(proj(nil, "x", k)), "invalid bot kind `gemini` (must be claude, codex, grok, agy, muse, claude-api, openai-api)")
 	k.Kind = "openai-api"
 	if err := Validate(withProjects(proj(nil, "x", k))); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.DefaultConfig()
 	cfg.Identities = []config.IdentityCfg{{Name: "w", Kind: "gemini"}}
-	mustFail(t, "未知 identity kind", cfg, "invalid identity kind `gemini` (must be claude, codex, grok or agy)")
+	mustFail(t, "未知 identity kind", cfg, "invalid identity kind `gemini` (must be claude, codex, grok, agy or muse)")
 	cfg.Identities = []config.IdentityCfg{{Name: "W", Kind: "claude"}}
 	mustFail(t, "identity 名字", cfg, "invalid identity name `W`")
 	ttl := config.DefaultConfig()

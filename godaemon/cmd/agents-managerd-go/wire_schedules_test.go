@@ -13,6 +13,7 @@ import (
 
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -40,19 +41,43 @@ func hasLoop(c *core, name string) bool {
 	return false
 }
 
-func TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired(t *testing.T) {
+func TestSchedulesStartsWithShadowSources(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	c := shadowCore(t, nil)
-	if c.schedules.live != nil || apischedules.ConfiguredHost() != nil {
-		t.Fatal("an incomplete host must leave the schedules group on Rust")
+	if c.schedules.live == nil {
+		t.Fatal("shadow must build a live schedules host")
 	}
-	if hasLoop(c, "schedules-poller") {
-		t.Fatal("no poller without a live host")
+	if got, ok := apischedules.ConfiguredHost().(*schedules.LiveHost); !ok || got != c.schedules.live.host {
+		t.Fatalf("configured host = %T", apischedules.ConfiguredHost())
+	}
+	if !hasLoop(c, "schedules-poller") || !hasLoop(c, "agy-copy-sweep") {
+		t.Fatal("schedules poller and agy copy sweep must be registered")
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedulesDomainFollowsItsDependencies(t *testing.T) {
+	positions := make(map[string]int, len(domains))
+	for i, d := range domains {
+		positions[d.name] = i
+	}
+	schedule, ok := positions["schedules"]
+	if !ok {
+		t.Fatal("schedules domain missing")
+	}
+	for _, name := range []string{"eventbus", "hosts", "lifecycle_run", "lifecycle_send", "runners", "host_services", "host_updates", "host_identities", "misc_writes", "events", "runners_watch"} {
+		if pos, ok := positions[name]; !ok || pos >= schedule {
+			t.Errorf("%s must be wired before schedules", name)
+		}
 	}
 }
 
 func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	fakeSchedulesSources(t)
 	c := shadowCore(t, nil)
 	w := c.schedules.live
@@ -75,6 +100,7 @@ func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 
 func TestSchedulesPollerStartsAndJoinsOnShutdown(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	fakeSchedulesSources(t)
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
 	if !hasLoop(c, "schedules-poller") {
@@ -140,10 +166,23 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
 	}
-	if code := post(); code != http.StatusTeapot || hits != 1 {
-		t.Fatalf("placeholder-free but incomplete host must proxy: %d hits=%d", code, hits)
+	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
+		t.Fatalf("after startup Go must serve the write: %d hits=%d", code, hits)
 	}
-	fakeSchedulesSources(t)
+	prev := schedulesFrom
+	schedulesFrom = func(c *core) schedulesSources {
+		d := prev(c)
+		d.Starter = nil
+		return d
+	}
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := post(); code != http.StatusTeapot || hits != 1 {
+		t.Fatalf("an incomplete host must proxy the write to Rust: %d hits=%d", code, hits)
+	}
+	schedulesFrom = prev
 	c.loops = nil
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
@@ -161,15 +200,15 @@ func TestScheduleTransitionCarriesEveryPushField(t *testing.T) {
 	var _ schedules.Pusher = schedulePush{}
 }
 
-func TestShadowSchedulesSourcesNeverClassifyAndKeepFromBasePending(t *testing.T) {
+func TestShadowSchedulesSourcesNeverClassifyAndBuildTheBaseService(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
 	src := schedulesFrom(c)
 	if _, ok := src.Model.(schedules.Unclassified); !ok {
 		t.Fatalf("shadow model = %T, want the never-classify model", src.Model)
 	}
-	if _, ok := src.Base.(*schedules.BaseNotPorted); !ok {
-		t.Fatalf("base dispatcher = %T", src.Base)
+	if _, ok := src.Base.(*schedules.BaseService); !ok {
+		t.Fatalf("base dispatcher = %T, want the wired base service", src.Base)
 	}
 	c.rt.Mode = ports.ModeLive
 	if schedulesFrom(c).Model != nil {
@@ -221,5 +260,74 @@ func TestShadowSchedulesRefusesSourcesThatAreNotReplayAndResetsTheGroup(t *testi
 		if apischedules.ConfiguredHost() != nil {
 			t.Fatalf("%s: a refused wiring must reset an earlier Configure", name)
 		}
+	}
+}
+
+type unusedLife struct{}
+
+func (unusedLife) StartBotWith(context.Context, ports.BotID, ports.StartOpts) (ports.RunID, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func (unusedLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) (ports.RunID, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+type unusedAgy struct{}
+
+func (unusedAgy) CloneConversation(context.Context, string, *string, string, *string) (string, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func (unusedAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
+
+func (unusedAgy) PromptRelayedQueueable(context.Context, ports.BotID, string, string, *string, ports.QueueClass) (ports.PromptOut, error) {
+	return ports.PromptOut{}, ports.NewLcConflict("unused", nil)
+}
+
+func (unusedAgy) BindAgySession(context.Context, db.Run, string) error { return nil }
+
+func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
+	t.Cleanup(apischedules.Reset)
+	c := shadowCore(t, nil)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
+	hits := 0
+	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		hits++
+		w.WriteHeader(http.StatusTeapot)
+	})})
+	t.Cleanup(deps.Reset)
+	get := func() int {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/bots/nope/base-snapshot", nil)
+		r.Header.Set("X-AM-Token", p2Token)
+		w := httptest.NewRecorder()
+		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+		return w.Code
+	}
+	fakeSchedulesSources(t)
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(); code != http.StatusTeapot || hits != 1 {
+		t.Fatalf("a non-BaseService source keeps base-snapshot on Rust: %d hits=%d", code, hits)
+	}
+	prev := schedulesFrom
+	t.Cleanup(func() { schedulesFrom = prev })
+	schedulesFrom = func(c *core) schedulesSources {
+		src := prev(c)
+		src.Base = schedules.NewBaseService(c.store, unusedLife{}, schedules.AgyBase{Copies: unusedAgy{}, Prompts: unusedAgy{}, Sessions: unusedAgy{}})
+		return src
+	}
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := get(); code != http.StatusNotFound || hits != 1 {
+		t.Fatalf("a BaseService source serves base-snapshot in Go: %d hits=%d", code, hits)
 	}
 }

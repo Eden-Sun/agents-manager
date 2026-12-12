@@ -328,11 +328,12 @@ func (m *Manager) startRun(name string, gen uint64) *run {
 		gen:       gen,
 		ctx:       ctx,
 		cancel:    cancel,
-		client:    herdr.NewClient(m.localSockPath(name)),
 		downSince: db.Now(),
 	}
 	if m.replay {
 		r.err = ReplayError
+	} else {
+		r.client = herdr.NewClient(m.localSockPath(name))
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -515,4 +516,14 @@ func (m *Manager) ControlForward(ctx context.Context, name, op string, local, re
 		return fmt.Errorf("host %s has no SSH master", name)
 	}
 	return m.runControl(ctx, entry.Cfg, ctl, []string{"-O", op, "-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", local, remote)}, 10*time.Second, name, op)
+}
+
+func (m *Manager) WaitFor(ctx context.Context, name string) (bool, string, bool) {
+	m.mu.Lock()
+	r := m.runs[name]
+	m.mu.Unlock()
+	if r == nil {
+		return false, "", false
+	}
+	return m.waitForConnection(ctx, r)
 }

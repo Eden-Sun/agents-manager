@@ -98,9 +98,15 @@ type retireEnv struct {
 
 func newRetireEnv(t *testing.T) *retireEnv {
 	t.Helper()
+	return newRetireEnvOn(newEnv(t))
+}
+
+func newRetireEnvOn(e *env) *retireEnv {
+	t := e.t
+	t.Helper()
 	fence, session := ports.HostFence{HostID: "local", Generation: 1}, ports.SessionID("test")
 	re := &retireEnv{
-		env:    newEnv(t),
+		env:    e,
 		routes: &retireRoutes{fence: &fence, session: &session},
 		herdr:  &retireHerdr{panes: map[string]bool{}},
 		owned:  retireOwned{bots: map[string]string{}},

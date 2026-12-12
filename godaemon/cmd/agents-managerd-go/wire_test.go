@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func shadowCore(t *testing.T, edit func(*options)) *core {
 	if edit != nil {
 		edit(&opts)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +57,15 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(c.wirings()); n != len(domains)-1 {
-		t.Fatalf("every domain but the shared event bus needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
+	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "build_remote", "api_botstart",
+		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish"}
+	for _, name := range unchecked {
+		if !slices.ContainsFunc(domains, func(d domain) bool { return d.name == name }) {
+			t.Errorf("%s is listed as having no wiring struct but is not a domain", name)
+		}
+	}
+	if n := len(c.wirings()); n != len(domains)-len(unchecked) {
+		t.Fatalf("every domain but %v needs its wiring struct checked: %d wirings, %d domains", unchecked, n, len(domains))
 	}
 	if !c.rt.DBContext.IsShadow() || c.rt.Mode != ports.ModeReplay {
 		t.Fatalf("core must sit on the shadow pool in replay mode, got shadow=%v mode=%s", c.rt.DBContext.IsShadow(), c.rt.Mode)
@@ -98,13 +106,15 @@ func TestValidateReportsEveryKindOfHole(t *testing.T) {
 
 	c := shadowCore(t, nil)
 	c.rt.HostExec = nil
-	c.rt.DaemonConnection = connectedStub{}
+	c.rt.ConfigProjection = projectionStub{}
+	pendingPorts["ConfigProjection"] = "test"
+	t.Cleanup(func() { delete(pendingPorts, "ConfigProjection") })
 	c.loops = []loop{{name: "keep-warm", run: func(context.Context) {}}, {name: "keep-warm", run: func(context.Context) {}}, {name: "made-up", run: func(context.Context) {}}}
 	err := c.validate()
 	if err == nil {
 		t.Fatal("validate must fail")
 	}
-	for _, part := range []string{"rt.HostExec 是 nil", "rt.DaemonConnection 已接上", "背景迴圈名稱重複：keep-warm", "背景迴圈 made-up 沒登記"} {
+	for _, part := range []string{"rt.HostExec 是 nil", "rt.ConfigProjection 已接上", "背景迴圈名稱重複：keep-warm", "背景迴圈 made-up 沒登記"} {
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("validate error lacks %q:\n%v", part, err)
 		}
@@ -131,6 +141,16 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		{"herdr.New", "wire_ports.go", 1},
 		{"hostexec.New", "wire_ports.go", 1},
 		{"localfs.New(", "wire_ports.go", 1},
+		{"apibotcore.NewLiveHTTP(", "wire_ports.go", 1},
+		{"anthropic.ModelsClient{", "wire_ports.go", 1},
+		{"webpush.NewHTTPSender(", "wire_ports.go", 1},
+		{"hostexec.Stdio{", "wire_ports.go", 1},
+		{"hostexec.SSH{", "wire_ports.go", 1},
+		{"newHerdrClient(", "wire_ports.go", 4},
+		{"net.Listen(", "", 0},
+		{"http.DefaultClient", "", 0},
+		{"http.DefaultTransport", "", 0},
+		{"c.deny", "wire_ports.go", 1},
 		{"appstate.New(", "", 0},
 		{"db.Open(", "", 0},
 		{"db.OpenRW(", "", 0},
@@ -151,6 +171,12 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, r := range rules {
+			if r.call == "c.deny" && name == "wire_deploy.go" {
+				if n := strings.Count(string(raw), r.call); n > 1 {
+					t.Errorf("%s has %d direct denial references, want at most the one sealed during assembly", name, n)
+				}
+				continue
+			}
 			n := strings.Count(string(raw), r.call)
 			if n == 0 {
 				continue
@@ -248,10 +274,12 @@ func TestShutdownGivesUpOnStuckWorkAndClosesInOrder(t *testing.T) {
 	}
 }
 
-type connectedStub struct{}
+type projectionStub struct{}
 
-func (connectedStub) PortMode() ports.Mode  { return ports.ModeReplay }
-func (connectedStub) DaemonConnected() bool { return true }
+func (projectionStub) PortMode() ports.Mode { return ports.ModeReplay }
+func (projectionStub) UpdateAndProject(context.Context, func(map[string]any) error) error {
+	return nil
+}
 
 func pingState(c *core) string {
 	if c.conn.Ping() != nil {
@@ -315,14 +343,14 @@ func TestLiveModeIsRefusedInP3(t *testing.T) {
 	for _, mode := range []ports.Mode{ports.ModeLive, ""} {
 		opts := shadowOptions(t)
 		opts.mode = mode
-		if c, err := buildCore(opts); err == nil {
+		if c, err := buildCoreForTest(t, opts); err == nil {
 			c.conn.Close()
 			t.Fatalf("mode %q must be refused", mode)
 		}
 	}
 	opts := shadowOptions(t)
 	opts.shadowDB = filepath.Join(opts.dataDir, db.FileName)
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.conn.Close()
 		t.Fatal("the live database must never be opened as the shadow pool")
 	}

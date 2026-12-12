@@ -10,18 +10,9 @@ import (
 )
 
 const (
-	LoopKeepWarm = "keep-warm"
-
 	RecoverLiveDebtsOrder = 30
-	RearmKeepWarmOrder    = 70
-	RecoverLateProofOrder = 110
 	RearmQueueOrder       = 115
 )
-
-type Loop struct {
-	Name string
-	Run  func(ctx context.Context)
-}
 
 type Step struct {
 	Order int
@@ -29,23 +20,9 @@ type Step struct {
 	Run   func(ctx context.Context) error
 }
 
-func (w *Wiring) Loops() []Loop {
-	return []Loop{
-		{Name: LoopKeepWarm, Run: w.RunKeepWarm},
-	}
-}
-
 func (w *Wiring) RecoverSteps() []Step {
 	return []Step{
 		{Order: RecoverLiveDebtsOrder, Name: "recover_live_apply_debts", Run: w.LiveDebt.Recover},
-		{Order: RearmKeepWarmOrder, Name: "keepwarm rearm_windows", Run: func(ctx context.Context) error {
-			_, err := w.KeepWarm.RearmWindows(ctx)
-			return err
-		}},
-		{Order: RecoverLateProofOrder, Name: "lateproof recover", Run: func(ctx context.Context) error {
-			_, err := w.Late.RecoverAtStartup(ctx)
-			return err
-		}},
 		{Order: RearmQueueOrder, Name: "queue rearm_retries", Run: func(ctx context.Context) error {
 			_, err := w.Queue.RearmRetries(ctx)
 			return err

@@ -1,0 +1,119 @@
+package quota
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+)
+
+type OwedLimits interface {
+	OwedLimitHit(ctx context.Context, bot db.Bot, identity *string) *qm.LimitHit
+	OwedLimitHitThrottled(ctx context.Context, bot db.Bot, identity *string) *qm.LimitHit
+}
+
+type HitReader interface {
+	QuotaReader
+	IgnoresHit(key string, hit *qm.LimitHit) bool
+}
+
+type HoldDeps struct {
+	DB         CoreReader
+	Quotas     HitReader
+	Owed       OwedLimits
+	Ids        qm.Identities
+	Identities func(ctx context.Context, host string) []qm.IdentityCfg
+	Now        func() time.Time
+}
+
+func RunningModel(ctx context.Context, d CoreReader, bot db.Bot) *string {
+	var run *db.Run
+	if err := d.Read(func(q db.CoreConn) (err error) {
+		run, err = db.ActiveRun(ctx, q, bot.ID)
+		return err
+	}); err != nil {
+		slog.Warn("cannot read the running model; treating it as unknown", "bot", bot.ID, "error", err)
+		return nil
+	}
+	return ModelOfRun(bot, run)
+}
+
+func (d HoldDeps) pick(key string, owed *qm.LimitHit, model *string) *qm.LimitHit {
+	quotas := map[string]qm.Quota{}
+	if owed == nil {
+		if q, ok := d.Quotas.Get(key); ok {
+			quotas[key] = q
+		}
+	}
+	return PickLimitHit(owed, []string{key}, model, quotas, d.Now(), d.Quotas.IgnoresHit)
+}
+
+func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHit, error) {
+	var identity *string
+	if err := d.DB.Read(func(q db.CoreConn) (err error) {
+		identity, err = BillingIdentity(ctx, q, bot)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	hit := d.Owed.OwedLimitHit(ctx, bot, identity)
+	if hit == nil {
+		var host string
+		if err := d.DB.Read(func(q db.CoreConn) (err error) {
+			host, err = db.BotHost(ctx, q, bot.ID)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		hit = d.pick(KeyForBot(d.Ids, host, bot, identity), nil, RunningModel(ctx, d.DB, bot))
+	}
+	if hit != nil && lowpriority.LetsThrough(bot.ID, hit.Bucket, db.Now()) {
+		return nil, nil
+	}
+	return hit, nil
+}
+
+func LimitHitsForBots(ctx context.Context, d HoldDeps, bots []db.Bot) []*qm.LimitHit {
+	out := make([]*qm.LimitHit, len(bots))
+	var runs map[string]db.Run
+	if err := d.DB.Read(func(q db.CoreConn) (err error) {
+		runs, err = ActiveRunsByBot(ctx, q)
+		return err
+	}); err != nil {
+		slog.Debug("cannot read the active runs; no limit hits in the snapshot", "error", err)
+		return out
+	}
+	var hostOf map[string]string
+	if err := d.DB.Read(func(q db.CoreConn) (err error) {
+		hostOf, err = BotHosts(ctx, q)
+		return err
+	}); err != nil {
+		slog.Debug("cannot read the hosts of the bots; no limit hits in the snapshot", "error", err)
+		return out
+	}
+	identities := map[string][]qm.IdentityCfg{}
+	for _, host := range hostOf {
+		if _, ok := identities[host]; !ok {
+			identities[host] = d.Identities(ctx, host)
+		}
+	}
+	for i, bot := range bots {
+		var run *db.Run
+		if r, ok := runs[bot.ID]; ok {
+			run = &r
+		}
+		identity := IdentityForRun(bot, run)
+		owed := d.Owed.OwedLimitHitThrottled(ctx, bot, identity)
+		host, ok := hostOf[bot.ID]
+		if !ok {
+			host = hosts.LocalHost
+		}
+		key := qm.QuotaKey(host, BaseFromIdentities(bot.Kind, identity, identities[host]))
+		out[i] = d.pick(key, owed, ModelOfRun(bot, run))
+	}
+	return out
+}

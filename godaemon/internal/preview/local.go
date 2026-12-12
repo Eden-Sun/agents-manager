@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"log/slog"
 	"math"
 	"net"
 	"strconv"
@@ -18,6 +19,8 @@ const (
 	localConnectWait = 400 * time.Millisecond
 	localRepoWait    = 5 * time.Second
 	localScanWait    = 10 * time.Second
+	cleanupRPCWait   = 15 * time.Second
+	cleanupWait      = 5 * cleanupRPCWait
 )
 
 type LocalHerdr interface {
@@ -40,12 +43,13 @@ type LocalProbe interface {
 }
 
 type LocalEnv struct {
-	Herdr   LocalHerdr
-	Fence   ports.HostFence
-	Session ports.SessionID
-	Probe   LocalProbe
-	Shell   RemoteShell
-	OwnPID  int32
+	Herdr        LocalHerdr
+	Fence        ports.HostFence
+	Session      ports.SessionID
+	Probe        LocalProbe
+	Shell        RemoteShell
+	OwnPID       int32
+	snapshotOnly bool
 }
 
 func (e LocalEnv) Spawn(ctx context.Context, targetPane, cwd, cmd string) (string, error) {
@@ -58,7 +62,11 @@ func (e LocalEnv) Spawn(ctx context.Context, targetPane, cwd, cmd string) (strin
 		err = e.Herdr.PaneSendKeys(ctx, e.Fence, e.Session, pane.ID, []string{"enter"})
 	}
 	if err != nil {
-		_ = e.Herdr.PaneClose(ctx, e.Fence, e.Session, pane.ID)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupRPCWait)
+		defer cancel()
+		if closeErr := e.Herdr.PaneClose(cleanup, e.Fence, e.Session, pane.ID); closeErr != nil {
+			slog.Warn("preview: cannot close an unfinished pane", "pane", pane.ID, "error", closeErr)
+		}
 		return "", err
 	}
 	return pane.ID, nil
@@ -81,23 +89,31 @@ func (e LocalEnv) PaneTail(ctx context.Context, paneID string) string {
 }
 
 func (e LocalEnv) ClosePane(ctx context.Context, paneID string) bool {
-	p, err := e.Herdr.PaneGet(ctx, e.Fence, e.Session, paneID)
+	getCtx, cancel := context.WithTimeout(ctx, cleanupRPCWait)
+	p, err := e.Herdr.PaneGet(getCtx, e.Fence, e.Session, paneID)
+	cancel()
 	if err != nil {
 		return false
 	}
 	if p == nil {
 		return true
 	}
-	_ = e.Herdr.PaneClose(ctx, e.Fence, e.Session, paneID)
+	closeCtx, cancel := context.WithTimeout(ctx, cleanupRPCWait)
+	_ = e.Herdr.PaneClose(closeCtx, e.Fence, e.Session, paneID)
+	cancel()
 	if strings.TrimSpace(p.WorkspaceID) != "" && strings.TrimSpace(p.TabID) != "" {
 		e.closeTabIfEmpty(ctx, p.WorkspaceID, p.TabID)
 	}
-	after, err := e.Herdr.PaneGet(ctx, e.Fence, e.Session, paneID)
+	verifyCtx, cancel := context.WithTimeout(ctx, cleanupRPCWait)
+	defer cancel()
+	after, err := e.Herdr.PaneGet(verifyCtx, e.Fence, e.Session, paneID)
 	return err == nil && after == nil
 }
 
 func (e LocalEnv) closeTabIfEmpty(ctx context.Context, workspaceID, tabID string) {
-	tabs, err := e.Herdr.TabList(ctx, e.Fence, e.Session, workspaceID)
+	listCtx, cancel := context.WithTimeout(ctx, cleanupRPCWait)
+	tabs, err := e.Herdr.TabList(listCtx, e.Fence, e.Session, workspaceID)
+	cancel()
 	if err != nil {
 		return
 	}
@@ -106,7 +122,9 @@ func (e LocalEnv) closeTabIfEmpty(ctx context.Context, workspaceID, tabID string
 			continue
 		}
 		if t.PaneCount == 0 {
-			_, _ = e.Herdr.TabClose(ctx, e.Fence, e.Session, tabID)
+			closeCtx, cancel := context.WithTimeout(ctx, cleanupRPCWait)
+			defer cancel()
+			_, _ = e.Herdr.TabClose(closeCtx, e.Fence, e.Session, tabID)
 		}
 		return
 	}
@@ -129,15 +147,18 @@ func dialLoopback(ctx context.Context, port uint16) bool {
 }
 
 func (e LocalEnv) PortListening(ctx context.Context, port uint16) bool {
-	return dialLoopback(ctx, port)
+	return !e.snapshotOnly && dialLoopback(ctx, port)
 }
 
 func (e LocalEnv) PortState(ctx context.Context, port uint16) *bool {
+	if e.snapshotOnly {
+		return nil
+	}
 	return boolPtr(e.PortListening(ctx, port))
 }
 
 func (e LocalEnv) PortReleased(_ context.Context, port uint16) bool {
-	return portReleased(port)
+	return !e.snapshotOnly && portReleased(port)
 }
 
 func (e LocalEnv) ScanServers(ctx context.Context, roots []string) ([]ViteProc, bool) {

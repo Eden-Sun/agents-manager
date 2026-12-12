@@ -9,7 +9,7 @@ type Bot struct {
 	Effort              *string `db:"effort"`
 	Fast                int64   `db:"fast"`
 	Persona             *string `db:"persona"`
-	InstructionFiles    *string `db:"instruction_files"`
+	InstructionFiles    *string `db:"instruction_files,loose"`
 	ArgsJSON            string  `db:"args_json"`
 	Autostart           int64   `db:"autostart"`
 	InjectHooks         int64   `db:"inject_hooks"`
@@ -24,14 +24,14 @@ type Bot struct {
 	DeletedAt           *string `db:"deleted_at"`
 	CreatedAt           string  `db:"created_at"`
 	IsPrimary           int64   `db:"is_primary"`
-	Position            int64   `db:"position"`
+	Position            int64   `db:"position,loose"`
 	PrimaryPosition     int64   `db:"primary_position"`
-	LaunchRev           *string `db:"launch_rev"`
+	LaunchRev           *string `db:"launch_rev,loose"`
 	Role                *string `db:"role"`
 	ManagerUse          int64   `db:"manager_use"`
 	Track               *string `db:"track"`
 	RuntimeOverrideJSON *string `db:"runtime_override_json"`
-	DeletedCfgJSON      *string `db:"deleted_cfg_json"`
+	DeletedCfgJSON      *string `db:"deleted_cfg_json,loose"`
 }
 
 func (Bot) Table() string { return "bots" }
@@ -66,19 +66,19 @@ type Run struct {
 	TurnError             *string `db:"turn_error"`
 	AgentStatusSince      *string `db:"agent_status_since"`
 	SubagentJSON          *string `db:"subagent_json"`
-	ExitReason            *string `db:"exit_reason"`
+	ExitReason            *string `db:"exit_reason,loose"`
 	LiveRev               *string `db:"live_rev"`
-	PaneTyped             int64   `db:"pane_typed"`
+	PaneTyped             int64   `db:"pane_typed,loose"`
 	LaunchRev             *string `db:"launch_rev"`
 	TerminalID            *string `db:"terminal_id"`
-	TranscriptBaselineAt  *string `db:"transcript_baseline_at"`
-	Host                  *string `db:"host"`
-	HostGeneration        *int64  `db:"host_generation"`
+	TranscriptBaselineAt  *string `db:"transcript_baseline_at,loose"`
+	Host                  *string `db:"host,loose"`
+	HostGeneration        *int64  `db:"host_generation,loose"`
 	CodexInstantInterrupt *int64  `db:"codex_instant_interrupt"`
 	AgySendNow            *int64  `db:"agy_send_now"`
 	RuntimeRolePolicy     *string `db:"runtime_role_policy"`
 	DaemonURLInjected     int64   `db:"daemon_url_injected"`
-	PolicyRev             *string `db:"policy_rev"`
+	PolicyRev             *string `db:"policy_rev,loose"`
 	CliVersion            *string `db:"cli_version"`
 }
 
@@ -98,8 +98,8 @@ type Turn struct {
 	CreatedAt           string  `db:"created_at"`
 	CompletedAt         *string `db:"completed_at"`
 	PromptText          *string `db:"prompt_text"`
-	ComposerDraftProof  *string `db:"composer_draft_proof"`
-	ResendCount         int64   `db:"resend_count"`
+	ComposerDraftProof  *string `db:"composer_draft_proof,loose"`
+	ResendCount         int64   `db:"resend_count,loose"`
 	DeliveryVerified    int64   `db:"delivery_verified"`
 	FlushRetries        int64   `db:"flush_retries"`
 	NextFlushAt         *string `db:"next_flush_at"`
@@ -108,16 +108,16 @@ type Turn struct {
 	RolloutWaits        int64   `db:"rollout_waits"`
 	RolloutWaitKey      *string `db:"rollout_wait_key"`
 	DeliveredAt         *string `db:"delivered_at"`
-	RestampPending      int64   `db:"restamp_pending"`
-	QuotaHold           *string `db:"quota_hold"`
+	RestampPending      int64   `db:"restamp_pending,loose"`
+	QuotaHold           *string `db:"quota_hold,loose"`
 	AwaitsStart         int64   `db:"awaits_start"`
 	StartError          *string `db:"start_error"`
 	AwaitsIdle          int64   `db:"awaits_idle"`
-	SourceEventID       *string `db:"source_event_id"`
-	CacheTTLSecs        int64   `db:"cache_ttl_secs"`
-	StopReason          *string `db:"stop_reason"`
-	ClaudeSubmitEventID *string `db:"claude_submit_event_id"`
-	AgyNotIdleAt        *int64  `db:"agy_not_idle_at"`
+	SourceEventID       *string `db:"source_event_id,loose"`
+	CacheTTLSecs        int64   `db:"cache_ttl_secs,loose"`
+	StopReason          *string `db:"stop_reason,loose"`
+	ClaudeSubmitEventID *string `db:"claude_submit_event_id,loose"`
+	AgyNotIdleAt        *int64  `db:"agy_not_idle_at,loose"`
 }
 
 func (Turn) Table() string { return "turns" }
@@ -132,18 +132,18 @@ type Message struct {
 	Source           string  `db:"source"`
 	Incomplete       int64   `db:"incomplete"`
 	TerminalSnapshot *string `db:"terminal_snapshot"`
-	GroupID          *string `db:"group_id"`
+	GroupID          *string `db:"group_id,loose"`
 	AttachmentsJSON  *string `db:"attachments_json"`
 	RelayFrom        *string `db:"relay_from"`
 	CreatedAt        string  `db:"created_at"`
 	UpdatedAt        *string `db:"updated_at"`
 	RewoundAt        *string `db:"rewound_at"`
 	RelayUnverified  int64   `db:"relay_unverified"`
-	RelayTurnID      *string `db:"relay_turn_id"`
+	RelayTurnID      *string `db:"relay_turn_id,loose"`
 	SentVia          *string `db:"sent_via"`
 	KeepWarm         int64   `db:"keep_warm"`
 	ReplyQuoteJSON   *string `db:"reply_quote_json"`
-	RelayAuth        *string `db:"relay_auth"`
+	RelayAuth        *string `db:"relay_auth,loose"`
 }
 
 func (Message) Table() string { return "messages" }

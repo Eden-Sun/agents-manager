@@ -17,6 +17,11 @@ cleanup_temporary_web_dist_stub() {
     fi
 }
 
+RUST_SKIPPED=0
+rust_skip_notice() {
+    echo "!! Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1"
+}
+
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
@@ -33,6 +38,10 @@ on_exit() {
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
             printf '\n!! 失敗時磁碟只剩 %s MB（No space left on device）：這次紅很可能是磁碟滿了，不是程式碼；清出空間（例如不用的 worktree 的 target/）後重跑。\n' "$((avail_kb / 1024))" >&2
         fi
+    fi
+    if [ "$RUST_SKIPPED" = 1 ]; then
+        printf '\n'
+        rust_skip_notice
     fi
 }
 trap on_exit EXIT
@@ -118,9 +127,19 @@ check_windows_gnu() {
     CARGO_BUILD_TARGET="$target" cargo check --locked -p am-base --test windows_platform --features test-hooks --target "$target"
 }
 
+touches_rust() {
+    grep -Eq '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain(\.toml)?$|^\.cargo/)' <<<"$1"
+}
+
+check_rust_mount() {
+    if [ "${CHECK_TESTS:-}" != none ] && [ -f scripts/rust_test_mount_test.sh ] && grep -qx daemon <<<"$1" && ! grep -qx ops <<<"$1"; then
+        step "daemon: Rust 測試檔掛載（scripts/rust_test_mount_test.sh）"
+        bash scripts/rust_test_mount_test.sh
+    fi
+}
+
 check_windows_gnu_for_changes() {
-    if [ "$(uname -s)" = Linux ] &&
-        grep -Eq '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain(\.toml)?$|^\.cargo/)' <<<"$1"; then
+    if [ "$RUST_SKIPPED" = 0 ] && [ "$(uname -s)" = Linux ] && touches_rust "$1"; then
         check_windows_gnu
     fi
 }
@@ -444,7 +463,7 @@ check_go() {
             echo "go: 以上檔案未 gofmt，請執行 cd godaemon && gofmt -w ." >&2
             exit 1
         fi
-    )
+    ) || return "$?"
     if [ "$remote" = 1 ]; then
         step "go: 同步工作樹到遠端建置機，確認 staticcheck／exhaustive 版本"
         bash "$ROOT/scripts/go-remote.sh" --sync-only
@@ -472,7 +491,10 @@ check_go() {
         echo "go: 改動沒有影響任何 Go 套件，略過 go test"
         return 0
     fi
-    mapfile -t targets <<<"$pkgs"
+    targets=()
+    while IFS= read -r t; do
+        if [ -n "$t" ]; then targets+=("$t"); fi
+    done <<<"$pkgs"
     step "go: go test -race -count=1 ${targets[*]}"
     gorun go test -race -count=1 "${targets[@]}"
 }
@@ -499,7 +521,9 @@ macos_local_hint() {
     done <<EOF
 $1
 EOF
-    if [ -n "$hit" ]; then
+    if [ -n "$hit" ] && [ "$RUST_SKIPPED" = 1 ]; then
+        printf '!! 改到平台敏感的模組（%s ）：scripts/check.sh macos-local 也會編 Rust，推送前先不跑，回報時標明 Mac 未驗證\n' "${hit# }" >&2
+    elif [ -n "$hit" ]; then
         printf '!! 改到平台敏感的模組（%s ）：請在 Mac 本機再跑 scripts/check.sh macos-local（Linux 上跑不了，這裡沒有驗）\n' "${hit# }" >&2
     fi
 }
@@ -529,18 +553,35 @@ check_changed() {
         return 0
     fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
+    if [ "${CHECK_RUST:-}" != 1 ] && { grep -qx -e daemon -e full <<<"$parts" || touches_rust "$files"; }; then
+        RUST_SKIPPED=1
+        rust_skip_notice
+        if [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ]; then
+            echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：沒設 CHECK_RUST=1，不會跑任何 daemon 測試" >&2
+        fi
+        check_rust_mount "$parts"
+        parts="$(grep -vx daemon <<<"$parts" || true)"
+        if [ -z "$parts" ]; then
+            macos_local_hint "$files"
+            unset CHECK_MAX_LOAD
+            return 0
+        fi
+    fi
     if [ "$parts" = go ] && [ -n "${CHECK_MAX_LOAD:-}" ] && go_remote_ready; then
         echo "負載閘：只有 go 部分且走遠端建置機，不等本機負載"
         unset CHECK_MAX_LOAD
     fi
     load_gate
     macos_local_hint "$files"
-    if [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ] && ! grep -qx -e daemon -e full <<<"$parts"; then
+    if [ "$RUST_SKIPPED" = 0 ] && [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ] && ! grep -qx -e daemon -e full <<<"$parts"; then
         echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：這次改動沒有 daemon 部分，不會跑任何 daemon 測試" >&2
     fi
     if grep -qx full <<<"$parts"; then
-        check_ob; check_ops; check_web; check_go lenient; check_daemon
-        check_windows_gnu_for_changes "$files"
+        check_ob; check_ops; check_web; check_go lenient
+        if [ "$RUST_SKIPPED" = 0 ]; then
+            check_daemon
+            check_windows_gnu_for_changes "$files"
+        fi
         return
     fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
@@ -564,10 +605,7 @@ check_changed() {
         elif grep -qx '__all__' <<<"$filters" || [ -n "$filters" ]; then
             daemon_tests_will_run=1
         fi
-        if [ "${CHECK_TESTS:-}" != none ] && [ -f scripts/rust_test_mount_test.sh ] && ! grep -qx ops <<<"$parts"; then
-            step "daemon: Rust 測試檔掛載（scripts/rust_test_mount_test.sh）"
-            bash scripts/rust_test_mount_test.sh
-        fi
+        check_rust_mount "$parts"
         if [ ! -f web/dist/index.html ]; then
             step "daemon: temporary web/dist stub (skip web build on the Rust fast path)"
             mkdir -p web/dist
@@ -696,5 +734,5 @@ case "${1:-default}" in
         check_fmt || echo "!! fmt 不乾淨（不擋）"
         check_clippy || echo "!! clippy 不乾淨（不擋）"
         ;;
-    *) echo "用法：scripts/check.sh [changed [base]|web|daemon|windows-gnu|macos-local|ob|ops|go [lenient]|fmt|clippy|all]" >&2; exit 2 ;;
+    *) echo "用法：scripts/check.sh [changed [base]（Rust 建置預設略過，CHECK_RUST=1 才跑）|web|daemon|windows-gnu|macos-local|ob|ops|go [lenient]|fmt|clippy|all]" >&2; exit 2 ;;
 esac

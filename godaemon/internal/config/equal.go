@@ -4,6 +4,12 @@ import "reflect"
 
 func Equal(a, b Config) bool { return sameValue(a, b) }
 
+func (c Config) clone() Config {
+	out := emptyAsNil(reflect.ValueOf(&c).Elem()).Interface().(Config)
+	canonicalProjects(&out)
+	return out
+}
+
 func sameValue[T any](a, b T) bool {
 	return reflect.DeepEqual(emptyAsNil(reflect.ValueOf(&a).Elem()).Interface(), emptyAsNil(reflect.ValueOf(&b).Elem()).Interface())
 }

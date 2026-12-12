@@ -414,7 +414,7 @@ func TestWhatNeedsRustDeployStateIsForwardedWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestBotsAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
+func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	f := setup(t)
 	check := func(method, path, body string, headers ...string) {
 		t.Helper()
@@ -426,29 +426,33 @@ func TestBotsAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	}
 	const create, patchBody = `{"title":"x"}`, `{"op":"cancel","expected_version":1}`
 	for _, headers := range [][]string{
-		{"X-AM-Token", "", "X-AM-Bot-Id", "mgr", "X-AM-Bot-Token", "t1"},
-		{"X-AM-Bot-Id", "exec", "X-AM-Bot-Token", "t2"},
 		{"X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"},
-		{"X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "y"},
-		{"X-AM-Token", "wrong"},
 	} {
 		check("GET", "p1/ledger", "", headers...)
 		check("POST", "p1/ledger", create, headers...)
 		check("PATCH", "p1/ledger/L1", patchBody, headers...)
 	}
+	answered := func(status int, method, path, body string, headers ...string) {
+		t.Helper()
+		before := len(*f.forwarded)
+		if code, out := f.do(method, path, body, headers...); code != status || len(*f.forwarded) != before {
+			t.Fatalf("%s %s %s %v: %d %v, want %d", method, path, body, headers, code, out, status)
+		}
+	}
+	answered(400, "POST", "p1/ledger", `{`)
 	for _, body := range []string{
-		`{"title":"x","zzz":1}`, `{"title":1}`, `["x"]`, `{`, `{"title":"x","title":"y"}`, `{"items":{}}`,
+		`{"title":"x","zzz":1}`, `{"title":1}`, `["x"]`, `{"title":"x","title":"y"}`, `{"items":{}}`,
 		`{"items":[{}]}`, `{"items":[{"title":null}]}`, `{"items":[{"title":"a","relay_request_id":"r"}]}`, `{"items":["a"]}`,
 	} {
-		check("POST", "p1/ledger", body)
+		answered(422, "POST", "p1/ledger", body)
 	}
 	for _, body := range []string{`{}`, `{"expected_version":null}`, `{"expected_version":"1"}`, `{"expected_version":1.5}`, `{"expected_version":1,"zzz":1}`} {
-		check("PATCH", "p1/ledger/L1", body)
+		answered(422, "PATCH", "p1/ledger/L1", body)
 	}
-	check("PATCH", "p1/ledger/L1", `{"expected_version":1,"status":"é"}`)
-	check("GET", "p1/ledger?status=open&status=all", "")
-	check("GET", "p1/ledger?status=a;b", "")
-	check("POST", "p1/ledger", create, "Content-Type", "text/plain")
+	f.invalid("PATCH", "p1/ledger/L1", `{"expected_version":1,"status":"é"}`, `未知的狀態 "é"`)
+	answered(400, "GET", "p1/ledger?status=open&status=all", "")
+	answered(400, "GET", "p1/ledger?status=a;b", "")
+	answered(415, "POST", "p1/ledger", create, "Content-Type", "text/plain")
 	deps.SetEmitter(nil)
 	check("POST", "p1/ledger", create)
 	check("PATCH", "p1/ledger/L1", patchBody)

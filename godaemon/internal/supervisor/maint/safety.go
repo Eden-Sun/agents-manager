@@ -2,18 +2,18 @@ package maint
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 func jsonUnmarshal(raw string, v any) error {
-	return json.Unmarshal([]byte(raw), v)
+	return serdejson.UnmarshalString(raw, v)
 }
 
 type Escalation struct {
@@ -105,7 +105,7 @@ func inFlightTurn(ctx context.Context, s *db.CoreStore, runID string) (*db.Turn,
 
 func (d Deps) HeldLeases(ctx context.Context, owner *string) ([]map[string]any, error) {
 	now := db.Now()
-	var out []map[string]any
+	out := []map[string]any{}
 	for _, resource := range Resources {
 		l, err := store.LeaseByResource(ctx, d.Store, resource)
 		if err != nil {

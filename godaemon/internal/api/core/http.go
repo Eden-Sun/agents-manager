@@ -2,23 +2,22 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"log/slog"
-	"mime"
 	"net/http"
-	"strings"
+	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const group = "core"
-
-const maxBody = 2 << 20
 
 type handlerFunc func(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error)
 
@@ -43,13 +42,54 @@ func serve(h handlerFunc) http.Handler {
 			return
 		}
 		ctx := withPrincipal(r.Context(), p)
-		out, err := h(ctx, rt, r.WithContext(ctx))
+		if isWriteMethod(r.Method) {
+			bot, service := verifiedCaller(ctx, rt, p)
+			ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(r, bot, service))
+		}
+		req := r.WithContext(ctx)
+		out, err := h(ctx, rt, req)
+		if errors.Is(err, errUnreadableBody) {
+			deps.Proxy(w, req)
+			return
+		}
 		if err != nil {
 			writeServeErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+}
+
+func isWriteMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
+}
+
+func verifiedCaller(ctx context.Context, rt *Runtime, p auth.Principal) (bot, service *string) {
+	switch p.Kind {
+	case auth.Child:
+		if p.ChildID != "" {
+			return &p.ChildID, nil
+		}
+	case auth.Service:
+		if p.ServiceID != "" {
+			return nil, &p.ServiceID
+		}
+	case auth.Bot:
+		var found *db.Bot
+		_ = rt.Store.Read(func(q db.CoreConn) (err error) {
+			found, err = db.Fetch[db.Bot](ctx, q, p.BotID)
+			return err
+		})
+		if found != nil && found.DeletedAt == nil {
+			s := fmt.Sprintf("%s(%s)", found.ID, found.Name)
+			return &s, nil
+		}
+	}
+	return nil, nil
 }
 
 type principalKey struct{}
@@ -84,7 +124,11 @@ func writeServeErr(w http.ResponseWriter, err error) {
 	}
 	var br *bodyRejection
 	if errors.As(err, &br) {
-		writeJSON(w, br.status, map[string]any{"error": "bad_request", "message": br.message})
+		if br.status == http.StatusRequestEntityTooLarge {
+			writeText(w, br.status, br.message)
+			return
+		}
+		writeJSON(w, br.status, rejectionJSON(br.message))
 		return
 	}
 	var lc *ports.LcError
@@ -132,20 +176,72 @@ type bodyRejection struct {
 
 func (b *bodyRejection) Error() string { return b.message }
 
+var errUnreadableBody = errors.New("the request body could not be read")
+
 func decodeBody(r *http.Request, v any) error {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{status: http.StatusRequestEntityTooLarge, message: "Failed to buffer the request body: length limit exceeded"}
+	rej, err := axumjson.Read(r, v)
+	if err != nil {
+		return errUnreadableBody
 	}
-	mt, _, perr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if perr != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{status: http.StatusUnsupportedMediaType, message: "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{status: http.StatusBadRequest, message: "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.Unmarshal(raw, v); err != nil {
-		return &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
+	if rej.Status != 0 {
+		return &bodyRejection{status: rej.Status, message: rej.Message}
 	}
 	return nil
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var lc *ports.LcError
+	if !errors.As(err, &lc) {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": err.Error()})
+		return
+	}
+	status := lc.HTTPStatus()
+	body := lc.Body
+	switch lc.Kind {
+	case ports.LcNotFound:
+		body = map[string]any{"error": "not_found", "what": lc.Message}
+	case ports.LcBad:
+		body = map[string]any{"error": "bad_request", "message": lc.Message}
+	case ports.LcUpstream:
+		body = map[string]any{"error": "upstream", "message": upstreamMessage(lc)}
+	case ports.LcUnavailable:
+		retry := int64(10)
+		if v, ok := asInt(body["retry_after_secs"]); ok {
+			retry = v
+		}
+		w.Header().Set("Retry-After", strconv.FormatInt(max(retry, 1), 10))
+	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUncommitted:
+	}
+	if body == nil {
+		body = map[string]any{}
+	}
+	writeJSON(w, status, body)
+}
+
+func upstreamMessage(lc *ports.LcError) string {
+	if lc.Message == "" && lc.Cause != nil {
+		return lc.Cause.Error()
+	}
+	return lc.Message
+}
+
+func asInt(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		if n == float64(int64(n)) {
+			return int64(n), true
+		}
+	}
+	return 0, false
+}
+
+func bad(msg string) *ports.LcError { return &ports.LcError{Kind: ports.LcBad, Message: msg} }
+
+func principal(r *http.Request) auth.Principal {
+	p, _ := auth.FromContext(r.Context())
+	return p
 }

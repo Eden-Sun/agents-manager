@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -47,7 +47,7 @@ type relayCandidate struct {
 }
 
 func init() {
-	deps.RouteGroup("/api/relay/resolve", Group, deps.UserAndBot, ready(resolveRelayTarget))
+	deps.RouteGroup("/api/relay/resolve", Group, deps.UserAndBot, ready(relayViews(relayResolvePorts, resolveRelayTarget)))
 }
 
 func policyErr(err error) error {
@@ -81,17 +81,16 @@ func upstreamErr(err error) *ports.LcError {
 }
 
 func resolveRelayTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, ok := singleQuery(r, "target")
-	if !ok || q["target"] == nil {
-		deps.Proxy(w, r)
+	var target string
+	if !decodeQuery(w, r, axumjson.Need("target", &target)) {
 		return
 	}
-	p := principal(r)
-	if p.Kind != auth.Bot {
+	sender, ok := principal(r).CallerBot()
+	if !ok {
 		writeErr(w, bad("relay resolution requires a bot principal"))
 		return
 	}
-	out, err := resolveTarget(r.Context(), rt, p.BotID, *q["target"])
+	out, err := resolveTarget(r.Context(), rt, sender, target)
 	if err != nil {
 		writeErr(w, err)
 		return

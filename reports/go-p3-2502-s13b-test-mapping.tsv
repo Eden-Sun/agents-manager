@@ -1,0 +1,19 @@
+rust_file	rust_test	go_test	note
+daemon/src/api/attachment_tests.rs	upload_rejects_empty_oversized_unknown_and_deleted_bots	TestUploadAttachmentErrorsKeepTheRustShape	空、超過 MAX_BYTES、介於 MAX_BYTES 與 +4096 之間（handler 的 400）、找不到／已刪 bot 的 404 逐字比對 body；另補專案已刪仍回 404 bot、恰好 MAX_BYTES 收下
+daemon/src/api/attachment_tests.rs	upload_takes_any_file_not_just_images	TestUploadAttachmentNameAndMimeFollowRust	text/plain 與沒帶 Content-Type 都收；Content-Type 取第一個值、非可見 ASCII 當作沒帶、切 ';' 後 trim、空值補 application/octet-stream
+daemon/src/api/upload_concurrency_tests.rs	concurrent_uploads_are_capped_and_the_slot_is_freed_when_one_goes_away	TestUploadAttachmentIsUserOnlyAndCapsConcurrentUploads	名額 4、滿了 429＋Retry-After: 2＋too_many_uploads body；名額放回後連續上傳都收；被拒時不寫 row
+daemon/src/api/file_api_auth_tests.rs	bot_credentials_cannot_read_or_upload_user_facing_files	TestUploadAttachmentIsUserOnlyAndCapsConcurrentUploads	只移植上傳那一條：bot 憑證 403（UserOnly，對齊 bot_scope_matrix 的 POST /api/bots/{id}/attachments）；其餘四條讀取路由不在本段
+daemon/src/api/per_principal_auth_tests.rs	（路由表項 POST /api/bots/b1/attachments）	TestUploadAttachmentIsUserOnlyAndCapsConcurrentUploads	deps.UserOnly 登記
+crates/am-base/src/attach.daemon-tests-tests.rs	a_stored_attachment_name_has_no_control_or_bidi_characters_and_is_bounded	TestAttachmentNamingHelpersMatchRust	clean_name 逐案相同；另補 C1 控制字元、U+200F／U+202A／U+2067、被拿掉的字不計入 255
+crates/am-base/src/attach.daemon-tests-tests.rs	the_name_in_the_row_is_the_cleaned_one	TestUploadAttachmentNameAndMimeFollowRust	..\\..\u202E/ev\0il.png 經 query 解碼後存進 row 與回應的是清過的名字、路徑不含 ..
+crates/am-base/src/attach.daemon-tests-tests.rs	a_non_image_keeps_its_own_name_and_extension	TestAttachmentNamingHelpersMatchRust	ext_for／safe_stem 逐案相同；另補每個 mime 對應、副檔名取最後一個 '.'、只留 ASCII 英數取 8 字、stem 48 字上限與頭尾 '-' 修剪
+crates/am-base/src/attach.daemon-tests-tests.rs	save_lands_a_ready_row_that_resolves_and_reads_back	TestUploadAttachmentWritesTheRustRowAndOnlyTheShadowTree	row 的 state=ready、local_path=agent_path（本機）、host、size、mime；位元組與 .gitignore 只落在影子目錄 attachfs/<專案絕對路徑>，真專案目錄不動、正式 DB 不寫；resolve／read 不在本段
+crates/am-base/src/attach.daemon-tests-tests.rs	a_write_failure_marks_the_row_failed_and_reconcile_cleans_it_up	TestAProjectPathThatIsNotARealDirFailsLikeRust	專案路徑是檔案或不存在：502、row 轉 failed、不建影子鏡像；reconcile_orphans 不在本段
+crates/am-base/src/attach.daemon-tests-tests.rs	an_upload_never_writes_through_a_symlinked_attachment_dir	TestAFailedShadowWriteMarksTheRowFailedAndLeavesNoFile	影子樹裡 .agents-manager 是檔案、attachments 是 symlink 都拒寫（逐層 Lstat，對齊 create_bound_dirs 的 O_NOFOLLOW）；真專案目錄兩層的同樣情況已拒寫，測試待補（#2564）
+crates/am-base/src/attach.daemon-tests-tests.rs	the_local_write_runs_on_the_blocking_pool_not_the_async_worker	（不移植）	Go 沒有 async worker 之分，handler goroutine 直接寫檔
+crates/am-base/src/attach.daemon-tests-tests.rs	local_attachment_copy_rejects_unsafe_bot_ids	（不移植）	local_copy_dir 只給遠端 host 用；影子模式遠端回 503 not_wired，ValidID 檢查保留但走不到
+crates/am-base/src/attach.rs	remote_script_tests（prepare／remove 腳本）	TestUploadAttachmentErrorsKeepTheRustShape	遠端 host 不移植：已設定的遠端 host 在寫 row 之前回 503 not_wired（what=attachments_remote_host），不跑 ssh
+（Go 新增）		TestUploadAttachmentErrorsKeepTheRustShape	超過 MAX_BYTES+4096 回 413 純文字「Failed to buffer the request body: length limit exceeded」（axum DefaultBodyLimit，json_rejections 不轉 413）；host 沒設定回 502「host `X` is not configured」
+（Go 新增）		TestAFailedFileWriteIsCleanedUp	寫檔失敗：先 best_effort_cleanup 刪 local_path、row 轉 failed、502 帶原錯誤訊息
+（Go 新增）		TestUploadAttachmentWithoutItsPortIsNotWiredAndUnconfiguredGoesToRust	Runtime.Attach 沒接、沒標 PortMode、標 live 都回 503 not_wired（what=attachments），不碰任何檔案；Runtime 沒設定時轉交 Rust
+（Go 新增）		TestUploadAttachmentNameAndMimeFollowRust	query 照 form_urlencoded：'&' 切段、空段略過、第一個 '=' 切 key/value、'+'→空白、無效 % 原樣、from_utf8_lossy 逐個無效子序列換一個 U+FFFD、同 key 後者勝（HashMap 反序列化）

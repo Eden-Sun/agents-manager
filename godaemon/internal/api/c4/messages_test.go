@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -337,11 +338,30 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func TestBotPrincipalIsForwardedToRust(t *testing.T) {
+func TestBotReadsItsOwnMessagesWithoutRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
-	rec := do(h, "/api/bots/b1/messages", map[string]string{"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": msgBotToken})
-	if rec.Code != http.StatusTeapot || rec.Body.String() != "rust" || up.hits != 1 {
-		t.Fatalf("bot = %d %q hits=%d", rec.Code, rec.Body.String(), up.hits)
+	rec := do(h, "/api/bots/b1/messages", asBot("b1", msgBotToken))
+	if rec.Code != http.StatusOK || up.hits != 0 {
+		t.Fatalf("own bot = %d hits=%d body=%s", rec.Code, up.hits, rec.Body.String())
+	}
+	if got, want := msgIDs(t, rec.Body.String()), []string{"m1", "m2", "m4", "m5", "m6", "m7", "m8", "m9"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ids = %v want %v", got, want)
+	}
+}
+
+func TestBotsOutsideTheConversationsProjectCannotReadIt(t *testing.T) {
+	const outsider = "bot-token-msg-bx-0123456789abcdef0123"
+	extra := `INSERT INTO projects (id, path, label, created_at) VALUES ('p2', '/tmp/p2', 'proj two', '2026-01-01T00:00:00Z');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('bx', 'p2', 'outsider', 'claude', '` + outsider + `', '2026-01-01T00:00:00Z');`
+	h, _ := messagesChain(t, messagesDB(t, extra))
+	for _, caller := range []struct{ id, token string }{{"bx", outsider}, {"b3", msgMemberTok}} {
+		rec := do(h, "/api/bots/b1/messages", asBot(caller.id, caller.token))
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"bot_resource_scope"`) {
+			t.Errorf("%s reading b1 = %d body=%s, want 403 bot_resource_scope", caller.id, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "messages") {
+			t.Errorf("%s got message content: %s", caller.id, rec.Body.String())
+		}
 	}
 }
 
@@ -377,9 +397,67 @@ func TestMessagesUnboundFailsClosed(t *testing.T) {
 	}
 }
 
-func TestAnonymousIsForwardedToRustForItsOwnAnswer(t *testing.T) {
+func TestAnonymousIsRefusedWith401AndNeverReachesRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
-	if rec := do(h, "/api/bots/b1/messages", nil); rec.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("anonymous = %d hits=%d", rec.Code, up.hits)
+	rec := do(h, "/api/bots/b1/messages", nil)
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != `{"error":"missing or bad API credential"}` || up.hits != 0 {
+		t.Fatalf("anonymous = %d %s hits=%d", rec.Code, rec.Body.String(), up.hits)
+	}
+}
+
+func TestMessagesPathUTF8AfterAuthorization(t *testing.T) {
+	h, up := messagesChain(t, messagesDB(t, ""))
+	path := "/api/bots/%FF/messages"
+	rec := do(h, path, asUser())
+	if rec.Code != http.StatusBadRequest || decode(t, rec.Body.String()).(map[string]any)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized || up.hits != 0 {
+		t.Fatalf("anonymous: %d %s, forwarded %d", rec.Code, rec.Body.String(), up.hits)
+	}
+}
+
+func TestMessagesFiltersPreserveQueryTextAndUseLastValue(t *testing.T) {
+	h, _ := messagesChain(t, messagesDB(t, ""))
+	for _, raw := range []string{"%", "x;y"} {
+		t.Run(raw, func(t *testing.T) {
+			base := "/api/bots/b1/messages?"
+			role := do(h, base+"role="+raw, asUser())
+			if role.Code != http.StatusBadRequest || decode(t, role.Body.String()).(map[string]any)["message"] != "bad role `"+raw+"`" {
+				t.Errorf("role: %d %s", role.Code, role.Body.String())
+			}
+			turn := do(h, base+"turn_id="+raw, asUser())
+			if turn.Code != http.StatusOK || len(msgIDs(t, turn.Body.String())) != 0 {
+				t.Errorf("turn: %d %s", turn.Code, turn.Body.String())
+			}
+			before := do(h, base+"before="+raw, asUser())
+			body := decode(t, before.Body.String()).(map[string]any)
+			if before.Code != http.StatusNotFound || body["reason"] != "before_message_gone" || body["message_id"] != raw {
+				t.Errorf("before: %d %s", before.Code, before.Body.String())
+			}
+		})
+	}
+	const base = "/api/bots/b1/messages?"
+	rec := do(h, base+"role=system&role=%", asUser())
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("last invalid role: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, base+"role=%&role=system", asUser())
+	if rec.Code != http.StatusOK || !reflect.DeepEqual(msgIDs(t, rec.Body.String()), []string{"m9"}) {
+		t.Errorf("last valid role: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMessagePageBytesMatchWholeEncoder(t *testing.T) {
+	const id = "a<&>"
+	const conv = "c\"\n"
+	turns := []turn{{ID: "t&1"}}
+	for _, page := range [][]map[string]any{{}, {messageJSON(message{ID: id, Content: strings.Repeat("<>&\n字", 2048)}), messageJSON(message{Content: "\xff"})}} {
+		got, want := httptest.NewRecorder(), httptest.NewRecorder()
+		writeMessages(got, id, conv, true, page, turns, 0)
+		writeJSON(want, http.StatusOK, map[string]any{"bot_id": id, "conversation_id": conv, "has_more": true, "messages": page, "turns": turns})
+		if got.Code != http.StatusOK || got.Body.String() != want.Body.String() {
+			t.Fatalf("page of %d messages changed wire bytes", len(page))
+		}
 	}
 }

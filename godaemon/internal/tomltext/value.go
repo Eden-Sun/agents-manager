@@ -103,12 +103,12 @@ func decodeScalar(tok string) (any, bool) {
 		if len(tok) < 6 || !strings.HasSuffix(tok, `"""`) {
 			return nil, false
 		}
-		return unescapeBasic(foldLineEndings(trimFirstNewline(tok[3 : len(tok)-3])))
+		return unescapeBasic(foldLineEndings(trimFirstNewline(strings.ReplaceAll(tok[3:len(tok)-3], "\r\n", "\n"))))
 	case strings.HasPrefix(tok, "'''"):
 		if len(tok) < 6 || !strings.HasSuffix(tok, "'''") {
 			return nil, false
 		}
-		return trimFirstNewline(tok[3 : len(tok)-3]), true
+		return trimFirstNewline(strings.ReplaceAll(tok[3:len(tok)-3], "\r\n", "\n")), true
 	case strings.HasPrefix(tok, "'"):
 		if len(tok) < 2 || !strings.HasSuffix(tok, "'") {
 			return nil, false

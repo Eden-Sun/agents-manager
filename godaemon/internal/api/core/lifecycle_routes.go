@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -21,21 +24,29 @@ const (
 )
 
 func init() {
-	write(http.MethodPost, "/api/bots/{id}/start", startBotRoute)
-	write(http.MethodPost, "/api/bots/{id}/restart", restartBotRoute)
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/start", group, deps.UserAndBot, whenLifecycleWired(serve(startBotRoute)))
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/restart", group, deps.UserAndBot, whenLifecycleWired(serve(restartBotRoute)))
+}
+
+func whenLifecycleWired(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt := runtime.Load(); rt != nil {
+			err := lifecycleReady(rt)
+			if gate, ok := rt.Bots.(BotLifecycleGate); err == nil && ok {
+				err = gate.LifecycleGate()
+			}
+			if err != nil {
+				slog.Info("bot start/restart stays on Rust: the Go lifecycle is not fully wired", "path", r.URL.Path, "missing", err)
+				deps.Proxy(w, r)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 type startQuery struct {
-	resume, session, expectedRunID *string
-}
-
-func queryOpt(r *http.Request, key string) *string {
-	q := r.URL.Query()
-	if !q.Has(key) {
-		return nil
-	}
-	v := q.Get(key)
-	return &v
+	resume, session, expectedRunID, apiSessionID, apiGeneration *string
 }
 
 func validPlainSession(s string) bool {
@@ -154,11 +165,15 @@ func validAPISession(s string) bool {
 }
 
 func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var q startQuery
+	if err := queryParams(r, axumjson.Option("resume", &q.resume), axumjson.Option("session", &q.session),
+		axumjson.Option("api_expected_session_id", &q.apiSessionID), axumjson.Option("api_expected_generation", &q.apiGeneration)); err != nil {
+		return nil, err
+	}
 	if err := lifecycleReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	q := startQuery{resume: queryOpt(r, "resume"), session: queryOpt(r, "session")}
 	opts, err := resumeOpts(q)
 	if err != nil {
 		return nil, err
@@ -168,12 +183,12 @@ func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 		return nil, upMsg("bot_kind_unconfirmed")
 	}
 	if bot != nil && kinds.IsAPI(bot.Kind) {
-		return startAPIBot(ctx, rt, r, id, q, opts)
+		return startAPIBot(ctx, rt, id, q, opts)
 	}
 	if err := refuseChildRestart(ctx, rt, id); err != nil {
 		return nil, err
 	}
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
 		woke, err := rt.Bots.WakeIdleSleep(bg, id, "使用者按了啟動")
 		if err != nil {
 			return nil, upMsg(err.Error())
@@ -196,14 +211,14 @@ func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 	})
 }
 
-func startAPIBot(ctx context.Context, rt *Runtime, r *http.Request, id string, q startQuery, opts ports.StartOpts) (map[string]any, error) {
+func startAPIBot(ctx context.Context, rt *Runtime, id string, q startQuery, opts ports.StartOpts) (map[string]any, error) {
 	if opts.ForkSession != nil {
 		return nil, bad("api_fork_unsupported")
 	}
 	if opts.ResumeSession != nil {
 		return nil, bad("api_native_session_override_unsupported")
 	}
-	expectedSession, expectedGen := queryOpt(r, "api_expected_session_id"), queryOpt(r, "api_expected_generation")
+	expectedSession, expectedGen := q.apiSessionID, q.apiGeneration
 	var mode APIStartMode
 	if q.resume != nil && strings.TrimSpace(*q.resume) == "fresh" {
 		if principalOf(ctx).Kind != auth.User {
@@ -250,11 +265,15 @@ func startAPIBot(ctx context.Context, rt *Runtime, r *http.Request, id string, q
 }
 
 func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var q startQuery
+	if err := queryParams(r, axumjson.Option("resume", &q.resume), axumjson.Option("session", &q.session),
+		axumjson.Option("expected_run_id", &q.expectedRunID)); err != nil {
+		return nil, err
+	}
 	if err := lifecycleReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	q := startQuery{resume: queryOpt(r, "resume"), session: queryOpt(r, "session"), expectedRunID: queryOpt(r, "expected_run_id")}
 	opts, err := resumeOpts(q)
 	if err != nil {
 		return nil, err
@@ -278,12 +297,21 @@ func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[str
 		body["coalesced"] = true
 		return body, nil
 	}
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	if finish == nil {
+		return nil, context.Cause(ctx)
+	}
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
+		leading := true
+		defer func() {
+			if leading {
+				finish(nil)
+			}
+		}()
 		runID, err := rt.Bots.RestartBotWith(bg, id, opts)
 		if err != nil {
-			finish(nil)
 			return nil, err
 		}
+		leading = false
 		finish(&runID)
 		body, err := startedJSON(bg, rt, runID, opts)
 		if err != nil {

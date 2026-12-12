@@ -15,31 +15,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
-
-func init() {
-	p2Groups["supervisor"] = []string{
-		"PUT /api/supervisor/handoff",
-		"POST /api/supervisor/inbox/{id}/ack",
-		"POST /api/supervisor/ops-alerts",
-		"PUT /api/supervisor/persona",
-		"POST /api/supervisor/persona/adopt-embedded",
-		"POST /api/supervisor/setup",
-		"POST /api/supervisor/start",
-		"POST /api/supervisor/stop",
-		"POST /api/supervisor/fallback",
-		"POST /api/supervisor/assignments",
-		"POST /api/supervisor/assignments/{id}/review",
-		"POST /api/supervisor/approvals",
-		"POST /api/supervisor/approvals/{id}/decide",
-		"POST /api/supervisor/leases/{resource}/acquire",
-		"POST /api/supervisor/leases/{resource}/renew",
-		"POST /api/supervisor/leases/{resource}/release",
-	}
-}
 
 const supUIToken = "ui-wire-supervisor-token"
 
@@ -60,7 +40,7 @@ func supRouted(t *testing.T, c *core) (func(method, path string, h http.Header) 
 		w.WriteHeader(http.StatusTeapot)
 	})
 	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), Upstream: up,
-		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret")}})
+		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret"), "herdr-upgrade": auth.Fixed("fake-service-token")}})
 	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
 	return func(method, path string, h http.Header) *httptest.ResponseRecorder {
@@ -104,8 +84,12 @@ func TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending(t *testing.T) {
 			t.Errorf("rt.%s is wired but still listed in pendingPorts (%s)", name, owner)
 		}
 	}
-	if _, ok := c.rt.Maintenance.(supwire.Window); !ok {
-		t.Errorf("rt.Maintenance = %T, want the real window reader", c.rt.Maintenance)
+	gate, ok := c.rt.Maintenance.(herdrSendGate)
+	if !ok || gate.registry != c.hostUp.registry {
+		t.Fatalf("rt.Maintenance = %T, want the herdr update gate over the one registry", c.rt.Maintenance)
+	}
+	if _, ok := gate.MaintenancePort.(supwire.Window); !ok {
+		t.Errorf("behind the gate = %T, want the real window reader", gate.MaintenancePort)
 	}
 	if _, ok := c.sup.w.FailureInbox().(intents.SupervisorInbox); !ok {
 		t.Errorf("intent failures must land in the supervisor inbox, got %T", c.sup.w.FailureInbox())
@@ -121,7 +105,7 @@ func TestSupervisorLoopsAndRecoveryStepsAreRegisteredUnderTheirKnownNames(t *tes
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"supervisor-health", "supervisor-runtime"}) {
+	if !slices.Equal(names, []string{"deploy-wait-ticker", "supervisor-health", "supervisor-runtime"}) {
 		t.Fatalf("W3 loops = %v", names)
 	}
 	orders := map[string]int{}
@@ -162,8 +146,27 @@ func TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo(t *testing.T) {
 	if w.Code != http.StatusOK || *hits != 0 {
 		t.Fatalf("group on = %d %s hits=%d, want Go", w.Code, w.Body, *hits)
 	}
+	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusOK || *hits != 0 {
+		t.Fatalf("wired supervisor read must be served by Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+	}
+	for _, tc := range []struct {
+		header http.Header
+		want   int
+	}{
+		{nil, http.StatusUnauthorized},
+		{http.Header{"X-Am-Service-Id": []string{"herdr-upgrade"}, "X-Am-Service-Token": []string{"fake-service-token"}}, http.StatusForbidden},
+	} {
+		if w := send(http.MethodGet, "/api/supervisor", tc.header); w.Code != tc.want {
+			t.Fatalf("missing or wrong credentials: got %d want %d %s", w.Code, tc.want, w.Body)
+		}
+	}
+	wired := c.sup.w.APIRuntime()
+	t.Cleanup(func() { supapi.Configure(wired) })
+	rt := wired
+	rt.Status = nil
+	supapi.Configure(rt)
 	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusServiceUnavailable || *hits != 0 {
-		t.Fatalf("an unported read must fail closed in Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+		t.Fatalf("a missing status dependency must fail closed, got %d %s hits=%d", w.Code, w.Body, *hits)
 	}
 }
 
@@ -225,6 +228,11 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	both := []string{health.KindHostDisconnected, health.KindRemoteGuardPending}
 	slices.Sort(both)
 	hl := c.sup.w.Health
+	if hl.Hosts == nil || hl.Guards == nil {
+		t.Fatal("the hosts wiring supplies the host list and guard pending sources")
+	}
+	wiredHosts, wiredGuards := hl.Hosts, hl.Guards
+	hl.Hosts, hl.Guards = nil, nil
 
 	hl.Pass(ctx)
 	if got := open(); !slices.Equal(got, both) {
@@ -251,6 +259,17 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	if got := open(); len(got) != 0 {
 		t.Fatalf("a valid empty guard snapshot resolves the guard incident, got %v", got)
 	}
+
+	for kind, resource := range watched {
+		if _, _, err := health.OpenIncident(ctx, c.store, kind, resource, "degraded", map[string]any{}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hl.Hosts, hl.Guards = wiredHosts, wiredGuards
+	hl.Pass(ctx)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("the hosts wiring's readable sources have no m4p outage or pending guard, got %v", got)
+	}
 }
 
 func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadowListenerStaysIsolated(t *testing.T) {
@@ -266,6 +285,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 		t.Fatalf("group on = %d %s hits=%d, want the shadow DB row served by Go", w.Code, w.Body, *hits)
 	}
 
+	deps.Configure(deps.Deps{Upstream: shadowReject(), Standalone: true})
 	shadow := shadowHandler(fstest.MapFS{"index.html": {Data: []byte("<html>")}}, func() bool { return true })
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/supervisor/inbox", nil)
@@ -273,7 +293,7 @@ func TestSupervisorInboxIsReadFromTheShadowDBOnlyBehindTheRouteGroupAndTheShadow
 	req.RemoteAddr = "127.0.0.1:40000"
 	req.Header.Set("X-AM-Token", supUIToken)
 	shadow.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != shadowUnwiredBody || *hits != 0 {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), shadowNoUpstream) || *hits != 0 {
 		t.Fatalf("the --shadow-db listener must stay isolated (W0 #2517), got %d %s hits=%d", rec.Code, rec.Body, *hits)
 	}
 }

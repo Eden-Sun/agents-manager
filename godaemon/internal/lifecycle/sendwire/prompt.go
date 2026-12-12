@@ -22,9 +22,7 @@ import (
 )
 
 const (
-	liveScreenRows      = 60
-	agyPermissionReason = "dialog_open"
-	agyPermissionLabel  = "agy 等待工具權限確認：到「終端」分頁回答"
+	liveScreenRows = 60
 )
 
 type promptHosts struct{ w *Wiring }
@@ -141,7 +139,7 @@ func (a watchers) ArmProgress(ctx context.Context, run ports.RunID, bot ports.Bo
 }
 
 func (a watchers) ArmLateProof(_ context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	a.w.Late.Arm(run, bot, turn)
+	a.w.env.Late.Arm(run, bot, turn)
 }
 
 type dangerousRm struct{ w *Wiring }
@@ -169,7 +167,7 @@ func (a agyDialogs) ToolConfirmationPending(run ports.RunID) (string, string, bo
 	if busy == nil || !busy.ToolConfirmationPending(run) {
 		return "", "", false
 	}
-	return agyPermissionReason, agyPermissionLabel, true
+	return agyscreen.Permission.Reason(), agyscreen.Permission.Label(), true
 }
 
 func (a agyDialogs) AgentPromptReason(kind, plain string) (string, bool) {
@@ -603,18 +601,6 @@ var (
 	_ queue.Interruption = stopBridge{}
 	_ prompt.Flushes     = lazyQueue{}
 )
-
-type keepWarmNote struct{ w *Wiring }
-
-func (k keepWarmNote) NotePrompt(ctx context.Context, bot ports.BotID, crid string) {
-	if other := k.w.env.KeepWarm; other != nil {
-		if kw := other(); kw != nil {
-			kw.NotePrompt(ctx, bot, crid)
-			return
-		}
-	}
-	k.w.KeepWarm.NotePrompt(ctx, bot, crid)
-}
 
 type draftPanes struct{ w *Wiring }
 

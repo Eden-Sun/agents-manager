@@ -276,6 +276,8 @@ func (n *Native) retireLocked(ctx context.Context, lock ports.BotLockGuard, targ
 			rt.ClearExplicitRetire(guard, token)
 		}
 		return RetireStorage
+	case errors.Is(werr, db.ErrWriteTxRollback):
+		return RetireUnconfirmed
 	case actionErr == errShutdown:
 		return RetireBusy
 	case actionErr != nil:

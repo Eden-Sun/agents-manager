@@ -78,13 +78,6 @@ func NewPanes(deps PaneDeps) (*Panes, error) {
 
 func (p *Panes) ready() bool { return p != nil && p.deps.Store != nil }
 
-func hostOr(host string) string {
-	if host == "" {
-		return dbview.LocalHost
-	}
-	return host
-}
-
 func upstream(err error) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: err.Error(), Cause: err}
 }
@@ -106,6 +99,7 @@ func paneJSON(p dbview.Pane) map[string]any {
 	out := map[string]any{}
 	_ = json.Unmarshal(raw, &out)
 	delete(out, "alias")
+	out["listen_ports"] = p.ListenPorts
 	return out
 }
 
@@ -141,7 +135,7 @@ func (p *Panes) Focus(ctx context.Context, paneID, host string) (map[string]any,
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	fence, session, err := p.deps.Hosts.ClientFor(ctx, hostOr(host))
+	fence, session, err := p.deps.Hosts.ClientFor(ctx, host)
 	if err != nil {
 		return nil, lcOf(err)
 	}
@@ -161,7 +155,6 @@ func (p *Panes) Adopt(ctx context.Context, paneID, host string, in AdoptIn) (map
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	host = hostOr(host)
 	var project *string
 	if in.OwnerBotID != nil {
 		var bot *db.Bot
@@ -233,6 +226,17 @@ func factsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFac
 	return f, true
 }
 
+func FactsFrom(shell ports.HerdrPaneShell, dump, paneID string) (memproc.PaneFacts, bool) {
+	return factsFrom(shell, dump, paneID)
+}
+
+func (p *Panes) CloseAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
+	if !p.ready() {
+		return ErrNotReady
+	}
+	return p.closeAndConfirm(ctx, fence, session, workspace, tab, paneID)
+}
+
 func (p *Panes) closeAndConfirm(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspace, tab *string, paneID string) error {
 	_ = p.deps.Herdr.PaneClose(ctx, fence, session, paneID)
 	if workspace != nil && tab != nil && strings.TrimSpace(*workspace) != "" && strings.TrimSpace(*tab) != "" {
@@ -275,7 +279,6 @@ func (p *Panes) CloseTracked(ctx context.Context, host, paneID string, confirmed
 	if !p.ready() {
 		return nil, ErrNotReady
 	}
-	host = hostOr(host)
 	row, err := p.row(ctx, host, paneID)
 	if err != nil {
 		return nil, upstream(err)
@@ -341,6 +344,16 @@ func (p *Panes) CloseTracked(ctx context.Context, host, paneID string, confirmed
 	if needsConfirm && !confirmed {
 		return nil, ports.NewLcConflict("service pane needs confirm=true", map[string]any{"reason": "service_pane", "pane": info, "unverified": facts == nil})
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, upstream(err)
+	}
+	detached := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		detached, cancel = context.WithDeadline(detached, deadline)
+		defer cancel()
+	}
+	ctx = detached
 	if err := p.closeAndConfirm(ctx, fence, sess, row.WorkspaceID, row.TabID, paneID); err != nil {
 		return nil, err
 	}
@@ -374,7 +387,6 @@ func (p *Panes) SetAlias(ctx context.Context, paneID, host, alias string) (map[s
 	if !validAlias(alias) {
 		return nil, &ports.LcError{Kind: ports.LcBad, Message: msgAliasInvalid}
 	}
-	host = hostOr(host)
 	row, err := p.row(ctx, host, paneID)
 	if err != nil {
 		return nil, upstream(err)

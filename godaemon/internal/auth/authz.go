@@ -2,11 +2,14 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 )
 
 const expertNoChild = "專家模式沒有 child：用 agm peers 找同專案的頂層執行者／顧問，以 herdr agent prompt bot:<id> --expect-result 派工；管理者缺人手用 agm hire 增聘執行者。"
@@ -16,9 +19,7 @@ func (rv Resolver) Authorize(r *http.Request) (Principal, *Rejection) {
 	if r.Method == http.MethodPost && voiceTranscriptionPath(escaped) && (rv.bodyRejectsVoice(r.Header)) {
 		return Principal{}, userOnly()
 	}
-	if escaped == "/api/session" && (present(r.Header, headerBotID) || present(r.Header, headerBotToken) ||
-		present(r.Header, headerServiceID) || present(r.Header, headerServiceTok) ||
-		present(r.Header, headerChildSpawn) || present(r.Header, headerChildToken)) {
+	if escaped == "/api/session" && CarriesMachineCredentials(r.Header) {
 		return Principal{}, userOnly()
 	}
 	p, rej := rv.Resolve(r)
@@ -63,6 +64,8 @@ func (rv Resolver) Check(p Principal, r *http.Request) *Rejection {
 		return nil
 	case Bot:
 		return rv.botCheck(p.BotID, r)
+	case Child:
+		return rv.childCheck(p, r)
 	case Unauthenticated:
 		return unauthorized()
 	}
@@ -80,7 +83,8 @@ func isSpawnAuthority(method, escaped string) bool {
 func (rv Resolver) botCheck(bot string, r *http.Request) *Rejection {
 	escaped := r.URL.EscapedPath()
 	segs, decodeOK := decodedSegments(escaped)
-	if rej := rv.botSection(bot, r.Method, r.URL, segs, decodeOK); rej != nil {
+	ctx := configcheck.WithHTTPCaller(r.Context(), configcheck.DescribeRequest(r, &bot, nil))
+	if rej := rv.botSection(ctx, bot, r.Method, r.URL, segs, decodeOK); rej != nil {
 		return rej
 	}
 	if rej := rv.agmGate(bot, r.Method, escaped); rej != nil {
@@ -104,7 +108,7 @@ func handlerUserOnly(escaped string) bool {
 	return false
 }
 
-func (rv Resolver) botSection(caller, method string, u *url.URL, segs []string, decodeOK bool) *Rejection {
+func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url.URL, segs []string, decodeOK bool) *Rejection {
 	pol, hasPol := policyFor(method, u)
 	role, err := rv.roleOf(caller)
 	if err != nil {
@@ -115,7 +119,7 @@ func (rv Resolver) botSection(caller, method string, u *url.URL, segs []string, 
 
 	scheduleRead := false
 	if hasPol && pol == policyUserOrSameProjectBot && decodeOK {
-		if scheduleRead, err = rv.scheduleReadAllows(caller, true, segs); err != nil {
+		if scheduleRead, err = rv.scheduleReadAllows(ctx, caller, true, segs); err != nil {
 			return unavailable()
 		}
 	}
@@ -129,18 +133,18 @@ func (rv Resolver) botSection(caller, method string, u *url.URL, segs []string, 
 				return unavailable()
 			}
 			if !managerLifecycle {
-				if fleetLifecycle, err = rv.fleetOperatorRoute(caller, method, segs); err != nil {
+				if fleetLifecycle, err = rv.fleetOperatorRoute(ctx, caller, method, segs); err != nil {
 					return unavailable()
 				}
 			}
 		}
 		if hasPol && pol == policyUserOrAgm && !isRole && method == http.MethodPatch && len(segs) == 3 && segs[0] == "api" && segs[1] == "projects" {
-			if fleetProjectPath, err = rv.isFleetOperator(caller); err != nil {
+			if fleetProjectPath, err = rv.isFleetOperator(ctx, caller); err != nil {
 				return unavailable()
 			}
 		}
 		if hasPol && pol == policyUserOrAgm && !isRole && method == http.MethodDelete && len(segs) == 3 && segs[0] == "api" && segs[1] == "identities" {
-			if fleetIdentityDelete, err = rv.isFleetOperator(caller); err != nil {
+			if fleetIdentityDelete, err = rv.isFleetOperator(ctx, caller); err != nil {
 				return unavailable()
 			}
 		}
@@ -149,7 +153,7 @@ func (rv Resolver) botSection(caller, method string, u *url.URL, segs []string, 
 				return unavailable()
 			}
 			if !managerBase {
-				if fleetCodexHook, err = rv.fleetCodexStopHookRoute(caller, method, segs); err != nil {
+				if fleetCodexHook, err = rv.fleetCodexStopHookRoute(ctx, caller, method, segs); err != nil {
 					return unavailable()
 				}
 			}
@@ -166,7 +170,7 @@ func (rv Resolver) botSection(caller, method string, u *url.URL, segs []string, 
 		return botScopeDenied(caller, "")
 	}
 	if !scheduleRead {
-		if rej, err := rv.authorizeBotPath(caller, method, segs); err != nil {
+		if rej, err := rv.authorizeBotPath(ctx, caller, method, segs); err != nil {
 			return unavailable()
 		} else if rej != nil {
 			return rej
@@ -179,6 +183,10 @@ func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
 	if !gatedRoute(method, escaped) {
 		return nil
 	}
+	return rv.roleRequired(bot)
+}
+
+func (rv Resolver) roleRequired(bot string) *Rejection {
 	role, err := rv.roleOf(bot)
 	if err != nil {
 		return unavailable()
@@ -186,12 +194,32 @@ func (rv Resolver) agmGate(bot, method, escaped string) *Rejection {
 	if role != "" {
 		return nil
 	}
+	return AGMRoleRequired(bot)
+}
+
+func AGMRoleRequired(bot string) *Rejection {
 	return forbiddenJSON(map[string]string{
 		"error":   "forbidden",
 		"reason":  "role_required",
 		"message": "這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者",
 		"bot_id":  bot,
 	})
+}
+
+func IsAgmGatedPattern(pattern string) bool {
+	for _, g := range agmGatePairs {
+		if g.pattern == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+func (rv Resolver) AgmGate405(p Principal, pattern string) *Rejection {
+	if p.Kind != Bot || !IsAgmGatedPattern(pattern) {
+		return nil
+	}
+	return rv.roleRequired(p.BotID)
 }
 
 func gatedRoute(method, escaped string) bool {
@@ -340,14 +368,14 @@ func userOnly() *Rejection {
 	return &Rejection{Status: http.StatusForbidden, Body: bodyUserOnly}
 }
 
-func (rv Resolver) authorizeBotPath(caller, method string, segs []string) (*Rejection, error) {
+func (rv Resolver) authorizeBotPath(ctx context.Context, caller, method string, segs []string) (*Rejection, error) {
 	if len(segs) == 0 || segs[0] != "api" {
 		return nil, nil
 	}
 	resource := ""
 	switch {
 	case len(segs) >= 3 && segs[1] == "bots" && segs[2] != "deleted" && segs[2] != "restart-idle":
-		verdict, err := rv.botTargetVerdict(caller, method, segs)
+		verdict, err := rv.botTargetVerdict(ctx, caller, method, segs)
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +398,7 @@ func (rv Resolver) authorizeBotPath(caller, method string, segs []string) (*Reje
 				return nil, err
 			}
 			if method == http.MethodPatch && len(segs) == 3 {
-				fleet, err := rv.isFleetOperator(caller)
+				fleet, err := rv.isFleetOperator(ctx, caller)
 				if err != nil || fleet {
 					return nil, err
 				}

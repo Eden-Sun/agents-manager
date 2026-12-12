@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -49,8 +51,16 @@ var (
 )
 
 func ShiftSecs(t time.Time, secs int64) (time.Time, bool) {
-	out := time.Unix(t.Unix()+secs, int64(t.Nanosecond())).UTC()
-	return out, !out.Before(chronoMin) && !out.After(chronoMax)
+	base := t.Unix()
+	sum := base + secs
+	if (secs > 0 && sum < base) || (secs < 0 && sum > base) {
+		return time.Time{}, false
+	}
+	out := time.Unix(sum, int64(t.Nanosecond())).UTC()
+	if out.Before(chronoMin) || out.After(chronoMax) {
+		return time.Time{}, false
+	}
+	return out, true
 }
 
 func FollowUntil(notifiedAt string, windowSec int64) (until string, parsed, ok bool) {
@@ -63,15 +73,27 @@ func FollowUntil(notifiedAt string, windowSec int64) (until string, parsed, ok b
 	}
 	secs := windowSec
 	if t.Leap {
+		if secs == math.MinInt64 {
+			return "", true, false
+		}
 		secs--
 	}
 	out, ok := ShiftSecs(t.Instant, secs)
-	return isoMillis(out), true, ok
+	if !ok {
+		return "", true, false
+	}
+	return isoMillis(out), true, true
 }
 
 func WindowCutoff(now time.Time, cfg FollowCfg) (string, bool) {
+	if cfg.WindowSec == math.MinInt64 {
+		return "", false
+	}
 	t, ok := ShiftSecs(now, -cfg.WindowSec)
-	return isoMillis(t), ok
+	if !ok {
+		return "", false
+	}
+	return isoMillis(t), true
 }
 
 func parseTS(s string) (time.Time, bool) {
@@ -420,7 +442,10 @@ func FollowCfgFromEnv() FollowCfg {
 	return FollowCfg{WindowSec: get("AM_RELAY_FOLLOWUP_SEC", 7200), MergeSec: get("AM_RELAY_FOLLOWUP_MERGE_SEC", 120)}
 }
 
-type ownTurn struct{ ID, Status, CreatedAt string }
+type ownTurn struct {
+	ID, Status, CreatedAt string
+	Correction            bool
+}
 
 type followScan struct {
 	Ended          bool
@@ -473,7 +498,17 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 	}
 	var scan followScan
 	for _, r := range rows {
-		if cmpTS(r.at, *created) == 0 {
+		if r.origin == "external" && r.crid != nil {
+			if link, ok := strings.CutPrefix(*r.crid, muse.StopFollowupPrefix); ok {
+				if parent, _, ok := strings.Cut(link, ":"); ok {
+					if parent == turn {
+						scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at, Correction: true})
+					}
+					continue
+				}
+			}
+		}
+		if scan.Ended || cmpTS(r.at, *created) == 0 {
 			continue
 		}
 		self := r.origin == "external" && r.crid == nil && r.class == "user" && r.users == 0
@@ -486,7 +521,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		}
 		if !self {
 			scan.Ended = true
-			break
+			continue
 		}
 		scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at})
 	}
@@ -631,8 +666,15 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		}
 	}
 	var pending []ownTurn
+	afterCursor := false
 	for _, t := range scan.Own {
-		if throughAt == nil || cmpTS(t.CreatedAt, *throughAt) > 0 {
+		if scan.NoticedThrough != nil && t.ID == *scan.NoticedThrough {
+			afterCursor = true
+			continue
+		}
+		if throughAt == nil {
+			pending = append(pending, t)
+		} else if order := cmpTS(t.CreatedAt, *throughAt); order > 0 || order == 0 && t.Correction && afterCursor {
 			pending = append(pending, t)
 		}
 	}
@@ -684,6 +726,7 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 	answer := ""
 	silent := 0
 	var chosen *string
+	var correction bool
 	for i := len(pending) - 1; i >= 0; i-- {
 		var status string
 		var reply sql.NullString
@@ -701,12 +744,23 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 		case usable && chosen == nil && answer == "":
 			r := reply.String
 			chosen = &r
+			correction = pending[i].Correction
 		case usable:
 		default:
 			silent++
 		}
 	}
 	if chosen != nil {
+		if correction {
+			var mixed bool
+			if err := d.read(func(q db.CoreConn) error {
+				var err error
+				mixed, err = exists(ctx, q, db.MixedTurnInputSQL, turn)
+				return err
+			}); err != nil || mixed {
+				return err
+			}
+		}
 		var orig, prev *string
 		if err := d.read(func(q db.CoreConn) error {
 			var err error
@@ -714,11 +768,14 @@ func (d *Deps) followup(ctx context.Context, id string, cfg FollowCfg) error {
 				return err
 			}
 			prev, err = optString(ctx, q, sqlPrevNotice, conv, "relay-result:"+id+":f:%")
+			if err == nil && correction && prev == nil {
+				prev, err = optString(ctx, q, sqlNoticeText, id)
+			}
 			return err
 		}); err != nil {
 			return err
 		}
-		if IsRepeat(*chosen, []*string{orig, prev}) {
+		if correction && prev != nil && noticeIncludesReply(*prev, *chosen, kind) || !correction && IsRepeat(*chosen, []*string{orig, prev}) {
 			return nil
 		}
 		limit := lcaux.NoticeReplyLimit(kind)
@@ -989,12 +1046,15 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 		if d.APIBots == nil {
 			return nil, true, errAPIBotsMissing
 		}
-		reached, capUSD, spentUSD, err := d.APIBots.TotalCapReached(ctx, *toKind)
+		reached, capUSD, spentUSD, err := d.APIBots.TotalCapReached(CapWaitContext(ctx), *toKind)
 		if err != nil {
-			return nil, true, err
+			return nil, true, CapUnreadable(ctx, d.Store, id)
 		}
 		if reached {
 			return nil, true, d.exec(ctx, sqlFailPending, "api_total_cap_reached:cap="+capUSD+":spent="+spentUSD, id)
+		}
+		if err := CapReadable(ctx, d.Store, id); err != nil {
+			return nil, true, err
 		}
 		var run *db.Run
 		if err := d.read(func(q db.CoreConn) error {
@@ -1055,6 +1115,9 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 		tid := string(out.TurnID)
 		return &tid, false, nil
 	}
+	if errors.Is(perr, ErrNotWired) {
+		return nil, true, perr
+	}
 	var lc *ports.LcError
 	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
 		return nil, false, nil
@@ -1078,7 +1141,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			if unabsorbed, err = exists(ctx, q, sqlInsertUnabsorbed, to, toConv, *turn, db.IsoIn(-insertAbsorbWaitSecs)); err != nil || unabsorbed {
 				return err
 			}
-			mixed, err = exists(ctx, q, sqlMixed, *turn)
+			mixed, err = exists(ctx, q, db.MixedTurnInputSQL, *turn)
 			return err
 		}); err != nil || unabsorbed {
 			return err
@@ -1133,7 +1196,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 			return err
 		}
 		if prevDelivery == "ok" && prevVerified == 1 && prevStatus != "queued" {
-			return d.exec(ctx, sqlMarkNotified, db.Now(), id)
+			return d.markResultNotified(ctx, id, to, turn, supplemented)
 		}
 		if prevStatus == "queued" || (prevStatus == "in_flight" && prevDelivery != "failed") {
 			return nil
@@ -1182,8 +1245,8 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	}
 	t := to
 	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, noticeKey, nil, RelaySrc{From: &t, DaemonNotice: true})
-	if perr == nil {
-		return nil
+	if perr == nil || errors.Is(perr, ErrNotWired) {
+		return perr
 	}
 	slog.Warn("relay result notice not accepted", "request", id)
 	var hasTurn bool

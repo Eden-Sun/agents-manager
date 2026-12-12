@@ -12,6 +12,7 @@ import (
 
 func TestTheLoopNamesThePackagesExportPassTheStartupSchedule(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.loops = nil
 	for _, name := range []string{
 		webpush.IncidentLoopName, webpush.MainLoopName, webpush.NewModelsLoopName, webpush.ResetCreditLoopName,
 		quota.AgyLoginWatcherLoopName, quota.AgyIdentityPollerLoopName, quota.AgyKickstartLoopName,

@@ -86,10 +86,11 @@ type Tracker struct {
 	mu    sync.Mutex
 	owned map[string]owner
 	idle  map[ports.RunID]idleSeen
+	clear map[ports.RunID]clearState
 }
 
 func New(d Deps) *Tracker {
-	return &Tracker{d: d, owned: map[string]owner{}, idle: map[ports.RunID]idleSeen{}}
+	return &Tracker{d: d, owned: map[string]owner{}, idle: map[ports.RunID]idleSeen{}, clear: map[ports.RunID]clearState{}}
 }
 
 func eqp[T comparable](a, b *T) bool {
@@ -240,6 +241,11 @@ func (t *Tracker) RetainMenuReceipts(active []ports.RunID) {
 			if len(key) > len(prefix) && key[:len(prefix)] == prefix && !keep[key[len(prefix):]] {
 				delete(t.owned, key)
 			}
+		}
+	}
+	for run := range t.clear {
+		if !keep[run] {
+			delete(t.clear, run)
 		}
 	}
 }

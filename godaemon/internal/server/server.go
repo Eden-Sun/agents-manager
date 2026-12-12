@@ -7,7 +7,9 @@ import (
 	"path"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 const indexFile = "index.html"
@@ -17,14 +19,25 @@ type health struct {
 	Impl string `json:"impl"`
 }
 
-func New(web fs.FS, upstream http.Handler) http.Handler {
-	return front(routes.Handler(webOrUpstream(web, upstream)), upstream)
+func New(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	upstream = deps.ProtectChildRoleReads(upstream)
+	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb, false)), upstream)
+}
+
+func Standalone(web fs.FS, fallback http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	fallback = deps.ProtectChildRoleReads(fallback)
+	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb, true)), fallback)
+}
+
+func ProxyOnly(upstream http.Handler) http.Handler {
+	upstream = deps.ProtectChildRoleReads(upstream)
+	return front(upstream, upstream)
 }
 
 func Isolated(web fs.FS, reject http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("/", webOrUpstream(web, reject))
+	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }, true))
 	return front(mux, reject)
 }
 
@@ -63,26 +76,60 @@ func internalPath(p string) bool {
 	return c == "/internal" || strings.HasPrefix(c, "/internal/")
 }
 
-func webOrUpstream(web fs.FS, upstream http.Handler) http.Handler {
+func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool, standalone bool) http.Handler {
 	root := webHandler(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			upstream.ServeHTTP(w, r)
-			return
-		}
-		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if name == "" {
+		get := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if get && (isWeb(web, r.URL.Path) || standalone && isShellRoute(web, r.URL.Path)) && ownWeb(r) {
 			root.ServeHTTP(w, r)
 			return
 		}
-		if fs.ValidPath(name) {
-			if info, err := fs.Stat(web, name); err == nil && !info.IsDir() {
-				root.ServeHTTP(w, r)
-				return
-			}
+		if standalone && isAPIPath(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(apiRouteNotFoundBody))
+			return
 		}
 		upstream.ServeHTTP(w, r)
 	})
+}
+
+func cleanName(urlPath string) string {
+	return strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+}
+
+func isAPIPath(urlPath string) bool {
+	first, _, _ := strings.Cut(cleanName(urlPath), "/")
+	return first == "api" || first == "ws"
+}
+
+func isBridgePath(urlPath string) bool {
+	switch first, _, _ := strings.Cut(cleanName(urlPath), "/"); first {
+	case "hook", "internal", "relay", "build-slots":
+		return true
+	}
+	return false
+}
+
+func isShellRoute(web fs.FS, urlPath string) bool {
+	name := cleanName(urlPath)
+	if !fs.ValidPath(name) || isAPIPath(urlPath) || isBridgePath(urlPath) {
+		return false
+	}
+	info, err := fs.Stat(web, name)
+	return err != nil || !info.IsDir()
+}
+
+func isWeb(web fs.FS, urlPath string) bool {
+	name := cleanName(urlPath)
+	if name == "" {
+		return true
+	}
+	if !fs.ValidPath(name) {
+		return false
+	}
+	info, err := fs.Stat(web, name)
+	return err == nil && !info.IsDir()
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {
@@ -96,12 +143,14 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func webHandler(web fs.FS) http.Handler {
-	files := http.FileServerFS(web)
+	files := webui.NewFiles(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := fs.Stat(web, indexFile); err != nil {
 			http.Error(w, "web/dist 尚未建置：先 bun run build，再把 web/dist 複製到 godaemon/internal/webui/dist", http.StatusServiceUnavailable)
 			return
 		}
-		files.ServeHTTP(w, r)
+		if name := cleanName(r.URL.Path); name == "" || !files.Serve(w, r, name) {
+			files.Serve(w, r, indexFile)
+		}
 	})
 }

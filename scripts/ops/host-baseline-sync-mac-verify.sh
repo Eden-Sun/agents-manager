@@ -7,11 +7,11 @@ trap 'exit 130' INT TERM HUP
 cat > "$WORK/apply.sh" <<'AM_APPLY_SH'
 umask 077
 ba_root="$HOME/.config/agents-manager/baseline-backup"
-# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json）；不收絕對路徑、`..`、空白。
+# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json，和 agy 的 rtk 啟用檔）；不收絕對路徑、`..`、空白。
 ba_token_ok() {
   case "$1" in ''|/*|*..*|*//*|*' '*) return 1 ;; esac
   case "$1" in
-    codex/config.toml) return 0 ;;
+    codex/config.toml|agy/rtk-rewrite) return 0 ;;
     claude-*/*)
       ba_tkf=${1#*/}
       case "$ba_tkf" in settings.json|CLAUDE.md|RTK.md|statusline-command.sh) ;; *) return 1 ;; esac
@@ -30,6 +30,7 @@ ba_path() {
   ba_token_ok "$1" || return 1
   case "$1" in
     codex/config.toml) printf '%s/config.toml' "${CODEX_HOME:-$HOME/.codex}" ;;
+    agy/rtk-rewrite) printf '%s/.config/agents-manager/agy-rtk' "$HOME" ;;
     claude-default/*) printf '%s/.claude/%s' "$HOME" "${1#*/}" ;;
     *) printf '%s/.%s/%s' "$HOME" "${1%%/*}" "${1#*/}" ;;
   esac
@@ -186,11 +187,11 @@ AM_APPLY_SH
 cat > "$WORK/restore.sh" <<'AM_RESTORE_SH'
 umask 077
 ba_root="$HOME/.config/agents-manager/baseline-backup"
-# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json）；不收絕對路徑、`..`、空白。
+# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json，和 agy 的 rtk 啟用檔）；不收絕對路徑、`..`、空白。
 ba_token_ok() {
   case "$1" in ''|/*|*..*|*//*|*' '*) return 1 ;; esac
   case "$1" in
-    codex/config.toml) return 0 ;;
+    codex/config.toml|agy/rtk-rewrite) return 0 ;;
     claude-*/*)
       ba_tkf=${1#*/}
       case "$ba_tkf" in settings.json|CLAUDE.md|RTK.md|statusline-command.sh) ;; *) return 1 ;; esac
@@ -209,6 +210,7 @@ ba_path() {
   ba_token_ok "$1" || return 1
   case "$1" in
     codex/config.toml) printf '%s/config.toml' "${CODEX_HOME:-$HOME/.codex}" ;;
+    agy/rtk-rewrite) printf '%s/.config/agents-manager/agy-rtk' "$HOME" ;;
     claude-default/*) printf '%s/.claude/%s' "$HOME" "${1#*/}" ;;
     *) printf '%s/.%s/%s' "$HOME" "${1%%/*}" "${1#*/}" ;;
   esac
@@ -311,11 +313,11 @@ AM_RESTORE_SH
 cat > "$WORK/list.sh" <<'AM_LIST_SH'
 umask 077
 ba_root="$HOME/.config/agents-manager/baseline-backup"
-# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json）；不收絕對路徑、`..`、空白。
+# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json，和 agy 的 rtk 啟用檔）；不收絕對路徑、`..`、空白。
 ba_token_ok() {
   case "$1" in ''|/*|*..*|*//*|*' '*) return 1 ;; esac
   case "$1" in
-    codex/config.toml) return 0 ;;
+    codex/config.toml|agy/rtk-rewrite) return 0 ;;
     claude-*/*)
       ba_tkf=${1#*/}
       case "$ba_tkf" in settings.json|CLAUDE.md|RTK.md|statusline-command.sh) ;; *) return 1 ;; esac
@@ -334,6 +336,7 @@ ba_path() {
   ba_token_ok "$1" || return 1
   case "$1" in
     codex/config.toml) printf '%s/config.toml' "${CODEX_HOME:-$HOME/.codex}" ;;
+    agy/rtk-rewrite) printf '%s/.config/agents-manager/agy-rtk' "$HOME" ;;
     claude-default/*) printf '%s/.claude/%s' "$HOME" "${1#*/}" ;;
     *) printf '%s/.%s/%s' "$HOME" "${1%%/*}" "${1#*/}" ;;
   esac

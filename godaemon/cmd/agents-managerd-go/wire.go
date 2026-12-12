@@ -29,13 +29,14 @@ import (
 
 const (
 	httpShutdownWait       = 20 * time.Second
-	backgroundShutdownWait = 30 * time.Second
+	backgroundShutdownWait = 3 * time.Minute
 )
 
 type options struct {
 	dataDir   string
 	shadowDB  string
 	shadowRun bool
+	serveAPI  bool
 	mode      ports.Mode
 	port      uint16
 	exe       string
@@ -57,6 +58,7 @@ type step struct {
 type core struct {
 	opts       options
 	rt         ports.RuntimeSet
+	outbound   outboundPorts
 	state      *appstate.State
 	conn       *sql.DB
 	store      *db.CoreStore
@@ -69,22 +71,14 @@ type core struct {
 	shadowRoot string
 	shadowDir  *os.Root
 	shadowWork string
+	instance   string
 
-	hosts     hostsWiring
-	lcRun     lifecycleRunWiring
-	lcObs     lifecycleObserveWiring
-	lcPoll    lifecyclePollWiring
-	lcTurn    lifecycleTurnWiring
-	lcSend    lifecycleSendWiring
-	run       runnersWiring
-	sup       supervisorWiring
-	apibot    apibotWiring
-	share     shareWiring
-	preview   previewWiring
-	api       apiWiring
-	schedules schedulesWiring
-	events    eventsWiring
-	livesweep livesweepWiring
+	supDomain
+	projDomain
+	botsDomain
+	lifeDomain
+	hostDomain
+	miscDomain
 
 	loops      []loop
 	recover    []step
@@ -128,91 +122,99 @@ var domains = []domain{
 	{"lifecycle_poll", wireLifecyclePoll},
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
+	{"lifecycle_agyimages", wireLifecycleAgyImages},
+	{"lifecycle_codexhistory", wireCodexHistory},
 	{"runners", wireRunners},
+	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
+	{"host_services", wireHostServices},
+	{"host_updates", wireHostUpdates},
+	{"herdr_maintenance", wireHerdrMaint},
+	{"host_herdr", wireHostHerdr},
+	{"host_identities", wireHostIdentities},
+	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
 	{"preview", wirePreview},
+	{"api_pending", wireAPIPending},
+	{"lifecycle_prompts", wireLifecyclePrompts},
+	{"misc_writes", wireMiscWrites},
+	{"misc_state", wireMiscState},
+	{"build_remote", wireBuildRemote},
+	{"projects", wireProjects},
 	{"api", wireAPI},
-	{"schedules", wireSchedules},
+	{"api_botstart", wireAPIBotStart},
+	{"projects_api", wireProjectRoutes},
+	{"panes_api", wireAPIPanes},
+	{"botops_api", wireAPIBotOps},
+	{"releasetriage", wireReleaseTriage},
+	{"updates_read", wireUpdatesRead},
+	{"lifecycle_finish", wireLifecycleFinish},
+	{"codex_reset", wireCodexReset},
 	{"events", wireEvents},
+	{"runners_watch", wireRunnersWatch},
+	{"schedules", wireSchedules},
 	{"livesweep", wireLivesweep},
+	{"ai_text", wireAIText},
+	{"relay_sweep", wireRelaySweep},
+	{"lifecycle_relaywatch", wireLifecycleRelayWatch},
 }
 
-var allowedNil = map[string]string{
-	"events.project": "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
-	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
-	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
-}
+var allowedNil = mergeTables(supAllowedNil, projAllowedNil, botsAllowedNil, lifeAllowedNil, hostAllowedNil, miscAllowedNil)
 
-var knownLoops = map[string]string{
-	"late-proof-sweep":        "W1E",
-	"stuck-turn-sweeper":      "W1D",
-	"agy-images-collect":      "W1A",
-	"attach-sweep":            "W1A",
-	"bot-trash-gc":            "W1A",
-	"survey-watcher":          "W1A",
-	"hook-spool-scanner":      "W1C",
-	"keep-warm":               "W1E",
-	"codex-live":              "W1B",
-	"relay-watch":             "W1D",
-	"quota-codex-poller":      "W2",
-	"quota-claude-poller":     "W2",
-	"quota-grok-poller":       "W2",
-	"quota-agy-poller":        "W2",
-	"agy-login-watcher":       "W2",
-	"agy-identity-poller":     "W2",
-	"agy-kickstart":           "W2",
-	"reset-credit-expiry":     "W2",
-	"memstat":                 "W2",
-	"models-refresh":          "W2",
-	"default-session-poller":  "W2",
-	"autostart-pane-gone":     "W2",
-	"remote-purge":            "W2",
-	"background-stuck":        "W2",
-	"pane-scanner":            "W2",
-	"build-scheduler-sweeper": "W2",
-	"build-counts-push":       "W2",
-	"webpush-incident":        "W2",
-	"webpush-main":            "W2",
-	"webpush-new-models":      "W2",
-	"webpush-reset-credits":   "W2",
-	"message-pretranslate":    "W2",
-	"supervisor-health":       "W3",
-	"supervisor-runtime":      "W3",
-	"deploy-wait-ticker":      "W3",
-	"herdr-maintenance":       "W3",
-	"apibot-retention":        "W4",
-	"apibot-sweeper":          "W4",
-	"share-portal-listener":   "W5",
-	"share-budget-ticker":     "W5",
-	"share-outbox-keeper":     "W5",
-	"preview-watcher":         "W5",
-	"tools-detect":            "W6",
-	"tools-alias-poller":      "W6",
-	"host-baseline-poller":    "W6",
-	"herdr-version-poller":    "W6",
-	"remote-perms-poller":     "W6",
-	"host-supervisor":         "W6",
-	"schedules-poller":        "W9",
-	"events-global":           "W8",
-	"hook-inbox-worker":       "W8",
-	"status-repair":           "W8",
-	"title-poller":            "W8",
-	"update-watcher":          "W8",
-	"upstream-update":         "W8",
-	"claude-session-watch":    "W8",
+var knownLoops = mergeTables(supLoops, projLoops, botsLoops, lifeLoops, hostLoops, miscLoops)
+
+func mergeTables(tables ...map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, table := range tables {
+		for key, value := range table {
+			if _, dup := out[key]; dup {
+				panic("接線表重複登記 " + key)
+			}
+			out[key] = value
+		}
+	}
+	return out
 }
 
 func buildCore(opts options) (*core, error) {
 	if opts.mode != ports.ModeReplay {
 		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
 	}
+	wireShareBudget(opts.mode, nil)
+	c, err := newShadowCore(opts)
+	if err != nil {
+		return nil, err
+	}
+	c.rt = newRuntimeSet(c)
+	if err := c.wireDomains(); err != nil {
+		c.closeShadowResources()
+		return nil, err
+	}
+	if err := c.validate(); err != nil {
+		c.closeShadowResources()
+		return nil, err
+	}
+	if opts.serveAPI {
+		c.publishWS()
+	}
+	return c, nil
+}
+
+func newShadowCore(opts options) (*core, error) {
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
 	root, err := shadowRootOf(opts.shadowDB, opts.dataDir)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkShadowIsolation(root, opts.shadowDB, opts.dataDir); err != nil {
+		return nil, err
+	}
+	if err := checkShadowPort(opts.port, opts.dataDir); err != nil {
 		return nil, err
 	}
 	dir, err := os.OpenRoot(root)
@@ -244,6 +246,10 @@ func buildCore(opts options) (*core, error) {
 	if state == nil {
 		state = appstate.Daemon()
 	}
+	instance, _, err := instanceSlug(root)
+	if err != nil {
+		return fail(fmt.Errorf("算不出實例名：%w", err))
+	}
 	c := &core{
 		opts:       opts,
 		state:      state,
@@ -257,6 +263,7 @@ func buildCore(opts options) (*core, error) {
 		shadowRoot: root,
 		shadowDir:  dir,
 		shadowWork: work,
+		instance:   instance,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),
@@ -264,17 +271,28 @@ func buildCore(opts options) (*core, error) {
 	if opts.shadowRun {
 		state.Startup.SetReady(false)
 	}
-	c.rt = newRuntimeSet(c)
+	return c, nil
+}
+
+func (c *core) closeShadowResources() {
+	c.conn.Close()
+	_ = c.shadowDir.RemoveAll(c.shadowWork)
+	c.shadowDir.Close()
+}
+
+func (c *core) wireDomains() error {
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
-	for _, d := range domains {
-		if err := d.wire(c); err != nil {
-			return fail(fmt.Errorf("wire %s: %w", d.name, err))
+	if c.opts.serveAPI {
+		if err := c.openShadowAPI(); err != nil {
+			return fmt.Errorf("影子 /api：%w", err)
 		}
 	}
-	if err := c.validate(); err != nil {
-		return fail(err)
+	for _, d := range domains {
+		if err := d.wire(c); err != nil {
+			return fmt.Errorf("wire %s: %w", d.name, err)
+		}
 	}
-	return c, nil
+	return nil
 }
 
 func shadowRootOf(shadowDB, liveDataDir string) (string, error) {
@@ -374,6 +392,7 @@ func (c *core) validate() error {
 	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	problems = append(problems, c.lcTurn.inputProblems()...)
+	problems = append(problems, pendingProblems(c.maint.in, "maint.in", "pendingHerdrMaintInputs", pendingHerdrMaintInputs)...)
 	if len(problems) == 0 {
 		return nil
 	}
@@ -387,23 +406,7 @@ type wiring struct {
 }
 
 func (c *core) wirings() []wiring {
-	return []wiring{
-		{"hosts", c.hosts},
-		{"lcRun", c.lcRun},
-		{"lcObs", c.lcObs},
-		{"lcPoll", c.lcPoll},
-		{"lcTurn", c.lcTurn},
-		{"lcSend", c.lcSend},
-		{"run", c.run},
-		{"sup", c.sup},
-		{"apibot", c.apibot},
-		{"share", c.share},
-		{"preview", c.preview},
-		{"api", c.api},
-		{"schedules", c.schedules},
-		{"events", c.events},
-		{"livesweep", c.livesweep},
-	}
+	return slices.Concat(c.supDomain.wirings(), c.projDomain.wirings(), c.botsDomain.wirings(), c.lifeDomain.wirings(), c.hostDomain.wirings(), c.miscDomain.wirings())
 }
 
 func (c *core) validatePorts() []string {
@@ -603,6 +606,11 @@ func (c *core) start(ctx context.Context) error {
 
 func (c *core) shutdown(srv *http.Server) []string {
 	c.state.Stop()
+	if c.preview.service != nil {
+		c.state.Background.Go(context.Background(), "preview-operations", func(context.Context) {
+			c.preview.service.Wait()
+		})
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.httpWait)
 		if err := srv.Shutdown(ctx); err != nil {

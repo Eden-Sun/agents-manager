@@ -2,11 +2,12 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/relaytitle"
@@ -45,7 +46,7 @@ type relayRequestRow struct {
 }
 
 func init() {
-	deps.RouteGroup("/api/relay-requests", Group, deps.UserAndBot, ready(listRelayRequests))
+	deps.RouteGroup("/api/relay-requests", Group, deps.UserAndBot, ready(relayViews(relayRequestsPorts, listRelayRequests)))
 }
 
 func is(s *string, v string) bool { return s != nil && *s == v }
@@ -77,24 +78,24 @@ func flag(b bool) int64 {
 }
 
 func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, ok := singleQuery(r, "from", "to", "open", "active")
-	if !ok {
-		deps.Proxy(w, r)
+	var from, to, open, activeOnly *string
+	if !decodeQuery(w, r, axumjson.Option("from", &from), axumjson.Option("to", &to), axumjson.Option("open", &open), axumjson.Option("active", &activeOnly)) {
 		return
 	}
 	var caller *string
-	if p := principal(r); p.Kind == auth.Bot {
-		caller = &p.BotID
+	if id, ok := principal(r).CallerBot(); ok {
+		caller = &id
 	}
-	active := is(q["active"], "1")
-	if active && (q["from"] == nil || *q["from"] == "") {
+	active := is(activeOnly, "1")
+	if active && (from == nil || *from == "") {
 		writeErr(w, badValue(map[string]any{"error": "bad_request", "reason": "active_requires_from"}))
 		return
 	}
 	cfg := relay.FollowCfgFromEnv()
 	cutoff, ok := relay.WindowCutoff(time.Now(), cfg)
 	if !ok {
-		deps.Proxy(w, r)
+		slog.Error("relay follow-up window is out of range", "window_sec", cfg.WindowSec)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal", "message": "relay follow-up window is out of range"})
 		return
 	}
 	ctx := r.Context()
@@ -102,9 +103,9 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	err := rt.Store.Read(func(cq db.CoreConn) error {
 		res, err := cq.QueryContext(ctx, relayRequestsSQL,
 			caller, caller, caller, flag(active), caller,
-			q["from"], q["from"], flag(active), q["from"],
-			q["to"], q["to"],
-			flag(is(q["open"], "1")), flag(active), cutoff)
+			from, from, flag(active), from,
+			to, to,
+			flag(is(open, "1")), flag(active), cutoff)
 		if err != nil {
 			return err
 		}
@@ -128,7 +129,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			continue
 		}
 		if _, parsed, ok := relay.FollowUntil(*x.notifiedAt, cfg.WindowSec); parsed && !ok {
-			deps.Proxy(w, r)
+			slog.Error("relay follow-up window is out of range", "window_sec", cfg.WindowSec, "request", x.id)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal", "message": "relay follow-up window is out of range"})
 			return
 		}
 	}

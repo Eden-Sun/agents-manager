@@ -12,6 +12,8 @@ import (
 
 type handle struct{ f *os.File }
 
+func OpenRegularFile(path string) (*os.File, error) { return openRegular(path) }
+
 func (*FS) OpenRegular(ctx context.Context, path string) (ports.FileHandle, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err

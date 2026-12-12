@@ -35,7 +35,29 @@ case " $* " in
     AM_MGR_HELPER=master AM_MGR_FWD="$fwd" exec "$AM_MGR_TEST_BIN" -test.run='^TestMgrHelperSSHMaster$' ;;
 esac
 case "$*" in
-  *"-O "*) exit 0 ;;
+  *"-O "*)
+    if [ -n "$AM_MGR_SSH_LOG" ]; then echo "$*" >> "$AM_MGR_SSH_LOG"; fi
+    if [ -n "$AM_MGR_FWD_DIR" ]; then
+      key=$(printf '%s' "$fwd" | tr ':' '_')
+      case "$*" in
+        *"-O forward "*)
+          AM_MGR_HELPER=forward AM_MGR_FWD="$fwd" AM_MGR_READY="$AM_MGR_FWD_DIR/$key.ready" "$AM_MGR_TEST_BIN" -test.run='^TestMgrHelperForward$' </dev/null >/dev/null 2>&1 &
+          echo $! > "$AM_MGR_FWD_DIR/$key.pid"
+          i=0
+          while [ ! -e "$AM_MGR_FWD_DIR/$key.ready" ]; do
+            i=$((i+1)); if [ $i -gt 200 ]; then exit 255; fi
+            sleep 0.05
+          done ;;
+        *"-O cancel "*)
+          if [ -f "$AM_MGR_FWD_DIR/$key.pid" ]; then kill "$(cat "$AM_MGR_FWD_DIR/$key.pid")"; fi
+          rm -f "$AM_MGR_FWD_DIR/$key.pid" "$AM_MGR_FWD_DIR/$key.ready" ;;
+        *"-O exit "*)
+          for f in "$AM_MGR_FWD_DIR"/*.pid; do
+            if [ -f "$f" ]; then kill "$(cat "$f")"; rm -f "$f"; fi
+          done ;;
+      esac
+    fi
+    exit 0 ;;
   *"/bin/sh -s"*)
     cat >/dev/null
     if [ -n "$AM_MGR_SESSION_FAIL" ]; then echo "herdr missing" >&2; exit 255; fi
@@ -489,5 +511,30 @@ func TestKillMasterDoesNotWaitForAHeldStderr(t *testing.T) {
 	}
 	if !(&run{master: mp}).masterExited() {
 		t.Fatal("the master must be reaped")
+	}
+}
+
+func TestWaitForReportsTheRunOfAnAppliedHostAndUnknownHostsAreNotOk(t *testing.T) {
+	m, _ := newTestManager(t, false, serveLocalPing(t))
+	if _, _, ok := m.WaitFor(context.Background(), "gpu"); ok {
+		t.Fatal("a host without a run is not ok")
+	}
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	connected, errMsg, ok := m.WaitFor(context.Background(), "gpu")
+	if !ok || !connected || errMsg != "" {
+		t.Fatalf("connected=%v err=%q ok=%v", connected, errMsg, ok)
+	}
+	m.Remove("gpu")
+	if _, _, ok := m.WaitFor(context.Background(), "gpu"); ok {
+		t.Fatal("a removed host is not ok")
+	}
+}
+
+func TestWaitForSurfacesTheConnectError(t *testing.T) {
+	m, _ := newTestManager(t, true, serveLocalPing(t))
+	m.Apply([]hosts.HostCfg{gpuCfg()})
+	connected, errMsg, ok := m.WaitFor(context.Background(), "gpu")
+	if !ok || connected || !strings.Contains(errMsg, "herdr missing") {
+		t.Fatalf("connected=%v err=%q ok=%v", connected, errMsg, ok)
 	}
 }

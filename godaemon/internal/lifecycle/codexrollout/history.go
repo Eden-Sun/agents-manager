@@ -652,7 +652,14 @@ func (s *AppServerSource) Open(ctx context.Context, binding Binding, program str
 	}
 	tctx, cancel := context.WithTimeout(ctx, s.timeout())
 	defer cancel()
-	return startAppServerConn(tctx, s.Spawner, program, binding, s.ClientVersion, s.timeout())
+	conn, err := startAppServerConn(tctx, s.Spawner, program, binding, s.ClientVersion, s.timeout())
+	if err != nil {
+		if ctx.Err() == nil && tctx.Err() != nil {
+			return nil, newHistoryErr(HistoryErrRPC, "app-server start timed out")
+		}
+		return nil, err
+	}
+	return conn, nil
 }
 
 type appServerConn struct {
@@ -792,7 +799,7 @@ func (c *appServerConn) request(ctx context.Context, method string, params any) 
 		if !hasID || gotID != id {
 			continue
 		}
-		if errObj, hasErr := jsonAt(v, "error"); hasErr && errObj != nil {
+		if errObj, hasErr := jsonAt(v, "error"); hasErr {
 			msg, ok := jsonString(errObj, "message")
 			if !ok {
 				msg = "error"

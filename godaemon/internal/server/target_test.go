@@ -12,7 +12,7 @@ func TestTargetsTheRustParserRejectsAreRefusedBeforeRouting(t *testing.T) {
 	h := New(fstest.MapFS{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached++
 		w.WriteHeader(http.StatusTeapot)
-	}))
+	}), always)
 	status := func(target string) int {
 		r := httptest.NewRequest(http.MethodPut, "/", nil)
 		r.RequestURI = target

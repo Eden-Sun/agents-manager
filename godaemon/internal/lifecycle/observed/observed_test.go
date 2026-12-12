@@ -2,6 +2,7 @@ package observed
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
@@ -42,10 +43,13 @@ type fakeClient struct {
 }
 
 func (c fakeClient) Fence() ports.HostFence { return ports.HostFence{HostID: "local", Generation: 1} }
-func (c fakeClient) Read(context.Context, string, string, uint32) (PaneRead, error) {
+func (c fakeClient) Read(_ context.Context, pane, source string, _ uint32) (PaneRead, error) {
 	c.e.mu.Lock()
 	defer c.e.mu.Unlock()
-	return PaneRead{Text: c.e.screen}, nil
+	if c.e.screen == readError {
+		return PaneRead{}, errors.New("read failed")
+	}
+	return PaneRead{Text: c.e.screen, PaneID: pane, Source: source, Format: "text"}, nil
 }
 func (c fakeClient) AgentStatus(context.Context, string) (string, bool, error) {
 	c.e.mu.Lock()
@@ -75,9 +79,13 @@ func (h fakeHost) KnownBackgroundJobs(ports.RunID) (uint32, bool) {
 	defer h.e.mu.Unlock()
 	return h.e.jobs, h.e.jobsKnown
 }
-func (h fakeHost) BlockedReasonSet(ports.RunID) bool { return false }
-func (h fakeHost) ForgetBlockedReason(ports.RunID)   {}
-func (h fakeHost) ForgetChildAlerts(ports.BotID)     {}
+func (h fakeHost) BlockedReasonSet(ports.RunID) bool {
+	h.e.mu.Lock()
+	defer h.e.mu.Unlock()
+	return h.e.blockedReason
+}
+func (h fakeHost) ForgetBlockedReason(ports.RunID) {}
+func (h fakeHost) ForgetChildAlerts(ports.BotID)   {}
 
 type fakeScreen struct{}
 
@@ -108,12 +116,13 @@ type env struct {
 	clock *portstest.FakeClock
 	mu    sync.Mutex
 
-	screen    string
-	live      string
-	jobs      uint32
-	jobsKnown bool
-	pushed    int
-	flushes   int
+	screen        string
+	live          string
+	jobs          uint32
+	jobsKnown     bool
+	pushed        int
+	flushes       int
+	blockedReason bool
 }
 
 func newEnv(t *testing.T) *env {

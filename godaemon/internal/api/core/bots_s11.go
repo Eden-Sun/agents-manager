@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -51,16 +49,18 @@ func init() {
 }
 
 func keepWarmSkip(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var skip bool
-	if !axumjson.Decode(r, map[string]axumjson.Field{"skip": {Dst: &skip, Required: true}}) {
-		deps.Proxy(w, r)
+	var b struct {
+		_    struct{} `serde:"KeepWarmSkipIn"`
+		Skip bool     `json:"skip"`
+	}
+	if !decodeJSON(w, r, &b) {
 		return
 	}
 	if rt.KeepWarm == nil {
 		writeErr(w, notWired("keep_warm"))
 		return
 	}
-	got, err := rt.KeepWarm.SkipRoute(r.Context(), r.PathValue("id"), skip)
+	got, err := rt.KeepWarm.SkipRoute(r.Context(), r.PathValue("id"), b.Skip)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -82,16 +82,17 @@ func compactBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 }
 
 func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var suggestion string
-	var expect, given *string
-	if !axumjson.Decode(r, map[string]axumjson.Field{
-		"suggestion": {Dst: &suggestion, Required: true}, "expect_run_id": {Dst: &expect}, "client_request_id": {Dst: &given},
-	}) {
-		deps.Proxy(w, r)
+	var b struct {
+		_               struct{} `serde:"SuggestionAcceptIn"`
+		Suggestion      string   `json:"suggestion"`
+		ExpectRunID     *string  `json:"expect_run_id"`
+		ClientRequestID *string  `json:"client_request_id"`
+	}
+	if !decodeJSON(w, r, &b) {
 		return
 	}
 	crid := db.NewULID()
-	if t := trimmed(given); t != "" {
+	if t := trimmed(b.ClientRequestID); t != "" {
 		var err error
 		if crid, err = validateRequestID("client_request_id", t); err != nil {
 			writeErr(w, err)
@@ -102,20 +103,12 @@ func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, notWired("suggestion_accept"))
 		return
 	}
-	out, err := rt.Suggest.Accept(r.Context(), r.PathValue("id"), suggestion, expect, crid)
+	out, err := rt.Suggest.Accept(r.Context(), r.PathValue("id"), b.Suggestion, b.ExpectRunID, crid)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func lastQuery(q url.Values, key string) (string, bool) {
-	v := q[key]
-	if len(v) == 0 {
-		return "", false
-	}
-	return v[len(v)-1], true
 }
 
 func parseU32(s string) (uint32, bool) {
@@ -124,12 +117,7 @@ func parseU32(s string) (uint32, bool) {
 }
 
 func getTerminal(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		deps.Proxy(w, r)
-		return
-	}
-	out, err := terminal(r.Context(), rt, r.PathValue("id"), q)
+	out, err := terminal(r.Context(), rt, r.PathValue("id"), formQuery(r.URL.RawQuery))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -137,7 +125,7 @@ func getTerminal(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[string]any, error) {
+func terminal(ctx context.Context, rt *Runtime, id string, q map[string]string) (map[string]any, error) {
 	if rt.Terminal == nil {
 		return nil, notWired("terminal")
 	}
@@ -152,7 +140,7 @@ func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[st
 		return nil, notFound("pane")
 	}
 	pane := *run.PaneID
-	source, ok := lastQuery(q, "source")
+	source, ok := q["source"]
 	if !ok {
 		source = "visible"
 	}
@@ -160,13 +148,13 @@ func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[st
 		return nil, bad("bad source")
 	}
 	lines := uint32(200)
-	if s, ok := lastQuery(q, "lines"); ok {
+	if s, ok := q["lines"]; ok {
 		if n, ok := parseU32(s); ok {
 			lines = min(max(n, 1), 2000)
 		}
 	}
 	ansi := false
-	if f, ok := lastQuery(q, "format"); ok {
+	if f, ok := q["format"]; ok {
 		switch f {
 		case "text":
 		case "ansi":

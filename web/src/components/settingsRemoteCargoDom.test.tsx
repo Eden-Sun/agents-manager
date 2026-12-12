@@ -43,6 +43,16 @@ it('讀回已存的設定到表單；密碼不回傳，只顯示「已安全儲�
   assert.doesNotMatch(document.body.innerHTML, /hunter2/)
 })
 
+it('已存的外部 Cargo 密碼提示說明何時沿用、何時要重填', async () => {
+  await open({ enabled: true, host: 'build.example', user: 'builder', password: 'FAKE_SSH_PASSWORD' })
+  const hint = () => field('SSH 密碼').closest('label')?.textContent ?? ''
+  assert.match(hint(), /連線設定不變時留空，會沿用已存密碼/)
+  await typeInto(field('主機'), 'other.example')
+  assert.match(hint(), /變更主機、SSH 帳號或連接埠後，若要用密碼登入，請重新輸入/)
+  await typeInto(field('SSH 密碼'), 'FAKE_NEW_SSH_PASSWORD')
+  assert.match(hint(), /變更主機、SSH 帳號或連接埠後，若要用密碼登入，請重新輸入/)
+})
+
 it('沒勾選啟用時只剩標題、說明與勾選框；勾選才展開，取消勾選再儲存不會清掉已存的值', async () => {
   const requests = await open({ enabled: false, host: 'build.example', user: 'builder', ssh_port: 2222, cargo_jobs: 6, password: 'old' })
   const hidden = () =>

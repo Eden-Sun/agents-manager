@@ -1,0 +1,110 @@
+package voice
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+)
+
+const (
+	Endpoint           = "https://api.openai.com/v1/audio/transcriptions"
+	Model              = "gpt-transcribe"
+	Prompt             = "台灣軟體團隊的開發口述。中文以繁體書寫，英文名稱、指令與路徑保留原文。"
+	UploadTimeout      = 30 * time.Second
+	UpstreamTimeout    = 45 * time.Second
+	MaxTranscriptBytes = 64 * 1024
+)
+
+type AudioFormat interface {
+	Filename() string
+	Mime() string
+}
+
+type UpstreamRequest struct {
+	URL         string
+	Key         string
+	Body        []byte
+	ContentType string
+	Timeout     time.Duration
+}
+
+func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywords []string) (UpstreamRequest, error) {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	fields := [][2]string{{"model", Model}, {"prompt", Prompt}, {"languages[]", "zh-tw"}, {"languages[]", "en"}}
+	for _, f := range fields {
+		if err := w.WriteField(f[0], f[1]); err != nil {
+			return UpstreamRequest{}, ErrUpstream
+		}
+	}
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", `form-data; name="file"; filename="`+format.Filename()+`"`)
+	h.Set("Content-Type", format.Mime())
+	part, err := w.CreatePart(h)
+	if err != nil {
+		return UpstreamRequest{}, ErrUpstream
+	}
+	if _, err := part.Write(audio); err != nil {
+		return UpstreamRequest{}, ErrUpstream
+	}
+	for _, k := range keywords {
+		if err := w.WriteField("keywords[]", k); err != nil {
+			return UpstreamRequest{}, ErrUpstream
+		}
+	}
+	if err := w.Close(); err != nil {
+		return UpstreamRequest{}, ErrUpstream
+	}
+	return UpstreamRequest{URL: url, Key: key, Body: buf.Bytes(), ContentType: w.FormDataContentType(), Timeout: UpstreamTimeout}, nil
+}
+
+func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, u.Timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.URL, bytes.NewReader(u.Body))
+	if err != nil {
+		return "", ErrUpstream
+	}
+	req.Header.Set("Authorization", "Bearer "+u.Key)
+	req.Header.Set("Content-Type", u.ContentType)
+	transport := func(err error) error {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return ErrTimeout
+		}
+		return ErrUnconfirmed
+	}
+	resp, err := port.RoundTrip(req)
+	if err != nil {
+		return "", transport(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return "", ErrRateLimited
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return "", ErrUpstream
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxTranscriptBytes+1))
+	if err != nil {
+		return "", transport(err)
+	}
+	if len(body) > MaxTranscriptBytes {
+		return "", ErrUpstream
+	}
+	var reply struct {
+		Text string `json:"text"`
+	}
+	if serdejson.Unmarshal(body, &reply) != nil {
+		return "", ErrUpstream
+	}
+	return strings.TrimSpace(reply.Text), nil
+}
