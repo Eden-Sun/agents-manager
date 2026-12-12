@@ -56,8 +56,8 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(c.wirings()); n != len(domains)-1 {
-		t.Fatalf("every domain but the shared event bus needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
+	if n := len(c.wirings()); n != len(domains)-4 {
+		t.Fatalf("every domain but eventbus, lifecycle_observe_bind, projects_api and ai_text needs its wiring struct checked: %d wirings, %d domains", n, len(domains))
 	}
 	if !c.rt.DBContext.IsShadow() || c.rt.Mode != ports.ModeReplay {
 		t.Fatalf("core must sit on the shadow pool in replay mode, got shadow=%v mode=%s", c.rt.DBContext.IsShadow(), c.rt.Mode)

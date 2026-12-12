@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/childruntime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
@@ -22,7 +20,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	runquota "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 type obsPeers struct {
@@ -84,35 +81,29 @@ type obsResolved struct {
 }
 
 var obsFallbackNotes = map[string]string{
-	"hosts":        "W6 #2525：hostauth.Manager 未指派，主機一律視為未連線",
-	"sessions":     "W6 #2525：hostwire.Sessions 未指派，pane 一律找不到 session",
-	"identities":   "W6 #2525：identities（ForHost／LocalHome）未指派，身份 home 一律未知",
-	"remoteHomes":  "wireLifecycleObserve 指派 hostauth.Manager.CachedHome；未指派時遠端 home 一律未知",
-	"hostHomes":    "W6 #2525：hostauth.Manager.Home 未指派",
-	"tools":        "W6 #2525：tools.Cache 沒有匯出整張表（HostTools／utc_offset_secs），暫回空表",
-	"queue":        "W1B #2519：queue.Service 未指派",
-	"nudges":       "W1B #2519：resume nudger 未指派",
-	"owed":         "W1B #2519：owed deliveries 未指派",
 	"keepWarm":     "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 c.lcTurn.keepWarm",
 	"cacheClock":   "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 cacheclock.Clock 單一實例 c.lcTurn.ledger",
-	"loss":         "W1A #2518：start.Service（ContextLost）未指派",
-	"interrupts":   "W1A #2518：stop.Service 未指派",
-	"background":   "W1A #2518：背景工作計數未指派",
-	"alerts":       "W1A #2518：child alerts 未指派",
-	"messages":     "W1D #2529：messages.Service 未指派",
-	"progress":     "W1D #2529：poller.Service（ArmProgress）未指派",
-	"reconcile":    "W2 #2521：reconcile.Runner.ScheduleDeferredPass 未指派，暫不排延後 pass",
-	"claims":       "W1D #2529：judge.CollisionSpawner 缺 CheckClaimCollision 介面，暫不查撞單",
-	"limits":       "W1D #2529：judge 的 NoteCleared 未指派，清撞限後不通知 judge",
-	"notices":      "W1B #2519：delivery.CodexNotices 缺 ScheduleCodexNoticeCapture 介面，暫不排擷取",
-	"blocked":      "W1A #2518：pending_question 的 blocked reason 表未移植，暫視為沒有",
-	"quotaIDs":     "W2 #2521：quota.Identities 未指派，身份一律未知",
-	"quotas":       "W2 #2521：quota.Store 單一實例未指派，暫用 observe 自建的一顆（只寫 shadow DB）",
-	"agyBusy":      "W1D #2539：agybusy.Tracker 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
-	"relays":       "W1B #2519：agentrelay.Store 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
+	"messages":     "life L1（#2564）：messages.Service 未指派",
+	"progress":     "life L1（#2564）：poller.Service（ArmProgress）未指派",
+	"claims":       "life L1（#2564）：judge.CollisionSpawner 未指派，暫不查撞單",
+	"limits":       "life L1（#2564）：清撞限未指派，清撞限後不通知 judge；quotas 也沒接時回錯誤、撞限保留",
+	"reconcile":    "life（#2564）：已接到 c.lcRun.peers.Reconcile，core 還沒有人建 reconcile.Runner，暫不排延後 pass",
+	"notices":      "life L1（#2564）：已接到 c.lcRun.peers.ScheduleCodexNoticeCapture，500 ms 延後排程與 poller.NoticeHost 還沒有實作，暫不排擷取",
+	"blocked":      "life L7（#2564）：blocked_reason 表未移植，暫視為沒有",
+	"quotaIDs":     "misc M10（#2564）：runnersPeersOf 未給 quotaIDs，身份一律未知",
+	"quotas":       "misc M10（#2564）：runnersPeersOf 未給齊，c.run.quotaStore 還沒建；statusline 讀到的額度丟棄、不另建替身",
 	"rt.EventSink": "W8 #2526",
 	"rt.TurnClose": "W1E #2530",
 	"rt.PaneProbe": "W6 #2525",
+}
+
+const obsNotBound = "wireLifecycleObserveBind 還沒指派"
+
+func obsOwner(name string) string {
+	if note := obsFallbackNotes[name]; note != "" {
+		return note
+	}
+	return obsNotBound
 }
 
 var obsUnported = []string{}
@@ -146,36 +137,16 @@ func (h *obsHooks) resolve() obsResolved {
 	}
 	identities, remoteHomes := p.identities, p.remoteHomes
 	p.mu.RUnlock()
-	gap := func(name string) { r.missing[name] = obsFallbackNotes[name] }
-	h.fallbackMu.Lock()
-	defer h.fallbackMu.Unlock()
-	if r.hosts == nil {
-		gap("hosts")
-		r.hosts = obsNoHosts{}
-	}
-	if r.hostHomes == nil {
-		gap("hostHomes")
-		r.hostHomes = obsNoHosts{}
-	}
-	if r.sessions == nil {
-		gap("sessions")
-		r.sessions = obsNoSessions{}
-	}
-	if identities == nil {
-		gap("identities")
-	}
-	if remoteHomes == nil {
-		gap("remoteHomes")
-	}
-	if r.tools == nil {
-		gap("tools")
-		r.tools = obsNoTools{}
-	}
+	gap := func(name string) { r.missing[name] = obsOwner(name) }
 	for name, open := range map[string]bool{
+		"hosts": r.hosts == nil, "hostHomes": r.hostHomes == nil, "sessions": r.sessions == nil, "tools": r.tools == nil,
+		"identities": identities == nil, "remoteHomes": remoteHomes == nil,
 		"queue": r.queue == nil, "nudges": r.nudges == nil, "owed": r.owed == nil, "keepWarm": r.keepWarm == nil,
 		"cacheClock": r.cacheClock == nil, "loss": r.loss == nil, "interrupts": r.interrupts == nil,
-		"background": r.background == nil, "alerts": r.alerts == nil,
+		"background": r.background == nil, "alerts": r.alerts == nil, "agyBusy": r.agyBusy == nil, "relays": r.relays == nil,
 		"messages": r.messages == nil, "progress": r.progress == nil,
+		"reconcile": obsOpen(r.reconcile), "notices": obsOpen(r.notices), "claims": r.claims == nil, "blocked": r.blocked == nil,
+		"quotaIDs": r.quotaIDs == nil, "quotas": r.quotas == nil, "limits": r.limits == nil,
 		"rt.EventSink": c.rt.EventSink == nil, "rt.TurnClose": c.rt.TurnClose == nil, "rt.PaneProbe": c.rt.PaneProbe == nil,
 	} {
 		if open {
@@ -183,52 +154,26 @@ func (h *obsHooks) resolve() obsResolved {
 		}
 	}
 	if r.reconcile == nil {
-		gap("reconcile")
 		r.reconcile = obsNoop{}
 	}
 	if r.claims == nil {
-		gap("claims")
 		r.claims = obsNoop{}
 	}
 	if r.notices == nil {
-		gap("notices")
 		r.notices = obsNoop{}
 	}
 	if r.blocked == nil {
-		gap("blocked")
 		r.blocked = obsNoop{}
 	}
 	if r.quotaIDs == nil {
-		gap("quotaIDs")
 		r.quotaIDs = obsNoop{}
 	}
-	if r.quotas == nil {
-		gap("quotas")
-		if h.fallbackQuotas == nil {
-			h.fallbackQuotas = quota.NewStore(filepath.Join(c.shadowRoot, "observe-quota"), r.quotaIDs, obsNoop{}, quota.SQLCache{DB: c.conn},
-				func(kind string, payload map[string]any) {
-					warnObs("quota event", c.bus.Emit(context.Background(), kind, payload))
-				})
-		}
-		r.quotas = h.fallbackQuotas
-	}
 	if r.limits == nil {
-		gap("limits")
-		r.limits = obsLimits{d: runquota.ClearDeps{DB: c.store, Quotas: r.quotas, Push: obsNoop{}, Judge: obsNoop{}, Ids: r.quotaIDs}}
-	}
-	if r.agyBusy == nil {
-		gap("agyBusy")
-		if h.fallbackBusy == nil {
-			h.fallbackBusy = agybusy.New(c.store, c.rt.Clock, nil)
+		if r.quotas == nil {
+			r.limits = obsNoLimits{}
+		} else {
+			r.limits = obsLimits{d: runquota.ClearDeps{DB: c.store, Quotas: r.quotas, Push: obsNoop{}, Judge: obsNoop{}, Ids: r.quotaIDs}}
 		}
-		r.agyBusy = h.fallbackBusy
-	}
-	if r.relays == nil {
-		gap("relays")
-		if h.fallbackRelays == nil {
-			h.fallbackRelays = agentrelay.New(c.rt.Clock)
-		}
-		r.relays = h.fallbackRelays
 	}
 	for _, name := range obsUnported {
 		gap(name)
@@ -236,10 +181,11 @@ func (h *obsHooks) resolve() obsResolved {
 	return r
 }
 
-func warnObs(what string, err error) {
-	if err != nil {
-		slog.Warn("lifecycle observe: "+what, "error", err)
+func (r obsResolved) quotaWriter() observewire.QuotaWriter {
+	if r.quotas == nil {
+		return obsNoQuotas{}
 	}
+	return r.quotas
 }
 
 type obsIdentities struct{ peers *obsPeers }
@@ -308,32 +254,18 @@ func (l obsLimits) ClearLimitHitForBotIfOlderThan(ctx context.Context, bot db.Bo
 	return runquota.ClearLimitHitForBotIfOlderThan(ctx, l.d, bot, at)
 }
 
-var errObsNoHost = errors.New("主機權威未接上（W6 #2525）")
+type obsNoLimits struct{}
 
-type obsNoHosts struct{}
-
-func (obsNoHosts) Fence(context.Context, ports.HostID) (*ports.HostFence, error) {
-	return nil, errObsNoHost
-}
-func (obsNoHosts) RunIfCurrent(context.Context, ports.HostFence, func(context.Context) error) (bool, error) {
-	return false, nil
-}
-func (obsNoHosts) Resolve(ports.HostID) (hostexec.HostEntry, bool) {
-	return hostexec.HostEntry{}, false
-}
-func (obsNoHosts) Home(context.Context, ports.HostFence) (string, error) { return "", errObsNoHost }
-
-type obsNoSessions struct{}
-
-func (obsNoSessions) SessionForHost(context.Context, ports.HostID) (ports.SessionID, bool) {
-	return "", false
+func (obsNoLimits) ClearLimitHitForBotIfOlderThan(context.Context, db.Bot, time.Time) (bool, error) {
+	obsPeerMissing("limits")
+	return false, errObsNoQuota
 }
 
-type obsNoTools struct{}
+var errObsNoQuota = errors.New("quota.Store 未接上（misc M10，#2564）")
 
-func (obsNoTools) HostTools(context.Context) map[string]tools.HostTools {
-	return map[string]tools.HostTools{}
-}
+type obsNoQuotas struct{}
+
+func (obsNoQuotas) Set(string, string, quota.Quota) { obsPeerMissing("quotas") }
 
 type obsNoop struct{}
 
@@ -345,8 +277,6 @@ func (obsNoop) Forget(ports.RunID)                                           {}
 func (obsNoop) IdentityForHost(string, string) (quota.IdentityCfg, bool) {
 	return quota.IdentityCfg{}, false
 }
-func (obsNoop) HostToolsDetected(string) bool                                            { return false }
-func (obsNoop) IsCurrent(*quota.Fence) bool                                              { return true }
-func (obsNoop) SpawnQuotaPush(context.Context, string, string, *string, *string, string) {}
-func (obsNoop) ClearQuota(string)                                                        {}
-func (obsNoop) NoteCleared(context.Context, string) error                                { return nil }
+func (obsNoop) HostToolsDetected(string) bool             { return false }
+func (obsNoop) ClearQuota(string)                         {}
+func (obsNoop) NoteCleared(context.Context, string) error { return nil }

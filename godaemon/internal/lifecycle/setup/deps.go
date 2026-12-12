@@ -50,7 +50,7 @@ type CodexHooks interface {
 type CLIHooks interface {
 	InstallLocalGrok(ctx context.Context, env map[string]string) error
 	InstallLocalAgy(ctx context.Context) error
-	InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) error
+	InstallRemoteAgy(ctx context.Context, fence ports.HostFence, home *string) (changed bool, err error)
 	MergeRemoteGrok(existing *string, dispatcher, guard string) string
 }
 

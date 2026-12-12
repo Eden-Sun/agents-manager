@@ -161,7 +161,7 @@ func parseCacheTTL(kind *string, raw *string) (*int64, error) {
 	return nil, badValue(map[string]any{"error": "bad_request", "reason": "cache_ttl_api_bot_only"})
 }
 
-func apiKindRefusal(kind, role *string, b promptIn, attachments []string) error {
+func apiKindRefusal(kind, role *string, name string, b promptIn, attachments []string) error {
 	if kind == nil {
 		return nil
 	}
@@ -178,6 +178,21 @@ func apiKindRefusal(kind, role *string, b promptIn, attachments []string) error 
 		return nil
 	}
 	advisor := role != nil && *role == "advisor"
+	if b.relayFrom != nil {
+		if !advisor {
+			return forbiddenBody(map[string]any{
+				"error":   "member_not_dispatchable",
+				"message": name + " 是 " + *kind + "（純 API 模型），只接受顧問請教，或母子模式下同專案頂層 bot 的請教（--expect-result）",
+				"sent":    false,
+			})
+		}
+		if !b.expectResult {
+			return bad("api_native_prompt_unsupported: advisor requires expect_result")
+		}
+		if len(attachments) > 0 {
+			return bad("api_native_prompt_unsupported")
+		}
+	}
 	if b.sendNow || b.clearDraft || b.submitDraft || b.shareReplyVisible || b.ack || b.replyTo != nil {
 		return bad("api_native_prompt_unsupported")
 	}
@@ -193,8 +208,8 @@ func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	b, attachments, ok := decodePrompt(r)
-	if !ok || trimmed(b.relayFrom) != "" {
-		deps.Proxy(w, r)
+	if !ok {
+		rejectJSON(w, r)
 		return
 	}
 	quote, ok := decodeReplyQuote(b.replyQuote)
@@ -216,7 +231,13 @@ func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attac
 	if err != nil {
 		return none, &ports.LcError{Kind: ports.LcUpstream, Message: "bot_kind_unconfirmed"}
 	}
-	if err := apiKindRefusal(kind, role, b, attachments); err != nil {
+	var name string
+	if b.relayFrom != nil && kind != nil && kinds.IsAPI(*kind) {
+		if name, err = botName(ctx, rt.Store, id); err != nil {
+			return none, up(err)
+		}
+	}
+	if err := apiKindRefusal(kind, role, name, b, attachments); err != nil {
 		return none, err
 	}
 	crid := db.NewULID()
@@ -231,6 +252,9 @@ func promptAsUser(ctx context.Context, rt *Runtime, id string, b promptIn, attac
 	}
 	if strings.HasPrefix(crid, relayReqPrefix) || strings.HasPrefix(crid, relayResultPrefx) || strings.HasPrefix(crid, withdrawnPrefix) {
 		return none, bad("client_request_id uses a reserved daemon prefix")
+	}
+	if err := refuseUserRelay(ctx, rt.Store, id, b.relayFrom); err != nil {
+		return none, err
 	}
 	if b.expectResult {
 		return none, bad("expect_result requires a bot principal")

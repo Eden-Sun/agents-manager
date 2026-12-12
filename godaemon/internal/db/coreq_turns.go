@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"reflect"
 )
 
 func TurnWithOwner(ctx context.Context, q CoreConn, turnID string) (*Turn, string, error) {
@@ -16,14 +15,9 @@ func TurnWithOwner(ctx context.Context, q CoreConn, turnID string) (*Turn, strin
 	if !rows.Next() {
 		return nil, "", rows.Err()
 	}
-	var t Turn
 	var botID string
-	rv := reflect.ValueOf(&t).Elem()
-	var ptrs []any
-	for _, f := range fieldsOf[Turn]() {
-		ptrs = append(ptrs, rv.Field(f.index).Addr().Interface())
-	}
-	if err := rows.Scan(append(ptrs, &botID)...); err != nil {
+	t, err := scanRecord[Turn](rows, &botID)
+	if err != nil {
 		return nil, "", fmt.Errorf("query turns：%w", err)
 	}
 	return &t, botID, nil
