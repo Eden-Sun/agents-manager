@@ -2,6 +2,21 @@
 
 Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upstream`，預設 `http://127.0.0.1:7788`）前面：沒有登記的路由一律原樣反代給 Rust。SQLite 驅動、寫池守門、交易時間上限與雙行程壓測見 [GO-SQLITE.md](GO-SQLITE.md)。
 
+## 執行檔命令列相容性
+
+Rust 入口在 `daemon/src/main.rs`，旗標定義在 `daemon/src/cli.rs`。Go 由 `cmd/agents-managerd-go` 派發。
+
+| Rust 子命令 | Rust 旗標與位置參數 | Go 現況 |
+|---|---|---|
+| `serve` | `--config`、`--dev-watch-all-panes` | Go 目前直接解析伺服器旗標 `--port`、`--data-dir`、`--upstream`、`--web`、`--shadow-db`、`--shadow-run`。Go 目前無 `serve` 專用派發，傳入 `serve` 會讓現有旗標解析停在該位置。Rust 旗標與 Windows 無參數啟動尚未接上。 |
+| `hook` | provider、`--bot`、`--token`、`--port`、`--data-dir`、`--event`、尾端 payload | Go 收相同執行參數，另有 `--env-file`。一般事件回 0 且 stdout 空，工具守門事件可輸出決策。Codex 取最後一個尾端參數。HTTP 送出上限 2 秒、總預算 2.5 秒，讀到回應標頭即判斷狀態。 |
+| `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | Go 收相同旗標，並保留使用者狀態列輸出。Unix 執行回 0，預算 1.9 秒。Windows 拒絕執行並回 1。 |
+| `remote-cargo` | `--config`、`--data-dir`、`--cwd`、`--host`、`--list-hosts`、`--engine`、尾端 Cargo 參數 | Go 收相同旗標。列主機每行一筆，轉回本機用 125。真主機 offload 與 Blaze 的逐項行為尚待切換驗證。 |
+| `herdr-update-check` | `--installed`、`--latest`、`--changelog-file`、`--last-notified` | Go 收相同旗標。成功回 0 並輸出單行 JSON，版本或檔案錯誤回 2。 |
+| `release-triage-check` | `--kind`、`--since`、`--to`、`--json`、`--installed`、`--db`、`--feed-file` | Go 收相同旗標。正式帳本 opener 尚未接上，命令回 1 與錯誤 JSON。Rust 未指定 `--db` 時可使用預設資料目錄，Go 目前需要 `AM_DATA_DIR`。 |
+
+Rust 同時提供頂層 `-V/--version`、`-h/--help` 與 `help [子命令]`。Go 尚未提供頂層版本旗標與完整 clap 說明輸出。既有本機 hook 和 statusline 保留了絕對執行檔路徑、port 與資料目錄。Go 接手同一路徑及 port 時，可沿用其 argv；只換到新路徑或新 port 時，需重新產生設定。Cargo shim 使用 `AM_DAEMON_EXE`，既有 pane 也會沿用啟動時的值。
+
 ## P2 路由群（`AM_GO_P2_GROUPS`）
 
 `AM_GO_P2_GROUPS` 是逗號分隔的群組名（前後空白會去掉，大小寫要完全相符，不認得的名字沒有作用）。**預設全關**：未設時下表所有路由原樣轉 Rust。
