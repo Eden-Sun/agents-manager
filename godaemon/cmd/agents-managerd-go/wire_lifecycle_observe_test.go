@@ -82,6 +82,7 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 		t.Fatalf("a hook must be refused on a core with no peers, got %v", err)
 	}
 	required := []string{
+		"hosts", "hostHomes", "sessions", "identities", "remoteHomes", "tools", "agyBusy", "relays",
 		"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts",
 		"messages", "progress", "rt.EventSink", "rt.TurnClose", "rt.PaneProbe",
 	}
@@ -94,10 +95,7 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 	if c.rt.TurnClose == nil {
 		t.Fatal("W1E assigns rt.TurnClose in the shadow assembly")
 	}
-	open := []string{
-		"queue", "nudges", "owed", "loss", "interrupts", "background", "alerts",
-		"messages", "progress",
-	}
+	open := []string{"messages", "progress"}
 	if want := "缺 " + strings.Join(open, "、"); !strings.Contains(err.Error(), want) {
 		t.Errorf("the refusal must name exactly the open dependencies %q: %v", want, err)
 	}
@@ -128,15 +126,16 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	h := c.lcObs.hooks
 	r := h.resolve()
-	if again := h.resolve(); again.quotas != r.quotas || again.agyBusy != r.agyBusy || again.relays != r.relays {
-		t.Fatal("the stand-in singletons must be built once per core")
+	if r.quotas != c.run.quotaStore || r.agyBusy != c.lcSend.peers.AgyBusy || r.agyBusy != c.lcRun.peers.AgyBusy() || r.relays != c.api.relay.deps.Relays {
+		t.Fatal("observe must share the delivery side's singletons")
+	}
+	if c.lcRun.counts != c.bgCounts {
+		t.Fatal("background counts must live in one table per core")
 	}
 	missing := c.lcObs.Missing()
 	want := []string{
-		"agyBusy", "alerts", "apiErrors", "background", "blocked", "claims",
-		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
-		"notices", "nudges", "owed", "progress", "queue", "quotaIDs", "quotas", "reconcile",
-		"sessions", "tools",
+		"blocked", "claims", "limits", "messages",
+		"notices", "progress", "quotaIDs", "quotas", "reconcile",
 	}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)
@@ -248,7 +247,7 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	c := shadowCore(t, nil)
 	bindEveryObservePeer(t, c)
 	h := c.lcObs.hooks
-	if open := c.lcObs.Missing(); !reflect.DeepEqual(open, []string{"apiErrors", "limitHits"}) {
+	if open := c.lcObs.Missing(); len(open) != 0 {
 		t.Fatalf("the test binds every peer, still open: %v", open)
 	}
 	rt, err := h.runtime()
@@ -281,11 +280,11 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 func TestEveryObservePeerHasAnOwnerNote(t *testing.T) {
 	fields := reflect.TypeOf(obsPeers{})
 	for i := 0; i < fields.NumField(); i++ {
-		if name := fields.Field(i).Name; name != "mu" && obsFallbackNotes[name] == "" {
+		if name := fields.Field(i).Name; name != "mu" && obsFallbackNotes[name] == "" && !slices.Contains(obsRequired, name) {
 			t.Errorf("peer %s has no note for when it is missing", name)
 		}
 	}
-	for _, name := range append(append([]string{}, obsRequired...), obsUnported...) {
+	for _, name := range obsUnported {
 		if obsFallbackNotes[name] == "" {
 			t.Errorf("%s has no owner note", name)
 		}

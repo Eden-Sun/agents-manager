@@ -36,11 +36,15 @@ func jsonContentType(h http.Header) bool {
 	return mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
 }
 
-func Decode(r *http.Request, fields map[string]Field) bool {
+func JSONBody(r *http.Request) ([]byte, bool) {
 	if !jsonContentType(r.Header) {
-		return false
+		return nil, false
 	}
-	raw, ok := bufferBody(r)
+	return bufferBody(r)
+}
+
+func Decode(r *http.Request, fields map[string]Field) bool {
+	raw, ok := JSONBody(r)
 	return ok && DecodeObject(raw, fields)
 }
 

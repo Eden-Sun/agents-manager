@@ -224,7 +224,7 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		if v, ok := env["HOME"]; ok {
 			agyHome = &v
 		}
-		if err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
+		if _, err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
 			logger.Warn("could not install the remote agy hooks; the bot starts without them", "bot", bot.Name, "host", project.Host, "error", err)
 		} else {
 			d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)

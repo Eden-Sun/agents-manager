@@ -93,7 +93,7 @@ func keysBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	var raw json.RawMessage
 	var expect *string
 	if !axumjson.Decode(r, map[string]axumjson.Field{"keys": {Dst: &raw, Required: true}, "expect_run_id": {Dst: &expect}}) {
-		deps.Proxy(w, r)
+		rejectJSON(w, r)
 		return
 	}
 	keys, ok := stringList(raw)
@@ -124,7 +124,7 @@ func textBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if !axumjson.Decode(r, map[string]axumjson.Field{
 		"text": {Dst: &text, Required: true}, "enter": {Dst: &enter}, "expect_run_id": {Dst: &expect}, "record": {Dst: &record},
 	}) {
-		deps.Proxy(w, r)
+		rejectJSON(w, r)
 		return
 	}
 	enterOn, ok1 := optionalBool(enter, true)

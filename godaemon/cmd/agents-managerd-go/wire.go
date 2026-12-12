@@ -77,6 +77,7 @@ type core struct {
 	lcPoll    lifecyclePollWiring
 	lcTurn    lifecycleTurnWiring
 	lcSend    lifecycleSendWiring
+	lcErr     lifecycleErrWiring
 	run       runnersWiring
 	sup       supervisorWiring
 	supBoot   supervisorBootWiring
@@ -136,6 +137,8 @@ var domains = []domain{
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
+	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
 	{"host_services", wireHostServices},
@@ -152,6 +155,8 @@ var domains = []domain{
 	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
 	{"livesweep", wireLivesweep},
+	{"ai_text", wireAIText},
+	{"relay_sweep", wireRelaySweep},
 }
 
 var allowedNil = map[string]string{
@@ -413,6 +418,7 @@ func (c *core) wirings() []wiring {
 		{"lcPoll", c.lcPoll},
 		{"lcTurn", c.lcTurn},
 		{"lcSend", c.lcSend},
+		{"lcErr", c.lcErr},
 		{"run", c.run},
 		{"sup", c.sup},
 		{"supBoot", c.supBoot},

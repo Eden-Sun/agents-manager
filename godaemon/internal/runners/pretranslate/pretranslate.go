@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -42,13 +43,14 @@ type Deps struct {
 
 type Pretranslator struct {
 	d             Deps
+	rx            *eventbus.Receiver[eventbus.WsEvent]
 	slots         chan struct{}
 	mu            sync.Mutex
 	cooldownUntil int64
 }
 
 func New(d Deps) *Pretranslator {
-	return &Pretranslator{d: d, slots: make(chan struct{}, MaxInFlight)}
+	return &Pretranslator{d: d, rx: d.Events.Subscribe(), slots: make(chan struct{}, MaxInFlight)}
 }
 
 func Eligible(role, content string, incomplete, rewound bool, source string, worth func(string) bool) bool {
@@ -67,12 +69,11 @@ func (p *Pretranslator) coolingDown() bool {
 }
 
 func (p *Pretranslator) Run(ctx context.Context) {
-	rx := p.d.Events.Subscribe()
-	defer rx.Close()
+	defer p.rx.Close()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for {
-		ev, err := rx.Recv(ctx)
+		ev, err := p.rx.Recv(ctx)
 		var lagged *eventbus.LaggedError
 		switch {
 		case errors.As(err, &lagged):
@@ -89,6 +90,11 @@ func (p *Pretranslator) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer func() {
+				if v := recover(); v != nil {
+					slog.Error("message pretranslate panicked", "message", id, "panic", v, "stack", string(debug.Stack()))
+				}
+			}()
 			p.Pretranslate(ctx, id)
 		}()
 	}

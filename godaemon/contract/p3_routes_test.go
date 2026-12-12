@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c2"
@@ -23,6 +24,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/github"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/herdrmaint"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostchain"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostgh"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostherdr"

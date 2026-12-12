@@ -129,6 +129,8 @@ type Deps struct {
 	Emit     func(kind string, payload map[string]any)
 }
 
+var ErrNotWired = errors.New("relay runner: a dependency is not wired")
+
 var errMissingDeps = errors.New("relay runner: store or locks not wired")
 
 func (d *Deps) ready() error {

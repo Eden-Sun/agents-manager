@@ -47,7 +47,9 @@ func (p PaneReader) target(ctx context.Context, bot ports.BotID, runSession *por
 		if host, err = db.BotHost(ctx, q, bot); err != nil {
 			return err
 		}
-		row, err = db.Fetch[db.Bot](ctx, q, bot)
+		if runSession == nil || *runSession == "" {
+			row, err = db.Fetch[db.Bot](ctx, q, bot)
+		}
 		return err
 	}); err != nil || handedOff {
 		return nil, "", nil
