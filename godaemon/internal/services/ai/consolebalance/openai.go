@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -228,10 +229,25 @@ func (c openAICall) refresh(ctx context.Context, state map[string]any, clientID,
 		}
 	}
 	out, err := serdejson.MarshalSorted(next)
-	if err != nil || c.s.Files.WriteFileAtomic(context.WithoutCancel(ctx), c.statePath, out, 0o600) != nil {
+	if err != nil || c.s.writeOpenAIState(ctx, c.statePath, out) != nil {
 		return "", errors.New("state_write")
 	}
 	return access, nil
+}
+
+func (s *Service) writeOpenAIState(ctx context.Context, path string, data []byte) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupBudget)
+	defer cancel()
+	dir, err := s.newStateDir(ctx, path)
+	if err != nil {
+		return err
+	}
+	defer removeStateDirBounded(ctx, dir)
+	tmp := filepath.Join(dir, "state.json")
+	if err := s.Files.WriteFileAtomic(ctx, tmp, data, 0o600); err != nil {
+		return errors.New("state_temp_write")
+	}
+	return s.replaceStateFile(ctx, tmp, path)
 }
 
 func failure(reason string) snapshot { return snapshot{status: statusError, reason: reason} }
