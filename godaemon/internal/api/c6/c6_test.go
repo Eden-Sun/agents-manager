@@ -328,7 +328,7 @@ func TestSupervisorReadCursorsRequireExactlyTwoStrings(t *testing.T) {
 		{"assignments", "/api/supervisor/assignments?before=", "invalid assignment cursor"},
 	} {
 		t.Run(endpoint.name, func(t *testing.T) {
-			for _, cursor := range []string{`["a",null]`, `[null,null]`, `[null,"a"]`, `["a"]`, `["a","b","c"]`, `["a",1]`, `[1,"a"]`} {
+			for _, cursor := range []string{`["a",null]`, `[null,null]`, `[null,"a"]`, `["a"]`, `["a","b","c"]`, `["a",1]`, `[1,"a"]`, `null`, `["a","\uD800"]`} {
 				t.Run(cursor, func(t *testing.T) {
 					rec := do(h, endpoint.prefix+url.QueryEscape(cursor), asUser)
 					if rec.Code != http.StatusBadRequest {
@@ -340,6 +340,17 @@ func TestSupervisorReadCursorsRequireExactlyTwoStrings(t *testing.T) {
 			rec := do(h, endpoint.prefix+url.QueryEscape(`["",""]`), asUser)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("two empty strings: %d %s", rec.Code, rec.Body.String())
+			}
+			for _, tc := range []struct{ name, cursor string }{
+				{"paired_surrogate", `["a","\uD83D\uDE00"]`},
+				{"plain", `["a","b"]`},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					rec := do(h, endpoint.prefix+url.QueryEscape(tc.cursor), asUser)
+					if rec.Code != http.StatusOK {
+						t.Fatalf("cursor: %d %s", rec.Code, rec.Body.String())
+					}
+				})
 			}
 		})
 	}
