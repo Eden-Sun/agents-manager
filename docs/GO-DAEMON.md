@@ -90,15 +90,20 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 
 ### ledger
 
-資料層在 `internal/ledger`。bot 的讀寫權限判斷仍在 Rust；承辦人必須是專案管理入口的檢查在寫入交易內做。寫入後逐項推 `ledger_updated`。
+資料層在 `internal/ledger`。三條路由都收使用者與 bot（`UserAndBot`，憑證錯誤與 service 由 Go 的認證層直接回）：同專案的 bot 能讀；寫入限使用者與專案管理入口（expert 的頂層 manager、副管理者、`parent_child` 的頂層 bot），其餘回 403 `role_required`。帶 child spawn 憑證的請求由 `deps` 一律轉 Rust。承辦人必須是專案管理入口的檢查在寫入交易內做。寫入後逐項推 `ledger_updated`。
 
 另外轉 Rust：
 
 - axum `Query` 擷取器可能拒絕或解讀不同的 query。
-- 回應可能需要 `deploy_state` 的情形（要看 Rust 的建置 sha 與 repo）：列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目時，在交易內放棄、什麼都不寫再轉。
+- 回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目），而 Go 算不出來時；`PATCH` 在交易內放棄、什麼都不寫再轉。接線端以 `api/ledger.ConfigureDeploy(*ledger.Deploy)` 給 `Exe`（正在服務的 daemon 執行檔路徑，往上找 repo）、`Home`、`FS`、`Exec`、`Hosts`、`LiveSHA`（正在跑的完整建置 sha）後由 Go 回：專案不是這個 repo 時只需要 `Exe` 與 `FS`，是這個 repo 才需要其餘幾項並在本機跑 git（上限 20 秒）。目前還沒有人呼叫 `ConfigureDeploy`，Go 也沒有來源知道正在跑的建置 sha。
 - 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
 
-收件、孤兒回收、代班改派、提醒仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。
+收件、孤兒回收、代班改派、提醒、啟動摘要在 Go 已有程式但還沒接線，正式環境仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。接線時同一件事只能有一邊跑：
+
+- 收件：`internal/ledger/ingest.New`，`IngestUserPrompt` 填 `sendwire.Ext.IngestUserPrompt`，`IngestStartPrompt` 給 `start.Sends`。`start.Relay` 沒有 `Daemon` 欄位，User lane 的 daemon 回合從啟動路徑進來時分辨不出，接線前要先補。`[ledger] auto_ingest` 不在 `ports.ConfigSnapshot`，由接線端注入。
+- 代班改派與摘要：`ledger.DeputyLedger` 填 `relay.Deps.Ledger`。
+- 提醒：`internal/runners/ledgerreminders.New(…).Sweep`，接在 relay 的 deputy sweep 之後；`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
+- 啟動摘要：`ledger.StartupDigestFor`，由 bot 啟動組角色段時呼叫。
 
 ### outbox
 

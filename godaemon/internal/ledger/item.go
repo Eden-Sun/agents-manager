@@ -46,7 +46,8 @@ type Item struct {
 
 type View struct {
 	Item
-	Code string `json:"code"`
+	Code        string  `json:"code"`
+	DeployState *string `json:"deploy_state,omitempty"`
 }
 
 const Columns = `id, project_id, code_no, source_message_id, source_turn_id, ordinal, title, status, accountable_role, owner_bot_id, promised_by_bot_id, relay_request_id, assignment_id, deliverable, next_step, wait_for, due_at, merged_into_id, close_reason, deploy_sha, version, last_reminded_version, last_reminded_stage, last_reminded_at, last_reminded_count, created_at, updated_at`
