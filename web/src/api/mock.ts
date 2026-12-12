@@ -654,6 +654,7 @@ export class MockTransport implements Transport {
       host: 'local',
     },
     grok: null,
+    muse: null,
     agy: {
       five_hour: { used_pct: 43, resets_at: inHours(3) },
       seven_day: { used_pct: 22, resets_at: inHours(120) },
