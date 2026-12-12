@@ -66,11 +66,19 @@ while [ "$_left" -gt 0 ]; do
             else
                 case "${AM_RUN_ID:-}" in '' | *[!A-Za-z0-9_-]*) am_fail ;; esac
                 case "${AM_BOT_ID:-}" in '' | *[!A-Za-z0-9_-]*) am_fail ;; esac
-                _bin=$(CDPATH= cd -P "$(dirname "$0")" && pwd -P) || am_fail
-                _bot_dir=${_bin%/bin}
-                case "$_bin" in */bots/"$AM_BOT_ID"/bin) ;; *) am_fail ;; esac
-                _file=$_bot_dir/$AM_RUN_ID-muse-hooks.json
-                [ "${_arg#hooks=@}" = "$_file" ] && [ ! -L "$_file" ] && [ -f "$_file" ] || am_fail
+                _bin=$(dirname "$0")
+                _suffix=/bots/$AM_BOT_ID
+                case "$_bin" in /*"$_suffix/bin") ;; *) am_fail ;; esac
+                _root=$(CDPATH= cd -P "${_bin%"$_suffix/bin"}" && pwd -P) || am_fail
+                _bot_dir=$_root$_suffix
+                [ ! -L "$_root/bots" ] && [ ! -L "$_bot_dir" ] && [ ! -L "$_bot_dir/bin" ] || am_fail
+                _hooks=${_arg#hooks=@}
+                _hooks_suffix=$_suffix/$AM_RUN_ID-muse-hooks.json
+                case "$_hooks" in /*"$_hooks_suffix") ;; *) am_fail ;; esac
+                _hooks_root=$(CDPATH= cd -P "${_hooks%"$_hooks_suffix"}" && pwd -P) || am_fail
+                [ "$_hooks_root" = "$_root" ] || am_fail
+                _file=$_root$_hooks_suffix
+                [ ! -L "$_file" ] && [ -f "$_file" ] || am_fail
                 _json=$(cat "$_file") && [ -n "$_json" ] || am_fail
                 _hook_env=1
                 _arg="hooks=$_json"
