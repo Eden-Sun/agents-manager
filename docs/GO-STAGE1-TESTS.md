@@ -380,8 +380,17 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| 改專案路徑途中斷線只做一半 | 設定檔寫成新路徑後斷線，`bots.cwd`、附件、pane 別名仍是舊的，重送回 200 卻沒補；`go/s1-q7-project-detach` 修正中，上正式環境前必須合入（#2527） | `I/api/core/projects.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
+
+## 13. 上正式環境前必須合入
+
+合入 `go/stage1` 後把該列刪掉；切換前這張表要是空的。
+
+| 項目 | 不修的後果 | 分支 |
+|---|---|---|
+| 不支援不覆寫改名的檔案系統沒有退路 | 換身份搬對話檔時，`<sid>.jsonl` 從原名消失，只剩備份檔 | `go/s1-q8-noreplace` |
+| 改專案路徑途中斷線只做一半（#2527） | 設定檔是新路徑，`bots.cwd`、附件、pane 別名仍是舊的；重送回 200 卻沒補 | `go/s1-q7-project-detach` |
+| 信任清單與 hook 安裝用不同的鎖 | 多顆 bot 同時啟動時互相蓋掉 `settings.json`／`config.toml`，跳信任框或 hook 沒裝上，而且不報錯 | `go/s1-q9-trust-lock` |
