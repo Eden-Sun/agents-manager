@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func fixture(t *testing.T, path string) string {
@@ -280,4 +282,29 @@ func TestAHostMoveDuringTheMenuReleaseResetsTheClearCount(t *testing.T) {
 	eq(t, e.status(), "blocked", "a read on the wrong host counted toward the release")
 	e.observeMenu()
 	eq(t, e.status(), "unknown", "released")
+}
+
+type hostChangeBeforeFalseSettle struct {
+	fakeHost
+	query string
+}
+
+func (h hostChangeBeforeFalseSettle) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	h.e.exec(h.query)
+	return h.fakeHost.RunIfCurrent(ctx, fence, fn)
+}
+
+func TestFalseBlockedDiscardsTheFrameWhenTheRunChanges(t *testing.T) {
+	for _, tc := range []struct{ name, update, status string }{
+		{"newer herdr status", "UPDATE runs SET agent_status='idle', agent_status_since='2020-01-01T00:00:02.000Z'", "idle"},
+		{"replacement pane", "UPDATE runs SET pane_id='new-pane', native_session_id='new-session'", "blocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := blockedEnv(t, toolRunning(t))
+			e.tr.d.Host = hostChangeBeforeFalseSettle{fakeHost{e}, tc.update}
+			if e.settleTwice() || e.status() != tc.status || e.pushed != 0 || e.flushes != 0 {
+				t.Fatalf("stale frame: status=%s pushes=%d flushes=%d", e.status(), e.pushed, e.flushes)
+			}
+		})
+	}
 }
