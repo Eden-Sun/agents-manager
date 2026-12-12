@@ -973,6 +973,7 @@ export interface KindQuota {
   updated_at: string
   stale: boolean
   host: string
+  error_reason?: string | null
   held_bots?: string[]
   reset_offer_snoozed_until?: string | null
 }

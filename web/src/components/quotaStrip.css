@@ -218,6 +218,22 @@
   background: var(--danger);
 }
 
+.quota-age-hint {
+  margin-left: 2px;
+  font-size: 8px;
+  line-height: 1;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.quota-window-age {
+  flex: 1 1 100%;
+  font-size: 10px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  text-align: right;
+}
+
 .quota-kind {
   flex: none;
   display: inline-flex;
@@ -792,6 +808,7 @@
 
 .quota-pop-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   font-size: 11.5px;

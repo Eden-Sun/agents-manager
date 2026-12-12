@@ -175,9 +175,9 @@ PATH="$TMP/stub:$PATH" AM_RUST_BIN="$BIN" AM_DATA_DIR="$ENG_DATA" AM_PORT_CHECK=
     bash "$ENGINE" rollback-rust --wait 1 --data-dir "$ENG_DATA" --port "$ENG_PORT" >"$TMP/engine.out" 2>&1
 ENG_RC=$?
 if [ "$ENG_RC" -ne 0 ] && grep -q 'daemon-guard: 拒絕停' "$TMP/engine.out"; then
-    ok "rollback-rust 被守門擋下（rc=$ENG_RC）"
+    ok "rollback-rust 被守門擋下（rc=${ENG_RC}）"
 else
-    bad "rollback-rust 沒有被守門擋下（rc=$ENG_RC）：$(cat "$TMP/engine.out")"
+    bad "rollback-rust 沒有被守門擋下（rc=${ENG_RC}）：$(cat "$TMP/engine.out")"
 fi
 if cmp -s "$TMP/engine.before" "$ENG_DATA/daemon.engine"; then
     ok "守門拒絕時選擇檔逐位元組不變（仍是 go）"
@@ -213,9 +213,9 @@ PATH="$TMP/stub:$PATH" AM_RUST_BIN="$BIN" AM_DATA_DIR="$FS_DATA" AM_PORT_CHECK="
     bash "$ENGINE" rollback-rust --wait 1 --data-dir "$FS_DATA" --port "$FS_PORT" >"$TMP/fail.out" 2>&1
 FS_RC=$?
 if [ "$FS_RC" -ne 0 ] && grep -q '無法停止既有 daemon' "$TMP/fail.out"; then
-    ok "停止失敗（rc=$FS_RC）"
+    ok "停止失敗（rc=${FS_RC}）"
 else
-    bad "停止失敗沒有報錯（rc=$FS_RC）：$(cat "$TMP/fail.out")"
+    bad "停止失敗沒有報錯（rc=${FS_RC}）：$(cat "$TMP/fail.out")"
 fi
 if cmp -s "$TMP/fail.before" "$FS_DATA/daemon.engine"; then
     ok "停止失敗後選擇檔已還原（逐位元組與原本相同）"
@@ -249,7 +249,7 @@ PRE_RC=$?
 if [ "$PRE_RC" -ne 0 ] && grep -q '守門拒絕 pid' "$TMP/pre.out"; then
     ok "有一個 pid 不通過（沒拿鎖的同名行程）→ 整批拒絕"
 else
-    bad "整批沒有因為一個 pid 不通過而拒絕（rc=$PRE_RC）：$(cat "$TMP/pre.out")"
+    bad "整批沒有因為一個 pid 不通過而拒絕（rc=${PRE_RC}）：$(cat "$TMP/pre.out")"
 fi
 if [ ! -e "$PRE_MARKS" ] && alive "$PRE_HOLDER"; then
     ok "預檢拒絕時，合格的那顆也沒被 signal（先驗完全部才停）"
@@ -277,7 +277,7 @@ if guard_fake_start "$BIN" "$TMP/fake" "$DEF_DATA" 7788 "$DEF_MARKS"; then
     if [ "$DEF_RC" -ne 0 ] && grep -q 'daemon-guard: 拒絕停' "$TMP/default.out" && alive "$DEF_PID" && [ ! -e "$DEF_MARKS" ]; then
         ok "資料目錄是暫存、埠沒明確給、預設 7788 有人監聽：rollback-rust 拒絕，沒有送任何 signal"
     else
-        bad "預設埠情境沒有被擋下（rc=$DEF_RC）：$(cat "$TMP/default.out") marks=$(cat "$DEF_MARKS" 2>/dev/null)"
+        bad "預設埠情境沒有被擋下（rc=${DEF_RC}）：$(cat "$TMP/default.out") marks=$(cat "$DEF_MARKS" 2>/dev/null)"
     fi
     kill -KILL "$DEF_PID" 2>/dev/null || true
 else

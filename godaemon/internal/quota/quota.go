@@ -25,6 +25,7 @@ const (
 	AgyClaudeGPTWeeklyBucket = "claude_gpt_weekly"
 	ParkedSource             = "parked-assignment"
 	HeldSource               = "queued-prompt-hold"
+	ErrorReasonLoginExpired  = "login_expired"
 )
 
 var KINDS = config.CLIKinds
@@ -102,6 +103,7 @@ type Quota struct {
 	Source            string
 	Account           *string
 	Host              string
+	ErrorReason       *string
 }
 
 type quotaJSON struct {
@@ -118,6 +120,7 @@ type quotaJSON struct {
 	Source            string        `json:"source"`
 	Account           *string       `json:"account"`
 	Host              string        `json:"host"`
+	ErrorReason       *string       `json:"error_reason,omitempty"`
 }
 
 func bucketJSON(w *Window, len time.Duration, now time.Time) *windowJSON {
@@ -144,6 +147,7 @@ func (q Quota) MarshalJSON() ([]byte, error) {
 		Source:            q.Source,
 		Account:           q.Account,
 		Host:              q.Host,
+		ErrorReason:       q.ErrorReason,
 	})
 }
 
@@ -167,6 +171,7 @@ type quotaIn struct {
 	Source            *string       `json:"source"`
 	Account           *string       `json:"account"`
 	Host              *string       `json:"host"`
+	ErrorReason       *string       `json:"error_reason"`
 }
 
 func (q *Quota) UnmarshalJSON(raw []byte) error {
@@ -191,6 +196,7 @@ func (q *Quota) UnmarshalJSON(raw []byte) error {
 		Source:            *in.Source,
 		Account:           in.Account,
 		Host:              *in.Host,
+		ErrorReason:       in.ErrorReason,
 	}
 	return nil
 }
@@ -231,6 +237,10 @@ func (q Quota) Clone() Quota {
 	if q.LimitHit != nil {
 		h := *q.LimitHit
 		q.LimitHit = &h
+	}
+	if q.ErrorReason != nil {
+		r := *q.ErrorReason
+		q.ErrorReason = &r
 	}
 	return q
 }

@@ -4711,6 +4711,8 @@ codex 5 分、claude 60 秒、grok 30 秒；每輪對 `local` + 每台已連線�
 
 - claude 跳過條件：該身份的 `logged_in` 已知（登入答案搭同一次探測回來，還沒答案的仍值得探一次），**而且**上一次成功的 `/usage` 不到 10 分鐘（`USAGE_REFRESH`）。**不看 statusLine 新不新**：以前多一條「60 秒內剛被 statusLine 更新過」，結果安靜的帳號每 60 秒就開一個 `claude -p`，每個都是完整 session，會跟同 config dir 的 bot 搶著換 OAuth token（refresh token 只能用一次，慢的那個被登出），`/usage` 背後的端點也很快 429（2026-09-25 使用者：「mac_builder 的 cc1 一直被登出」）。有 bot 講話的帳號 5h/7d 仍由 statusLine 即時補。十分鐘這條是必要的：statusLine **永遠不含 Fable 週窗與方案名**，而 cc0 這種一直有 bot 在講話的帳號狀態列每 30 秒就刷一次，少了它就每一輪都被跳過——daemon 重啟後那格的 `fable` 再也填不回來（2026-09-16 使用者：「怎麼不 show fable 用量了」；重啟前看得到只是因為 `quota::set` 會沿用舊的 `fable`）。記在記憶體，重啟就當沒問過。
 - grok 同理：沒登入不探；探測失敗後該主機停 5 分鐘再試。`refresh=1` 不受節流，永遠真的探。
+- 一般探測失敗（claude／agy／muse／grok）：第一次等 1 分鐘，連續失敗依序 2、4、8…分鐘遞增，上限是舊值（claude／grok 5 分、agy／muse 15 分）；成功一次就歸零，沒有成功就一直遞增到上限。遞增的計算只有一處（`runners/quota` 的 `growingDelay`，`Backoff.ParkFailure`、Claude 的 `ClaudeProbeState.Park` 與 agy 的 `FencedCooldowns.NoteFailure` 共用）。主機重連造成的作廢（superseded）不算失敗：不進退避、也不歸零。不變的等待：沒登入仍 30 分鐘（claude）、agy 授權被拒的冷卻與限流的等待不變、claude `/usage` 成功後仍要 10 分鐘才再探（`UsageFresh`，失敗後縮短的 1 分鐘不會讓成功之後探得比以前頻繁）。輪詢 tick 本身的節奏不變（例如 muse 每 5 分鐘一輪），退避只是下限：到期後等下一輪 tick 才真的探。
+- codex 登入憑證過期：app-server 回 `401`／`token_expired` 時不覆蓋舊讀數，只在該格標 `error_reason: "login_expired"`（API §12.4）；原始錯誤不進 API／UI，畫面在明細顯示「登入過期，需重新登入」。下一筆成功讀數清除此欄位；沒有舊讀數時各窗為 `null` 但仍標此碼。
 
 ### 14.4 API / WS
 - `GET /api/quota?refresh=1[&host=<name>]`：給 `host` 只重讀那台（不存在 404）。回應永遠是完整 map（每台主機三個基本 kind 都有 key，沒資料 `null`）。
