@@ -51,6 +51,13 @@ func (m *Models) execRaw(ctx context.Context, host, script string, timeout time.
 	if !ok {
 		return ports.ExecResult{}, fmt.Errorf("unknown host `%s`", host)
 	}
+	if host != localHost {
+		path, ok := m.Hosts.RemotePath(ctx, fence)
+		if !ok {
+			return ports.ExecResult{}, fmt.Errorf("host `%s` changed generation; refusing to run", host)
+		}
+		script = hosts.RemotePathPrefix(path) + script
+	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, timeout)

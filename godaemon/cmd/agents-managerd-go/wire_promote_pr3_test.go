@@ -96,6 +96,42 @@ func (pr3PanicSeedDeps) SeedSessionRun(context.Context, string, string, string, 
 	panic("pr3 seed boom")
 }
 
+func TestPR3CancelAfterChildStoppedStillFinishesPromote(t *testing.T) {
+	var repo, cfgDir, dataDir string
+	c := shadowCore(t, pr1Options(t, &repo, &cfgDir, &dataDir))
+	if raw, err := os.ReadFile(filepath.Join(dataDir, "config.toml")); err == nil {
+		if err := os.WriteFile(filepath.Join(c.shadowRoot, "config.toml"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, _ := pr1Seed(t, c, repo, cfgDir)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	live := &pr1LiveDeps{Deps: c.hostSvc.promoter.D, c: c, src: src, onStop: cancel}
+	c.hostSvc.promoter.D = live
+
+	resp, err := c.hosts.cclass.Promoter.Promote(ctx, "pr1child", cclass.PromoteRequest{})
+	if err != nil {
+		t.Fatalf("promote must finish despite caller cancel after stop: %v", err)
+	}
+	newID, _ := resp["bot_id"].(string)
+	if newID == "" || newID == "pr1child" {
+		t.Fatalf("new bot id = %q", newID)
+	}
+	if live.stopCalls != 1 {
+		t.Fatalf("StopBotLocked calls = %d, want 1", live.stopCalls)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM bots WHERE id=? AND managed_by='user' AND parent_bot_id IS NULL", newID); n != 1 {
+		t.Fatalf("new bot must exist as top-level, got %d", n)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM bots WHERE id='pr1child' AND deleted_at IS NULL"); n != 0 {
+		t.Fatalf("child must be retired, live rows = %d", n)
+	}
+	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM intents WHERE kind='promote' AND subject_id='pr1child' AND status IN ('pending','running')"); n != 0 {
+		t.Fatalf("intent must be completed, open = %d", n)
+	}
+}
+
 func TestPR3PanicAfterIntentLeavesIntentOpen(t *testing.T) {
 	var repo, cfgDir, dataDir string
 	c := shadowCore(t, pr1Options(t, &repo, &cfgDir, &dataDir))
@@ -104,8 +140,9 @@ func TestPR3PanicAfterIntentLeavesIntentOpen(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pr1Seed(t, c, repo, cfgDir)
-	c.hostSvc.promoter.D = pr3PanicSeedDeps{Deps: c.hostSvc.promoter.D}
+	src, _ := pr1Seed(t, c, repo, cfgDir)
+	live := &pr1LiveDeps{Deps: c.hostSvc.promoter.D, c: c, src: src}
+	c.hostSvc.promoter.D = pr3PanicSeedDeps{Deps: live}
 
 	_, err := c.hosts.cclass.Promoter.Promote(context.Background(), "pr1child", cclass.PromoteRequest{})
 	if err == nil {
