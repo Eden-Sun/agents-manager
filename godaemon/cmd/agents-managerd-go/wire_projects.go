@@ -8,7 +8,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	gh "github.com/Eden-Sun/agents-manager/godaemon/internal/github"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ledger/ingest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -28,6 +27,12 @@ var projectsGaps = map[string]string{
 	"ledger.StartIngest":   "life：start.Relay 沒有 Daemon 欄位，分不出 daemon 自己排的回合；補上後 start.Sends 的 IngestUserPrompt 給 c.projects.ingest.IngestStartPrompt",
 	"ledger.ReminderSweep": "sup：c.lcRun.peers.SweepChildDone 沒有人接；照 Rust 依序跑 child_done、relay_requests、relay_deputy，最後呼叫 c.projects.sweepReminders",
 	"ledger.Deploy":        "cut：buildSHAFull 與 c.rt.RuntimeMeta.ExePath 是 Go 執行檔自己的，不是線上 daemon 的；接管前 ConfigureDeploy 不呼叫，需要 deploy_state 的回應轉 Rust",
+	"git.Live":             "cut：projgit 只收 live 的 HostExec；影子模式一律轉 Rust，切到 live 的 core 自動接上",
+	"peers.Quotas":         "misc（#2564 M10）：quota.Store 單一實例與 runnersPeersOf 的 quotaIDs／quotaHosts；同一顆要同時放進 c.run.quotaStore 與 c.lcObs.peers.quotas，且早於 projects_api",
+	"lineage.Refresh":      "misc：codex 的 prompt cache 巡檢（promptcache.Refresher）沒有人呼叫；要用 c.lcTurn.ledger.PromptCache()，不是 c.run.promptCache 那顆",
+	"members.Config":       "bots：api/core.Runtime.Config（ConfigWriter）沒有實作，建立、改、刪專案與 bot 回 503 not_wired",
+	"members.Creation":     "bots：api/core.Runtime.Creation（BotCreation）沒有人接",
+	"members.Patching":     "bots：api/core.Runtime.Patching（BotPatching）沒有人接",
 }
 
 type projectsWiring struct {
@@ -118,17 +123,8 @@ func (w projectsWiring) sweepReminders(ctx context.Context) {
 }
 
 func (c *core) remoteHostCfg(host string) (hosts.HostCfg, bool) {
-	cfg, err := c.hosts.cfg.Get()
-	if err != nil {
-		slog.Warn("host settings unreadable", "host", host, "error", err)
-		return hosts.HostCfg{}, false
-	}
-	for _, h := range hostwire.HostCfgs(cfg.Hosts) {
-		if h.Name == host {
-			return h, true
-		}
-	}
-	return hosts.HostCfg{}, false
+	entry, ok := c.hosts.auth.Resolve(host)
+	return entry.Cfg, ok
 }
 
 func (c *core) ledgerAutoIngest(context.Context) bool {
