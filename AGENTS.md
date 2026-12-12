@@ -4,7 +4,7 @@
 
 ## 修正 Bot 直接向 AGM 申請（使用者授權，2026-09-12）
 
-- 修正 Bot 在既有任務範圍內，可直接向 AGM 申請 ownership 協調、跨 Bot 調度、Rust release rebuild 或 daemon 重啟；不必先問使用者是否可以聯絡 AGM，也不必請使用者轉達。
+- 修正 Bot 在既有任務範圍內，可直接向 AGM 申請 ownership 協調、跨 Bot 調度、release rebuild 或 daemon 重啟；不必先問使用者是否可以聯絡 AGM，也不必請使用者轉達。
 - AGM 核對其他 Bot 的 WIP、進行中回合與預計影響後，直接核准、排程或拒絕。AGM 明確核准後，修正 Bot 可直接執行並回報證據，不再要求使用者二次同意。
 - AGM 忙碌或尚未核准時，等待 AGM 調度，不把例行申請退回使用者。此授權限於原任務；刪除設定／歷史等原本明訂需使用者確認的操作仍依既有規則。
 
@@ -13,10 +13,10 @@
 - **禁止在程式碼裡寫註解**（功能性指示除外：Rust `///`／`//!`／`// scratch-guard: allow`、TS/JS `@ts-expect-error`／`@ts-ignore`／`eslint-disable`／`biome-ignore`／`/// <reference`／`@vite-ignore`／`webpackChunkName`／`#__PURE__`、Shell/Python shebang `#!`／`shellcheck`／`coding`／`type: ignore`／`noqa`）；說明寫在 commit 訊息、docs 或 issue。
 
 ## 專案長相
-- `daemon/`：Rust（axum + sqlx/SQLite），唯一狀態源；透過 herdr socket 管 pane，hook 為主、終端快照為備援。
-- `crates/`：從 daemon 抽出去的獨立 crate（crate 拆分專案）：`am-core`／`am-ports`（值型別與窄介面）、`am-config`（設定檔 `ConfigStore`；與 daemon 的連結在 `projection::app_ports_p2`）。這些 crate 的測試由 `scripts/check.sh` 的 `-p <crate>` 另跑。
+- **正式版是 Go**（使用者 2026-12-12）：新功能與修正一律改 `godaemon/`，不再改 Rust；舊 Rust 版停在分支 `rust-legacy`，只供退回與對照。main 裡的 `daemon/`、`crates/` 是凍結的對照與測試資料，不更新、不建置。
+- `godaemon/`：Go daemon（標準庫 `net/http`，沒有 HTTP framework；`coder/websocket`、`modernc.org/sqlite`），唯一狀態源；透過 herdr socket 管 pane，hook 為主、終端快照為備援。
 - `web/`：React + Vite（SPA，沒有 Next.js）＋ zustand，只做投影；dev 版 `agm:5173` 由 `com.agm.dev-server` 維持（`bun run dev`，代理到真 daemon），mock 用 `VITE_MOCK=1`。
-- 正式 UI 嵌在 daemon 二進位裡：前端改完要 `bun run build` **再** `cargo build --release -p agents-managerd` 才會進到 7788。
+- 正式 UI 嵌在 daemon 二進位裡：用 `scripts/ops/go-daemon-build.sh --build-web` 建（在遠端建置機），換版照 [docs/GO-SWAP-RUNBOOK.md](docs/GO-SWAP-RUNBOOK.md)，換上後才會進到 7788。
 
 ## 開工前
 本規範針對直接派在 repo 主樹上的 agent 與它們的子 agent。
@@ -28,38 +28,34 @@
 3. 文件只寫現況：功能做完，把仍有效的決定併進 `docs/SPEC.md`／`docs/API.md`／`docs/UI-DECISIONS.md`，不另留 goal、進度或驗收紀錄檔（git 歷史就是紀錄）。
 
 ## 改動邊界
-- 只改任務需要的檔案與行；共用檔（`store.ts`、`ChatPanel.tsx`、`Sidebar.tsx`、`styles.css`、`api.rs`、`lifecycle/mod.rs`）hunk 要小，新邏輯優先獨立成新檔。
+- 只改任務需要的檔案與行；共用檔（`store.ts`、`ChatPanel.tsx`、`Sidebar.tsx`、`styles.css`、`cmd/agents-managerd-go/wire*.go`）hunk 要小，新邏輯優先獨立成新檔。
 - 不要翻案 `docs/UI-DECISIONS.md` 已定案的決定；新的取捨補寫進去。
 - 改了 API 要同步 `docs/API.md`；改了行為要同步 `docs/SPEC.md`。
-- **新增 API 路由＝在 `daemon/src/bot_scope_matrix.rs` 的允許表登記**（bot principal 是 Allow 還是 Forbidden），推之前跑 `cargo test -p agents-managerd -- bot_scope_matrix`。漏登記 `bot_a_against_bot_b_matches_the_allow_table` 會報 UNLISTED、main CI 變紅（2026-10-04 #839）。
+- **新增 API 路由＝在 `godaemon/internal/auth/policy_table.go` 登記**（bot principal 是 Allow 還是 Forbidden），推之前跑 `internal/auth`、`internal/deps` 與 `cmd/agents-managerd-go` 的測試。
 - 不要加新功能、不要順手重構任務以外的東西。
-- **改注入規則檔會讓全部 bot 的共用 prompt prefix 失效一次**（#1941）：`lifecycle::child_agent_rules`（注入給所有 bot 的規則本文，`crates/am-lifecycle/src/lifecycle/setup.rs`）每顆 bot 逐字相同，改動後所有 bot 的快取都要重算一次。少改、合併改，不為了一句措辭單獨發；規則本文不寫任何一顆 bot 的名字、id、日期或 pane（具體名字只放最後一段）。
-- **debug 建置的堆疊**（#1465）：`tokio::spawn`／`TaskTracker::spawn` 一個大的 async 區塊（幾 KB 以上）寫成 `spawn(Box::pin(async move { … }))`——debug 下 tokio 的 spawn 會把 future 以值一層層傳下去，一個 25 KB 的 future 就吃掉 1 MiB 以上；一個 async fn 裡不要排二十幾段各自 await 大 future 的程式（poll 框是每個 await 暫存的總和），按段拆成函式、各自裝箱（見 `runners/supervisor/runtime.rs` 的 `tick_once`）；呼叫端放的是被呼叫 future 的整個值，所以大框的 async fn 要在**被呼叫端**裝箱（`fn x<'a>(…) -> impl Future<Output = T> + 'a { Box::pin(x_body(…)) }`，見 `start.rs` 的 `start_inner`），在呼叫端 `Box::pin(x())` 沒用。守門是 768 KiB 執行緒上的 `the_plain_bot_gate_path_fits_in_a_768_kib_stack`、`a_controller_tick_fits_in_a_768_kib_stack`、`a_restart_fits_in_a_768_kib_stack`（`per_principal_auth_tests`）。
-- **新增／修改資料表、欄位、索引、trigger（含各子模組的 `migrate`）＝升 `SCHEMA_VERSION`**：在 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後加一行 `(N+1, "<指紋>")`（指紋照 `schema_guard` 測試失敗訊息給的值），不准改既有那幾行。沒升版＝pin 測試紅，而且舊 binary 會照開一個它不懂的 schema。已合流的別人的 schema 變更沒升版時，以主幹現況重算、併進同一版，不要只顧自己那一行。
+- **改注入規則檔會讓全部 bot 的共用 prompt prefix 失效一次**（#1941）：`godaemon/internal/lifecycle/setup/assets/child_agent_rules.md`（注入給所有 bot 的規則本文）每顆 bot 逐字相同，改動後所有 bot 的快取都要重算一次。少改、合併改，不為了一句措辭單獨發；規則本文不寫任何一顆 bot 的名字、id、日期或 pane（具體名字只放最後一段）。
+- **新增／修改資料表、欄位、索引、trigger（含各子模組的 `migrate`）＝升 `SCHEMA_VERSION`**：在 `godaemon/internal/schemaguard/history.go` 最後加一版（指紋照 `schemaguard` 測試失敗訊息給的值，並重新產生 `pinned_gen.go`）。升版後 `rust-legacy` 的執行檔開不了這個 DB，等於不能再退回 Rust，動手前先問使用者，不准改既有那幾行。沒升版＝pin 測試紅，而且舊 binary 會照開一個它不懂的 schema。已合流的別人的 schema 變更沒升版時，以主幹現況重算、併進同一版，不要只顧自己那一行。
 
-## Rust 開發建置
-- Linux／Mac 開發用 `build`／`run` 預設要求 Blaze（`AGM_RUST_ENGINE=blaze`）；設 `AGM_RUST_ENGINE=cargo` 可明確切換原生 Cargo：受管 Cargo shim 在本專案有 `.cargo/agm-blaze` 時自動轉交 `scripts/project-cargo.sh`；尚未刷新 shim 或非受管環境直接使用該腳本。`cargo dev` 建 daemon 也走此入口。
-- 每台主機先跑 `scripts/install-blaze.sh --source`；預設缺工具／工具鏈時直接失敗，不自動退回 Cargo；排錯比對設 `AGM_RUST_ENGINE=cargo`。明確設 `AGM_RUST_ENGINE=auto` 才允許缺工具時退回 Cargo。不要用 `blaze enable` 改使用者全域 Cargo 設定，也不要直接呼叫 Blaze 繞過名額。
-- `test` 一律保留原生 Cargo／既有 r7 分流，即使要求 `AGM_RUST_ENGINE=blaze` 也不走 JIT；專案共用背景服務預設 `RA_JIT_MEMORY_MAX=8G`（軟預算）、`RA_JIT_IDLE_SECS=600`，由上游服務閒置退出回收；不可隨意殺別的工作樹仍使用的服務。
-- release、跨目標、自訂 profile、check／Clippy／fmt、`scripts/check.sh` 與 CI 保留原生 Cargo；Blaze 開發建置不能取代收尾驗證。工具鏈／記憶體與使用方式見 [docs/BUILD-CACHE.md](docs/BUILD-CACHE.md)。
+## Go 開發建置
+- 建置與測試一律走遠端建置機：`scripts/go-remote.sh go vet ./...`、`scripts/go-remote.sh go test ./internal/<套件>/...`（在 `godaemon/` 下跑，送的是目前工作樹）。不在正式機上建整棵樹。
+- 這台機器上不跑會停、起、換 daemon 的腳本或它們的測試（`daemon-swap`、`daemon-engine`、`daemon-start`、`go-front`），只在隔離的遠端機跑。
+- 自動更新（`com.agm.daemon-update.timer`）在流程改成建 Go 之前保持停用。
 
 ## 驗證（收尾前必跑）
 - 等待背景 log 完成用 `scripts/wait-log.py`（用法見 `--help`）。
 - 被派工（尤其 `--expect-result`）時回合結束就等於回報：check／建置／測試不可丟背景就先回「跑完再回報」。背景跑時把結束碼寫進 log（`(… > LOG 2>&1; echo CHECK_RC=$? >> LOG) &`），同一回合用 `scripts/wait-log.py LOG --exit-prefix CHECK_RC= --timeout 540` 等，逾時再等，有結果才回報（shell 前景單次上限約 10 分鐘）。
 - **agy 例外**（#2338）：agy 的 `run_command` 結束時會殺掉它的整棵子行程樹，同一指令裡 `&` 丟出去的 check 會跟著 wait-log 逾時一起死，永遠等不到 `CHECK_RC`。agy 一律前景分段：`timeout 580 scripts/check.sh changed > LOG 2>&1; echo CHECK_RC=$? >> LOG`，逾時（`CHECK_RC=124`）就用同一指令再跑（cargo 快取會接續）；真要背景就用 `systemd-run --user --collect` 脫離行程樹。任何 kind 在 wait-log 逾時時都先確認 check 還在跑（log 有在更新、自己記的 PID 還在），不在就重跑；不要用 timer／schedule 空等。
 - 開始驗證前，必讀 [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)；完整的負載閘、Mac 原生驗證、UI 真畫面與 CI 分工都在該檔，這裡不複製第二份。
-- **推送前不跑 Rust 建置**（使用者 2026-12-12，太慢太吃資源）：`scripts/check.sh changed` 改到 Rust 時預設不叫 cargo，只印「Rust 建置已略過，未驗證」；web／ops／ob／go 的檢查照舊。也不要自己另跑 `cargo check`／`test`／`clippy`。Rust 改動推自己的分支，commit 訊息與回報都標「Rust 未驗證」，由 lead 安排統一驗；lead 指派你驗時才設 `CHECK_RUST=1`。
+- **不建置、不測試 Rust**（使用者 2026-12-12）：不跑 `cargo check`／`test`／`clippy`。Go 改動推送前 `go vet` 要乾淨、碰到的套件與 `cmd/agents-managerd-go` 測試要綠；共用基礎的改動由 lead 合併時跑整套。
 - 在自己的 worktree 跑 `CHECK_MAX_LOAD=40 scripts/check.sh changed`；共用基礎或大範圍改動才依細則擴大，不為保險另跑整樹或等待 GitHub Actions。
-- 修改 shell／行程／signal 或平台差異仍須 Mac 原生驗證（`macos-local` 會編 Rust，推送前先不跑，標「Mac 未驗證」由 lead 一起安排）；UI 改動仍須 agent-browser 真畫面驗證。不可把未執行或中斷的檢查報成通過。
-
-- clippy 的固定範圍：`cargo clippy --workspace --exclude agents-manager-desktop --exclude agents-managerd --lib --bins`，另跑 `cargo clippy -p agents-managerd --all-targets`（完整用法見驗證細則）。
+- 修改 shell／行程／signal 或平台差異仍須 Mac 原生驗證（標「Mac 未驗證」由 lead 一起安排）；UI 改動仍須 agent-browser 真畫面驗證。不可把未執行或中斷的檢查報成通過。
 
 ## 提交
 - 只在自己的 worktree 改與 commit；只 `git add` 自己改的檔案與 hunk（混檔用 `git apply --cached` 過濾），一個功能一個 commit。
-- **推完不必等 CI**：`scripts/check.sh changed` 綠了就推、繼續做事。有 Rust 改動時，綠只代表 web／ops／ob／go 過了：只推自己的分支、標「Rust 未驗證」，由 lead 安排統一驗。`ubuntu-ci` 之後回報紅燈時，紅的是你造成的就修；不是就回報派工者，指出**哪一條測試、哪個 sha**（log 在 agm-host 的 `~/.cache/agents-manager/ci/logs/<sha>.log`）。
+- **推完不必等 CI**：`scripts/check.sh changed` 綠了就推、繼續做事。`ubuntu-ci` 之後回報紅燈時，紅的是你造成的就修；不是就回報派工者，指出**哪一條測試、哪個 sha**（log 在 agm-host 的 `~/.cache/agents-manager/ci/logs/<sha>.log`）。
 - 訊息：`feat(scope): …` / `fix(scope): …` / `perf` / `docs` / `chore`，scope 用 `daemon` / `web` / `hosts` / `quota` 等，第一行說**為什麼**。
 - 回報 commit hash，讓派工者在主樹只做 `git -C <主樹> merge --ff-only <你的分支>`；需要 rebase 時在自己的 worktree 做完再推自己的分支，禁止在主樹 stash、`checkout --` 或 autostash。
-- 不要 push 已知編不過的 HEAD；Rust 沒編過就照實標「Rust 未驗證」（別人的半成品被你的 commit 依賴到時，把那部分一起帶上並在訊息裡註明）。整合完成後移除自己的 worktree：`git worktree remove .claude/worktrees/<你的 agent 名>`。
+- 不要 push 已知編不過的 HEAD（別人的半成品被你的 commit 依賴到時，把那部分一起帶上並在訊息裡註明）。整合完成後移除自己的 worktree：`git worktree remove .claude/worktrees/<你的 agent 名>`。
 
 ## daemon 重啟
 預設**不要**自己重啟（其他 agent 與使用者正在用）。回報時寫「需要重啟 daemon 才生效」。派工者或使用者明確允許時，**禁止**在 agent shell 裡直接 `nohup … & disown`（`agy` 的 `run_command` 結束會連坐 SIGKILL 子行程樹，且非預設身份的 `$HOME` 會錯）；優先走 `scripts/ops/daemon-swap.sh` 或透過 `systemd-run --user`（Linux）／`launchctl submit`（Mac）呼叫 `scripts/ops/daemon-start.py` 脫離父行程樹並清掉 bot 環境變數：
@@ -75,7 +71,7 @@ XDG_RUNTIME_DIR="/run/user/$(id -u)" systemd-run --user --collect -p Type=forkin
 - **派任何 issue 之前先認領**（#425）：`python3 scripts/agm.py issue claim <n> --child <子 agent 名> --worktree <path> --branch <b>`（部署過的總管用 `bin/agm issue claim …`）。回 exit 3 就是別的 bot 正在做——**不要派**，看它印出的 `claimed_by` 去協調。動靜只看當事人 marker，不被他人留言或 issue updatedAt 刷新；持有人每 24 小時至少 `agm issue touch <n>` 一次（或留 claim／release），24 小時都沒動靜的認領才可以接手（它會自己判斷並在留言裡講）。child 收尾（或你決定不做了）時 `agm issue release <n>`；票關掉就不用。
 - 名稱一律 `<你的 agent 名>-<字尾>`（`$AM_AGENT_NAME` 有值；PATH 上的 `herdr` shim 會自動補前綴），daemon 才會把它掛在你底下。
 - 子 pane 用 `herdr pane split --pane $HERDR_PANE_ID`，帳號與 hook 環境會繼承。
-- 子 agent 一樣要遵守本檔；派工 prompt 必須帶上：「先 `git worktree list` 找自己的 `.claude/worktrees/<你的 agent 名>`，沒有就 `git worktree add .claude/worktrees/<你的 agent 名>-<字尾> -b <分支>`；只在自己的 worktree 改與 commit，禁止在主樹 `git stash` / `--autostash` / `git checkout --`，只 `git add` 自己的檔案，收尾前跑 `scripts/check.sh changed`（不跑 Rust 建置，Rust 改動標「Rust 未驗證」），推完不等 CI（完整驗證由 ubuntu-ci 背景跑，commit status `ubuntu-ci` 紅了再處理），完成後移除自己的 worktree。」
+- 子 agent 一樣要遵守本檔；派工 prompt 必須帶上：「先 `git worktree list` 找自己的 `.claude/worktrees/<你的 agent 名>`，沒有就 `git worktree add .claude/worktrees/<你的 agent 名>-<字尾> -b <分支>`；只在自己的 worktree 改與 commit，禁止在主樹 `git stash` / `--autostash` / `git checkout --`，只 `git add` 自己的檔案，收尾前跑 `scripts/check.sh changed`（只改 Go，不改也不建置 Rust），推完不等 CI（完整驗證由 ubuntu-ci 背景跑，commit status `ubuntu-ci` 紅了再處理），完成後移除自己的 worktree。」
 - 派工只走 herdr pane：禁止用 CLI 內建子代理（Claude 的 `Agent`／`Task`／`Workflow`、codex／grok 的同類功能）或在自己 pane 另起 agent CLI 做事，AG Man 追不到。
 - 開子 agent 一律 `herdr agent start <名稱> --kind … --pane <新 pane>`；**禁止** `herdr pane run <pane> "claude …"`／`"codex …"` 在新 pane 直接起 CLI（就算加了 `--name`）：那樣 agent 在 herdr 沒有名稱，AG Man 認領不到。要換身份（別的帳號）就加 `--identity <身份>`（寫在 `--` 之前；這台可用的身份看 `$AM_IDENTITIES`，issue #1775）。
 - 子 agent 不再開子 agent（pane 有 `$AM_CHILD_OF`，shim 會 exit 77 拒絕 `agent start`）：要人手就在回報裡寫清楚，由 parent 決定重用閒置 child 或另開兄弟。派工 prompt 要帶上這條。
