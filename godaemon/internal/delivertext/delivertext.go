@@ -65,6 +65,19 @@ func deliverText(text string, items []attachment) string {
 	return strings.TrimRightFunc(s.String(), unicode.IsSpace)
 }
 
+type File struct {
+	Mime string
+	Path string
+}
+
+func Attached(text string, files []File) string {
+	items := make([]attachment, len(files))
+	for i := range files {
+		items[i] = attachment{Mime: &files[i].Mime, Path: &files[i].Path}
+	}
+	return deliverText(text, items)
+}
+
 func compose(text string, raw *string) string {
 	var q replyQuote
 	if raw == nil || serdejson.UnmarshalString(*raw, &q) != nil || q.MessageID == nil || q.Who == nil || q.When == nil || q.Quote == nil {

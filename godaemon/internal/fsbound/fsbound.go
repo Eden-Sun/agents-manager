@@ -216,6 +216,9 @@ func RemoveEmptyDir(dir *os.File, name string, child *os.File) error {
 }
 
 func UnlinkIn(dir *os.File, name string) error {
+	if err := entryName(name); err != nil {
+		return err
+	}
 	return unix.Unlinkat(FdOf(dir), name, 0)
 }
 
