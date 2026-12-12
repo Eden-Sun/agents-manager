@@ -3224,9 +3224,10 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 
 ## muse 地基（go-p3，#2564 M1，`internal/muse`）
 
-- `muse.go`＝`crates/am-base/src/muse.rs`（模型清單、額度、指令列），`identity.go`＝`muse_identity.rs`（身分、環境隔離、登入判讀、版本、影子目錄腳本），`hook.go`＝`muse_hook.rs`（hook 設定、payload 整形、從 session log 補使用者訊息）。只有純函式與受限讀檔；kind 清單、啟動、模型與額度的輪詢由各自的單接。
+- `muse.go`＝`crates/am-base/src/muse.rs`（模型清單、額度、指令列），`identity.go`＝`muse_identity.rs`（身分、環境隔離、登入判讀、版本、影子目錄腳本），`hook.go`＝`muse_hook.rs`（hook 設定、payload 整形、從 session log 補使用者訊息）。除 `shadow.go` 外只有純函式與受限讀檔；模型與額度的輪詢由 M6 接。
 - hook 接收（M5）：`internal/cmd/hook` 丟掉背景 thread 與被截斷的 `PostLLMCall`、`Stop` 補 `agm_user_text`；`hookinbox.Accept` 入庫前 `Normalize`；`hookrecv.Classify` 正規化後只有 `SessionStart`／`Stop`／`StopFailure`／`Interrupt` 走 claude 分類，其餘忽略。`hookproc` 與 claude 同路的只有送出開回合、記 prompt id、接回 session 三處；認證失敗標登入、喚醒閒置、compact、背景工作、權限通知都不含 muse（照 Rust）。
-- `ensure_shadow`（在主機上執行 `ShadowSH`）不在這裡，留給啟動那張單。
+- `shadow.go`＝`ensure_shadow`：在 bot 或身分所在的主機執行 `ShadowSH`，經 `HostExecPort` 核對 fence；本機上限 20 秒、遠端 30 秒。啟動（`setup.PaneEnvForFence`）與身分登入（`identitylogin`）共用，失敗只記警告、照常繼續，同 Rust。
+- 啟動（M4）：參數順序是 `LaunchArgs`、權限、HUD、`-c hooks=…`，之後才是模型、身分與 bot 自己的參數；`resume <id>` 接在最後（codex 才放最前）。pane env 合併完身分、bot 與 role overlay 之後才 `IsolatePaneEnv`；人設寫 `persona.md`，路徑放 `TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE`，寫不進去就不啟動。pane 起好後另送 `PaneUnsetLine`，送失敗只記警告。子 agent 原地重啟不帶 `LaunchArgs`、HUD 與 hook，同 Rust。
 - `LoginScreen` 的欄位與 `runners/loginassist.Screen` 相同、可直接轉型；定義放這裡是因為 Rust 的 `login_assist` 會呼叫 muse 的解析，反過來匯入會循環。
 - `Option<bool>`／`Option<String>` 改成 `(值, 有沒有)`；`IsBackgroundThread`、`DataDir` 的 `XDG_DATA_HOME`、`Enrich` 的目錄以空字串代表沒有（Rust 對空字串與 `None` 的結果相同）。`Latest` 解析失敗時，冒號後面是 Go 的 JSON 錯誤文字，其餘錯誤訊息與 Rust 相同。
 - `testdata/cases.json` 是輸入，`testdata/rust_golden.txt` 是 Rust 對每一筆的輸出（一行一筆 JSON），`rust_test.go` 逐位元組比對。重產：在 `crates/am-base/src/lib.rs` 暫時加 `#[cfg(test)] #[path = "../../../godaemon/internal/muse/testdata/golden_gen.rs"] mod muse_golden_gen;`，跑 `cargo test -p am-base --lib muse_golden_gen -- --nocapture`，取 `GOLDEN ` 開頭的行、去掉前綴寫回，再還原 `lib.rs`。

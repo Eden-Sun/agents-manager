@@ -6,6 +6,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -21,6 +22,7 @@ func wireHostLogins(c *core) error {
 		Hosts: c.hosts.auth, Shells: w.shells, Clients: w.clients, Herdr: c.rt.HerdrPort, Assist: w.assist,
 		Tools: c.hosts.recheck.Deps, Recheck: c.hosts.recheck, Prompts: c.lcTurn.logins,
 		HostChanged: c.hosts.changes.HostChanged, Detect: c.hosts.conns.loops.Detect, Lifetime: c.lifetime(),
+		Muse: muse.Shadow{Exec: c.rt.HostExec},
 	})
 	if err != nil {
 		return err

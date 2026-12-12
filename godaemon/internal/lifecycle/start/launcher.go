@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -124,6 +125,11 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 	if bot.Kind == "agy" && restricted == nil {
 		if path, ok := setup.PersonaPath(out.ShimDir); ok {
 			env["AM_PERSONA_FILE"] = path
+		}
+	}
+	if bot.Kind == muse.Kind && restricted == nil {
+		if path, ok := setup.PersonaPath(out.ShimDir); ok {
+			env[musePersonaEnv] = path
 		}
 	}
 	if md.CLIDocsDisabled() {
