@@ -19,17 +19,22 @@ func liveAssembly(t *testing.T) *core {
 	}
 	t.Cleanup(c.closeShadowResources)
 	t.Cleanup(releaseRouteRuntimes)
+	assemblyHome(t)
+	c.rt = newRuntimeSet(c)
+	if err := c.wireDomains(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func assemblyHome(t *testing.T) {
+	t.Helper()
 	home, err := os.MkdirTemp("", "am-live-home-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	t.Setenv("HOME", home)
-	c.rt = newRuntimeSet(c)
-	if err := c.wireDomains(); err != nil {
-		t.Fatal(err)
-	}
-	return c
 }
 
 func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {
