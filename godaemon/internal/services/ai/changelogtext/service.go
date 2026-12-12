@@ -22,9 +22,10 @@ import (
 )
 
 const (
-	UseCase    = "changelog_translate"
-	localHost  = "local"
-	retryFloor = time.Minute
+	UseCase      = "changelog_translate"
+	localHost    = "local"
+	retryFloor   = time.Minute
+	writeTimeout = 10 * time.Second
 )
 
 var autoKinds = []string{"claude", "codex", "herdr", "agy", "grok"}
@@ -48,6 +49,7 @@ type Service struct {
 
 	gate         sync.Mutex
 	settled      bool
+	started      bool
 	pruning      atomic.Bool
 	warnLegacy   sync.Once
 	retryMu      sync.Mutex
@@ -71,14 +73,20 @@ func (s *Service) settings() (config.Config, limits, bool) {
 
 func (s *Service) locked(ctx context.Context, f func(st store)) {
 	s.gate.Lock()
-	first := !s.settled
-	if first {
-		s.store().settle(ctx, db.Now())
-		s.settled = true
+	settled := false
+	if !s.settled && !s.started {
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+		err := s.store().settle(work, db.Now())
+		cancel()
+		if err == nil {
+			s.settled, settled = true, true
+		} else {
+			slog.Warn("changelog translation recovery failed", "error", err)
+		}
 	}
 	f(s.store())
 	s.gate.Unlock()
-	if first {
+	if settled {
 		s.schedulePrune()
 	}
 }
@@ -133,7 +141,9 @@ func (s *Service) body(ctx context.Context, q Query, enabled func(ctx context.Co
 	default:
 		out = enabled(ctx, planInput(kind, lim, reply.Sections))
 	}
-	s.locked(ctx, func(store) {})
+	if !reply.Found || on && targets[lim.lang] == "" {
+		s.locked(ctx, func(store) {})
+	}
 	out["auto"] = cfg.ChangelogTranslate.Auto
 	return out, true
 }
@@ -229,19 +239,24 @@ func (s *Service) decide(ctx context.Context, st store, p plan) (map[string]any,
 	if !exists {
 		j = p.blank()
 	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
 	path, id := st.path(p.fp), db.NewULID()
 	j.Attempts = append(j.Attempts, attempt{ID: id, StartedAt: db.Now(), State: stateReserved, RequestedModel: p.lim.model})
-	if st.save(ctx, path, j) != nil {
+	if st.save(work, path, j) != nil {
 		return failedView("http", "ledger"), nil
 	}
 	a := j.last()
 	a.State, a.Sent = stateInFlight, true
-	if st.save(ctx, path, j) != nil {
+	if st.save(work, path, j) != nil {
 		why, at := "not_sent", db.Now()
 		a.State, a.Sent, a.Error, a.FinishedAt = stateInterrupted, false, &why, &at
-		_ = st.save(ctx, path, j)
+		repair, stop := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+		_ = st.save(repair, path, j)
+		stop()
 		return jobView(true, j, ""), nil
 	}
+	s.started = true
 	return jobView(true, j, ""), &sending{fp: p.fp, attempt: id, request: claudeapi.Request{
 		Endpoint: p.lim.endpoint, Key: key, Model: p.lim.model, Effort: p.lim.effort, MaxTokens: p.lim.maxTokens,
 		Timeout: time.Duration(p.lim.timeoutMS) * time.Millisecond, Format: outputSchema(), Prompt: p.prompt(),
@@ -279,8 +294,11 @@ func (s *Service) run(ctx context.Context, send sending) {
 	}
 	s.gate.Lock()
 	s.finish(ctx, send, out, usage, failed)
+	settled := s.settled
 	s.gate.Unlock()
-	s.schedulePrune()
+	if settled {
+		s.schedulePrune()
+	}
 }
 
 func (s *Service) finish(ctx context.Context, send sending, out claudeapi.Outcome, usage *claudeapi.Usage, failed *claudeapi.Error) {
