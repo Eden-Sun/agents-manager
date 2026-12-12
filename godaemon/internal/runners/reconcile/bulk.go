@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -111,13 +112,27 @@ func (b *Bulk) authorityIsCurrent(ctx context.Context, r scopedRestart) bool {
 	return r.fence.HostID == r.scope.Host && b.deps.Hosts.IsCurrent(ctx, *r.fence)
 }
 
+type freshBackgroundJobs interface {
+	ReadOnce(ctx context.Context, run db.Run, kind string) (uint32, bool)
+}
+
 func (b *Bulk) candOf(ctx context.Context, run db.Run, bot db.Bot) (Cand, error) {
 	notice := strOr(run.UpdateNotice)
 	defaultSession := strOr(run.HerdrSession) == "default" || strOr(bot.HerdrSession) == "default"
 	child := bot.ManagedBy == "child" || nonEmpty(bot.ParentBotID)
 	hasUpdate := strings.TrimSpace(notice) != ""
+	jobsUnreadable := false
 	if run.AgentStatus == "idle" && hasUpdate && !child && !defaultSession {
-		b.deps.Jobs.Refresh(ctx, run, bot.Kind)
+		if bot.Kind == muse.Kind {
+			fresh, ok := b.deps.Jobs.(freshBackgroundJobs)
+			if !ok {
+				jobsUnreadable = true
+			} else if _, readOK := fresh.ReadOnce(ctx, run, bot.Kind); !readOK {
+				jobsUnreadable = true
+			}
+		} else {
+			b.deps.Jobs.Refresh(ctx, run, bot.Kind)
+		}
 	}
 	var turn *db.Turn
 	err := b.deps.Store.Read(func(q db.CoreConn) error {
@@ -140,8 +155,9 @@ func (b *Bulk) candOf(ctx context.Context, run db.Run, bot db.Bot) (Cand, error)
 		NeedsManualInstall: updatesByRestart(bot.Kind) && strings.Contains(notice, "需安裝"),
 		TurnInFlight:       turn != nil,
 		DefaultSession:     defaultSession,
+		JobsUnreadable:     jobsUnreadable,
 	}
-	if n, ok := b.deps.Jobs.Known(run.ID); ok {
+	if n, ok := b.deps.Jobs.Known(run.ID); ok && !jobsUnreadable {
 		c.BackgroundJobs = &n
 	}
 	return c, nil

@@ -36,6 +36,9 @@ func (c *core) museRunningVersion(ctx context.Context, run db.Run) (*string, err
 	if err != nil {
 		return nil, err
 	}
+	if len(shell.ForegroundProcesses) == 0 {
+		return nil, errMusePaneUnreadable
+	}
 	argvs := make([]string, len(shell.ForegroundProcesses))
 	for i, p := range shell.ForegroundProcesses {
 		argvs[i] = p.Command()

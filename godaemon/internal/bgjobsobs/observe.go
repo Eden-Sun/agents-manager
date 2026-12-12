@@ -42,6 +42,23 @@ func (d Deps) record(ctx context.Context, run db.Run, kind string, n uint32) {
 	}
 }
 
+func (d Deps) ReadOnce(ctx context.Context, run db.Run, kind string, read func(ctx context.Context, run db.Run, lines uint32) (string, bool)) (uint32, bool) {
+	if kind == muse.Kind {
+		if run.State != "running" || run.PaneID == nil || d.MuseShells == nil {
+			return 0, false
+		}
+		n, ok := d.MuseShells(ctx, run, *run.PaneID)
+		if ok {
+			d.record(ctx, run, kind, n)
+		}
+		return n, ok
+	}
+	if !d.Refresh(ctx, run, kind, read) {
+		return 0, false
+	}
+	return d.Counts.Known(run.ID)
+}
+
 func (d Deps) RetainRuns(active []string) { d.Counts.RetainRuns(active, d.RetainHooks) }
 
 func (d Deps) Refresh(ctx context.Context, run db.Run, kind string, read func(ctx context.Context, run db.Run, lines uint32) (string, bool)) bool {

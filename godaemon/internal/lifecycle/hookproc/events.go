@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -201,9 +202,21 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if k.Reason == hookrecv.FailureInterrupted {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
-	if k.Reason == hookrecv.FailureAuth && (e.provider == "claude" || e.provider == "agy" || e.provider == "muse") && e.admitted != nil {
-		if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
-			slog.Warn("could not flag the login of a bot after an auth failure", "bot", e.bot.Name, "error", err)
+	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
+		flagLogin := e.provider == "claude" || e.provider == "agy"
+		if e.provider == muse.Kind {
+			text := ""
+			if v, ok := str(e.body.Payload, "last_assistant_message", "lastAssistantMessage"); ok {
+				text = v
+			} else if v, ok := str(e.body.Payload, "error_details", "errorDetails"); ok {
+				text = v
+			}
+			flagLogin = muse.IsAuthFailureLine(text)
+		}
+		if flagLogin {
+			if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
+				slog.Warn("could not flag the login of a bot after an auth failure", "bot", e.bot.Name, "error", err)
+			}
 		}
 	}
 	seen, err := p.seenTurn(ctx, e.bot.ID, k.SessionID, k.TurnID)
