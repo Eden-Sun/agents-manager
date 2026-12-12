@@ -53,8 +53,18 @@ const (
 )
 
 func (p agyPool) bucket() string {
+	return p.buckets(false)
+}
+
+func (p agyPool) buckets(weekly bool) string {
 	if p == agyClaudeGPT {
+		if weekly {
+			return quota.AgyClaudeGPTWeeklyBucket
+		}
 		return quota.AgyClaudeGPTBucket
+	}
+	if weekly {
+		return quota.AgyGeminiWeeklyBucket
 	}
 	return quota.AgyGeminiBucket
 }
@@ -361,37 +371,95 @@ func (s *Marker) recordClaude(ctx context.Context, host string, m mark) (quota.L
 	return hit, s.store(ctx, key, *q, hit)
 }
 
+func agyWindowCritical(w *ports.Window) bool {
+	return w != nil && 100-w.UsedPct < quota.CriticalRemainingPct
+}
+
+func agyHitIsWeekly(m mark, five, week *ports.Window) bool {
+	lower := strings.ToLower(m.line)
+	if strings.Contains(lower, "5-hour usage limit reached") {
+		return false
+	}
+	if strings.Contains(lower, "weekly") {
+		return true
+	}
+	if screen, ok := classify.AgyResetUntil(m.line, m.at); ok {
+		until, okU := quota.ParseUTC(screen)
+		at, okAt := quota.ParseUTC(m.at)
+		if okU && okAt {
+			if until.Sub(at) > quota.FiveHourLen {
+				return true
+			}
+			if week != nil && week.ResetsAt != nil {
+				if resets, okR := quota.ParseUTC(*week.ResetsAt); okR {
+					diff := until.Sub(resets)
+					if diff < 0 {
+						diff = -diff
+					}
+					if diff <= quota.SameWindowSlack {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return agyWindowCritical(week) && !agyWindowCritical(five)
+}
+
+func agyHitKey(message string) string {
+	lower := strings.ToLower(message)
+	if at := strings.Index(lower, "resets in"); at >= 0 {
+		lower = strings.TrimRightFunc(lower[:at], func(r rune) bool { return r == ' ' || r == '.' })
+	}
+	return lower
+}
+
 func (s *Marker) recordAgy(ctx context.Context, host string, m mark) (quota.LimitHit, error) {
 	key, q, err := s.load(ctx, host, "agy", m.identity)
 	if err != nil {
 		return quota.LimitHit{}, err
 	}
 	hit := m.hit()
-	if old := s.standing(q); old != nil && old.Message == hit.Message {
-		return *old, nil
-	}
+	hit.Message = classify.AgyHitMessage(m.line)
 	if q == nil {
 		q = newSnapshot(host, "agy-limit-hit", m.identity)
 	}
-	window := &q.FiveHour
+	five, week := &q.FiveHour, &q.SevenDay
 	if m.banner.pool == agyClaudeGPT {
-		window = &q.ClaudeGPTFiveHour
+		five, week = &q.ClaudeGPTFiveHour, &q.ClaudeGPTWeekly
 	}
-	var reading *string
-	if w := *window; w != nil && w.ResetsAt != nil {
-		reset, ok := quota.ParseUTC(*w.ResetsAt)
-		at, okAt := quota.ParseUTC(m.at)
-		if ok && okAt && reset.After(at) {
-			reading = w.ResetsAt
+	weekly := agyHitIsWeekly(m, *five, *week)
+	if old := s.standing(q); old != nil && agyHitKey(old.Message) == agyHitKey(hit.Message) {
+		if laterUntil(old.Until, hit.Until) {
+			hit.Until = old.Until
+		}
+		if oldAt, okOld := quota.ParseUTC(old.At); okOld {
+			if at, okAt := quota.ParseUTC(hit.At); okAt && oldAt.After(at) {
+				hit.At = old.At
+			}
+		}
+		if old.Bucket != nil && (*old.Bucket == quota.AgyGeminiWeeklyBucket || *old.Bucket == quota.AgyClaudeGPTWeeklyBucket) {
+			weekly = true
 		}
 	}
-	if reading != nil {
-		hit.Until = reading
+	hit.Bucket = some(m.banner.pool.buckets(weekly), true)
+	window := five
+	if weekly {
+		window = week
+	}
+	if _, hasScreen := classify.AgyResetUntil(m.line, m.at); !hasScreen {
+		if w := *window; w != nil && w.ResetsAt != nil {
+			reset, ok := quota.ParseUTC(*w.ResetsAt)
+			at, okAt := quota.ParseUTC(m.at)
+			if ok && okAt && reset.After(at) {
+				hit.Until = w.ResetsAt
+			}
+		}
 	}
 	if w := *window; w != nil {
 		at := m.at
 		w.UsedPct, w.ObservedAt = 100, &at
-		if reading == nil {
+		if w.ResetsAt == nil {
 			w.ResetsAt = hit.Until
 		}
 	} else {

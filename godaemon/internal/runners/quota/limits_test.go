@@ -75,6 +75,25 @@ func TestPickLimitHitIgnoresExpiredAndOtherModelBuckets(t *testing.T) {
 	if got := PickLimitHit(nil, []string{"k"}, &model, quotas, now, nil); got != nil {
 		t.Fatal("a bucket that does not cover the running model must not block")
 	}
+	weeklyBucket := qm.AgyGeminiWeeklyBucket
+	weekly := hitWithUntil("2026-12-06T10:00:00.000Z", &weeklyBucket)
+	quotas = map[string]qm.Quota{"k": quotaWithHit(weekly)}
+	if got := PickLimitHit(nil, []string{"k"}, &model, quotas, now, nil); got == nil {
+		t.Fatal("a weekly gemini hit must block a gemini bot")
+	}
+	claudeModel := "claude-opus-5-5-high"
+	if got := PickLimitHit(nil, []string{"k"}, &claudeModel, quotas, now, nil); got != nil {
+		t.Fatal("a weekly gemini hit must not block a claude bot")
+	}
+	gptWeeklyBucket := qm.AgyClaudeGPTWeeklyBucket
+	gptWeekly := hitWithUntil("2026-12-06T10:00:00.000Z", &gptWeeklyBucket)
+	quotas = map[string]qm.Quota{"k": quotaWithHit(gptWeekly)}
+	if got := PickLimitHit(nil, []string{"k"}, &claudeModel, quotas, now, nil); got == nil {
+		t.Fatal("a weekly claude/gpt hit must block a claude bot")
+	}
+	if got := PickLimitHit(nil, []string{"k"}, &model, quotas, now, nil); got != nil {
+		t.Fatal("a weekly claude/gpt hit must not block a gemini bot")
+	}
 }
 
 func TestBaseFromIdentitiesSharesTheDefaultOnlyWhenItDoes(t *testing.T) {

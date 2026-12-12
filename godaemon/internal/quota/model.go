@@ -28,9 +28,9 @@ func IsClaudeGPTModel(model string) bool {
 func BucketBlocksModel(bucket, model *string) bool {
 	if bucket != nil {
 		switch *bucket {
-		case AgyClaudeGPTBucket:
+		case AgyClaudeGPTBucket, AgyClaudeGPTWeeklyBucket:
 			return model == nil || IsClaudeGPTModel(*model)
-		case AgyGeminiBucket:
+		case AgyGeminiBucket, AgyGeminiWeeklyBucket:
 			return model == nil || !IsClaudeGPTModel(*model)
 		}
 	}
