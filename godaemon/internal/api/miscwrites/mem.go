@@ -100,7 +100,7 @@ func killProcess(rt *Runtime, r *http.Request) (response, error) {
 	if !rt.Mem.Known(r.Context(), host) {
 		return response{}, unknownHost(host)
 	}
-	out, denied, err := rt.Mem.Service.Kill(r.Context(), host, pid, signal)
+	out, denied, err := rt.Mem.Service.Kill(context.WithoutCancel(r.Context()), host, pid, signal)
 	switch {
 	case err != nil:
 		return response{}, upstream(err)
