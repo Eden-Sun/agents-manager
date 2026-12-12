@@ -552,6 +552,7 @@ pub async fn post_cli_update(
     Path(host): Path<String>,
     body: Option<Json<CliUpdateIn>>,
 ) -> Result<Response, LcError> {
+    refuse_bot_caller(&headers)?;
     let b = body.map(|Json(b)| b).unwrap_or_default();
     let attempts_file = crate::runners::upstream_update::attempts_path(&app.data_dir);
     if let Some(k) = b.kind.as_deref() {
@@ -2626,6 +2627,30 @@ mod tests {
             Err(LcError::NotFound(_))
         ));
         assert_eq!(fake.installs(), 0, "被拒絕的請求什麼都不跑");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_bot_caller_is_refused_before_the_attempt_record_is_cleared() {
+        let env = crate::testing::env().await;
+        let attempts_file = crate::runners::upstream_update::attempts_path(&env.app.data_dir);
+        crate::runners::upstream_update::record_attempt(&attempts_file, "local", "codex", "0.157.0");
+        let before = std::fs::read_to_string(&attempts_file).unwrap();
+        let mut h = HeaderMap::new();
+        h.insert("X-AM-Bot-Id", "b1".parse().unwrap());
+        let r = post_cli_update(
+            State(env.app.clone()),
+            h,
+            Path("local".to_string()),
+            Some(Json(CliUpdateIn {
+                kind: Some("codex".to_string()),
+                target_version: Some("0.157.0".to_string()),
+            })),
+        )
+        .await;
+        assert!(matches!(r, Err(LcError::Forbidden(ref v)) if v["reason"] == "ui_only"), "帶 bot 身份一律 403");
+        let after = std::fs::read_to_string(&attempts_file).unwrap();
+        assert_eq!(after, before, "被拒絕的 bot 請求不可清掉自動更新嘗試紀錄");
     }
 
     #[tokio::test]
