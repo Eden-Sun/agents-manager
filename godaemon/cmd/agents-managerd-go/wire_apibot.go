@@ -12,7 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -106,7 +105,7 @@ func wireAPIBot(c *core) error {
 	rt := apibotrt.New(apibotrt.Config{Store: c.store, Shutdown: c.lifetime(), Gate: gate})
 	peers := &apibotPeers{Auth: func() apibotAuthority { return c.hosts.authority }}
 	src := apibotSources{c: c, peers: peers}
-	keys := keyfile.Store{Files: c.rt.LocalFS}
+	keys := c.keyStore()
 	env, err := turnenv.New(turnenv.Deps{
 		Config:        src.config,
 		ReadKey:       keys.ReadKey,

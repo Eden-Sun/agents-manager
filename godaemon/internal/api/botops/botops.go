@@ -108,16 +108,6 @@ type handler func(ctx context.Context, rt *Runtime, q request) (map[string]any, 
 
 func route(method, pattern string, gate func(*Runtime) error, h handler) {
 	deps.RouteWrite(method, pattern, Group, deps.UserAndBot, wired(gate, serve(h)))
-	refuse := wired(gate, func(w http.ResponseWriter, _ *http.Request, _ *Runtime) {
-		w.Header().Set("Allow", method)
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	})
-	deps.RouteGroup(pattern, Group, deps.UserAndBot, refuse)
-	for _, other := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		if other != method {
-			deps.RouteWrite(other, pattern, Group, deps.UserAndBot, refuse)
-		}
-	}
 }
 
 func wired(gate func(*Runtime) error, next func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
