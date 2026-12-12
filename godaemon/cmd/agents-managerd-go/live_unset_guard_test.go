@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
 	"reflect"
 	"sort"
 	"strings"
@@ -11,18 +12,13 @@ var liveUnsetKnown = map[string]string{}
 
 func init() {
 	for _, e := range [][2]string{
-		{"botsDomain.api.runtime.ProjRuntime.Relocator.Remote", "unimplemented: remote dir probe; relocate to a remote host returns not_wired"},
-		{"lifeDomain.lcRun.run.Base.Peers.ClaudeWorkingReport", "unset: lcaux default-session path reads ClaudeWorkingUnknown; hai-12 default-herdr area, reported not fixed"},
 		{"lifeDomain.lcRun.run.Base.Peers.CreateImportedBot", "hai-12 owns this (default herdr session import)"},
 		{"lifeDomain.lcRun.run.Base.Peers.DefaultHerdr", "hai-12 owns this (default herdr session poll)"},
-		{"lifeDomain.lcRun.run.Base.Peers.WriteRemotePrivateFile", "unwired: remote claude settings write returns ErrNotWired; share/admin has WritePrivateFiles but no fenced bridge; reported not fixed"},
 		{"lifeDomain.lcRun.run.Base.RT.ConfigProjection.Service.NewID", "unused by runwire callers"},
 		{"lifeDomain.lcRun.run.Base.RT.ConfigProjection.Service.NewToken", "unused by runwire callers"},
 		{"lifeDomain.lcRun.run.Base.RT.ControllerRuntime.Loop.enter", "optional observer, nil-checked"},
 		{"lifeDomain.lcRun.run.Base.RT.ControllerRuntime.Loop.readFailed", "optional observer, nil-checked"},
 		{"lifeDomain.lcRun.run.Base.RT.HerdrPort.Probe.Sleep", "optional, defaults to sleepCtx"},
-		{"lifeDomain.lcRun.run.Base.RT.Transcripts.TranscriptAccess.remoteRollout", "unported: remote codex rollout read; promptcache skips remote refresh silently"},
-		{"rt.Transcripts.TranscriptAccess.remoteRollout", "unported: remote codex rollout read; promptcache skips remote refresh silently"},
 		{"lifeDomain.lcObs.statusline.d.Agy.Store.Herdr", "shadowed: liveAgy overrides Read and LockBot, Store fields unused"},
 		{"lifeDomain.lcObs.statusline.d.Agy.Store.Locks", "shadowed: liveAgy overrides Read and LockBot, Store fields unused"},
 		{"lifeDomain.lcObs.statusline.d.Agy.Store.PaneFor", "shadowed: liveAgy overrides Read and LockBot, Store fields unused"},
@@ -55,7 +51,12 @@ func init() {
 
 var errorType = reflect.TypeOf((*error)(nil)).Elem()
 
+var coreType = reflect.TypeOf(core{})
+
 func skipStateType(t reflect.Type) bool {
+	if t == coreType || t == reflect.PointerTo(coreType) {
+		return true
+	}
 	for t.Kind() == reflect.Ptr {
 		t = t.Elem()
 	}
@@ -110,7 +111,7 @@ func TestLiveLatePortsInMyAreaAreAllAssignedOrKnown(t *testing.T) {
 	roots := map[string]reflect.Value{
 		"lifeDomain":     reflect.ValueOf(c.lifeDomain),
 		"rt.Transcripts": reflect.ValueOf(c.rt.Transcripts),
-		"botsDomain.api.runtime.ProjRuntime.Relocator": reflect.ValueOf(c.botsDomain.api.runtime.ProjRuntime.Relocator),
+		"botsDomain.api.runtime.ProjRuntime.Relocator.Remote": reflect.ValueOf(c.botsDomain.api.runtime.ProjRuntime.Relocator.(projectrelocate.Relocator).Remote),
 	}
 	var got []string
 	for name, v := range roots {

@@ -46,8 +46,8 @@ func (f *remotePrivIO) Stream(context.Context, ports.HostFence, string, []byte) 
 
 type remotePrivLinks struct{}
 
-func (remotePrivLinks) Connected(string) bool      { return true }
-func (remotePrivLinks) RemotePath(string) string   { return "/srv/am" }
+func (remotePrivLinks) Connected(string) bool    { return true }
+func (remotePrivLinks) RemotePath(string) string { return "/srv/am" }
 
 func TestLiveRemoteClaudeSettingsAreWrittenThroughFencedConnection(t *testing.T) {
 	c, err := buildCoreForTest(t, liveFixture(t))
