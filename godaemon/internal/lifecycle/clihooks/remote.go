@@ -99,6 +99,18 @@ func checkRemoteReadSize(store, next string) error {
 	return nil
 }
 
+func (r Remote) preflightFile(ctx context.Context, path string, merge MergeFunc) error {
+	text, err := r.ReadText(ctx, path)
+	if err != nil {
+		return err
+	}
+	next, changed, err := merge(text)
+	if err != nil || !changed {
+		return err
+	}
+	return checkRemoteReadSize(path, next)
+}
+
 func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (bool, error) {
 	for range remoteRaceAttempts {
 		sum, existing, err := r.read(ctx, store)

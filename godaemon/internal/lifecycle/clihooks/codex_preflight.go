@@ -2,19 +2,13 @@ package clihooks
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexhook"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
 )
 
-func (c RemoteCodex) preflightTrust(ctx context.Context, codexHome, root string, policy codexhook.FailurePolicy) error {
-	home, err := c.Home(ctx)
-	if err != nil {
-		return err
-	}
-	root = strings.TrimRight(root, "/")
+func (c RemoteCodex) preflightTrust(ctx context.Context, codexHome, home, root string, policy codexhook.FailurePolicy) error {
 	command := hosts.SHQuote(home + "/" + root + "/" + CodexHookSH)
 	guard := codexhook.GuardRemoteCommand(home + "/" + root + "/" + killguard.RemoteSH)
 	hooksPath, configPath := remoteHooksAndConfig(codexHome)
@@ -66,19 +60,35 @@ func (c RemoteCodex) preflightTrust(ctx context.Context, codexHome, root string,
 			return err
 		}
 	}
-	hooks, positions, err := codexhook.ObservationMerge(hooks, command)
+	_, err = planObservations(hooksPath, configPath, hooks, config, command, true)
+	return err
+}
+
+func planObservations(hooks, config, old, oldConfig, command string, force bool) ([]int, error) {
+	merged, positions, err := codexhook.ObservationMerge(old, command)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := checkRemoteReadSize(hooksPath, hooks); err != nil {
-		return err
+	if !force {
+		if err := codexhook.ObservationExistingTrust(old, oldConfig, hooks, command, positions); err != nil {
+			return nil, err
+		}
 	}
-	next, changed, err = codexhook.ObservationTrust(config, hooksPath, command, positions, true)
+	next, trustChanged, err := codexhook.ObservationTrust(oldConfig, hooks, command, positions, force)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if changed {
-		return checkRemoteReadSize(configPath, next)
+	same, err := jsonEqual(old, merged)
+	if err != nil || same && !trustChanged {
+		return nil, err
 	}
-	return nil
+	if err := checkRemoteReadSize(hooks, merged); err != nil {
+		return nil, err
+	}
+	if trustChanged {
+		if err := checkRemoteReadSize(config, next); err != nil {
+			return nil, err
+		}
+	}
+	return positions, nil
 }
