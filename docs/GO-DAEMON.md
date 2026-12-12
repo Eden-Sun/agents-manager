@@ -2234,7 +2234,7 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 
 ## P3 主機 CRUD 與 baseline 補齊（#2481，`internal/api/hostcrud`、`internal/hosts/baseline`、`internal/hostbaseline`）
 
-- 路由（群組 `hostcrud`，user-only）：`POST /api/hosts`、`DELETE /api/hosts/{name}`、`POST …/reconnect`、`POST …/tools/refresh`、`GET …/baseline/plan`、`GET …/baseline/backups`、`POST …/baseline/apply`、`POST …/baseline/restore`。`hostcrud.Bind` 之前一律轉 Rust；`tools/install` 未移植。
+- 路由（群組 `hostcrud`，user-only）：`POST /api/hosts`、`DELETE /api/hosts/{name}`、`POST …/reconnect`、`POST …/tools/refresh`、`GET …/baseline/plan`、`GET …/baseline/backups`、`POST …/baseline/apply`、`POST …/baseline/restore`。`hostcrud.Bind` 之前一律轉 Rust。
 - 宣告檔與模板：`internal/hosts/baseline/assets/` 是 `ops/host-baseline/` 的副本（go:embed 出不了 module），改來源後在 godaemon 跑 `go generate ./internal/hosts/baseline`。解析守門與 Rust 同一套（安全字元、相對路徑、釘版不收浮動參照、codex 的 model／effort／service_tier 拒絕），壞的宣告檔回「未知」，不 panic。
 - `BuildOn`／`Prepare` 各擋一次 codex 禁寫鍵。`plan_rev` 是動作清單照 serde 序列化後的 `ShortHash`，與 Rust 同值，兩邊可以互相接手同一份計畫。
 - 腳本：`commonSh`、`applySh`、`restoreSh` 等由 Rust 字面值機械抽出；只在主機上讀寫，輸出只有 `AM_BA`／`AM_BR`／`AM_BK` 標記行。
@@ -2937,7 +2937,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `internal/runners/loginassist`（`crates/am-base/src/login_assist.rs`＋`daemon/src/runners/login_assist.rs`）：登入 pane 的帳、畫面解析、送 code。`*loginassist.Assist` 的 `Status`／`SubmitCode` 即 `cclass.LoginAssist`。
   - 只認 daemon 自己開的登入 pane（`Reserve`→`Register`；`Reservation.Release` 對應 Rust 的 drop）；`(host, identity)` 同時只有一個登入流程；帳上 20 分鐘過期；shell 不在或 `created_at` 對不上就 404 並忘掉。
   - 送 code：先驗字元、再讀畫面、查前景程序、佔位（`code_sent`）、打字、複查同一顆 CLI 還在才按 Enter，不在就 `ctrl+u` 並回 409 `not_awaiting_code`；之後每 500 毫秒讀一次、最多 8 秒。網址與 code 不進 log。
-  - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；identity 登入路由（未移植）開 pane 前先 `PruneDead` 再 `Reserve`；agy 登入 watcher 每拍呼叫 `AgyAssistTick`。
+  - 依賴：`Shells`（`*hostshell.Service`）、`Hosts.Fence`、herdr `PaneProcessInfo`、`Outcome.LoginFinished`（清 login prompt＋刷新 claude 登入到期）。接線條件：`hostshell.SideEffects.ForgetLogin` 接 `Assist.Forget`；主機重設時呼叫 `Assist.ForgetHost`；`identitylogin.Service` 用同一個 `Assist`（開 pane 前 `PruneDead`→`Reserve`，agy 的 watcher 每拍 `AgyAssistTick`）。
   - 前景程序比對逐一看 `argv` 與 `argv0` 的檔名，pid 沒給的也算一顆（同 Rust `Option<i64>` 比對）。裝置碼流程（`IsDeviceFlow`）是 codex 與 muse；muse 的畫面由 `ParseMuseScreen` 解析（#2561）。
   - `loginassist.HostAccess` 把 `hostauth.Manager` 與 `herdrport.Hosts` 接成 `Hosts`。
 - `internal/runners/shellidentity`（`daemon/src/shell_identity_delete.rs`）：刪除一個由 shell 啟動檔直接宣告的 Claude `ccN` alias。`*shellidentity.Service` 就是 `cclass.ShellIdentityDeleter`。
@@ -2957,3 +2957,27 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - `cli_updates` 與 `cli_update_chain_members` 在同一個寫交易，成員寫不進時整筆回滾（Rust 寫了再刪）。
   - 請求中途斷線不影響已寫入的安裝列。`Close`（關機）時進行中的工作不寫終態、不送 `cli_update_done`，列留在 `running`，由下一顆 daemon 的 `RecoverAtStartup` 接手。
   - 接手名單收在 `Service` 實例裡（Rust 是行程全域）。安裝指令被訊號終止時文字是 `terminated by signal`（`ExecResult` 不帶訊號編號）。DB 錯誤字樣是 Go 驅動的，不是 sqlx 的。
+
+## 身份登入／登出與工具安裝（#2481，`internal/api/hostlogin`）
+
+P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go` 尚未匯入與接線，`hostlogin.Configure` 之前一律轉 Rust，`Runtime` 的個別欄位沒給時只有用到它的路由轉 Rust。
+
+| 路由（都是 POST） | `Runtime` 欄位 | 實作 |
+|---|---|---|
+| `/api/hosts/{name}/identities/{identity}/login`、`…/logout`、`…/recheck`、`/api/hosts/{name}/kinds/{kind}/logout`（claude、codex、grok） | `Identities` | `identitylogin.Service` |
+| `/api/hosts/{name}/agy/logout`、`…/kinds/agy/logout` | `AgyLogout` | `quota.AgyLogout` |
+| `/api/hosts/{name}/kinds/{kind}/prelogin-update` | `Prelogin` | `identitylogin.Prelogin` |
+| `/api/hosts/{name}/tools/install` | `Installer` | `toolinstall.Service` |
+
+- 都只給使用者：bot 憑證由 `deps` 轉 Rust（`prelogin-update` 由 Go 回 403 `user_only`），handler 再驗一次。`tools/install` 的 body 有不認得的欄位或解析不過時轉 Rust。
+- 開 pane 與送指令在同一個 `RunIfCurrent` 內，而且不跟著請求取消；送字失敗就關掉 pane、釋放登入名額。主機換代回 502。登入輸出只在 shell pane，不進 log、事件與回應。
+- `identitylogin` 的 watcher 用開 pane 當時的 fence 與 session，每秒看一次，15 分鐘上限；主機換代就放手，不碰新機器的 pane。agy 登入中每 10 秒重驗一次。
+- 預設帳號登出（`kinds/{kind}/logout`）另外等 pane 消失（最多 180 秒）再呼叫 `Detect`。
+- `toolinstall` 同一 `(host, kind)` 同時只裝一個（409 `tool_install_in_progress`），收尾推 `tool_install_done`；帶 `via_bot_id` 時改送 prompt 給那顆 bot。
+- `quota.AgyLogout` 與額度探測共用 `<host>#agy` 那把鎖，刪憑證、清額度快照、改登入旗標在同一個 fence 內。
+- 接線條件：
+  - `identitylogin.Deps`：`Hosts`＝`hostauth.Manager`（要用會發 ticket 的 `Fence`，不是 `CurrentFence`），`Shells`、`Assist` 與 `cclass` 用同一個實例，`Clients`＝`herdrport.Hosts`，`Recheck`＝`hostwire.IdentityRecheck`，`Prompts`＝`loginprompt.Service`，`Detect`＝`hostloops.Set.Detect`，`Muse` 由 cut 領域提供（沒給時只記 log）。
+  - `identitylogin.PreloginDeps`：`InUse`＝`upstreamupdate.Live.InUse`，`Snapshot`／`NoteInstalled`＝`upstreamupdate.Watch`，`Install` 是實際安裝（claude／codex 走 `cliupdate.Service`、agy 走 agy install、grok 走自更新），對照 Rust `install_once` 的轉接還沒有。
+  - `toolinstall.Deps`：`Detect` 對照 Rust `detect_with_fence`（含寫基線與 `host_tools_installed` 後續），必須把主機換代回成 `tools.ErrSuperseded`；`Prompts`＝lifecycle 的 `Prompt`。
+  - `quota.AgyLogout`：`Deps` 與額度 poller 用同一份 `AgyDeps`（同一把 `Locks`）。
+- 未涵蓋：Go 的 `tools` 登入／安裝指令、`upstreamupdate` 的登入前更新清單與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、登入前更新回 `skipped`、安裝回 400。
