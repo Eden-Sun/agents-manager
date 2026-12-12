@@ -204,7 +204,7 @@ func goldenShape(s string) string {
 	return strings.TrimSpace(goldenBlank.ReplaceAllString(s, "\n"))
 }
 
-func goldenDiff(t *testing.T, defaults map[string]any, rust, goText string) []string {
+func goldenDiff(t *testing.T, defaults map[string]any, input, op, rust, goText string) []string {
 	t.Helper()
 	r, errR := config.Parse([]byte(rust))
 	g, errG := config.Parse([]byte(goText))
@@ -235,7 +235,13 @@ func goldenDiff(t *testing.T, defaults map[string]any, rust, goText string) []st
 			delete(rt, name)
 		}
 	}
-	out = append(out, goldenKeys("", rt, gt)...)
+	original := goldenTree(t, input)
+	if op == "codex_reset" {
+		codex, _ := original["codex"].(map[string]any)
+		delete(codex, "instant_interrupt")
+		delete(codex, "stop_hook")
+	}
+	out = append(out, goldenKeys("", rt, gt, original)...)
 	slices.Sort(out)
 	return slices.Compact(out)
 }
@@ -249,17 +255,18 @@ func goldenTree(t *testing.T, text string) map[string]any {
 	return out
 }
 
-func goldenKeys(path string, rust, goValue any) []string {
+func goldenKeys(path string, rust, goValue, original any) []string {
 	switch r := rust.(type) {
 	case map[string]any:
 		g, ok := goValue.(map[string]any)
 		if !ok {
 			return []string{"changed " + path}
 		}
+		before, _ := original.(map[string]any)
 		var out []string
 		for k, v := range r {
 			if w, ok := g[k]; ok {
-				out = append(out, goldenKeys(path+"/"+k, v, w)...)
+				out = append(out, goldenKeys(path+"/"+k, v, w, before[k])...)
 			} else {
 				out = append(out, "lost "+path+"/"+k)
 			}
@@ -267,6 +274,9 @@ func goldenKeys(path string, rust, goValue any) []string {
 		for k := range g {
 			if _, ok := r[k]; !ok {
 				out = append(out, "extra "+path+"/"+k)
+				if !reflect.DeepEqual(before[k], g[k]) {
+					out = append(out, "changed extra "+path+"/"+k)
+				}
 			}
 		}
 		return out
@@ -276,8 +286,21 @@ func goldenKeys(path string, rust, goValue any) []string {
 			return []string{"changed " + path}
 		}
 		var out []string
+		rows, _ := original.([]map[string]any)
 		for i := range r {
-			out = append(out, goldenKeys(path, r[i], g[i])...)
+			var before map[string]any
+			if path == "/projects" || path == "/projects/bots" {
+				id, _ := g[i]["id"].(string)
+				for _, row := range rows {
+					if id != "" && row["id"] == id {
+						before = row
+						break
+					}
+				}
+			} else if i < len(rows) {
+				before = rows[i]
+			}
+			out = append(out, goldenKeys(path, r[i], g[i], before)...)
 		}
 		return out
 	}
@@ -341,7 +364,7 @@ func TestConfigWritesKeepEverythingRustKeeps(t *testing.T) {
 				continue
 			}
 			if got != rust {
-				diff = goldenDiff(t, defaults, rust, got)
+				diff = goldenDiff(t, defaults, text[1], op, rust, got)
 			}
 			known := goldenKnown[name]
 			if text[0] == "policy_tables" && !slices.Contains([]string{"noop", "policy_clear", "policy_scalar", "project_del", "projects_clear"}, op) && got != text[1] {
