@@ -40,21 +40,24 @@ type ClusterClaimer interface {
 	ClaimTarget(ctx context.Context, requestID, projectBot, cluster string) (*string, error)
 }
 
-func (rt *Runtime) botPromptWired() error {
+func (rt *Runtime) botPromptGap(route string) string {
 	for _, d := range []struct {
-		ok   bool
+		port any
 		what string
 	}{
-		{rt.Policy != nil, "relay policy"}, {rt.Cluster != nil, "expert cluster"},
-		{rt.Starter != nil, "member starter"}, {rt.Claims != nil, "cluster claims"}, {rt.Intercept != nil, "relay interceptor"},
-		{rt.Requests != nil, "relay requests"}, {rt.APICap != nil, "api total cap"}, {rt.APIStart != nil, "api native start"},
-		{rt.APIPrompt != nil, "api native prompt"},
+		{rt.Policy, "relay policy"}, {rt.Cluster, "expert cluster"},
+		{rt.Starter, "member starter"}, {rt.Claims, "cluster claims"}, {rt.Intercept, "relay interceptor"},
+		{rt.Requests, "relay requests"}, {rt.APICap, "api total cap"}, {rt.APIStart, "api native start"},
+		{rt.APIPrompt, "api native prompt"},
 	} {
-		if !d.ok {
-			return notWired(d.what)
+		if !portWired(d.port) {
+			return d.what
+		}
+		if gap := routeGap(route, d.port); gap != "" {
+			return d.what + ": " + gap
 		}
 	}
-	return nil
+	return ""
 }
 
 type Interceptor interface {
@@ -179,11 +182,6 @@ func apiKindGate(ctx context.Context, rt *Runtime, to *db.Bot, p auth.Principal,
 }
 
 func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal, id string, b promptIn, attachments []string, quote *[2]string) (*promptReply, error) {
-	if p.Kind != auth.User {
-		if err := rt.botPromptWired(); err != nil {
-			return nil, err
-		}
-	}
 	to, err := rt.anyBot(ctx, id)
 	if err != nil {
 		return nil, &ports.LcError{Kind: ports.LcUpstream, Message: "bot_kind_unconfirmed"}

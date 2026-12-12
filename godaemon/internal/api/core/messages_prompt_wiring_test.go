@@ -32,7 +32,7 @@ func (e *env) nothingWritten(t *testing.T) {
 	}
 }
 
-func TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly(t *testing.T) {
+func TestEachMissingPortForwardsBotAndRelayPathsToRustOnly(t *testing.T) {
 	for _, c := range []struct {
 		what string
 		drop func(*Runtime)
@@ -60,7 +60,10 @@ func TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly(t *testing.T) {
 				{`{"text":"x","client_request_id":"w-expect","expect_result":true}`, asAlfa},
 				{signed, signedAs},
 			} {
-				want(t, e.do(http.MethodPost, "/api/bots/b/prompt", r.body, r.as), http.StatusServiceUnavailable, notWiredBody(c.what))
+				before := len(e.up.hits)
+				if w := e.do(http.MethodPost, "/api/bots/b/prompt", r.body, r.as); w.Code != http.StatusTeapot || len(e.up.hits) != before+1 {
+					t.Fatalf("%s: %d %s hits %v", r.body, w.Code, w.Body, e.up.hits)
+				}
 			}
 			if w := e.do(http.MethodPost, "/api/bots/b/prompt", claimed, claimedAs); w.Code != http.StatusForbidden || reasonOf(t, w.Body.String()) != "relay_from_token_required" {
 				t.Fatalf("%d %s", w.Code, w.Body)
