@@ -73,6 +73,8 @@ func init() {
 	write(http.MethodPut, "/api/openai-api/settings", deps.UserOnly, putOpenAISettings)
 	get("/api/openai-api/balance", deps.UserOnly, openAIBalance)
 	write(http.MethodPut, "/api/openai-api/balance-anchor", deps.UserOnly, putOpenAIAnchor)
+	get("/api/gemini-api/settings", deps.UserOnly, geminiSettings)
+	write(http.MethodPut, "/api/gemini-api/settings", deps.UserOnly, putGeminiSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
 	get("/api/claude-update/review", deps.UserAndProxiedBot, getReview)

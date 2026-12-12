@@ -374,6 +374,29 @@ func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
 	}
 }
 
+func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if got, _ := r.Body["resolved_model"].(string); got != "muse-ember-1.1" {
+		t.Fatalf("resolved = %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+	f.exec("UPDATE bots SET model='muse-ember-1.1' WHERE id=?", f.parent)
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if _, ok := r.Body["resolved_model"]; ok {
+		t.Fatalf("subscription parent must not resolve the api alias: %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
 func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)

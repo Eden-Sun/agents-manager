@@ -25,6 +25,8 @@ type Plan struct {
 	TimeoutMS     uint64
 	OpenAIEnabled bool
 	OpenAIKeyFile string
+	GeminiEnabled bool
+	GeminiKeyFile string
 }
 
 type Settings interface {
@@ -59,6 +61,8 @@ type API struct {
 	Claude         Messages
 	OpenAI         Messages
 	OpenAIEndpoint string
+	Gemini         Messages
+	GeminiEndpoint string
 	Clock          ports.Clock
 	Ledger         *Ledger
 	Spend          *SpendLog
@@ -97,17 +101,30 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 	if opt.Model != "" {
 		model = opt.Model
 	}
-	openai := ProviderOfModel(model) == ProviderOpenAI
-	provider := ProviderAnthropic
-	if openai {
-		provider = ProviderOpenAI
-	}
+	provider := ProviderOfModel(model)
+	openai := provider == ProviderOpenAI
+	gemini := provider == ProviderGemini
 	if openai && !(config.ClaudeAPIUseAllowsOpenAI(req.UseCase) && config.ClaudeAPIGroupAllowsOpenAI(plan.Group)) {
 		return Reply{}, &Error{Kind: KindBadConfig, Detail: fmt.Sprintf("model `%s` is an OpenAI model; `%s` may not use OpenAI", model, req.UseCase)}
 	}
+	if gemini && !(config.ClaudeAPIUseAllowsGemini(req.UseCase) && config.ClaudeAPIGroupAllowsGemini(plan.Group)) {
+		return Reply{}, &Error{Kind: KindBadConfig, Detail: fmt.Sprintf("model `%s` is a Gemini model; `%s` may not use Gemini", model, req.UseCase)}
+	}
 	endpoint, client := plan.Endpoint, a.Claude
 	var key string
-	if openai {
+	if gemini {
+		if !plan.GeminiEnabled {
+			return Reply{}, &Error{Kind: KindGeminiNotConfigured, Detail: "[gemini_api] enabled 沒有開"}
+		}
+		k, err := a.Keys.ReadKey(ctx, plan.GeminiKeyFile)
+		if err != nil {
+			return Reply{}, &Error{Kind: KindGeminiNotConfigured, Detail: err.Error()}
+		}
+		if a.Gemini == nil {
+			return Reply{}, &Error{Kind: KindGeminiNotConfigured, Detail: "gemini client 未接線"}
+		}
+		endpoint, key, client = geminiEndpoint(a.GeminiEndpoint, model), k, a.Gemini
+	} else if openai {
 		if !plan.OpenAIEnabled {
 			return Reply{}, &Error{Kind: KindOpenAINotConfigured, Detail: "[openai_api] enabled 沒有開"}
 		}

@@ -174,7 +174,7 @@ func agyKickstart(name string, in input, host, now string) (change, *apierr.Erro
 
 func kindDisabled(kind string, in input, host, now string) (change, *apierr.Error) {
 	if !slices.Contains(config.CLIKinds, kind) {
-		return change{}, bad("kind must be claude | codex | grok | agy")
+		return change{}, bad("kind must be claude | codex | grok | agy | muse")
 	}
 	return change{
 		query: `INSERT INTO kind_prefs (host, kind, disabled, updated_at) VALUES (?,?,?,?)

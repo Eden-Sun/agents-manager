@@ -51,7 +51,7 @@ function isUseDirty(draft: ClaudeApiUsePatch, saved: ClaudeApiGroup): boolean {
   )
 }
 
-export function ClaudeApiPanel({ onOpenOpenAi }: { onOpenOpenAi?: () => void } = {}) {
+export function ClaudeApiPanel({ onOpenOpenAi, onOpenGemini }: { onOpenOpenAi?: () => void; onOpenGemini?: () => void } = {}) {
   const t = useT()
   const [subTab, setSubTab] = useState<'form' | 'book' | 'records'>('form')
   const [settings, setSettings] = useState<ClaudeApiSettings | null | undefined>(undefined)
@@ -187,15 +187,19 @@ export function ClaudeApiPanel({ onOpenOpenAi }: { onOpenOpenAi?: () => void } =
           const perHour = d.max_per_hour ?? u.max_per_hour
           const retryModel = d.retry_model ?? u.retry_model ?? ''
           const openai = u.openai_allowed ? settings.openai ?? null : null
+          const gemini = u.gemini_allowed ? settings.gemini ?? null : null
           const provider = d.provider ?? u.provider ?? 'anthropic'
           const onOpenAi = openai !== null && provider === 'openai'
-          const models = onOpenAi ? (openai.models.includes(model) ? openai.models : [...openai.models, model]) : modelOptions(model)
-          const efforts = onOpenAi ? openai.efforts : settings.efforts
-          const defaultModel = onOpenAi ? openai.models[0] : u.default_model
+          const onGemini = gemini !== null && provider === 'gemini'
+          const models = onOpenAi ? (openai.models.includes(model) ? openai.models : [...openai.models, model]) : onGemini ? (gemini.models.includes(model) ? gemini.models : [...gemini.models, model]) : modelOptions(model)
+          const efforts = onOpenAi ? openai.efforts : onGemini ? gemini.efforts : settings.efforts
+          const defaultModel = onOpenAi ? openai.models[0] : onGemini ? gemini.models[0] : u.default_model
           const switchProvider = (next: string) =>
             patchUse(u.id, next === 'openai' && openai !== null
               ? { provider: 'openai', model: openai.models[0] ?? '', effort: 'low' }
-              : { provider: 'anthropic', model: u.default_model, effort: u.default_effort })
+              : next === 'gemini' && gemini !== null
+                ? { provider: 'gemini', model: gemini.models[0] ?? '', effort: 'low' }
+                : { provider: 'anthropic', model: u.default_model, effort: u.default_effort })
           return (
             <fieldset key={u.id} className="claude-api-use" data-use={u.id} disabled={!u.uses.includes('changelog_translate') && !enabled}>
               <legend>{t.tr(USE_LABELS[u.id] ?? u.label)}</legend>
@@ -211,25 +215,44 @@ export function ClaudeApiPanel({ onOpenOpenAi }: { onOpenOpenAi?: () => void } =
                 </label>
               ) : null}
               <div className="claude-api-use-fields">
-                {openai !== null ? (
+                {openai !== null || gemini !== null ? (
                   <label className="field" data-testid={`claude-api-provider-${u.id}`}>
                     <span>{t('供應商')}</span>
                     <select value={provider} onChange={(e) => switchProvider(e.target.value)}>
                       <option value="anthropic">Claude</option>
-                      <option value="openai" disabled={!openai.available && provider !== 'openai'}>
-                        OpenAI
-                        {openai.available ? '' : t('（未啟用）')}
-                      </option>
+                      {openai !== null ? (
+                        <option value="openai" disabled={!openai.available && provider !== 'openai'}>
+                          OpenAI
+                          {openai.available ? '' : t('（未啟用）')}
+                        </option>
+                      ) : null}
+                      {gemini !== null ? (
+                        <option value="gemini" disabled={!gemini.available && provider !== 'gemini'}>
+                          Gemini
+                          {gemini.available ? '' : t('（未啟用）')}
+                        </option>
+                      ) : null}
                     </select>
-                    {!openai.available ? (
+                    {openai !== null && !openai.available ? (
                       <span className="hint" data-testid={`claude-api-provider-hint-${u.id}`}>
                         {openai.unavailable_reason ?? t('OpenAI 未啟用或未設定金鑰')}
                       </span>
                     ) : null}
+                    {gemini !== null && !gemini.available ? (
+                      <span className="hint" data-testid={`claude-api-gemini-hint-${u.id}`}>
+                        {gemini.unavailable_reason ?? t('Gemini 未啟用或未設定金鑰')}
+                      </span>
+                    ) : null}
                     {onOpenAi ? <span className="hint">{t('只有對話訊息翻譯改用 OpenAI；更新框翻譯仍用 Claude。')}</span> : null}
+                    {onGemini ? <span className="hint">{t('只有對話訊息翻譯改用 Gemini；更新框翻譯仍用 Claude。')}</span> : null}
                     {onOpenOpenAi ? (
                       <button type="button" className="btn" data-testid={`claude-api-open-openai-${u.id}`} onClick={onOpenOpenAi}>
                         {t('OpenAI API 設定（啟用、金鑰、上限、帳本）→')}
+                      </button>
+                    ) : null}
+                    {onOpenGemini ? (
+                      <button type="button" className="btn" data-testid={`claude-api-open-gemini-${u.id}`} onClick={onOpenGemini}>
+                        {t('Gemini API 設定（啟用、金鑰、本月花費）→')}
                       </button>
                     ) : null}
                   </label>
@@ -283,9 +306,17 @@ export function ClaudeApiPanel({ onOpenOpenAi }: { onOpenOpenAi?: () => void } =
                         {m}{openai.available ? '' : t('（未啟用）')}
                       </option>
                     )) : null}
+                    {gemini !== null && u.gemini_allowed ? gemini.models.map((m) => (
+                      <option key={m} value={m} disabled={!gemini.available}>
+                        {m}{gemini.available ? '' : t('（未啟用）')}
+                      </option>
+                    )) : null}
                   </select>
                   {openai !== null && u.openai_allowed && !openai.available ? (
                     <span className="hint" data-testid={`claude-api-retry-hint-${u.id}`}>{openai.unavailable_reason ?? t('OpenAI 未啟用或未設定金鑰')}</span>
+                  ) : null}
+                  {gemini !== null && u.gemini_allowed && !gemini.available ? (
+                    <span className="hint" data-testid={`claude-api-retry-gemini-hint-${u.id}`}>{gemini.unavailable_reason ?? t('Gemini 未啟用或未設定金鑰')}</span>
                   ) : null}
                 </label>
               </div>

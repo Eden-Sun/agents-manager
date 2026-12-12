@@ -14,6 +14,7 @@ import (
 var (
 	ErrNotShadowHandle = errors.New("CoreStore 只能包 db.OpenShadowRW 開出的寫池")
 	ErrUnknownColumn   = errors.New("欄位不在 struct 的 db tag 裡")
+	ErrStoreNotOpen    = errors.New("CoreStore 尚未開啟")
 )
 
 type CoreConn interface {
@@ -38,11 +39,24 @@ func NewCoreStore(conn *sql.DB) (*CoreStore, error) {
 	return &CoreStore{conn: conn}, nil
 }
 
+func (s *CoreStore) open() error {
+	if s == nil || s.conn == nil {
+		return ErrStoreNotOpen
+	}
+	return nil
+}
+
 func (s *CoreStore) Read(fn func(q CoreConn) error) error {
+	if err := s.open(); err != nil {
+		return err
+	}
 	return fn(s.conn)
 }
 
 func (s *CoreStore) ReadSnapshot(ctx context.Context, fn func(q CoreConn) error) error {
+	if err := s.open(); err != nil {
+		return err
+	}
 	tx, err := s.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
@@ -52,6 +66,9 @@ func (s *CoreStore) ReadSnapshot(ctx context.Context, fn func(q CoreConn) error)
 }
 
 func (s *CoreStore) Write(ctx context.Context, fn func(q CoreConn) error) error {
+	if err := s.open(); err != nil {
+		return err
+	}
 	return WithWriteTx(ctx, s.conn, func(tx *sql.Tx) error {
 		return fn(tx)
 	})

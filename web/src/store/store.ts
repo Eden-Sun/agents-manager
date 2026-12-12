@@ -80,7 +80,7 @@ import { noteQueuedTurn, startingSend, startingSendLabel } from './startingSend'
 import { asUncommittedSend, noteInFlightTurn, uncommittedSendText } from './uncommittedSend'
 import { suggestionFailureText } from './promptSuggestion'
 import { dismissKey, pruneDismissed, type PendingLogin } from '../lib/loginPrompt'
-import { codexLoginReplacesLogin } from '../lib/codexLoginGuard'
+import { loginReplacesLogin } from '../lib/loginGuard'
 import { sendNowFellThrough } from './sendNowOutcome'
 import { sendNowNotice } from './sendNowCopy'
 
@@ -2378,7 +2378,7 @@ export const useStore = create<StoreState>((set, get) => {
     const loggedIn = identity
       ? identityStatusOfHost(s, host)[identity]?.logged_in
       : (host && host !== 'local' ? s.hosts.find((h) => h.name === host)?.tools : s.localTools)?.[kind]?.logged_in
-    if (!codexLoginReplacesLogin(kind, loggedIn)) return Promise.resolve(true)
+    if (!loginReplacesLogin(kind, loggedIn)) return Promise.resolve(true)
     get().codexLoginAsk?.resolve(false)
     return new Promise<boolean>((resolve) => set({ codexLoginAsk: { resolve } }))
   },
@@ -2493,6 +2493,7 @@ export const useStore = create<StoreState>((set, get) => {
       set((s) => ({
         disabledKinds: disabled ? (s.disabledKinds.includes(key) ? s.disabledKinds : [...s.disabledKinds, key]) : s.disabledKinds.filter((k) => k !== key),
       }))
+      if (!disabled) void get().refreshTools(host)
     })
   },
 
