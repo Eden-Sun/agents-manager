@@ -20,7 +20,9 @@ const (
 	pendingHeader = "method\tpath\tticket\tnote"
 )
 
-var ticketShape = regexp.MustCompile(`^(P3-[0-9a-z-]+ #[0-9]+|unassigned|rust-405|go-404|go-webui)$`)
+var ticketShape = regexp.MustCompile(`^(P3-[0-9a-z-]+ #[0-9]+|unassigned|go-404|go-webui)$`)
+
+var pendingWithoutRustOnly = map[string]bool{"GET /": true, "GET /ws": true, "POST /internal/emit": true}
 
 type pendingRoute struct{ ticket, file string }
 
@@ -58,7 +60,7 @@ func readPending(dir string) (map[string]pendingRoute, error) {
 				continue
 			}
 			if !ticketShape.MatchString(f[2]) {
-				problems = append(problems, fmt.Errorf("%s: %s has ticket %q; use \"P3-xx #n\", unassigned, rust-405, go-404 or go-webui", file, key, f[2]))
+				problems = append(problems, fmt.Errorf("%s: %s has ticket %q; use \"P3-xx #n\", unassigned, go-404 or go-webui", file, key, f[2]))
 			}
 			if f[2] == "unassigned" && strings.TrimSpace(f[3]) == "" {
 				problems = append(problems, fmt.Errorf("%s: unassigned %s needs a note saying where the logic lives", file, key))
@@ -79,7 +81,7 @@ func loadPending(t *testing.T) map[string]pendingRoute {
 }
 
 func TestReadPendingMergesTheDomainFilesAndRefusesBadOnes(t *testing.T) {
-	const a, b = "GET\t/a\tP3-1 #1\t\n", "GET\t/b\trust-405\tx\n"
+	const a, b = "GET\t/a\tP3-1 #1\t\n", "GET\t/b\tP3-2 #2\tx\n"
 	for name, tc := range map[string]struct {
 		files map[string]string
 		want  string
@@ -103,7 +105,7 @@ func TestReadPendingMergesTheDomainFilesAndRefusesBadOnes(t *testing.T) {
 			}
 			got, err := readPending(filepath.Join(root, "p"))
 			if tc.want == "" {
-				if err != nil || len(got) != 2 || got["GET /a"].ticket != "P3-1 #1" || got["GET /b"].ticket != "rust-405" {
+				if err != nil || len(got) != 2 || got["GET /a"].ticket != "P3-1 #1" || got["GET /b"].ticket != "P3-2 #2" {
 					t.Fatalf("got %v, %v", got, err)
 				}
 				return
@@ -130,16 +132,27 @@ func botRows(t *testing.T) []Case {
 	return out
 }
 
+func goServesPath(owned map[string]bool, c Case) bool {
+	path := strings.SplitN(routeKey(c.Method, c.Path), " ", 2)[1]
+	for k := range owned {
+		if strings.SplitN(k, " ", 2)[1] == path {
+			return true
+		}
+	}
+	return false
+}
+
+func answers405(owned, rust map[string]bool, c Case) bool {
+	return !rust[routeKey(c.Method, c.Path)] && goServesPath(owned, c)
+}
+
 func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 	pending := loadPending(t)
 	owned := goOwnedRoutes()
-	ownedPaths := map[string]bool{}
-	for k := range owned {
-		ownedPaths[strings.SplitN(k, " ", 2)[1]] = true
-	}
+	rust := rustMethods(t)
 	listed := map[string]bool{}
 	tickets := map[string]int{}
-	ported := 0
+	ported, pendingRows, shared, apiRows := 0, 0, 0, 0
 	for _, c := range botRows(t) {
 		key := c.Method + " " + c.Path
 		listed[key] = true
@@ -151,16 +164,33 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 			}
 			continue
 		}
+		if c.Path == "/api" {
+			apiRows++
+			if isPending {
+				t.Errorf("%s: /api is a 404 on both sides, so it must not be listed in %s", key, p.file)
+			}
+			continue
+		}
+		if answers405(owned, rust, c) {
+			shared++
+			if isPending {
+				t.Errorf("%s: the shared layer answers 405 for it, so drop it from %s", key, p.file)
+			}
+			if deps.RustOnlyRoute(c.Method, c.Path) {
+				t.Errorf("%s: Rust has no %s on this path and Go serves the path, so the shared layer must answer 405; deps.RustOnlyRoute forwards it instead", key, c.Method)
+			}
+			continue
+		}
 		if !isPending {
 			t.Errorf("%s is not served by Go and not in %s/; list it in its domain's file with the ticket that ports it", key, pendingDir)
 			continue
 		}
+		pendingRows++
 		tickets[p.ticket]++
+		if !pendingWithoutRustOnly[key] && goServesPath(owned, c) && !deps.RustOnlyRoute(c.Method, c.Path) {
+			t.Errorf("%s is listed in %s and Go serves its path with another method: deps.RustOnlyRoute must forward %s to Rust, or the shared layer answers 405 instead", key, p.file, key)
+		}
 		switch p.ticket {
-		case "rust-405":
-			if !ownedPaths[strings.SplitN(routeKey(c.Method, c.Path), " ", 2)[1]] {
-				t.Errorf("%s is marked rust-405 but Go serves no method on that path", key)
-			}
 		case "go-404":
 			if !strings.HasPrefix(c.Path, "/internal/") {
 				t.Errorf("%s is marked go-404 but is not under /internal/", key)
@@ -185,7 +215,7 @@ func TestP3PendingListCoversEveryUnportedRoute(t *testing.T) {
 	for _, name := range names {
 		summary = append(summary, fmt.Sprintf("%s=%d", name, tickets[name]))
 	}
-	t.Logf("%d routes: Go %d, pending %d (%s)", len(listed), ported, len(listed)-ported, strings.Join(summary, ", "))
+	t.Logf("%d routes: Go %d, pending %d (%s) [shared 405 %d, /api 404 %d]", len(listed), ported, pendingRows, strings.Join(summary, ", "), shared, apiRows)
 }
 
 func TestP3SharePortalSSEIsStillPending(t *testing.T) {
@@ -209,5 +239,40 @@ func TestP3GroupsComeFromTheRouteRegistry(t *testing.T) {
 	}
 	if !strings.Contains(string(src), "var p3Groups = deps.RegisteredGroups()") {
 		t.Error("the P3 matrix must enable every registered group, not a hand-written list")
+	}
+}
+
+func TestRustRoutesAreInTheScopeMatrix(t *testing.T) {
+	cases, err := LoadCases(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inMatrix := map[string]bool{}
+	for _, c := range cases {
+		inMatrix[routeKey(c.Method, c.Path)] = true
+	}
+	var missing []string
+	for key := range rustMethods(t) {
+		if !inMatrix[key] {
+			missing = append(missing, key)
+		}
+	}
+	sort.Strings(missing)
+	for _, key := range missing {
+		t.Errorf("Rust serves %s but scope_matrix.json has no row for it", key)
+	}
+}
+
+func TestGoRoutesAreInRust(t *testing.T) {
+	rust := rustMethods(t)
+	var extra []string
+	for key := range goOwnedRoutes() {
+		if key != "GET /healthz" && !rust[key] {
+			extra = append(extra, key)
+		}
+	}
+	sort.Strings(extra)
+	for _, key := range extra {
+		t.Errorf("Go registers %s but the Rust parser found no such route: the parser missed it, or Go serves a route Rust does not have", key)
 	}
 }

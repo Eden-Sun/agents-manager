@@ -337,11 +337,30 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func TestBotPrincipalIsForwardedToRust(t *testing.T) {
+func TestBotReadsItsOwnMessagesWithoutRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
-	rec := do(h, "/api/bots/b1/messages", map[string]string{"X-AM-Bot-Id": "b1", "X-AM-Bot-Token": msgBotToken})
-	if rec.Code != http.StatusTeapot || rec.Body.String() != "rust" || up.hits != 1 {
-		t.Fatalf("bot = %d %q hits=%d", rec.Code, rec.Body.String(), up.hits)
+	rec := do(h, "/api/bots/b1/messages", asBot("b1", msgBotToken))
+	if rec.Code != http.StatusOK || up.hits != 0 {
+		t.Fatalf("own bot = %d hits=%d body=%s", rec.Code, up.hits, rec.Body.String())
+	}
+	if got, want := msgIDs(t, rec.Body.String()), []string{"m1", "m2", "m4", "m5", "m6", "m7", "m8", "m9"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ids = %v want %v", got, want)
+	}
+}
+
+func TestBotsOutsideTheConversationsProjectCannotReadIt(t *testing.T) {
+	const outsider = "bot-token-msg-bx-0123456789abcdef0123"
+	extra := `INSERT INTO projects (id, path, label, created_at) VALUES ('p2', '/tmp/p2', 'proj two', '2026-01-01T00:00:00Z');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('bx', 'p2', 'outsider', 'claude', '` + outsider + `', '2026-01-01T00:00:00Z');`
+	h, _ := messagesChain(t, messagesDB(t, extra))
+	for _, caller := range []struct{ id, token string }{{"bx", outsider}, {"b3", msgMemberTok}} {
+		rec := do(h, "/api/bots/b1/messages", asBot(caller.id, caller.token))
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"reason":"bot_resource_scope"`) {
+			t.Errorf("%s reading b1 = %d body=%s, want 403 bot_resource_scope", caller.id, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "messages") {
+			t.Errorf("%s got message content: %s", caller.id, rec.Body.String())
+		}
 	}
 }
 
@@ -377,9 +396,10 @@ func TestMessagesUnboundFailsClosed(t *testing.T) {
 	}
 }
 
-func TestAnonymousIsForwardedToRustForItsOwnAnswer(t *testing.T) {
+func TestAnonymousIsRefusedWith401AndNeverReachesRust(t *testing.T) {
 	h, up := messagesChain(t, messagesDB(t, ""))
-	if rec := do(h, "/api/bots/b1/messages", nil); rec.Code != http.StatusTeapot || up.hits != 1 {
-		t.Fatalf("anonymous = %d hits=%d", rec.Code, up.hits)
+	rec := do(h, "/api/bots/b1/messages", nil)
+	if rec.Code != http.StatusUnauthorized || rec.Body.String() != `{"error":"missing or bad API credential"}` || up.hits != 0 {
+		t.Fatalf("anonymous = %d %s hits=%d", rec.Code, rec.Body.String(), up.hits)
 	}
 }

@@ -89,10 +89,13 @@ func TestLikeWildcardsTypedByTheUserAreLiteral(t *testing.T) {
 func TestAnEmptyNeedleAnswersNothingAndBadQueriesGoToRust(t *testing.T) {
 	e := newEnvWith(t, searchSeed)
 	want(t, e.do(http.MethodGet, "/api/search/messages?q=%20%20", "", asUser), http.StatusOK, `{"bots":[],"q":""}`)
-	for _, q := range []string{"q=x&limit=abc", "q=x&q=y", "q=x&limit="} {
-		if w := e.do(http.MethodGet, "/api/search/messages?"+q, "", asUser); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d", q, w.Code)
-		}
+	cases := []struct{ q, want string }{
+		{"q=x&limit=abc", `{"error":"bad_request","message":"Failed to deserialize query string: limit: invalid digit found in string"}`},
+		{"q=x&q=y", `{"error":"bad_request","message":"Failed to deserialize query string: duplicate field ` + "`q`" + `"}`},
+		{"q=x&limit=", `{"error":"bad_request","message":"Failed to deserialize query string: limit: cannot parse integer from empty string"}`},
+	}
+	for _, c := range cases {
+		want(t, e.do(http.MethodGet, "/api/search/messages?"+c.q, "", asUser), http.StatusBadRequest, c.want)
 	}
 	if w := e.do(http.MethodGet, "/api/search/messages?q=x", "", asPlain); w.Code != http.StatusForbidden {
 		t.Fatalf("plain bot = %d %s", w.Code, w.Body)

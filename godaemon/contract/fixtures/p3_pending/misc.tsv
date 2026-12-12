@@ -1,24 +1,4 @@
 method	path	ticket	note
 GET	/	go-webui	Go 直接送嵌入的前端，不轉發
-GET	/api/bots/{id}/preview	P3-5j #2494	
-POST	/api/bots/{id}/preview	P3-5j #2494	
-PUT	/api/bots/{id}/preview	P3-5j #2494	
-PATCH	/api/bots/{id}/preview	P3-5j #2494	
-DELETE	/api/bots/{id}/preview	P3-5j #2494	
-GET	/api/bots/{id}/preview/ticket	P3-5j #2494	
-PUT	/api/bots/{id}/preview/ticket	P3-5j #2494	
-PATCH	/api/bots/{id}/preview/ticket	P3-5j #2494	
-DELETE	/api/bots/{id}/preview/ticket	P3-5j #2494	
-PUT	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
-PATCH	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
-PUT	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
-PATCH	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
-PUT	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
-PATCH	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/bots/{id}/voice/transcriptions	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/internal/emit	go-404	Go 入口一律 404、不轉發
-GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
+GET	/ws	unassigned	已由 cmd/agents-managerd-go/wire_events.go 的 deps.RouteStream 登記，契約測試不載入 main 套件所以看不到

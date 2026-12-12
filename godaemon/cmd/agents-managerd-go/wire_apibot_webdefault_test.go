@@ -44,9 +44,9 @@ func TestAPIBotConfigWebToolsReadTheShadowConfigBots(t *testing.T) {
 		t.Fatalf("without config = (%v,%v), want (false,false)", s, f)
 	}
 	if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
-		cfg.Projects = append(cfg.Projects, config.ProjectCfg{
-			Path: "/tmp/w4", Label: "w4", Bots: []config.BotCfg{{ID: &bot, Name: "w4", Kind: "claude-api", WebSearch: true}},
-		})
+		p := config.NewProject("/tmp/w4", "w4")
+		p.Bots = []config.BotCfg{{ID: &bot, Name: "w4", Kind: "claude-api", WebSearch: true}}
+		cfg.Projects = append(cfg.Projects, p)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
