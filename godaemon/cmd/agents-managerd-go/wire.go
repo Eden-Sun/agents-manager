@@ -78,6 +78,7 @@ type core struct {
 	lcSend    lifecycleSendWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
 	preview   previewWiring
@@ -130,6 +131,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
+	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
 	{"preview", wirePreview},
@@ -140,10 +142,9 @@ var domains = []domain{
 }
 
 var allowedNil = map[string]string{
-	"events.project":    "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
-	"events.runtime":    "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
-	"api.runtime.Relay": "#2544：relay 路由的 relay.Deps（Gate／Policy／Roles／Hosts／Support／Watch／Sessions／Relays）還沒有人組；nil 時 RouteProblem 回「依賴沒接齊」，/relay/* 一律轉 Rust，測試 TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing 守這條",
-	"run.quotaStore":    "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
+	"events.project": "bot_status 投影要等 pendingStatusInputs 清空、rt.HostRuntime（W6）接上才建得起來；齊了 wireEvents 一定會建，測試 TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn 守這條",
+	"events.runtime": "StatusPath、CloseHandler、Worker、GlobalLoop 要等 bot_status 投影建好、pendingEventInputs 清空才建得起來；清空後 wireEvents 一定會建，測試 TestEventsRuntimeIsBuiltOnceEveryInputIsWired 守這條",
+	"run.quotaStore": "W6 #2525：quota.Store 要 hostauth 的 fence 與 tools 的身份；runnersPeersOf 未給齊前不建、reset-credit-expiry 不登錄",
 }
 
 var knownLoops = map[string]string{
@@ -196,6 +197,7 @@ var knownLoops = map[string]string{
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
 	"schedules-poller":        "W9",
+	"agy-copy-sweep":          "W9",
 	"events-global":           "W8",
 	"hook-inbox-worker":       "W8",
 	"status-repair":           "W8",
@@ -209,6 +211,7 @@ func buildCore(opts options) (*core, error) {
 	if opts.mode != ports.ModeReplay {
 		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
 	}
+	wireShareBudget(opts.mode, nil)
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
@@ -397,6 +400,7 @@ func (c *core) wirings() []wiring {
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},
 		{"preview", c.preview},

@@ -113,7 +113,8 @@ func (f *fakes) LiveAlert(string, string) string    { return "" }
 func (f *fakes) StripEchoedPrompt(text, prompt string) string {
 	return strings.TrimPrefix(text, prompt)
 }
-func (f *fakes) AwaitsInput(string, string) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.awaits }
+func (f *fakes) AwaitsInput(string, string) bool     { f.mu.Lock(); defer f.mu.Unlock(); return f.awaits }
+func (f *fakes) NeedsStyledRead(string, string) bool { return false }
 func (f *fakes) HasGrokLimitNotice(string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -169,6 +170,10 @@ func (f *fakes) Read(context.Context, string, ports.PaneReadSource, uint32) (Pan
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return PaneRead{Text: f.paneText, Revision: 7}, nil
+}
+
+func (f *fakes) ReadStyled(ctx context.Context, pane string, source ports.PaneReadSource, lines uint32) (PaneRead, error) {
+	return f.Read(ctx, pane, source, lines)
 }
 
 func (f *fakes) ObserveClaudeScreen(ports.BotID, string) {}

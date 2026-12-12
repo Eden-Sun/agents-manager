@@ -414,7 +414,7 @@ func TestWhatNeedsRustDeployStateIsForwardedWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestBotsAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
+func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	f := setup(t)
 	check := func(method, path, body string, headers ...string) {
 		t.Helper()
@@ -426,11 +426,7 @@ func TestBotsAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 	}
 	const create, patchBody = `{"title":"x"}`, `{"op":"cancel","expected_version":1}`
 	for _, headers := range [][]string{
-		{"X-AM-Token", "", "X-AM-Bot-Id", "mgr", "X-AM-Bot-Token", "t1"},
-		{"X-AM-Bot-Id", "exec", "X-AM-Bot-Token", "t2"},
 		{"X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"},
-		{"X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "y"},
-		{"X-AM-Token", "wrong"},
 	} {
 		check("GET", "p1/ledger", "", headers...)
 		check("POST", "p1/ledger", create, headers...)

@@ -1,0 +1,66 @@
+package start
+
+import (
+	"context"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+)
+
+type RuntimeOverlay struct {
+	Model     *string
+	Env       map[string]string
+	Args      []string
+	PolicyRev string
+}
+
+type LaunchArgsDeps interface {
+	InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) ([]string, error)
+	InstallRestrictedPrompt(ctx context.Context, bot db.Bot, host, workspace string, env map[string]any) (string, error)
+	RestrictedLaunchArgs(env map[string]any, promptPath string) []string
+	OverlayFor(ctx context.Context, bot db.Bot) (RuntimeOverlay, error)
+}
+
+func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, lister ModelLister, effort EffortChecker, bot db.Bot, project db.Project, host string, restricted *string, env map[string]any, identityArgs []string, agent string, agentMD setup.AgentMD, staged StagedPersona) ([]string, string, error) {
+	injected, err := deps.InjectedArgs(ctx, bot, project, stringEnv(env))
+	if err != nil {
+		return nil, "", up(err)
+	}
+	args := append([]string{}, injected...)
+	if restricted != nil {
+		prompt, err := deps.InstallRestrictedPrompt(ctx, bot, host, *restricted, env)
+		if err != nil {
+			return nil, "", up(err)
+		}
+		args = append(args, deps.RestrictedLaunchArgs(env, prompt)...)
+		overlay, err := deps.OverlayFor(ctx, bot)
+		if err != nil {
+			return nil, "", up(err)
+		}
+		modelBot := s.LaunchModelBot(ctx, lister, effort, bot, project.Host)
+		if overlay.Model != nil {
+			modelBot.Model = overlay.Model
+		}
+		args = append(args, setup.ModelArgs(modelBot)...)
+		return args, overlay.PolicyRev, nil
+	}
+	var md *string
+	if agentMD.Configured || agentMD.Text != "" {
+		t := agentMD.Text
+		md = &t
+	}
+	args = append(args, setup.PersonaArgsCLIDocs(bot, agent, md, staged.Reference(), agentMD.CLIDocsDisabled())...)
+	overlay, err := deps.OverlayFor(ctx, bot)
+	if err != nil {
+		return nil, "", up(err)
+	}
+	modelBot := s.LaunchModelBot(ctx, lister, effort, bot, project.Host)
+	if overlay.Model != nil {
+		modelBot.Model = overlay.Model
+	}
+	args = append(args, setup.ModelArgs(modelBot)...)
+	args = append(args, identityArgs...)
+	args = append(args, botArgs(bot)...)
+	args = append(args, overlay.Args...)
+	return args, overlay.PolicyRev, nil
+}

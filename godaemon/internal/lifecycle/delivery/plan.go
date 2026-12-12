@@ -129,7 +129,8 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 	}
 	resumedClaude := bot.Kind == "claude" && (run.ResumeSessionID != nil || run.ResumeOutcome != nil)
 	guardedCodexPaste := bot.Kind == "codex" && (strings.ContainsAny(text, "$@") || strings.HasPrefix(text, "/"))
-	if !(forcePane || marked || resumedClaude || guardedCodexPaste || !p.AgentSessionBound(ctx, target)) {
+	timedSubmit := submitGap(bot.Kind) > 0
+	if !(forcePane || marked || resumedClaude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) {
 		return Plan{Kind: PlanAgentPrompt, Target: target}, nil
 	}
 	hostIsLocal, err := s.Host.ProjectHostIsLocal(ctx, bot.ProjectID)

@@ -71,6 +71,7 @@ type Runtime struct {
 	PendingRemote PendingRemoteTail
 	CodexAsync    CodexAsyncSnapshots
 	Jev           JevHints
+	APIUsage      APIUsagePorts
 
 	Emit       func(kind string, payload map[string]any)
 	Config     ConfigWriter

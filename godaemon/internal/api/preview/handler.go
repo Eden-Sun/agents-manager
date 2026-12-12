@@ -1,13 +1,11 @@
 package preview
 
 import (
-	"errors"
 	"net/http"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	pv "github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 )
 
@@ -36,24 +34,25 @@ func init() {
 }
 
 func serveTicket(w http.ResponseWriter, r *http.Request) {
-	a := current.Load()
-	if a == nil || a.Missing == nil {
-		apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "reason": "not_wired", "what": "preview service"})
-		return
-	}
-	if what := a.Missing(); what != "" {
-		apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "reason": "not_wired", "what": what})
+	a := wired(w)
+	if a == nil {
 		return
 	}
 	out, err := a.Service.Ticket(r.Context(), r.PathValue("id"), r.Header, r.Host)
 	if err != nil {
-		var lc *ports.LcError
-		if errors.As(err, &lc) {
-			(&apierr.Error{Status: lc.HTTPStatus(), Body: lc.Body}).Write(w)
-			return
-		}
-		apierr.Upstream(err).Write(w)
+		writeErr(w, err)
 		return
 	}
 	apierr.JSON(w, http.StatusOK, out)
+}
+
+func wired(w http.ResponseWriter) *Assembled {
+	what := "preview service"
+	if a := current.Load(); a != nil && a.Missing != nil {
+		if what = a.Missing(); what == "" {
+			return a
+		}
+	}
+	apierr.JSON(w, http.StatusServiceUnavailable, map[string]string{"error": "unavailable", "reason": "not_wired", "what": what})
+	return nil
 }

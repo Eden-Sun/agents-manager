@@ -99,7 +99,7 @@ func (c spawnHerdr) PaneGet(ctx context.Context, pane string) (*relay.PaneInfo, 
 	if err != nil || p == nil {
 		return nil, err
 	}
-	out := relay.PaneInfo{Agent: p.Agent}
+	out := relay.PaneInfo{Agent: p.Agent, ForegroundCwd: p.ForegroundCwd}
 	if p.Cwd != "" {
 		cwd := p.Cwd
 		out.Cwd = &cwd

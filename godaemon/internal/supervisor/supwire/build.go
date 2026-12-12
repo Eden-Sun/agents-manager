@@ -50,6 +50,7 @@ type Config struct {
 	DataDir     string
 	PersonaDoc  string
 	EmbeddedCLI string
+	Setup       SetupPorts
 
 	Supervisor  func() controller.Config
 	Thresholds  func() health.Thresholds
@@ -152,17 +153,7 @@ func Build(cfg Config) (*Wiring, error) {
 		return nil, err
 	}
 
-	codeCommits := cfg.CodeCommits
-	if codeCommits == nil {
-		codeCommits = func(ctx context.Context) uint64 {
-			info, err := w.Probes.DeployBehind(ctx)
-			if err != nil {
-				return 0
-			}
-			return uint64(max(info.CodeCommits, 0))
-		}
-	}
-	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: codeCommits}
+	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: cfg.CodeCommits}
 	w.Sleep = idlesleep.Deps{
 		Store: cfg.Store, Locks: cfg.Locks, Turns: w.Turns, Probes: w.Probes, Background: w.Account,
 		Panes: idlesleep.HerdrPaneShells{Store: cfg.Store, Herdr: cfg.Herdr, HostRun: cfg.HostRuntime},
@@ -241,7 +232,9 @@ func (w *Wiring) APIRuntime() supapi.Runtime {
 		Emit:        w.cfg.Emit,
 		Status:      Status{P: w.Patrol, Health: w.healthSnapshot},
 		Reads:       Reads{Store: w.cfg.Store},
-		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc},
+		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc, Patrol: w.patrolDeps()},
+		Responder:   ResponderAPI{w: w},
+		CLI:         CLIAPI{w: w},
 		Controller:  APICtl{C: w.Controller, P: w.Patrol},
 		Maintenance: MaintAPI{Deps: w.Maint},
 		Turns:       w.Turns,

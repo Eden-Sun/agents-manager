@@ -77,6 +77,8 @@ type Runtime struct {
 	Status      Status
 	Reads       Reads
 	Setup       Setup
+	Responder   Responder
+	CLI         CLI
 	Controller  Controller
 	Maintenance Maintenance
 	Turns       Turns

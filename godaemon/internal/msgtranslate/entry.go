@@ -64,22 +64,22 @@ type CacheEntry struct {
 	Translation         string        `json:"translation"`
 	Model               string        `json:"model"`
 	PromptVersion       string        `json:"prompt_version"`
-	CostUSD             *float64      `json:"cost_usd"`
-	JevProb             *float64      `json:"jev_prob"`
-	LowConfidence       bool          `json:"low_confidence"`
-	Rejected            *string       `json:"rejected"`
-	RejectedAt          *string       `json:"rejected_at"`
-	RejectedTranslation *string       `json:"rejected_translation"`
-	RejectDetail        *RejectDetail `json:"reject_detail"`
-	ReportSentAt        *string       `json:"report_sent_at"`
-	Effort              *string       `json:"effort"`
-	AttemptLog          []AttemptLog  `json:"attempt_log"`
-	Retros              []Retro       `json:"retros"`
-	MessageID           *string       `json:"message_id"`
-	BotID               *string       `json:"bot_id"`
-	ProjectID           *string       `json:"project_id"`
-	SourceHead          *string       `json:"source_head"`
-	TranslatedAt        *string       `json:"translated_at"`
+	CostUSD             *float64      `json:"cost_usd,omitempty"`
+	JevProb             *float64      `json:"jev_prob,omitempty"`
+	LowConfidence       bool          `json:"low_confidence,omitempty"`
+	Rejected            *string       `json:"rejected,omitempty"`
+	RejectedAt          *string       `json:"rejected_at,omitempty"`
+	RejectedTranslation *string       `json:"rejected_translation,omitempty"`
+	RejectDetail        *RejectDetail `json:"reject_detail,omitempty"`
+	ReportSentAt        *string       `json:"report_sent_at,omitempty"`
+	Effort              *string       `json:"effort,omitempty"`
+	AttemptLog          []AttemptLog  `json:"attempt_log,omitempty"`
+	Retros              []Retro       `json:"retros,omitempty"`
+	MessageID           *string       `json:"message_id,omitempty"`
+	BotID               *string       `json:"bot_id,omitempty"`
+	ProjectID           *string       `json:"project_id,omitempty"`
+	SourceHead          *string       `json:"source_head,omitempty"`
+	TranslatedAt        *string       `json:"translated_at,omitempty"`
 }
 
 type Note struct {

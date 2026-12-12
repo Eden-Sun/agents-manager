@@ -150,6 +150,16 @@ func (g *Guards) AgentPromptDialogReason(kind, screen string) (string, bool) {
 		if tuiprompts.IsGrokTrustDialog(screen) {
 			return "dialog_open", true
 		}
+	case "muse":
+		switch composer.MuseBlocked(screen) {
+		case composer.MuseLogin:
+			return "needs_login", true
+		case composer.MuseMenu:
+			return "picker_open", true
+		case composer.MuseTrust, composer.MuseQuestion, composer.MuseApproval:
+			return "dialog_open", true
+		case composer.MuseNotBlocked:
+		}
 	case "agy":
 		if reason, _, ok := g.d.Agy.BlockingDialog(screen); ok {
 			return reason, true

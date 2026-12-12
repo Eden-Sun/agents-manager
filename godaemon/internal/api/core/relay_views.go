@@ -8,7 +8,7 @@ import (
 )
 
 func relayViewsWired(rt *Runtime) bool {
-	for _, port := range []any{rt.Policy, rt.Cluster, rt.Sessions, rt.Reconcile, rt.Followups} {
+	for _, port := range relayResolvePorts(rt) {
 		if port == nil {
 			return false
 		}
@@ -20,9 +20,26 @@ func relayViewsWired(rt *Runtime) bool {
 	return true
 }
 
-func relayViews(h func(http.ResponseWriter, *http.Request, *Runtime)) func(http.ResponseWriter, *http.Request, *Runtime) {
+func routeGap(route string, parts ...any) string {
+	for _, part := range parts {
+		if g, ok := part.(interface{ RouteGap(route string) string }); ok {
+			if why := g.RouteGap(route); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
+func relayResolvePorts(rt *Runtime) []any {
+	return []any{rt.Policy, rt.Cluster, rt.Sessions, rt.Reconcile, rt.Followups}
+}
+
+func relayRequestsPorts(rt *Runtime) []any { return []any{rt.Followups} }
+
+func relayViews(needs func(*Runtime) []any, h func(http.ResponseWriter, *http.Request, *Runtime)) func(http.ResponseWriter, *http.Request, *Runtime) {
 	return func(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-		if !relayViewsWired(rt) {
+		if !relayViewsWired(rt) || routeGap(r.URL.Path, needs(rt)...) != "" {
 			deps.Proxy(w, r)
 			return
 		}

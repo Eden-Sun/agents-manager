@@ -54,6 +54,9 @@ var p2Groups = map[string][]string{
 		"PATCH /api/projects/{id}/lineage/claim/{claim_id}",
 		"POST /api/projects/{id}/lineage/claim/{claim_id}/abandon",
 	},
+	"github": {
+		"POST /api/projects/{id}/github/refresh",
+	},
 	"drafts": {
 		"PUT /api/drafts/{key}",
 	},
@@ -76,9 +79,18 @@ var p2Groups = map[string][]string{
 		"DELETE /api/bots/{id}/outbox/file",
 		"GET /api/bots/{id}/local-image",
 	},
-	"preview": {"POST /api/bots/{id}/preview/ticket"},
+	"projgit": {
+		"POST /api/projects/{id}/git/commit",
+		"POST /api/projects/{id}/git/push",
+		"POST /api/projects/{id}/git/pull",
+	},
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
+	},
+	"preview": {
+		"POST /api/bots/{id}/preview",
+		"DELETE /api/bots/{id}/preview",
+		"POST /api/bots/{id}/preview/ticket",
 	},
 	"schedules": {
 		"POST /api/projects/{id}/schedules",
@@ -86,6 +98,9 @@ var p2Groups = map[string][]string{
 		"PATCH /api/schedules/{id}",
 		"DELETE /api/schedules/{id}",
 		"POST /api/schedules/{id}/run",
+		"PUT /api/bots/{id}/base-snapshot",
+		"DELETE /api/bots/{id}/base-snapshot",
+		"POST /api/bots/{id}/base-snapshot/build",
 	},
 	"build": {
 		"POST /build-slots/acquire",

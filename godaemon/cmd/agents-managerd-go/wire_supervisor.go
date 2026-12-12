@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -9,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/personadoc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
@@ -57,6 +59,15 @@ func wireSupervisor(c *core) error {
 				cfg, err := c.hosts.cfg.Get()
 				return cfg.ReleaseTriage, err
 			},
+			DeployBehind: func(ctx context.Context) (ports.DeployBehindInfo, error) {
+				if c.deploy.now == nil {
+					return ports.DeployBehindInfo{}, fmt.Errorf("%w: deploy service", supwire.ErrUnwired)
+				}
+				return c.deploy.now.DeployBehind(ctx)
+			},
+			DeployUserEscalated: func(approvalID string) bool {
+				return c.deploy.now != nil && c.deploy.wait != nil && c.deploy.userEscalated(approvalID)
+			},
 		},
 		Hosts:       c.hostLinks,
 		Guards:      c.guardPending,
@@ -73,7 +84,9 @@ func wireSupervisor(c *core) error {
 			}
 		},
 		DataDir:     c.shadowRoot,
+		PersonaDoc:  personadoc.Patrol(),
 		EmbeddedCLI: herdrshim.AgmShim(),
+		Setup:       supervisorSetup(c),
 		Supervisor:  supwire.DefaultSupervisorConfig,
 		Thresholds:  supwire.DefaultThresholds,
 	})
@@ -85,7 +98,7 @@ func wireSupervisor(c *core) error {
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})
 	}
-	for _, s := range w.Recover() {
+	for _, s := range append(w.SetupRecover(), w.Recover()...) {
 		c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 	}
 	supapi.Configure(w.APIRuntime())

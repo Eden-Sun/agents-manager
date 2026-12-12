@@ -22,7 +22,7 @@ import (
 const coreRouteToken = "ui-core-route-token"
 
 func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
-	_ = shadowCore(t, nil)
+	c0 := shadowCore(t, nil)
 	_, ro := testdb.Fresh(t, "")
 	var forwarded []string
 	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,11 +37,11 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 	t.Setenv(deps.P2GroupsEnv, "core")
 	handler := routes.Handler(http.NotFoundHandler())
 	for _, c := range []struct{ method, path, body, what string }{
-		{http.MethodGet, "/api/state", "", "stateview.Sources"},
-		{http.MethodPost, "/api/bots/b1/stop", "{}", "Stopper"},
+		{http.MethodGet, "/api/state", "", stateSourcesWhat(apiStateSources{c0})},
+		{http.MethodPost, "/api/bots/b1/stop", "{}", "lcRun.peers.Messages"},
 		{http.MethodPost, "/api/bots/b1/recheck-status", "", "Rechecker"},
-		{http.MethodPost, "/api/bots/b1/compact", "{}", "compact"},
-		{http.MethodPost, "/api/bots/b1/keep-warm/skip", `{"skip":true}`, "keep_warm"},
+		{http.MethodPost, "/api/turns/t1/abandon", "", "lcRun.peers.Messages"},
+		{http.MethodPost, "/api/bots/b1/keep-warm/skip", `{"skip":true}`, "events.project"},
 		{http.MethodPost, "/api/projects", `{"path":` + jsonString(t, t.TempDir()) + `}`, "projects"},
 		{http.MethodPost, "/api/projects", `{"path":"/srv/app","host":"m4p"}`, "projects"},
 	} {
@@ -62,7 +62,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			t.Errorf("%s %s %s: want 503 not_wired for %s, got %d %s", c.method, c.path, c.body, c.what, w.Code, w.Body.String())
 		}
 	}
-	for _, path := range []string{"/api/relay/resolve?target=bot:b1", "/api/relay-requests?from=b1"} {
+	for _, path := range []string{"/api/relay/resolve?target=bot:b1"} {
 		forwarded = nil
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)
 		r.Header.Set("X-AM-Token", coreRouteToken)
@@ -95,7 +95,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST "+c.path {
-				t.Errorf("%s with %s: relay routes stay with Rust while api.runtime.Relay is unassembled, got %d %v", c.path, name, w.Code, forwarded)
+				t.Errorf("%s with %s: relay routes stay with Rust while the ports they need are unwired, got %d %v", c.path, name, w.Code, forwarded)
 			}
 		}
 	}

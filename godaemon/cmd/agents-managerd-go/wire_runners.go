@@ -79,6 +79,7 @@ func wireRunners(c *core) error {
 			})
 		}})
 	}
+	wireBackgroundStuck(c)
 	return nil
 }
 

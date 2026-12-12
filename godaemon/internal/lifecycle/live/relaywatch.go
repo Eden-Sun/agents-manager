@@ -83,7 +83,7 @@ type RelayHooks interface {
 	SweepDeadPanes(ctx context.Context)
 	PaneGone(ctx context.Context, run db.Run) bool
 	ScreensFor(ctx context.Context, run db.Run) (Screens, string, bool)
-	DismissCompletion(ctx context.Context, pane, kind, screen, text string) (bool, error)
+	DismissCompletion(ctx context.Context, screens Screens, pane, kind, screen, text string) (bool, error)
 	SessionForHost(ctx context.Context, host string) (string, bool)
 	IsSlashCommand(text string) bool
 }
@@ -388,7 +388,7 @@ func (r *Relay) Step(ctx context.Context, w *Watch, now time.Time) StepKind {
 			return StepDone
 		}
 	}
-	dismissed, err := r.hooks.DismissCompletion(ctx, pane, bot.Kind, fresh.Text, w.Text)
+	dismissed, err := r.hooks.DismissCompletion(ctx, screens, pane, bot.Kind, fresh.Text, w.Text)
 	if err != nil {
 		slog.Warn("could not dismiss the Codex completion before nudging a relayed prompt", "error", err, "run", w.RunID)
 		return StepWaiting
