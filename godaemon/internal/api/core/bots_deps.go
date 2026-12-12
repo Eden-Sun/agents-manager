@@ -64,6 +64,7 @@ type NewBotCfg struct {
 	AutoApprove       bool
 	Identity          *string
 	Env               map[string]string
+	HerdrSession      *string
 	CreateRequestID   *string
 	CreateFingerprint *string
 	PickName          func(inConfig func(name string) bool) (string, error)

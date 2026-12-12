@@ -392,7 +392,7 @@ func (a apiConfigWriter) CreateBot(ctx context.Context, projectID string, spec a
 			Fast: spec.Fast, Persona: cloneStrPtr(spec.Persona), Args: args,
 			Autostart: spec.Autostart, InjectHooks: spec.InjectHooks,
 			AutoApprove: spec.AutoApprove, Identity: cloneStrPtr(spec.Identity),
-			Env: spec.Env, HerdrSession: nil,
+			Env: spec.Env, HerdrSession: cloneStrPtr(spec.HerdrSession),
 			CreateRequestID:   cloneStrPtr(spec.CreateRequestID),
 			CreateFingerprint: cloneStrPtr(spec.CreateFingerprint), ForkFrom: nil,
 		})
