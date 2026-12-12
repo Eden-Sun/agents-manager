@@ -129,6 +129,11 @@ type remote struct {
 
 func newRemote(t *testing.T, host string) *remote {
 	t.Helper()
+	return newRemoteForInstance(t, host, "")
+}
+
+func newRemoteForInstance(t *testing.T, host, instance string) *remote {
+	t.Helper()
 	store, path := testdb.ShadowStore(t, "")
 	raw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
@@ -142,7 +147,10 @@ func newRemote(t *testing.T, host string) *remote {
 		hosts: &fakeHosts{known: map[string]bool{host: true}, shared: map[string]bool{}, connected: []string{host}},
 		gc:    &fakeGC{},
 	}
-	purger := &stop.Purger{Store: store, Trash: trash{store: store}, Remote: r.hosts, Exec: r.exec, Clock: portstest.NewFakeClock(1791115200000)}
+	purger := &stop.Purger{
+		Store: store, Trash: trash{store: store}, Remote: r.hosts, Exec: r.exec,
+		Clock: portstest.NewFakeClock(1791115200000), Instance: instance,
+	}
 	r.s = New(Deps{Store: store, Locks: r.locks, Hosts: r.hosts, Trash: r.gc, Purger: purger, Clock: portstest.NewFakeClock(1791115200000)})
 	r.exec_("INSERT INTO projects (id,path,label,host,created_at) VALUES ('p','/p','p',?,?)", host, db.Now())
 	return r
@@ -313,6 +321,32 @@ func TestADeleteThatCommittedBeforeThePurgeRanIsPurgedOnTheNextSweep(t *testing.
 	want(t, r.sweep(r.host), 0, 0, "second sweep")
 	if r.removed(id) != 1 {
 		t.Fatal("已清掉的不再 ssh 一次")
+	}
+}
+
+func TestRemotePurgeUsesTheInstanceRootForBothBotAndTrash(t *testing.T) {
+	for _, tc := range []struct {
+		name, instance, root string
+	}{
+		{"default", "", "/home/x/.config/agents-manager"},
+		{"named", "test-instance", "/home/x/.config/agents-manager/instances/test-instance"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRemoteForInstance(t, "purgehost", tc.instance)
+			id := r.deletedBot("alfa")
+			want(t, r.sweep(r.host), 1, 0, "purge")
+			r.exec.mu.Lock()
+			defer r.exec.mu.Unlock()
+			if len(r.exec.calls) != 1 {
+				t.Fatalf("remote calls = %d, want 1", len(r.exec.calls))
+			}
+			script := r.exec.calls[0]
+			for _, line := range []string{"D='" + tc.root + "/bots/" + id + "'\n", "T='" + tc.root + "/bots-trash'\n"} {
+				if !strings.Contains("\n"+script, "\n"+line) {
+					t.Errorf("script lacks assignment %q", line)
+				}
+			}
+		})
 	}
 }
 

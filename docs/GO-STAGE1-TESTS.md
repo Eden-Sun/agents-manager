@@ -433,7 +433,7 @@
 | 設定回滾時並行手改被舊政策蓋掉 | 投影失敗而回滾時，若使用者同時手改 `role_policy`（改成空物件），回滾會用舊政策覆蓋該改動。需要投影失敗與並行手改同時發生，機率低；記下不擋 | `internal/api/core/projects.go` |
 | 預覽手動關閉等鎖過久 | 等鎖太久時，pane 已關閉仍回 `preview_stop_failed`，並留下舊的預覽紀錄；畫面顯示失敗，實際上已停止。記下不擋 | `internal/preview/service.go`（`preview_stop_failed`，約 560、772 行） |
 | Console 餘額暫存檔清理範圍過寬 | 清理會刪掉與暫存檔同樣命名樣式、超過十分鐘的使用者自建檔案或目錄。細節見工單 | `internal/services/ai/consolebalance/state_files.go` |
-| 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會，已修正憑證處理（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
+| 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
 

@@ -1,9 +1,14 @@
 package c1
 
 import (
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 )
 
 const (
@@ -84,5 +89,29 @@ func TestTranslateRecordUsesRustLongDecimals(t *testing.T) {
 				t.Fatalf("Rust stored-number mismatch: %d %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestTranslationBatchesKeepFullSortOrder(t *testing.T) {
+	dir, _, h := serve(t, "other")
+	if err := os.MkdirAll(filepath.Join(dir, msgtranslate.CacheDir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-01-01T01:00:00.000Z"
+	const old = "2026-01-01T10:00:00+10:00"
+	for i, ts := range []string{old, at, at, old, at, old, "2026-01-01T05"} {
+		id := fmt.Sprintf("m%d", i)
+		body := fmt.Sprintf(`{"translation":"較早譯文","model":"m","prompt_version":"4","translated_at":"%s","message_id":"%s","project_id":"p1","jev_prob":-0.0}`, ts, id)
+		if err := os.WriteFile(msgtranslate.CachePath(dir, id), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if i < 3 {
+			continue
+		}
+		want := `{"next_before":"` + at + `","records":[` + strings.ReplaceAll(rustOlderTranslation, "m-old", "m1") + "," + strings.ReplaceAll(rustOlderTranslation, "m-old", "m2") + "]}"
+		rec := get(h, "/api/translate-records?limit=2", user)
+		if rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Fatalf("after %s: got %s, want %s", id, rec.Body.String(), want)
+		}
 	}
 }
