@@ -4,7 +4,8 @@ REAL_HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$REAL_HERE/ops-test-guard.sh"
 ops_test_guard
 . "$REAL_HERE/daemon-guard-fake.sh"
-HERE="$(mktemp -d "${TMPDIR:-/tmp}/daemon-swap-test.XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp}"
+HERE="$(mktemp -d "${TMP_BASE%/}/daemon-swap-test.XXXXXX")"
 trap 'rm -rf "$HERE"' EXIT
 cp "$REAL_HERE/daemon-swap.sh" "$HERE/daemon-swap.sh"
 ln -s "$REAL_HERE/daemon-start.py" "$HERE/daemon-start.py"
