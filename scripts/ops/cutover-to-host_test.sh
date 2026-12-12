@@ -637,11 +637,12 @@ setup
 run "$ROOT/out" cutover --execute --foreground
 ST=$(ls -d "$ROOT"/src-data/cutover/*)
 cp "$ST/snapshot.json" "$ST/snapshot.good"
-for broken in missing invalid empty; do
+for broken in missing invalid empty blank-id; do
     case "$broken" in
         missing) mv "$ST/snapshot.json" "$ST/snapshot.missing" ;;
         invalid) printf '{bad' > "$ST/snapshot.json" ;;
         empty) printf '{"projects":[]}' > "$ST/snapshot.json" ;;
+        blank-id) printf '{"projects":[{"id":"PAM"},{"id":" "}]}' > "$ST/snapshot.json" ;;
     esac
     : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
     run "$ROOT/rb-$broken" rollback --state-dir "$ST" --from hand-back --execute --foreground
@@ -662,10 +663,10 @@ mkdir "$ROOT/no-jq"
 for tool in bash dirname date id python3 grep; do
     ln -s "$(command -v "$tool")" "$ROOT/no-jq/$tool"
 done
-PATH="$ROOT/no-jq" command -v jq >/dev/null 2>&1
+PATH="$ROOT/no-jq${AM_CANARY_DIR:+:$AM_CANARY_DIR}" command -v jq >/dev/null 2>&1
 check_eq "隔離 PATH 沒有 jq" 1 $?
 : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
-PATH="$ROOT/no-jq" run "$ROOT/no-jq-result" rollback --state-dir "$ST" --from hand-back --execute --foreground
+PATH="$ROOT/no-jq${AM_CANARY_DIR:+:$AM_CANARY_DIR}" run "$ROOT/no-jq-result" rollback --state-dir "$ST" --from hand-back --execute --foreground
 [ "$(cat "$ROOT/no-jq-result.rc")" = 0 ] || cat "$ROOT/no-jq-result"
 check_eq "沒有 jq 仍收回成功" 0 "$(cat "$ROOT/no-jq-result.rc")"
 check "沒有 jq 收回兩個專案" 'PATCH /api/projects/PAGM' "$ROOT/src-api.log"

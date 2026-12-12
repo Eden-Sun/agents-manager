@@ -94,7 +94,29 @@ should_run() {
     return 1
 }
 
-project_ids() { "$PY" -c 'import json,sys; [print(p["id"]) for p in json.load(open(sys.argv[1]))["projects"]]' "$1"; }
+project_ids() {
+    "$PY" - "$1" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as f:
+    projects = json.load(f)["projects"]
+if not isinstance(projects, list):
+    sys.exit(1)
+ids = [p["id"] for p in projects]
+if any(not isinstance(i, str) or not i or "/" in i or "\x00" in i or any(c.isspace() for c in i) for i in ids):
+    sys.exit(1)
+for i in ids:
+    print(i)
+PYTHON
+}
+
+load_project_ids() {
+    local ids id
+    ids=$(project_ids "$1") || die "讀取專案清單失敗：$1"
+    [ -n "$ids" ] || die "專案清單是空的：$1"
+    PROJECT_IDS=()
+    while IFS= read -r id; do PROJECT_IDS+=("$id"); done <<< "$ids"
+}
+
 project_id_of() { "$PY" -c 'import json,sys; print(next(p["id"] for p in json.load(open(sys.argv[1]))["projects"] if p["label"]==sys.argv[2]))' "$1" "$2"; }
 
 write_running() {
@@ -203,7 +225,8 @@ do_preflight() {
     [ -f "$snap" ] || snap="$STATE/snapshot.json"
     project_id_of "$snap" "$SUP_LABEL" >/dev/null 2>&1 \
         || die "快照裡找不到協調者專案（CUTOVER_SUPERVISOR_PROJECT=${SUP_LABEL}）：它要在 CUTOVER_PROJECTS 裡，否則協調者資料會漏搬"
-    for id in $(project_ids "$snap"); do
+    load_project_ids "$snap"
+    for id in "${PROJECT_IDS[@]}"; do
         rsh "grep -q -F $(q "\"$id\"") $(q "$DST_DATA/config.toml")" && warn "目標 config.toml 已有專案 ${id}：之前 import 過（import 冪等、會跳過已有的列）"
     done
     local wt left=""
@@ -251,7 +274,8 @@ do_stop_bots() {
 
 do_hand_off() {
     local id
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         x shelper api PATCH "/api/projects/$id" --body "{\"handed_off_to\":\"$TARGET_NAME\"}" >/dev/null || die "設 handed_off_to 失敗：$id"
     done
 }
@@ -273,7 +297,8 @@ moved_of() { echo "$STATE/$1-moved.json.gz"; }
 
 do_export() {
     local id sup_id margs=() m; sup_id=$(project_id_of "$STATE/snapshot.json" "$SUP_LABEL")
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         if [ "$id" = "$sup_id" ]; then
             x "$PY" "$PT" export --db "$SRC_DATA/agents-manager.sqlite3" --project "$id" --out "$(bundle_of "$id")" --with-supervisor || die "export $id 失敗"
         else
@@ -288,7 +313,8 @@ do_export() {
 do_transcripts() {
     local id m margs=()
     for m in "${MAPS[@]}"; do margs+=(--map "$m"); done
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         if [ "$EXECUTE" = 1 ]; then
             local rc=0 allowed=0
             "$PY" "$TT" --bundle "$(bundle_of "$id")" --out "$(moved_of "$id")" --target "$TARGET" "${margs[@]}" > "$STATE/transcripts-$id.json" || rc=$?
@@ -313,7 +339,8 @@ rstate() { echo "$DST_DATA/$RSTATE_REL/$(basename "$STATE")"; }
 
 do_ship() {
     local id files=()
-    for id in $(project_ids "$STATE/snapshot.json"); do files+=("$(moved_of "$id")"); done
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do files+=("$(moved_of "$id")"); done
     if [ "$EXECUTE" = 1 ] && [ -f "$STATE/ship-transferred" ]; then
         log "所有 bundle 已傳完；接著清理來源副本"
     else
@@ -326,7 +353,7 @@ do_ship() {
         x touch "$STATE/host-state-shipped" || die "host-state 傳輸標記寫入失敗"
         x touch "$STATE/ship-transferred" || die "傳輸完成標記寫入失敗"
     fi
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    for id in "${PROJECT_IDS[@]}"; do
         x rm -f "$(bundle_of "$id")" "$(moved_of "$id")" || die "已傳 bundle 的本機清理失敗：$STATE 可重跑 ship"
     done
     x rm -rf "$STATE/host-state" || die "已傳 host-state 的本機清理失敗：$STATE 可重跑 ship"
@@ -339,7 +366,8 @@ do_import() {
     local ids=() cmds=()
     sup_id=$(project_id_of "$STATE/snapshot.json" "$SUP_LABEL"); rs=$(rstate)
     for m in "${MAPS[@]}"; do pmap+=(--path-map "$m"); done
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         extra=(); [ "$id" = "$sup_id" ] && extra=(--with-supervisor)
         cmd="python3 $(q "$rs/project-transfer") import --bundle $(q "$rs/$id-moved.json.gz") --host local $(q "${pmap[@]}") --config $(q "$DST_DATA/config.toml") ${extra[*]:-}"
         ids+=("$id"); cmds+=("$cmd")
@@ -454,10 +482,9 @@ do_start_src() {
 }
 
 do_hand_back() {
-    local id state ids
-    ids=$(project_ids "$STATE/snapshot.json") || die "讀取專案清單失敗：$STATE/snapshot.json"
-    [ -n "$ids" ] || die "專案清單是空的：$STATE/snapshot.json"
-    for id in $ids; do
+    local id state
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         x shelper api PATCH "/api/projects/$id" --body '{"handed_off_to":null}' >/dev/null || die "清 handed_off_to 失敗：$id"
         if [ "$EXECUTE" = 1 ]; then
             state=$(shelper api GET /api/state) || die "讀回專案失敗：$id"
@@ -512,7 +539,8 @@ run_drill() {
 
     step_begin export
     sup_id=$(project_id_of "$STATE/snapshot.json" "$SUP_LABEL")
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    load_project_ids "$STATE/snapshot.json"
+    for id in "${PROJECT_IDS[@]}"; do
         local sup=(); [ "$id" = "$sup_id" ] && [ "$pt_sup" = 1 ] && sup=(--with-supervisor)
         "$PY" "$PT" export --db "$SRC_DATA/agents-manager.sqlite3" --project "$id" --out "$(bundle_of "$id")" ${sup[@]+"${sup[@]}"} > "$STATE/export-$id.json" || die "export $id 失敗"
         log "  ${id}：$(ls -lh "$(bundle_of "$id")" | awk '{print $5}')，$("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["counts"], "missing_files", len(d["missing_files"]))' "$STATE/export-$id.json")"
@@ -533,7 +561,7 @@ exec $(q "$real_ssh") "\${args[@]}" "env HOME=$(q "$dhome") \$last"
 EOF
     chmod +x "$wrap/ssh"
     [ "$("$wrap/ssh" -o BatchMode=yes "$TARGET" "python3 -c 'import os; print(os.path.expanduser(\"~\"))'")" = "$dhome" ] || die "ssh 包裝器沒把目標 HOME 換成 ${dhome}，不搬（會寫進正式的 ~/.claude）"
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    for id in "${PROJECT_IDS[@]}"; do
         PATH="$wrap:$PATH" "$PY" "$TT" --bundle "$(bundle_of "$id")" --out "$(moved_of "$id")" --target "$TARGET" "${margs[@]}" > "$STATE/transcripts-$id.json"
         local rc=$?
         log "  ${id}：rc=$rc $("$PY" -c 'import json,sys; d=json.load(open(sys.argv[1])); print("sessions", len(d["sessions"]), "written", d["files_written"], "missing", len(d["missing"]), "refused", len(d["refused"]), "conflicts", len(d["conflicts"]))' "$STATE/transcripts-$id.json" 2>/dev/null)"
@@ -544,11 +572,11 @@ EOF
 
     step_begin ship
     "$RSYNC" -a "$HELPER" "$TARGET:$ddir/" && "$RSYNC" -a "$PT" "$TARGET:$ddir/project-transfer" || die "傳工具失敗"
-    for id in $(project_ids "$STATE/snapshot.json"); do "$RSYNC" -a "$(moved_of "$id")" "$TARGET:$ddir/" || die "傳 bundle 失敗"; done
+    for id in "${PROJECT_IDS[@]}"; do "$RSYNC" -a "$(moved_of "$id")" "$TARGET:$ddir/" || die "傳 bundle 失敗"; done
     step_end ship
 
     step_begin import
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    for id in "${PROJECT_IDS[@]}"; do
         local sup=""; [ "$id" = "$sup_id" ] && [ "$pt_sup" = 1 ] && sup="--with-supervisor"
         local cmd="python3 $(q "$ddir/project-transfer") import --bundle $(q "$ddir/$id-moved.json.gz") --host local $(q "${pmap[@]}") --config $(q "$ddir/data/config.toml") $sup"
         rsh "$cmd --dry-run" > "$STATE/import-dry-$id.json" || die "import --dry-run $id 失敗：$(tail -3 "$STATE/import-dry-$id.json")"
@@ -560,7 +588,7 @@ EOF
     step_begin verify
     local bad=0
     log "  搬到目標的對話：$(rsh "du -sh $(q "$dhome") | cut -f1; find $(q "$dhome") -type f | wc -l" | tr '\n' ' ')（大小、檔數）"
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    for id in "${PROJECT_IDS[@]}"; do
         rhelper drill-verify --db "$ddir/data/agents-manager.sqlite3" --config "$ddir/data/config.toml" --bundle "$ddir/$id-moved.json.gz" "${margs[@]}" \
             | sed 's/^/    /' || bad=1
     done
