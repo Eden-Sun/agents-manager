@@ -66,8 +66,9 @@ type Replayer struct {
 	gatesMu sync.Mutex
 	gates   map[string]*hookrecv.DrainGate
 
-	stuckMu sync.Mutex
-	stuck   map[string]Stuck
+	stuckMu   sync.Mutex
+	stuck     map[string]Stuck
+	stuckSink func(key string, v *ports.SpoolFoldStuck)
 
 	claimed func(bot string)
 }
@@ -320,18 +321,32 @@ func (r *Replayer) CollectLocked(ctx context.Context, guard ports.BotLockGuard) 
 	return err == nil && !pending, err
 }
 
-func (r *Replayer) noteFoldStuck(host, bot string, bytes *int64) {
+func (r *Replayer) NoteFoldStuck(host, bot string, bytes *int64) {
 	r.stuckMu.Lock()
 	defer r.stuckMu.Unlock()
 	key := host + "/" + bot
 	if bytes == nil {
 		delete(r.stuck, key)
+		r.publishStuck(key, nil)
 		return
 	}
 	s := Stuck{Rounds: r.stuck[key].Rounds + 1, Bytes: *bytes}
 	r.stuck[key] = s
 	slog.Warn("remote spool is stuck: the claimed copy cannot be folded or was returned truncated, so nothing new is being taken",
 		"bot_id", bot, "host", host, "bytes", s.Bytes, "rounds", s.Rounds)
+	r.publishStuck(key, &ports.SpoolFoldStuck{Rounds: s.Rounds, Bytes: s.Bytes})
+}
+
+func (r *Replayer) OnFoldStuck(f func(key string, v *ports.SpoolFoldStuck)) {
+	r.stuckMu.Lock()
+	defer r.stuckMu.Unlock()
+	r.stuckSink = f
+}
+
+func (r *Replayer) publishStuck(key string, v *ports.SpoolFoldStuck) {
+	if r.stuckSink != nil {
+		r.stuckSink(key, v)
+	}
 }
 
 func (r *Replayer) FoldStuck(host, bot string) (Stuck, bool) {
@@ -393,12 +408,12 @@ func (r *Replayer) drainLocked(ctx context.Context, guard ports.BotLockGuard, ho
 		var cut truncatedOutput
 		if errors.As(err, &cut) {
 			kept := int64(cut)
-			r.noteFoldStuck(host, bot, &kept)
+			r.NoteFoldStuck(host, bot, &kept)
 		}
 		return 0, err
 	}
 	drained := hookrecv.ParseDrainOutput(text)
-	r.noteFoldStuck(host, bot, drained.StuckBytes)
+	r.NoteFoldStuck(host, bot, drained.StuckBytes)
 	n := 0
 	for _, line := range drained.Lines {
 		ok, err := r.accept(ctx, bot, line, hookinbox.SourceRemote)
