@@ -79,6 +79,11 @@ var p2Groups = map[string][]string{
 		"DELETE /api/bots/{id}/outbox/file",
 		"GET /api/bots/{id}/local-image",
 	},
+	"projgit": {
+		"POST /api/projects/{id}/git/commit",
+		"POST /api/projects/{id}/git/push",
+		"POST /api/projects/{id}/git/pull",
+	},
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
 	},

@@ -226,6 +226,15 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
 - **尚未接（owner：#2538 update watcher，am-repo-jvj3bt／`go/2538`）**：正式 update watcher 每 30 秒的巡檢還沒呼叫 `Observer.Observe`／`Retain`，因為 watcher 尚未進 main。它進 main 後，把 `c.livesweep.observer` 接到它的 `ObserveRunScreen`／`RetainRunState` 掛點，並補「每輪自動觸發」的守門測試。另外兩項：claude 背景工作的 hook 對帳 `Reconcile` 目前原樣回傳畫面數，Rust 會採用寬限內的 hook 帳（屬 #2520）；Rust 背景清理一併清掉的 hook 帳與 composer warnings 也屬 #2520。Rust 同一輪的 codex runtime／prompt cache 與 claude prompt suggestion 不在本 Observer，仍是 #2544 的其他缺口。
 
+### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
+
+- `GET /api/projects/{id}/git`、`POST …/git/commit`、`…/git/push`、`…/git/pull`，群組 `projgit`（預設關）；bot 的權限照 `internal/auth` 的政策表（寫入只給使用者與 AGM 角色）。
+- `internal/gitsh` 對照 `crates/am-base/src/git_sh.rs`：參數在裡面 shell-quote；本機 stdout／stderr 分開，遠端合併成 stdout、從 `__am_rc=` 標記讀結束碼。git 結束碼非 0 是資料，只有傳輸失敗與逾時（一般 60 秒、push／pull 180 秒）才回錯。
+- 轉 Rust 的條件：群組沒開、沒 `Configure`、path 不是 UTF-8、commit 的 body 是 axum 可能拒絕的形式。
+- 接線：`projgit.New(projgit.Deps{DB, Auth, Exec, Remote})` 成功後 `projgit.Configure(service)`。依賴缺少、或 `Auth`／`Exec` 的 `PortMode` 不是 live 時 `New` 回錯，shadow／replay 因此不會對真的工作目錄執行 git。`Remote` 回主機設定（`hostauth.Manager.Resolve` 的 `Cfg`）。
+- 寫入的 git 指令不跟著呼叫端斷線中止（避免留下 `index.lock`），斷線後不再執行下一步。
+- 尚未接：core 沒有呼叫 `Configure`，目前四條一律轉 Rust。
+
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
 元件在 P3-0d；接線在 W8（#2526，`cmd/agents-managerd-go/wire_events.go`）：
