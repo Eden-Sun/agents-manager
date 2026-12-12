@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -60,6 +61,11 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	if _, err = fmt.Fprintf(lock, "pid %d\n", os.Getpid()); err != nil {
 		return nil, nil, nil, err
 	}
+	sharedRW.Lock()
+	defer sharedRW.Unlock()
+	if sharedRW.byDir[dataDir] != nil {
+		return nil, nil, nil, fmt.Errorf("資料目錄 %s 已經有共用寫池", dataDir)
+	}
 	if err = prepareLiveDB(dataDir); err != nil {
 		return nil, nil, nil, err
 	}
@@ -77,6 +83,21 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	if err = schemaguard.Check(ctx, conn); err != nil {
 		return nil, nil, nil, fmt.Errorf("live schema: %w", err)
 	}
+	if err = backfillLive(context.Background(), conn); err != nil {
+		return nil, nil, nil, fmt.Errorf("正式資料庫開機補資料：%w", err)
+	}
+	if sharedRW.byDir == nil {
+		sharedRW.byDir = make(map[string]*sql.DB)
+	}
+	sharedRW.byDir[dataDir] = conn
 	ok = true
-	return conn, &CoreStore{conn: conn}, func() { CloseSharedRW(dataDir); conn.Close(); lock.Close() }, nil
+	return conn, &CoreStore{conn: conn}, func() {
+		sharedRW.Lock()
+		if sharedRW.byDir[dataDir] == conn {
+			delete(sharedRW.byDir, dataDir)
+		}
+		sharedRW.Unlock()
+		conn.Close()
+		lock.Close()
+	}, nil
 }
