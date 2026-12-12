@@ -1,0 +1,55 @@
+
+  Muse Code 1.4.28
+
+❯ Run exactly this shell command verbatim and report its output. Do not rewrite the command:
+  ```sh
+  cat <<'EOF' > big.txt
+  before the separator line
+  ──────────────────────────────
+  after the separator line
+  approval rule command body
+  EOF
+  cat big.txt
+  ```
+
+◆ 正在原樣執行你指定的指令。
+
+◈ Calling tools (3s · esc to interrupt)
+
+⚠ Usage running low · 5h: 25% left · resets 3:22 AM · /usage
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Approval request · keys active in a moment
+
+  $ cat <<'EOF' > big.txt
+  │ before the separator line
+  │ ──────────────────────────────
+  │ after the separator line
+  │ approval rule command body
+  │ EOF
+  │ cat big.txt
+  Stage 1/2
+  Current argv: ["cat"]
+
+⟩ 1. Allow this stage once (y)
+  2. Abort the entire command (esc)
+Change approval defaults in /permissions
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · high · /tmp/muse2570-appr · Launch overrides
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

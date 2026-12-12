@@ -1,0 +1,55 @@
+[38;2;118;123;131m◈[38;2;154;160;168m [38;2;189;196;204mC[38;2;204;211;219ma[38;2;189;196;204ml[38;2;154;160;168ml[38;2;118;123;131mi[38;2;103;108;116mng tool[38;2;118;123;131ms[38;2;103;108;116m (3s · esc to interrupt)[39m
+
+[2m[38;2;103;108;116m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0;1m[38;2;204;211;219mWould you like to run the following command?[0m
+
+[38;2;90;160;255m  $ [38;2;129;162;190mcat [38;2;162;183;180m<<[38;2;125;126;127m'[38;2;138;190;183mEOF[38;2;125;126;127m'[38;2;129;162;190m [38;2;162;183;180m>[38;2;129;162;190m big.txt[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 01[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 02[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 03[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 04[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 05[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 06[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 07[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 08[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 09[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 10[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 11[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 12[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 13[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 14[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 15[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 16[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 17[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 18[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 19[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 20[39m
+[38;2;103;108;116m  … 21 command rows omitted                                                                ctrl+o view full command
+  │ [38;2;129;162;190mapproval tall command line 42[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 43[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 44[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 45[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 46[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 47[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 48[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 49[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 50[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 51[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 52[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 53[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 54[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 55[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 56[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 57[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 58[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 59[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mapproval tall command line 60[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mEOF[39m
+[38;2;103;108;116m  │ [38;2;129;162;190mcat big.txt[39m
+[1m[38;2;204;211;219m  Stage 1/2[0m
+[1m[38;2;90;160;255m  Current argv: ["cat"][0m
+
+[1m[38;2;90;160;255m⟩ [0m[38;2;103;108;116m1. [1m[38;2;204;211;219mAllow this stage once[0m[38;2;138;144;152m (y)[39m
+[38;2;103;108;116m  2. [38;2;204;211;219mAbort the entire command[38;2;103;108;116m (esc)[39m
+[2m[38;2;103;108;116m───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[0m[38;2;103;108;116m  [38;2;90;160;255mmuse-ember-1.1[38;2;138;144;152m · [38;2;90;160;255mhigh[38;2;138;144;152m · /tmp/muse2570-appr · [38;2;90;160;255mLaunch overrides[39m

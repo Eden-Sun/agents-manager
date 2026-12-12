@@ -1,0 +1,55 @@
+◈ Calling tools (3s · esc to interrupt)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Would you like to run the following command?
+
+  $ cat <<'EOF' > big.txt
+  │ approval tall command line 01
+  │ approval tall command line 02
+  │ approval tall command line 03
+  │ approval tall command line 04
+  │ approval tall command line 05
+  │ approval tall command line 06
+  │ approval tall command line 07
+  │ approval tall command line 08
+  │ approval tall command line 09
+  │ approval tall command line 10
+  │ approval tall command line 11
+  │ approval tall command line 12
+  │ approval tall command line 13
+  │ approval tall command line 14
+  │ approval tall command line 15
+  │ approval tall command line 16
+  │ approval tall command line 17
+  │ approval tall command line 18
+  │ approval tall command line 19
+  │ approval tall command line 20
+  … 21 command rows omitted                                                                ctrl+o view full command
+  │ approval tall command line 42
+  │ approval tall command line 43
+  │ approval tall command line 44
+  │ approval tall command line 45
+  │ approval tall command line 46
+  │ approval tall command line 47
+  │ approval tall command line 48
+  │ approval tall command line 49
+  │ approval tall command line 50
+  │ approval tall command line 51
+  │ approval tall command line 52
+  │ approval tall command line 53
+  │ approval tall command line 54
+  │ approval tall command line 55
+  │ approval tall command line 56
+  │ approval tall command line 57
+  │ approval tall command line 58
+  │ approval tall command line 59
+  │ approval tall command line 60
+  │ EOF
+  │ cat big.txt
+  Stage 1/2
+  Current argv: ["cat"]
+
+⟩ 1. Allow this stage once (y)
+  2. Abort the entire command (esc)
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · high · /tmp/muse2570-appr · Launch overrides

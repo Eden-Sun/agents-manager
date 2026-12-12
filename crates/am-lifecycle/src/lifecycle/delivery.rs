@@ -1120,6 +1120,9 @@ pub async fn type_text(
                 Delivered::Unproven("paste_truncated_uncleared")
             }));
         }
+        BoxState::NonEmpty if bot.kind == "muse" && crate::capture::muse::visible_tail_matches(&seen, text) == Some(false) => {
+            return Ok(Typing::Done(Delivered::Unproven("composer_unreadable")));
+        }
         BoxState::NonEmpty => {}
         BoxState::Empty if proof != Proof::Unverified && evidence(&bot.kind, &proof, offset, &seen, text)? > baseline => {
             return Ok(Typing::Done(Delivered::Submitted));

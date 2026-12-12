@@ -328,7 +328,7 @@ pub fn composer_tail(kind: &str, lines: &[&str]) -> usize {
         }
         return COMPOSER_TAIL;
     }
-    if kind != "claude" || locate_composer(kind, lines, false, COMPOSER_TAIL).is_some() {
+    if !matches!(kind, "claude" | "muse") || locate_composer(kind, lines, false, COMPOSER_TAIL).is_some() {
         return COMPOSER_TAIL;
     }
     let rule = |i: usize| is_rule_row(strip_ansi(lines[i]).trim());
@@ -662,7 +662,7 @@ fn continuation_body(kind: &str, raw: &str, trimmed: String) -> String {
 }
 
 fn composer_text_rows(kind: &str, screen: &str, keep_blank_rows: bool, tail: Option<usize>) -> Option<String> {
-    if kind == "muse" && crate::capture::muse::box_state(screen) == BoxState::Unready {
+    if kind == "muse" && (crate::capture::muse::box_state(screen) == BoxState::Unready || !crate::capture::muse::first_line_in_view(screen)) {
         return None;
     }
     let plain = plain_without_hints(kind, screen);

@@ -94,7 +94,7 @@ pub fn blocked(screen: &str) -> Option<Blocked> {
         return Some(Blocked::Menu);
     }
     let inside = &lines[top + 1..bottom];
-    if !inside.first().is_some_and(|l| l.starts_with('❯')) && inside.iter().any(|l| l.trim_start().starts_with('⟩')) {
+    if inside.iter().any(|l| l.starts_with("⟩ ")) {
         return Some(Blocked::Approval);
     }
     let panel = lines[top.saturating_sub(ZONE_ROWS)..top].iter().rev().take_while(|l| l.is_empty() || l.starts_with(' '));
@@ -158,7 +158,13 @@ pub fn box_state(screen: &str) -> BoxState {
     let raw: Vec<&str> = screen.lines().collect();
     let lines = plain_lines(screen);
     let Some((top, bottom)) = frame(&lines) else { return BoxState::Unready };
-    if !lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) || top + 1 >= bottom {
+    if !lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) {
+        let inside = &lines[top + 1..bottom];
+        let all_indented = inside.iter().all(|l| l.trim().is_empty() || l.starts_with("  "));
+        let any_content = inside.iter().any(|l| !l.trim().is_empty());
+        return if all_indented && any_content { BoxState::NonEmpty } else { BoxState::Unready };
+    }
+    if top + 1 >= bottom {
         return BoxState::Unready;
     }
     let cells = styled_cells(raw[top + 1]);
@@ -170,6 +176,43 @@ pub fn box_state(screen: &str) -> BoxState {
         BoxState::NonEmpty
     } else {
         BoxState::Empty
+    }
+}
+
+/// 草稿首列不在畫面內時（框內所有非空列都是兩格縮排），畫面裡看得到的列是不是 `sent` 的尾段。
+/// 回 `None` 表示不適用（首列在畫面內、或不是這種草稿形狀）；`Some(true)` 才是對得上。
+pub fn visible_tail_matches(screen: &str, sent: &str) -> Option<bool> {
+    if blocked(screen).is_some() {
+        return None;
+    }
+    let lines = plain_lines(screen);
+    let (top, bottom) = frame(&lines)?;
+    if lines.get(top + 1).is_some_and(|l| l.starts_with('❯')) {
+        return None;
+    }
+    let inside = &lines[top + 1..bottom];
+    if !inside.iter().all(|l| l.trim().is_empty() || l.starts_with("  ")) {
+        return None;
+    }
+    let rows: Vec<&str> = inside.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let strip = |s: &str| -> String {
+        s.chars().filter(|c| !c.is_whitespace() && *c != '\u{fe0e}' && *c != '\u{fe0f}').collect()
+    };
+    let want = strip(&rows.concat());
+    if want.chars().count() < 4 {
+        return Some(false);
+    }
+    Some(strip(sent).ends_with(&want))
+}
+
+pub fn first_line_in_view(screen: &str) -> bool {
+    let lines = plain_lines(screen);
+    match frame(&lines) {
+        Some((top, _)) => lines.get(top + 1).is_some_and(|l| l.starts_with('❯')),
+        None => false,
     }
 }
 
@@ -320,6 +363,8 @@ mod tests {
     #[test]
     fn blocked_screens() {
         assert_eq!(blocked(fx!("trust.txt")), Some(Blocked::Trust));
+        assert_eq!(blocked(fx!("approval-tall.txt")), Some(Blocked::Approval), "幾十列指令的確認框");
+        assert_eq!(blocked(fx!("approval-rule.txt")), Some(Blocked::Approval), "指令內文有一整列 ─ 的確認框");
         assert_eq!(blocked(fx!("login.txt")), Some(Blocked::Login));
         assert_eq!(blocked(fx!("question.txt")), Some(Blocked::Question));
         assert_eq!(blocked(fx!("question-review.txt")), Some(Blocked::Question));
@@ -335,6 +380,9 @@ mod tests {
             ("queued", fx!("queued.txt")),
             ("slash-menu", fx!("slash-menu.ansi")),
             ("worked", fx!("worked.txt")),
+            ("draft-tall", fx!("draft-tall.txt")),
+            ("draft-tall-ansi", fx!("draft-tall.ansi")),
+            ("draft-tall-wrap", fx!("draft-tall-wrap.txt")),
         ] {
             assert_eq!(blocked(screen), None, "{name}");
         }
@@ -386,12 +434,17 @@ mod tests {
         assert_eq!(box_state(fx!("thinking.ansi")), BoxState::Empty, "回合中框是空的");
         assert_eq!(box_state(fx!("draft.ansi")), BoxState::NonEmpty);
         assert_eq!(box_state(fx!("draft-multiline.ansi")), BoxState::NonEmpty);
+        assert_eq!(box_state(fx!("draft-tall.txt")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
+        assert_eq!(box_state(fx!("draft-tall.ansi")), BoxState::NonEmpty, "草稿高過可視範圍，❯ 列在畫面外");
+        assert_eq!(box_state(fx!("draft-tall-wrap.txt")), BoxState::NonEmpty, "中文長行折行後續行仍是兩格縮排");
         assert_eq!(box_state(fx!("slash-menu.ansi")), BoxState::NonEmpty, "框裡有 `/`");
         for (name, screen) in [
             ("trust", fx!("trust.txt")),
             ("login", fx!("login.txt")),
             ("question", fx!("question.txt")),
             ("approval", fx!("approval.txt")),
+            ("approval-tall", fx!("approval-tall.txt")),
+            ("approval-rule", fx!("approval-rule.txt")),
             ("model-menu", fx!("model-menu.txt")),
         ] {
             assert_eq!(box_state(screen), BoxState::Unready, "{name}");
@@ -399,10 +452,72 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_taller_than_the_viewport_with_rule_and_choice_lines_inside_is_not_unready() {
+        let rule = "─".repeat(80);
+        let interior = format!("◆ Reply.\n\n{rule}\n❯ first line\n  {rule}\n  ⟩ quoted approval choice\n  more draft\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(blocked(&interior), None, "草稿內的 ⟩ 列不是權限確認");
+        assert_eq!(box_state(&interior), BoxState::NonEmpty, "框的上緣被草稿內的分隔線誤認，第一個可見列是縮排續行");
+        let approval = format!("◆ Reply.\n\n{rule}\nWould you like to run the following command?\n\n⟩ 1. Allow this stage once (y)\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(blocked(&approval), Some(Blocked::Approval));
+        assert_eq!(box_state(&approval), BoxState::Unready);
+        let mut tall = String::from("◆ Reply.\n\n────────\n❯ first line\n");
+        for i in 0..60 {
+            tall += &format!("  line {i}\n");
+        }
+        tall += "────────\n  muse-ember-1.1 · low\n";
+        let want = std::iter::once("first line".to_string())
+            .chain((0..60).map(|i| format!("line {i}")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(composer_text("muse", &tall).as_deref(), Some(want.as_str()), "❯ 在 24 列窗口外也要讀得到草稿");
+    }
+
+    #[test]
+    fn visible_tail_matches_only_when_the_visible_rows_are_the_sent_tail() {
+        let sent = (1..=65).map(|i| format!("dispatch line {i:02} of the long repro paste")).collect::<Vec<_>>().join("\n");
+        assert_eq!(visible_tail_matches(fx!("draft-tall.txt"), &sent), Some(true), "看得到的列是這一則的尾段");
+        let other = sent.replace("dispatch line 65", "dispatch line sixty-five");
+        assert_eq!(visible_tail_matches(fx!("draft-tall.txt"), &other), Some(false), "尾列對不上就不適用送出");
+        assert_eq!(visible_tail_matches(fx!("draft-multiline.ansi"), &sent), None, "首列在畫面內時不適用");
+        assert_eq!(visible_tail_matches(fx!("approval-tall.txt"), &sent), None, "確認框不適用");
+        assert_eq!(composer_text("muse", fx!("draft-tall.txt")), None, "首列不在畫面內時不把框外的 ❯ 回音當草稿");
+        let phrase = "這是一行很長的中文文字用來測試折行之後是否仍然縮排兩格繼續延伸到下一列去";
+        let mut wrap_sent = String::new();
+        for i in 1..14 {
+            wrap_sent += &format!("dispatch line {i:02} of the long repro paste\n");
+        }
+        wrap_sent += &"=".repeat(220);
+        wrap_sent.push('\n');
+        for _ in 0..16 {
+            wrap_sent += phrase;
+            wrap_sent += phrase;
+            wrap_sent.push('\n');
+        }
+        wrap_sent += "中間有 tab\t在這裡\t之後還有字 tail-tab-check-line\n警告 ⚠️ 這一行含變體符號 tail-warning-check-line\n";
+        for i in 33..66 {
+            wrap_sent += &format!("dispatch line {i:02} of the long repro paste\n");
+        }
+        for screen in [fx!("draft-tall-wrap.txt"), fx!("draft-tall-wrap.ansi")] {
+            assert_eq!(blocked(screen), None);
+            assert_eq!(box_state(screen), BoxState::NonEmpty);
+            assert_eq!(composer_text("muse", screen), None);
+            assert_eq!(visible_tail_matches(screen, wrap_sent.trim_end()), Some(true), "tab 被畫成空格、折行續行都對得上尾段");
+            assert_eq!(visible_tail_matches(screen, "unrelated submission"), Some(false));
+        }
+        let rule = "─".repeat(80);
+        let scr = format!("{rule}\n  first visible row has   spaces here and ⚠ symbol\n  tail row ends here\n{rule}\n  muse-ember-1.1 · low\n");
+        assert_eq!(visible_tail_matches(&scr, "earlier rows\nfirst visible row has\tspaces here and ⚠️ symbol\ntail row ends here"), Some(true), "tab 與變體符號不擋尾段核對");
+        let run = "=".repeat(220);
+        let scr2 = format!("{rule}\n  {}\n  {}\n  tail row\n{rule}\n  muse-ember-1.1 · low\n", "=".repeat(113), "=".repeat(107));
+        assert_eq!(visible_tail_matches(&scr2, &format!("before\n{run}\ntail row")), Some(true), "長串 ==== 的折行碎片也對得上");
+    }
+
+    #[test]
     fn the_shared_composer_entry_points_understand_muse() {
         use crate::composer_parse::box_state as shared;
         assert_eq!(shared("muse", fx!("idle-placeholder.ansi")), BoxState::Empty);
         assert_eq!(shared("muse", fx!("draft.ansi")), BoxState::NonEmpty);
+        assert_eq!(shared("muse", fx!("draft-tall.txt")), BoxState::NonEmpty);
         assert_eq!(shared("muse", fx!("approval.txt")), BoxState::Unready);
         assert!(pane_awaits_input("muse", fx!("idle-start.ansi")));
         assert!(pane_awaits_input("muse", fx!("thinking.txt")));
