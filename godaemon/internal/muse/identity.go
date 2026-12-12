@@ -57,11 +57,11 @@ func LaunchArgs() []string {
 	return []string{"-c", "context.foreign_personal_rules=false", "-c", "context.foreign_personal_skills=false"}
 }
 
-func IsolatePaneEnv(env map[string]any) {
+func IsolatePaneEnv[V any](env map[string]V) {
 	for _, key := range ForeignEnv {
 		delete(env, key)
 	}
-	env[NoAutoUpdateVar] = "1"
+	env[NoAutoUpdateVar] = any("1").(V)
 }
 
 func PaneUnsetLine() string {

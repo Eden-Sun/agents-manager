@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -587,6 +588,11 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		line := s.d.Effects.ShimExportLine(herdr.ShQuote(*plan.ShimDir))
 		if err := client.PaneSendText(paneID, line); err != nil {
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
+		}
+	}
+	if bot.Kind == muse.Kind {
+		if err := client.PaneSendText(paneID, muse.PaneUnsetLine()); err != nil {
+			slog.Warn("could not unset foreign CLI account dirs before starting muse", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
 	for attempt := uint32(0); attempt < 10; attempt++ {

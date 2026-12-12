@@ -1,0 +1,139 @@
+package quota
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+)
+
+const (
+	MusePollerLoopName    = "quota-muse-poller"
+	MusePoll              = 5 * time.Minute
+	MuseRetryAfterFailure = 15 * time.Minute
+)
+
+type MuseDeps struct {
+	Disabled  func(ctx context.Context, host, kind string) bool
+	Fence     func(ctx context.Context, host string) (*ports.HostFence, error)
+	IsCurrent func(ctx context.Context, fence ports.HostFence) bool
+	Tools     interface {
+		Snapshot(host string) (tools.HostTools, bool)
+	}
+	Detect       func(ctx context.Context, host string) error
+	CLI          func(ctx context.Context, host string, configHome *string, args string) (string, error)
+	IdentityHome func(ctx context.Context, host string, identity *string, kind, varName string) (*string, error)
+	Identities   func(ctx context.Context, host string) []tools.Identity
+	Base         func(host, kind string, identity *string) string
+	Store        interface {
+		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
+	}
+	Backoff *Backoff
+}
+
+func (d MuseDeps) readUsage(ctx context.Context, host string, configHome *string) (qm.Quota, error) {
+	text, err := d.CLI(ctx, host, configHome, "usage --json")
+	if err != nil {
+		return qm.Quota{}, err
+	}
+	if q := muse.QuotaFromUsage(text); q != nil {
+		return *q, nil
+	}
+	if muse.NotLoggedIn(text) {
+		return qm.Quota{}, errors.New("muse is not logged in")
+	}
+	return qm.Quota{}, fmt.Errorf("unexpected `muse usage --json` output: %s", strings.TrimSpace(text))
+}
+
+func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
+	if d.Disabled(ctx, host, muse.Kind) {
+		return false, nil
+	}
+	f, err := d.Fence(ctx, host)
+	if err != nil {
+		return false, err
+	}
+	if f == nil {
+		return false, fmt.Errorf("unknown host `%s`", host)
+	}
+	fence := *f
+	if _, ok := d.Tools.Snapshot(host); !ok {
+		if err := d.Detect(ctx, host); err != nil {
+			return false, err
+		}
+	}
+	if !d.IsCurrent(ctx, fence) {
+		return false, fmt.Errorf("host `%s` changed before its muse quota probe", host)
+	}
+	ht, _ := d.Tools.Snapshot(host)
+	if t, ok := ht.Tools[muse.Kind]; !ok || t.Path == nil {
+		return false, nil
+	}
+	for _, idn := range d.Identities(ctx, host) {
+		if idn.Kind != muse.Kind {
+			continue
+		}
+		name := idn.Name
+		home, err := d.IdentityHome(ctx, host, &name, muse.Kind, muse.ConfigHomeVar)
+		if err != nil {
+			slog.Warn("muse identity quota: XDG_CONFIG_HOME not resolved", "host", host, "identity", name, "error", err)
+			continue
+		}
+		if home == nil {
+			continue
+		}
+		q, err := d.readUsage(ctx, host, home)
+		if err != nil {
+			slog.Warn("muse identity quota refresh failed", "host", host, "identity", name, "error", err)
+			continue
+		}
+		if err := d.Store.SetFenced(host, d.Base(host, muse.Kind, &name), q, qmFence(fence)); err != nil {
+			return false, err
+		}
+	}
+	q, err := d.readUsage(ctx, host, nil)
+	if err != nil {
+		return false, err
+	}
+	if err := d.Store.SetFenced(host, muse.Kind, q, qmFence(fence)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (d MuseDeps) RefreshMuseIfDue(ctx context.Context, host string) (*bool, error) {
+	if d.Backoff.CoolingDown(host) {
+		return nil, nil
+	}
+	ok, err := d.RefreshMuse(ctx, host)
+	if err != nil {
+		d.Backoff.Park(host, MuseRetryAfterFailure)
+		return nil, err
+	}
+	return &ok, nil
+}
+
+func (d MuseDeps) PollOnce(ctx context.Context, hosts []string) {
+	qm.ForEachHost(hosts, func(host string) {
+		got, err := d.RefreshMuseIfDue(ctx, host)
+		switch {
+		case err != nil:
+			slog.Warn("muse quota refresh failed; parking this host", "host", host, "error", err, "retry_in_s", int(MuseRetryAfterFailure.Seconds()))
+		case got == nil:
+			slog.Debug("muse quota probe skipped (parked after a failure)", "host", host)
+		case !*got:
+			slog.Debug("muse not installed or disabled; muse quota stays null", "host", host)
+		}
+	})
+}
+
+func (d MuseDeps) Run(ctx context.Context, hosts func(ctx context.Context) []string) {
+	every(ctx, 0, MusePoll, func() { d.PollOnce(ctx, hosts(ctx)) })
+}

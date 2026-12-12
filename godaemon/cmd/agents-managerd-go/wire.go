@@ -189,6 +189,7 @@ var knownLoops = map[string]string{
 	"quota-codex-poller":      "W2",
 	"quota-claude-poller":     "W2",
 	"quota-grok-poller":       "W2",
+	"quota-muse-poller":       "W2",
 	"quota-agy-poller":        "W2",
 	"agy-login-watcher":       "W2",
 	"agy-identity-poller":     "W2",
