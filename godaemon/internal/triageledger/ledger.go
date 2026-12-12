@@ -86,8 +86,27 @@ var (
 	cache   = map[string]cachedRow{}
 )
 
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 func List(ctx context.Context, db *sql.DB, kind, version *string) ([]Row, error) {
-	rows, err := db.QueryContext(ctx, "SELECT "+columns+" FROM release_triage WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR version = ?2)", nullable(kind), nullable(version))
+	raws, err := queryRaw(ctx, db, listSQL, nullable(kind), nullable(version))
+	if err != nil {
+		return nil, err
+	}
+	out, err := decodeRows(db, raws, kind == nil && version == nil)
+	if err != nil {
+		return nil, err
+	}
+	sortRows(out)
+	return out, nil
+}
+
+const listSQL = "SELECT " + columns + " FROM release_triage WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR version = ?2)"
+
+func queryRaw(ctx context.Context, q Querier, query string, args ...any) ([]rawRow, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -100,13 +119,10 @@ func List(ctx context.Context, db *sql.DB, kind, version *string) ([]Row, error)
 		}
 		raws = append(raws, rr)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out, err := decodeRows(db, raws, kind == nil && version == nil)
-	if err != nil {
-		return nil, err
-	}
+	return raws, rows.Err()
+}
+
+func sortRows(out []Row) {
 	sort.SliceStable(out, func(i, j int) bool {
 		a, aok := ParseVersion(out[i].Version)
 		b, bok := ParseVersion(out[j].Version)
@@ -115,7 +131,6 @@ func List(ctx context.Context, db *sql.DB, kind, version *string) ([]Row, error)
 		}
 		return out[i].Kind < out[j].Kind
 	})
-	return out, nil
 }
 
 func decodeRows(db *sql.DB, raws []rawRow, whole bool) ([]Row, error) {
@@ -198,25 +213,23 @@ func SeesAll(ctx context.Context, db *sql.DB, bot string) (all bool, decided boo
 	return resp.Valid && resp.String == bot, true, nil
 }
 
-func BotWithin(ctx context.Context, db *sql.DB, caller, root string) (bool, error) {
+func BotWithin(ctx context.Context, q Querier, caller, root string) (bool, error) {
 	if caller == root {
 		return true, nil
 	}
-	var found int
-	err := db.QueryRowContext(ctx, `WITH RECURSIVE up(id, parent, depth) AS (
+	rows, err := q.QueryContext(ctx, `WITH RECURSIVE up(id, parent, depth) AS (
            SELECT id, parent_bot_id, 0 FROM bots WHERE id = ?1
            UNION ALL
            SELECT b.id, b.parent_bot_id, up.depth + 1 FROM bots b JOIN up ON b.id = up.parent
             WHERE up.depth < 32
          )
-         SELECT 1 FROM up WHERE parent = ?2 LIMIT 1`, caller, root).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+         SELECT 1 FROM up WHERE parent = ?2 LIMIT 1`, caller, root)
 	if err != nil {
 		return false, err
 	}
-	return true, nil
+	defer rows.Close()
+	found := rows.Next()
+	return found, rows.Err()
 }
 
 func CmpTS(a, b string) int {
