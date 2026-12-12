@@ -404,5 +404,5 @@
 | 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | `go/s1-q12-remote-trunc` |
 | 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null-2`；Rust `fix/2574-project-null` |
+| 回滾腳本收回專案（#2574） | Go 端已修合入；Rust 端與回滾腳本還在分支，切換主機後要回滾時專案可能停在「已移交」 | Rust `fix/2574-project-null` |
 | 正式模式的排程沒有 Claude API 可用 | `ModeLive` 下 `c.schedules.peers.ClaudeAPI` 沒有人指派，分類模型是 nil，整組排程接線提前返回、poller 不登記：切換後排程不會觸發。`C/wire_schedules_test.go` 目前還要求它是 nil。補的時候一併加一條到期排程的真影子組裝測試 | 待派（`C/wire_schedules.go`） |
