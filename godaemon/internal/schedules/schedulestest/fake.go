@@ -92,7 +92,7 @@ func (r *Recorder) Go(ctx context.Context, name string, fn func(context.Context)
 
 type rulesOnly struct{}
 
-func (rulesOnly) Classify(string) (string, bool) { return "", false }
+func (rulesOnly) Classify(context.Context, string) (string, bool) { return "", false }
 
 func (r *Recorder) PortMode() ports.Mode { return ports.ModeReplay }
 

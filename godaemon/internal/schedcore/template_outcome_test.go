@@ -1,6 +1,7 @@
 package schedcore
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -36,27 +37,27 @@ type fakeModel struct {
 	ok  bool
 }
 
-func (f fakeModel) Classify(string) (string, bool) {
+func (f fakeModel) Classify(context.Context, string) (string, bool) {
 	return f.out, f.ok
 }
 
 func TestClassifyFallsBackConservatively(t *testing.T) {
-	if got := Classify(fakeModel{ok: false}, "已完成"); got != "success" {
+	if got := Classify(context.Background(), fakeModel{ok: false}, "已完成"); got != "success" {
 		t.Fatal(got)
 	}
-	if got := Classify(fakeModel{out: "failed", ok: true}, "已完成"); got != "failed" {
+	if got := Classify(context.Background(), fakeModel{out: "failed", ok: true}, "已完成"); got != "failed" {
 		t.Fatal(got)
 	}
-	if got := Classify(fakeModel{out: "invalid", ok: true}, "已完成"); got != "unknown" {
+	if got := Classify(context.Background(), fakeModel{out: "invalid", ok: true}, "已完成"); got != "unknown" {
 		t.Fatal(got)
 	}
-	if got := Classify(fakeModel{out: "unknown", ok: true}, "已完成"); got != "unknown" {
+	if got := Classify(context.Background(), fakeModel{out: "unknown", ok: true}, "已完成"); got != "unknown" {
 		t.Fatal(got)
 	}
-	if got := Classify(nil, "已完成"); got != "success" {
+	if got := Classify(context.Background(), nil, "已完成"); got != "success" {
 		t.Fatal(got)
 	}
-	if got := Classify(fakeModel{out: "success", ok: true}, "   "); got != "unknown" {
+	if got := Classify(context.Background(), fakeModel{out: "success", ok: true}, "   "); got != "unknown" {
 		t.Fatal("empty reply must short-circuit to unknown")
 	}
 }
