@@ -238,13 +238,15 @@ func (d GrokDeps) RefreshGrokIfDue(ctx context.Context, host string) (*bool, err
 	if !ShouldProbeGrok(d.loggedIn(host), d.Backoff.CoolingDown(key)) {
 		return nil, nil
 	}
-	ok, err := d.RefreshGrok(ctx, host)
+	ok, err := retrySuperseded(ctx, d.sleep, func() (bool, error) { return d.RefreshGrok(ctx, host) })
 	switch {
 	case err == nil:
 		return &ok, nil
 	case errors.Is(err, ErrGrokNotLoggedIn):
 		d.MarkLoggedOut(host)
 		return nil, nil
+	case IsSuperseded(err):
+		return nil, err
 	default:
 		d.Backoff.Park(key, GrokRetryAfterFailure)
 		return nil, err
@@ -263,6 +265,8 @@ func (d GrokDeps) PollOnce(ctx context.Context, hosts []string) {
 	qm.ForEachHost(hosts, func(host string) {
 		got, err := d.RefreshGrokIfDue(ctx, host)
 		switch {
+		case IsSuperseded(err):
+			slog.Info("grok quota refresh superseded by a host reconnect; retrying on the next poll", "host", host, "error", err)
 		case err != nil:
 			slog.Warn("grok quota refresh failed; parking this host", "host", host, "error", err, "retry_in_s", int(GrokRetryAfterFailure.Seconds()))
 		case got == nil:
