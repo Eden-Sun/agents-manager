@@ -353,7 +353,7 @@ func deleteBot(ctx context.Context, rt *Runtime, id, requestedBy string) (map[st
 
 func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, children []db.Bot, snapshot []any, requestedBy string, locks ports.BotLockSet) (map[string]any, error) {
 	id := bot.ID
-	intent, err := rt.Intents.Begin(ctx, "delete_bot", id, host, map[string]any{"bots": snapshot, "requested_by": requestedBy})
+	intent, err := rt.Intents.Begin(ctx, "delete_bot", id, host, map[string]any{"bots": snapshot, "requested_by": intentRequester(requestedBy)})
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
@@ -55,8 +56,8 @@ func (judgeSettingsBody) LogValue() slog.Value {
 
 func putJudgeSettings(rt *Runtime, r *http.Request) (response, error) {
 	var in judgeSettingsBody
-	if !decodeBody(r, &in) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return response{}, err
 	}
 	out, err := rt.Judge.put(context.WithoutCancel(r.Context()), in)
 	return response{status: http.StatusOK, body: out}, err
@@ -222,8 +223,11 @@ func proofOf(h http.Header) responder.Proof {
 
 func postCollisionCheck(rt *Runtime, r *http.Request) (response, error) {
 	var in collisionBody
-	if !decodeBody(r, &in) || (in.Issue != nil && *in.Issue > math.MaxInt64) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &in); err != nil || (in.Issue != nil && *in.Issue > math.MaxInt64) {
+		if err == nil {
+			err = axumbody.ErrLeft
+		}
+		return response{}, err
 	}
 	caller, err := responder.VerifiedBotID(r.Context(), rt.Collision.Store, proofOf(r.Header))
 	if err != nil {

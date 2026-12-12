@@ -1,18 +1,16 @@
 package miscwrites
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -88,6 +86,9 @@ func serve(ready func(*Runtime) bool, h handler) http.Handler {
 			return
 		}
 		out, err := h(rt, r)
+		if axumbody.Refuse(w, r, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, errToRust):
 			deps.Proxy(w, r)
@@ -109,8 +110,8 @@ func push(h func(p Push, who auth.Principal, r *http.Request) (map[string]any, e
 
 func subscribe(p Push, who auth.Principal, r *http.Request) (map[string]any, error) {
 	var in webpush.SubInput
-	if !decodeBody(r, &in) {
-		return nil, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return nil, err
 	}
 	return p.Subscribe(r.Context(), who, in)
 }
@@ -119,7 +120,7 @@ func unsubscribe(p Push, who auth.Principal, r *http.Request) (map[string]any, e
 	q, ok := plainQuery(r)
 	endpoint, given := q["endpoint"]
 	if !ok || !given {
-		return nil, errToRust
+		return nil, axumbody.QueryRefusal(r, axumjson.Need("endpoint", new(string)))
 	}
 	return p.Unsubscribe(r.Context(), who, endpoint)
 }
@@ -130,40 +131,18 @@ func testPush(p Push, who auth.Principal, r *http.Request) (map[string]any, erro
 
 func putPushSettings(p Push, who auth.Principal, r *http.Request) (map[string]any, error) {
 	var in webpush.SettingsInput
-	if !decodeBody(r, &in) {
-		return nil, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return nil, err
 	}
 	return p.PutSettings(r.Context(), who, in)
 }
 
 func postPresence(p Push, who auth.Principal, r *http.Request) (map[string]any, error) {
 	var in webpush.PresenceInput
-	if !decodeBody(r, &in) {
-		return nil, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return nil, err
 	}
 	return p.PostPresence(r.Context(), who, in)
-}
-
-func readBody(r *http.Request) ([]byte, bool) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	rest := r.Body
-	r.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(raw), rest), rest}
-	if err != nil || len(raw) > maxBody {
-		return nil, false
-	}
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return nil, false
-	}
-	return raw, true
-}
-
-func decodeBody(r *http.Request, v any) bool {
-	raw, ok := readBody(r)
-	return ok && serdejson.Unmarshal(raw, v) == nil
 }
 
 func plainQuery(r *http.Request) (map[string]string, bool) {
