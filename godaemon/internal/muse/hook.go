@@ -54,6 +54,13 @@ func RunEnvPath(botDir, runID string) (string, error) {
 	return botDir + "/" + RunEnvDir + "/" + runID, nil
 }
 
+func RunHooksPath(botDir, runID string) (string, error) {
+	if _, err := RunEnvPath(botDir, runID); err != nil {
+		return "", err
+	}
+	return botDir + "/" + runID + "-" + HooksFile, nil
+}
+
 func HooksConfig(command string, local bool) map[string]any {
 	entry := func(async bool) []any {
 		h := map[string]any{"type": "command", "command": command, "timeout": hookTimeoutSecs}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -45,6 +46,9 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 		if dir, ok := deps.InstallShim(ctx, bot, project); ok {
 			out.ShimDir = &dir
 		}
+	}
+	if bot.Kind == muse.Kind && (out.ShimDir == nil || !path.IsAbs(*out.ShimDir)) {
+		return out, upstream("muse shim installation failed")
 	}
 	raw, err := deps.PaneEnv(ctx, bot, host, runID, out.Agent, out.ShimDir, fence)
 	if err != nil {

@@ -27,7 +27,7 @@ func TestInjectedArgsLocalMuseOrderAndHooksFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(h.Meta.DataDir(), "bots", "b", muse.HooksFile)
+	path := filepath.Join(h.Meta.DataDir(), "bots", "b", "run-1-"+muse.HooksFile)
 	want := append(append(append(muse.LaunchArgs(), PermissionArgs(muse.Kind, true)...), museHUDArgs()...), muse.HookArgs(path)...)
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("muse args order = %q\nwant %q", args, want)
@@ -83,7 +83,7 @@ func TestInjectedArgsLocalMuseWithoutHookInjection(t *testing.T) {
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("muse args without hooks = %q\nwant %q", args, want)
 	}
-	path := filepath.Join(h.Meta.DataDir(), "bots", "b", muse.HooksFile)
+	path := filepath.Join(h.Meta.DataDir(), "bots", "b", "run-1-"+muse.HooksFile)
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("hooks file stat err = %v, want not exist", err)
 	}
@@ -100,7 +100,7 @@ func TestMuseHookCredentialStaysOutOfArgv(t *testing.T) {
 	if strings.Contains(strings.Join(args, " "), bot.HookToken) {
 		t.Fatalf("hook credential leaked into argv: %q", args)
 	}
-	path := filepath.Join(h.Meta.DataDir(), "bots", "b", muse.HooksFile)
+	path := filepath.Join(h.Meta.DataDir(), "bots", "b", "run-1-"+muse.HooksFile)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +110,61 @@ func TestMuseHookCredentialStaysOutOfArgv(t *testing.T) {
 	}
 	if !strings.Contains(string(raw), "--env-file") {
 		t.Fatalf("hook command must source the env file instead of carrying the credential: %s", raw)
+	}
+}
+
+func TestMuseHooksAreIsolatedByRun(t *testing.T) {
+	h := newHarness(t, "")
+	bot := testBot(muse.Kind)
+	ctx := t.Context()
+	botDir := filepath.Join(h.Meta.DataDir(), "bots", "b")
+	for _, run := range []string{"run-old", "run-new"} {
+		args, err := h.InjectedArgs(ctx, bot, localProject(), map[string]string{"AM_RUN_ID": run})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(botDir, run+"-muse-hooks.json")
+		if got := args[len(args)-1]; got != "hooks=@"+path {
+			t.Fatalf("run %s used %q", run, got)
+		}
+	}
+	for _, run := range []string{"run-old", "run-new"} {
+		raw, err := os.ReadFile(filepath.Join(botDir, run+"-muse-hooks.json"))
+		if err != nil || !strings.Contains(string(raw), "muse-hook-env/"+run) {
+			t.Fatalf("run %s lost its settings: %v", run, err)
+		}
+	}
+}
+
+func TestRemoteMuseHooksAreIsolatedByRun(t *testing.T) {
+	h := newHarness(t, "")
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.hosts.homes["box"] = home
+	h.exec.handler = shellRun()
+	ctx := t.Context()
+	bot := testBot(muse.Kind)
+	host, ok := h.hosts.Lookup(ctx, "box")
+	if !ok {
+		t.Fatal("remote fixture unavailable")
+	}
+	for _, run := range []string{"run-old", "run-new"} {
+		if _, err := h.installRemoteHook(ctx, host, bot, "", false, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, err := h.remoteBotDir(ctx, host, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []string{"run-old", "run-new"} {
+		p := filepath.Join(dir.Dir, run+"-muse-hooks.json")
+		raw, err := os.ReadFile(p)
+		if err != nil || !strings.Contains(string(raw), "muse-hook-env/"+run) {
+			t.Fatalf("run %s lost its remote settings: %v", run, err)
+		}
 	}
 }
 

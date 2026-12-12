@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
@@ -210,4 +211,44 @@ func (c *fencedHerdr) agentList() ([]herdr.AgentInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+func (c *fencedHerdr) MusePaneState(ctx context.Context, pane string) (*ports.HerdrPaneInfo, ports.HerdrPaneShell, error) {
+	info, err := c.port.PaneGet(ctx, c.fence, c.session, pane)
+	if err != nil || info == nil || info.Dead || info.Agent != nil {
+		return info, ports.HerdrPaneShell{}, err
+	}
+	shell, err := c.port.PaneShell(ctx, c.fence, c.session, pane)
+	return info, shell, err
+}
+
+func (c *fencedHerdr) MuseProbe(ctx context.Context, pane, line, marker string) (string, error) {
+	if err := c.port.PaneSendText(ctx, c.fence, c.session, pane, line); err != nil {
+		return "", err
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return "", fmt.Errorf("muse shim check needs a deadline")
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return "", context.DeadlineExceeded
+	}
+	found, err := c.port.PaneWaitForOutput(ctx, c.fence, c.session, pane, ports.PaneReadRecent, 32, marker, remaining)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("muse shim check produced no result")
+	}
+	read, err := c.port.PaneRead(ctx, c.fence, c.session, pane, ports.PaneReadRecent, 32)
+	return read.Text, err
+}
+
+func (c *fencedHerdr) MuseStart(ctx context.Context, name, pane string, args []string, timeoutMS uint64) (herdr.AgentInfo, error) {
+	a, err := c.port.AgentStart(ctx, c.fence, c.session, name, "muse", pane, args, timeoutMS)
+	if err != nil {
+		return herdr.AgentInfo{}, err
+	}
+	return agentInfo(a)
 }

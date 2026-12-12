@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 )
@@ -72,8 +73,12 @@ func (c *Client) PaneProcessInfo(paneID string) ([]ProcessInfo, error) {
 }
 
 func (c *Client) PaneShell(paneID string) (PaneShell, error) {
+	return c.PaneShellContext(context.Background(), paneID)
+}
+
+func (c *Client) PaneShellContext(ctx context.Context, paneID string) (PaneShell, error) {
 	var s PaneShell
-	v, err := c.Call("pane.process_info", map[string]any{"pane_id": paneID})
+	v, err := c.callContext(ctx, "pane.process_info", map[string]any{"pane_id": paneID}, defaultCallTimeout)
 	if err != nil {
 		return s, err
 	}
