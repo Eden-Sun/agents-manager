@@ -10,6 +10,12 @@ scripts/ops/claude_binary_diff.py  bin/claude_binary_diff.py
 scripts/ops/build-web-bundle.py    bin/build-web-bundle.py
 scripts/ops/daemon-update-kick.sh   bin/daemon-update-kick.sh
 scripts/ops/daemon-boot.sh          bin/daemon-boot.sh          linux
+scripts/ops/daemon-guard.sh         bin/daemon-guard.sh         shared
+scripts/ops/daemon-engine.sh        bin/daemon-engine.sh
+scripts/ops/daemon-health.sh        bin/daemon-health.sh
+scripts/ops/daemon-start.py         bin/daemon-start.py
+scripts/ops/daemon-swap.sh          bin/daemon-swap.sh
+scripts/ops/go-front/post-swap-check.sh  bin/post-swap-check.sh
 scripts/ops/disk-gc.sh              bin/disk-gc.sh              linux
 scripts/ops/codegraph-lag-kick.sh  bin/codegraph-lag-kick.sh  linux
 scripts/ops/codegraph-lag.py        bin/codegraph-lag.py        linux

@@ -7,7 +7,7 @@ DG_EXPLICIT_DATA=0
 DG_EXPLICIT_PORT=0
 [ -n "${AM_PORT_CHECK:-${AM_PORT_SWAP:-}}" ] && DG_EXPLICIT_PORT=1
 . "${SELF_DIR}/daemon-guard.sh"
-REPO="${AGM_REPO:-$(cd "${SELF_DIR}/../.." && pwd)}"
+REPO="${AGM_REPO:-$HOME/project/agents-manager}"
 DATA_DIR="${AM_DATA_DIR:-${AM_DATA:-$HOME/.config/agents-manager}}"
 DLOG="${DAEMON_LOG:-}"
 PORT="${AM_PORT_CHECK:-${AM_PORT_SWAP:-7788}}"
@@ -136,7 +136,7 @@ stop_pid() {
     local pid="$1" j=0
     verify_pid "${pid}" || return 1
     "${KILL_BIN}" -TERM "${pid}" 2>/dev/null || true
-    while [ "${j}" -lt 30 ]; do
+    while [ "${j}" -lt "${DAEMON_STOP_WAIT_SECS:-60}" ]; do
         "${KILL_BIN}" -0 "${pid}" 2>/dev/null || return 0
         sleep 1
         j=$((j + 1))
