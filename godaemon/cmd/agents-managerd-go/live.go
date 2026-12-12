@@ -113,7 +113,11 @@ func (c *core) openLiveAPI() error {
 		return fmt.Errorf("live UI: %w", err)
 	}
 	deps.SetEmitter(nil)
-	deps.Configure(deps.Deps{DB: c.conn, DataDir: dir, UIToken: token, ServiceTokens: auth.ServiceTokenSources(dir, serviceTokenIDs...), FleetOperators: c.fleetOperators, Standalone: true, Upstream: http.NotFoundHandler()})
+	deps.Configure(deps.Deps{
+		DB: c.conn, DataDir: dir, UIToken: token,
+		ServiceTokens:  auth.ServiceTokenSources(dir, serviceTokenIDs...),
+		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: http.NotFoundHandler(),
+	})
 	c.onShutdown = append(c.onShutdown, func() { liveWS.Store(nil); deps.SetEmitter(nil); deps.Reset() })
 	c.recover = append(c.recover, step{order: -1, name: "project-config", run: func(ctx context.Context) error {
 		return c.hosts.project.ProjectAtStartup(ctx, projection.BulkDeleteAllowedByEnv())

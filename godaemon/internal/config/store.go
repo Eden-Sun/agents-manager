@@ -73,6 +73,9 @@ func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (
 		return nil, err
 	}
 	if base == nil {
+		if live {
+			return nil, fmt.Errorf("live config: %w", fs.ErrNotExist)
+		}
 		if base, err = s.createDefault(ctx); err != nil {
 			return nil, err
 		}

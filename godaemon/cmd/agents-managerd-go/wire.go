@@ -589,6 +589,13 @@ func depsFields(v reflect.Value, path string) []string {
 	return problems
 }
 
+func (c *core) runLabel() string {
+	if c.opts.live {
+		return "live"
+	}
+	return "shadow-run"
+}
+
 func (c *core) start(ctx context.Context) error {
 	if !c.opts.shadowRun && !c.opts.live {
 		return nil
@@ -599,23 +606,23 @@ func (c *core) start(ctx context.Context) error {
 	var failed []string
 	for _, s := range steps {
 		if ctx.Err() != nil {
-			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
+			c.log.Warn(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "skipped_shutdown")
 			return ctx.Err()
 		}
 		began := time.Now()
 		if err := s.run(ctx); err != nil {
 			failed = append(failed, s.name)
-			c.log.Warn("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
+			c.log.Warn(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "failed", "error", err, "elapsed", time.Since(began))
 			continue
 		}
-		c.log.Info("shadow-run 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
+		c.log.Info(c.runLabel()+" 復原步驟", "order", s.order, "step", s.name, "result", "ok", "elapsed", time.Since(began))
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if len(failed) > 0 {
-		c.log.Warn("shadow-run 啟動復原有步驟失敗，不啟動背景迴圈、結束程序", "failed", failed)
-		return fmt.Errorf("shadow-run 啟動復原失敗：%s", strings.Join(failed, ", "))
+		c.log.Warn(c.runLabel()+" 啟動復原有步驟失敗，不啟動背景迴圈、結束程序", "failed", failed)
+		return fmt.Errorf("%s 啟動復原失敗：%s", c.runLabel(), strings.Join(failed, ", "))
 	}
 	for _, l := range c.loops {
 		if l.restartable {
@@ -623,11 +630,11 @@ func (c *core) start(ctx context.Context) error {
 		} else {
 			c.state.Background.Go(ctx, l.name, l.run)
 		}
-		c.log.Info("shadow-run 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
+		c.log.Info(c.runLabel()+" 背景迴圈", "loop", l.name, "restartable", l.restartable, "result", "started")
 	}
 	c.loopsStarted = true
 	c.state.Startup.SetReady(true)
-	c.log.Info("shadow-run 就緒", "steps", len(steps), "loops", len(c.loops))
+	c.log.Info(c.runLabel()+" 就緒", "steps", len(steps), "loops", len(c.loops))
 	return nil
 }
 
@@ -656,7 +663,7 @@ func (c *core) shutdown(srv *http.Server) []string {
 			if slices.Contains(left, l.name) {
 				result = "not_joined"
 			}
-			c.log.Info("shadow-run 背景迴圈", "loop", l.name, "result", result)
+			c.log.Info(c.runLabel()+" 背景迴圈", "loop", l.name, "result", result)
 		}
 	}
 	c.closeResources()

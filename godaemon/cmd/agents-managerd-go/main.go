@@ -63,7 +63,7 @@ func run(args []string) error {
 func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
 	live := flags.Bool("live", false, "run the standalone daemon on an existing database")
-	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
+	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 requires --live)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
 	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
 	webSource := flags.String("web", webEmbedded, "who serves the front page and static files: embedded or upstream")
