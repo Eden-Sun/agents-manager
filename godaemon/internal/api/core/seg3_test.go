@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -286,5 +287,30 @@ func TestAPlainBotIsRefusedOnDeleteRoutes(t *testing.T) {
 	}
 	if up.hits != 0 {
 		t.Fatal(up.hits)
+	}
+}
+
+func TestX2DeleteProjectRejectsUndecodableBot(t *testing.T) {
+	e, upstream := routedEnv(t)
+	e.userBot("b1", "alfa")
+	e.childBot("k1", "b1")
+	e.exec("UPDATE bots SET name=CAST(X'FF' AS TEXT) WHERE id='k1'")
+
+	w := send(http.MethodDelete, "/api/projects/p1", "", userHeaders())
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("got HTTP %d, want 502; body %s", w.Code, w.Body)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["error"] != "upstream" || !strings.Contains(body["message"], db.ErrColumnDecode.Error()) {
+		t.Fatalf("got %v, want an upstream column decode error", body)
+	}
+	if upstream.hits != 0 {
+		t.Fatalf("unexpected fallback to upstream: %d", upstream.hits)
+	}
+	if len(e.cfg.deleted) != 0 || len(e.del.events) != 0 || e.deletedAt("b1") || e.deletedAt("k1") {
+		t.Fatalf("delete began after bot list failed: config %v, events %v", e.cfg.deleted, e.del.events)
 	}
 }
