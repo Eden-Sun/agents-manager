@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,9 +18,14 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -321,6 +328,203 @@ func TestLiveEventRefreshHerdrVersionRefreshesInLiveAndSkipsInShadow(t *testing.
 		shadow.events.in.RefreshHerdrVersion(context.Background(), hosts.LocalHost)
 		if shadow.deny.Calls() != before {
 			t.Fatalf("shadow RefreshHerdrVersion must skip without hitting deny port: %d -> %d", before, shadow.deny.Calls())
+		}
+	})
+}
+
+func startFakeLocalHerdr(t *testing.T, sock string) func() []string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var mu sync.Mutex
+	var methods []string
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(nc net.Conn) {
+				defer nc.Close()
+				dec := json.NewDecoder(nc)
+				enc := json.NewEncoder(nc)
+				var req struct {
+					ID     string `json:"id"`
+					Method string `json:"method"`
+				}
+				for dec.Decode(&req) == nil {
+					mu.Lock()
+					methods = append(methods, req.Method)
+					mu.Unlock()
+					var res any
+					switch req.Method {
+					case "ping":
+						res = map[string]any{"version": "0.1.0", "protocol": 1}
+					case "session.snapshot":
+						res = map[string]any{"snapshot": map[string]any{"session": "am", "workspaces": []any{}, "panes": []any{}}}
+					case "agent.list":
+						res = map[string]any{"agents": []any{}}
+					default:
+						res = map[string]any{}
+					}
+					if err := enc.Encode(map[string]any{"id": req.ID, "result": res}); err != nil {
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), methods...)
+	}
+}
+
+type countBotLock struct {
+	ports.BotLock
+	mu    sync.Mutex
+	locks []ports.BotID
+}
+
+func (l *countBotLock) LockBot(ctx context.Context, bot ports.BotID) (ports.BotLockGuard, error) {
+	l.mu.Lock()
+	l.locks = append(l.locks, bot)
+	l.mu.Unlock()
+	return l.BotLock.LockBot(ctx, bot)
+}
+
+func (l *countBotLock) count(bot ports.BotID) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, b := range l.locks {
+		if b == bot {
+			n++
+		}
+	}
+	return n
+}
+
+func seedAutostartBot(t *testing.T, c *core, botID string) {
+	t.Helper()
+	ws := t.TempDir()
+	err := c.store.Write(context.Background(), func(q db.CoreConn) error {
+		if _, err := q.ExecContext(context.Background(), "INSERT INTO projects(id,path,label,host,created_at) VALUES('p-auto',?,'auto','local','2026-10-04T00:00:00.000Z')", ws); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(context.Background(), "INSERT INTO bots(id,project_id,name,kind,herdr_session,args_json,autostart,inject_hooks,hook_token,created_at) VALUES(?,'p-auto','auto-bot','claude','default','[]',1,0,'tok','2026-10-04T00:00:00.000Z')", botID)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLiveStartupProbesLocalHerdrBeforeReconcileAndLateConnectAutostartsOnce(t *testing.T) {
+	t.Run("probes local herdr before startup reconcile", func(t *testing.T) {
+		sockDir, err := os.MkdirTemp("", "am-hd-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+		sock := herdr.SessionSocket(sockDir, "am")
+		methods := startFakeLocalHerdr(t, sock)
+
+		var lock *countBotLock
+		c := liveHostCore(t, "[server]\nherdr_session = \"am\"", func(c *core) {
+			t.Setenv("HOME", sockDir)
+			c.rt.HostExec = probeLiveExec{portstest.NewFakeHostExecPort(portstest.NewCallLog())}
+			lock = &countBotLock{BotLock: c.rt.BotLock}
+			c.rt.BotLock = lock
+		})
+		seedAutostartBot(t, c, "b-auto-boot")
+
+		if c.hosts.sessions.LocalConnected() {
+			t.Fatal("local herdr must start disconnected before startup probe")
+		}
+		if err := recoverStep(t, c, "reconcile local host").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if !c.hosts.sessions.LocalConnected() {
+			t.Fatal("reconcile local host must probe local herdr first")
+		}
+		if err := recoverStep(t, c, "autostart local host").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for c.run.reconcile.runner.AutostartStatus(hosts.LocalHost) != reconcile.AutostartDone && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := c.run.reconcile.runner.AutostartStatus(hosts.LocalHost); got != reconcile.AutostartDone {
+			t.Fatalf("autostart status = %v, want done", got)
+		}
+		if n := lock.count("b-auto-boot"); n != 1 {
+			t.Fatalf("boot autostart attempt count = %d, want 1", n)
+		}
+		if got := methods(); len(got) == 0 || got[0] != "ping" {
+			t.Fatalf("expected ping before session.snapshot, got %v", got)
+		}
+		c.events.runtime.global.Established(context.Background(), hosts.LocalHost, "am", events.Role{Main: true}, false)
+		if n := lock.count("b-auto-boot"); n != 1 {
+			t.Fatalf("established after boot autostart must not re-run autostart: %d", n)
+		}
+	})
+
+	t.Run("late local herdr triggers autostart once and only once", func(t *testing.T) {
+		sockDir, err := os.MkdirTemp("", "am-hd-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+
+		var lock *countBotLock
+		c := liveHostCore(t, "[server]\nherdr_session = \"am\"", func(c *core) {
+			t.Setenv("HOME", sockDir)
+			c.rt.HostExec = probeLiveExec{portstest.NewFakeHostExecPort(portstest.NewCallLog())}
+			lock = &countBotLock{BotLock: c.rt.BotLock}
+			c.rt.BotLock = lock
+		})
+		seedAutostartBot(t, c, "b-auto-late")
+
+		if err := recoverStep(t, c, "reconcile local host").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if c.hosts.sessions.LocalConnected() {
+			t.Fatal("local herdr must remain disconnected when socket is absent")
+		}
+		if err := recoverStep(t, c, "autostart local host").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(30 * time.Millisecond)
+		if got := c.run.reconcile.runner.AutostartStatus(hosts.LocalHost); got != reconcile.AutostartNotRun {
+			t.Fatalf("failed boot reconcile must leave autostart status not_run, got %v", got)
+		}
+		if n := lock.count("b-auto-late"); n != 0 {
+			t.Fatalf("autostart must not run while disconnected: %d", n)
+		}
+
+		sock := herdr.SessionSocket(sockDir, "am")
+		startFakeLocalHerdr(t, sock)
+		c.events.runtime.global.SetConnected(context.Background(), events.Role{Main: true}, true)
+		c.events.runtime.global.Established(context.Background(), hosts.LocalHost, "am", events.Role{Main: true}, false)
+
+		if got := c.run.reconcile.runner.AutostartStatus(hosts.LocalHost); got != reconcile.AutostartDone {
+			t.Fatalf("late local connect must run autostart, got %v", got)
+		}
+		if n := lock.count("b-auto-late"); n != 1 {
+			t.Fatalf("late autostart attempt count = %d, want 1", n)
+		}
+
+		c.events.runtime.global.Established(context.Background(), hosts.LocalHost, "am", events.Role{Main: true}, true)
+		if n := lock.count("b-auto-late"); n != 1 {
+			t.Fatalf("reconnect must not re-run autostart, got %d", n)
 		}
 	})
 }

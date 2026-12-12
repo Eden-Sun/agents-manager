@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
@@ -42,6 +43,13 @@ func (c *core) eventRefreshHerdrVersion(ctx context.Context, host string) {
 		return
 	}
 	c.refreshHerdrVersion(ctx, host)
+}
+
+func (c *core) probeLocalHerdr(ctx context.Context) {
+	if c.rt.Mode != ports.ModeLive || c.hosts.conns == nil || c.hosts.conns.mgr == nil {
+		return
+	}
+	c.hosts.conns.mgr.Reconnect(ctx, hosts.LocalHost)
 }
 
 func (c *core) externalPortHandler(port uint16) http.Handler {
