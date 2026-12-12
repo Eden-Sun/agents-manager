@@ -35,7 +35,7 @@ async fn no_kind_is_started_with_a_truncated_argument() {
         let bot = tt::claude_bot(&e.app, &e.project_id, &format!("argv-{kind}")).await;
         let home = tt::scratch_dir("am-argv-home");
         let env_json = json!({"CODEX_HOME": home.join("codex"), "GROK_HOME": home.join("grok")}).to_string();
-        sqlx::query("UPDATE bots SET kind=?, identity=NULL, auto_approve=1, inject_hooks=1, persona=?, env_json=? WHERE id=?")
+        sqlx::query("UPDATE bots SET kind=?, hook_token='hook-secret', identity=NULL, auto_approve=1, inject_hooks=1, persona=?, env_json=? WHERE id=?")
             .bind(kind)
             .bind("完整的人設內容".repeat(400))
             .bind(&env_json)
@@ -55,6 +55,9 @@ async fn no_kind_is_started_with_a_truncated_argument() {
             assert_eq!(event_names(&hooks), BTreeSet::from(LOCAL_EVENTS));
             let command = hooks["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
             assert!(command.contains(&format!("hook muse --bot {}", bot.id)), "{command}");
+            let run: String = sqlx::query_scalar("SELECT id FROM runs WHERE bot_id=?").bind(&bot.id).fetch_one(e.app.db()).await.unwrap();
+            assert!(command.contains(&format!("/{}/{run}", am_base::muse_shim::RUN_ENV_DIR)), "{command}");
+            assert!(!args.iter().any(|a| a.contains("hook-secret")) && !hooks.to_string().contains("hook-secret"));
         }
     }
 }
@@ -79,10 +82,11 @@ async fn a_remote_muse_bot_gets_the_same_file_and_shim_on_its_host() {
     });
     let mut bot = tt::claude_bot(&env.app, &env.project_id, "muse-remote").await;
     bot.kind = "muse".into();
+    bot.hook_token = "hook-secret".into();
     let mut project = db::project(env.app.db(), &env.project_id).await.unwrap().unwrap();
     project.host = host;
 
-    let args = injected_args(&env.app, &bot, &project, &json!({})).await.unwrap();
+    let args = injected_args(&env.app, &bot, &project, &json!({"AM_RUN_ID": "01RUN"})).await.unwrap();
 
     let fitted = crate::herdr::fit_command_line(args.clone());
     assert_eq!(fitted, args);
@@ -92,6 +96,8 @@ async fn a_remote_muse_bot_gets_the_same_file_and_shim_on_its_host() {
     assert_eq!(event_names(&hooks), LOCAL_EVENTS.into_iter().filter(|e| *e != "PostLLMCall").collect::<BTreeSet<_>>());
     let command = hooks["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
     assert!(command.contains("hook.sh") && command.contains(&bot.id), "{command}");
+    assert!(command.ends_with(&format!(" - {}/{}/01RUN", dir.display(), am_base::muse_shim::RUN_ENV_DIR)), "{command}");
+    assert!(!hooks.to_string().contains("hook-secret"));
 }
 
 #[tokio::test]
@@ -100,9 +106,10 @@ async fn a_local_muse_bot_gets_its_hooks_from_a_private_file() {
     let mut bot = tt::claude_bot(&env.app, &env.project_id, "muse-hooks").await;
     sqlx::query("UPDATE bots SET kind='muse' WHERE id=?").bind(&bot.id).execute(env.app.db()).await.unwrap();
     bot.kind = "muse".into();
+    bot.hook_token = "hook-secret".into();
     let project = db::project(env.app.db(), &env.project_id).await.unwrap().unwrap();
 
-    let args = injected_args(&env.app, &bot, &project, &json!({})).await.unwrap();
+    let args = injected_args(&env.app, &bot, &project, &json!({"AM_RUN_ID": "01RUN"})).await.unwrap();
 
     let at = args.iter().position(|a| a.starts_with("hooks=")).expect("帶 hooks 覆寫");
     assert_eq!(args[at - 1], "-c");
@@ -116,6 +123,9 @@ async fn a_local_muse_bot_gets_its_hooks_from_a_private_file() {
     let command = hooks["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
     let parts = hook_cmd_parts(&env.app, &bot, "muse");
     assert!(command.contains(&parts[0]) && command.contains(&format!("hook muse --bot {}", bot.id)), "{command}");
+    assert!(command.ends_with(&format!("--env-file {}/{}/01RUN", dir.display(), am_base::muse_shim::RUN_ENV_DIR)), "{command}");
+    assert!(!hooks.to_string().contains("hook-secret"));
+    assert!(injected_args(&env.app, &bot, &project, &json!({})).await.is_err());
     for event in LOCAL_EVENTS {
         assert_eq!(hooks[event][0]["hooks"][0]["command"], command, "{event}");
     }
@@ -129,8 +139,9 @@ async fn a_muse_bot_without_hook_injection_gets_no_hooks() {
     let mut bot = tt::claude_bot(&env.app, &env.project_id, "muse-nohooks").await;
     sqlx::query("UPDATE bots SET kind='muse', inject_hooks=0 WHERE id=?").bind(&bot.id).execute(env.app.db()).await.unwrap();
     bot.kind = "muse".into();
+    bot.hook_token = "hook-secret".into();
     bot.inject_hooks = 0;
     let project = db::project(env.app.db(), &env.project_id).await.unwrap().unwrap();
-    let args = injected_args(&env.app, &bot, &project, &json!({})).await.unwrap();
+    let args = injected_args(&env.app, &bot, &project, &json!({"AM_RUN_ID": "01RUN"})).await.unwrap();
     assert!(!args.iter().any(|a| a.starts_with("hooks=")));
 }

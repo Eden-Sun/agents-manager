@@ -25,9 +25,25 @@ impl Env {
         crate::exec_retry::output(Command::new(self.bot_dir.join("bin/muse")).args(args).env("PATH", path)).unwrap()
     }
 
-    fn run(&self, args: &[String]) -> Output {
+    fn path(&self) -> String {
         let own = self.bot_dir.join("bin");
-        self.run_on(&format!("{}:{}:{}:/usr/bin:/bin", own.display(), own.display(), self.root.join("real dir").display()), args)
+        format!("{}:{}:{}:/usr/bin:/bin", own.display(), own.display(), self.root.join("real dir").display())
+    }
+
+    fn run(&self, args: &[String]) -> Output {
+        self.run_on(&self.path(), args)
+    }
+
+    fn launch(&self, pane: &[(&str, &str)]) -> Output {
+        let file = self.bot_dir.join(HOOKS_FILE);
+        std::fs::write(&file, "{\"Stop\":[]}").unwrap();
+        let mut cmd = Command::new(self.bot_dir.join("bin/muse"));
+        cmd.args(hook_args(&file.to_string_lossy())).env_clear().env("PATH", self.path()).envs(pane.iter().copied());
+        crate::exec_retry::output(&mut cmd).unwrap()
+    }
+
+    fn run_file(&self, run: &str) -> PathBuf {
+        PathBuf::from(run_env_path(&self.bot_dir.to_string_lossy(), run).unwrap())
     }
 }
 
@@ -91,4 +107,68 @@ fn it_never_runs_itself_or_another_bots_shim() {
     let missing = e.run_on(&format!("{shims}:/usr/bin:/bin"), &strings(&["x"]));
     assert_eq!(missing.status.code(), Some(127), "{missing:?}");
     assert!(missing.stdout.is_empty());
+}
+
+#[test]
+fn each_launch_leaves_the_pane_variables_in_a_private_file_of_its_own_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let e = Env::new();
+    let token = "s3 cr$et`x`";
+    let out = e.launch(&[
+        ("AM_RUN_ID", "01RUNA"),
+        ("AM_HOOK_TOKEN", token),
+        ("AM_BOT_ID", "01SELF"),
+        ("AM_PORT", "7788"),
+        ("HERDR_PANE_ID", "w1:p2"),
+        ("XDG_DATA_HOME", "/data home"),
+        ("AM_DAEMON_URL", "http://a\nAM_RUN_ID=forged"),
+        ("SOMETHING_ELSE", "x"),
+    ]);
+    assert_eq!(lines(&out), ["-c", "hooks={\"Stop\":[]}"], "{out:?}");
+    assert!(!String::from_utf8_lossy(&out.stderr).contains(token), "{out:?}");
+    let file = e.run_file("01RUNA");
+    let first = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(first, format!("AM_HOOK_TOKEN={token}\nAM_BOT_ID=01SELF\nAM_RUN_ID=01RUNA\nAM_PORT=7788\nHERDR_PANE_ID=w1:p2\nXDG_DATA_HOME=/data home\n"));
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(std::fs::metadata(file.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+
+    e.launch(&[("AM_RUN_ID", "01RUNB"), ("AM_HOOK_TOKEN", "new")]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "舊行程的檔案不准換成新 run 的值");
+    assert!(std::fs::read_to_string(e.run_file("01RUNB")).unwrap().contains("AM_HOOK_TOKEN=new\n"));
+
+    e.launch(&[("AM_RUN_ID", "01RUNA"), ("AM_HOOK_TOKEN", "again")]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "AM_HOOK_TOKEN=again\nAM_RUN_ID=01RUNA\n");
+}
+
+#[test]
+fn only_the_latest_run_files_are_kept() {
+    let e = Env::new();
+    for (i, run) in ["01A", "01B", "01C", "01D", "01E"].into_iter().enumerate() {
+        e.launch(&[("AM_RUN_ID", run), ("AM_HOOK_TOKEN", "t")]);
+        let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000 + i as u64 * 60);
+        std::fs::File::options().write(true).open(e.run_file(run)).unwrap().set_modified(at).unwrap();
+    }
+    let mut left: Vec<String> = std::fs::read_dir(e.bot_dir.join(RUN_ENV_DIR)).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, ["01C", "01D", "01E"]);
+}
+
+#[test]
+fn a_child_agent_gets_neither_the_hooks_nor_a_credential_file() {
+    let e = Env::new();
+    let out = e.launch(&[("AM_CHILD_OF", "01SELF"), ("AM_RUN_ID", "01RUNA"), ("AM_HOOK_TOKEN", "parent")]);
+    assert_eq!(lines(&out), ["-c", "hooks={}"]);
+    assert!(!e.bot_dir.join(RUN_ENV_DIR).exists());
+}
+
+#[test]
+fn a_run_id_that_is_not_a_plain_name_never_becomes_a_path() {
+    let e = Env::new();
+    for bad in ["", "../x", "a/b", "a b", "."] {
+        assert!(run_env_path("/d/bots/b", bad).is_err(), "{bad}");
+    }
+    let out = e.launch(&[("AM_RUN_ID", "../../escape"), ("AM_HOOK_TOKEN", "t")]);
+    assert_eq!(lines(&out), ["-c", "hooks={\"Stop\":[]}"]);
+    assert!(!e.bot_dir.join(RUN_ENV_DIR).exists());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("spool"), "{out:?}");
 }

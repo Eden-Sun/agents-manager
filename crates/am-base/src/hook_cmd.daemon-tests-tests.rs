@@ -256,6 +256,7 @@
             port: 1,
             data_dir: data.to_string_lossy().into_owned(),
             event: "PreToolUse".into(),
+            env_file: String::new(),
             payload_arg: Some(serde_json::json!({"toolCall": {"args": {"CommandLine": command}}}).to_string()),
         };
         run(args("pkill -f next-server"));
@@ -274,7 +275,7 @@
         run(HookArgs {
             provider: "codex".into(), bot: "b-stdin".into(), token: "fixture-only".into(),
             port, data_dir: PathBuf::from(dir).to_string_lossy().into_owned(),
-            event: String::new(), payload_arg: None,
+            event: String::new(), env_file: String::new(), payload_arg: None,
         });
     }
 
@@ -314,10 +315,11 @@
     fn muse_stop_process_helper() {
         let Some(dir) = std::env::var_os("MUSE_HOOK_TEST_DATA") else { return };
         let port: u16 = std::env::var("MUSE_HOOK_TEST_PORT").unwrap().parse().unwrap();
+        let env_file = std::env::var("MUSE_HOOK_TEST_ENV_FILE").unwrap_or_default();
         run(HookArgs {
-            provider: "muse".into(), bot: "b-muse".into(), token: "fixture-only".into(),
+            provider: "muse".into(), bot: "b-muse".into(), token: if env_file.is_empty() { "fixture-only".into() } else { String::new() },
             port, data_dir: PathBuf::from(dir).to_string_lossy().into_owned(),
-            event: String::new(), payload_arg: None,
+            event: String::new(), env_file, payload_arg: None,
         });
     }
 
@@ -344,6 +346,71 @@
             .lines()
             .map(|s| serde_json::from_str(s).unwrap())
             .collect()
+    }
+
+    fn run_muse_hook_with_scrubbed_env(data: &std::path::Path, env_file: &std::path::Path, session: &str) {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{}::muse_stop_process_helper", module_path!().split_once("::").unwrap().1), "--nocapture"])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin").env("HOME", data)
+            .env("MUSE_THREAD_ID", session).env("MUSE_SESSION_ID", session)
+            .env("MUSE_HOOK_TEST_DATA", data).env("MUSE_HOOK_TEST_PORT", "0").env("MUSE_HOOK_TEST_ENV_FILE", env_file)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(&std::fs::read(muse_fixture("stop.json")).unwrap()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "helper failed: {}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    fn accept_one_hook(listener: std::net::TcpListener) -> std::thread::JoinHandle<(String, serde_json::Value)> {
+        std::thread::spawn(move || {
+            use std::io::BufRead as _;
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(stream);
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut head).unwrap() > 0, "{head}");
+            }
+            let head = head.to_ascii_lowercase();
+            let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).unwrap().trim().parse().unwrap();
+            let mut body = vec![0; len];
+            reader.read_exact(&mut body).unwrap();
+            reader.get_mut().write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").unwrap();
+            (head, serde_json::from_slice(&body).unwrap())
+        })
+    }
+
+    #[test]
+    fn a_muse_hook_without_the_pane_variables_reaches_the_daemon_through_its_run_file() {
+        let data = fresh_data_dir("muse-run-env");
+        let (xdg, session) = muse_data_home("muse-run-env-xdg");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = accept_one_hook(listener);
+        let file = data.join("01OLDRUN");
+        std::fs::write(&file, format!("AM_HOOK_TOKEN=run-secret=\nAM_RUN_ID=01OLDRUN\nAM_PORT={port}\nXDG_DATA_HOME={}\n", xdg.display())).unwrap();
+        std::fs::write(data.join("01NEWRUN"), "AM_HOOK_TOKEN=other\nAM_RUN_ID=01NEWRUN\nAM_PORT=1\n").unwrap();
+
+        run_muse_hook_with_scrubbed_env(&data, &file, &session);
+
+        assert!(!data.join("bots/b-muse/hook-spool.jsonl").exists(), "有送達就不進 spool");
+        let (head, body) = server.join().unwrap();
+        assert!(head.contains("x-am-bot-token: run-secret=\r\n"), "{head}");
+        assert_eq!(body["run_id"], "01OLDRUN");
+        assert_eq!(body["payload"]["agm_user_text"], "Use your request_user_input tool to ask me: red or blue? Do nothing else.");
+        std::fs::remove_dir_all(data).unwrap();
+        std::fs::remove_dir_all(xdg).unwrap();
+    }
+
+    #[test]
+    fn a_late_muse_hook_whose_run_file_is_gone_still_names_its_own_run() {
+        let data = fresh_data_dir("muse-run-gone");
+        let (env, err) = RunEnv::load(&data.join("01OLDRUN").to_string_lossy());
+        assert!(err.is_some());
+        assert_eq!(env.run_id().as_deref(), Some("01OLDRUN"));
+        let (none, err) = RunEnv::load("");
+        assert!(err.is_none() && none.run_id.is_none() && none.vars.is_empty());
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     fn muse_data_home(name: &str) -> (PathBuf, String) {

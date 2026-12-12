@@ -58,6 +58,14 @@ const REMOTE_HOOK_SH_TEMPLATE: &str = r#"#!/bin/sh
 # 子 agent 的 pane（帶 AM_CHILD_OF）繼承的是母 bot 的身份：不送、也不 spool（#1004 本機、#1031 遠端）。
 [ -z "${AM_CHILD_OF:-}" ] || exit 0
 PROVIDER="$1"; BOT="$2"; TOKEN="$3"; shift 3
+if [ "$PROVIDER" = "muse" ] && [ -n "${1:-}" ]; then
+  if [ -r "$1" ]; then
+    while IFS= read -r AM_LINE; do
+      case "$AM_LINE" in AM_*=*|HERDR_*=*|XDG_DATA_HOME=*) export "$AM_LINE" ;; esac
+    done < "$1"
+  fi
+  AM_RUN_ID=${1##*/}
+fi
 [ "$PROVIDER" != "muse" ] || [ -z "${MUSE_THREAD_ID:-}" ] || [ -z "${MUSE_SESSION_ID:-}" ] || [ "$MUSE_THREAD_ID" = "$MUSE_SESSION_ID" ] || exit 0
 LIMIT=1048576
 DIR="$HOME/__AM_REMOTE_ROOT__/bots/$BOT"
@@ -751,14 +759,14 @@ pub fn remote_kill_guard_cmd(path: &str, provider: &str) -> String {
     format!("{} {provider}", sh_quote(path))
 }
 
-async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str, interrupt: bool) -> anyhow::Result<RemoteHookPaths> {
+async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str, interrupt: bool, run_id: &str) -> anyhow::Result<RemoteHookPaths> {
     let p = remote_bot_dir_for(conn, &bot.id, instance).await?;
     let settings = remote_claude_settings(&p, bot, time_zone, interrupt);
     let settings_text = serde_json::to_string_pretty(&settings)?;
     let sig = if bot.kind == "claude" { guard_refresh::guard_sig_for("claude", &p, bot, time_zone, instance) } else { None };
     let sig_line = sig.map(|s| format!("printf '%s' {} > \"$D/{}\"\n", sh_quote(&s), guard_refresh::GUARD_SIG_FILE)).unwrap_or_default();
     let muse_hooks = if bot.kind == crate::muse_identity::KIND {
-        let cmd = shell_join(&[p.hook_sh.clone(), "muse".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into()]);
+        let cmd = shell_join(&[p.hook_sh.clone(), "muse".into(), bot.id.clone(), REMOTE_TOKEN_SLOT.into(), am_base::muse_shim::run_env_path(&p.dir, run_id)?]);
         format!(
             "cat > \"$D/{file}\" <<'AM_MUSE_HOOKS_EOF'\n{hooks}\nAM_MUSE_HOOKS_EOF\nchmod 600 \"$D/{file}\"\n",
             file = am_base::muse_shim::HOOKS_FILE,
@@ -883,6 +891,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
         anyhow::bail!("restricted share bot must be a claude bot");
     }
 
+    let run_id = env.get("AM_RUN_ID").and_then(Value::as_str).unwrap_or("");
     let stop_hook_enabled = bot.kind == "codex" && app.cfg().get().await.codex.stop_hook;
 
     if project.host != LOCAL_HOST {
@@ -893,7 +902,7 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             .ok_or_else(|| anyhow::anyhow!("unknown host `{}`", project.host))?;
         let time_zone = app.cfg().agents_fresh().await.time_zone().to_string();
         let interrupt = bot.kind == "claude" && claude_interrupt_hook(app, &project.host).await;
-        let paths = install_remote_hook(&conn, bot, app.instance().as_deref(), &time_zone, interrupt).await?;
+        let paths = install_remote_hook(&conn, bot, app.instance().as_deref(), &time_zone, interrupt, run_id).await?;
         if let Some(ws) = &restricted {
             let fence = app.hosts().fence(&project.host).await.ok_or_else(|| anyhow::anyhow!("unknown host `{}`", project.host))?;
             let mut settings = remote_claude_settings(&paths, bot, &time_zone, interrupt);
@@ -1038,7 +1047,9 @@ pub async fn injected_args(app: &(impl crate::capabilities::Cfg + crate::capabil
             vec![]
         }
         "muse" => {
-            let hooks = crate::muse_hook::hooks_config(&shell_join(&hook_cmd_parts(app, bot, "muse")), true);
+            let mut parts = hook_cmd_parts(app, bot, "muse");
+            parts.extend(["--env-file".into(), am_base::muse_shim::run_env_path(&dir.to_string_lossy(), run_id)?]);
+            let hooks = crate::muse_hook::hooks_config(&shell_join(&parts), true);
             let path = dir.join(am_base::muse_shim::HOOKS_FILE);
             write_private(&path, hooks.to_string().as_bytes())?;
             am_base::muse_shim::install_local(&dir)?;
@@ -2464,6 +2475,29 @@ mod remote_hook_tests {
         }
     }
 
+    #[test]
+    fn muse_hooks_read_the_pane_variables_from_their_own_run_file() {
+        let sb = Sandbox::new(true);
+        let dir = sb.bot_dir().join(am_base::muse_shim::RUN_ENV_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("01OLDRUN");
+        std::fs::write(&file, "AM_HOOK_TOKEN=run-secret\nAM_RUN_ID=01OLDRUN\nHERDR_PANE_ID=w1:p9\nHERDR_SESSION=am-test\nPATH=/nowhere\n").unwrap();
+        let stop = r#"{"hook_event_name":"Stop","session_id":"ms-1","turn_id":"t1","stop_hook_active":false}"#;
+        let scrubbed = [("HERDR_PANE_ID", ""), ("HERDR_SESSION", "")];
+
+        assert!(sb.run_with_env(&["muse", &sb.bot, "-", &file.to_string_lossy()], stop, &scrubbed).1);
+        let event: serde_json::Value = serde_json::from_str(sb.read("hook-spool.jsonl").trim()).unwrap();
+        assert_eq!(event["run_id"], "01OLDRUN");
+        assert!(!event.to_string().contains("run-secret"), "{event}");
+        let calls = sb.wait_calls(1);
+        assert!(calls.iter().any(|c| c.contains("report-agent w1:p9") && c.contains("--state idle")), "{calls:?}");
+
+        std::fs::remove_dir_all(sb.bot_dir().join("hook-spool.d")).unwrap();
+        assert!(sb.run_with_env(&["muse", &sb.bot, "-", &dir.join("01GONE").to_string_lossy()], stop, &scrubbed).1);
+        let event: serde_json::Value = serde_json::from_str(sb.read("hook-spool.jsonl").trim()).unwrap();
+        assert_eq!(event["run_id"], "01GONE", "檔案清掉了也不能冒充別的 run");
+    }
+
     const STOP: &str = r#"{"hook_event_name":"Stop","session_id":"s-1","transcript_path":"/tmp/t.jsonl","stop_hook_active":false}"#;
 
     #[test]
@@ -3599,5 +3633,5 @@ pub mod test_seams {
     pub fn claude_settings(hook_cmd: &str, statusline: &str, wants_remote: bool, auto_approve: bool, time_zone: &str) -> Value { super::claude_settings(hook_cmd, statusline, wants_remote, auto_approve, time_zone) }
     pub fn hook_cmd_parts_for(exe: &str, port: u16, bot_id: &str, provider: &str, data_dir: &str) -> Vec<String> { super::hook_cmd_parts_for(exe, port, bot_id, provider, data_dir) }
     pub fn statusline_parts(mut hook: Vec<String>) -> Vec<String> { super::statusline_parts(hook) }
-    pub async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str) -> anyhow::Result<RemoteHookPaths> { super::install_remote_hook(conn, bot, instance, time_zone, false).await }
+    pub async fn install_remote_hook(conn: &HostConn, bot: &db::Bot, instance: Option<&str>, time_zone: &str) -> anyhow::Result<RemoteHookPaths> { super::install_remote_hook(conn, bot, instance, time_zone, false, "").await }
 }

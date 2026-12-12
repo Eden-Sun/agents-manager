@@ -30,8 +30,38 @@ pub struct HookArgs {
     pub data_dir: String,
     /// agy：事件名（`SessionStart`／`PreInvocation`／`Stop`／`state`），payload 自己不帶。其他 provider 忽略。
     pub event: String,
+    pub env_file: String,
     /// None reads hook JSON from stdin; Some retains legacy Codex notify argv compatibility.
     pub payload_arg: Option<String>,
+}
+
+#[derive(Default)]
+pub struct RunEnv {
+    run_id: Option<String>,
+    vars: std::collections::HashMap<String, String>,
+}
+
+impl RunEnv {
+    pub fn load(path: &str) -> (RunEnv, Option<std::io::Error>) {
+        if path.trim().is_empty() {
+            return (RunEnv::default(), None);
+        }
+        let run_id = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned());
+        let (text, err) = match std::fs::read_to_string(path) {
+            Ok(text) => (text, None),
+            Err(e) => (String::new(), Some(e)),
+        };
+        let vars = text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        (RunEnv { run_id, vars }, err)
+    }
+
+    pub fn var(&self, key: &str) -> Option<String> {
+        self.vars.get(key).cloned().or_else(|| std::env::var(key).ok())
+    }
+
+    pub fn run_id(&self) -> Option<String> {
+        self.run_id.clone().or_else(|| std::env::var("AM_RUN_ID").ok())
+    }
 }
 
 /// `--token`, else `$AM_HOOK_TOKEN` — kept off the command line where `ps` exposes it (issue #43).
@@ -175,24 +205,28 @@ fn inner(args: HookArgs) {
     {
         return;
     }
+    let (run_env, unreadable) = RunEnv::load(&args.env_file);
+    if let Some(e) = unreadable {
+        log_line_in(&data_dir, &args.bot, &format!("run env unreadable: {e}"));
+    }
     let mut payload = parse_payload(&text);
     if args.provider == "agy" {
         enrich_agy_payload(&mut payload, &args.event);
     }
     if args.provider == "muse" {
-        let dir = crate::muse_hook::data_dir(std::env::var("XDG_DATA_HOME").ok().as_deref(), crate::home::dir().as_deref());
+        let dir = crate::muse_hook::data_dir(run_env.var("XDG_DATA_HOME").as_deref(), crate::home::dir().as_deref());
         crate::muse_hook::enrich(&mut payload, dir.as_deref());
     }
-    let run_id = std::env::var("AM_RUN_ID").ok();
+    let run_id = run_env.run_id();
     let body = hook_body(&args.bot, &args.provider, payload, &now_rfc3339(), truncated, run_id.as_deref());
 
     let port = if args.port != 0 {
         args.port
     } else {
-        std::env::var("AM_PORT").ok().and_then(|s| s.parse::<u16>().ok()).unwrap_or(7788)
+        run_env.var("AM_PORT").and_then(|s| s.parse::<u16>().ok()).unwrap_or(7788)
     };
 
-    let token = hook_token(&args.token);
+    let token = if args.token.is_empty() { run_env.var("AM_HOOK_TOKEN").unwrap_or_default() } else { args.token.clone() };
     match post(&body, &args.provider, &token, port, deadline) {
         Ok(()) => {}
         Err(PostError::Rejected(code)) if !worth_spooling(code) => {

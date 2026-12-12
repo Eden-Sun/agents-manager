@@ -46,6 +46,8 @@ pub enum Cmd {
         /// agy 的 payload 不帶事件名，由 hooks.json／statusLine 的指令參數（dispatcher 的 `$1`）告訴我們。
         #[arg(long, default_value = "")]
         event: String,
+        #[arg(long, default_value = "", help = "muse: the private per-run file holding the pane variables its hooks do not inherit")]
+        env_file: String,
         /// Codex passes the event JSON as the last argv element.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         payload: Vec<String>,

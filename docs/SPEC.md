@@ -587,7 +587,10 @@ daemon 本來把它釘成 `claude-md`、再由 `bots.instruction_files` 逐顆�
 
 **grok**：沒有每次啟動的注入旗標，改用全域 hooks 檔 + env 分派，見 §12.2。
 
-**muse**（Meta Muse Code，#2561，實測見 `reports/muse-cli-probe.md` §3）：每次啟動帶 `-c hooks=@<bot 目錄>/muse-hooks.json`（`muse_hook::hook_args`），由 PATH 最前面的 muse shim（`<bot 目錄>/bin/muse`，`muse_shim`）讀檔展開成 `-c 'hooks=<JSON>'` 再 exec 真的 muse；只影響這次執行、不改使用者的 `~/.config/muse/settings.json`。JSON 約 2 KB，直接放 argv 會被 `fit_command_line` 的 900 bytes 預算截斷，muse 就以 `not valid JSON` 退出。格式與 Claude Code 相同（`{事件: [{hooks: [{type:"command", command, timeout:5}]}]}`）；本機指令是 `agents-managerd hook muse --bot … --port … --data-dir …`，遠端是 `hook.sh muse <bot> -`。
+**muse**（Meta Muse Code，#2561，實測見 `reports/muse-cli-probe.md` §3）：每次啟動帶 `-c hooks=@<bot 目錄>/muse-hooks.json`（`muse_hook::hook_args`），由 PATH 最前面的 muse shim（`<bot 目錄>/bin/muse`，`muse_shim`）讀檔展開成 `-c 'hooks=<JSON>'` 再 exec 真的 muse；只影響這次執行、不改使用者的 `~/.config/muse/settings.json`。JSON 約 2 KB，直接放 argv 會被 `fit_command_line` 的 900 bytes 預算截斷，muse 就以 `not valid JSON` 退出。格式與 Claude Code 相同（`{事件: [{hooks: [{type:"command", command, timeout:5}]}]}`）；本機指令是 `agents-managerd hook muse --bot … --port … --data-dir … --env-file <本次 run 的環境檔>`，遠端是 `hook.sh muse <bot> - <本次 run 的環境檔>`。
+- **hook 子行程不繼承 pane 環境**（1.4.28 實測）：muse 執行 hook 時只留 `HOME`、`PATH`、`SHELL`、`TERM`、`USER`、`LOGNAME`、`LANG`、`PWD` 與它自己的 `MUSE_SESSION_ID`、`MUSE_THREAD_ID`，`AM_*`、`HERDR_*`、`XDG_*` 一律清掉；工具（shell）子行程不受影響，照常繼承。所以 shim 展開標記時，把 pane 裡的 `AM_HOOK_TOKEN`、`AM_BOT_ID`、`AM_RUN_ID`、`AM_PORT`、`AM_DAEMON_URL`、`AM_DATA_DIR`、`AM_INSTANCE`、`AM_REAL_HERDR`、`HERDR_PANE_ID`、`HERDR_SESSION`、`HERDR_SOCKET_PATH`、`XDG_DATA_HOME` 寫進 `<bot 目錄>/muse-hook-env/<run_id>`（目錄 0700、檔案 0600，一行一個 `KEY=值`，含換行的值不寫；暫存檔再 rename），hook 從那裡讀回。憑證只在這個檔案，argv、`muse-hooks.json` 與 log 都只有路徑。
+  - 每個 run 各一檔、每次啟動重寫，只留最新 3 檔；指令裡的路徑在啟動當下就固定，舊行程的遲到事件讀的仍是自己那一檔。`run_id` 一律取**檔名**：檔案已清掉或讀不到時事件仍帶自己的 run id、落進 spool，不會冒充新 run。
+  - 子 agent 拿不到：它啟動 muse 時沒有標記；帶著標記但有 `AM_CHILD_OF` 時，shim 改成 `hooks={}`、不寫檔。環境檔寫不進去時照常啟動，stderr 說明，事件走 spool。
 - `muse-hooks.json`（0600）與 shim 在每次啟動算參數時一起寫，遠端寫在那台的 bot 目錄；寫不進去就不啟動。shim 只展開緊接在 `-c` 後面的 `hooks=@/…`，沒有這個標記（子 agent、手動執行）就原樣轉交；檔案讀不到改帶 `hooks={}` 並在 stderr 說明。真 muse 取 PATH 上第一個不在任何 `bots/<id>/bin` 的 `muse`，沒有就 exit 127。shim 在 `shim_refresh::shims()` 裡，開機與遠端重連會就地換版（只換已經有的）。Windows 本機沒有 shim，啟動不帶 hook、記 warn。
 - 訂閱 `SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Notification`、`Interrupt`（muse 要求 `async: true`）、`SessionEnd`；本機另訂 `PostLLMCall`。工具、子 agent、`PreLLMCall` 等事件不訂閱。
 - payload 欄位與 claude 同名，只有回合 id 叫 `turn_id`：進收件匣前（`hook_inbox::accept`，HTTP／spool／遠端都經過）補 `prompt_id`＝`turn_id`，`PostLLMCall` 只留 `model`、`usage`。分類沿用 claude：`SessionStart`→綁 `native_session_id`、主線 `Stop`→收回合並以 `last_assistant_message` 為回覆、`StopFailure`→失敗收尾、`Interrupt`→中斷在飛回合（以 `prompt_id` 認回合）、`UserPromptSubmit`→終端送出開外部回合（與 claude 同一條）；`Notification`（`question_prompt`）、`SessionEnd`、`PostLLMCall` 只進收件匣。等待回答的 `blocked` 由 herdr 判讀（實測正確）。
@@ -595,7 +598,7 @@ daemon 本來把它釘成 `claude-md`、再由 `bots.instruction_files` 逐顆�
 - `transcript_path` 一律是 null，daemon 不讀 claude 格式的 transcript。本機 `Stop` 由 hook 子行程讀 `${XDG_DATA_HOME:-~/.local/share}/muse/sessions/YYYY/MM/DD/<session>/session.jsonl` 尾端，找 `run_id`＝`turn_id` 的 `run.started` 記錄，把 prompt 放進 `agm_user_text`（與遠端 claude `hook.sh` 帶的同一個鍵）。shortcut：遠端 muse 的 `Stop` 不帶使用者原文（`hook.sh` 不讀 session log），回覆照收；要補時在 `hook.sh` 加同樣的讀取。
 
 hook 身份是 **per-bot**（`bot_id` + `bots.hook_token`），daemon 解析該 bot 目前的 active Run：對帳收養會產生新 `run_id`，但存活的 agent 仍持有啟動時的參數。
-hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（本機 `hook_cmd`、遠端 `hook.sh` 都帶；沒有就不帶／空字串），
+hook body 另外帶 `run_id`＝這個 CLI 行程 pane env 的 `AM_RUN_ID`（muse 取環境檔的檔名，見上；本機 `hook_cmd`、遠端 `hook.sh` 都帶；沒有就不帶／空字串），
 **只給世代圍籬用**（下面），不拿來找 run。
 
 **世代圍籬**（issue #69，`lifecycle::fence`）：只認 bot 不夠。使用者 interrupt 之後 bot 重啟，新的 run 已經開了新回合，
@@ -995,7 +998,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 1. wall-clock ≤ 3 秒；**永遠 exit 0、stdout 空**——唯一的例外是 §4.4c 的 PreToolUse 守門「要擋」時印的那一行決策 JSON。
 2. stdin（claude、grok、agy、muse、codex Stop）上限 1 MiB，超過截斷標 `truncated`；codex legacy notify 相容接收 argv 最後一個。
 3. POST `http://127.0.0.1:<port>/hook/<provider>`（寫死 IPv4 loopback、`NO_PROXY=127.0.0.1`、連線逾時 300 ms、總逾時 2 秒），header `X-AM-Bot-Token`，
-   body `{bot_id, provider, payload, received_at, run_id?}`（`run_id`＝行程 env 的 `AM_RUN_ID`，只給 §4.1 的世代圍籬用）。
+   body `{bot_id, provider, payload, received_at, run_id?}`（`run_id`＝行程 env 的 `AM_RUN_ID`，muse 是 `--env-file` 的檔名，只給 §4.1 的世代圍籬用）。
 4. 失敗（連不上、逾時，或非 2xx，含 daemon 寫不進收件匣時的 503；409 `provider_mismatch` 與 410 `bot deleted` 是永久拒絕，不 spool）→ `O_APPEND` 追加一行到
    `~/.config/agents-manager/bots/<bot_id>/hook-spool.jsonl`；寫失敗只記 `hook.log`，仍 exit 0。這就是 hook 的重試路徑。
    **總量上限 64 MiB**（#1256，一顆 bot 一個目錄，算 `.replaying`、`.claim`、`hook-spool.jsonl` 加起來）：超過時先整個丟最舊的檔（`.replaying`，再 `.claim`），還超過就從最新檔的前面截掉、保留最新的一半（行邊界對齊）。每次丟棄記一行 `hook.log` 的 warn，丟掉的紀錄數累加到 `hook-spool.dropped`。寫入與 daemon 的認領（rename）都在 `hook-spool.lock` 底下做。單行上限另見 §4.4.6（#1068）。

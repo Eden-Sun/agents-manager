@@ -17,9 +17,9 @@ fn main() {
     }
     let cli = Cli::parse();
     match cli.cmd {
-        Cmd::Hook { provider, bot, token, port, data_dir, event, payload } => {
+        Cmd::Hook { provider, bot, token, port, data_dir, event, env_file, payload } => {
             let payload_arg = if provider == "codex" { payload.last().cloned() } else { None };
-            hook_cmd::run(hook_cmd::HookArgs { provider, bot, token, port, data_dir, event, payload_arg });
+            hook_cmd::run(hook_cmd::HookArgs { provider, bot, token, port, data_dir, event, env_file, payload_arg });
             std::process::exit(0);
         }
         #[cfg(unix)]
