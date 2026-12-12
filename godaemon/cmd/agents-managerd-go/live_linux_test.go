@@ -93,17 +93,27 @@ func TestLiveCoreStartup(t *testing.T) {
 	if !c.loopsStarted || len(completed) != len(c.recover) || !completed["project-config"] || !completed["herdr maintenance arm_on_startup"] {
 		t.Errorf("incomplete startup: %d/%d steps", len(completed), len(c.recover))
 	}
+	pending := func() []string {
+		var out []string
+		for name := range knownLoops {
+			if name == "herdr-maintenance" || name == "codex-live" {
+				continue
+			}
+			if _, ok := started.Load(name); !ok {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(pending()) > 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	for name := range knownLoops {
-		if name == "herdr-maintenance" || name == "codex-live" {
-			continue
-		}
-		if _, ok := started.Load(name); !ok {
-			t.Errorf("loop never started: %s", name)
-		}
+	for _, name := range pending() {
+		t.Errorf("loop never started: %s", name)
 	}
 	checkFiles(true)
 	if left := c.state.Background.Unfinished(); len(left) != 0 {
