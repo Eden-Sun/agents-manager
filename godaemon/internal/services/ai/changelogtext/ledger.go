@@ -232,7 +232,7 @@ func (s store) jobs(ctx context.Context) []job {
 	return out
 }
 
-func (s store) settle(ctx context.Context, now string) error {
+func (s store) settle(ctx context.Context, now string, startedIDs map[string]struct{}) error {
 	entries, err := s.files.ReadDir(ctx, s.hot())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -254,6 +254,9 @@ func (s store) settle(ctx context.Context, now string) error {
 		}
 		j, err := decodeJob(p, raw, false)
 		if err != nil || !j.busy() {
+			continue
+		}
+		if _, startedHere := startedIDs[j.last().ID]; startedHere {
 			continue
 		}
 		a, why := j.last(), "restart"

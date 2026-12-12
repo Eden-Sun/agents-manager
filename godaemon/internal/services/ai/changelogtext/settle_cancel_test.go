@@ -140,6 +140,9 @@ func TestFailedSettleDoesNotInterruptWorkStartedInThisProcess(t *testing.T) {
 		if first.Status != "in_flight" || !b.svc.started || b.svc.settled {
 			t.Fatalf("first %s started=%v settled=%v", first.raw, b.svc.started, b.svc.settled)
 		}
+		if spawns.Load() != 1 {
+			t.Fatalf("pruned without successful recovery: %d", spawns.Load())
+		}
 		for range 2 {
 			if got := b.get(q); got.Status != "in_flight" {
 				t.Fatalf("running job changed: %s", got.raw)
@@ -151,8 +154,8 @@ func TestFailedSettleDoesNotInterruptWorkStartedInThisProcess(t *testing.T) {
 			t.Fatalf("completed: %s", got.raw)
 		}
 		b.wantSent(2, "old and current process")
-		if spawns.Load() != 1 {
-			t.Fatalf("pruned without successful recovery: %d", spawns.Load())
+		if spawns.Load() != 3 {
+			t.Fatalf("expected one translation and two prunes after recovery and completion: %d", spawns.Load())
 		}
 	})
 }

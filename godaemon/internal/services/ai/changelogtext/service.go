@@ -50,6 +50,7 @@ type Service struct {
 	gate         sync.Mutex
 	settled      bool
 	started      bool
+	startedIDs   map[string]struct{}
 	pruning      atomic.Bool
 	warnLegacy   sync.Once
 	retryMu      sync.Mutex
@@ -74,12 +75,13 @@ func (s *Service) settings() (config.Config, limits, bool) {
 func (s *Service) locked(ctx context.Context, f func(st store)) {
 	s.gate.Lock()
 	settled := false
-	if !s.settled && !s.started {
+	if !s.settled {
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-		err := s.store().settle(work, db.Now())
+		err := s.store().settle(work, db.Now(), s.startedIDs)
 		cancel()
 		if err == nil {
 			s.settled, settled = true, true
+			s.startedIDs = nil
 		} else {
 			slog.Warn("changelog translation recovery failed", "error", err)
 		}
@@ -257,6 +259,12 @@ func (s *Service) decide(ctx context.Context, st store, p plan) (map[string]any,
 		return jobView(true, j, ""), nil
 	}
 	s.started = true
+	if !s.settled {
+		if s.startedIDs == nil {
+			s.startedIDs = make(map[string]struct{})
+		}
+		s.startedIDs[id] = struct{}{}
+	}
 	return jobView(true, j, ""), &sending{fp: p.fp, attempt: id, request: claudeapi.Request{
 		Endpoint: p.lim.endpoint, Key: key, Model: p.lim.model, Effort: p.lim.effort, MaxTokens: p.lim.maxTokens,
 		Timeout: time.Duration(p.lim.timeoutMS) * time.Millisecond, Format: outputSchema(), Prompt: p.prompt(),
