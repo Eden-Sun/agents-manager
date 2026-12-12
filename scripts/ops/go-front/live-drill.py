@@ -39,7 +39,9 @@ CHECKS = (
     "rollback_preserves_runs_and_panes",
     "rollback_accepts_new_turn_without_replay",
     "final_shutdown",
+    "no_unwired_markers",
 )
+UNWIRED_MARKERS = ("not wired", "尚未接上", "live_not_wired", "unwired", "not_wired")
 
 
 class DrillFailure(RuntimeError):
@@ -76,15 +78,42 @@ def request(path, body=None, token=None, bot_token=None, timeout=5):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
             raw = response.read()
+            record_response(path, response.status, raw)
             return response.status, json.loads(raw) if raw else {}
     except urllib.error.HTTPError as error:
         with error:
+            raw = error.read()
+            record_response(path, error.code, raw)
             try:
-                return error.code, json.load(error)
+                return error.code, json.loads(raw) if raw else {}
             except ValueError:
                 return error.code, {}
     except (OSError, ValueError):
         return 0, {}
+
+
+def record_response(path, status, raw):
+    with (ROOT / "responses.log").open("a", encoding="utf-8", errors="replace") as log:
+        log.write(f"{status} {path} {raw.decode(errors='replace')}\n")
+
+
+def response_lines():
+    file = ROOT / "responses.log"
+    return len(file.read_text(encoding="utf-8", errors="replace").splitlines()) if file.is_file() else 0
+
+
+def unwired_scan():
+    hits = {}
+    files = [ROOT / "responses.log", *sorted((ROOT / "logs").glob("*"))]
+    for file in files:
+        if not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8", errors="replace")
+        for marker in UNWIRED_MARKERS:
+            count = text.count(marker)
+            if count:
+                hits[f"{file.name}:{marker}"] = count
+    return hits
 
 
 def rpc(method):
@@ -208,9 +237,10 @@ def fake_bot():
         with transcript.open("a") as stream:
             stream.write(json.dumps(row) + "\n")
 
-    def composer(text):
+    def composer(text, busy=False):
         rule = "─" * 20
-        print(f"\x1b[2J\x1b[H{text}\n{rule}\n❯ \n{rule}\n  manual mode\x1b[2A\r\x1b[2C",
+        status = "✻ Working… (esc to cancel)\n" if busy else ""
+        print(f"\x1b[2J\x1b[H{text}\n{status}{rule}\n❯ \n{rule}\n  manual mode\x1b[2A\r\x1b[2C",
               end="", flush=True)
 
     composer("Claude Code")
@@ -223,6 +253,7 @@ def fake_bot():
         prompt_id = str(uuid.uuid4())
         log_message("user", text)
         hook("UserPromptSubmit", prompt=text, prompt_id=prompt_id)
+        composer("Claude Code", busy=True)
         if text == ACTIVE:
             wait_for(lambda: (ROOT / "release-active").is_file(), "cutover release", seconds=150)
         answer = f"drill-complete {text}"
@@ -434,7 +465,25 @@ def drill(mode, outer_net, outer_pid):
     except (DrillFailure, OSError, ValueError, sqlite3.Error) as error:
         checks[stage]["detail"] = str(error)
     finally:
+        if any(row["result"] != "PASS" for row in checks.values()):
+            with contextlib.suppress(Exception):
+                sys.stderr.write("PANES " + json.dumps(rpc("pane.list"))[:3000] + "\n")
         processes.close()
+    hits = unwired_scan()
+    checks["no_unwired_markers"] = {
+        "result": "FAIL" if hits and mode == "rust-to-go-to-rust" else "PASS",
+        "detail": json.dumps({"scanned_response_lines": response_lines(), "hits": hits}, ensure_ascii=False),
+    }
+    if any(row["result"] != "PASS" for row in checks.values()):
+        with contextlib.suppress(Exception):
+            sys.stderr.write("turns: " + json.dumps(db("SELECT t.status,m.role,m.content FROM turns t LEFT JOIN messages m ON m.turn_id=t.id ORDER BY t.rowid")) + "\n")
+            for name in BOTS:
+                sys.stderr.write(f"events {name}: {journal(name)}\n")
+            for line in (ROOT / "logs/rust-first").read_text(errors="replace").splitlines():
+                if any(word in line for word in ("turn", "queue", "flush", "idle", "pane.send", "prompt")):
+                    sys.stderr.write("RUSTLOG " + line[:400] + "\n")
+        for log in sorted((ROOT / "logs").glob("*")):
+            sys.stderr.write(f"--- {log.name} (tail)\n" + "".join(log.read_text(errors="replace").splitlines(True)[-40:]))
     return emit_report(mode, checks)
 
 
