@@ -18,12 +18,15 @@ type apiPatching struct{ c *core }
 
 var _ apicore.BotPatching = apiPatching{}
 
-func (p apiPatching) FleetOperatorOver(_ context.Context, caller string, target db.Bot) (bool, error) {
+func (p apiPatching) FleetOperatorOver(ctx context.Context, caller string, target db.Bot) (bool, error) {
+	if p.c == nil || p.c.rt.ConfigReader == nil {
+		return false, apiPortMissing("FleetOperatorOver")
+	}
 	d := deps.Current()
 	if d == nil || d.DB == nil {
 		return false, apiPortMissing("FleetOperatorOver")
 	}
-	rv := auth.Resolver{DB: d.DB, FleetOperators: d.FleetOperators}
+	rv := auth.Resolver{DB: d.DB, FleetOperators: p.c.fleetOperators(ctx)}
 	return rv.FleetOperatorOverPatch(caller, target)
 }
 
