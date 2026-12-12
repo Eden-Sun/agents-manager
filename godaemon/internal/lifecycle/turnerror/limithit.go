@@ -406,6 +406,19 @@ func agyHitIsWeekly(m mark, five, week *ports.Window) bool {
 	return agyWindowCritical(week) && !agyWindowCritical(five)
 }
 
+func agySamePoolBucket(bucket *string, pool agyPool) bool {
+	if bucket == nil {
+		return false
+	}
+	switch *bucket {
+	case quota.AgyGeminiBucket, quota.AgyGeminiWeeklyBucket:
+		return pool == agyGemini
+	case quota.AgyClaudeGPTBucket, quota.AgyClaudeGPTWeeklyBucket:
+		return pool == agyClaudeGPT
+	}
+	return false
+}
+
 func agyHitKey(message string) string {
 	lower := strings.ToLower(message)
 	if at := strings.Index(lower, "resets in"); at >= 0 {
@@ -429,7 +442,7 @@ func (s *Marker) recordAgy(ctx context.Context, host string, m mark) (quota.Limi
 		five, week = &q.ClaudeGPTFiveHour, &q.ClaudeGPTWeekly
 	}
 	weekly := agyHitIsWeekly(m, *five, *week)
-	if old := s.standing(q); old != nil && agyHitKey(old.Message) == agyHitKey(hit.Message) {
+	if old := s.standing(q); old != nil && agySamePoolBucket(old.Bucket, m.banner.pool) && agyHitKey(old.Message) == agyHitKey(hit.Message) {
 		if laterUntil(old.Until, hit.Until) {
 			hit.Until = old.Until
 		}

@@ -132,3 +132,103 @@ func TestAClaudeGPTWeeklyAgyHitUsesItsOwnPool(t *testing.T) {
 		t.Fatalf("gemini windows untouched, got %v/%v", snap.FiveHour.UsedPct, snap.SevenDay.UsedPct)
 	}
 }
+
+func TestAClaudeGPTFiveHourHitDoesNotMergeIntoAStandingGeminiWeeklyHit(t *testing.T) {
+	t.Parallel()
+	host := &fakeLimitHost{}
+	m, q, _, bot := hostMarker(t, "agy", host)
+	bot.Model = ptrStr("claude-opus-5-5-high")
+	bot.Kind = "agy"
+	key := ports.QuotaKey("agy:local:cc-a")
+	now := time.Now().UTC()
+	q.snaps[key] = &ports.QuotaSnapshot{
+		Source:            "agy-usage",
+		Host:              "local",
+		UpdatedAt:         isoOf(now),
+		FiveHour:          &ports.Window{UsedPct: 9, ResetsAt: ptrStr(isoOf(now.Add(3*time.Hour + 47*time.Minute)))},
+		SevenDay:          &ports.Window{UsedPct: 99.9, ResetsAt: ptrStr(isoOf(now.Add(26 * time.Hour)))},
+		ClaudeGPTFiveHour: &ports.Window{UsedPct: 92, ResetsAt: ptrStr(isoOf(now.Add(3 * time.Hour)))},
+		ClaudeGPTWeekly:   &ports.Window{UsedPct: 40, ResetsAt: ptrStr(isoOf(now.Add(90 * time.Hour)))},
+		LimitHit: &ports.LimitHit{
+			Message: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 26h0m0s.",
+			Until:   ptrStr(isoOf(now.Add(26 * time.Hour))),
+			At:      isoOf(now.Add(-time.Hour)),
+			Bucket:  ptrStr(quota.AgyGeminiWeeklyBucket),
+		},
+	}
+	ctx := context.Background()
+	if err := m.MarkAgyLimitHit(ctx, bot, "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h0m0s."); err != nil {
+		t.Fatal(err)
+	}
+	snap := q.snaps[key]
+	if snap.LimitHit == nil || snap.LimitHit.Bucket == nil || *snap.LimitHit.Bucket != quota.AgyClaudeGPTBucket {
+		t.Fatalf("want the claude/gpt 5h bucket, got %+v", snap.LimitHit)
+	}
+	until, ok := quota.ParseUTC(*snap.LimitHit.Until)
+	if !ok {
+		t.Fatalf("unparseable until %q", *snap.LimitHit.Until)
+	}
+	want := now.Add(3 * time.Hour)
+	if until.Before(want.Add(-5*time.Second)) || until.After(want.Add(5*time.Second)) {
+		t.Fatalf("until = %s, want the new hit's screen time ~%s, not the gemini weekly recovery", until, want)
+	}
+	if snap.ClaudeGPTFiveHour.UsedPct != 100 {
+		t.Fatalf("claude/gpt 5h window should be saturated, got %v", snap.ClaudeGPTFiveHour.UsedPct)
+	}
+	if snap.ClaudeGPTWeekly.UsedPct != 40 {
+		t.Fatalf("claude/gpt weekly window must stay untouched, got %v", snap.ClaudeGPTWeekly.UsedPct)
+	}
+	if snap.SevenDay.UsedPct != 99.9 {
+		t.Fatalf("the other pool's weekly window must not be written by this hit, got %v", snap.SevenDay.UsedPct)
+	}
+}
+
+func TestAGeminiFiveHourHitDoesNotMergeIntoAStandingClaudeGPTWeeklyHit(t *testing.T) {
+	t.Parallel()
+	host := &fakeLimitHost{}
+	m, q, _, bot := hostMarker(t, "agy", host)
+	bot.Model = ptrStr("gemini-3.8-flash-medium")
+	bot.Kind = "agy"
+	key := ports.QuotaKey("agy:local:cc-a")
+	now := time.Now().UTC()
+	q.snaps[key] = &ports.QuotaSnapshot{
+		Source:            "agy-usage",
+		Host:              "local",
+		UpdatedAt:         isoOf(now),
+		FiveHour:          &ports.Window{UsedPct: 92, ResetsAt: ptrStr(isoOf(now.Add(2 * time.Hour)))},
+		SevenDay:          &ports.Window{UsedPct: 40, ResetsAt: ptrStr(isoOf(now.Add(90 * time.Hour)))},
+		ClaudeGPTFiveHour: &ports.Window{UsedPct: 34, ResetsAt: ptrStr(isoOf(now.Add(4 * time.Hour)))},
+		ClaudeGPTWeekly:   &ports.Window{UsedPct: 99.9, ResetsAt: ptrStr(isoOf(now.Add(26 * time.Hour)))},
+		LimitHit: &ports.LimitHit{
+			Message: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 26h0m0s.",
+			Until:   ptrStr(isoOf(now.Add(26 * time.Hour))),
+			At:      isoOf(now.Add(-time.Hour)),
+			Bucket:  ptrStr(quota.AgyClaudeGPTWeeklyBucket),
+		},
+	}
+	ctx := context.Background()
+	if err := m.MarkAgyLimitHit(ctx, bot, "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h0m0s."); err != nil {
+		t.Fatal(err)
+	}
+	snap := q.snaps[key]
+	if snap.LimitHit == nil || snap.LimitHit.Bucket == nil || *snap.LimitHit.Bucket != quota.AgyGeminiBucket {
+		t.Fatalf("want the gemini 5h bucket, got %+v", snap.LimitHit)
+	}
+	until, ok := quota.ParseUTC(*snap.LimitHit.Until)
+	if !ok {
+		t.Fatalf("unparseable until %q", *snap.LimitHit.Until)
+	}
+	want := now.Add(2 * time.Hour)
+	if until.Before(want.Add(-5*time.Second)) || until.After(want.Add(5*time.Second)) {
+		t.Fatalf("until = %s, want the new hit's screen time ~%s, not the claude/gpt weekly recovery", until, want)
+	}
+	if snap.FiveHour.UsedPct != 100 {
+		t.Fatalf("gemini 5h window should be saturated, got %v", snap.FiveHour.UsedPct)
+	}
+	if snap.SevenDay.UsedPct != 40 {
+		t.Fatalf("gemini weekly window must stay untouched, got %v", snap.SevenDay.UsedPct)
+	}
+	if snap.ClaudeGPTWeekly.UsedPct != 99.9 {
+		t.Fatalf("the other pool's weekly window must not be written by this hit, got %v", snap.ClaudeGPTWeekly.UsedPct)
+	}
+}
