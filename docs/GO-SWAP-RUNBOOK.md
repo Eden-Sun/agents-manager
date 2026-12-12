@@ -42,7 +42,7 @@ bash "$O/daemon-engine.sh" status --repo "$R" --data-dir "$D" --port 7788 | grep
 
 ## 2. Build on 3060 and verify the transfer
 
-Use the production Linux Bun executable on the matching architecture. Keep the Git metadata so the clean build embeds the approved SHA. The build script builds and embeds web/dist.
+Use the production Linux Bun executable on the matching architecture. Keep the Git metadata so the clean build embeds the approved SHA. The build script builds and embeds `web/dist`. With `--build-web`, it uses Node from `PATH` when available. Otherwise it creates a temporary `node` symlink to Bun (`BUN_BIN` or `bun` on `PATH`) for the web build and removes it on exit. No system-wide Node installation is required.
 
 ```bash
 W=$(ssh "$BUILDER" 'mktemp -d "$HOME/agm-build.XXXXXXXX"')
