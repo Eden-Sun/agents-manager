@@ -273,6 +273,8 @@
 | M-26 | 遠端建置設定寫入：驗證順序與各錯誤碼；密碼沿用、清掉、換新三種；寫到一半各步失敗後設定與密碼檔仍一致、權限 0600；沒寫 `user` 的額外主機拿不到第一台的密碼；密碼不進指令列、回應、log；test／install 影子回 502；bot 不能改 | `I/api/buildremote`、`I/cmd/remotecargo/settings.go` | `D/remote_cargo.rs` 的 `put_settings`、`commit_remote`；`D/remote_cargo_hosts.rs` 13 條 | 高 | haiku |
 | M-27 | 新掛上 `/api` 的影子模式：沒有上游的請求回 503 `shadow_no_upstream` 帶方法與路由；寫入只落在影子 DB 與影子根；影子路徑與正式資料目錄重疊（含 symlink）時拒絕啟動 | `C/shadow_api.go`、`C/shadow_http.go` | — | 高 | ember |
 | M-28 | codex 重置預告：第一輪只記基準不通知；重啟與重複內容不再通知；公告只是變舊不另發；確認重置才通知，非 https 或不在三個允許網域的連結換成來源首頁；快照檔原子寫入、壞檔不蓋掉；影子不連外 | `I/codexreset`、`C/wire_codex_reset.go` | `D/codex_reset.rs`：`baseline_restart_and_repeat_do_not_repeat_notifications`、`confirmed_reset_notifies_and_untrusted_links_are_replaced` 等 5 條 | 中 | haiku |
+| M-29 | 共用分診的歸屬：HTTP、`HostExec`、`ai-api`、`release-triage` 四個條件各缺一項時，手動 review、`auto`（含 `check_only`）、`verdicts`、`publish` 都整條轉 Rust，不寫帳本、不打模型；上游巡邏的自動觸發不動作；四項齊全時手動與排程並行只打一次付費 API；dispatched、published、empty 的列不動 | `I/releasetriage`、`I/api/aiapi/triage.go`、`I/api/releasetriage/handler.go`、`C/wire_releasetriage.go` | `D/claude_review/triage.rs`、`D/release_triage_auto.rs` | 高 | ember |
+| M-30 | Console 餘額迴圈：HTTP、`LocalFS`、`HostExec` 各種 live 組合下，非 live 不讀登入態檔、不續期、不把 refresh token 記成失敗；續期成功但寫回失敗；逾時與關機仍關瀏覽器並刪暫存檔；寫回 0600；登入態與頁面原文不進回應與 log | `I/services/ai/consolebalance`、`I/api/aiapi/aiapi.go` | `D/claude_console_balance/tests.rs`、`D/openai_console_balance/tests.rs` | 高 | ember |
 
 ## 7. sup：巡檢、部署、分診
 

@@ -284,7 +284,7 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 仍轉 Rust：
 
 - `config.toml` 讀不到或解析失敗、讀 body 中途斷線。
-- 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto` 整條轉 Rust，在寫帳本之前就判斷。
+- 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto`、`/verdicts`、`/publish` 整條轉 Rust，在寫帳本之前就判斷。
 - 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP 與 `LocalFS`，缺一不可）。獨立 shadow（`Deps.Standalone`）沒有 Rust 可轉，才回下面的 `error` 快照。
 
 changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
@@ -295,7 +295,7 @@ changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 - 背景只處理 `pending`（分診）、手動時的 `failed`（重試）與 `judged`（只重跑 publish）；`dispatched`、`published`、`empty` 不動。
 - 手動、自動與排程（`POST /api/release-triage/auto`）都用 `c.triage.svc` 這一顆 `releasetriage.Service`，同一把 `analysing` 鎖。
 - 這把鎖只在一個行程內有效，所以三個入口共用一個條件 `c.triageGap`（`wire_releasetriage.go`）：HTTP 與 `HostExec` 都是 `ModeLive`，而且 `ai-api`、`release-triage` 兩個群組都由 Go 處理，少一項就全部留給 Rust。條件只看設定與 port，兩個群組不會互等。`KickDetected` 沒有請求可轉，不動作、記一行 log。
-- 切換限制：`ai-api` 與 `release-triage` 兩個群組要同一批切到 Go；Go 轉 live 前要先停掉 Rust 的上游巡邏（或它的 `release_triage` 用途），否則同一版可能付費兩次（Rust 巡邏的 `KickDetected` 不經路由群組，`c.triageGap` 擋不到）。
+- 切換限制：`ai-api` 與 `release-triage` 兩個群組要同一批切到 Go；Go 轉 live 前要先停掉 Rust 的上游巡邏，否則同一版可能付費兩次（Rust 巡邏的 `kick_detected` 不經路由群組，`c.triageGap` 擋不到）。只關 `release_triage` 用途不夠：巡邏還會觸發付費的 changelog 翻譯與 herdr 分析，兩邊共用設定檔時也會連 Go 一起關掉。
 - `releasetriage.APIModel` 是 `Service.Model` 的正式實作，由 `wireAIAPI` 指派，共用 core 唯一的 `claudeapi.API`。`Enabled` 看 `[claude_api]` 總開關、`release_triage` 用途開關與 key 檔；每小時名額、記帳在 `API.Complete`；輸出上限再以模型上限封頂。
 - claude 的 binary diff（`releasetriage.BinaryDiff`）走 `c.rt.HostExec`，逾時 150 秒，任何失敗都當作沒有；不是 `ModeLive` 就不執行。
 
@@ -1187,7 +1187,7 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | `release_triage_auto.rs` | `internal/releasetriage/{auto,notice,apimodel}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
 | `POST /api/release-triage/{verdicts,dispatched,auto,publish}` | `internal/api/releasetriage`，群組 `release-triage`，預設關 |
 
-- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。shadow 下 `publish = true` 時，`verdicts` 會先落帳（停在 `judged`）再回 503。
+- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。獨立 shadow 下 `verdicts`、`publish`、`auto` 因 `AnalysisGap()` 直接回 503，不落帳。
 - 外部副作用前先寫 publish intent；重試先查遠端標記再決定要不要開票，順序與 Rust 相同。
 - `TriageModel` 的正式實作是 `apimodel.go` 的 `APIModel`，由 `wireAIAPI` 指派（見 ai-api）。`build_entries` 與 `rules.toml` 在 `entries.go`、`rules.go`，`release-triage-check` 指令用同一份。
 - body 解不開時整個請求轉 Rust，由它回原本的拒絕內容。
