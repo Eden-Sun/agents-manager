@@ -5,7 +5,6 @@ package promote
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +12,12 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptstage"
 	"golang.org/x/sys/unix"
 )
 
@@ -50,66 +53,6 @@ func fileVersion(f *os.File) (FileVersion, error) {
 	}, nil
 }
 
-func IsClaudeTranscript(src string) bool {
-	if filepath.Ext(src) != ".jsonl" {
-		return false
-	}
-	for _, part := range strings.Split(filepath.ToSlash(src), "/") {
-		if part == ".." {
-			return false
-		}
-	}
-	cwdDir := filepath.Dir(src)
-	projectsDir := filepath.Dir(cwdDir)
-	if filepath.Base(projectsDir) != "projects" {
-		return false
-	}
-	realDir := func(p string) bool {
-		st, err := os.Lstat(p)
-		return err == nil && st.IsDir()
-	}
-	if !realDir(projectsDir) || !realDir(cwdDir) {
-		return false
-	}
-	st, err := os.Lstat(src)
-	if err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	s, ok := st.Sys().(*syscall.Stat_t)
-	return ok && s.Nlink == 1
-}
-
-func IsPrefixOf(a, b *os.File) (bool, error) {
-	ba, bb := make([]byte, 64*1024), make([]byte, 64*1024)
-	var off int64
-	for {
-		n, err := a.ReadAt(ba, off)
-		if n == 0 {
-			if err == nil || errors.Is(err, io.EOF) {
-				return true, nil
-			}
-			return false, err
-		}
-		got := 0
-		for got < n {
-			m, err := b.ReadAt(bb[got:n], off+int64(got))
-			if m == 0 {
-				if err == nil || errors.Is(err, io.EOF) {
-					return false, nil
-				}
-				return false, err
-			}
-			got += m
-		}
-		if !bytes.Equal(ba[:n], bb[:n]) {
-			return false, nil
-		}
-		off += int64(n)
-	}
-}
-
-var errInvalidTranscript = errors.New("invalid transcript")
-
 func ValidateCompleteTranscript(f *os.File) error {
 	st, err := f.Stat()
 	if err != nil {
@@ -135,8 +78,11 @@ func ValidateCompleteTranscript(f *os.File) error {
 		}
 		line = line[:len(line)-1]
 		line = bytes.TrimSuffix(line, []byte{'\r'})
-		if len(line) > 0 && !json.Valid(line) {
-			return errors.New("incomplete JSONL record: " + errInvalidTranscript.Error())
+		if len(line) > 0 {
+			var record any
+			if err := serdejson.Unmarshal(line, &record); err != nil {
+				return fmt.Errorf("incomplete JSONL record: %w", err)
+			}
 		}
 	}
 }
@@ -180,18 +126,10 @@ func (s *Staged) Undo() {
 	}
 }
 
-func openSource(src string) (*os.File, error) {
-	config, parts, err := transcriptParts(src)
-	if err != nil {
-		return nil, err
-	}
-	return fsbound.OpenBoundFile(config, append(parts, filepath.Base(src)), nil)
-}
-
 func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Staged, error) {
 	dest := filepath.Join(destDir, sessionID+".jsonl")
 	staged := &Staged{Dest: dest}
-	if !IsClaudeTranscript(src) {
+	if !transcriptstage.IsClaudeTranscript(src) {
 		return nil, refuse("transcript_copy_failed", map[string]any{"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})
 	}
 	config, parts, err := transcriptParts(dest)
@@ -203,7 +141,7 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 		return nil, copyErr(err)
 	}
 	defer destFd.Close()
-	from, err := openSource(src)
+	from, err := localfs.OpenRegularFile(src)
 	if err != nil {
 		return nil, copyErr(err)
 	}
@@ -234,7 +172,7 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 			return staged, nil
 		}
 		if sm.Size() == dm.Size() {
-			ok, err := IsPrefixOf(from, existing)
+			ok, err := transcriptstage.IsPrefixOf(from, existing)
 			if err != nil {
 				return nil, copyErr(err)
 			}
@@ -298,7 +236,7 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 	}
 	if sourceIsDir && !destExists {
 		cd := filepath.Join(destDir, stem)
-		if err := copyDirPrivate(cs, cd, tmpID); err == nil {
+		if err := transcriptstage.CopyDirPrivate(cs, cd); err == nil {
 			staged.Created = append(staged.Created, cd)
 		} else {
 			_ = fsbound.RemoveTreeIn(destFd, stem)
@@ -307,97 +245,11 @@ func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Stag
 	return staged, nil
 }
 
-func companionParts(path string) (string, []string, error) {
-	config, parts, err := transcriptParts(path)
-	if err != nil {
-		return "", nil, err
-	}
-	return config, append(parts, filepath.Base(path)), nil
-}
-
-func copyDirPrivate(src, dest string, tmpID func() string) error {
-	if st, err := os.Lstat(src); err != nil || !st.IsDir() {
-		return errors.New("companion source is not a real directory")
-	}
-	sc, sp, err := companionParts(src)
-	if err != nil {
-		return err
-	}
-	dc, dp, err := companionParts(dest)
-	if err != nil {
-		return err
-	}
-	srcFd, err := fsbound.OpenBoundDir(sc, sp, nil)
-	if err != nil {
-		return err
-	}
-	defer srcFd.Close()
-	destFd, err := fsbound.CreatePrivateBoundDirs(dc, dp)
-	if err != nil {
-		return err
-	}
-	defer destFd.Close()
-	return copyBoundDir(srcFd, destFd, tmpID)
-}
-
-func copyBoundDir(src, dest *os.File, tmpID func() string) error {
-	var entries []fsbound.BoundEntry
-	if _, err := fsbound.ReadDirBound(src, func(e fsbound.BoundEntry) bool { entries = append(entries, e); return true }); err != nil {
-		return err
-	}
-	for _, e := range entries {
-		switch {
-		case e.IsDir:
-			sc, err := fsbound.OpenDirEntry(src, e.Name)
-			if err != nil {
-				return err
-			}
-			dc, err := fsbound.CreateDirEntry(dest, e.Name, 0o700)
-			if err != nil {
-				sc.Close()
-				return err
-			}
-			err = copyBoundDir(sc, dc, tmpID)
-			sc.Close()
-			dc.Close()
-			if err != nil {
-				return err
-			}
-		case e.IsFile:
-			from, err := fsbound.OpenEntry(src, e.Name)
-			if err != nil {
-				return err
-			}
-			tmp := "." + e.Name + ".stage-" + tmpID()
-			err = func() error {
-				out, err := fsbound.CreateNewFileIn(dest, tmp, 0o600)
-				if err != nil {
-					return err
-				}
-				defer out.Close()
-				if _, err := io.Copy(out, from); err != nil {
-					return err
-				}
-				if err := out.Sync(); err != nil {
-					return err
-				}
-				return fsbound.RenameNoreplaceIn(dest, tmp, e.Name)
-			}()
-			from.Close()
-			if err != nil {
-				_ = fsbound.UnlinkIn(dest, tmp)
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity, tmpID func() string) error {
-	if !IsClaudeTranscript(src) || strings.TrimSuffix(filepath.Base(src), ".jsonl") != sessionID {
+	if !transcriptstage.IsClaudeTranscript(src) || strings.TrimSuffix(filepath.Base(src), ".jsonl") != sessionID {
 		return refuse("transcript_copy_failed", map[string]any{"message": "最終來源不是預期 session 的一般 transcript"})
 	}
-	source, err := openSource(src)
+	source, err := localfs.OpenRegularFile(src)
 	if err != nil {
 		return copyErr(err)
 	}
@@ -440,11 +292,11 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 		if ls.Size() != rs.Size() {
 			return false, nil
 		}
-		a, err := IsPrefixOf(l, r)
+		a, err := transcriptstage.IsPrefixOf(l, r)
 		if err != nil || !a {
 			return false, err
 		}
-		return IsPrefixOf(r, l)
+		return transcriptstage.IsPrefixOf(r, l)
 	}
 	same, err := equal(source, existing)
 	if err != nil {
@@ -469,7 +321,7 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 	if current != *stagedIdentity {
 		return refuse("transcript_copy_failed", map[string]any{"message": "staged transcript 身份在 promote 後改變"})
 	}
-	ok, err := IsPrefixOf(existing, source)
+	ok, err := transcriptstage.IsPrefixOf(existing, source)
 	if err != nil {
 		return copyErr(err)
 	}
@@ -504,7 +356,7 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 		} else if v != before {
 			return errors.New("source transcript changed during final copy")
 		}
-		now, err := openSource(src)
+		now, err := localfs.OpenRegularFile(src)
 		if err != nil {
 			return err
 		}
@@ -559,24 +411,20 @@ func FinalizeStagedTranscript(src, dest, sessionID string, sourceIdentity, stage
 const sessionFileLimit = 1024 * 1024
 
 func readSessionFile(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := localfs.OpenRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, errors.New("session file is not a regular file")
-	}
 	b, err := io.ReadAll(io.LimitReader(f, sessionFileLimit+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(b) > sessionFileLimit {
 		return nil, errors.New("session file too large")
+	}
+	if !utf8.Valid(b) {
+		return nil, errors.New("session file is not UTF-8")
 	}
 	return b, nil
 }

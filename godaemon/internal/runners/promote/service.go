@@ -4,7 +4,10 @@ package promote
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -18,18 +21,19 @@ type Request struct {
 }
 
 type ChildBot struct {
-	ID          string
-	ProjectID   string
-	Name        string
-	Kind        string
-	ManagedBy   string
-	Model       *string
-	Effort      *string
-	Identity    *string
-	Persona     *string
-	AutoApprove bool
-	Env         map[string]string
-	Deleted     bool
+	ID           string
+	ProjectID    string
+	Name         string
+	Kind         string
+	ManagedBy    string
+	HerdrSession *string
+	Model        *string
+	Effort       *string
+	Identity     *string
+	Persona      *string
+	AutoApprove  bool
+	Env          map[string]string
+	Deleted      bool
 }
 
 type Project struct {
@@ -48,7 +52,7 @@ type Intent struct {
 }
 
 type Deps interface {
-	LockBot(ctx context.Context, botID string) (unlock func(), err error)
+	LockBot(ctx context.Context, botID string) (ports.BotLockGuard, error)
 	Bot(ctx context.Context, botID string) (*ChildBot, error)
 	RefuseDefaultSession(c *ChildBot) error
 	Project(ctx context.Context, projectID string) (*Project, error)
@@ -67,7 +71,7 @@ type Deps interface {
 	CompleteIntent(ctx context.Context, in Intent)
 	SpawnRetry(in Intent, why string)
 	Checkpoint(ctx context.Context, runID string, l Located) error
-	StopBotLocked(ctx context.Context, botID string) error
+	StopBotLocked(ctx context.Context, guard ports.BotLockGuard) error
 	AdmitIdentity(ctx context.Context, identity *string) (release func())
 	IdentityStillExists(ctx context.Context, identity *string) error
 	AddBotToConfig(ctx context.Context, projectID string, b config.BotCfg) error
@@ -84,8 +88,46 @@ type Deps interface {
 }
 
 type Service struct {
-	D     Deps
-	Sleep func(time.Duration)
+	D       Deps
+	Allow   func(path string) error
+	Halting func() bool
+	Sleep   func(time.Duration)
+}
+
+func (s *Service) allow(path string) error {
+	err := errors.New("promote has no transcript write gate wired")
+	if s.Allow != nil {
+		err = s.Allow(path)
+	}
+	if err != nil {
+		return copyErr(err)
+	}
+	return nil
+}
+
+func (s *Service) leaveToRecovery(in Intent, why string) bool {
+	if s.Halting == nil || !s.Halting() {
+		return false
+	}
+	slog.Warn("promote interrupted by shutdown; leaving the intent for boot recovery", "intent", in.ID, "reason", why)
+	return true
+}
+
+func (s *Service) giveUp(ctx context.Context, in Intent, st *Staged, why string) {
+	if s.leaveToRecovery(in, why) {
+		return
+	}
+	st.Undo()
+	s.D.AbandonIntent(ctx, in, why)
+}
+
+func (s *Service) giveUpNewBot(ctx context.Context, in Intent, newID string, st *Staged, why string) bool {
+	if s.leaveToRecovery(in, why) {
+		return false
+	}
+	rolledBack := s.rollBackNewBot(ctx, newID, st)
+	s.D.AbandonIntent(ctx, in, why)
+	return rolledBack
 }
 
 func notFound(what string) error {
@@ -108,11 +150,12 @@ func (s *Service) rollBackNewBot(ctx context.Context, newID string, st *Staged) 
 
 func (s *Service) Promote(ctx context.Context, id string, req Request) (map[string]any, error) {
 	d := s.D
-	unlock, err := d.LockBot(ctx, id)
+	ctx = context.WithoutCancel(ctx)
+	guard, err := d.LockBot(ctx, id)
 	if err != nil {
 		return nil, up(err)
 	}
-	defer unlock()
+	defer guard.Unlock()
 
 	child, err := d.Bot(ctx, id)
 	if err != nil {
@@ -192,7 +235,10 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 	if err != nil {
 		return nil, up(err)
 	}
-	destDir := cfgDir + "/projects/" + CwdKey(project.Path)
+	destDir := filepath.Join(cfgDir, "projects", CwdKey(project.Path))
+	if err := s.allow(destDir); err != nil {
+		return nil, err
+	}
 
 	staged, err := StageTranscript(located.Src, destDir, located.SessionID, d.NewID)
 	if err != nil {
@@ -215,15 +261,13 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 
 	if run != nil {
 		if err := d.Checkpoint(ctx, run.ID, located); err != nil {
-			staged.Undo()
-			d.AbandonIntent(ctx, intent, "checkpoint failed; rolled back")
+			s.giveUp(ctx, intent, staged, "checkpoint failed; rolled back")
 			return nil, refuse("promote_checkpoint_failed", map[string]any{"message": err.Error(), "child_stopped": false})
 		}
-		stopErr := d.StopBotLocked(ctx, id)
+		stopErr := d.StopBotLocked(ctx, guard)
 		still, stillErr := d.ActiveRun(ctx, id)
 		if stopErr != nil || stillErr != nil || still != nil {
-			staged.Undo()
-			d.AbandonIntent(ctx, intent, "stop failed; rolled back")
+			s.giveUp(ctx, intent, staged, "stop failed; rolled back")
 			return nil, refuse("stop_failed", map[string]any{"message": "子 agent 停不掉，什麼都沒動。"})
 		}
 	}
@@ -242,10 +286,11 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 			Persona: child.Persona, AutoApprove: child.AutoApprove, Identity: child.Identity, Env: child.Env,
 		}, newID, name, model, effort))
 	}
-	release()
+	if release != nil {
+		release()
+	}
 	if created != nil {
-		staged.Undo()
-		d.AbandonIntent(ctx, intent, "create failed; rolled back")
+		s.giveUp(ctx, intent, staged, "create failed; rolled back")
 		return nil, refuse("promote_create_failed", map[string]any{"message": created.Error(), "child_stopped": run != nil})
 	}
 	d.Hit(ctx, "promote_after_create", id)
@@ -261,8 +306,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 		}
 	}
 	if failure != nil {
-		rolledBack := s.rollBackNewBot(ctx, newID, staged)
-		d.AbandonIntent(ctx, intent, "start failed; rolled back")
+		rolledBack := s.giveUpNewBot(ctx, intent, newID, staged, "start failed; rolled back")
 		return nil, refuse("promote_start_failed", map[string]any{"message": failure.Error(), "child_stopped": run != nil, "rolled_back": rolledBack})
 	}
 	d.Hit(ctx, "promote_after_start", id)
@@ -288,8 +332,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 		}
 	}
 	if retireErr != nil {
-		rolledBack := s.rollBackNewBot(ctx, newID, staged)
-		d.AbandonIntent(ctx, intent, "child not removed; rolled back")
+		rolledBack := s.giveUpNewBot(ctx, intent, newID, staged, "child not removed; rolled back")
 		return nil, refuse("promote_child_not_removed", map[string]any{"message": retireErr.Error(), "child_id": id, "rolled_back": rolledBack})
 	}
 	d.PurgeBotDir(ctx, id)

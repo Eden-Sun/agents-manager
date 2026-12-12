@@ -62,7 +62,15 @@ type fakeDeps struct {
 	identityTaken bool
 }
 
-func (f *fakeDeps) LockBot(context.Context, string) (func(), error) { return func() {}, nil }
+type fakeGuard struct{ bot string }
+
+func (g fakeGuard) BotID() ports.BotID { return g.bot }
+func (fakeGuard) Held() bool           { return true }
+func (fakeGuard) Unlock()              {}
+
+func (f *fakeDeps) LockBot(_ context.Context, id string) (ports.BotLockGuard, error) {
+	return fakeGuard{id}, nil
+}
 func (f *fakeDeps) Bot(_ context.Context, id string) (*ChildBot, error) {
 	if f.child == nil || f.child.ID != id {
 		return nil, nil
@@ -134,7 +142,7 @@ func (f *fakeDeps) SpawnRetry(_ Intent, why string)        { f.retries = append(
 func (f *fakeDeps) Checkpoint(context.Context, string, Located) error {
 	return f.checkpointErr
 }
-func (f *fakeDeps) StopBotLocked(context.Context, string) error {
+func (f *fakeDeps) StopBotLocked(context.Context, ports.BotLockGuard) error {
 	if f.stopLockedErr != nil {
 		return f.stopLockedErr
 	}
@@ -234,7 +242,7 @@ func newRig(t *testing.T, withSession bool) *rig {
 		hits:    map[string]func(){},
 	}
 	r := &rig{f: f, root: root, repo: repo}
-	r.s = &Service{D: f, Sleep: func(time.Duration) {}}
+	r.s = &Service{D: f, Allow: func(string) error { return nil }, Sleep: func(time.Duration) {}}
 	if withSession {
 		mustWrite(t, r.src(), "{\"type\":\"user\",\"message\":\"先做 X\"}\n")
 		mustWrite(t, filepath.Join(f.cfgDir, "sessions", "4242.json"), fmt.Sprintf(`{"pid":4242,"sessionId":%q,"cwd":%q}`, testSID, testChildCwd))
