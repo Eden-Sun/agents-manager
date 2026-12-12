@@ -15,7 +15,8 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` | 寫入是（`ledger_updated`），`GET` 否 | `242d2ce95` |
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
-| `misc-reads` | `GET /api/models`、`/api/mem/processes`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
+| `misc-reads` | `GET /api/models`、`/api/mem`、`/api/mem/processes`、`/api/judge/settings`、`/api/judge/shadow`、`/api/quota`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
+| `quota` | `POST /api/quota/probe`、`POST /api/quota/reset-credit/use`、`PUT`／`DELETE /api/quota/reset-credit/snooze` | 否（`quota_updated` 走 Go 的事件匯流排） | — |
 | `ai-api` | `GET /api/claude-api/settings`、`…/cap`、`…/balance`、`GET /api/openai-api/settings`、`…/balance` | 否 | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
@@ -213,18 +214,31 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 接線在 `wire_projects_routes.go`（domain `projects_api`，排在 `api` 之後）：`Clusters`、`Deputy` 是 `wireAPIRelay` 組好的那一份，`Agents`＝`c.rt.HerdrPort`，`Hosts`＝`c.hosts.auth`，`Quotas`＝`c.run.quotaStore`。quota.Store 或它的身份來源沒接、`c.lcObs.peers.quotas` 與 `c.run.quotaStore` 不是同一顆、或 `HerdrPort` 的模式不一致時不 `Configure`；目前 quota.Store 還沒有人建，所以一律轉 Rust。
 ### misc-reads
 
-`internal/api/miscreads`，全部唯讀；Go 沒把握與 Rust 同答的情形都轉 Rust。
+`internal/api/miscreads`（`GET /api/quota` 在 `internal/api/quotaapi`，見下一節），全部唯讀。接線在 `cmd/agents-managerd-go/wire_miscstate.go`（domain `misc_state`，排在 `misc_writes` 之後），讀的是 core 組好的服務，不讀 Rust 的記憶體。
 
-| 路由 | Go 回的 | 轉 Rust |
+| 路由 | `Configure` 之後 | `Configure` 之前 |
 |---|---|---|
-| `models` | `claude-api`／`openai-api` 固定清單；本機 kind 停用的 409（`kind_prefs`） | `refresh`、`self_host`、非本機、其餘 kind（清單快取只在 Rust 記憶體） |
-| `mem/processes` | 本機即時取樣，bot 名稱與專案查 DB | 非本機、取樣失敗或輸出被截斷 |
-| `push/vapid-key` | `vapid.json` 已有的公鑰 | 檔案不存在或 Rust 會重產的內容（Go 不寫檔） |
-| `push/subscriptions`、`push/settings` | 資料目錄的 JSON 檔 | — |
+| `models` | 全部由 Go 回：固定清單、`self_host`、停用的 409、清單快取與重抓（`c.run.models`） | 只回 `claude-api`／`openai-api` 固定清單與本機 kind 停用的 409，其餘轉 Rust |
+| `mem` | `c.misc.mem.Sample`，含遠端 | 轉 Rust |
+| `mem/processes` | `c.misc.mem.Processes`，不認得的主機 404、取樣失敗 502 | 只回本機即時取樣，其餘轉 Rust |
+| `judge/settings`、`judge/shadow` | `c.hosts.cfg` 的 `[judge]`（與 `PUT` 同一份）；`shadow` 的列查 DB | 轉 Rust |
+| `push/vapid-key` | `vapid.json` 已有的公鑰；檔案不存在或 Rust 會重產的內容轉 Rust（Go 不寫檔） | 同左 |
+| `push/subscriptions`、`push/settings` | 資料目錄的 JSON 檔 | 同左 |
 
-query 有重複欄位、解不開的 `%` 或非 UTF-8 時一律轉 Rust。
+- query 有重複欄位、解不開的 `%`、非 UTF-8，`judge/shadow` 的 `limit` 不是整數，或 `models` 沒帶 `kind` 時轉 Rust。
+- `models`：沒有 AGM 角色的 bot 只讀 10 分鐘內的快取，沒命中回 503 `model_cache_miss`（`Retry-After: 30`）並由 `c.run.modelsRefresh` 排背景刷新；`refresh=1` 由認證層限使用者與 AGM。
+- bot 讀 `judge/*` 轉 Rust 判斷；帶 child 憑證的請求照共通規則轉 Rust。
+- shadow 下 CLI、遠端與金鑰檔都被拒：`models` 回上次存檔的清單或 502，`mem` 每台主機帶 `error`，`judge/settings` 的 `key_present` 是 false。
 
-沒接的：`GET /api/quota`（`App.quotas` 與每格的 `stale`、`quota_hold::recently_held` 只在記憶體，`quota_cache` 表推不回來）；`GET /api/mem`（主機清單與連線狀態在記憶體，遠端主機在同一個回應裡）；`GET /api/judge/settings`、`/api/judge/shadow`（`[judge]` 取自 Rust 記憶體的設定，手改 `config.toml` 要等重啟或下一次 API 寫入才進得來，讀檔會答得不一樣）。
+### quota
+
+`internal/api/quotaapi`，沒有 `Configure` 時整條轉 Rust。`GET /api/quota` 屬 `misc-reads`，四條寫入屬 `quota`。快照、停工 bot 與暫停都讀 core 的那一份（`c.run.quotaStore`、`heldBotsSnapshot`、`resetsnooze.Store`），這裡不另建 store。
+
+- `GET /api/quota?refresh=1`：各主機平行、每台五種 kind 平行重抓，最多等 20 秒；逾時照樣回當下的快照並帶 `x-am-quota-refresh: pending`，重抓在背景跑完。
+- `POST /api/quota/probe`：`ClaudeDeps.ForceProbe`；bot 轉 Rust 判斷。
+- `POST /api/quota/reset-credit/use`：付費動作，只限使用者。讀數裡沒有可用的券、或指定的 `credit_id` 不在可用清單時，呼叫 app-server 之前就回 409／404；每次請求一把新的 128 位冪等鍵，只呼叫一次、失敗不重試。呼叫端斷線不會中斷兌換後的重抓與續作。只有 `reset` 才對同主機、同額度 key 的停工 codex bot 各送一則續作提示。
+- 還沒接：live 的重抓、探測與用券要 `wireRunnersQuota` 露出 codex、claude、grok 三份 deps（`miscStateGaps`）；補上之前這三個動作在 live 整條轉 Rust。
+- shadow 下不探測 CLI、不連遠端、不用券：重抓只回現有快照；探測回 502，用券在券的檢查之後回 502。
 
 ### ai-api
 
