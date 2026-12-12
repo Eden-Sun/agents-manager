@@ -399,8 +399,9 @@ func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
 func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
 	e := newEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
-	if w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
-		t.Fatalf("got %d, hits %v", w.Code, e.up.hits)
+	wantBody := `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: turn_id: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 12"}`
+	if w.Code != http.StatusUnprocessableEntity || w.Body.String() != wantBody || len(e.up.hits) != 0 {
+		t.Fatalf("got %d %s hits %v, want 422 %s", w.Code, w.Body, e.up.hits, wantBody)
 	}
 	e.calls(t, "")
 }

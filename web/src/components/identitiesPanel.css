@@ -97,19 +97,38 @@
   font-size: 12px;
 }
 
-.identity-more > summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--text-dim);
-  list-style: none;
+.identity-more-btn {
+  gap: 4px;
+}
+
+.identity-more-btn.is-open {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.identity-more-caret {
+  font-size: 10px;
+  line-height: 1;
 }
 
 .identity-more-body {
-  display: inline-flex;
+  flex: 1 1 100%;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  margin-left: 4px;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  box-sizing: border-box;
+}
+
+.identity-more-body[hidden] {
+  display: none;
 }
 
 .identity-host-tabs {
@@ -148,6 +167,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -159,6 +179,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 
 .identity-logins {
@@ -172,6 +194,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.identity-login-wrap:has(> .identity-more-body:not([hidden])) {
+  flex: 1 1 100%;
 }
 
 .identity-disabled-chip {
@@ -344,11 +372,6 @@
 @media (max-width: 480px) {
   .identity-kind-card {
     padding: 8px 10px;
-    min-width: 0;
-  }
-  .identity-kind-card-head {
-    flex-wrap: wrap;
-    row-gap: 6px;
   }
   .identity-kind-card-head > .identity-kind-title {
     min-width: 0;
@@ -375,15 +398,14 @@
     min-height: 32px;
     padding: 0 10px;
   }
-  .identity-more {
-    flex: 1 1 100%;
-  }
-  .identity-more-body {
-    display: flex;
+  .identity-more-body:not([hidden]) {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
-    margin: 6px 0 0;
+  }
+  .identity-more-btn,
+  .identity-more-body .mini-btn {
+    min-height: 32px;
   }
   .identity-menu-group {
     display: flex;

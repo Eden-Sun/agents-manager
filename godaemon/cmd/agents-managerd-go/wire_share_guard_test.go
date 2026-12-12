@@ -219,6 +219,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 	c := shadowCore(t, nil)
 	ws := filepath.Join(c.shadowRoot, "ws-lb")
 	tok := shareBotOn(t, c, "lb", "pl", "local", ws)
+	c.share.sources.botLinks = nil
 	if code, body := portalDo(c, http.MethodGet, "/s/"+tok+"/api/info", ""); code != http.StatusServiceUnavailable || !notWiredBody(body, "bot links") {
 		t.Fatalf("info without bot links must be 503 not_wired, never a disconnected lamp: %d %s", code, body)
 	}
@@ -233,6 +234,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 		t.Fatalf("info with bot links: %d %s", code, body)
 	}
 	send := `{"text":"hi","client_request_id":"c1"}`
+	c.share.sources.prompts = nil
 	if code, body := portalDo(c, http.MethodPost, "/s/"+tok+"/api/messages", send); code != http.StatusServiceUnavailable || !notWiredBody(body, "share prompts") {
 		t.Fatalf("send without a prompt source: %d %s", code, body)
 	}
@@ -246,6 +248,7 @@ func TestShareLocalPortalNamesTheMissingBotLinksAndPromptSources(t *testing.T) {
 
 func TestShareBaseURLIsNotWiredUntilSettingsAreWiredThenFollowsRust(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.share.sources.settings = nil
 	if _, err := admin.BaseURL(wireCtx, c.share.admin); !isNotWired(err, "share settings") {
 		t.Fatalf("no settings source: 503 not_wired, never 502, got %v", err)
 	}
