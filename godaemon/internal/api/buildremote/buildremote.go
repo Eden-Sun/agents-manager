@@ -15,12 +15,13 @@ import (
 
 const Group = "build-remote"
 
-type ConfigReader interface {
+type ConfigStore interface {
 	Get() (config.Config, error)
+	Update(ctx context.Context, edit func(*config.Config) error) error
 }
 
 type Runtime struct {
-	Config    ConfigReader
+	Config    ConfigStore
 	Files     ports.LocalFS
 	DataDir   string
 	LocalExec func(ctx context.Context, line string, stdin []byte) (ports.ExecResult, error)
@@ -42,6 +43,7 @@ func Reset() { current.Store(nil) }
 
 func init() {
 	deps.RouteGroup("/api/build/remote", Group, deps.UserAndProxiedBot, serve((*Runtime).settings))
+	deps.RouteWrite(http.MethodPut, "/api/build/remote", Group, deps.UserAndProxiedBot, http.HandlerFunc(putSettings))
 	deps.RouteWrite(http.MethodPost, "/api/build/remote/test", Group, deps.UserAndProxiedBot, serve((*Runtime).test))
 	deps.RouteWrite(http.MethodPost, "/api/build/remote/install-toolchain", Group, deps.UserAndProxiedBot, serve((*Runtime).install))
 }
@@ -54,18 +56,27 @@ func serve(h func(*Runtime, context.Context) (map[string]any, error)) http.Handl
 			return
 		}
 		body, err := h(rt, context.WithoutCancel(r.Context()))
-		if err != nil {
-			status, message := http.StatusBadGateway, err.Error()
-			kind := "upstream"
-			var lc *ports.LcError
-			if errors.As(err, &lc) && lc.Kind == ports.LcBad {
-				status, kind = http.StatusBadRequest, "bad_request"
-			}
-			write(w, status, map[string]any{"error": kind, "message": message})
+		answer(w, body, err)
+	})
+}
+
+func answer(w http.ResponseWriter, body map[string]any, err error) {
+	if err == nil {
+		write(w, http.StatusOK, body)
+		return
+	}
+	status, kind := http.StatusBadGateway, "upstream"
+	var lc *ports.LcError
+	if errors.As(err, &lc) {
+		if lc.Kind == ports.LcConflict {
+			write(w, lc.HTTPStatus(), lc.Body)
 			return
 		}
-		write(w, http.StatusOK, body)
-	})
+		if lc.Kind == ports.LcBad {
+			status, kind = http.StatusBadRequest, "bad_request"
+		}
+	}
+	write(w, status, map[string]any{"error": kind, "message": err.Error()})
 }
 
 func write(w http.ResponseWriter, status int, body map[string]any) {

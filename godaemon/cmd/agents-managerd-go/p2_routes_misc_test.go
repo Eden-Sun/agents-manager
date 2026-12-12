@@ -7,6 +7,7 @@ var miscP2Routes = map[string][]string{
 	},
 	"build-remote": {
 		"GET /api/build/remote",
+		"PUT /api/build/remote",
 		"POST /api/build/remote/test",
 		"POST /api/build/remote/install-toolchain",
 	},
