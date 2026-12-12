@@ -137,7 +137,11 @@ jobs:
     # rust-embed 在編譯時把 web/dist 嵌進 daemon，所以要等 web job 產出並上傳 bundle（web 的單元測試紅不擋）。
     needs: [parts, web]
     if: ${{ always() }}
-    runs-on: macos-latest
+    # PR 改在 ubuntu-latest（16 GB）跑；每日排程與手動觸發仍跑 macOS 全量。
+    # 2026-12-12 量測：daemon 的 lib test 單一 rustc 峰值約 12.7 GB（4 核 Linux 單獨編 7 分鐘），
+    # macos-latest 只有 7 GB，PR #2557 的 daemon job 光編譯就 50m45s（測試 9 分）。
+    # main 的每個 push 本來就由 agm-host 的 ubuntu-ci 在 Linux 跑同一組測試。
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - run: exit 1
         if: ${{ needs.parts.result != 'success' || (needs.parts.outputs.daemon == 'true' && needs.web.outputs.bundle != 'true') }}
@@ -165,6 +169,11 @@ jobs:
             chmod +x "$RUNNER_TEMP/stub-bin/$k"
           done
           echo "$RUNNER_TEMP/stub-bin" >> "$GITHUB_PATH"
+      # cargo test 會同時編 daemon 的 lib 與 lib test，兩支大 rustc 疊起來超過 16 GB 會被 OOM 殺掉；
+      # 先單獨把 lib test 編好，check.sh 裡的 cargo test 只剩較小的 lib／bin／整合測試要編。
+      - name: 先單獨編 daemon lib test（Linux 記憶體）
+        if: ${{ needs.parts.outputs.daemon == 'true' && runner.os == 'Linux' }}
+        run: cargo test -p agents-managerd --locked --lib --no-run
       # check.sh 會清掉 AM_MODEL / AM_EFFORT（測試對這兩個敏感）。
       # TZ：quota_claude::tests::time_only_reset_rolls_to_tomorrow_when_past 用本機時區解析
       # 「Resets 3:00pm (Asia/Taipei)」，runner 預設 UTC 會算錯日期；先對齊開發機時區。
