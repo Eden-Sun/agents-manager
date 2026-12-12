@@ -20,27 +20,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
-func init() {
-	p2Groups["supervisor"] = []string{
-		"PUT /api/supervisor/handoff",
-		"POST /api/supervisor/inbox/{id}/ack",
-		"POST /api/supervisor/ops-alerts",
-		"PUT /api/supervisor/persona",
-		"POST /api/supervisor/persona/adopt-embedded",
-		"POST /api/supervisor/setup",
-		"POST /api/supervisor/start",
-		"POST /api/supervisor/stop",
-		"POST /api/supervisor/fallback",
-		"POST /api/supervisor/assignments",
-		"POST /api/supervisor/assignments/{id}/review",
-		"POST /api/supervisor/approvals",
-		"POST /api/supervisor/approvals/{id}/decide",
-		"POST /api/supervisor/leases/{resource}/acquire",
-		"POST /api/supervisor/leases/{resource}/renew",
-		"POST /api/supervisor/leases/{resource}/release",
-	}
-}
-
 const supUIToken = "ui-wire-supervisor-token"
 
 var supervisorPorts = []string{

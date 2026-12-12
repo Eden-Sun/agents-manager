@@ -19,9 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-var pendingPorts = map[string]string{
-	"SystemMessages": "W1D",
-}
+var pendingPorts = mergeTables(supPendingPorts, projPendingPorts, botsPendingPorts, lifePendingPorts, hostPendingPorts, miscPendingPorts)
 
 func newRuntimeSet(c *core) ports.RuntimeSet {
 	replayHerdr, replayLLM := shadowReplayPorts()

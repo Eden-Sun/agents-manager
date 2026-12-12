@@ -13,7 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
@@ -52,7 +51,7 @@ func coreRunnersPeers(c *core) runnersPeers {
 		quotaIDs:   tools.QuotaIdentities{Cache: c.hosts.tools, Config: c.configIdentities},
 		quotaHosts: runwire.QuotaHosts{Fences: c.hosts.auth},
 		quotaPush:  runnersPush{c},
-		judgeNoter: judge.New(c.store, c.rt.JudgeLLM, c.rt.Clock),
+		judgeNoter: c.lcPoll.judge,
 	}
 }
 

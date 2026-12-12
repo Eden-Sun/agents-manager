@@ -19,7 +19,7 @@ func wireReleaseTriage(c *core) error {
 		Config: c.hosts.cfg.Get,
 		Gh:     releasetriage.HostExecGh{Exec: c.rt.HostExec, Fence: ports.HostFence{HostID: hosts.LocalHost}},
 		Emit:   c.apiEmit,
-		Judge:  triageIssueHint{c.sup.judge},
+		Judge:  triageIssueHint{c},
 	})
 	slog.Info("release-triage 還有沒接上的依賴", "model", "Claude API 用途 release_triage（misc 領域）：enabled 回 false")
 	c.triage = releaseTriageWiring{svc: svc}
