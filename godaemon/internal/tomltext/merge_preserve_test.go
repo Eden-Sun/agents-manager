@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func ownedAll(string) bool { return true }
+func ownedAll([]string) bool { return true }
 
 func TestMergeKeepsAnEmptyParentTableHeaderThatStillHasSubtables(t *testing.T) {
 	old := "# 各用途開關\n[claude_api.uses]\n\n[claude_api.uses.message_translate]\nenabled = true\n\n[other]\nx = 1\n"

@@ -182,8 +182,6 @@ var goldenSwapKeepsMore = []string{"extra # b 的註解", "extra # 主專案", "
 	"extra # 未來版本才有的區段", "extra # 未知鍵", "extra /future", "extra /projects/bots/secret_note"}
 
 var goldenKnown = map[string][]string{
-	"dotted_in_row/env_set":      {"lost # 點"},
-	"override_table/env_set":     {"lost # env", "lost # 模型", "lost # 行尾"},
 	"hand/bots_swap":             goldenSwapKeepsMore,
 	"crlf/bots_swap":             goldenSwapKeepsMore,
 	"empty_override/bots_swap":   {"extra # 空的"},

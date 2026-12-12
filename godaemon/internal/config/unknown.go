@@ -65,7 +65,7 @@ func walkUnknown(v any, t reflect.Type, indexed, plain []string, report func(ind
 			if known {
 				walkUnknown(x[k], ft, in, pl, report)
 			} else {
-				report(strings.Join(in, "."), strings.Join(pl, "."))
+				report(strings.Join(in, "."), toml.Key(pl).String())
 			}
 		}
 	case []map[string]any:

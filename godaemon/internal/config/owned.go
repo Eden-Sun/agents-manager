@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tomltext"
 )
 
@@ -34,10 +36,10 @@ var (
 	}
 	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
-	ownedSubtableKeys = map[string]map[string]bool{
-		"claude_api.api_bot":     tomlKeys(APIBotCfg{}),
-		"openai_api.api_bot":     tomlKeys(OpenAIAPIBotCfg{}),
-		"openai_api.voice_input": tomlKeys(VoiceInputCfg{}),
+	ownedSubtableKeys = map[[2]string]map[string]bool{
+		{"claude_api", "api_bot"}:     tomlKeys(APIBotCfg{}),
+		{"openai_api", "api_bot"}:     tomlKeys(OpenAIAPIBotCfg{}),
+		{"openai_api", "voice_input"}: tomlKeys(VoiceInputCfg{}),
 	}
 )
 
@@ -51,7 +53,7 @@ func tomlKeys(v any) map[string]bool {
 }
 
 func ownedAPIPath(parts []string) bool {
-	if keys, ok := ownedSubtableKeys[parts[0]+"."+parts[1]]; ok {
+	if keys, ok := ownedSubtableKeys[[2]string{parts[0], parts[1]}]; ok {
 		return len(parts) == 3 && keys[parts[2]]
 	}
 	if parts[0] != "claude_api" || parts[1] != "uses" && parts[1] != "groups" {
@@ -60,8 +62,10 @@ func ownedAPIPath(parts []string) bool {
 	return len(parts) == 3 || len(parts) == 4 && ownedClaudeUseKeys[parts[3]]
 }
 
-func Owned(path string) bool {
-	parts := strings.Split(path, ".")
+func Owned(parts []string) bool {
+	if len(parts) == 0 {
+		return false
+	}
 	switch parts[0] {
 	case "server":
 		return len(parts) == 1 || len(parts) == 2 && ownedServerKeys[parts[1]]
@@ -258,12 +262,12 @@ func parsesTo(text string, want Config) bool {
 	return err == nil && Equal(got, want)
 }
 
-func keeper(text []byte) (func(string) bool, error) {
+func keeper(text []byte) (func([]string) bool, error) {
 	unknown, err := unknownKeys(text)
 	if err != nil {
 		return nil, err
 	}
-	return func(path string) bool { return Owned(path) && !unknown[path] }, nil
+	return func(path []string) bool { return Owned(path) && !unknown[toml.Key(path).String()] }, nil
 }
 
 func reinsertRows(base, undoFrom []byte, next Config) (string, error) {
