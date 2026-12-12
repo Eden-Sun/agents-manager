@@ -399,4 +399,4 @@
 | 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | 待派（`C/wire_apibot_ports.go` 的 `CapLimits`） |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
 | PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null`；Rust `fix/2574-project-null` |
-| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | 待派 |
+| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | `go/s1-q11-sched-order` |
