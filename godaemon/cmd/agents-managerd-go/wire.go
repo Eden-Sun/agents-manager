@@ -159,6 +159,7 @@ var domains = []domain{
 	{"misc_writes", wireMiscWrites},
 	{"projects", wireProjects},
 	{"api", wireAPI},
+	{"api_botstart", wireAPIBotStart},
 	{"projects_api", wireProjectRoutes},
 	{"schedules", wireSchedules},
 	{"releasetriage", wireReleaseTriage},

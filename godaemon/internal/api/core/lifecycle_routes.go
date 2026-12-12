@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -21,8 +23,25 @@ const (
 )
 
 func init() {
-	write(http.MethodPost, "/api/bots/{id}/start", startBotRoute)
-	write(http.MethodPost, "/api/bots/{id}/restart", restartBotRoute)
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/start", group, deps.UserAndBot, whenLifecycleWired(serve(startBotRoute)))
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/restart", group, deps.UserAndBot, whenLifecycleWired(serve(restartBotRoute)))
+}
+
+func whenLifecycleWired(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt := runtime.Load(); rt != nil {
+			err := lifecycleReady(rt)
+			if gate, ok := rt.Bots.(BotLifecycleGate); err == nil && ok {
+				err = gate.LifecycleGate()
+			}
+			if err != nil {
+				slog.Info("bot start/restart stays on Rust: the Go lifecycle is not fully wired", "path", r.URL.Path, "missing", err)
+				deps.Proxy(w, r)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 type startQuery struct {
@@ -278,12 +297,21 @@ func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[str
 		body["coalesced"] = true
 		return body, nil
 	}
+	if finish == nil {
+		return nil, context.Cause(ctx)
+	}
 	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
+		leading := true
+		defer func() {
+			if leading {
+				finish(nil)
+			}
+		}()
 		runID, err := rt.Bots.RestartBotWith(bg, id, opts)
 		if err != nil {
-			finish(nil)
 			return nil, err
 		}
+		leading = false
 		finish(&runID)
 		body, err := startedJSON(bg, rt, runID, opts)
 		if err != nil {
