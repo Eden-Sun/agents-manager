@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
 )
@@ -127,6 +129,8 @@ func Classify(provider string, p any) HookKind {
 		return classifyGrok(p)
 	case "agy":
 		return classifyAgy(p)
+	case "muse":
+		return classifyMuse(p)
 	}
 	return ignore("unknown provider " + provider)
 }
@@ -173,6 +177,20 @@ func classifyRelayAnnounce(p any) HookKind {
 
 func agentFields(t Type, p any) HookKind {
 	return HookKind{Type: t, AgentID: str(p, "agent_id"), AgentType: str(p, "agent_type")}
+}
+
+func classifyMuse(p any) HookKind {
+	if payload, ok := p.(map[string]any); ok {
+		payload = maps.Clone(payload)
+		muse.Normalize(payload)
+		p = payload
+	}
+	switch event := text(p, "hook_event_name"); event {
+	case "SessionStart", "Stop", "StopFailure", "Interrupt":
+		return classifyClaude(p)
+	default:
+		return ignore(event)
+	}
 }
 
 func classifyClaude(p any) HookKind {
