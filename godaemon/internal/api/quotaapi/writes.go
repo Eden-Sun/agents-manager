@@ -75,18 +75,21 @@ type useBody struct {
 }
 
 type pendingReset struct {
-	id    string
-	hasID bool
-	count int64
-	at    time.Time
+	id       string
+	hasID    bool
+	count    int64
+	at       time.Time
+	snapshot time.Time
+	once     string
 }
 
 var resetState = struct {
 	sync.Mutex
 	keys    map[string]bool
 	credits map[string]bool
-	pending map[string]pendingReset
-}{keys: map[string]bool{}, credits: map[string]bool{}, pending: map[string]pendingReset{}}
+	pending map[string][]pendingReset
+	once    map[string]string
+}{keys: map[string]bool{}, credits: map[string]bool{}, pending: map[string][]pendingReset{}, once: map[string]string{}}
 
 func resetBusy(host string) error {
 	return ports.NewLcConflict("reset_credit_in_progress", map[string]any{"host": host})
@@ -136,37 +139,119 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 		return response{}, ports.NewLcConflict("no_reset_credit", map[string]any{"host": host})
 	}
 	var wireID any
+	var selected pendingReset
+	currentTime := now()
+	snapshotTime, _ := time.Parse(time.RFC3339Nano, stored.UpdatedAt)
 	resetState.Lock()
-	pending, hasPending := resetState.pending[key]
-	resetState.Unlock()
-	if len(stored.ResetCredits.Credits) > 0 {
-		if hasPending && pending.hasID && rq.PickCredit(stored.ResetCredits, &pending.id) == nil {
-			resetState.Lock()
-			delete(resetState.pending, key)
+	pending := resetState.pending[key]
+	kept := pending[:0]
+	var retryCount *pendingReset
+	var retryID *pendingReset
+	for _, item := range pending {
+		older := !item.snapshot.IsZero() && !snapshotTime.After(item.snapshot)
+		if !item.hasID {
+			if !older && stored.ResetCredits.Available < item.count {
+				continue
+			}
+			if currentTime.Sub(item.at) >= 10*time.Minute {
+				copy := item
+				retryCount = &copy
+			}
+		} else if len(stored.ResetCredits.Credits) == 0 {
+			if currentTime.Sub(item.at) >= 10*time.Minute && retryID == nil {
+				copy := item
+				retryID = &copy
+			}
+		} else {
+			found := false
+			for _, credit := range stored.ResetCredits.Credits {
+				if credit.ID == item.id {
+					found = true
+					break
+				}
+			}
+			if !found && !older && (creditID == nil || *creditID == item.id) {
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	resetState.pending[key] = kept
+	if len(stored.ResetCredits.Credits) == 0 {
+		if creditID != nil {
 			resetState.Unlock()
-			hasPending = false
+			return response{}, notFound("credit")
+		}
+		for _, item := range kept {
+			if currentTime.Sub(item.at) < 10*time.Minute {
+				resetState.Unlock()
+				return response{}, resetBusy(host)
+			}
+		}
+		if retryID != nil {
+			if resetState.credits[retryID.id] {
+				resetState.Unlock()
+				return response{}, resetBusy(host)
+			}
+			heldID, heldCredit = retryID.id, true
+			resetState.credits[heldID] = true
+			wireID = heldID
+			selected.once = retryID.once
+		}
+	} else if retryCount == nil || creditID != nil {
+		if creditID == nil {
+			for _, credit := range stored.ResetCredits.Credits {
+				if resetState.credits[credit.ID] {
+					resetState.Unlock()
+					return response{}, resetBusy(host)
+				}
+			}
+		}
+		for _, item := range kept {
+			if !item.hasID && currentTime.Sub(item.at) < 10*time.Minute {
+				resetState.Unlock()
+				return response{}, resetBusy(host)
+			}
 		}
 		wanted := creditID
-		if wanted == nil && hasPending && pending.hasID {
-			wanted = &pending.id
+		if wanted == nil {
+			for i := range kept {
+				if kept[i].hasID {
+					wanted = &kept[i].id
+					break
+				}
+			}
+		}
+		if wanted == nil {
+			for i := range stored.ResetCredits.Credits {
+				credit := &stored.ResetCredits.Credits[i]
+				if _, exists := resetState.once[credit.ID]; exists && (credit.Status == "available" || credit.Status == "redeeming") {
+					wanted = &credit.ID
+					break
+				}
+			}
 		}
 		credit := rq.PickCredit(stored.ResetCredits, wanted)
 		if credit == nil {
+			resetState.Unlock()
+			if creditID == nil && wanted != nil {
+				return response{}, resetBusy(host)
+			}
 			return response{}, notFound("credit")
 		}
-		resetState.Lock()
 		if resetState.credits[credit.ID] {
 			resetState.Unlock()
 			return response{}, resetBusy(host)
 		}
-		heldID = credit.ID
-		heldCredit = true
+		heldID, heldCredit = credit.ID, true
 		resetState.credits[heldID] = true
-		resetState.Unlock()
 		wireID = credit.ID
-	} else if hasPending && !pending.hasID && pending.count == stored.ResetCredits.Available && now().Sub(pending.at) < 10*time.Minute {
-		return response{}, resetBusy(host)
+		selected.once = resetState.once[heldID]
 	}
+	if retryCount != nil && creditID == nil && !heldCredit {
+		selected.once = retryCount.once
+	}
+	resetState.Unlock()
 	var home *string
 	if identity != nil {
 		var err error
@@ -174,14 +259,42 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 			return response{}, upstream(err.Error())
 		}
 	}
-	once, err := rq.NewIdempotencyKey()
-	if err != nil {
-		return response{}, upstream(err.Error())
+	if selected.once == "" {
+		var err error
+		selected.once, err = rq.NewIdempotencyKey()
+		if err != nil {
+			return response{}, upstream(err.Error())
+		}
 	}
+	selected.id, selected.hasID, selected.count, selected.at = heldID, heldCredit, stored.ResetCredits.Available, now()
+	selected.snapshot = snapshotTime
 	resetState.Lock()
-	resetState.pending[key] = pendingReset{id: heldID, hasID: heldCredit, count: stored.ResetCredits.Available, at: now()}
+	if heldCredit {
+		resetState.once[heldID] = selected.once
+	}
+	items := resetState.pending[key]
+	replaced := false
+	for i := range items {
+		if items[i].hasID == selected.hasID && (!selected.hasID || items[i].id == selected.id) {
+			if items[i].snapshot.After(selected.snapshot) {
+				selected.snapshot = items[i].snapshot
+			}
+			if selected.hasID {
+				selected.at = items[i].at
+			} else {
+				selected.count = items[i].count
+			}
+			items[i] = selected
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		items = append(items, selected)
+	}
+	resetState.pending[key] = items
 	resetState.Unlock()
-	raw, err := d.Consume(ctx, host, home, rq.CreditConsumeMethod, map[string]any{"idempotencyKey": once, "creditId": wireID})
+	raw, err := d.Consume(ctx, host, home, rq.CreditConsumeMethod, map[string]any{"idempotencyKey": selected.once, "creditId": wireID})
 	if err != nil {
 		return response{}, upstream(err.Error())
 	}
@@ -192,7 +305,17 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 	}
 	if outcome == rq.OutcomeNothingToReset || outcome == rq.OutcomeNoCredit {
 		resetState.Lock()
-		delete(resetState.pending, key)
+		if selected.hasID {
+			delete(resetState.once, selected.id)
+		}
+		items := resetState.pending[key]
+		kept := items[:0]
+		for _, item := range items {
+			if item.hasID != selected.hasID || (item.hasID && item.id != selected.id) {
+				kept = append(kept, item)
+			}
+		}
+		resetState.pending[key] = kept
 		resetState.Unlock()
 	}
 	if _, err := d.RefreshCodex(ctx, host); err != nil {

@@ -391,6 +391,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 重置券防重紀錄 | 待確認券與冪等鍵只存在行程記憶體；daemon 重啟後紀錄歸零，再次按下時無法沿用先前的防重資訊 | `I/api/quotaapi/writes.go` |
 | 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
 | 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
 | promote 保留檔沒有自動清理 | `<原名>.preserved-<ULID>` 可能包含後續寫入的對話，需依通知位置人工確認。舊待辦若缺身分，原件不動且記 WARN | `internal/runners/promote/preserve_unix.go` |

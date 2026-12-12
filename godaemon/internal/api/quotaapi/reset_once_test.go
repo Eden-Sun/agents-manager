@@ -19,6 +19,7 @@ type onceRig struct {
 	mu      sync.Mutex
 	quotas  map[string]qm.Quota
 	calls   []any
+	onces   []string
 	call    func() (any, error)
 	refresh func() error
 	clock   time.Time
@@ -29,6 +30,7 @@ func newOnceRig() *onceRig {
 	clear(resetState.keys)
 	clear(resetState.credits)
 	clear(resetState.pending)
+	clear(resetState.once)
 	resetState.Unlock()
 	return &onceRig{quotas: map[string]qm.Quota{}, clock: time.Unix(1000, 0)}
 }
@@ -62,6 +64,7 @@ func (r *onceRig) dep() *Redeem {
 		Consume: func(_ context.Context, _ string, _ *string, _ string, p map[string]any) (any, error) {
 			r.mu.Lock()
 			r.calls = append(r.calls, p["creditId"])
+			r.onces = append(r.onces, p["idempotencyKey"].(string))
 			f := r.call
 			r.mu.Unlock()
 			if f != nil {
