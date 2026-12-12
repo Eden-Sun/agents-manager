@@ -1055,6 +1055,9 @@ func (d *Deps) deliver(ctx context.Context, id, from string, to *string, text, a
 		tid := string(out.TurnID)
 		return &tid, false, nil
 	}
+	if errors.Is(perr, ErrNotWired) {
+		return nil, true, perr
+	}
 	var lc *ports.LcError
 	if errors.As(perr, &lc) && lc.Kind == ports.LcConflict {
 		return nil, false, nil
@@ -1182,8 +1185,8 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	}
 	t := to
 	_, perr := d.Prompter.PromptQueueIfBusy(ctx, from, text, noticeKey, nil, RelaySrc{From: &t, DaemonNotice: true})
-	if perr == nil {
-		return nil
+	if perr == nil || errors.Is(perr, ErrNotWired) {
+		return perr
 	}
 	slog.Warn("relay result notice not accepted", "request", id)
 	var hasTurn bool

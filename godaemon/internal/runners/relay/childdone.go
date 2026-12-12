@@ -683,8 +683,8 @@ func (d *Deps) sendChildNotice(ctx context.Context, c *cdChildRow, st cdStateRow
 	}
 	child := c.ID
 	_, perr := d.Turns.PromptRelayedQueueable(ctx, ports.BotID(c.Parent), message, crid, &child, ports.QueueClassDaemonNotice)
-	if perr == nil {
-		return nil
+	if perr == nil || errors.Is(perr, ErrNotWired) {
+		return perr
 	}
 	var lc *ports.LcError
 	if !(errors.As(perr, &lc) && lc.Kind == ports.LcConflict && lcaux.UnsentComposerConflict(lc.Body)) {
