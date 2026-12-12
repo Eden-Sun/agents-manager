@@ -119,7 +119,7 @@ func TestShadowRunRearmsTheQueueAndShutsDownClean(t *testing.T) {
 			has := func(suffix string) bool {
 				return slices.ContainsFunc(names, func(name string) bool { return strings.HasSuffix(name, suffix) })
 			}
-			matched = has("/runners/quota.AgyDeps.PollOnce.func1") &&
+			matched = (has("/runners/quota.AgyDeps.PollOnce.func1") || has("/runners/quota.GrokDeps.PollOnce.func1")) &&
 				has("/agents-managerd-go.(*quotaRun).detect") &&
 				has("/tools.Detect") &&
 				(has("/tools.RemotePathExec.Exec") || has("/hostbaseline.(*Service).DetectTools"))
