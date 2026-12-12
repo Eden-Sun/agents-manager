@@ -35,6 +35,8 @@ type lifecycleRunWiring struct {
 
 	launcher *runwire.LauncherSources
 	guards   runwire.GuardRefresher
+
+	captureHookless func(ctx context.Context, runID ports.RunID, bot ports.BotID, seed bool) error
 }
 
 var runGaps = map[string]string{
@@ -118,6 +120,9 @@ func wireLifecycleRun(c *core) error {
 		launcher: launcher, guards: c.guardRefresher(run),
 	}
 	auth.set(func() runwire.Authority { return c.hosts.auth })
+	if err := wireLifecycleRunStart(c, run); err != nil {
+		return err
+	}
 	c.events.in.ChildAlerts = runChildAlerts{c}
 	c.events.in.Exits = runExits{c}
 	c.events.in.DefaultConnected = run.SetDefaultConnected

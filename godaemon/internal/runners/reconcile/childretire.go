@@ -26,6 +26,8 @@ const (
 	retireHoldKind               = "child_retirement_hold"
 	retireGraceKind              = "child_retirement_grace"
 	retireHoldCleared            = "cleared:"
+	retireHoldNameTaken          = "agent_name_taken: herdr refused to start `%s`; ownership is uncertain"
+	retireHoldClearedBody        = retireHoldCleared + " a later in-pane restart succeeded"
 	retireISOLayout              = "2006-01-02T15:04:05.000Z"
 	msgRetireGrace               = "child retirement grace period ends at %s"
 	msgRetireRefusedAction       = "daemon 沒有刪它：這顆是 AGM 的（%s），隱式退役要人決定。確定不要了就 `agm bot delete %s --confirm-supervisor`；還要用就查它的 pane 為什麼不見了"
@@ -248,12 +250,42 @@ func RetirementBlockOn(ctx context.Context, q db.CoreConn, botID string) (*strin
 	return nil, nil
 }
 
+func retireNote(ctx context.Context, q db.CoreConn, botID, kind, body string) error {
+	_, err := q.ExecContext(ctx, sqlRetireGraceInsert, db.NewULID(), botID, kind, body, db.Now())
+	return err
+}
+
 func RecordRetirementGraceOn(ctx context.Context, q db.CoreConn, botID string) (string, error) {
 	until := db.IsoIn(RestoreGraceSecs)
-	if _, err := q.ExecContext(ctx, sqlRetireGraceInsert, db.NewULID(), botID, retireGraceKind, until, db.Now()); err != nil {
+	if err := retireNote(ctx, q, botID, retireGraceKind, until); err != nil {
 		return "", err
 	}
 	return until, nil
+}
+
+type ChildSafety struct{ Store *db.CoreStore }
+
+func (s ChildSafety) note(ctx context.Context, botID, kind, body string) error {
+	return s.Store.Write(ctx, func(q db.CoreConn) error { return retireNote(ctx, q, botID, kind, body) })
+}
+
+func (s ChildSafety) RecordRetirementGrace(ctx context.Context, botID string) error {
+	return s.Store.Write(ctx, func(q db.CoreConn) error {
+		_, err := RecordRetirementGraceOn(ctx, q, botID)
+		return err
+	})
+}
+
+func (s ChildSafety) HoldAfterNameTaken(ctx context.Context, botID, agent string) error {
+	return s.note(ctx, botID, retireHoldKind, fmt.Sprintf(retireHoldNameTaken, agent))
+}
+
+func (s ChildSafety) ClearAfterSuccessfulRestart(ctx context.Context, botID string) error {
+	return s.note(ctx, botID, retireHoldKind, retireHoldClearedBody)
+}
+
+func (s ChildSafety) ClearRetirementGrace(ctx context.Context, botID string) error {
+	return s.note(ctx, botID, retireGraceKind, db.Now())
 }
 
 func (c *ChildRetire) retireAt(ctx context.Context, botID, why string, mode RetireMode, at string) (RetireOutcome, error) {

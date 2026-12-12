@@ -435,6 +435,9 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			if copied.Code != "" {
 				return nil, opts, conflict("base_fork_failed", map[string]any{"session_id": from, "code": copied.Code, "cause": copied.Cause})
 			}
+			if copied.Err != nil {
+				return nil, opts, up(copied.Err)
+			}
 			a, why := resumeArgsByKind("agy", copied.SessionID)
 			if why != "" {
 				return nil, opts, bad("cannot fork: " + why)
@@ -595,8 +598,12 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			}
 		}
 		var launch error
-		start := func() error {
-			_, err := client.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
+		start := func(ctx context.Context) error {
+			c := client
+			if bound, ok := client.(ContextBound); ok {
+				c = bound.Within(ctx)
+			}
+			_, err := c.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
 			return err
 		}
 		if fence != nil {
@@ -607,7 +614,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			}
 			launch = err
 		} else {
-			launch = start()
+			launch = start(ctx)
 		}
 		switch {
 		case launch == nil:
