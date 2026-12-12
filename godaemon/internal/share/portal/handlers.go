@@ -24,13 +24,9 @@ func (p *Portal) page(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	defer g.Unlock()
-	if p.d.Page != nil {
-		if body, ctype, ok := p.d.Page(r.Context()); ok {
-			w.Header().Set("Content-Type", ctype)
-			_, _ = w.Write(body)
-			return
-		}
+	g.Unlock()
+	if p.d.Embedded != nil && p.d.Embedded(w, r, "share.html") {
+		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = io.WriteString(w, placeholderPage)
