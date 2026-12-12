@@ -2,6 +2,7 @@ package portstest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -188,6 +189,7 @@ type FakeHerdrPort struct {
 	workspaceSeq int
 	wsPaneSeq    int
 	tabs         map[string]ports.HerdrTabInfo
+	snapshot     json.RawMessage
 	waitOK       bool
 	sub          *FakeHerdrSubscription
 	calls        []RecordedHerdrCall
@@ -256,6 +258,12 @@ func (h *FakeHerdrPort) SetAgent(info ports.HerdrAgentInfo) {
 func (h *FakeHerdrPort) SetSubscription(sub *FakeHerdrSubscription) {
 	h.mu.Lock()
 	h.sub = sub
+	h.mu.Unlock()
+}
+
+func (h *FakeHerdrPort) SetSnapshot(snapshot json.RawMessage) {
+	h.mu.Lock()
+	h.snapshot = append(json.RawMessage(nil), snapshot...)
 	h.mu.Unlock()
 }
 
@@ -344,6 +352,22 @@ func (h *FakeHerdrPort) Subscribe(ctx context.Context, fence ports.HostFence, se
 		h.sub = NewFakeHerdrSubscription(16)
 	}
 	return h.sub, nil
+}
+
+func (h *FakeHerdrPort) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recordLocked(RecordedHerdrCall{Method: "session.snapshot", Fence: fence, Session: session})
+	if err := h.popErrLocked("session.snapshot"); err != nil {
+		return nil, err
+	}
+	if h.snapshot == nil {
+		return nil, ports.NewPortError(ports.PortUnavailable, "no session.snapshot was set")
+	}
+	return append(json.RawMessage(nil), h.snapshot...), nil
 }
 
 func (h *FakeHerdrPort) PaneList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrPaneInfo, error) {

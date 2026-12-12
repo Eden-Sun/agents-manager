@@ -459,19 +459,6 @@ func (t reconcileTurns) EmitTurn(ctx context.Context, turn string) {
 	runnerHookUnwired(gapTurnEvent, "turn", turn)
 }
 
-type sessionSnapshotter interface {
-	SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error)
-}
-
-type runnerHerdr struct{ ports.HerdrPort }
-
-func (h runnerHerdr) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
-	if s, ok := h.HerdrPort.(sessionSnapshotter); ok {
-		return s.SessionSnapshot(ctx, fence, session)
-	}
-	return nil, runnersUnwired("HerdrPort.SessionSnapshot")
-}
-
 type scanHosts struct {
 	runwire.PassHosts
 	state runwire.HostState
@@ -501,17 +488,16 @@ func (r retireRoutes) SessionForRun(ctx context.Context, run ports.RunID) (*port
 
 func wireRunnersPanes(c *core, w *reconcileWorld) error {
 	table := c.runnerHosts()
-	herdr := runnerHerdr{c.rt.HerdrPort}
 	side := &reconcile.Side{Store: c.store, Events: c.bus, Live: w.live}
 	panes, err := reconcile.NewPanes(reconcile.PaneDeps{
-		Store: c.store, Hosts: runwire.PaneHosts{Hosts: table}, Herdr: herdr, Probe: c.rt.PaneProbe, Side: side, Events: c.bus,
+		Store: c.store, Hosts: runwire.PaneHosts{Hosts: table}, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe, Side: side, Events: c.bus,
 	})
 	if err != nil {
 		return err
 	}
 	ours := probews.Sessions{Registry: c.run.probes.spaces, SocketOf: func(context.Context, ports.HostID, ports.SessionID) (string, bool) { return "", false }}
 	scan, err := reconcile.NewPaneScan(reconcile.ScanDeps{
-		Panes: panes, Herdr: herdr,
+		Panes: panes, Herdr: c.rt.HerdrPort,
 		Hosts: scanHosts{PassHosts: runwire.PassHosts{Hosts: table}, state: runwire.HostState{Hosts: table}, names: runwire.HostNames{Auth: c.hosts.auth}},
 		Footprint: func(ctx context.Context, host, session string) (reconcile.PaneCover, error) {
 			fp, err := w.footprint(ctx, host, session)
@@ -587,7 +573,7 @@ func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error
 		return nil, err
 	}
 	return reconcile.NewHostPass(reconcile.HostPassDeps{
-		Store: c.store, Herdr: runnerHerdr{c.rt.HerdrPort}, Hosts: runwire.PassHosts{Hosts: table},
+		Store: c.store, Herdr: c.rt.HerdrPort, Hosts: runwire.PassHosts{Hosts: table},
 		Hints: runwire.SpawnHints{Store: spawnhints.Store{DB: c.store, Clock: c.rt.Clock, Sessions: runnerSessions{c}}},
 		Runs:  w, Retire: retire, Watch: w, Survey: w, Models: reconcileModels{w, identity},
 		Locks: c.rt.BotLock, Events: c.bus, Status: w, Deferred: w,
