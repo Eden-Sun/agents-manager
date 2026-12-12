@@ -393,7 +393,7 @@
 | R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
 | R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
-| R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
+| R-7 | muse 包裝 `muse.sh` 不與 Rust 那份逐位元組相同：Go 版刻意多了 `am_run_env` 憑證強化（6d20094ea，lead 2026-12-12 裁示保留）；不再做逐位元組比對，Rust 版合進主幹後另行核對（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
 ## 12. 整理時發現、不是測試能補的
 
