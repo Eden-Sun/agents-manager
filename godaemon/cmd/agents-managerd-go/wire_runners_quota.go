@@ -434,9 +434,7 @@ func wireRunnersQuota(c *core) {
 			return c.run.kindPrefs.KindDisabled(ctx, host, "grok") || c.run.kindPrefs.IdentityDisabled(ctx, host, "grok", grokDefaultAccount)
 		},
 		Fence: auth.Fence, IsCurrent: q.isCurrent, Home: auth.Home, Tools: c.hosts.tools, Detect: q.detect, MarkLoggedOut: q.markGrokLoggedOut,
-		Client: func(ctx context.Context, fence ports.HostFence) (rq.ProbeClient, error) {
-			return grokProbeClient(ctx, clients, fence)
-		},
+		Client: clients.GrokClient,
 		Label:  func(ctx context.Context, host string) string { return q.label(ctx, host, rq.GrokProbeLabel) },
 		Probes: spaces, Store: store, Locks: q.locks, Backoff: grokBackoff, Sleep: c.rt.Clock.Sleep, Now: now,
 		NewName: func() string { return rq.GrokProbeName(db.NewULID()) },
