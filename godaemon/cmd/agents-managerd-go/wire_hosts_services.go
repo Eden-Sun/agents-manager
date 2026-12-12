@@ -61,7 +61,6 @@ func init() {
 	allowedNil["hostSvc.agy"] = "misc（#2564 M10）：c.run.quotaStore 還沒建；建好後 wireHostAgy 會建 AgyDeps 並接上 agy 登出"
 	allowedNil["hostSvc.agy.Probes"] = "W2 #2521：額度 poller 建 AgyProbes 後指派 c.hostSvc.agy.Probes；在那之前身份登入後不會立刻重探額度"
 	allowedNil["hostSvc.agy.Sleep"] = "nil 時用 ctx 可取消的計時器"
-	allowedNil["hostSvc.logins.d.Muse"] = "#2561：muse 的 shadow 目錄準備還沒有 Go 實作；沒有時只記警告、照常開登入"
 	allowedNil["hostSvc.shells.deps.afterQuotaCheck"] = "套件內測試的插入點"
 	allowedNil["hostSvc.assist.deps.afterTyped"] = "套件內測試的插入點"
 }

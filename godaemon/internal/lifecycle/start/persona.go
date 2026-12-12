@@ -5,7 +5,10 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
+
+const musePersonaEnv = "TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE"
 
 type PersonaKind int
 
@@ -73,6 +76,8 @@ func StagePersona(ctx context.Context, inst PersonaInstaller, hosts Hosts, ids I
 	case "agy":
 		inst.InstallAgyPersona(ctx, bot, project, shimDir, full())
 		return StagedPersona{Kind: PersonaNotNeeded}
+	case muse.Kind:
+		return staged(inst.InstallPersona(ctx, bot, project, shimDir, full()))
 	default:
 		return StagedPersona{Kind: PersonaNotNeeded}
 	}
