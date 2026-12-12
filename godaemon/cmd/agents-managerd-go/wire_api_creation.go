@@ -8,7 +8,6 @@ import (
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -23,9 +22,9 @@ var _ apicore.BotCreation = apiCreation{}
 func (a apiCreation) OpenAIConfigured(ctx context.Context) (string, bool) {
 	cfg, err := a.c.hosts.cfg.Get()
 	if err != nil {
-		return "", false
+		return err.Error(), false
 	}
-	keys := keyfile.Store{Files: a.c.rt.LocalFS}
+	keys := a.c.keyStore()
 	if err := openai.Configured(cfg.OpenAIAPI, func(path string) error {
 		_, err := keys.ReadKey(ctx, path)
 		return err
