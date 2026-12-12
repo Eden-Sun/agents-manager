@@ -177,7 +177,6 @@ func TestAMuseSubagentAndToolEventsLeaveTheTurnAlone(t *testing.T) {
 	e.museSetup()
 	e.museEvent(museSubmit(museTurnOne, "請跑測試"), e.real(3*time.Second))
 	turn := e.inFlightIn("rc")
-	before := e.log.all()
 	for _, event := range []map[string]any{
 		{"hook_event_name": "SubagentStart", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore"},
 		{"hook_event_name": "SubagentStop", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore", "last_assistant_message": "子代理的話"},
@@ -190,7 +189,7 @@ func TestAMuseSubagentAndToolEventsLeaveTheTurnAlone(t *testing.T) {
 	if e.status(turn) != "in_flight" || e.museAssistant(turn) != "" || e.turnsInRun("rc") != "1" {
 		t.Fatal("subagent and tool events never end or answer the turn", e.status(turn), e.museAssistant(turn))
 	}
-	if len(e.log.all()) != len(before) && e.interruptedAny() {
+	if e.interruptedAny() {
 		t.Fatal("subagent and tool events never interrupt the turn", e.log.all())
 	}
 }
