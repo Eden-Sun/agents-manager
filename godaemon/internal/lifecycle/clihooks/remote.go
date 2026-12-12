@@ -13,6 +13,7 @@ import (
 
 const (
 	remoteRaceAttempts = 2
+	remoteReadLimit    = 8 << 20
 
 	remoteResolveSymlinkSH = "while [ -L \"$F\" ]; do\n" +
 		"_R=$(readlink -f -- \"$F\" 2>/dev/null || realpath -- \"$F\" 2>/dev/null || true)\n" +
@@ -89,6 +90,15 @@ func (r Remote) ReadText(ctx context.Context, path string) (string, error) {
 	return text, err
 }
 
+func checkRemoteReadSize(store, next string) error {
+	body := strings.TrimSuffix(next, "\n") + "\n"
+	header := len("AM_SUM=") + 10 + 1 + len(strconv.Itoa(len(body))) + 1
+	if len(body)+header > remoteReadLimit {
+		return fmt.Errorf("writing %s would exceed the remote read limit", store)
+	}
+	return nil
+}
+
 func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (bool, error) {
 	for range remoteRaceAttempts {
 		sum, existing, err := r.read(ctx, store)
@@ -101,6 +111,9 @@ func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (
 		}
 		if !changed {
 			return false, nil
+		}
+		if err := checkRemoteReadSize(store, next); err != nil {
+			return false, err
 		}
 		out, err := r.run(ctx, remoteUpdateScript(store, sum, strings.TrimSuffix(next, "\n")))
 		if err != nil {

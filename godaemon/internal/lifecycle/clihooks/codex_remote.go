@@ -310,6 +310,9 @@ func (c RemoteCodex) installAndTrustGuard(ctx context.Context, codexHome, killGu
 }
 
 func (c RemoteCodex) InstallAndTrust(ctx context.Context, codexHome, root string, guard codexhook.FailurePolicy) error {
+	if err := c.preflightTrust(ctx, codexHome, root, guard); err != nil {
+		return err
+	}
 	home, command, err := c.writeDispatcher(ctx, root)
 	if err != nil {
 		return err

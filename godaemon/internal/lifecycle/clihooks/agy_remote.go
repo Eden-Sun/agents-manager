@@ -27,6 +27,14 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 			home = h
 		}
 	}
+	hooks := home + "/.gemini/config/hooks.json"
+	settings := home + "/.gemini/antigravity-cli/settings.json"
+	if _, err := a.ReadText(ctx, hooks); err != nil {
+		return false, err
+	}
+	if _, err := a.ReadText(ctx, settings); err != nil {
+		return false, err
+	}
 	root := hosts.RemoteRootFor(a.Instance, a.Instance != "")
 	dispatcher := realHome + "/" + root + "/" + agy.DispatchSH
 	out, err := a.run(ctx, agy.WriteRemoteDispatcherScript(dispatcher, agy.RemoteDispatchScript(root, a.Instance)))
@@ -38,14 +46,14 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 	}
 	name := agy.HookName(a.Instance)
 	guard := hosts.SHQuote(realHome+"/"+root+"/"+killguard.RemoteSH) + " agy"
-	changed, err := a.UpdateFile(ctx, home+"/.gemini/config/hooks.json", func(existing string) (string, bool, error) {
+	changed, err := a.UpdateFile(ctx, hooks, func(existing string) (string, bool, error) {
 		return agy.HooksMergeRemote(existing, name, dispatcher, guard)
 	})
 	if err != nil {
 		return false, err
 	}
 	statusline := hosts.SHQuote(dispatcher) + " state"
-	c, err := a.UpdateFile(ctx, home+"/.gemini/antigravity-cli/settings.json", func(existing string) (string, bool, error) {
+	c, err := a.UpdateFile(ctx, settings, func(existing string) (string, bool, error) {
 		return agy.StatuslineMerge(existing, statusline)
 	})
 	if err != nil {
