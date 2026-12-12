@@ -3,6 +3,7 @@ package clihooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 
 const (
 	remoteRaceAttempts = 2
+	remoteReadLimit    = 8 << 20
 
 	remoteResolveSymlinkSH = "while [ -L \"$F\" ]; do\n" +
 		"_R=$(readlink -f -- \"$F\" 2>/dev/null || realpath -- \"$F\" 2>/dev/null || true)\n" +
@@ -46,6 +48,9 @@ func (r Remote) run(ctx context.Context, script string) (string, error) {
 		}
 		return "", errors.New("ssh " + r.Fence.HostID + " failed (exit " + strconv.Itoa(int(res.ExitCode)) + "): " + stderr)
 	}
+	if res.StdoutTruncated {
+		return "", errors.New("remote output exceeded the limit and was truncated")
+	}
 	return res.Stdout, nil
 }
 
@@ -54,12 +59,23 @@ func remoteReadScript(store string) string {
 		"if [ -f \"$F\" ]; then printf 'AM_SUM=%s\\n' \"$(cksum < \"$F\")\"; cat \"$F\"; else printf 'AM_SUM=missing\\n'; fi\n"
 }
 
-func remoteUpdateScript(store, sum, body string) string {
+type remoteUpdateGuard struct {
+	path string
+	sum  string
+}
+
+func remoteUpdateScript(store, sum, body string, guard *remoteUpdateGuard) string {
 	delim := "AM_UPDATE_EOF"
 	for strings.Contains(body, delim) {
 		delim += "_"
 	}
-	return "set -e\nF=" + hosts.SHQuote(store) + "\n" + remoteResolveSymlinkSH +
+	check := ""
+	if guard != nil {
+		check = "F=" + hosts.SHQuote(guard.path) + "\n" + remoteResolveSymlinkSH +
+			"cur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
+			"if [ \"$cur\" != " + hosts.SHQuote(guard.sum) + " ]; then printf 'AM_UPDATE_CHANGED\\n'; exit 0; fi\n"
+	}
+	return "set -e\n" + check + "F=" + hosts.SHQuote(store) + "\n" + remoteResolveSymlinkSH +
 		"D=$(dirname \"$F\")\nmkdir -p \"$D\"\ncur=missing\nif [ -f \"$F\" ]; then cur=$(cksum < \"$F\"); fi\n" +
 		"if [ \"$cur\" != " + hosts.SHQuote(sum) + " ]; then printf 'AM_UPDATE_CHANGED\\n'; exit 0; fi\n" +
 		"T=\"$D/.$(basename \"$F\").am-update.$$.tmp\"\ntrap 'rm -f \"$T\"' EXIT\numask 077\ncat > \"$T\" <<'" + delim + "'\n" + body + "\n" + delim + "\n" +
@@ -70,7 +86,7 @@ func remoteUpdateScript(store, sum, body string) string {
 func (r Remote) read(ctx context.Context, store string) (sum, text string, err error) {
 	out, err := r.run(ctx, remoteReadScript(store))
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("reading %s: %w", store, err)
 	}
 	line, rest, _ := strings.Cut(out, "\n")
 	sum, ok := strings.CutPrefix(line, "AM_SUM=")
@@ -85,7 +101,32 @@ func (r Remote) ReadText(ctx context.Context, path string) (string, error) {
 	return text, err
 }
 
+func checkRemoteReadSize(store, next string) error {
+	body := strings.TrimSuffix(next, "\n") + "\n"
+	header := len("AM_SUM=") + 10 + 1 + len(strconv.Itoa(len(body))) + 1
+	if len(body)+header > remoteReadLimit {
+		return fmt.Errorf("writing %s would exceed the remote read limit", store)
+	}
+	return nil
+}
+
+func (r Remote) preflightFile(ctx context.Context, path string, merge MergeFunc) error {
+	text, err := r.ReadText(ctx, path)
+	if err != nil {
+		return err
+	}
+	next, changed, err := merge(text)
+	if err != nil || !changed {
+		return err
+	}
+	return checkRemoteReadSize(path, next)
+}
+
 func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (bool, error) {
+	return r.updateFile(ctx, store, merge, nil)
+}
+
+func (r Remote) updateFile(ctx context.Context, store string, merge MergeFunc, guard *remoteUpdateGuard) (bool, error) {
 	for range remoteRaceAttempts {
 		sum, existing, err := r.read(ctx, store)
 		if err != nil {
@@ -98,7 +139,10 @@ func (r Remote) UpdateFile(ctx context.Context, store string, merge MergeFunc) (
 		if !changed {
 			return false, nil
 		}
-		out, err := r.run(ctx, remoteUpdateScript(store, sum, strings.TrimSuffix(next, "\n")))
+		if err := checkRemoteReadSize(store, next); err != nil {
+			return false, err
+		}
+		out, err := r.run(ctx, remoteUpdateScript(store, sum, strings.TrimSuffix(next, "\n"), guard))
 		if err != nil {
 			return false, err
 		}

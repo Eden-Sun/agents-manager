@@ -197,7 +197,14 @@ func TestAReestablishedMainStreamRunsTheRecovery(t *testing.T) {
 	f := newRecoveryFixture(t)
 	seedRunningBot(t, f.c)
 	wireEveryEventInput(t, f.c)
+	f.c.events.recovery = recoveryInputs{Authority: f.auth, PassLock: f.lock, Restarter: f.restart, Maintenance: f.maint}
 	global := f.c.events.runtime.global
+	f.c.events.recovery.Restarter = nil
+	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, true)
+	if got := f.restart.restarted(); len(got) != 0 {
+		t.Fatalf("missing restarter must not run recovery: %v", got)
+	}
+	f.c.events.recovery.Restarter = f.restart
 	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, false)
 	if got := f.restart.restarted(); len(got) != 0 {
 		t.Fatalf("a first connection is not a reconnect: %v", got)
@@ -352,20 +359,18 @@ func TestAMaintenanceReconnectIsLeftAlone(t *testing.T) {
 }
 
 func TestRecoveryInputsArePendingUntilWiredThenMustBeUnlisted(t *testing.T) {
-	var w eventsWiring
-	w.recovery.Maintenance = &recoveryMaintenance{}
-	for _, p := range pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs) {
-		t.Errorf("unexpected problem with nothing wired: %s", p)
-	}
-	w.recovery.PassLock = &recoveryLock{}
-	problems := pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)
-	if len(problems) != 1 || !strings.Contains(problems[0], "events.recovery.PassLock 已接上") {
-		t.Fatalf("problems=%v", problems)
-	}
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
-	c.events.recovery.Restarter = &recoveryRestarter{}
-	if got := c.events.inputProblems(); !slices.ContainsFunc(got, func(p string) bool { return strings.Contains(p, "events.recovery.Restarter 已接上") }) {
-		t.Fatalf("the core validation must see the recovery inputs: %v", got)
+	if got := c.events.inputProblems(); len(got) != 0 {
+		t.Fatalf("wired inputs must validate: %v", got)
+	}
+	old := c.events.recovery.Restarter
+	c.events.recovery.Restarter = nil
+	t.Cleanup(func() { c.events.recovery.Restarter = old })
+	if got := c.events.inputProblems(); !slices.ContainsFunc(got, func(p string) bool { return strings.Contains(p, "events.recovery.Restarter 是 nil") }) {
+		t.Fatalf("missing restarter must be reported: %v", got)
+	}
+	if _, ok := c.events.reconnect.service(); ok {
+		t.Fatal("recovery must not start with a missing restarter")
 	}
 }
 

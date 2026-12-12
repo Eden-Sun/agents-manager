@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -98,6 +99,10 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 			return nil, notFound("host")
 		}
 		if err != nil {
+			var lc *ports.LcError
+			if errors.As(err, &lc) && lc.Kind == ports.LcUnavailable {
+				return nil, err
+			}
 			return nil, bad(err.Error())
 		}
 		path = dir
@@ -110,6 +115,11 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 		label = defaultLabel(path)
 	}
 	id := db.NewULID()
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if err := rt.Config.CreateProject(ctx, NewProjectCfg{ID: id, Path: path, Label: label, Host: host}); err != nil {
 		if errors.Is(err, ErrDuplicateProject) {
 			return nil, conflict("project path already registered", map[string]any{"path": path})
@@ -162,8 +172,12 @@ func decodeNumbers(raw json.RawMessage) (any, error) {
 var roleNames = map[string]bool{"manager": true, "executor": true, "advisor": true, "specialist": true}
 
 func parseRolePolicy(raw json.RawMessage) (*map[string]runtimepolicy.RuntimeSettings, error) {
-	if !present(raw) {
+	if len(raw) == 0 {
 		return nil, nil
+	}
+	if string(raw) == "null" {
+		out := map[string]runtimepolicy.RuntimeSettings{}
+		return &out, nil
 	}
 	v, err := decodeNumbers(raw)
 	if err != nil {
@@ -198,11 +212,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		return nil, err
 	}
 	p := principalOf(ctx)
-	userOnly := b.Mode != nil || b.ManagerBotID != nil || present(b.RolePolicy) || len(b.Deputy) > 0 || b.SpecialistDispatch != nil
+	userOnly := b.Mode != nil || b.ManagerBotID != nil || len(b.RolePolicy) > 0 || len(b.Deputy) > 0 || b.SpecialistDispatch != nil
 	if userOnly && p.Kind != auth.User {
 		return nil, forbidden("user_only")
 	}
-	if p.Kind == auth.Bot && (b.Label != nil || present(b.HandedOffTo)) {
+	if p.Kind == auth.Bot && (b.Label != nil || len(b.HandedOffTo) > 0) {
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {
 			return nil, up(err)
@@ -259,6 +273,10 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		label = &l
 	}
 	var handedOffTo **string
+	if len(b.HandedOffTo) > 0 {
+		var hp *string
+		handedOffTo = &hp
+	}
 	if present(b.HandedOffTo) {
 		var h string
 		if json.Unmarshal(b.HandedOffTo, &h) != nil || strings.TrimSpace(h) == "" {
@@ -300,6 +318,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	}
 	patch := ProjectPatch{ManagerBotID: b.ManagerBotID, Mode: b.Mode, Label: label, HandedOffTo: handedOffTo,
 		RolePolicy: rolePolicy, Deputy: deputy, SpecialistDispatch: b.SpecialistDispatch, Relocate: relocate}
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if err := rt.Config.PatchProject(ctx, id, patch); err != nil {
 		if errors.Is(err, ErrNoProject) {
 			return nil, notFound("project")
@@ -309,8 +332,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	if relocate != nil {
 		if err := rt.Relocator.RewriteDB(ctx, id, *relocate); err != nil {
 			slog.Error("project path DB rewrite failed; restoring the old path in config", "project_id", id, "error", err)
-			if restore := rt.Config.RestoreProjectPath(ctx, id, *relocate); restore != nil {
+			restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+			defer cancelRestore()
+			if restore := rt.Config.RestoreProjectPath(restoreCtx, id, *relocate); restore != nil {
 				slog.Error("restoring the old project path failed", "project_id", id, "error", restore)
+				return nil, upMsg(err.Error() + "；還原也失敗，設定與資料庫可能不一致")
 			}
 			return nil, upMsg(err.Error())
 		}
@@ -320,7 +346,26 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		rt.Projects.WithdrawDisabledSpecialists(ctx, id)
 	}
 	if handedOffTo != nil {
-		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", **handedOffTo)
+		var target any
+		if *handedOffTo != nil {
+			target = **handedOffTo
+		}
+		slog.Warn("project handoff changed", "project_id", id, "handed_off_to", target)
+		if *handedOffTo == nil && rt.Projects != nil {
+			rt.Tasks.Go(context.WithoutCancel(ctx), "reconcile project host", func(bg context.Context) {
+				p, err := projectByID(bg, rt.Store, id)
+				if err != nil {
+					slog.Warn("reconcile after taking a project back failed", "project_id", id, "error", err)
+					return
+				}
+				if p == nil {
+					return
+				}
+				if err := rt.Projects.ReconcileHost(bg, p.Host); err != nil {
+					slog.Warn("reconcile after taking a project back failed", "host", p.Host, "error", err)
+				}
+			})
+		}
 	}
 	rt.Emit("project_changed", map[string]any{"project_id": id})
 	needsRestart := false

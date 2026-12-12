@@ -551,14 +551,8 @@ func wireRunnersIntents(c *core, w *reconcileWorld) error {
 	if err != nil {
 		return err
 	}
-	promote, err := reconcile.NewPromoteRecovery(reconcile.PromoteDeps{
-		Store: c.store, Intents: c.run.intentStore, World: w, Locks: c.rt.BotLock, Events: c.bus, BootID: boot,
-	})
-	if err != nil {
-		return err
-	}
-	c.run.reconcile.restart, c.run.reconcile.deletes, c.run.reconcile.promote = restart, deletes, promote
-	return nil
+	c.run.reconcile.restart, c.run.reconcile.deletes = restart, deletes
+	return wirePromoteRecovery(c, w, boot)
 }
 
 func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error) {
@@ -574,7 +568,7 @@ func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error
 	}
 	c.run.reconcile.retire = retire
 	identity, err := paneidentity.New(paneidentity.Deps{
-		Store: c.store, Hosts: c.hosts.auth, ProcEnv: paneidentity.PsProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec},
+		Store: c.store, Hosts: c.hosts.auth, ProcEnv: paneidentity.RuntimeProcEnv{Port: c.rt.ProcEnv},
 		Identities: runnerIdentities{c}, Admit: w, Events: c.bus, Status: w, Probes: c.hosts.paneProbes,
 	})
 	if err != nil {

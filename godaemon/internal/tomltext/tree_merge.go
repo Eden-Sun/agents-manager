@@ -7,16 +7,16 @@ import (
 
 type Undone struct {
 	Text  string
-	Owned func(path string) bool
+	Owned func(path []string) bool
 }
 
 type treeMerger struct {
-	owned   func(string) bool
+	owned   func([]string) bool
 	removed map[[2]string]*treeTable
 	undone  *treeMerger
 }
 
-func MergeTree(old, next string, owned func(path string) bool, undone *Undone) (string, error) {
+func MergeTree(old, next string, owned func(path []string) bool, undone *Undone) (string, error) {
 	od, err := parseTree(old)
 	if err != nil {
 		return "", err
@@ -33,7 +33,7 @@ func MergeTree(old, next string, owned func(path string) bool, undone *Undone) (
 		}
 		m.removed, m.undone = from.identified(), &treeMerger{owned: undone.Owned}
 	}
-	m.table(od.root, nd.root, "")
+	m.table(od.root, nd.root, nil)
 	return od.String(), nil
 }
 
@@ -58,13 +58,13 @@ func (d *treeDoc) identified() map[[2]string]*treeTable {
 	return out
 }
 
-func (m *treeMerger) table(old, next *treeTable, path string) {
+func (m *treeMerger) table(old, next *treeTable, path []string) {
 	old.slots = slices.DeleteFunc(old.slots, func(s *treeSlot) bool {
 		p := joinPath(path, s.key.name)
 		if next.slot(s.key.name) != nil || !m.owned(p) {
 			return false
 		}
-		if path == "" && s.item.tbl != nil && s.item.tbl.holdsUnowned(p, m.owned) {
+		if len(path) == 0 && s.item.tbl != nil && s.item.tbl.holdsUnowned(p, m.owned) {
 			m.table(s.item.tbl, &treeTable{}, p)
 			return false
 		}
@@ -80,14 +80,14 @@ func (m *treeMerger) table(old, next *treeTable, path string) {
 	}
 }
 
-func (t *treeTable) holdsUnowned(path string, owned func(string) bool) bool {
+func (t *treeTable) holdsUnowned(path []string, owned func([]string) bool) bool {
 	return slices.ContainsFunc(t.slots, func(s *treeSlot) bool {
 		p := joinPath(path, s.key.name)
 		return !owned(p) || s.item.tbl != nil && s.item.tbl.holdsUnowned(p, owned)
 	})
 }
 
-func (m *treeMerger) item(o *treeSlot, next treeItem, path string) {
+func (m *treeMerger) item(o *treeSlot, next treeItem, path []string) {
 	switch {
 	case o.item.tbl != nil && next.tbl != nil:
 		m.table(o.item.tbl, next.tbl, path)
@@ -112,18 +112,18 @@ func (m *treeMerger) item(o *treeSlot, next treeItem, path string) {
 	}
 }
 
-func (m *treeMerger) inserted(next treeItem, path string) treeItem {
+func (m *treeMerger) inserted(next treeItem, path []string) treeItem {
 	if next.rows != nil {
 		return treeItem{rows: m.rows(nil, next.rows, path)}
 	}
 	return next.unplaced()
 }
 
-func (m *treeMerger) rows(old, next []*treeTable, path string) []*treeTable {
+func (m *treeMerger) rows(old, next []*treeTable, path []string) []*treeTable {
 	kind := ""
-	if path == "projects" {
+	if slices.Equal(path, []string{"projects"}) {
 		kind = "projects"
-	} else if strings.HasSuffix(path, ".bots") {
+	} else if slices.Equal(path, []string{"projects", "bots"}) {
 		kind = "bots"
 	}
 	used := make([]bool, len(old))

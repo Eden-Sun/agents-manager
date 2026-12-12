@@ -310,3 +310,28 @@ func assertNoPrivateCopies(t *testing.T, root string) {
 		t.Errorf("a failed buildCore must remove its private copy, found %v", left)
 	}
 }
+
+func TestShadowAtomicWriteInvokesPreRenameCheck(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	path := filepath.Join(c.shadowRoot, "checked-config.toml")
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject := errors.New("changed")
+	calls := 0
+	err := c.rt.LocalFS.WriteFileAtomicChecked(ctx, path, []byte("new"), 0600, func() error { calls++; return reject })
+	if !errors.Is(err, reject) || calls != 1 {
+		t.Fatalf("check calls=%d err=%v", calls, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "old" {
+		t.Fatalf("disk=%q err=%v", b, err)
+	}
+	err = c.rt.LocalFS.WriteFileAtomicChecked(ctx, path, []byte("new"), 0600, func() error { calls++; return nil })
+	if err != nil || calls != 2 {
+		t.Fatalf("check calls=%d err=%v", calls, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "new" {
+		t.Fatalf("disk=%q err=%v", b, err)
+	}
+}

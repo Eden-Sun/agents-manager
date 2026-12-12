@@ -58,9 +58,24 @@ func (c RemoteCodex) Observe(ctx context.Context, codexHome, root string) {
 	noteGuard(c.Fence.HostID, codexHome, label)
 }
 
+func remoteBackupFile(path, suffix string) string {
+	q := hosts.SHQuote(path)
+	return "B=$(mktemp " + q + suffix + "XXXXXX)\ncp -p " + q + " \"$B\"\n"
+}
+
 func remoteObserveBackup(hooks, config string) string {
-	q, cfg := hosts.SHQuote(hooks), hosts.SHQuote(config)
-	return "set -e\ncp -p " + q + " " + q + ".am-observe-bak-$(date +%s)\nif [ -f " + cfg + " ]; then cp -p " + cfg + " " + cfg + ".am-observe-bak-$(date +%s); fi\n"
+	return "set -e\n" + remoteBackupFile(hooks, ".am-observe-bak-") + "if [ -f " + hosts.SHQuote(config) + " ]; then\n" + remoteBackupFile(config, ".am-observe-bak-") + "fi\n"
+}
+
+func requireStopTrust(hooks, text, config, command string) error {
+	status, _, err := codexhook.StopHookStatusIn(text, config, hooks, command)
+	if err != nil {
+		return err
+	}
+	if status != codexhook.StopTrusted {
+		return errors.New("codex Stop trust changed during install")
+	}
+	return nil
 }
 
 func (c RemoteCodex) installObservations(ctx context.Context, codexHome, command string, force bool) error {
@@ -69,35 +84,51 @@ func (c RemoteCodex) installObservations(ctx context.Context, codexHome, command
 		return err
 	}
 	_, config := remoteHooksAndConfig(codexHome)
-	merged, positions, err := codexhook.ObservationMerge(old, command)
-	if err != nil {
+	if err := requireStopTrust(hooks, old, oldConfig, command); err != nil {
 		return err
 	}
-	if !force {
-		if err := codexhook.ObservationExistingTrust(old, oldConfig, hooks, command, positions); err != nil {
-			return err
-		}
-	}
-	_, trustChanged, err := codexhook.ObservationTrust(oldConfig, hooks, command, positions, force)
-	if err != nil {
+	positions, err := planObservations(hooks, config, old, oldConfig, command, force)
+	if err != nil || positions == nil {
 		return err
-	}
-	same, err := jsonEqual(old, merged)
-	if err != nil {
-		return err
-	}
-	if same && !trustChanged {
-		return nil
 	}
 	if _, err := c.run(ctx, remoteObserveBackup(hooks, config)); err != nil {
 		return err
 	}
 	if _, err := c.UpdateFile(ctx, config, func(cur string) (string, bool, error) {
+		current, err := c.ReadText(ctx, hooks)
+		if err != nil {
+			return "", false, err
+		}
+		if current != old {
+			return "", false, errors.New("hooks changed during install")
+		}
+		if err := requireStopTrust(hooks, current, cur, command); err != nil {
+			return "", false, err
+		}
+		if !force && cur != oldConfig {
+			if err := codexhook.ObservationExistingTrust(current, cur, hooks, command, positions); err != nil {
+				return "", false, err
+			}
+		}
 		return codexhook.ObservationTrust(cur, hooks, command, positions, force)
 	}); err != nil {
 		return err
 	}
-	_, err = c.UpdateFile(ctx, hooks, observationInstall(command, positions))
+	guard := &remoteUpdateGuard{path: config}
+	_, err = c.updateFile(ctx, hooks, func(cur string) (string, bool, error) {
+		sum, cfg, err := c.read(ctx, config)
+		if err != nil {
+			return "", false, err
+		}
+		if err := requireStopTrust(hooks, cur, cfg, command); err != nil {
+			return "", false, err
+		}
+		if _, changed, err := codexhook.ObservationTrust(cfg, hooks, command, positions, false); err != nil || changed {
+			return "", false, errors.New("observation trust changed during install")
+		}
+		guard.sum = sum
+		return observationInstall(command, positions)(cur)
+	}, guard)
 	return err
 }
 
@@ -148,29 +179,40 @@ func stopMerge(command string) MergeFunc {
 	}
 }
 
-func (c RemoteCodex) writeDispatcher(ctx context.Context, root string) (home, command string, err error) {
-	root = strings.TrimRight(root, "/")
-	if home, err = c.Home(ctx); err != nil {
-		return "", "", err
-	}
-	dispatcher := home + "/" + root + "/" + CodexHookSH
+func (c RemoteCodex) writeDispatcher(ctx context.Context, dispatcher, root string) error {
 	out, err := c.run(ctx, WriteRemoteDispatcherScript(dispatcher, RemoteDispatchSH(root, c.Instance)))
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if !strings.Contains(out, "AM_CODEX_DISPATCH_OK") {
-		return "", "", errors.New("remote Codex dispatcher installation failed")
+		return errors.New("remote Codex dispatcher installation failed")
 	}
-	return home, hosts.SHQuote(dispatcher), nil
+	return nil
 }
 
 func (c RemoteCodex) Install(ctx context.Context, codexHome, root string) (bool, error) {
-	_, command, err := c.writeDispatcher(ctx, root)
+	home, err := c.Home(ctx)
 	if err != nil {
 		return false, err
 	}
-	status, err := c.StopHookStatus(ctx, codexHome, command)
+	root = strings.TrimRight(root, "/")
+	dispatcher := home + "/" + root + "/" + CodexHookSH
+	command := hosts.SHQuote(dispatcher)
+	hooks, old, oldConfig, err := c.texts(ctx, codexHome)
 	if err != nil {
+		return false, err
+	}
+	status, _, err := codexhook.StopHookStatusIn(old, oldConfig, hooks, command)
+	if err != nil {
+		return false, err
+	}
+	if status == codexhook.StopTrusted {
+		_, config := remoteHooksAndConfig(codexHome)
+		if _, err := planObservations(hooks, config, old, oldConfig, command, false); err != nil {
+			return false, err
+		}
+	}
+	if err := c.writeDispatcher(ctx, dispatcher, root); err != nil {
 		return false, err
 	}
 	if status != codexhook.StopTrusted {
@@ -183,8 +225,7 @@ func (c RemoteCodex) Install(ctx context.Context, codexHome, root string) (bool,
 }
 
 func (c RemoteCodex) backup(ctx context.Context, path, what string) error {
-	q := hosts.SHQuote(path)
-	out, err := c.run(ctx, "set -e\ncp -p "+q+" "+q+".am-bak-$(date +%s)\nprintf 'AM_BACKUP_OK\\n'\n")
+	out, err := c.run(ctx, "set -e\n"+remoteBackupFile(path, ".am-bak-")+"printf 'AM_BACKUP_OK\\n'\n")
 	if err != nil {
 		return err
 	}
@@ -310,8 +351,17 @@ func (c RemoteCodex) installAndTrustGuard(ctx context.Context, codexHome, killGu
 }
 
 func (c RemoteCodex) InstallAndTrust(ctx context.Context, codexHome, root string, guard codexhook.FailurePolicy) error {
-	home, command, err := c.writeDispatcher(ctx, root)
+	home, err := c.Home(ctx)
 	if err != nil {
+		return err
+	}
+	root = strings.TrimRight(root, "/")
+	if err := c.preflightTrust(ctx, codexHome, home, root, guard); err != nil {
+		return err
+	}
+	dispatcher := home + "/" + root + "/" + CodexHookSH
+	command := hosts.SHQuote(dispatcher)
+	if err := c.writeDispatcher(ctx, dispatcher, root); err != nil {
 		return err
 	}
 	hooks, config := remoteHooksAndConfig(codexHome)
@@ -325,8 +375,7 @@ func (c RemoteCodex) InstallAndTrust(ctx context.Context, codexHome, root string
 	}
 	key := codexhook.StateKey(hooks, "stop", merged.GroupIndex)
 	hash := codexhook.TrustHash("stop", command)
-	q := hosts.SHQuote(config)
-	if _, err := c.run(ctx, "[ -f "+q+" ] && cp -p "+q+" "+q+".am-bak-$(date +%s) || true"); err != nil {
+	if _, err := c.run(ctx, "set -e\nif [ -f "+hosts.SHQuote(config)+" ]; then\n"+remoteBackupFile(config, ".am-bak-")+"fi\n"); err != nil {
 		return err
 	}
 	if err := c.installAndTrustGuard(ctx, codexHome, home+"/"+strings.TrimRight(root, "/")+"/"+killguard.RemoteSH, guard); err != nil {

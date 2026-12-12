@@ -226,7 +226,7 @@
 | 編號 | 要測什麼 | Go 位置 | 對照 Rust | 風險 | 建議 |
 |---|---|---|---|---|---|
 | P-1 | git 寫入：status 探測失敗回錯、不可當成沒有改動也不可 push；沒有 upstream 才用 `push -u origin HEAD`；pull 一定帶 `--no-autostash`；用真的 repo 與 bare remote | `I/api/projgit/service.go` | `D/git_quick.rs` 10 條 | 高 | haiku |
-| P-2 | git 寫入途中呼叫端斷線：已開始的指令跑完、不做下一步、沒有殘留 `index.lock`；逾時照舊中止 | `I/api/projgit/service.go` | 同檔 | 高 | ember |
+| P-2 | git 寫入途中呼叫端斷線：已開始的指令跑完；commit 在 `add -A` 開始後斷線仍做完（status 後、add 前的斷線檢查照舊，push 不因 commit 做完自動接著做）；沒有殘留 `index.lock`；逾時照舊中止，本機 git 先 SIGTERM 寬限再 SIGKILL | `I/api/projgit/service.go` | 同檔（commit 斷線行為已裁示與 Rust 不同，見第 10 節） | 高 | ember |
 | P-3 | git 遠端：結束碼從 stdout 標記取回；ssh 失敗、逾時、主機換代各自的 502；影子模式四條都轉上游、不碰工作目錄 | `I/api/projgit`、`I/gitsh` | 同檔：`a_clean_remote_repo_is_summarised_with_one_git_call` | 中 | haiku |
 | P-4 | 增聘：權限與錯誤碼順序，`fork_*` 各 reason、`track_required`、`manager_role_scope`；建立成功後改角色或寫 `fork_from` 失敗時 bot 留著 | `I/api/core/members.go` | `D/api/hire_fork_api_tests.rs` 7 條、`D/api/manager_role_scope_tests.rs` 7 條 | 高 | ember |
 | P-5 | child 轉成員：DB 交易失敗時設定檔那筆收回、bot 不被軟刪；沒帶 `session_id` 不動 `runs`；設定寫成後斷線仍做完；三段 SQL 與 Rust 逐字 | `I/api/core/members.go`、`I/projection/members.go` | `D/expert_member.rs`、`D/api/expert_member_tests.rs` | 高 | ember |
@@ -353,20 +353,30 @@
 | 共用 | 主機換代後舊 fence 在執行前就拒絕，包含清理剛開的 pane：不送 `pane.close`，記 WARN（含 pane 編號）並留給人看 | 沿用手上的連線跑完，剛開的 pane 也用舊連線去關 | 固定，測試見 L-25 |
 | 共用 | 已開始的寫入、搬 pane、登入、安裝、用券不因請求斷線中止 | 斷線丟掉 future | 固定 |
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
+| life | 遠端 agy 啟動時先預檢 hooks.json 與 settings.json 的合併結果。預檢失敗就不寫 dispatcher 或這兩份設定，bot 照常啟動 | 先寫 dispatcher，再依序合併兩份設定。安裝失敗時 bot 也照常啟動 | 固定，測試見 L-30 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
-| host | 關機取消跑到一半的 baseline 自動補齊；下次開機重做、不留半份 | 等它跑完 | 固定，測試見 H-26 |
+| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
-| bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
+| bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
+| proj | git commit：`add -A` 開始後呼叫端斷線，commit 照樣做完；斷線檢查只留在 status 之後、add 之前 | 停在「全部暫存、沒有提交」，他人在同目錄的 commit 會把這批一起送出 | 固定，測試見 P-2 |
+| proj | 本機 git 逾時先對行程群組 SIGTERM、寬限 5 秒再 SIGKILL（只對 git，經 ports opt-in 的寬限 context，共用 exec 預設不變） | 直接 SIGKILL，留下 `index.lock` 擋住之後所有的 git 寫入 | 固定，測試見 P-2 |
+| proj | Commit／Push 開頭取一次主機 fence 整批沿用；中途換代由 exec port 的世代檢查擋下 | 每一步各拿一張新的 fence，換代後可能對新主機執行後續步驟 | 固定 |
 | misc | 主介面與分享的靜態檔都只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| host | promote 開機補完：已結束且 `agent_status='unknown'` 的 run 不算起過，啟動失敗後會再啟動一次 | 只看 ended_at，失敗那次也算起過、直接收掉 child | 固定，測試見 `TestPromoteRecoveryRestartsAfterAFailedStart` |
+| host | promote 開機補完：新 bot 已真的起過就跳過 FinalizeStagedTranscript，直接退休 child 收尾，不蓋新 bot 已寫的對話 | 先同步複本再判斷起沒起過 | 固定，測試見 `TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan` |
+| host | promote 先記 staging intent，發布前保存暫存 fd 的裝置與 inode。收回一律在原目錄以不覆寫改名保留主檔及整棵附屬目錄，名稱為 `<原名>.preserved-<ULID>`，不比較、不刪除、不改權限。身分不明或改名失敗留原地並重試，AGM 通知列出位置。掃描、resume、用量讀取跳過保留路徑 | Rust `fix/promote-undo-keep-2` 也改名保留 | 固定，見 `TestStageJournalBeforePublication`、`TestPreserveLateWritesAndReplay`、`TestPR5RecoveryPreservesOnceAndNotifies` |
+| host | 手動與補完共用收回流程。記下 preserve 後，每次重播都在 child 鎖內 TryLock 原 new_id、停妥、移除設定並補 DB 軟刪。保留兩項、通知後才 abandoned | Rust `fix/promote-undo-keep-2`（450efc4bf）`daemon/src/promote.rs` 的 stop_and_remove_rollback_bot 在設定已刪但 DB 仍存活時回錯，無法自行補完。7ad7b86a7 已按 ID 補軟刪 | `TestPromoteRollbackResumesAtEveryBoundary` 模擬 8 個中斷點，換 boot 後重播兩次，再升級同一 child。含鎖衝突、autostart、同名不同 ID、通知後原位另建檔案。`TestRollbackRechecksActiveAfterStop` 驗證仍在跑就留待重試 |
+| host | Go 和遠端 Python 逐層比對非空原名加完整 `.preserved-<26 碼 ULID>`，首碼限 0–7。合法的 `.preserved-work` 設定路徑可掃描及續接 | Rust 450efc4bf `crates/am-base/src/transcript_read.rs` 使用 ulid 1.2.1 解析，未擋首碼大於 7 的溢位值，與其 Python 判斷不同。7ad7b86a7 已限制首碼 | `TestGoAndPythonPreservedComponentsAgree` 共用 14 例，另見 `TestResumeAcceptsOrdinaryPreservedSubstring`、`TestResumeRejectsPreservedRecordedPath` |
 | misc | 沒有上游時（影子模式）前端路由（重新整理 `/settings`、`/bots/<id>`）回 `index.html`；`/api`、`/ws` 回 404；`/hook`、`/internal`、`/relay`、`/build-slots` 不回 `index.html` | Rust 的 SPA fallback 對這些路徑也回 `index.html` | 固定，測試見 `standalone_test.go` |
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
+| proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
 
 ## 11. 等 Rust 建置恢復才能做
 
@@ -374,9 +384,9 @@
 |---|---|---|---|---|
 | R-1 | 對真 Rust 跑 `contract/run-p2-contract.sh`，版本要相符；先前用較舊的 Rust 測試檔跑，`TestP2WritesMatchRust/groups-on` 紅，原因未確認 | `godaemon/contract` | 高 | ember |
 | R-2 | `cutover-diff/run-isolated.sh` 從沒執行過，跑出 25 條 GET 的統計；`X-AM-Served-By` 已在，不要帶 `--test-skip-served-by` | `godaemon/cmd/cutover-diff` | 高 | ember |
-| R-3 | H-1 的 fixture 用 Rust 實際輸出重產一次，替換手寫的預期 | `I/tomltext/testdata` | 高 | haiku |
-| R-4 | B-14 的錯誤原文用真 serde_json／axum 產黃金檔；M-15 的簡轉繁同樣 | `I/api/axumjson`、`I/msgtranslate/zhconvert` | 中 | haiku |
-| R-5 | muse 黃金檔用 `I/muse/testdata/golden_gen.rs` 重產，比對 Rust 最新的 muse 判讀 | `I/muse` | 中 | haiku |
+| R-3 | 完成：真 Rust `ConfigStore::update` 產的 1,584 筆寫回（36 份設定 × 44 種改動），Go 保留的註解、未知鍵與內容要和 Rust 一樣；已知差異逐筆列在測試的 `goldenKnown`、`goldenHeaderComment`，多一項少一項都會紅 | `I/config/rust_write_golden_test.go`，產生器 `I/config/testdata/rust_write_gen.rs` | 高 | — |
+| R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
+| R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
 | R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
@@ -384,15 +394,34 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
+| 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
+| promote 保留檔沒有自動清理 | `<原名>.preserved-<ULID>` 可能包含後續寫入的對話，需依通知位置人工確認。舊待辦若缺身分，原件不動且記 WARN | `internal/runners/promote/preserve_unix.go` |
+| 啟動時 daemon 被殺，留下空 pane | herdr 已開 pane、DB 還沒寫入 `pane_id` 時，補完會再開一個 pane。第一個 pane 尚未啟動 agent，因此只會起一個 agent。Rust 相同 | `internal/lifecycle/start/flow.go:549–567` |
+| codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
+| `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
+| 子 agent 路徑表把 `GET /api/session` 標成放行 | 實際回 403 `user_only`，與 Rust 一致；只是表標錯 | `I/deps/child.go` |
+| 子 agent 寫入未登錄的 `/api` 路徑 | Go 不自己拒絕，轉給 Rust 回 403；切掉 Rust 後要確認仍是拒絕 | `I/auth/child.go` |
+| 花費查詢失敗時按零計算 | 花費上限檢查會放行；是原有行為，不是本次改動 | `I/apibot` 的 `apicap.go` |
+| 遠端安裝 codex hook 時同時撤回 Stop 信任 | 讀完信任後、寫 `hooks.json` 前撤回，observation hooks 仍可能裝上；它們有自己的信任，再撤回一次即可（Stop 未信任時自動安裝不會裝回） | `I/lifecycle/clihooks/codex_remote.go` |
+| 不覆寫改名退路的「還原也失敗」沒有直接測試 | 行為與 Rust 相同（還原失敗保留備份）；要測得在產品碼加注入點，複審認為不值得 | `I/transcriptstage/stage_unix.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 改專案路徑時 daemon 中途被殺 | 設定檔已是新路徑、DB 還是舊的，重送同一個 path 回 200 但不補。Rust 與 Go 都有；要補得先記一筆 intent，第一階段不做。使用者斷線造成的那種由 `go/s1-q7-project-detach` 修掉 | `I/api/core/projects.go` 的 `patchProject` |
+| 寫入與還原都逾時 | 搬移專案或投影失敗後，還原有獨立的 30 秒期限。還原也逾時時，設定與資料庫可能不一致，重送相同路徑也可能略過未完成的搬移。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/projects.go`、`I/projection/projection.go` |
+| 等待設定鎖無法取消 | 等待 `s.mu` 時不會檢查期限。若前一筆寫入卡住，後一筆可能超過期限仍持有 bot 或投影鎖。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/config/store.go`、`I/config/change.go` |
+| 多步寫入只完成一部分 | 修改 bot 時可能已更新 primary，設定寫入卻逾時。增聘成員時也可能已建立 bot，卻尚未設定角色或分支來源。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/bots_patch.go`、`I/api/core/members.go` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
+| API bot 花費上限設定持續讀不到 | 請求一直 pending，不通知派工者；[10 分鐘上限 #2576](https://github.com/Eden-Sun/agents-manager/issues/2576) 切換前不做 | `I/runners/relay/requests.go` |
 | Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
 | 收回專案後立刻又移交 | 對帳已讀到「未移交」的快照，移交才完成，這一輪仍可能清掉該專案的 workspace 對應或動到它的 pane。Rust 與 Go 都有；要同時改兩邊，第一階段不做。收回後等對帳跑完再移交即可避開 | `I/runners/reconcile/hostpass.go`、Rust `daemon/src/reconcile.rs` |
+| 串流事件裡重複鍵蓋掉超出範圍的數字 | 供應商回傳 `[{"x":1e999,"x":0}]` 這種壞掉的 data 行時，Go 略過並算成功，Rust 回 502。要上游回應本身壞掉才會發生，記下不擋 | `I/services/ai/claudeapi/stream.go`、`I/serdejson` |
+| 不存在的 `/assets/*` 回首頁 | 換版後舊分頁抓舊雜湊資產會拿到 index.html。Rust 現在相同 | `I/server/server.go` 的 `webHandler` |
+| Go 單獨服務時分享網址落到主介面 | 主埠的 `/s/<token>` 走 SPA fallback（沒看到資料外洩）。第一批切換仍由 Rust 回；單獨模式上線前要改成交給分享服務或 404 | `I/server/server.go` 的 `webHandler` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
+| 設定檔黃金檔的三種清除沒測到 | `external_clear`、`dispatch_on`、`model_clear` 沒有「原本有值」的輸入；下次重產黃金檔時補 | `I/config/testdata/rust_write_cases.json` |
 
 ## 13. 上正式環境前必須合入
 
@@ -400,10 +429,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 不支援不覆寫改名的檔案系統沒有退路 | 換身份搬對話檔時，`<sid>.jsonl` 從原名消失，只剩備份檔 | `go/s1-q8-noreplace` |
-| 改專案路徑途中斷線只做一半（#2527） | 設定檔是新路徑，`bots.cwd`、附件、pane 別名仍是舊的；重送回 200 卻沒補 | `go/s1-q7-project-detach` |
-| 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | `go/s1-q12-remote-trunc` |
-| 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
-| promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null-2`；Rust `fix/2574-project-null` |
-| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | `go/s1-q11-sched-order` |
+| 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
+| Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
+| AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |

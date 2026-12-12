@@ -2,22 +2,43 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrport"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/paneidentity"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
 
 var pendingPorts = mergeTables(supPendingPorts, projPendingPorts, botsPendingPorts, lifePendingPorts, hostPendingPorts, miscPendingPorts)
@@ -26,20 +47,82 @@ func newHerdrClient(socket string) *herdr.Client {
 	return herdr.NewClient(socket)
 }
 
+type outboundPorts struct {
+	http            ports.APIHTTPPort
+	ssh             ports.SSHPort
+	push            ports.PushHTTPClient
+	stdio           ports.StdioSpawner
+	deployGit       deploynow.Git
+	deployActions   deploynow.Actions
+	herdrRoutes     herdrport.Routes
+	herdrSocket     func(context.Context, string) (*herdr.Client, error)
+	listen          func(context.Context, netip.AddrPort, bool) (net.Listener, error)
+	interfaces      func() ([]netip.Addr, error)
+	previewLoopback func(context.Context, uint16) bool
+	guard           func(string) error
+}
+
 func newRuntimeSet(c *core) ports.RuntimeSet {
+	clock := apibotcore.NewLiveClock()
+	files := localfs.New()
+	meta := runtimeMeta{c: c}
+	if c.opts.mode == ports.ModeLive {
+		transport := apibotcore.NewLiveHTTP()
+		routes := liveHerdrRoutes{c}
+		git := deploynow.ExecGit{}
+		c.outbound = outboundPorts{
+			http:            transport,
+			ssh:             hostexec.SSH{},
+			push:            webpush.NewHTTPSender(&http.Client{Transport: transport, Timeout: webpush.SendTimeout}),
+			stdio:           hostexec.Stdio{},
+			deployGit:       git,
+			deployActions:   deploynow.LiveActions{Git: git, Scheduler: deploynow.SchedulerKickForThisHost()},
+			herdrRoutes:     routes,
+			herdrSocket:     c.liveHerdrSocket,
+			listen:          extaccess.BindListener,
+			interfaces:      extaccess.Addresses,
+			previewLoopback: c.livePreviewLoopback,
+			guard:           func(string) error { return nil },
+		}
+		rt := ports.RuntimeSet{
+			Mode: ports.ModeLive, DBContext: liveDB{conn: c.conn},
+			Clock: clock, BotLock: c.state.BotLocks, BgTasks: c.state.Background,
+			LocalFS: files, RuntimeMeta: meta,
+			HostExec: hostexec.New(hostexec.Config{Local: files, Resolve: c.liveHostEntry}),
+		}
+		return rt
+	}
 	replayHerdr, replayLLM := shadowReplayPorts()
+	deny := c.deny
+	c.outbound = outboundPorts{
+		http:          deny,
+		ssh:           deny,
+		push:          deny,
+		stdio:         deny,
+		deployGit:     deny,
+		deployActions: shadowDeployActions{deny: deny},
+		herdrRoutes:   shadowHerdrRoutes{c},
+		herdrSocket:   func(context.Context, string) (*herdr.Client, error) { return nil, deny.refuse("讀 herdr socket") },
+		listen: func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
+			return nil, deny.refuse("對外 listener")
+		},
+		interfaces:      func() ([]netip.Addr, error) { return nil, deny.refuse("列網路介面") },
+		previewLoopback: func(context.Context, uint16) bool { _ = deny.refuse(previewLoopbackRefusal); return false },
+		guard:           deny.refuse,
+	}
 	return ports.RuntimeSet{
 		Mode:        ports.ModeReplay,
 		DBContext:   shadowDB{conn: c.conn},
-		Clock:       shadowClock{Clock: apibotcore.NewLiveClock()},
+		Clock:       shadowClock{Clock: clock},
 		BotLock:     shadowBotLock{BotLock: c.state.BotLocks},
 		BgTasks:     shadowBgTasks{BgTasks: c.state.Background},
 		HerdrPort:   replayHerdr,
 		JudgeLLM:    replayLLM,
-		HostExec:    c.deny,
-		ProcEnv:     c.deny,
-		LocalFS:     shadowFS{FS: localfs.New(), dir: c.shadowDir, path: c.shadowRoot, deny: c.deny},
-		RuntimeMeta: runtimeMeta{c: c},
+		HostExec:    deny,
+		ProcEnv:     deny,
+		PaneProbe:   deny,
+		LocalFS:     shadowFS{FS: files, dir: c.shadowDir, path: c.shadowRoot, deny: deny},
+		RuntimeMeta: meta,
 	}
 }
 
@@ -57,8 +140,8 @@ func (shadowBgTasks) PortMode() ports.Mode { return ports.ModeReplay }
 
 type runtimeMeta struct{ c *core }
 
-func (runtimeMeta) PortMode() ports.Mode { return ports.ModeReplay }
-func (m runtimeMeta) DataDir() string    { return m.c.shadowRoot }
+func (m runtimeMeta) PortMode() ports.Mode { return m.c.opts.mode }
+func (m runtimeMeta) DataDir() string      { return m.c.shadowRoot }
 func (m runtimeMeta) BotDir(botID ports.BotID) (string, error) {
 	return ports.BotDirUnder(m.c.shadowRoot, botID)
 }
@@ -70,12 +153,16 @@ func (m runtimeMeta) Isolated() bool            { return m.c.instance != "" }
 func (m runtimeMeta) Shutdown() <-chan struct{} { return m.c.state.Shutdown() }
 
 type denyPort struct {
-	calls atomic.Int64
-	mu    sync.Mutex
-	by    map[string]int64
+	onRefusal func(string)
+	calls     atomic.Int64
+	mu        sync.Mutex
+	by        map[string]int64
 }
 
 func (d *denyPort) refuse(what string) error {
+	if d.onRefusal != nil {
+		d.onRefusal(what)
+	}
 	d.calls.Add(1)
 	d.mu.Lock()
 	if d.by == nil {
@@ -224,6 +311,14 @@ func (f shadowFS) Remove(ctx context.Context, path string) error {
 }
 
 func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode) error {
+	return f.writeFileAtomic(ctx, path, data, mode, nil)
+}
+
+func (f shadowFS) WriteFileAtomicChecked(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
+	return f.writeFileAtomic(ctx, path, data, mode, beforeRename)
+}
+
+func (f shadowFS) writeFileAtomic(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -256,6 +351,11 @@ func (f shadowFS) WriteFileAtomic(ctx context.Context, path string, data []byte,
 	}
 	if err := h.Close(); err != nil {
 		return err
+	}
+	if beforeRename != nil {
+		if err := beforeRename(); err != nil {
+			return err
+		}
 	}
 	if err := f.dir.Rename(tmp, rel); err != nil {
 		return f.confine(path, err)
@@ -310,3 +410,216 @@ func (f shadowFS) LockExclusive(ctx context.Context, path string) (io.Closer, er
 }
 
 var shadowTmpSeq atomic.Uint64
+
+type liveDB struct{ conn *sql.DB }
+
+func (liveDB) PortMode() ports.Mode { return ports.ModeLive }
+func (d liveDB) DB() *sql.DB        { return d.conn }
+func (d liveDB) IsShadow() bool     { return db.IsShadow(d.conn) }
+
+func (c *core) wireDeployPorts() {
+	c.deploy.now.Git = c.outbound.deployGit
+	c.deploy.now.Actions = c.outbound.deployActions
+}
+
+func (d *denyPort) Run(context.Context, string, ...string) (deploynow.Output, error) {
+	return deploynow.Output{}, d.refuse("deploy git")
+}
+
+func (c *core) liveHostEntry(host ports.HostID) (hostexec.HostEntry, bool) {
+	if c.hosts.auth == nil {
+		return hostexec.HostEntry{}, false
+	}
+	return c.hosts.auth.Resolve(host)
+}
+
+type liveHerdrRoutes struct{ c *core }
+
+func (r liveHerdrRoutes) HostClient(host ports.HostID) (*herdr.Client, bool) {
+	c := r.c
+	if c.hosts.conns == nil || c.hosts.sessions == nil {
+		return nil, false
+	}
+	_, known := c.hosts.sessions.SessionForHost(host)
+	return c.hosts.conns.mgr.Client(host), known
+}
+
+func (r liveHerdrRoutes) SessionClient(host ports.HostID, session ports.SessionID) (*herdr.Client, bool) {
+	client, known := r.HostClient(host)
+	if !known {
+		return nil, false
+	}
+	current, _ := r.c.hosts.sessions.SessionForHost(host)
+	if session == current {
+		return client, client != nil
+	}
+	if host != hosts.LocalHost || !validHerdrSession(session) {
+		return nil, false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, false
+	}
+	return newHerdrClient(herdr.SessionSocket(home, session)), true
+}
+
+func (c *core) wireHostPorts() {
+	if c.rt.Mode == ports.ModeLive {
+		if c.rt.HerdrPort == nil {
+			c.rt.HerdrPort = &herdrport.Port{Authority: c.hosts.auth, Routes: c.outbound.herdrRoutes, Probe: herdrport.ProbeServer{Start: herdrport.StartProbeServer}}
+		}
+		if c.rt.PaneProbe == nil {
+			c.rt.PaneProbe = memproc.NewLivePaneProbe(c.rt.HostRuntime, c.rt.HostExec, c.rt.LocalFS)
+		}
+		c.rt.ProcEnv = paneidentity.LiveProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec, Connected: c.mgrHosts().Connected}
+		c.rt.JudgeLLM = judge.LiveLLM{Config: c.rt.ConfigReader, Keys: c.keyStore(), HTTP: c.outbound.http}
+	}
+}
+
+func (c *core) liveHerdrSocket(ctx context.Context, socket string) (*herdr.Client, error) {
+	if _, err := c.rt.LocalFS.Stat(ctx, socket); err != nil {
+		return nil, upstreamText("herdr socket `" + socket + "` 不在了")
+	}
+	return newHerdrClient(socket), nil
+}
+
+func validHerdrSession(session string) bool {
+	return session != "" && session != "." && session != ".." && !strings.ContainsAny(session, "/\\\x00")
+}
+
+func (c *core) defaultHerdrClient(session string) *herdr.Client {
+	if c.rt.Mode != ports.ModeLive || !validHerdrSession(session) {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	return newHerdrClient(herdr.SessionSocket(home, session))
+}
+
+func (c *core) livePreviewLoopback(ctx context.Context, port uint16) bool {
+	if port == c.opts.port {
+		return false
+	}
+	addr := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), port)
+	ln, err := c.outbound.listen(ctx, addr, true)
+	if err != nil {
+		return false
+	}
+	srv := &http.Server{Handler: c.hosts.previewHandler(port), ReadHeaderTimeout: 10 * time.Second}
+	context.AfterFunc(c.lifetime(), func() { _ = srv.Close() })
+	go func() { _ = srv.Serve(ln) }()
+	return true
+}
+
+func (d *denyPort) Spawn(context.Context, ports.StdioSpec) (ports.StdioProcess, error) {
+	return nil, d.refuse("codex app-server")
+}
+
+type shadowHerdrRoutes struct{ c *core }
+
+func (r shadowHerdrRoutes) HostClient(host ports.HostID) (*herdr.Client, bool) {
+	_, known := r.c.hosts.sessions.SessionForHost(host)
+	return nil, known
+}
+
+func (r shadowHerdrRoutes) SessionClient(ports.HostID, ports.SessionID) (*herdr.Client, bool) {
+	_ = r.c.outbound.guard("herdr client")
+	return nil, false
+}
+
+func (d *denyPort) StartMaster(_ context.Context, host string, _ []string) (ports.SSHMaster, error) {
+	return nil, d.refuse("ssh master " + host)
+}
+
+func (d *denyPort) Control(context.Context, []string) ([]byte, error) {
+	return nil, d.refuse("ssh control")
+}
+
+func (d *denyPort) Dump(context.Context, ports.HostID) (string, error) {
+	return "", d.refuse("pane probe dump")
+}
+
+func (d *denyPort) ShellTree(context.Context, ports.HostID, int32) (string, error) {
+	return "", d.refuse("pane probe shell tree")
+}
+
+func (d *denyPort) ListenPorts(context.Context, ports.HostID, []int32) ([]uint16, bool, error) {
+	return nil, false, d.refuse("pane probe listen ports")
+}
+
+type claudeKeys struct{ c *core }
+
+func (k claudeKeys) ClaudeKeyFile(context.Context) string {
+	cfg, err := k.c.hosts.cfg.Get()
+	if err != nil {
+		return ""
+	}
+	return cfg.ClaudeAPI.KeyFile
+}
+
+func (k claudeKeys) ReadKey(ctx context.Context, path string) (string, error) {
+	if k.c.rt.Mode != ports.ModeLive {
+		return "", k.c.outbound.guard("讀 API 金鑰")
+	}
+	return keyfile.Store{Files: k.c.rt.LocalFS, Config: k.c.rt.ConfigReader}.ReadKey(ctx, path)
+}
+
+type sealedModelsAPI struct{ refuse func(string) error }
+
+func (a sealedModelsAPI) ModelsPage(context.Context, string, *string) (any, error) {
+	return nil, a.refuse("Anthropic Models API")
+}
+
+func (c *core) claudeModelsAPI() runaux.ClaudeModelsAPI {
+	if c.rt.Mode != ports.ModeLive {
+		return sealedModelsAPI{refuse: c.outbound.guard}
+	}
+	return anthropic.ModelsClient{HTTP: c.outbound.http}
+}
+
+func (c *core) wireScheduleClassifier() {
+	if c.rt.Mode == ports.ModeLive {
+		c.schedules.peers.ClaudeAPI = func() *claudeapi.API {
+			_, api := c.claudeAPI(c.keyStore())
+			return api
+		}
+	}
+}
+
+func (c *core) scheduleClassifier() schedcore.Model {
+	if c.rt.Mode == ports.ModeReplay {
+		return schedules.Unclassified{}
+	}
+	if peer := c.schedules.peers.ClaudeAPI; peer != nil {
+		if api := peer(); api != nil {
+			return schedules.APIModel{API: api}
+		}
+	}
+	return nil
+}
+
+func (c *core) claudeAPI(keys keyfile.Store) (*aiConfig, *claudeapi.API) {
+	if c.ai.api == nil {
+		c.ai.http = c.outbound.http
+		c.ai.config = &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
+		c.ai.api = &claudeapi.API{
+			Settings: c.ai.config, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
+			Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.ai.http, Clock: c.rt.Clock}},
+			OpenAI: claudeapi.OpenAIClient{HTTP: c.ai.http}, OpenAIEndpoint: openai.OfficialEndpoint,
+			Spend: &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(c.rt.RuntimeMeta.DataDir())},
+		}
+	}
+	return c.ai.config, c.ai.api
+}
+
+func shadowReplayPorts() (ports.HerdrPort, ports.JudgeLLM) {
+	return shadow.NewReplayHerdr(nil, nil), shadow.NewReplayLLM()
+}
+
+type shadowDB struct{ conn *sql.DB }
+
+func (shadowDB) PortMode() ports.Mode { return ports.ModeReplay }
+func (d shadowDB) DB() *sql.DB        { return d.conn }
+func (d shadowDB) IsShadow() bool     { return db.IsShadow(d.conn) }

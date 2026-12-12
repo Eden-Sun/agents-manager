@@ -330,6 +330,10 @@ func TestEveryUnwiredTurnSlotFailsClosedWithoutPanicking(t *testing.T) {
 
 func TestATypedNilTurnInputIsUnwiredWhenCalledAndReportedAtStartup(t *testing.T) {
 	c := shadowCore(t, nil)
+	wired := c.lcTurn.in
+	if got := c.lcTurn.inputProblems(); len(got) != 0 {
+		t.Fatalf("wired inputProblems = %v", got)
+	}
 	typedNil := reflect.Zero(reflect.TypeOf((*turnSlots)(nil)))
 	fields := reflect.TypeOf(turnInputs{})
 	for i := 0; i < fields.NumField(); i++ {
@@ -341,8 +345,11 @@ func TestATypedNilTurnInputIsUnwiredWhenCalledAndReportedAtStartup(t *testing.T)
 		reflect.ValueOf(&c.lcTurn.in).Elem().Field(i).Set(typedNil)
 		t.Run(name, func(t *testing.T) {
 			assertTurnSlotsFailClosed(t, turnSlots{c})
+			c.lcTurn.in = wired
+			reflect.ValueOf(&c.lcTurn.in).Elem().Field(i).Set(typedNil)
 			want := "lcTurn.in." + name + " 接到 typed nil（nil 指標包成介面），呼叫時一律當未接；請接真的實例或保持 nil"
-			if got := c.lcTurn.inputProblems(); !slices.Equal(got, []string{want}) {
+			missing := "lcTurn.in." + name + " 是 nil，也沒登記在 pendingTurnInputs"
+			if got := c.lcTurn.inputProblems(); !slices.Equal(got, []string{missing, want}) {
 				t.Fatalf("inputProblems = %v", got)
 			}
 			if err := c.validate(); err == nil || !strings.Contains(err.Error(), want) {

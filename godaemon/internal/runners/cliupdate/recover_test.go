@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -432,5 +433,69 @@ func TestRecoveryKeepsItsDurableDebtUntilMarkInstalledSucceeds(t *testing.T) {
 	}
 	if st, _ := e.rowStatus(t, "u-debt"); st != "done" {
 		t.Fatalf("row = %s, want done", st)
+	}
+}
+
+func TestAFailedNoticeWriteStaysOwedAndSettlesOnlyAfterTheDatabaseRecovers(t *testing.T) {
+	e := newCliEnv(t)
+	pending := pendingCodex("0.155.1", "0.157.0")
+	_, run := e.codexBotWithNotice(t, "cx", pending)
+	e.seedOrphan(t, "u-notice", "local", "codex", "0.157.0", localTarget())
+	row := e.scanRow(t, "u-notice")
+	e.logs = captureLogs(t)
+	e.ddl(t, "CREATE TRIGGER fail_update_notice BEFORE UPDATE OF update_notice ON runs BEGIN SELECT RAISE(ABORT, 'transient notice update failure'); END")
+	fake := newFakeRunner([]string{"codex-cli 0.157.0"}, nil)
+	out := make(chan map[string]any, 1)
+	go func() { out <- e.svc.recoverRow(context.Background(), fake, row, time.Millisecond, 5*time.Second) }()
+
+	e.waitLog(t, "the failed notice write", "could not durably mark CLI update notices installed")
+	if n := e.noticeOf(t, run); n == nil || *n != pending {
+		t.Fatalf("the failed write must leave the pending notice intact: %v", n)
+	}
+	if st, _ := e.rowStatus(t, "u-notice"); st != "running" {
+		t.Fatalf("row settled while its notice write was owed: %s", st)
+	}
+	if len(e.events.done()) != 0 {
+		t.Fatalf("done published while the notice write was owed: %v", e.events.done())
+	}
+	e.ddl(t, "DROP TRIGGER fail_update_notice")
+
+	var v map[string]any
+	select {
+	case v = <-out:
+	case <-time.After(15 * time.Second):
+		t.Fatal("recovery did not resume after the notice write recovered")
+	}
+	if v["ok"] != true || v["recovered"] != true {
+		t.Fatalf("recovery = %v", v)
+	}
+	if installs, _, _, _ := fake.counts(); installs != 0 {
+		t.Fatalf("recovery installed %d times while settling its debt", installs)
+	}
+	if n := e.noticeOf(t, run); n == nil || !strings.Contains(*n, "已安裝") {
+		t.Fatalf("notice = %v, want flipped once the write landed", n)
+	}
+	if st, _ := e.rowStatus(t, "u-notice"); st != "done" {
+		t.Fatalf("row = %s, want done", st)
+	}
+	if len(e.events.done()) != 1 {
+		t.Fatalf("done events = %v, want exactly one", e.events.done())
+	}
+}
+
+func TestRecoveryEnumeratesOnlyRowsLeftByAnEarlierDaemon(t *testing.T) {
+	e := newCliEnv(t)
+	e.seedRunning(t, "u-own", "local", "codex", "0.157.0", boot())
+	e.seedOrphan(t, "u-dead", "m4p", "codex", "0.157.0", strptr("m4p"))
+	rows, err := e.svc.unfinishedUpdates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.id)
+	}
+	if !slices.Equal(ids, []string{"u-dead"}) {
+		t.Fatalf("recovery enumerated %v, want only the row from the dead daemon", ids)
 	}
 }

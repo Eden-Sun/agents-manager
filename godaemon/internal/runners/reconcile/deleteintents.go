@@ -49,13 +49,15 @@ type DeleteDeps struct {
 }
 
 type intentDriver struct {
-	intents IntentStore
-	boot    string
-	what    string
+	intents       IntentStore
+	boot          string
+	what          string
+	claim         func(context.Context, string, string) (bool, error)
+	recordFailure func(context.Context, string, string) (bool, error)
 }
 
-func (d intentDriver) drive(ctx context.Context, id string, resume func(ctx context.Context, intent Intent) error) Outcome {
-	claimed, err := d.intents.Claim(ctx, id, d.boot)
+func (d intentDriver) drive(ctx context.Context, id string, resume func(context.Context, Intent) error, fail func(context.Context, string, error) Outcome) Outcome {
+	claimed, err := d.claim(ctx, id, d.boot)
 	if err != nil {
 		return Outcome{kind: outcomeRetry, Why: "cannot claim the intent: " + err.Error()}
 	}
@@ -72,19 +74,20 @@ func (d intentDriver) drive(ctx context.Context, id string, resume func(ctx cont
 	}
 	intent, err := d.intents.Get(ctx, id)
 	if err != nil {
-		return d.failAttempt(ctx, id, "cannot read the intent: "+err.Error())
+		return fail(ctx, id, fmt.Errorf("cannot read the intent: %w", err))
 	}
 	if intent == nil {
 		return Outcome{kind: outcomeFinished}
 	}
 	if err := resume(ctx, *intent); err != nil {
-		return d.failAttempt(ctx, id, err.Error())
+		return fail(ctx, id, err)
 	}
 	return Outcome{kind: outcomeFinished}
 }
 
-func (d intentDriver) failAttempt(ctx context.Context, id, why string) Outcome {
-	gaveUp, err := d.intents.RecordFailure(ctx, id, why)
+func (d intentDriver) failAttempt(ctx context.Context, id string, failure error) Outcome {
+	why := failure.Error()
+	gaveUp, err := d.recordFailure(ctx, id, why)
 	switch {
 	case err == nil && gaveUp:
 		slog.Error("interrupted "+d.what+" could not be completed; gave up and told AGM", "intent", id, "error", why)
@@ -117,7 +120,7 @@ func NewDeleteRecovery(deps DeleteDeps) (*DeleteRecovery, error) {
 	if deps.Store == nil || deps.Intents == nil || deps.Begin == nil || deps.World == nil || deps.Locks == nil || deps.Events == nil || deps.BootID == "" {
 		return nil, ErrNotReady
 	}
-	return &DeleteRecovery{deps: deps, driver: intentDriver{intents: deps.Intents, boot: deps.BootID, what: "delete"}, tasks: newTasks(), delay: RecoveryRetryDelay}, nil
+	return &DeleteRecovery{deps: deps, driver: intentDriver{intents: deps.Intents, boot: deps.BootID, what: "delete", claim: deps.Intents.Claim, recordFailure: deps.Intents.RecordFailure}, tasks: newTasks(), delay: RecoveryRetryDelay}, nil
 }
 
 func (r *DeleteRecovery) ready() bool { return r != nil && r.tasks != nil }
@@ -224,7 +227,7 @@ func (r *DeleteRecovery) DriveOnce(ctx context.Context, id string) Outcome {
 			return r.resumeProject(ctx, intent)
 		}
 		return fmt.Errorf("unknown delete intent kind %s", intent.Kind)
-	})
+	}, r.driver.failAttempt)
 }
 
 type snapshotBot struct {
