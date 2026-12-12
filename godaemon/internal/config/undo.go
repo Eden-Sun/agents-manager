@@ -96,7 +96,7 @@ func undoEqual(a, b any) bool {
 
 func undoValue(latest, before, applied any, path string) (any, error) {
 	equal := undoEqual
-	if strings.HasPrefix(path, "agents.projects.") {
+	if undoFreeform(path) {
 		equal = reflect.DeepEqual
 	}
 	if equal(before, applied) || equal(latest, before) {
@@ -127,6 +127,39 @@ func undoValue(latest, before, applied any, path string) (any, error) {
 		}
 	}
 	return nil, fmt.Errorf("config rollback conflicts with a concurrent edit at %s", path)
+}
+
+func undoFreeform(path string) bool {
+	if strings.HasPrefix(path, "agents.projects.") {
+		return true
+	}
+	project, ok := strings.CutPrefix(path, "projects[")
+	if !ok {
+		return false
+	}
+	index, tail, ok := strings.Cut(project, "]")
+	if !ok {
+		return false
+	}
+	if _, err := strconv.ParseUint(index, 10, 0); err != nil {
+		return false
+	}
+	under := func(tail, field string) bool { return tail == field || strings.HasPrefix(tail, field+".") }
+	if under(tail, ".role_policy") {
+		return true
+	}
+	bot, ok := strings.CutPrefix(tail, ".bots[")
+	if !ok {
+		return false
+	}
+	index, tail, ok = strings.Cut(bot, "]")
+	if !ok {
+		return false
+	}
+	if _, err := strconv.ParseUint(index, 10, 0); err != nil {
+		return false
+	}
+	return under(tail, ".runtime_override")
 }
 
 func undoRows(v any) ([]any, bool) {
