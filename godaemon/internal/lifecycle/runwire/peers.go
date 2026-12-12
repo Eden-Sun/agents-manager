@@ -64,6 +64,7 @@ type Peers struct {
 	CreateImportedBot          func(ctx context.Context, projectID, botID, agentName, kind string, pickName func(map[string]struct{}) string) (string, error)
 
 	RefreshBackgroundJobs func(ctx context.Context, run db.Run, kind string) bool
+	ReadBackgroundJobs    func(ctx context.Context, run db.Run, kind string) (uint32, bool)
 	StopPreview           func(ctx context.Context, bot ports.BotID, fence *ports.HostFence) bool
 	CancelAPIErrorNudge   func(bot ports.BotID)
 	RecordDelivery        func(ctx context.Context, bot ports.BotID, turn ports.TurnID, rec stop.DeliveryRecord, at string)

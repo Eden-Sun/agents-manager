@@ -19,6 +19,7 @@ type Cand struct {
 	TurnInFlight       bool
 	DefaultSession     bool
 	BackgroundJobs     *uint32
+	JobsUnreadable     bool
 }
 
 type skipKind uint8
@@ -152,6 +153,8 @@ func SkipReason(c Cand) (Skip, bool) {
 		return SkipUnknownStatus, true
 	case c.TurnInFlight:
 		return SkipTurnInFlight, true
+	case c.Kind == muse.Kind && c.JobsUnreadable:
+		return SkipStateUnreadable, true
 	case c.BackgroundJobs != nil && *c.BackgroundJobs > 0:
 		return SkipBackgroundJobs(*c.BackgroundJobs), true
 	}
