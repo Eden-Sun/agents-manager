@@ -34,10 +34,11 @@ const (
 var afterBuild func(*core)
 
 func main() {
-	if code, ok := dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); ok {
+	args := stripServe(os.Args[1:])
+	if code, ok := dispatch(args, os.Stdin, os.Stdout, os.Stderr); ok {
 		os.Exit(code)
 	}
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(args); err != nil {
 		fmt.Fprintln(os.Stderr, "agents-managerd-go:", err)
 		os.Exit(1)
 	}
@@ -46,6 +47,9 @@ func main() {
 func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bool) {
 	if len(args) == 0 {
 		return 0, false
+	}
+	if code, ok := builtinCommand(args, stdout, stderr); ok {
+		return code, true
 	}
 	sub, ok := cli.Lookup(args[0])
 	if !ok {

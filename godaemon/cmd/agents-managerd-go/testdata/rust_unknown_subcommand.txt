@@ -1,0 +1,5 @@
+error: unrecognized subcommand 'bogus-cmd'
+
+Usage: agents-managerd <COMMAND>
+
+For more information, try '--help'.
