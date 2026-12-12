@@ -3,35 +3,14 @@ package supapi
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
-
-func queryString(r *http.Request, key string) *string {
-	vals, ok := r.URL.Query()[key]
-	if !ok || len(vals) == 0 {
-		return nil
-	}
-	v := vals[0]
-	return &v
-}
-
-func queryInt64(r *http.Request, key string) (*int64, error) {
-	s := queryString(r, key)
-	if s == nil {
-		return nil, nil
-	}
-	n, err := strconv.ParseInt(*s, 10, 64)
-	if err != nil {
-		return nil, &bodyRejection{status: http.StatusBadRequest, message: "Failed to deserialize query string: " + key + ": invalid digit found in string"}
-	}
-	return &n, nil
-}
 
 func getSupervisor(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]any, error) {
 	if rt.Status == nil {
@@ -108,21 +87,22 @@ func getHandoff(ctx context.Context, rt *Runtime, _ *http.Request) (map[string]a
 }
 
 func getInbox(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var allPtr, rolePtr *string
+	var limitPtr *int64
+	if rej := axumjson.DecodeQuery(r, axumjson.Option("all", &allPtr), axumjson.OptionI64("limit", &limitPtr), axumjson.Option("role", &rolePtr)); rej.Status != 0 {
+		return nil, &bodyRejection{status: rej.Status, message: rej.Message}
+	}
 	if rt.Store == nil || rt.Reads == nil {
 		return nil, notWired("store")
 	}
-	lim, err := queryInt64(r, "limit")
-	if err != nil {
-		return nil, err
-	}
 	limit := int64(200)
-	if lim != nil {
-		limit = *lim
+	if limitPtr != nil {
+		limit = *limitPtr
 	}
 	limit = clamp(limit, 1, 1000)
-	all := truthy(queryString(r, "all"))
+	all := truthy(allPtr)
 	var role *store.Role
-	if raw, ok := trimmedNonEmpty(queryString(r, "role")); ok {
+	if raw, ok := trimmedNonEmpty(rolePtr); ok {
 		parsed, ok := store.ParseRole(raw)
 		if !ok {
 			return nil, bad("role must be patrol | responder")
@@ -160,21 +140,25 @@ func inboxJSON(rows []store.InboxRow) []any {
 }
 
 func getMaintenanceSafety(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var excludePtr, approvalPtr, ownerPtr *string
+	if rej := axumjson.DecodeQuery(r, axumjson.Option("exclude", &excludePtr), axumjson.Option("approval", &approvalPtr), axumjson.Option("owner", &ownerPtr)); rej.Status != 0 {
+		return nil, &bodyRejection{status: rej.Status, message: rej.Message}
+	}
 	if rt.Maintenance == nil {
 		return nil, notWired("maintenance")
 	}
 	exclude := []string{}
-	for _, id := range strings.Split(deref(queryString(r, "exclude")), ",") {
+	for _, id := range strings.Split(deref(excludePtr), ",") {
 		id = strings.TrimSpace(id)
 		if id != "" && !contains(exclude, id) {
 			exclude = append(exclude, id)
 		}
 	}
 	var approval, owner *string
-	if v, ok := trimmedNonEmpty(queryString(r, "approval")); ok {
+	if v, ok := trimmedNonEmpty(approvalPtr); ok {
 		approval = &v
 	}
-	if v, ok := trimmedNonEmpty(queryString(r, "owner")); ok {
+	if v, ok := trimmedNonEmpty(ownerPtr); ok {
 		owner = &v
 	}
 	snapshot, err := rt.Maintenance.SafetyAs(ctx, exclude, approval, owner)

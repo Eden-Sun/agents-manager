@@ -26,7 +26,7 @@ func (h *passHerdr) split(p hPane) hPane {
 
 func (h *passHerdr) argv(pane string, pid int64, argv ...string) {
 	h.mu.Lock()
-	h.procs[pane] = []ports.HerdrProcessInfo{{PID: pid, Command: strings.Join(argv, " ")}}
+	h.procs[pane] = []ports.HerdrProcessInfo{{PID: &pid, Argv: append([]string(nil), argv...)}}
 	h.mu.Unlock()
 }
 

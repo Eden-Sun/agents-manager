@@ -111,8 +111,8 @@ func TestRustSourceIsVerbatim(t *testing.T) {
 	src := string(b)
 	for _, lit := range []string{
 		`pub(crate) const SNOOZE_HOURS: [i64; 3] = [1, 24, 72];`,
-		`dir.join("` + fileName + `")`,
-		`let file = dir.join("` + seenFileName + `");`,
+		`dir.join("reset-offer-snooze.json")`,
+		`let file = dir.join("push-reset-seen.json");`,
 		`let prefix = format!("{key}|");`,
 		`cell.insert("reset_offer_snoozed_until".into(), json!(until));`,
 		`.filter(|(_, until)| db::cmp_ts(until, &now_s).is_gt())`,

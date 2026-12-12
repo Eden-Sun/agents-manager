@@ -81,6 +81,19 @@ INSERT INTO bot_previews (bot_id, host, port, dir, status, started_at, updated_a
 	return store
 }
 
+func assemblePreview(t *testing.T, m *mgr.Manager, store *db.CoreStore, lifetime context.Context) *apipreview.Assembled {
+	t.Helper()
+	proxy, err := pv.NewProxy(mgr.Tunnel{M: m}, openAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := pv.New(pv.Deps{Store: store, Envs: noEnvs{}, Proxy: proxy, Events: noEvents{}, Settings: plainSettings{}, Lifetime: lifetime})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &apipreview.Assembled{Proxy: proxy, Service: svc, Missing: func() string { return "" }}
+}
+
 func get(h http.Handler, path, cookie string) *http.Response {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if cookie != "" {
@@ -135,10 +148,7 @@ func TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheO
 	remote := remoteUpstream(t)
 	lifetime, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
-	a, err := apipreview.Assemble(apipreview.Runtime{Hosts: m, Access: openAccess{}, Store: previewStore(t, remote), Envs: noEnvs{}, Events: noEvents{}, Settings: plainSettings{}, Lifetime: lifetime})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := assemblePreview(t, m, previewStore(t, remote), lifetime)
 	first, err := a.Proxy.Open(ctx, "b1", "gpu", remote)
 	if err != nil {
 		t.Fatal(err)
@@ -194,21 +204,18 @@ func TestAssembledPreviewProxyReachesTheUpstreamThroughTheSSHForwardAndDropsTheO
 	}
 }
 
-func TestAssembleFailsClosedWithoutHosts(t *testing.T) {
+func TestAssembleFailsClosedWithoutDeps(t *testing.T) {
 	m, _ := mgr.NewTestManager(t, false, mgr.ServeLocalPing(t))
 	lifetime, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	full := apipreview.Runtime{Hosts: m, Access: openAccess{}, Store: previewStore(t, 1), Envs: noEnvs{}, Events: noEvents{}, Settings: plainSettings{}, Lifetime: lifetime}
-	if a, err := apipreview.Assemble(full); err != nil || a == nil {
-		t.Fatalf("every dependency present must assemble: %v", err)
+	a := assemblePreview(t, m, previewStore(t, 1), lifetime)
+	if a == nil || a.Proxy == nil || a.Service == nil {
+		t.Fatal("every dependency present must assemble")
 	}
-	noHosts := full
-	noHosts.Hosts = nil
-	if a, err := apipreview.Assemble(noHosts); err == nil || a != nil {
-		t.Fatal("only Hosts missing must fail closed")
+	if _, err := pv.NewProxy(nil, openAccess{}); err == nil {
+		t.Fatal("missing tunnels must fail closed")
 	}
-	t.Cleanup(apipreview.Reset)
-	if err := apipreview.Configure(noHosts); err == nil || apipreview.Current() != nil {
-		t.Fatal("a failed Configure must leave nothing installed")
+	if _, err := pv.New(pv.Deps{Envs: noEnvs{}, Proxy: a.Proxy, Events: noEvents{}, Settings: plainSettings{}, Lifetime: lifetime}); err == nil {
+		t.Fatal("missing store must fail closed")
 	}
 }

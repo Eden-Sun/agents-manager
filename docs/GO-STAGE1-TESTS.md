@@ -162,6 +162,7 @@
 | L-45 | Session paused：只在現行 run 以 CAS 改狀態、觸發一次排隊送出、5 秒後收回合，不按任何鍵 | `I/runners/events/sessionpause.go` | `D/runners/session_paused.rs` | 中 | haiku |
 | L-46 | agy 登入失效：對話框只標 blocked 不按鍵；舊世代的失敗不改現在的登入狀態；只標 bot 自己的身份；限流或 API 錯不算登出 | `I/runners/agyauth`、`I/agyscreen/dialog.go` | `D/runners/agy_auth/tests.rs` 10 條 | 中 | haiku |
 | L-47 | `rewind` 路由：影子模式不送鍵；缺依賴不送鍵；第一則、上一個 session 的目標拒絕 | `I/api/rewind` | `D/runners/rewind/tests.rs` 7 條 | 中 | haiku |
+| L-48 | recheck 關機時取消：已開始的 DB 寫入不是整筆完成就是整筆回滾，不留半套；還沒開始的寫入不再開始；重開機後再 recheck 一次結果正確、佇列不重送。在「讀完畫面」「交易中」「提交後、發事件前」三點各取消一次 | `I/runners/recheck`、`C/wire_api_recheck.go` | 刻意不同，見第 10 節 | 高 | ember |
 
 ## 3. bots：API 核心
 
@@ -184,6 +185,7 @@
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
 | B-16 | `stateview`：`limit_hit` 逐顆查與 Rust 批次版同結果；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
+| B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
 
 ## 4. host：主機、身份、安裝與更新
 
@@ -214,6 +216,7 @@
 | H-23 | 主機 shell：開 pane 途中主機換代要關掉孤兒 pane；身份刪除時主機端 worker 中斷不留半份 rc；登入輔助只讀自己登記的 pane。補組裝層 | `C/wire_hosts_services.go`、`I/runners/shellidentity`、`I/runners/hostshell` | `D/shell_identity_delete.rs` 20 條（剔除已翻的） | 中 | ember |
 | H-24 | `refuse` 的順序：bot 打 herdr-update、integration 安裝時，不存在的主機也回 403 `ui_only`（Rust 是 404） | `I/api/hostherdr` | `D/herdr_integration.rs`：`bot_callers_are_refused_but_the_ui_is_not` | 低 | haiku |
 | H-25 | 重啟閒置與排程重啟：child 與預設 session 的 bot 不動；已排程的在閒下來後重啟一次並清旗標；取消後不重啟 | `I/api/hostchain`、`I/api/cclass/update_restart.go` | `D/update_restart.rs` 5 條 | 中 | haiku |
+| H-26 | baseline 自動補齊被關機打斷：套用腳本在「備份後」「換檔前」「兩個檔之間」各中斷一次（真 `sh`、暫存家目錄），每個設定檔都是完整的舊內容或完整的新內容，不留 `.am-baseline.*` 暫存檔；重開後的下一次偵測會重做並補齊，備份可還原 | `I/hostbaseline/service.go` 的 `AfterDetect`、`I/hosts/baseline/apply_scripts.go` | 刻意不同，見第 10 節；腳本對照 `B/host_baseline/apply.rs` | 高 | ember |
 
 ## 5. proj：專案
 
@@ -326,10 +329,11 @@
 | X-9 | host | `hostcrud` 寫死沒有細節的 400 原文改成 axum 原文；預設遠端根目錄寫死的測試改成依實例名 | `I/api/hostcrud`、`I/runners/remotepurge` | 低 | haiku |
 | X-10 | bots | `TestTheExecGetsOneSecondInsideATwoSecondRead` 高負載下會紅，改成比對絕對期限 | `I/lifecycle/remoterollout` | 低 | haiku |
 | X-11 | auth | `TestChildCredentialsAreNeverVerifiedHere` 斷言的是舊行為，改成 B-1 的新行為 | `I/auth` | 中 | haiku |
+| X-12 | cut | 重複參數與 Rust 一致：supervisor 六條清單、排程歷史、`translate-records`、`release-triage` 的已知欄位重複回 400 `duplicate field`，未知欄位重複照收，整數欄位空字串或超範圍回 400 原文；`panes` 的 `unowned` 與 outbox 的 `inline` 取最後一個。400 先於 404 | `I/api/c1`、`I/api/c6`、`I/api/c7`、`I/runners/supapi/read.go`、`I/api/outbox` | 中 | haiku |
 
 ## 10. 與 Rust 刻意不同：照 Go 現況寫測試
 
-這些不是錯，測試要把 Go 的行為固定下來。標「待裁示」的先問 lead 再派。
+這些不是錯，測試要把 Go 的行為固定下來。lead 已在 2026-12-12 全部裁示。
 
 | 領域 | Go 的行為 | Rust | 狀態 |
 |---|---|---|---|
@@ -338,16 +342,15 @@
 | 共用 | 已開始的寫入、搬 pane、登入、安裝、用券不因請求斷線中止 | 斷線丟掉 future | 固定 |
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
-| life | 對帳的背景工作（recheck）關機時取消 | 獨立執行到完 | 待裁示 |
+| life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
-| host | 關機取消跑到一半的 baseline 自動補齊 | 等它跑完 | 待裁示 |
+| host | 關機取消跑到一半的 baseline 自動補齊；下次開機重做、不留半份 | 等它跑完 | 固定，測試見 H-26 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
-| bots | `relay_requests` 的時間溢位 | panic | 待裁示：Go 要回什麼 |
+| bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
-| cut | supervisor 清單、排程歷史、`translate-records` 的重複參數取第一個；`panes` 的 `unowned` 取第一個 | 400；取最後一個 | 待裁示 |
 
 ## 11. 等 Rust 建置恢復才能做
 
@@ -364,6 +367,6 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| `/relay/spawn/*` 一直轉 Rust | `RouteGap` 等一個名為 `models-refresh` 的迴圈，Rust 與 Go 都沒有這個迴圈；應改查 `c.run.modelsRefresh`。B-7 要等這個修好才測得到 Go 端 | `C/wire_api_relay.go`、`C/wire_runners_gaps.go` |
-| 審查補派 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過 | #2527 |
+| `/relay/spawn/*` 一直轉 Rust | `RouteGap` 等一個名為 `models-refresh` 的迴圈，Rust 與 Go 都沒有這個迴圈；應改查 `c.run.modelsRefresh`。bots 領域修改中，B-7 等它合入再派 | `C/wire_api_relay.go`、`C/wire_runners_gaps.go` |
+| W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。由 `opus-high-cc1` 補審，排在各領域的合併審查之後 | #2527 |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |

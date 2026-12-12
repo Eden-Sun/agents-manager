@@ -37,10 +37,9 @@ const (
 )
 
 type apiRelayWiring struct {
-	deps        *relay.Deps
-	watch       *live.Relay
-	cluster     *apiRelayCluster
-	notePurpose func(ctx context.Context, host, pane string, bot db.Bot, purpose string) error
+	deps    *relay.Deps
+	watch   *live.Relay
+	cluster *apiRelayCluster
 }
 
 func wireAPIRelay(c *core) {
@@ -104,15 +103,6 @@ func (c *core) relayPreflight() start.Preflight {
 		}
 	}
 	return nil
-}
-
-func (c *core) hasLoop(name string) bool {
-	for _, l := range c.loops {
-		if l.name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func relayBot(ctx context.Context, store *db.CoreStore, id string) (*db.Bot, error) {
@@ -237,12 +227,10 @@ func (s apiRelaySupport) RouteGap(route string) string {
 	switch {
 	case (route == relayRoutePane || route == relayRouteClaim) && c.reconcileRunner() == nil:
 		return "reconcile.Runner"
-	case (route == relayRoutePane || permits) && c.api.relay.notePurpose == nil:
+	case route == relayRoutePane && c.run.reconcile.scan == nil:
 		return "reconcile.PaneScan.NotePurpose"
-	case permits && c.relayPreflight() == nil:
-		return "start.Preflight.Pretrust"
-	case permits && !c.hasLoop("models-refresh"):
-		return "models-refresh"
+	case permits:
+		return c.spawnPermitGap()
 	}
 	return ""
 }
@@ -274,15 +262,15 @@ func (s apiRelaySupport) PretrustForStart(ctx context.Context, parentID, kind st
 }
 
 func (s apiRelaySupport) NotePurpose(ctx context.Context, host, pane, botID, purpose string) error {
-	note := s.c.api.relay.notePurpose
-	if note == nil {
+	scan := s.c.run.reconcile.scan
+	if scan == nil {
 		return apiPortMissing("reconcile.PaneScan.NotePurpose")
 	}
 	bot, err := relayBot(ctx, s.c.store, botID)
 	if err != nil {
 		return err
 	}
-	return note(ctx, host, pane, *bot, purpose)
+	return scan.NotePurpose(ctx, host, pane, *bot, purpose)
 }
 
 func (s apiRelaySupport) ClaimForRun(ctx context.Context, botID, parentRun, pane string) error {

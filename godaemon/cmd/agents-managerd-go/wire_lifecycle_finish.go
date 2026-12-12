@@ -27,6 +27,9 @@ func wireLifecycleFinish(c *core) error {
 	c.lcRun.peers.RefreshBackgroundJobs = func(ctx context.Context, run db.Run, kind string) bool {
 		return jobs.Refresh(ctx, run, kind, io.ReadVisible)
 	}
+	c.lcRun.peers.ReadBackgroundJobs = func(ctx context.Context, run db.Run, kind string) (uint32, bool) {
+		return jobs.ReadOnce(ctx, run, kind, io.ReadVisible)
+	}
 	c.rt.SystemMessages = systemMessages{c}
 	c.hosts.conns.peers.BeforeDetect = c.resubscribeAndReplay
 	return nil

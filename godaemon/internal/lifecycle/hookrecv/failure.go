@@ -150,7 +150,7 @@ func quotaLineOf(candidates ...*string) *string {
 	return nil
 }
 
-func failureDetail(p any) *string {
+func FailureDetail(p any) *string {
 	for _, k := range []string{"reason", "failure_reason", "stop_reason", "error_type", "errorType", "subtype", "error", "message", "detail"} {
 		x, _ := get(p, k)
 		switch v := x.(type) {

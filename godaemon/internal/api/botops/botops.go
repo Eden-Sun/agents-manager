@@ -65,6 +65,7 @@ type Runtime struct {
 	Files    Files
 
 	LifecycleGate func() error
+	RotateGate    func() error
 	PaneGate      func() error
 	RestoreGate   func() error
 }
@@ -75,7 +76,7 @@ func Configure(rt Runtime) error {
 	if rt.Store == nil || rt.Tasks == nil || rt.Locks == nil || rt.Config == nil || rt.Emit == nil ||
 		rt.RefuseHandedOff == nil || rt.RevokeShare == nil || rt.InsertSystemNote == nil || rt.RestoreRemote == nil ||
 		rt.Starter == nil || rt.Restarts == nil || rt.Intents == nil || rt.Spawns == nil || rt.Panes == nil || !rt.Files.wired() ||
-		rt.LifecycleGate == nil || rt.PaneGate == nil || rt.RestoreGate == nil {
+		rt.LifecycleGate == nil || rt.RotateGate == nil || rt.PaneGate == nil || rt.RestoreGate == nil {
 		return ErrMissingDeps
 	}
 	current.Store(&rt)
@@ -87,12 +88,13 @@ func Reset() { current.Store(nil) }
 func init() {
 	route(http.MethodPost, "/api/bots/{id}/fork", (*Runtime).lifecycleGate, forkBot)
 	route(http.MethodPost, "/api/bots/{id}/restore", (*Runtime).restoreGate, restoreBot)
-	route(http.MethodPost, "/api/bots/{id}/credential/rotate", (*Runtime).lifecycleGate, rotateCredential)
+	route(http.MethodPost, "/api/bots/{id}/credential/rotate", (*Runtime).rotateGate, rotateCredential)
 	route(http.MethodPost, "/api/bots/{id}/pane/move-to-tab", (*Runtime).paneGate, movePaneToTab)
 	route(http.MethodPut, "/api/bots/{id}/role", (*Runtime).roleGate, putRole)
 }
 
 func (rt *Runtime) lifecycleGate() error { return rt.LifecycleGate() }
+func (rt *Runtime) rotateGate() error    { return rt.RotateGate() }
 func (rt *Runtime) paneGate() error      { return rt.PaneGate() }
 func (rt *Runtime) restoreGate() error   { return rt.RestoreGate() }
 
