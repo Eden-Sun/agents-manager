@@ -137,6 +137,7 @@ type HerdrPort interface {
 	ModeMarker
 	Ping(ctx context.Context, fence HostFence) (HerdrPong, error)
 	Subscribe(ctx context.Context, fence HostFence, session SessionID, subscriptions []map[string]any) (HerdrSubscription, error)
+	SessionSnapshot(ctx context.Context, fence HostFence, session SessionID) (json.RawMessage, error)
 
 	PaneList(ctx context.Context, fence HostFence, session SessionID, workspaceID string) ([]HerdrPaneInfo, error)
 	PaneGet(ctx context.Context, fence HostFence, session SessionID, paneID string) (*HerdrPaneInfo, error)

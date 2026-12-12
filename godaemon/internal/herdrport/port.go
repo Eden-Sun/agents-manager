@@ -129,6 +129,10 @@ func (p *Port) Subscribe(ctx context.Context, fence ports.HostFence, session por
 	return newSubscription(sub), nil
 }
 
+func (p *Port) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
+	return call(p, ctx, fence, session, (*herdr.Client).SessionSnapshot)
+}
+
 func (p *Port) PaneList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrPaneInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrPaneInfo, error) {
 		panes, err := c.PaneList(workspaceID)
