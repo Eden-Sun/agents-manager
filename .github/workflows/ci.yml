@@ -171,6 +171,10 @@ jobs:
           echo "$RUNNER_TEMP/stub-bin" >> "$GITHUB_PATH"
       # cargo test 會同時編 daemon 的 lib 與 lib test，兩支大 rustc 疊起來超過 16 GB 會被 OOM 殺掉；
       # 先單獨把 lib test 編好，check.sh 裡的 cargo test 只剩較小的 lib／bin／整合測試要編。
+      # shell_identity_delete 與 identity_sync 的測試要真的 zsh；ubuntu-latest 沒預裝（Mac 有）。
+      - name: 裝 zsh（Linux）
+        if: ${{ needs.parts.outputs.daemon == 'true' && runner.os == 'Linux' }}
+        run: sudo apt-get install -y --no-install-recommends zsh
       - name: 先單獨編 daemon lib test（Linux 記憶體）
         if: ${{ needs.parts.outputs.daemon == 'true' && runner.os == 'Linux' }}
         run: cargo test -p agents-managerd --locked --lib --no-run
