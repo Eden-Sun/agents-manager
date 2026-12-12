@@ -3,9 +3,13 @@ package shadow_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shadow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -288,5 +292,88 @@ func TestLimitUntilSlacksOnlyWhenDerivedFromTheHitTime(t *testing.T) {
 	}
 	if n := diff(ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.613Z"), ev("2026-12-10T16:02:42.613Z", "2026-12-10T21:02:42.614Z")); n == 0 {
 		t.Fatal("expected at+5h but actual at+5h+1ms is not the same fallback, its 1ms drift must differ")
+	}
+}
+
+func TestULIDRefsAgreeWithIDsLearnedFromHTTP(t *testing.T) {
+	const e1, e2 = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P"
+	const a1, a2 = "01M9G2DGE5AAAAAAAAAAAAAAAA", "01M9G2DGJ4TRF32EDHJPZ4QNWH"
+	at := "2026-12-10T01:00:00.000Z"
+	_, initDB := testdb.Fresh(t, refsInit)
+	_, expDB := testdb.Fresh(t, refsSeed([2]string{e1, e2}, [2]string{"x", "x"}, [2]string{at, at}))
+	_, actDB := testdb.Fresh(t, refsSeed([2]string{a2, a1}, [2]string{"x", "x"}, [2]string{at, at}))
+	rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
+		NormalizeNewULIDs: true, RemapULIDRefs: true, NormalizedULIDs: map[string]int{},
+		ActualIDs: map[string]string{a1: e1, a2: e2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.RowsDiff != 0 {
+		t.Fatalf("rows paired through HTTP were reported as different: %+v", rep.Diffs)
+	}
+}
+
+func TestULIDRefsPairByLearnedIDBeforeContent(t *testing.T) {
+	const e1, e2 = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P"
+	const a1, a2 = "01M9G2DGE5AAAAAAAAAAAAAAAA", "01M9G2DGJ4TRF32EDHJPZ4QNWH"
+	const early, late = "2026-12-10T01:00:00.000Z", "2026-12-10T02:00:00.000Z"
+	_, initDB := testdb.Fresh(t, refsInit)
+	_, expDB := testdb.Fresh(t, refsSeed([2]string{e1, e2}, [2]string{"x", "x"}, [2]string{early, late}))
+	_, actDB := testdb.Fresh(t, refsSeed([2]string{a1, a2}, [2]string{"x", "x"}, [2]string{late, early}))
+	rep, err := shadow.DiffDB(context.Background(), initDB, expDB, actDB, shadow.DiffOptions{
+		NormalizeNewULIDs: true, RemapULIDRefs: true, NormalizedULIDs: map[string]int{},
+		ActualIDs: map[string]string{a1: e1, a2: e2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.RowsDiff == 0 {
+		t.Fatal("two rows whose contents were swapped were paired by content and reported as equal")
+	}
+}
+
+type existingRowDriver struct{ learned map[string]string }
+
+func (d *existingRowDriver) Handle(_ context.Context, env *shadow.Env, e shadow.TraceEntry) (bool, error) {
+	env.IDs.Learn([]byte(`{"id":"`+existingA+`"}`), []byte(`{"id":"`+existingB+`"}`))
+	d.learned = env.IDs.Reverse()
+	env.RecordHTTP(shadow.CapturedHTTP{
+		Seq: e.Seq, TSMs: e.TSMs, Window: env.CurrentWindow(), Method: "GET", RouteOwnedByGo: true,
+		RoutePattern: "GET /api/projects/{id}/ledger", ExpectedStatus: 200, ActualStatus: 200,
+		ExpectedBody: []byte(`{"created_at":"2026-12-10T00:00:00.100Z"}`),
+		ActualBody:   []byte(`{"created_at":"2026-12-10T00:00:00.200Z"}`),
+	})
+	return true, nil
+}
+
+const existingA, existingB = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P"
+
+func TestRunTreatsInitialRowsAsFixed(t *testing.T) {
+	seed := `
+INSERT INTO projects (id, path, label, created_at) VALUES ('` + existingA + `', '/a', 'a', '2026-12-10T00:00:00.100Z');
+INSERT INTO projects (id, path, label, created_at) VALUES ('` + existingB + `', '/b', 'b', '2026-12-10T00:00:00.100Z');
+`
+	dir, _ := testdb.Fresh(t, seed)
+	end := time.Date(2026, 12, 10, 0, 0, 1, 0, time.UTC).UnixMilli()
+	bundle := filepath.Join(t.TempDir(), fmt.Sprintf("boot-%d-55-0", end))
+	if err := os.MkdirAll(bundle, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	copySQLiteFile(t, db.Path(dir), filepath.Join(bundle, shadow.InitDBFile))
+	copySQLiteFile(t, db.Path(dir), filepath.Join(bundle, shadow.FinalDBFile))
+	writeJSONL(t, filepath.Join(bundle, shadow.TraceFile), []any{map[string]any{
+		"seq": 1, "kind": "http", "started_ms": end - 1000, "ts_ms": end, "pid": 55, "method": "GET", "path": "/x", "status": 200,
+	}})
+	d := &existingRowDriver{}
+	rep, err := shadow.Run(context.Background(), shadow.RunOptions{BundleDir: bundle, Driver: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.learned) != 0 {
+		t.Fatalf("ids from init.sqlite3 were paired: %v", d.learned)
+	}
+	if rep.HTTP.Diff != 1 {
+		t.Fatalf("a wrong created_at on a row from init.sqlite3 was tolerated: %+v", rep.HTTP)
 	}
 }

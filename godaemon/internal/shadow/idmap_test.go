@@ -34,6 +34,7 @@ func TestWSOutAfterHerdrSnapshotIsNotAttributedToTheNextRequest(t *testing.T) {
 		{Seq: 2, Kind: "ws_out", TSMs: 1000, Raw: raw(`{"ws_seq":1,"event_kind":"project_changed","data":{}}`)},
 		{Seq: 3, Kind: "ws_out", TSMs: 1001, Raw: raw(`{"ws_seq":2,"event_kind":"draft_updated","data":{}}`)},
 		{Seq: 4, Kind: "herdr_read", Raw: raw(`{"method":"agent.list","ok":true}`)},
+		{Seq: 5, Kind: "herdr_read", Raw: raw(`{"method":"session.snapshot","ok":true}`)},
 		{Seq: 5, Kind: "ws_out", TSMs: 1002, Raw: raw(`{"ws_seq":3,"event_kind":"ledger_updated","data":{}}`)},
 	}}
 	evs, err := b.WSOuts()
@@ -70,13 +71,65 @@ func TestIDMapOnlyPairsDistinctULIDsAtTheSamePosition(t *testing.T) {
 
 func TestOnlyMatchingStatusesWithARecordedBodyTeachIDs(t *testing.T) {
 	body := json.RawMessage(`{"id":"01M9G2DGE2PX5CJ7G8H2SWW0VD"}`)
-	if !learnsIDs(200, 200, body) {
+	if !learnsIDs("POST", 200, 200, body) {
 		t.Fatal("same status with a recorded body must teach ids")
 	}
-	if learnsIDs(200, 404, body) || learnsIDs(404, 200, body) {
+	if learnsIDs("GET", 200, 200, body) || learnsIDs("HEAD", 200, 200, body) {
+		t.Fatal("a read cannot create ids")
+	}
+	if learnsIDs("POST", 200, 404, body) || learnsIDs("POST", 404, 200, body) {
 		t.Fatal("a status mismatch must not teach ids")
 	}
-	if learnsIDs(200, 200, json.RawMessage(`{"omitted":true,"reason":"stream"}`)) {
+	if learnsIDs("POST", 200, 200, json.RawMessage(`{"omitted":true,"reason":"stream"}`)) {
 		t.Fatal("an omitted body must not teach ids")
+	}
+}
+
+func TestSnapshotRuleYieldsToTheRecordedRequestStart(t *testing.T) {
+	http := []CapturedHTTP{{Seq: 9, TSMs: 9000, StartedMS: 1000}}
+	if _, ok := attributedHTTPWindow(WSOutEntry{TraceSeq: 3, TSMs: 1500, Reconcile: true}, http); !ok {
+		t.Fatal("an event inside the request must stay attributed even after a snapshot or a long request")
+	}
+	if _, ok := attributedHTTPWindow(WSOutEntry{TraceSeq: 3, TSMs: 999}, http); ok {
+		t.Fatal("an event before the request started is not the request's")
+	}
+}
+
+func TestIDMapNeverPairsIDsThatAlreadyExisted(t *testing.T) {
+	const a, b, fresh = "01M9G2DGE2PX5CJ7G8H2SWW0VD", "01M9G2DGJ295VF0P72TS21PN7P", "01M9G2DGE5AAAAAAAAAAAAAAAA"
+	body := func(id string) []byte { return []byte(`{"id":"` + id + `"}`) }
+	var m IDMap
+	m.Fix(map[string]bool{a: true, b: true})
+	m.Learn(body(a), body(b))
+	m.Learn(body(fresh), body(b))
+	m.Learn(body(a), body(fresh))
+	if got := m.Reverse(); len(got) != 0 {
+		t.Fatalf("learned an existing id: %v", got)
+	}
+	var same IDMap
+	same.Learn(body(a), body(a))
+	same.Learn(body(a), body(b))
+	same.Learn(body(b), body(a))
+	if got := same.Reverse(); len(got) != 0 {
+		t.Fatalf("an id both sides agreed on was remapped: %v", got)
+	}
+}
+
+func TestInitialTimestampsAreComparedExactly(t *testing.T) {
+	const old, wrong = "2026-12-12T04:00:00.100Z", "2026-12-12T04:00:00.200Z"
+	win := TimeWindow{Seq: 1, StartMS: 1797047999000, EndMS: 1797048001000}
+	diff := func(initial map[string]bool) int {
+		return DiffHTTP([]CapturedHTTP{{
+			Seq: 1, Method: "GET", RouteOwnedByGo: true, RoutePattern: "GET /api/projects/{id}/ledger", Window: win,
+			ExpectedStatus: 200, ActualStatus: 200,
+			ExpectedBody: json.RawMessage(`{"items":[{"created_at":"` + old + `"}]}`),
+			ActualBody:   json.RawMessage(`{"items":[{"created_at":"` + wrong + `"}]}`),
+		}}, DiffOptions{WriteTimestampWhitelist: []string{"http.GET /api/projects/{id}/ledger.created_at"}, InitialTimestamps: initial}).Diff
+	}
+	if diff(nil) != 0 {
+		t.Fatal("a timestamp written during the replay must stay tolerated")
+	}
+	if diff(map[string]bool{old: true}) != 1 {
+		t.Fatal("a wrong created_at on an existing row must be reported")
 	}
 }

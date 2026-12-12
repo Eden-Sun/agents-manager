@@ -261,7 +261,7 @@ func (b *Bundle) WSOuts() ([]WSOutEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		ev.Reconcile = afterSnapshot
+		ev.Reconcile = afterSnapshot && ev.EventKind == "project_changed"
 		afterSnapshot = false
 		out = append(out, ev)
 	}

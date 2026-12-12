@@ -11,6 +11,18 @@ type IDMap struct {
 	mu    sync.Mutex
 	toAct map[string]string
 	toExp map[string]string
+	fixed map[string]bool
+}
+
+func (m *IDMap) Fix(ids map[string]bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fixed == nil {
+		m.fixed = make(map[string]bool, len(ids))
+	}
+	for id := range ids {
+		m.fixed[id] = true
+	}
 }
 
 func (m *IDMap) Learn(expected, actual []byte) {
@@ -20,6 +32,9 @@ func (m *IDMap) Learn(expected, actual []byte) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fixed == nil {
+		m.fixed = make(map[string]bool)
+	}
 	if m.toAct == nil {
 		m.toAct = make(map[string]string)
 		m.toExp = make(map[string]string)
@@ -49,7 +64,13 @@ func (m *IDMap) walk(e, a any) {
 		}
 	case string:
 		as, ok := a.(string)
-		if !ok || as == ev || !isULIDString(ev) || !isULIDString(as) {
+		if !ok || !isULIDString(ev) || !isULIDString(as) || m.fixed[ev] || m.fixed[as] {
+			return
+		}
+		if as == ev {
+			if m.toAct[ev] == "" && m.toExp[as] == "" {
+				m.fixed[ev] = true
+			}
 			return
 		}
 		if _, seen := m.toAct[ev]; seen {

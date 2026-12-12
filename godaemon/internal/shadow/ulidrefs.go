@@ -29,13 +29,13 @@ type refTable struct {
 	act     []map[string]sql.NullString
 }
 
-func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tables []string, ignoreColSet, ignoreTblSet, tsSet map[string]bool) (*ulidRefs, error) {
+func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tables []string, ignoreColSet, ignoreTblSet, tsSet map[string]bool, actualIDs map[string]string) (*ulidRefs, error) {
 	var work []refTable
 	for _, table := range tables {
 		if ignoreTblSet[strings.ToLower(table)] {
 			continue
 		}
-		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table)
+		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table, actualIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +63,7 @@ func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, ta
 	return refs, nil
 }
 
-func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string) (refTable, bool, error) {
+func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string, actualIDs map[string]string) (refTable, bool, error) {
 	cols, err := tableColumns(ctx, expectedDB, table)
 	if err != nil {
 		return refTable{}, false, nil
@@ -93,8 +93,9 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 	for _, side := range []struct {
 		conn *sql.DB
 		dst  *[]map[string]sql.NullString
-	}{{expectedDB, &t.exp}, {actualDB, &t.act}} {
-		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil, nil)
+		ids  map[string]string
+	}{{expectedDB, &t.exp, nil}, {actualDB, &t.act, actualIDs}} {
+		rows, err := readTableRows(ctx, side.conn, table, cols, false, false, nil, side.ids)
 		if err != nil {
 			return refTable{}, false, fmt.Errorf("read %s for ulid refs: %w", table, err)
 		}
@@ -147,7 +148,17 @@ func pairRefTable(t refTable, refs, fresh, next *ulidRefs, ignoreColSet, tsSet m
 	}
 	usedAct := make([]bool, len(act))
 	var restExp []keyed
+	var open []keyed
 	for _, e := range exp {
+		j := slices.IndexFunc(act, func(a keyed) bool { return a.id == e.id })
+		if j < 0 {
+			open = append(open, e)
+			continue
+		}
+		usedAct[j] = true
+		assign(e.id, e.id)
+	}
+	for _, e := range open {
 		found := false
 		for j, a := range act {
 			if !usedAct[j] && a.sig == e.sig {
@@ -366,7 +377,7 @@ func prepareULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, 
 		return nil, err
 	}
 	return buildULIDRefs(ctx, initDB, expectedDB, actualDB, mergeSortedStrings(expTables, actTables),
-		buildIgnoreSet(normalizeList(opts.IgnoreDBColumns)), buildIgnoreSet(normalizeList(opts.IgnoreDBTables)), opts.tsWhitelist())
+		buildIgnoreSet(normalizeList(opts.IgnoreDBColumns)), buildIgnoreSet(normalizeList(opts.IgnoreDBTables)), opts.tsWhitelist(), opts.ActualIDs)
 }
 
 func (r *ulidRefs) substitute(v any, expected bool) any {
