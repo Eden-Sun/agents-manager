@@ -138,9 +138,10 @@ func (f *fakeRunner) counts() (installs, probes, versionReads, restarts int) {
 }
 
 type fakeHosts struct {
-	mu      sync.Mutex
-	entries map[ports.HostID]hostexec.HostEntry
-	gens    map[ports.HostID]uint64
+	mu        sync.Mutex
+	entries   map[ports.HostID]hostexec.HostEntry
+	gens      map[ports.HostID]uint64
+	beforeRun func()
 }
 
 func newFakeHosts() *fakeHosts {
@@ -182,6 +183,10 @@ func (h *fakeHosts) IsCurrent(_ context.Context, fence ports.HostFence) (bool, e
 }
 
 func (h *fakeHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if hook := h.beforeRun; hook != nil {
+		h.beforeRun = nil
+		hook()
+	}
 	ok, err := h.IsCurrent(ctx, fence)
 	if err != nil || !ok {
 		return false, err
