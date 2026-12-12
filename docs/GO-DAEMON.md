@@ -1593,7 +1593,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 ## P3 模型清單 runner（P3-4l，`internal/runners/runaux`）
 
-套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
+套件名用 `runaux`（`aux` 是 Windows 保留字）。App 狀態不進 appstate：以消費端小介面表達（`HostTable`、`ToolLookup`、`KindPrefs`、`AgyPanePort`、`ClaudeModelsAPI`、`ClaudeKeySource`、`PushSink`），由接線單組裝。外部 I/O 一律走 `ports`（`HostExecPort`、`StdioSpawner`、`LocalFS`、`Clock`、`BgTasks`）。接線在 `wire_runners_models.go`、`wire_runners_push.go`：live 用 `hostexec.Stdio`（`runnerSpawn{c}`，codex 結構化歷史也用它）、`keyfile.Store` 與 `anthropic.ModelsClient`，其他模式一律拒絕；本機 codex RPC 的 20 秒上限含找執行檔的時間。JSON 走 `serdejson`，TOML 走 BurntSushi/toml，時間戳走 `db.Now`。
 
 ### 已移植（P3-4l-0、P3-4l-a、P3-4l-b、P3-4l-c、P3-4l-d）
 
@@ -3450,7 +3450,8 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 | `GET /api/mem/processes/pane` | `Mem` | 使用者 |
 | `GET /api/codex/stop-hook`、`POST …/trust` | `StopHook` | 使用者；bot（含 fleet operator）轉 Rust |
 
-- `c.misc.push` 是唯一的 `webpush.Service`：在席、去重與檔案鎖都在這顆實例裡，日後的推播迴圈與 `schedulePush` 必須共用它。shadow 下送推播的 port 是 `denyPort`。
+- `c.misc.push` 是唯一的 `webpush.Service`：在席、去重與檔案鎖都在這顆實例裡，推播迴圈與 `schedulePush` 共用它。shadow 下送推播的 port 是 `denyPort`。
+- 推播內容的三個來源在 `wire_runners_pushtext.go` 與 `c.blockedText()`：值不值得推用 `c.lcPoll.judge`（出錯或沒有分數就照推）；譯文用 `c.run.translate`，就是 `wireAIText` 建的那一顆 `msgtranslate.Service`，跟網頁共用快取與每小時上限，等 20 秒、逾時或失敗用原文；blocked 的原因用 life 的 `promptBlockedText`。`ai_text` 排在 `misc_writes` 之後，所以譯文在呼叫當下才讀 `c.run.translate`。
 - `PUT /api/judge/settings` 寫 `[judge]` 走 `config.Store`。有帶 token 時先寫同目錄的 0600 暫存檔，設定寫成功才 rename 過去；rename 失敗就還原設定並回 502。金鑰不進回應、錯誤與 log。shadow 下不讀金鑰檔，也寫不到 shadow 根目錄外。
 - 撞題檢查用 `c.pending.judge` 那一顆 judge，回 202 後在背景跑；judge 停用或讀不到金鑰時仍回 202。
 - 砍行程的守門都在 `memproc.Service.Kill`（重新取樣、同一顆行程、herdr 樹內、不是 herdr／daemon／bot）；pid 與 signal 的格式在查主機之前先擋。shadow 下取樣與送訊號都被拒。

@@ -8,21 +8,16 @@ const (
 	gapCodexNotice    = "codex notice capture"
 	gapAdoptedCapture = "adopted capture"
 	gapTurnEvent      = "turn event"
-	gapPushTexts      = "webpush texts"
 )
 
 var runnersGaps = map[string]string{
-	gapPaneWatch:         "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	"probe sockets":      "host：HerdrProbeClients.Sockets 與 probews.Sessions.SocketOf；未接前探測用的 workspace 認不出來",
-	"grok probe client":  "host：ports.HerdrPaneInfo 沒有 agent_status，grok 額度探測開不了 pane",
-	"codex app-server":   "codex 額度與模型清單的 StdioSpawner；shadow 一律拒絕",
-	"own shell panes":    "api：hostshell.Service 進 core 後，共用主機的 owned 要併入自己開的 shell pane；未接前那些 pane 當成別人的，不碰",
-	"login prompt clear": "life：loginprompt 的 clear 要接 c.hosts.recheck.ClearPrompt",
-	gapPushTexts:         "webpush 的 PushWorth（judge 的值不值得通知）、Translator（msgtranslate.Service 還留在 wireAIText 裡）、BlockedText（life）未給：該推的照推、用原文；補在 c.misc.push",
-	"claude models API":  "讀 Claude 金鑰與外連在 shadow 一律拒絕；新模型通知只看本機清單",
-	"shim refresh":       "host：主機連上後 remote purge 已接、shim refresh 未接",
-	"isolated instance":  "life：c.lcRun.run.Base.Instance 是空的；remote trash／purge 與 Purger 用同一個值，切 live 前要給隔離實例名",
-	"models-refresh":     "Rust 沒有週期迴圈，是 /models 沒命中快取時才起的單次工作；c.run.modelsRefresh 已建，api 的 models handler 要呼叫它",
+	gapPaneWatch:                "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
+	"probe sockets":             "host：HerdrProbeClients.Sockets 與 probews.Sessions.SocketOf；未接前探測用的 workspace 認不出來",
+	"grok probe client":         "host：ports.HerdrPaneInfo 沒有 agent_status，grok 額度探測開不了 pane",
+	"own shell panes":           "host：c.hostSvc.shells 已建，但 hostshell.Service 沒有不碰 herdr 就能讀登記表的方法（Rust own_shell_panes 回 workspace、pane）；有了之後在 loadSharedOwned 併入，未接前那些 pane 當成別人的，不碰",
+	"isolated instance":         "life：c.lcRun.run.Base.Instance 是空的；remote trash／purge 與 Purger 用同一個值，切 live 前要給隔離實例名",
+	"launcher codex app-server": "life：launcherSources 的 ModelSources.Spawn 沒給；啟動路徑沒命中模型快取時問不到本機 codex 清單，接 runnerSpawn{c}",
+	"relay models-refresh":      "bots（wire_api_relay.go）：RouteGap 還在等名為 models-refresh 的迴圈，Rust 與這裡都沒有這個迴圈，開子 agent 的路由因此一直轉 Rust；改查 c.run.modelsRefresh",
 }
 
 func runnerHookUnwired(what string, args ...any) {
