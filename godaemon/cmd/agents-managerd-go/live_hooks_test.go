@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
 
 type liveHookLog struct {
@@ -143,7 +144,7 @@ func TestLiveAPIAndSupervisorHooksReachTheirWiredServices(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	l := supervisorLifecycle{c}
+	l := supervisorSetup(c).Lifecycle()
 	check("start", l.StartBot(ctx, "fake-bot"))
 	check("stop", l.StopBot(ctx, "fake-bot"))
 	check("prompt", l.PromptControlPlane(ctx, "fake-bot", "fake", "fake", "fake"))
@@ -157,13 +158,16 @@ func TestLiveAPIAndSupervisorHooksReachTheirWiredServices(t *testing.T) {
 	check("herdr wake", err)
 	_, err = c.herdrNotify(ctx, "fake-bot", "fake", "fake")
 	check("herdr notify", err)
-	_, _, err = c.triageHealthProbe(ctx)
+	_, _, err = c.sup.w.Probes.ReleaseTriageHealthProbe(ctx)
 	check("triage", err)
-	if c.deploy.now == nil {
-		t.Fatal("deploy service is not wired")
+	if errors.Is(err, supwire.ErrNotPorted) {
+		t.Errorf("triage: %v", err)
 	}
-	_, err = c.deploy.now.DeployBehind(ctx)
+	_, err = c.sup.w.Probes.DeployBehind(ctx)
 	check("deploy", err)
+	if errors.Is(err, supwire.ErrNotPorted) {
+		t.Errorf("deploy: %v", err)
+	}
 	sink := apibotSink{c}
 	_, err = sink.Emit(ctx, ports.EventEnvelope{})
 	check("event sink", err)
