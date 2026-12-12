@@ -18,7 +18,7 @@ func wireHostMuse(c *core) {
 	auth := c.hosts.auth
 	models := runaux.NewModels(runaux.ModelsDeps{
 		Exec:  c.rt.HostExec,
-		Hosts: runaux.AuthorityHostTable{Auth: auth, Hosts: auth},
+		Hosts: runaux.AuthorityHostTable{Auth: auth, Hosts: auth, Entries: auth},
 		Tools: runnerswire.Tools{View: c.hosts.tools, Config: c.configIdentities, Homes: auth},
 	})
 	c.hostSvc.muse = &rq.MuseDeps{

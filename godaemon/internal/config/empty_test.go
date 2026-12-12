@@ -36,10 +36,8 @@ func TestAHandWrittenEmptyArrayIsTheDefaultAndDoesNotBlockWrites(t *testing.T) {
 	} {
 		path := scratch(t, "[server]\nlisten = 'a'  # mine\n\n"+section)
 		text := write(t, path, func(c *config.Config) error { c.Server.Listen = "b"; return nil })
-		if !strings.Contains(text, "listen = \"b\"  # mine") {
-			t.Fatalf("%s: the unrelated write must land:\n%s", section, text)
-		}
-		if strings.Contains(text, "= []") || strings.Contains(text, strings.SplitN(section, "\n", 2)[0]) {
+		want := "projects = []\n[server]\nlisten = \"b\"  # mine\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n"
+		if text != want {
 			t.Fatalf("%s: an empty array is the default and its section goes away like in Rust:\n%s", section, text)
 		}
 	}
@@ -190,7 +188,7 @@ func TestAnEmptyMapInAnUnownedSectionDoesNotCountAsAnEdit(t *testing.T) {
 		c.Server.Listen, c.Agents.Projects = "b", map[string]config.AgentMdFiles{}
 		return nil
 	})
-	if text != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
+	if text != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n" {
 		t.Fatalf("%q", text)
 	}
 }

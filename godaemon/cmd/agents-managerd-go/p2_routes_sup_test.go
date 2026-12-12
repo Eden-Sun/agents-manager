@@ -1,6 +1,13 @@
 package main
 
 var supP2Routes = map[string][]string{
+	"deploy": {
+		"POST /api/deploy/now",
+		"POST /api/deploy/wait/escalate",
+		"POST /api/deploy/wait/dismiss",
+		"POST /api/services/daemon-swap/probe/{id}",
+		"POST /api/services/daemon-swap/restart-window",
+	},
 	"herdr-maintenance": {
 		"POST /api/supervisor/herdr-maintenance/open",
 		"POST /api/supervisor/herdr-maintenance/end",
@@ -14,11 +21,16 @@ var supP2Routes = map[string][]string{
 		"POST /api/release-triage/verdicts",
 	},
 	"supervisor": {
+		"POST /api/supervisor/cli",
 		"PUT /api/supervisor/handoff",
 		"POST /api/supervisor/inbox/{id}/ack",
 		"POST /api/supervisor/ops-alerts",
 		"PUT /api/supervisor/persona",
 		"POST /api/supervisor/persona/adopt-embedded",
+		"PUT /api/supervisor/responder/persona",
+		"POST /api/supervisor/responder/setup",
+		"POST /api/supervisor/responder/start",
+		"POST /api/supervisor/responder/stop",
 		"POST /api/supervisor/setup",
 		"POST /api/supervisor/start",
 		"POST /api/supervisor/stop",

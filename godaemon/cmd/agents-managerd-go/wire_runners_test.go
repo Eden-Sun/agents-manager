@@ -205,7 +205,7 @@ func watchedShadowCore(t *testing.T, edit func(*options)) (*core, *outsideWatch)
 		edit(&opts)
 	}
 	w := watchOutside(t, opts)
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/promote"
 )
 
@@ -45,7 +47,7 @@ func pr1Options(t *testing.T, repo, cfgDir, dataDir *string) func(*options) {
 		toml := "[server]\nherdr_session = \"default\"\n" +
 			"[[identities]]\nname = \"cc1\"\nkind = \"claude\"\nhost = \"local\"\n[identities.env]\nCLAUDE_CONFIG_DIR = \"" + *cfgDir + "\"\n" +
 			"[[projects]]\nid = \"pr1proj\"\npath = \"" + *repo + "\"\nlabel = \"P\"\nhost = \"local\"\n" +
-			"[[projects.bots]]\nid = \"pr1parent\"\nname = \"parent\"\nkind = \"claude\"\n[[projects.bots]]\nid = \"pr1child\"\nname = \"kid\"\nkind = \"claude\"\n"
+			"[[projects.bots]]\nid = \"pr1parent\"\nname = \"parent\"\nkind = \"claude\"\n"
 		if err := os.WriteFile(filepath.Join(o.dataDir, "config.toml"), []byte(toml), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -66,16 +68,48 @@ func pr1Seed(t *testing.T, c *core, repo, cfgDir string) (string, string) {
 	pr1Exec(t, c, "INSERT INTO projects(id,path,label,host,created_at) VALUES('pr1proj',?,'P','local','t')", repo)
 	pr1Exec(t, c, "INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('pr1parent','pr1proj','parent','claude','tok0','t')")
 	pr1Exec(t, c, "INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,managed_by,parent_bot_id,identity) VALUES('pr1child','pr1proj','kid','claude','tok1','t','child','pr1parent','cc1')")
-	pr1Exec(t, c, "INSERT INTO runs(id,bot_id,state,started_at,native_session_id,transcript_path) VALUES('pr1run','pr1child','exited','2026-01-01T00:00:00Z',?,?)", pr1SID, src)
+	pr1Exec(t, c, "INSERT INTO runs(id,bot_id,state,started_at,native_session_id,transcript_path) VALUES('pr1run','pr1child','running','2026-01-01T00:00:00Z',?,?)", pr1SID, src)
 	return src, body
 }
 
-type pr1StartDeps struct {
+type pr1LiveDeps struct {
 	promote.Deps
-	c *core
+	c         *core
+	src       string
+	stopCalls int
+	order     *[]string
+	onStop    func()
 }
 
-func (d pr1StartDeps) StartResume(ctx context.Context, botID string) (string, error) {
+func (d *pr1LiveDeps) mark(step string) {
+	if d.order != nil {
+		*d.order = append(*d.order, step)
+	}
+}
+
+func (d *pr1LiveDeps) LocateLive(context.Context, *promote.ActiveRun) (promote.Located, error) {
+	return promote.Located{SessionID: pr1SID, Src: d.src}, nil
+}
+
+func (d *pr1LiveDeps) StopBotLocked(ctx context.Context, _ ports.BotLockGuard) error {
+	d.stopCalls++
+	d.mark("stop")
+	if _, err := d.c.conn.ExecContext(ctx, "UPDATE runs SET state='exited' WHERE bot_id='pr1child' AND state='running'"); err != nil {
+		return err
+	}
+	if d.onStop != nil {
+		d.onStop()
+	}
+	return nil
+}
+
+func (d *pr1LiveDeps) AddBotToConfig(ctx context.Context, projectID string, b config.BotCfg) error {
+	d.mark("addbot")
+	return d.Deps.AddBotToConfig(ctx, projectID, b)
+}
+
+func (d *pr1LiveDeps) StartResume(ctx context.Context, botID string) (string, error) {
+	d.mark("start")
 	runID := "pr1newrun"
 	if _, err := d.c.conn.ExecContext(ctx, "INSERT INTO runs(id,bot_id,state,started_at) VALUES(?,?, 'running', datetime('now'))", runID, botID); err != nil {
 		return "", err
@@ -93,7 +127,9 @@ func TestPR1PromoteFullFlowOnRealShadowSQLite(t *testing.T) {
 	}
 	src, body := pr1Seed(t, c, repo, cfgDir)
 	c.hosts.sessions.DefaultConnected.Store(true)
-	c.hostSvc.promoter.D = pr1StartDeps{Deps: c.hostSvc.promoter.D, c: c}
+	var order []string
+	live := &pr1LiveDeps{Deps: c.hostSvc.promoter.D, c: c, src: src, order: &order}
+	c.hostSvc.promoter.D = live
 
 	rx := c.bus.Subscribe()
 	defer rx.Close()
@@ -135,13 +171,45 @@ func TestPR1PromoteFullFlowOnRealShadowSQLite(t *testing.T) {
 	if n := pr1QueryInt(t, c, "SELECT COUNT(*) FROM intents WHERE kind='promote' AND subject_id='pr1child' AND status IN ('pending','running')"); n != 0 {
 		t.Fatalf("promote intent must be completed, open = %d", n)
 	}
-	cfg, err := os.ReadFile(filepath.Join(c.shadowRoot, "config.toml"))
+	if live.stopCalls != 1 {
+		t.Fatalf("StopBotLocked calls = %d, want exactly 1", live.stopCalls)
+	}
+	stopAt, addAt := -1, -1
+	for i, step := range order {
+		switch step {
+		case "stop":
+			stopAt = i
+		case "addbot":
+			addAt = i
+		}
+	}
+	if stopAt < 0 || addAt < 0 || stopAt > addAt {
+		t.Fatalf("child must stop before the new bot is written to config, order=%v", order)
+	}
+	parsed, err := config.Load(c.shadowRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
 	name, _ := resp["name"].(string)
-	if name == "" || !strings.Contains(string(cfg), name) {
-		t.Fatalf("new bot %q not in config:\n%s", name, cfg)
+	var found *config.BotCfg
+	for _, p := range parsed.Projects {
+		if p.ID == nil || *p.ID != "pr1proj" {
+			continue
+		}
+		for i := range p.Bots {
+			if p.Bots[i].ID != nil && *p.Bots[i].ID == newID {
+				found = &p.Bots[i]
+			}
+		}
+	}
+	if found == nil {
+		t.Fatalf("new bot %s not found in parsed config %+v", newID, parsed.Projects)
+	}
+	if found.Name != name {
+		t.Fatalf("config bot name = %q, want %q", found.Name, name)
+	}
+	if found.Identity == nil || *found.Identity != "cc1" {
+		t.Fatalf("config bot identity = %v, want cc1", found.Identity)
 	}
 
 	var kinds, bots []string
