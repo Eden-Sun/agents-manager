@@ -77,6 +77,8 @@ func Owned(path string) bool {
 		return len(parts) == 2 && ownedIdentityKeys[parts[1]]
 	case "projects":
 		return ownedProjectPath(parts[1:])
+	case "build":
+		return ownedBuildPath(parts[1:])
 	}
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
 		if len(parts) > 2 {
@@ -92,6 +94,7 @@ type ownedDoc struct {
 	Identities []IdentityCfg          `toml:"identities,omitempty"`
 	Hosts      []HostCfg              `toml:"hosts,omitempty"`
 	Projects   []ProjectCfg           `toml:"projects"`
+	Build      BuildCfg               `toml:"build"`
 	Triage     *triageDoc             `toml:"release_triage,omitempty"`
 	Judge      *judgeDoc              `toml:"judge,omitempty"`
 	Changelog  *ChangelogTranslateCfg `toml:"changelog_translate,omitempty"`
@@ -137,7 +140,7 @@ func unlessDefault[T any](v, def T) *T {
 
 func ownedView(c Config) ownedDoc {
 	d := DefaultConfig()
-	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
+	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build,
 		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI)}
@@ -168,6 +171,7 @@ func unowned(c Config) Config {
 	c.Identities = nil
 	c.Hosts = nil
 	c.Projects = nil
+	c.Build = BuildCfg{}
 	c.Agents = AgentsConfig{Projects: c.Agents.Projects}
 	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
@@ -177,6 +181,7 @@ func unowned(c Config) Config {
 
 func withUnownedOf(from, c Config) Config {
 	from.Server, from.Identities, from.Hosts, from.Projects = c.Server, c.Identities, c.Hosts, c.Projects
+	from.Build = c.Build
 	c.Agents.Projects = from.Agents.Projects
 	from.Agents, from.Codex, from.Claude, from.Updates = c.Agents, c.Codex, c.Claude, c.Updates
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
