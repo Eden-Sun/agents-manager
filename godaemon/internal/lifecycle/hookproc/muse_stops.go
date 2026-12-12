@@ -58,6 +58,87 @@ func (p *Processor) museStopPredatesDelivery(ctx context.Context, e *event, turn
 	return host == db.LocalHost, err
 }
 
+func (p *Processor) completeRepeatedMuseStop(ctx context.Context, c completion, turn string) (string, error) {
+	if strings.TrimSpace(c.text) == "" {
+		return "", nil
+	}
+	e := c.e
+	var original *db.Turn
+	if err := p.read(func(q db.CoreConn) (err error) {
+		original, err = db.Fetch[db.Turn](ctx, q, turn)
+		return err
+	}); err != nil || original == nil {
+		return "", err
+	}
+	submitID, submitted, err := p.museSubmitAfterStop(ctx, c, *original)
+	if err != nil {
+		return "", err
+	}
+	user := p.hookUserText(ctx, c.user, e.body.Payload, nil)
+	conflict := false
+	if user != nil {
+		prompts, err := p.sentTexts(ctx, *original)
+		if err != nil {
+			return "", err
+		}
+		conflict = !slices.ContainsFunc(prompts, func(prompt string) bool {
+			return strings.TrimSpace(prompt) == strings.TrimSpace(*user)
+		})
+	}
+	if !conflict && submitID == "" {
+		return p.reviseMuseReply(ctx, ports.BotID(e.bot.ID), turn, c.text, c.eventID, e.body.ReceivedAt)
+	}
+
+	local := *e
+	local.kind.TurnID = nil
+	c.e = &local
+	if user == nil {
+		user = &submitted
+	}
+	c.user = user
+	if submitID != "" && strings.TrimSpace(*user) == strings.TrimSpace(submitted) && e.admitted != nil && e.run != nil {
+		active, err := p.inFlight(ctx, e.run.ID)
+		if err != nil {
+			return "", err
+		}
+		if active != nil && active.Origin == "external" && deref(active.ClaudeSubmitEventID) == submitID {
+			return p.completeInFlight(ctx, c, *active)
+		}
+	}
+	return p.insertCompletedExternal(ctx, c)
+}
+
+func (p *Processor) museSubmitAfterStop(ctx context.Context, c completion, original db.Turn) (id, prompt string, err error) {
+	e := c.e
+	err = p.read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, `SELECT s.id, json_extract(s.body_json,'$.payload.prompt')
+			FROM hook_events s LEFT JOIN hook_events previous ON previous.id=?
+			LEFT JOIN hook_events incoming ON incoming.id=?
+			WHERE s.bot_id=? AND s.provider='muse'
+			  AND json_extract(s.body_json,'$.payload.hook_event_name')='UserPromptSubmit'
+			  AND json_extract(s.body_json,'$.payload.session_id')=?
+			  AND COALESCE(json_extract(s.body_json,'$.payload.prompt_id'),json_extract(s.body_json,'$.payload.turn_id'))=?
+			  AND COALESCE(json_extract(s.body_json,'$.payload.agent_id'),'')=''
+			  AND COALESCE(json_extract(s.body_json,'$.payload.agent_type'),'')=''
+			  AND json_type(s.body_json,'$.payload.prompt')='text'
+			  AND TRIM(json_extract(s.body_json,'$.payload.prompt'))<>''
+			  AND julianday(s.received_at)>julianday(COALESCE(previous.received_at,?))
+			  AND julianday(s.received_at)<=julianday(COALESCE(incoming.received_at,?,?))
+			ORDER BY julianday(s.received_at) DESC,s.rowid DESC LIMIT 1`,
+			original.SourceEventID, c.eventID, e.bot.ID, e.kind.SessionID, e.kind.TurnID,
+			original.CompletedAt, e.body.ReceivedAt, db.Now())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return rows.Err()
+		}
+		return rows.Scan(&id, &prompt)
+	})
+	return id, prompt, err
+}
+
 func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, text string, eventID, receivedAt *string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return "", nil

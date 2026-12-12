@@ -580,13 +580,14 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 		}
 		return older.ID, p.appendReply(ctx, bot, *older, text, eventID)
 	}
+	c := completion{e: e, eventID: eventID, path: path, user: k.User, text: text}
 	dup, err := p.seenTurn(ctx, e.bot.ID, k.SessionID, k.TurnID)
 	if err != nil {
 		return "", err
 	}
 	if dup != "" {
 		if e.provider == "muse" {
-			return p.reviseMuseReply(ctx, bot, dup, text, eventID, e.body.ReceivedAt)
+			return p.completeRepeatedMuseStop(ctx, c, dup)
 		}
 		if e.bot.Kind == "codex" && text == "" && e.admitted != nil && e.run != nil {
 			current, err := p.inFlight(ctx, e.run.ID)
@@ -603,7 +604,6 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 	if e.provider == "codex" && e.admitted != nil && e.run != nil && k.SessionID != nil && k.TurnID != nil {
 		p.logCodexToolBlocks(ctx, e, *k.SessionID, *k.TurnID, path)
 	}
-	c := completion{e: e, eventID: eventID, path: path, user: k.User, text: text}
 
 	var target *db.Turn
 	if e.run != nil {

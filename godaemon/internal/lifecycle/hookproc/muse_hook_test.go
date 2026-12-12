@@ -584,3 +584,64 @@ func TestAMixedMuseReplyStaysPrivateAcrossResultNotices(t *testing.T) {
 		})
 	}
 }
+
+func TestAReusedMusePromptKeepsItsReplyOutOfTheOriginalRequest(t *testing.T) {
+	t.Parallel()
+	const privatePrompt = "Original prompt with an unrelated private question"
+	const privateReply = "fake private reply"
+	for _, evidence := range []string{"stop_text", "submit_event", "both"} {
+		t.Run(evidence, func(t *testing.T) {
+			e := setup(t)
+			e.museSetup()
+			base := time.Now().UTC()
+			at := func(seconds int) string { return base.Add(time.Duration(seconds) * time.Second).Format(millisLayout) }
+			e.museSent("original", "Original prompt", at(-60))
+			e.museInbox("c", museStop(museTurnOne, "Original reply"), at(0), true)
+			e.sql("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at) VALUES('request','x','c','req-key','Original prompt','[]','original','answered',?)", at(-60))
+			prompter := museNoticePrompter{e: e, beforeFirstNotice: func(text string) {
+				if !strings.Contains(text, "Original reply") {
+					t.Fatalf("first notice = %q", text)
+				}
+			}}
+			d := relay.Deps{Store: e.p.DB, Locks: relay.NewLocks(), Policy: museNoticePolicy{}, Prompter: prompter}
+			d.Sweep(ctx)
+			d.Sweep(ctx)
+			if got := e.one("SELECT state FROM relay_requests WHERE id='request'"); got != "notified" {
+				t.Fatalf("initial result notice state = %q", got)
+			}
+
+			var second string
+			if evidence != "stop_text" {
+				e.museInbox("c", museSubmit(museTurnOne, privatePrompt), at(60), true)
+				second = e.inFlightIn("rc")
+				if second == "" || e.users(second) != privatePrompt {
+					t.Fatal("a new submit must open its own turn")
+				}
+			}
+			stop := museStop(museTurnOne, privateReply)
+			if evidence != "submit_event" {
+				stop[muse.CarriedUserText] = privatePrompt
+			}
+			e.museInbox("c", stop, at(120), true)
+			d.Sweep(ctx)
+
+			notices := e.one(`SELECT group_concat(m.content) FROM turns t JOIN messages m ON m.turn_id=t.id
+				WHERE t.client_request_id GLOB 'relay-result:request:*' AND m.role='user'`)
+			if strings.Contains(notices, privateReply) {
+				t.Error("the requester received the private reply")
+			}
+			if got := e.one("SELECT COUNT(*) FROM turns WHERE client_request_id GLOB 'muse-stop-followup:original:*'"); got != "0" {
+				t.Errorf("correction turns = %s, want 0", got)
+			}
+			if second == "" {
+				second = e.museTurnByUser(privatePrompt)
+			}
+			if second == "" || e.status(second) != "completed" || e.museAssistant(second) != privateReply {
+				t.Error("the private reply must be kept in its own completed turn")
+			}
+			if e.museAssistant("original") != "Original reply" {
+				t.Error("the original reply changed")
+			}
+		})
+	}
+}
