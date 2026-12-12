@@ -5,6 +5,7 @@ package transcriptstage
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -44,9 +45,28 @@ func ts3Setup(t *testing.T, srcContent, destContent string) (string, string) {
 	return src, destDir
 }
 
+const ts3ChildEnv = "TS3_FSIZE_CHILD"
+
 func TestTS3StageFileCopyFailureLeavesDestinationAndNoTemp(t *testing.T) {
+	if os.Getenv(ts3ChildEnv) == "1" {
+		ts3FileLimitChild(t, os.Getenv("TS3_SRC"), os.Getenv("TS3_DEST"))
+		return
+	}
 	srcContent := "private conversation" + strings.Repeat(" and later turns", 4000)
 	src, destDir := ts3Setup(t, srcContent, "private conversation")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), ts3ChildEnv+"=1", "TS3_SRC="+src, "TS3_DEST="+destDir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("file-size-limited child failed: %v\n%s", err, out)
+	}
+}
+
+func ts3FileLimitChild(t *testing.T, src, destDir string) {
+	t.Helper()
 	var orig unix.Rlimit
 	if err := unix.Getrlimit(unix.RLIMIT_FSIZE, &orig); err != nil {
 		t.Fatal(err)
@@ -58,7 +78,6 @@ func TestTS3StageFileCopyFailureLeavesDestinationAndNoTemp(t *testing.T) {
 	if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &limited); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = unix.Setrlimit(unix.RLIMIT_FSIZE, &orig) }()
 	if _, err := StageFile(src, destDir, "sid.jsonl"); err == nil {
 		t.Fatal("StageFile succeeded past the file-size limit, want mid-copy failure")
 	}
