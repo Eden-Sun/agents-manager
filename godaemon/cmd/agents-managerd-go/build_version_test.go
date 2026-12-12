@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	apiledger "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
@@ -134,14 +136,17 @@ func TestInjectedBuildIDFeedsDeployNowDeployWaitAndLastDeploy(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(repo, "daemon"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, "godaemon"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "daemon", "Cargo.toml"), []byte("[package]\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "godaemon", "go.mod"), []byte("module test\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c.deploy.now.Exe = func() string { return filepath.Join(repo, "agents-managerd-go") }
 
+	if got := deploynow.RepoDir(c.deploy.now.Exe()); got != repo {
+		t.Fatalf("deploy root = %s, want %s", got, repo)
+	}
 	out, err := c.deploy.now.Start(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("deploynow.Start failed: %v", err)
@@ -255,5 +260,24 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 	itemsUnknown := bodyUnknown["items"].([]any)
 	if _, present := itemsUnknown[0].(map[string]any)["deploy_state"]; present {
 		t.Fatalf("unknown build must omit deploy_state: %+v", itemsUnknown[0])
+	}
+}
+
+func TestLiveGoBuildInputs(t *testing.T) {
+	opts := liveFixture(t)
+	c, err := buildCoreForTest(t, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.shutdown(nil)
+	c.state.Startup.SetReady(true)
+	token, err := os.ReadFile(filepath.Join(opts.dataDir, "ui-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, data := daemonCall(t, c.liveHandler(fstest.MapFS{}), "GET", "/api/supervisor/build-inputs", map[string]string{"X-AM-Token": strings.TrimSpace(string(token))}, nil)
+	paths, _ := data["paths"].([]any)
+	if code != 200 || !slices.Contains(paths, any("godaemon")) || !slices.Contains(paths, any("web")) {
+		t.Fatalf("build inputs: %d %v", code, paths)
 	}
 }

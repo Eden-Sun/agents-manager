@@ -32,6 +32,7 @@ check() { local want="$1" actual; want="$want"$'\nops_base='"${3:-}"; export CI_
 check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
 check $'ob=false\nops=false\nweb=true\ndaemon=false\nlint=false' web/src/x.ts
 check "$all" scripts/check.sh
+check $'ob=false\nops=false\nweb=false\ndaemon=true\nlint=true' godaemon/internal/db/db.go
 check $'ob=false\nops=false\nweb=false\ndaemon=true\nlint=true' crates/am-share/src/share/store.rs
 check $'ob=false\nops=true\nweb=false\ndaemon=false\nlint=false' scripts/ops/outbox-gc.sh "$CI_BASE"
 check $'ob=true\nops=true\nweb=false\ndaemon=false\nlint=false' scripts/chatgpt-consult.sh "$CI_BASE"
@@ -99,7 +100,14 @@ assert order == sorted(order), order
 assert 'if-no-files-found: error' in web
 assert "needs.web.outputs.bundle != 'true'" in daemon
 assert 'needs.web.result' not in daemon
-assert 'scripts/check.sh daemon' in daemon
+assert 'go test -race' in daemon and 'go-daemon-build.sh' in daemon
+release = Path(sys.argv[1]).with_name('release.yml').read_text()
+for workflow in (text, release):
+    assert 'actions/setup-go@' in workflow
+    assert 'cargo ' not in workflow and 'rust-toolchain' not in workflow
+assert 'go-daemon-build.sh' in release and 'go test' in release
+for asset in ('linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64'):
+    assert f'asset: {asset}' in release
 assert text.count('scripts/check.sh web-bundle') == 1  # one bundle build per run
 assert 'workflow_dispatch:' in text and 'schedule:' in text
 PY

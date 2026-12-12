@@ -1,6 +1,6 @@
 # Rust → Go cutover
 
-Use an operator Bash shell on production with the service user's home. Set `BUILDER` to the SSH alias for 3060, `SHA` to the approved full stage1 revision, `OWNER` to the restart owner and `APPROVAL` to the approval ID. Use one shell throughout. Stop on any error. Keep daemon-update disabled until its Rust build pipeline is replaced. Release triage can stay enabled.
+Use an operator Bash shell on production with the service user's home. Set `BUILDER` to the SSH alias for 3060, `SHA` to the approved full stage1 revision, `OWNER` to the restart owner and `APPROVAL` to the approval ID. Use one shell throughout. Stop on any error. Keep com.agm.daemon-update.timer disabled until the user explicitly enables it. The Go updater requires a configured go-remote builder and Bun on the sending host. Release triage can stay enabled.
 
 ## 1. Pin a separate checkout and verify Rust
 

@@ -234,16 +234,16 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	t.Cleanup(db.SetNowFunc(func() time.Time { return testClock }))
 	g := newFakeGit()
-	live := g.commit("", "live", "daemon/src/a.rs")
+	live := g.commit("", "live", "godaemon/src/a.go")
 	docsOnly := g.commit(live, "docs one", "docs/x.md")
-	code := g.commit(docsOnly, "fix the daemon", "daemon/src/a.rs")
+	code := g.commit(docsOnly, "fix the daemon", "godaemon/src/a.go")
 	head := g.commit(code, "docs two", "docs/y.md")
 	g.refs["origin/main"] = head
 
 	repo := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(repo, ".git"), 0o755))
-	must(t, os.MkdirAll(filepath.Join(repo, "daemon"), 0o755))
-	must(t, os.WriteFile(filepath.Join(repo, "daemon", "Cargo.toml"), []byte("[package]\n"), 0o644))
+	must(t, os.MkdirAll(filepath.Join(repo, "godaemon"), 0o755))
+	must(t, os.WriteFile(filepath.Join(repo, "godaemon", "go.mod"), []byte("module test\n"), 0o644))
 	dataDir := t.TempDir()
 	agm := AgmDir(dataDir)
 	must(t, os.MkdirAll(filepath.Join(agm, "bin"), 0o755))
@@ -262,7 +262,7 @@ func newFixture(t *testing.T) *fixture {
 			return map[string]any{"working": []any{}}, nil
 		},
 		Emit:    func(string, map[string]any) {},
-		Exe:     func() string { return filepath.Join(repo, "daemon", "agents-managerd") },
+		Exe:     func() string { return filepath.Join(repo, "godaemon", "agents-managerd") },
 		DataDir: dataDir,
 		LiveSHA: live[:8],
 	}
@@ -596,7 +596,7 @@ func TestStartRefusesDocsOnlyAndCommitsOffMain(t *testing.T) {
 	if f.kick.calls != 0 || f.requestExists(t) {
 		t.Fatalf("docs-only refusal kicked %d times or wrote a request file", f.kick.calls)
 	}
-	side := f.git.commit(f.live, "unreviewed", "daemon/src/b.rs")
+	side := f.git.commit(f.live, "unreviewed", "godaemon/src/b.go")
 	_, err = f.svc.Start(ctx, &side)
 	if lc := lcError(t, err); lc.Body["reason"] != "target_not_on_main" {
 		t.Fatalf("off-main start = %v, want target_not_on_main", err)
@@ -608,7 +608,7 @@ func TestStartRefusesDocsOnlyAndCommitsOffMain(t *testing.T) {
 
 func TestStartRefusesATargetOlderThanTheLiveBinary(t *testing.T) {
 	f := newFixture(t)
-	newer := f.git.commit(f.head, "newer live", "daemon/src/b.rs")
+	newer := f.git.commit(f.head, "newer live", "godaemon/src/b.go")
 	f.git.refs["origin/main"] = newer
 	f.svc.LiveSHA = newer[:8]
 	_, err := f.svc.Start(context.Background(), &f.code)

@@ -194,18 +194,11 @@ background, so AGM does not verify again.
 
 Flow (SPEC §18.2): `git fetch` in the dedicated checkout → compare with `daemon-update.built`; if nothing that lands in the
 binary differs, stop → walk back along first-parent to the newest sha whose `ubuntu-ci` is `success`
-(`gh api repos/Eden-Sun/agents-manager/commits/<sha>/status`) → the kick's adjacent `build-web-bundle.py`
-runs `bun install --frozen-lockfile` and `bun run build --outDir <staging>` →
-`cargo build --release -p agents-managerd` in the dedicated checkout → swap with `daemon-swap.sh` → after a successful swap — and also on a round with no binary diff (docs/config-only commits) — sync the main tree `AGM_REPO` to `origin/main` (fast-forward; or `reset --keep` when every local commit is already upstream by patch-id; anything else is left alone and raises `main_tree_diverged`). bots read `AGENTS.md`/`.mcp.json` from that tree.
+→ build remotely → verify → swap with `daemon-swap.sh --engine go` → after a successful swap — and also on a round with no binary diff (docs/config-only commits) — sync the main tree `AGM_REPO` to `origin/main` (fast-forward; or `reset --keep` when every local commit is already upstream by patch-id; anything else is left alone and raises `main_tree_diverged`). bots read `AGENTS.md`/`.mcp.json` from that tree.
 
-The staging directory is beside `dist` on the same filesystem. The helper compares the complete relative file/directory
-lists and every file's bytes. An identical bundle leaves all `dist` file and directory mtimes intact, preserving Cargo's
-#1071 asset watch without triggering needless rebuilds. Changes publish complete files by rename: assets first, HTML
-entrypoints next, stale files last. Publication is atomic per file, not across the entire tree; Cargo starts only after
-all publication succeeds. A failed web build leaves the old bundle untouched and staging is cleaned on exit.
-A missing adjacent helper aborts the deploy with an explicit error; it never falls back to building directly into `dist`.
+Configure `AGM_GO_REMOTE` for a compatible Linux builder. The kick sends the selected commit and Bun via `scripts/go-remote.sh`. The builder checks out that exact SHA in a fresh directory and runs `go-daemon-build.sh --require-clean --build-web`. The receiver verifies SHA-256 before running `--version` and checks the full embedded commit. Cached candidates undergo both checks on every retry.
 
-It runs every 5 minutes (`StartInterval 300` / `OnUnitActiveSec=300s`). With nothing new, a round is a single
+Keep `com.agm.daemon-update.timer` disabled until the user enables it. The configured interval is five minutes. With nothing new, a round is a single
 `git fetch` and never asks GitHub.
 
 Environment variables (all optional; the unit/plist `Environment` carries only `PATH` — plus `HERDR_SESSION` for the unit,
@@ -220,7 +213,6 @@ see above — which must reach `git`, `gh`, `bun`, `python3` and `nice`):
 | `AGM_CI_CONTEXT` | `ubuntu-ci` | Which status context to read |
 | `AGM_CI_LOOKBACK` | `30` | How many first-parent commits to look back (`ubuntu-ci` only runs the newest HEAD and skips shas in between) |
 | `AM_AGENT_NAME` | `daemon-update-kick` | Lease owner / `ops_alert` source |
-| `AGM_DEPLOY_FAST_BUILD` | `1` | Deploy build only: `cargo build --release` runs with `CARGO_PROFILE_RELEASE_LTO=false` (no cross-crate thin LTO) so a deploy does not re-link the whole tree with LTO. The deploy build always runs with `CARGO_INCREMENTAL=0`: release incremental data grew to 18G in `deploy-checkout/target` (2026-12-02). The workspace `[profile.release]` and `package-dmg.sh` are untouched. `0` restores the old build. The first round after switching rebuilds everything once. |
 | `AGM_FAIL_ALERT_AFTER` | `6` | Consecutive rounds that could not finish before `ops_alert check_failing` (5 min each ≈ 30 min) |
 | `AGM_LOCK_STALE_SECS` | `120` | With no discoverable owner, a lock older than this is reclaimed as stale; never reclaimed while the OS advisory lock is still held |
 | `AGM_LOCK_HUNG_SECS` | `7200` | Owner alive but stuck this long: push `ops_alert runner_hung` (the lock is not stolen; a cold build takes over ten minutes, so this is generous) |
@@ -246,7 +238,7 @@ likewise keep only the newest); rollback and abort clean nothing.
 If `.built` is missing or points to a sha not in the repo, the script pushes `ops_alert built_unknown` and stops — it must
 know which version is live before it dares to move forward.
 
-A sha already built (`<checkout>/target/release/.built-for`) and waiting for a safe window is not rebuilt on later rounds.
+A sha already built (`<checkout>/target/release/.built-for-go`) and waiting for a safe window is not rebuilt on later rounds.
 `daemon-swap.sh` exit 4 (someone is busy) is not a failure — try again next round; a failed service-identity check (token
 file missing, capability probe fails) is 3 and does count, since a misconfiguration will not fix itself (issue #1178).
 Other exit codes: 10 (aborted **before** the swap: the new binary's embedded `--version` sha is not the target, it was built
@@ -351,19 +343,13 @@ happened.
 ### Production install (needs AGM approval)
 
 ```sh
-# Install this matched pair in the same maintenance operation (AGM approval required).
-install -m 755 scripts/ops/build-web-bundle.py scripts/ops/kick-common.sh scripts/ops/daemon-update-kick.sh ~/.config/agents-manager/supervisor/AGM/bin/
+install -m 755 scripts/ops/kick-common.sh scripts/ops/daemon-update-kick.sh ~/.config/agents-manager/supervisor/AGM/bin/
 ```
 
-The manifest maps `scripts/ops/build-web-bundle.py` to `bin/build-web-bundle.py` and
-`scripts/ops/daemon-update-kick.sh` to `bin/daemon-update-kick.sh`. Run `ops-install.sh --dry-run` first, install both
-files together, then `agm ops-sync --check`. The automatic installer only updates already installed files, so it cannot
-perform the helper's first installation. The helper is loaded from the executing kick's directory, not the selected
-historical target checkout. Never install just one member of the pair. `kick-common.sh` (shared `alert`/`lock_age`/`note_fail`, sourced from the kick's own directory) is a `shared` manifest row, so `ops-install.sh` installs it before replacing any kick. If a kick finds it missing it logs, pushes `ops_alert` `kick_common_missing` directly via `agm` (log only if `agm` is absent) and exits 1.
+Run `ops-install.sh --dry-run` before installation and `agm ops-sync --check` afterwards. `kick-common.sh` (shared `alert`/`lock_age`/`note_fail`, sourced from the kick's own directory) is a `shared` manifest row, so `ops-install.sh` installs it before replacing any kick. If a kick finds it missing it logs, pushes `ops_alert` `kick_common_missing` directly via `agm` (log only if `agm` is absent) and exits 1.
 
 The installer places the boot, start, guard, health, engine and swap helpers together under AGM's `bin/` on Linux.
-Boot follows `daemon.engine`. Keep the Rust update timer disabled during Go operation. The Rust kick runs the swap
-helper from the dedicated checkout and skips deployment when Go is selected. See the [runbook](../../docs/GO-SWAP-RUNBOOK.md).
+Boot follows `daemon.engine`. The updater requires Go before building and again before swapping. See the [runbook](../../docs/GO-SWAP-RUNBOOK.md).
 
 ## daemon-swap.sh (plus daemon-start.py)
 
