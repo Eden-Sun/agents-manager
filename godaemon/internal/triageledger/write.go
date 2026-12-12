@@ -61,7 +61,7 @@ func normalizeIssueCreatedAt(value string) (string, bool) {
 	return t.Format(nanoLayout), true
 }
 
-func readRows(ctx context.Context, s *db.CoreStore, query string, args ...any) ([]Row, error) {
+func readRows(ctx context.Context, s Store, query string, args ...any) ([]Row, error) {
 	var raws []rawRow
 	err := s.Read(func(q db.CoreConn) error {
 		var err error
@@ -82,7 +82,7 @@ func readRows(ctx context.Context, s *db.CoreStore, query string, args ...any) (
 	return out, nil
 }
 
-func Get(ctx context.Context, s *db.CoreStore, kind, version string) (*Row, error) {
+func Get(ctx context.Context, s Store, kind, version string) (*Row, error) {
 	rows, err := readRows(ctx, s, "SELECT "+columns+" FROM release_triage WHERE kind = ? AND version = ?", kind, version)
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -90,7 +90,7 @@ func Get(ctx context.Context, s *db.CoreStore, kind, version string) (*Row, erro
 	return &rows[0], nil
 }
 
-func Rows(ctx context.Context, s *db.CoreStore, kind, version *string) ([]Row, error) {
+func Rows(ctx context.Context, s Store, kind, version *string) ([]Row, error) {
 	out, err := readRows(ctx, s, listSQL, nullable(kind), nullable(version))
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func Rows(ctx context.Context, s *db.CoreStore, kind, version *string) ([]Row, e
 	return out, nil
 }
 
-func RowsWithStatus(ctx context.Context, s *db.CoreStore, kind, status string) ([]Row, error) {
+func RowsWithStatus(ctx context.Context, s Store, kind, status string) ([]Row, error) {
 	rows, err := Rows(ctx, s, &kind, nil)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func RowsWithStatus(ctx context.Context, s *db.CoreStore, kind, status string) (
 	return out, nil
 }
 
-func MaxVersion(ctx context.Context, s *db.CoreStore, kind string) (*string, error) {
+func MaxVersion(ctx context.Context, s Store, kind string) (*string, error) {
 	var versions []string
 	err := s.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, "SELECT version FROM release_triage WHERE kind = ?", kind)
@@ -150,7 +150,7 @@ func MaxVersion(ctx context.Context, s *db.CoreStore, kind string) (*string, err
 	return best, nil
 }
 
-func InsertBaseline(ctx context.Context, s *db.CoreStore, kind, version string) error {
+func InsertBaseline(ctx context.Context, s Store, kind, version string) error {
 	now := NowTS()
 	return s.Write(ctx, func(q db.CoreConn) error {
 		_, err := q.ExecContext(ctx, "INSERT OR IGNORE INTO release_triage (kind, version, status, created_at, updated_at) VALUES (?, ?, 'empty', ?, ?)", kind, version, now, now)
@@ -158,7 +158,7 @@ func InsertBaseline(ctx context.Context, s *db.CoreStore, kind, version string) 
 	})
 }
 
-func InsertVersion(ctx context.Context, s *db.CoreStore, kind, version string, entries []Entry) (bool, error) {
+func InsertVersion(ctx context.Context, s Store, kind, version string, entries []Entry) (bool, error) {
 	status := StatusEmpty
 	stored := make([]Entry, 0, len(entries))
 	for _, e := range entries {
@@ -178,7 +178,7 @@ func InsertVersion(ctx context.Context, s *db.CoreStore, kind, version string, e
 		kind, version, status, raw, now, now)
 }
 
-func execOne(ctx context.Context, s *db.CoreStore, query string, args ...any) (bool, error) {
+func execOne(ctx context.Context, s Store, query string, args ...any) (bool, error) {
 	changed := false
 	err := s.Write(ctx, func(q db.CoreConn) error {
 		n, err := exec(ctx, q, query, args...)
@@ -205,7 +205,7 @@ func (e *NotPending) Error() string {
 	return fmt.Sprintf("release-triage %s 不是 pending，整批沒有標記", e.Version)
 }
 
-func MarkDispatched(ctx context.Context, s *db.CoreStore, kind string, versions []string, botID string) (int64, error) {
+func MarkDispatched(ctx context.Context, s Store, kind string, versions []string, botID string) (int64, error) {
 	now := NowTS()
 	var total int64
 	err := s.Write(ctx, func(q db.CoreConn) error {
@@ -234,7 +234,7 @@ type Moved struct {
 	Status  string
 }
 
-func RequeueStale(ctx context.Context, s *db.CoreStore, kind string) ([]Moved, error) {
+func RequeueStale(ctx context.Context, s Store, kind string) ([]Moved, error) {
 	cutoff := time.Now().Add(-DispatchStaleHours * time.Hour)
 	rows, err := RowsWithStatus(ctx, s, kind, StatusDispatched)
 	if err != nil {
@@ -258,7 +258,7 @@ func RequeueStale(ctx context.Context, s *db.CoreStore, kind string) ([]Moved, e
 	return moved, nil
 }
 
-func RequeueSnapshot(ctx context.Context, s *db.CoreStore, snapshot Row) (string, bool, error) {
+func RequeueSnapshot(ctx context.Context, s Store, snapshot Row) (string, bool, error) {
 	next := StatusPending
 	if snapshot.Attempts+1 >= MaxAttempts {
 		next = StatusFailed
@@ -278,7 +278,7 @@ type Binding struct {
 	Gen   int64
 }
 
-func SaveVerdicts(ctx context.Context, s *db.CoreStore, kind, version string, verdicts map[string]any, next string, binding *Binding) (bool, error) {
+func SaveVerdicts(ctx context.Context, s Store, kind, version string, verdicts map[string]any, next string, binding *Binding) (bool, error) {
 	raw, err := serdejson.MarshalSortedString(verdicts)
 	if err != nil {
 		return false, err
@@ -293,7 +293,7 @@ func SaveVerdicts(ctx context.Context, s *db.CoreStore, kind, version string, ve
 		next, raw, NowTS(), kind, version, bot, gen)
 }
 
-func SavePublish(ctx context.Context, s *db.CoreStore, kind, version string, issues []IssueRef, status string, note *string) (bool, error) {
+func SavePublish(ctx context.Context, s Store, kind, version string, issues []IssueRef, status string, note *string) (bool, error) {
 	stored := make([]IssueRef, 0, len(issues))
 	for _, i := range issues {
 		i.EntryIDs = append([]string{}, i.EntryIDs...)
@@ -337,7 +337,7 @@ func SavePublish(ctx context.Context, s *db.CoreStore, kind, version string, iss
 	return changed, nil
 }
 
-func RecordAnalysis(ctx context.Context, s *db.CoreStore, kind, version, model string, failure *string) error {
+func RecordAnalysis(ctx context.Context, s Store, kind, version, model string, failure *string) error {
 	analysis, err := serdejson.MarshalSortedString(map[string]any{"source": "api", "model": model, "error": failure})
 	if err != nil {
 		return err
@@ -350,7 +350,7 @@ func RecordAnalysis(ctx context.Context, s *db.CoreStore, kind, version, model s
 	})
 }
 
-func IssueNumbers(ctx context.Context, s *db.CoreStore) (map[int64]bool, error) {
+func IssueNumbers(ctx context.Context, s Store) (map[int64]bool, error) {
 	rows, err := Rows(ctx, s, nil, nil)
 	if err != nil {
 		return nil, err

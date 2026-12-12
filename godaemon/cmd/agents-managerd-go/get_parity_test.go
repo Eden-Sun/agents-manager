@@ -45,8 +45,8 @@ func TestLiveGetBadInputAnswersLikeRust(t *testing.T) {
 
 func TestLiveBuildSlotsIsServedFromTheLiveStore(t *testing.T) {
 	fx := newLiveAuthzFixture(t)
-	apibuildslots.ResetLiveStore()
-	t.Cleanup(apibuildslots.ResetLiveStore)
+	apibuildslots.SetLiveStore(nil)
+	t.Cleanup(func() { apibuildslots.SetLiveStore(nil) })
 	dir := t.TempDir()
 	conn, store, release, err := db.OpenLiveCore(dir)
 	if err != nil {
@@ -54,7 +54,7 @@ func TestLiveBuildSlotsIsServedFromTheLiveStore(t *testing.T) {
 	}
 	t.Cleanup(release)
 	c := &core{store: store, rt: ports.RuntimeSet{Mode: ports.ModeLive}}
-	c.wireBuildSlotsLive()
+	c.serveBuildSlots()
 	deps.Configure(deps.Deps{
 		DB: conn, DataDir: dir, UIToken: auth.Fixed(fx.ids.UIToken),
 		Standalone: true, Live: true, Upstream: http.NotFoundHandler(),

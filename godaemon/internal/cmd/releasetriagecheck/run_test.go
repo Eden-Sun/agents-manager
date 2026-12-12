@@ -181,12 +181,3 @@ func TestRunOnlineFeedUsesTheOfficialSourcesOnly(t *testing.T) {
 		t.Fatal("no request made")
 	}
 }
-
-func TestDefaultLedgerRefusesToWriteUntilP3(t *testing.T) {
-	feed := writeFeed(t, "claude_2.1.276-278.md")
-	var out, errb bytes.Buffer
-	code := runWith(DefaultDeps(), []string{"--kind", "claude", "--feed-file", feed, "--to", "2.1.278", "--installed", "2.1.276", "--db", filepath.Join(t.TempDir(), "t.sqlite3")}, &out, &errb)
-	if code != 1 || !strings.Contains(out.String(), "P3 前不支援寫入") {
-		t.Fatalf("exit %d, stdout %q", code, out.String())
-	}
-}
