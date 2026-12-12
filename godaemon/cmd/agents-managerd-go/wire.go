@@ -138,6 +138,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
 	{"herdr_maintenance", wireHerdrMaint},
@@ -155,6 +156,7 @@ var domains = []domain{
 	{"events", wireEvents},
 	{"livesweep", wireLivesweep},
 	{"ai_text", wireAIText},
+	{"relay_sweep", wireRelaySweep},
 }
 
 var allowedNil = map[string]string{

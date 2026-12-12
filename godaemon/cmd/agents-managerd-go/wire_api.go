@@ -33,7 +33,7 @@ func wireAPI(c *core) error {
 	}
 	state := apiStateSources{c}
 	c.api.runtime = apicore.Runtime{
-		Store: c.store, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
+		Store: c.store, Tasks: c.rt.BgTasks, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
 		Projects:  c.projects.hooks,

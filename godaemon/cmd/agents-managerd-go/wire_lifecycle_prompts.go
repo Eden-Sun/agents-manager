@@ -73,7 +73,7 @@ func wireLifecyclePrompts(c *core) error {
 		},
 		DangerousRmOpen:     p.dangerous.IsOpen,
 		AgyLabel:            c.lcObs.paused.AgyLabel,
-		AgyToolConfirmation: c.lcObs.hooks.toolConfirmationPending,
+		AgyToolConfirmation: c.agyBusyTracker().ToolConfirmationPending,
 		SessionPausedForced: c.lcObs.paused.IsForced,
 		CodexAsync:          c.pending.codexAsync,
 	}); err != nil {
@@ -199,19 +199,6 @@ func (c *core) observedTracker() (*observed.Tracker, error) {
 		return nil, err
 	}
 	return rt.tracker, nil
-}
-
-func (h *obsHooks) toolConfirmationPending(runID string) bool {
-	p := h.c.lcObs.peers
-	p.mu.RLock()
-	busy := p.agyBusy
-	p.mu.RUnlock()
-	if busy == nil {
-		h.fallbackMu.Lock()
-		busy = h.fallbackBusy
-		h.fallbackMu.Unlock()
-	}
-	return busy != nil && busy.ToolConfirmationPending(runID)
 }
 
 func (c *core) promptBotKind(ctx context.Context, id string) (string, bool) {
