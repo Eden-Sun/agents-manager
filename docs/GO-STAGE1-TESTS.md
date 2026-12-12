@@ -439,6 +439,7 @@
 | 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
+| 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
 
 ## 13. 上正式環境前必須合入
 
@@ -450,3 +451,4 @@
 | Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
 | 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
+| 正式模式主幹未接 | Go 單獨跑不起來：正式模式總開關還關著，沒有正式組裝路徑，影子以外都無法使用（影子測不到） | `go/s1-live-core` 與其他 `go/s1-live-*` |
