@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"runtime"
 
@@ -33,6 +34,14 @@ func (c *core) wireExternalRefresh(external *extaccess.Access) {
 	if c.rt.Mode == ports.ModeLive {
 		c.loops = append(c.loops, loop{name: externalRefreshLoopName, restartable: true, run: external.RefreshLoop})
 	}
+}
+
+func (c *core) eventRefreshHerdrVersion(ctx context.Context, host string) {
+	if c.rt.Mode != ports.ModeLive {
+		slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
+		return
+	}
+	c.refreshHerdrVersion(ctx, host)
 }
 
 func (c *core) externalPortHandler(port uint16) http.Handler {

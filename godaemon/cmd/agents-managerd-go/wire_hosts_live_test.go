@@ -17,6 +17,9 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
 type listenRecorder struct {
@@ -296,4 +299,28 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 	if recHost.Code != http.StatusForbidden || !strings.Contains(recHost.Body.String(), "bad origin") {
 		t.Fatalf("disabled external host = %d %s", recHost.Code, recHost.Body.String())
 	}
+}
+
+func TestLiveEventRefreshHerdrVersionRefreshesInLiveAndSkipsInShadow(t *testing.T) {
+	t.Run("live", func(t *testing.T) {
+		log := portstest.NewCallLog()
+		fakeExec := probeLiveExec{portstest.NewFakeHostExecPort(log)}
+		c := liveHostCore(t, "", func(c *core) {
+			c.rt.HostExec = fakeExec
+		})
+		c.events.in.RefreshHerdrVersion(context.Background(), hosts.LocalHost)
+		got := probeCommand(t, log)
+		if got != tools.HerdrCLISh {
+			t.Fatalf("live RefreshHerdrVersion probe = %q, want %q", got, tools.HerdrCLISh)
+		}
+	})
+
+	t.Run("shadow", func(t *testing.T) {
+		shadow := shadowCore(t, nil)
+		before := shadow.deny.Calls()
+		shadow.events.in.RefreshHerdrVersion(context.Background(), hosts.LocalHost)
+		if shadow.deny.Calls() != before {
+			t.Fatalf("shadow RefreshHerdrVersion must skip without hitting deny port: %d -> %d", before, shadow.deny.Calls())
+		}
+	})
 }
