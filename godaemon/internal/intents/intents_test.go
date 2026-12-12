@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -125,6 +126,33 @@ func TestClaimIsACASThatOnlyTakesOverADeadBootsIntent(t *testing.T) {
 	}
 	if f.get(a.ID).Attempts != 2 {
 		t.Fatal(f.get(a.ID).Attempts)
+	}
+}
+
+func TestDaemonBootClaimsPriorIntentsOnce(t *testing.T) {
+	boot := appstate.Daemon().BootID()
+	for _, previous := range []struct {
+		name string
+		boot string
+	}{
+		{"generated", appstate.New("").BootID()},
+		{"legacy", "daemon"},
+	} {
+		for _, kind := range []string{"delete_bot", "delete_project", "restart", "promote"} {
+			t.Run(previous.name+"/"+kind, func(t *testing.T) {
+				f := newFix(t)
+				a := f.insert(kind, "fixture-target", "local", nil, 900)
+				if !f.claim(a.ID, previous.boot) || !f.claim(a.ID, boot) {
+					t.Fatal("a prior boot's intent must be claimed by the current boot")
+				}
+				if f.claim(a.ID, appstate.Daemon().BootID()) {
+					t.Fatal("the current boot must not claim its own running intent")
+				}
+				if got := f.get(a.ID); got.OwnerBoot == nil || *got.OwnerBoot != boot || got.Attempts != 2 {
+					t.Fatalf("claim must set the current owner and count exactly one takeover: %+v", got)
+				}
+			})
+		}
 	}
 }
 
