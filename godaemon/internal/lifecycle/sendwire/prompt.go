@@ -141,7 +141,7 @@ func (a watchers) ArmProgress(ctx context.Context, run ports.RunID, bot ports.Bo
 }
 
 func (a watchers) ArmLateProof(_ context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	a.w.Late.Arm(run, bot, turn)
+	a.w.env.Late.Arm(run, bot, turn)
 }
 
 type dangerousRm struct{ w *Wiring }
@@ -603,18 +603,6 @@ var (
 	_ queue.Interruption = stopBridge{}
 	_ prompt.Flushes     = lazyQueue{}
 )
-
-type keepWarmNote struct{ w *Wiring }
-
-func (k keepWarmNote) NotePrompt(ctx context.Context, bot ports.BotID, crid string) {
-	if other := k.w.env.KeepWarm; other != nil {
-		if kw := other(); kw != nil {
-			kw.NotePrompt(ctx, bot, crid)
-			return
-		}
-	}
-	k.w.KeepWarm.NotePrompt(ctx, bot, crid)
-}
 
 type draftPanes struct{ w *Wiring }
 

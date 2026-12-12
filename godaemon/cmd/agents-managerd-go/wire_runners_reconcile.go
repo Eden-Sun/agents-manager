@@ -123,7 +123,7 @@ func (w *reconcileWorld) RecoverDeleteIntents(ctx context.Context, host string) 
 }
 
 func (w *reconcileWorld) RecoverPromoteIntents(ctx context.Context, host string) {
-	w.c.run.reconcile.promote.RecoverHost(ctx, host)
+	w.c.recoverPromoteIntents(ctx, host)
 }
 
 func (w *reconcileWorld) ResumeAfterBoot(ctx context.Context, host string) {
@@ -383,27 +383,6 @@ func (w *reconcileWorld) PurgeBotDir(ctx context.Context, bot, host string) {
 		return
 	}
 	runnerHookUnwired("bot directory purge", "bot", bot, "host", host)
-}
-
-func (w *reconcileWorld) RemoveCreated(paths []string) {
-	runnerHookUnwired(gapRemoveCreated, "files", len(paths))
-}
-
-func (w *reconcileWorld) FinalizeStagedTranscript(context.Context, string, string, string, *reconcile.FileIdentity, *reconcile.FileIdentity) error {
-	return runnersUnwired("promote's transcript finalizer")
-}
-
-func (w *reconcileWorld) CreatePromotedBot(context.Context, reconcile.PromotedBot) error {
-	return runnersUnwired("promote's bot creation")
-}
-
-func (w *reconcileWorld) StartPromoted(ctx context.Context, bot string) error {
-	_, err := w.StartBot(ctx, bot)
-	return err
-}
-
-func (w *reconcileWorld) RetireChild(ctx context.Context, child, why string) (bool, error) {
-	return w.c.run.reconcile.retire.RetireExplicitly(ctx, child, why)
 }
 
 func (w *reconcileWorld) stopper() (*stop.Service, error) {

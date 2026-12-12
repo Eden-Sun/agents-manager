@@ -120,7 +120,6 @@ func wireRunnersRemotePurge(c *core) {
 	c.run.remotePurge = purge
 	c.hosts.conns.peers.BeforeTighten = func(ctx context.Context, host string) {
 		purge.SpawnSweep(ctx, runnerSpawner{c}, host)
-		unwired("ShimRefresh", host)
 	}
 	c.loops = append(c.loops, loop{name: remotePurgeLoopName, restartable: true, run: purge.Run})
 }

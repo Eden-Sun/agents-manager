@@ -23,6 +23,19 @@ type Promoter interface {
 
 func init() {
 	routeWrite(http.MethodPost, "/api/bots/{id}/promote", deps.UserAndBot, promoteBot)
+	deps.RouteGroup("/api/bots/{id}/promote", group, deps.UserAndBot, http.HandlerFunc(promotePostOnly))
+	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		deps.RouteWrite(method, "/api/bots/{id}/promote", group, deps.UserAndBot, http.HandlerFunc(promotePostOnly))
+	}
+}
+
+func promotePostOnly(w http.ResponseWriter, r *http.Request) {
+	if current.Load() == nil {
+		deps.Proxy(w, r)
+		return
+	}
+	w.Header().Set("Allow", http.MethodPost)
+	w.WriteHeader(http.StatusMethodNotAllowed)
 }
 
 func refuseHandedOff(ctx context.Context, s *db.CoreStore, botID string) error {

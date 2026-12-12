@@ -26,6 +26,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -156,7 +157,8 @@ func wireHosts(c *core) error {
 	c.rt.ConfigProjection = projection.Port{Service: project, Mode: ports.ModeReplay}
 	c.hosts.changes = c.hostChangeViews(hostwire.HostChanges{
 		Auth: auth, Conns: link, Tools: c.hosts.tools, Herdr: conns.mgr.VersionSummary,
-		Emit: func(ctx context.Context, kind string, payload any) error { return c.bus.Emit(ctx, kind, payload) },
+		Emit:         func(ctx context.Context, kind string, payload any) error { return c.bus.Emit(ctx, kind, payload) },
+		DaemonStatus: c.emitDaemonStatus, LiveBots: events.Store{S: c.store}.LiveBotsOnHost, BotStatus: botStatusEmitter{c}.EmitBotStatus,
 	})
 	c.hosts.recheck = hostwire.IdentityRecheck{
 		Deps: tools.Deps{

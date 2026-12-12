@@ -22,6 +22,9 @@ type HostChanges struct {
 	Shell        func(ids []tools.Identity) any
 	Baseline     func(host string) (any, bool)
 	ClaudeExpiry func(host string) (any, bool)
+	DaemonStatus func(ctx context.Context)
+	LiveBots     func(ctx context.Context, host string) ([]string, error)
+	BotStatus    func(ctx context.Context, botID string)
 }
 
 func (h HostChanges) HostChanged(ctx context.Context, fence ports.HostFence) {
@@ -30,13 +33,37 @@ func (h HostChanges) HostChanged(ctx context.Context, fence ports.HostFence) {
 
 func (h HostChanges) Publish(ctx context.Context, fence ports.HostFence) bool {
 	ran, err := h.Auth.RunIfCurrent(ctx, fence, func(ctx context.Context) error {
-		return h.Emit(ctx, "host_changed", h.View(fence.HostID))
+		if err := h.Emit(ctx, "host_changed", h.View(fence.HostID)); err != nil {
+			return err
+		}
+		h.dependents(ctx, fence.HostID)
+		return nil
 	})
 	if err != nil {
 		slog.Warn("host_changed not emitted", "host", fence.HostID, "error", err)
 		return false
 	}
+	if !ran {
+		slog.Debug("host_changed snapshot superseded; discarded", "host", fence.HostID)
+	}
 	return ran
+}
+
+func (h HostChanges) dependents(ctx context.Context, host string) {
+	if h.DaemonStatus != nil {
+		h.DaemonStatus(ctx)
+	}
+	if h.LiveBots == nil || h.BotStatus == nil {
+		return
+	}
+	bots, err := h.LiveBots(ctx, host)
+	if err != nil {
+		slog.Warn("bot_status not emitted after host_changed: live bots unreadable", "host", host, "error", err)
+		return
+	}
+	for _, id := range bots {
+		h.BotStatus(ctx, id)
+	}
 }
 
 func (h HostChanges) View(name string) map[string]any {

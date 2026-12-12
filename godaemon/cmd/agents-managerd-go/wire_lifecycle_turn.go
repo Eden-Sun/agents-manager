@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
@@ -36,16 +37,8 @@ type turnInputs struct {
 }
 
 var pendingTurnInputs = map[string]string{
-	"Start":      "W1A #2518（start.Service；進 main 後 W1E 取 c.lcRun.start）",
-	"Stop":       "W1A #2518（stop.Service；進 main 後 W1E 取 c.lcRun.stop）",
-	"Interrupts": "W1A #2518（stop.Service.InterruptTurn）",
-	"Prompts":    "W1B #2519（prompt.Orchestrator；進 main 後 W1E 改讀 c.lcSend.send）",
-	"Slash":      "W1B #2519（prompt.Slash）",
-	"Locked":     "W1B #2519（prompt 的 PromptExpectRunLocked／CompactLocked）",
-	"Limits":     "W2 #2521（runners/quota.ClearLimitHitForBot）",
-	"Watchdogs":  "W1D #2539（poller 的 ArmStall 尚無 Go 實作；ArmProgress 在 c.lcPoll.progress）",
-	"AuthPush":   "W2 #2521（webpush spawn_auth_push／clear_auth_push／clear_auth_push_all_kinds）",
-	"AgyAuth":    "W2 #2521（runners/agy_auth on_turn_auth_failure）",
+	"Watchdogs": "life L4：ArmStall 還沒有 Go 實作；ArmProgress 已有 c.lcPoll.progress，兩個要一起給",
+	"AgyAuth":   "misc：Rust runners/agy_auth 的 on_turn_auth_failure 還沒有 Go 實作（c.run.agy 已建）；未接時 agy 回合的登出只記 warn",
 }
 
 type lifecycleTurnWiring struct {
@@ -101,7 +94,7 @@ func wireLifecycleTurn(c *core) error {
 		return err
 	}
 	w.control, w.warmTurns, w.turnClose, w.lateHost = control, warmTurns, turnClose, lateHost
-	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: lateHost})
+	w.lateProof = lateproof.New(lateproof.Deps{Store: c.store, Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Host: turnLateHost{AppHost: lateHost, c: c}})
 	w.windows = keepwarm.NewWindows(c.rt.Clock)
 	w.ledger = cacheclock.New(w.windows, c.rt.Clock)
 	w.keepWarm = keepwarm.New(keepwarm.Deps{DB: c.rt.DBContext, Turns: warmTurns, Messages: rt, Events: rt, Clock: c.rt.Clock, Windows: w.windows, Ledger: w.ledger})
@@ -118,6 +111,18 @@ func wireLifecycleTurn(c *core) error {
 		loop{name: "late-proof-sweep", run: w.runLateProofSweep},
 	)
 	return nil
+}
+
+type turnLateHost struct {
+	*lateproof.AppHost
+	c *core
+}
+
+var _ lateproof.Host = turnLateHost{}
+
+func (h turnLateHost) BoxEmpty(kind, screen, text string) bool {
+	send := h.c.lcSend.send
+	return send != nil && send.Recognizers().BoxStateWithin(kind, screen, composer.TypedTail(text)) == composer.BoxEmpty
 }
 
 func (w *lifecycleTurnWiring) rearmWindows(ctx context.Context) error {

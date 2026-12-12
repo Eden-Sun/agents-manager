@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lateproof"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -48,6 +49,10 @@ func newEnv(t *testing.T, seed string) *env {
 	return e
 }
 
+type noKeepWarm struct{}
+
+func (noKeepWarm) NotePrompt(context.Context, ports.BotID, string) {}
+
 func buildEnv(t *testing.T, seed string) (*env, Env) {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseSeed+seed)
@@ -62,7 +67,8 @@ func buildEnv(t *testing.T, seed string) (*env, Env) {
 		HostRuntime: e.hosts, HerdrPort: e.herdr, LocalFS: portstest.NewFakeLocalFS(log), BgTasks: &portstest.FakeBgTasks{},
 		RuntimeMeta: portstest.NewFakeRuntimeMeta(t.TempDir()), Maintenance: &portstest.FakeMaintenancePort{}, SystemMessages: portstest.NewFakeSystemMessageWriter(log),
 	}
-	return e, Env{RT: rt, Store: store, BootID: "boot", Events: eventbus.NewBus(), Holds: e.holds, Ext: func() Ext { return e.ext }, Fast: true}
+	late := lateproof.New(lateproof.Deps{Store: store, Clock: rt.Clock, Tasks: rt.BgTasks, Host: &lateproof.AppHost{}})
+	return e, Env{RT: rt, Store: store, BootID: "boot", Events: eventbus.NewBus(), Holds: e.holds, Late: late, KeepWarm: noKeepWarm{}, Ext: func() Ext { return e.ext }, Fast: true}
 }
 
 func (e *env) count(t *testing.T, q string) int64 {
@@ -143,10 +149,9 @@ func TestBuildRefusesMissingFoundationsAndLeavesNoNilService(t *testing.T) {
 	e := newEnv(t, "")
 	w := e.w
 	for name, v := range map[string]any{
-		"Late": w.Late, "Owed": w.Owed, "Held": w.Held, "AgyInsert": w.AgyInsert, "Queue": w.Queue, "Panes": w.Panes, "Prompts": w.Prompts,
+		"Owed": w.Owed, "Held": w.Held, "AgyInsert": w.AgyInsert, "Queue": w.Queue, "Panes": w.Panes, "Prompts": w.Prompts,
 		"Resume": w.Resume, "Guards": w.Guards, "Nudger": w.Nudger, "LiveWindows": w.LiveWindows, "Slash": w.Slash, "Busy": w.Busy,
-		"Steerer": w.Steerer, "Orchestrator": w.Orchestrator, "Windows": w.Windows, "Cache": w.Cache, "KeepWarm": w.KeepWarm, "Runner": w.Runner,
-		"TurnControl": w.TurnControl, "TurnClose": w.TurnClose, "Status": w.Status, "SendNow.Services": w.SendNow.Services,
+		"Steerer": w.Steerer, "Orchestrator": w.Orchestrator, "SendNow.Services": w.SendNow.Services,
 		"Delivery.Guard": w.Delivery.Guard, "Delivery.Host": w.Delivery.Host,
 	} {
 		if v == nil {
@@ -155,45 +160,6 @@ func TestBuildRefusesMissingFoundationsAndLeavesNoNilService(t *testing.T) {
 	}
 	if len(w.Missing()) == 0 {
 		t.Fatal("an empty Ext must list its unwired collaborators")
-	}
-}
-
-func TestKeepWarmTurnControlRechecksTheRunUnderTheBotLock(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, "UPDATE runs SET state='exited', ended_at='2026-01-01T00:00:01.000Z' WHERE id='r';"+
-		"INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rb','b','running','idle','pane','test','2026-01-01T00:00:02.000Z');")
-	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
-	crid, old := "keep-warm:anchor-a", ports.RunID("r")
-	_, err := e.w.TurnControl.SendPrompt(testCtx, ports.PromptRequest{BotID: "b", Text: "any updates", ClientRequestID: &crid, ExpectedRunID: &old})
-	if turnKind(err) != ports.TurnBusy || !strings.Contains(err.Error(), "superseded_run") {
-		t.Fatalf("want busy superseded_run, got %v", err)
-	}
-	if err := e.w.TurnControl.CompactBot(testCtx, "b", &old); turnKind(err) != ports.TurnBusy {
-		t.Fatalf("compact on a superseded run must be busy, got %v", err)
-	}
-	if n := e.count(t, "SELECT COUNT(*) FROM turns"); n != 0 {
-		t.Fatalf("no turn may be written, got %d", n)
-	}
-	if e.typed() != 0 {
-		t.Fatalf("nothing may reach the pane: %+v", e.herdr.CallsSnapshot())
-	}
-}
-
-func TestKeepWarmTurnControlRefusesWhenATurnIsAlreadyInFlight(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('busy','c','r','web','in_flight','ok','2026-01-01T00:00:00.000Z');")
-	e.ext.ResumeGate = func(context.Context, db.Bot, db.Run, string) (string, time.Duration, bool) { return "", 0, false }
-	crid, run := "keep-warm:anchor-b", ports.RunID("r")
-	_, err := e.w.TurnControl.SendPrompt(testCtx, ports.PromptRequest{BotID: "b", Text: "any updates", ClientRequestID: &crid, ExpectedRunID: &run})
-	if turnKind(err) != ports.TurnBusy {
-		t.Fatalf("want busy, got %v", err)
-	}
-	var lc *ports.LcError
-	if !errors.As(err, &lc) || lc.Body["turn_id"] != "busy" {
-		t.Fatalf("busy must come from the in-flight turn itself, got %v", err)
-	}
-	if n := e.count(t, "SELECT COUNT(*) FROM turns"); n != 1 || e.typed() != 0 {
-		t.Fatalf("turns=%d typed=%d", n, e.typed())
 	}
 }
 
@@ -272,29 +238,6 @@ func TestOwedSixItemsStayConservativeUntilTheirOwnersAreWired(t *testing.T) {
 	}
 }
 
-func TestTurnErrorFollowsTheRustMapping(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		err  error
-		want ports.TurnErrorKind
-	}{
-		{&ports.LcError{Kind: ports.LcNotFound, Message: "bot"}, ports.TurnBotNotFound},
-		{&ports.LcError{Kind: ports.LcNotFound, Message: "project"}, ports.TurnFailed},
-		{ports.NewLcConflict("turn_in_flight", nil), ports.TurnBusy},
-		{&ports.LcError{Kind: ports.LcUpstream, Message: "x"}, ports.TurnUnavailable},
-		{&ports.LcError{Kind: ports.LcUnavailable, Message: "x"}, ports.TurnUnavailable},
-		{&ports.LcError{Kind: ports.LcBad, Message: "x"}, ports.TurnInvalidRequest},
-		{&ports.LcError{Kind: ports.LcForbidden, Message: "x"}, ports.TurnInvalidRequest},
-	} {
-		if got := turnKind(turnError("b", c.err)); got != c.want {
-			t.Fatalf("%v: got %s want %s", c.err, got, c.want)
-		}
-	}
-	if turnError("b", nil) != nil {
-		t.Fatal("nil stays nil")
-	}
-}
-
 func TestClientForRunRefusesAHandedOffProjectAndAStaleHost(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
@@ -318,41 +261,10 @@ func TestClientForRunRefusesAHandedOffProjectAndAStaleHost(t *testing.T) {
 	}
 }
 
-func TestTurnCloseServicesFailClosedWithoutTheirOwners(t *testing.T) {
+func TestRecoverStepsKeepThePlanOrder(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, "")
-	fence, err := e.w.TurnClose.TurnCloseFence(testCtx, "b")
-	if err != nil || fence == nil || fence.Generation != 1 {
-		t.Fatalf("fence=%v err=%v", fence, err)
-	}
-	if e.w.TurnClose.TurnCloseClearLimit(testCtx, "b") == nil || e.w.TurnClose.TurnCloseOK(testCtx, "b", fence) == nil {
-		t.Fatal("unwired turn-close hooks must report an error")
-	}
-	called := ""
-	e.ext.TurnClose.ClearLimit = func(_ context.Context, bot ports.BotID) error { called = bot; return nil }
-	if err := e.w.TurnClose.TurnCloseClearLimit(testCtx, "b"); err != nil || called != "b" {
-		t.Fatalf("called=%q err=%v", called, err)
-	}
-}
-
-func TestLoopsStopWithTheirContextAndRecoverStepsKeepThePlanOrder(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, "")
-	ctx, cancel := context.WithCancel(testCtx)
-	done := make(chan string, 1)
-	loops := e.w.Loops()
-	for _, l := range loops {
-		go func() { l.Run(ctx); done <- l.Name }()
-	}
-	cancel()
-	for range loops {
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("a loop did not stop with its context")
-		}
-	}
-	want := map[string]int{"recover_live_apply_debts": 30, "keepwarm rearm_windows": 70, "lateproof recover": 110, "queue rearm_retries": 115}
+	want := map[string]int{"recover_live_apply_debts": 30, "queue rearm_retries": 115}
 	steps := e.w.RecoverSteps()
 	if len(steps) != len(want) {
 		t.Fatalf("steps=%d", len(steps))
@@ -414,19 +326,6 @@ func TestAMissingResumeGateRefusesEveryPromptBeforeAnyWrite(t *testing.T) {
 	}
 	if e.typed() != 0 {
 		t.Fatalf("nothing may reach the pane: %+v", e.herdr.CallsSnapshot())
-	}
-}
-
-func TestAMissingStartServiceNeverReportsAStart(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t, "")
-	run, err := e.w.TurnControl.StartBot(testCtx, "b")
-	if run != "" || turnKind(err) == "" || !strings.Contains(err.Error(), "start service") {
-		t.Fatalf("run=%q err=%v", run, err)
-	}
-	e.ext.StartBot = func(context.Context, ports.BotID) (ports.RunID, error) { return "r-new", nil }
-	if run, err := e.w.TurnControl.StartBot(testCtx, "b"); run != "r-new" || err != nil {
-		t.Fatalf("a wired start is passed through: %q %v", run, err)
 	}
 }
 
