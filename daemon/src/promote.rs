@@ -128,11 +128,24 @@ async fn locate_recorded(app: &impl crate::capabilities::Db, bot_id: &str) -> Re
     }
 }
 
+#[cfg(unix)]
+#[path = "promote_undo.rs"]
+mod promote_undo;
+
+#[cfg(unix)]
+pub(crate) fn undo_created(created: &[PathBuf], dest: &FsPath, source: &FsPath) {
+    promote_undo::undo_created(created, dest, source, db::ulid);
+}
+
+#[cfg(not(unix))]
+pub(crate) fn undo_created(_created: &[PathBuf], _dest: &FsPath, _source: &FsPath) {}
+
 #[derive(Debug, Default)]
 struct Staged {
     /// 這次真的新建的檔（收回時只刪這些）。
     created: Vec<PathBuf>,
     dest: PathBuf,
+    source: PathBuf,
     source_identity: Option<FileIdentity>,
     dest_identity: Option<FileIdentity>,
 }
@@ -174,15 +187,7 @@ fn file_version(file: &std::fs::File) -> std::io::Result<FileVersion> {
 
 impl Staged {
     fn undo(&self) {
-        let Some(cwd_dir) = self.dest.parent() else { return };
-        let Some(projects_dir) = cwd_dir.parent() else { return };
-        let Some(config_dir) = projects_dir.parent() else { return };
-        let Some(cwd_key) = cwd_dir.file_name() else { return };
-        let parts = [std::ffi::OsStr::new("projects"), cwd_key];
-        let Ok(parent) = crate::trusted_open::open_bound_dir(config_dir, &parts, None) else { return };
-        for p in self.created.iter().rev() {
-            if let Some(name) = p.file_name() { let _ = crate::trusted_open::remove_tree_in(&parent, name); }
-        }
+        undo_created(&self.created, &self.dest, &self.source);
     }
 }
 
@@ -192,7 +197,7 @@ impl Staged {
 fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result<Staged, LcError> {
     use lifecycle::transcript_stage as ts;
     let dest = dest_dir.join(format!("{session_id}.jsonl"));
-    let mut staged = Staged { created: vec![], dest: dest.clone(), source_identity: None, dest_identity: None };
+    let mut staged = Staged { created: vec![], dest: dest.clone(), source: src.to_path_buf(), source_identity: None, dest_identity: None };
     let bad = |e: std::io::Error| refuse("transcript_copy_failed", json!({"message": e.to_string()}));
     if !ts::is_claude_transcript(src) {
         return Err(refuse("transcript_copy_failed", json!({"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})));
@@ -403,7 +408,7 @@ async fn checkpoint_session(app: &impl crate::capabilities::Db, r: &db::Run, loc
 async fn roll_back_new_bot(app: &Arc<App>, new_id: &str, staged: &Staged) -> bool {
     let stopped = lifecycle::stop_bot(app, new_id).await.is_ok();
     let removed = crate::projection::delete_from_config(&app.cfg, &app.db, crate::projection::DeleteTarget::Bot(new_id)).await;
-    if removed.is_ok() {
+    if stopped && removed.is_ok() {
         staged.undo();
     }
     app.emit("bot_changed", json!({"bot_id": new_id})).await;
@@ -1442,6 +1447,29 @@ mod tests {
         assert!(!r.dest().exists(), "複製收回");
         let deleted: Option<String> = sqlx::query_scalar("SELECT deleted_at FROM bots WHERE id = ?").bind(&r.child).fetch_one(&app2.db).await.unwrap();
         assert!(deleted.is_none() && db::active_run(&app2.db, &r.child).await.unwrap().is_some(), "child 照跑");
+    }
+
+    #[tokio::test]
+    async fn recovery_preserves_a_copy_extended_after_the_daemon_stopped() {
+        use std::io::Write as _;
+        let r = rig(true).await;
+        die_at(&r, "promote_after_intent").await;
+        let dest = r.dest();
+        let mut file = std::fs::OpenOptions::new().append(true).open(&dest).unwrap();
+        writeln!(file, "{{\"type\":\"assistant\",\"message\":\"new content\"}}").unwrap();
+        drop(file);
+        let expected = std::fs::read(&dest).unwrap();
+        let app2 = crate::testing::restart_app(&r.e).await;
+        crate::promote_intents::recover_host(&app2, LOCAL_HOST).await;
+        assert_eq!(intent_status(&app2, &r.child).await, vec!["abandoned"]);
+        assert!(!dest.exists());
+        let prefix = format!("{}.preserved-", dest.file_name().unwrap().to_string_lossy());
+        let preserved: Vec<_> = std::fs::read_dir(dest.parent().unwrap()).unwrap().flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).collect();
+        assert_eq!(preserved.len(), 1);
+        assert_eq!(std::fs::read(preserved[0].path()).unwrap(), expected);
+        crate::promote_intents::recover_host(&app2, LOCAL_HOST).await;
+        assert_eq!(std::fs::read(preserved[0].path()).unwrap(), expected);
     }
 
     /// 補不成（新 bot 接不回原對話）：5 次後 failed＋AGM inbox，不回滾（child 已停、session 記著）。

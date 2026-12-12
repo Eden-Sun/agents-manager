@@ -170,9 +170,7 @@ async fn resume(app: &Arc<App>, intent: &Intent) -> Result<(), String> {
     let child = db::bot(&app.db, &child_id).await.map_err(e)?;
     let child_live = child.as_ref().is_some_and(|c| c.deleted_at.is_none());
     if child_live && db::active_run(&app.db, &child_id).await.map_err(e)?.is_some() {
-        for path in created.iter().rev() {
-            let _ = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
-        }
+        crate::promote::undo_created(&created, std::path::Path::new(&dest), std::path::Path::new(&source));
         intents::abandon(&app.db, &intent.id, "the child was never stopped").await.map_err(|x| format!("{x:#}"))?;
         return Ok(());
     }
