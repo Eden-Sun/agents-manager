@@ -48,8 +48,6 @@ type lifecyclePollWiring struct {
 }
 
 var pollGaps = map[string]string{
-	"stuckturns.Host.CodexExactReply": "等 cut：codexrollout 的 app-server 來源要起 codex 行程，影子模式不起；未接時改看 rollout 與畫面",
-	"runwire.Peers.CodexHistory":      "等 cut：同 CodexExactReply",
 	"runwire.Peers.DismissCompletion": "等 life L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 與 stall 走 sendwire 的 Delivery",
 	"relay.OnCompletedTurn":           "等 life：background_jobs::refresh 的 Go 實作要指派 c.lcRun.peers.RefreshBackgroundJobs（見 pendingRelaySweepInputs）；不知道背景工作還在不在跑，不能通知 parent 已完成",
 	"probews.Registry":                "等 misc：wire_runners_quota.go 另建一顆 probews.Registry，要改用 c.lcPoll.probes，兩邊登記的 workspace 才一致",

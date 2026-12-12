@@ -432,6 +432,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 外部回合（`poller.ExternalTurns.Begin`，`wire_lifecycle_poll_external.go`）：自己取 bot 鎖；run 要是 running 且沒有回合在飛（讀不到就不開），再用 `LiveApplyWindows.Match` 壓掉現場套用設定造成的假回合。
 - 無 hook 擷取（`poller.Hookless`）：`CaptureLocked` 給已持 bot 鎖的備援計時器，`Capture` 自己取鎖，給接手既有 pane 用（`c.lcRun.captureHookless`）。grok／agy／claude 先同步對話檔，讀不到才刮畫面；codex 先看本機 rollout。`Spawn` 是轉閒置 2 秒後的對話檔同步（`events.in.Transcript`），只同步、不刮畫面。`obsRequired` 沒接齊時擷取回錯誤，不改刮畫面。
 - 還沒接的列在 `pollGaps`，每列寫明等誰；程式走到時回 `ErrNotWired` 或保守預設，各記一次 warn。
+- codex 結構化歷史（`wire_codexhistory.go`，`wireCodexHistory`）：全 core 一份 `codexrollout.CodexHistoryHost`，指派 `c.lcRun.peers.CodexHistory`（中斷證據）與 `c.lcSend.peers.CodexHistory`（送達證據），卡住回合的補回覆也讀這一份。開關是 `[codex_history] enabled`（預設關）。shadow 起不了 app-server，開著時每次都當成沒有證據，退回 rollout 與畫面。送達確認期間重用同一條連線，`ConfirmSubmitted` 結束時關掉。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
 
