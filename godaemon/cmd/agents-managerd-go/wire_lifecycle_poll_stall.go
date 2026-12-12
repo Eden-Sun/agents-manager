@@ -12,11 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-func init() {
-	delete(pendingTurnInputs, "Watchdogs")
-	delete(pendingSendPeers, "ArmStall")
-}
-
 func (c *core) wirePollStall(state poller.StoreState) {
 	w := &c.lcPoll
 	w.stall = poller.NewStallWatch(poller.StallDeps{
