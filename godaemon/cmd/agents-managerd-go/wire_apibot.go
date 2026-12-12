@@ -136,7 +136,7 @@ func wireAPIBot(c *core) error {
 	if err != nil {
 		return err
 	}
-	c.onShutdown = append(c.onShutdown, native.Close)
+	c.onShutdown = append(c.onShutdown, rt.WaitOwners, native.Close)
 	recovery := &apibotrt.Recovery{Runtime: rt, Store: c.store, StartupReady: c.state.Startup.IsReady}
 	c.apibot = apibotWiring{
 		peers:     peers,

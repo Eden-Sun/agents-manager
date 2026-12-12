@@ -275,7 +275,9 @@ func RunWithWrapUp(ctx context.Context, codec core.Codec, model Model, tools Too
 }
 
 func checkpoint(ctx context.Context, journal Journal, state *core.State) error {
-	if err := journal.Save(context.WithoutCancel(ctx), state); err != nil {
+	save, stop := persistContext(ctx)
+	defer stop()
+	if err := journal.Save(save, state); err != nil {
 		state.APIPending = true
 		var failure JournalFailure
 		if !errors.As(err, &failure) {

@@ -438,6 +438,8 @@
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
 | 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
+| 付費返回壞格式、同時關機取消時，失敗紀錄不寫 | AI 審查分析拿到無法採用的回覆，且 ctx 已取消，就不寫「失敗」紀錄；重啟後會再打一次付費 API。正常取消（沒有付費回覆）行為不變。記下不擋，比照付費成功的落帳另行處理 | `internal/services/ai/review/run.go` 的 `run` |
+| 首次譯文品質不合格、同時關機取消時，回錯誤且不寫快取 | 不再做品質重試；若第一次譯文就不合格，不寫拒絕標記，已記帳的那次付費不會換成快取，使用者重按會再付一次。首次合格的譯文仍會寫快取 | `internal/msgtranslate/translate.go` 的 `upstream` |
 
 ## 13. 上正式環境前必須合入
 
