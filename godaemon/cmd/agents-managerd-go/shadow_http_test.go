@@ -153,8 +153,8 @@ func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *test
 	if code, body := do(http.MethodPost, "/api/drafts/k"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("unwired write after ready = %d %s", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
-		t.Fatalf("unwired read = %d %s", code, body)
+	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusNotFound || !strings.Contains(body, "not_found") {
+		t.Fatalf("unknown read = %d %s", code, body)
 	}
 	if code, body := do(http.MethodGet, "/api/build-slots"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("shadow never reaches the build-slot probe = %d %s", code, body)

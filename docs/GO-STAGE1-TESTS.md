@@ -358,7 +358,7 @@
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
-| bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
+| bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
@@ -398,6 +398,7 @@
 | 多步寫入只完成一部分 | 修改 bot 時可能已更新 primary，設定寫入卻逾時。增聘成員時也可能已建立 bot，卻尚未設定角色或分支來源。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/bots_patch.go`、`I/api/core/members.go` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
+| API bot 花費上限設定持續讀不到 | 請求一直 pending，不通知派工者；[10 分鐘上限 #2576](https://github.com/Eden-Sun/agents-manager/issues/2576) 切換前不做 | `I/runners/relay/requests.go` |
 | Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
 | 收回專案後立刻又移交 | 對帳已讀到「未移交」的快照，移交才完成，這一輪仍可能清掉該專案的 workspace 對應或動到它的 pane。Rust 與 Go 都有；要同時改兩邊，第一階段不做。收回後等對帳跑完再移交即可避開 | `I/runners/reconcile/hostpass.go`、Rust `daemon/src/reconcile.rs` |
 | 串流事件裡重複鍵蓋掉超出範圍的數字 | 供應商回傳 `[{"x":1e999,"x":0}]` 這種壞掉的 data 行時，Go 略過並算成功，Rust 回 502。要上游回應本身壞掉才會發生，記下不擋 | `I/services/ai/claudeapi/stream.go`、`I/serdejson` |
