@@ -125,7 +125,7 @@ func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
 
 func refusedCore(t *testing.T, opts options) string {
 	t.Helper()
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err == nil {
 		c.shutdown(nil)
 		t.Error("it started")
@@ -209,7 +209,7 @@ func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
 	opts.serveAPI = true
 	link(t, t.TempDir(), filepath.Join(filepath.Dir(opts.shadowDB), "harmless"))
 	t.Setenv("AM_DATA_DIR", filepath.Join(filepath.Dir(filepath.Dir(opts.shadowDB)), "not-made-yet"))
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatalf("a shadow of its own: %v", err)
 	}
@@ -255,7 +255,7 @@ func TestTheShadowTokenIsAFileOfItsOwn(t *testing.T) {
 				}
 				return
 			}
-			core, err := buildCore(opts)
+			core, err := buildCoreForTest(t, opts)
 			if err != nil {
 				t.Fatal(err)
 			}
