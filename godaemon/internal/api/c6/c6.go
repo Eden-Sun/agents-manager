@@ -28,7 +28,7 @@ const evidenceContentLimit = 16000
 
 func init() {
 	deps.Route("/api/supervisor/approvals", deps.UserAndProxiedBot, http.HandlerFunc(approvals))
-	deps.Route("/api/supervisor/leases", deps.UserAndProxiedBot, http.HandlerFunc(leases))
+	deps.Route("/api/supervisor/leases", deps.UserAndProxiedBot|deps.LiveService, http.HandlerFunc(leases))
 	deps.Route("/api/supervisor/incidents", deps.UserAndProxiedBot, http.HandlerFunc(incidents))
 	deps.Route("/api/supervisor/evidence", deps.UserAndProxiedBot, http.HandlerFunc(evidence))
 	deps.Route("/api/supervisor/assignments", deps.UserAndProxiedBot, http.HandlerFunc(assignmentList))

@@ -48,7 +48,7 @@ type scheduleDetail struct {
 func init() {
 	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(drafts))
 	deps.Route("/api/intents", deps.UserOnly, http.HandlerFunc(intents))
-	deps.Route("/api/panes", deps.UserOnly, http.HandlerFunc(panes))
+	deps.Route("/api/panes", deps.UserOnly|deps.LiveService, http.HandlerFunc(panes))
 	deps.Route("/api/schedules/{id}", deps.UserAndBot, http.HandlerFunc(scheduleGet))
 	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 }
