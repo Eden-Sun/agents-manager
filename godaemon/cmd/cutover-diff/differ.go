@@ -42,6 +42,7 @@ type verdict struct {
 	reason      string
 	differences []difference
 	rust        reply
+	servedByGo  bool
 }
 
 func (d *differ) run(ctx context.Context, routes []route) *report {
@@ -63,7 +64,8 @@ func (d *differ) run(ctx context.Context, routes []route) *report {
 		rr.Incomplete = rr.Incomplete || ctx.Err() != nil
 		rr.Requests = d.rust.sent + d.goSide.sent - before
 		rr.NoSample = rr.Samples == 0
-		rr.Passed = !rr.Incomplete && !rr.NoSample && rr.Diff+rr.Unstable+rr.NotServedByGo+rr.Errors == 0
+		rr.NoGoSample = !d.skipServedBy && !rr.NoSample && rr.GoSamples == 0
+		rr.Passed = !rr.Incomplete && !rr.NoSample && !rr.NoGoSample && rr.Diff+rr.Unstable+rr.NotServedByGo+rr.Errors == 0
 	}
 	rep.SamplingErrors = p.problems
 	rep.finish()
@@ -115,18 +117,19 @@ func (d *differ) round(ctx context.Context, q request) (verdict, bool) {
 	}
 	served := goReply.servedBy == servedByGo
 	if !served && !q.forwarded && !d.skipServedBy {
-		return verdict{outcome: outcomeNotServed}, false
+		return verdict{outcome: outcomeNotServed, rust: first}, false
 	}
 	same, found := compare(first, goReply, d.names)
+	v := verdict{outcome: outcomeSame, rust: first, servedByGo: served}
 	switch {
 	case same == different:
-		return verdict{outcome: outcomeDiff, differences: found}, false
+		v.outcome, v.differences = outcomeDiff, found
 	case q.forwarded && !served:
-		return verdict{outcome: outcomeForwarded}, false
+		v.outcome = outcomeForwarded
 	case same == sameMeaning:
-		return verdict{outcome: outcomeSemantic, rust: first}, false
+		v.outcome = outcomeSemantic
 	}
-	return verdict{outcome: outcomeSame, rust: first}, false
+	return v, false
 }
 
 func rejected(r reply) bool {
