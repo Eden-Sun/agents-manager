@@ -157,14 +157,14 @@ type hostConns struct {
 	loops *hostloops.Set
 }
 
-func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector) (*hostConns, error) {
+func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector, session string) (*hostConns, error) {
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
 	if err != nil {
 		return nil, err
 	}
-	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.deny, Hooks: hooks})
+	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session), Hooks: hooks})
 	if err != nil {
 		return nil, err
 	}
@@ -172,8 +172,8 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
 		Detector:    detector,
 		DetectHooks: hooks,
-		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
-		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
+		Aliases:     hostAliases(c.rt.HostExec, auth, cache),
+		Versions:    hostVersions(c.rt.HostExec, auth, cache, m),
 		Exec:        c.rt.HostExec,
 		Instance:    c.rt.RuntimeMeta.Instance(),
 	})
@@ -195,10 +195,10 @@ func (p *hostConnPeers) identities(ctx context.Context) []tools.Identity {
 	return p.Identities(ctx)
 }
 
-func (d *denyPort) StartMaster(_ context.Context, host string, _ []string) (ports.SSHMaster, error) {
-	return nil, d.refuse("ssh master " + host)
+func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {
+	return hostloops.ToolsAliases{Cache: cache, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
 }
 
-func (d *denyPort) Control(context.Context, []string) ([]byte, error) {
-	return nil, d.refuse("ssh control")
+func hostVersions(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache, m *mgr.Manager) hostloops.MgrVersions {
+	return hostloops.MgrVersions{Mgr: m, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}, Cache: cache}
 }

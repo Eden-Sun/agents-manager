@@ -51,6 +51,11 @@ func (s apiStateSources) missing() []apiStateGap {
 		source string
 		owner  string
 	}{
+		{c.hosts.cfg == nil, "config", "hosts：config.Store"},
+		{in.Hosts == nil, "hosts", "hosts：apiStateInputs.Hosts"},
+		{in.RestartBatch == nil, "restart_batch", "host：apiStateInputs.RestartBatch"},
+		{in.CLIUpdates == nil, "cli_updates", "host：apiStateInputs.CLIUpdates"},
+		{in.UpdateChains == nil, "update_chains", "host：apiStateInputs.UpdateChains"},
 		{c.events.runtime == nil, "default_connected", "misc #2526：default session 的訂閱還沒建，沒有人寫 DefaultConnected"},
 		{hitsErr != nil, "limit_hit", "lifecycle turnerr：c.lcErr.hits（LimitHitsForBots）需要 quota store 與 quota ids"},
 		{c.lcRun.counts == nil, "run.background_jobs", "life：c.lcRun.counts"},
@@ -78,6 +83,12 @@ func (s apiStateSources) refuse() error {
 	gaps := s.missing()
 	if len(gaps) == 0 {
 		return nil
+	}
+	if len(gaps) == 1 {
+		switch gaps[0].source {
+		case "config", "hosts", "restart_batch", "cli_updates", "update_chains", "github":
+			return apiPortMissing(gaps[0].source)
+		}
 	}
 	names := make([]string, 0, len(gaps))
 	for _, g := range gaps {
@@ -248,7 +259,7 @@ func (s apiStateSources) RunValue(ctx context.Context, bot db.Bot, run *db.Run, 
 		Overlay:    s.c.lcRun.run.Overlay,
 		CacheClock: s.c.lcTurn.ledger,
 		Clock:      s.c.rt.Clock,
-		Flags:      apiSendNowFlags{s.c},
+		Flags:      apiSendNowFlags(s),
 	}, bot, run, last), nil
 }
 

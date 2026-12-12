@@ -186,9 +186,25 @@ func TestListingTheLedgerGETLeavesItsWritesWithRust(t *testing.T) {
 }
 
 func TestAnUnregisteredReadRouteStopsTheStartup(t *testing.T) {
-	for _, bad := range []string{"/api/nope", "/api/drafts/{key}", "/api/state"} {
+	for _, bad := range []string{"/api/nope", "/api/drafts/{key}", "/api/cutover-test/never-registered"} {
 		t.Setenv(deps.ReadRoutesEnv, "/api/drafts,"+bad)
-		err := run([]string{"--port", "7791", "--data-dir", cutDir(t, "")})
+		dir := cutDir(t, "")
+		port := strconv.Itoa(freePort(t))
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- serve(ctx, []string{"--port", port, "--data-dir", dir}) }()
+		var err error
+		select {
+		case err = <-done:
+			cancel()
+		case <-time.After(2 * time.Second):
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+			t.Fatalf("%s: startup kept going instead of stopping on the unregistered read route", bad)
+		}
 		if err == nil || !strings.Contains(err.Error(), bad) || strings.Contains(err.Error(), "/api/drafts,") {
 			t.Errorf("%s: err = %v", bad, err)
 		}

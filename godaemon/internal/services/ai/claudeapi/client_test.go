@@ -121,15 +121,44 @@ func TestCompleteTimesOutAfterTheConfiguredBudget(t *testing.T) {
 	}
 }
 
-func TestCompleteRejectsAnEndpointOffTheOfficialHost(t *testing.T) {
+func TestCompleteSendsToTheConfiguredEndpointNotOnlyTheOfficialHost(t *testing.T) {
+	const endpoint = "https://gateway.example.test/v1/messages"
 	fake := fakeReply(200, nil, okBody)
 	r := request()
-	r.Endpoint = "http://127.0.0.1:9/v1/messages"
-	_, err := clientWith(fake).Complete(context.Background(), r)
-	if err == nil || err.Kind != KindBadConfig {
-		t.Fatalf("error = %+v; want bad_config", err)
+	r.Endpoint = endpoint
+	if _, err := clientWith(fake).Complete(context.Background(), r); err != nil {
+		t.Fatalf("Complete error = %+v; a configured endpoint is used as written", err)
 	}
-	if len(fake.Seen()) != 0 {
-		t.Fatal("a rejected endpoint must not send a request")
+	seen := fake.Seen()
+	if len(seen) != 1 || seen[0].URL != endpoint {
+		t.Fatalf("calls = %+v; want one call to %s", seen, endpoint)
+	}
+}
+
+func TestOpenAIClientSendsOnlyToTheOfficialHTTPSHost(t *testing.T) {
+	t.Parallel()
+	for _, endpoint := range []string{
+		"http://api.openai.com/v1/responses",
+		"https://evil.example/v1/responses",
+		"https://api.openai.com.evil.example/v1/responses",
+		"https://user:pw@api.openai.com/v1/responses",
+		"https://api.openai.com:8443/v1/responses",
+		"https://api.openai.com/v1/responses#x",
+		"http://127.0.0.1:9/v1/responses",
+	} {
+		fake := fakeReply(200, nil, okBody)
+		r := request()
+		r.Endpoint = endpoint
+		r.Model = "gpt-6-luna"
+		_, _, err := OpenAIClient{HTTP: fake}.Send(context.Background(), r)
+		if err == nil {
+			t.Fatalf("%s: Send returned no error", endpoint)
+		}
+		if seen := fake.Seen(); len(seen) != 0 {
+			t.Fatalf("%s: %d request(s) sent; a non-official endpoint must send nothing", endpoint, len(seen))
+		}
+		if strings.Contains(err.Detail, testKey) {
+			t.Fatalf("%s: the error leaks the key: %q", endpoint, err.Detail)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -15,7 +16,8 @@ import (
 )
 
 const (
-	localHost = "local"
+	localHost        = "local"
+	promoteWaitLimit = 10 * time.Minute
 
 	whyPromoteRecovered  = "promote_recovered"
 	whyChildNeverStopped = "the child was never stopped"
@@ -23,7 +25,7 @@ const (
 	sqlPromoteSource  = "SELECT transcript_path FROM runs WHERE bot_id = ? AND native_session_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 1"
 	sqlPromoteSeed    = "INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES (?,?,'stopped','idle',?,?,?,?)"
 	sqlPromoteRuns    = "SELECT COUNT(*) FROM runs WHERE bot_id = ?"
-	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (ended_at IS NULL OR ended_at <> started_at)"
+	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (state IN ('running','stopping') OR (state <> 'starting' AND (ended_at IS NULL OR (ended_at <> started_at AND agent_status <> 'unknown'))))"
 )
 
 type FileIdentity struct {
@@ -41,8 +43,8 @@ type PromotedBot struct {
 }
 
 type PromoteWorld interface {
-	RemoveCreated(paths []string)
-	FinalizeStagedTranscript(ctx context.Context, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
+	RollbackPromote(ctx context.Context, id string, p map[string]any, why string) error
+	FinalizeStagedTranscript(ctx context.Context, id string, p map[string]any, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
 	ConfigHasBot(ctx context.Context, botID string) bool
 	CreatePromotedBot(ctx context.Context, bot PromotedBot) error
 	StartPromoted(ctx context.Context, botID string) error
@@ -51,9 +53,15 @@ type PromoteWorld interface {
 	PurgeBotDir(ctx context.Context, botID, host string)
 }
 
+type promoteIntentStore interface {
+	IntentStore
+	ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error)
+	RecordPromoteRecoveryFailure(ctx context.Context, id, boot, why string) (bool, error)
+}
+
 type PromoteDeps struct {
 	Store   *db.CoreStore
-	Intents IntentStore
+	Intents promoteIntentStore
 	World   PromoteWorld
 	Locks   ports.BotLock
 	Events  Events
@@ -65,15 +73,36 @@ type PromoteRecovery struct {
 	driver intentDriver
 	tasks  *tasks
 	delay  func(attempt int) time.Duration
+	now    func() time.Time
+
+	mu       sync.Mutex
+	attempts map[string]*promoteAttempt
 
 	beforeSeed func(childID string)
 }
+
+type promoteAttempt struct {
+	active    bool
+	waitUntil time.Time
+}
+
+type preserveRetry struct{ error }
+
+type promoteWait string
+
+func (w promoteWait) Error() string { return string(w) }
 
 func NewPromoteRecovery(deps PromoteDeps) (*PromoteRecovery, error) {
 	if deps.Store == nil || deps.Intents == nil || deps.World == nil || deps.Locks == nil || deps.Events == nil || deps.BootID == "" {
 		return nil, ErrNotReady
 	}
-	return &PromoteRecovery{deps: deps, driver: intentDriver{intents: deps.Intents, boot: deps.BootID, what: "promote"}, tasks: newTasks(), delay: RecoveryRetryDelay}, nil
+	driver := intentDriver{
+		intents: deps.Intents, boot: deps.BootID, what: "promote", claim: deps.Intents.ClaimPromoteRecovery,
+		recordFailure: func(ctx context.Context, id, why string) (bool, error) {
+			return deps.Intents.RecordPromoteRecoveryFailure(ctx, id, deps.BootID, why)
+		},
+	}
+	return &PromoteRecovery{deps: deps, driver: driver, tasks: newTasks(), delay: RecoveryRetryDelay, now: time.Now, attempts: make(map[string]*promoteAttempt)}, nil
 }
 
 func (r *PromoteRecovery) ready() bool { return r != nil && r.tasks != nil }
@@ -124,7 +153,7 @@ func (r *PromoteRecovery) SpawnRetry(id, why string) {
 	if !r.ready() {
 		return
 	}
-	slog.Warn("final transcript sync failed; retrying promote recovery in the background", "intent", id, "error", why)
+	slog.Warn("retrying promote recovery in the background", "intent", id, "error", why)
 	r.tasks.spawn(func(ctx context.Context) { r.retryLoop(ctx, id) })
 }
 
@@ -132,7 +161,47 @@ func (r *PromoteRecovery) DriveOnce(ctx context.Context, id string) Outcome {
 	if !r.ready() {
 		return Outcome{kind: outcomeRetry, Why: ErrNotReady.Error()}
 	}
-	return r.driver.drive(ctx, id, r.resume)
+	r.mu.Lock()
+	attempt := r.attempts[id]
+	if attempt == nil {
+		attempt = &promoteAttempt{}
+		r.attempts[id] = attempt
+	}
+	if attempt.active {
+		r.mu.Unlock()
+		return Outcome{kind: outcomeInProgress}
+	}
+	attempt.active = true
+	r.mu.Unlock()
+
+	var continuedWait bool
+	out := r.driver.drive(ctx, id, r.resume, func(ctx context.Context, id string, err error) Outcome {
+		var pending preserveRetry
+		if errors.As(err, &pending) {
+			return Outcome{kind: outcomeRetry, Why: err.Error()}
+		}
+		var waiting promoteWait
+		if errors.As(err, &waiting) {
+			now := r.now()
+			if attempt.waitUntil.IsZero() {
+				attempt.waitUntil = now.Add(promoteWaitLimit)
+			}
+			if now.Before(attempt.waitUntil) {
+				continuedWait = true
+				return Outcome{kind: outcomeRetry, Why: waiting.Error()}
+			}
+			err = fmt.Errorf("promote recovery waited %s: %w", promoteWaitLimit, waiting)
+		}
+		return r.driver.failAttempt(ctx, id, err)
+	})
+
+	r.mu.Lock()
+	attempt.active = false
+	if !continuedWait {
+		delete(r.attempts, id)
+	}
+	r.mu.Unlock()
+	return out
 }
 
 func payloadString(p map[string]any, key string) (string, bool) {
@@ -214,8 +283,60 @@ func (r *PromoteRecovery) count(ctx context.Context, stmt, botID string) (int64,
 	return n, err
 }
 
+func (r *PromoteRecovery) preparePromoted(ctx context.Context, id string, p map[string]any, botID, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) (int64, error) {
+	guard, ok := r.deps.Locks.TryLockBot(botID)
+	if !ok {
+		return 0, promoteWait("the promoted bot is locked; retry later")
+	}
+	defer guard.Unlock()
+	var started int64
+	err := r.deps.Store.Write(ctx, func(q db.CoreConn) error {
+		active, err := db.ActiveRun(ctx, q, botID)
+		if err != nil {
+			return err
+		}
+		if active != nil && active.State == "starting" {
+			if active.PaneID != nil && *active.PaneID != "" {
+				return promoteWait("the promoted bot is still starting with a pane")
+			}
+			res, err := q.ExecContext(ctx, "UPDATE runs SET state='exited', ended_at=?, agent_status='unknown' WHERE id=? AND state='starting' AND (pane_id IS NULL OR pane_id='')", db.Now(), active.ID)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return errors.New("the promoted run changed while recovering")
+			}
+		}
+		started, err = scanCount(ctx, q, sqlPromoteStarted, botID)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	if started == 0 {
+		if err := r.deps.World.FinalizeStagedTranscript(ctx, id, p, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
+			return 0, fmt.Errorf("cannot finalize the promoted transcript: %v", err)
+		}
+	}
+	return started, nil
+}
+
 func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	childID := intent.SubjectID
+	guard, err := r.deps.Locks.LockBot(ctx, childID)
+	if err != nil {
+		return fmt.Errorf("bot lock: %w", err)
+	}
+	defer guard.Unlock()
+	current, err := r.deps.Intents.Get(ctx, intent.ID)
+	if err != nil || current == nil || current.Status != "running" || current.OwnerBoot == nil || *current.OwnerBoot != r.deps.BootID {
+		return err
+	}
+	intent = *current
 	var top any
 	_ = serdejson.UnmarshalString(intent.PayloadJSON, &top)
 	p, _ := top.(map[string]any)
@@ -258,23 +379,7 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		return err
 	}
 	model, effort := payloadOptString(p, "model"), payloadOptString(p, "effort")
-	var created []string
-	if list, ok := p["created"].([]any); ok {
-		for _, x := range list {
-			if s, ok := x.(string); ok {
-				created = append(created, s)
-			}
-		}
-	}
-
-	guard, err := r.deps.Locks.LockBot(ctx, childID)
-	if err != nil {
-		return fmt.Errorf("bot lock: %w", err)
-	}
-	defer guard.Unlock()
-	if ours, err := r.driver.stillOurs(ctx, intent.ID); err != nil || !ours {
-		return err
-	}
+	p["source"] = source
 	var child, row *db.Bot
 	var childActive *db.Run
 	if err := r.deps.Store.Read(func(q db.CoreConn) error {
@@ -290,17 +395,21 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		return fmt.Errorf("db: %w", err)
 	}
 	childLive := child != nil && child.DeletedAt == nil
-	if childLive && childActive != nil {
-		reversed := make([]string, 0, len(created))
-		for i := len(created) - 1; i >= 0; i-- {
-			reversed = append(reversed, created[i])
+	if childLive && childActive != nil || intent.Step != nil && (*intent.Step == "staging" || *intent.Step == "preserve") {
+		p["child_id"] = childID
+		why := whyChildNeverStopped
+		if childActive == nil {
+			why = "promote rolled back; staged copies preserved"
 		}
-		r.deps.World.RemoveCreated(reversed)
-		return r.deps.Intents.Abandon(ctx, intent.ID, whyChildNeverStopped)
+		if err := r.deps.World.RollbackPromote(ctx, intent.ID, p, why); err != nil {
+			return preserveRetry{err}
+		}
+		return nil
 	}
 
-	if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
-		return fmt.Errorf("cannot finalize the promoted transcript: %v", err)
+	startedBefore, err := r.preparePromoted(ctx, intent.ID, p, newID, source, dest, sessionID, sourceIdentity, stagedIdentity)
+	if err != nil {
+		return err
 	}
 
 	inCfg := r.deps.World.ConfigHasBot(ctx, newID)
@@ -327,10 +436,6 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		if err := r.seedSessionRun(ctx, childID, newID, sessionID, dest); err != nil {
 			return fmt.Errorf("cannot seed the session: %v", err)
 		}
-	}
-	startedBefore, err := r.count(ctx, sqlPromoteStarted, newID)
-	if err != nil {
-		return err
 	}
 	if startedBefore == 0 {
 		if err := r.deps.World.StartPromoted(ctx, newID); err != nil {

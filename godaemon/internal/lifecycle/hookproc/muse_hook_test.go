@@ -1,0 +1,225 @@
+package hookproc
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+)
+
+const (
+	museSessionID = "01a265dc-0c80-7863-bd76-13b0a3b82700"
+	museTurnOne   = "01a265dc-2d9d-7aa2-9fc2-67e906bf7b10"
+	museTurnTwo   = "01a265dc-3e4f-7bb3-8ca4-78f7c7c93821"
+)
+
+func (e env) museSetup() {
+	e.t.Helper()
+	e.sql("UPDATE bots SET kind='muse' WHERE id='c'")
+	e.sql("UPDATE runs SET native_session_id=? WHERE id='rc'", museSessionID)
+}
+
+func (e env) museEvent(payload map[string]any, received string) {
+	e.t.Helper()
+	muse.Normalize(payload)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	b := body(e.t, "c", "muse", string(raw))
+	b.ReceivedAt = &received
+	if err := e.p.Process(ctx, b); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func museSubmit(turn, prompt string) map[string]any {
+	return map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": museSessionID, "turn_id": turn, "prompt": prompt, "transcript_path": nil}
+}
+
+func museStop(turn, reply string) map[string]any {
+	return map[string]any{"hook_event_name": "Stop", "session_id": museSessionID, "turn_id": turn, "last_assistant_message": reply, "stop_hook_active": false, "transcript_path": nil}
+}
+
+func (e env) museAssistant(turn string) string {
+	return e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id=? AND role='assistant' ORDER BY rowid)", turn)
+}
+
+func (e env) museTurnByUser(prompt string) string {
+	return e.one("SELECT t.id FROM turns t JOIN messages m ON m.turn_id=t.id AND m.role='user' WHERE m.content=? ORDER BY t.created_at DESC LIMIT 1", prompt)
+}
+
+func TestAMuseTerminalPromptOpensATurnThatItsMainStopCloses(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	at := e.real(3 * time.Second)
+	e.museEvent(museSubmit(museTurnOne, "Use your request_user_input tool to ask me: red or blue? Do nothing else."), at)
+	turn := e.inFlightIn("rc")
+	if turn == "" || e.users(turn) != "Use your request_user_input tool to ask me: red or blue? Do nothing else." {
+		t.Fatal("UserPromptSubmit opens the turn with the terminal prompt", turn, e.log.all())
+	}
+	e.museEvent(map[string]any{"hook_event_name": "Notification", "session_id": museSessionID, "turn_id": museTurnOne, "notification_type": "question_prompt"}, e.real(0))
+	if e.status(turn) != "in_flight" {
+		t.Fatal("a question notification does not close the turn", e.status(turn))
+	}
+	e.museEvent(museStop(museTurnOne, "You chose Red."), e.real(0))
+	if e.status(turn) != "completed" || e.museAssistant(turn) != "You chose Red." || e.inFlightIn("rc") != "" {
+		t.Fatal("the stop of that turn completes it with the reply", e.status(turn), e.museAssistant(turn))
+	}
+	e.museEvent(map[string]any{"hook_event_name": "SessionEnd", "session_id": museSessionID, "reason": "other"}, e.real(0))
+	if e.turnsInRun("rc") != "1" {
+		t.Fatal("session end opens and closes nothing", e.turnsInRun("rc"))
+	}
+}
+
+func (e env) museFallback(id, prompt string) {
+	e.t.Helper()
+	e.sql(`INSERT INTO turns (id, conversation_id, run_id, origin, status, prompt_text, delivery, created_at, completed_at)
+VALUES (?,'cc','rc','web','completed_fallback',?,'ok',?,?)`, id, prompt, e.ago(time.Minute), e.ago(30*time.Second))
+}
+
+func TestAMuseQueuedMessageWithTheRunningPromptIDJoinsItsTurnAndTheStopClosesIt(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "第一題"), e.real(10*time.Second))
+	turn := e.inFlightIn("rc")
+	e.museEvent(museSubmit(museTurnOne, "插隊的第二句"), e.real(5*time.Second))
+	if e.turnsInRun("rc") != "1" || e.status(turn) != "in_flight" {
+		t.Fatal("a queued message that carries the running prompt id opens no second turn", e.turnsInRun("rc"), e.log.all())
+	}
+	e.museEvent(museStop(museTurnOne, "答一"), e.real(0))
+	if e.status(turn) != "completed" || e.museAssistant(turn) != "答一" {
+		t.Fatal("the stop closes the running turn", e.status(turn), e.museAssistant(turn))
+	}
+}
+
+func TestAMuseQueuedMessageReusingAClosedPromptIDOpensItsOwnTurn(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "第一題"), e.real(10*time.Second))
+	first := e.inFlightIn("rc")
+	e.museEvent(museStop(museTurnOne, "答一"), e.real(0))
+	e.museEvent(museSubmit(museTurnOne, "排隊的第二題"), e.real(0))
+	second := e.inFlightIn("rc")
+	if second == "" || second == first || e.users(second) != "排隊的第二題" || e.status(first) != "completed" || e.turnsInRun("rc") != "2" {
+		t.Fatal("a submit that reuses a closed prompt id opens its own turn", second, first, e.log.all())
+	}
+}
+
+func TestAMuseInterruptClosesOnlyTheTurnWhoseTurnIDItCarries(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "第一題"), e.real(10*time.Second))
+	first := e.inFlightIn("rc")
+	e.museEvent(map[string]any{"hook_event_name": "Interrupt", "session_id": museSessionID, "turn_id": museTurnTwo, "source": "user"}, e.real(0))
+	if e.interruptedAny() || e.status(first) != "in_flight" {
+		t.Fatal("an interrupt for another turn id changes nothing", e.log.all())
+	}
+	e.museEvent(map[string]any{"hook_event_name": "Interrupt", "session_id": museSessionID, "turn_id": museTurnOne, "source": "user"}, e.real(0))
+	if !e.interruptedLog(first, true) {
+		t.Fatal("the interrupt names its turn by turn_id and reaches that turn", e.log.all())
+	}
+}
+
+func TestAMuseLateInterruptForAClosedTurnDoesNotCloseTheNewerOne(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "第一題"), e.real(10*time.Second))
+	old := e.inFlightIn("rc")
+	e.museEvent(museStop(museTurnOne, "答一"), e.real(0))
+	e.museEvent(museSubmit(museTurnTwo, "第二題"), e.real(0))
+	newer := e.inFlightIn("rc")
+	e.museEvent(map[string]any{"hook_event_name": "Interrupt", "session_id": museSessionID, "turn_id": museTurnOne, "source": "user"}, e.real(0))
+	if e.interruptedLog(newer, true) || e.status(newer) != "in_flight" || e.status(old) != "completed" {
+		t.Fatal("a late interrupt for the closed turn leaves the newer turn alone", e.log.all())
+	}
+}
+
+func TestAMuseLateSubmitAfterItsOwnStopOpensNothing(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "請跑測試"), e.real(10*time.Second))
+	e.museEvent(museStop(museTurnOne, "已經回完"), e.real(0))
+	e.museEvent(museSubmit(museTurnOne, "請跑測試"), e.real(10*time.Second))
+	if e.turnsInRun("rc") != "1" || e.inFlightIn("rc") != "" {
+		t.Fatal("a late replay of the submit whose prompt already stopped opens nothing", e.turnsInRun("rc"), e.log.all())
+	}
+}
+
+func TestAMuseLateStopCarryingItsPromptAnswersTheFallbackTurnNotTheCurrentOne(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museFallback("fb", "第一件很長的事情")
+	e.turn("current", "rc", "cc", "web", "第二件完全不同的事")
+	current := "current"
+	late := museStop(museTurnOne, "第一件的回覆")
+	late["agm_user_text"] = "第一件很長的事情"
+	e.museEvent(late, e.real(0))
+	if e.status("fb") != "completed" || e.museAssistant("fb") != "第一件的回覆" {
+		t.Fatal("the late stop carrying the fallback's prompt answers that turn", e.status("fb"), e.museAssistant("fb"), e.log.all())
+	}
+	if e.status(current) != "in_flight" || e.museAssistant(current) != "" || e.inFlightIn("rc") != current {
+		t.Fatal("the late stop leaves the current turn in flight", e.status(current), e.log.all())
+	}
+}
+
+func TestAMuseSubagentAndToolEventsLeaveTheTurnAlone(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museEvent(museSubmit(museTurnOne, "請跑測試"), e.real(3*time.Second))
+	turn := e.inFlightIn("rc")
+	for _, event := range []map[string]any{
+		{"hook_event_name": "SubagentStart", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore"},
+		{"hook_event_name": "SubagentStop", "session_id": museSessionID, "turn_id": museTurnOne, "agent_id": "sub-1", "agent_type": "explore", "last_assistant_message": "子代理的話"},
+		{"hook_event_name": "PreToolUse", "session_id": museSessionID, "turn_id": museTurnOne, "tool_name": "bash"},
+		{"hook_event_name": "PostToolUse", "session_id": museSessionID, "turn_id": museTurnOne, "tool_name": "bash"},
+		{"hook_event_name": "PreLLMCall", "session_id": museSessionID, "turn_id": museTurnOne},
+	} {
+		e.museEvent(event, e.real(0))
+	}
+	if e.status(turn) != "in_flight" || e.museAssistant(turn) != "" || e.turnsInRun("rc") != "1" {
+		t.Fatal("subagent and tool events never end or answer the turn", e.status(turn), e.museAssistant(turn))
+	}
+	if e.interruptedAny() {
+		t.Fatal("subagent and tool events never interrupt the turn", e.log.all())
+	}
+}
+
+func TestAMuseSubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		received, later, want string
+	}{
+		"just before the turn": {"2026-09-15T23:59:55.000Z", "", "終端打的一句"},
+		"too long before":      {"2026-09-15T23:59:49.000Z", "", ""},
+		"a Stop came after it": {"2026-09-15T23:59:55.000Z", "2026-09-15T23:59:58.000Z", ""},
+	} {
+		e := setup(t)
+		e.museSetup()
+		e.turn("t1", "rc", "cc", "external", "")
+		if c.later != "" {
+			raw, err := json.Marshal(map[string]any{"bot_id": "c", "provider": "muse", "run_id": "rc", "received_at": c.later,
+				"payload": museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.sql("INSERT INTO hook_events (id, bot_id, provider, source, body_json, received_at) VALUES ('later-stop','c','muse','http',?,?)", string(raw), c.later)
+		}
+		e.museEvent(museSubmit(museTurnOne, "終端打的一句"), c.received)
+		if got := e.users("t1"); got != c.want {
+			t.Fatal(name, got)
+		}
+		if e.status("t1") != "in_flight" {
+			t.Fatal(name, "the turn in flight must stay open", e.status("t1"))
+		}
+	}
+}

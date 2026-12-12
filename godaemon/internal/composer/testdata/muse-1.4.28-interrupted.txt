@@ -1,0 +1,37 @@
+
+  Muse Code 1.4.28
+
+❯ Run exactly this shell command and report output: echo probe > b.txt && cat b.txt
+
+◆ Running your command now.
+
+◆ Ran command · Run echo probe command · ✓ · 16s · ctrl+o
+
+◆ Output: probe
+
+❯ Using your file edit/write tool (not shell), create c.txt containing the word probe.
+
+◆ Creating c.txt with the write tool.
+
+◆ Wrote c.txt (+1) · ctrl+o
+
+◆ Created c.txt containing probe.
+
+❯ Run exactly: sleep 40
+
+◆ Ran command · Run sleep command · ⊘ · cancelled · 11s · ctrl+o
+
+  Model interrupted to submit steer instructions.
+
+❯ queued message while busy
+
+◆ Received your queued message.
+
+◆ Ran command · Run sleep command · ⊘ · cancelled · 15s · ctrl+o
+
+◆ Interrupted · Report issues with /feedback
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · low · /t/c/s/1/scratchpad/ws · Launch overrides · ctx 4% · 5h 7% · week 2%

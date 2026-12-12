@@ -297,6 +297,9 @@ func splitComponents(p string) []string {
 }
 
 func WithinProjects(p string, roots []string) bool {
+	if transcriptread.Preserved(p) {
+		return false
+	}
 	if !strings.HasPrefix(p, "/") || strings.ContainsFunc(p, unicode.IsControl) {
 		return false
 	}
@@ -322,6 +325,9 @@ func WithinProjects(p string, roots []string) bool {
 }
 
 func recordedUnder(root, sid, recorded string) (string, bool) {
+	if transcriptread.Preserved(recorded) {
+		return "", false
+	}
 	prefix := strings.TrimRight(root, "/") + "/projects/"
 	if root == "/" {
 		prefix = "/projects/"
@@ -377,7 +383,7 @@ func localClaudeRoots(ctx context.Context, files ports.LocalFS, roots []string) 
 }
 
 func ClaudeTail(ctx context.Context, site Site, roots []string, sid, recorded string) (string, string, bool, error) {
-	if !ValidSessionID(sid) {
+	if !ValidSessionID(sid) || transcriptread.Preserved(recorded) {
 		return "", "", false, nil
 	}
 	roots = normalizeRoots(roots)
@@ -440,7 +446,7 @@ func claudeScanLocal(ctx context.Context, site Site, roots []string, sid string)
 		}
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
-			if !strings.HasPrefix(e.Name(), ".") {
+			if !strings.HasPrefix(e.Name(), ".") && !transcriptread.Preserved(e.Name()) {
 				names = append(names, e.Name())
 			}
 		}

@@ -58,6 +58,7 @@ type step struct {
 type core struct {
 	opts       options
 	rt         ports.RuntimeSet
+	outbound   outboundPorts
 	state      *appstate.State
 	conn       *sql.DB
 	store      *db.CoreStore
@@ -148,13 +149,13 @@ var domains = []domain{
 	{"projects_api", wireProjectRoutes},
 	{"panes_api", wireAPIPanes},
 	{"botops_api", wireAPIBotOps},
-	{"schedules", wireSchedules},
 	{"releasetriage", wireReleaseTriage},
 	{"updates_read", wireUpdatesRead},
 	{"lifecycle_finish", wireLifecycleFinish},
 	{"codex_reset", wireCodexReset},
 	{"events", wireEvents},
 	{"runners_watch", wireRunnersWatch},
+	{"schedules", wireSchedules},
 	{"livesweep", wireLivesweep},
 	{"ai_text", wireAIText},
 	{"relay_sweep", wireRelaySweep},
@@ -183,6 +184,26 @@ func buildCore(opts options) (*core, error) {
 		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
 	}
 	wireShareBudget(opts.mode, nil)
+	c, err := newShadowCore(opts)
+	if err != nil {
+		return nil, err
+	}
+	c.rt = newRuntimeSet(c)
+	if err := c.wireDomains(); err != nil {
+		c.closeShadowResources()
+		return nil, err
+	}
+	if err := c.validate(); err != nil {
+		c.closeShadowResources()
+		return nil, err
+	}
+	if opts.serveAPI {
+		c.publishWS()
+	}
+	return c, nil
+}
+
+func newShadowCore(opts options) (*core, error) {
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
@@ -247,25 +268,31 @@ func buildCore(opts options) (*core, error) {
 	if opts.shadowRun {
 		state.Startup.SetReady(false)
 	}
-	c.rt = newRuntimeSet(c)
+	return c, nil
+}
+
+func (c *core) closeShadowResources() {
+	c.conn.Close()
+	_ = c.shadowDir.RemoveAll(c.shadowWork)
+	c.shadowDir.Close()
+}
+
+func (c *core) wireDomains() error {
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
-	if opts.serveAPI {
+	if c.opts.serveAPI {
 		if err := c.openShadowAPI(); err != nil {
-			return fail(fmt.Errorf("影子 /api：%w", err))
+			return fmt.Errorf("影子 /api：%w", err)
 		}
 	}
 	for _, d := range domains {
 		if err := d.wire(c); err != nil {
-			return fail(fmt.Errorf("wire %s: %w", d.name, err))
+			return fmt.Errorf("wire %s: %w", d.name, err)
+		}
+		if d.name == "deploy" {
+			c.wireDeployPorts()
 		}
 	}
-	if err := c.validate(); err != nil {
-		return fail(err)
-	}
-	if opts.serveAPI {
-		c.publishWS()
-	}
-	return c, nil
+	return nil
 }
 
 func shadowRootOf(shadowDB, liveDataDir string) (string, error) {

@@ -62,6 +62,7 @@ type fakeProc struct {
 	claimOnce    sync.Once
 	claimGate    chan struct{}
 	stopGates    map[string]chan struct{}
+	preLockGates map[string]chan struct{}
 	failOnce     map[string]bool
 }
 
@@ -83,6 +84,13 @@ func (p *fakeProc) ProcessFor(ctx context.Context, body hookrecv.HookBody, event
 		return nil
 	}
 	p.started.ch <- id
+	if gate, ok := p.preLockGates[id]; ok {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	guard, err := p.locks.LockBot(ctx, ports.BotID(body.BotID))
 	if err != nil {
 		return err
@@ -231,13 +239,17 @@ func TestClaimCheckStaysPendingUntilProcessedAndStopOfSameBotRuns(t *testing.T) 
 	ids := e.ids("caller")
 	claimID, stopID := ids[0], ids[1]
 
+	preLock := make(chan struct{})
+	e.proc.preLockGates = map[string]chan struct{}{stopID: preLock}
 	ch := e.drainAsync()
 	e.proc.claimStarted.await(claimID)
+	e.proc.started.await(stopID)
 	guard, ok := e.locks.TryLockBot("caller")
 	if !ok {
 		t.Fatal("a claim check must not hold the bot lock")
 	}
 	guard.Unlock()
+	close(preLock)
 	e.done.await(stopID)
 	if e.processed(claimID) {
 		t.Fatal("claim row must not be ACKed before its check finishes")

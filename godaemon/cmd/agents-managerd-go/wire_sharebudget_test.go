@@ -40,7 +40,7 @@ func TestOnlyALiveDaemonMeasuresRemoteShareBudgets(t *testing.T) {
 func TestBuildingTheShadowCoreLeavesRemoteShareBudgetsUnmeasured(t *testing.T) {
 	t.Cleanup(func() { sharecore.SetRemoteBudget(nil) })
 	sharecore.SetRemoteBudget(admin.RemoteBudget{Env: budgetSiteEnv{}})
-	_, _ = buildCore(options{mode: ports.ModeReplay})
+	_, _ = buildCoreForTest(t, options{mode: ports.ModeReplay})
 	if sharecore.CurrentRemoteBudget() != nil {
 		t.Fatal("buildCore clears the remote budget in shadow mode")
 	}

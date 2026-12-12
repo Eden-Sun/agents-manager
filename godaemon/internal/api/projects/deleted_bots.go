@@ -2,9 +2,11 @@ package projects
 
 import (
 	"database/sql"
+	"net/http"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"net/http"
 )
 
 type deletedBot struct {
@@ -16,6 +18,9 @@ type deletedBot struct {
 }
 
 func deletedBots(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+	if !axumbody.Path(w, r, "id") {
+		return nil
+	}
 	id := r.PathValue("id")
 	_, ok, err := findProject(r.Context(), d.DB, id)
 	if err != nil {

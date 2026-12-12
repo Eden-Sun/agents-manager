@@ -41,17 +41,36 @@ func hasLoop(c *core, name string) bool {
 	return false
 }
 
-func TestSchedulesBuildsItsLiveHostInTheShadowAssembly(t *testing.T) {
+func TestSchedulesStartsWithShadowSources(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	if c.schedules.live == nil || apischedules.ConfiguredHost() == nil {
-		t.Fatal("the shadow assembly wires every schedules source, so the live host must exist")
+	if c.schedules.live == nil {
+		t.Fatal("shadow must build a live schedules host")
 	}
-	if !hasLoop(c, "schedules-poller") {
-		t.Fatal("the poller must be registered with the live host")
+	if got, ok := apischedules.ConfiguredHost().(*schedules.LiveHost); !ok || got != c.schedules.live.host {
+		t.Fatalf("configured host = %T", apischedules.ConfiguredHost())
 	}
-	if !hasLoop(c, "agy-copy-sweep") {
-		t.Fatal("the agy copy sweep must be registered with the base service")
+	if !hasLoop(c, "schedules-poller") || !hasLoop(c, "agy-copy-sweep") {
+		t.Fatal("schedules poller and agy copy sweep must be registered")
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedulesDomainFollowsItsDependencies(t *testing.T) {
+	positions := make(map[string]int, len(domains))
+	for i, d := range domains {
+		positions[d.name] = i
+	}
+	schedule, ok := positions["schedules"]
+	if !ok {
+		t.Fatal("schedules domain missing")
+	}
+	for _, name := range []string{"eventbus", "hosts", "lifecycle_run", "lifecycle_send", "runners", "host_services", "host_updates", "host_identities", "misc_writes", "events", "runners_watch"} {
+		if pos, ok := positions[name]; !ok || pos >= schedule {
+			t.Errorf("%s must be wired before schedules", name)
+		}
 	}
 }
 
@@ -143,6 +162,9 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 		w := httptest.NewRecorder()
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
+	}
+	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
+		t.Fatalf("after startup Go must serve the write: %d hits=%d", code, hits)
 	}
 	prev := schedulesFrom
 	schedulesFrom = func(c *core) schedulesSources {

@@ -62,6 +62,7 @@ func TestShareSiteResolvesALocalShareBotFromTheShadowDB(t *testing.T) {
 	if _, err := admin.Resolve(wireCtx, c.share.site, "nope"); !errors.Is(err, admin.ErrNotShareBot) {
 		t.Fatalf("%v", err)
 	}
+	c.share.sources.botLinks = nil
 	if got, err := c.share.env.ShareStatus(wireCtx, "b1"); !errors.Is(err, admin.ErrNotWired) || got != "" {
 		t.Fatalf("with no herdr link wired the lamp is not_wired, never disconnected: %q %v", got, err)
 	}
@@ -95,29 +96,77 @@ func TestShareTransportReachesTheShadowHostExecPortAndIsRefused(t *testing.T) {
 
 func TestShareAdaptersFailClosedUntilTheirSourcesAreWired(t *testing.T) {
 	c := shadowCore(t, nil)
-	if _, ok := c.share.conns.HostConn(wireCtx, "m4p"); ok {
-		t.Fatal("no host authority yet: no conn")
+	step := func(name string, want int64, fn func()) {
+		t.Helper()
+		before := c.deny.Calls()
+		fn()
+		if got := c.deny.Calls() - before; got != want {
+			t.Fatalf("%s reached the shadow ports %d times, want %d", name, got, want)
+		}
 	}
-	if _, err := admin.BaseURL(wireCtx, c.share.admin); !isNotWired(err, "share settings") {
-		t.Fatalf("no [share] config yet: the base url must be 503 not_wired, got %v", err)
-	}
-	if c.share.env.ShareBaseURL(wireCtx) != nil {
-		t.Fatal("no base")
-	}
-	if out := c.share.env.SendShareMessage(wireCtx, "b1", "hi", "share:c", "tok"); out.Kind != portal.SendNotWired {
-		t.Fatalf("an unwired prompt path must be not_wired, got %+v", out)
-	}
+	step("host conn", 0, func() {
+		if _, ok := c.share.conns.HostConn(wireCtx, "m4p"); ok {
+			t.Error("no host authority yet: no conn")
+		}
+	})
+	step("base url", 0, func() {
+		_, err := admin.BaseURL(wireCtx, c.share.admin)
+		var lc *ports.LcError
+		if !errors.As(err, &lc) || lc.HTTPStatus() != http.StatusConflict || lc.Body["reason"] != "share_not_configured" {
+			t.Errorf("no base_url in [share] is Rust's 409 share_not_configured, got %v", err)
+		}
+	})
+	step("share base url", 0, func() {
+		if c.share.env.ShareBaseURL(wireCtx) != nil {
+			t.Error("no base")
+		}
+	})
+	step("unwired prompt", 0, func() {
+		c.share.sources.prompts = nil
+		if out := c.share.env.SendShareMessage(wireCtx, "b1", "hi", "share:c", "tok"); out.Kind != portal.SendNotWired {
+			t.Errorf("an unwired prompt path must be not_wired, got %+v", out)
+		}
+	})
 	name := "cc1"
-	if env, err := admin.IdentityEnv(wireCtx, c.share.ids, &name); err == nil || len(env) != 0 {
-		t.Fatalf("%v %v", env, err)
-	}
+	step("identity: source set to nil", 0, func() {
+		c.share.sources.identities = nil
+		env, err := admin.IdentityEnv(wireCtx, c.share.ids, &name)
+		if err == nil || len(env) != 0 || !strings.Contains(err.Error(), "not_wired") {
+			t.Errorf("a missing identity source must fail as not_wired, got env=%v err=%v", env, err)
+		}
+	})
+	step("identity: not in the config is empty, as Rust's cage has it", 0, func() {
+		c.share.sources.identities = shareIdentityEnv{c}
+		env, err := admin.IdentityEnv(wireCtx, c.share.ids, &name)
+		if err != nil || len(env) != 0 {
+			t.Errorf("an identity that does not exist is an empty env with no error (Rust: 沒有＝空), got env=%v err=%v", env, err)
+		}
+	})
+	step("identity: exists with an empty env", 0, func() {
+		c.share.sources.identities = fixedIdentity{env: map[string]string{}, ok: true}
+		env, err := admin.IdentityEnv(wireCtx, c.share.ids, &name)
+		if err != nil || len(env) != 0 {
+			t.Errorf("an existing identity with an empty env is empty and no error, got env=%v err=%v", env, err)
+		}
+	})
+	before, beforeExec := c.deny.Calls(), c.deny.CallsFor("host exec")
 	if got := admin.LatestOpus(wireCtx, c.share.models, nil); got != "opus" {
-		t.Fatalf("%q", got)
+		t.Fatalf("latest opus = %q, want the opus alias", got)
 	}
-	if n := c.deny.Calls(); n != 0 {
-		t.Fatalf("nothing may reach out, got %d calls", n)
+	if n := c.deny.Calls() - before; n != 1 {
+		t.Fatalf("the models lookup must be refused exactly once, got %d", n)
+	}
+	if n := c.deny.CallsFor("host exec") - beforeExec; n != 1 {
+		t.Fatalf("the first refused step is reading the local settings file (host exec), got %d", n)
 	}
 }
+
+type fixedIdentity struct {
+	env map[string]string
+	ok  bool
+}
+
+func (f fixedIdentity) LocalIdentityEnv(string) (map[string]string, bool) { return f.env, f.ok }
 
 func TestShareRemoveAllStaysInsideTheShadowRoot(t *testing.T) {
 	c := shadowCore(t, nil)
@@ -167,6 +216,7 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 	if !slices.Equal(w5Steps, []string{"preview reconcile_all"}) {
 		t.Fatalf("the outbox keeper must be a loop, never a startup step; W5 startup steps = %q", w5Steps)
 	}
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return !slices.Contains(want, l.name) })
 	block := make(chan struct{})
 	c.share.keep.Kick = func(string) { <-block }
 	started := make(chan struct{})
@@ -200,6 +250,7 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 
 func TestSharePromptsAndSettingsBindAfterAssembly(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.share.sources.prompts = nil
 	if out := c.share.env.SendShareMessage(wireCtx, "b", "text", "request", "token"); out.Kind != portal.SendNotWired {
 		t.Fatal(out)
 	}

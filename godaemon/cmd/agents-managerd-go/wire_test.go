@@ -41,7 +41,7 @@ func shadowCore(t *testing.T, edit func(*options)) *core {
 	if edit != nil {
 		edit(&opts)
 	}
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		max  int
 	}{
 		{"db.OpenShadowRW(", "wire_shadow.go", 1},
-		{"shadow.New", "wire_shadow.go", 2},
+		{"shadow.New", "wire_ports.go", 2},
 		{"db.NewCoreStore(", "wire.go", 1},
 		{"eventbus.NewBus(", "wire.go", 1},
 		{"eventbus.NewTurnBus(", "wire.go", 1},
@@ -141,6 +141,16 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 		{"herdr.New", "wire_ports.go", 1},
 		{"hostexec.New", "wire_ports.go", 1},
 		{"localfs.New(", "wire_ports.go", 1},
+		{"apibotcore.NewLiveHTTP(", "wire_ports.go", 1},
+		{"anthropic.ModelsClient{", "wire_ports.go", 1},
+		{"webpush.NewHTTPSender(", "wire_ports.go", 1},
+		{"hostexec.Stdio{", "wire_ports.go", 1},
+		{"hostexec.SSH{", "wire_ports.go", 1},
+		{"newHerdrClient(", "wire_ports.go", 4},
+		{"net.Listen(", "", 0},
+		{"http.DefaultClient", "", 0},
+		{"http.DefaultTransport", "", 0},
+		{"c.deny", "wire_ports.go", 1},
 		{"appstate.New(", "", 0},
 		{"db.Open(", "", 0},
 		{"db.OpenRW(", "", 0},
@@ -161,6 +171,12 @@ func TestOnlyWirePortsBuildsSideEffectingPorts(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, r := range rules {
+			if r.call == "c.deny" && name == "wire_deploy.go" {
+				if n := strings.Count(string(raw), r.call); n > 1 {
+					t.Errorf("%s has %d direct denial references, want at most the one sealed during assembly", name, n)
+				}
+				continue
+			}
 			n := strings.Count(string(raw), r.call)
 			if n == 0 {
 				continue
@@ -327,14 +343,14 @@ func TestLiveModeIsRefusedInP3(t *testing.T) {
 	for _, mode := range []ports.Mode{ports.ModeLive, ""} {
 		opts := shadowOptions(t)
 		opts.mode = mode
-		if c, err := buildCore(opts); err == nil {
+		if c, err := buildCoreForTest(t, opts); err == nil {
 			c.conn.Close()
 			t.Fatalf("mode %q must be refused", mode)
 		}
 	}
 	opts := shadowOptions(t)
 	opts.shadowDB = filepath.Join(opts.dataDir, db.FileName)
-	if c, err := buildCore(opts); err == nil {
+	if c, err := buildCoreForTest(t, opts); err == nil {
 		c.conn.Close()
 		t.Fatal("the live database must never be opened as the shadow pool")
 	}

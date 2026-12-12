@@ -68,13 +68,13 @@ func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	host := r.PathValue("name")
-	if body.Kind != nil {
-		rt.ClearAttempt(r.Context(), host, *body.Kind)
-	}
 	if err := allowed(r); err != nil {
 		writeErr(w, err)
 		return
+	}
+	host := r.PathValue("name")
+	if body.Kind != nil {
+		rt.ClearAttempt(r.Context(), host, *body.Kind)
 	}
 	out, err := rt.Updates.Start(r.Context(), r.Header, host, body.Kind, body.TargetVersion, rt.Runner)
 	if err != nil {

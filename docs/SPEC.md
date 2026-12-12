@@ -152,7 +152,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     migration 框架。
   - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote；另有當下做完、只留紀錄的 retire_child），
     daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
-    認領用 CAS（`owner_boot`），補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
+    認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
     拒絕（沒動任何東西）標 `abandoned`、失敗標 `failed`（不推 AGM，呼叫端已拿到錯誤）。**開機／主機重連對帳成功之後、autostart 判斷之前**
     （`restart_intents::recover_host`）讀還開著的 restart intent 檢查世界：有新 run（含 intent 記的那顆之後又起過、現在已停的 run，例如使用者起了又停）＝`done`、不再拉起；舊 run 還 running／starting＝`abandoned`（`stopping` 從沒記過）；
@@ -175,6 +175,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     開機（`promote_intents::recover_host`）檢查：child 還在跑＝停 child 從沒發生→收回複製、`abandoned`（可原樣重送）；child 已停／已收掉→**往前補完、不回滾**
     （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；補不成 5 次 `failed`＋AGM inbox。handler 活著時的失敗仍照原樣回滾並收成 `abandoned`。
     「沒起過」＝這顆除了種下的那列之外沒有別的 run；種下的那列以 `started_at = ended_at` 認，所以兩欄**必須綁同一個時間戳**（`promote_intents::seed_session_run`，handler 與補完共用）——各取一次 `now()` 跨毫秒時會被當成「起過了」而跳過 resume、直接記 `done`（#401）。
+    Go 在發布複本前先建立 `step=staging` 的 promote intent，從獨占暫存 fd 記錄裝置及 inode，再以不覆寫改名發布。發布完成記 `ready`，最終同步先記新舊身分，替換後確認新身分。開機遇到 `staging` 或 `preserve` 只收回複本。手動與開機收回先記錄 `preserve`。若需撤回新 bot，每次在 child 鎖內嘗試取得原 `new_id` 的鎖，拿不到就重試。重新檢查並停妥該 bot 後才按 ID 移除設定、補齊 DB 軟刪，同名不同 ID 不受影響。接著將本次建立的主檔與整棵附屬目錄改名為同目錄的 `<原名>.preserved-<ULID>`，不碰來源、不比較內容、不改權限，AGM inbox 按保留位置去重通知。身分不明或改名失敗留在原處，`preserve` 待辦不因次數或期限結案。保留與通知完成才標記 `abandoned`。逐層辨認非空原名加完整 `.preserved-<26 碼 ULID>` 後綴（首碼 0–7），保留路徑及其子目錄排除於 session 掃描、resume 與用量讀取，無自動清理。
+    Go 補完額外在目標 bot 鎖內處理 `starting`：沒有 pane 時結束該 run 並按未啟動流程重試。目標鎖被占用，或 `starting` 已有 pane 時，沿用原退避等待，不扣補完次數；同一 intent 連續等待 10 分鐘算一次失敗並重新起算，次數用完通知 AGM。等待時間在 daemon 重啟後重新起算。每次領取 promote 補完待辦時，期限至少延至領取後一小時。本次啟動已領取且期限未到的 promote 不受七天清掃中斷。對帳標記過期前再核對期限、持有人與步驟，避免舊快照提前結案。同步複本後釋放目標鎖才呼叫啟動。Rust 仍將 `starting` run 視為已啟動。
     **只是紀錄：`retire_child`**（#554，v22）：child 退役（§6.5a 的 `child_retire`）當下就做完、沒有補做這回事，直接寫一列 `done`（`intents::record_done`），
     跟 `deleted_at` 同一個交易——寫不進去就不退役。存在只為了事後（例如換版腳本）查得到是誰、為什麼收掉的；payload 與 `cause` 的判準見 §6.5a。一樣 24 小時後由清掃收掉。
     **機制 B：啟動版本（#353）**：`needs_restart` 從資料算——`launch_rev::of(bot)`（啟動相關設定正規化後的雜湊）在 run 啟動時記進 `runs.launch_rev`，
@@ -5561,6 +5563,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 
 1. **等安全窗口**：`GET /api/supervisor/maintenance/safety`，唯讀快照。
 2. **取得排他窗口**：`POST /api/supervisor/leases/{resource}/acquire`，在同一個 supervisor lock 裡重驗核准與 idle，單一條件式 UPDATE 拿租約；搶同一窗口只有一個成功。
+   輸入驗證失敗回 400，找不到核准回 404，核准條件不符或窗口未達安全條件回 409。
 
 - 核准是紀錄：申請者、purpose、範圍、`target_commit`、有效期、決定者、理由。acquire 逐項核對（purpose 不符、過期、撤銷、commit 不同都拒）；release 時標 `consumed`——一次核准一個窗口。
 - **核准不會永遠有效**：申請與裁示都沒給 `expires_in_secs` 的核准，核准後 24 小時失效（`Approval::effective_expiry`；明寫的有效期照寫的算）。過期的不能 acquire／renew、不計入升級計時（`oldest_live_window_approval`），租約的期限也不超過它。`target_commit`／acquire 的 `commit` 只收 7～64 碼十六進位的 git sha。daemon-swap 的自動核准（`swap_window`）只沿用、只取代**自己核准的**自動單，AGM 親手核的 restart 單不碰。

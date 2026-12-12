@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 func realDir(path string) bool {
@@ -26,7 +27,7 @@ func realDir(path string) bool {
 func IsClaudeTranscript(src string) bool {
 	cwdDir := filepath.Dir(src)
 	projects := filepath.Dir(cwdDir)
-	if !jsonl(src) || climbs(src) || filepath.Base(projects) != "projects" || !realDir(projects) || !realDir(cwdDir) {
+	if transcriptread.Preserved(src) || !jsonl(src) || climbs(src) || filepath.Base(projects) != "projects" || !realDir(projects) || !realDir(cwdDir) {
 		return false
 	}
 	var st unix.Stat_t
@@ -149,7 +150,9 @@ func StageFile(src, destDir, name string) (Staged, error) {
 			return again, rerr
 		}
 		if backup != "" {
-			_ = fsbound.RenameNoreplaceIn(dir, backup, name)
+			if err := fsbound.RenameNoreplaceIn(dir, backup, name); err == nil {
+				_ = fsbound.UnlinkIn(dir, backup)
+			}
 		}
 		_ = fsbound.UnlinkIn(dir, tmp)
 		return Staged{}, err
@@ -219,10 +222,10 @@ func CopyDirPrivate(src, dest string) error {
 		return err
 	}
 	defer to.Close()
-	return copyBoundDir(from, to)
+	return CopyBoundDir(from, to)
 }
 
-func copyBoundDir(src, dest *os.File) error {
+func CopyBoundDir(src, dest *os.File) error {
 	var entries []fsbound.BoundEntry
 	if _, err := fsbound.ReadDirBound(src, func(e fsbound.BoundEntry) bool {
 		entries = append(entries, e)
@@ -256,7 +259,7 @@ func copyChildDir(src, dest *os.File, name string) error {
 		return err
 	}
 	defer to.Close()
-	return copyBoundDir(from, to)
+	return CopyBoundDir(from, to)
 }
 
 func copyChildFile(src, dest *os.File, name string) error {
