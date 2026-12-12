@@ -21,6 +21,7 @@ type Runtime struct {
 	Config ConfigWriter
 	Views  Views
 	Port   uint16
+	Mode   ports.Mode
 	Relay  *relay.Deps
 
 	BotsRuntime
