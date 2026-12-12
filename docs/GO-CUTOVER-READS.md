@@ -135,7 +135,7 @@ Rust 會自動部署最新的綠燈主幹，Go 的 binary 不會跟著換。
 - Rust 開庫：`open_with`（`db.rs:840`）→ `migrate_with`，先跑冪等 DDL 與漂移核對，只有 `stored < SCHEMA_VERSION` 才蓋版本戳記（`db.rs:865`–`:873`）；`stored > SCHEMA_VERSION` 直接拒絕（`db.rs:904`）。
 - Go 開庫：`schemaguard.Check` 要求 `user_version` 與 `PinnedVersion` 完全相等（`schema.go:45`），不跑 migrate。Go 只在空檔案時建 fresh schema 並寫入 124（`godaemon/internal/schemaguard/create.go`），非零且版本不等的檔案一律拒絕（`godaemon/internal/db/live_prepare.go`）。
 - 標準答案指紋由測試核對：`schemaguard_test.go:64`（`TestExpectedFingerprintMatchesPinned`）確認 Go 的 fresh schema 與 Rust 釘的指紋一致。
-- **資料改寫**：`backfillLive`（`godaemon/internal/db/live_backfill.go`，live 開機呼叫）會改寫共用資料庫的既有列，包括 `bots.model`、`supervisor_incidents`、`supervisor_inbox.claimed_by`、`turns`、`messages.keep_warm`、`bot_reads`、`bot_sleeps` 等。依 lead 2026-12-12 更正，這些改寫與 Rust 每次開機做的相同；ast-M-code-9 在隔離環境實測 Rust→Go→Rust，80 張表逐表一致。
+- **資料改寫**：`backfillLive`（`godaemon/internal/db/live_backfill.go`，live 開機呼叫）會改寫共用資料庫的既有列，包括 `bots.model`、`supervisor_incidents`、`supervisor_inbox.claimed_by`、`turns`、`messages.keep_warm`、`bot_reads`、`bot_sleeps` 等。依 lead 2026-12-12 更正，這些改寫與 Rust 每次開機做的相同；隔離環境實測（以 lead 的紀錄為準） Rust→Go→Rust，80 張表逐表一致。
 - **退回需要的只有**：停 Go，起 Rust，用同一份資料庫。鎖在行程結束時放開，Rust 照常開。
 - **切換前快照仍要做**，只當保險；不是退回的必要步驟。
 - **Rust 升 schema 的影響**：Rust 要升版時，Go 必須在同一個 commit 重產 `pinned_gen.go`，否則 Go 拒絕開庫（`schema.go:45`）。退回到 Rust 之後，若 Rust 已升到 125，就回不了 Go，直到 Go 也升。
