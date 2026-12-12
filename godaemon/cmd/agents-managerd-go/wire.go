@@ -143,6 +143,7 @@ var domains = []domain{
 	{"api_pending", wireAPIPending},
 	{"projects", wireProjects},
 	{"api", wireAPI},
+	{"projects_api", wireProjectRoutes},
 	{"schedules", wireSchedules},
 	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
