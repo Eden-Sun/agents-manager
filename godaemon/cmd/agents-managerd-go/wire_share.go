@@ -27,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/portal"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/svgcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/webui"
 )
 
 type shareWiring struct {
@@ -48,7 +49,6 @@ var errShareSeam = admin.ErrNotWired
 
 type shareSources struct {
 	local      admin.CoreLocalShare
-	page       func(context.Context) ([]byte, string, bool)
 	remind     func(context.Context, string, string, string) error
 	notifyFull func(context.Context, string, uint64) error
 	authority  admin.HostFences
@@ -271,6 +271,10 @@ func wireShare(c *core) error {
 	if err != nil {
 		return err
 	}
+	web, err := webui.FS()
+	if err != nil {
+		return err
+	}
 	env := portal.LiveEnv{
 		SiteAttachments: portal.SiteAttachments{Store: c.store, Sites: site, DataDir: c.shadowRoot},
 		Cfg:             shareConfig{c},
@@ -279,16 +283,11 @@ func wireShare(c *core) error {
 	}
 	checker := svgcheck.New(shareSVG{svgcheck.OutboxReader{Sites: site, Bots: store, DataDir: c.shadowRoot}, c}, sharecore.NewSvgTracker())
 	pdeps := portal.Deps{
-		Store: c.store,
-		Locks: c.state.BotLocks,
-		Bus:   c.bus,
-		Env:   env,
-		Page: func(ctx context.Context) ([]byte, string, bool) {
-			if page := c.share.sources.page; page != nil {
-				return page(ctx)
-			}
-			return nil, "", false
-		},
+		Store:    c.store,
+		Locks:    c.state.BotLocks,
+		Bus:      c.bus,
+		Env:      env,
+		Embedded: webui.NewFiles(web).Serve,
 		SvgCheck: checker.SpawnCheck,
 	}
 	c.share = shareWiring{

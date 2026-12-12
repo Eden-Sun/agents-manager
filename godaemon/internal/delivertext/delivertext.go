@@ -78,7 +78,7 @@ func Attached(text string, files []File) string {
 	return deliverText(text, items)
 }
 
-func compose(text string, raw *string) string {
+func Compose(text string, raw *string) string {
 	var q replyQuote
 	if raw == nil || serdejson.UnmarshalString(*raw, &q) != nil || q.MessageID == nil || q.Who == nil || q.When == nil || q.Quote == nil {
 		return text
@@ -104,7 +104,7 @@ func compose(text string, raw *string) string {
 func Candidates(content string, attachmentsJSON, replyQuoteJSON *string) []string {
 	withFiles := deliverText(content, parseAttachments(attachmentsJSON))
 	var out []string
-	for _, c := range []string{compose(withFiles, replyQuoteJSON), withFiles} {
+	for _, c := range []string{Compose(withFiles, replyQuoteJSON), withFiles} {
 		if c != content && !slices.Contains(out, c) {
 			out = append(out, c)
 		}

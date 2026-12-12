@@ -48,7 +48,41 @@ type readOnlyBots struct{ conn db.CoreConn }
 
 func (b readOnlyBots) Read(fn func(db.CoreConn) error) error { return fn(b.conn) }
 
+type Mem interface {
+	Sample(ctx context.Context) memproc.MemSnapshot
+	Processes(ctx context.Context, host string) (memproc.MemProcesses, error)
+}
+
+func memSnapshot(rt *Runtime, r *http.Request) (any, error) {
+	return rt.Mem.Sample(r.Context()), nil
+}
+
+func hostProcesses(rt *Runtime, r *http.Request) (any, error) {
+	q, ok := plainQuery(r)
+	if !ok {
+		return nil, errToRust
+	}
+	host, given := q["host"]
+	if !given {
+		host = localHost
+	}
+	if !rt.Known(r.Context(), host) {
+		return nil, &ports.LcError{Kind: ports.LcNotFoundValue, Body: map[string]any{
+			"error": "not_found", "what": "host", "host": host, "message": "unknown host `" + host + "`",
+		}}
+	}
+	out, err := rt.Mem.Processes(r.Context(), host)
+	if err != nil {
+		return nil, upstream(err)
+	}
+	return out, nil
+}
+
 func memProcesses(w http.ResponseWriter, r *http.Request) {
+	if current.Load() != nil {
+		serve(hostProcesses).ServeHTTP(w, r)
+		return
+	}
 	q, ok := plainQuery(r)
 	if !ok {
 		deps.Proxy(w, r)

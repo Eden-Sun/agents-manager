@@ -2,7 +2,6 @@ package share
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -60,9 +59,12 @@ func serve(h handler) http.Handler {
 			return
 		}
 		out, err := h(rt, r, r.PathValue("id"))
+		var rejected *bodyRejection
 		switch {
 		case errors.Is(err, errToRust):
 			deps.Proxy(w, r)
+		case errors.As(err, &rejected):
+			writeRejection(w, rejected)
 		case err != nil:
 			writeErr(w, err)
 		default:
@@ -104,25 +106,41 @@ func getShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) {
 }
 
 type shareIn struct {
-	enabled    bool
-	allowEmbed *bool
+	_          struct{} `serde:"ShareIn"`
+	Enabled    bool     `json:"enabled"`
+	AllowEmbed *bool    `json:"allow_embed" serde:"default"`
 }
 
-func decodeShareIn(r *http.Request) (shareIn, bool) {
+type bodyRejection axumjson.Rejection
+
+func (b *bodyRejection) Error() string { return b.Message }
+
+func decodeShareIn(r *http.Request) (shareIn, error) {
 	var in shareIn
-	var embed json.RawMessage
-	if !axumjson.Decode(r, map[string]axumjson.Field{"enabled": {Dst: &in.enabled, Required: true}, "allow_embed": {Dst: &embed}}) {
-		return shareIn{}, false
+	rej, err := axumjson.Read(r, &in)
+	if err != nil {
+		return shareIn{}, errToRust
 	}
-	switch string(embed) {
-	case "", "null":
-	case "true", "false":
-		v := string(embed) == "true"
-		in.allowEmbed = &v
-	default:
-		return shareIn{}, false
+	if rej.Status != 0 {
+		return shareIn{}, (*bodyRejection)(&rej)
 	}
-	return in, true
+	return in, nil
+}
+
+const maxRejectionBytes = 64 << 10
+
+func writeRejection(w http.ResponseWriter, rej *bodyRejection) {
+	if rej.Status == http.StatusRequestEntityTooLarge {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(rej.Status)
+		_, _ = w.Write([]byte(rej.Message))
+		return
+	}
+	message := rej.Message
+	if len(message) > maxRejectionBytes {
+		message = ""
+	}
+	write(w, rej.Status, map[string]any{"error": "bad_request", "message": message})
 }
 
 func (rt *Runtime) requireShareable(ctx context.Context, id string) error {
@@ -137,9 +155,9 @@ func (rt *Runtime) requireShareable(ctx context.Context, id string) error {
 }
 
 func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) {
-	in, ok := decodeShareIn(r)
-	if !ok {
-		return nil, errToRust
+	in, err := decodeShareIn(r)
+	if err != nil {
+		return nil, err
 	}
 	ctx := r.Context()
 	unlock, err := rt.lock(ctx, id)
@@ -150,7 +168,7 @@ func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) 
 	if err := rt.requireShareable(ctx, id); err != nil {
 		return nil, err
 	}
-	if in.allowEmbed != nil {
+	if in.AllowEmbed != nil {
 		trusted, err := sharecore.IsTrusted(ctx, rt.Store, id)
 		if err != nil {
 			return nil, admin.StoreErr(err)
@@ -161,7 +179,7 @@ func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) 
 			}}
 		}
 	}
-	if !in.enabled {
+	if !in.Enabled {
 		changed, err := sharecore.DisableShare(ctx, rt.Store, id)
 		if err != nil {
 			return nil, admin.StoreErr(err)
@@ -175,7 +193,7 @@ func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) 
 	if _, err := admin.BaseURL(ctx, rt.Admin); err != nil {
 		return nil, err
 	}
-	out, err := sharecore.SetShareEnabled(ctx, rt.Store, id, in.allowEmbed)
+	out, err := sharecore.SetShareEnabled(ctx, rt.Store, id, in.AllowEmbed)
 	if err != nil {
 		return nil, admin.StoreErr(err)
 	}
