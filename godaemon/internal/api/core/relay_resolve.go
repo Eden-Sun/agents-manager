@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -81,9 +82,8 @@ func upstreamErr(err error) *ports.LcError {
 }
 
 func resolveRelayTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, ok := singleQuery(r, "target")
-	if !ok || q["target"] == nil {
-		deps.Proxy(w, r)
+	var target string
+	if !decodeQuery(w, r, axumjson.Need("target", &target)) {
 		return
 	}
 	p := principal(r)
@@ -91,7 +91,7 @@ func resolveRelayTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, bad("relay resolution requires a bot principal"))
 		return
 	}
-	out, err := resolveTarget(r.Context(), rt, p.BotID, *q["target"])
+	out, err := resolveTarget(r.Context(), rt, p.BotID, target)
 	if err != nil {
 		writeErr(w, err)
 		return
