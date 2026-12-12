@@ -398,7 +398,7 @@ func mergeTable(od, nd *doc, ot, nt *table, path string, owned func(string) bool
 	for _, oe := range ot.entries {
 		if _, ok := nt.lookup(oe.key); !ok && owned(joinPath(path, oe.key)) {
 			full := joinPath(path, oe.key)
-			if strings.Contains(od.src[oe.prefixStart:oe.lineStart], "#") && (len(nd.elems[full]) > 0 || nd.find(full) != nil) {
+			if strings.Contains(od.src[oe.prefixStart:oe.lineStart], "#") && slices.ContainsFunc(nd.tables, func(t *table) bool { return t.name == full }) {
 				return ErrUnsupported
 			}
 			*edits = append(*edits, edit{oe.prefixStart, oe.lineEnd, ""})

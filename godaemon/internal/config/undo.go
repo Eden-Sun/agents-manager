@@ -95,10 +95,14 @@ func undoEqual(a, b any) bool {
 }
 
 func undoValue(latest, before, applied any, path string) (any, error) {
-	if undoEqual(before, applied) || undoEqual(latest, before) {
+	equal := undoEqual
+	if strings.HasPrefix(path, "agents.projects.") {
+		equal = reflect.DeepEqual
+	}
+	if equal(before, applied) || equal(latest, before) {
 		return latest, nil
 	}
-	if undoEqual(latest, applied) {
+	if equal(latest, applied) {
 		return before, nil
 	}
 	lt, lok := latest.(map[string]any)

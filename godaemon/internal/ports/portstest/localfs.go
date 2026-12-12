@@ -775,7 +775,10 @@ func (f *FakeLocalFS) WriteFileAtomicChecked(ctx context.Context, path string, d
 		return &fs.PathError{Op: "rename", Path: p, Err: errors.New("is a directory")}
 	}
 	if beforeRename != nil {
-		if err := beforeRename(); err != nil {
+		f.mu.Unlock()
+		err := beforeRename()
+		f.mu.Lock()
+		if err != nil {
 			return err
 		}
 	}
