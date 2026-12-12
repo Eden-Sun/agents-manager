@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 func New(upstream string) (http.Handler, error) {
@@ -41,6 +42,7 @@ func (p targetProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		go func() {
+			defer gosafe.Recover("proxy shutdown")
 			select {
 			case <-p.shutdown:
 				cancel()
