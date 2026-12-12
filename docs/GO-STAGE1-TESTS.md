@@ -360,7 +360,7 @@
 | host | gh 裝置登入取得新裝置碼後才停止前一次輪詢；較早發出的請求若較晚返回，無法覆蓋已登記的新裝置碼 | 先停止前一次輪詢再取得新裝置碼 | 固定，測試見 `TestNewDeviceCodeReplacesTheOldPollOnlyAfterSuccess`、`TestLateDeviceCodeCannotReplaceNewerDeviceCode` |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
 | host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
-| host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
+| host | `runtime_override` 非表、浮點欄位填入絕對值大於或等於 `2^53` 的整數均拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的日期溢位回 500 並記 log | 日期溢位時 panic | 負值在 Go 與 Rust 均採預設 7200 秒，見 B-18 |
@@ -393,7 +393,7 @@
 | R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
 | R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
-| R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
+| R-7 | muse 包裝 `muse.sh` 不與 Rust 那份逐位元組相同：Go 版刻意多了 `am_run_env` 憑證強化（6d20094ea，lead 2026-12-12 裁示保留）；不再做逐位元組比對，Rust 版合進主幹後另行核對（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
 ## 12. 整理時發現、不是測試能補的
 
@@ -436,8 +436,11 @@
 | Console 餘額暫存檔清理範圍過寬 | 清理會刪掉與暫存檔同樣命名樣式、超過十分鐘的使用者自建檔案或目錄。細節見工單 | `internal/services/ai/consolebalance/state_files.go` |
 | 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
+| agy 複本清理的失敗路徑（切換後再做） | 複本失敗後不補刪、不補登記；鎖定快照隨請求取消；身份讀不到時清掃改看預設帳號目錄，只刪該登記 id、不動別的檔，但找不到即註銷登記，身份目錄裡多留一份複本；「先登記再複製」未做（要改資料表） | 分支 `go/s1-schedules-fix`（`6468d4278`）、`internal/agycopy/agycopy.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
 | 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
+| 付費返回壞格式、同時關機取消時，失敗紀錄不寫 | AI 審查分析拿到無法採用的回覆，且 ctx 已取消，就不寫「失敗」紀錄；重啟後會再打一次付費 API。正常取消（沒有付費回覆）行為不變。記下不擋，比照付費成功的落帳另行處理 | `internal/services/ai/review/run.go` 的 `run` |
+| 首次譯文品質不合格、同時關機取消時，回錯誤且不寫快取 | 不再做品質重試；若第一次譯文就不合格，不寫拒絕標記，已記帳的那次付費不會換成快取，使用者重按會再付一次。首次合格的譯文仍會寫快取 | `internal/msgtranslate/translate.go` 的 `upstream` |
 
 ## 13. 上正式環境前必須合入
 
@@ -445,6 +448,11 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
-| 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
-| 正式模式主幹未接 | Go 單獨跑不起來：正式模式總開關還關著，沒有正式組裝路徑，影子以外都無法使用（影子測不到） | `go/s1-live-core` 與其他 `go/s1-live-*` |
+| 子 agent 在正式模式的授權與本地處理 | 子 agent 的請求仍轉 Rust、授權沒在本地判；子 agent 唯讀與 user_only 路由的守門在正式模式不完整（影子測不到） | `go/s1-live-authz` |
+| 停機期間完成的回覆遺失、relay 路由不通、建資料夾被拒 | 停機期間結束的回合開機後被標失敗、回覆遺失；relay、子 agent 登記、憑證輪替在正式模式不通；遠端選目錄時新建資料夾被拒；認領的子 agent 沒有工作目錄 | `go/s1-live-l2-fixes` |
+| 主機與外部存取、ws 撤銷 | Console 餘額輪詢未登記、遠端額度快照缺 SSH 探測、開機對帳與 herdr 版本沒接上，ws 撤銷未接（影子測不到） | `go/s1-live-hostgaps` |
+| 專案功能正式模式 | 附件、專案共用資料夾的所有權檢查、管理 session 接線在正式模式不完整（影子測不到） | `go/s1-live-projects` |
+| 遠端 bot 端到端未驗 | 遠端 outbox、附件上傳、遠端 exec／herdr／events 的接線已寫但沒有端到端驗證，遠端 bot 在正式模式是否能用未知 | `go/s1-live-remote` |
+| 付費返回後關機未落帳 | 付費返回後若在落帳前關機，落帳與寫快取會被取消，付費回應遺失而重打；API bot 關機時不等待 | `go/s1-live-paid-persist` |
+| 啟動復原與設定點未呼叫 | 開機不收尾被中斷的判斷與更新（`judge.SettleInterrupted`、`cliupdate`／`updatechain.RecoverAtStartup`）；拖延中的 hook 脫水列不進 incident 狀態 | `go/s1-live-setters` |
+| 換版／退回腳本（須先改成測試不可能碰到 7788） | 換版與退回的引擎選擇、健康檢查、一鍵退回到 Rust 未接，正式切換與退回無法安全執行 | `go/s1-live-deploy` |

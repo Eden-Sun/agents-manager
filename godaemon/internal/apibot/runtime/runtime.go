@@ -22,6 +22,7 @@ type Config struct {
 }
 
 type Runtime struct {
+	owners      sync.WaitGroup
 	store       *db.CoreStore
 	registry    *core.APIBotRegistry
 	shutdown    context.Context

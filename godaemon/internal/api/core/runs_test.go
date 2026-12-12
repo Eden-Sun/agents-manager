@@ -396,7 +396,7 @@ func TestInterruptTakesAnOptionalTurnID(t *testing.T) {
 	e.calls(t, "interrupt:b:-,interrupt:b:t1,interrupt:b:-")
 }
 
-func TestABodyGoCannotMirrorIsLeftToRust(t *testing.T) {
+func TestInterruptRejectsANonStringTurnIDWithoutForwarding(t *testing.T) {
 	e := newEnv(t)
 	w := e.do(http.MethodPost, "/api/bots/b/interrupt", `{"turn_id":1}`, asUser)
 	wantBody := `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: turn_id: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 12"}`

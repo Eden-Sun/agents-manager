@@ -50,7 +50,7 @@ func sendCapturingLogs(t *testing.T, key string, status int, hdr http.Header, bo
 	httpClient.enqueueBytes(status, hdr, body)
 	clock := portstest.NewFakeClock(1700000000000)
 
-	provider, err := WithStandardPricing(core.SessionOptions{
+	provider, err := withStandardPricing(core.SessionOptions{
 		Model:           "gpt-6-luna",
 		Effort:          "medium",
 		MaxOutputTokens: 4096,

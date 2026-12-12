@@ -318,7 +318,7 @@ func (r *Runtime) Install(spec RunSpec) (Installed, error) {
 	}
 	r.controls[spec.Key] = &controlRecord{identity: id, cancel: ticket.Cancel, joined: cell}
 	r.mu.Unlock()
-	go r.own(spec, ticket, cell, id)
+	r.startOwner(spec, ticket, cell, id)
 	return Installed{Cancel: ticket.Cancel, Joined: cell}, nil
 }
 

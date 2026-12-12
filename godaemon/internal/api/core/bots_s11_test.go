@@ -127,7 +127,7 @@ func TestKeepWarmSkipAnswersTheSkipLikeRust(t *testing.T) {
 	e.wantProxied(t, 0)
 }
 
-func TestKeepWarmSkipLeavesBodiesRustWouldRejectToRust(t *testing.T) {
+func TestKeepWarmSkipRejectsInvalidBodiesLikeRust(t *testing.T) {
 	e, f := s11Env(t)
 	cases := []struct {
 		body string
@@ -211,7 +211,7 @@ func TestAcceptSuggestionRefusesABadRequestIDBeforeTouchingThePane(t *testing.T)
 		http.StatusBadRequest, `{"error":"bad_request","message":"client_request_id must be 1..=200 chars of [A-Za-z0-9._:-]"}`)
 }
 
-func TestAcceptSuggestionIsTheUsersOwnAndOddBodiesGoToRust(t *testing.T) {
+func TestAcceptSuggestionIsUserOnlyAndRejectsInvalidBodiesLikeRust(t *testing.T) {
 	e, f := s11Env(t)
 	body := `{"suggestion":"test","expect_run_id":"r1","client_request_id":"c1"}`
 	for _, who := range [][]string{asPlain, asAGM} {
@@ -332,7 +332,7 @@ func TestGetTerminalLeavesTheSizeNullWhenHerdrCannotSay(t *testing.T) {
 	want(t, e.do(http.MethodGet, "/api/bots/b/terminal", "", asUser), http.StatusOK, nulls)
 }
 
-func TestGetTerminalSendsAnUnparsableQueryToRust(t *testing.T) {
+func TestGetTerminalMatchesRustOnInvalidQueryParameters(t *testing.T) {
 	e, f := terminalEnv(t)
 	want(t, e.do(http.MethodGet, "/api/bots/b/terminal?source=%zz", "", asUser), http.StatusBadRequest, `{"error":"bad_request","message":"bad source"}`)
 	want(t, e.do(http.MethodGet, "/api/bots/b/terminal?a;b=1", "", asUser), http.StatusOK, `{"agent_status":"working","bot_id":"b","columns":120,"pane_id":"w1-3","revision":7,"rows":40,"run_id":"rb","source":"visible!","text":"hi","truncated":true}`)

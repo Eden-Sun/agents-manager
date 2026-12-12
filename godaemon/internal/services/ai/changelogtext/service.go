@@ -297,11 +297,13 @@ func (s *Service) run(ctx context.Context, send sending) {
 		}
 		return claudeapi.KindBadResponse
 	})
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && failed != nil {
 		return
 	}
+	persist, stop := claudeapi.PersistContext(ctx)
+	defer stop()
 	s.gate.Lock()
-	s.finish(ctx, send, out, usage, failed)
+	s.finish(persist, send, out, usage, failed)
 	settled := s.settled
 	s.gate.Unlock()
 	if settled {

@@ -271,7 +271,7 @@ func assembleCore(opts options, instance string, conn *sql.DB, store *db.CoreSto
 		claudeLive: claudelive.NewBaselines(),
 		turns:      eventbus.NewTurnBus(),
 		holds:      intents.NewHolds(),
-		deny:       &denyPort{},
+		deny:       newDenyPort(opts),
 		instance:   instance,
 		httpWait:   httpShutdownWait,
 		bgWait:     backgroundShutdownWait,

@@ -206,11 +206,13 @@ func (s *Service) TranslateQuestions(ctx context.Context, qs []Question) (map[st
 	if checkErr != nil {
 		return nil, upstream("translate_failed: %s", checkErr.Error())
 	}
+	persist, stop := claudeapi.PersistContext(ctx)
+	defer stop()
 	cost := costUSD(reply.Model, reply.Usage)
 	raw, err := serdejson.Marshal(pqCacheEntry{Questions: questions, Model: reply.Model, PromptVersion: pqPromptVersion, CostUSD: cost})
 	if err == nil {
-		if err = s.Files.MkdirAll(ctx, filepath.Dir(path), 0o755); err == nil {
-			err = s.Files.WriteFileAtomic(ctx, path, raw, 0o600)
+		if err = s.Files.MkdirAll(persist, filepath.Dir(path), 0o755); err == nil {
+			err = s.Files.WriteFileAtomic(persist, path, raw, 0o600)
 		}
 	}
 	if err != nil {
