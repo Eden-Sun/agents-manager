@@ -99,8 +99,8 @@ func wireSupervisor(c *core) error {
 		PersonaDoc:      personadoc.Patrol(),
 		EmbeddedCLI:     herdrshim.AgmShim(),
 		Setup:           supervisorSetup(c),
-		Supervisor:      supwire.DefaultSupervisorConfig,
-		Thresholds:      supwire.DefaultThresholds,
+		Supervisor:      c.supervisorControllerConfig,
+		Thresholds:      c.supervisorThresholds,
 		ResponderNotify: c.responderNotifyConfig,
 	})
 	if err != nil {

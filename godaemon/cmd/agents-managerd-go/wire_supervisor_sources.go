@@ -16,6 +16,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/controller"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 )
@@ -169,12 +171,31 @@ func (c *core) dueActionsSnapshot(ctx context.Context) (json.RawMessage, error) 
 	return dueactions.Snapshot(ctx, c.store)
 }
 
-func (c *core) responderNotifyConfig() responder.NotifyConfig {
-	s := config.DefaultSupervisorCfg()
-	if cfg, err := c.hosts.cfg.Get(); err != nil {
-		slog.Warn("the [supervisor] responder settings are unreadable; using the defaults", "error", err)
-	} else {
-		s = cfg.Supervisor
+func (c *core) supervisorCfg() config.SupervisorCfg {
+	cfg, err := c.hosts.cfg.Get()
+	if err != nil {
+		slog.Warn("the [supervisor] settings are unreadable; using the defaults", "error", err)
+		return config.DefaultSupervisorCfg()
 	}
+	return cfg.Supervisor
+}
+
+func (c *core) supervisorControllerConfig() controller.Config {
+	s := c.supervisorCfg()
+	return controller.Config{
+		NotifyIntervalSecs:      s.NotifyIntervalSecs,
+		NotifyAckDeadlineSecs:   s.NotifyAckDeadlineSecs,
+		NotifyMaxAttempts:       s.NotifyMaxAttempts,
+		AssignmentQueueWaitSecs: s.AssignmentQueueWaitSecs,
+	}
+}
+
+func (c *core) supervisorThresholds() health.Thresholds {
+	s := c.supervisorCfg()
+	return health.NewThresholds(int64(s.HostDisconnectedSecs), int64(s.BotStoppedSecs), int64(s.AssignmentStalledSecs), s.NotifyMaxAttempts, supwire.ApprovalStalledAfterSecs)
+}
+
+func (c *core) responderNotifyConfig() responder.NotifyConfig {
+	s := c.supervisorCfg()
 	return responder.NotifyConfig{BatchSecs: s.ResponderBatchSecs, MaxBackoffSecs: s.ResponderMaxBackoffSecs}
 }
