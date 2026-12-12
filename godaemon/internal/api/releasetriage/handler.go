@@ -174,6 +174,10 @@ func postVerdicts(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.AnalysisGap() != "" {
+		deps.Proxy(w, r)
+		return
+	}
 	var sub triageledger.Submission
 	if !decode(w, r, &sub) {
 		return
@@ -310,6 +314,10 @@ type publishIn struct {
 func postPublish(w http.ResponseWriter, r *http.Request) {
 	s, ok := service(w, r)
 	if !ok {
+		return
+	}
+	if s.AnalysisGap() != "" {
+		deps.Proxy(w, r)
 		return
 	}
 	var in publishIn

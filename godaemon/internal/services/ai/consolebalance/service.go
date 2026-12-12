@@ -143,7 +143,9 @@ func (s *Service) OpenAIBody(ctx context.Context, cfg config.Config) map[string]
 
 func (s *Service) ClaudeLive() bool { return s.Exec.PortMode() == ports.ModeLive }
 
-func (s *Service) OpenAILive() bool { return s.HTTP.PortMode() == ports.ModeLive }
+func (s *Service) OpenAILive() bool {
+	return s.HTTP.PortMode() == ports.ModeLive && s.Files.PortMode() == ports.ModeLive
+}
 
 func (s *Service) RunClaude(ctx context.Context) {
 	s.loop(ctx, "claude", &s.claude, s.ClaudeLive, s.claudeTarget, s.fetchClaude)
