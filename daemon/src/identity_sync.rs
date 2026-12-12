@@ -122,6 +122,7 @@ struct Candidate {
     env: BTreeMap<String, String>,
     args: Vec<String>,
     raw_alias: Option<String>,
+    blocked: Option<String>,
 }
 
 fn syncable_spec(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
@@ -198,8 +199,30 @@ fn normalize_alias_cmd(cmd: &str, home: &str) -> String {
     cmd.replace(&format!("{home}/"), "$HOME/")
 }
 
-fn parse_sync_aliases(out: &str, home: &str) -> Vec<(IdentityCfg, String)> {
-    let mut found: BTreeMap<String, (IdentityCfg, String)> = BTreeMap::new();
+fn credential_name(cmd: &str) -> Option<String> {
+    let cleaned = cmd.replace('\\', "");
+    for token in cleaned.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '\"' | '\'')) {
+        let name = if token.starts_with("--") {
+            let n = token.bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_').count();
+            &token[..n]
+        } else if let Some((name, _)) = token.split_once('=') {
+            if name.is_empty() || !name.bytes().enumerate().all(|(i, c)| c == b'_' || c.is_ascii_alphabetic() || (i > 0 && c.is_ascii_digit())) { continue; }
+            name
+        } else { continue };
+        let upper = name.to_ascii_uppercase();
+        if ["TOKEN", "KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH"].iter().any(|part| upper.contains(*part)) {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+fn credential_note(name: &str, variable: &str) -> String {
+    format!("{name}：別名含憑證（{variable}），請改用登入")
+}
+
+fn parse_sync_aliases(out: &str, home: &str) -> Vec<(IdentityCfg, String, Option<String>)> {
+    let mut found: BTreeMap<String, (IdentityCfg, String, Option<String>)> = BTreeMap::new();
     for line in out.lines() {
         let Some(rest) = line.trim().strip_prefix("AM_ALIAS ") else { continue };
         let rest = rest.trim().strip_prefix("alias ").unwrap_or(rest.trim());
@@ -207,6 +230,10 @@ fn parse_sync_aliases(out: &str, home: &str) -> Vec<(IdentityCfg, String)> {
         let name = name.trim();
         let Some((kind, env_key, bin)) = syncable_spec(name) else { continue };
         let raw_cmd = unquote_alias_body(body).trim();
+        if let Some(blocked) = credential_name(raw_cmd) {
+            found.insert(name.to_string(), (IdentityCfg { name: name.to_string(), kind: kind.into(), host: None, env: BTreeMap::new(), args: vec![] }, String::new(), Some(blocked)));
+            continue;
+        }
         if !raw_cmd.split_whitespace().any(|w| w == bin || w.ends_with(&format!("/{bin}"))) {
             continue;
         }
@@ -225,7 +252,7 @@ fn parse_sync_aliases(out: &str, home: &str) -> Vec<(IdentityCfg, String)> {
         let line = format!("alias {name}='{norm_cmd}'");
         found.insert(
             name.to_string(),
-            (IdentityCfg { name: name.to_string(), kind: kind.into(), host: None, env, args: vec![] }, line),
+            (IdentityCfg { name: name.to_string(), kind: kind.into(), host: None, env, args: vec![] }, line, None),
         );
     }
     found.into_values().collect()
@@ -248,7 +275,7 @@ fn local_home() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 
-fn read_local_rc_aliases(home: &str) -> Vec<(IdentityCfg, String)> {
+fn read_local_rc_aliases(home: &str) -> Vec<(IdentityCfg, String, Option<String>)> {
     if home.is_empty() {
         return Vec::new();
     }
@@ -275,8 +302,10 @@ async fn local_candidates(app: &Arc<App>) -> Vec<Candidate> {
     let cfg = app.cfg.get().await;
     let mut out = Vec::new();
     let mut seen_shell = BTreeSet::new();
-    for (s, raw) in read_local_rc_aliases(&home) {
-        if cfg.identities.iter().any(|c| c.name == s.name && c.host_or_local() == "local") {
+    let mut blocked_names = BTreeSet::new();
+    for (s, raw, blocked) in read_local_rc_aliases(&home) {
+        if blocked.is_some() { blocked_names.insert(s.name.clone()); }
+        if blocked.is_none() && cfg.identities.iter().any(|c| c.name == s.name && c.host_or_local() == "local") {
             continue;
         }
         seen_shell.insert(s.name.clone());
@@ -287,6 +316,7 @@ async fn local_candidates(app: &Arc<App>) -> Vec<Candidate> {
             env: normalize_env(&s.env, &home),
             args: vec![],
             raw_alias: Some(raw),
+            blocked,
         });
     }
     let shell: Vec<IdentityCfg> = app.tools.lock().await.get("local").map(|t| t.shell_identities.clone()).unwrap_or_default();
@@ -301,9 +331,10 @@ async fn local_candidates(app: &Arc<App>) -> Vec<Candidate> {
             env: normalize_env(&s.env, &home),
             args: vec![],
             raw_alias: None,
+            blocked: None,
         });
     }
-    for c in cfg.identities.iter().filter(|c| c.host.as_deref() == Some("local")) {
+    for c in cfg.identities.iter().filter(|c| c.host.as_deref() == Some("local") && !blocked_names.contains(&c.name)) {
         out.push(Candidate {
             name: c.name.clone(),
             kind: c.kind.clone(),
@@ -311,6 +342,7 @@ async fn local_candidates(app: &Arc<App>) -> Vec<Candidate> {
             env: normalize_env(&c.env, &home),
             args: c.args.clone(),
             raw_alias: None,
+            blocked: None,
         });
     }
     out
@@ -333,18 +365,18 @@ fn require_user(principal: &RequestPrincipal) -> LcResult<()> {
     Ok(())
 }
 
-async fn probe_remote(fence: &hosts::HostFence) -> LcResult<(String, String, Vec<IdentityCfg>)> {
+async fn probe_remote(fence: &hosts::HostFence) -> LcResult<(String, String, Vec<(IdentityCfg, String, Option<String>)>)> {
     let out = fence
         .conn()
         .ssh_exec_path_timeout(PROBE, SYNC_TIMEOUT)
         .await
-        .map_err(|e| LcError::Upstream(format!("{e:#}")))?;
+        .map_err(|_| LcError::Upstream("identity sync probe failed".into()))?;
     let home = out.lines().find_map(|l| l.strip_prefix("AM_SYNC home ")).unwrap_or("").trim().to_string();
     let shell = out.lines().find_map(|l| l.strip_prefix("AM_SYNC shell ")).unwrap_or("bash").trim().to_string();
     if !home.starts_with('/') {
         return Err(LcError::Upstream("remote HOME is not an absolute path".into()));
     }
-    let aliases = parse_sync_aliases(&out, &home).into_iter().map(|(cfg, _)| cfg).collect();
+    let aliases = parse_sync_aliases(&out, &home);
     Ok((home, shell, aliases))
 }
 
@@ -374,14 +406,19 @@ pub async fn sync_plan(
     let mut items = Vec::new();
     let mut already = 0usize;
     for c in local {
-        let (status, can_apply, note, remote_env) = match c.source {
+        let (status, can_apply, note, remote_env) = if let Some(blocked) = &c.blocked {
+            ("different", false, Some(credential_note(&c.name, blocked)), None)
+        } else if let Some((_, _, Some(blocked))) = remote_aliases.iter().find(|(r, _, _)| r.name == c.name) {
+            ("different", false, Some(credential_note(&c.name, blocked)), None)
+        } else { match c.source {
             "shell" => {
                 let same_config = remote_config.iter().find(|r| r.name == c.name);
-                let remote = remote_aliases.iter().find(|r| r.name == c.name);
+                let remote = remote_aliases.iter().find(|(r, _, _)| r.name == c.name);
                 match (same_config, remote) {
                     (Some(_), _) => ("different", false, Some("遠端已有同名的設定身份，不覆寫".to_string()), None),
                     (None, None) => ("missing", true, None, None),
-                    (None, Some(r)) => {
+                    (None, Some((_, _, Some(blocked)))) => ("different", false, Some(credential_note(&c.name, blocked)), None),
+                    (None, Some((r, _, None))) => {
                         let remote_env = normalize_env(&r.env, &remote_home);
                         if remote_env == c.env {
                             already += 1;
@@ -405,8 +442,8 @@ pub async fn sync_plan(
                     }
                 }
             }
-        };
-        let alias = (c.source == "shell").then(|| c.raw_alias.clone().unwrap_or_else(|| alias_line(&c.name, &c.env)));
+        }};
+        let alias = (c.source == "shell" && c.blocked.is_none()).then(|| c.raw_alias.clone().unwrap_or_else(|| alias_line(&c.name, &c.env)));
         items.push(json!({
             "name": c.name,
             "kind": c.kind,
@@ -467,7 +504,11 @@ pub async fn apply_sync(
             results.push(json!({"name": name, "status": "skipped", "reason": "not_found_on_local", "created_dirs": []}));
             continue;
         };
-        let taken = remote_config_names.contains(&c.name) || (c.source == "shell" && remote_aliases.iter().any(|r| r.name == c.name));
+        if let Some(blocked) = &c.blocked {
+            results.push(json!({"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "alias_contains_credentials", "message": credential_note(name, blocked), "created_dirs": []}));
+            continue;
+        }
+        let taken = remote_config_names.contains(&c.name) || remote_aliases.iter().any(|(r, _, blocked)| r.name == c.name && (c.source == "shell" || blocked.is_some()));
         if taken {
             results.push(json!({"name": name, "kind": c.kind, "source": c.source, "status": "skipped", "reason": "already_exists", "created_dirs": []}));
             continue;
@@ -631,14 +672,53 @@ mod tests {
         let out = "AM_ALIAS alias co0='codex --dangerously-bypass-approvals-and-sandbox'\nAM_ALIAS alias co1='CODEX_HOME=/home/ubuntu/.codex-co1 codex --dangerously-bypass-approvals-and-sandbox'\nAM_ALIAS alias cc1='CLAUDE_CONFIG_DIR=$HOME/.claude-cc1 claude --dangerously-skip-permissions'\n";
         let parsed = parse_sync_aliases(out, "/home/ubuntu");
         assert_eq!(parsed.len(), 3);
-        let co0 = parsed.iter().find(|(c, _)| c.name == "co0").unwrap();
+        let co0 = parsed.iter().find(|(c, _, _)| c.name == "co0").unwrap();
         assert_eq!(co0.0.kind, "codex");
         assert!(co0.0.env.is_empty());
         assert_eq!(co0.1, "alias co0='codex --dangerously-bypass-approvals-and-sandbox'");
-        let co1 = parsed.iter().find(|(c, _)| c.name == "co1").unwrap();
+        let co1 = parsed.iter().find(|(c, _, _)| c.name == "co1").unwrap();
         assert_eq!(co1.0.kind, "codex");
         assert_eq!(co1.0.env.get("CODEX_HOME").map(String::as_str), Some("$HOME/.codex-co1"));
         assert_eq!(co1.1, "alias co1='CODEX_HOME=$HOME/.codex-co1 codex --dangerously-bypass-approvals-and-sandbox'");
+    }
+
+    #[test]
+    fn aliases_with_credentials_never_keep_their_values() {
+        for (body, name) in [
+            ("CLAUDE_CODE_OAUTH_TOKEN=FAKE_VALUE CLAUDE_CONFIG_DIR=$HOME/.claude-x claude", "CLAUDE_CODE_OAUTH_TOKEN"),
+            ("CLAUDE_CONFIG_DIR=$HOME/.x api_secret=FAKE_VALUE claude", "api_secret"),
+            ("env API_KEY=FAKE_VALUE claude", "API_KEY"),
+            ("export PASSWORD=FAKE_VALUE; claude", "PASSWORD"),
+            ("export AUTH=\"FAKE_VALUE\" && claude", "AUTH"),
+            ("claude --api-key FAKE_VALUE", "--api-key"),
+            ("claude --token=FAKE_VALUE", "--token"),
+            ("claude \"--token=FAKE_VALUE\"", "--token"),
+            ("env \"API_KEY=FAKE_VALUE\" claude", "API_KEY"),
+            (r"env API\_KEY=FAKE_VALUE claude", "API_KEY"),
+            ("KEYMAP=FAKE_VALUE claude", "KEYMAP"),
+        ] {
+            let parsed = parse_sync_aliases(&format!("AM_ALIAS alias cc3='{body}'\n"), "/home/example");
+            assert_eq!(parsed.len(), 1);
+            assert_eq!(parsed[0].2.as_deref(), Some(name));
+            assert!(parsed[0].1.is_empty());
+            assert!(!format!("{:?}", parsed).contains("FAKE_VALUE"));
+        }
+        let parsed = parse_sync_aliases("AM_ALIAS alias cc1='CLAUDE_CONFIG_DIR=$HOME/.x claude'\nAM_ALIAS alias cc2='claude'\n", "/home/example");
+        assert_eq!(parsed[0].1, "alias cc1='CLAUDE_CONFIG_DIR=$HOME/.x claude'");
+        assert_eq!(parsed[1].1, "alias cc2='claude'");
+    }
+
+    #[test]
+    fn mixed_and_remote_aliases_keep_only_safe_data() {
+        let local = parse_sync_aliases("AM_ALIAS alias cc2='claude'\nAM_ALIAS alias cc3='TOKEN=FAKE_VALUE claude'\n", "/home/example");
+        assert_eq!(local.len(), 2);
+        assert_eq!(local[0].1, "alias cc2='claude'");
+        assert_eq!(local[1].2.as_deref(), Some("TOKEN"));
+        assert!(!format!("{local:?}").contains("FAKE_VALUE"));
+        let remote = parse_sync_aliases("AM_ALIAS alias cc2='--token=FAKE_VALUE claude'\n", "/home/example");
+        assert_eq!(remote[0].0.name, "cc2");
+        assert_eq!(remote[0].2.as_deref(), Some("--token"));
+        assert!(!format!("{remote:?}").contains("FAKE_VALUE"));
     }
 
     fn run_helper(home: &std::path::Path, shell: &str, input: &str) -> String {
