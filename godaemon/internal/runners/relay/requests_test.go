@@ -983,3 +983,23 @@ func TestALeapSecondNoticeExpiresWhenChronoSaysItIsPastTheWindow(t *testing.T) {
 		t.Fatalf("age %d, window %d: %v", age, age-1, v)
 	}
 }
+
+func TestAMuseStopCorrectionFollowsOnlyItsOriginalRequest(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	own := f.own("completed", -2*time.Second, ptrS("The complete response supersedes the initial text"))
+	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:"+f.t0+":"+own, own)
+	other := f.own("completed", -time.Second, ptrS("Correction for another request"))
+	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:other-parent:"+other, other)
+	cfg := FollowCfg{WindowSec: 7200, MergeSec: 0}
+	for range 2 {
+		if err := f.deps.followup(f.ctx, f.id, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices := f.list()
+	if len(notices) != 1 || !strings.Contains(notices[0].content, "The complete response") ||
+		strings.Contains(notices[0].content, "another request") {
+		t.Fatalf("notices = %+v", notices)
+	}
+}

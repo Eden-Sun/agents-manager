@@ -585,6 +585,9 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 		return "", err
 	}
 	if dup != "" {
+		if e.provider == "muse" {
+			return p.reviseMuseReply(ctx, bot, dup, text, eventID)
+		}
 		if e.bot.Kind == "codex" && text == "" && e.admitted != nil && e.run != nil {
 			current, err := p.inFlight(ctx, e.run.ID)
 			if err != nil {
@@ -608,17 +611,28 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 			return "", err
 		}
 	}
+	var tooEarly bool
+	if e.provider == "muse" && target != nil {
+		tooEarly, err = p.museStopPredatesDelivery(ctx, e, target)
+		if err != nil {
+			return "", err
+		}
+	}
+
 	switch {
 	case target != nil && target.Delivery == "unknown":
-		seen := p.hookUserText(ctx, c.user, e.body.Payload, path)
+		seen, err := p.completionUserTexts(ctx, c)
+		if err != nil {
+			return "", err
+		}
 		sent, err := p.withSupplements(ctx, target.ID, target.PromptText)
 		if err != nil {
 			return "", err
 		}
-		if hookrecv.AnswersNoneOf(sent, seen) {
+		if noneMatch(sent, seen) {
 			target = nil
 			if c.user == nil {
-				c.user = seen
+				c.user = &seen[0]
 			}
 		}
 	case target != nil:
@@ -629,7 +643,10 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 		if late == nil {
 			break
 		}
-		seen := p.hookUserText(ctx, c.user, e.body.Payload, path)
+		seen, err := p.completionUserTexts(ctx, c)
+		if err != nil {
+			return "", err
+		}
 		ours, err := p.withSupplements(ctx, target.ID, target.PromptText)
 		if err != nil {
 			return "", err
@@ -638,9 +655,14 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 		if err != nil {
 			return "", err
 		}
-		if seen != nil && theirs != nil && hookrecv.AnswersNoneOf(ours, seen) && !hookrecv.AnswersNoneOf(theirs, seen) {
+		if len(seen) != 0 && theirs != nil && (tooEarly || noneMatch(ours, seen) || e.provider == "muse" && ours == nil) && !noneMatch(theirs, seen) {
 			return late.ID, p.fillOrDropLateHook(ctx, *late, c.text, c.lateKeys(), true)
 		}
+	}
+
+	if tooEarly && target != nil {
+		slog.Info("muse Stop predates delivery; leaving the turn in flight", "turn", target.ID, "bot", e.bot.ID)
+		return "", nil
 	}
 
 	if e.bot.Kind == "codex" && c.text == "" && target != nil && e.run != nil && k.TurnID != nil &&
@@ -656,17 +678,20 @@ func (p *Processor) turnComplete(ctx context.Context, e *event, eventID *string)
 			return "", err
 		}
 		if late != nil {
-			seen := p.hookUserText(ctx, c.user, e.body.Payload, path)
+			seen, err := p.completionUserTexts(ctx, c)
+			if err != nil {
+				return "", err
+			}
 			prompt, err := p.sentTexts(ctx, *late)
 			if err != nil {
 				return "", err
 			}
-			if hookrecv.AnswersNoneOf(prompt, seen) {
+			if noneMatch(prompt, seen) {
 				if c.user == nil {
-					c.user = seen
+					c.user = &seen[0]
 				}
 			} else {
-				same := seen != nil
+				same := len(seen) != 0
 				if !same {
 					if same, err = p.firedWithin(ctx, *late, e.body.ReceivedAt); err != nil {
 						return "", err

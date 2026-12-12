@@ -18,6 +18,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -494,6 +495,16 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 	}
 	var scan followScan
 	for _, r := range rows {
+		if r.origin == "external" && r.crid != nil {
+			if link, ok := strings.CutPrefix(*r.crid, muse.StopFollowupPrefix); ok {
+				if parent, _, ok := strings.Cut(link, ":"); ok {
+					if parent == turn {
+						scan.Own = append(scan.Own, ownTurn{ID: r.id, Status: r.status, CreatedAt: r.at})
+					}
+					continue
+				}
+			}
+		}
 		if cmpTS(r.at, *created) == 0 {
 			continue
 		}

@@ -2,9 +2,14 @@ package hookproc
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
@@ -208,11 +213,195 @@ func TestAMuseSubmitThatPredatesTheExternalTurnIsNotAttachedToIt(t *testing.T) {
 		e.museSetup()
 		e.turn("t1", "rc", "cc", "external", "")
 		if c.later != "" {
-			e.museEvent(museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆"), c.later)
+			run := "rc"
+			payload := museStop("01a265dc-7d8f-7dd9-a0b8-b23d0dc1e054", "先前的回覆")
+			raw, err := json.Marshal(hookrecv.HookBody{BotID: "c", Provider: "muse", Payload: payload, ReceivedAt: &c.later, RunID: &run})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.sql("INSERT INTO hook_events(id,bot_id,provider,source,body_json,received_at) VALUES('later-muse-stop','c','muse','spool',?,?)", string(raw), c.later)
 		}
 		e.museEvent(museSubmit(museTurnOne, "終端打的一句"), c.received)
 		if got := e.users("t1"); got != c.want {
 			t.Fatal(name, got)
 		}
+	}
+}
+
+func (e env) museInbox(bot string, payload map[string]any, received string, process bool) bool {
+	e.t.Helper()
+	in := hookinbox.Inbox{DB: e.p.DB, Clock: e.p.Clock}
+	got, err := in.Accept(ctx, hookrecv.HookBody{BotID: bot, Provider: "muse", Payload: payload, ReceivedAt: &received}, hookinbox.SourceSpool)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if got == hookinbox.Duplicate {
+		return false
+	}
+	if process {
+		var id, raw string
+		if err := e.raw.QueryRow("SELECT id,body_json FROM hook_events WHERE bot_id=? ORDER BY rowid DESC LIMIT 1", bot).Scan(&id, &raw); err != nil {
+			e.t.Fatal(err)
+		}
+		stored, err := hookrecv.DecodeHookBody(raw)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if err := e.p.ProcessFor(ctx, stored, &id); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	return true
+}
+
+func (e env) museSent(id, prompt, delivered string) {
+	e.t.Helper()
+	e.turn(id, "rc", "cc", "web", prompt)
+	e.sql("UPDATE turns SET created_at=?,delivered_at=? WHERE id=?", delivered, delivered, id)
+}
+
+func TestAMuseStopBeyondTheLogTailRecoversAnyMatchingSubmit(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museFallback("alpha", "Please finish task alpha")
+	e.say("excerpt", "cc", "alpha", "assistant", "screen excerpt", "terminal_fallback")
+	e.sql("UPDATE messages SET incomplete=1 WHERE id='excerpt'")
+	submitted := e.ago(50 * time.Second)
+	if !e.museInbox("c", museSubmit(museTurnOne, "Please finish task alpha"), submitted, false) ||
+		!e.museInbox("c", museSubmit(museTurnOne, "Please finish task beta"), submitted, false) {
+		t.Error("both submit events should be kept")
+	}
+	e.museSent("beta", "Please finish task beta", e.ago(20*time.Second))
+	dir := t.TempDir()
+	log := filepath.Join(dir, "sessions", "2000", "01", "01", museSessionID, "session.jsonl")
+	if err := os.MkdirAll(filepath.Dir(log), 0700); err != nil {
+		t.Fatal(err)
+	}
+	start := `{"payload_type":"runtime.session","payload":{"kind":"run","run_id":"` + museTurnOne + `","event":{"kind":"started","prompt":"Please finish task alpha"}}}` + "\n"
+	if err := os.WriteFile(log, []byte(start), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stop := museStop(museTurnOne, "Full original alpha reply")
+	muse.Enrich(stop, dir)
+	if stop["agm_user_text"] != "Please finish task alpha" {
+		t.Fatal(stop)
+	}
+	if err := os.WriteFile(log, []byte(start+strings.Repeat("x", 2*1024*1024)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stop = museStop(museTurnOne, "Full original alpha reply")
+	muse.Enrich(stop, dir)
+	if _, has := stop["agm_user_text"]; has {
+		t.Fatal("the prompt is outside the session-log tail")
+	}
+	e.museInbox("c", stop, e.ago(40*time.Second), true)
+	if e.status("alpha") != "completed" || e.one("SELECT content||'|'||source||'|'||incomplete FROM messages WHERE id='excerpt'") != "Full original alpha reply|hook|0" {
+		t.Errorf("wrong alpha reply: %s / %s", e.status("alpha"), e.museAssistant("alpha"))
+	}
+	if e.inFlightIn("rc") != "beta" || e.museAssistant("beta") != "" {
+		t.Fatal("late alpha Stop closed beta", e.inFlightIn("rc"), e.museAssistant("beta"))
+	}
+	e.museInbox("c", museStop(museTurnTwo, "Beta reply"), e.ago(0), true)
+	if e.status("beta") != "completed" || e.museAssistant("beta") != "Beta reply" || e.turnsInRun("rc") != "2" {
+		t.Fatal(e.status("beta"), e.museAssistant("beta"), e.turnsInRun("rc"))
+	}
+}
+
+func TestAnUnprovenLocalMuseStopCannotPredateDelivery(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{"local", "example-remote"} {
+		t.Run(host, func(t *testing.T) {
+			e := setup(t)
+			e.museSetup()
+			e.sql("UPDATE projects SET host=? WHERE id=(SELECT project_id FROM bots WHERE id='c')", host)
+			delivered := e.ago(20 * time.Second)
+			e.museSent("current", "Current assignment", delivered)
+			e.museInbox("c", museStop(museTurnOne, "Older reply"), e.ago(40*time.Second), true)
+			if host == "local" {
+				if e.inFlightIn("rc") != "current" || e.museAssistant("current") != "" {
+					t.Fatal("old Stop closed the local turn", e.status("current"), e.museAssistant("current"))
+				}
+				e.museInbox("c", museStop(museTurnTwo, "Current reply"), delivered, true)
+				if e.museAssistant("current") != "Current reply" {
+					t.Fatal(e.museAssistant("current"))
+				}
+			} else if e.museAssistant("current") != "Older reply" {
+				t.Fatal("a remote clock cannot establish age", e.status("current"), e.museAssistant("current"))
+			}
+			if e.status("current") != "completed" || e.turnsInRun("rc") != "1" {
+				t.Fatal(e.status("current"), e.turnsInRun("rc"))
+			}
+		})
+	}
+}
+
+func TestMusePromptRecoveryDoesNotCrossBotsOrResumedSessions(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museFallback("old", "Previous prompt text")
+	e.say("excerpt", "cc", "old", "assistant", "screen excerpt", "terminal_fallback")
+	e.sql("UPDATE runs SET native_session_id=NULL, resume_session_id=? WHERE id='rc'", museSessionID)
+	const resumed = "a-fresh-session"
+	e.museEvent(map[string]any{"hook_event_name": "SessionStart", "session_id": resumed}, e.ago(25*time.Second))
+	e.museSent("current", "Current prompt text", e.ago(20*time.Second))
+	e.museInbox("c", museSubmit(museTurnOne, "Previous prompt text"), e.ago(50*time.Second), false)
+	wrongBot := museSubmit(museTurnOne, "Previous prompt text")
+	wrongBot["session_id"] = resumed
+	e.museInbox("x", wrongBot, e.ago(50*time.Second), false)
+	stop := museStop(museTurnOne, "Unowned reply")
+	stop["session_id"] = resumed
+	e.museInbox("c", stop, e.ago(40*time.Second), true)
+	if e.status("old") != "completed_fallback" || e.museAssistant("old") != "screen excerpt" || e.inFlightIn("rc") != "current" {
+		t.Fatal(e.status("old"), e.museAssistant("old"), e.inFlightIn("rc"))
+	}
+	next := museStop(museTurnTwo, "Current reply")
+	next["session_id"] = resumed
+	e.museInbox("c", next, e.ago(0), true)
+	if e.museAssistant("current") != "Current reply" {
+		t.Fatal(e.museAssistant("current"))
+	}
+}
+
+func TestAChangedMuseStopRevisesTheOriginalAndIdenticalRepliesAreDeduplicated(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museSent("original", "Original prompt", e.ago(time.Minute))
+	short := museStop(museTurnOne, "Short")
+	long := museStop(museTurnOne, "The final and substantially longer response")
+	at := e.ago(50 * time.Second)
+	if !e.museInbox("c", short, at, true) || e.museInbox("c", short, e.ago(40*time.Second), true) {
+		t.Error("the first Stop is kept once")
+	}
+	e.museSent("next", "Next prompt", e.ago(20*time.Second))
+	if !e.museInbox("c", long, at, true) {
+		t.Error("changed content with the same timestamp is a new Stop")
+	}
+	if e.museInbox("c", long, e.ago(0), true) || e.museInbox("c", short, e.ago(0), true) {
+		t.Error("retries of either content are deduplicated")
+	}
+	if got := e.museAssistant("original"); got != "The final and substantially longer response" ||
+		e.inFlightIn("rc") != "next" || e.turnsInRun("rc") != "2" {
+		t.Fatal(got, e.inFlightIn("rc"), e.turnsInRun("rc"))
+	}
+}
+
+func TestAChangedMuseStopAfterNotificationMakesACorrectionLinkedToTheOriginal(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.museSetup()
+	e.museSent("original", "Original prompt", e.ago(time.Minute))
+	e.museInbox("c", museStop(museTurnOne, "Short"), e.ago(50*time.Second), true)
+	e.sql("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,to_turn_id,state,created_at,notified_at) VALUES('request','x','c','req-key','Original prompt','[]','original','notified',?,?)", e.ago(time.Minute), e.ago(40*time.Second))
+	long := museStop(museTurnOne, "The final and substantially longer response")
+	e.museInbox("c", long, e.ago(30*time.Second), true)
+	if e.museInbox("c", long, e.ago(0), true) {
+		t.Error("the same correction was accepted again")
+	}
+	if e.museAssistant("original") != "Short" || e.turnsInRun("rc") != "2" ||
+		e.one("SELECT m.content FROM turns t JOIN messages m ON m.turn_id=t.id WHERE t.origin='external' AND t.client_request_id LIKE 'muse-stop-followup:original:%' AND m.role='assistant'") != "The final and substantially longer response" {
+		t.Fatal("original notice did not retain its separate correction", e.museAssistant("original"), e.turnsInRun("rc"))
 	}
 }
