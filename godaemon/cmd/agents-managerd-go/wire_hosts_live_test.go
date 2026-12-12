@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	apibuildslots "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -26,6 +28,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/buildcounts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -656,6 +660,100 @@ func TestLiveStartupRebasesActiveRemoteRunEpochsAndKeepsHostChangeGuard(t *testi
 		}
 		if got := runHostGeneration(t, c, "r-active"); got == nil || *got != 111 {
 			t.Fatalf("shadow must not rebase active run host_generation: %v", got)
+		}
+	})
+}
+
+func installFakeSSH(t *testing.T, output string) string {
+	t.Helper()
+	binDir := t.TempDir()
+	marker := filepath.Join(binDir, "ssh.calls")
+	script := filepath.Join(binDir, "ssh")
+	body := "#!/bin/sh\necho 1 >> " + marker + "\nprintf '%b\\n' '" + output + "'\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+":"+os.Getenv("PATH"))
+	return marker
+}
+
+func TestLiveBuildSlotsSharesSSHProbedSnapshotterAndShadowStaysSealed(t *testing.T) {
+	t.Run("live", func(t *testing.T) {
+		marker := installFakeSSH(t, `SLOTS\t3\t1`)
+		remoteRoot := t.TempDir()
+		cfg := "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"fake-builder\"\nremote_root = \"" + remoteRoot + "\"\n"
+		const token = "live-build-token"
+		c := liveHostCore(t, cfg, func(c *core) {
+			deps.Configure(deps.Deps{
+				DB:         c.conn,
+				DataDir:    c.shadowRoot,
+				UIToken:    auth.Fixed(token),
+				Standalone: true,
+				Upstream:   http.NotFoundHandler(),
+			})
+			t.Cleanup(deps.Reset)
+		})
+		_ = c
+		shared := apibuildslots.Current()
+		if shared == nil {
+			t.Fatal("live mode must configure shared buildcounts snapshotter")
+		}
+		if reflect.ValueOf(shared.Probe).Pointer() != reflect.ValueOf(buildcounts.SSHProbe).Pointer() {
+			t.Fatal("live buildcounts snapshotter must use SSHProbe")
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/build-slots", nil)
+		req.Header.Set("X-AM-Token", token)
+		w := httptest.NewRecorder()
+		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /api/build-slots = %d %s", w.Code, w.Body.String())
+		}
+		var v map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
+		if row["active"] != float64(3) || row["waiting"] != float64(1) || v["total_active"] != float64(3) || v["total_waiting"] != float64(1) {
+			t.Fatalf("expected SSH probe counts 3/1, got row=%v total=%v/%v", row, v["total_active"], v["total_waiting"])
+		}
+		calls, err := os.ReadFile(marker)
+		if err != nil || strings.TrimSpace(string(calls)) == "" {
+			t.Fatalf("expected fake ssh to be invoked, err=%v calls=%q", err, string(calls))
+		}
+	})
+
+	t.Run("shadow", func(t *testing.T) {
+		marker := installFakeSSH(t, `SLOTS\t3\t1`)
+		c := shadowCore(t, nil)
+		if apibuildslots.Current() != nil {
+			t.Fatal("shadow mode must not configure shared live buildcounts snapshotter")
+		}
+		remoteRoot := t.TempDir()
+		cfg := "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"fake-builder\"\nremote_root = \"" + remoteRoot + "\"\n"
+		if err := os.WriteFile(config.PathIn(c.shadowRoot), []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		const token = "shadow-build-token"
+		deps.Configure(deps.Deps{DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(token), Upstream: http.NotFoundHandler()})
+		t.Cleanup(deps.Reset)
+		t.Setenv(deps.P2GroupsEnv, "build")
+		req := httptest.NewRequest(http.MethodGet, "/api/build-slots", nil)
+		req.Header.Set("X-AM-Token", token)
+		w := httptest.NewRecorder()
+		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("shadow GET /api/build-slots = %d %s", w.Code, w.Body.String())
+		}
+		var v map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		row := v["remote"].(map[string]any)["hosts"].([]any)[0].(map[string]any)
+		if row["active"] != nil || row["waiting"] != nil {
+			t.Fatalf("shadow must not run SSH probe, got row=%v", row)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatal("shadow mode must never invoke ssh")
 		}
 	})
 }

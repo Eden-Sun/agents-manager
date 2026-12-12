@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -28,6 +29,7 @@ func liveHostCore(t *testing.T, config string, edit func(*core)) *core {
 	}
 	t.Cleanup(c.closeShadowResources)
 	t.Cleanup(releaseRouteRuntimes)
+	t.Cleanup(buildslots.Reset)
 	t.Setenv("HOME", t.TempDir())
 	c.rt = newRuntimeSet(c)
 	if edit != nil {
