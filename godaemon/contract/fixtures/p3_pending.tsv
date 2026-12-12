@@ -171,16 +171,14 @@ GET	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權
 PUT	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/bots/{id}/base-snapshot/build	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/bots/{id}/member	P3-4n-a #2501	
-POST	/api/bots/{id}/member	P3-4n-a #2501	
-PUT	/api/bots/{id}/member	P3-4n-a #2501	
-PATCH	/api/bots/{id}/member	P3-4n-a #2501	
-DELETE	/api/bots/{id}/member	P3-4n-a #2501	
-GET	/api/projects/{id}/members	P3-4n-a #2501	
-POST	/api/projects/{id}/members	P3-4n-a #2501	
-PUT	/api/projects/{id}/members	P3-4n-a #2501	
-PATCH	/api/projects/{id}/members	P3-4n-a #2501	
-DELETE	/api/projects/{id}/members	P3-4n-a #2501	
+GET	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/member	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/projects/{id}/members	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/members	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/members	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/members	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/role	P3-4n-a #2501	
 POST	/api/bots/{id}/role	P3-4n-a #2501	
 PUT	/api/bots/{id}/role	P3-4n-a #2501	
