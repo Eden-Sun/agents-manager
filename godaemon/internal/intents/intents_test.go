@@ -457,3 +457,32 @@ func read(t *testing.T, p string) string {
 	}
 	return string(b)
 }
+
+func TestPromoteStagingCannotStealOrReversePreservation(t *testing.T) {
+	f := newFix(t)
+	id, err := f.s.BeginPromote(f.ctx, "kid", "local", "boot", map[string]any{"new_id": "bot"}, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := f.get(id); i.Step == nil || *i.Step != "staging" {
+		t.Fatal(i)
+	}
+	if _, err = f.s.BeginPromote(f.ctx, "kid", "local", "other", nil, 3600); err == nil {
+		t.Fatal("overwrote open intent")
+	}
+	if err = f.s.SavePromote(f.ctx, id, "other", "ready", nil); err == nil {
+		t.Fatal("lost ownership")
+	}
+	if err = f.s.SavePromote(f.ctx, id, "boot", "preserve", map[string]any{"dest": "here"}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.SavePromote(f.ctx, id, "boot", "ready", nil); err == nil {
+		t.Fatal("resumed promotion")
+	}
+	if expired, e := f.s.ExpireOverdue(f.ctx, "2099-01-01T00:00:00Z", "boot", nil); e != nil || len(expired) > 0 {
+		t.Fatal(expired, e)
+	}
+	if i := f.get(id); i.Step == nil || *i.Step != "preserve" || i.PayloadJSON != `{"dest":"here"}` {
+		t.Fatal(i)
+	}
+}

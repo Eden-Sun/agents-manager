@@ -20,6 +20,8 @@ def open_dir(path):
         raise
 
 def read_file(cwd_fd, filename, path, limit):
+    if ".preserved-" in path:
+        return None
     fd = None
     try:
         fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=cwd_fd)
@@ -69,7 +71,7 @@ def read_root(root, sid, limit, seen_paths, matches):
         projects = os.open('projects', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd)
         try:
             for name in sorted(os.listdir(projects)):
-                if name.startswith('.'):
+                if name.startswith('.') or '.preserved-' in name:
                     continue
                 cwd = None
                 try:

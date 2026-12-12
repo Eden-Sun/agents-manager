@@ -175,6 +175,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     開機（`promote_intents::recover_host`）檢查：child 還在跑＝停 child 從沒發生→收回複製、`abandoned`（可原樣重送）；child 已停／已收掉→**往前補完、不回滾**
     （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；補不成 5 次 `failed`＋AGM inbox。handler 活著時的失敗仍照原樣回滾並收成 `abandoned`。
     「沒起過」＝這顆除了種下的那列之外沒有別的 run；種下的那列以 `started_at = ended_at` 認，所以兩欄**必須綁同一個時間戳**（`promote_intents::seed_session_run`，handler 與補完共用）——各取一次 `now()` 跨毫秒時會被當成「起過了」而跳過 resume、直接記 `done`（#401）。
+    Go 在發布複本前先建立 `step=staging` 的 promote intent，從獨占暫存 fd 記錄裝置及 inode，再以不覆寫改名發布。發布完成記 `ready`，最終同步先記新舊身分，替換後確認新身分。開機遇到 `staging` 或 `preserve` 只收回複本。手動和開機收回都將本次建立的主檔與整棵附屬目錄改名為同目錄的 `<原名>.preserved-<ULID>`，不碰來源、不比較內容、不改權限，AGM inbox 按保留位置去重通知。身分不明或改名失敗留在原處，`preserve` 待辦不因次數或期限結案。保留路徑及其子目錄排除於 session 掃描、resume 與用量讀取，無自動清理。
     Go 補完額外在目標 bot 鎖內處理 `starting`：沒有 pane 時結束該 run 並按未啟動流程重試。目標鎖被占用，或 `starting` 已有 pane 時，沿用原退避等待，不扣補完次數；同一 intent 連續等待 10 分鐘算一次失敗並重新起算，次數用完通知 AGM。等待時間在 daemon 重啟後重新起算。同步複本後釋放目標鎖才呼叫啟動。Rust 仍將 `starting` run 視為已啟動。
     **只是紀錄：`retire_child`**（#554，v22）：child 退役（§6.5a 的 `child_retire`）當下就做完、沒有補做這回事，直接寫一列 `done`（`intents::record_done`），
     跟 `deleted_at` 同一個交易——寫不進去就不退役。存在只為了事後（例如換版腳本）查得到是誰、為什麼收掉的；payload 與 `cause` 的判準見 §6.5a。一樣 24 小時後由清掃收掉。

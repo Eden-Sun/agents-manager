@@ -18,22 +18,23 @@ import (
 const promoteSID = "11111111-2222-3333-4444-555555555555"
 
 type fakePromoteWorld struct {
-	e          *env
-	mu         sync.Mutex
-	cfg        map[string]bool
-	calls      []string
-	removed    [][]string
-	finalized  []string
-	identities [][2]*FileIdentity
-	created    []PromotedBot
-	finalErr   error
-	createErr  error
-	startErr   error
-	finalCheck func() error
-	startCheck func() error
-	retireErr  error
-	retention  int
-	purged     []string
+	preserveErr error
+	e           *env
+	mu          sync.Mutex
+	cfg         map[string]bool
+	calls       []string
+	preserved   []any
+	finalized   []string
+	identities  [][2]*FileIdentity
+	created     []PromotedBot
+	finalErr    error
+	createErr   error
+	startErr    error
+	finalCheck  func() error
+	startCheck  func() error
+	retireErr   error
+	retention   int
+	purged      []string
 }
 
 func (w *fakePromoteWorld) note(s string) {
@@ -42,14 +43,15 @@ func (w *fakePromoteWorld) note(s string) {
 	w.mu.Unlock()
 }
 
-func (w *fakePromoteWorld) RemoveCreated(paths []string, _ string) {
-	w.note("remove")
+func (w *fakePromoteWorld) PreserveCreated(_ context.Context, _ string, p map[string]any) error {
+	w.note("preserve")
 	w.mu.Lock()
-	w.removed = append(w.removed, append([]string(nil), paths...))
+	w.preserved, _ = p["created"].([]any)
 	w.mu.Unlock()
+	return w.preserveErr
 }
 
-func (w *fakePromoteWorld) FinalizeStagedTranscript(_ context.Context, source, dest, session string, src, staged *FileIdentity) error {
+func (w *fakePromoteWorld) FinalizeStagedTranscript(_ context.Context, _ string, _ map[string]any, source, dest, session string, src, staged *FileIdentity) error {
 	w.note("finalize")
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -204,7 +206,7 @@ func (pe *promoteEnv) stopChild() {
 }
 
 func (pe *promoteEnv) payload(extra string) string {
-	return fmt.Sprintf(`{"new_id":%q,"name":"kid-top","project_id":"p-local","session_id":%q,"dest":"/dest/s.jsonl","created":["/dest","/dest/s.jsonl",7]%s}`, pe.newID, promoteSID, extra)
+	return fmt.Sprintf(`{"new_id":%q,"name":"kid-top","project_id":"p-local","session_id":%q,"dest":"/dest/s.jsonl","created":["/dest","/dest/s.jsonl"]%s}`, pe.newID, promoteSID, extra)
 }
 
 func (pe *promoteEnv) interrupted(payload string) string {
@@ -290,15 +292,15 @@ func TestAPromoteKilledAfterTheChildStoppedIsCompletedOnBoot(t *testing.T) {
 	}
 }
 
-func TestAPromoteKilledBeforeTheChildWasStoppedIsAbandonedAndTheCopyRemoved(t *testing.T) {
+func TestAPromoteKilledBeforeTheChildWasStoppedIsAbandonedAndTheCopyPreserved(t *testing.T) {
 	pe := newPromoteEnv(t)
 	id := pe.interrupted(pe.payload(""))
 	pe.rec.RecoverHost(context.Background(), "local")
 	if pe.intents.status(id) != "abandoned" || pe.childDeleted() || pe.activeRunID(pe.child) == "" {
 		t.Fatal("child 照跑")
 	}
-	if !reflect.DeepEqual(pe.world.removed, [][]string{{"/dest/s.jsonl", "/dest"}}) || !reflect.DeepEqual(pe.world.calls, []string{"remove"}) {
-		t.Fatalf("複製收回（反序、只收字串）：%v %v", pe.world.removed, pe.world.calls)
+	if !reflect.DeepEqual(pe.world.preserved, []any{"/dest", "/dest/s.jsonl"}) || !reflect.DeepEqual(pe.world.calls, []string{"preserve"}) {
+		t.Fatalf("收回須傳遞所有建立項目：%v %v", pe.world.preserved, pe.world.calls)
 	}
 }
 
@@ -844,5 +846,32 @@ func TestPromoteRecoveryDoesNotWaitForPromotedBotLock(t *testing.T) {
 	if !out.Finished() || pe.intents.status(id) != "done" || !pe.childDeleted() ||
 		!reflect.DeepEqual(pe.world.calls, []string{"retire:promote_recovered"}) || len(pe.intents.notified) != 0 {
 		t.Fatalf("out=%v status=%s calls=%v inbox=%v", out, pe.intents.status(id), pe.world.calls, pe.intents.notified)
+	}
+}
+
+func TestStagingAndPreservationNeverStartStoppedChild(t *testing.T) {
+	for _, step := range []string{"staging", "preserve"} {
+		t.Run(step, func(t *testing.T) {
+			pe := newPromoteEnv(t)
+			pe.stopChild()
+			id := pe.interrupted(pe.payload(""))
+			pe.intents.set(id, func(i *Intent) { i.Step = &step })
+			pe.world.preserveErr = errors.New("busy")
+			for i := 0; i < 7; i++ {
+				if !pe.rec.DriveOnce(context.Background(), id).Retry() || pe.intents.attempts(id) != 1 {
+					t.Fatal(step, i)
+				}
+			}
+			pe.world.preserveErr = nil
+			pe.rec.DriveOnce(context.Background(), id)
+			if pe.intents.status(id) != "abandoned" || pe.childDeleted() || pe.newRuns() != 0 || len(pe.world.calls) != 8 {
+				t.Fatal(step, pe.world.calls)
+			}
+			for _, call := range pe.world.calls {
+				if call != "preserve" {
+					t.Fatal(call)
+				}
+			}
+		})
 	}
 }

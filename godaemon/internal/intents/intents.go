@@ -422,6 +422,9 @@ func (s *Store) ExpireOverdue(ctx context.Context, now, boot string, knownHosts 
 	hardCutoff := db.IsoIn(-HardTTLSecs)
 	var out []Intent
 	for _, i := range open {
+		if i.Kind == "promote" && i.Step != nil && *i.Step == "preserve" {
+			continue
+		}
 		overdue := cmpTS(i.ExpiresAt, now) <= 0
 		why := ""
 		switch {
@@ -468,4 +471,37 @@ func (s *Store) SweepFinished(ctx context.Context) (int64, error) {
 	}
 	b, err := s.exec(ctx, strings.Replace(sqlSweepFailedTmpl, "{ts}", ts, 1), db.IsoIn(-failedKeep))
 	return a + b, err
+}
+
+func (s *Store) BeginPromote(ctx context.Context, subject, host, boot string, payload any, ttl int64) (string, error) {
+	body, err := encode(payload)
+	if err != nil {
+		return "", err
+	}
+	id, now := db.NewULID(), db.Now()
+	n, err := s.exec(ctx, `INSERT INTO intents (id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,created_at,updated_at,expires_at)
+ SELECT ?,'promote',?,?,?,'staging','running',?,1,?,?,?
+ WHERE NOT EXISTS (SELECT 1 FROM intents WHERE kind='promote' AND subject_id=? AND status IN ('pending','running'))`, id, subject, host, body, boot, now, now, db.IsoIn(ttl), subject)
+	if err != nil {
+		return "", err
+	}
+	if n != 1 {
+		return "", errors.New("previous promote still pending")
+	}
+	return id, nil
+}
+
+func (s *Store) SavePromote(ctx context.Context, id, boot, step string, payload any) error {
+	body, err := encode(payload)
+	if err != nil {
+		return err
+	}
+	n, err := s.exec(ctx, `UPDATE intents SET step=?,payload_json=?,updated_at=? WHERE id=? AND kind='promote' AND status='running' AND owner_boot=? AND (step IS NULL OR step!='preserve' OR ?='preserve')`, step, body, db.Now(), id, boot, step)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("promote no longer owned")
+	}
+	return nil
 }

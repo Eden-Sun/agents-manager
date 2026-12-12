@@ -43,8 +43,8 @@ type PromotedBot struct {
 }
 
 type PromoteWorld interface {
-	RemoveCreated(paths []string, source string)
-	FinalizeStagedTranscript(ctx context.Context, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
+	PreserveCreated(ctx context.Context, id string, p map[string]any) error
+	FinalizeStagedTranscript(ctx context.Context, id string, p map[string]any, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
 	ConfigHasBot(ctx context.Context, botID string) bool
 	CreatePromotedBot(ctx context.Context, bot PromotedBot) error
 	StartPromoted(ctx context.Context, botID string) error
@@ -85,6 +85,8 @@ type promoteAttempt struct {
 	active    bool
 	waitUntil time.Time
 }
+
+type preserveRetry struct{ error }
 
 type promoteWait string
 
@@ -151,7 +153,7 @@ func (r *PromoteRecovery) SpawnRetry(id, why string) {
 	if !r.ready() {
 		return
 	}
-	slog.Warn("final transcript sync failed; retrying promote recovery in the background", "intent", id, "error", why)
+	slog.Warn("retrying promote recovery in the background", "intent", id, "error", why)
 	r.tasks.spawn(func(ctx context.Context) { r.retryLoop(ctx, id) })
 }
 
@@ -174,6 +176,10 @@ func (r *PromoteRecovery) DriveOnce(ctx context.Context, id string) Outcome {
 
 	var continuedWait bool
 	out := r.driver.drive(ctx, id, r.resume, func(ctx context.Context, id string, err error) Outcome {
+		var pending preserveRetry
+		if errors.As(err, &pending) {
+			return Outcome{kind: outcomeRetry, Why: err.Error()}
+		}
 		var waiting promoteWait
 		if errors.As(err, &waiting) {
 			now := r.now()
@@ -277,7 +283,7 @@ func (r *PromoteRecovery) count(ctx context.Context, stmt, botID string) (int64,
 	return n, err
 }
 
-func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) (int64, error) {
+func (r *PromoteRecovery) preparePromoted(ctx context.Context, id string, p map[string]any, botID, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) (int64, error) {
 	guard, ok := r.deps.Locks.TryLockBot(botID)
 	if !ok {
 		return 0, promoteWait("the promoted bot is locked; retry later")
@@ -312,7 +318,7 @@ func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, de
 		return 0, err
 	}
 	if started == 0 {
-		if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
+		if err := r.deps.World.FinalizeStagedTranscript(ctx, id, p, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
 			return 0, fmt.Errorf("cannot finalize the promoted transcript: %v", err)
 		}
 	}
@@ -321,6 +327,16 @@ func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, de
 
 func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	childID := intent.SubjectID
+	guard, err := r.deps.Locks.LockBot(ctx, childID)
+	if err != nil {
+		return fmt.Errorf("bot lock: %w", err)
+	}
+	defer guard.Unlock()
+	current, err := r.deps.Intents.Get(ctx, intent.ID)
+	if err != nil || current == nil || current.Status != "running" || current.OwnerBoot == nil || *current.OwnerBoot != r.deps.BootID {
+		return err
+	}
+	intent = *current
 	var top any
 	_ = serdejson.UnmarshalString(intent.PayloadJSON, &top)
 	p, _ := top.(map[string]any)
@@ -363,23 +379,7 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		return err
 	}
 	model, effort := payloadOptString(p, "model"), payloadOptString(p, "effort")
-	var created []string
-	if list, ok := p["created"].([]any); ok {
-		for _, x := range list {
-			if s, ok := x.(string); ok {
-				created = append(created, s)
-			}
-		}
-	}
-
-	guard, err := r.deps.Locks.LockBot(ctx, childID)
-	if err != nil {
-		return fmt.Errorf("bot lock: %w", err)
-	}
-	defer guard.Unlock()
-	if ours, err := r.driver.stillOurs(ctx, intent.ID); err != nil || !ours {
-		return err
-	}
+	p["source"] = source
 	var child, row *db.Bot
 	var childActive *db.Run
 	if err := r.deps.Store.Read(func(q db.CoreConn) error {
@@ -395,16 +395,21 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		return fmt.Errorf("db: %w", err)
 	}
 	childLive := child != nil && child.DeletedAt == nil
-	if childLive && childActive != nil {
-		reversed := make([]string, 0, len(created))
-		for i := len(created) - 1; i >= 0; i-- {
-			reversed = append(reversed, created[i])
+	if childLive && childActive != nil || intent.Step != nil && (*intent.Step == "staging" || *intent.Step == "preserve") {
+		if err := r.deps.World.PreserveCreated(ctx, intent.ID, p); err != nil {
+			return preserveRetry{err}
 		}
-		r.deps.World.RemoveCreated(reversed, source)
-		return r.deps.Intents.Abandon(ctx, intent.ID, whyChildNeverStopped)
+		why := whyChildNeverStopped
+		if childActive == nil {
+			why = "promote rolled back; staged copies preserved"
+		}
+		if err := r.deps.Intents.Abandon(ctx, intent.ID, why); err != nil {
+			return preserveRetry{err}
+		}
+		return nil
 	}
 
-	startedBefore, err := r.preparePromoted(ctx, newID, source, dest, sessionID, sourceIdentity, stagedIdentity)
+	startedBefore, err := r.preparePromoted(ctx, intent.ID, p, newID, source, dest, sessionID, sourceIdentity, stagedIdentity)
 	if err != nil {
 		return err
 	}

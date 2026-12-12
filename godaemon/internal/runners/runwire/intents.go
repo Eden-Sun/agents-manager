@@ -21,6 +21,7 @@ func intentOf(i intents.Intent) reconcile.Intent {
 		SubjectID:   i.SubjectID,
 		Host:        i.Host,
 		PayloadJSON: i.PayloadJSON,
+		Step:        i.Step,
 		Status:      i.Status,
 		OwnerBoot:   i.OwnerBoot,
 		Attempts:    i.Attempts,

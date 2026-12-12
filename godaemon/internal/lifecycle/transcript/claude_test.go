@@ -458,3 +458,25 @@ func TestRemoteScanReadsOnlyAUniqueCandidateThroughExecPort(t *testing.T) {
 		t.Fatal("remote ambiguity must also fail closed")
 	}
 }
+
+func TestClaudeSkipsPreservedTrees(t *testing.T) {
+	cfg := t.TempDir()
+	p := filepath.Join(cfg, "projects", "side.preserved-01", claudeSID+".jsonl")
+	cwrite(t, p, "secret")
+	if WithinProjects(p, []string{cfg}) {
+		t.Fatal(p)
+	}
+	if _, ok := recordedUnder(cfg, claudeSID, p); ok {
+		t.Fatal("recorded path")
+	}
+	for _, site := range []Site{{Host: "local", Files: localfs.New()}, remoteSite()} {
+		for _, recorded := range []string{"", p} {
+			if _, _, ok, err := ClaudeTail(context.Background(), site, []string{cfg}, claudeSID, recorded); ok || err != nil {
+				t.Fatal(site.Host, recorded, err)
+			}
+		}
+	}
+	if _, _, ok, err := claudeRemoteTail(context.Background(), remoteSite(), []string{cfg}, claudeSID, p); ok || err != nil {
+		t.Fatal("remote script", ok, err)
+	}
+}

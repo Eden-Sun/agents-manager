@@ -67,6 +67,8 @@ type Deps interface {
 	IdentityConfigDir(ctx context.Context, identity *string) (string, error)
 	NewID() string
 	BeginIntent(ctx context.Context, kind, botID string, payload map[string]any) (Intent, error)
+	SavePromote(ctx context.Context, in Intent, step string, payload map[string]any) error
+	NotifyPreserved(ctx context.Context, in Intent, paths []string) error
 	AbandonIntent(ctx context.Context, in Intent, why string)
 	CompleteIntent(ctx context.Context, in Intent)
 	SpawnRetry(in Intent, why string)
@@ -113,21 +115,38 @@ func (s *Service) leaveToRecovery(in Intent, why string) bool {
 	return true
 }
 
-func (s *Service) giveUp(ctx context.Context, in Intent, st *Staged, why string) {
+func (s *Service) giveUp(ctx context.Context, in Intent, st *Staged, why string) bool {
 	if s.leaveToRecovery(in, why) {
-		return
+		return false
 	}
-	st.Undo()
+	paths, err := st.Preserve(s.allow)
+	if len(paths) > 0 {
+		err = errors.Join(err, s.D.NotifyPreserved(ctx, in, paths))
+	}
+	if err != nil {
+		s.D.SpawnRetry(in, err.Error())
+		return false
+	}
 	s.D.AbandonIntent(ctx, in, why)
+	return true
 }
 
 func (s *Service) giveUpNewBot(ctx context.Context, in Intent, newID string, st *Staged, why string) bool {
 	if s.leaveToRecovery(in, why) {
 		return false
 	}
-	rolledBack := s.rollBackNewBot(ctx, newID, st)
-	s.D.AbandonIntent(ctx, in, why)
-	return rolledBack
+	stopped := s.D.StopBot(ctx, newID) == nil
+	st.Payload["rollback_bot"] = true
+	if err := st.record("preserve"); err != nil {
+		slog.Warn("cannot record promote rollback", "intent", in.ID, "error", err)
+		return false
+	}
+	if err := s.D.DeleteBotFromConfig(ctx, newID); err != nil {
+		s.D.SpawnRetry(in, err.Error())
+		return false
+	}
+	s.D.Emit(ctx, "bot_changed", map[string]any{"bot_id": newID})
+	return s.giveUp(ctx, in, st, why) && stopped
 }
 
 func notFound(what string) error {
@@ -136,16 +155,6 @@ func notFound(what string) error {
 
 func up(err error) error {
 	return &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
-}
-
-func (s *Service) rollBackNewBot(ctx context.Context, newID string, st *Staged) bool {
-	stopped := s.D.StopBot(ctx, newID) == nil
-	removed := s.D.DeleteBotFromConfig(ctx, newID)
-	if removed == nil {
-		st.Undo()
-	}
-	s.D.Emit(ctx, "bot_changed", map[string]any{"bot_id": newID})
-	return stopped && removed == nil
 }
 
 func (s *Service) Promote(ctx context.Context, id string, req Request) (map[string]any, error) {
@@ -240,21 +249,22 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 		return nil, err
 	}
 
-	staged, err := StageTranscript(located.Src, destDir, located.SessionID, d.NewID)
-	if err != nil {
-		return nil, err
-	}
-
+	dest := filepath.Join(destDir, located.SessionID+".jsonl")
 	newID := d.NewID()
 	payload := map[string]any{
 		"child_id": id, "new_id": newID, "project_id": child.ProjectID, "name": name, "model": model, "effort": effort,
-		"session_id": located.SessionID, "source": located.Src, "dest": staged.Dest,
-		"source_identity": staged.SourceIdentity, "staged_identity": staged.DestIdentity,
-		"created": append([]string{}, staged.Created...),
+		"session_id": located.SessionID, "source": located.Src, "dest": dest,
 	}
 	intent, err := d.BeginIntent(ctx, "promote", id, payload)
 	if err != nil {
-		staged.Undo()
+		return nil, err
+	}
+	staged := &Staged{Source: located.Src, Dest: dest, Payload: payload, Save: func(step string, p map[string]any) error { return d.SavePromote(ctx, intent, step, p) }}
+	if err = staged.stage(located.SessionID); err == nil {
+		err = staged.record("ready")
+	}
+	if err != nil {
+		s.giveUp(ctx, intent, staged, "staging failed")
 		return nil, err
 	}
 	d.Hit(ctx, "promote_after_intent", id)
@@ -273,7 +283,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 	}
 	d.Hit(ctx, "promote_before_final_transcript", id)
 
-	if err := FinalizeStagedTranscript(located.Src, staged.Dest, located.SessionID, staged.SourceIdentity, staged.DestIdentity, d.NewID); err != nil {
+	if err := staged.Finalize(located.SessionID); err != nil {
 		d.SpawnRetry(intent, fmt.Sprintf("final transcript sync failed: %v", err))
 		return nil, err
 	}

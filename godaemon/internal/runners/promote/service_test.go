@@ -22,15 +22,17 @@ const (
 )
 
 type fakeDeps struct {
-	t       *testing.T
-	child   *ChildBot
-	project *Project
-	hasKids bool
-	taken   map[string]bool
-	run     *ActiveRun
-	locErr  error
-	cfgDir  string
-	nextID  int
+	steps, saved []string
+	save         SaveStep
+	t            *testing.T
+	child        *ChildBot
+	project      *Project
+	hasKids      bool
+	taken        map[string]bool
+	run          *ActiveRun
+	locErr       error
+	cfgDir       string
+	nextID       int
 
 	intentErr     error
 	checkpointErr error
@@ -133,6 +135,17 @@ func (f *fakeDeps) BeginIntent(context.Context, string, string, map[string]any) 
 		return Intent{}, f.intentErr
 	}
 	return Intent{ID: "intent-1"}, nil
+}
+func (f *fakeDeps) SavePromote(_ context.Context, _ Intent, step string, p map[string]any) error {
+	f.steps = append(f.steps, step)
+	if f.save != nil {
+		return f.save(step, p)
+	}
+	return nil
+}
+func (f *fakeDeps) NotifyPreserved(_ context.Context, _ Intent, paths []string) error {
+	f.saved = append(f.saved, paths...)
+	return nil
 }
 func (f *fakeDeps) AbandonIntent(_ context.Context, _ Intent, why string) {
 	f.abandoned = append(f.abandoned, why)
@@ -378,7 +391,8 @@ func TestATranscriptAppendAfterStagingIsIncludedInThePromotedSession(t *testing.
 func TestStagingATranscriptOntoItselfIsANoop(t *testing.T) {
 	r := newRig(t, true)
 	before := mustRead(t, r.src())
-	st, err := StageTranscript(r.src(), filepath.Dir(r.src()), testSID, r.f.NewID)
+	st := testStage(r.src(), r.src())
+	err := st.stage(testSID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +554,7 @@ func TestASymlinkedSourceTranscriptIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.f.locErr = nil
-	_, err := StageTranscript(r.src(), filepath.Dir(r.dest()), testSID, r.f.NewID)
+	err := testStage(r.src(), r.dest()).stage(testSID)
 	if reason(t, err) != "transcript_copy_failed" {
 		t.Fatal(err)
 	}
@@ -621,15 +635,20 @@ func TestAChildWithItsOwnChildrenIsRefused(t *testing.T) {
 func TestARollbackThatCouldNotStopTheNewBotIsNotReportedAsRolledBack(t *testing.T) {
 	r := newRig(t, true)
 	r.f.stopErr = errors.New("disk I/O error")
-	mustWrite(t, r.dest(), "copy\n")
-	st := &Staged{Dest: r.dest(), Source: r.src(), Created: []string{r.dest()}}
-	if r.s.rollBackNewBot(context.Background(), "new", st) {
+	st := testStage(r.src(), r.dest())
+	if err := st.stage(testSID); err != nil {
+		t.Fatal(err)
+	}
+	if r.s.giveUpNewBot(context.Background(), Intent{}, "new", st, "test") {
 		t.Fatal("a new bot that could not be stopped was reported as rolled back")
 	}
 	r.f.stopErr = nil
 	r.f.deleteErr = errors.New("config locked")
-	mustWrite(t, r.dest(), "copy\n")
-	if r.s.rollBackNewBot(context.Background(), "new", st) {
+	st = testStage(r.src(), r.dest())
+	if err := st.stage(testSID); err != nil {
+		t.Fatal(err)
+	}
+	if r.s.giveUpNewBot(context.Background(), Intent{}, "new", st, "test") {
 		t.Fatal("a new bot left in config was reported as rolled back")
 	}
 	if !exists(r.dest()) {
@@ -652,7 +671,7 @@ func TestAFailedStartRollsBackTheNewBotAndTheCopy(t *testing.T) {
 	if r.f.added != nil || len(r.f.deleted) != 1 || exists(r.dest()) || !exists(r.src()) {
 		t.Fatal("new bot or copy not rolled back")
 	}
-	if r.f.retireCalls != 0 || fmt.Sprint(r.f.abandoned) != "[start failed; rolled back]" {
+	if len(r.f.saved) != 1 || mustRead(t, r.f.saved[0]) != mustRead(t, r.src()) || r.f.retireCalls != 0 || fmt.Sprint(r.f.abandoned) != "[start failed; rolled back]" {
 		t.Fatalf("retire=%d abandoned=%v", r.f.retireCalls, r.f.abandoned)
 	}
 }
@@ -749,7 +768,7 @@ func TestAPromoteThatCannotRecordItsIntentStopsNothing(t *testing.T) {
 	if _, err := r.promote(Request{}); err == nil {
 		t.Fatal("went on without an intent")
 	}
-	if r.f.childStopped || exists(r.dest()) {
+	if r.f.childStopped || exists(filepath.Dir(r.dest())) || len(r.f.steps) != 0 {
 		t.Fatal("child stopped or copy kept")
 	}
 }

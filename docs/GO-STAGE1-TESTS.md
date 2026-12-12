@@ -366,7 +366,7 @@
 | misc | 主介面與分享的靜態檔都只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
 | host | promote 開機補完：已結束且 `agent_status='unknown'` 的 run 不算起過，啟動失敗後會再啟動一次 | 只看 ended_at，失敗那次也算起過、直接收掉 child | 固定，測試見 `TestPromoteRecoveryRestartsAfterAFailedStart` |
 | host | promote 開機補完：新 bot 已真的起過就跳過 FinalizeStagedTranscript，直接退休 child 收尾，不蓋新 bot 已寫的對話 | 先同步複本再判斷起沒起過 | 固定，測試見 `TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan` |
-| host | promote 收回：刪複本前先確認它仍是來源的前綴；多了內容或來源讀不到時改名保留（0600、不覆寫）並記 log | 直接刪 | 固定，測試見 `TestUndoPreservesACopyThatGrewBeyondTheSource` |
+| host | promote 先記 staging intent，發布前保存暫存 fd 的裝置與 inode。收回一律在原目錄以不覆寫改名保留主檔及整棵附屬目錄，名稱為 `<原名>.preserved-<ULID>`，不比較、不刪除、不改權限。身分不明或改名失敗留原地並重試，AGM 通知列出位置。掃描、resume、用量讀取跳過保留路徑 | 本分支 Rust 使用原收回流程 | 固定，見 `TestStageJournalBeforePublication`、`TestPreserveLateWritesAndReplay`、`TestPR5RecoveryPreservesOnceAndNotifies` |
 | misc | 沒有上游時（影子模式）前端路由（重新整理 `/settings`、`/bots/<id>`）回 `index.html`；`/api`、`/ws` 回 404；`/hook`、`/internal`、`/relay`、`/build-slots` 不回 `index.html` | Rust 的 SPA fallback 對這些路徑也回 `index.html` | 固定，測試見 `standalone_test.go` |
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
@@ -388,6 +388,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| promote 保留檔沒有自動清理 | `<原名>.preserved-<ULID>` 可能包含後續寫入的對話，需依通知位置人工確認。舊待辦若缺身分，原件不動且記 WARN | `internal/runners/promote/preserve_unix.go` |
 | 啟動時 daemon 被殺，留下空 pane | herdr 已開 pane、DB 還沒寫入 `pane_id` 時，補完會再開一個 pane。第一個 pane 尚未啟動 agent，因此只會起一個 agent。Rust 相同 | `internal/lifecycle/start/flow.go:549–567` |
 | 不覆寫改名退路的「還原也失敗」沒有直接測試 | 行為與 Rust 相同（還原失敗保留備份）；要測得在產品碼加注入點，複審認為不值得 | `I/transcriptstage/stage_unix.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |

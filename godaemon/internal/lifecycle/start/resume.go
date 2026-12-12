@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 const localHost = "local"
@@ -131,6 +132,9 @@ func (s *Service) NativeResumePlan(ctx context.Context, bot db.Bot, host string,
 		return nil, &NativeResumeFailure{Reason: "no_session_id"}, nil
 	}
 	session := sid.String
+	if bot.Kind == "claude" && (transcriptread.Preserved(transcript.String) || transcriptread.Preserved(session)) {
+		return nil, &NativeResumeFailure{Reason: "transcript_missing", SessionID: &session}, nil
+	}
 	if !includeActive && bot.Kind == "claude" {
 		s.d.Transcripts.RewindAnchor(ctx, session)
 	}
@@ -176,6 +180,9 @@ func (s *Service) identityConfigDirForFence(ctx context.Context, host string, id
 }
 
 func (s *Service) stageCrossIdentityTranscript(ctx context.Context, bot db.Bot, host, transcript string) string {
+	if transcriptread.Preserved(transcript) {
+		return "transcript_missing"
+	}
 	if bot.Kind != "claude" {
 		return ""
 	}
