@@ -20,8 +20,8 @@ type liveFakeProbe struct {
 	cmds, listen, cwds string
 }
 
-func (p *liveFakeProbe) PortMode() ports.Mode                   { return ports.ModeLive }
-func (p *liveFakeProbe) Dump(context.Context) (string, bool)    { return "", true }
+func (p *liveFakeProbe) PortMode() ports.Mode                { return ports.ModeLive }
+func (p *liveFakeProbe) Dump(context.Context) (string, bool) { return "", true }
 func (p *liveFakeProbe) Listen(context.Context, []int32) (string, bool) {
 	return p.listen, true
 }
