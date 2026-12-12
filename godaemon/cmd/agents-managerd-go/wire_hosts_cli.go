@@ -153,15 +153,16 @@ func isConflict(err error) bool {
 	return errors.As(err, &lc) && lc.Kind == ports.LcConflict
 }
 
-func (c *core) startCLIUpdate(ctx context.Context, host, kind, target string) error {
-	_, err := c.hostUp.updates.Start(ctx, http.Header{}, host, &kind, &target, c.hostUp.runner)
+func (c *core) startCLIUpdate(ctx context.Context, host, kind, target string) (string, error) {
+	got, err := c.hostUp.updates.Start(ctx, http.Header{}, host, &kind, &target, c.hostUp.runner)
 	switch {
 	case err == nil:
-		return nil
+		id, _ := got["update_id"].(string)
+		return id, nil
 	case isConflict(err):
-		return upstreamupdate.ErrInstallBusy
+		return "", upstreamupdate.ErrInstallBusy
 	}
-	return errors.New(controller.LcDebug(err))
+	return "", errors.New(controller.LcDebug(err))
 }
 
 func (c *core) grokUpdate(ctx context.Context, host string) error {
@@ -169,12 +170,16 @@ func (c *core) grokUpdate(ctx context.Context, host string) error {
 	if err != nil || fence == nil {
 		return errors.New("主機不存在或連線中斷")
 	}
-	if host == hosts.LocalHost {
-		return upstreamupdate.GrokExec{Exec: func(ctx context.Context, _, script string) (ports.ExecResult, error) {
-			return c.rt.HostExec.Exec(ports.WithExecBudget(ctx, upstreamupdate.GrokTimeout), *fence, script, nil)
-		}}.Update(ctx, host, true)
+	return c.grokUpdateAt(ctx, *fence)
+}
+
+func (c *core) grokUpdateAt(ctx context.Context, fence ports.HostFence) error {
+	if fence.HostID == hosts.LocalHost {
+		return upstreamupdate.GrokExec{Exec: func(ctx context.Context, fence ports.HostFence, script string) (ports.ExecResult, error) {
+			return c.rt.HostExec.Exec(ports.WithExecBudget(ctx, upstreamupdate.GrokTimeout), fence, script, nil)
+		}}.Update(ctx, fence, true)
 	}
-	_, err = cliupdate.RemoteSh(ctx, c.rt.HostExec, c.hosts.auth, *fence, "grok update", upstreamupdate.GrokTimeout)
+	_, err := cliupdate.RemoteSh(ctx, c.rt.HostExec, c.hosts.auth, fence, "grok update", upstreamupdate.GrokTimeout)
 	return err
 }
 
@@ -183,7 +188,11 @@ func (c *core) detectVersion(ctx context.Context, host, kind string) (string, bo
 	if err != nil || fence == nil {
 		return "", false
 	}
-	ht, err := c.hostSvc.baseline.DetectTools(ctx, host, *fence)
+	return c.detectVersionAt(ctx, *fence, kind)
+}
+
+func (c *core) detectVersionAt(ctx context.Context, fence ports.HostFence, kind string) (string, bool) {
+	ht, err := c.hostSvc.baseline.DetectTools(ctx, fence.HostID, fence)
 	if err != nil || ht.Tools[kind].Version == nil {
 		return "", false
 	}

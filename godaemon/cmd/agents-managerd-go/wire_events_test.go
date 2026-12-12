@@ -115,7 +115,7 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion"}
+	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion", "ObserveRunScreen", "RetainRunState"}
 	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
 		t.Fatalf("only W1A's, lifecycle observe's and W6's host inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
@@ -438,6 +438,13 @@ type eventsStub struct {
 	retainRuns [][]string
 	retainBots [][]string
 	observed   []string
+	installs   []string
+}
+
+func (s *eventsStub) install(what string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.installs = append(s.installs, what)
 }
 
 func (*eventsStub) Client(context.Context, string, string) (events.Client, bool) { return nil, false }
@@ -536,8 +543,14 @@ func fillEventInputs(t *testing.T, c *core) *eventsStub {
 	c.events.in.AgyLatest = func(context.Context) (string, error) { return "1.4.5", nil }
 	c.events.in.AutoUpdateKinds = func(context.Context) []string { return []string{"grok"} }
 	c.events.in.ChangelogDetected = func(context.Context, map[string]any) {}
-	c.events.in.CLIUpdate = func(context.Context, string, string, string) error { return nil }
-	c.events.in.AgyInstall = func(context.Context, string) (string, error) { return "1.4.5", nil }
+	c.events.in.CLIUpdate = func(_ context.Context, host, kind, _ string) (string, error) {
+		stub.install(kind + "@" + host)
+		return "u1", nil
+	}
+	c.events.in.AgyInstall = func(_ context.Context, host string) (string, error) {
+		stub.install("agy@" + host)
+		return "1.4.5", nil
+	}
 	c.events.in.ObserveRunScreen = func(_ context.Context, run db.Run, kind, _ string) {
 		stub.mu.Lock()
 		defer stub.mu.Unlock()
@@ -642,14 +655,14 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 
 	before = c.deny.Calls()
 	emitted := rt.upstream.TickAndAutoInstall(ctx)
-	if got := c.deny.Calls() - before; got != 5 {
-		t.Fatalf("three upstream fetches and two version probes must each stop at the denied port, got %d", got)
+	if got := c.deny.Calls() - before; got != 6 {
+		t.Fatalf("four upstream fetches and two version probes must each stop at the denied port, got %d", got)
 	}
 	byKind := map[string]map[string]any{}
 	for _, ev := range emitted {
 		byKind[fmt.Sprint(ev["kind"])] = ev
 	}
-	for _, kind := range []string{"claude", "herdr", "grok"} {
+	for _, kind := range []string{"claude", "herdr", "grok", "muse"} {
 		if ev := byKind[kind]; ev == nil || ev["notify"] != "error" || ev["latest_version"] != nil {
 			t.Errorf("%s: a denied fetch is reported as an unreachable upstream, got %v", kind, ev)
 		}
@@ -664,17 +677,17 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 			upstreamEvents++
 		}
 	}
-	if upstreamEvents != len(emitted) || upstreamEvents != 5 {
+	if upstreamEvents != len(emitted) || upstreamEvents != len(upstreamupdate.Kinds) {
 		t.Fatalf("every snapshot reaches the shared bus: %d on the bus, %d returned", upstreamEvents, len(emitted))
 	}
 	if _, err := os.Stat(filepath.Join(c.shadowRoot, upstreamupdate.AttemptsFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("nothing was installed, so no attempt may be recorded: %v", err)
 	}
-	if err := (upstreamInstaller{c}).GrokUpdate(ctx, "local"); err == nil {
+	if err := (upstreamInstaller{c}).GrokUpdate(ctx, ports.HostFence{HostID: "local"}); err == nil {
 		t.Fatal("grok update must stop at the denied exec port")
 	}
-	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); ok {
-		t.Fatalf("the version must come from a fresh detection, not the cached tools: %q", v)
+	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, ports.HostFence{HostID: "local"}, "grok"); ok {
+		t.Fatalf("the version after an install is probed again, not read from the old tool list: %q", v)
 	}
 
 	rt.updates.Round(ctx)
