@@ -82,6 +82,7 @@ func Guard(o Options) func(http.Handler) http.Handler {
 				writeDenied(w, `{"error":"external_access_disabled"}`)
 				return
 			}
+			r = withCaller(r, o, extra)
 			r.Header.Del(ClientAddrHeader)
 			r.Header.Del(GatewaySecretHeader)
 			if o.GatewaySecret != "" {

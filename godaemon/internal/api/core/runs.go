@@ -92,6 +92,7 @@ type Runtime struct {
 	Caller     func(r *http.Request) string
 	Relay      *relay.Deps
 	Attach     AttachmentFiles
+	Port       uint16
 
 	Statuslines kidscache.StatuslineReader
 }

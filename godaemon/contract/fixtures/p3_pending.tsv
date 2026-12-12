@@ -1,6 +1,4 @@
 method	path	ticket	note
-GET	/api/session	unassigned	核心入口，未列入任何 P3 單
-GET	/api/healthz	unassigned	核心入口，未列入任何 P3 單
 GET	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 POST	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
