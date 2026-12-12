@@ -222,3 +222,61 @@ func TestPaneEnvMuseSurvivesAShadowFailure(t *testing.T) {
 		t.Fatal("pane env must still be produced when the shadow setup fails")
 	}
 }
+
+func TestRemoteMuseAcceptsLinkedTrustedRoots(t *testing.T) {
+	for _, layer := range []string{"home", "data"} {
+		t.Run(layer, func(t *testing.T) {
+			h := newHarness(t, "")
+			h.exec.handler = shellRun()
+			home := t.TempDir()
+			link := filepath.Join(home, h.remoteRoot())
+			if layer == "home" {
+				link = filepath.Join(home, "linked home")
+				home = link
+			}
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(t.TempDir(), link); err != nil {
+				t.Fatal(err)
+			}
+			h.hosts.homes["box"] = home
+			args := inject(t, h, muse.Kind, true, museRunEnv())
+			dir := filepath.Join(home, h.remoteRoot(), "bots", "b")
+			path := filepath.Join(dir, "run-1-"+muse.HooksFile)
+			if args[len(args)-1] != "hooks=@"+path {
+				t.Fatalf("hook argument = %q", args[len(args)-1])
+			}
+			if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), muse.RunEnvDir+"/run-1") {
+				t.Fatalf("hook settings missing the run environment: %v", err)
+			}
+		})
+	}
+}
+
+func TestRemoteMuseRejectsLinkedBotDirectories(t *testing.T) {
+	for _, layer := range []string{"bots", "bot"} {
+		t.Run(layer, func(t *testing.T) {
+			h := newHarness(t, "")
+			h.exec.handler = shellRun()
+			home, outside := t.TempDir(), t.TempDir()
+			h.hosts.homes["box"] = home
+			link := filepath.Join(home, h.remoteRoot(), "bots")
+			if layer == "bot" {
+				link = filepath.Join(link, "b")
+			}
+			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, link); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.InjectedArgs(t.Context(), testBot(muse.Kind), boxProject(), museRunEnv()); err == nil {
+				t.Fatal("installation accepted a linked bot directory")
+			}
+			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+				t.Fatalf("link target changed: %v, %v", entries, err)
+			}
+		})
+	}
+}
