@@ -426,8 +426,8 @@ func parseCursor(s string) ([]string, error) {
 		return nil, errors.New("cursor too long")
 	}
 	var c []string
-	if err := json.Unmarshal([]byte(s), &c); err != nil {
-		return nil, err
+	if rejection := axumjson.Parse([]byte(s), &c); rejection.Status != 0 {
+		return nil, errors.New(rejection.Message)
 	}
 	if len(c) != 2 {
 		return nil, errors.New("cursor arity")
@@ -607,6 +607,9 @@ func statusFilter(raw string) (string, []any, bool) {
 }
 
 func assignmentDetail(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return

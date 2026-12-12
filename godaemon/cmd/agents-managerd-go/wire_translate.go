@@ -9,8 +9,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
@@ -38,6 +36,8 @@ const (
 )
 
 type aiWiring struct {
+	api     *claudeapi.API
+	config  *aiConfig
 	http    ports.APIHTTPPort
 	console *consolebalance.Service
 }
@@ -167,16 +167,9 @@ func wireAIText(c *core) error {
 	if c.triage.svc == nil {
 		return errors.New("ai_text needs the release-triage service wired first")
 	}
-	c.ai.http = c.deny
-	cfg := &aiConfig{store: c.hosts.cfg, files: c.rt.LocalFS}
 	keys := c.keyStore()
+	cfg, api := c.claudeAPI(keys)
 	dataDir := c.rt.RuntimeMeta.DataDir()
-	api := &claudeapi.API{
-		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
-		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.ai.http, Clock: c.rt.Clock}},
-		OpenAI: claudeapi.OpenAIClient{HTTP: c.ai.http}, OpenAIEndpoint: openai.OfficialEndpoint,
-		Spend: &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
-	}
 	jev := c.lcPoll.judge
 	translate := &msgtranslate.Service{
 		API: api, Auto: cfg.translateAuto, Use: cfg.translateUse, MinProb: cfg.translateMinProb,

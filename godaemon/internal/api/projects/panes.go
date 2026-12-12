@@ -3,11 +3,15 @@ package projects
 import (
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func panesForProject(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+	if !axumbody.Path(w, r, "id") {
+		return nil
+	}
 	ctx := r.Context()
 	id := r.PathValue("id")
 	project, ok, err := findProject(ctx, d.DB, id)

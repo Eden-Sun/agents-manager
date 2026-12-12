@@ -169,11 +169,25 @@ func TestJudgeEnablingWithoutAReadableKeyIsRefusedAndChangesNothing(t *testing.T
 	}
 }
 
+func captureDefaultLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
 func TestJudgeResponsesAndLogsNeverCarryTheKey(t *testing.T) {
 	const secret = "SECRET-JUDGE-KEY-123"
-	r := newJudgeRig(t)
-	in := judgeSettingsBody{Token: ptr(secret)}
-	out, err := r.js.put(context.Background(), in)
+	logs := captureDefaultLogs(t)
+	logRequest := func(in judgeSettingsBody) {
+		slog.Info("judge settings request", "body", in, "raw", fmt.Sprintf("%+v", in))
+	}
+	in := func() judgeSettingsBody { return judgeSettingsBody{Enabled: ptr(false), Token: ptr(secret)} }
+
+	ok := newJudgeRig(t)
+	out, err := ok.js.put(context.Background(), in())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,12 +198,27 @@ func TestJudgeResponsesAndLogsNeverCarryTheKey(t *testing.T) {
 	if strings.Contains(string(body), secret) {
 		t.Fatalf("the settings response must not carry the key: %s", body)
 	}
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&buf, nil))
-	logger.Info("judge settings", "body", in)
-	logger.Info("judge settings raw", "body", fmt.Sprint(in), "gosyntax", fmt.Sprintf("%#v", in))
-	if strings.Contains(buf.String(), secret) {
-		t.Fatalf("logs must not carry the key: %s", buf.String())
+	logRequest(in())
+
+	settingsFail := newJudgeRig(t)
+	settingsFail.cfg.updateErr = errors.New("config write refused")
+	if _, err := settingsFail.js.put(context.Background(), in()); err == nil {
+		t.Fatal("a failed settings write must be an error")
+	}
+	logRequest(in())
+
+	publishFail := newJudgeRig(t)
+	if err := publishFail.files.MkdirAll(context.Background(), "/judge", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	publishFail.files.Fail("rename", "", errors.New("disk full"))
+	if _, err := publishFail.js.put(context.Background(), in()); err == nil {
+		t.Fatal("a failed publish must be an error")
+	}
+	logRequest(in())
+
+	if strings.Contains(logs.String(), secret) {
+		t.Fatalf("logs must not carry the key: %s", logs.String())
 	}
 }
 

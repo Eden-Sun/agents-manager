@@ -17,9 +17,26 @@ var DefaultWriteTimestampFields = []string{
 	"bots.created_at",
 	"composer_drafts.updated_at",
 	"http.GET /api/drafts.updated_at",
-	"http.PATCH /api/projects/{id}/ledger/items/{item_id}.updated_at",
-	"http.POST /api/projects/{id}/ledger/items.created_at",
-	"http.POST /api/projects/{id}/ledger/items.updated_at",
+	"http.GET /api/projects/{id}/ledger.created_at",
+	"http.GET /api/projects/{id}/ledger.updated_at",
+	"http.GET /api/projects/{id}/lineage.created_at",
+	"http.GET /api/projects/{id}/lineage.updated_at",
+	"http.PATCH /api/projects/{id}/ledger/{item_id}.created_at",
+	"http.PATCH /api/projects/{id}/ledger/{item_id}.updated_at",
+	"http.PATCH /api/projects/{id}/lineage/claim/{claim_id}.created_at",
+	"http.PATCH /api/projects/{id}/lineage/claim/{claim_id}.updated_at",
+	"http.POST /api/projects/{id}/ledger.created_at",
+	"http.POST /api/projects/{id}/ledger.updated_at",
+	"http.POST /api/projects/{id}/lineage.created_at",
+	"http.POST /api/projects/{id}/lineage.updated_at",
+	"http.POST /api/projects/{id}/lineage/advance.created_at",
+	"http.POST /api/projects/{id}/lineage/advance.updated_at",
+	"http.POST /api/projects/{id}/lineage/claim.created_at",
+	"http.POST /api/projects/{id}/lineage/claim.updated_at",
+	"http.POST /api/projects/{id}/lineage/claim/{claim_id}/abandon.created_at",
+	"http.POST /api/projects/{id}/lineage/claim/{claim_id}/abandon.updated_at",
+	"http.POST /api/projects/{id}/lineage/retire.created_at",
+	"http.POST /api/projects/{id}/lineage/retire.updated_at",
 	"http.PUT /api/drafts/{key}.updated_at",
 	"http.PUT /api/identities/{name}/agy-kickstart.updated_at",
 	"http.PUT /api/identities/{name}/disabled.updated_at",
@@ -29,6 +46,10 @@ var DefaultWriteTimestampFields = []string{
 	"ledger_events.created_at",
 	"ledger_items.created_at",
 	"ledger_items.updated_at",
+	"lineage_claims.created_at",
+	"lineage_claims.updated_at",
+	"lineage_sessions.created_at",
+	"lineage_sessions.updated_at",
 	"projects.created_at",
 	"ws.agy_kickstart_prefs_changed.updated_at",
 	"ws.draft_updated.updated_at",
@@ -242,6 +263,8 @@ type DiffOptions struct {
 	TimestampSlackMS        int64
 	DerivedTimestamps       []DerivedTimestamp
 	refs                    *ulidRefs
+	ActualIDs               map[string]string
+	InitialTimestamps       map[string]bool
 }
 
 type dbColumn struct {
@@ -275,8 +298,8 @@ func isWriteTSWhitelisted(set map[string]bool, scope, field string) bool {
 	return set[strings.ToLower(scope+"."+field)]
 }
 
-func matchTimeWindows(expStr, actStr string, windows []TimeWindow) (TimeWindow, bool) {
-	if len(windows) == 0 {
+func matchTimeWindows(expStr, actStr string, windows []TimeWindow, initial map[string]bool) (TimeWindow, bool) {
+	if len(windows) == 0 || initial[expStr] || initial[actStr] {
 		return TimeWindow{}, false
 	}
 	tExp, errE := time.Parse(time.RFC3339Nano, expStr)
@@ -373,12 +396,12 @@ func DiffHTTP(records []CapturedHTTP, opts DiffOptions) HTTPDiffReport {
 			continue
 		}
 		expNorm, expStr := prepareJSON(r.ExpectedBody, false, opts.RedactContent, ignoreMap, nil)
-		actNorm, actStr := prepareJSON(r.ActualBody, true, opts.RedactContent, ignoreMap, opts.Tracker)
+		actNorm, actStr := prepareJSON([]byte(replaceIDs(string(r.ActualBody), opts.ActualIDs)), true, opts.RedactContent, ignoreMap, opts.Tracker)
 		scope := "http." + r.RoutePattern
 		if r.RoutePattern == "" {
 			scope = "http." + r.Method + " " + r.Path
 		}
-		if !jsonValuesEqual(expNorm, actNorm, scope, tsSet, seenWindows, opts.AppliedTSWindows) {
+		if !jsonValuesEqual(expNorm, actNorm, scope, tsSet, seenWindows, opts.InitialTimestamps, opts.AppliedTSWindows) {
 			rep.Diff++
 			rep.Diffs = append(rep.Diffs, HTTPDiffEntry{
 				Seq:            r.Seq,
@@ -440,9 +463,10 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 	actSet := toStringSet(actTables)
 	initSet := toStringSet(initTables)
 
+	fixed := httpIDs(opts.ActualIDs)
 	refs := opts.refs
 	if refs == nil && opts.RemapULIDRefs && opts.NormalizeNewULIDs && initDB != nil {
-		refs, err = buildULIDRefs(ctx, initDB, expectedDB, actualDB, allTables, ignoreColSet, ignoreTblSet, tsSet)
+		refs, err = buildULIDRefs(ctx, initDB, expectedDB, actualDB, allTables, ignoreColSet, ignoreTblSet, tsSet, opts.ActualIDs)
 		if err != nil {
 			return rep, err
 		}
@@ -488,17 +512,17 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 			continue
 		}
 
-		expRows, err := readTableRows(ctx, expectedDB, table, commonCols, false, opts.RedactContent, nil)
+		expRows, err := readTableRows(ctx, expectedDB, table, commonCols, false, opts.RedactContent, nil, nil)
 		if err != nil {
 			return rep, fmt.Errorf("read expected %s: %w", table, err)
 		}
-		actRows, err := readTableRows(ctx, actualDB, table, commonCols, opts.MaskActualDB, opts.RedactContent, opts.Tracker)
+		actRows, err := readTableRows(ctx, actualDB, table, commonCols, opts.MaskActualDB, opts.RedactContent, opts.Tracker, opts.ActualIDs)
 		if err != nil {
 			return rep, fmt.Errorf("read actual %s: %w", table, err)
 		}
 		var initRows map[string]map[string]sql.NullString
 		if initDB != nil && initSet[table] {
-			initRows, err = readTableRows(ctx, initDB, table, commonCols, false, opts.RedactContent, nil)
+			initRows, err = readTableRows(ctx, initDB, table, commonCols, false, opts.RedactContent, nil, nil)
 			if err != nil {
 				return rep, fmt.Errorf("read init %s: %w", table, err)
 			}
@@ -507,7 +531,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 		expRows = refs.apply(table, commonCols, expRows, true)
 		actRows = refs.apply(table, commonCols, actRows, false)
 		if opts.NormalizeNewULIDs && initRows != nil {
-			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, opts.NormalizedULIDs)
+			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, fixed, opts.NormalizedULIDs)
 		}
 
 		keys := mergeSortedStrings(mapKeys(expRows), mapKeys(actRows))
@@ -542,7 +566,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 				}
 				ev := er[col.Name]
 				av := ar[col.Name]
-				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.AppliedTSWindows) &&
+				if !cellValuesEqual(table, col.Name, ev, av, tsSet, opts.HandledWindows, opts.InitialTimestamps, opts.AppliedTSWindows) &&
 					!(ev.Valid && av.Valid && cellWithinSlack(ev.String, av.String, table+"."+col.Name, opts.slackRules(tsSet))) {
 					rowDiff = true
 					rep.Diffs = append(rep.Diffs, DBDiffEntry{
@@ -591,12 +615,21 @@ func alignColumns(table string, expCols, actCols []dbColumn) ([]dbColumn, []DBDi
 	return common, diffs
 }
 
+func httpIDs(actualIDs map[string]string) map[string]bool {
+	fixed := make(map[string]bool, len(actualIDs))
+	for _, expected := range actualIDs {
+		fixed[expected] = true
+	}
+	return fixed
+}
+
 func remapNewULIDRows(
 	table string,
 	cols []dbColumn,
 	initRows, expRows, actRows map[string]map[string]sql.NullString,
 	ignoreColSet map[string]bool,
 	tsSet map[string]bool,
+	fixed map[string]bool,
 	ulidCounts map[string]int,
 ) (map[string]map[string]sql.NullString, map[string]map[string]sql.NullString) {
 	var pkCols []dbColumn
@@ -615,7 +648,7 @@ func remapNewULIDRows(
 			return false
 		}
 		v := row[pkName]
-		return v.Valid && isULIDString(v.String)
+		return v.Valid && isULIDString(v.String) && !fixed[v.String]
 	}
 
 	type keyedRow struct {
@@ -641,12 +674,12 @@ func remapNewULIDRows(
 
 	var newExp, newAct []keyedRow
 	for rk, r := range expRows {
-		if isNewULIDRow(rk, r) {
+		if _, paired := actRows[rk]; !paired && isNewULIDRow(rk, r) {
 			newExp = append(newExp, keyedRow{origKey: rk, sig: rowSig(r), row: r})
 		}
 	}
 	for rk, r := range actRows {
-		if isNewULIDRow(rk, r) {
+		if _, paired := expRows[rk]; !paired && isNewULIDRow(rk, r) {
 			newAct = append(newAct, keyedRow{origKey: rk, sig: rowSig(r), row: r})
 		}
 	}
@@ -681,9 +714,6 @@ func remapNewULIDRows(
 		n = len(newAct)
 	}
 	for i := 0; i < n; i++ {
-		if newExp[i].origKey == newAct[i].origKey {
-			continue
-		}
 		placeholder := fmt.Sprintf("<NEW_ULID_%d>", i+1)
 		newKey := pkName + "=" + placeholder
 		delete(nextExp, newExp[i].origKey)
@@ -714,7 +744,7 @@ func rowsStrictlyEqual(table string, cols []dbColumn, a, b map[string]sql.NullSt
 		if isColumnIgnored(ignoreSet, table, c.Name) {
 			continue
 		}
-		if !cellValuesEqual(table, c.Name, a[c.Name], b[c.Name], nil, nil, nil) {
+		if !cellValuesEqual(table, c.Name, a[c.Name], b[c.Name], nil, nil, nil, nil) {
 			return false
 		}
 	}
@@ -725,6 +755,26 @@ func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow
 	if len(httpRecords) == 0 || ev.TraceSeq == 0 {
 		return TimeWindow{}, true
 	}
+	if ev.TSMs > 0 {
+		var best *CapturedHTTP
+		covered := false
+		for i := range httpRecords {
+			h := &httpRecords[i]
+			if h.Seq == 0 || h.StartedMS <= 0 || ev.TSMs < h.StartedMS || ev.TSMs > h.TSMs {
+				continue
+			}
+			covered = true
+			if !h.Skipped && (best == nil || h.TSMs < best.TSMs) {
+				best = h
+			}
+		}
+		if best != nil {
+			return best.Window, true
+		}
+		if covered {
+			return TimeWindow{}, false
+		}
+	}
 	for i, h := range httpRecords {
 		if h.Seq == 0 {
 			continue
@@ -734,7 +784,7 @@ func attributedHTTPWindow(ev WSOutEntry, httpRecords []CapturedHTTP) (TimeWindow
 			prevSeq = httpRecords[i-1].Seq
 		}
 		if ev.TraceSeq > prevSeq && ev.TraceSeq < h.Seq {
-			if h.Skipped {
+			if h.Skipped || h.StartedMS > 0 && ev.TSMs > 0 || ev.Reconcile {
 				return TimeWindow{}, false
 			}
 			if h.TSMs > 0 && ev.TSMs > 0 {
@@ -815,7 +865,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 	}
 	actNorms := make([]normWS, len(actual))
 	for i, a := range actual {
-		n, s := prepareJSON(a.Data, opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
+		n, s := prepareJSON([]byte(replaceIDs(string(a.Data), opts.ActualIDs)), opts.MaskActualDB, opts.RedactContent, ignoreMap, opts.Tracker)
 		n = opts.refs.substitute(n, false)
 		actNorms[i] = normWS{kind: a.EventKind, norm: n, str: s}
 	}
@@ -834,7 +884,7 @@ func DiffWSEvents(expected []WSOutEntry, actual []CapturedWSEvent, opts DiffOpti
 		if recordTS {
 			applied = opts.AppliedTSWindows
 		}
-		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, applied) ||
+		return jsonValuesEqual(e.norm, a.norm, "ws."+e.kind, tsSet, windows, opts.InitialTimestamps, applied) ||
 			opts.TimestampSlackMS > 0 && jsonWithinSlack(e.norm, a.norm, "ws."+e.kind, opts.slackRules(tsSet))
 	}
 
@@ -1108,7 +1158,7 @@ func tableColumns(ctx context.Context, conn *sql.DB, table string) ([]dbColumn, 
 	return out, rows.Err()
 }
 
-func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool, tracker *MaskTracker) (map[string]map[string]sql.NullString, error) {
+func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbColumn, applyMask, redactContent bool, tracker *MaskTracker, ids map[string]string) (map[string]map[string]sql.NullString, error) {
 	selectCols := make([]string, len(cols))
 	for i, c := range cols {
 		selectCols[i] = fmt.Sprintf("CAST(%s AS TEXT)", quoteIdent(c.Name))
@@ -1142,6 +1192,9 @@ func readTableRows(ctx context.Context, conn *sql.DB, table string, cols []dbCol
 		rowMap := make(map[string]sql.NullString, len(cols))
 		for i, c := range cols {
 			v := vals[i]
+			if v.Valid {
+				v.String = replaceIDs(v.String, ids)
+			}
 			if applyMask && v.Valid {
 				v.String = maskDBColumnValue(table, c.Name, v.String, redactContent, tracker)
 			}
@@ -1178,7 +1231,7 @@ func buildRowKey(row map[string]sql.NullString, pkCols, allCols []dbColumn) stri
 	return strings.Join(parts, "|")
 }
 
-func cellValuesEqual(table, column string, exp, act sql.NullString, tsSet map[string]bool, windows []TimeWindow, applied *[]AppliedTimestampWindow) bool {
+func cellValuesEqual(table, column string, exp, act sql.NullString, tsSet map[string]bool, windows []TimeWindow, initial map[string]bool, applied *[]AppliedTimestampWindow) bool {
 	if exp.Valid != act.Valid {
 		return false
 	}
@@ -1189,7 +1242,7 @@ func cellValuesEqual(table, column string, exp, act sql.NullString, tsSet map[st
 		return true
 	}
 	if isWriteTSWhitelisted(tsSet, table, column) {
-		if w, ok := matchTimeWindows(exp.String, act.String, windows); ok {
+		if w, ok := matchTimeWindows(exp.String, act.String, windows, initial); ok {
 			recordAppliedWindow(applied, table, column, exp.String, act.String, w)
 			return true
 		}
@@ -1231,7 +1284,7 @@ func prepareJSON(raw []byte, applyMask, redactContent bool, ignoreFields map[str
 	return parsed, string(encoded)
 }
 
-func jsonValuesEqual(exp, act any, scope string, tsSet map[string]bool, windows []TimeWindow, applied *[]AppliedTimestampWindow) bool {
+func jsonValuesEqual(exp, act any, scope string, tsSet map[string]bool, windows []TimeWindow, initial map[string]bool, applied *[]AppliedTimestampWindow) bool {
 	if reflect.DeepEqual(exp, act) {
 		return true
 	}
@@ -1252,12 +1305,12 @@ func jsonValuesEqual(exp, act any, scope string, tsSet map[string]bool, windows 
 			es, eStr := ev.(string)
 			as, aStr := av.(string)
 			if eStr && aStr && es != as && isWriteTSWhitelisted(tsSet, scope, k) {
-				if w, ok := matchTimeWindows(es, as, windows); ok {
+				if w, ok := matchTimeWindows(es, as, windows, initial); ok {
 					recordAppliedWindow(applied, scope, k, es, as, w)
 					continue
 				}
 			}
-			if !jsonValuesEqual(ev, av, scope, tsSet, windows, applied) {
+			if !jsonValuesEqual(ev, av, scope, tsSet, windows, initial, applied) {
 				return false
 			}
 		}
@@ -1268,7 +1321,7 @@ func jsonValuesEqual(exp, act any, scope string, tsSet map[string]bool, windows 
 			return false
 		}
 		for i := range e {
-			if !jsonValuesEqual(e[i], a[i], scope, tsSet, windows, applied) {
+			if !jsonValuesEqual(e[i], a[i], scope, tsSet, windows, initial, applied) {
 				return false
 			}
 		}
