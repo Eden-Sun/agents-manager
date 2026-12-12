@@ -297,6 +297,7 @@
 | S-16 | supervisor 的啟動步驟：清舊睡眠標記失敗時回錯；協調者併回巡檢專案只做一次；`LiveActions` 在影子一律拒絕 | `C/wire_supervisor_boot.go`、`I/deploynow/exec.go` | `D/supervisor_tests/responder.rs`：`the_responder_folds_into_the_manager_project_but_keeps_its_own_directory` | 中 | haiku |
 | S-17 | relay 清掃：依賴沒接齊時不加次數、不標 failed、不發告警；接齊後改派給副管理者與標 failed 各一條 | `C/wire_relay_sweep.go`、`I/runners/relay` | `D/runners/relay_requests.rs` 20 條、`D/runners/relay_deputy.rs` 9 條（剔除已翻的） | 高 | ember |
 | S-18 | `go/2492b` 與 `go/2492-burn-opu-H-clau-10` 兩份守門測試內容重疊，比對後留一份合進來 | 兩條分支 | — | 低 | haiku |
+| S-19 | 巡檢設定跟著 `[supervisor]`：九個欄位各給不同值，controller、health、responder 讀到的逐欄相同；`notify_max_attempts = 0` 夾成 1；直接手改檔案不生效、經 `Store.Update` 寫入後生效；檔案改壞時沿用記憶體那份。可參考 679d2826f 的測試，但它假設手改立即生效，不能照搬 | `C/wire_supervisor_sources.go`、`C/wire_supervisor.go` | `crates/am-supervisor/src/supervisor/incidents.rs` 的 `from_cfg` | 中 | haiku |
 
 ## 8. cut：切換與 muse
 
