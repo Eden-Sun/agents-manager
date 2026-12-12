@@ -301,7 +301,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀，讀完先放鎖再呼叫），型別見 `internal/lifecycle/observewire`。`wireLifecycleObserveBind`（`wire_lifecycle_observe_bind.go`，`domains` 的 `lifecycle_observe_bind`，排在 `runners` 之後、`api`／`projects_api` 之前）一次指派 core 已有的唯一實例：`hosts`／`hostHomes`＝`c.hosts.auth`；`sessions`／`identities`＝`pendingSessions`／`pendingIdentities`（與 pending-question 同一份轉接，replay 不讀使用者家目錄，`LocalHome` 是空字串）；`tools`＝`c.hosts.tools` 逐台快照；`queue`／`nudges`／`owed`＝`c.lcSend.send` 的 `Queue`／`Nudger`／`Owed`；`loss`／`interrupts`／`alerts`＝`c.lcRun` 的 `start`／`stop`／`alerts`；`background`＝`c.bgCounts`。`remoteHomes` 由 `wireLifecycleObserve`、`cacheClock`／`keepWarm` 由 `bindTurn` 指派；`messages`、`progress`、`claims`、`limits` 由 `wire_lifecycle_poll.go` 指派。
 - 單一實例：`agybusy.Tracker` 在 bind 建一顆，同時放 `c.lcSend.peers.AgyBusy`、`c.lcRun.peers.AgyBusy` 與 `obsPeers.agyBusy`（`RetainRuns` 連動 `c.lcSend.send.Held`）；`agentrelay.Store` 由 `c.relayStore()` 建一次，announce 與 hook 認領共用；`quota.Store` 只用 `c.run.quotaStore`。observe 不自建替身。背景工作計數只有 `c.bgCounts` 一張表，`wireLifecycleRun` 建 `runwire.Base` 時就傳入，`c.lcRun.counts` 是同一顆。
 - 必要依賴列在 `obsRequired`（上面 bind 指派的各項、`remoteHomes`、`agyBusy`、`relays`、`keepWarm`、`cacheClock`、`messages`、`progress`、`rt.EventSink`、`rt.TurnClose`、`rt.PaneProbe`），缺任一項時 runtime 不建，三個入口都回 `errObsNotWired` 並列出缺項，不建半套。目前只差 `messages`、`progress`。
-- 非必要依賴沒接時各記一次 warn 並列在 `lifecycleObserveWiring.Missing()`，負責領域寫在 `obsFallbackNotes`：`reconcile`（呼叫當下讀 `c.lcRun.peers.Reconcile`）與 `notices`（呼叫當下讀 `c.lcRun.peers.ScheduleCodexNoticeCapture`）、`claims`、`blocked` 不做事；`quotaIDs` 一律未知；`quotas` 丟棄 statusline 讀到的額度；`limits` 在 `quotas` 也沒接時回錯誤、撞限保留。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。
+- 非必要依賴沒接時各記一次 warn 並列在 `lifecycleObserveWiring.Missing()`，負責領域寫在 `obsFallbackNotes`：`reconcile`（呼叫當下讀 `c.lcRun.peers.Reconcile`）與 `notices`（呼叫當下讀 `c.lcRun.peers.ScheduleCodexNoticeCapture`）、`claims` 不做事；`quotaIDs` 一律未知；`quotas` 丟棄 statusline 讀到的額度；`limits` 在 `quotas` 也沒接時回錯誤、撞限保留。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。
 - `wireLifecycleObserve` 也把 `c.events.in` 的 `HookProcessor`、`StatusProcessor`、`Receipt` 指向 `c.lcObs.hooks`（W8 的 hook inbox worker、statusline、status path 都經同一顆 runtime）；`rt.EventSink` 由 W8 `wireEventBus`、`rt.TurnClose` 由 W1E `wireLifecycleTurn`（`turnclose.Services`）指派，shadow 組裝的拒絕訊息不再列這兩項。
 - `cacheClock`、`keepWarm` 由 W1E `wireLifecycleTurn` 經 `c.lcObs.peers.bindTurn` 交出 `c.lcTurn.ledger`、`c.lcTurn.keepWarm`（同一份實例，不另建；對照 Rust：`hookrecv` 寫的 `cache_clock::on_statusline` 與 `primary_keep_warm` 讀的 `statusline_at` 是同一份全域狀態）。
 - hook 觀察服務（#2564 L6）：
@@ -872,8 +872,8 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | 項目 | 歸屬 | 原因 |
 |---|---|---|
 | `turn_error::{capture, clear, mark_*, record*, owed*}`、`TurnErrorServices`、`TurnErrorQuotaAccess` | **P3-2i** | 寫 DB、quota、行程內欠單，屬 I/O 與狀態 |
-| `blocked_reason::{Reason, of, json, observe}` | **P3-2i／P3-2j** | `of` 組合 `codex_model_migration`、`session_paused`、`agy_busy`、`agy_screen::AgyDialog`、`dangerous_rm` 的 episode，皆未移植；`observe` 讀畫面 |
-| `dangerous_rm::{notice, notify_once, observe_screen, …}` | `notice` 待 **P3-2a**（`DangerousRm` 型別與 `dangerous_rm_prompt`）；其餘 **P3-2i** | `notice` 另需 `child_alerts::fence_for`（未移植）；其餘有行程內狀態與 I/O |
+| `blocked_reason::{Reason, of, json, observe}` | `internal/lifecycle/blockedreason`（#2564 L7） | 見「blocked 原因、dangerous rm 與問卷巡邏」 |
+| `dangerous_rm::{notice, notify_once, observe_screen, …}` | `internal/lifecycle/dangerousrm`（#2564 L7） | 同上 |
 | `compaction::{record, codex_screen_note, is_note, is_compact_command}` | **P3-2i** | `record` 與 `codex_screen_note` 寫 DB／經 hook；`is_note`、`is_compact_command` 只給 `record` 用 |
 | `handoff::{bot_handed_off_to, project_handed_off_to, refuse, footprint}` | **P3-2i／P3-2f** | 讀寫 DB（`live_projects`、`handed_off_to`） |
 
@@ -1323,7 +1323,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 - `Host.ContextLost(reason="resume_mismatch")` 的實作必須寫出與 Rust 同文字的 system note：`⚠️ 接不回原本的對話（接回去之後，實際回報的對話跟原本要接的不是同一個），已經開了新的對話——前面的脈絡沒有帶過來。`（`crates/am-lifecycle/src/lifecycle/start.rs:1110-1128`，前綴常數 `start.rs:1155`）。目前 `hookproc` 只斷言呼叫，note 文字未驗（`agy_tests.rs:117`，待接線）。
 - `Host.AdoptStatuslineModel` 的正式實作**不可再寫 `runs.runtime_model`**：非 child bot 的寫入已由 `hookproc.adoptStatuslineModel` 完成，兩者二選一，由 hookproc 寫。child bot 待接線：Rust 同時改 child 設定（`daemon/src/app_ports_p13.rs` 的 `child_runtime_follow`，見 `daemon/src/agy_live.rs:127-137`）；Go 的 `adoptStatuslineModel` 對 child 跳過寫入，接線前 child 的 `runtime_model` 不會跟著 statusLine 更新。
-- `RunOverlayProvider.BlockedReason`（`lcaux/background_jobs.go`）的生產實作尚未接：實作時改呼叫 `hookproc.Processor.BlockedReasonOf`。`BlockedReasonOf` 目前只涵蓋 Rust `blocked_reason::of` 裡 agy 的兩個分支（依 Rust 順序）：① agy 權限標籤（`Paused.AgyLabel`，`agy_dialog`）；② agy 確認中旗標（`AgyBusy.ToolConfirmationPending`，`agy_dialog`，不看 `agent_status`）。未涵蓋、待移植：`dangerous_rm`、`codex_model_migration` 各對話框、claude 的 `session_paused` 強制選單與 `permission_prompt`、`codex_async_question`（P3-2i／P3-2j）。`agent_status=blocked` 的守門在 `RunJSON`（lcaux）；Rust `of` 本身不看狀態。
+- `RunOverlayProvider.BlockedReason`（`lcaux/background_jobs.go`）讀 `internal/lifecycle/blockedreason`（見「blocked 原因、dangerous rm 與問卷巡邏」）。`hookproc.Processor.BlockedReasonOf` 只涵蓋 agy 的兩個分支，正式路徑不用它。`agent_status=blocked` 的守門在 `RunJSON`（lcaux）；Rust `of` 本身不看狀態。
 - 遠端 m4p 的 statusLine spool 排空（`agy_tests.rs:260-307`）：`spoolreplay.DrainRemote` 未接進 hookproc harness，待接線。
 - 對話資料夾路徑政策（brain 目錄與 statusLine 摘要路徑，`agy_tests.rs:135-167`）由 `Host.TranscriptAllowed`／`LocalTranscriptAllowed` 決定；生產實作的逐案對照待接線，hookproc 測試只用 fake。
 - `failed` 狀態、寬限（`expect_interrupt_echo`）與 echo 回收屬 `stop.Service`；hookproc 的 `Interrupts` 只記 `interrupted` 呼叫，`interrupt_hook_tests.rs:131-140、246、338` 待接 `stop.Service` 後補逐案斷言。
@@ -2934,6 +2934,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 具名的待接輸入：`c.lcRun.captureHookless`（無 hook 的 adopted pane 擷取）、`c.events.in.ExternalTurns`、`peers.ScheduleCodexNoticeCapture`、`c.lcSend.peers.AgyImagesBegin`；未接時分別記 warn 或回 `ErrNotWired`。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+### blocked 原因、dangerous rm 與問卷巡邏（#2564 L7，`wire_lifecycle_prompts.go`）
+
+- `wireLifecyclePrompts` 排在 `api_pending` 之後，單一實例放 `c.prompts`：`reasons`（`blockedreason.Tracker`）、`dangerous`／`dangerousWatch`（`dangerousrm`）、`survey`（`surveydismiss.Dismisser`）、`codexMigration`、`watcher`（`surveywatch.Watcher`）。codex 非同步提問沿用 `c.pending.codexAsync`，`blockedreason` 的提問原因就存在那一顆，不另存。
+- 指派：`c.events.in` 的 `DangerousRm`、`DangerousBlock`、`Survey`、`CodexMigration`、`CodexQuestions`、`BlockedReasons`、`FalseBlocked`；`c.lcObs.peers.blocked`；`c.lcRun.peers` 的 `BlockedReason`、`SurveyLoop`；`c.lcSend.peers.DangerousRmNotify`；`c.misc.push` 的 `BlockedText`（先取待答題目，沒有才用 blocked 原因，同 Rust `blocked_line`）。`FalseBlocked` 與巡邏的選單觀察在呼叫當下取 `c.lcObs.hooks.runtime()` 的 `observed.Tracker`，沒接齊回 `errObsNotWired`。
+- `survey-watcher`：60 秒一輪的選單觀察與 10 秒一輪的問卷巡邏，任一邊 panic 就一起收掉、由外層重啟。送鍵的只有問卷（`surveydismiss`）、Resume 選單（`prompt.ResumeMenu`）與 codex cwd 提示，影子模式只由 `ReplayHerdr` 記錄。問卷目標以主機 fence 的 generation 代替 Rust 的 `socket_path`，主機換代就不送。
+- dangerous rm 的通知只記在行程記憶體，同一句警語＋同一個指令只講一次；daemon 重啟時框還開著會再講一次（同 Rust）。daemon 從不替使用者按。
+- 還沒接：Session paused 的觀察（Go 沒有 `runners/session_paused`）——接 `events.in.SessionPause` 的值多提供 `Observe(ctx, run)`，巡邏就會呼叫；`c.prompts.retainRuns` 等 `events.in.RetainRunState`；`messages.Service` 接上前，確認框的系統訊息只留 warn。
 
 ### W5 分享與預覽接線（#2524）
 

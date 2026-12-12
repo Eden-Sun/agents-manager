@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -127,17 +128,28 @@ func New(p Ports) (*Watcher, error) {
 }
 
 func (w *Watcher) Run(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var wg sync.WaitGroup
+	var once sync.Once
+	var crash any
+	half := func(every time.Duration, tick func(context.Context)) {
+		defer wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				once.Do(func() { crash = fmt.Sprintf("%v\n%s", r, debug.Stack()) })
+				cancel()
+			}
+		}()
+		w.loop(ctx, every, tick)
+	}
 	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		w.loop(ctx, MenuSweep, w.MenuTick)
-	}()
-	go func() {
-		defer wg.Done()
-		w.loop(ctx, Sweep, w.SurveyTick)
-	}()
+	go half(MenuSweep, w.MenuTick)
+	go half(Sweep, w.SurveyTick)
 	wg.Wait()
+	if crash != nil {
+		panic(crash)
+	}
 }
 
 func (w *Watcher) loop(ctx context.Context, every time.Duration, tick func(context.Context)) {
@@ -197,23 +209,23 @@ func (w *Watcher) MenuTick(ctx context.Context) {
 			w.menu.release(run.ID, s, false)
 			return
 		}
-		r := run
-		ok, err := w.p.ObserveClaudeMenu(ctx, &r, active)
-		s.mu.Unlock()
-		switch {
-		case err != nil:
+		if w.observeMenu(ctx, run, active, s) {
 			reads++
-			w.menu.release(run.ID, s, false)
-		case ok:
-			reads++
-			w.menu.release(run.ID, s, false)
-		default:
-			w.menu.release(run.ID, s, true)
 		}
 		if reads >= MenuMaxReads {
 			return
 		}
 	}
+}
+
+func (w *Watcher) observeMenu(ctx context.Context, run db.Run, active []string, s *slot) (read bool) {
+	forget := false
+	defer func() { w.menu.release(run.ID, s, forget) }()
+	defer s.mu.Unlock()
+	ok, err := w.p.ObserveClaudeMenu(ctx, &run, active)
+	read = err != nil || ok
+	forget = !read
+	return read
 }
 
 func (w *Watcher) SurveyTick(ctx context.Context) {
