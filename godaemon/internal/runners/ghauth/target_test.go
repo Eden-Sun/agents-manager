@@ -233,6 +233,49 @@ func TestCancelStopsTheDeviceLoginAndDeletesTheSession(t *testing.T) {
 		t.Fatal("canceled login survived")
 	}
 }
+
+func TestCancelPreventsALateDeviceCodeFromStartingAPoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newTargetRig(t)
+		defer func() {
+			r.svc.abortDevice("remote")
+			r.tasks.Wait()
+		}()
+		entered, release := make(chan struct{}), make(chan struct{})
+		r.http.Handle = func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Path, "access_token") {
+				return tokenReply(200, `{"access_token":"fake-test-token"}`)(req)
+			}
+			close(entered)
+			<-release
+			return tokenReply(200, `{"device_code":"fake-device","user_code":"FAKE-CODE","expires_in":120,"interval":5}`)(req)
+		}
+		mode := "device"
+		done := make(chan error, 1)
+		go func() {
+			_, err := r.svc.Login(context.Background(), "remote", &mode, nil)
+			done <- err
+		}()
+		<-entered
+		if _, err := r.svc.Cancel(context.Background(), "remote"); err != nil {
+			close(release)
+			t.Fatal(err)
+		}
+		close(release)
+		if err := <-done; err == nil {
+			t.Error("canceled login succeeded")
+		}
+		synctest.Wait()
+		r.clock.Advance(time.Minute)
+		r.tasks.Wait()
+		r.svc.devices.mu.Lock()
+		remaining := r.svc.devices.byHost["remote"] != nil
+		r.svc.devices.mu.Unlock()
+		if remaining || len(r.http.Seen()) != 1 || r.exec.writeCount() != 0 {
+			t.Fatalf("remaining=%v requests=%d writes=%d", remaining, len(r.http.Seen()), r.exec.writeCount())
+		}
+	})
+}
 func TestOldLoginFinishingDoesNotRemoveTheNewSession(t *testing.T) {
 	r := newTargetRig(t)
 	r.svc.devices.byHost["remote"] = &session{deviceCode: secret{value: "fake-new"}}
