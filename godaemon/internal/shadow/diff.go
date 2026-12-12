@@ -463,6 +463,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 	actSet := toStringSet(actTables)
 	initSet := toStringSet(initTables)
 
+	fixed := httpIDs(opts.ActualIDs)
 	refs := opts.refs
 	if refs == nil && opts.RemapULIDRefs && opts.NormalizeNewULIDs && initDB != nil {
 		refs, err = buildULIDRefs(ctx, initDB, expectedDB, actualDB, allTables, ignoreColSet, ignoreTblSet, tsSet, opts.ActualIDs)
@@ -530,7 +531,7 @@ func DiffDB(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, opts Diff
 		expRows = refs.apply(table, commonCols, expRows, true)
 		actRows = refs.apply(table, commonCols, actRows, false)
 		if opts.NormalizeNewULIDs && initRows != nil {
-			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, opts.NormalizedULIDs)
+			expRows, actRows = remapNewULIDRows(table, commonCols, initRows, expRows, actRows, ignoreColSet, tsSet, fixed, opts.NormalizedULIDs)
 		}
 
 		keys := mergeSortedStrings(mapKeys(expRows), mapKeys(actRows))
@@ -614,12 +615,21 @@ func alignColumns(table string, expCols, actCols []dbColumn) ([]dbColumn, []DBDi
 	return common, diffs
 }
 
+func httpIDs(actualIDs map[string]string) map[string]bool {
+	fixed := make(map[string]bool, len(actualIDs))
+	for _, expected := range actualIDs {
+		fixed[expected] = true
+	}
+	return fixed
+}
+
 func remapNewULIDRows(
 	table string,
 	cols []dbColumn,
 	initRows, expRows, actRows map[string]map[string]sql.NullString,
 	ignoreColSet map[string]bool,
 	tsSet map[string]bool,
+	fixed map[string]bool,
 	ulidCounts map[string]int,
 ) (map[string]map[string]sql.NullString, map[string]map[string]sql.NullString) {
 	var pkCols []dbColumn
@@ -638,7 +648,7 @@ func remapNewULIDRows(
 			return false
 		}
 		v := row[pkName]
-		return v.Valid && isULIDString(v.String)
+		return v.Valid && isULIDString(v.String) && !fixed[v.String]
 	}
 
 	type keyedRow struct {

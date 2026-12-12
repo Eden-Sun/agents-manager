@@ -30,12 +30,13 @@ type refTable struct {
 }
 
 func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tables []string, ignoreColSet, ignoreTblSet, tsSet map[string]bool, actualIDs map[string]string) (*ulidRefs, error) {
+	fixed := httpIDs(actualIDs)
 	var work []refTable
 	for _, table := range tables {
 		if ignoreTblSet[strings.ToLower(table)] {
 			continue
 		}
-		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table, actualIDs)
+		t, ok, err := loadRefTable(ctx, initDB, expectedDB, actualDB, table, actualIDs, fixed)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +64,7 @@ func buildULIDRefs(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, ta
 	return refs, nil
 }
 
-func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string, actualIDs map[string]string) (refTable, bool, error) {
+func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, table string, actualIDs map[string]string, fixed map[string]bool) (refTable, bool, error) {
 	cols, err := tableColumns(ctx, expectedDB, table)
 	if err != nil {
 		return refTable{}, false, nil
@@ -100,7 +101,7 @@ func loadRefTable(ctx context.Context, initDB, expectedDB, actualDB *sql.DB, tab
 			return refTable{}, false, fmt.Errorf("read %s for ulid refs: %w", table, err)
 		}
 		for _, r := range rows {
-			if id := r[t.pk]; id.Valid && isULIDString(id.String) && !t.initIDs[id.String] {
+			if id := r[t.pk]; id.Valid && isULIDString(id.String) && !t.initIDs[id.String] && !fixed[id.String] {
 				*side.dst = append(*side.dst, r)
 			}
 		}
