@@ -44,7 +44,7 @@ func b7Core(t *testing.T) *b7Env {
 	apibotExec(t, e.c, b7Seed)
 	hosts := runwire.SpawnHosts{Auth: e.c.hosts.authority, Sessions: e.c.rt.HostRuntime, Herdr: e.pane}
 	d := e.c.api.relay.deps
-	d.Hosts, d.Herdr = apiRelayHosts{hosts}, apiRelayHosts{hosts}
+	d.Hosts, d.Herdr = apiRelayHosts{hosts, e.c.rt.Mode}, apiRelayHosts{hosts, e.c.rt.Mode}
 	e.pane.SetPane(ports.HerdrPaneInfo{ID: "b7-new", Cwd: t.TempDir()})
 	t.Setenv(deps.P2GroupsEnv, "core,bot-ops")
 	e.runtime(nil)

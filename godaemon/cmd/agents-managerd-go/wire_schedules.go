@@ -66,14 +66,7 @@ type schedulesSources struct {
 
 var schedulesFrom = func(c *core) schedulesSources {
 	peers := c.schedules.peers
-	src := schedulesSources{Maintenance: c.rt.Maintenance, Base: scheduleBase(c, peers.AgySessions)}
-	if c.rt.Mode == ports.ModeReplay {
-		src.Model = schedules.Unclassified{}
-	} else if peers.ClaudeAPI != nil {
-		if api := peers.ClaudeAPI(); api != nil {
-			src.Model = schedules.APIModel{API: api}
-		}
-	}
+	src := schedulesSources{Maintenance: c.rt.Maintenance, Base: scheduleBase(c, peers.AgySessions), Model: c.scheduleClassifier()}
 	if peers.Push != nil {
 		if svc, mode := peers.Push(); svc != nil {
 			src.Push = schedulePush{svc: svc, mode: mode}
@@ -134,6 +127,7 @@ func schedulesUnready(d schedules.LiveDeps) []string {
 func wireSchedules(c *core) error {
 	c.schedules.live = nil
 	apischedules.Reset()
+	c.wireScheduleClassifier()
 	src := schedulesFrom(c)
 	d := schedules.LiveDeps{
 		Locks:       c.rt.BotLock,

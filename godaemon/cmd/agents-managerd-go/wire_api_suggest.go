@@ -33,7 +33,7 @@ type apiSuggestions struct{ c *core }
 var _ apicore.SuggestionAccepter = apiSuggestions{}
 
 func (a apiSuggestions) Accept(ctx context.Context, bot, expectText string, expectRunID *string, crid string) (ports.PromptOut, error) {
-	if err := (apiPrompts{a.c}).gate(ctx, bot, promptShape{}); err != nil {
+	if err := (apiPrompts(a)).gate(ctx, bot, promptShape{}); err != nil {
 		return ports.PromptOut{}, err
 	}
 	out, err := a.c.api.suggest.accept.Accept(ctx, bot, expectText, expectRunID, crid)

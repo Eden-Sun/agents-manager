@@ -225,3 +225,18 @@ func TestUnboundIsUnavailable(t *testing.T) {
 func routesHandler() http.Handler {
 	return routes.Handler(http.NotFoundHandler())
 }
+
+func TestScheduleReadPathUTF8BeforeQuery(t *testing.T) {
+	h := chain(t, openSeeded(t, ""))
+	for _, path := range []string{"/api/schedules/%FF", "/api/schedules/%FF/history", "/api/schedules/%FF/history?limit=oops"} {
+		t.Run(path, func(t *testing.T) {
+			rec := do(h, path, asUser())
+			if rec.Code != http.StatusBadRequest || decode(t, rec)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+				t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
+				t.Fatalf("anonymous: %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
