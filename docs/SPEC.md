@@ -2169,7 +2169,7 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    需要再送出時只對仍逐字相符的草稿補 Enter，再由原 session transcript 證明送達。
    **按鍵的授權（#1909）**：畫面仍符合冷快取警告且游標已停在 `Resume` 才按一次 Enter；游標在 `Start a new conversation` 或沒有游標一律不按、
    也不移焦。按之前連讀兩次，pane id、source、truncated、文字必須完全相同，且 run／host 世代／session／pane 在讀之間與按鍵前各查一次，兩者缺一不可。
-   舊大型對話若顯示三選項的 `Resume from summary` 選單（#2488），每次只按一個 Down，重新驗證畫面、授權及游標恰好前進一格，只有游標在第 3 項 `Don't ask again` 才按 Enter；游標沒動或畫面變更就停止，不選摘要。
+   舊大型對話若顯示三選項的 `Resume from summary` 選單（#2488），每次只按一個 Down，重新驗證畫面、授權及游標恰好前進一格，只有游標在第 3 項 `Don't ask again` 才按 Enter；游標沒動或畫面變更就停止，不選摘要。Go 也拒絕可見輸入提示後的引文，且每次 Down 後比對整個畫面的文字，無法區分時不按鍵。
    **不用 `pane.read` 的 revision 當證據**：herdr 0.9.5 實測恆回 0，舊的 `revision == 0` 守門讓這條在真環境從沒按下過鍵、巡檢卡了 35 分鐘。
    看不準時保留待重試，不當成錯誤、回答或交給使用者的 blocked choice；放棄時每個 run 每種原因只寫一次 WARN
    （固定原因字串：`cursor_not_on_resume`、`screen_changed_between_reads`、`run_host_session_or_pane_changed`、`read_not_visible_or_truncated`、

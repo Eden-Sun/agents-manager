@@ -375,8 +375,12 @@ const (
 
 func ColdResumeChoice(screen string) (ResumeChoice, bool) {
 	plain := composer.StripANSI(screen)
-	tail := tailOf(nonBlankLines(plain), 24)
-	if choice, ok := summaryResumeChoice(tail); ok {
+	lines := nonBlankLines(plain)
+	tail := tailOf(lines, 24)
+	if summaryInInput(lines) {
+		return 0, false
+	}
+	if choice, ok := summaryResumeChoice(lines); ok {
 		return choice, true
 	}
 	title := -1
@@ -435,6 +439,30 @@ func ColdResumeChoice(screen string) (ResumeChoice, bool) {
 		return ResumeUnfocused, true
 	}
 	return 0, false
+}
+
+func summaryInInput(lines []string) bool {
+	title := -1
+	for i, line := range lines {
+		if strings.HasPrefix(normLine(line), "this session is ") {
+			title = i
+		}
+	}
+	if title < 0 {
+		return false
+	}
+	inputPrefix := func(line string) bool {
+		line = strings.TrimLeftFunc(line, func(r rune) bool {
+			return unicode.IsSpace(r) || strings.ContainsRune("│┃▎", r)
+		})
+		return strings.HasPrefix(line, "❯") || strings.HasPrefix(line, "›") || strings.HasPrefix(line, ">")
+	}
+	for _, line := range lines[:title+1] {
+		if inputPrefix(line) {
+			return true
+		}
+	}
+	return false
 }
 
 func summaryResumeChoice(tail []string) (ResumeChoice, bool) {

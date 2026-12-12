@@ -154,6 +154,52 @@ func TestSummaryResumeUnfocusedNeverSendsAKey(t *testing.T) {
 	}
 }
 
+func TestSummaryResumeRejectsQuotedInputBeforeKeys(t *testing.T) {
+	for name, screen := range map[string]string{
+		"prompt on title":         "❯ " + summaryOn(3),
+		"ascii prompt":            "> " + summaryOn(3),
+		"boxed prompt":            "│ ❯ " + summaryOn(3),
+		"input above title":       "────────────────\n❯ a draft\n" + summaryOn(3),
+		"empty input above title": "────────────────\n❯\n" + summaryOn(3),
+		"input with quoted rule":  "❯ a draft\n────────────────\n" + summaryOn(3),
+		"input with output mark":  "❯ a draft\n● example\n" + summaryOn(3),
+		"long input":              "❯ a draft\n" + strings.Repeat("a line of the draft\n", 26) + summaryOn(3),
+		"old menu before quote":   actualMenu(t) + "❯ " + summaryOn(3),
+		"complete input box":      "────────────────\n❯ a draft\n" + summaryOn(3) + "────────────────\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, ok := tuiprompts.ColdResumeChoice(screen); ok {
+				t.Fatal("quoted input was recognized as a menu")
+			}
+			e := newMenuEnv(t, screen)
+			if ok, err := e.menu.AcceptIfShown(testCtx, e.run); ok || err != nil || len(e.client.keys) != 0 {
+				t.Fatalf("accepted=%v err=%v keys=%v", ok, err, e.client.keys)
+			}
+		})
+	}
+}
+
+func TestSummaryResumeStopsIfMenuIdentityChangesAfterDown(t *testing.T) {
+	for name, replacement := range map[string][2]string{
+		"title":       {"11h 9m", "12h 9m"},
+		"token count": {"340.1k", "341.1k"},
+		"option text": {"instant, recommended", "another session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newMenuEnv(t, summaryOn(1))
+			e.client.onKey = func(screen, key string) string {
+				return strings.Replace(moveSummary(screen, key), replacement[0], replacement[1], 1)
+			}
+			if ok, err := e.menu.AcceptIfShown(testCtx, e.run); ok || !isPending(err) {
+				t.Fatalf("accepted=%v err=%v", ok, err)
+			}
+			if !reflect.DeepEqual(e.client.keys, [][]string{{"down"}}) {
+				t.Fatalf("keys=%v", e.client.keys)
+			}
+		})
+	}
+}
+
 func TestSummaryResumeStopsWhenMenuChangesAfterDown(t *testing.T) {
 	for name, changed := range map[string]string{
 		"old menu":       actualMenu(t),

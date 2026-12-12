@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -346,6 +347,18 @@ func sameFrame(a, b PaneRead) bool {
 	return a.PaneID == b.PaneID && a.Source == b.Source && a.Truncated == b.Truncated && a.Text == b.Text
 }
 
+func resumeMenuFrame(text string) string {
+	lines := strings.Split(composer.StripANSI(text), "\n")
+	for i, line := range lines {
+		row := strings.TrimSpace(line)
+		row = strings.TrimSpace(strings.TrimPrefix(row, "❯"))
+		if strings.HasPrefix(row, "1.") || strings.HasPrefix(row, "2.") || strings.HasPrefix(row, "3.") {
+			lines[i] = row
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, observedPending *bool) (bool, error) {
 	bot, err := m.bot(ctx, run.BotID)
 	if err != nil {
@@ -362,6 +375,7 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 	answered, seen := false, false
 	var expectedChoice *tuiprompts.ResumeChoice
 	previousChoice := tuiprompts.ResumeUnfocused
+	previousFrame := ""
 	for range 4 {
 		read, err := c.PaneRead(ctx, pane, "visible", 80)
 		if err != nil {
@@ -392,6 +406,9 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 				reason = reasonCursorStuck
 			}
 			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reason, true, observedPending)
+		}
+		if expectedChoice != nil && resumeMenuFrame(read.Text) != previousFrame {
+			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reasonScreenChanged, true, observedPending)
 		}
 		key := ""
 		switch choice {
@@ -442,6 +459,7 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 		expectedChoice = nil
 		if key == "down" {
 			previousChoice = choice
+			previousFrame = resumeMenuFrame(latest.Text)
 			next := tuiprompts.ResumeFullSession
 			if choice == tuiprompts.ResumeFullSession {
 				next = tuiprompts.ResumeDontAskAgain
