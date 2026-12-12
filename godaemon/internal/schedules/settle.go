@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedcore"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
 
 type turnRow struct {
@@ -107,6 +108,8 @@ func Settle(ctx context.Context, store *db.CoreStore, now string, model schedcor
 			continue
 		}
 		outcome := settleOutcome(ctx, next, limit, reply, model)
+		ctx, stop := claudeapi.PersistContext(ctx)
+		defer stop()
 		dryRun := occ.Source == "dry_run"
 		content := ""
 		if reply != nil {

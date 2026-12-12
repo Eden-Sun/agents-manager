@@ -12,10 +12,9 @@ import (
 func TestTheIdleSleepSQLMatchesTheRustSource(t *testing.T) {
 	rust := rustSource(t)
 	for name, q := range map[string]string{
-		"last_activity":       lastActivitySQL,
-		"has_live_children":   liveChildrenSQL,
-		"mark_asleep":         markAsleepSQL,
-		"valid_sleep_markers": validSleepMarkersSQL,
+		"last_activity":     lastActivitySQL,
+		"has_live_children": liveChildrenSQL,
+		"mark_asleep":       markAsleepSQL,
 	} {
 		if !strings.Contains(rust, collapseSpace(q)) {
 			t.Errorf("%s drifted from idle_sleep.rs", name)

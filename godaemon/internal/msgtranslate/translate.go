@@ -433,7 +433,7 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 		return nil, err
 	}
 	attempts := []attempt{first}
-	if needsRetry(first, minProb) {
+	if needsRetry(first, minProb) && ctx.Err() == nil {
 		var next attempt
 		if retryModel != "" && upgradable(first.reason) && first.model != retryModel {
 			next, err = s.attemptUpgraded(ctx, id, content, first.reason, retryModel)
@@ -445,7 +445,9 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 		}
 		attempts = append(attempts, next)
 	}
-	bot, project := s.messageMeta(ctx, id)
+	persist, stop := claudeapi.PersistContext(ctx)
+	defer stop()
+	bot, project := s.messageMeta(persist, id)
 	best := -1
 	for i, a := range attempts {
 		if a.reason == "" && (best < 0 || !totalLess(score(a.jev), score(attempts[best].jev))) {
@@ -454,12 +456,15 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 	}
 	logs := attemptLogs(attempts, best, content)
 	if best < 0 {
+		if ctx.Err() != nil {
+			return nil, upstream("translation canceled before the reply was checked")
+		}
 		last := attempts[len(attempts)-1]
 		models := make([]string, len(attempts))
 		for i, a := range attempts {
 			models[i] = a.model
 		}
-		return nil, s.markRejected(ctx, path, last.reason, content, last.translation, models, logs, &id, bot, project)
+		return nil, s.markRejected(persist, path, last.reason, content, last.translation, models, logs, &id, bot, project)
 	}
 	var cost *float64
 	for _, a := range attempts {
@@ -477,7 +482,7 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 		Translation: b.translation, Model: b.model, PromptVersion: promptVersion, CostUSD: cost, JevProb: b.jev, LowConfidence: low, Effort: b.effort,
 		AttemptLog: logs, MessageID: &id, BotID: bot, ProjectID: project, SourceHead: &head, TranslatedAt: &now,
 	}
-	if err := s.save(ctx, path, entry); err != nil {
+	if err := s.save(persist, path, entry); err != nil {
 		slog.Warn("message translate cache write failed", "error", err)
 	}
 	body := map[string]any{"translation": b.translation, "model": b.model, "cached": false, "cost_usd": floatOrNil(cost), "low_confidence": low, "jev_prob": floatOrNil(b.jev)}

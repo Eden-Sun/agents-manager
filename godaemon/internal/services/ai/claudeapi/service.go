@@ -156,7 +156,9 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 		return Reply{}, bad
 	}
 	a.Ledger.Record(newRow(req.UseCase, reply.Model, elapsed, "", reply.Usage, reply.StopReason))
-	a.Spend.record(ctx, req.UseCase, reply.Model, reply.Usage)
+	spend, stop := PersistContext(ctx)
+	a.Spend.record(spend, req.UseCase, reply.Model, reply.Usage)
+	stop()
 	return reply, nil
 }
 
@@ -175,7 +177,9 @@ func (a *API) Recorded(ctx context.Context, client Messages, req Request, useCas
 	kind := classify(out)
 	a.Ledger.Record(newRow(useCase, model, elapsed, kind, out.Usage, out.StopReason))
 	if kind == "" {
-		a.Spend.record(ctx, useCase, model, out.Usage)
+		spend, stop := PersistContext(ctx)
+		a.Spend.record(spend, useCase, model, out.Usage)
+		stop()
 	}
 	return out, nil, nil
 }

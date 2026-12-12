@@ -174,9 +174,17 @@ func (d *denyPort) refuse(what string) error {
 	return ports.NewPortError(ports.PortUnavailable, "shadow 模式不對外："+what)
 }
 
-func (d *denyPort) Calls() int64 { return d.calls.Load() }
+func (d *denyPort) Calls() int64 {
+	if d == nil {
+		return 0
+	}
+	return d.calls.Load()
+}
 
 func (d *denyPort) CallsFor(what string) int64 {
+	if d == nil {
+		return 0
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.by[what]

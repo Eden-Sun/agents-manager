@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
@@ -318,10 +319,12 @@ func (a *autoRun) version(ctx context.Context, version string, retry bool, diff 
 		return versionResult{version: version, outcome: "fallback", reason: "API 模式停用或缺 key", quiet: true}, nil
 	}
 	failure := a.analyse(ctx, *row, diff)
-	if err := ctx.Err(); err != nil {
+	if err := ctx.Err(); err != nil && failure != nil {
 		return versionResult{}, upstream(err)
 	}
-	after, readErr := triageledger.Get(ctx, a.s.Store, a.kind, version)
+	persist, stop := claudeapi.PersistContext(ctx)
+	defer stop()
+	after, readErr := triageledger.Get(persist, a.s.Store, a.kind, version)
 	if readErr != nil {
 		after = nil
 	}
@@ -339,12 +342,12 @@ func (a *autoRun) version(ctx context.Context, version string, retry bool, diff 
 		res.outcome, res.status, res.reason = "judged", after.Status, "已落帳，但後續 publish 出錯："+problemsOf(failure)
 	default:
 		res.outcome, res.status, res.reason = "failed", triageledger.StatusFailed, problemsOf(failure)
-		if err := triageledger.RecordAnalysis(ctx, a.s.Store, a.kind, version, a.model, &res.reason); err != nil {
+		if err := triageledger.RecordAnalysis(persist, a.s.Store, a.kind, version, a.model, &res.reason); err != nil {
 			return versionResult{}, upstream(err)
 		}
 		return res, nil
 	}
-	if err := triageledger.RecordAnalysis(ctx, a.s.Store, a.kind, version, a.model, nil); err != nil {
+	if err := triageledger.RecordAnalysis(persist, a.s.Store, a.kind, version, a.model, nil); err != nil {
 		return versionResult{}, upstream(err)
 	}
 	return res, nil
@@ -374,7 +377,9 @@ func (a *autoRun) analyse(ctx context.Context, row triageledger.Row, diff *strin
 			}
 		}
 		if ready {
-			_, failure = a.s.AcceptSubmission(ctx, sub, row.Version, row, nil)
+			accept, stop := claudeapi.PersistContext(ctx)
+			_, failure = a.s.AcceptSubmission(accept, sub, row.Version, row, nil)
+			stop()
 		}
 		if failure == nil || timedOut || ctx.Err() != nil {
 			return failure

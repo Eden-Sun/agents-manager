@@ -145,7 +145,7 @@ func TestShareReplyVisibleMarksOnlyAShareBotsReply(t *testing.T) {
 	}
 }
 
-func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
+func TestPromptRejectsInvalidBodiesLikeRustWithoutForwarding(t *testing.T) {
 	e := newEnv(t)
 	cases := []struct{ body, want string }{
 		{`{"text":"x","reply_quote":{"message_id":"m"}}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: reply_quote: missing field ` + "`quote`" + ` at line 1 column 44"}`},
@@ -161,4 +161,5 @@ func TestBodiesRustWouldRejectStayWithRust(t *testing.T) {
 	if len(e.f.calls) != 1 || !strings.HasPrefix(e.f.calls[0], "prompt:b:x:") || !strings.HasSuffix(e.f.calls[0], ":[]:false:-") {
 		t.Fatalf("an unknown field is ignored like Rust and reaches the lifecycle once: %v", e.f.calls)
 	}
+	e.wantProxied(t, 0)
 }

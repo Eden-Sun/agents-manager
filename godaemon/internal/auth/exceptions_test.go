@@ -80,3 +80,41 @@ func TestScheduleReadIsLimitedToTheHomeProject(t *testing.T) {
 		t.Fatalf("foreign project schedules: want 403, got %d", rec.Code)
 	}
 }
+
+func TestDirListAndQuestionTranslateAreUserOnlyEvenForAGM(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	agm := botHeaders("bot-p", "tok-p-0123456789abcdef0123456789")
+	plain := botHeaders("bot-a", botToken)
+	for _, tc := range []struct {
+		method, path string
+		headers      map[string]string
+	}{
+		{"GET", "/api/fs/dirs", agm},
+		{"GET", "/api/fs/dirs", plain},
+		{"POST", "/api/pending-questions/translate", agm},
+		{"POST", "/api/pending-questions/translate", plain},
+	} {
+		rec := call(rv, tc.method, tc.path, tc.headers)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"user_only"`) {
+			t.Errorf("%s %s: want 403 user_only, got %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(rv, "GET", "/api/fs/dirs", userHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("user GET /api/fs/dirs: want 200, got %d", rec.Code)
+	}
+}
+
+func TestCredentialRotateIsUserOnlyEvenForAGM(t *testing.T) {
+	rv := newResolverWith(t, exceptionSeed)
+	agm := botHeaders("bot-p", "tok-p-0123456789abcdef0123456789")
+	plain := botHeaders("bot-a", botToken)
+	for name, headers := range map[string]map[string]string{"agm": agm, "plain": plain} {
+		rec := call(rv, "POST", "/api/bots/bot-a/credential/rotate", headers)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"user_only"`) {
+			t.Errorf("%s POST /api/bots/bot-a/credential/rotate: want 403 user_only, got %d %s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := call(rv, "POST", "/api/bots/bot-a/credential/rotate", userHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("user POST /api/bots/bot-a/credential/rotate: want 200, got %d", rec.Code)
+	}
+}

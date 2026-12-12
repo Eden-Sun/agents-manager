@@ -96,7 +96,7 @@ func TestProgressReportsFollowTheClaudeCadenceAndIncludeToolArgumentStreams(t *t
 		Body:       &pacedReader{clock: clock, chunks: progressScript()},
 	}, nil)
 
-	provider, err := WithStandardPricing(core.SessionOptions{
+	provider, err := withStandardPricing(core.SessionOptions{
 		Model:           "gpt-6-luna",
 		Effort:          "medium",
 		MaxOutputTokens: 4096,
@@ -197,7 +197,7 @@ func TestNilClockDefaultsToLiveClockAndEmitsProgress(t *testing.T) {
 		},
 	}, nil)
 
-	provider, err := WithStandardPricing(core.SessionOptions{
+	provider, err := withStandardPricing(core.SessionOptions{
 		Model:           "gpt-6-luna",
 		Effort:          "medium",
 		MaxOutputTokens: 4096,

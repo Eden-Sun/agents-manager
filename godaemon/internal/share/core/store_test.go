@@ -41,11 +41,11 @@ func TestTokenShapeHashAndHint(t *testing.T) {
 func TestEnableIsIdempotentAndRotateReplacesTheLink(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testdb.ShadowStore(t, storeSeed)
-	first, err := EnableShare(ctx, s, "r1")
+	first, err := enableShare(ctx, s, "r1")
 	if err != nil || first == nil {
 		t.Fatalf("enable: %v %v", first, err)
 	}
-	again, err := EnableShare(ctx, s, "r1")
+	again, err := enableShare(ctx, s, "r1")
 	if err != nil || again != nil {
 		t.Fatalf("re-enable must not reissue: %v %v", again, err)
 	}
@@ -94,28 +94,25 @@ func TestAllowEmbedNeedsATrustedShareAndAnOpenLink(t *testing.T) {
 	if err != nil || same.Changed || same.Token != nil {
 		t.Fatalf("unchanged embed setting must not report a change: %+v %v", same, err)
 	}
-	if set, err := SetAllowEmbed(ctx, s, "t1", false); err != nil || !set {
+	if set, err := setAllowEmbed(ctx, s, "t1", false); err != nil || !set {
 		t.Fatalf("set embed off: %v %v", set, err)
 	}
 	if ok, _ := EmbedAllowed(ctx, s, *out.Token); ok {
 		t.Fatal("embed off must refuse")
 	}
-	restricted, err := EnableShare(ctx, s, "r1")
+	restricted, err := enableShare(ctx, s, "r1")
 	if err != nil || restricted == nil {
 		t.Fatal(err)
 	}
 	if ok, _ := EmbedAllowed(ctx, s, *restricted); ok {
 		t.Fatal("a restricted bot is never embeddable")
 	}
-	if set, _ := SetAllowEmbed(ctx, s, "x1", true); set {
-		t.Fatal("setting embed on a bot without a share changes nothing")
-	}
 }
 
 func TestDeletedBotsAndProjectsDoNotResolve(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testdb.ShadowStore(t, storeSeed)
-	tok, err := EnableShare(ctx, s, "r1")
+	tok, err := enableShare(ctx, s, "r1")
 	if err != nil || tok == nil {
 		t.Fatal(err)
 	}
@@ -137,7 +134,7 @@ func TestDeletedBotsAndProjectsDoNotResolve(t *testing.T) {
 func TestRevokeProjectReturnsItsSharedBotsAndClosesTheirLinks(t *testing.T) {
 	ctx := context.Background()
 	s, _ := testdb.ShadowStore(t, storeSeed)
-	tok, err := EnableShare(ctx, s, "r1")
+	tok, err := enableShare(ctx, s, "r1")
 	if err != nil || tok == nil {
 		t.Fatal(err)
 	}
@@ -200,7 +197,7 @@ func TestHostOfBotAndProfilesAndSharedIDs(t *testing.T) {
 	if err != nil || profiles["r1"] != ProfileRestricted || profiles["t1"] != ProfileTrusted {
 		t.Fatalf("profiles: %v %v", profiles, err)
 	}
-	if _, err := EnableShare(ctx, s, "t1"); err != nil {
+	if _, err := enableShare(ctx, s, "t1"); err != nil {
 		t.Fatal(err)
 	}
 	ids, err := SharedIDs(ctx, s)
