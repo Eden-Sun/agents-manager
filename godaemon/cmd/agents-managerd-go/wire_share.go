@@ -295,6 +295,7 @@ func wireShare(c *core) error {
 		Env:      env,
 		Embedded: webui.NewFiles(web).Serve,
 		SvgCheck: checker.SpawnCheck,
+		Shutdown: c.state.Shutdown(),
 	}
 	c.share = shareWiring{
 		sources:    c.share.sources,

@@ -278,7 +278,15 @@ func (p *Portal) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
-	ctx := r.Context()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go func() {
+		select {
+		case <-p.d.Shutdown:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	ka := time.NewTimer(p.keepAlive)
 	defer ka.Stop()
 	for {
