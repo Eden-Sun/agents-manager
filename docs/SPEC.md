@@ -3135,6 +3135,7 @@ pt-hub = ["~/project/pt/CLAUDE.md", "~/project/pt/AGENTS.md"]      # 多份照�
   `herdr agent start` 開的 claude child 不帶 daemon 的 `--settings`，吃帳號自己的設定，**保留原生閒置壓縮**（child 不在保溫對象內，沒有別的機制替它省 context）。
   設定檔只在 bot 啟動時寫，修正前就在跑的 parent 要重啟一次才生效；不要在帳號層的 `settings.json` 關掉它，那樣 child 也一起關了。
 - 對話頁 context 用量直接顯示，旁邊提供手動「壓縮」按鈕，不再展開重複用量的小卡；Codex 沒有讀數時仍提供按鈕。手機從 Git／專案資訊彈窗進入；只有閒置時能送出。
+- GitHub 子模組清單支援路徑中的空白與 `|` 字元，已簽出的子模組使用自己的 GitHub origin。
 - 桌機對話頁的 Git 與 GitHub issue 收在 GitHub 按鈕開啟的彈窗內；context 與帳號等狀態仍直接顯示。手機維持原本的 Git／專案資訊彈窗。標題列 Git 鈕另外直接顯示 context：有 token 數時上排已用（如 `91k`）、下排百分比（如 `18%`），不放 Git 圖示；只有百分比時圖示在上、百分比在下；剛 resume／壓縮顯示 `—`。完整讀數與壓縮鈕仍在彈窗。
 - 主力晶片的顯示名稱以專案名稱首字大寫加句點作前綴；專案缺失或空白時顯示原名，不更動 bot 名稱。
 - **Codex 壓縮完成（issue #1878）**：只以本輪已記錄的輸入為證據：實際送出的 `prompt_text` 是 `/compact`（可帶參數），未記錄時才退回檢查 user 訊息全是該指令，才按壓縮收尾，只留系統訊息、不落 assistant。daemon 的 `lifecycle::compact`（主力熱壓與 context 旁的手動壓縮鈕）送出成功後，在同一個 bot 鎖內建立帶 `prompt_text=/compact` 的 external turn 並啟動進度備援，不等 working edge 建立無輸入的回合。

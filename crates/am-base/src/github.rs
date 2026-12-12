@@ -344,22 +344,30 @@ pub async fn list_submodules(app: &(impl crate::github::SubmodulesCache + crate:
     }
     // A submodule not checked out has no `.git`: empty origin, still listed.
     let script = format!(
-        "{PATH_FIX}cd {} || exit 0\n\
-         test -f .gitmodules || exit 0\n\
-         git config --file .gitmodules --get-regexp '^submodule\\..*\\.path$' 2>/dev/null | sed 's/^[^ ]* //' | while IFS= read -r p; do\n\
-           printf '%s|%s\\n' \"$p\" \"$(test -e \"$p/.git\" && git -C \"$p\" remote get-url origin 2>/dev/null)\"\n\
-         done",
+        r#"{PATH_FIX}cd {} || exit 0
+test -f .gitmodules || exit 0
+git config -z --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | xargs -0 sh -c '
+    newline=$(printf "\n_")
+    newline=${{newline%_}}
+    for entry do
+        case "$entry" in
+            *"$newline"*) p=${{entry#*"$newline"}} ;;
+            *) continue ;;
+        esac
+        printf "%s\000%s\000" "$p" "$(test -e "$p/.git" && git -C "$p" remote get-url origin 2>/dev/null)"
+    done
+' sh"#,
         sh_quote(&p.path)
     );
     let out = run_on_host(app, &p.host, &script, GIT_TIMEOUT).await.map_err(|e| GithubError::Upstream(e.to_string()))?;
     let mut subs = Vec::new();
-    for line in strip_ansi(&out).lines() {
-        let Some((path, url)) = line.split_once('|') else { continue };
+    let mut fields = out.split_terminator('\0');
+    while let (Some(path), Some(url)) = (fields.next(), fields.next()) {
         let path = path.trim().trim_matches('/').to_string();
         if path.is_empty() || !valid_repo_rel(&path) {
             continue;
         }
-        subs.push(Submodule { path, github: parse_github_remote(url) });
+        subs.push(Submodule { path, github: parse_github_remote(&strip_ansi(url)) });
     }
     subs.sort_by(|a, b| a.path.cmp(&b.path));
     app.submodules_cache().lock().await.insert(p.id.clone(), (Instant::now(), subs.clone()));

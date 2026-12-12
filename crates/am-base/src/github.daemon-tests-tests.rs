@@ -120,7 +120,7 @@
         std::fs::write(
             env.repo.join(".gitmodules"),
             "[submodule \"missing\"]\n\tpath = libs/missing\n\turl = https://github.com/owner/missing.git\n\
-             [submodule \"lib\"]\n\tpath = libs/checked out\n\turl = https://github.com/owner/lib.git\n",
+             [submodule \"libs/checked out\"]\n\tpath = libs/checked out\n\turl = https://github.com/owner/lib.git\n",
         )
         .unwrap();
         let p = db::project(&env.app.db, &env.project_id).await.unwrap().unwrap();
@@ -135,6 +135,30 @@
             ]
         );
         assert_eq!(subs[0].github.as_ref().unwrap().url, "https://github.com/owner/lib");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn submodule_path_with_pipe_keeps_its_github_origin() {
+        use crate::testing as tt;
+        let env = tt::env().await;
+        let path = "libs/left|right";
+        let checked_out = env.repo.join(path);
+        std::fs::create_dir_all(&checked_out).unwrap();
+        tt::git::run(&checked_out, &["init", "-q"]);
+        tt::git::run(&checked_out, &["remote", "add", "origin", "https://github.com/fake-owner/checked-out.git"]);
+        std::fs::write(
+            env.repo.join(".gitmodules"),
+            "[submodule \"lib-pipe\"]\n\tpath = libs/left|right\n\turl = https://github.com/fake-owner/configured-only.git\n",
+        )
+        .unwrap();
+        let p = db::project(&env.app.db, &env.project_id).await.unwrap().unwrap();
+
+        let subs = list_submodules(&env.app, &p, true).await.unwrap();
+
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs[0].path, path);
+        assert_eq!(subs[0].github.as_ref().unwrap().url, "https://github.com/fake-owner/checked-out");
     }
 
     #[test]
