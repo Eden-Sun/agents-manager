@@ -10,10 +10,12 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	store "github.com/Eden-Sun/agents-manager/godaemon/internal/ledger"
@@ -24,6 +26,12 @@ const (
 	actorUser     = "user"
 	maxTitleChars = 200
 )
+
+var deploy atomic.Pointer[store.Deploy]
+
+func ConfigureDeploy(d *store.Deploy) { deploy.Store(d) }
+
+func ResetDeploy() { deploy.Store(nil) }
 
 type updated struct {
 	ProjectID       string  `json:"project_id"`
@@ -59,13 +67,68 @@ func checkTitle(raw *string) (string, error) {
 	return t, nil
 }
 
-func liveProject(ctx context.Context, d *sql.DB, projectID string) error {
+func liveProject(ctx context.Context, d *sql.DB, projectID string) (path string, err error) {
 	var deleted sql.NullString
-	err := d.QueryRowContext(ctx, "SELECT deleted_at FROM projects WHERE id = ?", projectID).Scan(&deleted)
+	err = d.QueryRowContext(ctx, "SELECT path, deleted_at FROM projects WHERE id = ?", projectID).Scan(&path, &deleted)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
-		return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": "project"}}
+		return "", &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": "project"}}
 	}
-	return err
+	return path, err
+}
+
+func forbidden(reason string) *apierr.Error {
+	return &apierr.Error{Status: http.StatusForbidden, Body: map[string]any{"error": "forbidden", "reason": reason}}
+}
+
+func callerInProject(ctx context.Context, d *sql.DB, p auth.Principal, projectID string) error {
+	switch p.Kind {
+	case auth.User:
+		return nil
+	case auth.Bot, auth.Child:
+	case auth.Unauthenticated, auth.Service:
+		return forbidden("user_or_project_bot")
+	}
+	id, _ := p.CallerBot()
+	var own string
+	var deleted sql.NullString
+	err := d.QueryRowContext(ctx, "SELECT project_id, deleted_at FROM bots WHERE id = ?", id).Scan(&own, &deleted)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
+		return forbidden("unknown_bot")
+	}
+	if err != nil {
+		return err
+	}
+	if own != projectID {
+		return forbidden("cross_project")
+	}
+	return nil
+}
+
+func requireWriter(ctx context.Context, d *sql.DB, p auth.Principal, projectID string) (actor string, err error) {
+	if err := callerInProject(ctx, d, p, projectID); err != nil {
+		return "", err
+	}
+	if p.Kind == auth.User {
+		return actorUser, nil
+	}
+	if p.Kind != auth.Bot {
+		return "", forbidden("role_required")
+	}
+	ok, err := store.IsProjectManagementActor(ctx, d, projectID, p.BotID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		e := forbidden("role_required")
+		e.Body["message"] = "承諾帳本只有專案管理入口（manager、代班副管理者、母子模式的頂層 bot）與使用者能寫；其他成員與 child 只能讀"
+		return "", e
+	}
+	return "bot:" + p.BotID, nil
+}
+
+func principalOf(r *http.Request) auth.Principal {
+	p, _ := auth.FromContext(r.Context())
+	return p
 }
 
 func respond(w http.ResponseWriter, r *http.Request, body any, err error) {
@@ -100,12 +163,16 @@ func list(w http.ResponseWriter, r *http.Request) {
 			params[i] = trimmed(&values[0])
 		}
 	}
-	body, err := listBody(r.Context(), deps.DB(), projectID, params[0], params[1], params[2])
+	body, err := listBody(r.Context(), deps.DB(), principalOf(r), projectID, params[0], params[1], params[2])
 	respond(w, r, body, err)
 }
 
-func listBody(ctx context.Context, d *sql.DB, projectID string, status, owner, source *string) (any, error) {
-	if err := liveProject(ctx, d, projectID); err != nil {
+func listBody(ctx context.Context, d *sql.DB, p auth.Principal, projectID string, status, owner, source *string) (any, error) {
+	if err := callerInProject(ctx, d, p, projectID); err != nil {
+		return nil, err
+	}
+	path, err := liveProject(ctx, d, projectID)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := d.QueryContext(ctx, "SELECT "+store.Columns+" FROM ledger_items WHERE project_id = ? ORDER BY code_no", projectID)
@@ -138,6 +205,7 @@ func listBody(ctx context.Context, d *sql.DB, projectID string, status, owner, s
 			wanted = append(wanted, s)
 		}
 	}
+	deployState, deployKnown := deploy.Load().For(ctx, path)
 	items := []store.View{}
 	counts := map[string]int{"untriaged": 0, "following": 0, "clarifying": 0, "answered": 0, "done": 0, "orphaned": 0}
 	for _, it := range all {
@@ -156,10 +224,14 @@ func listBody(ctx context.Context, d *sql.DB, projectID string, status, owner, s
 		if source != nil && (it.SourceMessageID == nil || *it.SourceMessageID != *source) {
 			continue
 		}
+		view := it.View()
 		if it.MayHaveDeployState() {
-			return nil, store.ErrNeedsRust
+			if !deployKnown {
+				return nil, store.ErrNeedsRust
+			}
+			view.DeployState = deployState(ctx, it)
 		}
-		items = append(items, it.View())
+		items = append(items, view)
 	}
 	return map[string]any{"items": items, "counts": counts}, nil
 }
@@ -233,12 +305,16 @@ func create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := createItems(r.Context(), deps.DB(), rw, projectID, b)
+	body, err := createItems(r.Context(), deps.DB(), rw, principalOf(r), projectID, b)
 	respond(w, r, body, err)
 }
 
-func createItems(ctx context.Context, ro, rw *sql.DB, projectID string, b createBody) (any, error) {
-	if err := liveProject(ctx, ro, projectID); err != nil {
+func createItems(ctx context.Context, ro, rw *sql.DB, p auth.Principal, projectID string, b createBody) (any, error) {
+	if _, err := liveProject(ctx, ro, projectID); err != nil {
+		return nil, err
+	}
+	actor, err := requireWriter(ctx, ro, p, projectID)
+	if err != nil {
 		return nil, err
 	}
 	source := trimmed(b.source)
@@ -281,10 +357,10 @@ func createItems(ctx context.Context, ro, rw *sql.DB, projectID string, b create
 	if err := db.WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 		var err error
 		if b.hasItems {
-			made, err = store.SplitInTx(ctx, tx, projectID, actorUser, *source, inputs)
+			made, err = store.SplitInTx(ctx, tx, projectID, actor, *source, inputs)
 			return err
 		}
-		item, err := store.CommitInTx(ctx, tx, projectID, actorUser, source, inputs[0])
+		item, err := store.CommitInTx(ctx, tx, projectID, actor, source, inputs[0])
 		made = []store.Item{item}
 		return err
 	}); err != nil {
@@ -315,11 +391,19 @@ func patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := liveProject(ctx, deps.DB(), projectID); err != nil {
+	path, err := liveProject(ctx, deps.DB(), projectID)
+	if err != nil {
 		respond(w, r, nil, err)
 		return
 	}
-	p := store.Patch{Op: "update"}
+	caller := principalOf(r)
+	actor, err := requireWriter(ctx, deps.DB(), caller, projectID)
+	if err != nil {
+		respond(w, r, nil, err)
+		return
+	}
+	deployState, deployKnown := deploy.Load().For(ctx, path)
+	p := store.Patch{Op: "update", DeployStateKnown: deployKnown}
 	if v := trimmed(op); v != nil {
 		p.Op = *v
 	}
@@ -328,7 +412,10 @@ func patch(w http.ResponseWriter, r *http.Request) {
 		p.Title, p.Status, p.Deliverable, p.NextStep, p.WaitFor = trimmed(title), trimmed(status), deliverable, nextStep, waitFor
 		p.DueAt, p.OwnerBotID, p.CloseReason, p.DeploySHA = trimmed(dueAt), trimmed(owner), trimmed(closeReason), deploySHA
 	case "claim":
-		if p.OwnerBotID = trimmed(owner); p.OwnerBotID == nil {
+		if p.OwnerBotID = trimmed(owner); p.OwnerBotID == nil && caller.Kind == auth.Bot {
+			p.OwnerBotID = &caller.BotID
+		}
+		if p.OwnerBotID == nil {
 			respond(w, r, nil, store.BadField("owner_bot_id", "required for claim"))
 			return
 		}
@@ -354,19 +441,23 @@ func patch(w http.ResponseWriter, r *http.Request) {
 	var item store.Item
 	if err := db.WithWriteTx(ctx, rw, func(tx *sql.Tx) error {
 		var err error
-		item, err = store.PatchInTx(ctx, tx, projectID, ref, *expected, actorUser, p)
+		item, err = store.PatchInTx(ctx, tx, projectID, ref, *expected, actor, p)
 		return err
 	}); err != nil {
 		respond(w, r, nil, err)
 		return
 	}
 	deps.EmitAfterCommit("ledger_updated", updated{projectID, item.SourceMessageID, item.ID})()
-	respond(w, r, item.View(), nil)
+	view := item.View()
+	if deployKnown {
+		view.DeployState = deployState(ctx, item)
+	}
+	respond(w, r, view, nil)
 }
 
 func init() {
 	const base = "/api/projects/{id}/ledger"
-	deps.RouteGroup(base, group, deps.UserAndProxiedBot, http.HandlerFunc(list))
-	deps.RouteWrite(http.MethodPost, base, group, deps.UserAndProxiedBot, http.HandlerFunc(create))
-	deps.RouteWrite(http.MethodPatch, base+"/{item_id}", group, deps.UserAndProxiedBot, http.HandlerFunc(patch))
+	deps.RouteGroup(base, group, deps.UserAndBot, http.HandlerFunc(list))
+	deps.RouteWrite(http.MethodPost, base, group, deps.UserAndBot, http.HandlerFunc(create))
+	deps.RouteWrite(http.MethodPatch, base+"/{item_id}", group, deps.UserAndBot, http.HandlerFunc(patch))
 }

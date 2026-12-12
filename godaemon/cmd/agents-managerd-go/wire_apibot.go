@@ -26,8 +26,7 @@ const (
 
 var apibotGaps = map[string]string{
 	"peers.Messages": "W1D #2529：messages.Service；未接前 message_added 不送",
-	"peers.Auth":     "W6 #2525：hostauth.Manager（Resolve／IsCurrent）＋hosts/mgr 的實際連線狀態（ConnectedAt：該世代的 run 已連線）；未接前遠端專案一律視為未登記",
-	"config":         "W6 #2525：config shadow store 進 core 後改讀 store；現在每次讀 shadow 目錄的 config.toml",
+	"config":         "config watcher（外部改檔重讀）尚未移植：c.hosts.cfg 只認自己寫的內容，改讀它會看不到手改的 config.toml；現在每次讀 shadow 目錄的 config.toml",
 	"sandbox":        "shadow 的 HostExec 是 denyPort，沒有 SandboxExecPort：本機工具與沙箱偵測一律拒絕",
 	"web defaults":   "#2534／#2510：config 的 projects[].bots 沒有 web_search／web_fetch，預設一律 false",
 	"events":         "W8 #2526：c.rt.EventSink／TurnEvents 接上前，事件一律回 unavailable、只記 warn",
@@ -105,7 +104,7 @@ type apibotWiring struct {
 func wireAPIBot(c *core) error {
 	gate := apibotrt.NewStartupGate()
 	rt := apibotrt.New(apibotrt.Config{Store: c.store, Shutdown: c.lifetime(), Gate: gate})
-	peers := &apibotPeers{}
+	peers := &apibotPeers{Auth: func() apibotAuthority { return c.hosts.authority }}
 	src := apibotSources{c: c, peers: peers}
 	keys := keyfile.Store{Files: c.rt.LocalFS}
 	env, err := turnenv.New(turnenv.Deps{
@@ -117,7 +116,7 @@ func wireAPIBot(c *core) error {
 		Sandbox:       src,
 		Exec:          c.rt.HostExec,
 		Remote:        src.remote,
-		BotWebDefault: func(config.Config, db.Bot) (bool, bool) { return false, false },
+		BotWebDefault: botWebDefault,
 	})
 	if err != nil {
 		return err
@@ -305,4 +304,15 @@ func (s apibotSources) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec
 		return port.ExecSandboxed(ctx, spec)
 	}
 	return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
+}
+
+func botWebDefault(cfg config.Config, bot db.Bot) (bool, bool) {
+	for _, p := range cfg.Projects {
+		for _, b := range p.Bots {
+			if (b.ID != nil && *b.ID == bot.ID) || b.Name == bot.Name {
+				return b.WebSearch, b.WebFetch
+			}
+		}
+	}
+	return false, false
 }

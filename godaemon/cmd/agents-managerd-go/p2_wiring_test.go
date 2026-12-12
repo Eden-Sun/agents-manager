@@ -16,6 +16,44 @@ import (
 )
 
 var p2Groups = map[string][]string{
+	"ai-text": {
+		"POST /api/bots/{id}/voice/transcriptions",
+		"POST /api/messages/{id}/translate",
+		"POST /api/messages/{id}/translate-report",
+		"POST /api/pending-questions/translate",
+	},
+	"core": {
+		"DELETE /api/bots/{id}",
+		"DELETE /api/projects/{id}",
+		"PATCH /api/bots/{id}",
+		"PATCH /api/projects/{id}",
+		"POST /api/bots/{id}/abort",
+		"POST /api/bots/{id}/compact",
+		"POST /api/bots/{id}/interrupt",
+		"POST /api/bots/{id}/keep-warm/skip",
+		"POST /api/bots/{id}/keys",
+		"POST /api/bots/{id}/member",
+		"POST /api/bots/{id}/prompt",
+		"POST /api/bots/{id}/recheck-status",
+		"POST /api/bots/{id}/restart",
+		"POST /api/bots/{id}/send-queued-now",
+		"POST /api/bots/{id}/start",
+		"POST /api/bots/{id}/stop",
+		"POST /api/bots/{id}/suggestion/accept",
+		"POST /api/bots/{id}/text",
+		"POST /api/projects",
+		"POST /api/projects/{id}/bots",
+		"POST /api/projects/{id}/members",
+		"POST /api/turns/{id}/abandon",
+		"POST /api/turns/{id}/withdraw",
+		"POST /hook/{provider}",
+		"POST /relay/announce",
+		"POST /relay/pane",
+		"POST /relay/spawn/abort",
+		"POST /relay/spawn/begin",
+		"POST /relay/spawn/claim",
+		"POST /relay/spawn/finish",
+	},
 	"lineage": {
 		"POST /api/projects/{id}/lineage",
 		"POST /api/projects/{id}/lineage/advance",
@@ -23,6 +61,9 @@ var p2Groups = map[string][]string{
 		"POST /api/projects/{id}/lineage/claim",
 		"PATCH /api/projects/{id}/lineage/claim/{claim_id}",
 		"POST /api/projects/{id}/lineage/claim/{claim_id}/abandon",
+	},
+	"github": {
+		"POST /api/projects/{id}/github/refresh",
 	},
 	"drafts": {
 		"PUT /api/drafts/{key}",
@@ -46,9 +87,43 @@ var p2Groups = map[string][]string{
 		"DELETE /api/bots/{id}/outbox/file",
 		"GET /api/bots/{id}/local-image",
 	},
-	"preview": {"POST /api/bots/{id}/preview/ticket"},
+	"projgit": {
+		"POST /api/projects/{id}/git/commit",
+		"POST /api/projects/{id}/git/push",
+		"POST /api/projects/{id}/git/pull",
+	},
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
+	},
+	"herdr-maintenance": {
+		"POST /api/supervisor/herdr-maintenance/open",
+		"POST /api/supervisor/herdr-maintenance/end",
+		"POST /api/services/herdr-upgrade/notify",
+		"POST /api/services/herdr-upgrade/resume/{id}",
+	},
+	"misc-writes": {
+		"POST /api/push/subscriptions",
+		"DELETE /api/push/subscriptions",
+		"POST /api/push/test",
+		"PUT /api/push/settings",
+		"POST /api/push/presence",
+		"PUT /api/judge/settings",
+		"POST /api/judge/collision-check",
+		"POST /api/mem/processes/kill",
+		"GET /api/mem/processes/pane",
+		"GET /api/codex/stop-hook",
+		"POST /api/codex/stop-hook/trust",
+	},
+	"preview": {
+		"POST /api/bots/{id}/preview",
+		"DELETE /api/bots/{id}/preview",
+		"POST /api/bots/{id}/preview/ticket",
+	},
+	"release-triage": {
+		"POST /api/release-triage/auto",
+		"POST /api/release-triage/dispatched",
+		"POST /api/release-triage/publish",
+		"POST /api/release-triage/verdicts",
 	},
 	"schedules": {
 		"POST /api/projects/{id}/schedules",
@@ -56,17 +131,82 @@ var p2Groups = map[string][]string{
 		"PATCH /api/schedules/{id}",
 		"DELETE /api/schedules/{id}",
 		"POST /api/schedules/{id}/run",
+		"PUT /api/bots/{id}/base-snapshot",
+		"DELETE /api/bots/{id}/base-snapshot",
+		"POST /api/bots/{id}/base-snapshot/build",
 	},
 	"build": {
 		"POST /build-slots/acquire",
 		"POST /build-slots/renew",
 		"POST /build-slots/release",
 	},
+	"cclass": {
+		"PUT /api/settings/time-zone",
+		"PUT /api/settings/auto-update",
+		"PUT /api/settings/external-access",
+		"POST /api/bots/{id}/promote",
+		"DELETE /api/hosts/{name}/shell-identities/{identity}",
+		"POST /api/order",
+		"POST /api/hosts/{name}/shells",
+		"DELETE /api/hosts/{name}/shells/{pane_id}",
+		"POST /api/hosts/{name}/shells/{pane_id}/text",
+		"POST /api/hosts/{name}/shells/{pane_id}/login/code",
+		"POST /api/hosts/{name}/shells/{pane_id}/keys",
+		"POST /api/bots/update-restart",
+		"DELETE /api/bots/update-restart",
+	},
+	"hostcrud": {
+		"POST /api/hosts",
+		"DELETE /api/hosts/{name}",
+		"POST /api/hosts/{name}/reconnect",
+		"POST /api/hosts/{name}/tools/refresh",
+		"POST /api/hosts/{name}/baseline/apply",
+		"POST /api/hosts/{name}/baseline/restore",
+	},
+	"hostgh": {
+		"POST /api/hosts/{name}/gh/login",
+		"POST /api/hosts/{name}/gh/cancel",
+	},
+	"hostlogin": {
+		"POST /api/hosts/{name}/identities/{identity}/login",
+		"POST /api/hosts/{name}/identities/{identity}/logout",
+		"POST /api/hosts/{name}/identities/{identity}/recheck",
+		"POST /api/hosts/{name}/agy/logout",
+		"POST /api/hosts/{name}/kinds/{kind}/logout",
+		"POST /api/hosts/{name}/kinds/{kind}/prelogin-update",
+		"POST /api/hosts/{name}/tools/install",
+	},
+	"hostupdate": {
+		"POST /api/hosts/{name}/cli-update",
+	},
+	"hostherdr": {
+		"POST /api/hosts/{name}/herdr-update",
+		"POST /api/hosts/{name}/herdr-integration",
+	},
+	"hostchain": {
+		"POST /api/hosts/{name}/agy/install",
+		"POST /api/update-chain",
+		"POST /api/bots/restart-idle",
+		"PATCH /api/bots/restart-idle",
+		"DELETE /api/bots/restart-idle",
+	},
+	"hostidentity": {
+		"POST /api/identities",
+		"DELETE /api/identities/{name}",
+		"POST /api/hosts/{name}/identities/sync",
+	},
 	"misc": {
 		"PUT /api/model-mode",
 		"GET /api/fs/dirs",
 		"POST /api/fs/dirs",
 		"GET /api/attachments/{id}",
+	},
+	"misc-reads": {
+		"GET /api/models",
+		"GET /api/mem/processes",
+		"GET /api/push/vapid-key",
+		"GET /api/push/subscriptions",
+		"GET /api/push/settings",
 	},
 }
 
@@ -95,6 +235,10 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 			t.Fatal(err)
 		}
 	}
+	vapid := `{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"}`
+	if err := os.WriteFile(filepath.Join(dir, "vapid.json"), []byte(vapid), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var seen []string
 	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(p2Token), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
@@ -114,6 +258,9 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 		if strings.HasSuffix(path, "/outbox/file") || strings.HasSuffix(path, "/local-image") {
 			target += "?path=a.png"
 		}
+		if path == "/api/models" {
+			target += "?kind=claude-api"
+		}
 		r := httptest.NewRequest(method, "http://127.0.0.1"+target, nil)
 		r.Header.Set("X-AM-Token", token)
 		w := httptest.NewRecorder()
@@ -128,7 +275,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	return do, names
 }
 
-var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 
 func p2Target(route string) (string, string) {
 	method, pattern, _ := strings.Cut(route, " ")

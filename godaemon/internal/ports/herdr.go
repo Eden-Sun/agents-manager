@@ -24,6 +24,7 @@ type HerdrPaneInfo struct {
 	Agent       *string `json:"agent,omitempty"`
 
 	ForegroundCwd *string `json:"foreground_cwd,omitempty"`
+	AgentStatus   *string `json:"agent_status,omitempty"`
 }
 
 type HerdrAgentInfo struct {

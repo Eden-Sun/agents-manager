@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -17,10 +18,22 @@ func PermissionArgs(kind string, autoApprove bool) []string {
 		return []string{"--yolo"}
 	case kind == "grok" && autoApprove:
 		return []string{"--always-approve"}
+	case kind == muse.Kind && autoApprove:
+		return []string{"--trust-workspace", "--disable-sandbox", "--approval-mode", "never", "--contributor-mode", "on"}
+	case kind == muse.Kind:
+		return []string{"--disable-sandbox", "--contributor-mode", "on"}
 	case kind == "codex":
 		return []string{"-c", `sandbox_mode="workspace-write"`}
 	}
 	return []string{}
+}
+
+func museHUDArgs() []string {
+	var out []string
+	for _, field := range []string{"context", "quota", "session_id"} {
+		out = append(out, "-c", "tui.hud."+field+"=true")
+	}
+	return out
 }
 
 func allBytes(s string, ok func(byte) bool) bool {
@@ -41,7 +54,7 @@ func ModelArgs(bot db.Bot) []string {
 	if m := trimmedOpt(bot.Model); m != "" {
 		m = runaux.CanonicalModel(bot.Kind, m)
 		switch bot.Kind {
-		case "claude":
+		case "claude", muse.Kind:
 			out = append(out, "--model", m)
 		case "codex", "grok":
 			out = append(out, "-m", m)
@@ -53,7 +66,7 @@ func ModelArgs(bot db.Bot) []string {
 		switch bot.Kind {
 		case "claude":
 			out = append(out, "--effort", strings.ToLower(e))
-		case "grok":
+		case "grok", muse.Kind:
 			out = append(out, "--reasoning-effort", strings.ToLower(e))
 		case "codex":
 			out = append(out, "-c", `model_reasoning_effort="`+strings.ToLower(e)+`"`)

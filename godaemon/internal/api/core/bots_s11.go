@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,7 +52,7 @@ func init() {
 func keepWarmSkip(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	var skip bool
 	if !axumjson.Decode(r, map[string]axumjson.Field{"skip": {Dst: &skip, Required: true}}) {
-		deps.Proxy(w, r)
+		rejectJSON(w, r)
 		return
 	}
 	if rt.KeepWarm == nil {
@@ -87,7 +86,7 @@ func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if !axumjson.Decode(r, map[string]axumjson.Field{
 		"suggestion": {Dst: &suggestion, Required: true}, "expect_run_id": {Dst: &expect}, "client_request_id": {Dst: &given},
 	}) {
-		deps.Proxy(w, r)
+		rejectJSON(w, r)
 		return
 	}
 	crid := db.NewULID()
@@ -110,26 +109,13 @@ func acceptSuggestion(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func lastQuery(q url.Values, key string) (string, bool) {
-	v := q[key]
-	if len(v) == 0 {
-		return "", false
-	}
-	return v[len(v)-1], true
-}
-
 func parseU32(s string) (uint32, bool) {
 	n, err := strconv.ParseUint(strings.TrimPrefix(s, "+"), 10, 32)
 	return uint32(n), err == nil
 }
 
 func getTerminal(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		deps.Proxy(w, r)
-		return
-	}
-	out, err := terminal(r.Context(), rt, r.PathValue("id"), q)
+	out, err := terminal(r.Context(), rt, r.PathValue("id"), formQuery(r.URL.RawQuery))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -137,7 +123,7 @@ func getTerminal(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[string]any, error) {
+func terminal(ctx context.Context, rt *Runtime, id string, q map[string]string) (map[string]any, error) {
 	if rt.Terminal == nil {
 		return nil, notWired("terminal")
 	}
@@ -152,7 +138,7 @@ func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[st
 		return nil, notFound("pane")
 	}
 	pane := *run.PaneID
-	source, ok := lastQuery(q, "source")
+	source, ok := q["source"]
 	if !ok {
 		source = "visible"
 	}
@@ -160,13 +146,13 @@ func terminal(ctx context.Context, rt *Runtime, id string, q url.Values) (map[st
 		return nil, bad("bad source")
 	}
 	lines := uint32(200)
-	if s, ok := lastQuery(q, "lines"); ok {
+	if s, ok := q["lines"]; ok {
 		if n, ok := parseU32(s); ok {
 			lines = min(max(n, 1), 2000)
 		}
 	}
 	ansi := false
-	if f, ok := lastQuery(q, "format"); ok {
+	if f, ok := q["format"]; ok {
 		switch f {
 		case "text":
 		case "ansi":

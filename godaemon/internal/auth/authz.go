@@ -16,9 +16,7 @@ func (rv Resolver) Authorize(r *http.Request) (Principal, *Rejection) {
 	if r.Method == http.MethodPost && voiceTranscriptionPath(escaped) && (rv.bodyRejectsVoice(r.Header)) {
 		return Principal{}, userOnly()
 	}
-	if escaped == "/api/session" && (present(r.Header, headerBotID) || present(r.Header, headerBotToken) ||
-		present(r.Header, headerServiceID) || present(r.Header, headerServiceTok) ||
-		present(r.Header, headerChildSpawn) || present(r.Header, headerChildToken)) {
+	if escaped == "/api/session" && CarriesMachineCredentials(r.Header) {
 		return Principal{}, userOnly()
 	}
 	p, rej := rv.Resolve(r)
@@ -63,6 +61,8 @@ func (rv Resolver) Check(p Principal, r *http.Request) *Rejection {
 		return nil
 	case Bot:
 		return rv.botCheck(p.BotID, r)
+	case Child:
+		return rv.childCheck(p, r)
 	case Unauthenticated:
 		return unauthorized()
 	}

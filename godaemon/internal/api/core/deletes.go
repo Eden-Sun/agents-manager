@@ -110,6 +110,8 @@ func requireConfirmPrincipal(ctx context.Context, rt *Runtime, p auth.Principal,
 	switch p.Kind {
 	case auth.Unauthenticated, auth.User, auth.Service:
 		return nil
+	case auth.Child:
+		return denied
 	case auth.Bot:
 		role, err := store.RoleOfBot(ctx, rt.Store, p.BotID)
 		if err != nil {
@@ -242,26 +244,6 @@ const (
 	pointDetachDone               racepoint.Point = "detach_done"
 )
 
-func detach(ctx context.Context, key string, work func(context.Context) (map[string]any, error)) (map[string]any, error) {
-	type result struct {
-		out map[string]any
-		err error
-	}
-	done := make(chan result, 1)
-	bg := context.WithoutCancel(ctx)
-	go func() {
-		out, err := work(bg)
-		done <- result{out, err}
-		racepoint.Hit(bg, pointDetachDone, key)
-	}()
-	select {
-	case res := <-done:
-		return res.out, res.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
 func softDeleteChild(ctx context.Context, rt *Runtime, botID string) error {
 	if err := execSQL(ctx, rt.Store, softDeleteChildSQL, db.Now(), botID); err != nil {
 		return err
@@ -357,7 +339,7 @@ func deleteBot(ctx context.Context, rt *Runtime, id, requestedBy string) (map[st
 	}
 	slog.Warn("bot delete requested", "bot", bot.Name, "bot_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishBotDelete(bg, rt, *bot, host, children, snapshot, requestedBy, locks)
 	})

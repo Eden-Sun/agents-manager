@@ -7,7 +7,7 @@ AGM 定期交辦：上游（claude／codex／agy／grok）新版分診開了一�
 怎麼做：
 
 1. 先確認還要做：issue 已關、或同主題已有人做完（`gh issue list --label release-triage --state all`、`git log --grep`），就在 issue 留言說明、關掉，回報一句即可。
-2. 照既有派工流程交給 child（你自己是協調者就派；你是巡檢就照平常轉給協調者）：git worktree；核對 `## 驗收` 與本次派工及 repo 現況一致後再寫測試；`scripts/check.sh changed` 綠了才 commit，依 repo `AGENTS.md` 推自己的分支，由派工者整合，絕不推 main。
+2. 照既有派工流程交給 child（你自己是協調者就派；你是巡檢就照平常轉給協調者）：git worktree；核對 `## 驗收` 與本次派工及 repo 現況一致後再寫測試；`scripts/check.sh changed` 綠了才 commit（它不跑 Rust 建置；有 Rust 改動就標「Rust 未驗證」），依 repo `AGENTS.md` 推自己的分支，由派工者整合，絕不推 main。
    需要上游新版畫面時用拋棄式目錄裝那一版取 fixture，**不要升級正在用的 claude／codex／agy／grok**、不要重啟 daemon 或任何 bot。
 3. 做完在 issue 留言（commit hash、測試結果、還沒驗的部分），關掉 issue。
 4. 結論三到五行回報給使用者入口（巡檢 AGM）：哪張 issue、改了什麼、有沒有要使用者決定或手動驗的。

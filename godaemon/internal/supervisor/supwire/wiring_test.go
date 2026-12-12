@@ -243,7 +243,7 @@ func TestTheQuotaAdapterReadsTheStoreAndTheBotServices(t *testing.T) {
 	if err != nil || snap == nil || snap.FiveHour == nil || snap.FiveHour.UsedPct != 90 || snap.Source != "test" {
 		t.Fatalf("port QuotaReading = %+v, %v", snap, err)
 	}
-	if _, err := port.QuotaSnapshot(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if _, err := port.QuotaSnapshot(e.ctx); !errors.Is(err, ErrUnwired) {
 		t.Fatalf("QuotaSnapshot = %v", err)
 	}
 }
@@ -308,11 +308,6 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	_, err = rt.Controller.Assign(e.ctx, supapi.AssignRequest{})
 	unavailable("Assign", err)
 	unavailable("CheckAssignable", rt.Controller.CheckAssignable(e.ctx, "bot"))
-	_, _, _, err = rt.Setup.EnsureEnv(e.ctx)
-	unavailable("EnsureEnv", err)
-	_, err = rt.Setup.EffectivePersona(e.ctx)
-	unavailable("EffectivePersona", err)
-	unavailable("ProjectPersona", rt.Setup.ProjectPersona(e.ctx, "bot", "text"))
 
 	if _, err := w.Probes.DeployBehind(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("DeployBehind = %v", err)
@@ -326,10 +321,10 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	if err := w.Probes.PrimaryKeepWarmTick(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("PrimaryKeepWarmTick = %v", err)
 	}
-	if _, err := NewBotLamp(ports.ModeReplay).BotLamp(e.ctx, "bot", nil); !errors.Is(err, ErrNotPorted) {
+	if _, err := NewBotLamp(Sources{}).BotLamp(e.ctx, "bot", nil); err == nil {
 		t.Errorf("BotLamp = %v", err)
 	}
-	if err := w.Segments.CoalescePatrol(e.ctx); !errors.Is(err, ErrNotPorted) {
+	if err := w.Segments.CoalescePatrol(e.ctx); err != nil {
 		t.Errorf("CoalescePatrol = %v", err)
 	}
 	sp := w.Switch.Ports
@@ -659,7 +654,7 @@ func TestTheTickRunsThroughTheLoopControllerAndNamesWhatItSkips(t *testing.T) {
 	}
 	skipped := w.Segments.Skipped()
 	slices.Sort(skipped)
-	if !slices.Equal(skipped, []string{"primary_keep_warm", "responder_notify", "responder_watchdog", "watchdog"}) {
+	if !slices.Equal(skipped, []string{"primary_keep_warm", "responder_notify", "watchdog"}) {
 		t.Fatalf("skipped segments = %v", skipped)
 	}
 	stats := w.Timing.Snapshot(e.host.Clock.Now())

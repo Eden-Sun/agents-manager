@@ -2,7 +2,9 @@ package supwire
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -10,21 +12,25 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/rolefaults"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 type Segments struct {
-	Store  *db.CoreStore
-	Faults *rolefaults.Table
-	Dog    *health.WatchdogRuntime
-	Sleep  idlesleep.Deps
-	Spawn  func(func())
-	Emit   maint.Emit
-	Log    *slog.Logger
+	Store     *db.CoreStore
+	Faults    *rolefaults.Table
+	Dog       *health.WatchdogRuntime
+	Responder func() responder.Deps
+	Sleep     idlesleep.Deps
+	Spawn     func(func())
+	Emit      maint.Emit
+	Log       *slog.Logger
 
 	mu          sync.Mutex
 	unavailable string
 	skipped     sync.Map
+	keepWarm    sync.Once
 }
 
 var _ controller.Segments = (*Segments)(nil)
@@ -56,8 +62,9 @@ func (s *Segments) ClassifyRoles(ctx context.Context) error {
 	return err
 }
 
-func (s *Segments) CoalescePatrol(context.Context) error {
-	return notPorted("roles::coalesce_patrol")
+func (s *Segments) CoalescePatrol(ctx context.Context) error {
+	_, err := store.CoalescePatrol(ctx, s.Store)
+	return err
 }
 
 func (s *Segments) ResponderUnavailable(ctx context.Context) bool {
@@ -82,8 +89,24 @@ func (s *Segments) ReassignStaleApprovals(ctx context.Context, responderUnavaila
 	}
 }
 
-func (s *Segments) ResponderNotify(context.Context) {
-	s.skip("responder_notify", "responder.Notify upstream (quota, prompter, login probe) is not wired")
+func (s *Segments) runResponder(ctx context.Context, segment string, run func(context.Context, responder.Deps) error) {
+	if s.Responder == nil {
+		s.skip(segment, "responder deps")
+		return
+	}
+	d := s.Responder()
+	switch err := run(ctx, d); {
+	case errors.Is(err, responder.ErrUnwired):
+		s.skip(segment, strings.Join(responderMissing(d), ", "))
+	case err != nil:
+		s.log().Warn("supervisor responder segment failed", "segment", segment, "error", err)
+	default:
+		s.skipped.Delete(segment)
+	}
+}
+
+func (s *Segments) ResponderNotify(ctx context.Context) {
+	s.runResponder(ctx, "responder_notify", responder.Notify)
 }
 
 func (s *Segments) Watchdog(ctx context.Context) {
@@ -94,8 +117,8 @@ func (s *Segments) Watchdog(ctx context.Context) {
 	health.WatchdogTick(ctx, s.Store, *s.Dog)
 }
 
-func (s *Segments) ResponderWatchdog(context.Context) {
-	s.skip("responder_watchdog", "responder.WatchdogTick upstream (lifecycle, quota) is not wired")
+func (s *Segments) ResponderWatchdog(ctx context.Context) {
+	s.runResponder(ctx, "responder_watchdog", responder.WatchdogTick)
 }
 
 func (s *Segments) IdleSleep(ctx context.Context) {
@@ -107,5 +130,7 @@ func (s *Segments) IdleSleep(ctx context.Context) {
 }
 
 func (s *Segments) PrimaryKeepWarm(context.Context) {
-	s.skip("primary_keep_warm", "runners::primary_keep_warm::tick")
+	s.keepWarm.Do(func() {
+		s.log().Info("the keep-warm loop drives the primary keep-warm sweep; the supervisor tick does not run it again")
+	})
 }

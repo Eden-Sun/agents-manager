@@ -16,12 +16,15 @@ const (
 	User
 	Bot
 	Service
+	Child
 )
 
 type Principal struct {
-	Kind      Kind
-	BotID     string
-	ServiceID string
+	Kind        Kind
+	BotID       string
+	ServiceID   string
+	ChildID     string
+	ParentBotID string
 }
 
 type Rejection struct {
@@ -52,6 +55,7 @@ type Resolver struct {
 	UIToken        Token
 	ServiceTokens  map[string]Token
 	FleetOperators []string
+	Child          ChildAuthenticator
 }
 
 func LoadUIToken(dataDir string) (string, error) {
@@ -77,7 +81,7 @@ func (rv Resolver) Resolve(r *http.Request) (Principal, *Rejection) {
 	hasChild := present(h, headerChildSpawn) || present(h, headerChildToken)
 	hasUI := present(h, headerUIToken)
 	if hasChild {
-		return Principal{}, unavailable()
+		return rv.resolveChild(r, hasBot || hasService || hasUI)
 	}
 	if hasBot || hasService {
 		if hasBot == hasService || hasUI {
@@ -168,11 +172,15 @@ func unavailable() *Rejection {
 }
 
 func headerText(h http.Header, key string) string {
+	return strings.TrimSpace(headerVisible(h, key))
+}
+
+func headerVisible(h http.Header, key string) string {
 	raw := h.Get(key)
 	for i := 0; i < len(raw); i++ {
 		if c := raw[i]; c != '\t' && (c < 0x20 || c > 0x7e) {
 			return ""
 		}
 	}
-	return strings.TrimSpace(raw)
+	return raw
 }

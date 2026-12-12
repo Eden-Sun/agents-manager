@@ -59,9 +59,11 @@ func TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly(t *testing.T) {
 				{`{"text":"x","client_request_id":"w-bot"}`, asAlfa},
 				{`{"text":"x","client_request_id":"w-expect","expect_result":true}`, asAlfa},
 				{signed, signedAs},
-				{claimed, claimedAs},
 			} {
 				want(t, e.do(http.MethodPost, "/api/bots/b/prompt", r.body, r.as), http.StatusServiceUnavailable, notWiredBody(c.what))
+			}
+			if w := e.do(http.MethodPost, "/api/bots/b/prompt", claimed, claimedAs); w.Code != http.StatusForbidden || reasonOf(t, w.Body.String()) != "relay_from_token_required" {
+				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			e.calls(t, "")
 			e.nothingWritten(t)

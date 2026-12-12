@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -435,6 +436,9 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			if copied.Code != "" {
 				return nil, opts, conflict("base_fork_failed", map[string]any{"session_id": from, "code": copied.Code, "cause": copied.Cause})
 			}
+			if copied.Err != nil {
+				return nil, opts, up(copied.Err)
+			}
 			a, why := resumeArgsByKind("agy", copied.SessionID)
 			if why != "" {
 				return nil, opts, bad("cannot fork: " + why)
@@ -586,6 +590,11 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
+	if bot.Kind == muse.Kind {
+		if err := client.PaneSendText(paneID, muse.PaneUnsetLine()); err != nil {
+			slog.Warn("could not unset foreign CLI account dirs before starting muse", "bot", bot.Name, "pane", paneID, "error", err)
+		}
+	}
 	for attempt := uint32(0); attempt < 10; attempt++ {
 		if fence != nil {
 			cur, err := s.d.Hosts.IsCurrent(ctx, *fence)
@@ -595,8 +604,12 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			}
 		}
 		var launch error
-		start := func() error {
-			_, err := client.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
+		start := func(ctx context.Context) error {
+			c := client
+			if bound, ok := client.(ContextBound); ok {
+				c = bound.Within(ctx)
+			}
+			_, err := c.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
 			return err
 		}
 		if fence != nil {
@@ -607,7 +620,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			}
 			launch = err
 		} else {
-			launch = start()
+			launch = start(ctx)
 		}
 		switch {
 		case launch == nil:

@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -156,7 +157,7 @@ func (d Deps) reconcileRemoteStopHook(ctx context.Context, h Host, codexHome, co
 
 func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) ([]string, error) {
 	switch bot.Kind {
-	case "claude", "codex", "grok", "agy":
+	case "claude", "codex", "grok", "agy", muse.Kind:
 	default:
 		return nil, errors.New("unknown bot kind " + bot.Kind)
 	}
@@ -167,6 +168,9 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	out := []string{}
 	if restricted == nil {
 		out = PermissionArgs(bot.Kind, bot.AutoApprove != 0)
+	}
+	if bot.Kind == muse.Kind {
+		out = append(append(muse.LaunchArgs(), out...), museHUDArgs()...)
 	}
 	if bot.InjectHooks == 0 && restricted == nil {
 		return out, nil
@@ -224,11 +228,13 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		if v, ok := env["HOME"]; ok {
 			agyHome = &v
 		}
-		if err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
+		if _, err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
 			logger.Warn("could not install the remote agy hooks; the bot starts without them", "bot", bot.Name, "host", project.Host, "error", err)
 		} else {
 			d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
 		}
+	case muse.Kind:
+		return muse.HookArgs(shellJoin([]string{paths.HookSH, muse.Kind, bot.ID, RemoteTokenSlot}), false)
 	}
 	return nil, nil
 }
@@ -317,6 +323,8 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
 		}
+	case muse.Kind:
+		return muse.HookArgs(shellJoin(parts(muse.Kind)), true)
 	}
 	return nil, nil
 }

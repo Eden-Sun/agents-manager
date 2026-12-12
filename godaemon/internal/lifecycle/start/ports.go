@@ -25,12 +25,16 @@ type HerdrClient interface {
 	PaneGet(paneID string) (*herdr.PaneInfo, error)
 }
 
+type ContextBound interface {
+	Within(ctx context.Context) HerdrClient
+}
+
 type Hosts interface {
 	Fence(ctx context.Context, host string) (*ports.HostFence, error)
 	IsCurrent(ctx context.Context, fence ports.HostFence) (bool, error)
 	Home(ctx context.Context, fence ports.HostFence) (string, error)
 	TargetEpoch(ctx context.Context, host string) *int64
-	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func() error) (bool, error)
+	RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error)
 	Stdout(ctx context.Context, host, script string, timeout time.Duration, what string) (string, error)
 	ExecIfCurrent(ctx context.Context, fence ports.HostFence, script string) (string, bool, error)
 }
@@ -107,6 +111,7 @@ type AgyCopy struct {
 	SessionID string
 	Code      string
 	Cause     string
+	Err       error
 }
 
 type Effects interface {

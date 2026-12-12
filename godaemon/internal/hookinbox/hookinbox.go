@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -167,6 +169,11 @@ func alreadyUnderLegacyKey(ctx context.Context, q db.CoreConn, body hookrecv.Hoo
 }
 
 func (in Inbox) Accept(ctx context.Context, body hookrecv.HookBody, source Source) (Accepted, error) {
+	if payload := object(body.Payload); body.Provider == "muse" && payload != nil {
+		payload = maps.Clone(payload)
+		muse.Normalize(payload)
+		body.Payload = payload
+	}
 	var key *string
 	if k, ok := DedupeKey(body); ok {
 		key = &k

@@ -1,0 +1,25 @@
+rust_file	rust_item	go_item	go_test	note
+daemon/src/api.rs	route POST /bots/{id}/login → login_bot	internal/api/core/bots_slash.go loginBot	TestLoginAnswersTheLifecycleOutcomeLikeRust	回 200 LoginOut（run_id／kind／command 順序同 serde）；未接 Login 回 503 not_wired（what=bot login），不轉 Rust
+daemon/src/api.rs	route POST /bots/{id}/low-priority → low_priority_bot	internal/api/core/bots_slash.go lowPriorityBot	TestLowPriorityReadsTheBotThenAnswersStartOrStop	先 db::bot（不濾 deleted_at）→ 404 bot；回 {"action":"start"|"stop","run_id"}；未接 LowPriority 回 503 not_wired（what=low priority）
+daemon/src/api.rs	low_priority_bot：db::bot 失敗 map_err(any_err)	lowPriorityBot upstreamErr	（同上，讀取失敗走 502 upstream）	any_err＝LcError::Upstream(e.to_string())
+daemon/src/api.rs	BOT_ROUTE_POLICIES POST login／low-priority = UserOrAgm	internal/auth/policy_table.go（既有列）＋deps.UserAndBot	TestLoginAndLowPriorityAreForTheUserAndAGMOnly；TestLoginAnswersTheLifecycleOutcomeLikeRust（agm 200）	plain bot 403、AGM 可用
+daemon/src/api.rs	handler 原始碼錨定	—	TestLoginAndLowPriorityHandlersAreRusts	route、policy、handler 本體與 LoginOut 欄位逐字比對
+crates/am-base/src/lc_error.rs	LcError 對應 HTTP 狀態	internal/api/core writeErr	TestLoginAndLowPriorityKeepTheLifecycleRefusalShape	Conflict 409、BadValue 400、Upstream 502、NotFound 404 原樣
+crates/am-lifecycle/src/lifecycle/slash.rs	login：bot_lock 包住整段	prompt.Slash.gatedTyping（s.lock／defer Unlock）	TestLoginAndLowPriorityTypeUnderTheBotLockAfterMarkingThePane	按 Enter 時 TryLockBot 拿不到＝鎖在手；返回後釋放
+crates/am-lifecycle/src/lifecycle/slash.rs	login：db::bot → NotFound("bot")	gatedTyping readBot	TestLoginAndLowPriorityStopBeforeTypingWhenTheClientOrThePaneMarkFails	未知 bot 404 bot
+crates/am-lifecycle/src/lifecycle/slash.rs	login_slash_command／am_base::low_priority::command_for → BadValue {error,kind,message}	LoginSlashCommand／LowPriorityCommand＋lcBadValue	TestLoginAndLowPriorityNameTheKindsWithoutTheCommand	codex／agy／claude-api 無 /login；只有 claude 有 /low-priority；grok 的 /login 照送
+crates/am-lifecycle/src/lifecycle/slash.rs	login：active_run None → conflict(not_running,{bot_id})	gatedTyping	TestLoginAndLowPriorityRefuseWithRustsBodiesAndTypeNothing	沒有 run 時 body 只有 bot_id
+crates/am-lifecycle/src/lifecycle/slash.rs	slash_gate：not_running／agent_busy／turn_in_flight／no_pane → conflict(reason,{bot_id,run_id})	SlashGate＋gatedTyping	TestLoginAndLowPriorityRefuseWithRustsBodiesAndTypeNothing	擋下時 ClientForRun、pane mark、任何按鍵都 0 次；pane_id 空白也算 no_pane
+crates/am-lifecycle/src/lifecycle/slash.rs	client_for_run(app,&run).await?	s.d.Runs.ClientForRun	TestLoginAndLowPriorityStopBeforeTypingWhenTheClientOrThePaneMarkFails	錯誤原樣回傳，不標記 pane
+crates/am-lifecycle/src/lifecycle/slash.rs	mark_pane_typed（先記憶體、後 DB；失敗 Upstream pane_typed_not_persisted）在打字前	Slash.MarkPaneTyped	TestLoginAndLowPriorityTypeUnderTheBotLockAfterMarkingThePane；TestLoginAndLowPriorityStopBeforeTypingWhenTheClientOrThePaneMarkFails	寫不進 DB 就一個字都不打
+crates/am-lifecycle/src/lifecycle/slash.rs	send_slash_line	Slash.sendSlashLine（段前已移植）	TestLoginAndLowPriorityTypeUnderTheBotLockAfterMarkingThePane	送字→Enter；換模型確認框的處理由既有 slash 測試涵蓋
+crates/am-lifecycle/src/lifecycle/slash.rs	login_slash_command 單元測試	LoginSlashCommand	TestLoginAndLowPriorityNameTheKindsWithoutTheCommand	claude／grok 有、codex 沒有
+daemon/src/low_priority_ops.rs	press：try_limit_hit_for_bot(...).ok().flatten() 的 until	lpops.Ops.Press	TestPressStartsWithTheLimitHitsUntilThenStopsOnTheSecondPress；TestAnUnreadableOrMissingLimitHitFallsBackToFiveHours	查不到或出錯都當沒有撞限，until 由 mark_started 補 now+5h
+daemon/src/low_priority_ops.rs	press_with：action 在送指令前算、送成功才 mark_started／mark_stopped	lpops.Ops.pressWith	TestAnExpiredStateStartsAgainAndAFailedSendChangesNothing	送失敗原樣回錯、狀態不動、不排讀畫面；過期的 active 視為未啟動
+daemon/src/low_priority_ops.rs	schedule_observe：tokio::spawn 脫離請求、sleep OBSERVE_DELAY(2s)	lpops.Ops.scheduleObserve（Spawner＋context.WithoutCancel＋Clock.Sleep）	TestTheScreenIsReadTwoSecondsLaterFromTheActiveRunsPaneEvenAfterTheRequestEnds	請求取消後仍會讀；2 秒前不讀
+daemon/src/low_priority_ops.rs	observe_now：active_run／pane_id 沒有就結束；pane_read(recent_unwrapped,160)；observe_screen	lpops.Ops.observeNow	TestTheScreenIsReadTwoSecondsLaterFromTheActiveRunsPaneEvenAfterTheRequestEnds；TestTheObserverReadsNothingWithoutAnActiveRunOrPane	讀到的結果寫回 lowpriority 狀態（Rust 也是行程內狀態）
+daemon/src/low_priority_ops.rs	原始碼錨定	—	TestPressFollowsRustsLowPriorityOps	OBSERVE_DELAY、press／press_with／observe_now 本體逐字比對
+daemon/src/low_priority_ops.rs	configured_auto／enabled_for／state_json／on_claude_limit_hit	（未移植）		不在本段：自動開關屬撞限處理與 bot 狀態投影，另由接 turn_error 的段落處理
+（Go 新增）		lpops.New	TestNewRefusesNilDeps	
+（Go 新增）		api/core 未設定 Runtime	TestAnUnconfiguredRuntimeLeavesLoginAndLowPriorityToRust	Runtime 未設定時照既有慣例轉 Rust
+（Go 新增）		api/core Runtime.Login／LowPriority 未接	TestUnwiredLoginOrLowPriorityIsNotWiredAndNeverReachesRust	503 not_wired＋Retry-After，不轉 Rust

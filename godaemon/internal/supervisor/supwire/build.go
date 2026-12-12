@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
@@ -15,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/patrol"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/policy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/rolefaults"
@@ -48,13 +50,15 @@ type Config struct {
 	DataDir     string
 	PersonaDoc  string
 	EmbeddedCLI string
+	Setup       SetupPorts
 
-	Supervisor  func() controller.Config
-	Thresholds  func() health.Thresholds
-	Hosts       func(ctx context.Context) ([]health.HostLink, error)
-	Guards      func(ctx context.Context) ([]health.GuardPending, error)
-	Snapshot    func(ctx context.Context) (map[string]any, error)
-	CodeCommits func(ctx context.Context) uint64
+	Supervisor      func() controller.Config
+	Thresholds      func() health.Thresholds
+	ResponderNotify func() responder.NotifyConfig
+	Hosts           func(ctx context.Context) ([]health.HostLink, error)
+	Guards          func(ctx context.Context) ([]health.GuardPending, error)
+	Snapshot        func(ctx context.Context) (map[string]any, error)
+	CodeCommits     func(ctx context.Context) uint64
 }
 
 func (c Config) missing() []string {
@@ -115,14 +119,26 @@ type Wiring struct {
 	Sleep      idlesleep.Deps
 	Health     *HealthLoop
 	Timing     *policy.Recorder
+	Deploy     *patrol.Deploy
+	Patrol     *patrol.Service
+
+	triage             releaseTriageCache
+	missingParts       sync.Map
+	responderDeadlines *health.DeadlineCache
 }
 
 func Build(cfg Config) (*Wiring, error) {
 	if m := cfg.missing(); len(m) > 0 {
 		return nil, fmt.Errorf("%w: %s", ErrMissingConfig, strings.Join(m, ", "))
 	}
+	w := &Wiring{responderDeadlines: &health.DeadlineCache{}}
+	if cfg.StartManager == nil && cfg.Starter != nil {
+		cfg.StartManager = func(ctx context.Context, note string) error { return w.Patrol.StartManager(ctx, &note) }
+	}
+	w.cfg = cfg
 	src := cfg.Sources
-	w := &Wiring{cfg: cfg}
+	w.Deploy = &patrol.Deploy{FS: cfg.FS, DataDir: cfg.DataDir, Build: patrol.CurrentBuild()}
+	w.Deploy.StartedAt()
 	w.Lock = controller.NewOpLock()
 	w.Locker = &OpLocker{L: w.Lock}
 	w.Turns = NewTurns(src)
@@ -139,17 +155,7 @@ func Build(cfg Config) (*Wiring, error) {
 		return nil, err
 	}
 
-	codeCommits := cfg.CodeCommits
-	if codeCommits == nil {
-		codeCommits = func(ctx context.Context) uint64 {
-			info, err := w.Probes.DeployBehind(ctx)
-			if err != nil {
-				return 0
-			}
-			return uint64(max(info.CodeCommits, 0))
-		}
-	}
-	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: codeCommits}
+	w.Maint = maint.Deps{Store: cfg.Store, Probes: w.Probes, Account: w.Account, Emit: maint.Emit(cfg.Emit), CodeCommits: cfg.CodeCommits}
 	w.Sleep = idlesleep.Deps{
 		Store: cfg.Store, Locks: cfg.Locks, Turns: w.Turns, Probes: w.Probes, Background: w.Account,
 		Panes: idlesleep.HerdrPaneShells{Store: cfg.Store, Herdr: cfg.Herdr, HostRun: cfg.HostRuntime},
@@ -172,6 +178,14 @@ func Build(cfg Config) (*Wiring, error) {
 		return nil, err
 	}
 
+	w.Patrol, err = patrol.New(patrol.Deps{
+		Store: cfg.Store, Lock: w.Locker, Turns: w.Turns, Controller: w.Controller, Judge: w.Judge, Emit: cfg.Emit,
+		SpawnController: w.Loop.Spawn, Faults: w.Faults.Reason, Deploy: w.Deploy, HostConnected: src.hostConnected, Lamp: src.lamp,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	var watchdog *health.WatchdogRuntime
 	if src.StartManager != nil {
 		watchdog = &health.WatchdogRuntime{
@@ -189,20 +203,24 @@ func Build(cfg Config) (*Wiring, error) {
 		}
 	}
 	w.Segments = &Segments{
-		Store: cfg.Store, Faults: w.Faults, Dog: watchdog, Sleep: w.Sleep, Emit: maint.Emit(cfg.Emit),
+		Store: cfg.Store, Faults: w.Faults, Dog: watchdog, Responder: w.ResponderDeps, Sleep: w.Sleep, Emit: maint.Emit(cfg.Emit),
 		Spawn: func(f func()) {
 			cfg.Spawner.Go(context.Background(), "idle sleep sweep", func(context.Context) { f() })
 		},
 	}
-	w.Runtime, err = controller.NewRuntime(w.Controller, controller.RuntimeDeps{Feed: Feed{Bus: cfg.TurnBus}, Segments: w.Segments, Timing: w.Timing})
+	w.Runtime, err = controller.NewRuntime(w.Controller, controller.RuntimeDeps{Feed: Feed{Bus: cfg.TurnBus}, Segments: w.Segments, Timing: w.Timing, StartedAt: w.Deploy.StartedTime})
 	if err != nil {
 		return nil, err
 	}
 	w.Loop.Controller = LoopCtl{C: w.Controller, RT: w.Runtime}
 
+	snapshot := cfg.Snapshot
+	if snapshot == nil {
+		snapshot = w.healthSnapshot
+	}
 	w.Health = &HealthLoop{
 		Store: cfg.Store, Clock: cfg.Clock, Faults: w.Faults, Incidents: w.Incidents, Hosts: cfg.Hosts, Guards: cfg.Guards,
-		Thresholds: cfg.Thresholds, Snapshot: cfg.Snapshot, DataDir: cfg.DataDir, Emit: cfg.Emit,
+		Thresholds: cfg.Thresholds, Snapshot: snapshot, DataDir: cfg.DataDir, Emit: cfg.Emit,
 	}
 	return w, nil
 }
@@ -214,10 +232,12 @@ func (w *Wiring) APIRuntime() supapi.Runtime {
 		Store:       w.cfg.Store,
 		Lock:        w.Locker,
 		Emit:        w.cfg.Emit,
-		Status:      Status{},
+		Status:      Status{P: w.Patrol, Health: w.healthSnapshot},
 		Reads:       Reads{Store: w.cfg.Store},
-		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc},
-		Controller:  APICtl{C: w.Controller},
+		Setup:       Setup{FS: w.cfg.FS, DataDir: w.cfg.DataDir, PersonaDoc: w.cfg.PersonaDoc, Patrol: w.patrolDeps()},
+		Responder:   ResponderAPI{w: w},
+		CLI:         CLIAPI{w: w},
+		Controller:  APICtl{C: w.Controller, P: w.Patrol},
 		Maintenance: MaintAPI{Deps: w.Maint},
 		Turns:       w.Turns,
 		Switcher:    w.Switch,
@@ -234,7 +254,7 @@ func (w *Wiring) AssignPorts(rt *ports.RuntimeSet) {
 	rt.HostProbes = w.Probes
 	rt.LocalAccountView = w.Account
 	rt.IncidentState = w.Incidents
-	rt.BotLamp = NewBotLamp(mode)
+	rt.BotLamp = NewBotLamp(w.cfg.Sources)
 	rt.ControllerRuntime = NewControllerRuntime(w.Loop, mode)
 	rt.CandidateSwitch = NewCandidate(w.Switch, mode)
 }
@@ -248,7 +268,10 @@ func (w *Wiring) Loops() []Loop {
 
 func (w *Wiring) Recover() []Step {
 	return []Step{
-		{Order: OrderSupervisor, Name: StepCLIRefresh, Run: w.refreshCLI},
+		{Order: OrderSupervisor, Name: StepCLIRefresh, Run: func(ctx context.Context) error {
+			w.Deploy.MarkStarted(ctx)
+			return w.refreshCLI(ctx)
+		}},
 		{Order: OrderMaintenance, Name: StepReleaseRestart, Run: func(ctx context.Context) error {
 			maint.ReleaseRestartOnStartup(ctx, w.Maint)
 			return nil

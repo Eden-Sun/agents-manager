@@ -14,7 +14,15 @@ type edit struct {
 
 var elementKeys = [][]string{{"id"}, {"name", "host"}, {"label", "path"}, {"name"}, {"label"}}
 
+func endWithNewline(src string) string {
+	if src != "" && !strings.HasSuffix(src, "\n") {
+		return src + "\n"
+	}
+	return src
+}
+
 func Merge(old, next string, owned func(path string) bool) (string, error) {
+	old = endWithNewline(old)
 	od, err := scan(old)
 	if err != nil {
 		return "", err
@@ -94,7 +102,10 @@ func mergeGroup(od, nd *doc, name string, owned func(string) bool, edits *[]edit
 	if !owned(name) {
 		return nil
 	}
-	return mergeElems(od, nd, od.elems[name], nd.elems[name], name, len(od.src), owned, edits)
+	if _, wasEntry := od.tables[0].lookup(name); len(od.elems[name]) == 0 && !wasEntry {
+		return nil
+	}
+	return mergeElems(od, nd, od.elems[name], nd.elems[name], name, od.tables[0].bodyEnd, owned, edits)
 }
 
 func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owned func(string) bool, edits *[]edit) error {
@@ -140,7 +151,7 @@ func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owne
 		block := nd.block(n)
 		pos, after := anchorFor(od, oe, ne, matched, k, emptyAnchor)
 		if after {
-			*edits = append(*edits, edit{pos, pos, insertionFor(od.src, pos, block)})
+			*edits = append(*edits, edit{pos, pos, block})
 		} else {
 			if pos == 0 {
 				block = strings.TrimLeft(block, "\n")
@@ -292,19 +303,23 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 		}
 	}
 	end := od.elemEnd(ot)
+	wasEntry := func(name string) bool {
+		_, ok := ot.lookup(strings.TrimPrefix(name, ot.name+"."))
+		return ok
+	}
 	for _, name := range order {
-		if owned(name) && len(oGroups[name]) > 0 {
-			if err := mergeElems(od, nd, oGroups[name], nGroups[name], name, end, owned, edits); err != nil {
+		if owned(name) && (len(oGroups[name]) > 0 || wasEntry(name)) {
+			if err := mergeElems(od, nd, oGroups[name], nGroups[name], name, ot.bodyEnd, owned, edits); err != nil {
 				return err
 			}
 		}
 	}
 	for _, c := range inserts {
 		pos := childAnchor(od, ot, oTabs, c.name)
-		*edits = append(*edits, edit{pos, pos, insertionFor(od.src, pos, nd.block(c))})
+		*edits = append(*edits, edit{pos, pos, nd.block(c)})
 	}
 	for _, name := range order {
-		if owned(name) && len(oGroups[name]) == 0 {
+		if owned(name) && len(oGroups[name]) == 0 && !wasEntry(name) {
 			if err := mergeElems(od, nd, nil, nGroups[name], name, end, owned, edits); err != nil {
 				return err
 			}
@@ -377,7 +392,7 @@ func insertEntry(ot *table, od, nd *doc, ne entry) edit {
 	}
 	if n := len(ot.entries); n > 0 {
 		pos := ot.entries[n-1].lineEnd
-		return edit{pos, pos, insertionFor(od.src, pos, line)}
+		return edit{pos, pos, line}
 	}
 	if ot.root {
 		return edit{0, 0, line}
@@ -404,13 +419,6 @@ func rendersBefore(src string, edits []edit, i int) bool {
 	}
 	text, err := applyRaw(src[:pos], before)
 	return err != nil || strings.TrimSpace(text) != ""
-}
-
-func insertionFor(src string, pos int, line string) string {
-	if pos > 0 && src[pos-1] != '\n' {
-		return "\n" + line
-	}
-	return line
 }
 
 func joinPath(prefix, key string) string {

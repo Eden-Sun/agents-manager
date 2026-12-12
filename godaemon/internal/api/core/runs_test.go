@@ -85,6 +85,7 @@ type fakes struct {
 	out       ports.PromptOut
 	relays    []prompt.RelaySrc
 	tz        string
+	agentsErr error
 	recheck   RecheckResult
 	clusters  []expertcluster.Cluster
 	scope     *expertcluster.Scope
@@ -170,7 +171,7 @@ func (f *fakes) Recheck(ctx context.Context, bot string) (RecheckResult, error) 
 }
 
 func (f *fakes) AgentsFresh(context.Context) (ports.AgentsConfig, error) {
-	return ports.AgentsConfig{UserTimeZone: f.tz}, nil
+	return ports.AgentsConfig{UserTimeZone: f.tz}, f.agentsErr
 }
 
 func (f *fakes) StopBot(_ context.Context, bot ports.BotID) (bool, error) {
@@ -325,7 +326,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
 		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
 		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)

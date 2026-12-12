@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/mgr"
@@ -14,8 +13,6 @@ import (
 )
 
 var hostConnGaps = map[string]string{
-	"peers.Identities":    "W6 #2525：config store 的 identities；未接前偵測只看到空身份清單",
-	"peers.Events":        "W6 #2525：hostwire.HostChanges（HostChanged／BaselineDetected／Forget／Removed／IsSharedHost）；未接前只記 warn",
 	"peers.Reconcile":     "W1A #2518：連上後的 reconcile；未接前一律視為失敗，不 rearm relay、autostart 帶 unreconciled",
 	"peers.RearmRelay":    "W1D #2529：relay-watch rearm",
 	"peers.BeforeDetect":  "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
@@ -164,7 +161,7 @@ type hostConns struct {
 	loops *hostloops.Set
 }
 
-func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache) (*hostConns, error) {
+func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector) (*hostConns, error) {
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
@@ -177,7 +174,7 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache) (*hostCo
 	}
 	set, err := hostloops.New(hostloops.Deps{
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
-		Detector:    hostloops.ToolsDetector{Deps: tools.Deps{Exec: c.rt.HostExec, Auth: auth, Cache: cache, Now: db.Now, Config: peers.identities}},
+		Detector:    detector,
 		DetectHooks: hooks,
 		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
 		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},

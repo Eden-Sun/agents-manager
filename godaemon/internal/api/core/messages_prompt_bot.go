@@ -57,10 +57,6 @@ func (rt *Runtime) botPromptWired() error {
 	return nil
 }
 
-func needsBotPorts(h http.Header, p auth.Principal, b promptIn) bool {
-	return p.Kind != auth.User || h.Get("X-AM-Bot-Id") != "" || trimmed(b.relayFrom) != ""
-}
-
 type Interceptor interface {
 	Intercept(ctx context.Context, in responder.Incoming) (map[string]any, error)
 }
@@ -183,7 +179,7 @@ func apiKindGate(ctx context.Context, rt *Runtime, to *db.Bot, p auth.Principal,
 }
 
 func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal, id string, b promptIn, attachments []string, quote *[2]string) (*promptReply, error) {
-	if needsBotPorts(h, p, b) {
+	if p.Kind != auth.User {
 		if err := rt.botPromptWired(); err != nil {
 			return nil, err
 		}
@@ -234,11 +230,16 @@ func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal
 	if strings.HasPrefix(crid, relayReqPrefix) || strings.HasPrefix(crid, relayResultPrefx) || strings.HasPrefix(crid, withdrawnPrefix) {
 		return nil, bad("client_request_id uses a reserved daemon prefix")
 	}
-	claim := b.relayFrom
-	if trimmed(claim) == "" {
-		claim = visibleHeader(h, "X-AM-Bot-Id")
+	var rel *relayauth.Relay
+	if user {
+		err = refuseUserRelay(ctx, rt.Store, id, b.relayFrom)
+	} else {
+		claim := b.relayFrom
+		if trimmed(claim) == "" {
+			claim = visibleHeader(h, "X-AM-Bot-Id")
+		}
+		rel, err = relayauth.Authenticate(ctx, rt.Store, h, claim, id)
 	}
-	rel, err := relayauth.Authenticate(ctx, rt.Store, h, claim, id)
 	if err != nil {
 		return nil, err
 	}

@@ -371,7 +371,12 @@ func processInfo(p herdr.ProcessInfo) ports.HerdrProcessInfo {
 }
 
 func paneInfo(p herdr.PaneInfo) ports.HerdrPaneInfo {
-	return ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), ForegroundCwd: p.ForegroundCwd, Agent: p.Agent}
+	out := ports.HerdrPaneInfo{ID: p.PaneID, WorkspaceID: p.WorkspaceID, TabID: p.TabID, Cwd: deref(p.Cwd), ForegroundCwd: p.ForegroundCwd, Agent: p.Agent}
+	if p.AgentStatus != nil {
+		status := string(*p.AgentStatus)
+		out.AgentStatus = &status
+	}
+	return out
 }
 
 func paneRead(r herdr.PaneRead) ports.HerdrPaneRead {

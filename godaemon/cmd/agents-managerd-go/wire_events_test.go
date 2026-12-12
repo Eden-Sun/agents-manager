@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -30,6 +33,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
 
 func testCtx(t *testing.T) context.Context {
@@ -110,13 +115,13 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	wired := []string{"ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt"}
+	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion"}
 	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
-		t.Fatalf("only W1A's and lifecycle observe's inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+		t.Fatalf("only W1A's, lifecycle observe's and W6's host inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
 	for _, name := range wired {
 		if slices.Contains(c.events.openInputs(), name) {
-			t.Fatalf("events.in.%s must be wired by W1A or lifecycle observe", name)
+			t.Fatalf("events.in.%s must be wired by W1A, lifecycle observe or W6", name)
 		}
 	}
 	if got := openFields(c.events.status); len(got) != reflect.TypeOf(c.events.status).NumField() || len(got) != len(pendingStatusInputs) {
@@ -430,6 +435,9 @@ type eventsStub struct {
 	mu         sync.Mutex
 	statusErr  error
 	statusSeen chan struct{}
+	retainRuns [][]string
+	retainBots [][]string
+	observed   []string
 }
 
 func (*eventsStub) Client(context.Context, string, string) (events.Client, bool) { return nil, false }
@@ -500,10 +508,51 @@ func fillEventInputs(t *testing.T, c *core) *eventsStub {
 	c.events.in.DefaultConnected = func(context.Context, bool) {}
 	c.events.in.SyncDefault = func(context.Context) error { return nil }
 	c.events.in.RefreshHerdrVersion = func(context.Context, string) {}
-	c.events.in.RecoverAfterReconnect = func(context.Context, string, string) {}
 	c.events.in.ReconcileAndAutostart = func(context.Context, string, bool) {}
 	c.events.in.WantsReconcile = func(context.Context, string, string, map[string]any) bool { return false }
 	c.events.in.RequestImmediatePass = func(string) {}
+	c.events.in.Hosts = func(context.Context) []events.TitleHost {
+		return []events.TitleHost{{Name: "local", Local: true}}
+	}
+	c.events.in.HostFence = func(_ context.Context, host string) (ports.HostFence, bool) {
+		return ports.HostFence{HostID: ports.HostID(host)}, host == "local"
+	}
+	c.events.in.PollTitles = func(context.Context, string, string, string) {}
+	c.events.in.DefaultIsUp = func() bool { return false }
+	c.events.in.ClaudeIdentities = func(context.Context, string) []string { return []string{"cc1"} }
+	c.events.in.IdentityConfigDir = func(_ context.Context, _, identity string) (string, error) {
+		return "/home/u/.claude-" + identity, nil
+	}
+	c.events.in.HostTools = func(host string) (tools.HostTools, bool) {
+		version, herdrCLI := "1.0.46", "herdr 0.9.3"
+		return tools.HostTools{
+			Tools:    map[string]tools.ToolInfo{"claude": {Installed: true}, "grok": {Installed: true, Version: &version}},
+			HerdrCLI: &herdrCLI,
+		}, host == "local"
+	}
+	c.events.in.KindDisabled = func(context.Context, string, string) bool { return false }
+	c.events.in.HerdrServerVersion = func(context.Context, string) (string, bool) { return "", false }
+	c.events.in.CodexChangelog = func(context.Context) (string, error) { return "## 0.157.0\n\n- x\n", nil }
+	c.events.in.AgyLatest = func(context.Context) (string, error) { return "1.4.5", nil }
+	c.events.in.AutoUpdateKinds = func(context.Context) []string { return []string{"grok"} }
+	c.events.in.ChangelogDetected = func(context.Context, map[string]any) {}
+	c.events.in.CLIUpdate = func(context.Context, string, string, string) error { return nil }
+	c.events.in.AgyInstall = func(context.Context, string) (string, error) { return "1.4.5", nil }
+	c.events.in.ObserveRunScreen = func(_ context.Context, run db.Run, kind, _ string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.observed = append(stub.observed, kind+":"+run.ID)
+	}
+	c.events.in.RetainRunState = func(_ context.Context, active []string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.retainRuns = append(stub.retainRuns, active)
+	}
+	c.events.in.RetainBotState = func(_ context.Context, live []string) {
+		stub.mu.Lock()
+		defer stub.mu.Unlock()
+		stub.retainBots = append(stub.retainBots, live)
+	}
 	saved := pendingEventInputs
 	pendingEventInputs = map[string]string{}
 	t.Cleanup(func() { pendingEventInputs = saved })
@@ -529,7 +578,7 @@ func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
-	if n := eventsLoopCount(c); c.events.runtime == nil || n != 3 {
+	if n := eventsLoopCount(c); c.events.runtime == nil || n != 7 {
 		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, n)
 	}
 }
@@ -561,7 +610,7 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 			names = append(names, l.name)
 		}
 	}
-	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair"}) {
+	if !reflect.DeepEqual(names, []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch", "upstream-update", "update-watcher"}) {
 		t.Fatalf("events loops = %v", names)
 	}
 
@@ -575,6 +624,67 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	if got := botStatuses(t, c); len(got) != 1 || got[0]["bot_id"] != "b1" {
 		t.Fatalf("status path must emit bot status through the projection, got %v", got)
+	}
+
+	prior, _ := c.bus.Backlog(0)
+	before := c.deny.Calls()
+	rt.sessions.Round(ctx)
+	if c.deny.Calls() != before+2 {
+		t.Fatalf("the session watch must reach the host only through the denied exec port: %d calls before, %d after", before, c.deny.Calls())
+	}
+	if _, err := c.hostScript(ctx, "far", "true"); err == nil || !strings.Contains(err.Error(), "找不到主機 far") {
+		t.Fatalf("an unknown host must be refused before any exec, got %v", err)
+	}
+	backlog, _ = c.bus.Backlog(0)
+	if len(backlog) != len(prior) {
+		t.Fatalf("a denied probe must not emit anything, got %+v", backlog)
+	}
+
+	before = c.deny.Calls()
+	emitted := rt.upstream.TickAndAutoInstall(ctx)
+	if got := c.deny.Calls() - before; got != 5 {
+		t.Fatalf("three upstream fetches and two version probes must each stop at the denied port, got %d", got)
+	}
+	byKind := map[string]map[string]any{}
+	for _, ev := range emitted {
+		byKind[fmt.Sprint(ev["kind"])] = ev
+	}
+	for _, kind := range []string{"claude", "herdr", "grok"} {
+		if ev := byKind[kind]; ev == nil || ev["notify"] != "error" || ev["latest_version"] != nil {
+			t.Errorf("%s: a denied fetch is reported as an unreachable upstream, got %v", kind, ev)
+		}
+	}
+	if ev := byKind["codex"]; ev == nil || ev["latest_version"] != "0.157.0" || ev["has_update"] != false {
+		t.Errorf("codex reads the changelog input and has no host: %v", ev)
+	}
+	backlog, _ = c.bus.Backlog(0)
+	upstreamEvents := 0
+	for _, ev := range backlog {
+		if ev.Kind == "upstream_update" {
+			upstreamEvents++
+		}
+	}
+	if upstreamEvents != len(emitted) || upstreamEvents != 5 {
+		t.Fatalf("every snapshot reaches the shared bus: %d on the bus, %d returned", upstreamEvents, len(emitted))
+	}
+	if _, err := os.Stat(filepath.Join(c.shadowRoot, upstreamupdate.AttemptsFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("nothing was installed, so no attempt may be recorded: %v", err)
+	}
+	if err := (upstreamInstaller{c}).GrokUpdate(ctx, "local"); err == nil {
+		t.Fatal("grok update must stop at the denied exec port")
+	}
+	if v, ok := (upstreamInstaller{c}).DetectVersion(ctx, "local", "grok"); ok {
+		t.Fatalf("the version must come from a fresh detection, not the cached tools: %q", v)
+	}
+
+	rt.updates.Round(ctx)
+	stub.mu.Lock()
+	if len(stub.retainRuns) != 1 || len(stub.retainBots) != 1 || len(stub.observed) != 0 {
+		t.Fatalf("one update-watcher round prunes per-run and per-bot state once and, without a run pane reader, observes nothing: %v %v %v", stub.retainRuns, stub.retainBots, stub.observed)
+	}
+	stub.mu.Unlock()
+	if v, ok := c.events.in.HostFence(ctx, "local"); !ok || !c.hostIsCurrent(ctx, v) || c.hostIsCurrent(ctx, ports.HostFence{HostID: "local", Generation: v.Generation + 1}) {
+		t.Fatal("a fence is current only while the host keeps its generation")
 	}
 
 	c.start(context.Background())

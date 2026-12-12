@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrintegration"
 )
 
 const (
@@ -71,18 +72,30 @@ type core struct {
 	shadowWork string
 
 	hosts     hostsWiring
+	hostSvc   hostServicesWiring
 	lcRun     lifecycleRunWiring
 	lcObs     lifecycleObserveWiring
 	lcPoll    lifecyclePollWiring
 	lcTurn    lifecycleTurnWiring
 	lcSend    lifecycleSendWiring
+	lcErr     lifecycleErrWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	supBoot   supervisorBootWiring
+	maint     herdrMaintWiring
+	hostUp    hostUpdatesWiring
+	hostHerdr hostHerdrWiring
+	hostIDs   hostIdentitiesWiring
+	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
 	preview   previewWiring
+	pending   apiPendingWiring
+	misc      miscWiring
+	projects  projectsWiring
 	api       apiWiring
 	schedules schedulesWiring
+	triage    releaseTriageWiring
 	events    eventsWiring
 	livesweep livesweepWiring
 
@@ -129,14 +142,30 @@ var domains = []domain{
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
+	{"lifecycle_turnerr", wireLifecycleTurnErr},
+	{"lifecycle_observe_bind", wireLifecycleObserveBind},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
+	{"host_services", wireHostServices},
+	{"host_updates", wireHostUpdates},
+	{"herdr_maintenance", wireHerdrMaint},
+	{"host_herdr", wireHostHerdr},
+	{"host_identities", wireHostIdentities},
+	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
 	{"preview", wirePreview},
+	{"api_pending", wireAPIPending},
+	{"misc_writes", wireMiscWrites},
+	{"projects", wireProjects},
 	{"api", wireAPI},
+	{"projects_api", wireProjectRoutes},
 	{"schedules", wireSchedules},
+	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
 	{"livesweep", wireLivesweep},
+	{"ai_text", wireAIText},
+	{"relay_sweep", wireRelaySweep},
 }
 
 var allowedNil = map[string]string{
@@ -159,6 +188,7 @@ var knownLoops = map[string]string{
 	"quota-codex-poller":      "W2",
 	"quota-claude-poller":     "W2",
 	"quota-grok-poller":       "W2",
+	"quota-muse-poller":       "W2",
 	"quota-agy-poller":        "W2",
 	"agy-login-watcher":       "W2",
 	"agy-identity-poller":     "W2",
@@ -194,7 +224,9 @@ var knownLoops = map[string]string{
 	"herdr-version-poller":    "W6",
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
+	herdrintegration.LoopName: "W6",
 	"schedules-poller":        "W9",
+	"agy-copy-sweep":          "W9",
 	"events-global":           "W8",
 	"hook-inbox-worker":       "W8",
 	"status-repair":           "W8",
@@ -208,6 +240,7 @@ func buildCore(opts options) (*core, error) {
 	if opts.mode != ports.ModeReplay {
 		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
 	}
+	wireShareBudget(opts.mode, nil)
 	if opts.shadowDB == "" || !filepath.IsAbs(opts.shadowDB) {
 		return nil, errors.New("--shadow-db 必須是絕對路徑")
 	}
@@ -374,6 +407,7 @@ func (c *core) validate() error {
 	problems = append(problems, c.events.inputProblems()...)
 	problems = append(problems, c.validateSchedule()...)
 	problems = append(problems, c.lcTurn.inputProblems()...)
+	problems = append(problems, pendingProblems(c.maint.in, "maint.in", "pendingHerdrMaintInputs", pendingHerdrMaintInputs)...)
 	if len(problems) == 0 {
 		return nil
 	}
@@ -389,18 +423,30 @@ type wiring struct {
 func (c *core) wirings() []wiring {
 	return []wiring{
 		{"hosts", c.hosts},
+		{"hostSvc", c.hostSvc},
 		{"lcRun", c.lcRun},
 		{"lcObs", c.lcObs},
 		{"lcPoll", c.lcPoll},
 		{"lcTurn", c.lcTurn},
 		{"lcSend", c.lcSend},
+		{"lcErr", c.lcErr},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"supBoot", c.supBoot},
+		{"hostUp", c.hostUp},
+		{"maint", c.maint},
+		{"hostHerdr", c.hostHerdr},
+		{"hostIDs", c.hostIDs},
+		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},
 		{"preview", c.preview},
+		{"pending", c.pending},
+		{"misc", c.misc},
+		{"projects", c.projects},
 		{"api", c.api},
 		{"schedules", c.schedules},
+		{"triage", c.triage},
 		{"events", c.events},
 		{"livesweep", c.livesweep},
 	}

@@ -104,8 +104,12 @@ func TestSupervisorPortsAreWiredInReplayModeAndNoLongerPending(t *testing.T) {
 			t.Errorf("rt.%s is wired but still listed in pendingPorts (%s)", name, owner)
 		}
 	}
-	if _, ok := c.rt.Maintenance.(supwire.Window); !ok {
-		t.Errorf("rt.Maintenance = %T, want the real window reader", c.rt.Maintenance)
+	gate, ok := c.rt.Maintenance.(herdrSendGate)
+	if !ok || gate.registry != c.hostUp.registry {
+		t.Fatalf("rt.Maintenance = %T, want the herdr update gate over the one registry", c.rt.Maintenance)
+	}
+	if _, ok := gate.MaintenancePort.(supwire.Window); !ok {
+		t.Errorf("behind the gate = %T, want the real window reader", gate.MaintenancePort)
 	}
 	if _, ok := c.sup.w.FailureInbox().(intents.SupervisorInbox); !ok {
 		t.Errorf("intent failures must land in the supervisor inbox, got %T", c.sup.w.FailureInbox())
@@ -225,6 +229,11 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	both := []string{health.KindHostDisconnected, health.KindRemoteGuardPending}
 	slices.Sort(both)
 	hl := c.sup.w.Health
+	if hl.Hosts == nil || hl.Guards == nil {
+		t.Fatal("the hosts wiring supplies the host list and guard pending sources")
+	}
+	wiredHosts, wiredGuards := hl.Hosts, hl.Guards
+	hl.Hosts, hl.Guards = nil, nil
 
 	hl.Pass(ctx)
 	if got := open(); !slices.Equal(got, both) {
@@ -250,6 +259,17 @@ func TestSupervisorHealthKeepsHostAndGuardIncidentsUntilAReadableSourceShowsThem
 	hl.Pass(ctx)
 	if got := open(); len(got) != 0 {
 		t.Fatalf("a valid empty guard snapshot resolves the guard incident, got %v", got)
+	}
+
+	for kind, resource := range watched {
+		if _, _, err := health.OpenIncident(ctx, c.store, kind, resource, "degraded", map[string]any{}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hl.Hosts, hl.Guards = wiredHosts, wiredGuards
+	hl.Pass(ctx)
+	if got := open(); len(got) != 0 {
+		t.Fatalf("the hosts wiring's readable sources have no m4p outage or pending guard, got %v", got)
 	}
 }
 

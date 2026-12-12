@@ -55,7 +55,7 @@ Ubuntu 16 vCPU、約 63 GiB RAM，Rust 1.99.0、上游固定 source `c8e5f6a88ae
 
 最後一個 worker 同時持有多個 worktree 的資料時，不會因 8G 軟預算被驅逐；因此這個預算不足以界定本專案的常駐 RSS。Linux／Mac 的 build/run 採預設加速；實際記憶體使用仍須按此量測與主機狀態評估，不能以 8G 預算推定實際 RSS。大型量測服務完成穩態採樣後由啟動者以記錄的 PID 清理，600 秒閒置退出另以輕量隔離服務驗證，避免長時間占住約 21 GiB。
 
-狀態查詢須帶相同 namespace，例如 `RA_JIT_HOME="$HOME/.cache/agents-manager/blaze" ~/.local/share/agents-manager/blaze/bin/ra-jit status`。遇到產物／診斷差異，以 `AGM_RUST_ENGINE=cargo` 重現，最終以 `scripts/check.sh changed` 與 CI 結果為準。
+狀態查詢須帶相同 namespace，例如 `RA_JIT_HOME="$HOME/.cache/agents-manager/blaze" ~/.local/share/agents-manager/blaze/bin/ra-jit status`。遇到產物／診斷差異，以 `AGM_RUST_ENGINE=cargo` 重現，最終以 `CHECK_RUST=1 scripts/check.sh changed`（推送前不跑，由 lead 安排）與 CI 結果為準。
 
 
 ## sccache 相依快取
@@ -121,6 +121,18 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 - `scripts/go-remote.sh <指令…>`：把目前工作樹（`git ls-files -co --exclude-standard`，含未提交與未追蹤未忽略的檔；`godaemon/` 以外的圖片、字型等媒體檔不送）打包送到遠端 `~/agm-ci/<AM_AGENT_NAME 或使用者>-<工作樹路徑雜湊>/`（每棵工作樹固定一個目錄，先清再解），在其中的 `godaemon/` 執行指令，stdout／stderr 與結束碼原樣帶回；順手清掉遠端超過 24 小時沒動的 `~/agm-ci/*`。`--probe` 只測連線、`--sync-only` 只送檔、`--no-sync` 沿用上次送的目錄。結束碼：3 未設定、75 連不上（ssh 一律 `BatchMode=yes`、`ConnectTimeout=10`）。
 - `scripts/check.sh` 的 go 段：遠端可用時 gofmt 留在本機，其餘（vet、staticcheck、exhaustive、三平台 build／vet、`go test -race`）先送一次檔再逐步走遠端；遠端缺 staticcheck／exhaustive 或版本不同，就照本機那支的版本（本機沒有就用上面釘住的版本）在遠端 `go install`。受影響套件仍在本機用 `go list` 算。沒設定或連不上時印一行說明，退回本機原行為。走遠端時，`changed` 只有 go 部分（或明確跑 `check.sh go`）就不等 `CHECK_MAX_LOAD` 負載閘；還有其他部分時照常等。
 - ops 測試由 `check.sh` 以 `AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE=` 執行，測試裡的 check.sh 不會碰到真的遠端。
+
+### 合併 Go 分支（`scripts/go-merge.sh`，#2564）
+
+`scripts/go-merge.sh [--checked] <分支>`：分支要先推到 origin。在暫時的 worktree 把 `origin/<分支>` rebase 到最新 `origin/main`，跑 `scripts/ci-rules_test.sh` 與遠端 Go 全套（`gofmt -l`、`go build`、`go vet`、`go test -race -count=1`，都是 `./...`），綠了直接推上 `origin/main`（不 force），印出 hash。主樹不動，可以多人同時跑。
+
+- 衝突：列出檔案、還原、exit 3。只有 `docs/GO-DAEMON.md` 與 `scripts/ci-rules.tsv` 兩邊都留；但 `ci-rules.tsv` 合出同一樣式兩列不同內容時只有第一列會生效，一樣 exit 3。
+- 改動屬於 Rust、web、ops 的檢查範圍（照 `scripts/ci-rules.tsv`；`ci-rules.tsv`、`ci-rules-golden.tsv`、`p3_pending*` 除外）就 exit 6：先在分支上跑 `scripts/check.sh changed`，綠了再加 `--checked`。`--checked` 只放行這一關，Go 全套照跑。
+- 別人先推了主幹：重接、只重跑受影響的套件（`scripts/check-go-affected.sh`，與上一輪驗過的內容比），最多 3 次，再撞就 exit 5。推送被拒但主幹沒變也是 exit 5，不重試。
+- 遠端設定同上；沒設定 exit 2，連不上或中途斷線 exit 75，**不退回本機**。每次用新的 `~/agm-merge/run.*`，跑完就刪；`~/agm-merge/w/<k>.d` 是固定名額路徑（8 個），讓 Go 編譯快取不隨目錄失效。不碰 `go-remote.sh` 的 `~/agm-ci`。
+- 檢查失敗 exit 4。staticcheck、exhaustive 與三平台 build 不在這裡跑，分支自己的 `scripts/check.sh changed` 才有。
+
+`scripts/go-merge.sh --stage [基底] <分支>`（go-p3 階段內用這個）：基底預設 `go/stage1`，不可以是 `main`；只給一個名字時那是分支。把分支併進最新的基底（merge commit），遠端 `gofmt -l` 乾淨、`go build ./...` 編得過就推到該基底。不跑測試、`vet` 與 `ci-rules_test.sh`，不看 `--checked`，也不查 `ci-rules.tsv` 重複樣式；撞到別人先推自動重併重編，最多 5 次。其餘（衝突處理、暫時 worktree、遠端目錄、結束碼）同上。
 
 ### schema 守門（Go 版）
 

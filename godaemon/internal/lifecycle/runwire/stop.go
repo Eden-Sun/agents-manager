@@ -3,14 +3,19 @@ package runwire
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/bottrash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/remotepurge"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
 )
 
 type StopHosts struct {
@@ -168,30 +173,26 @@ type StopTrash struct{ B *Base }
 
 var _ stop.Trash = StopTrash{}
 
-func (t StopTrash) inner() stop.Trash {
-	if t.B.Peers.Trash == nil {
-		return nil
+func (t StopTrash) MoveIn(ctx context.Context, bot ports.BotID, kind stop.TrashKind, path string) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
 	}
-	return t.B.Peers.Trash()
+	if t.B.RT.Mode != ports.ModeLive && !within(t.B.DataDir, path) {
+		return "", false, ports.NewPortError(ports.PortUnavailable, "shadow 模式不搬資料目錄以外的 "+path)
+	}
+	return bottrash.MoveInKind(t.B.DataDir, bot, string(kind), path)
 }
 
-func (t StopTrash) MoveIn(ctx context.Context, bot ports.BotID, kind stop.TrashKind, path string) (string, bool, error) {
-	if in := t.inner(); in != nil {
-		return in.MoveIn(ctx, bot, kind, path)
-	}
-	return "", false, ErrNotPorted
+func within(root, path string) bool {
+	root, path = filepath.Clean(root), filepath.Clean(path)
+	return filepath.IsAbs(path) && strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
 func (t StopTrash) AttachmentsDir(bot ports.BotID) string {
 	return filepath.Join(t.B.DataDir, "attachments", bot)
 }
 
-func (t StopTrash) BotDir(bot ports.BotID) (string, error) {
-	if in := t.inner(); in != nil {
-		return in.BotDir(bot)
-	}
-	return "", ErrNotPorted
-}
+func (t StopTrash) BotDir(bot ports.BotID) (string, error) { return t.B.RT.RuntimeMeta.BotDir(bot) }
 
 func (t StopTrash) HandedOffTo(ctx context.Context, bot ports.BotID) (*string, error) {
 	var to *string
@@ -203,30 +204,37 @@ func (t StopTrash) HandedOffTo(ctx context.Context, bot ports.BotID) (*string, e
 	return to, err
 }
 
-func (t StopTrash) ValidateWorkspace(ctx context.Context, workspace string) (string, bool) {
-	if in := t.inner(); in != nil {
-		return in.ValidateWorkspace(ctx, workspace)
+func (t StopTrash) ValidateWorkspace(_ context.Context, workspace string) (string, bool) {
+	if t.B.FoldersRoot == nil {
+		slog.Warn("share folders_root is not wired; restricted share workspace left in place", "dir", workspace)
+		return "", false
 	}
-	return "", false
+	root, err := t.B.FoldersRoot()
+	if err != nil {
+		slog.Warn("could not read share folders_root; restricted share workspace left in place", "dir", workspace, "error", err)
+		return "", false
+	}
+	return core.DaemonOwnedWorkspace(t.B.DataDir, root, t.B.Home, workspace)
 }
 
 func (t StopTrash) GC(ctx context.Context) {
-	if in := t.inner(); in != nil {
-		in.GC(ctx)
-	}
+	bottrash.Sweep(ctx, t.B.Store, t.B.DataDir)
 }
 
 func (t StopTrash) IsSharedHost(ctx context.Context, host ports.HostID) bool {
-	if in := t.inner(); in != nil {
-		return in.IsSharedHost(ctx, host)
+	if host == LocalHost {
+		return false
 	}
-	return true
+	cfg, err := LateConfig{B: t.B}.Host(ctx, host)
+	if err != nil {
+		slog.Warn("shared host flag unreadable; remote bot dir treated as shared and left in place", "host", host, "error", err)
+		return true
+	}
+	return cfg != nil && cfg.SharedSession
 }
 
 func (t StopTrash) RecordRemotePurge(ctx context.Context, bot ports.BotID, host ports.HostID, ok bool, reason string) {
-	if in := t.inner(); in != nil {
-		in.RecordRemotePurge(ctx, bot, host, ok, reason)
-	}
+	remotepurge.Record(ctx, t.B.Store, bot, host, ok, reason)
 }
 
 type SentProofFunc func(ctx context.Context) bool

@@ -58,20 +58,50 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	raw, _ := os.ReadFile(path)
-	want := "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[claude_api]\nenabled = true  # not ours\n"
+	want := "projects = []\n# mine\n[server]\nlisten = '127.0.0.1:9' # keep\nherdr_session = \"shadow\"\n\n[claude_api]\nenabled = true  # not ours\n"
 	if string(raw) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
 }
 
-func TestMissingFileIsRefusedBecauseRustWouldWriteAWholeDefaultFile(t *testing.T) {
+func TestAMissingConfigIsCreatedInPlaceOnFirstLaunchLikeRust(t *testing.T) {
 	path := scratch(t, "")
-	err := openStore(t, path).Update(context.Background(), setHerdr("x"))
-	if !errors.Is(err, config.ErrUnportedRewrite) {
-		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+	s := openStore(t, path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("a missing config must be written on open: %v", err)
 	}
-	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-		t.Fatal("refused write must not create the file")
+	if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+	created, _ := os.ReadFile(path)
+	got, err := config.Parse(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := config.DefaultConfig(); got.Server.HerdrSession != want.Server.HerdrSession || got.Server.Listen != want.Server.Listen {
+		t.Fatalf("created config is not the default:\n%s", created)
+	}
+	if err := s.Update(context.Background(), setHerdr("x")); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `herdr_session = "x"`) {
+		t.Fatalf("update after creation:\n%s", raw)
+	}
+}
+
+func TestADanglingSymlinkIsNotReplacedByADefaultConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.Symlink(filepath.Join(dir, "gone.toml"), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.OpenShadowStore(context.Background(), path, localfs.New()); err == nil {
+		t.Fatal("an unresolvable symlink must be refused")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gone.toml")); !os.IsNotExist(err) {
+		t.Fatal("the link target must not be recreated")
 	}
 }
 
@@ -204,7 +234,7 @@ func TestOwnedArraysEditInPlaceAndUnownedTextSurvives(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	want := "# head\n[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"agents-manager\"\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = [\"--y\"]\n\n[identities.env]\nA = '1'\n"
+	want := "projects = []\n# head\n[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"agents-manager\"\n\n[[hosts]]\nname = 'box'\nssh = 'u@b' # keep me\nherdr_session = \"agents-manager\"\nremote_path = \"\"\n\n[[identities]]\nname = 'cc1'\nkind = 'claude'\nargs = [\"--y\"]\n\n[identities.env]\nA = '1'\n"
 	if string(raw) != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", raw, want)
 	}
@@ -218,7 +248,7 @@ func TestReorderedArrayOfTablesMovesTheBlocksWithTheirComments(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := "# b\n[[hosts]]\nname = 'b'\nssh = 'y'\nherdr_session = 's'\nremote_path = ''\n[[hosts]]\nname = 'a'\nssh = 'x' # a\nherdr_session = 's'\nremote_path = ''\n"
+	want := "projects = []\n# b\n[[hosts]]\nname = 'b'\nssh = 'y'\nherdr_session = 's'\nremote_path = ''\n[[hosts]]\nname = 'a'\nssh = 'x' # a\nherdr_session = 's'\nremote_path = ''\n"
 	if got := string(mustRead(t, path)); !strings.HasPrefix(got, want) {
 		t.Fatalf("got:\n%s\nwant prefix:\n%s", got, want)
 	}
@@ -330,16 +360,14 @@ func TestSymlinkToTheLiveFileIsRefused(t *testing.T) {
 	}
 }
 
-func TestInlineServerTableIsRefusedAndUntouched(t *testing.T) {
-	bad := "server = { listen = '127.0.0.1:9' }\n"
-	path := scratch(t, bad)
-	err := openStore(t, path).Update(context.Background(), setHerdr("x"))
-	if !errors.Is(err, config.ErrUnportedRewrite) {
-		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+func TestInlineServerTableBecomesATableLikeRust(t *testing.T) {
+	path := scratch(t, "server = { listen = '127.0.0.1:9' }\n")
+	if err := openStore(t, path).Update(context.Background(), setHerdr("x")); err != nil {
+		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	if string(raw) != bad {
-		t.Fatalf("file changed: %q", raw)
+	if string(raw) != "projects = []\n\n[server]\nlisten = \"127.0.0.1:9\"\nherdr_session = \"x\"\n" {
+		t.Fatalf("got %q", raw)
 	}
 }
 
@@ -352,7 +380,7 @@ func TestMissingOwnedDefaultIsWrittenLikeRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
-	if string(raw) != "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
+	if string(raw) != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
 		t.Fatalf("got %q", raw)
 	}
 }

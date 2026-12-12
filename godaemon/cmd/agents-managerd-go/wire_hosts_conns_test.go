@@ -125,7 +125,7 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 	if want := []string{"reconcile", "rearm", "before-detect", "before-tighten", "after-tighten", "autostart gpu reconciled"}; !slices.Equal(o.got, want) {
 		t.Fatalf("got %v, want %v", o.got, want)
 	}
-	if got := p.missing(); !slices.Equal(got, []string{"peers.Identities", "peers.Events"}) {
+	if got := p.missing(); len(got) != 0 {
 		t.Fatalf("missing %v", got)
 	}
 }

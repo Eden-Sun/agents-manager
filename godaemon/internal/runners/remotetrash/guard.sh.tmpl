@@ -1,0 +1,20 @@
+H={home}
+trash_untrusted() {{ {fallback}; exit 0; }}
+case "$H" in /*) ;; *) trash_untrusted ;; esac
+case "$T" in "$H"/*) ;; *) trash_untrusted ;; esac
+relative=${{T#"$H"/}}
+current="$H"
+while [ -n "$relative" ]; do
+  component=${{relative%%/*}}
+  case "$component" in ''|.|..) trash_untrusted ;; esac
+  current="$current/$component"
+  [ ! -L "$current" ] || trash_untrusted
+{mk}  case "$relative" in */*) relative=${{relative#*/}} ;; *) relative= ;; esac
+done
+if [ ! -d "$T" ]; then trash_untrusted; fi
+home_real=$(CDPATH= cd "$H" 2>/dev/null && pwd -P) || trash_untrusted
+trash_real=$(CDPATH= cd "$T" 2>/dev/null && pwd -P) || trash_untrusted
+expected="$home_real/${{T#"$H"/}}"
+[ "$trash_real" = "$expected" ] || trash_untrusted
+CDPATH= cd "$T" 2>/dev/null || trash_untrusted
+T=.

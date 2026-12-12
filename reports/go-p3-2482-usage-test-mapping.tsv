@@ -1,0 +1,11 @@
+rust_file	rust_test	go_test	note
+daemon/src/api_bot_turn_cost.rs	context_is_the_last_iteration_after_compaction_and_top_level_otherwise	TestContextIsTheLastIterationAfterCompactionAndTopLevelOtherwise	另補空 iterations、最後一項不是物件、非整數欄位
+daemon/src/api_bot_turn_cost.rs	cache_expiry_is_last_request_plus_the_turns_ttl	TestCacheExpiryIsLastRequestPlusTheTurnsTTL	另補非 3600 的 TTL 與讀不懂的時間
+daemon/src/api_bot_turn_cost.rs	each_turn_row_carries_the_time_of_its_first_request	TestEachTurnRowCarriesTheTimeOfItsFirstRequest	整列比對
+daemon/src/api/native_api_http_tests.rs	api_usage_sums_attempts_and_is_user_only	TestAPIUsageSumsAttemptsAndIsUserOnly；TestAPIUsageAndTimelineRefuseInRustsOrder	整份回應比對；bot 看自己、一般 bot、AGM 都 403
+daemon/src/api_bot/timeline.rs	test_*（5 條）與 golden	（既有）internal/apibot/core/timeline	已在 reports/go-p3-2449c-test-mapping.tsv，本單沒有待補
+daemon/src/api_bot/timeline.rs	get_turn_timeline（Rust 沒有測試）	TestTheTimelineRowsCarryEveryColumnInOrder；TestAPITimelineAnswersTheTurnsBreakdown	逐欄、checkpoint、duration、別顆 bot 的回合
+daemon/src/api.rs	api_bot_usage／api_bot_turn_timeline（原始碼）	TestTheSQLIsRustsVerbatimAndOnlyReads	11 句 SQL 逐字，只有 SELECT
+daemon/src/api.rs	openai 的 usage 語意、compact_at、limits（Rust 沒有測試）	TestAPIUsageReadsTheOpenAIShapeAndItsOwnLimits；TestAPIUsageOfAnUnusedBotIsNullsNotZeros	null 與缺欄、整數與浮點數
+sqlx 0.8.6 解碼規則	（套件行為）	TestValuesTheRustRowTypeCannotHoldAreErrorsNotRoundedNumbers	REAL 進 i64 欄位回錯，訊息逐字
+（Go 新增）	依賴未接／設定讀取失敗／core 未設定	TestAPIUsageWithoutItsPortsIsNotWired；TestAPIUsageFailuresAreUpstreamNotZeros；TestUnconfiguredAPIUsageGoesToRust	503 not_wired、502 upstream、轉 Rust

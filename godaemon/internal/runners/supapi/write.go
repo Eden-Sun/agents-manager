@@ -135,7 +135,7 @@ func postOpsAlert(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		caller = "bot-" + p.BotID
 		id := p.BotID
 		botID = &id
-	case auth.Unauthenticated:
+	case auth.Unauthenticated, auth.Child:
 		return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "principal_unknown"})
 	default:
 		return nil, forbiddenBody(map[string]any{"error": "forbidden", "reason": "principal_unknown"})

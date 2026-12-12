@@ -630,7 +630,7 @@ func (p *Processor) identity(ctx context.Context, e *event) error {
 		return nil
 	}
 	run := *e.run
-	if e.provider == "claude" || e.provider == "agy" {
+	if e.provider == "claude" || e.provider == "agy" || e.provider == "muse" {
 		if err := p.consumeResumeSession(ctx, e.bot, run, k.SessionID); err != nil {
 			return err
 		}

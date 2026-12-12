@@ -73,7 +73,7 @@ func (b *Base) ServicesDeps() lcaux.ServicesDeps {
 	return lcaux.ServicesDeps{Store: b.Store, Herdr: b.RT.HerdrPort, HostRun: LateHostRuntime{B: b}, HostExec: b.RT.HostExec}
 }
 
-type DefaultConnected struct{ v atomic.Bool }
+type DefaultConnected struct{ v *atomic.Bool }
 
 func (d *DefaultConnected) Get() bool { return d.v.Load() }
 

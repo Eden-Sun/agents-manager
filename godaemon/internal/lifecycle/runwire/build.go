@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -23,6 +24,7 @@ const (
 	LoopSurvey     = "survey-watcher"
 
 	StepPurgeDeleted = 140
+	StepHealCLIHooks = 160
 	TrashGCEvery     = 24 * time.Hour
 )
 
@@ -34,6 +36,7 @@ type Options struct {
 	InstallLocalShim func(ctx context.Context, botDir string, names []string) (string, error)
 	RoleOverlayEnv   func(ctx context.Context, bot db.Bot) (map[string]string, error)
 	InterruptHook    func(ctx context.Context, host string) bool
+	DefaultFlag      *atomic.Bool
 }
 
 type Loop struct {
@@ -75,11 +78,15 @@ func Build(b *Base, opts Options) (*Run, error) {
 	if opts.ReadDB == nil {
 		return nil, errors.New("runwire：Options.ReadDB 必填（setup 讀專案與籠子）")
 	}
+	flag := opts.DefaultFlag
+	if flag == nil {
+		flag = new(atomic.Bool)
+	}
 	r := &Run{
 		Base:             b,
 		Watches:          messages.NewPaneWatches(),
 		AlertState:       lcaux.NewAlertState(),
-		DefaultConnected: &DefaultConnected{},
+		DefaultConnected: &DefaultConnected{v: flag},
 		Overlay:          RunOverlay{B: b},
 		Inbox:            InboxPusher{B: b},
 	}
@@ -170,7 +177,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 		InterruptHook:    orInterrupt(opts.InterruptHook),
 		Codex:            SetupCodexHooks{B: b},
 		Hooks:            SetupCLIHooks{B: b},
-		Guard:            SetupRemoteGuard{B: b},
+		Guard:            b.RemoteGuard(),
 		Share:            SetupShare{B: b},
 		Inbox:            SetupInbox{B: b},
 	}
@@ -217,7 +224,7 @@ func (r *Run) Loops() []Loop {
 	return []Loop{
 		{Name: LoopBotTrashGC, Run: r.trashLoop},
 		peerLoop(LoopAgyImages, func(p *Peers) func(context.Context) { return p.AgyImagesLoop }),
-		peerLoop(LoopAttach, func(p *Peers) func(context.Context) { return p.AttachSweepLoop }),
+		{Name: LoopAttach, Run: r.attachLoop},
 		peerLoop(LoopSurvey, func(p *Peers) func(context.Context) { return p.SurveyLoop }),
 	}
 }
@@ -239,6 +246,9 @@ func (r *Run) Recover() []Step {
 			r.Purger.PurgeDeletedBotDirs(ctx)
 			return nil
 		}},
+		{Order: StepShimRefresh, Name: "shim_refresh_at_startup", Run: r.Base.RefreshShims},
+		{Order: StepHealCLIHooks, Name: "grok_agy_hook_heal", Run: r.Base.HealCLIHooks},
+		{Order: StepReconcileAttachments, Name: "attach_reconcile_orphans", Run: r.Base.ReconcileAttachments},
 	}
 }
 

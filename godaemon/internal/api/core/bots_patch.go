@@ -137,7 +137,7 @@ func patchFleetAllowed(ctx context.Context, rt *Runtime, p auth.Principal, id st
 			return false, nil
 		}
 		return rt.Patching.FleetOperatorOver(ctx, p.BotID, *target)
-	case auth.Service, auth.Unauthenticated:
+	case auth.Service, auth.Child, auth.Unauthenticated:
 	}
 	return false, nil
 }
@@ -468,7 +468,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	release = func() {}
 	rt.Emit("bot_changed", map[string]any{"bot_id": id})
 	if in.Name != nil {
-		go rt.Patching.RelabelTab(id)
+		rt.Tasks.Go(context.WithoutCancel(ctx), "relabel bot tab", func(context.Context) { rt.Patching.RelabelTab(id) })
 	}
 	return finishPatch(ctx, rt, id, kind, b, needsRestart, prePatchRev)
 }

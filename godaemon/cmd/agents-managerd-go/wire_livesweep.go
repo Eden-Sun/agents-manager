@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/bgjobsobs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
@@ -130,6 +129,10 @@ func (d liveAgy) Read(ctx context.Context, runID, paneID, source string, lines u
 	return d.io.readForRun(ctx, runID, paneID, ports.PaneReadSource(source), lines)
 }
 
+func (c *core) residentServices(ctx context.Context, run db.Run, pane string) uint32 {
+	return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
+}
+
 func wireLivesweep(c *core) error {
 	if c.store == nil {
 		return errors.New("livesweep needs the core store")
@@ -140,13 +143,12 @@ func wireLivesweep(c *core) error {
 		Grok:    liveGrok{groklive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		Agy:     liveAgy{agylive.Store{DB: c.store, Emit: io.emit, EmitStat: io.emitStatus}, io},
 		Bases:   c.claudeLive,
-		AgyLive: &agylive.Live{Compactions: statusline.NewCompactions(), Banners: agylive.NewBanners()},
+		AgyLive: &agylive.Live{Compactions: c.lcObs.agyCompactions, Banners: agylive.NewBanners()},
 		Jobs: &bgjobsobs.Deps{
-			Counts: c.bgCounts,
-			Services: func(ctx context.Context, run db.Run, pane string) uint32 {
-				return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
-			},
-			Reconcile:     func(_ string, screen uint32) uint32 { return screen },
+			Counts:        c.bgCounts,
+			Services:      c.residentServices,
+			Reconcile:     c.lcObs.hookJobs.Reconcile,
+			RetainHooks:   c.lcObs.hookJobs.RetainRuns,
 			EmitBotStatus: io.emitStatus,
 		},
 	}

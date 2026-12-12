@@ -136,7 +136,7 @@ func parseCacheTTL(kind *string, raw *string) (*int64, error) {
 func promptBot(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	b, attachments, ok := decodePrompt(r)
 	if !ok {
-		deps.Proxy(w, r)
+		rejectJSON(w, r)
 		return
 	}
 	quote, ok := decodeReplyQuote(b.replyQuote)

@@ -18,7 +18,7 @@ var ErrConfigChangedOnDisk = ports.NewPortError(ports.PortConflict, "config.toml
 
 var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config store refuses the live ~/.config/agents-manager/config.toml")
 
-var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config write needs a whole-file rewrite that Go does not port yet; refusing to write")
+var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config.toml cannot be written by Go without losing or misplacing data; keeping the file as it is")
 
 type Store struct {
 	link string
@@ -28,6 +28,7 @@ type Store struct {
 	mu   sync.Mutex
 	cfg  Config
 	base []byte
+	seen []byte
 
 	beforeCommit func()
 	hooks        Hooks
@@ -49,14 +50,45 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 	if err != nil {
 		return nil, err
 	}
-	if base != nil {
-		cfg, err := parseFile(base)
-		if err != nil {
+	if base == nil {
+		if base, err = s.createDefault(ctx); err != nil {
 			return nil, err
 		}
-		s.cfg, s.base = cfg, base
 	}
+	cfg, err := parseFile(s.path, base)
+	if err != nil {
+		return nil, err
+	}
+	s.cfg, s.base, s.seen = cfg, base, base
 	return s, nil
+}
+
+func (s *Store) createDefault(ctx context.Context) ([]byte, error) {
+	text, err := rewrite(DefaultConfig(), nil)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.fs.MkdirAll(ctx, filepath.Dir(s.path), 0o777)
+	unlock, err := s.fs.LockExclusive(ctx, s.path+".lock")
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", s.path, err)
+	}
+	defer func() { _ = unlock.Close() }()
+	if disk, err := s.readDisk(ctx); err != nil || disk != nil {
+		return disk, err
+	}
+	if err := s.fs.WriteFileAtomic(ctx, s.path, text, 0o600); err != nil {
+		return nil, fmt.Errorf("create %s: %w", s.path, err)
+	}
+	disk, err := s.readDisk(ctx)
+	if err == nil && disk == nil {
+		err = fmt.Errorf("read %s after creating it: %w", s.path, fs.ErrNotExist)
+	}
+	return disk, err
+}
+
+func sameDisk(a, b []byte) bool {
+	return (a == nil) == (b == nil) && bytes.Equal(a, b)
 }
 
 func shadowTarget(path string) (string, error) {
@@ -112,7 +144,7 @@ func (s *Store) Get() (Config, error) {
 
 func (s *Store) fresh() (Config, error) {
 	if s.base == nil {
-		return DefaultConfig(), nil
+		return s.cfg.clone(), nil
 	}
 	return Parse(s.base)
 }
@@ -141,14 +173,8 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	if err != nil {
 		return Change{}, err
 	}
-	if !bytes.Equal(disk, s.base) {
-		old := s.cfg
-		if err := s.reloadLocked(disk); err != nil {
-			return Change{}, err
-		}
-		if !Equal(old, s.cfg) {
-			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
-		}
+	if err := s.adoptDisk(ctx, disk); err != nil {
+		return Change{}, err
 	}
 	before, err := s.fresh()
 	if err != nil {
@@ -176,7 +202,7 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	if !Equal(unowned(next), unowned(before)) {
 		return Change{}, fmt.Errorf("%w: edit changes a section Go does not own yet", ErrUnportedRewrite)
 	}
-	text, err := renderOwned(s.base, next)
+	text, err := render(s.base, nil, s.seen, next)
 	if err != nil {
 		return Change{}, fmt.Errorf("render %s: %w", s.path, err)
 	}
@@ -188,19 +214,26 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 	return Change{Before: before, Next: next, Base: base, Written: text}, nil
 }
 
-func (s *Store) reloadLocked(disk []byte) error {
+func (s *Store) adoptDisk(ctx context.Context, disk []byte) error {
 	if disk == nil {
-		s.cfg, s.base = DefaultConfig(), nil
+		s.base = nil
 		return nil
 	}
 	if len(bytes.TrimSpace(disk)) == 0 {
 		return fmt.Errorf("config.toml changed on disk but is blank; keeping the in-memory config")
 	}
-	cfg, err := parseFile(disk)
+	if sameDisk(disk, s.base) {
+		return nil
+	}
+	cfg, err := parseFile(s.path, disk)
 	if err != nil {
 		return fmt.Errorf("config.toml changed on disk and could not be re-read: %w", err)
 	}
-	s.cfg, s.base = cfg, disk
+	old := s.cfg
+	s.cfg, s.base, s.seen = cfg, disk, disk
+	if !Equal(old, cfg) {
+		s.hooks.AuditExternalChange(ctx, s.path, old, cfg)
+	}
 	return nil
 }
 
@@ -222,22 +255,31 @@ func (s *Store) commitLocked(ctx context.Context, text []byte, next Config) erro
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(disk, s.base) {
+	if !sameDisk(disk, s.base) {
 		return ErrConfigChangedOnDisk
 	}
 	if err := s.fs.WriteFileAtomic(ctx, s.path, text, mode); err != nil {
 		return fmt.Errorf("write %s: %w", s.path, err)
 	}
-	s.cfg, s.base = next, text
+	s.cfg, s.base, s.seen = next, text, text
 	return nil
+}
+
+func unresolvableSymlink(ctx context.Context, lfs ports.LocalFS, path string) bool {
+	info, err := lfs.Lstat(ctx, path)
+	return err == nil && info.Mode()&fs.ModeSymlink != 0
+}
+
+func unresolvableSymlinkError(path string) error {
+	return fmt.Errorf("%s 是解析不了的 symlink：拒絕用預設設定蓋掉它（先把連結的目標放回來）", path)
 }
 
 func (s *Store) readDisk(ctx context.Context) ([]byte, error) {
 	if _, err := s.fs.Stat(ctx, s.path); err != nil {
+		if unresolvableSymlink(ctx, s.fs, s.path) {
+			return nil, unresolvableSymlinkError(s.link)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
-			if _, lstatErr := s.fs.Lstat(ctx, s.path); lstatErr == nil {
-				return nil, fmt.Errorf("%s is an unresolvable symlink", s.path)
-			}
 			return nil, nil
 		}
 		return nil, fmt.Errorf("stat %s: %w", s.path, err)

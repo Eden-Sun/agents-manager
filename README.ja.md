@@ -147,7 +147,7 @@ cargo build --release -p agents-managerd
 ## 開発
 
 ```bash
-scripts/check.sh changed    # origin/main との差分のみ検証
+scripts/check.sh changed    # origin/main との差分のみ検証（Rust のビルドは CHECK_RUST=1 のときだけ）
 cargo dev                   # daemon (:7788) と Vite (:5173) を同時起動（停止は cargo down）
 ```
 

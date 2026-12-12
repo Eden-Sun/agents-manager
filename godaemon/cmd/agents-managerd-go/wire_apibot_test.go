@@ -16,6 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -301,6 +302,14 @@ func TestAPIBotRemoteHostRegisteredButNotConnectedIsOffline(t *testing.T) {
 	if known, connected := src.Lookup(ctx, "m4p"); !known || !connected {
 		t.Fatalf("after its connection of the current generation is up = %v, %v", known, connected)
 	}
+	src.peers.Auth = func() apibotAuthority { return nil }
+	if known, connected := src.Lookup(ctx, "m4p"); known || connected {
+		t.Fatalf("an authority source that hands out nothing must fail closed = %v, %v", known, connected)
+	}
+	src.peers.Auth = nil
+	if known, connected := src.Lookup(ctx, "m4p"); known || connected {
+		t.Fatalf("with peers.Auth pulled a live host must read as unknown = %v, %v", known, connected)
+	}
 }
 
 func TestAPIBotRemoteHostReplacedDuringLookupKeepsOneGeneration(t *testing.T) {
@@ -346,6 +355,10 @@ func TestAPIBotPeersAreBoundToTheLifecycleRunDomain(t *testing.T) {
 		t.Fatal("peers.AgentMD is unwired")
 	}
 	project := db.Project{ID: "p-w1a", Host: "local", Path: t.TempDir()}
+	if c.rt.ConfigReader == nil {
+		t.Fatal("W6 assigns rt.ConfigReader in the shadow assembly")
+	}
+	c.rt.ConfigReader = nil
 	if md, err := c.apibot.env.AgentMD(ctx, project); !errors.Is(err, &ports.PortError{Kind: ports.PortUnavailable}) || md != "" {
 		t.Fatalf("ConfigReader 未接時 agent md 要回 PortUnavailable，got %q, %v", md, err)
 	}
@@ -380,9 +393,12 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c.state.Startup.SetReady(false)
 	_ = apibotStep(t, c).run(ctx)
 	peers := c.apibot.peers
-	want := []string{"peers.Messages", "peers.Auth"}
+	want := []string{"peers.Messages"}
 	if got := peers.missing(); !slices.Equal(got, want) {
 		t.Fatalf("unwired peers = %v, want %v", got, want)
+	}
+	if a, ok := peers.Auth().(hostwire.Authority); !ok || a.Manager != c.hosts.auth || a.Conns != hostwire.ConnStatus(c.hosts.link) {
+		t.Fatalf("peers.Auth must be the hosts wiring's authority, got %#v", peers.Auth())
 	}
 	for _, name := range want {
 		if apibotGaps[name] == "" {
@@ -402,7 +418,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	}
 	src := apibotSources{c: c, peers: peers}
 	if known, connected := src.Lookup(ctx, "m4p"); known || connected {
-		t.Fatal("a remote host must be unknown until hostauth is wired")
+		t.Fatal("a remote host missing from the shadow config is unknown")
 	}
 	events := apibotEvents{c: c, peers: peers}
 	events.EmitMessageAdded(ctx, bot, db.Message{ID: "m-dropped"})
