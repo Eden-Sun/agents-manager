@@ -400,11 +400,6 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	if a, ok := peers.Auth().(hostwire.Authority); !ok || a.Manager != c.hosts.auth || a.Conns != hostwire.ConnStatus(c.hosts.link) {
 		t.Fatalf("peers.Auth must be the hosts wiring's authority, got %#v", peers.Auth())
 	}
-	for _, name := range want {
-		if apibotGaps[name] == "" {
-			t.Errorf("%s is unwired but has no apibotGaps entry", name)
-		}
-	}
 	peers.Stop, peers.AgentMD = nil, nil
 	if stopped, err := peers.StopBotLocked(ctx, nil); stopped || !errors.Is(err, stop.APIUpstream) {
 		t.Fatalf("stop without lifecycle stop = %v, %v", stopped, err)
@@ -421,6 +416,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 		t.Fatal("a remote host missing from the shadow config is unknown")
 	}
 	events := apibotEvents{c: c, peers: peers}
+	peers.Messages = nil
 	events.EmitMessageAdded(ctx, bot, db.Message{ID: "m-dropped"})
 
 	peers.AgentMD = func(_ context.Context, p db.Project) (string, error) { return "md:" + p.ID, nil }

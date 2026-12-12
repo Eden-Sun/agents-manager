@@ -47,7 +47,7 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 	_, err := c.lcSend.send.Orchestrator.Prompt(ctx, "b", "hello", "crid-1")
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
-		t.Fatalf("a prompt with no maintenance port must be refused, got %v", err)
+		t.Fatalf("a prompt with no resume gate must be refused, got %v", err)
 	}
 	if got := c.lcSend.send.Missing(); !slices.Equal(got, []string{"ResumeGate"}) {
 		t.Fatalf("Missing() = %v, want exactly the pulled ResumeGate", got)

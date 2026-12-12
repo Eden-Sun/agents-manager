@@ -144,15 +144,25 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
 	}
-	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
-		t.Fatalf("the shadow assembly's live host must serve the write in Go: %d hits=%d", code, hits)
+	prev := schedulesFrom
+	schedulesFrom = func(c *core) schedulesSources {
+		d := prev(c)
+		d.Starter = nil
+		return d
 	}
-	fakeSchedulesSources(t)
 	c.loops = nil
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
+	if code := post(); code != http.StatusTeapot || hits != 1 {
+		t.Fatalf("an incomplete host must proxy the write to Rust: %d hits=%d", code, hits)
+	}
+	schedulesFrom = prev
+	c.loops = nil
+	if err := wireSchedules(c); err != nil {
+		t.Fatal(err)
+	}
+	if code := post(); code != http.StatusUnprocessableEntity || hits != 1 {
 		t.Fatalf("with a live host Go must serve the write: %d hits=%d", code, hits)
 	}
 }
