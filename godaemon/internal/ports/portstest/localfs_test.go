@@ -124,3 +124,28 @@ func TestFakeLocalFSLetsContentAndIdentityChangeBetweenReads(t *testing.T) {
 		t.Fatalf("identity = %+v, %v", got, err)
 	}
 }
+
+func TestFakeAtomicCheckCanReadAndRejectTheCurrentFile(t *testing.T) {
+	f := NewFakeLocalFS(NewCallLog())
+	f.Mkdir("/config")
+	f.Seed("/config/config.toml", []byte("old"), 0600)
+	ctx := context.Background()
+	reject := errors.New("changed")
+	err := f.WriteFileAtomicChecked(ctx, "/config/config.toml", []byte("new"), 0600, func() error {
+		b, err := f.ReadFile(ctx, "/config/config.toml", 0)
+		if err != nil {
+			return err
+		}
+		if string(b) != "old" {
+			return errors.New("unexpected contents")
+		}
+		return reject
+	})
+	if !errors.Is(err, reject) {
+		t.Fatalf("err=%v", err)
+	}
+	b, err := f.ReadFile(ctx, "/config/config.toml", 0)
+	if err != nil || string(b) != "old" {
+		t.Fatalf("disk=%q err=%v", b, err)
+	}
+}

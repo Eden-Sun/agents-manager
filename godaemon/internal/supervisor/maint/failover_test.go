@@ -132,6 +132,30 @@ func TestAnUnavailableResponderHandsItsStaleApprovalsToPatrol(t *testing.T) {
 	}
 }
 
+func TestReassignedApprovalStoresExactInboxIntegers(t *testing.T) {
+	s := shadowStore(t, "")
+	approval := pendingApproval(t, s, "fixture", "")
+	id := approvalEvent(t, s, "approval:"+approval+":requested", 600)
+	const want = `[24644474,9007199254740993]`
+	execSQL(t, s, "UPDATE supervisor_inbox SET payload_json=? WHERE id=?",
+		`{"approval_id":"fixture","counts":`+want+`}`, id)
+
+	if moved, err := ReassignStaleApprovals(t.Context(), s, "needs_login", nil); err != nil || moved != 1 {
+		t.Fatalf("reassign: moved=%d err=%v", moved, err)
+	}
+	raw := scalarString(t, s, "SELECT payload_json FROM supervisor_inbox WHERE id=?", id)
+	var payload struct {
+		Counts json.RawMessage `json:"counts"`
+		ToRole string          `json:"to_role"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.ToRole != "patrol" || string(payload.Counts) != want {
+		t.Fatalf("stored payload = %s, want to_role=patrol and counts=%s", raw, want)
+	}
+}
+
 func TestTheFiveMinuteLineIsExactOnThePathThatActuallyRuns(t *testing.T) {
 	s := shadowStore(t, "")
 	ctx := context.Background()

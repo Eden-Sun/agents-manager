@@ -174,8 +174,11 @@ func TestARemoteAgyStartSurvivesABrokenHooksFileWithoutOverwritingIt(t *testing.
 	if b.read(hooks) != "{ not json" || b.exists(settings) {
 		t.Fatal("讀不懂的檔不覆寫，後面的檔也不寫")
 	}
-	if !b.exists(dispatcher) {
-		t.Fatal("前提：安裝確實走到 dispatcher 之後")
+	if n := b.sent("F=" + hosts.SHQuote(hooks) + "\n"); n != 1 {
+		t.Fatalf("預檢應讀取一次 hooks.json，實際收到 %d 次", n)
+	}
+	if b.sent("AM_AGY_DISPATCH_OK") != 0 || b.exists(dispatcher) || b.sent("AM_UPDATE_OK") != 0 {
+		t.Fatal("預檢失敗後不可安裝 dispatcher 或寫入設定檔")
 	}
 }
 

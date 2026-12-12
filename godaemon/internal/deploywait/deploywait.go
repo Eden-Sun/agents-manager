@@ -1,7 +1,9 @@
 package deploywait
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -55,8 +57,12 @@ func (s *Service) save(ctx context.Context, w *Wait) {
 			err = nil
 		}
 	} else {
+		state := *w
+		if state.Blockers == nil {
+			state.Blockers = []Blocker{}
+		}
 		var raw []byte
-		if raw, err = serdejson.Marshal(w); err == nil {
+		if raw, err = serdejson.Marshal(&state); err == nil {
 			err = s.FS.WriteFileAtomic(ctx, p, raw, 0o600)
 		}
 	}
@@ -76,7 +82,7 @@ func (s *Service) load(ctx context.Context) *Wait {
 		return nil
 	}
 	var w Wait
-	if err := serdejson.Unmarshal(raw, &w); err != nil {
+	if err := decodeWait(raw, &w); err != nil {
 		aside := filepath.Join(filepath.Dir(p), File+".corrupt-"+strings.ReplaceAll(db.Now(), ":", ""))
 		if re := s.FS.Rename(ctx, p, aside); re != nil {
 			slog.Error("deploy wait state is corrupt and could not be moved aside", "path", p, "error", err, "rename_error", re)
@@ -89,6 +95,21 @@ func (s *Service) load(ctx context.Context) *Wait {
 		w.SwapAnnouncedAt = map[string]string{}
 	}
 	return &w
+}
+
+func decodeWait(raw []byte, w *Wait) error {
+	stored := struct {
+		*Wait
+		Blockers json.RawMessage `json:"blockers"`
+	}{Wait: w}
+	if err := serdejson.Unmarshal(raw, &stored); err != nil {
+		return err
+	}
+	if bytes.Equal(stored.Blockers, []byte("null")) {
+		w.Blockers = []Blocker{}
+		return nil
+	}
+	return serdejson.Unmarshal(stored.Blockers, &w.Blockers)
 }
 
 type refusal struct {

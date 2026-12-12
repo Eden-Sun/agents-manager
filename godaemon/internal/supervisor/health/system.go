@@ -26,7 +26,7 @@ func NoteBlind(dataDir string, failed []string) {
 func BlindNow(dataDir string) []string {
 	blindProbes.mu.Lock()
 	defer blindProbes.mu.Unlock()
-	return append([]string(nil), blindProbes.m[dataDir]...)
+	return append([]string{}, blindProbes.m[dataDir]...)
 }
 
 func dedupSorted(in []string) []string {

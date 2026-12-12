@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostherdr"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/hostloops"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrintegration"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrmaint"
@@ -59,7 +58,7 @@ func (c *core) refreshHerdrVersion(ctx context.Context, host string) {
 	if err != nil || fence == nil {
 		return
 	}
-	versions := hostloops.MgrVersions{Mgr: c.hosts.conns.mgr, Exec: c.rt.HostExec, Cache: c.hosts.tools}
+	versions := hostVersions(c.rt.HostExec, c.hosts.auth, c.hosts.tools, c.hosts.conns.mgr)
 	versions.Refresh(ctx, host, *fence, versions.ProbeCLI(ctx, host, *fence))
 }
 
