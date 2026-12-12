@@ -103,7 +103,8 @@ func TestRestorableTokensAreTheAllowlist(t *testing.T) {
 	}
 }
 
-func TestTheMacVerifyScriptEmbedsTheCurrentBackupListScript(t *testing.T) {
+func macVerifyBackupListScript(t *testing.T) string {
+	t.Helper()
 	raw, err := os.ReadFile("../../../../scripts/ops/host-baseline-sync-mac-verify.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +120,11 @@ func TestTheMacVerifyScriptEmbedsTheCurrentBackupListScript(t *testing.T) {
 	if n < 0 {
 		t.Fatal("AM_LIST_SH heredoc not closed")
 	}
-	if text[from:from+n+1] != RenderBackupListSh() {
-		t.Fatal("the Go backup list script drifted from the Rust one embedded in host-baseline-sync-mac-verify.sh")
+	return text[from : from+n+1]
+}
+
+func TestTheMacVerifyScriptEmbedsTheCurrentBackupListScript(t *testing.T) {
+	if got, want := RenderBackupListSh(), macVerifyBackupListScript(t); got != want {
+		t.Fatalf("backup list script differs from the Mac verifier (got %d bytes, want %d)", len(got), len(want))
 	}
 }

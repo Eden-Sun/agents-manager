@@ -413,3 +413,28 @@ func TestDeputySQLMatchesTheRustFileVerbatim(t *testing.T) {
 		t.Error("deputy thresholds drifted from am-config")
 	}
 }
+
+func TestCapUnreadableWarningMarkerSurvivesDeputyRedirect(t *testing.T) {
+	f := newDeputyFx(t)
+	id := f.request(120*time.Second, "cap-wait")
+	f.exec("UPDATE relay_requests SET error='previous error' WHERE id=?", id)
+	if err := CapUnreadable(f.ctx, f.store, id); err != nil {
+		t.Fatal(err)
+	}
+	f.status(f.manager, "working")
+	f.deps.DeputySweep(f.ctx)
+	if to, _ := f.target(id); to != f.deputy {
+		t.Fatalf("not redirected: %s", to)
+	}
+	got := f.str("SELECT error FROM relay_requests WHERE id=?", id)
+	if got == nil || *got != capUnreadablePrefix+"previous error" {
+		t.Fatalf("error=%v", got)
+	}
+	if err := CapReadable(f.ctx, f.store, id); err != nil {
+		t.Fatal(err)
+	}
+	got = f.str("SELECT error FROM relay_requests WHERE id=?", id)
+	if got == nil || *got != "previous error" {
+		t.Fatalf("restored error=%v", got)
+	}
+}

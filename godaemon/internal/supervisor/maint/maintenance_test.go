@@ -2,6 +2,7 @@ package maint
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -371,5 +372,23 @@ func TestAcquireRefusesBadRequestsBeforeTouchingTheApproval(t *testing.T) {
 	}
 	if got := scalarString(t, s, "SELECT COUNT(*) FROM supervisor_leases"); got != "0" {
 		t.Fatalf("a refused request must not take a lease: %s", got)
+	}
+}
+
+func TestSafetyEncodesEmptyHeldLeasesAsJSONArray(t *testing.T) {
+	safety, err := deps(shadowStore(t, "")).Safety(context.Background(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(safety)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(fields["held_leases"]); got != "[]" {
+		t.Fatalf("held_leases = %q, want []", got)
 	}
 }

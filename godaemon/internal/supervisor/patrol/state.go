@@ -2,10 +2,10 @@ package patrol
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -175,8 +175,8 @@ func runJSON(r *db.Run) any {
 }
 
 func InboxEventJSON(e store.InboxRow) map[string]any {
-	var payload any
-	if err := json.Unmarshal([]byte(e.PayloadJSON), &payload); err != nil {
+	payload, err := serdejson.DecodeAny(e.PayloadJSON)
+	if err != nil {
 		payload = map[string]any{}
 	}
 	var wake any

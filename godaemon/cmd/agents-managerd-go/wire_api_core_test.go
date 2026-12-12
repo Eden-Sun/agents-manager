@@ -71,14 +71,13 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	github := s.c.api.state.GitHub
 	t.Cleanup(func() { s.c.api.state.GitHub = github })
 	s.c.api.state.GitHub = nil
-	sources := stateSourcesWhat(s)
 	for name, c := range map[string]struct {
 		err  error
 		what string
 	}{
-		"Sources.Config":   {func() error { _, err := s.Config(ctx); return err }(), sources},
-		"Sources.RunValue": {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), sources},
-		"Sources.Top":      {func() error { _, err := s.Top(ctx); return err }(), sources},
+		"Sources.Config":   {func() error { _, err := s.Config(ctx); return err }(), "github"},
+		"Sources.RunValue": {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), "github"},
+		"Sources.Top":      {func() error { _, err := s.Top(ctx); return err }(), "github"},
 	} {
 		wantPortUnavailable(t, name, c.err, c.what)
 	}
@@ -88,14 +87,6 @@ func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	if rev, known := s.PolicyRevNow(dbBot(), nil, false); !known || rev == "" {
 		t.Fatal("the policy revision needs no wiring and is always known")
 	}
-}
-
-func stateSourcesWhat(s apiStateSources) string {
-	var names []string
-	for _, g := range s.missing() {
-		names = append(names, g.source)
-	}
-	return "stateview.Sources: " + strings.Join(names, ", ")
 }
 
 func TestTheStateViewRefusesUntilItsSourcesAreWired(t *testing.T) {
@@ -108,7 +99,7 @@ func TestTheStateViewRefusesUntilItsSourcesAreWired(t *testing.T) {
 	t.Cleanup(func() { c.api.state.GitHub = github })
 	c.api.state.GitHub = nil
 	_, err := c.api.runtime.Views.StateJSON(ctx)
-	wantPortUnavailable(t, "StateJSON", err, stateSourcesWhat(apiStateSources{c}))
+	wantPortUnavailable(t, "StateJSON", err, "github")
 	if _, err = c.api.runtime.Views.HostBaseline(ctx); err != nil {
 		t.Fatalf("HostBaseline reads the wired settings: %v", err)
 	}
@@ -148,5 +139,5 @@ func TestTheStateViewPastAWiredConfigStillRefusesInsteadOfPanicking(t *testing.T
 		}
 	}()
 	_, err := v.StateJSON(context.Background())
-	wantPortUnavailable(t, "StateJSON past Config", err, stateSourcesWhat(apiStateSources{c}))
+	wantPortUnavailable(t, "StateJSON past Config", err, "github")
 }

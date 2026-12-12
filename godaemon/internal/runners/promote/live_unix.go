@@ -2,11 +2,7 @@
 
 package promote
 
-import (
-	"context"
-	"log/slog"
-	"os"
-)
+import "context"
 
 func LocateLive(ctx context.Context, pids []int64, home string, envOf func(ctx context.Context, pid int64) (map[string]string, bool)) (Located, error) {
 	var found []Located
@@ -27,18 +23,4 @@ func LocateLive(ctx context.Context, pids []int64, home string, envOf func(ctx c
 		}
 	}
 	return PickLive(found)
-}
-
-func RemoveCreated(paths []string, allow func(path string) error) {
-	for _, path := range paths {
-		if err := allow(path); err != nil {
-			slog.Warn("promote recovery may not remove a staged copy", "path", path, "error", err)
-			continue
-		}
-		if st, err := os.Stat(path); err == nil && st.IsDir() {
-			_ = os.RemoveAll(path)
-		} else {
-			_ = os.Remove(path)
-		}
-	}
 }

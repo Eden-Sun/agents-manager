@@ -15,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
@@ -88,6 +89,7 @@ type Service struct {
 	watchSeq    uint64
 	ticks       map[string]uint64
 	wg          sync.WaitGroup
+	stopping    bool
 }
 
 func New(d Deps) (*Service, error) {
@@ -109,7 +111,22 @@ func New(d Deps) (*Service, error) {
 func (s *Service) EnableRemoteAttach()       { s.remoteOK.Store(true) }
 func (s *Service) RemoteAttachEnabled() bool { return s.remoteOK.Load() }
 
-func (s *Service) Wait() { s.wg.Wait() }
+func (s *Service) Wait() {
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	s.wg.Wait()
+}
+
+func (s *Service) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping || s.d.Lifetime.Err() != nil {
+		return false
+	}
+	s.wg.Add(1)
+	return true
+}
 
 func isRemote(host string) bool { return host != db.LocalHost }
 
@@ -481,6 +498,10 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 	if s.d.SnapshotOnly {
 		return nil, conflictErr("preview_unavailable", nil)
 	}
+	if !s.begin() {
+		return nil, &ports.LcError{Kind: ports.LcUnavailable, Message: "preview is shutting down"}
+	}
+	defer s.wg.Done()
 	bot, err := s.topLevelBot(ctx, botID)
 	if err != nil {
 		return nil, err
@@ -693,7 +714,11 @@ func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[st
 	now := db.Now()
 	r := Row{BotID: botID, Host: host, PaneID: &paneID, Port: port, Dir: &dir, Status: StatusStarting.String(), StartedAt: &now, UpdatedAt: now, Source: SourceSpawned, Kind: &kind, Command: &cmd}
 	if err := put(ctx, s.d.Store, r); err != nil {
-		env.ClosePane(ctx, paneID)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupWait)
+		defer cancel()
+		if !env.ClosePane(cleanup, paneID) {
+			slog.Warn("preview: cannot close an unregistered pane", "pane", paneID)
+		}
 		return nil, upErr(err)
 	}
 	s.emitChanged(ctx, r)
@@ -733,13 +758,17 @@ func (s *Service) disconnectLocked(ctx context.Context, r Row) *Row {
 }
 
 func (s *Service) Stop(ctx context.Context, botID string) (map[string]any, error) {
+	if !s.begin() {
+		return nil, &ports.LcError{Kind: ports.LcUnavailable, Message: "preview is shutting down"}
+	}
+	defer s.wg.Done()
 	if _, err := s.topLevelBot(ctx, botID); err != nil {
 		return nil, err
 	}
 	if err := s.refuseHandedOff(ctx, botID); err != nil {
 		return nil, err
 	}
-	if !s.StopForBot(ctx, botID) {
+	if !s.stopForBot(ctx, botID) {
 		return nil, conflictErr("preview_stop_failed", map[string]any{"bot_id": botID})
 	}
 	body := offBody()
@@ -748,10 +777,15 @@ func (s *Service) Stop(ctx context.Context, botID string) (map[string]any, error
 }
 
 func (s *Service) StopForBot(ctx context.Context, botID string) bool {
-	if s.d.SnapshotOnly {
+	if !s.begin() {
 		return false
 	}
-	if s.botIsHandedOff(ctx, botID) {
+	defer s.wg.Done()
+	return s.stopForBot(ctx, botID)
+}
+
+func (s *Service) stopForBot(ctx context.Context, botID string) bool {
+	if s.d.SnapshotOnly || s.botIsHandedOff(ctx, botID) {
 		return false
 	}
 	s.gate.Lock()
@@ -1189,16 +1223,16 @@ func (s *Service) unwatch(botID string, gen uint64) {
 
 func (s *Service) spawnWatcher(botID string) bool {
 	s.mu.Lock()
-	if _, ok := s.watched[botID]; ok {
+	if _, ok := s.watched[botID]; ok || s.stopping || s.d.Lifetime.Err() != nil {
 		s.mu.Unlock()
 		return false
 	}
+	s.wg.Add(1)
 	s.watchSeq++
 	gen := s.watchSeq
 	s.watched[botID] = gen
 	s.mu.Unlock()
 	ctx := s.d.Lifetime
-	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer s.unwatch(botID, gen)

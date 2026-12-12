@@ -18,7 +18,7 @@ func TestIsSharedHostReadsTheConfigFlagLikeRustIsShared(t *testing.T) {
 	c := hostsCore(t)
 	ctx := context.Background()
 	if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
-		cfg.Hosts = append(cfg.Hosts, config.HostCfg{Name: "shared", SSH: "u@shared", HerdrSession: "am-shared", SharedSession: true})
+		cfg.Hosts = append(cfg.Hosts, config.HostCfg{Name: "shared", SSH: "u@shared", SSHPort: 22, HerdrSession: "am-shared", SharedSession: true})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
