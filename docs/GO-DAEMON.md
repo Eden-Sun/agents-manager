@@ -3201,3 +3201,13 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 - 砍行程的守門都在 `memproc.Service.Kill`（重新取樣、同一顆行程、herdr 樹內、不是 herdr／daemon／bot）；pid 與 signal 的格式在查主機之前先擋。shadow 下取樣與送訊號都被拒。
 - `c.misc.mem` 的 `Processes(ctx, host)` 與 `Sample(ctx)` 本機、遠端都能用，是 `GET /api/mem`、`GET /api/mem/processes` 遠端部分的待接點。
 - stop-hook 逐主機（`local` 在前，其餘照設定檔順序）、逐 codex 身份回報；安裝與讀取都走 `lcRun.run.Base` 的 `Codex()`／`RemoteCodex(fence)`（`lifecycle/clihooks`），與啟動 bot 時同一把 CODEX_HOME 鎖；`config.toml` 只做文字層編輯。codex 版本用 `cliupdate.Real.Version`，讀不到就不帶失敗策略。shadow 下不讀使用者家目錄，本機項目一律 `unavailable`、`trust` 回 502。
+
+## muse 地基（go-p3，#2564 M1，`internal/muse`）
+
+- `muse.go`＝`crates/am-base/src/muse.rs`（模型清單、額度、指令列），`identity.go`＝`muse_identity.rs`（身分、環境隔離、登入判讀、版本、影子目錄腳本），`hook.go`＝`muse_hook.rs`（hook 設定、payload 整形、從 session log 補使用者訊息）。只有純函式與受限讀檔，還沒有呼叫端；kind 清單、啟動、hook 子命令、模型與額度的輪詢由後面的單接。
+- `ensure_shadow`（在主機上執行 `ShadowSH`）不在這裡，留給啟動那張單。
+- `LoginScreen` 的欄位與 `runners/loginassist.Screen` 相同、可直接轉型；定義放這裡是因為 Rust 的 `login_assist` 會呼叫 muse 的解析，反過來匯入會循環。
+- `Option<bool>`／`Option<String>` 改成 `(值, 有沒有)`；`IsBackgroundThread`、`DataDir` 的 `XDG_DATA_HOME`、`Enrich` 的目錄以空字串代表沒有（Rust 對空字串與 `None` 的結果相同）。`Latest` 解析失敗時，冒號後面是 Go 的 JSON 錯誤文字，其餘錯誤訊息與 Rust 相同。
+- `testdata/cases.json` 是輸入，`testdata/rust_golden.txt` 是 Rust 對每一筆的輸出（一行一筆 JSON），`rust_test.go` 逐位元組比對。重產：在 `crates/am-base/src/lib.rs` 暫時加 `#[cfg(test)] #[path = "../../../godaemon/internal/muse/testdata/golden_gen.rs"] mod muse_golden_gen;`，跑 `cargo test -p am-base --lib muse_golden_gen -- --nocapture`，取 `GOLDEN ` 開頭的行、去掉前綴寫回，再還原 `lib.rs`。
+- 常數、事件表、`SHADOW_FN_SH` 與 `catalog_script` 另外直接讀 Rust 原始碼比對，`ShadowFnSH` 也比對 herdr shim 內嵌的那份；三個 Rust 檔與 muse fixtures 在 `scripts/ci-rules.tsv` 會觸發 Go。
+- 對照表 `reports/go-p3-m1-test-mapping.tsv`。
