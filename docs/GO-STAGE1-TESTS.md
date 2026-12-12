@@ -163,6 +163,7 @@
 | L-46 | agy 登入失效：對話框只標 blocked 不按鍵；舊世代的失敗不改現在的登入狀態；只標 bot 自己的身份；限流或 API 錯不算登出 | `I/runners/agyauth`、`I/agyscreen/dialog.go` | `D/runners/agy_auth/tests.rs` 10 條 | 中 | haiku |
 | L-47 | `rewind` 路由：影子模式不送鍵；缺依賴不送鍵；第一則、上一個 session 的目標拒絕 | `I/api/rewind` | `D/runners/rewind/tests.rs` 7 條 | 中 | haiku |
 | L-48 | recheck 關機時取消：已開始的 DB 寫入不是整筆完成就是整筆回滾，不留半套；還沒開始的寫入不再開始；重開機後再 recheck 一次結果正確、佇列不重送。在「讀完畫面」「交易中」「提交後、發事件前」三點各取消一次 | `I/runners/recheck`、`C/wire_api_recheck.go` | 刻意不同，見第 10 節 | 高 | ember |
+| L-49 | 送鍵途中請求斷線（prompt、建議句、草稿、text、送鍵、compact、login、low-priority）：在「等 bot 鎖」「剛拿到鎖」「打完字、Enter 之前」「Enter 之後」四點各取消一次。前兩點零送鍵、零記帳並放鎖；後兩點 Enter 送出、記帳做完、只送一次。low-priority 等鎖時斷線再按一次，`/low-priority` 只送出一次 | `I/lifecycle/prompt/slash.go` 的 `detachAfterLock`、`I/lifecycle/prompt/orchestrate.go`、`I/lowpriority/lpops/press.go` | 刻意不同，見第 10 節 | 高 | ember |
 
 ## 3. bots：API 核心
 
@@ -183,7 +184,7 @@
 | B-13 | pending-question 轉上游時帶齊 RuntimeIdentity、Identity、HerdrSession；漏一個要紅 | `C/wire_api_pending.go` | 同上 | 中 | haiku |
 | B-14 | `I/api/axumjson` 與 serde_json 的錯誤原文：語法錯、型別錯、缺欄、重複欄、陣列形式、行列位置、欄位路徑各一組固定輸入與預期字串；多餘欄位照收；415、413（純文字）、空 body；讀 body 中斷時保留已讀部分 | `I/api/axumjson` | `D/api/extractor_rejection_tests.rs`；第 11 節補黃金檔 | 中 | ember |
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
-| B-16 | `stateview`：`limit_hit` 逐顆查與 Rust 批次版同結果；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
+| B-16 | `/api/state` 的 `limit_hit` 用批次版：查詢次數不隨 bot 數增加；順序與長度對得上 bot；低優先權放行中的 bot 仍回撞限；欠帳寫不進去時 5 秒內不重試；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
 | B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
 
