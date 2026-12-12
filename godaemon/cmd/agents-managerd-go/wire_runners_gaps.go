@@ -13,7 +13,6 @@ const (
 
 var runnersGaps = map[string]string{
 	gapPaneWatch:                "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	gapCodexNotice:              "life：c.lcRun.peers.ScheduleCodexNoticeCapture 未指派",
 	"HerdrPort.SessionSnapshot": "host：ports.HerdrPort 沒有 session.snapshot；runnerHerdr 認到有這個方法的實作就用，沒有時對帳與 pane 掃描整輪不做、不清任何紀錄",
 	"probe sockets":             "host：HerdrProbeClients.Sockets 與 probews.Sessions.SocketOf；未接前探測用的 workspace 認不出來",
 	"grok probe client":         "host：ports.HerdrPaneInfo 沒有 agent_status，grok 額度探測開不了 pane",
@@ -25,8 +24,6 @@ var runnersGaps = map[string]string{
 	"shim refresh":              "host：主機連上後 remote purge 已接、shim refresh 未接",
 	"isolated instance":         "life：c.lcRun.run.Base.Instance 是空的；remote trash／purge 與 Purger 用同一個值，切 live 前要給隔離實例名",
 	"models-refresh":            "Rust 沒有週期迴圈，是 /models 沒命中快取時才起的單次工作；c.run.modelsRefresh 已建，api 的 models handler 要呼叫它",
-	"events and herdrrecovery":  "pendingEventInputs.Reconcile、pendingRecoveryInputs.PassLock 可從 c.run.reconcile.runner 取，兩張表不在這件的檔案範圍",
-	"herdr maintenance owned":   "pendingHerdrMaintInputs.Owned 可用 loadSupervisorOwned，表不在這件的檔案範圍",
 }
 
 func runnerHookUnwired(what string, args ...any) {

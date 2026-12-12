@@ -15,7 +15,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/responder"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorowned"
 )
 
 const herdrMaintArmOrder = 205
@@ -59,16 +58,7 @@ func (g retirementGuard) RetirementBlock(ctx context.Context, botID string) (*st
 func (c *core) herdrMaintGuard() herdrmaint.Guard { return retirementGuard{c.store} }
 
 func (c *core) retireOwned(ctx context.Context) (reconcile.RetireOwned, error) {
-	var owned *supervisorowned.Owned
-	err := c.store.Read(func(q db.CoreConn) error {
-		var err error
-		owned, err = supervisorowned.Load(ctx, q)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return owned, nil
+	return loadSupervisorOwned(ctx, c.store)
 }
 
 func (c *core) herdrMaintRetirer() herdrmaint.Retirer {
