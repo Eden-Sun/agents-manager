@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="${HERE}/daemon-health.sh"
+PASS=0
+FAIL=0
+. "${HERE}/../test-assertions.sh"
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/daemon-health-test.XXXXXX")"
+trap '/bin/rm -rf "${TMP}"' EXIT
+
+mkdir -p "${TMP}/bin" "${TMP}/data"
+cat > "${TMP}/bin/curl" <<'STUB'
+#!/bin/bash
+url=""
+for a in "$@"; do
+    url="$a"
+done
+case "${url}" in
+    */api/session)
+        printf '{"token":"tok-1","port":7788}\n200' ;;
+    */api/healthz)
+        printf '%s\n%s' "${STUB_HEALTHZ_BODY:-{\"ok\":true}}" "${STUB_HEALTHZ_CODE:-200}" ;;
+    */api/supervisor/health)
+        printf '%s' "${STUB_SUP_HEALTH_CODE:-200}" ;;
+    */api/supervisor)
+        printf '{"last_deploy":{"sha_full":"%s","dirty":%s}}\n200' "${STUB_SHA:-abc}" "${STUB_DIRTY:-false}" ;;
+esac
+STUB
+chmod +x "${TMP}/bin/curl"
+
+rc=0
+CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine rust >/dev/null 2>"${TMP}/err" || rc=$?
+equals "預設未設 selector 符合 rust 且健康" "0" "${rc}"
+
+printf 'go\n' > "${TMP}/data/daemon.engine"
+rc=0
+CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine rust >/dev/null 2>"${TMP}/err" || rc=$?
+equals "selector=go 時預期 rust 應失敗" "1" "${rc}"
+
+rc=0
+CURL_BIN="${TMP}/bin/curl" STUB_SHA="1111111111111111111111111111111111111111" STUB_DIRTY=false \
+    bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine go --require-sha "1111111111111111111111111111111111111111" --require-clean >/dev/null 2>"${TMP}/err" || rc=$?
+equals "go 健康檢查含 SHA 與 clean 通過" "0" "${rc}"
+
+rc=0
+CURL_BIN="${TMP}/bin/curl" STUB_SHA="1111111111111111111111111111111111111111" STUB_DIRTY=true \
+    bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine go --require-clean >/dev/null 2>"${TMP}/err" || rc=$?
+equals "dirty 時 --require-clean 失敗" "1" "${rc}"
+
+rc=0
+CURL_BIN="${TMP}/bin/curl" STUB_HEALTHZ_CODE=503 STUB_HEALTHZ_BODY='{"ok":false}' \
+    bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" >/dev/null 2>"${TMP}/err" || rc=$?
+equals "/api/healthz 503 時失敗" "1" "${rc}"
+
+echo "${PASS} passed, ${FAIL} failed"
+[ "${FAIL}" -eq 0 ]
