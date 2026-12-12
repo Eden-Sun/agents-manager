@@ -32,6 +32,16 @@ type AgyCopies interface {
 	SweepCopies(ctx context.Context, botID *string) (int, error)
 }
 
+type copyDiscarder interface {
+	DiscardOrRegisterBase(ctx context.Context, host string, identity *string, botID, id string)
+}
+
+func (b *BaseService) discardCopy(ctx context.Context, host string, bot *db.Bot, id string) {
+	if d, ok := b.agy.Copies.(copyDiscarder); ok {
+		d.DiscardOrRegisterBase(ctx, host, bot.Identity, bot.ID, id)
+	}
+}
+
 type AgyPrompts interface {
 	PromptRelayedQueueable(ctx context.Context, botID ports.BotID, text, clientRequestID string, relayFrom *string, queueClass ports.QueueClass) (ports.PromptOut, error)
 }
@@ -82,6 +92,10 @@ func (b *BaseService) copyAgy(ctx context.Context, bot *db.Bot, src string) (cop
 	}
 	copied, err := b.agy.Copies.CloneConversation(ctx, host, bot.Identity, src, cwd)
 	if err != nil {
+		var orphan *agycopy.OrphanCopyError
+		if errors.As(err, &orphan) {
+			b.discardCopy(ctx, host, bot, orphan.ID)
+		}
 		reason := "base_snapshot_copy_failed"
 		if agycopy.IsSQLite3Missing(err) {
 			reason = agycopy.SQLite3Missing

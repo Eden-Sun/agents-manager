@@ -26,6 +26,10 @@ type HostIdentities struct {
 
 var _ start.Identities = HostIdentities{}
 
+func (i HostIdentities) LookupIdentity(ctx context.Context, host, name string) (*ports.IdentityInfo, error) {
+	return i.Lookup(ctx, host, name)
+}
+
 func (i HostIdentities) ForHost(ctx context.Context, host, name string) *ports.IdentityInfo {
 	info, err := i.Lookup(ctx, host, name)
 	if err != nil {

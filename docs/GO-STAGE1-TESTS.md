@@ -362,6 +362,8 @@
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
+| proj | agy 對話複本：複製腳本送出後任何失敗都用 `WithoutCancel` 加限時的 ctx 補刪；補刪無法確認時（沒回 `AGY_GONE` 或遠端逾時）以 `purpose='base'` 補登記，讓下一輪清理收掉（補登記也失敗記含 id 的 warn）；登記失敗同理。`PUT /api/bots/{id}/base-snapshot` 用 `WithoutCancel`，斷線不中止已開始的複製（見「共用」列） | 登記失敗留下沒登記的複本、永遠不清；斷線時本機子行程被殺在半路 | 固定，測試見 P-14 |
+| proj | agy 身份查不到、讀取出錯或 kind 不是 agy：複製直接回錯不退回預設目錄；清理跳過該組、記 warn、登記保留 | 退回預設 HOME 找檔、找不到也算刪成功並刪掉登記，真正的複本留在身份目錄 | 固定，測試見 P-14 |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
 
 ## 11. 等 Rust 建置恢復才能做

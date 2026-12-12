@@ -18,6 +18,12 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/trust"
 )
 
+type runStartAgyIdentities struct{ runwire.HostIdentities }
+
+func (a runStartAgyIdentities) ForHost(ctx context.Context, host, name string) (*ports.IdentityInfo, error) {
+	return a.LookupIdentity(ctx, host, name)
+}
+
 func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 	peers := c.lcRun.peers
 	identities := runwire.HostIdentities{
@@ -42,7 +48,7 @@ func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 		return err
 	}
 	copies, err := agycopy.New(agycopy.Deps{
-		Store: c.store, Exec: c.rt.HostExec, Hosts: scheduleAgyHosts{c.hosts.authority}, Identities: identities,
+		Store: c.store, Exec: c.rt.HostExec, Hosts: scheduleAgyHosts{c.hosts.authority}, Identities: runStartAgyIdentities{identities},
 	})
 	if err != nil {
 		return err

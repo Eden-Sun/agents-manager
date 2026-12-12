@@ -1,6 +1,7 @@
 package schedules
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
@@ -49,7 +50,7 @@ func getBaseSnapshot(w http.ResponseWriter, r *http.Request) {
 
 func lockBaseSnapshot(w http.ResponseWriter, r *http.Request) {
 	if b, ok := baseService(w, r); ok {
-		v, e := b.Lock(r.Context(), r.PathValue("id"), lockedBy(r))
+		v, e := b.Lock(context.WithoutCancel(r.Context()), r.PathValue("id"), lockedBy(r))
 		reply(w, http.StatusOK, v, e)
 	}
 }

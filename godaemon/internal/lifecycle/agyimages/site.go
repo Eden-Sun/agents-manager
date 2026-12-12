@@ -44,8 +44,8 @@ func (s *Service) identityHome(ctx context.Context, host string, identity *strin
 	if name == "" {
 		return "", false
 	}
-	id := s.d.Identities.ForHost(ctx, host, name)
-	if id == nil || id.Kind != "agy" {
+	id, err := s.d.Identities.ForHost(ctx, host, name)
+	if err != nil || id == nil || id.Kind != "agy" {
 		return "", false
 	}
 	return tools.AgyIdentityHome(id.Env)

@@ -2,6 +2,7 @@ package runwire
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
@@ -66,6 +67,10 @@ func (e LaunchEffects) AgyClone(ctx context.Context, bot db.Bot, host, from, cwd
 	}
 	id, err := e.AgyCopies.CloneConversation(ctx, host, bot.Identity, from, &cwd)
 	if err != nil {
+		var orphan *agycopy.OrphanCopyError
+		if errors.As(err, &orphan) {
+			e.AgyCopies.DiscardOrRegisterBase(ctx, host, bot.Identity, bot.ID, orphan.ID)
+		}
 		code := "base_fork_failed"
 		if agycopy.IsSQLite3Missing(err) {
 			code = agycopy.SQLite3Missing
@@ -75,5 +80,8 @@ func (e LaunchEffects) AgyClone(ctx context.Context, bot db.Bot, host, from, cwd
 	err = e.Store.Write(ctx, func(q db.CoreConn) error {
 		return agycopy.RecordCopy(ctx, q, id, bot.ID, host, bot.Identity, "run", &runID)
 	})
+	if err != nil {
+		e.AgyCopies.DiscardOrRegisterBase(ctx, host, bot.Identity, bot.ID, id)
+	}
 	return start.AgyCopy{SessionID: id, Err: err}
 }

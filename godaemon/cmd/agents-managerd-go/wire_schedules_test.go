@@ -43,6 +43,7 @@ func hasLoop(c *core, name string) bool {
 
 func TestSchedulesBuildsItsLiveHostInTheShadowAssembly(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	c := shadowCore(t, nil)
 	if c.schedules.live == nil || apischedules.ConfiguredHost() == nil {
 		t.Fatal("the shadow assembly wires every schedules source, so the live host must exist")
@@ -57,6 +58,7 @@ func TestSchedulesBuildsItsLiveHostInTheShadowAssembly(t *testing.T) {
 
 func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	fakeSchedulesSources(t)
 	c := shadowCore(t, nil)
 	w := c.schedules.live
@@ -79,6 +81,7 @@ func TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller(t *testing.T) {
 
 func TestSchedulesPollerStartsAndJoinsOnShutdown(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
+	t.Setenv(deps.P2GroupsEnv, "schedules")
 	fakeSchedulesSources(t)
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
 	if !hasLoop(c, "schedules-poller") {

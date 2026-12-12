@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -170,9 +171,11 @@ func wireSchedules(c *core) error {
 	}
 	runner := schedules.NewRunner(c.store, host)
 	apischedules.ConfigureWithBase(c.store, runner, host, base)
-	c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
-	if base != nil {
-		c.loops = append(c.loops, loop{name: "agy-copy-sweep", restartable: true, run: base.SweepLoop})
+	if deps.P2GroupEnabled("schedules") {
+		c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
+		if base != nil {
+			c.loops = append(c.loops, loop{name: "agy-copy-sweep", restartable: true, run: base.SweepLoop})
+		}
 	}
 	c.schedules.live = &schedulesLive{runner: runner, host: host}
 	return nil
@@ -244,13 +247,8 @@ func (h scheduleAgyHosts) RemotePath(_ context.Context, fence ports.HostFence) s
 
 type scheduleAgyIdentities struct{ hostwire.Identities }
 
-func (i scheduleAgyIdentities) ForHost(ctx context.Context, host, name string) *ports.IdentityInfo {
-	info, err := i.IdentityForHost(ctx, host, name)
-	if err != nil {
-		slog.Warn("agy copies: identity unreadable", "host", host, "error", err)
-		return nil
-	}
-	return info
+func (i scheduleAgyIdentities) ForHost(ctx context.Context, host, name string) (*ports.IdentityInfo, error) {
+	return i.IdentityForHost(ctx, host, name)
 }
 
 func (scheduleAgyIdentities) LocalHome() string { return apiLocalHome() }

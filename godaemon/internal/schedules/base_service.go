@@ -165,6 +165,9 @@ func (b *BaseService) lockLatest(ctx context.Context, bot *db.Bot, by string) (*
 		return err
 	})
 	if err != nil {
+		if bot.Kind == "agy" {
+			b.discardCopy(ctx, copiedOn, bot, sid)
+		}
 		return nil, dbErr(err)
 	}
 	if bot.Kind == "agy" {
