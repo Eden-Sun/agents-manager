@@ -396,6 +396,9 @@ func TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn(t *testing
 		t.Fatal("the projection alone must not start the events runtime")
 	}
 	c.events.in.Prompt = promptSaved
+	if err := wireEvents(c); err != nil || c.events.runtime == nil {
+		t.Fatalf("every input wired must build the runtime, got %v %v", c.events.runtime, err)
+	}
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +601,7 @@ func fillEventInputs(t *testing.T, c *core) *eventsStub {
 	return stub
 }
 
-func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
+func TestEventsRuntimeWaitsForEveryEventInput(t *testing.T) {
 	c := shadowCore(t, nil)
 	fillEventInputs(t, c)
 	c.events.runtime = nil
@@ -609,18 +612,18 @@ func TestEventsRuntimeWaitsForTheBotStatusProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := eventsLoopCount(c); c.events.runtime != nil || n != 0 {
-		t.Fatalf("a status path that cannot project bot_status must not start: runtime=%v loops=%d", c.events.runtime, n)
+		t.Fatalf("缺一個事件輸入時 runtime 不可啟動: runtime=%v loops=%d", c.events.runtime, n)
 	}
 	c.events.in.Prompt = promptSaved
-	if err := c.validate(); err != nil {
-		t.Fatal(err)
-	}
 	wireStatusInputs(t, c)
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
 	if n := eventsLoopCount(c); c.events.runtime == nil || n != 7 {
-		t.Fatalf("the runtime must follow once the projection exists: runtime=%v loops=%d", c.events.runtime, n)
+		t.Fatalf("輸入齊全時 runtime 必須跟著建好: runtime=%v loops=%d", c.events.runtime, n)
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -667,6 +670,25 @@ func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	}
 	if got := botStatuses(t, c); len(got) != 1 || got[0]["bot_id"] != "b1" {
 		t.Fatalf("status path must emit bot status through the projection, got %v", got)
+	}
+
+	herdrCLI := "herdr 0.9.2"
+	localFence, err := c.hosts.auth.Fence(ctx, "local")
+	if err != nil || localFence == nil {
+		t.Fatalf("local fence: %v %v", localFence, err)
+	}
+	if !c.hosts.tools.Publish(ctx, c.hosts.auth, "local", tools.HostTools{
+		Tools: map[string]tools.ToolInfo{
+			"claude": {Installed: true},
+			"grok":   {Installed: true},
+		},
+		HerdrCLI: &herdrCLI,
+		ShellIdentities: []tools.Identity{{
+			Name: "cc1", Kind: "claude",
+			Env: map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()},
+		}},
+	}, *localFence) {
+		t.Fatal("publish local tools")
 	}
 
 	prior, _ := c.bus.Backlog(0)
