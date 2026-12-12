@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { fmtDateTime, userTimeZone } from '../lib/userTime'
 import { utcOffsetLabel } from '../lib/timeZone'
 import type { Bot, BotKind } from '../api/types'
@@ -69,11 +69,24 @@ function goRebind(from: HTMLElement, botId: string) {
 
 export function IdentityMoreMenu({ general, danger }: { general?: ReactNode; danger?: ReactNode }) {
   const t = useT()
+  const [open, setOpen] = useState(false)
+  const bodyId = useId()
   if (!general && !danger) return null
   return (
-    <details className="identity-more">
-      <summary>{t('更多')}</summary>
-      <span className="identity-more-body">
+    <>
+      <button
+        type="button"
+        className={`mini-btn identity-more-btn${open ? ' is-open' : ''}`}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t('更多')}
+        <span className="identity-more-caret" aria-hidden="true">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      <span id={bodyId} className="identity-more-body" hidden={!open}>
         {general ? (
           <span className="identity-menu-group">
             <span className="identity-menu-label">{t('一般')}</span>
@@ -87,7 +100,7 @@ export function IdentityMoreMenu({ general, danger }: { general?: ReactNode; dan
           </span>
         ) : null}
       </span>
-    </details>
+    </>
   )
 }
 
