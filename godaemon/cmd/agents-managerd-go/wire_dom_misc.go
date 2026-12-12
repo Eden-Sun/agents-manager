@@ -8,6 +8,7 @@ type miscDomain struct {
 	misc      miscWiring
 	events    eventsWiring
 	livesweep livesweepWiring
+	updates   updatesWiring
 }
 
 func (d miscDomain) wirings() []wiring {
@@ -19,6 +20,7 @@ func (d miscDomain) wirings() []wiring {
 		{"misc", d.misc},
 		{"events", d.events},
 		{"livesweep", d.livesweep},
+		{"updates", d.updates},
 	}
 }
 
@@ -66,5 +68,6 @@ var miscLoops = map[string]string{
 	"title-poller":            "W8",
 	"update-watcher":          "W8",
 	"upstream-update":         "W8",
+	"upstream-refresh":        "M2b",
 	"claude-session-watch":    "W8",
 }

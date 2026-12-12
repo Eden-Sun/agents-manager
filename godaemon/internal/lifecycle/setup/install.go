@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -50,10 +51,19 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 			sigLine = "printf '%s' " + hosts.SHQuote(sig) + " > \"$D/" + file + "\"\n"
 		}
 	}
+	museHooks := ""
+	if bot.Kind == muse.Kind {
+		hooks, err := muse.HooksJSON(shellJoin([]string{p.HookSH, muse.Kind, bot.ID, RemoteTokenSlot}), false)
+		if err != nil {
+			return p, err
+		}
+		museHooks = "cat > \"$D/" + muse.HooksFile + "\" <<'AM_MUSE_HOOKS_EOF'\n" + hooks +
+			"\nAM_MUSE_HOOKS_EOF\nchmod 600 \"$D/" + muse.HooksFile + "\"\n"
+	}
 	script := "set -e\numask 077\nD=" + hosts.SHQuote(p.Dir) +
 		"\nmkdir -p \"$D\"\nchmod 700 \"$D\"\nchmod go-rwx \"$D\"/* 2>/dev/null || true\ncat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
 		"AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n" + string(settings) +
-		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + "KG=" + hosts.SHQuote(p.KillGuard) +
+		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + museHooks + "KG=" + hosts.SHQuote(p.KillGuard) +
 		"\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n" + d.Guard.Script() +
 		"AM_KILL_GUARD_EOF\nchmod 700 \"$KT\"\nmv -f \"$KT\" \"$KG\"\nprintf 'AM_INSTALLED\\n'\n"
 	out, err := d.sshExec(ctx, h, script)
@@ -108,22 +118,42 @@ func (d Deps) installShim(ctx context.Context, bot db.Bot, project db.Project) (
 	if err != nil {
 		return "", err
 	}
-	sync := func(names []string) error {
-		r, err := herdrshim.SyncRemote(ctx, d.Exec, h.Fence, []string{p.Dir}, names, true)
-		if err == nil && len(r.Failed) > 0 {
-			err = errors.New("remote shim install failed: " + strings.Join(r.Failed, ", "))
-		}
-		return err
-	}
-	if err := sync(herdrShimNames()); err != nil {
+	if err := d.syncRemoteShims(ctx, h, p.Dir, herdrShimNames()); err != nil {
 		return "", err
 	}
 	for _, o := range optional {
-		if err := sync(o.names); err != nil {
+		if err := d.syncRemoteShims(ctx, h, p.Dir, o.names); err != nil {
 			logger.Warn("could not install the remote "+o.what, "bot", bot.Name, "host", project.Host, "error", err)
 		}
 	}
 	return p.Dir + "/bin", nil
+}
+
+func (d Deps) syncRemoteShims(ctx context.Context, h Host, botDir string, names []string) error {
+	r, err := herdrshim.SyncRemote(ctx, d.Exec, h.Fence, []string{botDir}, names, true)
+	if err == nil && len(r.Failed) > 0 {
+		err = errors.New("remote shim install failed: " + strings.Join(r.Failed, ", "))
+	}
+	return err
+}
+
+func (d Deps) localMuseArgs(ctx context.Context, bot db.Bot, dir string, parts []string) ([]string, error) {
+	if runtime.GOOS == "windows" {
+		logger.Warn("the muse shim needs a POSIX shell; the bot starts without hooks", "bot", bot.Name)
+		return nil, nil
+	}
+	hooks, err := muse.HooksJSON(shellJoin(parts), true)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, muse.HooksFile)
+	if err := d.FS.WriteFileAtomic(ctx, path, []byte(hooks), 0o600); err != nil {
+		return nil, err
+	}
+	if _, err := d.InstallLocalShim(ctx, dir, []string{herdrshim.NameMuse}); err != nil {
+		return nil, err
+	}
+	return muse.HookArgs(path), nil
 }
 
 func (d Deps) remoteCodexPaths(ctx context.Context, env map[string]string, h Host, root string) (codexHome, command string, err error) {
@@ -234,7 +264,10 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 			d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
 		}
 	case muse.Kind:
-		return muse.HookArgs(shellJoin([]string{paths.HookSH, muse.Kind, bot.ID, RemoteTokenSlot}), false)
+		if err := d.syncRemoteShims(ctx, h, paths.Dir, []string{herdrshim.NameMuse}); err != nil {
+			return nil, err
+		}
+		return muse.HookArgs(paths.Dir + "/" + muse.HooksFile), nil
 	}
 	return nil, nil
 }
@@ -324,7 +357,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
 		}
 	case muse.Kind:
-		return muse.HookArgs(shellJoin(parts(muse.Kind)), true)
+		return d.localMuseArgs(ctx, bot, dir, parts(muse.Kind))
 	}
 	return nil, nil
 }

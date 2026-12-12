@@ -317,23 +317,24 @@ func TestWhatGoCannotReproduceIsForwardedUntouched(t *testing.T) {
 	f := setup(t)
 	for _, c := range []struct {
 		body    string
+		status  int
 		headers []string
 	}{
-		{`{"at":"yesterday"}`, nil},
-		{`{"at":" 2026-09-15T02:00:00Z"}`, nil},
-		{`{"at":"2026-09-15 02:00:00Z"}`, nil},
-		{`{"at":"2026-02-30T02:00:00Z"}`, nil},
-		{`{"at":1}`, nil},
-		{`{"extra":1}`, nil},
-		{``, nil},
-		{`{}`, []string{"Content-Type", "text/plain"}},
-		{`{}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "tok"}},
+		{`{"at":"yesterday"}`, 400, nil},
+		{`{"at":" 2026-09-15T02:00:00Z"}`, 400, nil},
+		{`{"at":"2026-02-30T02:00:00Z"}`, 400, nil},
+		{`{"at":1}`, 422, nil},
+		{``, 400, nil},
+		{`{}`, 415, []string{"Content-Type", "text/plain"}},
 	} {
-		*f.sent = nil
 		code, _ := f.do("b", c.body, c.headers...)
-		if code != http.StatusTeapot || len(*f.sent) != 1 || (*f.sent)[0] != "POST /api/bots/b/read "+c.body {
+		if code != c.status || len(*f.sent) != 0 {
 			t.Fatal(c, code, *f.sent)
 		}
+	}
+	code, _ := f.do("b", `{}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "tok")
+	if code != http.StatusTeapot || len(*f.sent) != 1 || (*f.sent)[0] != "POST /api/bots/b/read {}" {
+		t.Fatal(code, *f.sent)
 	}
 	if got := f.kinds(); got != "" {
 		t.Fatal(got)

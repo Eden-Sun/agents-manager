@@ -65,17 +65,10 @@ func TestRemoteHooksLeaveOutTheLargeLLMCallEvent(t *testing.T) {
 	hookOf(t, cfg, "Stop")
 }
 
-func TestHookArgsPassOneConfigOverride(t *testing.T) {
-	args, err := HookArgs("cmd", true)
-	if err != nil || len(args) != 2 || args[0] != "-c" {
-		t.Fatal(args, err)
+func TestHookArgsPointAtTheHooksFile(t *testing.T) {
+	if got, want := HookArgs("/d/bots/b1/muse-hooks.json"), []string{"-c", "hooks=@/d/bots/b1/muse-hooks.json"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
-	key, raw, _ := strings.Cut(args[1], "=")
-	want, err := serdejson.MarshalString(HooksConfig("cmd", true))
-	if err != nil || key != "hooks" || raw != want {
-		t.Errorf("%s=%s, want %s (%v)", key, raw, want, err)
-	}
-	parsed(t, raw)
 }
 
 func TestNormalizeAliasesTurnIDAsPromptIDAndIsIdempotent(t *testing.T) {

@@ -1,6 +1,10 @@
 package main
 
 var miscP2Routes = map[string][]string{
+	"updates-read": {
+		"GET /api/changelog",
+		"GET /api/upstream-updates",
+	},
 	"build-remote": {
 		"GET /api/build/remote",
 		"POST /api/build/remote/test",

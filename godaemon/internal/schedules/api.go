@@ -50,7 +50,7 @@ func IsBaseNotPorted(e *apierr.Error) bool {
 	return e != nil && e.Status == http.StatusNotImplemented && e.Body["reason"] == "base_snapshot_not_ported"
 }
 
-func checkCRID(crid string) *apierr.Error {
+func CheckCRID(crid string) *apierr.Error {
 	if !cridRE.MatchString(crid) {
 		return badRequest("client_request_id 要是 1 到 128 個字元（英數字與 - _ . :）")
 	}
@@ -120,9 +120,10 @@ func NewAPI(store *db.CoreStore, runner *Runner, host Host) *API {
 }
 
 type SlotIn struct {
-	Time  string  `json:"time"`
-	Label string  `json:"label"`
-	Until *string `json:"until,omitempty"`
+	_     struct{} `serde:"Slot"`
+	Time  string   `json:"time"`
+	Label string   `json:"label" serde:"default"`
+	Until *string  `json:"until,omitempty" serde:"default"`
 }
 
 type SpecIn struct {
@@ -135,18 +136,19 @@ type SpecIn struct {
 }
 
 type CreateInput struct {
-	ClientRequestID   string `json:"client_request_id"`
-	Name              string `json:"name"`
-	Prompt            string `json:"prompt"`
-	BotID             string `json:"bot_id"`
-	TZ                string `json:"tz"`
-	Spec              SpecIn `json:"spec"`
-	Notify            string `json:"notify"`
-	ClearAfter        bool   `json:"clear_after"`
-	FromBase          bool   `json:"from_base"`
-	RetryCount        int64  `json:"retry_count"`
-	RetryIntervalMins int64  `json:"retry_interval_mins"`
-	RetryDeadlineMins int64  `json:"retry_deadline_mins"`
+	_                 struct{} `serde:"CreateIn"`
+	ClientRequestID   string   `json:"client_request_id"`
+	Name              string   `json:"name"`
+	Prompt            string   `json:"prompt"`
+	BotID             string   `json:"bot_id"`
+	TZ                string   `json:"tz"`
+	Spec              SpecIn   `json:"spec"`
+	Notify            string   `json:"notify" serde:"default"`
+	ClearAfter        bool     `json:"clear_after" serde:"default"`
+	FromBase          bool     `json:"from_base" serde:"default"`
+	RetryCount        int64    `json:"retry_count" serde:"default"`
+	RetryIntervalMins int64    `json:"retry_interval_mins" serde:"default"`
+	RetryDeadlineMins int64    `json:"retry_deadline_mins" serde:"default"`
 }
 
 func DefaultCreateInput() CreateInput {
@@ -202,7 +204,7 @@ func (a *API) requireEligible(ctx context.Context, q db.CoreConn, botID, project
 }
 
 func (a *API) Create(ctx context.Context, projectID string, in CreateInput) (*Schedule, *apierr.Error) {
-	if e := checkCRID(in.ClientRequestID); e != nil {
+	if e := CheckCRID(in.ClientRequestID); e != nil {
 		return nil, e
 	}
 	if e := checkText(in.Name, in.Prompt); e != nil {
@@ -452,18 +454,19 @@ func (a *API) head(ctx context.Context, key string) (*Schedule, *apierr.Error) {
 }
 
 type PatchInput struct {
-	Name              *string `json:"name"`
-	Prompt            *string `json:"prompt"`
-	BotID             *string `json:"bot_id"`
-	TZ                *string `json:"tz"`
-	Spec              *SpecIn `json:"spec"`
-	Notify            *string `json:"notify"`
-	ClearAfter        *bool   `json:"clear_after"`
-	FromBase          *bool   `json:"from_base"`
-	RetryCount        *int64  `json:"retry_count"`
-	RetryIntervalMins *int64  `json:"retry_interval_mins"`
-	RetryDeadlineMins *int64  `json:"retry_deadline_mins"`
-	Enabled           *bool   `json:"enabled"`
+	_                 struct{} `serde:"PatchIn"`
+	Name              *string  `json:"name"`
+	Prompt            *string  `json:"prompt"`
+	BotID             *string  `json:"bot_id"`
+	TZ                *string  `json:"tz"`
+	Spec              *SpecIn  `json:"spec"`
+	Notify            *string  `json:"notify"`
+	ClearAfter        *bool    `json:"clear_after"`
+	FromBase          *bool    `json:"from_base"`
+	RetryCount        *int64   `json:"retry_count"`
+	RetryIntervalMins *int64   `json:"retry_interval_mins"`
+	RetryDeadlineMins *int64   `json:"retry_deadline_mins"`
+	Enabled           *bool    `json:"enabled"`
 }
 
 func (a *API) Patch(ctx context.Context, key string, in PatchInput) (map[string]any, *apierr.Error) {
@@ -703,7 +706,7 @@ type RunInput struct {
 
 func (a *API) RunNow(ctx context.Context, key string, in RunInput) (map[string]any, *apierr.Error) {
 	if in.ClientRequestID != "" {
-		if e := checkCRID(in.ClientRequestID); e != nil {
+		if e := CheckCRID(in.ClientRequestID); e != nil {
 			return nil, e
 		}
 	}

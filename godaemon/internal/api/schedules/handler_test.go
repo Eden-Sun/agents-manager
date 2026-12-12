@@ -2,7 +2,6 @@ package schedules
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -94,23 +93,6 @@ func TestRebindRequiresScheduleIDsAndBotID(t *testing.T) {
 	w := send(http.MethodPost, "/api/projects/p1/schedules/rebind", `{"bot_id":"b2"}`, "X-AM-Token", handlerToken)
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("rebind without schedule_ids = %d %s", w.Code, w.Body)
-	}
-}
-
-func TestBodyReaderLimitsAndDecodesOnce(t *testing.T) {
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"schedule_ids":["a"],"bot_id":"b"}`))
-	raw, e := readBody(r)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if got, _ := io.ReadAll(r.Body); len(got) != 0 {
-		t.Fatal("body should be consumed once by readBody")
-	}
-	if e := requireFields(raw, "schedule_ids", "bot_id"); e != nil {
-		t.Fatal(e.Status)
-	}
-	if e := requireFields(raw, "missing"); e == nil || e.Status != http.StatusUnprocessableEntity {
-		t.Fatal("missing field must be 422")
 	}
 }
 
