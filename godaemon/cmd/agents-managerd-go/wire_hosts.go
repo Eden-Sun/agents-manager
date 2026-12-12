@@ -186,12 +186,14 @@ func wireHosts(c *core) error {
 		step{order: 10, name: "external-access-start", run: func(ctx context.Context) error {
 			return c.startExternalAccess(ctx, store, external)
 		}},
-		step{order: 80, name: "hosts-apply-config", run: func(context.Context) error {
+		step{order: 80, name: "hosts-apply-config", run: func(ctx context.Context) error {
 			cfg, err := store.Get()
 			if err != nil {
 				return err
 			}
-			conns.mgr.Apply(hostwire.HostCfgs(cfg.Hosts))
+			cfgs := hostwire.HostCfgs(cfg.Hosts)
+			conns.mgr.Apply(cfgs)
+			c.rebaseActiveRunHostEpochs(ctx, cfgs)
 			return nil
 		}},
 	)

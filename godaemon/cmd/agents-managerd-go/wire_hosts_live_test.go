@@ -18,10 +18,12 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
@@ -525,6 +527,135 @@ func TestLiveStartupProbesLocalHerdrBeforeReconcileAndLateConnectAutostartsOnce(
 		c.events.runtime.global.Established(context.Background(), hosts.LocalHost, "am", events.Role{Main: true}, true)
 		if n := lock.count("b-auto-late"); n != 1 {
 			t.Fatalf("reconnect must not re-run autostart, got %d", n)
+		}
+	})
+}
+
+func runHostGeneration(t *testing.T, c *core, runID string) *int64 {
+	t.Helper()
+	var run *db.Run
+	if err := c.store.Read(func(q db.CoreConn) error {
+		var err error
+		run, err = db.Fetch[db.Run](context.Background(), q, runID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return run.HostGeneration
+}
+
+func fencedEvents(t *testing.T, c *core) []map[string]any {
+	t.Helper()
+	backlog, _ := c.bus.Backlog(0)
+	var out []map[string]any
+	for _, ev := range backlog {
+		if ev.Kind != "hook_fenced" {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(ev.Data(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, payload)
+	}
+	return out
+}
+
+func TestLiveStartupRebasesActiveRemoteRunEpochsAndKeepsHostChangeGuard(t *testing.T) {
+	t.Run("live", func(t *testing.T) {
+		c := liveHostCore(t, "[[hosts]]\nname = \"gpu\"\nssh = \"u@gpu1\"\nherdr_session = \"am\"", nil)
+		ctx := context.Background()
+		err := c.store.Write(ctx, func(q db.CoreConn) error {
+			for _, stmt := range []string{
+				"INSERT INTO projects(id,path,label,host,created_at) VALUES('p-gpu','/remote','gpu','gpu','2026-10-04T00:00:00.000Z')",
+				"INSERT INTO projects(id,path,label,host,created_at) VALUES('p-loc','/local','loc','local','2026-10-04T00:00:00.000Z')",
+				"INSERT INTO bots(id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES('b-gpu','p-gpu','gpu-bot','claude','[]',0,1,'tok','2026-10-04T00:00:00.000Z')",
+				"INSERT INTO bots(id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES('b-gpu2','p-gpu','gpu-bot2','claude','[]',0,1,'tok3','2026-10-04T00:00:00.000Z')",
+				"INSERT INTO bots(id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES('b-loc','p-loc','loc-bot','claude','[]',0,1,'tok2','2026-10-04T00:00:00.000Z')",
+				"INSERT INTO runs(id,bot_id,state,agent_status,pane_id,started_at,host,host_generation) VALUES('r-active','b-gpu','running','working','%1','2026-10-04T10:00:00.000Z','gpu',111)",
+				"INSERT INTO runs(id,bot_id,state,agent_status,pane_id,started_at,host,host_generation) VALUES('r-ended','b-gpu','exited','idle','%2','2026-10-04T09:00:00.000Z','gpu',111)",
+				"INSERT INTO runs(id,bot_id,state,agent_status,pane_id,started_at,host,host_generation) VALUES('r-null','b-gpu2','starting','unknown','%3','2026-10-04T10:01:00.000Z','gpu',NULL)",
+				"INSERT INTO runs(id,bot_id,state,agent_status,pane_id,started_at,host,host_generation) VALUES('r-local','b-loc','running','working','%4','2026-10-04T10:00:00.000Z','local',222)",
+			} {
+				if _, err := q.ExecContext(ctx, stmt); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := recoverStep(t, c, "hosts-apply-config").run(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		wantEpoch := hosts.TargetEpoch(hosts.HostCfg{Name: "gpu", SSH: "u@gpu1", SSHPort: 22, HerdrSession: "am"})
+		if got := runHostGeneration(t, c, "r-active"); got == nil || *got != wantEpoch {
+			t.Fatalf("active remote run host_generation = %v, want %d", got, wantEpoch)
+		}
+		if got := runHostGeneration(t, c, "r-ended"); got == nil || *got != 111 {
+			t.Fatalf("ended remote run must not rebase: %v", got)
+		}
+		if got := runHostGeneration(t, c, "r-null"); got != nil {
+			t.Fatalf("null host_generation run must stay null: %v", *got)
+		}
+		if got := runHostGeneration(t, c, "r-local"); got == nil || *got != 222 {
+			t.Fatalf("local run must not rebase: %v", *got)
+		}
+
+		runID := "r-active"
+		if err := c.events.in.HookProcessor.ProcessFor(ctx, hookrecv.HookBody{
+			BotID: "b-gpu", Provider: "claude", RunID: &runID,
+			Payload: map[string]any{"hook_event_name": "PreToolUse", "session_id": "s1"},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if fenced := fencedEvents(t, c); len(fenced) != 0 {
+			t.Fatalf("rebased active run must admit hook events, got fenced=%v", fenced)
+		}
+
+		c.hosts.conns.mgr.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "u@gpu2", SSHPort: 22, HerdrSession: "am"}})
+		if err := c.events.in.HookProcessor.ProcessFor(ctx, hookrecv.HookBody{
+			BotID: "b-gpu", Provider: "claude", RunID: &runID,
+			Payload: map[string]any{"hook_event_name": "PostToolUse", "session_id": "s1"},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		fenced := fencedEvents(t, c)
+		if len(fenced) != 1 || fenced[0]["why"] != "host_generation" {
+			t.Fatalf("repointed host must still fence hook events, got %v", fenced)
+		}
+	})
+
+	t.Run("shadow", func(t *testing.T) {
+		c := shadowCore(t, nil)
+		ctx := context.Background()
+		err := c.store.Write(ctx, func(q db.CoreConn) error {
+			if _, err := q.ExecContext(ctx, "INSERT INTO projects(id,path,label,host,created_at) VALUES('p-gpu','/remote','gpu','gpu','2026-10-04T00:00:00.000Z')"); err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(ctx, "INSERT INTO bots(id,project_id,name,kind,args_json,autostart,inject_hooks,hook_token,created_at) VALUES('b-gpu','p-gpu','gpu-bot','claude','[]',0,1,'tok','2026-10-04T00:00:00.000Z')"); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, "INSERT INTO runs(id,bot_id,state,agent_status,pane_id,started_at,host,host_generation) VALUES('r-active','b-gpu','running','working','%1','2026-10-04T10:00:00.000Z','gpu',111)")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
+			cfg.Hosts = []config.HostCfg{{Name: "gpu", SSH: "u@gpu1", SSHPort: 22, HerdrSession: "am"}}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := recoverStep(t, c, "hosts-apply-config").run(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := runHostGeneration(t, c, "r-active"); got == nil || *got != 111 {
+			t.Fatalf("shadow must not rebase active run host_generation: %v", got)
 		}
 	})
 }

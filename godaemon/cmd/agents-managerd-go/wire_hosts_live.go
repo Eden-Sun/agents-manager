@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -50,6 +51,33 @@ func (c *core) probeLocalHerdr(ctx context.Context) {
 		return
 	}
 	c.hosts.conns.mgr.Reconnect(ctx, hosts.LocalHost)
+}
+
+func (c *core) rebaseActiveRunHostEpochs(ctx context.Context, cfgs []hosts.HostCfg) {
+	if c.rt.Mode != ports.ModeLive || c.store == nil {
+		return
+	}
+	for _, h := range cfgs {
+		if h.Name == hosts.LocalHost {
+			continue
+		}
+		epoch := hosts.TargetEpoch(h)
+		var affected int64
+		err := c.store.Write(ctx, func(q db.CoreConn) error {
+			res, err := q.ExecContext(ctx, "UPDATE runs SET host_generation = ? WHERE host = ? AND state IN ('starting','running','stopping') AND host_generation IS NOT NULL", epoch, h.Name)
+			if err != nil {
+				return err
+			}
+			affected, _ = res.RowsAffected()
+			return nil
+		})
+		switch {
+		case err != nil:
+			slog.Warn("could not rebase active run host fingerprints", "host", h.Name, "error", err)
+		case affected > 0:
+			slog.Info("rebased active runs onto the host target fingerprint", "host", h.Name, "n", affected)
+		}
+	}
 }
 
 func (c *core) externalPortHandler(port uint16) http.Handler {
