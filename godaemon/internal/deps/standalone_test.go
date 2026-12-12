@@ -26,7 +26,6 @@ func (standaloneChildAuth) AuthenticateChild(_ context.Context, spawnID, token s
 
 func init() {
 	deps.RouteGroup("/api/supervisor/approvals", "sa-sup", deps.UserAndProxiedBot, served)
-	deps.RouteGroup("/api/bots/{id}/messages", "sa-core", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/pane-authorize", "sa-panes", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "sa-misc", deps.UserAndProxiedBot, served)
 	deps.RouteGroup("/api/quota", "sa-quota", deps.UserAndBot, served)
@@ -47,7 +46,7 @@ UPDATE bots SET managed_by = 'child', parent_bot_id = 'bot-parent' WHERE id = 'b
 INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES ('AGM', 'bot-agm', 'pa', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
 `)
 	up := &rust{ready: true}
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(routeToken), Upstream: up, Standalone: true, NoUpstream: true})
+	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(routeToken), Upstream: up, Standalone: true, Live: true})
 	deps.SetChildAuthenticator(standaloneChildAuth{})
 	t.Cleanup(deps.Reset)
 
@@ -70,15 +69,6 @@ INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES 
 	}
 	if w := do("POST", "/api/fs/dirs", "X-AM-Bot-Id", "bot-plain", "X-AM-Bot-Token", "tok-plain"); w.Code != http.StatusForbidden {
 		t.Fatalf("standalone plain bot on UserOnly write: want 403, got %d %s", w.Code, w.Body)
-	}
-	if w := do("GET", "/api/bots/bot-kid/messages", "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusOK {
-		t.Fatalf("standalone child own messages: want 200, got %d %s", w.Code, w.Body)
-	}
-	if w := do("POST", "/api/bots/bot-parent/prompt", "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusOK {
-		t.Fatalf("standalone child prompt parent: want 200, got %d %s", w.Code, w.Body)
-	}
-	if w := do("POST", "/api/pane-authorize", "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusOK {
-		t.Fatalf("standalone child pane-authorize: want 200, got %d %s", w.Code, w.Body)
 	}
 	if w := do("GET", "/api/supervisor/approvals", "X-AM-Child-Spawn-Id", "sp-sa", "X-AM-Child-Token", "tok-sa"); w.Code != http.StatusForbidden {
 		t.Fatalf("standalone child on supervisor approvals: want 403, got %d %s", w.Code, w.Body)

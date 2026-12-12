@@ -112,6 +112,7 @@ func wireHostUpdates(c *core) error {
 	}); err != nil {
 		return err
 	}
+	wireHostUpdateRecovery(c)
 	c.onShutdown = append(c.onShutdown, w.updates.Close, w.chain.Close, hostupdate.Reset, hostchain.Reset)
 	return nil
 }

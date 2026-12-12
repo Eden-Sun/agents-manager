@@ -63,6 +63,7 @@ func wireAPIPending(c *core) error {
 	p.codexAsync = async
 	p.jev = pendingJev{c: c, judge: p.judge, host: pendingHost{pendingLocal: p.local, remote: p.remote}}
 	c.pending = p
+	c.rt.Transcripts = codexCacheTranscripts{TranscriptAccess: c.rt.Transcripts, mode: c.rt.Mode, reader: p.rollouts}
 	return nil
 }
 

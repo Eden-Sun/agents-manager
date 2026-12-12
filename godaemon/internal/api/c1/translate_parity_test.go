@@ -3,8 +3,10 @@ package c1
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -94,15 +96,24 @@ func TestTranslateRecordUsesRustLongDecimals(t *testing.T) {
 
 func TestTranslationBatchesKeepFullSortOrder(t *testing.T) {
 	dir, _, h := serve(t, "other")
-	if err := os.MkdirAll(filepath.Join(dir, msgtranslate.CacheDir), 0700); err != nil {
+	cache := filepath.Join(dir, msgtranslate.CacheDir)
+	if err := os.MkdirAll(cache, 0700); err != nil {
 		t.Fatal(err)
 	}
 	const at = "2026-01-01T01:00:00.000Z"
 	const old = "2026-01-01T10:00:00+10:00"
-	for i, ts := range []string{old, at, at, old, at, old, "2026-01-01T05"} {
+	timestamps := []string{old, at, at, old, at, old, "2026-01-01T05"}
+	for i := range timestamps {
+		path := msgtranslate.CachePath(dir, fmt.Sprintf("m%d", i))
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := nativeCacheNames(t, cache)
+	for i, ts := range timestamps {
 		id := fmt.Sprintf("m%d", i)
 		body := fmt.Sprintf(`{"translation":"較早譯文","model":"m","prompt_version":"4","translated_at":"%s","message_id":"%s","project_id":"p1","jev_prob":-0.0}`, ts, id)
-		if err := os.WriteFile(msgtranslate.CachePath(dir, id), []byte(body), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(cache, names[i]), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if i < 3 {
@@ -113,5 +124,71 @@ func TestTranslationBatchesKeepFullSortOrder(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Fatalf("after %s: got %s, want %s", id, rec.Body.String(), want)
 		}
+	}
+}
+
+func nativeCacheNames(t *testing.T, dir string) []string {
+	t.Helper()
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	names, err := f.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names
+}
+
+func TestTranslateRecordsKeepRustDirectoryOrderAcrossTimestampTies(t *testing.T) {
+	dir, sp, h := serve(t, "other")
+	cache := filepath.Join(dir, msgtranslate.CacheDir)
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 12 {
+		for _, group := range []struct{ prefix, at string }{{"new", latestTranslationAt}, {"old", failedTranslationAt}} {
+			id := fmt.Sprintf("%s-%02d", group.prefix, (i*7)%12)
+			body := fmt.Sprintf(`{"translation":"測試譯文","model":"m","prompt_version":"4","translated_at":%q,"message_id":%q}`, group.at, id)
+			if err := os.WriteFile(filepath.Join(cache, id+".json"), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var newer, older []string
+	for _, file := range nativeCacheNames(t, cache) {
+		id := strings.TrimSuffix(file, ".json")
+		if strings.HasPrefix(id, "new-") {
+			newer = append(newer, id)
+		} else {
+			older = append(older, id)
+		}
+	}
+	for _, tc := range []struct {
+		name, query string
+		want        []string
+		next        any
+	}{
+		{"all", "", append(slices.Clone(newer), older...), nil},
+		{"limit_cuts_through_ties", "?limit=3", newer[:3], latestTranslationAt},
+		{"before_excludes_whole_tie", "?limit=3&before=" + url.QueryEscape("2026-01-01T04:00:00+01:00"), older[:3], failedTranslationAt},
+		{"before_oldest_tie", "?before=" + failedTranslationAt, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := get(h, "/api/translate-records"+tc.query, user)
+			if page.Code != http.StatusOK {
+				t.Fatalf("status %d, body %s", page.Code, page.Body.String())
+			}
+			if got := recordIDs(t, page); !slices.Equal(got, tc.want) {
+				t.Fatalf("records = %v, want %v", got, tc.want)
+			}
+			if got := decode(t, page)["next_before"]; got != tc.next {
+				t.Fatalf("next_before = %v, want %v", got, tc.next)
+			}
+		})
+	}
+	if sp.hits != 0 {
+		t.Fatal("translation records must be served by Go")
 	}
 }

@@ -22,7 +22,7 @@ type Deps struct {
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
-	NoUpstream     bool
+	Live           bool
 	Refuse         func(method, pattern string) http.Handler
 }
 
@@ -39,6 +39,9 @@ const (
 var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
+	if d.Upstream != nil {
+		d.Upstream = ProtectChildRoleReads(d.Upstream)
+	}
 	current.Store(&d)
 }
 
@@ -253,6 +256,10 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			return
 		}
 		child := wiredChildAuth()
+		if rule == childRoleRequired && auth.CarriesChildCredentials(r.Header) {
+			refuseChildWithoutRole(w, r, d, child)
+			return
+		}
 		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
@@ -268,7 +275,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(resolverFor(d, child))(gate(a, method, pattern, rule, d.NoUpstream, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(a, rule, d.Live, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
@@ -280,45 +287,28 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 	}))
 }
 
-func gate(a Access, method, pattern string, child childRule, noUpstream bool, h http.Handler) http.Handler {
+func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
 	kinds := []auth.Kind{auth.User}
 	switch a {
 	case UserAndBot:
 		kinds = append(kinds, auth.Bot)
-	case UserAndProxiedBot:
-		if noUpstream {
-			kinds = append(kinds, auth.Bot)
-		}
 	case UserBotAndService:
 		kinds = append(kinds, auth.Bot, auth.Service)
+	case UserAndProxiedBot:
+		if live {
+			kinds = append(kinds, auth.Bot)
+		}
 	case UserOnly, SelfAuthenticated:
 	}
-	if child == childServed || (noUpstream && childStandaloneAllowed(method, pattern)) {
+	if child == childServed {
 		kinds = append(kinds, auth.Child)
 	}
 	return auth.Require(kinds...)(h)
 }
 
-func childStandaloneAllowed(method, pattern string) bool {
-	switch method + " " + pattern {
-	case "GET /api/bots/{id}/messages",
-		"GET /api/integration-updates",
-		"GET /api/models",
-		"GET /api/quota",
-		"GET /api/upstream-updates",
-		"POST /api/bots/{id}/prompt",
-		"POST /api/pane-authorize":
-		return true
-	}
-	return false
-}
-
 func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
-	if d.NoUpstream {
-		return false
-	}
 	if auth.CarriesChildCredentials(r.Header) {
 		return !childHere
 	}
-	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+	return !d.Live && a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
 }

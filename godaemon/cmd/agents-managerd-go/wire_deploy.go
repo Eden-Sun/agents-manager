@@ -31,9 +31,9 @@ func wireDeploy(c *core) error {
 	w := deployWiring{
 		now: &deploynow.Service{
 			Store: c.store, Git: c.outbound.deployGit, Actions: c.outbound.deployActions, FS: c.rt.LocalFS, Spawner: c.state.Background,
-			Emit: c.apiEmit, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.shadowRoot, LiveSHA: live,
+			Emit: c.apiEmit, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.dataRoot(), LiveSHA: live,
 		},
-		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.shadowRoot, RunningSHA: live},
+		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.dataRoot(), RunningSHA: live},
 	}
 	c.deploy = w
 	c.api.state.DeployWait = func(context.Context) any { return w.wait.View() }

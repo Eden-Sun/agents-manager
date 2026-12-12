@@ -2,6 +2,7 @@ package deps
 
 import (
 	"net/http"
+	"path"
 	"strings"
 	"sync/atomic"
 
@@ -14,6 +15,7 @@ const (
 	childToRust childRule = iota
 	childServed
 	childRefused
+	childRoleRequired
 )
 
 var childRules = map[string]childRule{
@@ -24,7 +26,11 @@ var childRules = map[string]childRule{
 	"GET /api/capabilities":                  childServed,
 	"GET /api/healthz":                       childServed,
 	"GET /api/identity-prefs":                childServed,
+	"GET /api/integration-updates":           childServed,
 	"GET /api/kind-prefs":                    childServed,
+	"GET /api/models":                        childServed,
+	"GET /api/quota":                         childServed,
+	"GET /api/upstream-updates":              childServed,
 	"GET /api/projects/{id}/git":             childServed,
 	"GET /api/projects/{id}/issues":          childServed,
 	"GET /api/projects/{id}/issues/{number}": childServed,
@@ -84,25 +90,25 @@ var childRules = map[string]childRule{
 	"GET /api/bots/{id}/messages":                   childToRust,
 	"GET /api/bots/{id}/pending-question":           childToRust,
 	"GET /api/hosts/{name}/shells/{pane_id}/stream": childToRust,
-	"GET /api/search/messages":                      childToRust,
-	"GET /api/supervisor":                           childToRust,
-	"GET /api/supervisor/approvals":                 childToRust,
-	"GET /api/supervisor/assignments":               childToRust,
-	"GET /api/supervisor/assignments/{id}":          childToRust,
-	"GET /api/supervisor/build-inputs":              childToRust,
-	"GET /api/supervisor/cli":                       childToRust,
-	"GET /api/supervisor/evidence":                  childToRust,
-	"GET /api/supervisor/handoff":                   childToRust,
-	"GET /api/supervisor/health":                    childToRust,
-	"GET /api/supervisor/herdr-maintenance":         childToRust,
-	"GET /api/supervisor/inbox":                     childToRust,
-	"GET /api/supervisor/incidents":                 childToRust,
-	"GET /api/supervisor/leases":                    childToRust,
-	"GET /api/supervisor/maintenance/safety":        childToRust,
-	"GET /api/supervisor/persona":                   childToRust,
-	"GET /api/supervisor/responder":                 childToRust,
-	"GET /api/supervisor/responder/persona":         childToRust,
-	"GET /api/supervisor/state":                     childToRust,
+	"GET /api/search/messages":                      childRoleRequired,
+	"GET /api/supervisor":                           childRoleRequired,
+	"GET /api/supervisor/approvals":                 childRoleRequired,
+	"GET /api/supervisor/assignments":               childRoleRequired,
+	"GET /api/supervisor/assignments/{id}":          childRoleRequired,
+	"GET /api/supervisor/build-inputs":              childRoleRequired,
+	"GET /api/supervisor/cli":                       childRoleRequired,
+	"GET /api/supervisor/evidence":                  childRoleRequired,
+	"GET /api/supervisor/handoff":                   childRoleRequired,
+	"GET /api/supervisor/health":                    childRoleRequired,
+	"GET /api/supervisor/herdr-maintenance":         childRoleRequired,
+	"GET /api/supervisor/inbox":                     childRoleRequired,
+	"GET /api/supervisor/incidents":                 childRoleRequired,
+	"GET /api/supervisor/leases":                    childRoleRequired,
+	"GET /api/supervisor/maintenance/safety":        childRoleRequired,
+	"GET /api/supervisor/persona":                   childRoleRequired,
+	"GET /api/supervisor/responder":                 childRoleRequired,
+	"GET /api/supervisor/responder/persona":         childRoleRequired,
+	"GET /api/supervisor/state":                     childRoleRequired,
 	"POST /api/bots/{id}/prompt":                    childToRust,
 	"POST /api/pane-authorize":                      childToRust,
 	"POST /build-slots/acquire":                     childToRust,
@@ -122,6 +128,70 @@ func childRuleFor(method, pattern string) childRule {
 		return childRefused
 	}
 	return childToRust
+}
+
+var childForwardRoutes = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for route := range childRules {
+		mux.Handle(route, http.NotFoundHandler())
+	}
+	return mux
+}()
+
+type childForwardGuard struct{ http.Handler }
+
+type forwardPathProvider interface {
+	ForwardPath(*http.Request) string
+}
+
+func forwardPath(upstream http.Handler, r *http.Request) string {
+	if p, ok := upstream.(forwardPathProvider); ok {
+		return p.ForwardPath(r)
+	}
+	return r.URL.Path
+}
+
+func ProtectChildRoleReads(upstream http.Handler) http.Handler {
+	if _, ok := upstream.(childForwardGuard); ok {
+		return upstream
+	}
+	return childForwardGuard{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if auth.CarriesChildCredentials(r.Header) {
+			target := forwardPath(upstream, r)
+			route := *r.URL
+			route.Path, route.RawPath = path.Clean("/"+strings.TrimLeft(target, "/")), ""
+			lookup := *r
+			lookup.URL = &route
+			if lookup.Method == http.MethodHead {
+				lookup.Method = http.MethodGet
+			}
+			_, pattern := childForwardRoutes.Handler(&lookup)
+			switch {
+			case childRules[pattern] == childRoleRequired:
+				refuseChildWithoutRole(w, r, current.Load(), wiredChildAuth())
+				return
+			case pattern == "" || childRules[pattern] != childToRust || route.Path != target ||
+				strings.Contains(target, "%") || strings.Contains(strings.ToLower(r.URL.RawPath), "%2f"):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":"child_scope_denied"}`))
+				return
+			}
+		}
+		upstream.ServeHTTP(w, r)
+	})}
+}
+
+func refuseChildWithoutRole(w http.ResponseWriter, r *http.Request, d *Deps, child auth.ChildAuthenticator) {
+	if d == nil {
+		auth.WriteRejection(w, &auth.Rejection{Status: http.StatusServiceUnavailable})
+		return
+	}
+	p, rejection := resolverFor(*d, child).Resolve(r)
+	if rejection == nil {
+		rejection = auth.AGMRoleRequired(p.ChildID)
+	}
+	auth.WriteRejection(w, rejection)
 }
 
 var childAuth atomic.Pointer[auth.ChildAuthenticator]

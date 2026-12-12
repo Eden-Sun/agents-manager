@@ -18,7 +18,23 @@ func New(upstream string) (http.Handler, error) {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("upstream %q must be an http(s) URL with a host", upstream)
 	}
-	return &httputil.ReverseProxy{Rewrite: rewrite(u), FlushInterval: -1}, nil
+	return targetProxy{&httputil.ReverseProxy{Rewrite: rewrite(u), FlushInterval: -1}, u}, nil
+}
+
+type targetProxy struct {
+	*httputil.ReverseProxy
+	target *url.URL
+}
+
+func (p targetProxy) ForwardPath(r *http.Request) string {
+	return targetPath(p.target, r.URL)
+}
+
+func targetPath(target, request *url.URL) string {
+	if target.Path == "" {
+		return request.Path
+	}
+	return strings.TrimSuffix(target.Path, "/") + "/" + strings.TrimPrefix(request.Path, "/")
 }
 
 func rewrite(target *url.URL) func(*httputil.ProxyRequest) {
@@ -26,7 +42,7 @@ func rewrite(target *url.URL) func(*httputil.ProxyRequest) {
 		pr.Out.URL.Scheme = target.Scheme
 		pr.Out.URL.Host = target.Host
 		if target.Path != "" {
-			pr.Out.URL.Path = strings.TrimSuffix(target.Path, "/") + "/" + strings.TrimPrefix(pr.In.URL.Path, "/")
+			pr.Out.URL.Path = targetPath(target, pr.In.URL)
 			pr.Out.URL.RawPath = ""
 		} else if raw := pr.In.URL.RawPath; raw != "" {
 			pr.Out.URL.RawPath = escapeStrayBytes(raw)
