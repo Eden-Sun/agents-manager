@@ -396,6 +396,8 @@ func (d *hookReplay) writeTranscripts() error {
 	return nil
 }
 
+var goOnlyWSFields = []string{"turn.queue_class"}
+
 var attributedHookDiffs = map[string]int{
 	"ws/bot_status/missing_event":    46,
 	"ws/turn_progress/missing_event": 5,
@@ -428,7 +430,8 @@ func replayHooks(t *testing.T, fixture string) (shadow.Report, *hookReplay) {
 	bundle, live, d := hookBundle(t, fixture)
 	rep, err := shadow.Run(db.WithWriteTxBudget(context.Background(), 30*time.Second), shadow.WithLifecyclePreset(shadow.RunOptions{
 		BundleDir: bundle, LiveDataDir: live, Driver: d, Gate1Threshold: 0.05,
-		MaskActualDB: &noMask,
+		MaskActualDB:   &noMask,
+		IgnoreWSFields: goOnlyWSFields,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -464,5 +467,26 @@ func TestShadowReplayOfRecordedHooks(t *testing.T) {
 	t.Logf("hooks=%d diff_rate=%.4f (%d/%d) core_diff_rate=%.4f", d.hooks, rep.DiffRate, rep.DiffUnits, rep.TotalUnits, core)
 	if core > rep.Gate1Threshold {
 		t.Fatalf("diff rate outside the attributed differences is %.4f, above gate 1 (%.2f)", core, rep.Gate1Threshold)
+	}
+}
+
+func TestShadowGoOnlyFieldIsExact(t *testing.T) {
+	recorded := json.RawMessage(`{"turn":{"id":"t1","status":"completed"}}`)
+	expected := []shadow.WSOutEntry{{EventKind: "turn_updated", Data: recorded}}
+	cases := []struct {
+		name      string
+		actual    string
+		wantMatch bool
+	}{
+		{"known go-only field is dropped", `{"turn":{"id":"t1","status":"completed","queue_class":"user"}}`, true},
+		{"same field at another depth still fails", `{"turn":{"id":"t1","status":"completed"},"queue_class":"user"}`, false},
+		{"unknown extra field still fails", `{"turn":{"id":"t1","status":"completed","queue_class_v2":"user"}}`, false},
+	}
+	for _, tc := range cases {
+		rep := shadow.DiffWSEvents(expected, []shadow.CapturedWSEvent{{EventKind: "turn_updated", Data: json.RawMessage(tc.actual)}},
+			shadow.DiffOptions{IgnoreWSFields: goOnlyWSFields})
+		if (rep.Diff == 0) != tc.wantMatch {
+			t.Errorf("%s: diff=%d matched=%d, want match=%v (report %+v)", tc.name, rep.Diff, rep.Matched, tc.wantMatch, rep.Diffs)
+		}
 	}
 }
