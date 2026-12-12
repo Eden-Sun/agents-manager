@@ -40,7 +40,11 @@ var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
 	if d.Upstream != nil {
-		d.Upstream = ProtectChildRoleReads(d.Upstream)
+		if d.Live {
+			d.Upstream = liveChildUpstream(d.Upstream)
+		} else {
+			d.Upstream = ProtectChildRoleReads(d.Upstream)
+		}
 	}
 	current.Store(&d)
 }
@@ -259,6 +263,14 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 		if rule == childRoleRequired && auth.CarriesChildCredentials(r.Header) {
 			refuseChildWithoutRole(w, r, d, child)
 			return
+		}
+		rule := rule
+		if d.Live && auth.CarriesChildCredentials(r.Header) {
+			if !liveChildOpen(method, pattern, rule) || !servedByGo(method, pattern, group) {
+				d.Upstream.ServeHTTP(w, r)
+				return
+			}
+			rule = childServed
 		}
 		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)

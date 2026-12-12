@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,16 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
 
-func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
+type liveAuthzFixture struct {
+	handler http.Handler
+	ids     contract.RoleIDs
+	out     *modeTestSideEffects
+	conn    *sql.DB
+	calls   *[]string
+}
+
+func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
+	t.Helper()
 	opts := shadowOptions(t)
 	opts.mode = ports.ModeLive
 	c, err := newShadowCore(opts)
@@ -120,14 +130,20 @@ func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
 		Upstream:      upstream,
 	})
 	handler := deps.MarkServed(guard(server.Standalone(web, shadowFallback(upstream), func(*http.Request) bool { return true })))
+	ids := contract.RoleIDs{
+		BaseURL: "http://127.0.0.1", BotA: botA, BotAToken: botAToken, BotB: botB, ProjectB: projectB,
+		UIToken: uiToken, ChildSpawn: childSpawn, ChildToken: childToken,
+	}
+	return liveAuthzFixture{handler: handler, ids: ids, out: out, conn: c.conn, calls: &upstreamCalls}
+}
+
+func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
+	fx := newLiveAuthzFixture(t)
+	handler, ids, out, upstreamCalls := fx.handler, fx.ids, fx.out, fx.calls
 
 	want, err := contract.LoadRoleRows(filepath.Join("..", "..", "contract", contract.RoleFixture))
 	if err != nil {
 		t.Fatal(err)
-	}
-	ids := contract.RoleIDs{
-		BaseURL: "http://127.0.0.1", BotA: botA, BotAToken: botAToken, BotB: botB, ProjectB: projectB,
-		UIToken: uiToken, ChildSpawn: childSpawn, ChildToken: childToken,
 	}
 	got := make(map[string]contract.RoleRow, len(want))
 	unexpectedOutbound := 0
@@ -201,7 +217,7 @@ func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
 	if unexpectedOutbound != 0 {
 		t.Errorf("authz probe triggered %d unexpected outbound side-effect calls", unexpectedOutbound)
 	}
-	t.Logf("%d ModeLive requests checked (upstream fallbacks: %d, total outbound: %d)", len(want), len(upstreamCalls), out.count)
+	t.Logf("%d ModeLive requests checked (upstream fallbacks: %d, total outbound: %d)", len(want), len(*upstreamCalls), out.count)
 }
 
 func TestLiveAuthzCatchesUnregisteredRouteInFixture(t *testing.T) {

@@ -70,6 +70,11 @@ func RoleSeedSQL(botB, projectB string) []string {
 	}
 }
 
+var roleRefreshProbes = []RoleRequest{
+	{Method: http.MethodGet, Path: "/api/quota", Target: "/api/quota?refresh=1", Body: "{}"},
+	{Method: http.MethodGet, Path: "/api/models", Target: "/api/models?kind=codex&refresh=1", Body: "{}"},
+}
+
 type RoleRequest struct {
 	Method    string `json:"method"`
 	Path      string `json:"path"`
@@ -117,6 +122,7 @@ func RoleRequests(cases []Case) []RoleRequest {
 		seen[key] = true
 		base = append(base, r)
 	}
+	base = append(base, roleRefreshProbes...)
 	out := make([]RoleRequest, 0, len(base)*len(RolePrincipals))
 	for _, p := range RolePrincipals {
 		for _, r := range base {
