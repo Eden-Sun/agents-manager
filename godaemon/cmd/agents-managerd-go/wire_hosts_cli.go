@@ -58,7 +58,7 @@ func wireHostUpdates(c *core) error {
 		return err
 	}
 	w.updates, err = cliupdate.New(c.lifetime(), cliupdate.Deps{
-		Store: c.store, DataDir: c.rt.RuntimeMeta.DataDir(), Hosts: auth, Events: c.bus,
+		Store: c.store, DataDir: c.rt.RuntimeMeta.DataDir(), Files: c.rt.LocalFS, Hosts: auth, Events: c.bus,
 		EmitBotStatus: botStatusEmitter{c}.EmitBotStatus, Upstream: w.watch, NoteInstalled: c.noteInstalled,
 		ForgetDiskVersion: w.disk.Forget, HerdrUpgrading: w.registry.IsRunning, MuseVersion: c.museRunningVersion,
 	})

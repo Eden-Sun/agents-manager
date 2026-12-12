@@ -40,12 +40,13 @@ type LocalProbe interface {
 }
 
 type LocalEnv struct {
-	Herdr   LocalHerdr
-	Fence   ports.HostFence
-	Session ports.SessionID
-	Probe   LocalProbe
-	Shell   RemoteShell
-	OwnPID  int32
+	Herdr        LocalHerdr
+	Fence        ports.HostFence
+	Session      ports.SessionID
+	Probe        LocalProbe
+	Shell        RemoteShell
+	OwnPID       int32
+	snapshotOnly bool
 }
 
 func (e LocalEnv) Spawn(ctx context.Context, targetPane, cwd, cmd string) (string, error) {
@@ -129,15 +130,18 @@ func dialLoopback(ctx context.Context, port uint16) bool {
 }
 
 func (e LocalEnv) PortListening(ctx context.Context, port uint16) bool {
-	return dialLoopback(ctx, port)
+	return !e.snapshotOnly && dialLoopback(ctx, port)
 }
 
 func (e LocalEnv) PortState(ctx context.Context, port uint16) *bool {
+	if e.snapshotOnly {
+		return nil
+	}
 	return boolPtr(e.PortListening(ctx, port))
 }
 
 func (e LocalEnv) PortReleased(_ context.Context, port uint16) bool {
-	return portReleased(port)
+	return !e.snapshotOnly && portReleased(port)
 }
 
 func (e LocalEnv) ScanServers(ctx context.Context, roots []string) ([]ViteProc, bool) {

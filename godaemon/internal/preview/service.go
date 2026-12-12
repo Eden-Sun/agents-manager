@@ -64,12 +64,13 @@ type Envs interface {
 }
 
 type Deps struct {
-	Store    *db.CoreStore
-	Envs     Envs
-	Proxy    *Proxy
-	Events   Events
-	Settings Settings
-	Lifetime context.Context
+	Store        *db.CoreStore
+	Envs         Envs
+	Proxy        *Proxy
+	Events       Events
+	Settings     Settings
+	Lifetime     context.Context
+	SnapshotOnly bool
 }
 
 type Service struct {
@@ -325,11 +326,25 @@ type otherEntry struct {
 }
 
 func (s *Service) decorated(ctx context.Context, bot *db.Bot, body map[string]any, live bool) (map[string]any, error) {
-	host, err := s.botHost(ctx, bot.ID)
-	if err != nil {
-		return nil, upErr(err)
+	host, recorded := body["host"].(string)
+	if !s.d.SnapshotOnly || !recorded {
+		var err error
+		host, err = s.botHost(ctx, bot.ID)
+		if err != nil {
+			return nil, upErr(err)
+		}
 	}
 	remote := isRemote(host)
+	body["lan"] = s.d.Settings.AllowLAN()
+	body["host"] = host
+	body["remote"] = remote
+	body["spawn_supported"] = !remote && !s.d.SnapshotOnly
+	if s.d.SnapshotOnly {
+		body["candidates"] = []any{}
+		body["candidate_info"] = []any{}
+		body["others"] = []any{}
+		return body, nil
+	}
 	var cands []string
 	if !remote {
 		c, _, err := s.candidatesOf(ctx, bot)
@@ -404,10 +419,6 @@ func (s *Service) decorated(ctx context.Context, bot *db.Bot, body map[string]an
 			return others[i].p.Port < others[j].p.Port
 		})
 	}
-	body["lan"] = s.d.Settings.AllowLAN()
-	body["host"] = host
-	body["remote"] = remote
-	body["spawn_supported"] = !remote
 	cl := make([]any, 0, len(cands))
 	for _, c := range cands {
 		cl = append(cl, c)
@@ -441,7 +452,7 @@ func (s *Service) Get(ctx context.Context, botID string) (map[string]any, error)
 	defer s.gate.Unlock()
 	r := s.refreshLocked(ctx, botID)
 	live := r != nil && r.status().IsLive()
-	if live && s.autoWatch {
+	if live && s.autoWatch && !s.d.SnapshotOnly {
 		s.spawnWatcher(botID)
 	}
 	body := offBody()
@@ -467,6 +478,9 @@ const (
 )
 
 func (s *Service) Start(ctx context.Context, botID string, req StartReq) (map[string]any, error) {
+	if s.d.SnapshotOnly {
+		return nil, conflictErr("preview_unavailable", nil)
+	}
 	bot, err := s.topLevelBot(ctx, botID)
 	if err != nil {
 		return nil, err
@@ -734,6 +748,9 @@ func (s *Service) Stop(ctx context.Context, botID string) (map[string]any, error
 }
 
 func (s *Service) StopForBot(ctx context.Context, botID string) bool {
+	if s.d.SnapshotOnly {
+		return false
+	}
 	if s.botIsHandedOff(ctx, botID) {
 		return false
 	}
@@ -794,6 +811,9 @@ func (s *Service) closeRowPane(ctx context.Context, r Row) bool {
 }
 
 func (s *Service) ReconcileAll(ctx context.Context) {
+	if s.d.SnapshotOnly {
+		return
+	}
 	rows, err := liveRows(ctx, s.d.Store)
 	if err != nil {
 		slog.Warn("preview: cannot read bot_previews at startup", "error", err)
@@ -812,6 +832,9 @@ func (s *Service) ReconcileAll(ctx context.Context) {
 }
 
 func (s *Service) RestrictLocalPreviews(ctx context.Context) {
+	if s.d.SnapshotOnly {
+		return
+	}
 	rows, err := liveRows(ctx, s.d.Store)
 	if err != nil {
 		slog.Warn("could not check running previews after external access was disabled", "error", err)
@@ -868,8 +891,8 @@ func (s *Service) refreshLocked(ctx context.Context, botID string) *Row {
 		slog.Warn("preview: cannot read the preview row", "bot", botID, "error", err)
 		return nil
 	}
-	if rp == nil {
-		return nil
+	if s.d.SnapshotOnly || rp == nil {
+		return rp
 	}
 	r := *rp
 	if r.RestrictionPending() {
@@ -1238,6 +1261,9 @@ func (s *Service) watchTick(ctx context.Context, botID string, gen uint64, wait 
 
 func (s *Service) Ticket(ctx context.Context, botID string, h http.Header, host string) (map[string]any, error) {
 	notRunning := func() error { return conflictErr("preview_not_running", map[string]any{"bot_id": botID}) }
+	if s.d.SnapshotOnly {
+		return nil, notRunning()
+	}
 	r, err := loadRow(ctx, s.d.Store, botID)
 	if err != nil {
 		return nil, upErr(err)

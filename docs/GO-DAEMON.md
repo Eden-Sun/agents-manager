@@ -332,13 +332,13 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 計畫與各單範圍見 `reports/plan-go-p3-wiring.md`。
 
 - 不帶 `--shadow-db`：不建 `core`，行為與之前相同。
-- `--shadow-db <絕對路徑>`：`db.OpenShadowRW` 開隔離寫池、建 `core` 並 `validate()`；不跑啟動復原、不起背景迴圈。
+- `--port <未使用的埠> --shadow-db <絕對路徑>`：`db.OpenShadowRW` 開隔離寫池、建 `core` 並 `validate()`；不跑啟動復原、不起背景迴圈。
 - `--shadow-db … --shadow-run`：另外依 `order` 跑 `c.recover`（失敗記 warn 繼續）並啟動 `c.loops`。`buildCore` 一建好就把 `state.Startup` 設成未就緒（寫入路由回 503），`start` 跑完全部復原步驟、起完迴圈且沒有任何步驟失敗才設 ready；有步驟失敗或復原中途關機就維持未就緒（Rust 是記 warn 後照樣 ready，這裡較嚴，避免 API bot barrier 等依賴「復原期間獨占」的步驟誤判）。單獨帶 `--shadow-run` 會被拒絕。
 - `--shadow-run` 的驗收證據：每個復原步驟記一行 `shadow-run 復原步驟 order=… step=… result=ok|failed|skipped_shutdown`，每個迴圈啟動記 `shadow-run 背景迴圈 loop=… restartable=… result=started`，關機 join 後每個迴圈再記 `result=joined|not_joined`；就緒時記 `shadow-run 就緒`。單獨 `--shadow-db` 不印這些。
 - P3 只接 `ports.ModeReplay`；`buildCore` 對其他 mode 一律回錯（P4 切換單才放寬）。
 - shadow 模式的資料目錄是 shadow DB 所在目錄（`RuntimeMeta.DataDir`／`BotDir`），不是正式資料目錄。`LocalFS` 的寫入類呼叫（Chmod、MkdirAll、Rename、WriteFileAtomic、Remove、OpenAppendPrivate、LockExclusive）只准落在該目錄內；`HostExec`、`ProcEnv` 與給 web push／API HTTP 用的 `c.deny` 一律回 `PortUnavailable` 並計數。
 - 影子 `/api`（`shadow_api.go`、`shadow_http.go`）：`--shadow-db` 掛上全部已登記的路由（含 `/hook`、`/relay`、`/ws`），身分驗證與正式相同，全部群組固定開（不看 `AM_GO_P2_GROUPS`、`AM_GO_READ_ROUTES`），只聽 127.0.0.1。
-  - 啟動：`agents-managerd-go --port 7791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
+  - 啟動：`agents-managerd-go --port 17791 --data-dir <正式資料目錄> --shadow-db <暫存目錄下的專用子目錄>/agents-manager.sqlite3`，需要復原與背景迴圈再加 `--shadow-run`。DB 要先 checkpoint；實際讀寫的是專用子目錄內的私有複本，關機就刪，不會寫回你給的那個檔。
   - token：用影子目錄的 `ui-token`（`X-AM-Token` header，`/ws` 用 `?token=`）。沒有就產生一顆（0600），不印進 log；service token 放影子目錄的 `service-tokens/<id>.token`。兩者必須是唯一硬連結的一般檔案，符號連結不收。不要把正式的 `ui-token` 複製進去。bot token 看影子 DB。
   - 上游：沒有。原本會轉 Rust 的請求一律回 503 `{"error":"unavailable","reason":"shadow_no_upstream","method":"GET","route":"/api/models","registered":true}`，不帶 `X-AM-Served-By`；Go 沒登記這個方法與路徑時 `route` 是 `null`、`registered` 是 `false`。內容不含實際路徑、query、body 與憑證。
   - 刻意拒絕：`reason` 是 `shadow_refused`（其餘欄位相同，帶 `X-AM-Served-By: go`）。目前只有 `POST /api/fs/dirs`，它會在影子目錄外建資料夾。依賴沒接上的仍回 `not_wired`，碰主機、herdr、外部 HTTP 的回各路由自己的錯誤。

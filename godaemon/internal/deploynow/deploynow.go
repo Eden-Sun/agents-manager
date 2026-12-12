@@ -170,6 +170,9 @@ func count(s string) uint64 {
 }
 
 func (s *Service) Behind(ctx context.Context, repo, live string) (Behind, error) {
+	if s.Git == nil {
+		return Behind{}, errors.New("目前無法讀取部署版本")
+	}
 	if live == "" || live == UnknownSHA {
 		return Behind{}, errors.New("這顆 binary 建置時拿不到 git，說不出是哪一版")
 	}
@@ -353,6 +356,9 @@ func (s *Service) kickReady(ctx context.Context, agmDir string) map[string]any {
 }
 
 func (s *Service) MaybeFetch(repo string) {
+	if s.Git == nil {
+		return
+	}
 	s.fetchMu.Lock()
 	if !s.fetchedAt.IsZero() && time.Since(s.fetchedAt) < fetchEvery {
 		s.fetchMu.Unlock()

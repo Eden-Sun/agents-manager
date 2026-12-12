@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -163,8 +165,12 @@ func (c *core) openShadowAPI() error {
 }
 
 func formalDataDirs(liveDataDir string) []string {
-	dirs := []string{liveDataDir, defaultDataDir()}
-	if dir := os.Getenv("AM_DATA_DIR"); dir != "" {
+	dirs := []string{liveDataDir}
+	def := defaultDataDir()
+	if def != liveDataDir {
+		dirs = append(dirs, def)
+	}
+	if dir := os.Getenv("AM_DATA_DIR"); dir != "" && dir != liveDataDir && dir != def {
 		dirs = append(dirs, dir)
 	}
 	return dirs
@@ -175,18 +181,66 @@ func resolveExisting(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rest := ""
-	for {
-		real, err := filepath.EvalSymlinks(path)
-		if err == nil {
-			return filepath.Join(real, rest), nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) || filepath.Dir(path) == path {
-			return "", err
-		}
-		rest = filepath.Join(filepath.Base(path), rest)
-		path = filepath.Dir(path)
+	return resolveMissing(path, 0)
+}
+
+func resolveMissing(path string, links int) (string, error) {
+	real, err := filepath.EvalSymlinks(path)
+	if err == nil || !errors.Is(err, fs.ErrNotExist) || filepath.Dir(path) == path {
+		return real, err
 	}
+	if links >= 40 {
+		return "", fmt.Errorf("too many symbolic links: %s", path)
+	}
+	parent, err := resolveMissing(filepath.Dir(path), links)
+	if err != nil {
+		return "", err
+	}
+	path = filepath.Join(parent, filepath.Base(path))
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&fs.ModeSymlink == 0 {
+		return path, nil
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(parent, target)
+	}
+	return resolveMissing(target, links+1)
+}
+
+func checkShadowPort(port uint16, liveDataDir string) error {
+	for _, dir := range formalDataDirs(liveDataDir) {
+		cfg, err := config.Load(dir)
+		if err != nil {
+			return fmt.Errorf("cannot verify ports for --shadow-db: %w", err)
+		}
+		addrs := []string{cfg.Server.Listen}
+		if cfg.Share.Listen != nil {
+			addrs = append(addrs, *cfg.Share.Listen)
+		}
+		reserved := port == cfg.Preview.Port()
+		for _, addr := range addrs {
+			_, value, err := net.SplitHostPort(strings.TrimSpace(addr))
+			if err != nil {
+				continue
+			}
+			number, err := strconv.ParseUint(value, 10, 16)
+			reserved = reserved || (err == nil && uint16(number) == port)
+		}
+		if reserved {
+			return fmt.Errorf("--shadow-db cannot use port %d reserved by the live configuration; choose another --port <unused-port>", port)
+		}
+	}
+	return nil
 }
 
 func sameFileAbove(path, other string) bool {
@@ -236,24 +290,70 @@ func checkShadowIsolation(root, shadowDB, liveDataDir string) error {
 	if err := refuse("影子 DB", file); err != nil {
 		return err
 	}
+	var liveFiles []fs.FileInfo
+	names := []string{config.PathIn(""), shadowUITokenFile}
+	for _, id := range serviceTokenIDs {
+		names = append(names, auth.ServiceTokenPath(id))
+	}
+	for _, dir := range formal {
+		for _, name := range names {
+			path := filepath.Join(dir, name)
+			real, err := resolveExisting(path)
+			if err != nil {
+				return fmt.Errorf("檢查正式資料目錄的檔案 %s：%w", path, err)
+			}
+			if within(real, root) || sameFileAbove(real, root) {
+				return fmt.Errorf("正式資料目錄的檔案 %s 與影子目錄重疊", path)
+			}
+			st, err := os.Stat(real)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if st.Mode().IsRegular() {
+				liveFiles = append(liveFiles, st)
+			}
+		}
+	}
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("檢查影子根目錄：%w", err)
 		}
-		if entry.Type()&fs.ModeSymlink == 0 {
+		var st fs.FileInfo
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			real, err := resolveExisting(path)
+			if err != nil {
+				return fmt.Errorf("解析影子根目錄裡的符號連結 %s：%w", path, err)
+			}
+			if err := refuse("影子根目錄裡的符號連結 "+path+" 指到的", real); err != nil {
+				return err
+			}
+			if len(liveFiles) == 0 {
+				return nil
+			}
+			st, err = os.Stat(real)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		case entry.Type().IsRegular() && len(liveFiles) > 0:
+			st, err = entry.Info()
+			if err != nil {
+				return err
+			}
+		default:
 			return nil
 		}
-		target, err := os.Readlink(path)
-		if err != nil {
-			return err
+		for _, live := range liveFiles {
+			if os.SameFile(st, live) {
+				return fmt.Errorf("影子檔案 %s 與正式資料目錄共用檔案", path)
+			}
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(path), target)
-		}
-		real, err := resolveExisting(target)
-		if err != nil {
-			return fmt.Errorf("解析影子根目錄裡的符號連結 %s：%w", path, err)
-		}
-		return refuse("影子根目錄裡的符號連結 "+path+" 指到的", real)
+		return nil
 	})
 }

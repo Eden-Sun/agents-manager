@@ -7,6 +7,7 @@ import (
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
@@ -28,9 +29,13 @@ func wireDeploy(c *core) error {
 	if full != deploynow.UnknownSHA {
 		live = full[:min(len(full), buildShortSHALen)]
 	}
+	var git deploynow.Git
+	if c.rt.Mode == ports.ModeLive {
+		git = deploynow.ExecGit{}
+	}
 	w := deployWiring{
 		now: &deploynow.Service{
-			Store: c.store, Git: deploynow.ExecGit{}, Actions: shadowDeployActions{deny: c.deny}, FS: c.rt.LocalFS, Spawner: c.state.Background,
+			Store: c.store, Git: git, Actions: shadowDeployActions{deny: c.deny}, FS: c.rt.LocalFS, Spawner: c.state.Background,
 			Emit: c.apiEmit, Exe: c.rt.RuntimeMeta.ExePath, DataDir: c.shadowRoot, LiveSHA: live,
 		},
 		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.shadowRoot, RunningSHA: live},

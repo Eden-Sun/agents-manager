@@ -71,6 +71,26 @@ func serve(ctx context.Context, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	var shadowRequested, explicitPort bool
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "shadow-db":
+			shadowRequested = true
+		case "port":
+			explicitPort = true
+		}
+	})
+	if shadowRequested {
+		if !explicitPort {
+			return errors.New("--shadow-db requires an explicit --port <unused-port>")
+		}
+		if *port == rustPort || *port == defaultPort {
+			return fmt.Errorf("--shadow-db cannot use reserved port %d; choose another --port <unused-port>", *port)
+		}
+		if *shadowDB == "" {
+			return errors.New("--shadow-db requires an absolute database path")
+		}
+	}
 	if *port == rustPort {
 		return fmt.Errorf("port %d is reserved for the Rust daemon", rustPort)
 	}

@@ -211,7 +211,7 @@ func TestAnUnregisteredReadRouteStopsTheStartup(t *testing.T) {
 }
 
 func TestWebSourceFlag(t *testing.T) {
-	for _, args := range [][]string{{"--web", "rust"}, {"--web", ""}, {"--web", "upstream", "--shadow-db", "/nope"}} {
+	for _, args := range [][]string{{"--web", "rust"}, {"--web", ""}, {"--web", "upstream", "--port", "17891", "--shadow-db", "/nope"}} {
 		if err := run(append(args, "--data-dir", t.TempDir())); err == nil || !strings.Contains(err.Error(), "--web") {
 			t.Errorf("%v: err = %v", args, err)
 		}

@@ -269,7 +269,7 @@ func (f shadowFS) openAppend(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	h, err := f.dir.OpenFile(rel, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
+	h, err := f.dir.OpenFile(rel, os.O_RDWR|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
 		return nil, f.confine(path, err)
 	}
