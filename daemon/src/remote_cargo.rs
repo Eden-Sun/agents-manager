@@ -256,7 +256,6 @@ fn commit_lock() -> &'static tokio::sync::Mutex<()> {
 /// 任何一步失敗或行程死掉，重讀磁碟只會是「舊設定＋舊密碼」或「新設定＋新密碼」。以前先改 config 再寫密碼：
 /// 寫密碼失敗就停在新主機配舊密碼，下一次呼叫會把舊主機的密碼送去新主機。
 ///
-/// `password`：`None`＝沿用現在的密碼（`password_id` 不變）；`Some("")`＝清掉改用 key/agent；其他＝新密碼。
 async fn commit_remote(
     store: &crate::config::ConfigStore,
     data_dir: &Path,
@@ -271,9 +270,16 @@ async fn commit_remote(
     };
     let committed = store
         .update(|cfg| {
+            let old_host = cfg.build.remote.host.clone();
+            let old_user = cfg.build.remote.user.clone();
+            let old_port = cfg.build.remote.ssh_port;
             apply(&mut cfg.build.remote);
             if let Some(id) = &staged {
                 cfg.build.remote.password_id = Some(id.clone());
+            } else if !old_host.trim().eq_ignore_ascii_case(cfg.build.remote.host.trim())
+                || old_user != cfg.build.remote.user || old_port != cfg.build.remote.ssh_port
+            {
+                cfg.build.remote.password_id = Some(String::new());
             }
             fault_point("config")?;
             Ok(cfg.build.remote.clone())
