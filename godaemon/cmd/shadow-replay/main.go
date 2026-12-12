@@ -22,6 +22,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"

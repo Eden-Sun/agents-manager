@@ -31,9 +31,6 @@ GET	/api/bots/{id}/abort	P3-4n-b #2502
 PUT	/api/bots/{id}/abort	P3-4n-b #2502	
 PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
 DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
-GET	/api/push/vapid-key	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-GET	/api/push/subscriptions	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
-GET	/api/push/settings	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
 GET	/api/build/remote	unassigned	未列入任何 P3 單
 PUT	/api/build/remote	unassigned	未列入任何 P3 單
 POST	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
@@ -117,7 +114,6 @@ GET	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/models	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/build/remote/test	unassigned	未列入任何 P3 單
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -218,7 +214,6 @@ POST	/api/bots/{id}/fork	P3-4n-a #2501
 PUT	/api/bots/{id}/fork	P3-4n-a #2501	
 PATCH	/api/bots/{id}/fork	P3-4n-a #2501	
 DELETE	/api/bots/{id}/fork	P3-4n-a #2501	
-GET	/api/mem/processes	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/bots/{id}/stop	P3-4n-a #2501	
 PUT	/api/bots/{id}/stop	P3-4n-a #2501	
 PATCH	/api/bots/{id}/stop	P3-4n-a #2501	
