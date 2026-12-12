@@ -118,8 +118,13 @@ func leaseFor(w http.ResponseWriter, r *http.Request) (buildlease.Lease, *deps.D
 		deps.Proxy(w, r)
 		return buildlease.Lease{}, nil, false
 	}
-	store, err := db.NewCoreStore(d.DB)
-	if err != nil {
+	var store *db.CoreStore
+	if d.Live && !db.IsShadow(d.DB) {
+		store = d.LiveStore
+	} else {
+		store, _ = db.NewCoreStore(d.DB)
+	}
+	if store == nil {
 		deps.Proxy(w, r)
 		return buildlease.Lease{}, nil, false
 	}

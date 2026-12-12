@@ -7,15 +7,27 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 )
 
-var liveChildReads = map[string]bool{
-	"GET /api/integration-updates": true,
-	"GET /api/models":              true,
-	"GET /api/quota":               true,
-	"GET /api/upstream-updates":    true,
+var liveChildRoutes = map[string]bool{
+	"GET /api/bots/{id}/messages":         true,
+	"GET /api/bots/{id}/composer-draft":   true,
+	"GET /api/bots/{id}/pending-question": true,
+	"POST /api/bots/{id}/prompt":          true,
+	"POST /api/pane-authorize":            true,
+	"POST /build-slots/acquire":           true,
+	"POST /build-slots/renew":             true,
+	"POST /build-slots/release":           true,
+	"POST /hook/{provider}":               true,
+	"POST /relay/announce":                true,
+	"POST /relay/kids":                    true,
+	"POST /relay/spawn/claim":             true,
+	"GET /api/integration-updates":        true,
+	"GET /api/models":                     true,
+	"GET /api/quota":                      true,
+	"GET /api/upstream-updates":           true,
 }
 
 func liveChildOpen(method, pattern string, rule childRule) bool {
-	return rule == childServed || liveChildReads[method+" "+pattern]
+	return rule == childServed || liveChildRoutes[method+" "+pattern]
 }
 
 func liveChildMethodMissing(r *http.Request) bool {
