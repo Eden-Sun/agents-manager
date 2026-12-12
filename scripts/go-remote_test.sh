@@ -34,7 +34,7 @@ cp scripts/go-remote.sh scripts/check.sh "$repo/scripts/"
     git init -q
     git config user.email t@example.invalid
     git config user.name t
-    printf 'ignored.txt\n' >.gitignore
+    printf 'ignored.txt\n/godaemon/internal/webui/dist/*\n' >.gitignore
     printf 'package x\n' >godaemon/x.go
     printf 'tracked\n' >godaemon/tracked.txt
     printf 'gone\n' >godaemon/gone.txt
@@ -106,6 +106,30 @@ EOF
     [ ! -e "$d/running" ] || bad "排隊的同步完成後要是新的一份"
 fi
 [ -d "$tmp/remote/agm-ci/w" ] || bad "固定名額目錄不可被 24 小時清理刪掉"
+
+web=godaemon/internal/webui/dist
+mkdir -p "$tmp/remote/.local/go/bin" "$repo/$web/assets"
+printf '#!/bin/sh\ntrue\n' >"$tmp/remote/.local/go/bin/go"
+chmod +x "$tmp/remote/.local/go/bin/go"
+gr bash scripts/go-remote.sh go build -o out ./cmd/agents-managerd-go
+[ "$rc" = 0 ] || bad "沒有網頁檔時只警告、不擋編譯，rc=$rc"
+grep -q '警告.*沒有 index.html' "$tmp/err" || bad "編 agents-managerd-go 而 dist 沒有 index.html 要警告：$(cat "$tmp/err")"
+printf 'page\n' >"$repo/$web/index.html"
+printf 'js\n' >"$repo/$web/assets/a b.js"
+for c in "go build -o out ./cmd/agents-managerd-go" "env GOOS=darwin go build ./cmd/agents-managerd-go" "go build -o out ./..."; do
+    # shellcheck disable=SC2086
+    gr bash scripts/go-remote.sh $c
+    { [ "$(cat "$d/$web/index.html")" = page ] && [ "$(cat "$d/$web/assets/a b.js")" = js ]; } || bad "$c 要把被忽略的網頁檔一併送去"
+    ! grep -q '警告' "$tmp/err" || bad "$c 有網頁檔時不該警告"
+done
+for c in "go test ./..." "go vet ./cmd/agents-managerd-go" "go build ./..." "go build -o /dev/null ./cmd/agents-managerd-go"; do
+    # shellcheck disable=SC2086
+    gr bash scripts/go-remote.sh $c
+    [ ! -e "$d/$web/index.html" ] || bad "$c 不產出執行檔，不可多送網頁檔，免得測試多傳檔、快取鍵改變"
+    ! grep -q '警告' "$tmp/err" || bad "$c 不產出執行檔，不該警告"
+done
+gr bash scripts/go-remote.sh --no-sync go build -o out ./cmd/agents-managerd-go
+grep -q '警告.*沒有 index.html' "$tmp/err" || bad "--no-sync 沿用沒有網頁檔的目錄編執行檔時要警告"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

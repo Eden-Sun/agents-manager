@@ -5,6 +5,7 @@ usage() {
     cat >&2 <<'EOF'
 用法：scripts/go-remote.sh [--probe | --sync-only | --no-sync] [--] <指令> [參數…]
   把目前工作樹（已追蹤＋未提交＋未追蹤未忽略；godaemon/ 以外的圖片字型等媒體檔不送）送到遠端建置機，在遠端 godaemon/ 下執行指令，原樣帶回輸出與結束碼。
+  會編出 agents-managerd-go 的指令另外送 godaemon/internal/webui/dist（被 .gitignore 排除的網頁檔）；遠端沒有 index.html 時印警告。
   --probe      只測試連線（連得上 exit 0）
   --sync-only  只同步工作樹，不執行指令
   --no-sync    不重送，直接用上次同步的目錄執行
@@ -47,6 +48,13 @@ if ! remote_zstd="$(timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_
 fi
 [ "$mode" = probe ] && exit 0
 
+dist=godaemon/internal/webui/dist
+webbin=
+case " $* " in
+    *" -o /dev/null "* | *" -o=/dev/null "*) ;;
+    *"go build "*agents-managerd-go* | *"go install "*agents-managerd-go* | *"go run "*agents-managerd-go* | *"go build -o"*"..."* | *"go build "*" -o"*"..."*) webbin=1 ;;
+esac
+
 owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
 owner="${owner//[^A-Za-z0-9._-]/_}"
 hash="$(printf '%s' "$ROOT" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
@@ -60,7 +68,10 @@ if [ "$mode" = run ] || [ "$mode" = sync ]; then
     fi
     (
         cd "$ROOT"
-        git ls-files -co --exclude-standard -z |
+        {
+            git ls-files -co --exclude-standard -z
+            if [ -n "$webbin" ] && [ -d "$dist" ]; then find "$dist" -type f ! -name .gitkeep -print0; fi
+        } |
             while IFS= read -r -d '' f; do
                 case "$f" in
                     godaemon/*) ;;
@@ -94,6 +105,9 @@ if command -v flock >/dev/null 2>&1 && mkdir -p ~/agm-ci/w; then
         fi
         exec 217>&-
     done
+fi
+if [ -n '${webbin}' ] && [ ! -f internal/webui/dist/index.html ]; then
+    echo "go-remote: 警告：遠端的 ${dist} 沒有 index.html，編出的 agents-managerd-go 沒有網頁，開首頁會回 503。先 bun run build，再把 web/dist 複製到 ${dist}，不要帶 --no-sync 重編" >&2
 fi
 exec ${cmd} </dev/null
 EOF
