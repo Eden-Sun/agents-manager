@@ -584,27 +584,75 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	if bot.Kind == "claude" && !anyArg(args, "--resume", "-r", "--continue", "-c") {
 		s.d.Effects.ClaudeLiveStartFresh(runID)
 	}
-	if plan.ShimDir != nil {
+	startCtx := ctx
+	var museClient museProbeClient
+	var musePID int64
+	if bot.Kind == muse.Kind {
+		var ok bool
+		museClient, ok = client.(museProbeClient)
+		if !ok || plan.ShimDir == nil || *plan.ShimDir == "" {
+			g.cleanup()
+			return "", "", "", upstream("muse shim check is unavailable")
+		}
+		var cancel context.CancelFunc
+		startCtx, cancel = context.WithTimeout(ctx, museLaunchWait)
+		defer cancel()
+	} else if plan.ShimDir != nil {
 		line := s.d.Effects.ShimExportLine(herdr.ShQuote(*plan.ShimDir))
 		if err := client.PaneSendText(paneID, line); err != nil {
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
-	if bot.Kind == muse.Kind {
-		if err := client.PaneSendText(paneID, muse.PaneUnsetLine()); err != nil {
-			slog.Warn("could not unset foreign CLI account dirs before starting muse", "bot", bot.Name, "pane", paneID, "error", err)
-		}
-	}
 	for attempt := uint32(0); attempt < 10; attempt++ {
 		if fence != nil {
-			cur, err := s.d.Hosts.IsCurrent(ctx, *fence)
+			cur, err := s.d.Hosts.IsCurrent(startCtx, *fence)
 			if host != fence.HostID || err != nil || !cur {
 				g.cleanup()
 				return "", "", "", hostSuperseded(bot.ID, host)
 			}
 		}
+		if museClient != nil {
+			if err := startCtx.Err(); err != nil {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
+			info, shell, err := museClient.MusePaneState(startCtx, paneID)
+			if err != nil {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
+			pid, idle, err := museShellPID(paneID, info, shell, musePID)
+			if err != nil {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
+			if !idle {
+				if err := s.sleep(startCtx, time.Duration(300+200*attempt)*time.Millisecond); err != nil {
+					g.cleanup()
+					return "", "", "", up(err)
+				}
+				continue
+			}
+			musePID = pid
+			if err := s.checkMuseShim(startCtx, museClient, paneID, *plan.ShimDir); err != nil {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
+		}
 		var launch error
 		start := func(ctx context.Context) error {
+			if museClient != nil {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				deadline, _ := ctx.Deadline()
+				remaining := time.Until(deadline)
+				if remaining <= 3*time.Second {
+					return context.DeadlineExceeded
+				}
+				_, err := museClient.MuseStart(ctx, plan.Agent, paneID, args, uint64(remaining.Milliseconds()))
+				return err
+			}
 			c := client
 			if bound, ok := client.(ContextBound); ok {
 				c = bound.Within(ctx)
@@ -613,22 +661,22 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			return err
 		}
 		if fence != nil {
-			ran, err := s.d.Hosts.RunIfCurrent(ctx, *fence, start)
+			ran, err := s.d.Hosts.RunIfCurrent(startCtx, *fence, start)
 			if !ran {
 				g.cleanup()
 				return "", "", "", hostSuperseded(bot.ID, host)
 			}
 			launch = err
 		} else {
-			launch = start(ctx)
+			launch = start(startCtx)
 		}
 		switch {
 		case launch == nil:
 			g.disarm()
 			return workspaceID, tabID, paneID, nil
-		case paneNotReady(launch):
+		case museClient == nil && paneNotReady(launch), museClient != nil && musePaneNotReady(launch):
 			slog.Debug("pane is not an available shell yet", "bot", bot.Name, "attempt", attempt, "error", launch)
-			if err := s.sleep(ctx, time.Duration(300+200*attempt)*time.Millisecond); err != nil {
+			if err := s.sleep(startCtx, time.Duration(300+200*attempt)*time.Millisecond); err != nil {
 				g.cleanup()
 				return "", "", "", up(err)
 			}

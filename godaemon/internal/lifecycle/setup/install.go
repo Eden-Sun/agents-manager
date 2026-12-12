@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -52,6 +53,8 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 		}
 	}
 	museHooks := ""
+	makeDir := "mkdir -p \"$D\"\n"
+	permissions := "chmod go-rwx \"$D\"/* 2>/dev/null || true\n"
 	if bot.Kind == muse.Kind {
 		envPath, err := muse.RunEnvPath(p.Dir, runID)
 		if err != nil {
@@ -61,11 +64,24 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 		if err != nil {
 			return p, err
 		}
-		museHooks = "cat > \"$D/" + muse.HooksFile + "\" <<'AM_MUSE_HOOKS_EOF'\n" + hooks +
-			"\nAM_MUSE_HOOKS_EOF\nchmod 600 \"$D/" + muse.HooksFile + "\"\n"
+		hookPath, err := muse.RunHooksPath(p.Dir, runID)
+		if err != nil {
+			return p, err
+		}
+		permissions = "[ ! -L \"$D/hook.sh\" ] && [ ! -L \"$D/claude-settings.json\" ] || exit 1\n"
+		root := strings.TrimSuffix(p.Dir, "/bots/"+bot.ID)
+		makeDir = "R=" + hosts.SHQuote(root) + "\nmkdir -p \"$R\"\n" +
+			"R=$(CDPATH= cd -P \"$R\" && pwd -P)\n" +
+			"B=\"$R/bots\"\nD=\"$B/" + bot.ID + "\"\n" +
+			"[ ! -L \"$B\" ] && [ ! -L \"$D\" ] || exit 1\nmkdir -p \"$D\"\n"
+		museHooks = "(cd -P \"$D\" && [ \"$(pwd -P)\" = \"$D\" ] || exit 1\n" +
+			"file=" + hosts.SHQuote(filepath.Base(hookPath)) + "\n" +
+			"T=$(mktemp ./.muse-hooks.XXXXXXXX) || exit 1\ntrap 'rm -f \"$T\"' EXIT\n" +
+			"cat > \"$T\" <<'AM_MUSE_HOOKS_EOF'\n" + hooks +
+			"\nAM_MUSE_HOOKS_EOF\n[ ! -L \"$file\" ] && [ ! -d \"$file\" ] && mv -f \"$T\" \"./$file\")\n"
 	}
 	script := "set -e\numask 077\nD=" + hosts.SHQuote(p.Dir) +
-		"\nmkdir -p \"$D\"\nchmod 700 \"$D\"\nchmod go-rwx \"$D\"/* 2>/dev/null || true\ncat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
+		"\n" + makeDir + "chmod 700 \"$D\"\n" + permissions + "cat > \"$D/hook.sh\" <<'AM_HOOK_EOF'\n" + RemoteHookSH(d.remoteRoot()) +
 		"AM_HOOK_EOF\nchmod 700 \"$D/hook.sh\"\ncat > \"$D/claude-settings.json\" <<'AM_SETTINGS_EOF'\n" + string(settings) +
 		"\nAM_SETTINGS_EOF\nchmod 600 \"$D/claude-settings.json\"\n" + sigLine + museHooks + "KG=" + hosts.SHQuote(p.KillGuard) +
 		"\nKT=$(mktemp \"$KG.tmp.XXXXXX\")\ncat > \"$KT\" <<'AM_KILL_GUARD_EOF'\n" + d.Guard.Script() +
@@ -98,12 +114,21 @@ func (d Deps) installShim(ctx context.Context, bot db.Bot, project db.Project) (
 		{"cargo build-slot shim", []string{"cargo"}},
 		{"pkill/killall guard shim", []string{"pkill", "killall"}},
 	}
+	names := herdrShimNames()
+	if bot.Kind == muse.Kind {
+		names = append(names, herdrshim.NameMuse)
+	}
 	if project.Host == localHost {
 		botDir, err := d.Meta.BotDir(bot.ID)
 		if err != nil {
 			return "", err
 		}
-		bin, err := d.InstallLocalShim(ctx, botDir, herdrShimNames())
+		if bot.Kind == muse.Kind {
+			if err := d.prepareLocalMuseDir(ctx, botDir); err != nil {
+				return "", err
+			}
+		}
+		bin, err := d.InstallLocalShim(ctx, botDir, names)
 		if err != nil {
 			return "", err
 		}
@@ -122,7 +147,7 @@ func (d Deps) installShim(ctx context.Context, bot db.Bot, project db.Project) (
 	if err != nil {
 		return "", err
 	}
-	if err := d.syncRemoteShims(ctx, h, p.Dir, herdrShimNames()); err != nil {
+	if err := d.syncRemoteShims(ctx, h, p.Dir, names); err != nil {
 		return "", err
 	}
 	for _, o := range optional {
@@ -141,10 +166,25 @@ func (d Deps) syncRemoteShims(ctx context.Context, h Host, botDir string, names 
 	return err
 }
 
-func (d Deps) localMuseArgs(ctx context.Context, bot db.Bot, dir string, parts []string, runID string) ([]string, error) {
+func (d Deps) prepareLocalMuseDir(ctx context.Context, dir string) error {
+	for _, p := range []string{filepath.Dir(dir), dir, filepath.Join(dir, "bin")} {
+		info, err := d.FS.Lstat(ctx, p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return errors.New("muse directory is not a directory")
+		}
+	}
+	return d.createPrivateDir(ctx, dir)
+}
+
+func (d Deps) localMuseArgs(ctx context.Context, dir string, parts []string, runID string) ([]string, error) {
 	if runtime.GOOS == "windows" {
-		logger.Warn("the muse shim needs a POSIX shell; the bot starts without hooks", "bot", bot.Name)
-		return nil, nil
+		return nil, errors.New("the muse shim needs a POSIX shell")
 	}
 	envPath, err := muse.RunEnvPath(dir, runID)
 	if err != nil {
@@ -155,7 +195,17 @@ func (d Deps) localMuseArgs(ctx context.Context, bot db.Bot, dir string, parts [
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, muse.HooksFile)
+	path, err := muse.RunHooksPath(dir, runID)
+	if err != nil {
+		return nil, err
+	}
+	info, err := d.FS.Lstat(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("muse bot directory is not a directory")
+	}
 	if err := d.FS.WriteFileAtomic(ctx, path, []byte(hooks), 0o600); err != nil {
 		return nil, err
 	}
@@ -277,7 +327,11 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		if err := d.syncRemoteShims(ctx, h, paths.Dir, []string{herdrshim.NameMuse}); err != nil {
 			return nil, err
 		}
-		return muse.HookArgs(paths.Dir + "/" + muse.HooksFile), nil
+		hookPath, err := muse.RunHooksPath(paths.Dir, runID)
+		if err != nil {
+			return nil, err
+		}
+		return muse.HookArgs(hookPath), nil
 	}
 	return nil, nil
 }
@@ -327,7 +381,11 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	if err != nil {
 		return nil, err
 	}
-	if err := d.createPrivateDir(ctx, dir); err != nil {
+	createDir := d.createPrivateDir
+	if bot.Kind == muse.Kind {
+		createDir = d.prepareLocalMuseDir
+	}
+	if err := createDir(ctx, dir); err != nil {
 		return nil, err
 	}
 	parts := func(provider string) []string {
@@ -367,7 +425,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
 		}
 	case muse.Kind:
-		return d.localMuseArgs(ctx, bot, dir, parts(muse.Kind), runID)
+		return d.localMuseArgs(ctx, dir, parts(muse.Kind), runID)
 	}
 	return nil, nil
 }

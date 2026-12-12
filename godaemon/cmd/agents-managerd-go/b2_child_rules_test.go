@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -86,25 +87,25 @@ GET /api/bots/{id}/composer-draft childToRust
 GET /api/bots/{id}/messages childToRust
 GET /api/bots/{id}/pending-question childToRust
 GET /api/hosts/{name}/shells/{pane_id}/stream childToRust
-GET /api/search/messages childToRust
-GET /api/supervisor childToRust
-GET /api/supervisor/approvals childToRust
-GET /api/supervisor/assignments childToRust
-GET /api/supervisor/assignments/{id} childToRust
-GET /api/supervisor/build-inputs childToRust
-GET /api/supervisor/cli childToRust
-GET /api/supervisor/evidence childToRust
-GET /api/supervisor/handoff childToRust
-GET /api/supervisor/health childToRust
-GET /api/supervisor/herdr-maintenance childToRust
-GET /api/supervisor/inbox childToRust
-GET /api/supervisor/incidents childToRust
-GET /api/supervisor/leases childToRust
-GET /api/supervisor/maintenance/safety childToRust
-GET /api/supervisor/persona childToRust
-GET /api/supervisor/responder childToRust
-GET /api/supervisor/responder/persona childToRust
-GET /api/supervisor/state childToRust
+GET /api/search/messages childRoleRequired
+GET /api/supervisor childRoleRequired
+GET /api/supervisor/approvals childRoleRequired
+GET /api/supervisor/assignments childRoleRequired
+GET /api/supervisor/assignments/{id} childRoleRequired
+GET /api/supervisor/build-inputs childRoleRequired
+GET /api/supervisor/cli childRoleRequired
+GET /api/supervisor/evidence childRoleRequired
+GET /api/supervisor/handoff childRoleRequired
+GET /api/supervisor/health childRoleRequired
+GET /api/supervisor/herdr-maintenance childRoleRequired
+GET /api/supervisor/inbox childRoleRequired
+GET /api/supervisor/incidents childRoleRequired
+GET /api/supervisor/leases childRoleRequired
+GET /api/supervisor/maintenance/safety childRoleRequired
+GET /api/supervisor/persona childRoleRequired
+GET /api/supervisor/responder childRoleRequired
+GET /api/supervisor/responder/persona childRoleRequired
+GET /api/supervisor/state childRoleRequired
 POST /api/bots/{id}/prompt childToRust
 POST /api/pane-authorize childToRust
 POST /build-slots/acquire childToRust
@@ -250,18 +251,18 @@ func TestAChildRowThatIsForwardedGoesToRustOnce(t *testing.T) {
 }
 
 func b2Fallback(e *b1Env) {
-	e.handler = routes.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	e.handler = routes.Handler(deps.ProtectChildRoleReads(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		e.upstream = append(e.upstream, bp1Forward{r.Method, r.RequestURI, r.Host, string(body), r.Header.Clone()})
 		w.WriteHeader(http.StatusTeapot)
-	}))
+	})))
 }
 
-func TestAChildReadThatIsNotInTheTableIsForwarded(t *testing.T) {
+func TestAChildReadThatIsNotInTheTableIsRefused(t *testing.T) {
 	e := b3Core(t)
 	b2Fallback(e)
 	before := len(e.upstream)
-	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusTeapot || len(e.upstream) != before+1 {
+	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusForbidden || len(e.upstream) != before {
 		t.Fatalf("unlisted read %d (forwarded %d)", w.Code, len(e.upstream)-before)
 	}
 }

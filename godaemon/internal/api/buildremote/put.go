@@ -134,23 +134,21 @@ var commitLock sync.Mutex
 func (rt *Runtime) commit(ctx context.Context, password *string, apply func(*config.BuildRemoteCfg)) (config.BuildRemoteCfg, error) {
 	commitLock.Lock()
 	defer commitLock.Unlock()
-	var staged *string
-	if password != nil {
-		id := ""
-		if *password != "" {
-			var err error
-			if id, err = rt.stagePassword(ctx, *password); err != nil {
-				return config.BuildRemoteCfg{}, errors.New(rustio.Format(err))
-			}
-		}
-		staged = &id
-	}
+	var staged string
 	var remote config.BuildRemoteCfg
 	err := rt.Config.Update(ctx, func(cfg *config.Config) error {
 		old := cfg.Build.Remote
 		apply(&cfg.Build.Remote)
-		if staged != nil {
-			cfg.Build.Remote.PasswordID = staged
+		if password != nil {
+			if *password != "" {
+				record := remotecargo.TargetOf(cfg.Build.Remote).PasswordRecord(*password)
+				var err error
+				staged, err = rt.stagePassword(ctx, record)
+				if err != nil {
+					return errors.New(rustio.Format(err))
+				}
+			}
+			cfg.Build.Remote.PasswordID = &staged
 		} else if strings.TrimSpace(old.Host) != strings.TrimSpace(cfg.Build.Remote.Host) || old.User != cfg.Build.Remote.User || remotecargo.TargetOf(old).SSHPort() != remotecargo.TargetOf(cfg.Build.Remote).SSHPort() {
 			cleared := ""
 			cfg.Build.Remote.PasswordID = &cleared
@@ -159,8 +157,8 @@ func (rt *Runtime) commit(ctx context.Context, password *string, apply func(*con
 		return nil
 	})
 	if err != nil {
-		if staged != nil && *staged != "" {
-			_ = rt.Files.Remove(ctx, rt.passwordPath(*staged))
+		if staged != "" {
+			_ = rt.Files.Remove(ctx, rt.passwordPath(staged))
 		}
 		return config.BuildRemoteCfg{}, err
 	}

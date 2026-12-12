@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,7 +19,11 @@ func (c *Client) PaneList(workspaceID string) ([]PaneInfo, error) {
 }
 
 func (c *Client) PaneGet(paneID string) (*PaneInfo, error) {
-	v, err := c.Call("pane.get", map[string]any{"pane_id": paneID})
+	return c.PaneGetContext(context.Background(), paneID)
+}
+
+func (c *Client) PaneGetContext(ctx context.Context, paneID string) (*PaneInfo, error) {
+	v, err := c.callContext(ctx, "pane.get", map[string]any{"pane_id": paneID}, defaultCallTimeout)
 	if err != nil {
 		if isNotFound(err) {
 			return nil, nil
@@ -40,27 +45,35 @@ func (c *Client) PaneViewportRows(paneID string) (*uint32, error) {
 	return p.Scroll.ViewportRows, nil
 }
 
-func (c *Client) paneRead(paneID, source string, lines uint32, format string) (PaneRead, error) {
+func (c *Client) paneRead(ctx context.Context, paneID, source string, lines uint32, format string) (PaneRead, error) {
 	params := map[string]any{"pane_id": paneID, "source": source, "lines": lines}
 	if format != "" {
 		params["format"] = format
 	}
 	var r PaneRead
-	if err := c.callAs("pane.read", params, "read", &r); err != nil {
+	if err := c.callAsContext(ctx, "pane.read", params, "read", &r); err != nil {
 		return PaneRead{}, err
 	}
 	return NbspToSpace(r), nil
 }
 
 func (c *Client) PaneRead(paneID, source string, lines uint32) (PaneRead, error) {
-	return c.paneRead(paneID, source, lines, "")
+	return c.PaneReadContext(context.Background(), paneID, source, lines)
+}
+
+func (c *Client) PaneReadContext(ctx context.Context, paneID, source string, lines uint32) (PaneRead, error) {
+	return c.paneRead(ctx, paneID, source, lines, "")
 }
 
 func (c *Client) PaneReadANSI(paneID, source string, lines uint32) (PaneRead, error) {
-	return c.paneRead(paneID, source, lines, "ansi")
+	return c.paneRead(context.Background(), paneID, source, lines, "ansi")
 }
 
 func (c *Client) PaneWaitForOutput(paneID, source string, lines uint32, needle string, timeout time.Duration) (bool, error) {
+	return c.PaneWaitForOutputContext(context.Background(), paneID, source, lines, needle, timeout)
+}
+
+func (c *Client) PaneWaitForOutputContext(ctx context.Context, paneID, source string, lines uint32, needle string, timeout time.Duration) (bool, error) {
 	params := map[string]any{
 		"pane_id":    paneID,
 		"source":     source,
@@ -68,7 +81,7 @@ func (c *Client) PaneWaitForOutput(paneID, source string, lines uint32, needle s
 		"match":      map[string]any{"type": "substring", "value": needle},
 		"timeout_ms": uint64(timeout.Milliseconds()),
 	}
-	_, err := c.CallTimeout("pane.wait_for_output", params, timeout+3*time.Second)
+	_, err := c.callContext(ctx, "pane.wait_for_output", params, timeout+3*time.Second)
 	if err == nil {
 		return true, nil
 	}
@@ -80,9 +93,13 @@ func (c *Client) PaneWaitForOutput(paneID, source string, lines uint32, needle s
 }
 
 func (c *Client) PaneSendText(paneID, text string) error {
+	return c.PaneSendTextContext(context.Background(), paneID, text)
+}
+
+func (c *Client) PaneSendTextContext(ctx context.Context, paneID, text string) error {
 	sent := 0
 	for _, piece := range SplitPaste(text, sendTextChunk) {
-		if _, err := c.Call("pane.send_text", map[string]any{"pane_id": paneID, "text": piece}); err != nil {
+		if _, err := c.callContext(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": piece}, defaultCallTimeout); err != nil {
 			if sent > 0 {
 				return &PartialPaste{SentBytes: sent, Err: err}
 			}

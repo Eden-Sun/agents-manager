@@ -1782,7 +1782,7 @@ abort 之後照常 flush 出去（但先照下一段等寬限）。要取消排�
 補足原本的 700ms 固定等待再讀畫面（#2226）。
 
 **重啟時卡在送出途中**（`in_flight` 而 `delivery='pending'`）：那一格的收尾者只活在上一個行程裡，開機時由 `rearm_progress` 收——
-鍵可能已經按下去，所以標成 `unknown`（不是當成沒送，也不是把回合結掉），交給既有的放棄／人工判斷。
+鍵可能已經按下去，所以標成 `unknown`（不是當成沒送，也不是把回合結掉），交給既有的放棄／人工判斷。復原若發現目前行程已在輪詢該 run，會保留原輪詢器與回合的送達狀態。
 沒收的話那顆 bot 之後每則 prompt 都 409，而且 §18.10 的 safety 會一直把它讀成「正在送達臨界區」而擋住重啟窗口。
 同一輪也會把**送出時間不在未來、且兩分鐘內剛送出**（`delivery='ok'`）的 in-flight turn 補回 stall watchdog；更舊的不補，否則 12 秒後會把舊訊息再送一次。
 「剛送出」看 `turns.delivered_at`（送出的那一刻；`mark_delivery` 只記第一次，之後不改），不看 `created_at`——排隊的 turn 的
@@ -2170,10 +2170,11 @@ herdr server 重啟會讓**所有** pane 同時消失。照 §6.5 的規則，�
    需要再送出時只對仍逐字相符的草稿補 Enter，再由原 session transcript 證明送達。
    **按鍵的授權（#1909）**：畫面仍符合冷快取警告且游標已停在 `Resume` 才按一次 Enter；游標在 `Start a new conversation` 或沒有游標一律不按、
    也不移焦。按之前連讀兩次，pane id、source、truncated、文字必須完全相同，且 run／host 世代／session／pane 在讀之間與按鍵前各查一次，兩者缺一不可。
+   舊大型對話若顯示三選項的 `Resume from summary` 選單（#2488），每次只按一個 Down，重新驗證畫面、授權及游標恰好前進一格，只有游標在第 3 項 `Don't ask again` 才按 Enter；游標沒動或畫面變更就停止，不選摘要。Go 也拒絕可見輸入提示後的引文，且每次 Down 後比對整個畫面的文字，無法區分時不按鍵。
    **不用 `pane.read` 的 revision 當證據**：herdr 0.9.5 實測恆回 0，舊的 `revision == 0` 守門讓這條在真環境從沒按下過鍵、巡檢卡了 35 分鐘。
    看不準時保留待重試，不當成錯誤、回答或交給使用者的 blocked choice；放棄時每個 run 每種原因只寫一次 WARN
    （固定原因字串：`cursor_not_on_resume`、`screen_changed_between_reads`、`run_host_session_or_pane_changed`、`read_not_visible_or_truncated`、
-   `menu_still_shown_after_enter`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
+   `menu_still_shown_after_enter`、`cursor_did_not_move_after_down`、`no_pane`；去重表以 (run, 原因) 為單位，原因交替也只各寫一次；上限 256 組、滿了淘汰插入最舊的一組，每組 24 小時過期；不為清理去查 DB）。
    同一個 active run 的可信冷選單必須在每次巡檢都持續看到，且累計 60 秒（watcher 約每 10 秒一次）才推一筆 `ops_alert`；觀測間隔超過 30 秒、選單消失或讀取／權限錯誤都重置計時，排除短暫重繪與換 run 的 pending。
    key 為 `ops_alert:daemon:claude_cold_resume_stuck:<run_id>`，只含固定原因、bot 名／ID、run ID 與靜態處理建議，不含畫面文字、prompt、native／resume session id、token 或 key。
    一般 bot 與協調者本身卡住時不帶 `to_role`，沿用巡檢預設；若角色紀錄確認卡住的是巡檢本人，才帶 `to_role:"responder"` 交給協調者。此告警只通知，不更動任何 Resume 按鍵守門。
@@ -2253,6 +2254,8 @@ rename 失敗只跳過該 agent、保留 hint 下輪再試。既有 active run �
 herdr 還列著這個 agent（pane 被搬走）的不算，會被重新收編。`pane_closed` 結束的是子 agent 的 run 時，2 秒後自己排一次 reconcile。
 **AGM 的子 agent 不隱式退役**（#413）：上面兩條路與維護窗口收尾（§6.5.2）退役前，都要先過 §3.1「AGM 的 bot 一律不隱式刪」那份 `supervisor_owned` 判斷——目標是總管／角色本身、它們的 child、或總管專案底下的 bot 時**不軟刪**，改推一則 `child_retire_refused` 給巡檢（帶 bot、退役原因與最後一個 run 的 pane 狀態），由人決定要不要真的刪（`agm bot delete <id> --confirm-supervisor`）。同一顆一小時最多一則，而且那一小時**從上一則通知算起**（寫入前先找同一顆、一小時內的最新一則，沿用它那把去重鍵）：對帳每拍都跑，用牆上時鐘的固定小時格的話，相隔幾秒的兩次對帳只要跨過整點就落在不同格子、推兩則講同一件事的通知（#536，與 #442 同一類）。這裡**不挑事件狀態**（#442 的申請去重只認還沒結案的）——被擋下來的情況會一直成立，只認未結案等於巡檢一裁示完、下一拍就再推一則。讀不到「誰是 AGM 的」也不退役，下一輪再看。一般專案的子 agent 行為不變。這三條與 promote（§6.10a，含開機補完）寫 `deleted_at` 一律走同一個退役入口（`child_retire`），每次都記一行 `child retired`：原因（`reconcile_agent_gone`／`reconcile_run_already_ended`／`herdr_maintenance_closed`／`promoted`／`promote_recovered`）、程式呼叫位置、HTTP 呼叫端（背景是 `-`）；promote 是明講的動作，只記不擋。
 
+Go 對帳及 herdr 維護窗口收尾在隱式退役前與寫交易內，複查同一 child 的開放 promote intent 與持久保護。promote 將來源 run 轉成 `stopping` 時在同一交易記下保護。child 已停止且有錄存 session 時，建立 intent 的交易寫入保護。重送時把保護交給新 intent。回滾或耗盡重試後仍保留原 child 與草稿。成功接續後核對 intent，並在退休交易中解除保護及結案。明確刪除同一交易撤銷未完成的 promote 並解除保護。開機首次對帳與清掃前以仍在的舊 intent 補記，讀取失敗時保留 child 與草稿。Rust 沿用原本的隱式退役規則。
+
 **退役紀錄與「刻意／弄丟」怎麼分**（#554）：真的退役了（不是被擋、不是早就不在）就跟 `deleted_at` 同一個交易寫一列 `intents`（§3.1）：
 `kind = retire_child`、`subject_id`＝bot id、`status = done`，payload 帶 `why`（上面那五種原因）、`mode`、`call_site`、`requested_by`（HTTP 呼叫端，背景 `-`）、
 `boot_id`（哪一顆 daemon 做的）、`parent_bot_id`、最後一個 run 的 `id`／`state`／`pane_id`／`ended_at`／`exit_reason`、退役當下 herdr 對那個 pane 的回答（`pane`：`gone`／`present`／`unknown`），
@@ -2309,7 +2312,8 @@ child 轉成 `blocked` 並且**穩定 8 秒**（daemon 自己按掉的對話框�
 - **不只靠那一條 `blocked` 邊**（#192）：狀態事件到的那一刻讀不到 pane 的 run（`active_runs_for_pane` 出錯）時，那一則不丟，
   2、5、15、30 秒後重放——同一個 pane 之後又來了更新的事件就不再算數。重放也讀不到、或事件漏了，還有定時的安全網：
   每分鐘（跟卡住回合的掃描同一輪）掃一遍「活著、`agent_status='blocked'`、有 parent」的子 agent，沒有通知工作在跑的
-  就補一個（不再等 8 秒）。同一個問題照指紋不重講、同一次 blocked 照冪等鍵不多送，已經不 blocked 的不在這一批；
+  就補一個（不再等 8 秒）。查詢先依 run 狀態和 child 資格選出候選，再解碼入選的 run。每次補送只讀這個 child 與 parent 各自的
+  active run，所以其他 run 的欄位解碼失敗不會阻斷通知。同一個問題照指紋不重講，同一次 blocked 照冪等鍵不多送；
 - **「講過了」要真的送到**（#567）：通知排進 parent 的佇列之後，可能被 #562 的短上限（約兩分鐘）收成 failed、或 parent 的
   run 沒了被撤掉——那是傳輸失敗，不是「講過了」。同一個問題要不要再講看 parent 對話裡這一串的最後一則：還在排／正在送
   或已送達就不講（同一次 blocked 最多一則在路上）；使用者 `withdraw` 撤回的＝這一次 blocked 不再送；字沒送出去就收成 failed 的，
@@ -3848,6 +3852,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   shim 在建立會繼承 bot proof 的 pane／child agent 前取得 spawn permit；permit 捕獲目前 host、session 與可選的 active run；managed shell 沒有 active run 時仍可取得 permit，這允許母 CLI 停止後、同 host/session 上仍執行的 child 繼續建立 pane。輪替在讀 descendants 前立起同 daemon 共用的 fence。permit 未完成且未過期（60 秒；`agent start` 帶 `--timeout` 時涵蓋它再加 30 秒、上限 330 秒）時輪替回 409，fence 存在時 shim 不呼叫 herdr；`finish` 確認 host、session 與 active run 仍符合 permit（run 仍缺席可完成；run 出現或 ID 改變、host/session 改變則拒絕），再用捕獲的 herdr session 呼叫 `pane.get` 確認 pane 存在（空 shell pane 不要求已有 agent），原子綁定唯一 `pane_id` 並登記到 `panes` inventory 才釋放 permit。找不到 pane 時回 503 並保留 permit，允許相同 pane id 重試。同一 permit 並行重送不能登記第二個 pane，finish 註冊期間的 abort 不會釋放它；登記失敗保留 pane 綁定，只有相同 pane id 可重試（不同 id 回 409）。herdr 失敗且沒有新 pane id、或 shim 被中斷，走 `POST /relay/spawn/abort` 釋放（#664）。Bot 或 DB 讀取失敗時 spawn／rotation 都 fail closed。遠端 bot 以 `AM_DAEMON_URL` 取得 permit；沒有位址或 daemon 不可達時拒絕開 child。
 
 ### 7.3 WebSocket `/ws`
+- Go 正式模式使用同一顆 core 的事件匯流排推播。守門關閉、UI token 失效、資料庫換檔或 core 關機時，中斷該 core 已升級的連線。資料庫換檔後由新 core 接手連線。Go 前門模式繼續轉給 Rust。
 - 事件帶遞增 `seq`（記憶體，daemon 重啟從 0）。客戶端帶 `?since=`；daemon 保留最近 200 則，補不齊或 seq 倒退 → `{"type":"resync","seq":<現在的 seq>}`（lag 掉的那條也一樣帶 seq），客戶端重新 `GET /state` 與訊息，並整份重拉只靠事件維持的資料（額度、輸入框草稿、身份停用名單；身份停用與草稿在重連時也重拉）。重連／`resync` 後也會遞增排程 revision，讓已掛載的排程列表與詳情重新讀取；正常 `schedules_changed` 仍按專案與排程 id 精準刷新。
   `App::emit` 在送進 live bus 與 replay ring 前，遞迴移除欄位名含 `token` 或 `secret` 的值（不分大小寫）；只保留已知 token 使用量計數（如 `input_tokens`、`context_used_tokens`、`recache_tokens_if_cold`）及其細節欄位。像 `service_tokens` 這類憑證集合不能只因鍵名以 `_tokens` 結尾就放行。
   **心跳**（issue #760）：daemon 每 20 秒送 `{"type":"ping"}`（無 seq、不進環）；客戶端前景裡 60 秒沒收到任何幀、或切回前景時靜默超過 35 秒，就判定半開並主動重連，重連走既有的 `since`／resync。　**只在這個分頁見過 `ping` 之後才用靜默判半開**（舊 daemon 不送心跳，安靜時整條線沒有幀；不加這個條件的話舊 daemon 搭新前端閒置每分鐘重連、整份重抓 state 與對話）；旗標跨重連保留。

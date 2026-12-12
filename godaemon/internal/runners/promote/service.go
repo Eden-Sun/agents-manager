@@ -66,7 +66,7 @@ type Deps interface {
 	LocateRecorded(ctx context.Context, botID string) (Located, error)
 	IdentityConfigDir(ctx context.Context, identity *string) (string, error)
 	NewID() string
-	BeginIntent(ctx context.Context, kind, botID string, payload map[string]any) (Intent, error)
+	BeginIntent(ctx context.Context, botID, recordedRunID string, payload map[string]any) (Intent, error)
 	SavePromote(ctx context.Context, in Intent, step string, payload map[string]any) error
 	NotifyPreserved(ctx context.Context, in Intent, paths []string) error
 	AbandonIntent(ctx context.Context, in Intent, why string) error
@@ -74,6 +74,7 @@ type Deps interface {
 	SpawnRetry(in Intent, why string)
 	Checkpoint(ctx context.Context, runID string, l Located) error
 	StopBotLocked(ctx context.Context, guard ports.BotLockGuard) error
+	StopChildForPromoteLocked(ctx context.Context, guard ports.BotLockGuard, runID string, intent Intent) error
 	AdmitIdentity(ctx context.Context, identity *string) (release func())
 	IdentityStillExists(ctx context.Context, identity *string) error
 	AddBotToConfig(ctx context.Context, projectID string, b config.BotCfg) error
@@ -82,7 +83,7 @@ type Deps interface {
 	TryLockBot(botID string) (ports.BotLockGuard, bool)
 	DeleteBotFromConfig(ctx context.Context, botID string) error
 	InsertSystemNote(ctx context.Context, botID, text string)
-	RetireChild(ctx context.Context, botID string) (retired bool, err error)
+	RetireChild(ctx context.Context, botID string, intent Intent) (retired bool, err error)
 	ScheduleRetention()
 	PurgeBotDir(ctx context.Context, botID string)
 	Emit(ctx context.Context, kind string, payload map[string]any)
@@ -290,7 +291,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 		"child_id": id, "new_id": newID, "project_id": child.ProjectID, "name": name, "model": model, "effort": effort,
 		"session_id": located.SessionID, "source": located.Src, "dest": dest,
 	}
-	intent, err := d.BeginIntent(ctx, "promote", id, payload)
+	intent, err := d.BeginIntent(ctx, id, located.RecordedRunID, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +310,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 			s.giveUp(ctx, intent, staged, "checkpoint failed; rolled back")
 			return nil, refuse("promote_checkpoint_failed", map[string]any{"message": err.Error(), "child_stopped": false})
 		}
-		stopErr := d.StopBotLocked(ctx, guard)
+		stopErr := d.StopChildForPromoteLocked(ctx, guard, run.ID, intent)
 		still, stillErr := d.ActiveRun(ctx, id)
 		if stopErr != nil || stillErr != nil || still != nil {
 			s.giveUp(ctx, intent, staged, "stop failed; rolled back")
@@ -367,7 +368,7 @@ func (s *Service) Promote(ctx context.Context, id string, req Request) (map[stri
 				time.Sleep(100 * time.Millisecond)
 			}
 		}
-		retired, err := d.RetireChild(ctx, id)
+		retired, err := d.RetireChild(ctx, id, intent)
 		retireErr = err
 		if err == nil {
 			if retired {
