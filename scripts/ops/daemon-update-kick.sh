@@ -504,32 +504,16 @@ cached_candidate() {
 }
 build_go() (
   set -e
-  stage=$(mktemp -d "$DEPLOY/.go-update.XXXXXX")
+  mkdir -p "$RELEASE"
+  stage=$(mktemp -d "$RELEASE/.go-update.XXXXXX")
   trap 'rm -rf "${stage:?}"' EXIT
-  "$GIT" -C "$DEPLOY" bundle create "$stage/source.bundle" HEAD
-  cp -L "$(type -P "$BUN")" "$stage/bun"
-  bash "$DEPLOY/scripts/go-remote.sh" bash -ec '
-    set -o pipefail
-    stage="$PWD/../$1"
-    work=$(mktemp -d "$HOME/agm-ci/go-update.XXXXXX")
-    cleanup_build() { rm -rf "${work:?}" "${stage:?}"; }
-    trap cleanup_build EXIT
-    git init -q "$work/src"
-    git -C "$work/src" fetch -q "$stage/source.bundle" HEAD
-    git -C "$work/src" checkout -q --detach FETCH_HEAD
-    test "$(git -C "$work/src" rev-parse HEAD)" = "$2"
-    BUN_BIN="$stage/bun" bash "$work/src/scripts/ops/go-daemon-build.sh" --repo "$work/src" --build-web --require-clean --out "$work/candidate" >&2
-    shasum -a 256 < "$work/candidate" | cut -d" " -f1
-    cat "$work/candidate"
-  ' _ "${stage##*/}" "$TARGET" | {
-    IFS= read -r hash
-    printf '%s\n' "$hash" > "$stage/hash"
-    cat > "$stage/candidate"
-  }
-  hash=$(cat "$stage/hash")
+  go_bin="${GO_BIN:-$HOME/.local/go/bin/go}"
+  [ -x "$go_bin" ] || go_bin=go
+  GO_BIN="$go_bin" BUN_BIN="$BUN" bash "$DEPLOY/scripts/ops/go-daemon-build.sh" --repo "$DEPLOY" --build-web --require-clean --out "$stage/candidate"
+  hash=$(shasum -a 256 < "$stage/candidate")
+  hash="${hash%% *}"
   chmod 700 "$stage/candidate"
   verify_candidate "$stage/candidate" "$hash"
-  mkdir -p "$RELEASE"
   mv -f "$stage/candidate" "$CANDIDATE"
   printf '%s %s\n' "$TARGET" "$hash" > "$stage/mark"
   mv -f "$stage/mark" "$BUILD_MARK"
@@ -540,10 +524,10 @@ if cached_candidate; then
   log "${SHORT} 已經建好，直接換版"
 else
   rm -f "$BUILD_MARK" || { build_fail go "無法清除過期的建置標記"; exit 0; }
-  log "建置 ${SHORT}：遠端 Go 與 web"
+  log "建置 ${SHORT}：本機 Go 與 web"
   build_go >> "$LOG" 2>&1
   if [ "$?" != 0 ]; then
-    build_fail go "遠端 Go 建置或驗證失敗（${SHORT}）"
+    build_fail go "Go 建置或驗證失敗（${SHORT}）"
     now_fail "Go 建置失敗"
     exit 0
   fi
