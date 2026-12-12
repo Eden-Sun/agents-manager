@@ -9,7 +9,8 @@ const (
 	gapAdoptedCapture = "adopted capture"
 	gapTurnEvent      = "turn event"
 	gapRemoveCreated  = "removing the files a promotion created"
-	gapPushTexts      = "webpush texts"
+	gapPushTranslate  = "webpush translator"
+	gapBlockedReason  = "run.blocked_reason"
 	gapToolsWrite     = "tools cache write"
 )
 
@@ -28,12 +29,12 @@ var runnersGaps = map[string]string{
 	"codex app-server":          "codex 額度與模型清單的 StdioSpawner；shadow 一律拒絕",
 	"own shell panes":           "api：hostshell.Service 進 core 後，共用主機的 owned 要併入自己開的 shell pane；未接前那些 pane 當成別人的，不碰",
 	"login prompt clear":        "life：loginprompt 的 clear 要接 c.hosts.recheck.ClearPrompt",
-	gapPushTexts:                "webpush 的 PushWorth（judge 的值不值得通知）、Translator（msgtranslate.Service 還留在 wireAIText 裡）、BlockedText（life）未給：該推的照推、用原文；補在 c.misc.push",
+	gapPushTranslate:            "wire_translate.go：wireAIText 建好 msgtranslate.Service 後加一行 c.run.translate = translate（要同一顆，快取與每小時上限才共用）；未給前推播用原文",
+	gapBlockedReason:            "life L7（#2564）：runwire.Peers.BlockedReason 未指派；未給前只認 agy 對話框與 Session paused，codex 對話框、Dangerous rm、權限確認的原因是空字串",
 	"claude models API":         "讀 Claude 金鑰與外連在 shadow 一律拒絕；新模型通知只看本機清單",
 	"shim refresh":              "host：主機連上後 remote purge 已接、shim refresh 未接",
 	"isolated instance":         "life：c.lcRun.run.Base.Instance 是空的；remote trash／purge 與 Purger 用同一個值，切 live 前要給隔離實例名",
 	"models-refresh":            "Rust 沒有週期迴圈，是 /models 沒命中快取時才起的單次工作；c.run.modelsRefresh 已建，api 的 models handler 要呼叫它",
-	"quota-muse-poller":         "Rust quota_muse.rs 尚無 Go 實作，不登記",
 	"events and herdrrecovery":  "pendingEventInputs.Reconcile、pendingRecoveryInputs.PassLock 可從 c.run.reconcile.runner 取，兩張表不在這件的檔案範圍",
 	"herdr maintenance owned":   "pendingHerdrMaintInputs.Owned 可用 loadSupervisorOwned，表不在這件的檔案範圍",
 }
