@@ -85,16 +85,8 @@ type PsProcEnv struct {
 }
 
 func (p PsProcEnv) EnvOf(ctx context.Context, host string, pid int64) (map[string]string, bool) {
-	fence, err := p.Hosts.Fence(ctx, host)
-	if err != nil || fence == nil {
-		return nil, false
-	}
-	res, err := p.Exec.Exec(ctx, *fence, PsCmd(pid), nil)
-	if err != nil || res.ExitCode != 0 {
-		return nil, false
-	}
-	env := ParsePsEnv(res.Stdout)
-	return env, len(env) > 0
+	port := LiveProcEnv{Hosts: p.Hosts, Exec: p.Exec, Connected: func(string) bool { return true }}
+	return (RuntimeProcEnv{Port: port}).EnvOf(ctx, host, pid)
 }
 
 func identityKnown(list []config.IdentityCfg, name string) bool {

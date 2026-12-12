@@ -2,7 +2,6 @@ package identitysync
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -70,19 +69,6 @@ func (f *fakeSyncExec) helperCalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.helperRun
-}
-
-func (f *fakeSyncExec) allOutput() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var b strings.Builder
-	for i := range f.cmds {
-		b.WriteString(f.cmds[i])
-		b.WriteString("\n")
-		b.Write(f.stdins[i])
-		b.WriteString("\n")
-	}
-	return b.String()
 }
 
 type fakeSyncHosts struct {
@@ -156,13 +142,4 @@ func newSyncRig(t *testing.T, rc string, exec *fakeSyncExec, h *fakeSyncHosts) s
 
 func syncProbe(aliases string) string {
 	return "AM_SYNC home /home/remote" + "\nAM_SYNC shell bash\n" + aliases + "AM_SYNC end\n"
-}
-
-func planJSON(t *testing.T, doc map[string]any) string {
-	t.Helper()
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
 }

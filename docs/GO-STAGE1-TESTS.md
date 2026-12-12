@@ -353,12 +353,13 @@
 | 共用 | 主機換代後舊 fence 在執行前就拒絕，包含清理剛開的 pane：不送 `pane.close`，記 WARN（含 pane 編號）並留給人看 | 沿用手上的連線跑完，剛開的 pane 也用舊連線去關 | 固定，測試見 L-25 |
 | 共用 | 已開始的寫入、搬 pane、登入、安裝、用券不因請求斷線中止 | 斷線丟掉 future | 固定 |
 | life | 指定的身份查不到、受限 bot 的 HOME 取不到就拒絕啟動 | 不帶身份照樣啟動、用空 HOME 進籠子 | 固定 |
+| life | 遠端 agy 啟動時先預檢 hooks.json 與 settings.json 的合併結果。預檢失敗就不寫 dispatcher 或這兩份設定，bot 照常啟動 | 先寫 dispatcher，再依序合併兩份設定。安裝失敗時 bot 也照常啟動 | 固定，測試見 L-30 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
-| bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
+| bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
@@ -384,6 +385,13 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
+| 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
+| codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
+| `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
+| 子 agent 路徑表把 `GET /api/session` 標成放行 | 實際回 403 `user_only`，與 Rust 一致；只是表標錯 | `I/deps/child.go` |
+| 子 agent 寫入未登錄的 `/api` 路徑 | Go 不自己拒絕，轉給 Rust 回 403；切掉 Rust 後要確認仍是拒絕 | `I/auth/child.go` |
+| 花費查詢失敗時按零計算 | 花費上限檢查會放行；是原有行為，不是本次改動 | `I/apibot` 的 `apicap.go` |
 | 遠端安裝 codex hook 時同時撤回 Stop 信任 | 讀完信任後、寫 `hooks.json` 前撤回，observation hooks 仍可能裝上；它們有自己的信任，再撤回一次即可（Stop 未信任時自動安裝不會裝回） | `I/lifecycle/clihooks/codex_remote.go` |
 | 不覆寫改名退路的「還原也失敗」沒有直接測試 | 行為與 Rust 相同（還原失敗保留備份）；要測得在產品碼加注入點，複審認為不值得 | `I/transcriptstage/stage_unix.go` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
@@ -395,6 +403,7 @@
 | 多步寫入只完成一部分 | 修改 bot 時可能已更新 primary，設定寫入卻逾時。增聘成員時也可能已建立 bot，卻尚未設定角色或分支來源。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/bots_patch.go`、`I/api/core/members.go` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
+| API bot 花費上限設定持續讀不到 | 請求一直 pending，不通知派工者；[10 分鐘上限 #2576](https://github.com/Eden-Sun/agents-manager/issues/2576) 切換前不做 | `I/runners/relay/requests.go` |
 | Claude 總花費上限是軟上限 | 上限在送出前檢查，同時進行的幾個回合可能一起超過一點。與 Rust 相同，使用者 2026-12-12 決定不改 | `I/apibot/runner/journal.go` |
 | 收回專案後立刻又移交 | 對帳已讀到「未移交」的快照，移交才完成，這一輪仍可能清掉該專案的 workspace 對應或動到它的 pane。Rust 與 Go 都有；要同時改兩邊，第一階段不做。收回後等對帳跑完再移交即可避開 | `I/runners/reconcile/hostpass.go`、Rust `daemon/src/reconcile.rs` |
 | 串流事件裡重複鍵蓋掉超出範圍的數字 | 供應商回傳 `[{"x":1e999,"x":0}]` 這種壞掉的 data 行時，Go 略過並算成功，Rust 回 502。要上游回應本身壞掉才會發生，記下不擋 | `I/services/ai/claudeapi/stream.go`、`I/serdejson` |
@@ -409,8 +418,7 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
+| 空清單回 `null` | Rust 回 `[]`，呼叫端可能壞掉 | `go/s1-q18-empty-list` |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| 回滾腳本收回專案（#2574） | Go 端已修合入；Rust 端與回滾腳本還在分支，切換主機後要回滾時專案可能停在「已移交」 | Rust `fix/2574-project-null` |
-| 正式模式的排程沒有 Claude API 可用 | `ModeLive` 下 `c.schedules.peers.ClaudeAPI` 沒有人指派，分類模型是 nil，整組排程接線提前返回、poller 不登記：切換後排程不會觸發。`C/wire_schedules_test.go` 目前還要求它是 nil。補的時候一併加一條到期排程的真影子組裝測試 | 待派（`C/wire_schedules.go`） |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
+| 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |

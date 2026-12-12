@@ -3,6 +3,7 @@ package identitysync
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -195,4 +196,26 @@ func TestApplyKeepsRemoteStderrOutOfResponsesAndLogs(t *testing.T) {
 		strings.Contains(err.Error()+logs.String()+exec.allOutput(), "FAKE_SECRET") {
 		t.Fatalf("the helper error was not sanitized")
 	}
+}
+
+func (f *fakeSyncExec) allOutput() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var got strings.Builder
+	for i, command := range f.cmds {
+		got.WriteString(command)
+		got.WriteByte('\n')
+		got.Write(f.stdins[i])
+		got.WriteByte('\n')
+	}
+	return got.String()
+}
+
+func planJSON(t *testing.T, doc map[string]any) string {
+	t.Helper()
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }

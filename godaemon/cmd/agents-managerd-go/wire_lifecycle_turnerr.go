@@ -186,7 +186,7 @@ func (l turnErrLimits) ClaudeLimitRecorded(_ context.Context, bot db.Bot, hit qu
 	}
 	l.c.rt.BgTasks.Go(l.c.lifetime(), "auto-low-priority", func(ctx context.Context) {
 		ops, err := lpops.New(lpops.Deps{
-			Store: l.c.store, Limits: recordedHit(hit), Sender: l.c.lcSend.send.Slash, Runs: apiPromptRuns{l.c},
+			Store: l.c.store, Limits: recordedHit(hit), Sender: l.c.lcSend.send.Slash, Runs: apiPromptRuns(l),
 			Clock: l.c.rt.Clock, Spawn: l.c.rt.BgTasks,
 		})
 		if err == nil {
