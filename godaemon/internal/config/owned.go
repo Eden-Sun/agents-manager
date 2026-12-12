@@ -170,7 +170,7 @@ func ownedView(c Config, seen []byte) ownedDoc {
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
 		GeminiAPI: geminiAPIDocOf(c.GeminiAPI, d.GeminiAPI),
-		MuseAPI: museAPIDocOf(c.MuseAPI, d.MuseAPI)}
+		MuseAPI:   museAPIDocOf(c.MuseAPI, d.MuseAPI)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
