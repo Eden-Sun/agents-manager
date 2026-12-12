@@ -38,8 +38,7 @@ func main() {
 		os.Exit(code)
 	}
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "agents-managerd-go:", err)
-		os.Exit(1)
+		os.Exit(report(os.Stderr, err))
 	}
 }
 
@@ -57,7 +56,7 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) (int, bo
 func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, args)
+	return route(ctx, args, os.Stderr)
 }
 
 func serve(ctx context.Context, args []string) error {
