@@ -55,7 +55,7 @@ Ubuntu 16 vCPU、約 63 GiB RAM，Rust 1.99.0、上游固定 source `c8e5f6a88ae
 
 最後一個 worker 同時持有多個 worktree 的資料時，不會因 8G 軟預算被驅逐；因此這個預算不足以界定本專案的常駐 RSS。Linux／Mac 的 build/run 採預設加速；實際記憶體使用仍須按此量測與主機狀態評估，不能以 8G 預算推定實際 RSS。大型量測服務完成穩態採樣後由啟動者以記錄的 PID 清理，600 秒閒置退出另以輕量隔離服務驗證，避免長時間占住約 21 GiB。
 
-狀態查詢須帶相同 namespace，例如 `RA_JIT_HOME="$HOME/.cache/agents-manager/blaze" ~/.local/share/agents-manager/blaze/bin/ra-jit status`。遇到產物／診斷差異，以 `AGM_RUST_ENGINE=cargo` 重現，最終以 `scripts/check.sh changed` 與 CI 結果為準。
+狀態查詢須帶相同 namespace，例如 `RA_JIT_HOME="$HOME/.cache/agents-manager/blaze" ~/.local/share/agents-manager/blaze/bin/ra-jit status`。遇到產物／診斷差異，以 `AGM_RUST_ENGINE=cargo` 重現，最終以 `CHECK_RUST=1 scripts/check.sh changed`（推送前不跑，由 lead 安排）與 CI 結果為準。
 
 
 ## sccache 相依快取
