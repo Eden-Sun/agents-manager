@@ -146,7 +146,7 @@ EOF
 }
 
 spawn_daemon() {
-    ( "$ROOT/bin/agents-managerd" 300 > /dev/null 2>&1 & echo $! )
+    ( "$ROOT/bin/agents-managerd" -c 'read -r -t 300 line <>"$1"' fixture "$ROOT/daemon-idle" > /dev/null 2>&1 & echo $! )
 }
 
 setup() {
@@ -172,7 +172,8 @@ setup() {
     start_daemon src; start_daemon dst
     SRC_PORT=$(cat "$ROOT/src.port"); DST_PORT=$(cat "$ROOT/dst.port")
 
-    cp /bin/sleep "$ROOT/bin/agents-managerd"
+    cp /bin/bash "$ROOT/bin/agents-managerd"
+    mkfifo "$ROOT/daemon-idle"
     command -v codesign > /dev/null && codesign -s - -f "$ROOT/bin/agents-managerd" 2>/dev/null
     SRC_PID=$(spawn_daemon); DST_PID=$(spawn_daemon)
     export SRC_PID DST_PID
