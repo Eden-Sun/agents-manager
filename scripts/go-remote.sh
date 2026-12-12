@@ -69,7 +69,7 @@ builds_web() {
         case "${1##*/}" in
             sh | bash | zsh)
                 while [ "$#" -gt 1 ]; do
-                    case "$1" in -c | -[a-z]*c) break ;; esac
+                    case "$1" in --*) ;; -*c*) break ;; esac
                     shift
                 done
                 [ "$#" -gt 1 ] || return 1

@@ -127,6 +127,11 @@ for c in "${shell_builds[@]}"; do
     [ "$rc" = 0 ] || bad "sh -c 缺網頁檔時應保留成功狀態：${c}，rc=$rc"
     ! grep -q '警告' "$tmp/err" || bad "sh -c 缺網頁檔時不該警告：$c"
 done
+for flags in -ce -ec; do
+    gr bash scripts/go-remote.sh bash "$flags" 'go build ./cmd/agents-managerd-go'
+    [ "$rc" = 0 ] || bad "bash $flags 缺網頁檔時應保留成功狀態，rc=$rc"
+    ! grep -q '警告' "$tmp/err" || bad "bash $flags 缺網頁檔時不該警告"
+done
 printf 'page\n' >"$repo/$web/index.html"
 printf 'js\n' >"$repo/$web/assets/a b.js"
 sent() {
@@ -161,6 +166,9 @@ sent sh -c 'go vet ./... && go build -o "out" ./cmd/agents-managerd-go'
 sent bash -c 'cd cmd && go build ./agents-managerd-go'
 for c in "${shell_builds[@]}"; do
     sent sh -c "$c"
+done
+for flags in -ce -ec; do
+    sent bash "$flags" 'go build ./cmd/agents-managerd-go'
 done
 kept go test ./...
 kept go test -run 'go build agents-managerd-go' ./...
