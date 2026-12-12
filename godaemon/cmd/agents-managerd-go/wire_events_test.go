@@ -188,6 +188,7 @@ func wsRig(t *testing.T) (*core, string, *[]string) {
 
 func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 	c, url, seen := wsRig(t)
+	listeners := c.bus.Listeners()
 	dial := func() (*websocket.Conn, int) {
 		conn, resp, err := websocket.Dial(testCtx(t), url+"/ws?since=0&token="+wsTestToken, nil)
 		if err != nil {
@@ -218,8 +219,8 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 		if _, code := dial(); code != http.StatusTeapot || !reflect.DeepEqual(*seen, []string{"GET /ws"}) {
 			t.Fatalf("%s: /ws must go to Rust untouched, got %d %v", tc.name, code, *seen)
 		}
-		if n := c.bus.Listeners(); n != 0 {
-			t.Fatalf("%s: nobody may subscribe to the Go bus, got %d", tc.name, n)
+		if n := c.bus.Listeners(); n != listeners {
+			t.Fatalf("%s: proxy must not add a listener, got %d want %d", tc.name, n, listeners)
 		}
 	}
 
@@ -243,6 +244,21 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 	}
 	if _, resp, err := websocket.Dial(testCtx(t), url+"/ws?token=wrong", nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("a wrong token must be refused by Go, got %v", err)
+	}
+	for _, tc := range []struct {
+		url    string
+		header http.Header
+	}{
+		{url + "/ws", nil},
+		{url + "/ws?token=" + wsTestToken, http.Header{"X-Am-Bot-Id": []string{"fake-bot"}, "X-Am-Bot-Token": []string{"fake-token"}}},
+	} {
+		conn, resp, err := websocket.Dial(testCtx(t), tc.url, &websocket.DialOptions{HTTPHeader: tc.header})
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
+		if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("missing or mixed credentials must be rejected: %v", err)
+		}
 	}
 	if len(*seen) != 0 {
 		t.Fatalf("a refused connection must not fall through to Rust, got %v", *seen)

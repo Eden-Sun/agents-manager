@@ -197,7 +197,14 @@ func TestAReestablishedMainStreamRunsTheRecovery(t *testing.T) {
 	f := newRecoveryFixture(t)
 	seedRunningBot(t, f.c)
 	wireEveryEventInput(t, f.c)
+	f.c.events.recovery = recoveryInputs{Authority: f.auth, PassLock: f.lock, Restarter: f.restart, Maintenance: f.maint}
 	global := f.c.events.runtime.global
+	f.c.events.recovery.Restarter = nil
+	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, true)
+	if got := f.restart.restarted(); len(got) != 0 {
+		t.Fatalf("missing restarter must not run recovery: %v", got)
+	}
+	f.c.events.recovery.Restarter = f.restart
 	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, false)
 	if got := f.restart.restarted(); len(got) != 0 {
 		t.Fatalf("a first connection is not a reconnect: %v", got)
