@@ -41,7 +41,7 @@ func wireMiscState(c *core) error {
 	rt := quotaapi.Runtime{
 		Known:    c.hostKnown,
 		Snapshot: heldBotsSnapshot{c}.SnapshotWithHeldBots,
-		Snooze:   resetsnooze.Store{FS: c.rt.LocalFS, Dir: c.shadowRoot},
+		Snooze:   resetsnooze.Store{FS: c.rt.LocalFS, Dir: c.dataRoot()},
 		Now:      c.rt.Clock.Now,
 		NewTimer: c.rt.Clock.NewTimer,
 		Hosts:    c.pollableHosts,

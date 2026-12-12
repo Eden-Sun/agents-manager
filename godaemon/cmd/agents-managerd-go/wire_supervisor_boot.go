@@ -51,7 +51,7 @@ func responderEnvDeps(c *core) responder.EnvDeps {
 				slog.Warn("supervisor event was not published", "kind", kind, "error", err)
 			}
 		},
-		DataDir:    c.shadowRoot,
+		DataDir:    c.dataRoot(),
 		Port:       s.Port,
 		PersonaDoc: s.ResponderDoc,
 		CLI:        []byte(herdrshim.AgmShim()),

@@ -46,6 +46,7 @@ func TestLiveCoreStartup(t *testing.T) {
 		t.Fatalf("isolation failed: %d %v", rc, errno)
 	}
 	opts := liveFixture(t)
+	checkFiles := preserveLiveFiles(t, opts.dataDir)
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	built := make(chan *core, 1)
@@ -104,6 +105,7 @@ func TestLiveCoreStartup(t *testing.T) {
 			t.Errorf("loop never started: %s", name)
 		}
 	}
+	checkFiles(true)
 	if left := c.state.Background.Unfinished(); len(left) != 0 {
 		t.Fatal(left)
 	}

@@ -91,6 +91,7 @@ func fullRuntime(t *testing.T, log *paneLog) string {
 		t.Fatal(err)
 	}
 	Configure(Runtime{
+		Ready: func() bool { return true },
 		Store: store,
 		Locks: appstate.NewBotLocks(),
 		PaneFor: func(context.Context, db.Run) (rw.Pane, error) {
@@ -131,26 +132,24 @@ func TestInShadowModeTheRewindIsForwardedEvenWithAFullRuntime(t *testing.T) {
 }
 
 func TestAMissingDependencyNeverSendsAKey(t *testing.T) {
-	for _, missing := range []string{"Locks", "PaneFor"} {
+	for _, missing := range []string{"Store", "Locks", "PaneFor", "Ready"} {
 		t.Run(missing, func(t *testing.T) {
 			log, _ := newRewindRig(t, true)
 			msg := fullRuntime(t, log)
 			rt := runtime.Load()
 			switch missing {
+			case "Store":
+				rt.Store = nil
+			case "Ready":
+				rt.Ready = nil
 			case "Locks":
 				rt.Locks = nil
 			case "PaneFor":
 				rt.PaneFor = nil
 			}
-			var code int
-			var panicked any
-			func() {
-				defer func() { panicked = recover() }()
-				code = postRewind(t, msg).Code
-			}()
-			t.Logf("panicked=%v code=%d", panicked, code)
-			if log.sent() != 0 || code == http.StatusOK {
-				t.Fatalf("code=%d sent=%d", code, log.sent())
+			w := postRewind(t, msg)
+			if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not_wired") || log.resolved() != 0 || log.sent() != 0 {
+				t.Fatalf("code=%d body=%s pane=%d sent=%d", w.Code, w.Body, log.resolved(), log.sent())
 			}
 		})
 	}
