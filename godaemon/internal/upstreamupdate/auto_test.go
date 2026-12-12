@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -23,6 +24,7 @@ type fakeInstaller struct {
 	agyErr   error
 	grokErr  error
 	detected string
+	during   func()
 }
 
 func (f *fakeInstaller) note(s string) {
@@ -43,6 +45,9 @@ func (f *fakeInstaller) AgyInstall(_ context.Context, host string) (string, erro
 
 func (f *fakeInstaller) GrokUpdate(_ context.Context, host string) error {
 	f.note("grok:" + host)
+	if f.during != nil {
+		f.during()
+	}
 	return f.grokErr
 }
 
@@ -59,7 +64,25 @@ type runnerEnv struct {
 	kicked  []string
 	auto    []string
 	install *fakeInstaller
+	gen     map[string]uint64
 	r       *Runner
+}
+
+func (e *runnerEnv) fence(_ context.Context, host string) (ports.HostFence, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return ports.HostFence{HostID: host, Generation: e.gen[host]}, true
+}
+
+func (e *runnerEnv) reconnect(host string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.gen[host]++
+}
+
+func (e *runnerEnv) installs() {
+	ctx := context.Background()
+	e.r.runAutoInstalls(ctx, e.auto, e.r.fences(ctx))
 }
 
 func (e *runnerEnv) emit(_ context.Context, kind string, payload map[string]any) {
@@ -84,7 +107,7 @@ func (e *runnerEnv) failures() []map[string]any {
 }
 
 func newRunnerEnv(t *testing.T) *runnerEnv {
-	e := &runnerEnv{liveEnv: newLiveEnv(t, ""), t: t, install: &fakeInstaller{}}
+	e := &runnerEnv{liveEnv: newLiveEnv(t, ""), t: t, install: &fakeInstaller{}, gen: map[string]uint64{}}
 	dir := t.TempDir()
 	e.live.HostNames = func(context.Context) []string { return []string{"local"} }
 	e.live.AgyLatest = func(context.Context) (string, error) { return "1.4.5", nil }
@@ -105,6 +128,7 @@ func newRunnerEnv(t *testing.T) *runnerEnv {
 	e.bodies[NpmClaudeLatest] = `{"version":"2.1.283"}`
 	e.bodies[GrokStableURL] = "1.0.47\n"
 	e.bodies[HerdrReleasesAPI] = `[{"tag_name":"v0.9.3","prerelease":false,"draft":false,"body":"x"}]`
+	e.bodies[muse.ChannelURL] = `{"version":"1.4.28-R1"}`
 	e.bodies["disk:claude"] = "2.1.281 (Claude Code)"
 	e.bodies["disk:codex"] = "codex-cli 0.156.1"
 	e.bodies["disk:grok"] = "grok 1.0.46 (abc)"
@@ -123,6 +147,11 @@ func newRunnerEnv(t *testing.T) *runnerEnv {
 			defer e.mu.Unlock()
 			e.kicked = append(e.kicked, fmt.Sprint(ev["kind"]))
 		},
+		Fence: e.fence,
+		IsCurrent: func(ctx context.Context, f ports.HostFence) bool {
+			cur, _ := e.fence(ctx, f.HostID)
+			return cur.SameAuthority(f)
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,16 +164,16 @@ func TestNothingIsInstalledUnlessTheKindIsSetToAutoUpdate(t *testing.T) {
 	t.Parallel()
 	e := newRunnerEnv(t)
 	evs := e.r.TickAndAutoInstall(context.Background())
-	if len(evs) != 5 {
+	if len(evs) != len(Kinds) {
 		t.Fatalf("every kind publishes its first snapshot: %d", len(evs))
 	}
 	if len(e.install.calls) != 0 {
 		t.Fatalf("no kind is on auto update: %v", e.install.calls)
 	}
-	if !reflect.DeepEqual(e.kicked, []string{"claude", "codex", "herdr", "grok", "agy"}) {
+	if !reflect.DeepEqual(e.kicked, []string{"claude", "codex", "herdr", "grok", "agy", "muse"}) {
 		t.Fatalf("every emitted event is handed to the changelog translation: %v", e.kicked)
 	}
-	for _, ev := range evs {
+	for _, ev := range evs[:5] {
 		if ev["notify"] != "update" {
 			t.Errorf("%v must notify", ev["kind"])
 		}
@@ -201,7 +230,7 @@ func TestAutoUpdateSkipsIdleDisabledAndUpToDateHosts(t *testing.T) {
 	e.liveEnv.mu.Lock()
 	e.disabled["local:grok"] = true
 	e.liveEnv.mu.Unlock()
-	e.r.runAutoInstalls(ctx, e.auto)
+	e.installs()
 	if len(e.install.calls) != 0 {
 		t.Fatalf("a disabled kind is never installed: %v", e.install.calls)
 	}
@@ -262,7 +291,7 @@ func TestAFailedAutoInstallIsAnnouncedAndABusyOneIsNot(t *testing.T) {
 	}
 	e.install.cliErr = fmt.Errorf("wrapped: %w", ErrInstallBusy)
 	e.r.Attempts.Clear(ctx, "local", "claude")
-	e.r.runAutoInstalls(ctx, e.auto)
+	e.installs()
 	if len(e.failures()) != 2 {
 		t.Fatalf("a busy cli update is skipped silently: %v", e.failures())
 	}
@@ -289,7 +318,7 @@ func TestRefreshNowRecomputesFromTheCachedUpstreamWithoutFetching(t *testing.T) 
 		t.Fatalf("%+v", s)
 	}
 	items, _ := e.r.Items()["items"].([]any)
-	if len(items) != 5 {
+	if len(items) != len(Kinds) {
 		t.Fatalf("items = %d", len(items))
 	}
 	if empty := (&Runner{Watch: &Watch{}}).Items(); !reflect.DeepEqual(empty, map[string]any{"items": []any{}}) {
@@ -311,7 +340,7 @@ func TestRunnerWaitsForTheFirstDelayAndStopsWithItsContext(t *testing.T) {
 	done := make(chan struct{})
 	go func() { e.r.Run(ctx); close(done) }()
 	deadline := time.Now().Add(5 * time.Second)
-	for len(e.r.Watch.Snapshot()) != 5 {
+	for len(e.r.Watch.Snapshot()) != len(Kinds) {
 		if time.Now().After(deadline) {
 			t.Fatal("the first round never ran")
 		}

@@ -354,7 +354,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 對應 Rust `runners/update_watch.rs` 的 `sweep_runs` 每輪對每個 running run 順手做的觀察：`claude_live`、`grok_live`、`agy_live` 與 `runners::background_jobs::observe`。Rust 沒有獨立迴圈，Go 也不另起：`livesweep.Observer` 只提供 `Observe(ctx, run, kind, screen)` 與 `Retain(ctx, active)`，由 update watcher 傳入它已讀好的畫面（grok／agy visible 60 行、claude／codex 80 行）與完整 active ID 集合。
 - 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
-- **尚未接（owner：#2538 update watcher，am-repo-jvj3bt／`go/2538`）**：正式 update watcher 每 30 秒的巡檢還沒呼叫 `Observer.Observe`／`Retain`，因為 watcher 尚未進 main。它進 main 後，把 `c.livesweep.observer` 接到它的 `ObserveRunScreen`／`RetainRunState` 掛點，並補「每輪自動觸發」的守門測試。claude 背景工作與 `c.lcObs.hookJobs` 對帳，`Retain` 一併清掉結束 run 的 hook 帳；Rust 同時清掉的 composer warnings 尚未接。Rust 同一輪的 codex runtime／prompt cache 與 claude prompt suggestion 不在本 Observer，仍是 #2544 的其他缺口。
+- 每輪由正式 update watcher（#2538，`update-watcher` 迴圈，每 30 秒）呼叫：`bindLivesweep` 把 `ObserveRunScreen`／`RetainRunState` 接到 `c.observeRunScreen`／`c.retainRunState`。前者除了本 Observer，claude 另跑 prompt suggestion 的 `ObserveSweep`，codex 另跑 runtime 校正（跟額度探測共用 `c.run.probes.live`）與 prompt cache 重讀（`c.lcTurn.ledger.PromptCache()`，lineage token 寫回用 `lineage.TokenWriter`）；後者清各元件的 per-run 帳（含 compacting、cache clock、送字側、問卷、codex 換模型、blocked 原因、composer warnings）。agy 壓縮前 token 的帳與 hook 共用 `c.lcObs.agyCompactions`。
+- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新；`RetainBotState`（per-bot 帳）仍在 `pendingEventInputs`。
 
 ### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
 
@@ -392,11 +393,13 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - upstream update（#2538）：`internal/upstreamupdate`，對照 `am-base/upstream_update.rs` 與 `daemon/src/runners/upstream_update.rs`。迴圈名 `upstream-update`（60 秒後第一輪、之後每 600 秒）：每個 kind 比上游與各主機磁碟版本、每個上游版本只通知一次、開了自動更新的 kind 對落後且在用的主機各試裝一次。
   - 連外與碰機器都走 port：上游版本的 HTTP 走 `ports.APIHTTPPort`（P3 固定是 `c.deny`，所以 claude／herdr／grok 在 shadow 下一律是「查不到上游」的 error 快照）、`<kind> --version` 與 `grok update` 走 `c.rt.HostExec`、`upstream-update.last.json` 與 `auto-update-attempts.json` 走 `c.rt.LocalFS`（只能寫 shadow 目錄）。
   - 還沒有 Go 實作、以輸入欄位留口的：codex releases 快取（`CodexChangelog`）、changelog 翻譯觸發（`ChangelogDetected`）。`AgyLatest`、`CLIUpdate`、`AgyInstall` 由 `wireHostUpdates` 指派；上游巡邏與 cli-update 共用 `c.hostUp.watch`，update watcher 的磁碟版本快取是 `c.hostUp.disk`，grok 自更新後的版本一律重新偵測，不讀快取。
+  - 自動安裝的守門，依序：非 live 模式整段不跑（不記嘗試、不發失敗通知）；這台有 run 正在用該 kind 就留到下一輪（Rust 沒有這條，會照裝），查不到 run 也當作在用；這一輪開始後主機換代就不裝；嘗試紀錄寫不進磁碟就不裝（Rust 只記 warn 照裝，會每輪重試）。同一主機、kind、目標只試一次，重啟後也算。裝完主機已換代就不改快照。`upstreamInstaller` 的 `CLIUpdate`／`AgyInstall`／`GrokUpdate` 在非 live 模式再擋一次。
+  - 遠端指令一律先帶該主機的 `RemotePathPrefix`，結束碼非 0 視為錯誤；未連線的主機不探測版本。
   - 已移植但沒有呼叫端：`Runner.RefreshNow`（停用／啟用 kind 後重算）、`Runner.Items`（`GET /api/upstream-updates` 的內容）、開機恢復（`cliupdate`／`updatechain` 的 `RecoverAtStartup`）。登入前更新與更新鏈已由 `wireHostUpdates` 接上。
-- update watcher（#2538）：`internal/updatewatch`，對照 `am-base/update_watch.rs` 與 `daemon/src/runners/update_watch.rs`。迴圈名 `update-watcher`（每 30 秒）：讀每個 running claude／codex／grok／agy run 的畫面交給觀察者（`ObserveRunScreen`），claude／codex 再比磁碟版本、上游目標與畫面提示決定 `runs.update_notice`（`UPDATE … AND update_notice IS ?` 逐字，搶輸就留新值）。
+- update watcher（#2538）：`internal/updatewatch`，對照 `am-base/update_watch.rs` 與 `daemon/src/runners/update_watch.rs`。迴圈名 `update-watcher`（每 30 秒）：讀每個 running claude／codex／grok／agy run 的畫面交給觀察者（`ObserveRunScreen`），claude／codex 再比磁碟版本、上游目標與畫面提示決定 `runs.update_notice`（`UPDATE … AND update_notice IS ?` 逐字，搶輸就留新值；寫入包在 `hostauth.Manager.RunIfCurrent` 裡，主機換代就不寫）。
   - 磁碟版本以 `<kind>@<host>` 快取 300 秒並綁 host fence：換了連線（generation 變）就重讀，讀的途中 host 換掉就丟棄；探測走 `c.rt.HostExec`（shadow 下被 `c.deny` 擋，等於「讀不到磁碟版本」）。畫面走 `c.rt.RunPaneReader`（W6 未接前每輪只清帳、不觀察）。
   - claude 的上游目標取 upstream update 的快照（`Watch.LatestTargetForHost`），codex 取 `release_triage` 最大版本。
-  - 每輪依 active run／live bot 清 per-run／per-bot 帳：`codexupdate.RetainRuns` 由接線直接呼叫，其餘交 `RetainRunState`／`RetainBotState`；列舉 active run 失敗的那一輪不清。
+  - 每輪依 active run／live bot 清 per-run／per-bot 帳：`codexupdate.RetainRuns` 由接線直接呼叫，其餘交 `RetainRunState`（livesweep）／`RetainBotState`（未接）；列舉 active run 失敗的那一輪不清。
 - herdr 重連復原（#2537 的 `internal/herdrrecovery`）：`cmd/agents-managerd-go/wire_herdrrecovery.go` 把 `GlobalDeps.RecoverAfterReconnect` 接成 `reconnectRecovery.Recover`，只處理本機主 session 的重連，跨重連共用一顆 `Guard`（互斥），有報告就 `Publish`。提供者列在 `pendingRecoveryInputs`：`Authority`（W6）、`PassLock`（W2，`reconcile.Runner.LockHostPass`）、`Restarter`（W1A）、`Maintenance`（W6）；四項有任一未接時重連復原不動作。
 
 | Rust 來源 | Go | 語意 |

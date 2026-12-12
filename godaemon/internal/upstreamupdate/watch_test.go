@@ -141,7 +141,7 @@ func TestClaudeViaNpmNotifiesOnceThenClearsWhenTheDiskCatchesUp(t *testing.T) {
 	if c == nil || c["has_update"] != false || c["notify"] != nil {
 		t.Fatalf("%v", c)
 	}
-	if len(w2.Snapshot()) != 5 {
+	if len(w2.Snapshot()) != len(Kinds) {
 		t.Fatalf("snapshot has %d kinds", len(w2.Snapshot()))
 	}
 }
@@ -272,21 +272,21 @@ func TestUpstreamResultsAreCachedButFailuresAreRetried(t *testing.T) {
 	w.Mono = func() time.Time { return now }
 	src := newFake(Ok("2.1.283"), Failed("GitHub HTTP 403 rate limit"), "2.1.283", "codex-cli 0.157.0")
 	e.tick(w, src)
-	if src.calls != 5 {
-		t.Fatalf("claude、codex、herdr、grok、agy 各問一次: %d", src.calls)
+	if src.calls != 6 {
+		t.Fatalf("claude、codex、herdr、grok、agy、muse 各問一次: %d", src.calls)
 	}
 	e.tick(w, src)
-	if src.calls != 6 {
-		t.Fatalf("claude、herdr、grok、agy 用快取，只有失敗的 codex 重問: %d", src.calls)
+	if src.calls != 7 {
+		t.Fatalf("claude、herdr、grok、agy、muse 用快取，只有失敗的 codex 重問: %d", src.calls)
 	}
 	now = now.Add(upstreamTTL - time.Second)
 	e.tick(w, src)
-	if src.calls != 7 {
+	if src.calls != 8 {
 		t.Fatalf("a result inside the TTL is reused: %d", src.calls)
 	}
 	now = now.Add(time.Second)
 	e.tick(w, src)
-	if src.calls != 12 {
+	if src.calls != 14 {
 		t.Fatalf("every upstream is asked again once the TTL has passed: %d", src.calls)
 	}
 }
@@ -437,7 +437,7 @@ func TestConstantsAndWordingMatchTheRustSource(t *testing.T) {
 		`pub const GROK_STABLE_URL: &str = "` + GrokStableURL + `";`,
 		`pub const GROK_UPDATE_COMMAND: &str = "` + GrokUpdateCommand + `";`,
 		`pub const AGY_MANIFEST_BASE: &str = "` + AgyManifestBase + `";`,
-		`pub const KINDS: [&str; 5] = ["claude", "codex", "herdr", "grok", "agy"];`,
+		`pub const KINDS: [&str; 6] = ["claude", "codex", "herdr", "grok", "agy", "muse"];`,
 		`pub const SWEEP: Duration = Duration::from_secs(600);`,
 		`const UPSTREAM_TTL: Duration = Duration::from_secs(3600);`,
 		`pub const LAST_FILE: &str = "` + LastFile + `";`,
@@ -450,6 +450,8 @@ func TestConstantsAndWordingMatchTheRustSource(t *testing.T) {
 		"format!(\"herdr 上游有新版 {latest}（{}）：更新會重啟 herdr server，所有 bot 中斷約 1 分鐘後自動接回\"",
 		"format!(\"grok 上游有新版 {latest}（{}）：到那台主機執行 `{GROK_UPDATE_COMMAND}`（官方升級指令，這裡不代裝）；跑著的 grok bot 要重啟才會換版\"",
 		"format!(\"agy 上游有新版 {latest}（{}）：到設定頁「更新檢查」按更新（官方 manifest＋sha512 驗證，不跑 install.sh）；跑著的 agy bot 不會被打斷，重啟才會換版\"",
+		"format!(\"muse 上游有新版 {latest}（{}）：由 AG Man 安裝（`{}`，下載約 450 MB）；跑著的 muse bot 不會自己換版，裝好後重啟才換\"",
+		`"muse" => "muse-stable channel",`,
 		"format!(\"{} 上游有新版 {latest}（{}）：需先安裝，裝好才會出現「重啟套用」\"",
 		"format!(\"claude 需安裝 {target}（{}）：需安裝到共同版本，裝到每台都相同後才會出現「重啟套用」。指令：`claude install {target}`\"",
 		"format!(\"查 {} 上游最新版失敗（{from}）：{}\"",
