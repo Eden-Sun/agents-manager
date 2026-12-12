@@ -407,7 +407,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 改專案路徑途中斷線只做一半（#2527） | 設定檔是新路徑，`bots.cwd`、附件、pane 別名仍是舊的；重送回 200 卻沒補 | `go/s1-q7-project-detach` |
 | 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | `go/s1-q12-remote-trunc` |
 | 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | `go/s1-q13-cap-unreadable`（`C/wire_apibot_ports.go` 的 `CapLimits`） |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
