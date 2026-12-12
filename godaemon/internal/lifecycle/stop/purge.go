@@ -152,6 +152,7 @@ func (p *Purger) PurgeBotDir(ctx context.Context, bot ports.BotID, host ports.Ho
 		}
 		if _, _, err := p.Trash.MoveIn(ctx, bot, TrashBotDir, dir); err != nil {
 			slog.Warn("could not move bot config dir to bots-trash", "dir", dir, "error", err)
+			p.removeMuseStartFiles(ctx, bot, dir)
 			return false
 		}
 		return true
