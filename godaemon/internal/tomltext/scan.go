@@ -241,7 +241,15 @@ func parseKey(src string, p int) (string, int, error) {
 		if err != nil {
 			return "", 0, err
 		}
-		return src[p+1 : end-1], end, nil
+		inner := src[p+1 : end-1]
+		if src[p] == '"' {
+			unescaped, ok := unescapeBasic(inner)
+			if !ok {
+				return "", 0, fmt.Errorf("tomltext: malformed quoted key")
+			}
+			return unescaped, end, nil
+		}
+		return inner, end, nil
 	}
 	start := p
 	for p < len(src) && isBare(src[p]) {

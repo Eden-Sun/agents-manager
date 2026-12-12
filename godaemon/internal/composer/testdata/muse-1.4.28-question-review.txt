@@ -1,0 +1,32 @@
+
+  Muse Code 1.4.28
+
+❯ Read a.txt and tell me its content in one short sentence.
+
+◆ Reading a.txt now.
+
+  Read a.txt
+
+◆ It says hello.
+
+❯ Use your request_user_input tool to ask me two questions in one call: (1) which color I prefer: red,
+  green or blue; (2) which fruit: apple or banana. Do nothing else.
+
+
+
+
+
+
+
+◆ Request user input Color, Fruit — running (32s)
+
+  Review answers before submit · Enter to edit or submit · ↑/↓ to move · Esc to go back
+    Color: Green
+    Fruit: Apple (Recommended)
+  ⟩ Submit answers
+    Interrupt turn
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · low · …/ws · Auto-review · ctx 4% · git master · tokens 122,199 · 5h 6% · week 2%
