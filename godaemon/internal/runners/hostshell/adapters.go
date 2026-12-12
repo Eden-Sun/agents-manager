@@ -82,12 +82,6 @@ func (e *Effects) WakeStream(host, paneID string) {
 	}
 }
 
-func (s *Service) OwnPanes(host string, add func(workspaceID, paneID string)) {
-	for _, sh := range s.forHost(host) {
-		add(sh.WorkspaceID, sh.PaneID)
-	}
-}
-
 func (s *Service) ForgetHost(host string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

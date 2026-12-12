@@ -81,10 +81,12 @@ func (w *reconcileWorld) Owned(ctx context.Context, host string) (*sharedOwned, 
 	if err != nil {
 		return nil, true, err
 	}
-	w.c.hostSvc.shells.OwnPanes(host, func(workspace, pane string) {
-		owned.Workspaces[workspace] = true
-		owned.Panes[pane] = true
-	})
+	if shells := w.c.hostSvc.shells; shells != nil {
+		for _, p := range shells.OwnPanes(host) {
+			owned.Workspaces[p.WorkspaceID] = true
+			owned.Panes[p.PaneID] = true
+		}
+	}
 	return owned, true, nil
 }
 

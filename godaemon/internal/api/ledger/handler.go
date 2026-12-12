@@ -28,7 +28,13 @@ const (
 
 var deploy atomic.Pointer[store.Deploy]
 
-func ConfigureDeploy(d *store.Deploy) { deploy.Store(d) }
+func ConfigureDeploy(d *store.Deploy) bool {
+	if !d.Ready() {
+		return false
+	}
+	deploy.Store(d)
+	return true
+}
 
 func ResetDeploy() { deploy.Store(nil) }
 

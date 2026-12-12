@@ -75,6 +75,7 @@ func wireLifecycleRun(c *core) error {
 		Counts:   c.bgCounts,
 		Intents:  &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
 		DataDir:  c.rt.RuntimeMeta.DataDir(),
+		Instance: c.rt.RuntimeMeta.Instance(),
 		Home:     home,
 		GrokHome: os.Getenv("GROK_HOME"),
 		FoldersRoot: func() (*string, error) {

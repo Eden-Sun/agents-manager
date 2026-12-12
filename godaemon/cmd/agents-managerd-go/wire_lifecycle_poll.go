@@ -125,14 +125,10 @@ func wireLifecyclePoll(c *core) error {
 	})
 	c.wirePollStall(state)
 	c.wirePollExternal(state)
-	instance, _, err := instanceSlug(c.rt.RuntimeMeta.DataDir())
-	if err != nil {
-		return err
-	}
 	w.spool = spoolreplay.New(c.lifetime(), spoolreplay.Deps{
 		DB: c.store, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Hosts: pollSpoolHosts{c}, Locks: c.rt.BotLock,
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: c.lcObs.hooks, Wake: c.wakeHookInbox,
-		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: instance,
+		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: c.rt.RuntimeMeta.Instance(),
 	})
 	c.loops = append(c.loops,
 		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},

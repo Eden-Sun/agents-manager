@@ -198,8 +198,9 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 
 另外轉 Rust：
 
-- 回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目），而 Go 算不出來時；`PATCH` 在交易內放棄、什麼都不寫再轉。接線端以 `api/ledger.ConfigureDeploy(*ledger.Deploy)` 給 `Exe`（正在服務的 daemon 執行檔路徑，往上找 repo）、`Home`、`FS`、`Exec`、`Hosts`、`LiveSHA`（正在跑的完整建置 sha）後由 Go 回：專案不是這個 repo 時只需要 `Exe` 與 `FS`，是這個 repo 才需要其餘幾項並在本機跑 git（上限 20 秒）。目前還沒有人呼叫 `ConfigureDeploy`，Go 也沒有來源知道正在跑的建置 sha。
-- 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
+- `ConfigureDeploy` 沒設時，回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目）；`PATCH` 在交易內放棄、什麼都不寫再轉。
+
+`deploy_state` 由 `internal/ledger/deploy.go` 照 `ledger_deploy.rs` 算：從 `Exe` 往上找 repo（找不到用 `~/project/agents-manager`），專案不是這個 repo 就不帶欄位；是的話經 `HostExecPort` 在本機跑 git（上限 20 秒），sha 都是線上 sha 的祖先回 `live`，否則 `pending`。線上 sha 不明（`unknown`）或 git 失敗時不帶 `deploy_state`，與 Rust 相同；拿不到本機 fence 當成 git 失敗。
 
 接線在 `cmd/agents-managerd-go/wire_projects.go`（`wireProjects`，缺項登記在 `projectsGaps`）。正式環境仍由 Rust 寫同兩張表，切換時同一件事只能有一邊跑；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件：
 
@@ -207,7 +208,7 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 - 代班改派與摘要：`ledger.DeputyLedger` 已在 `wireAPIRelay` 填進 `relay.Deps.Ledger`。
 - 提醒：`c.projects.sweepReminders` 由 `c.lcRun.peers.SweepChildDone` 的最後一段呼叫（見「relay 週期清掃」）。`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
 - 啟動摘要：`ledger.StartupDigestFor` 已指派給 `c.lcRun.launcher.StartupDigest`。
-- `ConfigureDeploy` 不呼叫：Go 拿得到的 sha 與執行檔路徑是 Go 自己的，不是線上 daemon 的。
+- `ConfigureDeploy` 只在 `c.rt.Mode == ports.ModeLive` 且 `HostExec` 也是 live 時由 `wireLedgerDeploy` 呼叫（`LiveSHA` 是 `buildSHAFull`，關機時 `ResetDeploy`）；影子模式不設，因為 Go 的 sha 與執行檔路徑不是線上 daemon 的。`buildSHAFull` 讀執行檔的 `vcs.revision`，建置時沒有 `.git` 就是 `unknown`。
 
 ### outbox
 
@@ -3141,7 +3142,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 | 來源 | 實作 |
 |---|---|
 | 分享的主機世代、連線、`remote_path` | `c.hosts.auth`、`c.hosts.link`、`auth.Resolve` |
-| instance | 組裝時由資料目錄算（`startup::instance_slug`：預設目錄＝無，其他＝路徑的 FNV-1a 64）；算不出來就維持未接。`herdrupgrade` 也讀這個 |
+| instance | 組裝時由資料目錄算（`startup::instance_slug`：預設目錄＝無，其他＝路徑的 FNV-1a 64）並放在 `RuntimeMeta.Instance()`，全 core 讀同一個值；算不出來就讓啟動失敗（同 Rust）。`herdrupgrade` 也讀這個 |
 | 分享設定、預覽設定 | `c.hosts.cfg.Get()` 的 `[share]`、`[preview]` |
 | bot 連線、身分環境 | `c.hosts.sessions`、`c.hosts.identities` |
 | 模型清單 | `lcRun.launcher.Models` |
@@ -3163,7 +3164,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 還沒有來源的：
 
 - `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
-- `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
+- `lcRun.run.Base.Instance`（lifecycle run、codex stop-hook、remote trash）、`spoolreplay.Deps.Instance`、`hostloops.Deps.Instance` 都取 `RuntimeMeta.Instance()`；`RuntimeMeta.Isolated()` 等於有實例名。
 - `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
 
 只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。`wireShare` 也呼叫 `wireShareBudget`，非 live 一律清掉遠端計量。
