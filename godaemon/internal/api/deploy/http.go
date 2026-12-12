@@ -6,11 +6,29 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
-const defaultRetryAfter = int64(10)
+const (
+	defaultRetryAfter = int64(10)
+	maxRejectionBytes = 64 << 10
+)
+
+func writeRejection(w http.ResponseWriter, rej axumjson.Rejection) {
+	if rej.Status == http.StatusRequestEntityTooLarge {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(rej.Status)
+		_, _ = w.Write([]byte(rej.Message))
+		return
+	}
+	message := rej.Message
+	if len(message) > maxRejectionBytes {
+		message = ""
+	}
+	writeJSON(w, rej.Status, map[string]any{"error": "bad_request", "message": message})
+}
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	raw, err := serdejson.Marshal(v)

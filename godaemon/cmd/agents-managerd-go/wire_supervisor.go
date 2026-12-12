@@ -15,12 +15,11 @@ import (
 )
 
 type supervisorWiring struct {
-	w     *supwire.Wiring
-	judge *supervisorJudge
+	w *supwire.Wiring
 }
 
 func wireSupervisor(c *core) error {
-	hooks := &supervisorJudge{c: c}
+	hooks := supervisorJudge{c}
 	w, err := supwire.Build(supwire.Config{
 		Sources: supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts },
 			HostIDs: func() supwire.HostIdentities { return c.hosts.identities },
@@ -107,7 +106,7 @@ func wireSupervisor(c *core) error {
 	if err != nil {
 		return err
 	}
-	c.sup = supervisorWiring{w: w, judge: hooks}
+	c.sup = supervisorWiring{w: w}
 	w.AssignPorts(&c.rt)
 	for _, l := range w.Loops() {
 		c.loops = append(c.loops, loop{name: l.Name, restartable: l.Restartable, run: l.Run})

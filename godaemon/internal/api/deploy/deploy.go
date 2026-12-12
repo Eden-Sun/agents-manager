@@ -41,6 +41,38 @@ const (
 
 var errForward = errors.New("deploy: this request body is left to Rust")
 
+type nowIn struct {
+	_   struct{} `serde:"NowIn"`
+	SHA *string  `json:"sha" serde:"default"`
+}
+
+type actIn struct {
+	_  struct{} `serde:"ActIn"`
+	ID string   `json:"id"`
+}
+
+type swapWindowIn struct {
+	_       struct{} `serde:"SwapWindowIn,deny_unknown_fields"`
+	Owner   string   `json:"owner"`
+	Commit  string   `json:"commit"`
+	TTLSecs *int64   `json:"ttl_secs" serde:"default"`
+}
+
+type rejected struct{ axumjson.Rejection }
+
+func (r *rejected) Error() string { return r.Message }
+
+func decoded(rej axumjson.Rejection, err error) error {
+	if err != nil {
+		slog.Debug("deploy request body could not be read; forwarding", "error", err)
+		return errForward
+	}
+	if rej.Status != 0 {
+		return &rejected{rej}
+	}
+	return nil
+}
+
 type Prompter interface {
 	PromptFromAPI(ctx context.Context, bot, text, crid string, attachments []string, relay prompt.RelaySrc, sendNow bool, clearDraft *string) (ports.PromptOut, error)
 }
@@ -112,6 +144,11 @@ func serve(route string, h handlerFunc) http.Handler {
 			deps.Proxy(w, r)
 			return
 		}
+		var rej *rejected
+		if errors.As(err, &rej) {
+			writeRejection(w, rej.Rejection)
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -139,22 +176,22 @@ func getStatus(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {
 }
 
 func postNow(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {
-	var sha *string
-	if len(r.Header.Values("Content-Type")) > 0 && !axumjson.Decode(r, map[string]axumjson.Field{"sha": {Dst: &sha}}) {
-		return nil, errForward
+	var b nowIn
+	if err := decoded(axumjson.ReadOptional(r, &b)); err != nil {
+		return nil, err
 	}
 	if err := deploynow.RefuseBotCaller(r.Header); err != nil {
 		return nil, err
 	}
-	return rt.Now.Start(r.Context(), sha)
+	return rt.Now.Start(r.Context(), b.SHA)
 }
 
 func decodeAct(p auth.Principal, r *http.Request) (string, error) {
-	var id string
-	if !axumjson.Decode(r, map[string]axumjson.Field{"id": {Dst: &id, Required: true}}) {
-		return "", errForward
+	var b actIn
+	if err := decoded(axumjson.Read(r, &b)); err != nil {
+		return "", err
 	}
-	return id, userOnly(p)
+	return b.ID, userOnly(p)
 }
 
 func postEscalate(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
@@ -222,17 +259,14 @@ func postProbe(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
 }
 
 func postRestartWindow(rt *Runtime, p auth.Principal, r *http.Request) (any, error) {
-	var owner, commit string
-	var ttlSecs *int64
-	if !axumjson.Decode(r, map[string]axumjson.Field{
-		"owner": {Dst: &owner, Required: true}, "commit": {Dst: &commit, Required: true}, "ttl_secs": {Dst: &ttlSecs},
-	}) {
-		return nil, errForward
+	var b swapWindowIn
+	if err := decoded(axumjson.Read(r, &b)); err != nil {
+		return nil, err
 	}
 	if err := requireService(p, daemonSwap); err != nil {
 		return nil, err
 	}
-	owner, commit = strings.TrimSpace(owner), strings.TrimSpace(commit)
+	owner, commit := strings.TrimSpace(b.Owner), strings.TrimSpace(b.Commit)
 	if owner == "" || commit == "" {
 		return nil, &ports.LcError{Kind: ports.LcBad, Message: "owner 與 commit 都必填"}
 	}
@@ -240,8 +274,8 @@ func postRestartWindow(rt *Runtime, p auth.Principal, r *http.Request) (any, err
 		return nil, &ports.LcError{Kind: ports.LcBad, Message: "commit 要是 7～64 碼十六進位的 git sha"}
 	}
 	ttl := defaultTTLSecs
-	if ttlSecs != nil {
-		ttl = *ttlSecs
+	if b.TTLSecs != nil {
+		ttl = *b.TTLSecs
 	}
 	ctx, actor := r.Context(), deploynow.DaemonSwapActor
 	id, err := swapwindow.ApprovalFor(ctx, rt.Store, owner, commit, actor, rt.RunningSHAFull)
