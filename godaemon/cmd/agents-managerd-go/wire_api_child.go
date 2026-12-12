@@ -13,7 +13,7 @@ type apiChildAuth struct{ relay *relay.Deps }
 var _ auth.ChildAuthenticator = apiChildAuth{}
 
 func (a apiChildAuth) ChildAuthWired() bool {
-	return a.relay != nil && a.relay.Herdr != nil && a.relay.RouteProblem() == ""
+	return a.relay != nil && a.relay.Herdr != nil && a.relay.ChildAuthProblem() == ""
 }
 
 func (a apiChildAuth) AuthenticateChild(ctx context.Context, spawnID, token string) (string, string, int) {
