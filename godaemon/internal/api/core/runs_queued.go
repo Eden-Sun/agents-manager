@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -34,12 +33,14 @@ func (q QueuedNow) SendQueuedNow(ctx context.Context, bot ports.BotID, expectRun
 }
 
 func sendQueuedNow(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	var expect *string
-	if !optionalBody(r, map[string]axumjson.Field{"expect_run_id": {Dst: &expect}}) {
-		rejectJSON(w, r)
+	var b struct {
+		_           struct{} `serde:"SendQueuedNowIn"`
+		ExpectRunID *string  `json:"expect_run_id"`
+	}
+	if !decodeOptionalJSON(w, r, &b) {
 		return
 	}
-	if err := rt.Queued.SendQueuedNow(r.Context(), r.PathValue("id"), expect); err != nil {
+	if err := rt.Queued.SendQueuedNow(r.Context(), r.PathValue("id"), b.ExpectRunID); err != nil {
 		writeErr(w, err)
 		return
 	}

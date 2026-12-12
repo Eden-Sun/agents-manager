@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -26,16 +27,7 @@ func init() {
 }
 
 type startQuery struct {
-	resume, session, expectedRunID *string
-}
-
-func queryOpt(r *http.Request, key string) *string {
-	q := r.URL.Query()
-	if !q.Has(key) {
-		return nil
-	}
-	v := q.Get(key)
-	return &v
+	resume, session, expectedRunID, apiSessionID, apiGeneration *string
 }
 
 func validPlainSession(s string) bool {
@@ -154,11 +146,15 @@ func validAPISession(s string) bool {
 }
 
 func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var q startQuery
+	if err := queryParams(r, axumjson.Option("resume", &q.resume), axumjson.Option("session", &q.session),
+		axumjson.Option("api_expected_session_id", &q.apiSessionID), axumjson.Option("api_expected_generation", &q.apiGeneration)); err != nil {
+		return nil, err
+	}
 	if err := lifecycleReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	q := startQuery{resume: queryOpt(r, "resume"), session: queryOpt(r, "session")}
 	opts, err := resumeOpts(q)
 	if err != nil {
 		return nil, err
@@ -168,7 +164,7 @@ func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 		return nil, upMsg("bot_kind_unconfirmed")
 	}
 	if bot != nil && kinds.IsAPI(bot.Kind) {
-		return startAPIBot(ctx, rt, r, id, q, opts)
+		return startAPIBot(ctx, rt, id, q, opts)
 	}
 	if err := refuseChildRestart(ctx, rt, id); err != nil {
 		return nil, err
@@ -196,14 +192,14 @@ func startBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 	})
 }
 
-func startAPIBot(ctx context.Context, rt *Runtime, r *http.Request, id string, q startQuery, opts ports.StartOpts) (map[string]any, error) {
+func startAPIBot(ctx context.Context, rt *Runtime, id string, q startQuery, opts ports.StartOpts) (map[string]any, error) {
 	if opts.ForkSession != nil {
 		return nil, bad("api_fork_unsupported")
 	}
 	if opts.ResumeSession != nil {
 		return nil, bad("api_native_session_override_unsupported")
 	}
-	expectedSession, expectedGen := queryOpt(r, "api_expected_session_id"), queryOpt(r, "api_expected_generation")
+	expectedSession, expectedGen := q.apiSessionID, q.apiGeneration
 	var mode APIStartMode
 	if q.resume != nil && strings.TrimSpace(*q.resume) == "fresh" {
 		if principalOf(ctx).Kind != auth.User {
@@ -250,11 +246,15 @@ func startAPIBot(ctx context.Context, rt *Runtime, r *http.Request, id string, q
 }
 
 func restartBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
+	var q startQuery
+	if err := queryParams(r, axumjson.Option("resume", &q.resume), axumjson.Option("session", &q.session),
+		axumjson.Option("expected_run_id", &q.expectedRunID)); err != nil {
+		return nil, err
+	}
 	if err := lifecycleReady(rt); err != nil {
 		return nil, err
 	}
 	id := r.PathValue("id")
-	q := startQuery{resume: queryOpt(r, "resume"), session: queryOpt(r, "session"), expectedRunID: queryOpt(r, "expected_run_id")}
 	opts, err := resumeOpts(q)
 	if err != nil {
 		return nil, err

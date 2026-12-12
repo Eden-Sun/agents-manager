@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	apibotrt "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runtime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -51,9 +50,8 @@ func apiFreshTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 }
 
 func retireAPISession(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	body, ok := axumjson.DecodeValue(r)
-	if !ok {
-		deps.Proxy(w, r)
+	var body any
+	if !decodeJSON(w, r, &body) {
 		return
 	}
 	bot := r.PathValue("id")
