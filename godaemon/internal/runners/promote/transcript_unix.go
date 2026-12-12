@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -94,8 +97,144 @@ func copyErr(e error) error {
 type Staged struct {
 	Created        []string
 	Dest           string
+	Source         string
 	SourceIdentity *FileIdentity
 	DestIdentity   *FileIdentity
+}
+
+func (s *Staged) sourceFor(path string) string {
+	if s.Source == "" {
+		return ""
+	}
+	if path == s.Dest {
+		return s.Source
+	}
+	return filepath.Join(filepath.Dir(s.Source), strings.TrimSuffix(filepath.Base(s.Source), ".jsonl"))
+}
+
+func isPrefixFile(destPath, srcPath string) bool {
+	d, err := localfs.OpenRegularFile(destPath)
+	if err != nil {
+		return false
+	}
+	defer d.Close()
+	s, err := localfs.OpenRegularFile(srcPath)
+	if err != nil {
+		return false
+	}
+	defer s.Close()
+	bufD := make([]byte, 32*1024)
+	bufS := make([]byte, 32*1024)
+	for {
+		nd, errD := io.ReadFull(d, bufD)
+		if nd > 0 {
+			ns, _ := io.ReadFull(s, bufS[:nd])
+			if ns < nd || !bytes.Equal(bufD[:nd], bufS[:ns]) {
+				return false
+			}
+		}
+		if errD == io.EOF || errD == io.ErrUnexpectedEOF {
+			return true
+		}
+		if errD != nil {
+			return false
+		}
+	}
+}
+
+func isPrefixTree(destDir, srcDir string) bool {
+	ok := true
+	err := filepath.WalkDir(destDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			ok = false
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			ok = false
+			return nil
+		}
+		rel, rerr := filepath.Rel(destDir, path)
+		if rerr != nil || !isPrefixFile(path, filepath.Join(srcDir, rel)) {
+			ok = false
+		}
+		return nil
+	})
+	return err == nil && ok
+}
+
+func stillPrefixOfSource(dest, source string) bool {
+	if source == "" {
+		return false
+	}
+	st, err := os.Lstat(dest)
+	if err != nil {
+		return false
+	}
+	if st.IsDir() {
+		return isPrefixTree(dest, source)
+	}
+	if !st.Mode().IsRegular() {
+		return false
+	}
+	return isPrefixFile(dest, source)
+}
+
+func chmodPrivateFile(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return f.Chmod(0o600)
+}
+
+func chmodPrivateTree(path string) error {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		if st.Mode().IsRegular() {
+			return chmodPrivateFile(path)
+		}
+		return nil
+	}
+	return filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type().IsRegular() {
+			return chmodPrivateFile(p)
+		}
+		return nil
+	})
+}
+
+func preserveCreated(path string) {
+	if err := chmodPrivateTree(path); err != nil {
+		slog.Warn("promote rollback could not tighten a preserved copy permissions", "path", path, "error", err)
+	}
+	config, parts, err := transcriptParts(path)
+	if err != nil {
+		slog.Warn("promote rollback kept a staged copy in place; cannot parse its directory", "path", path, "error", err)
+		return
+	}
+	parent, err := fsbound.OpenBoundDir(config, parts, nil)
+	if err != nil {
+		slog.Warn("promote rollback kept a staged copy in place; cannot open its directory", "path", path, "error", err)
+		return
+	}
+	defer parent.Close()
+	base := filepath.Base(path)
+	newBase := base + ".preserved-" + db.NewULID()
+	if err := fsbound.RenameNoreplaceIn(parent, base, newBase); err != nil {
+		slog.Warn("promote rollback could not preserve a staged copy", "path", path, "error", err)
+		return
+	}
+	slog.Warn("promote rollback preserved a staged copy that is no longer a prefix of its source", "path", path, "preserved_as", filepath.Join(filepath.Dir(path), newBase))
 }
 
 func transcriptParts(path string) (config string, parts []string, err error) {
@@ -122,13 +261,18 @@ func (s *Staged) Undo() {
 	}
 	defer parent.Close()
 	for i := len(s.Created) - 1; i >= 0; i-- {
-		_ = fsbound.RemoveTreeIn(parent, filepath.Base(s.Created[i]))
+		path := s.Created[i]
+		if !stillPrefixOfSource(path, s.sourceFor(path)) {
+			preserveCreated(path)
+			continue
+		}
+		_ = fsbound.RemoveTreeIn(parent, filepath.Base(path))
 	}
 }
 
 func StageTranscript(src, destDir, sessionID string, tmpID func() string) (*Staged, error) {
 	dest := filepath.Join(destDir, sessionID+".jsonl")
-	staged := &Staged{Dest: dest}
+	staged := &Staged{Dest: dest, Source: src}
 	if !transcriptstage.IsClaudeTranscript(src) {
 		return nil, refuse("transcript_copy_failed", map[string]any{"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})
 	}

@@ -405,8 +405,8 @@ func (promoteDeps) Hit(ctx context.Context, point, botID string) {
 	racepoint.Hit(ctx, racepoint.Point(point), botID)
 }
 
-func (w *reconcileWorld) RemoveCreated(paths []string) {
-	promote.RemoveCreated(paths, w.c.transcriptWriteAllowed)
+func (w *reconcileWorld) RemoveCreated(paths []string, source string) {
+	promote.RemoveCreated(paths, source, w.c.transcriptWriteAllowed)
 }
 
 func (w *reconcileWorld) FinalizeStagedTranscript(_ context.Context, source, dest, sessionID string, sourceIdentity, stagedIdentity *reconcile.FileIdentity) error {

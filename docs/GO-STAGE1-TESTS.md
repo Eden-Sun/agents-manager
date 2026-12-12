@@ -363,6 +363,9 @@
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| host | promote 開機補完：已結束且 `agent_status='unknown'` 的 run 不算起過，啟動失敗後會再啟動一次 | 只看 ended_at，失敗那次也算起過、直接收掉 child | 固定，測試見 `TestPromoteRecoveryRestartsAfterAFailedStart` |
+| host | promote 開機補完：新 bot 已真的起過就跳過 FinalizeStagedTranscript，直接退休 child 收尾，不蓋新 bot 已寫的對話 | 先同步複本再判斷起沒起過 | 固定，測試見 `TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan` |
+| host | promote 收回：刪複本前先確認它仍是來源的前綴；多了內容或來源讀不到時改名保留（0600、不覆寫）並記 log | 直接刪 | 固定，測試見 `TestUndoPreservesACopyThatGrewBeyondTheSource` |
 
 ## 11. 等 Rust 建置恢復才能做
 

@@ -23,7 +23,7 @@ const (
 	sqlPromoteSource  = "SELECT transcript_path FROM runs WHERE bot_id = ? AND native_session_id = ? AND transcript_path IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 1"
 	sqlPromoteSeed    = "INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES (?,?,'stopped','idle',?,?,?,?)"
 	sqlPromoteRuns    = "SELECT COUNT(*) FROM runs WHERE bot_id = ?"
-	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (ended_at IS NULL OR ended_at <> started_at)"
+	sqlPromoteStarted = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND (ended_at IS NULL OR (ended_at <> started_at AND agent_status <> 'unknown'))"
 )
 
 type FileIdentity struct {
@@ -41,7 +41,7 @@ type PromotedBot struct {
 }
 
 type PromoteWorld interface {
-	RemoveCreated(paths []string)
+	RemoveCreated(paths []string, source string)
 	FinalizeStagedTranscript(ctx context.Context, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
 	ConfigHasBot(ctx context.Context, botID string) bool
 	CreatePromotedBot(ctx context.Context, bot PromotedBot) error
@@ -295,12 +295,18 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		for i := len(created) - 1; i >= 0; i-- {
 			reversed = append(reversed, created[i])
 		}
-		r.deps.World.RemoveCreated(reversed)
+		r.deps.World.RemoveCreated(reversed, source)
 		return r.deps.Intents.Abandon(ctx, intent.ID, whyChildNeverStopped)
 	}
 
-	if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
-		return fmt.Errorf("cannot finalize the promoted transcript: %v", err)
+	startedBefore, err := r.count(ctx, sqlPromoteStarted, newID)
+	if err != nil {
+		return err
+	}
+	if startedBefore == 0 {
+		if err := r.deps.World.FinalizeStagedTranscript(ctx, source, dest, sessionID, sourceIdentity, stagedIdentity); err != nil {
+			return fmt.Errorf("cannot finalize the promoted transcript: %v", err)
+		}
 	}
 
 	inCfg := r.deps.World.ConfigHasBot(ctx, newID)
@@ -327,10 +333,6 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 		if err := r.seedSessionRun(ctx, childID, newID, sessionID, dest); err != nil {
 			return fmt.Errorf("cannot seed the session: %v", err)
 		}
-	}
-	startedBefore, err := r.count(ctx, sqlPromoteStarted, newID)
-	if err != nil {
-		return err
 	}
 	if startedBefore == 0 {
 		if err := r.deps.World.StartPromoted(ctx, newID); err != nil {

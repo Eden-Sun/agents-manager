@@ -622,7 +622,7 @@ func TestARollbackThatCouldNotStopTheNewBotIsNotReportedAsRolledBack(t *testing.
 	r := newRig(t, true)
 	r.f.stopErr = errors.New("disk I/O error")
 	mustWrite(t, r.dest(), "copy\n")
-	st := &Staged{Dest: r.dest(), Created: []string{r.dest()}}
+	st := &Staged{Dest: r.dest(), Source: r.src(), Created: []string{r.dest()}}
 	if r.s.rollBackNewBot(context.Background(), "new", st) {
 		t.Fatal("a new bot that could not be stopped was reported as rolled back")
 	}

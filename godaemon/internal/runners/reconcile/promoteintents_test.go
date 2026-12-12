@@ -40,7 +40,7 @@ func (w *fakePromoteWorld) note(s string) {
 	w.mu.Unlock()
 }
 
-func (w *fakePromoteWorld) RemoveCreated(paths []string) {
+func (w *fakePromoteWorld) RemoveCreated(paths []string, _ string) {
 	w.note("remove")
 	w.mu.Lock()
 	w.removed = append(w.removed, append([]string(nil), paths...))
@@ -216,7 +216,7 @@ func TestAPromoteKilledAfterTheChildStoppedIsCompletedOnBoot(t *testing.T) {
 			want := map[string][]string{
 				"promote_after_stop":   {"finalize", "create", "start", "retire:promote_recovered"},
 				"promote_after_create": {"finalize", "start", "retire:promote_recovered"},
-				"promote_after_start":  {"finalize", "retire:promote_recovered"},
+				"promote_after_start":  {"retire:promote_recovered"},
 			}[point]
 			if !reflect.DeepEqual(pe.world.calls, want) {
 				t.Fatalf("steps %v, want %v", pe.world.calls, want)
@@ -306,6 +306,49 @@ func TestASeedStraddlingAMillisecondStillStartsThePromotedBot(t *testing.T) {
 	}
 	if pe.activeRunID(pe.newID) == "" || pe.intents.status(id) != "done" {
 		t.Fatal("目標 bot 真的起來了")
+	}
+}
+
+func TestPromoteRecoveryRestartsAfterAFailedStart(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	if err := pe.world.CreatePromotedBot(context.Background(), PromotedBot{ProjectID: "p-local", NewID: pe.newID, Name: "kid-top"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pe.rec.seedSessionRun(context.Background(), pe.child, pe.newID, promoteSID, "/dest/s.jsonl"); err != nil {
+		t.Fatal(err)
+	}
+	pe.exec("INSERT INTO runs (id, bot_id, state, agent_status, started_at, ended_at) VALUES ('failed-run',?,'exited','unknown','2026-01-01T00:00:00.000Z','2026-01-01T00:00:01.000Z')", pe.newID)
+	pe.world.mu.Lock()
+	pe.world.calls = nil
+	pe.world.mu.Unlock()
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.RecoverHost(context.Background(), "local")
+	if pe.intents.status(id) != "done" || pe.activeRunID(pe.newID) == "" || !pe.childDeleted() {
+		t.Fatalf("啟動失敗的那次之後補完要再啟動並收尾：status=%s calls=%v", pe.intents.status(id), pe.world.calls)
+	}
+	if !reflect.DeepEqual(pe.world.calls, []string{"finalize", "start", "retire:promote_recovered"}) {
+		t.Fatalf("steps %v", pe.world.calls)
+	}
+}
+
+func TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	if err := pe.world.CreatePromotedBot(context.Background(), PromotedBot{ProjectID: "p-local", NewID: pe.newID, Name: "kid-top"}); err != nil {
+		t.Fatal(err)
+	}
+	pe.exec("INSERT INTO runs (id, bot_id, state, agent_status, native_session_id, transcript_path, started_at, ended_at) VALUES ('real-run',?,'stopped','idle',?,'/dest/s.jsonl','2026-01-01T00:00:00.000Z','2026-01-01T00:01:00.000Z')", pe.newID, promoteSID)
+	pe.world.mu.Lock()
+	pe.world.calls = nil
+	pe.world.mu.Unlock()
+	id := pe.interrupted(pe.payload(""))
+	pe.rec.RecoverHost(context.Background(), "local")
+	if pe.intents.status(id) != "done" || !pe.childDeleted() {
+		t.Fatalf("新 bot 已寫過對話，中斷後補完要能直接收尾：status=%s calls=%v", pe.intents.status(id), pe.world.calls)
+	}
+	if !reflect.DeepEqual(pe.world.calls, []string{"retire:promote_recovered"}) {
+		t.Fatalf("已起過就不可再 finalize 複本（會蓋掉新 bot 的對話）：%v", pe.world.calls)
 	}
 }
 
@@ -512,7 +555,7 @@ func TestAZeroOrIncompletePromoteRecoveryFailsClosed(t *testing.T) {
 
 func TestPromoteIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
 	src := readRustSource(t, "../../../../daemon/src/promote_intents.rs")
-	for name, sql := range map[string]string{"sqlPromoteSource": sqlPromoteSource, "sqlPromoteSeed": sqlPromoteSeed, "sqlPromoteRuns": sqlPromoteRuns, "sqlPromoteStarted": sqlPromoteStarted} {
+	for name, sql := range map[string]string{"sqlPromoteSource": sqlPromoteSource, "sqlPromoteSeed": sqlPromoteSeed, "sqlPromoteRuns": sqlPromoteRuns} {
 		if !strings.Contains(src, `"`+collapseSpace(sql)+`"`) {
 			t.Errorf("%s is not verbatim in promote_intents.rs: %s", name, sql)
 		}
