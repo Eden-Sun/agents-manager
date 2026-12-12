@@ -44,7 +44,7 @@ func liveSweepCore(t *testing.T) (*core, string) {
 		t.Fatal(err)
 	}
 	src.Close()
-	c, err := buildCore(options{dataDir: live, shadowDB: shadowPath, mode: ports.ModeReplay, port: 7791, exe: "/x/agents-managerd-go", state: appstate.New("")})
+	c, err := buildCoreForTest(t, options{dataDir: live, shadowDB: shadowPath, mode: ports.ModeReplay, port: 7791, exe: "/x/agents-managerd-go", state: appstate.New("")})
 	if err != nil {
 		t.Fatal(err)
 	}
