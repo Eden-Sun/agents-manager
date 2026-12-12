@@ -263,7 +263,8 @@ func (s *Store) Claim(ctx context.Context, id, boot string) (bool, error) {
 }
 
 func (s *Store) ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error) {
-	n, err := s.exec(ctx, sqlClaimPromoteRecovery, boot, db.Now(), id)
+	const promoteRecoveryTTLSeconds = 60 * 60
+	n, err := s.exec(ctx, sqlClaimPromoteRecovery, boot, db.Now(), id, db.IsoIn(promoteRecoveryTTLSeconds))
 	return n == 1, err
 }
 
@@ -320,6 +321,10 @@ func (s *Store) Fail(ctx context.Context, id, why string) (bool, error) {
 }
 
 func (s *Store) FailAndNotify(ctx context.Context, id, why string) (bool, error) {
+	return s.failAndNotify(ctx, id, why, nil)
+}
+
+func (s *Store) failAndNotify(ctx context.Context, id, why string, expired *Intent) (bool, error) {
 	if err := s.ready(); err != nil {
 		return false, err
 	}
@@ -333,7 +338,13 @@ func (s *Store) FailAndNotify(ctx context.Context, id, why string) (bool, error)
 	var n int64
 	err = s.Core.Write(ctx, func(q db.CoreConn) error {
 		var err error
-		n, err = affected(q.ExecContext(ctx, sqlFail, why, db.Now(), id))
+		stmt := sqlFail
+		args := []any{why, db.Now(), id}
+		if expired != nil && expired.Kind == "promote" {
+			stmt += " AND expires_at=? AND owner_boot IS ? AND step IS ?"
+			args = append(args, expired.ExpiresAt, expired.OwnerBoot, expired.Step)
+		}
+		n, err = affected(q.ExecContext(ctx, stmt, args...))
 		if err != nil || n != 1 {
 			return err
 		}
@@ -422,16 +433,17 @@ func (s *Store) ExpireOverdue(ctx context.Context, now, boot string, knownHosts 
 	hardCutoff := db.IsoIn(-HardTTLSecs)
 	var out []Intent
 	for _, i := range open {
-		if i.Kind == "promote" && i.Step != nil && *i.Step == "preserve" {
+		overdue := cmpTS(i.ExpiresAt, now) <= 0
+		owned := i.OwnerBoot != nil && *i.OwnerBoot == boot
+		if i.Kind == "promote" && ((i.Step != nil && *i.Step == "preserve") || (owned && !overdue)) {
 			continue
 		}
-		overdue := cmpTS(i.ExpiresAt, now) <= 0
 		why := ""
 		switch {
 		case cmpTS(i.CreatedAt, hardCutoff) <= 0:
 			why = fmt.Sprintf("still not completed %d days after it was committed; giving up", HardTTLSecs/86_400)
 		case !overdue:
-		case i.OwnerBoot != nil && *i.OwnerBoot == boot:
+		case owned:
 			why = "expired before it could be completed"
 		case len(knownHosts) > 0 && !contains(knownHosts, i.Host):
 			why = fmt.Sprintf("host `%s` is no longer configured; nobody will ever complete this", i.Host)
@@ -439,7 +451,7 @@ func (s *Store) ExpireOverdue(ctx context.Context, now, boot string, knownHosts 
 		if why == "" {
 			continue
 		}
-		failed, err := s.FailAndNotify(ctx, i.ID, why)
+		failed, err := s.failAndNotify(ctx, i.ID, why, &i)
 		if err != nil {
 			return out, err
 		}

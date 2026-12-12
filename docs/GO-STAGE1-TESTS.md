@@ -356,7 +356,7 @@
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
-| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM | 把 starting 當作已啟動，直接退休 child | 固定 |
+| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |

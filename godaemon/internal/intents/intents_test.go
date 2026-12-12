@@ -486,3 +486,64 @@ func TestPromoteStagingCannotStealOrReversePreservation(t *testing.T) {
 		t.Fatal(i)
 	}
 }
+
+func TestExpiredPromoteWaitsForRecoveryBudget(t *testing.T) {
+	f := newFix(t)
+	p := f.insert("promote", "slow", "local", map[string]any{}, -3600)
+	if !f.claim(p.ID, "old") {
+		t.Fatal("original claim")
+	}
+	if got := f.expire("boot", []string{"local"}); len(got) != 0 {
+		t.Fatal(got)
+	}
+	for attempt := int64(1); attempt < MaxAttempts; attempt++ {
+		if ok, err := f.s.ClaimPromoteRecovery(f.ctx, p.ID, "boot"); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		expired, err := f.s.ExpireOverdue(f.ctx, db.IsoIn(10*60), "boot", []string{"local"})
+		if err != nil || len(expired) != 0 {
+			t.Fatalf("host reconciliation interrupted wait %d: %v %v", attempt, expired, err)
+		}
+		if got := f.get(p.ID); got.Status != "running" || got.Attempts != attempt {
+			t.Fatal(got)
+		}
+		gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, p.ID, "boot", "wait limit")
+		if err != nil || gaveUp != (attempt+1 == MaxAttempts) {
+			t.Fatal(gaveUp, err)
+		}
+		if got := f.expire("boot", []string{"local"}); len(got) != 0 {
+			t.Fatal("expired between retries", got)
+		}
+		wantNotices := 0
+		if gaveUp {
+			wantNotices = 1
+		}
+		var notices int
+		if err := f.s.Core.Read(func(q db.CoreConn) error {
+			return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind='intent_failed'")
+		}); err != nil || notices != wantNotices {
+			t.Fatal(attempt, notices, err)
+		}
+	}
+}
+
+func TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout(t *testing.T) {
+	f := newFix(t)
+	p := f.insert("promote", "slow", "local", nil, -5)
+	f.claim(p.ID, "boot")
+	snapshot := f.get(p.ID)
+	if ok, err := f.s.ClaimPromoteRecovery(f.ctx, p.ID, "boot"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if failed, err := f.s.failAndNotify(f.ctx, p.ID, "expired", &snapshot); failed || err != nil {
+		t.Fatal("stale expiry", failed, err)
+	}
+	f.exec("UPDATE intents SET created_at=? WHERE id=?", db.IsoIn(-HardTTLSecs-1), p.ID)
+	if expired := f.expire("boot", []string{"local"}); len(expired) != 0 {
+		t.Fatal("active wait crossed hard cutoff", expired)
+	}
+	f.exec("UPDATE intents SET created_at=? WHERE id=?", db.Now(), p.ID)
+	if expired, err := f.s.ExpireOverdue(f.ctx, db.IsoIn(3601), "boot", []string{"local"}); err != nil || len(expired) != 1 || expired[0].ID != p.ID {
+		t.Fatal("abandoned recovery never expires", expired, err)
+	}
+}
