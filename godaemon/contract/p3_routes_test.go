@@ -51,6 +51,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/rewind"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/updatesread"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/herdrupdatecheck"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/cmd/hook"
@@ -108,7 +109,7 @@ func daemonImports(t *testing.T, dir string, wantName string) []string {
 	return slices.Compact(out)
 }
 
-var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write)?\(|routes\.Register\(http\.Method`)
+var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write|Stream)?\(|routes\.Register\(http\.Method\w+, "`)
 
 func registersRoutes(t *testing.T, importPath string) bool {
 	t.Helper()

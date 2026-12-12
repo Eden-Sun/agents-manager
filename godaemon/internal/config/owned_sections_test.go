@@ -2,7 +2,6 @@ package config_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"reflect"
 	"strings"
@@ -98,15 +97,25 @@ func TestFleetOperatorsAndAgentsResetRemoveTheTable(t *testing.T) {
 	}
 }
 
-func TestAgentProjectsStayUnownedAndRefused(t *testing.T) {
-	path := scratch(t, "[agents]\nmodel_mode = 'claude'\n")
-	before := mustRead(t, path)
-	err := openStore(t, path).Update(context.Background(), func(c *config.Config) error {
-		c.Agents.Projects = map[string]config.AgentMdFiles{"/p": {"A.md"}}
+func TestAgentProjectsAreOwnedAndKeepTheirShape(t *testing.T) {
+	seed := "# 手寫說明\n[agents]\nmodel_mode = 'claude'\n\n[agents.projects]\n\"/p\" = 'A.md'\n\"/q\" = [\"B.md\", \"C.md\"]\n"
+	path := scratch(t, seed)
+	text := update(t, path, func(c *config.Config) error {
+		c.Agents.Projects["/p"] = config.AgentMdFiles{"/p2/A.md"}
 		return nil
 	})
-	if !errors.Is(err, config.ErrUnportedRewrite) || string(mustRead(t, path)) != string(before) {
-		t.Fatalf("err=%v", err)
+	if !strings.Contains(text, "# 手寫說明") || !strings.Contains(text, `"/p" = "/p2/A.md"`) || strings.Contains(text, `"/p" = [`) {
+		t.Fatalf("one-form must stay one-form after a path rewrite:\n%s", text)
+	}
+	if !strings.Contains(text, `"/q" =`) || strings.Contains(text, `"/q" = "B.md"`) {
+		t.Fatalf("many-form must stay many-form:\n%s", text)
+	}
+	got, err := config.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Agents.Projects["/p"], config.AgentMdFiles{"/p2/A.md"}) || !reflect.DeepEqual(got.Agents.Projects["/q"], config.AgentMdFiles{"B.md", "C.md"}) {
+		t.Fatalf("projects=%v", got.Agents.Projects)
 	}
 }
 
