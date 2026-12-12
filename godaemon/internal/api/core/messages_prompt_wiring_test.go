@@ -22,9 +22,7 @@ func (e *env) rewire(t *testing.T, change func(*Runtime)) {
 	t.Helper()
 	rt := *runtime.Load()
 	change(&rt)
-	if err := Configure(rt); err != nil {
-		t.Fatal(err)
-	}
+	runtime.Store(&rt)
 }
 
 func (e *env) nothingWritten(t *testing.T) {
@@ -39,6 +37,8 @@ func TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly(t *testing.T) {
 		what string
 		drop func(*Runtime)
 	}{
+		{"relay policy", func(rt *Runtime) { rt.Policy = nil }},
+		{"expert cluster", func(rt *Runtime) { rt.Cluster = nil }},
 		{"member starter", func(rt *Runtime) { rt.Starter = nil }},
 		{"cluster claims", func(rt *Runtime) { rt.Claims = nil }},
 		{"relay interceptor", func(rt *Runtime) { rt.Intercept = nil }},
@@ -73,7 +73,7 @@ func TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly(t *testing.T) {
 
 func TestTheUserPathNeedsNoneOfTheBotPorts(t *testing.T) {
 	e := promptEnv(t)
-	e.rewire(t, func(rt *Runtime) { rt.BotPromptPorts = BotPromptPorts{} })
+	e.rewire(t, func(rt *Runtime) { rt.BotPromptPorts, rt.Policy, rt.Cluster = BotPromptPorts{}, nil, nil })
 	for _, extra := range []string{"", `,"queue_if_busy":true`, `,"start_if_stopped":true`, `,"send_now":true`, `,"submit_draft":true,"expect_draft_token":"d"`} {
 		if w := e.do(http.MethodPost, "/api/bots/b/prompt", `{"text":"x"`+extra+`}`, asUser); w.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", extra, w.Code, w.Body)

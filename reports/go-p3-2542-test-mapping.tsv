@@ -80,6 +80,6 @@ daemon/src/api/relay_result_api_tests.rs	replay_notified_request_after_new_conve
 （Go 新增）		TestAStartedMemberIsReadyOnlyOnceItsAgentIsIdle	done	running 但 agent working 不算就緒
 （Go 新增）		TestAResentRequestReturnsTheOriginalBeforeAnyNewCheck	done	Rust 先查舊 request 再做轉達權限／附件／啟動成員：成員已停、權限已撤銷（scheduler）、附件已刪三種重送都回原 request、不呼叫 lifecycle；拿掉 Existing 分支三條全紅
 daemon/src/api/relay_result_api_tests.rs	origin_is_the_relay_request_whose_turn_the_sender_is_running	internal/runners/relay TestOriginRequestForFindsTheInFlightRequestTurn（既有）	done	
-（Go 新增）		TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly	done	七個 port 逐一拿掉：bot 憑證、expect_result、簽名 relay、user 帶 relay_from 都回 503 not_wired 並指出 what、零寫入；同一狀態下使用者 prompt 仍 200
-（Go 新增）		TestTheUserPathNeedsNoneOfTheBotPorts	done	七個 port 全空時使用者五種送法皆 200
+（Go 新增）		TestEachMissingPortAnswersNotWiredOnBotAndRelayPathsOnly	done	七個新 port 與 Policy／Cluster 逐一拿掉：bot 憑證、expect_result、簽名 relay、user 帶 relay_from 都回 503 not_wired 並指出 what、零寫入；同一狀態下使用者 prompt 仍 200
+（Go 新增）		TestTheUserPathNeedsNoneOfTheBotPorts	done	七個新 port 與 Policy／Cluster 全空時使用者五種送法皆 200
 （Go 新增）		TestChildCredentialsAreForwardedWholeToRust	done	X-AM-Child-Token（含空值、與 bot／user 憑證並存）整條轉 Rust，core 與 DB 都沒動

@@ -40,14 +40,15 @@ type ClusterClaimer interface {
 	ClaimTarget(ctx context.Context, requestID, projectBot, cluster string) (*string, error)
 }
 
-func (p *BotPromptPorts) wired() error {
+func (rt *Runtime) botPromptWired() error {
 	for _, d := range []struct {
 		ok   bool
 		what string
 	}{
-		{p.Starter != nil, "member starter"}, {p.Claims != nil, "cluster claims"}, {p.Intercept != nil, "relay interceptor"},
-		{p.Requests != nil, "relay requests"}, {p.APICap != nil, "api total cap"}, {p.APIStart != nil, "api native start"},
-		{p.APIPrompt != nil, "api native prompt"},
+		{rt.Policy != nil, "relay policy"}, {rt.Cluster != nil, "expert cluster"},
+		{rt.Starter != nil, "member starter"}, {rt.Claims != nil, "cluster claims"}, {rt.Intercept != nil, "relay interceptor"},
+		{rt.Requests != nil, "relay requests"}, {rt.APICap != nil, "api total cap"}, {rt.APIStart != nil, "api native start"},
+		{rt.APIPrompt != nil, "api native prompt"},
 	} {
 		if !d.ok {
 			return notWired(d.what)
@@ -183,7 +184,7 @@ func apiKindGate(ctx context.Context, rt *Runtime, to *db.Bot, p auth.Principal,
 
 func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal, id string, b promptIn, attachments []string, quote *[2]string) (*promptReply, error) {
 	if needsBotPorts(h, p, b) {
-		if err := rt.wired(); err != nil {
+		if err := rt.botPromptWired(); err != nil {
 			return nil, err
 		}
 	}
