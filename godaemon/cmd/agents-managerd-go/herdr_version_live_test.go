@@ -66,7 +66,7 @@ func TestLiveHerdrVersionRefreshPingsTheConfiguredSession(t *testing.T) {
 			go serveFakeHerdrPings(conn, &pings)
 		}
 	}()
-	c, err := buildCore(opts)
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

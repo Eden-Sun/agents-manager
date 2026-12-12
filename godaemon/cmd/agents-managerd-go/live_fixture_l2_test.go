@@ -118,7 +118,7 @@ func liveL2Core(t *testing.T, h *liveL2Herdr) (*core, http.Handler) {
 		}
 	}
 	h.serve(t, home, "agents-manager")
-	c, err := buildCore(options{live: true, dataDir: dir, mode: ports.ModeLive, serveAPI: true, port: 45678, exe: "/fake/agents-managerd-go", state: appstate.New("")})
+	c, err := buildCoreForTest(t, options{live: true, dataDir: dir, mode: ports.ModeLive, serveAPI: true, port: 45678, exe: "/fake/agents-managerd-go", state: appstate.New("")})
 	if err != nil {
 		t.Fatal(err)
 	}
