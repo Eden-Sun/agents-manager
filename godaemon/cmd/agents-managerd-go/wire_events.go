@@ -135,11 +135,8 @@ var pendingEventInputs = map[string]string{
 	"KindDisabled":       "W1A #2518（identity_prefs::kind_disabled）",
 	"HerdrServerVersion": "W6 #2525（連線中主機最後一次 pong 的版本）",
 	"CodexChangelog":     "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
-	"AgyLatest":          "地基缺口：agy_install::latest_version 尚無 Go 實作",
 	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
 	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
-	"CLIUpdate":          "地基缺口：cli_update::start 尚無 Go 實作（衝突回 upstreamupdate.ErrInstallBusy）",
-	"AgyInstall":         "地基缺口：agy_install::install 尚無 Go 實作（忙碌回 upstreamupdate.ErrInstallBusy）",
 
 	"ObserveRunScreen": "W1D #2529（update watcher 每輪畫面的觀察者：background_jobs、claude_live、prompt_suggestion、codex_live＋prompt_cache.refresh_codex、grok_live、agy_live）",
 	"RetainRunState":   "W1D #2529（update watcher 每輪依 active run 清 per-run 帳：background_jobs、claude_live、agy_live、prompt_suggestion、compacting、cache_clock、prompt_cache、pane_typed、survey、codex_model_migration、blocked_reason）",
@@ -207,12 +204,8 @@ func (c *core) readRunPane(ctx context.Context, run db.Run, lines int) (string, 
 func buildUpdateWatcher(c *core, upstream *upstreamupdate.Runner) (*updatewatch.Watcher, error) {
 	in := c.events.in
 	return updatewatch.New(updatewatch.Deps{
-		Store: c.store,
-		Disk: &updatewatch.DiskVersions{
-			Fence:     in.HostFence,
-			IsCurrent: c.hostIsCurrent,
-			Probe:     c.installedVersion,
-		},
+		Store:    c.store,
+		Disk:     c.hostUp.disk,
 		ReadPane: c.readRunPane,
 		Observe:  in.ObserveRunScreen,
 		RetainRuns: func(ctx context.Context, active []string) {
@@ -269,15 +262,11 @@ func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string,
 }
 
 func (u upstreamInstaller) GrokUpdate(ctx context.Context, host string) error {
-	return upstreamupdate.GrokExec{Exec: u.c.hostExec}.Update(ctx, host, host == events.LocalHost)
+	return u.c.grokUpdate(ctx, host)
 }
 
-func (u upstreamInstaller) DetectVersion(_ context.Context, host, kind string) (string, bool) {
-	ht, ok := u.c.events.in.HostTools(host)
-	if !ok || ht.Tools[kind].Version == nil {
-		return "", false
-	}
-	return *ht.Tools[kind].Version, true
+func (u upstreamInstaller) DetectVersion(ctx context.Context, host, kind string) (string, bool) {
+	return u.c.detectVersion(ctx, host, kind)
 }
 
 func (c *core) hostNames(ctx context.Context) []string {
@@ -292,7 +281,7 @@ func (c *core) hostNames(ctx context.Context) []string {
 func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
 	in := c.events.in
 	return upstreamupdate.NewRunner(&upstreamupdate.Runner{
-		Watch: &upstreamupdate.Watch{},
+		Watch: c.hostUp.watch,
 		Emit:  c.emitUpstream,
 		Live: upstreamupdate.Live{
 			Store:              c.store,
@@ -306,7 +295,7 @@ func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
 			HerdrServerVersion: in.HerdrServerVersion,
 		},
 		Last:         upstreamupdate.FileLast{FS: c.rt.LocalFS, Path: upstreamupdate.LastPath(c.rt.RuntimeMeta.DataDir())},
-		Attempts:     upstreamupdate.Attempts{FS: c.rt.LocalFS, Path: upstreamupdate.AttemptsPath(c.rt.RuntimeMeta.DataDir())},
+		Attempts:     c.updateAttempts(),
 		Installer:    upstreamInstaller{c},
 		AutoKinds:    in.AutoUpdateKinds,
 		KindDisabled: in.KindDisabled,

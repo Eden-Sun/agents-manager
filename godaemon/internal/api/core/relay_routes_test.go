@@ -328,7 +328,7 @@ func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
 		{"/relay/spawn/abort", formType, "bot_id=b1"},
 		{"/relay/spawn/claim", formType, "bot_id=b1"},
 		{"/relay/spawn/begin", formType, "purpose=pane"},
-		{"/relay/pane", formType, "bot_id=b1&pane_id=" + strings.Repeat("a", maxBody)},
+		{"/relay/pane", formType, "bot_id=b1&pane_id=" + strings.Repeat("a", (2<<20))},
 	} {
 		before := g.up.hits
 		w := formPost(c.path, c.ctype, c.body, h)

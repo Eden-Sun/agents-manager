@@ -2,15 +2,12 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
-	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -18,8 +15,6 @@ import (
 )
 
 const group = "core"
-
-const maxBody = 2 << 20
 
 type handlerFunc func(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error)
 
@@ -44,7 +39,12 @@ func serve(h handlerFunc) http.Handler {
 			return
 		}
 		ctx := withPrincipal(r.Context(), p)
-		out, err := h(ctx, rt, r.WithContext(ctx))
+		req := r.WithContext(ctx)
+		out, err := h(ctx, rt, req)
+		if errors.Is(err, errUnreadableBody) {
+			deps.Proxy(w, req)
+			return
+		}
 		if err != nil {
 			writeServeErr(w, err)
 			return
@@ -85,7 +85,11 @@ func writeServeErr(w http.ResponseWriter, err error) {
 	}
 	var br *bodyRejection
 	if errors.As(err, &br) {
-		writeJSON(w, br.status, map[string]any{"error": "bad_request", "message": br.message})
+		if br.status == http.StatusRequestEntityTooLarge {
+			writeText(w, br.status, br.message)
+			return
+		}
+		writeJSON(w, br.status, rejectionJSON(br.message))
 		return
 	}
 	var lc *ports.LcError
@@ -133,20 +137,15 @@ type bodyRejection struct {
 
 func (b *bodyRejection) Error() string { return b.message }
 
+var errUnreadableBody = errors.New("the request body could not be read")
+
 func decodeBody(r *http.Request, v any) error {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{status: http.StatusRequestEntityTooLarge, message: "Failed to buffer the request body: length limit exceeded"}
+	rej, err := axumjson.Read(r, v)
+	if err != nil {
+		return errUnreadableBody
 	}
-	mt, _, perr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if perr != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{status: http.StatusUnsupportedMediaType, message: "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{status: http.StatusBadRequest, message: "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.Unmarshal(raw, v); err != nil {
-		return &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
+	if rej.Status != 0 {
+		return &bodyRejection{status: rej.Status, message: rej.Message}
 	}
 	return nil
 }

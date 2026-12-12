@@ -45,6 +45,11 @@ type Bots interface {
 	RelayToParent(ctx context.Context, parentBotID ports.BotID, text, requestID string) error
 }
 
+type MaintenanceWindows interface {
+	OpenAs(ctx context.Context, minutes int64, actor, reason string) (*Window, error)
+	CloseAs(ctx context.Context, win Window, actor string, reason *string) ([]string, error)
+}
+
 type Hosts interface {
 	IsSharedHost(ctx context.Context, host string) bool
 	SessionForHost(host string) (string, bool)

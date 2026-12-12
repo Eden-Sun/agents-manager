@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,6 +31,7 @@ func init() {
 }
 
 type newBotIn struct {
+	_               struct{}           `serde:"NewBot"`
 	Name            string             `json:"name"`
 	NameAuto        bool               `json:"name_auto" serde:"default"`
 	Kind            string             `json:"kind"`
@@ -48,7 +48,7 @@ type newBotIn struct {
 	ClientRequestID *string            `json:"client_request_id" serde:"default"`
 	ShareProfile    *string            `json:"share_profile" serde:"default"`
 	Role            *string            `json:"role" serde:"default"`
-	ShareFolder     json.RawMessage    `json:"share_folder" serde:"default"`
+	ShareFolder     *ShareFolder       `json:"share_folder" serde:"default"`
 	ConfirmTrusted  bool               `json:"confirm_trusted" serde:"default"`
 }
 
@@ -58,39 +58,6 @@ func trimmedNonEmpty(s *string) (string, bool) {
 	}
 	t := strings.TrimSpace(*s)
 	return t, t != ""
-}
-
-func parseShareFolder(raw json.RawMessage) (*ShareFolder, error) {
-	if !present(raw) {
-		return nil, nil
-	}
-	var v struct {
-		Kind *string `json:"kind"`
-		Name *string `json:"name"`
-		Path *string `json:"path"`
-	}
-	reject := func(msg string) error {
-		return &bodyRejection{status: http.StatusUnprocessableEntity, message: "Failed to deserialize the JSON body into the target type: share_folder: " + msg}
-	}
-	if json.Unmarshal(raw, &v) != nil {
-		return nil, reject("invalid type, expected internally tagged enum ShareFolderIn")
-	}
-	if v.Kind == nil {
-		return nil, reject("missing field `kind`")
-	}
-	switch *v.Kind {
-	case "new":
-		if v.Name == nil {
-			return nil, reject("missing field `name`")
-		}
-		return &ShareFolder{Kind: "new", Name: *v.Name}, nil
-	case "existing":
-		if v.Path == nil {
-			return nil, reject("missing field `path`")
-		}
-		return &ShareFolder{Kind: "existing", Path: *v.Path}, nil
-	}
-	return nil, reject(fmt.Sprintf("unknown variant `%s`, expected `new` or `existing`", *v.Kind))
 }
 
 func checkAPIBotCreate(b *newBotIn, shareFolder *ShareFolder) error {
@@ -238,11 +205,7 @@ func postBot(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any,
 	if err := decodeBody(r, &b); err != nil {
 		return nil, err
 	}
-	shareFolder, err := parseShareFolder(b.ShareFolder)
-	if err != nil {
-		return nil, err
-	}
-	return createBot(ctx, rt, pid, &b, shareFolder)
+	return createBot(ctx, rt, pid, &b, b.ShareFolder)
 }
 
 func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareFolder *ShareFolder) (map[string]any, error) {

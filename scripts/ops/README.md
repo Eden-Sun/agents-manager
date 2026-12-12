@@ -1067,7 +1067,8 @@ the repo.
 The runner uses the `ubuntu-ci.sh` that is **currently checked out** in the resident clone, so script changes apply
 automatically on the next round.
 
-Locally, agents wrap up with `scripts/check.sh changed`: a Rust-only change in a clean checkout with no
+Locally, agents wrap up with `scripts/check.sh changed`, which skips Rust builds and prints that Rust is unverified unless
+`CHECK_RUST=1` is set. With `CHECK_RUST=1`, a Rust-only change in a clean checkout with no
 `web/dist/index.html` temporarily creates a rust-embed stub and removes it afterwards, so it neither installs dependencies
 nor builds web. Web checks and the background full CI still build the real production bundle.
 

@@ -147,7 +147,7 @@ Previews, SSH remote hosts, one-click updates, shared folders and managed child 
 ## Development
 
 ```bash
-scripts/check.sh changed    # verify what changed relative to origin/main
+scripts/check.sh changed    # verify what changed relative to origin/main (Rust builds only with CHECK_RUST=1)
 cargo dev                   # daemon on :7788 + Vite dev server on :5173 (cargo down to stop)
 ```
 
