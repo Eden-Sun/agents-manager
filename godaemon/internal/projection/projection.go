@@ -298,6 +298,18 @@ func withoutDeleted(cfg config.Config, allow Deleting) config.Config {
 	return cfg
 }
 
+type rollbackFailure struct {
+	original, restore error
+}
+
+func (e rollbackFailure) Error() string {
+	return fmt.Sprintf("%v；還原也失敗，設定與資料庫可能不一致（%v）", e.original, e.restore)
+}
+
+func (e rollbackFailure) Is(target error) bool {
+	return errors.Is(e.original, target)
+}
+
 func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) error, guard func(config.Config) error, allow func() *Deleting, allowBulk bool) error {
 	change, err := s.Config.ChangeGuarded(ctx,
 		func(cfg *config.Config) error {
@@ -322,7 +334,7 @@ func (s *Service) writeThenProject(ctx context.Context, f func(*config.Config) e
 		defer cancelRestore()
 		if restore := s.Config.Undo(restoreCtx, change); restore != nil {
 			s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore)
-			return fmt.Errorf("config rollback failed: %v: %w", restore, err)
+			return rollbackFailure{original: err, restore: restore}
 		}
 		s.logger().Warn("投影失敗，config.toml 已退回這次寫入之前")
 		return err

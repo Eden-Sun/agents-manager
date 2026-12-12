@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,6 +155,20 @@ func TestProjectRestoreGetsANewDeadlineAfterRewriteExpires(t *testing.T) {
 	}
 }
 
+type observedRestore struct {
+	settleStore
+	remaining time.Duration
+	err       error
+}
+
+func (s *observedRestore) RestoreProjectPath(ctx context.Context, id string, p Relocation) error {
+	if deadline, ok := ctx.Deadline(); ok && ctx.Err() == nil {
+		s.remaining = time.Until(deadline)
+	}
+	s.err = s.settleStore.RestoreProjectPath(ctx, id, p)
+	return s.err
+}
+
 type expireRewriteLocked struct {
 	*fakeRelocator
 	path   string
@@ -183,7 +198,9 @@ func TestProjectRestoreWithHeldLockIsBounded(t *testing.T) {
 	old := settleTimeout
 	settleTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { settleTimeout = old })
-	e.rt.Config = settleStore{e.cfg, store}
+	e.exec("UPDATE projects SET path='/old' WHERE id='p1'")
+	observed := &observedRestore{settleStore: settleStore{e.cfg, store}}
+	e.rt.Config = observed
 	locked := make(chan io.Closer, 1)
 	e.rt.Relocator = expireRewriteLocked{e.reloc, path, locked}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -203,16 +220,36 @@ func TestProjectRestoreWithHeldLockIsBounded(t *testing.T) {
 	}
 	select {
 	case err := <-done:
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if observed.remaining <= 0 || observed.remaining > settleTimeout || !errors.Is(observed.err, context.DeadlineExceeded) {
+			t.Fatalf("RestoreProjectPath remaining=%v error=%v", observed.remaining, observed.err)
+		}
 		if err == nil || !strings.Contains(err.Error(), context.DeadlineExceeded.Error()) {
 			t.Fatalf("original error: %v", err)
+		}
+		w := httptest.NewRecorder()
+		writeErr(w, err)
+		if w.Code != 502 || !strings.Contains(w.Body.String(), "還原也失敗，設定與資料庫可能不一致") {
+			t.Fatalf("restore failure response: %d %s", w.Code, w.Body.String())
 		}
 	case <-time.After(3 * time.Second):
 		_ = lock.Close()
 		<-done
 		t.Fatal("restore did not finish within its limit")
 	}
-	if err := lock.Close(); err != nil {
+	disk, err := config.OpenShadowStore(context.Background(), path, localfs.New())
+	if err != nil {
 		t.Fatal(err)
+	}
+	cfg, err := disk.Get()
+	if err != nil || cfg.Projects[0].Path != "/new" {
+		t.Fatalf("config after failed restore: %+v, error %v", cfg.Projects, err)
+	}
+	project, err := projectByID(context.Background(), e.rt.Store, "p1")
+	if err != nil || project == nil || project.Path != "/old" {
+		t.Fatalf("database after failed restore: %+v, error %v", project, err)
 	}
 }
 

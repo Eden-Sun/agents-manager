@@ -331,6 +331,7 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 			defer cancelRestore()
 			if restore := rt.Config.RestoreProjectPath(restoreCtx, id, *relocate); restore != nil {
 				slog.Error("restoring the old project path failed", "project_id", id, "error", restore)
+				return nil, upMsg(err.Error() + "；還原也失敗，設定與資料庫可能不一致")
 			}
 			return nil, upMsg(err.Error())
 		}
