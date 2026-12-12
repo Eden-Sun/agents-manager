@@ -356,7 +356,7 @@
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
-| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；有 pane 則重試 | 把 starting 當作已啟動，直接退休 child | 固定 |
+| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
@@ -388,6 +388,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 啟動時 daemon 被殺，留下空 pane | herdr 已開 pane、DB 還沒寫入 `pane_id` 時，補完會再開一個 pane。第一個 pane 尚未啟動 agent，因此只會起一個 agent。Rust 相同 | `internal/lifecycle/start/flow.go:549–567` |
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |

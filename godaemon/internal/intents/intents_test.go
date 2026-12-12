@@ -173,6 +173,62 @@ func TestAFailingIntentIsRetriedAFewTimesThenGivenUp(t *testing.T) {
 	}
 }
 
+func TestPromoteRecoveryChargesFailuresAndNotifiesAtomically(t *testing.T) {
+	f := newFix(t)
+	a := f.insert("promote", "bot-promote", "local", map[string]any{}, 3600)
+	if !f.claim(a.ID, "old-boot") {
+		t.Fatal("original claim failed")
+	}
+	claim := func() {
+		t.Helper()
+		ok, err := f.s.ClaimPromoteRecovery(f.ctx, a.ID, "boot")
+		if err != nil || !ok {
+			t.Fatalf("promote claim: %v %v", ok, err)
+		}
+	}
+	for want := int64(1); want < MaxAttempts; want++ {
+		claim()
+		claim()
+		i := f.get(a.ID)
+		if i.Attempts != want || i.Status != "running" || i.OwnerBoot == nil || *i.OwnerBoot != "boot" {
+			t.Fatal(i)
+		}
+		if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "old-boot", "stale worker"); err != nil || gaveUp || f.get(a.ID).Attempts != want {
+			t.Fatalf("stale worker charged a failure: %v %v", gaveUp, err)
+		}
+		if want == MaxAttempts-1 {
+			f.s.Inbox = failingInbox{}
+			if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "disk full"); err == nil || gaveUp {
+				t.Fatalf("inbox failure did not abort: %v %v", gaveUp, err)
+			}
+			if got := f.get(a.ID); got.Status != "running" || got.Attempts != want {
+				t.Fatalf("inbox failure left a partial update: %v", got)
+			}
+			f.s.Inbox = SupervisorInbox{}
+		}
+		gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "disk full")
+		if err != nil || gaveUp != (want+1 == MaxAttempts) || f.get(a.ID).Attempts != want+1 {
+			t.Fatalf("failure %d: %v %v", want+1, gaveUp, err)
+		}
+	}
+	i := f.get(a.ID)
+	if i.Status != "failed" || i.LastError == nil || *i.LastError != "disk full" {
+		t.Fatal(i)
+	}
+	if ok, err := f.s.ClaimPromoteRecovery(f.ctx, a.ID, "boot"); err != nil || ok {
+		t.Fatalf("terminal promote claimed: %v %v", ok, err)
+	}
+	if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "again"); err != nil || gaveUp {
+		t.Fatalf("terminal promote failed again: %v %v", gaveUp, err)
+	}
+	var notices int
+	if err := f.s.Core.Read(func(q db.CoreConn) error {
+		return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind = 'intent_failed'")
+	}); err != nil || notices != 1 {
+		t.Fatalf("notices=%d err=%v", notices, err)
+	}
+}
+
 func TestOverdueOpenIntentsFailAndFinishedOnesAreSweptLater(t *testing.T) {
 	f := newFix(t)
 	late := f.insert("restart", "bot-1", "local", map[string]any{}, -5)

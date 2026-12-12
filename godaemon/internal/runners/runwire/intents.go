@@ -55,6 +55,14 @@ func (s IntentStore) Claim(ctx context.Context, id, boot string) (bool, error) {
 	return s.Store.Claim(ctx, id, boot)
 }
 
+func (s IntentStore) ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error) {
+	return s.Store.ClaimPromoteRecovery(ctx, id, boot)
+}
+
+func (s IntentStore) RecordPromoteRecoveryFailure(ctx context.Context, id, boot, why string) (bool, error) {
+	return s.Store.RecordPromoteRecoveryFailure(ctx, id, boot, why)
+}
+
 func (s IntentStore) Get(ctx context.Context, id string) (*reconcile.Intent, error) {
 	row, err := s.Store.Get(ctx, id)
 	if err != nil || row == nil {

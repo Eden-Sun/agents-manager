@@ -262,6 +262,11 @@ func (s *Store) Claim(ctx context.Context, id, boot string) (bool, error) {
 	return n == 1, err
 }
 
+func (s *Store) ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error) {
+	n, err := s.exec(ctx, sqlClaimPromoteRecovery, boot, db.Now(), id)
+	return n == 1, err
+}
+
 func (s *Store) InsertClaimed(ctx context.Context, kind, subject, host string, payload any, ttlSecs int64, boot string) (string, bool, error) {
 	if err := s.ready(); err != nil {
 		return "", false, err
@@ -352,6 +357,28 @@ func (s *Store) RecordFailure(ctx context.Context, id, why string) (bool, error)
 	}
 	_, err := s.exec(ctx, sqlRequeue, why, db.Now(), id)
 	return false, err
+}
+
+func (s *Store) RecordPromoteRecoveryFailure(ctx context.Context, id, boot, why string) (bool, error) {
+	if err := s.ready(); err != nil {
+		return false, err
+	}
+	var gaveUp bool
+	err := s.Core.Write(ctx, func(q db.CoreConn) error {
+		i, err := queryOne(ctx, q, sqlRecordPromoteRecoveryFailure, why, db.Now(), MaxAttempts, id, boot)
+		if err != nil || i == nil {
+			return err
+		}
+		gaveUp = i.Status == "failed"
+		if !gaveUp {
+			return nil
+		}
+		if s.Inbox == nil {
+			return ErrInboxMissing
+		}
+		return s.Inbox.PushFailed(ctx, q, *i, why)
+	})
+	return err == nil && gaveUp, err
 }
 
 func (s *Store) RecordFailureOnOwned(ctx context.Context, id, boot, why string) (bool, error) {

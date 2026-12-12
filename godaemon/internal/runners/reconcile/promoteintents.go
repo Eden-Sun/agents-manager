@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -15,7 +16,8 @@ import (
 )
 
 const (
-	localHost = "local"
+	localHost        = "local"
+	promoteWaitLimit = 10 * time.Minute
 
 	whyPromoteRecovered  = "promote_recovered"
 	whyChildNeverStopped = "the child was never stopped"
@@ -51,9 +53,15 @@ type PromoteWorld interface {
 	PurgeBotDir(ctx context.Context, botID, host string)
 }
 
+type promoteIntentStore interface {
+	IntentStore
+	ClaimPromoteRecovery(ctx context.Context, id, boot string) (bool, error)
+	RecordPromoteRecoveryFailure(ctx context.Context, id, boot, why string) (bool, error)
+}
+
 type PromoteDeps struct {
 	Store   *db.CoreStore
-	Intents IntentStore
+	Intents promoteIntentStore
 	World   PromoteWorld
 	Locks   ports.BotLock
 	Events  Events
@@ -65,15 +73,34 @@ type PromoteRecovery struct {
 	driver intentDriver
 	tasks  *tasks
 	delay  func(attempt int) time.Duration
+	now    func() time.Time
+
+	mu       sync.Mutex
+	attempts map[string]*promoteAttempt
 
 	beforeSeed func(childID string)
 }
+
+type promoteAttempt struct {
+	active    bool
+	waitUntil time.Time
+}
+
+type promoteWait string
+
+func (w promoteWait) Error() string { return string(w) }
 
 func NewPromoteRecovery(deps PromoteDeps) (*PromoteRecovery, error) {
 	if deps.Store == nil || deps.Intents == nil || deps.World == nil || deps.Locks == nil || deps.Events == nil || deps.BootID == "" {
 		return nil, ErrNotReady
 	}
-	return &PromoteRecovery{deps: deps, driver: intentDriver{intents: deps.Intents, boot: deps.BootID, what: "promote"}, tasks: newTasks(), delay: RecoveryRetryDelay}, nil
+	driver := intentDriver{
+		intents: deps.Intents, boot: deps.BootID, what: "promote", claim: deps.Intents.ClaimPromoteRecovery,
+		recordFailure: func(ctx context.Context, id, why string) (bool, error) {
+			return deps.Intents.RecordPromoteRecoveryFailure(ctx, id, deps.BootID, why)
+		},
+	}
+	return &PromoteRecovery{deps: deps, driver: driver, tasks: newTasks(), delay: RecoveryRetryDelay, now: time.Now, attempts: make(map[string]*promoteAttempt)}, nil
 }
 
 func (r *PromoteRecovery) ready() bool { return r != nil && r.tasks != nil }
@@ -132,7 +159,43 @@ func (r *PromoteRecovery) DriveOnce(ctx context.Context, id string) Outcome {
 	if !r.ready() {
 		return Outcome{kind: outcomeRetry, Why: ErrNotReady.Error()}
 	}
-	return r.driver.drive(ctx, id, r.resume)
+	r.mu.Lock()
+	attempt := r.attempts[id]
+	if attempt == nil {
+		attempt = &promoteAttempt{}
+		r.attempts[id] = attempt
+	}
+	if attempt.active {
+		r.mu.Unlock()
+		return Outcome{kind: outcomeInProgress}
+	}
+	attempt.active = true
+	r.mu.Unlock()
+
+	var continuedWait bool
+	out := r.driver.drive(ctx, id, r.resume, func(ctx context.Context, id string, err error) Outcome {
+		var waiting promoteWait
+		if errors.As(err, &waiting) {
+			now := r.now()
+			if attempt.waitUntil.IsZero() {
+				attempt.waitUntil = now.Add(promoteWaitLimit)
+			}
+			if now.Before(attempt.waitUntil) {
+				continuedWait = true
+				return Outcome{kind: outcomeRetry, Why: waiting.Error()}
+			}
+			err = fmt.Errorf("promote recovery waited %s: %w", promoteWaitLimit, waiting)
+		}
+		return r.driver.failAttempt(ctx, id, err)
+	})
+
+	r.mu.Lock()
+	attempt.active = false
+	if !continuedWait {
+		delete(r.attempts, id)
+	}
+	r.mu.Unlock()
+	return out
 }
 
 func payloadString(p map[string]any, key string) (string, bool) {
@@ -217,7 +280,7 @@ func (r *PromoteRecovery) count(ctx context.Context, stmt, botID string) (int64,
 func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) (int64, error) {
 	guard, ok := r.deps.Locks.TryLockBot(botID)
 	if !ok {
-		return 0, errors.New("the promoted bot is locked; retry later")
+		return 0, promoteWait("the promoted bot is locked; retry later")
 	}
 	defer guard.Unlock()
 	var started int64
@@ -228,7 +291,7 @@ func (r *PromoteRecovery) preparePromoted(ctx context.Context, botID, source, de
 		}
 		if active != nil && active.State == "starting" {
 			if active.PaneID != nil && *active.PaneID != "" {
-				return errors.New("the promoted bot is still starting with a pane")
+				return promoteWait("the promoted bot is still starting with a pane")
 			}
 			res, err := q.ExecContext(ctx, "UPDATE runs SET state='exited', ended_at=?, agent_status='unknown' WHERE id=? AND state='starting' AND (pane_id IS NULL OR pane_id='')", db.Now(), active.ID)
 			if err != nil {
