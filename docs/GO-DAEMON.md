@@ -198,8 +198,9 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 
 另外轉 Rust：
 
-- 回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目），而 Go 算不出來時；`PATCH` 在交易內放棄、什麼都不寫再轉。接線端以 `api/ledger.ConfigureDeploy(*ledger.Deploy)` 給 `Exe`（正在服務的 daemon 執行檔路徑，往上找 repo）、`Home`、`FS`、`Exec`、`Hosts`、`LiveSHA`（正在跑的完整建置 sha）後由 Go 回：專案不是這個 repo 時只需要 `Exe` 與 `FS`，是這個 repo 才需要其餘幾項並在本機跑 git（上限 20 秒）。目前還沒有人呼叫 `ConfigureDeploy`，Go 也沒有來源知道正在跑的建置 sha。
-- 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
+- `ConfigureDeploy` 沒設時，回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目）；`PATCH` 在交易內放棄、什麼都不寫再轉。
+
+`deploy_state` 由 `internal/ledger/deploy.go` 照 `ledger_deploy.rs` 算：從 `Exe` 往上找 repo（找不到用 `~/project/agents-manager`），專案不是這個 repo 就不帶欄位；是的話經 `HostExecPort` 在本機跑 git（上限 20 秒），sha 都是線上 sha 的祖先回 `live`，否則 `pending`。線上 sha 不明（`unknown`）或 git 失敗時不帶 `deploy_state`，與 Rust 相同；拿不到本機 fence 當成 git 失敗。
 
 接線在 `cmd/agents-managerd-go/wire_projects.go`（`wireProjects`，缺項登記在 `projectsGaps`）。正式環境仍由 Rust 寫同兩張表，切換時同一件事只能有一邊跑；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件：
 
@@ -207,7 +208,7 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 - 代班改派與摘要：`ledger.DeputyLedger` 已在 `wireAPIRelay` 填進 `relay.Deps.Ledger`。
 - 提醒：`c.projects.sweepReminders` 由 `c.lcRun.peers.SweepChildDone` 的最後一段呼叫（見「relay 週期清掃」）。`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
 - 啟動摘要：`ledger.StartupDigestFor` 已指派給 `c.lcRun.launcher.StartupDigest`。
-- `ConfigureDeploy` 不呼叫：Go 拿得到的 sha 與執行檔路徑是 Go 自己的，不是線上 daemon 的。
+- `ConfigureDeploy` 只在 `c.rt.Mode == ports.ModeLive` 且 `HostExec` 也是 live 時由 `wireLedgerDeploy` 呼叫（`LiveSHA` 是 `buildSHAFull`，關機時 `ResetDeploy`）；影子模式不設，因為 Go 的 sha 與執行檔路徑不是線上 daemon 的。`buildSHAFull` 讀執行檔的 `vcs.revision`，建置時沒有 `.git` 就是 `unknown`。
 
 ### outbox
 
