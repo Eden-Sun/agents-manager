@@ -32,6 +32,21 @@ func servedByGo(method, pattern, group string) bool {
 	return group == "" || P2GroupEnabled(group)
 }
 
+func ServedByGo(method, pattern string) bool {
+	routeMetaMu.RLock()
+	group, ok := "", false
+	for _, r := range routeMeta {
+		if r.method == method && r.pattern == pattern {
+			group, ok = r.group, true
+		}
+	}
+	routeMetaMu.RUnlock()
+	if !ok {
+		return false
+	}
+	return servedByGo(method, pattern, group)
+}
+
 func CheckReadRoutes() error {
 	patterns, _ := listedReads()
 	var unknown []string
