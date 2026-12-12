@@ -2204,6 +2204,12 @@ setup 10 10
 SWAP_PORT=7788
 guard_fake_install "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
 export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)
+mkdir -p "$AM_DATA" "$AGM_DIR"
+printf 'rust\n' > "$AM_DATA/daemon.engine"
+printf 'built-before\n' > "$AGM_DIR/daemon-update.built"
+cp -p "$AGM_REPO/target/release/agents-managerd" "$ROOT/before.bin"
+cp -p "$AM_DATA/daemon.engine" "$ROOT/before.engine"
+cp -p "$AGM_DIR/daemon-update.built" "$ROOT/before.built"
 SWAP_MARKS="$ROOT/fake-marks.log"
 if guard_fake_start "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve" "$AM_DATA" "$SWAP_PORT" "$SWAP_MARKS"; then
   SWAP_FAKE_PID="$GUARD_FAKE_PID"
@@ -2213,6 +2219,21 @@ if guard_fake_start "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
   check_eq "真的守門時換版被擋下（rc 非 0）" "yes" "$([ "$rc" -ne 0 ] && echo yes || echo "no:$rc")"
   check "守門訊息寫進換版輸出" "daemon-guard: 拒絕停" "$ROOT/swap.out"
   check_file "假 daemon 沒有收到任何 signal" no "$SWAP_MARKS"
+  if cmp -s "$ROOT/before.bin" "$AGM_REPO/target/release/agents-managerd"; then
+    echo "ok   - 守門拒絕時執行檔逐位元組不變"; PASS=$((PASS + 1))
+  else
+    echo "FAIL - 守門拒絕時執行檔被改動"; FAIL=$((FAIL + 1))
+  fi
+  if cmp -s "$ROOT/before.engine" "$AM_DATA/daemon.engine"; then
+    echo "ok   - 守門拒絕時選擇檔逐位元組不變"; PASS=$((PASS + 1))
+  else
+    echo "FAIL - 守門拒絕時選擇檔被改動"; FAIL=$((FAIL + 1))
+  fi
+  if cmp -s "$ROOT/before.built" "$AGM_DIR/daemon-update.built"; then
+    echo "ok   - 守門拒絕時 .built 標記逐位元組不變"; PASS=$((PASS + 1))
+  else
+    echo "FAIL - 守門拒絕時 .built 標記被改動"; FAIL=$((FAIL + 1))
+  fi
   if kill -0 "$SWAP_FAKE_PID" 2>/dev/null; then
     echo "ok   - 假 daemon 仍活著"; PASS=$((PASS + 1))
   else

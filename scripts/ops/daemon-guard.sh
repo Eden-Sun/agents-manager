@@ -39,7 +39,7 @@ raise SystemExit(1)' "$1"
 }
 
 dg_port_pids() {
-    lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null || true
+    lsof -nP -t -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | sort -un || true
 }
 
 dg_exe() {
@@ -77,15 +77,29 @@ dg_verify() {
         return 1
     }
     listeners=$(dg_port_pids "$port")
-    [ "$listeners" = "$pid" ] || {
-        dg_fail "$pid" "埠 ${port} 的監聽者是 ${listeners:-沒有人}"
+    if [ -n "$listeners" ] && [ "$listeners" != "$pid" ]; then
+        dg_fail "$pid" "埠 ${port} 被別的行程監聽：${listeners}"
         return 1
-    }
+    fi
     exe=$(dg_exe "$pid") || { dg_fail "$pid" "讀不到執行檔路徑"; return 1; }
-    exe=$(dg_real "$exe")
-    for want in "$@"; do
-        [ "$(dg_real "$want")" = "$exe" ] && ok=1
-    done
-    [ "$ok" = 1 ] || { dg_fail "$pid" "執行檔 ${exe} 不在預期清單內"; return 1; }
+    dg_exe_expected "$exe" "$@" || { dg_fail "$pid" "執行檔 $(dg_real "$exe") 不在預期清單內"; return 1; }
     return 0
+}
+
+dg_exe_expected() {
+    local exe want dir base
+    exe=$(dg_real "$1")
+    shift
+    for want in "$@"; do
+        [ "$(dg_real "$want")" = "$exe" ] && return 0
+    done
+    for want in "$@"; do
+        want=$(dg_real "$want")
+        dir=$(dirname "$want")
+        base=$(basename "$want")
+        case "$exe" in
+            "$dir/$base".prev-* | "$dir/$base".bak-*) return 0 ;;
+        esac
+    done
+    return 1
 }

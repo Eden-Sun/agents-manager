@@ -126,11 +126,15 @@ daemon_pids() {
     "${PGREP_BIN}" -f "$(daemon_pid_pattern)" 2>/dev/null || true
 }
 
+verify_pid() {
+    dg_verify "${1}" "${DATA_DIR}" "${PORT}" "${DG_EXPLICIT_DATA}" "${DG_EXPLICIT_PORT}" \
+        "${REPO}/target/release/agents-managerd" "${REPO}/target/release/agents-managerd-go" \
+        ${AM_RUST_BIN:+"${AM_RUST_BIN}"} ${AM_GO_BIN:+"${AM_GO_BIN}"}
+}
+
 stop_pid() {
     local pid="$1" j=0
-    dg_verify "${pid}" "${DATA_DIR}" "${PORT}" "${DG_EXPLICIT_DATA}" "${DG_EXPLICIT_PORT}" \
-        "${REPO}/target/release/agents-managerd" "${REPO}/target/release/agents-managerd-go" \
-        ${AM_RUST_BIN:+"${AM_RUST_BIN}"} ${AM_GO_BIN:+"${AM_GO_BIN}"} || return 1
+    verify_pid "${pid}" || return 1
     "${KILL_BIN}" -TERM "${pid}" 2>/dev/null || true
     while [ "${j}" -lt 30 ]; do
         "${KILL_BIN}" -0 "${pid}" 2>/dev/null || return 0
@@ -145,6 +149,24 @@ stop_pid() {
         j=$((j + 1))
     done
     return 1
+}
+
+snapshot_selector() {
+    SEL_SNAP=""
+    if [ -e "${SELECTOR}" ]; then
+        SEL_SNAP="$(mktemp "${SELECTOR}.snap.XXXXXX")"
+        cp -p "${SELECTOR}" "${SEL_SNAP}"
+    else
+        SEL_SNAP="absent"
+    fi
+}
+
+restore_selector() {
+    if [ "${SEL_SNAP:-absent}" = absent ]; then
+        rm -f "${SELECTOR}"
+    elif [ -n "${SEL_SNAP:-}" ]; then
+        cp -p "${SEL_SNAP}" "${SELECTOR}" && rm -f "${SEL_SNAP}"
+    fi
 }
 
 check_rust_schema_compat() {
@@ -216,14 +238,23 @@ case "${CMD}" in
             exit 1
         }
         check_rust_schema_compat
-        write_selector rust
         PIDS="$(daemon_pids)"
         for p in ${PIDS}; do
-            stop_pid "${p}" || {
-                echo "daemon-engine: 無法停止既有 daemon pid ${p}" >&2
+            verify_pid "${p}" || {
+                echo "daemon-engine: 守門拒絕 pid ${p}；沒有改選擇檔、沒有停任何 daemon" >&2
                 exit 1
             }
         done
+        snapshot_selector
+        write_selector rust || { restore_selector; exit 1; }
+        for p in ${PIDS}; do
+            stop_pid "${p}" || {
+                restore_selector
+                echo "daemon-engine: 無法停止既有 daemon pid ${p}；選擇檔已還原" >&2
+                exit 1
+            }
+        done
+        if [ "${SEL_SNAP}" != absent ]; then rm -f "${SEL_SNAP}"; fi
         start_rust
         i=0
         while [ "${i}" -lt "${WAIT_SECS}" ]; do
