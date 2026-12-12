@@ -11,10 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-func init() {
-	allowedNil["hostSvc.muse"] = "misc（#2564 M10）：c.run.quotaStore 還沒建；建好後 wireHostMuse 會建 MuseDeps 並登錄 quota-muse-poller"
-}
-
 func wireHostMuse(c *core) {
 	if c.run.quotaStore == nil {
 		return
@@ -43,14 +39,6 @@ func wireHostMuse(c *core) {
 	}})
 }
 
-func (c *core) configIdentities() []tools.Identity {
-	cfg, err := c.hosts.cfg.Get()
-	if err != nil {
-		return nil
-	}
-	return cfg.Identities
-}
-
 func (c *core) detectHostTools(ctx context.Context, host string) error {
 	fence, err := c.hosts.auth.Fence(ctx, host)
 	if err != nil {
@@ -61,13 +49,4 @@ func (c *core) detectHostTools(ctx context.Context, host string) error {
 	}
 	_, err = c.hostSvc.baseline.DetectTools(ctx, host, *fence)
 	return err
-}
-
-func (c *core) pollableHosts(context.Context) []string {
-	var all []quota.HostInfo
-	for _, name := range c.hosts.auth.Names() {
-		st, _ := c.hosts.link.StatusOf(name)
-		all = append(all, quota.HostInfo{Name: name, IsLocal: name == quota.LocalHost, Connected: st.Connected})
-	}
-	return quota.PollableHosts(all)
 }

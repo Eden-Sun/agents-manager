@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostgh"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostlogin"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -54,14 +53,11 @@ type hostServicesWiring struct {
 	login     hostlogin.Runtime
 	installer *toolinstall.Service
 	github    ghauth.Service
-	locks     *rq.HostProbeLocks
 	agy       *rq.AgyDeps
 	muse      *rq.MuseDeps
 }
 
 func init() {
-	allowedNil["hostSvc.agy"] = "misc（#2564 M10）：c.run.quotaStore 還沒建；建好後 wireHostAgy 會建 AgyDeps 並接上 agy 登出"
-	allowedNil["hostSvc.agy.Probes"] = "W2 #2521：額度 poller 建 AgyProbes 後指派 c.hostSvc.agy.Probes；在那之前身份登入後不會立刻重探額度"
 	allowedNil["hostSvc.agy.Sleep"] = "nil 時用 ctx 可取消的計時器"
 	allowedNil["hostSvc.shells.deps.afterQuotaCheck"] = "套件內測試的插入點"
 	allowedNil["hostSvc.assist.deps.afterTyped"] = "套件內測試的插入點"
@@ -176,10 +172,7 @@ func wireHostShells(c *core) error {
 	if err != nil {
 		return err
 	}
-	w.expiry = rq.NewLoginExpiry(rq.ExpiryDeps{
-		Fences: c.hosts.auth, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Clock: c.rt.Clock,
-		Dirs: c.claudeLoginDirs, Detected: c.detectedLoginExpiries, Push: loginExpiryPush{c}, Emit: hostChangedEmitter{c},
-	})
+	w.expiry = c.run.probes.expiry
 	return nil
 }
 
@@ -203,57 +196,6 @@ type loginOutcome struct{ c *core }
 func (o loginOutcome) LoginFinished(ctx context.Context, host, identity string) {
 	o.c.lcTurn.logins.ClearAndPush(ctx, host, identity)
 	o.c.hostSvc.expiry.RefreshHost(ctx, host)
-}
-
-type hostChangedEmitter struct{ c *core }
-
-func (e hostChangedEmitter) EmitHostChanged(ctx context.Context, fence ports.HostFence) bool {
-	return e.c.hosts.changes.Publish(ctx, fence)
-}
-
-type loginExpiryPush struct{ c *core }
-
-func (p loginExpiryPush) Spawn(ctx context.Context, host, account, stage string, expiresAtMS int64) {
-	if svc := p.c.webPush(); svc != nil {
-		svc.SpawnLoginExpiryPush(ctx, host, account, stage, expiresAtMS)
-	}
-}
-
-func (p loginExpiryPush) Clear(_ context.Context, host, account string) {
-	if svc := p.c.webPush(); svc != nil {
-		svc.AuthQuota().ClearLoginExpiry(host, account)
-	}
-}
-
-func (c *core) claudeLoginDirs(ctx context.Context, host, home string) map[string]string {
-	fallback := home + "/.claude"
-	dirs := map[string]string{"cc0": fallback}
-	list, err := c.lcRun.launcher.Identities(ctx, host)
-	if err != nil {
-		slog.Warn("identities unreadable; claude login expiry reads the default account only", "host", host, "error", err)
-		return dirs
-	}
-	for _, idn := range list {
-		if idn.Kind != "claude" {
-			continue
-		}
-		dirs[idn.Name] = fallback
-		if dir, ok := idn.Env["CLAUDE_CONFIG_DIR"]; ok {
-			dirs[idn.Name] = config.ExpandHome(dir, home)
-		}
-	}
-	return dirs
-}
-
-func (c *core) detectedLoginExpiries(host string) map[string]int64 {
-	out := map[string]int64{}
-	ht, _ := c.hosts.tools.Snapshot(host)
-	for name, info := range ht.Identities {
-		if info.Kind == "claude" && info.LoginExpiresAt != nil {
-			out[name] = *info.LoginExpiresAt
-		}
-	}
-	return out
 }
 
 type bulkLifecycle struct{ c *core }

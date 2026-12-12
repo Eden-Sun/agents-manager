@@ -56,6 +56,10 @@ func (c *Cache) Publish(ctx context.Context, auth ports.HostAuthority, host stri
 	return true
 }
 
+func (c *Cache) Update(ctx context.Context, auth ports.HostAuthority, host string, fence ports.HostFence, fn func(ht *HostTools) bool) bool {
+	return c.write(ctx, auth, host, fence, fn)
+}
+
 func (c *Cache) write(ctx context.Context, auth ports.HostAuthority, host string, fence ports.HostFence, fn func(ht *HostTools) bool) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
