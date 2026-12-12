@@ -22,6 +22,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/drafts"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/github"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostgh"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/ledger"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/misc"

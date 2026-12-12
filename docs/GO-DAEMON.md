@@ -2741,6 +2741,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `POST /build-slots/{acquire,renew,release}`（非 `/api`，P2 群組 `build`，`SelfAuthenticated`）：照 Rust `runners::build_scheduler` 的 `post_*` 與 `am_base::build_scheduler`。本體在 `internal/runners/buildlease`（`Lease.Acquire`／`Renew`／`ReleaseAs`，FIFO 號碼牌、每顆 bot 32 列上限、20 秒存活門檻、60 秒收 waiting、acquire 就地收過期 held），每次都在 `buildcounts.SlotLock` 底下（三個動作從頭到尾持鎖，handler 一律用這把共用實例）。acquire 的兩次回收照 Rust 各自先提交（第二次失敗時第一次已提交的刪除不還原），之後的查詢與唯一一筆寫入（發租或排隊）在同一個寫交易；發租失敗時回收照樣生效。DB 錯誤的 502 `message` 照 sqlx Display 寫成 `error returned from database: (code: <擴充碼>) <errmsg>`；回應用 `serdejson`（U+2028／U+2029 不轉義，同 serde_json）；`buildslots.Sweeper`（#2552）接線時也要拿同一把鎖。身份驗證照 Rust `authenticate`（bot hook token＋body `bot_id`、或 UI token，不可混用；受限分享 bot 403；查 DB 失敗 502）。回應與錯誤 body 逐位元組照 Rust（鍵排序同 `json!`）；acquire 的 `local_slot_dir` 照 Rust `Path::join`／`PathBuf::push` 依平台拼接、不正規化（Windows 認磁碟機與 UNC 前綴，分隔字元 `\`；只有磁碟代號的基底如 `D:` 不加分隔符，得 `D:.slots`；verbatim `\\?\` 的 `.`／`..` 正規化未移植），放進 JSON 前照 `Path::display().to_string()` 有損轉成 UTF-8（每段無效位元組一個 U+FFFD，`internal/utf8lossy`）。
 - 表單只在 Go 確定與 `serde_urlencoded` 同解時才接手：`Content-Type` 開頭不是 `application/x-www-form-urlencoded`、超過 2 MiB、`url.ParseQuery` 失敗（含 `;`、壞的 `%`）、解碼後不是 UTF-8、必填欄位缺、已知欄位重複，一律轉 Rust（axum 的 415／422／413 由 Rust 回）。
 - 影子守門：store 直接包 deps 登記的 handle（`db.NewCoreStore(deps.Current().DB)`），影子模式（`shadow.Env`／`P2HTTPDriver`）登記的是 `OpenShadowRW` 寫池，Go 自己處理；正式模式的 deps.DB 是唯讀 `db.Open`，`NewCoreStore` 拒絕而轉 Rust，零 live DB 寫入；租約路徑不呼叫遠端數名額探測、不建 `.slots` 目錄、不碰 herdr。測試對照：`reports/go-p3-2544-lease-test-mapping.tsv`。
+
+## P3 主機 GitHub CLI 登入（#2481，`internal/runners/ghauth`、`internal/api/hostgh`）
+
+- 路由群組 `hostgh`：`GET /api/hosts/{name}/gh`、`POST /api/hosts/{name}/gh/login`、`POST /api/hosts/{name}/gh/cancel`，全部 user-only（handler 內再驗一次）。`hostgh.Configure(hostgh.Runtime{GitHub: …})` 之前一律轉 Rust。裝置碼 session 只在記憶體，三條路由必須同時由同一邊服務，不可拆開。
+- `ghauth.New(ghauth.Deps{Hosts, Exec, HTTP, Clock, Tasks})`：`Hosts` 是 `*hostauth.Manager`（`CurrentFence`／`Resolve`），`Exec` 是 `ports.HostExecPort`（本機與遠端同一條路，影子模式的拒絕埠因此也擋得住本機），`HTTP` 是 `ports.APIHTTPPort`（只打 github.com），`Tasks` 跑裝置碼輪詢，關機時一起取消。每段腳本各自取當下的 fence；遠端前綴 `remote_path`。
+- token 只經 stdin 餵給 `gh auth login --with-token`；`device_code` 與 token 收在不可印出的 `secret`，session、輪詢結果與 `Service` 的 `Format`／`LogValue` 只印固定字樣。對外錯誤一律先過 `RedactSecrets`，`LcError.Cause` 不帶原始錯誤。
+- 裝置碼 session 以主機為鍵：重複登入先取消舊輪詢再建新的；取消、已登入都會中止輪詢；輪詢每次醒來都核對 `device_code`，被換掉就自行結束。
+- 與 Rust 的差異：輪詢的取消函式與 session 同時放進表（Rust 先插入、起 task 後才補 handle，並行登入時可能把 handle 掛到別人的 session）；`expires_in`／`interval` 超過 2³² 秒時夾住；遠端行程被 signal 砍掉時錯誤文字是 `exit status: -1`。
+
 ## SQLite 維護：`PRAGMA optimize`（#2544 缺口，`internal/runners/dboptimize`）
 
 對照 Rust `daemon/src/runners/db_optimize.rs`：啟動先跑一次，之後每 24 小時一次；每次在同一條連線上先 `PRAGMA analysis_limit = 1000` 再 `PRAGMA optimize`，失敗只記 log、迴圈不停。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`（對應 Rust 的 `spawn_restartable`）。
