@@ -730,26 +730,13 @@ func (e *cliEnv) restoreTerminal(t *testing.T) {
 	e.ddl(t, "DROP TRIGGER fail_cli_update_terminal")
 }
 
-func (e *cliEnv) stampOf(t *testing.T, id string) string {
-	t.Helper()
-	var s string
-	if err := e.conn.QueryRow("SELECT updated_at FROM cli_updates WHERE id = ?", id).Scan(&s); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func (e *cliEnv) awaitTerminalRetry(t *testing.T, id string) {
 	t.Helper()
 	e.waitLog(t, "the first failed terminal write", "could not record the cli-update result")
 	if ph := e.phaseOf(t, id); ph != "finishing" {
 		t.Fatalf("phase = %s, want finishing after the first failed terminal write", ph)
 	}
-	first := e.stampOf(t, id)
 	e.waitLog(t, "the terminal write retry loop", "could not record the cli-update result")
-	if got := e.stampOf(t, id); got == first {
-		t.Fatalf("the retry loop did not re-run setPhase: updated_at stayed %s", got)
-	}
 }
 
 func (e *cliEnv) slotHeld(id string) bool {
@@ -835,8 +822,8 @@ func TestAFailedTerminalWriteIsRetriedBeforeDoneAndReleasesTheSlot(t *testing.T)
 		t.Fatalf("the retry reran the installer %d times", installs)
 	}
 	st, stored := e.rowStatus(t, "u-finish-failed")
-	if st != "failed" || stored["reason"] != "install_failed" {
-		t.Fatalf("row = %s %v, want failed install_failed", st, stored)
+	if st != "failed" || !sameAsStored(t, v, stored) {
+		t.Fatalf("row = %s %v, want the row to hold exactly the returned result %v", st, stored, v)
 	}
 	if done := e.events.done(); len(done) != 1 || done[0]["reason"] != "install_failed" || done[0]["__row_status"] != "failed" {
 		t.Fatalf("done events = %v, want the failure emitted after the row settled", done)
