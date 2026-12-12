@@ -260,7 +260,7 @@ func TestLiveCoreLeavesShadowIsolated(t *testing.T) {
 	})
 }
 
-func preserveLiveFiles(t *testing.T, dir string) func() {
+func preserveLiveFiles(t *testing.T, dir string) func(started bool) {
 	t.Helper()
 	for _, name := range []string{"ui-token", "notes", ".agm-core-user/nested/keep", "outbox/test/kept.txt", "bots/test/retained.json"} {
 		path := filepath.Join(dir, name)
@@ -282,12 +282,15 @@ func preserveLiveFiles(t *testing.T, dir string) func() {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return func() {
+	return func(started bool) {
 		t.Helper()
 		for path, want := range files {
 			got, err := os.ReadFile(path)
 			if err != nil {
 				t.Errorf("lost live file: %v", err)
+				continue
+			}
+			if started && (path == db.Path(dir)+"-wal" || path == db.Path(dir)+"-shm") {
 				continue
 			}
 			if path != db.Path(dir) && !bytes.Equal(got, want) {
@@ -341,7 +344,7 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 			} else if left := c.shutdown(nil); len(left) != 0 {
 				t.Error(left)
 			}
-			check()
+			check(false)
 			if c.conn.Ping() == nil {
 				t.Error("live pool left open")
 			}

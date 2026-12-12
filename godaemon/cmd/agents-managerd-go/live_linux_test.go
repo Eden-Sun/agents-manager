@@ -105,7 +105,7 @@ func TestLiveCoreStartup(t *testing.T) {
 			t.Errorf("loop never started: %s", name)
 		}
 	}
-	checkFiles()
+	checkFiles(true)
 	if left := c.state.Background.Unfinished(); len(left) != 0 {
 		t.Fatal(left)
 	}
