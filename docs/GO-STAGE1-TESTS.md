@@ -363,6 +363,7 @@
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| misc | 沒有上游時（影子模式）前端路由（重新整理 `/settings`、`/bots/<id>`）回 `index.html`；`/api`、`/ws` 回 404；`/hook`、`/internal`、`/relay`、`/build-slots` 不回 `index.html` | Rust 的 SPA fallback 對這些路徑也回 `index.html` | 固定，測試見 `standalone_test.go` |
 
 ## 11. 等 Rust 建置恢復才能做
 

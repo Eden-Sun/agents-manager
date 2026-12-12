@@ -19,7 +19,11 @@ type health struct {
 }
 
 func New(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
-	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb)), upstream)
+	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb, false)), upstream)
+}
+
+func Standalone(web fs.FS, fallback http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb, true)), fallback)
 }
 
 func ProxyOnly(upstream http.Handler) http.Handler {
@@ -29,7 +33,7 @@ func ProxyOnly(upstream http.Handler) http.Handler {
 func Isolated(web fs.FS, reject http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }))
+	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }, true))
 	return front(mux, reject)
 }
 
@@ -68,11 +72,18 @@ func internalPath(p string) bool {
 	return c == "/internal" || strings.HasPrefix(c, "/internal/")
 }
 
-func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool, standalone bool) http.Handler {
 	root := webHandler(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && isWeb(web, r.URL.Path) && ownWeb(r) {
+		get := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if get && (isWeb(web, r.URL.Path) || standalone && isShellRoute(web, r.URL.Path)) && ownWeb(r) {
 			root.ServeHTTP(w, r)
+			return
+		}
+		if standalone && isAPIPath(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(apiRouteNotFoundBody))
 			return
 		}
 		upstream.ServeHTTP(w, r)
@@ -81,6 +92,28 @@ func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) 
 
 func cleanName(urlPath string) string {
 	return strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+}
+
+func isAPIPath(urlPath string) bool {
+	first, _, _ := strings.Cut(cleanName(urlPath), "/")
+	return first == "api" || first == "ws"
+}
+
+func isBridgePath(urlPath string) bool {
+	switch first, _, _ := strings.Cut(cleanName(urlPath), "/"); first {
+	case "hook", "internal", "relay", "build-slots":
+		return true
+	}
+	return false
+}
+
+func isShellRoute(web fs.FS, urlPath string) bool {
+	name := cleanName(urlPath)
+	if !fs.ValidPath(name) || isAPIPath(urlPath) || isBridgePath(urlPath) {
+		return false
+	}
+	info, err := fs.Stat(web, name)
+	return err != nil || !info.IsDir()
 }
 
 func isWeb(web fs.FS, urlPath string) bool {
@@ -112,12 +145,8 @@ func webHandler(web fs.FS) http.Handler {
 			http.Error(w, "web/dist 尚未建置：先 bun run build，再把 web/dist 複製到 godaemon/internal/webui/dist", http.StatusServiceUnavailable)
 			return
 		}
-		name := cleanName(r.URL.Path)
-		if name == "" {
-			name = indexFile
-		}
-		if !files.Serve(w, r, name) {
-			http.NotFound(w, r)
+		if name := cleanName(r.URL.Path); name == "" || !files.Serve(w, r, name) {
+			files.Serve(w, r, indexFile)
 		}
 	})
 }
