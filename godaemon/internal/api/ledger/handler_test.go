@@ -424,13 +424,21 @@ func TestChildrenAndWhatGoCannotReproduceAreForwardedUntouched(t *testing.T) {
 			t.Fatalf("%s %s %s %v: %d %v", method, path, body, headers, code, (*f.forwarded)[before:])
 		}
 	}
+	refused := func(method, path, body string, headers ...string) {
+		t.Helper()
+		before := len(*f.forwarded)
+		code, out := f.do(method, path, body, headers...)
+		if code != http.StatusForbidden || out["error"] != "child_scope_denied" || len(*f.forwarded) != before {
+			t.Fatalf("%s %s %s %v: %d %v forwarded %v, want child_scope_denied and nothing forwarded", method, path, body, headers, code, out, (*f.forwarded)[before:])
+		}
+	}
 	const create, patchBody = `{"title":"x"}`, `{"op":"cancel","expected_version":1}`
 	for _, headers := range [][]string{
 		{"X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"},
 	} {
-		check("GET", "p1/ledger", "", headers...)
-		check("POST", "p1/ledger", create, headers...)
-		check("PATCH", "p1/ledger/L1", patchBody, headers...)
+		refused("GET", "p1/ledger", "", headers...)
+		refused("POST", "p1/ledger", create, headers...)
+		refused("PATCH", "p1/ledger/L1", patchBody, headers...)
 	}
 	answered := func(status int, method, path, body string, headers ...string) {
 		t.Helper()

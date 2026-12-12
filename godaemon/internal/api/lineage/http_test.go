@@ -232,7 +232,7 @@ func TestWhatGoCannotReproduceGoesToRustUntouched(t *testing.T) {
 		status     int
 		headers    []string
 	}{
-		{"p1/lineage/advance", good, 418, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
+		{"p1/lineage/advance", good, 403, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "x", "X-AM-Child-Token", "y"}},
 		{"p1/lineage", good, 415, []string{"Content-Type", "text/plain"}},
 		{"p1/lineage", `{"line":"web","session_id":"s","state":"checkpoint"}`, 422, nil},
 		{"p1/lineage", `{"Line":"web","session_id":"s"}`, 422, nil},
