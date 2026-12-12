@@ -344,7 +344,7 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 			} else if left := c.shutdown(nil); len(left) != 0 {
 				t.Error(left)
 			}
-			check(false)
+			check(true)
 			if c.conn.Ping() == nil {
 				t.Error("live pool left open")
 			}
