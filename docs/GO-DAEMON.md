@@ -19,6 +19,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
 | `peers` | `GET /api/projects/{id}/peers` | 否 | — |
+| `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -177,6 +178,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 入口邊界：P3 路由群組在 Go 服務的範圍只驗到 adapter 與 `routes.Handler`（群組開時讀 shadow DB、零 upstream 命中）。`--shadow-db` listener 依 W0（#2517，`efaa370af`）只掛隔離 handler，`/api/supervisor/*` 回 503 `shadow_unwired`；不帶 shadow 的正式入口沒有 core，`supapi` runtime 為空時轉 Rust。實際入口讀 Go supervisor inbox 屬 P4 切換（`ModeLive`），尚未開票，缺口登記在 #2544。
 - 給別的領域的接點：`c.rt.Maintenance`（schedules）、`Wiring.WindowHeld`（dead panes 的 maintenance_window_active）、`Wiring.RetainRuns`（stuck-turn housekeeping）、`Wiring.ObserveStatus`（`events.StatusObservers.ObserveIdleStatus`；同介面的 `ObserveAgentStatus` 屬 stuckturns）、`Wiring.BackfillQuotaLimits`（每台主機一次）。
 - turn 事件訂閱用 `core` 唯一的 `c.turns`（`eventbus.TurnBus`）。
+
+### herdr 維護窗口（#2564、#2544，`internal/runners/herdrmaint`、`internal/api/herdrmaint`、`cmd/agents-managerd-go/wire_herdrmaint.go`）
+
+- `herdrmaint.Service`：`Active`（過期的窗口就地結束）、`OpenAs`（已有人開回 `nil`）、`Close`／`CloseAs`（`opened_at` 對得上才關）、`HerdrMaintenanceActive`。關窗口的順序固定：確認還是同一扇 → 退休沒接回的子 agent（失敗就整個回錯、窗口保留）→ 同一個交易刪窗口並寫 note。
+- 到期計時與開機重讀都以 `herdr-maintenance` 名稱跑在 `c.lifetime()`，失敗依 `reconcile.RecoveryRetryDelay` 重試；復原步驟 205 `herdr maintenance arm_on_startup` 排在 release restart lease（200）之後，在 `deploy_wait` 啟動步驟（220）之前。
+- 退休守門（`Guard`）沒接或讀錯：子 agent 保留並排延後對帳，不退休。`Retirer` 沒接：回具名錯誤、窗口保留。
+- 待接的輸入登記在 `pendingHerdrMaintInputs`：`Guard`（`internal/childsafety`）、`Owned`（`internal/supervisorowned`，child retire 的 AGM 守門）、`UpgradeRunning`（herdr 升級進行中旗標，接上後 `herdrrecovery` 的 `Maintenance` 就齊）；延後對帳用 `c.lcRun.peers.Reconcile`。
+- 路由逐請求檢查依賴，缺任何一項就轉 Rust：窗口三條看 `Service.Missing()`，`notify` 看 `c.lcSend.gaps()`，`resume` 看 `c.lcRun.peers` 的 `Start*` 與 `c.sup.w` 的叫醒。
 
 ### schedules 接線（W9，#2535，`internal/schedules/live.go`、`cmd/agents-managerd-go/wire_schedules.go`）
 

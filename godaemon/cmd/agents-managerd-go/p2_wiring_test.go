@@ -87,6 +87,12 @@ var p2Groups = map[string][]string{
 	"rewind": {
 		"POST /api/bots/{id}/rewind",
 	},
+	"herdr-maintenance": {
+		"POST /api/supervisor/herdr-maintenance/open",
+		"POST /api/supervisor/herdr-maintenance/end",
+		"POST /api/services/herdr-upgrade/notify",
+		"POST /api/services/herdr-upgrade/resume/{id}",
+	},
 	"preview": {
 		"POST /api/bots/{id}/preview",
 		"DELETE /api/bots/{id}/preview",
