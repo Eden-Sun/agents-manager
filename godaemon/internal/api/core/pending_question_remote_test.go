@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexasync"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
@@ -157,7 +158,7 @@ func remoteCodexReal(t *testing.T, log string) *pqRemoteCodex {
 	g.codex(t, nil, pqCollapsed, &live, pqSession)
 	g.exec(t, "UPDATE runs SET runtime_identity='', launch_rev=? WHERE bot_id='cx'", launchrev.Of(g.cxBot(t)))
 	r := &pqRemoteCodex{pqRig: g, ssh: &pqrExec{t: t, out: log}, clock: &pqrClock{at: time.Unix(1_000_000, 0)}, ids: map[string]map[string]string{}}
-	reader := remoterollout.New(remoterollout.Deps{Store: g.store, Hosts: pqrHosts{}, Exec: r.ssh,
+	reader := remoterollout.New(remoterollout.Deps{Store: g.store, Hosts: pqrHosts{}, Exec: r.ssh, Tasks: appstate.NewBackground(),
 		LiveSession: func(ctx context.Context, run db.Run, pane string) (string, bool, bool) {
 			s, ok := g.sessions.LiveSession(ctx, run, pane)
 			return s, ok, true
