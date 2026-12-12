@@ -39,6 +39,8 @@ type AdminDeps struct {
 	Home         string
 	DataDir      string
 	RemoveAll    func(path string) error
+	Created      func(path string)
+	Kept         func(path string)
 	Canonicalize func(path string) (string, error)
 }
 
@@ -175,7 +177,9 @@ func (d AdminDeps) removeCreated(dir string) {
 		slog.Warn("created share folder left in place: folder removal is not wired", "dir", dir)
 		return
 	}
-	_ = d.RemoveAll(dir)
+	if err := d.RemoveAll(dir); err != nil {
+		slog.Warn("created share folder left in place", "dir", dir, "error", err)
+	}
 }
 
 func ReserveShareBot(ctx context.Context, d AdminDeps, botID, profile string, folder core.ShareFolderIn, replay bool) (string, bool, error) {
@@ -201,6 +205,9 @@ func ReserveShareBot(ctx context.Context, d AdminDeps, botID, profile string, fo
 		switch {
 		case err == nil:
 			dir, created = p, true
+			if d.Created != nil {
+				d.Created(dir)
+			}
 		case isConflict(err) && replay:
 			joined := strings.TrimRight(root, "/") + "/" + folder.Name
 			dir = joined
@@ -394,6 +401,9 @@ func FinishRestricted(ctx context.Context, d AdminDeps, botID, workspace string,
 		}
 		if d.Local != nil {
 			d.Local.MarkShareKeep(botID)
+		}
+		if createdFolder && d.Kept != nil {
+			d.Kept(workspace)
 		}
 		return
 	}

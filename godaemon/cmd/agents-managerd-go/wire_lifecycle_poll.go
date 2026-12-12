@@ -34,6 +34,9 @@ type lifecyclePollWiring struct {
 	timers     *poller.FallbackTimers
 	banners    *limitbanner.Table
 	agyBusy    *agybusy.Tracker
+	stall      *poller.StallWatch
+	external   *poller.ExternalTurns
+	hookless   *poller.Hookless
 	unsent     *unsentdraft.Checker
 	stuck      *stuckturns.Service
 	judge      *judge.Service
@@ -45,18 +48,8 @@ type lifecyclePollWiring struct {
 }
 
 var pollGaps = map[string]string{
-	"poller.Observed.Begin":                "W1C #2520：observed.Tracker.Observe 的 token 是未匯出型別 stamp，外部組不出來；Begin 回 nil、輪詢不校正 pane 狀態，等 observed 匯出收 any 的入口",
-	"poller.FallbackHost.SettleTranscript": "W1C #2520：c.lcObs.hooks 的 transcript.Env 要 obsRequired 接齊才建得起來；未齊前視為紀錄讀不到、改看畫面",
-	"poller.FallbackHost.CodexScreenNote":  "W1C #2520：判斷是不是自己排的壓縮要 hook host，obsRequired 接齊才建得起來；未齊前回明確錯誤",
-	"poller.FallbackHost.CodexResume":      "W1C #2520：transcript.Host.ConsumeResume 要 obsRequired 接齊；未齊前不補綁 native_session_id，免得漏記接回結果",
-	"poller.FallbackTimerHost.Hookless":    "L4：capture_hookless_turn_locked 尚無 Go 實作，畫面上的無 hook 回合不收",
-	"poller.FallbackTimerHost.AskAnswers":  "W1C #2520：c.lcObs.hooks 的 askanswers.Service 要 obsRequired 接齊才建得起來；未齊前備援收回合後不補記提問答案",
-	"judge.CollisionSpawner":               "W3 #2522／#2544：派工與 ledger 路由尚未呼叫 c.lcPoll.collisions",
-	"runwire.Peers.DismissCompletion":      "L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 改走 sendwire 的 Delivery",
-	"sendwire.Ext.ArmStall":                "L4：arm_stall／resend 尚無 Go 實作",
-	"sendwire.Ext.Observed":                "W1C #2520：observed.Tracker 是 c.lcObs.hooks 晚建的實例，Ext 只收指標，沒有晚綁定的入口",
-	"relay.OnCompletedTurn":                "c.lcRun.peers.RefreshBackgroundJobs 沒有人指派（見 pendingRelaySweepInputs）：不知道背景工作還在不在跑，不能通知 parent 已完成",
-	"spoolreplay.Deps.Instance":            "RuntimeMeta 沒有 instance slug，先用預設實例",
+	"runwire.Peers.DismissCompletion": "等 life L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 與 stall 走 sendwire 的 Delivery",
+	"relay.OnCompletedTurn":           "等 life：background_jobs::refresh 的 Go 實作要指派 c.lcRun.peers.RefreshBackgroundJobs（見 pendingRelaySweepInputs）；不知道背景工作還在不在跑，不能通知 parent 已完成",
 }
 
 type pollGapError struct{ name string }
@@ -130,10 +123,16 @@ func wireLifecyclePoll(c *core) error {
 		Store: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, Files: c.rt.LocalFS, Tasks: c.rt.BgTasks,
 		Host: pollStuckHost{c}, House: pollHousekeeping{c},
 	})
+	c.wirePollStall(state)
+	c.wirePollExternal(state)
+	instance, _, err := instanceSlug(c.rt.RuntimeMeta.DataDir())
+	if err != nil {
+		return err
+	}
 	w.spool = spoolreplay.New(c.lifetime(), spoolreplay.Deps{
 		DB: c.store, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Hosts: pollSpoolHosts{c}, Locks: c.rt.BotLock,
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: c.lcObs.hooks, Wake: c.wakeHookInbox,
-		DataDir: c.rt.RuntimeMeta.DataDir(),
+		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: instance,
 	})
 	c.loops = append(c.loops,
 		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},

@@ -18,7 +18,6 @@ import (
 
 const (
 	codexNoticeDelay      = 500 * time.Millisecond
-	idleTranscriptDelay   = 2 * time.Second
 	sessionPauseReadLines = 80
 	gapEventAgyDialog     = "sendwire.Ext.AgyDialog"
 )
@@ -59,11 +58,9 @@ func (c *core) bindEventInputs() error {
 	}
 	notices := eventNotices{c}
 	in.Observers = eventObservers{c}
-	in.Stall = eventStalls{c}
 	in.CodexNotice = notices
 	in.SessionPause = pause
 	in.Composer = composer
-	in.Transcript = eventTranscripts{c}
 	if c.lcRun.peers.ScheduleCodexNoticeCapture == nil {
 		c.lcRun.peers.ScheduleCodexNoticeCapture = notices.ScheduleCodexNoticeCapture
 	}
@@ -133,10 +130,6 @@ func (o eventObservers) ObserveAgentStatus(run, status string) {
 
 func (o eventObservers) ObserveIdleStatus(run, status string) { o.c.sup.w.ObserveStatus(run, status) }
 
-type eventStalls struct{ c *core }
-
-func (s eventStalls) CancelStall(_ context.Context, run string) { s.c.state.StallTimers.Cancel(run) }
-
 type eventNotices struct{ c *core }
 
 func (n eventNotices) ScheduleCodexNoticeCapture(bot, run string) {
@@ -155,39 +148,6 @@ func (n eventNotices) ScheduleCodexNoticeCapture(bot, run string) {
 			slog.Debug("codex notice capture failed", "bot", bot, "run", run, "error", err)
 		}
 	})
-}
-
-type eventTranscripts struct{ c *core }
-
-func (t eventTranscripts) Spawn(run, bot string) {
-	c := t.c
-	c.rt.BgTasks.Go(c.lifetime(), "idle transcript sync", func(ctx context.Context) {
-		if c.rt.Clock.Sleep(ctx, idleTranscriptDelay) != nil {
-			return
-		}
-		guard, err := c.rt.BotLock.LockBot(ctx, bot)
-		if err != nil {
-			slog.Warn("idle transcript sync failed", "run", run, "error", err)
-			return
-		}
-		defer guard.Unlock()
-		if err := t.sync(ctx, run); err != nil {
-			slog.Warn("idle transcript sync failed", "run", run, "error", err)
-		}
-	})
-}
-
-func (t eventTranscripts) sync(ctx context.Context, run string) error {
-	inFlight, err := events.Store{S: t.c.store}.InFlightTurn(ctx, run)
-	if err != nil || inFlight {
-		return err
-	}
-	rt, err := t.c.lcObs.hooks.runtime()
-	if err != nil {
-		return err
-	}
-	_, err = rt.transcript.Sync(ctx, run)
-	return err
 }
 
 type eventReconciler struct{ *reconcile.Runner }

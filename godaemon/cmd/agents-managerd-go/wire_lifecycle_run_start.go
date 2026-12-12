@@ -18,10 +18,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/trust"
 )
 
-func init() {
-	allowedNil["lcRun.captureHookless"] = "life 的 observe/poll 領域：無 hook 的 adopted pane 擷取（Rust poller.rs capture_hookless_turn）還沒有 Go 實作；建好後指派 c.lcRun.captureHookless，未接時 adopted capture 只記警告"
-}
-
 func wireLifecycleRunStart(c *core, run *runwire.Run) error {
 	peers := c.lcRun.peers
 	identities := runwire.HostIdentities{
