@@ -69,6 +69,12 @@ func TestSenderMayWithdrawItsOwnQueuedRelay(t *testing.T) {
 	if rec := call(rv, "POST", "/api/turns/t-q/withdraw", botHeaders("bot-f", "tok-f-0123456789abcdef0123456789")); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-sender withdraws: want 403, got %d", rec.Code)
 	}
+	if rec := call(rv, "POST", "/api/turns/t-q/withdraw", botHeaders("bot-p", "tok-p-0123456789abcdef0123456789")); rec.Code != http.StatusForbidden {
+		t.Fatalf("AGM withdraws a relay turn it did not send: want 403, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(rv, "POST", "/api/turns/t-q/withdraw", userHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("user withdraws a relay turn: want 200, got %d %s", rec.Code, rec.Body.String())
+	}
 }
 
 func TestScheduleReadIsLimitedToTheHomeProject(t *testing.T) {

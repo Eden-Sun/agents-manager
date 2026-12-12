@@ -599,6 +599,7 @@ export function toTurn(v: unknown, botId?: string): Turn | null {
     awaitsIdle: v.awaits_idle === 1 || v.awaits_idle === true,
     startError: optStr(v.start_error),
     client_request_id: optStr(v.client_request_id),
+    queue_class: optStr(v.queue_class),
     created_at: str(v.created_at),
     completed_at: optStr(v.completed_at),
   }

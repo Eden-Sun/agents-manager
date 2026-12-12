@@ -5,6 +5,7 @@ const (
 	sqlDenialRequest     = "SELECT r.id,r.from_bot_id,r.to_bot_id,r.state FROM relay_requests r JOIN turns t ON (r.to_turn_id=t.id OR t.client_request_id='relay-request:'||r.id) JOIN conversations c ON c.id=t.conversation_id AND c.bot_id=r.to_bot_id WHERE t.id=?"
 	sqlRelayAllowedTmpl  = "(SELECT {} FROM (SELECT ? AS f, ? AS t, ? AS a) ra)"
 	sqlWithdrawRequest   = "UPDATE relay_requests SET state='failed',error=? WHERE id=? AND state IN ('pending','delivered')"
+	sqlWithdrawAll       = "UPDATE relay_requests SET state='failed',error=? WHERE state IN ('pending','delivered') AND EXISTS (SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id AND c.bot_id=relay_requests.to_bot_id WHERE t.id=? AND (relay_requests.to_turn_id=t.id OR t.client_request_id='relay-request:'||relay_requests.id))"
 	sqlWithdrawInsert    = "INSERT OR IGNORE INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,error,created_at) VALUES(?,?,?,?,'','[]','failed',?,?)"
 	sqlWithdrawSame      = "SELECT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND to_bot_id=? AND client_request_id=? AND to_turn_id IS NULL AND prompt_text='' AND state IN ('failed','notified'))"
 	sqlOriginRequest     = "SELECT r.id FROM relay_requests r JOIN turns t ON t.id=r.to_turn_id JOIN conversations c ON c.id=t.conversation_id WHERE c.bot_id=? AND t.status='in_flight' ORDER BY t.created_at DESC LIMIT 1"

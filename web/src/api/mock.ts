@@ -209,6 +209,11 @@ interface MockTurn {
   awaits_start?: number
   awaits_idle?: number
   start_error?: string | null
+  queue_class?: string
+}
+
+function mockLaneRank(t: MockTurn): number {
+  return t.queue_class === 'user' ? 0 : t.queue_class === 'relay' ? 1 : 2
 }
 
 interface MockMessage {
@@ -2706,7 +2711,7 @@ export class MockTransport implements Transport {
               })(),
               queued_turn: this.turns
                 .filter((t) => t.bot_id === b.id && t.status === 'queued' && (t.awaits_start === 1 || t.awaits_idle === 1))
-                .sort((a, z) => a.created_at.localeCompare(z.created_at))[0] ?? null,
+                .sort((a, z) => mockLaneRank(a) - mockLaneRank(z) || a.created_at.localeCompare(z.created_at) || a.id.localeCompare(z.id))[0] ?? null,
               unread: 0,
             }
           }),
@@ -3717,7 +3722,7 @@ export class MockTransport implements Transport {
     if (queueForIdle) {
       const occupied = this.turns.find((t) => t.bot_id === botId && t.status === 'queued' && t.awaits_idle === 1)
       if (occupied) {
-        throw new ApiError(409, { error: 'conflict', reason: 'queue_slot_taken', turn_id: occupied.id, holder: { kind: 'user' } }, 'conflict')
+        throw new ApiError(409, { error: 'conflict', reason: 'queue_slot_taken', turn_id: occupied.id, holder: { kind: occupied.queue_class ?? 'user' } }, 'conflict')
       }
       const text = this.composerDrafts.gate(botId, b)
       const attachIds = Array.isArray(b.attachments) ? b.attachments.filter((x): x is string => typeof x === 'string') : []
@@ -3733,6 +3738,7 @@ export class MockTransport implements Transport {
         created_at: now(),
         completed_at: null,
         awaits_idle: 1,
+        queue_class: 'user',
       }
       this.turns.push(turn)
       const userMsg = this.addMessage({
@@ -3773,6 +3779,7 @@ export class MockTransport implements Transport {
       client_request_id: clientRequestId,
       created_at: now(),
       completed_at: null,
+      queue_class: 'user',
     }
     this.turns.push(turn)
     const userMsg = this.addMessage({
@@ -3902,6 +3909,7 @@ export class MockTransport implements Transport {
       completed_at: null,
       awaits_start: 1,
       start_error: null,
+      queue_class: 'user',
     }
     this.turns.push(turn)
     const msg = this.addMessage({
@@ -3933,7 +3941,7 @@ export class MockTransport implements Transport {
   private flushWaiting(botId: string) {
     const turn = this.turns
       .filter((t) => t.bot_id === botId && t.status === 'queued' && (t.awaits_start === 1 || t.awaits_idle === 1))
-      .sort((a, b) => a.created_at.localeCompare(b.created_at))[0]
+      .sort((a, b) => mockLaneRank(a) - mockLaneRank(b) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))[0]
     if (!turn) return
     const run = this.activeRun(botId)
     if (!run) return
@@ -4081,11 +4089,11 @@ export class MockTransport implements Transport {
     const self = this.bots.find((b) => b.id === id)
     const from = this.bots.find((b) => b.id !== id && b.project_id === self?.project_id) ?? this.bots.find((b) => b.id !== id)
     const conversation_id = this.conv(id)
-    const asked: MockTurn = { id: ulid('turn'), conversation_id, run_id: run.id, bot_id: id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: null, created_at: now(), completed_at: now() }
+    const asked: MockTurn = { id: ulid('turn'), conversation_id, run_id: run.id, bot_id: id, origin: 'web', status: 'completed', delivery: 'ok', client_request_id: null, created_at: now(), completed_at: now(), queue_class: 'user' }
     this.turns.push(asked)
     this.addMessage({ conversation_id, turn_id: asked.id, bot_id: id, role: 'user', content: L('請把 README 的安裝步驟核對一遍', 'Please double-check the README install steps'), source: 'web', incomplete: 0 })
     this.addMessage({ conversation_id, turn_id: asked.id, bot_id: id, role: 'assistant', content: Array.from({ length: 14 }, (_, i) => L(`第 ${i + 1} 點：已核對安裝步驟，兩處要修。`, `Point ${i + 1}: install steps checked, two spots need fixing.`)).join('\n\n'), source: 'hook', incomplete: 0 })
-    const relayed: MockTurn = { ...asked, id: ulid('turn'), status: 'in_flight', completed_at: null, created_at: now() }
+    const relayed: MockTurn = { ...asked, id: ulid('turn'), status: 'in_flight', completed_at: null, created_at: now(), queue_class: 'relay' }
     this.turns.push(relayed)
     this.addMessage({ conversation_id, turn_id: relayed.id, bot_id: id, role: 'user', content: L('請順便把 Windows 的安裝段落也補上，做完回報。', 'Also add the Windows install section, then report back.'), source: 'web', incomplete: 0, relay_from: from?.id ?? null })
     setAgentStatus(run, 'working')
@@ -4209,6 +4217,7 @@ export class MockTransport implements Transport {
       client_request_id: `keep-warm:${ulid('anchor')}`,
       created_at: now(),
       completed_at: now(),
+      queue_class: 'daemon',
     }
     this.turns.push(turn)
     this.addMessage({ conversation_id: turn.conversation_id, turn_id: turn.id, bot_id: botId, role: 'user', content: 'any updates', source: 'web', incomplete: 0, keep_warm: true })
@@ -4256,7 +4265,7 @@ export class MockTransport implements Transport {
     const conversation_id = this.conv(botId)
     this.turns = this.turns.filter((t) => t.bot_id !== botId || t.status === 'completed')
     const turn = (id: string, status: MockTurn['status']) => {
-      this.turns.push({ id, conversation_id, run_id: status === 'queued' ? '' : run.id, bot_id: botId, origin: 'web', status, delivery: 'ok', client_request_id: id, created_at: now(), completed_at: null, awaits_idle: status === 'queued' ? 1 : 0 })
+      this.turns.push({ id, conversation_id, run_id: status === 'queued' ? '' : run.id, bot_id: botId, origin: 'web', status, delivery: 'ok', client_request_id: id, created_at: now(), completed_at: null, awaits_idle: status === 'queued' ? 1 : 0, queue_class: 'user' })
       return { conversation_id, turn_id: id, bot_id: botId, incomplete: 0 }
     }
     const open = turn(`agy_wait_${this.turns.length}`, 'in_flight')
