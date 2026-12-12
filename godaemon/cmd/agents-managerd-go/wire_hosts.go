@@ -27,6 +27,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/preview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/events"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/paneidentity"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -35,7 +36,6 @@ const previewLoopbackRefusal = "預覽 loopback listener"
 
 type hostsWiring struct {
 	cfg      *config.Store
-	reader   *config.Reader
 	auth     *hostauth.Manager
 	tools    *tools.Cache
 	sessions *hostwire.Sessions
@@ -52,9 +52,10 @@ type hostsWiring struct {
 	authority        hostwire.Authority
 	guards           *hostwire.GuardPending
 	identities       hostwire.Identities
+	paneProbes       *paneidentity.Probes
 }
 
-type replayConfigReader struct{ *config.Reader }
+type replayConfigReader struct{ config.StoreReader }
 
 func (replayConfigReader) PortMode() ports.Mode { return ports.ModeReplay }
 
@@ -91,10 +92,6 @@ func wireHosts(c *core) error {
 		return fmt.Errorf("shadow config: %w", err)
 	}
 	store, err := config.OpenShadowStore(ctx, path, c.rt.LocalFS)
-	if err != nil {
-		return err
-	}
-	reader, err := config.OpenReader(ctx, path, c.rt.LocalFS)
 	if err != nil {
 		return err
 	}
@@ -144,11 +141,12 @@ func wireHosts(c *core) error {
 		Shutdown:              c.lifetime(),
 	}, false)
 	project := &projection.Service{Config: store, Store: c.store, Owned: hostwire.SupervisorOwned{Store: c.store}}
-	c.hosts = hostsWiring{cfg: store, reader: reader, auth: auth, tools: cache, sessions: sessions, external: external, project: project, link: link, conns: conns,
+	c.hosts = hostsWiring{cfg: store, auth: auth, tools: cache, sessions: sessions, external: external, project: project, link: link, conns: conns,
 		previewHandler:   func(uint16) http.Handler { return http.NotFoundHandler() },
 		restrictPreviews: func(context.Context) {},
 		authority:        hostwire.Authority{Manager: auth, Conns: link},
 		guards:           guards,
+		paneProbes:       paneidentity.NewProbes(),
 	}
 	c.hosts.identities = hostwire.Identities{Tools: c.hosts.tools, Config: func() ([]tools.Identity, error) {
 		cfg, err := store.Get()
@@ -165,7 +163,7 @@ func wireHosts(c *core) error {
 			Exec: c.deny, Auth: auth, Cache: c.hosts.tools, Now: db.Now,
 			Config: identities,
 		},
-		HostChanged: c.hosts.changes.HostChanged,
+		HostChanged: hostEvents{c}.HostChanged,
 		LoggedIn:    c.identityLoggedIn,
 		ClearPrompt: func(host, identity string) { c.lcTurn.loginNeed.Clear(host, identity) },
 	}
@@ -173,7 +171,7 @@ func wireHosts(c *core) error {
 	conns.peers.Identities = identities
 	conns.peers.Events = func() hostloops.HostEvents { return hostEvents{c} }
 
-	c.rt.ConfigReader = replayConfigReader{reader}
+	c.rt.ConfigReader = replayConfigReader{config.StoreReader{Store: store}}
 	c.rt.HostRuntime = hostwire.Runtime{Mode: ports.ModeReplay, Sessions: sessions}
 	c.rt.DaemonConnection = hostwire.Connection{Mode: ports.ModeReplay, Sessions: sessions}
 	c.rt.KindProbe = hostwire.KindProbe{Mode: ports.ModeReplay, Auth: auth, Exec: c.deny}
@@ -195,6 +193,7 @@ func wireHosts(c *core) error {
 		Now:        time.Now,
 		Background: c.lifetime(),
 	}
+	c.assignHostEvents()
 	cclass.Configure(*c.hosts.cclass)
 	c.onShutdown = append(c.onShutdown, cclass.Reset)
 
@@ -213,6 +212,59 @@ func wireHosts(c *core) error {
 		}},
 	)
 	return nil
+}
+
+func (c *core) assignHostEvents() {
+	in := &c.events.in
+	in.Hosts = func(context.Context) []events.TitleHost {
+		links, err := c.hosts.sessions.Links()
+		if err != nil {
+			slog.Warn("host links unreadable; no host this round", "error", err)
+			return nil
+		}
+		out := make([]events.TitleHost, len(links))
+		for i, l := range links {
+			out[i] = events.TitleHost{Name: l.Name, Local: l.Name == hosts.LocalHost, Connected: l.Connected}
+		}
+		return out
+	}
+	in.HostFence = func(ctx context.Context, host string) (ports.HostFence, bool) {
+		fence, err := c.hosts.auth.Fence(ctx, host)
+		if err != nil || fence == nil {
+			return ports.HostFence{}, false
+		}
+		return *fence, true
+	}
+	in.ClaudeIdentities = func(_ context.Context, host string) []string {
+		seen, known := c.hosts.tools.Snapshot(host)
+		var out []string
+		for _, id := range tools.IdentitiesForHost(c.configIdentities(), host, seen.ShellIdentities, known) {
+			if id.Kind == "claude" {
+				out = append(out, id.Name)
+			}
+		}
+		return out
+	}
+	in.HostTools = c.hosts.tools.Snapshot
+	in.HerdrServerVersion = func(_ context.Context, host string) (string, bool) {
+		st, _ := c.hosts.link.StatusOf(host)
+		client := c.hosts.conns.mgr.Client(host)
+		if !st.Connected || client == nil {
+			return "", false
+		}
+		pong, ok := client.LastPong()
+		return pong.Version, ok
+	}
+	in.AutoUpdateKinds = func(ctx context.Context) []string {
+		cfg, err := c.hosts.cfg.Fresh(ctx)
+		if err != nil {
+			slog.Warn("auto update kinds unreadable; updating nothing this round", "error", err)
+			return nil
+		}
+		return cfg.Updates.Auto
+	}
+	c.events.status.Flags = apiSendNowFlags{c}
+	c.events.recovery.Authority = c.hosts.auth
 }
 
 type hostEventInputs struct {
@@ -284,6 +336,7 @@ func (e hostEvents) IsSharedHost(_ context.Context, host string) bool {
 }
 
 func (e hostEvents) HostChanged(ctx context.Context, fence ports.HostFence) {
+	e.c.hosts.paneProbes.ResetHost(fence.HostID)
 	e.c.hosts.changes.HostChanged(ctx, fence)
 }
 
@@ -292,6 +345,7 @@ func (e hostEvents) BaselineDetected(ctx context.Context, host string, fence por
 }
 
 func (e hostEvents) ForgetHostObservations(ctx context.Context, host string) {
+	e.c.hosts.paneProbes.ResetHost(host)
 	e.c.hosts.tools.Forget(host)
 	e.c.hostSvc.baselines.Forget(host)
 	e.c.sup.w.Incidents.SetRemoteShimStale(host, nil)

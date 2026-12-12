@@ -29,6 +29,8 @@ type Store struct {
 	cfg  Config
 	base []byte
 	seen []byte
+	hot  []byte
+	disk hotFile
 
 	beforeCommit func()
 	hooks        Hooks
@@ -60,6 +62,7 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 		return nil, err
 	}
 	s.cfg, s.base, s.seen = cfg, base, base
+	s.settleLocked(base)
 	return s, nil
 }
 
@@ -146,7 +149,16 @@ func (s *Store) fresh() (Config, error) {
 	if s.base == nil {
 		return s.cfg.clone(), nil
 	}
-	return Parse(s.base)
+	cfg, err := Parse(s.base)
+	if err != nil || s.hot == nil {
+		return cfg, err
+	}
+	hot, err := Parse(s.hot)
+	if err != nil {
+		return Config{}, err
+	}
+	copyHotSections(&cfg, hot)
+	return cfg, nil
 }
 
 func (s *Store) Update(ctx context.Context, edit func(*Config) error) error {
@@ -216,13 +228,14 @@ func (s *Store) ChangeGuarded(ctx context.Context, edit func(*Config) error, gua
 
 func (s *Store) adoptDisk(ctx context.Context, disk []byte) error {
 	if disk == nil {
-		s.base = nil
+		s.base, s.hot = nil, nil
 		return nil
 	}
 	if len(bytes.TrimSpace(disk)) == 0 {
 		return fmt.Errorf("config.toml changed on disk but is blank; keeping the in-memory config")
 	}
-	if sameDisk(disk, s.base) {
+	if sameDisk(disk, s.base) && s.hot == nil {
+		s.disk.settle(disk)
 		return nil
 	}
 	cfg, err := parseFile(s.path, disk)
@@ -231,6 +244,7 @@ func (s *Store) adoptDisk(ctx context.Context, disk []byte) error {
 	}
 	old := s.cfg
 	s.cfg, s.base, s.seen = cfg, disk, disk
+	s.settleLocked(disk)
 	if !Equal(old, cfg) {
 		s.hooks.AuditExternalChange(ctx, s.path, old, cfg)
 	}
@@ -262,6 +276,7 @@ func (s *Store) commitLocked(ctx context.Context, text []byte, next Config) erro
 		return fmt.Errorf("write %s: %w", s.path, err)
 	}
 	s.cfg, s.base, s.seen = next, text, text
+	s.settleLocked(text)
 	return nil
 }
 

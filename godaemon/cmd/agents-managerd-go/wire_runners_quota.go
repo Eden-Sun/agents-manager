@@ -15,7 +15,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -32,9 +31,8 @@ const (
 	quotaGrokLoopName    = "quota-grok-poller"
 	quotaAgyLoopName     = "quota-agy-poller"
 
-	stepNoFiveHour  = 40
-	stepQuotaCache  = 50
-	stepProbeSpaces = 55
+	stepNoFiveHour = 40
+	stepQuotaCache = 50
 
 	sqlLiveIdentities = `SELECT DISTINCT ident FROM (
            SELECT CASE WHEN r.runtime_identity IS NULL THEN b.identity ELSE r.runtime_identity END AS ident
@@ -61,7 +59,7 @@ type quotaRun struct {
 	lastCfg config.QuotaCfg
 	tagMu   sync.Mutex
 	locks   *rq.HostProbeLocks
-	spaces  *probews.Registry
+	grok    *rq.Backoff
 	marked  rq.MarkedPane
 	claude  *rq.ClaudeProbeState
 	errors  *quotaagy.ProbeErrors
@@ -69,10 +67,10 @@ type quotaRun struct {
 	live    *live.Runtime
 }
 
-func (q *quotaRun) quotaCfg(context.Context) config.QuotaCfg {
+func (q *quotaRun) quotaCfg(ctx context.Context) config.QuotaCfg {
 	q.cfgMu.Lock()
 	defer q.cfgMu.Unlock()
-	cfg, err := q.c.hosts.cfg.Get()
+	cfg, err := q.c.hosts.cfg.Fresh(ctx)
 	if err != nil {
 		slog.Warn("quota config unreadable; keeping the last rules", "error", err)
 		return q.lastCfg
@@ -367,11 +365,12 @@ func wireRunnersQuota(c *core) {
 	store := c.run.quotaStore
 	push := runnersPush{c}
 	auth := c.hosts.auth
-	spaces := probews.New(c.rt.Clock, c.rt.LocalFS)
+	spaces := c.lcPoll.probes
+	grokBackoff := rq.NewBackoff(now)
 	q := &quotaRun{
 		c:      c,
 		locks:  rq.NewHostProbeLocks(),
-		spaces: spaces,
+		grok:   grokBackoff,
 		marked: rq.MarkedPane{Clock: c.rt.Clock, Probe: spaces},
 		claude: rq.NewClaudeProbeState(now),
 		errors: c.hostSvc.agyErrors,
@@ -382,7 +381,7 @@ func wireRunnersQuota(c *core) {
 		Dirs: q.claudeDirs, Detected: q.detectedExpiries,
 		Push: runwire.LoginExpiryPush{Push: push, Cleared: push}, Emit: q,
 	})
-	clients := rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: q}
+	clients := rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: q, Sockets: c.rt.HerdrPort}
 	probes := rq.NewAgyProbes(c.rt.HostExec, auth, clients, q.marked, q.locks)
 	c.run.probes = q
 	c.run.agyProbes = probes
@@ -435,11 +434,11 @@ func wireRunnersQuota(c *core) {
 			return c.run.kindPrefs.KindDisabled(ctx, host, "grok") || c.run.kindPrefs.IdentityDisabled(ctx, host, "grok", grokDefaultAccount)
 		},
 		Fence: auth.Fence, IsCurrent: q.isCurrent, Home: auth.Home, Tools: c.hosts.tools, Detect: q.detect, MarkLoggedOut: q.markGrokLoggedOut,
-		Client: func(context.Context, ports.HostFence) (rq.ProbeClient, error) {
-			return rq.ProbeClient{}, runnersUnwired("the grok probe client")
+		Client: func(ctx context.Context, fence ports.HostFence) (rq.ProbeClient, error) {
+			return grokProbeClient(ctx, clients, fence)
 		},
 		Label:  func(ctx context.Context, host string) string { return q.label(ctx, host, rq.GrokProbeLabel) },
-		Probes: spaces, Store: store, Locks: q.locks, Backoff: rq.NewBackoff(now), Sleep: c.rt.Clock.Sleep, Now: now,
+		Probes: spaces, Store: store, Locks: q.locks, Backoff: grokBackoff, Sleep: c.rt.Clock.Sleep, Now: now,
 		NewName: func() string { return rq.GrokProbeName(db.NewULID()) },
 	}
 
@@ -474,7 +473,6 @@ func wireRunnersQuota(c *core) {
 		exp := q.expiry.Expiries(host)
 		return exp, len(exp) > 0
 	}
-	c.hosts.recheck.HostChanged = q.hostChanged
 	c.hosts.recheck.LoggedIn = func(ctx context.Context, host, name string, _ ports.HostFence) {
 		agy.OnIdentityLoggedIn(ctx, host, name)
 	}
@@ -496,10 +494,6 @@ func wireRunnersQuota(c *core) {
 			if _, err := store.LoadCache(ctx); err != nil {
 				slog.Warn("quota cache load failed; waiting for the first probe", "error", err)
 			}
-			return nil
-		}},
-		step{order: stepProbeSpaces, name: "quota probe workspaces", run: func(ctx context.Context) error {
-			spaces.Init(ctx, c.shadowRoot)
 			return nil
 		}},
 	)

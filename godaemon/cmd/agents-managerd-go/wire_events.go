@@ -112,19 +112,13 @@ var pendingEventInputs = map[string]string{
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
 
-	"Hosts":             "W6 #2525（hosts.list()：名稱、是否本機、是否連線）",
-	"HostFence":         "W6 #2525（hosts.fence(host)）",
 	"PollTitles":        "W1D #2529（herdr_for_session＋messages.Service.PollTitles）",
 	"DefaultIsUp":       "W1A #2518（default_connected 旗標）",
-	"ClaudeIdentities":  "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）",
 	"IdentityConfigDir": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）",
 
-	"HostTools":          "W6 #2525（tools.Cache 的每台主機快照）",
-	"KindDisabled":       "W1A #2518（identity_prefs::kind_disabled）",
-	"HerdrServerVersion": "W6 #2525（連線中主機最後一次 pong 的版本）",
-	"CodexChangelog":     "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
-	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
-	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
+	"KindDisabled":      "W1A #2518（identity_prefs::kind_disabled）",
+	"CodexChangelog":    "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
+	"ChangelogDetected": "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
 
 	"RetainBotState": "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
 }
@@ -141,7 +135,6 @@ var pendingStatusInputs = map[string]string{
 	"Counts":     "W1A #2518（c.lcRun.counts；W1D #2529 的 poller 也寫這一顆，Rust 畫面輪詢記下的「已知為 0」才進得了 run.background_jobs）",
 	"Overlay":    "W1A #2518（runwire.RunOverlay；CompactingSince 要讀 W1C #2520 observe 用的那一顆 compacting tracker，不另建）",
 	"CacheClock": "W1E #2530（c.lcTurn.ledger）",
-	"Flags":      "W6 #2525（設定的 codex.instant_interrupt／agy send-now steer）",
 	"LimitHits":  "W2 #2521（quota 的 TryLimitHitForBot；與 queue.QuotaServices、hookproc.Processor 讀同一個撞限來源）",
 }
 

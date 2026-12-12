@@ -45,6 +45,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 		}
 		if restored {
 			s.cfg, s.base = c.Before, c.Base
+			s.settleLocked(c.Base)
 			if c.Base != nil {
 				s.seen = c.Base
 			}
