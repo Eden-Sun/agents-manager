@@ -32,6 +32,7 @@ type Store struct {
 	seen []byte
 	hot  []byte
 	disk hotFile
+	memo *freshMemo
 
 	beforeCommit func()
 	hooks        Hooks
@@ -176,19 +177,30 @@ func (s *Store) Get() (Config, error) {
 	return s.fresh()
 }
 
+type freshMemo struct {
+	base, hot []byte
+	cfg       Config
+}
+
 func (s *Store) fresh() (Config, error) {
 	if s.base == nil {
 		return s.cfg.clone(), nil
 	}
+	if m := s.memo; m != nil && bytes.Equal(m.base, s.base) && bytes.Equal(m.hot, s.hot) {
+		return m.cfg.clone(), nil
+	}
 	cfg, err := Parse(s.base)
-	if err != nil || s.hot == nil {
+	if err != nil {
 		return cfg, err
 	}
-	hot, err := Parse(s.hot)
-	if err != nil {
-		return Config{}, err
+	if s.hot != nil {
+		hot, err := Parse(s.hot)
+		if err != nil {
+			return Config{}, err
+		}
+		copyHotSections(&cfg, hot)
 	}
-	copyHotSections(&cfg, hot)
+	s.memo = &freshMemo{base: bytes.Clone(s.base), hot: bytes.Clone(s.hot), cfg: cfg.clone()}
 	return cfg, nil
 }
 
