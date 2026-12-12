@@ -497,7 +497,13 @@ mod tests {
         for i in 33..66 {
             wrap_sent += &format!("dispatch line {i:02} of the long repro paste\n");
         }
-        assert_eq!(visible_tail_matches(fx!("draft-tall-wrap.txt"), wrap_sent.trim_end()), Some(true), "tab 被畫成空格、折行續行都對得上尾段");
+        for screen in [fx!("draft-tall-wrap.txt"), fx!("draft-tall-wrap.ansi")] {
+            assert_eq!(blocked(screen), None);
+            assert_eq!(box_state(screen), BoxState::NonEmpty);
+            assert_eq!(composer_text("muse", screen), None);
+            assert_eq!(visible_tail_matches(screen, wrap_sent.trim_end()), Some(true), "tab 被畫成空格、折行續行都對得上尾段");
+            assert_eq!(visible_tail_matches(screen, "unrelated submission"), Some(false));
+        }
         let rule = "─".repeat(80);
         let scr = format!("{rule}\n  first visible row has   spaces here and ⚠ symbol\n  tail row ends here\n{rule}\n  muse-ember-1.1 · low\n");
         assert_eq!(visible_tail_matches(&scr, "earlier rows\nfirst visible row has\tspaces here and ⚠️ symbol\ntail row ends here"), Some(true), "tab 與變體符號不擋尾段核對");
