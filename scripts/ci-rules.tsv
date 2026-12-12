@@ -136,6 +136,7 @@ crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/runners/default_session.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/default_session.rs|daemon,go|@rust|@default
 daemon/src/runners/background_stuck.rs|daemon,go|@rust|@default
 daemon/src/runners/remote_purge.rs|daemon,go|@rust|@default
 crates/am-base/src/remote_purge.rs|daemon,go|@rust|@default
