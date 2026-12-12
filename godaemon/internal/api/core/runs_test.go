@@ -284,7 +284,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
 		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f}); err != nil {
 		t.Fatal(err)
 	}
