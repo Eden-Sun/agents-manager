@@ -38,9 +38,7 @@ type lifecycleRunWiring struct {
 	captureHookless func(ctx context.Context, runID ports.RunID, bot ports.BotID, seed bool) error
 }
 
-var runGaps = map[string]string{
-	"peers.StartLauncher": "#2490：Launcher 已接；還缺模型清單的 codex app-server spawner 與遠端 agy pane 探測",
-}
+var runGaps = map[string]string{}
 
 type runAuthority struct {
 	get func() runwire.Authority
@@ -184,6 +182,8 @@ func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {
 			Prefs: func() runaux.KindPrefs { return c.run.kindPrefs },
 			Tools: runnerswire.Tools{View: c.hosts.tools, Config: config, Homes: c.hosts.auth},
 			Hosts: runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
+			Spawn: runnerSpawn{c},
+			Pane:  func() runaux.AgyPanePort { return lateAgyModels{c} },
 		}),
 	}
 }
