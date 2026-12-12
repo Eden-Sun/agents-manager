@@ -1,6 +1,7 @@
 //! Durable reconciliation for explicitly requested relay results.
 use std::sync::Arc;
 use crate::{db, lifecycle, state::App};
+use am_base::db::predicates::MIXED_TURN_INPUT_SQL;
 use am_lifecycle::child_done::{clip_reply, join_replies, supplemented_replies};
 
 /// 撤回一般派工時記的 failed 請求所用的 `client_request_id` 前綴（daemon 保留，`POST /api/bots/{id}/prompt` 拒用）。
@@ -289,6 +290,12 @@ pub(crate) async fn followup(app: &Arc<App>, id: &str, cfg: &FollowCfg) -> anyho
         }
     }
     if let Some((reply, correction)) = chosen {
+        if correction {
+            let mixed: bool = sqlx::query_scalar(MIXED_TURN_INPUT_SQL).bind(&turn).fetch_one(&app.db).await?;
+            if mixed {
+                return Ok(());
+            }
+        }
         let orig: Option<String> = sqlx::query_scalar(&format!("SELECT {}", am_base::db::predicates::turn_reply_content_sql("?"))).bind(&turn).fetch_one(&app.db).await?;
         let prev_notice: Option<String> = sqlx::query_scalar("SELECT (SELECT m.content FROM messages m WHERE m.turn_id=t.id AND m.role='user' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1) FROM turns t WHERE t.conversation_id=? AND t.client_request_id LIKE ? ORDER BY t.rowid DESC LIMIT 1").bind(&conv).bind(format!("relay-result:{id}:f:%")).fetch_optional(&app.db).await?.flatten();
         if correction {
@@ -481,7 +488,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
     };
     if insert_unabsorbed { return Ok(()) }
     let mixed: bool = if let Some(turn_id) = &turn {
-        sqlx::query_scalar("SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')")
+        sqlx::query_scalar(MIXED_TURN_INPUT_SQL)
             .bind(turn_id).fetch_one(&app.db).await?
     } else { false };
     let target_turn = turn.clone();
@@ -501,7 +508,7 @@ async fn reconcile(app: &Arc<App>, id: &str) -> anyhow::Result<()> {
     if let Some((notice_turn, status, delivery, verified)) = previous {
         sqlx::query("UPDATE relay_requests SET notice_turn_id=? WHERE id=?").bind(&notice_turn).bind(id).execute(&app.db).await?;
         if delivery == "ok" && verified == 1 && status != "queued" {
-            return Box::pin(mark_result_notified(app, id, &to, target_turn.as_deref(), mixed || supplemented.is_some())).await;
+            return Box::pin(mark_result_notified(app, id, &to, target_turn.as_deref(), supplemented.is_some())).await;
         }
         if status == "queued" || (status == "in_flight" && delivery != "failed") { return Ok(()) }
         if delivery != "failed" {
@@ -584,18 +591,18 @@ async fn mark_result_notified(
     id: &str,
     to: &str,
     turn: Option<&str>,
-    combined: bool,
+    supplemented: bool,
 ) -> anyhow::Result<()> {
     const MARK_NOTIFIED: &str = "UPDATE relay_requests
         SET state=CASE WHEN state='failed' THEN 'failed' ELSE 'notified' END,notified_at=?
         WHERE id=? AND state IN ('answered','failed')";
-    let Some(turn) = turn.filter(|_| !combined) else {
+    let Some(turn) = turn.filter(|_| !supplemented) else {
         sqlx::query(MARK_NOTIFIED).bind(db::now()).bind(id).execute(&app.db).await?;
         return Ok(());
     };
     let mut tx = db::begin_write(&app.db).await?;
     let link = format!("{}{turn}:", am_base::muse_hook::STOP_FOLLOWUP_PREFIX);
-    let revision: Option<(String, Option<String>, String, String)> = sqlx::query_as(
+    let revision: Option<(String, Option<String>, String, String)> = sqlx::query_as(&format!(
         "SELECT t.conversation_id,t.run_id,m.content,s.kind
           FROM relay_requests r JOIN bots s ON s.id=r.from_bot_id
           JOIN turns t ON t.id=r.to_turn_id JOIN conversations c ON c.id=t.conversation_id
@@ -604,10 +611,12 @@ async fn mark_result_notified(
             ORDER BY created_at DESC,rowid DESC LIMIT 1)
           WHERE r.id=? AND r.state='answered' AND t.id=? AND t.status='completed'
             AND b.kind='muse' AND m.source='hook' AND m.updated_at IS NOT NULL
+            AND NOT ({MIXED_TURN_INPUT_SQL})
             AND NOT EXISTS (SELECT 1 FROM turns f WHERE f.conversation_id=t.conversation_id
               AND f.origin='external' AND f.client_request_id GLOB ?)",
-    )
+    ))
     .bind(id)
+    .bind(turn)
     .bind(turn)
     .bind(format!("{link}*"))
     .fetch_optional(&mut *tx)

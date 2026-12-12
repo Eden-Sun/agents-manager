@@ -101,7 +101,19 @@ pub(super) async fn revise_reply(
     .bind(turn)
     .fetch_one(&mut *tx)
     .await?;
-    let (turn, message) = if notice_recorded || latest != turn {
+    let create_correction = if notice_recorded || latest != turn {
+        let mixed: bool = sqlx::query_scalar(crate::db::predicates::MIXED_TURN_INPUT_SQL)
+            .bind(turn)
+            .fetch_one(&mut *tx)
+            .await?;
+        if mixed && latest != turn {
+            return Ok(None);
+        }
+        !mixed
+    } else {
+        false
+    };
+    let (turn, message) = if create_correction {
         let followup = db::ulid();
         let now = db::now();
         sqlx::query(

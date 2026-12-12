@@ -56,6 +56,8 @@ pub fn turn_reply_content_sql(turn_ref: &str) -> String {
     format!("(SELECT m.content FROM messages m WHERE m.turn_id={turn_ref} AND m.role='assistant' {TURN_REPLY_ORDER_SQL})")
 }
 
+pub const MIXED_TURN_INPUT_SQL: &str = "SELECT COUNT(*)>1 FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN bots b ON b.id=c.bot_id WHERE m.turn_id=? AND m.role='user' AND NOT (b.kind='agy' AND COALESCE(m.sent_via,'')='supplement')";
+
 #[cfg(test)]
 mod tests {
     use super::*;
