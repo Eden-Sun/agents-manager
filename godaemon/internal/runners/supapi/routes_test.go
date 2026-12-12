@@ -1,8 +1,11 @@
 package supapi
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -10,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 )
 
 const routeUIToken = "ui-supapi-token"
@@ -132,5 +136,62 @@ func TestAnUnconfiguredRuntimeHandsTheRequestToRust(t *testing.T) {
 	w := send(http.MethodGet, "/api/supervisor/build-inputs", "", user)
 	if w.Code != http.StatusTeapot || up.hits != 1 {
 		t.Fatalf("= %d hits=%d", w.Code, up.hits)
+	}
+}
+
+type refusedMaintenance struct {
+	fakeMaint
+	err error
+}
+
+func (m refusedMaintenance) AcquireWithRequest(context.Context, AcquireRequest) (map[string]any, error) {
+	return nil, m.err
+}
+
+func TestLeaseAcquireMaintenanceErrors(t *testing.T) {
+	e, _ := routedEnv(t)
+	headers := http.Header{}
+	headers.Set("X-AM-Token", routeUIToken)
+	for _, tc := range []struct {
+		err    *maint.Error
+		status int
+		body   string
+	}{
+		{
+			err:    &maint.Error{Kind: "bad", Msg: "commit must be 7-64 hex characters (a git sha)"},
+			status: http.StatusBadRequest,
+			body:   `{"error":"bad_request","message":"commit must be 7-64 hex characters (a git sha)"}`,
+		},
+		{
+			err:    &maint.Error{Kind: "not_found", Msg: "approval not found"},
+			status: http.StatusNotFound,
+			body:   `{"error":"not_found","what":"approval"}`,
+		},
+		{
+			err: &maint.Error{Kind: "conflict", Msg: "the approval was granted to someone else", Detail: map[string]any{
+				"reason": "approval_owner_mismatch", "approval_id": "approval-1", "requester": "other", "owner": "ops",
+				"hint": "acquire 的 --owner 要跟申請時的 --requester 一樣；要自己開窗口就自己申請一筆",
+			}},
+			status: http.StatusConflict,
+			body:   `{"error":"conflict","reason":"approval_owner_mismatch","approval_id":"approval-1","requester":"other","owner":"ops","hint":"acquire 的 --owner 要跟申請時的 --requester 一樣；要自己開窗口就自己申請一筆"}`,
+		},
+		{
+			err:    &maint.Error{Kind: "upstream", Msg: "approval lookup failed"},
+			status: http.StatusBadGateway,
+			body:   `{"error":"upstream","message":"approval lookup failed"}`,
+		},
+	} {
+		t.Run(tc.err.Kind, func(t *testing.T) {
+			e.rt.Maintenance = refusedMaintenance{err: tc.err}
+			Configure(*e.rt)
+			w := send(http.MethodPost, "/api/supervisor/leases/restart/acquire", `{"owner":"ops","approval_id":"approval-1"}`, headers)
+			var got, want map[string]any
+			if err := json.Unmarshal([]byte(tc.body), &want); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != tc.status || !reflect.DeepEqual(got, want) {
+				t.Fatalf("acquire = %d %s, want %d %s", w.Code, w.Body, tc.status, tc.body)
+			}
+		})
 	}
 }
