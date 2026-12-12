@@ -15,7 +15,10 @@ var rustUnsignedNames = map[reflect.Kind]string{
 }
 
 var rustUsizeFields = map[string]bool{"APIBotCfg.MaxCheckpointBytes": true, "APIBotCfg.MaxToolOutputBytes": true,
-	"OpenAIAPIBotCfg.MaxCheckpointBytes": true, "OpenAIAPIBotCfg.MaxToolOutputBytes": true}
+	"OpenAIAPIBotCfg.MaxCheckpointBytes": true, "OpenAIAPIBotCfg.MaxToolOutputBytes": true,
+	"BuildCfg.MaxConcurrent": true, "BuildCfg.CargoJobs": true, "BuildCfg.TestThreads": true,
+	"BuildRemoteCfg.CargoJobs": true, "BuildRemoteCfg.TestThreads": true, "BuildRemoteCfg.MaxSharedDirs": true, "BuildRemoteCfg.MaxConcurrent": true,
+	"BuildRemoteHostCfg.CargoJobs": true, "BuildRemoteHostCfg.TestThreads": true, "BuildRemoteHostCfg.MaxSharedDirs": true, "BuildRemoteHostCfg.MaxConcurrent": true}
 
 func checkUnsigned(tree map[string]any) error {
 	return walkUnsigned(tree, reflect.TypeOf(Config{}))

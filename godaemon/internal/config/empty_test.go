@@ -190,7 +190,7 @@ func TestAnEmptyMapInAnUnownedSectionDoesNotCountAsAnEdit(t *testing.T) {
 		c.Server.Listen, c.Agents.Projects = "b", map[string]config.AgentMdFiles{}
 		return nil
 	})
-	if text != "[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
+	if text != "projects = []\n[server]\nlisten = \"b\"\nherdr_session = \"agents-manager\"\n" {
 		t.Fatalf("%q", text)
 	}
 }

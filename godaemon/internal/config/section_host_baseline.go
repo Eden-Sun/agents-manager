@@ -16,6 +16,19 @@ const (
 	HostBaselineInvalid
 )
 
+func (m HostBaselineSyncMode) String() string {
+	switch m {
+	case HostBaselineAsk:
+		return "ask"
+	case HostBaselineAuto:
+		return "auto"
+	case HostBaselineOff, HostBaselineInvalid:
+	}
+	return "off"
+}
+
+func (m HostBaselineSyncMode) MarshalText() ([]byte, error) { return []byte(m.String()), nil }
+
 func (m *HostBaselineSyncMode) UnmarshalTOML(v any) error {
 	s, ok := v.(string)
 	if !ok {

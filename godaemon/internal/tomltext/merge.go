@@ -97,7 +97,10 @@ func mergeGroup(od, nd *doc, name string, owned func(string) bool, edits *[]edit
 	if !owned(name) {
 		return nil
 	}
-	return mergeElems(od, nd, od.elems[name], nd.elems[name], name, len(od.src), owned, edits)
+	if _, wasEntry := od.tables[0].lookup(name); len(od.elems[name]) == 0 && !wasEntry {
+		return nil
+	}
+	return mergeElems(od, nd, od.elems[name], nd.elems[name], name, od.tables[0].bodyEnd, owned, edits)
 }
 
 func mergeElems(od, nd *doc, oe, ne []*table, name string, emptyAnchor int, owned func(string) bool, edits *[]edit) error {
@@ -295,9 +298,13 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 		}
 	}
 	end := od.elemEnd(ot)
+	wasEntry := func(name string) bool {
+		_, ok := ot.lookup(strings.TrimPrefix(name, ot.name+"."))
+		return ok
+	}
 	for _, name := range order {
-		if owned(name) && len(oGroups[name]) > 0 {
-			if err := mergeElems(od, nd, oGroups[name], nGroups[name], name, end, owned, edits); err != nil {
+		if owned(name) && (len(oGroups[name]) > 0 || wasEntry(name)) {
+			if err := mergeElems(od, nd, oGroups[name], nGroups[name], name, ot.bodyEnd, owned, edits); err != nil {
 				return err
 			}
 		}
@@ -307,7 +314,7 @@ func mergeElement(od, nd *doc, ot, nt *table, path string, owned func(string) bo
 		*edits = append(*edits, edit{pos, pos, insertionFor(od.src, pos, nd.block(c))})
 	}
 	for _, name := range order {
-		if owned(name) && len(oGroups[name]) == 0 {
+		if owned(name) && len(oGroups[name]) == 0 && !wasEntry(name) {
 			if err := mergeElems(od, nd, nil, nGroups[name], name, end, owned, edits); err != nil {
 				return err
 			}
