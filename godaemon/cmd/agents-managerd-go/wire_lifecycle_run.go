@@ -34,7 +34,6 @@ type lifecycleRunWiring struct {
 }
 
 var runGaps = map[string]string{
-	"hostauth":            "W6 #2525：hostauth.Manager 進 core 後指派 c.lcRun.auth.set",
 	"peers.Messages":      "W1D #2529：messages.Service",
 	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
@@ -105,6 +104,7 @@ func wireLifecycleRun(c *core) error {
 		counts: base.Counts, alerts: run.AlertState, peers: peers, auth: auth,
 		launcher: launcher,
 	}
+	auth.set(func() runwire.Authority { return c.hosts.auth })
 	c.events.in.ChildAlerts = runChildAlerts{c}
 	c.events.in.Exits = runExits{c}
 	c.events.in.DefaultConnected = run.SetDefaultConnected
