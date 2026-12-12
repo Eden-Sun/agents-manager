@@ -49,7 +49,7 @@ func h27Asjson(t *testing.T, v any) map[string]any {
 	return out
 }
 
-func TestH27HostChangedIsFollowedByDaemonStatusAndEachLiveBotInOrderWithRustShellIdentities(t *testing.T) {
+func TestH27HostChangedIsFollowedByDaemonStatusAndEachLiveBotInOrder(t *testing.T) {
 	auth, cache, h, payloads, log := h27Fixture(t)
 	ctx := context.Background()
 	fence, err := auth.Fence(ctx, "gpu")
@@ -62,6 +62,7 @@ func TestH27HostChangedIsFollowedByDaemonStatusAndEachLiveBotInOrderWithRustShel
 		ShellIdentities: []tools.Identity{{Name: "cc2", Kind: "claude"}, {Name: "co1", Kind: "codex", Host: "gpu", Env: map[string]string{"CODEX_HOME": "/h"}, Args: []string{"-x"}}},
 		CheckedAt:       "2026-12-10T00:00:00.000Z",
 	}, *fence)
+	h.Shell = func(ids []tools.Identity) any { return "shell:" + ids[0].Name + "," + ids[1].Name }
 	h.DaemonStatus = func(context.Context) { log.kinds = append(log.kinds, "daemon_status") }
 	h.LiveBots = func(_ context.Context, host string) ([]string, error) {
 		if host != "gpu" {
@@ -77,14 +78,9 @@ func TestH27HostChangedIsFollowedByDaemonStatusAndEachLiveBotInOrderWithRustShel
 	if !reflect.DeepEqual(log.kinds, want) {
 		t.Fatalf("emit order = %v, want %v", log.kinds, want)
 	}
-	got := h27Asjson(t, (*payloads)[0])
-	shell := got["shell_identities"]
-	wantShell := []any{
-		map[string]any{"name": "cc2", "kind": "claude", "env": map[string]any{}, "args": []any{}},
-		map[string]any{"name": "co1", "kind": "codex", "host": "gpu", "env": map[string]any{"CODEX_HOME": "/h"}, "args": []any{"-x"}},
-	}
-	if !reflect.DeepEqual(shell, wantShell) {
-		t.Fatalf("shell_identities must serialize like Rust IdentityCfg (host omitted when unset, env/args never null): %v", shell)
+	got := (*payloads)[0]
+	if got["shell_identities"] != "shell:cc2,co1" {
+		t.Fatalf("shell_identities must go through the Shell view: %v", got["shell_identities"])
 	}
 }
 
