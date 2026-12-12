@@ -100,33 +100,9 @@ type eventsInputs struct {
 }
 
 var pendingEventInputs = map[string]string{
-	"Observers":     "W3 #2522（go/2480m idlesleep ObserveStatus）",
-	"Stall":         "W1D #2529（poller 的 stall 計時）",
-	"CodexNotice":   "W1B #2519（delivery.CodexNotices）",
-	"SessionPause":  "W2 #2521（sessionpaused）",
-	"ExternalTurns": "W1C #2520（外部起的回合）",
-	"Composer":      "W1B #2519（go/2470c composerdraft）",
-	"Transcript":    "W1C #2520（閒置時同步 transcript）",
-	"Reconcile":     "W2 #2521（reconcile.Runner）",
-
-	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
-	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
-
-	"Hosts":             "W6 #2525（hosts.list()：名稱、是否本機、是否連線）",
-	"HostFence":         "W6 #2525（hosts.fence(host)）",
-	"PollTitles":        "W1D #2529（herdr_for_session＋messages.Service.PollTitles）",
-	"DefaultIsUp":       "W1A #2518（default_connected 旗標）",
-	"ClaudeIdentities":  "W6 #2525（tools.IdentitiesForHost 取 kind=claude 的名稱）",
-	"IdentityConfigDir": "W1A #2518（lifecycle::identity_config_dir；空字串＝預設身分）",
-
-	"HostTools":          "W6 #2525（tools.Cache 的每台主機快照）",
-	"KindDisabled":       "W1A #2518（identity_prefs::kind_disabled）",
-	"HerdrServerVersion": "W6 #2525（連線中主機最後一次 pong 的版本）",
-	"CodexChangelog":     "地基缺口：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
-	"AutoUpdateKinds":    "W6 #2525（cfg.updates_fresh().auto）",
-	"ChangelogDetected":  "地基缺口：changelog_translate::kick_detected 尚無 Go 實作",
-
-	"RetainBotState": "W1D #2529（依 live bot 清 per-bot 帳：pane_identity、bot_state、child_alerts、bot locks）",
+	"ExternalTurns":     "life L4（#2564，go/s1-life-pollrest）：begin_external_turn 尚無 Go 實作；c.lcRun.start 的外部回合也讀這一格",
+	"CodexChangelog":    "misc M2（go/2538-misc）：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
+	"ChangelogDetected": "misc M2（go/2538-misc）：changelog_translate::kick_detected 尚無 Go 實作",
 }
 
 type statusInputs struct {
@@ -137,13 +113,7 @@ type statusInputs struct {
 	LimitHits  botstatus.LimitHits
 }
 
-var pendingStatusInputs = map[string]string{
-	"Counts":     "W1A #2518（c.lcRun.counts；W1D #2529 的 poller 也寫這一顆，Rust 畫面輪詢記下的「已知為 0」才進得了 run.background_jobs）",
-	"Overlay":    "W1A #2518（runwire.RunOverlay；CompactingSince 要讀 W1C #2520 observe 用的那一顆 compacting tracker，不另建）",
-	"CacheClock": "W1E #2530（c.lcTurn.ledger）",
-	"Flags":      "W6 #2525（設定的 codex.instant_interrupt／agy send-now steer）",
-	"LimitHits":  "W2 #2521（quota 的 TryLimitHitForBot；與 queue.QuotaServices、hookproc.Processor 讀同一個撞限來源）",
-}
+var pendingStatusInputs = map[string]string{}
 
 type eventsWiring struct {
 	in        eventsInputs
@@ -579,6 +549,9 @@ func wireEvents(c *core) error {
 	c.events.in.MainSession = h.MainSession
 	c.events.in.MainConnected = h.MainConnected
 	c.events.in.RefreshHerdrVersion = h.RefreshHerdrVersion
+	if err := c.bindEventInputs(); err != nil {
+		return err
+	}
 	if len(openFields(c.events.status)) == 0 && c.rt.HostRuntime != nil {
 		c.events.project = botstatus.New(botstatus.Deps{
 			Store:      c.store,
