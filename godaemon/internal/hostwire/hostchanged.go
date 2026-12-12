@@ -19,6 +19,7 @@ type HostChanges struct {
 	Herdr        func(host string, connected bool, cli *string) herdr.VersionSummary
 	ToolsJSON    func(host string, t map[string]tools.ToolInfo) any
 	Identities   func(host string, ids map[string]tools.IdentityInfo) any
+	Shell        func(ids []tools.Identity) any
 	Baseline     func(host string) (any, bool)
 	ClaudeExpiry func(host string) (any, bool)
 }
@@ -29,7 +30,7 @@ func (h HostChanges) HostChanged(ctx context.Context, fence ports.HostFence) {
 
 func (h HostChanges) Publish(ctx context.Context, fence ports.HostFence) bool {
 	ran, err := h.Auth.RunIfCurrent(ctx, fence, func(ctx context.Context) error {
-		return h.Emit(ctx, "host_changed", h.payload(fence.HostID))
+		return h.Emit(ctx, "host_changed", h.View(fence.HostID))
 	})
 	if err != nil {
 		slog.Warn("host_changed not emitted", "host", fence.HostID, "error", err)
@@ -38,7 +39,7 @@ func (h HostChanges) Publish(ctx context.Context, fence ports.HostFence) bool {
 	return ran
 }
 
-func (h HostChanges) payload(name string) map[string]any {
+func (h HostChanges) View(name string) map[string]any {
 	st, _ := h.Conns.StatusOf(name)
 	since := st.DisconnectedSince
 	if name == hosts.LocalHost || st.Connected {
@@ -74,6 +75,9 @@ func (h HostChanges) payload(name string) map[string]any {
 			shell = []tools.Identity{}
 		}
 		ev["shell_identities"] = shell
+		if h.Shell != nil {
+			ev["shell_identities"] = h.Shell(shell)
+		}
 		ev["tools_checked_at"] = detected.CheckedAt
 	}
 	if h.Baseline != nil {

@@ -16,7 +16,7 @@ var hostConnGaps = map[string]string{
 	"peers.Reconcile":     "W1A #2518：連上後的 reconcile；未接前一律視為失敗，不 rearm relay、autostart 帶 unreconciled",
 	"peers.RearmRelay":    "W1D #2529：relay-watch rearm",
 	"peers.BeforeDetect":  "W8 #2526＋W1C #2520：events global 與 hookrecv replay",
-	"peers.BeforeTighten": "W2 #2521：remote purge 與 shim refresh",
+	"peers.BeforeTighten": "W2 #2521：remote purge",
 	"peers.AfterTighten":  "W2 #2521：remote guard",
 	"peers.Autostart":     "W2 #2521：主機連上後的 autostart",
 }
@@ -28,6 +28,7 @@ type hostConnPeers struct {
 	RearmRelay    func(ctx context.Context, host string)
 	BeforeDetect  func(ctx context.Context, host string)
 	BeforeTighten func(ctx context.Context, host string)
+	RefreshShims  func(ctx context.Context, host string)
 	AfterTighten  func(ctx context.Context, host string)
 	Autostart     func(ctx context.Context, host string, reconciled bool)
 }
@@ -44,6 +45,7 @@ func (p *hostConnPeers) missing() []string {
 		{"peers.RearmRelay", p.RearmRelay != nil},
 		{"peers.BeforeDetect", p.BeforeDetect != nil},
 		{"peers.BeforeTighten", p.BeforeTighten != nil},
+		{"peers.RefreshShims", p.RefreshShims != nil},
 		{"peers.AfterTighten", p.AfterTighten != nil},
 		{"peers.Autostart", p.Autostart != nil},
 	} {
@@ -136,6 +138,7 @@ func (h hostConnHooks) BeforeDetect(ctx context.Context, host string) {
 
 func (h hostConnHooks) BeforeTighten(ctx context.Context, host string) {
 	call("BeforeTighten", h.p.BeforeTighten, ctx, host)
+	call("RefreshShims", h.p.RefreshShims, ctx, host)
 }
 
 func (h hostConnHooks) AfterTighten(ctx context.Context, host string) {

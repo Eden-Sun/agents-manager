@@ -285,11 +285,14 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 主機服務（`c.hostSvc`，`wire_hosts_baseline.go`、`wire_hosts_services.go`、`wire_hosts_login.go`）：每個有狀態的服務全行程只有一顆，別的領域從這裡取、不另建。
   - `hostbaseline.Service` 在 `wireHosts` 就建（hostloops 的偵測器、`BaselineDetected`、`host_changed` 的 `baseline`、`hostcrud` 都用它）；其餘在領域 `host_services` 建，排在 `supervisor_boot` 之後、`api` 之前，因為要用到 lifecycle 與 supervisor 的實例。
   - `hostshell.Service`、`reconcile.Side` 共用 `c.hostSvc.live`（`panelive.Cache`）；`reconcile.Panes`、`reconcile.Bulk`、`shellstream.Hub`、`loginassist.Assist`、`shellidentity.Service`、`quota.LoginExpiry`、`identitylogin.Service`、`toolinstall.Service`、`ghauth.Service`、`HostProbeLocks`、`quotaagy.ProbeErrors` 各一顆。W2 的對帳與額度 poller 要用這些實例。
+  - 遠端 shim 補版：`internal/runners/shimrefresh`（`c.hostSvc.shims`，對照 `runners/shim_refresh.rs` 的 `spawn_remote_refresh`；腳本與輸出解析在 `internal/herdrshim`，開機掃本機 shim 在復原步驟 150）。掛在 `hostConnPeers.RefreshShims`，連上主機後在 remote purge 之後、目錄權限之前背景執行，立刻、5、15、60 分鐘各試一次，主機斷線就放棄。只換已經有的 shim。每次重取 fence，腳本經 `ports.HostExecPort`。換不動或重試用完就 `IncidentState.SetRemoteShimStale`，專家專案的主機另推 `ops_alert`；成功就清掉。影子模式不連主機，`HostExec` 也拒絕，不會寫遠端。
+  - `GET /api/state` 的 `hosts`＝`c.hostsList`（`wire_hosts_state.go`，對照 Rust `api.rs` 的 `hosts_list`）：主機與順序取 `Sessions.Links`（`local` 在前、其餘依名稱，退役中的不列），每台以 `hostwire.HostChanges.View`（與 `host_changed` 同一份）為底，再補設定欄位。沒偵測過的主機 `tools`、`identities`、`shell_identities`、`tools_checked_at`、`baseline`、`claude_login_expires_at` 是 `null`，不像 `host_changed` 省略。`restart_batch`＝`c.hostSvc.bulk.RunningBatch`。
   - 影子模式：herdr 走 `c.rt.HerdrPort`，`shadowHerdrRoutes` 不給 client（取 client 計一次拒絕），腳本走拒絕的 `HostExec`，GitHub 的 HTTP 走 `c.deny`；`hostcrud` 只寫 shadow 目錄的 `config.toml`。
   - 關機：`Bulk.Close`、`hostcrud.Unbind`、`hostlogin.Reset`、`hostgh.Reset` 在 `onShutdown`；`Hub`、登入 watcher、工具安裝用 `c.lifetime()`；baseline 重試與裝置碼輪詢在 `BgTasks`。
   - `lcTurn.in` 的 `Hosts`、`Identities`、`HostEvents`、`Recheck` 在 `host_services` 指派。
-  - `ForgetHostObservations` 的順序：tools、baseline、guard 待辦、額度（`c.run.quotaStore` 有值時逐鍵清並推 `quota_updated`）、shell 白名單、登入輔助、登入提示、GitHub。還沒清的：pane_identity 的主機探測、`remote_shim_stale`、claude／grok 額度退避、模型清單快取，等各自的實例接上。
-  - 還空著：`hostSvc.agy`（等 `c.run.quotaStore`，建好後 `wireHostAgy` 會接上 `AgyLogout`，在那之前 agy 登出轉 Rust）、`hostSvc.muse`（同樣等 `c.run.quotaStore`，建好後 `wireHostMuse` 會登錄 `quota-muse-poller`；手動刷新額度用 `RefreshMuse`，不看退避）、`agy.Probes`（額度 poller 指派）、`identitylogin.Deps.Muse`、`recheck.Unpark`（等 `quota.ClaudeProbeState`）、登入到期推播（等 `c.schedules.peers.Push`）、偵測成功後的 `identity_kind::cleanup_host`（沒有 Go 實作；另外兩個後續 `BackfillQuotaLimits`、`Queue.BackfillOnce` 已接在 `Deps.ToolsInstalled`）。
+  - `ForgetHostObservations` 的順序：tools、baseline、`remote_shim_stale`、guard 待辦、額度（`c.run.quotaStore` 有值時逐鍵清並推 `quota_updated`）、模型清單快取（`<host>/` 開頭）、shell 白名單、登入輔助、登入提示、GitHub。還沒清的：pane_identity 的主機探測（等 `paneidentity.Probes` 的單一實例，用 `ResetHost`）、claude 與 grok 的額度退避（等額度 poller 建 `ClaudeProbeState`、`Backoff`，用 `ForgetHost`）。
+  - 偵測成功後的後續 `c.hostToolsInstalled`（`hostbaseline.Deps.ToolsInstalled`）依 Rust `host_tools_installed` 的順序：`identitykind.Service.CleanupHost`、`BackfillQuotaLimits`、`Queue.BackfillOnce`。`internal/runners/identitykind` 對照 `identity_kind::cleanup_host`：把帶著別的 kind 身份的 bot 清成 NULL 並推 `bot_changed`（`managed_by='user'` 只記 warn），再刪 quota 表裡 `<kind>:<別的 kind 的身份>` 的鍵。這台沒有偵測結果或設定讀不到時什麼都不做；`c.run.quotaStore` 還沒建時只做 bot 那一半。
+  - 還空著：`hostSvc.agy`（等 `c.run.quotaStore`，建好後 `wireHostAgy` 會接上 `AgyLogout`，在那之前 agy 登出轉 Rust）、`hostSvc.muse`（同樣等 `c.run.quotaStore`，建好後 `wireHostMuse` 會登錄 `quota-muse-poller`；手動刷新額度用 `RefreshMuse`，不看退避）、`agy.Probes`（額度 poller 指派）、`identitylogin.Deps.Muse`、`recheck.Unpark`（等 `quota.ClaudeProbeState`）、登入到期推播（等 `c.schedules.peers.Push`）。
 
 ### lifecycle observe 接線（go-p3 W1C，#2520，`cmd/agents-managerd-go/wire_lifecycle_observe*.go`、`internal/lifecycle/observewire`）
 
@@ -298,7 +301,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀，讀完先放鎖再呼叫），型別見 `internal/lifecycle/observewire`。`wireLifecycleObserveBind`（`wire_lifecycle_observe_bind.go`，`domains` 的 `lifecycle_observe_bind`，排在 `runners` 之後、`api`／`projects_api` 之前）一次指派 core 已有的唯一實例：`hosts`／`hostHomes`＝`c.hosts.auth`；`sessions`／`identities`＝`pendingSessions`／`pendingIdentities`（與 pending-question 同一份轉接，replay 不讀使用者家目錄，`LocalHome` 是空字串）；`tools`＝`c.hosts.tools` 逐台快照；`queue`／`nudges`／`owed`＝`c.lcSend.send` 的 `Queue`／`Nudger`／`Owed`；`loss`／`interrupts`／`alerts`＝`c.lcRun` 的 `start`／`stop`／`alerts`；`background`＝`c.bgCounts`。`remoteHomes` 由 `wireLifecycleObserve`、`cacheClock`／`keepWarm` 由 `bindTurn` 指派；`messages`、`progress`、`claims`、`limits` 由 `wire_lifecycle_poll.go` 指派。
 - 單一實例：`agybusy.Tracker` 在 bind 建一顆，同時放 `c.lcSend.peers.AgyBusy`、`c.lcRun.peers.AgyBusy` 與 `obsPeers.agyBusy`（`RetainRuns` 連動 `c.lcSend.send.Held`）；`agentrelay.Store` 由 `c.relayStore()` 建一次，announce 與 hook 認領共用；`quota.Store` 只用 `c.run.quotaStore`。observe 不自建替身。背景工作計數只有 `c.bgCounts` 一張表，`wireLifecycleRun` 建 `runwire.Base` 時就傳入，`c.lcRun.counts` 是同一顆。
 - 必要依賴列在 `obsRequired`（上面 bind 指派的各項、`remoteHomes`、`agyBusy`、`relays`、`keepWarm`、`cacheClock`、`messages`、`progress`、`rt.EventSink`、`rt.TurnClose`、`rt.PaneProbe`），缺任一項時 runtime 不建，三個入口都回 `errObsNotWired` 並列出缺項，不建半套。目前只差 `messages`、`progress`。
-- 非必要依賴沒接時各記一次 warn 並列在 `lifecycleObserveWiring.Missing()`，負責領域寫在 `obsFallbackNotes`：`reconcile`（呼叫當下讀 `c.lcRun.peers.Reconcile`）與 `notices`（呼叫當下讀 `c.lcRun.peers.ScheduleCodexNoticeCapture`）、`claims`、`blocked` 不做事；`quotaIDs` 一律未知；`quotas` 丟棄 statusline 讀到的額度；`limits` 在 `quotas` 也沒接時回錯誤、撞限保留。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。
+- 非必要依賴沒接時各記一次 warn 並列在 `lifecycleObserveWiring.Missing()`，負責領域寫在 `obsFallbackNotes`：`reconcile`（呼叫當下讀 `c.lcRun.peers.Reconcile`）與 `notices`（呼叫當下讀 `c.lcRun.peers.ScheduleCodexNoticeCapture`）、`claims` 不做事；`quotaIDs` 一律未知；`quotas` 丟棄 statusline 讀到的額度；`limits` 在 `quotas` 也沒接時回錯誤、撞限保留。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。
 - `wireLifecycleObserve` 也把 `c.events.in` 的 `HookProcessor`、`StatusProcessor`、`Receipt` 指向 `c.lcObs.hooks`（W8 的 hook inbox worker、statusline、status path 都經同一顆 runtime）；`rt.EventSink` 由 W8 `wireEventBus`、`rt.TurnClose` 由 W1E `wireLifecycleTurn`（`turnclose.Services`）指派，shadow 組裝的拒絕訊息不再列這兩項。
 - `cacheClock`、`keepWarm` 由 W1E `wireLifecycleTurn` 經 `c.lcObs.peers.bindTurn` 交出 `c.lcTurn.ledger`、`c.lcTurn.keepWarm`（同一份實例，不另建；對照 Rust：`hookrecv` 寫的 `cache_clock::on_statusline` 與 `primary_keep_warm` 讀的 `statusline_at` 是同一份全域狀態）。
 - hook 觀察服務（#2564 L6）：
@@ -869,8 +872,8 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | 項目 | 歸屬 | 原因 |
 |---|---|---|
 | `turn_error::{capture, clear, mark_*, record*, owed*}`、`TurnErrorServices`、`TurnErrorQuotaAccess` | **P3-2i** | 寫 DB、quota、行程內欠單，屬 I/O 與狀態 |
-| `blocked_reason::{Reason, of, json, observe}` | **P3-2i／P3-2j** | `of` 組合 `codex_model_migration`、`session_paused`、`agy_busy`、`agy_screen::AgyDialog`、`dangerous_rm` 的 episode，皆未移植；`observe` 讀畫面 |
-| `dangerous_rm::{notice, notify_once, observe_screen, …}` | `notice` 待 **P3-2a**（`DangerousRm` 型別與 `dangerous_rm_prompt`）；其餘 **P3-2i** | `notice` 另需 `child_alerts::fence_for`（未移植）；其餘有行程內狀態與 I/O |
+| `blocked_reason::{Reason, of, json, observe}` | `internal/lifecycle/blockedreason`（#2564 L7） | 見「blocked 原因、dangerous rm 與問卷巡邏」 |
+| `dangerous_rm::{notice, notify_once, observe_screen, …}` | `internal/lifecycle/dangerousrm`（#2564 L7） | 同上 |
 | `compaction::{record, codex_screen_note, is_note, is_compact_command}` | **P3-2i** | `record` 與 `codex_screen_note` 寫 DB／經 hook；`is_note`、`is_compact_command` 只給 `record` 用 |
 | `handoff::{bot_handed_off_to, project_handed_off_to, refuse, footprint}` | **P3-2i／P3-2f** | 讀寫 DB（`live_projects`、`handed_off_to`） |
 
@@ -1320,7 +1323,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 - `Host.ContextLost(reason="resume_mismatch")` 的實作必須寫出與 Rust 同文字的 system note：`⚠️ 接不回原本的對話（接回去之後，實際回報的對話跟原本要接的不是同一個），已經開了新的對話——前面的脈絡沒有帶過來。`（`crates/am-lifecycle/src/lifecycle/start.rs:1110-1128`，前綴常數 `start.rs:1155`）。目前 `hookproc` 只斷言呼叫，note 文字未驗（`agy_tests.rs:117`，待接線）。
 - `Host.AdoptStatuslineModel` 的正式實作**不可再寫 `runs.runtime_model`**：非 child bot 的寫入已由 `hookproc.adoptStatuslineModel` 完成，兩者二選一，由 hookproc 寫。child bot 待接線：Rust 同時改 child 設定（`daemon/src/app_ports_p13.rs` 的 `child_runtime_follow`，見 `daemon/src/agy_live.rs:127-137`）；Go 的 `adoptStatuslineModel` 對 child 跳過寫入，接線前 child 的 `runtime_model` 不會跟著 statusLine 更新。
-- `RunOverlayProvider.BlockedReason`（`lcaux/background_jobs.go`）的生產實作尚未接：實作時改呼叫 `hookproc.Processor.BlockedReasonOf`。`BlockedReasonOf` 目前只涵蓋 Rust `blocked_reason::of` 裡 agy 的兩個分支（依 Rust 順序）：① agy 權限標籤（`Paused.AgyLabel`，`agy_dialog`）；② agy 確認中旗標（`AgyBusy.ToolConfirmationPending`，`agy_dialog`，不看 `agent_status`）。未涵蓋、待移植：`dangerous_rm`、`codex_model_migration` 各對話框、claude 的 `session_paused` 強制選單與 `permission_prompt`、`codex_async_question`（P3-2i／P3-2j）。`agent_status=blocked` 的守門在 `RunJSON`（lcaux）；Rust `of` 本身不看狀態。
+- `RunOverlayProvider.BlockedReason`（`lcaux/background_jobs.go`）讀 `internal/lifecycle/blockedreason`（見「blocked 原因、dangerous rm 與問卷巡邏」）。`hookproc.Processor.BlockedReasonOf` 只涵蓋 agy 的兩個分支，正式路徑不用它。`agent_status=blocked` 的守門在 `RunJSON`（lcaux）；Rust `of` 本身不看狀態。
 - 遠端 m4p 的 statusLine spool 排空（`agy_tests.rs:260-307`）：`spoolreplay.DrainRemote` 未接進 hookproc harness，待接線。
 - 對話資料夾路徑政策（brain 目錄與 statusLine 摘要路徑，`agy_tests.rs:135-167`）由 `Host.TranscriptAllowed`／`LocalTranscriptAllowed` 決定；生產實作的逐案對照待接線，hookproc 測試只用 fake。
 - `failed` 狀態、寬限（`expect_interrupt_echo`）與 echo 回收屬 `stop.Service`；hookproc 的 `Interrupts` 只記 `interrupted` 呼叫，`interrupt_hook_tests.rs:131-140、246、338` 待接 `stop.Service` 後補逐案斷言。
@@ -1784,7 +1787,7 @@ incidents 的純測試 16 條（`supervisor/incidents.rs` 的 `mod tests`）：`
 - `snapshot` 的 `status_json`、`quota_snapshot_json`、`due_actions_snapshot`、`release_triage_health`、`timing::snapshot`、背景工作的 `LocalAccountView`：由組裝端注入，Go 端未移植。
 - `health::snapshot`、`queue_health_change`、`role_state`（DB 版）：對應 `role_state_reads_the_evidence…`、`role_state_also_reads_the_screen…`、`a_failed_health_inbox_insert…`、`a_request_queued_for_a_responder…`。
 - 依 Rust 原始碼掃描的測試（`every_kind_written_to_the_inbox_has_its_own_routing_branch`、`the_owner_definition_lives_in_exactly_one_place`）：需要 `scripts/ci-rules.tsv` 登記來源檔，兩條都是待辦：寫入端 Go 化後補上 Go 原始碼掃描，並在 `scripts/ci-rules.tsv` 登記來源檔（尚未登記，目前沒有對應測試）。
-- `incidents::the_remote_retry_schedule_is_minutes_not_seconds` 測的是 `shim_refresh::REMOTE_RETRY_WAITS`，不屬於本段，留給 shim_refresh 的單。
+- `incidents::the_remote_retry_schedule_is_minutes_not_seconds` 測的是 `shim_refresh::REMOTE_RETRY_WAITS`，不屬於本段；Go 對應是 `shimrefresh.RetryWaits`，測試還沒轉譯。
 
 ## P3 維護窗口、核准接手與閒置回收（P3-3d，`internal/supervisor/maint`、`internal/supervisor/idlesleep`）
 
@@ -2361,7 +2364,7 @@ Rust `api_bot` 的 `runner`、`adapter`、`completion`、`sweeper` 移植。Rust
 - 背景工作只有一個迴圈 `mgr.LoopName`（`host-supervisor`）：組裝端把 `Manager.Run` 掛進 core 的 loops。`Run` 之前 `Apply` 只登記主機、不連線；`Run` 開始才為每台起 supervisor，連上後的 `HostConnected` hook 也由它追蹤；ctx 取消時收掉全部 master 並等每個 worker 與 hook 結束才返回，之後不再起新連線。
 - replay／shadow：`SSH` 或 `Exec` 的 `PortMode()` 是 replay 時，mgr 不起 supervisor、不跑 ssh 與遠端腳本；主機狀態固定 `Error: mgr.ReplayError`（「shadow 模式不連主機」），`Reconnect` 立即回同一訊息（不碰檔案、不等連線，ctx 已取消也一樣），`ControlForward` 直接拒絕；Reconnect／Remove／Shutdown 的清理不刪 `.ctl`／`.sock`（不是自己建的）。
 - 主機輪詢與 mgrHooks（#2553 段二，`internal/hosts/hostloops`）：`hostloops.New(Deps)` 給五個迴圈，名稱即 W0 `knownLoops` 的 W6 列：`tools-detect`（佇列式一次性偵測，對照 `tools::spawn_detect`：成功推 `HostChanged`＋`BaselineDetected`，superseded 只記 info；排隊中的同主機只跑一次）、`tools-alias-poller`（60 秒；有快取且本機或已連線才 poll，alias 集合變了才排偵測）、`host-baseline-poller`（6 小時；連著的主機排偵測）、`herdr-version-poller`（60 秒；每台各自 45 秒上限，卡住的一台不拖別台；到期或停止時取消探測並等 worker 收回才返回，取消後不再呼叫 Refresh；mgr 為 replay 時遠端主機不探測、不刷新）、`remote-perms-poller`（連上時排一次收權限，失敗或有一顆收不成就欠著、每 5 分鐘補跑；腳本逐字對照 `remote_perms.rs`）。每個迴圈 ctx 取消時等自己起的工作結束才返回，之後的請求丟棄。`hostloops.Hooks` 實作 `mgr.Hooks`：`HostConnected` 照 Rust 順序 reconcile →（成功才）relay rearm → `AfterConnect.BeforeDetect`（events global、hookrecv replay）→ 排偵測 → `BeforeTighten`（remote purge、shim refresh）→ 排收權限 → `AfterTighten`（remote guard）→ 等啟動就緒 → autostart（帶 reconciled）；`SetLocalHerdrConnected` 存在 `LocalHerdrConnected()`，供 `MgrHosts.Local`。組裝順序：`NewHooks` → `mgr.New(Hooks: hooks)` → `hostloops.New(Deps{Hosts: MgrHosts{…, Local: hooks.LocalHerdrConnected}, DetectHooks: hooks, …})` → `hooks.Attach(set)`；轉接器 `MgrHosts`、`ToolsDetector`、`ToolsAliases`、`MgrVersions` 同套件。`MgrVersions` 對本機只看自己的 `Exec`：注入的 Exec 是 replay 時本機也不探測。
-- cmd 接線（#2553）：`wireHosts` 建唯一的 `hostauth`（`SetExec(c.rt.HostExec)`）與 `tools.Cache`，`wireHostConns` 組 mgr（SSH 用 `denyPort`，shadow 一律 replay）與 hostloops，把 `host-supervisor` 與五個輪詢迴圈掛進 `c.loops`。連上後的掛點由 `hostConnPeers` 轉交（`Identities`、`Events`、`Reconcile`、`RearmRelay`、`BeforeDetect`、`BeforeTighten`、`AfterTighten`、`Autostart`），擁有者接好前列在 `hostConnGaps`（`Identities`、`Events` 已由 W6 #2525 接上）：未接的 Reconcile 視為失敗（不 rearm、autostart 帶 unreconciled），其餘只記 warn；`WaitStartupReady` 直接等 `c.state.Startup`。
+- cmd 接線（#2553）：`wireHosts` 建唯一的 `hostauth`（`SetExec(c.rt.HostExec)`）與 `tools.Cache`，`wireHostConns` 組 mgr（SSH 用 `denyPort`，shadow 一律 replay）與 hostloops，把 `host-supervisor` 與五個輪詢迴圈掛進 `c.loops`。連上後的掛點由 `hostConnPeers` 轉交（`Identities`、`Events`、`Reconcile`、`RearmRelay`、`BeforeDetect`、`BeforeTighten`（remote purge）、`RefreshShims`、`AfterTighten`、`Autostart`），擁有者接好前列在 `hostConnGaps`（`Identities`、`Events`、`RefreshShims` 已由 #2525 接上）：未接的 Reconcile 視為失敗（不 rearm、autostart 帶 unreconciled），其餘只記 warn；`WaitStartupReady` 直接等 `c.state.Startup`。
 - Hooks：`IsSharedHost`、`HostChanged`、`HostConnected`（post-connect，ctx 於斷線時取消）、`ForgetHostObservations`、`HostRemoved`、`SetLocalHerdrConnected`；app 層接線屬後續段。
 - 對照表：`reports/go-p3-5b-test-mapping.tsv`（第三段起的狀態以該檔為準）。
 
@@ -2435,7 +2438,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
   - Suggest（`wire_api_suggest.go`）：`c.api.suggest.store` 是 core 唯一一顆 `promptsuggestion.Store`，同一顆接給 `Runtime.Suggest`、`c.lcRun.peers.PromptSuggestion`（`/api/state` 與 bot_status 的投影）與 `c.events.in.Prompt`（run 離開 idle 的 Forget、idle 邊的 OnIdle）。30 秒巡邏的 `ObserveSweep` 與 `RetainRuns` 等 `events.in.ObserveRunScreen`／`RetainRunState` 掛上。
 - `GET /api/state`（`wire_api_state.go`）：`apiStateSources` 同時是 `stateview.Sources` 與 `BaselineSource`，只持有 `*core`，每個方法在呼叫當下才讀欄位，`wireAPI` 之後接上的也生效。第一步 `Config` 先查 `missing()`，只要有一項沒接，整條回 503 not_wired，`what` 為 `stateview.Sources: <缺項, …>`，不拿 nil／false／空清單充數。bot 視圖同樣由整份 state 裁出（含 `update_chains`、`codex_reset`、`github`、`limit_hit`），所以也一起擋。
   - core 還沒有實例的來源由 `c.api.state`（`apiStateInputs`）接收：負責的接線在自己的 `wire*` 指派一個欄位，缺項自動消失；早於 `wireAPI` 指派的值會保留。`ShimRefreshRecords`、`LowPriorityScreensRecords` 是寫入端旗標：讀取端已接（`IncidentState`、`lowpriority`），但沒有人寫入時表永遠是空的，不能當成「沒有」。
-  - 各項的負責單寫在 `missing()` 的 `owner`。Go 完全沒有實作的：`policy_rev` 指紋、shim_refresh、cli_update、update_chain、codex_reset、herdr_upgrade、deploy_wait。
+  - 各項的負責單寫在 `missing()` 的 `owner`。Go 完全沒有實作的：`policy_rev` 指紋、cli_update、update_chain、codex_reset、herdr_upgrade、deploy_wait。
   - 設定（`create_request_id`、`auto_low_priority`、`identities`、`host_baseline`、送出插話的兩個開關）一律讀 `c.hosts.cfg`，影子模式那是 `c.shadowRoot` 裡的複本。
   - 與 Rust 的差異：`limit_hit` 逐顆呼叫 `TryLimitHitForBot`（Rust 批次版與單筆版結果相同，批次只省查詢，也多了補寫失敗 5 秒內不重試）；影子的 herdr shim 讀 `c.shadowRoot` 底下的 bot 目錄，那裡沒有檔案，有 run 的本機 bot 會判成陳舊（`role_pending`），影子比對要排除。
 - `Configure` 不要求的 ConfigWriter（`Config`）、Hosts 不給替身、留 nil：handler 既有的 nil 守門直接回 503 not_wired（`what=projects` 等）。給替身會讓錯誤走 `cfgErr`→`up()` 變成 502，`RemoteCanonicalDir` 的 `known=false` 還會被誤報成 404 host。
@@ -2937,6 +2940,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
   - 具名的待接輸入：`c.lcRun.captureHookless`（無 hook 的 adopted pane 擷取）、`c.events.in.ExternalTurns`、`peers.ScheduleCodexNoticeCapture`、`c.lcSend.peers.AgyImagesBegin`；未接時分別記 warn 或回 `ErrNotWired`。
 - start 與 stop 共用 core 的同一顆 `intents.Holds`；主機 fence 一律來自 hostauth，換代後舊 fence 的 `RunIfCurrent`／`ExecIfCurrent` 不執行。
 - 對照表：`reports/go-p3-2518-test-mapping.tsv`。
+
+### blocked 原因、dangerous rm 與問卷巡邏（#2564 L7，`wire_lifecycle_prompts.go`）
+
+- `wireLifecyclePrompts` 排在 `api_pending` 之後，單一實例放 `c.prompts`：`reasons`（`blockedreason.Tracker`）、`dangerous`／`dangerousWatch`（`dangerousrm`）、`survey`（`surveydismiss.Dismisser`）、`codexMigration`、`watcher`（`surveywatch.Watcher`）。codex 非同步提問沿用 `c.pending.codexAsync`，`blockedreason` 的提問原因就存在那一顆，不另存。
+- 指派：`c.events.in` 的 `DangerousRm`、`DangerousBlock`、`Survey`、`CodexMigration`、`CodexQuestions`、`BlockedReasons`、`FalseBlocked`；`c.lcObs.peers.blocked`；`c.lcRun.peers` 的 `BlockedReason`、`SurveyLoop`；`c.lcSend.peers.DangerousRmNotify`；`c.misc.push` 的 `BlockedText`（先取待答題目，沒有才用 blocked 原因，同 Rust `blocked_line`）。`FalseBlocked` 與巡邏的選單觀察在呼叫當下取 `c.lcObs.hooks.runtime()` 的 `observed.Tracker`，沒接齊回 `errObsNotWired`。
+- `survey-watcher`：60 秒一輪的選單觀察與 10 秒一輪的問卷巡邏，任一邊 panic 就一起收掉、由外層重啟。送鍵的只有問卷（`surveydismiss`）、Resume 選單（`prompt.ResumeMenu`）與 codex cwd 提示，影子模式只由 `ReplayHerdr` 記錄。問卷目標以主機 fence 的 generation 代替 Rust 的 `socket_path`，主機換代就不送。
+- dangerous rm 的通知只記在行程記憶體，同一句警語＋同一個指令只講一次；daemon 重啟時框還開著會再講一次（同 Rust）。daemon 從不替使用者按。
+- 還沒接：Session paused 的觀察（Go 沒有 `runners/session_paused`）——接 `events.in.SessionPause` 的值多提供 `Observe(ctx, run)`，巡邏就會呼叫；`c.prompts.retainRuns` 等 `events.in.RetainRunState`；`messages.Service` 接上前，確認框的系統訊息只留 warn。
 
 ### W5 分享與預覽接線（#2524）
 

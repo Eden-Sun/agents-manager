@@ -292,6 +292,7 @@ func (e hostEvents) BaselineDetected(ctx context.Context, host string, fence por
 func (e hostEvents) ForgetHostObservations(ctx context.Context, host string) {
 	e.c.hosts.tools.Forget(host)
 	e.c.hostSvc.baselines.Forget(host)
+	e.c.sup.w.Incidents.SetRemoteShimStale(host, nil)
 	e.c.hosts.guards.SetHost(host, nil)
 	e.c.forgetHostServices(ctx, host)
 	e.c.lcTurn.loginNeed.ForgetHost(host)

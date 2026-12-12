@@ -16,7 +16,11 @@ type LocalLink struct {
 
 func (l *LocalLink) StatusOf(name string) (mgr.Status, bool) {
 	if name == hosts.LocalHost {
-		return mgr.Status{Connected: l.Local != nil && l.Local()}, true
+		var st mgr.Status
+		if l.Remote != nil {
+			st, _ = l.Remote.StatusOf(name)
+		}
+		return mgr.Status{Connected: l.Local != nil && l.Local(), Error: st.Error}, true
 	}
 	if l.Remote == nil {
 		return mgr.Status{}, false

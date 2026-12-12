@@ -51,6 +51,16 @@ func (c *ModelsCache) Evict() {
 	}
 }
 
+func (c *ModelsCache) ForgetHost(host string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.entries {
+		if strings.HasPrefix(k, host+"/") {
+			delete(c.entries, k)
+		}
+	}
+}
+
 func (c *ModelsCache) ForgetIdentity(name string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

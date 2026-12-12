@@ -266,11 +266,14 @@ func (m *ResumeMenu) AcceptOn(ctx context.Context, run db.Run, c Client) (bool, 
 	return ok, err
 }
 
-func (m *ResumeMenu) giveUp(run db.Run, reason string) error {
+func (m *ResumeMenu) FirstGiveUp(runID, reason string) bool {
 	m.mu.Lock()
-	first := m.gaveUp.firstTime(run.ID, reason, m.d.Clock.MonoNow())
-	m.mu.Unlock()
-	if first {
+	defer m.mu.Unlock()
+	return m.gaveUp.firstTime(runID, reason, m.d.Clock.MonoNow())
+}
+
+func (m *ResumeMenu) giveUp(run db.Run, reason string) error {
+	if m.FirstGiveUp(run.ID, reason) {
 		slog.Warn("冷快取的 Resume 選單沒有自動確認，保持 cold_resume_pending", "run", run.ID, "bot", run.BotID, "reason", reason)
 	}
 	return ErrColdResumePending

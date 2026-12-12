@@ -45,7 +45,6 @@ var runGaps = map[string]string{
 	"peers.StartLauncher": "#2490：Launcher 已接；還缺 Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
 	"guards.Spawn":        "W2 #2521：遠端守門熱更新已建好，host 領域把 c.hosts.conns.peers.AfterTighten 指到 c.lcRun.guards.Spawn",
-	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
 }
 
 type runAuthority struct {

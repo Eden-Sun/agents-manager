@@ -24,11 +24,13 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/ghauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/hostshell"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitykind"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/loginassist"
 	rq "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shellidentity"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/shimrefresh"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/toolinstall"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/shellstream"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/spawnhints"
@@ -55,6 +57,9 @@ type hostServicesWiring struct {
 	github    ghauth.Service
 	agy       *rq.AgyDeps
 	muse      *rq.MuseDeps
+
+	identityKinds *identitykind.Service
+	shims         *shimrefresh.Service
 }
 
 func init() {
@@ -76,6 +81,12 @@ func wireHostServices(c *core) error {
 		return err
 	}
 	wireHostMuse(c)
+	if err := wireHostIdentityKinds(c); err != nil {
+		return err
+	}
+	if err := wireHostShims(c); err != nil {
+		return err
+	}
 	w := &c.hostSvc
 	gh, err := ghauth.New(ghauth.Deps{Hosts: c.hosts.auth, Exec: c.rt.HostExec, HTTP: c.deny, Clock: c.rt.Clock, Tasks: c.rt.BgTasks})
 	if err != nil {
@@ -96,6 +107,7 @@ func wireHostServices(c *core) error {
 	rt.ShellIDs = w.shellIDs
 	rt.Due = cclass.BulkDue{Bulk: w.bulk}
 	cclass.Configure(*rt)
+	c.api.state.Hosts = c.hostsList
 	c.api.state.RestartBatch = w.bulk.RunningBatch
 	c.onShutdown = append(c.onShutdown, w.bulk.Close, hostcrud.Unbind, hostlogin.Reset, hostgh.Reset)
 	return nil
@@ -187,6 +199,7 @@ func (c *core) forgetHostServices(ctx context.Context, host string) {
 			}
 		}
 	}
+	c.run.modelsCache.ForgetHost(host)
 	w.shells.ForgetHost(host)
 	w.assist.ForgetHost(host)
 }
