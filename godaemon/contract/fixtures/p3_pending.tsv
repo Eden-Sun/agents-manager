@@ -31,8 +31,7 @@ GET	/api/bots/{id}/abort	P3-4n-b #2502
 PUT	/api/bots/{id}/abort	P3-4n-b #2502	
 PATCH	/api/bots/{id}/abort	P3-4n-b #2502	
 DELETE	/api/bots/{id}/abort	P3-4n-b #2502	
-GET	/api/build/remote	unassigned	未列入任何 P3 單
-PUT	/api/build/remote	unassigned	未列入任何 P3 單
+PUT	/api/build/remote	unassigned	config.Store 還不擁有 [build]（#2564 M15 留下）；擁有後接在 internal/api/buildremote，密碼檔照 Rust commit_remote
 POST	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
@@ -114,7 +113,6 @@ GET	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/build/remote/test	unassigned	未列入任何 P3 單
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -233,7 +231,6 @@ GET	/api/changelog	unassigned	邏輯在 P3-4l #2451（已關），缺路由接�
 GET	/api/changelog/translation	P3-5i #2469	
 POST	/api/changelog/translation	P3-5i #2469	
 POST	/internal/emit	go-404	Go 入口一律 404、不轉發
-POST	/api/build/remote/install-toolchain	unassigned	未列入任何 P3 單
 GET	/ws	unassigned	internal/ws 已在 P3-0d #2416 完成但未接正式路由
 GET	/api/bots/{id}/interrupt	P3-4n-b #2502	
 PUT	/api/bots/{id}/interrupt	P3-4n-b #2502	

@@ -27,9 +27,13 @@ func checkIdentity(r remoteCfg) error {
 		return nil
 	}
 	if _, err := os.Stat(r.IdentityFile); err != nil {
-		return fmt.Errorf("[build.remote] identity_file 找不到：%s", r.IdentityFile)
+		return identityMissing(r)
 	}
 	return nil
+}
+
+func identityMissing(r remoteCfg) error {
+	return fmt.Errorf("[build.remote] identity_file 找不到：%s", r.IdentityFile)
 }
 
 func sshCommand(r remoteCfg, a sshAuth) command {
