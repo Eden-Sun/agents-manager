@@ -423,9 +423,11 @@ go_swap_run() {
     check_eq "起始：Go 在跑" go "$(live_engine)"
     health_sha "$AGM_E2E_OLD_SHA" && ok "起始：daemon 回報舊 sha" || bad "起始：daemon 沒有回報舊 sha"
     BOTS_BEFORE=$(bot_count)
+    pgrep -af agents-managerd > "$S/pids-before-swap.txt" 2>/dev/null || true
     probe_start swap
     SWAP_RC=$(go_swap_cmd; echo $?)
     probe_stop "Go→Go 換版"
+    [ "$SWAP_RC" = 0 ] || { echo "swap rc=${SWAP_RC}；pids:" >&2; cat "$S/pids-before-swap.txt" >&2; tail -8 "$S/swap.out" >&2; }
     check_eq "Go→Go 換版 rc=0" 0 "$SWAP_RC"
     check_eq "換版後 Go 在跑" go "$(live_engine)"
     check_eq "換版後跑的是新 build（binary hash）" "$GO_NEW_HASH" "$(exe_hash)"
