@@ -1,12 +1,9 @@
 package quotaapi
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
@@ -116,6 +114,9 @@ func serve(ready func(*Runtime) bool, h handler) http.Handler {
 			return
 		}
 		out, err := h(rt, r)
+		if axumbody.Refuse(w, r, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, errToRust):
 			deps.Proxy(w, r)
@@ -204,23 +205,6 @@ func flag(v string) bool {
 		return true
 	}
 	return false
-}
-
-func decodeBody(r *http.Request, v any) bool {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	rest := r.Body
-	r.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(raw), rest), rest}
-	if err != nil || len(raw) > maxBody {
-		return false
-	}
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || (mt != "application/json" && (!strings.HasPrefix(mt, "application/") || !strings.HasSuffix(mt, "+json"))) {
-		return false
-	}
-	return serdejson.Unmarshal(raw, v) == nil
 }
 
 func write(w http.ResponseWriter, status int, v any) {

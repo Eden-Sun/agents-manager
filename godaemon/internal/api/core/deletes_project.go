@@ -113,7 +113,7 @@ func finishProjectDelete(ctx context.Context, rt *Runtime, id, host string, held
 	gate := rt.ExpertGate(host)
 	gate.Lock()
 	defer gate.Unlock()
-	intent, err := rt.Intents.Begin(ctx, "delete_project", id, host, map[string]any{"bots": snapshot, "requested_by": requestedBy})
+	intent, err := rt.Intents.Begin(ctx, "delete_project", id, host, map[string]any{"bots": snapshot, "requested_by": intentRequester(requestedBy)})
 	if err != nil {
 		return nil, err
 	}
