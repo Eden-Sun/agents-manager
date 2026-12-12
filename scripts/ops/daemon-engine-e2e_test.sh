@@ -427,7 +427,7 @@ go_swap_run() {
     probe_start swap
     SWAP_RC=$(go_swap_cmd; echo $?)
     probe_stop "Go→Go 換版"
-    [ "$SWAP_RC" = 0 ] || { echo "swap rc=${SWAP_RC}；pids:" >&2; cat "$S/pids-before-swap.txt" >&2; tail -8 "$S/swap.out" >&2; }
+    [ "$SWAP_RC" = 0 ] || { echo "swap rc=${SWAP_RC}；pids:" >&2; cat "$S/pids-before-swap.txt" >&2; tail -8 "$S/swap.out" >&2; ls -li "$DATA/daemon.lock" >&2; grep FLOCK /proc/locks | head -20 >&2; ls -l "/proc/$(live_pid "$AM_GO_BIN")/fd" 2>&1 | head -30 >&2; }
     check_eq "Go→Go 換版 rc=0" 0 "$SWAP_RC"
     check_eq "換版後 Go 在跑" go "$(live_engine)"
     check_eq "換版後跑的是新 build（binary hash）" "$GO_NEW_HASH" "$(exe_hash)"
