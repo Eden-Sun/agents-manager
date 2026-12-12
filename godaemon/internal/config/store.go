@@ -49,14 +49,28 @@ func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Stor
 	if err != nil {
 		return nil, err
 	}
-	if base != nil {
-		cfg, err := parseFile(base)
-		if err != nil {
+	if base == nil {
+		if base, err = s.createDefault(ctx); err != nil {
 			return nil, err
 		}
-		s.cfg, s.base = cfg, base
 	}
+	cfg, err := parseFile(base)
+	if err != nil {
+		return nil, err
+	}
+	s.cfg, s.base = cfg, base
 	return s, nil
+}
+
+func (s *Store) createDefault(ctx context.Context) ([]byte, error) {
+	text, err := renderOwned([]byte{}, DefaultConfig())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.fs.WriteFileAtomic(ctx, s.path, text, 0o600); err != nil {
+		return nil, fmt.Errorf("create %s: %w", s.path, err)
+	}
+	return s.readDisk(ctx)
 }
 
 func shadowTarget(path string) (string, error) {

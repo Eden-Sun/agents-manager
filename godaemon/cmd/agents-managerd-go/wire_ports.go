@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 
@@ -19,16 +20,8 @@ import (
 )
 
 var pendingPorts = map[string]string{
-	"ConfigReader":     "W6",
-	"HostRuntime":      "W6",
-	"RunPaneReader":    "W6",
-	"StyledPaneReader": "W6",
-	"PaneProbe":        "W6",
-	"KindProbe":        "W6",
-	"QuotaAccess":      "W2",
-	"SystemMessages":   "W1D",
-	"DaemonConnection": "W6",
-	"ConfigProjection": "W6",
+	"QuotaAccess":    "W2",
+	"SystemMessages": "W1D",
 }
 
 func newRuntimeSet(c *core) ports.RuntimeSet {
@@ -73,14 +66,30 @@ func (m runtimeMeta) BootID() string            { return m.c.state.BootID() }
 func (runtimeMeta) Isolated() bool              { return true }
 func (m runtimeMeta) Shutdown() <-chan struct{} { return m.c.state.Shutdown() }
 
-type denyPort struct{ calls atomic.Int64 }
+type denyPort struct {
+	calls atomic.Int64
+	mu    sync.Mutex
+	by    map[string]int64
+}
 
 func (d *denyPort) refuse(what string) error {
 	d.calls.Add(1)
+	d.mu.Lock()
+	if d.by == nil {
+		d.by = map[string]int64{}
+	}
+	d.by[what]++
+	d.mu.Unlock()
 	return ports.NewPortError(ports.PortUnavailable, "shadow 模式不對外："+what)
 }
 
 func (d *denyPort) Calls() int64 { return d.calls.Load() }
+
+func (d *denyPort) CallsFor(what string) int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.by[what]
+}
 
 func (*denyPort) PortMode() ports.Mode { return ports.ModeReplay }
 

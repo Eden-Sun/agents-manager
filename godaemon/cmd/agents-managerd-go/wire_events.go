@@ -100,7 +100,6 @@ type eventsInputs struct {
 
 var pendingEventInputs = map[string]string{
 	"TurnChanged":    "W1D #2529（messages.Service.TurnChanged）",
-	"Sessions":       "W6 #2525（各主機 herdr client、連線狀態）",
 	"DangerousRm":    "W1C #2520（dangerous_rm 狀態）",
 	"DangerousBlock": "W1C #2520（dangerous_rm 擋下通知）",
 	"Observers":      "W3 #2522（go/2480m idlesleep ObserveStatus）",
@@ -119,14 +118,9 @@ var pendingEventInputs = map[string]string{
 	"Prompt":         "W1B #2519（prompt suggestion）",
 	"Composer":       "W1B #2519（go/2470c composerdraft）",
 	"Queue":          "W1B #2519（queue.Service 的 flush／deferred live）",
-	"Restart":        "W6 #2525（update restart 排程）",
 	"Transcript":     "W1C #2520（閒置時同步 transcript）",
 	"Reconcile":      "W2 #2521（reconcile.Runner）",
-	"RunSessions":    "W6 #2525（Rust App::session_for_run：run.herdr_session，空的退回 session_for_bot）",
 
-	"MainSession":           "W6 #2525（[server].herdr_session）",
-	"MainConnected":         "W6 #2525（app.connected＋emit_daemon_status）",
-	"RefreshHerdrVersion":   "W6 #2525（refresh_herdr_version）",
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
 	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
@@ -557,6 +551,13 @@ func wireEvents(c *core) error {
 		return err
 	}
 	c.events.ws = handler
+	h := c.hostEventInputs()
+	c.events.in.Sessions = h.Sessions
+	c.events.in.RunSessions = h.Sessions
+	c.events.in.Restart = h.Restart
+	c.events.in.MainSession = h.MainSession
+	c.events.in.MainConnected = h.MainConnected
+	c.events.in.RefreshHerdrVersion = h.RefreshHerdrVersion
 	if len(openFields(c.events.status)) == 0 && c.rt.HostRuntime != nil {
 		c.events.project = botstatus.New(botstatus.Deps{
 			Store:      c.store,

@@ -88,20 +88,26 @@ func TestObserveRuntimeRefusesUntilEveryHardDependencyIsAssigned(t *testing.T) {
 	if !reflect.DeepEqual(obsRequired, required) {
 		t.Fatalf("obsRequired = %v, want %v", obsRequired, required)
 	}
-	if c.rt.EventSink == nil {
-		t.Fatal("W8 assigns rt.EventSink in the shadow assembly")
+	if c.rt.EventSink == nil || c.rt.PaneProbe == nil {
+		t.Fatal("W8 assigns rt.EventSink and W6 assigns rt.PaneProbe in the shadow assembly")
 	}
 	if c.rt.TurnClose == nil {
 		t.Fatal("W1E assigns rt.TurnClose in the shadow assembly")
 	}
 	open := []string{
 		"queue", "nudges", "owed", "loss", "interrupts", "background", "alerts",
-		"messages", "progress", "rt.PaneProbe",
+		"messages", "progress",
 	}
 	if want := "缺 " + strings.Join(open, "、"); !strings.Contains(err.Error(), want) {
 		t.Errorf("the refusal must name exactly the open dependencies %q: %v", want, err)
 	}
 	bindEveryObservePeer(t, c)
+	probe := c.rt.PaneProbe
+	c.rt.PaneProbe = nil
+	if err := h.ProcessFor(context.Background(), hookrecv.HookBody{}, nil); !errors.Is(err, errObsNotWired) || !strings.Contains(err.Error(), "缺 rt.PaneProbe") {
+		t.Fatalf("a hook must be refused while rt.PaneProbe is open, got %v", err)
+	}
+	c.rt.PaneProbe = probe
 	c.rt.TurnClose = nil
 	err = h.ProcessFor(context.Background(), hookrecv.HookBody{}, nil)
 	if !errors.Is(err, errObsNotWired) || !strings.Contains(err.Error(), "缺 rt.TurnClose") {
@@ -130,7 +136,7 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "child", "claims",
 		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile", "relays",
-		"remoteHomes", "rt.PaneProbe", "sessions", "statusline", "tools",
+		"remoteHomes", "sessions", "statusline", "tools",
 	}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)

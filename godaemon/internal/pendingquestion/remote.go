@@ -63,7 +63,7 @@ func (c *TailCache) release(s *tailSlot) {
 	c.mu.Unlock()
 }
 
-func (c *TailCache) ReadThrough(key string, clock func() time.Time, fetch func() (string, bool)) (log string, ok, fresh bool) {
+func (c *TailCache) ReadThrough(ctx context.Context, key string, clock func() time.Time, fetch func() (string, bool)) (log string, ok, fresh bool) {
 	s := c.slot(key, clock())
 	defer c.release(s)
 	s.mu.Lock()
@@ -71,7 +71,13 @@ func (c *TailCache) ReadThrough(key string, clock func() time.Time, fetch func()
 	if s.has && clock().Sub(s.at) < FreshFor {
 		return s.log, s.ok, false
 	}
+	if ctx.Err() != nil {
+		return "", false, false
+	}
 	log, ok = fetch()
+	if ctx.Err() != nil {
+		return "", false, false
+	}
 	s.has, s.at, s.log, s.ok = true, clock(), log, ok
 	return log, ok, true
 }
@@ -129,7 +135,7 @@ func (r *Remote) PendingTail(ctx context.Context, bot db.Bot, run db.Run, host s
 	}
 	key := CacheKey(run.ID, run.StartedAt, run.PaneID, host, fence.HostID, fence.Generation, session)
 	moved := false
-	log, ok, fresh := r.Cache.ReadThrough(key, func() time.Time { return r.Clock(run.ID) }, func() (string, bool) {
+	log, ok, fresh := r.Cache.ReadThrough(ctx, key, func() time.Time { return r.Clock(run.ID) }, func() (string, bool) {
 		log, ok := Bounded(ctx, r.Timeout, func(ctx context.Context) (string, bool, error) {
 			return r.D.TailForSession(ctx, bot, run, host, session, TailBytes)
 		})

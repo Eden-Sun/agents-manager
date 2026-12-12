@@ -64,14 +64,44 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 	}
 }
 
-func TestMissingFileIsRefusedBecauseRustWouldWriteAWholeDefaultFile(t *testing.T) {
+func TestAMissingConfigIsCreatedInPlaceOnFirstLaunchLikeRust(t *testing.T) {
 	path := scratch(t, "")
-	err := openStore(t, path).Update(context.Background(), setHerdr("x"))
-	if !errors.Is(err, config.ErrUnportedRewrite) {
-		t.Fatalf("want ErrUnportedRewrite, got %v", err)
+	s := openStore(t, path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("a missing config must be written on open: %v", err)
 	}
-	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
-		t.Fatal("refused write must not create the file")
+	if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+	created, _ := os.ReadFile(path)
+	got, err := config.Parse(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := config.DefaultConfig(); got.Server.HerdrSession != want.Server.HerdrSession || got.Server.Listen != want.Server.Listen {
+		t.Fatalf("created config is not the default:\n%s", created)
+	}
+	if err := s.Update(context.Background(), setHerdr("x")); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if !strings.Contains(string(raw), `herdr_session = "x"`) {
+		t.Fatalf("update after creation:\n%s", raw)
+	}
+}
+
+func TestADanglingSymlinkIsNotReplacedByADefaultConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.Symlink(filepath.Join(dir, "gone.toml"), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.OpenShadowStore(context.Background(), path, localfs.New()); err == nil {
+		t.Fatal("an unresolvable symlink must be refused")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gone.toml")); !os.IsNotExist(err) {
+		t.Fatal("the link target must not be recreated")
 	}
 }
 
