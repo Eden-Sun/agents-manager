@@ -9,7 +9,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -86,12 +85,12 @@ func resolveRelayTarget(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	if !decodeQuery(w, r, axumjson.Need("target", &target)) {
 		return
 	}
-	p := principal(r)
-	if p.Kind != auth.Bot {
+	sender, ok := principal(r).CallerBot()
+	if !ok {
 		writeErr(w, bad("relay resolution requires a bot principal"))
 		return
 	}
-	out, err := resolveTarget(r.Context(), rt, p.BotID, target)
+	out, err := resolveTarget(r.Context(), rt, sender, target)
 	if err != nil {
 		writeErr(w, err)
 		return

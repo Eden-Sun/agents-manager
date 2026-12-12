@@ -51,7 +51,8 @@ func invalidLineage(field, message string) *apiError {
 func lineageRead(ep endpoint) endpoint {
 	return func(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
 		p, _ := auth.FromContext(r.Context())
-		if !utf8.ValidString(r.PathValue("id")) || (p.Kind == auth.Bot && !deps.P2GroupEnabled(lineage.Group)) {
+		_, bot := p.CallerBot()
+		if !utf8.ValidString(r.PathValue("id")) || (bot && !deps.P2GroupEnabled(lineage.Group)) {
 			deps.Proxy(w, r)
 			return nil
 		}

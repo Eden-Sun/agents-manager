@@ -61,6 +61,8 @@ func (rv Resolver) Check(p Principal, r *http.Request) *Rejection {
 		return nil
 	case Bot:
 		return rv.botCheck(p.BotID, r)
+	case Child:
+		return rv.childCheck(p, r)
 	case Unauthenticated:
 		return unauthorized()
 	}

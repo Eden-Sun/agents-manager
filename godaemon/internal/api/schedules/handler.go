@@ -27,7 +27,8 @@ func init() {
 
 func BotReadStaysOnRust(r *http.Request) bool {
 	p, _ := auth.FromContext(r.Context())
-	return p.Kind == auth.Bot && !deps.P2GroupEnabled(group)
+	_, bot := p.CallerBot()
+	return bot && !deps.P2GroupEnabled(group)
 }
 
 func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
