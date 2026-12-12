@@ -209,7 +209,7 @@ for t in dirname env; do
     ln -s "$(command -v "$t")" "$tmp/probe-bin/$t"
 done
 gr env PATH="$tmp/fake:$tmp/probe-bin" bash scripts/go-remote.sh --probe
-[ "$rc" = 0 ] || bad "--probe 沒有 timeout 時仍可透過 SSH 探測，rc=$rc：$(cat "$tmp/err")"
+[ "$rc" = 0 ] || bad "--probe 沒有 timeout 時仍可透過 SSH 探測，rc=${rc}：$(cat "$tmp/err")"
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

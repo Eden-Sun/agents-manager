@@ -266,7 +266,7 @@ test_health_fail() {
     rc=$(cd "$S" && bash "$HERE/daemon-swap.sh" --sha "$sha" --old "$old_sha" --old-hash "$old_hash" --owner e2e --checkout "$AGM_E2E_CHECKOUT" --approval ap-e2e --engine go >"$S/swap.out" 2>&1; echo $?)
     export STUB_HEALTH_RC=0
     probe_stop "自動退回（health 失敗）"
-    if [ "$rc" != 0 ]; then ok "Go 健康檢查失敗：換版回報失敗（rc=$rc）"; else bad "Go 健康檢查失敗卻 rc=0"; fi
+    if [ "$rc" != 0 ]; then ok "Go 健康檢查失敗：換版回報失敗（rc=${rc}）"; else bad "Go 健康檢查失敗卻 rc=0"; fi
     check "log 寫明 health 失敗並退回" "ROLLBACK requested: health 失敗" "$S/swap.out"
     check_eq "退回後 Rust 在跑" rust "$(live_engine)"
     check_cmp "退回後 Rust 執行檔逐位元組與換版前相同" "$S/before.rust" "$AM_RUST_BIN"
@@ -317,7 +317,7 @@ PY
     sleep 2
     local sp
     sp=$(live_pid "$AM_GO_BIN")
-    if [ -n "$sp" ] && ! curl -s -m 2 -o /dev/null "http://127.0.0.1:${PORT}/api/session"; then ok "卡住的 Go：持鎖、不監聽"; else bad "卡住的 Go 沒有就位（pid=$sp）"; fi
+    if [ -n "$sp" ] && ! curl -s -m 2 -o /dev/null "http://127.0.0.1:${PORT}/api/session"; then ok "卡住的 Go：持鎖、不監聽"; else bad "卡住的 Go 沒有就位（pid=${sp}）"; fi
     rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
     check_eq "卡住不監聽時 rollback-rust 放行（rc=0）" 0 "$rc"
     check_eq "退回後 Rust 在跑" rust "$(live_engine)"
@@ -341,7 +341,7 @@ PY
     sleep 2
     local sp rc
     sp=$(live_pid "$AM_GO_BIN")
-    [ -n "$sp" ] && [ -e "$S/slow.started" ] && ok "卡住的 Go：無視 SIGTERM、持鎖" || bad "無視 SIGTERM 的 Go 沒有就位（pid=$sp）"
+    [ -n "$sp" ] && [ -e "$S/slow.started" ] && ok "卡住的 Go：無視 SIGTERM、持鎖" || bad "無視 SIGTERM 的 Go 沒有就位（pid=${sp}）"
     rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
     check_eq "等 60 秒內自己結束的 Go：rollback-rust 放行（rc=0）" 0 "$rc"
     [ -e "$S/slow.clean" ] && ok "Go 自己結束（沒有被 KILL 在 30 秒時砍掉）" || bad "Go 被提前 KILL（結束標記不存在）"
