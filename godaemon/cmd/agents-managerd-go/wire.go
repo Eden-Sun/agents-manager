@@ -119,6 +119,7 @@ var domains = []domain{
 	{"lifecycle_poll", wireLifecyclePoll},
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
+	{"lifecycle_agyimages", wireLifecycleAgyImages},
 	{"runners", wireRunners},
 	{"lifecycle_turnerr", wireLifecycleTurnErr},
 	{"lifecycle_observe_bind", wireLifecycleObserveBind},
