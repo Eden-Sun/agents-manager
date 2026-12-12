@@ -69,7 +69,7 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			old := c0.api.state.GitHub
 			c0.api.state.GitHub = nil
 			restore = func() { c0.api.state.GitHub = old }
-			what = stateSourcesWhat(apiStateSources{c0})
+			what = "github"
 		case "messages":
 			old := c0.lcRun.peers.Messages
 			c0.lcRun.peers.Messages = nil
