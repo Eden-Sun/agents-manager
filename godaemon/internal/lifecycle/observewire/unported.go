@@ -1,13 +1,9 @@
 package observewire
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 var ErrUnported = errors.New("not ported to Go yet")
@@ -38,16 +34,4 @@ func (u *Unported) Calls(what string) int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.calls[what]
-}
-
-func (u *Unported) MarkClaudeLimitHit(context.Context, db.Bot, string) error {
-	return u.hit("turn_error.mark_claude_limit_hit")
-}
-
-func (u *Unported) MarkAgyLimitHit(context.Context, db.Bot, string) error {
-	return u.hit("turn_error.mark_agy_limit_hit")
-}
-
-func (u *Unported) AfterAPIStopFailure(ports.BotID, ports.RunID) {
-	_ = u.hit("lifecycle.api_error_nudge.after_stop_failure")
 }

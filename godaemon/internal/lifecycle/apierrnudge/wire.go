@@ -19,6 +19,7 @@ type Wire struct {
 	QueueNudge  func(ctx context.Context, conv, bot, text, crid, from string) (string, error)
 	FlushQueue  func(bot ports.BotID)
 	Go          func(fn func())
+	Lifetime    context.Context
 }
 
 func (w Wire) Service() *Service {
@@ -33,7 +34,8 @@ func (w Wire) Service() *Service {
 		return &at
 	}}
 	return NewService(Deps{
-		State: New(),
+		State:    New(),
+		Lifetime: w.Lifetime,
 		Sleep: func(ctx context.Context, d time.Duration) bool {
 			select {
 			case <-w.Clock.After(d):
@@ -69,6 +71,17 @@ func (w Wire) Service() *Service {
 
 func (s *Service) AfterAPIStopFailure(bot ports.BotID, run ports.RunID) {
 	s.AfterStopFailure(context.Background(), string(bot), string(run))
+}
+
+func (s *Service) CaptureAfterFallback(ctx context.Context, bot ports.BotID, run ports.RunID) error {
+	captured, err := s.d.Capture(ctx, string(bot), string(run))
+	if err != nil {
+		return err
+	}
+	if captured {
+		s.Arm(ctx, string(bot), string(run))
+	}
+	return nil
 }
 
 func (s *Service) CancelAPIErrorNudge(bot ports.BotID) { s.Cancel(string(bot)) }

@@ -154,20 +154,19 @@ type quotaHosts struct{}
 func (quotaHosts) IsCurrent(*quota.Fence) bool { return true }
 
 type env struct {
-	t        *testing.T
-	store    *db.CoreStore
-	home     string
-	auth     *hostauth.Manager
-	herdr    *portstest.FakeHerdrPort
-	sink     *portstest.FakeEventSink
-	probe    *portstest.FakePaneProbe
-	rec      *recorder
-	unported *Unported
-	gaps     *gaps
-	roots    RootDeps
-	clients  RunClients
-	counts   *lcaux.BackgroundCounts
-	clock    *portstest.FakeClock
+	t       *testing.T
+	store   *db.CoreStore
+	home    string
+	auth    *hostauth.Manager
+	herdr   *portstest.FakeHerdrPort
+	sink    *portstest.FakeEventSink
+	probe   *portstest.FakePaneProbe
+	rec     *recorder
+	gaps    *gaps
+	roots   RootDeps
+	clients RunClients
+	counts  *lcaux.BackgroundCounts
+	clock   *portstest.FakeClock
 }
 
 func newEnv(t *testing.T) *env {
@@ -177,7 +176,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, store: store, home: home, rec: &recorder{}, unported: NewUnported(), gaps: &gaps{calls: map[string]int{}}}
+	e := &env{t: t, store: store, home: home, rec: &recorder{}, gaps: &gaps{calls: map[string]int{}}}
 	e.auth = hostauth.New(home, hostauth.Hooks{})
 	e.auth.Apply([]hosts.HostCfg{{Name: "far", SSH: "far.example", HerdrSession: "am"}})
 	log := portstest.NewCallLog()
@@ -253,7 +252,7 @@ func (e *env) hookHost() hookproc.Host {
 		Roots: e.roots, Hosts: e.auth, Sink: e.sink, Messages: e.rec, Queue: e.rec, KeepWarm: e.rec, Loss: e.rec,
 		Nudges: e.rec, Reconcile: e.rec, Progress: e.rec, Claims: e.rec, Owed: e.rec, Tools: nil, Quotas: store,
 		QuotaIDs: quotaIDs{}, Limits: e.rec, Agy: e.gaps, Notices: e.rec, Permission: e.gaps, Asks: e.gaps,
-		LimitHits: e.unported, APIErrors: e.unported, Statusline: e.gaps, Background: e.gaps,
+		Statusline: e.gaps, Background: e.gaps,
 	})
 }
 
@@ -653,22 +652,6 @@ func TestSetQuotaLandsInTheQuotaStore(t *testing.T) {
 	if _, ok := store.Get(quota.QuotaKey("local", "claude")); !ok {
 		t.Fatal("the quota did not reach the store")
 	}
-}
-
-func TestUnportedPathsRefuseInsteadOfReportingSuccess(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	h := e.hookHost()
-	for name, err := range map[string]error{
-		"claude": h.MarkClaudeLimitHit(ctx, e.bot("b"), "limit"),
-		"agy":    h.MarkAgyLimitHit(ctx, e.bot("ba"), "limit"),
-	} {
-		if !errors.Is(err, ErrUnported) {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-	h.AfterAPIStopFailure("b", "r")
-	eq(t, e.unported.Calls("lifecycle.api_error_nudge.after_stop_failure"), 1, "the nudge gap was asked")
 }
 
 type gaps struct{ calls map[string]int }

@@ -110,14 +110,12 @@ var obsFallbackNotes = map[string]string{
 	"quotas":       "W2 #2521：quota.Store 單一實例未指派，暫用 observe 自建的一顆（只寫 shadow DB）",
 	"agyBusy":      "W1D #2539：agybusy.Tracker 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
 	"relays":       "W1B #2519：agentrelay.Store 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
-	"limitHits":    "L5（#2564）：turn_error 的 mark_claude_limit_hit／mark_agy_limit_hit 尚無 Go 實作，回 Unported",
-	"apiErrors":    "L5（#2564）：api_error_nudge 的 after_stop_failure 尚無 Go 實作，不補續行提示",
 	"rt.EventSink": "W8 #2526",
 	"rt.TurnClose": "W1E #2530",
 	"rt.PaneProbe": "W6 #2525",
 }
 
-var obsUnported = []string{"limitHits", "apiErrors"}
+var obsUnported = []string{}
 
 func (p *obsPeers) bindTurn(ledger *cacheclock.Clock, warm observewire.WarmCompacts) {
 	p.mu.Lock()
