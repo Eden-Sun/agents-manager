@@ -191,6 +191,8 @@ crates/am-base/src/herdr_shim.rs|daemon,go|@rust|@default
 crates/am-base/src/herdr.rs|daemon,go|@rust|@default
 crates/am-base/src/tools.rs|daemon,go|@rust|@default
 crates/am-base/src/host_baseline.rs|daemon,go|@rust|@default
+crates/am-base/src/host_baseline/apply.rs|daemon,go|@rust|@default
+crates/am-base/src/host_baseline/auto.rs|daemon,go|@rust|@default
 crates/am-base/src/bulk_restart.rs|daemon,go|@rust|@default
 crates/am-base/src/shim_refresh.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/setup.rs|daemon,go|@rust|@default
