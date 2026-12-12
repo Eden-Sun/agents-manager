@@ -116,20 +116,57 @@ gr bash scripts/go-remote.sh go build -o out ./cmd/agents-managerd-go
 grep -q '警告.*沒有 index.html' "$tmp/err" || bad "編 agents-managerd-go 而 dist 沒有 index.html 要警告：$(cat "$tmp/err")"
 printf 'page\n' >"$repo/$web/index.html"
 printf 'js\n' >"$repo/$web/assets/a b.js"
-for c in "go build -o out ./cmd/agents-managerd-go" "env GOOS=darwin go build ./cmd/agents-managerd-go" "go build -o out ./..."; do
-    # shellcheck disable=SC2086
-    gr bash scripts/go-remote.sh $c
-    { [ "$(cat "$d/$web/index.html")" = page ] && [ "$(cat "$d/$web/assets/a b.js")" = js ]; } || bad "$c 要把被忽略的網頁檔一併送去"
-    ! grep -q '警告' "$tmp/err" || bad "$c 有網頁檔時不該警告"
-done
-for c in "go test ./..." "go vet ./cmd/agents-managerd-go" "go build ./..." "go build -o /dev/null ./cmd/agents-managerd-go"; do
-    # shellcheck disable=SC2086
-    gr bash scripts/go-remote.sh $c
-    [ ! -e "$d/$web/index.html" ] || bad "$c 不產出執行檔，不可多送網頁檔，免得測試多傳檔、快取鍵改變"
-    ! grep -q '警告' "$tmp/err" || bad "$c 不產出執行檔，不該警告"
-done
+sent() {
+    local what="$*"
+    gr bash scripts/go-remote.sh "$@"
+    { [ "$(cat "$d/$web/index.html")" = page ] && [ "$(cat "$d/$web/assets/a b.js")" = js ]; } || bad "$what 要把被忽略的網頁檔一併送去"
+    ! grep -q '警告' "$tmp/err" || bad "$what 有網頁檔時不該警告"
+}
+kept() {
+    local what="$*"
+    gr bash scripts/go-remote.sh "$@"
+    [ ! -e "$d/$web/index.html" ] || bad "$what 不產出 agents-managerd-go，不可多送網頁檔，免得測試多傳檔、快取鍵改變"
+    ! grep -q '警告' "$tmp/err" || bad "$what 不產出 agents-managerd-go，不該警告"
+}
+mkdir -p "$repo/godaemon/cmd/agents-managerd-go"
+printf 'package main\n' >"$repo/godaemon/cmd/agents-managerd-go/main.go"
+sent go build -o out ./cmd/agents-managerd-go
+sent env GOOS=darwin go build ./cmd/agents-managerd-go
+sent go build -o out ./...
+sent go build -tags x -o=bin/ ./cmd/...
+sent go install ./...
+sent go install ./cmd/...
+sent go -C cmd/agents-managerd-go build .
+sent go -C cmd/agents-managerd-go build
+sent go build -C cmd -o x ./agents-managerd-go/../agents-managerd-go
+sent go build github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go
+sent go build -o x cmd/agents-managerd-go/main.go
+sent go run ./cmd/agents-managerd-go --port 1
+sent sh -c 'go vet ./... && go build -o "out" ./cmd/agents-managerd-go'
+sent bash -c 'cd cmd && go build ./agents-managerd-go'
+kept go test ./...
+kept go test -run 'go build agents-managerd-go' ./...
+kept go vet ./cmd/agents-managerd-go
+kept go build ./...
+kept go build ./cmd/agents-managerd-go ./cmd/cutover-diff
+kept go build -o bin/ ./internal/...
+kept go build -o agents-managerd-go ./cmd/cutover-diff
+kept go install ./cmd/cutover-diff
+kept go run ./cmd/cutover-diff agents-managerd-go
+kept go build -o /dev/null ./cmd/agents-managerd-go
+kept go build -o=/dev/null ./cmd/agents-managerd-go
+kept sh -c 'go test ./cmd/agents-managerd-go; echo go build agents-managerd-go'
 gr bash scripts/go-remote.sh --no-sync go build -o out ./cmd/agents-managerd-go
 grep -q '警告.*沒有 index.html' "$tmp/err" || bad "--no-sync 沿用沒有網頁檔的目錄編執行檔時要警告"
+
+mkdir -p "$tmp/badgit"
+printf '#!/bin/sh\ncase " $* " in *" ls-files "*) printf "godaemon/x.go\\0"; exit 128 ;; esac\nexit 0\n' >"$tmp/badgit/git"
+chmod +x "$tmp/badgit/git"
+for c in "go version" "go build -o out ./cmd/agents-managerd-go"; do
+    # shellcheck disable=SC2086
+    gr sh -c 'PATH="$1:$PATH"; shift; exec "$@"' _ "$tmp/badgit" bash scripts/go-remote.sh $c
+    [ "$rc" = 128 ] || bad "git ls-files 失敗（${c}）要當同步失敗，不可拿不完整的工作樹繼續，rc=$rc"
+done
 
 gr env FAKE_SSH_FAIL=1 bash scripts/go-remote.sh go version
 [ "$rc" = 75 ] || bad "連不上要 exit 75，got $rc"

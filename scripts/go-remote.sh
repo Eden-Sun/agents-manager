@@ -49,11 +49,94 @@ fi
 [ "$mode" = probe ] && exit 0
 
 dist=godaemon/internal/webui/dist
+norm_dir() {
+    local IFS=/ part out=()
+    set -f
+    for part in $1; do
+        case "$part" in
+            '' | .) ;;
+            ..) [ "${#out[@]}" -gt 0 ] && unset "out[$((${#out[@]} - 1))]" ;;
+            *) out+=("$part") ;;
+        esac
+    done
+    set +f
+    printf '%s' "${out[*]-}"
+}
+
+webbase=
+builds_web() {
+    local target=cmd/agents-managerd-go base="$webbase" sub='' out='' pkgs=() pkg line words old hit=1
+    while [ "$#" -gt 0 ] && [ "${1##*/}" != go ]; do
+        case "${1##*/}" in
+            sh | bash | zsh)
+                while [ "$#" -gt 1 ]; do
+                    case "$1" in -c | -[a-z]*c) break ;; esac
+                    shift
+                done
+                [ "$#" -gt 1 ] || return 1
+                old="$webbase"
+                while IFS= read -r line; do
+                    read -r -a words <<<"${line//[\"\'()]/ }"
+                    [ "${#words[@]}" -gt 0 ] || continue
+                    if [ "${words[0]}" = cd ]; then
+                        webbase="$(norm_dir "$webbase/${words[1]-}")"
+                    elif builds_web "${words[@]}"; then
+                        hit=0
+                    fi
+                done <<<"$(printf '%s\n' "$2" | tr ';&|' '\n\n\n')"
+                webbase="$old"
+                return "$hit"
+                ;;
+            cd) return 1 ;;
+        esac
+        shift
+    done
+    [ "$#" -gt 1 ] || return 1
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -C | --C) [ "$#" -gt 1 ] || return 1; base="$base/$2"; shift ;;
+            -C=* | --C=*) base="$base/${1#*=}" ;;
+            -o | --o) out="${2-}"; [ "$#" -gt 1 ] && shift ;;
+            -o=* | --o=*) out="${1#*=}" ;;
+            -p | -tags | -ldflags | -gcflags | -asmflags | -gccgoflags | -mod | -modfile | -overlay | -pgo | -pkgdir | -toolexec | -buildmode | -compiler | -installsuffix | -covermode | -coverpkg | -exec)
+                [ "$#" -gt 1 ] && shift ;;
+            -*) ;;
+            *)
+                if [ -z "$sub" ]; then
+                    case "$1" in build | install | run) sub="$1" ;; *) return 1 ;; esac
+                else
+                    pkgs+=("$1")
+                    [ "$sub" = run ] && break
+                fi
+                ;;
+        esac
+        shift
+    done
+    [ -n "$sub" ] && [ "$out" != /dev/null ] || return 1
+    [ "${#pkgs[@]}" -gt 0 ] || pkgs=(.)
+    [ "$sub" = build ] && [ -z "$out" ] && [ "${#pkgs[@]}" -gt 1 ] && [ "${pkgs[0]%.go}" = "${pkgs[0]}" ] && return 1
+    for pkg in "${pkgs[@]}"; do
+        case "$pkg" in *.go) case "$pkg" in */*) pkg="${pkg%/*}" ;; *) pkg=. ;; esac ;; esac
+        case "$pkg" in
+            github.com/Eden-Sun/agents-manager/godaemon*) pkg="$(norm_dir "${pkg#github.com/Eden-Sun/agents-manager/godaemon}")" ;;
+            all) pkg=... ;;
+            *) pkg="$(norm_dir "$base/$pkg")" ;;
+        esac
+        case "$pkg" in
+            "$target" | "$target/...") return 0 ;;
+            *...*)
+                [ "$sub" = build ] && [ -z "$out" ] && continue
+                # shellcheck disable=SC2254
+                case "$target" in ${pkg//.../*}) return 0 ;; esac
+                ;;
+        esac
+    done
+    return 1
+}
+
 webbin=
-case " $* " in
-    *" -o /dev/null "* | *" -o=/dev/null "*) ;;
-    *"go build "*agents-managerd-go* | *"go install "*agents-managerd-go* | *"go run "*agents-managerd-go* | *"go build -o"*"..."* | *"go build "*" -o"*"..."*) webbin=1 ;;
-esac
+if builds_web "$@"; then webbin=1; fi
 
 owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
 owner="${owner//[^A-Za-z0-9._-]/_}"
@@ -69,7 +152,7 @@ if [ "$mode" = run ] || [ "$mode" = sync ]; then
     (
         cd "$ROOT"
         {
-            git ls-files -co --exclude-standard -z
+            git ls-files -co --exclude-standard -z || exit
             if [ -n "$webbin" ] && [ -d "$dist" ]; then find "$dist" -type f ! -name .gitkeep -print0; fi
         } |
             while IFS= read -r -d '' f; do
