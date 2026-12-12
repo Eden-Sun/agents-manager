@@ -62,6 +62,7 @@ func TestShareSiteResolvesALocalShareBotFromTheShadowDB(t *testing.T) {
 	if _, err := admin.Resolve(wireCtx, c.share.site, "nope"); !errors.Is(err, admin.ErrNotShareBot) {
 		t.Fatalf("%v", err)
 	}
+	c.share.sources.botLinks = nil
 	if got, err := c.share.env.ShareStatus(wireCtx, "b1"); !errors.Is(err, admin.ErrNotWired) || got != "" {
 		t.Fatalf("with no herdr link wired the lamp is not_wired, never disconnected: %q %v", got, err)
 	}
@@ -200,6 +201,7 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 
 func TestSharePromptsAndSettingsBindAfterAssembly(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.share.sources.prompts = nil
 	if out := c.share.env.SendShareMessage(wireCtx, "b", "text", "request", "token"); out.Kind != portal.SendNotWired {
 		t.Fatal(out)
 	}

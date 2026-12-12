@@ -54,10 +54,20 @@ func TestPreviewEnvsRefuseUnknownSessionsAndNeverLeaveTheShadow(t *testing.T) {
 
 func TestPreviewProxyIsClosedUntilExternalAccessIsWired(t *testing.T) {
 	c := shadowCore(t, nil)
+	wired := c.preview.sources.access
+	c.preview.sources.access = nil
 	w := httptest.NewRecorder()
 	c.preview.proxy.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil))
 	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"reason":"not_wired"`) {
 		t.Fatalf("the preview proxy must refuse every request, got %d", w.Code)
+	}
+	c.preview.sources.access = wired
+	w = httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://agm.example/", nil)
+	r.RemoteAddr = "100.64.0.9:44321"
+	c.preview.proxy.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || w.Body.String() != `{"error":"external_access_disabled"}`+"\n" {
+		t.Fatalf("external access wired and closed: the Rust answer is 403 external_access_disabled, got %d %q", w.Code, w.Body.String())
 	}
 }
 
@@ -87,8 +97,8 @@ func TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen(t *testin
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	if code, body := ticket(); code != http.StatusServiceUnavailable || !strings.Contains(body, `"reason":"not_wired"`) {
-		t.Fatalf("%d %s", code, body)
+	if code, body := ticket(); code != http.StatusConflict || !strings.Contains(body, "preview_not_running") {
+		t.Fatalf("a wired service with no preview row answers like Rust's not_running: %d %s", code, body)
 	}
 	wireExec(t, c, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1','/w','p','m4p','t')")
 	wireExec(t, c, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('b1','p1','b1','claude','tok','t')")
