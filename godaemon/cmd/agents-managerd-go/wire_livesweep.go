@@ -133,6 +133,37 @@ func (c *core) residentServices(ctx context.Context, run db.Run, pane string) ui
 	return lcaux.Services(ctx, lcaux.ServicesDeps{Store: c.store, Herdr: c.rt.HerdrPort, HostRun: c.rt.HostRuntime, HostExec: c.rt.HostExec}, run, pane)
 }
 
+var sweepGaps = map[string]string{
+	"prompt_suggestion::retain_runs":           "promptsuggestion.Store 還沒有 core 實例（#2519），沒有帳可清",
+	"codex_model_migration::retain_runs":       "codexmigration.Tracker 還沒有 core 實例（#2529）",
+	"blocked_reason::retain_runs":              "blocked_reason 尚無 Go 實作（#2529）",
+	"tui_prompts::retain_survey_runs":          "surveydismiss.Dismisser 還沒有 core 實例（#2518）",
+	"recheck_status::retain_composer_warnings": "recheck.ComposerWarnings 還沒有 core 實例（#2529）",
+	"prompt_suggestion::observe_sweep":         "要 StyledPaneReader（#2525）與 promptsuggestion.Observer（#2519）",
+	"codex_live::sync_runtime":                 "codex_live 尚無 Go 實作（#2519）",
+	"prompt_cache::refresh_codex":              "promptcache.Refresher 還沒接 lineage 與 bot 主機來源，缺 native_session_id 時的 agent_get 補值也要一起（#2519）",
+}
+
+func (c *core) bindLivesweep() {
+	in := &c.events.in
+	if in.ObserveRunScreen == nil {
+		in.ObserveRunScreen = func(ctx context.Context, run db.Run, kind, screen string) {
+			c.livesweep.observer.Observe(ctx, run, kind, screen)
+		}
+	}
+	if in.RetainRunState == nil {
+		in.RetainRunState = c.retainRunState
+	}
+}
+
+func (c *core) retainRunState(ctx context.Context, active []string) {
+	c.livesweep.observer.Retain(ctx, active)
+	c.lcObs.compacting.RetainRuns(active)
+	c.lcTurn.ledger.RetainRuns(active)
+	c.run.promptCache.RetainRuns(active)
+	c.lcSend.send.RetainRuns(active)
+}
+
 func wireLivesweep(c *core) error {
 	if c.store == nil {
 		return errors.New("livesweep needs the core store")

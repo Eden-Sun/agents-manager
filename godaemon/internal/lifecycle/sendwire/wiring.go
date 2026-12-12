@@ -1,15 +1,11 @@
 package sendwire
 
 import (
-	"context"
 	"errors"
 	"reflect"
-	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/keepwarm"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agyinsert"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/deferredlive"
@@ -20,7 +16,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/owed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -30,9 +25,8 @@ type Env struct {
 	BootID   string
 	Events   prompt.Emitter
 	Holds    *intents.Holds
-	Cache    *cacheclock.Clock
 	Late     *lateproof.Service
-	KeepWarm func() prompt.KeepWarm
+	KeepWarm prompt.KeepWarm
 	Ext      func() Ext
 	Fast     bool
 }
@@ -44,7 +38,6 @@ type Wiring struct {
 	pace live.Pace
 
 	Delivery  delivery.Services
-	Late      *lateproof.Service
 	Owed      *owed.Service
 	Draft     composerdraft.Service
 	Held      *agyinsert.Held
@@ -66,15 +59,6 @@ type Wiring struct {
 	Steerer      *prompt.Steerer
 	Orchestrator *prompt.Orchestrator
 	DraftSubmit  *prompt.DraftSubmitter
-
-	Windows  *keepwarm.Windows
-	Cache    *cacheclock.Clock
-	KeepWarm *keepwarm.Service
-	Runner   *keepwarm.Runner
-
-	TurnControl ports.TurnControl
-	TurnClose   ports.TurnCloseServices
-	Status      turnclose.StatusEmitter
 }
 
 func (w *Wiring) ext() Ext {
@@ -89,8 +73,8 @@ func (w *Wiring) Missing() []string { return w.ext().Missing() }
 func (w *Wiring) PaneTypedMemo() *typedMemo { return w.memo }
 
 func Build(env Env) (*Wiring, error) {
-	if env.BootID == "" || absent(env.RT, env.Store, env.Events, env.Holds) {
-		return nil, errors.New("sendwire.Build：RT、Store、BootID、Events、Holds 必填")
+	if env.BootID == "" || absent(env.RT, env.Store, env.Events, env.Holds, env.Late, env.KeepWarm) {
+		return nil, errors.New("sendwire.Build：RT、Store、BootID、Events、Holds、Late、KeepWarm 必填")
 	}
 	rt := env.RT
 	if absent(rt.Clock, rt.BotLock, rt.BgTasks, rt.LocalFS, rt.DBContext, rt.RuntimeMeta) {
@@ -107,17 +91,17 @@ func Build(env Env) (*Wiring, error) {
 	w.Held = agyinsert.NewHeld()
 	if w.AgyInsert, err = agyinsert.NewInserter(agyinsert.Deps{
 		Store: env.Store, Clock: rt.Clock, Held: w.Held, Busy: agyBusy{w}, Host: agyInsertHost{w},
-		AgyDialog: agyScreen{w}.BlockingDialog, Recognizers: w.recognizers(),
+		AgyDialog: agyScreen{w}.BlockingDialog, Recognizers: w.Recognizers(),
 	}); err != nil {
 		return nil, err
 	}
-	w.Late = env.Late
-	if w.Late == nil {
-		w.Late = lateproof.New(lateproof.Deps{Store: env.Store, Clock: rt.Clock, Tasks: rt.BgTasks, Host: lateHost{w}})
+	cwd, err := prompt.NewCwdPrompt(prompt.CwdPromptDeps{Store: env.Store, Clock: rt.Clock, Hosts: hosts, Runs: runs, Fast: env.Fast})
+	if err != nil {
+		return nil, err
 	}
 	w.Delivery = delivery.Services{
 		Clock: rt.Clock, Files: rt.LocalFS, Host: deliveryHost{w}, DeadPanes: deadPanes{w}, AgyScreen: agyScreen{w},
-		AgyInsert: w.AgyInsert, Resume: deliveryResume{w}, CwdPrompt: cwdPrompt{w}, Notices: codexNotices{w},
+		AgyInsert: w.AgyInsert, Resume: deliveryResume{w}, CwdPrompt: cwd, Notices: codexNotices{w},
 		Marker: paneMarker{w}, Guard: promptGuard{w}, AgyState: w.AgyInsert, Late: lateBridge{w}, History: codexHistory{w},
 		Store: env.Store,
 	}
@@ -136,19 +120,19 @@ func Build(env Env) (*Wiring, error) {
 	w.Panes = queueDelivery{w}
 	if w.Owed, err = owed.New(owed.Deps{
 		Store: env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks,
-		Marker: owedMarker{w}, LateProof: w.Late, Queue: w.Queue, Events: msgs,
+		Marker: owedMarker{w}, LateProof: env.Late, Queue: w.Queue, Events: msgs,
 	}); err != nil {
 		return nil, err
 	}
 	if w.Guards, err = prompt.NewGuards(prompt.GuardDeps{
 		Store: env.Store, Clock: rt.Clock, Hosts: hosts, Runs: runs, Resume: w.Resume, Notes: msgs,
-		DangerousRm: dangerousRm{w}, Agy: agyDialogs{w}, Grok: grokTrust{w}, CwdPrompt: cwdPrompt{w},
+		DangerousRm: dangerousRm{w}, Agy: agyDialogs{w}, Grok: grokTrust{w}, CwdPrompt: cwd,
 		Codex: codexScreens{w}, Composer: w.Delivery, Fast: env.Fast,
 	}); err != nil {
 		return nil, err
 	}
 	w.Draft = composerdraft.Service{
-		Store: env.Store, Files: rt.LocalFS, Clock: rt.Clock, Host: deliveryHost{w}, Dialogs: agyDialogs{w}, Recognizers: w.recognizers(),
+		Store: env.Store, Files: rt.LocalFS, Clock: rt.Clock, Host: deliveryHost{w}, Dialogs: agyDialogs{w}, Recognizers: w.Recognizers(),
 	}
 	if w.Nudger, err = prompt.NewNudger(prompt.NudgeDeps{
 		Store: env.Store, Clock: rt.Clock, Locks: rt.BotLock, Tasks: rt.BgTasks, Files: rt.LocalFS,
@@ -181,22 +165,11 @@ func Build(env Env) (*Wiring, error) {
 	}); err != nil {
 		return nil, err
 	}
-	w.Windows = keepwarm.NewWindows(rt.Clock)
-	w.Cache = env.Cache
-	if w.Cache == nil {
-		w.Cache = cacheclock.New(w.Windows, rt.Clock)
-	}
-	w.TurnControl, w.TurnClose, w.Status = turnControl{w}, turnClose{w}, statusEmitter{w}
-	w.KeepWarm = keepwarm.New(keepwarm.Deps{
-		DB: rt.DBContext, Turns: w.TurnControl, Messages: systemMessages{w}, Events: eventSink{w}, Clock: rt.Clock,
-		Windows: w.Windows, Ledger: w.Cache,
-	})
-	w.Runner = keepwarm.NewRunner(rt.Clock, rt.BgTasks, rt.RuntimeMeta.Shutdown(), w.KeepWarm.Sweep)
 	if w.Orchestrator, err = prompt.NewOrchestrator(prompt.OrchestratorDeps{
 		Store: env.Store, Locks: rt.BotLock, Runs: runs, Prompts: w.Prompts, Guards: w.Guards, Resume: w.Resume,
 		Maintenance: maint, Owed: w.Owed, Interrupt: bridge, API: apiBots{w}, Ledger: ledgerIngest{w}, Shares: shares{w},
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
-		KeepWarm: keepWarmNote{w}, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
+		KeepWarm: env.KeepWarm, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
 		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
 		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
 	}); err != nil {
@@ -221,23 +194,9 @@ func absent(vs ...any) bool {
 	return false
 }
 
-func (w *Wiring) RunKeepWarm(ctx context.Context) {
-	tick := time.NewTicker(keepwarm.TickEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			w.Runner.Tick(ctx)
-		}
-	}
-}
-
 func (w *Wiring) RetainRuns(active []ports.RunID) {
 	w.memo.RetainRuns(active)
 	w.Held.RetainRuns(active)
-	w.Windows.RetainRuns(active)
 }
 
 func (w *Wiring) RetainBots(live []ports.BotID) {

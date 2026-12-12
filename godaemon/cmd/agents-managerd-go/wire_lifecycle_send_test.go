@@ -14,11 +14,8 @@ import (
 func TestSendDomainIsBuiltOnTheSharedCore(t *testing.T) {
 	c := shadowCore(t, nil)
 	s := c.lcSend
-	if s.send == nil || s.late == nil || s.keepWarm == nil {
+	if s.send == nil {
 		t.Fatalf("send wiring is incomplete: %+v", s)
-	}
-	if s.send.Late != s.late {
-		t.Fatal("the send domain must use the one late-proof service")
 	}
 	found, debts := false, false
 	for _, r := range c.recover {
@@ -57,8 +54,8 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 		t.Fatalf("the refused prompt reached out %d times", n)
 	}
 	called := ""
-	c.lcSend.peers.RelayQueueDenial = func(_ context.Context, turn ports.TurnID) (*string, error) { called = turn; return nil, nil }
-	if strings.Contains(strings.Join(c.lcSend.send.Missing(), ","), "RelayQueueDenial") || called != "" {
+	c.lcSend.peers.ArmStall = func(_ context.Context, _ ports.RunID, _ ports.BotID, turn ports.TurnID) { called = turn }
+	if strings.Contains(strings.Join(c.lcSend.send.Missing(), ","), "ArmStall") || called != "" {
 		t.Fatal("a peer assigned after wiring must be seen at call time")
 	}
 }
