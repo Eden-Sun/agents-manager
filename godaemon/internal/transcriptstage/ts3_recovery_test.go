@@ -259,7 +259,7 @@ func TestTS3StageFileCollisionCleansUpBackup(t *testing.T) {
 
 func TestPreservedSideCannotResumeEvenInSameIdentity(t *testing.T) {
 	projects := filepath.Join(t.TempDir(), "projects")
-	dir := filepath.Join(projects, "side.preserved-01")
+	dir := filepath.Join(projects, "side.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

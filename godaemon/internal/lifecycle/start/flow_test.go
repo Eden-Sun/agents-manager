@@ -558,9 +558,20 @@ func TestResumeRejectsPreservedRecordedPath(t *testing.T) {
 	e := newEnv(t, "")
 	bot := e.bot("excluded", "claude")
 	stoppedRun(e, bot.ID, sp("sid"))
-	e.exec("UPDATE runs SET transcript_path=? WHERE bot_id=?", "/cfg/projects/child.preserved-01/sid.jsonl", bot.ID)
+	e.exec("UPDATE runs SET transcript_path=? WHERE bot_id=?", "/cfg/projects/child.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV/sid.jsonl", bot.ID)
 	plan, failure, err := e.svc.NativeResumePlan(context.Background(), bot, "local", false, nil)
 	if err != nil || plan != nil || failure == nil || failure.Reason != "transcript_missing" {
+		t.Fatal(plan, failure, err)
+	}
+}
+
+func TestResumeAcceptsOrdinaryPreservedSubstring(t *testing.T) {
+	e := newEnv(t, "")
+	bot := e.bot("ordinary", "claude")
+	stoppedRun(e, bot.ID, sp("sid"))
+	e.exec("UPDATE runs SET transcript_path=? WHERE bot_id=?", "/cfg.preserved-work/projects/child/sid.jsonl", bot.ID)
+	plan, failure, err := e.svc.NativeResumePlan(context.Background(), bot, "local", false, nil)
+	if err != nil || plan == nil || failure != nil || plan.SessionID != "sid" {
 		t.Fatal(plan, failure, err)
 	}
 }

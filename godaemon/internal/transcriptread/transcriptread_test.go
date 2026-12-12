@@ -270,7 +270,7 @@ func TestReadTailReplacesEachInvalidSubpartLikeRust(t *testing.T) {
 
 func TestPreservedNeverRead(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "projects")
-	for _, name := range []string{"s.jsonl.preserved-01", "s.preserved-01/nested/data.jsonl"} {
+	for _, name := range []string{"s.jsonl.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV", "s.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV/nested/data.jsonl"} {
 		p := filepath.Join(root, "cwd", name)
 		write(t, p, "secret")
 		if wellShaped(p) || PathWithinRoots(ctx, files, p, []string{root}) {

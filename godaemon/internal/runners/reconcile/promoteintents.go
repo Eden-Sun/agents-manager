@@ -43,7 +43,7 @@ type PromotedBot struct {
 }
 
 type PromoteWorld interface {
-	PreserveCreated(ctx context.Context, id string, p map[string]any) error
+	RollbackPromote(ctx context.Context, id string, p map[string]any, why string) error
 	FinalizeStagedTranscript(ctx context.Context, id string, p map[string]any, source, dest, sessionID string, sourceIdentity, stagedIdentity *FileIdentity) error
 	ConfigHasBot(ctx context.Context, botID string) bool
 	CreatePromotedBot(ctx context.Context, bot PromotedBot) error
@@ -396,14 +396,12 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 	}
 	childLive := child != nil && child.DeletedAt == nil
 	if childLive && childActive != nil || intent.Step != nil && (*intent.Step == "staging" || *intent.Step == "preserve") {
-		if err := r.deps.World.PreserveCreated(ctx, intent.ID, p); err != nil {
-			return preserveRetry{err}
-		}
+		p["child_id"] = childID
 		why := whyChildNeverStopped
 		if childActive == nil {
 			why = "promote rolled back; staged copies preserved"
 		}
-		if err := r.deps.Intents.Abandon(ctx, intent.ID, why); err != nil {
+		if err := r.deps.World.RollbackPromote(ctx, intent.ID, p, why); err != nil {
 			return preserveRetry{err}
 		}
 		return nil

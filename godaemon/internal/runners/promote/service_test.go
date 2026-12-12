@@ -34,16 +34,17 @@ type fakeDeps struct {
 	cfgDir       string
 	nextID       int
 
-	intentErr     error
-	checkpointErr error
-	stopLockedErr error
-	stayRunning   bool
-	createErr     error
-	seedErr       error
-	startErr      error
-	stopErr       error
-	deleteErr     error
-	retireFails   int
+	intentErr      error
+	checkpointErr  error
+	stopLockedErr  error
+	stayRunning    bool
+	createErr      error
+	seedErr        error
+	startErr       error
+	stopErr        error
+	newStillActive bool
+	deleteErr      error
+	retireFails    int
 
 	hits map[string]func()
 
@@ -106,7 +107,13 @@ func (f *fakeDeps) NormalizeEffort(_ string, e *string) (*string, error) {
 	}
 	return e, nil
 }
-func (f *fakeDeps) ActiveRun(context.Context, string) (*ActiveRun, error) {
+func (f *fakeDeps) ActiveRun(_ context.Context, id string) (*ActiveRun, error) {
+	if id != f.child.ID {
+		if f.newStillActive || len(f.stoppedNew) == 0 && (len(f.started) > 0 || f.stopErr != nil) {
+			return &ActiveRun{ID: "new-run"}, nil
+		}
+		return nil, nil
+	}
 	if f.childStopped && !f.stayRunning {
 		return nil, nil
 	}
@@ -147,15 +154,20 @@ func (f *fakeDeps) NotifyPreserved(_ context.Context, _ Intent, paths []string) 
 	f.saved = append(f.saved, paths...)
 	return nil
 }
-func (f *fakeDeps) AbandonIntent(_ context.Context, _ Intent, why string) {
+func (f *fakeDeps) AbandonIntent(_ context.Context, _ Intent, why string) error {
 	f.abandoned = append(f.abandoned, why)
+	return nil
 }
 func (f *fakeDeps) CompleteIntent(context.Context, Intent) { f.completed = true }
 func (f *fakeDeps) SpawnRetry(_ Intent, why string)        { f.retries = append(f.retries, why) }
 func (f *fakeDeps) Checkpoint(context.Context, string, Located) error {
 	return f.checkpointErr
 }
-func (f *fakeDeps) StopBotLocked(context.Context, ports.BotLockGuard) error {
+func (f *fakeDeps) StopBotLocked(_ context.Context, g ports.BotLockGuard) error {
+	if g.BotID() != f.child.ID {
+		f.stoppedNew = append(f.stoppedNew, g.BotID())
+		return f.stopErr
+	}
 	if f.stopLockedErr != nil {
 		return f.stopLockedErr
 	}
@@ -191,10 +203,7 @@ func (f *fakeDeps) StartResume(_ context.Context, id string) (string, error) {
 	f.started = append(f.started, id)
 	return "run-new", nil
 }
-func (f *fakeDeps) StopBot(_ context.Context, id string) error {
-	f.stoppedNew = append(f.stoppedNew, id)
-	return f.stopErr
-}
+func (f *fakeDeps) TryLockBot(id string) (ports.BotLockGuard, bool) { return fakeGuard{id}, true }
 func (f *fakeDeps) DeleteBotFromConfig(_ context.Context, id string) error {
 	if f.deleteErr != nil {
 		return f.deleteErr
@@ -642,17 +651,28 @@ func TestARollbackThatCouldNotStopTheNewBotIsNotReportedAsRolledBack(t *testing.
 	if r.s.giveUpNewBot(context.Background(), Intent{}, "new", st, "test") {
 		t.Fatal("a new bot that could not be stopped was reported as rolled back")
 	}
+	if len(r.f.deleted) > 0 || !exists(r.dest()) {
+		t.Fatal("removed while stop failed")
+	}
 	r.f.stopErr = nil
 	r.f.deleteErr = errors.New("config locked")
-	st = testStage(r.src(), r.dest())
-	if err := st.stage(testSID); err != nil {
-		t.Fatal(err)
-	}
 	if r.s.giveUpNewBot(context.Background(), Intent{}, "new", st, "test") {
 		t.Fatal("a new bot left in config was reported as rolled back")
 	}
 	if !exists(r.dest()) {
 		t.Fatal("the copy a bot still in config resumes from was removed")
+	}
+}
+
+func TestRollbackRechecksActiveAfterStop(t *testing.T) {
+	r := newRig(t, true)
+	r.f.newStillActive = true
+	st := testStage(r.src(), r.dest())
+	if err := st.stage(testSID); err != nil {
+		t.Fatal(err)
+	}
+	if r.s.giveUpNewBot(context.Background(), Intent{}, "new", st, "test") || len(r.f.stoppedNew) != 1 || len(r.f.deleted) != 0 || !exists(r.dest()) || len(r.f.retries) != 1 {
+		t.Fatal("active bot must keep config and transcript pending retry")
 	}
 }
 

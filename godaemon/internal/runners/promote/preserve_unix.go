@@ -71,10 +71,7 @@ func (s *Staged) plan(path string) string {
 	return name
 }
 
-func (s *Staged) Preserve(allow func(string) error) ([]string, error) {
-	if err := s.record("preserve"); err != nil {
-		return nil, err
-	}
+func (s *Staged) preserve(allow func(string) error) ([]string, error) {
 	var paths []string
 	var failures []error
 	for i := len(s.Created) - 1; i >= 0; i-- {

@@ -46,15 +46,13 @@ func TestPreserveLateWritesAndReplay(t *testing.T) {
 	if err := os.Link(external, hard); err != nil {
 		t.Fatal(err)
 	}
-	st.Save = func(step string, p map[string]any) error {
-		if step != "preserve" {
-			t.Fatal(step)
+	paths, err := st.preserve(func(path string) error {
+		if path == side {
+			appendTo(t, r.dest(), "late")
+			mustWrite(t, filepath.Join(side, nested), "new")
 		}
-		appendTo(t, r.dest(), "late")
-		mustWrite(t, filepath.Join(side, nested), "new")
 		return nil
-	}
-	paths, err := st.Preserve(allowCopy)
+	})
 	if err != nil || len(paths) != 2 {
 		t.Fatal(paths, err)
 	}
@@ -74,7 +72,7 @@ func TestPreserveLateWritesAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, e := again.Preserve(allowCopy)
+	replay, e := again.preserve(allowCopy)
 	if e != nil || len(replay) != 2 || replay[1] != paths[1] || mustRead(t, r.dest()) != "replacement" {
 		t.Fatal(replay, e)
 	}
@@ -84,10 +82,10 @@ func TestPreserveCollisionAndGate(t *testing.T) {
 	st := stagedRig(t)
 	existing := filepath.Join(filepath.Dir(st.Dest), st.Saved[st.Dest])
 	mustWrite(t, existing, "other")
-	if _, err := st.Preserve(func(string) error { return errors.New("gate") }); err == nil || !exists(st.Dest) {
+	if _, err := st.preserve(func(string) error { return errors.New("gate") }); err == nil || !exists(st.Dest) {
 		t.Fatal("ignored write gate")
 	}
-	paths, err := st.Preserve(allowCopy)
+	paths, err := st.preserve(allowCopy)
 	if err != nil || len(paths) != 1 || paths[0] == existing || mustRead(t, existing) != "other" || mustRead(t, paths[0]) != mustRead(t, st.Source) || exists(st.Dest) {
 		t.Fatal(paths, err)
 	}
@@ -117,7 +115,7 @@ func TestPreserveRefusesUnownedEntries(t *testing.T) {
 					mustWrite(t, st.Dest, "other")
 				}
 			}
-			if _, err := st.Preserve(allowCopy); err == nil || !exists(st.Dest) || mustRead(t, st.Source) != before {
+			if _, err := st.preserve(allowCopy); err == nil || !exists(st.Dest) || mustRead(t, st.Source) != before {
 				t.Fatal("unowned entry changed")
 			}
 		})
@@ -156,7 +154,7 @@ func TestSidePublishNeverReplacesAnotherDirectory(t *testing.T) {
 	if err := st.stage(testSID); err == nil {
 		t.Fatal("overwrote existing directory")
 	}
-	paths, err := st.Preserve(allowCopy)
+	paths, err := st.preserve(allowCopy)
 	if err != nil || len(paths) != 2 || !exists(side) || exists(filepath.Join(side, "file")) || mustRead(t, filepath.Join(paths[0], "file")) != "src" {
 		t.Fatal(paths, err)
 	}
@@ -180,7 +178,7 @@ func TestFinalIdentitySurvivesInterruptedCommit(t *testing.T) {
 	if err := restart.Finalize(testSID); err != nil {
 		t.Fatal(err)
 	}
-	paths, err := restart.Preserve(allowCopy)
+	paths, err := restart.preserve(allowCopy)
 	if err != nil || len(paths) != 1 || mustRead(t, paths[0]) != mustRead(t, st.Source) {
 		t.Fatal(paths, err)
 	}
@@ -236,7 +234,7 @@ func TestPublishDoesNotAdoptSubstitutedTemp(t *testing.T) {
 }
 
 func TestPromoteRecordedPathRejectsPreservedTree(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "side.preserved-01", "child.jsonl")
+	p := filepath.Join(t.TempDir(), "side.preserved-01ARZ3NDEKTSV4RRFFQ69G5FAV", "child.jsonl")
 	mustWrite(t, p, "{}")
 	if _, err := PickRecorded("child", &p); err == nil {
 		t.Fatal("recorded preserved file accepted")

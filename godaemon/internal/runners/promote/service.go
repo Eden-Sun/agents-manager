@@ -69,7 +69,7 @@ type Deps interface {
 	BeginIntent(ctx context.Context, kind, botID string, payload map[string]any) (Intent, error)
 	SavePromote(ctx context.Context, in Intent, step string, payload map[string]any) error
 	NotifyPreserved(ctx context.Context, in Intent, paths []string) error
-	AbandonIntent(ctx context.Context, in Intent, why string)
+	AbandonIntent(ctx context.Context, in Intent, why string) error
 	CompleteIntent(ctx context.Context, in Intent)
 	SpawnRetry(in Intent, why string)
 	Checkpoint(ctx context.Context, runID string, l Located) error
@@ -79,7 +79,7 @@ type Deps interface {
 	AddBotToConfig(ctx context.Context, projectID string, b config.BotCfg) error
 	SeedSessionRun(ctx context.Context, childID, newID, sessionID, transcript string) error
 	StartResume(ctx context.Context, botID string) (string, error)
-	StopBot(ctx context.Context, botID string) error
+	TryLockBot(botID string) (ports.BotLockGuard, bool)
 	DeleteBotFromConfig(ctx context.Context, botID string) error
 	InsertSystemNote(ctx context.Context, botID, text string)
 	RetireChild(ctx context.Context, botID string) (retired bool, err error)
@@ -119,34 +119,69 @@ func (s *Service) giveUp(ctx context.Context, in Intent, st *Staged, why string)
 	if s.leaveToRecovery(in, why) {
 		return false
 	}
-	paths, err := st.Preserve(s.allow)
-	if len(paths) > 0 {
-		err = errors.Join(err, s.D.NotifyPreserved(ctx, in, paths))
-	}
-	if err != nil {
+	if err := s.Rollback(ctx, in, st, why); err != nil {
 		s.D.SpawnRetry(in, err.Error())
 		return false
 	}
-	s.D.AbandonIntent(ctx, in, why)
 	return true
 }
 
 func (s *Service) giveUpNewBot(ctx context.Context, in Intent, newID string, st *Staged, why string) bool {
-	if s.leaveToRecovery(in, why) {
-		return false
-	}
-	stopped := s.D.StopBot(ctx, newID) == nil
 	st.Payload["rollback_bot"] = true
+	st.Payload["new_id"] = newID
+	return s.giveUp(ctx, in, st, why)
+}
+
+func (s *Service) Rollback(ctx context.Context, in Intent, st *Staged, why string) error {
 	if err := st.record("preserve"); err != nil {
-		slog.Warn("cannot record promote rollback", "intent", in.ID, "error", err)
-		return false
+		return err
 	}
-	if err := s.D.DeleteBotFromConfig(ctx, newID); err != nil {
-		s.D.SpawnRetry(in, err.Error())
-		return false
+	if rollback, _ := st.Payload["rollback_bot"].(bool); rollback {
+		id, _ := st.Payload["new_id"].(string)
+		if id == "" || id == st.Payload["child_id"] {
+			return errors.New("invalid promote rollback target")
+		}
+		guard, ok := s.D.TryLockBot(id)
+		if !ok {
+			return errors.New("promoted bot is locked; retry rollback")
+		}
+		defer guard.Unlock()
+		if err := s.removePromoted(ctx, guard); err != nil {
+			return err
+		}
 	}
-	s.D.Emit(ctx, "bot_changed", map[string]any{"bot_id": newID})
-	return s.giveUp(ctx, in, st, why) && stopped
+	paths, err := st.preserve(s.allow)
+	if len(paths) > 0 {
+		err = errors.Join(err, s.D.NotifyPreserved(ctx, in, paths))
+	}
+	if err != nil {
+		return err
+	}
+	return s.D.AbandonIntent(ctx, in, why)
+}
+
+func (s *Service) removePromoted(ctx context.Context, guard ports.BotLockGuard) error {
+	id := guard.BotID()
+	active, err := s.D.ActiveRun(ctx, id)
+	if err != nil {
+		return err
+	}
+	if active != nil {
+		if err = s.D.StopBotLocked(ctx, guard); err != nil {
+			return err
+		}
+		if active, err = s.D.ActiveRun(ctx, id); err != nil {
+			return err
+		}
+		if active != nil {
+			return errors.New("promoted bot still active after stop")
+		}
+	}
+	if err = s.D.DeleteBotFromConfig(ctx, id); err != nil {
+		return err
+	}
+	s.D.Emit(ctx, "bot_changed", map[string]any{"bot_id": id})
+	return nil
 }
 
 func notFound(what string) error {

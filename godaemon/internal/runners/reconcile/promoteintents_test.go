@@ -18,6 +18,7 @@ import (
 const promoteSID = "11111111-2222-3333-4444-555555555555"
 
 type fakePromoteWorld struct {
+	intents     IntentStore
 	preserveErr error
 	e           *env
 	mu          sync.Mutex
@@ -43,12 +44,15 @@ func (w *fakePromoteWorld) note(s string) {
 	w.mu.Unlock()
 }
 
-func (w *fakePromoteWorld) PreserveCreated(_ context.Context, _ string, p map[string]any) error {
+func (w *fakePromoteWorld) RollbackPromote(ctx context.Context, id string, p map[string]any, why string) error {
 	w.note("preserve")
 	w.mu.Lock()
 	w.preserved, _ = p["created"].([]any)
 	w.mu.Unlock()
-	return w.preserveErr
+	if w.preserveErr != nil {
+		return w.preserveErr
+	}
+	return w.intents.Abandon(ctx, id, why)
 }
 
 func (w *fakePromoteWorld) FinalizeStagedTranscript(_ context.Context, _ string, _ map[string]any, source, dest, session string, src, staged *FileIdentity) error {
@@ -186,6 +190,7 @@ func newPromoteEnv(t *testing.T) *promoteEnv {
 	t.Helper()
 	e := newEnv(t)
 	pe := &promoteEnv{env: e, intents: fakePromoteIntents{newIntents()}, world: &fakePromoteWorld{e: e, cfg: map[string]bool{}}, events: newRecorder(), locks: appstate.NewBotLocks(), newID: "new-bot"}
+	pe.world.intents = pe.intents
 	rec, err := NewPromoteRecovery(PromoteDeps{Store: e.store, Intents: pe.intents, World: pe.world, Locks: pe.locks, Events: pe.events, BootID: "boot-2"})
 	if err != nil {
 		t.Fatal(err)

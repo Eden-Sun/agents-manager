@@ -3,6 +3,7 @@ package transcriptread
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -14,8 +15,17 @@ import (
 
 const MaxSinceBytes int64 = 32 * 1024 * 1024
 
+const PreservedComponent = `(?s)^.+\.preserved-[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$`
+
+var preservedComponent = regexp.MustCompile(PreservedComponent)
+
 func Preserved(path string) bool {
-	return strings.Contains(path, ".preserved-")
+	for part := range strings.SplitSeq(path, "/") {
+		if preservedComponent.MatchString(part) {
+			return true
+		}
+	}
+	return false
 }
 
 func open(ctx context.Context, files ports.LocalFS, path string) (ports.FileHandle, int64, error) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -88,6 +89,12 @@ func (d interruptedStaging) SavePromote(ctx context.Context, in promote.Intent, 
 	return d.Deps.SavePromote(ctx, in, step, p)
 }
 
+type interruptBeforeAbandon struct{ promote.Deps }
+
+func (interruptBeforeAbandon) AbandonIntent(context.Context, promote.Intent, string) error {
+	return errors.New("interrupted before abandon")
+}
+
 func TestPR5RecoveryPreservesOnceAndNotifies(t *testing.T) {
 	var repo, cfg, data string
 	c := shadowCore(t, pr1Options(t, &repo, &cfg, &data))
@@ -106,9 +113,12 @@ func TestPR5RecoveryPreservesOnceAndNotifies(t *testing.T) {
 	dest := p["dest"].(string)
 	pr5WriteTranscript(t, dest, body+"latest")
 	w := &reconcileWorld{c: c}
-	if err = w.PreserveCreated(ctx, in.ID, p); err != nil {
+	original := c.hostSvc.promoter.D
+	c.hostSvc.promoter.D = interruptBeforeAbandon{original}
+	if err = w.RollbackPromote(ctx, in.ID, p, "interrupted"); err == nil || err.Error() != "interrupted before abandon" {
 		t.Fatal(err)
 	}
+	c.hostSvc.promoter.D = original
 	matches, err := filepath.Glob(dest + ".preserved-*")
 	if err != nil || len(matches) != 1 {
 		t.Fatal(matches, err)
@@ -144,7 +154,7 @@ func TestPR5PreserveRejectsOutsideShadowRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := &reconcileWorld{c: c}
-	if err = w.PreserveCreated(ctx, in.ID, p); err == nil {
+	if err = w.RollbackPromote(ctx, in.ID, p, "test"); err == nil {
 		t.Fatal("gate ignored")
 	}
 	if got, e := os.ReadFile(outside); e != nil || string(got) != "secret" {

@@ -318,8 +318,8 @@ func (d promoteDeps) BeginIntent(ctx context.Context, kind, botID string, payloa
 	return promote.Intent{ID: id}, err
 }
 
-func (d promoteDeps) AbandonIntent(ctx context.Context, in promote.Intent, why string) {
-	d.c.run.reconcile.deletes.Abandon(ctx, in.ID, why)
+func (d promoteDeps) AbandonIntent(ctx context.Context, in promote.Intent, why string) error {
+	return d.c.run.intentStore.Abandon(ctx, in.ID, why)
 }
 
 func (d promoteDeps) CompleteIntent(ctx context.Context, in promote.Intent) {
@@ -363,14 +363,21 @@ func (d promoteDeps) StartResume(ctx context.Context, botID string) (string, err
 	return run, nil
 }
 
-func (d promoteDeps) StopBot(ctx context.Context, botID string) error {
-	_, err := d.c.lcRun.stop.StopBot(ctx, botID)
-	return err
+func (d promoteDeps) TryLockBot(botID string) (ports.BotLockGuard, bool) {
+	return d.c.rt.BotLock.TryLockBot(botID)
 }
 
 func (d promoteDeps) DeleteBotFromConfig(ctx context.Context, botID string) error {
 	_, err := d.c.hosts.project.DeleteFromConfig(ctx, projection.DeleteBot(botID))
-	return err
+	var absent *projection.NotInConfig
+	if err != nil && !errors.As(err, &absent) {
+		return err
+	}
+	bot, err := d.Bot(ctx, botID)
+	if err != nil || bot == nil || bot.Deleted {
+		return err
+	}
+	return d.world().SoftDeleteChild(ctx, botID)
 }
 
 func (d promoteDeps) InsertSystemNote(ctx context.Context, botID, text string) {
@@ -429,30 +436,12 @@ func (w *reconcileWorld) loadPromotion(ctx context.Context, id string, p map[str
 	})
 }
 
-func (w *reconcileWorld) PreserveCreated(ctx context.Context, id string, p map[string]any) error {
+func (w *reconcileWorld) RollbackPromote(ctx context.Context, id string, p map[string]any, why string) error {
 	st, err := w.loadPromotion(ctx, id, p)
 	if err != nil {
 		return err
 	}
-	if rollback, _ := p["rollback_bot"].(bool); rollback {
-		newID, _ := p["new_id"].(string)
-		cfg, err := w.c.hosts.cfg.Get()
-		if err != nil {
-			return err
-		}
-		for _, project := range cfg.Projects {
-			for _, bot := range project.Bots {
-				if bot.ID != nil && *bot.ID == newID {
-					return fmt.Errorf("promote rollback pending: %s still in config", newID)
-				}
-			}
-		}
-	}
-	paths, err := st.Preserve(w.c.transcriptWriteAllowed)
-	if len(paths) > 0 {
-		err = errors.Join(err, (promoteDeps{promoteOps{w.c}}).NotifyPreserved(ctx, promote.Intent{ID: id}, paths))
-	}
-	return err
+	return w.c.hostSvc.promoter.Rollback(ctx, promote.Intent{ID: id}, st, why)
 }
 
 func (w *reconcileWorld) FinalizeStagedTranscript(ctx context.Context, id string, p map[string]any, source, dest, sessionID string, sourceIdentity, stagedIdentity *reconcile.FileIdentity) error {
