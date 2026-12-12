@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"time"
 
@@ -47,6 +48,9 @@ func (l LiveLLM) Evaluate(ctx context.Context, req ports.JudgeRequest) (ports.Ju
 	}
 	post, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(req.Body))
 	if err != nil || (post.URL.Scheme != "https" && post.URL.Scheme != "http") || post.URL.Host == "" || post.URL.User != nil {
+		return empty, ports.NewPortError(ports.PortInvalidInput, "invalid judge endpoint")
+	}
+	if host := post.URL.Hostname(); post.URL.Scheme == "http" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
 		return empty, ports.NewPortError(ports.PortInvalidInput, "invalid judge endpoint")
 	}
 	post.Header.Set("Authorization", "Bearer "+key)
