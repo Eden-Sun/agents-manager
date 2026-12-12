@@ -144,7 +144,7 @@ func (c *core) liveHandler(web fs.FS) http.Handler {
 		return access.Disabled
 	}, fallback))
 	h := deps.MarkServed(guard(server.Standalone(web, fallback, func(*http.Request) bool { return true })))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return observeLiveStop(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !c.state.Startup.IsReady() && r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "1")
@@ -153,5 +153,5 @@ func (c *core) liveHandler(web fs.FS) http.Handler {
 			return
 		}
 		h.ServeHTTP(w, r)
-	})
+	}))
 }
