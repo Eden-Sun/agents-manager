@@ -71,5 +71,63 @@ class RotateLogTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.log + ".rotating"))
 
 
+class EngineSelectorTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = self._tmp.name
+        self.log = os.path.join(self.dir, "daemon.log")
+        self.orig_env = {k: os.environ.get(k) for k in ("AM_DAEMON_ENGINE", "AM_DATA_DIR", "AM_RUST_BIN", "AM_GO_BIN", "AM_GO_LIVE_ARGS")}
+        for k in self.orig_env:
+            os.environ.pop(k, None)
+
+    def tearDown(self):
+        for k, v in self.orig_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self._tmp.cleanup()
+
+    def test_defaults_to_rust_serve_when_selector_absent(self):
+        engine = daemon_start.resolve_engine(None, self.dir, self.log)
+        self.assertEqual(engine, "rust")
+        exe, argv = daemon_start.build_exec_spec(engine)
+        self.assertEqual(exe, "./target/release/agents-managerd")
+        self.assertEqual(argv, ["./target/release/agents-managerd", "serve"])
+
+    def test_reads_go_selector_and_uses_live_flag(self):
+        with open(os.path.join(self.dir, "daemon.engine"), "w", encoding="utf-8") as f:
+            f.write("go\n")
+        engine = daemon_start.resolve_engine(None, self.dir, self.log)
+        self.assertEqual(engine, "go")
+        exe, argv = daemon_start.build_exec_spec(engine)
+        self.assertEqual(exe, "./target/release/agents-managerd-go")
+        self.assertEqual(argv, ["./target/release/agents-managerd-go", "--live"])
+
+    def test_cli_flag_beats_env_and_file_and_supports_custom_live_args(self):
+        with open(os.path.join(self.dir, "daemon.engine"), "w", encoding="utf-8") as f:
+            f.write("go\n")
+        os.environ["AM_DAEMON_ENGINE"] = "go"
+        self.assertEqual(daemon_start.resolve_engine("rust", self.dir, self.log), "rust")
+        os.environ["AM_GO_LIVE_ARGS"] = "--live --port 7799"
+        exe, argv = daemon_start.build_exec_spec("go")
+        self.assertEqual(exe, "./target/release/agents-managerd-go")
+        self.assertEqual(argv, ["./target/release/agents-managerd-go", "--live", "--port", "7799"])
+
+    def test_invalid_selector_or_symlink_fails_closed(self):
+        selector = os.path.join(self.dir, "daemon.engine")
+        with open(selector, "w", encoding="utf-8") as f:
+            f.write("bogus\n")
+        with self.assertRaises(ValueError):
+            daemon_start.resolve_engine(None, self.dir, self.log)
+        os.remove(selector)
+        target = os.path.join(self.dir, "real")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write("go\n")
+        os.symlink(target, selector)
+        with self.assertRaises(ValueError):
+            daemon_start.resolve_engine(None, self.dir, self.log)
+
+
 if __name__ == "__main__":
     unittest.main()

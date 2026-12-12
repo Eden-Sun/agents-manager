@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/ops-test-guard.sh"
+ops_test_guard
 SCRIPT="$HERE/ops-install.sh"
 GITBIN=$(command -v git)
 PASS=0

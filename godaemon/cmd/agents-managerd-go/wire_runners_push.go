@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
-	"runtime/debug"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -60,14 +60,8 @@ func (p runnersPush) clearAuth(host, kind, identity string) {
 }
 
 func buildRevision() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "unknown"
-	}
-	for _, s := range info.Settings {
-		if s.Key == "vcs.revision" && s.Value != "" {
-			return s.Value[:min(len(s.Value), 9)]
-		}
+	if rev, _ := buildid.Info(); rev != "" {
+		return rev[:min(len(rev), 9)]
 	}
 	return "unknown"
 }

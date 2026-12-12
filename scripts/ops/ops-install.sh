@@ -192,7 +192,10 @@ printf '%s\n' "$MANIFEST" | while IFS= read -r line || [ -n "$line" ]; do
   echo C >> "$TMP/results"
   if [ "$DRY" = 1 ]; then echo "would-install $tgt"; continue; fi
   mode=$(stat -c %a "$dest" 2>/dev/null || stat -f %Lp "$dest" 2>/dev/null || echo 644)
-  [ "$fresh" = 1 ] && mkdir -p "${dest%/*}"
+  if [ "$fresh" = 1 ]; then
+    mkdir -p "${dest%/*}"
+    case "$tgt" in bin/daemon-*.sh) mode=755 ;; esac
+  fi
   stage="$dest.new.$$"
   if ! { cp "$new" "$stage" && chmod "$mode" "$stage"; }; then
     rm -f "$stage"; echo "failed ${tgt}（寫不進去，沒動它）"; echo F >> "$TMP/results"; continue

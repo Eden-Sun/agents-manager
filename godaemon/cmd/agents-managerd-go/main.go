@@ -35,6 +35,10 @@ var afterBuild func(*core)
 
 func main() {
 	args := os.Args[1:]
+	if versionRequested(args) {
+		printVersion(os.Stdout)
+		return
+	}
 	if code, ok := dispatch(args, os.Stdin, os.Stdout, os.Stderr); ok {
 		os.Exit(code)
 	}

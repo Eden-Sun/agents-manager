@@ -7,6 +7,15 @@ PATH="${AGM_EXTRA_PATH-/opt/homebrew/bin:/usr/local/bin}:$PATH"; export PATH
 DIR="${AGM_DIR:-${HOME:-/nonexistent}/.config/agents-manager/supervisor/AGM}"
 REPO="${AGM_REPO:-${HOME:-/nonexistent}/project/agents-manager}"
 BIN="${AM_BINARY:-$REPO/target/release/agents-managerd}"
+if [ -z "${AM_BINARY:-}" ]; then
+  selector="${AM_DATA_DIR:-${AM_DATA:-${HOME:-/nonexistent}/.config/agents-manager}}/daemon.engine"
+  engine="${AM_DAEMON_ENGINE:-}"
+  if [ -z "$engine" ] && [ -e "$selector" ]; then
+    [ -f "$selector" ] && [ ! -L "$selector" ] || exit 1
+    engine=$(tr -d '[:space:]' < "$selector") || exit 1
+  fi
+  case "${engine:-rust}" in rust) ;; go) BIN="$BIN-go" ;; *) exit 1 ;; esac
+fi
 AGM="$DIR/bin/agm"
 LOG="$DIR/release-triage.log"
 TASK="$DIR/release-triage-task.md"

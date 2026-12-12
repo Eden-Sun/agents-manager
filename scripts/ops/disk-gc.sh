@@ -78,11 +78,24 @@ if [ "$PROC_OK" != 1 ]; then
   skip "沒有 /proc"
 else
   RC="$HOME/.cache/agents-manager/remote-cargo"
+  has_daemon() {
+    local file
+    for file in "$1"/release/agents-managerd{,-go}{,.bak*,.prev*}; do
+      if [ -e "$file" ] || [ -L "$file" ]; then return 0; fi
+    done
+    return 1
+  }
+
   if [ -e "$RC" ] || [ -L "$RC" ]; then
     if safe_dir "$RC" && cd "$RC" 2>/dev/null; then
       while IFS= read -r -d '' d; do
         name="${d#./}"
         if under "$CWDS" "$(phys "$RC/$name")" || under "$FDS" "$(phys "$RC/$name")"; then skip "remote-cargo/${name}（有行程在用）"; continue; fi
+        protected=0
+        for target in "$d"/target "$d"/shared*/target; do
+          if has_daemon "$target"; then protected=1; break; fi
+        done
+        if [ "$protected" = 1 ]; then skip "remote-cargo/$name (daemon)"; continue; fi
         remove "./$name" || skip "remote-cargo/${name}（刪除失敗）"
       done < <(find . -mindepth 1 -maxdepth 1 -type d -mmin +$((REMOTE_DAYS * 1440)) -print0 2>/dev/null)
     else
@@ -135,6 +148,7 @@ else
         skip "${tree}/target（.fingerprint 讀不完，不能證明久沒用，整棵保留）"
       elif [ "$have" = 1 ] && [ "$recent" = 0 ]; then
         cd "$tree" || return 0
+        has_daemon ./target && { skip "$tree/target (daemon)"; return 0; }
         remove ./target || skip "${tree}/target（刪除失敗）"
         return 0
       fi
@@ -205,6 +219,7 @@ EOF_WTS
     why="超過上限 ${cap_mb} MB：刪 incremental"
     kb1=$(kb_of "$t"); kb1=${kb1:-0}
     if [ "$kb1" -gt $((cap_mb * 1024)) ]; then
+      has_daemon "$t" && { skip "$t (daemon)"; return 0; }
       if remove "$t"; then why="${why}；仍超過：刪整個 target"; kb1=0; else skip "${t}（刪除失敗）"; fi
     fi
     log "修剪 ${t}：$((kb0 / 1024)) MB → $((kb1 / 1024)) MB（${why}）"

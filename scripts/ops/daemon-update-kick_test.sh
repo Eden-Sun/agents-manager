@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/ops-test-guard.sh"
+ops_test_guard
 SCRIPT="$HERE/daemon-update-kick.sh"
 GITBIN=$(command -v git)
 export GITBIN
@@ -119,6 +121,7 @@ echo "cargo:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)"
 mkdir -p target/release
 git rev-parse HEAD > target/release/agents-managerd
 chmod +x target/release/agents-managerd
+if [ -f "$ROOT/switch-to-go" ]; then printf 'go\n' > "$ROOT/daemon.engine"; fi
 STUB
   cat > "$ROOT/bin/swap.sh" <<'STUB'
 #!/bin/bash
@@ -146,6 +149,20 @@ check "log 說只動到不進 binary 的檔" "沒有會進 binary 的差異" "$(
 check_eq "沒問 GitHub" "0" "$(wc -l < "$AGM_DIR/gh.log" | tr -d ' ')"
 check_eq "沒建置" "0" "$(wc -l < "$AGM_DIR/build.log" | tr -d ' ')"
 check_eq "沒換版" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+teardown
+
+setup
+ci "$C3" success
+printf 'go\n' > "$ROOT/daemon.engine"
+check_eq "Go selector" "0" "$(AM_DATA="$ROOT" run)"
+check "Go keeps the Rust updater idle" "Rust update skipped" "$(LOG)"
+check_eq "No Rust build" "0" "$(wc -l < "$AGM_DIR/build.log" | tr -d ' ')"
+check_eq "No Rust swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+printf 'rust\n' > "$ROOT/daemon.engine"
+touch "$ROOT/switch-to-go"
+check_eq "Go selected during build" "0" "$(AM_DATA="$ROOT" run)"
+check "Check selector again before swap" "Rust swap skipped" "$(LOG)"
+check_eq "No swap after engine change" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 teardown
 
 setup

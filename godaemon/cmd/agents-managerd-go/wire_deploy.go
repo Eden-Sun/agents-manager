@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
-	"runtime/debug"
 
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
@@ -14,7 +14,6 @@ import (
 const (
 	orderDeployWait  = 220
 	buildShortSHALen = 9
-	vcsRevisionKey   = "vcs.revision"
 )
 
 type deployWiring struct {
@@ -86,12 +85,8 @@ func (a shadowDeployActions) RemoveRequest(context.Context, string) error {
 }
 
 func buildSHAFull() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range info.Settings {
-			if s.Key == vcsRevisionKey && s.Value != "" {
-				return s.Value
-			}
-		}
+	if rev, _ := buildid.Info(); rev != "" {
+		return rev
 	}
 	return deploynow.UnknownSHA
 }

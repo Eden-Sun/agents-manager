@@ -154,7 +154,7 @@ loginctl enable-linger "$USER"   # once; without it the whole user manager stops
 `herdr@.service` also has an `[Install]` section; enable it only for the session the daemon uses:
 
 ```sh
-install -m 755 scripts/ops/daemon-boot.sh ~/.config/agents-manager/supervisor/AGM/bin/
+bash scripts/ops/ops-install.sh --repo "$PWD" --ref HEAD --dir "$HOME/.config/agents-manager/supervisor/AGM" --platform linux
 install -m 644 scripts/ops/systemd/com.agm.daemon-boot.service scripts/ops/systemd/herdr@.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable com.agm.daemon-boot.service herdr@agents-manager.service
@@ -361,8 +361,9 @@ files together, then `agm ops-sync --check`. The automatic installer only update
 perform the helper's first installation. The helper is loaded from the executing kick's directory, not the selected
 historical target checkout. Never install just one member of the pair. `kick-common.sh` (shared `alert`/`lock_age`/`note_fail`, sourced from the kick's own directory) is a `shared` manifest row, so `ops-install.sh` installs it before replacing any kick. If a kick finds it missing it logs, pushes `ops_alert` `kick_common_missing` directly via `agm` (log only if `agm` is absent) and exits 1.
 
-`daemon-swap.sh` and `daemon-start.py` are not installed: the kick runs them from the dedicated checkout (the sha being
-swapped in).
+The installer places the boot, start, guard, health, engine and swap helpers together under AGM's `bin/` on Linux.
+Boot follows `daemon.engine`. Keep the Rust update timer disabled during Go operation. The Rust kick runs the swap
+helper from the dedicated checkout and skips deployment when Go is selected. See the [runbook](../../docs/GO-SWAP-RUNBOOK.md).
 
 ## daemon-swap.sh (plus daemon-start.py)
 
@@ -378,7 +379,7 @@ is pinned by `daemon-swap_test.sh`:
 - After all deploy verification succeeds, keep this run's DB backup and delete the older `.bak-*` of the same DB; abort and
   rollback never clean up backups.
 - Stopping the daemon always goes through `stop_daemon`: exactly one matching old process must be found before the swap;
-  TERM waits up to 30 s, then KILL and confirm the pid is gone. Not found, several found, or still alive after KILL aborts
+  TERM waits up to 60 s, then KILL and confirm the pid is gone. Not found, several found, or still alive after KILL aborts
   with rc=11 without overwriting the binary or restoring the DB. A rollback (including the restart of a fix-forward) that
   cannot stop the daemon also preserves the scene.
 - A failure after a schema upgrade **fixes forward by default** (keep the new binary, exit 6); only if the new binary
