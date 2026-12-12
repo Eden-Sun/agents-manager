@@ -368,5 +368,5 @@
 | 項目 | 現況 | 位置 |
 |---|---|---|
 | `/relay/spawn/*` 一直轉 Rust | `RouteGap` 等一個名為 `models-refresh` 的迴圈，Rust 與 Go 都沒有這個迴圈；應改查 `c.run.modelsRefresh`。bots 領域修改中，B-7 等它合入再派 | `C/wire_api_relay.go`、`C/wire_runners_gaps.go` |
-| W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。由 `opus-high-cc1` 補審，排在各領域的合併審查之後 | #2527 |
+| W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。分兩份補審中，結果留言在 #2527 | #2527 |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
