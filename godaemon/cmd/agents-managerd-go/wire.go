@@ -147,6 +147,7 @@ var domains = []domain{
 	{"botops_api", wireAPIBotOps},
 	{"schedules", wireSchedules},
 	{"releasetriage", wireReleaseTriage},
+	{"updates_read", wireUpdatesRead},
 	{"events", wireEvents},
 	{"runners_watch", wireRunnersWatch},
 	{"livesweep", wireLivesweep},

@@ -101,7 +101,6 @@ type eventsInputs struct {
 
 var pendingEventInputs = map[string]string{
 	"ExternalTurns":     "life L4（#2564，go/s1-life-pollrest）：begin_external_turn 尚無 Go 實作；c.lcRun.start 的外部回合也讀這一格",
-	"CodexChangelog":    "misc M2（go/2538-misc）：changelog::fetch_changelog（codex releases 快取）尚無 Go 實作",
 	"ChangelogDetected": "misc M2（go/2538-misc）：changelog_translate::kick_detected 尚無 Go 實作",
 }
 
