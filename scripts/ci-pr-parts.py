@@ -29,6 +29,9 @@ def choose(event: str, base: str, head: str, baseline: dict, scope: dict | None 
     files = "".join(f"{name}\n" for name in sorted(names))
     result = subprocess.run(["bash", "scripts/ci-changed-parts.sh"], input=files, text=True, capture_output=True, check=True)
     selected = set(result.stdout.split())
+    if "go" in selected and "daemon" not in selected:
+        selected.remove("go")
+        selected.add("daemon")
     if not selected <= set(PARTS) or "full" in selected:
         return set(PARTS)
     if scope is not None and "ops" in selected:
