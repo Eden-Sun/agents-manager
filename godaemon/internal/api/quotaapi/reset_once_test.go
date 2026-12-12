@@ -348,6 +348,34 @@ func TestResetCancellationKeepsReservationThroughRefresh(t *testing.T) {
 	}
 }
 
+func TestResetReleasesAfterRefreshBeforeResumingBots(t *testing.T) {
+	r := newOnceRig()
+	r.set("codex", quotaWith(2, heldCredit("one", "available", nil), heldCredit("two", "available", nil)))
+	d := r.dep()
+	var calls atomic.Int32
+	d.Consume = func(context.Context, string, *string, string, map[string]any) (any, error) {
+		if calls.Add(1) == 1 {
+			return map[string]any{"outcome": "reset"}, nil
+		}
+		return map[string]any{"outcome": "nothingToReset"}, nil
+	}
+	d.RefreshCodex = func(context.Context, string) (bool, error) {
+		r.set("codex", quotaWith(1, heldCredit("two", "available", nil)))
+		return true, nil
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	d.Held = func(context.Context) []db.Bot { close(entered); <-release; return nil }
+	done := make(chan error, 1)
+	go func() { _, err := d.redeem(context.Background(), "local", nil, nil, r.now); done <- err }()
+	<-entered
+	_, err := d.redeem(context.Background(), "local", nil, nil, r.now)
+	close(release)
+	firstErr := <-done
+	if err != nil || firstErr != nil || calls.Load() != 2 {
+		t.Fatalf("errors = %v, %v; calls = %d", err, firstErr, calls.Load())
+	}
+}
+
 func TestResetCountOnlyClearsForExplicitRefusal(t *testing.T) {
 	for _, outcome := range []string{"nothingToReset", "noCredit"} {
 		t.Run(outcome, func(t *testing.T) {

@@ -119,14 +119,18 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 	resetState.Unlock()
 	var heldID string
 	heldCredit := false
-	defer func() {
-		resetState.Lock()
-		delete(resetState.keys, key)
-		if heldCredit {
-			delete(resetState.credits, heldID)
-		}
-		resetState.Unlock()
-	}()
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			resetState.Lock()
+			delete(resetState.keys, key)
+			if heldCredit {
+				delete(resetState.credits, heldID)
+			}
+			resetState.Unlock()
+		})
+	}
+	defer release()
 	stored, ok := d.Get(key)
 	if !ok || stored.ResetCredits == nil || stored.ResetCredits.Available <= 0 {
 		return response{}, ports.NewLcConflict("no_reset_credit", map[string]any{"host": host})
@@ -194,6 +198,7 @@ func (d *Redeem) redeem(ctx context.Context, host string, identity, creditID *st
 	if _, err := d.RefreshCodex(ctx, host); err != nil {
 		slog.Warn("reset credit used; quota refresh failed", "host", host, "error", err)
 	}
+	release()
 	resumed := []string{}
 	if outcome == rq.OutcomeReset {
 		resumed = d.resumeHeld(ctx, host, base)
