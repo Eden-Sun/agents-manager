@@ -48,6 +48,8 @@ var errAdminNotWired = errors.New("share admin dependencies are not wired")
 
 func dbErr(err error) error { return upstream("share store: " + err.Error()) }
 
+func StoreErr(err error) error { return dbErr(err) }
+
 func NotWired(what string) *ports.LcError {
 	return &ports.LcError{Kind: ports.LcUnavailable, Message: "not_wired: " + what, Body: map[string]any{
 		"error": "unavailable", "reason": "not_wired", "what": what, "retryable": false,

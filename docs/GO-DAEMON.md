@@ -23,6 +23,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
 | `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` | 否（`mem_updated` 走 Go 的事件匯流排，見下） | — |
+| `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` | 否（`bot_share_changed` 走 Go 的事件匯流排，見下） | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -271,7 +272,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - `internal/hostwire`：`Runtime`（`HostRuntime`，`session_for_run` 照 Rust port 用 host 解析）、`Connection`（`DaemonConnection`＝本機 herdr 已連）、`KindProbe`（登入 shell 探測，遠端前綴 `remote_path`；shadow 走 `c.deny` → 查不了＝放行）、`PaneReader`（`RunPaneReader`／`StyledRunPaneReader`，照 `run_pane_client`：已移交回 nil、session 對不上回 nil、styled 讀不支援 format 時退回 plain）、`Fence`（`hosts.Fence`，target epoch 在擷取時算）、`tools.Cache` 直接是 `mgr.ToolCache`。
 - `rt.PaneProbe`＝`c.deny`：`Dump`／`ShellTree`／`ListenPorts` 一律回 `PortUnavailable` 並計一次拒絕，不包 `memproc.LivePaneProbe`（那會在 Linux 讀 `/proc`、在 shadow 看到本機實際行程與 listener）。
 - default session 的連線旗標只有一份：`hostwire.Sessions.DefaultConnected` 經 `runwire.Options.DefaultFlag` 交給 W1 的 `run.DefaultConnected`，`session_connected(local, "default")`、`daemon_status.default_connected` 與 W1 的 `set_default_connected` 讀寫同一個（Rust `App::default_connected`）；值改變時經 `runwire.Peers.EmitDaemonStatus`＝`c.emitDaemonStatus` 發 `daemon_status`，`MainConnected` 也走同一個發送端。
-- `internal/extaccess`：`external_access.rs` 的移植，同時是 `cclass.ExternalAccess` 與 `preview.ExternalAccess`（`c.hosts.external`）。shadow 模式的 `Listen`／`Interfaces`／`PreviewLoopback` 一律走 `c.deny`（影子模式不開對外 listener，預覽 loopback 也計一次拒絕）；復原步驟 10 `external-access-start` 以 disabled 啟動。預覽埠暫用 `preview.DefaultProxyPort`；預覽埠的 handler 與 `RestrictLocalPreviews` 由 W5 指派 `c.hosts.previewHandler`／`c.hosts.restrictPreviews`（沒指派時 404／no-op）。外部連線在停用時整條關掉（含已 hijack 的連線），對應 Rust `ExternalIo`。
+- `internal/extaccess`：`external_access.rs` 的移植，同時是 `cclass.ExternalAccess` 與 `preview.ExternalAccess`（`c.hosts.external`）。shadow 模式的 `Listen`／`Interfaces`／`PreviewLoopback` 一律走 `c.deny`（影子模式不開對外 listener，預覽 loopback 也計一次拒絕）；復原步驟 10 `external-access-start` 以 disabled 啟動。預覽埠暫用 `preview.DefaultProxyPort`；預覽埠的 handler 與 `RestrictLocalPreviews` 由 `wirePreview` 指派 `c.hosts.previewHandler`（預覽反代；API 埠仍回 404）／`c.hosts.restrictPreviews`。外部連線在停用時整條關掉（含已 hijack 的連線），對應 Rust `ExternalIo`。
 - `rt.ConfigProjection`＝`projection.Port{Service}`（#2510），`Service.Config` 與上面同一顆 shadow store；`Owned` 是 `hostwire.SupervisorOwned`（Rust `supervisor_owned::load`／`alert`，dedupe 鍵 `ops_alert:daemon:<reason>:<subject>:<hour>`）。`cclass.Runtime.Projection` 也指向它。
 - `deps.P2GroupsEnv` 列出 `cclass` 時 cclass 群由 Go 回應，否則反代 Rust；`Emit` 推到 `c.bus`。`Shells`／`Stream`／`Login`／`ShellIDs`／`Due` 由下面的 `host_services` 接上；`Promoter` 還沒有 Go 實作，該路由回 not wired；`ShellWake` 留空（喚醒由 `hostshell.Effects` 發）。
 - W8 事件輸入：`c.hostEventInputs()` 提供 `Sessions`／`RunSessions`（`hostwire.EventSessions`；replay 沒有 herdr client，`Client` 回 false）、`Restart`（`cclass.Schedule`）、`MainSession`（`[server].herdr_session`）、`MainConnected`（設 hostloops 的本機旗標並推 `daemon_status`，欄位同 Rust `emit_daemon_status`）、`RefreshHerdrVersion`（replay 略過）；`wireEvents` 直接把這六個指派到 `c.events.in`，`pendingEventInputs` 不再列它們。
@@ -2935,7 +2936,31 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 分享 portal、管理與 keep 使用同一個 shadow store、BotLocks 與 event bus。下載、附件、SVG 檢查與 SSH 串流沿用 share/portal、share/svgcheck 和 share/admin.SSHTransport。預覽服務登記步驟 180 reconcile_all 與 preview-watcher；preview-watcher 收尾時等在途的 watcher 結束。preview 群組的 ticket 路由依票真正需要的來源判斷：外部存取、隧道、預覽設定、主機 runtime（主機世代）、本機行程探測任一未接就回 503 `{"error":"unavailable","reason":"not_wired","what":…}`，不核發票（LAN 開關不影響票，與 Rust 相同）。
 
-組裝時可晚綁分享的主機世代與連線、instance、分享設定與頁面、身分與模型、bot 連線、送訊、SVG 提醒、額度通知，以及本機 keep 標記與 prompt 安裝。預覽的外部存取與 LAN 開關、隧道、設定、本機行程探測也由來源領域提供。只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。遠端分享額度計量仍待移植。
+來源由 `shareLiveSources`／`previewLiveSources` 一次填好，呼叫當下才讀別領域的實例（#2564 M9）：
+
+| 來源 | 實作 |
+|---|---|
+| 分享的主機世代、連線、`remote_path` | `c.hosts.auth`、`c.hosts.link`、`auth.Resolve` |
+| instance | 組裝時由資料目錄算（`startup::instance_slug`：預設目錄＝無，其他＝路徑的 FNV-1a 64）；算不出來就維持未接。`herdrupgrade` 也讀這個 |
+| 分享設定、預覽設定 | `c.hosts.cfg.Get()` 的 `[share]`、`[preview]` |
+| bot 連線、身分環境 | `c.hosts.sessions`、`c.hosts.identities` |
+| 模型清單 | `lcRun.launcher.Models` |
+| 送訊、SVG 提醒 | `lcRun.start`；先過 `apiPrompts.startingGate`，缺 peer 時回 not_wired |
+| 額度通知 | 擁有者對話的系統訊息（24 小時一則）＋`share_storage_full` ops_alert；訊息那半要 `lcRun.peers.Messages` |
+| 本機 keep 標記 | `admin.MarkLocalShareKeep`／`UnmarkLocalShareKeep`（fd 綁定，不跟符號連結） |
+| 預覽外部存取、LAN 開關 | `c.hosts.external` |
+| 預覽隧道 | `mgr.Tunnel` |
+| 預覽本機行程探測 | Linux 讀 `/proc`，其他平台 `lsof`／`ps`；shadow 下一律拒絕 |
+
+還沒有來源的：
+
+- 分享頁（`page`）：Go 的 portal 沒有服務前端的 `assets/`，接上 `share.html` 只會是白頁，先維持佔位頁（#2493）。
+- `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
+- `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
+- `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
+- 建立分享 bot（`Creation.ReserveShareBot`）還沒有人接；它會在 `folders_root` 真的建資料夾，接的人在 shadow 下要自己擋。
+
+只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。`wireShare` 也呼叫 `wireShareBudget`，非 live 一律清掉遠端計量。
 
 - 影子模式（runtime mode 不是 live）在組裝時就封住對外：share-portal-listener 換成不 bind 的版本（即使 listen 設定合法），預覽隧道的 Open 由 shadow 拒絕、Close 不呼叫來源，晚綁的隧道來源完全不會被呼叫。
 - 正式來源未接一律回 503 not_wired（`what` 指出缺哪個來源），不回預設值、502 或一般 503：遠端分享站台缺主機世代（host authority）、主機連線（host links）或 instance 來源時，`admin.Resolve` 回 `admin.ErrNotWired`，portal 檔案列表／下載／上傳／附件檢查回 `what: share host`；instance 來源已接且回「無 instance」才代表確認用預設根目錄。分享設定未接時 `admin.BaseURL` 等回 LcUnavailable not_wired（已接但沒設 base_url 仍是 Rust 的 409 share_not_configured）。bot 連線未接時 info／messages／events 回 `what: bot links`；送訊來源未接回 `what: share prompts`；遠端分享 bot 送訊息時因額度計量未移植回 `what: remote share quota`（Rust 會經 ssh 實量）。
@@ -3201,6 +3226,16 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.
 - `runwire.StopTrash`：share workspace 要落在 `share.folders_root`（讀不到設定就不搬）；主機共用旗標讀不到時當成共用、遠端目錄留在原地；hostauth 還沒接時附件清理把非本機主機一律當遠端、保留那一列。
 - `internal/attachsweep`：Rust `attach::reconcile_orphans`（復原步驟 170 `attach_reconcile_orphans`）與 `sweep_unreferenced`（`attach-sweep` 迴圈，開機一次、之後每 6 小時）。本機刪檔走 `ports.LocalFS.Remove`、遠端走 `HostExecPort`：shadow 模式下兩者都被擋，列只在 shadow DB 轉成 failed，真的附件檔不動。
 - 對照表：`reports/go-p3-2549-test-mapping.tsv`。
+
+## 分享連結管理路由（#2564 M9，`internal/api/share`）
+
+P2 群組 `share`（預設關），對照 `daemon/src/runners/share_admin.rs`：`GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate`。`Configure` 之前整條轉 Rust。
+
+- 只限使用者；bot 與 service 由認證層回 403 `user_only`，帶 child 憑證的請求照共通規則轉 Rust。
+- 三條都先拿 `c.state.BotLocks` 的 bot 鎖，與 portal 同一把。關閉與換連結是先提交、再 `portal.Kick`、再送 `bot_share_changed`。
+- 連結（含 token）只出現在成功回應的 `url`，不進事件、錯誤與 log。
+- 看不懂的 body（含不認得的欄位）轉 Rust。
+- `portal.Kick` 與事件都只在 Go 行程內：分享 portal 還由 Rust 服務時不可開這個群組，否則撤銷後 Rust 端已連上的訪客不會被踢。
 
 ## 推播、judge、mem 與 codex stop-hook 的寫入路由（#2564 M8、M16，`internal/api/miscwrites`）
 
