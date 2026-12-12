@@ -94,7 +94,7 @@ type quotaDoc struct {
 }
 
 func fullText(c Config, seen []byte) (string, error) {
-	d, o := DefaultConfig(), ownedView(c)
+	d, o := DefaultConfig(), ownedView(c, seen)
 	doc := fullDoc{
 		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
 		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
@@ -161,8 +161,8 @@ func agentProjectsDoc(m map[string]AgentMdFiles, seen []byte) map[string]any {
 	_, _ = toml.Decode(string(seen), &given)
 	out := make(map[string]any, len(m))
 	for k, files := range m {
-		if one, ok := given.Agents.Projects[k].(string); ok && len(files) == 1 && files[0] == one {
-			out[k] = one
+		if _, isOne := given.Agents.Projects[k].(string); isOne && len(files) == 1 {
+			out[k] = files[0]
 		} else {
 			out[k] = []string(files)
 		}

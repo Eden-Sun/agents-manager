@@ -399,6 +399,10 @@ func (a apiConfigWriter) CreateBot(ctx context.Context, projectID string, spec a
 		return nil
 	})
 	if err != nil {
+		var invalid *configcheck.Invalid
+		if errors.As(err, &invalid) && strings.Contains(invalid.Msg, "references unknown identity") {
+			return apicore.CreatedBot{}, apicore.ErrUnknownIdentity
+		}
 		return apicore.CreatedBot{}, convertConfigErr(err)
 	}
 	if replayed {

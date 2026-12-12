@@ -15,7 +15,7 @@ var (
 	ownedHostKeys     = map[string]bool{"daemon_url": true, "name": true, "ssh": true, "ssh_port": true, "ssh_opts": true, "herdr_session": true, "remote_path": true, "shared_session": true}
 	ownedIdentityKeys = map[string]bool{"name": true, "kind": true, "host": true, "env": true, "args": true}
 	ownedFlatKeys     = map[string]map[string]bool{
-		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true},
+		"agents":  {"model_mode": true, "instructions_file": true, "user_time_zone": true, "fleet_operators": true, "projects": true},
 		"updates": {"auto": true},
 		"codex":   {"instant_interrupt": true, "stop_hook": true},
 		"claude":  {"exclude_dynamic_system_prompt": true},
@@ -81,6 +81,9 @@ func Owned(path string) bool {
 		return ownedBuildPath(parts[1:])
 	}
 	if keys, ok := ownedFlatKeys[parts[0]]; ok {
+		if parts[0] == "agents" && len(parts) > 1 && parts[1] == "projects" {
+			return true
+		}
 		if len(parts) > 2 {
 			return ownedAPIPath(parts)
 		}
@@ -125,10 +128,11 @@ type triageDoc struct {
 }
 
 type agentsDoc struct {
-	ModelMode        string   `toml:"model_mode"`
-	InstructionsFile *string  `toml:"instructions_file,omitempty"`
-	UserTimeZone     *string  `toml:"user_time_zone,omitempty"`
-	FleetOperators   []string `toml:"fleet_operators,omitempty"`
+	ModelMode        string         `toml:"model_mode"`
+	InstructionsFile *string        `toml:"instructions_file,omitempty"`
+	Projects         map[string]any `toml:"projects,omitempty"`
+	UserTimeZone     *string        `toml:"user_time_zone,omitempty"`
+	FleetOperators   []string       `toml:"fleet_operators,omitempty"`
 }
 
 func unlessDefault[T any](v, def T) *T {
@@ -138,7 +142,7 @@ func unlessDefault[T any](v, def T) *T {
 	return &v
 }
 
-func ownedView(c Config) ownedDoc {
+func ownedView(c Config, seen []byte) ownedDoc {
 	d := DefaultConfig()
 	doc := ownedDoc{Server: c.Server, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects, Build: c.Build,
 		Codex: unlessDefault(c.Codex, d.Codex), Claude: unlessDefault(c.Claude, d.Claude),
@@ -157,13 +161,13 @@ func ownedView(c Config) ownedDoc {
 	}
 	a := c.Agents
 	if a.ModelMode != d.Agents.ModelMode || a.InstructionsFile != nil || len(a.Projects) > 0 || a.UserTimeZone != nil || len(a.FleetOperators) > 0 {
-		doc.Agents = &agentsDoc{ModelMode: a.ModelMode, InstructionsFile: a.InstructionsFile, UserTimeZone: a.UserTimeZone, FleetOperators: a.FleetOperators}
+		doc.Agents = &agentsDoc{ModelMode: a.ModelMode, InstructionsFile: a.InstructionsFile, Projects: agentProjectsDoc(a.Projects, seen), UserTimeZone: a.UserTimeZone, FleetOperators: a.FleetOperators}
 	}
 	return doc
 }
 
-func ownedText(c Config) (string, error) {
-	return tomltext.Encode(ownedView(c))
+func ownedText(c Config, seen []byte) (string, error) {
+	return tomltext.Encode(ownedView(c, seen))
 }
 
 func unowned(c Config) Config {
@@ -172,7 +176,7 @@ func unowned(c Config) Config {
 	c.Hosts = nil
 	c.Projects = nil
 	c.Build = BuildCfg{}
-	c.Agents = AgentsConfig{Projects: c.Agents.Projects}
+	c.Agents = AgentsConfig{}
 	c.Codex, c.Claude, c.Updates = CodexCfg{}, ClaudeCfg{}, UpdatesCfg{}
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}
@@ -182,7 +186,6 @@ func unowned(c Config) Config {
 func withUnownedOf(from, c Config) Config {
 	from.Server, from.Identities, from.Hosts, from.Projects = c.Server, c.Identities, c.Hosts, c.Projects
 	from.Build = c.Build
-	c.Agents.Projects = from.Agents.Projects
 	from.Agents, from.Codex, from.Claude, from.Updates = c.Agents, c.Codex, c.Claude, c.Updates
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI
@@ -192,7 +195,7 @@ func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {
 	if base == nil {
 		return rewrite(next, seen)
 	}
-	plain, err := ownedText(next)
+	plain, err := ownedText(next, seen)
 	if err != nil {
 		return nil, err
 	}

@@ -25,8 +25,8 @@ const (
 )
 
 var projectsGaps = map[string]string{
-	"ledger.Deploy":     "cut：只有 ModeLive 的 core 由 wireLedgerDeploy 呼叫 ConfigureDeploy；影子模式不設（buildSHAFull 與 ExePath 是 Go 執行檔自己的，不是線上 daemon 的），需要 deploy_state 的回應轉 Rust",
-	"git.Live":          "cut：projgit 只收 live 的 HostExec；影子模式一律轉 Rust，切到 live 的 core 自動接上",
+	"ledger.Deploy": "cut：只有 ModeLive 的 core 由 wireLedgerDeploy 呼叫 ConfigureDeploy；影子模式不設（buildSHAFull 與 ExePath 是 Go 執行檔自己的，不是線上 daemon 的），需要 deploy_state 的回應轉 Rust",
+	"git.Live":      "cut：projgit 只收 live 的 HostExec；影子模式一律轉 Rust，切到 live 的 core 自動接上",
 }
 
 type projectsWiring struct {
