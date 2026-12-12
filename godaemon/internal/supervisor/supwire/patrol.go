@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/clihooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -61,7 +62,7 @@ func (s Status) SanitizedState(ctx context.Context) (map[string]any, error) {
 
 func (s Status) HealthSnapshot(ctx context.Context) (map[string]any, error) { return s.Health(ctx) }
 
-func (Status) KillGuardHealth() any { return nil }
+func (Status) KillGuardHealth() any { return clihooks.GuardHealth() }
 
 func (s Sources) hostConnected(ctx context.Context, host string) (bool, error) {
 	if s.HostConnected == nil {
