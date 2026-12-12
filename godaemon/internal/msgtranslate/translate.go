@@ -220,6 +220,8 @@ func errorOf(e *claudeapi.Error) *apierr.Error {
 		return conflict("claude_api_not_configured", map[string]any{"message": e.Error()})
 	case claudeapi.KindOpenAINotConfigured:
 		return conflict("openai_not_configured", map[string]any{"message": "OpenAI 未啟用或未設定金鑰", "detail": e.Error()})
+	case claudeapi.KindGeminiNotConfigured:
+		return conflict("gemini_not_configured", map[string]any{"message": "Gemini 未啟用或未設定金鑰", "detail": e.Error()})
 	case claudeapi.KindBudget, claudeapi.KindAuth, claudeapi.KindRateLimited, claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork,
 		claudeapi.KindRejected, claudeapi.KindBadResponse, claudeapi.KindBadConfig, claudeapi.KindCancelled, claudeapi.KindNoCredits:
 	}
@@ -359,7 +361,7 @@ func (s *Service) attemptUpgraded(ctx context.Context, id, content, prevReason, 
 
 func fallsBack(kind claudeapi.Kind, model string) bool {
 	switch kind {
-	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
+	case claudeapi.KindOpenAINotConfigured, claudeapi.KindGeminiNotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
 		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
 		return true
 	case claudeapi.KindNoCredits:

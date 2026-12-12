@@ -32,6 +32,7 @@ export interface ClaudeApiGroup {
   auto: boolean | null
   provider?: string
   openai_allowed?: boolean
+  gemini_allowed?: boolean
   retry_model?: string
 }
 
@@ -52,6 +53,7 @@ export interface ClaudeApiSettings {
   uses: ClaudeApiUse[]
   groupsApi: boolean
   openai?: ClaudeApiOpenAi | null
+  gemini?: ClaudeApiOpenAi | null
 }
 
 export interface ClaudeApiUsePatch {
@@ -107,10 +109,10 @@ const mockUses = (): ClaudeApiUse[] => [
 ]
 const mockGroups = (): ClaudeApiGroup[] => [
   { id: 'changelog_analysis', label: L('changelog 影響分析', 'Changelog analysis'), uses: ['changelog_review', 'release_triage'], enabled: false, model: 'claude-opus-5-5', effort: 'low', max_per_hour: 30, default_model: 'claude-opus-5-5', default_effort: 'low', default_max_per_hour: 30, auto: null },
-  { id: 'translate', label: L('翻譯', 'Translation'), uses: ['message_translate', 'changelog_translate'], enabled: false, model: 'claude-haiku-5-5', effort: 'low', max_per_hour: 120, default_model: 'claude-haiku-5-5', default_effort: 'low', default_max_per_hour: 120, auto: true },
+  { id: 'translate', label: L('翻譯', 'Translation'), uses: ['message_translate', 'changelog_translate'], enabled: false, model: 'claude-haiku-5-5', effort: 'low', max_per_hour: 120, default_model: 'claude-haiku-5-5', default_effort: 'low', default_max_per_hour: 120, auto: true, openai_allowed: true, gemini_allowed: true },
 ]
 let mockStateValue: ClaudeApiSettings | null = null
-const initialMockState = (): ClaudeApiSettings => ({ enabled: false, key_present: false, key_error: 'key file unreadable', models: MODELS, efforts: EFFORTS, groups: mockGroups(), uses: mockUses(), groupsApi: true })
+const initialMockState = (): ClaudeApiSettings => ({ enabled: false, key_present: false, key_error: 'key file unreadable', models: MODELS, efforts: EFFORTS, groups: mockGroups(), uses: mockUses(), groupsApi: true, openai: { available: false, unavailable_reason: 'OpenAI 未啟用（[openai_api] enabled）', models: ['gpt-6-luna'], efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] }, gemini: { available: false, unavailable_reason: 'Gemini 未啟用（[gemini_api] enabled）', models: ['gemini-3.8-flash', 'gemini-4-hydrogen'], efforts: ['low', 'medium', 'high'] } })
 const mockStateOf = (): ClaudeApiSettings => (mockStateValue ??= initialMockState())
 export function mockTranslateOn(auto = true): void {
   const st = mockStateOf()
@@ -175,8 +177,9 @@ function parseGroup(raw: unknown): ClaudeApiGroup | null {
     default_effort: s(o.default_effort),
     default_max_per_hour: n(o.default_max_per_hour),
     auto: typeof o.auto === 'boolean' ? o.auto : null,
-    provider: o.provider === 'openai' ? 'openai' : 'anthropic',
+    provider: o.provider === 'openai' ? 'openai' : o.provider === 'gemini' ? 'gemini' : 'anthropic',
     openai_allowed: o.openai_allowed === true,
+    gemini_allowed: o.gemini_allowed === true,
     retry_model: typeof o.retry_model === 'string' ? o.retry_model : '',
   }
 }
@@ -201,6 +204,7 @@ function parse(raw: unknown): ClaudeApiSettings | null {
     uses,
     groupsApi,
     openai: parseOpenAi(o.openai),
+    gemini: parseOpenAi(o.gemini),
   }
 }
 

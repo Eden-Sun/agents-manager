@@ -254,7 +254,15 @@ test('每小時上限非 0 時說明寫清楚 0＝不限', async () => {
   assert.match(root.querySelector(`[data-testid=claude-api-limit-hint-${g.id}]`)?.textContent ?? '', /0 ＝ 不限/)
 })
 
-const translateGroup = (over: Record<string, unknown>) => groups(true).map((g) => (g.id === 'translate' ? { ...g, enabled: true, provider: 'anthropic', openai_allowed: true, ...over } : g))
+const translateGroup = (over: Record<string, unknown>) => groups(true).map((g) => (g.id === 'translate' ? { ...g, enabled: true, provider: 'anthropic', openai_allowed: true, gemini_allowed: true, ...over } : g))
+const gemini = (available: boolean) => ({
+  enabled: available,
+  key_present: available,
+  available,
+  unavailable_reason: available ? null : 'Gemini 未啟用（[gemini_api] enabled）',
+  models: ['gemini-3.8-flash', 'gemini-4-hydrogen'],
+  efforts: ['low', 'medium', 'high'],
+})
 const openai = (available: boolean) => ({
   enabled: available,
   key_present: available,
@@ -311,6 +319,41 @@ test('已經是 OpenAI 的翻譯組：選單停在 OpenAI', async () => {
   const root = await mount(<ClaudeApiPanel />)
   await settle()
   assert.equal(selectIn(root, 'claude-api-provider-translate')?.value, 'openai')
+})
+
+test('Gemini 未啟用：選項與重試模型都停用並顯示原因', async () => {
+  stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(true), gemini: gemini(false) }), [])
+  const root = await mount(<ClaudeApiPanel />)
+  await settle()
+  const select = selectIn(root, 'claude-api-provider-translate')!
+  const option = select.querySelector<HTMLOptionElement>('option[value="gemini"]')
+  assert.ok(option?.disabled, 'Gemini 沒開：選項看得到但不能選')
+  assert.match(root.querySelector('[data-testid="claude-api-gemini-hint-translate"]')?.textContent ?? '', /Gemini 未啟用/)
+  const retry = selectIn(root, 'claude-api-retry-translate')!
+  assert.ok(retry.querySelector<HTMLOptionElement>('option[value="gemini-3.8-flash"]')?.disabled, '重試模型同樣停用')
+  assert.match(root.querySelector('[data-testid="claude-api-retry-gemini-hint-translate"]')?.textContent ?? '', /Gemini 未啟用/)
+})
+
+test('選 Gemini：模型與思考強度換成 Gemini 的清單，存檔帶 provider 與 Gemini 模型', async () => {
+  const puts: unknown[] = []
+  stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(true), gemini: gemini(true) }), puts)
+  const root = await mount(<ClaudeApiPanel />)
+  await settle()
+  const select = selectIn(root, 'claude-api-provider-translate')!
+  change(select, 'gemini')
+  await settle()
+  const fieldset = root.querySelector('fieldset[data-use="translate"]')
+  const selects = [...(fieldset?.querySelectorAll('select') ?? [])]
+  const modelOptions = [...selects[1].querySelectorAll('option')].map((o) => o.value)
+  const effortOptions = [...selects[2].querySelectorAll('option')].map((o) => o.value)
+  assert.deepEqual(modelOptions, ['gemini-3.8-flash', 'gemini-4-hydrogen'])
+  assert.deepEqual(effortOptions, ['low', 'medium', 'high'])
+  assert.match(fieldset?.textContent ?? '', /更新框翻譯仍用 Claude/)
+  root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  await settle()
+  assert.equal(puts.length, 1)
+  const sent = puts[0] as { groups?: Record<string, Record<string, unknown>> }
+  assert.deepEqual(sent.groups?.translate, { provider: 'gemini', model: 'gemini-3.8-flash', effort: 'low' })
 })
 
 test('舊 daemon 沒回 openai 欄位時不顯示供應商選單', async () => {

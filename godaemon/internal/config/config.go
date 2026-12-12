@@ -30,6 +30,7 @@ type Config struct {
 	Judge         JudgeCfg         `toml:"judge"`
 	ClaudeAPI     ClaudeAPICfg     `toml:"claude_api"`
 	OpenAIAPI     OpenAICfg        `toml:"openai_api"`
+	GeminiAPI     GeminiCfg        `toml:"gemini_api"`
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
@@ -232,6 +233,7 @@ func DefaultConfig() Config {
 		Build:              DefaultBuildCfg(),
 		ChangelogTranslate: DefaultChangelogTranslateCfg(),
 		OpenAIAPI:          DefaultOpenAICfg(),
+		GeminiAPI:          DefaultGeminiCfg(),
 		Agy:                DefaultAgyCfg(),
 		Golden:             DefaultGoldenCfg(),
 		ClaudeAPI:          defaultClaudeAPICfg(),
