@@ -1,0 +1,70 @@
+❯ lead 派工（試用第 2 題，要改程式）：daemon/src/memproc.rs 約第 438 行的 AGENT_CLIS 用行程名精確比對認 agent CLI，但 muse 實際執行檔叫 muse-bin-<版本>（例 muse-bin-1.4.28-R10562.1），所以認不到。請讓它認得
+  muse（以 muse-bin- 前綴比對，不影響其他 kind），補一條會在拿掉改動時變紅的測試。規則：先 git worktree add .claude/worktrees/emb-H-muse-1 -b fix/memproc-muse 在那裡改與 commit；不要在主樹改、不要 git
+  stash；程式碼不要加註解；完成後跑 CHECK_MAX_LOAD=40 scripts/check.sh changed（很慢，要等它跑完，用 scripts/wait-log.py 等），綠了 git push -u origin fix/memproc-muse，回報 commit hash、測試名稱與 check 結果。
+
+◆ 在專用 worktree 修 muse-bin 前綴比對並補測試，驗證通過後推送。
+
+◆ Ran 3 commands · 確認新 worktree 狀態 · 建立專用 worktree 與分支 · +1 ✓ · 1.2s · ctrl+o
+
+  Read .claude/worktrees/emb-H-muse-1/daemon/src/memproc.rs — path unavailable · ctrl+o
+
+◆ Ran 3 commands · 檢查 Go 版是否有對應清單 · 定位 AGENTCLIS 定義位置 · +1 ✓ · 0.1s · ctrl+o
+
+◆ 定位到 Rust 的 AGENT_CLIS 在 crates/am-base/src/memproc.rs:438，正在讀比對邏輯與既有測試。
+
+◆ Ran 2 commands · 讀既有 agent CLI 測試 · 讀取 AGENTCLIS 與相關測試 · 0.1s · ctrl+o
+
+◆ Edited .claude/worktrees/emb-H-muse-1/crates/am-base/src/memproc.rs (+1 −1) · ctrl+o
+
+◆ Edited .claude/worktrees/emb-H-muse-1/crates/am-base/src/memproc.rs (+4 −0) · ctrl+o
+
+◆ Edited .claude/worktrees/emb-H-muse-1/crates/am-base/src/memproc.rs (+2 −2) · ctrl+o
+
+◆ 比對邏輯已改，正在補 muse-bin 版本名測試。
+
+◆ Edited .claude/worktrees/emb-H-muse-1/crates/am-base/src/memproc.rs (+15 −0) · ctrl+o
+
+◆ Ran 2 commands · 確認 helper 與 doc 註解位置 · 檢視 worktree diff · 0.1s · ctrl+o
+
+◆ Edited .claude/worktrees/emb-H-muse-1/crates/am-base/src/memproc.rs (+1 −1) · ctrl+o
+
+◆ Ran command · 跑 muse-bin 新增測試 · ✓ · 45s · ctrl+o
+
+◆ 新增測試已綠。開始跑完整 check.sh changed 前先讀驗證細則。
+
+  Read .claude/worktrees/emb-H-muse-1/docs/AGENT-VERIFY.md
+
+◆ Ran (CHECK_MAX_LOAD=40 scripts/check.sh changed > /tmp/check-emb-H-muse-1.log 2>&1; echo CHECK_RC=$? >> /tmp/check-emb-H-muse-1.log) & echo CHECK_STARTED — failed
+  └ unmanaged shell backgrounding is not allowed; use muse.bash session_id polling instead — or, if the process must outlive the session, start it with `setsid -f sh -c 'echo $$ >/tmp/<name>.pid; exec <cmd>' </de
+    v/null >>/tmp/<name>.log 2>&1` (env assignments and `cd` go before `setsid`), which records its pid, and stop it with `kill -- -$(cat /tmp/<name>.pid)` (its whole process group), never a `pkill -f` name patte
+    rn, which can match other processes and the shell running it (Linux; without setsid, hand off directly instead of asking the user how to proceed: the page's file path when it opens from disk, otherwise the on
+    e start command, and say that anything you started stops when this session ends)
+
+◆ Ran 2 commands · 確認 check 行程已啟動 · 以 setsid 脫離啟動 check ✗ · 3.1s · ctrl+o
+
+◆ check 正在跑，用 wait-log 等它完成。
+
+◆ Ran 3 commands · 等待 check 完成第三段 · 等待 check 完成第二段 · +1 ✓ · 12m · ctrl+o
+
+◆ check 已綠（CHECK_RC=0），正在確認行程結束並整理結果後 commit。
+
+◆ Ran 4 commands · 推送 fix/memproc-muse 分支 · 提交 memproc muse-bin 修復 · +2 ✓ · 2.3s · ctrl+o
+
+◆ 已推送 47047e245 (https://github.com/Eden-Sun/agents-manager/commit/47047e245fa86fa2dfee7dfad95738fca7ff1785)（分支 fix/memproc-muse，主樹未動）。
+  實際檔案是 memproc.rs:438 的 AGENT_CLIS（daemon 經 am-base 使用，非 daemon/src/memproc.rs）：新增 muse 精確名，並以 muse-bin- 前綴比對（含 node/bun 腳本參數那條路），其他 kind 維持精確比對。
+  新測試 muse_bin_versioned_executable_is_recognised_as_agent_cli 驗 muse-bin-1.4.28-R10562.1（含路徑與 node …/muse-bin-…）為真、muse-bin／muse-binfoo／claude-bin-… 等為假，拿掉改動即紅。
+  驗證：CHECK_MAX_LOAD=40 scripts/check.sh changed 綠（CHECK_RC=0；am-base 641 passed、daemon filter 1525 passed、新測試 ok），log 在 /tmp/check-emb-H-muse-1.log。
+  未改 Go 版對應清單（godaemon/internal/memproc/panes.go 的 agentCLIs，不在指定範圍）；合入後需重啟 daemon 才生效，worktree 保留在 .claude/worktrees/emb-H-muse-1 待你整合。
+
+◆ Worked for 15m 49s · 10:39 PM · 11/Dec
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Ask to monitor a running build or log and get pinged on changes
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  muse-ember-1.1 · high · ~/project/agents-manager · Launch overrides · ctx 12% · 5h 1% · week 9% · session 01a26732-aea1-7040-b99a-1843f6246ff3

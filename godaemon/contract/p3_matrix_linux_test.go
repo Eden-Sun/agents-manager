@@ -17,7 +17,7 @@ import (
 
 var p3Groups = deps.RegisteredGroups()
 
-func p3Requests(t *testing.T, pending map[string]pendingRoute, owned map[string]bool) []Case {
+func p3Requests(t *testing.T, owned, rust map[string]bool) []Case {
 	t.Helper()
 	cases, err := LoadCases(fixture)
 	if err != nil {
@@ -34,8 +34,7 @@ func p3Requests(t *testing.T, pending map[string]pendingRoute, owned map[string]
 			other.Principal, other.Expect = principal, ""
 			out = append(out, other)
 		}
-		key := c.Method + " " + c.Path
-		if owned[routeKey(c.Method, c.Path)] || c.Method != http.MethodGet && pending[key].ticket == "rust-405" {
+		if owned[routeKey(c.Method, c.Path)] || c.Method != http.MethodGet && answers405(owned, rust, c) {
 			user := c
 			user.Principal, user.Expect = "user", ""
 			out = append(out, user)
@@ -96,6 +95,7 @@ func TestP3ScopeMatrixAgreesWithRust(t *testing.T) {
 	b := p2Bins(t)
 	pending := loadPending(t)
 	owned := goOwnedRoutes()
+	rust := rustMethods(t)
 	direct := startRust(t, b)
 	behind := startRust(t, b)
 	front, rec := startGo(t, b, behind, p3Groups)
@@ -107,7 +107,7 @@ func TestP3ScopeMatrixAgreesWithRust(t *testing.T) {
 	}
 	diffs := map[string][]string{}
 	var answered, forwarded int
-	requests := p3Requests(t, pending, owned)
+	requests := p3Requests(t, owned, rust)
 	for _, c := range requests {
 		want := send(t, direct, c)
 		rec.take()
@@ -139,8 +139,11 @@ func TestP3ScopeMatrixAgreesWithRust(t *testing.T) {
 		if isPending && !sent {
 			t.Errorf("%s: listed as pending (%s) but Go answered it itself with %s", name, p.ticket, denial(got))
 		}
-		if p.ticket == "rust-405" && c.Principal == "user" && want.status != http.StatusMethodNotAllowed {
-			t.Errorf("%s: marked rust-405 but Rust answered the user with %s", name, denial(want))
+		if answers405(owned, rust, c) && c.Principal == "user" && want.status != http.StatusMethodNotAllowed {
+			t.Errorf("%s: Go answers 405 for this method, but Rust answered the user with %s", name, denial(want))
+		}
+		if answers405(owned, rust, c) && c.Principal == "user" && sent {
+			t.Errorf("%s: Go answers 405 for this user request, but forwarded it to Rust", name)
 		}
 		if errorBody(direct, want) != errorBody(behind, got) {
 			owner := "Go"
