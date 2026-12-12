@@ -57,7 +57,14 @@ func TestL25AgentStartInsideHeldFenceDoesNotRetakeTheGateWhileAWriterWaits(t *te
 		close(writerDone)
 		auth.gate.Unlock()
 	}()
-	time.Sleep(100 * time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for auth.gate.TryRLock() {
+		auth.gate.RUnlock()
+		if time.Now().After(deadline) {
+			t.Fatal("the writer never queued behind the held fence")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 	select {
 	case <-writerDone:
 		t.Fatal("the writer must wait behind the held fence")
