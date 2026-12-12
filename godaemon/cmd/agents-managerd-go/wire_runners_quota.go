@@ -97,7 +97,7 @@ func (q *quotaRun) detect(ctx context.Context, host string) error {
 		return fmt.Errorf("unknown host `%s`", host)
 	}
 	_, err = tools.Detect(ctx, tools.Deps{
-		Exec: q.c.rt.HostExec, Auth: q.c.hosts.auth, Cache: q.c.hosts.tools, Now: db.Now,
+		Exec: tools.RemotePathExec{HostExecPort: q.c.rt.HostExec, Resolve: q.c.hosts.auth.Resolve}, Auth: q.c.hosts.auth, Cache: q.c.hosts.tools, Now: db.Now,
 		Config: func(context.Context) []tools.Identity { return q.c.configIdentities() },
 	}, host, *fence)
 	return err
