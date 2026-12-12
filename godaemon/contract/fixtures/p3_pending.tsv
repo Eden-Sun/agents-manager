@@ -1,6 +1,4 @@
 method	path	ticket	note
-GET	/api/session	unassigned	核心入口，未列入任何 P3 單
-GET	/api/healthz	unassigned	核心入口，未列入任何 P3 單
 GET	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 POST	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
 PUT	/api/bots/{id}/credential/rotate	P3-4n-a #2501	
@@ -129,8 +127,6 @@ PATCH	/api/supervisor/setup	P3-4m #2492
 DELETE	/api/supervisor/setup	P3-4m #2492	
 GET	/api/models	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/build/remote/test	unassigned	未列入任何 P3 單
-GET	/api/hosts/{name}/identities/sync-plan	P3-5b #2481	
-POST	/api/hosts/{name}/identities/sync	P3-5b #2481	
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -150,8 +146,6 @@ GET	/api/supervisor/assignments/{id}/review	P3-4m #2492
 PUT	/api/supervisor/assignments/{id}/review	P3-4m #2492	
 PATCH	/api/supervisor/assignments/{id}/review	P3-4m #2492	
 DELETE	/api/supervisor/assignments/{id}/review	P3-4m #2492	
-POST	/api/release-triage/dispatched	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
-POST	/api/release-triage/auto	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/bots/{id}/preview	P3-5j #2494	
 POST	/api/bots/{id}/preview	P3-5j #2494	
 PUT	/api/bots/{id}/preview	P3-5j #2494	
@@ -189,7 +183,6 @@ GET	/api/bots/{id}/restart	P3-4n-a #2501
 PUT	/api/bots/{id}/restart	P3-4n-a #2501	
 PATCH	/api/bots/{id}/restart	P3-4n-a #2501	
 DELETE	/api/bots/{id}/restart	P3-4n-a #2501	
-POST	/api/release-triage/verdicts	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/hosts/{name}/agy/install	P3-5b #2481	
 POST	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/issues/{number}	rust-405	Rust 沒有這個方法，授權層先回應
@@ -221,7 +214,6 @@ PUT	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先�
 PATCH	/api/bots/{id}/outbox/file	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/panes/{id}/focus	P3-4i #2486	
 PUT	/api/panes/{id}/alias	P3-4i #2486	
-POST	/api/identities	P3-5a #2473	設定寫入層
 POST	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/git	rust-405	Rust 沒有這個方法，授權層先回應
@@ -245,7 +237,6 @@ PUT	/api/supervisor/start	P3-4m #2492
 PATCH	/api/supervisor/start	P3-4m #2492	
 DELETE	/api/supervisor/start	P3-4m #2492	
 GET	/api/mem	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
-POST	/api/release-triage/publish	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 GET	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
@@ -308,7 +299,6 @@ GET	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權�
 PUT	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/github/refresh	rust-405	Rust 沒有這個方法，授權層先回應
-DELETE	/api/identities/{name}	P3-5a #2473	設定寫入層
 POST	/api/panes/{id}/close	P3-4i #2486	
 GET	/api/supervisor/responder/stop	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/responder/stop	rust-405	Rust 沒有這個方法，授權層先回應
@@ -328,24 +318,20 @@ GET	/api/bots/{id}/suggestion/accept	P3-4n-b #2502
 PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
-GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 POST	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 GET	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 PUT	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 PATCH	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 DELETE	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
-GET	/api/bots/{id}/api-usage	P3-4f #2482	
 POST	/api/bots/{id}/api-usage	P3-4f #2482	
 PUT	/api/bots/{id}/api-usage	P3-4f #2482	
 PATCH	/api/bots/{id}/api-usage	P3-4f #2482	
 DELETE	/api/bots/{id}/api-usage	P3-4f #2482	
-GET	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 POST	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 PUT	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 PATCH	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 DELETE	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 POST	/api/bots/{id}/api_fresh_target	P3-4f #2482	
-POST	/api/bots/{id}/api-session/retire	P3-4f #2482	
 GET	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PUT	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PATCH	/api/bots/{id}/api-session/retire	P3-4f #2482	

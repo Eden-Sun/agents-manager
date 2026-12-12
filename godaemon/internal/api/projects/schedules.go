@@ -3,11 +3,16 @@ package projects
 import (
 	"net/http"
 
+	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func schedulesForProject(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+	if apischedules.BotReadStaysOnRust(r) {
+		deps.Proxy(w, r)
+		return nil
+	}
 	ctx := r.Context()
 	rows, err := d.DB.QueryContext(ctx, `SELECT `+dbview.ScheduleColumns+` FROM schedules WHERE project_id = ? AND deleted_at IS NULL ORDER BY created_at, id`, r.PathValue("id"))
 	if err != nil {

@@ -78,6 +78,7 @@ type core struct {
 	lcSend    lifecycleSendWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	supBoot   supervisorBootWiring
 	maint     herdrMaintWiring
 	deploy    deployWiring
 	apibot    apibotWiring
@@ -87,6 +88,7 @@ type core struct {
 	projects  projectsWiring
 	api       apiWiring
 	schedules schedulesWiring
+	triage    releaseTriageWiring
 	events    eventsWiring
 	livesweep livesweepWiring
 
@@ -134,6 +136,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
 	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
@@ -142,7 +145,9 @@ var domains = []domain{
 	{"api_pending", wireAPIPending},
 	{"projects", wireProjects},
 	{"api", wireAPI},
+	{"projects_api", wireProjectRoutes},
 	{"schedules", wireSchedules},
+	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
 	{"livesweep", wireLivesweep},
 }
@@ -407,6 +412,7 @@ func (c *core) wirings() []wiring {
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"supBoot", c.supBoot},
 		{"maint", c.maint},
 		{"deploy", c.deploy},
 		{"apibot", c.apibot},
@@ -416,6 +422,7 @@ func (c *core) wirings() []wiring {
 		{"projects", c.projects},
 		{"api", c.api},
 		{"schedules", c.schedules},
+		{"triage", c.triage},
 		{"events", c.events},
 		{"livesweep", c.livesweep},
 	}

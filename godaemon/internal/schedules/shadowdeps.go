@@ -12,7 +12,7 @@ type Unclassified struct{}
 
 var _ schedcore.Model = Unclassified{}
 
-func (Unclassified) Classify(string) (string, bool) { return "", false }
+func (Unclassified) Classify(context.Context, string) (string, bool) { return "", false }
 
 type BaseNotPorted struct {
 	seen sync.Map
