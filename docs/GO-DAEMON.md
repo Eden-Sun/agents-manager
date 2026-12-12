@@ -2743,7 +2743,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 動機器的步驟在 `Ops`；正式實作 `RealOps.For(ctx, host)`，每次執行都向 hostauth 取現行 fence 再交給 `ports.HostExecPort`。更新途中重連換代不會讓還原失敗；SSH 目標（`ssh`／埠／`ssh_opts`）被改掉就不再執行。
 - 關機：換 binary 之前取消就結束、關窗口、什麼都不動；開始換之後改用 `context.WithoutCancel`，不會停在「換了但沒還原」。
 - `cmd` 接線（`wire_hosts_cli.go`、`wire_hosts_herdr.go`）：`Registry` 全行程一顆（`c.hostUp.registry`），送出入口的 gate 是包在 `rt.Maintenance` 外的 `herdrSendGate`（先看 `Registry.Gate()`，再看維護窗口）。`Service` 的 `Windows` 是介面（`OpenAs`／`CloseAs`），組裝端給 `c.maint.svc`（`internal/runners/herdrmaint`，行程唯一的窗口）。重啟、通知、instance 或窗口的依賴有缺時，`hostherdr.Runtime.UpgradeGaps` 不為空，`herdr-update` 轉 Rust。
-- `herdrupgrade.Windows` 沒有人用，與 `herdrmaint` 讀寫同一張表 `herdr_maintenance`，不要再接（對照 `runners/herdr_maintenance.rs`：`OpenAs`／`CloseAs`／`Close`／`Active`／`Row`／`ArmExpiry`）。`arm_on_startup` 與 `/api/supervisor/herdr-maintenance*` 路由不在這裡。
+- 維護窗口只有 `internal/runners/herdrmaint` 一份（對照 `runners/herdr_maintenance.rs`）；`herdrupgrade` 只留 `MaintenanceWindows` 介面與 `Window` 型別。
 - `Bots.RelayToParent` 只送一次（`prompt_relayed_queueable`，sender 是 daemon、lane 是 relay）；12 次、間隔 10 秒的重試在 `Service`。
 - `internal/runners/herdrintegration`（對照 `herdr_integration.rs`）：`Service.StatusJSON()` 回 `GET /api/integration-updates` 的整份 JSON（Rust `get_status` 同形狀，不觸發抓取），該路由由 misc 領域註冊；`POST /api/hosts/{name}/herdr-integration` 走 `Service.Install`。`Service.Run(ctx)` 是巡檢迴圈（先等 60 秒，之後每輪隔 600 秒：`Sweep` 再 `AutoInstall`），已掛進 core loops，名稱用 `LoopName`；行程唯一那顆在 `c.hostHerdr.integration`，misc 註冊 GET 路由時用它。
 - 自動安裝只有 grok／antigravity-cli，每主機每家每個行程一次；狀態都在同一顆 `Service`，路由與迴圈必須共用它。安裝開始後不因請求斷線而中止。
