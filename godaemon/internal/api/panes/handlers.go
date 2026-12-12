@@ -125,11 +125,12 @@ func authorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := auth.FromContext(r.Context())
-	if !ok || p.Kind != auth.Bot {
+	id, isBot := p.CallerBot()
+	if !ok || !isBot {
 		reply(w, r, nil, forbidden(map[string]any{"error": "forbidden"}))
 		return
 	}
-	out, err := rt.Authority.Authorize(r.Context(), Caller{BotID: p.BotID}, in)
+	out, err := rt.Authority.Authorize(r.Context(), Caller{BotID: id, IsChildPrincipal: p.Kind == auth.Child}, in)
 	reply(w, r, out, err)
 }
 

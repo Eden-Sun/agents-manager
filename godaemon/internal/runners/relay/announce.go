@@ -44,12 +44,31 @@ type RelayAnnounce struct {
 type RelayPane struct{ BotID, PaneID, Purpose string }
 
 func (d *Deps) RouteProblem() string {
+	return d.routeProblem(ports.ModeReplay)
+}
+
+func (d *Deps) LiveRouteProblem() string {
+	if why := d.ChildAuthProblem(); why != "" {
+		return why
+	}
+	return d.routeProblem(ports.ModeLive)
+}
+
+func (d *Deps) routeProblem(mode ports.Mode) string {
 	if d == nil || d.Store == nil || d.Locks == nil || d.Gate == nil || d.Policy == nil || d.Roles == nil ||
 		d.Hosts == nil || d.Support == nil || d.Watch == nil || d.Sessions == nil || d.Relays == nil {
 		return "relay 路由的依賴沒接齊"
 	}
+<<<<<<< HEAD
 	if d.Mode != ports.ModeReplay && d.Mode != ports.ModeLive {
 		return "relay 路由不認得執行模式 " + strconv.Quote(string(d.Mode))
+=======
+	if d.Mode != mode {
+		if mode == ports.ModeLive {
+			return "relay 路由需要正式模式"
+		}
+		return "relay 路由在 go-p3 只接影子（replay）模式，Mode 是 " + string(d.Mode)
+>>>>>>> origin/go/s1-live-child-routes
 	}
 	for _, f := range []struct {
 		name string
@@ -58,8 +77,16 @@ func (d *Deps) RouteProblem() string {
 		if f.v == nil {
 			continue
 		}
+<<<<<<< HEAD
 		if m, ok := f.v.(ports.ModeMarker); !ok || m.PortMode() != d.Mode {
 			return f.name + " 的 PortMode 與 relay 的執行模式 " + string(d.Mode) + " 不一致"
+=======
+		if m, ok := f.v.(ports.ModeMarker); !ok || m.PortMode() != mode {
+			if mode == ports.ModeLive {
+				return f.name + " 沒有標 live 的 PortMode"
+			}
+			return f.name + " 沒有標 replay 的 PortMode（會碰真 pane、真 herdr 或正式家目錄）"
+>>>>>>> origin/go/s1-live-child-routes
 		}
 	}
 	return ""

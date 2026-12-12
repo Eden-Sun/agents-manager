@@ -122,7 +122,7 @@ func (c *core) openLiveAPI() error {
 	}
 	deps.SetEmitter(nil)
 	deps.Configure(deps.Deps{
-		DB: c.conn, DataDir: dir, UIToken: token,
+		DB: c.conn, LiveStore: c.store, DataDir: dir, UIToken: token,
 		ServiceTokens:  auth.ServiceTokenSources(dir, serviceTokenIDs...),
 		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: http.NotFoundHandler(),
 	})

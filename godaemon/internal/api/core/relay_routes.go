@@ -5,6 +5,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 )
 
@@ -23,7 +24,15 @@ func init() {
 
 func relayRoute(h func(http.ResponseWriter, *http.Request, *relay.Deps)) http.Handler {
 	return ready(func(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-		if rt.Relay.RouteProblem() != "" || routeGap(r.URL.Path, rt.Relay.Hosts, rt.Relay.Support, rt.Relay.Watch, rt.Relay.Sessions) != "" {
+		problem := rt.Relay.RouteProblem
+		if d := deps.Current(); d != nil && d.Live {
+			if rt.Mode != ports.ModeLive || rt.Relay == nil || d.LiveStore == nil || d.LiveStore != rt.Relay.Store {
+				deps.Proxy(w, r)
+				return
+			}
+			problem = rt.Relay.LiveRouteProblem
+		}
+		if problem() != "" || routeGap(r.URL.Path, rt.Relay.Hosts, rt.Relay.Support, rt.Relay.Watch, rt.Relay.Sessions) != "" {
 			deps.Proxy(w, r)
 			return
 		}

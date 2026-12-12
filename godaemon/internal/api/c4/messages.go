@@ -140,7 +140,7 @@ func messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := auth.FromContext(r.Context())
-	if !ok || (p.Kind != auth.User && p.Kind != auth.Bot) {
+	if !ok || (p.Kind != auth.User && p.Kind != auth.Bot && p.Kind != auth.Child) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
 	}
