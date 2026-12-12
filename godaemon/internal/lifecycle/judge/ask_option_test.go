@@ -2,6 +2,7 @@ package judge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -180,7 +181,7 @@ func TestAnAnswerThatFavoursOneOptionLandsOnceAndIsHandedBack(t *testing.T) {
 	}
 	questions := hint["questions"].([]any)
 	first := questions[0].(map[string]any)
-	if first["suggested"] != float64(0) {
+	if first["suggested"] != json.Number("0") {
 		t.Fatalf("suggested = %v, want option 0", first["suggested"])
 	}
 	again, err := svc.LookupAsk(context.Background(), "run-ask", "tu-1")

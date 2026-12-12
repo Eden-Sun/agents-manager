@@ -2,18 +2,18 @@ package maint
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 func jsonUnmarshal(raw string, v any) error {
-	return json.Unmarshal([]byte(raw), v)
+	return serdejson.UnmarshalString(raw, v)
 }
 
 type Escalation struct {
