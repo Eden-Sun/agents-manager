@@ -45,6 +45,15 @@ func TestTS6SwitchIdentitySameRealDirViaSymlinkAlias(t *testing.T) {
 	}
 }
 
+func TestTS6SwitchIdentitySameProjectsMissingSource(t *testing.T) {
+	root, _ := ts6Source(t)
+	src := filepath.Join(root, "old", "projects", "key", "nope.jsonl")
+	stager := Stager{Allow: func(string) error { return nil }}
+	if got := stager.SwitchIdentity("bot-a", src, filepath.Join(root, "old", "projects")); got != Missing {
+		t.Fatalf("SwitchIdentity = %q, want %q even when projects are the same dir", got, Missing)
+	}
+}
+
 func TestTS6SwitchIdentityMissingSource(t *testing.T) {
 	root, _ := ts6Source(t)
 	src := filepath.Join(root, "old", "projects", "key", "nope.jsonl")
@@ -84,21 +93,19 @@ func TestTS6SwitchIdentityAllowRejects(t *testing.T) {
 
 func TestTS6SwitchIdentityCopyFailure(t *testing.T) {
 	root, src := ts6Source(t)
-	newRoot := filepath.Join(root, "new")
-	if err := os.MkdirAll(newRoot, 0o755); err != nil {
+	newProjects := filepath.Join(root, "new", "projects")
+	if err := os.MkdirAll(newProjects, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(newRoot, 0o500); err != nil {
+	if err := os.WriteFile(filepath.Join(newProjects, "key"), []byte("a file blocks the cwd dir"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(newRoot, 0o700) })
-	newProjects := filepath.Join(newRoot, "projects")
 	stager := Stager{Allow: func(string) error { return nil }}
 	if got := stager.SwitchIdentity("bot-a", src, newProjects); got != Missing {
 		t.Fatalf("SwitchIdentity = %q, want %q on copy failure", got, Missing)
 	}
-	if _, err := os.Stat(filepath.Join(newProjects, "key", "sid.jsonl")); !os.IsNotExist(err) {
-		t.Fatalf("dest file appeared despite copy failure (stat err = %v)", err)
+	if _, err := os.Stat(filepath.Join(newProjects, "key", "sid.jsonl")); err == nil {
+		t.Fatal("dest file appeared despite copy failure")
 	}
 }
 

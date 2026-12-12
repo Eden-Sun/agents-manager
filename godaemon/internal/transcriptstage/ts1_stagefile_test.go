@@ -144,6 +144,52 @@ func TestTS1StageFileReplacesWhenSourceLongerWithDestinationPrefix(t *testing.T)
 	}
 }
 
+func TestTS1StageFileDivergedWhenDestinationShorterAndDifferent(t *testing.T) {
+	src, destDir := ts1Source(t, "source words that are considerably longer")
+	dest := ts1WriteDest(t, destDir, "dest!")
+	staged, err := StageFile(src, destDir, "sid.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.Outcome != Diverged || staged.SetAside == "" {
+		t.Fatalf("staged = %+v, want Diverged with set-aside", staged)
+	}
+	if got := ts1Content(t, staged.SetAside); got != "dest!" {
+		t.Fatalf("set-aside content = %q, want the old short destination", got)
+	}
+	if got := ts1Content(t, dest); got != "source words that are considerably longer" {
+		t.Fatalf("dest content = %q, want source content", got)
+	}
+	want := []string{"sid.jsonl", filepath.Base(staged.SetAside)}
+	slices.Sort(want)
+	if names := ts1Names(t, destDir); !slices.Equal(names, want) {
+		t.Fatalf("dest dir = %v, want %v", names, want)
+	}
+}
+
+func TestTS1StageFileDivergedWhenDestinationSameLengthDifferent(t *testing.T) {
+	src, destDir := ts1Source(t, "aaaaaaaaaa")
+	dest := ts1WriteDest(t, destDir, "bbbbbbbbbb")
+	staged, err := StageFile(src, destDir, "sid.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged.Outcome != Diverged || staged.SetAside == "" {
+		t.Fatalf("staged = %+v, want Diverged with set-aside", staged)
+	}
+	if got := ts1Content(t, staged.SetAside); got != "bbbbbbbbbb" {
+		t.Fatalf("set-aside content = %q, want the old destination", got)
+	}
+	if got := ts1Content(t, dest); got != "aaaaaaaaaa" {
+		t.Fatalf("dest content = %q, want source content", got)
+	}
+	want := []string{"sid.jsonl", filepath.Base(staged.SetAside)}
+	slices.Sort(want)
+	if names := ts1Names(t, destDir); !slices.Equal(names, want) {
+		t.Fatalf("dest dir = %v, want %v", names, want)
+	}
+}
+
 func TestTS1StageFileDivergedSetsAsideOldDestination(t *testing.T) {
 	src, destDir := ts1Source(t, "source words")
 	dest := ts1WriteDest(t, destDir, "destination words that diverged")
