@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -150,12 +151,29 @@ func Latest(body string) (string, error) {
 	if !ok {
 		return "", errors.New("muse channel 回應沒有 version")
 	}
-	core, _, _ := strings.Cut(raw, "-")
-	parts := strings.Split(core, ".")
-	if len(parts) != 3 || slices.ContainsFunc(parts, func(p string) bool { return !isVersionPart(p) }) {
+	core, ok := CoreVersion(raw)
+	if !ok {
 		return "", fmt.Errorf("muse channel 的 version 看不懂：「%s」", takeChars(raw, 60))
 	}
 	return core, nil
+}
+
+func CoreVersion(raw string) (string, bool) {
+	core, _, _ := strings.Cut(raw, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 || slices.ContainsFunc(parts, func(p string) bool { return !isVersionPart(p) }) {
+		return "", false
+	}
+	return core, true
+}
+
+func InstalledText(disk, running string) (string, bool) {
+	d, dok := rstime.ParseVersion(disk)
+	r, rok := rstime.ParseVersion(running)
+	if !dok || !rok || slices.Compare(d, r) <= 0 {
+		return "", false
+	}
+	return fmt.Sprintf("muse 有新版 %s（這個 run 跑的是 %s），已安裝，重啟套用", disk, running), true
 }
 
 type ShadowDir struct {

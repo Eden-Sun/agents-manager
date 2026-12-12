@@ -58,11 +58,12 @@ type Deps struct {
 	NoteInstalled     func(ctx context.Context, kind, host, version string)
 	ForgetDiskVersion func(host, kind string)
 	HerdrUpgrading    func(host string) bool
+	MuseVersion       func(ctx context.Context, run db.Run) (*string, error)
 }
 
 func (d Deps) missing() bool {
 	return d.Store == nil || d.DataDir == "" || d.Hosts == nil || d.Events == nil || d.EmitBotStatus == nil || d.Upstream == nil ||
-		d.NoteInstalled == nil || d.ForgetDiskVersion == nil || d.HerdrUpgrading == nil
+		d.NoteInstalled == nil || d.ForgetDiskVersion == nil || d.HerdrUpgrading == nil || d.MuseVersion == nil
 }
 
 type Service struct {

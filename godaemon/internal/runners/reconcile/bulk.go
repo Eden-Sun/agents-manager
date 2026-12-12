@@ -137,7 +137,7 @@ func (b *Bulk) candOf(ctx context.Context, run db.Run, bot db.Bot) (Cand, error)
 		State:              run.State,
 		AgentStatus:        run.AgentStatus,
 		HasUpdate:          hasUpdate,
-		NeedsManualInstall: (bot.Kind == "claude" || bot.Kind == "codex") && strings.Contains(notice, "需安裝"),
+		NeedsManualInstall: updatesByRestart(bot.Kind) && strings.Contains(notice, "需安裝"),
 		TurnInFlight:       turn != nil,
 		DefaultSession:     defaultSession,
 	}

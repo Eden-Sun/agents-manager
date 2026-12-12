@@ -225,6 +225,8 @@ func newEnv(t *testing.T, seed string) *env {
 			defer e.mu.Unlock()
 			e.bots = append(e.bots, bot)
 		},
+		MuseVersion: func(context.Context, db.Run) (*string, error) { return nil, nil },
+		MuseJobs:    func(context.Context, db.Run) {},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -567,7 +569,7 @@ func TestSQLAndWordingMatchTheRustSources(t *testing.T) {
 		`"update watcher", SWEEP, SWEEP,`,
 		`client.pane_read(&pane, "visible", 60)`,
 		`client.pane_read(&pane, "visible", 80)`,
-		`matches!(b.kind.as_str(), "claude" | "codex" | "grok" | "agy")`,
+		`matches!(b.kind.as_str(), "claude" | "codex" | "grok" | "agy"`,
 		`n.contains("重啟套用") && !n.contains("需安裝")`,
 	} {
 		if !strings.Contains(joined, want) {

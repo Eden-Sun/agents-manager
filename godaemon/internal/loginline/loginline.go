@@ -50,6 +50,10 @@ func IsCodexAuthFailure(text string) bool {
 	return refreshFailed || strings.HasPrefix(t, "unexpected status 401") || strings.HasPrefix(t, "401 unauthorized")
 }
 
+func HasLoginPrompt(kind string) bool {
+	return kind == "claude" || kind == "codex" || kind == muse.Kind
+}
+
 func IsAuthFailure(kind, text string) bool {
 	switch kind {
 	case "claude":
