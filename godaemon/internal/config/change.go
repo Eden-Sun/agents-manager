@@ -30,7 +30,7 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := ctx.Err(); err != nil {
 		return &ports.PortError{Kind: ports.PortUnavailable, Message: "config undo canceled", Cause: err}
 	}
-	target, err := shadowTarget(s.link)
+	target, err := s.target()
 	if err != nil {
 		return err
 	}

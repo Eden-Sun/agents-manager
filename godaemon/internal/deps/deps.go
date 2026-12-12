@@ -22,6 +22,7 @@ type Deps struct {
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
+	Live           bool
 	Refuse         func(method, pattern string) http.Handler
 }
 
@@ -305,5 +306,5 @@ func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
 	if auth.CarriesChildCredentials(r.Header) {
 		return !childHere
 	}
-	return a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+	return !d.Live && a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
 }

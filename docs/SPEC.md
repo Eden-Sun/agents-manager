@@ -342,6 +342,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   **鎖順序**：刪除是唯一會同時持多把 per-bot 鎖的路徑，兩支 DELETE 都「依 id 排序、一次拿齊」（`DELETE /api/bots/:id` 拿 parent＋所有 descendants，拿鎖途中若認領了新 child 就全放掉重來，三次後 409 `children_changed`），再用 locked 版停機；持一把再補拿另一把會與另一支互等成死鎖（ULID 不保證 parent 比 child 小）。
   其他情況真的要刪這麼多就帶 `AM_ALLOW_BULK_DELETE=1` 重啟 daemon：`serve` 啟動時讀一次，**只放行啟動那一次投影**；之後 runtime 的重投不吃這個 env（env 留在行程裡，config 再被外部換掉時照樣擋）。
 - **資料目錄隔離**：資料目錄依序取 `[server] data_dir` > `--config` 所在目錄 > `AM_DATA_DIR` > `~/.config/agents-manager`。非預設的 `--config` **一定**把 SQLite／`ui-token`／spool 帶到設定檔旁邊，不沿用預設目錄；「旁邊」是 `--config` 字面所在的目錄（目錄段照常展開 symlink），`config.toml` 本身是 symlink 時**不**跟到目標目錄（否則指到 dotfiles 的設定檔會悄悄開一顆空 DB）；`AM_DATA_DIR` 與算出來的不一致就拒絕啟動並說明。
+- **Go 獨立模式**需明確指定 `--live`，不能與影子或上游選項混用。未指定時維持前門或影子模式。`--data-dir` 指向既有設定檔所在目錄，預設取 `AM_DATA_DIR` 或預設目錄。獨立模式只在持有同一把單例鎖且既有資料庫結構相符時啟動，監聽本機回環位址，埠取自 `--port` 或 `[server] listen`。啟動復原成功後才接受寫入。
 - **同一資料目錄只准一顆 daemon**：啟動時對 `<資料目錄>/daemon.lock` 拿 `flock(LOCK_EX|LOCK_NB)`（拿到才寫自己的 pid 進去），拿不到就拒絕啟動、**不做任何寫入**（重啟時前一顆還在收攤，最多等 5 秒再判定失敗）；鎖綁在 fd 上，行程死掉自動放開（`startup.rs`）。
   順序是**唯讀解析設定 → 建立資料目錄 → 拿鎖 → 才允許建立目錄／寫檔**：`ConfigStore::load` 在設定檔不存在時會寫一份預設 config，那是共用設定，還沒拿到鎖的程序不能碰。拿鎖後重讀的設定若把 `data_dir` 改掉也拒絕啟動（拿著 A 的鎖寫 B 的 DB）。
 - **資料目錄要跟著 bot 與 hook 走**：`hook.sh`／statusLine／grok dispatcher 的 argv 一律寫死 `--data-dir <解析後的資料目錄>`，本機 pane env 另外注入 `AM_DATA_DIR`（`pane_env`），herdr shim 也往子 agent 傳。

@@ -76,11 +76,17 @@ func shadowConfigPath(c *core) (string, error) {
 
 func wireHosts(c *core) error {
 	ctx := context.Background()
-	path, err := shadowConfigPath(c)
-	if err != nil {
-		return fmt.Errorf("shadow config: %w", err)
+	path := config.PathIn(c.opts.dataDir)
+	open := config.OpenLiveStore
+	if !c.opts.live {
+		var err error
+		path, err = shadowConfigPath(c)
+		if err != nil {
+			return fmt.Errorf("shadow config: %w", err)
+		}
+		open = config.OpenShadowStore
 	}
-	store, err := config.OpenShadowStore(ctx, path, c.rt.LocalFS)
+	store, err := open(ctx, path, c.rt.LocalFS)
 	if err != nil {
 		return err
 	}
@@ -88,6 +94,15 @@ func wireHosts(c *core) error {
 	cfg, err := store.Get()
 	if err != nil {
 		return err
+	}
+	if c.opts.live {
+		dir, err := liveRoot(c.opts.dataDir, cfg)
+		if err != nil {
+			return err
+		}
+		if dir != c.shadowRoot {
+			return fmt.Errorf("live data directory changed during startup")
+		}
 	}
 	identities := func(context.Context) []tools.Identity {
 		cfg, err := store.Get()

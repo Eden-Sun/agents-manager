@@ -207,6 +207,9 @@ func (c *core) shareInstance() (string, bool) {
 }
 
 func (c *core) shareRemoveAll(path string) error {
+	if c.opts.live {
+		return c.removeMadeShareFolder(path)
+	}
 	clean := filepath.Clean(path)
 	if !filepath.IsAbs(clean) || !strings.HasPrefix(clean, c.shadowRoot+string(filepath.Separator)) {
 		if c.rt.Mode == ports.ModeLive {
