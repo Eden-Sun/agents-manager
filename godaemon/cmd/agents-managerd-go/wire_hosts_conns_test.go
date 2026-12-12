@@ -88,7 +88,7 @@ func TestHostConnectedCallsThePeersInTheRustOrder(t *testing.T) {
 	}
 	c.state.Startup.SetReady(true)
 	p.Reconcile, p.BeforeDetect = nil, nil
-	p.BeforeTighten, p.RefreshShims, p.AfterTighten = nil, nil
+	p.BeforeTighten, p.RefreshShims, p.AfterTighten = nil, nil, nil
 	o := &hostOrder{}
 	p.RearmRelay = func(context.Context, string) { o.add("rearm") }
 	p.Autostart = func(_ context.Context, host string, reconciled bool) {
