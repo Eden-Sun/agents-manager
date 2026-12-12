@@ -374,9 +374,9 @@
 |---|---|---|---|---|
 | R-1 | 對真 Rust 跑 `contract/run-p2-contract.sh`，版本要相符；先前用較舊的 Rust 測試檔跑，`TestP2WritesMatchRust/groups-on` 紅，原因未確認 | `godaemon/contract` | 高 | ember |
 | R-2 | `cutover-diff/run-isolated.sh` 從沒執行過，跑出 25 條 GET 的統計；`X-AM-Served-By` 已在，不要帶 `--test-skip-served-by` | `godaemon/cmd/cutover-diff` | 高 | ember |
-| R-3 | H-1 的 fixture 用 Rust 實際輸出重產一次，替換手寫的預期 | `I/tomltext/testdata` | 高 | haiku |
-| R-4 | B-14 的錯誤原文用真 serde_json／axum 產黃金檔；M-15 的簡轉繁同樣 | `I/api/axumjson`、`I/msgtranslate/zhconvert` | 中 | haiku |
-| R-5 | muse 黃金檔用 `I/muse/testdata/golden_gen.rs` 重產，比對 Rust 最新的 muse 判讀 | `I/muse` | 中 | haiku |
+| R-3 | 完成：真 Rust `ConfigStore::update` 產的 1,584 筆寫回（36 份設定 × 44 種改動），Go 保留的註解、未知鍵與內容要和 Rust 一樣；已知差異逐筆列在測試的 `goldenKnown`、`goldenHeaderComment`，多一項少一項都會紅 | `I/config/rust_write_golden_test.go`，產生器 `I/config/testdata/rust_write_gen.rs` | 高 | — |
+| R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
+| R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
 | R-6 | 影子回放 `go/2528-burn` 的情境跑一輪，差異逐條歸因 | `godaemon/cmd/shadow-replay` | 高 | ember |
 | R-7 | muse 包裝 `muse.sh` 與 Rust 那份逐位元組比對；Rust 版合進主幹後才有對照（#2561） | `I/herdrshim/assets/muse.sh` | 中 | haiku |
 
@@ -401,6 +401,7 @@
 | 不存在的 `/assets/*` 回首頁 | 換版後舊分頁抓舊雜湊資產會拿到 index.html。Rust 現在相同 | `I/server/server.go` 的 `webHandler` |
 | Go 單獨服務時分享網址落到主介面 | 主埠的 `/s/<token>` 走 SPA fallback（沒看到資料外洩）。第一批切換仍由 Rust 回；單獨模式上線前要改成交給分享服務或 404 | `I/server/server.go` 的 `webHandler` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
+| 設定檔黃金檔的三種清除沒測到 | `external_clear`、`dispatch_on`、`model_clear` 沒有「原本有值」的輸入；下次重產黃金檔時補 | `I/config/testdata/rust_write_cases.json` |
 
 ## 13. 上正式環境前必須合入
 
