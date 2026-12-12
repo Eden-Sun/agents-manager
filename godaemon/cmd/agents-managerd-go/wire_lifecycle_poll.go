@@ -24,6 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/unsentdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/probews"
+	runquota "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
@@ -50,7 +51,6 @@ type lifecyclePollWiring struct {
 var pollGaps = map[string]string{
 	"runwire.Peers.DismissCompletion": "等 life L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 與 stall 走 sendwire 的 Delivery",
 	"relay.OnCompletedTurn":           "等 life：background_jobs::refresh 的 Go 實作要指派 c.lcRun.peers.RefreshBackgroundJobs（見 pendingRelaySweepInputs）；不知道背景工作還在不在跑，不能通知 parent 已完成",
-	"probews.Registry":                "等 misc：wire_runners_quota.go 另建一顆 probews.Registry，要改用 c.lcPoll.probes，兩邊登記的 workspace 才一致",
 }
 
 type pollGapError struct{ name string }
@@ -126,14 +126,10 @@ func wireLifecyclePoll(c *core) error {
 	})
 	c.wirePollStall(state)
 	c.wirePollExternal(state)
-	instance, _, err := instanceSlug(c.rt.RuntimeMeta.DataDir())
-	if err != nil {
-		return err
-	}
 	w.spool = spoolreplay.New(c.lifetime(), spoolreplay.Deps{
 		DB: c.store, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Hosts: pollSpoolHosts{c}, Locks: c.rt.BotLock,
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: c.lcObs.hooks, Wake: c.wakeHookInbox,
-		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: instance,
+		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: c.rt.RuntimeMeta.Instance(),
 	})
 	c.loops = append(c.loops,
 		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},
@@ -213,14 +209,15 @@ func (c *core) assignPollEvents() {
 	}
 }
 
-type probeSocketer interface {
-	ProbeSocket(ctx context.Context, fence ports.HostFence, session ports.SessionID) (string, error)
+func (c *core) probeSockets() runquota.ProbeSockets {
+	p, _ := c.rt.HerdrPort.(runquota.ProbeSockets)
+	return p
 }
 
 func (c *core) probeSessions() probews.Sessions {
 	return probews.Sessions{Registry: c.lcPoll.probes, SocketOf: func(ctx context.Context, host ports.HostID, session ports.SessionID) (string, bool) {
-		p, ok := c.rt.HerdrPort.(probeSocketer)
-		if !ok {
+		p := c.probeSockets()
+		if p == nil {
 			return "", false
 		}
 		fence, err := c.hosts.auth.Fence(ctx, host)

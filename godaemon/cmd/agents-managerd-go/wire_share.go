@@ -421,12 +421,8 @@ func (c *core) shareLiveSources() shareSources {
 }
 
 func (c *core) shareInstanceSource() func() (string, bool) {
-	slug, named, err := instanceSlug(c.rt.RuntimeMeta.DataDir())
-	if err != nil {
-		c.log.Warn("share instance unknown", "error", err)
-		return nil
-	}
-	return func() (string, bool) { return slug, named }
+	slug := c.rt.RuntimeMeta.Instance()
+	return func() (string, bool) { return slug, slug != "" }
 }
 
 func realDir(dir string) (string, error) {

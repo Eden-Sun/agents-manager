@@ -177,6 +177,7 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
 		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
 		Exec:        c.rt.HostExec,
+		Instance:    c.rt.RuntimeMeta.Instance(),
 	})
 	if err != nil {
 		return nil, err

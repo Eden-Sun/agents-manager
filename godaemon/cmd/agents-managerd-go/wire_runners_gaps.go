@@ -12,17 +12,11 @@ const (
 )
 
 var runnersGaps = map[string]string{
-	gapPaneWatch:         "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
-	"probe sockets":      "host：HerdrProbeClients.Sockets 與 probews.Sessions.SocketOf；未接前探測用的 workspace 認不出來",
-	"grok probe client":  "host：ports.HerdrPaneInfo 沒有 agent_status，grok 額度探測開不了 pane",
-	"codex app-server":   "codex 額度與模型清單的 StdioSpawner；shadow 一律拒絕",
-	"own shell panes":    "api：hostshell.Service 進 core 後，共用主機的 owned 要併入自己開的 shell pane；未接前那些 pane 當成別人的，不碰",
-	"login prompt clear": "life：loginprompt 的 clear 要接 c.hosts.recheck.ClearPrompt",
-	gapPushTexts:         "webpush 的 PushWorth（judge 的值不值得通知）、Translator（msgtranslate.Service 還留在 wireAIText 裡）、BlockedText（life）未給：該推的照推、用原文；補在 c.misc.push",
-	"claude models API":  "讀 Claude 金鑰與外連在 shadow 一律拒絕；新模型通知只看本機清單",
-	"shim refresh":       "host：主機連上後 remote purge 已接、shim refresh 未接",
-	"isolated instance":  "life：c.lcRun.run.Base.Instance 是空的；remote trash／purge 與 Purger 用同一個值，切 live 前要給隔離實例名",
-	"models-refresh":     "Rust 沒有週期迴圈，是 /models 沒命中快取時才起的單次工作；c.run.modelsRefresh 已建，api 的 models handler 要呼叫它",
+	gapPaneWatch:        "events：c.events.runtime 建起來之前，對帳不訂閱 pane",
+	"grok probe client": "host：ports.HerdrPaneInfo 沒有 agent_status，grok 額度探測開不了 pane",
+	"codex app-server":  "codex 額度與模型清單的 StdioSpawner；shadow 一律拒絕",
+	gapPushTexts:        "webpush 的 PushWorth（judge 的值不值得通知）、Translator（msgtranslate.Service 還留在 wireAIText 裡）、BlockedText（life）未給：該推的照推、用原文；補在 c.misc.push",
+	"claude models API": "讀 Claude 金鑰與外連在 shadow 一律拒絕；新模型通知只看本機清單",
 }
 
 func runnerHookUnwired(what string, args ...any) {
