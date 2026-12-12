@@ -22,10 +22,12 @@ type apiWiring struct {
 	hookInbox hookinbox.Inbox
 	runtime   apicore.Runtime
 	state     apiStateInputs
+	relay     apiRelayWiring
 }
 
 func wireAPI(c *core) error {
 	c.api = apiWiring{hookInbox: hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}, state: c.api.state}
+	wireAPIRelay(c)
 	u, state := apiUnwired{}, apiStateSources{c}
 	c.api.runtime = apicore.Runtime{
 		Store: c.store, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
@@ -34,6 +36,8 @@ func wireAPI(c *core) error {
 		Projects:  projecthooks.Hooks{Store: c.store},
 		Stop:      u, Queued: u, Withdraw: u, Abandon: u, Prompt: u, Starting: u, Drafts: u, Typist: u, Draft: u, Hooks: apiHookSink{events: c.statusLineSubmitter},
 		Agents: apiAgents{c: c}, Recheck: u,
+		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
+		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger,
 	}
 	return apicore.Configure(c.api.runtime)
 }
