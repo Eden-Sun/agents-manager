@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -87,7 +88,7 @@ func putTimeZone(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var input any
-	if err := decodeBody(q.Request, &input); err != nil {
+	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
 	tz := ""
@@ -118,10 +119,11 @@ type autoUpdateSettings struct {
 }
 
 type autoUpdateChange struct {
-	Claude *bool `json:"claude"`
-	Codex  *bool `json:"codex"`
-	Agy    *bool `json:"agy"`
-	Grok   *bool `json:"grok"`
+	_      struct{} `serde:"PutAutoUpdateSettings"`
+	Claude *bool    `json:"claude"`
+	Codex  *bool    `json:"codex"`
+	Agy    *bool    `json:"agy"`
+	Grok   *bool    `json:"grok"`
 }
 
 func isAuto(cfg config.Config, kind string) bool {
@@ -151,7 +153,7 @@ func putAutoUpdate(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var input autoUpdateChange
-	if err := decodeBody(q.Request, &input); err != nil {
+	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
@@ -214,7 +216,8 @@ func getExternalAccess(ctx context.Context, q request) (any, error) {
 }
 
 type externalChange struct {
-	Enabled bool `json:"enabled"`
+	_       struct{} `serde:"SettingsChange"`
+	Enabled bool     `json:"enabled"`
 }
 
 func putExternalAccess(ctx context.Context, q request) (any, error) {
@@ -222,7 +225,7 @@ func putExternalAccess(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	var change externalChange
-	if err := decodeBody(q.Request, &change); err != nil {
+	if err := axumjson.Body(q.Request, &change); err != nil {
 		return nil, err
 	}
 	ea, err := external(q.rt)

@@ -3,24 +3,28 @@ package hostherdr
 import (
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 type herdrUpdateIn struct {
-	TargetVersion *string `json:"target_version"`
+	_             struct{} `serde:"HerdrUpdateIn"`
+	TargetVersion *string  `json:"target_version"`
 }
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/herdr-update", group, deps.UserAndBot,
 		serve(func(rt *Runtime) bool {
 			return rt.Upgrade != nil && (rt.UpgradeGaps == nil || len(rt.UpgradeGaps()) == 0)
-		},
-			uiOnly("herdr 更新會中斷所有 bot，只給使用者在 UI 上按", postHerdrUpdate)))
+		}, postHerdrUpdate))
 }
 
 func postHerdrUpdate(rt *Runtime, r *http.Request) (int, any, error) {
 	var in herdrUpdateIn
-	if err := decodeOptional(r, &in); err != nil {
+	if err := axumjson.OptionalBody(r, &in); err != nil {
+		return 0, nil, err
+	}
+	if err := uiOnly(r, "herdr 更新會中斷所有 bot，只給使用者在 UI 上按"); err != nil {
 		return 0, nil, err
 	}
 	out, err := rt.Upgrade.Start(r.Context(), r.PathValue("name"), in.TargetVersion)

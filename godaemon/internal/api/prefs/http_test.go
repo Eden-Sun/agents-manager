@@ -187,30 +187,28 @@ func TestEachWriteEmitsTheRustEventAfterCommit(t *testing.T) {
 
 func TestWhatGoCannotReproduceGoesToRust(t *testing.T) {
 	f := setup(t)
-	cases := [][]string{
-		{"identities/cc1/disabled", `{"disabled":true}`},
-		{"identities/cc1/disabled", `{"kind":"claude"}`},
-		{"identities/cc1/disabled", `{"kind":"claude","disabled":1}`},
-		{"identities/cc1/disabled", `{"kind":null,"disabled":true}`},
-		{"identities/cc1/disabled", `{"kind":"claude","disabled":true,"disabled":false}`},
-		{"identities/cc1/disabled", `["claude",true]`},
-		{"identities/cc1/disabled", `{"kind":"claude","disabled":true,"extra":[1]}`},
-		{"identities/cc1/agy-kickstart", `{"enabled":null}`},
-		{"identities/cc1/agy-kickstart", `{"enabled":true,"host":1}`},
-		{"identities/cc1/agy-kickstart", `{"enabled":true,"kind":"agy"}`},
-		{"kinds/grok/disabled", `{"disabled":true} x`},
-		{"kinds/grok/disabled", ``},
-		{"identities/%ff/disabled", `{"kind":"claude","disabled":true}`},
+	cases := []struct {
+		path, body string
+		status     int
+	}{
+		{"identities/cc1/disabled", `{"disabled":true}`, 422},
+		{"identities/cc1/disabled", `{"kind":"claude"}`, 422},
+		{"identities/cc1/disabled", `{"kind":"claude","disabled":1}`, 422},
+		{"identities/cc1/disabled", `{"kind":null,"disabled":true}`, 422},
+		{"identities/cc1/disabled", `{"kind":"claude","disabled":true,"disabled":false}`, 422},
+		{"identities/cc1/agy-kickstart", `{"enabled":null}`, 422},
+		{"identities/cc1/agy-kickstart", `{"enabled":true,"host":1}`, 422},
+		{"kinds/grok/disabled", `{"disabled":true} x`, 400},
+		{"kinds/grok/disabled", ``, 400},
+		{"identities/%ff/disabled", `{"kind":"claude","disabled":true}`, 400},
 	}
 	for _, c := range cases {
-		code, _ := f.do(c[0], c[1])
-		want(t, code, http.StatusTeapot)
-		if !strings.HasSuffix((*f.forwarded)[len(*f.forwarded)-1], " "+c[1]) {
-			t.Fatalf("body lost on the way to Rust: %q", (*f.forwarded)[len(*f.forwarded)-1])
-		}
+		code, _ := f.do(c.path, c.body)
+		want(t, code, c.status)
 	}
 	code, _ := f.do("kinds/grok/disabled", `{"disabled":true}`, "Content-Type", "text/plain")
-	want(t, code, http.StatusTeapot)
+	want(t, code, http.StatusUnsupportedMediaType)
+	want(t, len(*f.forwarded), 0)
 	code, _ = f.do("kinds/grok/disabled", `{"disabled":true}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "t")
 	want(t, code, http.StatusTeapot)
 	want(t, len(f.rows(identities))+len(f.rows(kinds))+len(*f.events), 0)

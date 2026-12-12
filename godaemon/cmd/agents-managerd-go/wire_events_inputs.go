@@ -20,23 +20,10 @@ import (
 )
 
 const (
-	codexNoticeDelay       = 500 * time.Millisecond
-	idleTranscriptDelay    = 2 * time.Second
-	sessionPauseReadLines  = 80
-	gapEventPaneIdentities = "paneidentity.Probes.RetainBots"
+	codexNoticeDelay      = 500 * time.Millisecond
+	idleTranscriptDelay   = 2 * time.Second
+	sessionPauseReadLines = 80
 )
-
-var eventInputGaps = map[string]string{
-	gapEventPaneIdentities: "misc（runners/reconcile）：wireRunnersHostPass 建的 paneidentity.Probes 沒有存進 c.run.reconcile，刪掉的 bot 的探測紀錄清不到",
-}
-
-var eventGapWarned sync.Map
-
-func eventGap(name string) {
-	if _, loaded := eventGapWarned.LoadOrStore(name, true); !loaded {
-		slog.Warn("接線缺口：events", "method", name, "reason", eventInputGaps[name])
-	}
-}
 
 func (c *core) bindEventInputs() error {
 	in := &c.events.in
@@ -291,7 +278,7 @@ func (a *autoUpdateKinds) read(ctx context.Context) []string {
 }
 
 func (c *core) retainEventBots(_ context.Context, live []string) {
-	eventGap(gapEventPaneIdentities)
+	c.run.reconcile.probes.RetainBots(live)
 	c.lcRun.stop.RetainBots(live)
 	c.lcSend.send.RetainBots(live)
 	c.lcErr.nudges.RetainBots(live)

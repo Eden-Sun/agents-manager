@@ -2,20 +2,17 @@ package schedules
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 )
 
 const group = "schedules"
-
-const maxBody = 2 << 20
 
 func init() {
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/schedules", group, deps.UserOnly, http.HandlerFunc(createSchedule))
@@ -37,7 +34,7 @@ func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
 		deps.Proxy(w, r)
 		return nil, false
 	}
-	return wired.api, true
+	return wired.api, axumbody.Path(w, r, "id")
 }
 
 type bodyReader struct {
@@ -63,76 +60,16 @@ func writeBaseErr(w http.ResponseWriter, r *http.Request, e *apierr.Error, resto
 	e.Write(w)
 }
 
-func readBody(r *http.Request) ([]byte, *apierr.Error) {
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return nil, &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": "請求內容讀不進來"}}
-	}
-	return raw, nil
+type rebindIn struct {
+	_           struct{} `serde:"RebindIn"`
+	ScheduleIDs []string `json:"schedule_ids"`
+	BotID       string   `json:"bot_id"`
 }
 
-func decodeBody(r *http.Request, v any, required ...string) *apierr.Error {
-	raw, e := readBody(r)
-	if e != nil {
-		return e
-	}
-	if e := requireFields(raw, required...); e != nil {
-		return e
-	}
-	return unmarshalInto(raw, v)
-}
-
-func requireFields(raw []byte, keys ...string) *apierr.Error {
-	if !json.Valid(raw) {
-		return badJSON()
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(raw, &m) != nil {
-		return unprocessable("請求內容必須是 JSON 物件")
-	}
-	for _, k := range keys {
-		parent, child, nested := strings.Cut(k, ".")
-		if !nested {
-			if _, ok := m[k]; !ok {
-				return unprocessable("缺少必填欄位：" + k)
-			}
-			continue
-		}
-		var sub map[string]json.RawMessage
-		if json.Unmarshal(m[parent], &sub) != nil {
-			return unprocessable("缺少必填欄位：" + k)
-		}
-		if _, ok := sub[child]; !ok {
-			return unprocessable("缺少必填欄位：" + k)
-		}
-	}
-	return nil
-}
-
-func badJSON() *apierr.Error {
-	return &apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": "請求內容不是合法的 JSON"}}
-}
-
-func unprocessable(msg string) *apierr.Error {
-	return &apierr.Error{Status: http.StatusUnprocessableEntity, Body: map[string]any{"error": "bad_request", "message": msg}}
-}
-
-func decodeOptionalBody(r *http.Request, v any) *apierr.Error {
-	raw, e := readBody(r)
-	if e != nil || len(raw) == 0 {
-		return e
-	}
-	return unmarshalInto(raw, v)
-}
-
-func unmarshalInto(raw []byte, v any) *apierr.Error {
-	if !json.Valid(raw) {
-		return badJSON()
-	}
-	if err := json.Unmarshal(raw, v); err != nil {
-		return unprocessable("請求內容的欄位型別不對")
-	}
-	return nil
+type runIn struct {
+	_               struct{} `serde:"RunIn"`
+	ClientRequestID *string  `json:"client_request_id" serde:"default"`
+	DryRun          bool     `json:"dry_run" serde:"default"`
 }
 
 func writeOK(w http.ResponseWriter, v any) {
@@ -146,8 +83,7 @@ func createSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	restore := keepBody(r)
 	in := schedules.DefaultCreateInput()
-	if e := decodeBody(r, &in, "client_request_id", "name", "prompt", "bot_id", "tz", "spec", "spec.mode"); e != nil {
-		e.Write(w)
+	if !axumbody.Read(w, r, &in) {
 		return
 	}
 	s, e := api.Create(r.Context(), r.PathValue("id"), in)
@@ -164,12 +100,8 @@ func rebindSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	restore := keepBody(r)
-	var body struct {
-		ScheduleIDs []string `json:"schedule_ids"`
-		BotID       string   `json:"bot_id"`
-	}
-	if e := decodeBody(r, &body, "schedule_ids", "bot_id"); e != nil {
-		e.Write(w)
+	var body rebindIn
+	if !axumbody.Read(w, r, &body) {
 		return
 	}
 	out, e := api.Rebind(r.Context(), r.PathValue("id"), body.ScheduleIDs, body.BotID)
@@ -187,8 +119,7 @@ func patchSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 	restore := keepBody(r)
 	var in schedules.PatchInput
-	if e := decodeBody(r, &in); e != nil {
-		e.Write(w)
+	if !axumbody.Read(w, r, &in) {
 		return
 	}
 	v, e := api.Patch(r.Context(), r.PathValue("id"), in)
@@ -217,12 +148,19 @@ func runSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var body schedules.RunInput
-	if e := decodeOptionalBody(r, &body); e != nil {
-		e.Write(w)
+	var body runIn
+	if !axumbody.Read(w, r, &body) {
 		return
 	}
-	out, e := api.RunNow(r.Context(), r.PathValue("id"), body)
+	in := schedules.RunInput{DryRun: body.DryRun}
+	if body.ClientRequestID != nil {
+		if e := schedules.CheckCRID(*body.ClientRequestID); e != nil {
+			e.Write(w)
+			return
+		}
+		in.ClientRequestID = *body.ClientRequestID
+	}
+	out, e := api.RunNow(r.Context(), r.PathValue("id"), in)
 	if e != nil {
 		e.Write(w)
 		return

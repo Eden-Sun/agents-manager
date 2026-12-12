@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostbaseline"
 )
 
@@ -64,14 +65,14 @@ func (h *Handlers) baselinePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 type baselineApply struct {
+	_       struct{}  `serde:"BaselineApply"`
 	PlanRev string    `json:"plan_rev"`
-	IDs     *[]string `json:"ids"`
+	IDs     *[]string `json:"ids" serde:"default"`
 }
 
 func (h *Handlers) baselineApply(w http.ResponseWriter, r *http.Request) {
 	var b baselineApply
-	if rej := decodeBody(r, &b); rej != nil {
-		writeJSON(w, rej.status, map[string]any{"error": "bad_request", "message": rej.message})
+	if !extracted(w, r, axumjson.Body(r, &b)) {
 		return
 	}
 	if h.env.BaselineApply == nil {
@@ -83,13 +84,13 @@ func (h *Handlers) baselineApply(w http.ResponseWriter, r *http.Request) {
 }
 
 type baselineRestore struct {
-	BackupID string `json:"backup_id"`
+	_        struct{} `serde:"BaselineRestore"`
+	BackupID string   `json:"backup_id"`
 }
 
 func (h *Handlers) baselineRestore(w http.ResponseWriter, r *http.Request) {
 	var b baselineRestore
-	if rej := decodeBody(r, &b); rej != nil {
-		writeJSON(w, rej.status, map[string]any{"error": "bad_request", "message": rej.message})
+	if !extracted(w, r, axumjson.Body(r, &b)) {
 		return
 	}
 	if h.env.BaselineRestore == nil {

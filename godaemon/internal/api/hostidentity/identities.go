@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -38,11 +39,12 @@ var (
 )
 
 type newIdentity struct {
+	_    struct{}          `serde:"NewIdentity"`
 	Name string            `json:"name"`
 	Kind string            `json:"kind"`
-	Env  map[string]string `json:"env,default"`
-	Args []string          `json:"args,default"`
-	Host *string           `json:"host"`
+	Env  map[string]string `json:"env" serde:"default"`
+	Args []string          `json:"args" serde:"default"`
+	Host *string           `json:"host" serde:"default"`
 }
 
 func kindsList() string {
@@ -108,7 +110,7 @@ func (rt *Runtime) createIdentity(ctx context.Context, r *http.Request, p auth.P
 		}
 	}
 	var b newIdentity
-	if err := decodeBody(r, &b); err != nil {
+	if err := axumjson.Body(r, &b); err != nil {
 		return nil, err
 	}
 	if err := checkNewIdentity(b); err != nil {
@@ -237,7 +239,11 @@ func (rt *Runtime) checkUnused(ctx context.Context, identities []config.Identity
 
 func (rt *Runtime) deleteIdentity(ctx context.Context, r *http.Request, p auth.Principal) (map[string]any, error) {
 	name := r.PathValue("name")
-	host := strings.TrimSpace(r.URL.Query().Get("host"))
+	var wanted string
+	if err := axumjson.Query(r, axumjson.Default("host", &wanted)); err != nil {
+		return nil, err
+	}
+	host := strings.TrimSpace(wanted)
 	if host == "" {
 		host = tools.LocalHost
 	}

@@ -2,6 +2,7 @@ package delivery
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -689,6 +690,9 @@ func (s Services) historyLanded(ctx context.Context, run db.Run, t Ready, text s
 
 func (s Services) ConfirmSubmitted(ctx context.Context, p Typist, run db.Run, bot db.Bot, text string, t Ready) (Delivered, error) {
 	read := func() (string, error) { return ReadComposer(ctx, p, t.Pane) }
+	if held, ok := t.mark.(io.Closer); ok {
+		defer held.Close()
+	}
 	if s.Late != nil {
 		s.Late.Clear(run.ID)
 	}

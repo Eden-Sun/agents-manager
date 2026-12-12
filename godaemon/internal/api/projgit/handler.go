@@ -4,9 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -21,21 +20,22 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/projects/{id}/git/pull", Group, deps.UserAndBot, serve(postPull))
 }
 
-var errToRust = errors.New("projgit: request goes to rust")
+var errAnswered = errors.New("projgit: the response is already written")
 
-func serve(h func(s *Service, r *http.Request, id string) (any, error)) http.Handler {
+func serve(h func(s *Service, w http.ResponseWriter, r *http.Request, id string) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
-		id := r.PathValue("id")
-		if s == nil || !utf8.ValidString(id) {
+		if s == nil {
 			deps.Proxy(w, r)
 			return
 		}
-		body, err := h(s, r, id)
+		if !axumbody.Path(w, r, "id") {
+			return
+		}
+		body, err := h(s, w, r, r.PathValue("id"))
 		var lc *ports.LcError
 		switch {
-		case errors.Is(err, errToRust):
-			deps.Proxy(w, r)
+		case errors.Is(err, errAnswered):
 		case err == nil:
 			writeJSON(w, http.StatusOK, body)
 		case errors.As(err, &lc):
@@ -46,23 +46,28 @@ func serve(h func(s *Service, r *http.Request, id string) (any, error)) http.Han
 	})
 }
 
-func getGit(s *Service, r *http.Request, id string) (any, error) {
+func getGit(s *Service, _ http.ResponseWriter, r *http.Request, id string) (any, error) {
 	return s.Summary(r.Context(), id)
 }
 
-func postCommit(s *Service, r *http.Request, id string) (any, error) {
-	var message string
-	if !axumjson.Decode(r, map[string]axumjson.Field{"message": {Dst: &message, Required: true}}) {
-		return nil, errToRust
-	}
-	return s.Commit(r.Context(), id, message)
+type commitBody struct {
+	_       struct{} `serde:"CommitBody"`
+	Message string   `json:"message"`
 }
 
-func postPush(s *Service, r *http.Request, id string) (any, error) {
+func postCommit(s *Service, w http.ResponseWriter, r *http.Request, id string) (any, error) {
+	var b commitBody
+	if !axumbody.Read(w, r, &b) {
+		return nil, errAnswered
+	}
+	return s.Commit(r.Context(), id, b.Message)
+}
+
+func postPush(s *Service, _ http.ResponseWriter, r *http.Request, id string) (any, error) {
 	return s.Push(r.Context(), id)
 }
 
-func postPull(s *Service, r *http.Request, id string) (any, error) {
+func postPull(s *Service, _ http.ResponseWriter, r *http.Request, id string) (any, error) {
 	return s.Pull(r.Context(), id)
 }
 
