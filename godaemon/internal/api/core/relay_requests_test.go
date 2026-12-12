@@ -202,8 +202,8 @@ func TestRelayRequestRowsCarryEveryRustField(t *testing.T) {
 	if rows := e.requests(t, "?active=1&from=b", asPlain); len(rows) != 2 {
 		t.Fatalf("via chain: %v", rows)
 	}
-	if w := e.do(http.MethodGet, "/api/relay-requests?from=a&from=b", "", asPlain); w.Code != http.StatusTeapot {
-		t.Fatal(w.Code)
+	if w := e.do(http.MethodGet, "/api/relay-requests?from=a&from=b", "", asPlain); w.Code != http.StatusBadRequest || w.Body.String() != `{"error":"bad_request","message":"Failed to deserialize query string: duplicate field `+"`from`"+`"}` {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 
@@ -275,8 +275,8 @@ func TestOnlyACutoffChronoCannotRepresentIsLeftToRust(t *testing.T) {
 	for _, v := range []string{"8400000000000", "9223372036854776"} {
 		t.Setenv("AM_RELAY_FOLLOWUP_SEC", v)
 		hits := len(e.up.hits)
-		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusTeapot || len(e.up.hits) != hits+1 {
-			t.Fatalf("%s: %d %v", v, w.Code, e.up.hits)
+		if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.hits) != hits {
+			t.Fatalf("%s: %d %s %v", v, w.Code, w.Body, e.up.hits)
 		}
 	}
 	if w := e.do(http.MethodGet, "/api/relay-requests?active=1", "", asPlain); w.Code != http.StatusBadRequest {
@@ -296,7 +296,7 @@ func TestANotifiedRowWhoseUntilChronoCannotRepresentIsLeftToRust(t *testing.T) {
 		t.Fatalf("Rust computes no until for these rows: %v", e.up.hits)
 	}
 	e.request(t, "late", "plain", "b", "notified", "x", "to_turn_id='t2', notified_at='"+ago(10*time.Minute)+"'")
-	if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusTeapot || len(e.up.hits) != 1 {
-		t.Fatalf("%d %v", w.Code, e.up.hits)
+	if w := e.do(http.MethodGet, "/api/relay-requests?from=plain", "", asPlain); w.Code != http.StatusInternalServerError || w.Body.String() != `{"error":"internal","message":"relay follow-up window is out of range"}` || len(e.up.hits) != 0 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, e.up.hits)
 	}
 }

@@ -44,6 +44,9 @@ func (e *env) kids(body, token string) *httptest.ResponseRecorder {
 
 func TestRelayKidsListsOnlyTheCallersLiveChildren(t *testing.T) {
 	e := newEnv(t)
+	rt0 := *runtime.Load()
+	rt0.Statuslines = statuslines{}
+	runtime.Store(&rt0)
 	w := e.kids("bot_id=b", "tok")
 	if w.Code != http.StatusOK || w.Body.String() != "" || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Fatalf("%d %q %q", w.Code, w.Body, w.Header().Get("Content-Type"))
@@ -62,7 +65,7 @@ func TestRelayKidsListsOnlyTheCallersLiveChildren(t *testing.T) {
 	if !strings.Contains(text, "  b-k1  idle  cache 熱，還剩約 50 分\n") || !strings.Contains(text, "  k2  stopped  沒在跑\n") || strings.Contains(text, "k3") || strings.Contains(text, "k4") || strings.Contains(text, "  k1  ") {
 		t.Fatal(text)
 	}
-	rt.Statuslines = nil
+	rt.Statuslines = statuslines{}
 	runtime.Store(&rt)
 	if text := e.kids("bot_id=b", "tok").Body.String(); !strings.Contains(text, "  b-k1  idle  cache 不明\n") {
 		t.Fatal(text)
@@ -71,6 +74,9 @@ func TestRelayKidsListsOnlyTheCallersLiveChildren(t *testing.T) {
 
 func TestRelayKidsNeedsTheBotsOwnTokenAndRefusesRestrictedShares(t *testing.T) {
 	e := newEnv(t)
+	rt0 := *runtime.Load()
+	rt0.Statuslines = statuslines{}
+	runtime.Store(&rt0)
 	e.kidsExec(t, "UPDATE shared_bots SET profile='restricted' WHERE bot_id='share'")
 	e.kidsExec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('blank', 'p', 'blank', 'claude', '', 't', 'user')")
 	for _, c := range []struct {

@@ -126,9 +126,12 @@ func TestResolveNeedsABotPrincipalAndATarget(t *testing.T) {
 	if code, body := e.resolve("bot:b", asUser); code != http.StatusBadRequest || body != `{"error":"bad_request","message":"relay resolution requires a bot principal"}` {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, path := range []string{"/api/relay/resolve", "/api/relay/resolve?target=a&target=b"} {
-		if w := e.do(http.MethodGet, path, "", asPlain); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d", path, w.Code)
+	for _, c := range []struct{ path, body string }{
+		{"/api/relay/resolve", `{"error":"bad_request","message":"Failed to deserialize query string: missing field ` + "`target`" + `"}`},
+		{"/api/relay/resolve?target=a&target=b", `{"error":"bad_request","message":"Failed to deserialize query string: duplicate field ` + "`target`" + `"}`},
+	} {
+		if w := e.do(http.MethodGet, c.path, "", asPlain); w.Code != http.StatusBadRequest || w.Body.String() != c.body {
+			t.Fatalf("%s: %d %s", c.path, w.Code, w.Body)
 		}
 	}
 }

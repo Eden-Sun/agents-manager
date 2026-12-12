@@ -3,10 +3,10 @@ package config
 import "testing"
 
 func TestBotKindRulesMatchAmConfig(t *testing.T) {
-	if got := BotKindsList(); got != "claude, codex, grok, agy, claude-api, openai-api" {
+	if got := BotKindsList(); got != "claude, codex, grok, agy, muse, claude-api, openai-api" {
 		t.Fatal(got)
 	}
-	for k, want := range map[string]bool{"claude": true, "agy": true, "openai-api": true, "claude-api": true, "gemini": false, "": false} {
+	for k, want := range map[string]bool{"claude": true, "agy": true, "muse": true, "openai-api": true, "claude-api": true, "gemini": false, "": false} {
 		if ValidBotKind(k) != want {
 			t.Errorf("%q", k)
 		}

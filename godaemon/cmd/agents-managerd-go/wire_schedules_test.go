@@ -41,17 +41,17 @@ func hasLoop(c *core, name string) bool {
 	return false
 }
 
-func TestSchedulesBuildsItsLiveHostInTheShadowAssembly(t *testing.T) {
+func TestSchedulesStaysInRustWhileShadowLeavesGapsUnfilled(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	if c.schedules.live == nil || apischedules.ConfiguredHost() == nil {
-		t.Fatal("the shadow assembly wires every schedules source, so the live host must exist")
+	if c.schedules.live != nil || apischedules.ConfiguredHost() != nil {
+		t.Fatal("shadow leaves schedulesGaps unfilled, so the group stays in Rust and no live host is built")
 	}
-	if !hasLoop(c, "schedules-poller") {
-		t.Fatal("the poller must be registered with the live host")
+	if hasLoop(c, "schedules-poller") {
+		t.Fatal("no poller may be registered without a live host")
 	}
-	if !hasLoop(c, "agy-copy-sweep") {
-		t.Fatal("the agy copy sweep must be registered with the base service")
+	if hasLoop(c, "agy-copy-sweep") {
+		t.Fatal("the agy copy sweep is registered only with a live host, which shadow does not build")
 	}
 }
 
