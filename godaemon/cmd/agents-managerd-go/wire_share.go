@@ -531,7 +531,7 @@ func shareGateErr(err error) error {
 type shareTurns struct{ c *core }
 
 func (t shareTurns) PromptShare(ctx context.Context, botID, composed, crid, token string) (ports.PromptOut, error) {
-	if err := (apiPrompts{t.c}).startingGate(ctx, botID, promptShape{queueIfBusy: true}); err != nil {
+	if err := (apiPrompts(t)).startingGate(ctx, botID, promptShape{queueIfBusy: true}); err != nil {
 		return ports.PromptOut{}, shareGateErr(err)
 	}
 	from := agentrelay.ShareSender
