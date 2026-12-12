@@ -310,3 +310,174 @@ func TestPostShareRejectsBadBodiesBeforeTouchingTheStore(t *testing.T) {
 		t.Fatalf("an unknown field is ignored by Rust serde and must still enable: %d %v", code, out)
 	}
 }
+
+func enablePubShare(t *testing.T, e *shareEnv) string {
+	t.Helper()
+	code, on := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true}`, "application/json"))
+	if code != http.StatusOK || on["enabled"] != true {
+		t.Fatalf("enable failed: %d %v", code, on)
+	}
+	return tokenOf(t, on)
+}
+
+func rotateRequest(id string) *http.Request {
+	r := shareRequest(http.MethodPost, id, "", "")
+	r.URL.Path = "/api/bots/" + id + "/share/rotate"
+	return r
+}
+
+func assertTokenResolvesToPub(t *testing.T, e *shareEnv, token string) {
+	t.Helper()
+	got, err := sharecore.ResolveShare(context.Background(), e.store, token)
+	if err != nil || got == nil || *got != "pub" {
+		t.Fatalf("token must still resolve to pub: %v %v", got, err)
+	}
+}
+
+func TestDisablingAShareRemovesTheLinkAndKicksOnce(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	token := enablePubShare(t, e)
+	assertTokenResolvesToPub(t, e, token)
+
+	code, off := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":false}`, "application/json"))
+	if code != http.StatusOK || off["enabled"] != false {
+		t.Fatalf("disable failed: %d %v", code, off)
+	}
+	if off["url"] != nil {
+		t.Fatalf("a disabled share must not carry a link: %v", off)
+	}
+	if len(e.kicked) != 1 || e.kicked[0] != "pub" {
+		t.Fatalf("disable must kick the bot's visitors exactly once, got %v", e.kicked)
+	}
+	if got, err := sharecore.ResolveShare(context.Background(), e.store, token); err != nil || got != nil {
+		t.Fatalf("old token still resolves after disable: %v %v", got, err)
+	}
+}
+
+func TestRotateRefusedWhileEnabledKeepsTheOldToken(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	cases := []struct {
+		name       string
+		breakCfg   func(e *shareEnv)
+		wantCode   int
+		wantReason string
+	}{
+		{"settings unreadable", func(e *shareEnv) { e.cfg.err = admin.ErrNotWired }, http.StatusServiceUnavailable, "not_wired"},
+		{"no base url", func(e *shareEnv) { e.cfg.base = nil }, http.StatusConflict, "share_not_configured"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newShareEnv(t, &base)
+			token := enablePubShare(t, e)
+			tc.breakCfg(e)
+
+			code, out := serveJSON(t, serve(postRotate), rotateRequest("pub"))
+			if code != tc.wantCode || out["reason"] != tc.wantReason {
+				t.Fatalf("refused rotate: got %d %v, want %d %s", code, out, tc.wantCode, tc.wantReason)
+			}
+			if len(e.kicked) != 0 {
+				t.Fatalf("a refused rotate kicked visitors: %v", e.kicked)
+			}
+			assertTokenResolvesToPub(t, e, token)
+		})
+	}
+}
+
+func TestRotateRefusedWhenDisabledOrNotShareableChangesNothing(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+
+	code, out := serveJSON(t, serve(postRotate), rotateRequest("pub"))
+	if code != http.StatusConflict || out["reason"] != "share_disabled" {
+		t.Fatalf("rotate while disabled: got %d %v, want 409 share_disabled", code, out)
+	}
+	code, out = serveJSON(t, serve(postRotate), rotateRequest("plain"))
+	if code != http.StatusConflict || out["reason"] != "not_shareable" {
+		t.Fatalf("rotate a plain bot: got %d %v, want 409 not_shareable", code, out)
+	}
+	if len(e.kicked) != 0 {
+		t.Fatalf("refused rotates kicked visitors: %v", e.kicked)
+	}
+}
+
+type fakeChildAuth struct{}
+
+func (fakeChildAuth) ChildAuthWired() bool { return true }
+
+func (fakeChildAuth) AuthenticateChild(_ context.Context, spawnID, token string) (string, string, int) {
+	if spawnID == "c1" && token == "tok" {
+		return "plain", "mom", 0
+	}
+	return "", "", http.StatusUnauthorized
+}
+
+func TestChildAndServiceCallersCannotUseAnyShareRoute(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	resolver := auth.Resolver{
+		DB:            e.conn,
+		UIToken:       auth.Fixed("ui-share-token"),
+		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-tok")},
+		Child:         fakeChildAuth{},
+	}
+	wrap := func(h handler) http.Handler {
+		return auth.Middleware(resolver)(auth.Require(auth.User)(serve(h)))
+	}
+	routesToTry := []struct {
+		name    string
+		handler http.Handler
+		req     func() *http.Request
+	}{
+		{"GET share", wrap(getShare), func() *http.Request { return shareRequest(http.MethodGet, "pub", "", "") }},
+		{"POST share", wrap(postShare), func() *http.Request {
+			return shareRequest(http.MethodPost, "pub", `{"enabled":true}`, "application/json")
+		}},
+		{"POST rotate", wrap(postRotate), func() *http.Request { return rotateRequest("pub") }},
+	}
+	callers := []struct {
+		name    string
+		headers [][2]string
+	}{
+		{"child", [][2]string{{"X-AM-Child-Spawn-Id", "c1"}, {"X-AM-Child-Token", "tok"}}},
+		{"service", [][2]string{{"X-AM-Service-Id", "daemon-swap"}, {"X-AM-Service-Token", "svc-tok"}}},
+	}
+	for _, caller := range callers {
+		for _, route := range routesToTry {
+			r := route.req()
+			for _, kv := range caller.headers {
+				r.Header.Set(kv[0], kv[1])
+			}
+			code, out := serveJSON(t, route.handler, r)
+			if code != http.StatusForbidden {
+				t.Fatalf("%s on %s: got %d %v, want 403", caller.name, route.name, code, out)
+			}
+			if caller.name == "service" && out["error"] != "service scope denied" {
+				t.Fatalf("service on %s: got %d %v, want 403 service scope denied", route.name, code, out)
+			}
+		}
+	}
+	if len(e.kicked) != 0 {
+		t.Fatalf("child/service attempts kicked visitors: %v", e.kicked)
+	}
+	row, err := admin.Store{DB: e.store}.Share(context.Background(), "pub")
+	if err != nil || row != nil {
+		t.Fatalf("child/service attempts changed the share row: %+v %v", row, err)
+	}
+}
+
+func TestRestrictedShareRejectsAllowEmbedWithoutEnabling(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	code, out := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true,"allow_embed":true}`, "application/json"))
+	if code != http.StatusBadRequest || out["reason"] != "share_embed_trusted_only" {
+		t.Fatalf("allow_embed on a restricted share: got %d %v, want 400 share_embed_trusted_only", code, out)
+	}
+	row, err := admin.Store{DB: e.store}.Share(context.Background(), "pub")
+	if err != nil || row != nil {
+		t.Fatalf("a refused allow_embed must not enable the share: %+v %v", row, err)
+	}
+	if len(e.kicked) != 0 {
+		t.Fatalf("a refused allow_embed kicked visitors: %v", e.kicked)
+	}
+}
