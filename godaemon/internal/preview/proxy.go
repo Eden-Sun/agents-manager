@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 )
 
 const (
@@ -505,7 +507,7 @@ func (p *Proxy) Serve(ctx context.Context, port, apiPort uint16, onReady func())
 	if onReady != nil {
 		onReady()
 	}
-	srv := &http.Server{Handler: p.Handler(), ReadHeaderTimeout: 30 * time.Second}
+	srv := &http.Server{Handler: p.Handler(), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: httpsrv.IdleTimeout}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
