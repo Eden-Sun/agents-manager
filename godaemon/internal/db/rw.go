@@ -148,7 +148,10 @@ func RWDSN(path string) (string, error) {
 }
 
 func OpenRW(dataDir string) (*sql.DB, error) {
-	path := Path(dataDir)
+	return OpenRWFile(Path(dataDir))
+}
+
+func OpenRWFile(path string) (*sql.DB, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("開啟寫入資料庫：%w", err)
 	}

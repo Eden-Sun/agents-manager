@@ -15,8 +15,6 @@ import (
 
 const Name = "release-triage-check"
 
-var errLedgerNotWired = errors.New("帳本寫入後端尚未接上：P3 前不支援寫入（Go 端目前只開唯讀，寫入留在 Rust daemon）")
-
 type Deps struct {
 	DBPath     func() (string, error)
 	OpenLedger func(path string) (Ledger, error)
@@ -32,11 +30,15 @@ func DefaultDeps() Deps {
 		DBPath: func() (string, error) {
 			dir := os.Getenv("AM_DATA_DIR")
 			if dir == "" {
-				return "", errors.New("AM_DATA_DIR 沒設，找不到帳本（可用 --db 指定）")
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return "", err
+				}
+				dir = filepath.Join(home, ".config", "agents-manager")
 			}
 			return filepath.Join(dir, "agents-manager.sqlite3"), nil
 		},
-		OpenLedger: func(string) (Ledger, error) { return nil, errLedgerNotWired },
+		OpenLedger: openFileLedger,
 		HTTP:       newNetHTTP(),
 		Source:     officialFeedSource(),
 		Shell:      osRunner{},
