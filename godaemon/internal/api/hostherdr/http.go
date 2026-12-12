@@ -27,6 +27,7 @@ const (
 type Runtime struct {
 	Upgrade     *herdrupgrade.Service
 	Integration *herdrintegration.Service
+	UpgradeGaps func() []string
 }
 
 var current atomic.Pointer[Runtime]

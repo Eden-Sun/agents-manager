@@ -18,10 +18,10 @@ import (
 
 const maxBody = 2 << 20
 
-func serve(h func(rt *Runtime, r *http.Request) (int, any, error)) http.Handler {
+func serve(ready func(*Runtime) bool, h func(rt *Runtime, r *http.Request) (int, any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
-		if rt == nil {
+		if !ready(rt) {
 			deps.Proxy(w, r)
 			return
 		}

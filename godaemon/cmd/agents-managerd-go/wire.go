@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/herdrintegration"
 )
 
 const (
@@ -82,6 +83,9 @@ type core struct {
 	sup       supervisorWiring
 	supBoot   supervisorBootWiring
 	maint     herdrMaintWiring
+	hostUp    hostUpdatesWiring
+	hostHerdr hostHerdrWiring
+	hostIDs   hostIdentitiesWiring
 	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
@@ -143,7 +147,10 @@ var domains = []domain{
 	{"supervisor", wireSupervisor},
 	{"supervisor_boot", wireSupervisorBoot},
 	{"host_services", wireHostServices},
+	{"host_updates", wireHostUpdates},
 	{"herdr_maintenance", wireHerdrMaint},
+	{"host_herdr", wireHostHerdr},
+	{"host_identities", wireHostIdentities},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
@@ -216,6 +223,7 @@ var knownLoops = map[string]string{
 	"herdr-version-poller":    "W6",
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
+	herdrintegration.LoopName: "W6",
 	"schedules-poller":        "W9",
 	"agy-copy-sweep":          "W9",
 	"events-global":           "W8",
@@ -424,7 +432,10 @@ func (c *core) wirings() []wiring {
 		{"run", c.run},
 		{"sup", c.sup},
 		{"supBoot", c.supBoot},
+		{"hostUp", c.hostUp},
 		{"maint", c.maint},
+		{"hostHerdr", c.hostHerdr},
+		{"hostIDs", c.hostIDs},
 		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},

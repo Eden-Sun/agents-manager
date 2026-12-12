@@ -17,10 +17,9 @@ type recoveryInputs struct {
 }
 
 var pendingRecoveryInputs = map[string]string{
-	"Authority":   "W6 #2525（hosts 的 HostAuthority：Fence／IsCurrent）",
-	"PassLock":    "W2 #2521（reconcile.Runner.LockHostPass，與 reconcile 同一張 host pass 鎖）",
-	"Restarter":   "W1A #2518（restart_bot_resume_native，沿用收到的 ctx）",
-	"Maintenance": "host（daemon/src/herdr_upgrade.rs）：窗口已由 c.maint 提供，指派 c.maint.in.UpgradeRunning 後 wireHerdrMaint 會接上",
+	"Authority": "W6 #2525（hosts 的 HostAuthority：Fence／IsCurrent）",
+	"PassLock":  "W2 #2521（reconcile.Runner.LockHostPass，與 reconcile 同一張 host pass 鎖）",
+	"Restarter": "W1A #2518（restart_bot_resume_native，沿用收到的 ctx）",
 }
 
 type reconnectRecovery struct {

@@ -31,6 +31,13 @@ type Runtime struct {
 	Bulk          Restarter
 	ClearAttempt  func(ctx context.Context, host, kind string)
 	NoteInstalled func(ctx context.Context, kind, host, version string)
+	RestartGaps   func() []string
+}
+
+func wired(rt *Runtime) bool { return rt != nil }
+
+func restartable(rt *Runtime) bool {
+	return rt != nil && (rt.RestartGaps == nil || len(rt.RestartGaps()) == 0)
 }
 
 var current atomic.Pointer[Runtime]
@@ -48,9 +55,9 @@ func Configure(rt Runtime) error {
 func Reset() { current.Store(nil) }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/agy/install", Group, deps.UserOnly, serve(postAgyInstall))
-	deps.RouteWrite(http.MethodPost, "/api/update-chain", Group, deps.UserAndBot, serve(postUpdateChain))
-	deps.RouteWrite(http.MethodPost, "/api/bots/restart-idle", Group, deps.UserAndBot, serve(postRestartIdle))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/agy/install", Group, deps.UserOnly, serve(wired, postAgyInstall))
+	deps.RouteWrite(http.MethodPost, "/api/update-chain", Group, deps.UserAndBot, serve(restartable, postUpdateChain))
+	deps.RouteWrite(http.MethodPost, "/api/bots/restart-idle", Group, deps.UserAndBot, serve(restartable, postRestartIdle))
 	for _, method := range []string{http.MethodPatch, http.MethodDelete} {
 		deps.RouteWrite(method, "/api/bots/restart-idle", Group, deps.UserAndBot, http.HandlerFunc(restartIdlePostOnly))
 	}

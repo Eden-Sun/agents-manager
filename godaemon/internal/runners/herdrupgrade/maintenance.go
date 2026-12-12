@@ -60,10 +60,6 @@ type Windows struct {
 	Clock    ports.Clock
 }
 
-func (w *Windows) ready() bool {
-	return w != nil && w.Store != nil && w.Retire != nil && w.Deferred != nil && w.Tasks != nil && w.Clock != nil
-}
-
 func (w *Windows) Row(ctx context.Context) (*Window, error) {
 	var out *Window
 	err := w.Store.Read(func(q db.CoreConn) error {

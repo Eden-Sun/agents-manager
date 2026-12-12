@@ -1,6 +1,7 @@
 package runaux
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -45,6 +46,16 @@ func (c *ModelsCache) Evict() {
 	defer c.mu.Unlock()
 	for k, e := range c.entries {
 		if c.clock.Since(e.at) >= CacheTTL {
+			delete(c.entries, k)
+		}
+	}
+}
+
+func (c *ModelsCache) ForgetIdentity(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.entries {
+		if parts := strings.SplitN(k, "/", 3); len(parts) == 3 && parts[2] == name {
 			delete(c.entries, k)
 		}
 	}

@@ -32,7 +32,7 @@ const (
 type Deps struct {
 	Store          *db.CoreStore
 	Registry       *Registry
-	Windows        *Windows
+	Windows        MaintenanceWindows
 	Hosts          Hosts
 	Upstream       Upstream
 	OpsFor         func(ctx context.Context, host string) (Ops, bool)
@@ -57,7 +57,7 @@ func New(d Deps) (*Service, error) {
 	}{
 		{"Store", d.Store == nil},
 		{"Registry", d.Registry == nil},
-		{"Windows", !d.Windows.ready()},
+		{"Windows", d.Windows == nil},
 		{"Hosts", d.Hosts == nil},
 		{"Upstream", d.Upstream == nil},
 		{"OpsFor", d.OpsFor == nil},
