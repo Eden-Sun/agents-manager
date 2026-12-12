@@ -24,6 +24,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ai-text` | `POST /api/messages/{id}/translate`、`…/translate-report`、`POST /api/pending-questions/translate`、`POST /api/bots/{id}/voice/transcriptions` | 否 | — |
 | `herdr-maintenance` | `GET /api/supervisor/herdr-maintenance`、`POST …/open`、`POST …/end`、`POST /api/services/herdr-upgrade/notify`、`POST /api/services/herdr-upgrade/resume/{id}` | 否 | — |
 | `misc-writes` | `POST`／`DELETE /api/push/subscriptions`、`POST /api/push/test`、`PUT /api/push/settings`、`POST /api/push/presence`、`PUT /api/judge/settings`、`POST /api/judge/collision-check`、`POST /api/mem/processes/kill`、`GET /api/mem/processes/pane`、`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust` | 否（`mem_updated` 走 Go 的事件匯流排，見下） | — |
+| `build-remote` | `GET /api/build/remote`、`POST /api/build/remote/test`、`POST /api/build/remote/install-toolchain` | 否 | — |
 | `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` | 否（`bot_share_changed` 走 Go 的事件匯流排，見下） | — |
 | `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` | 否（`panes_changed` 走 Go 的事件匯流排） | — |
 
@@ -3366,6 +3367,16 @@ P2 群組 `misc-writes`（預設關），接線在 `cmd/agents-managerd-go/wire_
 - 砍行程的守門都在 `memproc.Service.Kill`（重新取樣、同一顆行程、herdr 樹內、不是 herdr／daemon／bot）；pid 與 signal 的格式在查主機之前先擋。shadow 下取樣與送訊號都被拒。
 - `c.misc.mem` 的 `Processes(ctx, host)` 與 `Sample(ctx)` 本機、遠端都能用，是 `GET /api/mem`、`GET /api/mem/processes` 遠端部分的待接點。
 - stop-hook 逐主機（`local` 在前，其餘照設定檔順序）、逐 codex 身份回報；安裝與讀取都走 `lcRun.run.Base` 的 `Codex()`／`RemoteCodex(fence)`（`lifecycle/clihooks`），與啟動 bot 時同一把 CODEX_HOME 鎖；`config.toml` 只做文字層編輯。codex 版本用 `cliupdate.Real.Version`，讀不到就不帶失敗策略。shadow 下不讀使用者家目錄，本機項目一律 `unavailable`、`trust` 回 502。
+
+## 遠端建置的設定路由（#2564 M15，`internal/api/buildremote`）
+
+P2 群組 `build-remote`（預設關），接線在 `cmd/agents-managerd-go/wire_buildremote.go`；`Configure` 之前整條轉 Rust。權限是 `UserOrAgm`：使用者由 Go 處理，bot 的請求原樣轉 Rust（`UserAndProxiedBot`）。
+
+- **`PUT /api/build/remote` 仍由 Rust 服務**：`config.Store` 不擁有 `[build]`（`owned.go`），寫入會回 `ErrUnportedRewrite`。擁有之後接在這個套件，密碼檔的暫存、換檔與清舊檔照 Rust `commit_remote`。影子模式下 `GET` 讀的是 shadow 目錄的設定與密碼檔，看不到 `PUT` 寫進正式設定的新值，`password_set` 也以 shadow 目錄為準。
+- 密碼檔解析、ssh 引數、探測與安裝腳本、逾時（90 秒、20 分鐘）、輸出解析都用 `internal/cmd/remotecargo` 那一份（`settings.go` 匯出）。
+- 建置主機是 `[build.remote]` 的 ssh 目標，不是受管主機，沒有 `HostFence`。所以整條指令（`ssh … 'sh -c …'`；`host = "local"` 時是 `env -i … sh -c …`）經 `ports.HostExecPort` 在 daemon 這台的 fence 上執行，套件自己不起行程。shadow 的 `HostExec` 一律拒絕，兩條 `POST` 回 502，不連線。
+- 密碼只走該行程的 stdin，由 shell 讀進環境變數再 `exec ssh`（stdin 換成 `/dev/null`）；不進指令列、回應與 log。
+- 與 Rust 的差異：這台沒有 `ssh` 執行檔時，Rust 回 spawn 錯誤，Go 回 `exit Some(127)`，兩者都是 502；逾時會收掉整個 process group（Rust 只殺 ssh）；輸出超過 8 MiB 會截斷。
 
 ## muse 地基（go-p3，#2564 M1，`internal/muse`）
 

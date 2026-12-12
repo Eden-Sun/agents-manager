@@ -136,6 +136,7 @@ var domains = []domain{
 	{"api_pending", wireAPIPending},
 	{"lifecycle_prompts", wireLifecyclePrompts},
 	{"misc_writes", wireMiscWrites},
+	{"build_remote", wireBuildRemote},
 	{"projects", wireProjects},
 	{"api", wireAPI},
 	{"api_botstart", wireAPIBotStart},
