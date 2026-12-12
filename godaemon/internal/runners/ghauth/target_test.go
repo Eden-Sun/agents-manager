@@ -429,3 +429,36 @@ func TestForgetDuringDeviceSetupPreventsRegistration(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestForgottenDeviceReportsTheHostChange(t *testing.T) {
+	r := newTargetRig(t)
+	r.start(t)
+	r.svc.ForgetHost("remote")
+	r.tasks.Wait()
+	state, err := r.svc.Status(context.Background(), "remote")
+	if err != nil || state["pending"] != nil || state["error"] != "主機已更換" {
+		t.Fatalf("state=%v err=%v", state, err)
+	}
+	if _, err = r.svc.Cancel(context.Background(), "remote"); err != nil {
+		t.Fatal(err)
+	}
+	state, err = r.svc.Status(context.Background(), "remote")
+	if err != nil || state["error"] != nil {
+		t.Fatalf("state=%v err=%v", state, err)
+	}
+}
+
+func TestANewLoginClearsThePreviousHostChangeMessage(t *testing.T) {
+	r := newTargetRig(t)
+	r.start(t)
+	r.svc.ForgetHost("remote")
+	r.tasks.Wait()
+	mode, user := "switch", "fake-user"
+	if _, err := r.svc.Login(context.Background(), "remote", &mode, &user); err != nil {
+		t.Fatal(err)
+	}
+	state, err := r.svc.Status(context.Background(), "remote")
+	if err != nil || state["error"] != nil {
+		t.Fatalf("state=%v err=%v", state, err)
+	}
+}
