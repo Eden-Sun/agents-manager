@@ -133,3 +133,16 @@ func TestOnlyWireShadowTouchesTheShadowPoolAndReplayEngine(t *testing.T) {
 		t.Fatal("wire_shadow.go is missing")
 	}
 }
+
+func TestShadowPoolAndReplayEnginesHaveDedicatedFactories(t *testing.T) {
+	uses, _ := usesByFunc(t)
+	for name, factory := range map[string]string{
+		"OpenShadowRW":   "wire_shadow.go:openShadowPool",
+		"NewReplayHerdr": "wire_shadow.go:shadowReplayPorts",
+		"NewReplayLLM":   "wire_shadow.go:shadowReplayPorts",
+	} {
+		if got := uses[name]; len(got) != 1 || got[0] != factory {
+			t.Errorf("%s must be referenced exactly once, from %s; got %v", name, factory, got)
+		}
+	}
+}
