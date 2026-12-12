@@ -290,24 +290,37 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	e := newEnv(t)
 	w := e.build()
 	rt := w.APIRuntime()
-	unavailable := func(name string, err error) {
+	if got, err := rt.Status.StatusJSON(e.ctx); err != nil || got == nil {
+		t.Errorf("StatusJSON = %v, %v, want the wired patrol status", got, err)
+	}
+	lcErr := func(name string, err error) *ports.LcError {
 		t.Helper()
 		var lc *ports.LcError
-		if !errors.As(err, &lc) || lc.Kind != ports.LcUnavailable || !strings.Contains(lc.Message, "not ported") {
-			t.Errorf("%s = %v, want an unavailable not-ported error", name, err)
+		if !errors.As(err, &lc) {
+			t.Fatalf("%s = %v, want an LcError", name, err)
+		}
+		return lc
+	}
+	_, err := rt.Status.SanitizedState(e.ctx)
+	if lc := lcErr("SanitizedState", err); lc.Kind != ports.LcUnavailable || !strings.Contains(lc.Message, "host connections") {
+		t.Errorf("SanitizedState = %+v, want unavailable host connections", lc)
+	}
+	_, err = rt.Status.HealthSnapshot(e.ctx)
+	if lc := lcErr("HealthSnapshot", err); lc.Kind != ports.LcUnavailable || !strings.Contains(lc.Message, "daemon connection") {
+		t.Errorf("HealthSnapshot = %+v, want unavailable daemon connection", lc)
+	}
+	for name, err := range map[string]error{"StartRequested": rt.Controller.StartRequested(e.ctx), "StopRequested": rt.Controller.StopRequested(e.ctx)} {
+		if lc := lcErr(name, err); lc.Kind != ports.LcConflict || lc.Body["reason"] != "not_configured" {
+			t.Errorf("%s = %+v, want conflict not_configured", name, lc)
 		}
 	}
-	_, err := rt.Status.StatusJSON(e.ctx)
-	unavailable("StatusJSON", err)
-	_, err = rt.Status.SanitizedState(e.ctx)
-	unavailable("SanitizedState", err)
-	_, err = rt.Status.HealthSnapshot(e.ctx)
-	unavailable("HealthSnapshot", err)
-	unavailable("StartRequested", rt.Controller.StartRequested(e.ctx))
-	unavailable("StopRequested", rt.Controller.StopRequested(e.ctx))
 	_, err = rt.Controller.Assign(e.ctx, supapi.AssignRequest{})
-	unavailable("Assign", err)
-	unavailable("CheckAssignable", rt.Controller.CheckAssignable(e.ctx, "bot"))
+	if lc := lcErr("Assign", err); lc.Kind != ports.LcBad || lc.Message != "client_request_id must not be empty" {
+		t.Errorf("Assign = %+v, want bad client_request_id", lc)
+	}
+	if lc := lcErr("CheckAssignable", rt.Controller.CheckAssignable(e.ctx, "bot")); lc.Kind != ports.LcNotFound || lc.Message != "bot" {
+		t.Errorf("CheckAssignable = %+v, want not found bot", lc)
+	}
 
 	if _, err := w.Probes.DeployBehind(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("DeployBehind = %v", err)
@@ -654,7 +667,7 @@ func TestTheTickRunsThroughTheLoopControllerAndNamesWhatItSkips(t *testing.T) {
 	}
 	skipped := w.Segments.Skipped()
 	slices.Sort(skipped)
-	if !slices.Equal(skipped, []string{"primary_keep_warm", "responder_notify", "watchdog"}) {
+	if !slices.Equal(skipped, []string{"responder_notify"}) {
 		t.Fatalf("skipped segments = %v", skipped)
 	}
 	stats := w.Timing.Snapshot(e.host.Clock.Now())

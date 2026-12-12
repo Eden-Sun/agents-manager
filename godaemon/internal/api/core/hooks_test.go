@@ -132,13 +132,23 @@ func TestAHookThatCannotBePersistedIsNotAnsweredWith200(t *testing.T) {
 
 func TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken(t *testing.T) {
 	e := newEnv(t)
-	for _, body := range []string{`{"provider":"claude"}`, `not json`, `{"bot_id":1}`} {
-		if code, _ := e.hook("claude", body, "tok"); code != http.StatusTeapot {
-			t.Fatalf("%s: %d", body, code)
+	cases := []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{"provider":"claude"}`, http.StatusUnprocessableEntity, "Failed to deserialize the JSON body into the target type: missing field `bot_id` at line 1 column 21"},
+		{`not json`, http.StatusBadRequest, "Failed to parse the request body as JSON: expected ident at line 1 column 2"},
+		{`{"bot_id":1}`, http.StatusUnprocessableEntity, "Failed to deserialize the JSON body into the target type: bot_id: invalid type: integer `1`, expected a string at line 1 column 11"},
+	}
+	for _, c := range cases {
+		code, body := e.hook("claude", c.body, "tok")
+		if code != c.code || body != c.want {
+			t.Fatalf("%s: %d %q, want %d %q", c.body, code, body, c.code, c.want)
 		}
 	}
-	if len(e.up.hits) != 3 {
-		t.Fatalf("hits %v", e.up.hits)
+	if len(e.up.hits) != 0 {
+		t.Fatalf("hits %v, want none", e.up.hits)
 	}
 }
 
