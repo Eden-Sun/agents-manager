@@ -60,8 +60,18 @@ type modeConfigReader struct {
 
 func (p modeConfigReader) PortMode() ports.Mode { return p.mode }
 
+func (c *core) configPath() string {
+	if c.opts.live {
+		return config.PathIn(c.opts.configDir)
+	}
+	return config.PathIn(c.shadowRoot)
+}
+
 func shadowConfigPath(c *core) (string, error) {
-	path := filepath.Join(c.shadowRoot, "config.toml")
+	if c.opts.live || c.shadowDir == nil || c.shadowRoot == "" || c.shadowDir.Name() != c.shadowRoot {
+		return "", errors.New("shadow config requires an isolated shadow directory")
+	}
+	path := c.configPath()
 	if _, err := os.Stat(path); err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return path, err
 	}
@@ -76,7 +86,7 @@ func shadowConfigPath(c *core) (string, error) {
 
 func wireHosts(c *core) error {
 	ctx := context.Background()
-	path := config.PathIn(c.opts.dataDir)
+	path := c.configPath()
 	open := config.OpenLiveStore
 	if !c.opts.live {
 		var err error
@@ -96,11 +106,11 @@ func wireHosts(c *core) error {
 		return err
 	}
 	if c.opts.live {
-		dir, err := liveRoot(c.opts.dataDir, cfg)
+		dir, err := liveRoot(c.opts.configDir, cfg)
 		if err != nil {
 			return err
 		}
-		if dir != c.shadowRoot {
+		if dir != c.dataRoot() {
 			return fmt.Errorf("live data directory changed during startup")
 		}
 	}
@@ -223,8 +233,18 @@ type hostEventInputs struct {
 
 func (c *core) hostEventInputs() hostEventInputs {
 	h := c.hosts
+	sessions := hostwire.EventSessions{Sessions: h.sessions}
+	if c.rt.Mode == ports.ModeLive {
+		sessions.Clients = func(_ context.Context, host, session string) (events.Client, bool) {
+			client, ok := c.outbound.herdrRoutes.SessionClient(host, session)
+			if !ok || client == nil {
+				return nil, false
+			}
+			return events.HerdrClient{C: client}, true
+		}
+	}
 	return hostEventInputs{
-		Sessions:    hostwire.EventSessions{Sessions: h.sessions},
+		Sessions:    sessions,
 		Restart:     cclassRestarts{h.cclass},
 		MainSession: func() string { return h.sessions.LocalSession },
 		MainConnected: func(ctx context.Context, up bool) {

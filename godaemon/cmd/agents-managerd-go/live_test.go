@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -69,7 +70,7 @@ func TestLiveCoreAssembly(t *testing.T) {
 			t.Error("live attachment routed to shadow")
 		}
 	}
-	if err := c.shareRemoveAll(filepath.Join(c.shadowRoot, "not-created-by-request")); err == nil {
+	if err := c.shareRemoveAll(filepath.Join(c.dataRoot(), "not-created-by-request")); err == nil {
 		t.Error("unowned live share may be deleted")
 	}
 	if _, err := c.conn.Exec("UPDATE bots SET cwd=cwd WHERE 0"); err != nil {
@@ -111,6 +112,9 @@ func TestLiveCoreRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.shutdown(nil)
+	if c.api.runtime.Attach.DataDir() != dir || c.rt.RuntimeMeta.DataDir() != dir || c.configPath() != cfg {
+		t.Fatal("live config and data directory mixed up")
+	}
 	if err := c.hosts.cfg.Update(context.Background(), func(cfg *config.Config) error { cfg.Server.Listen = "127.0.0.1:45680"; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -254,4 +258,96 @@ func TestLiveCoreLeavesShadowIsolated(t *testing.T) {
 			}
 		}
 	})
+}
+
+func preserveLiveFiles(t *testing.T, dir string) func(started bool) {
+	t.Helper()
+	for _, name := range []string{"ui-token", "notes", ".agm-core-user/nested/keep", "outbox/test/kept.txt", "bots/test/retained.json"} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("fake-"+name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string][]byte{}
+	if err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		files[path] = data
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return func(started bool) {
+		t.Helper()
+		for path, want := range files {
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Errorf("lost live file: %v", err)
+				continue
+			}
+			if started && (path == db.Path(dir)+"-wal" || path == db.Path(dir)+"-shm") {
+				continue
+			}
+			if path != db.Path(dir) && !bytes.Equal(got, want) {
+				t.Errorf("overwrote %s", path)
+			}
+		}
+	}
+}
+
+func TestLiveCorePreservesFilesOnClose(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		alias, failed bool
+	}{
+		{"empty", false, false}, {"same-root", true, false}, {"assembly-error", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := liveFixture(t)
+			dir := opts.dataDir
+			check := preserveLiveFiles(t, dir)
+			c, err := buildCore(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.shadowRoot != "" || c.shadowWork != "" || c.shadowDir != nil {
+				t.Error("live assembly owns shadow resources")
+			}
+			if tc.alias {
+				root, err := os.OpenRoot(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer root.Close()
+				c.shadowRoot, c.shadowWork, c.shadowDir = dir, ".agm-core-user", root
+			}
+			if c.lcRun.run.Base.DataDir != dir || c.rt.RuntimeMeta.DataDir() != dir || deps.Current().DataDir != dir {
+				t.Error("incorrect live data root")
+			}
+			if _, err := shadowConfigPath(c); err == nil {
+				t.Error("live core accepted shadow config")
+			}
+			if botDir, err := c.rt.RuntimeMeta.BotDir("test"); err != nil || botDir != filepath.Join(dir, "bots", "test") {
+				t.Error("incorrect bot directory")
+			}
+			c.closeShadowResources()
+			if err := c.conn.Ping(); err != nil {
+				t.Error("shadow cleanup closed live database")
+			}
+			if tc.failed {
+				c.closeResources()
+			} else if left := c.shutdown(nil); len(left) != 0 {
+				t.Error(left)
+			}
+			check(false)
+			if c.conn.Ping() == nil {
+				t.Error("live pool left open")
+			}
+		})
+	}
 }

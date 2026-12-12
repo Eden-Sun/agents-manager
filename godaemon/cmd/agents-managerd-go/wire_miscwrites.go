@@ -35,10 +35,10 @@ type miscWiring struct {
 func wireMiscWrites(c *core) error {
 	readDelay, lineWait := webpush.DefaultReadDelay, webpush.DefaultLineWait
 	push, err := webpush.New(webpush.Deps{
-		DataDir: c.shadowRoot, FS: c.rt.LocalFS, HTTP: c.pushSender(), Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Store: c.store,
+		DataDir: c.dataRoot(), FS: c.rt.LocalFS, HTTP: c.pushSender(), Clock: c.rt.Clock, Tasks: c.rt.BgTasks, Store: c.store,
 		PushSubject: c.pushSubject,
 		ReadMarks:   webpush.DBReadMarks{DB: c.store},
-		ResetSnooze: webpush.ResetSnooze{FS: c.rt.LocalFS, DataDir: c.shadowRoot},
+		ResetSnooze: webpush.ResetSnooze{FS: c.rt.LocalFS, DataDir: c.dataRoot()},
 		PushWorth:   pushWorth{c}, Translator: pushTranslator{c}, BlockedText: c.blockedText(),
 		ReadDelay: &readDelay, LineWait: &lineWait,
 	})

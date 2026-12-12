@@ -170,7 +170,7 @@ func validDaemonTag(s string) bool {
 func (q *quotaRun) daemonTag(ctx context.Context) string {
 	q.tagMu.Lock()
 	defer q.tagMu.Unlock()
-	path := filepath.Join(q.c.shadowRoot, "daemon-tag")
+	path := filepath.Join(q.c.dataRoot(), "daemon-tag")
 	if raw, err := q.c.rt.LocalFS.ReadFile(ctx, path, daemonTagMaxBytes); err == nil {
 		if tag := strings.TrimSpace(string(raw)); validDaemonTag(tag) {
 			return tag

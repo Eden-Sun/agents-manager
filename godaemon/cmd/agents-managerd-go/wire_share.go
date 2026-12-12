@@ -249,7 +249,7 @@ func wireShare(c *core) error {
 		Instance: c.shareInstance,
 		Missing:  c.shareRemoteMissing,
 	}
-	site := admin.LiveSiteEnv{Store: store, Conns: conns, DataDir: c.shadowRoot}
+	site := admin.LiveSiteEnv{Store: store, Conns: conns, DataDir: c.dataRoot()}
 	wireShareBudget(c.rt.Mode, site)
 	local := admin.CoreLocalShare{
 		MarkKeep: func(bot string) {
@@ -282,12 +282,12 @@ func wireShare(c *core) error {
 		return err
 	}
 	env := portal.LiveEnv{
-		SiteAttachments: portal.SiteAttachments{Store: c.store, Sites: site, DataDir: c.shadowRoot},
+		SiteAttachments: portal.SiteAttachments{Store: c.store, Sites: site, DataDir: c.dataRoot()},
 		Cfg:             shareConfig{c},
 		Links:           shareBotLinks{c},
 		Prompts:         sharePrompts{c},
 	}
-	checker := svgcheck.New(shareSVG{svgcheck.OutboxReader{Sites: site, Bots: store, DataDir: c.shadowRoot}, c}, sharecore.NewSvgTracker())
+	checker := svgcheck.New(shareSVG{svgcheck.OutboxReader{Sites: site, Bots: store, DataDir: c.dataRoot()}, c}, sharecore.NewSvgTracker())
 	pdeps := portal.Deps{
 		Store:    c.store,
 		Locks:    c.state.BotLocks,
@@ -301,7 +301,7 @@ func wireShare(c *core) error {
 		store:      store,
 		conns:      conns,
 		site:       site,
-		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.shadowRoot, RemoveAll: c.shareRemoveAll, Created: c.shareFolderMade, Kept: c.shareFolderKept, Canonicalize: filepath.EvalSymlinks},
+		admin:      admin.AdminDeps{Store: store, Cfg: shareConfig{c}, Local: local, Hosts: conns, Home: home, DataDir: c.dataRoot(), RemoveAll: c.shareRemoveAll, Created: c.shareFolderMade, Kept: c.shareFolderKept, Canonicalize: filepath.EvalSymlinks},
 		made:       &shareMadeFolders{},
 		prepare:    admin.PrepareDeps{Store: store, Local: local, Sites: site},
 		keep:       admin.KeepDeps{Store: store, Sites: site, Local: local, Kick: portal.Kick},
@@ -369,7 +369,7 @@ func (c *core) sharePortalListener(ctx context.Context) {
 
 func (c *core) shareBudgetTick(ctx context.Context) {
 	admin.DrainKeepPending(ctx, c.share.keep)
-	full, err := sharecore.Sweep(ctx, c.store, c.shadowRoot)
+	full, err := sharecore.Sweep(ctx, c.store, c.dataRoot())
 	if err != nil {
 		slog.Warn("share budget sweep failed", "error", err)
 		return
@@ -406,8 +406,8 @@ func (c *core) shareOutboxKeeper(ctx context.Context) {
 func (c *core) shareLiveSources() shareSources {
 	return shareSources{
 		local: admin.CoreLocalShare{
-			MarkKeep:   func(bot string) { admin.MarkLocalShareKeep(c.shadowRoot, bot) },
-			UnmarkKeep: func(bot string) { admin.UnmarkLocalShareKeep(c.shadowRoot, bot) },
+			MarkKeep:   func(bot string) { admin.MarkLocalShareKeep(c.dataRoot(), bot) },
+			UnmarkKeep: func(bot string) { admin.UnmarkLocalShareKeep(c.dataRoot(), bot) },
 		},
 		remind:     c.remindShareBot,
 		notifyFull: c.notifyShareFull,
