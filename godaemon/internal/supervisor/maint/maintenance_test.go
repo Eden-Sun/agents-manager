@@ -376,24 +376,6 @@ func TestAcquireRefusesBadRequestsBeforeTouchingTheApproval(t *testing.T) {
 	}
 }
 
-func TestSafetyEncodesEmptyHeldLeasesAsJSONArray(t *testing.T) {
-	safety, err := deps(shadowStore(t, "")).Safety(context.Background(), nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := json.Marshal(safety)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if got := string(fields["held_leases"]); got != "[]" {
-		t.Fatalf("held_leases = %q, want []", got)
-	}
-}
-
 func TestLeaseReplayPreservesStoredNumbers(t *testing.T) {
 	s := shadowStore(t, "")
 	d := deps(s)
@@ -411,5 +393,23 @@ func TestLeaseReplayPreservesStoredNumbers(t *testing.T) {
 	body, err := serdejson.MarshalSortedString(got["safety"])
 	if err != nil || got["replayed"] != true || body != `{"count":9007199254740993,"score":0.000487}` {
 		t.Fatalf("lease replay lost Rust stored numbers: %s, %v", body, err)
+	}
+}
+
+func TestSafetyEncodesEmptyHeldLeasesAsJSONArray(t *testing.T) {
+	safety, err := deps(shadowStore(t, "")).Safety(context.Background(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(safety)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(fields["held_leases"]); got != "[]" {
+		t.Fatalf("held_leases = %q, want []", got)
 	}
 }
