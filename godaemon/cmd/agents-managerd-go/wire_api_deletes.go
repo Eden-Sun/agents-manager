@@ -27,12 +27,11 @@ func wireAPIDeletes(c *core) {
 	c.api.runtime.Cleanup = apiDeleteCleanup{c: c, w: w}
 	c.api.runtime.Hosts = apiDeleteHosts{c: c}
 	c.api.runtime.Deputy = apiDeleteDeputy{c: c}
-	c.api.runtime.ExpertGate = func(host string) sync.Locker {
-		if c.lcRun.run == nil || c.lcRun.run.Base == nil {
-			slog.Warn("expert gate requested before the lifecycle run was built; using an unshared lock", "host", host)
-			return &sync.Mutex{}
+	if c.lcRun.run != nil && c.lcRun.run.Base != nil {
+		base := c.lcRun.run.Base
+		c.api.runtime.ExpertGate = func(host string) sync.Locker {
+			return runwire.StartPreflight{B: base}.ExpertHostGate(host)
 		}
-		return runwire.StartPreflight{B: c.lcRun.run.Base}.ExpertHostGate(host)
 	}
 }
 
