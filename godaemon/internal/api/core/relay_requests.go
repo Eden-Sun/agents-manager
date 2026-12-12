@@ -45,7 +45,7 @@ type relayRequestRow struct {
 }
 
 func init() {
-	deps.RouteGroup("/api/relay-requests", Group, deps.UserAndBot, ready(relayViews(listRelayRequests)))
+	deps.RouteGroup("/api/relay-requests", Group, deps.UserAndBot, ready(relayViews(relayRequestsPorts, listRelayRequests)))
 }
 
 func is(s *string, v string) bool { return s != nil && *s == v }

@@ -56,7 +56,7 @@ func (h *relayHooks) ScreensFor(context.Context, db.Run) (live.Screens, string, 
 	h.note("screens")
 	return nil, "", false
 }
-func (h *relayHooks) DismissCompletion(context.Context, string, string, string, string) (bool, error) {
+func (h *relayHooks) DismissCompletion(context.Context, live.Screens, string, string, string, string) (bool, error) {
 	h.note("dismiss")
 	return false, nil
 }
