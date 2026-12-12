@@ -130,6 +130,7 @@ func wireLifecyclePoll(c *core) error {
 		Clock: c.rt.Clock, Bg: c.rt.BgTasks, Process: c.lcObs.hooks, Wake: c.wakeHookInbox,
 		DataDir: c.rt.RuntimeMeta.DataDir(), Instance: c.rt.RuntimeMeta.Instance(),
 	})
+	c.wireSpoolFoldStuck(w.spool)
 	c.loops = append(c.loops,
 		loop{name: "stuck-turn-sweeper", run: w.stuck.SweepLoop},
 		loop{name: "hook-spool-scanner", run: w.spool.RunScanner},
