@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
 type Located struct {
@@ -99,7 +100,7 @@ func PaneGone() error {
 }
 
 func PickRecorded(sid string, transcript *string) (Located, error) {
-	if transcript != nil {
+	if transcript != nil && !transcriptread.Preserved(*transcript) {
 		if st, err := os.Stat(*transcript); err == nil && st.Mode().IsRegular() {
 			return Located{SessionID: sid, Src: *transcript}, nil
 		}

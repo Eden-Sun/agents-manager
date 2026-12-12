@@ -357,6 +357,7 @@
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
+| host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
@@ -364,6 +365,11 @@
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 主介面與分享的靜態檔都只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| host | promote 開機補完：已結束且 `agent_status='unknown'` 的 run 不算起過，啟動失敗後會再啟動一次 | 只看 ended_at，失敗那次也算起過、直接收掉 child | 固定，測試見 `TestPromoteRecoveryRestartsAfterAFailedStart` |
+| host | promote 開機補完：新 bot 已真的起過就跳過 FinalizeStagedTranscript，直接退休 child 收尾，不蓋新 bot 已寫的對話 | 先同步複本再判斷起沒起過 | 固定，測試見 `TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan` |
+| host | promote 先記 staging intent，發布前保存暫存 fd 的裝置與 inode。收回一律在原目錄以不覆寫改名保留主檔及整棵附屬目錄，名稱為 `<原名>.preserved-<ULID>`，不比較、不刪除、不改權限。身分不明或改名失敗留原地並重試，AGM 通知列出位置。掃描、resume、用量讀取跳過保留路徑 | Rust `fix/promote-undo-keep-2` 也改名保留 | 固定，見 `TestStageJournalBeforePublication`、`TestPreserveLateWritesAndReplay`、`TestPR5RecoveryPreservesOnceAndNotifies` |
+| host | 手動與補完共用收回流程。記下 preserve 後，每次重播都在 child 鎖內 TryLock 原 new_id、停妥、移除設定並補 DB 軟刪。保留兩項、通知後才 abandoned | Rust `fix/promote-undo-keep-2`（450efc4bf）`daemon/src/promote.rs` 的 stop_and_remove_rollback_bot 在設定已刪但 DB 仍存活時回錯，無法自行補完。7ad7b86a7 已按 ID 補軟刪 | `TestPromoteRollbackResumesAtEveryBoundary` 模擬 8 個中斷點，換 boot 後重播兩次，再升級同一 child。含鎖衝突、autostart、同名不同 ID、通知後原位另建檔案。`TestRollbackRechecksActiveAfterStop` 驗證仍在跑就留待重試 |
+| host | Go 和遠端 Python 逐層比對非空原名加完整 `.preserved-<26 碼 ULID>`，首碼限 0–7。合法的 `.preserved-work` 設定路徑可掃描及續接 | Rust 450efc4bf `crates/am-base/src/transcript_read.rs` 使用 ulid 1.2.1 解析，未擋首碼大於 7 的溢位值，與其 Python 判斷不同。7ad7b86a7 已限制首碼 | `TestGoAndPythonPreservedComponentsAgree` 共用 14 例，另見 `TestResumeAcceptsOrdinaryPreservedSubstring`、`TestResumeRejectsPreservedRecordedPath` |
 | misc | 沒有上游時（影子模式）前端路由（重新整理 `/settings`、`/bots/<id>`）回 `index.html`；`/api`、`/ws` 回 404；`/hook`、`/internal`、`/relay`、`/build-slots` 不回 `index.html` | Rust 的 SPA fallback 對這些路徑也回 `index.html` | 固定，測試見 `standalone_test.go` |
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
@@ -385,7 +391,10 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
 | 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
+| promote 保留檔沒有自動清理 | `<原名>.preserved-<ULID>` 可能包含後續寫入的對話，需依通知位置人工確認。舊待辦若缺身分，原件不動且記 WARN | `internal/runners/promote/preserve_unix.go` |
+| 啟動時 daemon 被殺，留下空 pane | herdr 已開 pane、DB 還沒寫入 `pane_id` 時，補完會再開一個 pane。第一個 pane 尚未啟動 agent，因此只會起一個 agent。Rust 相同 | `internal/lifecycle/start/flow.go:549–567` |
 | codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
 | `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
 | 子 agent 路徑表把 `GET /api/session` 標成放行 | 實際回 403 `user_only`，與 Rust 一致；只是表標錯 | `I/deps/child.go` |
@@ -417,9 +426,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 開機代號固定 | daemon 當掉重開後，做到一半的刪除、重啟、promote 不會被接手；上一輪的額度暫停認不出來 | `go/s1-q16-boot-id` |
-| JSON 整數變浮點 | 寫進 `supervisor_inbox.payload_json` 的大整數走樣 | `go/s1-q17-json-int` |
 | 空清單回 `null` | Rust 回 `[]`，呼叫端可能壞掉 | `go/s1-q18-empty-list` |
-| promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
 | 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |
