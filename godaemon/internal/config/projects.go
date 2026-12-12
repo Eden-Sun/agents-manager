@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -100,6 +101,31 @@ func (p *ProjectCfg) ClearInvalidDeputy() bool {
 		p.Deputy = nil
 	}
 	return !ok
+}
+
+func checkRuntimeOverrides(tree map[string]any) error {
+	invalid := func(row map[string]any) bool {
+		value, present := row["runtime_override"]
+		_, table := value.(map[string]any)
+		return present && !table
+	}
+	projects, _ := normalizeTree(tree["projects"]).([]any)
+	for i, row := range projects {
+		project, _ := row.(map[string]any)
+		label, _ := project["label"].(string)
+		if invalid(project) {
+			return fmt.Errorf("projects[%d].runtime_override must be a table (project %q)", i, label)
+		}
+		bots, _ := project["bots"].([]any)
+		for j, entry := range bots {
+			bot, _ := entry.(map[string]any)
+			if invalid(bot) {
+				name, _ := bot["name"].(string)
+				return fmt.Errorf("projects[%d].bots[%d].runtime_override must be a table (project %q, bot %q)", i, j, label, name)
+			}
+		}
+	}
+	return nil
 }
 
 func projectDefaults(raw []byte, cfg *Config) error {

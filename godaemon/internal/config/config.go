@@ -304,6 +304,9 @@ func decode(original []byte) (Config, error) {
 	if err := tomltext.CheckTOML10(string(original)); err != nil {
 		return Config{}, err
 	}
+	if err := checkRuntimeOverrides(tree); err != nil {
+		return Config{}, err
+	}
 	if err := checkUnsigned(tree); err != nil {
 		return Config{}, err
 	}
