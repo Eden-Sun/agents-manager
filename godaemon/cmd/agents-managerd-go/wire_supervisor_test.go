@@ -104,7 +104,7 @@ func TestSupervisorLoopsAndRecoveryStepsAreRegisteredUnderTheirKnownNames(t *tes
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"supervisor-health", "supervisor-runtime"}) {
+	if !slices.Equal(names, []string{"deploy-wait-ticker", "supervisor-health", "supervisor-runtime"}) {
 		t.Fatalf("W3 loops = %v", names)
 	}
 	orders := map[string]int{}

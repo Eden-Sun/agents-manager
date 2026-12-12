@@ -92,7 +92,7 @@ func ComposerTail(kind string, lines []string) int {
 		}
 		return ComposerTailRows
 	}
-	if kind != "claude" {
+	if kind != "claude" && kind != "muse" {
 		return ComposerTailRows
 	}
 	if _, ok := locateComposer(kind, lines, false, ComposerTailRows); ok {

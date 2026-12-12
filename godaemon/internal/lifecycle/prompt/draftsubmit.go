@@ -125,7 +125,12 @@ func (s *DraftSubmitter) Submit(ctx context.Context, botID, expectToken, clientR
 		return ports.PromptOut{}, lcUp(err)
 	}
 	defer guard.Unlock()
-	out, serr := s.SubmitLocked(ctx, botID, expectToken, clientRequestID)
+	detached, cancel, derr := detachAfterLock(ctx)
+	if derr != nil {
+		return ports.PromptOut{}, lcUp(derr)
+	}
+	defer cancel()
+	out, serr := s.SubmitLocked(detached, botID, expectToken, clientRequestID)
 	if serr != nil {
 		return ports.PromptOut{}, serr.Err
 	}

@@ -279,16 +279,34 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 ### ai-api
 
-服務層在 `internal/services/ai/{claudeapi,apicap,balance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
+服務層在 `internal/services/ai/{claudeapi,apicap,balance,consolebalance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
 
 仍轉 Rust：
 
-- `config.toml` 讀不到或解析失敗。
-- 餘額：console 餘額有在跑（開關開著且登入態檔存在），快照只在 Rust 記憶體。
-- `POST claude-update/review` 走共用分診（claude／codex／agy／grok 且 `release_triage` 用途可用，或帳本已有這一版）：要條目切分（`build_entries` 只在 `internal/cmd/releasetriagecheck`）、`releasetriage.Service.Model` 與 binary diff 的外部行程。
+- `config.toml` 讀不到或解析失敗、讀 body 中途斷線。
+- 分診不在這個行程做（`Service.AnalysisGap()` 有值，見下）：`POST claude-update/review` 的分診分支與 `POST /api/release-triage/auto`、`/verdicts`、`/publish` 整條轉 Rust，在寫帳本之前就判斷。
+- 餘額：設定了 console 登入態，而該家用的 port 不是 `ModeLive`（Claude 看 `HostExec`，OpenAI 看 HTTP 與 `LocalFS`，缺一不可）。獨立 shadow（`Deps.Standalone`）沒有 Rust 可轉，才回下面的 `error` 快照。
 
 changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 
+共用分診（`claude_review/triage.rs` 的 `start`，`internal/api/aiapi/triage.go`）：
+
+- claude／codex／agy／grok 的 `POST claude-update/review` 在 `release_triage` 用途可用、或帳本已有這一版時走這裡；上游巡邏的 `KickDetected`（`auto`）也走這裡。條目用 `releasetriage.BuildEntries` 切，`InsertVersion` 只補帳本沒有的版本，不覆寫既有列。
+- 背景只處理 `pending`（分診）、手動時的 `failed`（重試）與 `judged`（只重跑 publish）；`dispatched`、`published`、`empty` 不動。
+- 手動、自動與排程（`POST /api/release-triage/auto`）都用 `c.triage.svc` 這一顆 `releasetriage.Service`，同一把 `analysing` 鎖。
+- 這把鎖只在一個行程內有效，所以三個入口共用一個條件 `c.triageGap`（`wire_releasetriage.go`）：HTTP 與 `HostExec` 都是 `ModeLive`，而且 `ai-api`、`release-triage` 兩個群組都由 Go 處理，少一項就全部留給 Rust。條件只看設定與 port，兩個群組不會互等。`KickDetected` 沒有請求可轉，不動作、記一行 log。
+- 切換限制：`ai-api` 與 `release-triage` 兩個群組要同一批切到 Go；Go 轉 live 前要先停掉 Rust 的上游巡邏，否則同一版可能付費兩次（Rust 巡邏的 `kick_detected` 不經路由群組，`c.triageGap` 擋不到）。只關 `release_triage` 用途不夠：巡邏還會觸發付費的 changelog 翻譯與 herdr 分析，兩邊共用設定檔時也會連 Go 一起關掉。
+- `releasetriage.APIModel` 是 `Service.Model` 的正式實作，由 `wireAIAPI` 指派，共用 core 唯一的 `claudeapi.API`。`Enabled` 看 `[claude_api]` 總開關、`release_triage` 用途開關與 key 檔；每小時名額、記帳在 `API.Complete`；輸出上限再以模型上限封頂。
+- claude 的 binary diff（`releasetriage.BinaryDiff`）走 `c.rt.HostExec`，逾時 150 秒，任何失敗都當作沒有；不是 `ModeLive` 就不執行。
+
+Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`internal/services/ai/consolebalance`）：
+
+- `c.ai.console` 一顆，快照在記憶體；兩支 balance GET 的 `console` 讀它。迴圈 `claude-console-balance`、`openai-console-balance` 啟動先讀一次，之後照設定的分鐘數（最少 5），不該跑就清掉快照、300 秒後再看。
+- Claude：agent-browser 走 `c.rt.HostExec`，固定 session，總逾時 60 秒；不論成敗、包含關機取消，最後都會 `close`（15 秒）。讀成功才把登入態寫回：同目錄 0600 暫存檔 → 驗證有 cookie → chmod 600 → rename，失敗刪暫存檔。
+- OpenAI：直接打官方端點，總逾時 30 秒；access token 剩不到 24 小時才續期，同一把 refresh token 失敗後不再試。逾時或關機中斷不算續期失敗。
+- Claude 的 `HostExec`、OpenAI 的 HTTP 或 `LocalFS` port 不是 `ModeLive` 時，該家不起瀏覽器、不讀登入態檔、不打網路，快照是 `error`，不記 WARN；只會 stat 登入態檔在不在。
+- 切換限制：Go 轉 live 前要先停掉 Rust 的兩個 Console 餘額迴圈——OpenAI 兩邊會搶同一把 refresh token 續期，Claude 兩邊會互關同名的 agent-browser session。
+- 登入態檔的權限與擁有者：Rust 讀檔前不檢查，Go 相同。錯誤只放類別、HTTP 狀態碼，或 agent-browser stderr 第一行的前 160 字。
 
 ## 入口
 
@@ -1166,12 +1184,12 @@ Go 現況：`Host.RecordStatus` 只接線；`cache_clock` 的 agy 記錄與 `sta
 | `release_triage/ledger.rs` 的寫入與 publish intent | `internal/triageledger/{write,intents}.go` |
 | `verdict.rs`、`render_comment` | `internal/triageledger/{verdict,issue}.go` |
 | `issue.rs` 的 publish／去重／對帳／preflight／health_probe、`accept_submission` | `internal/releasetriage/{gh,publish,preflight,accept}.go` |
-| `release_triage_auto.rs` | `internal/releasetriage/{auto,notice}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
+| `release_triage_auto.rs` | `internal/releasetriage/{auto,notice,apimodel}.go`（`RunAutoWithRetry` 給 claude 新版影響分析共用） |
 | `POST /api/release-triage/{verdicts,dispatched,auto,publish}` | `internal/api/releasetriage`，群組 `release-triage`，預設關 |
 
-- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。shadow 下 `publish = true` 時，`verdicts` 會先落帳（停在 `judged`）再回 503。
+- gh 只經 `GhRunner`；`HostExecGh` 走 `ports.HostExecPort`，`PortMode` 不是 live 時直接回 `PortUnavailable`，不起行程、不寫 intent，也不把錯誤記進 `publish_error`。獨立 shadow 下 `verdicts`、`publish`、`auto` 因 `AnalysisGap()` 直接回 503，不落帳。
 - 外部副作用前先寫 publish intent；重試先查遠端標記再決定要不要開票，順序與 Rust 相同。
-- 尚未接線：`TriageModel`（Claude API 用途 `release_triage`，nil 時 `enabled` 回 false、走 `fallback`；接的人要自己把 `BudgetFor` 的 token 數以模型上限封頂）。
+- `TriageModel` 的正式實作是 `apimodel.go` 的 `APIModel`，由 `wireAIAPI` 指派（見 ai-api）。`build_entries` 與 `rules.toml` 在 `entries.go`、`rules.go`，`release-triage-check` 指令用同一份。
 - body 解不開時整個請求轉 Rust，由它回原本的拒絕內容。
 
 已知差異：
@@ -3262,7 +3280,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
 - herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
 
-`claude_review.rs` 的狀態與派工路徑在 `internal/api/aiapi/review.go`；共用分診的觸發（`claude_review/triage.rs` 的 `start`）未移植，見 ai-api 段。設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同。
+`claude_review.rs` 的狀態與派工路徑在 `internal/api/aiapi/review.go`；共用分診的觸發（`claude_review/triage.rs` 的 `start`）在 `internal/api/aiapi/triage.go`，見 ai-api 段。設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同。
 
 ### changelog 翻譯（`internal/services/ai/changelogtext`）
 

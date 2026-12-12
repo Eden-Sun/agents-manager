@@ -18,7 +18,6 @@ type Runtime struct {
 	Tasks  ports.BgTasks
 	Locks  ports.BotLock
 	Emit   func(kind string, payload map[string]any)
-	Caller func(r *http.Request) string
 	Config ConfigWriter
 	Views  Views
 	Port   uint16

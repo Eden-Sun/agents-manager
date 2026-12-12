@@ -95,6 +95,8 @@ func TestADisconnectedHostIsNotProbedForItsVersion(t *testing.T) {
 
 func TestShadowNeverInstallsEvenWithEveryKindOnAutoUpdate(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.events.runtime = nil
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return knownLoops[l.name] == "W8" })
 	stub := wireEveryEventInput(t, c)
 	ctx := testCtx(t)
 	rt := c.events.runtime
@@ -150,6 +152,8 @@ func sweepCore(t *testing.T, screen string) *core {
 	wireStatusInputs(t, c)
 	fillEventInputs(t, c)
 	c.events.in.ObserveRunScreen, c.events.in.RetainRunState = observe, retain
+	c.events.runtime = nil
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return knownLoops[l.name] == "W8" })
 	if err := wireEvents(c); err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +236,8 @@ func TestEveryRustSweepStepIsKnown(t *testing.T) {
 
 func TestTheFourUpdateLoopsAreKnownAndRestartable(t *testing.T) {
 	c := shadowCore(t, nil)
+	c.events.runtime = nil
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return knownLoops[l.name] == "W8" })
 	wireEveryEventInput(t, c)
 	for _, name := range []string{"title-poller", "claude-session-watch", "upstream-update", "update-watcher"} {
 		i := slices.IndexFunc(c.loops, func(l loop) bool { return l.name == name })
