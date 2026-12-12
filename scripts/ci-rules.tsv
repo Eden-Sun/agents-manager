@@ -140,7 +140,10 @@ crates/am-base/src/remote_purge.rs|daemon,go|@rust|@default
 crates/am-base/src/remote_trash.rs|daemon,go|@rust|@default
 daemon/src/runners/remote_trash.rs|daemon,go|@rust|@default
 crates/am-base/src/bot_trash.rs|daemon,go|@rust|@default
+daemon/src/git_quick.rs|daemon,go|@rust|@default
+crates/am-base/src/git_sh.rs|daemon,go|@rust|@default
 crates/am-base/src/github.rs|daemon,go|@rust|@default
+crates/am-base/src/github.daemon-tests-tests.rs|daemon,go|@rust|@default
 daemon/src/runners/github.rs|daemon,go|@rust|@default
 daemon/src/reset_offer_snooze.rs|daemon,go|@rust|@default
 crates/am-base/src/ledger.rs|daemon,go|@rust|@default
