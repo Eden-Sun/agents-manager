@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -50,10 +51,11 @@ type LoginExpiry struct {
 	mu     sync.Mutex
 	caches map[string]*hostExpiryCache
 	states map[string]map[string]int64
+	goos   string
 }
 
 func NewLoginExpiry(d ExpiryDeps) *LoginExpiry {
-	return &LoginExpiry{d: d, caches: map[string]*hostExpiryCache{}, states: map[string]map[string]int64{}}
+	return &LoginExpiry{d: d, caches: map[string]*hostExpiryCache{}, states: map[string]map[string]int64{}, goos: runtime.GOOS}
 }
 
 func pollInterval(host string) time.Duration {
@@ -185,7 +187,12 @@ func (l *LoginExpiry) refresh(ctx context.Context, host string, force bool) {
 	if host == hosts.LocalHost {
 		next, _ = CollectLocalAccounts(dirs, prev, force,
 			func(dir string) (string, bool) { return l.localMtime(ctx, dir) },
-			func(dir string) (int64, bool) { return ReadLocalExpiry(ctx, l.d.FS, dir) })
+			func(dir string) (int64, bool) {
+				if !credentialsFileIsLiveSource(l.goos) {
+					return 0, false
+				}
+				return ReadLocalExpiry(ctx, l.d.FS, dir)
+			})
 	} else {
 		var ok bool
 		next, ok = l.readRemote(ctx, *fence, dirs, prev, force)

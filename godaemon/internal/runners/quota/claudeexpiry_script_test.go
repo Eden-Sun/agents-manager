@@ -202,7 +202,11 @@ func TestRemoteBatchScriptMatchesTheRustSourceExceptThePythonIndentation(t *test
 		if !strings.HasPrefix(got, header.String()) {
 			t.Fatalf("%s: header differs from the rust source\n got: %q\nwant prefix: %q", c.name, got, header.String())
 		}
-		goPy, goSh := splitBatchBody(t, got[header.Len():])
+		goBody := got[header.Len():]
+		if !strings.HasPrefix(goBody, remoteBatchDarwinGuard) {
+			t.Fatalf("%s: the script does not start with the darwin guard", c.name)
+		}
+		goPy, goSh := splitBatchBody(t, strings.TrimPrefix(goBody, remoteBatchDarwinGuard))
 		if goSh != rustSh {
 			t.Fatalf("%s: shell part differs from the rust source\n got: %q\nwant: %q", c.name, goSh, rustSh)
 		}

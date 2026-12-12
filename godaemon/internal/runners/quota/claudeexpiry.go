@@ -205,7 +205,7 @@ func BuildRemoteBatchScript(dirs map[string]string, prev map[string]AccountCredC
 	return b.String()
 }
 
-const remoteBatchBody = `if command -v python3 >/dev/null 2>&1; then
+const remoteBatchBody = remoteBatchDarwinGuard + `if command -v python3 >/dev/null 2>&1; then
 python3 - "$@" <<'PY'
 import json, os, sys
 args = sys.argv[1:]
