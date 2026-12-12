@@ -16,7 +16,9 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -275,6 +277,8 @@ func TestLiveLifecycleAndRelayHooksReachTheirWiredServices(t *testing.T) {
 	check("prompt", err)
 	_, err = s.PromptExpectRun(ctx, "fake-bot", "fake", "fake", "fake-run")
 	check("prompt expected run", err)
+	_, err = s.PromptFromAPIQueueIfBusy(ctx, "fake-bot", "fake", "fake", nil, prompt.RelaySrc{}, false, nil)
+	check("relay prompt", err)
 	_, err = s.Compact(ctx, "fake-bot", nil)
 	check("compact", err)
 	_, err = s.PromptExpectRunLocked(ctx, heldBot{id: "fake-bot"}, "fake-bot", "fake", "fake", "fake-run")
@@ -300,6 +304,19 @@ func TestLiveLifecycleAndRelayHooksReachTheirWiredServices(t *testing.T) {
 	check("poll status", (pollStatus{c}).BotStatusChanged(ctx, "fake-bot"))
 	(pollMessageHooks{c}).ChildDoneAfterCompletedTurn("fake-turn")
 	c.sweepChildDone(ctx)
+	unlock, err := (liveIO{c}).LockBot(ctx, "fake-bot")
+	check("bot lock", err)
+	if unlock != nil {
+		unlock()
+	}
+	_, err = (bgStuckPrompt{c}).PromptFromAPIQueueIfBusy(ctx, "fake-bot", "fake", "fake", nil, prompt.RelaySrc{}, false, nil)
+	check("background prompt", err)
+	c.events.reconnect.Recover(ctx, "local", "fake-session")
+	c.run.probes.flushQueued("fake-bot")
+	c.lcRun.peers.RecordDelivery(ctx, "fake-bot", "fake-turn", stop.DeliveryRecord{}, "fake-time")
+	c.lcRun.peers.MarkRunExited(ctx, "fake-run", "fake-reason")
+	c.stopPreview(ctx, "fake-bot", nil)
+	(apiDeleteCleanup{c: c, w: &reconcileWorld{c: c}}).SweepSchedules(nil)
 	(obsReconcile{c}).ScheduleDeferredPass("fake-host")
 	(obsNotices{c}).ScheduleCodexNoticeCapture("fake-bot", "fake-run")
 	c.observeSessionPause(ctx, db.Run{BotID: "fake-bot"})
