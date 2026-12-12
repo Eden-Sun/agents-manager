@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/botinput"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -98,6 +99,10 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 			return nil, notFound("host")
 		}
 		if err != nil {
+			var lc *ports.LcError
+			if errors.As(err, &lc) && lc.Kind == ports.LcUnavailable {
+				return nil, err
+			}
 			return nil, bad(err.Error())
 		}
 		path = dir
@@ -110,6 +115,11 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 		label = defaultLabel(path)
 	}
 	id := db.NewULID()
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if err := rt.Config.CreateProject(ctx, NewProjectCfg{ID: id, Path: path, Label: label, Host: host}); err != nil {
 		if errors.Is(err, ErrDuplicateProject) {
 			return nil, conflict("project path already registered", map[string]any{"path": path})
@@ -308,6 +318,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	}
 	patch := ProjectPatch{ManagerBotID: b.ManagerBotID, Mode: b.Mode, Label: label, HandedOffTo: handedOffTo,
 		RolePolicy: rolePolicy, Deputy: deputy, SpecialistDispatch: b.SpecialistDispatch, Relocate: relocate}
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if err := rt.Config.PatchProject(ctx, id, patch); err != nil {
 		if errors.Is(err, ErrNoProject) {
 			return nil, notFound("project")
@@ -317,8 +332,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 	if relocate != nil {
 		if err := rt.Relocator.RewriteDB(ctx, id, *relocate); err != nil {
 			slog.Error("project path DB rewrite failed; restoring the old path in config", "project_id", id, "error", err)
-			if restore := rt.Config.RestoreProjectPath(ctx, id, *relocate); restore != nil {
+			restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+			defer cancelRestore()
+			if restore := rt.Config.RestoreProjectPath(restoreCtx, id, *relocate); restore != nil {
 				slog.Error("restoring the old project path failed", "project_id", id, "error", restore)
+				return nil, upMsg(err.Error() + "；還原也失敗，設定與資料庫可能不一致")
 			}
 			return nil, upMsg(err.Error())
 		}

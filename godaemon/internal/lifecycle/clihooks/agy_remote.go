@@ -27,8 +27,25 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 			home = h
 		}
 	}
+	hooks := home + "/.gemini/config/hooks.json"
+	settings := home + "/.gemini/antigravity-cli/settings.json"
 	root := hosts.RemoteRootFor(a.Instance, a.Instance != "")
 	dispatcher := realHome + "/" + root + "/" + agy.DispatchSH
+	name := agy.HookName(a.Instance)
+	guard := hosts.SHQuote(realHome+"/"+root+"/"+killguard.RemoteSH) + " agy"
+	mergeHooks := func(existing string) (string, bool, error) {
+		return agy.HooksMergeRemote(existing, name, dispatcher, guard)
+	}
+	statusline := hosts.SHQuote(dispatcher) + " state"
+	mergeSettings := func(existing string) (string, bool, error) {
+		return agy.StatuslineMerge(existing, statusline)
+	}
+	if err := a.preflightFile(ctx, hooks, mergeHooks); err != nil {
+		return false, err
+	}
+	if err := a.preflightFile(ctx, settings, mergeSettings); err != nil {
+		return false, err
+	}
 	out, err := a.run(ctx, agy.WriteRemoteDispatcherScript(dispatcher, agy.RemoteDispatchScript(root, a.Instance)))
 	if err != nil {
 		return false, err
@@ -36,18 +53,11 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 	if !strings.Contains(out, "AM_AGY_DISPATCH_OK") {
 		return false, errors.New("remote agy dispatcher install did not confirm:\n" + strings.TrimSpace(out))
 	}
-	name := agy.HookName(a.Instance)
-	guard := hosts.SHQuote(realHome+"/"+root+"/"+killguard.RemoteSH) + " agy"
-	changed, err := a.UpdateFile(ctx, home+"/.gemini/config/hooks.json", func(existing string) (string, bool, error) {
-		return agy.HooksMergeRemote(existing, name, dispatcher, guard)
-	})
+	changed, err := a.UpdateFile(ctx, hooks, mergeHooks)
 	if err != nil {
 		return false, err
 	}
-	statusline := hosts.SHQuote(dispatcher) + " state"
-	c, err := a.UpdateFile(ctx, home+"/.gemini/antigravity-cli/settings.json", func(existing string) (string, bool, error) {
-		return agy.StatuslineMerge(existing, statusline)
-	})
+	c, err := a.UpdateFile(ctx, settings, mergeSettings)
 	if err != nil {
 		return false, err
 	}

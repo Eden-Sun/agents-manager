@@ -157,14 +157,14 @@ type hostConns struct {
 	loops *hostloops.Set
 }
 
-func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector) (*hostConns, error) {
+func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector, session string) (*hostConns, error) {
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
 	if err != nil {
 		return nil, err
 	}
-	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.deny, Hooks: hooks})
+	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session), Hooks: hooks})
 	if err != nil {
 		return nil, err
 	}
@@ -193,14 +193,6 @@ func (p *hostConnPeers) identities(ctx context.Context) []tools.Identity {
 		return nil
 	}
 	return p.Identities(ctx)
-}
-
-func (d *denyPort) StartMaster(_ context.Context, host string, _ []string) (ports.SSHMaster, error) {
-	return nil, d.refuse("ssh master " + host)
-}
-
-func (d *denyPort) Control(context.Context, []string) ([]byte, error) {
-	return nil, d.refuse("ssh control")
 }
 
 func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {

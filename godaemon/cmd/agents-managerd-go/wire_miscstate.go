@@ -96,19 +96,19 @@ func (c *core) quotaRedeem(refreshCodex func(context.Context, string) (bool, err
 
 func (c *core) sealQuotaActions(rt *quotaapi.Runtime) {
 	refresh := func(kind string) func(context.Context, string) (bool, error) {
-		return func(context.Context, string) (bool, error) { return false, c.deny.refuse(kind + " 額度探測") }
+		return func(context.Context, string) (bool, error) { return false, c.outbound.guard(kind + " 額度探測") }
 	}
 	for _, kind := range qm.KINDS {
 		rt.Refreshers = append(rt.Refreshers, quotaapi.Refresher{Kind: kind, Run: refresh(kind)})
 	}
 	rt.Probe = func(context.Context, string, *string) (string, qm.Quota, error) {
-		return "", qm.Quota{}, c.deny.refuse("claude /usage 探測")
+		return "", qm.Quota{}, c.outbound.guard("claude /usage 探測")
 	}
 	rt.Redeem = c.quotaRedeem(refresh("codex"))
 	rt.Redeem.Home = func(context.Context, string, string) (*string, error) {
-		return nil, c.deny.refuse("讀 codex 身分的家目錄")
+		return nil, c.outbound.guard("讀 codex 身分的家目錄")
 	}
 	rt.Redeem.Consume = func(context.Context, string, *string, string, map[string]any) (any, error) {
-		return nil, c.deny.refuse("兌換 codex 額度重置券")
+		return nil, c.outbound.guard("兌換 codex 額度重置券")
 	}
 }

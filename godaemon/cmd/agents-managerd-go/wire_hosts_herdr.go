@@ -76,7 +76,7 @@ func (w upgradeWindows) CloseAs(ctx context.Context, win herdrupgrade.Window, ac
 type upgradeHosts struct{ c *core }
 
 func (h upgradeHosts) IsSharedHost(ctx context.Context, host string) bool {
-	return hostEvents{h.c}.IsSharedHost(ctx, host)
+	return hostEvents(h).IsSharedHost(ctx, host)
 }
 
 func (h upgradeHosts) SessionForHost(host string) (string, bool) {

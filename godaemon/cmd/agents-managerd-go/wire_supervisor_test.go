@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -39,7 +40,7 @@ func supRouted(t *testing.T, c *core) (func(method, path string, h http.Header) 
 		w.WriteHeader(http.StatusTeapot)
 	})
 	deps.Configure(deps.Deps{DB: c.conn, DataDir: c.opts.dataDir, UIToken: auth.Fixed(supUIToken), Upstream: up,
-		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret")}})
+		ServiceTokens: map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret"), "herdr-upgrade": auth.Fixed("fake-service-token")}})
 	t.Cleanup(deps.Reset)
 	handler := routes.Handler(http.NotFoundHandler())
 	return func(method, path string, h http.Header) *httptest.ResponseRecorder {
@@ -145,8 +146,27 @@ func TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo(t *testing.T) {
 	if w.Code != http.StatusOK || *hits != 0 {
 		t.Fatalf("group on = %d %s hits=%d, want Go", w.Code, w.Body, *hits)
 	}
+	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusOK || *hits != 0 {
+		t.Fatalf("wired supervisor read must be served by Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+	}
+	for _, tc := range []struct {
+		header http.Header
+		want   int
+	}{
+		{nil, http.StatusUnauthorized},
+		{http.Header{"X-Am-Service-Id": []string{"herdr-upgrade"}, "X-Am-Service-Token": []string{"fake-service-token"}}, http.StatusForbidden},
+	} {
+		if w := send(http.MethodGet, "/api/supervisor", tc.header); w.Code != tc.want {
+			t.Fatalf("missing or wrong credentials: got %d want %d %s", w.Code, tc.want, w.Body)
+		}
+	}
+	wired := c.sup.w.APIRuntime()
+	t.Cleanup(func() { supapi.Configure(wired) })
+	rt := wired
+	rt.Status = nil
+	supapi.Configure(rt)
 	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusServiceUnavailable || *hits != 0 {
-		t.Fatalf("an unported read must fail closed in Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+		t.Fatalf("a missing status dependency must fail closed, got %d %s hits=%d", w.Code, w.Body, *hits)
 	}
 }
 

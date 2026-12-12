@@ -387,7 +387,7 @@ func wireRunnersQuota(c *core) {
 	c.run.agyProbes = probes
 
 	c.rt.QuotaAccess = &runwire.QuotaAccess{
-		Mode: ports.ModeReplay, Store: store, Ids: c.run.peers.quotaIDs, Push: push, Cleared: push, NoFiveHour: store.NoFiveHour,
+		Mode: c.rt.Mode, Store: store, Ids: c.run.peers.quotaIDs, Push: push, Cleared: push, NoFiveHour: store.NoFiveHour,
 	}
 
 	obs := c.lcObs.peers

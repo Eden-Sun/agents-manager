@@ -116,7 +116,7 @@ func (c *core) transcriptWriteAllowed(path string) error {
 		return err
 	}
 	if !filepath.IsAbs(path) {
-		return c.deny.refuse("寫入非絕對路徑的對話檔 " + path)
+		return c.outbound.guard("寫入非絕對路徑的對話檔 " + path)
 	}
 	rest := ""
 	for probe := filepath.Clean(path); ; probe = filepath.Dir(probe) {
@@ -135,5 +135,5 @@ func (c *core) transcriptWriteAllowed(path string) error {
 		}
 		rest = filepath.Join(filepath.Base(probe), rest)
 	}
-	return c.deny.refuse("寫入 shadow 目錄外的對話檔 " + path)
+	return c.outbound.guard("寫入 shadow 目錄外的對話檔 " + path)
 }

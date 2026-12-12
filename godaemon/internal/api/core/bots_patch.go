@@ -412,6 +412,11 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	if managedBy != "user" && in.AutoLowPriority != nil {
 		return nil, bad("auto_low_priority 只能設在 config.toml 管的 bot；AGM 派出的 bot 不在 config 裡，不會被寫進去")
 	}
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if managedBy == "user" && in.Primary != nil {
 		stmt := unpinSQL
 		if *in.Primary {

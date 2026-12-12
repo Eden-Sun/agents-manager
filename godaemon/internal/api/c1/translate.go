@@ -15,6 +15,9 @@ import (
 )
 
 func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
 	st := deps.Current()
 	id := r.PathValue("id")
 	var content, botID, projectID string
