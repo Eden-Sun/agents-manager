@@ -87,6 +87,7 @@ type core struct {
 	share     shareWiring
 	preview   previewWiring
 	pending   apiPendingWiring
+	misc      miscWiring
 	projects  projectsWiring
 	api       apiWiring
 	schedules schedulesWiring
@@ -148,6 +149,7 @@ var domains = []domain{
 	{"share", wireShare},
 	{"preview", wirePreview},
 	{"api_pending", wireAPIPending},
+	{"misc_writes", wireMiscWrites},
 	{"projects", wireProjects},
 	{"api", wireAPI},
 	{"projects_api", wireProjectRoutes},
@@ -428,6 +430,7 @@ func (c *core) wirings() []wiring {
 		{"share", c.share},
 		{"preview", c.preview},
 		{"pending", c.pending},
+		{"misc", c.misc},
 		{"projects", c.projects},
 		{"api", c.api},
 		{"schedules", c.schedules},

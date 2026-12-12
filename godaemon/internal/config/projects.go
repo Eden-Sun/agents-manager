@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -212,6 +214,14 @@ func JSONValue(v any) any {
 			out[i] = JSONValue(e)
 		}
 		return out
+	case []map[string]any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = JSONValue(e)
+		}
+		return out
+	case time.Time:
+		return map[string]any{"$__toml_private_datetime": datetimeText(x)}
 	case json.Number:
 		if n, err := x.Int64(); err == nil {
 			return n
@@ -233,6 +243,14 @@ func JSONValue(v any) any {
 		return float64(x)
 	}
 	return v
+}
+
+func datetimeText(t time.Time) string {
+	format := "2006-01-02T15:04:05.999999999Z07:00"
+	if local, ok := strings.CutSuffix(t.Location().String(), "-local"); ok {
+		format = map[string]string{"datetime": "2006-01-02T15:04:05.999999999", "date": "2006-01-02", "time": "15:04:05.999999999"}[local]
+	}
+	return t.Format(format)
 }
 
 var (

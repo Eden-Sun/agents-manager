@@ -38,13 +38,16 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(disk, c.Written) {
+	if sameDisk(disk, c.Written) {
 		restored, err := s.restoreIfExpected(ctx, c.Written, c.Base)
 		if err != nil {
 			return err
 		}
 		if restored {
 			s.cfg, s.base = c.Before, c.Base
+			if c.Base != nil {
+				s.seen = c.Base
+			}
 			s.hooks.AuditWrite(ctx, s.path, c.Next, c.Before)
 			return nil
 		}
@@ -55,14 +58,8 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if c.Base == nil {
 		return ErrChangedAfterCreate
 	}
-	if !bytes.Equal(disk, s.base) {
-		old := s.cfg
-		if err := s.reloadLocked(disk); err != nil {
-			return err
-		}
-		if !Equal(old, s.cfg) {
-			s.hooks.AuditExternalChange(ctx, s.path, old, s.cfg)
-		}
+	if err := s.adoptDisk(ctx, disk); err != nil {
+		return err
 	}
 	reloaded := s.cfg
 	latest, err := configTree(s.cfg)
@@ -92,13 +89,11 @@ func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := undoEnsureNoNewDuplicates(mergedTree, latest, before); err != nil {
 		return err
 	}
+	next = withUnownedOf(s.cfg, next)
 	if Equal(next, s.cfg) {
 		return nil
 	}
-	if !Equal(unowned(next), unowned(s.cfg)) {
-		return fmt.Errorf("%w: undo changes a section Go does not own yet", ErrUnportedRewrite)
-	}
-	text, err := renderUndo(s.base, c.Base, next)
+	text, err := render(s.base, c.Base, s.seen, next)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", s.path, err)
 	}
@@ -119,7 +114,7 @@ func (s *Store) restoreIfExpected(ctx context.Context, expected, text []byte) (b
 	if err != nil {
 		return false, err
 	}
-	if !bytes.Equal(disk, expected) {
+	if !sameDisk(disk, expected) {
 		return false, nil
 	}
 	if text == nil {
