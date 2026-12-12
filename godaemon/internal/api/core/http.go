@@ -88,6 +88,7 @@ func verifiedCaller(ctx context.Context, rt *Runtime, p auth.Principal) (bot, se
 			s := fmt.Sprintf("%s(%s)", found.ID, found.Name)
 			return &s, nil
 		}
+	case auth.Unauthenticated, auth.User:
 	}
 	return nil, nil
 }

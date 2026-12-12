@@ -46,6 +46,7 @@ func principalBot(p auth.Principal) (id string, ok bool) {
 	case auth.Child:
 		return p.ChildID, true
 	case auth.User, auth.Service:
+	case auth.Unauthenticated:
 	}
 	return "", false
 }

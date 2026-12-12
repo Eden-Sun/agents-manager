@@ -45,6 +45,7 @@ func classError(c openai.ErrorClass) *Error {
 		return statusError(http.StatusTooManyRequests)
 	case openai.ErrClassModelRejected, openai.ErrClassInvalidRequest:
 		return statusError(http.StatusBadRequest)
+	case openai.ErrClassUnknown:
 	}
 	return statusError(http.StatusBadGateway)
 }

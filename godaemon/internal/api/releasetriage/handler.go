@@ -23,8 +23,6 @@ import (
 
 const Group = "release-triage"
 
-const maxBody = 2 << 20
-
 var current atomic.Pointer[releasetriage.Service]
 
 func Configure(s *releasetriage.Service) {

@@ -346,7 +346,6 @@ func (s *rcmpSide) replayHook(t *testing.T, botID, reply string) {
 type rcmpNorm struct {
 	pairs []string
 	ids   map[string]string
-	re    []*regexp.Regexp
 }
 
 var rcmpIDRe = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9A-HJKMNP-TV-Z]{26}`)

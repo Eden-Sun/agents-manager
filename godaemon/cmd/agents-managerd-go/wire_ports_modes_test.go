@@ -176,14 +176,15 @@ func effectsInWiring(c *core, names ...string) []string {
 		if strings.HasPrefix(t.PkgPath(), "database/") || t.PkgPath() == "sync" || t.PkgPath() == "sync/atomic" || t.PkgPath() == "net/http" {
 			return
 		}
-		switch v.Kind() {
-		case reflect.Interface:
+		kind := v.Kind()
+		switch {
+		case kind == reflect.Interface:
 			walk(v.Elem())
-		case reflect.Struct:
+		case kind == reflect.Struct:
 			for i := range v.NumField() {
 				walk(v.Field(i))
 			}
-		case reflect.Slice, reflect.Array:
+		case kind == reflect.Slice || kind == reflect.Array:
 			for i := range v.Len() {
 				walk(v.Index(i))
 			}

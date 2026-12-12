@@ -317,7 +317,7 @@ func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
 		if live {
 			kinds = append(kinds, auth.Bot)
 		}
-	case UserOnly, SelfAuthenticated:
+	case UserOnly, SelfAuthenticated, LiveService:
 	}
 	if child == childServed {
 		kinds = append(kinds, auth.Child)

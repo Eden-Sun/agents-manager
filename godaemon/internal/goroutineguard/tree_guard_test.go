@@ -12,10 +12,6 @@ import (
 	"testing"
 )
 
-type site struct {
-	key string
-}
-
 func containsRecover(body *ast.BlockStmt) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -141,23 +137,38 @@ func scanTree(t *testing.T, root string) []string {
 func scanDir(t *testing.T, root, dir string) []string {
 	t.Helper()
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go")
-	}, 0)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	pkgs := make(map[string]map[string]*ast.File)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := file.Name.Name
+		if pkgs[pkg] == nil {
+			pkgs[pkg] = make(map[string]*ast.File)
+		}
+		pkgs[pkg][path] = file
 	}
 	var out []string
 	for _, pkg := range pkgs {
 		funcs := map[string][]*ast.FuncDecl{}
-		for _, file := range pkg.Files {
+		for _, file := range pkg {
 			for _, decl := range file.Decls {
 				if fn, ok := decl.(*ast.FuncDecl); ok {
 					funcs[fn.Name.Name] = append(funcs[fn.Name.Name], fn)
 				}
 			}
 		}
-		for path, file := range pkg.Files {
+		for path, file := range pkg {
 			rel, err := filepath.Rel(root, path)
 			if err != nil {
 				t.Fatal(err)

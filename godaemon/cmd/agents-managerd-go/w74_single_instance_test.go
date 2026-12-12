@@ -25,10 +25,11 @@ func (w *w74Walk) visit(v reflect.Value, path string) {
 	if !v.IsValid() {
 		return
 	}
-	switch v.Kind() {
-	case reflect.Interface:
+	kind := v.Kind()
+	switch {
+	case kind == reflect.Interface:
 		w.visit(v.Elem(), path)
-	case reflect.Pointer:
+	case kind == reflect.Pointer:
 		if v.IsNil() || v.Type() == reflect.TypeFor[*core]() && path != "core" {
 			return
 		}
@@ -42,18 +43,18 @@ func (w *w74Walk) visit(v reflect.Value, path string) {
 		}
 		w.seen[key] = true
 		w.visit(v.Elem(), path)
-	case reflect.Struct:
+	case kind == reflect.Struct:
 		if pkg := v.Type().PkgPath(); pkg != "" && pkg != "main" && !strings.Contains(pkg, "agents-manager/") {
 			return
 		}
 		for i := range v.NumField() {
 			w.visit(v.Field(i), path+"."+v.Type().Field(i).Name)
 		}
-	case reflect.Map:
+	case kind == reflect.Map:
 		for it := v.MapRange(); it.Next(); {
 			w.visit(it.Value(), path+"[]")
 		}
-	case reflect.Slice, reflect.Array:
+	case kind == reflect.Slice || kind == reflect.Array:
 		if v.Type().Elem().Kind() == reflect.Uint8 {
 			return
 		}

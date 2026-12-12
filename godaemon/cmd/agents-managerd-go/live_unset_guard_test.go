@@ -72,8 +72,9 @@ func unsetLatePorts(v reflect.Value, path string, depth int, seen map[uintptr]bo
 	if v.Type() == errorType || skipStateType(v.Type()) {
 		return
 	}
-	switch v.Kind() {
-	case reflect.Ptr:
+	kind := v.Kind()
+	switch {
+	case kind == reflect.Ptr:
 		if v.IsNil() {
 			return
 		}
@@ -82,17 +83,17 @@ func unsetLatePorts(v reflect.Value, path string, depth int, seen map[uintptr]bo
 		}
 		seen[v.Pointer()] = true
 		unsetLatePorts(v.Elem(), path, depth+1, seen, out)
-	case reflect.Interface:
+	case kind == reflect.Interface:
 		if v.IsNil() {
 			*out = append(*out, path)
 			return
 		}
 		unsetLatePorts(v.Elem(), path, depth+1, seen, out)
-	case reflect.Func:
+	case kind == reflect.Func:
 		if v.IsNil() {
 			*out = append(*out, path)
 		}
-	case reflect.Struct:
+	case kind == reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
 			unsetLatePorts(v.Field(i), path+"."+v.Type().Field(i).Name, depth+1, seen, out)
 		}

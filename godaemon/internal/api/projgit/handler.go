@@ -80,7 +80,7 @@ func writeLc(w http.ResponseWriter, e *ports.LcError) {
 		body = map[string]any{"error": "bad_request", "message": e.Message}
 	case ports.LcUpstream:
 		body = map[string]any{"error": "upstream", "message": e.Message}
-	default:
+	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
 	}
 	writeJSON(w, e.HTTPStatus(), body)
 }

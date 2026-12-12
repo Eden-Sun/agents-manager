@@ -14,6 +14,7 @@ func claudeWorkingFromObserved(r observed.Report) lcaux.ClaudeWorkingState {
 		return lcaux.ClaudeWorkingWorking
 	case observed.ReportIdle:
 		return lcaux.ClaudeWorkingIdle
+	case observed.NoReceipt, observed.ReportUnknown:
 	}
 	return lcaux.ClaudeWorkingUnknown
 }
