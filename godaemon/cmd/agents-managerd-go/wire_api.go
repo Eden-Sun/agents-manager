@@ -18,12 +18,20 @@ type apiWiring struct {
 	runtime   apicore.Runtime
 	state     apiStateInputs
 	relay     apiRelayWiring
+	suggest   apiSuggestWiring
+	recheck   apiRecheckWiring
 }
 
 func wireAPI(c *core) error {
 	c.api = apiWiring{hookInbox: hookinbox.Inbox{DB: c.store, Clock: c.rt.Clock}, state: c.api.state}
 	wireAPIRelay(c)
-	u, state := apiUnwired{}, apiStateSources{c}
+	if err := wireAPISuggest(c); err != nil {
+		return err
+	}
+	if err := wireAPIRecheck(c); err != nil {
+		return err
+	}
+	state := apiStateSources{c}
 	c.api.runtime = apicore.Runtime{
 		Store: c.store, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
@@ -35,7 +43,7 @@ func wireAPI(c *core) error {
 		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
 		Port:   c.opts.port,
 		Hooks:  apiHookSink{events: c.statusLineSubmitter},
-		Agents: apiAgents{c: c}, Recheck: u, APISessions: apiSessions{c},
+		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
 		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger,
@@ -93,10 +101,4 @@ func (s apiHookSink) OfferStatusline(body hookrecv.HookBody) {
 		return
 	}
 	slog.Warn("statusline hook dropped: the events runtime is not built yet", "bot", body.BotID, "provider", body.Provider)
-}
-
-type apiUnwired struct{}
-
-func (apiUnwired) Recheck(context.Context, string) (apicore.RecheckResult, error) {
-	return apicore.RecheckResult{}, apiPortMissing("Rechecker")
 }

@@ -115,7 +115,7 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	wired := []string{"ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion"}
+	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion"}
 	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
 		t.Fatalf("only W1A's, lifecycle observe's and W6's host inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}

@@ -54,14 +54,12 @@ func wantPortUnavailable(t *testing.T, name string, err error, what string) {
 
 func TestEveryUnwiredAPIPortRefusesWithUnavailable(t *testing.T) {
 	ctx := context.Background()
-	u := apiUnwired{}
 	s := apiStateSources{shadowCore(t, nil)}
 	sources := stateSourcesWhat(s)
 	for name, c := range map[string]struct {
 		err  error
 		what string
 	}{
-		"Recheck":          {func() error { _, err := u.Recheck(ctx, "b"); return err }(), "Rechecker"},
 		"Sources.Config":   {func() error { _, err := s.Config(ctx); return err }(), sources},
 		"Sources.RunValue": {func() error { _, err := s.RunValue(ctx, dbBot(), nil, nil); return err }(), sources},
 		"Sources.Top":      {func() error { _, err := s.Top(ctx); return err }(), sources},

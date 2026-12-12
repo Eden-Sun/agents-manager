@@ -115,7 +115,6 @@ var pendingEventInputs = map[string]string{
 	"ExternalTurns":  "W1C #2520（外部起的回合）",
 	"RemoteDrain":    "W1D #2529（spoolreplay.Replayer）",
 	"Fallback":       "W1D #2529（poller 的 fallback 計時）",
-	"Prompt":         "W1B #2519（prompt suggestion）",
 	"Composer":       "W1B #2519（go/2470c composerdraft）",
 	"Queue":          "W1B #2519（queue.Service 的 flush／deferred live）",
 	"Transcript":     "W1C #2520（閒置時同步 transcript）",
