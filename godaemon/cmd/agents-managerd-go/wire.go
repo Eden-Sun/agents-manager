@@ -29,7 +29,7 @@ import (
 
 const (
 	httpShutdownWait       = 20 * time.Second
-	backgroundShutdownWait = 3 * time.Minute
+	backgroundShutdownWait = 30 * time.Second
 )
 
 type options struct {
