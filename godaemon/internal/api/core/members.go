@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -197,16 +199,33 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 	if !ok {
 		return created, nil
 	}
+	settled := context.WithoutCancel(ctx)
 	rolePtr := &role
-	if _, err := patchBot(ctx, rt, id, auth.Principal{Kind: auth.User}, &botPatch{role: &rolePtr, track: &track}); err != nil {
-		return nil, err
+	if _, err := patchBot(settled, rt, id, auth.Principal{Kind: auth.User}, &botPatch{role: &rolePtr, track: &track}); err != nil {
+		return nil, memberSetupFailed(id, err)
 	}
 	if b.ForkFrom != nil {
-		if err := rt.Config.SetBotForkFrom(ctx, pid, id, b.ForkFrom); err != nil {
-			return nil, projectionErr(err)
+		if err := rt.Config.SetBotForkFrom(settled, pid, id, b.ForkFrom); err != nil {
+			return nil, memberSetupFailed(id, err)
 		}
 	}
 	return map[string]any{"bot_id": id, "name": created["name"], "role": role}, nil
+}
+
+func memberSetupFailed(id string, err error) *ports.LcError {
+	return ports.NewLcConflict("bot_created_member_setup_failed", map[string]any{
+		"bot_id":  id,
+		"created": true,
+		"message": "bot " + id + " 已建立，但角色、track 或 fork_from 沒有全部寫入；不要原樣重送同一個請求（會回名稱已使用），請直接修正這顆 bot 的設定",
+		"cause":   memberCause(err),
+	})
+}
+
+func memberCause(err error) string {
+	if errors.Is(err, config.ErrConfigChangedOnDisk) {
+		return configChangedOnDiskMessage
+	}
+	return err.Error()
 }
 
 func postAdoptMember(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
@@ -305,12 +324,17 @@ func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, 
 	if effort == nil {
 		effort = child.Effort
 	}
-	if err := rt.Config.AddBotEntry(ctx, child.ProjectID, memberCfg(child, role, track, effort)); err != nil {
-		return nil, conflict("config.toml was not changed", map[string]any{"reason": "member_config_failed", "message": memberConfigMessage(err)})
+	if rt.Config.BotEntryJSON(ctx, child.ProjectID, id) == nil {
+		if err := rt.Config.AddBotEntry(ctx, child.ProjectID, memberCfg(child, role, track, effort)); err != nil {
+			return nil, conflict("config.toml was not changed", map[string]any{"reason": "member_config_failed", "message": memberConfigMessage(err)})
+		}
 	}
 	settled := context.WithoutCancel(ctx)
 	if err := detachChild(settled, rt.Store, id, b.SessionID); err != nil {
-		_ = rt.Config.RemoveBotEntry(settled, child.ProjectID, id)
+		slog.Error("adopt member: detaching the child failed", "bot", id, "project", child.ProjectID, "error", err)
+		if rbErr := rt.Config.RemoveBotEntry(settled, child.ProjectID, id); rbErr != nil {
+			slog.Error("adopt member: rolling back the config entry failed too; a retry will skip the add and finish the detach", "bot", id, "project", child.ProjectID, "error", rbErr)
+		}
 		return nil, up(err)
 	}
 	rt.Emit("bot_changed", map[string]any{"bot_id": id})

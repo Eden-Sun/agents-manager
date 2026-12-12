@@ -360,6 +360,8 @@
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | bots | API bot 額度設定讀不到就拒絕（502） | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
+| bots | 增聘建好 bot 後，角色／track／fork_from 用與請求脫鉤的 ctx 寫完；後兩步失敗回 409 `bot_created_member_setup_failed` 帶 `bot_id` 並說明不要原樣重送 | 斷線留下預設 `executor`；錯誤叫人重送又得 409 名稱已使用 | 固定 |
+| bots | 轉成員收回失敗記 error log（含 bot id）；重送時設定檔同專案已有同一 id 就跳過新增、直接補做 DB 收回；id 只在別的專案時不跳過，照舊走新增 | 收回失敗無紀錄，重送永遠回 `member_config_failed`，只能手改設定檔 | 固定 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
