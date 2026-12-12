@@ -45,7 +45,12 @@ type fx struct {
 
 func setup(t *testing.T) fx {
 	t.Helper()
-	dir, ro := testdb.Fresh(t, seed)
+	return setupWithSeed(t, seed)
+}
+
+func setupWithSeed(t *testing.T, fixture string) fx {
+	t.Helper()
+	dir, ro := testdb.Fresh(t, fixture)
 	t.Setenv("AM_GO_P2_GROUPS", "drafts, lineage")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", "")
