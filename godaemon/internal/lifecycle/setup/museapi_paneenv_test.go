@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -46,8 +47,18 @@ func TestMuseAPIBotPaneEnvUsesDaemonAPIConfigHome(t *testing.T) {
 	}
 }
 
+func authSetCalls(h *harness) int {
+	n := 0
+	for _, call := range h.exec.calls {
+		if strings.Contains(call, "muse auth set --api-key-stdin") {
+			n++
+		}
+	}
+	return n
+}
+
 func TestMuseAPIBotPreparesKeyViaStdinOnce(t *testing.T) {
-	h, _ := museAPIHarness(t)
+	h, keyPath := museAPIHarness(t)
 	binDir := filepath.Join(h.dir, "fakebin")
 	stdinFile := filepath.Join(h.dir, "fake-muse-stdin")
 	write(t, filepath.Join(binDir, "muse"), "#!/bin/sh\ncat > \""+stdinFile+"\"\n", 0o755)
@@ -64,6 +75,27 @@ func TestMuseAPIBotPreparesKeyViaStdinOnce(t *testing.T) {
 	}
 	if !strings.Contains(joined, "muse auth set --api-key-stdin") {
 		t.Fatalf("prepare script missing:\n%s", joined)
+	}
+	authPath := filepath.Join(h.home, ".muse-api", "muse", "auth.json")
+	write(t, authPath, "{}", 0o600)
+	past := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(authPath, past, past); err != nil {
+		t.Fatal(err)
+	}
+	write(t, keyPath, "rotated-test-key-value\n", 0o600)
+	paneEnv(t, h, "muse", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	if got := strings.TrimSpace(read(t, stdinFile)); got != "rotated-test-key-value" {
+		t.Fatalf("rotated key must be re-set, stdin = %q", got)
+	}
+	if n := authSetCalls(h); n != 2 {
+		t.Fatalf("auth set calls = %d, want 2 after rotation", n)
+	}
+	if err := os.Chtimes(authPath, time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	paneEnv(t, h, "muse", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	if n := authSetCalls(h); n != 2 {
+		t.Fatalf("auth set calls = %d, want still 2 when key is not newer", n)
 	}
 }
 

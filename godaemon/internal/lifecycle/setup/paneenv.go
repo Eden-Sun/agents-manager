@@ -303,10 +303,15 @@ func (d Deps) prepareMuseAPI(ctx context.Context, bot db.Bot, host string, h Hos
 	if err := (muse.Shadow{Exec: d.Exec}).EnsureShadow(ctx, h.Fence, env, home); err != nil {
 		logger.Warn("muse API shadow dirs could not be prepared", "host", host, "error", err)
 	}
-	if _, err := d.FS.Stat(ctx, muse.APIAuthFilePath(home)); err == nil {
+	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
+	authInfo, authErr := d.FS.Stat(ctx, muse.APIAuthFilePath(home))
+	keyInfo, keyErr := d.FS.Stat(ctx, keyPath)
+	if authErr == nil && (keyErr != nil || !keyInfo.ModTime().After(authInfo.ModTime())) {
 		return nil
 	}
-	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
+	if keyErr != nil {
+		return errors.New("讀不到 muse API 金鑰檔")
+	}
 	key, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
 	if err != nil {
 		return errors.New("讀不到 muse API 金鑰檔")

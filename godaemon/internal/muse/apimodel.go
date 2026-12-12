@@ -50,8 +50,7 @@ func APIAuthFilePath(home string) string {
 
 func PrepareAPIKey(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence, home string, key []byte) error {
 	configHome := APIConfigHome(home)
-	script := "[ -f " + hosts.SHQuote(authFilePath(configHome)) + " ] && exit 0\n" +
-		ConfigHomeVar + "=" + hosts.SHQuote(configHome) +
+	script := ConfigHomeVar + "=" + hosts.SHQuote(configHome) +
 		" MUSE_NO_AUTO_UPDATE=1 muse auth set --api-key-stdin\n"
 	run, cancel := context.WithTimeout(ctx, apiAuthReadyTimeout)
 	defer cancel()
