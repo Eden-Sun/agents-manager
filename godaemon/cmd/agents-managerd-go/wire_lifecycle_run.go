@@ -38,8 +38,6 @@ type lifecycleRunWiring struct {
 }
 
 var runGaps = map[string]string{
-	"peers.Messages":      "W1D #2529：messages.Service",
-	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
 	"peers.StartLauncher": "#2490：Launcher 已接；還缺 StartupDigest（proj 的 ledger 摘要，指派 c.lcRun.launcher.StartupDigest）、Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測；fork_from、child_reconcile_safety 由 L9 做",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",

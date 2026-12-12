@@ -99,7 +99,6 @@ type eventsInputs struct {
 }
 
 var pendingEventInputs = map[string]string{
-	"TurnChanged":    "W1D #2529（messages.Service.TurnChanged）",
 	"DangerousRm":    "W1C #2520（dangerous_rm 狀態）",
 	"DangerousBlock": "W1C #2520（dangerous_rm 擋下通知）",
 	"Observers":      "W3 #2522（go/2480m idlesleep ObserveStatus）",
@@ -113,15 +112,12 @@ var pendingEventInputs = map[string]string{
 	"FalseBlocked":   "W1C #2520（誤判 blocked 的收斂）",
 	"SessionPause":   "W2 #2521（sessionpaused）",
 	"ExternalTurns":  "W1C #2520（外部起的回合）",
-	"RemoteDrain":    "W1D #2529（spoolreplay.Replayer）",
-	"Fallback":       "W1D #2529（poller 的 fallback 計時）",
 	"Composer":       "W1B #2519（go/2470c composerdraft）",
 	"Queue":          "W1B #2519（queue.Service 的 flush／deferred live）",
 	"Transcript":     "W1C #2520（閒置時同步 transcript）",
 	"Reconcile":      "W2 #2521（reconcile.Runner）",
 
 	"ReconcileAndAutostart": "W2 #2521（messages.ReconcileAndAutostart 包 reconcile.Runner）",
-	"WantsReconcile":        "W1D #2529（messages.DetectionWantsReconcile）",
 	"RequestImmediatePass":  "W2 #2521（reconcile.Runner.RequestImmediatePass）",
 
 	"Hosts":             "W6 #2525（hosts.list()：名稱、是否本機、是否連線）",
