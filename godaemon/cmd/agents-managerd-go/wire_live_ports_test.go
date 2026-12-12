@@ -1,13 +1,16 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {
+func liveAssembly(t *testing.T) *core {
+	t.Helper()
 	opts := shadowOptions(t)
 	opts.mode = ports.ModeLive
 	c, err := newShadowCore(opts)
@@ -16,11 +19,21 @@ func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {
 	}
 	t.Cleanup(c.closeShadowResources)
 	t.Cleanup(releaseRouteRuntimes)
-	t.Setenv("HOME", t.TempDir())
+	home, err := os.MkdirTemp("", "am-live-home-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(home) })
+	t.Setenv("HOME", home)
 	c.rt = newRuntimeSet(c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
+	return c
+}
+
+func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {
+	c := liveAssembly(t)
 	if got := c.validatePorts(); !slices.Equal(got, []string{"live mode must not use shadow DB"}) {
 		t.Fatalf("expected only the isolated database to prevent startup, got %v", got)
 	}
@@ -48,5 +61,27 @@ func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {
 	}
 	if err := c.outbound.guard("live assembly"); err != nil || c.deny.Calls() != 0 {
 		t.Errorf("live assembly reached the refusal port: %v, calls=%d", err, c.deny.Calls())
+	}
+}
+
+func TestLiveAssemblyUsesLocalHostGeneration(t *testing.T) {
+	c := liveAssembly(t)
+	ctx := t.Context()
+	fence, err := c.hosts.auth.Fence(ctx, "local")
+	if err != nil || fence == nil || fence.Generation == 0 {
+		t.Fatalf("expected a live local fence, got %v (%v)", fence, err)
+	}
+	file := filepath.Join(t.TempDir(), "readback")
+	if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.rt.HostExec.ReadFile(ctx, *fence, file, 64)
+	if err != nil || string(got) != "fixture" {
+		t.Fatalf("local read with the current fence returned %q (%v)", got, err)
+	}
+	stale := *fence
+	stale.Generation++
+	if _, err := c.rt.HostExec.ReadFile(ctx, stale, file, 64); err == nil {
+		t.Fatal("a stale fence read the local file")
 	}
 }
