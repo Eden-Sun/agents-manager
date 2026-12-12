@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -90,7 +91,7 @@ func TestGraceHelper(t *testing.T) {
 	os.Exit(0)
 }
 
-func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string) {
+func runGraceHelper(t *testing.T, mode string, wantSignals ...syscall.Signal) (ports.ExecResult, error, string) {
 	t.Helper()
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "ready")
@@ -141,7 +142,27 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 		err error
 	}
 	done := make(chan outcome, 1)
+	finished := make(chan struct{})
+	prior := signalGroup
+	var signals []syscall.Signal
+	var signalErr error
+	var group int
+	signalGroup = func(pid int, sig syscall.Signal) {
+		signals = append(signals, sig)
+		group = pid
+		if err := syscall.Kill(pid, 0); err != nil {
+			signalErr = err
+			return
+		}
+		prior(pid, sig)
+	}
+	t.Cleanup(func() {
+		cancel()
+		<-finished
+		signalGroup = prior
+	})
 	go func() {
+		defer close(finished)
 		res, err := h.p.Exec(ctx, localFence(), "exec "+hosts.SHQuote(exe)+" -test.run=^TestGraceHelper$", nil)
 		done <- outcome{res, err}
 	}()
@@ -158,12 +179,38 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 		t.Fatal("process did not become ready")
 	}
 	if mode == "exited" {
-		waitDead(t, readPid(t, leaderFile))
+		pid := readPid(t, leaderFile)
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		deadline := time.After(4 * time.Second)
+		for {
+			exited, err := procExited(pid, false)
+			if exited || errors.Is(err, syscall.ECHILD) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-tick.C:
+			case <-deadline:
+				t.Fatal("leader did not exit before timeout")
+			}
+		}
 	} else {
 		cancel()
 	}
 	select {
 	case out := <-done:
+		if signalErr != nil {
+			t.Fatalf("attempted group signal after the leader was reaped: %v", signalErr)
+		}
+		if !slices.Equal(signals, wantSignals) {
+			t.Fatalf("group signals = %v, want %v", signals, wantSignals)
+		}
+		if err := syscall.Kill(group, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Fatalf("leader was not reaped after group cleanup: %v", err)
+		}
 		return out.res, out.err, lock
 	case <-time.After(wait):
 		t.Fatal("process or output did not finish promptly")
@@ -172,14 +219,14 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 }
 
 func TestGraceKillsChildWhenLeaderExitsOnTerm(t *testing.T) {
-	res, err, _ := runGraceHelper(t, "parent")
+	res, err, _ := runGraceHelper(t, "parent", syscall.SIGTERM, syscall.SIGKILL)
 	if !errors.Is(err, context.Canceled) || res.Stdout != "child output\n" {
 		t.Fatalf("result = %+v, error = %v", res, err)
 	}
 }
 
 func TestGraceLetsLeaderRemoveLockBeforeExit(t *testing.T) {
-	res, err, lock := runGraceHelper(t, "lock")
+	res, err, lock := runGraceHelper(t, "lock", syscall.SIGTERM, syscall.SIGKILL)
 	if !errors.Is(err, context.Canceled) || res.Stdout != "lock cleaned\n" {
 		t.Fatalf("result = %+v, error = %v", res, err)
 	}
@@ -188,8 +235,8 @@ func TestGraceLetsLeaderRemoveLockBeforeExit(t *testing.T) {
 	}
 }
 
-func TestTimeoutSkipsGraceForAReapedLeaderWithOpenOutput(t *testing.T) {
-	res, err, termMarker := runGraceHelper(t, "exited")
+func TestTimeoutSkipsGraceForAnExitedLeaderWithOpenOutput(t *testing.T) {
+	res, err, termMarker := runGraceHelper(t, "exited", syscall.SIGKILL)
 	if !errors.Is(err, context.DeadlineExceeded) || portKind(err) != ports.PortUnavailable || res.Stdout != "child output\n" {
 		t.Fatalf("result = %+v, error = %v, want timeout with the child's output", res, err)
 	}
