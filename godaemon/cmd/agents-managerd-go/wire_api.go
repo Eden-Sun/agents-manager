@@ -49,6 +49,7 @@ func wireAPI(c *core) error {
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger,
 		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
 	}
+	c.api.runtime.BotPromptPorts = c.apiBotPromptPorts()
 	return apicore.Configure(c.api.runtime)
 }
 

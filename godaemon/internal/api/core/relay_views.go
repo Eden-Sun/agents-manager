@@ -9,15 +9,20 @@ import (
 
 func relayViewsWired(rt *Runtime) bool {
 	for _, port := range relayResolvePorts(rt) {
-		if port == nil {
-			return false
-		}
-		v := reflect.ValueOf(port)
-		if k := v.Kind(); (k == reflect.Ptr || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Interface || k == reflect.Slice) && v.IsNil() {
+		if !portWired(port) {
 			return false
 		}
 	}
 	return true
+}
+
+func portWired(port any) bool {
+	if port == nil {
+		return false
+	}
+	v := reflect.ValueOf(port)
+	k := v.Kind()
+	return !((k == reflect.Ptr || k == reflect.Map || k == reflect.Func || k == reflect.Chan || k == reflect.Interface || k == reflect.Slice) && v.IsNil())
 }
 
 func routeGap(route string, parts ...any) string {
