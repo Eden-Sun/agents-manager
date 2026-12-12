@@ -42,6 +42,16 @@ func usesByFunc(t *testing.T) (map[string][]string, map[string]int) {
 				if !ok {
 					return true
 				}
+				if star, ok := ifs.Cond.(*ast.StarExpr); ok {
+					if id, ok := star.X.(*ast.Ident); ok && id.Name == "live" {
+						ast.Inspect(ifs.Body, func(m ast.Node) bool {
+							if id, ok := m.(*ast.Ident); ok {
+								guarded["live."+id.Name]++
+							}
+							return true
+						})
+					}
+				}
 				cond, ok := ifs.Cond.(*ast.BinaryExpr)
 				if !ok || cond.Op != token.NEQ {
 					return true
@@ -74,13 +84,16 @@ func TestShadowEntryPointsAreReachedOnlyThroughBuildCoreInShadowDBMode(t *testin
 		"newShadowCore":     "wire.go:buildCore",
 		"newRuntimeSet":     "wire.go:buildCore",
 		"shadowReplayPorts": "wire_ports.go:newRuntimeSet",
-		"buildCore":         "main.go:serve",
+		"newLiveCore":       "wire.go:buildCore",
 	}
 	for name, only := range want {
 		got := uses[name]
 		if len(got) != 1 || got[0] != only {
 			t.Errorf("%s must be referenced exactly once, from %s; got %v", name, only, got)
 		}
+	}
+	if got := uses["buildCore"]; len(got) != 2 || got[0] != "main.go:serve" || got[1] != "main.go:serve" || guarded["live.buildCore"] != 1 {
+		t.Errorf("expected one live and one shadow call in serve, got %v", got)
 	}
 	if guarded["buildCore"] != 1 {
 		t.Errorf("buildCore must be called only inside `if *shadowDB != \"\"`; guarded references = %d", guarded["buildCore"])

@@ -62,6 +62,7 @@ func run(args []string) error {
 
 func serve(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agents-managerd-go", flag.ContinueOnError)
+	live := flags.Bool("live", false, "run the standalone daemon on an existing database")
 	port := flags.Int("port", defaultPort, "listen port on 127.0.0.1 (7788 is reserved for the Rust daemon)")
 	dataDir := flags.String("data-dir", defaultDataDir(), "directory holding config.toml")
 	upstream := flags.String("upstream", defaultUpstream, "Rust daemon base URL that receives every unregistered route")
@@ -71,15 +72,34 @@ func serve(ctx context.Context, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	var shadowRequested, explicitPort bool
+	var shadowRequested, explicitPort, explicitDir, explicitUpstream bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "data-dir":
+			explicitDir = true
+		case "upstream":
+			explicitUpstream = true
 		case "shadow-db":
 			shadowRequested = true
 		case "port":
 			explicitPort = true
 		}
 	})
+	if *live {
+		if shadowRequested || *shadowRun || explicitUpstream || *webSource != webEmbedded {
+			return errors.New("--live cannot use shadow or upstream options")
+		}
+		if !explicitDir && os.Getenv("AM_DATA_DIR") != "" {
+			*dataDir = os.Getenv("AM_DATA_DIR")
+		}
+		if !explicitPort {
+			p, err := livePort(*dataDir)
+			if err != nil {
+				return err
+			}
+			*port = p
+		}
+	}
 	if shadowRequested {
 		if !explicitPort {
 			return errors.New("--shadow-db requires an explicit --port <unused-port>")
@@ -91,7 +111,7 @@ func serve(ctx context.Context, args []string) error {
 			return errors.New("--shadow-db requires an absolute database path")
 		}
 	}
-	if *port == rustPort {
+	if !*live && *port == rustPort {
 		return fmt.Errorf("port %d is reserved for the Rust daemon", rustPort)
 	}
 	if *port < 1 || *port > 65535 {
@@ -109,7 +129,20 @@ func serve(ctx context.Context, args []string) error {
 	}
 	var handler http.Handler
 	var wired *core
-	if *shadowDB != "" {
+	if *live {
+		exe, errExe := os.Executable()
+		if errExe != nil {
+			return errExe
+		}
+		wired, err = buildCore(options{live: true, dataDir: *dataDir, mode: ports.ModeLive, serveAPI: true, port: uint16(*port), exe: exe})
+		if err != nil {
+			return err
+		}
+		if afterBuild != nil {
+			afterBuild(wired)
+		}
+		handler = wired.liveHandler(web)
+	} else if *shadowDB != "" {
 		exe, _ := os.Executable()
 		wired, err = buildCore(options{dataDir: *dataDir, shadowDB: *shadowDB, shadowRun: *shadowRun, serveAPI: true, mode: ports.ModeReplay, port: uint16(*port), exe: exe})
 		if err != nil {

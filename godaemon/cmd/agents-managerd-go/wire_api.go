@@ -41,7 +41,7 @@ func wireAPI(c *core) error {
 		Creation: apiCreation{shareCreation: shareCreation{c: c}},
 		Prompt:   apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
-		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
+
 		Port:   c.opts.port,
 		Hooks:  apiHookSink{events: c.statusLineSubmitter, wake: c.wakeHookInbox},
 		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
@@ -49,6 +49,9 @@ func wireAPI(c *core) error {
 		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger, Patching: apiPatching{c},
 		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
+	}
+	if c.rt.Mode == ports.ModeReplay {
+		c.api.runtime.Attach = apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot}
 	}
 	c.api.runtime.BotPromptPorts = c.apiBotPromptPorts()
 	wireAPIDeletes(c)

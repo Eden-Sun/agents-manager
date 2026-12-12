@@ -33,6 +33,7 @@ const (
 )
 
 type options struct {
+	live      bool
 	dataDir   string
 	shadowDB  string
 	shadowRun bool
@@ -56,6 +57,7 @@ type step struct {
 }
 
 type core struct {
+	closeLive  func()
 	opts       options
 	rt         ports.RuntimeSet
 	outbound   outboundPorts
@@ -180,21 +182,24 @@ func mergeTables(tables ...map[string]string) map[string]string {
 }
 
 func buildCore(opts options) (*core, error) {
-	if opts.mode != ports.ModeReplay {
-		return nil, fmt.Errorf("go-p3 只接 shadow：runtime mode %q 不開（ModeLive 等 P4 切換單）", opts.mode)
+	open := newShadowCore
+	if opts.live && opts.mode == ports.ModeLive && opts.shadowDB == "" && !opts.shadowRun && opts.serveAPI {
+		open = newLiveCore
+	} else if opts.mode != ports.ModeReplay || opts.live {
+		return nil, fmt.Errorf("invalid daemon mode %q; live requires --live", opts.mode)
 	}
 	wireShareBudget(opts.mode, nil)
-	c, err := newShadowCore(opts)
+	c, err := open(opts)
 	if err != nil {
 		return nil, err
 	}
 	c.rt = newRuntimeSet(c)
 	if err := c.wireDomains(); err != nil {
-		c.closeShadowResources()
+		c.closeResources()
 		return nil, err
 	}
 	if err := c.validate(); err != nil {
-		c.closeShadowResources()
+		c.closeResources()
 		return nil, err
 	}
 	if opts.serveAPI {
@@ -242,13 +247,17 @@ func newShadowCore(opts options) (*core, error) {
 	if err != nil {
 		return fail(err)
 	}
-	state := opts.state
-	if state == nil {
-		state = appstate.Daemon()
-	}
 	instance, _, err := instanceSlug(root)
 	if err != nil {
 		return fail(fmt.Errorf("算不出實例名：%w", err))
+	}
+	return assembleCore(opts, root, instance, conn, store, dir, work), nil
+}
+
+func assembleCore(opts options, root, instance string, conn *sql.DB, store *db.CoreStore, dir *os.Root, work string) *core {
+	state := opts.state
+	if state == nil {
+		state = appstate.Daemon()
 	}
 	c := &core{
 		opts:       opts,
@@ -268,21 +277,39 @@ func newShadowCore(opts options) (*core, error) {
 		bgWait:     backgroundShutdownWait,
 		log:        slog.Default(),
 	}
-	if opts.shadowRun {
+	if opts.shadowRun || opts.live {
 		state.Startup.SetReady(false)
 	}
-	return c, nil
+	return c
+}
+
+func (c *core) closeResources() {
+	for i := len(c.onShutdown) - 1; i >= 0; i-- {
+		c.onShutdown[i]()
+	}
+	if c.closeLive != nil {
+		c.closeLive()
+		return
+	}
+
+	c.closeShadowResources()
 }
 
 func (c *core) closeShadowResources() {
-	c.conn.Close()
+	if err := c.conn.Close(); err != nil {
+		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
+	}
 	_ = c.shadowDir.RemoveAll(c.shadowWork)
 	c.shadowDir.Close()
 }
 
 func (c *core) wireDomains() error {
 	c.bgCounts = lcaux.NewBackgroundCounts(c.rt.Clock)
-	if c.opts.serveAPI {
+	if c.opts.live {
+		if err := c.openLiveAPI(); err != nil {
+			return err
+		}
+	} else if c.opts.serveAPI {
 		if err := c.openShadowAPI(); err != nil {
 			return fmt.Errorf("影子 /api：%w", err)
 		}
@@ -563,7 +590,7 @@ func depsFields(v reflect.Value, path string) []string {
 }
 
 func (c *core) start(ctx context.Context) error {
-	if !c.opts.shadowRun {
+	if !c.opts.shadowRun && !c.opts.live {
 		return nil
 	}
 	c.state.Startup.SetReady(false)
@@ -632,13 +659,6 @@ func (c *core) shutdown(srv *http.Server) []string {
 			c.log.Info("shadow-run 背景迴圈", "loop", l.name, "result", result)
 		}
 	}
-	for i := len(c.onShutdown) - 1; i >= 0; i-- {
-		c.onShutdown[i]()
-	}
-	if err := c.conn.Close(); err != nil {
-		slog.Warn("關機：shadow DB 關閉失敗", "error", err)
-	}
-	_ = c.shadowDir.RemoveAll(c.shadowWork)
-	_ = c.shadowDir.Close()
+	c.closeResources()
 	return left
 }

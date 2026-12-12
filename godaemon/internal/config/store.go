@@ -21,6 +21,7 @@ var ErrLivePath = ports.NewPortError(ports.PortInvalidInput, "shadow config stor
 var ErrUnportedRewrite = ports.NewPortError(ports.PortUnavailable, "config.toml cannot be written by Go without losing or misplacing data; keeping the file as it is")
 
 type Store struct {
+	live bool
 	link string
 	path string
 	fs   ports.LocalFS
@@ -37,17 +38,36 @@ type Store struct {
 }
 
 func OpenShadowStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store, error) {
+	return openStore(ctx, path, lfs, false)
+}
+
+func OpenLiveStore(ctx context.Context, path string, lfs ports.LocalFS) (*Store, error) {
+	if lfs == nil || lfs.PortMode() != ports.ModeLive || !filepath.IsAbs(path) {
+		return nil, ports.NewPortError(ports.PortInvalidInput, "live store requires live filesystem and absolute path")
+	}
+	return openStore(ctx, path, lfs, true)
+}
+
+func (s *Store) target() (string, error) {
+	if s.live {
+		return resolvePath(s.link), nil
+	}
+	return shadowTarget(s.link)
+}
+
+func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (*Store, error) {
 	if lfs == nil {
 		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires non-nil LocalFS")
 	}
-	target, err := shadowTarget(path)
+	s := &Store{link: path, live: live, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}}
+	target, err := s.target()
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, &ports.PortError{Kind: ports.PortUnavailable, Message: "open config store canceled", Cause: err}
 	}
-	s := &Store{link: path, path: target, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}}
+	s.path = target
 	base, err := s.readDisk(ctx)
 	if err != nil {
 		return nil, err
@@ -195,7 +215,7 @@ func (s *Store) changeGuarded(ctx context.Context, edit func(*Config) error, gua
 	if err := ctx.Err(); err != nil {
 		return Change{}, &ports.PortError{Kind: ports.PortUnavailable, Message: "config update canceled", Cause: err}
 	}
-	target, err := shadowTarget(s.link)
+	target, err := s.target()
 	if err != nil {
 		return Change{}, err
 	}
