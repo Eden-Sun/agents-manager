@@ -40,10 +40,16 @@ if [ -z "$remote" ]; then
     exit 3
 fi
 read -r -a ssh_opts <<<"${AGM_GO_REMOTE_SSH_OPTS:-}"
-rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_opts[@]}" "$remote" "$@"; }
+rssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 ${ssh_opts[@]+"${ssh_opts[@]}"} "$remote" "$@"; }
 
-if ! remote_zstd="$(timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_opts[@]}" "$remote" 'command -v zstd >/dev/null 2>&1 && echo yes || echo no' </dev/null)"; then
-    echo "go-remote: 遠端建置機連不上（ssh 20 秒內沒回應或失敗；Tailscale SSH 可能在等額外驗證）" >&2
+probe_timeout=()
+if command -v timeout >/dev/null 2>&1; then
+    probe_timeout=(timeout 20)
+elif command -v gtimeout >/dev/null 2>&1; then
+    probe_timeout=(gtimeout 20)
+fi
+if ! remote_zstd="$(${probe_timeout[@]+"${probe_timeout[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=10 ${ssh_opts[@]+"${ssh_opts[@]}"} "$remote" 'command -v zstd >/dev/null 2>&1 && echo yes || echo no' </dev/null)"; then
+    echo "go-remote: 遠端建置機連不上（ssh 探測逾時或失敗；Tailscale SSH 可能在等額外驗證）" >&2
     exit 75
 fi
 [ "$mode" = probe ] && exit 0
