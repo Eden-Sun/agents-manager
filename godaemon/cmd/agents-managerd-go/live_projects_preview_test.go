@@ -6,8 +6,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,32 +30,10 @@ func (p *liveFakeProbe) Cwds(context.Context, []int32) (string, bool) {
 }
 func (p *liveFakeProbe) Commands(context.Context) (string, bool) { return p.cmds, true }
 
-func TestLivePreviewUsesConfiguredSessionAndExternalAccessRefresh(t *testing.T) {
-	c := liveProjectsCore(t, "[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"custom-iso\"\nexternal_access = true\n")
+func TestLivePreviewUsesConfiguredManagementSession(t *testing.T) {
+	c := liveProjectsCore(t, "[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"custom-iso\"\n")
 	if got := c.preview.envs.Management; got != "custom-iso" {
 		t.Fatalf("preview.envs.Management = %q, want %q", got, "custom-iso")
-	}
-	if !c.hosts.external.AllowLAN() {
-		t.Fatal("external_access = true in ModeLive must enable AllowLAN")
-	}
-	c.outbound.listen = func(ctx context.Context, addr netip.AddrPort, reuse bool) (net.Listener, error) {
-		return (&net.ListenConfig{}).Listen(ctx, "tcp", addr.String())
-	}
-	c.outbound.interfaces = func() ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
-	}
-	for _, s := range c.recover {
-		if s.name == "external-access-start" {
-			if err := s.run(context.Background()); err != nil {
-				t.Fatalf("external-access-start: %v", err)
-			}
-		}
-	}
-	if !c.hosts.external.AllowLAN() {
-		t.Fatal("external-access-start reset AllowLAN to false in ModeLive")
-	}
-	if !slices.ContainsFunc(c.loops, func(l loop) bool { return l.name == "external-access-refresh" }) {
-		t.Fatal("external-access-refresh loop not registered")
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -128,12 +104,5 @@ func TestLivePreviewUsesConfiguredSessionAndExternalAccessRefresh(t *testing.T) 
 	wAfter := do(http.MethodGet, "/api/bots/b1/preview", "")
 	if wAfter.Code != http.StatusOK || !strings.Contains(wAfter.Body.String(), `"status":"off"`) {
 		t.Fatalf("GET preview after stop = %d %s", wAfter.Code, wAfter.Body)
-	}
-
-	sc := shadowCore(t, func(o *options) {
-		o.mode = ports.ModeReplay
-	})
-	if sc.hosts.external.AllowLAN() {
-		t.Fatal("shadow mode must never enable AllowLAN")
 	}
 }

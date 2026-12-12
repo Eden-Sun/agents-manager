@@ -149,7 +149,7 @@ func wireHosts(c *core) error {
 		Handler:               func(port uint16) http.Handler { return c.hosts.previewHandler(port) },
 		RestrictLocalPreviews: func(ctx context.Context) { c.hosts.restrictPreviews(ctx) },
 		Shutdown:              c.lifetime(),
-	}, c.liveExternalAccess(store))
+	}, false)
 	project := &projection.Service{Config: store, Store: c.store, Owned: hostwire.SupervisorOwned{Store: c.store}}
 	c.hosts = hostsWiring{cfg: store, auth: auth, tools: cache, sessions: sessions, external: external, project: project, link: link, conns: conns,
 		previewHandler:   func(uint16) http.Handler { return http.NotFoundHandler() },
@@ -208,7 +208,7 @@ func wireHosts(c *core) error {
 
 	c.recover = append(c.recover,
 		step{order: 10, name: "external-access-start", run: func(ctx context.Context) error {
-			external.Start(ctx, c.liveExternalAccess(store))
+			external.Start(ctx, false)
 			return nil
 		}},
 		step{order: 80, name: "hosts-apply-config", run: func(context.Context) error {
@@ -220,7 +220,6 @@ func wireHosts(c *core) error {
 			return nil
 		}},
 	)
-	c.wireExternalRefreshLoop(external)
 	return nil
 }
 
