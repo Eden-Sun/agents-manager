@@ -118,3 +118,34 @@ func TestMuseLongDraftTailMatchPressesEnter(t *testing.T) {
 		})
 	}
 }
+
+func TestMuseLongDraftTailMismatchNeverPressesEnter(t *testing.T) {
+	fixture, err := os.ReadFile("../../composer/testdata/muse-1.4.28-draft-tall-wrap.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changedTail := strings.Replace(museWrapSent(), "dispatch line 65 of the long repro paste", "dispatch line sixty-five of the long repro paste", 1)
+	cases := []struct {
+		name   string
+		sent   string
+		screen string
+	}{
+		{"visible tail is not the sent tail", changedTail, string(fixture)},
+		{"last visible row differs from the sent text", "before\n" + strings.Repeat("=", 220) + "\ntail row", museRule80 + "\n  " + strings.Repeat("=", 113) + "\n  " + strings.Repeat("=", 107) + "\n  different tail row\n" + museRule80 + "\n  muse-ember-1.1 · low\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &museScreenFake{screen: museIdleScreen(), afterSend: c.screen, afterEnter: museEchoScreen("should never be echoed")}
+			d := deliverMuse(t, f, c.sent)
+			eq(t, d, Delivered{Kind: Unproven, Reason: "composer_unreadable"}, "reported not sent")
+			for _, k := range f.keys {
+				if strings.Contains(k, "Enter") || strings.Contains(k, "ctrl+c") {
+					t.Fatalf("must not press Enter or clear the draft, keys=%v", f.keys)
+				}
+			}
+			if f.screen != c.screen {
+				t.Fatalf("the user's draft text must be left in place")
+			}
+		})
+	}
+}
