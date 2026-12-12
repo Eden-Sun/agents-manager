@@ -10,12 +10,13 @@ scripts/ops/claude_binary_diff.py  bin/claude_binary_diff.py
 scripts/ops/build-web-bundle.py    bin/build-web-bundle.py
 scripts/ops/daemon-update-kick.sh   bin/daemon-update-kick.sh
 scripts/ops/daemon-boot.sh          bin/daemon-boot.sh          linux
+# 換版與開機腳本（daemon-*、post-swap-check）互相以同層路徑找對方，整組標 shared，首次安裝即裝齊。
 scripts/ops/daemon-guard.sh         bin/daemon-guard.sh         shared
-scripts/ops/daemon-engine.sh        bin/daemon-engine.sh
-scripts/ops/daemon-health.sh        bin/daemon-health.sh
-scripts/ops/daemon-start.py         bin/daemon-start.py
-scripts/ops/daemon-swap.sh          bin/daemon-swap.sh
-scripts/ops/go-front/post-swap-check.sh  bin/post-swap-check.sh
+scripts/ops/daemon-engine.sh        bin/daemon-engine.sh        shared
+scripts/ops/daemon-health.sh        bin/daemon-health.sh        shared
+scripts/ops/daemon-start.py         bin/daemon-start.py         shared
+scripts/ops/daemon-swap.sh          bin/daemon-swap.sh          shared
+scripts/ops/go-front/post-swap-check.sh  bin/post-swap-check.sh  shared
 scripts/ops/disk-gc.sh              bin/disk-gc.sh              linux
 scripts/ops/codegraph-lag-kick.sh  bin/codegraph-lag-kick.sh  linux
 scripts/ops/codegraph-lag.py        bin/codegraph-lag.py        linux
