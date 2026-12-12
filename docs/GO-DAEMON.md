@@ -481,7 +481,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 ### bot 的 fork、restore、credential/rotate、pane/move-to-tab、role（#2501，`internal/api/botops`、`cmd/agents-managerd-go/wire_api_botops.go`）
 
 - 群組 `bot-ops`（預設關）。權限照 `policy_table.go`，bot 進得來的再由 handler 判斷：`credential/rotate` 只收使用者；`role` 收使用者與同專案的專家模式管理者（規則同 Rust `expert_manager_over`）。child 憑證由 `deps` 擋下。
-- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 用 `apiBotStartGate`（同啟停路由）；`credential/rotate` 與 `/relay/spawn/{begin,finish,abort}` 共用 `spawnPermitGap`（`wire_api_spawnfence.go`：permit 與 rotation fence 在同一顆 `spawnGate`，必須同在 Go 或同在 Rust，群組 `core`、`bot-ops` 也要同時開）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Config`、`Patching`、`Creation` 目前沒有人接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
+- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 用 `apiBotStartGate`（同啟停路由）；`credential/rotate` 與 `/relay/spawn/{begin,finish,abort}` 共用 `spawnPermitGap`（`wire_api_spawnfence.go`：permit 與 rotation fence 在同一顆 `spawnGate`，必須同在 Go 或同在 Rust，群組 `core`、`bot-ops` 也要同時開）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Creation` 已接上（`wire_api_creation.go`），`Config`、`Patching` 還沒接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
 - `fork`：整個行程一次只做一件，斷線後在背景做完。`fork_ops` 記到哪一步，同一個 `client_request_id` 重送時從那一步接續，不會再建一顆。config 先寫、投影進 DB，啟動失敗不退回 bot，錯誤放在回應的 `start_error`。名字被用掉就換下一個可用的，不覆蓋。
 - `restore`：依序鎖 bot 與它的 parent，等鎖期間關係變了就重來，三次後回 409 `parent_changed`。同名的活 bot 存在就拒絕。設定檔目錄、附件、限制分享的資料夾與遠端目錄盡力還原，失敗只記 log。
 - `credential/rotate`：換 `hook_token` 與重啟 intent 在同一個寫交易，提交後舊憑證立即失效；重啟失敗不換回舊憑證，回 409 並帶 `credential_rotated: true`。憑證不進 log、回應、事件或 intent。
@@ -2963,7 +2963,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 路由（`core` 群組，收使用者與 bot；child 由認證層拒絕）：`POST /api/projects/{id}/members` 增聘成員、`POST /api/bots/{id}/member` 把 child 原地轉成成員。檢查順序與錯誤本文照 `daemon/src/api.rs` 的 `hire_member`／`validate_fork_source` 與 `daemon/src/expert_member.rs`。
 - 增聘走 `createBot` → 以使用者身分 `patchBot` 角色與專長 → 有 `fork_from` 才寫設定檔。後兩步失敗時不收回已建立的 bot（同 Rust）。
 - 轉成員先寫設定檔，再在一個寫交易裡改 `bots`（有帶 `session_id` 才改最近一段 run）；交易失敗就把設定檔那筆收回。設定檔寫成之後，請求中斷不會取消改 DB 與收回。成功才送 `bot_changed`。
-- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 沒給 `Config`、`Creation`、`Patching`，群組開了兩條都回 503。
+- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 已給 `Creation`，`Config`、`Patching` 還沒給，群組開了兩條都回 503。
 - `ConfigWriter` 的 `AddBotEntry`／`RemoveBotEntry`／`SetBotForkFrom` 由 `projection.Service` 的同名方法實作（`internal/projection/members.go`），轉接層只需把錯誤轉成 core 的型別。
 
 ## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
@@ -3164,7 +3164,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `internal/webui/dist` 要在編譯前手動從 `web/dist` 複製（見 `BUILD-CACHE.md`），沒有機制檢查新舊；漏複製時 portal 只有佔位頁、複製舊的就送舊頁。
 
-建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（指派還沒做）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
+建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（`wire_api_creation.go` 的 `apiCreation` 已指派並嵌入）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
 
 本機建立失敗的回滾（`AdminDeps.RemoveAll`＝`shareRemoveAll`，收件匣失敗、寫 DB 失敗、`FinishShareBot` 的 `created=false` 三處）：非 live 只准刪 shadow 根目錄內。live 另外只准刪「這次新建的」那一個（`wire_share_rollback.go`）：建好就記下路徑與 inode，收尾或回滾後移除紀錄；刪之前上層要正好是目前的分享資料夾根目錄、同名項目還是同一個真目錄，再從根目錄的 fd（`os.Root`）刪，不跟符號連結。其他一律拒絕。刪不掉只記 warn（帶路徑），不改回給呼叫端的錯誤；紀錄只在記憶體，daemon 在建立途中結束、或途中改了 `folders_root`，資料夾會留著。遠端照舊只 `rmdir`。
 
