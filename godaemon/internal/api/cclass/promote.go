@@ -6,15 +6,17 @@ import (
 	"net/http"
 	"runtime"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type PromoteRequest struct {
-	Name   *string `json:"name"`
-	Model  *string `json:"model"`
-	Effort *string `json:"effort"`
+	_      struct{} `serde:"PromoteReq"`
+	Name   *string  `json:"name" serde:"default"`
+	Model  *string  `json:"model" serde:"default"`
+	Effort *string  `json:"effort" serde:"default"`
 }
 
 type Promoter interface {
@@ -59,7 +61,7 @@ func refuseHandedOff(ctx context.Context, s *db.CoreStore, botID string) error {
 
 func promoteBot(ctx context.Context, q request) (any, error) {
 	var req PromoteRequest
-	if _, err := decodeOptional(q.Request, &req); err != nil {
+	if err := axumjson.OptionalBody(q.Request, &req); err != nil {
 		return nil, err
 	}
 	if err := q.userOnly(); err != nil {

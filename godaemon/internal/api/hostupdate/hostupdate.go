@@ -2,16 +2,13 @@ package hostupdate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -20,8 +17,6 @@ import (
 )
 
 const Group = "hostupdate"
-
-const maxBody = 2 << 20
 
 type Updater interface {
 	Start(ctx context.Context, h http.Header, host string, kind, target *string, runner cliupdate.Runner) (map[string]any, error)
@@ -51,12 +46,13 @@ func Configure(rt Runtime) error {
 func Reset() { current.Store(nil) }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/cli-update", Group, deps.UserOnly, http.HandlerFunc(postCLIUpdate))
+	deps.RouteWrite(http.MethodPost, "/api/hosts/{name}/cli-update", Group, deps.UserAndBot, http.HandlerFunc(postCLIUpdate))
 }
 
 type updateBody struct {
-	Kind          *string `json:"kind"`
-	TargetVersion *string `json:"target_version"`
+	_             struct{} `serde:"CliUpdateIn"`
+	Kind          *string  `json:"kind"`
+	TargetVersion *string  `json:"target_version"`
 }
 
 func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
@@ -65,34 +61,49 @@ func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	p, ok := auth.FromContext(r.Context())
-	if !ok {
-		writeLc(w, forbidden("principal_unknown"))
-		return
-	}
-	if p.Kind != auth.User {
-		writeLc(w, forbidden("user_only"))
-		return
-	}
 	var body updateBody
-	if rej := decodeOptional(r, &body); rej != nil {
-		writeJSON(w, rej.status, map[string]any{"error": "bad_request", "message": rej.message})
+	if err := axumjson.OptionalBody(r, &body); err != nil {
+		if !axumjson.WriteRefused(w, err) {
+			deps.Proxy(w, r)
+		}
 		return
 	}
 	host := r.PathValue("name")
 	if body.Kind != nil {
 		rt.ClearAttempt(r.Context(), host, *body.Kind)
 	}
+	if err := allowed(r); err != nil {
+		writeErr(w, err)
+		return
+	}
 	out, err := rt.Updates.Start(r.Context(), r.Header, host, body.Kind, body.TargetVersion, rt.Runner)
 	if err != nil {
-		var lc *ports.LcError
-		if !errors.As(err, &lc) {
-			lc = &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
-		}
-		writeLc(w, lc)
+		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, out)
+}
+
+func allowed(r *http.Request) error {
+	if err := cliupdate.RefuseBotCaller(r.Header); err != nil {
+		return err
+	}
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		return forbidden("principal_unknown")
+	}
+	if p.Kind != auth.User {
+		return forbidden("user_only")
+	}
+	return nil
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var lc *ports.LcError
+	if !errors.As(err, &lc) {
+		lc = &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
+	}
+	writeLc(w, lc)
 }
 
 func forbidden(reason string) *ports.LcError {
@@ -131,31 +142,4 @@ func writeLc(w http.ResponseWriter, e *ports.LcError) {
 	default:
 		writeJSON(w, e.HTTPStatus(), e.Body)
 	}
-}
-
-type bodyRejection struct {
-	status  int
-	message string
-}
-
-func decodeOptional(r *http.Request, v any) *bodyRejection {
-	if len(r.Header.Values("Content-Type")) == 0 {
-		return nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{http.StatusRequestEntityTooLarge, "Failed to buffer the request body: length limit exceeded"}
-	}
-	mt, _, perr := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if perr != nil || (mt != "application/json" && (!strings.HasPrefix(mt, "application/") || !strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{http.StatusUnsupportedMediaType, "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{http.StatusBadRequest, "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.UnmarshalWithOptions(raw, v, serdejson.UnmarshalOptions{DefaultMissingFields: true}); err != nil {
-		return &bodyRejection{http.StatusUnprocessableEntity,
-			"Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
-	}
-	return nil
 }

@@ -20,15 +20,13 @@ import (
 )
 
 const (
-	codexNoticeDelay       = 500 * time.Millisecond
-	sessionPauseReadLines  = 80
-	gapEventAgyDialog      = "sendwire.Ext.AgyDialog"
-	gapEventPaneIdentities = "paneidentity.Probes.RetainBots"
+	codexNoticeDelay      = 500 * time.Millisecond
+	sessionPauseReadLines = 80
+	gapEventAgyDialog     = "sendwire.Ext.AgyDialog"
 )
 
 var eventInputGaps = map[string]string{
-	gapEventAgyDialog:      "life：agy_screen::blocking_dialog 尚無 Go 實作，c.lcSend.peers.AgyDialog 是 nil；未接前 agy 的對話框不補標 blocked、也不判斷輸入框有沒有卡住的草稿",
-	gapEventPaneIdentities: "misc（runners/reconcile）：wireRunnersHostPass 建的 paneidentity.Probes 沒有存進 c.run.reconcile，刪掉的 bot 的探測紀錄清不到",
+	gapEventAgyDialog: "life：agy_screen::blocking_dialog 尚無 Go 實作，c.lcSend.peers.AgyDialog 是 nil；未接前 agy 的對話框不補標 blocked、也不判斷輸入框有沒有卡住的草稿",
 }
 
 var eventGapWarned sync.Map
@@ -262,7 +260,7 @@ func (a *autoUpdateKinds) read(ctx context.Context) []string {
 }
 
 func (c *core) retainEventBots(_ context.Context, live []string) {
-	eventGap(gapEventPaneIdentities)
+	c.run.reconcile.probes.RetainBots(live)
 	c.lcRun.stop.RetainBots(live)
 	c.lcSend.send.RetainBots(live)
 	c.lcErr.nudges.RetainBots(live)

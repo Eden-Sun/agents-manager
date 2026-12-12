@@ -1,16 +1,13 @@
 package hostherdr
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -19,10 +16,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
-const (
-	group   = "hostherdr"
-	maxBody = 2 << 20
-)
+const group = "hostherdr"
 
 type Runtime struct {
 	Upgrade     *herdrupgrade.Service
@@ -46,6 +40,10 @@ func serve(wired func(*Runtime) bool, h handlerFunc) http.Handler {
 			return
 		}
 		status, body, err := h(rt, r)
+		if errors.Is(err, axumjson.ErrBodyUnread) {
+			deps.Proxy(w, r)
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -54,42 +52,11 @@ func serve(wired func(*Runtime) bool, h handlerFunc) http.Handler {
 	})
 }
 
-func uiOnly(message string, h handlerFunc) handlerFunc {
-	return func(rt *Runtime, r *http.Request) (int, any, error) {
-		p, ok := auth.FromContext(r.Context())
-		if !ok || p.Kind != auth.User {
-			return 0, nil, &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{
-				"error": "forbidden", "reason": "ui_only", "message": message,
-			}}
-		}
-		return h(rt, r)
-	}
-}
-
-type bodyRejection struct {
-	status  int
-	message string
-}
-
-func (b *bodyRejection) Error() string { return b.message }
-
-func decodeOptional(r *http.Request, v any) error {
-	if len(r.Header.Values("Content-Type")) == 0 {
-		return nil
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(raw) > maxBody {
-		return &bodyRejection{http.StatusRequestEntityTooLarge, "Failed to buffer the request body: length limit exceeded"}
-	}
-	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !(mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))) {
-		return &bodyRejection{http.StatusUnsupportedMediaType, "Expected request with `Content-Type: application/json`"}
-	}
-	if !json.Valid(raw) {
-		return &bodyRejection{http.StatusBadRequest, "Failed to parse the request body as JSON"}
-	}
-	if err := serdejson.UnmarshalWithOptions(raw, v, serdejson.UnmarshalOptions{DefaultMissingFields: true}); err != nil {
-		return &bodyRejection{http.StatusUnprocessableEntity, "Failed to deserialize the JSON body into the target type: " + strings.TrimPrefix(err.Error(), "serdejson: ")}
+func uiOnly(r *http.Request, message string) error {
+	if p, ok := auth.FromContext(r.Context()); !ok || p.Kind != auth.User {
+		return &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{
+			"error": "forbidden", "reason": "ui_only", "message": message,
+		}}
 	}
 	return nil
 }
@@ -107,9 +74,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	var br *bodyRejection
-	if errors.As(err, &br) {
-		writeJSON(w, br.status, map[string]any{"error": "bad_request", "message": br.message})
+	if axumjson.WriteRefused(w, err) {
 		return
 	}
 	var lc *ports.LcError
