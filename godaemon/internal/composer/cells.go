@@ -165,6 +165,10 @@ func isHintCell(cell Cell, marker *Cell) bool {
 	return absF32(luma(*cell.FgRGB)-bgL)/markerContrast < 0.6
 }
 
+func hintCell(kind string, cell Cell, marker *Cell) bool {
+	return isHintCell(cell, marker) || (kind == "muse" && museIsHintCell(cell, marker))
+}
+
 func absF32(f float32) float32 {
 	if f < 0 {
 		return -f

@@ -24,6 +24,12 @@ func AfterLastPromptEcho(kind string, lines []string) int {
 		}
 		return 0
 	}
+	if kind == "muse" {
+		if i, found := composer.MusePromptEchoRow(lines); found {
+			return i + 1
+		}
+		return 0
+	}
 	bannerLo, bannerHi, inBanner := 0, 0, false
 	if kind == "codex" {
 		bannerLo, bannerHi, inBanner = codexInlineBanner(lines)
