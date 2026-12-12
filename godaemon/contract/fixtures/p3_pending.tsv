@@ -318,7 +318,6 @@ GET	/api/bots/{id}/suggestion/accept	P3-4n-b #2502
 PUT	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 PATCH	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
 DELETE	/api/bots/{id}/suggestion/accept	P3-4n-b #2502	
-GET	/api/bots/{id}/api_fresh_target	P3-4f #2482	
 POST	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 GET	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
 PUT	/api/bots/{id}/voice/transcriptions	P3-5i #2469	
@@ -333,7 +332,6 @@ PUT	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482
 PATCH	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 DELETE	/api/bots/{id}/turns/{turn_id}/api-timeline	P3-4f #2482	
 POST	/api/bots/{id}/api_fresh_target	P3-4f #2482	
-POST	/api/bots/{id}/api-session/retire	P3-4f #2482	
 GET	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PUT	/api/bots/{id}/api-session/retire	P3-4f #2482	
 PATCH	/api/bots/{id}/api-session/retire	P3-4f #2482	

@@ -94,6 +94,8 @@ type Runtime struct {
 	Attach     AttachmentFiles
 	Port       uint16
 
+	APISessions APISessions
+
 	Statuslines kidscache.StatuslineReader
 }
 
