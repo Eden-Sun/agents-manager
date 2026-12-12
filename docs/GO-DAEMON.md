@@ -2646,3 +2646,8 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - 連線池：`db.OpenRW` 的 authorizer 拒絕帶參數的 PRAGMA，所以只能交給擁有 DB 的寫入者連線池；`TestTheGuardedWritePoolRefusesOptimizeSoTheOwnerPoolMustRunIt` 鎖住這個現況。
 - 未接線：shadow 期 Go 不擁有 DB，等 Go 接手寫入後再登記背景迴圈。Rust 端沒有測試，Go 測試是新補的守門。
+## SQLite 連線池飢餓偵測（#2544 缺口，`internal/runners/dbpool`）
+
+對照 Rust `daemon/src/runners/db_pool.rs`：每 30 秒看一次連線池，有閒置連線就跳過；沒有就在 5 秒內試取一條，取不到記 `sqlite_pool_health` 警告（`size`、`idle`、`max`、`waited_ms`，逾時的錯誤寫成 pool timed out），讓 DB 卡住的 runner 不必自己回報也看得出原因。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`。關機途中被取消的試取不記警告（Rust 用 `select` 直接丟掉試取，同樣不記）。
+
+- 未接線：等 Go 接手寫入、有自己的主連線池時登記背景迴圈。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
