@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -94,8 +95,25 @@ func (l LocalSource) Size(rel string) (int64, bool) {
 }
 
 func (l LocalSource) Read(rel string) ([]byte, bool) {
-	b, err := os.ReadFile(filepath.Join(l.Root, rel))
-	return b, err == nil
+	root, err := os.OpenRoot(l.Root)
+	if err != nil {
+		return nil, false
+	}
+	defer root.Close()
+	link, err := root.Lstat(rel)
+	if err != nil || !link.Mode().IsRegular() {
+		return nil, false
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !os.SameFile(link, st) {
+		return nil, false
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	return b, err == nil && len(b) <= MaxBytes
 }
 
 func Sniff(head []byte) string {

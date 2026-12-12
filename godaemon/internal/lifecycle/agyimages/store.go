@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"sort"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -56,7 +56,7 @@ type Collected struct {
 	Unreadable int
 }
 
-func MarkOpen(ctx context.Context, db *sql.DB, turnID, botID, host, conversationID string, sessionID *string, before Snapshot, hasBefore bool, now string) error {
+func MarkOpen(ctx context.Context, q db.CoreConn, turnID, botID, host, conversationID string, sessionID *string, before Snapshot, hasBefore bool, now string) error {
 	var beforeJSON any
 	if hasBefore {
 		b, err := serdejson.MarshalString(before.Sorted())
@@ -65,13 +65,13 @@ func MarkOpen(ctx context.Context, db *sql.DB, turnID, botID, host, conversation
 		}
 		beforeJSON = b
 	}
-	_, err := db.ExecContext(ctx, `INSERT OR IGNORE INTO agy_image_marks (turn_id, bot_id, host, conversation_id, session_id, before_json, state, attempts, created_at)
+	_, err := q.ExecContext(ctx, `INSERT OR IGNORE INTO agy_image_marks (turn_id, bot_id, host, conversation_id, session_id, before_json, state, attempts, created_at)
          VALUES (?,?,?,?,?,?,'open',0,?)`, turnID, botID, host, conversationID, sessionID, beforeJSON, now)
 	return err
 }
 
-func DueMarks(ctx context.Context, db *sql.DB, now string, limit int64) ([]Mark, error) {
-	rows, err := db.QueryContext(ctx, `SELECT m.turn_id, m.bot_id, m.host, m.session_id, m.before_json, m.attempts, m.created_at
+func DueMarks(ctx context.Context, q db.CoreConn, now string, limit int64) ([]Mark, error) {
+	rows, err := q.QueryContext(ctx, `SELECT m.turn_id, m.bot_id, m.host, m.session_id, m.before_json, m.attempts, m.created_at
          FROM agy_image_marks m JOIN turns t ON t.id = m.turn_id
          WHERE m.state = 'open' AND (m.next_at IS NULL OR m.next_at <= ?) AND t.status NOT IN ('queued','in_flight')
          ORDER BY m.created_at LIMIT ?`, now, limit)
@@ -104,26 +104,26 @@ func DueMarks(ctx context.Context, db *sql.DB, now string, limit int64) ([]Mark,
 	return out, rows.Err()
 }
 
-func FinishMark(ctx context.Context, db *sql.DB, turnID, state string) error {
-	_, err := db.ExecContext(ctx, "UPDATE agy_image_marks SET state = ? WHERE turn_id = ?", state, turnID)
+func FinishMark(ctx context.Context, q db.CoreConn, turnID, state string) error {
+	_, err := q.ExecContext(ctx, "UPDATE agy_image_marks SET state = ? WHERE turn_id = ?", state, turnID)
 	return err
 }
 
-func DeferMark(ctx context.Context, db *sql.DB, turnID, nextAt string) error {
-	_, err := db.ExecContext(ctx, "UPDATE agy_image_marks SET attempts = attempts + 1, next_at = ? WHERE turn_id = ?", nextAt, turnID)
+func DeferMark(ctx context.Context, q db.CoreConn, turnID, nextAt string) error {
+	_, err := q.ExecContext(ctx, "UPDATE agy_image_marks SET attempts = attempts + 1, next_at = ? WHERE turn_id = ?", nextAt, turnID)
 	return err
 }
 
-func GiveUpStaleMarks(ctx context.Context, db *sql.DB, cutoff string) (int64, error) {
-	r, err := db.ExecContext(ctx, "UPDATE agy_image_marks SET state = 'skipped' WHERE state = 'open' AND created_at < ?", cutoff)
+func GiveUpStaleMarks(ctx context.Context, q db.CoreConn, cutoff string) (int64, error) {
+	r, err := q.ExecContext(ctx, "UPDATE agy_image_marks SET state = 'skipped' WHERE state = 'open' AND created_at < ?", cutoff)
 	if err != nil {
 		return 0, err
 	}
 	return r.RowsAffected()
 }
 
-func KnownHashes(ctx context.Context, db *sql.DB, botID string) (map[string]struct{}, error) {
-	rows, err := db.QueryContext(ctx, "SELECT sha256 FROM agy_images WHERE bot_id = ?", botID)
+func KnownHashes(ctx context.Context, q db.CoreConn, botID string) (map[string]struct{}, error) {
+	rows, err := q.QueryContext(ctx, "SELECT sha256 FROM agy_images WHERE bot_id = ?", botID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,8 +152,8 @@ func scanStored(rows *sql.Rows) ([]Stored, error) {
 	return out, rows.Err()
 }
 
-func Expired(ctx context.Context, db *sql.DB, cutoff string) ([]Stored, error) {
-	rows, err := db.QueryContext(ctx, `SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
+func Expired(ctx context.Context, q db.CoreConn, cutoff string) ([]Stored, error) {
+	rows, err := q.QueryContext(ctx, `SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
          WHERE a.local_path <> '' AND i.created_at < ? ORDER BY i.created_at, i.sha256`, cutoff)
 	if err != nil {
 		return nil, err
@@ -161,8 +161,8 @@ func Expired(ctx context.Context, db *sql.DB, cutoff string) ([]Stored, error) {
 	return scanStored(rows)
 }
 
-func OverCap(ctx context.Context, db *sql.DB, botID string, limit int64) ([]Stored, error) {
-	rows, err := db.QueryContext(ctx, `SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
+func OverCap(ctx context.Context, q db.CoreConn, botID string, limit int64) ([]Stored, error) {
+	rows, err := q.QueryContext(ctx, `SELECT i.bot_id, i.sha256, i.attachment_id, a.local_path, i.size FROM agy_images i JOIN attachments a ON a.id = i.attachment_id
          WHERE i.bot_id = ? AND a.local_path <> '' ORDER BY i.created_at, i.sha256`, botID)
 	if err != nil {
 		return nil, err
@@ -186,8 +186,8 @@ func OverCap(ctx context.Context, db *sql.DB, botID string, limit int64) ([]Stor
 	return out, nil
 }
 
-func BotsWithImages(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT DISTINCT bot_id FROM agy_images")
+func BotsWithImages(ctx context.Context, q db.CoreConn) ([]string, error) {
+	rows, err := q.QueryContext(ctx, "SELECT DISTINCT bot_id FROM agy_images")
 	if err != nil {
 		return nil, err
 	}
@@ -203,9 +203,9 @@ func BotsWithImages(ctx context.Context, db *sql.DB) ([]string, error) {
 	return out, rows.Err()
 }
 
-func DropRows(ctx context.Context, db *sql.DB, gone []Stored) error {
+func DropRows(ctx context.Context, q db.CoreConn, gone []Stored) error {
 	for _, s := range gone {
-		if _, err := db.ExecContext(ctx, `DELETE FROM agy_images WHERE bot_id = ? AND sha256 = ? AND attachment_id = ?
+		if _, err := q.ExecContext(ctx, `DELETE FROM agy_images WHERE bot_id = ? AND sha256 = ? AND attachment_id = ?
              AND EXISTS (SELECT 1 FROM attachments WHERE id = ? AND local_path <> '')`, s.BotID, s.SHA256, s.AttachmentID, s.AttachmentID); err != nil {
 			return err
 		}
@@ -240,8 +240,8 @@ func rfc3339Millis(t time.Time) string {
 
 type Collector func(ctx context.Context, m Mark) (string, error)
 
-func CollectDue(ctx context.Context, db *sql.DB, now time.Time, collect Collector) {
-	marks, err := DueMarks(ctx, db, rfc3339Millis(now), DueBatch)
+func CollectDue(ctx context.Context, q db.CoreConn, clock func() time.Time, collect Collector) {
+	marks, err := DueMarks(ctx, q, rfc3339Millis(clock()), DueBatch)
 	if err != nil {
 		slog.Warn("agy images: due marks unreadable", "error", err)
 		return
@@ -249,12 +249,16 @@ func CollectDue(ctx context.Context, db *sql.DB, now time.Time, collect Collecto
 	for _, m := range marks {
 		state, err := collect(ctx, m)
 		if err == nil {
-			if err := FinishMark(ctx, db, m.TurnID, state); err != nil {
+			if err := FinishMark(ctx, q, m.TurnID, state); err != nil {
 				slog.Warn("agy images: mark not closed", "turn", m.TurnID, "error", err)
 			}
 			continue
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		slog.Debug("agy images: collection deferred", "turn", m.TurnID, "error", err)
+		now := clock()
 		shift := m.Attempts
 		if shift > 6 {
 			shift = 6
@@ -262,9 +266,9 @@ func CollectDue(ctx context.Context, db *sql.DB, now time.Time, collect Collecto
 		next := now.Add(time.Duration(30<<shift) * time.Second)
 		var res error
 		if t, perr := time.Parse(time.RFC3339Nano, m.CreatedAt); perr == nil && int64(now.Sub(t)/time.Second) > GiveUpSecs {
-			res = FinishMark(ctx, db, m.TurnID, "skipped")
+			res = FinishMark(ctx, q, m.TurnID, "skipped")
 		} else {
-			res = DeferMark(ctx, db, m.TurnID, rfc3339Millis(next))
+			res = DeferMark(ctx, q, m.TurnID, rfc3339Millis(next))
 		}
 		if res != nil {
 			slog.Warn("agy images: mark not updated", "turn", m.TurnID, "error", res)
@@ -272,16 +276,16 @@ func CollectDue(ctx context.Context, db *sql.DB, now time.Time, collect Collecto
 	}
 }
 
-func Sweep(ctx context.Context, db *sql.DB, now time.Time) {
+func Sweep(ctx context.Context, q db.CoreConn, now time.Time, remove func(ctx context.Context, path string) error) {
 	cutoff := func(secs int64) string { return rfc3339Millis(now.Add(-time.Duration(secs) * time.Second)) }
-	gone, err := Expired(ctx, db, cutoff(RetentionSecs))
+	gone, err := Expired(ctx, q, cutoff(RetentionSecs))
 	if err != nil {
 		slog.Warn("agy images: expiry check failed", "error", err)
 		return
 	}
-	if bots, err := BotsWithImages(ctx, db); err == nil {
+	if bots, err := BotsWithImages(ctx, q); err == nil {
 		for _, b := range bots {
-			v, err := OverCap(ctx, db, b, BotCapBytes)
+			v, err := OverCap(ctx, q, b, BotCapBytes)
 			if err != nil {
 				slog.Warn("agy images: cap check failed", "bot", b, "error", err)
 				continue
@@ -304,14 +308,14 @@ func Sweep(ctx context.Context, db *sql.DB, now time.Time) {
 	}
 	gone = dedup
 	for _, s := range gone {
-		if err := os.Remove(s.LocalPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := remove(ctx, s.LocalPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("agy images: could not remove an expired image", "path", s.LocalPath, "error", err)
 		}
 	}
-	if err := DropRows(ctx, db, gone); err != nil {
+	if err := DropRows(ctx, q, gone); err != nil {
 		slog.Warn("agy images: expired rows not dropped", "error", err)
 	}
-	if _, err := GiveUpStaleMarks(ctx, db, cutoff(GiveUpSecs)); err != nil {
+	if _, err := GiveUpStaleMarks(ctx, q, cutoff(GiveUpSecs)); err != nil {
 		slog.Warn("agy images: stale marks not closed", "error", err)
 	}
 }
