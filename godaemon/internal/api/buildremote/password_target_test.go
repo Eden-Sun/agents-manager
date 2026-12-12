@@ -62,7 +62,7 @@ func TestSameTargetKeepsPasswordAndExplicitPasswordStillWins(t *testing.T) {
 	if w := putJSON(t, enabled(map[string]any{"password": "FAKE_OLD_PASSWORD"})); w.Code != http.StatusOK {
 		t.Fatal(w.Body)
 	}
-	w := putJSON(t, enabled(map[string]any{"host": "  NEW-HOST  ", "max_concurrent": 2}))
+	w := putJSON(t, enabled(map[string]any{"host": "  new-host  ", "max_concurrent": 2}))
 	if w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != true {
 		t.Fatalf("same target: %s", w.Body)
 	}
@@ -177,5 +177,19 @@ func TestTargetIsComparedWithTheValueInsideTheWriteTransaction(t *testing.T) {
 	}
 	if len(passwordFiles(t, dir)) != 0 {
 		t.Fatal("stale password remains")
+	}
+}
+
+func TestAHostThatDiffersOnlyInCaseIsAnotherTarget(t *testing.T) {
+	for _, hosts := range [][2]string{{"local", "LOCAL"}, {"LOCAL", "local"}, {"new-host", "NEW-HOST"}} {
+		dir := t.TempDir()
+		startRuntime(t, dir, nil, nil)
+		if w := putJSON(t, enabled(map[string]any{"host": hosts[0], "password": "FAKE_OLD_PASSWORD"})); w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != true {
+			t.Fatalf("%v: %s", hosts, w.Body)
+		}
+		w := putJSON(t, enabled(map[string]any{"host": hosts[1]}))
+		if w.Code != http.StatusOK || decodeBody(t, w)["password_set"] != false || len(passwordFiles(t, dir)) != 0 {
+			t.Errorf("%v: the old password followed the new target: %s", hosts, w.Body)
+		}
 	}
 }

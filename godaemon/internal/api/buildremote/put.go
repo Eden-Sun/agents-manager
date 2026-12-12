@@ -151,7 +151,7 @@ func (rt *Runtime) commit(ctx context.Context, password *string, apply func(*con
 		apply(&cfg.Build.Remote)
 		if staged != nil {
 			cfg.Build.Remote.PasswordID = staged
-		} else if !strings.EqualFold(strings.TrimSpace(old.Host), strings.TrimSpace(cfg.Build.Remote.Host)) || old.User != cfg.Build.Remote.User || remotecargo.TargetOf(old).SSHPort() != remotecargo.TargetOf(cfg.Build.Remote).SSHPort() {
+		} else if strings.TrimSpace(old.Host) != strings.TrimSpace(cfg.Build.Remote.Host) || old.User != cfg.Build.Remote.User || remotecargo.TargetOf(old).SSHPort() != remotecargo.TargetOf(cfg.Build.Remote).SSHPort() {
 			cleared := ""
 			cfg.Build.Remote.PasswordID = &cleared
 		}
