@@ -7,9 +7,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runwire"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -18,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
 
 type lifecycleRunWiring struct {
@@ -31,17 +34,16 @@ type lifecycleRunWiring struct {
 	auth   *runAuthority
 
 	launcher *runwire.LauncherSources
+	guards   runwire.GuardRefresher
 }
 
 var runGaps = map[string]string{
 	"peers.Messages":      "W1D #2529：messages.Service",
 	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
 	"peers.StartHerdr":    "W6 #2525：start.HerdrClient 用 herdr.* 型別，shadow 的 ReplayHerdr 接不上",
-	"peers.Trash":         "地基缺口：Rust bot_trash（move_in／gc_once）尚無 Go 實作",
 	"peers.StartLauncher": "#2490：Launcher 已接；還缺 StartupDigest（proj 的 ledger 摘要，指派 c.lcRun.launcher.StartupDigest）、Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測；fork_from、child_reconcile_safety 由 L9 做",
-	"setup hooks":         "地基缺口：codex／grok／agy hook 安裝與遠端 kill guard 尚無 Go 實作",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
-	"attach-sweep":        "地基缺口：Rust attach::spawn_sweep／reconcile_orphans 尚無 Go 實作，迴圈與步驟 170 不登記",
+	"guards.Spawn":        "W2 #2521：遠端守門熱更新已建好，host 領域把 c.hosts.conns.peers.AfterTighten 指到 c.lcRun.guards.Spawn",
 	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
 }
 
@@ -67,15 +69,25 @@ func wireLifecycleRun(c *core) error {
 	auth := &runAuthority{}
 	c.rt.CaptureParser = replayParser{claude.NewParser()}
 	path := os.Getenv("PATH")
+	home, _ := os.UserHomeDir()
 	base := &runwire.Base{
-		RT:      &c.rt,
-		Store:   c.store,
-		State:   c.state,
-		Auth:    runwire.LateAuthority{Get: auth.current},
-		Holds:   c.holds,
-		Intents: &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
-		DataDir: c.rt.RuntimeMeta.DataDir(),
-		Peers:   peers,
+		RT:       &c.rt,
+		Store:    c.store,
+		State:    c.state,
+		Auth:     runwire.LateAuthority{Get: auth.current},
+		Holds:    c.holds,
+		Intents:  &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
+		DataDir:  c.rt.RuntimeMeta.DataDir(),
+		Home:     home,
+		GrokHome: os.Getenv("GROK_HOME"),
+		FoldersRoot: func() (*string, error) {
+			cfg, err := c.hosts.cfg.Get()
+			if err != nil {
+				return nil, err
+			}
+			return cfg.Share.FoldersRoot, nil
+		},
+		Peers: peers,
 	}
 	launcher := c.launcherSources(base)
 	run, err := runwire.Build(base, runwire.Options{
@@ -102,7 +114,7 @@ func wireLifecycleRun(c *core) error {
 	c.lcRun = lifecycleRunWiring{
 		run: run, start: run.Start, stop: run.Stop, purger: run.Purger,
 		counts: base.Counts, alerts: run.AlertState, peers: peers, auth: auth,
-		launcher: launcher,
+		launcher: launcher, guards: c.guardRefresher(run),
 	}
 	auth.set(func() runwire.Authority { return c.hosts.auth })
 	c.events.in.ChildAlerts = runChildAlerts{c}
@@ -119,6 +131,34 @@ func wireLifecycleRun(c *core) error {
 		c.recover = append(c.recover, step{order: s.Order, name: s.Name, run: s.Run})
 	}
 	return nil
+}
+
+func (c *core) guardRefresher(run *runwire.Run) runwire.GuardRefresher {
+	return runwire.GuardRefresher{
+		Run: run,
+		Connected: func(_ context.Context, host string) bool {
+			st, ok := c.hosts.link.StatusOf(host)
+			return ok && st.Connected
+		},
+		InterruptHook: func(_ context.Context, host string) *bool {
+			if c.events.runtime == nil || c.events.runtime.upstream == nil {
+				return nil
+			}
+			v, ok := c.events.runtime.upstream.Watch.InstalledClaudeVersion(host)
+			if !ok {
+				return nil
+			}
+			has := upstreamupdate.ClaudeHasInterruptHook(&v)
+			return &has
+		},
+		SetPending: func(host string, pending []setup.GuardPending) {
+			list := make([]hostwire.PendingRestart, len(pending))
+			for i, p := range pending {
+				list[i] = hostwire.PendingRestart(p)
+			}
+			c.hosts.guards.SetHost(host, list)
+		},
+	}
 }
 
 func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {

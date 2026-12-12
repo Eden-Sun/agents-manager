@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/attachsweep"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -39,10 +42,10 @@ func TestLifecycleRunRegistersItsLoopAndRecoveryStep(t *testing.T) {
 			loops = append(loops, l.name)
 		}
 	}
-	if !slices.Equal(loops, []string{"bot-trash-gc"}) {
+	if !slices.Equal(loops, []string{"bot-trash-gc", "attach-sweep"}) {
 		t.Errorf("W1A loops = %v", loops)
 	}
-	for _, name := range []string{"agy-images-collect", "attach-sweep", "survey-watcher"} {
+	for _, name := range []string{"agy-images-collect", "survey-watcher"} {
 		if runGaps[name] == "" || knownLoops[name] != "W1A" {
 			t.Errorf("沒登記的迴圈 %s 要在 runGaps 寫明原因", name)
 		}
@@ -55,6 +58,46 @@ func TestLifecycleRunRegistersItsLoopAndRecoveryStep(t *testing.T) {
 	}
 	if !found {
 		t.Error("復原步驟 140 purge_deleted_bot_dirs 沒登記")
+	}
+	found = false
+	for _, s := range c.recover {
+		if s.name == "attach_reconcile_orphans" {
+			found = s.order == 170
+		}
+	}
+	if !found {
+		t.Error("復原步驟 170 attach_reconcile_orphans 沒登記")
+	}
+}
+
+func TestShadowModeAttachmentCleanupNeverDeletesRealFiles(t *testing.T) {
+	c := shadowCore(t, nil)
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "orphan.png")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.lcRun.run.Base.Store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO projects (id, path, label, host, created_at) VALUES ('ap','/p','p','local','t');
+			INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('ab','ap','a','claude','h','t');
+			INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, state, created_at)
+			VALUES ('a1','ab','o.png','image/png',1,?,?,'local','staging','t'), ('a2','ab','o.png','image/png',1,?,?,'local','ready','2000-01-01T00:00:00.000Z')`, file, file, file, file)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range c.recover {
+		if s.name == "attach_reconcile_orphans" {
+			if err := s.run(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n := attachsweep.SweepUnreferenced(ctx, c.lcRun.run.Base.AttachDeps(), attachsweep.UnreferencedKeepSecs); n != 0 {
+		t.Fatalf("shadow 模式清掉了 %d 筆", n)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("shadow 模式刪掉了真的附件檔：%v", err)
 	}
 }
 

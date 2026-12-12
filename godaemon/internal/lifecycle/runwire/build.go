@@ -24,6 +24,7 @@ const (
 	LoopSurvey     = "survey-watcher"
 
 	StepPurgeDeleted = 140
+	StepHealCLIHooks = 160
 	TrashGCEvery     = 24 * time.Hour
 )
 
@@ -176,7 +177,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 		InterruptHook:    orInterrupt(opts.InterruptHook),
 		Codex:            SetupCodexHooks{B: b},
 		Hooks:            SetupCLIHooks{B: b},
-		Guard:            SetupRemoteGuard{B: b},
+		Guard:            b.RemoteGuard(),
 		Share:            SetupShare{B: b},
 		Inbox:            SetupInbox{B: b},
 	}
@@ -223,7 +224,7 @@ func (r *Run) Loops() []Loop {
 	return []Loop{
 		{Name: LoopBotTrashGC, Run: r.trashLoop},
 		peerLoop(LoopAgyImages, func(p *Peers) func(context.Context) { return p.AgyImagesLoop }),
-		peerLoop(LoopAttach, func(p *Peers) func(context.Context) { return p.AttachSweepLoop }),
+		{Name: LoopAttach, Run: r.attachLoop},
 		peerLoop(LoopSurvey, func(p *Peers) func(context.Context) { return p.SurveyLoop }),
 	}
 }
@@ -245,6 +246,9 @@ func (r *Run) Recover() []Step {
 			r.Purger.PurgeDeletedBotDirs(ctx)
 			return nil
 		}},
+		{Order: StepShimRefresh, Name: "shim_refresh_at_startup", Run: r.Base.RefreshShims},
+		{Order: StepHealCLIHooks, Name: "grok_agy_hook_heal", Run: r.Base.HealCLIHooks},
+		{Order: StepReconcileAttachments, Name: "attach_reconcile_orphans", Run: r.Base.ReconcileAttachments},
 	}
 }
 
