@@ -17,6 +17,7 @@ func (c *core) assignStopPeers() {
 	p := c.lcRun.peers
 	p.StopPreview = c.stopPreview
 	p.WriteRemotePrivateFile = c.writeRemotePrivateFile
+	p.ClaudeWorkingReport = c.claudeWorkingState
 	p.RestoreAgyEcho = c.restoreAgyEcho
 	p.RecordDelivery = func(ctx context.Context, bot ports.BotID, turn ports.TurnID, rec stop.DeliveryRecord, at string) {
 		if s := c.lcSend.send; s != nil && s.Owed != nil {
