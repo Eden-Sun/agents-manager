@@ -242,14 +242,14 @@ func (u upstreamInstaller) shadow() bool { return u.c.rt.Mode != ports.ModeLive 
 
 func (u upstreamInstaller) CLIUpdate(ctx context.Context, host, kind, target string) (string, error) {
 	if u.shadow() {
-		return "", u.c.deny.refuse("cli update")
+		return "", u.c.outbound.guard("cli update")
 	}
 	return u.c.events.in.CLIUpdate(ctx, host, kind, target)
 }
 
 func (u upstreamInstaller) AgyInstall(ctx context.Context, host string) (string, error) {
 	if u.shadow() {
-		return "", u.c.deny.refuse("agy install")
+		return "", u.c.outbound.guard("agy install")
 	}
 	return u.c.events.in.AgyInstall(ctx, host)
 }
@@ -278,7 +278,7 @@ func buildUpstreamRunner(c *core) (*upstreamupdate.Runner, error) {
 		Emit:  c.emitUpstream,
 		Live: upstreamupdate.Live{
 			Store:              c.store,
-			Fetch:              upstreamupdate.HTTPFetch{RT: c.deny, Delays: upstreamupdate.HTTPRetryDelays}.Get,
+			Fetch:              upstreamupdate.HTTPFetch{RT: c.outbound.http, Delays: upstreamupdate.HTTPRetryDelays}.Get,
 			CodexChangelog:     in.CodexChangelog,
 			AgyLatest:          in.AgyLatest,
 			HostNames:          c.hostNames,
@@ -501,13 +501,19 @@ func (r *eventsRuntime) loops() []loop {
 	}
 }
 
-type shadowSink struct{ *eventbus.Sink }
+type modeSink struct {
+	*eventbus.Sink
+	mode ports.Mode
+}
 
-func (shadowSink) PortMode() ports.Mode { return ports.ModeReplay }
+func (p modeSink) PortMode() ports.Mode { return p.mode }
 
-type shadowTurns struct{ *eventbus.Turns }
+type modeTurns struct {
+	*eventbus.Turns
+	mode ports.Mode
+}
 
-func (shadowTurns) PortMode() ports.Mode { return ports.ModeReplay }
+func (p modeTurns) PortMode() ports.Mode { return p.mode }
 
 func wireEventBus(c *core) error {
 	c.events.sink = &eventbus.Sink{Bus: c.bus, BotStatus: func(ctx context.Context, bot ports.BotID) error {
@@ -522,8 +528,8 @@ func wireEventBus(c *core) error {
 		}
 		return ports.NewPortError(ports.PortUnavailable, "turn projection is not wired")
 	}}
-	c.rt.EventSink = shadowSink{c.events.sink}
-	c.rt.TurnEvents = shadowTurns{c.events.turns}
+	c.rt.EventSink = modeSink{c.events.sink, c.rt.Mode}
+	c.rt.TurnEvents = modeTurns{c.events.turns, c.rt.Mode}
 	c.events.registry = events.NewRegistry()
 	c.events.reconnect = &reconnectRecovery{c: c}
 	return nil

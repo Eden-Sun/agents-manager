@@ -13,6 +13,12 @@ const (
          VALUES (?,?,?,?,?,'done',?,?,?)`
 	sqlClaim = `UPDATE intents SET status = 'running', owner_boot = ?1, attempts = attempts + 1, updated_at = ?2
          WHERE id = ?3 AND (status = 'pending' OR (status = 'running' AND COALESCE(owner_boot, '') <> ?1))`
+	sqlClaimPromoteRecovery = `UPDATE intents SET status = 'running', owner_boot = ?1, updated_at = ?2,
+         expires_at = CASE WHEN julianday(expires_at) > julianday(?4) THEN expires_at ELSE ?4 END
+         WHERE id = ?3 AND kind = 'promote' AND status IN ('pending','running')`
+	sqlRecordPromoteRecoveryFailure = `UPDATE intents SET attempts = attempts + 1, last_error = ?, updated_at = ?,
+         status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END
+         WHERE id = ? AND kind = 'promote' AND status = 'running' AND owner_boot = ? RETURNING *`
 	sqlOpenID        = "SELECT id FROM intents WHERE kind = ? AND subject_id = ? AND status IN ('pending','running')"
 	sqlInsertClaimed = `INSERT INTO intents (id, kind, subject_id, host, payload_json, status, owner_boot, attempts, created_at, updated_at, expires_at)
                  VALUES (?,?,?,?,?,'running',?,1,?,?,?)`

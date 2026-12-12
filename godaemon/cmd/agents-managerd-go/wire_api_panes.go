@@ -17,26 +17,26 @@ var _ hostshell.TrackedPanes = (*reconcile.Panes)(nil)
 
 type sealedPaneHerdr struct {
 	ports.HerdrPort
-	deny *denyPort
+	refuse func(string) error
 }
 
 func (h sealedPaneHerdr) PaneFocus(context.Context, ports.HostFence, ports.SessionID, string) error {
-	return h.deny.refuse("pane.focus")
+	return h.refuse("pane.focus")
 }
 
 func (h sealedPaneHerdr) PaneClose(context.Context, ports.HostFence, ports.SessionID, string) error {
-	return h.deny.refuse("pane.close")
+	return h.refuse("pane.close")
 }
 
 func (h sealedPaneHerdr) TabClose(context.Context, ports.HostFence, ports.SessionID, string) (bool, error) {
-	return false, h.deny.refuse("tab.close")
+	return false, h.refuse("tab.close")
 }
 
 func (c *core) paneHerdr() reconcile.PaneHerdr {
 	if c.rt.Mode == ports.ModeLive {
 		return c.rt.HerdrPort
 	}
-	return sealedPaneHerdr{HerdrPort: c.rt.HerdrPort, deny: c.deny}
+	return sealedPaneHerdr{HerdrPort: c.rt.HerdrPort, refuse: c.outbound.guard}
 }
 
 func wireAPIPanes(c *core) error {

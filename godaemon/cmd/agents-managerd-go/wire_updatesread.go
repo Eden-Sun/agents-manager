@@ -16,7 +16,7 @@ type updatesWiring struct {
 }
 
 func wireUpdatesRead(c *core) error {
-	service, err := changelog.New(c.deny, c.rt.Clock, c.installedVersion)
+	service, err := changelog.New(c.outbound.http, c.rt.Clock, c.installedVersion)
 	if err != nil {
 		return err
 	}

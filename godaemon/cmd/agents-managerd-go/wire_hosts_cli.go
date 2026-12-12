@@ -65,7 +65,7 @@ func wireHostUpdates(c *core) error {
 	if err != nil {
 		return err
 	}
-	env, err := agyinstall.NewReal(c.rt.HostExec, auth, c.deny)
+	env, err := agyinstall.NewReal(c.rt.HostExec, auth, c.outbound.http)
 	if err != nil {
 		return err
 	}

@@ -68,12 +68,7 @@ func wireMiscWrites(c *core) error {
 	return nil
 }
 
-func (c *core) pushSender() ports.PushHTTPClient {
-	if c.rt.Mode != ports.ModeLive {
-		return c.deny
-	}
-	return webpush.NewHTTPSender(nil)
-}
+func (c *core) pushSender() ports.PushHTTPClient { return c.outbound.push }
 
 func (c *core) pushSubject(context.Context) string {
 	cfg, err := c.hosts.cfg.Get()
@@ -114,7 +109,7 @@ type judgeKeys struct{ c *core }
 
 func (k judgeKeys) ReadKey(ctx context.Context, path string) (string, error) {
 	if k.c.rt.Mode != ports.ModeLive {
-		return "", k.c.deny.refuse("judge 讀金鑰檔")
+		return "", k.c.outbound.guard("judge 讀金鑰檔")
 	}
 	return keyfile.Store{Files: k.c.rt.LocalFS, Config: k.c.rt.ConfigReader}.ReadKey(ctx, path)
 }
@@ -208,13 +203,10 @@ func (p memPanes) readSocket(ctx context.Context, host, paneID, socket string, l
 	if host != hosts.LocalHost {
 		return miscwrites.PaneText{}, &ports.LcError{Kind: ports.LcBad, Message: "遠端主機只能讀它設定的那個 herdr session"}
 	}
-	if p.c.rt.Mode != ports.ModeLive {
-		return miscwrites.PaneText{}, upstreamText(p.c.deny.refuse("讀 herdr socket").Error())
+	client, err := p.c.outbound.herdrSocket(ctx, socket)
+	if err != nil {
+		return miscwrites.PaneText{}, upstreamText(err.Error())
 	}
-	if _, err := p.c.rt.LocalFS.Stat(ctx, socket); err != nil {
-		return miscwrites.PaneText{}, upstreamText("herdr socket `" + socket + "` 不在了")
-	}
-	client := newHerdrClient(socket)
 	read, err := client.PaneRead(paneID, string(ports.PaneReadVisible), lines)
 	if err != nil {
 		return miscwrites.PaneText{}, upstreamText(err.Error())

@@ -374,7 +374,7 @@ func (s turnSlots) ArmProgress(ctx context.Context, run ports.RunID, bot ports.B
 
 type rtSlots struct{ c *core }
 
-func (rtSlots) PortMode() ports.Mode { return ports.ModeReplay }
+func (p rtSlots) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (r rtSlots) ReadRunPane(ctx context.Context, bot ports.BotID, session *ports.SessionID, pane string, source ports.PaneReadSource, lines uint32) (*string, error) {
 	if p := r.c.rt.RunPaneReader; p != nil {
