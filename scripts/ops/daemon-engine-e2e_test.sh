@@ -216,6 +216,16 @@ test_health_fail() {
     curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/session" | grep -q '^2' && ok "退回後 /api/session 可達" || bad "退回後 /api/session 不可達"
 }
 
+test_swap_manual() {
+    test_swap
+    local rc
+    rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
+    check_eq "換版後手動 rollback-rust 放行（rc=0）" 0 "$rc"
+    check_eq "手動退回後 Rust 在跑" rust "$(live_engine)"
+    check_eq "手動退回後選擇檔是 rust" rust "$(cat "$DATA/daemon.engine" 2>/dev/null)"
+    check_cmp "手動退回後 Rust 執行檔逐位元組與換版前相同" "$S/old-rust" "$AM_RUST_BIN"
+}
+
 test_engine_mv() {
     new_scenario engine-mv
     printf 'go\n' > "$DATA/daemon.engine"
@@ -272,8 +282,8 @@ test_boot() {
     check_eq "選擇檔 rust：開機起的是 Rust" rust "$(live_engine)"
 }
 
-for t in ${AGM_E2E_TESTS:-swap health_fail engine_mv engine_stuck boot}; do
-    if [ "$t" = swap ]; then test_swap; else "test_${t}"; fi
+for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck boot}; do
+    "test_${t}"
 done
 
 echo "$PASS passed, $FAIL failed"
