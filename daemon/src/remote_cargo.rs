@@ -276,7 +276,7 @@ async fn commit_remote(
             apply(&mut cfg.build.remote);
             if let Some(id) = &staged {
                 cfg.build.remote.password_id = Some(id.clone());
-            } else if !old_host.trim().eq_ignore_ascii_case(cfg.build.remote.host.trim())
+            } else if old_host.trim() != cfg.build.remote.host.trim()
                 || old_user != cfg.build.remote.user || old_port != cfg.build.remote.ssh_port
             {
                 cfg.build.remote.password_id = Some(String::new());

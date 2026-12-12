@@ -1311,7 +1311,7 @@ async fn unchanged_target_and_explicit_passwords_are_preserved() {
     let dir = secret_dir();
     let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
     commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = "new-host".into(); r.user = "ci".into(); }).await.unwrap();
-    let remote = commit_remote(&store, &dir, None, |r| { r.host = " NEW-HOST ".into(); r.max_concurrent = 2; }).await.unwrap();
+    let remote = commit_remote(&store, &dir, None, |r| { r.host = " new-host ".into(); r.max_concurrent = 2; }).await.unwrap();
     assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_OLD_PASSWORD"));
     let remote = commit_remote(&store, &dir, Some("FAKE_NEW_PASSWORD"), |r| r.host = "other-host".into()).await.unwrap();
     assert_eq!(secret(&dir, &remote).unwrap().as_deref(), Some("FAKE_NEW_PASSWORD"));
@@ -1319,6 +1319,19 @@ async fn unchanged_target_and_explicit_passwords_are_preserved() {
     assert_eq!(secret(&dir, &remote).unwrap(), None);
     assert!(password_files(&dir).is_empty());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_host_that_differs_only_in_case_is_another_target() {
+    for (old, new) in [("local", "LOCAL"), ("LOCAL", "local"), ("new-host", "NEW-HOST")] {
+        let dir = secret_dir();
+        let store = crate::runners::app_ports_p2::load_config(dir.join("config.toml")).await.unwrap();
+        commit_remote(&store, &dir, Some("FAKE_OLD_PASSWORD"), |r| { r.host = old.into(); r.user = "ci".into(); }).await.unwrap();
+        let remote = commit_remote(&store, &dir, None, |r| r.host = new.into()).await.unwrap();
+        assert_eq!(remote.password_id.as_deref(), Some(""), "{old} -> {new}");
+        assert_eq!(secret(&dir, &remote).unwrap(), None, "{old} -> {new}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[tokio::test]
