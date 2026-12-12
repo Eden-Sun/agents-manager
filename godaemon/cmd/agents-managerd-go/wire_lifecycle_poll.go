@@ -49,8 +49,7 @@ type lifecyclePollWiring struct {
 }
 
 var pollGaps = map[string]string{
-	"runwire.Peers.DismissCompletion": "等 life L10：介面沒有帶 client，送不到指定的 pane；unsentdraft 與 stall 走 sendwire 的 Delivery",
-	"relay.OnCompletedTurn":           "等 life：background_jobs::refresh 的 Go 實作要指派 c.lcRun.peers.RefreshBackgroundJobs（見 pendingRelaySweepInputs）；不知道背景工作還在不在跑，不能通知 parent 已完成",
+	"relay.OnCompletedTurn": "c.api.relay.deps 建好之前完成的回合不在這裡通知，由 relay sweep 補",
 }
 
 type pollGapError struct{ name string }

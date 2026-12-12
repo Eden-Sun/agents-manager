@@ -41,6 +41,7 @@ type reconcileRun struct {
 	retire  *reconcile.ChildRetire
 	panes   *reconcile.Panes
 	scan    *reconcile.PaneScan
+	side    *reconcile.Side
 	live    *panelive.Cache
 	restart *reconcile.IntentRecovery
 	deletes *reconcile.DeleteRecovery
@@ -497,9 +498,9 @@ func (r retireRoutes) SessionForRun(ctx context.Context, run ports.RunID) (*port
 
 func wireRunnersPanes(c *core, w *reconcileWorld) error {
 	table := c.runnerHosts()
-	side := &reconcile.Side{Store: c.store, Events: c.bus, Live: w.live}
+	c.run.reconcile.side = &reconcile.Side{Store: c.store, Events: c.bus, Live: w.live}
 	panes, err := reconcile.NewPanes(reconcile.PaneDeps{
-		Store: c.store, Hosts: runwire.PaneHosts{Hosts: table}, Herdr: c.rt.HerdrPort, Probe: c.rt.PaneProbe, Side: side, Events: c.bus,
+		Store: c.store, Hosts: runwire.PaneHosts{Hosts: table}, Herdr: c.paneHerdr(), Probe: c.rt.PaneProbe, Side: c.run.reconcile.side, Events: c.bus,
 	})
 	if err != nil {
 		return err

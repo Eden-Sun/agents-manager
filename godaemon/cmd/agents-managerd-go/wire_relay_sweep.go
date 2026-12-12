@@ -17,9 +17,7 @@ type relaySweepInputs struct {
 	APIBots           relay.APIBots
 }
 
-var pendingRelaySweepInputs = map[string]string{
-	"RefreshBackground": "life：background_jobs::refresh 的 Go 實作指派 c.lcRun.peers.RefreshBackgroundJobs；未接前 child_done 那一段不跑",
-}
+var pendingRelaySweepInputs = map[string]string{}
 
 func (c *core) relaySweepInputs() relaySweepInputs {
 	return relaySweepInputs{RefreshBackground: c.lcRun.peers.RefreshBackgroundJobs, APIBots: c.api.relay.deps.APIBots}
