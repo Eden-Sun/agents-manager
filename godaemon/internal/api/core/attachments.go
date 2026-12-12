@@ -45,7 +45,8 @@ func init() {
 }
 
 func uploadAttachment(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	if m, ok := rt.Attach.(ports.ModeMarker); !ok || m.PortMode() != ports.ModeReplay {
+	m, ok := rt.Attach.(ports.ModeMarker)
+	if !ok || (m.PortMode() != ports.ModeReplay && m.PortMode() != ports.ModeLive) {
 		writeErr(w, notWired("attachments"))
 		return
 	}
