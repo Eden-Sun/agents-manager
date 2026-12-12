@@ -28,6 +28,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -454,6 +455,7 @@ func (c *core) wireHostPorts() {
 			c.rt.PaneProbe = memproc.NewLivePaneProbe(c.rt.HostRuntime, c.rt.HostExec, c.rt.LocalFS)
 		}
 		c.rt.ProcEnv = paneidentity.LiveProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec, Connected: c.mgrHosts().Connected}
+		c.rt.JudgeLLM = judge.LiveLLM{Config: c.rt.ConfigReader, Keys: c.keyStore(), HTTP: c.outbound.http}
 	}
 }
 

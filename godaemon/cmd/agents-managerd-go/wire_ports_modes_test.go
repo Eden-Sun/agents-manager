@@ -121,18 +121,13 @@ func TestLivePortsAssembleWithCountingConnectionsAndSchedules(t *testing.T) {
 	if got := effectsInWiring(c, "main.denyPort", "main.shadowDeployActions", "main.shadowHerdrRoutes", "shadow.ReplayHerdr", "shadow.ReplayLLM"); len(got) != 0 {
 		t.Fatalf("live wiring selected replay effects: %v", got)
 	}
+	if c.rt.ProcEnv == nil || c.rt.ProcEnv.PortMode() != ports.ModeLive ||
+		c.rt.JudgeLLM == nil || c.rt.JudgeLLM.PortMode() != ports.ModeLive {
+		t.Fatal("formal process environment and judge must be wired")
+	}
 	got := c.validatePorts()
 	slices.Sort(got)
-	want := []string{
-		"rt.JudgeLLM 是 nil，也沒登記在 pendingPorts",
-	}
-	if c.rt.ProcEnv == nil || c.rt.ProcEnv.PortMode() != ports.ModeLive {
-		t.Fatal("formal process environment must be wired")
-	}
-	if c.rt.DBContext.IsShadow() {
-		got = append(got, "test-only shadow DB")
-		want = append(want, "test-only shadow DB")
-	}
+	want := []string{"live mode must not use shadow DB"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("live wiring gaps = %q, want %q", got, want)
 	}
@@ -210,7 +205,7 @@ func effectsInWiring(c *core, names ...string) []string {
 func TestShadowPortsRejectLiveSideEffectAdapters(t *testing.T) {
 	c := shadowCore(t, nil)
 	if got := effectsInWiring(c, "core.liveHTTP", "hostexec.Port", "hostexec.SSH", "hostexec.Stdio", "webpush.HTTPSender",
-		"herdrport.Port", "memproc.LivePaneProbe", "paneidentity.LiveProcEnv", "deploynow.ExecGit", "deploynow.LiveActions"); len(got) != 0 {
+		"herdrport.Port", "memproc.LivePaneProbe", "paneidentity.LiveProcEnv", "judge.LiveLLM", "deploynow.ExecGit", "deploynow.LiveActions"); len(got) != 0 {
 		t.Fatalf("shadow core contains live side-effect adapters: %v", got)
 	}
 	if _, ok := c.rt.PaneProbe.(*memproc.LivePaneProbe); ok {
