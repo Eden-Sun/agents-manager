@@ -462,3 +462,93 @@ func TestANewLoginClearsThePreviousHostChangeMessage(t *testing.T) {
 		t.Fatalf("state=%v err=%v", state, err)
 	}
 }
+
+type blockedFirstStatus struct {
+	*targetExec
+	mu      sync.Mutex
+	blocked bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (e *blockedFirstStatus) Exec(ctx context.Context, fence ports.HostFence, script string, stdin []byte) (ports.ExecResult, error) {
+	result, err := e.targetExec.Exec(ctx, fence, script, stdin)
+	if fence.HostID != hosts.LocalHost && strings.Contains(script, "AM_PATH") {
+		e.mu.Lock()
+		first := !e.blocked
+		e.blocked = true
+		e.mu.Unlock()
+		if first {
+			close(e.entered)
+			<-e.release
+		}
+	}
+	return result, err
+}
+
+func TestEarlierLoginCannotCancelLaterDeviceSession(t *testing.T) {
+	for _, replaceHost := range []bool{false, true} {
+		t.Run(map[bool]string{false: "concurrent", true: "host-replaced"}[replaceHost], func(t *testing.T) {
+			r := newTargetRig(t)
+			block := &blockedFirstStatus{targetExec: r.exec, entered: make(chan struct{}), release: make(chan struct{})}
+			r.svc.d.Exec = block
+			mode := "device"
+			done := make(chan error, 1)
+			go func() { _, err := r.svc.Login(context.Background(), "remote", &mode, nil); done <- err }()
+			<-block.entered
+			if replaceHost {
+				r.svc.ForgetHost("remote")
+				r.host.change("fake-second")
+			}
+			if _, err := r.svc.Login(context.Background(), "remote", &mode, nil); err != nil {
+				t.Fatal(err)
+			}
+			r.svc.devices.mu.Lock()
+			newSession := r.svc.devices.byHost["remote"]
+			r.svc.devices.mu.Unlock()
+			close(block.release)
+			if err := <-done; err == nil {
+				t.Fatal("old login succeeded")
+			}
+			r.svc.devices.mu.Lock()
+			got := r.svc.devices.byHost["remote"]
+			r.svc.devices.mu.Unlock()
+			if got == nil || got != newSession {
+				t.Fatal("new session was replaced or canceled")
+			}
+			r.svc.abortDevice("remote")
+			r.tasks.Wait()
+		})
+	}
+}
+
+type changingFenceHosts struct {
+	*targetHosts
+	remoteLookups int
+}
+
+func (h *changingFenceHosts) CurrentFence(ctx context.Context, host string) (*ports.HostFence, error) {
+	fence, err := h.targetHosts.CurrentFence(ctx, host)
+	if host != hosts.LocalHost {
+		h.remoteLookups++
+		h.change("fake-second")
+	}
+	return fence, err
+}
+
+func TestLoginCapturesTargetWithoutASeparateFenceLookup(t *testing.T) {
+	r := newTargetRig(t)
+	h := &changingFenceHosts{targetHosts: r.host}
+	r.svc.d.Hosts = h
+	mode := "copy"
+	if _, err := r.svc.Login(context.Background(), "remote", &mode, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.remoteLookups != 0 {
+		t.Fatal("a separate fence lookup allowed the target to change before capture")
+	}
+	current, _ := r.host.Resolve("remote")
+	if current.Cfg.SSH != "fake-first" || r.exec.writeCount() != 1 {
+		t.Fatal("the write did not stay on the captured target")
+	}
+}

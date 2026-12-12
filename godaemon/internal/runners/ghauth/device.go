@@ -93,6 +93,22 @@ func (s Service) abortDevice(host string) {
 	}
 }
 
+func (s Service) abortLoginDevice(ctx context.Context, host string) bool {
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
+	s.devices.mu.Lock()
+	defer s.devices.mu.Unlock()
+	if scope == nil || s.devices.serial[host] != scope.serial || s.devices.epoch[host] != scope.epoch {
+		return false
+	}
+	if old := s.devices.byHost[host]; old != nil {
+		delete(s.devices.byHost, host)
+		if old.stopPoll != nil {
+			old.stopPoll()
+		}
+	}
+	return true
+}
+
 func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, error) {
 	st, err := s.readStatus(ctx, host)
 	if err != nil {
@@ -101,7 +117,9 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	if !st.Installed {
 		return nil, upstream(notInstalled)
 	}
-	s.abortDevice(host)
+	if !s.abortLoginDevice(ctx, host) {
+		return nil, upstream("主機已更換")
+	}
 	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
 	started, err := s.startDevice(ctx)
 	if err != nil {
@@ -119,7 +137,7 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	}
 	pending := s.pendingJSON(d)
 	s.devices.mu.Lock()
-	if scope != nil && s.devices.epoch[host] != scope.epoch {
+	if scope != nil && (s.devices.epoch[host] != scope.epoch || s.devices.serial[host] != scope.serial) {
 		s.devices.mu.Unlock()
 		stop()
 		return nil, upstream("主機已更換")

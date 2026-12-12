@@ -64,6 +64,7 @@ type deviceSessions struct {
 	mu      sync.Mutex
 	byHost  map[string]*session
 	epoch   map[string]uint64
+	serial  map[string]uint64
 	changed map[string]bool
 }
 
@@ -76,7 +77,7 @@ func New(d Deps) (Service, error) {
 	if d.Hosts == nil || d.Exec == nil || d.HTTP == nil || d.Clock == nil || d.Tasks == nil {
 		return Service{}, errors.New("ghauth.New：Hosts、Exec、HTTP、Clock、Tasks 必填")
 	}
-	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}, epoch: map[string]uint64{}, changed: map[string]bool{}}}, nil
+	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}, epoch: map[string]uint64{}, serial: map[string]uint64{}, changed: map[string]bool{}}}, nil
 }
 
 type loginScopeKey struct{}
@@ -85,6 +86,7 @@ type loginScope struct {
 	host   string
 	target hosts.HostCfg
 	epoch  uint64
+	serial uint64
 }
 
 func (s Service) captureLogin(host string) (*loginScope, error) {
@@ -112,7 +114,7 @@ func (s Service) isLoginCurrent(scope *loginScope) bool {
 	}
 	s.devices.mu.Lock()
 	defer s.devices.mu.Unlock()
-	return s.devices.epoch[scope.host] == scope.epoch
+	return s.devices.epoch[scope.host] == scope.epoch && (scope.serial == 0 || s.devices.serial[scope.host] == scope.serial)
 }
 
 func sameLoginTarget(a, b hosts.HostCfg) bool {
@@ -125,6 +127,7 @@ func (s Service) ForgetHost(host string) {
 	}
 	s.devices.mu.Lock()
 	s.devices.epoch[host]++
+	s.devices.serial[host]++
 	d := s.devices.byHost[host]
 	if d != nil {
 		s.devices.changed[host] = true
@@ -362,21 +365,33 @@ func (s Service) Cancel(ctx context.Context, host string) (map[string]any, error
 }
 
 func (s Service) Login(ctx context.Context, host string, mode, user *string) (map[string]any, error) {
-	if err := s.ensureHost(ctx, host); err != nil {
-		return nil, err
+	s.devices.mu.Lock()
+	s.devices.serial[host]++
+	serial := s.devices.serial[host]
+	s.devices.mu.Unlock()
+	if host == hosts.LocalHost {
+		if err := s.ensureHost(ctx, host); err != nil {
+			return nil, err
+		}
 	}
 	scope, err := s.captureLogin(host)
 	if err != nil {
 		return nil, up(err)
 	}
-	if scope != nil {
-		ctx = context.WithValue(ctx, loginScopeKey{}, scope)
+	if scope == nil {
+		scope = &loginScope{host: host}
 	}
+	scope.serial = serial
+	ctx = context.WithValue(ctx, loginScopeKey{}, scope)
 	m, err := ParseLoginMode(mode)
 	if err != nil {
 		return nil, err
 	}
 	s.devices.mu.Lock()
+	if s.devices.serial[host] != serial || (host != hosts.LocalHost && s.devices.epoch[host] != scope.epoch) {
+		s.devices.mu.Unlock()
+		return nil, upstream("主機已更換")
+	}
 	delete(s.devices.changed, host)
 	s.devices.mu.Unlock()
 	switch m {
@@ -404,7 +419,7 @@ func (s Service) loginAuto(ctx context.Context, host string) (map[string]any, er
 		return s.loginDevice(ctx, host)
 	}
 	if st.LoggedIn() {
-		s.abortDevice(host)
+		s.abortLoginDevice(ctx, host)
 		return st.toJSON(host, "auto", nil, nil), nil
 	}
 	if user, ok := st.Switchable(); ok && s.switchUser(ctx, host, user) == nil {
@@ -413,7 +428,7 @@ func (s Service) loginAuto(ctx context.Context, host string) (map[string]any, er
 			return nil, err
 		}
 		if now.LoggedIn() {
-			s.abortDevice(host)
+			s.abortLoginDevice(ctx, host)
 			return now.toJSON(host, "switch", nil, nil), nil
 		}
 	}
@@ -427,7 +442,7 @@ func (s Service) loginAuto(ctx context.Context, host string) (map[string]any, er
 			return nil, err
 		}
 		if now.LoggedIn() {
-			s.abortDevice(host)
+			s.abortLoginDevice(ctx, host)
 			return now.toJSON(host, "switch", nil, nil), nil
 		}
 	}
@@ -461,7 +476,7 @@ func (s Service) loginSwitch(ctx context.Context, host, user string) (map[string
 		return nil, err
 	}
 	if st.LoggedIn() {
-		s.abortDevice(host)
+		s.abortLoginDevice(ctx, host)
 	}
 	return st.toJSON(host, "switch", nil, nil), nil
 }
@@ -500,6 +515,6 @@ func (s Service) loginCopy(ctx context.Context, host string) (map[string]any, er
 	if !st.LoggedIn() {
 		return nil, upstream(copyUnusable)
 	}
-	s.abortDevice(host)
+	s.abortLoginDevice(ctx, host)
 	return st.toJSON(host, "copy", nil, nil), nil
 }
