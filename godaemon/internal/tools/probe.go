@@ -36,11 +36,11 @@ am_abs() {
   case "$_p" in /*) ;; *) _p="" ;; esac
   printf '%s' "$_p"
 }
-for k in claude codex grok agy; do
+for k in claude codex grok agy muse; do
   p=$(am_abs "$k")
   printf 'AM_PATH %s %s\n' "$k" "$p"
   if [ -n "$p" ]; then
-    v=$( "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
+    v=$( MUSE_NO_AUTO_UPDATE=1 "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r' )
     printf 'AM_VER %s %s\n' "$k" "$v"
   fi
 done
@@ -63,6 +63,7 @@ GH="${GROK_HOME:-$HOME/.grok}"
 if [ -s "$GH/auth.json" ] && grep -Eq '"[^"]+"[[:space:]]*:[[:space:]]*("[^"]+"|\{)' "$GH/auth.json" 2>/dev/null; then printf 'AM_LOGIN grok 1\n'; else printf 'AM_LOGIN grok 0\n'; fi
 # agy 的憑證：Linux 是 600 的檔案；macOS 放 login Keychain（service ` + "`gemini`" + `、account ` + "`antigravity`" + `），沒有那個檔。
 if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || { command -v security >/dev/null 2>&1 && security find-generic-password -s gemini -a antigravity >/dev/null 2>&1; }; then printf 'AM_LOGIN agy 1\n'; else printf 'AM_LOGIN agy 0\n'; fi
+if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/muse/auth.json" ]; then printf 'AM_LOGIN muse 1\n'; else printf 'AM_LOGIN muse 0\n'; fi
 `
 
 const AliasSh = `

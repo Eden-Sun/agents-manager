@@ -51,8 +51,11 @@ func (p *PortQuotaOps) LimitClearedSince(ctx context.Context, botID ports.BotID,
 	return p.q.LimitClearedSince(ctx, botID, since)
 }
 
-func (p *PortQuotaOps) QuotaSnapshot(context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error) {
-	return nil, notPorted("typed quota snapshot of every key (quota::snapshot)")
+func (p *PortQuotaOps) QuotaSnapshot(ctx context.Context) (map[ports.QuotaKey]ports.QuotaSnapshot, error) {
+	if p.q.src.QuotaSnapshot == nil {
+		return nil, unwired("typed quota snapshot of every key")
+	}
+	return p.q.src.QuotaSnapshot(ctx)
 }
 
 func (p *PortQuotaOps) QuotaReading(ctx context.Context, key ports.QuotaKey) (*ports.QuotaSnapshot, error) {

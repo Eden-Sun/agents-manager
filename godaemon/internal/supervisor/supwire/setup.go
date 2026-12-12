@@ -70,8 +70,9 @@ func (w *Wiring) patrolDeps() patrolsetup.Deps {
 
 func (w *Wiring) ResponderDeps() responder.Deps {
 	return responder.Deps{
-		Store: w.cfg.Store, Clock: w.cfg.Clock, Lock: w.Locker, Emit: w.cfg.Emit,
-		Lifecycle: responderLifecycle{w: w}, Faults: w.Faults.Reason,
+		Store: w.cfg.Store, Clock: w.cfg.Clock, Deadlines: w.responderDeadlines, Lock: w.Locker, Emit: w.cfg.Emit,
+		Lifecycle: responderLifecycle{w: w}, Quota: w.responderQuota(), Prompter: w.responderPrompter(), Login: w.responderLogin(),
+		Config: w.cfg.ResponderNotify, Faults: w.Faults.Reason,
 	}
 }
 

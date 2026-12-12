@@ -18,6 +18,7 @@ type counts struct {
 	Requests      int `json:"requests"`
 	Cases         int `json:"cases"`
 	Samples       int `json:"samples"`
+	GoSamples     int `json:"go_samples"`
 	Same          int `json:"same"`
 	SemanticSame  int `json:"semantic_same"`
 	Diff          int `json:"diff"`
@@ -32,6 +33,7 @@ type routeReport struct {
 	Route string `json:"route"`
 	counts
 	NoSample    bool      `json:"no_sample"`
+	NoGoSample  bool      `json:"no_go_sample"`
 	EmptyData   bool      `json:"empty_data"`
 	Incomplete  bool      `json:"incomplete"`
 	Passed      bool      `json:"passed"`
@@ -57,7 +59,6 @@ func (rr *routeReport) record(q request, v verdict, list string) {
 		rr.SemanticSame++
 	case outcomeForwarded:
 		rr.Forwarded++
-		return
 	case outcomeDiff:
 		rr.Diff++
 		passed = false
@@ -73,10 +74,12 @@ func (rr *routeReport) record(q request, v verdict, list string) {
 	}
 	if !passed {
 		rr.Findings = append(rr.Findings, finding{Request: q.label, Outcome: v.outcome, Reason: v.reason, Differences: v.differences})
-		return
 	}
 	if q.real && v.rust.status == http.StatusOK {
 		rr.Samples++
+		if v.servedByGo {
+			rr.GoSamples++
+		}
 		rr.sawAnything = rr.sawAnything || hasContent(v.rust.body, list)
 	}
 }
@@ -90,6 +93,7 @@ func (rep *report) finish() {
 		t.Requests += c.Requests
 		t.Cases += c.Cases
 		t.Samples += c.Samples
+		t.GoSamples += c.GoSamples
 		t.Same += c.Same
 		t.SemanticSame += c.SemanticSame
 		t.Diff += c.Diff
@@ -103,10 +107,10 @@ func (rep *report) finish() {
 func (rep *report) writeText(out io.Writer) {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	row := func(name string, c counts, note string) {
-		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", name, c.Requests, c.Cases, c.Samples,
+		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n", name, c.Requests, c.Cases, c.Samples, c.GoSamples,
 			c.Same, c.SemanticSame, c.Diff, c.Unstable, c.NotServedByGo, c.Forwarded, c.Errors, note)
 	}
-	fmt.Fprintln(w, "route\trequests\tcases\tsamples\tsame\tsemantic\tdiff\tunstable\tnot_go\tforwarded\terrors\tresult")
+	fmt.Fprintln(w, "route\trequests\tcases\tsamples\tgo_samples\tsame\tsemantic\tdiff\tunstable\tnot_go\tforwarded\terrors\tresult")
 	for _, rr := range rep.Routes {
 		row(rr.Route, rr.counts, rr.note())
 	}
@@ -139,6 +143,9 @@ func (rr *routeReport) note() string {
 	note := passWord(rr.Passed)
 	if rr.NoSample {
 		note += " no_sample"
+	}
+	if rr.NoGoSample {
+		note += " no_go_sample"
 	}
 	if rr.Incomplete {
 		note += " incomplete"

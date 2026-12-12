@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,9 +46,12 @@ func identityEntry(i tools.Identity, home string) (string, bool) {
 	if !tokenOK(i.Kind, badName) || !tokenOK(i.Name, badName) {
 		return "", false
 	}
-	keys := accountKeys
-	if i.Kind == "agy" {
-		keys = append(append([]string{}, accountKeys...), "HOME")
+	keys := slices.Clone(accountKeys)
+	switch i.Kind {
+	case "agy":
+		keys = append(keys, "HOME")
+	case "muse":
+		keys = append(keys, "XDG_CONFIG_HOME", "XDG_DATA_HOME")
 	}
 	var kvs []string
 	for _, key := range keys {

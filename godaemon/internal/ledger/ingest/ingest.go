@@ -47,5 +47,5 @@ func (s *Service) IngestUserPrompt(ctx context.Context, relay prompt.RelaySrc, b
 }
 
 func (s *Service) IngestStartPrompt(ctx context.Context, relay start.Relay, bot ports.BotID, msgID, turnID, text string) {
-	s.IngestUserPrompt(ctx, prompt.RelaySrc{From: relay.From, Unverified: relay.Unverified, QueueClass: relay.QueueClass, Auth: relay.Auth, ReplyJSON: relay.ReplyJSON}, bot, msgID, turnID, text)
+	s.IngestUserPrompt(ctx, prompt.RelaySrc{From: relay.From, Unverified: relay.Unverified, Daemon: relay.Daemon, QueueClass: relay.QueueClass, Auth: relay.Auth, ReplyJSON: relay.ReplyJSON}, bot, msgID, turnID, text)
 }

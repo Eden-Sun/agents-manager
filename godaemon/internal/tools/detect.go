@@ -297,7 +297,7 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 	for _, a := range args {
 		quoted = append(quoted, hosts.SHQuote(a))
 	}
-	script += hosts.SHQuote(bin)
+	script += museVersionEnv + " " + hosts.SHQuote(bin)
 	for _, q := range quoted {
 		script += " " + q
 	}

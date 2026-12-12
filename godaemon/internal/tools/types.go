@@ -19,9 +19,10 @@ const (
 	codexKind          = "codex"
 	grokKind           = "grok"
 	agyKind            = "agy"
+	museKind           = "muse"
 )
 
-var Kinds = []string{"claude", "codex", "grok", "agy"}
+var Kinds = config.CLIKinds
 
 var ShellIdentityNames = []string{"cc0", "cc1", "cc2", "cc3", "cc4", "cc5", "cc6"}
 
