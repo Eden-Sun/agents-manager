@@ -76,6 +76,7 @@ func wireLifecycleRun(c *core) error {
 		State:    c.state,
 		Auth:     runwire.LateAuthority{Get: auth.current},
 		Holds:    c.holds,
+		Counts:   c.bgCounts,
 		Intents:  &intents.Store{Core: c.store, Inbox: intents.SupervisorInbox{}},
 		DataDir:  c.rt.RuntimeMeta.DataDir(),
 		Home:     home,

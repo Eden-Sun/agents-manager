@@ -7,12 +7,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/askanswers"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/backgroundhook"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
@@ -23,7 +21,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/sessionpaused"
 )
 
@@ -52,7 +49,6 @@ type lifecycleObserveWiring struct {
 
 func wireLifecycleObserve(c *core) error {
 	c.rt.CaptureParser = observewire.NewCaptureParser(c.rt.Mode)
-	c.bgCounts = c.lcRun.counts
 	hookJobs := backgroundhook.New(c.rt.Clock)
 	c.lcRun.peers.HookDetails = hookJobs.HookDetails
 	io := liveIO{c: c}
@@ -93,7 +89,7 @@ var obsPeerWarned sync.Map
 
 func obsPeerMissing(name string) {
 	if _, loaded := obsPeerWarned.LoadOrStore(name, true); !loaded {
-		slog.Warn("接線缺口：lifecycle observe 需要的服務還沒接進來，走保守預設", "peer", name, "owner", obsFallbackNotes[name])
+		slog.Warn("接線缺口：lifecycle observe 需要的服務還沒接進來，走保守預設", "peer", name, "owner", obsOwner(name))
 	}
 }
 
@@ -103,14 +99,10 @@ type obsHooks struct {
 	c  *core
 	mu sync.Mutex
 	rt *obsRuntime
-
-	fallbackMu     sync.Mutex
-	fallbackQuotas *quota.Store
-	fallbackBusy   *agybusy.Tracker
-	fallbackRelays *agentrelay.Store
 }
 
 var obsRequired = []string{
+	"hosts", "hostHomes", "sessions", "identities", "remoteHomes", "tools", "agyBusy", "relays",
 	"queue", "nudges", "owed", "keepWarm", "cacheClock", "loss", "interrupts", "background", "alerts",
 	"messages", "progress", "rt.EventSink", "rt.TurnClose", "rt.PaneProbe",
 }
@@ -153,7 +145,7 @@ func (h *obsHooks) hookDeps(r obsResolved, tracker *observed.Tracker, asks *aska
 		Roots: *w.roots, Hosts: r.hosts, Sink: c.rt.EventSink, Messages: r.messages,
 		Queue: r.queue, KeepWarm: r.keepWarm, Loss: r.loss, Nudges: r.nudges, Reconcile: r.reconcile,
 		Progress: r.progress, Claims: r.claims, Owed: r.owed, Tools: r.tools,
-		Quotas: r.quotas, QuotaIDs: r.quotaIDs, Limits: r.limits, Agy: w.agyWindow, Notices: r.notices,
+		Quotas: r.quotaWriter(), QuotaIDs: r.quotaIDs, Limits: r.limits, Agy: w.agyWindow, Notices: r.notices,
 		Permission: tracker, Asks: asks, LimitHits: c.lcErr.marks, APIErrors: c.lcErr.nudges,
 		Statusline: w.statusline, Background: w.background,
 	}
