@@ -3,8 +3,10 @@ package msgtranslate
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -326,24 +328,28 @@ func modelFallback(attempts []AttemptLog, detail *RejectDetail, lastRetro *Retro
 }
 
 func CollectRecords(dir string) []Record {
-	out := []Record{}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return out
+	return slices.AppendSeq([]Record{}, Records(dir))
+}
+
+func Records(dir string) iter.Seq[Record] {
+	return func(yield func(Record) bool) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, f := range entries {
+			name := f.Name()
+			if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, "pq-") {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			e, ok := LoadEntry(path)
+			if !ok {
+				continue
+			}
+			if rec, ok := RecordFromEntry(e, path, nil); ok && !yield(rec) {
+				return
+			}
+		}
 	}
-	for _, f := range entries {
-		name := f.Name()
-		if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, "pq-") {
-			continue
-		}
-		path := filepath.Join(dir, name)
-		e, ok := LoadEntry(path)
-		if !ok {
-			continue
-		}
-		if rec, ok := RecordFromEntry(e, path, nil); ok {
-			out = append(out, rec)
-		}
-	}
-	return out
 }
