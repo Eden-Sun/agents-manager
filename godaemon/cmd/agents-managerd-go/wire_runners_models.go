@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
@@ -18,6 +19,16 @@ func (a lateAgyModels) AgyModelsOnPane(ctx context.Context, host, exe string, ho
 
 func wireRunnersModels(c *core) {
 	models := runaux.NewModels(runaux.ModelsDeps{
+		MuseAPI: func(ctx context.Context) muse.APIConfig {
+			if c.rt.ConfigReader == nil {
+				return muse.APIConfig{}
+			}
+			snap, err := c.rt.ConfigReader.Snapshot(ctx)
+			if err != nil {
+				return muse.APIConfig{}
+			}
+			return muse.APIConfig{Enabled: snap.MuseAPI.Enabled, KeyFile: snap.MuseAPI.KeyFile}
+		},
 		Cache:   c.run.modelsCache,
 		Files:   c.rt.LocalFS,
 		Exec:    c.rt.HostExec,
