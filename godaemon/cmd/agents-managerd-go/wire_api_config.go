@@ -513,6 +513,23 @@ func (a apiConfigWriter) RemoveBotEntry(ctx context.Context, projectID, botID st
 	return convertConfigErr(svc.RemoveBotEntry(ctx, projectID, botID))
 }
 
+func (a apiConfigWriter) AddBotEntryTracked(ctx context.Context, projectID string, b config.BotCfg) ([]byte, error) {
+	svc, err := a.service()
+	if err != nil {
+		return nil, err
+	}
+	written, err := svc.AddBotEntryTracked(ctx, projectID, b)
+	return written, convertConfigErr(err)
+}
+
+func (a apiConfigWriter) RemoveBotEntryIfUnchanged(ctx context.Context, projectID, botID string, written []byte) error {
+	svc, err := a.service()
+	if err != nil {
+		return err
+	}
+	return convertConfigErr(svc.RemoveBotEntryIfUnchanged(ctx, projectID, botID, written))
+}
+
 func (a apiConfigWriter) SetBotForkFrom(ctx context.Context, projectID, botID string, forkFrom *string) error {
 	svc, err := a.service()
 	if err != nil {

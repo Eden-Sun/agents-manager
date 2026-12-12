@@ -149,3 +149,114 @@ func TestAnAdoptWhoseIDBelongsToAnotherProjectDoesNotSkipTheAdd(t *testing.T) {
 		t.Fatalf("row = %q, want child", got)
 	}
 }
+
+func TestAnExistingMemberEntrySurvivesAFailedDetach(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	id, note := "kid", "user-kept-setting"
+	if err := e.cfg.store.Update(e.ctx, func(c *config.Config) error {
+		for i := range c.Projects {
+			if c.Projects[i].ID != nil && *c.Projects[i].ID == "p1" {
+				c.Projects[i].Bots = append(c.Projects[i].Bots, config.BotCfg{ID: &id, Name: "astra", Kind: "claude", Persona: &note})
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := e.configText()
+	e.ddl("CREATE TRIGGER boom BEFORE UPDATE OF managed_by ON bots BEGIN SELECT RAISE(ABORT,'no detach'); END")
+	if _, err := e.adopt(user, "kid", `{"role":"advisor"}`); err == nil {
+		t.Fatal("detach must fail")
+	}
+	if got := e.configText(); got != before {
+		t.Fatalf("existing config changed:\n%s\nwas:\n%s", got, before)
+	}
+	if e.entry("kid") == nil || strOr(e.entry("kid").Persona) != note {
+		t.Fatal("existing user setting lost")
+	}
+}
+
+func TestAForkConflictReportsCreatedNameWithoutAResendInstruction(t *testing.T) {
+	e := newHireEnv(t)
+	e.cfg.fail["fork"] = config.ErrConfigChangedOnDisk
+	_, err := e.hire(asBot("boss"), `{"name":"fake-worker","kind":"codex","role":"specialist","track":"db","fork_from":"codex-src"}`)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict {
+		t.Fatalf("err = %v", err)
+	}
+	var id string
+	if err := e.conn.QueryRow("SELECT id FROM bots WHERE name='fake-worker' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if lc.Body["name"] != "fake-worker" || lc.Body["bot_id"] != id || lc.Body["created"] != true {
+		t.Fatalf("body = %v", lc.Body)
+	}
+	msg, _ := lc.Body["message"].(string)
+	cause, _ := lc.Body["cause"].(string)
+	if !strings.Contains(msg, "不要原樣重送") || strings.Contains(strings.ToLower(cause), "retry") || cause == "" {
+		t.Fatalf("body = %v", lc.Body)
+	}
+}
+
+func TestAnEditedNewEntrySurvivesFailedDetach(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	e.cfg.after["add"] = func() {
+		note := "user-edited-setting"
+		if err := e.cfg.store.Update(e.ctx, func(c *config.Config) error {
+			for i := range c.Projects {
+				for j := range c.Projects[i].Bots {
+					b := &c.Projects[i].Bots[j]
+					if b.ID != nil && *b.ID == "kid" {
+						b.Persona = &note
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.ddl("CREATE TRIGGER boom BEFORE UPDATE OF managed_by ON bots BEGIN SELECT RAISE(ABORT,'no detach'); END")
+	if _, err := e.adopt(user, "kid", `{"role":"advisor"}`); err == nil {
+		t.Fatal("detach must fail")
+	}
+	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
+		t.Fatalf("row = %q", got)
+	}
+	entry := e.entry("kid")
+	if entry == nil || strOr(entry.Persona) != "user-edited-setting" {
+		t.Fatalf("edited entry lost: %+v", entry)
+	}
+}
+
+func TestAnEntryCreatedBeforeTheAddIsNotReplaced(t *testing.T) {
+	e := newHireEnv(t)
+	e.richKid()
+	e.cfg.beforeTrackedAdd = func() {
+		id, note := "kid", "user-created-setting"
+		if err := e.cfg.store.Update(e.ctx, func(c *config.Config) error {
+			for i := range c.Projects {
+				if c.Projects[i].ID != nil && *c.Projects[i].ID == "p1" {
+					c.Projects[i].Bots = append(c.Projects[i].Bots, config.BotCfg{ID: &id, Name: "astra", Kind: "claude", Persona: &note})
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := e.adopt(user, "kid", `{"role":"advisor"}`)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict || lc.Body["reason"] != "member_config_failed" {
+		t.Fatalf("error = %v", err)
+	}
+	entry := e.entry("kid")
+	if entry == nil || strOr(entry.Persona) != "user-created-setting" {
+		t.Fatalf("entry lost: %+v", entry)
+	}
+	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
+		t.Fatalf("row = %q", got)
+	}
+}

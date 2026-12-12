@@ -205,21 +205,23 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 		return created, nil
 	}
 	settled := context.WithoutCancel(ctx)
+	name, _ := created["name"].(string)
 	rolePtr := &role
 	if _, err := patchBot(settled, rt, id, auth.Principal{Kind: auth.User}, &botPatch{role: &rolePtr, track: &track}); err != nil {
-		return nil, memberSetupFailed(id, err)
+		return nil, memberSetupFailed(id, name, err)
 	}
 	if b.ForkFrom != nil {
 		if err := rt.Config.SetBotForkFrom(settled, pid, id, b.ForkFrom); err != nil {
-			return nil, memberSetupFailed(id, err)
+			return nil, memberSetupFailed(id, name, err)
 		}
 	}
 	return map[string]any{"bot_id": id, "name": created["name"], "role": role}, nil
 }
 
-func memberSetupFailed(id string, err error) *ports.LcError {
+func memberSetupFailed(id, name string, err error) *ports.LcError {
 	return ports.NewLcConflict("bot_created_member_setup_failed", map[string]any{
 		"bot_id":  id,
+		"name":    name,
 		"created": true,
 		"message": "bot " + id + " 已建立，但角色、track 或 fork_from 沒有全部寫入；不要原樣重送同一個請求（會回名稱已使用），請直接修正這顆 bot 的設定",
 		"cause":   memberCause(err),
@@ -228,7 +230,7 @@ func memberSetupFailed(id string, err error) *ports.LcError {
 
 func memberCause(err error) string {
 	if errors.Is(err, config.ErrConfigChangedOnDisk) {
-		return configChangedOnDiskMessage
+		return "config.toml changed on disk; member setup was not written"
 	}
 	return err.Error()
 }
@@ -329,16 +331,34 @@ func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, 
 	if effort == nil {
 		effort = child.Effort
 	}
+	var written []byte
+	var undoer interface {
+		AddBotEntryTracked(context.Context, string, config.BotCfg) ([]byte, error)
+		RemoveBotEntryIfUnchanged(context.Context, string, string, []byte) error
+	}
+	added := false
 	if rt.Config.BotEntryJSON(ctx, child.ProjectID, id) == nil {
-		if err := rt.Config.AddBotEntry(ctx, child.ProjectID, memberCfg(child, role, track, effort)); err != nil {
+		var ok bool
+		undoer, ok = rt.Config.(interface {
+			AddBotEntryTracked(context.Context, string, config.BotCfg) ([]byte, error)
+			RemoveBotEntryIfUnchanged(context.Context, string, string, []byte) error
+		})
+		if !ok {
+			return nil, conflict("config.toml was not changed", map[string]any{"reason": "member_config_failed", "message": "config rollback is not wired"})
+		}
+		written, err = undoer.AddBotEntryTracked(ctx, child.ProjectID, memberCfg(child, role, track, effort))
+		if err != nil {
 			return nil, conflict("config.toml was not changed", map[string]any{"reason": "member_config_failed", "message": memberConfigMessage(err)})
 		}
+		added = true
 	}
 	settled := context.WithoutCancel(ctx)
 	if err := detachChild(settled, rt.Store, id, b.SessionID); err != nil {
 		slog.Error("adopt member: detaching the child failed", "bot", id, "project", child.ProjectID, "error", err)
-		if rbErr := rt.Config.RemoveBotEntry(settled, child.ProjectID, id); rbErr != nil {
-			slog.Error("adopt member: rolling back the config entry failed too; a retry will skip the add and finish the detach", "bot", id, "project", child.ProjectID, "error", rbErr)
+		if added {
+			if rbErr := undoer.RemoveBotEntryIfUnchanged(settled, child.ProjectID, id, written); rbErr != nil {
+				slog.Error("adopt member: rolling back the config entry failed too; a retry will skip the add and finish the detach", "bot", id, "project", child.ProjectID, "error", rbErr)
+			}
 		}
 		return nil, up(err)
 	}
