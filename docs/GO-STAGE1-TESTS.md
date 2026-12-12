@@ -384,6 +384,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| 搬主機用的回滾腳本在 Rust 分支 | Go 切換不需要它（#2574） | `fix/2574-project-null` |
 | codex app-server 吐出非 UTF-8 行之後又回合法回覆 | Go 跳過壞行、採信下一行；Rust 在壞行就停，判為沒有證據。只在輸出壞掉時發生 | `I/lifecycle/codexrollout/history.go` |
 | `[supervisor]` 設定不能經 `Store.Update` 寫入 | Go 回 `ErrUnportedRewrite`，Rust 可寫；目前沒找到使用者走得到的寫入路徑，手改檔案不受影響 | `I/config/store.go` |
 | 子 agent 路徑表把 `GET /api/session` 標成放行 | 實際回 403 `user_only`，與 Rust 一致；只是表標錯 | `I/deps/child.go` |
@@ -416,6 +417,5 @@
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
-| 回滾腳本收回專案（#2574） | Go 端已修合入。回滾腳本的修正在分支上（已審過）尚未進主幹；Rust 停更（2026-12-12），回滾到 Rust 時專案可能停在「已移交」，要人工確認 | 腳本：`fix/2574-project-null` 的 `scripts/ops/cutover-to-host.sh`（`de3205946`） |
 | Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
 | 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |
