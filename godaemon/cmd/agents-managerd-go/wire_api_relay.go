@@ -43,11 +43,11 @@ type apiRelayWiring struct {
 }
 
 func wireAPIRelay(c *core) {
-	sessions := apiRelaySessions{c.hosts.sessions}
+	sessions := apiRelaySessions{c.hosts.sessions, c.rt.Mode}
 	watch := live.NewRelay(c.store, apiRelayHooks{c: c, sessions: sessions}, c.rt.BgTasks)
 	cluster := &apiRelayCluster{c: c}
 	late := apiRelayQuota{c}
-	hosts := apiRelayHosts{runwire.SpawnHosts{Auth: c.hosts.authority, Sessions: c.rt.HostRuntime, Herdr: c.rt.HerdrPort}}
+	hosts := apiRelayHosts{runwire.SpawnHosts{Auth: c.hosts.authority, Sessions: c.rt.HostRuntime, Herdr: c.rt.HerdrPort}, c.rt.Mode}
 	d := &relay.Deps{
 		Store: c.store, Locks: c.run.relayLocks, Gate: c.run.spawnGate, Clock: c.rt.Clock, Mode: c.rt.Mode,
 		Prompter: apiRelayPrompter{c.lcSend.send.Orchestrator}, Turns: c.lcSend.send.Orchestrator, Announce: c.lcSend.send.Queue,
@@ -129,7 +129,10 @@ func relayRun(ctx context.Context, store *db.CoreStore, id string) (*db.Run, err
 	return run, err
 }
 
-type apiRelaySessions struct{ s *hostwire.Sessions }
+type apiRelaySessions struct {
+	s    *hostwire.Sessions
+	mode ports.Mode
+}
 
 var (
 	_ relay.HostSessions   = apiRelaySessions{}
@@ -137,15 +140,18 @@ var (
 	_ spawnhints.Sessions  = apiRelaySessions{}
 )
 
-func (apiRelaySessions) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apiRelaySessions) PortMode() ports.Mode { return p.mode }
 
 func (s apiRelaySessions) SessionForHost(_ context.Context, host string) (string, bool) {
 	return s.s.SessionForHost(host)
 }
 
-type apiRelayHosts struct{ runwire.SpawnHosts }
+type apiRelayHosts struct {
+	runwire.SpawnHosts
+	mode ports.Mode
+}
 
-func (apiRelayHosts) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apiRelayHosts) PortMode() ports.Mode { return p.mode }
 
 type apiRelayReconcile struct{ c *core }
 
@@ -187,7 +193,7 @@ func (a apiRelayActivity) PaneStillBusy(ctx context.Context, runID string) bool 
 	if err != nil || run.PaneID == nil {
 		return false
 	}
-	text, err := rtSlots{a.c}.ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, 60)
+	text, err := rtSlots(a).ReadRunPane(ctx, run.BotID, run.HerdrSession, *run.PaneID, ports.PaneReadVisible, 60)
 	return err == nil && text != nil && poller.PaneStillBusy(a.c.rt.CaptureParser, *text)
 }
 
@@ -219,7 +225,7 @@ type apiRelaySupport struct {
 
 var _ relay.SpawnSupport = apiRelaySupport{}
 
-func (apiRelaySupport) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apiRelaySupport) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (s apiRelaySupport) RouteGap(route string) string {
 	c := s.c
@@ -300,7 +306,7 @@ type apiRelayWatch struct {
 
 var _ relay.AnnounceWatch = apiRelayWatch{}
 
-func (apiRelayWatch) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apiRelayWatch) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (w apiRelayWatch) RouteGap(route string) string {
 	switch {

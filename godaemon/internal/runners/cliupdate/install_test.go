@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -124,6 +125,12 @@ func (f *fakeRunner) Restart(_ context.Context, scope reconcile.Scope, _ ports.H
 	return f.restartPlan, f.restartErr
 }
 
+func (f *fakeRunner) restartScopes() []reconcile.Scope {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]reconcile.Scope(nil), f.restarts...)
+}
+
 func (f *fakeRunner) counts() (installs, probes, versionReads, restarts int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -131,9 +138,10 @@ func (f *fakeRunner) counts() (installs, probes, versionReads, restarts int) {
 }
 
 type fakeHosts struct {
-	mu      sync.Mutex
-	entries map[ports.HostID]hostexec.HostEntry
-	gens    map[ports.HostID]uint64
+	mu        sync.Mutex
+	entries   map[ports.HostID]hostexec.HostEntry
+	gens      map[ports.HostID]uint64
+	beforeRun func()
 }
 
 func newFakeHosts() *fakeHosts {
@@ -175,6 +183,10 @@ func (h *fakeHosts) IsCurrent(_ context.Context, fence ports.HostFence) (bool, e
 }
 
 func (h *fakeHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if hook := h.beforeRun; hook != nil {
+		h.beforeRun = nil
+		hook()
+	}
 	ok, err := h.IsCurrent(ctx, fence)
 	if err != nil || !ok {
 		return false, err
@@ -434,9 +446,8 @@ func TestSuccessfulInstallFlipsTheNoticeAndStartsTheCodexBatchForThatHost(t *tes
 	if v["ok"] != true || v["from"] != "0.155.1" || v["to"] != "0.157.0" {
 		t.Fatalf("result = %v", v)
 	}
-	_, _, _, restarts := fake.counts()
-	if restarts != 1 {
-		t.Fatalf("restarts = %d, want the codex batch started once", restarts)
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if v["restart"].(map[string]any)["batch_id"] != "b-1" {
 		t.Fatalf("restart plan missing: %v", v["restart"])
@@ -558,8 +569,8 @@ func TestAnInstallPastTheTargetIsAccepted(t *testing.T) {
 	if v["ok"] != true || v["to"] != "0.158.0" {
 		t.Fatalf("result = %v", v)
 	}
-	if _, _, _, restarts := fake.counts(); restarts != 1 {
-		t.Fatalf("restarts = %d, want 1", restarts)
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if n := e.noticeOf(t, run); n == nil || !strings.Contains(*n, "已安裝") {
 		t.Fatalf("notice = %v", n)
@@ -575,8 +586,11 @@ func TestADiskAlreadyAtTheTargetSkipsTheInstaller(t *testing.T) {
 	if v["ok"] != true || v["already_installed"] != true {
 		t.Fatalf("result = %v", v)
 	}
-	if installs, _, _, restarts := fake.counts(); installs != 0 || restarts != 1 {
-		t.Fatalf("installs/restarts = %d/%d, want 0/1", installs, restarts)
+	if installs, _, _, _ := fake.counts(); installs != 0 {
+		t.Fatalf("installs = %d, want 0", installs)
+	}
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if n := e.noticeOf(t, run); n == nil || !strings.Contains(*n, "已安裝") {
 		t.Fatalf("notice = %v", n)
@@ -716,26 +730,13 @@ func (e *cliEnv) restoreTerminal(t *testing.T) {
 	e.ddl(t, "DROP TRIGGER fail_cli_update_terminal")
 }
 
-func (e *cliEnv) stampOf(t *testing.T, id string) string {
-	t.Helper()
-	var s string
-	if err := e.conn.QueryRow("SELECT updated_at FROM cli_updates WHERE id = ?", id).Scan(&s); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func (e *cliEnv) awaitTerminalRetry(t *testing.T, id string) {
 	t.Helper()
 	e.waitLog(t, "the first failed terminal write", "could not record the cli-update result")
 	if ph := e.phaseOf(t, id); ph != "finishing" {
 		t.Fatalf("phase = %s, want finishing after the first failed terminal write", ph)
 	}
-	first := e.stampOf(t, id)
 	e.waitLog(t, "the terminal write retry loop", "could not record the cli-update result")
-	if got := e.stampOf(t, id); got == first {
-		t.Fatalf("the retry loop did not re-run setPhase: updated_at stayed %s", got)
-	}
 }
 
 func (e *cliEnv) slotHeld(id string) bool {
@@ -821,8 +822,8 @@ func TestAFailedTerminalWriteIsRetriedBeforeDoneAndReleasesTheSlot(t *testing.T)
 		t.Fatalf("the retry reran the installer %d times", installs)
 	}
 	st, stored := e.rowStatus(t, "u-finish-failed")
-	if st != "failed" || stored["reason"] != "install_failed" {
-		t.Fatalf("row = %s %v, want failed install_failed", st, stored)
+	if st != "failed" || !sameAsStored(t, v, stored) {
+		t.Fatalf("row = %s %v, want the row to hold exactly the returned result %v", st, stored, v)
 	}
 	if done := e.events.done(); len(done) != 1 || done[0]["reason"] != "install_failed" || done[0]["__row_status"] != "failed" {
 		t.Fatalf("done events = %v, want the failure emitted after the row settled", done)

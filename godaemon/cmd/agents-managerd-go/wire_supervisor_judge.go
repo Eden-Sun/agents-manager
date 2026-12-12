@@ -16,7 +16,7 @@ func (s supervisorJudge) provide() supwire.JudgeHooks {
 	if w := &s.c.lcPoll; w.judgeSweep == nil || w.collisions == nil {
 		return nil
 	}
-	return judgeHooks{s.c}
+	return judgeHooks(s)
 }
 
 type judgeHooks struct{ c *core }

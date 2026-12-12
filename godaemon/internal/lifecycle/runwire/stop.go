@@ -225,7 +225,7 @@ func (t StopTrash) IsSharedHost(ctx context.Context, host ports.HostID) bool {
 	if host == LocalHost {
 		return false
 	}
-	cfg, err := LateConfig{B: t.B}.Host(ctx, host)
+	cfg, err := LateConfig(t).Host(ctx, host)
 	if err != nil {
 		slog.Warn("shared host flag unreadable; remote bot dir treated as shared and left in place", "host", host, "error", err)
 		return true

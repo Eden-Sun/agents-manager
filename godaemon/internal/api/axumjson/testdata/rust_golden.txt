@@ -1,0 +1,455 @@
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 0","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 3","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 3 column 0","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing an object at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a list at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a string at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a string at line 1 column 2","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing an object at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: name: EOF while parsing a value at line 1 column 8","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing an object at line 1 column 11","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 12","status":400}
+{"message":"Failed to parse the request body as JSON: trailing comma at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: expected `:` at line 1 column 9","status":400}
+{"message":"Failed to parse the request body as JSON: expected `,` or `}` at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: key must be a string at line 1 column 2","status":400}
+{"message":"Failed to parse the request body as JSON: key must be a string at line 1 column 2","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 3","status":400}
+{"message":"Failed to parse the request body as JSON: expected ident at line 1 column 4","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 3","status":400}
+{"message":"Failed to parse the request body as JSON: expected ident at line 1 column 5","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected ident at line 1 column 2","status":400}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 32","status":400}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 31","status":400}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 3 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: n: expected value at line 3 column 8","status":400}
+{"message":"Failed to parse the request body as JSON: name: control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0","status":400}
+{"message":"Failed to parse the request body as JSON: name: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 11","status":400}
+{"message":"Failed to parse the request body as JSON: name: invalid escape at line 1 column 11","status":400}
+{"message":"Failed to parse the request body as JSON: name: invalid escape at line 1 column 15","status":400}
+{"message":"Failed to parse the request body as JSON: name: invalid escape at line 1 column 15","status":400}
+{"message":"Failed to parse the request body as JSON: name: unexpected end of hex escape at line 1 column 16","status":400}
+{"message":"Failed to parse the request body as JSON: name: unexpected end of hex escape at line 1 column 16","status":400}
+{"message":"Failed to parse the request body as JSON: name: unexpected end of hex escape at line 1 column 17","status":400}
+{"message":"Failed to parse the request body as JSON: name: lone leading surrogate in hex escape at line 1 column 21","status":400}
+{"message":"Failed to parse the request body as JSON: name: lone leading surrogate in hex escape at line 1 column 15","status":400}
+{"ok":{"flag":false,"n":1,"name":"😀"}}
+{"ok":{"flag":false,"n":-5,"name":"中文/"}}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: key must be a string at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: n: invalid number at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: n: invalid number at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: n: invalid number at line 1 column 8","status":400}
+{"message":"Failed to parse the request body as JSON: n: invalid number at line 1 column 8","status":400}
+{"message":"Failed to parse the request body as JSON: n: invalid number at line 1 column 9","status":400}
+{"message":"Failed to parse the request body as JSON: n: expected value at line 1 column 6","status":400}
+{"message":"Failed to parse the request body as JSON: n: expected value at line 1 column 6","status":400}
+{"message":"Failed to parse the request body as JSON: n: number out of range at line 1 column 10","status":400}
+{"message":"Failed to parse the request body as JSON: n: number out of range at line 1 column 11","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `0.0`, expected i64 at line 1 column 11","status":422}
+{"message":"Failed to parse the request body as JSON: expected value at line 1 column 1","status":400}
+{"message":"Failed to parse the request body as JSON: 名: expected value at line 1 column 8","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: string \"好\", expected i64 at line 2 column 10","status":422}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 2","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: null, expected struct Basic at line 1 column 4","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: integer `1`, expected struct Basic at line 1 column 1","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: string \"s\", expected struct Basic at line 1 column 3","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: boolean `true`, expected struct Basic at line 1 column 4","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 0, expected struct Basic with 3 elements at line 1 column 2","status":422}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 2, expected struct Basic with 3 elements at line 1 column 7","status":422}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a list at line 1 column 4","status":400}
+{"message":"Failed to parse the request body as JSON: trailing comma at line 1 column 6","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: [0]: invalid type: integer `1`, expected a string at line 1 column 2","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: [1]: invalid type: string \"b\", expected i64 at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: integer `1`, expected a string at line 1 column 9","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: null, expected a string at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: boolean `true`, expected a string at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: floating point `1.5`, expected a string at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: integer `-3`, expected a string at line 1 column 10","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: sequence, expected a string at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: map, expected a string at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: string \"1\", expected i64 at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `1.0`, expected i64 at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `1.5`, expected i64 at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `1000.0`, expected i64 at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: null, expected i64 at line 1 column 20","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: sequence, expected i64 at line 1 column 16","status":422}
+{"ok":{"flag":true,"n":9223372036854775807,"name":"a"}}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid value: integer `9223372036854775808`, expected i64 at line 1 column 35","status":422}
+{"ok":{"flag":true,"n":-9223372036854775808,"name":"a"}}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `-9.223372036854776e+18`, expected i64 at line 1 column 36","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `1.8446744073709552e+19`, expected i64 at line 1 column 36","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: floating point `-0.0`, expected i64 at line 1 column 18","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: flag: invalid type: integer `1`, expected a boolean at line 1 column 26","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: flag: invalid type: string \"true\", expected a boolean at line 1 column 31","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: flag: invalid type: null, expected a boolean at line 1 column 29","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `flag` at line 1 column 18","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: duplicate field `name` at line 1 column 18","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: duplicate field `n` at line 1 column 21","status":422}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"message":"Failed to parse the request body as JSON: extra: expected value at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: extra: expected value at line 1 column 15","status":400}
+{"message":"Failed to parse the request body as JSON: extra: expected ident at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: extra: invalid number at line 1 column 12","status":400}
+{"message":"Failed to parse the request body as JSON: extra: invalid escape at line 1 column 12","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `name` at line 1 column 6","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: name: invalid type: integer `2`, expected a string at line 1 column 17","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: n: invalid type: string \"引號\\\"和\\\\與\\n換行\\u{7}\\u{200b}\", expected i64 at line 1 column 54","status":422}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":null,"f":null,"list":[],"on":false,"u":null}}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: null, expected struct Opts at line 1 column 4","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 0, expected struct Opts with 5 elements at line 1 column 2","status":422}
+{"ok":{"a":null,"f":null,"list":[],"on":false,"u":null}}
+{"message":"Failed to deserialize the JSON body into the target type: a: invalid type: integer `1`, expected a string at line 1 column 6","status":422}
+{"ok":{"a":"x","f":1.0,"list":["a"],"on":true,"u":1}}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid value: integer `-1`, expected u32 at line 1 column 7","status":422}
+{"ok":{"a":null,"f":null,"list":[],"on":false,"u":4294967295}}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid value: integer `4294967296`, expected u32 at line 1 column 15","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid type: floating point `1.5`, expected u32 at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid type: string \"1\", expected u32 at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: f: invalid type: string \"1\", expected f64 at line 1 column 8","status":422}
+{"ok":{"a":null,"f":null,"list":[],"on":false,"u":null}}
+{"ok":{"a":null,"f":100.0,"list":[],"on":false,"u":null}}
+{"ok":{"a":null,"f":-0.0,"list":[],"on":false,"u":null}}
+{"ok":{"a":null,"f":0.1,"list":[],"on":false,"u":null}}
+{"message":"Failed to parse the request body as JSON: f: number out of range at line 1 column 10","status":400}
+{"ok":{"a":null,"f":1.2345678901234568e+29,"list":[],"on":false,"u":null}}
+{"message":"Failed to deserialize the JSON body into the target type: f: invalid type: boolean `true`, expected f64 at line 1 column 9","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list: invalid type: null, expected a sequence at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list: invalid type: map, expected a sequence at line 1 column 8","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list: invalid type: string \"a\", expected a sequence at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list[0]: invalid type: integer `1`, expected a string at line 1 column 10","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list[1]: invalid type: null, expected a string at line 1 column 17","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: list[2]: invalid type: integer `3`, expected a string at line 1 column 18","status":422}
+{"message":"Failed to parse the request body as JSON: list: expected `,` or `]` at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: list: EOF while parsing a list at line 1 column 16","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: on: invalid type: null, expected a boolean at line 1 column 10","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: on: invalid type: integer `0`, expected a boolean at line 1 column 7","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 1, expected struct Opts with 5 elements at line 1 column 5","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 2, expected struct Opts with 5 elements at line 1 column 7","status":422}
+{"ok":{"a":"x","f":2.5,"list":[],"on":false,"u":1}}
+{"ok":{"a":"x","f":2.5,"list":["l"],"on":false,"u":1}}
+{"ok":{"a":"x","f":2.5,"list":["l"],"on":true,"u":1}}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 23","status":400}
+{"ok":{"a":null,"f":null,"list":[],"on":false,"u":null}}
+{"message":"Failed to deserialize the JSON body into the target type: duplicate field `a` at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid type: sequence, expected u32 at line 1 column 5","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: u: invalid type: map, expected u32 at line 1 column 5","status":422}
+{"message":"Failed to parse the request body as JSON: a: expected ident at line 1 column 9","status":400}
+{"message":"Failed to parse the request body as JSON: a: expected ident at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: u: expected ident at line 1 column 9","status":400}
+{"ok":{"inner":{"x":1},"items":[{"x":2}],"m":{"k":3}}}
+{"message":"Failed to deserialize the JSON body into the target type: inner.x: invalid value: integer `256`, expected u8 at line 1 column 17","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: inner.x: invalid value: integer `-1`, expected u8 at line 1 column 16","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: inner.x: invalid type: string \"1\", expected u8 at line 1 column 17","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: inner: missing field `x` at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: inner: invalid type: null, expected struct Inner at line 1 column 13","status":422}
+{"ok":{"inner":{"x":7},"items":[{"x":1},{"x":2}],"m":{}}}
+{"message":"Failed to deserialize the JSON body into the target type: inner: invalid length 0, expected struct Inner with 1 element at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: inner: invalid type: integer `5`, expected struct Inner at line 1 column 10","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: items[1].x: invalid value: integer `300`, expected u8 at line 1 column 42","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: items[1]: missing field `x` at line 1 column 41","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: items[1]: invalid type: integer `7`, expected struct Inner at line 1 column 35","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: items: invalid type: map, expected a sequence at line 1 column 25","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: m: invalid type: sequence, expected a map at line 1 column 32","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: m.b: invalid type: string \"c\", expected i64 at line 1 column 46","status":422}
+{"ok":{"inner":{"x":1},"items":[],"m":{"a":2}}}
+{"message":"Failed to parse the request body as JSON: m.?: key must be a string at line 1 column 34","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: m.a: invalid type: floating point `1.5`, expected i64 at line 1 column 40","status":422}
+{"message":"Failed to parse the request body as JSON: items: EOF while parsing a list at line 1 column 33","status":400}
+{"message":"Failed to parse the request body as JSON: items: EOF while parsing a value at line 1 column 34","status":400}
+{"message":"Failed to parse the request body as JSON: items[0].x: EOF while parsing a value at line 1 column 31","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: inner: duplicate field `x` at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: m.點.號: invalid type: string \"v\", expected i64 at line 1 column 46","status":422}
+{"ok":{"inner":{"x":1},"items":[{"x":2}],"m":{"a":1}}}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 2, expected struct Nested with 3 elements at line 1 column 11","status":422}
+{"message":"Failed to parse the request body as JSON: [1][0]: trailing characters at line 1 column 10","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: [1][0].x: invalid type: string \"b\", expected u8 at line 1 column 18","status":422}
+{"message":"Failed to parse the request body as JSON: inner.z: invalid number at line 1 column 30","status":400}
+{"ok":{"a":"x","b":null}}
+{"ok":{"a":"x","b":true}}
+{"message":"Failed to deserialize the JSON body into the target type: c: unknown field `c`, expected `a` or `b` at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: c: unknown field `c`, expected `a` or `b` at line 1 column 4","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: b: invalid type: integer `1`, expected a boolean at line 1 column 6","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `a` at line 1 column 2","status":422}
+{"ok":{"a":"x","b":true}}
+{"message":"Failed to deserialize the JSON body into the target type: invalid length 1, expected struct Strict with 2 elements at line 1 column 5","status":422}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 11","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: : unknown field ``, expected `a` or `b` at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: 引\"號: unknown field `引\"號`, expected `a` or `b` at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: duplicate field `a` at line 1 column 12","status":422}
+{"ok":{"v":null}}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `v` at line 1 column 2","status":422}
+{"ok":{"v":1}}
+{"ok":{"v":1.0}}
+{"ok":{"v":-0.0}}
+{"ok":{"v":-0.0}}
+{"ok":{"v":100.0}}
+{"ok":{"v":18446744073709551615}}
+{"ok":{"v":1.8446744073709552e+19}}
+{"ok":{"v":-9223372036854775808}}
+{"ok":{"v":-9.223372036854776e+18}}
+{"ok":{"v":0.1}}
+{"ok":{"v":1e-7}}
+{"ok":{"v":1e+16}}
+{"ok":{"v":1.7976931348623157e+308}}
+{"ok":{"v":5e-324}}
+{"message":"Failed to parse the request body as JSON: v: number out of range at line 1 column 10","status":400}
+{"ok":{"v":{"a":2,"b":3}}}
+{"ok":{"v":[1,"a",null,true,{"z":[]}]}}
+{"ok":{"v":"\u0000\u001f<>& "}}
+{"message":"Failed to parse the request body as JSON: v[2]: expected value at line 1 column 11","status":400}
+{"message":"Failed to parse the request body as JSON: v.?: trailing comma at line 1 column 13","status":400}
+{"message":"Failed to parse the request body as JSON: v: expected `:` at line 1 column 11","status":400}
+{"message":"Failed to parse the request body as JSON: v: expected `,` or `]` at line 1 column 9","status":400}
+{"message":"Failed to parse the request body as JSON: v[0]: expected value at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: v.?: key must be a string at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: v.?: key must be a string at line 1 column 7","status":400}
+{"message":"Failed to parse the request body as JSON: v: expected ident at line 1 column 9","status":400}
+{"ok":{"v":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}
+{"ok":{"v":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}}
+{"message":"Failed to parse the request body as JSON: v[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]: recursion limit exceeded at line 1 column 132","status":400}
+{"message":"Failed to parse the request body as JSON: v[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]: recursion limit exceeded at line 1 column 132","status":400}
+{"message":"Failed to parse the request body as JSON: v[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0]: recursion limit exceeded at line 1 column 132","status":400}
+{"ok":{"v":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}
+{"message":"Failed to parse the request body as JSON: v.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a: recursion limit exceeded at line 1 column 636","status":400}
+{"ok":{"v":1}}
+{"message":"Failed to parse the request body as JSON: x: expected value at line 1 column 306","status":400}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 0","status":400}
+{"ok":null}
+{"ok":1}
+{"ok":"a"}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a list at line 1 column 4","status":400}
+{"message":"Failed to parse the request body as JSON: trailing characters at line 1 column 9","status":400}
+{"message":"Failed to parse the request body as JSON: [0]: expected value at line 1 column 2","status":400}
+{"ok":{"a":{},"b":[]}}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 2","status":400}
+{"ok":{"folder":{"kind":"new","name":"x"}}}
+{"ok":{"folder":{"kind":"new","name":"x"}}}
+{"ok":{"folder":{"kind":"existing","path":"/a"}}}
+{"message":"Failed to deserialize the JSON body into the target type: folder: missing field `name` at line 1 column 25","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: missing field `name` at line 1 column 37","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder.kind: unknown variant `other`, expected `new` or `existing` at line 1 column 25","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder.kind: invalid type: integer `1`, expected variant identifier at line 1 column 19","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder.kind: invalid type: null, expected variant identifier at line 1 column 22","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: missing field `kind` at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: missing field `kind` at line 1 column 22","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: null, expected internally tagged enum ShareFolderIn at line 1 column 14","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: string \"new\", expected internally tagged enum ShareFolderIn at line 1 column 15","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: missing field `kind` at line 1 column 12","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid length 0, expected struct variant ShareFolderIn::New with 1 element at line 1 column 18","status":422}
+{"ok":{"folder":{"kind":"new","name":"x"}}}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: map, expected a string at line 1 column 31","status":422}
+{"ok":{"folder":{"kind":"existing","path":"/a"}}}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: integer `1`, expected a string at line 1 column 20","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder[0]: unknown variant `other`, expected `new` or `existing` at line 1 column 18","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid length 2, expected 1 element in sequence at line 1 column 26","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: duplicate field `kind` at line 1 column 30","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: integer `1`, expected a string at line 1 column 34","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: integer `1`, expected a string at line 1 column 34","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: folder: duplicate field `name` at line 1 column 47","status":422}
+{"ok":{"folder":{"kind":"new","name":"a"}}}
+{"message":"Failed to parse the request body as JSON: folder.?: EOF while parsing an object at line 1 column 34","status":400}
+{"message":"Failed to parse the request body as JSON: folder.name: expected value at line 1 column 32","status":400}
+{"message":"Failed to parse the request body as JSON: folder.kind: expected ident at line 1 column 20","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: folder: invalid type: integer `7`, expected internally tagged enum ShareFolderIn at line 1 column 11","status":422}
+{"message":"Failed to deserialize the JSON body into the target type: missing field `folder` at line 1 column 2","status":422}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"ok":null}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"ok":{"flag":true,"n":1,"name":"a"}}
+{"ok":{"a":"x","f":null,"list":[],"on":false,"u":null}}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Expected request with `Content-Type: application/json`","status":415}
+{"message":"Failed to parse the request body as JSON: EOF while parsing a value at line 1 column 0","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: invalid type: null, expected struct Opts at line 1 column 4","status":422}
+{"message":"Failed to parse the request body as JSON: EOF while parsing an object at line 1 column 1","status":400}
+{"message":"Failed to deserialize the JSON body into the target type: a: invalid type: integer `1`, expected a string at line 1 column 6","status":422}
+{"ok":null}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize query string: missing field `need`","status":400}
+{"ok":{"i":null,"need":"","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize query string: duplicate field `need`","status":400}
+{"ok":{"i":-5,"need":"a","on":true,"opt":"c","text":"b","u":7}}
+{"message":"Failed to deserialize query string: missing field `need`","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: i: cannot parse integer from empty string","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"ok":{"i":9223372036854775807,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize query string: i: number too large to fit in target type","status":400}
+{"message":"Failed to deserialize query string: i: number too small to fit in target type","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: u: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: u: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: u: number too large to fit in target type","status":400}
+{"message":"Failed to deserialize query string: u: cannot parse integer from empty string","status":400}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":7}}
+{"message":"Failed to deserialize query string: on: provided string was not `true` or `false`","status":400}
+{"message":"Failed to deserialize query string: on: provided string was not `true` or `false`","status":400}
+{"message":"Failed to deserialize query string: on: provided string was not `true` or `false`","status":400}
+{"ok":{"i":null,"need":"a","on":false,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a b c","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"中文","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"%zz","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"�","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"%","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":1,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a=b","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":"","text":"","u":null}}
+{"message":"Failed to deserialize query string: duplicate field `i`","status":400}
+{"message":"Failed to deserialize query string: duplicate field `text`","status":400}
+{"ok":{"i":null,"need":"a;i=1","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"message":"Failed to deserialize query string: i: invalid digit found in string","status":400}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize form body: missing field `need`","status":422}
+{"ok":{"i":null,"need":"","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize form body: duplicate field `need`","status":422}
+{"ok":{"i":-5,"need":"a","on":true,"opt":"c","text":"b","u":7}}
+{"message":"Failed to deserialize form body: missing field `need`","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: cannot parse integer from empty string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"ok":{"i":9223372036854775807,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize form body: i: number too large to fit in target type","status":422}
+{"message":"Failed to deserialize form body: i: number too small to fit in target type","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: u: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: u: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: u: number too large to fit in target type","status":422}
+{"message":"Failed to deserialize form body: u: cannot parse integer from empty string","status":422}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":7}}
+{"message":"Failed to deserialize form body: on: provided string was not `true` or `false`","status":422}
+{"message":"Failed to deserialize form body: on: provided string was not `true` or `false`","status":422}
+{"message":"Failed to deserialize form body: on: provided string was not `true` or `false`","status":422}
+{"ok":{"i":null,"need":"a","on":false,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a b c","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"中文","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"%zz","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"�","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"%","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":1,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a=b","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":"","text":"","u":null}}
+{"message":"Failed to deserialize form body: duplicate field `i`","status":422}
+{"message":"Failed to deserialize form body: duplicate field `text`","status":422}
+{"ok":{"i":null,"need":"a;i=1","on":null,"opt":null,"text":"","u":null}}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Failed to deserialize form body: i: invalid digit found in string","status":422}
+{"message":"Form requests must have `Content-Type: application/x-www-form-urlencoded`","status":415}
+{"message":"Form requests must have `Content-Type: application/x-www-form-urlencoded`","status":415}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Form requests must have `Content-Type: application/x-www-form-urlencoded`","status":415}
+{"ok":{"i":null,"need":"a","on":null,"opt":null,"text":"","u":null}}
+{"message":"Form requests must have `Content-Type: application/x-www-form-urlencoded`","status":415}
+[true,"這個問題我們需要修復一下，修復之後請再執行測試，確認沒有問題了再告訴我們。"]
+[false,"這個問題我們需要修復一下，修復之後請再執行測試。"]
+[false,"國會の議論を見て、會議の內容を社員に共有しました。ありがとうございます。"]
+[false,"I fixed the parser bug and re-ran every test."]
+[false,"好"]
+[false,""]
+[false,"   \n"]
+[false,"這"]
+[false,"這個"]
+[true,"個個個"]
+[true,"軟體和硬體的預設設定"]
+[true,"滑鼠、印表機、網路、資料庫、伺服器、程式、程式碼"]
+[true,"頭髮與發展，乾淨與幹部，後來與皇后，麵條與表面"]
+[true,"裡面、公里、這裡；只有一隻；臺灣的颱風"]
+[true,"理髮師發現皇后在後面"]
+[true,"複雜、重複、複習、反覆"]
+[true,"鐘錶和表示、一種鍾、鍾情"]
+[true,"他說：“這樣可以嗎？”‘可以’"]
+[true,"資訊、影片、音訊、部落格、快取、記憶體、硬碟、執行緒、程序、介面、物件、變數、函式、字串"]
+[true,"登入、註冊、使用者名稱、密碼、郵箱、連結、點選、選單、視窗、螢幕"]
+[true,"執行 `这个命令` 然後看 https://example.com/这个 結果，這個問題就好了。"]
+[true,"```\n这个代码\n```\n這個說明"]
+[false,"```rust\n这个没有结尾"]
+[true,"行內 `沒有結尾 的這個問題我們"]
+[false,"見 http://a.b/这里，以后"]
+[true,"多行\n這個\r\n那個\t還有"]
+[false,"這個 bug is in the parser, we should fix it before the next release of the tool"]
+[true,"我們 use 這個 tool 來 fix 問題"]
+[true,"😀這個表情👍沒問題"]
+[false,"㐀𠀀這個生僻字"]
+[true,"這個問題混合繁簡"]
+[true,"雲端計算、雲端、人云亦云"]
+[true,"準備、批准、標準"]
+[false,"製造與制度"]
+[true,"關係、系統、聯絡"]
+[false,"瞭解、明瞭、為了"]
+[false,"著急、看著、著名"]
+[true,"佔領、占卜"]
+[false,"徵求、象徵"]
+[false,"游泳、旅遊"]
+[false,"松樹、放鬆"]
+[false,"谷歌、山谷"]
+[false,"餘下、剩餘"]
+[true,"鬥爭、一斗米"]
+[false,"採取、採用、精彩"]
+[false,"志願、雜誌"]
+[false,"注意、註釋"]
+[false,"週末、周圍"]
+[true,"~~~\n這個\n~~~\n那個問題"]
+[true,"# 標題\n\n- 這個列表\n- 第二項：修復\n\n| 表格 | 內容 |\n|---|---|\n| 這裡 | 那裡 |"]
+[true,"<b>這個</b> 與 &amp; 符號"]
+[true,"這個問題https://x.y/路径?查询=这个#片段后面的这个"]
+[true,"ftp://這個 www.這個.com 這個郵箱@例子.com"]
