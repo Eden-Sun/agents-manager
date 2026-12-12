@@ -132,3 +132,18 @@ func TestExternalRewritesAndOwnWritesAreBothLogged(t *testing.T) {
 		}
 	}
 }
+
+func TestRefererAuditKeepsOnlyAnHTTPOrigin(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"https://fake-user:fake-pass@example.test:8443/p/fake-secret?code=fake-code#fake-fragment", "https://example.test:8443"},
+		{"http://[::1]:8080/fake-secret", "http://[::1]:8080"},
+		{"https://EXAMPLE.test:443/fake-secret", "https://example.test"},
+		{"/fake-secret?code=fake-code", "-"},
+		{"https://example.test:bad/fake-secret", "-"},
+		{"javascript:fake-secret", "-"},
+	} {
+		if got := refererOrigin(tc.input); got != tc.want {
+			t.Errorf("origin = %q, want %q", got, tc.want)
+		}
+	}
+}

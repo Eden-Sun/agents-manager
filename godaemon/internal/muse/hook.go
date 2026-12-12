@@ -33,9 +33,10 @@ var LocalOnlyEvents = [...]string{"PostLLMCall"}
 var postLLMKeep = [...]string{"hook_event_name", "session_id", "turn_id", "prompt_id", "model", "usage"}
 
 const (
-	CarriedUserText = "agm_user_text"
-	HooksFile       = "muse-hooks.json"
-	RunEnvDir       = "muse-hook-env"
+	CarriedUserText    = "agm_user_text"
+	StopFollowupPrefix = "muse-stop-followup:"
+	HooksFile          = "muse-hooks.json"
+	RunEnvDir          = "muse-hook-env"
 
 	hookTimeoutSecs = 5
 	sessionLogTail  = 2 * 1024 * 1024

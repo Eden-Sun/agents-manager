@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -663,7 +664,7 @@ func TestTheCacheWindowStartsWhenTheAnswerIsStoredNotWhenTheQueryBegan(t *testin
 		if strings.Contains(cmd, "gh issue list") {
 			return ok("[]")
 		}
-		return ok("vendor/z|git@github.com:o/z.git\n")
+		return ok("vendor/z\x00git@github.com:o/z.git\x00")
 	}
 	p := db.Project{ID: "p", Host: LocalHost, Path: "/repo/p"}
 	list := func() {
@@ -701,7 +702,7 @@ func TestSubmodulesAreParsedSortedAndCached(t *testing.T) {
 	e := newEnv(t)
 	e.project("p", LocalHost, "/repo/p")
 	e.exec.run = func(string, string) (ports.ExecResult, error) {
-		return ok("vendor/z|git@github.com:o/z.git\n/a dir/|\n../bad|git@github.com:o/x.git\nnoise\n")
+		return ok("vendor/z\x00git@github.com:o/z.git\x00/a dir/\x00\x00../bad\x00git@github.com:o/x.git\x00noise\x00partial")
 	}
 	p := db.Project{ID: "p", Host: LocalHost, Path: "/repo/p"}
 	subs, er := e.g.ListSubmodules(e.ctx, p, false)
@@ -726,6 +727,50 @@ func TestSubmodulesAreParsedSortedAndCached(t *testing.T) {
 	}
 }
 
+func TestSubmoduleListPreservesGitConfigPaths(t *testing.T) {
+	for _, tc := range []struct{ name, section, path string }{
+		{"spaces", "module with spaces", "lib/module with spaces"},
+		{"pipe", "module", "lib/a|b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath("git"); err != nil {
+				t.Skip("git is required")
+			}
+			e := newEnv(t)
+			root := t.TempDir()
+			gitEnv := append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+			run := func(name string, args ...string) ([]byte, error) {
+				c := exec.Command(name, args...)
+				c.Env = gitEnv
+				c.Dir = root
+				return c.CombinedOutput()
+			}
+			git := func(args ...string) {
+				t.Helper()
+				if out, err := run("git", args...); err != nil {
+					t.Fatalf("git %q: %v\n%s", args, err, out)
+				}
+			}
+			git("config", "--file", ".gitmodules", "submodule."+tc.section+".path", tc.path)
+			git("init", "--quiet", tc.path)
+			git("-C", tc.path, "remote", "add", "origin", "https://github.com/fake-owner/fake-repo.git")
+			e.exec.run = func(_, script string) (ports.ExecResult, error) {
+				out, err := run("/bin/sh", "-c", script)
+				return ports.ExecResult{Stdout: string(out)}, err
+			}
+			e.project("p", LocalHost, root)
+			_, gh, err := e.g.projectWithGitHub(e.ctx, "p", tc.path)
+			if err != nil || gh.Slug() != "fake-owner/fake-repo" {
+				t.Fatalf("resolve %q: %+v, %v", tc.path, gh, err)
+			}
+			subs, err := e.g.ListSubmodules(e.ctx, db.Project{ID: "p", Host: LocalHost, Path: root}, false)
+			if err != nil || len(subs) != 1 || subs[0].Path != tc.path || subs[0].GitHub == nil || *subs[0].GitHub != gh {
+				t.Fatalf("list %q: %+v, %v", tc.path, subs, err)
+			}
+		})
+	}
+}
+
 func TestScriptsSQLAndConstantsAreVerbatim(t *testing.T) {
 	b, err := os.ReadFile("../../../crates/am-base/src/github.rs")
 	if err != nil {
@@ -742,11 +787,6 @@ func TestScriptsSQLAndConstantsAreVerbatim(t *testing.T) {
 		`pub const PATH_FIX: &str = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH\"\n\
 export NO_COLOR=1\nunset CLICOLOR_FORCE FORCE_COLOR CLICOLOR 2>/dev/null\n";`,
 		`format!("{PATH_FIX}git -C {} remote get-url origin 2>/dev/null", sh_quote(path))`,
-		`"{PATH_FIX}cd {} || exit 0\n\
-         test -f .gitmodules || exit 0\n\
-         git config --file .gitmodules --get-regexp '^submodule\\..*\\.path$' 2>/dev/null | sed 's/^[^ ]* //' | while IFS= read -r p; do\n\
-           printf '%s|%s\\n' \"$p\" \"$(test -e \"$p/.git\" && git -C \"$p\" remote get-url origin 2>/dev/null)\"\n\
-         done",`,
 		`"{PATH_FIX}gh issue list --repo {} --state {state} --limit {limit} --json number,title,state,labels,url,updatedAt,author,body",`,
 		`cmd.push_str(&format!(" --search {}", sh_quote(q)));`,
 		`"{PATH_FIX}gh issue view {number} --repo {} --json number,title,state,labels,url,updatedAt,author,body",`,
@@ -757,6 +797,29 @@ export NO_COLOR=1\nunset CLICOLOR_FORCE FORCE_COLOR CLICOLOR 2>/dev/null\n";`,
 		if !strings.Contains(src, lit) {
 			t.Errorf("github.rs drifted: %s", lit)
 		}
+	}
+	e := newEnv(t)
+	e.exec.run = func(_, script string) (ports.ExecResult, error) {
+		want := PathFix + `cd '/repo/with space' || exit 0
+test -f .gitmodules || exit 0
+git config -z --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/null | xargs -0 sh -c '
+    newline=$(printf "\n_")
+    newline=${newline%_}
+    for entry do
+        case "$entry" in
+            *"$newline"*) p=${entry#*"$newline"} ;;
+            *) continue ;;
+        esac
+        printf "%s\000%s\000" "$p" "$(test -e "$p/.git" && git -C "$p" remote get-url origin 2>/dev/null)"
+    done
+' sh`
+		if script != want {
+			t.Errorf("submodule list script drifted:\n got %q\nwant %q", script, want)
+		}
+		return ok("")
+	}
+	if _, err := e.g.ListSubmodules(e.ctx, db.Project{ID: "p", Host: LocalHost, Path: "/repo/with space"}, true); err != nil || e.exec.count() != 1 {
+		t.Fatalf("submodule list script calls = %d, error = %v", e.exec.count(), err)
 	}
 	b, err = os.ReadFile("../../../crates/am-base/src/db.rs")
 	if err != nil {

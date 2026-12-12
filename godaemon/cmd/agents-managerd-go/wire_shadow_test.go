@@ -70,7 +70,8 @@ func usesByFunc(t *testing.T) (map[string][]string, map[string]int) {
 func TestShadowEntryPointsAreReachedOnlyThroughBuildCoreInShadowDBMode(t *testing.T) {
 	uses, guarded := usesByFunc(t)
 	want := map[string]string{
-		"openShadowPool":    "wire.go:buildCore",
+		"openShadowPool":    "wire.go:newShadowCore",
+		"newShadowCore":     "wire.go:buildCore",
 		"newRuntimeSet":     "wire.go:buildCore",
 		"shadowReplayPorts": "wire_ports.go:newRuntimeSet",
 		"buildCore":         "main.go:serve",

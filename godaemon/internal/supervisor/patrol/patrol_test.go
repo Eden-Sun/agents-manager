@@ -672,3 +672,24 @@ func TestSanitizedStateKeepsInboxIntegersFromDB(t *testing.T) {
 		t.Fatalf("projected payload = %s (%v), want %s", raw, err, want)
 	}
 }
+
+func TestX2SanitizedStateRejectsUndecodableBot(t *testing.T) {
+	ctx := t.Context()
+	h := newHarness(t, false)
+	seedBot(t, h.s, "bot-ok")
+	seedBot(t, h.s, "bot-bad")
+	state, err := h.svc.SanitizedState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bots, ok := state["bots"].([]any); !ok || len(bots) != 2 {
+		t.Fatalf("before corruption, got bots %#v", state["bots"])
+	}
+
+	execSQL(t, h.s, "UPDATE bots SET name=CAST(X'FF' AS TEXT) WHERE id='bot-bad'")
+	state, err = h.svc.SanitizedState(ctx)
+	var lc *ports.LcError
+	if state != nil || !errors.Is(err, db.ErrColumnDecode) || !errors.As(err, &lc) || lc.Kind != ports.LcUpstream {
+		t.Fatalf("got state %v and error %v, want no state and an upstream column decode error", state, err)
+	}
+}

@@ -7,7 +7,7 @@ afterEach(unmountAll)
 before(setupDom)
 after(teardownDom)
 
-const SETTINGS = { enabled: false, projects: [], model: 'jev-1.13.0', key_present: false, key_error: null }
+const SETTINGS = { enabled: false, projects: [], model: 'jev-1.14.0', key_present: false, key_error: null }
 
 function stubApi(routes: Record<string, { status: number; body?: unknown }>) {
   globalThis.fetch = (async (input: string) => {
@@ -27,7 +27,7 @@ test('JudgePanel: 分「設定｜帳本」兩個子分頁，預設停在設定�
       body: {
         enabled: false,
         projects: [],
-        model: 'jev-1.13.0',
+        model: 'jev-1.14.0',
         rows: [
           {
             id: 'r-1',

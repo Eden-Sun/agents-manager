@@ -16,7 +16,7 @@ export interface JudgeSettingsPatch {
   token?: string
 }
 
-let mockState: JudgeSettings = { enabled: false, projects: [], model: 'jev-1.13.0', key_present: false, key_error: 'key file unreadable' }
+let mockState: JudgeSettings = { enabled: false, projects: [], model: 'jev-1.14.0', key_present: false, key_error: 'key file unreadable' }
 
 function parse(raw: unknown): JudgeSettings | null {
   if (typeof raw !== 'object' || raw === null) return null
@@ -134,7 +134,7 @@ function parseShadow(raw: unknown): JudgeShadow | null {
 }
 
 export async function fetchJudgeShadow(limit = 200): Promise<JudgeShadow | null> {
-  if (rawTransport.mock) return { enabled: false, projects: [], model: 'jev-1.13.0', rows: [] }
+  if (rawTransport.mock) return { enabled: false, projects: [], model: 'jev-1.14.0', rows: [] }
   try {
     return parseShadow(await rawTransport.request('GET', `/judge/shadow?limit=${limit}`))
   } catch (e) {

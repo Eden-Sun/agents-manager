@@ -3,9 +3,9 @@ package dbview
 import (
 	"database/sql"
 	"encoding/json"
-	"io"
-	"strings"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 type RowScanner interface {
@@ -29,16 +29,8 @@ func NullInt(n sql.NullInt64) *int64 {
 }
 
 func DecodeKeepNumbers(raw string) (any, bool) {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, false
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, false
-	}
-	return v, true
+	v, err := serdejson.DecodeAny(raw)
+	return v, err == nil
 }
 
 func JSONOrNull(raw string) any {
@@ -46,7 +38,11 @@ func JSONOrNull(raw string) any {
 	if !ok {
 		return nil
 	}
-	return v
+	normalized, err := serdejson.MarshalSorted(v)
+	if err != nil {
+		return nil
+	}
+	return json.RawMessage(normalized)
 }
 
 func RunnerValue(raw sql.NullString) any {

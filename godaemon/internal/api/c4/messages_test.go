@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -444,5 +445,19 @@ func TestMessagesFiltersPreserveQueryTextAndUseLastValue(t *testing.T) {
 	rec = do(h, base+"role=%&role=system", asUser())
 	if rec.Code != http.StatusOK || !reflect.DeepEqual(msgIDs(t, rec.Body.String()), []string{"m9"}) {
 		t.Errorf("last valid role: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMessagePageBytesMatchWholeEncoder(t *testing.T) {
+	const id = "a<&>"
+	const conv = "c\"\n"
+	turns := []turn{{ID: "t&1"}}
+	for _, page := range [][]map[string]any{{}, {messageJSON(message{ID: id, Content: strings.Repeat("<>&\n字", 2048)}), messageJSON(message{Content: "\xff"})}} {
+		got, want := httptest.NewRecorder(), httptest.NewRecorder()
+		writeMessages(got, id, conv, true, page, turns, 0)
+		writeJSON(want, http.StatusOK, map[string]any{"bot_id": id, "conversation_id": conv, "has_more": true, "messages": page, "turns": turns})
+		if got.Code != http.StatusOK || got.Body.String() != want.Body.String() {
+			t.Fatalf("page of %d messages changed wire bytes", len(page))
+		}
 	}
 }

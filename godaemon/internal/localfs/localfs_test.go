@@ -35,6 +35,24 @@ func TestOSFSIsLiveMode(t *testing.T) {
 	}
 }
 
+func TestLiveAppendLogFollowsExistingLogSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	log := filepath.Join(dir, "update.log")
+	if err := os.WriteFile(target, []byte("existing\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := symlinkOS(target, log); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendLog(New(), log, "new\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "existing\nnew\n" {
+		t.Fatalf("target = %q, error = %v", got, err)
+	}
+}
+
 func TestAtomicWriteCollisionNeverDeletesExistingFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "x")

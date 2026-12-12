@@ -1,70 +1,125 @@
-import json, os, re, shutil, subprocess, sys, tempfile, uuid
-def out(obj):
-    print(json.dumps(obj))
-    sys.exit(0)
-home = os.environ.get("HOME", "")
-if not os.path.isabs(home):
-    out({"error": "no_home"})
-shell = os.path.basename(os.environ.get("SHELL", ""))
-if shell not in ("zsh", "bash"):
-    out({"error": "unknown_shell"})
-rc = os.path.join(home, ".zshrc" if shell == "zsh" else ".bashrc")
-if os.path.islink(rc):
-    out({"error": "symlink"})
-existed = os.path.exists(rc)
-text = ""
-if existed:
-    if not os.path.isfile(rc):
-        out({"error": "not_a_file"})
-    with open(rc, encoding="utf-8") as f:
-        text = f.read()
-req = json.loads(sys.stdin.read())
-results = []
-to_add = []
-for it in req.get("items", []):
-    name = it["name"]
-    created = []
-    if it.get("alias_line"):
-        if re.search(r"^\s*(alias\s+)?" + re.escape(name) + r"=", text, re.M):
-            results.append({"name": name, "status": "skipped", "reason": "already_exists", "created_dirs": []})
+import json
+import shutil
+import subprocess
+import uuid
+
+def write_new(directory, name, content, mode):
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+    try:
+        with os.fdopen(fd, "wb") as dest:
+            dest.write(content)
+            dest.flush()
+            os.fchmod(dest.fileno(), mode)
+            os.fsync(dest.fileno())
+    except BaseException:
+        os.unlink(name, dir_fd=directory)
+        raise
+
+def verify_rc(directory, rc, original, data):
+    if read_rc(directory, rc) != (original, data):
+        raise Refused("rc_changed")
+
+def commit(home, directory, shell, req):
+    rc = ".zshrc" if shell == "zsh" else ".bashrc"
+    original, data = read_rc(directory, rc)
+    existing = {}
+    for text in data.decode("utf-8", "surrogateescape").split("\n"):
+        name, line = definition(text)
+        if name is not None and (name not in existing or existing[name] is not None):
+            existing[name] = line
+    results = []
+    additions = []
+    dirs = []
+    for item in req["items"]:
+        name = item["name"]
+        row = {"name": name, "status": "created", "reason": None, "created_dirs": []}
+        results.append(row)
+        if name in existing:
+            row["status"] = "skipped"
+            row["reason"] = "alias_contains_credentials" if existing[name] is None else "already_exists"
             continue
-        to_add.append(it["alias_line"])
-    for d in it.get("dirs", []):
-        if not d.startswith("$HOME/"):
-            out({"error": "bad_dir"})
-        rel = d[len("$HOME/"):]
-        parts = [seg for seg in rel.split("/") if seg]
-        if not parts or any(seg in (".", "..") for seg in parts):
-            out({"error": "bad_dir"})
-        p = os.path.abspath(os.path.join(home, *parts))
-        if os.path.commonpath([os.path.abspath(home), p]) != os.path.abspath(home) or p == os.path.abspath(home):
-            out({"error": "bad_dir"})
-        if os.path.islink(p):
-            out({"error": "symlink"})
-        if not os.path.isdir(p):
-            os.makedirs(p, mode=0o700)
-            created.append(d)
-    results.append({"name": name, "status": "created", "reason": None, "created_dirs": created})
-backup = None
-if to_add:
-    if existed:
-        bdir = os.path.join(home, ".config", "agents-manager", "shell-alias-backups")
-        os.makedirs(bdir, mode=0o700, exist_ok=True)
-        backup = os.path.join(bdir, shell + "rc-" + uuid.uuid4().hex + ".bak")
-        fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(text)
-    mode = (os.stat(rc).st_mode & 0o777) if existed else 0o600
-    new = text + ("" if text == "" or text.endswith("\n") else "\n") + "".join(l + "\n" for l in to_add)
-    checker = shutil.which(shell)
-    if checker is None:
-        out({"error": "syntax_check_unavailable"})
-    fd, tmp = tempfile.mkstemp(dir=home, prefix=".am-rc-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(new)
-    os.chmod(tmp, mode)
-    if subprocess.run([checker, "-n", tmp], capture_output=True).returncode != 0:
-        os.unlink(tmp)
-        out({"error": "syntax_check_failed"})
-    os.replace(tmp, rc)
-out({"backup_path": backup, "results": results})
+        if item.get("alias_line"):
+            parsed, line = definition(item["alias_line"])
+            if parsed != name or line is None:
+                raise Refused("syntax_check_failed")
+            additions.append(line)
+        for value in item["dirs"]:
+            if not value.startswith("$HOME/") or not path_ok(value):
+                raise Refused("bad_dir")
+            dirs.append((row, value))
+    new_data = None
+    if additions:
+        checker = shutil.which(shell)
+        if checker is None:
+            raise Refused("syntax_check_unavailable")
+        newline = b"\n"
+        new_data = data + (newline if data and not data.endswith(b"\n") else b"")
+        new_data += b"".join(line.encode("ascii") + newline for line in additions)
+        if subprocess.run([checker, "-n"], input=new_data, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode != 0:
+            raise Refused("syntax_check_failed")
+    verify_rc(directory, rc, original, data)
+    for row, value in dirs:
+        fd, created = descend(directory, value[len("$HOME/"):].split("/"), create=True)
+        os.close(fd)
+        if created:
+            row["created_dirs"].append(value)
+    backup = None
+    if new_data is not None:
+        tmp = ".am-rc-" + uuid.uuid4().hex
+        mode = stat.S_IMODE(original[2]) if original is not None else 0o600
+        write_new(directory, tmp, new_data, mode)
+        try:
+            if original is not None:
+                backup_dir = [".config", "agents-manager", "shell-alias-backups"]
+                backup_fd, _ = descend(directory, backup_dir, create=True)
+                try:
+                    backup_name = shell + "rc-" + uuid.uuid4().hex + ".bak"
+                    backup_tmp = ".am-backup-" + uuid.uuid4().hex
+                    write_new(backup_fd, backup_tmp, data, 0o600)
+                    try:
+                        os.link(backup_tmp, backup_name, src_dir_fd=backup_fd,
+                                dst_dir_fd=backup_fd, follow_symlinks=False)
+                    finally:
+                        os.unlink(backup_tmp, dir_fd=backup_fd)
+                    os.fsync(backup_fd)
+                    backup = os.path.join(home, *backup_dir, backup_name)
+                finally:
+                    os.close(backup_fd)
+            verify_rc(directory, rc, original, data)
+            if original is None:
+                try:
+                    os.link(tmp, rc, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+                except FileExistsError:
+                    raise Refused("rc_changed") from None
+            else:
+                os.replace(tmp, rc, src_dir_fd=directory, dst_dir_fd=directory)
+            os.fsync(directory)
+        finally:
+            try:
+                os.unlink(tmp, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+    else:
+        verify_rc(directory, rc, original, data)
+    return {"backup_path": backup, "results": results}
+
+def main():
+    try:
+        home, directory = open_home()
+        try:
+            shell = os.path.basename(os.environ.get("SHELL", ""))
+            if shell not in ("zsh", "bash"):
+                raise Refused("unknown_shell")
+            doc = commit(home, directory, shell, json.load(sys.stdin))
+        finally:
+            os.close(directory)
+    except Refused as exc:
+        doc = {"error": exc.args[0]}
+    except OSError as exc:
+        doc = {"error": "symlink" if exc.errno in (errno.ELOOP, errno.ENOTDIR) else "io_error"}
+    except (ValueError, KeyError, TypeError):
+        doc = {"error": "bad_request"}
+    print(json.dumps(doc))
+
+main()

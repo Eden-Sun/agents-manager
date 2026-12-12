@@ -26,7 +26,8 @@ type GitHubAuth interface {
 var _ GitHubAuth = ghauth.Service{}
 
 type Runtime struct {
-	GitHub GitHubAuth
+	GitHub   GitHubAuth
+	Shutdown context.Context
 }
 
 var current atomic.Pointer[Runtime]
@@ -95,7 +96,13 @@ func login(gh GitHubAuth, r *http.Request) (map[string]any, error) {
 	if err := requireUser(r); err != nil {
 		return nil, err
 	}
-	return gh.Login(r.Context(), r.PathValue("name"), b.Mode, b.User)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	defer cancel()
+	if rt := current.Load(); rt != nil && rt.Shutdown != nil {
+		stop := context.AfterFunc(rt.Shutdown, cancel)
+		defer stop()
+	}
+	return gh.Login(ctx, r.PathValue("name"), b.Mode, b.User)
 }
 
 func cancel(gh GitHubAuth, r *http.Request) (map[string]any, error) {

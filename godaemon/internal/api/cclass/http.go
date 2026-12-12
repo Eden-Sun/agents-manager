@@ -10,8 +10,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -165,6 +167,10 @@ func notWired(what string) *ports.LcError {
 }
 
 func cfgErr(err error) error {
+	var invalid *configcheck.Invalid
+	if errors.As(err, &invalid) {
+		return projection.CfgErr(err)
+	}
 	if errors.Is(err, config.ErrConfigChangedOnDisk) {
 		return ports.NewLcConflict("config_changed_on_disk", map[string]any{
 			"config_written": false, "retryable": true,

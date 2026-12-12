@@ -176,7 +176,7 @@ func TestRemoteCodexRechecksStopTrustDuringInstall(t *testing.T) {
 				case "retry":
 					trigger = strings.Contains(script, "AM_UPDATE_OK")
 				case "hook-write":
-					trigger = strings.Contains(script, "AM_SUM=") && strings.Contains(script, hooks) && fixtureContents(t, config) != c
+					trigger = strings.Contains(script, "AM_UPDATE_OK") && strings.Contains(script, "F="+hosts.SHQuote(hooks)+"\n")
 				}
 				if trigger {
 					current := fixtureContents(t, config)

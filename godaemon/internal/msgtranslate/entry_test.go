@@ -158,3 +158,41 @@ func TestCacheKeyChangesWithIdOrContent(t *testing.T) {
 		t.Fatal("cache key must depend on id and content")
 	}
 }
+
+func TestCacheEntryReadsRustDefaultsFromDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.json")
+	raw := `{"translation":"譯文","model":"","prompt_version":"4","retros":[],"cost_usd":null,"attempt_log":[{"model":"a","jev_prob":null}],"unknown":null,"unknown":true}`
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := LoadEntry(path)
+	if !ok || entry.Model != "" || entry.CostUSD != nil || len(entry.AttemptLog) != 1 || entry.AttemptLog[0].JevProb != nil {
+		t.Fatalf("old cache defaults did not survive: %+v", entry)
+	}
+}
+
+func TestCacheEntryRejectsRustInvalidKnownFields(t *testing.T) {
+	const prefix = `{"translation":"譯文","model":"m","prompt_version":"4",`
+	for _, tc := range []struct{ name, tail string }{
+		{"duplicate cost", `"cost_usd":0.1,"cost_usd":0.2`},
+		{"duplicate attempt field", `"attempt_log":[{"model":"a","model":"b"}]`},
+		{"duplicate retro field", `"retros":[{"at":"a","at":"b","message_id":"","bot_id":"","project_id":"","model":"m","prompt_version":"4","attempts":[],"low_confidence":false,"local_checks":null,"source":"","translation":""}]`},
+		{"null attempts", `"attempt_log":null`},
+		{"null retros", `"retros":null`},
+		{"required null", `"translation":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "invalid.json")
+			raw := prefix + tc.tail + "}"
+			if tc.name == "required null" {
+				raw = `{"translation":null,"model":"m","prompt_version":"4"}`
+			}
+			if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := LoadEntry(path); ok {
+				t.Fatal("invalid Rust cache entry was accepted")
+			}
+		})
+	}
+}

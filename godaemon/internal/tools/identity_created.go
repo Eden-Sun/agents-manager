@@ -23,6 +23,9 @@ func (c *Cache) RecordCreatedIdentities(host, now string, created []CreatedIdent
 		ht.Identities = map[string]IdentityInfo{}
 	}
 	for _, i := range created {
+		if slices.Contains(ht.UnsyncableAliases, i.Name) {
+			continue
+		}
 		if _, known := identityNamed(ht.ShellIdentities, i.Name); i.Source == SourceShell && !known {
 			env := map[string]string{}
 			if i.ConfigDir != nil {

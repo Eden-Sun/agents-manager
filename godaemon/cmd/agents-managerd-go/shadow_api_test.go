@@ -87,7 +87,7 @@ func TestTheRefusalNamesTheRouteNotTheValuesInThePath(t *testing.T) {
 
 func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
 	c, h, ui := shadowAPI(t)
-	live, snapshot := wholeTree(t, c.opts.dataDir), wholeTree(t, c.opts.dataDir)
+	snapshot := wholeTree(t, c.opts.dataDir)
 	given, err := os.ReadFile(c.opts.shadowDB)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(c.shadowRoot, "config.toml")); err != nil || !strings.Contains(string(raw), "total_cap_usd = 12.5") {
 		t.Errorf("shadow config.toml = %s (%v)", raw, err)
 	}
-	if live = wholeTree(t, c.opts.dataDir); !reflect.DeepEqual(live, snapshot) {
+	if live := wholeTree(t, c.opts.dataDir); !reflect.DeepEqual(live, snapshot) {
 		t.Error("the live data dir changed")
 	}
 	assertUntouchedDB(t, c.opts.shadowDB, given)
