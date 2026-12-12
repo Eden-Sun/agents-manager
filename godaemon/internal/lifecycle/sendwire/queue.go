@@ -149,7 +149,7 @@ func (a afterDelivery) ArmStallAndProgress(ctx context.Context, run ports.RunID,
 }
 
 func (a afterDelivery) WatchLateProof(run ports.RunID, bot ports.BotID, turn ports.TurnID) {
-	a.w.Late.Arm(run, bot, turn)
+	a.w.env.Late.Arm(run, bot, turn)
 }
 
 func (a afterDelivery) MarkComposerWarning(run ports.RunID) bool {

@@ -115,7 +115,7 @@ func TestTurnEventsReadTheShadowDatabase(t *testing.T) {
 func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
-	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion", "ObserveRunScreen", "RetainRunState"}
+	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion", "Nudge", "Queue", "ObserveRunScreen", "RetainRunState"}
 	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
 		t.Fatalf("only W1A's, lifecycle observe's and W6's host inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
@@ -138,27 +138,26 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 			t.Fatalf("loop %s must not be registered while inputs are open", l.name)
 		}
 	}
-	c.events.in.Queue = queueStub{}
+	c.events.in.SessionPause = pauseStub{}
 	err := c.validate()
-	if err == nil || !strings.Contains(err.Error(), "events.in.Queue 已接上，請把它從 pendingEventInputs 移除") {
+	if err == nil || !strings.Contains(err.Error(), "events.in.SessionPause 已接上，請把它從 pendingEventInputs 移除") {
 		t.Fatalf("a wired input still listed as pending must fail validation, got %v", err)
 	}
-	owner := pendingEventInputs["Queue"]
-	delete(pendingEventInputs, "Queue")
-	t.Cleanup(func() { pendingEventInputs["Queue"] = owner })
+	owner := pendingEventInputs["SessionPause"]
+	delete(pendingEventInputs, "SessionPause")
+	t.Cleanup(func() { pendingEventInputs["SessionPause"] = owner })
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
-	c.events.in.Queue = nil
-	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "events.in.Queue 是 nil，也沒登記") {
+	c.events.in.SessionPause = nil
+	if err := c.validate(); err == nil || !strings.Contains(err.Error(), "events.in.SessionPause 是 nil，也沒登記") {
 		t.Fatalf("an open input that nobody owns must fail validation, got %v", err)
 	}
 }
 
-type queueStub struct{}
+type pauseStub struct{}
 
-func (queueStub) FlushQueued(ports.BotID)  {}
-func (queueStub) DeferredLive(ports.BotID) {}
+func (pauseStub) OnIdle(db.Run) {}
 
 const wsTestToken = "ws-wiring-token"
 

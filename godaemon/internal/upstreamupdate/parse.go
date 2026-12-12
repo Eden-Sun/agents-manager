@@ -124,20 +124,6 @@ func GrokLatest(body string) (string, error) {
 	return "", fmt.Errorf("grok 的 stable 指標看不懂：「%s」", string(head))
 }
 
-func museCore(raw string) (string, bool) {
-	core, _, _ := strings.Cut(raw, "-")
-	parts := strings.Split(core, ".")
-	if len(parts) != 3 {
-		return "", false
-	}
-	for _, p := range parts {
-		if p == "" || len(p) > 9 || strings.Trim(p, "0123456789") != "" {
-			return "", false
-		}
-	}
-	return core, true
-}
-
 func rustLines(s string) []string {
 	if s == "" {
 		return nil
