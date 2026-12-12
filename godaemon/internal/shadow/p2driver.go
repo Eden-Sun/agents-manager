@@ -17,7 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
-const DefaultP2Groups = "lineage,drafts,prefs,readmarks,ledger,outbox,misc"
+const DefaultP2Groups = "lineage,drafts,prefs,readmarks,ledger,outbox,misc,misc-writes,share"
 
 type P2HTTPDriverOptions struct {
 	P2Groups       string
