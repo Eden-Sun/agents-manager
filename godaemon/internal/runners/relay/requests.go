@@ -1181,6 +1181,26 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 		return err
 	}
 	noticeKey := fmt.Sprintf("relay-result:%s:r%d", id, attempts)
+	var linkN sql.NullString
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		found, err := scanOne(ctx, q, sqlNoticeLink, []any{id}, &linkN)
+		if err != nil || !found {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if linkN.Valid && linkN.String != "" {
+		done, err := d.mergedLinkOutcome(ctx, id, linkN.String, to, turn, supplemented, attempts, from)
+		if done {
+			return err
+		}
+		if err != nil {
+			return err
+		}
+	}
 	var prevID, prevStatus, prevDelivery string
 	var prevVerified int64
 	var hasPrev bool
@@ -1228,16 +1248,51 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	if running, err := d.runningRun(ctx, from); err != nil || !running {
 		return err
 	}
-	var slotBusy bool
 	var kind string
 	if err := d.read(func(q db.CoreConn) error {
+		return scanRequired(ctx, q, sqlBotKind, []any{from}, &kind)
+	}); err != nil {
+		return err
+	}
+	var qID, qCRID string
+	var qText sql.NullString
+	foundQ := false
+	if err := d.read(func(q db.CoreConn) error {
 		var err error
-		if slotBusy, err = exists(ctx, q, sqlSlotBusy, conv, noticeKey); err != nil || slotBusy {
+		foundQ, err = scanOne(ctx, q, sqlQueuedDaemonNotice, []any{conv}, &qID, &qCRID, &qText)
+		return err
+	}); err != nil {
+		return err
+	}
+	if foundQ {
+		creatorID, isResult := parseFirstNoticeKey(qCRID)
+		if !isResult || creatorID == id {
+			return nil
+		}
+		var namePtr *string
+		if err := d.read(func(q db.CoreConn) error {
+			var err error
+			namePtr, err = optString(ctx, q, sqlBotName, to)
+			return err
+		}); err != nil {
 			return err
 		}
-		return scanRequired(ctx, q, sqlBotKind, []any{from}, &kind)
-	}); err != nil || slotBusy {
-		return err
+		if namePtr == nil {
+			namePtr = &to
+		}
+		answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turn, kind)
+		b := mergedSection{
+			text:   fmt.Sprintf("request_id=%s 目標=%s 狀態=%s\n%s", id, *namePtr, status, answer),
+			failed: isFailedStatus(status),
+			tail:   status != "denied" && status != "unavailable",
+		}
+		if err := d.mergeResultNotice(ctx, qID, qCRID, ns(qText), b, id, creatorID); err != nil {
+			if errors.Is(err, errMergeLostRace) {
+				return nil
+			}
+			return err
+		}
+		return nil
 	}
 	text := composeResult(id, status, failure, reply, mixed, supplemented, parts, turn, kind)
 	if d.Prompter == nil {
@@ -1269,7 +1324,7 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	return d.exec(ctx, sqlFailNoticeUnknown, "notification delivery unconfirmed", db.Now(), id)
 }
 
-func composeResult(id, status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
+func composeResultAnswer(status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
 	var answer string
 	switch {
 	case status == "denied":
@@ -1306,9 +1361,227 @@ func composeResult(id, status string, failure, reply *string, mixed, supplemente
 	default:
 		answer = "目標的這一回合已結束，但未擷取到回覆。"
 	}
-	tail := ""
-	if status != "denied" && status != "unavailable" {
-		tail = fmt.Sprintf("\n（第 1 則，最終：否——若目標之後自行接續回合，例如背景任務完成，會再以「後續」通知；直到目標開始新工作或 %d 分鐘後停止。）", FollowCfgFromEnv().WindowSec/60)
+	return answer
+}
+
+func resultTail(status string) string {
+	if status == "denied" || status == "unavailable" {
+		return ""
 	}
-	return fmt.Sprintf("[daemon 請求結果通知，不是新請求] request_id=%s\n%s%s\n\n%s", id, answer, tail, lcaux.NoticeEnd)
+	return fmt.Sprintf("\n（第 1 則，最終：否——若目標之後自行接續回合，例如背景任務完成，會再以「後續」通知；直到目標開始新工作或 %d 分鐘後停止。）", FollowCfgFromEnv().WindowSec/60)
+}
+
+func composeResult(id, status string, failure, reply *string, mixed, supplemented bool, parts []string, turn *string, kind string) string {
+	answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turn, kind)
+	return fmt.Sprintf("[daemon 請求結果通知，不是新請求] request_id=%s\n%s%s\n\n%s", id, answer, resultTail(status), lcaux.NoticeEnd)
+}
+
+type mergedSection struct {
+	text   string
+	failed bool
+	tail   bool
+}
+
+func isFailedStatus(status string) bool {
+	return status == "denied" || status == "failed" || status == "unconfirmed"
+}
+
+func composeMerged(sections []mergedSection) string {
+	ordered := make([]mergedSection, 0, len(sections))
+	for _, s := range sections {
+		if s.failed {
+			ordered = append(ordered, s)
+		}
+	}
+	tail := ""
+	for _, s := range sections {
+		if s.tail {
+			tail = resultTail("completed")
+			break
+		}
+	}
+	for _, s := range sections {
+		if !s.failed {
+			ordered = append(ordered, s)
+		}
+	}
+	parts := make([]string, len(ordered))
+	for i, s := range ordered {
+		parts[i] = s.text
+	}
+	return fmt.Sprintf("[daemon 請求結果通知，不是新請求] %d 筆結果\n%s%s\n\n%s", len(ordered), strings.Join(parts, "\n\n"), tail, lcaux.NoticeEnd)
+}
+
+func parseFirstNoticeKey(crid string) (string, bool) {
+	rest, ok := strings.CutPrefix(crid, "relay-result:")
+	if !ok || strings.Contains(rest, ":f:") {
+		return "", false
+	}
+	idx := strings.LastIndex(rest, ":r")
+	if idx <= 0 {
+		return "", false
+	}
+	suffix := rest[idx+2:]
+	if suffix == "" {
+		return "", false
+	}
+	for _, c := range suffix {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	return rest[:idx], true
+}
+
+func (d *Deps) memberSection(ctx context.Context, id string) (mergedSection, error) {
+	var from, to, state string
+	var turnN, errN sql.NullString
+	if err := d.read(func(q db.CoreConn) error {
+		return scanRequired(ctx, q, sqlMemberRow, []any{id}, &from, &to, &turnN, &state, &errN)
+	}); err != nil {
+		return mergedSection{}, err
+	}
+	var kind, name string
+	if err := d.read(func(q db.CoreConn) error {
+		if err := scanRequired(ctx, q, sqlBotKind, []any{from}, &kind); err != nil {
+			return err
+		}
+		return scanRequired(ctx, q, sqlBotName, []any{to}, &name)
+	}); err != nil {
+		return mergedSection{}, err
+	}
+	status := ""
+	var reply *string
+	var failure *string
+	var mixed, supplemented bool
+	var parts []string
+	var err error
+	switch {
+	case state == "failed":
+		status = "denied"
+		failure = ns(errN)
+	case turnN.Valid:
+		turn := turnN.String
+		var st string
+		var r sql.NullString
+		if err := d.read(func(q db.CoreConn) error {
+			return scanRequired(ctx, q, fill(sqlResultTmpl, db.TurnReplyContentSQL("t.id")), []any{turn}, &st, &r)
+		}); err != nil {
+			return mergedSection{}, err
+		}
+		status, reply = st, ns(r)
+		if err := d.read(func(q db.CoreConn) error {
+			var err error
+			mixed, err = exists(ctx, q, db.MixedTurnInputSQL, turn)
+			return err
+		}); err != nil {
+			return mergedSection{}, err
+		}
+		if parts, supplemented, err = lcaux.SupplementedReplies(ctx, d.Store, turn); err != nil {
+			return mergedSection{}, err
+		}
+	default:
+		status = "unavailable"
+	}
+	var turnPtr *string
+	if turnN.Valid {
+		turnPtr = &turnN.String
+	}
+	answer := composeResultAnswer(status, failure, reply, mixed, supplemented, parts, turnPtr, kind)
+	return mergedSection{
+		text:   fmt.Sprintf("request_id=%s 目標=%s 狀態=%s\n%s", id, name, status, answer),
+		failed: isFailedStatus(status),
+		tail:   status != "denied" && status != "unavailable",
+	}, nil
+}
+
+var errMergeLostRace = errors.New("relay result merge lost the claim race")
+
+func (d *Deps) mergeResultNotice(ctx context.Context, turnID, crid string, oldText *string, b mergedSection, bID, creatorID string) error {
+	var members []string
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		members, err = strings1(ctx, q, sqlMergedMembers, turnID)
+		return err
+	}); err != nil {
+		return err
+	}
+	seen := map[string]bool{creatorID: true, bID: true}
+	order := []string{creatorID}
+	for _, m := range members {
+		if !seen[m] {
+			seen[m] = true
+			order = append(order, m)
+		}
+	}
+	order = append(order, bID)
+	if len(order) > 6 {
+		return nil
+	}
+	sections := make([]mergedSection, 0, len(order))
+	for _, id := range order {
+		if id == bID {
+			sections = append(sections, b)
+			continue
+		}
+		s, err := d.memberSection(ctx, id)
+		if err != nil {
+			return err
+		}
+		sections = append(sections, s)
+	}
+	text := composeMerged(sections)
+	if len(text) > 12*1024 {
+		return nil
+	}
+	return d.write(ctx, func(q db.CoreConn) error {
+		n, err := execN(ctx, q, sqlMergePromptText, text, turnID, crid, oldText)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errMergeLostRace
+		}
+		if _, err := q.ExecContext(ctx, sqlMergeMessage, text, turnID); err != nil {
+			return err
+		}
+		n, err = execN(ctx, q, sqlSetNoticeLink, turnID, bID)
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errMergeLostRace
+		}
+		_, err = q.ExecContext(ctx, sqlSetNoticeLink, turnID, creatorID)
+		return err
+	})
+}
+
+func (d *Deps) mergedLinkOutcome(ctx context.Context, id, link, to string, turn *string, supplemented bool, attempts int64, from string) (bool, error) {
+	var status, delivery string
+	var verified int64
+	found := true
+	if err := d.read(func(q db.CoreConn) error {
+		var err error
+		found, err = scanOne(ctx, q, sqlMergedTurnState, []any{link}, &status, &delivery, &verified)
+		return err
+	}); err != nil {
+		return true, err
+	}
+	if !found {
+		return false, d.exec(ctx, sqlClearNoticeLink, id, link)
+	}
+	if delivery == "ok" && verified == 1 && status != "queued" {
+		return true, d.markResultNotified(ctx, id, to, turn, supplemented)
+	}
+	if status == "queued" || status == "in_flight" && delivery != "failed" {
+		return true, nil
+	}
+	if delivery != "failed" {
+		if err := d.alert(ctx, "relay_result_delivery_unknown", "relay_result_undeliverable:", id, from, to); err != nil {
+			return true, err
+		}
+		return true, d.exec(ctx, sqlFailUnconfirmed, db.Now(), id)
+	}
+	return true, d.exec(ctx, sqlClearNoticeLinkRetry, fmt.Sprintf("notification %s/%s", status, delivery), id, attempts, link)
 }

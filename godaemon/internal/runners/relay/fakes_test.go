@@ -71,7 +71,7 @@ func (f *fakePrompter) PromptQueueIfBusy(ctx context.Context, bot, text, key str
 	tid := db.NewULID()
 	err = f.store.Write(ctx, func(q db.CoreConn) error {
 		now := db.Now()
-		if _, err := q.ExecContext(ctx, "INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,queue_class,created_at) VALUES(?,?,'web','queued','pending',?,?,?)", tid, conv, key, class, now); err != nil {
+		if _, err := q.ExecContext(ctx, "INSERT INTO turns(id,conversation_id,origin,status,delivery,client_request_id,queue_class,prompt_text,created_at) VALUES(?,?,'web','queued','pending',?,?,?,?)", tid, conv, key, class, text, now); err != nil {
 			return err
 		}
 		_, err := q.ExecContext(ctx, "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,relay_from,created_at) VALUES(?,?,?,'user',?,'web',?,?)", db.NewULID(), conv, tid, text, nullable(src.From), now)

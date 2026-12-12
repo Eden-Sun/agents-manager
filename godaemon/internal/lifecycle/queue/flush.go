@@ -342,6 +342,19 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		return putBack("no herdr client: " + err.Error())
 	}
 	waitedForLog := turn.RolloutWaitKey != nil && *turn.RolloutWaitKey == waitKey && turn.RolloutWaits >= CodexLogWaitRetries
+	var freshText *string
+	if err := s.d.Store.Read(func(q db.CoreConn) error {
+		fresh, err := db.Fetch[db.Turn](ctx, q, turn.ID)
+		if err == nil && fresh != nil {
+			freshText = fresh.PromptText
+		}
+		return err
+	}); err != nil {
+		return putBack("prompt text re-read failed: " + err.Error())
+	}
+	if freshText != nil && strings.TrimSpace(*freshText) != "" {
+		text = *freshText
+	}
 	result, err := s.d.Delivery.DeliverQueuedPrompt(ctx, client, run, bot, text, waitedForLog)
 	record := DeliveryRecord{Stored: "unknown", AutoResend: true}
 	delivery := "unknown"
