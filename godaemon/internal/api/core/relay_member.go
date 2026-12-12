@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
@@ -99,7 +101,18 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 	}
 	done := make(chan error, 1)
 	readyWait, poll := memberReadyWait, memberPoll
-	go func() { done <- startAndWait(context.WithoutCancel(ctx), rt, target, readyWait, poll) }()
+	id := detachSeq.Add(1)
+	rt.Tasks.Go(context.WithoutCancel(ctx), "relay member start "+target, func(bg context.Context) {
+		var err error
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("relay member start panicked", "target", target, "panic", p, "stack", string(debug.Stack()))
+				err = errors.New(panicText(id, p))
+			}
+			done <- err
+		}()
+		err = startAndWait(bg, rt, target, readyWait, poll)
+	})
 	timer := time.NewTimer(memberWait)
 	defer timer.Stop()
 	select {
@@ -114,12 +127,15 @@ func ensureRelayMemberReady(ctx context.Context, rt *Runtime, sender, target str
 }
 
 func startAndWait(ctx context.Context, rt *Runtime, id string, readyWait, poll time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	run, err := rt.activeRun(ctx, id)
 	if err != nil {
 		return err
 	}
 	if run == nil {
-		if _, err := rt.Starter.StartBot(ctx, id); err != nil {
+		if _, err := rt.Starter.StartBot(context.WithoutCancel(ctx), id); err != nil {
 			again, rerr := rt.activeRun(ctx, id)
 			if rerr != nil {
 				return rerr
@@ -131,6 +147,9 @@ func startAndWait(ctx context.Context, rt *Runtime, id string, readyWait, poll t
 	}
 	deadline := time.Now().Add(readyWait)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !time.Now().Before(deadline) {
 			return errors.New(memberReadyLate)
 		}
@@ -141,7 +160,13 @@ func startAndWait(ctx context.Context, rt *Runtime, id string, readyWait, poll t
 		case r != nil && r.State == "running" && (r.AgentStatus == "idle" || r.AgentStatus == "done"):
 			return nil
 		case runLive(r):
-			time.Sleep(poll)
+			timer := time.NewTimer(poll)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
 		default:
 			return errors.New(memberRunEnded)
 		}
