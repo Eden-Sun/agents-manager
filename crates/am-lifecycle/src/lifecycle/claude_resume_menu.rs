@@ -67,7 +67,8 @@ async fn current_body(
 }
 
 /// `true` 只代表警告已關閉；原訊息仍由 delivery 的 transcript/session fence 證明。
-/// 只在游標已停在 Resume 時按一次 Enter；不移動游標。畫面改變或權威失效時不盲按、不重貼訊息。
+/// 2.1.304 只在游標已停在 Resume 時按一次 Enter；2.1.341 的摘要選單每次 Down 一格移到 `3. Don't ask again` 才按 Enter，不選摘要（#2488）。
+/// 每顆鍵前都重讀確認；畫面改變或權威失效時不盲按、不重貼訊息。
 pub fn accept_if_shown<'a>(
     app: &'a (impl Db + HerdrRoutes + HostsAccess),
     run: &'a db::Run,
@@ -104,6 +105,7 @@ const CURSOR_NOT_ON_RESUME: &str = "cursor_not_on_resume";
 const AUTHORITY_CHANGED: &str = "run_host_session_or_pane_changed";
 const SCREEN_CHANGED: &str = "screen_changed_between_reads";
 const STILL_SHOWN: &str = "menu_still_shown_after_enter";
+const CURSOR_STUCK: &str = "cursor_did_not_move_after_down";
 
 /// 每組 (run, 原因) 第一次警告的時間：同一組不重複寫 WARN（排隊的 prompt 每次重試都會走到這裡；原因交替 A→B→A 也只各寫一次）。
 /// 上限 [`GIVE_UP_CAP`] 組，滿了淘汰插入時間最舊的一組；超過 [`GIVE_UP_TTL`] 的當作不存在並刪掉。
@@ -319,8 +321,9 @@ async fn accept_on_body_inner(
         return Err(give_up_after_observation(app, run, &bot, client, NO_PANE, false, now, observed_menu_pending).await);
     };
     let mut answered = false;
+    let mut moved_from = None;
     let mut seen = false;
-    for _ in 0..2 {
+    for _ in 0..4 {
         let read = client.pane_read(pane, "visible", 80).await?;
         let Some(choice) = cold_resume_choice(&read.text) else {
             if seen
@@ -341,9 +344,16 @@ async fn accept_on_body_inner(
         if answered {
             return Err(give_up_after_observation(app, run, &bot, client, STILL_SHOWN, true, now, observed_menu_pending).await);
         }
-        if choice != ResumeChoice::Resume {
-            return Err(give_up_after_observation(app, run, &bot, client, CURSOR_NOT_ON_RESUME, true, now, observed_menu_pending).await);
+        if moved_from == Some(choice) {
+            return Err(give_up_after_observation(app, run, &bot, client, CURSOR_STUCK, true, now, observed_menu_pending).await);
         }
+        let key = match choice {
+            ResumeChoice::Resume | ResumeChoice::DontAskAgain => "enter",
+            ResumeChoice::Summary | ResumeChoice::FullSession => "down",
+            ResumeChoice::NewConversation | ResumeChoice::Unfocused => {
+                return Err(give_up_after_observation(app, run, &bot, client, CURSOR_NOT_ON_RESUME, true, now, observed_menu_pending).await);
+            }
+        };
         #[cfg(feature = "test-hooks")]
         super::race_point::hit("cold_resume_before_key", &run.id).await;
         if !current(app, run, client).await? {
@@ -361,13 +371,14 @@ async fn accept_on_body_inner(
             return Err(give_up_after_observation(app, run, &bot, client, AUTHORITY_CHANGED, false, now, observed_menu_pending).await);
         }
         let sent = app.hosts()
-            .run_if_current(&client.fence, client.pane_send_keys(pane, &["enter"]))
+            .run_if_current(&client.fence, client.pane_send_keys(pane, &[key]))
             .await;
         let Some(sent) = sent else {
             return Err(give_up_after_observation(app, run, &bot, client, AUTHORITY_CHANGED, false, now, observed_menu_pending).await);
         };
         sent?;
-        answered = true;
+        answered = key == "enter";
+        moved_from = (key == "down").then_some(choice);
         tokio::time::sleep(pane_settle(SETTLE)).await;
     }
     Err(give_up_after_observation(app, run, &bot, client, STILL_SHOWN, seen, now, observed_menu_pending).await)

@@ -689,14 +689,22 @@ pub enum ResumeChoice {
     Resume,
     NewConversation,
     Unfocused,
+    Summary,
+    FullSession,
+    DontAskAgain,
 }
 
-/// Claude 2.1.304 的冷快取警告。只認最底下完整的框，不能把回覆引文或其他 Resume 選單當成授權。
-/// 啟動時選項帶編號；idle 變體沒有編號，輸入中的訊息由 CLI 自己保留。
+/// Claude 的冷續接選單：2.1.304 的 `Resume this conversation?`，與 2.1.341 起的 `Resume from summary` 三選一（#2488）。
+/// 只認最底下完整的框，不能把回覆引文或其他 Resume 選單當成授權。
 pub fn cold_resume_choice(screen: &str) -> Option<ResumeChoice> {
     let plain = crate::composer_parse::strip_ansi(screen);
     let raw: Vec<&str> = plain.lines().filter(|l| !l.trim().is_empty()).collect();
     let tail = &raw[raw.len().saturating_sub(24)..];
+    summary_resume_choice(tail).or_else(|| inactive_resume_choice(tail))
+}
+
+/// 2.1.304 的冷快取警告。啟動時選項帶編號；idle 變體沒有編號，輸入中的訊息由 CLI 自己保留。
+fn inactive_resume_choice(tail: &[&str]) -> Option<ResumeChoice> {
     let title = tail.iter().rposition(|l| norm_line(l) == "resume this conversation?")?;
     if title == 0 || !is_solid_rule(tail[title - 1]) {
         return None;
@@ -728,6 +736,41 @@ pub fn cold_resume_choice(screen: &str) -> Option<ResumeChoice> {
         (true, false) => Some(ResumeChoice::Resume),
         (false, true) => Some(ResumeChoice::NewConversation),
         (false, false) => Some(ResumeChoice::Unfocused),
+        _ => None,
+    }
+}
+
+/// 2.1.341 的舊大 session 續接選單：`This session is … old and … tokens.`、`1. Resume from summary`、
+/// `2. Resume full session as-is`、`3. Don't ask again`，最底是 `enter to confirm`。三個選項要依序各自成行、
+/// 剛好一個帶游標，底下不能有對話輸出或輸入框。真畫面在 `lifecycle/fixtures/claude-2.1.341-resume-from-summary.txt`。
+fn summary_resume_choice(tail: &[&str]) -> Option<ResumeChoice> {
+    let title = tail.iter().rposition(|l| norm_line(l).starts_with("this session is "))?;
+    let body = &tail[title..];
+    if composer_is_idle(body) || body.iter().any(|l| is_agent_output_line(l) || is_solid_rule(l)) {
+        return None;
+    }
+    let normalized: Vec<String> = body.iter().map(|l| norm_line(l).replace('’', "'")).collect();
+    let summary = normalized.iter().position(|l| l.starts_with("1. resume from summary"))?;
+    let full = normalized.iter().position(|l| l == "2. resume full session as-is")?;
+    let dismiss = normalized.iter().position(|l| l == "3. don't ask again")?;
+    let explanation = flatten(&body[..summary].join(" "));
+    if full != summary + 1
+        || dismiss != full + 1
+        || dismiss + 2 != normalized.len()
+        || !normalized.last()?.starts_with("enter to confirm")
+        || !explanation.contains(" old and ")
+        || !explanation.contains("tokens")
+        || !explanation.contains("resuming the full session uses a lot of your usage limits")
+        || !explanation.contains("resuming from a summary uses less")
+    {
+        return None;
+    }
+    let cursor = |i: usize| body[i].trim_start().starts_with('❯');
+    match (cursor(summary), cursor(full), cursor(dismiss)) {
+        (true, false, false) => Some(ResumeChoice::Summary),
+        (false, true, false) => Some(ResumeChoice::FullSession),
+        (false, false, true) => Some(ResumeChoice::DontAskAgain),
+        (false, false, false) => Some(ResumeChoice::Unfocused),
         _ => None,
     }
 }

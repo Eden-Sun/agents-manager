@@ -2,6 +2,72 @@ use super::*;
 use crate::tui_prompts::{cold_resume_choice, ResumeChoice};
 const ACTUAL: &str = include_str!("fixtures/claude-2.1.304-cold-resume.txt");
 const SYNTHETIC: &str = include_str!("fixtures/claude-2.1.304-cold-resume-unsent-synthetic.txt");
+const SUMMARY: &str = include_str!("fixtures/claude-2.1.341-resume-from-summary.txt");
+fn summary_cursor_on(n: usize) -> String {
+    let rows = ["1. Resume from summary", "2. Resume full session as-is", "3. Don't ask again"];
+    let mut out = SUMMARY.replace("❯ 1. Resume from summary", "  1. Resume from summary");
+    if let Some(row) = n.checked_sub(1).and_then(|i| rows.get(i)) {
+        out = out.replace(&format!("  {row}"), &format!("❯ {row}"));
+    }
+    out
+}
+#[test]
+fn summary_resume_menu_2_1_341_is_a_cold_resume_menu_not_a_human_question() {
+    assert_eq!(cold_resume_choice(SUMMARY), Some(ResumeChoice::Summary));
+    assert_eq!(summary_cursor_on(1), SUMMARY);
+    assert_eq!(cold_resume_choice(&summary_cursor_on(2)), Some(ResumeChoice::FullSession));
+    assert_eq!(cold_resume_choice(&summary_cursor_on(3)), Some(ResumeChoice::DontAskAgain));
+    assert_eq!(cold_resume_choice(&summary_cursor_on(0)), Some(ResumeChoice::Unfocused));
+    for reported in [AgentStatus::Idle, AgentStatus::Blocked] {
+        assert_eq!(startup_status("claude", SUMMARY, reported), AgentStatus::Unknown);
+    }
+    assert_eq!(startup_status("codex", SUMMARY, AgentStatus::Idle), AgentStatus::Idle);
+    assert!(!crate::tui_prompts::awaits_menu_choice(SUMMARY));
+    assert!(crate::tui_prompts::permission_prompt(SUMMARY).is_none());
+    assert!(crate::child_alerts::alertable_question(SUMMARY).is_none());
+}
+#[test]
+fn summary_resume_menu_2_1_341_tolerates_transcript_above_wrapping_and_curly_apostrophe() {
+    for screen in [
+        format!("● AM2488_OK\n\n{SUMMARY}"),
+        format!("────────────────────────────────\n{SUMMARY}"),
+        SUMMARY.replace("usage limits. Resuming", "usage limits.\n  Resuming"),
+        SUMMARY.replace("Don't", "Don’t"),
+        format!("\x1b[1m{SUMMARY}\x1b[0m"),
+    ] {
+        assert_eq!(cold_resume_choice(&screen), Some(ResumeChoice::Summary), "{screen}");
+    }
+}
+#[test]
+fn summary_resume_menu_2_1_341_quotes_and_other_menus_never_authorize_keys() {
+    for screen in [
+        "❯ 1. Resume from summary (instant, recommended)\n  2. Resume full session as-is\n  3. Don't ask again\nenter to confirm · esc to cancel".to_string(),
+        "Do you want to proceed?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No\nEsc to cancel".to_string(),
+        "This session is 2h old and 10k tokens.\n❯ 1. Yes\n  2. No\n  3. Don't ask again\nenter to confirm".to_string(),
+        format!("● {SUMMARY}\n────────────────\n❯\n────────────────\n"),
+        format!("{SUMMARY}\n────────────────\n❯\n────────────────\n"),
+        format!("{SUMMARY}\n────────────────\n❯ a user's draft\n────────────────\n"),
+        format!("{SUMMARY}\n● This is just a quoted example.\n"),
+        SUMMARY.replace("enter to confirm · esc to cancel", ""),
+        SUMMARY.replace("Resume full session as-is", "Resume full session"),
+        SUMMARY.replace("3. Don't ask again", "3. Cancel"),
+        SUMMARY.replace("Resuming the full session uses a lot of your usage limits.", ""),
+        SUMMARY.replace("Resuming from a summary uses less.", ""),
+        SUMMARY.replace(" old and 340.1k tokens", ""),
+        SUMMARY.replace("  2. Resume full session as-is", "❯ 2. Resume full session as-is"),
+        SUMMARY.replace("  3. Don't ask again\n", "  3. Don't ask again\n  4. Something else\n"),
+        SUMMARY.replace("  2. Resume full session as-is\n  3. Don't ask again", "  3. Don't ask again\n  2. Resume full session as-is"),
+    ] {
+        assert_eq!(cold_resume_choice(&screen), None, "{screen}");
+    }
+}
+#[test]
+fn cold_resume_2_1_304_menus_keep_their_choices_next_to_the_2_1_341_menu() {
+    assert_eq!(cold_resume_choice(ACTUAL), Some(ResumeChoice::Resume));
+    assert_eq!(cold_resume_choice(SYNTHETIC), Some(ResumeChoice::NewConversation));
+    assert_eq!(cold_resume_choice(&format!("{SUMMARY}\n{ACTUAL}")), Some(ResumeChoice::Resume));
+    assert_eq!(cold_resume_choice(&format!("{ACTUAL}\n{SUMMARY}")), Some(ResumeChoice::Summary));
+}
 #[test]
 fn cold_resume_actual_is_not_ready_an_error_a_reply_or_a_human_question() {
     assert_eq!(cold_resume_choice(ACTUAL), Some(ResumeChoice::Resume));

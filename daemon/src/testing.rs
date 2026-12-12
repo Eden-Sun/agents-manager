@@ -806,7 +806,15 @@ impl MockHerdr {
                                                 .replace("    Resume\n", "  ❯ Resume\n")
                                                 .replace("  ❯ 2. Start a new conversation", "    2. Start a new conversation")
                                                 .replace("    1. Resume\n", "  ❯ 1. Resume\n");
-                                        } else if k == "enter" && menu.lines().any(|l| matches!(l.trim(), "❯ Resume" | "❯ 1. Resume")) {
+                                        } else if k == "down" {
+                                            *menu = if menu.contains("❯ 1. Resume from summary") {
+                                                menu.replace("❯ 1. Resume from summary", "  1. Resume from summary")
+                                                    .replace("  2. Resume full session as-is", "❯ 2. Resume full session as-is")
+                                            } else {
+                                                menu.replace("❯ 2. Resume full session as-is", "  2. Resume full session as-is")
+                                                    .replace("  3. Don't ask again", "❯ 3. Don't ask again")
+                                            };
+                                        } else if k == "enter" && menu.lines().any(|l| matches!(l.trim(), "❯ Resume" | "❯ 1. Resume" | "❯ 3. Don't ask again")) {
                                             p.cold_resume_menu = None;
                                             if p.cold_resume_submit_on_accept {
                                                 submit_composer(p);
