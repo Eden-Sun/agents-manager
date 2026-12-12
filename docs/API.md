@@ -3271,7 +3271,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 - `POST /api/supervisor/persona/adopt-embedded {actor?,reason?}` → `{changed,version,hash}`：內嵌版取代持久版的唯一路徑。
   身份與留痕同 `PUT`（issue #462／#463）；body 的 `actor` **不再採信**，log 與通知記的是驗過的身份（`AGM:<role>`）或 `user`。
   持久版的 hash 已經等於內嵌版時回 **200** `{"changed":false,"reason":"already_identical","version"}`（**不是錯誤**：副本照樣重新同步一次，版本不動）。
-- `GET /api/supervisor/build-inputs` → `{paths,embedded:[{path,symbol}],note}`：會編進 binary 的路徑（含 `docs/goals/agm-supervisor-persona.md`、`docs/goals/agm-responder-persona.md`、`scripts/agm.py`）。
+- `GET /api/supervisor/build-inputs` → `{paths,embedded:[{path,symbol}],note}`：會編進 binary 的路徑（含 `godaemon`、`web`、`docs/goals/agm-supervisor-persona.md`、`docs/goals/agm-responder-persona.md`、`scripts/agm.py`）。
 
 ### 立即部署 `/api/deploy/*`（SPEC §18.2，使用者 2026-09-25）
 - `GET /api/deploy/status` → `{live_sha,live_full,target_sha,target_short,behind,code_commits,code_changed,commits:[{sha,subject}],commits_truncated,running,working:[{bot_id,name,is_supervisor}],log_path,kick_ready,last_attempt,auto_decision,error?}`。

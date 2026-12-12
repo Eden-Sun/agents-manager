@@ -51,19 +51,46 @@ setup() {
   "$GITBIN" clone -q "$ORIGIN" "$WORK" 2>/dev/null
   "$GITBIN" -C "$WORK" config user.email t@t; "$GITBIN" -C "$WORK" config user.name t
   mkdir -p "$WORK/web"; : > "$WORK/web/.keep"
-  C0=$(commit daemon/src/a.rs "live")
-  C1=$(commit daemon/src/a.rs "fix one")
+  export AM_DATA="$ROOT" STUB_TRANSFER=""
+  printf 'go\n' > "$ROOT/daemon.engine"
+  mkdir -p "$WORK/scripts/ops" "$WORK/godaemon/internal/webui/dist" "$ROOT/remote/agm-ci"
+  cp "$HERE/go-daemon-build.sh" "$HERE/build-web-bundle.py" "$WORK/scripts/ops/"
+  printf 'module example.org/test\n' > "$WORK/godaemon/go.mod"
+  printf '/target/\n/web/dist/\n/godaemon/internal/webui/dist/\n' > "$WORK/.gitignore"
+  cat > "$WORK/scripts/go-remote.sh" <<'REMOTE'
+#!/bin/bash
+set -eu
+export HOME="$ROOT/remote" GO_BIN="$ROOT/bin/go"
+mkdir -p "$HOME/copy/godaemon"
+cp -r "$AGM_DEPLOY_CHECKOUT"/.go-update.* "$HOME/copy/"
+cd "$HOME/copy/godaemon"
+"$@" > "$ROOT/transfer"
+case "$STUB_TRANSFER" in
+  corrupt) printf 'corrupt' >> "$ROOT/transfer" ;;
+  wrong-sha|dirty)
+    revision="$C1"
+    if [ "$STUB_TRANSFER" = dirty ]; then revision="$C3-dirty"; fi
+    tail -n +2 "$ROOT/transfer" | sed "s/$C3/$revision/" > "$ROOT/wrong"
+    shasum -a 256 < "$ROOT/wrong" | cut -d' ' -f1
+    cat "$ROOT/wrong"
+    exit 0 ;;
+  offline) exit 75 ;;
+esac
+cat "$ROOT/transfer"
+REMOTE
+  C0=$(commit godaemon/src/a.go "live")
+  C1=$(commit godaemon/src/a.go "fix one")
   C2=$(commit docs/x.md "docs only")
   C3=$(commit web/src/b.ts "web change")
   export C0 C1 C2 C3
   "$GITBIN" clone -q "$ORIGIN" "$AGM_REPO" 2>/dev/null
   mkdir -p "$AGM_REPO/target/release"
-  printf 'old-binary\n' > "$AGM_REPO/target/release/agents-managerd"
+  printf 'old-binary\n' > "$AGM_REPO/target/release/agents-managerd-go"
   echo "$(echo "$C0" | cut -c1-8)" > "$AGM_DIR/daemon-update.built"
 
-  export GIT_BIN="$ROOT/bin/git" GH_BIN="$ROOT/bin/gh" BUN_BIN="$ROOT/bin/bun" CARGO_BIN="$ROOT/bin/cargo"
+  export GIT_BIN="$ROOT/bin/git" GH_BIN="$ROOT/bin/gh" BUN_BIN="$ROOT/bin/bun"
   export AGM_SWAP_SCRIPT="$ROOT/bin/swap.sh" AM_AGENT_NAME=daemon-update-kick
-  export STUB_GH_FAIL="" STUB_BUILD_INPUTS_FAIL="" STUB_SWAP_RC=0 STUB_BUILT_BLOCK="" STUB_CARGO_FAIL="" STUB_BUN_FAIL="" STUB_BUN_SLEEP="" STUB_GIT_CLONE_FAIL=""
+  export STUB_GH_FAIL="" STUB_BUILD_INPUTS_FAIL="" STUB_SWAP_RC=0 STUB_BUILT_BLOCK="" STUB_GO_FAIL="" STUB_BUN_FAIL="" STUB_BUN_SLEEP="" STUB_GIT_CLONE_FAIL=""
   export AGM_FAIL_ALERT_AFTER=3 AGM_CI_LOOKBACK=30
 
   cat > "$ROOT/bin/git" <<'STUB'
@@ -108,20 +135,20 @@ echo "bun $* @ $(pwd)" >> "$AGM_DIR/build.log"
 if [ "${1:-}" = run ]; then
   [ "${3:-}" = --outDir ] || exit 2
   mkdir -p "$4/assets"
-  printf '<html>bundle</html>\n' > "$4/index.html"
+  printf '<html><script></script></html>\n' > "$4/index.html"
   printf 'asset\n' > "$4/assets/app.js"
 fi
 exit 0
 STUB
-  cat > "$ROOT/bin/cargo" <<'STUB'
+  cat > "$ROOT/bin/go" <<'STUB'
 #!/bin/bash
-echo "cargo $* @ $(pwd) AM_REAL_CARGO=${AM_REAL_CARGO:-} PATH_HEAD=${PATH%%:*} LTO=${CARGO_PROFILE_RELEASE_LTO:-unset} INC=${CARGO_PROFILE_RELEASE_INCREMENTAL:-unset} CINC=${CARGO_INCREMENTAL:-unset}" >> "$AGM_DIR/build.log"
-echo "cargo:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
-[ -z "$STUB_CARGO_FAIL" ] || exit 1
-mkdir -p target/release
-git rev-parse HEAD > target/release/agents-managerd
-chmod +x target/release/agents-managerd
-if [ -f "$ROOT/switch-to-go" ]; then printf 'go\n' > "$ROOT/daemon.engine"; fi
+set -eu
+echo "go $* @ $(pwd)" >> "$AGM_DIR/build.log"
+echo "go:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
+[ -z "$STUB_GO_FAIL" ] || exit 1
+while [ "$1" != -o ]; do shift; done
+printf '#!/bin/sh\necho "agents-managerd-go go1.27.4 %s"\n' "$(git rev-parse HEAD)" > "$2"
+if [ -f "$ROOT/switch-to-rust" ]; then printf 'rust\n' > "$ROOT/daemon.engine"; fi
 STUB
   cat > "$ROOT/bin/swap.sh" <<'STUB'
 #!/bin/bash
@@ -153,15 +180,22 @@ teardown
 
 setup
 ci "$C3" success
-printf 'go\n' > "$ROOT/daemon.engine"
-check_eq "Go selector" "0" "$(AM_DATA="$ROOT" run)"
-check "Go keeps the Rust updater idle" "Rust update skipped" "$(LOG)"
-check_eq "No Rust build" "0" "$(wc -l < "$AGM_DIR/build.log" | tr -d ' ')"
-check_eq "No Rust swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+rm "$ROOT/daemon.engine"
+run >/dev/null
+check_eq "No selector prevents deployment" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+ln -s "$AGM_DIR/daemon-update.built" "$ROOT/daemon.engine"
+run >/dev/null
+check_eq "Linked selector prevents deployment" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+rm "$ROOT/daemon.engine"
 printf 'rust\n' > "$ROOT/daemon.engine"
-touch "$ROOT/switch-to-go"
-check_eq "Go selected during build" "0" "$(AM_DATA="$ROOT" run)"
-check "Check selector again before swap" "Rust swap skipped" "$(LOG)"
+check_eq "Rust selector" "0" "$(run)"
+check "Rust keeps the Go updater idle" "Go update skipped" "$(LOG)"
+check_eq "No Go build" "0" "$(wc -l < "$AGM_DIR/build.log" | tr -d ' ')"
+check_eq "No Go swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+printf 'go\n' > "$ROOT/daemon.engine"
+touch "$ROOT/switch-to-rust"
+check_eq "Rust selected during build" "0" "$(run)"
+check "Check selector again before swap" "Go swap skipped" "$(LOG)"
 check_eq "No swap after engine change" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 teardown
 
@@ -170,30 +204,43 @@ ci "$C3" success
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
 check "問的是 ubuntu-ci 的 commit status" "repos/Eden-Sun/agents-manager/commits/$C3/status" "$AGM_DIR/gh.log"
-REAL_WEB=$(cd "$ROOT/deploy/web" && pwd -P)
-check "web 建置在專用 checkout" "bun run build --outDir $REAL_WEB/.dist-stage-" "$AGM_DIR/build.log"
-check "cargo 建置在專用 checkout" "cargo build --release -p agents-managerd @ $ROOT/deploy" "$AGM_DIR/build.log"
-check "cargo 帶 AM_REAL_CARGO 與 cargo 的 PATH" "AM_REAL_CARGO=$ROOT/bin/cargo PATH_HEAD=$ROOT/bin" "$AGM_DIR/build.log"
+check "web 在遠端建置" "bun run build --outDir $ROOT/remote/agm-ci/go-update.*/src/web/.dist-stage-" "$AGM_DIR/build.log"
+check "Go 在遠端建置" "go build .* @ $ROOT/remote/agm-ci/go-update.*/src/godaemon" "$AGM_DIR/build.log"
+check "Go 嵌入乾淨的目標 SHA" "Revision=$C3 .*Modified=false" "$AGM_DIR/build.log"
 check_eq "專用 checkout 停在目標 sha" "$C3" "$("$GITBIN" -C "$ROOT/deploy" rev-parse HEAD)"
-check "預設部署建置關 LTO、關 incremental" "LTO=false INC=unset CINC=0" "$AGM_DIR/build.log"
+check "指定 Go 引擎" "--engine go" "$AGM_DIR/swap.log"
 check "換版的 sha" "--sha $C3" "$AGM_DIR/swap.log"
-check_eq "建置時鎖裡沒有階段標記，換版時是 swap（ubuntu-ci 靠它決定讓不讓路）" "cargo:none swap:swap" "$(tr '\n' ' ' < "$AGM_DIR/phase.log" | sed 's/ $//')"
+check_eq "建置時鎖裡沒有階段標記，換版時是 swap（ubuntu-ci 靠它決定讓不讓路）" "go:none swap:swap" "$(tr '\n' ' ' < "$AGM_DIR/phase.log" | sed 's/ $//')"
 check_eq "跑完鎖與階段標記都收掉" "gone" "$([ -e "$AGM_DIR/daemon-update.lock" ] && echo left || echo gone)"
 check "換版的舊版是 .built" "--old $(echo "$C0" | cut -c1-8)" "$AGM_DIR/swap.log"
-check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)" "$AGM_DIR/swap.log"
+check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | cut -c1-16)" "$AGM_DIR/swap.log"
 check "換版指向專用 checkout" "--checkout $ROOT/deploy" "$AGM_DIR/swap.log"
 check_no "不帶核准單" "approval" "$AGM_DIR/swap.log"
 check_no "不申請核准、不派工" "approval\|assign\|lease" "$AGM_DIR/agm.log"
 check_eq "主樹 HEAD 沒被動" "$C3" "$("$GITBIN" -C "$AGM_REPO" rev-parse HEAD)"
 teardown
 
+for fault in corrupt wrong-sha dirty offline; do
+  setup
+  ci "$C3" success
+  STUB_TRANSFER="$fault" run >/dev/null
+  check_eq "$fault prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
+  check_eq "$fault leaves no marker" "no" "$([ -e "$ROOT/deploy/target/release/.built-for-go" ] && echo yes || echo no)"
+  case "$fault" in
+    corrupt) check "reject checksum mismatch" "SHA-256 mismatch" "$(LOG)" ;;
+    wrong-sha|dirty) check "reject wrong revision even with correct checksum" "embedded SHA mismatch" "$(LOG)" ;;
+  esac
+  teardown
+done
+
 setup
 ci "$C3" success
-export AGM_DEPLOY_FAST_BUILD=0
-rc=$(run)
-check_eq "rc=0" "0" "$rc"
-check "開關為 0 時不帶 LTO，incremental 照樣關" "LTO=unset INC=unset CINC=0" "$AGM_DIR/build.log"
-unset AGM_DEPLOY_FAST_BUILD
+STUB_SWAP_RC=4 run >/dev/null
+printf '#!/bin/sh\ntouch "%s"\n' "$ROOT/tampered" > "$ROOT/deploy/target/release/agents-managerd-go"
+run >/dev/null
+check_eq "damaged cache never executed" "no" "$([ -e "$ROOT/tampered" ] && echo yes || echo no)"
+check_eq "damaged cache rebuilt" "2" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "verified rebuild may swap" "2" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 teardown
 
 setup
@@ -210,7 +257,7 @@ FORK_ORIGIN="$ROOT/fork.git"; FORK_WORK="$ROOT/fork-work"
 "$GITBIN" -C "$WORK" push -q "$FORK_ORIGIN" "$C0:refs/heads/main"
 "$GITBIN" clone -q "$FORK_ORIGIN" "$FORK_WORK"
 "$GITBIN" -C "$FORK_WORK" config user.email t@t; "$GITBIN" -C "$FORK_WORK" config user.name t
-echo fork-only > "$FORK_WORK/daemon/src/a.rs"
+echo fork-only > "$FORK_WORK/godaemon/src/a.go"
 "$GITBIN" -C "$FORK_WORK" add -A; "$GITBIN" -C "$FORK_WORK" commit -q -m fork-only
 "$GITBIN" -C "$FORK_WORK" push -q origin HEAD:main
 FORK_SHA=$("$GITBIN" -C "$FORK_WORK" rev-parse HEAD)
@@ -219,7 +266,7 @@ ci "$FORK_SHA" success
 "$GITBIN" -C "$ROOT/deploy" remote set-url origin "$FORK_ORIGIN"
 run >/dev/null
 check_eq "不同 upstream 的 checkout 不讀 fork CI" "0" "$(wc -l < "$AGM_DIR/gh.log" | tr -d ' ')"
-check_eq "不同 upstream 的 checkout 不建置" "0" "$(count 'cargo build' "$AGM_DIR/build.log")"
+check_eq "不同 upstream 的 checkout 不建置" "0" "$(count 'go build' "$AGM_DIR/build.log")"
 check_eq "不同 upstream 的 checkout 不部署" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check "不同 upstream 明確告警" "deploy_checkout_origin_mismatch" "$AGM_DIR/alerts.log"
 teardown
@@ -264,7 +311,7 @@ check "有人在忙記 log" "還有人在忙" "$(LOG)"
 check_eq "沒有失敗計數" "no" "$([ -f "$AGM_DIR/daemon-update.fails" ] && echo yes || echo no)"
 export STUB_SWAP_RC=0
 run >/dev/null
-check_eq "只建置一次" "1" "$(count 'cargo build' "$AGM_DIR/build.log")"
+check_eq "只建置一次" "1" "$(count 'go build' "$AGM_DIR/build.log")"
 check_eq "換版試了兩次" "2" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check "第二輪說已經建好" "已經建好" "$(LOG)"
 teardown
@@ -321,10 +368,10 @@ teardown
 
 setup
 ci "$C3" success
-export STUB_CARGO_FAIL=1
+export STUB_GO_FAIL=1
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
-check "log 記 cargo build 失敗" "cargo build 失敗" "$(LOG)"
+check "log 記 遠端 Go 建置或驗證失敗" "遠端 Go 建置或驗證失敗" "$(LOG)"
 check_eq "沒換版" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check_eq "有失敗計數" "1" "$(cat "$AGM_DIR/daemon-update.fails")"
 teardown
@@ -348,7 +395,7 @@ check_eq "請求檔留著" "yes" "$([ -f "$AGM_DIR/daemon-update.now.json" ] && 
 export STUB_SWAP_RC=0
 run >/dev/null
 check_eq "下一輪換完才刪" "no" "$([ -f "$AGM_DIR/daemon-update.now.json" ] && echo yes || echo no)"
-check_eq "只建置一次" "1" "$(count 'cargo build' "$AGM_DIR/build.log")"
+check_eq "只建置一次" "1" "$(count 'go build' "$AGM_DIR/build.log")"
 teardown
 
 setup
@@ -414,9 +461,9 @@ setup
 ci "$C3" success
 export STUB_SWAP_RC=10
 run >/dev/null
-check_eq "rc=10 後 .built-for 不在" "no" "$([ -f "$AGM_DEPLOY_CHECKOUT/target/release/.built-for" ] && echo yes || echo no)"
+check_eq "rc=10 後 .built-for 不在" "no" "$([ -f "$AGM_DEPLOY_CHECKOUT/target/release/.built-for-go" ] && echo yes || echo no)"
 run >/dev/null
-check_eq "rc=10 的下一輪重新建置" "2" "$(count 'cargo build' "$AGM_DIR/build.log")"
+check_eq "rc=10 的下一輪重新建置" "2" "$(count 'go build' "$AGM_DIR/build.log")"
 teardown
 
 setup
@@ -490,7 +537,7 @@ teardown
 
 setup
 printf '{"sha":"%s"}' "$C1" > "$AGM_DIR/daemon-update.now.json"
-export STUB_CARGO_FAIL=1
+export STUB_GO_FAIL=1
 run >/dev/null; run >/dev/null
 check_eq "建置失敗 2 次請求檔還在" "yes" "$([ -f "$AGM_DIR/daemon-update.now.json" ] && echo yes || echo no)"
 run >/dev/null
@@ -689,13 +736,13 @@ teardown
 
 setup
 "$GITBIN" -C "$WORK" reset -q --hard "$C0"; "$GITBIN" -C "$WORK" push -q -f origin HEAD:main
-E=$(commit crates/am-share/src/x.rs "crate only")
+E=$(commit godaemon/internal/share/x.go "go only")
 ci "$E" success
 export STUB_BUILD_INPUTS_FAIL=1
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
 check_no "不能說沒有會進 binary 的差異" "沒有會進 binary 的差異" "$(LOG)"
-check "有建置" "cargo build --release -p agents-managerd" "$AGM_DIR/build.log"
+check "有建置" "go build" "$AGM_DIR/build.log"
 check "換上那顆" "--sha ${E}" "$AGM_DIR/swap.log"
 teardown
 
@@ -712,7 +759,7 @@ rm -f "/tmp/daemon-update-unbraced.$$"
 bulk() {
   local i
   for i in $(seq 1 "$1"); do
-    echo "bulk $i" >> "$WORK/daemon/src/a.rs"
+    echo "bulk $i" >> "$WORK/godaemon/src/a.go"
     "$GITBIN" -C "$WORK" add -A >/dev/null
     "$GITBIN" -C "$WORK" commit -q -m "bulk $i"
   done
@@ -767,7 +814,7 @@ teardown
 
 setup
 "$GITBIN" -C "$WORK" checkout -q -b side "$C0"
-echo "side" >> "$WORK/daemon/src/side.rs"
+echo "side" >> "$WORK/godaemon/src/side.go"
 "$GITBIN" -C "$WORK" add -A >/dev/null; "$GITBIN" -C "$WORK" commit -q -m "side"
 SIDE=$("$GITBIN" -C "$WORK" rev-parse HEAD)
 "$GITBIN" -C "$WORK" push -q origin HEAD:refs/heads/side
@@ -802,37 +849,33 @@ setup
 ci "$C3" success
 cp "$HERE/daemon-update-kick.sh" "$AGM_DIR/bin/daemon-update-kick.sh"
 cp "$HERE/kick-common.sh" "$AGM_DIR/bin/kick-common.sh"
-cp "$HERE/build-web-bundle.py" "$AGM_DIR/bin/build-web-bundle.py"
 SOURCE_SCRIPT="$SCRIPT"
 SCRIPT="$AGM_DIR/bin/daemon-update-kick.sh"
 rc=$(run)
 check_eq "installed kick rc=0" "0" "$rc"
-check "installed paired helper published bundle" "web bundle changed: published" "$(LOG)"
-check "cargo follows successful publication" "cargo build --release" "$AGM_DIR/build.log"
-check_eq "target checkout has no helper" "no" "$([ -e "$ROOT/deploy/scripts/ops/build-web-bundle.py" ] && echo yes || echo no)"
+check "remote helper published bundle" "web bundle changed: published" "$(LOG)"
+check "Go follows successful publication" "go build" "$AGM_DIR/build.log"
+check_eq "target checkout includes helper" "yes" "$([ -e "$ROOT/deploy/scripts/ops/build-web-bundle.py" ] && echo yes || echo no)"
 SCRIPT="$SOURCE_SCRIPT"
 teardown
 
 setup
-ci "$C3" success
-cp "$HERE/daemon-update-kick.sh" "$AGM_DIR/bin/daemon-update-kick.sh"
-cp "$HERE/kick-common.sh" "$AGM_DIR/bin/kick-common.sh"
-SCRIPT="$AGM_DIR/bin/daemon-update-kick.sh"
-rc=$(run)
-check_eq "missing helper is handled" "0" "$rc"
-check "missing paired helper is explicit" "找不到配對的 web helper" "$(LOG)"
+rm "$WORK/scripts/ops/go-daemon-build.sh"
+D=$(commit godaemon/src/a.go "missing helper")
+ci "$D" success
+run >/dev/null
+check "missing helper is explicit" "go-daemon-build.sh" "$(LOG)"
 check_no "missing helper never falls back to bun" "bun " "$AGM_DIR/build.log"
-check_no "missing helper prevents cargo" "cargo " "$AGM_DIR/build.log"
+check_no "missing helper prevents Go build" "go build" "$AGM_DIR/build.log"
 check_eq "missing helper prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
-SCRIPT="$SOURCE_SCRIPT"
 teardown
 
 setup
 ci "$C3" success
 export STUB_BUN_FAIL=1
 rc=$(run)
-check "helper build failure is explicit" "web 建置失敗" "$(LOG)"
-check_no "helper build failure prevents cargo" "cargo " "$AGM_DIR/build.log"
+check "helper build failure is explicit" "遠端 Go 建置或驗證失敗" "$(LOG)"
+check_no "helper build failure prevents Go build" "go build" "$AGM_DIR/build.log"
 check_eq "helper build failure prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check_eq "helper build failure removes staging" "0" "$(find "$ROOT/deploy/web" -name '.dist-stage-*' | wc -l | tr -d ' ')"
 teardown
@@ -850,8 +893,8 @@ check "快轉：log 說快轉" "主樹快轉到" "$(LOG)"
 teardown
 
 sync_setup
-echo "fix one" >> "$AGM_REPO/daemon/src/a.rs"
-"$GITBIN" -C "$AGM_REPO" add daemon >/dev/null
+echo "fix one" >> "$AGM_REPO/godaemon/src/a.go"
+"$GITBIN" -C "$AGM_REPO" add godaemon >/dev/null
 "$GITBIN" -C "$AGM_REPO" -c user.name=t -c user.email=t@t commit -q -m "local copy of fix one"
 rc=$(run)
 check_eq "已 rebase rc=0" "0" "$rc"
@@ -860,8 +903,8 @@ check "已 rebase：log 說對齊" "對齊到" "$(LOG)"
 teardown
 
 sync_setup
-echo "local only" > "$AGM_REPO/daemon/src/local.rs"
-"$GITBIN" -C "$AGM_REPO" add daemon >/dev/null
+echo "local only" > "$AGM_REPO/godaemon/src/local.go"
+"$GITBIN" -C "$AGM_REPO" add godaemon >/dev/null
 "$GITBIN" -C "$AGM_REPO" -c user.name=t -c user.email=t@t commit -q -m "local only"
 LOCAL=$("$GITBIN" -C "$AGM_REPO" rev-parse HEAD)
 rc=$(run)
@@ -885,8 +928,8 @@ fake_live() {
   printf '{"last_deploy":{"sha":"%s","sha_full":"%s","dirty":%s}}' "$(echo "$sha" | cut -c1-8)" "$sha" "$dirty" > "$AGM_DIR/live.json"
 }
 fake_disk() {
-  printf '#!/bin/sh\necho "agents-managerd 0.2.0 %s"\n' "$1" > "$AGM_REPO/target/release/agents-managerd"
-  chmod +x "$AGM_REPO/target/release/agents-managerd"
+  printf '#!/bin/sh\necho "agents-managerd-go go1.27.4 %s"\n' "$1" > "$AGM_REPO/target/release/agents-managerd-go"
+  chmod +x "$AGM_REPO/target/release/agents-managerd-go"
 }
 short() { echo "$1" | cut -c1-8; }
 
@@ -1034,7 +1077,7 @@ ci "$C3" success
 export STUB_BUN_FAIL=1
 run >/dev/null
 check_eq "web 建置失敗：build_failed" "build_failed" "$(dec outcome)"
-check_eq "web 建置失敗：stage 是 web" "web" "$(dec stage)"
+check_eq "遠端建置失敗：stage 是 go" "go" "$(dec stage)"
 unset STUB_BUN_FAIL
 teardown
 

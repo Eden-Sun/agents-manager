@@ -55,7 +55,7 @@ func AgmDir(dataDir string) string { return filepath.Join(dataDir, "supervisor",
 func RepoDir(exe string) string {
 	for d := exe; d != ""; {
 		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			if st, err := os.Stat(filepath.Join(d, "daemon", "Cargo.toml")); err == nil && st.Mode().IsRegular() {
+			if st, err := os.Stat(filepath.Join(d, "godaemon", "go.mod")); err == nil && st.Mode().IsRegular() {
 				return d
 			}
 		}

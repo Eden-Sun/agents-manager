@@ -3,16 +3,11 @@ package policy
 import "github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 
 var BuildInputs = []string{
-	"daemon",
-	"crates",
+	"godaemon",
 	"web",
-	"Cargo.toml",
-	"Cargo.lock",
 	"docs/goals/agm-supervisor-persona.md",
 	"docs/goals/agm-responder-persona.md",
 	"scripts/agm.py",
-	"godaemon/internal/eventbus/testdata/ws_frames.json",
-	":(exclude)crates/am-base/src/go_fixtures.rs",
 }
 
 func BuildInputsJSON() map[string]any {

@@ -3,7 +3,6 @@ set -u
 set -o pipefail
 
 SELF="$(cd "$(dirname "$0")" && pwd)/${0##*/}"
-WEB_BUILDER="${SELF%/*}/build-web-bundle.py"
 
 DIR="${AGM_DIR:-$HOME/.config/agents-manager/supervisor/AGM}"
 REPO="${AGM_REPO:-$HOME/project/agents-manager}"
@@ -22,17 +21,15 @@ OWNER="${AM_AGENT_NAME:-daemon-update-kick}"
 GIT="${GIT_BIN:-/usr/bin/git}"
 GH="${GH_BIN:-gh}"
 BUN="${BUN_BIN:-bun}"
-CARGO="${CARGO_BIN:-$HOME/.cargo/bin/cargo}"
 SWAP="${AGM_SWAP_SCRIPT:-$DEPLOY/scripts/ops/daemon-swap.sh}"
-NICE="${NICE_BIN:-nice}"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
-rust_selected() {
+go_selected() {
   local file="${AM_DATA:-${AM_DATA_DIR:-$HOME/.config/agents-manager}}/daemon.engine"
-  [ "${AM_DAEMON_ENGINE:-rust}" = rust ] && [ ! -L "$file" ] || return 1
-  [ ! -e "$file" ] || { [ -f "$file" ] && [ "$(tr -d '[:space:]' < "$file")" = rust ]; }
+  [ "${AM_DAEMON_ENGINE:-go}" = go ] && [ ! -L "$file" ] && [ -f "$file" ] &&
+    [ "$(tr -d '[:space:]' < "$file")" = go ]
 }
-rust_selected || { log "Rust update skipped: engine selector"; exit 0; }
+go_selected || { log "Go update skipped: engine selector"; exit 0; }
 DECISION="$DIR/daemon-update.decision.json"
 DECISION_INTERVAL="${AGM_KICK_INTERVAL_SECS:-300}"
 CANDS=""
@@ -344,11 +341,11 @@ except Exception:
     sys.exit(1)
 print(" ".join(d.get("paths") or []))
 ' 2>/dev/null)
-[ -n "$PATHS" ] || PATHS="daemon crates web Cargo.toml Cargo.lock docs/goals/agm-supervisor-persona.md docs/goals/agm-responder-persona.md scripts/agm.py"
+[ -n "$PATHS" ] || PATHS="docs/goals/agm-supervisor-persona.md docs/goals/agm-responder-persona.md scripts/agm.py"
 # shellcheck disable=SC2086  # PATHS 是刻意要拆成多個參數的
-binary_same() { "$GIT" -C "$DEPLOY" diff --quiet "$1" "$2" -- $PATHS; }
+binary_same() { "$GIT" -C "$DEPLOY" diff --quiet "$1" "$2" -- godaemon web $PATHS; }
 
-LIVE_BIN="$REPO/target/release/agents-managerd"
+LIVE_BIN="${AM_GO_BIN:-$REPO/target/release/agents-managerd-go}"
 embedded_live_sha() {
   [ -x "$AGM" ] || return 1
   "$AGM" --compact supervisor 2>/dev/null | python3 -c '
@@ -485,23 +482,71 @@ fi
 SHORT=$(printf '%s' "$TARGET" | cut -c1-8)
 decide deploying "挑到 ${SHORT}，建置或換版中" "" "" "$TARGET"
 
-BUILD_MARK="$DEPLOY/target/release/.built-for"
-if [ "$(cat "$BUILD_MARK" 2>/dev/null)" = "$TARGET" ] && [ -x "$DEPLOY/target/release/agents-managerd" ]; then
+RELEASE="$DEPLOY/target/release"
+BUILD_MARK="$RELEASE/.built-for-go"
+CANDIDATE="$RELEASE/agents-managerd-go"
+verify_candidate() {
+  local bin="$1" hash="$2" actual version
+  [ -f "$bin" ] && [ ! -L "$bin" ] && [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || return 1
+  actual=$(shasum -a 256 < "$bin") || return 1
+  [ "${actual%% *}" = "$hash" ] || { log "Go candidate SHA-256 mismatch"; return 1; }
+  version=$("$bin" --version) || return 1
+  [[ "$version" =~ ^agents-managerd-go[[:blank:]]+go[^[:space:]]+[[:blank:]]+${TARGET}$ ]] || {
+    log "Go candidate embedded SHA mismatch"
+    return 1
+  }
+}
+cached_candidate() {
+  local sha hash extra
+  [ -f "$BUILD_MARK" ] && [ ! -L "$BUILD_MARK" ] || return 1
+  read -r sha hash extra < "$BUILD_MARK" && [ "$sha" = "$TARGET" ] && [ -z "$extra" ] &&
+    verify_candidate "$CANDIDATE" "$hash"
+}
+build_go() (
+  set -e
+  stage=$(mktemp -d "$DEPLOY/.go-update.XXXXXX")
+  trap 'rm -rf "${stage:?}"' EXIT
+  "$GIT" -C "$DEPLOY" bundle create "$stage/source.bundle" HEAD
+  cp -L "$(type -P "$BUN")" "$stage/bun"
+  bash "$DEPLOY/scripts/go-remote.sh" bash -ec '
+    set -o pipefail
+    stage="$PWD/../$1"
+    work=$(mktemp -d "$HOME/agm-ci/go-update.XXXXXX")
+    cleanup_build() { rm -rf "${work:?}" "${stage:?}"; }
+    trap cleanup_build EXIT
+    git init -q "$work/src"
+    git -C "$work/src" fetch -q "$stage/source.bundle" HEAD
+    git -C "$work/src" checkout -q --detach FETCH_HEAD
+    test "$(git -C "$work/src" rev-parse HEAD)" = "$2"
+    BUN_BIN="$stage/bun" bash "$work/src/scripts/ops/go-daemon-build.sh" --repo "$work/src" --build-web --require-clean --out "$work/candidate" >&2
+    shasum -a 256 < "$work/candidate" | cut -d" " -f1
+    cat "$work/candidate"
+  ' _ "${stage##*/}" "$TARGET" | {
+    IFS= read -r hash
+    printf '%s\n' "$hash" > "$stage/hash"
+    cat > "$stage/candidate"
+  }
+  hash=$(cat "$stage/hash")
+  chmod 700 "$stage/candidate"
+  verify_candidate "$stage/candidate" "$hash"
+  mkdir -p "$RELEASE"
+  mv -f "$stage/candidate" "$CANDIDATE"
+  printf '%s %s\n' "$TARGET" "$hash" > "$stage/mark"
+  mv -f "$stage/mark" "$BUILD_MARK"
+)
+"$GIT" -C "$DEPLOY" checkout -q --force --detach "$TARGET" >> "$LOG" 2>&1 || { build_fail checkout "checkout ${SHORT} 失敗"; exit 0; }
+"$GIT" -C "$DEPLOY" clean -fdq >> "$LOG" 2>&1 || { build_fail checkout "清理 checkout 失敗"; exit 0; }
+if cached_candidate; then
   log "${SHORT} 已經建好，直接換版"
 else
-  rm -f "$BUILD_MARK"
-  "$GIT" -C "$DEPLOY" checkout -q --force --detach "$TARGET" >> "$LOG" 2>&1 || { build_fail checkout "checkout ${SHORT} 失敗"; exit 0; }
-  "$GIT" -C "$DEPLOY" clean -fdq >> "$LOG" 2>&1 || true
-  log "建置 ${SHORT}：web"
-  [ -r "$WEB_BUILDER" ] || { note_check "找不到配對的 web helper：${WEB_BUILDER}；請同時安裝 kick 與 helper"; now_fail "缺少 web helper"; exit 0; }
-  python3 "$WEB_BUILDER" --web "$DEPLOY/web" --bun "$BUN" >> "$LOG" 2>&1 || { build_fail web "web 建置失敗（${SHORT}）"; now_fail "web 建置失敗"; exit 0; }
-  log "建置 ${SHORT}：daemon（cargo build --release）"
-  FAST_ENV=(CARGO_INCREMENTAL=0)
-  [ "${AGM_DEPLOY_FAST_BUILD:-1}" = 0 ] || FAST_ENV+=(CARGO_PROFILE_RELEASE_LTO=false)
-  ( cd "$DEPLOY" && AM_REAL_CARGO="$CARGO" PATH="$(dirname "$CARGO"):$PATH" "$NICE" -n 10 env ${FAST_ENV[@]+"${FAST_ENV[@]}"} "$CARGO" build --release -p agents-managerd ) >> "$LOG" 2>&1 \
-    || { build_fail cargo "cargo build 失敗（${SHORT}）"; now_fail "cargo build 失敗"; exit 0; }
-  [ -x "$DEPLOY/target/release/agents-managerd" ] || { build_fail cargo "cargo build 沒產出 binary（${SHORT}）"; exit 0; }
-  echo "$TARGET" > "$BUILD_MARK"
+  rm -f "$BUILD_MARK" || { build_fail go "無法清除過期的建置標記"; exit 0; }
+  log "建置 ${SHORT}：遠端 Go 與 web"
+  build_go >> "$LOG" 2>&1
+  if [ "$?" != 0 ]; then
+    build_fail go "遠端 Go 建置或驗證失敗（${SHORT}）"
+    now_fail "Go 建置失敗"
+    exit 0
+  fi
   log "建好 ${SHORT}"
 fi
 echo swap > "$LOCK/phase" 2>/dev/null || log "寫不下部署階段標記，ubuntu-ci 會讓路到換版結束"
@@ -511,8 +556,11 @@ OLDHASH=$(shasum -a 256 "$LIVE_BIN" 2>/dev/null | cut -c1-16)
 [ -f "$SWAP" ] || { note_check "找不到換版腳本 ${SWAP}"; exit 0; }
 log "換版 ${BUILT_SHA} → ${SHORT}"
 SWAP_RC=0
-rust_selected || { log "Rust swap skipped: engine selector changed"; exit 0; }
-AGM_DIR="$DIR" AGM_REPO="$REPO" bash "$SWAP" --sha "$TARGET" --old "$BUILT_SHA" --old-hash "$OLDHASH" --owner "$OWNER" --checkout "$DEPLOY" >> "$LOG" 2>&1 || SWAP_RC=$?
+go_selected || { log "Go swap skipped: engine selector changed"; exit 0; }
+if [ -z "${AM_DATA:-}" ] && [ -n "${AM_DATA_DIR:-}" ]; then export AM_DATA="$AM_DATA_DIR"; fi
+SWAP_NEWBIN="$CANDIDATE" SWAP_OLD_ENGINE="" \
+  AGM_DIR="$DIR" AGM_REPO="$REPO" bash "$SWAP" --sha "$TARGET" --old "$BUILT_SHA" --old-hash "$OLDHASH" \
+  --owner "$OWNER" --checkout "$DEPLOY" --engine go >> "$LOG" 2>&1 || SWAP_RC=$?
 case "$SWAP_RC" in
   0)
     decide deploying "已換上 ${SHORT}，下一輪重新判斷" "" "" "$TARGET"

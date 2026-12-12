@@ -68,8 +68,8 @@ func TestNoUpgradeWithoutASeedOrWhenTheSeedIsAlreadyCurrent(t *testing.T) {
 	}
 }
 
-func TestBuildInputsDeclareThePersonaAndTheDaemonCrates(t *testing.T) {
-	want := []string{"daemon", "crates", "web", "docs/goals/agm-supervisor-persona.md", "docs/goals/agm-responder-persona.md", "scripts/agm.py"}
+func TestBuildInputsDeclareThePersonaAndGoDaemon(t *testing.T) {
+	want := []string{"godaemon", "web", "docs/goals/agm-supervisor-persona.md", "docs/goals/agm-responder-persona.md", "scripts/agm.py"}
 	for _, w := range want {
 		found := false
 		for _, b := range BuildInputs {
@@ -81,7 +81,7 @@ func TestBuildInputsDeclareThePersonaAndTheDaemonCrates(t *testing.T) {
 			t.Fatalf("%s missing from BuildInputs", w)
 		}
 	}
-	if len(BuildInputs) != 10 {
+	if len(BuildInputs) != len(want) {
 		t.Fatalf("len = %d", len(BuildInputs))
 	}
 	j := BuildInputsJSON()
