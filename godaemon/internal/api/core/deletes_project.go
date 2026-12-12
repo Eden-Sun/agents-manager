@@ -100,7 +100,7 @@ func deleteProject(ctx context.Context, rt *Runtime, id, requestedBy string) (ma
 	}
 	slog.Warn("project delete requested", "project_id", id, "http", requestedBy)
 	release = false
-	return detach(ctx, id, func(bg context.Context) (map[string]any, error) {
+	return detach(ctx, rt.Tasks, id, func(bg context.Context) (map[string]any, error) {
 		defer locks.Unlock()
 		return finishProjectDelete(bg, rt, id, project.Host, held, inProject, snapshot, requestedBy, locks)
 	})

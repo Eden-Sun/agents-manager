@@ -92,7 +92,7 @@ func newCoreEnv(t *testing.T) *coreEnv {
 	e.del = &fakeDelete{e: e, purgeOK: true}
 	e.create = &fakeCreation{identities: map[string]string{"cc1": "claude"}}
 	e.patch = &fakePatching{fleet: map[string]bool{}}
-	e.rt = &Runtime{Store: s, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
+	e.rt = &Runtime{Store: s, Tasks: &portstest.FakeBgTasks{}, Emit: e.emits.emit, Config: e.cfg, Views: e.views, Projects: e.hooks, Relocator: e.reloc, Deputy: e.deputy,
 		ExpertGate: func(string) sync.Locker { return &sync.Mutex{} },
 		Locks:      portstest.NewFakeBotLock(), Guards: e.del, Intents: e.del, Lifecycle: e.del, Cleanup: e.del, Creation: e.create, Patching: e.patch}
 	return e

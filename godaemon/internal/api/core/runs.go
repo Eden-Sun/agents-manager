@@ -42,6 +42,7 @@ type Abandoner interface {
 
 type Runtime struct {
 	Store     *db.CoreStore
+	Tasks     ports.BgTasks
 	Stop      Stopper
 	Queued    QueuedSender
 	Withdraw  Withdrawer
@@ -104,7 +105,7 @@ var runtime atomic.Pointer[Runtime]
 var ErrMissingDeps = errors.New("api/core: missing dependency")
 
 func Configure(rt Runtime) error {
-	if rt.Store == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
+	if rt.Store == nil || rt.Tasks == nil || rt.Stop == nil || rt.Queued == nil || rt.Withdraw == nil || rt.Abandon == nil ||
 		rt.Prompt == nil || rt.Starting == nil || rt.Drafts == nil || rt.Typist == nil || rt.Draft == nil ||
 		rt.Inbox == nil || rt.Hooks == nil || rt.Agents == nil || rt.Recheck == nil {
 		return ErrMissingDeps
