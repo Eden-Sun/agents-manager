@@ -39,7 +39,7 @@ func rustMethods(t *testing.T) map[string]bool {
 	}
 	keys := map[string]bool{}
 	routes, spans := rustRoutesIn(t, body)
-	rustCheckCalls(t, file, body, spans)
+	rustCheckCalls(t, file, body, spans, api, outer)
 	for _, r := range routes {
 		switch {
 		case r.at < api:
@@ -65,7 +65,7 @@ func rustModuleRoutes(t *testing.T, module, prefix string, keys map[string]bool)
 	file := filepath.Join(rustSrcDir, filepath.FromSlash(strings.ReplaceAll(module, "::", "/"))+".rs")
 	body := rustFnBody(t, rustCleaned(t, file), "pub fn routes(")
 	routes, spans := rustRoutesIn(t, body)
-	rustCheckCalls(t, file, body, spans)
+	rustCheckCalls(t, file, body, spans, 0, len(body))
 	for _, r := range routes {
 		addRustRoute(keys, prefix, r)
 	}
@@ -80,8 +80,14 @@ func addRustRoute(keys map[string]bool, prefix string, r rustRoute) {
 	}
 }
 
-func rustCheckCalls(t *testing.T, file, body string, spans [][2]int) {
+func rustCheckCalls(t *testing.T, file, body string, spans [][2]int, start, end int) {
 	t.Helper()
+	if call := rustUnknownCall(body, spans, start, end); call != "" {
+		t.Fatalf("%s: %q is a call the Rust route parser does not understand; teach rustRoutesIn about it or extend rustCheckCalls", file, call)
+	}
+}
+
+func rustUnknownCall(body string, spans [][2]int, start, end int) string {
 	masked := rustMaskStrings(body)
 	for _, loc := range rustCallScan.FindAllStringIndex(masked, -1) {
 		at := loc[0]
@@ -96,9 +102,25 @@ func rustCheckCalls(t *testing.T, file, body string, spans [][2]int) {
 		ok := rustKnownCall.MatchString(rest)
 		if inRoute {
 			ok = rustChainMerge.MatchString(rest)
+		} else if strings.HasPrefix(rest, ".merge(") && (at < start || at >= end) {
+			ok = false
 		}
 		if !ok {
-			t.Fatalf("%s: %q is a call the Rust route parser does not understand; teach rustRoutesIn about it or extend rustCheckCalls", file, rest[:min(len(rest), 80)])
+			return rest[:min(len(rest), 80)]
+		}
+	}
+	return ""
+}
+
+func TestRustModuleMergesAreAcceptedOnlyWhereTheParserExpandsThem(t *testing.T) {
+	const inner = `let api = Router::new().merge(crate::inner::routes());`
+	const outer = `let router = Router::new().nest("/api", api).route("/health", get(status).merge(post(check)))`
+	const extra = `.merge(crate::outer::routes())`
+	for _, suffix := range []string{"", extra} {
+		body := inner + outer + suffix
+		_, spans := rustRoutesIn(t, body)
+		if got := rustUnknownCall(body, spans, 0, len(inner)); got != suffix {
+			t.Fatalf("unparsed call = %q, want %q", got, suffix)
 		}
 	}
 }
