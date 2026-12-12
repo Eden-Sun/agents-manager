@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/rolefaults"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
 type Segments struct {
@@ -56,8 +57,9 @@ func (s *Segments) ClassifyRoles(ctx context.Context) error {
 	return err
 }
 
-func (s *Segments) CoalescePatrol(context.Context) error {
-	return notPorted("roles::coalesce_patrol")
+func (s *Segments) CoalescePatrol(ctx context.Context) error {
+	_, err := store.CoalescePatrol(ctx, s.Store)
+	return err
 }
 
 func (s *Segments) ResponderUnavailable(ctx context.Context) bool {
