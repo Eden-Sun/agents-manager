@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -53,6 +54,24 @@ func TestAHireFailureAfterCreateNamesTheBotAndSaysNotToResend(t *testing.T) {
 	}
 }
 
+func TestAForkWriteFailureNamesTheCreatedBot(t *testing.T) {
+	e := newHireEnv(t)
+	e.cfg.fail["fork"] = errors.New("fork write failed")
+	_, err := e.hire(asBot("boss"), `{"name":"half-fork","kind":"codex","role":"specialist","track":"db","fork_from":"codex-src"}`)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) {
+		t.Fatalf("err = %v", err)
+	}
+	var id string
+	if err := e.conn.QueryRow("SELECT id FROM bots WHERE name='half-fork' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := lc.Body["message"].(string)
+	if lc.Body["bot_id"] != id || !strings.Contains(msg, "不要原樣重送") {
+		t.Fatalf("body = %v, want created bot %s and no resend instruction", lc.Body, id)
+	}
+}
+
 func TestAnAdoptRetrySkipsTheAddWhenTheEntryIsAlreadyInTheConfig(t *testing.T) {
 	e := newHireEnv(t)
 	e.richKid()
@@ -69,6 +88,9 @@ func TestAnAdoptRetrySkipsTheAddWhenTheEntryIsAlreadyInTheConfig(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "kid") || !strings.Contains(buf.String(), "no detach") {
 		t.Fatalf("the detach failure must be logged with the bot id:\n%s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "rolling back") || !strings.Contains(buf.String(), "remove is gone") {
+		t.Fatalf("rollback failure must be logged: %s", buf.String())
 	}
 	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
 		t.Fatalf("still a child after the failed adopt: %q", got)
@@ -98,7 +120,7 @@ func TestAnAdoptWhoseIDBelongsToAnotherProjectDoesNotSkipTheAdd(t *testing.T) {
 	e := newHireEnv(t)
 	e.richKid()
 	kidID := "kid"
-	err := e.cfg.svc.UpdateAndProject(e.ctx, func(c *config.Config) error {
+	err := e.cfg.store.Update(e.ctx, func(c *config.Config) error {
 		for i := range c.Projects {
 			if c.Projects[i].ID != nil && *c.Projects[i].ID == "p2" {
 				c.Projects[i].Bots = append(c.Projects[i].Bots, config.BotCfg{ID: &kidID, Name: "kid", Kind: "claude"})
@@ -109,17 +131,21 @@ func TestAnAdoptWhoseIDBelongsToAnotherProjectDoesNotSkipTheAdd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added := false
-	e.cfg.after["add"] = func() { added = true }
-	t.Logf("before adopt BotEntryJSON p1=%v p2=%v", e.cfg.BotEntryJSON(e.ctx, "p1", "kid"), e.cfg.BotEntryJSON(e.ctx, "p2", "kid"))
-	if _, err := e.adopt(user, "kid", `{"role":"advisor"}`); err != nil {
-		t.Fatalf("adopt: %v", err)
+	e.cfg.store.SetHooks(configcheck.Hooks{})
+	before := *e.cfg.BotEntryJSON(e.ctx, "p2", "kid")
+	_, err = e.adopt(user, "kid", `{"role":"advisor"}`)
+	var lc *ports.LcError
+	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict || lc.Body["reason"] != "member_config_failed" {
+		t.Errorf("error = %v, want member_config_failed", err)
 	}
-	t.Logf("after adopt added=%v BotEntryJSON p1=%v", added, e.cfg.BotEntryJSON(e.ctx, "p1", "kid"))
-	if e.cfg.BotEntryJSON(e.ctx, "p1", "kid") == nil {
-		t.Fatalf("the p1 entry must have been added: an entry in another project must not count as already added\nconfig:\n%s", e.configText())
+	if e.cfg.BotEntryJSON(e.ctx, "p1", "kid") != nil {
+		t.Error("p1 must not gain a duplicate entry")
 	}
-	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "user\n" {
-		t.Fatalf("row = %q", got)
+	after := e.cfg.BotEntryJSON(e.ctx, "p2", "kid")
+	if after == nil || *after != before {
+		t.Fatalf("p2 entry changed: %v", after)
+	}
+	if got := e.dump("SELECT managed_by FROM bots WHERE id='kid'"); got != "child\n" {
+		t.Fatalf("row = %q, want child", got)
 	}
 }
