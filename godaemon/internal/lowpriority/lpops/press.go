@@ -69,16 +69,6 @@ func (o *Ops) Press(ctx context.Context, bot db.Bot) (lowpriority.Action, string
 
 func (o *Ops) pressWith(ctx context.Context, bot db.Bot, until *string) (lowpriority.Action, string, error) {
 	action := lowpriority.ActionFor(lowpriority.StateOf(bot.ID), o.d.Clock.Now().UTC().Format(isoLayout))
-	if err := ctx.Err(); err != nil {
-		return action, "", err
-	}
-	detached := context.WithoutCancel(ctx)
-	if deadline, ok := ctx.Deadline(); ok {
-		var cancel context.CancelFunc
-		detached, cancel = context.WithTimeout(detached, time.Until(deadline))
-		defer cancel()
-	}
-	ctx = detached
 	out, err := o.d.Sender.LowPriority(ctx, bot.ID)
 	if err != nil {
 		return action, "", err
