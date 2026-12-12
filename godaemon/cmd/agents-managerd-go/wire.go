@@ -78,6 +78,7 @@ type core struct {
 	lcSend    lifecycleSendWiring
 	run       runnersWiring
 	sup       supervisorWiring
+	supBoot   supervisorBootWiring
 	deploy    deployWiring
 	apibot    apibotWiring
 	share     shareWiring
@@ -131,6 +132,7 @@ var domains = []domain{
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
 	{"supervisor", wireSupervisor},
+	{"supervisor_boot", wireSupervisorBoot},
 	{"deploy", wireDeploy},
 	{"apibot", wireAPIBot},
 	{"share", wireShare},
@@ -400,6 +402,7 @@ func (c *core) wirings() []wiring {
 		{"lcSend", c.lcSend},
 		{"run", c.run},
 		{"sup", c.sup},
+		{"supBoot", c.supBoot},
 		{"deploy", c.deploy},
 		{"apibot", c.apibot},
 		{"share", c.share},
