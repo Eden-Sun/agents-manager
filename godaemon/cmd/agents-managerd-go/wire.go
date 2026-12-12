@@ -99,6 +99,7 @@ type core struct {
 	triage    releaseTriageWiring
 	events    eventsWiring
 	livesweep livesweepWiring
+	panes     panesWiring
 
 	loops      []loop
 	recover    []step
@@ -162,6 +163,7 @@ var domains = []domain{
 	{"projects", wireProjects},
 	{"api", wireAPI},
 	{"projects_api", wireProjectRoutes},
+	{"panes_api", wireAPIPanes},
 	{"schedules", wireSchedules},
 	{"releasetriage", wireReleaseTriage},
 	{"events", wireEvents},
@@ -454,6 +456,7 @@ func (c *core) wirings() []wiring {
 		{"triage", c.triage},
 		{"events", c.events},
 		{"livesweep", c.livesweep},
+		{"panes", c.panes},
 	}
 }
 
