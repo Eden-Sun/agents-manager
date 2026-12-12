@@ -54,6 +54,9 @@ var p2Groups = map[string][]string{
 		"PATCH /api/projects/{id}/lineage/claim/{claim_id}",
 		"POST /api/projects/{id}/lineage/claim/{claim_id}/abandon",
 	},
+	"github": {
+		"POST /api/projects/{id}/github/refresh",
+	},
 	"drafts": {
 		"PUT /api/drafts/{key}",
 	},
