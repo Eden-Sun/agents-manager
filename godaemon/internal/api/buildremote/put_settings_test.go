@@ -249,7 +249,7 @@ func TestPutSettingsKeepsClearsOrReplacesThePasswordAsAsked(t *testing.T) {
 	store := startRuntime(t, dir, nil, nil)
 	seedRemote(t, store, "b", "ci")
 	legacy := filepath.Join(dir, remotecargo.PasswordFileName)
-	if err := os.WriteFile(legacy, []byte("legacy-pw\n"), 0o600); err != nil {
+	if err := os.WriteFile(legacy, []byte(remotecargo.TargetOf(config.BuildRemoteCfg{Host: "b", User: "ci"}).PasswordRecord("legacy-pw\n")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
