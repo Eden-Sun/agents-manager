@@ -79,6 +79,10 @@ func apiBotModels(kind string) (staticList, bool) {
 }
 
 func models(w http.ResponseWriter, r *http.Request) {
+	if current.Load() != nil {
+		serve(listModels).ServeHTTP(w, r)
+		return
+	}
 	q, ok := plainQuery(r)
 	if !ok || flag(q["refresh"]) {
 		deps.Proxy(w, r)
