@@ -10,14 +10,17 @@ use crate::hosts::{HostFence, HostsAccess};
 use crate::muse_identity::{installed_text, KIND};
 use crate::state::App;
 
-async fn running_version(client: &HerdrClient, pane: &str) -> anyhow::Result<Option<String>> {
+async fn running_version(client: &HerdrClient, pane: &str) -> anyhow::Result<Option<Option<String>>> {
     let argvs: Vec<String> = client
         .pane_process_info(pane)
         .await?
         .into_iter()
         .map(|p| if p.argv.is_empty() { p.argv0.unwrap_or_default() } else { p.argv.join(" ") })
         .collect();
-    Ok(crate::memproc::muse_version_of(argvs.iter().map(String::as_str)))
+    if argvs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(crate::memproc::muse_version_of(argvs.iter().map(String::as_str))))
 }
 
 /// `None`＝主機換代了，沒有寫；`Some(false)`＝本來就是這個值，或同時被別的寫入改掉。
@@ -46,12 +49,12 @@ async fn write_notice(
     Ok(Some(changed))
 }
 
-/// 巡邏一顆 muse run。磁碟版本這一輪讀不到就留著既有通知；herdr 讀不到 pane 的行程也不改。
+/// 巡邏一顆 muse run。磁碟版本這一輪讀不到、或 pane 前景行程清單是空的，就留著既有通知；herdr 讀不到 pane 的行程也不改。
 pub async fn sync(app: &Arc<App>, run: &db::Run, client: &HerdrClient, pane: &str) {
     if crate::background_jobs::known(app, &run.id).is_some_and(|n| n > 0) {
         crate::runners::background_jobs::refresh(app, run, KIND).await;
     }
-    let Ok(running) = running_version(client, pane).await else { return };
+    let Ok(Some(running)) = running_version(client, pane).await else { return };
     let Ok(host) = db::bot_host(&app.db, &run.bot_id).await else { return };
     let Some(disk) = crate::runners::update_watch::disk_version(app, &host, KIND).await else { return };
     let seen = match (disk.version.as_deref(), running.as_deref()) {
@@ -80,7 +83,8 @@ pub async fn mark_installed(
         let Some(pane) = run.pane_id.as_deref() else { continue };
         let Some(client) = app.herdr_for_run(&run).await else { continue };
         let running = match running_version(&client, pane).await {
-            Ok(v) => v,
+            Ok(Some(v)) => v,
+            Ok(None) => continue,
             Err(e) => {
                 tracing::warn!(run = %run.id, error = %e, "could not read the running muse version; leaving its update notice alone");
                 continue;

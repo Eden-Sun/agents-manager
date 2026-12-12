@@ -70,6 +70,17 @@ fn stop_failure_closes_the_turn_as_failed_with_its_turn_id() {
 }
 
 #[test]
+fn only_a_muse_stop_failure_whose_whole_original_text_is_the_login_error_marks_auth() {
+    let contains = "API Error 403: credential check failed while calling the tool; retrying with another account";
+    assert_eq!(classify_failure(Some(contains)), FailureReason::Auth);
+    assert!(!muse_auth_failure(&json!({"last_assistant_message": contains})), "內文含 403/credential 只是被分類成授權失敗，不標登入失效");
+    assert!(muse_auth_failure(&json!({"last_assistant_message": "not logged in: run `muse login` first"})));
+    assert!(!muse_auth_failure(&json!({"last_assistant_message": "我正在處理：not logged in: run `muse login` first，請稍等"})));
+    assert!(muse_auth_failure(&json!({"error_details": "missing meta credentials: run `muse login` or set META_API_KEY"})));
+    assert!(!muse_auth_failure(&json!({"error": "authentication_failed"})), "只有錯誤列舉的原文不算整則登入錯誤");
+}
+
+#[test]
 fn interrupt_targets_the_turn_by_its_turn_id() {
     let p = json!({"hook_event_name": "Interrupt", "session_id": SESSION, "turn_id": TURN, "source": "user"});
     match classify("muse", &p) {

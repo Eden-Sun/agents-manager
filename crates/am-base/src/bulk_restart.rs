@@ -31,6 +31,8 @@ pub struct Cand {
     pub default_session: bool,
     /// #714／#767：畫面底部標著的背景工作數；`None`＝巡邏還沒看過這個 run（沒有證據，不擋）。
     pub background_jobs: Option<u32>,
+    /// muse 專屬：這一輪現場讀背景工作證據失敗（讀不到就不能沿用舊帳）。讀不到時 `background_jobs` 不帶舊值。
+    pub background_unreadable: bool,
 }
 
 /// `code` 給 API / 前端比對，`label` 給人看。
@@ -122,8 +124,12 @@ pub fn skip_reason(c: &Cand) -> Option<Skip> {
         Some(Skip::UnknownStatus)
     } else if c.turn_in_flight {
         Some(Skip::TurnInFlight)
+    } else if let Some(n) = c.background_jobs.filter(|n| *n > 0) {
+        Some(Skip::BackgroundJobs(n))
+    } else if c.background_unreadable {
+        Some(Skip::StateUnreadable)
     } else {
-        c.background_jobs.filter(|n| *n > 0).map(Skip::BackgroundJobs)
+        None
     }
 }
 

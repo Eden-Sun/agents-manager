@@ -898,13 +898,18 @@ async fn run_with_kind_result(
     if !app.hosts.is_current(&fence).await {
         return finish(superseded("改通知", json!({"from": before, "to": after}))).await;
     }
+    if kind == "muse" {
+        crate::runners::update_watch::forget_disk_version(app, host, &kind).await;
+    }
     let Some(notices) = mark_installed_until_durable(app, host, &kind, &before, &after, &fence).await else {
         return finish(superseded("改通知", json!({"from": before, "to": after}))).await;
     };
     if !app.hosts.is_current(&fence).await {
         return finish(superseded("確認通知持久化", json!({"from": before, "to": after, "notices_updated": notices}))).await;
     }
-    crate::runners::update_watch::forget_disk_version(app, host, &kind).await;
+    if kind != "muse" {
+        crate::runners::update_watch::forget_disk_version(app, host, &kind).await;
+    }
     if app
         .hosts
         .run_if_current(
@@ -1314,13 +1319,18 @@ async fn recover_with_registry(
     if !app.hosts.is_current(&fence).await || host_target_for_conn(fence.conn()) != host_target {
         return finish(superseded(format!("{host} 在改通知前重連或改設定；沒有發布接手成功"))).await;
     }
+    if kind == "muse" {
+        crate::runners::update_watch::forget_disk_version(app, host, kind).await;
+    }
     let Some(notices) = mark_installed_until_durable(app, host, kind, from.unwrap_or(""), &after, &fence).await else {
         return finish(superseded(format!("{host} 在改通知期間重連或改設定；沒有發布接手成功"))).await;
     };
     if !app.hosts.is_current(&fence).await || host_target_for_conn(fence.conn()) != host_target {
         return finish(superseded(format!("{host} 在改通知持久化時重連或改設定；沒有發布接手成功"))).await;
     }
-    crate::runners::update_watch::forget_disk_version(app, host, kind).await;
+    if kind != "muse" {
+        crate::runners::update_watch::forget_disk_version(app, host, kind).await;
+    }
     if kind == "claude" {
         if app
             .hosts
@@ -2722,6 +2732,12 @@ mod tests {
             runs.push(crate::testing::fake_run(&env.app, &bot.id).await);
         }
 
+        let fence = env.app.hosts.fence("local").await.unwrap();
+        env.app.disk_versions.lock().await.insert(
+            "muse@local".into(),
+            crate::update_watch::DiskVersionEntry { at: std::time::Instant::now(), authority: fence.authority_key(), version: Some("1.4.28".into()) },
+        );
+
         let fake = Fake::new(&["Muse Code 1.4.28 (1.4.28-R10562.1)", "Muse Code 1.5.0 (1.5.0-R10700.1)"], Ok("Muse Code updated"));
         let started = start(&env.app, &HeaderMap::new(), "local", Some("muse"), Some("1.5.0"), fake.clone()).await.expect("muse 安裝要被接受");
         assert_eq!(started["kind"], "muse");
@@ -2735,6 +2751,13 @@ mod tests {
         assert!(notice_of(&env.app, &runs[0]).await.is_some_and(|n| n.contains("1.5.0") && n.contains("1.4.28") && n.contains("已安裝")), "開批次之前就要有通知");
         assert_eq!(notice_of(&env.app, &runs[1]).await, None, "已經跑新版");
         assert_eq!(notice_of(&env.app, &runs[2]).await, None, "版本讀不出來：不猜");
+        assert!(env.app.disk_versions.lock().await.get("muse@local").is_none(), "裝完時舊的磁碟版本快取已經被清掉");
+        env.app.disk_versions.lock().await.insert(
+            "muse@local".into(),
+            crate::update_watch::DiskVersionEntry { at: std::time::Instant::now(), authority: fence.authority_key(), version: Some("1.5.0".into()) },
+        );
+        crate::runners::update_watch::sweep(&env.app).await;
+        assert!(notice_of(&env.app, &runs[0]).await.is_some_and(|n| n.contains("已安裝")), "裝完後的巡邏不該把通知清掉");
     }
 
     #[tokio::test]

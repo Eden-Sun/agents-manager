@@ -72,6 +72,24 @@ async fn after_the_restart_the_new_run_is_not_a_candidate_again() {
 }
 
 #[tokio::test]
+async fn an_empty_foreground_process_list_keeps_the_notice_but_an_unreadable_version_clears_it() {
+    let env = tt::env().await;
+    let app = env.app.clone();
+    let (bot, old) = muse_bot(&env, "old", OLD).await;
+    disk(&app, Some("1.5.0")).await;
+    sweep(&app).await;
+    assert!(notice(&app, &old).await.is_some());
+    let pane = format!("pane-{bot}");
+    env.herdr.argvs.lock().unwrap().remove(&pane);
+    env.herdr.set_shell_pid(&pane, 41101);
+    sweep(&app).await;
+    assert!(notice(&app, &old).await.is_some(), "清單空：分不出讀不到還是沒有 muse，保留原通知");
+    env.herdr.set_argv(&pane, &["muse-bin-nightly"]);
+    sweep(&app).await;
+    assert_eq!(notice(&app, &old).await, None, "清單有東西但版本讀不懂：照舊清掉");
+}
+
+#[tokio::test]
 async fn a_busy_muse_or_one_with_a_background_shell_is_skipped() {
     let env = tt::env().await;
     let app = env.app.clone();

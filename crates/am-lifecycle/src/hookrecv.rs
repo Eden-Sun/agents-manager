@@ -271,6 +271,13 @@ fn failure_text(p: &Value, legacy: Option<&str>) -> Option<String> {
     error_sentence(p).or_else(|| text_field(p, "error_details")).or_else(|| legacy.map(str::to_string)).map(|t| tidy_failure_text(&t))
 }
 
+fn muse_auth_failure(p: &Value) -> bool {
+    [text_field(p, "last_assistant_message"), text_field(p, "error_details"), failure_detail(p)]
+        .into_iter()
+        .flatten()
+        .any(|t| crate::login_prompt::is_auth_failure_line("muse", &t))
+}
+
 /// 撞額度的原文：候選裡第一個是額度橫幅（或 `is_quota_limit` 的月度上限）的。是否真的記成撞限另看 `is_quota_exhaustion`。
 fn quota_line_of(candidates: &[Option<&str>]) -> Option<String> {
     candidates
@@ -1960,7 +1967,10 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 tracing::info!(bot = %bot.name, ?reason, "StopFailure 是使用者中斷的回聲：不算失敗");
                 return Ok(());
             }
-            if reason == FailureReason::Auth && matches!(provider.as_str(), "claude" | "agy" | "muse") && admitted.is_some() {
+            if reason == FailureReason::Auth
+                && admitted.is_some()
+                && (matches!(provider.as_str(), "claude" | "agy") || (provider == "muse" && muse_auth_failure(&body.payload)))
+            {
                 app.login_on_auth_failure(&bot, admitted_fence.as_ref()).await;
             }
             let seen = seen_turn(app, &bot, session_id.as_deref(), turn_id.as_deref()).await?;

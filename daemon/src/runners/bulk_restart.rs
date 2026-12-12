@@ -16,8 +16,10 @@ async fn cand_of(app: &Arc<App>, run: &db::Run, bot: &db::Bot) -> anyhow::Result
         && bot.parent_bot_id.as_deref().is_none_or(str::is_empty)
         && !crate::runners::app_ports_p11::in_default_session(run)
         && bot.herdr_session.as_deref() != Some("default");
+    let mut background_unreadable = false;
     if may_restart {
-        crate::runners::background_jobs::refresh(app, run, &bot.kind).await;
+        let refreshed = crate::runners::background_jobs::refresh(app, run, &bot.kind).await;
+        background_unreadable = bot.kind == "muse" && !refreshed;
     }
     Ok(Cand {
         bot_id: bot.id.clone(),
@@ -32,7 +34,8 @@ async fn cand_of(app: &Arc<App>, run: &db::Run, bot: &db::Bot) -> anyhow::Result
             && notice.contains("需安裝"),
         turn_in_flight: db::in_flight_turn(&app.db, &run.id).await?.is_some(),
         default_session: crate::runners::app_ports_p11::in_default_session(run) || bot.herdr_session.as_deref() == Some("default"),
-        background_jobs: crate::background_jobs::known(app, &run.id),
+        background_jobs: if background_unreadable { None } else { crate::background_jobs::known(app, &run.id) },
+        background_unreadable,
     })
 }
 
@@ -745,6 +748,7 @@ mod tests {
             turn_in_flight: in_flight,
             default_session: false,
             background_jobs: Some(0),
+            background_unreadable: false,
         }
     }
 
@@ -863,6 +867,34 @@ mod tests {
                 ("not-installed", "needs_manual_install"),
             ]
         );
+    }
+
+    #[test]
+    fn a_muse_whose_background_evidence_could_not_be_read_is_skipped_as_unreadable_last() {
+        let unreadable = Cand { background_jobs: None, background_unreadable: true, ..cand("muse-x", "muse", "running", "idle", true, false) };
+        let (go, skip) = plan(std::slice::from_ref(&unreadable));
+        assert!(go.is_empty());
+        assert_eq!(skip[0].1, Skip::StateUnreadable);
+        assert_eq!(skip[0].1.code(), "state_unreadable");
+        let working = Cand { background_jobs: None, background_unreadable: true, ..cand("muse-w", "muse", "running", "working", true, false) };
+        assert_eq!(plan(std::slice::from_ref(&working)).1[0].1, Skip::Working);
+        let blocked = Cand { background_jobs: None, background_unreadable: true, ..cand("muse-b", "muse", "running", "blocked", true, false) };
+        assert_eq!(plan(std::slice::from_ref(&blocked)).1[0].1, Skip::Blocked);
+    }
+
+    #[tokio::test]
+    async fn a_muse_whose_background_evidence_fails_to_read_is_skipped_even_with_a_zero_old_count() {
+        let env = crate::testing::env().await;
+        let app = env.app.clone();
+        let (bot, run) = pending_bot(&env, "muse-x", "muse", "muse 有新版 1.5.0（這個 run 跑的是 1.4.28），已安裝，重啟套用").await;
+        crate::background_jobs::record(&mut app.background_jobs.lock().unwrap(), &run, 0);
+        assert_eq!(recheck(&app, &bot).await, Some(Skip::StateUnreadable));
+        let plan = spawn(&app).await.unwrap();
+        assert_eq!(plan["total"], 0, "{plan}");
+        let skipped = plan["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{plan}");
+        assert_eq!(skipped[0]["bot_id"], bot);
+        assert_eq!(skipped[0]["reason"], "state_unreadable", "{plan}");
     }
 
     /// 2026-09-22：子 agent 列在跳過名單，理由 `child`，由父 bot 用 herdr 重開（推翻 2026-09-12 的「子 agent 也進來」）。
