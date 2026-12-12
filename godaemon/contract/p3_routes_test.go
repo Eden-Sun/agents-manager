@@ -13,6 +13,7 @@ import (
 
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/botops"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildremote"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
