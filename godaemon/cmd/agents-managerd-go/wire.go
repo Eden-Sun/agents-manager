@@ -563,7 +563,7 @@ func depsFields(v reflect.Value, path string) []string {
 }
 
 func (c *core) start(ctx context.Context) error {
-	if !c.opts.shadowRun {
+	if !c.opts.shadowRun && c.rt.Mode != ports.ModeLive {
 		return nil
 	}
 	c.state.Startup.SetReady(false)
