@@ -172,8 +172,11 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - controller loop 只有一條：`supapi.Loop`（依 generation 啟動、由 `appstate.Background` join）；`controller.Runtime` 只提供 `TickOnce` 與 `BackfillQuotaLimitsOnce`。`supervisor::lock` 的單一實例是 `controller.OpLock`，API 透過 `supwire.OpLocker` 共用同一把。
 - idle_sleep 四個接點由 `Wiring` 提供：`IdleSleepWakeLocked`（prompt，呼叫端已持 bot 鎖）、`IdleSleepWake`（restart／啟動，清睡眠標記）、`ObserveStatus`（events）、`RetainRuns`（s6）。intent 失敗寫入 supervisor inbox 用 `Wiring.FailureInbox()`。
 - service principal：`deps.UserBotAndService` 只用在 Rust `service_auth::allows` 表內的 supervisor 路由（`GET /api/supervisor`、`/health`、`/state`、`/maintenance/safety`、`POST /leases/{resource}/renew|release`）；表外路由仍由 `auth` 的 service scope 擋下（403 `service scope denied`），`ops-alerts` 不在表內。
-- 尚未移植、目前回「不支援」的部分（`ErrNotPorted`／`LcUnavailable`，tick 段以 warn 具名略過）：`supervisor::start_requested／stop_requested／start_manager／status_json／sanitized_state／assign／check_assignable`、`setup::ensure_env／effective_persona` 與 persona 寫回設定、`roles::coalesce_patrol`、`primary_keep_warm`、`herdr-maintenance`、`release_triage::health_probe`、`due_actions::snapshot`、`api::lamp`、全鍵 quota 快照、內嵌 persona 文字、`retire_legacy_sleep_markers`。`HostProbes.DeployBehind` 移植時必須填 `DeployBehindInfo.CodeCommits`（#2480）：`maint` 的升級判定只讀這個欄位，現在讀取失敗當 0、不升級。`[supervisor]` 設定段 `config.Reader` 尚未提供，暫用與 Rust 相同的預設值（測試對照 `am-config`）。
-- responder（P3-3e，`internal/supervisor/responder`）的 `Notify`／`WatchdogTick` 已移植但 tick 段還沒接（以 warn 具名略過）：它的 `Deps` 要 lifecycle（start／stop／control-plane prompt）、quota（含 `NoFiveHour`，#2551）、prompter、login probe，這些上游進 core 後由本單接上；`EnsureEnv` 接線時 `ConfigEnv.Shell` 要接 tools 快取（#2483）。
+- 尚未移植、目前回「不支援」的部分（`ErrNotPorted`／`LcUnavailable`，tick 段以 warn 具名略過）：`supervisor::start_requested／stop_requested／start_manager／status_json／sanitized_state／assign／check_assignable`、`roles::coalesce_patrol`、`primary_keep_warm`、`herdr-maintenance`、`release_triage::health_probe`、`due_actions::snapshot`、`api::lamp`、全鍵 quota 快照、`retire_legacy_sleep_markers`。`HostProbes.DeployBehind` 移植時必須填 `DeployBehindInfo.CodeCommits`（#2480）：`maint` 的升級判定只讀這個欄位，現在讀取失敗當 0、不升級。`[supervisor]` 設定段 `config.Reader` 尚未提供，暫用與 Rust 相同的預設值（測試對照 `am-config`）。
+- responder（P3-3e，`internal/supervisor/responder`）的 `Notify`／`WatchdogTick` 已移植但 tick 段還沒接（以 warn 具名略過）：它的 `Deps` 要 lifecycle（start／stop／control-plane prompt）、quota（含 `NoFiveHour`，#2551）、prompter、login probe，這些上游進 core 後由本單接上（`Wiring.ResponderDeps()` 已給 Store／Clock／Lock／Emit／Lifecycle／Faults）。
+- 巡檢 setup（`internal/supervisor/patrolsetup`，對照 `setup.rs`）：`EnsureEnv`、`EffectivePersona`、`DeployFiles`、`WriteRuntimeJSON`、`ProjectPersona`、`StripRemoteControlArgs`；角色 bot 與檔案部署共用 `responder.EnsureRoleBotIn`／`DeployFiles`，identity fence 持到 config 寫完。協調者人設寫回是 `responder.SetPersona`／`ApplyPersona`。`supwire.Config.Setup`（`SetupPorts`）由 `wire_supervisor_setup.go` 提供：config 走 `c.hosts.project`，`Shell` 接 tools 快取（#2483，只存在於 shell 偵測的身份也算已設定），啟停與送出在呼叫時才讀 `c.lcRun`／`c.lcSend`。復原步驟 `supervisor strip remote control args` 與 CLI 刷新同為 190、登記在它前面（`serve.rs` 的順序），失敗只記 warn。
+- 內嵌人設：`internal/supervisor/personadoc/assets/*.md` 是 `docs/goals/agm-{supervisor,responder}-persona.md` 的副本，改 docs 那份要一起複製過來，`TestEmbeddedPersonasMatchDocsGoals` 比對（`scripts/ci-rules.tsv` 已對到 go）。
+- 路由（`supapi/responder_routes.go`、`cli_routes.go`，群組 `supervisor`）：`GET /api/supervisor/responder`、`POST …/responder/{setup,start,stop}`、`GET`／`PUT …/responder/persona`、`GET`／`POST /api/supervisor/cli`。setup／start／stop／改人設全程持 `controller.OpLock`，setup 不啟動 bot；人設先存 DB、留痕，再投影，投影失敗回 409 `persona_sync_incomplete`。
 - 部署與換版窗口（S2，`internal/deploynow`、`internal/deploywait`、`internal/api/deploy`、`wire_deploy.go`，群組 `deploy` 預設關）：`GET /api/deploy/status`、`POST /api/deploy/now`、`POST /api/deploy/wait/{escalate,dismiss}`、`POST /api/services/daemon-swap/{probe/{id},restart-window}`。排程器 kick、`git fetch`、寫／刪部署請求檔都經 `deploynow.Actions`；shadow 一律回 `PortUnavailable`，正式實作 `deploynow.LiveActions` 還沒有人接。唯讀 git（`rev-parse`／`rev-list`／`diff`／`log`／`merge-base`）照跑，對象是 `deploynow.RepoDir` 找到的 repo。probe 在 `lcSend` 的相依沒接齊前轉 Rust；body 無法逐字重現 axum 拒絕（含未知欄位）時也轉 Rust。線上 sha 取 Go 的 `vcs.revision`（短碼 9 碼），拿不到是 `unknown`。restart-window 與 status 用 `c.deployMaint()`：`supwire` 的 `maint.Deps` 疊上真的 `DeployBehind` 與 `DeployUserEscalated`；`supapi` 的 acquire／safety 還沒接這兩個（要用 `c.deploy.now.DeployBehind`、`c.deploy.userEscalated`），`/api/state` 的 `deploy_wait` 用 `c.deploy.wait.View()`。
 - 事故探針來源：`HealthLoop.Hosts`／`Guards`（`supwire.Config.Hosts`／`Guards`，對應 Rust `incidents.rs` 的 `app.hosts().list()` 與 `remote_guard_pending::snapshot()`）未接或讀取失敗時，該輪把 `host_disconnected`／`remote_guard_pending_restart` 標成 blind（`ObserveSources.Blind`），已開事故保留不結；只有讀得到的快照沒再看到才結案。`wire_supervisor.go` 傳 W6 的 `c.hostLinks`／`c.guardPending`（見下方 W6 段）。
 - 入口邊界：P3 路由群組在 Go 服務的範圍只驗到 adapter 與 `routes.Handler`（群組開時讀 shadow DB、零 upstream 命中）。`--shadow-db` listener 依 W0（#2517，`efaa370af`）只掛隔離 handler，`/api/supervisor/*` 回 503 `shadow_unwired`；不帶 shadow 的正式入口沒有 core，`supapi` runtime 為空時轉 Rust。實際入口讀 Go supervisor inbox 屬 P4 切換（`ModeLive`），尚未開票，缺口登記在 #2544。
@@ -2565,6 +2568,19 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - 鎖：`Deps.PassLock` 必須是 reconcile 用的那一顆 `*reconcile.Runner`（全行程只建一顆；`Runner.LockHostPass` 與 `ReconcileHost`／延後與事件觸發的 reconcile 共用同一把 host pass 鎖，對齊 Rust `reconcile::host_pass_lock`），不得另做一張鎖表。`passlock_test.go` 有編譯期斷言與「復原與 reconcile 互相排隊」測試。
 - 不重入：`LockHostPass` 回傳帶標記的 ctx，`Recover` 用它呼叫 `Restarter`；`Restarter` 的實作若在這個 ctx 上再拿同一把鎖，`hostLock` 回 `reconcile.ErrHostPassReentry`（記為該顆 failed），不會死鎖。Restarter 的正式實作不應再取這把鎖。
 - fence：`Deps.Authority.IsCurrent(fence)` 在開頭、backoff 之後、每次重啟之前各查一次。開頭不是現行（或查詢失敗）回 nil、不取鎖；backoff 之後回 report、`skipped=host_fence_stale`（不算一次嘗試）；重啟途中則停止其餘重啟，已接回的照列，`skipped=host_fence_stale`。
+
+## P3 herdr 一鍵更新與 herdr integration（go-p3，#2481，`internal/runners/herdrupgrade`、`internal/api/hostherdr`）
+
+- 路由在 P2 群 `hostherdr`，`hostherdr.Configure(Runtime{…})` 前（或對應的 service 沒給）一律轉 Rust。權限用 `deps.UserAndBot`＋handler 內的 User 檢查，bot 才拿得到 Rust 的 403 `ui_only`；Go 在查主機與解析 body 之前就先擋。
+- `POST /api/hosts/{name}/herdr-update` → `herdrupgrade.Service.Start`（對照 `herdr_upgrade.rs`、`herdr_upgrade/real.rs`）：檢查與佔位後 202，流程用 `Tasks.Go` 在背景跑，最後推 `herdr_update_done`。
+- 進行中的那一筆在 `herdrupgrade.Registry`（每個行程一顆，沒有依賴，可以比 `Service` 先建）：`IsRunning(host)`（cli-update）、`Gate()`（送出入口，只在 `stopping`／`restarting`／`rolling_back` 回 true）、`RunningList()`（`/api/state` 的 `herdr_updates`）、`HerdrUpgradeRunning`（`herdrrecovery.Maintenance`）。
+- 動機器的步驟在 `Ops`；正式實作 `RealOps.For(ctx, host)`，每次執行都向 hostauth 取現行 fence 再交給 `ports.HostExecPort`。更新途中重連換代不會讓還原失敗；SSH 目標（`ssh`／埠／`ssh_opts`）被改掉就不再執行。
+- 關機：換 binary 之前取消就結束、關窗口、什麼都不動；開始換之後改用 `context.WithoutCancel`，不會停在「換了但沒還原」。
+- 維護窗口寫入在 `herdrupgrade.Windows`（對照 `runners/herdr_maintenance.rs`）：`OpenAs`／`CloseAs`／`Close`／`Active`／`Row`／`ArmExpiry`。`arm_on_startup` 與 `/api/supervisor/herdr-maintenance*` 路由不在這裡。
+- `Bots.RelayToParent` 只送一次（`prompt_relayed_queueable`，sender 是 daemon、lane 是 relay）；12 次、間隔 10 秒的重試在 `Service`。
+- `internal/runners/herdrintegration`（對照 `herdr_integration.rs`）：`Service.StatusJSON()` 回 `GET /api/integration-updates` 的整份 JSON（Rust `get_status` 同形狀，不觸發抓取），該路由由 misc 領域註冊；`POST /api/hosts/{name}/herdr-integration` 走 `Service.Install`。`Service.Run(ctx)` 是巡檢迴圈（先等 60 秒，之後每輪隔 600 秒：`Sweep` 再 `AutoInstall`），由組裝端掛進 core loops，名稱用 `LoopName`。
+- 自動安裝只有 grok／antigravity-cli，每主機每家每個行程一次；狀態都在同一顆 `Service`，路由與迴圈必須共用它。安裝開始後不因請求斷線而中止。
+
 ## 專案與 bot 的可寫模型、config→DB 投影（P3-5l，#2510）
 
 ### 段一：`[[projects]]`／`[[projects.bots]]` 可寫（`internal/config/projects.go`、`internal/tomltext`）
@@ -2593,6 +2609,14 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - `projection.Port{Service, Mode}` 實作 `ports.ConfigProjection`（`UpdateAndProject(ctx, fn func(cfg map[string]any) error)`）：map 是 `config.Tree` 的結果，鍵名就是 TOML 鍵（`projects[i].bots[j].name`…），改完由 `config.FromTree` 轉回再走同一條 `Service.UpdateAndProject`，刪除閘與撤銷都相同。
 - `internal/api/core`（#2501）的 `ConfigWriter{CreateProject, PatchProject, RestoreProjectPath}` 是用例層介面，參數是 core 自己的型別（`NewProjectCfg`、`ProjectPatch`、`Relocation`），錯誤也是 core 自己的 `*ProjectionRefused`／`*ConfigInvalid`／`*NotInConfig`／`*DeleteRefused`。本套件不匯入 core（方向相反），接線時要一層薄轉接：三個方法各自呼叫 `Service.UpdateAndProject(ctx, func(*config.Config) error)` 改 `Projects`，再把 `*projection.ProjectionRefused`（同名欄位 `Detail`／`Bots`／`Projects`）、`*configcheck.Invalid`、`*projection.NotInConfig`、`*projection.DeleteRefused` 轉成 core 的型別；`config.ErrConfigChangedOnDisk` 兩邊是同一個值，不用轉。core 的 `cfgErr`／`projectionErr` 與本套件的 `CfgErr`／`Err` 產生相同的回應本文，擇一使用即可。
+
+## 專家專案的成員（`internal/api/core/members.go`，#2564 P6）
+
+- 路由（`core` 群組，收使用者與 bot；帶 child spawn 憑證的請求由 `deps` 轉 Rust）：`POST /api/projects/{id}/members` 增聘成員、`POST /api/bots/{id}/member` 把 child 原地轉成成員。檢查順序與錯誤本文照 `daemon/src/api.rs` 的 `hire_member`／`validate_fork_source` 與 `daemon/src/expert_member.rs`。
+- 增聘走 `createBot` → 以使用者身分 `patchBot` 角色與專長 → 有 `fork_from` 才寫設定檔。後兩步失敗時不收回已建立的 bot（同 Rust）。
+- 轉成員先寫設定檔，再在一個寫交易裡改 `bots`（有帶 `session_id` 才改最近一段 run）；交易失敗就把設定檔那筆收回。設定檔寫成之後，請求中斷不會取消改 DB 與收回。成功才送 `bot_changed`。
+- 轉 Rust 的條件：`core` 群組沒開，或 `api/core` 沒有 `Configure`。已 `Configure` 但缺依賴回 503 `not_wired`（`what=members`）：兩條都要 `Store`、`Emit`、`Config`，增聘另外要 `Creation`、`Patching`。目前 `wireAPI` 沒給 `Config`、`Creation`、`Patching`，群組開了兩條都回 503。
+- `ConfigWriter` 的 `AddBotEntry`／`RemoveBotEntry`／`SetBotForkFrom` 由 `projection.Service` 的同名方法實作（`internal/projection/members.go`），轉接層只需把錯誤轉成 core 的型別。
 
 ## 分享 bot 的 SVG 照片內嵌與背景檢查（#2511，`internal/share/compose`、`internal/share/svgcheck`）
 
