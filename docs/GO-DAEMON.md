@@ -18,6 +18,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
+| `peers` | `GET /api/projects/{id}/peers` | 否 | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_wiring_test.go` 的表是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -126,6 +127,14 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 - `*Detector` 直接符合 `projecthooks.GitHub` 與 `stateview.Sources` 的 `GitHub`。
 - `github.HostScan{Detector, Registry, Spawn, Shutdown}`：`Spawn` 給 `appstate.Background`；`SpawnDetectGithubHost(host)` 給 reconcile，`DetectAll(ctx)` 開機掃本機。整個行程共用一個 `Registry`。主機移除時呼叫 `Detector.ForgetHost`。
 - 偵測快取在 Go 行程內，Rust 的 `/api/state` 看不到；`github` 群組要跟由 Go 服務的 `/api/state` 一起開，否則 `refresh` 的結果不會出現在網頁的專案清單。
+
+### peers
+
+`internal/api/peers` 對照 Rust `expert_peers::list`：不帶 `for` 回同事與群集，帶 `for` 回派工候選與 `fork_suggestion`。使用者與同專案的 bot 可讀；child 憑證在 `internal/deps` 就轉 Rust。每顆有 run 的 bot 問一次 herdr `agent.get`，上限 2 秒，問不到、pane 不符或 fence 已換代時，同事列表記 `unknown`，候選用 `runs.agent_status`。
+
+轉 Rust 的情形：沒有 `Configure` 或依賴不齊；專案 id 不是 UTF-8；`for` 重複、不是 UTF-8，或 `url.ParseQuery` 不收這個 query。
+
+還沒接進 core，群組開了也全部轉 Rust。接線呼叫 `peers.Configure(peers.Deps{Store, Clusters, Deputy, Agents, Hosts, Quotas, Identities, Clock})`，依賴不齊回 `false`：`Clusters` 給 `*expertcluster.Deps`、`Deputy` 給 `*relay.Deps`、`Agents` 給 `HerdrPort`、`Hosts` 給 `*hostauth.Manager`、`Quotas` 給 `*quota.Store`。
 
 ## 入口
 

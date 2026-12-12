@@ -50,11 +50,10 @@ PUT	/api/push/settings	unassigned	webpush 邏輯在 P3-5g #2453（已關），�
 POST	/api/push/presence	unassigned	webpush 邏輯在 P3-5g #2453（已關），缺路由接線
 GET	/api/build/remote	unassigned	未列入任何 P3 單
 PUT	/api/build/remote	unassigned	未列入任何 P3 單
-GET	/api/projects/{id}/peers	P3-4n-a #2501	
-POST	/api/projects/{id}/peers	P3-4n-a #2501	
-PUT	/api/projects/{id}/peers	P3-4n-a #2501	
-PATCH	/api/projects/{id}/peers	P3-4n-a #2501	
-DELETE	/api/projects/{id}/peers	P3-4n-a #2501	
+POST	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/projects/{id}/peers	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/lineage	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/lineage	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/projects/{id}/lineage	rust-405	Rust 沒有這個方法，授權層先回應
