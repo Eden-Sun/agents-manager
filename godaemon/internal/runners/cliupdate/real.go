@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -156,7 +157,7 @@ func (r *Real) InstallerBusy(ctx context.Context, host, kind string, fence ports
 
 func versionScript(kind string) string {
 	return strings.TrimRight(tools.LoginAbsSh(kind), " \t\r\n") +
-		`; printf 'AM_VER=%s\n' "$([ -n "$p" ] && ` + versionEnvPrefix + ` "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`
+		`; printf 'AM_VER=%s\n' "$([ -n "$p" ] && ` + muse.VersionEnvPrefix + ` "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`
 }
 
 func (r *Real) Version(ctx context.Context, host, kind string, fence ports.HostFence) (string, error) {

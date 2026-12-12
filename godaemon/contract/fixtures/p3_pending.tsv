@@ -361,16 +361,13 @@ POST	/api	unassigned	核心入口，未列入任何 P3 單
 PUT	/api	unassigned	核心入口，未列入任何 P3 單
 PATCH	/api	unassigned	核心入口，未列入任何 P3 單
 DELETE	/api	unassigned	核心入口，未列入任何 P3 單
-GET	/api/bots/{id}/share	P3-5d #2493	
-POST	/api/bots/{id}/share	P3-5d #2493	
-PUT	/api/bots/{id}/share	P3-5d #2493	
-PATCH	/api/bots/{id}/share	P3-5d #2493	
-DELETE	/api/bots/{id}/share	P3-5d #2493	
-GET	/api/bots/{id}/share/rotate	P3-5d #2493	
-POST	/api/bots/{id}/share/rotate	P3-5d #2493	
-PUT	/api/bots/{id}/share/rotate	P3-5d #2493	
-PATCH	/api/bots/{id}/share/rotate	P3-5d #2493	
-DELETE	/api/bots/{id}/share/rotate	P3-5d #2493	
+PUT	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/share	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/bots/{id}/share/rotate	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/	go-webui	Go 直接送嵌入的前端，不轉發
 POST	/api/supervisor/responder/persona	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/responder/persona	rust-405	Rust 沒有這個方法，授權層先回應

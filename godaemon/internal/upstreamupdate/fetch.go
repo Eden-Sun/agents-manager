@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -100,7 +101,7 @@ func (f HTTPFetch) Get(ctx context.Context, url, what string) (string, error) {
 }
 
 func InstalledVersionScript(kind string) string {
-	return strings.TrimRight(tools.LoginAbsSh(kind), " \t\r\n") + `; printf 'AM_VER=%s\n' "$([ -n "$p" ] && "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`
+	return strings.TrimRight(tools.LoginAbsSh(kind), " \t\r\n") + `; printf 'AM_VER=%s\n' "$([ -n "$p" ] && ` + muse.VersionEnvPrefix + ` "$p" --version 2>/dev/null </dev/null | head -1 | tr -d '\r')"`
 }
 
 func ParseInstalledVersion(kind, out string) (string, error) {

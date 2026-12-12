@@ -11,14 +11,13 @@ import (
 
 type budgetSiteEnv struct{}
 
-func (budgetSiteEnv) RemoteWired() error { return nil }
-
 func (budgetSiteEnv) ShareSiteRow(context.Context, string, bool) (*admin.SiteRow, error) {
 	return nil, nil
 }
 func (budgetSiteEnv) HostConn(context.Context, string) (*admin.FencedConn, bool) { return nil, false }
 func (budgetSiteEnv) LocalOutbox(string) (string, bool)                          { return "", false }
 func (budgetSiteEnv) Instance() (string, bool)                                   { return "", false }
+func (budgetSiteEnv) RemoteWired() error                                         { return nil }
 
 func TestOnlyALiveDaemonMeasuresRemoteShareBudgets(t *testing.T) {
 	t.Cleanup(func() { sharecore.SetRemoteBudget(nil) })
