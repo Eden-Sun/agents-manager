@@ -290,6 +290,9 @@ func (w *Watch) AutoInstall(ctx context.Context, ops Ops, hosts []Host, loggedIn
 			if !missing || !loggedIn[Login{h.Name, t.Tool}] || w.autoTried(key) {
 				continue
 			}
+			if ctx.Err() != nil {
+				return done
+			}
 			out, err := w.runInstall(ctx, ops, h.Name, t.Name)
 			var lc *ports.LcError
 			if errors.As(err, &lc) && lc.Kind == ports.LcConflict && lc.Body["reason"] == reasonInstallInProgress {

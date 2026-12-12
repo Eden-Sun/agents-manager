@@ -91,7 +91,7 @@ func (f *fakeTasks) Go(_ context.Context, _ string, fn func(context.Context)) {
 }
 func (f *fakeTasks) Wait() {}
 
-func newTestService(t *testing.T, auth *fakeAuthority, exec *fakeExec, tasks *fakeTasks, mode config.HostBaselineSyncMode, cache *baseline.Cache, auto *Auto, spawned *atomic.Int32) *Service {
+func newTestService(t *testing.T, auth *fakeAuthority, exec ports.HostExecPort, tasks *fakeTasks, mode config.HostBaselineSyncMode, cache *baseline.Cache, auto *Auto, spawned *atomic.Int32) *Service {
 	t.Helper()
 	cfg := config.Config{HostBaseline: config.HostBaselineCfg{Sync: map[string]config.HostBaselineSyncMode{"local": mode}}}
 	svc, err := New(Deps{

@@ -15,11 +15,16 @@ import (
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 var pendingPorts = mergeTables(supPendingPorts, projPendingPorts, botsPendingPorts, lifePendingPorts, hostPendingPorts, miscPendingPorts)
+
+func newHerdrClient(socket string) *herdr.Client {
+	return herdr.NewClient(socket)
+}
 
 func newRuntimeSet(c *core) ports.RuntimeSet {
 	replayHerdr, replayLLM := shadowReplayPorts()

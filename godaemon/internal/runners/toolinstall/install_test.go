@@ -102,6 +102,17 @@ func newTestService(current bool) (*Service, *fakeShells, chan map[string]any, *
 
 func i64(v int64) *int64 { return &v }
 
+func recvEvent(t *testing.T, events <-chan map[string]any) map[string]any {
+	t.Helper()
+	select {
+	case ev := <-events:
+		return ev
+	case <-time.After(5 * time.Second):
+		t.Fatal("no tool_install_done event within 5s")
+		return nil
+	}
+}
+
 func proc(pid int64, argv ...string) ports.HerdrProcessInfo {
 	return ports.HerdrProcessInfo{Argv: argv, PID: i64(pid)}
 }
@@ -268,7 +279,7 @@ func TestStaleCompletionReleasesOnlyItsRequestWithoutExposingAPane(t *testing.T)
 	s, shells, events, _ := newTestService(false)
 	in := install{host: "local", kind: "codex", pane: "old-pane", id: "attempt-old", fence: ports.HostFence{HostID: "local", Generation: 1}}
 	s.finish(context.Background(), in, Finished, true)
-	done := <-events
+	done := recvEvent(t, events)
 	if done["install_id"] != "attempt-old" || done["outcome"] != "superseded" {
 		t.Fatalf("event = %v, want superseded for attempt-old", done)
 	}
@@ -284,7 +295,7 @@ func TestCurrentTimeoutPublishesFailureAndPreservesThePane(t *testing.T) {
 	s, shells, events, _ := newTestService(true)
 	in := install{host: "local", kind: "codex", pane: "still-running", id: "attempt", fence: ports.HostFence{HostID: "local", Generation: 1}}
 	s.finish(context.Background(), in, Timeout, true)
-	done := <-events
+	done := recvEvent(t, events)
 	if done["outcome"] != "timeout" || done["installed"] != false || done["pane_kept"] != true {
 		t.Fatalf("event = %v, want timeout with the pane kept", done)
 	}
@@ -302,7 +313,7 @@ func TestWatcherReconnectEmitsSupersededAndReleasesTheSlot(t *testing.T) {
 	if _, err := s.Start(context.Background(), "local", "claude", nil); err != nil {
 		t.Fatal(err)
 	}
-	done := <-events
+	done := recvEvent(t, events)
 	if done["outcome"] != "superseded" || done["install_id"] == "" {
 		t.Fatalf("event = %v, want superseded for the started install", done)
 	}

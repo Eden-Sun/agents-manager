@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -74,5 +76,29 @@ func TestAuthorityHostTableNamesFollowTheCancelledContext(t *testing.T) {
 	cancel()
 	if got := tbl.Names(ctx); got != nil {
 		t.Fatalf("cancelled context must list nothing, got %v", got)
+	}
+}
+
+type fakeEntries map[ports.HostID]hostexec.HostEntry
+
+func (f fakeEntries) Resolve(host ports.HostID) (hostexec.HostEntry, bool) {
+	e, ok := f[host]
+	return e, ok
+}
+
+func TestAuthorityHostTableRemotePathAnswersOnlyForTheSameGeneration(t *testing.T) {
+	entries := fakeEntries{"m4p": {Cfg: hosts.HostCfg{RemotePath: "/opt/node/bin"}, Generation: 3}}
+	tbl := AuthorityHostTable{Auth: &fakeAuthority{}, Hosts: fakeNames{}, Entries: entries}
+	if p, ok := tbl.RemotePath(context.Background(), ports.HostFence{HostID: "m4p", Generation: 3}); !ok || p != "/opt/node/bin" {
+		t.Fatalf("same generation: %q %v", p, ok)
+	}
+	if _, ok := tbl.RemotePath(context.Background(), ports.HostFence{HostID: "m4p", Generation: 2}); ok {
+		t.Fatal("a fence from an old generation must not get the new host's path")
+	}
+	if _, ok := tbl.RemotePath(context.Background(), ports.HostFence{HostID: "gone", Generation: 3}); ok {
+		t.Fatal("an unknown host must refuse")
+	}
+	if _, ok := (AuthorityHostTable{Auth: &fakeAuthority{}}).RemotePath(context.Background(), ports.HostFence{HostID: "m4p", Generation: 3}); ok {
+		t.Fatal("no entries wired must refuse")
 	}
 }

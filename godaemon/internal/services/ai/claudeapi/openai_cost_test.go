@@ -1,0 +1,52 @@
+package claudeapi
+
+import (
+	"math"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
+)
+
+func TestOpenAIUsageIsPricedOrLeftUnpricedButNeverWrapped(t *testing.T) {
+	n, huge := ptr[int64], ptr(int64(math.MaxInt64))
+	for name, row := range map[string]struct {
+		model string
+		u     Usage
+		want  int64
+		ok    bool
+	}{
+		"each kind at its own rate, rounded up": {"gpt-6-luna", Usage{n(100), n(20), n(8), n(40)}, 22, true},
+		"missing counts are zero":               {"gpt-6-luna", Usage{OutputTokens: n(20)}, 10, true},
+		"a cheap call is not free":              {"gpt-6-luna", Usage{InputTokens: n(1), OutputTokens: n(1)}, 1, true},
+		"surrounding spaces in the model":       {" gpt-6-luna ", Usage{OutputTokens: n(20)}, 10, true},
+		"negative input":                        {"gpt-6-luna", Usage{InputTokens: n(-1), OutputTokens: n(20)}, 0, false},
+		"negative output":                       {"gpt-6-luna", Usage{InputTokens: n(100), OutputTokens: n(-1)}, 0, false},
+		"negative cache write":                  {"gpt-6-luna", Usage{InputTokens: n(100), CacheCreationInputTokens: n(-1)}, 0, false},
+		"negative cache read":                   {"gpt-6-luna", Usage{InputTokens: n(100), CacheReadInputTokens: n(-1)}, 0, false},
+		"input counts that do not add up":       {"gpt-6-luna", Usage{InputTokens: huge, CacheCreationInputTokens: huge, CacheReadInputTokens: huge}, 0, false},
+		"a price beyond what a ledger holds":    {"gpt-6.2-sol", Usage{OutputTokens: huge}, 0, false},
+		"a price only an unsigned count holds":  {"gpt-6.2-sol", Usage{OutputTokens: n(1_000_000_000_000_000_000)}, 0, false},
+		"no price table":                        {"gpt-x", Usage{OutputTokens: n(20)}, 0, false},
+	} {
+		if got, ok := CostMicroUSD(row.model, row.u); got != row.want || ok != row.ok {
+			t.Errorf("%s: got %d, %v; want %d, %v", name, got, ok, row.want, row.ok)
+		}
+	}
+}
+
+func TestAnUnpricedOpenAICallIsNotWrittenToTheSpendLog(t *testing.T) {
+	dir := t.TempDir()
+	log := &SpendLog{Files: localfs.New(), Clock: newAPIClock(), Path: SpendPath(dir)}
+	for _, u := range []*Usage{usage(-1, 20), usage(0, 20), nil, usage(0, math.MaxInt64)} {
+		log.record(t.Context(), "message_translate", "gpt-6.2-sol", u)
+	}
+	log.record(t.Context(), "changelog_review", "claude-sonnet-5-5", usage(1_000_000, 0))
+	since, _ := rstime.ParseRFC3339("2000-01-01T00:00:00Z")
+	for provider, want := range map[string]int64{ProviderOpenAI: 200, ProviderAnthropic: 2_000_000} {
+		got := ReadProviderSpendSince(t.Context(), localfs.New(), dir, since, provider)
+		if len(got) != 1 || got[0].MicroUSD != want {
+			t.Errorf("%s: booked %v, want one entry of %d", provider, got, want)
+		}
+	}
+}
