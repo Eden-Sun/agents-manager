@@ -25,25 +25,24 @@ import (
 )
 
 type fakeRunner struct {
-	mu            sync.Mutex
-	versions      []string
-	installErr    error
-	installOut    string
-	busy          []bool
-	restartPlan   map[string]any
-	restartErr    error
-	installs      int
-	probes        int
-	versionReads  int
-	restarts      []reconcile.Scope
-	installGate   chan struct{}
-	installHit    chan struct{}
-	restartGate   chan struct{}
-	restartHit    chan struct{}
-	probeGate     chan struct{}
-	probeHit      chan struct{}
-	versionHit    chan struct{}
-	probeHoldOnce bool
+	mu           sync.Mutex
+	versions     []string
+	installErr   error
+	installOut   string
+	busy         []bool
+	restartPlan  map[string]any
+	restartErr   error
+	installs     int
+	probes       int
+	versionReads int
+	restarts     []reconcile.Scope
+	installGate  chan struct{}
+	installHit   chan struct{}
+	restartGate  chan struct{}
+	restartHit   chan struct{}
+	probeGate    chan struct{}
+	probeHit     chan struct{}
+	versionHit   chan struct{}
 }
 
 func newFakeRunner(versions []string, installErr error) *fakeRunner {
