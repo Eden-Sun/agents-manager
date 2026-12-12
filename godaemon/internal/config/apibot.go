@@ -23,7 +23,7 @@ const (
 )
 
 var (
-	CLIKinds           = []string{"claude", "codex", "grok", "agy"}
+	CLIKinds           = []string{"claude", "codex", "grok", "agy", "muse"}
 	APIBotKinds        = []string{kinds.ClaudeAPI, kinds.OpenAIAPI}
 	OpenAIAPIBotModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"}
 )
