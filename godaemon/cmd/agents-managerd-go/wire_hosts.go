@@ -208,8 +208,18 @@ type hostEventInputs struct {
 
 func (c *core) hostEventInputs() hostEventInputs {
 	h := c.hosts
+	sessions := hostwire.EventSessions{Sessions: h.sessions}
+	if c.rt.Mode == ports.ModeLive {
+		sessions.Clients = func(_ context.Context, host, session string) (events.Client, bool) {
+			client, ok := c.outbound.herdrRoutes.SessionClient(host, session)
+			if !ok {
+				return nil, false
+			}
+			return events.HerdrClient{C: client}, true
+		}
+	}
 	return hostEventInputs{
-		Sessions:    hostwire.EventSessions{Sessions: h.sessions},
+		Sessions:    sessions,
 		Restart:     cclassRestarts{h.cclass},
 		MainSession: func() string { return h.sessions.LocalSession },
 		MainConnected: func(ctx context.Context, up bool) {
@@ -217,7 +227,11 @@ func (c *core) hostEventInputs() hostEventInputs {
 			c.emitDaemonStatus(ctx)
 		},
 		RefreshHerdrVersion: func(ctx context.Context, host string) {
-			slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
+			if c.rt.Mode != ports.ModeLive {
+				slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
+				return
+			}
+			c.refreshHerdrVersion(ctx, host)
 		},
 	}
 }

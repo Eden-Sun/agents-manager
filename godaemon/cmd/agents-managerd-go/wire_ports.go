@@ -88,7 +88,7 @@ func newRuntimeSet(c *core) ports.RuntimeSet {
 			Mode: ports.ModeLive, DBContext: liveDB{conn: c.conn},
 			Clock: clock, BotLock: c.state.BotLocks, BgTasks: c.state.Background,
 			LocalFS: files, RuntimeMeta: meta,
-			HostExec: hostexec.New(hostexec.Config{Local: files, Resolve: c.liveHostEntry}),
+			HostExec: hostexec.New(hostexec.Config{Local: files, Resolve: c.liveHostEntry, ReadLocalGeneration: func() uint64 { return c.hosts.auth.LocalGeneration() }}),
 		}
 		return rt
 	}

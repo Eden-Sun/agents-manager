@@ -410,3 +410,10 @@ func agentInfo(a herdr.AgentInfo) ports.HerdrAgentInfo {
 	}
 	return out
 }
+
+func (p *Port) AgentPrompt(ctx context.Context, fence ports.HostFence, session ports.SessionID, target, text string, timeout time.Duration) error {
+	return do(p, ctx, fence, session, func(c *herdr.Client) error {
+		_, err := c.CallTimeout("agent.prompt", map[string]string{"target": target, "text": text}, timeout)
+		return err
+	})
+}
