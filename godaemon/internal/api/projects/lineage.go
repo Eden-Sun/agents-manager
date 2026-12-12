@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
@@ -47,9 +46,12 @@ func invalidLineage(field, message string) *apiError {
 
 func lineageRead(ep endpoint) endpoint {
 	return func(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError {
+		if !axumbody.Path(w, r, "id") {
+			return nil
+		}
 		p, _ := auth.FromContext(r.Context())
 		_, bot := p.CallerBot()
-		if !utf8.ValidString(r.PathValue("id")) || (bot && !deps.P2GroupEnabled(lineage.Group)) {
+		if bot && !deps.P2GroupEnabled(lineage.Group) {
 			deps.Proxy(w, r)
 			return nil
 		}

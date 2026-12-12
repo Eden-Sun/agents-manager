@@ -5,6 +5,7 @@ usage() {
     cat >&2 <<'EOF'
 用法：scripts/go-remote.sh [--probe | --sync-only | --no-sync] [--] <指令> [參數…]
   把目前工作樹（已追蹤＋未提交＋未追蹤未忽略；godaemon/ 以外的圖片字型等媒體檔不送）送到遠端建置機，在遠端 godaemon/ 下執行指令，原樣帶回輸出與結束碼。
+  會編出 agents-managerd-go 的指令另外送 godaemon/internal/webui/dist（被 .gitignore 排除的網頁檔）；遠端沒有 index.html 時印警告。
   --probe      只測試連線（連得上 exit 0）
   --sync-only  只同步工作樹，不執行指令
   --no-sync    不重送，直接用上次同步的目錄執行
@@ -47,6 +48,85 @@ if ! remote_zstd="$(timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=10 "${ssh_
 fi
 [ "$mode" = probe ] && exit 0
 
+dist=godaemon/internal/webui/dist
+norm_dir() {
+    local IFS=/ part out=()
+    set -f
+    for part in $1; do
+        case "$part" in
+            '' | .) ;;
+            ..) [ "${#out[@]}" -gt 0 ] && unset "out[$((${#out[@]} - 1))]" ;;
+            *) out+=("$part") ;;
+        esac
+    done
+    set +f
+    printf '%s' "${out[*]-}"
+}
+
+builds_web() {
+    local target=cmd/agents-managerd-go base='' sub='' out='' pkgs=() pkg
+    while [ "$#" -gt 0 ] && [ "${1##*/}" != go ]; do
+        case "${1##*/}" in
+            sh | bash | zsh)
+                while [ "$#" -gt 1 ]; do
+                    case "$1" in --*) ;; -*c*) break ;; esac
+                    shift
+                done
+                [ "$#" -gt 1 ] || return 1
+                [[ "$2" == *go* && ( "$2" == *build* || "$2" == *install* || "$2" == *run* ) ]] || return 1
+                webbin=shell
+                return 0
+                ;;
+        esac
+        shift
+    done
+    [ "$#" -gt 1 ] || return 1
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -C | --C) [ "$#" -gt 1 ] || return 1; base="$base/$2"; shift ;;
+            -C=* | --C=*) base="$base/${1#*=}" ;;
+            -o | --o) out="${2-}"; [ "$#" -gt 1 ] && shift ;;
+            -o=* | --o=*) out="${1#*=}" ;;
+            -p | -tags | -ldflags | -gcflags | -asmflags | -gccgoflags | -mod | -modfile | -overlay | -pgo | -pkgdir | -toolexec | -buildmode | -compiler | -installsuffix | -covermode | -coverpkg | -exec)
+                [ "$#" -gt 1 ] && shift ;;
+            -*) ;;
+            *)
+                if [ -z "$sub" ]; then
+                    case "$1" in build | install | run) sub="$1" ;; *) return 1 ;; esac
+                else
+                    pkgs+=("$1")
+                    [ "$sub" = run ] && break
+                fi
+                ;;
+        esac
+        shift
+    done
+    [ -n "$sub" ] && [ "$out" != /dev/null ] || return 1
+    [ "${#pkgs[@]}" -gt 0 ] || pkgs=(.)
+    [ "$sub" = build ] && [ -z "$out" ] && [ "${#pkgs[@]}" -gt 1 ] && [ "${pkgs[0]%.go}" = "${pkgs[0]}" ] && return 1
+    for pkg in "${pkgs[@]}"; do
+        case "$pkg" in *.go) case "$pkg" in */*) pkg="${pkg%/*}" ;; *) pkg=. ;; esac ;; esac
+        case "$pkg" in
+            github.com/Eden-Sun/agents-manager/godaemon*) pkg="$(norm_dir "${pkg#github.com/Eden-Sun/agents-manager/godaemon}")" ;;
+            all) pkg=... ;;
+            *) pkg="$(norm_dir "$base/$pkg")" ;;
+        esac
+        case "$pkg" in
+            "$target" | "$target/...") return 0 ;;
+            *...*)
+                [ "$sub" = build ] && [ -z "$out" ] && continue
+                # shellcheck disable=SC2254
+                case "$target" in ${pkg//.../*}) return 0 ;; esac
+                ;;
+        esac
+    done
+    return 1
+}
+
+webbin=direct
+if ! builds_web "$@"; then webbin=; fi
+
 owner="${AM_AGENT_NAME:-${USER:-$(id -un)}}"
 owner="${owner//[^A-Za-z0-9._-]/_}"
 hash="$(printf '%s' "$ROOT" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
@@ -60,7 +140,10 @@ if [ "$mode" = run ] || [ "$mode" = sync ]; then
     fi
     (
         cd "$ROOT"
-        git ls-files -co --exclude-standard -z |
+        {
+            git ls-files -co --exclude-standard -z || exit
+            if [ -n "$webbin" ] && [ -d "$dist" ]; then find "$dist" -type f ! -name .gitkeep -print0; fi
+        } |
             while IFS= read -r -d '' f; do
                 case "$f" in
                     godaemon/*) ;;
@@ -94,6 +177,9 @@ if command -v flock >/dev/null 2>&1 && mkdir -p ~/agm-ci/w; then
         fi
         exec 217>&-
     done
+fi
+if [ '${webbin}' = direct ] && [ ! -f internal/webui/dist/index.html ]; then
+    echo "go-remote: 警告：遠端的 ${dist} 沒有 index.html，編出的 agents-managerd-go 沒有網頁，開首頁會回 503。先 bun run build，再把 web/dist 複製到 ${dist}，不要帶 --no-sync 重編" >&2
 fi
 exec ${cmd} </dev/null
 EOF
