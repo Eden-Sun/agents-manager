@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/ops-test-guard.sh"
+ops_test_guard
 SCRIPT="$HERE/daemon-boot.sh"
 PASS=0
 FAIL=0
@@ -116,6 +118,26 @@ setup
 rm -f "$REPO/target/release/agents-managerd"
 equals "binary 不在：exit 1" "$(run)" "1"
 check "共用 alert 的 --source 是 daemon-boot" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
+teardown
+
+setup
+printf 'go\n' > "$HOME/.config/agents-manager/daemon.engine"
+equals "selector=go 但缺 agents-managerd-go：exit 1" "$(run)" "1"
+check "selector=go 缺 binary 喊 binary_missing" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
+teardown
+
+setup
+printf 'go\n' > "$HOME/.config/agents-manager/daemon.engine"
+echo "#!/bin/sh" > "$REPO/target/release/agents-managerd-go"; chmod 755 "$REPO/target/release/agents-managerd-go"
+: > "$FIX/up-after-start"
+equals "selector=go 且 binary 在：exit 0" "$(run)" "0"
+check "selector=go 傳 --engine go 給 daemon-start.py" "${STARTPY} --engine go --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
+teardown
+
+setup
+printf 'invalid\n' > "$HOME/.config/agents-manager/daemon.engine"
+equals "無效 selector：exit 1" "$(run)" "1"
+check "無效 selector 喊 invalid_daemon_engine" "ops-alert --source daemon-boot --reason invalid_daemon_engine" "$FIX/agm.log"
 teardown
 
 echo "$PASS passed, $FAIL failed"

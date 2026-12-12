@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/ops-test-guard.sh"
+ops_test_guard
 SCRIPT="$HERE/cutover-to-host.sh"
 HELPER="$HERE/cutover-helper.py"
 PASS=0

@@ -1,0 +1,231 @@
+#!/bin/bash
+set -euo pipefail
+
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "${SELF_DIR}/../.." && pwd)"
+OUT=""
+BUILD_WEB=0
+REMOTE=0
+REQUIRE_CLEAN=0
+GO_BIN="${GO_BIN:-go}"
+BUN_BIN="${BUN_BIN:-bun}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+GIT_BIN="${GIT_BIN:-git}"
+TARGET_GOOS="${GOOS:-}"
+TARGET_GOARCH="${GOARCH:-}"
+STAGE_TMP=""
+
+usage() {
+    cat >&2 <<'EOF'
+usage: go-daemon-build.sh [--repo <dir>] [--out <path>] [--build-web] [--remote] [--require-clean] [--goos <os>] [--goarch <arch>]
+EOF
+}
+
+require_value() {
+    if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
+        usage
+        exit 2
+    fi
+}
+
+cleanup() {
+    if [ -n "${STAGE_TMP}" ] && [ -f "${STAGE_TMP}" ]; then
+        /bin/rm -f "${STAGE_TMP}"
+    fi
+}
+trap cleanup EXIT
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --repo) require_value "$@"; REPO="$2"; shift 2 ;;
+        --out) require_value "$@"; OUT="$2"; shift 2 ;;
+        --build-web) BUILD_WEB=1; shift ;;
+        --remote) REMOTE=1; shift ;;
+        --require-clean) REQUIRE_CLEAN=1; shift ;;
+        --goos) require_value "$@"; TARGET_GOOS="$2"; shift 2 ;;
+        --goarch) require_value "$@"; TARGET_GOARCH="$2"; shift 2 ;;
+        -h | --help) usage; exit 0 ;;
+        *) echo "go-daemon-build: unknown argument: $1" >&2; usage; exit 2 ;;
+    esac
+done
+
+[ -d "${REPO}/godaemon" ] && [ -f "${REPO}/godaemon/go.mod" ] || {
+    echo "go-daemon-build: ${REPO} 沒有 godaemon/go.mod" >&2
+    exit 2
+}
+"${GIT_BIN}" -C "${REPO}" rev-parse --git-dir >/dev/null 2>&1 || {
+    echo "go-daemon-build: ${REPO} 不是 git checkout，讀不到 commit SHA" >&2
+    exit 2
+}
+
+if [ -z "${OUT}" ]; then
+    OUT="${REPO}/target/release/agents-managerd-go"
+fi
+
+if [ "${BUILD_WEB}" = 1 ]; then
+    WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
+    [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
+    "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
+fi
+
+WEB_DIST="${REPO}/web/dist"
+WEB_INDEX="${WEB_DIST}/index.html"
+[ -f "${WEB_INDEX}" ] || {
+    echo "go-daemon-build: 缺少 ${WEB_INDEX}（先在 web/ 建置前端，或加 --build-web）" >&2
+    exit 1
+}
+grep -qi '<script' "${WEB_INDEX}" || {
+    echo "go-daemon-build: ${WEB_INDEX} 是空佔位頁（缺少 <script），拒絕嵌入" >&2
+    exit 1
+}
+
+if [ "${BUILD_WEB}" = 0 ]; then
+    NEWER_FILES="$(find "${REPO}/web" \
+        \( -path "${REPO}/web/dist" -o -path "${REPO}/web/node_modules" -o -name '.dist-stage-*' \) -prune \
+        -o -type f -newer "${WEB_INDEX}" -print | head -n 5)"
+    if [ -n "${NEWER_FILES}" ]; then
+        printf 'go-daemon-build: %s 已過舊（有較新的前端來源檔）：\n%s\n' "${WEB_INDEX}" "${NEWER_FILES}" >&2
+        exit 1
+    fi
+fi
+
+EMBED_DIST="${REPO}/godaemon/internal/webui/dist"
+"${PYTHON_BIN}" - "${WEB_DIST}" "${EMBED_DIST}" <<'PY'
+import os
+import shutil
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1])
+dst = Path(sys.argv[2])
+dst.mkdir(parents=True, exist_ok=True)
+
+def inv(root, ignore_gitkeep=False):
+    files, dirs = set(), set()
+    for cur, dnames, fnames in os.walk(root):
+        rel = Path(cur).relative_to(root)
+        for d in dnames:
+            dirs.add(rel / d)
+        for f in fnames:
+            if ignore_gitkeep and rel == Path(".") and f == ".gitkeep":
+                continue
+            files.add(rel / f)
+    return files, dirs
+
+src_files, src_dirs = inv(src)
+if Path(".") / "index.html" not in src_files:
+    raise SystemExit("web/dist missing index.html")
+
+dst_files, dst_dirs = inv(dst, ignore_gitkeep=True)
+for p in sorted(dst_files - src_files):
+    (dst / p).unlink()
+for p in sorted(dst_dirs - src_dirs, key=lambda x: len(x.parts), reverse=True):
+    target = dst / p
+    if target.is_dir():
+        target.rmdir()
+for p in sorted(src_dirs, key=lambda x: len(x.parts)):
+    (dst / p).mkdir(exist_ok=True)
+for p in sorted(src_files):
+    shutil.copy2(src / p, dst / p)
+
+got_files, got_dirs = inv(dst, ignore_gitkeep=True)
+if got_files != src_files or got_dirs != src_dirs:
+    raise SystemExit("webui/dist inventory mismatch after sync")
+for p in sorted(src_files):
+    if (src / p).read_bytes() != (dst / p).read_bytes():
+        raise SystemExit(f"webui/dist byte mismatch for {p}")
+PY
+
+SHA="$("${GIT_BIN}" -C "${REPO}" rev-parse HEAD 2>/dev/null || true)"
+case "${SHA}" in
+    '' | *[!0123456789abcdef]*)
+        echo "go-daemon-build: 無效的 HEAD commit '${SHA}'" >&2
+        exit 1
+        ;;
+esac
+[ "${#SHA}" -eq 40 ] || {
+    echo "go-daemon-build: HEAD commit 長度不是 40 碼：'${SHA}'" >&2
+    exit 1
+}
+
+if ! GIT_STATUS="$("${GIT_BIN}" -C "${REPO}" --no-optional-locks status --porcelain 2>&1)"; then
+    echo "go-daemon-build: git status 失敗，無法確認工作樹是否乾淨：${GIT_STATUS}" >&2
+    exit 1
+fi
+if [ -n "${GIT_STATUS}" ]; then
+    MODIFIED=true
+    if [ "${REQUIRE_CLEAN}" = 1 ]; then
+        echo "go-daemon-build: 工作樹有未提交改動（--require-clean 拒絕建置）" >&2
+        exit 1
+    fi
+    echo "go-daemon-build: WARN 工作樹有未提交改動，執行檔將標註 -dirty" >&2
+else
+    MODIFIED=false
+fi
+
+LDFLAGS="-X github.com/Eden-Sun/agents-manager/godaemon/internal/buildid.Revision=${SHA} -X github.com/Eden-Sun/agents-manager/godaemon/internal/buildid.Modified=${MODIFIED}"
+
+OUT_DIR="$(dirname "${OUT}")"
+mkdir -p "${OUT_DIR}"
+STAGE_TMP="$(mktemp "${OUT}.tmp.XXXXXX")"
+
+if [ "${REMOTE}" = 1 ]; then
+    GO_REMOTE_SCRIPT="${SELF_DIR}/../go-remote.sh"
+    [ -x "${GO_REMOTE_SCRIPT}" ] || GO_REMOTE_SCRIPT="${REPO}/scripts/go-remote.sh"
+    [ -r "${GO_REMOTE_SCRIPT}" ] || {
+        echo "go-daemon-build: 找不到 ${GO_REMOTE_SCRIPT}" >&2
+        exit 2
+    }
+    REMOTE_CMD='set -eu; '
+    if [ -n "${TARGET_GOOS}" ]; then
+        REMOTE_CMD="${REMOTE_CMD}export GOOS=$(printf '%q' "${TARGET_GOOS}"); "
+    fi
+    if [ -n "${TARGET_GOARCH}" ]; then
+        REMOTE_CMD="${REMOTE_CMD}export GOARCH=$(printf '%q' "${TARGET_GOARCH}"); "
+    fi
+    REMOTE_CMD="${REMOTE_CMD}out=.agm-go-build-out.\$\$; trap 'rm -f \"\${out}\"' EXIT; go build -ldflags $(printf '%q' "${LDFLAGS}") -o \"\${out}\" ./cmd/agents-managerd-go >&2; cat \"\${out}\""
+    (cd "${REPO}" && bash "${GO_REMOTE_SCRIPT}" sh -c "${REMOTE_CMD}") > "${STAGE_TMP}"
+else
+    (
+        cd "${REPO}/godaemon"
+        if [ -n "${TARGET_GOOS}" ]; then export GOOS="${TARGET_GOOS}"; fi
+        if [ -n "${TARGET_GOARCH}" ]; then export GOARCH="${TARGET_GOARCH}"; fi
+        "${GO_BIN}" build -ldflags "${LDFLAGS}" -o "${STAGE_TMP}" ./cmd/agents-managerd-go
+    )
+fi
+
+[ -s "${STAGE_TMP}" ] || {
+    echo "go-daemon-build: 建置產物為空 ${STAGE_TMP}" >&2
+    exit 1
+}
+chmod 755 "${STAGE_TMP}"
+
+HOST_OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+HOST_ARCH="$(uname -m)"
+case "${HOST_ARCH}" in
+    x86_64) HOST_ARCH=amd64 ;;
+    aarch64 | arm64) HOST_ARCH=arm64 ;;
+esac
+
+CAN_RUN_LOCAL=1
+if [ -n "${TARGET_GOOS}" ] && [ "${TARGET_GOOS}" != "${HOST_OS}" ]; then CAN_RUN_LOCAL=0; fi
+if [ -n "${TARGET_GOARCH}" ] && [ "${TARGET_GOARCH}" != "${HOST_ARCH}" ]; then CAN_RUN_LOCAL=0; fi
+if [ "${REMOTE}" = 1 ] && [ -z "${TARGET_GOOS}" ] && [ "${HOST_OS}" != linux ]; then CAN_RUN_LOCAL=0; fi
+
+if [ "${CAN_RUN_LOCAL}" = 1 ]; then
+    WANT_VER="${SHA}"
+    if [ "${MODIFIED}" = true ]; then WANT_VER="${SHA}-dirty"; fi
+    VER_LINE="$("${STAGE_TMP}" --version 2>/dev/null | head -n 1 || true)"
+    V_NAME=""; V_GO=""; V_SHA=""; V_EXTRA=""
+    read -r V_NAME V_GO V_SHA V_EXTRA <<EOF_VER
+${VER_LINE}
+EOF_VER
+    if [ "${V_NAME}" != "agents-managerd-go" ] || [ -n "${V_EXTRA}" ] || [ "${V_SHA}" != "${WANT_VER}" ]; then
+        echo "go-daemon-build: 產物 --version 驗證失敗（預期 '${WANT_VER}'，實際 '${VER_LINE}'）" >&2
+        exit 1
+    fi
+fi
+
+mv -f "${STAGE_TMP}" "${OUT}"
+STAGE_TMP=""
+printf '%s\n' "${OUT}"

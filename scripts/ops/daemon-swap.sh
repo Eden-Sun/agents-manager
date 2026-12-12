@@ -1,6 +1,12 @@
 #!/bin/bash
 set -u
 
+DG_EXPLICIT_DATA=0
+[ -n "${AM_DATA:-}" ] && DG_EXPLICIT_DATA=1
+DG_EXPLICIT_PORT=0
+[ -n "${AM_PORT_SWAP:-}" ] && DG_EXPLICIT_PORT=1
+. "$(cd "$(dirname "$0")" && pwd)/daemon-guard.sh"
+
 AGM_DIR="${AGM_DIR:-$HOME/.config/agents-manager/supervisor/AGM}"
 AGM_REPO="${AGM_REPO:-$HOME/project/agents-manager}"
 AM_DATA="${AM_DATA:-$HOME/.config/agents-manager}"
@@ -56,7 +62,7 @@ WINDOW_WAIT="${SWAP_WINDOW_WAIT_SECS:-15}"
 SETTLE_TRIES="${SWAP_PROBE_SETTLE_TRIES:-12}"
 SETTLE_WAIT="${SWAP_PROBE_SETTLE_WAIT_SECS:-5}"
 
-SHA=""; OLD=""; OLDHASH=""; APPROVAL=""; OWNER=""; CHECKOUT=""
+SHA=""; OLD=""; OLDHASH=""; APPROVAL=""; OWNER=""; CHECKOUT=""; ENGINE=""
 WINDOW_APPROVAL=""
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -66,6 +72,7 @@ while [ $# -gt 0 ]; do
         --approval) APPROVAL="$2"; shift 2 ;;
         --owner) OWNER="$2"; shift 2 ;;
         --checkout) CHECKOUT="$2"; shift 2 ;;
+        --engine) ENGINE="$2"; shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -78,6 +85,79 @@ LOG="${SWAP_LOG:-$AGM_DIR/daemon-swap.log}"
 LAST_ATTEMPT="$AGM_DIR/daemon-swap.last.json"
 STAGE=""
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+validate_engine() {
+    case "$1" in
+        rust | go) printf '%s\n' "$1" ;;
+        *) log "ABORT: 無效的 daemon 引擎 '${1}'（只能是 rust 或 go）"; exit 2 ;;
+    esac
+}
+SELECTOR_FILE="$AM_DATA/daemon.engine"
+read_selector_engine() {
+    if [ -n "${AM_DAEMON_ENGINE:-}" ]; then
+        validate_engine "$AM_DAEMON_ENGINE"
+        return
+    fi
+    if [ -L "$SELECTOR_FILE" ]; then
+        log "ABORT: ${SELECTOR_FILE} 是 symlink，拒絕啟動"
+        exit 3
+    fi
+    if [ -e "$SELECTOR_FILE" ]; then
+        [ -f "$SELECTOR_FILE" ] || { log "ABORT: ${SELECTOR_FILE} 不是一般檔案"; exit 3; }
+        local raw
+        raw=$(tr -d '[:space:]' < "$SELECTOR_FILE" 2>/dev/null || true)
+        if [ -n "$raw" ]; then
+            validate_engine "$raw"
+            return
+        fi
+    fi
+    printf 'rust\n'
+}
+if [ -n "$ENGINE" ]; then
+    TARGET_ENGINE=$(validate_engine "$ENGINE")
+else
+    TARGET_ENGINE=$(read_selector_engine)
+fi
+OLD_ENGINE="${SWAP_OLD_ENGINE:-}"
+if [ -z "$OLD_ENGINE" ]; then
+    OLD_ENGINE=$(read_selector_engine)
+else
+    OLD_ENGINE=$(validate_engine "$OLD_ENGINE")
+fi
+ACTIVE_ENGINE="$TARGET_ENGINE"
+engine_bin_path() {
+    case "$1" in
+        go) printf '%s\n' "${AM_GO_BIN:-target/release/agents-managerd-go}" ;;
+        *) printf '%s\n' "${AM_RUST_BIN:-target/release/agents-managerd}" ;;
+    esac
+}
+OLD_DEST=$(engine_bin_path "$OLD_ENGINE")
+DEST=$(engine_bin_path "$TARGET_ENGINE")
+PREV_SELECTOR_EXISTED=no
+PREV_SELECTOR_VAL=""
+if [ -f "$SELECTOR_FILE" ] && [ ! -L "$SELECTOR_FILE" ]; then
+    PREV_SELECTOR_EXISTED=yes
+    PREV_SELECTOR_VAL=$(cat "$SELECTOR_FILE" 2>/dev/null || true)
+fi
+write_selector_engine() {
+    local eng="$1" tmp
+    [ ! -L "$SELECTOR_FILE" ] || return 1
+    if [ -e "$SELECTOR_FILE" ] && [ ! -f "$SELECTOR_FILE" ]; then return 1; fi
+    mkdir -p "$AM_DATA"
+    tmp=$(mktemp "${SELECTOR_FILE}.tmp.XXXXXX") || return 1
+    if ! printf '%s\n' "$eng" > "$tmp"; then rm -f "$tmp"; return 1; fi
+    if ! mv -f "$tmp" "$SELECTOR_FILE"; then rm -f "$tmp"; return 1; fi
+    return 0
+}
+restore_selector_engine() {
+    [ "$DEST" != "$OLD_DEST" ] || return 0
+    if [ "$PREV_SELECTOR_EXISTED" = yes ]; then
+        local tmp
+        tmp=$(mktemp "${SELECTOR_FILE}.tmp.XXXXXX") || return 1
+        printf '%s' "$PREV_SELECTOR_VAL" > "$tmp" && mv -f "$tmp" "$SELECTOR_FILE" || { rm -f "$tmp"; return 1; }
+    else
+        rm -f "$SELECTOR_FILE"
+    fi
+}
 case "$SHA" in
     ''|*[!0123456789abcdef]*) log "ABORT: --sha 必須是完整 40 碼小寫 commit id（收到 '${SHA}'）"; exit 10 ;;
 esac
@@ -91,8 +171,8 @@ fi
 hash16() { shasum -a 256 "$1" 2>/dev/null | cut -c1-16; }
 
 install_new_binary() {
-    local dest=target/release/agents-managerd tmp="target/release/agents-managerd.new.$$"
-    if cp "$NEWBIN" "$tmp" && [ "$(hash16 "$tmp")" = "$(hash16 "$NEWBIN")" ] && mv -f "$tmp" "$dest"; then
+    local tmp="${DEST}.new.$$"
+    if cp "$NEWBIN" "$tmp" && [ "$(hash16 "$tmp")" = "$(hash16 "$NEWBIN")" ] && mv -f "$tmp" "$DEST"; then
         return 0
     fi
     rm -f "$tmp"
@@ -100,15 +180,30 @@ install_new_binary() {
 }
 
 restore_old_binary() {
-    local dest=target/release/agents-managerd tmp="target/release/agents-managerd.restore.$$"
-    if [ -f "$PREV" ] && [ "$(hash16 "$PREV")" = "$OLDHASH" ] && mv -f "$PREV" "$dest" && [ "$(hash16 "$dest")" = "$OLDHASH" ]; then
-        return 0
+    local tmp="${OLD_DEST}.restore.$$"
+    if [ "$DEST" = "$OLD_DEST" ]; then
+        if [ -f "$PREV" ] && [ "$(hash16 "$PREV")" = "$OLDHASH" ] && mv -f "$PREV" "$OLD_DEST" && [ "$(hash16 "$OLD_DEST")" = "$OLDHASH" ]; then
+            return 0
+        fi
+        if cp -p "$BAK" "$tmp" && [ "$(hash16 "$tmp")" = "$OLDHASH" ] && mv -f "$tmp" "$OLD_DEST"; then
+            return 0
+        fi
+        rm -f "$tmp"
+        return 1
     fi
-    if cp -p "$BAK" "$tmp" && [ "$(hash16 "$tmp")" = "$OLDHASH" ] && mv -f "$tmp" "$dest"; then
-        return 0
+    if [ -n "${PREV:-}" ] && [ -f "$PREV" ]; then
+        mv -f "$PREV" "$DEST" || true
+    elif [ "${DEST_EXISTED_BEFORE:-no}" = no ]; then
+        rm -f "$DEST"
     fi
-    rm -f "$tmp"
-    return 1
+    if [ ! -f "$OLD_DEST" ] || [ "$(hash16 "$OLD_DEST")" != "$OLDHASH" ]; then
+        if ! cp -p "$BAK" "$tmp" || [ "$(hash16 "$tmp")" != "$OLDHASH" ] || ! mv -f "$tmp" "$OLD_DEST"; then
+            rm -f "$tmp"
+            return 1
+        fi
+    fi
+    restore_selector_engine || return 1
+    return 0
 }
 
 prune_old_db_backups() {
@@ -260,10 +355,10 @@ save_token() {
 
 prune_old_binary_backups() {
     local f
-    for f in target/release/agents-managerd.bak-* target/release/agents-managerd.prev-*; do
+    for f in target/release/agents-managerd.bak-* target/release/agents-managerd.prev-* target/release/agents-managerd-go.bak-* target/release/agents-managerd-go.prev-*; do
         [ -f "$f" ] && [ ! -L "$f" ] || continue
-        [ "$f" = "$BAK" ] && continue
-        [ "$f" = "$PREV" ] && continue
+        [ "$f" -ef "$BAK" ] && continue
+        [ "$f" -ef "${PREV:-}" ] && continue
         if rm -f "$f"; then
             log "removed old binary backup $f"
         else
@@ -302,13 +397,29 @@ lease_safety() {
         agm lease safety --owner "$OWNER"
     fi
 }
-daemon_pids() { "$PGREP" -f '^\./target/release/agents-managerd serve$' 2>/dev/null || true; }
+escape_ere() {
+    printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
+}
+daemon_pid_pattern() {
+    local pat='^\./target/release/agents-managerd( serve|-go( .*)?)$'
+    if [ -n "${AM_RUST_BIN:-}" ]; then
+        pat="${pat}|^$(escape_ere "${AM_RUST_BIN}") serve$"
+    fi
+    if [ -n "${AM_GO_BIN:-}" ]; then
+        pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
+    fi
+    printf '%s\n' "$pat"
+}
+daemon_pids() { "$PGREP" -f "$(daemon_pid_pattern)" 2>/dev/null || true; }
 dpid() { daemon_pids | head -1; }
 stop_daemon() {
     local pid="$1" j=0
     [ -n "$pid" ] || return 0
+    dg_verify "$pid" "$AM_DATA" "$PORT" "$DG_EXPLICIT_DATA" "$DG_EXPLICIT_PORT" \
+        "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
+        ${AM_RUST_BIN:+"$AM_RUST_BIN"} ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
-    while [ $j -lt 30 ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
+    while [ $j -lt 60 ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1
     j=0
     while [ $j -lt 5 ]; do
@@ -411,7 +522,13 @@ except Exception as e:
 PY
 }
 
-NEWBIN="$CHECKOUT/target/release/agents-managerd"
+if [ -n "${SWAP_NEWBIN:-}" ]; then
+    NEWBIN="$SWAP_NEWBIN"
+elif [ "$TARGET_ENGINE" = go ]; then
+    NEWBIN="$CHECKOUT/target/release/agents-managerd-go"
+else
+    NEWBIN="$CHECKOUT/target/release/agents-managerd"
+fi
 SHORT=$(echo "$SHA" | cut -c1-8)
 
 HEAD_SHA=$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null)
@@ -444,10 +561,10 @@ if ! git -C "$CHECKOUT" merge-base --is-ancestor "$OLD" "$SHA" 2>/dev/null; then
 fi
 
 cd "$AGM_REPO" || { log "ABORT: 進不去 $AGM_REPO"; exit 3; }
-BAK="target/release/agents-managerd.bak-$OLD"
+BAK="${OLD_DEST}.bak-$OLD"
 if [ ! -e "$BAK" ]; then
     BAKTMP="$BAK.tmp.$$"
-    if ! cp -p target/release/agents-managerd "$BAKTMP" || [ "$(hash16 "$BAKTMP")" != "$OLDHASH" ] || ! mv "$BAKTMP" "$BAK"; then
+    if ! cp -p "$OLD_DEST" "$BAKTMP" || [ "$(hash16 "$BAKTMP")" != "$OLDHASH" ] || ! mv "$BAKTMP" "$BAK"; then
         rm -f "$BAKTMP"
         log "ABORT: 無法建立回滾用的備份 ${BAK}（cp 失敗或內容不是 ${OLDHASH}）；什麼都沒動"
         exit 3
@@ -457,13 +574,25 @@ GOT=$(hash16 "$BAK")
 [ "$GOT" = "$OLDHASH" ] || { log "ABORT: 回滾用的 $BAK sha256=${GOT}，不是 $OLDHASH"; exit 3; }
 log "rollback binary $BAK verified ($OLDHASH)"
 
-EXP_UV=$("$PYTHON" - "$CHECKOUT/crates/am-base/src/db.rs" <<'PY'
+EXP_UV=""
+if [ "$TARGET_ENGINE" = go ] && [ -f "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" ]; then
+    EXP_UV=$("$PYTHON" - "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r"PinnedVersion\s+int64\s*=\s*(\d+)", src)
+print(m.group(1) if m else "")
+PY
+)
+fi
+if [ -z "$EXP_UV" ]; then
+    EXP_UV=$("$PYTHON" - "$CHECKOUT/crates/am-base/src/db.rs" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
 m = re.search(r"SCHEMA_HISTORY[^=]*=\s*&?\s*\[(.*?)^\];", src, re.S | re.M)  # 結尾只認單獨成行的 `];`（#1459）
 print(max(int(n) for n in re.findall(r"\(\s*(\d+)\s*,", m.group(1))) if m else "")
 PY
 )
+fi
 case "$EXP_UV" in
     ''|*[!0-9]*) log "ABORT: 讀不到 checkout 的 SCHEMA_VERSION（拿到 '$EXP_UV'）——不要用上一輪的數字猜"; exit 3 ;;
 esac
@@ -473,6 +602,10 @@ case "$PRE_UV" in
 esac
 if [ "$PRE_UV" -gt "$EXP_UV" ]; then
     log "ABORT: DB 的 schema 版本 $PRE_UV 比要換上的 binary 認得的 $EXP_UV 還新（要換上的 $SHA 比線上舊，或線上已經往前修過）——這顆 binary 會被版本閘擋下，不換"
+    exit 3
+fi
+if [ "$TARGET_ENGINE" = go ] && [ "$PRE_UV" -ne "$EXP_UV" ]; then
+    log "ABORT: Go 版不跑 migrate，DB 的 schema 版本 $PRE_UV 必須等於 Go 認得的 ${EXP_UV}（請先用 Rust daemon 升到 ${EXP_UV}）"
     exit 3
 fi
 BUMPED=no; [ "$EXP_UV" != "$PRE_UV" ] && BUMPED=yes
@@ -652,7 +785,7 @@ case "$SAFE" in
        exit 4 ;;
 esac
 
-LIVEHASH=$(shasum -a 256 target/release/agents-managerd 2>/dev/null | cut -c1-16)
+LIVEHASH=$(shasum -a 256 "$OLD_DEST" 2>/dev/null | cut -c1-16)
 if [ -z "$LIVEHASH" ] || [ "$LIVEHASH" != "$OLDHASH" ]; then
     log "ABORT: 取得 restart 窗口後線上 binary 已改變（原版本 ${OLD}、目前 sha256=${LIVEHASH:-unknown}），重新讀取 live 版本後再試"
     release_window "線上 binary 已改變" || true
@@ -689,16 +822,26 @@ fi
 
 START_N=0
 start() {
+    local eng="${1:-$ACTIVE_ENGINE}"
     L="am-daemon-swap-$$"
+    local start_cmd=("$START_PY")
+    if [ "$eng" = go ]; then
+        start_cmd+=(--engine go --data-dir "$AM_DATA")
+        [ -n "${AM_GO_BIN:-}" ] && start_cmd+=(--bin "$AM_GO_BIN")
+        [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_cmd+=(--live-args "$AM_GO_LIVE_ARGS")
+    elif [ -n "${AM_RUST_BIN:-}" ]; then
+        start_cmd+=(--engine rust --data-dir "$AM_DATA" --bin "$AM_RUST_BIN")
+    fi
+    start_cmd+=("$AGM_REPO" "$DLOG")
     if [ "$PLATFORM" = linux ]; then
         START_N=$((START_N + 1))
         [ -n "${XDG_RUNTIME_DIR:-}" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
         "$SYSTEMD_RUN" --user --collect --unit="$L-$START_N" -p Type=forking -p KillMode=process \
-            -- "$(command -v "$PYTHON" || echo "$PYTHON")" "$START_PY" "$AGM_REPO" "$DLOG" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
+            -- "$(command -v "$PYTHON" || echo "$PYTHON")" "${start_cmd[@]}" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
         return
     fi
     "$LAUNCHCTL" remove "$L" 2>/dev/null
-    "$LAUNCHCTL" submit -l "$L" -- "$PYTHON" "$START_PY" "$AGM_REPO" "$DLOG"
+    "$LAUNCHCTL" submit -l "$L" -- "$PYTHON" "${start_cmd[@]}"
     sleep 2
     "$LAUNCHCTL" remove "$L" 2>/dev/null
 }
@@ -741,9 +884,10 @@ rollback() {
             exit 11
         fi
         if install_new_binary; then
-            start; sleep 3
+            write_selector_engine "$TARGET_ENGINE" || true
+            start "$TARGET_ENGINE"; sleep 3
             j=0; while [ $j -lt 30 ]; do api /api/session && break; sleep 1; j=$((j + 1)); done
-            if api /api/session; then
+            if api /api/session && api /api/healthz; then
                 log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 留在 $EXP_UV 沒有還原"
                 write_last_attempt forward_fixed
                 exit 6
@@ -771,7 +915,8 @@ rollback() {
         rm -f "$AM_DATA/service-tokens/daemon-swap.token" "$AM_DATA/service-tokens/herdr-upgrade.token"
         rmdir "$AM_DATA/service-tokens" 2>/dev/null || true
         log "db left as is（schema 未升，舊 binary 可直接開；備份 ${DBB} 保留）"
-        start; sleep 5
+        ACTIVE_ENGINE="$OLD_ENGINE"
+        start "$OLD_ENGINE"; sleep 5
         if ! wait_session_after_rollback; then
             log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
             write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
@@ -859,7 +1004,8 @@ finally:
         write_last_attempt rollback_failed "不起任何 daemon：舊 binary 開不了已升 schema 的 DB，要先人工還原 DB 再啟動"
         exit 11
     fi
-    start; sleep 5
+    ACTIVE_ENGINE="$OLD_ENGINE"
+    start "$OLD_ENGINE"; sleep 5
     if ! wait_session_after_rollback; then
         log "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
         write_last_attempt rollback_failed "ERROR: 回滾後 daemon 沒有在服務（舊 binary 已換回，但 /api/session 30 秒內沒起來），不算已回滾，要人工處理"
@@ -962,34 +1108,64 @@ if ! stop_daemon "$OLDPID"; then
     release_window "線上 daemon 無法停止" || true
     exit 11
 fi
-if ! PREV=$(mktemp "target/release/agents-managerd.prev-$OLD-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
-    log "ABORT: 建不出換下來的舊 binary 備份檔；把舊 daemon 起回來"
-    start; sleep 3
-    release_window "備份檔建立失敗，沒換版" || true
-    exit 5
-fi
-mv -f target/release/agents-managerd "$PREV"
-if ! install_new_binary; then
-    log "ABORT: 新 binary 複製到 target/release 失敗（磁碟滿了？）；把舊 daemon 起回來"
-    if ! mv -f "$PREV" target/release/agents-managerd; then
-        log "ERROR: 舊 binary 搬不回 $PREV → target/release/agents-managerd；daemon 沒起來，要人工處理"
-        release_window "新 binary 複製失敗且舊 binary 搬不回" || true
-        exit 11
+PREV=""
+DEST_EXISTED_BEFORE=no
+[ -e "$DEST" ] && DEST_EXISTED_BEFORE=yes
+if [ "$DEST" = "$OLD_DEST" ]; then
+    if ! PREV=$(mktemp "${DEST}.prev-$OLD-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
+        log "ABORT: 建不出換下來的舊 binary 備份檔；把舊 daemon 起回來"
+        start "$OLD_ENGINE"; sleep 3
+        release_window "備份檔建立失敗，沒換版" || true
+        exit 5
     fi
-    start; sleep 3
+    mv -f "$DEST" "$PREV"
+elif [ -f "$DEST" ]; then
+    if ! PREV=$(mktemp "${DEST}.prev-$OLD-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
+        log "ABORT: 建不出目標引擎既有 binary 備份檔；把舊 daemon 起回來"
+        start "$OLD_ENGINE"; sleep 3
+        release_window "備份檔建立失敗，沒換版" || true
+        exit 5
+    fi
+    cp -p "$DEST" "$PREV"
+fi
+if ! install_new_binary; then
+    log "ABORT: 新 binary 複製到 target/release 失敗（${DEST}，磁碟滿了？）；把舊 daemon 起回來"
+    if [ "$DEST" = "$OLD_DEST" ]; then
+        if ! mv -f "$PREV" "$DEST"; then
+            log "ERROR: 舊 binary 搬不回 $PREV → ${DEST}；daemon 沒起來，要人工處理"
+            release_window "新 binary 複製失敗且舊 binary 搬不回" || true
+            exit 11
+        fi
+    elif [ -n "$PREV" ] && [ -f "$PREV" ]; then
+        mv -f "$PREV" "$DEST" || true
+    fi
+    start "$OLD_ENGINE"; sleep 3
     release_window "新 binary 複製失敗，沒換版" || true
     exit 5
 fi
-start
+if [ "$DEST" != "$OLD_DEST" ] && ! write_selector_engine "$TARGET_ENGINE"; then
+    log "ABORT: 寫入 ${SELECTOR_FILE} 失敗；還原並把舊 daemon 起回來"
+    restore_old_binary || true
+    start "$OLD_ENGINE"; sleep 3
+    release_window "寫入引擎選擇器失敗，沒換版" || true
+    exit 5
+fi
+ACTIVE_ENGINE="$TARGET_ENGINE"
+start "$TARGET_ENGINE"
 sleep 2
 NEWPID=$(dpid)
-log "new pid $NEWPID binary=$(date -r target/release/agents-managerd '+%F %T' 2>/dev/null)"
+log "new pid $NEWPID engine=$TARGET_ENGINE binary=$(date -r "$DEST" '+%F %T' 2>/dev/null)"
 
 STAGE=session
 ok=""; j=0
 while [ $j -lt 30 ]; do api /api/session && { ok=1; break; }; sleep 1; j=$((j + 1)); done
 [ -n "$ok" ] || rollback "/api/session 30 秒內沒起來"
 log "session ok"
+STAGE=healthz
+ok_hz=""; j=0
+while [ $j -lt 30 ]; do api /api/healthz && { ok_hz=1; break; }; sleep 1; j=$((j + 1)); done
+[ -n "$ok_hz" ] || rollback "/api/healthz 30 秒內沒起來"
+log "healthz ok"
 STAGE=health
 agm health >/dev/null 2>&1 || rollback "health 失敗"
 log "health ok"

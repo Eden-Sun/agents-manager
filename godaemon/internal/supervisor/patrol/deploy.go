@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -31,20 +31,11 @@ type Build struct {
 
 func CurrentBuild() Build {
 	b := Build{SHA: unknownSHA, SHAFull: unknownSHA, Dirty: true}
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return b
-	}
-	for _, s := range info.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			if s.Value != "" {
-				b.SHAFull = s.Value
-				b.SHA = s.Value[:min(len(s.Value), shortSHALen)]
-			}
-		case "vcs.modified":
-			b.Dirty = s.Value != "false"
-		}
+	rev, _ := buildid.Info()
+	if rev != "" && rev != unknownSHA {
+		b.SHAFull = rev
+		b.SHA = rev[:min(len(rev), shortSHALen)]
+		b.Dirty = !buildid.Clean()
 	}
 	return b
 }

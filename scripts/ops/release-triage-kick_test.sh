@@ -138,6 +138,16 @@ assignment_ids() { sed -n '/ assign /s/.*--request-id \([^ ]*\).*/\1/p' "$AGM_DI
 
 setup
 mk_empty claude; mk_empty codex
+mkdir -p "$AGM_REPO/target/release"
+cp "$AM_BINARY" "$AGM_REPO/target/release/agents-managerd-go"
+ln -s "$ROOT/triage" "$AGM_REPO/target/release/triage"
+printf 'go\n' > "$ROOT/daemon.engine"
+AM_BINARY="" AM_DATA_DIR="$ROOT" /bin/bash "$SCRIPT"
+equals "Go release-triage-check" "$(wc -l < "$AGM_DIR/check.log" | tr -d ' ')" "4"
+teardown
+
+setup
+mk_empty claude; mk_empty codex
 /bin/bash "$SCRIPT" >"$ROOT/empty.out" 2>"$ROOT/empty.err"
 check_no "空 pending 的 exit cleanup 不因 Bash 3.2 空陣列報錯" "unbound variable" "$ROOT/empty.err"
 equals "pending 空：不派" "$(assigns)" "0"
