@@ -63,6 +63,33 @@ P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-cont
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
 - harness 送出的請求都帶 `Idempotency-Key` 並可重放：Rust 對沒讀完 body 的請求回應後會關連線，連線池重用到剛被關的連線時 Go 才會重送，不會隨機 EOF。
 
+### 回應比對工具（cutover-diff）
+
+`godaemon/cmd/cutover-diff` 對切換方案 1A＋1B＋1C 的 25 條唯讀 GET，依「Rust → Go → Rust」各打一次並比對。只送 `GET`、只連 loopback、不跟隨 redirect、不用環境變數的 proxy。
+
+```sh
+cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
+/tmp/cutover-diff --rust http://127.0.0.1:<Rust port> --go http://127.0.0.1:<Go port> \
+  --data-dir <資料目錄> [--routes 1A,/api/drafts] [--samples 5] [--json-out report.json]
+```
+
+- 憑證從 `--data-dir` 的 `ui-token` 讀。報告只寫路由、次數、欄位路徑、型別與長度；id 用 `bot#1` 這類代號，`fields.go` 沒列的欄位名寫成 `<key#1>`（路由多了新欄位要補進去）。
+- 樣本的 id 只從 Rust 取（`/api/state`、`evidence` 與清單路由）。對話只取已有訊息的 bot：Rust 讀到沒有對話的 bot 時會替它建一列，工具避開這種。
+- 結束碼：`0` 全部通過，`1` 有任何一項不通過，`2` 參數或檔案有問題。`--max-duration`（預設 15 分）用完時，沒跑完的路由標 `incomplete`，不算通過。
+
+| 欄位 | 意思 | 通過 |
+|---|---|---|
+| `same`／`semantic_same` | 逐位元組相同／只有空白、鍵序、跳脫或數字寫法不同 | 是 |
+| `diff` | 兩次 Rust 相同而 Go 不同（狀態碼、`Content-Type`、本文） | 否 |
+| `unstable` | 兩次 Rust 自己不同，重試 3 次仍在變 | 否 |
+| `not_served_by_go` | Go 那份沒有 `X-AM-Served-By: go` | 否 |
+| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（1B／1C 沒有憑證、`translate-records` 看不懂的 `limit`、`lineage` 重複或解不開的參數），只確認回應相同 | 不計 |
+| `errors` | 連線失敗、逾時、Rust 回 5xx、憑證被拒 | 否 |
+| `no_sample` | 沒有任何一個真實樣本得到 200 | 否 |
+| `empty_data` | 有樣本，但清單都是空的；只提醒 | 是 |
+
+隔離環境跑一輪：`godaemon/cmd/cutover-diff/run-isolated.sh`（Linux；參數原樣傳給工具）。它起測試用 Rust 與 Go、灌 `isolated-seed.sql`，不碰正式環境。`--test-skip-served-by` 略過標頭檢查，只給隔離環境用，任一邊是 7788 時拒絕。
+
 ## 接手的共通規則
 
 Go 接手的寫入路由一律用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記：群組未開或非使用者請求原樣轉 Rust；接手前先經反代探 Rust 的 `GET /api/healthz`，非 200 就把那個回應（狀態碼、body、`Retry-After`、`Content-Type`）原樣回給呼叫端，不進 handler。Rust 啟動中因此回與 `startup_readiness` 相同的 503，Rust 沒起來回反代的 502。
