@@ -34,6 +34,7 @@ const (
 	msgAlreadyTerminal      = "relay request is already terminal"
 	errUndeliverable        = "request could not be delivered"
 	errTemporarilyNoDeliver = "request delivery temporarily unavailable"
+	msgUserWithdrawn        = "使用者撤回了這則其他 bot 派來的排隊訊息：沒有送出，不會再送。"
 )
 
 var (
@@ -367,6 +368,70 @@ func (d *Deps) WithdrawTurn(ctx context.Context, turnID string, den *Denial) (bo
 		}
 		for _, n := range den.notify {
 			inserted, err := execN(ctx, q, sqlWithdrawInsert, db.NewULID(), n.From, n.To, key, n.Why, db.Now())
+			if err != nil {
+				return err
+			}
+			if inserted != 0 {
+				continue
+			}
+			same, err := exists(ctx, q, sqlWithdrawSame, n.From, n.To, key)
+			if err != nil {
+				return err
+			}
+			if !same {
+				return fmt.Errorf("withdrawal record %s collides with an unrelated request; turn left queued", key)
+			}
+		}
+		return nil
+	})
+	if err != nil || revoked == nil {
+		return false, err
+	}
+	if d.Announce != nil {
+		d.Announce.AnnounceRevoked(ctx, ports.TurnID(turnID), *revoked)
+	} else {
+		slog.Warn("relay withdraw: revoked turn not announced (announcer not wired)", "turn", turnID)
+	}
+	return true, nil
+}
+
+func (d *Deps) WithdrawTurnByUser(ctx context.Context, turnID string) (bool, error) {
+	if err := d.ready(); err != nil {
+		return false, err
+	}
+	lane, err := func() (*string, error) {
+		var got *string
+		err := d.read(func(q db.CoreConn) error {
+			var err error
+			got, err = optString(ctx, q, "SELECT queue_class FROM turns WHERE id=?", turnID)
+			return err
+		})
+		return got, err
+	}()
+	if err != nil {
+		return false, err
+	}
+	if lane == nil || *lane != string(ports.QueueClassRelay) {
+		return false, nil
+	}
+	senders, err := d.turnSenders(ctx, turnID)
+	if err != nil {
+		return false, err
+	}
+	notify := notifyList(senders, nil, nil)
+	key := WithdrawnPrefix + turnID
+	var revoked *queue.Revoked
+	err = d.write(ctx, func(q db.CoreConn) error {
+		var err error
+		revoked, err = queue.RevokeQueuedTurnTx(ctx, q, ports.TurnID(turnID), msgUserWithdrawn)
+		if err != nil || revoked == nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, sqlWithdrawAll, msgUserWithdrawn, turnID); err != nil {
+			return err
+		}
+		for _, n := range notify {
+			inserted, err := execN(ctx, q, sqlWithdrawInsert, db.NewULID(), n.From, n.To, key, msgUserWithdrawn, db.Now())
 			if err != nil {
 				return err
 			}

@@ -244,7 +244,7 @@ func activeRunsByBot(ctx context.Context, q db.CoreConn) (map[string]db.Run, err
 }
 
 var turnTextFields = []string{"id", "conversation_id", "origin", "status", "delivery", "created_at"}
-var turnOptTextFields = []string{"run_id", "client_request_id", "native_session_id", "native_turn_id", "completed_at", "start_error"}
+var turnOptTextFields = []string{"run_id", "client_request_id", "native_session_id", "native_turn_id", "completed_at", "start_error", "queue_class"}
 var turnIntFields = []string{"delivery_verified", "auto_resend", "awaits_start", "awaits_idle"}
 
 func turnJSON(m map[string]any) (map[string]any, error) {

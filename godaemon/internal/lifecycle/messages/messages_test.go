@@ -595,10 +595,15 @@ func TestWireShapesMatchTheRustStructs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	goOnly := map[string]map[string]bool{"Turn": {"queue_class": true}}
 	for name, wire := range map[string]reflect.Type{"Turn": reflect.TypeFor[TurnWire](), "MessageWire": reflect.TypeFor[MessageWire]()} {
 		var got []string
 		for i := range wire.NumField() {
-			got = append(got, wire.Field(i).Tag.Get("json"))
+			field := wire.Field(i).Tag.Get("json")
+			if goOnly[name][field] {
+				continue
+			}
+			got = append(got, field)
 		}
 		if want := rustFields(t, string(src), name); !slices.Equal(got, want) {
 			t.Errorf("%s: Go %v, Rust %v", name, got, want)

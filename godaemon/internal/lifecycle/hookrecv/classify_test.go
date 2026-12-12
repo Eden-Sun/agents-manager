@@ -192,6 +192,17 @@ func TestAnAgyErrorStopFailsTheTurnAndTheErrorTextIsClassified(t *testing.T) {
 	wantType(t, "agy", agyStop(`"terminationReason":"ERROR","fullyIdle":true`), TurnFailed)
 }
 
+func TestAnAgy429StopCarryingTheQuotaLineRecordsItImmediately(t *testing.T) {
+	k := wantType(t, "agy", agyStop(`"terminationReason":"ERROR","error":"transport error (ResourceExhausted, HTTP 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 10h30m31s.","fullyIdle":true`), TurnFailed)
+	if k.QuotaLine == nil || !strings.Contains(*k.QuotaLine, "Individual quota reached") {
+		t.Fatalf("429 ending carrying the quota line must keep it as the quota line, got %v", val(k.QuotaLine))
+	}
+	k = wantType(t, "agy", agyStop(`"terminationReason":"ERROR","error":"ResourceExhausted (HTTP 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 10h30m31s.","fullyIdle":true`), TurnFailed)
+	if k.QuotaLine == nil || !strings.Contains(*k.QuotaLine, "Individual quota reached") {
+		t.Fatalf("429 ending carrying the quota line must keep it as the quota line, got %v", val(k.QuotaLine))
+	}
+}
+
 func TestAnAgyStopThatIsNotFullyIdleStaysOpen(t *testing.T) {
 	k := wantType(t, "agy", agyStop(`"terminationReason":"NO_TOOL_CALL","fullyIdle":false`), Ignore)
 	if k.Why != AgyNotIdleReason {

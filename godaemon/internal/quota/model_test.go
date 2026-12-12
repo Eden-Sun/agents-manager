@@ -60,3 +60,22 @@ func TestAgyPoolViewSwapsInTheClaudeGptWindowsOnlyForClaudeGptModels(t *testing.
 	equal(t, PoolView("agy", nil, &q).FiveHour.UsedPct, 10.0, "不知道模型就照舊看 Gemini")
 	equal(t, PoolView("claude", sp("claude-opus-5-5-high"), &q).FiveHour.UsedPct, 10.0, "只有 agy 換池")
 }
+
+func TestAgyWeeklyBucketsBlockOnlyTheirOwnPool(t *testing.T) {
+	cases := []struct {
+		bucket, model *string
+		blocks        bool
+	}{
+		{sp(AgyGeminiWeeklyBucket), sp("gemini-3.8-flash-medium"), true},
+		{sp(AgyGeminiWeeklyBucket), sp("claude-opus-5-5-high"), false},
+		{sp(AgyGeminiWeeklyBucket), sp("gpt-5.6-sol"), false},
+		{sp(AgyGeminiWeeklyBucket), nil, true},
+		{sp(AgyClaudeGPTWeeklyBucket), sp("claude-opus-5-5-high"), true},
+		{sp(AgyClaudeGPTWeeklyBucket), sp("gpt-5.6-sol"), true},
+		{sp(AgyClaudeGPTWeeklyBucket), sp("gemini-3.8-flash-medium"), false},
+		{sp(AgyClaudeGPTWeeklyBucket), nil, true},
+	}
+	for _, c := range cases {
+		equal(t, BucketBlocksModel(c.bucket, c.model), c.blocks, "weekly bucket × model")
+	}
+}

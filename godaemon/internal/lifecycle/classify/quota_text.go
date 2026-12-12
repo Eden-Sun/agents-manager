@@ -120,7 +120,15 @@ func agyPrepaidLine(s string) bool {
 }
 
 func afterResourceExhausted(s string) (string, bool) {
-	at := strings.Index(asciiLower(s), "resource_exhausted (code ")
+	lower := asciiLower(s)
+	at := strings.Index(lower, "resource_exhausted (code ")
+	if at < 0 {
+		for _, marker := range []string{"resourceexhausted, http ", "resourceexhausted (http "} {
+			if i := strings.Index(lower, marker); i >= 0 && (at < 0 || i < at) {
+				at = i
+			}
+		}
+	}
 	if at < 0 {
 		return "", false
 	}
@@ -162,6 +170,20 @@ func fallbackUntil(lower, at string) (string, bool) {
 		return "", false
 	}
 	return base.Add(time.Duration(hours) * time.Hour).ISOMillis(), true
+}
+
+func AgyHitMessage(line string) string {
+	lower := asciiLower(line)
+	best := -1
+	for _, marker := range []string{"individual quota reached", "5-hour usage limit reached", "your organization's prepaid balance is insufficient", "you have exhausted your quota on this model"} {
+		if i := strings.Index(lower, marker); i >= 0 && (best < 0 || i < best) {
+			best = i
+		}
+	}
+	if best <= 0 {
+		return line
+	}
+	return strings.TrimSpace(line[best:])
 }
 
 func AgyResetUntil(line, at string) (string, bool) {

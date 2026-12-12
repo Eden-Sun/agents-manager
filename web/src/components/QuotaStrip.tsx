@@ -37,7 +37,7 @@ import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shou
 import './quotaLimitHit.css'
 import { carriedOverAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
-import { limitHitWhen } from '../lib/limitHitWhen'
+import { limitHitMessage, limitHitWhen } from '../lib/limitHitWhen'
 import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
 
@@ -825,7 +825,7 @@ function blockedLine(hit: QuotaLimitHit, t: ReturnType<typeof useT>): string {
   const back = when
     ? t('{when} 才會恢復', { when })
     : t('恢復時間 CLI 沒寫，要等它下一回合跑得動')
-  return t('⛔ CLI 說這個帳號現在被擋住：{back}\n{message}', { back, message: hit.message })
+  return t('⛔ CLI 說這個帳號現在被擋住：{back}\n{message}', { back, message: limitHitMessage(hit.message) })
 }
 
 function PopLimitHit({ hit }: { hit: QuotaLimitHit | null | undefined }) {
@@ -841,7 +841,7 @@ function PopLimitHit({ hit }: { hit: QuotaLimitHit | null | undefined }) {
         </span>
         {t('被擋')}
       </span>
-      <span className="quota-limit-hit" title={hit.message}>
+      <span className="quota-limit-hit" title={limitHitMessage(hit.message)}>
         {when ? t('{when} 恢復', { when }) : t('等下一回合跑得動')}
         <span className="quota-limit-hit-why">{t('CLI 回報額度上限，量表是速率視窗，看不到這件事')}</span>
       </span>

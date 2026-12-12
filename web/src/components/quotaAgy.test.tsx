@@ -72,6 +72,7 @@ test('agy 顯示 Gemini 的 5h／7d，忽略舊 Claude/GPT key，popover 保留�
   assert.match(title, /7 天剩餘 98%/)
   assert.doesNotMatch(title, /Claude\+GPT|C\+G/)
   assert.match(title, /Individual quota reached for Gemini Pro/)
+  assert.doesNotMatch(title, /Resets in/, '畫面抄來的倒數會過時，不照抄')
   assert.ok(cell.classList.contains('quota-blocked'), 'agy 撞限需要可見的被擋提示')
   const names = [...cell.querySelectorAll('.quota-window-name')].map((n) => n.textContent)
   assert.deepEqual(names, ['G'], cell.innerHTML)
