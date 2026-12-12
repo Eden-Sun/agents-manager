@@ -362,6 +362,8 @@ func fallsBack(kind claudeapi.Kind) bool {
 	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
 		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
 		return true
+	case claudeapi.KindDisabled, claudeapi.KindNoKey, claudeapi.KindBudget, claudeapi.KindBadResponse, claudeapi.KindCancelled:
+		return false
 	}
 	return false
 }

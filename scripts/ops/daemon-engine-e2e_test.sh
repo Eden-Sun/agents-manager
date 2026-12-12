@@ -165,7 +165,7 @@ herdr_server_stop() {
 start_engine() {
     local eng="$1" extra=()
     if [ "$eng" = go ]; then extra=(--live-args "$AM_GO_LIVE_ARGS"); fi
-    python3 "$HERE/daemon-start.py" --engine "$eng" --data-dir "$DATA" --bin "$([ "$eng" = go ] && echo "$AM_GO_BIN" || echo "$AM_RUST_BIN")" "${extra[@]}" "$REPO" "$DAEMON_LOG"
+    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-start.py" --engine "$eng" --data-dir "$DATA" --bin "$([ "$eng" = go ] && echo "$AM_GO_BIN" || echo "$AM_RUST_BIN")" "${extra[@]}" "$REPO" "$DAEMON_LOG"
     wait_port
 }
 
@@ -352,7 +352,7 @@ open("$S/slow.started", "w").close()
 time.sleep(40)
 open("$S/slow.clean", "w").close()
 PY
-    python3 "$HERE/daemon-start.py" --engine go --data-dir "$DATA" --bin "$AM_GO_BIN" --live-args "-I $S/slow.py" "$REPO" "$DAEMON_LOG" >/dev/null 2>&1
+    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-start.py" --engine go --data-dir "$DATA" --bin "$AM_GO_BIN" --live-args "-I $S/slow.py" "$REPO" "$DAEMON_LOG" >/dev/null 2>&1
     sleep 2
     local sp rc
     sp=$(live_pid "$AM_GO_BIN")
