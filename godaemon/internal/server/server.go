@@ -17,14 +17,18 @@ type health struct {
 	Impl string `json:"impl"`
 }
 
-func New(web fs.FS, upstream http.Handler) http.Handler {
-	return front(routes.Handler(webOrUpstream(web, upstream)), upstream)
+func New(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
+	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb)), upstream)
+}
+
+func ProxyOnly(upstream http.Handler) http.Handler {
+	return front(upstream, upstream)
 }
 
 func Isolated(web fs.FS, reject http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("/", webOrUpstream(web, reject))
+	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }))
 	return front(mux, reject)
 }
 
@@ -63,26 +67,27 @@ func internalPath(p string) bool {
 	return c == "/internal" || strings.HasPrefix(c, "/internal/")
 }
 
-func webOrUpstream(web fs.FS, upstream http.Handler) http.Handler {
+func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
 	root := webHandler(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			upstream.ServeHTTP(w, r)
-			return
-		}
-		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if name == "" {
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && isWeb(web, r.URL.Path) && ownWeb(r) {
 			root.ServeHTTP(w, r)
 			return
 		}
-		if fs.ValidPath(name) {
-			if info, err := fs.Stat(web, name); err == nil && !info.IsDir() {
-				root.ServeHTTP(w, r)
-				return
-			}
-		}
 		upstream.ServeHTTP(w, r)
 	})
+}
+
+func isWeb(web fs.FS, urlPath string) bool {
+	name := strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+	if name == "" {
+		return true
+	}
+	if !fs.ValidPath(name) {
+		return false
+	}
+	info, err := fs.Stat(web, name)
+	return err == nil && !info.IsDir()
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {
