@@ -150,12 +150,12 @@ STUB
 chmod +x "${TMP}/bin/bun"
 export NODE_LOG="${TMP}/node.log"
 rc=0
-PATH="${TMP}/bin" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null 2>"${TMP}/err" || rc=$?
+PATH="${TMP}/bin${AM_CANARY_DIR:+:$AM_CANARY_DIR}" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null 2>"${TMP}/err" || rc=$?
 equals "缺 node 時用 Bun 建置網頁" "0" "$rc"
 equals "網頁建置能透過 node 執行 Bun" "bun" "$(cat "$NODE_LOG")"
 printf '#!/bin/bash\nprintf node > "$NODE_LOG"\n' > "${TMP}/bin/node"
 chmod +x "${TMP}/bin/node"
-PATH="${TMP}/bin" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null
+PATH="${TMP}/bin${AM_CANARY_DIR:+:$AM_CANARY_DIR}" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null
 equals "保留既有 node" "node" "$(cat "$NODE_LOG")"
 
 echo "${PASS} passed, ${FAIL} failed"
