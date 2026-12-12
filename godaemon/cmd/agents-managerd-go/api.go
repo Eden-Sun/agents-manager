@@ -47,6 +47,7 @@ func initAPI(dataDir string, upstream http.Handler) error {
 		Upstream:       upstream,
 		Gate:           live,
 	})
+	deps.SetChildAuthenticator(formalChildAuth{db: live, agents: formalChildAgents{dataDir: dataDir}})
 	return nil
 }
 

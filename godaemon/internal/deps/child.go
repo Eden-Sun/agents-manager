@@ -2,6 +2,7 @@ package deps
 
 import (
 	"net/http"
+	"path"
 	"strings"
 	"sync/atomic"
 
@@ -125,26 +126,56 @@ func childRuleFor(method, pattern string) childRule {
 	return childToRust
 }
 
-var childRoleReads = func() *http.ServeMux {
+var childForwardRoutes = func() *http.ServeMux {
 	mux := http.NewServeMux()
-	for route, rule := range childRules {
-		if rule == childRoleRequired {
-			mux.Handle(route, http.NotFoundHandler())
-		}
+	for route := range childRules {
+		mux.Handle(route, http.NotFoundHandler())
 	}
 	return mux
 }()
 
+type childForwardGuard struct{ http.Handler }
+
+type forwardPathProvider interface {
+	ForwardPath(*http.Request) string
+}
+
+func forwardPath(upstream http.Handler, r *http.Request) string {
+	if p, ok := upstream.(forwardPathProvider); ok {
+		return p.ForwardPath(r)
+	}
+	return r.URL.Path
+}
+
 func ProtectChildRoleReads(upstream http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	if _, ok := upstream.(childForwardGuard); ok {
+		return upstream
+	}
+	return childForwardGuard{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if auth.CarriesChildCredentials(r.Header) {
-			if _, pattern := childRoleReads.Handler(r); pattern != "" {
+			target := forwardPath(upstream, r)
+			route := *r.URL
+			route.Path, route.RawPath = path.Clean("/"+strings.TrimLeft(target, "/")), ""
+			lookup := *r
+			lookup.URL = &route
+			if lookup.Method == http.MethodHead {
+				lookup.Method = http.MethodGet
+			}
+			_, pattern := childForwardRoutes.Handler(&lookup)
+			switch {
+			case childRules[pattern] == childRoleRequired:
 				refuseChildWithoutRole(w, r, current.Load(), wiredChildAuth())
+				return
+			case pattern == "" || childRules[pattern] != childToRust || route.Path != target ||
+				strings.Contains(target, "%") || strings.Contains(strings.ToLower(r.URL.RawPath), "%2f"):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":"child_scope_denied"}`))
 				return
 			}
 		}
 		upstream.ServeHTTP(w, r)
-	})
+	})}
 }
 
 func refuseChildWithoutRole(w http.ResponseWriter, r *http.Request, d *Deps, child auth.ChildAuthenticator) {

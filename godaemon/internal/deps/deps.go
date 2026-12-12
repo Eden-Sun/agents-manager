@@ -38,6 +38,9 @@ const (
 var current atomic.Pointer[Deps]
 
 func Configure(d Deps) {
+	if d.Upstream != nil {
+		d.Upstream = ProtectChildRoleReads(d.Upstream)
+	}
 	current.Store(&d)
 }
 

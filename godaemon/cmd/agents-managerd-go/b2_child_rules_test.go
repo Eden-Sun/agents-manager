@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
@@ -250,18 +251,18 @@ func TestAChildRowThatIsForwardedGoesToRustOnce(t *testing.T) {
 }
 
 func b2Fallback(e *b1Env) {
-	e.handler = routes.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	e.handler = routes.Handler(deps.ProtectChildRoleReads(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		e.upstream = append(e.upstream, bp1Forward{r.Method, r.RequestURI, r.Host, string(body), r.Header.Clone()})
 		w.WriteHeader(http.StatusTeapot)
-	}))
+	})))
 }
 
-func TestAChildReadThatIsNotInTheTableIsForwarded(t *testing.T) {
+func TestAChildReadThatIsNotInTheTableIsRefused(t *testing.T) {
 	e := b3Core(t)
 	b2Fallback(e)
 	before := len(e.upstream)
-	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusTeapot || len(e.upstream) != before+1 {
+	if w := e.as(b1Proof(), http.MethodGet, "/api/b2-unlisted-read"); w.Code != http.StatusForbidden || len(e.upstream) != before {
 		t.Fatalf("unlisted read %d (forwarded %d)", w.Code, len(e.upstream)-before)
 	}
 }

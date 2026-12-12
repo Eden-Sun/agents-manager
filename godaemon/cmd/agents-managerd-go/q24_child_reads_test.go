@@ -124,7 +124,7 @@ func TestQ24ChildReadsAreRefusedOnTheProxyPaths(t *testing.T) {
 	e.handler = server.ProxyOnly(upstream)
 	before := len(e.upstream)
 	w := e.as(b1Proof(), http.MethodGet, "/api/supervisor/q24-other")
-	if w.Code != http.StatusTeapot || len(e.upstream) != before+1 {
+	if w.Code != http.StatusForbidden || len(e.upstream) != before {
 		t.Fatalf("unlisted route returned %d with %d upstream calls", w.Code, len(e.upstream)-before)
 	}
 }
