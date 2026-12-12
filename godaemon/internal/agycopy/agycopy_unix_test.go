@@ -989,6 +989,76 @@ func TestCopyRollbackPreservesPreexistingDestinations(t *testing.T) {
 	}
 }
 
+const brainCopyRacePython = `
+import os, sys
+
+mode = os.environ["AGY_TEST_COPY_MODE"]
+target = os.environ["AGY_TEST_BRAIN"]
+outside = os.environ.get("AGY_TEST_OUTSIDE")
+db = os.environ.get("AGY_TEST_DB")
+opened = 0
+
+def race(event, args):
+    if event != "open":
+        return
+    name, _, flags = args
+    global opened
+    if mode == "source-file-linked" and name == "t.jsonl" and not flags & os.O_WRONLY:
+        source = os.environ["AGY_TEST_SOURCE_FILE"]
+        os.rename(source, source + "-old")
+        os.symlink(outside, source)
+        return
+    if mode == "target-reopened":
+        if name == "target" and flags & os.O_DIRECTORY:
+            os.rename(target, target + "-old")
+            os.mkdir(target)
+        return
+    if not isinstance(name, str) or not flags & os.O_WRONLY:
+        return
+    name = os.path.basename(name)
+    if name not in ("extra", "t.jsonl"):
+        return
+    opened += 1
+    if mode == "target-linked":
+        if opened == 1:
+            os.rename(target, target + "-old")
+            os.symlink(outside, target)
+        return
+    if mode == "collision":
+        if opened == 1:
+            rel = "extra" if name == "extra" else ".system_generated/t.jsonl"
+            with open(os.path.join(target, rel), "w") as file:
+                file.write("replacement")
+        return
+    if opened != 2:
+        return
+    if mode == "file-replaced":
+        os.rename(db, db + ".own")
+        with open(db, "w") as file:
+            file.write("replacement")
+    elif mode == "brain-replaced":
+        os.rename(target, target + "-old")
+        os.mkdir(target)
+        with open(os.path.join(target, "reply"), "w") as file:
+            file.write("replacement")
+    elif mode == "parent-linked":
+        parent = os.path.dirname(db)
+        os.rename(parent, parent + "-old")
+        os.symlink(os.path.join(outside, "conversations"), parent)
+    raise SystemExit(37)
+sys.addaudithook(race)
+`
+
+func brainCopyHook(t *testing.T, mode string) {
+	t.Helper()
+	python := t.TempDir()
+	if err := os.WriteFile(filepath.Join(python, "sitecustomize.py"), []byte(brainCopyRacePython), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PYTHONPATH", python)
+	t.Setenv("AGY_TEST_COPY_MODE", mode)
+}
+
 func TestCopyRollbackOnlyRemovesOwnedArtifacts(t *testing.T) {
 	for _, mode := range []string{"ordinary", "file-replaced", "brain-replaced", "parent-linked"} {
 		t.Run(mode, func(t *testing.T) {
@@ -1002,21 +1072,11 @@ func TestCopyRollbackOnlyRemovesOwnedArtifacts(t *testing.T) {
 			t.Setenv("AGY_TEST_DB", dbPath)
 			t.Setenv("AGY_TEST_BRAIN", treePath)
 			t.Setenv("AGY_TEST_OUTSIDE", outside)
-			bin := strings.SplitN(os.Getenv("PATH"), ":", 2)[0]
-			onCopy := map[string]string{
-				"ordinary": `printf partial > "$AGY_TEST_BRAIN/reply"`,
-				"file-replaced": `mv "$AGY_TEST_DB" "$AGY_TEST_DB.own"
-printf replacement > "$AGY_TEST_DB"`,
-				"brain-replaced": `mv "$AGY_TEST_BRAIN" "$AGY_TEST_BRAIN-own"
-mkdir "$AGY_TEST_BRAIN"
-printf replacement > "$AGY_TEST_BRAIN/reply"`,
-				"parent-linked": `dir=${AGY_TEST_DB%/*}
-mv "$dir" "$dir-old"
-ln -s "$AGY_TEST_OUTSIDE/conversations" "$dir"`,
-			}[mode]
-			if err := os.WriteFile(filepath.Join(bin, "cp"), []byte("#!/bin/sh\nset -e\n"+onCopy+"\nexit 37\n"), 0o700); err != nil {
+			extra := filepath.Join(root, "brain", srcID, "extra")
+			if err := os.WriteFile(extra, []byte("extra source reply"), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			brainCopyHook(t, mode)
 			out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
 			var exit *exec.ExitError
 			if !errors.As(err, &exit) || exit.ExitCode() != 37 || strings.Contains(out, cloneOK) || strings.Contains(out, goneMark) {
@@ -1065,4 +1125,127 @@ func TestCopyRollbackLeavesABrainCreatedBySomeoneElse(t *testing.T) {
 	}
 	assertMissing(t, dbFile(e.home, "target"))
 	assertCopyBytes(t, map[string]string{filepath.Join(tree, "other-reply"): "existing brain"})
+}
+
+func TestBrainCloneRejectsSourceLinks(t *testing.T) {
+	for _, tc := range []struct{ name, relative string }{
+		{"root", ""},
+		{"nested_directory", ".system_generated"},
+		{"nested_file", ".system_generated/t.jsonl"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			relative := tc.relative
+			e := newEnv(t)
+			conversation(t, e.home, srcID, "")
+			root := agyDir(e.home)
+			source := filepath.Join(root, "brain", srcID, relative)
+			outside := filepath.Join(t.TempDir(), "outside")
+			if err := os.Rename(source, outside); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, source); err != nil {
+				t.Fatal(err)
+			}
+			file := outside
+			switch relative {
+			case "":
+				file = filepath.Join(outside, ".system_generated", "t.jsonl")
+			case ".system_generated":
+				file = filepath.Join(outside, "t.jsonl")
+			}
+			out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
+			if err == nil || strings.Contains(out, cloneOK) {
+				t.Fatalf("accepted a linked source entry: %q, stderr %q, error %v", out, stderr, err)
+			}
+			assertCopyBytes(t, map[string]string{file: "x"})
+			assertMissing(t, dbFile(e.home, "target"))
+			assertMissing(t, filepath.Join(root, "brain", "target"))
+		})
+	}
+}
+
+func TestBrainCloneRejectsAFileSwappedToALinkBeforeOpeningIt(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	root := agyDir(e.home)
+	source := brainFile(e.home, srcID)
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("outside bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_TEST_BRAIN", filepath.Join(root, "brain", "target"))
+	t.Setenv("AGY_TEST_OUTSIDE", outside)
+	t.Setenv("AGY_TEST_SOURCE_FILE", source)
+	brainCopyHook(t, "source-file-linked")
+	out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
+	if err == nil || strings.Contains(out, cloneOK) {
+		t.Fatalf("accepted a source file replaced by a link: %q, stderr %q, error %v", out, stderr, err)
+	}
+	if link, err := os.Readlink(source); err != nil || link != outside {
+		t.Fatalf("expected the deterministic replacement to survive: %q, %v", link, err)
+	}
+	assertCopyBytes(t, map[string]string{outside: "outside bytes"})
+	assertMissing(t, dbFile(e.home, "target"))
+	assertMissing(t, filepath.Join(root, "brain", "target"))
+}
+
+func TestBrainCloneKeepsOutputInTheOpenedDestination(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	root := agyDir(e.home)
+	target := filepath.Join(root, "brain", "target")
+	outside := t.TempDir()
+	if err := os.Mkdir(filepath.Join(outside, ".system_generated"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(outside, "sentinel")
+	if err := os.WriteFile(sentinel, []byte("outside bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGY_TEST_BRAIN", target)
+	t.Setenv("AGY_TEST_OUTSIDE", outside)
+	brainCopyHook(t, "target-linked")
+	out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
+	if err == nil || strings.Contains(out, cloneOK) {
+		t.Fatalf("accepted a replaced destination: %q, stderr %q, error %v", out, stderr, err)
+	}
+	if link, err := os.Readlink(target); err != nil || link != outside {
+		t.Fatalf("expected the deterministic replacement to survive: %q, %v", link, err)
+	}
+	assertCopyBytes(t, map[string]string{sentinel: "outside bytes"})
+	assertMissing(t, filepath.Join(outside, ".system_generated", "t.jsonl"))
+	assertMissing(t, dbFile(e.home, "target"))
+}
+
+func TestBrainCloneRejectsAReplacedDirectoryBeforeOpeningIt(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	root := agyDir(e.home)
+	target := filepath.Join(root, "brain", "target")
+	t.Setenv("AGY_TEST_BRAIN", target)
+	brainCopyHook(t, "target-reopened")
+	out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
+	if err == nil || strings.Contains(out, cloneOK) {
+		t.Fatalf("accepted a different destination identity: %q, stderr %q, error %v", out, stderr, err)
+	}
+	children, err := os.ReadDir(target)
+	if err != nil || len(children) != 0 {
+		t.Fatalf("replacement should remain empty: %v, %v", children, err)
+	}
+	assertMissing(t, dbFile(e.home, "target"))
+}
+
+func TestBrainCloneNeitherOverwritesNorRemovesAConcurrentFile(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	root := agyDir(e.home)
+	target := filepath.Join(root, "brain", "target")
+	t.Setenv("AGY_TEST_BRAIN", target)
+	brainCopyHook(t, "collision")
+	out, stderr, err := runCopyShell(t, CloneScript(root, srcID, "target"))
+	assertCopyBytes(t, map[string]string{filepath.Join(target, ".system_generated", "t.jsonl"): "replacement"})
+	if err == nil || strings.Contains(out, cloneOK) {
+		t.Fatalf("accepted a file collision: %q, stderr %q, error %v", out, stderr, err)
+	}
+	assertMissing(t, dbFile(e.home, "target"))
 }

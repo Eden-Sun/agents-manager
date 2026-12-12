@@ -53,11 +53,11 @@ func CloneScript(agyDir, src, next string) string {
 	return copyFilesScript() + "set -e; D=" + d + "; S=" + hosts.SHQuote(src) + "; N=" + hosts.SHQuote(next) +
 		"; command -v sqlite3 >/dev/null 2>&1 || { echo " + sqlite3Mark + "; echo " + sqlite3Mark + " >&2; exit 4; }; " +
 		`[ -f "$D/conversations/$S.db" ] || { echo "no conversation $S" >&2; exit 3; }; ` +
-		`DB_OWNER=; BRAIN_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER$BRAIN_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" "$BRAIN_OWNER" || :; fi; exit "$RC"' EXIT; ` +
+		`DB_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" || :; fi; exit "$RC"' EXIT; ` +
 		`DB_OWNER=$(agy_copy_files reserve-db "$D" "$N"); ` +
 		`sqlite3 "$D/conversations/$S.db" ` + vacuum + "; " +
 		`sqlite3 "$D/conversations/$N.db" ` + relabel + "; " +
-		`if [ -d "$D/brain/$S" ]; then BRAIN_OWNER=$(agy_copy_files reserve-brain "$D" "$N"); cp -R "$D/brain/$S/." "$D/brain/$N"; fi; trap - EXIT; echo ` + cloneOK
+		`agy_copy_files clone-brain "$D" "$S" "$N"; trap - EXIT; echo ` + cloneOK
 }
 
 func RemoveScript(agyDir string, ids []string) string {

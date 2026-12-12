@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import stat
 import sys
 from contextlib import ExitStack, contextmanager
@@ -118,30 +119,95 @@ def reserve_db(conv, brain, id):
         os.close(fd)
 
 
-def reserve_brain(brain, id):
-    if brain is None:
-        raise OSError("brain directory is missing")
-    os.mkdir(id, 0o700, dir_fd=brain)
-    tree = entry(brain, id)
-    if tree is None or not stat.S_ISDIR(tree.st_mode):
-        raise OSError("brain destination changed")
-    return owned(brain, tree)
+def checked_directory(stack, parent, name, expected):
+    fd = open_directory(stack, name, parent)
+    if fd is None or identity(os.fstat(fd)) != identity(expected):
+        raise OSError("brain directory changed")
+    return fd
 
 
-def rollback(conv, brain, id, db_owner, brain_owner):
+def remove_created(parent, name, expected, children):
+    try:
+        if identity(entry(parent, name)) != identity(expected):
+            return
+        if children is None:
+            unlink(parent, name)
+        else:
+            with ExitStack() as stack:
+                fd = checked_directory(stack, parent, name, expected)
+                for child, (info, nested) in children.items():
+                    remove_created(fd, child, info, nested)
+                if identity(entry(parent, name)) == identity(expected):
+                    os.rmdir(name, dir_fd=parent)
+    except OSError as error:
+        print("agy brain rollback refused: {}".format(error), file=sys.stderr)
+
+
+def new_brain_directory(stack, parent, name):
+    os.mkdir(name, 0o700, dir_fd=parent)
+    return checked_directory(stack, parent, name, entry(parent, name))
+
+
+def copy_brain_entries(source, dest, created):
+    for name in os.listdir(source):
+        info = entry(source, name)
+        if info is None:
+            raise OSError("brain source entry disappeared")
+        if stat.S_ISDIR(info.st_mode):
+            with ExitStack() as dirs:
+                sub = checked_directory(dirs, source, name, info)
+                target = new_brain_directory(dirs, dest, name)
+                target_info = os.fstat(target)
+                nested = {}
+                created[name] = (target_info, nested)
+                copy_brain_entries(sub, target, nested)
+                if identity(entry(source, name)) != identity(info) or identity(entry(dest, name)) != identity(target_info):
+                    raise OSError("brain directory changed during copy")
+        elif stat.S_ISREG(info.st_mode):
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=source), "rb") as reader:
+                actual = os.fstat(reader.fileno())
+                if not stat.S_ISREG(actual.st_mode) or identity(actual) != identity(info):
+                    raise OSError("brain source file changed")
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                with os.fdopen(os.open(name, flags, stat.S_IMODE(actual.st_mode) & 0o777, dir_fd=dest), "wb") as writer:
+                    created[name] = (os.fstat(writer.fileno()), None)
+                    shutil.copyfileobj(reader, writer)
+        else:
+            raise OSError("unsupported brain source entry")
+
+
+def clone_brain(path, fds, src, dest):
+    _, _, brain = fds
+    source_info = entry(brain, src)
+    if source_info is None:
+        return
+    with ExitStack() as opened:
+        source = checked_directory(opened, brain, src, source_info)
+        target = new_brain_directory(opened, brain, dest)
+        target_info = os.fstat(target)
+        created = {}
+        try:
+            copy_brain_entries(source, target, created)
+            with directories(path) as current:
+                current_brain = current[2]
+                if (directory_ids(current) != directory_ids(fds)
+                        or identity(entry(current_brain, src)) != identity(source_info)
+                        or identity(entry(current_brain, dest)) != identity(target_info)):
+                    raise OSError("brain directory changed during copy")
+        except BaseException:
+            for name, (info, nested) in created.items():
+                remove_created(target, name, info, nested)
+            remove_created(brain, dest, target_info, {})
+            raise
+
+
+def rollback(conv, id, db_owner):
     db_name = conversation_files(id)[0]
     info = entry(conv, db_name)
-    tree = entry(brain, id)
     if info is not None and db_owner:
         if not stat.S_ISREG(info.st_mode) or owned(conv, info) != db_owner:
             raise OSError("conversation destination changed")
-    if tree is not None and brain_owner:
-        if not stat.S_ISDIR(tree.st_mode) or owned(brain, tree) != brain_owner:
-            raise OSError("brain destination changed")
-    if info is not None and db_owner:
         unlink(conv, db_name)
-    if tree is not None and brain_owner:
-        remove_tree(brain, id, tree)
 
 
 def main(mode, path, *args):
@@ -152,7 +218,7 @@ def main(mode, path, *args):
     ):
         raise OSError("safe file operations are unavailable")
     path = path.rstrip("/") or "/"
-    ids = args if mode == "remove" else args[:1]
+    ids = args if mode in ("remove", "clone-brain") else args[:1]
     if not all(re.fullmatch(r"[a-zA-Z0-9-]{1,64}", id) for id in ids):
         raise OSError("invalid copy id")
     with directories(path) as fds:
@@ -167,10 +233,10 @@ def main(mode, path, *args):
                     print("AGY_GONE " + id)
         elif mode == "reserve-db":
             print(reserve_db(conv, brain, args[0]))
-        elif mode == "reserve-brain":
-            print(reserve_brain(brain, args[0]))
+        elif mode == "clone-brain":
+            clone_brain(path, fds, *args)
         elif mode == "rollback":
-            rollback(conv, brain, *args)
+            rollback(conv, *args)
 
 
 try:
