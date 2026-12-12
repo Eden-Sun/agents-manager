@@ -191,3 +191,21 @@ func TestEachModelMayWriteItsOwnMaximum(t *testing.T) {
 		}
 	}
 }
+
+func TestAStreamLineThatIsValidJSONButNotAnObjectIsSkippedAndBrokenJSONFails(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{"null", "1", "[]", `"text"`, "true"} {
+		e := &streamEvents{}
+		if err := e.feed([]byte("data: " + line + "\ndata: {\"type\":\"message_stop\"}\n")); err != nil {
+			t.Errorf("%s: %v", line, err)
+		}
+		if !e.done {
+			t.Errorf("%s: the events after it were not read", line)
+		}
+	}
+	for _, line := range []string{"", "{bad}", "1 2", "[", "nul"} {
+		if err := (&streamEvents{}).feed([]byte("data: " + line + "\n")); err == nil {
+			t.Errorf("%q must fail the stream", line)
+		}
+	}
+}
