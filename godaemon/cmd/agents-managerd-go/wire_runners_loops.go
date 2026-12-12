@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -39,7 +38,7 @@ func wireRunnersMemstat(c *core) {
 }
 
 func wireRunnersDB(c *core) error {
-	owner, err := db.OpenRW(filepath.Join(c.shadowRoot, c.shadowWork))
+	owner, err := dboptimize.OpenOwner(filepath.Join(c.shadowRoot, c.shadowWork))
 	if err != nil {
 		return err
 	}
