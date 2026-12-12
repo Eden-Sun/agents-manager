@@ -103,6 +103,15 @@ func (p *placer) visit(o, w *pnode, path []string) {
 		}
 	}
 	if w != nil && w.aot {
+		if o != nil {
+			p.err = ErrUnsupported
+			return
+		}
+		if _, wasEntry := p.od.tables[0].lookup(name); p.owned(name) && !wasEntry {
+			for _, e := range w.elems {
+				p.out = append(p.out, placement{anchor: p.last, nt: e.tbl})
+			}
+		}
 		return
 	}
 	if o != nil {
