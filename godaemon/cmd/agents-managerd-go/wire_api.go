@@ -43,7 +43,7 @@ func wireAPI(c *core) error {
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
 		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
 		Port:   c.opts.port,
-		Hooks:  apiHookSink{events: c.statusLineSubmitter},
+		Hooks:  apiHookSink{events: c.statusLineSubmitter, wake: c.wakeHookInbox},
 		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
 		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
@@ -94,9 +94,10 @@ func (c *core) statusLineSubmitter() statusLineSubmitter {
 
 type apiHookSink struct {
 	events func() statusLineSubmitter
+	wake   func()
 }
 
-func (apiHookSink) WakeInbox() {}
+func (s apiHookSink) WakeInbox() { s.wake() }
 
 func (s apiHookSink) OfferStatusline(body hookrecv.HookBody) {
 	if sub := s.events(); sub != nil {
