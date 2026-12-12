@@ -114,8 +114,9 @@ func (c RemoteCodex) installObservations(ctx context.Context, codexHome, command
 	}); err != nil {
 		return err
 	}
-	_, err = c.UpdateFile(ctx, hooks, func(cur string) (string, bool, error) {
-		cfg, err := c.ReadText(ctx, config)
+	guard := &remoteUpdateGuard{path: config}
+	_, err = c.updateFile(ctx, hooks, func(cur string) (string, bool, error) {
+		sum, cfg, err := c.read(ctx, config)
 		if err != nil {
 			return "", false, err
 		}
@@ -125,8 +126,9 @@ func (c RemoteCodex) installObservations(ctx context.Context, codexHome, command
 		if _, changed, err := codexhook.ObservationTrust(cfg, hooks, command, positions, false); err != nil || changed {
 			return "", false, errors.New("observation trust changed during install")
 		}
+		guard.sum = sum
 		return observationInstall(command, positions)(cur)
-	})
+	}, guard)
 	return err
 }
 
