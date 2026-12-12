@@ -118,7 +118,7 @@ exec（真模型、兩個工具呼叫）：`SessionStart, UserPromptSubmit, PreL
 
 `PostLLMCall.usage` 範例：`{"input_tokens":34459,"output_tokens":217,"reasoning_tokens":130,"cached_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0}`。
 
-hook 行程環境變數（實測）：`MUSE_SESSION_ID`、`MUSE_THREAD_ID`（主線＝session id；子代理不同）。字串另見 `MUSE_TOOL_USE_ID`、`MUSE_PARENT_SESSION_ID`、`MUSE_CURRENT_SESSION_LOG`、`MUSE_PLUGIN_ROOT`／`CLAUDE_PLUGIN_ROOT`。AG Man 注入 pane 的 `AM_*` 會照常繼承給 hook（同一行程樹）。
+hook 行程環境變數（實測）：`MUSE_SESSION_ID`、`MUSE_THREAD_ID`（主線＝session id；子代理不同）。字串另見 `MUSE_TOOL_USE_ID`、`MUSE_PARENT_SESSION_ID`、`MUSE_CURRENT_SESSION_LOG`、`MUSE_PLUGIN_ROOT`／`CLAUDE_PLUGIN_ROOT`。**更正（2026-12-12 實測，1.4.28）**：hook 子行程**不會**繼承 pane 環境，只剩 `HOME`、`PATH`、`SHELL`、`SHLVL`、`TERM`、`USER`、`LOGNAME`、`LANG`、`PWD` 與上面兩個 `MUSE_*`（`Stop` 另有 `TRACEPARENT`），`AM_*`、`HERDR_*`、`XDG_DATA_HOME` 都被清掉；工具（shell）子行程則照常繼承。hook 要用的值得由啟動端另外帶，做法見 `docs/SPEC.md` §4.1 muse 段的環境檔。
 
 ### 3.4 內建的 herdr 外掛（字串＋目錄實測）
 
