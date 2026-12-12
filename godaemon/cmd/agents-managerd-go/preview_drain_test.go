@@ -134,7 +134,7 @@ func TestPreviewShutdownTimeoutLogsTheUnfinishedOperation(t *testing.T) {
 }
 
 func TestPreviewShutdownBudgetCoversOpenAndCleanup(t *testing.T) {
-	if backgroundShutdownWait < 130*time.Second || backgroundShutdownWait > 3*time.Minute {
+	if backgroundShutdownWait < 2*time.Minute+4*15*time.Second || backgroundShutdownWait > 3*time.Minute {
 		t.Fatalf("preview shutdown budget = %s", backgroundShutdownWait)
 	}
 }

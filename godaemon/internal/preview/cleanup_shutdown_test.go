@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -130,7 +131,7 @@ func (e *gatedPreviewEnv) ClosePane(ctx context.Context, id string) bool {
 	return e.fakeEnv.ClosePane(ctx, id)
 }
 
-type gatedPreviewEnvs struct{ env *gatedPreviewEnv }
+type gatedPreviewEnvs struct{ env Env }
 
 func (e gatedPreviewEnvs) ForRun(context.Context, db.Run) (Env, error) { return e.env, nil }
 func (e gatedPreviewEnvs) Fallback() Env                               { return e.env }
@@ -149,6 +150,69 @@ func TestPreviewClosesUnregisteredPaneAfterDeadline(t *testing.T) {
 	if env.closeCtxErr.Load() || len(r.fake.closedPanes()) != 1 || r.row(bot) != nil {
 		t.Fatalf("closed=%v badContext=%v row=%v", r.fake.closedPanes(), env.closeCtxErr.Load(), r.row(bot))
 	}
+}
+
+type slowCleanupHerdr struct {
+	*fakeHerdr
+	inspects int
+}
+
+func (h *slowCleanupHerdr) PaneGet(ctx context.Context, f ports.HostFence, s ports.SessionID, id string) (*ports.HerdrPaneInfo, error) {
+	h.inspects++
+	if h.inspects == 1 {
+		select {
+		case <-time.After(11 * time.Second):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return h.fakeHerdr.PaneGet(ctx, f, s, id)
+}
+
+func (h *slowCleanupHerdr) PaneClose(ctx context.Context, f ports.HostFence, s ports.SessionID, id string) error {
+	select {
+	case <-time.After(5 * time.Second):
+		return h.fakeHerdr.PaneClose(ctx, f, s, id)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+type slowCleanupEnv struct {
+	Env
+	local  LocalEnv
+	expire func()
+}
+
+func (e slowCleanupEnv) Spawn(ctx context.Context, target, cwd, cmd string) (string, error) {
+	pane, err := e.local.Spawn(ctx, target, cwd, cmd)
+	if err == nil {
+		e.expire()
+	}
+	return pane, err
+}
+
+func (e slowCleanupEnv) ClosePane(ctx context.Context, pane string) bool {
+	return e.local.ClosePane(ctx, pane)
+}
+
+func TestPreviewRegistrationFailureClosesPaneAfterSlowInspection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newSerialRig(t)
+		bot := r.runningBot("slow-cleanup")
+		ctx := &expiredContext{Context: t.Context(), done: make(chan struct{})}
+		h := &slowCleanupHerdr{fakeHerdr: newFakeHerdr()}
+		local := localEnv(h.fakeHerdr)
+		local.Herdr = h
+		r.svc.d.Envs = gatedPreviewEnvs{env: slowCleanupEnv{Env: r.fake, local: local, expire: ctx.expire}}
+
+		if _, err := r.svc.Start(ctx, bot, StartReq{}); err == nil {
+			t.Fatal("expected expired registration to fail")
+		}
+		if len(h.panes) != 0 || !strings.Contains(h.joined(), "local@4/main close p1") || r.row(bot) != nil {
+			t.Fatalf("registration cleanup left panes=%v, calls:\n%s", h.panes, h.joined())
+		}
+	})
 }
 
 func TestPreviewShutdownRejectsNewOperationsAndWaitsForRegistration(t *testing.T) {
