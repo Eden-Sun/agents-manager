@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -166,7 +167,7 @@ func (c *core) openShadowAPI() error {
 
 func formalDataDirs(liveDataDir string) []string {
 	dirs := []string{liveDataDir}
-	def := defaultDataDir()
+	def := filepath.Join(formalHomeDir(), ".config", "agents-manager")
 	if def != liveDataDir {
 		dirs = append(dirs, def)
 	}
@@ -263,14 +264,83 @@ func overlaps(a, b string) bool {
 	return within(a, b) || within(b, a) || sameFileAbove(a, b) || sameFileAbove(b, a)
 }
 
-func checkShadowIsolation(root, shadowDB, liveDataDir string) error {
+func formalHomeDir() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		return home
+	}
+	if account, err := user.Current(); err == nil && account.HomeDir != "" {
+		return account.HomeDir
+	}
+	return "."
+}
+
+func resolveConfiguredDataDir(configDir, value string) (string, error) {
+	if value == "~" || strings.HasPrefix(value, "~/") {
+		value = formalHomeDir() + value[1:]
+	}
+	path := configDir
+	if filepath.IsAbs(value) {
+		path = string(filepath.Separator)
+	}
+	for part := range strings.SplitSeq(value, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		path = filepath.Join(path, part)
+		if part == ".." {
+			continue
+		}
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", err
+		}
+		path = real
+	}
+	return path, nil
+}
+
+func formalIsolationDirs(root, liveDataDir string) ([]string, error) {
 	var formal []string
 	for _, dir := range formalDataDirs(liveDataDir) {
 		real, err := resolveExisting(dir)
 		if err != nil {
-			return fmt.Errorf("解析正式資料目錄 %s：%w", dir, err)
+			return nil, fmt.Errorf("解析正式資料目錄 %s：%w", dir, err)
 		}
 		formal = append(formal, real)
+		configPath, err := resolveExisting(config.PathIn(real))
+		if err != nil {
+			return nil, fmt.Errorf("檢查正式設定所在目錄：%w", err)
+		}
+		if within(configPath, root) || sameFileAbove(configPath, root) {
+			return nil, fmt.Errorf("正式資料目錄的設定檔與影子目錄重疊")
+		}
+		cfg, err := config.Load(real)
+		if err != nil {
+			return nil, fmt.Errorf("無法確認正式資料目錄設定")
+		}
+		if cfg.Server.DataDir == nil {
+			continue
+		}
+		if value := strings.TrimSpace(*cfg.Server.DataDir); value != "" {
+			data, err := resolveConfiguredDataDir(real, value)
+			if err != nil {
+				return nil, fmt.Errorf("解析正式資料目錄設定：%w", err)
+			}
+			formal = append(formal, data)
+		}
+	}
+	return formal, nil
+}
+
+func checkShadowIsolation(root, shadowDB, liveDataDir string) error {
+	formal, err := formalIsolationDirs(root, liveDataDir)
+	if err != nil {
+		return err
 	}
 	refuse := func(what, path string) error {
 		for _, dir := range formal {
