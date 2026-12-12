@@ -196,8 +196,8 @@ func s12SharedHosts(t *testing.T, c *core) {
 	t.Helper()
 	if err := c.hosts.cfg.Update(context.Background(), func(cfg *config.Config) error {
 		cfg.Hosts = append(cfg.Hosts,
-			config.HostCfg{Name: "shared", SSH: "u@shared", HerdrSession: "am-shared", SharedSession: true},
-			config.HostCfg{Name: "gpu", SSH: "u@gpu", HerdrSession: "am-gpu"})
+			config.HostCfg{Name: "shared", SSH: "u@shared", SSHPort: 22, HerdrSession: "am-shared", SharedSession: true},
+			config.HostCfg{Name: "gpu", SSH: "u@gpu", SSHPort: 22, HerdrSession: "am-gpu"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
