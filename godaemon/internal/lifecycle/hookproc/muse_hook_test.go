@@ -46,10 +46,6 @@ func (e env) museAssistant(turn string) string {
 	return e.one("SELECT group_concat(content, '|') FROM (SELECT content FROM messages WHERE turn_id=? AND role='assistant' ORDER BY rowid)", turn)
 }
 
-func (e env) museTurnByUser(prompt string) string {
-	return e.one("SELECT t.id FROM turns t JOIN messages m ON m.turn_id=t.id AND m.role='user' WHERE m.content=? ORDER BY t.created_at DESC LIMIT 1", prompt)
-}
-
 func TestAMuseTerminalPromptOpensATurnThatItsMainStopCloses(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
