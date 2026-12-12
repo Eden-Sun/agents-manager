@@ -233,11 +233,11 @@ pub fn prepare(plan: &Plan, ids: Option<&[String]>) -> Result<Prepared, String> 
 /// apply 與 restore 共用：目標名單與路徑、權限。
 const COMMON_SH: &str = r#"umask 077
 ba_root="$HOME/.config/agents-manager/baseline-backup"
-# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json）；不收絕對路徑、`..`、空白。
+# 只認這幾個目標（宣告檔的 codex config.toml、claude settings.json，和 agy 的 rtk 啟用檔）；不收絕對路徑、`..`、空白。
 ba_token_ok() {
   case "$1" in ''|/*|*..*|*//*|*' '*) return 1 ;; esac
   case "$1" in
-    codex/config.toml) return 0 ;;
+    codex/config.toml|agy/rtk-rewrite) return 0 ;;
     claude-*/*)
       ba_tkf=${1#*/}
       case "$ba_tkf" in settings.json|CLAUDE.md|RTK.md|statusline-command.sh) ;; *) return 1 ;; esac
@@ -256,6 +256,7 @@ ba_path() {
   ba_token_ok "$1" || return 1
   case "$1" in
     codex/config.toml) printf '%s/config.toml' "${CODEX_HOME:-$HOME/.codex}" ;;
+    agy/rtk-rewrite) printf '%s/.config/agents-manager/agy-rtk' "$HOME" ;;
     claude-default/*) printf '%s/.claude/%s' "$HOME" "${1#*/}" ;;
     *) printf '%s/.%s/%s' "$HOME" "${1%%/*}" "${1#*/}" ;;
   esac
@@ -918,7 +919,7 @@ pub fn parse_restore(out: &str) -> Option<RestoreRun> {
 
 /// 同腳本的 `ba_token_ok`。
 fn token_ok(t: &str) -> bool {
-    if t == "codex/config.toml" {
+    if matches!(t, "codex/config.toml" | "agy/rtk-rewrite") {
         return true;
     }
     let Some((dir, file)) = t.split_once('/') else { return false };
@@ -964,6 +965,32 @@ mod tests {
         let changed = home.apply("20261024T120002Z-0f8b2c1e-3a4d-4b5c-8d6e-7f8091a2b3c4", &agy_rtk_plan());
         assert_eq!(changed.outcomes[0].result, APPLIED);
         assert!(changed.backup_written, "舊檔會被換掉才備份");
+    }
+
+    #[test]
+    fn a_backup_holding_the_agy_rtk_file_lists_and_restores_every_file() {
+        let home = Home::new();
+        let rtk = home.write(".local/bin/rtk", "#!/bin/sh\n");
+        std::fs::set_permissions(&rtk, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let agy = home.write(".config/agents-manager/agy-rtk", "/old/rtk\n");
+        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o600)).unwrap();
+        home.write(".codex/config.toml", "a = 1\n");
+        let mut plan = agy_rtk_plan();
+        plan.actions.extend(hooks_plan().actions);
+        let run = home.apply(ID1, &plan);
+        assert!(run.outcomes.iter().all(|o| o.result == APPLIED) && run.backup_written, "{run:?}");
+        assert_eq!(home.read(".config/agents-manager/agy-rtk"), format!("{}\n", rtk.display()).into_bytes());
+        let manifest = home.read(&format!("{BACKUP_ROOT_REL}/{ID1}/manifest"));
+        assert!(String::from_utf8(manifest).unwrap().contains("file 1 1 600 agy/rtk-rewrite\n"));
+        let list = parse_backup_list(&home.run(&render_backup_list_sh())).unwrap();
+        assert_eq!((list.skipped, list.backups.len()), (0, 1));
+        assert_eq!(list.backups[0].files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["agy/rtk-rewrite", "codex/config.toml"]);
+        let back = home.restore(ID1);
+        assert_eq!(back.error, None);
+        assert!(back.files.len() == 2 && back.files.iter().all(|f| f.result == "restored"), "{back:?}");
+        assert_eq!(home.read(".config/agents-manager/agy-rtk"), b"/old/rtk\n");
+        assert_eq!(mode(&agy), 0o600);
+        assert_eq!(home.read(".codex/config.toml"), b"a = 1\n");
     }
 
     #[test]
@@ -1661,10 +1688,10 @@ mod tests {
         let m = super::super::manifest::shipped().unwrap();
         assert!(m.codex_files.iter().any(|f| f.name == "config.toml"));
         assert!(m.claude_files.iter().any(|f| f.name == "settings.json"));
-        for t in ["codex/config.toml", "claude-default/settings.json", "claude-cc12/settings.json"] {
+        for t in ["codex/config.toml", "claude-default/settings.json", "claude-cc12/settings.json", "agy/rtk-rewrite"] {
             assert!(token_ok(t), "{t}");
         }
-        for t in ["claude-cc/settings.json", "claude-ccx/settings.json", "codex/hooks.json", "claude-cc1/../x/settings.json", ".gitconfig"] {
+        for t in ["claude-cc/settings.json", "claude-ccx/settings.json", "codex/hooks.json", "claude-cc1/../x/settings.json", ".gitconfig", "agy/agy-rtk", "agy/rtk-rewrite/x", "agy/../rtk-rewrite", "agy/"] {
             assert!(!token_ok(t), "{t}");
         }
     }
