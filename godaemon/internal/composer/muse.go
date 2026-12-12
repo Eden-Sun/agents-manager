@@ -267,7 +267,6 @@ func MuseVisibleTailMatches(screen, sent string) (bool, bool) {
 		return false, false
 	}
 	var rows []string
-	nonWS := 0
 	for _, l := range lines[top+1 : bottom] {
 		if strings.TrimSpace(l) == "" {
 			continue
@@ -275,42 +274,31 @@ func MuseVisibleTailMatches(screen, sent string) (bool, bool) {
 		if !strings.HasPrefix(l, "  ") {
 			return false, false
 		}
-		row := strings.TrimSpace(l)
-		rows = append(rows, row)
-		for _, r := range row {
-			if !unicode.IsSpace(r) {
-				nonWS++
-			}
-		}
+		rows = append(rows, strings.TrimSpace(l))
 	}
 	if len(rows) == 0 {
 		return false, false
 	}
-	if nonWS < 4 {
+	strip := func(s string) string {
+		var b strings.Builder
+		for _, r := range s {
+			if !unicode.IsSpace(r) && r != '\ufe0e' && r != '\ufe0f' {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	want := strip(strings.Join(rows, ""))
+	if utf8.RuneCountInString(want) < 4 {
 		return false, true
 	}
-	head := rows[0]
-	for at := 0; at < len(sent); {
-		i := strings.Index(sent[at:], head)
-		if i < 0 {
-			break
-		}
-		rest := sent[at+i+len(head):]
-		ok := true
-		for _, row := range rows[1:] {
-			rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
-			if !strings.HasPrefix(rest, row) {
-				ok = false
-				break
-			}
-			rest = rest[len(row):]
-		}
-		if ok && strings.TrimSpace(rest) == "" {
-			return true, true
-		}
-		at += i + 1
-	}
-	return false, true
+	return strings.HasSuffix(strip(sent), want), true
+}
+
+func MuseFirstLineInView(screen string) bool {
+	lines := musePlainLines(Lines(screen))
+	top, _, ok := museFrame(lines)
+	return ok && strings.HasPrefix(lines[top+1], "❯")
 }
 
 func MuseAwaitsInput(screen string) bool { return MuseBoxState(screen) == BoxEmpty }

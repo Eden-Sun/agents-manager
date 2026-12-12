@@ -218,6 +218,8 @@
 | H-24 | `refuse` 的順序：bot 打 herdr-update、integration 安裝時，不存在的主機也回 403 `ui_only`（Rust 是 404） | `I/api/hostherdr` | `D/herdr_integration.rs`：`bot_callers_are_refused_but_the_ui_is_not` | 低 | haiku |
 | H-25 | 重啟閒置與排程重啟：child 與預設 session 的 bot 不動；已排程的在閒下來後重啟一次並清旗標；取消後不重啟 | `I/api/hostchain`、`I/api/cclass/update_restart.go` | `D/update_restart.rs` 5 條 | 中 | haiku |
 | H-26 | baseline 自動補齊被關機打斷：套用腳本在「備份後」「換檔前」「兩個檔之間」各中斷一次（真 `sh`、暫存家目錄），每個設定檔都是完整的舊內容或完整的新內容，不留 `.am-baseline.*` 暫存檔；重開後的下一次偵測會重做並補齊，備份可還原 | `I/hostbaseline/service.go` 的 `AfterDetect`、`I/hosts/baseline/apply_scripts.go` | 刻意不同，見第 10 節；腳本對照 `B/host_baseline/apply.rs` | 高 | ember |
+| H-27 | 主機事件：刪掉 `internal/hostevents` 時沒搬的 5 條案例移到 `hostwire`（原內容 `f607aa045^:godaemon/internal/hostevents/hostevents_test.go`），`hostchanged_test.go` 已涵蓋的不重寫 | `I/hostwire` | `D/runners/events.rs` | 中 | haiku |
+| H-28 | herdr 更新期間擋送件：`stopping`／`restarting`／`rolling_back` 時，送件、排隊補送、排程、API bot 四個入口都被擋，`resuming` 起放開；走真的組裝。途中改 SSH 目標時，換檔、重啟、回滾都不對新目標執行；cli-update 與 herdr 更新同時開始只跑一個 | `C/wire_hosts_herdr.go`、`I/runners/herdrupgrade` | `D/herdr_upgrade.rs` | 高 | ember |
 
 ## 5. proj：專案
 
@@ -318,6 +320,9 @@
 | C-10 | muse 啟動：參數順序、環境隔離、人設寫不進去拒絕啟動、影子目錄逾時或失敗只警告、hook JSON 超過 900 bytes 時寫檔由 shim 展開；遠端 shim 寫入失敗拒絕啟動 | `I/lifecycle/start`、`I/lifecycle/runwire/start_launcher.go`、`C/wire_hosts_muse.go` | `D/lifecycle_tests/muse_args.rs`、`B/muse_identity.rs` 10 條 | 高 | ember |
 | C-11 | muse 登入失效提示與裝新版後重啟的反例：回覆只是引用那句話不提示；忙碌、有背景工作、版本相同或未知都不重啟 | `C/wire_muse_runs.go`、`I/lifecycle/loginprompt`、`I/runners/cliupdate/muse.go` | `B/login_prompt/tests.rs`、`D/runners/bulk_restart.rs` | 中 | haiku |
 | C-12 | muse 預設帳號：沒有自己設定目錄的 muse 身份等同預設帳號；自己有目錄的落在自己的鍵 | `I/quota`、`I/muse/identity.go` | `B/muse_identity.rs`：`a_muse_identity_without_its_own_config_home_is_the_default_account` | 低 | haiku |
+| C-13 | muse 長草稿（#2570）：畫面看得到的尾段與原文相符才按 Enter。樣本 `muse-1.4.28-draft-tall-wrap` 的 `.txt` 與 `.ansi` 在 `origin/fix/muse-long-composer`，複製到 Go 的 `testdata`，逐位元組相同。另含 tab 畫成空格、變體符號遺失、長串 `=` 折行三種 | `I/composer/muse.go`、`I/lifecycle/delivery/send.go` | `B/capture/muse.rs`：`visible_tail_matches_only_when_the_visible_rows_are_the_sent_tail` | 高 | ember |
+| C-14 | muse 長草稿：看得到的尾段與原文不符時不按 Enter，回報沒送出，也不清掉使用者的字 | 同 C-13 | 同 C-13 | 高 | ember |
+| C-15 | muse 長草稿：首列不在畫面時，composer 文字回「沒有」，不可回半截；框內的分隔線與選項文字不可判成權限確認 | `I/composer/composer.go`、`I/composer/muse.go` | `B/composer_parse.rs` 的 `composer_text`、`B/capture/muse.rs`：`a_draft_taller_than_the_viewport_with_rule_and_choice_lines_inside_is_not_unready` | 高 | ember |
 
 ## 9. 全域檢查與會過時的既有測試
 
