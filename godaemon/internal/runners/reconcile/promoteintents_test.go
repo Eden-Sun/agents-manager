@@ -112,7 +112,7 @@ func (w *fakePromoteWorld) StartPromoted(_ context.Context, id string) error {
 	return nil
 }
 
-func (w *fakePromoteWorld) RetireChild(_ context.Context, id, why string) (bool, error) {
+func (w *fakePromoteWorld) RetireChild(_ context.Context, id, why, _ string) (bool, error) {
 	w.note("retire:" + why)
 	w.mu.Lock()
 	err := w.retireErr
@@ -656,6 +656,17 @@ func TestPromoteIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
 	}
 	if !strings.Contains(readRustSource(t, "../../../../crates/am-config/src/lib.rs"), `pub const LOCAL_HOST: &str = "local";`) || localHost != "local" {
 		t.Error("LOCAL_HOST drifted")
+	}
+}
+
+func TestOldPromoteWorkerDoesNotTouchTheNewAttemptsChildOrTranscript(t *testing.T) {
+	pe := newPromoteEnv(t)
+	pe.stopChild()
+	old := pe.interrupted(pe.payload(""))
+	beginProtectedRetireTest(pe.env, pe.child, "source", pe.newID)
+	out := pe.rec.DriveOnce(context.Background(), old)
+	if !out.Finished() || pe.intents.status(old) != "abandoned" || pe.childDeleted() || len(pe.world.calls) != 0 {
+		t.Fatalf("superseded worker got past its fence: %v status=%s calls=%v", out, pe.intents.status(old), pe.world.calls)
 	}
 }
 

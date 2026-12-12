@@ -50,9 +50,6 @@ func (d *rollbackBoundary) SavePromote(ctx context.Context, in promote.Intent, s
 }
 
 func (d *rollbackBoundary) StopBotLocked(ctx context.Context, g ports.BotLockGuard) error {
-	if g.BotID() == "pr1child" {
-		return d.pr1LiveDeps.StopBotLocked(ctx, g)
-	}
 	if !g.Held() || g.BotID() != d.id {
 		return errors.New("wrong lock")
 	}

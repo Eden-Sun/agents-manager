@@ -11,8 +11,9 @@ import (
 )
 
 type Located struct {
-	SessionID string
-	Src       string
+	SessionID     string
+	Src           string
+	RecordedRunID string
 }
 
 func CwdKey(cwd string) string {
@@ -108,7 +109,7 @@ func PickRecorded(sid string, transcript *string) (Located, error) {
 	return Located{}, refuse("session_not_found", map[string]any{"message": "子 agent 已經停了，而且沒有記到它的 claude session。"})
 }
 
-const RecordedSessionSQL = `SELECT native_session_id, transcript_path FROM runs
+const RecordedSessionSQL = `SELECT id, native_session_id, transcript_path FROM runs
           WHERE bot_id = ? AND native_session_id IS NOT NULL AND native_session_id != '' AND transcript_path IS NOT NULL
           ORDER BY started_at DESC, rowid DESC LIMIT 1`
 

@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/identityfence"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -379,8 +380,10 @@ func (w *reconcileWorld) StopForDeleteLocked(ctx context.Context, bot string) er
 
 func (w *reconcileWorld) SoftDeleteChild(ctx context.Context, bot string) error {
 	if err := w.c.store.Write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, "UPDATE bots SET deleted_at=? WHERE id=? AND deleted_at IS NULL", db.Now(), bot)
-		return err
+		if _, err := q.ExecContext(ctx, "UPDATE bots SET deleted_at=? WHERE id=? AND deleted_at IS NULL", db.Now(), bot); err != nil {
+			return err
+		}
+		return intents.CancelPromoteForDeleteOn(ctx, q, bot)
 	}); err != nil {
 		return err
 	}
@@ -628,6 +631,9 @@ func wireRunnersReconcile(c *core) error {
 	reconciled := false
 	c.recover = append(c.recover,
 		step{order: stepAdoptIntents, name: "adopt open intents", run: func(ctx context.Context) error {
+			if err := c.run.intents.BackfillPromoteProtection(ctx); err != nil {
+				slog.Warn("could not backfill promote protection; child retirement will recheck", "error", err)
+			}
 			if err := c.holds.AdoptOpenIntents(ctx, c.run.intents); err != nil {
 				slog.Error("open intents could not be adopted", "error", err)
 			}

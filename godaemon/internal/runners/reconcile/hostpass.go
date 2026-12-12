@@ -769,7 +769,7 @@ func (h *HostPass) mayRetireChild(ctx context.Context, host string, bot db.Bot) 
 		h.deps.Deferred.ScheduleDeferredPass(host)
 		return false
 	case reason != nil:
-		slog.Info("reconcile: child kept by a persisted restore/restart guard", "host", host, "bot", bot.Name, "reason", *reason)
+		slog.Info("reconcile: child kept by a persisted retirement guard", "host", host, "bot", bot.Name, "reason", *reason)
 		return false
 	}
 	active, err := h.deps.Retire.HerdrMaintenanceActive(ctx)
