@@ -366,11 +366,11 @@ func TestRelayRoutesHandAxumRejectionsToRust(t *testing.T) {
 	child.Set("X-AM-Child-Token", "t")
 	before = g.up.hits
 	logBefore := g.log.n()
-	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusTeapot || g.up.hits != before+1 {
-		t.Fatalf("child credentials must go to Rust: %d %s hits %d", w.Code, w.Body, g.up.hits)
+	if w := formPost("/relay/spawn/begin", formType, "bot_id=b1&purpose=pane", child); w.Code != http.StatusForbidden || g.up.hits != before {
+		t.Fatalf("unverified child credentials must be refused: %d %s hits %d", w.Code, w.Body, g.up.hits)
 	}
 	if g.log.n() != logBefore {
-		t.Fatalf("forwarded child request touched ports: %v", g.log.calls)
+		t.Fatalf("refused child request touched ports: %v", g.log.calls)
 	}
 }
 
