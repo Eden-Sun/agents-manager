@@ -21,8 +21,10 @@ import { ApiBalanceGroup } from './ApiBalanceGroup'
 import { BalanceQuotaChip } from './BalanceQuotaChip'
 import { useClaudeBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
 import { OpenAiBalanceChip } from './OpenAiBalanceChip'
-import { DEFAULT_ACCOUNT } from '../store/identityRows'
+import { DEFAULT_ACCOUNT, kindBots } from '../store/identityRows'
+import { ConfirmDialog } from './ConfirmDialog'
 import { disableUntil } from '../lib/quotaDisableUntil'
+import { installKindOnHost } from '../lib/onboardingActions'
 import { KindIcon } from './KindTag'
 import { KIND_LABEL } from './kindMeta'
 import { QuotaLoginShell } from './QuotaLoginShell'
@@ -35,9 +37,9 @@ import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft
 import { RULE_5H, RULE_WEEKLY, fmtLeft, fmtLeftLong, msUntil, resetBadge } from '../lib/quotaReset'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
-import { carriedOverAt } from '../lib/quotaWindowAge'
+import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
 import { noFiveHourCap, projectNoFiveHour } from '../lib/quotaNoFiveHour'
-import { limitHitWhen } from '../lib/limitHitWhen'
+import { limitHitMessage, limitHitWhen } from '../lib/limitHitWhen'
 import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
 
@@ -131,10 +133,22 @@ function staleAge(iso: string, now: number, t: ReturnType<typeof useT>): string 
   return hours % 24 ? t('{days} 天{hours} 小時', { days, hours: hours % 24 }) : t('{days} 天', { days })
 }
 
-function staleSuffix(q: KindQuota | null, now: number, t: ReturnType<typeof useT>): string {
-  if (!q?.stale) return ''
+function staleSuffix(q: KindQuota | null, now: number, t: ReturnType<typeof useT>, kind?: BotKind): string {
+  if (!q) return ''
+  if (!q.stale && !(kind && readingOverPeriod(kind, q.updated_at, now))) return ''
   const age = staleAge(q.updated_at, now, t)
   return age ? t('（上次讀數，{age}前）', { age }) : t('（上次讀數）')
+}
+
+function shortAge(iso: string, now: number): string {
+  const at = Date.parse(iso)
+  if (Number.isNaN(at)) return ''
+  const mins = Math.max(0, Math.floor((now - at) / 60_000))
+  if (mins < 1) return '<1m'
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m ? `${h}h${m}m` : `${h}h`
 }
 
 function entryLabel(entry: QuotaEntry): string {
@@ -182,7 +196,9 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
     const age = staleAge(at, now, t)
     parts.push(age ? t('{name}是沿用 {age}前的讀數', { name, age }) : t('{name}是沿用的讀數', { name }))
   }
-  if (q?.stale) parts.push(staleSuffix(q, now, t))
+  if (q?.error_reason === 'login_expired') parts.push(t('登入過期，需重新登入'))
+  const staleNote = staleSuffix(q, now, t, entry.kind)
+  if (staleNote) parts.push(staleNote)
   return parts.join(t('，'))
 }
 
@@ -532,6 +548,7 @@ function Gauge({
   )
   const claudeExpiry =
     entry.kind === 'claude' ? claudeExpiryState(expiryMap[entry.identity ?? 'cc0'], now) : null
+  const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
   let windows: WindowBar[]
   if (compact && seven !== null) {
     const shown: WindowBar = windowBar(weekLabel(entry.kind), seven, q?.seven_day, q?.updated_at)
@@ -668,6 +685,11 @@ function Gauge({
           <span aria-hidden="true" className="quota-kind-icon">
             <KindIcon kind={entry.kind} />
           </span>
+          {ageHint ? (
+            <sup className="quota-age-hint" title={staleSuffix(q, now, t, entry.kind)}>
+              {ageHint}
+            </sup>
+          ) : null}
           {claudeExpiry ? (
             <span
               className={`quota-expiry-badge ${claudeExpiry.stage}`}
@@ -801,6 +823,81 @@ function StripDisableToggle({ entry, host }: { entry: QuotaEntry; host: string }
   )
 }
 
+const INSTALL_COMMANDS: Partial<Record<BotKind, string>> = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'npm i -g @openai/codex（沒有 npm 時 brew install codex）',
+  grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+  muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
+}
+
+function InstallKindButton({ host, kind }: { host: string; kind: BotKind }) {
+  const t = useT()
+  const connected = useStore((s) => (host === 'local' ? s.connected : s.hosts.find((h) => h.name === host)?.connected === true))
+  const busy = useStore((s) => Boolean(s.busy[`install:${host}:${kind}`]))
+  const [confirm, setConfirm] = useState(false)
+  const label = t('安裝 {kind}', { kind: KIND_LABEL[kind] })
+  return (
+    <>
+      <button
+        type="button"
+        className="mini-btn"
+        disabled={!connected || busy}
+        title={connected ? label : t('{host} 未連線，無法安裝', { host: hostLabel(host, t) })}
+        onClick={() => setConfirm(true)}
+      >
+        {busy ? t('安裝中…') : label}
+      </button>
+      <ConfirmDialog
+        open={confirm}
+        title={t('在 {host} 安裝 {kind}？', { host: hostLabel(host, t), kind: KIND_LABEL[kind] })}
+        body={t.x('將在 {host} 執行官方安裝指令：{command}。裝好會自動重新偵測，接著就能直接在網頁登入，不用開終端打字。', {
+          host: hostLabel(host, t),
+          command: <code>{INSTALL_COMMANDS[kind]}</code>,
+        })}
+        confirmLabel={label}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false)
+          void installKindOnHost(host, kind, { openShell: false })
+        }}
+      />
+    </>
+  )
+}
+
+function SkipKindButton({ host, kind }: { host: string; kind: BotKind }) {
+  const t = useT()
+  const setKindDisabled = useStore((s) => s.setKindDisabled)
+  const bots = useStore((s) => s.bots)
+  const projects = useStore((s) => s.projects)
+  const [confirm, setConfirm] = useState(false)
+  const affected = kindBots(bots, projects, host, kind).length
+  const label = t('這台不檢查 {kind}', { kind: KIND_LABEL[kind] })
+  return (
+    <>
+      <button type="button" className="mini-btn" onClick={() => setConfirm(true)}>
+        {label}
+      </button>
+      <ConfirmDialog
+        open={confirm}
+        title={label}
+        body={t.x('停用後 {host} 的 {kind} 不會再被挑中、派工或啟動。目前 {host} 有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。', {
+          host: hostLabel(host, t),
+          kind: <code>{kind}</code>,
+          n: affected,
+        })}
+        confirmLabel={label}
+        danger
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false)
+          void setKindDisabled(host, kind, true)
+        }}
+      />
+    </>
+  )
+}
+
 function PopLogin({ entry, host }: { entry: QuotaEntry; host: string }) {
   const t = useT()
   return entry.kind === 'codex' || entry.kind === 'muse' ? (
@@ -825,7 +922,7 @@ function blockedLine(hit: QuotaLimitHit, t: ReturnType<typeof useT>): string {
   const back = when
     ? t('{when} 才會恢復', { when })
     : t('恢復時間 CLI 沒寫，要等它下一回合跑得動')
-  return t('⛔ CLI 說這個帳號現在被擋住：{back}\n{message}', { back, message: hit.message })
+  return t('⛔ CLI 說這個帳號現在被擋住：{back}\n{message}', { back, message: limitHitMessage(hit.message) })
 }
 
 function PopLimitHit({ hit }: { hit: QuotaLimitHit | null | undefined }) {
@@ -841,7 +938,7 @@ function PopLimitHit({ hit }: { hit: QuotaLimitHit | null | undefined }) {
         </span>
         {t('被擋')}
       </span>
-      <span className="quota-limit-hit" title={hit.message}>
+      <span className="quota-limit-hit" title={limitHitMessage(hit.message)}>
         {when ? t('{when} 恢復', { when }) : t('等下一回合跑得動')}
         <span className="quota-limit-hit-why">{t('CLI 回報額度上限，量表是速率視窗，看不到這件事')}</span>
       </span>
@@ -927,6 +1024,7 @@ function PopPool({
   now,
   hit,
   title,
+  updatedAt,
 }: {
   icon: string
   label: string
@@ -934,6 +1032,7 @@ function PopPool({
   now: number
   hit: boolean
   title: string
+  updatedAt?: string | null
 }) {
   const t = useT()
   if (pool.notStarted) {
@@ -965,6 +1064,8 @@ function PopPool({
         const w = p.window
         const left = msUntil(w.resets_at, now)
         const notStarted = w.used_pct === 0 && !w.resets_at
+        const ageAt = windowUpdatedAt(w, updatedAt)
+        const ageText = ageAt ? staleAge(ageAt, now, t) : ''
         return (
           <div key={tag} className="quota-pop-line quota-pool-win">
             <span className="quota-win">
@@ -990,6 +1091,7 @@ function PopPool({
               </span>
               {notStarted ? t('尚未開始') : left === null ? '—' : fmtLeftLong(left)}
             </span>
+            {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
           </div>
         )
       })}
@@ -1004,6 +1106,7 @@ function PopWindow({
   w,
   now,
   hit,
+  updatedAt,
 }: {
   icon: string
   name: string
@@ -1011,11 +1114,14 @@ function PopWindow({
   w: QuotaWindow | null | undefined
   now: number
   hit: boolean
+  updatedAt?: string | null
 }) {
   const t = useT()
   const pct = remaining(w)
   if (pct === null) return null
   const left = msUntil(w?.resets_at, now)
+  const ageAt = windowUpdatedAt(w, updatedAt)
+  const ageText = ageAt ? staleAge(ageAt, now, t) : ''
   return (
     <div className="quota-pop-line">
       <span className="quota-win">
@@ -1039,6 +1145,7 @@ function PopWindow({
         </span>
         {left === null ? '—' : fmtLeftLong(left)}
       </span>
+      {ageText ? <span className="quota-window-age">{t('{age}前更新', { age: ageText })}</span> : null}
     </div>
   )
 }
@@ -1053,6 +1160,8 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   })
   const supported = QUERYABLE.includes(entry.kind)
   const loggedOut = useLoggedOut(entry, host)
+  const loginExpired = q?.error_reason === 'login_expired'
+  const staleNote = loginExpired ? '' : staleSuffix(q, now, t, entry.kind)
   const reason = useNoReadingReason(entry, host)
   const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
   const agyMissing = useAgyMissing(host) && entry.kind === 'agy' && !entry.identity && !windowsLocal
@@ -1085,7 +1194,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         {q?.plan ? <span className="quota-plan">{q.plan}</span> : null}
         <DisableToggle on={off} label={entryLabel(entry)} onToggle={toggle} />
       </div>
-      {q?.stale ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleSuffix(q, now, t) })}</p> : null}
+      {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
         <p className="quota-pop-note">{t('CLI 不支援額度查詢')}</p>
       ) : agyMissing ? (
@@ -1095,11 +1204,13 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         </>
       ) : !known || (five === null && seven === null && fable === null && (entry.kind !== 'agy' || (remaining(q?.argon_weekly) === null && pool === null))) ? (
         <>
-          <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
+          <p className={`quota-pop-note${reason !== 'missing' && (loggedOut || loginExpired || (agyQuotaError && reason === null)) ? ' warn' : ''}`}>
             {reason === 'missing'
               ? t('{host} 沒有安裝 {kind}。', { host: hostLabel(host, t), kind: KIND_LABEL[entry.kind] })
               : reason === 'unsupported' && !loggedOut
                 ? t('Windows 上還不能查 {kind} 的額度。', { kind: KIND_LABEL[entry.kind] })
+                : loginExpired
+                ? t('{host} 上這個帳號登入過期，需重新登入。', { host: hostLabel(host, t) })
                 : loggedOut
               ? t('{host} 上這個帳號未登入。', { host: hostLabel(host, t) })
               : agyQuotaError
@@ -1111,7 +1222,13 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                   ? t('背景查詢中')
                   : t('尚未取得（啟動一個 {kind} bot 後回報）', { kind: KIND_LABEL[entry.kind] })}
           </p>
-          {loggedOut && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
+          {reason === 'missing' ? (
+            <span className="quota-pop-actions">
+              {entry.kind !== 'agy' ? <InstallKindButton host={host} kind={entry.kind} /> : null}
+              <SkipKindButton host={host} kind={entry.kind} />
+            </span>
+          ) : null}
+          {(loggedOut || loginExpired) && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
         </>
       ) : (
         entry.kind === 'agy' ? (
@@ -1123,17 +1240,18 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pairPool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
+                updatedAt={q?.updated_at}
                 title={pairTitle(q?.five_hour, q?.seven_day, Boolean(q?.limit_hit), t)}
               />
             ) : (
               <>
-                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
-                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
+                <PopWindow icon="📅" name="7d" win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
               </>
             )}
             {q?.argon_weekly ? (
               <>
-                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} />
+                <PopWindow icon="✦" name="Ar" win="Ar" w={q.argon_weekly} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
                 <p className="quota-pop-note">{t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')}</p>
               </>
             ) : null}
@@ -1144,6 +1262,7 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                 pool={pool}
                 now={now}
                 hit={Boolean(q?.limit_hit)}
+                updatedAt={q?.updated_at}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
                   poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, Boolean(q?.limit_hit), t),
@@ -1167,19 +1286,25 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
               <span className="quota-reset">{t('這個方案沒有 5 小時上限，只看週額度')}</span>
             </div>
           ) : (
-            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} />
+            <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
           )}
-          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} />
+          <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
           <PopLimitHit hit={q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>
         )
       )}
       {}
-      {loggedOut && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
+      {loggedOut && !loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
         <>
           <p className="quota-pop-note warn">{t('{host} 上這個帳號未登入，上面是登出前的舊讀數。', { host: hostLabel(host, t) })}</p>
+          <PopLogin entry={entry} host={host} />
+        </>
+      ) : null}
+      {loginExpired && supported && !agyMissing && known && (five !== null || seven !== null || fable !== null) ? (
+        <>
+          <p className="quota-pop-note warn">{t('{host} 上這個帳號登入過期，需重新登入，上面是過期前的舊讀數。', { host: hostLabel(host, t) })}</p>
           <PopLogin entry={entry} host={host} />
         </>
       ) : null}

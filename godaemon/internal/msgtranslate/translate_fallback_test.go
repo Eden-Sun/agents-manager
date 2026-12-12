@@ -22,6 +22,7 @@ import (
 const (
 	liveClaudeHost    = "api.anthropic.com"
 	liveOpenAIHost    = "api.openai.com"
+	liveGeminiHost    = "generativelanguage.googleapis.com"
 	liveOpenAIKey     = "sk-openai-live-probe-0001"
 	liveOpenAIMessage = "PROMPT-ECHO-PROBE account detail"
 )
@@ -40,6 +41,8 @@ func (liveKeys) ReadKey(_ context.Context, path string) (string, error) {
 		return "sk-ant-live-probe-0001", nil
 	case "okey":
 		return liveOpenAIKey, nil
+	case "gkey":
+		return "gemini-fixture-key", nil
 	}
 	return "", errors.New("key file unreadable: missing")
 }
@@ -53,6 +56,7 @@ type liveWire struct {
 	mu           sync.Mutex
 	hosts        []string
 	claude       []liveReply
+	gemini       liveReply
 	openAI       liveReply
 	openAIErr    error
 	beforeOpenAI func()
@@ -62,6 +66,9 @@ func (w *liveWire) handle(req *http.Request) (*http.Response, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.hosts = append(w.hosts, req.URL.Host)
+	if req.URL.Host == liveGeminiHost {
+		return liveResponse(w.gemini), nil
+	}
 	if req.URL.Host == liveOpenAIHost {
 		if w.beforeOpenAI != nil {
 			w.beforeOpenAI()
@@ -108,6 +115,7 @@ func livePlan(maxPerHour uint32) claudeapi.Plan {
 		Enabled: true, MasterEnabled: true, Group: "translate", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: maxPerHour,
 		KeyFile: "ckey", Endpoint: "https://api.anthropic.com/v1/messages", TimeoutMS: 60000,
 		OpenAIEnabled: true, OpenAIKeyFile: "okey",
+		GeminiEnabled: true, GeminiKeyFile: "gkey",
 	}
 }
 
@@ -122,6 +130,8 @@ func liveRig(t *testing.T, w *liveWire, maxPerHour uint32) *rig {
 		Claude:         claudeapi.Client{API: anthropic.Client{HTTP: port}},
 		OpenAI:         claudeapi.OpenAIClient{HTTP: port},
 		OpenAIEndpoint: "https://api.openai.com/v1/responses",
+		Gemini:         claudeapi.GeminiClient{HTTP: port},
+		GeminiEndpoint: claudeapi.GeminiOfficialBase,
 		Clock:          clock, Ledger: &claudeapi.Ledger{},
 		Spend: &claudeapi.SpendLog{Files: localfs.New(), Clock: clock, Path: claudeapi.SpendPath(t.TempDir())},
 	}
@@ -193,5 +203,43 @@ func TestTheOpenAIFailureLogsTheCodeAndNoSecret(t *testing.T) {
 	if !strings.Contains(logs, "model_not_found") || !strings.Contains(logs, "status=400") ||
 		strings.Contains(logs, liveOpenAIKey) || strings.Contains(logs, "PROMPT-ECHO-PROBE") {
 		t.Fatal("日誌要有錯誤代碼、不得有金鑰或原始內容", logs)
+	}
+}
+
+func TestOpenAINoCreditsFallsBackToClaudeOnce(t *testing.T) {
+	credit := liveReply{status: http.StatusTooManyRequests, body: `{"error":{"message":"You have no credits remaining.","type":"insufficient_quota","param":null,"code":"credit_balance_exhausted"}}`}
+	w := &liveWire{claude: []liveReply{claudeText(src504, "claude-haiku-5-5"), claudeText(good, "claude-sonnet-5-5")}, openAI: credit}
+	r := liveRig(t, w, 0)
+	out, err := r.Translate(bg, "m_live_credit_fb", src504)
+	if err != nil || out["translation"] != good || out["model"] != "claude-sonnet-5-5" ||
+		!reflect.DeepEqual(w.hostsSeen(), []string{liveClaudeHost, liveOpenAIHost, liveClaudeHost}) {
+		t.Fatal("OpenAI 餘額用完要退回 Claude 一次並回傳譯文", out, err, w.hostsSeen())
+	}
+}
+
+func TestGeminiFailureFallsBackToClaudeOnce(t *testing.T) {
+	for _, gemini := range []liveReply{
+		{status: http.StatusPaymentRequired, body: `{"error":{"code":402,"message":"quota","status":"RESOURCE_EXHAUSTED"}}`},
+		{status: http.StatusInternalServerError, body: `{"error":{"code":500,"message":"boom"}}`},
+	} {
+		w := &liveWire{claude: []liveReply{claudeText(src504, "claude-haiku-5-5"), claudeText(good, "claude-sonnet-5-5")}, gemini: gemini}
+		r := liveRig(t, w, 0)
+		r.use.Provider = claudeapi.ProviderGemini
+		r.use.RetryModel = "gemini-3.8-flash"
+		out, err := r.Translate(bg, "m_live_gemini_fb", src504)
+		if err != nil || out["translation"] != good || out["model"] != "claude-sonnet-5-5" ||
+			!reflect.DeepEqual(w.hostsSeen(), []string{liveClaudeHost, liveGeminiHost, liveClaudeHost}) {
+			t.Fatal("Gemini 失敗要退回 Claude 一次並回傳譯文，每個 provider 只送一次", out, err, w.hostsSeen())
+		}
+	}
+}
+
+func TestClaudeNoCreditsWithClaudeRetryModelNeverResends(t *testing.T) {
+	credit := liveReply{status: http.StatusBadRequest, body: `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`}
+	w := &liveWire{claude: []liveReply{claudeText(src504, "claude-haiku-5-5"), credit, claudeText(good, "claude-sonnet-5-5")}}
+	r := liveRig(t, w, 0)
+	r.use.RetryModel = "claude-opus-5-5"
+	if _, err := r.Translate(bg, "m_live_credit_same", src504); err == nil || len(w.hostsSeen()) != 2 {
+		t.Fatal("同 provider 餘額不足不得再送第二次", err, w.hostsSeen())
 	}
 }

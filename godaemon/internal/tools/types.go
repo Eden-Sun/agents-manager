@@ -91,11 +91,28 @@ func authClaim(ctx context.Context, auth ports.HostAuthority, fence ports.HostFe
 }
 
 type Deps struct {
-	Exec   ports.HostExecPort
-	Auth   ports.HostAuthority
-	Config func(ctx context.Context) []Identity
-	Cache  *Cache
-	Now    func() string
+	Exec     ports.HostExecPort
+	Auth     ports.HostAuthority
+	Config   func(ctx context.Context) []Identity
+	Disabled func(ctx context.Context, host, kind string) bool
+	Cache    *Cache
+	Now      func() string
+}
+
+func (d Deps) disabledSet(ctx context.Context, host string) map[string]bool {
+	if d.Disabled == nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, k := range Kinds {
+		if d.Disabled(ctx, host, k) {
+			set[k] = true
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return set
 }
 
 var ErrSuperseded = errors.New("host reconnected or reconfigured during detection; stale result discarded")

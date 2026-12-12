@@ -60,6 +60,7 @@ type Deps struct {
 	ForgetDiskVersion func(host, kind string)
 	HerdrUpgrading    func(host string) bool
 	MuseVersion       func(ctx context.Context, run db.Run) (*string, error)
+	KindDisabled      func(ctx context.Context, host, kind string) bool
 }
 
 func (d Deps) missing() bool {

@@ -10,7 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
-func PermissionArgs(kind string, autoApprove bool) []string {
+func PermissionArgs(kind string, autoApprove bool, apiMode bool) []string {
 	switch {
 	case kind == "claude" && autoApprove, kind == "agy" && autoApprove:
 		return []string{"--dangerously-skip-permissions"}
@@ -18,8 +18,12 @@ func PermissionArgs(kind string, autoApprove bool) []string {
 		return []string{"--yolo"}
 	case kind == "grok" && autoApprove:
 		return []string{"--always-approve"}
+	case kind == muse.Kind && autoApprove && apiMode:
+		return []string{"--trust-workspace", "--disable-sandbox", "--approval-mode", "never"}
 	case kind == muse.Kind && autoApprove:
 		return []string{"--trust-workspace", "--disable-sandbox", "--approval-mode", "never", "--contributor-mode", "on"}
+	case kind == muse.Kind && apiMode:
+		return []string{"--disable-sandbox"}
 	case kind == muse.Kind:
 		return []string{"--disable-sandbox", "--contributor-mode", "on"}
 	case kind == "codex":
@@ -53,6 +57,9 @@ func ModelArgs(bot db.Bot) []string {
 	out := []string{}
 	if m := trimmedOpt(bot.Model); m != "" {
 		m = runaux.CanonicalModel(bot.Kind, m)
+		if bot.Kind == muse.Kind {
+			m, _ = muse.ResolveModel(m)
+		}
 		switch bot.Kind {
 		case "claude", muse.Kind:
 			out = append(out, "--model", m)

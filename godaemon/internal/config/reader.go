@@ -159,6 +159,7 @@ func configToSnapshot(cfg Config) ports.ConfigSnapshot {
 		},
 		Judge:     cfg.Judge.ToPort(),
 		ClaudeAPI: cfg.ClaudeAPI.ToPort(),
+		MuseAPI:   cfg.MuseAPI.ToPort(),
 	}
 	if len(cfg.Identities) > 0 {
 		snap.Identities = make([]ports.IdentityInfo, len(cfg.Identities))

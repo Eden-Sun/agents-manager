@@ -192,6 +192,9 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
              SELECT 1 FROM turns n JOIN conversations c ON c.id=n.conversation_id
               WHERE c.bot_id=r.from_bot_id AND n.client_request_id='relay-result:' || r.id || ':r' || r.attempts
                 AND n.delivery<>'failed'
+           ) OR EXISTS(
+             SELECT 1 FROM turns n WHERE n.id=r.notice_turn_id
+               AND n.status<>'queued' AND n.delivery<>'failed'
            )))`, turn)
 		if err != nil {
 			return err

@@ -40,7 +40,8 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
         .filter(Boolean)
         .join('\n')
     : [...consoleLines, t('OpenAI API 餘額：尚未設定。點一下輸入目前餘額當錨點')].join('\n')
-  const warn = view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0))
+  const exhausted = balance.credit_exhausted === true
+  const warn = exhausted || view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0))
   const cls = variant === 'row' ? `quota-pop-balance${warn ? ' warn' : ''}` : `quota-balance${exact ? ' exact' : ' estimate'}${warn ? ' warn' : ''}`
 
   const usdVal = Number.parseFloat(usdText)
@@ -65,11 +66,22 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
       <button type="button" className={cls} data-k={variant === 'row' ? 'openai-balance-row' : 'openai-balance'} title={title} onClick={() => setOpen(true)}>
         <KindGlyph kind="codex" label={t('OpenAI API 餘額')} />
         <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>
-          {configured ? `$${usd.toFixed(1)}` : t('設定 OpenAI 餘額')}
+          {exhausted ? t('OpenAI 餘額用完') : configured ? `$${usd.toFixed(1)}` : t('設定 OpenAI 餘額')}
         </span>
       </button>
       <Modal open={open} title={t('OpenAI API 餘額')} width={420} onClose={() => setOpen(false)}>
         <div className="quota-balance-dialog" data-k="openai-balance-dialog">
+          {exhausted ? (
+            <p className="hint warn">
+              {t('OpenAI 帳戶沒有餘額了，請儲值後再試。')}
+              {balance.credit_exhausted_since
+                ? ` ${t('偵測到用完的時間：{at}', { at: new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(balance.credit_exhausted_since)) })}`
+                : ''}{' '}
+              <a href="https://platform.openai.com/settings/organization/billing/" target="_blank" rel="noreferrer">
+                {t('前往 OpenAI 帳單頁儲值')}
+              </a>
+            </p>
+          ) : null}
           {consoleLines.map((l) => (
             <p key={l} className={`hint${view.loggedOut ? ' warn' : ''}`}>{l}</p>
           ))}

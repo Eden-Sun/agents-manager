@@ -32,6 +32,18 @@ func (s *codexStore) SetFenced(host, base string, q qm.Quota, _ *qm.Fence) error
 
 func (s *codexStore) Get(k string) (qm.Quota, bool) { q, ok := s.set[k]; return q, ok }
 
+func (s *codexStore) SetErrorReason(host, base, reason string, _ *qm.Fence) bool {
+	key := qm.QuotaKey(host, base)
+	q, ok := s.set[key]
+	if !ok {
+		q = qm.Quota{Source: "codex-app-server", Host: host}
+	}
+	r := reason
+	q.ErrorReason = &r
+	s.set[key] = q
+	return true
+}
+
 type codexFixture struct {
 	d       *CodexDeps
 	store   *codexStore

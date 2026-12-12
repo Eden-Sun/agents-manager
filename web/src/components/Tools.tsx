@@ -6,6 +6,7 @@ import { BOT_KINDS } from '../api/types'
 import { useMenuKeys } from '../hooks/useMenuKeys'
 import { t, useT } from '../lib/i18n'
 import { missingTools, runningBotsOnHost, useStore } from '../store/store'
+import { kindPrefKey } from '../api'
 import { AgyInstallButton } from './AgyInstall'
 import { KindTag } from './KindTag'
 import { KIND_LABEL } from './kindMeta'
@@ -91,9 +92,10 @@ function InstallViaBotButton({ host, kind, small }: { host: string; kind: BotKin
 
 export function ToolBadges({ host, tools }: { host: string; tools: ToolMap }) {
   const t = useT()
+  const disabledKinds = useStore((s) => s.disabledKinds)
   return (
     <span className="tool-badges" aria-label={t('{host} 的 agent CLI', { host: hostLabel(host) })}>
-      {BOT_KINDS.map((k) => {
+      {BOT_KINDS.filter((k) => !disabledKinds.includes(kindPrefKey(host, k))).map((k) => {
         const info = tools[k]
         const state = !info?.installed ? 'missing' : info.logged_in === false ? 'nologin' : 'ok'
         const label = k === 'agy' ? t('agy（預設帳號）') : k

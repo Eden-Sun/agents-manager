@@ -371,7 +371,7 @@ it('只有一台主機時不顯示分頁；每種 CLI 各一張卡，卡頭寫�
   assert.ok(document.querySelector('[data-kind-card="local-claude"] button'), '本機卡有啟用開關')
 })
 
-it('多台主機：每台一個 tab，點哪台只列哪台的卡；遠端卡沒有本機的啟用開關', async () => {
+it('多台主機：每台一個 tab，點哪台只列哪台的卡；遠端卡也有自己的停用開關', async () => {
   resetStoreForTest()
   const backend = new MockTransport()
   await backend.request('POST', '/hosts', { name: 'm4p', ssh: 'm4p' })
@@ -382,7 +382,9 @@ it('多台主機：每台一個 tab，點哪台只列哪台的卡；遠端卡沒
   assert.equal(tabs()[1].getAttribute('aria-selected'), 'true')
   assert.ok(kindCards().every((k) => k?.startsWith('m4p-')), `只剩 m4p 的卡：${kindCards().join(',')}`)
   const remoteHead = [...(document.querySelector('[data-kind-card="m4p-claude"] .identity-kind-card-head')?.querySelectorAll('button') ?? [])]
-  assert.equal(remoteHead.filter((b) => b.textContent !== '新增帳號').length, 0, '遠端卡沒有停用開關（只有新增帳號）')
+  const switchBtns = remoteHead.filter((b) => b.textContent !== '新增帳號')
+  assert.equal(switchBtns.length, 1, '遠端卡也有停用開關')
+  assert.ok(switchBtns[0].textContent?.includes('m4p'), `遠端開關寫出主機名：${switchBtns[0].textContent}`)
 })
 
 it('斷線主機的 tab 仍在、標「斷線」，內容顯示離線說明且沒有登入鍵', async () => {

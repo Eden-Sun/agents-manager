@@ -22,13 +22,34 @@ type ProbeHerdr interface {
 }
 
 type Backoff struct {
-	mu    sync.Mutex
-	until map[string]time.Time
-	now   func() time.Time
+	mu       sync.Mutex
+	until    map[string]time.Time
+	failures map[string]int
+	now      func() time.Time
 }
 
 func NewBackoff(now func() time.Time) *Backoff {
-	return &Backoff{until: map[string]time.Time{}, now: now}
+	if now == nil {
+		now = time.Now
+	}
+	return &Backoff{until: map[string]time.Time{}, failures: map[string]int{}, now: now}
+}
+
+func growingDelay(failures int, capDur time.Duration) time.Duration {
+	if capDur <= 0 {
+		return 0
+	}
+	d := time.Minute
+	if d > capDur {
+		return capDur
+	}
+	for i := 1; i < failures && d < capDur; i++ {
+		d *= 2
+	}
+	if d > capDur {
+		return capDur
+	}
+	return d
 }
 
 func (b *Backoff) CoolingDown(key string) bool {
@@ -51,18 +72,40 @@ func (b *Backoff) Park(key string, d time.Duration) {
 	b.until[key] = b.now().Add(d)
 }
 
+func (b *Backoff) ParkFailure(key string, capDur time.Duration) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.failures[key]++
+	d := growingDelay(b.failures[key], capDur)
+	b.until[key] = b.now().Add(d)
+	return d
+}
+
+func (b *Backoff) Clear(key string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.until, key)
+	delete(b.failures, key)
+}
+
 func (b *Backoff) ForgetHost(host string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for k := range b.until {
+	matches := func(k string) bool {
 		if host == qm.LocalHost {
-			if !strings.Contains(k, "/") {
-				delete(b.until, k)
-			}
-			continue
+			return !strings.Contains(k, "/")
 		}
-		if rest, ok := strings.CutPrefix(k, host); ok && strings.HasPrefix(rest, "/") {
+		rest, ok := strings.CutPrefix(k, host)
+		return ok && strings.HasPrefix(rest, "/")
+	}
+	for k := range b.until {
+		if matches(k) {
 			delete(b.until, k)
+		}
+	}
+	for k := range b.failures {
+		if matches(k) {
+			delete(b.failures, k)
 		}
 	}
 }

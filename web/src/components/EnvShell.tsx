@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { useStore } from '../store/store'
+import { kindDisabled, useStore } from '../store/store'
 import {
   ENV_TABS,
   getRememberedTab,
@@ -22,6 +22,7 @@ import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
+import { GeminiApiSettings } from './GeminiApiSettings'
 import { KindDisplayToggle } from './KindTag'
 import { KeepAwakeToggle } from './KeepAwakeToggle'
 import { LanguageToggle } from './LanguageToggle'
@@ -35,6 +36,8 @@ export function EnvShell() {
   const localTools = useStore((s) => s.localTools)
   const localHerdr = useStore((s) => s.localHerdr)
   const upstream = useStore((s) => s.upstreamUpdates)
+  const disabledKinds = useStore((s) => s.disabledKinds)
+  void disabledKinds
 
   const onboarding = useOnboarding()
 
@@ -66,7 +69,15 @@ export function EnvShell() {
       integration: integrationSnap?.find((h) => h.host === 'local') ?? null,
       herdrBlocked: herdrHostBlocked('local', shared),
     })
-    updatesCount += updatableCount(localCheck.rows)
+    const visible = (host: string, rows: typeof localCheck.rows) => {
+      const st = useStore.getState()
+      return rows.filter((r) => {
+        if (r.action?.kind === 'cli') return !kindDisabled(st, host, r.action.cliKind)
+        if (r.action?.kind === 'agy') return !kindDisabled(st, host, 'agy')
+        return true
+      })
+    }
+    updatesCount += updatableCount(visible('local', localCheck.rows))
     for (const h of hosts) {
       const hc = buildHostCheck({
         host: h.name,
@@ -76,7 +87,7 @@ export function EnvShell() {
         integration: integrationSnap?.find((item) => item.host === h.name) ?? null,
         herdrBlocked: herdrHostBlocked(h.name, shared),
       })
-      updatesCount += updatableCount(hc.rows)
+      updatesCount += updatableCount(visible(h.name, hc.rows))
     }
   }
 
@@ -234,7 +245,7 @@ export function EnvShell() {
           hidden={activeTab !== 'claude-api'}
         >
           <h2 className="page-title">Claude API</h2>
-          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} />
+          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} />
         </section>
 
         <section
@@ -246,6 +257,17 @@ export function EnvShell() {
         >
           <h2 className="page-title">OpenAI API</h2>
           <OpenAiApiPanel />
+        </section>
+
+        <section
+          role="tabpanel"
+          id="env-panel-gemini-api"
+          aria-labelledby="env-tab-gemini-api"
+          className="env-tabpanel"
+          hidden={activeTab !== 'gemini-api'}
+        >
+          <h2 className="page-title">Gemini API</h2>
+          <GeminiApiSettings />
         </section>
 
         <section

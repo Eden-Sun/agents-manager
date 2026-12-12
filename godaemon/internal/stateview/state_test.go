@@ -86,14 +86,14 @@ func TestEachBotsRunLampAndQueuedTurnAreStillItsOwn(t *testing.T) {
 	}
 }
 
-func TestTheQueuedTurnJSONHidesThePromptAndInternalLaneFields(t *testing.T) {
+func TestTheQueuedTurnJSONCarriesQueueClassButHidesThePrompt(t *testing.T) {
 	e := newEnv(t)
 	queued := e.bot("p", "queued")
 	e.exec("INSERT INTO conversations (id, bot_id, created_at) VALUES ('conv-q',?,'2026-09-15T00:00:00.000Z')", queued)
 	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at, queue_class) VALUES ('turn-r','conv-q','web','queued','pending','後到','2026-09-15T00:00:02.000Z','relay')")
 	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at, queue_class) VALUES ('turn-u','conv-q','web','queued','pending','先送','2026-09-15T00:00:03.000Z','user')")
 	got := jsonText(t, botByID(t, e.state(), queued)["queued_turn"])
-	want := `{"auto_resend":1,"awaits_idle":0,"awaits_start":0,"client_request_id":null,"completed_at":null,"conversation_id":"conv-q","created_at":"2026-09-15T00:00:03.000Z","delivery":"pending","delivery_verified":1,"id":"turn-u","native_session_id":null,"native_turn_id":null,"origin":"web","run_id":null,"start_error":null,"status":"queued"}`
+	want := `{"auto_resend":1,"awaits_idle":0,"awaits_start":0,"client_request_id":null,"completed_at":null,"conversation_id":"conv-q","created_at":"2026-09-15T00:00:03.000Z","delivery":"pending","delivery_verified":1,"id":"turn-u","native_session_id":null,"native_turn_id":null,"origin":"web","queue_class":"user","run_id":null,"start_error":null,"status":"queued"}`
 	if got != want {
 		t.Fatalf("queued_turn =\n%s\nwant\n%s", got, want)
 	}

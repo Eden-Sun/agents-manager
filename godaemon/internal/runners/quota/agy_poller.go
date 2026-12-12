@@ -17,6 +17,7 @@ import (
 type fencedEntry struct {
 	until     time.Time
 	authority ports.HostFence
+	failures  int
 }
 
 type FencedCooldowns struct {
@@ -50,6 +51,19 @@ func (c *FencedCooldowns) Note(key string, fence ports.HostFence, d time.Duratio
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.m[key] = fencedEntry{until: c.now().Add(d), authority: fence}
+}
+
+func (c *FencedCooldowns) NoteFailure(key string, fence ports.HostFence, capDur time.Duration) time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	failures := 0
+	if e, ok := c.m[key]; ok && e.authority.SameAuthority(fence) {
+		failures = e.failures
+	}
+	failures++
+	d := growingDelay(failures, capDur)
+	c.m[key] = fencedEntry{until: c.now().Add(d), authority: fence, failures: failures}
+	return d
 }
 
 func (c *FencedCooldowns) Clear(key string, fence ports.HostFence) {
@@ -362,8 +376,8 @@ func (d AgyDeps) probeIdentity(ctx context.Context, host string, fence ports.Hos
 		}
 		d.Backoff.Remove(backoffKey)
 	case IdentityCooldown:
-		slog.Debug("agy identity quota probe failed; keeping the last reading", "host", host, "identity", idn.Name, "reason", err)
-		d.Backoff.Note(backoffKey, fence, AgyRetryAfterFailure)
+		retryAfter := d.Backoff.NoteFailure(backoffKey, fence, AgyRetryAfterFailure)
+		slog.Debug("agy identity quota probe failed; keeping the last reading", "host", host, "identity", idn.Name, "reason", err, "retry_in_s", int(retryAfter.Seconds()))
 	}
 	return true
 }
@@ -371,7 +385,7 @@ func (d AgyDeps) probeIdentity(ctx context.Context, host string, fence ports.Hos
 func (d AgyDeps) noteFailure(ctx context.Context, host string, fence ports.HostFence) {
 	key := qm.QuotaKey(host, "agy")
 	_, _ = d.RunIfCurrent(ctx, fence, func(context.Context) error {
-		d.Backoff.Note(key, fence, AgyRetryAfterFailure)
+		d.Backoff.NoteFailure(key, fence, AgyRetryAfterFailure)
 		return nil
 	})
 }

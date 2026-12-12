@@ -27,6 +27,8 @@ var miscP2Routes = map[string][]string{
 		"PUT /api/claude-api/balance-anchor",
 		"GET /api/openai-api/settings",
 		"PUT /api/openai-api/settings",
+		"GET /api/gemini-api/settings",
+		"PUT /api/gemini-api/settings",
 		"GET /api/openai-api/balance",
 		"PUT /api/openai-api/balance-anchor",
 		"GET /api/changelog/translation",

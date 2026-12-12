@@ -1,6 +1,6 @@
 import { claudeInstallPlan, codexInstallPlan, type ClaudeInstallPlan, type CodexInstallPlan } from '../lib/updateBatch'
 import { updateRange } from '../lib/updateRange'
-import { inFlightTurn, projectHostName, useStore } from '../store/store'
+import { inFlightTurn, kindDisabled, projectHostName, useStore } from '../store/store'
 import type { CliUpdate } from '../store/cliUpdate'
 
 export interface InstallTodo {
@@ -12,9 +12,19 @@ export interface InstallTodo {
 
 export function useInstallTodo(): InstallTodo {
   const key = useStore((s) => {
-    const active = s.cliUpdates.filter((item) => item.kind === 'claude' || item.kind === 'codex')
-    const claude = claudeInstallPlan(s.upstreamUpdates.claude)
-    const codex = codexInstallPlan(s.bots, s.runs, (id) => inFlightTurn(s, id) !== null, (b) => projectHostName(s, b.project_id), s.upstreamUpdates.codex)
+    const active = s.cliUpdates.filter(
+      (item) => (item.kind === 'claude' || item.kind === 'codex') && !kindDisabled(s, item.host, item.kind),
+    )
+    let claude = claudeInstallPlan(s.upstreamUpdates.claude)
+    if (claude) {
+      const hosts = claude.hosts.filter((h) => !kindDisabled(s, h.host, 'claude'))
+      claude =
+        hosts.length === 0
+          ? null
+          : { ...claude, hosts, installHosts: claude.installHosts.filter((h) => hosts.some((x) => x.host === h)) }
+    }
+    let codex = codexInstallPlan(s.bots, s.runs, (id) => inFlightTurn(s, id) !== null, (b) => projectHostName(s, b.project_id), s.upstreamUpdates.codex)
+    if (codex && kindDisabled(s, codex.host, 'codex')) codex = null
     return JSON.stringify({ active, claude, codex })
   })
   const { active, claude, codex } = JSON.parse(key) as { active: CliUpdate[]; claude: ClaudeInstallPlan | null; codex: CodexInstallPlan | null }

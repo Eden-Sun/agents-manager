@@ -765,9 +765,15 @@ am_agent_start() {
             *" --disable-sandbox "*) ;;
             *) set -- "$@" --disable-sandbox ;;
         esac
+        _api_child=0
+        if [ "$_child_model" = "muse-ember-1.1-api" ]; then
+            _api_child=1
+        elif [ "$_has_model" = 0 ] && [ "${AM_MODEL:-}" = "muse-ember-1.1-api" ] && { [ -z "$_kind" ] || [ "$_kind" = "${AM_KIND:-}" ]; }; then
+            _api_child=1
+        fi
         case " $* " in
             *" --contributor-mode"*) ;;
-            *) set -- "$@" --contributor-mode on ;;
+            *) [ "$_api_child" = 1 ] || set -- "$@" --contributor-mode on ;;
         esac
         set -- "$@" -c context.foreign_personal_rules=false -c context.foreign_personal_skills=false
     fi

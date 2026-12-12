@@ -5,7 +5,7 @@ import { t } from './i18n'
 
 export type PreloginNotify = (kind: 'info' | 'error', text: string) => void
 
-export const PRELOGIN_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy']
+export const PRELOGIN_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy', 'muse']
 
 const inflight = new Map<string, Promise<PreloginUpdate | null>>()
 

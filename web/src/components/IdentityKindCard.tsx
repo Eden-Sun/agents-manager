@@ -12,40 +12,52 @@ function useKindTool(host: string, kind: BotKind) {
   return useStore((s) => (host === 'local' ? s.localTools : s.hosts.find((h) => h.name === host)?.tools)?.[kind])
 }
 
-function KindSwitch({ kind }: { kind: BotKind }) {
+function KindSwitch({ host, kind }: { host: string; kind: BotKind }) {
   const t = useT()
   const disabledKinds = useStore((s) => s.disabledKinds)
   const setKindDisabled = useStore((s) => s.setKindDisabled)
   const busy = useStore((s) => Object.keys(s.busy).some((k) => k.startsWith('kind-disabled:')))
   const bots = useStore((s) => s.bots)
   const projects = useStore((s) => s.projects)
+  const connected = useStore((s) => (host === 'local' ? s.connected : s.hosts.find((h) => h.name === host)?.connected === true))
   const [confirm, setConfirm] = useState(false)
-  const affected = useMemo(() => kindBots(bots, projects, 'local', kind).length, [bots, projects, kind])
-  const off = disabledKinds.includes(api.kindPrefKey('local', kind))
+  const affected = useMemo(() => kindBots(bots, projects, host, kind).length, [bots, projects, host, kind])
+  const off = disabledKinds.includes(api.kindPrefKey(host, kind))
+  const disableLabel = host === 'local' ? t('停用本機 {kind}…', { kind }) : t('停用 {host} 的 {kind}…', { host, kind })
+  const confirmLabel = host === 'local' ? t('停用本機 {kind}', { kind }) : t('停用 {host} 的 {kind}', { host, kind })
+  const enableLabel = host === 'local' ? t('啟用本機 {kind}', { kind }) : t('啟用 {host} 的 {kind}', { host, kind })
   return (
     <>
       {off ? <span className="identity-disabled-chip">{t('已停用')}</span> : null}
       <button
         type="button"
-        className={`mini-btn identity-login-btn${off ? ' is-off' : ''}`}
-        disabled={busy}
-        onClick={() => (off ? void setKindDisabled('local', kind, false) : setConfirm(true))}
+        className={`mini-btn${off ? ' is-off' : ''}`}
+        disabled={busy || !connected}
+        onClick={() => (off ? void setKindDisabled(host, kind, false) : setConfirm(true))}
       >
-        {off ? t('啟用本機 {kind}', { kind }) : t('停用本機 {kind}…', { kind })}
+        {off ? enableLabel : disableLabel}
       </button>
       <ConfirmDialog
         open={confirm}
-        title={t('停用本機 {kind}', { kind })}
-        body={t.x('停用後本機的 {kind} 不會再被挑中、派工或啟動。目前本機有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。', {
-          kind: <code>{kind}</code>,
-          n: affected,
-        })}
-        confirmLabel={t('停用本機 {kind}', { kind })}
+        title={disableLabel}
+        body={
+          host === 'local'
+            ? t.x('停用後本機的 {kind} 不會再被挑中、派工或啟動。目前本機有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。', {
+                kind: <code>{kind}</code>,
+                n: affected,
+              })
+            : t.x('停用後 {host} 的 {kind} 不會再被挑中、派工或啟動。目前 {host} 有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。', {
+                host,
+                kind: <code>{kind}</code>,
+                n: affected,
+              })
+        }
+        confirmLabel={confirmLabel}
         danger
         onCancel={() => setConfirm(false)}
         onConfirm={() => {
           setConfirm(false)
-          void setKindDisabled('local', kind, true)
+          void setKindDisabled(host, kind, true)
         }}
       />
     </>
@@ -69,7 +81,7 @@ export function IdentityKindCard({ host, kind, children, onAdd }: { host: string
               {t('新增帳號')}
             </button>
           ) : null}
-          {host === 'local' ? <KindSwitch kind={kind} /> : null}
+          <KindSwitch host={host} kind={kind} />
         </span>
       </header>
       {installed ? null : <p className="hint">{tool ? t('這台主機沒有安裝 {kind}', { kind }) : t('尚未偵測 {kind} 是否安裝', { kind })}</p>}

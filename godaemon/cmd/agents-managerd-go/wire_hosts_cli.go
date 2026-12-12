@@ -60,7 +60,7 @@ func wireHostUpdates(c *core) error {
 	w.updates, err = cliupdate.New(c.lifetime(), cliupdate.Deps{
 		Store: c.store, DataDir: c.rt.RuntimeMeta.DataDir(), Files: c.rt.LocalFS, Hosts: auth, Events: c.bus,
 		EmitBotStatus: botStatusEmitter{c}.EmitBotStatus, Upstream: w.watch, NoteInstalled: c.noteInstalled,
-		ForgetDiskVersion: w.disk.Forget, HerdrUpgrading: w.registry.IsRunning, MuseVersion: c.museRunningVersion,
+		ForgetDiskVersion: w.disk.Forget, HerdrUpgrading: w.registry.IsRunning, MuseVersion: c.museRunningVersion, KindDisabled: c.run.kindPrefs.KindDisabled,
 	})
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func wireHostUpdates(c *core) error {
 		return err
 	}
 	w.agy, err = agyinstall.New(agyinstall.Deps{
-		Env: env, Hosts: auth, Connected: c.mgrHosts().Connected, Tools: c.hosts.tools, Detector: c.hostSvc.baseline,
+		Env: env, Hosts: auth, Connected: c.mgrHosts().Connected, Tools: c.hosts.tools, Detector: c.hostSvc.baseline, KindDisabled: c.run.kindPrefs.KindDisabled,
 	})
 	if err != nil {
 		return err

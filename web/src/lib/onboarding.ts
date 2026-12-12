@@ -18,6 +18,7 @@ export interface OnbInput {
   identities: IdentityStatusMap
   herdr: HerdrState
   projectCount: number
+  skipKinds?: string[]
 }
 
 export interface OnbModel {
@@ -53,7 +54,7 @@ export function kindRow(kind: BotKind, tools: ToolMap, identities: IdentityStatu
 }
 
 export function onboardingModel(i: OnbInput): OnbModel {
-  const all = BOT_KINDS.map((k) => kindRow(k, i.tools, i.identities))
+  const all = BOT_KINDS.filter((k) => !(i.skipKinds ?? []).includes(k)).map((k) => kindRow(k, i.tools, i.identities))
   const anyReady = all.some((r) => r.state === 'ok' || r.state === 'unknown')
   const herdrReady = i.herdr === 'ok'
   const needed = !herdrReady || !anyReady || i.projectCount === 0

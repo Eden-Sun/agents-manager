@@ -136,7 +136,7 @@ func (w *world) ChildArgs(_ context.Context, bot db.Bot, _ string) ([]string, er
 	if w.rw.childArgsErr != nil {
 		return nil, w.rw.childArgsErr
 	}
-	return append(setup.PermissionArgs(bot.Kind, bot.AutoApprove != 0), botArgs(bot)...), nil
+	return append(setup.PermissionArgs(bot.Kind, bot.AutoApprove != 0, false), botArgs(bot)...), nil
 }
 func (w *world) SpawnAdoptedCapture(run ports.RunID, _ ports.BotID) { w.log("capture:" + run) }
 

@@ -499,6 +499,7 @@ export interface Turn {
   awaitsIdle: boolean
   startError: string | null
   client_request_id: string | null
+  queue_class?: string | null
   created_at: string
   completed_at: string | null
 }
@@ -815,6 +816,7 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
     'muse-wonder-1.0',
     'muse-wonder-1.0-contributor',
     'muse-ember-1.1',
+    'muse-ember-1.1-api',
     'muse-ember-1.0',
     'muse-spark-1.3',
     'muse-spark-1.3-contributor',
@@ -972,6 +974,7 @@ export interface KindQuota {
   updated_at: string
   stale: boolean
   host: string
+  error_reason?: string | null
   held_bots?: string[]
   reset_offer_snoozed_until?: string | null
 }

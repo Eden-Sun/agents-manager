@@ -457,6 +457,31 @@ func (s *Store) SeedLimitHit(host, base, until, message string, bucket *string) 
 	return true
 }
 
+func (s *Store) SetErrorReason(host, base, reason string, fence *Fence) bool {
+	key := QuotaKey(host, base)
+	release := s.writes.Lock(key)
+	s.mu.Lock()
+	if fence != nil && !s.hosts.IsCurrent(fence) {
+		s.mu.Unlock()
+		release()
+		return false
+	}
+	q, ok := s.quotas[key]
+	if !ok {
+		q = Quota{UpdatedAt: NowString(), Source: "codex-app-server", Host: host}
+	}
+	r := reason
+	q.ErrorReason = &r
+	s.quotas[key] = q
+	out := q.Clone()
+	_, stale := s.stale[key]
+	s.mu.Unlock()
+	s.persist(key, out)
+	release()
+	s.emitQuota(host, key, out, stale)
+	return true
+}
+
 func (s *Store) RestoreLimitHit(host, base string, hit LimitHit) bool {
 	if LimitHitExpired(&hit, clock()) {
 		return false

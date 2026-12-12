@@ -150,7 +150,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'lib/jevLabel.ts',
     'lib/judgeStats.ts',
     'lib/loginAssist.ts',
-    'lib/codexLoginGuard.ts',
+    'lib/loginGuard.ts',
     'lib/loginPaneHold.ts',
     'lib/loginPrompt.ts',
     'lib/netErr.ts',

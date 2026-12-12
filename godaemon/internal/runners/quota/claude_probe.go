@@ -64,6 +64,7 @@ type ClaudeDeps struct {
 	Identities     func(ctx context.Context, host string) []tools.Identity
 	Live           func(ctx context.Context, host string) map[string]struct{}
 	Disabled       func(ctx context.Context, host string) []string
+	KindDisabled   func(ctx context.Context, host string) bool
 	UnnamedRunning func(ctx context.Context, host string) bool
 	Client         func(ctx context.Context, fence ports.HostFence) (ProbePane, error)
 	Label          func(ctx context.Context, host string, account *string) string
@@ -160,6 +161,9 @@ func (d ClaudeDeps) fenceOf(ctx context.Context, host string) (ports.HostFence, 
 }
 
 func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error) {
+	if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+		return false, nil
+	}
 	defer d.Locks.Lock(host)()
 	fence, err := d.fenceOf(ctx, host)
 	if err != nil {
@@ -213,8 +217,8 @@ func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error
 		case IsSuperseded(perr):
 			return false, perr
 		case perr != nil:
-			d.State.Park(full, t.Evidence.CLISaysLoggedOut)
-			slog.Warn("claude quota probe failed; parking this account", "host", host, "key", t.Key, "error", perr, "retry_in_s", int(FailureBackoff(t.Evidence).Seconds()))
+			retryAfter := d.State.Park(full, t.Evidence.CLISaysLoggedOut)
+			slog.Warn("claude quota probe failed; parking this account", "host", host, "key", t.Key, "error", perr, "retry_in_s", int(retryAfter.Seconds()))
 		case o == nil:
 			sawMissing = true
 		default:
@@ -242,10 +246,8 @@ func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error
 				d.State.MarkUsageSeen(full)
 			default:
 				loggedOut := o.LoggedIn != nil && !*o.LoggedIn
-				d.State.Park(full, loggedOut)
-				e := t.Evidence
-				e.CLISaysLoggedOut = loggedOut
-				slog.Info("claude reported no plan lines; parking this account", "host", host, "key", t.Key, "logged_in", o.LoggedIn, "retry_in_s", int(FailureBackoff(e).Seconds()))
+				retryAfter := d.State.Park(full, loggedOut)
+				slog.Info("claude reported no plan lines; parking this account", "host", host, "key", t.Key, "logged_in", o.LoggedIn, "retry_in_s", int(retryAfter.Seconds()))
 			}
 		}
 	}
@@ -339,6 +341,9 @@ func (d ClaudeDeps) SweepStale(ctx context.Context, hosts []string) {
 func (d ClaudeDeps) PollOnce(ctx context.Context, hosts []string) {
 	SyncNoFiveHour(d.Rules, d.QuotaCfg(ctx))
 	qm.ForEachHost(hosts, func(host string) {
+		if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+			return
+		}
 		ok, err := retrySuperseded(ctx, supersededSleep, func() (bool, error) { return d.RefreshClaude(ctx, host) })
 		switch {
 		case IsSuperseded(err):

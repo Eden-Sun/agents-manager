@@ -31,11 +31,11 @@ type ProbeEvidence struct {
 
 func ShouldProbeIdentity(e ProbeEvidence) bool { return !e.CoolingDown }
 
-func FailureBackoff(e ProbeEvidence) time.Duration {
-	if e.CLISaysLoggedOut && !e.ReportedStatusline && !e.HasLiveRun {
+func failureDelay(f claudeFailure, reportedStatusline, hasLiveRun bool) time.Duration {
+	if f.cliSaysLoggedOut && !reportedStatusline && !hasLiveRun {
 		return ClaudeRetryWhenLoggedOut
 	}
-	return ClaudeRetryAfterFailure
+	return growingDelay(f.failures, ClaudeRetryAfterFailure)
 }
 
 func SkipUsageProbe(loginKnown, usageFresh bool) bool { return loginKnown && usageFresh }
@@ -43,6 +43,7 @@ func SkipUsageProbe(loginKnown, usageFresh bool) bool { return loginKnown && usa
 type claudeFailure struct {
 	at               time.Time
 	cliSaysLoggedOut bool
+	failures         int
 }
 
 type ClaudeProbeState struct {
@@ -92,18 +93,18 @@ func (s *ClaudeProbeState) CoolingDownAt(key string, reportedStatusline, hasLive
 	if !ok {
 		return false
 	}
-	e := ProbeEvidence{CLISaysLoggedOut: f.cliSaysLoggedOut, ReportedStatusline: reportedStatusline, HasLiveRun: hasLiveRun}
-	if sinceSat(now, f.at) < FailureBackoff(e) {
+	if sinceSat(now, f.at) < failureDelay(f, reportedStatusline, hasLiveRun) {
 		return true
 	}
-	delete(s.failures, key)
 	return false
 }
 
-func (s *ClaudeProbeState) Park(key string, cliSaysLoggedOut bool) {
+func (s *ClaudeProbeState) Park(key string, cliSaysLoggedOut bool) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.failures[key] = claudeFailure{at: s.now(), cliSaysLoggedOut: cliSaysLoggedOut}
+	f := claudeFailure{at: s.now(), cliSaysLoggedOut: cliSaysLoggedOut, failures: s.failures[key].failures + 1}
+	s.failures[key] = f
+	return failureDelay(f, false, false)
 }
 
 func (s *ClaudeProbeState) Unpark(key string) {

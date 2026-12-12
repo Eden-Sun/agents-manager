@@ -253,6 +253,10 @@ func httpError(res *http.Response, key string) *core.APIError {
 		}
 		if message, ok := stringOf(detail, "message"); ok {
 			out.Message = safeMessage(message, key)
+			if strings.Contains(strings.ToLower(message), "credit balance is too low") {
+				kind := "credit_balance_too_low"
+				out.Kind = &kind
+			}
 		}
 	}
 	slog.Warn("api bot http error response", "error", fmt.Sprint(out))
