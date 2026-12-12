@@ -5562,6 +5562,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 
 1. **等安全窗口**：`GET /api/supervisor/maintenance/safety`，唯讀快照。
 2. **取得排他窗口**：`POST /api/supervisor/leases/{resource}/acquire`，在同一個 supervisor lock 裡重驗核准與 idle，單一條件式 UPDATE 拿租約；搶同一窗口只有一個成功。
+   輸入驗證失敗回 400，找不到核准回 404，核准條件不符或窗口未達安全條件回 409。
 
 - 核准是紀錄：申請者、purpose、範圍、`target_commit`、有效期、決定者、理由。acquire 逐項核對（purpose 不符、過期、撤銷、commit 不同都拒）；release 時標 `consumed`——一次核准一個窗口。
 - **核准不會永遠有效**：申請與裁示都沒給 `expires_in_secs` 的核准，核准後 24 小時失效（`Approval::effective_expiry`；明寫的有效期照寫的算）。過期的不能 acquire／renew、不計入升級計時（`oldest_live_window_approval`），租約的期限也不超過它。`target_commit`／acquire 的 `commit` 只收 7～64 碼十六進位的 git sha。daemon-swap 的自動核准（`swap_window`）只沿用、只取代**自己核准的**自動單，AGM 親手核的 restart 單不碰。
