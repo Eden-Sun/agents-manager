@@ -407,3 +407,4 @@
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
 | 回滾腳本收回專案（#2574） | Go 端已修合入；Rust 端與回滾腳本還在分支，切換主機後要回滾時專案可能停在「已移交」 | Rust `fix/2574-project-null` |
 | 正式模式的排程沒有 Claude API 可用 | `ModeLive` 下 `c.schedules.peers.ClaudeAPI` 沒有人指派，分類模型是 nil，整組排程接線提前返回、poller 不登記：切換後排程不會觸發。`C/wire_schedules_test.go` 目前還要求它是 nil。補的時候一併加一條到期排程的真影子組裝測試 | 待派（`C/wire_schedules.go`） |
+| Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
