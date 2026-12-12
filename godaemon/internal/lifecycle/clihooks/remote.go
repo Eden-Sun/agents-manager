@@ -3,6 +3,7 @@ package clihooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,9 @@ func (r Remote) run(ctx context.Context, script string) (string, error) {
 		}
 		return "", errors.New("ssh " + r.Fence.HostID + " failed (exit " + strconv.Itoa(int(res.ExitCode)) + "): " + stderr)
 	}
+	if res.StdoutTruncated {
+		return "", errors.New("remote output exceeded the limit and was truncated")
+	}
 	return res.Stdout, nil
 }
 
@@ -70,7 +74,7 @@ func remoteUpdateScript(store, sum, body string) string {
 func (r Remote) read(ctx context.Context, store string) (sum, text string, err error) {
 	out, err := r.run(ctx, remoteReadScript(store))
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("reading %s: %w", store, err)
 	}
 	line, rest, _ := strings.Cut(out, "\n")
 	sum, ok := strings.CutPrefix(line, "AM_SUM=")
