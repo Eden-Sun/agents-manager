@@ -2,11 +2,11 @@ package health
 
 import (
 	"context"
-	"encoding/json"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
 
@@ -33,7 +33,7 @@ func Sweep(ctx context.Context, s *db.CoreStore, src ObserveSources, t Threshold
 	plan := det.Plan(probed.Seen, openKeys, probed.Failed, t, src.Now.Unix(), mono)
 	for _, obs := range plan.Open {
 		detail := map[string]any{}
-		if err := json.Unmarshal([]byte(obs.Detail), &detail); err != nil {
+		if err := serdejson.UnmarshalString(obs.Detail, &detail); err != nil {
 			detail = map[string]any{}
 		}
 		inc, opened, err := OpenIncident(ctx, s, obs.Kind, obs.Resource, obs.Severity, detail,
