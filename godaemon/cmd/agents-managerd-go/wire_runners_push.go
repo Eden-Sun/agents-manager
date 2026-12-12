@@ -144,7 +144,7 @@ func wireRunnersPush(c *core) {
 	scan := &runaux.NewModelsScanner{
 		Files:     c.rt.LocalFS,
 		DataDir:   c.shadowRoot,
-		Hosts:     runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth},
+		Hosts:     runaux.AuthorityHostTable{Auth: c.hosts.auth, Hosts: c.hosts.auth, Entries: c.hosts.auth},
 		Models:    c.run.models,
 		ClaudeAPI: c.claudeModelsAPI(),
 		Keys:      claudeKeys{c},
