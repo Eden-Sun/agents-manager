@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"slices"
@@ -17,7 +18,7 @@ type Deps struct {
 	DataDir        string
 	UIToken        auth.Token
 	ServiceTokens  map[string]auth.Token
-	FleetOperators []string
+	FleetOperators func(ctx context.Context) []string
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
@@ -209,7 +210,16 @@ func lookupMethod(method string) string {
 }
 
 func resolverFor(d Deps, child auth.ChildAuthenticator) auth.Resolver {
-	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators, Child: child}
+	var fleet func(ctx context.Context) []string
+	if d.FleetOperators != nil {
+		var once sync.Once
+		var list []string
+		fleet = func(ctx context.Context) []string {
+			once.Do(func() { list = d.FleetOperators(ctx) })
+			return list
+		}
+	}
+	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: fleet, Child: child}
 }
 
 func recordRoute(method, pattern, group string, a Access) {

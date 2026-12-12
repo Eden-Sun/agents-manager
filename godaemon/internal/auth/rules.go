@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"strconv"
@@ -16,7 +17,7 @@ const (
 	verdictTargetBot
 )
 
-func (rv Resolver) botTargetVerdict(caller, method string, segs []string) (int, error) {
+func (rv Resolver) botTargetVerdict(ctx context.Context, caller, method string, segs []string) (int, error) {
 	id := segs[2]
 	if method == http.MethodPost && len(segs) > 3 && segs[3] == "prompt" {
 		return verdictAllow, nil
@@ -74,7 +75,7 @@ func (rv Resolver) botTargetVerdict(caller, method string, segs []string) (int, 
 			return verdictAllow, nil
 		}
 	}
-	if ok, err := rv.fleetOperatorOver(caller, method, segs, tb); err != nil || ok {
+	if ok, err := rv.fleetOperatorOver(ctx, caller, method, segs, tb); err != nil || ok {
 		return allowOr(ok, err)
 	}
 	return verdictTargetBot, nil
@@ -211,12 +212,12 @@ func fleetShareOp(method string, segs []string) bool {
 	return method == http.MethodPost && len(segs) == 4 && (sub == "start" || sub == "restart")
 }
 
-func (rv Resolver) fleetOperatorOver(caller, method string, segs []string, tb botRow) (bool, error) {
+func (rv Resolver) fleetOperatorOver(ctx context.Context, caller, method string, segs []string, tb botRow) (bool, error) {
 	restore := subSegment(segs) == "restore"
 	if !fleetOperatorOp(method, segs) || tb.id == caller || tb.parent.Valid || tb.managedBy == "child" || (tb.deleted.Valid && !restore) {
 		return false, nil
 	}
-	fleet, err := rv.isFleetOperator(caller)
+	fleet, err := rv.isFleetOperator(ctx, caller)
 	if err != nil || !fleet {
 		return false, err
 	}
@@ -236,7 +237,7 @@ func (rv Resolver) fleetOperatorOver(caller, method string, segs []string, tb bo
 	return true, nil
 }
 
-func (rv Resolver) FleetOperatorOverPatch(caller string, target db.Bot) (bool, error) {
+func (rv Resolver) FleetOperatorOverPatch(ctx context.Context, caller string, target db.Bot) (bool, error) {
 	tb := botRow{id: target.ID, managedBy: target.ManagedBy}
 	if target.ParentBotID != nil {
 		tb.parent = sql.NullString{String: *target.ParentBotID, Valid: true}
@@ -244,10 +245,10 @@ func (rv Resolver) FleetOperatorOverPatch(caller string, target db.Bot) (bool, e
 	if target.DeletedAt != nil {
 		tb.deleted = sql.NullString{String: *target.DeletedAt, Valid: true}
 	}
-	return rv.fleetOperatorOver(caller, http.MethodPatch, []string{"api", "bots", target.ID}, tb)
+	return rv.fleetOperatorOver(ctx, caller, http.MethodPatch, []string{"api", "bots", target.ID}, tb)
 }
 
-func (rv Resolver) fleetOperatorRoute(caller, method string, segs []string) (bool, error) {
+func (rv Resolver) fleetOperatorRoute(ctx context.Context, caller, method string, segs []string) (bool, error) {
 	if !fleetOperatorOp(method, segs) {
 		return false, nil
 	}
@@ -255,12 +256,16 @@ func (rv Resolver) fleetOperatorRoute(caller, method string, segs []string) (boo
 	if err != nil || !found {
 		return false, err
 	}
-	return rv.fleetOperatorOver(caller, method, segs, tb)
+	return rv.fleetOperatorOver(ctx, caller, method, segs, tb)
 }
 
-func (rv Resolver) isFleetOperator(caller string) (bool, error) {
+func (rv Resolver) isFleetOperator(ctx context.Context, caller string) (bool, error) {
 	listed := false
-	for _, id := range rv.FleetOperators {
+	var ops []string
+	if rv.FleetOperators != nil {
+		ops = rv.FleetOperators(ctx)
+	}
+	for _, id := range ops {
 		if id == caller {
 			listed = true
 			break
@@ -276,16 +281,16 @@ func (rv Resolver) isFleetOperator(caller string) (bool, error) {
 	return !me.deleted.Valid && !me.parent.Valid && me.managedBy != "child", nil
 }
 
-func (rv Resolver) fleetCodexStopHookRoute(caller, method string, segs []string) (bool, error) {
+func (rv Resolver) fleetCodexStopHookRoute(ctx context.Context, caller, method string, segs []string) (bool, error) {
 	codex := len(segs) == 3 && segs[0] == "api" && segs[1] == "codex" && segs[2] == "stop-hook" && isGetOrHead(method)
 	trust := len(segs) == 4 && segs[0] == "api" && segs[1] == "codex" && segs[2] == "stop-hook" && segs[3] == "trust" && method == http.MethodPost
 	if !codex && !trust {
 		return false, nil
 	}
-	return rv.isFleetOperator(caller)
+	return rv.isFleetOperator(ctx, caller)
 }
 
-func (rv Resolver) scheduleReadAllows(caller string, mayCross bool, segs []string) (bool, error) {
+func (rv Resolver) scheduleReadAllows(ctx context.Context, caller string, mayCross bool, segs []string) (bool, error) {
 	shared, err := rv.isShareBot(caller)
 	if err != nil || shared {
 		return false, err
@@ -298,7 +303,7 @@ func (rv Resolver) scheduleReadAllows(caller string, mayCross bool, segs []strin
 		if role != "" {
 			return true, nil
 		}
-		fleet, err := rv.isFleetOperator(caller)
+		fleet, err := rv.isFleetOperator(ctx, caller)
 		if err != nil || fleet {
 			return fleet, err
 		}

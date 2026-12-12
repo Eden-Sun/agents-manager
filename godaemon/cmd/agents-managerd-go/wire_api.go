@@ -51,6 +51,7 @@ func wireAPI(c *core) error {
 		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
 	}
 	c.api.runtime.BotPromptPorts = c.apiBotPromptPorts()
+	wireAPIDeletes(c)
 	return apicore.Configure(c.api.runtime)
 }
 

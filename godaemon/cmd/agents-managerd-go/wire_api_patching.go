@@ -26,8 +26,8 @@ func (p apiPatching) FleetOperatorOver(ctx context.Context, caller string, targe
 	if d == nil || d.DB == nil {
 		return false, apiPortMissing("FleetOperatorOver")
 	}
-	rv := auth.Resolver{DB: d.DB, FleetOperators: p.c.fleetOperators(ctx)}
-	return rv.FleetOperatorOverPatch(caller, target)
+	rv := auth.Resolver{DB: d.DB, FleetOperators: p.c.fleetOperators}
+	return rv.FleetOperatorOverPatch(ctx, caller, target)
 }
 
 func (p apiPatching) LaunchRev(bot db.Bot) string {

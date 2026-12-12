@@ -132,8 +132,7 @@ func (c *core) openShadowAPI() error {
 	if _, err := shadowConfigPath(c); err != nil {
 		return err
 	}
-	cfg, err := config.Load(c.shadowRoot)
-	if err != nil {
+	if _, err := config.Load(c.shadowRoot); err != nil {
 		return err
 	}
 	token, err := shadowUIToken(c.shadowDir)
@@ -151,7 +150,7 @@ func (c *core) openShadowAPI() error {
 	deps.SetEmitter(nil)
 	deps.Configure(deps.Deps{
 		DB: c.conn, DataDir: c.shadowRoot, UIToken: token, ServiceTokens: services,
-		FleetOperators: cfg.Agents.FleetOperators, Upstream: shadowReject(),
+		FleetOperators: c.fleetOperators, Upstream: shadowReject(),
 		Standalone: true, Refuse: shadowRefuseRoute,
 	})
 	c.onShutdown = append(c.onShutdown, func() {
