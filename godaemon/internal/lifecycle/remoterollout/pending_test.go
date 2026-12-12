@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexasync"
@@ -202,29 +203,30 @@ func TestAWaiterGivesUpAtItsOwnDeadlineWithoutTouchingTheSlot(t *testing.T) {
 }
 
 func TestTheExecGetsOneSecondInsideATwoSecondRead(t *testing.T) {
-	p := pendingSetup(t)
-	var execLeft, limit int64
-	var outerLeft time.Duration
-	p.exec.hook = func(ctx context.Context) {
-		dl, _ := ctx.Deadline()
-		execLeft = int64(time.Until(dl))
-		limit, _ = ports.ExecOutputLimit(ctx)
-	}
-	p.r.d.IdentityEnv = func(ctx context.Context, host, name string) (map[string]string, bool) {
-		dl, _ := ctx.Deadline()
-		outerLeft = time.Until(dl)
-		return p.ids[host+"/"+name], true
-	}
-	p.want(t, "Remote question?=A/B", true, 1)
-	if execLeft <= int64(800*time.Millisecond) || execLeft > int64(time.Second) {
-		t.Fatalf("exec deadline %v", time.Duration(execLeft))
-	}
-	if outerLeft <= 1800*time.Millisecond || outerLeft > 2*time.Second {
-		t.Fatalf("outer deadline %v", outerLeft)
-	}
-	if limit != int64(TailBytes)+1 {
-		t.Fatalf("limit = %d", limit)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		p := pendingSetup(t)
+		var execDeadline, readDeadline time.Time
+		var limit int64
+		p.exec.hook = func(ctx context.Context) {
+			execDeadline, _ = ctx.Deadline()
+			limit, _ = ports.ExecOutputLimit(ctx)
+		}
+		p.r.d.IdentityEnv = func(ctx context.Context, host, name string) (map[string]string, bool) {
+			readDeadline, _ = ctx.Deadline()
+			return p.ids[host+"/"+name], true
+		}
+		start := time.Now()
+		p.want(t, "Remote question?=A/B", true, 1)
+		if want := start.Add(time.Second); !execDeadline.Equal(want) {
+			t.Errorf("exec deadline = %v, want %v", execDeadline, want)
+		}
+		if want := start.Add(2 * time.Second); !readDeadline.Equal(want) {
+			t.Errorf("read deadline = %v, want %v", readDeadline, want)
+		}
+		if limit != int64(TailBytes)+1 {
+			t.Fatalf("limit = %d", limit)
+		}
+	})
 }
 
 func TestASlowHostIsCutAtTheDeadlineAndTheTimeoutIsCached(t *testing.T) {

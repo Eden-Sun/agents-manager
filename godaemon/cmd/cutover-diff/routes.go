@@ -207,10 +207,6 @@ func translateRecords(r route, p *pool) []request {
 	}
 	for _, q := range integerEdges("limit") {
 		b.edges("", "", q)
-		value := strings.TrimPrefix(q, "limit=")
-		if slices.Contains([]string{"-1", "99999999999999999999", "abc", "", "1.5", "%2B1"}, value) {
-			b.out[len(b.out)-1].forwarded = true
-		}
 	}
 	b.edges("", "", "filter=retried", "filter=failed", "filter=rejected", "filter=", "filter=nope", "filter=failed&filter=retried")
 	b.edges("", "", textEdges("project_id")...)
