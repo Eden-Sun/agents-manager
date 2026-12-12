@@ -29,6 +29,7 @@ const (
 	retireHoldNameTaken          = "agent_name_taken: herdr refused to start `%s`; ownership is uncertain"
 	retireHoldClearedBody        = retireHoldCleared + " a later in-pane restart succeeded"
 	retireISOLayout              = "2006-01-02T15:04:05.000Z"
+	msgRetirePromote             = "the child has an open promote intent"
 	msgRetireGrace               = "child retirement grace period ends at %s"
 	msgRetireRefusedAction       = "daemon 沒有刪它：這顆是 AGM 的（%s），隱式退役要人決定。確定不要了就 `agm bot delete %s --confirm-supervisor`；還要用就查它的 pane 為什麼不見了"
 	sqlRetireSoftDelete          = `UPDATE bots SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL
@@ -39,6 +40,7 @@ const (
 	sqlRetireNoticeKey    = `SELECT event_key FROM supervisor_inbox
           WHERE supervisor_id=? AND kind='child_retire_refused' AND bot_id=? AND created_at >= ?
           ORDER BY created_at DESC, rowid DESC LIMIT 1`
+	sqlRetirePromote     = "SELECT 'open' FROM intents WHERE kind = 'promote' AND subject_id = ? AND status IN ('pending','running') LIMIT 1"
 	sqlRetireHold        = "SELECT body FROM supervisor_notes WHERE supervisor_id=? AND kind='child_retirement_hold' ORDER BY created_at DESC, rowid DESC LIMIT 1"
 	sqlRetireGrace       = "SELECT body FROM supervisor_notes WHERE supervisor_id=? AND kind='child_retirement_grace' ORDER BY created_at DESC, rowid DESC LIMIT 1"
 	sqlRetireGraceInsert = "INSERT INTO supervisor_notes (id, supervisor_id, kind, body, version, created_at) VALUES (?,?,?,?,1,?)"
@@ -232,6 +234,14 @@ func retireCmpTS(a, b string) int {
 }
 
 func RetirementBlockOn(ctx context.Context, q db.CoreConn, botID string) (*string, error) {
+	open, err := retireFirstString(ctx, q, sqlRetirePromote, botID)
+	if err != nil {
+		return nil, fmt.Errorf("read open promote intent: %w", err)
+	}
+	if open != nil {
+		reason := msgRetirePromote
+		return &reason, nil
+	}
 	hold, err := retireFirstString(ctx, q, sqlRetireHold, botID)
 	if err != nil {
 		return nil, err
