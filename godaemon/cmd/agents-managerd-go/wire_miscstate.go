@@ -43,6 +43,7 @@ func wireMiscState(c *core) error {
 		Snapshot: heldBotsSnapshot{c}.SnapshotWithHeldBots,
 		Snooze:   resetsnooze.Store{FS: c.rt.LocalFS, Dir: c.shadowRoot},
 		Now:      c.rt.Clock.Now,
+		NewTimer: c.rt.Clock.NewTimer,
 		Hosts:    c.pollableHosts,
 		Background: func(name string, fn func(context.Context)) {
 			c.rt.BgTasks.Go(c.lifetime(), name, fn)
