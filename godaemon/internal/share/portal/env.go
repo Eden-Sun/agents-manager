@@ -65,6 +65,7 @@ type Deps struct {
 	Env      Env
 	Embedded func(w http.ResponseWriter, r *http.Request, name string) bool
 	SvgCheck func(botID string, files []core.SvgListFile)
+	Shutdown <-chan struct{}
 }
 
 func (d Deps) wired() bool { return d.Store != nil && d.Locks != nil && d.Env != nil }
