@@ -80,9 +80,9 @@ Go 只處理 UI token 使用者；bot、child、service 的請求原樣轉 Rust�
 
 八條路由（六條寫入，加上 `GET …/lineage`、`…/lineage/stats`）都收使用者與 bot（`UserAndBot`，憑證錯誤與 service 由 Go 的認證層直接回）。同專案的 bot 能讀；寫入限使用者、母子模式的頂層 bot、expert 的 `manager`、AGM 角色（巡檢／協調者）與代班中的副管理者（`advisor`／`specialist`），其餘回 403 `role_required`。`claim` 的 `holder_bot_id` 是呼叫的 bot（使用者為 `null`）。兩條 `GET` 不分組，使用者一律由 Go 回；bot 的讀取要 `lineage` 群組開著才由 Go 回，沒開就轉 Rust。
 
-另外轉 Rust：帶 child spawn 憑證的請求（`deps` 一律轉）；axum 擷取器可能拒絕或解讀不同的 body、query；`create`／`advance` 的 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機。接線端以 `api/lineage.ConfigureTools(*tools.Cache)` 注入快取，目前還沒有人呼叫。
+另外轉 Rust：帶 child spawn 憑證的請求（`deps` 一律轉）；axum 擷取器可能拒絕或解讀不同的 body、query；`create`／`advance` 的 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機。`wire_projects_routes.go` 以 `ConfigureTools(c.hosts.tools)` 注入快取。
 
-Go 回寫 rollout token 時不更新 Rust 的記憶體讀數（`prompt_cache::record_session_total`），由 Rust 的週期讀取補上。
+回寫 rollout token 時，記憶體讀數記到 `c.lcTurn.ledger.PromptCache()`（`SetSessionTotals`）；Go 的 codex prompt cache 巡檢還沒有人呼叫，所以裡面目前沒有 run 可更新。Rust 的記憶體讀數（`prompt_cache::record_session_total`）不受影響，由 Rust 的週期讀取補上。
 
 ### drafts
 
@@ -138,7 +138,7 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 轉 Rust 的情形：沒有 `Configure` 或依賴不齊；專案 id 不是 UTF-8；`for` 重複、不是 UTF-8，或 `url.ParseQuery` 不收這個 query。
 
-還沒接進 core，群組開了也全部轉 Rust。接線呼叫 `peers.Configure(peers.Deps{Store, Clusters, Deputy, Agents, Hosts, Quotas, Identities, Clock})`，依賴不齊回 `false`：`Clusters` 給 `*expertcluster.Deps`、`Deputy` 給 `*relay.Deps`、`Agents` 給 `HerdrPort`、`Hosts` 給 `*hostauth.Manager`、`Quotas` 給 `*quota.Store`。
+接線在 `wire_projects_routes.go`（domain `projects_api`，排在 `api` 之後）：`Clusters`、`Deputy` 是 `wireAPIRelay` 組好的那一份，`Agents`＝`c.rt.HerdrPort`，`Hosts`＝`c.hosts.auth`，`Quotas`＝`c.run.quotaStore`。quota.Store 或它的身份來源沒接、`c.lcObs.peers.quotas` 與 `c.run.quotaStore` 不是同一顆、或 `HerdrPort` 的模式不一致時不 `Configure`；目前 quota.Store 還沒有人建，所以一律轉 Rust。
 
 ## 入口
 
@@ -258,7 +258,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 轉 Rust 的條件：群組沒開、沒 `Configure`、path 不是 UTF-8、commit 的 body 是 axum 可能拒絕的形式。
 - 接線：`projgit.New(projgit.Deps{DB, Auth, Exec, Remote})` 成功後 `projgit.Configure(service)`。依賴缺少、或 `Auth`／`Exec` 的 `PortMode` 不是 live 時 `New` 回錯，shadow／replay 因此不會對真的工作目錄執行 git。`Remote` 回主機設定（`hostauth.Manager.Resolve` 的 `Cfg`）。
 - 寫入的 git 指令不跟著呼叫端斷線中止（避免留下 `index.lock`），斷線後不再執行下一步。
-- 尚未接：core 沒有呼叫 `Configure`，目前四條一律轉 Rust。
+- core 由 `wire_projects_routes.go` 呼叫 `Configure`；影子模式的 `HostExec` 不是 live，`New` 回錯，四條轉 Rust。`Remote` 與 GitHub 偵測共用 `c.remoteHostCfg`（`c.hosts.auth.Resolve`，跟 fence 同一個來源）。
 
 ## P3 事件匯流排與 `/ws`（P3-0d，`internal/eventbus`、`internal/ws`）
 
