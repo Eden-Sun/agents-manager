@@ -109,7 +109,7 @@ func (b *browser) run(ctx context.Context, timeout time.Duration, args ...string
 		return "", errors.New("agent-browser timed out")
 	case err != nil:
 		return "", fmt.Errorf("agent-browser spawn failed: %w", err)
-	case res.ExitCode == 127 && res.Stderr == notInstalled:
+	case res.ExitCode == 127 && strings.TrimSpace(res.Stderr) == notInstalled:
 		return "", errors.New("agent-browser spawn failed: No such file or directory (os error 2)")
 	case res.ExitCode != 0:
 		first, _, _ := strings.Cut(utf8lossy.String([]byte(res.Stderr)), "\n")
@@ -122,17 +122,21 @@ func (b *browser) run(ctx context.Context, timeout time.Duration, args ...string
 }
 
 func (b *browser) close(ctx context.Context) error {
-	_, err := b.run(context.WithoutCancel(ctx), closeBudget, "close")
+	_, err := b.run(ctx, closeBudget, "close")
 	return err
 }
 
 func (s *Service) fetchClaude(ctx context.Context, t target) snapshot {
 	b := s.newBrowser(ctx)
+	b.cleanStale(ctx, t.statePath)
 	_ = b.close(ctx)
 	page, outcome, err := b.read(ctx, t.statePath)
-	if closeErr := b.close(ctx); closeErr != nil {
+	if closeErr := b.close(context.WithoutCancel(ctx)); closeErr != nil {
 		slog.Warn("claude console balance: close failed", "error", closeErr)
 	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeBudget)
+	defer cancel()
+	_ = s.Files.Remove(cleanupCtx, stateTempPath(t.statePath))
 	switch {
 	case err != nil:
 		return snapshot{status: statusError, reason: err.Error()}
@@ -187,9 +191,34 @@ func (b *browser) read(ctx context.Context, statePath string) (billing, parseOut
 	return billing{}, parseFailed, nil
 }
 
+func stateTempPath(statePath string) string {
+	return filepath.Join(filepath.Dir(statePath), fmt.Sprintf(".%s.tmp%d", filepath.Base(statePath), os.Getpid()))
+}
+
+func (b *browser) cleanStale(ctx context.Context, statePath string) {
+	dir := filepath.Dir(statePath)
+	prefix := "." + filepath.Base(statePath) + ".tmp"
+	own := filepath.Base(stateTempPath(statePath))
+	entries, err := b.s.Files.ReadDir(ctx, dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		suffix, ok := strings.CutPrefix(name, prefix)
+		if !ok || name == own || suffix == "" || strings.Trim(suffix, "0123456789") != "" {
+			continue
+		}
+		info, err := entry.Info()
+		if err == nil && info.Mode().IsRegular() {
+			_ = b.s.Files.Remove(ctx, filepath.Join(dir, name))
+		}
+	}
+}
+
 func (b *browser) saveState(ctx context.Context, statePath string) (err error) {
 	files := b.s.Files
-	tmp := filepath.Join(filepath.Dir(statePath), fmt.Sprintf(".%s.tmp%d", filepath.Base(statePath), os.Getpid()))
+	tmp := stateTempPath(statePath)
 	defer func() {
 		if err != nil {
 			_ = files.Remove(context.WithoutCancel(ctx), tmp)

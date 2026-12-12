@@ -363,6 +363,7 @@
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
+| misc | 關閉瀏覽器後再清一次暫存檔 | 原流程 | 固定 |
 
 ## 11. 等 Rust 建置恢復才能做
 
