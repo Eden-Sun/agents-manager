@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -162,6 +163,7 @@ type env struct {
 	probe    *portstest.FakePaneProbe
 	rec      *recorder
 	unported *Unported
+	gaps     *gaps
 	roots    RootDeps
 	clients  RunClients
 	counts   *lcaux.BackgroundCounts
@@ -175,7 +177,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, store: store, home: home, rec: &recorder{}, unported: NewUnported()}
+	e := &env{t: t, store: store, home: home, rec: &recorder{}, unported: NewUnported(), gaps: &gaps{calls: map[string]int{}}}
 	e.auth = hostauth.New(home, hostauth.Hooks{})
 	e.auth.Apply([]hosts.HostCfg{{Name: "far", SSH: "far.example", HerdrSession: "am"}})
 	log := portstest.NewCallLog()
@@ -188,7 +190,7 @@ func newEnv(t *testing.T) *env {
 		"local/cc1": {Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.cc1", "CODEX_HOME": "~/idcx"}},
 		"far/ag1":   {Name: "ag1", Kind: "agy", Env: map[string]string{"HOME": "~/ag1"}},
 	}}
-	e.roots = RootDeps{Store: store, Files: localfs.New(), Identities: ids, Remote: e.unported}
+	e.roots = RootDeps{Store: store, Files: localfs.New(), Identities: ids, Remote: e.gaps}
 	e.clients = RunClients{Store: store, Hosts: e.auth, Sessions: fakeSessions{}, Herdr: e.herdr}
 	return e
 }
@@ -241,7 +243,7 @@ func (e *env) transcriptHost() transcript.Host {
 	return NewTranscriptHost(TranscriptDeps{
 		Clients: e.clients, Roots: e.roots, Homes: e.auth, Exec: portstest.NewFakeHostExecPort(portstest.NewCallLog()),
 		Probe: e.probe, Sink: e.sink, Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec,
-		Child: e.unported, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.unported,
+		Child: e.gaps, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.gaps,
 	})
 }
 
@@ -250,8 +252,8 @@ func (e *env) hookHost() hookproc.Host {
 	return NewHookHost(HookDeps{
 		Roots: e.roots, Hosts: e.auth, Sink: e.sink, Messages: e.rec, Queue: e.rec, KeepWarm: e.rec, Loss: e.rec,
 		Nudges: e.rec, Reconcile: e.rec, Progress: e.rec, Claims: e.rec, Owed: e.rec, Tools: nil, Quotas: store,
-		QuotaIDs: quotaIDs{}, Limits: e.rec, Agy: e.unported, Notices: e.rec, Permission: e.unported, Asks: e.unported,
-		LimitHits: e.unported, APIErrors: e.unported, Statusline: e.unported, Background: e.unported,
+		QuotaIDs: quotaIDs{}, Limits: e.rec, Agy: e.gaps, Notices: e.rec, Permission: e.gaps, Asks: e.gaps,
+		LimitHits: e.unported, APIErrors: e.unported, Statusline: e.gaps, Background: e.gaps,
 	})
 }
 
@@ -295,7 +297,7 @@ func TestRootsResolveBotEnvOverIdentityOverTheDefault(t *testing.T) {
 	if _, ok := e.roots.AgyHome(ctx, e.bot("ba")); ok {
 		t.Fatal("a remote agy home without a cached host HOME must stay unknown")
 	}
-	eq(t, e.unported.Calls("hosts.cached_home"), 1, "the cached-home gap was asked")
+	eq(t, e.gaps.calls["hosts.cached_home"], 1, "the cached-home gap was asked")
 }
 
 func TestTranscriptAllowedOnlyUnderTheBotsOwnRoots(t *testing.T) {
@@ -564,7 +566,7 @@ func TestRecordRuntimeWritesTheModelTheTranscriptShows(t *testing.T) {
 	if e.run("rk").RuntimeModel != nil {
 		t.Fatal("a child's runtime was recorded although its settings could not follow")
 	}
-	eq(t, e.unported.Calls("child_runtime.follow"), 1, "the follow gap was asked")
+	eq(t, e.gaps.calls["child_runtime.follow"], 1, "the follow gap was asked")
 }
 
 func TestRecordStatusEstimatesTheAgyContextFromTheTranscript(t *testing.T) {
@@ -658,24 +660,46 @@ func TestUnportedPathsRefuseInsteadOfReportingSuccess(t *testing.T) {
 	ctx := context.Background()
 	h := e.hookHost()
 	for name, err := range map[string]error{
-		"permission": h.ObservePermissionNotification(ctx, e.run("r"), time.Now()),
-		"asks":       h.AfterTurnEnd(ctx, hookrecvBody(), nil, "t1"),
-		"claude":     h.MarkClaudeLimitHit(ctx, e.bot("b"), "limit"),
-		"agy":        h.MarkAgyLimitHit(ctx, e.bot("ba"), "limit"),
+		"claude": h.MarkClaudeLimitHit(ctx, e.bot("b"), "limit"),
+		"agy":    h.MarkAgyLimitHit(ctx, e.bot("ba"), "limit"),
 	} {
 		if !errors.Is(err, ErrUnported) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
 	h.AfterAPIStopFailure("b", "r")
-	h.AdoptStatuslineModel(ctx, e.run("r"), nil)
-	h.BackgroundStop(ctx, e.run("r"), nil)
-	eq(t, h.AgyContextWindow(ctx), AgyContextWindowDefault, "agy window falls back to the Rust default")
-	for _, what := range []string{"lifecycle.api_error_nudge.after_stop_failure", "claude_live/agy_live.adopt_statusline_model",
-		"runners.background_hook.on_stop", "config.agy.context_window_tokens"} {
-		eq(t, e.unported.Calls(what), 1, what)
-	}
+	eq(t, e.unported.Calls("lifecycle.api_error_nudge.after_stop_failure"), 1, "the nudge gap was asked")
 }
+
+type gaps struct{ calls map[string]int }
+
+func (g *gaps) hit(what string) error {
+	g.calls[what]++
+	return ErrUnported
+}
+
+func (g *gaps) CachedHome(context.Context, string) (string, bool) {
+	_ = g.hit("hosts.cached_home")
+	return "", false
+}
+
+func (g *gaps) Follow(context.Context, ports.BotID, *string, *string) error {
+	return g.hit("child_runtime.follow")
+}
+
+func (g *gaps) AgyContextWindow(context.Context) uint64 { return config.AgyContextWindowDefault }
+
+func (g *gaps) ObservePermissionNotification(context.Context, db.Run, time.Time) error {
+	return g.hit("permission")
+}
+
+func (g *gaps) AfterTurnEnd(context.Context, hookrecv.HookBody, *string, string) error {
+	return g.hit("asks")
+}
+
+func (g *gaps) AdoptStatuslineModel(context.Context, db.Run, any) { _ = g.hit("statusline") }
+
+func (g *gaps) BackgroundStop(context.Context, db.Run, any) { _ = g.hit("background") }
 
 func TestTheWrittenSQLIsVerbatimFromTheRustSources(t *testing.T) {
 	collapse := func(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -692,5 +716,3 @@ func TestTheWrittenSQLIsVerbatimFromTheRustSources(t *testing.T) {
 		}
 	}
 }
-
-func hookrecvBody() hookrecv.HookBody { return hookrecv.HookBody{BotID: "b"} }

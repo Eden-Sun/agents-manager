@@ -21,7 +21,7 @@ type Observer struct {
 
 func (o *Observer) Retain(_ context.Context, active []string) {
 	if o.Jobs != nil {
-		o.Jobs.Counts.RetainRuns(active)
+		o.Jobs.RetainRuns(active)
 	}
 	o.Bases.RetainRuns(active)
 	o.AgyLive.Banners.RetainRuns(active)

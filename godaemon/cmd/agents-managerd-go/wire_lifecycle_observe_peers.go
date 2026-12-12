@@ -11,9 +11,12 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/agybusy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/childruntime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observewire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -81,45 +84,40 @@ type obsResolved struct {
 }
 
 var obsFallbackNotes = map[string]string{
-	"hosts":          "W6 #2525：hostauth.Manager 未指派，主機一律視為未連線",
-	"sessions":       "W6 #2525：hostwire.Sessions 未指派，pane 一律找不到 session",
-	"identities":     "W6 #2525：identities（ForHost／LocalHome）未指派，身份 home 一律未知",
-	"remoteHomes":    "W6 #2525：hostauth.Manager.CachedHome 未指派，遠端 home 一律未知",
-	"hostHomes":      "W6 #2525：hostauth.Manager.Home 未指派",
-	"tools":          "W6 #2525：tools.Cache 沒有匯出整張表（HostTools／utc_offset_secs），暫回空表",
-	"queue":          "W1B #2519：queue.Service 未指派",
-	"nudges":         "W1B #2519：resume nudger 未指派",
-	"owed":           "W1B #2519：owed deliveries 未指派",
-	"keepWarm":       "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 c.lcTurn.keepWarm",
-	"cacheClock":     "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 cacheclock.Clock 單一實例 c.lcTurn.ledger",
-	"loss":           "W1A #2518：start.Service（ContextLost）未指派",
-	"interrupts":     "W1A #2518：stop.Service 未指派",
-	"background":     "W1A #2518：背景工作計數未指派",
-	"alerts":         "W1A #2518：child alerts 未指派",
-	"messages":       "W1D #2529：messages.Service 未指派",
-	"progress":       "W1D #2529：poller.Service（ArmProgress）未指派",
-	"reconcile":      "W2 #2521：reconcile.Runner.ScheduleDeferredPass 未指派，暫不排延後 pass",
-	"claims":         "W1D #2529：judge.CollisionSpawner 缺 CheckClaimCollision 介面，暫不查撞單",
-	"limits":         "W1D #2529：judge 的 NoteCleared 未指派，清撞限後不通知 judge",
-	"notices":        "W1B #2519：delivery.CodexNotices 缺 ScheduleCodexNoticeCapture 介面，暫不排擷取",
-	"blocked":        "W1A #2518：pending_question 的 blocked reason 表未移植，暫視為沒有",
-	"quotaIDs":       "W2 #2521：quota.Identities 未指派，身份一律未知",
-	"quotas":         "W2 #2521：quota.Store 單一實例未指派，暫用 observe 自建的一顆（只寫 shadow DB）",
-	"agyBusy":        "W1D #2539：agybusy.Tracker 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
-	"relays":         "W1B #2519：agentrelay.Store 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
-	"permission":     "#2540：observe_claude_permission_notification 未進 main，回 Unported",
-	"asks":           "#2540：ask_answers.after_turn_end 未進 main，回 Unported",
-	"limitHits":      "#2540：turn_error 的 claude／agy 撞限未進 main，回 Unported",
-	"apiErrors":      "#2540：api_error_nudge 未進 main，不補續行提示",
-	"statusline":     "#2540：adopt_statusline_model 未進 main，不校正 runtime_model",
-	"backgroundHook": "#2540：background_hook 未進 main，不記 background_tasks",
-	"child":          "#2540：child_runtime::follow 未進 main，回 Unported",
-	"rt.EventSink":   "W8 #2526",
-	"rt.TurnClose":   "W1E #2530",
-	"rt.PaneProbe":   "W6 #2525",
+	"hosts":        "W6 #2525：hostauth.Manager 未指派，主機一律視為未連線",
+	"sessions":     "W6 #2525：hostwire.Sessions 未指派，pane 一律找不到 session",
+	"identities":   "W6 #2525：identities（ForHost／LocalHome）未指派，身份 home 一律未知",
+	"remoteHomes":  "wireLifecycleObserve 指派 hostauth.Manager.CachedHome；未指派時遠端 home 一律未知",
+	"hostHomes":    "W6 #2525：hostauth.Manager.Home 未指派",
+	"tools":        "W6 #2525：tools.Cache 沒有匯出整張表（HostTools／utc_offset_secs），暫回空表",
+	"queue":        "W1B #2519：queue.Service 未指派",
+	"nudges":       "W1B #2519：resume nudger 未指派",
+	"owed":         "W1B #2519：owed deliveries 未指派",
+	"keepWarm":     "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 c.lcTurn.keepWarm",
+	"cacheClock":   "W1E #2530：wireLifecycleTurn 未經 bindTurn 交出 cacheclock.Clock 單一實例 c.lcTurn.ledger",
+	"loss":         "W1A #2518：start.Service（ContextLost）未指派",
+	"interrupts":   "W1A #2518：stop.Service 未指派",
+	"background":   "W1A #2518：背景工作計數未指派",
+	"alerts":       "W1A #2518：child alerts 未指派",
+	"messages":     "W1D #2529：messages.Service 未指派",
+	"progress":     "W1D #2529：poller.Service（ArmProgress）未指派",
+	"reconcile":    "W2 #2521：reconcile.Runner.ScheduleDeferredPass 未指派，暫不排延後 pass",
+	"claims":       "W1D #2529：judge.CollisionSpawner 缺 CheckClaimCollision 介面，暫不查撞單",
+	"limits":       "W1D #2529：judge 的 NoteCleared 未指派，清撞限後不通知 judge",
+	"notices":      "W1B #2519：delivery.CodexNotices 缺 ScheduleCodexNoticeCapture 介面，暫不排擷取",
+	"blocked":      "W1A #2518：pending_question 的 blocked reason 表未移植，暫視為沒有",
+	"quotaIDs":     "W2 #2521：quota.Identities 未指派，身份一律未知",
+	"quotas":       "W2 #2521：quota.Store 單一實例未指派，暫用 observe 自建的一顆（只寫 shadow DB）",
+	"agyBusy":      "W1D #2539：agybusy.Tracker 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
+	"relays":       "W1B #2519：agentrelay.Store 單一實例未指派，暫用 observe 自建的一顆（送達端看不到）",
+	"limitHits":    "L5（#2564）：turn_error 的 mark_claude_limit_hit／mark_agy_limit_hit 尚無 Go 實作，回 Unported",
+	"apiErrors":    "L5（#2564）：api_error_nudge 的 after_stop_failure 尚無 Go 實作，不補續行提示",
+	"rt.EventSink": "W8 #2526",
+	"rt.TurnClose": "W1E #2530",
+	"rt.PaneProbe": "W6 #2525",
 }
 
-var obsUnported2540 = []string{"permission", "asks", "limitHits", "apiErrors", "statusline", "backgroundHook", "child"}
+var obsUnported = []string{"limitHits", "apiErrors"}
 
 func (p *obsPeers) bindTurn(ledger *cacheclock.Clock, warm observewire.WarmCompacts) {
 	p.mu.Lock()
@@ -234,7 +232,7 @@ func (h *obsHooks) resolve() obsResolved {
 		}
 		r.relays = h.fallbackRelays
 	}
-	for _, name := range obsUnported2540 {
+	for _, name := range obsUnported {
 		gap(name)
 	}
 	return r
@@ -270,10 +268,7 @@ func (a obsIdentities) LocalHome() string {
 	return ""
 }
 
-type obsRemoteHomes struct {
-	peers    *obsPeers
-	fallback observewire.RemoteHomes
-}
+type obsRemoteHomes struct{ peers *obsPeers }
 
 func (a obsRemoteHomes) CachedHome(ctx context.Context, host string) (string, bool) {
 	a.peers.mu.RLock()
@@ -282,7 +277,31 @@ func (a obsRemoteHomes) CachedHome(ctx context.Context, host string) (string, bo
 	if r != nil {
 		return r.CachedHome(ctx, host)
 	}
-	return a.fallback.CachedHome(ctx, host)
+	obsPeerMissing("remoteHomes")
+	return "", false
+}
+
+type obsCachedHomes struct{ auth *hostauth.Manager }
+
+func (a obsCachedHomes) CachedHome(_ context.Context, host string) (string, bool) {
+	return a.auth.CachedHome(host)
+}
+
+type obsAgyWindow struct{ cfg *config.Store }
+
+func (a obsAgyWindow) AgyContextWindow(context.Context) uint64 {
+	cfg, err := a.cfg.Get()
+	if err != nil {
+		slog.Warn("config unreadable; using the default agy context window", "error", err)
+		return config.AgyContextWindowDefault
+	}
+	return cfg.Agy.ContextWindowTokens
+}
+
+type obsChild struct{ io liveIO }
+
+func (o obsChild) Follow(ctx context.Context, bot ports.BotID, model, effort *string) error {
+	return childruntime.Follow(ctx, o.io.c.store, o.io.emit, bot, model, effort)
 }
 
 type obsLimits struct{ d runquota.ClearDeps }
