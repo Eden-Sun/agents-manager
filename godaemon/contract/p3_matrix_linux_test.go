@@ -142,6 +142,9 @@ func TestP3ScopeMatrixAgreesWithRust(t *testing.T) {
 		if answers405(owned, rust, c) && c.Principal == "user" && want.status != http.StatusMethodNotAllowed {
 			t.Errorf("%s: Go answers 405 for this method, but Rust answered the user with %s", name, denial(want))
 		}
+		if answers405(owned, rust, c) && c.Principal == "user" && sent {
+			t.Errorf("%s: Go answers 405 for this user request, but forwarded it to Rust", name)
+		}
 		if errorBody(direct, want) != errorBody(behind, got) {
 			owner := "Go"
 			if isPending {

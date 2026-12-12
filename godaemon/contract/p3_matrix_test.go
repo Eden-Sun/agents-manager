@@ -241,3 +241,38 @@ func TestP3GroupsComeFromTheRouteRegistry(t *testing.T) {
 		t.Error("the P3 matrix must enable every registered group, not a hand-written list")
 	}
 }
+
+func TestRustRoutesAreInTheScopeMatrix(t *testing.T) {
+	cases, err := LoadCases(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inMatrix := map[string]bool{}
+	for _, c := range cases {
+		inMatrix[routeKey(c.Method, c.Path)] = true
+	}
+	var missing []string
+	for key := range rustMethods(t) {
+		if !inMatrix[key] {
+			missing = append(missing, key)
+		}
+	}
+	sort.Strings(missing)
+	for _, key := range missing {
+		t.Errorf("Rust serves %s but scope_matrix.json has no row for it", key)
+	}
+}
+
+func TestGoRoutesAreInRust(t *testing.T) {
+	rust := rustMethods(t)
+	var extra []string
+	for key := range goOwnedRoutes() {
+		if key != "GET /healthz" && !rust[key] {
+			extra = append(extra, key)
+		}
+	}
+	sort.Strings(extra)
+	for _, key := range extra {
+		t.Errorf("Go registers %s but the Rust parser found no such route: the parser missed it, or Go serves a route Rust does not have", key)
+	}
+}
