@@ -393,7 +393,7 @@ func TestAPIBotPeersFailClosedUntilTheirOwnersWireThem(t *testing.T) {
 	c.state.Startup.SetReady(false)
 	_ = apibotStep(t, c).run(ctx)
 	peers := c.apibot.peers
-	want := []string{"peers.Messages"}
+	want := []string{}
 	if got := peers.missing(); !slices.Equal(got, want) {
 		t.Fatalf("unwired peers = %v, want %v", got, want)
 	}

@@ -41,14 +41,17 @@ func hasLoop(c *core, name string) bool {
 	return false
 }
 
-func TestSchedulesStaysOnRustUntilEveryHostDependencyIsWired(t *testing.T) {
+func TestSchedulesBuildsItsLiveHostInTheShadowAssembly(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
-	if c.schedules.live != nil || apischedules.ConfiguredHost() != nil {
-		t.Fatal("an incomplete host must leave the schedules group on Rust")
+	if c.schedules.live == nil || apischedules.ConfiguredHost() == nil {
+		t.Fatal("the shadow assembly wires every schedules source, so the live host must exist")
 	}
-	if hasLoop(c, "schedules-poller") {
-		t.Fatal("no poller without a live host")
+	if !hasLoop(c, "schedules-poller") {
+		t.Fatal("the poller must be registered with the live host")
+	}
+	if !hasLoop(c, "agy-copy-sweep") {
+		t.Fatal("the agy copy sweep must be registered with the base service")
 	}
 }
 
@@ -141,15 +144,15 @@ func TestSchedulesWritesReachGoOnlyWithALiveHost(t *testing.T) {
 		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
 		return w.Code
 	}
-	if code := post(); code != http.StatusTeapot || hits != 1 {
-		t.Fatalf("placeholder-free but incomplete host must proxy: %d hits=%d", code, hits)
+	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
+		t.Fatalf("the shadow assembly's live host must serve the write in Go: %d hits=%d", code, hits)
 	}
 	fakeSchedulesSources(t)
 	c.loops = nil
 	if err := wireSchedules(c); err != nil {
 		t.Fatal(err)
 	}
-	if code := post(); code != http.StatusUnprocessableEntity || hits != 1 {
+	if code := post(); code != http.StatusUnprocessableEntity || hits != 0 {
 		t.Fatalf("with a live host Go must serve the write: %d hits=%d", code, hits)
 	}
 }
@@ -162,15 +165,15 @@ func TestScheduleTransitionCarriesEveryPushField(t *testing.T) {
 	var _ schedules.Pusher = schedulePush{}
 }
 
-func TestShadowSchedulesSourcesNeverClassifyAndKeepFromBasePending(t *testing.T) {
+func TestShadowSchedulesSourcesNeverClassifyAndBuildTheBaseService(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
 	src := schedulesFrom(c)
 	if _, ok := src.Model.(schedules.Unclassified); !ok {
 		t.Fatalf("shadow model = %T, want the never-classify model", src.Model)
 	}
-	if _, ok := src.Base.(*schedules.BaseNotPorted); !ok {
-		t.Fatalf("base dispatcher = %T", src.Base)
+	if _, ok := src.Base.(*schedules.BaseService); !ok {
+		t.Fatalf("base dispatcher = %T, want the wired base service", src.Base)
 	}
 	c.rt.Mode = ports.ModeLive
 	if schedulesFrom(c).Model != nil {

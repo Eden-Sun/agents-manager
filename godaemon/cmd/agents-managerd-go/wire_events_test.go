@@ -116,36 +116,42 @@ func TestEveryOpenEventInputIsListedWithItsOwner(t *testing.T) {
 	c := shadowCore(t, nil)
 	fields := reflect.TypeOf(c.events.in)
 	wired := []string{"Prompt", "ChildAlerts", "DefaultConnected", "Exits", "SyncDefault", "HookProcessor", "StatusProcessor", "Receipt", "Sessions", "RunSessions", "Restart", "MainSession", "MainConnected", "RefreshHerdrVersion", "Nudge", "Queue", "ObserveRunScreen", "RetainRunState"}
-	if got := len(c.events.openInputs()); got != fields.NumField()-len(wired) || got != len(pendingEventInputs) {
-		t.Fatalf("only W1A's, lifecycle observe's and W6's host inputs are wired so far: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
+	if got := len(c.events.openInputs()); got != 0 || got != len(pendingEventInputs) {
+		t.Fatalf("every event input is wired in the shadow assembly: open=%d fields=%d pending=%d", got, fields.NumField(), len(pendingEventInputs))
 	}
 	for _, name := range wired {
+		if _, ok := fields.FieldByName(name); !ok {
+			t.Fatalf("events.in.%s is not a field", name)
+		}
 		if slices.Contains(c.events.openInputs(), name) {
-			t.Fatalf("events.in.%s must be wired by W1A, lifecycle observe or W6", name)
+			t.Fatalf("events.in.%s must be wired in the shadow assembly", name)
 		}
 	}
-	if got := openFields(c.events.status); len(got) != reflect.TypeOf(c.events.status).NumField() || len(got) != len(pendingStatusInputs) {
-		t.Fatalf("no domain hands the bot_status projection its inputs yet: open=%v pending=%d", got, len(pendingStatusInputs))
+	if got := openFields(c.events.status); len(got) != 0 || len(got) != len(pendingStatusInputs) {
+		t.Fatalf("every bot_status input is wired in the shadow assembly: open=%v pending=%d", got, len(pendingStatusInputs))
 	}
-	if c.events.project != nil {
-		t.Fatal("the bot_status projection must not exist while its inputs are open")
+	if c.events.project == nil {
+		t.Fatal("the bot_status projection must exist once its inputs are wired")
 	}
-	if c.events.runtime != nil {
-		t.Fatal("the status path, close handler, worker and global loop must not exist while inputs are open")
+	if c.events.runtime == nil {
+		t.Fatal("the status path, close handler, worker and global loop must exist once inputs are wired")
 	}
+	var w8names []string
 	for _, l := range c.loops {
 		if knownLoops[l.name] == "W8" {
-			t.Fatalf("loop %s must not be registered while inputs are open", l.name)
+			w8names = append(w8names, l.name)
 		}
 	}
-	c.events.in.SessionPause = pauseStub{}
+	if want := []string{"events-global", "hook-inbox-worker", "status-repair", "title-poller", "claude-session-watch", "upstream-update", "update-watcher"}; !reflect.DeepEqual(w8names, want) {
+		t.Fatalf("W8 loops = %v, want %v", w8names, want)
+	}
+	pendingEventInputs["SessionPause"] = "test"
+	t.Cleanup(func() { delete(pendingEventInputs, "SessionPause") })
 	err := c.validate()
 	if err == nil || !strings.Contains(err.Error(), "events.in.SessionPause 已接上，請把它從 pendingEventInputs 移除") {
 		t.Fatalf("a wired input still listed as pending must fail validation, got %v", err)
 	}
-	owner := pendingEventInputs["SessionPause"]
 	delete(pendingEventInputs, "SessionPause")
-	t.Cleanup(func() { pendingEventInputs["SessionPause"] = owner })
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -608,6 +614,8 @@ func eventsLoopCount(c *core) int {
 func TestEventsRuntimeIsBuiltOnceEveryInputIsWired(t *testing.T) {
 	c := shadowCore(t, func(o *options) { o.shadowRun = true })
 	seedRunningBot(t, c)
+	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return knownLoops[l.name] == "W8" })
+	c.events.runtime = nil
 	stub := wireEveryEventInput(t, c)
 	rt := c.events.runtime
 	if rt == nil || rt.status == nil || rt.closer == nil || rt.global == nil || rt.worker == nil || rt.statusLines == nil {

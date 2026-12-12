@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,13 +43,14 @@ INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, start
 	}); err != nil {
 		t.Fatal(err)
 	}
+	c.lcSend.peers.ResumeGate = nil
 	_, err := c.lcSend.send.Orchestrator.Prompt(ctx, "b", "hello", "crid-1")
 	var lc *ports.LcError
 	if !errors.As(err, &lc) {
 		t.Fatalf("a prompt with no maintenance port must be refused, got %v", err)
 	}
-	if len(c.lcSend.send.Missing()) == 0 {
-		t.Fatal("unwired peers must be listed")
+	if got := c.lcSend.send.Missing(); !slices.Equal(got, []string{"ResumeGate"}) {
+		t.Fatalf("Missing() = %v, want exactly the pulled ResumeGate", got)
 	}
 	if n := c.deny.Calls(); n != 0 {
 		t.Fatalf("the refused prompt reached out %d times", n)
@@ -75,8 +77,8 @@ func TestSendEventInputsReachTheSendServices(t *testing.T) {
 	if left := c.state.Background.Unfinished(); len(left) != 1 {
 		t.Fatalf("the idle edge must schedule the deferred apply: %v", left)
 	}
-	if gaps := c.lcSend.gaps(); len(gaps) == 0 {
-		t.Fatal("unwired peers must be listed as gaps")
+	if gaps := c.lcSend.gaps(); len(gaps) != 0 {
+		t.Fatalf("every send peer is wired in the shadow assembly, gaps = %v", gaps)
 	}
 	if _, armed := c.lcSend.send.Nudger.ArmedRun("nobody"); armed {
 		t.Fatal("poking a bot with no armed nudge must not arm one")
