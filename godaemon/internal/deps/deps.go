@@ -296,7 +296,7 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
 				serve(d)
-			} else if d.Standalone || rustReady(d.Upstream, w, r) {
+			} else {
 				whileReadable(&d, w, r, serve)
 			}
 		})

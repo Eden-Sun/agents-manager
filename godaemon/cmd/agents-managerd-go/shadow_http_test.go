@@ -71,7 +71,7 @@ func TestShadowModeNeverOpensTheLiveDataDirNorReachesTheLiveUpstream(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, []string{"--port", strconv.Itoa(port), "--data-dir", opts.dataDir, "--upstream", up.URL, "--shadow-db", opts.shadowDB})
+		done <- serve(ctx, []string{"--port", strconv.Itoa(port), "--data-dir", opts.dataDir, "--shadow-db", opts.shadowDB})
 	}()
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	deadline := time.Now().Add(20 * time.Second)

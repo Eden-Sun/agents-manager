@@ -11,7 +11,6 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
 
 func TestOnlyResponsesGoProducedCarryTheServedByHeader(t *testing.T) {
@@ -77,19 +76,5 @@ func TestOnlyResponsesGoProducedCarryTheServedByHeader(t *testing.T) {
 	}
 	if len(asked) != 0 {
 		t.Fatalf("Rust saw the client's own header: %v", asked)
-	}
-}
-
-func TestARelayedReadinessAnswerIsNotMarkedAsGo(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "testgroup")
-	for ready, want := range map[bool]string{false: "", true: "go"} {
-		configure(t, &rust{ready: ready})
-		r := httptest.NewRequest("POST", "/test/write", nil)
-		r.Header.Set("X-AM-Token", routeToken)
-		w := httptest.NewRecorder()
-		deps.MarkServed(routes.Handler(http.NotFoundHandler())).ServeHTTP(w, r)
-		if got := w.Header().Get(deps.ServedByHeader); got != want {
-			t.Errorf("ready=%v: %d carries %q, want %q", ready, w.Code, got, want)
-		}
 	}
 }

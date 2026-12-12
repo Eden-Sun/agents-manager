@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/proxy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -91,23 +90,6 @@ func TestBrowserOriginAndLanHostAreServedByGo(t *testing.T) {
 	}
 }
 
-func TestWriteRouteWaitsForRust(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "testgroup")
-	up := &rust{}
-	configure(t, up)
-	w := send("POST", "/test/write", "127.0.0.1", "Origin", "http://127.0.0.1")
-	if w.Code != 503 || w.Body.String() != startingBody || w.Header().Get("Retry-After") != "1" || w.Header().Get("Content-Type") != "application/json" {
-		t.Fatal(w.Code, w.Body, w.Header())
-	}
-	up.ready = true
-	if w := send("POST", "/test/write", "127.0.0.1"); w.Code != 200 || w.Body.String() != "go:payload" {
-		t.Fatal(w.Code, w.Body)
-	}
-	if strings.Join(up.seen, ",") != "GET /api/healthz,GET /api/healthz" {
-		t.Fatal(up.seen)
-	}
-}
-
 func TestWriteRouteForwardsWithoutProbingWhenOffOrNotAUser(t *testing.T) {
 	up := &rust{ready: true}
 	configure(t, up)
@@ -117,19 +99,5 @@ func TestWriteRouteForwardsWithoutProbingWhenOffOrNotAUser(t *testing.T) {
 	send("POST", "/test/write", "127.0.0.1", "X-AM-Token", "wrong")
 	if strings.Join(up.seen, ",") != "POST /test/write,POST /test/write" {
 		t.Fatal(up.seen)
-	}
-}
-
-func TestWriteRouteRefusesWhenRustIsDown(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "testgroup")
-	dead := httptest.NewServer(http.NotFoundHandler())
-	dead.Close()
-	up, err := proxy.New(dead.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configure(t, up)
-	if w := send("POST", "/test/write", "127.0.0.1"); w.Code != 502 || strings.HasPrefix(w.Body.String(), "go:") {
-		t.Fatal(w.Code, w.Body)
 	}
 }

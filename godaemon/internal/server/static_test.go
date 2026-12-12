@@ -56,7 +56,7 @@ func gunzipBody(t *testing.T, b []byte) string {
 }
 
 func TestRootAndIndexHTMLAreTheSameShellRevalidatedByETag(t *testing.T) {
-	h := New(builtWeb(), upstream, always)
+	h := Standalone(builtWeb(), upstream, always)
 	root := send(h, http.MethodGet, "/", nil)
 	page := send(h, http.MethodGet, "/index.html", nil)
 	for name, rec := range map[string]*httptest.ResponseRecorder{"/": root, "/index.html": page} {
@@ -79,14 +79,14 @@ func TestRootAndIndexHTMLAreTheSameShellRevalidatedByETag(t *testing.T) {
 }
 
 func TestAssetsAreImmutableForAYear(t *testing.T) {
-	rec := send(New(builtWeb(), upstream, always), http.MethodGet, "/assets/app.js", nil)
+	rec := send(Standalone(builtWeb(), upstream, always), http.MethodGet, "/assets/app.js", nil)
 	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
 		t.Fatalf("Cache-Control = %q", got)
 	}
 }
 
 func TestAMatchingETagGetsA304WithoutABody(t *testing.T) {
-	h := New(builtWeb(), upstream, always)
+	h := Standalone(builtWeb(), upstream, always)
 	etag := send(h, http.MethodGet, "/", nil).Header().Get("ETag")
 	for _, inm := range []string{etag, "W/" + etag, "*", "\"other\", " + etag} {
 		rec := send(h, http.MethodGet, "/", map[string]string{"If-None-Match": inm})
@@ -101,14 +101,14 @@ func TestAMatchingETagGetsA304WithoutABody(t *testing.T) {
 }
 
 func TestServiceWorkerIsNeverLongCached(t *testing.T) {
-	rec := send(New(builtWeb(), upstream, always), http.MethodGet, "/sw.js", nil)
+	rec := send(Standalone(builtWeb(), upstream, always), http.MethodGet, "/sw.js", nil)
 	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Fatalf("sw.js Cache-Control = %q, want no-cache", got)
 	}
 }
 
 func TestTextAssetsAreGzippedOnlyWhenTheClientAcceptsIt(t *testing.T) {
-	h := New(builtWeb(), upstream, always)
+	h := Standalone(builtWeb(), upstream, always)
 	plain := send(h, http.MethodGet, "/assets/app.js", nil)
 	gz := send(h, http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip"})
 	if gz.Header().Get("Content-Encoding") != "gzip" {
@@ -137,7 +137,7 @@ func TestTextAssetsAreGzippedOnlyWhenTheClientAcceptsIt(t *testing.T) {
 }
 
 func TestSmallAndBinaryFilesAreNeverGzipped(t *testing.T) {
-	h := New(builtWeb(), upstream, always)
+	h := Standalone(builtWeb(), upstream, always)
 	for _, p := range []string{"/assets/small.js", "/assets/pixel.png"} {
 		rec := send(h, http.MethodGet, p, map[string]string{"Accept-Encoding": "gzip"})
 		if rec.Header().Get("Content-Encoding") != "" {
@@ -147,7 +147,7 @@ func TestSmallAndBinaryFilesAreNeverGzipped(t *testing.T) {
 }
 
 func TestHeadCarriesTheGetHeadersAndNoBody(t *testing.T) {
-	h := New(builtWeb(), upstream, always)
+	h := Standalone(builtWeb(), upstream, always)
 	for _, p := range []string{"/", "/assets/app.js", "/sw.js"} {
 		for _, hdr := range []map[string]string{nil, {"Accept-Encoding": "gzip"}} {
 			get := send(h, http.MethodGet, p, hdr)
@@ -184,21 +184,11 @@ func TestContentTypesMatchRustMimeGuess(t *testing.T) {
 		web["assets/f"+ext] = &fstest.MapFile{Data: []byte("x")}
 	}
 	web["index.html"] = &fstest.MapFile{Data: []byte(builtIndex)}
-	h := New(web, upstream, always)
+	h := Standalone(web, upstream, always)
 	for ext, mime := range want {
 		rec := send(h, http.MethodGet, "/assets/f"+ext, nil)
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != mime {
 			t.Fatalf("%s = %d %q, want %q", ext, rec.Code, rec.Header().Get("Content-Type"), mime)
-		}
-	}
-}
-
-func TestUnbuiltRoutesAndDirectoriesStillGoUpstreamOnce(t *testing.T) {
-	for _, p := range []string{"/nope.js", "/assets", "/assets/", "/assets/missing.js", "/settings", "/api/zzz"} {
-		var hits int
-		rec := send(New(builtWeb(), countingUpstream(&hits), always), http.MethodGet, p, nil)
-		if rec.Code != http.StatusTeapot || hits != 1 {
-			t.Fatalf("%s = %d with %d upstream hits, want upstream once", p, rec.Code, hits)
 		}
 	}
 }

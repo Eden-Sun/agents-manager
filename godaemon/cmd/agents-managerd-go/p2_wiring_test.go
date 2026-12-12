@@ -203,8 +203,8 @@ func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
 				}
 				continue
 			}
-			if code != http.StatusServiceUnavailable || !slices.Equal(seen, []string{"GET /api/healthz"}) {
-				t.Errorf("%s with group %s must reach Go's readiness gate, got %d %v", route, group, code, seen)
+			if slices.Contains(seen, "GET /api/healthz") {
+				t.Errorf("%s with group %s must be taken by Go without probing Rust, got %d %v", route, group, code, seen)
 			}
 		}
 	}

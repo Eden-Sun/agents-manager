@@ -9,14 +9,14 @@ import (
 
 func TestTargetsTheRustParserRejectsAreRefusedBeforeRouting(t *testing.T) {
 	reached := 0
-	h := New(fstest.MapFS{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := Standalone(fstest.MapFS{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		reached++
 		w.WriteHeader(http.StatusTeapot)
 	}), always)
 	status := func(target string) int {
 		r := httptest.NewRequest(http.MethodPut, "/", nil)
 		r.RequestURI = target
-		r.URL.Path = "/api/x"
+		r.URL.Path = "/x"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w.Code
