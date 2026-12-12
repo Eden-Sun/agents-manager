@@ -90,6 +90,82 @@ Rust 會自動部署最新的綠燈主幹，Go 的 binary 不會跟著換。
 | 2 試用入口 | 另開一個 tailnet https port 指到 7791，原入口不動；實測對話、終端、上傳、換版時重連，並演練一次退回 | 使用者自己用過一天沒有異狀 |
 | 3 主要入口 | 主要入口改指 7791，依 1A → 1B → 1C 打開，每小批至少隔一天 | 每次 Rust 換版後重跑比對仍是 0 差異 |
 
+## Go 獨立運行（不再靠 Rust 轉發）
+
+本段接在步驟 3 之後。現況：Go 只當 Rust 前面的唯讀入口，寫入與 `/ws` 仍原樣轉給 Rust，Rust 是唯一寫入者。以下寫獨立運行的批次、每批前置條件、每批退回方式，以及退回時 Rust 能不能照常開同一份資料庫。
+
+### 獨立運行是一次接手，不能逐路由拆
+
+- Rust 與 Go 的正式啟動都對 `<資料目錄>/daemon.lock` 取獨佔 `flock`：Rust 在 `daemon/src/startup.rs:275`、`:278`，Go 在 `origin/go/s1-live-core` 的 `godaemon/internal/db/live_core.go:54`。拿不到就在碰資料庫之前停住。同一時間只會有一顆寫入者。
+- 因此「Go 持鎖寫入、Rust 另外轉發其餘路由」與目前的唯讀入口模型不能並存：Go 持鎖時 Rust 起不來，轉發也需要 Rust 在跑。
+- 獨立運行只有一個切換點（批 2）。切換前，所有要由 Go 回的路由都必須在 Go 有 handler 且接線；批 3 是在 Go 獨佔期間把還回 deny 的埠改成 live，不是退回轉發。
+
+### 每批共同前置條件
+
+1. **正式模式總開關**是 `--live`（`origin/go/s1-live-core` 的 `godaemon/cmd/agents-managerd-go/main.go:65`）。stage1 還沒有這個旗標，`go/s1-live-core` 尚未合入。`--live` 不能與 shadow、upstream 選項同用（同檔 `:89`–`:90`）。
+2. **主線接線缺口**（#2564，2026-12-12 07:54 留言；stage1 仍在，且只在 `ModeLive` 出現，影子測不到）：
+   - 本機指令全被拒：`cmd/agents-managerd-go/wire_ports.go` 建 `hostexec.Config` 時沒給 `LocalGeneration`，`internal/hostexec/hostexec.go:38`、`:204` 拿固定的 0 去比對；要改成呼叫當下才讀。
+   - 本機永遠未連線：`cmd/agents-managerd-go/wire_hosts.go:212` 的 `hostwire.EventSessions` 沒填 `Clients`，`internal/hostwire/events.go:39` 因此回「主機不存在」，訂閱迴圈直接結束。
+   - prompt 送不出：`internal/lifecycle/sendwire/pane.go:102` 要求 herdr 埠實作 `AgentPrompt`，`internal/herdrport` 沒有這個方法。
+   - 第 13 節第五列引用的 `go/s1-live-mainline` 在遠端不存在，這三處的修正還沒有任何分支。
+3. **第 13 節清零**：下列五列合入 `go/stage1` 後刪列，切換前表要是空的：憑證處理、舊續接選單、正式接線起不了 bot、對話倒回沒接線、正式模式主幹未接。
+4. **隔離驗證先過**：用與正式機相同的參數，在隔離環境確認 Go 行程只更新 SQLite 的 `-shm`、只連本機 Rust、不執行外部程式（2026-12-12 06:51 留言的更正）。
+5. **使用者同意**：每批都要，並附上該批的測試結果。
+
+### 批次順序
+
+| 批 | 內容 | 流量 | 進入前置 | 退回 |
+|---|---|---|---|---|
+| 0 準備 | 把正式組裝（`go/s1-live-core`、`go/s1-live-db`）、主線三處缺口、第 13 節清零、隔離 rehearsal（`go/s1-live-drill`）合進 `go/stage1` | 無，Rust 仍是唯一寫入者 | 前置 2、3、4 | 不需要（沒有切換） |
+| 1 唯讀入口 | 本文件步驟 1–3，不變。Go 以唯讀連線（`internal/db/watched.go` 的 `Open`）回清單內的 GET | Rust 寫；Go 只讀 | 批 0 通過、步驟 1 的條件 | 入口指回 7788（`to-rust`） |
+| 2 獨佔接手 | 停 Rust，Go 以 `--live` 持 `daemon.lock`、接管資料庫與 7788，全部路由由 Go 回 | 全部 | 見下列 | 見「退回方式」 |
+| 3 逐項翻 live | Go 獨佔期間，把還回 deny 的埠依序改成 live：主線（本機、herdr、prompt）→ 主機與遠端（`go/s1-live-hostgaps`、`go/s1-live-remote`、`go/s1-live-recover`）→ 掛鉤與環境（`go/s1-live-hookfiles`、`go/s1-live-env-contract`）→ 排程、分享、`/ws`、監督設定 | Go 獨佔 | 該項的測試綠、使用者同意 | 退回上一個 Go commit，該功能重新 deny；資料庫不動 |
+
+批 2 的進入前置，全部要成立：
+
+- 批 0 完成，前置 2、3、4 都通過。
+- 所有路由在 Go 有 handler 且接線。#2564 的盤點仍有未完成的：bots 7 條、host 23 條沒有 Go handler，另有 misc 等領域未完成。
+- `/ws` 由 Go 送的守門修好（見「轉 live 前必改的程式」）。
+- 資料庫快照已取（見「退回方式」的快照要求）。
+- 使用者同意。
+
+批 3 的排序依前項的前置：主線三處不接，bot 起不來，後面的功能沒有意義；`/ws` 與分享入口排最後，因為它們要和監聽或守門一起切。
+
+### 資料庫退回：Rust 能不能照常開
+
+**能開：有。** 依據如下（以 stage1 為準，Go 的 live 寫法在 `go/s1-live-db`）：
+
+- 版本：Rust `SCHEMA_VERSION` = 124（`crates/am-base/src/db.rs:792`，歷史最後一行 `(124, "9521558589b200d2")`）。Go `PinnedVersion` = 124、`PinnedFingerprint` = `9521558589b200d2`（`godaemon/internal/schemaguard/pinned_gen.go:6`–`:7`），由 `db.rs` 經 `go:generate` 產生（`schema.go:14`）。
+- Rust 開庫：`open_with`（`db.rs:840`）→ `migrate_with`，先跑冪等 DDL 與漂移核對，只有 `stored < SCHEMA_VERSION` 才蓋版本戳記（`db.rs:865`–`:873`）。`stored > SCHEMA_VERSION` 直接拒絕（`db.rs:904`）。
+- Go 開庫：`schemaguard.Check` 要求 `user_version` 與 `PinnedVersion` 完全相等（`godaemon/internal/schemaguard/schema.go:45`），不跑 migrate。Go 的 live 準備只在空檔案時建 fresh schema 並寫入 124（`origin/go/s1-live-db` 的 `godaemon/internal/schemaguard/create.go:9`–`:15`）；非零且版本不等的檔案，不論新舊都拒絕（`godaemon/internal/db/live_prepare.go:43`）。
+- 標準答案指紋由測試核對：`schemaguard_test.go:64`（`TestExpectedFingerprintMatchesPinned`）確認 Go 的 fresh schema 與 Rust 釘的指紋一致，所以 Go 建的新庫 Rust 漂移核對會過。
+- 鎖：Rust 與 Go 用同一把 `daemon.lock`，退回時必須先停 Go（行程結束時 flock 自動放開）。
+
+**照常行為：沒有保證。** schema 與鎖相容，但 Go 獨佔期間的寫入會改動 Rust 讀的資料：
+
+- `backfillLive` 每次 live 開機都跑（`origin/go/s1-live-db` 的 `godaemon/internal/db/live_core.go:86` 呼叫，沒有一次性旗標，只有 `release_triage_migrations` 那一項是一次性的）。它改寫共用資料庫的既有列：
+  - `bots.model`：codex bot 的 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna` 改成 `gpt-6-*`；`ELSE` 分支把 terra 也寫成 `gpt-6-sol`（`live_backfill.go:31`–`:32`）。`opus` 改成 `claude-opus-5-5`（`:33`）。
+  - `supervisor_incidents`：`responder_needs_login` 改成 `role_unavailable`，開著的事件標成 resolved（`:36`、`:46`）；`supervisor_inbox.claimed_by` 清空（`:49`）。
+  - `turns.restamp_pending`、`turns.delivery_verified`、`messages.keep_warm` 改值（`:25`、`:30`、`:34`）。
+  - `schedules.code_no` 補號、`bot_reads` 正規化、`release_triage_issue_creates` 插入、`bot_sleeps` 的舊休眠標記刪除（`:23`–`:24`、`normalizeReadMarks`、`backfillIssueCreates`、`retireLegacySleepMarkers` 於 `:126`）。
+- 這些寫入 Rust 開得起來，但退回後 Rust 讀到的語意可能不同（例如 terra 變成 sol，待處理的 incident 變成 resolved）。Rust 沒有回滾它們的能力。
+- 所以批 2 是資料的不可逆點。批 2 的退回只能用「切換前的資料庫快照」還原，接受快照之後的寫入遺失。
+- 批 1 的 Go 只用唯讀連線，不跑 `backfillLive`，不改資料。
+
+**Rust 升 schema 的影響：** Rust 要升版時，Go 必須在同一個 commit 重產 `pinned_gen.go`，否則 Go 拒絕開庫（`schema.go:45`）。退回到 Rust 之後，若 Rust 已升到 125，就回不了 Go，直到 Go 也升。
+
+### 退回方式
+
+- **批 0**：沒有切流量，不需要退回。
+- **批 1**：入口指回 7788（`scripts/ops/go-front/go-front.sh` 的 `to-rust`）。Rust 一直在跑，不涉及鎖。
+- **批 2**：
+  1. 停 Go。行程結束後 `daemon.lock` 自動放開。
+  2. 還原批 2 前取的資料庫快照，主檔與 `-wal`、`-shm` 一起還原；只複製主檔不算。快照要在 Rust 乾淨停止後取，用 SQLite 線上備份或 `VACUUM INTO`，不要直接複製運作中的檔案。
+  3. 起 Rust。它應該通過 `stored == 124` 與漂移核對；確認 `status` 正常，比對工具 0 差異。
+  4. 入口指回 7788。
+  - 代價：批 2 之後到退回之前的寫入會遺失。退回前要先告知使用者，並由使用者決定是否接受。
+- **批 3 的單項**：回到前一個 Go commit 重啟，該功能重新 deny，資料庫不動。若要連 Go 一起退，走批 2 的退回。
+
 ## 怎麼退回
 
 由快到慢，三種都不必動 Rust：
