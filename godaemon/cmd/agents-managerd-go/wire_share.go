@@ -403,6 +403,7 @@ func (c *core) shareOutboxKeeper(ctx context.Context) {
 func (c *core) shareLiveSources() shareSources {
 	return shareSources{
 		local: admin.CoreLocalShare{
+			Prompt:     c.installLocalSharePrompt,
 			MarkKeep:   func(bot string) { admin.MarkLocalShareKeep(c.shadowRoot, bot) },
 			UnmarkKeep: func(bot string) { admin.UnmarkLocalShareKeep(c.shadowRoot, bot) },
 		},
