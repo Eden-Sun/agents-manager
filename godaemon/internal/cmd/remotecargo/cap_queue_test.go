@@ -208,7 +208,7 @@ func TestGuardBusySharedTargetIsWaitedForAndOnlyGivenUpAfterALimit(t *testing.T)
 	if !strings.HasSuffix(adir, "/shared") {
 		t.Fatalf("dir = %s", adir)
 	}
-	waiter := guardLeaseAsync(base, guardTestHash, "job-2-2", admission{Jobs: 1, SharedWaitSecs: 30, QueueWaitSecs: 30, Pool: 1})
+	waiter := guardLeaseAsync(base, guardTestHash, "job-2-2", admission{Max: 3, Jobs: 1, SharedWaitSecs: 30, QueueWaitSecs: 30, Pool: 1})
 	time.Sleep(300 * time.Millisecond)
 	_, _ = a.finish()
 	b := waitLease(t, waiter, 30*time.Second)
@@ -216,7 +216,7 @@ func TestGuardBusySharedTargetIsWaitedForAndOnlyGivenUpAfterALimit(t *testing.T)
 		t.Fatalf("waiter got %s, want the same shared dir", b.hs.Dir)
 	}
 	started := time.Now()
-	c := guardLeaseWith(t, base, guardTestHash, "job-3-3", admission{Jobs: 1, SharedWaitSecs: 2, QueueWaitSecs: 30, Pool: 1})
+	c := guardLeaseWith(t, base, guardTestHash, "job-3-3", admission{Max: 3, Jobs: 1, SharedWaitSecs: 2, QueueWaitSecs: 30, Pool: 1})
 	if !strings.HasSuffix(c.hs.Dir, "/"+guardTestHash+"/job-3-3") {
 		t.Fatalf("after the limit the call must use its own dir: %s", c.hs.Dir)
 	}

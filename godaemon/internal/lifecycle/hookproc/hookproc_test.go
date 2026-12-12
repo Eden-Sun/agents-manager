@@ -458,12 +458,12 @@ func TestMusePlanBotFailuresAreUnchangedByBillingText(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	turn := museFailureTurn(t, e, "muse-ember-1.1", map[string]any{
-		"hook_event_name":          "StopFailure",
-		"error":                    "not logged in; run muse login",
-		"last_assistant_message":   "not logged in: run `muse login` first",
-		"error_details":            "invalid api key",
-		"transcript_path":          nil,
-		"stop_hook_active":         false,
+		"hook_event_name":        "StopFailure",
+		"error":                  "not logged in; run muse login",
+		"last_assistant_message": "not logged in: run `muse login` first",
+		"error_details":          "invalid api key",
+		"transcript_path":        nil,
+		"stop_hook_active":       false,
 	})
 	if e.status(turn) != "failed" || !e.log.has("auth c") {
 		t.Fatal(e.status(turn), e.log.all())

@@ -16,10 +16,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 const Group = "ai-api"

@@ -364,6 +364,8 @@ func fallsBack(kind claudeapi.Kind, model string) bool {
 		return true
 	case claudeapi.KindNoCredits:
 		return claudeapi.ProviderOfModel(retryFallbackModel) != claudeapi.ProviderOfModel(model)
+	case claudeapi.KindDisabled, claudeapi.KindNoKey, claudeapi.KindBudget, claudeapi.KindBadResponse, claudeapi.KindCancelled:
+		return false
 	}
 	return false
 }
