@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -18,6 +19,7 @@ type Deps struct {
 	ServiceTokens  map[string]auth.Token
 	FleetOperators []string
 	Upstream       http.Handler
+	Gate           Gate
 }
 
 type Access int
@@ -130,10 +132,8 @@ func IsGoOwnedRoute(r *http.Request) (bool, string, string) {
 		return false, "", ""
 	}
 	group := groups[pat]
-	if group != "" && !P2GroupEnabled(group) {
-		return false, group, pat
-	}
-	return true, group, pat
+	method, pattern, _ := strings.Cut(pat, " ")
+	return servedByGo(method, pattern, group), group, pat
 }
 
 func register(method, pattern, group string, write bool, a Access, h http.Handler) {
@@ -156,18 +156,24 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 			return
 		}
 		child := wiredChildAuth()
-		if d.DB == nil || (group != "" && !P2GroupEnabled(group)) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
+		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}
-		if write && !rustReady(d.Upstream, w, r) {
-			return
+		serve := func(d Deps) {
+			if a == SelfAuthenticated {
+				h.ServeHTTP(w, r)
+				return
+			}
+			auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators, Child: child})(gate(a, rule, h)).ServeHTTP(w, r)
 		}
-		if a == SelfAuthenticated {
-			h.ServeHTTP(w, r)
-			return
-		}
-		auth.Middleware(auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: d.FleetOperators, Child: child})(gate(a, rule, h)).ServeHTTP(w, r)
+		whileReadable(d, w, r, func(d Deps) {
+			if !write {
+				serve(d)
+			} else if rustReady(d.Upstream, w, r) {
+				whileReadable(&d, w, r, serve)
+			}
+		})
 	}))
 }
 

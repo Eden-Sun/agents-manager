@@ -21,7 +21,7 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 }
 
 func TestHealthz(t *testing.T) {
-	rec := get(t, New(fstest.MapFS{}, upstream), "/healthz")
+	rec := get(t, New(fstest.MapFS{}, upstream, always), "/healthz")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -32,7 +32,7 @@ func TestHealthz(t *testing.T) {
 
 func TestRootServesIndexWhenBuilt(t *testing.T) {
 	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html>agm")}}
-	rec := get(t, New(web, upstream), "/")
+	rec := get(t, New(web, upstream, always), "/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -43,7 +43,7 @@ func TestRootServesIndexWhenBuilt(t *testing.T) {
 }
 
 func TestRootIs503WithoutDist(t *testing.T) {
-	rec := get(t, New(fstest.MapFS{".gitkeep": {}}, upstream), "/")
+	rec := get(t, New(fstest.MapFS{".gitkeep": {}}, upstream, always), "/")
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503", rec.Code)
 	}
@@ -55,7 +55,7 @@ func TestInternalPathsNeverReachUpstream(t *testing.T) {
 		hits++
 		upstream.ServeHTTP(w, r)
 	})
-	h := New(fstest.MapFS{}, counting)
+	h := New(fstest.MapFS{}, counting, always)
 	for _, p := range []string{"/internal", "/internal/", "/internal/emit", "//internal/emit", "/internal/../internal/emit", "/%69nternal/emit"} {
 		for _, m := range []string{http.MethodGet, http.MethodPost} {
 			rec := httptest.NewRecorder()
@@ -75,7 +75,7 @@ func TestInternalPathsNeverReachUpstream(t *testing.T) {
 
 func TestUnregisteredRoutesGoUpstream(t *testing.T) {
 	web := fstest.MapFS{"index.html": {Data: []byte("agm")}, "assets/app.js": {Data: []byte("js")}}
-	h := New(web, upstream)
+	h := New(web, upstream, always)
 	if rec := get(t, h, "/api/state"); rec.Code != http.StatusTeapot || rec.Body.String() != "rust" {
 		t.Fatalf("/api/state = %d %q, want upstream", rec.Code, rec.Body.String())
 	}
