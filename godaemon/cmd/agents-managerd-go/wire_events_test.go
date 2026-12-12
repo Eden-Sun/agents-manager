@@ -63,6 +63,12 @@ func TestEventPortsReachTheSharedBus(t *testing.T) {
 		t.Fatal("sink and bus must share one sequence")
 	}
 
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); err != nil {
+		t.Fatalf("wired bot status projection: %v", err)
+	}
+	project, changed := c.events.project, c.events.in.TurnChanged
+	c.events.project, c.events.in.TurnChanged = nil, nil
+	t.Cleanup(func() { c.events.project, c.events.in.TurnChanged = project, changed })
 	var pe *ports.PortError
 	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
 		t.Fatalf("an unwired bot status projection must be PortUnavailable, got %v", err)
