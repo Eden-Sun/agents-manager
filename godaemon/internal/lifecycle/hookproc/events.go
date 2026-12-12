@@ -205,13 +205,30 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
 		flagLogin := e.provider == "claude" || e.provider == "agy"
 		if e.provider == muse.Kind {
-			text := ""
-			if v, ok := str(e.body.Payload, "last_assistant_message", "lastAssistantMessage"); ok {
-				text = v
-			} else if v, ok := str(e.body.Payload, "error_details", "errorDetails"); ok {
-				text = v
+			field := func(keys ...string) string {
+				for _, key := range keys {
+					if v, ok := str(e.body.Payload, key); ok {
+						if t := strings.TrimSpace(v); t != "" {
+							return t
+						}
+					}
+				}
+				return ""
 			}
-			flagLogin = muse.IsAuthFailureLine(text)
+			detail := ""
+			if d := hookrecv.FailureDetail(e.body.Payload); d != nil {
+				detail = strings.TrimSpace(*d)
+			}
+			for _, text := range []string{
+				field("last_assistant_message", "lastAssistantMessage"),
+				field("error_details", "errorDetails"),
+				detail,
+			} {
+				if text != "" && muse.IsAuthFailureLine(text) {
+					flagLogin = true
+					break
+				}
+			}
 		}
 		if flagLogin {
 			if err := p.TurnClose.TurnCloseAuthFailure(ctx, bot, e.fence); err != nil {
