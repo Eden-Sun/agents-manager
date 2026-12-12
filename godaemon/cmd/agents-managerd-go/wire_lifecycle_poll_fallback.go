@@ -71,13 +71,20 @@ func (e pollEffects) Emit(ctx context.Context, kind string, payload map[string]a
 
 type pollObserved struct{ c *core }
 
-func (o pollObserved) Begin(context.Context, db.Run, ports.TurnID) any {
-	_ = pollGap("poller.Observed.Begin")
-	return nil
+func (o pollObserved) Begin(ctx context.Context, run db.Run, turn ports.TurnID) any {
+	rt, err := o.c.lcObs.hooks.runtime()
+	if err != nil {
+		return nil
+	}
+	return rt.tracker.BeginPoll(ctx, run, turn)
 }
 
-func (o pollObserved) Observe(context.Context, any, ports.TurnID, string, string) error {
-	return pollGap("poller.Observed.Begin")
+func (o pollObserved) Observe(ctx context.Context, token any, turn ports.TurnID, kind, text string) error {
+	rt, err := o.c.lcObs.hooks.runtime()
+	if err != nil {
+		return err
+	}
+	return rt.tracker.ObservePoll(ctx, token, turn, kind, text)
 }
 
 func (o pollObserved) Finish(ctx context.Context, run ports.RunID, turn ports.TurnID) (bool, error) {
@@ -101,7 +108,6 @@ func (f pollFallback) RefreshCodexSession(ctx context.Context, run db.Run, bot d
 		return run, false
 	}
 	if _, err := f.c.lcObs.hooks.runtime(); err != nil {
-		_ = pollGap("poller.FallbackHost.CodexResume")
 		return run, false
 	}
 	return poller.RefreshCodexSession(ctx, f.c.store, f.c.rt.Clock, f, run, bot, turn)
@@ -138,7 +144,6 @@ func (f pollFallback) ConsumeResume(ctx context.Context, run db.Run, native stri
 func (f pollFallback) SettleTranscript(ctx context.Context, bot db.Bot, run db.Run, turn db.Turn) (done, known bool) {
 	rt, err := f.c.lcObs.hooks.runtime()
 	if err != nil {
-		_ = pollGap("poller.FallbackHost.SettleTranscript")
 		return false, false
 	}
 	return rt.transcript.SettleInFlight(ctx, pollBotRow(bot), pollRunRow(run), transcript.TurnRow{
@@ -191,7 +196,7 @@ func (f pollFallback) CodexScreenNote(ctx context.Context, bot ports.BotID, conv
 	hooks := f.c.lcObs.hooks
 	rt, err := hooks.runtime()
 	if err != nil {
-		return "", false, pollGap("poller.FallbackHost.CodexScreenNote")
+		return "", false, err
 	}
 	rec := compaction.Recorder{DB: f.c.store, Clock: f.c.rt.Clock, Files: f.c.rt.LocalFS, Host: observewire.NewHookHost(hooks.hookDeps(hooks.resolve(), rt.tracker, rt.asks))}
 	return rec.CodexScreenNote(ctx, bot, conversation, duration)
@@ -236,14 +241,18 @@ func (f pollFallback) EmitBotStatus(ctx context.Context, bot ports.BotID) {
 
 type pollTimerHost struct{ c *core }
 
-func (h pollTimerHost) CaptureHookless(context.Context, ports.RunID) error {
-	return pollGap("poller.FallbackTimerHost.Hookless")
+func (h pollTimerHost) CaptureHookless(ctx context.Context, run ports.RunID) error {
+	if _, err := h.c.lcObs.hooks.runtime(); err != nil {
+		return err
+	}
+	_, err := h.c.lcPoll.hookless.CaptureLocked(ctx, run, false)
+	return err
 }
 
 func (h pollTimerHost) AskAnswers(ctx context.Context, bot ports.BotID, run ports.RunID, turn ports.TurnID) error {
 	rt, err := h.c.lcObs.hooks.runtime()
 	if err != nil {
-		return pollGap("poller.FallbackTimerHost.AskAnswers")
+		return err
 	}
 	return rt.asks.AfterFallback(ctx, bot, run, turn)
 }
