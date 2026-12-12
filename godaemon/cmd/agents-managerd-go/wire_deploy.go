@@ -36,6 +36,7 @@ func wireDeploy(c *core) error {
 		wait: &deploywait.Service{Store: c.store, FS: c.rt.LocalFS, Emit: c.apiEmit, DataDir: c.shadowRoot, RunningSHA: live},
 	}
 	c.deploy = w
+	c.api.state.DeployWait = func(context.Context) any { return w.wait.View() }
 	w.now.Safety = func(ctx context.Context) (map[string]any, error) {
 		return c.sup.w.Maint.Safety(ctx, nil, nil, nil)
 	}
