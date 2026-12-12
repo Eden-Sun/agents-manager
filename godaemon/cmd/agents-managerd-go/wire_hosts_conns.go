@@ -172,8 +172,8 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 		Hosts:       hostloops.MgrHosts{Mgr: m, Auth: auth, Local: hooks.LocalHerdrConnected},
 		Detector:    detector,
 		DetectHooks: hooks,
-		Aliases:     hostloops.ToolsAliases{Cache: cache, Exec: c.rt.HostExec},
-		Versions:    hostloops.MgrVersions{Mgr: m, Exec: c.rt.HostExec, Cache: cache},
+		Aliases:     hostAliases(c.rt.HostExec, auth, cache),
+		Versions:    hostVersions(c.rt.HostExec, auth, cache, m),
 		Exec:        c.rt.HostExec,
 		Instance:    c.rt.RuntimeMeta.Instance(),
 	})
@@ -201,4 +201,12 @@ func (d *denyPort) StartMaster(_ context.Context, host string, _ []string) (port
 
 func (d *denyPort) Control(context.Context, []string) ([]byte, error) {
 	return nil, d.refuse("ssh control")
+}
+
+func hostAliases(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache) hostloops.ToolsAliases {
+	return hostloops.ToolsAliases{Cache: cache, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}}
+}
+
+func hostVersions(exec ports.HostExecPort, auth *hostauth.Manager, cache *tools.Cache, m *mgr.Manager) hostloops.MgrVersions {
+	return hostloops.MgrVersions{Mgr: m, Exec: tools.RemotePathExec{HostExecPort: exec, Resolve: auth.Resolve}, Cache: cache}
 }
