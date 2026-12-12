@@ -106,4 +106,3 @@ func TestWiredAIRefreshSharesChangelogSettings(t *testing.T) {
 		t.Fatalf("external calls: %d, %d", *hits, c.deny.Calls()-before)
 	}
 }
-
