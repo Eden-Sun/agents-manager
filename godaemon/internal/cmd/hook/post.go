@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -43,13 +42,6 @@ func hookToken(arg string) string {
 		return arg
 	}
 	return os.Getenv("AM_HOOK_TOKEN")
-}
-
-func portFromEnv() int {
-	if p, err := strconv.ParseUint(os.Getenv("AM_PORT"), 10, 16); err == nil {
-		return int(p)
-	}
-	return defaultPort
 }
 
 func post(body []byte, provider, token string, port int, deadline time.Time) error {
