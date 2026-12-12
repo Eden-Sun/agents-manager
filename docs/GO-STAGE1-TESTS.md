@@ -183,7 +183,7 @@
 | B-13 | pending-question 轉上游時帶齊 RuntimeIdentity、Identity、HerdrSession；漏一個要紅 | `C/wire_api_pending.go` | 同上 | 中 | haiku |
 | B-14 | `I/api/axumjson` 與 serde_json 的錯誤原文：語法錯、型別錯、缺欄、重複欄、陣列形式、行列位置、欄位路徑各一組固定輸入與預期字串；多餘欄位照收；415、413（純文字）、空 body；讀 body 中斷時保留已讀部分 | `I/api/axumjson` | `D/api/extractor_rejection_tests.rs`；第 11 節補黃金檔 | 中 | ember |
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
-| B-16 | `stateview`：`limit_hit` 逐顆查與 Rust 批次版同結果；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
+| B-16 | `/api/state` 的 `limit_hit` 用批次版：查詢次數不隨 bot 數增加；順序與長度對得上 bot；低優先權放行中的 bot 仍回撞限；欠帳寫不進去時 5 秒內不重試；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
 | B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
 
