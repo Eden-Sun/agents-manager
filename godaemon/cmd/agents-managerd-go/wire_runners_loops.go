@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -40,12 +39,10 @@ func wireRunnersMemstat(c *core) {
 }
 
 func wireRunnersDB(c *core) error {
-	path := filepath.Join(c.shadowRoot, c.shadowWork, db.FileName)
-	owner, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)")
+	owner, err := db.OpenRW(filepath.Join(c.shadowRoot, c.shadowWork))
 	if err != nil {
 		return err
 	}
-	owner.SetMaxOpenConns(1)
 	c.onShutdown = append(c.onShutdown, func() {
 		if err := owner.Close(); err != nil {
 			slog.Warn("關機：DB 維護連線關閉失敗", "error", err)
