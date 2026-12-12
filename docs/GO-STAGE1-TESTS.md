@@ -108,7 +108,7 @@
 | BP-4 | API bot 的額度：總額到上限時不啟動、不送、請求標 failed 並帶上限與已花金額；設定檔不存在、空白、壞掉都拒絕（502，Rust 沒有這條），且拒絕時請求狀態不會卡在 pending | `C/wire_apibot_ports.go`、`I/api/core/messages_prompt_bot.go` 的 `deliverAPI` | `D/api/claude_api_advisor_relay_tests.rs`：`claude_api_advisor_total_cap_error_fails_relay_request` | 高 | ember |
 | BP-5 | API bot 恢復前（啟動閘未開）送件：不送出、留 pending；閘開後背景對帳只送一次 | `C/wire_apibot_ports.go`、`I/runners/relay` | 同檔：`claude_api_advisor_busy_queues_and_reconciles_when_idle`；`D/api_bot/startup_gate_tests.rs` | 高 | ember |
 | BP-6 | 憑證：壞 token、空 token、只有 id 沒有 token 都不可降級成使用者；`relay_from` 與憑證不符時零寫入 | `I/relayauth/relayauth.go`、`I/api/core/messages_prompt_bot.go` | `D/api/relay_from_auth_tests.rs` 10 條（剔除已翻的） | 高 | haiku |
-| BP-7 | 代為啟動停著的成員：等 25 秒到期不會再啟動第二次；呼叫端斷線後啟動照跑；失敗訊息是 `Ok(Ok(Err("…")))` 那一層 | `I/api/core/relay_member.go` 的 `startAndWait`、`C/wire_api_botprompt.go` | `D/api/relay_autostart_tests.rs` | 中 | haiku |
+| BP-7 | 代為啟動停著的成員：等 25 秒到期不會再啟動第二次；呼叫端斷線後啟動照跑；啟動時 panic 回 `member_start_failed`、行程不結束；關機時等待迴圈結束、還沒開始的不啟動；失敗訊息是 `Ok(Ok(Err("…")))` 那一層 | `I/api/core/relay_member.go` 的 `startAndWait`、`C/wire_api_botprompt.go` | `D/api/relay_autostart_tests.rs` | 中 | haiku |
 | BP-8 | 使用者帶 `relay_from` 給 API 類 bot：母子模式與專家模式的專案各一條，錯誤碼照 `APIBotConsultable` | `I/api/core/messages_prompt_bot.go` 的 `apiAdvisor` | 同檔：`parent_child_top_level_bots_can_consult_an_api_bot` | 中 | haiku |
 
 ## 2. life：生命週期
@@ -174,7 +174,7 @@
 | B-4 | API session 退役（不可逆）：交易回滾失敗回 502 `api_retire_unconfirmed` 且隔離保留；fence 不符 409；找不到 404；預查後 generation 變了在交易內擋下；停止用的依賴沒接回 503 且沒進核心 | `I/api/core/api_retire.go`、`C/wire_api_retire.go` | `D/api_bot_retire_route.rs` | 高 | ember |
 | B-5 | 刪 bot／刪專案：讀不到守門狀態時拒絕；沒有 confirm 刪 AGM 角色的 bot 被 `supervisorowned` 擋下；刪到一半失敗留下 intent | `I/api/core/deletes.go`、`I/supervisorowned` | `D/api/delete_bot_tests.rs`、`D/supervisor_owned.rs` | 高 | ember |
 | B-6 | `/relay/spawn/*`、`/relay/announce` 的表單解析：缺欄、重複欄、空字串、非 UTF-8、Content-Type 大小寫與參數，各自的狀態碼與原文 | `I/api/core/relay_member.go` 同套件的 relay 路由、`I/api/axumjson` | `D/api/relay_announce_tests.rs`、`D/api/extractor_rejection_tests.rs` | 中 | haiku |
-| B-7 | spawn 三步（begin、finish、abort）同進退：抽掉任一依賴三條都轉上游；begin 之後中斷會被 abort 或清掃收掉 | `C/wire_api_relay.go`、`I/runners/relay` | `D/runners/relay_requests.rs` | 高 | ember |
+| B-7 | spawn 三步（begin、finish、abort）同進退：抽掉任一依賴三條都轉上游；`core` 與 `botops` 兩個群組沒有同時開時三條也轉上游，`credential/rotate` 用同一道守門；begin 之後中斷會被 abort 或清掃收掉 | `C/wire_api_relay.go`、`C/wire_api_spawnfence.go`、`I/runners/relay` | `D/runners/relay_requests.rs` | 高 | ember |
 | B-8 | `/relay/kids`：回應含 statusline 來源時與沒有時；bot 自己的 token 才能讀（別人的 403）；受限分享 bot 403。補組裝層：`c.lcTurn.ledger` 是空的時候 | `C/wire_api_relay.go`、`I/kidscache` | `D/lifecycle_tests/child_alerts.rs`、`B/kids_cache.rs` | 中 | haiku |
 | B-9 | 附件上傳：名額在讀 body 之前取、失敗要放；影子樹或真專案的 `.agents-manager` 是 symlink 或一般檔時拒絕；列先 `staging` 再 `ready`；寫檔失敗標 failed | `I/api/core/attachments.go`、`I/api/core/attachments_shadow.go` | `D/api/upload_concurrency_tests.rs`、`B/attach.daemon-tests-tests.rs`：`an_upload_never_writes_through_a_symlinked_attachment_dir` | 高 | haiku |
 | B-10 | login／low-priority：送字失敗回錯且不記已啟用；動作在送指令前就決定；讀 bot 失敗 502；取不到 herdr client 不 panic | `I/api/core` 的 login、low-priority handler、`I/lowpriority/lpops/press.go` | `D/low_priority_ops.rs` | 中 | haiku |
@@ -367,6 +367,5 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
-| `/relay/spawn/*` 一直轉 Rust | `RouteGap` 等一個名為 `models-refresh` 的迴圈，Rust 與 Go 都沒有這個迴圈；應改查 `c.run.modelsRefresh`。bots 領域修改中，B-7 等它合入再派 | `C/wire_api_relay.go`、`C/wire_runners_gaps.go` |
 | W7 複審 | W7（#2527）最後一版 `go/2527-burn-r3` 沒有複審通過的紀錄；`I/api/core/hooks.go` 與 `I/runners/relay/spawn.go` 直接讀 `X-AM-Bot-Token`，未審過。分兩份補審中，結果留言在 #2527 | #2527 |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
