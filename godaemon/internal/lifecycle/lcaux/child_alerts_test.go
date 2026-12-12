@@ -444,3 +444,34 @@ func TestAlertRemoteAdoptedChildUsesProjectHostAndSkipsHandedOffAndDeadParent(t 
 		t.Fatalf("held crop failed: %q (ok=%v)", cropped, ok)
 	}
 }
+
+func TestX2BlockedChildrenRejectsUndecodableRun(t *testing.T) {
+	ctx := t.Context()
+	store := openTestCoreStore(t, "")
+	seedProjectBotConv(t, store, "p1", "/tmp/p1", "parent", "parent", "claude", "user", nil, nil)
+	for _, id := range []string{"child-ok", "child-bad"} {
+		seedProjectBotConv(t, store, "p1", "/tmp/p1", id, id, "claude", "child", strPtr("parent"), nil)
+		run := db.NewRun("r-"+id, id, "running", "2026-10-02T09:00:00.000Z")
+		run.AgentStatus = "blocked"
+		run.PaneID = strPtr("pane-" + id)
+		if err := store.Write(ctx, func(q db.CoreConn) error {
+			return db.Insert(ctx, q, &run)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, err := BlockedChildren(ctx, store); err != nil || len(rows) != 2 {
+		t.Fatalf("before corruption, got %d blocked children and error %v", len(rows), err)
+	}
+
+	if err := store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "UPDATE runs SET pane_id=CAST(X'FF' AS TEXT) WHERE id='r-child-bad'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := BlockedChildren(ctx, store)
+	if rows != nil || !errors.Is(err, db.ErrColumnDecode) {
+		t.Fatalf("got %d blocked children and error %v, want no list and ErrColumnDecode", len(rows), err)
+	}
+}
