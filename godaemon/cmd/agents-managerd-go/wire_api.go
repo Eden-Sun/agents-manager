@@ -33,6 +33,7 @@ func wireAPI(c *core) error {
 		Prompt: apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},
 		Attach: apicore.ShadowAttachments{Root: c.shadowDir, RootDir: c.shadowRoot},
+		Port:   c.opts.port,
 		Hooks:  apiHookSink{events: c.statusLineSubmitter},
 		Agents: apiAgents{c: c}, Recheck: u,
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,

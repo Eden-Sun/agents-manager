@@ -2293,6 +2293,14 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `GET /api/bots/{id}/pending-question` 的四個依賴（`wire_api_pending.go`，#2502）：單一實例放 `c.pending`（`remote`＝`pendingquestion.Remote`、`rollouts`＝`remoterollout.Reader`、`codexAsync`＝`codexasync.Observer`、`judge`＝`judge.Service`），之後的 survey-watcher、events、judge 接線取用這幾顆，不另建。主機、session、身份直接用 `c.hosts` 的實例；路徑守門是 `c.lcObs.roots` 的同一份 `LocalTranscriptAllowed`，只把身份來源換成 `c.hosts.identities`。影子模式不給使用者家目錄：本機 transcript 守門一律不過、本機 codex rollout 一律讀不到（前者回 null，後者只回畫面題數）；遠端走拒絕埠，同樣降級；judge 金鑰不讀，所以只會回已存的建議、不會新問。
 - HookSink（`apiHookSink`）：`OfferStatusline` 在收到 hook 當下才查 `c.events.runtime`（`wireAPI` 早於 `wireEvents`，events runtime 要等 pendingEventInputs 清空才建），有就交給 `SubmitStatusLine`，沒有就 `slog.Warn` 記下丟掉的那筆，不靜默。`WakeInbox` 不動作：hook 已寫進 durable 收件匣，events worker 每 5 秒（`hookPollEvery`）輪詢，少了喚醒只是延遲，不會漏。
 
+### `GET /api/session`、`GET /api/healthz`、`/api` 未知路徑（#2564，`internal/api/core/session.go`）
+
+- 兩條都歸 `core` 群組、不經 `/api` 驗證層。群組沒開、`api/core` 沒有 `Configure`（不帶 `--shadow-db` 時都是）就轉 Rust。`/healthz` 是另一條，不看 DB。
+- session：帶 bot／child／service 六個 header 任一個就 403 `user_only`（帶 child header 的在 `deps` 就轉 Rust，答案相同）；再看 `access.CallerIsLocal`，不是就 403 `non-local request`；`deps.Deps.UIToken` 或 `Runtime.Port` 沒有值回 503 `not_wired`。Go 只讀既有的 token，不會產生新的。
+- `access.CallerIsLocal` 讀 `access.Guard` 記在 context 的真正 client 位址：從 loopback 進來又帶對 gateway secret 的，照 Rust `client_peer` 用 `X-AM-Client-Addr`，解析不了當遠端。**沒有經過 `access.Guard` 的請求一律拒絕**，所以之後對外 listener 的 handler 也要包在 `access.Guard` 裡，只包 `extaccess.Guard` 拿不到 token。
+- healthz：對 `Runtime.Store` 的池做 `SELECT 1`，最多等 2 秒，不代表 Rust 還活著；寫入前的就緒探測仍直接問 Rust。
+- `server.APIRouteNotFound(next)`：`/api` 底下回 Rust 的 404 `{"error":"not_found","what":"route"}`，其餘交給 `next`。目前沒有人掛，未登記的路由照舊轉 Rust。沒有 Rust 上游之後，它要同時當 `server.New` 的 `upstream` 與 `deps.Deps.Upstream`；掛之前要先處理兩件事，否則會把它們誤報成 404：路徑對但方法不對（Rust 回 405）、群組沒開或依賴沒接而走 `deps.Proxy` 的路由。
+
 ### apibot 接線（W4，#2523，`wire_apibot.go`）
 
 - `c.apibot`：`StartupGate`、`Runtime`、`Recovery`、`turnenv.Env`、`preflight.Preflight`、`Production`（正式 `SpawnPorts`）、`Native`、`runner.Sweeper`、`Retention`、給 lifecycle stop 用的 `APIBots`（`c.apibot.stop`，由 W1A 的 lifecycle run 取用）。
