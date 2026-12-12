@@ -38,6 +38,10 @@ type HostToolsTable interface {
 	HostTools(ctx context.Context) map[string]tools.HostTools
 }
 
+type QuotaWriter interface {
+	Set(host, key string, q quota.Quota)
+}
+
 type LimitClearer interface {
 	ClearLimitHitForBotIfOlderThan(ctx context.Context, bot db.Bot, successAt time.Time) (bool, error)
 }
@@ -85,7 +89,7 @@ type HookDeps struct {
 	Claims     ClaimChecker
 	Owed       OwedSettler
 	Tools      HostToolsTable
-	Quotas     *quota.Store
+	Quotas     QuotaWriter
 	QuotaIDs   quota.Identities
 	Limits     LimitClearer
 	Agy        AgyWindow

@@ -88,16 +88,11 @@ func Fetch[T Record](ctx context.Context, q CoreConn, id string) (*T, error) {
 	if !rows.Next() {
 		return nil, rows.Err()
 	}
-	v := new(T)
-	rv := reflect.ValueOf(v).Elem()
-	ptrs := make([]any, len(fields))
-	for i, f := range fields {
-		ptrs[i] = rv.Field(f.index).Addr().Interface()
-	}
-	if err := rows.Scan(ptrs...); err != nil {
+	v, err := scanRecord[T](rows)
+	if err != nil {
 		return nil, fmt.Errorf("fetch %s：%w", table, err)
 	}
-	return v, nil
+	return &v, nil
 }
 
 func Replace[T Record](ctx context.Context, q CoreConn, v *T) (bool, error) {
@@ -171,6 +166,7 @@ type recordField struct {
 	index int
 	name  string
 	rowid bool
+	loose bool
 }
 
 var recordFieldCache sync.Map
@@ -187,7 +183,7 @@ func fieldsOf[T Record]() []recordField {
 			continue
 		}
 		name, opt, _ := strings.Cut(tag, ",")
-		out = append(out, recordField{index: i, name: name, rowid: opt == "rowid"})
+		out = append(out, recordField{index: i, name: name, rowid: opt == "rowid", loose: opt == "loose"})
 	}
 	recordFieldCache.Store(t, out)
 	return out

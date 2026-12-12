@@ -101,10 +101,10 @@ DELETE	/api/bots/{id}/keep-warm/skip	P3-4n-b #2502
 GET	/api/bots/{id}	P3-4n-a #2501	
 POST	/api/bots/{id}	P3-4n-a #2501	
 PUT	/api/bots/{id}	P3-4n-a #2501	
-GET	/api/supervisor/ops-alerts	P3-4m #2492	
-PUT	/api/supervisor/ops-alerts	P3-4m #2492	
-PATCH	/api/supervisor/ops-alerts	P3-4m #2492	
-DELETE	/api/supervisor/ops-alerts	P3-4m #2492	
+GET	/api/supervisor/ops-alerts	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/ops-alerts	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/ops-alerts	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/ops-alerts	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/issues	rust-405	Rust 沒有這個方法，授權層先回應
@@ -117,14 +117,14 @@ POST	/api/quota/reset-credit/use	P3-4k #2450
 PUT	/api/quota/reset-credit/snooze	P3-4k #2450	
 DELETE	/api/quota/reset-credit/snooze	P3-4k #2450	
 POST	/api/quota/probe	P3-4k #2450	
-GET	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-PUT	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-PATCH	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-DELETE	/api/supervisor/approvals/{id}/decide	P3-4m #2492	
-GET	/api/supervisor/setup	P3-4m #2492	
-PUT	/api/supervisor/setup	P3-4m #2492	
-PATCH	/api/supervisor/setup	P3-4m #2492	
-DELETE	/api/supervisor/setup	P3-4m #2492	
+GET	/api/supervisor/approvals/{id}/decide	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/approvals/{id}/decide	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/approvals/{id}/decide	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/approvals/{id}/decide	rust-405	Rust 沒有這個方法，授權層先回應
+GET	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/setup	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/models	unassigned	邏輯在 P3-4l #2451（已關），缺路由接線
 POST	/api/build/remote/test	unassigned	未列入任何 P3 單
 GET	/api/bots/{id}/rewind	rust-405	Rust 沒有這個方法，授權層先回應
@@ -142,10 +142,10 @@ GET	/api/supervisor/responder/start	rust-405	Rust 沒有這個方法，授權層
 PUT	/api/supervisor/responder/start	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/responder/start	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/responder/start	rust-405	Rust 沒有這個方法，授權層先回應
-GET	/api/supervisor/assignments/{id}/review	P3-4m #2492	
-PUT	/api/supervisor/assignments/{id}/review	P3-4m #2492	
-PATCH	/api/supervisor/assignments/{id}/review	P3-4m #2492	
-DELETE	/api/supervisor/assignments/{id}/review	P3-4m #2492	
+GET	/api/supervisor/assignments/{id}/review	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/assignments/{id}/review	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/assignments/{id}/review	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/assignments/{id}/review	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/preview	P3-5j #2494	
 POST	/api/bots/{id}/preview	P3-5j #2494	
 PUT	/api/bots/{id}/preview	P3-5j #2494	
@@ -200,9 +200,9 @@ GET	/api/bots/{id}/promote	P3-5k #2499
 PUT	/api/bots/{id}/promote	P3-5k #2499	
 PATCH	/api/bots/{id}/promote	P3-5k #2499	
 DELETE	/api/bots/{id}/promote	P3-5k #2499	
-POST	/api/supervisor/handoff	P3-4m #2492	
-PATCH	/api/supervisor/handoff	P3-4m #2492	
-DELETE	/api/supervisor/handoff	P3-4m #2492	
+POST	/api/supervisor/handoff	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/handoff	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/handoff	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/bots/{id}/restore	P3-4n-a #2501	
 POST	/api/bots/{id}/restore	P3-4n-a #2501	
 PUT	/api/bots/{id}/restore	P3-4n-a #2501	
@@ -231,10 +231,10 @@ GET	/api/bots/{id}/stop	P3-4n-a #2501
 PUT	/api/bots/{id}/stop	P3-4n-a #2501	
 PATCH	/api/bots/{id}/stop	P3-4n-a #2501	
 DELETE	/api/bots/{id}/stop	P3-4n-a #2501	
-GET	/api/supervisor/start	P3-4m #2492	
-PUT	/api/supervisor/start	P3-4m #2492	
-PATCH	/api/supervisor/start	P3-4m #2492	
-DELETE	/api/supervisor/start	P3-4m #2492	
+GET	/api/supervisor/start	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/start	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/start	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/start	rust-405	Rust 沒有這個方法，授權層先回應
 GET	/api/mem	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
 GET	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/git/commit	rust-405	Rust 沒有這個方法，授權層先回應
@@ -257,10 +257,10 @@ PUT	/api/bots/{id}/interrupt	P3-4n-b #2502
 PATCH	/api/bots/{id}/interrupt	P3-4n-b #2502	
 DELETE	/api/bots/{id}/interrupt	P3-4n-b #2502	
 GET	/api/mem/processes/pane	unassigned	邏輯在 P3-1f #2426（已關），缺路由接線
-GET	/api/supervisor/stop	P3-4m #2492	
-PUT	/api/supervisor/stop	P3-4m #2492	
-PATCH	/api/supervisor/stop	P3-4m #2492	
-DELETE	/api/supervisor/stop	P3-4m #2492	
+GET	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/stop	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/{id}/scratchpad/file	rust-405	Rust 沒有這個方法，授權層先回應
@@ -344,10 +344,10 @@ GET	/api/projects/{id}/bots	P3-4n-a #2501
 PUT	/api/projects/{id}/bots	P3-4n-a #2501	
 PATCH	/api/projects/{id}/bots	P3-4n-a #2501	
 DELETE	/api/projects/{id}/bots	P3-4n-a #2501	
-GET	/api/supervisor/fallback	P3-4m #2492	
-PUT	/api/supervisor/fallback	P3-4m #2492	
-PATCH	/api/supervisor/fallback	P3-4m #2492	
-DELETE	/api/supervisor/fallback	P3-4m #2492	
+GET	/api/supervisor/fallback	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/fallback	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/fallback	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/fallback	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/projects/{id}/submodules	rust-405	Rust 沒有這個方法，授權層先回應
@@ -391,14 +391,14 @@ GET	/	go-webui	Go 直接送嵌入的前端，不轉發
 POST	/api/supervisor/responder/persona	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/responder/persona	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/responder/persona	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/supervisor/build-inputs	P3-4m #2492	
-PUT	/api/supervisor/build-inputs	P3-4m #2492	
-PATCH	/api/supervisor/build-inputs	P3-4m #2492	
-DELETE	/api/supervisor/build-inputs	P3-4m #2492	
-POST	/api/supervisor/maintenance/safety	P3-4m #2492	
-PUT	/api/supervisor/maintenance/safety	P3-4m #2492	
-PATCH	/api/supervisor/maintenance/safety	P3-4m #2492	
-DELETE	/api/supervisor/maintenance/safety	P3-4m #2492	
+POST	/api/supervisor/build-inputs	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/build-inputs	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/build-inputs	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/build-inputs	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/supervisor/maintenance/safety	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/maintenance/safety	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/maintenance/safety	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/maintenance/safety	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/bots/update-restart	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/supervisor/leases	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/leases	rust-405	Rust 沒有這個方法，授權層先回應
@@ -418,9 +418,9 @@ POST	/api/search/messages	P3-4n-b #2502
 PUT	/api/search/messages	P3-4n-b #2502	
 PATCH	/api/search/messages	P3-4n-b #2502	
 DELETE	/api/search/messages	P3-4n-b #2502	
-POST	/api/supervisor/persona	P3-4m #2492	
-PATCH	/api/supervisor/persona	P3-4m #2492	
-DELETE	/api/supervisor/persona	P3-4m #2492	
+POST	/api/supervisor/persona	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/persona	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/persona	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/supervisor/responder	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/responder	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/responder	rust-405	Rust 沒有這個方法，授權層先回應
@@ -429,27 +429,27 @@ POST	/api/supervisor/incidents	rust-405	Rust 沒有這個方法，授權層先�
 PUT	/api/supervisor/incidents	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/incidents	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/incidents	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/supervisor	P3-4m #2492	
-PUT	/api/supervisor	P3-4m #2492	
-PATCH	/api/supervisor	P3-4m #2492	
-DELETE	/api/supervisor	P3-4m #2492	
-POST	/api/supervisor/state	P3-4m #2492	
-PUT	/api/supervisor/state	P3-4m #2492	
-PATCH	/api/supervisor/state	P3-4m #2492	
-DELETE	/api/supervisor/state	P3-4m #2492	
-POST	/api/supervisor/health	P3-4m #2492	
-PUT	/api/supervisor/health	P3-4m #2492	
-PATCH	/api/supervisor/health	P3-4m #2492	
-DELETE	/api/supervisor/health	P3-4m #2492	
+POST	/api/supervisor	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/supervisor/state	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/state	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/state	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/state	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/supervisor/health	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/health	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/health	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/health	rust-405	Rust 沒有這個方法，授權層先回應
 POST	/api/supervisor/evidence	rust-405	Rust 沒有這個方法，授權層先回應
 PUT	/api/supervisor/evidence	rust-405	Rust 沒有這個方法，授權層先回應
 PATCH	/api/supervisor/evidence	rust-405	Rust 沒有這個方法，授權層先回應
 DELETE	/api/supervisor/evidence	rust-405	Rust 沒有這個方法，授權層先回應
-POST	/api/supervisor/herdr-maintenance	P3-4m #2492	
-PUT	/api/supervisor/herdr-maintenance	P3-4m #2492	
-PATCH	/api/supervisor/herdr-maintenance	P3-4m #2492	
-DELETE	/api/supervisor/herdr-maintenance	P3-4m #2492	
-POST	/api/supervisor/inbox	P3-4m #2492	
-PUT	/api/supervisor/inbox	P3-4m #2492	
-PATCH	/api/supervisor/inbox	P3-4m #2492	
-DELETE	/api/supervisor/inbox	P3-4m #2492	
+POST	/api/supervisor/herdr-maintenance	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/herdr-maintenance	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/herdr-maintenance	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/herdr-maintenance	rust-405	Rust 沒有這個方法，授權層先回應
+POST	/api/supervisor/inbox	rust-405	Rust 沒有這個方法，授權層先回應
+PUT	/api/supervisor/inbox	rust-405	Rust 沒有這個方法，授權層先回應
+PATCH	/api/supervisor/inbox	rust-405	Rust 沒有這個方法，授權層先回應
+DELETE	/api/supervisor/inbox	rust-405	Rust 沒有這個方法，授權層先回應
