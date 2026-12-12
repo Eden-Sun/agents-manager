@@ -9,7 +9,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 )
@@ -29,7 +28,7 @@ func wireAPI(c *core) error {
 		Store: c.store, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit,
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
 		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome},
-		Projects:  projecthooks.Hooks{Store: c.store},
+		Projects:  c.projects.hooks,
 		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c},
 		Prompt: apiPrompts{c}, Starting: apiPrompts{c}, Drafts: apiPrompts{c}, Typist: apiKeys{c}, Draft: apiDrafts{c},
 		KeepWarm: apiKeepWarm{c}, Compact: apiKeys{c}, Terminal: apiTerminals{c}, Login: apiKeys{c}, LowPrio: apiLowPriority{c},

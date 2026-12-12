@@ -101,12 +101,13 @@ Go 寫 `bot_reads`。commit 後依序送 `bot_read_seen`（Rust 的 Web Push 已
 - 回應可能需要 `deploy_state`（列出的項目裡有 `answered` 且帶 `deploy_sha` 或交付文字含 sha 的；`PATCH` 的結果會成為這種項目），而 Go 算不出來時；`PATCH` 在交易內放棄、什麼都不寫再轉。接線端以 `api/ledger.ConfigureDeploy(*ledger.Deploy)` 給 `Exe`（正在服務的 daemon 執行檔路徑，往上找 repo）、`Home`、`FS`、`Exec`、`Hosts`、`LiveSHA`（正在跑的完整建置 sha）後由 Go 回：專案不是這個 repo 時只需要 `Exe` 與 `FS`，是這個 repo 才需要其餘幾項並在本機跑 git（上限 20 秒）。目前還沒有人呼叫 `ConfigureDeploy`，Go 也沒有來源知道正在跑的建置 sha。
 - 未知狀態的錯誤訊息含 Go 無法照 Rust `Debug` 格式引號化的字元。
 
-收件、孤兒回收、代班改派、提醒、啟動摘要在 Go 已有程式但還沒接線，正式環境仍由 Rust 寫同兩張表；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件。接線時同一件事只能有一邊跑：
+接線在 `cmd/agents-managerd-go/wire_projects.go`（`wireProjects`，缺項登記在 `projectsGaps`）。正式環境仍由 Rust 寫同兩張表，切換時同一件事只能有一邊跑；Go 的寫入交易是 `BEGIN IMMEDIATE`，更新帶 `version` 條件：
 
-- 收件：`internal/ledger/ingest.New`，`IngestUserPrompt` 填 `sendwire.Ext.IngestUserPrompt`，`IngestStartPrompt` 給 `start.Sends`。`start.Relay` 沒有 `Daemon` 欄位，User lane 的 daemon 回合從啟動路徑進來時分辨不出，接線前要先補。`[ledger] auto_ingest` 不在 `ports.ConfigSnapshot`，由接線端注入。
-- 代班改派與摘要：`ledger.DeputyLedger` 填 `relay.Deps.Ledger`。
-- 提醒：`internal/runners/ledgerreminders.New(…).Sweep`，接在 relay 的 deputy sweep 之後；`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
-- 啟動摘要：`ledger.StartupDigestFor`，由 bot 啟動組角色段時呼叫。
+- 收件：`ingest.Service.IngestUserPrompt` 已填進 `sendwire.Ext.IngestUserPrompt`，`[ledger] auto_ingest` 每次從 `c.hosts.cfg` 的記憶體值讀（同 Rust `cfg().get()`，手改檔案不熱載入）。啟動路徑（`start.Sends`）未接：`start.Relay` 沒有 `Daemon` 欄位，User lane 的 daemon 回合分辨不出；補上後接 `c.projects.ingest.IngestStartPrompt`。
+- 代班改派與摘要：`ledger.DeputyLedger` 已在 `wireAPIRelay` 填進 `relay.Deps.Ledger`。
+- 提醒：`c.projects.sweepReminders` 已建好、還沒有呼叫端；要接在 `c.lcRun.peers.SweepChildDone` 裡 child_done、relay_requests、relay_deputy 之後。`crid` 的雜湊與 Rust `DefaultHasher` 同值，切換前後仍會去重。
+- 啟動摘要：`ledger.StartupDigestFor` 已指派給 `c.lcRun.launcher.StartupDigest`。
+- `ConfigureDeploy` 不呼叫：Go 拿得到的 sha 與執行檔路徑是 Go 自己的，不是線上 daemon 的。
 
 ### outbox
 
@@ -122,12 +123,12 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 轉 Rust 的情形：沒有 `Configure` 或依賴不齊；`refresh` 的 `Deps.Events` 是 nil；專案 id 不是 UTF-8；`{number}` 不是 u64；query 的已知欄位重複、不是 UTF-8、`limit` 不是 u32，或 `url.ParseQuery` 不收。
 
-還沒接進 core，群組開了也全部轉 Rust。接線時：
+接線在 `wire_projects.go` 的 `wireProjectGitHub`，整個 core 只有一顆 `Detector`、`Cache` 與 `Registry`；`HostExec` 的模式與 `RuntimeSet` 不一致或依賴不齊時不 `Configure`，群組轉 Rust：
 
-- `github.NewDetector(github.Deps{…})`；`Remote` 給主機的 `hosts.HostCfg`（取 `RemotePath` 與錯誤訊息裡的 ssh target）。`api/github.Configure(detector)` 依賴不齊時回 `false`。
-- `Deps.Events` 只能給 Go 的 `eventbus.Bus`，不能給 `deps.Emitter`：Rust `/internal/emit` 的白名單沒有 `project_changed`，送過去會被拒、瀏覽器收不到。
-- `*Detector` 直接符合 `projecthooks.GitHub` 與 `stateview.Sources` 的 `GitHub`。
-- `github.HostScan{Detector, Registry, Spawn, Shutdown}`：`Spawn` 給 `appstate.Background`；`SpawnDetectGithubHost(host)` 給 reconcile，`DetectAll(ctx)` 開機掃本機。整個行程共用一個 `Registry`。主機移除時呼叫 `Detector.ForgetHost`。
+- 同一顆給 `api/github.Configure`、`projecthooks.Hooks.GitHub`、`c.api.state.GitHub`（`/api/state` 的 `github`）。`Deps.Events` 是 `c.bus`，不能換成 `deps.Emitter`：Rust `/internal/emit` 的白名單沒有 `project_changed`。
+- 開機掃本機是復原步驟 185 `github detect_all`（排在 supervisor 之前），背景執行。主機移除或同名改設定時由 `hostEvents.ForgetHostObservations` 清快取。
+- 主機對帳後的掃描還沒接：`reconcile.HostPass` 沒有人建，它的 `Survey.SpawnDetectGithubHost` 要給 `c.projects.scan`。
+- 影子模式的 `HostExec` 一律拒絕：偵測結果是 `null`、submodules／issues 回錯誤，影子比對要排除。
 - 偵測快取在 Go 行程內，Rust 的 `/api/state` 看不到；`github` 群組要跟由 Go 服務的 `/api/state` 一起開，否則 `refresh` 的結果不會出現在網頁的專案清單。
 
 ### peers
@@ -2276,7 +2277,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 
 ### api/core 接線（W7，#2527，`wire_api.go`）
 
-- `wireAPI` 組 `api/core.Runtime` 並呼叫 `Configure`：`Store`＝共用 shadow store，`Inbox`＝`hookinbox.Inbox`，`Locks`＝`c.rt.BotLock`，`Emit` 發到 `c.bus`；`Views`＝`stateview.Views`、`Relocator`＝`projectrelocate.Relocator`（`LocalHome` 用使用者家目錄，`FleetOperators`／`Remote` 未接走保守路徑）、`Projects`＝`projecthooks.Hooks`（Relay／GitHub／Reconcile 未接）。
+- `wireAPI` 組 `api/core.Runtime` 並呼叫 `Configure`：`Store`＝共用 shadow store，`Inbox`＝`hookinbox.Inbox`，`Locks`＝`c.rt.BotLock`，`Emit` 發到 `c.bus`；`Views`＝`stateview.Views`、`Relocator`＝`projectrelocate.Relocator`（`LocalHome` 用使用者家目錄，`FleetOperators`／`Remote` 未接走保守路徑）、`Projects`＝`c.projects.hooks`（`wire_projects.go`；Relay 用 `c.api.relay.deps`，Reconcile 在 `reconcile.Runner` 建好前回 `ErrReconcileNotWired`）。
 - `Configure` 必填但尚未有實作的介面由 `apiUnwired` 頂著，一律回 `LcError{LcUnavailable}`，body 與 api/core 的 `notWired()` 同形（`error=unavailable`、`reason=not_wired`、`what`、`retryable=false`），HTTP 為 503＋`Retry-After`，不回成功、不回 502：目前只剩 Rechecker。
 - 寫入與按鍵類 port（`wire_api_lifecycle.go`）：只持有 `*core` 的薄轉接，接到 `c.lcRun.stop`／`start`、`c.lcSend.send`、`c.lcTurn.keepWarm`。呼叫當下先依 bot kind 查 `c.lcSend.send.Missing()`、`c.lcRun.peers`、`c.lcRun.auth`、`c.events.project`，這條路徑用得到的缺一項就回 503 not_wired（`what` 為缺項，例 `lcRun.peers.Messages`），在寫 DB 或送鍵之前擋下；依賴補齊後自動開通，不必改這個檔。
   - 沒有外部依賴、現在就可用：SendQueuedNow、SendKeys、不記訊息的 send_text、login、claude／grok 的 compact、終端讀取、草稿讀取（agy 要 `AgyDialog`）、附件（`ShadowAttachments`，影子根）。

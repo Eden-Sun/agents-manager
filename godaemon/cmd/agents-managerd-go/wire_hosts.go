@@ -283,9 +283,10 @@ func (e hostEvents) BaselineDetected(_ context.Context, host string, _ ports.Hos
 	unwired("BaselineDetected", host)
 }
 
-func (e hostEvents) ForgetHostObservations(_ context.Context, host string) {
+func (e hostEvents) ForgetHostObservations(ctx context.Context, host string) {
 	e.c.hosts.tools.Forget(host)
 	e.c.hosts.guards.SetHost(host, nil)
+	e.c.projects.forgetHost(ctx, host)
 }
 
 func (e hostEvents) HostRemoved(ctx context.Context, host string) {
