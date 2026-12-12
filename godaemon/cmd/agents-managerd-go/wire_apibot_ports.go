@@ -155,7 +155,7 @@ type apibotWindow struct{ c *core }
 
 var _ ports.MaintenancePort = apibotWindow{}
 
-func (apibotWindow) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apibotWindow) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (w apibotWindow) WindowHeld(ctx context.Context) (*ports.WindowHeld, *ports.WindowUnreadable, error) {
 	if w.c.rt.Maintenance == nil {

@@ -574,7 +574,7 @@ func wireRunnersHostPass(c *core, w *reconcileWorld) (*reconcile.HostPass, error
 	}
 	c.run.reconcile.retire = retire
 	identity, err := paneidentity.New(paneidentity.Deps{
-		Store: c.store, Hosts: c.hosts.auth, ProcEnv: paneidentity.PsProcEnv{Hosts: c.hosts.auth, Exec: c.rt.HostExec},
+		Store: c.store, Hosts: c.hosts.auth, ProcEnv: paneidentity.RuntimeProcEnv{Port: c.rt.ProcEnv},
 		Identities: runnerIdentities{c}, Admit: w, Events: c.bus, Status: w, Probes: c.hosts.paneProbes,
 	})
 	if err != nil {
