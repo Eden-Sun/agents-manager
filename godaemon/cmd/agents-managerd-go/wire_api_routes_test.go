@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
@@ -31,11 +32,34 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			return
 		}
 		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		if strings.HasPrefix(r.URL.Path, "/relay/") {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		w.WriteHeader(http.StatusTeapot)
 	})})
 	t.Cleanup(deps.Reset)
 	t.Setenv(deps.P2GroupsEnv, "core")
 	handler := routes.Handler(http.NotFoundHandler())
+	stateReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/state", nil)
+	stateReq.Header.Set("X-AM-Token", coreRouteToken)
+	stateRes := httptest.NewRecorder()
+	handler.ServeHTTP(stateRes, stateReq)
+	if stateRes.Code != http.StatusOK || len(forwarded) != 0 {
+		t.Fatalf("wired state must be served by Go: %d %s %v", stateRes.Code, stateRes.Body, forwarded)
+	}
+	wiredRuntime := c0.api.runtime
+	github, messages, project := c0.api.state.GitHub, c0.lcRun.peers.Messages, c0.events.project
+	t.Cleanup(func() {
+		c0.api.state.GitHub, c0.lcRun.peers.Messages, c0.events.project = github, messages, project
+		_ = apicore.Configure(wiredRuntime)
+	})
+	c0.api.state.GitHub, c0.lcRun.peers.Messages, c0.events.project = nil, nil, nil
+	missing := wiredRuntime
+	missing.Config = nil
+	if err := apicore.Configure(missing); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct{ method, path, body, what string }{
 		{http.MethodGet, "/api/state", "", stateSourcesWhat(apiStateSources{c0})},
 		{http.MethodPost, "/api/bots/b1/stop", "{}", "lcRun.peers.Messages"},
@@ -61,15 +85,18 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			t.Errorf("%s %s %s: want 503 not_wired for %s, got %d %s", c.method, c.path, c.body, c.what, w.Code, w.Body.String())
 		}
 	}
+	c0.api.state.GitHub, c0.lcRun.peers.Messages, c0.events.project = github, messages, project
+	if err := apicore.Configure(wiredRuntime); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"/api/relay/resolve?target=bot:b1"} {
 		forwarded = nil
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1"+path, nil)
 		r.Header.Set("X-AM-Token", coreRouteToken)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
-		want := "GET " + strings.SplitN(path, "?", 2)[0]
-		if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != want {
-			t.Errorf("%s stays with Rust while its relay view ports are unwired, got %d %v", path, w.Code, forwarded)
+		if w.Code != http.StatusBadRequest || len(forwarded) != 0 {
+			t.Errorf("%s with a user principal must be rejected by Go, got %d %v", path, w.Code, forwarded)
 		}
 	}
 	for _, c := range []struct{ path, form string }{
@@ -93,8 +120,9 @@ func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
-			if w.Code != http.StatusTeapot || len(forwarded) != 1 || forwarded[0] != "POST "+c.path {
-				t.Errorf("%s with %s: relay routes stay with Rust while the ports they need are unwired, got %d %v", c.path, name, w.Code, forwarded)
+			forwardedByDesign := c.path == "/relay/spawn/begin" || c.path == "/relay/spawn/finish" || c.path == "/relay/spawn/abort"
+			if w.Code != http.StatusUnauthorized || (forwardedByDesign && (len(forwarded) != 1 || forwarded[0] != "POST "+c.path)) || (!forwardedByDesign && len(forwarded) != 0) {
+				t.Errorf("%s with %s must reject these credentials, got %d %v", c.path, name, w.Code, forwarded)
 			}
 		}
 	}

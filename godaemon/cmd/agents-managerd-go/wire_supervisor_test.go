@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/health"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -145,8 +146,31 @@ func TestSupervisorRouteGroupOffGoesToRustAndOnIsServedByGo(t *testing.T) {
 	if w.Code != http.StatusOK || *hits != 0 {
 		t.Fatalf("group on = %d %s hits=%d, want Go", w.Code, w.Body, *hits)
 	}
+	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusOK || *hits != 0 {
+		t.Fatalf("wired supervisor read must be served by Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+	}
+	d := *deps.Current()
+	d.ServiceTokens = map[string]auth.Token{"daemon-swap": auth.Fixed("svc-secret"), "herdr-upgrade": auth.Fixed("fake-upgrade-token")}
+	deps.Configure(d)
+	wrongService := http.Header{"X-Am-Service-Id": {"herdr-upgrade"}, "X-Am-Service-Token": {"fake-upgrade-token"}}
+	if w := send(http.MethodGet, "/api/supervisor", wrongService); w.Code != http.StatusForbidden || *hits != 0 {
+		t.Fatalf("unauthorized service = %d %s hits=%d", w.Code, w.Body, *hits)
+	}
+	for name, header := range map[string]http.Header{
+		"missing":         {},
+		"invalid service": {"X-Am-Service-Id": {"daemon-swap"}, "X-Am-Service-Token": {"fake-wrong-token"}},
+	} {
+		if w := send(http.MethodGet, "/api/supervisor", header); w.Code != http.StatusUnauthorized || *hits != 0 {
+			t.Fatalf("%s credentials = %d %s hits=%d", name, w.Code, w.Body, *hits)
+		}
+	}
+	wired := c.sup.w.APIRuntime()
+	missing := wired
+	missing.Status = nil
+	supapi.Configure(missing)
+	t.Cleanup(func() { supapi.Configure(wired) })
 	if w := send(http.MethodGet, "/api/supervisor", userHeader()); w.Code != http.StatusServiceUnavailable || *hits != 0 {
-		t.Fatalf("an unported read must fail closed in Go, got %d %s hits=%d", w.Code, w.Body, *hits)
+		t.Fatalf("a read without status must fail closed in Go, got %d %s hits=%d", w.Code, w.Body, *hits)
 	}
 }
 

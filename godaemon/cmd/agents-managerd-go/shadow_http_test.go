@@ -21,6 +21,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
 
 func dirSnapshot(t *testing.T, dir string) []string {
@@ -153,8 +154,8 @@ func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *test
 	if code, body := do(http.MethodPost, "/api/drafts/k"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("unwired write after ready = %d %s", code, body)
 	}
-	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
-		t.Fatalf("unwired read = %d %s", code, body)
+	if code, body := do(http.MethodGet, "/api/bots"); code != http.StatusNotFound || body != server.APIRouteNotFoundBody {
+		t.Fatalf("unregistered read = %d %s", code, body)
 	}
 	if code, body := do(http.MethodGet, "/api/build-slots"); code != http.StatusServiceUnavailable || !strings.Contains(body, shadowNoUpstream) {
 		t.Fatalf("shadow never reaches the build-slot probe = %d %s", code, body)
@@ -164,5 +165,19 @@ func TestShadowHandlerRefusesWritesUntilRecoveryFinishesAndNeverForwards(t *test
 	}
 	if code, body := do(http.MethodGet, "/healthz"); code != http.StatusOK || !strings.Contains(body, `"impl":"go"`) {
 		t.Fatalf("healthz = %d %s", code, body)
+	}
+	c, _, ui := shadowAPI(t)
+	wired := shadowHandler(web, func() bool { return ready })
+	ready = false
+	if code, out := daemonCall(t, wired, http.MethodPut, "/api/drafts/bot:b1", ui, map[string]any{"text": "not yet"}); code != http.StatusServiceUnavailable || out["error"] != "starting" {
+		t.Fatalf("wired write before recovery = %d %v", code, out)
+	}
+	var count int
+	if err := c.conn.QueryRow("SELECT COUNT(*) FROM composer_drafts WHERE key = 'bot:b1'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("blocked write changed the database: count=%d err=%v", count, err)
+	}
+	ready = true
+	if code, out := daemonCall(t, wired, http.MethodPut, "/api/drafts/bot:b1", ui, map[string]any{"text": "ready"}); code != http.StatusOK {
+		t.Fatalf("wired write after recovery = %d %v", code, out)
 	}
 }

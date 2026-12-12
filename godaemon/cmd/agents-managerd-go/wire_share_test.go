@@ -96,6 +96,18 @@ func TestShareTransportReachesTheShadowHostExecPortAndIsRefused(t *testing.T) {
 
 func TestShareAdaptersFailClosedUntilTheirSourcesAreWired(t *testing.T) {
 	c := shadowCore(t, nil)
+	_, wiredErr := admin.BaseURL(wireCtx, c.share.admin)
+	var lc *ports.LcError
+	if !errors.As(wiredErr, &lc) || lc.HTTPStatus() != http.StatusConflict || lc.Body["reason"] != "share_not_configured" {
+		t.Fatalf("wired share settings with no base URL: %v", wiredErr)
+	}
+	wired := c.share.sources
+	t.Cleanup(func() { c.share.sources = wired })
+	c.share.sources.authority = nil
+	c.share.sources.settings = nil
+	c.share.sources.prompts = nil
+	c.share.sources.identities = nil
+	c.share.sources.models = nil
 	if _, ok := c.share.conns.HostConn(wireCtx, "m4p"); ok {
 		t.Fatal("no host authority yet: no conn")
 	}

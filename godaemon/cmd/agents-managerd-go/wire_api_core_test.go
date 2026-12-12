@@ -3,15 +3,21 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hookinbox"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projecthooks"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projectrelocate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 )
 
@@ -35,11 +41,49 @@ func TestTheAPICoreRuntimeUsesTheRealViewsRelocatorAndProjectHooks(t *testing.T)
 	if home, err := os.UserHomeDir(); err != nil || home == "" || r.LocalHome() != home {
 		t.Fatalf("relocator home %q, want the user's home %q (%v)", r.LocalHome(), home, err)
 	}
-	if rt.Config != nil || rt.Hosts != nil {
-		t.Fatalf("an unwired config writer or host prober stays nil so the handlers answer not_wired: %T %T", rt.Config, rt.Hosts)
+	if rt.Config == nil || rt.Hosts == nil {
+		t.Fatalf("config writer and host prober must be wired: %T %T", rt.Config, rt.Hosts)
 	}
 	if h, ok := rt.Projects.(projecthooks.Hooks); !ok || h.Store != c.store {
 		t.Fatalf("project hooks %T", rt.Projects)
+	}
+	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed(coreRouteToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	})})
+	t.Cleanup(deps.Reset)
+	t.Setenv(deps.P2GroupsEnv, "core")
+	handler := routes.Handler(http.NotFoundHandler())
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://127.0.0.1"+path, strings.NewReader(body))
+		r.Header.Set("X-AM-Token", coreRouteToken)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if w := call(http.MethodGet, "/api/state", ""); w.Code != http.StatusOK {
+		t.Fatalf("wired state: %d %s", w.Code, w.Body)
+	}
+	t.Cleanup(func() { _ = apicore.Configure(rt) })
+	missing := rt
+	missing.Config = nil
+	if err := apicore.Configure(missing); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodPost, "/api/projects", `{"path":"/tmp"}`); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"what":"projects"`) {
+		t.Fatalf("missing config: %d %s", w.Code, w.Body)
+	}
+	missing = rt
+	missing.Hosts = nil
+	if err := apicore.Configure(missing); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodPost, "/api/projects", `{"path":"/tmp","host":"remote"}`); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), `"what":"hosts"`) {
+		t.Fatalf("missing hosts: %d %s", w.Code, w.Body)
 	}
 }
 

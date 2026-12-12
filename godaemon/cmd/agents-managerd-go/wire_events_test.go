@@ -62,6 +62,15 @@ func TestEventPortsReachTheSharedBus(t *testing.T) {
 	if c.rt.EventSink.CurrentSeq() != c.bus.CurrentSeq() {
 		t.Fatal("sink and bus must share one sequence")
 	}
+	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); err != nil {
+		t.Fatalf("wired bot status projection: %v", err)
+	}
+	if err := c.rt.TurnEvents.TurnChanged(ctx, "t1"); err != nil {
+		t.Fatalf("wired turn projection: %v", err)
+	}
+	project, changed := c.events.project, c.events.in.TurnChanged
+	t.Cleanup(func() { c.events.project, c.events.in.TurnChanged = project, changed })
+	c.events.project, c.events.in.TurnChanged = nil, nil
 
 	var pe *ports.PortError
 	if err := c.rt.EventSink.BotStatusChanged(ctx, "b1"); !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable {
@@ -182,6 +191,7 @@ func wsRig(t *testing.T) (*core, string, *[]string) {
 
 func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 	c, url, seen := wsRig(t)
+	initialListeners := c.bus.Listeners()
 	dial := func() (*websocket.Conn, int) {
 		conn, resp, err := websocket.Dial(testCtx(t), url+"/ws?since=0&token="+wsTestToken, nil)
 		if err != nil {
@@ -212,8 +222,8 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 		if _, code := dial(); code != http.StatusTeapot || !reflect.DeepEqual(*seen, []string{"GET /ws"}) {
 			t.Fatalf("%s: /ws must go to Rust untouched, got %d %v", tc.name, code, *seen)
 		}
-		if n := c.bus.Listeners(); n != 0 {
-			t.Fatalf("%s: nobody may subscribe to the Go bus, got %d", tc.name, n)
+		if n := c.bus.Listeners(); n != initialListeners {
+			t.Fatalf("%s: forwarded connections must not subscribe to the Go bus, got %d, initially %d", tc.name, n, initialListeners)
 		}
 	}
 
@@ -237,6 +247,21 @@ func TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished(t *testing.T) {
 	}
 	if _, resp, err := websocket.Dial(testCtx(t), url+"/ws?token=wrong", nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("a wrong token must be refused by Go, got %v", err)
+	}
+	for name, tc := range map[string]struct {
+		url    string
+		header http.Header
+	}{
+		"missing":         {url: url + "/ws"},
+		"bot credentials": {url: url + "/ws?token=" + wsTestToken, header: http.Header{"X-Am-Bot-Id": {"b1"}, "X-Am-Bot-Token": {"fake-bot-token"}}},
+	} {
+		conn, resp, err := websocket.Dial(testCtx(t), tc.url, &websocket.DialOptions{HTTPHeader: tc.header})
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
+		if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s: WebSocket credentials must be refused: response %v, error %v", name, resp, err)
+		}
 	}
 	if len(*seen) != 0 {
 		t.Fatalf("a refused connection must not fall through to Rust, got %v", *seen)

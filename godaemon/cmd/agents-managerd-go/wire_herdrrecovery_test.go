@@ -197,11 +197,17 @@ func TestAReestablishedMainStreamRunsTheRecovery(t *testing.T) {
 	f := newRecoveryFixture(t)
 	seedRunningBot(t, f.c)
 	wireEveryEventInput(t, f.c)
+	f.c.events.recovery = recoveryInputs{Authority: f.auth, PassLock: f.lock, Restarter: nil, Maintenance: f.maint}
 	global := f.c.events.runtime.global
 	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, false)
 	if got := f.restart.restarted(); len(got) != 0 {
 		t.Fatalf("a first connection is not a reconnect: %v", got)
 	}
+	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, true)
+	if got := f.restart.restarted(); len(got) != 0 {
+		t.Fatalf("recovery without a restarter must not dispatch: %v", got)
+	}
+	f.c.events.recovery.Restarter = f.restart
 	global.Established(testCtx(t), "local", "am", events.Role{Main: true}, true)
 	if got := f.restart.restarted(); !slices.Equal(got, []ports.BotID{"b1"}) {
 		t.Fatalf("the reconnect of the main stream must resume the top-level bot: %v", got)
@@ -352,20 +358,25 @@ func TestAMaintenanceReconnectIsLeftAlone(t *testing.T) {
 }
 
 func TestRecoveryInputsArePendingUntilWiredThenMustBeUnlisted(t *testing.T) {
-	var w eventsWiring
-	w.recovery.Maintenance = &recoveryMaintenance{}
-	for _, p := range pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs) {
-		t.Errorf("unexpected problem with nothing wired: %s", p)
+	c := shadowCore(t, func(o *options) { o.shadowRun = true })
+	wired := c.events.recovery
+	t.Cleanup(func() { c.events.recovery = wired })
+	if _, ok := c.events.reconnect.service(); !ok {
+		t.Fatal("wired recovery service must be available")
 	}
-	w.recovery.PassLock = &recoveryLock{}
-	problems := pendingProblems(w.recovery, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs)
+	if problems := pendingProblems(wired, "events.recovery", "pendingRecoveryInputs", pendingRecoveryInputs); len(problems) != 0 {
+		t.Fatalf("wired recovery inputs: %v", problems)
+	}
+	problems := pendingProblems(wired, "events.recovery", "pendingRecoveryInputs", map[string]string{"PassLock": "test"})
 	if len(problems) != 1 || !strings.Contains(problems[0], "events.recovery.PassLock 已接上") {
 		t.Fatalf("problems=%v", problems)
 	}
-	c := shadowCore(t, func(o *options) { o.shadowRun = true })
-	c.events.recovery.Restarter = &recoveryRestarter{}
-	if got := c.events.inputProblems(); !slices.ContainsFunc(got, func(p string) bool { return strings.Contains(p, "events.recovery.Restarter 已接上") }) {
-		t.Fatalf("the core validation must see the recovery inputs: %v", got)
+	c.events.recovery.Restarter = nil
+	if _, ok := c.events.reconnect.service(); ok {
+		t.Fatal("recovery must be unavailable without its restarter")
+	}
+	if got := c.events.inputProblems(); !slices.ContainsFunc(got, func(p string) bool { return strings.Contains(p, "events.recovery.Restarter 是 nil") }) {
+		t.Fatalf("the core validation must refuse a missing restarter: %v", got)
 	}
 }
 
