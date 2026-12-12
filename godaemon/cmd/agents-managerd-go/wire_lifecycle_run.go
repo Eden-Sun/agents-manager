@@ -178,7 +178,7 @@ func (c *core) launcherSources(base *runwire.Base) *runwire.LauncherSources {
 				return nil, err
 			}
 			seen, known := c.hosts.tools.Snapshot(host)
-			return tools.IdentitiesForHost(cfg.Identities, host, seen.ShellIdentities, known), nil
+			return seen.IdentitiesForHost(cfg.Identities, host, known), nil
 		},
 		Models: base.ModelsFrom(runwire.ModelSources{
 			Cache: func() *runaux.ModelsCache { return c.run.modelsCache },

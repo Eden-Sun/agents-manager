@@ -75,7 +75,7 @@ if al=$( "${SHELL:-/bin/sh}" -lic 'alias' 2>/dev/null </dev/null ); then
 fi
 `
 
-var ProbeSh = probeHead + AliasSh
+var ProbeSh = probeHead + "{\n" + AliasSh + "} || :\n"
 
 const HerdrCLISh = `hp=$( "${SHELL:-/bin/sh}" -lic "command -v herdr" 2>/dev/null | tail -1 )
 case "$hp" in /*) ;; *) hp="" ;; esac

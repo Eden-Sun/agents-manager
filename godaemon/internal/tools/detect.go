@@ -62,13 +62,7 @@ func (c *Cache) publish(ctx context.Context, auth ports.HostAuthority, host stri
 		return false
 	}
 	if previous := c.hosts[host]; previous != nil && !aliasComplete {
-		ht.ShellIdentities = slices.Clone(previous.ShellIdentities)
-		for _, name := range previous.UnsyncableAliases {
-			if !slices.Contains(ht.UnsyncableAliases, name) {
-				ht.UnsyncableAliases = append(ht.UnsyncableAliases, name)
-			}
-		}
-		sort.Strings(ht.UnsyncableAliases)
+		ht.retainAliases(*previous)
 	}
 	ht.ShellIdentities = slices.DeleteFunc(ht.ShellIdentities, func(i Identity) bool { return slices.Contains(ht.UnsyncableAliases, i.Name) })
 	for _, name := range ht.UnsyncableAliases {
@@ -78,6 +72,16 @@ func (c *Cache) publish(ctx context.Context, auth ports.HostAuthority, host stri
 	}
 	c.hosts[host] = &ht
 	return true
+}
+
+func (ht *HostTools) retainAliases(previous HostTools) {
+	ht.ShellIdentities = slices.Clone(previous.ShellIdentities)
+	for _, name := range previous.UnsyncableAliases {
+		if !slices.Contains(ht.UnsyncableAliases, name) {
+			ht.UnsyncableAliases = append(ht.UnsyncableAliases, name)
+		}
+	}
+	sort.Strings(ht.UnsyncableAliases)
 }
 
 func (c *Cache) Update(ctx context.Context, auth ports.HostAuthority, host string, fence ports.HostFence, fn func(ht *HostTools) bool) bool {
@@ -124,27 +128,31 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	shell, blocked := parseAliasSnapshot(out)
 	ht := HostTools{
 		Tools:             tools,
-		Identities:        detectIdentities(ctx, d, host, fence, tools, shell),
 		ShellIdentities:   shell,
 		UnsyncableAliases: blocked,
 		UTCOffsetSecs:     ParseUTCOffset(out),
 		HerdrCLI:          ParseHerdrCLI(out),
 		CheckedAt:         d.Now(),
 	}
-	if !d.Cache.publish(ctx, d.Auth, host, ht, fence, aliasProbeComplete(out)) {
+	complete := aliasProbeComplete(out)
+	cached, known := d.Cache.snapshot(host)
+	if !complete && known {
+		ht.retainAliases(cached)
+	}
+	ht.Identities = detectIdentities(ctx, d, host, fence, ht, cached.Identities)
+	if !d.Cache.publish(ctx, d.Auth, host, ht, fence, complete) {
 		return Detection{}, SupersededError{Host: host}
 	}
 	ht, _ = d.Cache.snapshot(host)
 	return Detection{Tools: ht, ProbeOut: privateProbeOutput(out)}, nil
 }
 
-func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, tools map[string]ToolInfo, shell []Identity) map[string]IdentityInfo {
-	all := MergeIdentities(d.Config(ctx), host, shell, true)
+func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, ht HostTools, known map[string]IdentityInfo) map[string]IdentityInfo {
+	all := mergeIdentities(d.Config(ctx), host, ht.ShellIdentities, true, ht.UnsyncableAliases)
+	tools := ht.Tools
 	if len(all) == 0 {
 		return map[string]IdentityInfo{}
 	}
-	cached, _ := d.Cache.snapshot(host)
-	known := cached.Identities
 	home, err := d.Auth.Home(ctx, fence)
 	if err != nil {
 		reason := fmt.Sprintf("host HOME 讀取失敗：%s", err)
@@ -329,7 +337,7 @@ func EnsureAgyShadowHome(ctx context.Context, exec ports.HostExecPort, fence por
 
 func (d Deps) identityForHostCached(ctx context.Context, host, name string) (Identity, bool) {
 	cached, known := d.Cache.snapshot(host)
-	list := IdentitiesForHost(d.Config(ctx), host, cached.ShellIdentities, known)
+	list := cached.IdentitiesForHost(d.Config(ctx), host, known)
 	return IdentityForHost(list, name)
 }
 

@@ -2,9 +2,9 @@ package tools
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/idalias"
-	"strings"
 )
 
 func parseAliasSnapshot(out string) ([]Identity, []string) {
@@ -63,6 +63,10 @@ type SourcedIdentity struct {
 }
 
 func MergeIdentities(config []Identity, host string, shell []Identity, shellKnown bool) []SourcedIdentity {
+	return mergeIdentities(config, host, shell, shellKnown, nil)
+}
+
+func mergeIdentities(config []Identity, host string, shell []Identity, shellKnown bool, blocked []string) []SourcedIdentity {
 	if trimSpace(host) == "" {
 		host = LocalHost
 	}
@@ -89,7 +93,9 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 	}
 	if shellKnown {
 		for _, i := range shell {
-			push(i, SourceShell)
+			if !contains(blocked, i.Name) {
+				push(i, SourceShell)
+			}
 		}
 	}
 	if host != LocalHost {
@@ -97,7 +103,7 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 			if !Hostless(i) {
 				continue
 			}
-			if !shellKnown && contains(ShellIdentityNames, i.Name) {
+			if contains(blocked, i.Name) || (!shellKnown && contains(ShellIdentityNames, i.Name)) {
 				continue
 			}
 			push(i, SourceConfig)
@@ -107,7 +113,11 @@ func MergeIdentities(config []Identity, host string, shell []Identity, shellKnow
 }
 
 func IdentitiesForHost(config []Identity, host string, shell []Identity, shellKnown bool) []Identity {
-	merged := MergeIdentities(config, host, shell, shellKnown)
+	return (HostTools{ShellIdentities: shell}).IdentitiesForHost(config, host, shellKnown)
+}
+
+func (ht HostTools) IdentitiesForHost(config []Identity, host string, shellKnown bool) []Identity {
+	merged := mergeIdentities(config, host, ht.ShellIdentities, shellKnown, ht.UnsyncableAliases)
 	list := make([]Identity, 0, len(merged))
 	for _, m := range merged {
 		list = append(list, m.Identity)
