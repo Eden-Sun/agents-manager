@@ -93,6 +93,7 @@ func wireLifecyclePoll(c *core) error {
 	w.probes = probews.New(c.rt.Clock, c.rt.LocalFS)
 	w.probes.Init(context.Background(), c.rt.RuntimeMeta.DataDir())
 	w.judge = judge.New(c.store, c.rt.JudgeLLM, c.rt.Clock)
+	c.registerJudgeSettle(w.judge)
 	w.judgeSweep = judge.NewSweeper(w.judge)
 	w.judgePort = pollJudge{c}
 	w.collisions = judge.NewCollisionSpawner(w.judge, c.rt.BgTasks, w.judgePort.config)
