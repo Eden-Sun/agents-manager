@@ -1,19 +1,16 @@
 package releasetriage
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -55,25 +52,12 @@ func service(w http.ResponseWriter, r *http.Request) (*releasetriage.Service, bo
 	return s, true
 }
 
-func jsonContentType(h http.Header) bool {
-	mt, _, err := mime.ParseMediaType(h.Get("Content-Type"))
-	return err == nil && (mt == "application/json" || strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
-}
-
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if jsonContentType(r.Header) {
-		raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-		rest := r.Body
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.MultiReader(bytes.NewReader(raw), rest), rest}
-		if err == nil && len(raw) <= maxBody && serdejson.Unmarshal(raw, v) == nil {
-			return true
-		}
+	if err := axumbody.Decode(r, v); err != nil {
+		axumbody.Refuse(w, r, err)
+		return false
 	}
-	deps.Proxy(w, r)
-	return false
+	return true
 }
 
 func respond(w http.ResponseWriter, body map[string]any, err error) {

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -68,7 +69,10 @@ func (Stdio) Spawn(ctx context.Context, spec ports.StdioSpec) (ports.StdioProces
 	}
 	closeAll(inR, outW)
 	p := &stdioProc{cmd: cmd, in: inW, out: outR, lines: make(chan stdioLine), closed: make(chan struct{})}
-	go p.read()
+	go func() {
+		defer gosafe.Recover("hostexec.Stdio.Spawn")
+		p.read()
+	}()
 	return p, nil
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -151,8 +152,14 @@ func (s *Service) fetch(ctx context.Context) (forecast, feed any, err error) {
 		v, err := s.get(ctx, path)
 		replies <- reply{into: into, value: v, err: err}
 	}
-	go get("api/forecast", &forecast)
-	go get("api/feed", &feed)
+	go func() {
+		defer gosafe.Recover("codexreset.Service.fetch")
+		get("api/forecast", &forecast)
+	}()
+	go func() {
+		defer gosafe.Recover("codexreset.Service.fetch")
+		get("api/feed", &feed)
+	}()
 	for range 2 {
 		r := <-replies
 		if r.err != nil {

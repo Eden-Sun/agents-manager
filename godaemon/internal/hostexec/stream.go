@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -110,10 +111,12 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 
 	s := &Stream{cmd: cmd, out: outR, in: inW, errR: errR, stderr: &capBuf{limit: streamStderrMax}, target: target, reap: p.cfg.ReapTimeout, exited: make(chan struct{}), copied: make(chan struct{})}
 	go func() {
+		defer gosafe.Recover("hostexec.Port.Stream")
 		_, _ = io.Copy(s.stderr, errR)
 		close(s.copied)
 	}()
 	go func() {
+		defer gosafe.Recover("hostexec.Port.Stream")
 		raw, _ := io.ReadAll(codeR)
 		_ = codeR.Close()
 		if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
@@ -124,6 +127,7 @@ func (p *Port) Stream(ctx context.Context, fence ports.HostFence, script string,
 
 	wrote := make(chan error, 1)
 	go func() {
+		defer gosafe.Recover("hostexec.Port.Stream")
 		var werr error
 		if len(stdin) > 0 {
 			_, werr = inW.Write(stdin)

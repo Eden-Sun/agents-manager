@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
@@ -168,8 +169,8 @@ func stopHookReport(rt *Runtime, r *http.Request) (response, error) {
 
 func stopHookTrust(rt *Runtime, r *http.Request) (response, error) {
 	var in trustBody
-	if !decodeBody(r, &in) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return response{}, err
 	}
 	s, ctx := rt.StopHook, context.WithoutCancel(r.Context())
 	_, names, err := s.Hosts.StopHookConfig()

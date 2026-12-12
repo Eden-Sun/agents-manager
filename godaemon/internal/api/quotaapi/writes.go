@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/resetsnooze"
@@ -97,8 +98,8 @@ func resetBusy(host string) error {
 
 func useResetCredit(rt *Runtime, r *http.Request) (response, error) {
 	var in useBody
-	if !decodeBody(r, &in) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return response{}, err
 	}
 	host := localHost
 	if in.Host != nil && *in.Host != "" {
@@ -370,8 +371,8 @@ type snoozeBody struct {
 
 func putSnooze(rt *Runtime, r *http.Request) (response, error) {
 	var in snoozeBody
-	if !decodeBody(r, &in) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &in); err != nil {
+		return response{}, err
 	}
 	key := strings.TrimSpace(in.Key)
 	if key == "" || len(key) > maxKeyBytes {

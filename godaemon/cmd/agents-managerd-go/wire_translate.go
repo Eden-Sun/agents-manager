@@ -181,7 +181,7 @@ func (a *aiConfig) review(context.Context) review.Config {
 }
 
 func (c *core) background(name string) func(run func(context.Context)) {
-	return func(run func(context.Context)) { c.state.Background.Go(context.Background(), name, run) }
+	return func(run func(context.Context)) { c.paidTask(name, run) }
 }
 
 func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) error {
@@ -202,7 +202,7 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 		Official: &balance.Official{HTTP: c.ai.http, Clock: c.rt.Clock},
 		Console:  c.ai.console,
 		Changelog: &changelogtext.Service{
-			API: api, Client: claudeapi.StreamingClient{HTTP: c.ai.http}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
+			API: api, Client: claudeapi.StreamingClient{HTTP: c.paidHTTPPort()}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
 			Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
 		},
 		Review: &aiapi.Review{

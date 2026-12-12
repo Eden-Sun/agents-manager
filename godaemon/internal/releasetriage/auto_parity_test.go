@@ -446,8 +446,11 @@ type parityAtLock struct {
 }
 
 func (c *parityAtLock) Done() <-chan struct{} {
-	if pc, _, _, ok := runtime.Caller(1); ok && strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".lock") {
-		c.once.Do(func() { close(c.entered) })
+	pcs := make([]uintptr, 1)
+	if n := runtime.Callers(2, pcs); n > 0 {
+		if fn, _ := runtime.CallersFrames(pcs[:n]).Next(); strings.HasSuffix(fn.Function, ".lock") {
+			c.once.Do(func() { close(c.entered) })
+		}
 	}
 	return c.Context.Done()
 }

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
@@ -183,6 +184,7 @@ func readStdinCapped(stdin io.Reader, budget time.Duration) (string, bool) {
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("hook.readStdinCapped")
 		buf, _ := io.ReadAll(io.LimitReader(stdin, maxPayload+1))
 		truncated := len(buf) > maxPayload
 		if truncated {

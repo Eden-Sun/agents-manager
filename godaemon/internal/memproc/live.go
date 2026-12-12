@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -113,6 +114,7 @@ func nativeListen(ctx context.Context, native NativeProbe, pids []int32) (string
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer gosafe.Recover("memproc.nativeListen")
 		out, err := native.Listen(ctx, pids)
 		done <- result{out, err}
 	}()

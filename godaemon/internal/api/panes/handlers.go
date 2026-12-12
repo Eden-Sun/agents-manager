@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -57,7 +57,22 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/pane-authorize", Group, deps.UserAndBot, http.HandlerFunc(authorize))
 }
 
-var errForward = errors.New("api/panes: the request is left to Rust")
+type adoptBody struct {
+	OwnerBotID *string `json:"owner_bot_id"`
+	Purpose    *string `json:"purpose"`
+	AllowGC    bool    `json:"allow_gc" serde:"default"`
+}
+
+type aliasBody struct {
+	Alias string `json:"alias"`
+}
+
+type authorizeBody struct {
+	Kind    string  `json:"kind"`
+	Target  *string `json:"target"`
+	Session *string `json:"session"`
+	Machine *string `json:"machine"`
+}
 
 type paneHandler func(rt *Runtime, r *http.Request, paneID, host string, query url.Values) (map[string]any, error)
 
@@ -84,14 +99,13 @@ func focus(rt *Runtime, r *http.Request, paneID, host string, _ url.Values) (map
 }
 
 func adopt(rt *Runtime, r *http.Request, paneID, host string, _ url.Values) (map[string]any, error) {
-	var in reconcile.AdoptIn
-	if len(r.Header.Values("Content-Type")) > 0 && !axumjson.Decode(r, map[string]axumjson.Field{
-		"owner_bot_id": {Dst: &in.OwnerBotID},
-		"purpose":      {Dst: &in.Purpose},
-		"allow_gc":     {Dst: &in.AllowGC},
-	}) {
-		return nil, errForward
+	var body adoptBody
+	if len(r.Header.Values("Content-Type")) > 0 {
+		if err := axumbody.Decode(r, &body); err != nil {
+			return nil, err
+		}
 	}
+	in := reconcile.AdoptIn{OwnerBotID: body.OwnerBotID, Purpose: body.Purpose, AllowGC: body.AllowGC}
 	return rt.Panes.Adopt(r.Context(), paneID, host, in)
 }
 
@@ -101,11 +115,11 @@ func closePane(rt *Runtime, r *http.Request, paneID, host string, query url.Valu
 }
 
 func alias(rt *Runtime, r *http.Request, paneID, host string, _ url.Values) (map[string]any, error) {
-	var name string
-	if !axumjson.Decode(r, map[string]axumjson.Field{"alias": {Dst: &name, Required: true}}) {
-		return nil, errForward
+	var body aliasBody
+	if err := axumbody.Decode(r, &body); err != nil {
+		return nil, err
 	}
-	return rt.Panes.SetAlias(r.Context(), paneID, host, name)
+	return rt.Panes.SetAlias(r.Context(), paneID, host, body.Alias)
 }
 
 func authorize(w http.ResponseWriter, r *http.Request) {
@@ -114,16 +128,12 @@ func authorize(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	var in Request
-	if !axumjson.Decode(r, map[string]axumjson.Field{
-		"kind":    {Dst: &in.Kind, Required: true},
-		"target":  {Dst: &in.Target},
-		"session": {Dst: &in.Session},
-		"machine": {Dst: &in.Machine},
-	}) {
-		deps.Proxy(w, r)
+	var body authorizeBody
+	if err := axumbody.Decode(r, &body); err != nil {
+		axumbody.Refuse(w, r, err)
 		return
 	}
+	in := Request{Kind: body.Kind, Target: body.Target, Session: body.Session, Machine: body.Machine}
 	p, ok := auth.FromContext(r.Context())
 	id, isBot := p.CallerBot()
 	if !ok || !isBot {
@@ -165,8 +175,7 @@ func forbidden(body map[string]any) *ports.LcError {
 }
 
 func reply(w http.ResponseWriter, r *http.Request, out map[string]any, err error) {
-	if errors.Is(err, errForward) {
-		deps.Proxy(w, r)
+	if axumbody.Refuse(w, r, err) {
 		return
 	}
 	if err == nil {

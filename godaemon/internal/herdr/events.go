@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const SubscribeHandshakeTimeout = 15 * time.Second
@@ -80,7 +82,10 @@ func (c *Client) Subscribe(subscriptions []map[string]any) (*Subscription, error
 	}
 	out := make(chan Event, eventBuffer)
 	sub := &Subscription{C: out, conn: conn, done: make(chan struct{})}
-	go sub.pump(reader, out)
+	go func() {
+		defer gosafe.Recover("herdr.Client.Subscribe")
+		sub.pump(reader, out)
+	}()
 	return sub, nil
 }
 

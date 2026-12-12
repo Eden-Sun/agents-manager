@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -81,8 +82,8 @@ func killDenied(host string, pid int32, d *memproc.KillDenial) error {
 
 func killProcess(rt *Runtime, r *http.Request) (response, error) {
 	var raw any
-	if !decodeBody(r, &raw) {
-		return response{}, errToRust
+	if err := axumbody.Decode(r, &raw); err != nil {
+		return response{}, err
 	}
 	body, _ := raw.(map[string]any)
 	host, ok := body["host"].(string)

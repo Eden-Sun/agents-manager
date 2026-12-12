@@ -13,6 +13,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitylogin"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -165,6 +166,7 @@ func (s *Service) Start(ctx context.Context, host, kind string, requestedID *str
 	}
 	watching = true
 	go func() {
+		defer gosafe.Recover("toolinstall.Service.Start")
 		defer s.release(k)
 		s.watch(install{host: host, kind: kind, pane: shell.PaneID, session: ports.SessionID(shell.HerdrSession), id: installID, fence: fence})
 	}()

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -347,6 +348,7 @@ func (s *Service) BroadcastDetail(ctx context.Context, subject string, payload m
 	for i, sub := range subs {
 		wg.Add(1)
 		go func(idx int, sub Subscription) {
+			defer gosafe.Recover("webpush.Service.BroadcastDetail")
 			defer wg.Done()
 			outcomes[idx] = sendViaHTTP(ctx, s.d.HTTP, sk, subject, sub, body, nowSecs)
 		}(i, sub)

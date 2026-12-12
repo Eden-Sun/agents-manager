@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const staleStateAge = 10 * time.Minute
@@ -40,6 +42,7 @@ func removeStateDir(path string) {
 func removeStateDirBounded(ctx context.Context, path string) {
 	done := make(chan struct{})
 	go func() {
+		defer gosafe.Recover("consolebalance.removeStateDirBounded")
 		defer close(done)
 		removeStateDir(path)
 	}()

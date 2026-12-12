@@ -30,6 +30,17 @@ func liveChildOpen(method, pattern string, rule childRule) bool {
 	return rule == childServed || liveChildRoutes[method+" "+pattern]
 }
 
+func liveChildRefused(r *http.Request) bool {
+	routeMetaMu.RLock()
+	mux := routeMux
+	routeMetaMu.RUnlock()
+	if mux == nil {
+		return false
+	}
+	_, pattern := mux.Handler(r)
+	return childRules[pattern] == childRefused
+}
+
 func liveChildMethodMissing(r *http.Request) bool {
 	routeMetaMu.RLock()
 	mux, pathMux := routeMux, routePathMux
@@ -62,6 +73,10 @@ func liveChildUpstream(up http.Handler) http.Handler {
 		auth.Middleware(resolverFor(*d, wiredChildAuth()))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if liveChildMethodMissing(r) {
 				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			if liveChildRefused(r) {
+				auth.Require(auth.User)(http.HandlerFunc(liveChildNotWired)).ServeHTTP(w, r)
 				return
 			}
 			liveChildNotWired(w, r)

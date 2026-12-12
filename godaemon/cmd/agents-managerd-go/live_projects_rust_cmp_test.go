@@ -34,11 +34,10 @@ func startRustCmpTarget(t *testing.T, bin string) cmpTarget {
 	t.Helper()
 	home := t.TempDir()
 	described := filepath.Join(home, "target.json")
-	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	daemonDir, err := filepath.Abs(filepath.Join("..", "..", "..", "daemon"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	daemonDir := filepath.Join(repoRoot, "daemon")
 	cmd := exec.Command(bin, "serve_a_contract_target", "--ignored")
 	cmd.Dir = daemonDir
 	cmd.Env = []string{

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -62,6 +63,7 @@ func (t *tasks) spawn(fn func(ctx context.Context)) bool {
 	t.wg.Add(1)
 	t.mu.Unlock()
 	go func() {
+		defer gosafe.Recover("reconcile.tasks.spawn")
 		defer t.wg.Done()
 		fn(t.ctx)
 	}()

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -919,6 +920,7 @@ func (b *FakeBgTasks) PortMode() ports.Mode { return ports.ModeReplay }
 func (b *FakeBgTasks) Go(ctx context.Context, _ string, fn func(context.Context)) {
 	b.wg.Add(1)
 	go func() {
+		defer gosafe.Recover("portstest.FakeBgTasks.Go")
 		defer b.wg.Done()
 		fn(ctx)
 	}()

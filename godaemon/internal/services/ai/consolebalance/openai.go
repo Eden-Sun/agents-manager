@@ -161,6 +161,8 @@ type openAICall struct {
 	statePath string
 }
 
+var errRequestTimeout = errors.New("timeout")
+
 func (c openAICall) send(ctx context.Context, method, url, bearer, org string, body any) (int, []byte, error) {
 	var payload io.Reader
 	if body != nil {
@@ -189,7 +191,7 @@ func (c openAICall) send(ctx context.Context, method, url, bearer, org string, b
 	if err != nil {
 		var timeout interface{ Timeout() bool }
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() {
-			return 0, nil, errors.New("timeout")
+			return 0, nil, errRequestTimeout
 		}
 		return 0, nil, errors.New("network")
 	}
@@ -203,7 +205,17 @@ func (c openAICall) send(ctx context.Context, method, url, bearer, org string, b
 
 func success(code int) bool { return code >= 200 && code < 300 }
 
+func detachedBudget(ctx context.Context) (context.Context, context.CancelFunc) {
+	out := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(out, deadline)
+	}
+	return out, func() {}
+}
+
 func (c openAICall) refresh(ctx context.Context, state map[string]any, clientID, refreshToken string) (string, error) {
+	ctx, cancel := detachedBudget(ctx)
+	defer cancel()
 	code, raw, err := c.send(ctx, http.MethodPost, tokenURL, "", "", map[string]any{
 		"grant_type": "refresh_token", "client_id": clientID, "refresh_token": refreshToken,
 	})
@@ -309,7 +321,7 @@ func (s *Service) readCredits(ctx context.Context, t target) snapshot {
 		default:
 			fresh, err := call.refresh(ctx, state, clientID, refreshToken)
 			if err != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && !errors.Is(err, errRequestTimeout) {
 					s.markRefreshFailed(fingerprint)
 					slog.Warn("openai console balance: token refresh failed", "error", err)
 				}

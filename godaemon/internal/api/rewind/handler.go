@@ -2,12 +2,12 @@ package rewind
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -33,7 +33,7 @@ func Reset() { runtime.Store(nil) }
 
 type rewindIn struct {
 	MessageID      string  `json:"message_id"`
-	ClearComposer  bool    `json:"clear_composer"`
+	ClearComposer  bool    `json:"clear_composer" serde:"default"`
 	ExpectComposer *string `json:"expect_composer"`
 }
 
@@ -52,8 +52,8 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in rewindIn
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		(&apierr.Error{Status: http.StatusBadRequest, Body: map[string]any{"error": "bad_request", "message": err.Error()}}).Write(w)
+	if err := axumbody.Decode(r, &in); err != nil {
+		axumbody.Refuse(w, r, err)
 		return
 	}
 	var clear *string

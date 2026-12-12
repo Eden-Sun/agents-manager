@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/coder/websocket"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 type inbound struct {
@@ -62,7 +64,10 @@ func (h *Hub) Serve(ctx context.Context, conn *websocket.Conn, host, paneID stri
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	in := make(chan inbound)
-	go readLoop(ctx, conn, in)
+	go func() {
+		defer gosafe.Recover("shellstream.Hub.Serve")
+		readLoop(ctx, conn, in)
+	}()
 	send := func(msg []byte) bool {
 		if ctx.Err() != nil {
 			return false

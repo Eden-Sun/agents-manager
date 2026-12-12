@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
@@ -68,7 +69,10 @@ func (l *MainLoop) Run(ctx context.Context) {
 			l.Svc.d.Tasks.Go(ctx, "webpush-turn", fn)
 			return
 		}
-		go fn(ctx)
+		go func() {
+			defer gosafe.Recover("webpush.MainLoop.Run")
+			fn(ctx)
+		}()
 	})
 }
 

@@ -42,6 +42,7 @@ crates/am-supervisor/src/supervisor/idle_sleep.rs|daemon,go|@rust|@default
 crates/am-supervisor/src/mission/store.rs|daemon,ops|@rust|__all__
 scripts/check.sh|web,daemon,ops,ob,go|cargo_shim::|__all__
 scripts/ops/lint-shell-vars.sh|daemon,ops|herdr_shim::|@default
+scripts/ops/fixtures/patrol-runtime.json|daemon,ops,go|supervisor_tests::setup::|@default
 scripts/ops/fixtures/*|daemon,ops|supervisor_tests::setup::|@default
 scripts/ops/claude-release-task.md|daemon,ops|claude_review::|@default
 scripts/ops/codex-release-task.md|daemon,ops|claude_review::|@default

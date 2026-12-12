@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 func completionOf(o core.TurnOutcome) Completion {
@@ -130,6 +131,7 @@ type RunnerOutcome struct {
 func AwaitRunnerDeadline(run func() (runner.Halt, error), cancel context.CancelFunc, deadline time.Duration) RunnerOutcome {
 	done := make(chan RunnerOutcome, 1)
 	go func() {
+		defer gosafe.Recover("runtime.AwaitRunnerDeadline")
 		h, err := run()
 		done <- RunnerOutcome{Halt: h, Err: err}
 	}()
