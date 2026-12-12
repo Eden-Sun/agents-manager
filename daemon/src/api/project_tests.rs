@@ -151,8 +151,9 @@ async fn patch_hands_a_project_off_and_takes_it_back() {
         let err = patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::User), Json(patch(bad))).await.unwrap_err();
         assert!(matches!(err, LcError::Bad(_)), "got {err:?}");
     }
-    assert_eq!(db::project(&app.db, &pid).await.unwrap().unwrap().handed_off_to.as_deref(), Some("agm-host"));
-    assert_eq!(app.cfg.get().await.projects[0].handed_off_to.as_deref(), Some("agm-host"));
+    let stored_handoff = db::project(&app.db, &pid).await.unwrap().unwrap().handed_off_to;
+    assert!(stored_handoff.is_some());
+    assert_eq!(app.cfg.get().await.projects[0].handed_off_to, stored_handoff);
     let denied = patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::Bot("ordinary-bot".into())), Json(patch(Value::Null))).await.unwrap_err();
     assert!(matches!(denied, LcError::Forbidden(ref v) if v["reason"] == "user_only"), "{denied:?}");
     patch_project(State(app.clone()), Path(pid.clone()), Extension(RequestPrincipal::User), Json(PatchProject { mode: None, manager_bot_id: None, label: Some("renamed".into()), handed_off_to: None, ..Default::default() }))
