@@ -1,0 +1,312 @@
+package share
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
+	sharecore "github.com/Eden-Sun/agents-manager/godaemon/internal/share/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+)
+
+type fakeShareCfg struct {
+	base *string
+	err  error
+}
+
+func (f *fakeShareCfg) ShareBaseURL(context.Context) (*string, error) { return f.base, f.err }
+func (f *fakeShareCfg) FoldersRoot(context.Context) (*string, error)  { return nil, f.err }
+
+type shareEnv struct {
+	store  *db.CoreStore
+	conn   *sql.DB
+	cfg    *fakeShareCfg
+	kicked []string
+}
+
+func newShareEnv(t *testing.T, base *string) *shareEnv {
+	t.Helper()
+	live, ro := testdb.Fresh(t, "")
+	_ = ro.Close()
+	shadow := filepath.Join(t.TempDir(), db.FileName)
+	src, err := sql.Open("sqlite", "file:"+db.Path(live)+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Exec("VACUUM INTO '" + shadow + "'"); err != nil {
+		t.Fatal(err)
+	}
+	_ = src.Close()
+	rw, err := db.OpenShadowRW(shadow, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rw.Close() })
+	store, err := db.NewCoreStore(rw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &shareEnv{store: store, conn: rw, cfg: &fakeShareCfg{base: base}}
+	ws := t.TempDir()
+	e.exec(t, "INSERT INTO projects (id, path, label, host, created_at) VALUES ('p1',?,'p','local','t')", ws)
+	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('pub','p1','pub','claude','pub-tok','t')")
+	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('plain','p1','plain','claude','plain-tok','t')")
+	e.exec(t, "INSERT INTO bots (id, project_id, name, kind, hook_token, created_at) VALUES ('mom','p1','mom','claude','mom-tok','t')")
+	e.exec(t, "UPDATE bots SET parent_bot_id = 'mom' WHERE id = 'pub'")
+	admStore := admin.Store{DB: store}
+	if err := admStore.InsertShareBot(context.Background(), "pub", "restricted", ws); err != nil {
+		t.Fatal(err)
+	}
+	adm := admin.AdminDeps{Store: admin.Store{DB: store}, Cfg: e.cfg}
+	Configure(Runtime{
+		Store: store,
+		Admin: adm,
+		Locks: portstest.NewFakeBotLock(),
+		Kick:  func(id string) { e.kicked = append(e.kicked, id) },
+		Emit:  func(string, map[string]any) {},
+	})
+	t.Cleanup(Reset)
+	return e
+}
+
+func (e *shareEnv) exec(t *testing.T, stmt string, args ...any) {
+	t.Helper()
+	if _, err := e.conn.Exec(stmt, args...); err != nil {
+		t.Fatalf("%s: %v", stmt, err)
+	}
+}
+
+func shareRequest(method, id, body, contentType string) *http.Request {
+	var r *http.Request
+	if body == "" {
+		r = httptest.NewRequest(method, "/api/bots/"+id+"/share", nil)
+	} else {
+		r = httptest.NewRequest(method, "/api/bots/"+id+"/share", strings.NewReader(body))
+	}
+	if contentType != "" {
+		r.Header.Set("Content-Type", contentType)
+	}
+	r.SetPathValue("id", id)
+	return r
+}
+
+func serveJSON(t *testing.T, h http.Handler, r *http.Request) (int, map[string]any) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	out := map[string]any{}
+	if w.Body.Len() > 0 {
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("response is not JSON (%d): %s", w.Code, w.Body.String())
+		}
+	}
+	return w.Code, out
+}
+
+func tokenOf(t *testing.T, out map[string]any) string {
+	t.Helper()
+	url, _ := out["url"].(string)
+	if url == "" {
+		t.Fatalf("no url in response: %v", out)
+	}
+	return url[strings.LastIndex(url, "/")+1:]
+}
+
+func TestBotTokenCannotReadToggleOrRotateAShare(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/healthz" {
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		w.WriteHeader(http.StatusTeapot)
+		t.Errorf("request reached the upstream instead of the Go share handler: %s %s", r.Method, r.URL.Path)
+	})
+	deps.Configure(deps.Deps{DB: e.conn, UIToken: auth.Fixed("ui-share-token"), Standalone: true, Upstream: upstream})
+	t.Cleanup(deps.Reset)
+	handler := routes.Handler(upstream)
+
+	cases := []struct {
+		method, path, body string
+	}{
+		{http.MethodGet, "/api/bots/pub/share", ""},
+		{http.MethodPost, "/api/bots/pub/share", `{"enabled":true}`},
+		{http.MethodPost, "/api/bots/pub/share/rotate", ""},
+	}
+	for _, caller := range []struct{ id, token, reason string }{
+		{"plain", "plain-tok", "bot_resource_scope"},
+		{"pub", "pub-tok", "restricted_bot"},
+		{"mom", "mom-tok", "user_only"},
+	} {
+		for _, tc := range cases {
+			var body io.Reader
+			if tc.body != "" {
+				body = strings.NewReader(tc.body)
+			}
+			r := httptest.NewRequest(tc.method, tc.path, body)
+			if tc.body != "" {
+				r.Header.Set("Content-Type", "application/json")
+			}
+			r.Header.Set("X-AM-Bot-Id", caller.id)
+			r.Header.Set("X-AM-Bot-Token", caller.token)
+			code, out := serveJSON(t, handler, r)
+			if code != http.StatusForbidden || out["reason"] != caller.reason {
+				t.Fatalf("bot %s %s %s: got %d %v, want 403 %s", caller.id, tc.method, tc.path, code, out, caller.reason)
+			}
+		}
+	}
+	if len(e.kicked) != 0 {
+		t.Fatalf("bot attempts kicked visitors: %v", e.kicked)
+	}
+	row, err := admin.Store{DB: e.store}.Share(context.Background(), "pub")
+	if err != nil || row != nil {
+		t.Fatalf("bot toggle/rotate changed the share row: %+v %v", row, err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/bots/pub/share", nil)
+	r.Header.Set("X-AM-Token", "ui-share-token")
+	code, out := serveJSON(t, handler, r)
+	if code != http.StatusOK || out["shareable"] != true || out["enabled"] != false {
+		t.Fatalf("user control failed: %d %v", code, out)
+	}
+}
+
+func TestRotatingAShareInvalidatesTheOldTokenAndKicksItsVisitors(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	code, on := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true}`, "application/json"))
+	if code != http.StatusOK || on["enabled"] != true {
+		t.Fatalf("enable failed: %d %v", code, on)
+	}
+	oldToken := tokenOf(t, on)
+	if _, out := serveJSON(t, serve(getShare), shareRequest(http.MethodGet, "pub", "", "")); out["url"] != on["url"] {
+		t.Fatalf("share is not recoverable after enabling: %v", out)
+	}
+
+	r := shareRequest(http.MethodPost, "pub", "", "")
+	r.URL.Path = "/api/bots/pub/share/rotate"
+	code, rot := serveJSON(t, serve(postRotate), r)
+	if code != http.StatusOK {
+		t.Fatalf("rotate failed: %d %v", code, rot)
+	}
+	newToken := tokenOf(t, rot)
+	if newToken == oldToken {
+		t.Fatal("rotate kept the old token")
+	}
+	if hint, _ := rot["token_hint"].(string); hint != "…"+newToken[len(newToken)-4:] {
+		t.Fatalf("token_hint = %q, want suffix of the new token", hint)
+	}
+	if len(e.kicked) != 1 || e.kicked[0] != "pub" {
+		t.Fatalf("rotate must kick the bot's visitors exactly once, got %v", e.kicked)
+	}
+	if got, err := sharecore.ResolveShare(context.Background(), e.store, oldToken); err != nil || got != nil {
+		t.Fatalf("old token still resolves after rotate: %v %v", got, err)
+	}
+	if got, err := sharecore.ResolveShare(context.Background(), e.store, newToken); err != nil || got == nil || *got != "pub" {
+		t.Fatalf("new token does not resolve to the bot: %v %v", got, err)
+	}
+	_, out := serveJSON(t, serve(getShare), shareRequest(http.MethodGet, "pub", "", ""))
+	if out["url"] != rot["url"] {
+		t.Fatalf("GET after rotate must return the new link: %v", out)
+	}
+}
+
+func TestShareSettingsUnreadableRefusesWith503AndWritesNothing(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	e.cfg.err = admin.ErrNotWired
+
+	code, out := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true}`, "application/json"))
+	if code != http.StatusServiceUnavailable || out["reason"] != "not_wired" {
+		t.Fatalf("enable with unreadable settings: got %d %v, want 503 not_wired", code, out)
+	}
+	row, err := admin.Store{DB: e.store}.Share(context.Background(), "pub")
+	if err != nil || row != nil {
+		t.Fatalf("unreadable settings must not enable the share: %+v %v", row, err)
+	}
+	code, out = serveJSON(t, serve(getShare), shareRequest(http.MethodGet, "pub", "", ""))
+	if code != http.StatusServiceUnavailable || out["reason"] != "not_wired" {
+		t.Fatalf("read with unreadable settings: got %d %v, want 503 not_wired", code, out)
+	}
+
+	e.cfg.err = nil
+	e.cfg.base = nil
+	code, out = serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true}`, "application/json"))
+	if code != http.StatusConflict || out["reason"] != "share_not_configured" {
+		t.Fatalf("enable without a base url: got %d %v, want 409 share_not_configured", code, out)
+	}
+}
+
+func TestPlainBotIsReportedNotShareableAndRefusedAtTheRoute(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	newShareEnv(t, &base)
+	code, out := serveJSON(t, serve(getShare), shareRequest(http.MethodGet, "plain", "", ""))
+	want := map[string]any{"shareable": false, "enabled": false, "allow_embed": false}
+	for k, v := range want {
+		if out[k] != v {
+			t.Fatalf("plain bot state %s = %v, want %v (all: %v)", k, out[k], v, out)
+		}
+	}
+	if out["url"] != nil || out["token_hint"] != nil {
+		t.Fatalf("plain bot must not carry a link: %v", out)
+	}
+	code, out = serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "plain", `{"enabled":true}`, "application/json"))
+	if code != http.StatusConflict || out["reason"] != "not_shareable" {
+		t.Fatalf("enabling a plain bot: got %d %v, want 409 not_shareable", code, out)
+	}
+}
+
+func TestPostShareRejectsBadBodiesBeforeTouchingTheStore(t *testing.T) {
+	base := "https://box.tail.ts.net"
+	e := newShareEnv(t, &base)
+	cases := []struct {
+		name        string
+		body        string
+		contentType string
+		want        int
+	}{
+		{"malformed JSON", `{`, "application/json", http.StatusBadRequest},
+		{"wrong content type", `{"enabled":true}`, "text/plain", http.StatusUnsupportedMediaType},
+		{"missing enabled", `{}`, "application/json", http.StatusUnprocessableEntity},
+		{"duplicate enabled", `{"enabled":true,"enabled":false}`, "application/json", http.StatusUnprocessableEntity},
+		{"body too large", `{"enabled":true}` + strings.Repeat(" ", 2<<20), "application/json", http.StatusRequestEntityTooLarge},
+	}
+	for _, tc := range cases {
+		w := httptest.NewRecorder()
+		serve(postShare).ServeHTTP(w, shareRequest(http.MethodPost, "pub", tc.body, tc.contentType))
+		if w.Code != tc.want {
+			t.Fatalf("%s: got %d (%s), want %d", tc.name, w.Code, w.Body.String(), tc.want)
+		}
+		if tc.want == http.StatusRequestEntityTooLarge {
+			if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+				t.Fatalf("%s: 413 body must be plain text, got Content-Type %q", tc.name, ct)
+			}
+		} else {
+			var out map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out["error"] != "bad_request" {
+				t.Fatalf("%s: got %d %s, want a bad_request JSON body", tc.name, w.Code, w.Body.String())
+			}
+		}
+	}
+	row, err := admin.Store{DB: e.store}.Share(context.Background(), "pub")
+	if err != nil || row != nil {
+		t.Fatalf("rejected bodies must not enable the share: %+v %v", row, err)
+	}
+
+	code, out := serveJSON(t, serve(postShare), shareRequest(http.MethodPost, "pub", `{"enabled":true,"bogus":1}`, "application/json"))
+	if code != http.StatusOK || out["enabled"] != true {
+		t.Fatalf("an unknown field is ignored by Rust serde and must still enable: %d %v", code, out)
+	}
+}
