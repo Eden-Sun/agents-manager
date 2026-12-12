@@ -13,6 +13,7 @@ import (
 
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -234,6 +235,20 @@ func (unusedLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) 
 	return "", ports.NewLcConflict("unused", nil)
 }
 
+type unusedAgy struct{}
+
+func (unusedAgy) CloneConversation(context.Context, string, *string, string, *string) (string, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func (unusedAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
+
+func (unusedAgy) PromptRelayedQueueable(context.Context, ports.BotID, string, string, *string, ports.QueueClass) (ports.PromptOut, error) {
+	return ports.PromptOut{}, ports.NewLcConflict("unused", nil)
+}
+
+func (unusedAgy) BindAgySession(context.Context, db.Run, string) error { return nil }
+
 func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	t.Cleanup(apischedules.Reset)
 	c := shadowCore(t, nil)
@@ -267,7 +282,7 @@ func TestSchedulesWiresABaseServiceOnlyWhenTheSourceIsOne(t *testing.T) {
 	t.Cleanup(func() { schedulesFrom = prev })
 	schedulesFrom = func(c *core) schedulesSources {
 		src := prev(c)
-		src.Base = schedules.NewBaseService(c.store, unusedLife{})
+		src.Base = schedules.NewBaseService(c.store, unusedLife{}, schedules.AgyBase{Copies: unusedAgy{}, Prompts: unusedAgy{}, Sessions: unusedAgy{}})
 		return src
 	}
 	c.loops = nil

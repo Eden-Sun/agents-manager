@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -21,7 +21,7 @@ import (
 const (
 	ReadyTimeout       = 120 * time.Second
 	baseReadyPoll      = 500 * time.Millisecond
-	agySQLite3Missing  = "agy_sqlite3_missing"
+	agySQLite3Missing  = agycopy.SQLite3Missing
 	localHost          = "local"
 	baseLockedBySystem = "schedule"
 )
@@ -32,25 +32,29 @@ type BaseLifecycle interface {
 }
 
 type BaseService struct {
-	store    *db.CoreStore
-	life     BaseLifecycle
-	tracker  *BuildTracker
-	runner   atomic.Pointer[Runner]
-	mu       sync.Mutex
-	locks    map[string]*sync.Mutex
-	inFlight map[string]struct{}
-	poll     time.Duration
-	timeout  time.Duration
-	wait     func(ctx context.Context, d time.Duration) bool
+	store           *db.CoreStore
+	life            BaseLifecycle
+	agy             AgyBase
+	tracker         *BuildTracker
+	runner          atomic.Pointer[Runner]
+	mu              sync.Mutex
+	locks           map[string]*sync.Mutex
+	inFlight        map[string]struct{}
+	poll            time.Duration
+	timeout         time.Duration
+	seedTimeout     time.Duration
+	seedBindTimeout time.Duration
+	wait            func(ctx context.Context, d time.Duration) bool
 }
 
 var _ BaseDispatcher = (*BaseService)(nil)
 
-func NewBaseService(store *db.CoreStore, life BaseLifecycle) *BaseService {
+func NewBaseService(store *db.CoreStore, life BaseLifecycle, agy AgyBase) *BaseService {
 	return &BaseService{
-		store: store, life: life, tracker: NewBuildTracker(),
+		store: store, life: life, agy: agy, tracker: NewBuildTracker(),
 		locks: map[string]*sync.Mutex{}, inFlight: map[string]struct{}{},
 		poll: baseReadyPoll, timeout: ReadyTimeout, wait: pollWait,
+		seedTimeout: SeedTimeout, seedBindTimeout: seedBindTimeout,
 	}
 }
 
@@ -58,35 +62,30 @@ func (b *BaseService) Attach(r *Runner) { b.runner.Store(r) }
 
 func (b *BaseService) Tracker() *BuildTracker { return b.tracker }
 
-type baseBot struct {
-	ID, Name, Kind, ProjectID string
-}
-
-func (b *BaseService) loadBot(ctx context.Context, botID string) (*baseBot, error) {
-	var bot baseBot
-	var found bool
-	err := b.store.Read(func(q db.CoreConn) error {
-		var err error
-		found, err = scanOne(ctx, q, "SELECT id, name, kind, project_id FROM bots WHERE id = ? AND deleted_at IS NULL", []any{botID}, &bot.ID, &bot.Name, &bot.Kind, &bot.ProjectID)
+func (b *BaseService) fetchBot(ctx context.Context, botID string) (*db.Bot, error) {
+	var bot *db.Bot
+	err := b.store.Read(func(q db.CoreConn) (err error) {
+		bot, err = db.Fetch[db.Bot](ctx, q, botID)
 		return err
 	})
-	if err != nil || !found {
+	return bot, err
+}
+
+func (b *BaseService) loadBot(ctx context.Context, botID string) (*db.Bot, error) {
+	bot, err := b.fetchBot(ctx, botID)
+	if err != nil || bot == nil || bot.DeletedAt != nil {
 		return nil, err
 	}
-	return &bot, nil
+	return bot, nil
 }
 
-func botNotFound() *apierr.Error {
-	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "message": "bot"}}
-}
-
-func (b *BaseService) requireBot(ctx context.Context, botID string) (*baseBot, *apierr.Error) {
+func (b *BaseService) requireBot(ctx context.Context, botID string) (*db.Bot, *apierr.Error) {
 	bot, err := b.loadBot(ctx, botID)
 	if err != nil {
 		return nil, dbErr(err)
 	}
 	if bot == nil {
-		return nil, botNotFound()
+		return nil, notFound("bot")
 	}
 	return bot, nil
 }
@@ -123,26 +122,39 @@ func (b *BaseService) Lock(ctx context.Context, botID, by string) (map[string]an
 	return SnapshotView(s), nil
 }
 
-func (b *BaseService) lockLatest(ctx context.Context, bot *baseBot, by string) (*Snapshot, *apierr.Error) {
+func (b *BaseService) lockLatest(ctx context.Context, bot *db.Bot, by string) (*Snapshot, *apierr.Error) {
 	if !SupportedBaseKind(bot.Kind) {
 		return nil, UnsupportedBase(bot.ID)
 	}
+	var sid string
+	var transcript *string
+	var ok bool
+	if err := b.store.Read(func(q db.CoreConn) (err error) {
+		sid, transcript, ok, err = LatestSession(ctx, q, bot.ID)
+		return err
+	}); err != nil {
+		return nil, dbErr(err)
+	}
+	if !ok {
+		return nil, noSession(bot.ID)
+	}
+	copiedOn := ""
 	if bot.Kind == "agy" {
-		return nil, baseNotPorted()
+		copied, host, e := b.copyAgy(ctx, bot, sid)
+		if e != nil {
+			return nil, e
+		}
+		sid, transcript, copiedOn = copied, nil, host
+	}
+	if transcript != nil && strings.TrimSpace(*transcript) == "" {
+		transcript = nil
 	}
 	var out *Snapshot
-	var apiErr *apierr.Error
-	err := b.store.Write(ctx, func(q db.CoreConn) error {
-		sid, transcript, ok, err := LatestSession(ctx, q, bot.ID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			apiErr = noSession(bot.ID)
-			return errAbort
-		}
-		if transcript != nil && strings.TrimSpace(*transcript) == "" {
-			transcript = nil
+	err := b.store.Write(ctx, func(q db.CoreConn) (err error) {
+		if bot.Kind == "agy" {
+			if err := agycopy.RecordCopy(ctx, q, sid, bot.ID, copiedOn, bot.Identity, "base", nil); err != nil {
+				return err
+			}
 		}
 		if _, err := q.ExecContext(ctx, `INSERT INTO bot_base_snapshots (bot_id, session_id, transcript_path, locked_at, locked_by) VALUES (?,?,?,?,?)
          ON CONFLICT(bot_id) DO UPDATE SET session_id = excluded.session_id, transcript_path = excluded.transcript_path, locked_at = excluded.locked_at, locked_by = excluded.locked_by`,
@@ -152,11 +164,11 @@ func (b *BaseService) lockLatest(ctx context.Context, bot *baseBot, by string) (
 		out, err = GetSnapshot(ctx, q, bot.ID)
 		return err
 	})
-	if apiErr != nil {
-		return nil, apiErr
-	}
 	if err != nil {
 		return nil, dbErr(err)
+	}
+	if bot.Kind == "agy" {
+		b.spawnSweep(bot.ID)
 	}
 	if out == nil {
 		return nil, dbErr(errors.New("snapshot vanished"))
@@ -174,6 +186,7 @@ func (b *BaseService) Clear(ctx context.Context, botID string) (map[string]any, 
 	}); err != nil {
 		return nil, dbErr(err)
 	}
+	b.spawnSweep(botID)
 	return map[string]any{"locked": false}, nil
 }
 
@@ -321,13 +334,15 @@ func (b *BaseService) ensureOnce(ctx context.Context, botID, projectID string) (
 		if err != nil {
 			return false, dbErr(err)
 		}
-		if active == "" {
+		if active == nil {
 			if _, err := b.life.StartBotWith(ctx, ports.BotID(botID), ports.StartOpts{}); err != nil {
 				return false, createFailed(botID, bot.Name, fmt.Sprintf("啟動失敗（%v）", err))
 			}
 		}
 		if bot.Kind == "agy" {
-			return false, createFailed(botID, bot.Name, "agy 種子訊息尚未移植到 Go daemon")
+			if err := b.seedAgy(ctx, bot); err != nil {
+				return false, createFailed(botID, bot.Name, err.Error())
+			}
 		}
 		deadline := time.Now().Add(b.timeout)
 		for {
@@ -359,22 +374,19 @@ func (b *BaseService) hasSession(ctx context.Context, botID string) (bool, error
 	return ok, err
 }
 
-func (b *BaseService) activeRun(ctx context.Context, botID string) (string, error) {
-	var id string
-	err := b.store.Read(func(q db.CoreConn) error {
-		_, err := scanOne(ctx, q, "SELECT id FROM runs WHERE bot_id = ? AND state IN ('starting','running','stopping') LIMIT 1", []any{botID}, &id)
+func (b *BaseService) activeRun(ctx context.Context, botID string) (*db.Run, error) {
+	var run *db.Run
+	err := b.store.Read(func(q db.CoreConn) (err error) {
+		run, err = db.ActiveRun(ctx, q, botID)
 		return err
 	})
-	return id, err
+	return run, err
 }
 
 func (b *BaseService) botHost(ctx context.Context, botID string) (string, error) {
 	var host string
-	err := b.store.Read(func(q db.CoreConn) error {
-		found, err := scanOne(ctx, q, "SELECT p.host FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?", []any{botID}, &host)
-		if err == nil && !found {
-			err = fmt.Errorf("bot %s 沒有專案", botID)
-		}
+	err := b.store.Read(func(q db.CoreConn) (err error) {
+		host, err = db.BotHost(ctx, q, botID)
 		return err
 	})
 	return host, err
@@ -416,13 +428,8 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 	if err != nil || occ == nil || occ.Status != "pending" || sched == nil {
 		return false, err
 	}
-	var bot baseBot
-	var found bool
-	if err := b.store.Read(func(q db.CoreConn) error {
-		var err error
-		found, err = scanOne(ctx, q, "SELECT id, name, kind, project_id FROM bots WHERE id = ?", []any{occ.BotID}, &bot.ID, &bot.Name, &bot.Kind, &bot.ProjectID)
-		return err
-	}); err != nil || !found {
+	bot, err := b.fetchBot(ctx, occ.BotID)
+	if err != nil || bot == nil {
 		return false, err
 	}
 	if !SupportedBaseKind(bot.Kind) {
@@ -470,7 +477,7 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 		return false, err
 	}
 	var runID ports.RunID
-	if active != "" {
+	if active != nil {
 		opts.RequireIdle = true
 		runID, err = b.life.RestartBotWith(ctx, ports.BotID(bot.ID), opts)
 	} else {
@@ -498,6 +505,9 @@ func (b *BaseService) DispatchOnce(ctx context.Context, occurrenceID string) (bo
 	}
 	if code, why, ok := b.waitRunning(ctx, string(runID)); !ok {
 		return false, b.Fail(ctx, sched, occ, code, why, true)
+	}
+	if bot.Kind == "agy" {
+		b.spawnSweep(bot.ID)
 	}
 	return r.EnqueueNow(ctx, occurrenceID)
 }

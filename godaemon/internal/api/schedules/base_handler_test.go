@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
@@ -41,6 +42,20 @@ func (noLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) (por
 	return "", ports.NewLcConflict("unused", nil)
 }
 
+type noAgy struct{}
+
+func (noAgy) CloneConversation(context.Context, string, *string, string, *string) (string, error) {
+	return "", ports.NewLcConflict("unused", nil)
+}
+
+func (noAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
+
+func (noAgy) PromptRelayedQueueable(context.Context, ports.BotID, string, string, *string, ports.QueueClass) (ports.PromptOut, error) {
+	return ports.PromptOut{}, ports.NewLcConflict("unused", nil)
+}
+
+func (noAgy) BindAgySession(context.Context, db.Run, string) error { return nil }
+
 func configureBase(t *testing.T, withBase bool) *upstreamSpy {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, baseHandlerSeed)
@@ -51,7 +66,7 @@ func configureBase(t *testing.T, withBase bool) *upstreamSpy {
 	}
 	var base *schedules.BaseService
 	if withBase {
-		base = schedules.NewBaseService(store, noLife{})
+		base = schedules.NewBaseService(store, noLife{}, schedules.AgyBase{Copies: noAgy{}, Prompts: noAgy{}, Sessions: noAgy{}})
 	}
 	ConfigureWithBase(store, schedules.NewRunner(store, host), host, base)
 	t.Cleanup(Reset)

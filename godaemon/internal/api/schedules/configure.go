@@ -25,6 +25,9 @@ func ConfigureWithBase(store *db.CoreStore, runner *schedules.Runner, host *sche
 		return
 	}
 	api := schedules.NewAPI(store, runner, host)
+	if base != nil && len(base.Missing()) > 0 {
+		base = nil
+	}
 	if base != nil {
 		base.Attach(runner)
 		api.SetBase(base)

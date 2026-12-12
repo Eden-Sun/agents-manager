@@ -92,6 +92,20 @@ func (l *fakeLife) Calls() []lifeCall {
 	return append([]lifeCall(nil), l.calls...)
 }
 
+type fakeAgy struct{}
+
+func (fakeAgy) CloneConversation(_ context.Context, _ string, _ *string, src string, _ *string) (string, error) {
+	return "copy-of-" + src, nil
+}
+
+func (fakeAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
+
+func (fakeAgy) PromptRelayedQueueable(context.Context, ports.BotID, string, string, *string, ports.QueueClass) (ports.PromptOut, error) {
+	return ports.PromptOut{}, ports.NewLcConflict("unused", nil)
+}
+
+func (fakeAgy) BindAgySession(context.Context, db.Run, string) error { return nil }
+
 type baseEnv struct {
 	t     *testing.T
 	b     *BaseService
@@ -106,7 +120,7 @@ func newBaseEnv(t *testing.T) *baseEnv {
 	t.Helper()
 	r, store, h := newRunner(t, fromBaseSeed)
 	life := &fakeLife{store: store}
-	b := NewBaseService(store, life)
+	b := NewBaseService(store, life, AgyBase{Copies: fakeAgy{}, Prompts: fakeAgy{}, Sessions: fakeAgy{}})
 	b.timeout = 0
 	b.wait = func(context.Context, time.Duration) bool {
 		t.Fatal("unexpected poll wait")
@@ -222,7 +236,7 @@ func TestBaseLockQueryAndClearRoundTrip(t *testing.T) {
 	}
 }
 
-func TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet(t *testing.T) {
+func TestOnlyCodexAndAgyBotsCanLockAndAgyLocksTheCopy(t *testing.T) {
 	e := newBaseEnv(t)
 	e.endedSession("cl", "sid-1", nil)
 	_, err := e.b.Lock(context.Background(), "cl", "user")
@@ -231,10 +245,11 @@ func TestOnlyCodexAndAgyBotsCanLockAndAgyIsNotPortedYet(t *testing.T) {
 		t.Fatalf("body = %v", err.Body)
 	}
 	e.endedSession("ag", "conv-1", nil)
-	_, err = e.b.Lock(context.Background(), "ag", "user")
-	wantReason(t, err, http.StatusNotImplemented, "base_snapshot_not_ported")
-	if e.snap("ag") != nil {
-		t.Fatal("agy 不能在沒有複本的情況下直接鎖原對話")
+	if _, err := e.b.Lock(context.Background(), "ag", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.snap("ag"); s == nil || s.SessionID != "copy-of-conv-1" {
+		t.Fatalf("agy 要鎖複本、不鎖原對話，得到 %+v", s)
 	}
 }
 

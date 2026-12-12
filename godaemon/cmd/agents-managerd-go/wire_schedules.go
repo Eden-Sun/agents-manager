@@ -71,10 +71,21 @@ func wireSchedules(c *core) error {
 		c.schedules = schedulesWiring{}
 		return nil
 	}
-	runner := schedules.NewRunner(c.store, host)
 	base, _ := src.Base.(*schedules.BaseService)
+	if base != nil {
+		if missing := base.Missing(); len(missing) > 0 {
+			apischedules.Reset()
+			slog.Info("schedules 群組維持轉 Rust：base-snapshot 缺依賴", "missing", missing)
+			c.schedules = schedulesWiring{}
+			return nil
+		}
+	}
+	runner := schedules.NewRunner(c.store, host)
 	apischedules.ConfigureWithBase(c.store, runner, host, base)
 	c.loops = append(c.loops, loop{name: "schedules-poller", restartable: true, run: runner.Poll})
+	if base != nil {
+		c.loops = append(c.loops, loop{name: "agy-copy-sweep", restartable: true, run: base.SweepLoop})
+	}
 	c.schedules = schedulesWiring{live: &schedulesLive{runner: runner, host: host}}
 	return nil
 }

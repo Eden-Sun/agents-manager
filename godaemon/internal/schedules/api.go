@@ -35,7 +35,7 @@ func badRequest(msg string) *apierr.Error {
 }
 
 func notFound(what string) *apierr.Error {
-	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "message": what}}
+	return &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": what}}
 }
 
 func conflict(body map[string]any) *apierr.Error {
@@ -44,6 +44,10 @@ func conflict(body map[string]any) *apierr.Error {
 
 func baseNotPorted() *apierr.Error {
 	return &apierr.Error{Status: http.StatusNotImplemented, Body: map[string]any{"error": "unsupported", "reason": "base_snapshot_not_ported"}}
+}
+
+func IsBaseNotPorted(e *apierr.Error) bool {
+	return e != nil && e.Status == http.StatusNotImplemented && e.Body["reason"] == "base_snapshot_not_ported"
 }
 
 func checkCRID(crid string) *apierr.Error {

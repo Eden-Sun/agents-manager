@@ -196,6 +196,7 @@ var knownLoops = map[string]string{
 	"remote-perms-poller":     "W6",
 	"host-supervisor":         "W6",
 	"schedules-poller":        "W9",
+	"agy-copy-sweep":          "W9",
 	"events-global":           "W8",
 	"hook-inbox-worker":       "W8",
 	"status-repair":           "W8",
