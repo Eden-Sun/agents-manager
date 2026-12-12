@@ -144,7 +144,7 @@ func lunaOptions() core.SessionOptions {
 
 func mustLuna(t *testing.T, httpPort ports.APIHTTPPort) *OpenAiProvider {
 	t.Helper()
-	p, err := WithStandardPricing(lunaOptions(), httpPort, portstest.NewFakeClock(1700000000000))
+	p, err := withStandardPricing(lunaOptions(), httpPort, portstest.NewFakeClock(1700000000000))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1007,7 +1007,7 @@ func TestTheProviderReportsItsIdentityEffortLadderAndRefusesUnapprovedOptions(t 
 		{Model: "gpt-6-luna", Effort: "medium", MaxOutputTokens: 4096, Extras: anthropic.Extras{}},
 	}
 	for _, opt := range bads {
-		if _, err := WithStandardPricing(opt, nil, nil); err == nil {
+		if _, err := withStandardPricing(opt, nil, nil); err == nil {
 			t.Fatalf("expected error for %+v", opt)
 		}
 	}

@@ -497,7 +497,7 @@ UPDATE bots SET deleted_at = 't' WHERE id = 'b3';`)
 	if err != nil || st["enabled"] != false || st["url"] != nil {
 		t.Fatalf("%v %v", st, err)
 	}
-	tok, err := core.EnableShare(bg, e.store.DB, "b1")
+	tok, err := enableShare(bg, e.store.DB, "b1")
 	if err != nil || tok == nil {
 		t.Fatal(err)
 	}

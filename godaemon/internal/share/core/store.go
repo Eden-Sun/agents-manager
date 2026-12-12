@@ -261,16 +261,6 @@ func IsTrusted(ctx context.Context, s *db.CoreStore, botID string) (bool, error)
 	return out, err
 }
 
-func SetAllowEmbed(ctx context.Context, s *db.CoreStore, botID string, allow bool) (bool, error) {
-	var n int64
-	err := s.Write(ctx, func(q db.CoreConn) error {
-		v, err := execRows(ctx, q, "UPDATE bot_shares SET allow_embed = ? WHERE bot_id = ?", boolInt(allow), botID)
-		n = v
-		return err
-	})
-	return n == 1, err
-}
-
 func EmbedAllowed(ctx context.Context, s *db.CoreStore, token string) (bool, error) {
 	if !TokenShapeOK(token) {
 		return false, nil
@@ -376,11 +366,6 @@ func SetShareEnabled(ctx context.Context, s *db.CoreStore, botID string, allowEm
 		return nil
 	})
 	return out, err
-}
-
-func EnableShare(ctx context.Context, s *db.CoreStore, botID string) (*string, error) {
-	out, err := SetShareEnabled(ctx, s, botID, nil)
-	return out.Token, err
 }
 
 func RotateShare(ctx context.Context, s *db.CoreStore, botID string) (*string, error) {

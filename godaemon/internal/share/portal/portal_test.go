@@ -331,7 +331,7 @@ func TestATrustedShareWithEmbedAllowedDropsXFOAndOpensFrameAncestors(t *testing.
 	if deny.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(denyCSP, "frame-ancestors 'none'") {
 		t.Fatal(deny.Header)
 	}
-	if _, err := core.SetAllowEmbed(bg, e.store, id, true); err != nil {
+	if _, err := setAllowEmbed(bg, e.store, id, true); err != nil {
 		t.Fatal(err)
 	}
 	open, _ := e.get("/s/" + token + "/api/info")
@@ -345,7 +345,7 @@ func TestAnInvalidTokenStaysDenyEvenWhenAnotherShareAllowsEmbed(t *testing.T) {
 	tid, token := e.shareBot("embed-other", core.ProfileTrusted)
 	cid, old := e.shareBot("embed-closed", core.ProfileTrusted)
 	for _, id := range []string{tid, cid} {
-		if _, err := core.SetAllowEmbed(bg, e.store, id, true); err != nil {
+		if _, err := setAllowEmbed(bg, e.store, id, true); err != nil {
 			t.Fatal(err)
 		}
 	}
