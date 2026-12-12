@@ -15,6 +15,9 @@ type edit struct {
 var elementKeys = [][]string{{"id"}, {"name", "host"}, {"label", "path"}, {"name"}, {"label"}}
 
 func Merge(old, next string, owned func(path string) bool) (string, error) {
+	if old != "" && !strings.HasSuffix(old, "\n") {
+		old += "\n"
+	}
 	od, err := scan(old)
 	if err != nil {
 		return "", err

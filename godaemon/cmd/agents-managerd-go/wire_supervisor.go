@@ -16,7 +16,11 @@ type supervisorWiring struct {
 
 func wireSupervisor(c *core) error {
 	w, err := supwire.Build(supwire.Config{
-		Sources:     supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts }},
+		Sources: supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts },
+			HostIDs: func() supwire.HostIdentities { return c.hosts.identities },
+		},
+		Hosts:       c.hostLinks,
+		Guards:      c.guardPending,
 		Locks:       c.rt.BotLock,
 		FS:          c.rt.LocalFS,
 		Panes:       supwire.LazyPanes{Get: func() ports.RunPaneReader { return c.rt.RunPaneReader }, Mode: c.rt.Mode},

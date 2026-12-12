@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -38,11 +39,16 @@ type Deps struct {
 	LiveSession func(ctx context.Context, run db.Run, pane string) (session string, bound, reachable bool)
 	IdentityEnv func(ctx context.Context, host, name string) (map[string]string, bool)
 	LaunchRev   func(bot db.Bot) string
+	Now         func() time.Time
 }
 
-type Reader struct{ d Deps }
+type Reader struct {
+	d     Deps
+	mu    sync.Mutex
+	slots map[string]*pendingSlot
+}
 
-func New(d Deps) *Reader { return &Reader{d: d} }
+func New(d Deps) *Reader { return &Reader{d: d, slots: map[string]*pendingSlot{}} }
 
 func Script(home, session string) string {
 	return "python3 -c " + herdr.ShQuote(tailScript) + " " + herdr.ShQuote(home) + " " + herdr.ShQuote(session) + " " +

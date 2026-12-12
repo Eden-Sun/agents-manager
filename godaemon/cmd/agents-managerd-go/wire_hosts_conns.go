@@ -14,8 +14,6 @@ import (
 )
 
 var hostConnGaps = map[string]string{
-	"peers.Identities":    "W6 #2525：config store 的 identities；未接前偵測只看到空身份清單",
-	"peers.Events":        "W6 #2525：hostwire.HostChanges（HostChanged／BaselineDetected／Forget／Removed／IsSharedHost）；未接前只記 warn",
 	"peers.Reconcile":     "W1A #2518：連上後的 reconcile；未接前一律視為失敗，不 rearm relay、autostart 帶 unreconciled",
 	"peers.RearmRelay":    "W1D #2529：relay-watch rearm",
 	"peers.BeforeDetect":  "W8 #2526＋W1C #2520：events global 與 hookrecv replay",

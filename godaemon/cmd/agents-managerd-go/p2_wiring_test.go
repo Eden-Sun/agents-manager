@@ -16,6 +16,36 @@ import (
 )
 
 var p2Groups = map[string][]string{
+	"core": {
+		"DELETE /api/bots/{id}",
+		"DELETE /api/projects/{id}",
+		"PATCH /api/bots/{id}",
+		"PATCH /api/projects/{id}",
+		"POST /api/bots/{id}/abort",
+		"POST /api/bots/{id}/compact",
+		"POST /api/bots/{id}/interrupt",
+		"POST /api/bots/{id}/keep-warm/skip",
+		"POST /api/bots/{id}/keys",
+		"POST /api/bots/{id}/prompt",
+		"POST /api/bots/{id}/recheck-status",
+		"POST /api/bots/{id}/restart",
+		"POST /api/bots/{id}/send-queued-now",
+		"POST /api/bots/{id}/start",
+		"POST /api/bots/{id}/stop",
+		"POST /api/bots/{id}/suggestion/accept",
+		"POST /api/bots/{id}/text",
+		"POST /api/projects",
+		"POST /api/projects/{id}/bots",
+		"POST /api/turns/{id}/abandon",
+		"POST /api/turns/{id}/withdraw",
+		"POST /hook/{provider}",
+		"POST /relay/announce",
+		"POST /relay/pane",
+		"POST /relay/spawn/abort",
+		"POST /relay/spawn/begin",
+		"POST /relay/spawn/claim",
+		"POST /relay/spawn/finish",
+	},
 	"lineage": {
 		"POST /api/projects/{id}/lineage",
 		"POST /api/projects/{id}/lineage/advance",
@@ -64,6 +94,21 @@ var p2Groups = map[string][]string{
 		"POST /build-slots/acquire",
 		"POST /build-slots/renew",
 		"POST /build-slots/release",
+	},
+	"cclass": {
+		"PUT /api/settings/time-zone",
+		"PUT /api/settings/auto-update",
+		"PUT /api/settings/external-access",
+		"POST /api/bots/{id}/promote",
+		"DELETE /api/hosts/{name}/shell-identities/{identity}",
+		"POST /api/order",
+		"POST /api/hosts/{name}/shells",
+		"DELETE /api/hosts/{name}/shells/{pane_id}",
+		"POST /api/hosts/{name}/shells/{pane_id}/text",
+		"POST /api/hosts/{name}/shells/{pane_id}/login/code",
+		"POST /api/hosts/{name}/shells/{pane_id}/keys",
+		"POST /api/bots/update-restart",
+		"DELETE /api/bots/update-restart",
 	},
 	"misc": {
 		"PUT /api/model-mode",
@@ -131,7 +176,7 @@ INSERT INTO attachments(id,bot_id,name,mime,size,local_path,agent_path,host,stat
 	return do, names
 }
 
-var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude")
+var p2Fill = strings.NewReplacer("{claim_id}", "c1", "{item_id}", "i1", "{key}", "bot:b1", "{name}", "cc0", "{kind}", "claude", "{pane_id}", "w1-p1", "{identity}", "cc1")
 
 func p2Target(route string) (string, string) {
 	method, pattern, _ := strings.Cut(route, " ")

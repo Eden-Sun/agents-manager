@@ -29,6 +29,8 @@ type JevHints interface {
 	HintFor(ctx context.Context, bot db.Bot, runID, toolUseID string, input map[string]any, fresh bool) map[string]any
 }
 
+var _ PendingRemoteTail = (*pendingquestion.Remote)(nil)
+
 func init() {
 	deps.RouteGroup("/api/bots/{id}/pending-question", Group, deps.UserOnly, ready(pendingQuestionRoute))
 }

@@ -169,6 +169,15 @@ func TestJudgeEditFillsEveryFieldLikeRustAndResetRemovesIt(t *testing.T) {
 	}
 }
 
+func TestJudgeHeaderAtEOFWithoutNewlineCanBeEnabledLikeRust(t *testing.T) {
+	seed := "[server]\nlisten = '127.0.0.1:7788'\nherdr_session = \"agents-manager\"\n\n[[projects]]\nid = \"p1\"\nlabel = \"x\"\npath = \"/srv/p\"\nmode = \"parent_child\"\nhost = \"local\"\nbots = []\n\n[supervisor]\nnotify_interval_secs = 600\nnotify_ack_deadline_secs = 1800\nnotify_max_attempts = 5\nhost_disconnected_secs = 120\nbot_stopped_secs = 300\nassignment_stalled_secs = 7200\nassignment_queue_wait_secs = 1800\nresponder_batch_secs = 15\nresponder_max_backoff_secs = 300\n\n[panes]\nidle_close_secs = 21600\nscratch_name = \"scratch\"\nclose_log_lines = 20\n\n[build]\nmax_concurrent = 2\ncargo_jobs = 2\ntest_threads = 8\nlease_ttl_secs = 180\n\n[build.remote]\nenabled = false\nhost = \"\"\nuser = \"\"\nssh_port = 22\nremote_root = \".cache/agents-manager/remote-cargo\"\ncargo_jobs = 4\ntest_threads = 8\ntimeout_secs = 720\nshared_idle_hours = 3\nmax_shared_dirs = 12\nmax_shared_gb = 20\nmax_concurrent = 0\n\n[judge]"
+	path := scratch(t, seed)
+	text := update(t, path, func(c *config.Config) error { c.Judge.Enabled = true; return nil })
+	if want := seed + "\nenabled = true\nkey_file = \"~/.config/typesafe/api-key\"\nendpoint = \"https://api.typesafe.ai/v1/systemone\"\nmodel = \"jev-1.13.0\"\ntimeout_ms = 3000\nmax_per_hour = 60\ntranslate_min_probability = 0.5\n"; text != want {
+		t.Fatalf("got  %q\nwant %q", text, want)
+	}
+}
+
 func TestReleaseTriageKeepsGhBinAndProjectIDs(t *testing.T) {
 	seed := "[server]\nlisten = 'a'\nherdr_session = 'h'\n\n[release_triage]\npublish = false\ngh_bin = '/opt/gh' # 自己的 gh\nproject_ids = ['01P']\n"
 	path := scratch(t, seed)

@@ -56,7 +56,7 @@ type replayParser struct{ ports.CaptureParser }
 func (replayParser) PortMode() ports.Mode { return ports.ModeReplay }
 
 func wireLifecycleRun(c *core) error {
-	peers := &runwire.Peers{}
+	peers := &runwire.Peers{EmitDaemonStatus: c.emitDaemonStatus}
 	auth := &runAuthority{}
 	c.rt.CaptureParser = replayParser{claude.NewParser()}
 	path := os.Getenv("PATH")
@@ -70,7 +70,7 @@ func wireLifecycleRun(c *core) error {
 		DataDir: c.rt.RuntimeMeta.DataDir(),
 		Peers:   peers,
 	}
-	run, err := runwire.Build(base, runwire.Options{ReadDB: c.conn, Isolated: c.rt.RuntimeMeta.Isolated(), DaemonPATH: &path})
+	run, err := runwire.Build(base, runwire.Options{ReadDB: c.conn, Isolated: c.rt.RuntimeMeta.Isolated(), DaemonPATH: &path, DefaultFlag: c.hosts.sessions.DefaultConnected})
 	if err != nil {
 		return err
 	}

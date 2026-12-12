@@ -109,3 +109,26 @@ func TestParseRejectsIdentityWithoutNameLikeRust(t *testing.T) {
 		t.Fatalf("explicit empty values are accepted: %v", err)
 	}
 }
+
+func TestParseRejectsAHostWithoutNameOrSSHLikeRust(t *testing.T) {
+	for body, field := range map[string]string{
+		"[[hosts]]\nssh = \"u@h\"\n":  "missing field `name`",
+		"[[hosts]]\n":                 "missing field `name`",
+		"[[hosts]]\nname = \"gpu\"\n": "missing field `ssh`",
+		"[[hosts]]\nname = \"a\"\nssh = \"x\"\n[[hosts]]\nname = \"b\"\n": "missing field `ssh`",
+	} {
+		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), field) {
+			t.Fatalf("%q: %v", body, err)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[[hosts]]\nname = \"gpu\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "missing field `ssh`") {
+		t.Fatalf("load must refuse it too: %v", err)
+	}
+	if _, err := Parse([]byte("[[hosts]]\nname = \"\"\nssh = \"\"\n")); err != nil {
+		t.Fatalf("explicit empty values are accepted by serde: %v", err)
+	}
+}

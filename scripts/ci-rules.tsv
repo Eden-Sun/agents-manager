@@ -69,6 +69,8 @@ daemon/src/relay_policy.rs|daemon,go|@rust|@default
 daemon/src/reply_quote_route.rs|daemon,go|@rust|@default
 daemon/src/runners/recheck_status.rs|daemon,go|@rust|@default
 daemon/src/runners/pending_question.rs|daemon,go|@rust|@default
+daemon/src/low_priority_ops.rs|daemon,go|@rust|@default
+daemon/src/runners/pending_question_remote.rs|daemon,go|@rust|@default
 daemon/src/runners/claude_login_expiry.rs|daemon,go|@rust|@default
 daemon/src/runners/quota.rs|daemon,go|@rust|@default
 daemon/src/runners/relay_deputy.rs|daemon,go|@rust|@default
@@ -164,6 +166,7 @@ crates/am-lifecycle/src/lifecycle/claude_child_log.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/agy_session.rs|daemon,go|@rust|@default
 crates/am-base/src/kill_guard.rs|daemon,go|@rust|@default
 crates/am-base/src/cache_clock.rs|daemon,go|@rust|@default
+crates/am-base/src/kids_cache.rs|daemon,go|@rust|@default
 crates/am-base/src/supervisor_inbox.rs|daemon,go|@rust|@default
 crates/am-base/src/release_triage/rules.toml|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/relay_grant.rs|daemon,go|@rust|@default
