@@ -23,7 +23,7 @@ func (a apiSessions) ExplicitRetire(ctx context.Context, bot string, target apib
 	if a.c.apibot.native == nil {
 		return apiPortMissing("apibot.native")
 	}
-	if err := (apiStops{a.c}).gate(ctx, bot); err != nil {
+	if err := (apiStops(a)).gate(ctx, bot); err != nil {
 		return err
 	}
 	return a.c.apibot.native.ExplicitRetire(ctx, bot, target)

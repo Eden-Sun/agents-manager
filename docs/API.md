@@ -3357,6 +3357,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 - `GET /api/supervisor/leases` → `{leases:[{resource,owner,approval_id,fence,target_commit,acquired_at,expires_at,released_at,held}]}`。
 - `POST /api/supervisor/leases/{rebuild|restart}/acquire {owner,approval_id,commit?,ttl_secs?,require_idle=true,exclude_bot_ids?,request_id?}` → `{lease,lease_token,approval,safety}`；帶 Bot proof 時 `owner` 必須逐字等於驗證後的 bot id，否則 403 `requester_not_the_caller`；同 lock 內重驗核准與 idle，
   搶輸 409 `lease_held`。`owner` 必須等於核准的 `requester`，否則 409 `approval_owner_mismatch`（別人的核准開不了你的窗口，也借不走它的等待）。
+  輸入驗證失敗回 400 `{"error":"bad_request","message":"…"}`，找不到核准回 404 `{"error":"not_found","what":"approval"}`。
   這張核准開過的窗口**過期沒 release**（執行端掛了），或已 release 卻因寫入失敗／daemon 中途死掉而沒記到 `consumed` 時，同一張再 acquire → 409 `approval_already_used`，並當場標 `consumed`（note `lease expired`）；要再開就重新申請。
   ttl 預設 900、上限 3600。`POST …/renew {owner,fence,ttl_secs?,lease_token}`、`POST …/release {owner,fence,lease_token}`；舊 fence 409 `lease_lost`；release 把核准標 `consumed`。
   **renew 不接受 `force`**（400）：force 只用來收掉持有者已經不在的窗口，不是替別人延長。
@@ -3571,7 +3572,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 ### 專案專家模式與成員
 
-`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
+`PATCH /api/projects/{id}` 可由 User 設定 `mode`（`parent_child` 或 `expert`）、`manager_bot_id`、`role_policy`、`deputy` 與 `specialist_dispatch`。`role_policy` 不帶時不變，`null` 或 `{}` 清除；非物件回 400 `invalid_role_policy`，非 User 即使送 `null` 也回 403 `user_only`。舊設定中的 `executor_pool` 和 bot 的 `pool_entry` 是退役鍵，載入時忽略且不警告；PATCH body 的 `executor_pool` 也忽略，不進入 `/api/state` 或 peers 回應。SQLite 的 `projects.executor_pool_json` 欄位保留以相容既有 schema，但不再作為設定來源、寫回或輸出，無需 bump schema。expert 必須有且僅有一名頂層 manager。
 
 `POST /api/projects/{id}/members` 的 `fork_from`（C 期，2026-11；`agm hire --fork-from <bot>`）：從來源 bot 分岔出新成員，來源必須是同專案、同主機、`kind=codex`、有 codex session 的 bot，新成員也必須是 `codex`。違反回 400 `fork_source_not_found`／`fork_source_other_project`／`fork_source_other_host`／`fork_source_not_codex`／`fork_target_not_codex`，或 409 `fork_source_no_session`（`reason` 欄位同錯誤碼）。kind／model／effort 由使用者或 manager 自行指定，context 仍依角色 policy 與 bot 覆寫。來源記在 config（`fork_from`，不進 DB）：新成員**第一次啟動**（還沒有自己的 session）用 `codex fork <來源最近的 session>` 分岔；之後重啟走它自己的 session，不再分岔來源。`POST /api/projects/{id}/bots` 等其他路由不變。`GET /api/projects/{id}/peers?for=<track>` 的回應多一個 `fork_suggestion`（`null` 或 `{source_bot_id, name, kind}`）：同 track 有 codex 執行者正忙且有 session 時指給 manager 看，只是提示，不會自動 fork。
 

@@ -248,7 +248,7 @@ func (s apiStateSources) RunValue(ctx context.Context, bot db.Bot, run *db.Run, 
 		Overlay:    s.c.lcRun.run.Overlay,
 		CacheClock: s.c.lcTurn.ledger,
 		Clock:      s.c.rt.Clock,
-		Flags:      apiSendNowFlags{s.c},
+		Flags:      apiSendNowFlags(s),
 	}, bot, run, last), nil
 }
 

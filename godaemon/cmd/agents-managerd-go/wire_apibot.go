@@ -125,7 +125,7 @@ func wireAPIBot(c *core) error {
 		return err
 	}
 	prod, err := apibotrt.NewProduction(apibotrt.ProductionDeps{
-		Runtime: rt, Store: c.store, Clock: c.rt.Clock, HTTP: c.deny, Events: apibotEvents{c: c, peers: peers}, Sink: apibotSink{c}, Env: env,
+		Runtime: rt, Store: c.store, Clock: c.rt.Clock, HTTP: c.outbound.http, Events: apibotEvents{c: c, peers: peers}, Sink: apibotSink{c}, Env: env,
 	})
 	if err != nil {
 		return err
@@ -214,7 +214,7 @@ var errAPIBotSinkUnwired = ports.NewPortError(ports.PortUnavailable, "event sink
 
 type apibotSink struct{ c *core }
 
-func (apibotSink) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apibotSink) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (s apibotSink) Emit(ctx context.Context, event ports.EventEnvelope) (ports.EventSeq, error) {
 	if s.c.rt.EventSink == nil {
@@ -242,7 +242,7 @@ type apibotSources struct {
 	peers *apibotPeers
 }
 
-func (apibotSources) PortMode() ports.Mode { return ports.ModeReplay }
+func (p apibotSources) PortMode() ports.Mode { return p.c.rt.Mode }
 
 func (s apibotSources) config(context.Context) (config.Config, error) {
 	return s.c.hosts.cfg.Get()

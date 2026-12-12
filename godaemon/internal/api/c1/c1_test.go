@@ -339,3 +339,15 @@ func TestLiveReadOnlySmoke(t *testing.T) {
 		t.Fatal("body is not JSON")
 	}
 }
+
+func TestTranslateRecordPathUTF8AfterAuthorization(t *testing.T) {
+	_, sp, h := serve(t, "other")
+	path := "/api/messages/%FF/translate-record"
+	rec := get(h, path, user)
+	if rec.Code != http.StatusBadRequest || decode(t, rec)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
+		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get(h, path, root); rec.Code != http.StatusForbidden || sp.hits != 0 {
+		t.Fatalf("bot: %d %s, forwarded %d", rec.Code, rec.Body.String(), sp.hits)
+	}
+}
