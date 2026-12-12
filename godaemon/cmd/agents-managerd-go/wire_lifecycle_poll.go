@@ -154,6 +154,7 @@ func (c *core) assignPollRunPeers() {
 	p.Poller = func() *poller.Service { return w.progress }
 	p.PollerObserved = func() poller.Observed { return pollObserved{c} }
 	p.AgyBusy = func() *agybusy.Tracker { return w.agyBusy }
+	p.AgyWaiting = c.agyWaiting
 	p.Compacting = func() *compacting.Tracker { return c.lcObs.compacting }
 	p.TranscriptRoots = func(bot db.Bot) transcriptread.Roots { return c.lcObs.roots.For(bot) }
 	p.ChildDoneAfterCompletedTurn = pollMessageHooks{c}.ChildDoneAfterCompletedTurn

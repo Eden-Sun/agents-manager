@@ -106,15 +106,6 @@ func (c *core) relayPreflight() start.Preflight {
 	return nil
 }
 
-func (c *core) hasLoop(name string) bool {
-	for _, l := range c.loops {
-		if l.name == name {
-			return true
-		}
-	}
-	return false
-}
-
 func relayBot(ctx context.Context, store *db.CoreStore, id string) (*db.Bot, error) {
 	var bot *db.Bot
 	err := store.Read(func(q db.CoreConn) (err error) {
@@ -241,7 +232,7 @@ func (s apiRelaySupport) RouteGap(route string) string {
 		return "reconcile.PaneScan.NotePurpose"
 	case permits && c.relayPreflight() == nil:
 		return "start.Preflight.Pretrust"
-	case permits && !c.hasLoop("models-refresh"):
+	case permits && c.run.modelsRefresh == nil:
 		return "models-refresh"
 	}
 	return ""
