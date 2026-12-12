@@ -122,6 +122,16 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 - `scripts/check.sh` 的 go 段：遠端可用時 gofmt 留在本機，其餘（vet、staticcheck、exhaustive、三平台 build／vet、`go test -race`）先送一次檔再逐步走遠端；遠端缺 staticcheck／exhaustive 或版本不同，就照本機那支的版本（本機沒有就用上面釘住的版本）在遠端 `go install`。受影響套件仍在本機用 `go list` 算。沒設定或連不上時印一行說明，退回本機原行為。走遠端時，`changed` 只有 go 部分（或明確跑 `check.sh go`）就不等 `CHECK_MAX_LOAD` 負載閘；還有其他部分時照常等。
 - ops 測試由 `check.sh` 以 `AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE=` 執行，測試裡的 check.sh 不會碰到真的遠端。
 
+### 合併 Go 分支進主幹（`scripts/go-merge.sh`，#2564）
+
+`scripts/go-merge.sh [--checked] <分支>`：分支要先推到 origin。在暫時的 worktree 把 `origin/<分支>` rebase 到最新 `origin/main`，跑 `scripts/ci-rules_test.sh` 與遠端 Go 全套（`gofmt -l`、`go build`、`go vet`、`go test -race -count=1`，都是 `./...`），綠了直接推上 `origin/main`（不 force），印出 hash。主樹不動，可以多人同時跑。
+
+- 衝突：列出檔案、還原、exit 3。只有 `docs/GO-DAEMON.md` 與 `scripts/ci-rules.tsv` 兩邊都留；但 `ci-rules.tsv` 合出同一樣式兩列不同內容時只有第一列會生效，一樣 exit 3。
+- 改動屬於 Rust、web、ops 的檢查範圍（照 `scripts/ci-rules.tsv`；`ci-rules.tsv`、`ci-rules-golden.tsv`、`p3_pending*` 除外）就 exit 6：先在分支上跑 `scripts/check.sh changed`，綠了再加 `--checked`。`--checked` 只放行這一關，Go 全套照跑。
+- 別人先推了主幹：重接、只重跑受影響的套件（`scripts/check-go-affected.sh`，與上一輪驗過的內容比），最多 3 次，再撞就 exit 5。推送被拒但主幹沒變也是 exit 5，不重試。
+- 遠端設定同上；沒設定 exit 2，連不上或中途斷線 exit 75，**不退回本機**。每次用新的 `~/agm-merge/run.*`，跑完就刪；`~/agm-merge/w/<k>.d` 是固定名額路徑（8 個），讓 Go 編譯快取不隨目錄失效。不碰 `go-remote.sh` 的 `~/agm-ci`。
+- 檢查失敗 exit 4。staticcheck、exhaustive 與三平台 build 不在這裡跑，分支自己的 `scripts/check.sh changed` 才有。
+
 ### schema 守門（Go 版）
 
 `godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後一行產生 `pinned_gen.go`；`TestPinnedMatchesDbRs` 會逐字核對，過期就重跑 generate。
