@@ -118,6 +118,8 @@ type Env struct {
 	sideEffects []CapturedSideEffect
 	winMu       sync.Mutex
 	curWindow   TimeWindow
+	IDs         IDMap
+	initialTS   map[string]bool
 	cleanup     func()
 }
 
@@ -259,6 +261,12 @@ func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries
 		cleanAll()
 		return nil, fmt.Errorf("open shadow db: %w", err)
 	}
+	ids, stamps, err := initialValues(context.Background(), shadowDB)
+	if err != nil {
+		_ = shadowDB.Close()
+		cleanAll()
+		return nil, fmt.Errorf("read initial ids: %w", err)
+	}
 	core, err := db.NewCoreStore(shadowDB)
 	if err != nil {
 		_ = shadowDB.Close()
@@ -287,7 +295,7 @@ func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries
 		JudgeLLM:  llm,
 	}
 
-	return &Env{
+	env := &Env{
 		Bundle:  bundle,
 		WorkDir: workDir,
 		DBPath:  workDBPath,
@@ -301,7 +309,11 @@ func OpenEnv(bundle *Bundle, liveDataDir string, startTime time.Time, llmEntries
 		LLM:     llm,
 		Runtime: rt,
 		cleanup: cleanAll,
-	}, nil
+
+		initialTS: stamps,
+	}
+	env.IDs.Fix(ids)
+	return env, nil
 }
 
 func computeEntryWindow(entry TraceEntry, prevAnchorMS int64) TimeWindow {
@@ -443,6 +455,8 @@ func Run(ctx context.Context, opts RunOptions) (Report, error) {
 	diffOpts.Tracker = tracker
 	diffOpts.AppliedTSWindows = &appliedTS
 	diffOpts.NormalizedULIDs = normULIDCounts
+	diffOpts.ActualIDs = env.IDs.Reverse()
+	diffOpts.InitialTimestamps = env.initialTS
 
 	rep.HTTP = DiffHTTP(httpRecords, diffOpts)
 
