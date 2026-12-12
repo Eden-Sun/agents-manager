@@ -5476,6 +5476,7 @@ async fn use_reset_credit(State(app): State<Arc<App>>, Json(body): Json<UseReset
     match crate::runners::reset_credit::redeem(&app, &host, identity, credit_id).await {
         Ok(r) => Ok(Json(json!({"outcome": r.outcome.as_str(), "key": r.key, "resumed": r.resumed}))),
         Err(crate::runners::reset_credit::RedeemError::NoCredit) => Err(LcError::conflict("no_reset_credit", json!({"host": host}))),
+        Err(crate::runners::reset_credit::RedeemError::InProgress) => Err(LcError::conflict("reset_credit_in_progress", json!({"host": host}))),
         Err(crate::runners::reset_credit::RedeemError::UnknownCredit) => Err(LcError::NotFound("credit".into())),
         Err(crate::runners::reset_credit::RedeemError::Rpc(e)) => Err(LcError::Upstream(format!("{e:#}"))),
     }
