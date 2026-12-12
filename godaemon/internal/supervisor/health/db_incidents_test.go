@@ -191,6 +191,30 @@ func TestAProbeThatCannotRunMakesTheSystemHalfUnknownNotHealthy(t *testing.T) {
 	}
 }
 
+func TestSystemHealthEncodesEmptyBlindProbesAsJSONArray(t *testing.T) {
+	ctx := context.Background()
+	s := healthShadowStore(t)
+	dir := t.TempDir()
+	assertEmpty := func() {
+		t.Helper()
+		raw, err := json.Marshal(SystemHealth(ctx, s, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(fields["blind_probes"]); got != "[]" {
+			t.Fatalf("blind_probes = %q, want []", got)
+		}
+	}
+	assertEmpty()
+	NoteBlind(dir, []string{KindBotStopped})
+	NoteBlind(dir, nil)
+	assertEmpty()
+}
+
 const inboxFaultSeed = "CREATE TABLE inbox_fault (id INTEGER PRIMARY KEY); CREATE TRIGGER fail_inbox_while_faulted BEFORE INSERT ON supervisor_inbox WHEN EXISTS (SELECT 1 FROM inbox_fault) BEGIN SELECT RAISE(ABORT, 'injected inbox failure'); END;"
 
 func TestAnIncidentAndItsNotificationLandTogether(t *testing.T) {

@@ -3216,7 +3216,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
 
 ### 健康與 incident
 - `GET /api/supervisor/health` → `status`（`healthy`／`degraded`／`critical`）、AGM 狀態、bot running/busy/stopped 計數、host 連線、quota、`pending_assignments`（未結案，含 `awaiting_review`／`blocked`）、`background_stuck[]`（背景工作標著超過 1 小時的 bot：`{bot_id, name, kind, run_id, background_jobs, since, secs}`，只露出、不進 `status`，SPEC §6.14／#774）、`api_bots_stuck[]`（卡住的 claude-api bot：`{bot_id, name, reason}`，只露出、不進 `status`）、`codex_kill_guard`（`{status:"ok"|"not_effective", checked, not_effective:[{host, codex_home, status, message:"codex kill 守門未生效"}]}`：bot 啟動與設定頁讀到的各 codex 帳號目錄，kill 守門沒被信任的逐一列出，只露出、不進 `status`）、（另有 `release_triage`：`publish = true` 時帶 `repo`／`gh_auth_ok`／`gh_auth_error`／`repo_ok`／`repo_error`／`viewer_permission`／`can_write`／`issues_enabled`／`labels_missing[]`，否則 `null`；auth 綠不等於開得出 issue，repo 看不到、只有 READ、或標籤少一個都會讓 `gh issue create` 硬失敗）
-  `awaiting_review`、`inbox_open`（三者分開不相加）；`manager_health{status,supervisor_status,daemon_connected}` 與 `system_health{status,open_incidents,incidents,blind_probes}`（`blind_probes` 非空＝那幾類探針上一輪查詢失敗，`status` 至少是 `unknown`），頂層 `status` 取兩者較嚴重者。
+  `awaiting_review`、`inbox_open`（三者分開不相加）；`manager_health{status,supervisor_status,daemon_connected}` 與 `system_health{status,open_incidents,incidents,blind_probes}`（`blind_probes` 為空時回 `[]`。非空表示上一輪查詢失敗的探針，`status` 至少是 `unknown`），頂層 `status` 取兩者較嚴重者。
   `role_unavailable` 探針成功查到角色沒有 active run 時是已知的 `no_run`，不列為 blind，也不會阻擋同 kind incidents 收斂。
   daemon 每 30 秒檢查，指紋變化才推 WS `supervisor_health`；inbox `health_changed` 只在巡檢或協調者的嚴重度（`manager_health.status`／`responder_health.status`）或總管狀態（idle/busy 視為 running）真的改變時入列，總管 stopped/starting 期間不入列、恢復後補一則。
   `responder_health{status,responder_status,unavailable_reason,inbox_open,wake_pending,retry_at}` 單獨一格，**也併進**頂層 `status`（取較嚴重者）。
@@ -3351,7 +3351,7 @@ CLI：`agents-managerd release-triage-check --kind <claude|codex|agy|grok> [--si
   沒有這種核准時 `waited_secs`／`escalation_approval_id` 是 `null`，`safe` 的判準完全照舊。
   `approval=<id>`＝只看**那一筆**核准等了多久（acquire 一律這樣算，用它自己的 `approval_id`）；不帶才退回看最早那筆還活著的。
   認不得、已消耗、被撤或過期的 id 不放寬也不報錯。
-  `owner=<name>`（CLI `--owner`）＝以這個人的身份問：**他自己握的租約不算擋**（只在升級時有差）。`held_leases` 每筆 `{resource,owner,own,fence,expires_at}`，
+  `owner=<name>`（CLI `--owner`）＝以這個人的身份問：**他自己握的租約不算擋**（只在升級時有差）。`held_leases` 每筆 `{resource,owner,own,fence,expires_at}`，為空時回 `[]`。
   `own:true` 就是發問者自己的。不帶 owner＝舊行為，每一把都算擋、`own` 一律 false；回傳的 `owner` 回聲讓呼叫端分得出舊 daemon 忽略了它。
   acquire 一律以自己的 `owner` 問（SPEC §18.10「自己的租約不擋自己」）。
 - `GET /api/supervisor/leases` → `{leases:[{resource,owner,approval_id,fence,target_commit,acquired_at,expires_at,released_at,held}]}`。

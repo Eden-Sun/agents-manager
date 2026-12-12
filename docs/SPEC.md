@@ -5551,6 +5551,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - 不算故障：使用者停掉的 bot（最後一個 run 是 `stopped`）、等使用者回答的 blocked、短暫排隊、AGM 自己的 idle/busy。
   一鍵重啟停掉了 bot 卻沒能開回來（start 在前置檢查就失敗、沒建新 run）時，剛停掉的 run 改記 `exited`，不算使用者停的。量不到回 `unknown`，不併進 `healthy`。全部走 30 秒 cheap probe。
   探針的查詢出錯（例如 schema 漂移）時，它那一類 incident 不開也不解，`system_health` 回 `unknown` 並列 `blind_probes`（上一輪沒跑起來的探針；真的有 degraded／critical 時照舊取較嚴重者）。
+  成功讀取 incident 且沒有查詢失敗的探針時，`blind_probes` 回 `[]`。
 - controller、health／incident 與遠端 spool scanner 是受監督的背景迴圈：task panic 後以有界退避重啟；daemon 收到關閉訊號時取消這些迴圈並停止接受新的 HTTP，連線收完後等待迴圈退出，再關 SSH masters。idle sweep、遠端 spool 重試與 follow-up drain 也受 task tracker 管理；迴圈有 30 秒離開取消點，超過就記錄並 abort。
 - supervisor 與 responder watchdog 的重試時間仍寫入 DB，並在本行程配單調 deadline；時鐘往回調不會延長已排定的重試，daemon 重啟則按持久化 UTC 時間恢復。
 - 更新巡檢交接摘要時，`summary`、`summary_version`、handoff note 與舊 note 清理同在一筆交易；note 寫入失敗就連摘要版本一起回滾。
@@ -5627,6 +5628,7 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
     **`working` 也不算**（issue #1677，2026-10-13 使用者按了「現在換版」仍被 console-pm 長回合＋一則排隊訊息擋了 70 分鐘）：flush 在 working 時一個字都不會打（`flush_queued_locked` 的閘門讀同一欄 `runs.agent_status`），排隊那一筆在 DB 裡、跨 daemon 重啟保得住（`reconcile::rearm_progress` 重掛所有 queued）；換版期間回合結束的訊號由 hook spool 與 herdr 狀態邊在新 daemon 補上，照原順序送出、不重複（測試 `a_prompt_queued_behind_a_working_turn_is_sent_once_after_a_restart_that_took_the_window`）。算進臨界區的話，只要有一顆 bot 跑長回合又排著一則訊息，部署就整個小時拿不到窗口，連「現在換版」也沒用。一轉成 `idle`／`unknown` 就回到臨界區（flush 隨時會領）；**flush 認領之後、打字之前還要再看一次維護窗口**：讀完 run（idle）到認領之間 bot 轉 working、窗口恰好此時拿走的那一瞬，acquire 不擋（working），所以靠認領後的複查收尾——窗口握著（或讀不到）就把那一筆放回佇列、一個字都不打（測試 `a_window_taken_between_the_flush_check_and_the_claim_stops_the_typing`）；這條放回**不花送達重試**（issue #1683：窗口不是送不進去，不該把 `flush_retries` 加一、也不能在上限時把還沒送出的訊息判 failed）：走 `turn_controller::return_to_queue_unspent`（`in_flight → queued`、拔 run、`flush_retries` 不動、`next_flush_at` 設成租約到期；讀不到就 10 秒），並掛 timer；寫不進去同樣記成欠著、補寫時也不花重試（測試 `a_window_seen_after_the_claim_spends_no_delivery_retry`、`a_window_release_that_cannot_be_written_is_owed_and_still_spends_no_retry`）；認領先 commit 的話（`in_flight`＋`pending`）acquire 的條件式 UPDATE 被擋，兩邊加起來才是「acquire 回 Ok 之後不會有任何一個字進 pane」。
     臨界區還剩的：`status='in_flight'` 且 `delivery='pending'`——daemon 正在往 pane 打字／送出）、**別人**還握著的租約、讀不到狀態的 bot（`unreadable`）。
   - **自己的租約不擋自己**（AGM 2026-09-16，58d3587 的規格漏洞）：跟這次 acquire **同一個 owner** 握著的租約不算擋。標準換版是同一人先拿 rebuild、build 完再拿 restart；把自己手上的 rebuild 也算成「別人握著窗口」，restart 就會被卡到 rebuild 自己到期為止（09:26Z 實測：k8bw2f 握 rebuild fence 21，restart 的 safety 列出來的就是它自己）。別人的照擋，「窗口一次只給一個人」的語意不變。唯讀 safety 帶 `owner` 時套同一條規則，不帶就維持舊行為（每一把都算擋）；`held_leases` 每一筆都帶 `owner` 與 `own`。全靜止模式本來就不看租約，不受影響。
+    `held_leases` 為空時回 `[]`。
   - **不再擋**：bot 只是在 `working`／思考（已送達的 `in_flight`）。`blocked` 照舊只回報不擋。`delivery='unknown'` 是停在那裡等人處理的狀態，不算臨界區。
   - **放寬只會放寬**（review 2 總管 4）：`safe = 全靜止 || 縮小封鎖面的條件`。全靜止成立的窗口，等滿門檻之後也一定成立——
     以前是二選一，等超過 30 分鐘反而多擋全靜止不看的兩樣（放回佇列、正在閒置的 queued；別人握著的租約，其互斥由 acquire 本身把關）。
