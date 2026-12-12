@@ -152,6 +152,7 @@ func (w *StallWatch) resendLocked(ctx context.Context, st *stallState) resendRes
 		}
 		slog.Warn("re-delivery was not attempted; the resend budget is given back", "run", st.run, "turn", st.turn, "reason", out.Reason)
 		return resendResult{kind: resendBlocked, why: out.Reason, retry: out.Retry}
+	case RedeliveredUnproven:
 	}
 	slog.Warn("re-delivery could not be proven either", "run", st.run, "turn", st.turn, "reason", out.Reason)
 	return w.unprovenLocked(ctx, st, out.Reason)

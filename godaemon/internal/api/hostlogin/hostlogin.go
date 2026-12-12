@@ -253,6 +253,7 @@ func writeErr(w http.ResponseWriter, err error) {
 			retry = n
 		}
 		w.Header().Set("Retry-After", strconv.FormatInt(max(retry, 1), 10))
+	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUncommitted:
 	}
 	if body == nil {
 		body = map[string]any{}

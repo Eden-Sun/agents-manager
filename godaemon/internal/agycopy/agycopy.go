@@ -55,8 +55,8 @@ func New(d Deps) (*Service, error) {
 		if f.Kind() == reflect.Interface && !f.IsNil() {
 			f = f.Elem()
 		}
-		switch f.Kind() {
-		case reflect.Interface, reflect.Pointer, reflect.Map, reflect.Func:
+		kind := f.Kind()
+		if kind == reflect.Interface || kind == reflect.Pointer || kind == reflect.Map || kind == reflect.Func {
 			if f.IsNil() {
 				missing = append(missing, v.Type().Field(i).Name)
 			}

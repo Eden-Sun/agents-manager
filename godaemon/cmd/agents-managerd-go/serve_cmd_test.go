@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 func canceledCtx() context.Context {
@@ -64,14 +64,11 @@ func TestServeRejectsShadowAndExtraArguments(t *testing.T) {
 
 func TestServeLockedDirectoryRefusesBeforeWriting(t *testing.T) {
 	opts := liveFixture(t)
-	lock, err := os.OpenFile(filepath.Join(opts.dataDir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := db.AcquireDaemonLock(opts.dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
 	err = route(canceledCtx(), []string{"serve", "--config", config.PathIn(opts.dataDir)}, io.Discard)
 	wantExit(t, err, 1, "已經有一顆 daemon 佔著")
 	if _, err := os.Stat(filepath.Join(opts.dataDir, "ui-token")); !os.IsNotExist(err) {

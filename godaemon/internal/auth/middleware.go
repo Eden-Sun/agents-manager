@@ -38,6 +38,7 @@ func Middleware(rv Resolver) func(http.Handler) http.Handler {
 					if p.ServiceID != "" {
 						service = &p.ServiceID
 					}
+				case Unauthenticated, User:
 				}
 				ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(r, bot, service))
 			}

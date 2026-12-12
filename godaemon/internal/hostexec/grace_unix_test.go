@@ -149,7 +149,7 @@ func TestGraceHelperExitsWhenFixtureCloses(t *testing.T) {
 	}
 }
 
-func runGraceHelper(t *testing.T, mode string, wantSignals ...syscall.Signal) (ports.ExecResult, error, string) {
+func runGraceHelper(t *testing.T, mode string, wantSignals ...syscall.Signal) (ports.ExecResult, string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "ready")
@@ -255,22 +255,22 @@ func runGraceHelper(t *testing.T, mode string, wantSignals ...syscall.Signal) (p
 		if err := syscall.Kill(group, 0); !errors.Is(err, syscall.ESRCH) {
 			t.Fatalf("leader was not reaped after group cleanup: %v", err)
 		}
-		return out.res, out.err, lock
+		return out.res, lock, out.err
 	case <-time.After(wait):
 		t.Fatal("process or output did not finish promptly")
-		return ports.ExecResult{}, nil, lock
+		return ports.ExecResult{}, lock, nil
 	}
 }
 
 func TestGraceKillsChildWhenLeaderExitsOnTerm(t *testing.T) {
-	res, err, _ := runGraceHelper(t, "parent", syscall.SIGTERM, syscall.SIGKILL)
+	res, _, err := runGraceHelper(t, "parent", syscall.SIGTERM, syscall.SIGKILL)
 	if !errors.Is(err, context.Canceled) || res.Stdout != "child output\n" {
 		t.Fatalf("result = %+v, error = %v", res, err)
 	}
 }
 
 func TestGraceLetsLeaderRemoveLockBeforeExit(t *testing.T) {
-	res, err, lock := runGraceHelper(t, "lock", syscall.SIGTERM, syscall.SIGKILL)
+	res, lock, err := runGraceHelper(t, "lock", syscall.SIGTERM, syscall.SIGKILL)
 	if !errors.Is(err, context.Canceled) || res.Stdout != "lock cleaned\n" {
 		t.Fatalf("result = %+v, error = %v", res, err)
 	}
@@ -280,7 +280,7 @@ func TestGraceLetsLeaderRemoveLockBeforeExit(t *testing.T) {
 }
 
 func TestTimeoutSkipsGraceForAnExitedLeaderWithOpenOutput(t *testing.T) {
-	res, err, termMarker := runGraceHelper(t, "exited", syscall.SIGKILL)
+	res, termMarker, err := runGraceHelper(t, "exited", syscall.SIGKILL)
 	if !errors.Is(err, context.DeadlineExceeded) || portKind(err) != ports.PortUnavailable || res.Stdout != "child output\n" {
 		t.Fatalf("result = %+v, error = %v, want timeout with the child's output", res, err)
 	}

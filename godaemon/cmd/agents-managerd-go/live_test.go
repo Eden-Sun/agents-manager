@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"testing/fstest"
 
@@ -36,13 +35,8 @@ func liveFixture(t *testing.T) options {
 
 func TestLiveCoreAssembly(t *testing.T) {
 	opts := liveFixture(t)
-	lock, err := os.OpenFile(filepath.Join(opts.dataDir, "daemon.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, err := db.AcquireDaemonLock(opts.dataDir)
 	if err != nil {
-		t.Fatal(err)
-	}
-	defer lock.Close()
-	flock := func() error { return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) }
-	if err := flock(); err != nil {
 		t.Fatal(err)
 	}
 	if c, err := buildCoreForTest(t, opts); err == nil {
@@ -52,14 +46,15 @@ func TestLiveCoreAssembly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(opts.dataDir, "ui-token")); !os.IsNotExist(err) {
 		t.Fatal("modified locked directory")
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
 	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if flock() == nil {
+	if other, err := db.AcquireDaemonLock(opts.dataDir); err == nil {
+		other.Close()
 		t.Error("Rust can take lock during live run")
 	}
 	if c.state.Startup.IsReady() || c.rt.Mode != ports.ModeLive || db.IsShadow(c.conn) || deps.Current().DB != c.conn || !deps.Current().Standalone || deps.Current().Refuse != nil {
@@ -82,9 +77,11 @@ func TestLiveCoreAssembly(t *testing.T) {
 	if left := c.shutdown(nil); len(left) != 0 {
 		t.Error(left)
 	}
-	if err := flock(); err != nil {
+	lock, err = db.AcquireDaemonLock(opts.dataDir)
+	if err != nil {
 		t.Fatal(err)
 	}
+	lock.Close()
 }
 
 func TestLiveCoreRoutes(t *testing.T) {
@@ -180,14 +177,14 @@ func TestLiveCoreWrongSchema(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(opts.dataDir, "ui-token")); !os.IsNotExist(err) {
 		t.Fatal("API opened before schema check")
 	}
-	f, err := os.Open(filepath.Join(opts.dataDir, "daemon.lock"))
+	if _, err := os.Stat(filepath.Join(opts.dataDir, "daemon.lock")); err != nil {
+		t.Fatal(err)
+	}
+	f, err := db.AcquireDaemonLock(opts.dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestLiveCoreRejectsMixedModes(t *testing.T) {
@@ -347,6 +344,28 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 			check(true)
 			if c.conn.Ping() == nil {
 				t.Error("live pool left open")
+			}
+		})
+	}
+}
+
+func TestLiveCoreRejectsLinkedDaemonLock(t *testing.T) {
+	for name, link := range map[string]func(string, string) error{"hard": os.Link, "symbolic": os.Symlink} {
+		t.Run(name, func(t *testing.T) {
+			opts := liveFixture(t)
+			target := filepath.Join(t.TempDir(), "target")
+			if err := os.WriteFile(target, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := link(target, filepath.Join(opts.dataDir, "daemon.lock")); err != nil {
+				t.Fatal(err)
+			}
+			if c, err := buildCoreForTest(t, opts); err == nil {
+				c.shutdown(nil)
+				t.Fatal("accepted linked daemon.lock")
+			}
+			if data, err := os.ReadFile(target); err != nil || string(data) != "keep" {
+				t.Fatalf("lock target changed: %q, %v", data, err)
 			}
 		})
 	}

@@ -133,7 +133,7 @@ func authorize(w http.ResponseWriter, r *http.Request) {
 		axumbody.Refuse(w, r, err)
 		return
 	}
-	in := Request{Kind: body.Kind, Target: body.Target, Session: body.Session, Machine: body.Machine}
+	in := Request(body)
 	p, ok := auth.FromContext(r.Context())
 	id, isBot := p.CallerBot()
 	if !ok || !isBot {

@@ -64,6 +64,7 @@ func (s Stager) SwitchIdentity(botName, src, newProjects string) string {
 		slog.Info("identity switch：新身份那邊的 session 檔已經比來源長，沿用它不覆蓋", "bot", botName, "dest", filepath.Join(destDir, name))
 	case Diverged:
 		slog.Warn("identity switch：新身份那邊的 session 檔跟來源分岔，舊的改名留在旁邊", "bot", botName, "set_aside", staged.SetAside)
+	case Copied, Unchanged:
 	}
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 	companion := filepath.Join(cwdDir, stem)

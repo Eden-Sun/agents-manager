@@ -109,6 +109,7 @@ func readNode(dec *jsontext.Decoder) (*node, error) {
 		}
 		_, err := dec.ReadToken()
 		return n, err
+	case jsontext.KindInvalid, jsontext.KindEndObject, jsontext.KindEndArray:
 	}
 	return nil, errors.New("unexpected token")
 }

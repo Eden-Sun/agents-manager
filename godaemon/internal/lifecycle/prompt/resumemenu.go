@@ -416,6 +416,8 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 			key = "enter"
 		case tuiprompts.ResumeSummary, tuiprompts.ResumeFullSession:
 			key = "down"
+		case tuiprompts.ResumeNewConversation, tuiprompts.ResumeUnfocused:
+			fallthrough
 		default:
 			return false, m.giveUpAfterObservation(ctx, run, *bot, c, reasonCursorNotOnResume, true, observedPending)
 		}

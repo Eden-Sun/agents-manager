@@ -130,6 +130,7 @@ func (w *StallWatch) watch(ctx context.Context, st *stallState) {
 				return
 			}
 			continue
+		case stallDone:
 		}
 		w.d.Gens.Finish(st.run, st.gen)
 		return

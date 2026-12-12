@@ -35,12 +35,11 @@ func absent(v any) bool {
 		return true
 	}
 	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Func, reflect.Map, reflect.Interface:
+	kind := rv.Kind()
+	if kind == reflect.Pointer || kind == reflect.Func || kind == reflect.Map || kind == reflect.Interface {
 		return rv.IsNil()
-	default:
-		return false
 	}
+	return false
 }
 
 func New(d Deps) (*Service, error) {

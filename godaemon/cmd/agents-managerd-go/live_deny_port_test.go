@@ -36,8 +36,9 @@ func zzFindDeny(v reflect.Value, path string, seen map[uintptr]bool, depth int, 
 	if depth > 12 || !v.IsValid() {
 		return
 	}
-	switch v.Kind() {
-	case reflect.Ptr:
+	kind := v.Kind()
+	switch {
+	case kind == reflect.Ptr:
 		if v.IsNil() {
 			return
 		}
@@ -50,23 +51,23 @@ func zzFindDeny(v reflect.Value, path string, seen map[uintptr]bool, depth int, 
 		}
 		seen[v.Pointer()] = true
 		zzFindDeny(v.Elem(), path, seen, depth+1, out)
-	case reflect.Interface:
+	case kind == reflect.Interface:
 		if v.IsNil() {
 			return
 		}
 		zzFindDeny(v.Elem(), path, seen, depth+1, out)
-	case reflect.Struct:
+	case kind == reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
 			if v.Type().PkgPath() == "context" && v.Type().Name() == "cancelCtx" && v.Type().Field(i).Name == "done" {
 				continue
 			}
 			zzFindDeny(v.Field(i), fmt.Sprintf("%s.%s", path, v.Type().Field(i).Name), seen, depth+1, out)
 		}
-	case reflect.Slice, reflect.Array:
+	case kind == reflect.Slice || kind == reflect.Array:
 		for i := 0; i < v.Len(); i++ {
 			zzFindDeny(v.Index(i), fmt.Sprintf("%s[%d]", path, i), seen, depth+1, out)
 		}
-	case reflect.Map:
+	case kind == reflect.Map:
 		iter := v.MapRange()
 		for iter.Next() {
 			zzFindDeny(iter.Value(), fmt.Sprintf("%s[%v]", path, iter.Key()), seen, depth+1, out)

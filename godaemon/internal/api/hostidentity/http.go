@@ -159,6 +159,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "message": lc.Message})
 	case ports.LcUpstream:
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": lc.Message})
+	case ports.LcNotFound, ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUnavailable, ports.LcUncommitted:
+		fallthrough
 	default:
 		writeJSON(w, lc.HTTPStatus(), lc.Body)
 	}

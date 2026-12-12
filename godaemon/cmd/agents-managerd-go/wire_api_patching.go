@@ -59,6 +59,7 @@ func (p apiPatching) ApplyLiveInterrupting(ctx context.Context, botID string, fi
 		kind = apicore.LiveApplied
 	case prompt.LiveBookkeepingPending:
 		kind = apicore.LiveBookkeepingPending
+	case prompt.LiveFailed:
 	}
 	return apicore.LiveOutcome{Kind: kind, Reason: out.Reason}, interrupted
 }

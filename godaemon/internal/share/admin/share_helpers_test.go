@@ -11,8 +11,3 @@ func enableShare(ctx context.Context, s *db.CoreStore, botID string) (*string, e
 	out, err := core.SetShareEnabled(ctx, s, botID, nil)
 	return out.Token, err
 }
-
-func setAllowEmbed(ctx context.Context, s *db.CoreStore, botID string, allow bool) (bool, error) {
-	_, err := core.SetShareEnabled(ctx, s, botID, &allow)
-	return err == nil, err
-}
