@@ -397,6 +397,7 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| `[server]` 啟動設定 | 目前 Go 入口依 `--port` 與 `--data-dir` 啟動，不以設定檔的 `listen`、`data_dir` 決定監聽與資料目錄；Rust 會採用設定。Go 正式模式入口尚未啟用，接線時須一併處理 | `C/main.go`；Rust `daemon/src/serve.rs`、`daemon/src/startup.rs` |
 | 手改時區與自動更新後立即查設定 | Go 的 `GET /api/settings/time-zone` 與 `GET /api/settings/auto-update` 只讀記憶體；要等其他讀取觸發熱重載、設定寫入或重啟才看到手改值。Rust 的這兩個 GET 會主動熱重載 | `I/api/cclass/settings.go`、`I/config/store_fresh.go`；Rust `daemon/src/user_settings.rs`、`daemon/src/auto_update_settings.rs` |
 | 手改 changelog 翻譯熱載入欄位 | Go AI 設定的獨立熱載入不更新設定 store；讀過 AI 設定後，changelog 翻譯仍可能看到舊的 `enabled`、`model`、`effort`、`max_per_hour`，直到其他 store 熱重載、設定寫入或重啟。Rust 的熱重載會更新共用 store | `C/wire_translate.go`、`I/services/ai/changelogtext/service.go`；Rust `crates/am-config/src/lib.rs` |
 | `[golden]` 錄製設定 | Go 設定讀入 `record_dir`、`redact_content`、`trace`，但 daemon 沒有依該段啟用錄製；Rust 開機會依設定啟用。Go hook 的環境變數錄製另有接線 | `I/config/section_golden.go`；Rust `daemon/src/serve.rs` |
