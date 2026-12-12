@@ -390,7 +390,7 @@
 | 編號 | 要做什麼 | 位置 | 風險 | 建議 |
 |---|---|---|---|---|
 | R-1 | 對真 Rust 跑 `contract/run-p2-contract.sh`，版本要相符；先前用較舊的 Rust 測試檔跑，`TestP2WritesMatchRust/groups-on` 紅，原因未確認 | `godaemon/contract` | 高 | ember |
-| R-2 | `cutover-diff/run-isolated.sh` 從沒執行過，跑出 25 條 GET 的統計；`X-AM-Served-By` 已在，不要帶 `--test-skip-served-by` | `godaemon/cmd/cutover-diff` | 高 | ember |
+| R-2 | 取消：`cutover-diff/run-isolated.sh` 靠 Go 前門模式，已隨前門模式移除 | `godaemon/cmd/cutover-diff` | — | — |
 | R-3 | 完成：真 Rust `ConfigStore::update` 產的 1,584 筆寫回（36 份設定 × 44 種改動），Go 保留的註解、未知鍵與內容要和 Rust 一樣；已知差異逐筆列在測試的 `goldenKnown`、`goldenHeaderComment`，多一項少一項都會紅 | `I/config/rust_write_golden_test.go`，產生器 `I/config/testdata/rust_write_gen.rs` | 高 | — |
 | R-4 | 完成：真 axum／serde_json／ferrous-opencc 產的 455 筆，Go 逐字相同 | `I/api/axumjson/rust_golden_test.go`，產生器 `I/api/axumjson/testdata/rust_golden_gen` | 中 | — |
 | R-5 | 完成：用 Rust `9cba06c51` 重產 321 筆，與現有黃金檔逐位元組相同 | `I/muse` | 中 | — |
