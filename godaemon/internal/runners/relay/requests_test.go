@@ -800,13 +800,22 @@ func TestRelayRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
 		"sqlExistingTurn": sqlExistingTurn, "sqlMarkUnavailable": sqlMarkUnavailable, "sqlCluster": sqlCluster,
 		"sqlFailPending": sqlFailPending, "sqlHasInflight": sqlHasInflight, "sqlFailUndeliverable": sqlFailUndeliverable,
 		"sqlAttemptPlus": sqlAttemptPlus, "sqlTargetTurn": sqlTargetTurn, "sqlAdvance": sqlAdvance,
-		"sqlInsertUnabsorbed": sqlInsertUnabsorbed, "sqlMixed": sqlMixed, "sqlResultTmpl": sqlResultTmpl,
+		"sqlInsertUnabsorbed": sqlInsertUnabsorbed, "sqlResultTmpl": sqlResultTmpl,
 		"sqlPreviousNotice": sqlPreviousNotice, "sqlSetNoticeTurn": sqlSetNoticeTurn, "sqlMarkNotified": sqlMarkNotified,
 		"sqlFailUnconfirmed": sqlFailUnconfirmed, "sqlNoticeAttempt": sqlNoticeAttempt, "sqlFailRetryLimit": sqlFailRetryLimit,
 		"sqlFailDenied": sqlFailDenied, "sqlFailNoticeUnknown": sqlFailNoticeUnknown,
 	} {
 		if !strings.Contains(rust, stmt) {
 			t.Errorf("%s is not verbatim in relay_requests.rs:\n%s", name, stmt)
+		}
+	}
+	if !strings.Contains(rust, db.MixedTurnInputSQL) {
+		predicates, err := os.ReadFile("../../../../crates/am-base/src/db/predicates.rs")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(predicates), db.MixedTurnInputSQL) {
+			t.Errorf("mixed input SQL drifted: %s", db.MixedTurnInputSQL)
 		}
 	}
 	for _, c := range []string{`pub const WITHDRAWN_PREFIX: &str = "withdrawn:";`, "const INSERT_ABSORB_WAIT_SECS: i64 = 600;", `get("AM_RELAY_FOLLOWUP_SEC", 7200)`, `get("AM_RELAY_FOLLOWUP_MERGE_SEC", 120)`, msgPlainWithdrawn, msgBasisMissing, msgDeputyGone, msgSpecialistGone, msgAlreadyTerminal, errUndeliverable, errTemporarilyNoDeliver} {
@@ -981,5 +990,31 @@ func TestALeapSecondNoticeExpiresWhenChronoSaysItIsPastTheWindow(t *testing.T) {
 	age := rstime.Time{Instant: time.Now()}.SecsSince(at)
 	if v := f.deps.FollowupView(f.ctx, f.id, f.p.a, f.p.b, &f.t0, &leap, FollowCfg{WindowSec: age - 1}); v["state"] != "expired" {
 		t.Fatalf("age %d, window %d: %v", age, age-1, v)
+	}
+}
+
+func TestAMuseStopCorrectionFollowsOnlyItsOriginalRequest(t *testing.T) {
+	t.Parallel()
+	f := newFollowFx(t, -5*time.Second, -3*time.Second)
+	f.turn(f.p.bc, f.p.brun, "in_flight", at(-2500*time.Millisecond), "")
+	own := f.own("completed", -2*time.Second, ptrS("The complete response supersedes the initial text"))
+	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:"+f.t0+":"+own, own)
+	other := f.own("completed", -time.Second, ptrS("Correction for another request"))
+	f.exec("UPDATE turns SET client_request_id=? WHERE id=?", "muse-stop-followup:other-parent:"+other, other)
+	f.own("completed", -500*time.Millisecond, ptrS("Unrelated response after new work"))
+	cfg := FollowCfg{WindowSec: 7200, MergeSec: 0}
+	scan, err := f.deps.followScan(f.ctx, f.id, f.p.a, f.p.b, f.t0)
+	if err != nil || !scan.Ended || len(scan.Own) != 1 || scan.Own[0].ID != own {
+		t.Fatalf("scan = %+v, err = %v", scan, err)
+	}
+	for range 2 {
+		if err := f.deps.followup(f.ctx, f.id, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices := f.list()
+	if len(notices) != 1 || !strings.Contains(notices[0].content, "The complete response") ||
+		strings.Contains(notices[0].content, "another request") {
+		t.Fatalf("notices = %+v", notices)
 	}
 }
