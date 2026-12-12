@@ -121,7 +121,8 @@ func TestShadowRunRearmsTheQueueAndShutsDownClean(t *testing.T) {
 			}
 			matched = has("/runners/quota.AgyDeps.PollOnce.func1") &&
 				has("/agents-managerd-go.(*quotaRun).detect") &&
-				has("/tools.Detect") && has("/tools.RemotePathExec.Exec")
+				has("/tools.Detect") &&
+				(has("/tools.RemotePathExec.Exec") || has("/hostbaseline.(*Service).DetectTools"))
 		}
 		mu.Lock()
 		defer mu.Unlock()
