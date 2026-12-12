@@ -154,7 +154,7 @@ func (c *core) openShadowAPI() error {
 	deps.Configure(deps.Deps{
 		DB: c.conn, DataDir: c.shadowRoot, UIToken: token, ServiceTokens: services,
 		FleetOperators: c.fleetOperators, Upstream: shadowReject(),
-		Standalone: true, Refuse: shadowRefuseRoute,
+		Standalone: true, NoUpstream: true, Refuse: shadowRefuseRoute,
 	})
 	c.onShutdown = append(c.onShutdown, func() {
 		liveWS.Store(nil)

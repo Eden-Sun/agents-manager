@@ -22,6 +22,7 @@ type Deps struct {
 	Upstream       http.Handler
 	Gate           Gate
 	Standalone     bool
+	NoUpstream     bool
 	Refuse         func(method, pattern string) http.Handler
 }
 
@@ -267,7 +268,7 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(resolverFor(d, child))(gate(a, rule, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(a, method, pattern, rule, d.NoUpstream, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
@@ -279,22 +280,37 @@ func register(method, pattern, group string, write bool, a Access, h http.Handle
 	}))
 }
 
-func gate(a Access, child childRule, h http.Handler) http.Handler {
+func gate(a Access, method, pattern string, child childRule, noUpstream bool, h http.Handler) http.Handler {
 	kinds := []auth.Kind{auth.User}
 	switch a {
 	case UserAndBot:
 		kinds = append(kinds, auth.Bot)
+	case UserAndProxiedBot:
+		if noUpstream {
+			kinds = append(kinds, auth.Bot)
+		}
 	case UserBotAndService:
 		kinds = append(kinds, auth.Bot, auth.Service)
-	case UserOnly, UserAndProxiedBot, SelfAuthenticated:
+	case UserOnly, SelfAuthenticated:
 	}
-	if child == childServed {
+	if child == childServed || (noUpstream && childStandaloneAllowed(method, pattern)) {
 		kinds = append(kinds, auth.Child)
 	}
 	return auth.Require(kinds...)(h)
 }
 
+func childStandaloneAllowed(method, pattern string) bool {
+	switch method + " " + pattern {
+	case "GET /api/bots/{id}/messages", "POST /api/bots/{id}/prompt", "POST /api/pane-authorize":
+		return true
+	}
+	return false
+}
+
 func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
+	if d.NoUpstream {
+		return false
+	}
 	if auth.CarriesChildCredentials(r.Header) {
 		return !childHere
 	}
