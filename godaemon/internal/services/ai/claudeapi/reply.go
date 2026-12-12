@@ -3,6 +3,8 @@ package claudeapi
 import (
 	"encoding/json"
 	"strconv"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 type Usage struct {
@@ -23,6 +25,15 @@ func ParseUsage(usage any) *Usage {
 		CacheCreationInputTokens: int64Field(m, "cache_creation_input_tokens"),
 		CacheReadInputTokens:     int64Field(m, "cache_read_input_tokens"),
 	}
+}
+
+func decodeReply(raw []byte) map[string]any {
+	v, err := serdejson.DecodeAny(string(raw))
+	if err != nil {
+		return nil
+	}
+	m, _ := v.(map[string]any)
+	return m
 }
 
 func int64Field(m map[string]any, key string) *int64 {

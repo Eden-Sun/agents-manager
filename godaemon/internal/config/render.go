@@ -98,21 +98,11 @@ func fullText(c Config, seen []byte) (string, error) {
 	doc := fullDoc{
 		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
 		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
-		ChangelogTranslate: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
-		Codex:              o.Codex, Claude: o.Claude,
+		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI,
+		Codex: o.Codex, Claude: o.Claude,
 		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy),
 		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
 		Updates: o.Updates, Preview: unlessDefault(c.Preview, d.Preview),
-	}
-	if a := unlessDefault(c.ClaudeAPI, d.ClaudeAPI); a != nil {
-		doc.ClaudeAPI = &claudeAPIDoc{a.Enabled, a.KeyFile, a.Endpoint, a.TimeoutMS, a.AdminKeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt,
-			a.ConsoleBalanceEnabled, a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile,
-			unlessDefault(a.APIBot, d.ClaudeAPI.APIBot), claudeAPIUseDocs(a.Uses), claudeAPIUseDocs(a.Groups)}
-	}
-	if a := unlessDefault(c.OpenAIAPI, d.OpenAIAPI); a != nil {
-		doc.OpenAIAPI = &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
-			a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
-			unlessDefault(a.APIBot, d.OpenAIAPI.APIBot), unlessDefault(a.VoiceInput, d.OpenAIAPI.VoiceInput)}
 	}
 	if a := o.Agents; a != nil {
 		doc.Agents = &fullAgentsDoc{a.ModelMode, a.InstructionsFile, agentProjectsDoc(c.Agents.Projects, seen), a.UserTimeZone, a.FleetOperators}
@@ -132,6 +122,26 @@ func fullText(c Config, seen []byte) (string, error) {
 		doc.Quota = &quotaDoc{q.Claude}
 	}
 	return tomltext.Encode(doc)
+}
+
+func claudeAPIDocOf(c, d ClaudeAPICfg) *claudeAPIDoc {
+	a := unlessDefault(c, d)
+	if a == nil {
+		return nil
+	}
+	return &claudeAPIDoc{a.Enabled, a.KeyFile, a.Endpoint, a.TimeoutMS, a.AdminKeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt,
+		a.ConsoleBalanceEnabled, a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile,
+		unlessDefault(a.APIBot, d.APIBot), claudeAPIUseDocs(a.Uses), claudeAPIUseDocs(a.Groups)}
+}
+
+func openAIAPIDocOf(c, d OpenAICfg) *openAIAPIDoc {
+	a := unlessDefault(c, d)
+	if a == nil {
+		return nil
+	}
+	return &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
+		a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
+		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput)}
 }
 
 func claudeAPIUseDocs(m map[string]ClaudeAPIUseCfg) map[string]claudeAPIUseDoc {

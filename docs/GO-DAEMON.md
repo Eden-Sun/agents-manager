@@ -18,7 +18,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `misc-reads` | `GET /api/models`、`/api/mem`、`/api/mem/processes`、`/api/judge/settings`、`/api/judge/shadow`、`/api/quota`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
 | `updates-read` | `GET /api/changelog`、`GET /api/upstream-updates` | 否 | — |
 | `quota` | `POST /api/quota/probe`、`POST /api/quota/reset-credit/use`、`PUT`／`DELETE /api/quota/reset-credit/snooze` | 否（`quota_updated` 走 Go 的事件匯流排） | — |
-| `ai-api` | `GET /api/claude-api/settings`、`…/cap`、`…/balance`、`GET /api/openai-api/settings`、`…/balance` | 否 | — |
+| `ai-api` | `GET`／`PUT /api/claude-api/settings`、`…/cap`、`GET …/ledger`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`PUT /api/openai-api/settings`、`GET …/balance`、`PUT …/balance-anchor`、`GET`／`POST /api/changelog/translation`、`GET`／`POST /api/claude-update/review` | 否（分析完成的 `supervisor_changed` 走 Go 的事件匯流排） | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
 | `github` | `POST /api/projects/{id}/github/refresh`、`GET …/submodules`、`GET …/issues`、`GET …/issues/{number}` | 否（`refresh` 的 `project_changed` 走 Go 的事件匯流排，見下） | — |
@@ -279,18 +279,17 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 
 ### ai-api
 
-服務層在 `internal/services/ai/{claudeapi,apicap,balance}`，路由在 `internal/api/aiapi`。只接五條 `GET`；金鑰只回 `key_present`／`key_error`。bot 打 `claude-api/settings`（Rust 是 `UserOrAgm`）轉 Rust 判斷，其餘四條由 Go 拒絕。設定每次從 `config.toml` 讀：手改檔案後 Rust 記憶體還是舊值時（`key_file`、`api_bot`、`balance_anchor_*` 要重啟或下一次寫入才重讀），兩邊會不同。
+服務層在 `internal/services/ai/{claudeapi,apicap,balance,changelogtext,review}`，路由在 `internal/api/aiapi`，由 `wire_translate.go` 的 `wireAIAPI` 組裝。一律用 core 的 `config.Store` 與唯一一顆 `claudeapi.API`（連同它的記憶體帳本）；沒有 `Configure` 就整條轉 Rust。金鑰只回 `key_present`／`key_error`；寫入請求的 body 型別在 log 裡一律遮掉。bot 打 Rust 是 `UserOrAgm` 的路由（`claude-api/settings`、`ledger`、`claude-update/review`）轉 Rust 判斷，其餘由 Go 拒絕。
 
-另外轉 Rust：
+仍轉 Rust：
 
-- `config.toml` 讀不到或解析失敗；`balance_anchor_at` 不是 RFC 3339。
+- `config.toml` 讀不到或解析失敗。
 - 餘額：console 餘額有在跑（開關開著且登入態檔存在），快照只在 Rust 記憶體。
-- Claude 餘額：有錨點且 admin key 讀得到，而組裝端沒有 `aiapi.Configure(Runtime{Official: …})`。目前沒有組裝端呼叫它，Go 不會拿 admin key 連外。
+- `POST claude-update/review` 走共用分診（claude／codex／agy／grok 且 `release_triage` 用途可用，或帳本已有這一版）：要條目切分（`build_entries` 只在 `internal/cmd/releasetriagecheck`）、`releasetriage.Service.Model` 與 binary diff 的外部行程。
 
-沒接：
+changelog 內文用 `c.updates.changelog.Lookup`（見 updates-read）。
 
-- 五條 `PUT`（兩個 `settings`、`cap`、兩個 `balance-anchor`）：`config.Store` 不擁有 `[claude_api]`、`[openai_api]`、`[changelog_translate]`（`internal/config/owned.go`），且正式設定檔沒有可寫的 Store；Rust 的 `cfg.get()` 也不會重讀這幾段，Go 寫了檔案 Rust 仍用舊值。
-- `GET /api/claude-api/ledger`：帳本是 Rust 行程的記憶體，Go 接手用途呼叫之前只會是空的。
+還沒接：上游巡邏的 `ChangelogDetected`。實作是 `aiapi.KickDetected`，要在 `wireEvents` 之前指派給 `c.events.in.ChangelogDetected`，並刪掉 `pendingEventInputs` 那一列；它是最後一個缺口，接上後事件執行期就會建起來。
 
 ## 入口
 
@@ -2252,7 +2251,8 @@ shortcut: settle、park、resume、review、followup 等整句 UPDATE 與 CAS �
 - 讀取：`Store.Get`＝Rust `ConfigStore::get`（記憶體那份，手改檔案看不到）。`Store.Fresh`＝各 `*_fresh`：檔案內容變了就重讀，只換 `[build]`、`[agents]`、`[updates]`、`[quota]`、`[openai_api]`、`[claude_api]` 的 `enabled`／`uses`／`groups`、`[changelog_translate]` 的 `enabled`／`model`／`effort`／`max_per_hour`；空檔、讀不了、解析失敗保留舊值並記一次 WARN。其餘區段要等重啟或下一次 API 寫入（寫入前整份重讀）。Rust 沒有檔案 watcher，Go 也沒有。
 
 - **擁有範圍（欄位級）**：`owned.go` 的 `Owned`。`[server]` 只認 `listen`、`external_access`、`herdr_session`、`data_dir`、`push_subject`；`[[hosts]]` 只認 Go `HostCfg` 的八個鍵；`[[identities]]` 只認 `name`、`kind`、`host`、`env`、`args`，`identities.env` 的子鍵全部屬於 Go。`[agents]` 認 `model_mode`、`instructions_file`、`user_time_zone`、`fleet_operators`（`agents.projects` 不擁有：Go 的 `AgentMdFiles` 分不出單一字串與陣列，寫回會把 `"x"` 改成 `["x"]`）；`[updates]` 認 `auto`；`[codex]` 認 `instant_interrupt`、`stop_hook`；`[claude]` 認 `exclude_dynamic_system_prompt`；`[judge]` 認全部八個鍵；`[release_triage]` 認 `publish`、`gh_bin`、`repo`、`project_ids`。這六段照 Rust `skip_serializing_if`：回到預設就整段拿掉；非預設時沒有個別省略規則的欄位全部寫出（例：只手寫 `[judge] model` 的檔，Go 寫入任何鍵時會補齊 `[judge]` 其餘預設值，與 Rust 相同），`[agents]` 一律寫 `model_mode`。`[[projects]]`／`[[projects.bots]]` 見下方 P3-5l 一節。其餘一律不動。
-- **Rust 可寫、Go 仍唯讀的段落**（編輯一律 `ErrUnportedRewrite`）：`agents.projects`、`build`、`claude_api`、`supervisor`、`panes`、`changelog_translate`、`ledger`、`share`、`preview`、`openai_api`、`codex_history`、`agy`、`host_baseline`、`golden`（#2534 起 Go 有完整型別、預設與解析時夾值，只讀；各段一檔 `internal/config/section_<名>.go`，負整數寫進無號欄位由 `checkUnsigned` 照宣告型別擋下，未宣告的鍵（含 api_bot 的未知鍵）照 serde 列為未知、不拒檔）。鍵名大小寫照 serde 精確比對：BurntSushi 解碼前先由 `exactCase`（`section_case.go`）剔除只差大小寫的鍵（如 `[golden] TRACE`），不改到設定值並列入未知鍵、寫回時原樣保留。讀檔入口（`Load`、`OpenReader` 與熱重讀、`OpenShadowStore` 與磁碟重讀）照 Rust `parse_file_text` 呼叫 `WarnHostBaselineOnce`，同一則警告每個行程只記一次。要擁有某段，前提是 Go 型別逐欄覆蓋 Rust 欄位與預設省略規則，否則整段回到預設時會刪掉 Go 不認得的鍵。
+- `[claude_api]`（含 `uses`、`groups`、`api_bot` 子表）、`[openai_api]`（含 `api_bot`、`voice_input`）、`[changelog_translate]` 整段屬於 Go，子表裡沒宣告的鍵照未知鍵保留。
+- **Rust 可寫、Go 仍唯讀的段落**（編輯一律 `ErrUnportedRewrite`）：`agents.projects`、`build`、`supervisor`、`panes`、`ledger`、`share`、`preview`、`codex_history`、`agy`、`host_baseline`、`golden`（#2534 起 Go 有完整型別、預設與解析時夾值，只讀；各段一檔 `internal/config/section_<名>.go`，負整數寫進無號欄位由 `checkUnsigned` 照宣告型別擋下，未宣告的鍵（含 api_bot 的未知鍵）照 serde 列為未知、不拒檔）。鍵名大小寫照 serde 精確比對：BurntSushi 解碼前先由 `exactCase`（`section_case.go`）剔除只差大小寫的鍵（如 `[golden] TRACE`），不改到設定值並列入未知鍵、寫回時原樣保留。讀檔入口（`Load`、`OpenReader` 與熱重讀、`OpenShadowStore` 與磁碟重讀）照 Rust `parse_file_text` 呼叫 `WarnHostBaselineOnce`，同一則警告每個行程只記一次。要擁有某段，前提是 Go 型別逐欄覆蓋 Rust 欄位與預設省略規則，否則整段回到預設時會刪掉 Go 不認得的鍵。
 - **新增頂層表的位置**：照 toml_edit 0.22.27，插在檔尾空行與註解（文件 trailer）之前，前面空不空行照新文字裡該表頭前的前綴（toml_edit 複製新表的 decor）（`fixture_gen` 的 `append_*` 案例）。同一次更新新增多張表時，`ownedDoc` 照 Rust `ConfigFile` 的欄位順序（server、identities、hosts、projects、release_triage、judge、agents、codex、claude、updates）。檔裡已有子表（例：只有 `[agents.projects]`、沒有 `[agents]`）時，新表頭插在第一個子表連同它上方的註解之前、不附加到檔尾；前面已渲染出根鍵或表才空一行。已有表（含隱含表）新增的子表插在該表子樹最後一張表之後。同一偏移上依序為前一張表的新鍵、新子表、新父表（淺的先）（`implicit_parent*`、`*subtable*` 案例）。
 - **未知鍵**：由 `unknown.go` 照 `Config` 型別逐層走原始 TOML 算出（同 Rust `Keep::unknown_in`；`role_policy`／`runtime_override` 這類任意 JSON 的子樹不算未知，所以只刪其中一個鍵也寫得下去），未知鍵與未知子表（`future_key`、`[server.extra]`）原樣保留，註解保留。新文字省略整張已擁有的表（回到預設）而表裡有未知鍵時（例：只有 `[codex] STOP_HOOK = true`），保留表頭、未知鍵與註解，只刪 Go 擁有的鍵。**刻意偏離 Rust**：Rust `merge_table` 只看表名，這種表會整張刪掉（#2534 實測 `render_preserving`），Go 不跟著丟使用者的鍵。
 - **寫入順序（`render`）**：① 檔案不存在 → 整份產生；② `tomltext.Merge` 逐段改原文；③ 逐段改不了或結果不等於目標 → `tomltext.MergeTree`（照 toml_edit 0.22.27 的文件樹與 am-config `merge_table`／`merge_item`／`merge_array_of_tables` 移植，支援 inline 表、dotted key、BOM、撤銷取回原列）；④ 樹狀合併的結果仍不等於目標 → 整份重寫並記一次 WARN（文字同 Rust）。每一步都要重新解析後等於目標才採用，整份重寫也一樣。
@@ -3221,17 +3221,17 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 對應 `daemon/src/claude_api.rs` 的呼叫端（`complete*`、`complete_recorded`、保險絲、記憶體帳本、`spend.jsonl`）。測試對照：`reports/go-p3-5i-test-mapping.tsv`。
 
 - `API.Complete(ctx, UseRequest, Options)`：兩層開關 → 組設定問題 → 模型歸屬（`ProviderOfModel`）→ 讀 key → 每小時名額（`MaxPerHour == 0` 不限）→ **送一次** → 記帳本；不重試。`Options` 對應 Rust 的 `complete_at_least`（`MinTimeoutMS`）、`complete_with_effort`、`complete_with_model`。
-- 失敗也記用量：`anthropic.Client.OneShotWithUsage` 在非 2xx（含 429）時讀錯誤 body 的 `usage`，帳本的 token 累計照 Rust 把它算進去；`200` 但沒有文字或 `refusal` 用回覆自己的 `usage`。
+- 失敗也記用量：`claudeapi.Client.Send` 在非 2xx（含 429）時讀錯誤 body 的 `usage`，帳本的 token 累計照 Rust 把它算進去；`200` 但沒有文字或 `refusal` 用回覆自己的 `usage`。
 - `API.Recorded`（Rust `complete_recorded`）：呼叫端自己管預算，只送一次並記帳本；`classify` 回空字串才算成功、才落花費檔。
 - 花費檔 `{data_dir}/claude-api/spend.jsonl`：走 `ports.LocalFS`（目錄 0700、檔 0600、鍵排序同 serde_json），超過 512 KiB 在寫入時裁成最近 90 天；`ReadSpendSince` 只算 anthropic 的行（舊行沒有 `provider` 視為 anthropic）。
 - 帳本 `Ledger`：最近 200 筆＋行程期間累計（總計、每用途、每供應商）；`SnapshotFor` 的 JSON 形狀同 Rust。
 
 ### 缺的地基與刻意不做
 
-- 設定解析：Go 的 `config` 只有 `[claude_api]` 四個欄位。`claude_use_state`／`groups`／`uses`／`[changelog_translate]`／`[openai_api]` 由 `claudeapi.Settings` 介面給（回一份已解析的 `Plan`），正式實作待設定地基單；沒有接線前不會送出任何請求。
-- OpenAI 文字 client（Rust `openai_text::OpenAiTextClient`）未移植：`API.OpenAI` 為 nil 時回 `openai_not_configured`，不會改走 Claude。
-- 設定端點（`/api/claude-api/settings`、`/ledger`、`/balance`、`/cap`）、餘額（`claude_api_balance`）、上限（`claude_api_cap`）不在本單。
-- 已知差異：Go 的一次性 client 只連官方主機（`officialURL`），Rust 用設定的 `endpoint`；`200` 但 body 不是 JSON 時 Rust 記 `empty text`、Go 記 `response body is not a messages reply`，兩者帳本分類同為 `bad_response`。
+- 設定由 `claudeapi.Settings` 介面給（回一份已解析的 `Plan`），正式實作是 `wire_translate.go` 的 `aiConfig`。
+- `Client` 照 Rust 連設定的 `endpoint`（不限官方主機、不跟隨轉址）；`OpenAIClient`（Rust `openai_text::OpenAiTextClient`）只連官方主機，`API.OpenAI` 為 nil 時回 `openai_not_configured`，不會改走 Claude。
+- `StreamingClient` 給 changelog 翻譯用：逾時是每次讀取的閒置時間，整次上限 10 分鐘。
+- 已知差異：`200` 但 body 不是 JSON 時 Rust 記 `empty text`、Go 記 `response body is not a messages reply`，兩者帳本分類同為 `bad_response`。
 
 ### 訊息翻譯流程（P3-5i 段三，`internal/msgtranslate`、`internal/lifecycle/judge/translate.go`）
 
@@ -3248,7 +3248,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - 簡轉繁 `LocalZH` 在 `internal/msgtranslate/zhconvert`：內嵌 ferrous-opencc 0.4.0 的 s2twp 字典（gzip 後約 440 KB），圍欄碼、行內 code 與網址不轉。
 - 設定由 `aiConfig` 供應：以 config store 為底，每次呼叫重讀 `config.toml`，只有 Rust `claude_fresh` 會熱重載的欄位取檔案值；檔案讀不到、空白或解析失敗就沿用上一份。
-- 整個行程共用一顆 `claudeapi.API`，上游走 core 的 HTTP port（shadow 一律拒絕外連）；claudeapi 還沒有 OpenAI 文字 client，`retry_model` 設 OpenAI 模型時退回 `claude-sonnet-5-5`。
+- 整個行程共用一顆 `claudeapi.API`，上游走 core 的 HTTP port（shadow 一律拒絕外連）；`retry_model` 設 OpenAI 模型時走 `OpenAIClient`，`[openai_api]` 沒開或沒金鑰才退回 `claude-sonnet-5-5`。
 - 背景預翻 `message-pretranslate` 在 `pretranslate.New` 就訂閱事件匯流排，不會漏掉迴圈啟動前的訊息；訂閱只有一份，不重啟。
 - 轉 Rust 的條件：群組沒開、非使用者請求、沒 `Configure`、讀問卷 body 中途斷線。`force`／`retranslate` 不是 `true`／`false` 或重複時由 Go 回 400。
 
@@ -3261,7 +3261,15 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `ValidateAndRender`：`deny_unknown_fields` 嚴格解碼，結論尾巴（來源、模型、未實測）由 daemon 寫死。外部文字一律框成 DATA 引用，框的反引號比原文最長那串多一個（`FenceFor`）。
 - herdr 成功後寫 `supervisor/AGM/herdr-update.last`（目錄不存在就不寫）。
 
-缺的地基與刻意不做：`claude_review.rs` 的派工與狀態路徑（`pick_target`、`default_to`、`redispatch_target`、`state_from_assignment`、`api_review`、`dispatch_to_bot`、`claude_review/triage.rs`）依賴 Go 尚無的 `changelog`、`capabilities`、`release_triage`／`release_triage_auto`、`upstream_update`、`herdr_update` 與 supervisor 交辦建立，未移植（對照表標 blocked）。binary diff 的外部行程由 `Service.Diff` 注入；設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同（測試以手寫的 JSON 字串比對雜湊）。
+`claude_review.rs` 的狀態與派工路徑在 `internal/api/aiapi/review.go`；共用分診的觸發（`claude_review/triage.rs` 的 `start`）未移植，見 ai-api 段。設定由 `Service.Config` 注入。指紋的輸入與 Rust 的 `json!([...]).to_string()` 逐字相同。
+
+### changelog 翻譯（`internal/services/ai/changelogtext`）
+
+對應 `daemon/src/changelog_translate.rs` 與 `changelog_translate_stream.rs`。
+
+- 帳本 `{data_dir}/changelog-translate/<指紋>.json`、封存 `changelog-translate-usage/`（目錄 0700、檔 0600、pretty JSON），格式與 Rust 相同，兩邊可互讀。行程第一次進鎖時把上次沒做完的嘗試標成 `interrupted`。
+- `decide` 的順序：語言 → 帳本損毀 → 沿用涵蓋同一批原文的結果 → 自己的狀態（完成、進行中、等重試、次數用完）→ 每小時上限 → 同時上限 → 金鑰 → 落帳占位 → 送出。金鑰不進帳本。
+- 設定用 Store 的值，不熱重讀檔案，同 Rust。
 
 ### 語音轉錄（P3-5i 段五，`internal/services/ai/voice`）
 

@@ -16,6 +16,7 @@ type Request struct {
 	System    *string
 	Format    any
 	Prompt    string
+	Stream    bool
 }
 
 func (r Request) String() string {
@@ -27,6 +28,9 @@ func (r Request) Body() ([]byte, error) {
 		"model":      r.Model,
 		"max_tokens": r.MaxTokens,
 		"messages":   []any{map[string]any{"role": "user", "content": r.Prompt}},
+	}
+	if r.Stream {
+		body["stream"] = true
 	}
 	if r.System != nil {
 		body["system"] = *r.System

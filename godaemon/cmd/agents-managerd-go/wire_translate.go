@@ -7,22 +7,30 @@ import (
 	"log/slog"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/anthropic"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/pretranslate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/review"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
 const (
 	pretranslateLoopName = "message-pretranslate"
 	voiceTaskName        = "voice-transcription"
+	changelogTaskName    = "changelog-translate"
+	reviewTaskName       = "changelog-review"
 )
 
 type aiConfig struct {
@@ -153,7 +161,8 @@ func wireAIText(c *core) error {
 	api := &claudeapi.API{
 		Settings: cfg, Keys: keys, Clock: c.rt.Clock, Ledger: &claudeapi.Ledger{},
 		Claude: claudeapi.Client{API: anthropic.Client{HTTP: c.deny, Clock: c.rt.Clock}},
-		Spend:  &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
+		OpenAI: claudeapi.OpenAIClient{HTTP: c.deny}, OpenAIEndpoint: openai.OfficialEndpoint,
+		Spend: &claudeapi.SpendLog{Files: c.rt.LocalFS, Clock: c.rt.Clock, Path: claudeapi.SpendPath(dataDir)},
 	}
 	jev := c.lcPoll.judge
 	translate := &msgtranslate.Service{
@@ -180,7 +189,56 @@ func wireAIText(c *core) error {
 	if err := aitext.Configure(aitext.Runtime{Translate: translate, Voice: transcriber}); err != nil {
 		return err
 	}
+	if err := c.wireAIAPI(cfg, api, keys); err != nil {
+		return err
+	}
 	auto := pretranslate.New(pretranslate.Deps{Clock: c.rt.Clock, Store: c.store, Events: c.bus, Translator: translate})
 	c.loops = append(c.loops, loop{name: pretranslateLoopName, run: auto.Run})
+	return nil
+}
+
+func (a *aiConfig) review(context.Context) review.Config {
+	cfg, _ := a.base()
+	state, known := cfg.ClaudeUseState(review.UseCase)
+	return review.Config{
+		Enabled: cfg.ClaudeAPI.Enabled && state.Enabled, UseKnown: known, Model: state.Model, Effort: state.Effort,
+		Endpoint: cfg.ClaudeAPI.Endpoint, TimeoutMS: cfg.ClaudeAPI.TimeoutMS, KeyFile: cfg.ClaudeAPI.KeyFile,
+	}
+}
+
+func (c *core) background(name string) func(run func(context.Context)) {
+	return func(run func(context.Context)) { c.state.Background.Go(context.Background(), name, run) }
+}
+
+func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) error {
+	dataDir := c.rt.RuntimeMeta.DataDir()
+	err := aiapi.Configure(aiapi.Runtime{
+		Config: cfg.store, Fresh: cfg.fresh, Keys: keys, Files: c.rt.LocalFS, Now: c.rt.Clock.Now, DataDir: dataDir, Ledger: api.Ledger,
+		Official: &balance.Official{HTTP: c.deny, Clock: c.rt.Clock},
+		Changelog: &changelogtext.Service{
+			API: api, Client: claudeapi.StreamingClient{HTTP: c.deny}, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir,
+			Config: cfg.base, Lookup: c.updates.changelog.Lookup, Spawn: c.background(changelogTaskName),
+		},
+		Review: &aiapi.Review{
+			Service: &review.Service{
+				API: api, Config: cfg.review, Keys: keys, Files: c.rt.LocalFS, Clock: c.rt.Clock, DataDir: dataDir, Spawn: c.background(reviewTaskName),
+				Triage: func(ctx context.Context, kind, version string) *triageledger.Row {
+					row, err := triageledger.Get(ctx, c.store, kind, version)
+					if err != nil {
+						return nil
+					}
+					return row
+				},
+				Notify: func(_ context.Context, version string) {
+					c.apiEmit("supervisor_changed", map[string]any{"changelog_review": version})
+				},
+			},
+			Store: c.store, Lookup: c.updates.changelog.Lookup, Behind: c.hostUp.watch.BehindTargetForHost, Assign: c.sup.w.Patrol.Assign,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	c.onShutdown = append(c.onShutdown, aiapi.Reset)
 	return nil
 }
