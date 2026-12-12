@@ -133,10 +133,10 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	}
 	missing := c.lcObs.Missing()
 	want := []string{
-		"agyBusy", "alerts", "apiErrors", "asks", "background", "backgroundHook", "blocked", "child", "claims",
+		"agyBusy", "alerts", "apiErrors", "background", "blocked", "claims",
 		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
-		"notices", "nudges", "owed", "permission", "progress", "queue", "quotaIDs", "quotas", "reconcile",
-		"remoteHomes", "sessions", "statusline", "tools",
+		"notices", "nudges", "owed", "progress", "queue", "quotaIDs", "quotas", "reconcile",
+		"sessions", "tools",
 	}
 	if !reflect.DeepEqual(missing, want) {
 		t.Fatalf("Missing() = %v, want %v", missing, want)
@@ -248,7 +248,7 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	c := shadowCore(t, nil)
 	bindEveryObservePeer(t, c)
 	h := c.lcObs.hooks
-	if open := c.lcObs.Missing(); !reflect.DeepEqual(open, []string{"apiErrors", "asks", "backgroundHook", "child", "limitHits", "permission", "statusline"}) {
+	if open := c.lcObs.Missing(); !reflect.DeepEqual(open, []string{"apiErrors", "limitHits"}) {
 		t.Fatalf("the test binds every peer, still open: %v", open)
 	}
 	rt, err := h.runtime()
@@ -257,7 +257,7 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	}
 	r := h.resolve()
 	var problems []string
-	problems = append(problems, depsFields(reflect.ValueOf(h.hookDeps(r)), "hookDeps")...)
+	problems = append(problems, depsFields(reflect.ValueOf(h.hookDeps(r, rt.tracker, rt.asks)), "hookDeps")...)
 	problems = append(problems, depsFields(reflect.ValueOf(h.observedDeps(r)), "observedDeps")...)
 	problems = append(problems, depsFields(reflect.ValueOf(h.transcriptDeps(r)), "transcriptDeps")...)
 	problems = append(problems, depsFields(reflect.ValueOf(h.clients(r)), "clients")...)
@@ -285,7 +285,7 @@ func TestEveryObservePeerHasAnOwnerNote(t *testing.T) {
 			t.Errorf("peer %s has no note for when it is missing", name)
 		}
 	}
-	for _, name := range append(append([]string{}, obsRequired...), obsUnported2540...) {
+	for _, name := range append(append([]string{}, obsRequired...), obsUnported...) {
 		if obsFallbackNotes[name] == "" {
 			t.Errorf("%s has no owner note", name)
 		}

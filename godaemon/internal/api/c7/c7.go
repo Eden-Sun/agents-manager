@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
+	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -47,8 +48,8 @@ func init() {
 	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(drafts))
 	deps.Route("/api/intents", deps.UserOnly, http.HandlerFunc(intents))
 	deps.Route("/api/panes", deps.UserOnly, http.HandlerFunc(panes))
-	deps.Route("/api/schedules/{id}", deps.UserAndProxiedBot, http.HandlerFunc(scheduleGet))
-	deps.Route("/api/schedules/{id}/history", deps.UserAndProxiedBot, http.HandlerFunc(scheduleHistory))
+	deps.Route("/api/schedules/{id}", deps.UserAndBot, http.HandlerFunc(scheduleGet))
+	deps.Route("/api/schedules/{id}/history", deps.UserAndBot, http.HandlerFunc(scheduleHistory))
 }
 
 func drafts(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +124,10 @@ func panes(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleGet(w http.ResponseWriter, r *http.Request) {
+	if apischedules.BotReadStaysOnRust(r) {
+		deps.Proxy(w, r)
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
@@ -156,6 +161,10 @@ func scheduleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func scheduleHistory(w http.ResponseWriter, r *http.Request) {
+	if apischedules.BotReadStaysOnRust(r) {
+		deps.Proxy(w, r)
+		return
+	}
 	d, ok := bound(w)
 	if !ok {
 		return
