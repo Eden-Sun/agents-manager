@@ -226,7 +226,7 @@
 | 編號 | 要測什麼 | Go 位置 | 對照 Rust | 風險 | 建議 |
 |---|---|---|---|---|---|
 | P-1 | git 寫入：status 探測失敗回錯、不可當成沒有改動也不可 push；沒有 upstream 才用 `push -u origin HEAD`；pull 一定帶 `--no-autostash`；用真的 repo 與 bare remote | `I/api/projgit/service.go` | `D/git_quick.rs` 10 條 | 高 | haiku |
-| P-2 | git 寫入途中呼叫端斷線：已開始的指令跑完、不做下一步、沒有殘留 `index.lock`；逾時照舊中止 | `I/api/projgit/service.go` | 同檔 | 高 | ember |
+| P-2 | git 寫入途中呼叫端斷線：已開始的指令跑完；commit 在 `add -A` 開始後斷線仍做完（status 後、add 前的斷線檢查照舊，push 不因 commit 做完自動接著做）；沒有殘留 `index.lock`；逾時照舊中止，本機 git 先 SIGTERM 寬限再 SIGKILL | `I/api/projgit/service.go` | 同檔（commit 斷線行為已裁示與 Rust 不同，見第 10 節） | 高 | ember |
 | P-3 | git 遠端：結束碼從 stdout 標記取回；ssh 失敗、逾時、主機換代各自的 502；影子模式四條都轉上游、不碰工作目錄 | `I/api/projgit`、`I/gitsh` | 同檔：`a_clean_remote_repo_is_summarised_with_one_git_call` | 中 | haiku |
 | P-4 | 增聘：權限與錯誤碼順序，`fork_*` 各 reason、`track_required`、`manager_role_scope`；建立成功後改角色或寫 `fork_from` 失敗時 bot 留著 | `I/api/core/members.go` | `D/api/hire_fork_api_tests.rs` 7 條、`D/api/manager_role_scope_tests.rs` 7 條 | 高 | ember |
 | P-5 | child 轉成員：DB 交易失敗時設定檔那筆收回、bot 不被軟刪；沒帶 `session_id` 不動 `runs`；設定寫成後斷線仍做完；三段 SQL 與 Rust 逐字 | `I/api/core/members.go`、`I/projection/members.go` | `D/expert_member.rs`、`D/api/expert_member_tests.rs` | 高 | ember |
@@ -364,6 +364,9 @@
 | bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
+| proj | git commit：`add -A` 開始後呼叫端斷線，commit 照樣做完；斷線檢查只留在 status 之後、add 之前 | 停在「全部暫存、沒有提交」，他人在同目錄的 commit 會把這批一起送出 | 固定，測試見 P-2 |
+| proj | 本機 git 逾時先對行程群組 SIGTERM、寬限 5 秒再 SIGKILL（只對 git，經 ports opt-in 的寬限 context，共用 exec 預設不變） | 直接 SIGKILL，留下 `index.lock` 擋住之後所有的 git 寫入 | 固定，測試見 P-2 |
+| proj | Commit／Push 開頭取一次主機 fence 整批沿用；中途換代由 exec port 的世代檢查擋下 | 每一步各拿一張新的 fence，換代後可能對新主機執行後續步驟 | 固定 |
 | misc | 主介面與分享的靜態檔都只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
 | host | promote 開機補完：已結束且 `agent_status='unknown'` 的 run 不算起過，啟動失敗後會再啟動一次 | 只看 ended_at，失敗那次也算起過、直接收掉 child | 固定，測試見 `TestPromoteRecoveryRestartsAfterAFailedStart` |
 | host | promote 開機補完：新 bot 已真的起過就跳過 FinalizeStagedTranscript，直接退休 child 收尾，不蓋新 bot 已寫的對話 | 先同步複本再判斷起沒起過 | 固定，測試見 `TestPromoteRecoverySkipsFinalizeWhenTheNewBotAlreadyRan` |
@@ -429,5 +432,3 @@
 | 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
 | Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |
-| Go 寫回 config.toml 會丟內容 | env 變數名稱含「.」時整份設定檔被重寫，註解與未知鍵全丟；只有子表的 `[projects.role_policy]` 表頭註解在任何寫回時遺失。切到 Go 管設定檔之前必須合入 | 待派（`I/config/owned.go`、`I/tomltext`，#2564） |
-| 正式模式的排程沒有 Claude API 可用 | 排程組裝缺少分類執行端，切換後 poller 不會啟動。分支加入正式組裝與影子結算測試。 | `go/s1-live-ports` |

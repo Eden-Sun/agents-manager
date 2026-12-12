@@ -29,7 +29,7 @@ import (
 
 const (
 	httpShutdownWait       = 20 * time.Second
-	backgroundShutdownWait = 30 * time.Second
+	backgroundShutdownWait = 3 * time.Minute
 )
 
 type options struct {
@@ -606,6 +606,11 @@ func (c *core) start(ctx context.Context) error {
 
 func (c *core) shutdown(srv *http.Server) []string {
 	c.state.Stop()
+	if c.preview.service != nil {
+		c.state.Background.Go(context.Background(), "preview-operations", func(context.Context) {
+			c.preview.service.Wait()
+		})
+	}
 	if srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.httpWait)
 		if err := srv.Shutdown(ctx); err != nil {
