@@ -162,6 +162,17 @@ fn is_codex_completion(body: &HookBody) -> Option<(String, String)> {
 fn event_discriminator(body: &HookBody) -> Option<String> {
     let p = &body.payload;
     let event = string_field(p, &["hook_event_name", "hookEventName", "type"]);
+    if body.provider == "muse" {
+        let field = match event.as_str() {
+            "Stop" if p.get("stop_hook_active").and_then(serde_json::Value::as_bool) != Some(true) => Some("last_assistant_message"),
+            "UserPromptSubmit" => Some("prompt"),
+            _ => None,
+        };
+        if let Some(field) = field {
+            let text = p.get(field).and_then(serde_json::Value::as_str).unwrap_or_default();
+            return Some(format!("{field}-sha256:{:x}", Sha256::digest(text.as_bytes())));
+        }
+    }
     let (label, keys) = match event.as_str() {
         "PostToolUse" => ("tool_use_id", &["tool_use_id", "toolUseId"][..]),
         "SubagentStart" | "SubagentStop" => ("agent_id", &["agent_id", "agentId"][..]),
@@ -178,6 +189,15 @@ fn event_discriminator(body: &HookBody) -> Option<String> {
 pub fn dedupe_key(body: &HookBody) -> Option<String> {
     if let Some((session, turn)) = is_codex_completion(body) {
         return Some(format!("codex|completed|{}:{}", session.len(), session) + &format!(":{}:{}", turn.len(), turn));
+    }
+    if body.provider == "muse" && body.payload.get("hook_event_name").and_then(serde_json::Value::as_str) == Some("Stop")
+        && body.payload.get("stop_hook_active").and_then(serde_json::Value::as_bool) != Some(true)
+    {
+        let session = string_field(&body.payload, &["session_id"]);
+        let turn = string_field(&body.payload, &["prompt_id", "turn_id"]);
+        if !session.is_empty() && !turn.is_empty() {
+            return Some(format!("muse|stop|{}:{session}|{}:{turn}|{}", session.len(), turn.len(), event_discriminator(body)?));
+        }
     }
     let base = legacy_dedupe_key(body)?;
     Some(match event_discriminator(body) {

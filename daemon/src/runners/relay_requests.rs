@@ -177,6 +177,12 @@ pub(crate) async fn follow_scan(app: &Arc<App>, id: &str, from: &str, to: &str, 
     let mut ended = false;
     let mut own = Vec::new();
     for (tid, status, at, origin, crid, class, users) in rows {
+        if let Some(parent) = crid.as_deref().filter(|_| origin == "external").and_then(|c| c.strip_prefix(am_base::muse_hook::STOP_FOLLOWUP_PREFIX)).and_then(|c| c.split_once(':').map(|(parent, _)| parent)) {
+            if parent == turn {
+                own.push(OwnTurn { id: tid, status, created_at: at });
+            }
+            continue;
+        }
         if db::same_instant(Some(&at), Some(&created)) { continue }
         let self_continued = origin == "external" && crid.is_none() && class == "user" && users == 0;
         if self_continued || relay_result_of_own_child(app, &to, crid.as_deref(), &created).await? { own.push(OwnTurn { id: tid, status, created_at: at }) } else { ended = true; break }

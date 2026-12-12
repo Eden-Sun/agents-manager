@@ -13,6 +13,7 @@ pub use crate::hook_body::HookBody;
 
 #[path = "hookrecv/codex_tool_blocks.rs"]
 mod codex_tool_blocks;
+mod muse_stops;
 #[path = "hookrecv/agy_turns.rs"]
 mod agy_turns;
 
@@ -762,6 +763,29 @@ async fn hook_user_text(from_hook: Option<&str>, payload: &Value, transcript_pat
     }
     let path = std::path::PathBuf::from(transcript_path?);
     tokio::task::spawn_blocking(move || last_transcript_user_text(&path)).await.ok().flatten()
+}
+
+async fn completion_user_texts(
+    body: &HookBody,
+    app: &impl crate::capabilities::Db,
+    user: Option<&str>,
+    session: Option<&str>,
+    prompt: Option<&str>,
+    transcript_path: Option<&str>,
+) -> Result<Vec<String>> {
+    let muse = body.provider.eq_ignore_ascii_case("muse");
+    let path = if muse { None } else { transcript_path };
+    if let Some(seen) = hook_user_text(user, &body.payload, path).await {
+        return Ok(vec![seen]);
+    }
+    if muse {
+        return muse_stops::submitted_prompts(app, body, session, prompt).await;
+    }
+    Ok(Vec::new())
+}
+
+fn none_match(prompts: Option<&[String]>, evidence: &[String]) -> bool {
+    !evidence.is_empty() && evidence.iter().all(|seen| answers_none_of(prompts, Some(seen)))
 }
 
 /// 遠端 `hook.sh` 塞進 Stop payload 的另一個鍵：這一回合的起點（transcript 的 `origin.kind`，`human`／`task-notification`…）。
@@ -2387,6 +2411,12 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                             .fetch_optional(app.db())
                             .await?;
                     if let Some(existing) = dup {
+                        if provider == "muse" {
+                            *accepted_turn_id = Box::pin(muse_stops::revise_reply(
+                                app, &bot.id, &existing, assistant.as_deref().unwrap_or_default(), event_id,
+                            )).await?;
+                            return Ok(true);
+                        }
                         if bot.kind == "codex" && assistant.as_deref().unwrap_or("").is_empty() && admitted.is_some() {
                             if let Some(r) = &run {
                                 if db::in_flight_turn(app.db(), &r.id).await?.is_some_and(|t| t.id == existing) {
@@ -2423,11 +2453,13 @@ async fn process_locked_for_with_outcome<H: HookHost>(
             };
             let (target, user) = match target {
                 Some(t) if t.delivery == "unknown" => {
-                    let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;
+                    let seen = Box::pin(completion_user_texts(
+                        body, app, user.as_deref(), session_id.as_deref(), turn_id.as_deref(), transcript_read_path.as_deref(),
+                    )).await?;
                     let sent = with_supplements(app, &t.id, t.prompt_text.as_deref()).await?;
-                    if answers_none_of(sent.as_deref(), seen.as_deref()) {
+                    if none_match(sent.as_deref(), &seen) {
                         tracing::info!(turn = %t.id, bot = %bot.id, "hook 的使用者訊息不是這一筆 unknown 的 prompt：不認領，記成外部回合");
-                        (None, user.or(seen))
+                        (None, user.or_else(|| seen.into_iter().next()))
                     } else {
                         (Some(t), user)
                     }
@@ -2435,13 +2467,15 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 Some(t) => {
                     if let Some(r) = &run {
                         if let Some(late) = recent_fallback_turn(app, &r.id, turn_id.as_deref()).await? {
-                            let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;
+                            let seen = Box::pin(completion_user_texts(
+                                body, app, user.as_deref(), session_id.as_deref(), turn_id.as_deref(), transcript_read_path.as_deref(),
+                            )).await?;
                             let ours = with_supplements(app, &t.id, t.prompt_text.as_deref()).await?;
                             let late_prompt = with_supplements(app, &late.id, turn_prompt(app, &late).await?.as_deref()).await?;
-                            if answers_none_of(ours.as_deref(), seen.as_deref())
-                                && seen.is_some()
+                            if (none_match(ours.as_deref(), &seen) || (provider == "muse" && ours.is_none()))
+                                && !seen.is_empty()
                                 && late_prompt.is_some()
-                                && !answers_none_of(late_prompt.as_deref(), seen.as_deref())
+                                && !none_match(late_prompt.as_deref(), &seen)
                             {
                                 tracing::info!(turn = %t.id, late = %late.id, bot = %bot.id, "遲到 hook 回答的是備援關掉的那一回合，不是現在 in-flight 的：補回那一回合");
                                 fill_or_drop_late_hook(app, &late, &assistant.clone().unwrap_or_default(), &session_id, &turn_id, true, event_id).await?;
@@ -2454,6 +2488,14 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 }
                 other => (other, user),
             };
+            if provider == "muse" {
+                if let Some(t) = &target {
+                    if muse_stops::predates_delivery(app, body, t).await? {
+                        tracing::info!(turn = %t.id, bot = %bot.id, "muse Stop predates delivery; leaving the turn in flight");
+                        return Ok(());
+                    }
+                }
+            }
             let body_text = assistant.clone().unwrap_or_default();
 
             if bot.kind == "codex" && body_text.is_empty() {
@@ -2538,13 +2580,15 @@ async fn process_locked_for_with_outcome<H: HookHost>(
                 if let Some(r) = &run {
                     let late = recent_fallback_turn(app, &r.id, turn_id.as_deref()).await?;
                     if let Some(t) = late {
-                        let seen = hook_user_text(user.as_deref(), &body.payload, transcript_read_path.as_deref()).await;
+                        let seen = Box::pin(completion_user_texts(
+                            body, app, user.as_deref(), session_id.as_deref(), turn_id.as_deref(), transcript_read_path.as_deref(),
+                        )).await?;
                         let prompt = with_supplements(app, &t.id, turn_prompt(app, &t).await?.as_deref()).await?;
-                        if answers_none_of(prompt.as_deref(), seen.as_deref()) {
+                        if none_match(prompt.as_deref(), &seen) {
                             tracing::info!(turn = %t.id, bot = %bot.id, "遲到 hook 的使用者訊息不是這一筆備援回合的 prompt：不補，記成外部回合");
-                            user = user.take().or(seen);
+                            user = user.take().or_else(|| seen.into_iter().next());
                         } else {
-                            let same = seen.is_some() || fired_within(app, &t, body.received_at.as_deref()).await?;
+                            let same = !seen.is_empty() || fired_within(app, &t, body.received_at.as_deref()).await?;
                             fill_or_drop_late_hook(app, &t, &body_text, &session_id, &turn_id, same, event_id).await?;
                             store_resent_prompt(app, &bot.id, &conv, &t, run.as_ref(), &body.payload, transcript_read_path.as_deref()).await?;
                             *accepted_turn_id = Some(t.id.clone());

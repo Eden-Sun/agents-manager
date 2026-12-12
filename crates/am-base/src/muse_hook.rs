@@ -27,6 +27,7 @@ const POST_LLM_KEEP: [&str; 6] = ["hook_event_name", "session_id", "turn_id", "p
 
 /// 這一回合的使用者訊息，放進 Stop payload 的鍵（與遠端 claude `hook.sh` 帶的同名，daemon 已認得）。
 pub const CARRIED_USER_TEXT: &str = "agm_user_text";
+pub const STOP_FOLLOWUP_PREFIX: &str = "muse-stop-followup:";
 
 /// `-c hooks=<這個 JSON>` 的值：Claude 相容的 `{事件: [{hooks: [{type, command, timeout}]}]}` 物件。
 pub fn hooks_config(command: &str, local: bool) -> Value {
