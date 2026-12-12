@@ -28,7 +28,9 @@ func CloseTabIfEmpty(client HerdrClient, workspaceID, tabID string) {
 }
 
 func ClosePaneAndTab(client HerdrClient, workspaceID, tabID *string, paneID string) {
-	_ = client.PaneClose(paneID)
+	if err := client.PaneClose(paneID); err != nil {
+		slog.Warn("could not close the pane", "pane_id", paneID, "workspace_id", str(workspaceID), "error", err)
+	}
 	ws, tab := strings.TrimSpace(str(workspaceID)), strings.TrimSpace(str(tabID))
 	if workspaceID != nil && tabID != nil && ws != "" && tab != "" {
 		CloseTabIfEmpty(client, *workspaceID, *tabID)
