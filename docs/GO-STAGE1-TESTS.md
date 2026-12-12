@@ -426,6 +426,8 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
+| 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
+| Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | AGY 額度沒有剩餘值 | 全部未知時整份額度解析失敗，文字版認不得 | `go/s1-q21-agy-unknown` |
 | Jev 預設版本 | Go 與 web 仍是舊版 | `go/s1-q22-jev` |
 | macOS Bash 3.2 與 submodules 腳本測試 | 遠端 Go 腳本在舊版 Bash 失敗；submodules 腳本被截斷沒有測試擋 | `go/s1-q23-bash32` |
