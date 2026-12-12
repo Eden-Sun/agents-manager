@@ -310,4 +310,8 @@ func TestShadowConfigEditValidationGuardAndWriteOrder(t *testing.T) {
 	if err != nil || got.Server.Listen != "127.0.0.1:17786" {
 		t.Fatalf("config=%v error=%v", got.Server.Listen, err)
 	}
+	updated, dbAfter := hookSnapshot(t, c)
+	if updated == before || !strings.Contains(updated, "127.0.0.1:17786") || !reflect.DeepEqual(dbBefore, dbAfter) {
+		t.Fatal("valid update did not persist without changing the DB")
+	}
 }
