@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -27,97 +28,52 @@ import (
 
 type l25Authority struct {
 	*hostauth.Manager
-	gate sync.RWMutex
+	gate   sync.RWMutex
+	waited bool
 }
 
 func (a *l25Authority) RunIfCurrent(ctx context.Context, f ports.HostFence, fn func(context.Context) error) (bool, error) {
 	a.gate.RLock()
-	defer a.gate.RUnlock()
-	return true, fn(ports.WithHeldFence(ctx, f))
-}
-
-func TestL25HerdrAtWithinDoesNotRetakeFenceWithWriterWaiting(t *testing.T) {
-	e := newEnv(t)
-	path := filepath.Join(t.TempDir(), "h.sock")
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
-	received := make(chan string, 1)
+	done := make(chan struct{})
 	go func() {
-		c, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer c.Close()
-		line, err := bufio.NewReader(c).ReadBytes('\n')
-		if err != nil {
-			return
-		}
-		var req struct {
-			ID     string `json:"id"`
-			Method string `json:"method"`
-		}
-		if json.Unmarshal(line, &req) != nil {
-			return
-		}
-		received <- req.Method
-		reply, _ := json.Marshal(map[string]any{"id": req.ID, "result": map[string]any{"agent": map[string]any{"name": "b", "agent": "claude", "agent_status": "idle", "workspace_id": "w", "tab_id": "t", "pane_id": "p"}}})
-		_, _ = c.Write(append(reply, '\n'))
+		a.gate.Lock()
+		a.waited = true
+		a.gate.Unlock()
+		close(done)
 	}()
-	a := &l25Authority{Manager: e.auth}
-	e.b.Auth = a
-	rt := *e.b.RT
-	rt.Mode = ports.ModeLive
-	c := herdr.NewClient(path)
-	rt.HerdrPort = &herdrport.Port{Authority: a, Routes: l26Routes{"s": c}}
-	e.b.RT = &rt
-	fence := e.localFence()
-	client, ok := e.b.HerdrAt(e.ctx, "local", "s", &fence)
-	if !ok {
-		t.Fatal("HerdrAt refused current client")
-	}
-	inside := make(chan struct{})
-	release := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		_, err := a.RunIfCurrent(context.Background(), fence, func(ctx context.Context) error {
-			close(inside)
-			<-release
-			_, err := client.(start.ContextBound).Within(ctx).AgentStart("b", "claude", "p", nil, 1000)
-			return err
-		})
-		done <- err
+	defer func() {
+		a.gate.RUnlock()
+		<-done
 	}()
-	<-inside
-	writer := make(chan struct{})
-	go func() { a.gate.Lock(); close(writer); a.gate.Unlock() }()
 	deadline := time.Now().Add(5 * time.Second)
 	for a.gate.TryRLock() {
 		a.gate.RUnlock()
 		if time.Now().After(deadline) {
-			t.Fatal("writer did not wait")
+			return false, errors.New("writer did not wait")
 		}
 		runtime.Gosched()
 	}
-	close(release)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("agent.start deadlocked")
+	return a.Manager.RunIfCurrent(ctx, f, fn)
+}
+
+type l25PortAuthority struct{ *l25Authority }
+
+func (a l25PortAuthority) RunIfCurrent(ctx context.Context, f ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if !a.gate.TryRLock() {
+		return false, errors.New("agent.start tried to retake the fence with a writer waiting")
 	}
-	<-writer
-	select {
-	case got := <-received:
-		if got != "agent.start" {
-			t.Fatal(got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("agent.start missing")
+	defer a.gate.RUnlock()
+	return a.Manager.RunIfCurrent(ctx, f, fn)
+}
+
+func TestL25HerdrAtWithinDoesNotRetakeFenceWithWriterWaiting(t *testing.T) {
+	a := &l25Authority{}
+	e, wire, err := l25Start(t, false, a)
+	if err != nil || !a.waited || !slices.Equal(wire.methods(), []string{"workspace.create", "agent.start", "agent.wait"}) {
+		t.Fatalf("writer waiting=%v calls=%v err=%v", a.waited, wire.methods(), err)
+	}
+	if e.scalar("SELECT count(*) FROM runs WHERE bot_id='b' AND state='running' AND pane_id='p1'") != "1" {
+		t.Fatal("agent.start did not produce a running run on p1")
 	}
 }
 
@@ -156,13 +112,19 @@ func (p l25OpenPort) WorkspaceCreate(ctx context.Context, f ports.HostFence, s p
 }
 
 type l25Wire struct {
-	mu     sync.Mutex
-	calls  []string
-	closed string
+	mu      sync.Mutex
+	calls   []string
+	closed  string
+	startOK bool
 }
 
 func (s *l25Wire) client(t *testing.T) *herdr.Client {
-	path := filepath.Join(t.TempDir(), "h.sock")
+	dir, err := os.MkdirTemp("", "l25")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "h.sock")
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -205,8 +167,12 @@ func (s *l25Wire) handle(c net.Conn) {
 	switch req.Method {
 	case "workspace.create":
 		ans["result"] = map[string]any{"workspace": map[string]any{"workspace_id": "w"}, "root_pane": map[string]any{"pane_id": "p1", "workspace_id": "w", "tab_id": "t"}}
-	case "agent.start":
-		ans["error"] = map[string]string{"code": "failure", "message": "failed"}
+	case "agent.start", "agent.wait":
+		if s.startOK {
+			ans["result"] = map[string]any{"agent": map[string]any{"name": "test", "agent": "claude", "agent_status": "idle", "workspace_id": "w", "tab_id": "t", "pane_id": "p1"}}
+		} else {
+			ans["error"] = map[string]string{"code": "failure", "message": "failed"}
+		}
 	case "pane.close":
 		ans["result"] = map[string]any{"ok": true}
 	case "tab.list":
@@ -219,7 +185,7 @@ func (s *l25Wire) handle(c net.Conn) {
 }
 func (s *l25Wire) methods() []string  { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.calls) }
 func (s *l25Wire) closedPane() string { s.mu.Lock(); defer s.mu.Unlock(); return s.closed }
-func l25Start(t *testing.T, supersede bool) (*env, *l25Wire, error) {
+func l25Start(t *testing.T, supersede bool, a *l25Authority) (*env, *l25Wire, error) {
 	t.Helper()
 	e := newEnv(t)
 	e.auth.Apply([]hosts.HostCfg{{Name: "rem", SSH: "rem", HerdrSession: "s"}})
@@ -238,14 +204,20 @@ func l25Start(t *testing.T, supersede bool) (*env, *l25Wire, error) {
 	e.b.Peers.StartLauncher = func() start.Launcher { return l25Launcher{} }
 	e.b.Peers.StartFlags = func() start.Flags { return l25Flags{} }
 	e.b.Peers.StartHerdr = e.b.HerdrAt
-	wire := &l25Wire{}
+	wire := &l25Wire{startOK: a != nil}
+	var authority herdrport.Authority = e.auth
+	if a != nil {
+		a.Manager = e.auth
+		e.b.Auth = a
+		authority = l25PortAuthority{a}
+	}
 	rt := *e.b.RT
 	rt.Mode = ports.ModeLive
 	var after func()
 	if supersede {
 		after = func() { e.auth.Reconnect("rem") }
 	}
-	rt.HerdrPort = l25OpenPort{HerdrPort: &herdrport.Port{Authority: e.auth, Routes: l26Routes{"s": wire.client(t)}}, after: after}
+	rt.HerdrPort = l25OpenPort{HerdrPort: &herdrport.Port{Authority: authority, Routes: l26Routes{"s": wire.client(t)}}, after: after}
 	e.b.RT = &rt
 	_, err = r.Start.RestartStart(e.ctx, "b", ports.StartOpts{}, fence)
 	return e, wire, err
@@ -255,7 +227,7 @@ func TestL25SupersededAfterPaneReplyDoesNotSendCleanupOrStart(t *testing.T) {
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
-	e, wire, err := l25Start(t, true)
+	e, wire, err := l25Start(t, true, nil)
 	var lc *ports.LcError
 	if !errors.As(err, &lc) || lc.Body["reason"] != "host_superseded" {
 		t.Fatalf("err=%v", err)
@@ -272,7 +244,7 @@ func TestL25SupersededAfterPaneReplyDoesNotSendCleanupOrStart(t *testing.T) {
 	}
 }
 func TestL25AgentStartFailureClosesOpenedPane(t *testing.T) {
-	e, wire, err := l25Start(t, false)
+	e, wire, err := l25Start(t, false, nil)
 	if err == nil {
 		t.Fatal("expected failure")
 	}
