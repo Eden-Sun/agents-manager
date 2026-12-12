@@ -1,2 +1,1 @@
 method	path	ticket	note
-PATCH	/api/bots/update-restart	rust-405	Rust 沒有這個方法，授權層先回應

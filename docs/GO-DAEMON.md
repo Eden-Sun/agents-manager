@@ -79,8 +79,8 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會把�
 
 P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-contract.sh`（P2 群組加 `rewind`、`schedules` 全開）：
 
-- 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入與標成 `rust-405` 的方法；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
-- Go 沒註冊的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（領域 `sup`／`proj`／`bots`／`life`／`host`／`misc` 照 #2564；第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`rust-405`（Go 已接手同路徑的其他方法，Rust 沒有這個方法；使用者送要拿 405）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
+- 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入，以及 Rust 沒有、但 Go 登記了同一路徑的方法（由共用 405 層回應）；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
+- Go 沒登記、Rust 有的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（領域 `sup`／`proj`／`bots`／`life`／`host`／`misc`；第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。目前只剩 `misc.tsv` 的三列例外（`GET /`、`POST /internal/emit`、`GET /ws`）。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。Rust 沒有某方法、而 Go 登記了同一路徑時由共用 405 層回應，不列進清單（`rust-405` 已廢止）；`/api` 兩邊都是 404，也不列。Rust 的方法集由 `contract/rust_methods_test.go` 解析 `daemon/src/api.rs` 原始碼取得。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
 - 矩陣裡的 Go 路由來自 `contract/p3_routes_test.go` 的 blank import，必須與 `cmd/agents-managerd-go` 一致（測試會比對）。
 - `/ws` 與 `shells/{pane_id}/stream`：14 種路徑別名 × 13 種憑證組合（含 Origin），比握手狀態碼，只有使用者本人能 101。
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
