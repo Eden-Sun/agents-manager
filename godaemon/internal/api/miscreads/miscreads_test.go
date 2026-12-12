@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -307,6 +308,41 @@ func TestVapidKeyIsReadButNeverCreated(t *testing.T) {
 	}
 	f.write("vapid.json", generatorKey)
 	f.wantGo("/api/push/vapid-key", asUser, http.StatusOK, `{"public_key":"`+generatorPub+`"}`)
+}
+
+func TestVapidKeyIsCreatedOnceWhenLive(t *testing.T) {
+	f := setup(t)
+	d := deps.Current()
+	d.Live = true
+	deps.Configure(*d)
+	const n = 8
+	codes, bodies := make([]int, n), make([]string, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/push/vapid-key", nil)
+			r.Header.Set(asUser[0], asUser[1])
+			w := httptest.NewRecorder()
+			f.handler.ServeHTTP(w, r)
+			codes[i], bodies[i] = w.Code, w.Body.String()
+		}(i)
+	}
+	wg.Wait()
+	for i := range bodies {
+		if codes[i] != http.StatusOK || bodies[i] != bodies[0] {
+			t.Fatalf("answer %d = %d %q, want %d %q", i, codes[i], bodies[i], http.StatusOK, bodies[0])
+		}
+	}
+	info, err := os.Stat(filepath.Join(f.dir, "vapid.json"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v %v", info, err)
+	}
+	pub, ok := existingPublicKey(context.Background(), f.dir)
+	if !ok || !strings.Contains(bodies[0], pub) {
+		t.Fatalf("answer %q does not carry the stored key %q (ok=%v)", bodies[0], pub, ok)
+	}
 }
 
 func TestPushSubscriptionsShowOnlyEndpointAndCreationTime(t *testing.T) {

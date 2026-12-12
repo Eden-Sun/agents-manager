@@ -63,6 +63,8 @@ func (m *memConfig) Get() (config.Config, error) {
 	return m.cfg, nil
 }
 
+func (m *memConfig) Fresh(context.Context) (config.Config, error) { return m.Get() }
+
 func (m *memConfig) Update(_ context.Context, edit func(*config.Config) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

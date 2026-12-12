@@ -69,6 +69,8 @@ daemon/src/projection.rs|daemon,go|@rust|@default
 daemon/src/expert_member.rs|daemon,go|@rust|@default
 daemon/src/supervisor_owned.rs|daemon,go|@rust|@default
 daemon/src/api.rs|daemon,go|@rust|@default
+crates/am-base/src/hook_cmd.rs|daemon,go|@rust|@default
+daemon/src/cli.rs|daemon,go|@rust|@default
 daemon/src/api/schedule_read_scope_tests.rs|daemon,go|@rust|@default
 daemon/src/schedules/outcome.rs|daemon,go|@rust|@default
 daemon/src/runners/hookrecv.rs|daemon,go|@rust|@default
@@ -136,6 +138,7 @@ crates/am-base/src/login_assist/*.txt|daemon,go|@rust|@default
 daemon/src/runners/restart_intents.rs|daemon,go|@rust|@default
 daemon/src/intents.rs|daemon,go|@rust|@default
 daemon/src/runners/default_session.rs|daemon,go|@rust|@default
+crates/am-lifecycle/src/default_session.rs|daemon,go|@rust|@default
 daemon/src/runners/background_stuck.rs|daemon,go|@rust|@default
 daemon/src/runners/remote_purge.rs|daemon,go|@rust|@default
 crates/am-base/src/remote_purge.rs|daemon,go|@rust|@default
@@ -165,6 +168,8 @@ daemon/src/api_bot/timeline.rs|daemon,go|@rust|@default
 daemon/src/api_bot_turn_cost.rs|daemon,go|@rust|@default
 crates/am-config/src/api_bot.rs|daemon,go|@rust|@default
 daemon/src/runners/supervisor/api.rs|daemon,go|@rust|@default
+daemon/src/runners/supervisor/responder_api.rs|daemon,go|@rust|@default
+daemon/src/schedules/api.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/restart_hold.rs|daemon,go|@rust|@default
 daemon/src/preview.rs|daemon,go|@rust|@default
 daemon/src/preview/*|daemon,go|@rust|@default

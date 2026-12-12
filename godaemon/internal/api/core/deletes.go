@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -240,8 +241,17 @@ const (
 	pointDetachDone               racepoint.Point = "detach_done"
 )
 
+func writeChildDelete(ctx context.Context, store *db.CoreStore, stmt, botID string) error {
+	return store.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, stmt, db.Now(), botID); err != nil {
+			return err
+		}
+		return intents.CancelPromoteForDeleteOn(ctx, q, botID)
+	})
+}
+
 func softDeleteChild(ctx context.Context, rt *Runtime, botID string) error {
-	if err := execSQL(ctx, rt.Store, softDeleteChildSQL, db.Now(), botID); err != nil {
+	if err := writeChildDelete(ctx, rt.Store, softDeleteChildSQL, botID); err != nil {
 		return err
 	}
 	rt.Cleanup.ScheduleRetentionAfterDelete()
@@ -350,7 +360,7 @@ func finishBotDelete(ctx context.Context, rt *Runtime, bot db.Bot, host string, 
 	racepoint.Hit(ctx, pointDeleteAfterIntent, id)
 	var decided error
 	if bot.ManagedBy == "child" {
-		if err := execSQL(ctx, rt.Store, deleteChildBotSQL, db.Now(), id); err != nil {
+		if err := writeChildDelete(ctx, rt.Store, deleteChildBotSQL, id); err != nil {
 			decided = up(err)
 		}
 	} else {

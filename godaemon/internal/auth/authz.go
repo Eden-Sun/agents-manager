@@ -194,6 +194,10 @@ func (rv Resolver) roleRequired(bot string) *Rejection {
 	if role != "" {
 		return nil
 	}
+	return AGMRoleRequired(bot)
+}
+
+func AGMRoleRequired(bot string) *Rejection {
 	return forbiddenJSON(map[string]string{
 		"error":   "forbidden",
 		"reason":  "role_required",

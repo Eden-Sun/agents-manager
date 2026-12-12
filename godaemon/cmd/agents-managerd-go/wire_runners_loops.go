@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	apibuildslots "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
@@ -40,7 +39,11 @@ func wireRunnersMemstat(c *core) {
 }
 
 func wireRunnersDB(c *core) error {
-	owner, err := db.OpenMaintenance(filepath.Join(c.shadowRoot, c.shadowWork))
+	dir := c.dataRoot()
+	if !c.opts.live {
+		dir = filepath.Join(dir, c.shadowWork)
+	}
+	owner, err := db.OpenMaintenance(dir)
 	if err != nil {
 		return err
 	}
@@ -57,14 +60,14 @@ func wireRunnersDB(c *core) error {
 }
 
 func wireRunnersBuilds(c *core) {
-	home, hasHome := os.LookupEnv("HOME")
+	home, err := os.UserHomeDir()
 	var counts *buildcounts.Snapshotter
 	if c.rt.Mode == ports.ModeLive {
-		counts = buildcounts.New(c.store, c.shadowRoot, config.PathIn(c.opts.dataDir), home, hasHome)
+		counts = buildcounts.New(c.store, c.dataRoot(), c.configPath(), home, err == nil)
 		apibuildslots.Configure(counts)
 		c.onShutdown = append(c.onShutdown, apibuildslots.Reset)
 	} else {
-		counts = buildcounts.NewShadow(c.store, c.shadowRoot, config.PathIn(c.shadowRoot), home, hasHome)
+		counts = buildcounts.NewShadow(c.store, c.dataRoot(), c.configPath(), home, err == nil)
 	}
 	listeners := func() int {
 		if c.events.ws == nil {

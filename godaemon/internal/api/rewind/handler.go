@@ -16,6 +16,7 @@ import (
 )
 
 type Runtime struct {
+	Ready   func() bool
 	Store   *db.CoreStore
 	Locks   ports.BotLock
 	PaneFor func(ctx context.Context, run db.Run) (rw.Pane, error)
@@ -27,6 +28,8 @@ var runtime atomic.Pointer[Runtime]
 func Configure(rt Runtime) {
 	runtime.Store(&rt)
 }
+
+func Reset() { runtime.Store(nil) }
 
 type rewindIn struct {
 	MessageID      string  `json:"message_id"`
@@ -40,8 +43,12 @@ func init() {
 
 func serve(w http.ResponseWriter, r *http.Request) {
 	rt := runtime.Load()
-	if rt == nil || !deps.CanEmit() {
+	if d := deps.Current(); d != nil && !d.Standalone && (rt == nil || !deps.CanEmit()) {
 		deps.Proxy(w, r)
+		return
+	}
+	if rt == nil || rt.Store == nil || rt.Locks == nil || rt.PaneFor == nil || rt.Ready == nil || !rt.Ready() || !deps.CanEmit() {
+		apierr.JSON(w, http.StatusServiceUnavailable, map[string]any{"error": "unavailable", "reason": "not_wired", "what": "rewind"})
 		return
 	}
 	var in rewindIn

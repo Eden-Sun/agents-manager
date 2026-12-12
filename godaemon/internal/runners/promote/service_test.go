@@ -163,6 +163,9 @@ func (f *fakeDeps) SpawnRetry(_ Intent, why string)        { f.retries = append(
 func (f *fakeDeps) Checkpoint(context.Context, string, Located) error {
 	return f.checkpointErr
 }
+func (f *fakeDeps) StopChildForPromoteLocked(ctx context.Context, g ports.BotLockGuard, _ string, _ Intent) error {
+	return f.StopBotLocked(ctx, g)
+}
 func (f *fakeDeps) StopBotLocked(_ context.Context, g ports.BotLockGuard) error {
 	if g.BotID() != f.child.ID {
 		f.stoppedNew = append(f.stoppedNew, g.BotID())
@@ -215,7 +218,7 @@ func (f *fakeDeps) DeleteBotFromConfig(_ context.Context, id string) error {
 func (f *fakeDeps) InsertSystemNote(_ context.Context, _ string, text string) {
 	f.notes = append(f.notes, text)
 }
-func (f *fakeDeps) RetireChild(context.Context, string) (bool, error) {
+func (f *fakeDeps) RetireChild(context.Context, string, Intent) (bool, error) {
 	f.retireCalls++
 	if f.retireCalls <= f.retireFails {
 		return false, errors.New("disk I/O error")

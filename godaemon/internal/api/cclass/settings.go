@@ -54,11 +54,11 @@ func timeZoneBody(tz string, now time.Time) map[string]any {
 	return map[string]any{"time_zone": tz, "utc_offset": offset}
 }
 
-func readConfig(rt *Runtime) (config.Config, error) {
+func readConfig(ctx context.Context, rt *Runtime) (config.Config, error) {
 	if rt.Config == nil {
 		return config.Config{}, notWired("config")
 	}
-	cfg, err := rt.Config.Get()
+	cfg, err := rt.Config.Fresh(ctx)
 	if err != nil {
 		return config.Config{}, up(err)
 	}
@@ -75,8 +75,8 @@ func updateConfig(ctx context.Context, rt *Runtime, edit func(*config.Config) er
 	return nil
 }
 
-func getTimeZone(_ context.Context, q request) (any, error) {
-	cfg, err := readConfig(q.rt)
+func getTimeZone(ctx context.Context, q request) (any, error) {
+	cfg, err := readConfig(ctx, q.rt)
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +135,8 @@ func isAuto(cfg config.Config, kind string) bool {
 	return false
 }
 
-func getAutoUpdate(_ context.Context, q request) (any, error) {
-	cfg, err := readConfig(q.rt)
+func getAutoUpdate(ctx context.Context, q request) (any, error) {
+	cfg, err := readConfig(ctx, q.rt)
 	if err != nil {
 		return nil, err
 	}

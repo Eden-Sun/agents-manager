@@ -14,15 +14,18 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/coder/websocket"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	apibuildslots "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
@@ -102,30 +105,49 @@ func TestLiveExternalAccessLoadsThePersistedSettingAndRegistersTheRefreshLoop(t 
 
 func TestLiveExternalAccessStaysOffWhenTheSettingIsOffAndSeedsAnUnsetOne(t *testing.T) {
 	for name, tc := range map[string]struct {
-		config   string
-		existing bool
-		want     bool
+		config  string
+		keepDB  bool
+		uiToken bool
+		exe     string
+		want    bool
 	}{
-		"explicit off":        {"[server]\nexternal_access = false", true, false},
-		"unset on an upgrade": {"", true, true},
-		"unset on a new one":  {"", false, false},
+		"unset with sqlite3":       {"", true, false, "/test/agents-managerd-go", true},
+		"unset with ui-token only": {"", false, true, "/test/agents-managerd-go", true},
+		"unset on fresh dir":       {"", false, false, "/test/agents-managerd-go", false},
+		"unset in app bundle":      {"", true, false, "/Applications/AG Man.app/Contents/MacOS/agents-managerd", false},
+		"explicit on on fresh dir": {"[server]\nexternal_access = true", false, false, "/Applications/AG Man.app/Contents/MacOS/agents-managerd", true},
+		"explicit off on existing": {"[server]\nexternal_access = false", true, true, "/test/agents-managerd-go", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var rec *listenRecorder
 			c := liveHostCore(t, tc.config, func(c *core) {
 				rec = externalFixture(c)
-				c.opts.existingInstall = tc.existing
+			}, func(opts *options) {
+				opts.exe = tc.exe
+				if !tc.keepDB {
+					if err := os.Remove(db.Path(opts.dataDir)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.uiToken {
+					if err := os.WriteFile(filepath.Join(opts.dataDir, "ui-token"), []byte("seed-tok"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
 			})
 			if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(c.state.Stop)
 			if got := c.hosts.external.Enabled(); got != tc.want {
-				t.Fatalf("enabled = %v, want %v", got, tc.want)
+				t.Fatalf("enabled = %v, want %v (existingInstall=%v)", got, tc.want, c.opts.existingInstall)
 			}
 			cfg, err := c.hosts.cfg.Get()
 			if err != nil || cfg.Server.ExternalAccess == nil || *cfg.Server.ExternalAccess != tc.want {
 				t.Fatalf("the decision must be persisted, got %v err=%v", cfg.Server.ExternalAccess, err)
+			}
+			if tc.want && rec.count() == 0 {
+				t.Fatal("an enabled setting must bind external listeners")
 			}
 			if !tc.want && rec.count() != 0 {
 				t.Fatal("a disabled setting must not bind external listeners")
@@ -191,20 +213,14 @@ func TestShadowAssemblyHasNoExternalAccess(t *testing.T) {
 
 func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t *testing.T) {
 	var rec *listenRecorder
-	const token = "live-mgmt-token"
 	c := liveHostCore(t, "[server]\nexternal_access = true", func(c *core) {
 		rec = externalFixture(c)
-		deps.Configure(deps.Deps{
-			DB:         c.conn,
-			DataDir:    c.shadowRoot,
-			UIToken:    auth.Fixed(token),
-			Standalone: true,
-			Upstream:   http.NotFoundHandler(),
-		})
-		t.Cleanup(deps.Reset)
 	})
-	c.publishWS()
-	t.Cleanup(func() { liveWS.Store(nil) })
+	token, err := deps.Current().UIToken.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.state.Startup.SetReady(true)
 
 	if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -241,7 +257,7 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 		return resp.StatusCode, resp.Header, string(b)
 	}
 
-	code, hdr, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "http://10.9.8.7:7791", token)
+	code, hdr, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:45678", "http://10.9.8.7:45678", token)
 	if code != http.StatusOK || hdr.Get(deps.ServedByHeader) != "go" {
 		t.Fatalf("external management API = %d hdr=%v body=%s", code, hdr, body)
 	}
@@ -250,15 +266,15 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 		t.Fatalf("unexpected external-access body %q: %v", body, err)
 	}
 
-	if code, _, _ := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "http://10.9.8.7:7791", ""); code != http.StatusUnauthorized {
+	if code, _, _ := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:45678", "http://10.9.8.7:45678", ""); code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated external API = %d, want 401", code)
 	}
 
-	if code, _, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:7791", "https://evil.example", token); code != http.StatusForbidden || !strings.Contains(body, "bad origin") {
+	if code, _, body := doReq(mgmtAddr, "/api/settings/external-access", "10.9.8.7:45678", "https://evil.example", token); code != http.StatusForbidden || !strings.Contains(body, "bad origin") {
 		t.Fatalf("bad origin = %d %s, want 403 bad origin", code, body)
 	}
 
-	if code, hdr, body := doReq(mgmtAddr, "/", "10.9.8.7:7791", "", ""); code == http.StatusNotFound || hdr.Get(deps.ServedByHeader) != "go" {
+	if code, hdr, body := doReq(mgmtAddr, "/", "10.9.8.7:45678", "", ""); code == http.StatusNotFound || hdr.Get(deps.ServedByHeader) != "go" {
 		t.Fatalf("external management UI = %d hdr=%v body=%s", code, hdr, body)
 	}
 
@@ -266,9 +282,9 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 		t.Fatalf("preview port must route to preview proxy, got %d %s", code, body)
 	}
 
-	wsHeaders := http.Header{"Origin": []string{"http://10.9.8.7:7791"}}
+	wsHeaders := http.Header{"Origin": []string{"http://10.9.8.7:45678"}}
 	conn, resp, err := websocket.Dial(testCtx(t), "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
-		Host:       "10.9.8.7:7791",
+		Host:       "10.9.8.7:45678",
 		HTTPHeader: wsHeaders,
 	})
 	if err != nil {
@@ -290,14 +306,14 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 		t.Fatal(err)
 	}
 
-	readCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	readCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	if _, _, err := conn.Read(readCtx); err == nil {
 		t.Fatal("external websocket must close when external access is disabled")
 	}
 
 	recW := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7791/api/settings/external-access", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:45678/api/settings/external-access", nil)
 	req.RemoteAddr = "10.9.8.9:43210"
 	req.Header.Set("X-AM-Token", token)
 	c.externalPortHandler(c.opts.port).ServeHTTP(recW, req)
@@ -306,13 +322,141 @@ func TestLiveExternalManagementServesGoRoutesWithGuardAndPreviewStaysSeparate(t 
 	}
 
 	recHost := httptest.NewRecorder()
-	reqHost := httptest.NewRequest(http.MethodGet, "http://10.9.8.7:7791/api/settings/external-access", nil)
+	reqHost := httptest.NewRequest(http.MethodGet, "http://10.9.8.7:45678/api/settings/external-access", nil)
 	reqHost.RemoteAddr = "10.9.8.9:43210"
 	reqHost.Header.Set("X-AM-Token", token)
 	c.externalPortHandler(c.opts.port).ServeHTTP(recHost, reqHost)
 	if recHost.Code != http.StatusForbidden || !strings.Contains(recHost.Body.String(), "bad origin") {
 		t.Fatalf("disabled external host = %d %s", recHost.Code, recHost.Body.String())
 	}
+}
+
+func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
+	t.Run("external allow-lan extra-hosts revoked and startup session", func(t *testing.T) {
+		t.Setenv("AM_ALLOWED_HOSTS", "custom.lan.test")
+		var rec *listenRecorder
+		c := liveHostCore(t, "[server]\nexternal_access = true", func(c *core) {
+			rec = externalFixture(c)
+		})
+		token, err := deps.Current().UIToken.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.state.Stop)
+		mgmtAddr := rec.realAddr(c.opts.port)
+		if mgmtAddr == "" {
+			t.Fatal("missing external management listener")
+		}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+			Host:       "custom.lan.test:45678",
+			HTTPHeader: http.Header{"Origin": []string{"http://custom.lan.test:45678"}},
+		}); err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+			if conn != nil {
+				_ = conn.CloseNow()
+			}
+			t.Fatalf("ws before startup ready must fail CheckSession with 503, got resp=%v err=%v", resp, err)
+		}
+
+		c.state.Startup.SetReady(true)
+
+		if conn, resp, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+			Host:       "denied.example.com:45678",
+			HTTPHeader: http.Header{"Origin": []string{"http://denied.example.com:45678"}},
+		}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
+			if conn != nil {
+				_ = conn.CloseNow()
+			}
+			t.Fatalf("unlisted host must be rejected with 403, got resp=%v err=%v", resp, err)
+		}
+
+		conn, _, err := websocket.Dial(ctx, "ws://"+mgmtAddr+"/ws?since=0&token="+token, &websocket.DialOptions{
+			Host:       "custom.lan.test:45678",
+			HTTPHeader: http.Header{"Origin": []string{"http://custom.lan.test:45678"}},
+		})
+		if err != nil {
+			t.Fatalf("AM_ALLOWED_HOSTS ws dial failed: %v", err)
+		}
+		defer func() { _ = conn.CloseNow() }()
+
+		seq, err := c.rt.EventSink.Emit(t.Context(), ports.EventEnvelope{Kind: eventbus.KindProjectChanged, PayloadJSON: `{"n":9}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantLivePush(t, conn, eventbus.KindProjectChanged, seq, 9)
+
+		unlock, err := c.hosts.external.Lock(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = c.hosts.external.Disable(context.Background())
+		unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.state.Startup.IsReady() {
+			t.Fatal("startup readiness must still be true when testing Revoked")
+		}
+		readCtx, readCancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer readCancel()
+		if _, _, err := conn.Read(readCtx); err == nil {
+			t.Fatal("Revoked lease did not close external ws connection")
+		}
+	})
+
+	t.Run("disabled allow-lan blocks external origin while checksession closes local ws", func(t *testing.T) {
+		c := liveHostCore(t, "[server]\nexternal_access = false", func(c *core) {
+			externalFixture(c)
+		})
+		token, err := deps.Current().UIToken.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recoverStep(t, c, "external-access-start").run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(c.state.Stop)
+		c.state.Startup.SetReady(true)
+
+		srv := httptest.NewServer(c.liveHandler(fstest.MapFS{}))
+		t.Cleanup(srv.Close)
+		ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		defer cancel()
+
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:45678/ws?since=0&token="+token, nil)
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		req.Header.Set("Sec-WebSocket-Version", "13")
+		req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+		req.Header.Set("Origin", "http://10.9.8.7:45678")
+		w := httptest.NewRecorder()
+		c.events.ws.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "bad origin") {
+			t.Fatalf("ws with AllowLAN=false must reject external Origin with 403 bad origin, got %d %s", w.Code, w.Body.String())
+		}
+		if !access.OriginOK("127.0.0.1:45678", nil, false, nil) {
+			t.Fatal("unexpected OriginOK helper behavior")
+		}
+
+		localConn, _, err := websocket.Dial(ctx, srv.URL+"/ws?since=0&token="+token, nil)
+		if err != nil {
+			t.Fatalf("local ws dial failed: %v", err)
+		}
+		defer func() { _ = localConn.CloseNow() }()
+		seq, err := c.rt.EventSink.Emit(t.Context(), ports.EventEnvelope{Kind: eventbus.KindProjectChanged, PayloadJSON: `{"n":4}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantLivePush(t, localConn, eventbus.KindProjectChanged, seq, 4)
+
+		c.state.Startup.SetReady(false)
+		requireLivePushClosed(t, localConn)
+	})
 }
 
 func TestLiveEventRefreshHerdrVersionRefreshesInLiveAndSkipsInShadow(t *testing.T) {
@@ -465,6 +609,7 @@ func TestLiveStartupProbesLocalHerdrBeforeReconcileAndLateConnectAutostartsOnce(
 		if err := recoverStep(t, c, "autostart local host").run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		c.state.Startup.SetReady(true)
 		deadline := time.Now().Add(5 * time.Second)
 		for c.run.reconcile.runner.AutostartStatus(hosts.LocalHost) != reconcile.AutostartDone && time.Now().Before(deadline) {
 			time.Sleep(10 * time.Millisecond)
@@ -509,6 +654,7 @@ func TestLiveStartupProbesLocalHerdrBeforeReconcileAndLateConnectAutostartsOnce(
 		if err := recoverStep(t, c, "autostart local host").run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		c.state.Startup.SetReady(true)
 		time.Sleep(30 * time.Millisecond)
 		if got := c.run.reconcile.runner.AutostartStatus(hosts.LocalHost); got != reconcile.AutostartNotRun {
 			t.Fatalf("failed boot reconcile must leave autostart status not_run, got %v", got)
@@ -683,29 +829,37 @@ func TestLiveBuildSlotsSharesSSHProbedSnapshotterAndShadowStaysSealed(t *testing
 		marker := installFakeSSH(t, `SLOTS\t3\t1`)
 		remoteRoot := t.TempDir()
 		cfg := "[build.remote]\nenabled = true\nuser = \"me\"\nhost = \"fake-builder\"\nremote_root = \"" + remoteRoot + "\"\n"
-		const token = "live-build-token"
-		c := liveHostCore(t, cfg, func(c *core) {
-			deps.Configure(deps.Deps{
-				DB:         c.conn,
-				DataDir:    c.shadowRoot,
-				UIToken:    auth.Fixed(token),
-				Standalone: true,
-				Upstream:   http.NotFoundHandler(),
-			})
-			t.Cleanup(deps.Reset)
+		c := liveHostCore(t, "", nil, func(opts *options) {
+			cfgDir := t.TempDir()
+			dataRef := "../" + filepath.Base(opts.dataDir)
+			body := "[server]\nlisten='127.0.0.1:45678'\ndata_dir='" + dataRef + "'\n" + cfg
+			if err := os.WriteFile(config.PathIn(cfgDir), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts.dataDir = cfgDir
 		})
-		_ = c
+		if c.shadowRoot != "" {
+			t.Fatalf("live mode must leave shadowRoot empty, got %q", c.shadowRoot)
+		}
 		shared := apibuildslots.Current()
 		if shared == nil {
 			t.Fatal("live mode must configure shared buildcounts snapshotter")
 		}
+		if shared.DataDir != c.dataRoot() || shared.DataDir == "" {
+			t.Fatalf("shared snapshotter DataDir = %q, want %q", shared.DataDir, c.dataRoot())
+		}
 		if reflect.ValueOf(shared.Probe).Pointer() != reflect.ValueOf(buildcounts.SSHProbe).Pointer() {
 			t.Fatal("live buildcounts snapshotter must use SSHProbe")
 		}
-		req := httptest.NewRequest(http.MethodGet, "/api/build-slots", nil)
+		token, err := deps.Current().UIToken.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:45678/api/build-slots", nil)
+		req.RemoteAddr = "127.0.0.1:43210"
 		req.Header.Set("X-AM-Token", token)
 		w := httptest.NewRecorder()
-		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, req)
+		c.liveHandler(fstest.MapFS{}).ServeHTTP(w, req)
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET /api/build-slots = %d %s", w.Code, w.Body.String())
 		}

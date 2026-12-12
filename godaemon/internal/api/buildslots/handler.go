@@ -40,13 +40,13 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	store, err := db.NewCoreStore(d.DB)
-	if err != nil {
-		deps.Proxy(w, r)
-		return
-	}
 	s := configured.Load()
 	if s == nil {
+		store, err := db.NewCoreStore(d.DB)
+		if err != nil {
+			deps.Proxy(w, r)
+			return
+		}
 		home, hasHome := os.LookupEnv("HOME")
 		s = buildcounts.NewShadow(store, d.DataDir, config.PathIn(d.DataDir), home, hasHome)
 		s.Probe = probe

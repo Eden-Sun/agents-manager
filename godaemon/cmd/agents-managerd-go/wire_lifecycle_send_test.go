@@ -115,6 +115,14 @@ func TestShadowRunRearmsTheQueueAndShutsDownClean(t *testing.T) {
 				break
 			}
 		}
+		if !matched && what == "host exec" {
+			has := func(suffix string) bool {
+				return slices.ContainsFunc(names, func(name string) bool { return strings.HasSuffix(name, suffix) })
+			}
+			matched = has("/runners/quota.AgyDeps.PollOnce.func1") &&
+				has("/agents-managerd-go.(*quotaRun).detect") &&
+				has("/tools.Detect") && has("/tools.RemotePathExec.Exec")
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		observed++

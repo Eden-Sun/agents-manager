@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
@@ -45,10 +43,6 @@ type aiWiring struct {
 type aiConfig struct {
 	store *config.Store
 	files ports.LocalFS
-
-	mu   sync.Mutex
-	seen []byte
-	hot  *config.Config
 }
 
 func (a *aiConfig) base() (config.Config, bool) {
@@ -60,37 +54,11 @@ func (a *aiConfig) base() (config.Config, bool) {
 	return cfg, true
 }
 
-func (a *aiConfig) refreshLocked(ctx context.Context) {
-	raw, err := a.files.ReadFile(ctx, a.store.Path(), 0)
-	if err != nil || (a.seen != nil && bytes.Equal(raw, a.seen)) {
-		return
-	}
-	a.seen = append([]byte{}, raw...)
-	if len(bytes.TrimSpace(raw)) == 0 {
-		slog.Warn("config.toml changed on disk but is blank; keeping the last [claude_api]/[openai_api]", "path", a.store.Path())
-		return
-	}
-	next, err := config.Parse(raw)
-	if err != nil {
-		slog.Warn("config.toml changed on disk but could not be parsed; keeping the last [claude_api]/[openai_api]", "path", a.store.Path(), "error", err)
-		return
-	}
-	a.hot = &next
-}
-
 func (a *aiConfig) fresh(ctx context.Context) (config.Config, bool) {
-	cfg, ok := a.base()
-	if !ok {
-		return cfg, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.refreshLocked(ctx)
-	if h := a.hot; h != nil {
-		cfg.OpenAIAPI = h.OpenAIAPI
-		cfg.ClaudeAPI.Enabled, cfg.ClaudeAPI.Uses, cfg.ClaudeAPI.Groups = h.ClaudeAPI.Enabled, h.ClaudeAPI.Uses, h.ClaudeAPI.Groups
-		cfg.ChangelogTranslate.Enabled, cfg.ChangelogTranslate.Model = h.ChangelogTranslate.Enabled, h.ChangelogTranslate.Model
-		cfg.ChangelogTranslate.Effort, cfg.ChangelogTranslate.MaxPerHour = h.ChangelogTranslate.Effort, h.ChangelogTranslate.MaxPerHour
+	cfg, err := a.store.Fresh(ctx)
+	if err != nil {
+		slog.Warn("ai-text 讀不到設定", "error", err)
+		return config.Config{}, false
 	}
 	return cfg, true
 }

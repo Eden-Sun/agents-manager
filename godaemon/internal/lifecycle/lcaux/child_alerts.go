@@ -353,17 +353,7 @@ func conversationIDForBot(ctx context.Context, q db.CoreConn, botID string) (str
 }
 
 func activeRunForBot(ctx context.Context, q db.CoreConn, botID string) (*db.Run, error) {
-	runs, err := db.AllActiveRuns(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	for i := range runs {
-		if runs[i].BotID == botID {
-			r := runs[i]
-			return &r, nil
-		}
-	}
-	return nil, nil
+	return db.ActiveRun(ctx, q, botID)
 }
 
 func LastInboundIsOurAlert(ctx context.Context, store *db.CoreStore, botID string) bool {
@@ -400,27 +390,9 @@ func LastInboundIsOurAlert(ctx context.Context, store *db.CoreStore, botID strin
 func BlockedChildren(ctx context.Context, store *db.CoreStore) ([]db.Run, error) {
 	var out []db.Run
 	err := store.Read(func(q db.CoreConn) error {
-		runs, err := db.AllActiveRuns(ctx, q)
-		if err != nil {
-			return err
-		}
-		for _, r := range runs {
-			if r.AgentStatus != "blocked" {
-				continue
-			}
-			bot, err := db.Fetch[db.Bot](ctx, q, r.BotID)
-			if err != nil {
-				return err
-			}
-			if bot == nil || bot.ManagedBy != "child" || bot.DeletedAt != nil {
-				continue
-			}
-			if bot.ParentBotID == nil || strings.TrimSpace(*bot.ParentBotID) == "" {
-				continue
-			}
-			out = append(out, r)
-		}
-		return nil
+		var err error
+		out, err = db.BlockedChildRuns(ctx, q)
+		return err
 	})
 	return out, err
 }

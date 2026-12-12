@@ -2,42 +2,39 @@ package main
 
 import (
 	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 )
 
-func liveHostCore(t *testing.T, config string, edit func(*core)) *core {
+func liveHostCore(t *testing.T, extraConfig string, edit func(*core), optEdit ...func(*options)) *core {
 	t.Helper()
-	opts := shadowOptions(t)
-	opts.mode = ports.ModeLive
-	if config != "" {
-		path := filepath.Join(opts.dataDir, "config.toml")
+	opts := liveFixture(t)
+	if extraConfig != "" {
+		path := config.PathIn(opts.dataDir)
 		prev, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
+		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, append(prev, []byte("\n"+config+"\n")...), 0o600); err != nil {
+		body := strings.TrimPrefix(extraConfig, "[server]\n")
+		if err := os.WriteFile(path, append(prev, []byte("\n"+body+"\n")...), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	c, err := newShadowCore(opts)
+	opts.beforeWire = edit
+	for _, fn := range optEdit {
+		if fn != nil {
+			fn(&opts)
+		}
+	}
+	c, err := buildCoreForTest(t, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(c.closeShadowResources)
-	t.Cleanup(releaseRouteRuntimes)
 	t.Cleanup(buildslots.Reset)
-	t.Setenv("HOME", t.TempDir())
-	c.rt = newRuntimeSet(c)
-	if edit != nil {
-		edit(c)
-	}
-	if err := c.wireDomains(); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = c.shutdown(nil) })
 	return c
 }
 

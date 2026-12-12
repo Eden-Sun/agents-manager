@@ -88,7 +88,9 @@ func newRuntimeSet(c *core) ports.RuntimeSet {
 			Mode: ports.ModeLive, DBContext: liveDB{conn: c.conn},
 			Clock: clock, BotLock: c.state.BotLocks, BgTasks: c.state.Background,
 			LocalFS: files, RuntimeMeta: meta,
-			HostExec: hostexec.New(hostexec.Config{Local: files, Resolve: c.liveHostEntry}),
+			HostExec: hostexec.New(hostexec.Config{
+				Local: files, Resolve: c.liveHostEntry, CurrentLocalGeneration: c.liveLocalGeneration,
+			}),
 		}
 		return rt
 	}
@@ -140,9 +142,9 @@ func (shadowBgTasks) PortMode() ports.Mode { return ports.ModeReplay }
 type runtimeMeta struct{ c *core }
 
 func (m runtimeMeta) PortMode() ports.Mode { return m.c.opts.mode }
-func (m runtimeMeta) DataDir() string      { return m.c.shadowRoot }
+func (m runtimeMeta) DataDir() string      { return m.c.dataRoot() }
 func (m runtimeMeta) BotDir(botID ports.BotID) (string, error) {
-	return ports.BotDirUnder(m.c.shadowRoot, botID)
+	return ports.BotDirUnder(m.c.dataRoot(), botID)
 }
 func (m runtimeMeta) ExePath() string           { return m.c.opts.exe }
 func (m runtimeMeta) ListenPort() uint16        { return m.c.opts.port }
@@ -432,6 +434,13 @@ type liveDB struct{ conn *sql.DB }
 func (liveDB) PortMode() ports.Mode { return ports.ModeLive }
 func (d liveDB) DB() *sql.DB        { return d.conn }
 func (d liveDB) IsShadow() bool     { return db.IsShadow(d.conn) }
+
+func (c *core) liveLocalGeneration() uint64 {
+	if c.hosts.auth == nil {
+		return 0
+	}
+	return c.hosts.auth.LocalGeneration()
+}
 
 func (c *core) liveHostEntry(host ports.HostID) (hostexec.HostEntry, bool) {
 	if c.hosts.auth == nil {

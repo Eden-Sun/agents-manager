@@ -186,7 +186,7 @@
 | B-15 | 八個改用 `axumjson` 的套件各一條：400／415／422／413 與空 body；授權失敗先於 body 錯誤，body 錯誤先於 404 | `I/api/aitext`、`I/api/drafts`、`I/api/prefs`、`I/api/readmarks`、`I/api/ledger`、`I/api/lineage`、`I/api/projgit`、`I/api/schedules` | 各路由的 Rust handler | 中 | haiku |
 | B-16 | `/api/state` 的 `limit_hit` 用批次版：查詢次數不隨 bot 數增加；順序與長度對得上 bot；低優先權放行中的 bot 仍回撞限；欠帳寫不進去時 5 秒內不重試；child 一律 null；查詢失敗是 null 不整包失敗 | `C/wire_api_state.go`、`I/stateview` | `D/state_limit_hit_tests.rs` 10 條 | 低 | haiku |
 | B-17 | 開機驗證 `validate()`：全部依賴接齊的 core 通過；待接清單多一列或少一列都要紅 | `C/wire_required.go`、`C/wire.go` | — | 中 | haiku |
-| B-18 | `relay_requests` 的時間視窗溢位（`AM_RELAY_FOLLOWUP_SEC` 是 i64 最大、最小值，或大到超出日期範圍；`notified_at` 靠近日期上限）：回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（Rust 會 panic） | 低 | haiku |
+| B-18 | `relay_requests` 的時間視窗：`AM_RELAY_FOLLOWUP_SEC` 負值（含 i64 最小值）採預設 7200 秒，回 200；正值大到溢位或超出日期範圍，或 `notified_at` 靠近日期上限致溢位時，回 500、記一行 log、不 panic、不轉 Rust；正常視窗照舊 | `I/api/core/relay_requests.go`、`I/runners/relay/requests.go` 的 `ShiftSecs` | `D/runners/relay_requests.rs` 的 `FollowCfg`（負值採預設；日期溢位時 Rust 會 panic） | 低 | haiku |
 
 ## 4. host：主機、身份、安裝與更新
 
@@ -356,13 +356,14 @@
 | life | 遠端 agy 啟動時先預檢 hooks.json 與 settings.json 的合併結果。預檢失敗就不寫 dispatcher 或這兩份設定，bot 照常啟動 | 先寫 dispatcher，再依序合併兩份設定。安裝失敗時 bot 也照常啟動 | 固定，測試見 L-30 |
 | life | agy 圖檔先就位再寫交易，失敗刪檔並重試 | 先提交再改名 | 固定 |
 | life | 對帳的背景工作（recheck）關機時取消；已開始的寫入先完成或回滾 | 獨立執行到完 | 固定，測試見 L-48 |
+| life | Claude 大型對話續接選單拒絕輸入框中的引文；每次 Down 後確認整份選單未變才繼續 | Rust 對照版只檢查選項與游標，可能誤認引文或切換後的畫面 | 固定，見 `TestSummaryResumeRejectsQuotedInputBeforeKeys`、`TestSummaryResumeStopsIfMenuIdentityChangesAfterDown`（#2488） |
 | host | gh 裝置登入取得新裝置碼後才停止前一次輪詢；較早發出的請求若較晚返回，無法覆蓋已登記的新裝置碼 | 先停止前一次輪詢再取得新裝置碼 | 固定，測試見 `TestNewDeviceCodeReplacesTheOldPollOnlyAfterSuccess`、`TestLateDeviceCodeCannotReplaceNewerDeviceCode` |
 | host | promote 關機時不收回也不放棄 intent，留給下次開機 | 收回 | 固定 |
 | host | promote 補完遇到無 pane 的 starting run，在新 bot 鎖內收成 exited 再重啟；新 bot 鎖被占用，或 starting 已有 pane 時，按原退避等待不扣次數，上限 10 分鐘。逾時扣一次並重新起算，次數用完通知 AGM。補完領取時將期限延至至少一小時後，過期掃描不得用舊快照結案（見 `TestExpiredPromoteWaitsForRecoveryBudget`、`TestPromoteClaimInvalidatesStaleExpiryAndKeepsIdleTimeout`） | 把 starting 當作已啟動，直接退休 child | 固定 |
 | host | `runtime_override` 非表、浮點超過 2^53 拒收；`nan` 拒寫 | 收下、整份重寫 | 固定 |
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
-| bots | `relay_requests` 的時間溢位回 500 並記 log | panic | 固定，測試見 B-18 |
+| bots | `relay_requests` 的日期溢位回 500 並記 log | 日期溢位時 panic | 負值在 Go 與 Rust 均採預設 7200 秒，見 B-18 |
 | bots | 增聘建好 bot 後，角色／track／fork_from 用與請求脫鉤的 ctx 寫完；後兩步失敗回 409 `bot_created_member_setup_failed` 帶 `bot_id`、`name` 並說明不要原樣重送 | 斷線留下預設 `executor`；錯誤叫人重送又得 409 名稱已使用 | 固定 |
 | bots | 轉成員收回失敗記 error log（含 bot id）；重送時設定檔同專案已有同一 id 就跳過新增、直接補做 DB 收回；失敗時只回滾本次新增且設定檔未變的項目，期間有任何修改就保留；id 只在別的專案時不跳過，照舊走新增 | 收回失敗無紀錄，重送永遠回 `member_config_failed`，只能手改設定檔 | 固定 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
@@ -380,6 +381,7 @@
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
 | life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
 | proj | PATCH `handed_off_to` 或 `role_policy` 帶 `null` 會清除，並檢查權限；收回後排立即對帳 | 修正合入前把 `null` 當作未提供；修正後收回時排對帳 | 暫時不同，見 #2574 |
+| host | 對帳或 herdr 維護收尾遇到同一 child 有未完成的 promote intent，或仍受 promote 保護，就保留 child 與草稿；即使 intent 失敗、回滾或已清掃，仍保護被停下來等待接續的 child，退休交易內也複查 | 直接收掉 child | 固定，測試見 `TestReconcileKeepsChildWithOpenPromote`、`TestRetireRechecksPromoteBeforeWriting`、`TestHerdrMaintenanceCloseKeepsChildWithOpenPromote`、`TestPromoteRollbackKeepsTheDraftThroughReconcileAndCanBeResent`、`TestFirstPromoteOfStoppedChildKeepsDraftThroughReconcileAndCanBeResent` |
 
 ## 11. 等 Rust 建置恢復才能做
 
@@ -397,6 +399,8 @@
 
 | 項目 | 現況 | 位置 |
 |---|---|---|
+| `[server]` 啟動設定 | 目前 Go 入口依 `--port` 與 `--data-dir` 啟動，不以設定檔的 `listen`、`data_dir` 決定監聽與資料目錄；Rust 會採用設定。Go 正式模式入口尚未啟用，接線時須一併處理 | `C/main.go`；Rust `daemon/src/serve.rs`、`daemon/src/startup.rs` |
+| `[golden]` 錄製設定 | 開發用途，Go daemon 刻意不接 `record_dir`、`redact_content`、`trace`；Rust 開機會依設定啟用。Go hook 的環境變數錄製另有接線 | `I/config/section_golden.go`；Rust `daemon/src/serve.rs` |
 | 重置券防重紀錄 | 待確認券與冪等鍵只存在行程記憶體；daemon 重啟後紀錄歸零，再次按下時無法沿用先前的防重資訊 | `I/api/quotaapi/writes.go` |
 | 遠端清理收到空字串或空白實例名 | 不拒絕：空字串落到預設根、空白拼進路徑。正常啟動只會產生有效名稱，Rust 底層相同 | `I/hosts/hosts.go`、`I/runners/remotetrash` |
 | 認領 intent 只看開機代號不同 | 認不出另一個行程是否還活著；兩個正式 daemon 共寫同一個 DB 會互搶，切換時要確保只有一個寫入者 | `I/intents/sql.go` |
@@ -433,6 +437,7 @@
 | 影子模式的憑證處理 | 影子模式下的憑證處理與正式環境有交會。修正憑證處理尚未併入 stage1，見第 13 節（細節見工單） | `internal/auth/principal.go`、`internal/shadow/` |
 | macOS 無 kqueue 時本機 git 逾時只殺首領行程 | 沒有 kqueue 時，逾時只殺首領行程，子行程可能殘留。記下不擋 | `internal/hostexec/run.go`、`internal/hostexec/proc_unix.go` |
 | bot 軟刪除後同主機仍讀 agy 工作階段 | bot 軟刪除後，同主機仍會讀取 agy 工作階段；Go 與 Rust 相同 | `cmd/agents-managerd-go/wire_lifecycle_sendrest.go:123` |
+| 建置主機舊格式密碼切換後要重新輸入一次 | 切換到 Go 後，建置主機舊格式的密碼記錄認不得，要重新輸入一次；屬一次性動作，不是錯誤 | `internal/api/buildremote/put.go`、`internal/cmd/remotecargo/auth.go` |
 
 ## 13. 上正式環境前必須合入
 
@@ -440,7 +445,6 @@
 
 | 項目 | 不修的後果 | 分支 |
 |---|---|---|
-| 憑證處理 | 修正憑證處理 | `go/s1-q24-child-routes` |
-| Claude 舊大型對話續接選單 | 新版三選項選單認不得，啟動卡住（#2488） | `go/s1-q25-resume-menu` |
 | 正式接線起不了 bot | 本機代號、Clients、AgentPrompt 三處沒接，切換後 Go 原樣無法啟動任何 bot（影子測不到） | `go/s1-live-mainline` |
 | 對話倒回沒接線 | 正式模式下對話倒回功能無法使用（影子測不到） | `go/s1-rewind-wiring` |
+| 正式模式主幹未接 | Go 單獨跑不起來：正式模式總開關還關著，沒有正式組裝路徑，影子以外都無法使用（影子測不到） | `go/s1-live-core` 與其他 `go/s1-live-*` |

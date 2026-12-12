@@ -34,8 +34,12 @@ func (f liveJudgeRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func fakeLiveJudge(transport ports.APIHTTPPort) LiveLLM {
+	return fakeLiveJudgeAt("https://judge.example.test/v1/systemone", transport)
+}
+
+func fakeLiveJudgeAt(endpoint string, transport ports.APIHTTPPort) LiveLLM {
 	c := ports.DefaultJudgeConfig()
-	c.Endpoint = "https://judge.example.test/v1/systemone"
+	c.Endpoint = endpoint
 	c.KeyFile = "/fake/judge-key"
 	c.TimeoutMS = 5000
 	return LiveLLM{Config: portstest.NewFakeConfigReader(ports.ConfigSnapshot{Judge: c}), Keys: liveJudgeKeyReader{}, HTTP: transport}
@@ -158,4 +162,61 @@ func TestLiveJudgeLeavesIndependentRequestsConcurrent(t *testing.T) {
 	}
 	close(release)
 	wg.Wait()
+}
+
+func TestLiveJudgeAcceptsHTTPSAndLoopbackHTTP(t *testing.T) {
+	for _, endpoint := range []string{
+		"https://judge.example.test/v1/systemone",
+		"http://localhost:8765/v1/systemone",
+		"http://LOCALHOST:8765/v1/systemone",
+		"http://127.0.0.42:8765/v1/systemone",
+		"http://[::1]:8765/v1/systemone",
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			calls := 0
+			live := fakeLiveJudgeAt(endpoint, liveJudgeRoundTrip(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				calls++
+				if r.URL.String() != strings.Replace(endpoint, "LOCALHOST", "localhost", 1) || r.Header.Get("Authorization") != "Bearer "+fakeJudgeKey {
+					t.Fatal("wrong judge request")
+				}
+				return judgeResponse(http.StatusOK, "{}"), nil
+			}))
+			if _, err := live.Evaluate(t.Context(), ports.JudgeRequest{Body: []byte("{}")}); err != nil || calls != 1 {
+				t.Fatalf("want one successful request, got %d, err=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestLiveJudgeRejectsNonLoopbackHTTPBeforeSendingCredentials(t *testing.T) {
+	for _, tc := range []struct{ name, host string }{
+		{"hostname", "judge.example.test"},
+		{"IPv4", "192.0.2.10"},
+		{"IPv6", "[2001:db8::1]"},
+		{"unspecified", "0.0.0.0"},
+		{"misleading localhost prefix", "localhost.example.test"},
+		{"localhost with trailing dot", "localhost."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			endpoint := "http://" + tc.host + "/v1/systemone?secret=" + fakeJudgeKey
+			calls := 0
+			live := fakeLiveJudgeAt(endpoint, liveJudgeRoundTrip(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				calls++
+				return judgeResponse(http.StatusOK, "{}"), nil
+			}))
+			got, err := live.Evaluate(t.Context(), ports.JudgeRequest{Body: []byte("{}")})
+			if calls != 0 || len(got.Body) != 0 {
+				t.Fatalf("a rejected endpoint must not reach the transport: calls=%d", calls)
+			}
+			if err == nil || strings.Contains(err.Error(), fakeJudgeKey) || strings.Contains(err.Error(), tc.host) {
+				t.Fatal("the endpoint must be rejected without revealing credentials or the endpoint")
+			}
+			var pe *ports.PortError
+			if !errors.As(err, &pe) || pe.Kind != ports.PortInvalidInput {
+				t.Fatalf("want invalid input, got %T", err)
+			}
+		})
+	}
 }

@@ -82,11 +82,11 @@ func TestBrowserOriginAndLanHostAreServedByGo(t *testing.T) {
 				t.Fatalf("%s %v = %d %s", path, c, w.Code, w.Body)
 			}
 		}
-		if w := send("GET", path, "127.0.0.1", "X-AM-Child-Token", "x"); w.Code != http.StatusTeapot {
+		if w := send("GET", path, "127.0.0.1", "X-AM-Child-Token", "x"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "child_scope_denied") {
 			t.Fatalf("child on %s = %d", path, w.Code)
 		}
 	}
-	if len(up.seen) != 2 {
+	if len(up.seen) != 0 {
 		t.Fatal(up.seen)
 	}
 }
