@@ -148,10 +148,10 @@ func sweepCore(t *testing.T, screen string) *core {
 	t.Helper()
 	c := shadowCore(t, nil)
 	seedRunningBot(t, c)
-	observe, retain := c.events.in.ObserveRunScreen, c.events.in.RetainRunState
+	observe, retainRuns, retainBots := c.events.in.ObserveRunScreen, c.events.in.RetainRunState, c.events.in.RetainBotState
 	wireStatusInputs(t, c)
 	fillEventInputs(t, c)
-	c.events.in.ObserveRunScreen, c.events.in.RetainRunState = observe, retain
+	c.events.in.ObserveRunScreen, c.events.in.RetainRunState, c.events.in.RetainBotState = observe, retainRuns, retainBots
 	c.events.runtime = nil
 	c.loops = slices.DeleteFunc(c.loops, func(l loop) bool { return knownLoops[l.name] == "W8" })
 	if err := wireEvents(c); err != nil {

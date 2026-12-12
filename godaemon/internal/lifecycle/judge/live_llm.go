@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -48,6 +50,14 @@ func (l LiveLLM) Evaluate(ctx context.Context, req ports.JudgeRequest) (ports.Ju
 	post, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(req.Body))
 	if err != nil || (post.URL.Scheme != "https" && post.URL.Scheme != "http") || post.URL.Host == "" || post.URL.User != nil {
 		return empty, ports.NewPortError(ports.PortInvalidInput, "invalid judge endpoint")
+	}
+	if host := post.URL.Hostname(); post.URL.Scheme == "http" {
+		if strings.EqualFold(host, "localhost") {
+			post.URL.Host = strings.Replace(post.URL.Host, host, "localhost", 1)
+			post.Host = post.URL.Host
+		} else if !net.ParseIP(host).IsLoopback() {
+			return empty, ports.NewPortError(ports.PortInvalidInput, "invalid judge endpoint")
+		}
 	}
 	post.Header.Set("Authorization", "Bearer "+key)
 	post.Header.Set("Content-Type", "application/json")
