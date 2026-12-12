@@ -37,7 +37,7 @@ func init() {
 	deps.RouteWrite(http.MethodPost, base+"/github/refresh", group, deps.UserAndBot, serve(refresh))
 	deps.RouteGroup(base+"/submodules", group, deps.UserAndBot, serve(submodules))
 	deps.RouteGroup(base+"/issues", group, deps.UserAndBot, serve(issues))
-	deps.RouteGroup(base+"/issues/{number}", group, deps.UserAndBot, serve(issue))
+	deps.RouteGroup(base+"/issues/{number}", group, deps.UserAndBot, issueRoute(serve(issue)))
 }
 
 type endpoint func(r *http.Request, d *gh.Detector, projectID string) (body any, e *gh.Error, forward bool)
