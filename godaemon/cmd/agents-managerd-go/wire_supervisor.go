@@ -4,7 +4,9 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostwire"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/supwire"
@@ -18,6 +20,43 @@ func wireSupervisor(c *core) error {
 	w, err := supwire.Build(supwire.Config{
 		Sources: supwire.Sources{Store: c.store, Mode: c.rt.Mode, Clock: c.rt.Clock, Background: func() supwire.BackgroundCounts { return c.bgCounts },
 			HostIDs: func() supwire.HostIdentities { return c.hosts.identities },
+			Prompter: func() supwire.Prompter {
+				if c.lcSend.send == nil || c.lcSend.send.Orchestrator == nil {
+					return nil
+				}
+				return c.lcSend.send.Orchestrator
+			},
+			Queue: func() supwire.Queue {
+				if c.lcSend.send == nil || c.lcSend.send.Queue == nil {
+					return nil
+				}
+				return c.lcSend.send.Queue
+			},
+			Starter: func() supwire.Starter {
+				if c.lcRun.start == nil {
+					return nil
+				}
+				return c.lcRun.start
+			},
+			Stopper: func() supwire.Stopper {
+				if c.lcRun.stop == nil {
+					return nil
+				}
+				return c.lcRun.stop
+			},
+			QuotaStore: func() supwire.QuotaStore {
+				if c.run.quotaStore == nil {
+					return nil
+				}
+				return c.run.quotaStore
+			},
+			BotConnected:    c.hosts.sessions.BotConnected,
+			HostConnected:   hostwire.EventSessions{Sessions: c.hosts.sessions}.HostConnected,
+			DaemonConnected: func() bool { return c.rt.DaemonConnection != nil && c.rt.DaemonConnection.DaemonConnected() },
+			ReleaseTriage: func() (config.ReleaseTriageCfg, error) {
+				cfg, err := c.hosts.cfg.Get()
+				return cfg.ReleaseTriage, err
+			},
 		},
 		Hosts:       c.hostLinks,
 		Guards:      c.guardPending,

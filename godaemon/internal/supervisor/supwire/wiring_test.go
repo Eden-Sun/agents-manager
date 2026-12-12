@@ -326,7 +326,7 @@ func TestWhatIsNotPortedNeverReportsSuccess(t *testing.T) {
 	if err := w.Probes.PrimaryKeepWarmTick(e.ctx); !errors.Is(err, ErrNotPorted) {
 		t.Errorf("PrimaryKeepWarmTick = %v", err)
 	}
-	if _, err := NewBotLamp(ports.ModeReplay).BotLamp(e.ctx, "bot", nil); !errors.Is(err, ErrNotPorted) {
+	if _, err := NewBotLamp(Sources{}).BotLamp(e.ctx, "bot", nil); err == nil {
 		t.Errorf("BotLamp = %v", err)
 	}
 	if err := w.Segments.CoalescePatrol(e.ctx); err != nil {

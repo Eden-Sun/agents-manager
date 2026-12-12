@@ -26,6 +26,7 @@ type Segments struct {
 	mu          sync.Mutex
 	unavailable string
 	skipped     sync.Map
+	keepWarm    sync.Once
 }
 
 var _ controller.Segments = (*Segments)(nil)
@@ -109,5 +110,7 @@ func (s *Segments) IdleSleep(ctx context.Context) {
 }
 
 func (s *Segments) PrimaryKeepWarm(context.Context) {
-	s.skip("primary_keep_warm", "runners::primary_keep_warm::tick")
+	s.keepWarm.Do(func() {
+		s.log().Info("the keep-warm loop drives the primary keep-warm sweep; the supervisor tick does not run it again")
+	})
 }
