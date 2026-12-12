@@ -172,8 +172,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     軟刪寫不進去的 child 由 intent 的背景重試補完（取代各路徑自己的記憶體重試 task），5 次用完 `failed`＋AGM inbox；目錄清不掉不算補不成（`kept_dirs`／開機清掃／`remote_purge` 各有帳）。
     開機恢復也驗證 bot 快照；缺少或格式錯誤時保留 intent 供重試，不能把它當空清單並標記完成。
     **已接線：`promote`**（#248）：停 child（回不去的一步）之前先 commit intent（payload＝新 bot id、名字、模型、session、複製了哪些檔）；承諾點＝目標 user bot 進 config。
-    開機（`promote_intents::recover_host`）檢查：child 還在跑＝停 child 從沒發生→收回複製、`abandoned`（可原樣重送）；child 已停／已收掉→**往前補完、不回滾**
-    （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；補不成 5 次 `failed`＋AGM inbox。handler 活著時的失敗仍照原樣回滾並收成 `abandoned`。
+    開機（`promote_intents::recover_host`）遇到已進入收回的 intent，或 child 還在跑，會收回升級並保留對話副本。其餘情況往前補完
+    （目標 bot 沒建就建、沒種 session 就種、沒起過就 native resume 起、收掉 child），每步先驗世界；往前補不成 5 次 `failed`＋AGM inbox。收回時須先確認新 bot 停止；未確認就保留 intent 供重試，完成後才記 `abandoned`（可原樣重送）。
     「沒起過」＝這顆除了種下的那列之外沒有別的 run；種下的那列以 `started_at = ended_at` 認，所以兩欄**必須綁同一個時間戳**（`promote_intents::seed_session_run`，handler 與補完共用）——各取一次 `now()` 跨毫秒時會被當成「起過了」而跳過 resume、直接記 `done`（#401）。
     **只是紀錄：`retire_child`**（#554，v22）：child 退役（§6.5a 的 `child_retire`）當下就做完、沒有補做這回事，直接寫一列 `done`（`intents::record_done`），
     跟 `deleted_at` 同一個交易——寫不進去就不退役。存在只為了事後（例如換版腳本）查得到是誰、為什麼收掉的；payload 與 `cause` 的判準見 §6.5a。一樣 24 小時後由清掃收掉。
@@ -3512,6 +3512,7 @@ max_input_chars={n}
 - 新 bot 的 cwd 是專案路徑，不是 child 的 worktree，CLI 只會去新 cwd 對應的 projects 目錄找，所以 transcript **複製**過去（來源留著；目標已有內容不同的同名檔就拒絕，相同視為上次留下的）。
 - 停機前的複製是預檢與 staging；確認 child 已停止後，必須再次讀取來源並確認它是完整、穩定的 JSONL，再把這次 promote 建立且 inode 身份未變的 staged 檔原子更新成最終副本，之後才建 bot、seed 與 resume。intent 保存來源路徑及來源／staged 檔案身份，開機 recovery 在 seed 前執行相同的最終同步；舊 intent 沒有 ownership 身份時，只能在目的內容已等於來源時完成，不覆寫來源不同或非本次建立的目的檔。最終讀取失敗、來源變動、資料不完整或 staged 檔被替換時，不宣稱 promote 成功，留 intent 供 recovery 重試。
 - 順序把不可逆的一步排最後：驗證 → 找 session → 預先複製 → 停 child（先把 session 記在它的 run 上，停不掉就收回複製）→ 最終同步 → 建 user bot（設定從 child 帶、`inject_hooks` 開、`autostart` 關）並種下 `native_session_id` → `resume_native`＋`resume_required` 啟動 → 收 child 紀錄。啟動失敗把新 bot 與複製收回；child 已停、紀錄與 session 還在，同一個請求可再送。
+- 升級收回時，本次曾建立真正的 run／pane、無法確認啟動歷史，或由 daemon 重啟接手收回，都會改名保留本次的對話副本與附屬目錄。只有當場確定從未啟動的新 bot，才會刪除本次的副本。
 - 預設名字沿用 child，但同專案 live 名字唯一、child 自己還占著，所以預設是 `<名>-1`；明給的名字撞名就 409。
 
 ### 6.11 閒置太久就收起來，只留 resume（AGM 巡檢，2026-09-17）

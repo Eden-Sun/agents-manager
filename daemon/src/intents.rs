@@ -17,6 +17,8 @@ use std::future::Future;
 /// 補做失敗最多試幾次就放棄（使用者 2026-09-20 裁示：重試幾次就放棄、不無限重試）。
 pub const MAX_ATTEMPTS: i64 = 5;
 
+pub(crate) const PROMOTE_ROLLBACK_STEP: &str = "rollback";
+
 /// Narrow composition port for atomically notifying the supervisor when an intent fails.
 pub trait IntentFailureInbox: Send + Sync {
     fn push_failed<'a>(
@@ -314,10 +316,11 @@ pub async fn fail(pool: &SqlitePool, id: &str, err: &str) -> Result<bool> {
 pub async fn fail_and_notify(pool: &SqlitePool, id: &str, err: &str) -> Result<bool> {
     let Some(i) = get(pool, id).await? else { return Ok(false) };
     let mut tx = pool.begin().await?;
-    let n = sqlx::query("UPDATE intents SET status = 'failed', last_error = ?, updated_at = ? WHERE id = ? AND status IN ('pending','running')")
+    let n = sqlx::query("UPDATE intents SET status = 'failed', last_error = ?, updated_at = ? WHERE id = ? AND status IN ('pending','running') AND NOT (kind = 'promote' AND COALESCE(step, '') = ?)")
         .bind(err)
         .bind(crate::db::now())
         .bind(id)
+        .bind(PROMOTE_ROLLBACK_STEP)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -398,6 +401,9 @@ pub async fn expire_overdue(pool: &SqlitePool, now: &str, boot: &str, known_host
     let hard_cutoff = (chrono::Utc::now() - chrono::Duration::seconds(HARD_TTL_SECS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let mut out = Vec::new();
     for i in open(pool).await? {
+        if i.kind == "promote" && i.step.as_deref() == Some(PROMOTE_ROLLBACK_STEP) {
+            continue;
+        }
         let overdue = crate::db::cmp_ts(&i.expires_at, now).is_le();
         let why = if crate::db::cmp_ts(&i.created_at, &hard_cutoff).is_le() {
             Some(format!("still not completed {} days after it was committed; giving up", HARD_TTL_SECS / 86_400))

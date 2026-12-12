@@ -133,19 +133,22 @@ async fn locate_recorded(app: &impl crate::capabilities::Db, bot_id: &str) -> Re
 mod promote_undo;
 
 #[cfg(unix)]
-pub(crate) fn undo_created(created: &[PathBuf], dest: &FsPath, source: &FsPath) {
-    promote_undo::undo_created(created, dest, source, db::ulid);
+pub(crate) fn undo_created(created: &[PathBuf], dest: &FsPath, preserve: bool) -> std::io::Result<()> {
+    promote_undo::undo_created(created, dest, preserve, db::ulid)
 }
 
 #[cfg(not(unix))]
-pub(crate) fn undo_created(_created: &[PathBuf], _dest: &FsPath, _source: &FsPath) {}
+pub(crate) fn undo_created(created: &[PathBuf], _dest: &FsPath, _preserve: bool) -> std::io::Result<()> {
+    if created.is_empty() {
+        return Ok(());
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "trusted transcript rollback is unavailable"))
+}
 
 #[derive(Debug, Default)]
 struct Staged {
-    /// 這次真的新建的檔（收回時只刪這些）。
     created: Vec<PathBuf>,
     dest: PathBuf,
-    source: PathBuf,
     source_identity: Option<FileIdentity>,
     dest_identity: Option<FileIdentity>,
 }
@@ -186,8 +189,8 @@ fn file_version(file: &std::fs::File) -> std::io::Result<FileVersion> {
 }
 
 impl Staged {
-    fn undo(&self) {
-        undo_created(&self.created, &self.dest, &self.source);
+    fn undo(&self, preserve: bool) -> std::io::Result<()> {
+        undo_created(&self.created, &self.dest, preserve)
     }
 }
 
@@ -196,8 +199,6 @@ impl Staged {
 #[cfg(unix)]
 fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result<Staged, LcError> {
     use lifecycle::transcript_stage as ts;
-    let dest = dest_dir.join(format!("{session_id}.jsonl"));
-    let mut staged = Staged { created: vec![], dest: dest.clone(), source: src.to_path_buf(), source_identity: None, dest_identity: None };
     let bad = |e: std::io::Error| refuse("transcript_copy_failed", json!({"message": e.to_string()}));
     if !ts::is_claude_transcript(src) {
         return Err(refuse("transcript_copy_failed", json!({"message": "來源不是 projects/<cwd>/<id>.jsonl 的一般檔"})));
@@ -209,6 +210,14 @@ fn stage_transcript(src: &FsPath, dest_dir: &FsPath, session_id: &str) -> Result
     let Some(cwd_key) = dest_dir.file_name() else { return Err(refuse("transcript_copy_failed", json!({"message": "目的 cwd 不存在"}))) };
     let parts = [std::ffi::OsStr::new("projects"), cwd_key];
     let dest_fd = crate::trusted_open::create_private_bound_dirs(config_dir, &parts).map_err(bad)?;
+    let canonical_dir = std::fs::canonicalize(dest_dir).map_err(bad)?;
+    let dest_dir = canonical_dir.as_path();
+    let dest = dest_dir.join(format!("{session_id}.jsonl"));
+    let canonical_parent = promote_undo::parent(&dest).map_err(bad)?;
+    if file_identity(&dest_fd).map_err(bad)? != file_identity(&canonical_parent).map_err(bad)? {
+        return Err(refuse("transcript_copy_failed", json!({"message": "目的目錄在 staging 時改變"})));
+    }
+    let mut staged = Staged { dest: dest.clone(), ..Default::default() };
     let src_fd = crate::transcript_read::open_regular(src).map_err(bad)?;
     staged.source_identity = Some(file_identity(&src_fd).map_err(bad)?);
     let dest_name = dest.file_name().ok_or_else(|| refuse("transcript_copy_failed", json!({"message": "目的 transcript 名稱不存在"})))?;
@@ -310,14 +319,7 @@ pub(crate) fn finalize_staged_transcript(
     if source_identity.is_some_and(|identity| identity != before.identity) {
         return Err(refuse("transcript_copy_failed", json!({"message": "來源 transcript 身份在 staging 後改變"})));
     }
-    let Some(dest_dir) = dest.parent() else { return Err(refuse("transcript_copy_failed", json!({"message": "目的 transcript 沒有目錄"}))) };
-    let Some(projects_dir) = dest_dir.parent().filter(|p| p.file_name() == Some(std::ffi::OsStr::new("projects"))) else {
-        return Err(refuse("transcript_copy_failed", json!({"message": "目的目錄不是 projects/<cwd>"})));
-    };
-    let Some(config_dir) = projects_dir.parent() else { return Err(refuse("transcript_copy_failed", json!({"message": "目的 projects 沒有帳號根目錄"}))) };
-    let Some(cwd_key) = dest_dir.file_name() else { return Err(refuse("transcript_copy_failed", json!({"message": "目的 cwd 不存在"}))) };
-    let parts = [std::ffi::OsStr::new("projects"), cwd_key];
-    let dest_fd = crate::trusted_open::open_bound_dir(config_dir, &parts, None).map_err(bad)?;
+    let dest_fd = promote_undo::parent(dest).map_err(bad)?;
     let dest_name = dest.file_name().ok_or_else(|| refuse("transcript_copy_failed", json!({"message": "目的 transcript 名稱不存在"})))?;
     let existing = crate::trusted_open::open_entry_in(&dest_fd, dest_name).map_err(bad)?;
     let current_identity = file_identity(&existing).map_err(bad)?;
@@ -404,15 +406,74 @@ async fn checkpoint_session(app: &impl crate::capabilities::Db, r: &db::Run, loc
     }
 }
 
-/// 新 bot 起來之後才失敗的收回：停掉它、從 config 拿掉、複製的檔刪掉。回傳是否收乾淨。
-async fn roll_back_new_bot(app: &Arc<App>, new_id: &str, staged: &Staged) -> bool {
-    let stopped = lifecycle::stop_bot(app, new_id).await.is_ok();
-    let removed = crate::projection::delete_from_config(&app.cfg, &app.db, crate::projection::DeleteTarget::Bot(new_id)).await;
-    if stopped && removed.is_ok() {
-        staged.undo();
+async fn started_or_unknown(pool: &sqlx::SqlitePool, new_id: &str, seed_id: &str) -> bool {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM runs WHERE bot_id = ? AND NOT COALESCE(
+             id = ? AND state = 'stopped' AND started_at = ended_at
+             AND pane_id IS NULL AND workspace_id IS NULL AND tab_id IS NULL, 0))",
+    )
+    .bind(new_id)
+    .bind(seed_id)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(true)
+}
+
+async fn confirm_failed_launches_stopped(app: &Arc<App>, new_id: &str) -> Result<(), String> {
+    let runs = sqlx::query_as::<_, db::Run>(
+        "SELECT * FROM runs WHERE bot_id = ? AND state = 'exited' AND exit_reason IS NULL AND pane_id IS NOT NULL",
+    )
+    .bind(new_id)
+    .fetch_all(&app.db)
+    .await
+    .map_err(|e| e.to_string())?;
+    for run in runs {
+        let Some(pane) = run.pane_id.as_deref() else { continue };
+        let client = app.herdr_for_run(&run).await.ok_or_else(|| "cannot confirm the failed launch stopped".to_string())?;
+        if client.pane_get(pane).await.map_err(|e| e.to_string())?.is_some_and(|pane| pane.agent.is_some()) {
+            return Err("a pane from a failed launch still has an agent".into());
+        }
     }
+    Ok(())
+}
+
+pub(crate) fn roll_back_new_bot<'a>(
+    app: &'a Arc<App>, new_id: &'a str, created: &'a [PathBuf], dest: &'a FsPath, seed_id: Option<&'a str>,
+) -> impl std::future::Future<Output = Result<(), String>> + 'a {
+    Box::pin(roll_back_new_bot_body(app, new_id, created, dest, seed_id))
+}
+
+async fn roll_back_new_bot_body(
+    app: &Arc<App>, new_id: &str, created: &[PathBuf], dest: &FsPath, seed_id: Option<&str>,
+) -> Result<(), String> {
+    if cfg!(not(unix)) && !created.is_empty() {
+        return undo_created(created, dest, true).map_err(|e| e.to_string());
+    }
+    let lock = app.bot_lock(new_id).await;
+    let _g = lock.lock().await;
+    let preserve = match seed_id {
+        Some(seed) => started_or_unknown(&app.db, new_id, seed).await,
+        None => true,
+    };
+    if db::active_run(&app.db, new_id).await.map_err(|e| e.to_string())?.is_some() {
+        lifecycle::stop_bot_locked(app, new_id).await.map_err(|e| format!("{e:?}"))?;
+        if db::active_run(&app.db, new_id).await.map_err(|e| e.to_string())?.is_some() {
+            return Err("the promoted bot is still running".into());
+        }
+    }
+    confirm_failed_launches_stopped(app, new_id).await?;
+    match crate::projection::delete_from_config(&app.cfg, &app.db, crate::projection::DeleteTarget::Bot(new_id)).await {
+        Ok(_) => {}
+        Err(e) if e.is::<crate::projection::NotInConfig>()
+            && db::bot(&app.db, new_id).await.map_err(|x| x.to_string())?.is_none_or(|bot| bot.deleted_at.is_some()) => {}
+        Err(e) => return Err(format!("cannot remove the promoted bot: {e:#}")),
+    }
+    let (created, dest) = (created.to_vec(), dest.to_path_buf());
+    tokio::task::spawn_blocking(move || undo_created(&created, &dest, preserve))
+        .await.map_err(|e| e.to_string())?
+        .map_err(|e| format!("cannot recover the staged transcript: {e}"))?;
     app.emit("bot_changed", json!({"bot_id": new_id})).await;
-    stopped && removed.is_ok()
+    Ok(())
 }
 
 /// 升級出來的 user bot 的設定（設定從 child 帶：模型、強度、身份；args 不帶——那是收編時看到的舊 argv）。
@@ -522,6 +583,13 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     let model = requested_model.map(|m| crate::models::canonical_model("claude", m).to_string());
     let effort = crate::config::normalize_effort("claude", req.effort.as_deref().or(child.effort.as_deref())).map_err(LcError::Bad)?;
 
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM intents WHERE kind = 'promote' AND subject_id = ? AND status IN ('running','pending'))",
+    ).bind(&id).fetch_one(&app.db).await.map_err(up)?;
+    if pending {
+        return Err(LcError::Upstream("先前的升級仍在處理，稍後再試。".into()));
+    }
+
     let run = db::active_run(&app.db, &id).await.map_err(up)?;
     let located = match &run {
         Some(r) => locate_live(&app, r).await?,
@@ -539,6 +607,7 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     };
 
     let new_id = db::ulid();
+    let seed_id = db::ulid();
     let payload = json!({
         "child_id": id, "new_id": new_id, "project_id": child.project_id, "name": name, "model": model, "effort": effort,
         "session_id": located.session_id, "source": located.src.to_string_lossy(), "dest": staged.dest.to_string_lossy(),
@@ -548,7 +617,9 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     let intent = match crate::delete_intents::begin(&app, "promote", &id, LOCAL_HOST, &payload).await {
         Ok(i) => i,
         Err(e) => {
-            staged.undo();
+            if let Err(cleanup) = staged.undo(false) {
+                tracing::warn!(error = %cleanup, "could not clean up the staged transcript");
+            }
             return Err(e);
         }
     };
@@ -557,15 +628,13 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
 
     if let Some(r) = &run {
         if let Err(why) = checkpoint_session(&app, r, &located).await {
-            staged.undo();
-            crate::delete_intents::abandon(&app, &intent, "checkpoint failed; rolled back").await;
-        return Err(refuse("promote_checkpoint_failed", json!({"message": why, "child_stopped": false})));
+            crate::promote_intents::rollback_now(&app, &intent, &new_id, &staged.created, &staged.dest, &seed_id).await;
+            return Err(refuse("promote_checkpoint_failed", json!({"message": why, "child_stopped": false})));
         }
         let stopped = lifecycle::stop_bot_locked(&app, &id).await;
         let still = db::active_run(&app.db, &id).await;
         if stopped.is_err() || !matches!(still, Ok(None)) {
-            staged.undo();
-        crate::delete_intents::abandon(&app, &intent, "stop failed; rolled back").await;
+            crate::promote_intents::rollback_now(&app, &intent, &new_id, &staged.created, &staged.dest, &seed_id).await;
             return Err(refuse("stop_failed", json!({"message": "子 agent 停不掉，什麼都沒動。"})));
         }
     }
@@ -606,15 +675,14 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     };
     drop(identity_admit);
     if let Err(e) = created {
-        staged.undo();
-        crate::delete_intents::abandon(&app, &intent, "create failed; rolled back").await;
+        crate::promote_intents::rollback_now(&app, &intent, &new_id, &staged.created, &staged.dest, &seed_id).await;
         return Err(refuse("promote_create_failed", json!({"message": e.to_string(), "child_stopped": run.is_some()})));
     }
 
     #[cfg(test)]
     crate::race_point::hit("promote_after_create", &id).await;
 
-    let seeded = crate::promote_intents::seed_session_run(&app.db, &id, &new_id, &located.session_id, &staged.dest.to_string_lossy()).await;
+    let seeded = crate::promote_intents::seed_session_run(&app.db, &id, &new_id, &seed_id, &located.session_id, &staged.dest.to_string_lossy()).await;
     let mut failure: Option<String> = seeded.err().map(|e| e.to_string());
     let mut run_id = None;
     if failure.is_none() {
@@ -624,8 +692,7 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
         }
     }
     if let Some(why) = failure {
-        let rolled_back = roll_back_new_bot(&app, &new_id, &staged).await;
-        crate::delete_intents::abandon(&app, &intent, "start failed; rolled back").await;
+        let rolled_back = crate::promote_intents::rollback_now(&app, &intent, &new_id, &staged.created, &staged.dest, &seed_id).await;
         return Err(refuse(
             "promote_start_failed",
             json!({"message": why, "child_stopped": run.is_some(), "rolled_back": rolled_back}),
@@ -655,8 +722,7 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
         }
     }
     if let Err(why) = retired {
-        let rolled_back = roll_back_new_bot(&app, &new_id, &staged).await;
-        crate::delete_intents::abandon(&app, &intent, "child not removed; rolled back").await;
+        let rolled_back = crate::promote_intents::rollback_now(&app, &intent, &new_id, &staged.created, &staged.dest, &seed_id).await;
         return Err(refuse("promote_child_not_removed", json!({"message": why, "child_id": id, "rolled_back": rolled_back})));
     }
     lifecycle::purge_bot_dir(&app, &id, LOCAL_HOST).await;
@@ -678,7 +744,7 @@ async fn promote_detached(app: Arc<App>, id: String, req: PromoteReq) -> Result<
     Ok(response)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::testing::{env, Env};
@@ -725,11 +791,11 @@ mod tests {
 
     impl Rig {
         fn src(&self) -> PathBuf {
-            self.dir.join("projects").join(cwd_key(CHILD_CWD)).join(format!("{SID}.jsonl"))
+            self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone()).join("projects").join(cwd_key(CHILD_CWD)).join(format!("{SID}.jsonl"))
         }
         fn dest(&self) -> PathBuf {
             let repo = std::fs::canonicalize(&self.e.repo).unwrap_or_else(|_| self.e.repo.clone());
-            self.dir.join("projects").join(cwd_key(&repo.to_string_lossy())).join(format!("{SID}.jsonl"))
+            self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone()).join("projects").join(cwd_key(&repo.to_string_lossy())).join(format!("{SID}.jsonl"))
         }
     }
 
@@ -1263,7 +1329,7 @@ mod tests {
     /// 收回時停不下來（`stopping` 寫不進 DB、agent 還在跑）：`roll_back_new_bot` 不能回報「收乾淨」，
     /// 不然呼叫端會把 `rolled_back: true` 當成真的，而且 `abandon` 之後沒有任何東西會再停它。
     #[tokio::test]
-    async fn a_rollback_that_could_not_stop_the_new_bot_is_not_reported_as_rolled_back() {
+    async fn a_rollback_that_cannot_stop_keeps_its_intent_and_preserves_on_retry() {
         let r = rig(true).await;
         let app = r.e.app.clone();
         let new_id = db::ulid();
@@ -1290,20 +1356,125 @@ mod tests {
             .await
             .unwrap();
 
-        let staged = Staged { created: vec![], dest: r.dest(), ..Staged::default() };
-        let rolled_back = roll_back_new_bot(&app, &new_id, &staged).await;
+        let staged = stage_transcript(&r.src(), r.dest().parent().unwrap(), SID).unwrap();
+        let expected = std::fs::read(&staged.dest).unwrap();
+        let payload = json!({
+            "new_id": new_id,
+            "dest": staged.dest,
+            "created": staged.created,
+        });
+        let intent = crate::delete_intents::begin(&app, "promote", &r.child, LOCAL_HOST, &payload).await.unwrap();
+        let seed_id = db::ulid();
+        let rolled_back = crate::promote_intents::finish_rollback(&app, &intent, &new_id, &staged.created, &staged.dest, Some(&seed_id)).await.is_ok();
         assert!(!rolled_back, "停不下來的新 bot 不能算已收回：agent 還在跑");
+        assert!(db::active_run(&app.db, &new_id).await.unwrap().is_some());
+        assert_eq!(cfg_bot_names(&r).await, vec!["kid-top"]);
+        assert_eq!(std::fs::read(&staged.dest).unwrap(), expected);
+        assert_eq!(intent_status(&app, &r.child).await, vec!["running"]);
+        assert!(!crate::intents::fail_and_notify(&app.db, &intent, "fixture timeout").await.unwrap());
+
+        sqlx::query("DROP TRIGGER refuse_stopping").execute(&app.db).await.unwrap();
+        use crate::runners::restart_intents::Outcome;
+        assert_eq!(crate::promote_intents::drive_once(&app, &intent).await, Outcome::Finished);
+        assert!(db::active_run(&app.db, &new_id).await.unwrap().is_none());
+        assert!(cfg_bot_names(&r).await.is_empty());
+        assert_eq!(intent_status(&app, &r.child).await, vec!["abandoned"]);
+        let kept = preserved_copies(&staged.dest);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), expected);
+        assert_eq!(crate::promote_intents::drive_once(&app, &intent).await, Outcome::Finished);
+        assert_eq!(preserved_copies(&staged.dest), kept);
+
+        let out = promote(&r, PromoteReq { name: Some("kid-top".into()), ..Default::default() }).await.unwrap();
+        assert_ne!(out["bot_id"].as_str(), Some(new_id.as_str()));
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), expected);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_run_with_a_live_agent_still_blocks_rollback() {
+        let r = rig(true).await;
+        let bot = crate::testing::claude_bot(&r.e.app, &r.e.project_id, "fixture-orphan").await;
+        let pane = "pane-fixture-orphan";
+        r.e.herdr.set_agent("fixture-orphan", pane, false);
+        r.e.herdr.know_pane(pane);
+        sqlx::query("INSERT INTO runs (id, bot_id, state, pane_id, herdr_session, started_at) VALUES (?,?,'exited',?,'test',?)")
+            .bind(db::ulid()).bind(&bot.id).bind(pane).bind(db::now())
+            .execute(&r.e.app.db).await.unwrap();
+        let staged = stage_transcript(&r.src(), r.dest().parent().unwrap(), SID).unwrap();
+        let expected = std::fs::read(&staged.dest).unwrap();
+
+        let err = roll_back_new_bot(&r.e.app, &bot.id, &staged.created, &staged.dest, Some("fake-seed")).await.unwrap_err();
+        assert_eq!(err, "a pane from a failed launch still has an agent");
+        assert_eq!(std::fs::read(&staged.dest).unwrap(), expected);
+        assert!(db::bot(&r.e.app.db, &bot.id).await.unwrap().unwrap().deleted_at.is_none());
+    }
+
+    fn preserved_copies(original: &FsPath) -> Vec<PathBuf> {
+        let prefix = format!("{}.preserved-", original.file_name().unwrap().to_string_lossy());
+        let mut out: Vec<_> = std::fs::read_dir(original.parent().unwrap()).unwrap()
+            .map(|entry| entry.unwrap()).filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|entry| entry.path()).collect();
+        out.sort();
+        out
+    }
+
+    #[tokio::test]
+    async fn a_failed_promotion_with_only_a_seed_removes_the_copy() {
+        let r = rig(true).await;
+        let companion = r.src().with_extension("");
+        std::fs::create_dir(&companion).unwrap();
+        std::fs::write(companion.join("fixture"), b"tool fixture").unwrap();
+        sqlx::query("CREATE TRIGGER refuse_launch BEFORE INSERT ON runs WHEN NEW.state = 'starting' BEGIN SELECT RAISE(ABORT, 'fixture launch refused'); END")
+            .execute(&r.e.app.db).await.unwrap();
+
+        let err = promote(&r, PromoteReq { name: Some("kid-top".into()), ..Default::default() }).await.unwrap_err();
+        assert_eq!(reason(err), "promote_start_failed");
+        let dest = r.dest();
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("").exists());
+        assert!(preserved_copies(&dest).is_empty());
+        assert!(preserved_copies(&dest.with_extension("")).is_empty());
+        assert!(r.src().is_file());
+        assert_eq!(intent_status(&r.e.app, &r.child).await, vec!["abandoned"]);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_run_history_preserves_the_copy() {
+        let r = rig(true).await;
+        let staged = stage_transcript(&r.src(), r.dest().parent().unwrap(), SID).unwrap();
+        let expected = std::fs::read(&staged.dest).unwrap();
+        sqlx::query("ALTER TABLE runs RENAME COLUMN tab_id TO fixture_tab_id").execute(&r.e.app.db).await.unwrap();
+
+        roll_back_new_bot(&r.e.app, &db::ulid(), &staged.created, &staged.dest, Some("fake-seed")).await.unwrap();
+        let kept = preserved_copies(&staged.dest);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), expected);
+        assert!(!staged.dest.exists());
     }
 
     /// 啟動失敗：新 bot 從 config 拿掉、複製的檔收回、child 已停但紀錄還在（session 記在它的 run 上）。
     #[tokio::test]
-    async fn a_failed_start_rolls_back_the_new_bot_and_the_copy() {
+    async fn a_failed_start_with_a_real_run_preserves_the_copy_byte_for_byte() {
         let r = rig(true).await;
+        use std::os::unix::fs::PermissionsExt as _;
+        let expected = std::fs::read(r.src()).unwrap();
+        let companion = r.src().with_extension("");
+        std::fs::create_dir(&companion).unwrap();
+        std::fs::write(companion.join("fixture"), b"companion bytes\x00\xff").unwrap();
         r.e.herdr.fail_next("agent.start", crate::testing::Fault::Refuse);
         let err = promote(&r, PromoteReq { name: Some("kid-top".into()), ..Default::default() }).await.unwrap_err();
         assert_eq!(reason(err), "promote_start_failed");
         assert!(cfg_bot_names(&r).await.is_empty(), "新 bot 收回");
         assert!(!r.dest().exists(), "複製的檔收回");
+        let kept = preserved_copies(&r.dest());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), expected);
+        assert_ne!(kept[0].extension(), Some(std::ffi::OsStr::new("jsonl")));
+        assert_eq!(std::fs::metadata(&kept[0]).unwrap().permissions().mode() & 0o777, 0o600);
+        let kept_dir = preserved_copies(&r.dest().with_extension(""));
+        assert_eq!(kept_dir.len(), 1);
+        assert_eq!(std::fs::metadata(&kept_dir[0]).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::read(kept_dir[0].join("fixture")).unwrap(), b"companion bytes\x00\xff");
         assert!(r.src().is_file(), "來源不動");
         let (deleted, active) = child_state(&r).await;
         assert!(!deleted && active.is_none(), "child 紀錄還在、已停");
@@ -1437,14 +1608,20 @@ mod tests {
 
     /// 承諾之前（intent 寫了、child 還沒停）死掉：收回複製、abandoned，child 照跑，可原樣重送。
     #[tokio::test]
-    async fn a_promote_killed_before_the_child_was_stopped_is_abandoned_and_the_copy_removed() {
+    async fn a_promote_killed_before_stopping_the_child_preserves_even_an_unchanged_copy() {
         let r = rig(true).await;
         die_at(&r, "promote_after_intent").await;
         assert!(r.dest().exists(), "死的當下複製還在");
+        let expected = std::fs::read(r.dest()).unwrap();
         let app2 = crate::testing::restart_app(&r.e).await;
         crate::promote_intents::recover_host(&app2, LOCAL_HOST).await;
         assert_eq!(intent_status(&app2, &r.child).await, vec!["abandoned"]);
         assert!(!r.dest().exists(), "複製收回");
+        let kept = preserved_copies(&r.dest());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(&kept[0]).unwrap(), expected);
+        crate::promote_intents::recover_host(&app2, LOCAL_HOST).await;
+        assert_eq!(preserved_copies(&r.dest()), kept);
         let deleted: Option<String> = sqlx::query_scalar("SELECT deleted_at FROM bots WHERE id = ?").bind(&r.child).fetch_one(&app2.db).await.unwrap();
         assert!(deleted.is_none() && db::active_run(&app2.db, &r.child).await.unwrap().is_some(), "child 照跑");
     }
@@ -1548,6 +1725,19 @@ mod tests {
         assert!(!deleted && run.is_some(), "child 照跑");
         assert!(!r.dest().exists(), "複製收回");
     }
+}
+
+#[cfg(all(test, not(unix)))]
+#[test]
+fn unsupported_rollback_leaves_the_copy_untouched() {
+    let root = crate::testing::track(std::env::temp_dir().join(format!("promote-undo-{}", db::ulid())));
+    std::fs::create_dir_all(&root).unwrap();
+    let copy = root.join("fixture.jsonl");
+    std::fs::write(&copy, b"fake conversation").unwrap();
+    let err = undo_created(std::slice::from_ref(&copy), &copy, true).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+    assert_eq!(std::fs::read(&copy).unwrap(), b"fake conversation");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(windows)]
