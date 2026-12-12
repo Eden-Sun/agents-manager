@@ -165,7 +165,7 @@ func (e *env) shareBot(name, profile string) (string, string) {
 	if err := core.InsertShareBot(bg, e.store, id, profile, ws); err != nil {
 		e.t.Fatal(err)
 	}
-	tok, err := core.EnableShare(bg, e.store, id)
+	tok, err := enableShare(bg, e.store, id)
 	if err != nil || tok == nil {
 		e.t.Fatal(err)
 	}

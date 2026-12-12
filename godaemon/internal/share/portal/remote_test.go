@@ -201,7 +201,7 @@ func setupRemote(t *testing.T, tag string) *remote {
 	if err := core.InsertShareBot(bg, e.store, id, core.ProfileRestricted, ws); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := core.EnableShare(bg, e.store, id)
+	tok, err := enableShare(bg, e.store, id)
 	if err != nil || tok == nil {
 		t.Fatal(err)
 	}

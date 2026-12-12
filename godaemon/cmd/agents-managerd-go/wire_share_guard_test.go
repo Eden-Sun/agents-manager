@@ -74,7 +74,7 @@ func shareBotOn(t *testing.T, c *core, bot, project, host, ws string) string {
 	if err := sharecore.InsertShareBot(wireCtx, c.store, bot, sharecore.ProfileRestricted, ws); err != nil {
 		t.Fatal(err)
 	}
-	tok, err := sharecore.EnableShare(wireCtx, c.store, bot)
+	tok, err := enableShare(wireCtx, c.store, bot)
 	if err != nil || tok == nil {
 		t.Fatal(err)
 	}
