@@ -311,7 +311,7 @@
 | C-1 | child 憑證、資料庫守門、`AM_GO_READ_ROUTES` 合在一起：路由沒列、守門沒過、兩者都沒過時帶 child 憑證都轉 Rust，且不吃掉 body；守門換池時進行中的請求讀到的是同一個池 | `I/deps/deps.go`、`I/deps/child.go`、`C/wire_shadow.go` | — | 高 | ember |
 | C-2 | `AM_GO_READ_ROUTES` 對登記表裡每一條 GET 逐條比對：沒列的轉 Rust，列了的由 Go 回並帶 `X-AM-Served-By: go`。從登記表產生，新增 GET 自動納入 | `I/deps`、`C/cutover_test.go` | — | 高 | haiku |
 | C-3 | 守門通過到 handler 用資料庫之間換檔：用 racepoint 固定行為——讀取可能讀到舊檔但不寫入，寫入在探測之後再核對一次會擋下 | `I/deps`、`I/db/watched.go`、`I/racepoint` | — | 高 | ember |
-| C-4 | `/ws` 的開關與守門：沒列、守門沒過時轉 Rust；檔案或版本換掉時既有連線會關。等 S10（`go/s1-sup-wsgate`）合入再派 | `C/wire_events.go`、`I/eventbus` | `D/api/ws_shutdown_tests.rs`、`D/api/ws_limits_tests.rs` | 高 | ember |
+| C-4 | `/ws` 的開關與守門：沒列、守門沒過時轉 Rust；檔案或版本換掉時既有連線不會關（Rust 也沒有這條路徑）；由 Go 送 `/ws` 之前要先處理。等 S10（`go/s1-sup-wsgate`）合入再派 | `C/wire_events.go`、`I/eventbus` | `D/api/ws_shutdown_tests.rs`、`D/api/ws_limits_tests.rs` | 高 | ember |
 | C-5 | 切換腳本用假的 `tailscale`／`systemctl`／`curl` 跑 `routes`、`to-go`、`to-rust`：失敗與中斷都自動改回；其他入口不受影響；Go 掛掉時能退回 | `scripts/ops/go-front/go-front.sh` | — | 高 | ember |
 | C-6 | `cutover-diff` 補三種判定：整條 forwarded、部分 forwarded、略過標頭檢查時的 `no_go_sample`；假 Go 跟上 lineage 的轉發規則（重複或解不開的參數、非 UTF-8 id） | `godaemon/cmd/cutover-diff` | — | 中 | haiku |
 | C-7 | muse 畫面樣本：把 Rust 的 `muse-1.4.28-*` 樣本接進 Go 測試——忙碌、攔路畫面、空框佔位字、回覆擷取；`ReadStyled` 失敗或格式不是 ansi 不可判成回合結束 | `I/composer/muse.go`、`I/lifecycle/poller` | `L/lifecycle/fixtures`、`B/capture/muse.rs` 13 條 | 高 | haiku |
