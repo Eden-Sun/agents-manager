@@ -7,7 +7,6 @@ import (
 	apideploy "github.com/Eden-Sun/agents-manager/godaemon/internal/api/deploy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploywait"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/maint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 )
@@ -38,14 +37,14 @@ func wireDeploy(c *core) error {
 	}
 	c.deploy = w
 	w.now.Safety = func(ctx context.Context) (map[string]any, error) {
-		return c.deployMaint().Safety(ctx, nil, nil, nil)
+		return c.sup.w.Maint.Safety(ctx, nil, nil, nil)
 	}
 	c.loops = append(c.loops, loop{name: deploywait.LoopName, run: w.wait.RunTicker})
 	c.recover = append(c.recover, step{order: orderDeployWait, name: deploywait.StartupStep, run: w.wait.Startup})
 	apideploy.Configure(apideploy.Runtime{
 		Store: c.store, Now: w.now, Wait: w.wait, Prompt: c.lcSend.send.Orchestrator, RunningSHAFull: full,
 		Acquire: func(ctx context.Context, req maint.AcquireRequest) (map[string]any, error) {
-			return c.deployMaint().Acquire(ctx, req)
+			return c.sup.w.Maint.Acquire(ctx, req)
 		},
 		Unwired: func(route string) []string {
 			if route == apideploy.RouteProbe {
@@ -58,14 +57,6 @@ func wireDeploy(c *core) error {
 	return nil
 }
 
-func (c *core) deployMaint() maint.Deps {
-	d := c.sup.w.Maint
-	d.Probes = deployProbes{HostProbes: d.Probes, now: c.deploy.now}
-	d.Account = deployAccount{LocalAccountView: d.Account, escalated: c.deploy.userEscalated}
-	d.CodeCommits = nil
-	return d
-}
-
 func (w deployWiring) userEscalated(approvalID string) bool {
 	ctx := context.Background()
 	a, err := store.ApprovalByID(ctx, w.now.Store, approvalID)
@@ -74,22 +65,6 @@ func (w deployWiring) userEscalated(approvalID string) bool {
 	}
 	return w.wait.UserEscalatedFor(*a) || w.now.RequestedFor(ctx, *a)
 }
-
-type deployProbes struct {
-	ports.HostProbes
-	now *deploynow.Service
-}
-
-func (p deployProbes) DeployBehind(ctx context.Context) (ports.DeployBehindInfo, error) {
-	return p.now.DeployBehind(ctx)
-}
-
-type deployAccount struct {
-	ports.LocalAccountView
-	escalated func(approvalID string) bool
-}
-
-func (a deployAccount) DeployUserEscalated(approvalID string) bool { return a.escalated(approvalID) }
 
 type shadowDeployActions struct{ deny *denyPort }
 
