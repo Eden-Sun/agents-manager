@@ -106,7 +106,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 | `diff` | 兩次 Rust 相同而 Go 不同（狀態碼、`Content-Type`、本文） | 否 |
 | `unstable` | 兩次 Rust 自己不同，重試 3 次仍在變 | 否 |
 | `not_served_by_go` | Go 那份沒有 `X-AM-Served-By: go` | 否 |
-| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（1B／1C 沒有憑證、`translate-records` 看不懂的 `limit`、`lineage` 不是 UTF-8 的專案 id），只確認回應相同 | 不計 |
+| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（例如 1B 的 supervisor 路由沒有憑證或憑證錯誤），只確認回應相同 | 不計 |
 | `errors` | 連線失敗、逾時、Rust 回 5xx、憑證被拒 | 否 |
 | `no_sample` | 沒有任何一個真實樣本得到 200 | 否 |
 | `no_go_sample` | 有真實樣本得到 200，但沒有一個是 Go 自己回的（例如全部 `forwarded`）；`go_samples` 是 Go 自己回的樣本數 | 否 |
@@ -180,7 +180,7 @@ Go 只處理 UI token 使用者；bot、service 的請求原樣轉 Rust（`outbo
 
 八條路由（六條寫入，加上 `GET …/lineage`、`…/lineage/stats`）都收使用者與 bot（`UserAndBot`，憑證錯誤與 service 由 Go 的認證層直接回）。同專案的 bot 能讀；寫入限使用者、母子模式的頂層 bot、expert 的 `manager`、AGM 角色（巡檢／協調者）與代班中的副管理者（`advisor`／`specialist`），其餘回 403 `role_required`。`claim` 的 `holder_bot_id` 是呼叫的 bot（使用者為 `null`）。兩條 `GET` 不分組，使用者一律由 Go 回；bot 的讀取要 `lineage` 群組開著才由 Go 回，沒開就轉 Rust。
 
-另外轉 Rust：兩條 `GET` 的專案 id 不是 UTF-8（`cutover-diff` 以此為準）；`create`／`advance` 的 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機。`wire_projects_routes.go` 以 `ConfigureTools(c.hosts.tools)` 注入快取。
+兩條 `GET` 的專案 id 不是 UTF-8 時由 Go 回 400。`create`／`advance` 會在 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機時轉 Rust。`wire_projects_routes.go` 以 `ConfigureTools(c.hosts.tools)` 注入快取。
 
 回寫 rollout token 時，記憶體讀數記到 `c.lcTurn.ledger.PromptCache()`（`SetSessionTotals`）；Go 的 codex prompt cache 巡檢還沒有人呼叫，所以裡面目前沒有 run 可更新。Rust 的記憶體讀數（`prompt_cache::record_session_total`）不受影響，由 Rust 的週期讀取補上。
 
