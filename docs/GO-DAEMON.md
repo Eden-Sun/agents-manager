@@ -426,7 +426,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 交給別的領域：`c.lcRun.peers`、`c.lcObs.peers`（持鎖）、`c.lcSend.peers`、`c.events.in` 的 `TurnChanged`／`RemoteDrain`／`Fallback`／`WantsReconcile`。比它晚建的服務（send、turnerr、relay、maint、projects、pending）都在呼叫當下才讀。`c.apibot.peers` 每次接線都重建，所以 `Messages` 由包住 `apibot` 那一步的 `init` 在它建完後指派。
 - `stuck-turn-sweeper` 每輪呼叫 `c.lcRun.peers.SweepChildDone`（`wire_relay_sweep.go`）。回合完成後的 child done 通知在 `RefreshBackgroundJobs` 沒接時不送。死 pane 掃描在 herdr 維護窗口開著或讀不到時不做；pane 讀不到不算消失。
 - codex 的 `native_session_id` 補綁（`poller.RefreshCodexSession`）：只有同主機世代、同 pane、同 terminal 的 codex 才綁，觀察超過 5 秒作廢；`obsRequired` 沒接齊時不綁。
-- 還沒接的列在 `pollGaps`，碰到時回 `ErrNotWired` 並各記一次 warn：輪詢中的 pane 狀態校正、無 hook 擷取、`ArmStall`、codex app-server 歷史等。
+- 還沒接的列在 `pollGaps`，碰到時回 `ErrNotWired` 並各記一次 warn：輪詢中的 pane 狀態校正、無 hook 擷取、`ArmStall` 等。
+- codex 結構化歷史（`wire_codexhistory.go`，`wireCodexHistory`）：全 core 一份 `codexrollout.CodexHistoryHost`，指派 `c.lcRun.peers.CodexHistory`（中斷證據）與 `c.lcSend.peers.CodexHistory`（送達證據），卡住回合的補回覆也讀這一份。開關是 `[codex_history] enabled`（預設關）。shadow 起不了 app-server，開著時每次都當成沒有證據，退回 rollout 與畫面。送達確認期間重用同一條連線，`ConfirmSubmitted` 結束時關掉。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
 
