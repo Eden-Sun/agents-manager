@@ -43,6 +43,7 @@ type ZHConverter interface {
 
 type Service struct {
 	API     Completer
+	Auto    func(ctx context.Context) bool
 	Use     func(ctx context.Context) UseInfo
 	MinProb func(ctx context.Context) float64
 	Jev     func(ctx context.Context, messageID, source, translation string) *float64

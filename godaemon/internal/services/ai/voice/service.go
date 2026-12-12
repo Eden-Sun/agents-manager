@@ -12,6 +12,7 @@ type Store interface {
 	Insert(ctx context.Context, id string, fp Fingerprint) (bool, error)
 	Complete(ctx context.Context, id string, fp Fingerprint) (int64, error)
 	Lookup(ctx context.Context, id string) (fp []byte, completed bool, found bool, err error)
+	Subject(ctx context.Context, botID string) (name, label string, found bool, err error)
 }
 
 type Service struct {
@@ -20,6 +21,8 @@ type Service struct {
 	HTTP     ports.APIHTTPPort
 	Validate func([]byte) (AudioFormat, error)
 	Endpoint func(ctx context.Context) (url, key string, err error)
+	Settings func(ctx context.Context) Settings
+	Spawn    func(ctx context.Context, run func(context.Context))
 	Shutdown <-chan struct{}
 }
 

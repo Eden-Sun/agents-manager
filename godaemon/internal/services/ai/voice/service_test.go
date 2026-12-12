@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -38,15 +37,14 @@ func reply(status int, body string) *http.Response {
 
 func openStore(t *testing.T) (SQLStore, *sql.DB) {
 	t.Helper()
-	dir, ro := testdb.Fresh(t, "")
-	_ = ro.Close()
-	rw, err := sql.Open("sqlite", "file:"+db.Path(dir)+"?_pragma=busy_timeout(10000)")
+	store, path := testdb.ShadowStore(t, "")
+	rw, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	rw.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = rw.Close() })
-	return SQLStore{DB: rw}, rw
+	return SQLStore{DB: store}, rw
 }
 
 func newService(t *testing.T, port ports.APIHTTPPort) (*Service, *sql.DB) {

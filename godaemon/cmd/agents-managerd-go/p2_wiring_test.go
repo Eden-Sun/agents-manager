@@ -16,6 +16,12 @@ import (
 )
 
 var p2Groups = map[string][]string{
+	"ai-text": {
+		"POST /api/bots/{id}/voice/transcriptions",
+		"POST /api/messages/{id}/translate",
+		"POST /api/messages/{id}/translate-report",
+		"POST /api/pending-questions/translate",
+	},
 	"core": {
 		"DELETE /api/bots/{id}",
 		"DELETE /api/projects/{id}",
