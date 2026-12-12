@@ -198,6 +198,7 @@ crates/am-lifecycle/src/lifecycle/screen.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/lifecycle/unsent_draft.rs|daemon,go|@rust|@default
 crates/am-base/src/pending_question.rs|daemon,go|@rust|@default
 crates/am-base/src/claude_live.rs|daemon,go|@rust|@default
+crates/am-base/src/child_runtime.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/turn_error.rs|daemon,go|@rust|@default
 crates/am-lifecycle/src/handoff.rs|daemon,go|@rust|@default
 crates/am-base/src/launch_rev.rs|daemon,go|@rust|@default

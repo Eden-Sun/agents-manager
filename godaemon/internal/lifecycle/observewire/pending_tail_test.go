@@ -98,7 +98,7 @@ func newPQRig(t *testing.T, recorded *string, live string, reply func() (string,
 	shell := &pqShell{reply: reply}
 	e.auth.SetExec(shell)
 	deps := NewPendingTailDeps(TranscriptDeps{Clients: e.clients, Roots: e.roots, Homes: e.auth, Exec: shell, Probe: e.probe, Sink: e.sink,
-		Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec, Child: e.unported, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.unported})
+		Messages: e.rec, Loss: e.rec, Queue: e.rec, Nudges: e.rec, Child: e.gaps, CacheClock: cacheclock.New(noWindows{}, e.clock), Agy: e.gaps})
 	return &pqRig{env: e, shell: shell, rem: pendingquestion.NewRemote(deps)}
 }
 
@@ -260,7 +260,7 @@ func TestTheShadowHostExecPortNeverReachesTheRemote(t *testing.T) {
 	replay := portstest.NewFakeHostExecPort(portstest.NewCallLog())
 	g.auth.SetExec(replay)
 	deps := NewPendingTailDeps(TranscriptDeps{Clients: g.clients, Roots: g.roots, Homes: g.auth, Exec: replay, Probe: g.probe, Sink: g.sink,
-		Messages: g.rec, Loss: g.rec, Queue: g.rec, Nudges: g.rec, Child: g.unported, CacheClock: cacheclock.New(noWindows{}, g.clock), Agy: g.unported})
+		Messages: g.rec, Loss: g.rec, Queue: g.rec, Nudges: g.rec, Child: g.gaps, CacheClock: cacheclock.New(noWindows{}, g.clock), Agy: g.gaps})
 	if log, ok, _ := pendingquestion.NewRemote(deps).PendingTail(context.Background(), g.bot("bq"), g.run("rq"), "far"); ok || log != "" {
 		t.Fatalf("%q %v", log, ok)
 	}

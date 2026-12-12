@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/childruntime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -52,26 +53,7 @@ func (s Store) exec(ctx context.Context, q string, args ...any) (int64, error) {
 }
 
 func (s Store) FollowChild(ctx context.Context, botID string, model, effort *string) error {
-	if model == nil && effort == nil {
-		return nil
-	}
-	var fast any
-	clear := int64(0)
-	n, err := s.exec(ctx, `UPDATE bots SET model = COALESCE(?, model),
-                effort = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, effort) END,
-                fast = COALESCE(?, fast)
-          WHERE id = ? AND managed_by = 'child'
-            AND (COALESCE(?, model) IS NOT model
-                 OR (CASE WHEN ? = 1 THEN NULL ELSE COALESCE(?, effort) END) IS NOT effort
-                 OR COALESCE(?, fast) IS NOT fast)`,
-		model, clear, effort, fast, botID, model, clear, effort, fast)
-	if err != nil {
-		return err
-	}
-	if n > 0 {
-		s.Emit(ctx, "bot_changed", map[string]any{"bot_id": botID})
-	}
-	return nil
+	return childruntime.Follow(ctx, s.DB, s.Emit, botID, model, effort)
 }
 
 func (s Store) WriteRuntime(ctx context.Context, runID string, model, effort *string) error {
