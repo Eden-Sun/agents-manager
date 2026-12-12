@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
@@ -37,6 +38,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscwrites"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/panes"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/peers"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/prefs"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"

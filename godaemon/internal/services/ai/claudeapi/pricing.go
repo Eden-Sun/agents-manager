@@ -3,6 +3,8 @@ package claudeapi
 import (
 	"math"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 )
 
 func PricePerMTok(model string) (input, output float64, ok bool) {
@@ -33,7 +35,32 @@ func CacheReadMultiplier(model string) float64 {
 	return 0.1
 }
 
+func openAICost(model string, u Usage) (int64, bool) {
+	var n [4]uint64
+	for i, v := range []*int64{u.InputTokens, u.CacheCreationInputTokens, u.CacheReadInputTokens, u.OutputTokens} {
+		if v == nil {
+			continue
+		}
+		if *v < 0 {
+			return 0, false
+		}
+		n[i] = uint64(*v)
+	}
+	input, write, read, output := n[0], n[1], n[2], n[3]
+	if input+write < input || input+write+read < read {
+		return 0, false
+	}
+	cost, err := openai.Settle(strings.TrimSpace(model), openai.Usage{InputTokens: input + write + read, CachedTokens: read, CacheWriteTokens: write, OutputTokens: output}, nil)
+	if err != nil || cost > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(cost), true
+}
+
 func CostMicroUSD(model string, u Usage) (int64, bool) {
+	if ProviderOfModel(model) == ProviderOpenAI {
+		return openAICost(model, u)
+	}
 	inp, out, ok := PricePerMTok(model)
 	if !ok {
 		return 0, false

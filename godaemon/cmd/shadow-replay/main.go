@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c2"

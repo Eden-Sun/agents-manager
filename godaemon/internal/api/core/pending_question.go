@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -110,6 +111,25 @@ func (rt *Runtime) pendingQuestion(ctx context.Context, id string) (map[string]a
 		"questions":   fields["questions"],
 		"jev_options": nullableHint(rt.Jev.HintFor(ctx, *bot, run.ID, toolUseID, fields, fresh)),
 	}, nil
+}
+
+func (rt *Runtime) PendingQuestionText(ctx context.Context, id string) string {
+	out, err := rt.pendingQuestion(ctx, id)
+	if err != nil {
+		return ""
+	}
+	raw, err := json.Marshal(out["questions"])
+	if err != nil {
+		return ""
+	}
+	var questions []struct {
+		Question any `json:"question"`
+	}
+	if json.Unmarshal(raw, &questions) != nil || len(questions) == 0 {
+		return ""
+	}
+	text, _ := questions[0].Question.(string)
+	return text
 }
 
 func nullableHint(hint map[string]any) any {

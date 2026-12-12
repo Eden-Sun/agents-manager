@@ -40,11 +40,8 @@ type lifecycleRunWiring struct {
 }
 
 var runGaps = map[string]string{
-	"peers.Messages":      "W1D #2529：messages.Service",
-	"peers.Idle":          "W1D #2529：stuckturns.Service.Timers",
 	"peers.StartLauncher": "#2490：Launcher 已接；還缺 Options.InterruptHook（claude 安裝版本快照）、模型清單的 codex app-server spawner 與遠端 agy pane 探測",
 	"agy-images-collect":  "地基缺口：Rust agy_images_collect 尚無 Go 實作，迴圈不登記",
-	"survey-watcher":      "地基缺口：Rust tui_prompts::spawn_survey_watcher 尚無 Go 實作，迴圈不登記",
 }
 
 type runAuthority struct {
