@@ -16,6 +16,7 @@ type ArmFacts struct {
 
 type Deps struct {
 	State        *State
+	Lifetime     context.Context
 	Sleep        func(ctx context.Context, d time.Duration) bool
 	Now          func() time.Time
 	LockBot      func(ctx context.Context, bot string) (unlock func(), err error)
@@ -31,11 +32,19 @@ type Service struct{ d Deps }
 
 func NewService(d Deps) *Service { return &Service{d: d} }
 
+func (s *Service) background(ctx context.Context) context.Context {
+	if s.d.Lifetime != nil {
+		return s.d.Lifetime
+	}
+	return ctx
+}
+
 func (s *Service) AfterStopFailure(ctx context.Context, bot, run string) {
 	s.d.State.MarkPending(bot, run)
 	if s.d.Go == nil {
 		return
 	}
+	ctx = s.background(ctx)
 	s.d.Go(func() { s.CaptureAfterStopFailure(ctx, bot, run, CaptureDelays[:]) })
 }
 
@@ -95,6 +104,7 @@ func (s *Service) schedule(ctx context.Context, bot, turn string) {
 	if s.d.Go == nil {
 		return
 	}
+	ctx = s.background(ctx)
 	s.d.Go(func() {
 		if !s.d.Sleep(ctx, Wait) {
 			return
@@ -111,6 +121,8 @@ func (s *Service) schedule(ctx context.Context, bot, turn string) {
 }
 
 func (s *Service) Cancel(bot string) { s.d.State.Cancel(bot) }
+
+func (s *Service) RetainBots(live []string) { s.d.State.RetainBots(live) }
 
 func (s *Service) Check(ctx context.Context, bot string) bool {
 	a, ok := s.d.State.Take(bot)

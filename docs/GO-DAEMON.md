@@ -241,7 +241,8 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - `internal/lifecycle/childruntime`（`child_runtime`）：`Follow`／`FollowWith`／`FollowWithFast` 是 child 設定跟隨的唯一 SQL，`claudelive`、`groklive`、`agylive` 的 store 與 transcript 的 `RecordRuntime` 共用。
   - `internal/lifecycle/askanswers`（`runners::ask_answers`）：`AfterTurnEnd` 接在 hook 收尾；`AfterFallback` 給終端備援收回合用，poller 尚未呼叫，實例在 `obsHooks.runtime()` 的 `asks`。transcript 先過 `LocalTranscriptAllowed`，再以 `transcriptread.ReadTail` 讀（不跟隨符號連結、只讀一般檔）。
   - permission Notification 直接用 core 的 `observed.Tracker.ObservePermissionNotification`。
-- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、`obsUnported` 兩項（claude／agy 撞限標記、API 錯誤續行提示，回 `observewire.Unported`，屬 L5）、真 core 回放守門（錄製樣本在 #2504）。
+  - 撞限標記與 API 錯誤續行提示由 `c.lcErr` 提供（L5，見「API 斷線續行提示與畫面錯誤擷取」）；`obsUnported` 目前是空的。
+- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、真 core 回放守門（錄製樣本在 #2504）。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
@@ -1262,7 +1263,33 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 行為與 Rust 相同：標記、訊息、收回合在同一個寫交易，寫不進去整筆不留、下次再擷取；撞限標記失敗在交易提交與事件送出之後才回錯。`Wire` 送續行提示前沒有 conversation 就建一筆（`turnerror.EnsureConversation`，同 `db::conversation_id`），寄件者是 `agentrelay.DaemonSender`。
 
-待接線：`hookproc.Host.AfterAPIStopFailure` 與 `stop.Runtime.CancelAPIErrorNudge` 接到 `Service` 的同名方法；Rust `interrupt_grace` 的 `cancel`、`lifecycle::retain_bots` 的 `retain_bots`、poller 擷取後的 `arm` 分別接 `Service.Cancel`、`State.RetainBots`、`Service.Arm`。`Wire.HoldOf` 接 `stop.Service.HoldOf`。`State.Arm` 本身不看 bot 種類與錯誤是否暫時性，只能經 `Service.Arm` 呼叫。
+撞限標記與欠帳（`turnerror.Marker`）：
+
+| Rust `turn_error` | Go |
+|---|---|
+| `mark_claude_limit_hit`、`mark_agy_limit_hit`、`mark_codex_limit_hit`（codex 與 grok） | `Marker.MarkClaudeLimitHit`、`MarkAgyLimitHit`、`MarkCodexLimitHit` |
+| `record_{claude,agy,codex,grok}`、`agy_pool`、`codex_banner_until`、`claude_five_hour_exempt`、`claude_hit_is_fresh` | 同名未匯出方法；桶、保底時間、量表標滿用 `classify` 的同一份（`SaturateBucket`、`FallbackUntil`、`BannerBucket`、`AgyResetUntil`） |
+| 欠帳表、`owed_limit_hit`、`owed_limit_hit_throttled` | `owedMarks`（每顆 `Marker` 一份，只在記憶體）、`Marker.OwedLimitHit`、`OwedLimitHitThrottled`（補寫失敗後 5 秒內不再補，判斷不變） |
+| `runners/quota.rs` 的 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`quota::running_model` | `runners/quota` 的 `TryLimitHitForBot`、`LimitHitsForBots`、`RunningModel`（`HoldDeps.Owed` 必填，不以「沒有欠帳」代替） |
+
+寫入順序同 Rust：解出這顆 bot 的主機與身份的 key → 讀舊讀數 → 寫撞限 → `queue.Service.StampQueued` 蓋到它排著的每一則；任一步失敗就記成欠著並回錯。
+
+接線（`cmd/agents-managerd-go/wire_lifecycle_turnerr.go`，`wireLifecycleTurnErr` 排在 `runners` 之後）：`c.lcErr.marks`（唯一的 `Marker`）、`c.lcErr.nudges`（唯一的 `apierrnudge.Service`）、`c.lcErr.hits`（`TryLimitHitForBot`、`LimitHitsForBots`，`c.run.quotaStore` 沒建時回 `PortUnavailable`）。
+
+| Rust 呼叫端 | Go |
+|---|---|
+| `hookrecv` 的 `mark_claude_limit_hit`／`mark_agy_limit_hit`、`api_error_nudge::after_stop_failure` | observewire 的 `LimitHits`、`APIErrors` ← `c.lcErr.marks`、`c.lcErr.nudges` |
+| `interrupt_grace::note_user_interrupt` 的 `api_error_nudge::cancel` | `c.lcRun.peers.CancelAPIErrorNudge` |
+| bot 狀態投影的 `turn_error::kind_of` | `c.lcRun.peers.TurnErrorKind` |
+| 派送閘讀 `try_limit_hit_for_bot` | `c.run.quotaStore` 有建時指派 `c.lcSend.peers.Quota` 的 `TryLimitHitForBot`、`RunningModel` |
+| `arm_fallback` 到點後的 `turn_error::capture`＋`api_error_nudge::arm`（poller） | `c.lcErr.nudges.CaptureAfterFallback`（呼叫端須已握 bot 鎖）；Go 還沒有 fallback 計時器，待 poller 接 |
+| poller 的 `mark_agy_limit_hit`／`mark_codex_limit_hit`、`screen` 的 `mark_codex_limit_hit` | `poller.FallbackHost`、usage notices 的 `Host` 由 `c.lcErr.marks` 提供，待 poller 接 |
+| `lifecycle::retain_bot_state` 的 `api_error_nudge::retain_bots` | `c.lcErr.nudges.RetainBots`，待 `c.events.in.RetainBotState` 的實作呼叫 |
+
+- 畫面錯誤擷取在讀畫面之前先核對 messages 服務與 `c.events.in.TurnChanged`，缺任一個就回 `PortUnavailable`，不會先把回合收成 failed 再發現事件送不出去。
+- 新的一則 claude 撞限記下之後（同一則重讀不算），照 `low_priority_ops::on_claude_limit_hit` 的條件在背景送一次 `/low-priority`（`lpops.Ops.Press`，到期時間用這一則撞限的）。
+- 背景的擷取重試與 30 秒等待用 daemon 的 lifetime，關機就放棄；等待只在記憶體，重啟後不重送。
+- `State.Arm` 本身不看 bot 種類與錯誤是否暫時性，只能經 `Service.Arm` 呼叫。
 
 已轉譯的 Rust 測試：`lifecycle_tests/api_error_nudge.rs` 四條（`wire_test.go`，真 DB），`lifecycle_tests/turn_error.rs` 裡直接呼叫 `capture` 的五條與 `last_turn` 同毫秒那條（`turnerror/capture_test.go`），`api_error_nudge` 的 `pure_tests` 兩條；`api_error_stop_failure_tests.rs` 見 `reports/go-p3-2447-hookrecv-test-mapping.tsv`。新增 Rust 無對應的守門：非本 run／未在跑／無窗格／讀不到畫面／沒有錯誤列／同一則已記，都不寫不送；只有 codex 抽部分回覆、已有回覆不補；撞限標記依 bot 種類；讀表失敗回錯、任一寫入失敗整筆不留也不送事件；擷取在鎖取不到或已被較新的 StopFailure 取代時立即停、不重試；等待到期前取消就不送。
 
@@ -1295,7 +1322,7 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 遠端批次腳本的比對：`claudeexpiry_script_test.go` 每次測試時直接讀 `daemon/src/runners/claude_login_expiry.rs` 的 `build_remote_batch_script`，抽出字面值（Rust 普通字串，`\` 續行吃掉後續空白、解碼 `\n` `\t` `\r` `\\` `\'` `\"` `\0`，遇到其他跳脫即失敗），並檢查函式形狀（`String::from("set --")`、`script.push('\n')`）；`sh_quote` 讀 `crates/am-base/src/hosts.rs` 的函式本體逐字比對。兩個 Rust 來源已登錄 `scripts/ci-rules.tsv`（go 觸發）。不另存快照。
 
-未移植（後續單）：`quota.rs`（撞限判定 `try_limit_hit_for_bot`、`limit_hits_for_bots`、`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
+未移植（後續單）：`quota.rs`（`refresh_codex*`、`spawn_codex_poller`；需 App、DB、hosts、herdr）、`quota_claude.rs`（`refresh_claude`、`force_probe`、probe 工作區，需 herdr probe 地基）、`quota_grok.rs` 的 `refresh_grok*` 與 `spawn_grok_poller`、`quota_agy.rs` 的 refresh／登出／backoff map／identity 探測（需 tools 偵測與 hosts fence）、`reset_credit::redeem`（需 `codex_rpc_in` 與 quota 刷新）、`reset_credit::held_codex_bots`（DB）、`claude_login_expiry::read_local_expiry` 與 `refresh_host*`（LocalFS／HostExec 與 fence）、`agy_kickstart` 的 DB（`claim`、`settle`、`prune`、`migrate`）與 `tick_host`／`run_one`、`login_assist`（需 lcaux 與 pane 讀取）、`identity_env`（待 `config.expand_home` 與 `tools.valid_env_name` 的共用版）。
 
 ### P3-4k 第二段：DB 與純判定（同套件）
 
@@ -1422,7 +1449,7 @@ Rust 測試（`am-base` 的 `models.daemon-tests-tests.rs` 與 `runners/models.r
 
 第三段仍未做（擋在哪寫明）：
 
-- `quota::try_limit_hit_for_bot`、`limit_hits_for_bots`、`limit_hit_for_bot`：擋在 **owed 撞限**（`app_ports_r2a9::owed_limit_hit`，turn_error 欠單）尚未移植。`PickLimitHit` 已在，缺欠單來源就不能判定（不得以 `None` 代替）。
+- `quota::try_limit_hit_for_bot`、`limit_hits_for_bots` 已移植（`TryLimitHitForBot`、`LimitHitsForBots`，欠帳來源是 `turnerror.Marker`，見「API 斷線續行提示與畫面錯誤擷取」）；`limit_hit_for_bot` 在 Rust 只剩測試用，不移植。
 - `quota::clear_limit_hit_for_bot`、`clear_limit_hit_for_bot_if_older_than`：已於第四段移植（webpush 的 `ClearQuota` 已在）。
 - `quota::refresh_codex_from_panes`：擋在 **codex 狀態列解析**（`codex_live::parse_status_quota`、`record_footer_from_screen`）尚未移植；herdr `pane_read` 的 session 來源（run 欄位）也待接。hosts fence（`hostauth`）已在。
 - `quota::refresh_codex`、`refresh_codex_identities`、`spawn_codex_poller`：擋在 **codex RPC**（`runners::models::codex_rpc`／`codex_rpc_in`，`account/rateLimits/read`）Go 尚無。依指示應只做到介面，本段未加：沒有實作的介面只會是死碼，留待 RPC 單一起設計。

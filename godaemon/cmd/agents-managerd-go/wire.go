@@ -76,6 +76,7 @@ type core struct {
 	lcPoll    lifecyclePollWiring
 	lcTurn    lifecycleTurnWiring
 	lcSend    lifecycleSendWiring
+	lcErr     lifecycleErrWiring
 	run       runnersWiring
 	sup       supervisorWiring
 	maint     herdrMaintWiring
@@ -133,6 +134,7 @@ var domains = []domain{
 	{"lifecycle_turn", wireLifecycleTurn},
 	{"lifecycle_send", wireLifecycleSend},
 	{"runners", wireRunners},
+	{"lifecycle_turnerr", wireLifecycleTurnErr},
 	{"supervisor", wireSupervisor},
 	{"herdr_maintenance", wireHerdrMaint},
 	{"deploy", wireDeploy},
@@ -405,6 +407,7 @@ func (c *core) wirings() []wiring {
 		{"lcPoll", c.lcPoll},
 		{"lcTurn", c.lcTurn},
 		{"lcSend", c.lcSend},
+		{"lcErr", c.lcErr},
 		{"run", c.run},
 		{"sup", c.sup},
 		{"maint", c.maint},

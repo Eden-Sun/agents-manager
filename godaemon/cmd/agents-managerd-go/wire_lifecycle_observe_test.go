@@ -133,8 +133,8 @@ func TestObserveMissingListsEveryStandInWithItsOwner(t *testing.T) {
 	}
 	missing := c.lcObs.Missing()
 	want := []string{
-		"agyBusy", "alerts", "apiErrors", "background", "blocked", "claims",
-		"hostHomes", "hosts", "identities", "interrupts", "limitHits", "limits", "loss", "messages",
+		"agyBusy", "alerts", "background", "blocked", "claims",
+		"hostHomes", "hosts", "identities", "interrupts", "limits", "loss", "messages",
 		"notices", "nudges", "owed", "progress", "queue", "quotaIDs", "quotas", "reconcile",
 		"sessions", "tools",
 	}
@@ -248,7 +248,7 @@ func TestObserveRuntimeIsBuiltOnceWithNoNilDependency(t *testing.T) {
 	c := shadowCore(t, nil)
 	bindEveryObservePeer(t, c)
 	h := c.lcObs.hooks
-	if open := c.lcObs.Missing(); !reflect.DeepEqual(open, []string{"apiErrors", "limitHits"}) {
+	if open := c.lcObs.Missing(); len(open) != 0 {
 		t.Fatalf("the test binds every peer, still open: %v", open)
 	}
 	rt, err := h.runtime()
