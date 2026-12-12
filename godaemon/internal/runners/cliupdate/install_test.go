@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,6 +123,12 @@ func (f *fakeRunner) Restart(_ context.Context, scope reconcile.Scope, _ ports.H
 	defer f.mu.Unlock()
 	f.restarts = append(f.restarts, scope)
 	return f.restartPlan, f.restartErr
+}
+
+func (f *fakeRunner) restartScopes() []reconcile.Scope {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]reconcile.Scope(nil), f.restarts...)
 }
 
 func (f *fakeRunner) counts() (installs, probes, versionReads, restarts int) {
@@ -434,9 +441,8 @@ func TestSuccessfulInstallFlipsTheNoticeAndStartsTheCodexBatchForThatHost(t *tes
 	if v["ok"] != true || v["from"] != "0.155.1" || v["to"] != "0.157.0" {
 		t.Fatalf("result = %v", v)
 	}
-	_, _, _, restarts := fake.counts()
-	if restarts != 1 {
-		t.Fatalf("restarts = %d, want the codex batch started once", restarts)
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if v["restart"].(map[string]any)["batch_id"] != "b-1" {
 		t.Fatalf("restart plan missing: %v", v["restart"])
@@ -558,8 +564,8 @@ func TestAnInstallPastTheTargetIsAccepted(t *testing.T) {
 	if v["ok"] != true || v["to"] != "0.158.0" {
 		t.Fatalf("result = %v", v)
 	}
-	if _, _, _, restarts := fake.counts(); restarts != 1 {
-		t.Fatalf("restarts = %d, want 1", restarts)
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if n := e.noticeOf(t, run); n == nil || !strings.Contains(*n, "已安裝") {
 		t.Fatalf("notice = %v", n)
@@ -575,8 +581,11 @@ func TestADiskAlreadyAtTheTargetSkipsTheInstaller(t *testing.T) {
 	if v["ok"] != true || v["already_installed"] != true {
 		t.Fatalf("result = %v", v)
 	}
-	if installs, _, _, restarts := fake.counts(); installs != 0 || restarts != 1 {
-		t.Fatalf("installs/restarts = %d/%d, want 0/1", installs, restarts)
+	if installs, _, _, _ := fake.counts(); installs != 0 {
+		t.Fatalf("installs = %d, want 0", installs)
+	}
+	if got, want := fake.restartScopes(), []reconcile.Scope{{Kind: "codex", Host: "local"}}; !slices.Equal(got, want) {
+		t.Fatalf("restart scopes = %v, want exactly the codex batch on local: %v", got, want)
 	}
 	if n := e.noticeOf(t, run); n == nil || !strings.Contains(*n, "已安裝") {
 		t.Fatalf("notice = %v", n)
