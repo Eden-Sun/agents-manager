@@ -190,6 +190,11 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 			source = s
 		}
 	}
+	ctx, done, err := settle(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	created, err := createBot(ctx, rt, pid, &newBotIn{Name: b.Name, Kind: *b.Kind, Model: ownOrSource(b.Model, source.Model),
 		Effort: ownOrSource(b.Effort, source.Effort), Identity: ownOrSource(b.Identity, source.Identity)}, nil)
 	if err != nil {
