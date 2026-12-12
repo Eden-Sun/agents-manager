@@ -196,21 +196,13 @@ func TestClaudeProbeBackoffAndUsageBookkeeping(t *testing.T) {
 	if !ShouldProbeIdentity(ProbeEvidence{CLISaysLoggedOut: true, HasLiveRun: true}) || !ShouldProbeIdentity(ProbeEvidence{CLISaysLoggedOut: true, ReportedStatusline: true}) || !ShouldProbeIdentity(ProbeEvidence{CLISaysLoggedOut: true}) || ShouldProbeIdentity(ProbeEvidence{CoolingDown: true}) {
 		t.Fatal("should_probe_identity")
 	}
-	out := ProbeEvidence{CLISaysLoggedOut: true}
-	if FailureBackoff(out) != ClaudeRetryWhenLoggedOut || FailureBackoff(ProbeEvidence{}) != ClaudeRetryAfterFailure {
-		t.Fatal("failure_backoff")
-	}
-	out.HasLiveRun = true
-	if FailureBackoff(out) != ClaudeRetryAfterFailure {
-		t.Fatal("live run shortens")
-	}
 	s.Park("test/claude:a", true)
 	if !s.CoolingDownAt("test/claude:a", false, false, t0.Add(10*time.Minute)) || s.CoolingDownAt("test/claude:a", false, true, t0.Add(10*time.Minute)) {
-		t.Fatal("沒證據等滿 30 分鐘；失敗後開始有 bot 在用 5 分鐘就再問")
+		t.Fatal("沒證據等滿 30 分鐘；失敗後開始有 bot 在用就不用等滿 30 分鐘")
 	}
 	s.Park("test/claude:b", false)
-	if !s.CoolingDownAt("test/claude:b", true, true, t0.Add(time.Minute)) || s.CoolingDownAt("test/claude:b", true, true, t0.Add(ClaudeRetryAfterFailure+time.Second)) {
-		t.Fatal("busy account still backs off 5 minutes")
+	if !s.CoolingDownAt("test/claude:b", true, true, t0.Add(59*time.Second)) || s.CoolingDownAt("test/claude:b", true, true, t0.Add(time.Minute)) {
+		t.Fatal("first failure retries after 1 minute, not 5")
 	}
 	s.Park("k", false)
 	s.Unpark("k")

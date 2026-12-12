@@ -113,7 +113,7 @@ func TestMuseProbeKeepsItsAccountsSeparateAndHonorsPollBackoff(t *testing.T) {
 	}
 	checkWrites(1)
 	loggedOut = false
-	clock.Advance(14*time.Minute + 59*time.Second)
+	clock.Advance(59 * time.Second)
 	if got, err := d.RefreshMuseIfDue(ctx, "local"); got != nil || err != nil || len(calls) != 4 {
 		t.Fatalf("parked poll = %v %v, calls %v", got, err, calls)
 	}
@@ -123,7 +123,7 @@ func TestMuseProbeKeepsItsAccountsSeparateAndHonorsPollBackoff(t *testing.T) {
 	checkWrites(2)
 	clock.Advance(time.Second)
 	if got, err := d.RefreshMuseIfDue(ctx, "local"); got == nil || !*got || err != nil {
-		t.Fatalf("poll at 15 minutes: %v %v", got, err)
+		t.Fatalf("poll at 1 minute: %v %v", got, err)
 	}
 	checkWrites(3)
 	wantCalls := []string{home, "default", home, "default", home, "default", home, "default"}

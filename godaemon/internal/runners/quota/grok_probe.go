@@ -241,6 +241,7 @@ func (d GrokDeps) RefreshGrokIfDue(ctx context.Context, host string) (*bool, err
 	ok, err := retrySuperseded(ctx, d.sleep, func() (bool, error) { return d.RefreshGrok(ctx, host) })
 	switch {
 	case err == nil:
+		d.Backoff.Clear(key)
 		return &ok, nil
 	case errors.Is(err, ErrGrokNotLoggedIn):
 		d.MarkLoggedOut(host)
@@ -248,7 +249,7 @@ func (d GrokDeps) RefreshGrokIfDue(ctx context.Context, host string) (*bool, err
 	case IsSuperseded(err):
 		return nil, err
 	default:
-		d.Backoff.Park(key, GrokRetryAfterFailure)
+		d.Backoff.ParkFailure(key, GrokRetryAfterFailure)
 		return nil, err
 	}
 }
@@ -268,7 +269,7 @@ func (d GrokDeps) PollOnce(ctx context.Context, hosts []string) {
 		case IsSuperseded(err):
 			slog.Info("grok quota refresh superseded by a host reconnect; retrying on the next poll", "host", host, "error", err)
 		case err != nil:
-			slog.Warn("grok quota refresh failed; parking this host", "host", host, "error", err, "retry_in_s", int(GrokRetryAfterFailure.Seconds()))
+			slog.Warn("grok quota refresh failed; parking this host", "host", host, "error", err)
 		case got == nil:
 			slog.Debug("grok probe skipped (logged out or cooling down)", "host", host)
 		case !*got:

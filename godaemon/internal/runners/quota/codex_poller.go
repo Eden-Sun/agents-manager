@@ -194,6 +194,9 @@ func (d CodexDeps) RefreshCodex(ctx context.Context, host string) (bool, error) 
 		if strings.Contains(err.Error(), "is not installed") {
 			return false, nil
 		}
+		if codexLoginExpired(err) {
+			d.noteErrorReason(host, "codex", fence, qm.ErrorReasonLoginExpired)
+		}
 		return false, err
 	}
 	q := qm.QuotaFromCodex(r)
@@ -206,6 +209,25 @@ func (d CodexDeps) RefreshCodex(ctx context.Context, host string) (bool, error) 
 	}
 	d.refreshIdentities(ctx, host, fence)
 	return true, nil
+}
+
+func codexLoginExpired(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "token_expired")
+}
+
+func (d CodexDeps) noteErrorReason(host, base string, fence ports.HostFence, reason string) {
+	q, ok := d.Store.Get(qm.QuotaKey(host, base))
+	if !ok {
+		q = qm.Quota{Source: "codex-app-server", Host: host}
+		if d.Now != nil {
+			q.UpdatedAt = qm.FormatTime(d.Now())
+		} else {
+			q.UpdatedAt = qm.FormatTime(time.Now())
+		}
+	}
+	r := reason
+	q.ErrorReason = &r
+	_ = d.Store.SetFenced(host, base, q, qmFence(fence))
 }
 
 func (d CodexDeps) refreshIdentities(ctx context.Context, host string, fence ports.HostFence) {
@@ -224,6 +246,9 @@ func (d CodexDeps) refreshIdentities(ctx context.Context, host string, fence por
 		}
 		r, err := d.RPC(ctx, host, home, "account/rateLimits/read", map[string]any{})
 		if err != nil {
+			if codexLoginExpired(err) {
+				d.noteErrorReason(host, d.Base(host, "codex", &name), fence, qm.ErrorReasonLoginExpired)
+			}
 			slog.Warn("codex identity quota refresh failed", "host", host, "identity", name, "error", err)
 			continue
 		}
