@@ -65,6 +65,9 @@ func (s Service) remaining(expiresAt ports.MonoTime) time.Duration {
 func (s Service) overlayJSON(host string, st Status) map[string]any {
 	var pending, errorText any
 	s.devices.mu.Lock()
+	if s.devices.changed[host] {
+		errorText = "主機已更換"
+	}
 	if d := s.devices.byHost[host]; d != nil {
 		switch {
 		case d.errorText != nil:
@@ -90,6 +93,21 @@ func (s Service) abortDevice(host string) {
 	}
 }
 
+func (s Service) abortLoginDevice(ctx context.Context, host string) {
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
+	s.devices.mu.Lock()
+	defer s.devices.mu.Unlock()
+	if scope == nil || s.devices.serial[host] != scope.serial || s.devices.epoch[host] != scope.epoch {
+		return
+	}
+	if old := s.devices.byHost[host]; old != nil {
+		delete(s.devices.byHost, host)
+		if old.stopPoll != nil {
+			old.stopPoll()
+		}
+	}
+}
+
 func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, error) {
 	st, err := s.readStatus(ctx, host)
 	if err != nil {
@@ -98,7 +116,10 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	if !st.Installed {
 		return nil, upstream(notInstalled)
 	}
-	s.abortDevice(host)
+	scope, _ := ctx.Value(loginScopeKey{}).(*loginScope)
+	if scope == nil || !s.isLoginCurrent(scope) {
+		return nil, upstream("主機已更換")
+	}
 	started, err := s.startDevice(ctx)
 	if err != nil {
 		return nil, up(err)
@@ -115,11 +136,22 @@ func (s Service) loginDevice(ctx context.Context, host string) (map[string]any, 
 	}
 	pending := s.pendingJSON(d)
 	s.devices.mu.Lock()
+	if s.devices.epoch[host] != scope.epoch || s.devices.serial[host] != scope.serial {
+		s.devices.mu.Unlock()
+		stop()
+		return nil, upstream("主機已更換")
+	}
+	if old := s.devices.byHost[host]; old != nil && old.stopPoll != nil {
+		old.stopPoll()
+	}
 	s.devices.byHost[host] = d
 	s.devices.mu.Unlock()
 	interval := seconds(max(started.interval, 5))
+	pollScope := *scope
+	pollScope.device = d
 	s.d.Tasks.Go(pollCtx, "gh-device-poll", func(task context.Context) {
 		defer stop()
+		task = context.WithValue(task, loginScopeKey{}, &pollScope)
 		s.pollDevice(task, host, started.deviceCode, expiresAt, interval)
 	})
 	return st.toJSON(host, "device", pending, nil), nil
