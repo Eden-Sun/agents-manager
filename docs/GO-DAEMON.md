@@ -15,7 +15,8 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `ledger` | `GET`／`POST /api/projects/{id}/ledger`、`PATCH …/ledger/{item_id}` | 寫入是（`ledger_updated`），`GET` 否 | `242d2ce95` |
 | `outbox` | `GET /api/bots/{id}/outbox`、`GET`／`DELETE …/outbox/file`、`GET /api/bots/{id}/local-image` | 否 | — |
 | `misc` | `PUT /api/model-mode`、`GET`／`POST /api/fs/dirs`、`GET /api/attachments/{id}` | 否 | — |
-| `misc-reads` | `GET /api/models`、`/api/mem/processes`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
+| `misc-reads` | `GET /api/models`、`/api/mem`、`/api/mem/processes`、`/api/judge/settings`、`/api/judge/shadow`、`/api/quota`、`/api/push/vapid-key`、`/api/push/subscriptions`、`/api/push/settings` | 否 | — |
+| `quota` | `POST /api/quota/probe`、`POST /api/quota/reset-credit/use`、`PUT`／`DELETE /api/quota/reset-credit/snooze` | 否（`quota_updated` 走 Go 的事件匯流排） | — |
 | `ai-api` | `GET /api/claude-api/settings`、`…/cap`、`…/balance`、`GET /api/openai-api/settings`、`…/balance` | 否 | — |
 | `rewind` | `POST /api/bots/{id}/rewind` | 是（`messages_rewound`） | P3-5h |
 | `schedules` | `POST /api/projects/{id}/schedules`、`…/schedules/rebind`、`PATCH`／`DELETE /api/schedules/{id}`、`POST /api/schedules/{id}/run` | 是（`schedules_changed`、`schedule_notice`） | 待定（本段未查 Rust 版本） |
@@ -27,6 +28,7 @@ Go daemon（`godaemon/`，預設 `127.0.0.1:7791`）擋在 Rust daemon（`--upst
 | `build-remote` | `GET /api/build/remote`、`POST /api/build/remote/test`、`POST /api/build/remote/install-toolchain` | 否 | — |
 | `share` | `GET`／`POST /api/bots/{id}/share`、`POST /api/bots/{id}/share/rotate` | 否（`bot_share_changed` 走 Go 的事件匯流排，見下） | — |
 | `panes` | `POST /api/panes/{id}/adopt`、`…/close`、`…/focus`、`PUT …/alias`、`POST /api/pane-authorize` | 否（`panes_changed` 走 Go 的事件匯流排） | — |
+| `bot-ops` | `POST /api/bots/{id}/fork`、`…/restore`、`…/credential/rotate`、`…/pane/move-to-tab`、`PUT …/role`（同路徑其他方法回 405） | 否（`bot_changed`、`project_changed` 走 Go 的事件匯流排） | — |
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致、群組沒開卻被 Go 接走，測試都會失敗。同一條路由登記兩次在啟動時 panic。受群組控制的讀取路由用 `deps.RouteGroup(pattern, group, access, handler)` 登記，群組沒開時在認證之前就轉 Rust；測試掃不出漏列的 `GET`，新增時要手動加進表。
 
@@ -213,18 +215,31 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 接線在 `wire_projects_routes.go`（domain `projects_api`，排在 `api` 之後）：`Clusters`、`Deputy` 是 `wireAPIRelay` 組好的那一份，`Agents`＝`c.rt.HerdrPort`，`Hosts`＝`c.hosts.auth`，`Quotas`＝`c.run.quotaStore`。quota.Store 或它的身份來源沒接、`c.lcObs.peers.quotas` 與 `c.run.quotaStore` 不是同一顆、或 `HerdrPort` 的模式不一致時不 `Configure`；目前 quota.Store 還沒有人建，所以一律轉 Rust。
 ### misc-reads
 
-`internal/api/miscreads`，全部唯讀；Go 沒把握與 Rust 同答的情形都轉 Rust。
+`internal/api/miscreads`（`GET /api/quota` 在 `internal/api/quotaapi`，見下一節），全部唯讀。接線在 `cmd/agents-managerd-go/wire_miscstate.go`（domain `misc_state`，排在 `misc_writes` 之後），讀的是 core 組好的服務，不讀 Rust 的記憶體。
 
-| 路由 | Go 回的 | 轉 Rust |
+| 路由 | `Configure` 之後 | `Configure` 之前 |
 |---|---|---|
-| `models` | `claude-api`／`openai-api` 固定清單；本機 kind 停用的 409（`kind_prefs`） | `refresh`、`self_host`、非本機、其餘 kind（清單快取只在 Rust 記憶體） |
-| `mem/processes` | 本機即時取樣，bot 名稱與專案查 DB | 非本機、取樣失敗或輸出被截斷 |
-| `push/vapid-key` | `vapid.json` 已有的公鑰 | 檔案不存在或 Rust 會重產的內容（Go 不寫檔） |
-| `push/subscriptions`、`push/settings` | 資料目錄的 JSON 檔 | — |
+| `models` | 全部由 Go 回：固定清單、`self_host`、停用的 409、清單快取與重抓（`c.run.models`） | 只回 `claude-api`／`openai-api` 固定清單與本機 kind 停用的 409，其餘轉 Rust |
+| `mem` | `c.misc.mem.Sample`，含遠端 | 轉 Rust |
+| `mem/processes` | `c.misc.mem.Processes`，不認得的主機 404、取樣失敗 502 | 只回本機即時取樣，其餘轉 Rust |
+| `judge/settings`、`judge/shadow` | `c.hosts.cfg` 的 `[judge]`（與 `PUT` 同一份）；`shadow` 的列查 DB | 轉 Rust |
+| `push/vapid-key` | `vapid.json` 已有的公鑰；檔案不存在或 Rust 會重產的內容轉 Rust（Go 不寫檔） | 同左 |
+| `push/subscriptions`、`push/settings` | 資料目錄的 JSON 檔 | 同左 |
 
-query 有重複欄位、解不開的 `%` 或非 UTF-8 時一律轉 Rust。
+- query 有重複欄位、解不開的 `%`、非 UTF-8，`judge/shadow` 的 `limit` 不是整數，或 `models` 沒帶 `kind` 時轉 Rust。
+- `models`：沒有 AGM 角色的 bot 只讀 10 分鐘內的快取，沒命中回 503 `model_cache_miss`（`Retry-After: 30`）並由 `c.run.modelsRefresh` 排背景刷新；`refresh=1` 由認證層限使用者與 AGM。
+- bot 讀 `judge/*` 轉 Rust 判斷；帶 child 憑證的請求照共通規則轉 Rust。
+- shadow 下 CLI、遠端與金鑰檔都被拒：`models` 回上次存檔的清單或 502，`mem` 每台主機帶 `error`，`judge/settings` 的 `key_present` 是 false。
 
-沒接的：`GET /api/quota`（`App.quotas` 與每格的 `stale`、`quota_hold::recently_held` 只在記憶體，`quota_cache` 表推不回來）；`GET /api/mem`（主機清單與連線狀態在記憶體，遠端主機在同一個回應裡）；`GET /api/judge/settings`、`/api/judge/shadow`（`[judge]` 取自 Rust 記憶體的設定，手改 `config.toml` 要等重啟或下一次 API 寫入才進得來，讀檔會答得不一樣）。
+### quota
+
+`internal/api/quotaapi`，沒有 `Configure` 時整條轉 Rust。`GET /api/quota` 屬 `misc-reads`，四條寫入屬 `quota`。快照、停工 bot 與暫停都讀 core 的那一份（`c.run.quotaStore`、`heldBotsSnapshot`、`resetsnooze.Store`），這裡不另建 store。
+
+- `GET /api/quota?refresh=1`：各主機平行、每台五種 kind 平行重抓，最多等 20 秒；逾時照樣回當下的快照並帶 `x-am-quota-refresh: pending`，重抓在背景跑完。
+- `POST /api/quota/probe`：`ClaudeDeps.ForceProbe`；bot 轉 Rust 判斷。
+- `POST /api/quota/reset-credit/use`：付費動作，只限使用者。讀數裡沒有可用的券、或指定的 `credit_id` 不在可用清單時，呼叫 app-server 之前就回 409／404；每次請求一把新的 128 位冪等鍵，只呼叫一次、失敗不重試。呼叫端斷線不會中斷兌換後的重抓與續作。只有 `reset` 才對同主機、同額度 key 的停工 codex bot 各送一則續作提示。
+- live 的重抓、探測與用券用 `c.run.pollers`（codex、claude、grok）、`c.run.agy`、`c.hostSvc.muse`，跟背景迴圈是同一份 deps，鎖與退避共用；shadow 一律由 `sealQuotaActions` 拒絕。
+- shadow 下不探測 CLI、不連遠端、不用券：重抓只回現有快照；探測回 502，用券在券的檢查之後回 502。
 
 ### ai-api
 
@@ -414,6 +429,16 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 接線：`projgit.New(projgit.Deps{DB, Auth, Exec, Remote})` 成功後 `projgit.Configure(service)`。依賴缺少、或 `Auth`／`Exec` 的 `PortMode` 不是 live 時 `New` 回錯，shadow／replay 因此不會對真的工作目錄執行 git。`Remote` 回主機設定（`hostauth.Manager.Resolve` 的 `Cfg`）。
 - 寫入的 git 指令不跟著呼叫端斷線中止（避免留下 `index.lock`），斷線後不再執行下一步。
 - core 由 `wire_projects_routes.go` 呼叫 `Configure`；影子模式的 `HostExec` 不是 live，`New` 回錯，四條轉 Rust。`Remote` 與 GitHub 偵測共用 `c.remoteHostCfg`（`c.hosts.auth.Resolve`，跟 fence 同一個來源）。
+
+### bot 的 fork、restore、credential/rotate、pane/move-to-tab、role（#2501，`internal/api/botops`、`cmd/agents-managerd-go/wire_api_botops.go`）
+
+- 群組 `bot-ops`（預設關）。權限照 `policy_table.go`，bot 進得來的再由 handler 判斷：`credential/rotate` 只收使用者；`role` 收使用者與同專案的專家模式管理者（規則同 Rust `expert_manager_over`）。child 憑證由 `deps` 擋下。
+- 每條路由有自己的就緒檢查，缺一項就整條轉 Rust：`fork` 與 `credential/rotate` 用 `apiBotStartGate`（同啟停路由）、`pane/move-to-tab` 看 stop service、run 授權與 `bot_status` 投影，`restore` 看遠端回收桶與分享標記，`role` 看 `apicore.Runtime` 的 `Config`、`Patching`、`Creation`。`Config`、`Patching`、`Creation` 目前沒有人接，所以 `role` 一律轉 Rust；接上後不用再改這裡。
+- `fork`：整個行程一次只做一件，斷線後在背景做完。`fork_ops` 記到哪一步，同一個 `client_request_id` 重送時從那一步接續，不會再建一顆。config 先寫、投影進 DB，啟動失敗不退回 bot，錯誤放在回應的 `start_error`。名字被用掉就換下一個可用的，不覆蓋。
+- `restore`：依序鎖 bot 與它的 parent，等鎖期間關係變了就重來，三次後回 409 `parent_changed`。同名的活 bot 存在就拒絕。設定檔目錄、附件、限制分享的資料夾與遠端目錄盡力還原，失敗只記 log。
+- `credential/rotate`：換 `hook_token` 與重啟 intent 在同一個寫交易，提交後舊憑證立即失效；重啟失敗不換回舊憑證，回 409 並帶 `credential_rotated: true`。憑證不進 log、回應、事件或 intent。
+- 與 Rust 的差異：取得鎖或提交之後請求斷線，Go 會把剩下的步驟做完，Rust 的 handler 會停在半途。
+- 影子模式：`pane/move-to-tab` 回 502（`PortUnavailable`），不動 pane；`restore` 不寫影子資料目錄以外的分享資料夾。
 
 ### pane 操作與 pane-authorize（#2486，`internal/api/panes`、`internal/runners/reconcile/panes.go`、`cmd/agents-managerd-go/wire_api_panes.go`）
 
@@ -2818,12 +2843,11 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `Env.ShareStatus`：側欄燈號字串。
 - `Env.StorageFull`：分享預算 `budget::is_full`。
 - `Env.ShareBaseURL`：`[share] base_url` 設定。
-- `Deps.Page`：嵌入的 `web/dist/share.html`；沒接時回 placeholder。`/assets/*` 也還沒接。
 - 監聽器：`CheckListen` 已移植；實際開 share listener 屬接線。
 - `Deps.SvgCheck`：`svg_check::spawn_check` 的背景檢查與提醒（`core.SvgTracker` 已移植，排程與送提醒還沒接）。
 - `Kick(botID)`：要接到 `admin.KeepDeps.Kick` 與撤銷路徑。
 
-延後：SVG 照片內嵌與 `/assets/*`（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
+延後：SVG 照片內嵌（`portal_remote_tests.rs` 與 `share_tests` 的下載／列表段），對照見 `reports/go-p3-2495-test-mapping.tsv`。
 
 ## P3 herdr 重連復原（#2537，`internal/herdrrecovery`）
 
@@ -3073,13 +3097,18 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 | 預覽隧道 | `mgr.Tunnel` |
 | 預覽本機行程探測 | Linux 讀 `/proc`，其他平台 `lsof`／`ps`；shadow 下一律拒絕 |
 
+分享頁的靜態檔：`Deps.Embedded` 接 `webui.NewFiles(webui.FS()).Serve`，與主 UI 同一份嵌入檔（`internal/webui/dist`）。`/s/{token}` 送 `share.html`，沒嵌到就回佔位頁；`GET /assets/{path}` 只給 `assets/` 底下固定幾種副檔名，`..`、隱藏檔、其他路徑一律 404，沒有 SPA fallback，portal 拿不到 `index.html`。ETag／304 照 `am-base/src/assets.rs`；`Cache-Control` 由 portal 的 header 層決定：assets 200 才 immutable 一年，其餘（含 304 與 `share.html`）`no-store`。與 Rust 的差異：`go.mod` 沒有 brotli，只做 gzip。
+
+- `internal/webui/dist` 要在編譯前手動從 `web/dist` 複製（見 `BUILD-CACHE.md`），沒有機制檢查新舊；漏複製時 portal 只有佔位頁、複製舊的就送舊頁。
+
+建立分享 bot：`wire_share_creation.go` 的 `shareCreation{c}` 實作 `core.BotCreation` 的 `ReserveShareBot`／`FinishShareBot`／`KeepNewRemoteShare`，給 bots 領域的 `Runtime.Creation` 嵌入（指派還沒做）。非 live 時本機與遠端都在碰任何檔案前拒絕（503 not_wired，`what: share bot folder`），收尾與保留標記也不做。三個方法不跟著請求取消，免得斷線留下建到一半的資料夾。
+
 還沒有來源的：
 
-- 分享頁（`page`）：Go 的 portal 沒有服務前端的 `assets/`，接上 `share.html` 只會是白頁，先維持佔位頁（#2493）。
+- 開 live 前：`AdminDeps.RemoveAll`（`shareRemoveAll`）只准刪 shadow 根目錄內的路徑，所以 live 建立失敗時本機新建的資料夾會留著、重試會回 409；Rust 是 `remove_dir_all` 這次建的那一個。遠端的 `RemoveCreatedFolder`（只 `rmdir`）不受影響。
 - `local.Prompt`：啟動時由 `runwire` 的 launcher 覆寫成 `installLocalPrompt`，`c.share.prepare` 沒有別的呼叫端，不需要來源。
 - `lcRun.run.Base.Instance` 目前沒有人指派，lifecycle run 與 codex stop-hook 把非預設資料目錄的 daemon 當成正式實例；開 live 前由 lifecycle run 改用同一個 `instanceSlug`。
 - `extaccess.Deps.PreviewPort` 仍是預設埠，沒有讀 `[preview] proxy_port`（`wire_hosts.go`，host 領域）。
-- 建立分享 bot（`Creation.ReserveShareBot`）還沒有人接；它會在 `folders_root` 真的建資料夾，接的人在 shadow 下要自己擋。
 
 只有提供 listen 設定才啟動分享監聽；outbox keeper 在背景執行。`wireShare` 也呼叫 `wireShareBudget`，非 live 一律清掉遠端計量。
 

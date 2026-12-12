@@ -13,6 +13,7 @@ import (
 
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/botops"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildremote"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/buildslots"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c1"
@@ -45,6 +46,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/preview"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projects"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/projgit"
+	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/quotaapi"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/readmarks"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/rewind"

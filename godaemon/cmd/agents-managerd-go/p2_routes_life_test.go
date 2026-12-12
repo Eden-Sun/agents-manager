@@ -1,6 +1,33 @@
 package main
 
 var lifeP2Routes = map[string][]string{
+	"bot-ops": {
+		"GET /api/bots/{id}/fork",
+		"POST /api/bots/{id}/fork",
+		"PUT /api/bots/{id}/fork",
+		"PATCH /api/bots/{id}/fork",
+		"DELETE /api/bots/{id}/fork",
+		"GET /api/bots/{id}/restore",
+		"POST /api/bots/{id}/restore",
+		"PUT /api/bots/{id}/restore",
+		"PATCH /api/bots/{id}/restore",
+		"DELETE /api/bots/{id}/restore",
+		"GET /api/bots/{id}/credential/rotate",
+		"POST /api/bots/{id}/credential/rotate",
+		"PUT /api/bots/{id}/credential/rotate",
+		"PATCH /api/bots/{id}/credential/rotate",
+		"DELETE /api/bots/{id}/credential/rotate",
+		"GET /api/bots/{id}/pane/move-to-tab",
+		"POST /api/bots/{id}/pane/move-to-tab",
+		"PUT /api/bots/{id}/pane/move-to-tab",
+		"PATCH /api/bots/{id}/pane/move-to-tab",
+		"DELETE /api/bots/{id}/pane/move-to-tab",
+		"GET /api/bots/{id}/role",
+		"POST /api/bots/{id}/role",
+		"PUT /api/bots/{id}/role",
+		"PATCH /api/bots/{id}/role",
+		"DELETE /api/bots/{id}/role",
+	},
 	"core": {
 		"DELETE /api/bots/{id}",
 		"PATCH /api/bots/{id}",

@@ -53,7 +53,17 @@ var miscP2Routes = map[string][]string{
 		"POST /api/fs/dirs",
 		"GET /api/attachments/{id}",
 	},
+	"quota": {
+		"POST /api/quota/probe",
+		"POST /api/quota/reset-credit/use",
+		"PUT /api/quota/reset-credit/snooze",
+		"DELETE /api/quota/reset-credit/snooze",
+	},
 	"misc-reads": {
+		"GET /api/judge/settings",
+		"GET /api/judge/shadow",
+		"GET /api/mem",
+		"GET /api/quota",
 		"GET /api/models",
 		"GET /api/mem/processes",
 		"GET /api/push/vapid-key",
