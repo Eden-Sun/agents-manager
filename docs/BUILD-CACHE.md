@@ -122,6 +122,12 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 - `scripts/check.sh` 的 go 段：遠端可用時 gofmt 留在本機，其餘（vet、staticcheck、exhaustive、三平台 build／vet、`go test -race`）先送一次檔再逐步走遠端；遠端缺 staticcheck／exhaustive 或版本不同，就照本機那支的版本（本機沒有就用上面釘住的版本）在遠端 `go install`。受影響套件仍在本機用 `go list` 算。沒設定或連不上時印一行說明，退回本機原行為。走遠端時，`changed` 只有 go 部分（或明確跑 `check.sh go`）就不等 `CHECK_MAX_LOAD` 負載閘；還有其他部分時照常等。
 - ops 測試由 `check.sh` 以 `AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE=` 執行，測試裡的 check.sh 不會碰到真的遠端。
 
+### 合併 Go 分支（`scripts/go-merge.sh`，#2564）
+
+`scripts/go-merge.sh <分支> [目標]`：目標預設 `go/stage1`，不可以是 `main`。分支先推到 origin；腳本在暫時的 worktree 把它併進最新的 `origin/<目標>`（merge commit），遠端 `gofmt -l` 乾淨、`go build ./...` 編得過就推，印出 hash。**不跑測試**。不碰主樹、不 force，可以多人同時跑；撞到別人先推會自動重併重編（最多 10 次）。
+
+衝突列出檔案並 exit 3，只有 `docs/GO-DAEMON.md` 與 `scripts/ci-rules.tsv` 自動兩邊都留。其他結束碼：2 用法或設定錯誤、4 gofmt／build 失敗、5 推不上去、75 遠端不可用（不退回本機）。遠端每次用新的 `~/agm-merge/run.*`，跑完就刪，不碰 `go-remote.sh` 的 `~/agm-ci`。
+
 ### schema 守門（Go 版）
 
 `godaemon/internal/schemaguard` 移植 Rust `schema_guard` 的正規化、約束子句、`dump`、FNV-1a 指紋與漂移核對。釘住的版本與指紋不手抄：`cd godaemon/internal/schemaguard && go generate` 從 `crates/am-base/src/db.rs` 的 `SCHEMA_HISTORY` 最後一行產生 `pinned_gen.go`；`TestPinnedMatchesDbRs` 會逐字核對，過期就重跑 generate。
