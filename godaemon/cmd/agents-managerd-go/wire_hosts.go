@@ -252,7 +252,11 @@ func (c *core) hostEventInputs() hostEventInputs {
 			c.emitDaemonStatus(ctx)
 		},
 		RefreshHerdrVersion: func(ctx context.Context, host string) {
-			slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
+			if c.rt.Mode != ports.ModeLive {
+				slog.Debug("herdr version refresh skipped: replay mode has no herdr connection", "host", host)
+				return
+			}
+			c.refreshHerdrVersion(ctx, host)
 		},
 	}
 }

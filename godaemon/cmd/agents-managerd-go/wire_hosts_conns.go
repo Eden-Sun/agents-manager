@@ -164,7 +164,10 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 	if err != nil {
 		return nil, err
 	}
-	m, err := mgr.New(mgr.Config{Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session), Hooks: hooks})
+	m, err := mgr.New(mgr.Config{
+		Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session),
+		Slug: c.rt.RuntimeMeta.Instance(), HasSlug: c.rt.RuntimeMeta.Isolated(), Hooks: hooks,
+	})
 	if err != nil {
 		return nil, err
 	}
