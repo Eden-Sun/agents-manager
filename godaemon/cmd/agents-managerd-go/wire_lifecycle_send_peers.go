@@ -32,11 +32,6 @@ const nativePromptTTLSecs = 300
 var pendingSendPeers = map[string]string{
 	"ArmStall":       "life L4：arm_stall／resend 還沒有 Go 實作",
 	"AgyImagesBegin": "life L8：agy 圖片收集",
-	"AgyDialog":      "life L9：agyscreen 沒有 blocking_dialog；未接時 agy 一律當成有對話框，不送、late proof 也不升級",
-	"ResumeGate":     "life：go/2545 的 internal/lifecycle/resumegate 沒進 go/stage1；未接時 CLI bot 的送出一律回「尚未接上」、佇列每輪延後",
-	"CodexNotices":   "life：Rust codex_notice 還沒有 Go 實作",
-	"Attachments":    "life（prompt 套件）：prompt.Attachment 只有 ID、AgentPath，綁附件與組送出文字要的 Name、Mime、Size、Path 帶不過來；補欄位後包 runwire.StartingSends",
-	"AttachTx":       "life（prompt 套件）：同 Attachments",
 }
 
 func (w lifecycleSendWiring) gaps() []string {
@@ -184,7 +179,6 @@ func (c *core) unwatchRunPane(ctx context.Context, host ports.HostID, run db.Run
 	}
 	key := events.PaneKey{Host: host, Session: session, Pane: *run.PaneID}
 	c.events.registry.Unwatch(key)
-	c.events.registry.ForgetPaneState(key)
 }
 
 func (c *core) sendHostTarget(_ context.Context, host ports.HostID) (string, bool) {

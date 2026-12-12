@@ -179,10 +179,11 @@ func (r *Registry) Unwatch(key PaneKey) {
 	t := r.watchers[key]
 	delete(r.watchers, key)
 	delete(r.gens, key)
+	delete(r.seq, key)
+	delete(r.locks, key)
 	r.mu.Unlock()
 	if t != nil {
 		t.cancel()
-		<-t.done
 	}
 }
 
