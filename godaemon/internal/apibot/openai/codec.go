@@ -1022,7 +1022,7 @@ func (c ErrorClass) OutcomeUnknown() bool {
 }
 
 func ClassifyError(code, kind string) ErrorClass {
-	if code == "insufficient_quota" || kind == "insufficient_quota" {
+	if code == "insufficient_quota" || kind == "insufficient_quota" || code == "credit_balance_exhausted" {
 		return ErrorClass{Kind: ErrClassInsufficientQuota}
 	}
 	if code == "rate_limit_exceeded" || kind == "rate_limit_exceeded" || code == "rate_limit" {

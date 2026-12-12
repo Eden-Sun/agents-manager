@@ -174,6 +174,12 @@ func (c StreamingClient) Send(ctx context.Context, r Request) (Outcome, *Usage, 
 	case res.StatusCode == http.StatusTooManyRequests:
 		return Outcome{}, nil, rateLimited(res.Header.Get("Retry-After"))
 	case res.StatusCode < 200 || res.StatusCode > 299:
+		if res.StatusCode == http.StatusBadRequest {
+			raw, _ := io.ReadAll(io.LimitReader(res.Body, 8192))
+			if anthropicCreditTooLow(raw) {
+				return Outcome{}, nil, &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
+			}
+		}
 		return Outcome{}, nil, statusError(res.StatusCode)
 	}
 	events, chunk := &streamEvents{}, make([]byte, openAIChunkBytes)

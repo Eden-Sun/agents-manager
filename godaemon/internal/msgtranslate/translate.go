@@ -221,7 +221,7 @@ func errorOf(e *claudeapi.Error) *apierr.Error {
 	case claudeapi.KindOpenAINotConfigured:
 		return conflict("openai_not_configured", map[string]any{"message": "OpenAI 未啟用或未設定金鑰", "detail": e.Error()})
 	case claudeapi.KindBudget, claudeapi.KindAuth, claudeapi.KindRateLimited, claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork,
-		claudeapi.KindRejected, claudeapi.KindBadResponse, claudeapi.KindBadConfig, claudeapi.KindCancelled:
+		claudeapi.KindRejected, claudeapi.KindBadResponse, claudeapi.KindBadConfig, claudeapi.KindCancelled, claudeapi.KindNoCredits:
 	}
 	return upstream("translate_failed: %s", e.Error())
 }
@@ -362,6 +362,8 @@ func fallsBack(kind claudeapi.Kind) bool {
 	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
 		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
 		return true
+	case claudeapi.KindNoCredits:
+		return false
 	}
 	return false
 }

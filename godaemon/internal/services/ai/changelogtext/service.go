@@ -332,6 +332,8 @@ func (s *Service) finish(ctx context.Context, send sending, out claudeapi.Outcom
 		fail("timeout", "timeout", usageOf(usage), backoff)
 	case failed != nil && failed.Kind == claudeapi.KindRateLimited:
 		fail("rate_limited", "rate_limited", usageOf(usage), db.IsoIn(retryAfterSecs(failed.RetryAfterSecs)))
+	case failed != nil && failed.Kind == claudeapi.KindNoCredits:
+		fail("no_credits", "no_credits", usageOf(usage), "")
 	case failed != nil:
 		fail("http", "http", usageOf(usage), backoff)
 	default:
