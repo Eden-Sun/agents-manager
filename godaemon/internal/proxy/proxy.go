@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
@@ -8,9 +9,18 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 func New(upstream string) (http.Handler, error) {
+	return newProxy(upstream, nil)
+}
+
+func NewWithShutdown(upstream string, shutdown <-chan struct{}) (http.Handler, error) {
+	return newProxy(upstream, shutdown)
+}
+
+func newProxy(upstream string, shutdown <-chan struct{}) (http.Handler, error) {
 	u, err := url.Parse(upstream)
 	if err != nil {
 		return nil, fmt.Errorf("upstream %q: %w", upstream, err)
@@ -18,12 +28,30 @@ func New(upstream string) (http.Handler, error) {
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("upstream %q must be an http(s) URL with a host", upstream)
 	}
-	return targetProxy{&httputil.ReverseProxy{Rewrite: rewrite(u), FlushInterval: -1}, u}, nil
+	return targetProxy{ReverseProxy: &httputil.ReverseProxy{Rewrite: rewrite(u), FlushInterval: -1}, target: u, shutdown: shutdown}, nil
 }
 
 type targetProxy struct {
 	*httputil.ReverseProxy
-	target *url.URL
+	target   *url.URL
+	shutdown <-chan struct{}
+}
+
+func (p targetProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p.shutdown != nil {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		go func() {
+			defer gosafe.Recover("proxy shutdown")
+			select {
+			case <-p.shutdown:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		r = r.WithContext(ctx)
+	}
+	p.ReverseProxy.ServeHTTP(w, r)
 }
 
 func (p targetProxy) ForwardPath(r *http.Request) string {
