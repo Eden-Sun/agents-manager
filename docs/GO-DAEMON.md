@@ -106,7 +106,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 | `diff` | 兩次 Rust 相同而 Go 不同（狀態碼、`Content-Type`、本文） | 否 |
 | `unstable` | 兩次 Rust 自己不同，重試 3 次仍在變 | 否 |
 | `not_served_by_go` | Go 那份沒有 `X-AM-Served-By: go` | 否 |
-| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（1B／1C 沒有憑證、`translate-records` 看不懂的 `limit`、`lineage` 不是 UTF-8 的專案 id），只確認回應相同 | 不計 |
+| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（例如 1B 的 supervisor 路由沒有憑證或憑證錯誤），只確認回應相同 | 不計 |
 | `errors` | 連線失敗、逾時、Rust 回 5xx、憑證被拒 | 否 |
 | `no_sample` | 沒有任何一個真實樣本得到 200 | 否 |
 | `no_go_sample` | 有真實樣本得到 200，但沒有一個是 Go 自己回的（例如全部 `forwarded`）；`go_samples` 是 Go 自己回的樣本數 | 否 |
@@ -180,7 +180,7 @@ Go 只處理 UI token 使用者；bot、service 的請求原樣轉 Rust（`outbo
 
 八條路由（六條寫入，加上 `GET …/lineage`、`…/lineage/stats`）都收使用者與 bot（`UserAndBot`，憑證錯誤與 service 由 Go 的認證層直接回）。同專案的 bot 能讀；寫入限使用者、母子模式的頂層 bot、expert 的 `manager`、AGM 角色（巡檢／協調者）與代班中的副管理者（`advisor`／`specialist`），其餘回 403 `role_required`。`claim` 的 `holder_bot_id` 是呼叫的 bot（使用者為 `null`）。兩條 `GET` 不分組，使用者一律由 Go 回；bot 的讀取要 `lineage` 群組開著才由 Go 回，沒開就轉 Rust。
 
-另外轉 Rust：兩條 `GET` 的專案 id 不是 UTF-8（`cutover-diff` 以此為準）；`create`／`advance` 的 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機。`wire_projects_routes.go` 以 `ConfigureTools(c.hosts.tools)` 注入快取。
+兩條 `GET` 的專案 id 不是 UTF-8 時由 Go 回 400。`create`／`advance` 會在 session 屬於某顆本機 bot、其身份不在 `config.toml`，而 Go 的工具偵測快取沒有注入或還沒偵測過本機時轉 Rust。`wire_projects_routes.go` 以 `ConfigureTools(c.hosts.tools)` 注入快取。
 
 回寫 rollout token 時，記憶體讀數記到 `c.lcTurn.ledger.PromptCache()`（`SetSessionTotals`）；Go 的 codex prompt cache 巡檢還沒有人呼叫，所以裡面目前沒有 run 可更新。Rust 的記憶體讀數（`prompt_cache::record_session_total`）不受影響，由 Rust 的週期讀取補上。
 
@@ -2763,6 +2763,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 36 個 `POST /hook/{provider}`，另用 `herdr pane report-agent` 回報 pane 狀態，覆蓋 herdr 開 external 回合、Stop 從 transcript 補回 user prompt 的路徑；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
 - 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 收到 `herdr_event` 時，用替身更新 `runs.agent_status`，並在轉 working 時以 `turnclose.InsertExternalTurn` 開回合（Go 的 StatusStore 與 `ExternalTurns.Begin` 未接）。hook 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。transcript 判斷接真 `transcriptread.AllowedFor`／`LocalAllowedFor`（roots 對齊 Rust `trusted_roots_for`），中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
 - 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×46、`turn_progress` ×5、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 26.53%；臨時整合 W0–W1E／W8 的真接線量測與缺口清單也在收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
+- HTTP 回放：新產生的 ULID 依 Rust／Go 回應 body 的同一位置配對（`shadow.IDMap`，只在狀態碼相同且有錄到 body 時學），後續請求的路徑與 body 先換成 Go 的 id 再送，比對前再換回來。`shadow-replay` 只接 `P2HTTPDriver`：supervisor、回合與排程沒有 driver，回放那些錄製得到的差異是「沒有跑」，不是 Go 的錯。
 - 引擎選項（`internal/shadow/ulidrefs.go`）：
   - `RemapULIDRefs` 依內容配對新 ULID，並改寫跨表與 WS payload 內的參照。
     - 配對簽章裡，JSON 欄位先正規化鍵序；尚未配對的新 ULID 視為萬用值，讓 turns↔hook_events 這種互相參照也配得上。
