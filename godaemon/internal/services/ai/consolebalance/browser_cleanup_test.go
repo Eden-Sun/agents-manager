@@ -291,3 +291,23 @@ func TestBrowserWithoutExecutableChainLeavesTheSearchPathAlone(t *testing.T) {
 		t.Fatalf("exe=%q path=%q", b.exe, b.path)
 	}
 }
+
+func TestShutdownWithAStuckFinalCloseFinishesWithinFifteenSeconds(t *testing.T) {
+	g := newRig(t)
+	synctest.Test(t, func(t *testing.T) {
+		g.write(t, oldState, 0o600)
+		g.browser.fail["save"] = []error{errHang}
+		g.browser.fail["close"] = []error{nil, errHang}
+		g.browser.reached = make(chan string, 2)
+		stop := g.start(t, g.RunClaude)
+		if step := <-g.browser.reached; step != "save" {
+			t.Fatalf("step=%q", step)
+		}
+		start := time.Now()
+		stop()
+		if elapsed := time.Since(start); elapsed != 15*time.Second {
+			t.Fatalf("shutdown took %s", elapsed)
+		}
+		g.onlyTheStateFile(t)
+	})
+}
