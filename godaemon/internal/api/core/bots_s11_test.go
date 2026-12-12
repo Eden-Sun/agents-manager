@@ -129,15 +129,23 @@ func TestKeepWarmSkipAnswersTheSkipLikeRust(t *testing.T) {
 
 func TestKeepWarmSkipLeavesBodiesRustWouldRejectToRust(t *testing.T) {
 	e, f := s11Env(t)
-	for _, body := range []string{`{}`, `{"skip":"yes"}`, `{"skip":null}`, `[true]`, `{"skip":true`} {
-		e.do(http.MethodPost, "/api/bots/b/keep-warm/skip", body, asUser)
+	cases := []struct {
+		body string
+		code int
+		want string
+	}{
+		{`{}`, http.StatusUnprocessableEntity, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: missing field ` + "`skip`" + ` at line 1 column 2"}`},
+		{`{"skip":"yes"}`, http.StatusUnprocessableEntity, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: skip: invalid type: string \"yes\", expected a boolean at line 1 column 13"}`},
+		{`{"skip":null}`, http.StatusUnprocessableEntity, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: skip: invalid type: null, expected a boolean at line 1 column 12"}`},
+		{`{"skip":true`, http.StatusBadRequest, `{"error":"bad_request","message":"Failed to parse the request body as JSON: EOF while parsing an object at line 1 column 12"}`},
+		{"", http.StatusUnsupportedMediaType, `{"error":"bad_request","message":"Expected request with ` + "`Content-Type: application/json`" + `"}`},
 	}
-	r := e.do(http.MethodPost, "/api/bots/b/keep-warm/skip", "", asUser)
-	if r.Code != http.StatusTeapot {
-		t.Fatalf("no body: %d %s", r.Code, r.Body)
+	for _, c := range cases {
+		want(t, e.do(http.MethodPost, "/api/bots/b/keep-warm/skip", c.body, asUser), c.code, c.want)
 	}
-	f.wantCalls(t, "")
-	e.wantProxied(t, 6)
+	want(t, e.do(http.MethodPost, "/api/bots/b/keep-warm/skip", `[true]`, asUser), http.StatusOK, `{"keep_warm_skip":true}`)
+	f.wantCalls(t, "skip:b:true")
+	e.wantProxied(t, 0)
 }
 
 func TestCompactSendsWithoutAnExpectedRunLikeRust(t *testing.T) {
@@ -211,11 +219,17 @@ func TestAcceptSuggestionIsTheUsersOwnAndOddBodiesGoToRust(t *testing.T) {
 			t.Fatalf("%v: %d %s", who, w.Code, w.Body)
 		}
 	}
-	for _, b := range []string{`{}`, `{"suggestion":null}`, `{"suggestion":1}`, `{"suggestion":"x","expect_run_id":2}`} {
-		e.do(http.MethodPost, "/api/bots/b/suggestion/accept", b, asUser)
+	cases := []struct{ body, want string }{
+		{`{}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: missing field ` + "`suggestion`" + ` at line 1 column 2"}`},
+		{`{"suggestion":null}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: suggestion: invalid type: null, expected a string at line 1 column 18"}`},
+		{`{"suggestion":1}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: suggestion: invalid type: integer ` + "`1`" + `, expected a string at line 1 column 15"}`},
+		{`{"suggestion":"x","expect_run_id":2}`, `{"error":"bad_request","message":"Failed to deserialize the JSON body into the target type: expect_run_id: invalid type: integer ` + "`2`" + `, expected a string at line 1 column 35"}`},
+	}
+	for _, c := range cases {
+		want(t, e.do(http.MethodPost, "/api/bots/b/suggestion/accept", c.body, asUser), http.StatusUnprocessableEntity, c.want)
 	}
 	f.wantCalls(t, "")
-	e.wantProxied(t, 4)
+	e.wantProxied(t, 0)
 }
 
 func TestTheSlashRoutesAnswerNotWiredUntilAssembled(t *testing.T) {
@@ -320,13 +334,10 @@ func TestGetTerminalLeavesTheSizeNullWhenHerdrCannotSay(t *testing.T) {
 
 func TestGetTerminalSendsAnUnparsableQueryToRust(t *testing.T) {
 	e, f := terminalEnv(t)
-	for _, q := range []string{"source=%zz", "a;b=1"} {
-		if w := e.do(http.MethodGet, "/api/bots/b/terminal?"+q, "", asUser); w.Code != http.StatusTeapot {
-			t.Fatalf("%s: %d %s", q, w.Code, w.Body)
-		}
-	}
-	f.wantCalls(t, "")
-	e.wantProxied(t, 2)
+	want(t, e.do(http.MethodGet, "/api/bots/b/terminal?source=%zz", "", asUser), http.StatusBadRequest, `{"error":"bad_request","message":"bad source"}`)
+	want(t, e.do(http.MethodGet, "/api/bots/b/terminal?a;b=1", "", asUser), http.StatusOK, `{"agent_status":"working","bot_id":"b","columns":120,"pane_id":"w1-3","revision":7,"rows":40,"run_id":"rb","source":"visible!","text":"hi","truncated":true}`)
+	f.wantCalls(t, "client:rb,read:text:w1-3:visible:200,size:w1-3")
+	e.wantProxied(t, 0)
 }
 
 func TestGetTerminalIsScopedToTheCallingBot(t *testing.T) {
