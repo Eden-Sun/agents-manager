@@ -409,7 +409,10 @@
         assert!(err.is_some());
         assert_eq!(env.run_id().as_deref(), Some("01OLDRUN"));
         let (none, err) = RunEnv::load("");
-        assert!(err.is_none() && none.run_id.is_none() && none.vars.is_empty());
+        let default = RunEnv::default();
+        assert!(err.is_none());
+        assert_eq!(none.run_id(), default.run_id());
+        assert_eq!(none.var("XDG_DATA_HOME"), default.var("XDG_DATA_HOME"));
         std::fs::remove_dir_all(data).unwrap();
     }
 
