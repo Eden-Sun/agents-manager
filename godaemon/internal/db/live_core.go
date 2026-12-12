@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
@@ -77,7 +78,8 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	conn.SetMaxOpenConns(maxWriteConns)
+	conn.SetMaxOpenConns(LiveMaxConns)
+	unpaceLive(conn)
 	ctx, cancel := openContext()
 	defer cancel()
 	if err = schemaguard.Check(ctx, conn); err != nil {
@@ -91,13 +93,16 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	}
 	sharedRW.byDir[dataDir] = conn
 	ok = true
+	var once sync.Once
 	return conn, &CoreStore{conn: conn}, func() {
-		sharedRW.Lock()
-		if sharedRW.byDir[dataDir] == conn {
-			delete(sharedRW.byDir, dataDir)
-		}
-		sharedRW.Unlock()
-		conn.Close()
-		lock.Close()
+		once.Do(func() {
+			sharedRW.Lock()
+			if sharedRW.byDir[dataDir] == conn {
+				delete(sharedRW.byDir, dataDir)
+			}
+			sharedRW.Unlock()
+			closeLivePool(conn)
+			lock.Close()
+		})
 	}, nil
 }
