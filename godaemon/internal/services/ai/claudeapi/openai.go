@@ -117,6 +117,7 @@ func (c OpenAIClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 			failure = &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
 		case openai.ErrClassRateLimited:
 			failure = rateLimited(retryAfter)
+		case openai.ErrClassAuth, openai.ErrClassPermission, openai.ErrClassModelRejected, openai.ErrClassInvalidRequest, openai.ErrClassUnknown:
 		}
 		code, kind := openAIErrorCodes(raw)
 		slog.Warn("openai api request failed", "status", res.StatusCode, "class", string(failure.Kind), "code", code, "type", kind)
