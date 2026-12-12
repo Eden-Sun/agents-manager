@@ -14,6 +14,7 @@ const (
 	childToRust childRule = iota
 	childServed
 	childRefused
+	childRoleRequired
 )
 
 var childRules = map[string]childRule{
@@ -84,25 +85,25 @@ var childRules = map[string]childRule{
 	"GET /api/bots/{id}/messages":                   childToRust,
 	"GET /api/bots/{id}/pending-question":           childToRust,
 	"GET /api/hosts/{name}/shells/{pane_id}/stream": childToRust,
-	"GET /api/search/messages":                      childToRust,
-	"GET /api/supervisor":                           childToRust,
-	"GET /api/supervisor/approvals":                 childToRust,
-	"GET /api/supervisor/assignments":               childToRust,
-	"GET /api/supervisor/assignments/{id}":          childToRust,
-	"GET /api/supervisor/build-inputs":              childToRust,
-	"GET /api/supervisor/cli":                       childToRust,
-	"GET /api/supervisor/evidence":                  childToRust,
-	"GET /api/supervisor/handoff":                   childToRust,
-	"GET /api/supervisor/health":                    childToRust,
-	"GET /api/supervisor/herdr-maintenance":         childToRust,
-	"GET /api/supervisor/inbox":                     childToRust,
-	"GET /api/supervisor/incidents":                 childToRust,
-	"GET /api/supervisor/leases":                    childToRust,
-	"GET /api/supervisor/maintenance/safety":        childToRust,
-	"GET /api/supervisor/persona":                   childToRust,
-	"GET /api/supervisor/responder":                 childToRust,
-	"GET /api/supervisor/responder/persona":         childToRust,
-	"GET /api/supervisor/state":                     childToRust,
+	"GET /api/search/messages":                      childRoleRequired,
+	"GET /api/supervisor":                           childRoleRequired,
+	"GET /api/supervisor/approvals":                 childRoleRequired,
+	"GET /api/supervisor/assignments":               childRoleRequired,
+	"GET /api/supervisor/assignments/{id}":          childRoleRequired,
+	"GET /api/supervisor/build-inputs":              childRoleRequired,
+	"GET /api/supervisor/cli":                       childRoleRequired,
+	"GET /api/supervisor/evidence":                  childRoleRequired,
+	"GET /api/supervisor/handoff":                   childRoleRequired,
+	"GET /api/supervisor/health":                    childRoleRequired,
+	"GET /api/supervisor/herdr-maintenance":         childRoleRequired,
+	"GET /api/supervisor/inbox":                     childRoleRequired,
+	"GET /api/supervisor/incidents":                 childRoleRequired,
+	"GET /api/supervisor/leases":                    childRoleRequired,
+	"GET /api/supervisor/maintenance/safety":        childRoleRequired,
+	"GET /api/supervisor/persona":                   childRoleRequired,
+	"GET /api/supervisor/responder":                 childRoleRequired,
+	"GET /api/supervisor/responder/persona":         childRoleRequired,
+	"GET /api/supervisor/state":                     childRoleRequired,
 	"POST /api/bots/{id}/prompt":                    childToRust,
 	"POST /api/pane-authorize":                      childToRust,
 	"POST /build-slots/acquire":                     childToRust,
@@ -122,6 +123,40 @@ func childRuleFor(method, pattern string) childRule {
 		return childRefused
 	}
 	return childToRust
+}
+
+var childRoleReads = func() *http.ServeMux {
+	mux := http.NewServeMux()
+	for route, rule := range childRules {
+		if rule == childRoleRequired {
+			mux.Handle(route, http.NotFoundHandler())
+		}
+	}
+	return mux
+}()
+
+func ProtectChildRoleReads(upstream http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if auth.CarriesChildCredentials(r.Header) {
+			if _, pattern := childRoleReads.Handler(r); pattern != "" {
+				refuseChildWithoutRole(w, r, current.Load(), wiredChildAuth())
+				return
+			}
+		}
+		upstream.ServeHTTP(w, r)
+	})
+}
+
+func refuseChildWithoutRole(w http.ResponseWriter, r *http.Request, d *Deps, child auth.ChildAuthenticator) {
+	if d == nil {
+		auth.WriteRejection(w, &auth.Rejection{Status: http.StatusServiceUnavailable})
+		return
+	}
+	p, rejection := resolverFor(*d, child).Resolve(r)
+	if rejection == nil {
+		rejection = auth.AGMRoleRequired(p.ChildID)
+	}
+	auth.WriteRejection(w, rejection)
 }
 
 var childAuth atomic.Pointer[auth.ChildAuthenticator]
