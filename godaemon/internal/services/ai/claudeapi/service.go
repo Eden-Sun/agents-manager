@@ -98,6 +98,10 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 		model = opt.Model
 	}
 	openai := ProviderOfModel(model) == ProviderOpenAI
+	provider := ProviderAnthropic
+	if openai {
+		provider = ProviderOpenAI
+	}
 	if openai && !(config.ClaudeAPIUseAllowsOpenAI(req.UseCase) && config.ClaudeAPIGroupAllowsOpenAI(plan.Group)) {
 		return Reply{}, &Error{Kind: KindBadConfig, Detail: fmt.Sprintf("model `%s` is an OpenAI model; `%s` may not use OpenAI", model, req.UseCase)}
 	}
@@ -123,7 +127,7 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 		key = k
 	}
 	if !a.reserve(req.UseCase, plan.MaxPerHour) {
-		return Reply{}, &Error{Kind: KindBudget}
+		return Reply{}, &Error{Kind: KindBudget, Provider: provider}
 	}
 	effort := plan.Effort
 	if opt.Effort != "" {
@@ -147,11 +151,13 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 	out, failed, sendErr := client.Send(ctx, request)
 	elapsed := uint64(a.Clock.Since(started) / time.Millisecond)
 	if sendErr != nil {
+		sendErr.Provider = provider
 		a.Ledger.Record(newRow(req.UseCase, request.Model, elapsed, sendErr.Kind, failed, ""))
 		return Reply{}, sendErr
 	}
 	reply, bad := usable(out, request.Model)
 	if bad != nil {
+		bad.Provider = provider
 		a.Ledger.Record(newRow(req.UseCase, request.Model, elapsed, bad.Kind, out.Usage, ""))
 		return Reply{}, bad
 	}

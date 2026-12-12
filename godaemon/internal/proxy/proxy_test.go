@@ -88,6 +88,61 @@ func TestSSEIsFlushedPerEvent(t *testing.T) {
 	}
 }
 
+func TestOpenStreamStopsOnShutdown(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: first\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer up.Close()
+	shutdown := make(chan struct{})
+	h, err := NewWithShutdown(up.URL, shutdown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewServer(h)
+	defer front.Close()
+	resp, err := http.Get(front.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	line := make(chan string, 1)
+	go func() {
+		s, _ := bufio.NewReader(resp.Body).ReadString('\n')
+		line <- s
+	}()
+	select {
+	case got := <-line:
+		if got != "data: first\n" {
+			t.Fatalf("first SSE line = %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SSE event was not flushed through the proxy")
+	}
+	began := time.Now()
+	close(shutdown)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buf := make([]byte, 64)
+		for {
+			if _, err := resp.Body.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+		if took := time.Since(began); took >= 3*time.Second {
+			t.Fatalf("proxied stream took %v to stop after shutdown", took)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxied stream did not stop after shutdown")
+	}
+}
+
 func TestWebSocketUpgradePassesThrough(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {

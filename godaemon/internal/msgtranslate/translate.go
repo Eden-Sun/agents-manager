@@ -331,14 +331,14 @@ func strOrNil(s string) *string {
 	return &s
 }
 
-func (s *Service) attempt(ctx context.Context, id, content, effort, prevReason, model string) (attempt, *apierr.Error) {
+func (s *Service) attempt(ctx context.Context, id, content, effort, prevReason, model string) (attempt, *claudeapi.Error) {
 	req := BuildRequest(content)
 	if prevReason != "" {
 		req = BuildRetryRequest(content, prevReason)
 	}
 	reply, err := s.API.Complete(ctx, req, claudeapi.Options{Model: model, Effort: effort})
 	if err != nil {
-		return attempt{}, errorOf(err)
+		return attempt{}, err
 	}
 	translation := RepairMarkdownTables(CleanReply(reply.Text))
 	a := attempt{translation: translation, model: reply.Model, usage: reply.Usage, cost: costUSD(reply.Model, reply.Usage), effort: strOrNil(effort), reason: LocalReason(content, translation)}
@@ -348,13 +348,22 @@ func (s *Service) attempt(ctx context.Context, id, content, effort, prevReason, 
 	return a, nil
 }
 
-func (s *Service) attemptUpgraded(ctx context.Context, id, content, prevReason, model string) (attempt, *apierr.Error) {
+func (s *Service) attemptUpgraded(ctx context.Context, id, content, prevReason, model string) (attempt, *claudeapi.Error) {
 	a, err := s.attempt(ctx, id, content, "", prevReason, model)
-	if err != nil && err.Status == http.StatusConflict && err.Body["reason"] == "openai_not_configured" {
-		slog.Warn("translate retry model's provider is not available; retrying with the default model", "model", model, "fallback", retryFallbackModel)
-		return s.attempt(ctx, id, content, "", prevReason, retryFallbackModel)
+	if err == nil || ctx.Err() != nil || model == retryFallbackModel || !fallsBack(err.Kind) {
+		return a, err
 	}
-	return a, err
+	slog.Warn("translate retry model failed; retrying once with the default model", "model", model, "fallback", retryFallbackModel, "kind", string(err.Kind), "status", err.Status)
+	return s.attempt(ctx, id, content, "", prevReason, retryFallbackModel)
+}
+
+func fallsBack(kind claudeapi.Kind) bool {
+	switch kind {
+	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
+		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
+		return true
+	}
+	return false
 }
 
 func needsRetry(a attempt, minProb float64) bool {
@@ -423,14 +432,14 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 	minProb, use := s.MinProb(ctx), s.Use(ctx)
 	retryModel := strings.TrimSpace(use.RetryModel)
 	var first attempt
-	var err *apierr.Error
+	var err *claudeapi.Error
 	if force && retryModel != "" {
 		first, err = s.attemptUpgraded(ctx, id, content, "", retryModel)
 	} else {
 		first, err = s.attempt(ctx, id, content, "", "", "")
 	}
 	if err != nil {
-		return nil, err
+		return nil, errorOf(err)
 	}
 	attempts := []attempt{first}
 	if needsRetry(first, minProb) && ctx.Err() == nil {
@@ -441,7 +450,7 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 			next, err = s.attempt(ctx, id, content, NextEffortFor(use.Provider, use.Effort), first.reason, "")
 		}
 		if err != nil {
-			return nil, err
+			return nil, errorOf(err)
 		}
 		attempts = append(attempts, next)
 	}

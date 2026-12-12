@@ -51,33 +51,12 @@ setup() {
   "$GITBIN" clone -q "$ORIGIN" "$WORK" 2>/dev/null
   "$GITBIN" -C "$WORK" config user.email t@t; "$GITBIN" -C "$WORK" config user.name t
   mkdir -p "$WORK/web"; : > "$WORK/web/.keep"
-  export AM_DATA="$ROOT" STUB_TRANSFER=""
+  export AM_DATA="$ROOT" STUB_VERSION=""
   printf 'go\n' > "$ROOT/daemon.engine"
-  mkdir -p "$WORK/scripts/ops" "$WORK/godaemon/internal/webui/dist" "$ROOT/remote/agm-ci"
+  mkdir -p "$WORK/scripts/ops" "$WORK/godaemon/internal/webui/dist"
   cp "$HERE/go-daemon-build.sh" "$HERE/build-web-bundle.py" "$WORK/scripts/ops/"
   printf 'module example.org/test\n' > "$WORK/godaemon/go.mod"
   printf '/target/\n/web/dist/\n/godaemon/internal/webui/dist/\n' > "$WORK/.gitignore"
-  cat > "$WORK/scripts/go-remote.sh" <<'REMOTE'
-#!/bin/bash
-set -eu
-export HOME="$ROOT/remote" GO_BIN="$ROOT/bin/go"
-mkdir -p "$HOME/copy/godaemon"
-cp -r "$AGM_DEPLOY_CHECKOUT"/.go-update.* "$HOME/copy/"
-cd "$HOME/copy/godaemon"
-"$@" > "$ROOT/transfer"
-case "$STUB_TRANSFER" in
-  corrupt) printf 'corrupt' >> "$ROOT/transfer" ;;
-  wrong-sha|dirty)
-    revision="$C1"
-    if [ "$STUB_TRANSFER" = dirty ]; then revision="$C3-dirty"; fi
-    tail -n +2 "$ROOT/transfer" | sed "s/$C3/$revision/" > "$ROOT/wrong"
-    shasum -a 256 < "$ROOT/wrong" | cut -d' ' -f1
-    cat "$ROOT/wrong"
-    exit 0 ;;
-  offline) exit 75 ;;
-esac
-cat "$ROOT/transfer"
-REMOTE
   C0=$(commit godaemon/src/a.go "live")
   C1=$(commit godaemon/src/a.go "fix one")
   C2=$(commit docs/x.md "docs only")
@@ -88,7 +67,7 @@ REMOTE
   printf 'old-binary\n' > "$AGM_REPO/target/release/agents-managerd-go"
   echo "$(echo "$C0" | cut -c1-8)" > "$AGM_DIR/daemon-update.built"
 
-  export GIT_BIN="$ROOT/bin/git" GH_BIN="$ROOT/bin/gh" BUN_BIN="$ROOT/bin/bun"
+  export GO_BIN="$ROOT/bin/go" GIT_BIN="$ROOT/bin/git" GH_BIN="$ROOT/bin/gh" BUN_BIN="$ROOT/bin/bun"
   export AGM_SWAP_SCRIPT="$ROOT/bin/swap.sh" AM_AGENT_NAME=daemon-update-kick
   export STUB_GH_FAIL="" STUB_BUILD_INPUTS_FAIL="" STUB_SWAP_RC=0 STUB_BUILT_BLOCK="" STUB_GO_FAIL="" STUB_BUN_FAIL="" STUB_BUN_SLEEP="" STUB_GIT_CLONE_FAIL=""
   export AGM_FAIL_ALERT_AFTER=3 AGM_CI_LOOKBACK=30
@@ -147,7 +126,7 @@ echo "go $* @ $(pwd)" >> "$AGM_DIR/build.log"
 echo "go:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
 [ -z "$STUB_GO_FAIL" ] || exit 1
 while [ "$1" != -o ]; do shift; done
-printf '#!/bin/sh\necho "agents-managerd-go go1.27.4 %s"\n' "$(git rev-parse HEAD)" > "$2"
+printf '#!/bin/sh\necho "agents-managerd-go go1.27.4 %s"\n' "${STUB_VERSION:-$(git rev-parse HEAD)}" > "$2"
 if [ -f "$ROOT/switch-to-rust" ]; then printf 'rust\n' > "$ROOT/daemon.engine"; fi
 STUB
   cat > "$ROOT/bin/swap.sh" <<'STUB'
@@ -204,8 +183,8 @@ ci "$C3" success
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
 check "問的是 ubuntu-ci 的 commit status" "repos/Eden-Sun/agents-manager/commits/$C3/status" "$AGM_DIR/gh.log"
-check "web 在遠端建置" "bun run build --outDir $ROOT/remote/agm-ci/go-update.*/src/web/.dist-stage-" "$AGM_DIR/build.log"
-check "Go 在遠端建置" "go build .* @ $ROOT/remote/agm-ci/go-update.*/src/godaemon" "$AGM_DIR/build.log"
+check "web 在專用 checkout 建置" "bun run build --outDir $ROOT/deploy/web/.dist-stage-" "$AGM_DIR/build.log"
+check "Go 在專用 checkout 建置" "go build .* @ $ROOT/deploy/godaemon" "$AGM_DIR/build.log"
 check "Go 嵌入乾淨的目標 SHA" "Revision=$C3 .*Modified=false" "$AGM_DIR/build.log"
 check_eq "專用 checkout 停在目標 sha" "$C3" "$("$GITBIN" -C "$ROOT/deploy" rev-parse HEAD)"
 check "指定 Go 引擎" "--engine go" "$AGM_DIR/swap.log"
@@ -220,16 +199,15 @@ check_no "不申請核准、不派工" "approval\|assign\|lease" "$AGM_DIR/agm.l
 check_eq "主樹 HEAD 沒被動" "$C3" "$("$GITBIN" -C "$AGM_REPO" rev-parse HEAD)"
 teardown
 
-for fault in corrupt wrong-sha dirty offline; do
+for fault in wrong-sha dirty; do
   setup
   ci "$C3" success
-  STUB_TRANSFER="$fault" run >/dev/null
+  case "$fault" in wrong-sha) wrong="$C1" ;; dirty) wrong="$C3-dirty" ;; esac
+  STUB_VERSION="$wrong" run >/dev/null
   check_eq "$fault prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
   check_eq "$fault leaves no marker" "no" "$([ -e "$ROOT/deploy/target/release/.built-for-go" ] && echo yes || echo no)"
-  case "$fault" in
-    corrupt) check "reject checksum mismatch" "SHA-256 mismatch" "$(LOG)" ;;
-    wrong-sha|dirty) check "reject wrong revision even with correct checksum" "embedded SHA mismatch" "$(LOG)" ;;
-  esac
+  check_eq "$fault leaves no staging" "0" "$(find "$ROOT/deploy/target/release" -name '.go-update.*' | wc -l | tr -d ' ')"
+  check "$fault is rejected" "--version 驗證失敗" "$(LOG)"
   teardown
 done
 
@@ -371,7 +349,7 @@ ci "$C3" success
 export STUB_GO_FAIL=1
 rc=$(run)
 check_eq "rc=0" "0" "$rc"
-check "log 記 遠端 Go 建置或驗證失敗" "遠端 Go 建置或驗證失敗" "$(LOG)"
+check "log 記 Go 建置或驗證失敗" "Go 建置或驗證失敗" "$(LOG)"
 check_eq "沒換版" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check_eq "有失敗計數" "1" "$(cat "$AGM_DIR/daemon-update.fails")"
 teardown
@@ -853,7 +831,7 @@ SOURCE_SCRIPT="$SCRIPT"
 SCRIPT="$AGM_DIR/bin/daemon-update-kick.sh"
 rc=$(run)
 check_eq "installed kick rc=0" "0" "$rc"
-check "remote helper published bundle" "web bundle changed: published" "$(LOG)"
+check "helper published bundle" "web bundle changed: published" "$(LOG)"
 check "Go follows successful publication" "go build" "$AGM_DIR/build.log"
 check_eq "target checkout includes helper" "yes" "$([ -e "$ROOT/deploy/scripts/ops/build-web-bundle.py" ] && echo yes || echo no)"
 SCRIPT="$SOURCE_SCRIPT"
@@ -874,7 +852,7 @@ setup
 ci "$C3" success
 export STUB_BUN_FAIL=1
 rc=$(run)
-check "helper build failure is explicit" "遠端 Go 建置或驗證失敗" "$(LOG)"
+check "helper build failure is explicit" "Go 建置或驗證失敗" "$(LOG)"
 check_no "helper build failure prevents Go build" "go build" "$AGM_DIR/build.log"
 check_eq "helper build failure prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check_eq "helper build failure removes staging" "0" "$(find "$ROOT/deploy/web" -name '.dist-stage-*' | wc -l | tr -d ' ')"
@@ -1077,7 +1055,7 @@ ci "$C3" success
 export STUB_BUN_FAIL=1
 run >/dev/null
 check_eq "web 建置失敗：build_failed" "build_failed" "$(dec outcome)"
-check_eq "遠端建置失敗：stage 是 go" "go" "$(dec stage)"
+check_eq "建置失敗：stage 是 go" "go" "$(dec stage)"
 unset STUB_BUN_FAIL
 teardown
 

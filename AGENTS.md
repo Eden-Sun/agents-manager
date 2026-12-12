@@ -16,7 +16,7 @@
 - **正式版是 Go**（使用者 2026-12-12）：新功能與修正一律改 `godaemon/`，不再改 Rust；舊 Rust 版停在分支 `rust-legacy`，只供退回與對照。main 裡的 `daemon/`、`crates/` 是凍結的對照與測試資料，不更新、不建置。
 - `godaemon/`：Go daemon（標準庫 `net/http`，沒有 HTTP framework；`coder/websocket`、`modernc.org/sqlite`），唯一狀態源；透過 herdr socket 管 pane，hook 為主、終端快照為備援。
 - `web/`：React + Vite（SPA，沒有 Next.js）＋ zustand，只做投影；dev 版 `agm:5173` 由 `com.agm.dev-server` 維持（`bun run dev`，代理到真 daemon），mock 用 `VITE_MOCK=1`。
-- 正式 UI 嵌在 daemon 二進位裡：用 `scripts/ops/go-daemon-build.sh --build-web` 建（在遠端建置機），換版照 [docs/GO-SWAP-RUNBOOK.md](docs/GO-SWAP-RUNBOOK.md)，換上後才會進到 7788。
+- 正式 UI 嵌在 daemon 二進位裡：用 `scripts/ops/go-daemon-build.sh --build-web` 建（本機，約 1 分鐘），換版照 [docs/GO-SWAP-RUNBOOK.md](docs/GO-SWAP-RUNBOOK.md)，換上後才會進到 7788。
 
 ## 開工前
 本規範針對直接派在 repo 主樹上的 agent 與它們的子 agent。

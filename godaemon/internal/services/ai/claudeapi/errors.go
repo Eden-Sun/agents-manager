@@ -27,39 +27,44 @@ type Error struct {
 	Status         uint16
 	RetryAfterSecs *uint64
 	Detail         string
+	Provider       string
 }
 
 func (e *Error) Error() string {
+	name := "claude api"
+	if e.Provider == ProviderOpenAI {
+		name = "openai api"
+	}
 	switch e.Kind {
 	case KindDisabled:
 		return "claude api is disabled for this use"
 	case KindNoKey:
 		return "no usable claude api key: " + e.Detail
 	case KindBudget:
-		return "claude api hourly budget for this use is used up"
+		return name + " hourly budget for this use is used up"
 	case KindAuth:
-		return fmt.Sprintf("claude api rejected the key (HTTP %d)", e.Status)
+		return fmt.Sprintf("%s rejected the key (HTTP %d)", name, e.Status)
 	case KindRateLimited:
 		if e.RetryAfterSecs != nil {
-			return fmt.Sprintf("claude api rate limited, retry after %ds", *e.RetryAfterSecs)
+			return fmt.Sprintf("%s rate limited, retry after %ds", name, *e.RetryAfterSecs)
 		}
-		return "claude api rate limited"
+		return name + " rate limited"
 	case KindServer:
-		return fmt.Sprintf("claude api server error (HTTP %d)", e.Status)
+		return fmt.Sprintf("%s server error (HTTP %d)", name, e.Status)
 	case KindTimeout:
-		return "claude api timed out"
+		return name + " timed out"
 	case KindNetwork:
-		return "claude api unreachable"
+		return name + " unreachable"
 	case KindRejected:
-		return fmt.Sprintf("claude api rejected the request (HTTP %d)", e.Status)
+		return fmt.Sprintf("%s rejected the request (HTTP %d)", name, e.Status)
 	case KindBadResponse:
-		return "claude api returned an unusable response: " + e.Detail
+		return name + " returned an unusable response: " + e.Detail
 	case KindOpenAINotConfigured:
 		return "OpenAI 未啟用或未設定金鑰（" + e.Detail + "）"
 	case KindBadConfig:
 		return "api use is misconfigured: " + e.Detail
 	case KindCancelled:
-		return "claude api call was cancelled"
+		return name + " call was cancelled"
 	}
 	return string(e.Kind)
 }

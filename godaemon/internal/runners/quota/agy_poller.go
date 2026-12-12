@@ -351,6 +351,9 @@ func (d AgyDeps) probeIdentity(ctx context.Context, host string, fence ports.Hos
 	}
 	var pf ProbeFail
 	_ = errors.As(err, &pf)
+	if IsSuperseded(err) || (!pf.Auth && pf.Reason == "superseded") {
+		return false
+	}
 	switch IdentityFailPlanOf(pf.Auth) {
 	case IdentityMarkLoggedOut:
 		slog.Info("agy identity probe reports authentication required; marking it logged out", "host", host, "identity", idn.Name)

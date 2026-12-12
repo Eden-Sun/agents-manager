@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -70,6 +71,14 @@ func useUsage(u openai.Usage) *Usage {
 }
 
 func (c OpenAIClient) Send(ctx context.Context, r Request) (Outcome, *Usage, *Error) {
+	out, usage, err := c.send(ctx, r)
+	if err != nil {
+		err.Provider = ProviderOpenAI
+	}
+	return out, usage, err
+}
+
+func (c OpenAIClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Error) {
 	if !officialOpenAI(r.Endpoint) || strings.TrimSpace(r.Key) == "" {
 		return Outcome{}, nil, statusError(0)
 	}
@@ -100,10 +109,13 @@ func (c OpenAIClient) Send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, openAIErrorBodyCap))
 		retryAfter := res.Header.Get("Retry-After")
+		failure := statusError(res.StatusCode)
 		if openai.ClassifyHTTP(res.StatusCode, strings.ToValidUTF8(string(raw), "�"), &retryAfter).Kind == openai.ErrClassRateLimited {
-			return Outcome{}, nil, rateLimited(retryAfter)
+			failure = rateLimited(retryAfter)
 		}
-		return Outcome{}, nil, statusError(res.StatusCode)
+		code, kind := openAIErrorCodes(raw)
+		slog.Warn("openai api request failed", "status", res.StatusCode, "class", string(failure.Kind), "code", code, "type", kind)
+		return Outcome{}, nil, failure
 	}
 	assembler := openai.NewResponseAssembler()
 	chunk, total := make([]byte, openAIChunkBytes), 0
