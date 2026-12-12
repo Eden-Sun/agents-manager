@@ -117,7 +117,7 @@ new_scenario() {
     H="$S/home"
     DATA="$H/.config/agents-manager"
     REPO="$S/repo"
-    SESS="e2e-$1-$$"
+    SESS="e2e-$$-$RANDOM"
     PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
     mkdir -p "$DATA" "$REPO/target/release" "$REPO/crates/am-base/src" "$S/agm" "$H/.local/bin" "$S/bin"
     ln -sf "$AGM_E2E_HERDR" "$H/.local/bin/herdr"
