@@ -42,12 +42,15 @@ func TestLifecycleRunRegistersItsLoopAndRecoveryStep(t *testing.T) {
 			loops = append(loops, l.name)
 		}
 	}
-	if !slices.Equal(loops, []string{"bot-trash-gc", "attach-sweep"}) {
+	if !slices.Equal(loops, []string{"bot-trash-gc", "agy-images-collect", "attach-sweep", "survey-watcher"}) {
 		t.Errorf("W1A loops = %v", loops)
 	}
 	for _, name := range []string{"agy-images-collect", "survey-watcher"} {
-		if runGaps[name] == "" || knownLoops[name] != "W1A" {
-			t.Errorf("沒登記的迴圈 %s 要在 runGaps 寫明原因", name)
+		if _, gap := runGaps[name]; gap {
+			t.Errorf("%s 已接上卻還在 runGaps", name)
+		}
+		if knownLoops[name] != "W1A" {
+			t.Errorf("迴圈 %s 沒登記在 knownLoops", name)
 		}
 	}
 	found := false
