@@ -1,6 +1,7 @@
 package restartcoalesce
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 
@@ -34,7 +35,14 @@ func Key(opts ports.StartOpts) string {
 }
 
 func (t *Table) Admit(botID, key string) (joined *string, finish func(runID *string)) {
+	return t.AdmitContext(context.Background(), botID, key)
+}
+
+func (t *Table) AdmitContext(ctx context.Context, botID, key string) (joined *string, finish func(runID *string)) {
 	for {
+		if ctx.Err() != nil {
+			return nil, nil
+		}
 		t.mu.Lock()
 		s, ok := t.slots[botID]
 		if !ok || s.key != key {
@@ -48,7 +56,11 @@ func (t *Table) Admit(botID, key string) (joined *string, finish func(runID *str
 		if t.waiting != nil {
 			t.waiting(botID)
 		}
-		<-s.done
+		select {
+		case <-s.done:
+		case <-ctx.Done():
+			return nil, nil
+		}
 		if s.out.ok {
 			id := s.out.runID
 			return &id, nil
@@ -77,4 +89,8 @@ func (t *Table) finisher(botID string, s *slot) func(*string) {
 
 func (t *Table) AdmitRestart(botID string, opts ports.StartOpts) (*string, func(*string)) {
 	return t.Admit(botID, Key(opts))
+}
+
+func (t *Table) AdmitRestartContext(ctx context.Context, botID string, opts ports.StartOpts) (*string, func(*string)) {
+	return t.AdmitContext(ctx, botID, Key(opts))
 }

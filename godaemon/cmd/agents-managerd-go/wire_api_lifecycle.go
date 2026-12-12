@@ -73,6 +73,22 @@ func (c *core) apiLauncherGate() error {
 	return nil
 }
 
+func (c *core) apiBotStartGate() error {
+	if err := c.apiSendGate(); err != nil {
+		return err
+	}
+	if c.sup.w == nil || c.apibot.native == nil || c.hosts.cclass == nil {
+		return apiPortMissing("bot_lifecycle")
+	}
+	return firstErr(
+		func() error { return c.apiSendGate(c.lcSend.send.Missing()...) },
+		c.apiRunAuthGate,
+		func() error { return c.apiRunGate(schedulesStartPeers...) },
+		c.apiLauncherGate,
+		c.apiStatusGate,
+	)
+}
+
 func apiPeerReady(f reflect.Value) bool {
 	if f.Kind() != reflect.Func || f.IsNil() {
 		return false

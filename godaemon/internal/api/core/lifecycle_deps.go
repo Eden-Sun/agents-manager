@@ -37,6 +37,10 @@ type APIStartError struct {
 
 func (e *APIStartError) Error() string { return "api native start: " + e.Reason }
 
+type BotLifecycleGate interface {
+	LifecycleGate() error
+}
+
 type BotLifecycle interface {
 	StartBotWith(ctx context.Context, botID string, opts ports.StartOpts) (string, error)
 	RestartBotWith(ctx context.Context, botID string, opts ports.StartOpts) (string, error)
