@@ -124,7 +124,7 @@ func TestPatchHandsAProjectOffAndNullClearsIt(t *testing.T) {
 	if h := e.cfg.patches[0].HandedOffTo; h == nil || *h == nil || **h != "agm-host" {
 		t.Fatalf("handoff = %v", h)
 	}
-	for _, body := range []string{`{"handed_off_to":"  "}`, `{"handed_off_to":3}`} {
+	for _, body := range []string{`{"handed_off_to":""}`, `{"handed_off_to":"  "}`, `{"handed_off_to":3}`} {
 		_, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", body)
 		wantLc(t, err, ports.LcBad, "")
 	}
