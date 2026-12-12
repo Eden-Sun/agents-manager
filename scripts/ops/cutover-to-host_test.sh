@@ -632,6 +632,77 @@ check "錯誤指出專案 id" "專案 PAM 的 handed_off_to 未清除" "$ROOT/rb
 check_no "未收回前不接回 bot" "POST /api/bots/P1/start" "$ROOT/src-api.log"
 teardown
 
+echo "# hand-back 壞快照停止，修復後可續跑，且不依賴 jq"
+setup
+run "$ROOT/out" cutover --execute --foreground
+ST=$(ls -d "$ROOT"/src-data/cutover/*)
+cp "$ST/snapshot.json" "$ST/snapshot.good"
+for broken in missing invalid empty; do
+    case "$broken" in
+        missing) mv "$ST/snapshot.json" "$ST/snapshot.missing" ;;
+        invalid) printf '{bad' > "$ST/snapshot.json" ;;
+        empty) printf '{"projects":[]}' > "$ST/snapshot.json" ;;
+    esac
+    : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
+    run "$ROOT/rb-$broken" rollback --state-dir "$ST" --from hand-back --execute --foreground
+    check_eq "$broken 快照：停止" 1 "$(cat "$ROOT/rb-$broken.rc")"
+    check "$broken 快照：停在 hand-back" '== hand-back' "$ROOT/rb-$broken"
+    check_no "$broken 快照：沒有 PATCH" 'PATCH /api/projects/' "$ROOT/src-api.log"
+    check_no "$broken 快照：沒有恢復 bot 或協調者" 'POST /api/' "$ROOT/src-api.log"
+    check_no "$broken 快照：沒有恢復排程" 'bootstrap' "$ROOT/launchctl.log"
+    cp "$ST/snapshot.good" "$ST/snapshot.json"
+    : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
+    run "$ROOT/retry-$broken" rollback --state-dir "$ST" --from hand-back --execute --foreground
+    check_eq "$broken 修復後續跑成功" 0 "$(cat "$ROOT/retry-$broken.rc")"
+    check "$broken 修復後收回" 'PATCH /api/projects/PAM' "$ROOT/src-api.log"
+    check "$broken 修復後恢復 bot" 'POST /api/bots/P1/start?resume=native' "$ROOT/src-api.log"
+    check "$broken 修復後恢復排程" 'bootstrap' "$ROOT/launchctl.log"
+done
+mkdir "$ROOT/no-jq"
+for tool in bash dirname date id python3 grep; do
+    ln -s "$(command -v "$tool")" "$ROOT/no-jq/$tool"
+done
+PATH="$ROOT/no-jq" command -v jq >/dev/null 2>&1
+check_eq "隔離 PATH 沒有 jq" 1 $?
+: > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
+PATH="$ROOT/no-jq" run "$ROOT/no-jq-result" rollback --state-dir "$ST" --from hand-back --execute --foreground
+[ "$(cat "$ROOT/no-jq-result.rc")" = 0 ] || cat "$ROOT/no-jq-result"
+check_eq "沒有 jq 仍收回成功" 0 "$(cat "$ROOT/no-jq-result.rc")"
+check "沒有 jq 收回兩個專案" 'PATCH /api/projects/PAGM' "$ROOT/src-api.log"
+check "沒有 jq 恢復 bot" 'POST /api/bots/P1/start?resume=native' "$ROOT/src-api.log"
+check "沒有 jq 恢復排程" 'bootstrap' "$ROOT/launchctl.log"
+cp "$ROOT/src-state.json" "$ROOT/src-state.saved"
+: > "$ROOT/src-state.json.nohandback"
+for state_case in missing-field duplicate; do
+    cp "$ROOT/src-state.saved" "$ROOT/src-state.json"
+    python3 - "$ROOT/src-state.json" "$state_case" <<'EOF'
+import json, sys
+path, mode = sys.argv[1:]
+with open(path) as f:
+    state = json.load(f)
+if mode == "missing-field":
+    del state["projects"][0]["handed_off_to"]
+else:
+    state["projects"].append(dict(state["projects"][0]))
+with open(path, "w") as f:
+    json.dump(state, f)
+EOF
+    : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
+    run "$ROOT/state-$state_case" rollback --state-dir "$ST" --from hand-back --execute --foreground
+    check_eq "$state_case 讀回驗證拒絕" 1 "$(cat "$ROOT/state-$state_case.rc")"
+    check "$state_case 錯誤指出專案" '專案 PAM 的 handed_off_to 未清除' "$ROOT/state-$state_case"
+    check_no "$state_case 沒恢復 bot 或協調者" 'POST /api/' "$ROOT/src-api.log"
+    check_no "$state_case 沒恢復排程" 'bootstrap' "$ROOT/launchctl.log"
+done
+cp "$ROOT/src-state.saved" "$ROOT/src-state.json"
+rm "${ROOT:?}/src-state.json.nohandback"
+: > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
+run "$ROOT/dry-handback" rollback --state-dir "$ST" --from hand-back
+check_eq "hand-back dry-run 成功" 0 "$(cat "$ROOT/dry-handback.rc")"
+check_no "hand-back dry-run 不寫 API" 'PATCH\|POST' "$ROOT/src-api.log"
+check_no "hand-back dry-run 不恢復排程" 'bootstrap' "$ROOT/launchctl.log"
+teardown
+
 echo "# rollback 要 --state-dir"
 setup
 run "$ROOT/out" rollback --execute --foreground

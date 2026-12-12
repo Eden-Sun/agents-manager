@@ -454,12 +454,14 @@ do_start_src() {
 }
 
 do_hand_back() {
-    local id state
-    for id in $(project_ids "$STATE/snapshot.json"); do
+    local id state ids
+    ids=$(project_ids "$STATE/snapshot.json") || die "讀取專案清單失敗：$STATE/snapshot.json"
+    [ -n "$ids" ] || die "專案清單是空的：$STATE/snapshot.json"
+    for id in $ids; do
         x shelper api PATCH "/api/projects/$id" --body '{"handed_off_to":null}' >/dev/null || die "清 handed_off_to 失敗：$id"
         if [ "$EXECUTE" = 1 ]; then
             state=$(shelper api GET /api/state) || die "讀回專案失敗：$id"
-            printf '%s' "$state" | jq -e --arg id "$id" '[.projects[] | select(.id == $id)] | length == 1 and (.[0] | has("handed_off_to") and .handed_off_to == null)' >/dev/null \
+            printf '%s' "$state" | "$PY" -c 'import json,sys; rows=[p for p in json.load(sys.stdin)["projects"] if p.get("id") == sys.argv[1]]; sys.exit(0 if len(rows) == 1 and "handed_off_to" in rows[0] and rows[0]["handed_off_to"] is None else 1)' "$id" \
                 || die "專案 $id 的 handed_off_to 未清除"
         fi
     done
