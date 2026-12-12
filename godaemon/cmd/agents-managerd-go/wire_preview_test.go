@@ -128,6 +128,26 @@ func TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen(t *testin
 	}
 }
 
+func TestPreviewWireFailureInstallsNothing(t *testing.T) {
+	c := shadowCore(t, nil)
+	apipreview.Reset(apipreview.Current())
+	if apipreview.Current() != nil {
+		t.Fatal("precondition: nothing installed")
+	}
+	store, sources := c.store, c.preview.sources
+	defer func() {
+		c.store = store
+		c.preview.sources = sources
+	}()
+	c.store = nil
+	if err := wirePreview(c); err == nil {
+		t.Fatal("wirePreview must fail with no store")
+	}
+	if apipreview.Current() != nil {
+		t.Fatal("a failed wirePreview must leave nothing installed")
+	}
+}
+
 func TestPreviewRecoveryStepSitsInItsSlot(t *testing.T) {
 	c := shadowCore(t, nil)
 	for _, s := range c.recover {
