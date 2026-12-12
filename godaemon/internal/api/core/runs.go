@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kidscache"
 	"net/http"
 	"strconv"
 	"sync"
@@ -90,6 +91,8 @@ type Runtime struct {
 	Caller     func(r *http.Request) string
 	Relay      *relay.Deps
 	Attach     AttachmentFiles
+
+	Statuslines kidscache.StatuslineReader
 }
 
 var runtime atomic.Pointer[Runtime]
