@@ -37,6 +37,9 @@ func wireHostIdentities(c *core) error {
 }
 
 func (c *core) fleetOperators(ctx context.Context) []string {
+	if c.rt.ConfigReader == nil {
+		return nil
+	}
 	agents, err := c.rt.ConfigReader.AgentsFresh(ctx)
 	if err != nil {
 		slog.Warn("fleet operators unreadable; treating the list as empty", "error", err)
