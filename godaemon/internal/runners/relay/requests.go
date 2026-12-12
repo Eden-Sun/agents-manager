@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -49,8 +50,16 @@ var (
 )
 
 func ShiftSecs(t time.Time, secs int64) (time.Time, bool) {
-	out := time.Unix(t.Unix()+secs, int64(t.Nanosecond())).UTC()
-	return out, !out.Before(chronoMin) && !out.After(chronoMax)
+	base := t.Unix()
+	sum := base + secs
+	if (secs > 0 && sum < base) || (secs < 0 && sum > base) {
+		return time.Time{}, false
+	}
+	out := time.Unix(sum, int64(t.Nanosecond())).UTC()
+	if out.Before(chronoMin) || out.After(chronoMax) {
+		return time.Time{}, false
+	}
+	return out, true
 }
 
 func FollowUntil(notifiedAt string, windowSec int64) (until string, parsed, ok bool) {
@@ -63,15 +72,27 @@ func FollowUntil(notifiedAt string, windowSec int64) (until string, parsed, ok b
 	}
 	secs := windowSec
 	if t.Leap {
+		if secs == math.MinInt64 {
+			return "", true, false
+		}
 		secs--
 	}
 	out, ok := ShiftSecs(t.Instant, secs)
-	return isoMillis(out), true, ok
+	if !ok {
+		return "", true, false
+	}
+	return isoMillis(out), true, true
 }
 
 func WindowCutoff(now time.Time, cfg FollowCfg) (string, bool) {
+	if cfg.WindowSec == math.MinInt64 {
+		return "", false
+	}
 	t, ok := ShiftSecs(now, -cfg.WindowSec)
-	return isoMillis(t), ok
+	if !ok {
+		return "", false
+	}
+	return isoMillis(t), true
 }
 
 func parseTS(s string) (time.Time, bool) {

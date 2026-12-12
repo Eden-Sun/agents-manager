@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -93,7 +94,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	cfg := relay.FollowCfgFromEnv()
 	cutoff, ok := relay.WindowCutoff(time.Now(), cfg)
 	if !ok {
-		deps.Proxy(w, r)
+		slog.Error("relay follow-up window is out of range", "window_sec", cfg.WindowSec)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal", "message": "relay follow-up window is out of range"})
 		return
 	}
 	ctx := r.Context()
@@ -127,7 +129,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			continue
 		}
 		if _, parsed, ok := relay.FollowUntil(*x.notifiedAt, cfg.WindowSec); parsed && !ok {
-			deps.Proxy(w, r)
+			slog.Error("relay follow-up window is out of range", "window_sec", cfg.WindowSec, "request", x.id)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal", "message": "relay follow-up window is out of range"})
 			return
 		}
 	}
