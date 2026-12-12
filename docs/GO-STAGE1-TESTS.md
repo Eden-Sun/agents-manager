@@ -365,6 +365,7 @@
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
 | misc | 分享靜態檔只有 gzip；非 GET 回 404 | 有 brotli；405 | 固定 |
 | host | herdr integration 自動安裝關機：同一台主機裝完一家後、裝下一家之前已取消就停；已開始的那一家做完；沒開始的那家不記成失敗也不記已試過，下次開機再裝 | 沒有取消點，整輪裝完 | 固定，測試見 watch_shutdown_test.go |
+| life | 更新 CLI 設定檔時，讀得到內容但查不到檔案屬性就放棄寫入 | 照寫，權限用 0600 | 固定（較保守） |
 
 ## 11. 等 Rust 建置恢復才能做
 
@@ -386,6 +387,7 @@
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
 | 改專案路徑時 daemon 中途被殺 | 設定檔已是新路徑、DB 還是舊的，重送同一個 path 回 200 但不補。Rust 與 Go 都有；要補得先記一筆 intent，第一階段不做。使用者斷線造成的那種由 `go/s1-q7-project-detach` 修掉 | `I/api/core/projects.go` 的 `patchProject` |
+| 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | 未合的測試分支 | `go/2499-cclass-parse-tests`（只有測試）、`go/2528-burn`（回放情境）、S-18 的兩條分支 | origin |
 
 ## 13. 上正式環境前必須合入
@@ -396,9 +398,8 @@
 |---|---|---|
 | 不支援不覆寫改名的檔案系統沒有退路 | 換身份搬對話檔時，`<sid>.jsonl` 從原名消失，只剩備份檔 | `go/s1-q8-noreplace` |
 | 改專案路徑途中斷線只做一半（#2527） | 設定檔是新路徑，`bots.cwd`、附件、pane 別名仍是舊的；重送回 200 卻沒補 | `go/s1-q7-project-detach` |
-| 信任清單與 hook 安裝用不同的鎖 | 多顆 bot 同時啟動時互相蓋掉 `settings.json`／`config.toml`，跳信任框或 hook 沒裝上，而且不報錯 | `go/s1-q9-trust-lock` |
 | 遠端設定檔超過 8 MiB 時被截斷寫回 | 安裝或信任 codex、agy 的 hook 時，遠端 `config.toml`／`hooks.json` 的檔尾被截掉；`I/lifecycle/clihooks/remote.go` 的 `Remote.run` 沒檢查 `StdoutTruncated`，`I/trust/remote.go` 有 | 待派 |
 | 派工給 API bot 時讀不到花費上限設定 | 回 502 但請求仍留著，設定恢復後會自動送出；呼叫端換 ID 重送就花兩次錢。Rust 用記憶體裡的設定 | 待派（`C/wire_apibot_ports.go` 的 `CapLimits`） |
 | promote 啟動到一半 daemon 被殺 | 開機補完把 `starting` 當成起過，直接收掉 child，新 bot 停著沒在跑，也沒有通知 | `go/s1-promote-fix` |
 | PATCH 專案送 null 清不掉移交狀態（#2574） | 切換主機後要回滾時，專案一直停在「已移交」；`role_policy` 也清不掉 | `go/s1-q10-project-null`；Rust `fix/2574-project-null` |
-| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | 待派 |
+| 排程接線的順序排在 `WatchPane` 接好之前 | 開機時排程一律判成「還沒接齊」，不建 runner：切換後排程不會觸發，寫入也不由 Go 處理。`wire.go` 的 `schedules` 要移到 `runners_watch` 之後 | `go/s1-q11-sched-order` |
