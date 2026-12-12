@@ -71,6 +71,16 @@ func TestPrepareAPIKeyKeepsKeyOutOfTheScript(t *testing.T) {
 	}
 }
 
+func TestReadLoginAnswerTreatsAPIKeyAsConfigured(t *testing.T) {
+	loggedIn, known := ReadLoginAnswer(`{"allowance":null,"reason":"api_key"}`)
+	if !loggedIn || !known {
+		t.Fatalf("api_key answer = %v known=%v", loggedIn, known)
+	}
+	if loggedIn, known := ReadLoginAnswer(`{"allowance":null,"reason":"server_sent_no_usage"}`); loggedIn || known {
+		t.Fatalf("no-usage answer = %v known=%v", loggedIn, known)
+	}
+}
+
 func TestIsAPIBillingFailureLine(t *testing.T) {
 	for _, line := range []string{
 		"error: API returned 402 Payment Required",

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
@@ -52,7 +53,14 @@ func (d HoldDeps) pick(key string, owed *qm.LimitHit, model *string) *qm.LimitHi
 	return PickLimitHit(owed, []string{key}, model, quotas, d.Now(), d.Quotas.IgnoresHit)
 }
 
+func museAPIBot(bot db.Bot) bool {
+	return bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model)
+}
+
 func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHit, error) {
+	if museAPIBot(bot) {
+		return nil, nil
+	}
 	var identity *string
 	if err := d.DB.Read(func(q db.CoreConn) (err error) {
 		identity, err = BillingIdentity(ctx, q, bot)
@@ -102,6 +110,9 @@ func LimitHitsForBots(ctx context.Context, d HoldDeps, bots []db.Bot) []*qm.Limi
 		}
 	}
 	for i, bot := range bots {
+		if museAPIBot(bot) {
+			continue
+		}
 		var run *db.Run
 		if r, ok := runs[bot.ID]; ok {
 			run = &r

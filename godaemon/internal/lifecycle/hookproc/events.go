@@ -224,6 +224,9 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 				field("error_details", "errorDetails"),
 				detail,
 			} {
+				if text != "" && muse.IsAPIBillingFailureLine(text) {
+					break
+				}
 				if text != "" && muse.IsAuthFailureLine(text) {
 					flagLogin = true
 					break
@@ -240,7 +243,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if e.admitted != nil && seen == "" {
+	if e.admitted != nil && seen == "" && !(e.bot.Kind == muse.Kind && e.bot.Model != nil && muse.IsAPIModel(*e.bot.Model)) {
 		if line, ok := quotaLine(k); ok {
 			if err := p.markLimitHit(ctx, e.bot, line); err != nil {
 				return "", err

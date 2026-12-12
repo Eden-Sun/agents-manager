@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -57,6 +58,9 @@ func (s *Service) unverified(bot db.Bot, err error) *quota.LimitHit {
 
 func (s *Service) BlockingHit(ctx context.Context, bot db.Bot, turn ports.TurnID) *quota.LimitHit {
 	if kinds.IsAPI(bot.Kind) {
+		return nil
+	}
+	if bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) {
 		return nil
 	}
 	hit, err := s.d.Quota.TryLimitHitForBot(ctx, bot)
