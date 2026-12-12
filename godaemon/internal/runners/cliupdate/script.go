@@ -8,21 +8,18 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 const (
 	CodexInstall      = "curl --proto '=https' --proto-redir '=https' -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"
 	CodexInstallLock  = "$HOME/.agents-manager-codex-install.lock"
 	ClaudeInstallLock = "$HOME/.agents-manager-claude-install.lock"
-	MuseInstall       = "MUSE_NO_AUTO_UPDATE=0 MUSE_SYNC_UPDATE=1 muse --version"
-	MuseInstallLock   = "$HOME/.agents-manager-muse-install.lock"
 
 	LockedExit = 75
 	LockedMark = "AM_CODEX_INSTALL_LOCKED"
 
 	installTimeoutDefault = 300 * time.Second
-	installTimeoutMuse    = 900 * time.Second
-	versionEnvPrefix      = "MUSE_NO_AUTO_UPDATE=1"
 	tailChars             = 1500
 )
 
@@ -220,7 +217,7 @@ func installLock(kind string) (string, bool) {
 	case "claude":
 		return ClaudeInstallLock, true
 	case "muse":
-		return MuseInstallLock, true
+		return muse.InstallLock, true
 	}
 	return "", false
 }
@@ -240,7 +237,7 @@ func installCommand(kind, target string) (string, bool) {
 	case "claude":
 		return claudeInstallCommand(target)
 	case "muse":
-		return MuseInstall, true
+		return muse.InstallCommand, true
 	}
 	return "", false
 }
@@ -251,7 +248,7 @@ func supportedKind(kind string) bool {
 
 func installTimeout(kind string) time.Duration {
 	if kind == "muse" {
-		return installTimeoutMuse
+		return muse.InstallTimeout
 	}
 	return installTimeoutDefault
 }
