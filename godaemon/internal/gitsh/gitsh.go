@@ -94,13 +94,13 @@ func (r Runner) Open(ctx context.Context, host ports.HostID) (*Session, error) {
 }
 
 func (s *Session) sh(ctx context.Context, script string, timeout time.Duration, termGrace bool) (Out, error) {
-	full := pathFix + script
 	execCtx := ports.WithExecOutputLimit(ports.WithExecBudget(ctx, timeout), math.MaxInt64)
 	if !s.remote {
 		if termGrace {
 			execCtx = ports.WithExecTermGrace(execCtx, gitTermGrace)
+			script = "exec " + script
 		}
-		res, err := s.r.Exec.Exec(execCtx, s.fence, full, nil)
+		res, err := s.r.Exec.Exec(execCtx, s.fence, pathFix+script, nil)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				return Out{}, fmt.Errorf("git command timed out after %ds", int64(timeout/time.Second))
@@ -109,7 +109,7 @@ func (s *Session) sh(ctx context.Context, script string, timeout time.Duration, 
 		}
 		return Out{Code: res.ExitCode, Stdout: utf8lossy.String([]byte(res.Stdout)), Stderr: utf8lossy.String([]byte(res.Stderr))}, nil
 	}
-	res, err := s.r.Exec.Exec(execCtx, s.fence, hosts.RemotePathPrefix(s.cfg.RemotePath)+WrapRemoteScript(full), nil)
+	res, err := s.r.Exec.Exec(execCtx, s.fence, hosts.RemotePathPrefix(s.cfg.RemotePath)+WrapRemoteScript(pathFix+script), nil)
 	if res.ExitCode != 0 {
 		why := strings.TrimSpace(utf8lossy.String([]byte(res.Stderr)))
 		if why == "" {

@@ -516,6 +516,42 @@ func TestAGitWriteInFlightFinishesAfterTheCallerIsGone(t *testing.T) {
 	}
 }
 
+func TestACallerGoneDuringAddStillCommitsWhatWasStaged(t *testing.T) {
+	w := newGitRepo(t)
+	g, block := newGate(t, w)
+	filter := filepath.Join(w.base, "slow-clean")
+	started := hosts.SHQuote(filepath.Join(w.base, "clean-started"))
+	put(t, filter, "#!/bin/sh\nif [ ! -f "+started+" ]; then\n: > "+started+"\n"+block+"fi\nexec cat\n", 0o700)
+	put(t, filepath.Join(w.dir, ".git", "info", "attributes"), "*.slow filter=slow\n", 0o600)
+	rawGit(t, w.dir, "config", "filter.slow.clean", filter)
+	put(t, filepath.Join(w.dir, "big.slow"), "data\n", 0o600)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan error, 1)
+	go func() {
+		_, err := w.svc.Commit(ctx, "p1", "kept anyway")
+		got <- err
+	}()
+	g.wait(t, got)
+	wantRan(t, w, plainArgs, addArgs)
+	cancel()
+	g.open(t)
+	if err := result(t, got); err != nil {
+		t.Fatalf("the running add and following commit must finish after cancellation: %v", err)
+	}
+	wantRan(t, w, plainArgs, addArgs, "'commit' '-m' 'kept anyway'")
+	if got := rawGit(t, w.dir, "log", "-1", "--format=%s"); got != "kept anyway" {
+		t.Fatalf("HEAD subject = %q, want the commit to have landed", got)
+	}
+	if got := rawGit(t, w.dir, "show", "HEAD:big.slow"); got != "data" {
+		t.Fatalf("committed file = %q, want data", got)
+	}
+	if got := rawGit(t, w.dir, "status", "--porcelain"); got != "" {
+		t.Fatalf("tree must be clean after the landed commit: %q", got)
+	}
+	wantNoLock(t, w)
+}
+
 func TestACallerGoneAfterAddStillCommitsWhatWasStaged(t *testing.T) {
 	w := newGitRepo(t)
 	put(t, filepath.Join(w.dir, "a.txt"), "two\n", 0o600)

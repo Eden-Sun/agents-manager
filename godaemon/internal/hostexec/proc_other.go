@@ -12,7 +12,7 @@ func setupProc(cmd *exec.Cmd) error {
 	return errors.New("unsupported_on_windows: POSIX shell execution")
 }
 
-func termProc(cmd *exec.Cmd) {}
+func termProc(cmd *exec.Cmd) bool { return false }
 
 func killProc(cmd *exec.Cmd) {
 	if cmd.Process != nil {

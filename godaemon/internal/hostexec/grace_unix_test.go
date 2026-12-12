@@ -26,8 +26,13 @@ func TestGraceHelper(t *testing.T) {
 	}
 	ready := os.Getenv("AM_GRACE_READY")
 	lock := os.Getenv("AM_GRACE_LOCK")
-	if mode == "child" {
-		signal.Ignore(syscall.SIGTERM)
+	ch := make(chan os.Signal, 1)
+	if mode == "child" || mode == "pipe-holder" {
+		if mode == "child" {
+			signal.Ignore(syscall.SIGTERM)
+		} else {
+			signal.Notify(ch, syscall.SIGTERM)
+		}
 		if err := os.WriteFile(os.Getenv("AM_GRACE_PID"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 			os.Exit(2)
 		}
@@ -38,16 +43,31 @@ func TestGraceHelper(t *testing.T) {
 		}
 		_, _ = f.WriteString("ready\n")
 		_ = f.Close()
+		if mode == "pipe-holder" {
+			<-ch
+			if err := os.WriteFile(lock, []byte("child got SIGTERM"), 0o600); err != nil {
+				os.Exit(8)
+			}
+		}
 		select {}
 	}
-	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGTERM)
-	if mode == "parent" {
+	if mode == "parent" || mode == "exited" {
+		childMode := "child"
+		if mode == "exited" {
+			childMode = "pipe-holder"
+			if err := os.WriteFile(os.Getenv("AM_GRACE_LEADER"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
+				os.Exit(9)
+			}
+		}
 		child := exec.Command(os.Args[0], "-test.run=^TestGraceHelper$")
-		child.Env = append(os.Environ(), "AM_GRACE_HELPER=child")
+		child.Env = append(os.Environ(), "AM_GRACE_HELPER="+childMode)
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		if err := child.Start(); err != nil {
 			os.Exit(4)
+		}
+		if mode == "exited" {
+			os.Exit(0)
 		}
 	} else {
 		if err := os.WriteFile(lock, []byte("held"), 0o600); err != nil {
@@ -75,6 +95,7 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "ready")
 	pidFile := filepath.Join(dir, "pid")
+	leaderFile := filepath.Join(dir, "leader")
 	lock := filepath.Join(dir, "index.lock")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
@@ -88,6 +109,7 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	t.Setenv("AM_GRACE_READY", fifo)
 	t.Setenv("AM_GRACE_PID", pidFile)
+	t.Setenv("AM_GRACE_LEADER", leaderFile)
 	t.Setenv("AM_GRACE_LOCK", lock)
 	t.Cleanup(func() {
 		data, err := os.ReadFile(pidFile)
@@ -102,8 +124,18 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 		t.Fatal(err)
 	}
 	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.DrainTimeout = 5 * time.Second })
-	ctx, cancel := context.WithCancel(ports.WithExecTermGrace(context.Background(), 2*time.Second))
+	grace := 2 * time.Second
+	if mode == "exited" {
+		grace = 10 * time.Second
+	}
+	base := ports.WithExecTermGrace(context.Background(), grace)
+	ctx, cancel := context.WithCancel(base)
 	defer cancel()
+	wait := 3 * time.Second
+	if mode == "exited" {
+		ctx = ports.WithExecBudget(ctx, 5*time.Second)
+		wait = 8 * time.Second
+	}
 	type outcome struct {
 		res ports.ExecResult
 		err error
@@ -125,11 +157,15 @@ func runGraceHelper(t *testing.T, mode string) (ports.ExecResult, error, string)
 	case <-time.After(10 * time.Second):
 		t.Fatal("process did not become ready")
 	}
-	cancel()
+	if mode == "exited" {
+		waitDead(t, readPid(t, leaderFile))
+	} else {
+		cancel()
+	}
 	select {
 	case out := <-done:
 		return out.res, out.err, lock
-	case <-time.After(3 * time.Second):
+	case <-time.After(wait):
 		t.Fatal("process or output did not finish promptly")
 		return ports.ExecResult{}, nil, lock
 	}
@@ -149,5 +185,15 @@ func TestGraceLetsLeaderRemoveLockBeforeExit(t *testing.T) {
 	}
 	if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("lock still exists: %v", err)
+	}
+}
+
+func TestTimeoutSkipsGraceForAReapedLeaderWithOpenOutput(t *testing.T) {
+	res, err, termMarker := runGraceHelper(t, "exited")
+	if !errors.Is(err, context.DeadlineExceeded) || portKind(err) != ports.PortUnavailable || res.Stdout != "child output\n" {
+		t.Fatalf("result = %+v, error = %v, want timeout with the child's output", res, err)
+	}
+	if _, err := os.Stat(termMarker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pipe holder received SIGTERM: %v", err)
 	}
 }
