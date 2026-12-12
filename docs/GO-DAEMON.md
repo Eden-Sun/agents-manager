@@ -312,8 +312,17 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
   - `internal/lifecycle/askanswers`（`runners::ask_answers`）：`AfterTurnEnd` 接在 hook 收尾；`AfterFallback` 給終端備援收回合用，poller 尚未呼叫，實例在 `obsHooks.runtime()` 的 `asks`。transcript 先過 `LocalTranscriptAllowed`，再以 `transcriptread.ReadTail` 讀（不跟隨符號連結、只讀一般檔）。
   - permission Notification 直接用 core 的 `observed.Tracker.ObservePermissionNotification`。
   - 撞限標記與 API 錯誤續行提示由 `c.lcErr` 提供（L5，見「API 斷線續行提示與畫面錯誤擷取」）；`obsUnported` 目前是空的。
-- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、真 core 回放守門（錄製樣本在 #2504）。
+- 尚未接（等前面的單進 main）：真 core 回放守門（錄製樣本在 #2504）。`messages`、`progress`、`claims`、`limits`、`agyBusy` 由 lifecycle poll 指派；`hook-spool-scanner` 也由它登記。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
+
+### lifecycle poll 接線（go-p3 W1D，#2529，`cmd/agents-managerd-go/wire_lifecycle_poll*.go`）
+
+- `wireLifecyclePoll` 組出全 core 唯一的 `c.lcPoll`：`messages.Service`、`poller.Service`（`ArmProgress`）、`poller.Fallbacker`、`poller.FallbackTimers`（回合結束 hook 沒來時 5 秒後看畫面，代數存在 `appstate.FallbackTimers`）、`agybusy.Tracker`、`unsentdraft.Checker`、`stuckturns.Service`、`judge.Service`／`Sweeper`／`CollisionSpawner`、`spoolreplay.Replayer`、`probews.Registry`。
+- 背景迴圈：`stuck-turn-sweeper` 與 `hook-spool-scanner`（後者在 `knownLoops` 標 W1C，建構在這裡，所以由這裡登記）。spool 目錄跟著 `RuntimeMeta.DataDir()`，shadow 只會讀寫 shadow 根目錄。
+- 交給別的領域：`c.lcRun.peers`、`c.lcObs.peers`（持鎖）、`c.lcSend.peers`、`c.events.in` 的 `TurnChanged`／`RemoteDrain`／`Fallback`／`WantsReconcile`。比它晚建的服務（send、turnerr、relay、maint、projects、pending）都在呼叫當下才讀。`c.apibot.peers` 每次接線都重建，所以 `Messages` 由包住 `apibot` 那一步的 `init` 在它建完後指派。
+- `stuck-turn-sweeper` 每輪呼叫 `c.lcRun.peers.SweepChildDone`（`wire_relay_sweep.go`）。回合完成後的 child done 通知在 `RefreshBackgroundJobs` 沒接時不送。死 pane 掃描在 herdr 維護窗口開著或讀不到時不做；pane 讀不到不算消失。
+- codex 的 `native_session_id` 補綁（`poller.RefreshCodexSession`）：只有同主機世代、同 pane、同 terminal 的 codex 才綁，觀察超過 5 秒作廢；`obsRequired` 沒接齊時不綁。
+- 還沒接的列在 `pollGaps`，碰到時回 `ErrNotWired` 並各記一次 warn：輪詢中的 pane 狀態校正、無 hook 擷取、`ArmStall`、codex app-server 歷史等。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
 
@@ -380,7 +389,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 | `App::emit`／`backlog`／`current_seq`、`WS_RING`、`broadcast(1024)` | `Bus.Emit`／`Backlog`／`CurrentSeq`、`RingSize`、`Capacity` | seq、ring、廣播在同一把葉節點鎖內；`turn_progress`、`build_slots_updated` 不進 ring |
 | `broadcast::Receiver` | `Receiver.Poll`／`Recv` | 落後超過 1024 回一次 `LaggedError`，接著從最舊的保留事件讀；每格記剩餘未讀訂閱者數，歸零即釋放。**一個 `Receiver` 只能由一個 goroutine 使用** |
 | `scrub_credentials` | `Bus` 發送前清洗 | 呼叫端的 payload 不會被改到 |
-| `AppEventSink`、`AppTurnEvents`、`turn_bus` | `Sink`、`Turns`、`TurnBus` | `Sink.BotStatus`（`emit_bot_status`）接 `core` 的 bot_status 投影（W8），`Turns.Changed`（`lifecycle::emit_turn`）由 W1D 注入；未接上回 `PortUnavailable` |
+| `AppEventSink`、`AppTurnEvents`、`turn_bus` | `Sink`、`Turns`、`TurnBus` | `Sink.BotStatus`（`emit_bot_status`）接 `core` 的 bot_status 投影（W8），`Turns.Changed`（`lifecycle::emit_turn`）接 `c.lcPoll.messages.TurnChanged`；未接上回 `PortUnavailable` |
 | `ws_handler`、`ws_loop` | `ws.Handler` | ping 20s、送出逾時 30s、上限 64 條、client 訊息 64 KiB、拒絕順序與本文相同 |
 
 - 共用 fixture `godaemon/internal/eventbus/testdata/ws_frames.json` 由 Go 測試與 `daemon/src/api/ws_fixture_tests.rs` 各自斷言；`TestKindsMatchRustEmitSites` 掃 Rust 原始碼，Rust 新增事件種類時 `eventbus.Kinds` 要跟著加。
@@ -2478,7 +2487,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 - `internal/apibot/runtime.Production`：`Plan`（validated_turn、限制、系統提示、附件、每小時保險絲）、`VerifyProof`、`AdmitNativeDelivery`、`FailPendingTurn`；`ComposeSystemPrompt` 對應 `prompt.rs`。環境由 `runtime.TurnEnv` 提供。
 - `internal/apibot/turnenv.Env` 是 `TurnEnv` 的正式實作：限制與 key source 讀 `config.Config`（`[claude_api.api_bot]`／`[openai_api.api_bot]`），本機工具 `tools.NewLocal`、遠端 `tools.NewRemote`，附件走 `api/misc.ReadAttachment`。
 - `internal/apibot/tools.Local`（Rust `LocalTools`）：編輯器在開啟時釘住工作目錄 fd，每層 `openat(O_NOFOLLOW)`，只改單一連結的一般檔；列目錄每批 256 筆邊讀邊累計，超過輸出上限就停（Rust `editor.rs` 逐筆累計）；工作目錄 fd 由 `Local.Close` 釋放：`turnenv` 的工具組實作 `io.Closer`（可重複呼叫），`Production.Plan` 失敗時、`spawn` 在交給回合任務前失敗時、回合任務結束時各關一次，不靠 GC；bash 經 `ports.SandboxExecPort`（bwrap 參數在 `hostexec/sandbox_linux.go`），先過 kill guard 與 64 KiB 上限才進沙箱。非 unix 平台一律拒絕。
-- 晚綁定的輸入（`c.apibot.peers`，別的領域還沒進 core 前維持未接線、一律 fail-closed，`apibotPeers.missing()` 列出還缺哪些）：`Stop`（W1A 的 `stop.Service`，已接；未接時 `StopBotLocked`／`BeginStop` 回 `upstream`）、`AgentMD`（W1A 的 `setup.Deps.LoadAgentMD`，已接；未接時組系統提示回 `upstream`，回合不送出）、`Messages`（W1D 的 `messages.Service`；未接時 `message_added` 不送、記 warn）、`Auth`（W6：`hostauth.Manager` 的 `Resolve`／`IsCurrent` 加 hosts/mgr 的實際連線 `ConnectedAt(fence)`，該世代的 run 已連線才算；未接時遠端專案視為未登記）。遠端主機只呼叫一次 `Resolve`，RemotePath 與 fence 同取自那一代；「已連線」每次重查「仍是目前世代且該世代已連線」，只登記未連線回 known／offline（Rust `is_connected()` 初始 false）。事件走 `apibotSink`，每次呼叫才讀 `c.rt.EventSink`／`TurnEvents`（W8），沒接上回 unavailable。
+- 晚綁定的輸入（`c.apibot.peers`，別的領域還沒進 core 前維持未接線、一律 fail-closed，`apibotPeers.missing()` 列出還缺哪些）：`Stop`（W1A 的 `stop.Service`，已接；未接時 `StopBotLocked`／`BeginStop` 回 `upstream`）、`AgentMD`（W1A 的 `setup.Deps.LoadAgentMD`，已接；未接時組系統提示回 `upstream`，回合不送出）、`Messages`（`c.lcPoll.messages`，已接；未接時 `message_added` 不送、記 warn）、`Auth`（W6：`hostauth.Manager` 的 `Resolve`／`IsCurrent` 加 hosts/mgr 的實際連線 `ConnectedAt(fence)`，該世代的 run 已連線才算；未接時遠端專案視為未登記）。遠端主機只呼叫一次 `Resolve`，RemotePath 與 fence 同取自那一代；「已連線」每次重查「仍是目前世代且該世代已連線」，只登記未連線回 known／offline（Rust `is_connected()` 初始 false）。事件走 `apibotSink`，每次呼叫才讀 `c.rt.EventSink`／`TurnEvents`（W8），沒接上回 unavailable。
 - 其餘待別的單（`apibotGaps`）：設定目前每次讀 shadow 目錄的 `config.toml`（W6 的 config store 進 core 後改讀 store）；shadow 的 `HostExec` 沒有沙箱，本機工具一律拒絕；bot 的 `web_search`／`web_fetch` 設定預設值（#2534／#2510）；`api_native_prompt` 受理路徑（#2547，commit 後呼叫 `Production.SpawnNative`）。
 
 ### StartPreflight 正式實作（#2514，`internal/apibot/preflight`）
