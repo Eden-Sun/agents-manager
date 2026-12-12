@@ -321,7 +321,10 @@ func (s *Service) readCredits(ctx context.Context, t target) snapshot {
 		default:
 			fresh, err := call.refresh(ctx, state, clientID, refreshToken)
 			if err != nil {
-				if ctx.Err() == nil && !errors.Is(err, errRequestTimeout) {
+				if errors.Is(err, errRequestTimeout) {
+					return failure("timeout")
+				}
+				if ctx.Err() == nil {
 					s.markRefreshFailed(fingerprint)
 					slog.Warn("openai console balance: token refresh failed", "error", err)
 				}
