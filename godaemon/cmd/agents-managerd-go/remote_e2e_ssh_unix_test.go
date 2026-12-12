@@ -89,6 +89,15 @@ func liveRemoteE2EPort(t *testing.T, sshBin string) *hostexec.Port {
 	})
 }
 
+type shortSettingsUpload struct{ admin.Transport }
+
+func (s shortSettingsUpload) Exec(ctx context.Context, fence ports.HostFence, script string, data []byte, timeout time.Duration) ([]byte, error) {
+	if len(data) > 0 && data[0] == '{' {
+		data = data[:1]
+	}
+	return s.Transport.Exec(ctx, fence, script, data, timeout)
+}
+
 func TestLiveRemoteE2EWritesSettingsOverRealSSH(t *testing.T) {
 	_, sshBin := startRemoteE2ESSHD(t)
 	c, err := buildCoreForTest(t, liveFixture(t))
@@ -123,6 +132,18 @@ func TestLiveRemoteE2EWritesSettingsOverRealSSH(t *testing.T) {
 	if st.Mode().Perm() != 0o600 {
 		t.Fatalf("remote file mode = %v, want 0600", st.Mode().Perm())
 	}
+	c.share.conns.IO = shortSettingsUpload{c.share.conns.IO}
+	if err := write(context.Background(), fence, dir, "claude-settings.json", []byte("{}\n")); err == nil {
+		t.Fatal("accepted a short upload")
+	}
+	got, err = os.ReadFile(filepath.Join(dir, "claude-settings.json"))
+	if err != nil || string(got) != string(data) {
+		t.Fatal("a short upload damaged the old settings")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatal("failed upload left staging files")
+	}
+
 }
 
 func TestLiveRemoteE2EDirectoryProbeAndRolloutReadOverRealSSH(t *testing.T) {

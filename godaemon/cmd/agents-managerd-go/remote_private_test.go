@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,16 +28,20 @@ func (remotePrivAuth) Fence(_ context.Context, host ports.HostID) (*ports.HostFe
 type remotePrivIO struct {
 	scripts []string
 	stdins  [][]byte
-	name    string
+	after   func()
 	data    []byte
 }
 
 func (f *remotePrivIO) Exec(_ context.Context, _ ports.HostFence, script string, stdin []byte, _ time.Duration) ([]byte, error) {
 	f.scripts = append(f.scripts, script)
 	f.stdins = append(f.stdins, append([]byte(nil), stdin...))
-	sum := sha256.Sum256(f.data)
-	res := f.name + "\t" + hex.EncodeToString(sum[:])
-	return []byte(admin.RFSVersionTag + "\nHASH " + strconv.Itoa(len(res)) + "\n" + res + "\n" + admin.RFSDoneTag + "\n"), nil
+	if f.after != nil {
+		f.after()
+	}
+	if string(stdin) == fmt.Sprintf("%x\n", sha256.Sum256(f.data)) {
+		return []byte("committed"), nil
+	}
+	return nil, nil
 }
 
 func (f *remotePrivIO) Stream(context.Context, ports.HostFence, string, []byte) (io.ReadCloser, error) {
@@ -56,7 +60,7 @@ func TestLiveRemoteClaudeSettingsAreWrittenThroughFencedConnection(t *testing.T)
 	}
 	defer c.shutdown(nil)
 	data := []byte(`{"hooks":{"secret-token":"s3cr3t-value"}}`)
-	tr := &remotePrivIO{name: "claude-settings.json", data: data}
+	tr := &remotePrivIO{data: data}
 	c.share.conns.Auth = remotePrivAuth{}
 	c.share.conns.IO = tr
 	c.share.conns.Links = remotePrivLinks{}
@@ -67,16 +71,16 @@ func TestLiveRemoteClaudeSettingsAreWrittenThroughFencedConnection(t *testing.T)
 	if err := write(context.Background(), ports.HostFence{HostID: "remote-a"}, "/srv/am/bots/b1", "claude-settings.json", data); err != nil {
 		t.Fatal(err)
 	}
-	if len(tr.scripts) != 1 {
-		t.Fatalf("exec calls = %d, want 1", len(tr.scripts))
+	if len(tr.scripts) != 2 {
+		t.Fatalf("exec calls = %d, want 2", len(tr.scripts))
 	}
-	if strings.Contains(tr.scripts[0], "s3cr3t-value") {
+	if strings.Contains(strings.Join(tr.scripts, ""), "s3cr3t-value") {
 		t.Fatal("settings content leaked into the remote script (argv)")
 	}
 	if !strings.Contains(string(tr.stdins[0]), "s3cr3t-value") {
 		t.Fatal("settings content was not sent on stdin")
 	}
-	if !strings.Contains(tr.scripts[0], "chmod 600") || !strings.Contains(tr.scripts[0], "mv -f") {
+	if !strings.Contains(tr.scripts[0], "chmod 600") || !strings.Contains(tr.scripts[1], "mv -f") {
 		t.Fatal("remote write is not the private-mode atomic temp+rename path")
 	}
 }
@@ -87,7 +91,7 @@ func TestShadowRemotePrivateFileWriteMakesNoExternalCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.shutdown(nil)
-	tr := &remotePrivIO{name: "claude-settings.json", data: []byte("{}")}
+	tr := &remotePrivIO{data: []byte("{}")}
 	c.share.conns.Auth = remotePrivAuth{}
 	c.share.conns.IO = tr
 	c.share.conns.Links = remotePrivLinks{}
@@ -97,5 +101,55 @@ func TestShadowRemotePrivateFileWriteMakesNoExternalCall(t *testing.T) {
 	}
 	if len(tr.scripts) != 0 {
 		t.Fatalf("shadow mode made %d external calls", len(tr.scripts))
+	}
+}
+
+type changingRemote struct {
+	remotePrivAuth
+	remotePrivLinks
+	current, online bool
+}
+
+func (r *changingRemote) Connected(string) bool { return r.online }
+func (r *changingRemote) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
+	if !r.current {
+		return false, nil
+	}
+	return true, fn(ctx)
+}
+
+type failedRemote struct{ remotePrivIO }
+
+func (f failedRemote) Exec(_ context.Context, _ ports.HostFence, _ string, data []byte, _ time.Duration) ([]byte, error) {
+	return nil, errors.New(string(data))
+}
+
+func TestLiveRemotePrivatePublishRequiresOriginalConnection(t *testing.T) {
+	c, err := buildCoreForTest(t, liveFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.shutdown(nil)
+	write := c.lcRun.peers.WriteRemotePrivateFile
+	invoke := func() error {
+		return write(context.Background(), ports.HostFence{HostID: "remote-a", Generation: 7}, "/srv/test", "claude-settings.json", []byte("fixture-value"))
+	}
+	for _, change := range []string{"offline", "replaced", "error"} {
+		t.Run(change, func(t *testing.T) {
+			r := &changingRemote{current: true, online: true}
+			c.share.conns.Auth = r
+			c.share.conns.Links = r
+			tr := &remotePrivIO{after: func() { r.online = change != "offline"; r.current = change != "replaced" }}
+			c.share.conns.IO = tr
+			if change == "error" {
+				c.share.conns.IO = &failedRemote{}
+			}
+			if err := invoke(); err != admin.ErrUnavailable {
+				t.Fatal("expected fixed failure")
+			}
+			if change != "error" && (len(tr.scripts) != 1 || strings.Contains(tr.scripts[0], "mv -f")) {
+				t.Fatal("settings may be published after loss of authority")
+			}
+		})
 	}
 }
