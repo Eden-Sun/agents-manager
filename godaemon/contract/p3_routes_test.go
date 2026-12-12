@@ -109,7 +109,7 @@ func daemonImports(t *testing.T, dir string, wantName string) []string {
 	return slices.Compact(out)
 }
 
-var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write)?\(|routes\.Register\(http\.Method`)
+var routeRegistration = regexp.MustCompile(`deps\.Route(Group|Write|Stream)?\(|routes\.Register\(http\.Method\w+, "`)
 
 func registersRoutes(t *testing.T, importPath string) bool {
 	t.Helper()
