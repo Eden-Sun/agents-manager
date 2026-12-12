@@ -30,13 +30,17 @@ func (rt *Runtime) settings(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return rt.sanitized(ctx, r), nil
+}
+
+func (rt *Runtime) sanitized(ctx context.Context, r config.BuildRemoteCfg) map[string]any {
 	target := remotecargo.TargetOf(r)
 	return map[string]any{
 		"enabled": r.Enabled, "host": r.Host, "user": r.User, "ssh_port": target.SSHPort(), "remote_root": r.RemoteRoot,
 		"cargo_jobs": r.CargoJobs, "test_threads": r.TestThreads, "timeout_secs": r.TimeoutSecs,
 		"shared_idle_hours": r.SharedIdleHours, "max_shared_dirs": r.MaxSharedDirs, "max_concurrent": r.MaxConcurrent,
 		"password_set": rt.passwordSet(ctx, target), "hosts": extraHosts(r),
-	}, nil
+	}
 }
 
 func (rt *Runtime) passwordSet(ctx context.Context, target remotecargo.BuildTarget) bool {

@@ -59,6 +59,29 @@ type BuildRemoteHostCfg struct {
 	MaxLoad         *float64 `toml:"max_load"`
 }
 
+var (
+	ownedBuildKeys       = map[string]bool{"max_concurrent": true, "cargo_jobs": true, "test_threads": true, "lease_ttl_secs": true}
+	ownedBuildRemoteKeys = map[string]bool{"enabled": true, "host": true, "user": true, "ssh_port": true, "remote_root": true, "cargo_jobs": true,
+		"test_threads": true, "timeout_secs": true, "shared_idle_hours": true, "max_shared_dirs": true, "max_shared_gb": true,
+		"max_concurrent": true, "password_id": true, "identity_file": true, "max_load": true}
+	ownedBuildHostKeys = map[string]bool{"enabled": true, "host": true, "user": true, "ssh_port": true, "remote_root": true, "cargo_jobs": true,
+		"test_threads": true, "shared_idle_hours": true, "max_shared_dirs": true, "max_concurrent": true, "identity_file": true, "max_load": true}
+)
+
+func ownedBuildPath(parts []string) bool {
+	switch {
+	case len(parts) == 0:
+		return true
+	case parts[0] != "remote":
+		return len(parts) == 1 && ownedBuildKeys[parts[0]]
+	case len(parts) == 1:
+		return true
+	case parts[1] != "hosts":
+		return len(parts) == 2 && ownedBuildRemoteKeys[parts[1]]
+	}
+	return len(parts) == 2 || len(parts) == 3 && ownedBuildHostKeys[parts[2]]
+}
+
 func DefaultBuildCfg() BuildCfg {
 	ttl, port := defaultBuildLeaseTTLSecs, uint16(defaultSSHPort)
 	return BuildCfg{

@@ -108,7 +108,8 @@ func (r remoteCfg) targets() []remoteCfg {
 		}
 		t := base
 		t.Host = *h.Host
-		t.User = derefOr(h.User, base.User)
+		t.User = derefOr(h.User, "")
+		t.PasswordID = new(string)
 		t.SSHPort = derefOr(h.SSHPort, base.SSHPort)
 		t.RemoteRoot = derefOr(h.RemoteRoot, base.RemoteRoot)
 		t.CargoJobs = derefOr(h.CargoJobs, base.CargoJobs)

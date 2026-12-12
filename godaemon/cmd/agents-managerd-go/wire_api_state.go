@@ -62,7 +62,7 @@ func (s apiStateSources) missing() []apiStateGap {
 		{peers == nil || peers.Compacting == nil, "run.compacting_since", "life：runwire.Peers.Compacting 沒有人接"},
 		{peers == nil || peers.TurnErrorKind == nil, "run.turn_error_kind", "life：runwire.Peers.TurnErrorKind 沒有人接"},
 		{in.GitHub == nil, "github", "proj（#2564 P9）：github.Detector 單一實例"},
-		{in.CodexReset == nil, "codex_reset", "Go 沒有實作 codex_reset"},
+		{in.CodexReset == nil, "codex_reset", "misc：wireCodexReset 沒有指派 CodexReset"},
 		{in.HerdrUpdates == nil, "herdr_updates", "sup（#2564 S4，go/s1-sup-herdrmaint）：Go 沒有實作 herdr_upgrade"},
 		{in.DeployWait == nil, "deploy_wait", "sup（#2564 S2，go/s1-sup-deploy）：Go 沒有實作 deploy_wait"},
 	} {

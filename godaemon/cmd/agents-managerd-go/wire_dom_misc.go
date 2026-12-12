@@ -66,5 +66,6 @@ var miscLoops = map[string]string{
 	"update-watcher":          "W8",
 	"upstream-update":         "W8",
 	"upstream-refresh":        "M2b",
+	"codex-reset":             "R",
 	"claude-session-watch":    "W8",
 }
