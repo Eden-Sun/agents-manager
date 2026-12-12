@@ -34,6 +34,10 @@ const (
 var afterBuild func(*core)
 
 func main() {
+	if versionRequested(os.Args[1:]) {
+		printVersion(os.Stdout)
+		return
+	}
 	if code, ok := dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); ok {
 		os.Exit(code)
 	}
