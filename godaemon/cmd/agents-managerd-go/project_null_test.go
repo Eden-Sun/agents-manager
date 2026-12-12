@@ -116,11 +116,11 @@ func TestProjectNullClearsConfigAndDatabase(t *testing.T) {
 	handler.ServeHTTP(w, r)
 	var state struct {
 		Projects []struct {
-			ID          string `json:"id"`
-			HandedOffTo any    `json:"handed_off_to"`
+			ID          string          `json:"id"`
+			HandedOffTo json.RawMessage `json:"handed_off_to"`
 		} `json:"projects"`
 	}
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &state) != nil || len(state.Projects) != 1 || state.Projects[0].ID != id || state.Projects[0].HandedOffTo != nil {
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &state) != nil || len(state.Projects) != 1 || state.Projects[0].ID != id || string(state.Projects[0].HandedOffTo) != "null" {
 		t.Fatalf("GET state: %d %s", w.Code, w.Body.String())
 	}
 }
