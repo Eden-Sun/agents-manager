@@ -232,10 +232,31 @@ func (s store) jobs(ctx context.Context) []job {
 	return out
 }
 
-func (s store) settle(ctx context.Context, now string) {
-	for _, p := range s.jsonPaths(ctx, s.hot()) {
-		j, err := s.read(ctx, p)
+func (s store) settle(ctx context.Context, now string, startedIDs map[string]struct{}) error {
+	entries, err := s.files.ReadDir(ctx, s.hot())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		p := filepath.Join(s.hot(), entry.Name())
+		raw, err := s.files.ReadFile(ctx, p, 0)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		j, err := decodeJob(p, raw, false)
 		if err != nil || !j.busy() {
+			continue
+		}
+		if _, startedHere := startedIDs[j.last().ID]; startedHere {
 			continue
 		}
 		a, why := j.last(), "restart"
@@ -244,6 +265,9 @@ func (s store) settle(ctx context.Context, now string) {
 			why = "not_sent"
 		}
 		a.State, a.Usage, a.Error, a.ErrorKind, a.FinishedAt = stateInterrupted, nil, &why, nil, &now
-		_ = s.save(ctx, p, j)
+		if err := s.save(ctx, p, j); err != nil {
+			return err
+		}
 	}
+	return ctx.Err()
 }
