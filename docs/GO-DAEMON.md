@@ -231,12 +231,18 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 
 - `wireLifecycleObserve` 指派 `c.rt.CaptureParser`、`c.rt.Transcripts`（`observewire.RootDeps`：transcript 白名單與 codex／agy／claude home），並在 `c.lcObs` 建唯一的 `compacting.Tracker`、`sessionpaused.Tracker`、agy `Compactions`、`observed.Screen`、`observewire.Unported`。
 - core 只有一顆 `hookproc.Processor`（連同 `observed.Tracker`、`transcript.Env`），由 `c.lcObs.hooks`（`obsHooks.runtime()`）在第一次呼叫時建好並快取；入口是 `ProcessFor`、`ProcessLocked`、`ClaudeWorkingReport`。
-- 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀）：別的領域在自己的 wire 函式裡持鎖指派 `c.lcObs.peers.<欄位>`，型別見 `internal/lifecycle/observewire`。本領域不讀別的領域的 core 欄位，也不另建它們的實例。
+- 協作者一律經 `c.lcObs.peers`（`obsPeers`，呼叫當下才讀）：別的領域在自己的 wire 函式裡持鎖指派 `c.lcObs.peers.<欄位>`，型別見 `internal/lifecycle/observewire`。本領域不另建它們的實例；直接讀的別領域欄位只有 `c.lcRun.counts`（背景工作計數，同時指派給 `c.bgCounts`，全 core 一份）、`c.hosts.auth`（`CachedHome`）與 `c.hosts.cfg`（`[agy] context_window_tokens`）。
 - 必要依賴（`obsRequired`：`queue`、`nudges`、`owed`、`keepWarm`、`cacheClock`、`loss`、`interrupts`、`background`、`alerts`、`messages`、`progress`、`rt.EventSink`、`rt.TurnClose`、`rt.PaneProbe`）缺任一項時 runtime 不建，三個入口都回 `errObsNotWired` 並列出缺項，不建半套。
 - 其餘走保守替身：沒有 host 權威就視為未連線；reconcile、撞單、codex notice 擷取、blocked reason 不做事；quota identities 一律未知；`quota.Store`、`agybusy.Tracker`、`agentrelay.Store` 在單一實例指派前由 observe 各建一顆暫用（每個 core 一顆，只寫 shadow DB；送達端看不到）。transcript 的回合 echo 比對直接用 `poller.TurnEchoTexts`。用到替身的項目列在 `lifecycleObserveWiring.Missing()`，負責單寫在 `obsFallbackNotes`。
 - `wireLifecycleObserve` 也把 `c.events.in` 的 `HookProcessor`、`StatusProcessor`、`Receipt` 指向 `c.lcObs.hooks`（W8 的 hook inbox worker、statusline、status path 都經同一顆 runtime）；`rt.EventSink` 由 W8 `wireEventBus`、`rt.TurnClose` 由 W1E `wireLifecycleTurn`（`turnclose.Services`）指派，shadow 組裝的拒絕訊息不再列這兩項。
 - `cacheClock`、`keepWarm` 由 W1E `wireLifecycleTurn` 經 `c.lcObs.peers.bindTurn` 交出 `c.lcTurn.ledger`、`c.lcTurn.keepWarm`（同一份實例，不另建；對照 Rust：`hookrecv` 寫的 `cache_clock::on_statusline` 與 `primary_keep_warm` 讀的 `statusline_at` 是同一份全域狀態）。
-- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、#2540 的服務（`obsUnported2540` 七項目前回 `observewire.Unported`）、真 core 回放守門（錄製樣本在 #2504）。
+- hook 觀察服務（#2564 L6）：
+  - `internal/lifecycle/backgroundhook`（Rust `background_hook`）：claude Stop 的 `background_tasks`／`session_crons`。快照表 core 只有一顆 `c.lcObs.hookJobs`：`Hook.BackgroundStop` 寫入，livesweep 的 `Reconcile`／`RetainHooks` 與 `runwire.Peers.HookDetails` 讀同一顆；`HookJobs` 留給手動重查（`recheck.Jobs`）。60 秒寬限用單調時鐘。
+  - `internal/lifecycle/statuslinemodel`（`adopt_statusline_model`）：claude 只改該 run 的 `runs.runtime_model`（限 starting／running，別名與同家族不算分歧）；agy 走 `agylive.Record`。
+  - `internal/lifecycle/childruntime`（`child_runtime`）：`Follow`／`FollowWith`／`FollowWithFast` 是 child 設定跟隨的唯一 SQL，`claudelive`、`groklive`、`agylive` 的 store 與 transcript 的 `RecordRuntime` 共用。
+  - `internal/lifecycle/askanswers`（`runners::ask_answers`）：`AfterTurnEnd` 接在 hook 收尾；`AfterFallback` 給終端備援收回合用，poller 尚未呼叫，實例在 `obsHooks.runtime()` 的 `asks`。transcript 先過 `LocalTranscriptAllowed`，再以 `transcriptread.ReadTail` 讀（不跟隨符號連結、只讀一般檔）。
+  - permission Notification 直接用 core 的 `observed.Tracker.ObservePermissionNotification`。
+- 尚未接（等前面的單進 main）：`hook-spool-scanner` 迴圈（建構函式在 W1D #2529）、`obsUnported` 兩項（claude／agy 撞限標記、API 錯誤續行提示，回 `observewire.Unported`，屬 L5）、真 core 回放守門（錄製樣本在 #2504）。
 - 對照表：`reports/go-p3-2520-test-mapping.tsv`。
 
 ## P3 接線 W1E：lifecycle turn（`wire_lifecycle_turn.go`，#2530）
@@ -253,7 +259,7 @@ Go 入口（`server.New`）對 Rust 的 URI 解析器不收的 request target �
 - 對應 Rust `runners/update_watch.rs` 的 `sweep_runs` 每輪對每個 running run 順手做的觀察：`claude_live`、`grok_live`、`agy_live` 與 `runners::background_jobs::observe`。Rust 沒有獨立迴圈，Go 也不另起：`livesweep.Observer` 只提供 `Observe(ctx, run, kind, screen)` 與 `Retain(ctx, active)`，由 update watcher 傳入它已讀好的畫面（grok／agy visible 60 行、claude／codex 80 行）與完整 active ID 集合。
 - 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
-- **尚未接（owner：#2538 update watcher，am-repo-jvj3bt／`go/2538`）**：正式 update watcher 每 30 秒的巡檢還沒呼叫 `Observer.Observe`／`Retain`，因為 watcher 尚未進 main。它進 main 後，把 `c.livesweep.observer` 接到它的 `ObserveRunScreen`／`RetainRunState` 掛點，並補「每輪自動觸發」的守門測試。另外兩項：claude 背景工作的 hook 對帳 `Reconcile` 目前原樣回傳畫面數，Rust 會採用寬限內的 hook 帳（屬 #2520）；Rust 背景清理一併清掉的 hook 帳與 composer warnings 也屬 #2520。Rust 同一輪的 codex runtime／prompt cache 與 claude prompt suggestion 不在本 Observer，仍是 #2544 的其他缺口。
+- **尚未接（owner：#2538 update watcher，am-repo-jvj3bt／`go/2538`）**：正式 update watcher 每 30 秒的巡檢還沒呼叫 `Observer.Observe`／`Retain`，因為 watcher 尚未進 main。它進 main 後，把 `c.livesweep.observer` 接到它的 `ObserveRunScreen`／`RetainRunState` 掛點，並補「每輪自動觸發」的守門測試。claude 背景工作與 `c.lcObs.hookJobs` 對帳，`Retain` 一併清掉結束 run 的 hook 帳；Rust 同時清掉的 composer warnings 尚未接。Rust 同一輪的 codex runtime／prompt cache 與 claude prompt suggestion 不在本 Observer，仍是 #2544 的其他缺口。
 
 ### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
 
@@ -1777,7 +1783,7 @@ claude 的 spinner／`extract_reply` 斷言（7 條）待 claude capture parser 
 
 hookless：`is_hookless`、`truncate_hookless_reply` → `poller.IsHookless`、`TruncateHooklessReply`（`HooklessReplyMax`、`AdoptedCaptureDelay`）。
 
-未接線：`runners/events` 的 `FalseBlocked` 與 hookrecv 的 permission Notification 尚未注入 `*observed.Tracker`；`remote_permission_notification_is_processed_once_from_inbox`、`prompt_submit_does_not_confirm_delivery` 隨接線補測。
+未接線：`runners/events` 的 `FalseBlocked` 尚未注入 `*observed.Tracker`；`remote_permission_notification_is_processed_once_from_inbox`、`prompt_submit_does_not_confirm_delivery` 隨接線補測。
 
 ### 段一：卡住回合收尾（`internal/lifecycle/stuckturns`）
 
@@ -2995,3 +3001,12 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go` 尚未匯入與�
   - `toolinstall.Deps`：`Detect` 對照 Rust `detect_with_fence`（含寫基線與 `host_tools_installed` 後續），必須把主機換代回成 `tools.ErrSuperseded`；`Prompts`＝lifecycle 的 `Prompt`。
   - `quota.AgyLogout`：`Deps` 與額度 poller 用同一份 `AgyDeps`（同一把 `Locks`）。
 - 未涵蓋：Go 的 `tools` 登入／安裝指令、`upstreamupdate` 的登入前更新清單與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、登入前更新回 `skipped`、安裝回 400。
+## 身份的新增、刪除與同步（#2473、#2481，`internal/api/hostidentity`、`internal/runners/identitysync`）
+
+- `POST /api/identities`、`DELETE /api/identities/{name}`（P2 群組 `hostidentity`，`Configure` 前轉 Rust），對照 `daemon/src/api.rs` 的 `create_identity`／`delete_identity`。兩條都是 `policyUserOrAgm`：bot 要有總管角色；DELETE 另外放行 fleet operator（每次請求重讀名單）。handler 內各再驗一次。
+- 設定寫入走 `projection.Service.UpdateAndProject`。刪除先查使用中的 bot，再進寫入；中間被別的 bot 用上時由設定驗證擋下，回 409 `identity still used by bots`（`detail` 同 Rust），race 點 `delete_identity_after_check`。
+- 刪除後的順序：工具快取換成同名 shell 身份或移除 → 逐一清額度（原本有額度的才送 `quota_updated`，`quota: null`）→ 清該身份的模型快取 → `identities_changed`。
+- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds` 還沒有 `muse`，`kind: muse` 在 Go 回 400。
+- `GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`（只限 User），對照 `daemon/src/identity_sync.rs`。只同步 alias 與目錄，不讀、不寫、不回傳憑證；可同步的名字是 `cc`／`co`／`gk` 加 0–6 與 `ag1`–`ag6`。探測與寫入腳本是 `probe.sh`、`helper.py`（`go:embed`，與 Rust 的 `PROBE`／`HELPER` 逐字相同），請求走 stdin，先備份 rc、語法檢查過才換檔。
+- 同一台主機的套用由每台一把的鎖排隊；取得鎖後才取主機圍籬與探測。遠端寫入開始後脫離請求生命週期，不會因呼叫端斷線停在「alias 寫了、設定檔沒寫」。
+- 接線條件：`Configure` 需要 `Runtime` 全部欄位，其中 `Sync`＝`identitysync.New(Deps)`，`HostChanged` 接 `hostwire.HostChanges.HostChanged`，`ForgetModels(name)` 清掉模型快取裡 `host/kind/identity` 第三段等於該名字的項目。
