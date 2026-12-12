@@ -1,7 +1,9 @@
 package composer
 
 import (
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +26,40 @@ func TestMuseBusyScreensStillBusy(t *testing.T) {
 		if MuseStillBusy(museFx(t, fx)) {
 			t.Fatalf("%s must not read as busy", fx)
 		}
+	}
+}
+
+func TestMuseUsageWarningRowDoesNotHideTheWorkingRow(t *testing.T) {
+	frame := "\n────────\n❯\n────────\n  muse-ember-1.1 · low\n"
+	warning := "⚠ Usage running low · week: 25% left · resets Dec 14 at 12:00 AM · /usage\n"
+	short := "◆ Thinking (25m 29s · esc to interrupt)\n" +
+		"  ✓ Read issue\n" +
+		"  ◆ Web: QuotaStrip age text\n" +
+		"  ◇ Checks, push branch, report\n" + warning + frame
+	if !MuseStillBusy(short) {
+		t.Fatal("warning row over a short task list must read as busy")
+	}
+	var long strings.Builder
+	long.WriteString("◆ Thinking (25m 29s · esc to interrupt)\n")
+	for i := 0; i < 100; i++ {
+		fmt.Fprintf(&long, "  ✓ Task %d\n", i)
+	}
+	long.WriteString(warning)
+	long.WriteString(frame)
+	if !MuseStillBusy(long.String()) {
+		t.Fatal("warning row over a long task list must read as busy")
+	}
+	finished := "◆ Done.\n\n◆ Worked for 1m 01s · 4:14 PM · 11/Dec\n" + warning + frame
+	if MuseStillBusy(finished) {
+		t.Fatal("finished screen with a warning row must read as idle")
+	}
+	quoted := "◆ It printed:\n  ◆ Thinking (5s · esc to interrupt)\n\n◆ Done.\n" + frame
+	if MuseStillBusy(quoted) {
+		t.Fatal("an old working row quoted inside a reply must read as idle")
+	}
+	question := "◆ Pick one:\n  1. Red\n  2. Blue\n  Enter to select · ↑/↓ to move · Esc to interrupt\n" + warning + frame
+	if got := MuseBlocked(question); got != MuseQuestion {
+		t.Fatalf("question over a warning row blocked=%v want question", got)
 	}
 }
 
