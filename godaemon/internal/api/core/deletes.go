@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
@@ -33,11 +34,8 @@ const (
 	affectedSchedulesSQL = "SELECT id, name FROM schedules WHERE bot_id = ? AND deleted_at IS NULL ORDER BY id"
 )
 
-func httpCaller(rt *Runtime, r *http.Request) string {
-	if rt.Caller == nil {
-		return "-"
-	}
-	return rt.Caller(r)
+func httpCaller(r *http.Request) string {
+	return configcheck.HTTPCaller(r.Context())
 }
 
 func deleteReady(rt *Runtime) error {
@@ -68,7 +66,7 @@ func deleteBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[stri
 	if err := rt.Guards.GuardBotDelete(ctx, id, confirm); err != nil {
 		return nil, err
 	}
-	return deleteBot(ctx, rt, id, httpCaller(rt, r))
+	return deleteBot(ctx, rt, id, httpCaller(r))
 }
 
 func deleteProjectRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
@@ -86,7 +84,7 @@ func deleteProjectRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[
 	if err := rt.Guards.GuardProjectDelete(ctx, id, confirm); err != nil {
 		return nil, err
 	}
-	return deleteProject(ctx, rt, id, httpCaller(rt, r))
+	return deleteProject(ctx, rt, id, httpCaller(r))
 }
 
 func refuseLastManager(ctx context.Context, s *db.CoreStore, id string) error {
