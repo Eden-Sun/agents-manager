@@ -61,9 +61,10 @@ type Deps struct {
 }
 
 type deviceSessions struct {
-	mu     sync.Mutex
-	byHost map[string]*session
-	epoch  map[string]uint64
+	mu      sync.Mutex
+	byHost  map[string]*session
+	epoch   map[string]uint64
+	changed map[string]bool
 }
 
 type Service struct {
@@ -75,7 +76,7 @@ func New(d Deps) (Service, error) {
 	if d.Hosts == nil || d.Exec == nil || d.HTTP == nil || d.Clock == nil || d.Tasks == nil {
 		return Service{}, errors.New("ghauth.New：Hosts、Exec、HTTP、Clock、Tasks 必填")
 	}
-	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}, epoch: map[string]uint64{}}}, nil
+	return Service{d: d, devices: &deviceSessions{byHost: map[string]*session{}, epoch: map[string]uint64{}, changed: map[string]bool{}}}, nil
 }
 
 type loginScopeKey struct{}
@@ -125,6 +126,9 @@ func (s Service) ForgetHost(host string) {
 	s.devices.mu.Lock()
 	s.devices.epoch[host]++
 	d := s.devices.byHost[host]
+	if d != nil {
+		s.devices.changed[host] = true
+	}
 	delete(s.devices.byHost, host)
 	if d != nil && d.stopPoll != nil {
 		d.stopPoll()
@@ -347,6 +351,9 @@ func (s Service) Cancel(ctx context.Context, host string) (map[string]any, error
 		return nil, err
 	}
 	s.abortDevice(host)
+	s.devices.mu.Lock()
+	delete(s.devices.changed, host)
+	s.devices.mu.Unlock()
 	st, err := s.readStatus(ctx, host)
 	if err != nil {
 		return nil, err
@@ -369,6 +376,9 @@ func (s Service) Login(ctx context.Context, host string, mode, user *string) (ma
 	if err != nil {
 		return nil, err
 	}
+	s.devices.mu.Lock()
+	delete(s.devices.changed, host)
+	s.devices.mu.Unlock()
 	switch m {
 	case LoginAuto:
 		return s.loginAuto(ctx, host)

@@ -65,6 +65,9 @@ func (s Service) remaining(expiresAt ports.MonoTime) time.Duration {
 func (s Service) overlayJSON(host string, st Status) map[string]any {
 	var pending, errorText any
 	s.devices.mu.Lock()
+	if s.devices.changed[host] {
+		errorText = "主機已更換"
+	}
 	if d := s.devices.byHost[host]; d != nil {
 		switch {
 		case d.errorText != nil:
