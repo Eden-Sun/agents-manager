@@ -57,13 +57,14 @@ func TestAuxiliaryTextsPinned(t *testing.T) {
 		{"CLAUDE_CODE_RETRY_WATCHDOG", "1"},
 		{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS", "600000"},
 		{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "60000"},
+		{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"},
 	}
-	if len(claudeRetryWatchdogEnv) != len(wantEnv) {
-		t.Fatalf("claudeRetryWatchdogEnv = %v", claudeRetryWatchdogEnv)
+	if len(claudePaneEnv) != len(wantEnv) {
+		t.Fatalf("claudePaneEnv = %v", claudePaneEnv)
 	}
 	for i, kv := range wantEnv {
-		if claudeRetryWatchdogEnv[i] != kv {
-			t.Errorf("env[%d] = %v, want %v", i, claudeRetryWatchdogEnv[i], kv)
+		if claudePaneEnv[i] != kv {
+			t.Errorf("env[%d] = %v, want %v", i, claudePaneEnv[i], kv)
 		}
 	}
 }
@@ -110,4 +111,19 @@ func TestInstallScriptsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	pinText(t, "remote_grok_install_script", h.exec.calls[1], "e4cbf4615273f6e43dd0d327bc2fea033597571991e70b74b6892cd8da73b160")
+}
+
+func TestInjectedClaudeNumericEnvCarriesNoUnitSuffix(t *testing.T) {
+	t.Parallel()
+	for _, kv := range claudePaneEnv {
+		if kv[1] == "" {
+			t.Errorf("%s is empty", kv[0])
+		}
+		for _, c := range kv[1] {
+			if c < '0' || c > '9' {
+				t.Errorf("%s=%q: claude 2.1.339 reads `64k` as 64000 and ignores `60s`; inject plain digits only", kv[0], kv[1])
+				break
+			}
+		}
+	}
 }

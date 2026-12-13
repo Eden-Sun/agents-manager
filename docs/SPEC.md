@@ -837,6 +837,7 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
   `CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS=600000`（529／5xx／斷線最多重試 10 分鐘）、`CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS=60000`
   （額度重置超過 1 分鐘就不等，照舊結束回合交給額度暫停）。互動 TUI 實測生效（2.1.332，mock 回 529：畫面 `529 Overloaded · retrying in Ns · attempt N/300`、
   到上限才印 `API Error` 結束回合）。重試期間畫面是 working（esc to interrupt），卡住偵測只看 idle，不受影響。等滿上限仍失敗才走下面的續行後備。
+- **帳號確認框關掉**（#2388，claude 2.1.339）：kind=claude 的 pane env 也帶 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`，resume 到別的帳號／組織開的 session 時不停在「This session belongs to another account」詢問（bot／身份 env 可覆寫）。注入的數值型 env 一律只寫數字（2.1.339 起 `64k` 讀成 64000、`60s` 直接忽略），測試釘住。
 - **重試列的警示（#2309）**：spinner 列（第 0 欄）＋ HTTP 4xx／5xx ＋ `retrying in Ns` ＋ `attempt N/M` 三者都在，就是重試中的暫時狀態（真畫面 429 限流／429 額度／529／500，fixture `claude-2.1.337-retry-*.txt`）。
   只給 `poller::live_alert` → `turn_progress.alert`。`turn_error::api_error_line` **不認**它：那支的呼叫端（`capture` 會寫 `turn_error`、收回合、武裝續行；agy 額度判斷）拿到重試列就會把還在重試的回合收成失敗。
   重試成功後那一列消失，警示跟著消失（`claude-2.1.337-retry-recovered.txt`）。引文（縮排的 `  ✻ …`、`⎿` 輸出、`⏺` 回覆內文）不算。401 不處理（bot 都用訂閱登入）。
@@ -1501,6 +1502,8 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
 第一次貼字前會重讀輸入框；若回合結束時 Codex 把未送出的提問答案放回 composer（0.157 起），daemon 保留該答案、回可重試的 `409 composer_busy`，不把新 prompt 接在後面。自動替 TUI 選答案的操作（數字、`y`，以及方向鍵後的 Enter）會在送鍵前重讀畫面並辨認仍開著的目標提示及選項；認不出來就不按。
 
 Claude 畫面底部若是等待選擇的編號選單，`❯` 是選單游標，不是輸入框草稿：送出回 `409 dialog_open`，提示使用者到終端處理，不打字或替使用者選擇。完整上下橫線輸入框中的編號文字仍視為草稿；已有 cold resume 與自動對話框處理維持原有順序。
+
+claude 2.1.339 的啟動詢問（Remote Control 要不要開、組織 managed settings 詢問〔預設停在「No, exit Claude Code」〕、session 屬於別的帳號）由 `tuiprompts.ClaudeStartupDialog` 依詢問文字辨認（不靠選項編號；Bash／檔案／MCP 權限框裡引用到同樣字眼不算）：送 prompt 前回 `409 dialog_open`，訊息點名是哪一個詢問；畫面判讀算「等使用者」、代答拒絕；**絕不按 Enter 或任何鍵**。fixture 依 changelog 文字合成（`claude-2.1.339-synth-*.txt`），拿到真畫面再換。
 
 Codex 已辨認的選單、專屬更新選項，或仍收合且已成功讀到非空選項的非同步提問，預設收起重複的終端原文，保留「終端原文與更多按鍵」一鍵展開；無選項、待答題目載入中／讀取失敗、展開的自由輸入題仍顯示終端原文，顯示切換不送任何按鍵。
 

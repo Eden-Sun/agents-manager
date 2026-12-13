@@ -139,7 +139,7 @@ func refusedAnswerScreen(screen string) *AnswerRefusal {
 	switch {
 	case IsSwitchModelDialog(screen), IsPlanApprovalDialog(screen), IsAutoModeOffer(screen),
 		IsOnboardingTheme(screen), IsSessionPausedMenu(screen), IsFeedbackSurvey(screen),
-		IsHeldMessagePrompt(screen), IsCodexModelMigrationPrompt(screen),
+		IsHeldMessagePrompt(screen), IsCodexModelMigrationPrompt(screen), IsClaudeStartupDialog(screen),
 		codexupdate.UpdateMenuOpen(screen), live.RateLimitSwitchPromptOpen(screen):
 		return refuse("not_a_question", "畫面是設定／核准／通知類選單，不是執行者的選項問題，拒絕代答")
 	}
