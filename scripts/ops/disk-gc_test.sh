@@ -357,6 +357,16 @@ blob "$DT/release/incremental/c/x" 500
 equals "部署未超過 exit 0" "$(run_cap)" "0"
 exists "部署未超過上限：不動" "$DT/release/incremental/c/x"
 teardown
+
+setup
+mkdir -p "$HOME/.config/agents-manager"
+printf 'preserved\n' > "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000"
+printf 'wal\n' > "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000-wal"
+touch -d '90 days ago' "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000" "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000-wal"
+equals "GC 跑完 exit 0" "$(run_cap)" "0"
+exists "換版失敗另存的 DB 不被 GC 刪（歸 swap prune 管）" "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000"
+exists "另存 DB 的 WAL 不被 GC 刪" "$HOME/.config/agents-manager/agents-manager.sqlite3.failed-abcd1234-20260101-000000-wal"
+teardown
 fi
 
 echo "$PASS passed, $FAIL failed"

@@ -63,23 +63,39 @@ if [ -z "${OUT}" ]; then
 fi
 
 if [ "${BUILD_WEB}" = 1 ]; then
-    WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
-    [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
-    (
-        if ! command -v node >/dev/null 2>&1; then
-            bun_path="$(type -P "$BUN_BIN")" || {
-                echo "go-daemon-build: --build-web 找不到 Bun，請設定 BUN_BIN 或加入 PATH" >&2
-                exit 1
-            }
-            case "$bun_path" in /*) ;; *) bun_path="$PWD/$bun_path" ;; esac
-            node_dir="$(mktemp -d "${TMPDIR:-/tmp}/go-daemon-node.XXXXXX")"
-            trap '/bin/rm -f "${node_dir:?}/node"; rmdir "$node_dir"' EXIT
-            ln -s "$bun_path" "$node_dir/node"
-            export PATH="$node_dir:$PATH"
-            BUN_BIN="$bun_path"
+    WEB_HASH_FILE="${REPO}/web/dist/.web-tree-hash"
+    web_tree="$(git -C "${REPO}" rev-parse HEAD:web 2>/dev/null || true)"
+    web_dirty="$(git -C "${REPO}" status --porcelain -- web 2>/dev/null || true)"
+    if [ "${GO_DAEMON_FORCE_WEB:-0}" != 1 ] \
+        && [ -n "${web_tree}" ] \
+        && [ -z "${web_dirty}" ] \
+        && [ -f "${WEB_HASH_FILE}" ] \
+        && [ "$(cat "${WEB_HASH_FILE}" 2>/dev/null)" = "${web_tree}" ] \
+        && [ -f "${REPO}/web/dist/index.html" ] \
+        && grep -qi '<script' "${REPO}/web/dist/index.html"; then
+        printf 'go-daemon-build: web/ 未變動（tree %.12s），沿用現有 web/dist\n' "${web_tree}" >&2
+    else
+        WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
+        [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
+        (
+            if ! command -v node >/dev/null 2>&1; then
+                bun_path="$(type -P "$BUN_BIN")" || {
+                    echo "go-daemon-build: --build-web 找不到 Bun，請設定 BUN_BIN 或加入 PATH" >&2
+                    exit 1
+                }
+                case "$bun_path" in /*) ;; *) bun_path="$PWD/$bun_path" ;; esac
+                node_dir="$(mktemp -d "${TMPDIR:-/tmp}/go-daemon-node.XXXXXX")"
+                trap '/bin/rm -f "${node_dir:?}/node"; rmdir "$node_dir"' EXIT
+                ln -s "$bun_path" "$node_dir/node"
+                export PATH="$node_dir:$PATH"
+                BUN_BIN="$bun_path"
+            fi
+            "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
+        )
+        if [ -n "${web_tree}" ] && [ -z "${web_dirty}" ] && [ -d "${REPO}/web/dist" ]; then
+            printf '%s\n' "${web_tree}" > "${WEB_HASH_FILE}"
         fi
-        "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
-    )
+    fi
 fi
 
 WEB_DIST="${REPO}/web/dist"

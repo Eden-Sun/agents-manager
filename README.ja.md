@@ -80,7 +80,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 - **macOS（arm64）**、**Linux（x86_64、arm64）**、**Windows 11 x64** に対応します（v0.3.0 からネイティブ動作。一部機能は未対応で、すべての機能が必要な場合は WSL2 を使用）。
 - **[herdr](https://herdr.dev)** — Homebrew では自動インストールされます。事前ビルドバイナリやソースビルドの場合は、先に [herdr.dev](https://herdr.dev) から `herdr` を導入してください。
 - **上表のいずれか 1 つ以上の agent CLI または API キー**。
-- ソースビルド時は Rust ツールチェーン（`cargo`）と [Bun](https://bun.sh) も必要です。
+- ソースビルド時は Go ツールチェーン（`go`）と [Bun](https://bun.sh) も必要です。
 
 設定ページが各ホストを診断し、任意の補助ツール（`rtk`、`zsh`、`jq`、`gh`）が不足していれば案内します。
 
@@ -114,14 +114,14 @@ agents-managerd serve   # ~/.local/bin が PATH に含まれていることを�
 
 macOS では初回のみ `xattr -d com.apple.quarantine ~/.local/bin/agents-managerd` が必要な場合があります。
 
-**方法 3：ソースからビルド**（`herdr`・Rust・Bun が必要）
+**方法 3：ソースからビルド**（`herdr`・Go・Bun が必要）
 
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
 (cd web && bun install && bun run build)        # Web UI をビルドして daemon に埋め込み
-cargo build --release -p agents-managerd
-./target/release/agents-managerd serve
+bash scripts/ops/go-daemon-build.sh --build-web
+./target/release/agents-managerd-go serve --live
 ```
 
 起動後、ブラウザで **http://127.0.0.1:7788** を開きます（自動サインイン。新規インストールでは `127.0.0.1` のみで待ち受けるため、スマートフォンや別端末から接続する場合は「環境設定 → ホスト」で他の端末からの接続を有効にし、表示されたアドレスをコピーしてください）。**Add Project** → **Add Bot** を選べばチャットを始められます。
@@ -147,8 +147,8 @@ cargo build --release -p agents-managerd
 ## 開発
 
 ```bash
-scripts/check.sh changed    # origin/main との差分のみ検証（Rust のビルドは CHECK_RUST=1 のときだけ）
-cargo dev                   # daemon (:7788) と Vite (:5173) を同時起動（停止は cargo down）
+scripts/check.sh changed    # origin/main との差分のみ検証
+./target/release/agents-managerd-go serve --live  # daemon (:7788)；Vite (:5173) は別途 (cd web && bun run dev)
 ```
 
 詳細は [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)、[`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md) を参照してください。
@@ -161,7 +161,7 @@ cargo dev                   # daemon (:7788) と Vite (:5173) を同時起動（
 | [`docs/API.md`](docs/API.md) | HTTP / WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI の hook による応答通知 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 確定済みの UI 設計判断 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | macOS `.dmg` と Windows `.zip` のパッケージング |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | daemon のパッケージングとインストール |
 | [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 のセットアップ手順、スマホ接続、更新、制限事項、トラブルシューティング |
 
 ## ライセンス

@@ -54,6 +54,8 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/projects/{id}/panes", policyUserOnly},
 	{"POST", "/api/bots/{id}/attachments", policyUserOnly},
 	{"POST", "/api/bots/{id}/keys", policyUserOnly},
+	{"GET", "/api/bots/{id}/answer-prompt", policyManagerAnswer},
+	{"POST", "/api/bots/{id}/answer-prompt", policyManagerAnswer},
 	{"POST", "/api/bots/{id}/send-queued-now", policyUserOnly},
 	{"POST", "/api/messages/{id}/translate", policyUserOnly},
 	{"POST", "/api/messages/{id}/translate-report", policyUserOnly},

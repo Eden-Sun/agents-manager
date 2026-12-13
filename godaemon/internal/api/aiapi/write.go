@@ -344,12 +344,18 @@ func putClaudeCap(rt *Runtime, r *http.Request) (map[string]any, error) {
 }
 
 type openAIBody struct {
-	_                   struct{}  `serde:"PutSettings"`
-	Enabled             *bool     `json:"enabled" serde:"default"`
-	KeyFile             *string   `json:"key_file" serde:"default"`
-	TotalCapUSD         **float64 `json:"total_cap_usd" serde:"default"`
-	TotalCapSince       **string  `json:"total_cap_since" serde:"default"`
-	MaxTurnCostMicrousd **uint64  `json:"max_turn_cost_microusd" serde:"default"`
+	_                   struct{}        `serde:"PutSettings"`
+	Enabled             *bool           `json:"enabled" serde:"default"`
+	KeyFile             *string         `json:"key_file" serde:"default"`
+	TotalCapUSD         **float64       `json:"total_cap_usd" serde:"default"`
+	TotalCapSince       **string        `json:"total_cap_since" serde:"default"`
+	MaxTurnCostMicrousd **uint64        `json:"max_turn_cost_microusd" serde:"default"`
+	VoiceInput          *voiceInputBody `json:"voice_input" serde:"default"`
+}
+
+type voiceInputBody struct {
+	Provider *string `json:"provider" serde:"default"`
+	Backup   *bool   `json:"backup" serde:"default"`
 }
 
 func (b openAIBody) problem() string {
@@ -369,6 +375,12 @@ func (b openAIBody) problem() string {
 	}
 	if b.MaxTurnCostMicrousd != nil && *b.MaxTurnCostMicrousd != nil && **b.MaxTurnCostMicrousd == 0 {
 		return "invalid_max_turn_cost_microusd"
+	}
+	if b.VoiceInput != nil && b.VoiceInput.Provider != nil {
+		p := strings.ToLower(strings.TrimSpace(*b.VoiceInput.Provider))
+		if p != "openai" && p != "gemini" {
+			return "invalid_voice_provider"
+		}
 	}
 	return ""
 }
@@ -393,6 +405,15 @@ func (b openAIBody) apply(o *config.OpenAICfg, now string) {
 	}
 	if b.MaxTurnCostMicrousd != nil {
 		o.APIBot.MaxTurnCostMicrousd = *b.MaxTurnCostMicrousd
+	}
+	if b.VoiceInput != nil {
+		if b.VoiceInput.Provider != nil {
+			o.VoiceInput.Provider = strings.ToLower(strings.TrimSpace(*b.VoiceInput.Provider))
+		}
+		if b.VoiceInput.Backup != nil {
+			backup := *b.VoiceInput.Backup
+			o.VoiceInput.Backup = &backup
+		}
 	}
 }
 

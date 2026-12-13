@@ -21,7 +21,7 @@ import sys
 
 LOG_ROTATE_BYTES = 100 * 1024 * 1024
 LOG_ROTATE_KEEP = 3
-VALID_ENGINES = ("rust", "go")
+VALID_ENGINES = ("go",)
 SELECTOR_FILE = "daemon.engine"
 
 DROP = (
@@ -29,7 +29,7 @@ DROP = (
     "AM_PORT", "AM_BOT_ID", "AM_BOT_TOKEN", "AM_AGENT_NAME", "AM_OUTBOX", "AM_CONFIG_PATH",
     "AM_DAEMON_EXE", "AM_REAL_HERDR", "AM_PROJECT_ID", "AM_WORKSPACE_ID",
     "AM_CHILD_OF", "AM_INSTANCE", "AM_INSTRUCTIONS_FILE",
-    "AM_DAEMON_ENGINE", "AM_RUST_BIN", "AM_GO_BIN", "AM_GO_LIVE_ARGS",
+    "AM_DAEMON_ENGINE", "AM_GO_BIN", "AM_GO_LIVE_ARGS",
     "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
 )
@@ -98,8 +98,10 @@ def resolve_data_dir(data_dir: str | None, log_path: str) -> str:
 
 def validate_engine(value: str, source: str) -> str:
     v = value.strip()
+    if v == "rust":
+        v = "go"
     if v not in VALID_ENGINES:
-        raise ValueError(f"invalid daemon engine {v!r} from {source}; expected rust or go")
+        raise ValueError(f"invalid daemon engine {v!r} from {source}; expected go")
     return v
 
 
@@ -119,7 +121,7 @@ def resolve_engine(cli_engine: str | None, data_dir: str | None, log_path: str) 
             raw = f.read().strip()
         if raw:
             return validate_engine(raw, selector)
-    return "rust"
+    return "go"
 
 
 def build_exec_spec(
@@ -127,9 +129,6 @@ def build_exec_spec(
     bin_override: str | None = None,
     live_args: str | None = None,
 ) -> tuple[str, list[str]]:
-    if engine == "rust":
-        exe = (bin_override or os.environ.get("AM_RUST_BIN", "")).strip() or "./target/release/agents-managerd"
-        return exe, [exe, "serve"]
     if engine == "go":
         exe = (bin_override or os.environ.get("AM_GO_BIN", "")).strip() or "./target/release/agents-managerd-go"
         raw_args = live_args if live_args is not None else os.environ.get("AM_GO_LIVE_ARGS", "")

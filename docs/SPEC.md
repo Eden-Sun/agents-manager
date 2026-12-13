@@ -478,7 +478,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 ### 3.3 平台支援
 
 - Linux 與 macOS 維持 Unix socket、私有檔案權限與既有本機行程管理。
-- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。Desktop 需要已打包的 Windows daemon sidecar，因此排除於這項檢查。
+- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
 - Windows 的資料目錄由 `am_config::windows_fs` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項（含只給子檔、子目錄繼承的）只能是目前使用者、SYSTEM、Administrators（繼承用的 CREATOR OWNER 可以，CREATOR GROUP 不行），否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
 - Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
@@ -490,7 +490,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
 - Windows 仍不支援、各自回 `unsupported_on_windows`：預覽、SSH 遠端主機、外部 Cargo、daemon／herdr／CLI 一鍵更新、分享資料夾、API bot 工具沙箱、對話轉正、Claude／agy 額度探測（額度列顯示「不支援」；Codex 走 app-server，可用）、依 PID 列出或終止行程、systemd。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
-- Windows 11 x64 從 v0.3.0 起隨正式版發行：`release.yml` 在 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，與 Linux／macOS 同一個 release，產出 `agents-managerd-<tag>-windows-x64.zip` 與 `.sha256`，不跑測試；任一平台建置失敗就不發佈。發行說明取自 `docs/releases/<tag>.md`，沒有檔案就發佈失敗。預覽版（`windows-preview.yml`）推 tag 時同樣只看 `--version`、不跑測試；手動 dispatch 才跑平台測試、訊息送達測試與 `scripts/windows-smoke.py`（沒有 herdr 與真的 herdr 0.9.5 各一輪：`serve`、`/api/healthz`、網頁、主機 shell 的 list／start／prompt／read、啟動 Claude bot、正常關閉）與 `scripts/windows-smoke-late-herdr.py`（執行中才裝好 herdr／claude，按重新檢查就接上）。預覽版手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
+- Windows 11 x64 從 v0.3.0 起隨正式版發行：`release.yml` 在 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，與 Linux／macOS 同一個 release，產出 `agents-managerd-<tag>-windows-x64.zip` 與 `.sha256`，不跑測試；任一平台建置失敗就不發佈。發行說明取自 `docs/releases/<tag>.md`，沒有檔案就發佈失敗。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
 
@@ -2836,7 +2836,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
 - **多台建置主機與本機執行器（#1956）**：`[build.remote]` 是第一台，`[[build.remote.hosts]]` 照順序接在後面（沒寫的欄位沿用第一台；只支援金鑰／agent；`enabled` 與 `timeout_secs` 整組共用）；只有一台時行為不變。
   `host = "local"` 是本機執行器：同一套守門／共用 target 池／名額／manifest 直接在本機 `sh -c` 跑，不經 ssh 與 rsync-over-ssh，環境跟 ssh 進去一樣乾淨（pane 的 `AM_*` 不帶過去），只在 Linux。
   多台時照順序逐台「試用」：池裡有空的份、名額有空（本機另看 1 分鐘負載 ≤ `max_load`，預設呼叫端的 `CHECK_MAX_LOAD` 或核心數 × 1.25）就直接在那台開工；都忙就排排隊人數最少的那台、同分照設定順序；
-  設錯的那台（缺 user、macOS 上的 `host = "local"` 等）只略過並警告，全部都錯才退回本機；連不上的那台略過並記健康檔（每台一份；名額排到逾時退回本機時，記的是排的那台）。`/api/build-slots` 的 `remote.hosts` 每台一格。預熱（`remote-cargo-prewarm.sh`）照 `remote-cargo --list-hosts` 逐台各帶 `--host` 跑，狀態每台一份。
+  設錯的那台（缺 user、macOS 上的 `host = "local"` 等）只略過並警告，全部都錯才退回本機；連不上的那台略過並記健康檔（每台一份；名額排到逾時退回本機時，記的是排的那台）。`/api/build-slots` 的 `remote.hosts` 每台一格。
 - **本機原生 cargo 與同機熱池共用名額（`AGM_RUST_ENGINE=cargo` 等會落到本機的指令）**：`[build.remote]` 指到這台（`host` 為 `local`／`127.0.0.1`／`localhost`）時，熱池的名額就是 `$HOME/<remote_root>/.slots/<n>`（`n` 在 1..`max_concurrent`，守門拿 flock、整段編譯持有）。名額回應（`POST /api/build-slots/acquire` 的 `granted:true`）額外帶 `local_slot_dir`／`local_slot_max`，shim 在起本機 cargo 之前，先在同一組 `<n>` 拿一顆 flock（fd 7，跟著 exec 鏈傳給守衛與 cargo），全滿就每 2 秒再試並印「排隊」訊息；cargo 結束（或被砍、shim 被殺）fd 全關，名額即放。因此同機的熱池與本機原生 cargo 合計同時最多 `max_concurrent` 個編譯，不會各自再編一份。`max_concurrent = 0`（自動）時沿用 `[build] max_concurrent`。不指到這台的熱池、或舊 daemon（回應沒有這兩個欄位）不加這一道，仍只受本機 `[build] max_concurrent` 管。`engine=cargo` 的語意不變（不經遠端池、不 offload），只多了名額。
 - **轉到外部編譯主機的指令不佔本機名額（issue #155，使用者 2026-09-19 決定）**：本機名額管的是本機的 RAM／CPU。`check`／`test`／`clippy`
   （#104 的 verification 三個）在 pane 有 `AM_DAEMON_EXE`／`AM_CONFIG_PATH` 時，shim **先**叫 `remote-cargo` helper，
@@ -2866,21 +2866,6 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   測試行程照樣看不到它。改 `check`／`test`／`clippy` 前後的環境時不能拿掉 `AM_DAEMON_EXE`／`AM_CONFIG_PATH`——`cargo_shim.rs` 的
   `the_check_script_env_still_offloads_without_leaking_the_data_dir` 拿 `check.sh` 實際那一行去跑 shim，把兩邊綁在一起。
   daemon 連不上時遠端編譯照樣能跑（它不需要 daemon）。
-- **預熱 r7 的快取（issue #1855）**：`scripts/ops/remote-cargo-prewarm.sh`，由 Linux 的 systemd user timer `com.agm.remote-cargo-prewarm`（每 600 秒）叫一次。origin/main 的 sha 變了，就在專用的 detached worktree（`AGM_PREWARM_WORKTREE`，預設 `<repo>/.claude/worktrees/remote-cargo-prewarm`）依序跑 `agents-managerd remote-cargo … -- …`：`check -p agents-managerd --all-targets --locked`、`test -p agents-managerd --no-run --locked`、`test -p xtask --no-run --locked`、以及每個 `crates/*` 的 `test -p <包> --no-run --locked`。目標集合與逐包 `-p` 跟 `scripts/check.sh` 的 daemon／xtask／crates 測試一致；**不含 desktop**（它的 build script 要打包流程放進來的 sidecar），clippy 不預熱。同時只一輪（flock）。
-  - **專用 worktree 必須是腳本自己建的**：gitdir 裡有 marker（`.git/worktrees/<名>/agm-remote-cargo-prewarm`，不進工作樹）、同一個 git common dir、detached、乾淨。任一條不符就記 log 拒絕、**不碰它**（同名的既有 worktree 可能有人的 WIP）。新建時才會 `worktree add`；已存在且通過檢查才 checkout 到新 sha。
-  - **成功與失敗分開記**：成功的 sha 記在 `~/.cache/agents-manager/remote-cargo-prewarm.sha`，同一個 sha 只預熱一次。暫時失敗（helper 124 逾時、或 128 以上的訊號中斷）記在 `…sha.retry`（`sha 次數 還要跳過的輪數`）：同一個 sha 最多 3 次，第 2、3 次之間各隔一輪（退避），用完放棄，等下一版 main。其他 cargo 失敗（例如編譯錯）直接放棄那個 sha、不重試。換了 sha 重試記錄就從頭算。
-  - helper 回 125（沒啟用／連不上）、75（r7 名額滿）、126（設定錯）只跳過、不記次數、下一輪再試，**絕不在本機跑**（那會佔本機名額）。
-  - **首次啟用（手動）**：`ops-install` 不會裝這支腳本與 timer（dry-run 實測 `not-installed bin/remote-cargo-prewarm.sh`：新檔要手動第一次裝，`systemd/` 的 unit 也一律跳過）。在 repo 根目錄做一次：
-    ```sh
-    AGM_DIR="$HOME/.config/agents-manager/supervisor/AGM"
-    mkdir -p "$AGM_DIR/bin" "$HOME/.config/systemd/user"
-    install -m 755 scripts/ops/remote-cargo-prewarm.sh "$AGM_DIR/bin/remote-cargo-prewarm.sh"
-    cp scripts/ops/systemd/com.agm.remote-cargo-prewarm.{service,timer} "$HOME/.config/systemd/user/"
-    systemctl --user daemon-reload
-    systemctl --user enable --now com.agm.remote-cargo-prewarm.timer
-    ```
-    service 的 `ExecStart` 指向 `$AGM_DIR/bin/remote-cargo-prewarm.sh`，所以腳本要先放到那裡；之後 repo 的腳本改了，同一行 `install` 再跑一次即可（`ops-install` 之後會照對照表換已裝的檔，但 unit 仍要手動）。**停用**：`systemctl --user disable --now com.agm.remote-cargo-prewarm.timer`（要移除 unit 再 `rm` 兩個檔並 `daemon-reload`）。
-  - **快取是依 repo 分的（issue #1856）**：遠端目錄 hash＝`fnv1a64(git common dir 的本機路徑)`（`remote_cargo.rs` 的 `cache_hash`），同一個 repo 的主樹、預熱用的 detached worktree 與所有 child worktree 共用同一份 `shared/`，所以預熱熱的快取，新 child 從新 main 開工就吃得到。來源每次仍由 rsync 同步成該次 cwd 的樣子（`--delete` 與 manifest 處理差異），共用的是 `target/`。預熱只熱 `shared/` 那一份；child 同時編時各拿池裡一份（`shared-<N>`，第一次從熱的那份複製），整池都忙才排隊，等太久的呼叫改用獨立 `job-*` 冷編譯（#1956）。
 - `CARGO_BUILD_JOBS` 由 daemon 的 acquire 回應決定（`build.cargo_jobs`，預設 2），不吃 cargo 自己抓核心數的預設值。
 - **測試執行緒跟著名額走（issue #813、#1711）**：名額罩住整個測試執行階段（cargo 退出才放），但 `CARGO_BUILD_JOBS` 只限 rustc；測試 runner 預設依 CPU 數平行，
   多個名額可能因此把整台機器壓滿。`test`／`t` 在呼叫端沒設 `RUST_TEST_THREADS` 時，shim 注入 acquire 回應的 `test_threads`（`build.test_threads`，預設 8；
@@ -4369,6 +4354,7 @@ bot 用 `herdr agent start` 開的 claude 子 agent（本機或遠端）沒有 h
 - **codex 非同步提問（`request_user_input_async`，issue #1879）**：這個工具不擋回合（回 `{"accepted":true}` 後 codex 繼續做事），題目只排在 TUI 的 `Queued follow-up inputs`，收成 `? N question · shift+← to answer`；按 shift+← 展開成編號選單（最後一列 `Other` 是打字列：游標停在上面直接貼字，標題換成那段字，Enter 送出）或自由輸入框（`Type your answer`），腳註 `enter submit  ^] skip  shift+→ main prompt`（codex 0.163.0 真機）。作答時 codex 為每一題各寫一則 user message `<send_user_message_question_reply>[{answer,question,questionItemId}]`；`^]` 跳過不寫任何東西。
   daemon（`runners::codex_async_question`＋`am-base::codex_async_question`）：blocked 的 codex run 讀畫面底下 200 行認出提問、再讀 rollout 檔尾 8 MiB 找「`function_call` 還沒有對應 reply」的題目（提問／reply 只認 `response_item`，忽略 `item_completed` 副本；完整的 `event_msg.payload.type=task_complete`／`turn_aborted` 則依 codex 0.163.0 的 `take_pending_drafts → clear_pending` 清掉先前回合的未答題，#1896）。resume 重讀同檔仍套用歷史終止事件，不猜 `turn_context`／`task_started` 或另造 resume 邊界；檔尾第一行切壞就略過，再跟畫面對帳——`^]` 跳過不留痕跡，所以不取「最後 N 題」：收合時只有沒作答題數＝畫面題數才顯示題目（多於畫面題數＝有跳過歧義，一律降級，對話紀錄看得到原文不是證據），展開時取面板原文對得上的題目，**對不上降級成只講題數**；session 用 herdr 當下綁在 pane 上的 codex session，沒有才退回 DB 並要求題目原文在畫面上看得到；結果給 `blocked_reason{code:"codex_async_question"}`（側欄「需要回應」寫出題目）與 `GET /pending-question`（API.md）。**只讀、不按鍵**；遠端 codex 經既有 HostConn SSH 通道只讀 rollout 檔尾（最多 8 MiB）；CODEX_HOME 依 run 啟動時身份的 env、經 launch_rev 證明未變的 bot env（後者覆蓋）或遠端 `~/.codex` 解析；沒有可驗證的啟動版本、env 改過或啟動身份讀不到時降級，canonical rollout 必須留在 canonical CODEX_HOME/sessions 內。遠端讀檔腳本 `codex_async_question_tail.py` 使用 `Path.is_relative_to`，需要 Python ≥3.9；遠端 `python3` 太舊而拋出例外時，daemon 照讀取失敗降級，只顯示題數＋shift+← 提示，不向 API 回報錯誤。整段讀取上限 2 秒、SSH 上限 1 秒，同一 run／session／host generation 的結果（含失敗）快取 20 秒並合併同時讀取，開始前先記負快取，因此外層逾時或呼叫取消也保留退避；巡邏採去重背景觀察、不持 bot 鎖。讀不到、逾時或對帳失敗只寫「有幾題、按 shift+← 展開」，不猜。
   網頁作答（`CodexAsyncQuestion`，UI-DECISIONS「codex 非同步提問」）：展開＝重讀畫面確認仍是收合的提問→只送 shift+←→重讀確認展開；編號選單展開後走既有的 `BlockedChoices`（每步重讀、對不上就放棄；codex 非同步提問的單選**先只送方向鍵**，重讀確認面板展開、同題、游標在目標、其他列沒變，才另外送 Enter），`Other` 列（腳註認得時）走打字框——貼字前、送 Enter 前各確認：提問面板展開、題目原文同題、游標在這一列、其他列沒變、字在這一列，不符就放棄；自由輸入題＝貼字前、送 Enter 前各重讀一次畫面，都要確認「提問面板仍展開、面板開頭的題目行**完整等於**這一題（原文對上 daemon 回的唯一一題；不是子字串，daemon 的 `title_in`／`panel_title_is` 同）」，貼字前輸入框必須是空的（佔位字 `Type your answer`），送 Enter 前輸入框的**完整內容**必須等於答案（不是只比後綴），任何一項不符就放棄並提示；原文讀不到就不給打字框。**整個作答固定在同一個 Run**（`lib/runPin.ts`）：第一次讀到的快照 `run_id` 就是這次的 Run，送鍵一律帶 `expect_run_id`（store 的 `pinRunId`，`run mismatch` 直接失敗、不走 fresh-run 重試），之後重讀若 Run 換了（bot 重啟）就放棄。終端視窗的按鍵面板補 `⇧←`／`⇧→`。
+- **管理者代答畫面選項問題（#2622，使用者授權）**：執行者在畫面上跳編號選項問題時停在 blocked，專家模式沒有 child 可代按（pane `Authorize` 只放行自己與 child、`/keys` 只給使用者）。新增 `GET/POST /api/bots/{id}/answer-prompt`（`agm bot question <id>` 只讀印出問題與指紋、`agm bot answer <id> --option <n> --fingerprint <F>` 必帶指紋不自動讀）：權限是使用者，或同專案的管理者／代班副管理者對同專案頂層 `executor`（其他專案、顧問／專家目標、執行者互答一律拒絕；child principal 照舊擋；`Authorize` 與 `/keys` 不變）。先讀後答：GET 回問題、選項與指紋，POST 在同目標鎖內重讀畫面比對指紋，問題變了或已消失回 409 不送鍵，同指紋最多送一次（重送／並行第二次 409）。只支援正向認得的畫面（拒絕清單之上再加 allow-list）：claude 的 `AskUserQuestion` 須同時有問題頁籤列、`Type something.` 選項與 `Enter to select`／`Esc to cancel` 操作列（`tuiprompts` 既有嚴格選單解析之上再驗這三標記，同 footer 的自編選單也拒絕）；muse `Request user input`（游標 `⟩`，選項後須接 `Enter to select` 操作列且其後只剩編輯器／狀態列，已回答還留在畫面上的舊題不可答；fixture 取自既有 `composer/testdata/muse-1.4.28-question.txt` 複本）。codex／grok／agy 沒有可正向認得的真實 fixture（codex 的 async 提問是自由文字）一律拒絕。登入、付款、工具權限、信任目錄、危險指令、覆核送出頁（Submit answers）與其他非問題選單（更新／切模型／計畫核准等）一律拒絕、判斷不出也拒絕；需輸入文字的選項（Type something、None of the above、Tell…instead 等）與多選題拒絕。已送過的指紋按 run 綁定，讀到該題消失即忘記，送鍵失敗可重試。送鍵與網頁作答同一路：方向鍵移到該選項＋Enter（走 `/keys` 同一個 Typist），成功後在目標對話留一則 system 說明並寫 log（caller／target／問題／選項）。不升 schema。
 - **等人回答的提問（`GET /api/bots/{id}/pending-question`，issue #1476）**：遠端 claude bot 的「還沒被回答的 `AskUserQuestion`」也從同一個對話檔讀：`claude_child_log::pending_tail` 用上面同一條 `sh`（遠端走 ssh）、只讀最後 512 KiB（本機的 `pending_question::TAIL_BYTES`）、**不寫 DB**。
   路徑防護：檔案由這顆 bot 的 root（`CLAUDE_CONFIG_DIR`、身份在該主機的目錄、`~/.claude`）與 herdr 當下回報的 live session id 定位；只有 live session 通過驗證才讀，不用 run 裡可能過期的 `native_session_id` 或 `transcript_path` 決定 session。記錄路徑在這些 root 內且檔名符合 live session 時精確讀取；否則 discovery 必須在所有 root 合計只有一份候選；路徑無效、沒有檔或多份候選都不讀。
   遠端讀取最多 5 秒（含查 `$HOME`），逾時或失敗當沒讀到；同一個 run generation、host connection 與 live session 4 秒內重複請求用上一次的結果（失敗也算），同時進來的共用一次讀取（`runners::pending_question_remote`）。讀取前後確認 run、host fence 與 live session 仍一致；Jev 的有效性檢查不拿這個快取來證明提問還在（見 §4.3c 第五個場景，#1505）。讀到之後走跟本機同一個 `pending_ask_entry`，只接受主線事件並略過 `isSidechain: true` 的旁支問題與結果，Jev 的選項建議（§4.3c 第五個場景）一併生效。
@@ -4996,6 +4982,8 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
 
+issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／`gemini`）與 `backup`（沒寫＝`true`）：主要供應商失敗時自動改用另一家一次。備援只在對方已啟用且 key 可讀時才跑（Gemini 備援看 `[gemini_api]`），且只認可歸類的失敗——缺 key（含 401／403 與 Gemini 的 `API_KEY_INVALID`）、沒額度、429、5xx、連線失敗、逾時；壞音檔與其他 4xx 直接回錯誤不備援。兩次嘗試共用一個總逾時預算（80 秒，單次上限仍 45 秒），備援至少留得到時間；瀏覽器端語音 POST 本來就沒有自動逾時，不會先切斷。兩家都失敗回 `transcription_all_providers_failed`，`detail` 帶兩家錯誤碼。Gemini 走官方 `generateContent`（`gemini-4-hydrogen`、`x-goog-api-key` 標頭、音訊放 `inlineData`，≤20MB 的文件上限由既有 4 MiB 錄音上限涵蓋）：ogg 原樣送，瀏覽器 webm（Opus）先轉封裝成 ogg 再送（OpusHead、OpusTags 各自一篇頁面），mp4（AAC，含 iPhone Safari 的 `audio/mp4` 錄音）用既有 mp4 demux 拆出音框、依 AudioSpecificConfig 包上 ADTS 標頭（AAC LC）送 `audio/aac`；取樣率不在 ADTS 表、聲道組態無法表示或單幀超過 ADTS 長度上限才拒絕該格式（歸類為可備援的格式略過）。既有 admission（request ID 指紋綁定、SQLite 完成標記）對兩次嘗試共用同一列，備援不能繞過「同 ID 至多上游一次」；`creditwatch` 記真正跑了的那一家（成功清除該家額度用盡；Gemini 的額度用盡只認共用分類的 402，429 一律是限流不記額度用盡）。Gemini 回覆要 `finishReason: STOP` 且扣掉 `thought` 部份後有文字才算成功，截斷、被擋或空文字都算上游失敗可備援，不把半句當轉錄結果。
+
 每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
 
 ## 17. claude 的 `--effort`
@@ -5094,7 +5082,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
      **cp 不看結果會截斷 binary**（#944）：備份先寫 `<bak>.tmp.<pid>`、驗 `--old-hash` 才 `mv`（失敗 rc=3，不留半截 `.bak-`）；停 daemon 前 `df` 可用空間要 ≥ 新 binary 的兩倍（不足交還窗口 rc=5）；換版 cp 到 `agents-managerd.new.<pid>`、驗等於新 binary 才 `mv`，失敗就把 `.prev-` 搬回、起回舊 daemon、交還窗口 rc=5；回滾優先 `mv -f` 這趟的 `.prev-`，沒有才 cp `.bak-`，都驗 `--old-hash`，驗不過**不起 daemon、rc=11**（不再 log `rolled back` rc=7）；往前修的新 binary 複製同樣先暫存再驗。
      **沒升 schema 的回滾只換 binary、DB 與 `-wal`／`-shm` 原樣保留**（舊 binary 開得了現在的 DB，還原備份只會抹掉新 daemon 這段時間寫的資料；log `db left as is`，備份保留）；只有升過 schema、往前修也失敗才還原 DB（#902）。
      **回滾還原 DB 是原子的**：先 `cp` 到同目錄暫存檔 `<db>.restore.<pid>`（600）、fsync，成功了才刪 `-wal`／`-shm` 再 `mv` 覆蓋；`cp` 或 fsync 失敗時原 DB 與它的 `-wal`／`-shm` 一個位元組都不動、暫存檔清掉、log 記 `DB 還原失敗`，備份還在可手動還原。
-     **停 daemon 之前先擋**（結束碼 3）：讀不到 DB 的 `user_version`、或 DB 的 schema 版本比要換上的 binary 認得的還新（換上去一定被版本閘擋下，停機後才發現就晚了）。
+     **停 daemon 之前先擋**（結束碼 3）：讀不到 DB 的 `user_version`、或 DB 的 schema 版本比要換上的 binary 認得的還新（換上去一定被版本閘擋下，停機後才發現就晚了）。DB 的 schema 比要換上的 binary 舊時，Go daemon 啟動會自行升到新版：升版備份改到舊 daemon 停穩後、換新 binary 前才做並驗證（`integrity_check` 與 `user_version` 都要對；備份失敗就把舊 daemon 起回來中止換版），換版後要求 `user_version` 已升到新 binary 認得的版本；驗證失敗時，先確認新 daemon 已確實停下，才把備份還原並換回舊 binary，舊 binary 不會在新版 schema 上啟動。還原前會把升版後的 DB 連同 WAL／SHM 另存一份（`<db>.failed-<sha>-<time>`，權限 600，不覆蓋既有檔案，路徑寫進 log 與 last-attempt）：升版備份是舊 daemon 停穩後才做的，「備份之後、回滾完成之前」寫進 DB 的列（例如窗口內新 daemon 寫入的 bot 或訊息）不在還原後的 DB 裡，但完整保留在那份另存檔，可人工撈回；另存失敗就停手不還原、不啟動任何 daemon。另存檔與換版備份同一套 prune 規則（下一次成功換版時清掉舊的），不在 disk-gc 的清運範圍。
   4. 重啟後 30 秒內驗 `/api/session` 與 `agm health`。daemon 起來即自動釋放 `restart` 租約，被 hold 的交辦馬上派送——**重啟後無等待期**（§18.10）。
   5. 45 秒後確認 `agm supervisor` 不是 stopped、running 名單沒少、沒有 bot 被無故關 pane。任一項不對用 `.bak` 回滾；這批若升了 `SCHEMA_VERSION`，DB 要連同備份一起還原（§18.13，只換 binary 會被版本閘擋下）。
   期間不要同時觸發 claude 更新批次重啟。
@@ -5152,7 +5140,7 @@ AG Man 搬到 Linux 主機（#675）後，`com.agm.*` 例行 job 由 systemd use
 - **herdr server 也交給 systemd**：`scripts/ops/systemd/herdr@.service`（不是排程、沒有 .timer），daemon 要起 session 時
   `systemctl --user start herdr@<session>.service`，只有 systemd 一個看管者；細節與退回條件見 §19。只 enable `herdr@agents-manager`（開機起 daemon 用的 session，#858），其他 session 仍由 daemon 決定何時起。
 - **開機自己起 daemon**（issue #858）：`com.agm.daemon-boot.service`（oneshot、`WantedBy=default.target`、需 `loginctl enable-linger`）跑 `bin/daemon-boot.sh`：
-  `127.0.0.1:7788/api/session` 已有回應（2xx／401）就直接結束；否則照 `daemon-swap.sh` 的 `start()` 用 `systemd-run --user --collect -p Type=forking -p KillMode=process` 跑 `daemon-start.py`（優先同目錄，缺少時退回 repo 版，依資料目錄的 daemon.engine 選擇引擎），最多等 60 秒（`DAEMON_BOOT_WAIT_SECS`）。
+  `127.0.0.1:7788/api/session` 已有回應（2xx／401）就直接結束；否則照 `daemon-swap.sh` 的 `start()` 用 `systemd-run --user --collect -p Type=forking -p KillMode=process` 跑 `daemon-start.py`（優先同目錄，缺少時退回 repo 版，舊的 daemon.engine 值 rust 視為 go），最多等 60 秒（`DAEMON_BOOT_WAIT_SECS`）。
   binary 不在、`daemon-start.py` 找不到、起不來分別 `ops-alert --source daemon-boot --reason binary_missing｜start_script_missing｜boot_start_failed`。重複啟動無害：daemon 自己有 `daemon.lock` 獨佔鎖。沒有 launchd 對應檔（manifest 標 `linux`）。
 - **browser-gc 排程也有 Linux 版**：`com.agm.browser-gc.service`／`.timer` 每 1800 秒執行 `browser_gc_linux.py`，只回收本使用者的孤兒 headless Chrome（父程序是 pid 1 或自己的 `systemd --user`——Linux user session 的 subreaper，孤兒掛在它底下而不是 pid 1；至少 2 分鐘、CDP 狀態可查且無連線）與安全標記的舊 `/tmp/am-*` profile，再跑 `pane-gc`。`ss` 不存在或查詢錯誤時保留程序。Linux worker 不啟動 browser-gc bot、不派 ego-browser task；圖形瀏覽器／OB worker 依 #718 暫不實作。macOS 的 `browser-gc-kick.sh`、task 與 plist 仍只裝在 `darwin`。
 - **編譯快取回收**（issue #835，Linux 才有）：`com.agm.disk-gc.timer`（開機後 10 分鐘、之後每小時）跑 `bin/disk-gc.sh`：刪 `~/.cache/agents-manager/remote-cargo/*` 超過 7 天且沒人用的頂層目錄（不論 `build.remote` 開關）、
@@ -5704,8 +5692,8 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - `config.toml` 與 `persona.md` 是從持久版產生的副本；改人設走 `PUT /api/supervisor/persona`（可帶 `expected_version` 樂觀鎖）。
 - **已載入版不可觀測**：daemon 只在啟動 CLI 時傳 persona，看不到 session 現在握著什麼。`loaded.status` 只有 `unknown`／`stale`／`unverified`，沒有 `verified`；
   `needs_restart=false` 只代表不是舊 session。
-- **建置依賴**：`GET /api/supervisor/build-inputs` 列出會進 binary 的路徑（含 `include_str!` 的 `docs/goals/agm-supervisor-persona.md` 與 `scripts/agm.py`）；這些改了 binary 就落後，
-  但何時重建、何時重啟由 AGM 分開判斷。清單與實際 `include_str!` 由測試綁住（`every_embedded_file_is_declared_as_a_build_input`）。
+- **建置依賴**：`GET /api/supervisor/build-inputs` 列出會進 binary 的路徑（含嵌入的 `docs/goals/agm-supervisor-persona.md` 與 `scripts/agm.py`）；這些改了 binary 就落後，
+  但何時重建、何時重啟由 AGM 分開判斷。清單與實際嵌入路徑由測試綁住（`every_embedded_file_is_declared_as_a_build_input`）。
 
 ### 18.12 手機 Remote Control 已移除（使用者 2026-10-12，issue #1477）
 
@@ -6001,7 +5989,6 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 | `stat` 權限、`readlink -f` 等 shell 片段 | BSD 旗標 | GNU 旗標先試、BSD 退回（原本就雙寫） | `trust.rs`、`lifecycle/start.rs` |
 | `PATH` 補 `/opt/homebrew/bin` | 需要 | 不存在的目錄留在 PATH 無害，不另分支 | `github.rs`、`git_sh.rs`、`release_triage/issue.rs` |
 | `/private/tmp` 正規化 | `/tmp` 是 `/private/tmp` 的 symlink | 沒有 `/private`，規則不會命中 | `pane_identity.rs` |
-| `.app` bundle 偵測 | `scripts/package-dmg.sh` 的 `Contents/MacOS` | 不會命中，照一般執行檔處理 | `serve.rs`（`in_app_bundle`） |
 | 5173 看門狗：誰在聽 port、worktree 與 node 位置（§18.1） | `lsof -Fpn`；以前寫死 `/Users/me/…` | `ss -Hltnp 'sport = :5173'`（取本地位址欄，IPv6 萬用 `[::]` 也算對外）；worktree＝`${AGM_REPO:-~/project/agents-manager}-main`、node＝`$HOME/.local/bin/node`，兩個平台同一套 | `scripts/ops/dev-server-kick.ts` |
 
 **不在這一節（別的子項）**：`立即部署` 的 `launchctl kickstart com.agm.daemon-update`（`deploy_now.rs`）、`daemon-swap.sh`、

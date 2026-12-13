@@ -15,7 +15,7 @@ after(() => {
 const submit = (root: Element) => root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
 
 const SENTINEL = 'sk-test-SENTINEL-XYZ'
-const base = { enabled: false, key_file: '~/.config/agents-manager/openai-api-key', key_present: false, key_error: 'key file unreadable', api_bot: { total_cap_usd: null, total_cap_since: null }, spent_usd: 0.0123, spent_bots_usd: 0.01, spent_uses_usd: 0.0023 }
+const base = { enabled: false, key_file: '~/.config/agents-manager/openai-api-key', key_present: false, key_error: 'key file unreadable', api_bot: { total_cap_usd: null, total_cap_since: null }, spent_usd: 0.0123, spent_bots_usd: 0.01, spent_uses_usd: 0.0023, voice_input: { enabled: true, provider: 'openai', backup: true, gemini_available: false, openai_available: false } }
 
 function stub(state: Record<string, unknown>, puts: unknown[], next?: Record<string, unknown>, urls: string[] = []) {
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
@@ -213,4 +213,27 @@ test('單回合成本上限：美元輸入存成微美元；0／負數不能存�
   submit(root)
   await settle()
   assert.deepEqual(puts[1], { max_turn_cost_microusd: null }, '留空＝清除')
+})
+
+test('語音轉文字：選 Gemini 主要供應商並關閉備援，PUT 只送 voice_input 改動；備援未就緒時顯示提示', async () => {
+  const puts: unknown[] = []
+  const saved = { ...base, voice_input: { enabled: true, provider: 'gemini', backup: false, gemini_available: false, openai_available: false } }
+  stub(base, puts, saved)
+  const root = await mount(<OpenAiApiSettings />)
+  await settle()
+  assert.match(root.querySelector('[data-testid=openai-api-voice-gemini-hint]')?.textContent ?? '', /Gemini 備援未就緒/)
+  const sel = root.querySelector<HTMLSelectElement>('[data-testid=openai-api-voice-provider]')!
+  assert.equal(sel.value, 'openai')
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
+  setter.call(sel, 'gemini')
+  sel.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  await click(root.querySelector('[data-testid=openai-api-voice-backup]')!)
+  const save = root.querySelector<HTMLButtonElement>('[data-testid=openai-api-save]')!
+  assert.equal(save.disabled, false)
+  submit(root)
+  await settle()
+  assert.deepEqual(puts, [{ voice_input: { provider: 'gemini', backup: false } }])
+  assert.equal(root.querySelector<HTMLSelectElement>('[data-testid=openai-api-voice-provider]')!.value, 'gemini')
+  assert.equal(root.querySelector<HTMLInputElement>('[data-testid=openai-api-voice-backup]')!.checked, false)
 })
