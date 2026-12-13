@@ -122,6 +122,7 @@ teardown
 
 setup
 printf 'go\n' > "$HOME/.config/agents-manager/daemon.engine"
+rm -f "$REPO/target/release/agents-managerd-go"
 equals "selector=go 但缺 agents-managerd-go：exit 1" "$(run)" "1"
 check "selector=go 缺 binary 喊 binary_missing" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
 teardown

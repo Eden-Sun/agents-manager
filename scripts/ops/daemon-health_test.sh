@@ -45,6 +45,7 @@ rc=0
 CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine go >/dev/null 2>"${TMP}/err" || rc=$?
 equals "selector 內容無效時應失敗" "1" "${rc}"
 
+printf 'go\n' > "${TMP}/data/daemon.engine"
 rc=0
 CURL_BIN="${TMP}/bin/curl" STUB_SHA="1111111111111111111111111111111111111111" STUB_DIRTY=false \
     bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine go --require-sha "1111111111111111111111111111111111111111" --require-clean >/dev/null 2>"${TMP}/err" || rc=$?
