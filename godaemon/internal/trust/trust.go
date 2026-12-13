@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -75,6 +76,9 @@ func (s *Service) configEnv(ctx context.Context, bot db.Bot, host, home string) 
 	}
 	for k, v := range botEnv(bot) {
 		env[k] = config.ExpandHome(v, home)
+	}
+	if bot.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
+		env["CLAUDE_CONFIG_DIR"] = muse.ClaudeAPIConfigDir(home)
 	}
 	return env
 }

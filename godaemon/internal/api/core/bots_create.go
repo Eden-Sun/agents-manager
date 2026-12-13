@@ -250,6 +250,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 		if e := botinput.CheckModel(*b.Model); e != nil {
 			return nil, e
 		}
+		if e := botinput.CheckMetaModel(b.Kind, *b.Model); e != nil {
+			return nil, e
+		}
 	}
 	if b.Env != nil {
 		if e := botinput.CheckEnv(*b.Env); e != nil {

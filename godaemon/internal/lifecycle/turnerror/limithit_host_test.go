@@ -70,6 +70,19 @@ func TestAClaudeLimitHitWhoseHostCannotBeReadIsOwedThenRecordsOnceReadable(t *te
 	})
 }
 
+func TestClaudeMetaAPILimitHitIsNeverRecorded(t *testing.T) {
+	host := &fakeLimitHost{}
+	m, q, w, bot := hostMarker(t, "claude", host)
+	bot.Model = ptrStr("muse-ember-1.1-api")
+	if err := m.MarkClaudeLimitHit(context.Background(), bot, limitLine); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.snaps) != 0 || host.stamped != 0 {
+		t.Fatalf("meta hit must not be recorded: snaps=%v stamped=%d", q.snaps, host.stamped)
+	}
+	_ = w
+}
+
 func TestACodexLimitHitWhoseHostCannotBeReadIsOwedThenRecordsOnceReadable(t *testing.T) {
 	runHostUnreadable(t, "codex", "codex:local:cc-a", func(ctx context.Context, m *turnerror.Marker, bot db.Bot) error {
 		return m.MarkCodexLimitHit(ctx, bot, codexCapacityLine)

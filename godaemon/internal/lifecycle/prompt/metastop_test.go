@@ -35,6 +35,28 @@ func TestMetaStopRefusalDueMetaBot(t *testing.T) {
 	}
 }
 
+func TestMetaSwitchRefusal(t *testing.T) {
+	model := muse.APIModelID
+	bot := db.Bot{Kind: "claude", Model: &model}
+	switched := "claude-opus-4-8"
+	r := metaSwitchRefusal(bot, db.Run{RuntimeModel: &switched})
+	if r == nil {
+		t.Fatal("switched meta bot must be refused")
+	}
+	reason, _ := r.Body["reason"].(string)
+	if !strings.Contains(reason, "已被切換") || !strings.Contains(reason, "claude-opus-4-8") {
+		t.Fatalf("reason must say what happened: %q", reason)
+	}
+	ember := muse.APIModelRealID
+	if r := metaSwitchRefusal(bot, db.Run{RuntimeModel: &ember}); r != nil {
+		t.Fatalf("ember runtime must pass: %+v", r)
+	}
+	plan := "sonnet"
+	if r := metaSwitchRefusal(db.Bot{Kind: "claude", Model: &plan}, db.Run{RuntimeModel: &switched}); r != nil {
+		t.Fatalf("plan bot model switch must pass: %+v", r)
+	}
+}
+
 func TestMetaStopRefusalPlanBotAndBeforeDeadline(t *testing.T) {
 	now := time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC)
 	o := metaRefusalRig(t, ports.MuseAPIConfig{Enabled: true, AutoStop: true, StopAt: "2026-12-16T15:59:00+08:00"}, now)

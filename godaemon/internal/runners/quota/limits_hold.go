@@ -54,7 +54,13 @@ func (d HoldDeps) pick(key string, owed *qm.LimitHit, model *string) *qm.LimitHi
 }
 
 func museAPIBot(bot db.Bot) bool {
-	return bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model)
+	if bot.Model == nil {
+		return false
+	}
+	if bot.Kind == muse.Kind && muse.IsAPIModel(*bot.Model) {
+		return true
+	}
+	return bot.Kind == "claude" && muse.IsClaudeAPIModel(*bot.Model)
 }
 
 func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHit, error) {

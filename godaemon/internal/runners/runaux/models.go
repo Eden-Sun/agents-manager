@@ -319,6 +319,12 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 		}
 		global, perModel := ParseClaudeEffortSettings(text)
 		source, models = "static", ClaudeStaticModels(global, perModel, ParseClaudeDefaultModel(text))
+		if host == localHost && m.MuseAPI != nil {
+			cfg := m.MuseAPI(ctx)
+			if cfg.Enabled && museAPIKeyReady(cfg.KeyFile) {
+				models = append(models, ClaudeMetaAPIModels()...)
+			}
+		}
 	case "agy":
 		src, list, err := m.agyModelList(ctx, host, identity)
 		if err != nil {
