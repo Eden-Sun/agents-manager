@@ -45,6 +45,9 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 						recorded = rev.String
 						hasRev = true
 					}
+				} else if err := rows.Err(); err != nil {
+					_ = rows.Close()
+					return err
 				}
 				_ = rows.Close()
 			}

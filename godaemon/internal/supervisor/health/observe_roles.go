@@ -115,8 +115,9 @@ func observeGuardPending(ctx context.Context, s *db.CoreStore, src ObserveSource
 				if r.Scan(db.StrictDests(&st)...) == nil {
 					state = st
 				}
+				return nil
 			}
-			return nil
+			return r.Err()
 		})
 		if state != "running" {
 			continue

@@ -125,25 +125,35 @@ func (h *AppHost) BoxEmpty(kind, screen, text string) bool {
 	return composer.BoxStateWithin(kind, screen, composer.TypedTail(text)) == composer.BoxEmpty
 }
 
-func count(ctx context.Context, q db.CoreConn, query string, args ...any) int64 {
+func count(ctx context.Context, q db.CoreConn, query string, args ...any) (int64, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer rows.Close()
 	var n int64
-	if rows.Next() && rows.Scan(db.StrictDests(&n)...) != nil {
-		return 0
+	if rows.Next() {
+		err = rows.Scan(db.StrictDests(&n)...)
+		return n, err
 	}
-	return n
+	return 0, rows.Err()
 }
 
 func HasHookActivity(ctx context.Context, store *db.CoreStore, bot ports.BotID, since string, turn ports.TurnID) bool {
 	var active bool
-	_ = store.Read(func(q db.CoreConn) error {
-		active = count(ctx, q, HookActivityEventsSQL, bot, since) > 0 || count(ctx, q, HookActivityMessagesSQL, turn) > 0
-		return nil
+	err := store.Read(func(q db.CoreConn) error {
+		events, err := count(ctx, q, HookActivityEventsSQL, bot, since)
+		if err != nil || events > 0 {
+			active = events > 0
+			return err
+		}
+		msgs, err := count(ctx, q, HookActivityMessagesSQL, turn)
+		active = msgs > 0
+		return err
 	})
+	if err != nil {
+		slog.Warn("late proof: could not read hook activity; treating it as none", "bot", bot, "turn", turn, "error", err)
+	}
 	return active
 }
 

@@ -58,6 +58,8 @@ func (rc *Recovery) classify(ctx context.Context, item core.Pending) (Historical
 		found := rows.Next()
 		if found {
 			err = rows.Scan(db.StrictDests(&state)...)
+		} else {
+			err = rows.Err()
 		}
 		if cerr := rows.Close(); err == nil {
 			err = cerr
