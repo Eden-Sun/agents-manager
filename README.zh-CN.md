@@ -2,9 +2,9 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | 简体中文 | [日本語](README.ja.md)
 
-**一个网页，同时指挥整支 coding agent 团队——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 与 API 顾问——运行在你自己的机器上，桌面、iPad、手机都能随时操作。**
+**每一颗 coding agent，都是一个聊天室——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 与 API 顾问，全部收进同一个网页，桌面、iPad、手机随时打开就能用。**
 
-同时开多个 coding agent CLI，往往要在一堆终端标签页间切换、漏掉卡在 yes/no 确认题一小时的那一颗，还得猜各账号剩多少额度。AG Man 把所有 agent 会话收进同一个自托管网页界面，需要你介入时立刻通知，还能让多颗 bot 相互协作。
+不用在终端标签页间切换：每颗 agent 都是一个像即时通讯应用的聊天室——发消息、收回复、点确认卡片、引用一段原文，或直接语音输入。每颗 bot 都显示执行中、完成或等你回应；需要你介入时，手机推送立刻通知。多颗 bot 还能相互协作分派工作，不用你介入也能继续。
 
 <table>
   <tr>
@@ -17,7 +17,7 @@
 
 ## 运作方式
 
-AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。CLI agent 运行在 [herdr](https://herdr.dev)（类似 tmux 的终端工作区管理器）的 pane 里；daemon 负责启动、发送消息，并通过各 CLI 原生 hook 接收回复——拿到的是干净的结构化消息与可点击的确认卡片，而不是从终端画面抓字。API 顾问则直接用 API key 在 daemon 内运行，无需终端。所有数据都留在你自己的机器上。
+AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。你像在使用即时通讯应用一样跟每颗 agent 对话——消息串、好点的确认与选择卡片、引用回复、语音转文字，bot 完成或需要你时也会推送通知你。Claude Code、Codex、Grok、Antigravity 与 Meta Muse Code 以 CLI bot 形式跑在你的机器上；API 顾问（Anthropic、OpenAI）则用你的 API key 直接在 daemon 里运行。所有数据都留在你自己的机器上。
 
 AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管理，这些交由 agent 按各 repo 惯例自行处理。
 
@@ -30,7 +30,7 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
 | `muse` | Meta Muse Code CLI |
-| `muse-claude` | 通过 Claude Code CLI 执行 Meta API（本地与远程主机均可） |
+| `muse-claude` | 通过 Claude Code CLI 执行 Meta API |
 | `claude-api` | 直连 Anthropic API（无需 CLI；担任顾问） |
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 
@@ -38,7 +38,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 主要功能
 
-**用对话取代盯终端**
+**像即时通讯应用一样跟 agent 聊天**
 - 每个 CLI 会话都变成按项目分组的聊天室，状态一目了然（执行中、完成、等你回应）。
 - 回合执行中可直接排队下一条消息；确认与多选题自动转为可点击卡片。
 - 随时中断、回退（rewind）、fork 接续上下文，或一键切回原始终端标签页。
@@ -54,19 +54,18 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 - **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
 - 管理者可代项目执行者回答选择题，让工作没有你介入也能继续。
 - **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
-- **子 agent 与总管**：通过 herdr 开启的子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
+- **子 agent 与总管**：子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
 
-**账号、额度与远程主机**
-- 顶部单一额度栏实时显示各账号、各主机的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）。
-- 在“身份（Identities）”页添加与登录隔离账号，并支持跨已连接主机同步身份。
-- 项目可放在远程 SSH 主机，享有相同的 bot、shell、登录与额度视图。
+**账号、额度与余额**
+- 顶部单一额度栏实时显示各账号的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）。
+- 在“身份（Identities）”页添加与登录隔离账号。
 - Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。
 - Claude bot 撞到 5 小时上限，可手动或自动切到低优先级继续。
 
 **自动化与主机健康**
 - 项目排程（单次、间隔、每日、每周、多时段）并保留执行记录。
-- 单键更新每台主机上的 herdr、各 agent CLI 与 hook。
+- 单键更新 herdr 与各 agent CLI。
 - 闲置 bot 自动休眠并保留恢复上下文；侧栏实时显示各主机内存与 CPU 使用率。
 - 主力 Claude 与 Antigravity bot 闲置时会保温，context 变大时自动压缩；达到 30 万 token 会提示建议压缩。
 - 内置防护拦截广域 `pkill`/`killall`，避免误杀其他 agent。
