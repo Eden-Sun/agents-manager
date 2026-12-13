@@ -643,6 +643,10 @@ func PermissionPrompt(screen string) (string, bool) {
 	return permissionPromptInner(DialogView(screen))
 }
 
+func autoModeApprovalLead(norm string) bool {
+	return strings.HasPrefix(norm, "auto mode") && strings.Contains(norm, "needs your approval")
+}
+
 func permissionPromptInner(screen string) (string, bool) {
 	if IsHeldMessagePrompt(screen) {
 		return "Held message", true
@@ -677,7 +681,8 @@ func permissionPromptInner(screen string) (string, bool) {
 		}
 		hasDo := false
 		for _, l := range frame[i+1 : menuStart] {
-			if strings.HasPrefix(normLine(l), "do you want to") {
+			n := normLine(l)
+			if strings.HasPrefix(n, "do you want to") || autoModeApprovalLead(n) {
 				hasDo = true
 			}
 		}
@@ -691,7 +696,14 @@ func permissionPromptInner(screen string) (string, bool) {
 	if rule < 0 {
 		return "", false
 	}
-	title := strings.TrimSpace(strings.Split(strings.TrimSpace(frame[rule+1]), "  ")[0])
+	titleIdx := rule + 1
+	for titleIdx < menuStart && autoModeApprovalLead(normLine(frame[titleIdx])) {
+		titleIdx++
+	}
+	if titleIdx >= menuStart {
+		return "", false
+	}
+	title := strings.TrimSpace(strings.Split(strings.TrimSpace(frame[titleIdx]), "  ")[0])
 	low := strings.ToLower(title)
 	switch {
 	case strings.HasPrefix(low, "bash"):
@@ -705,7 +717,7 @@ func permissionPromptInner(screen string) (string, bool) {
 	case strings.HasPrefix(low, "fetch"):
 		return "Fetch", true
 	case low == "tool use":
-		return toolUseName(frame[rule+2 : menuStart]), true
+		return toolUseName(frame[titleIdx+1 : menuStart]), true
 	case title != "" && utf8.RuneCountInString(title) <= 40:
 		return title, true
 	}
