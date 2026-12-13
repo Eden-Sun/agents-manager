@@ -243,16 +243,20 @@ func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {
 			start = ""
 		}
 	}
+	merged, treeErr := tomltext.MergeTree(string(base), plain, keep, undone)
+	tree := treeErr == nil && parsesTo(merged, next)
+	if tree && !strings.Contains(string(base), "\r\n") {
+		return []byte(merged), nil
+	}
 	if start != "" {
-		if merged, err := tomltext.Merge(start, plain, keep); err == nil && parsesTo(merged, next) {
-			return []byte(merged), nil
+		if text, err := tomltext.Merge(start, plain, keep); err == nil && parsesTo(text, next) {
+			return []byte(text), nil
 		}
 	}
-	merged, err := tomltext.MergeTree(string(base), plain, keep, undone)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnportedRewrite, err)
+	if treeErr != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnportedRewrite, treeErr)
 	}
-	if parsesTo(merged, next) {
+	if tree {
 		return []byte(merged), nil
 	}
 	text, err := rewrite(next, base)
