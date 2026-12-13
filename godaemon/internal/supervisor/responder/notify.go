@@ -157,7 +157,7 @@ func AnsweredSince(ctx context.Context, s *db.CoreStore, botID string, since *st
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&status, &completedAt, &turnError, &newer, &noted); err != nil {
+			if err := rows.Scan(db.StrictDests(&status, &completedAt, &turnError, &newer, &noted)...); err != nil {
 				return err
 			}
 			found = true
