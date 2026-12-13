@@ -203,15 +203,16 @@ it('兩家都有值：群組兩行（Claude 在上、OpenAI 在下）', async ()
   })
 })
 
-it('點擊各自開對應的校正視窗', async () => {
+it('點擊任一晶片開同一個統一校正視窗，裡面同時有 Anthropic 與 OpenAI 段落', async () => {
   resetStoreForTest()
   await withBalances(claudeAnchored, openaiAnchored, async () => {
     await mount(<QuotaStrip host="m4p" />)
     await until(() => openaiChip() !== null, 'OpenAI 晶片畫出來')
     await click(openaiChip()!)
-    assert.ok(document.querySelector('[data-k="openai-balance-dialog"]'), 'OpenAI 視窗')
-    await click(claudeChip()!)
-    assert.ok(document.querySelector('[data-k="quota-balance-dialog"]'), 'Claude 視窗')
+    assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '統一視窗')
+    assert.ok(document.querySelector('[data-k="api-balances-openai"]'), 'OpenAI 段落')
+    assert.ok(document.querySelector('[data-k="api-balances-anthropic"]'), 'Anthropic 段落也在同一個視窗')
+    assert.equal(document.querySelector('[data-k="api-balances-gemini"]'), null, 'Gemini 未啟用就不畫段落')
   })
 })
 

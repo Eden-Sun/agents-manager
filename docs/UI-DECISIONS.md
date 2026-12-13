@@ -1722,10 +1722,16 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **做法**：餘額是一個 `ApiBalanceGroup`（`.quota-api-group`），放在 `.quota-open` 外面、同一排、`flex: none`，不收合、不被裁。Claude 在上、OpenAI 在下，只有一家有值就一行。
 - **量表讓位**：fit 量測（`remeasure`）的可用寬度先扣掉群組寬度、gap 與左右 margin，所以收合時讓位的是量表，不是餘額。
 - **桌機收合溢出（2026-11-23 使用者截圖：m4p 6 格額度讓 ag2 數字被裁）**：收合（`.quota-open.collapsed`）時啟用格改以各自內容寬為下限（`min-width: max-content`，不再強制撐成最寬格的 `--quota-cell-min`），未收合仍維持等寬；若仍超過標題列寬度，`.quota-open.collapsed` 改為 `overflow-x: auto`（隱藏捲軸、支援滾輪橫捲，左右邊緣依捲動位置顯示 `mask-image` 漸層提示），`ApiBalanceGroup` 維持釘在右側不被捲走。
-- **點擊**：群組裡兩顆晶片各自開原本的校正視窗。
+- **點擊**：群組裡任一晶片開同一個統一校正視窗（見下「統一 API 餘額校正視窗」），點哪家就聚焦哪家的輸入框。
 - **選單餘額區保留**：額度選單（`.quota-pop`）底部的「API 餘額」區（Claude、OpenAI 各一列，同一校正視窗，手機 setOnly 時仍顯示）保留，與群組並存；群組負責窄寬度不被裁，選單區負責遠端主機與手機看得到。（使用者 2026-11-19 撤回先前「取消」的指示。）
 - **沒有額度格的主機**：選單入口是額度格，沒有格時開不了選單，所以餘額只在群組裡看，這是刻意的。
-- 測試：`components/apiBalanceGroupDom.test.tsx`（群組不在 `.quota-open` 內、窄寬度收合時仍在、m4p 無格仍畫、兩家都不可見不畫、只有一家一行、兩家兩行、點擊各開各的視窗）；`quotaBalanceChipDom.test.tsx` 的版面斷言改成群組版。
+- 測試：`components/apiBalanceGroupDom.test.tsx`（群組不在 `.quota-open` 內、窄寬度收合時仍在、m4p 無格仍畫、兩家都不可見不畫、只有一家一行、兩家兩行、點擊任一家開統一視窗）；`quotaBalanceChipDom.test.tsx` 的版面斷言改成群組版。
+
+## 統一 API 餘額校正視窗（2026-12-13）
+
+- **一個視窗列三家**：Anthropic、OpenAI、Gemini 的餘額晶片（額度列群組與額度選單列）點下去都開同一個 `ApiBalancesModal`，依序是 Anthropic、OpenAI、Gemini 三段；未啟用／無值的段落不畫。每段保留原本的狀態提示（估算負數的 stale 說明、Console 行、尚未設定的說明、金額不明的警示、額度用完的說明與帳單頁連結、距上次校正）與一組美元輸入加「校正」按鈕，各自呼叫原本的 balance-anchor 端點，成功後關窗並跳通知。Anthropic 段落保留「到 claude-api bot」按鈕。
+- **聚焦**：點哪個晶片就聚焦該家的輸入框（在 Modal 的初始聚焦之後再聚焦指定輸入）。
+- **不變**：晶片本身的金額／警告／tooltip／aria-label、選單列的「設定」短文字、端點與通知文案都不變；只是不再有三個各自的 Modal。測試：`components/apiBalancesModalDom.test.tsx`（三家同時列出、逐家校正送 PUT、聚焦、OpenAI 用完警示），舊的三支晶片 DOM 測試改指向統一視窗的 selector。
 
 ## Claude 餘額的標籤與金額（2026-11-19，使用者截圖）
 

@@ -140,7 +140,7 @@ it('本機：額度選單底部有「API 餘額」區，Claude 與 OpenAI 各一
     assert.ok(section!.querySelector('[data-k="quota-balance-row"]'), 'Claude 一列')
     assert.ok(section!.querySelector('[data-k="openai-balance-row"]'), 'OpenAI 一列')
     await click(section!.querySelector('[data-k="openai-balance-row"]')!)
-    assert.ok(document.querySelector('[data-k="openai-balance-dialog"]'), '點了開 OpenAI 校正視窗')
+    assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '點了開 OpenAI 校正視窗')
   })
 })
 

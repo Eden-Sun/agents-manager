@@ -68,9 +68,9 @@ test('Gemini 啟用但沒有錨點：strip 只畫短的「設定」（完整文�
     assert.equal(chip()?.getAttribute('aria-label'), '設定 Gemini 餘額')
     await click(chip()!)
     await settle()
-    const input = document.querySelector<HTMLInputElement>('.quota-balance-dialog input[type="number"]')!
+    const input = document.querySelector<HTMLInputElement>('[data-k="api-balances-gemini-input"]')!
     await typeInto(input, '25')
-    const save = document.querySelector<HTMLButtonElement>('[data-k="gemini-anchor-save"]')!
+    const save = document.querySelector<HTMLButtonElement>('[data-k="api-balances-gemini-save"]')!
     assert.equal(save.disabled, false)
     await click(save)
     await settle()

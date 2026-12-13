@@ -85,6 +85,28 @@ button.quota-balance {
   line-height: 1.35;
 }
 
+.api-balances-section {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.api-balances-section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.api-balances-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.api-balances-section .field {
+  margin-top: 8px;
+}
+.api-balances-section .form-actions {
+  margin-top: 8px;
+}
+
 .quota-pop-api {
   display: flex;
   flex-direction: column;
