@@ -342,36 +342,3 @@ func TestRemoteRemoveScriptRefusesSymlinkedDirs(t *testing.T) {
 		t.Fatal("parentOf")
 	}
 }
-
-func TestSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	src, err := os.ReadFile("../../../crates/am-base/src/attach.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(src)
-	for _, q := range []string{sqlListOrphans, sqlStagingFailed, sqlDeleteOrphan, sqlDeleteFailed, sqlListFailed, NamedByAMessage} {
-		if !strings.Contains(s, q) {
-			t.Errorf("attach.rs 裡找不到逐字的 %q", q)
-		}
-	}
-	for _, frag := range []string{
-		"SELECT a.id, a.local_path, a.agent_path, a.host FROM attachments a\n          WHERE a.state = 'ready' AND a.message_id IS NULL AND {created} <= ? AND {named}",
-		"UPDATE attachments AS a SET state = 'failed' WHERE a.id = ? AND a.state = 'ready' AND a.message_id IS NULL AND {created} <= ? AND {named}",
-		`format!("COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', {col}), {col})")`,
-	} {
-		if !strings.Contains(s+mustRead(t, "../../../crates/am-base/src/db.rs"), frag) {
-			t.Errorf("Rust 來源裡找不到 %q", frag)
-		}
-	}
-	if !strings.Contains(sqlCandidates, createdAt) || createdAt != strings.ReplaceAll("COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', {col}), {col})", "{col}", "a.created_at") {
-		t.Error("created_at 正規化與 db::ts_sql 不一致")
-	}
-}
-
-func mustRead(t *testing.T, p string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}

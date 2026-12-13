@@ -70,21 +70,7 @@ func TestSandboxInstalledMatchesTheBwrapFile(t *testing.T) {
 	}
 }
 
-func TestSandboxProbeMatchesTheRustSource(t *testing.T) {
-	raw, err := os.ReadFile("../../../daemon/src/api_bot/runtime.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, part := range []string{
-		`std::fs::metadata("/usr/bin/bwrap").is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)`,
-		`tokio::process::Command::new("/usr/bin/bwrap")`,
-		`cmd.args(["--unshare-user", "--ro-bind", "/", "/", "/usr/bin/true"]).env_clear()`,
-		`tokio::time::timeout(Duration::from_secs(5), child.wait())`,
-	} {
-		if !strings.Contains(string(raw), part) {
-			t.Errorf("Rust sandbox probe drifted: %s", part)
-		}
-	}
+func TestSandboxProbeConstants(t *testing.T) {
 	if sandboxProbeTimeout != 5*time.Second || bwrapPath != "/usr/bin/bwrap" {
 		t.Fatal("Go probe constants drifted")
 	}

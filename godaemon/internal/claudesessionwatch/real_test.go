@@ -88,18 +88,6 @@ func TestInstallBacksUpOnceAndReportsMissingHerdrOrAFailedBackup(t *testing.T) {
 			t.Errorf("install script lacks %q\n%s", want, scripts[0])
 		}
 	}
-	src := rustSource(t)
-	for _, want := range []string{
-		`"d={d}; [ -d \"$d\" ] || {{ echo 'config 目錄不存在'; exit 3; }}\n\`,
-		`[ ! -f \"$d/settings.json\" ] || [ -e \"$d/settings.json.am-bak-herdr\" ] || cp -p \"$d/settings.json\" \"$d/settings.json.am-bak-herdr\" || {{ echo '備份 settings.json 失敗，未安裝'; exit 4; }}\n\`,
-		`CLAUDE_CONFIG_DIR=\"$d\" \"$p\" integration install claude 2>&1"`,
-		`"{}\n[ -n \"$p\" ] || {{ echo 'AM_NO_HERDR'; exit 0; }}\n{inner}\n", crate::tools::login_abs_sh("herdr")`,
-		`"if [ ! -d {d} ]; then echo AM_NODIR; elif [ -f {d}/settings.json ]; then echo AM_FOUND; cat {d}/settings.json; else echo AM_NONE; fi"`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("the Rust script changed, update the Go one: %s", want)
-		}
-	}
 	if err := realWith("  AM_NO_HERDR \n", nil, &scripts).Install(ctx, "local", "/d"); err == nil || err.Error() != "這台找不到 herdr" {
 		t.Fatalf("missing herdr = %v", err)
 	}

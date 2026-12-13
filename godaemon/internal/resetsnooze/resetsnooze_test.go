@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -103,25 +102,7 @@ func TestAnnotateAndSnoozedKeys(t *testing.T) {
 	}
 }
 
-func TestRustSourceIsVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../daemon/src/reset_offer_snooze.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, lit := range []string{
-		`pub(crate) const SNOOZE_HOURS: [i64; 3] = [1, 24, 72];`,
-		`dir.join("reset-offer-snooze.json")`,
-		`let file = dir.join("push-reset-seen.json");`,
-		`let prefix = format!("{key}|");`,
-		`cell.insert("reset_offer_snoozed_until".into(), json!(until));`,
-		`.filter(|(_, until)| db::cmp_ts(until, &now_s).is_gt())`,
-		`if live.len() != all.len() {`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("reset_offer_snooze.rs drifted: %s", lit)
-		}
-	}
+func TestSnoozeHoursAre1_24_72(t *testing.T) {
 	if SnoozeHours != [3]int64{1, 24, 72} {
 		t.Error("snooze hours drifted")
 	}

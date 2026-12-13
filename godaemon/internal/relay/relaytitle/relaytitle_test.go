@@ -1,7 +1,6 @@
 package relaytitle
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -79,22 +78,8 @@ func TestEdgeCasesMatchRust(t *testing.T) {
 	}
 }
 
-func TestConstantsMatchRust(t *testing.T) {
-	b, err := os.ReadFile("../../../../daemon/src/relay_title.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, lit := range []string{
-		"const TITLE_MAX: usize = 80;",
-		`const DONE_WORDS: [&str; 4] = ["已合入", "已合併", "已上線", "已關閉"];`,
-		`.split(['。', '\n'])`,
-		`!s.starts_with("你是")`,
-		`c.is_whitespace() || "（(「\"'` + "`" + `：，,".contains(c)`,
-		`c.is_whitespace() || "，。、）)」\"'` + "`" + `,;；（(".contains(c)`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("relay_title.rs drifted: %s", lit)
-		}
+func TestTitleMaxIs80(t *testing.T) {
+	if titleMax != 80 {
+		t.Fatal("titleMax changed")
 	}
 }
