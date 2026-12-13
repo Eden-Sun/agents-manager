@@ -194,7 +194,7 @@ func (r *Runner) scan(ctx context.Context, stmt, arg string, dst any) bool {
 		if !rows.Next() {
 			return rows.Err()
 		}
-		return rows.Scan(dst)
+		return rows.Scan(db.StrictDests(dst)...)
 	}) == nil
 }
 

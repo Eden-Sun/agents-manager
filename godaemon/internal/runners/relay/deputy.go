@@ -249,7 +249,7 @@ func (d *Deps) DeputySweep(ctx context.Context) {
 		for rs.Next() {
 			var p proj
 			var after sql.NullInt64
-			if err := rs.Scan(&p.id, &p.deputy, &after); err != nil {
+			if err := rs.Scan(db.StrictDests(&p.id, &p.deputy, &after)...); err != nil {
 				return err
 			}
 			if after.Valid {
@@ -323,7 +323,7 @@ func (d *Deps) redirect(ctx context.Context, managerID, deputyID string, after u
 		}
 		for rs.Next() {
 			var c cand
-			if err := rs.Scan(&c.id, &c.prompt); err != nil {
+			if err := rs.Scan(db.StrictDests(&c.id, &c.prompt)...); err != nil {
 				rs.Close()
 				return err
 			}
@@ -402,7 +402,7 @@ func (d *Deps) digest(ctx context.Context, managerID string) error {
 		for rs.Next() {
 			var r DigestRow
 			var from, e, reply sql.NullString
-			if err := rs.Scan(&r.ID, &from, &r.Text, &r.State, &e, &reply); err != nil {
+			if err := rs.Scan(db.StrictDests(&r.ID, &from, &r.Text, &r.State, &e, &reply)...); err != nil {
 				rs.Close()
 				return err
 			}
