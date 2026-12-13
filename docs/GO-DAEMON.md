@@ -3196,12 +3196,18 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 對照 Rust `daemon/src/runners/db_optimize.rs`：啟動先跑一次，之後每 24 小時一次；每次在同一條連線上先 `PRAGMA analysis_limit = 1000` 再 `PRAGMA optimize`，失敗只記 log、迴圈不停。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`（對應 Rust 的 `spawn_restartable`）。
 
 - 連線池：`db.OpenRW` 的 authorizer 拒絕帶參數的 PRAGMA，所以只能交給擁有 DB 的寫入者連線池；`TestTheGuardedWritePoolRefusesOptimizeSoTheOwnerPoolMustRunIt` 鎖住這個現況。
-- 未接線：shadow 期 Go 不擁有 DB，等 Go 接手寫入後再登記背景迴圈。Rust 端沒有測試，Go 測試是新補的守門。
+- 接線：`wireRunnersDB`（`wire_runners_loops.go`）用 `db.OpenMaintenance` 另開不經 authorizer 的維護連線池（live 開資料目錄，shadow 開 shadow 工作目錄；存在 `c.run.maintenance`，關機時關閉），登記成可重啟的背景迴圈 `db-optimize`。Rust 端沒有測試，Go 測試是新補的守門。
 ## SQLite 連線池飢餓偵測（#2544 缺口，`internal/runners/dbpool`）
 
 對照 Rust `daemon/src/runners/db_pool.rs`：每 30 秒看一次連線池，有閒置連線就跳過；沒有就在 5 秒內試取一條，取不到記 `sqlite_pool_health` 警告（`size`、`idle`、`max`、`waited_ms`，逾時的錯誤寫成 pool timed out），讓 DB 卡住的 runner 不必自己回報也看得出原因。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`。關機途中被取消的試取不記警告（Rust 用 `select` 直接丟掉試取，同樣不記）。
 
-- 未接線：等 Go 接手寫入、有自己的主連線池時登記背景迴圈。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+- 接線：`wireRunnersDB` 拿 daemon 的主連線池（`c.conn`）登記成可重啟的背景迴圈 `db-pool`。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+
+## 同一台主機大量 agent 不見的告警（#2544 缺口，`internal/goneburst`）
+
+對照 Rust `daemon/src/gone_burst.rs`（行為見 SPEC 的 `gone_burst`，#1884）：`Burst.AfterExit` 收單一 run 收成 exited 的證據，`Burst.AfterSweep` 收 `sweep_dead_panes` 一次掃掉的 run；從 stopping 收尾的、原因不在 `CountedReasons` 的都不算。同一台主機 30 秒內有 3 顆以上不同的頂層 bot 就由 `Store.Push` 寫一則 `agents_gone_burst` 的 `ops_alert`，落在維護時段（`Store.Spans`）裡的不算。
+
+- 未接線：`cmd` 沒有呼叫 `goneburst.New`，Go 的 run 收尾路徑也沒有呼叫 `AfterExit`／`AfterSweep`，所以目前 Go daemon 不會推這則告警。Rust 的呼叫點是 `daemon/src/app_ports_p8.rs` 的 `mark_run_exited`（`lifecycle::mark_run_exited_proved` 之後 `after_exit`）與 `runners/s6_l.rs` 的 `mark_run_exited`、`sweep_dead_panes`（`after_sweep`）；Go 的對應是 `queue.Service.MarkRunExited` 回傳的 `*ExitProof` 與各個收尾、掃描路徑，要逐一接上。
 
 ## P3 一次性 Claude API 呼叫與帳本（P3-5i，#2469，`internal/services/ai/claudeapi`）
 
@@ -3411,13 +3417,13 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.
   - `identitylogin.PreloginDeps`：`InUse`＝`upstreamupdate.Live.InUse`，`Snapshot`／`NoteInstalled`＝`upstreamupdate.Watch`，`Install` 是 `wire_hosts_prelogin.go` 的 `loginInstaller`（claude／codex／muse 走 `cliupdate.Service`、agy 走 agy install、grok 走自更新，對照 Rust `install_once`），由 `wireHostUpdates` 補進 `c.hostSvc.login` 後重新 `Configure`。
   - `toolinstall.Deps`：`Detect` 對照 Rust `detect_with_fence`（含寫基線與 `host_tools_installed` 後續），必須把主機換代回成 `tools.ErrSuperseded`；`Prompts`＝lifecycle 的 `Prompt`。
   - `quota.AgyLogout`：`Deps` 與額度 poller 用同一份 `AgyDeps`（同一把 `Locks`）。
-- 未涵蓋：Go 的 `tools` 登入／安裝指令與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、安裝回 400。
+- muse：`tools.IdentityLoginCommand`／`IdentityLogoutCommand` 給 `MUSE_NO_AUTO_UPDATE=1 muse login`／`muse logout`，`InstallShellCommand`／`InstallPrompt` 與 Rust `install_shell_command`／`install_prompt` 相同（官方安裝腳本、`muse login`）；`muse-claude` 不是可安裝或登入的 CLI，回 400。
 ## 身份的新增、刪除與同步（#2473、#2481，`internal/api/hostidentity`、`internal/runners/identitysync`）
 
 - `POST /api/identities`、`DELETE /api/identities/{name}`（P2 群組 `hostidentity`，`Configure` 前轉 Rust），對照 `daemon/src/api.rs` 的 `create_identity`／`delete_identity`。兩條都是 `policyUserOrAgm`：bot 要有總管角色；DELETE 另外放行 fleet operator（每次請求重讀名單）。handler 內各再驗一次。
 - 設定寫入走 `projection.Service.UpdateAndProject`。刪除先查使用中的 bot，再進寫入；中間被別的 bot 用上時由設定驗證擋下，回 409 `identity still used by bots`（`detail` 同 Rust），race 點 `delete_identity_after_check`。
 - 刪除後的順序：工具快取換成同名 shell 身份或移除 → 逐一清額度（原本有額度的才送 `quota_updated`，`quota: null`）→ 清該身份的模型快取 → `identities_changed`。
-- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds` 還沒有 `muse`，`kind: muse` 在 Go 回 400。
+- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds`＝`config.ProbedCLIKinds`，收 `muse`、不收 `muse-claude`，所以 `kind: muse` 可新增，`kind: muse-claude` 回 400（`kind must be claude, codex, grok, agy or muse`）。
 - `GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`（只限 User），對照 `daemon/src/identity_sync.rs`。只同步 alias 與目錄，不讀、不寫、不回傳憑證；可同步的名字是 `cc`／`co`／`gk` 加 0–6 與 `ag1`–`ag6`。探測與寫入腳本是 `probe.sh`、`helper.py`（`go:embed`，與 Rust 的 `PROBE`／`HELPER` 逐字相同），請求走 stdin，先備份 rc、語法檢查過才換檔。
 - 同一台主機的套用由每台一把的鎖排隊；取得鎖後才取主機圍籬與探測。遠端寫入開始後脫離請求生命週期，不會因呼叫端斷線停在「alias 寫了、設定檔沒寫」。
 - 接線條件：`Configure` 需要 `Runtime` 全部欄位，其中 `Sync`＝`identitysync.New(Deps)`，`HostChanged` 接 `hostwire.HostChanges.HostChanged`，`ForgetModels(name)`＝`runaux.ModelsCache.ForgetIdentity`（清掉 `host/kind/identity` 第三段等於該名字的項目）。`cmd` 接線在 `wire_hosts_identity.go`：`identitysync.Service` 一律建好（`c.hostIDs.sync`），`Quotas` 要 `c.run.quotaStore`，它建起來之前不 `Configure`，整組轉 Rust。
