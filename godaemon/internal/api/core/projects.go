@@ -323,6 +323,11 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 		return nil, err
 	}
 	defer done()
+	if relocate != nil {
+		if err := rt.Relocator.Begin(ctx, id, relocate); err != nil {
+			return nil, err
+		}
+	}
 	if err := rt.Config.PatchProject(ctx, id, patch); err != nil {
 		if errors.Is(err, ErrNoProject) {
 			return nil, notFound("project")
@@ -336,8 +341,9 @@ func patchProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string
 			defer cancelRestore()
 			if restore := rt.Config.RestoreProjectPath(restoreCtx, id, *relocate); restore != nil {
 				slog.Error("restoring the old project path failed", "project_id", id, "error", restore)
-				return nil, upMsg(err.Error() + "；還原也失敗，設定與資料庫可能不一致")
+				return nil, upMsg(err.Error() + "；還原也失敗，設定與資料庫可能不一致；重送同一個路徑或重啟 daemon 會把資料庫接著搬完")
 			}
+			rt.Relocator.Abandon(restoreCtx, *relocate, "config.toml was restored to the old path")
 			return nil, upMsg(err.Error())
 		}
 		slog.Warn("project path changed", "project_id", id, "old", relocate.Old, "new", relocate.New)

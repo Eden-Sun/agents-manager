@@ -50,6 +50,7 @@ type BootRecovery interface {
 	RecoverRestartIntents(ctx context.Context, host string)
 	RecoverDeleteIntents(ctx context.Context, host string)
 	RecoverPromoteIntents(ctx context.Context, host string)
+	RecoverRelocateIntents(ctx context.Context, host string)
 	ResumeAfterBoot(ctx context.Context, host string)
 }
 
@@ -542,6 +543,7 @@ func (r *Runner) AutostartAfterReconcile(ctx context.Context, host string, recon
 	r.deps.Boot.RecoverRestartIntents(ctx, host)
 	r.deps.Boot.RecoverDeleteIntents(ctx, host)
 	r.deps.Boot.RecoverPromoteIntents(ctx, host)
+	r.deps.Boot.RecoverRelocateIntents(ctx, host)
 	claim, ok := r.beginClaim(host)
 	if !ok {
 		slog.Info("autostart already ran for this host in this daemon's lifetime; not restarting stopped bots", "host", host)
