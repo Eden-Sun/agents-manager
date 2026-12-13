@@ -817,7 +817,19 @@ func (s *Service) waitReady(ctx context.Context, bot db.Bot, runID ports.RunID, 
 	checked := false
 	var lastCheck ports.MonoTime
 	for {
+		asked := s.d.Clock.MonoNow()
 		info, err := client.AgentWaitReady(bot.Kind, paneID, until, 1_000)
+		if s.d.Clock.Since(asked) < 500*time.Millisecond && (err != nil || !readyStatus(until, info.AgentStatus.Normalized())) {
+			if got, gerr := client.AgentGet(paneID); gerr != nil || got == nil {
+				if err == nil {
+					err = errors.New("agent is gone")
+				}
+				return "", nil, err
+			}
+			if serr := s.sleep(ctx, time.Second); serr != nil {
+				return "", nil, serr
+			}
+		}
 		if err == nil {
 			if st := info.AgentStatus.Normalized(); readyStatus(until, st) {
 				return st, lcaux.HerdrSessionID(info), nil

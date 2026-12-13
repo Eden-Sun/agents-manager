@@ -19,6 +19,7 @@ type readyFake struct {
 	timeouts []uint64
 	script   func(call int) (herdr.AgentInfo, error)
 	get      func() (*herdr.AgentInfo, error)
+	instant  bool
 }
 
 func (f *readyFake) WorkspaceGet(string) (*herdr.WorkspaceInfo, error) { return nil, nil }
@@ -44,7 +45,9 @@ func (f *readyFake) AgentGet(string) (*herdr.AgentInfo, error) {
 func (f *readyFake) AgentWaitReady(_ string, _ string, _ []herdr.AgentStatus, timeoutMS uint64) (herdr.AgentInfo, error) {
 	f.waits++
 	f.timeouts = append(f.timeouts, timeoutMS)
-	f.clock.Advance(time.Second)
+	if !f.instant {
+		f.clock.Advance(time.Second)
+	}
 	return f.script(f.waits)
 }
 func (f *readyFake) AgentSendKeys(string, []string) error { return nil }
@@ -210,5 +213,43 @@ func TestWaitReadyClaudeWithoutScreenHookKeepsSingleWait(t *testing.T) {
 	}
 	if fake.waits != 1 || fake.timeouts[0] != 60_000 {
 		t.Fatalf("waits = %d timeouts = %v, want one 60s wait", fake.waits, fake.timeouts)
+	}
+}
+
+func TestWaitReadyInstantErrorsDoNotSpin(t *testing.T) {
+	bot := db.Bot{ID: "b1", Name: "k8", Kind: "claude"}
+	failing := func(int) (herdr.AgentInfo, error) { return herdr.AgentInfo{}, errors.New("connection refused") }
+	for _, tc := range []struct {
+		name     string
+		gone     bool
+		maxWaits int
+	}{{"herdr unreachable", true, 5}, {"agent still there", false, 90}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, "")
+			clock := e.svc.d.Clock.(*portstest.FakeClock)
+			done := make(chan struct{})
+			defer close(done)
+			go func() {
+				for {
+					select {
+					case <-done:
+						return
+					case <-time.After(time.Millisecond):
+						clock.Advance(time.Second)
+					}
+				}
+			}()
+			fake := &readyFake{clock: clock, instant: true, script: failing}
+			if tc.gone {
+				fake.get = func() (*herdr.AgentInfo, error) { return nil, errors.New("connection refused") }
+			}
+			e.svc.d.ScreenProvesIdle = func(context.Context, db.Run) bool { return false }
+			if _, _, err := e.svc.waitReady(context.Background(), bot, "r1", fake, "pane-1", readyUntil()); err == nil {
+				t.Fatal("want an error")
+			}
+			if fake.waits > tc.maxWaits {
+				t.Fatalf("waits = %d, want at most %d", fake.waits, tc.maxWaits)
+			}
+		})
 	}
 }
