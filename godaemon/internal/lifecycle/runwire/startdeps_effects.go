@@ -64,7 +64,7 @@ func (e LaunchEffects) AgyClone(ctx context.Context, bot db.Bot, host, from, cwd
 	if e.AgyCopies == nil {
 		return start.AgyCopy{Code: "not_wired", Cause: ErrNotWired.Error()}
 	}
-	id, err := e.AgyCopies.CloneConversation(ctx, host, bot.Identity, from, &cwd)
+	id, release, err := e.AgyCopies.CloneRegistered(ctx, agycopy.Owner{BotID: bot.ID, Host: host, Identity: bot.Identity, Purpose: "run", RunID: &runID}, from, &cwd)
 	if err != nil {
 		code := "base_fork_failed"
 		if agycopy.IsSQLite3Missing(err) {
@@ -72,6 +72,7 @@ func (e LaunchEffects) AgyClone(ctx context.Context, bot db.Bot, host, from, cwd
 		}
 		return start.AgyCopy{Code: code, Cause: err.Error()}
 	}
+	defer release()
 	err = e.Store.Write(ctx, func(q db.CoreConn) error {
 		return agycopy.RecordCopy(ctx, q, id, bot.ID, host, bot.Identity, "run", &runID)
 	})

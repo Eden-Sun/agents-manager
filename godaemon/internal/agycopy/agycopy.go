@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -174,34 +175,115 @@ func IsSQLite3Missing(err error) bool {
 	return err != nil && strings.HasPrefix(err.Error(), SQLite3Missing)
 }
 
-func (s *Service) CloneConversation(ctx context.Context, host string, identity *string, src string, cwd *string) (string, error) {
+func (s *Service) siteForCopy(ctx context.Context, host string, identity *string, src string) (site, error) {
 	if !transcript.AgyValidSessionID(src) {
-		return "", fmt.Errorf("bad conversation id `%s`", src)
+		return site{}, fmt.Errorf("bad conversation id `%s`", src)
 	}
 	t, ok := s.site(ctx, host, identity)
 	if !ok {
-		return "", fmt.Errorf("agy home on `%s` is unknown or the host is not connected", host)
+		return site{}, fmt.Errorf("agy home on `%s` is unknown or the host is not connected", host)
+	}
+	return t, nil
+}
+
+func (s *Service) CloneConversation(ctx context.Context, host string, identity *string, src string, cwd *string) (string, error) {
+	t, err := s.siteForCopy(ctx, host, identity, src)
+	if err != nil {
+		return "", err
 	}
 	next := NewConversationID()
+	if err := s.cloneInto(ctx, t, src, next, cwd); err != nil {
+		return "", err
+	}
+	return next, nil
+}
+
+type Owner struct {
+	BotID    string
+	Host     string
+	Identity *string
+	Purpose  string
+	RunID    *string
+}
+
+var held = struct {
+	sync.Mutex
+	ids map[string]struct{}
+}{ids: map[string]struct{}{}}
+
+func hold(id string) func() {
+	held.Lock()
+	held.ids[id] = struct{}{}
+	held.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			held.Lock()
+			delete(held.ids, id)
+			held.Unlock()
+		})
+	}
+}
+
+func (s *Service) CloneRegistered(ctx context.Context, o Owner, src string, cwd *string) (string, func(), error) {
+	t, err := s.siteForCopy(ctx, o.Host, o.Identity, src)
+	if err != nil {
+		return "", func() {}, err
+	}
+	next := NewConversationID()
+	release := hold(next)
+	if err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, "INSERT INTO agy_conversation_copies (id, bot_id, host, identity, purpose, run_id, created_at) VALUES (?,?,?,?,?,?,'')",
+			next, o.BotID, o.Host, o.Identity, o.Purpose, o.RunID)
+		return err
+	}); err != nil {
+		release()
+		return "", func() {}, err
+	}
+	if err := s.cloneInto(ctx, t, src, next, cwd); err != nil {
+		s.discard(ctx, t, next)
+		release()
+		return "", func() {}, err
+	}
+	return next, release, nil
+}
+
+func (s *Service) discard(ctx context.Context, t site, id string) {
+	out, err := s.runOn(ctx, t, RemoveScript(t.agyDir, []string{id}))
+	if err != nil {
+		slog.Warn("agy copy: a failed copy could not be removed yet; the sweep will retry", "host", t.host, "id", id, "error", err)
+		return
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if rest, ok := strings.CutPrefix(line, goneMark); ok && strings.TrimSpace(rest) == id {
+			if err := s.forget(ctx, id); err != nil {
+				slog.Warn("agy copy: a removed copy is still registered; the sweep will retry", "id", id, "error", err)
+			}
+			return
+		}
+	}
+}
+
+func (s *Service) cloneInto(ctx context.Context, t site, src, next string, cwd *string) error {
 	out, err := s.runOn(ctx, t, CloneScript(t.agyDir, src, next))
 	if err != nil {
-		return "", sqlite3Missing(host, err)
+		return sqlite3Missing(t.host, err)
 	}
 	if strings.Contains(out, sqlite3Mark) {
-		return "", sqlite3Missing(host, errors.New(out))
+		return sqlite3Missing(t.host, errors.New(out))
 	}
 	if !strings.Contains(out, cloneOK) {
-		return "", fmt.Errorf("conversation copy did not finish: %s", strings.TrimSpace(out))
+		return fmt.Errorf("conversation copy did not finish: %s", strings.TrimSpace(out))
 	}
 	if cwd == nil || strings.TrimSpace(*cwd) == "" {
-		return next, nil
+		return nil
 	}
 	dir := strings.TrimSpace(*cwd)
 	if err := s.retarget(ctx, t, strings.TrimRight(t.agyDir, "/")+"/conversations/"+next+".db", dir); err != nil {
 		_, _ = s.runOn(ctx, t, RemoveScript(t.agyDir, []string{next}))
-		return "", &contextError{msg: fmt.Sprintf("could not move the copied conversation `%s` to `%s`", next, dir), cause: err}
+		return &contextError{msg: fmt.Sprintf("could not move the copied conversation `%s` to `%s`", next, dir), cause: err}
 	}
-	return next, nil
+	return nil
 }
 
 func (s *Service) retarget(ctx context.Context, t site, dbPath, cwd string) error {
@@ -262,13 +344,16 @@ type copyRow struct {
 const sqlStaleCopies = `SELECT c.id, c.host, c.identity FROM agy_conversation_copies c LEFT JOIN bots b ON b.id = c.bot_id
           WHERE (?1 IS NULL OR c.bot_id = ?1)
             AND (b.id IS NULL OR b.deleted_at IS NOT NULL
+              OR c.created_at = ''
               OR (c.purpose = 'base' AND NOT EXISTS (SELECT 1 FROM bot_base_snapshots s WHERE s.bot_id = c.bot_id AND s.session_id = c.id))
               OR (c.purpose = 'run'
-                  AND c.id <> (SELECT n.id FROM agy_conversation_copies n WHERE n.bot_id = c.bot_id AND n.purpose = 'run' ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)
+                  AND c.id <> (SELECT n.id FROM agy_conversation_copies n WHERE n.bot_id = c.bot_id AND n.purpose = 'run' AND n.created_at <> '' ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1)
                   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.state = 'running' AND r.ended_at IS NULL AND (r.native_session_id = c.id OR r.resume_session_id = c.id))))`
 
 func (s *Service) staleCopies(ctx context.Context, botID *string) ([]copyRow, error) {
 	var out []copyRow
+	held.Lock()
+	defer held.Unlock()
 	err := s.d.Store.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, sqlStaleCopies, botID)
 		if err != nil {
@@ -280,7 +365,9 @@ func (s *Service) staleCopies(ctx context.Context, botID *string) ([]copyRow, er
 			if err := rows.Scan(&c.id, &c.host, &c.identity); err != nil {
 				return err
 			}
-			out = append(out, c)
+			if _, busy := held.ids[c.id]; !busy {
+				out = append(out, c)
+			}
 		}
 		return rows.Err()
 	})

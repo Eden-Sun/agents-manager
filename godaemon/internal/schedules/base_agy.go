@@ -28,7 +28,7 @@ const (
 )
 
 type AgyCopies interface {
-	CloneConversation(ctx context.Context, host string, identity *string, src string, cwd *string) (string, error)
+	CloneRegistered(ctx context.Context, owner agycopy.Owner, src string, cwd *string) (string, func(), error)
 	SweepCopies(ctx context.Context, botID *string) (int, error)
 }
 
@@ -64,7 +64,7 @@ func (b *BaseService) Missing() []string {
 	return out
 }
 
-func (b *BaseService) copyAgy(ctx context.Context, bot *db.Bot, src string) (copied, host string, e *apierr.Error) {
+func (b *BaseService) copyAgy(ctx context.Context, bot *db.Bot, src string) (copied, host string, release func(), e *apierr.Error) {
 	var project *db.Project
 	if err := b.store.Read(func(q db.CoreConn) (err error) {
 		if host, err = db.BotHost(ctx, q, bot.ID); err != nil {
@@ -73,22 +73,22 @@ func (b *BaseService) copyAgy(ctx context.Context, bot *db.Bot, src string) (cop
 		project, err = db.Fetch[db.Project](ctx, q, bot.ProjectID)
 		return err
 	}); err != nil {
-		return "", "", dbErr(err)
+		return "", "", nil, dbErr(err)
 	}
 	var cwd *string
 	if project != nil {
 		c := start.BotCwd(*bot, *project)
 		cwd = &c
 	}
-	copied, err := b.agy.Copies.CloneConversation(ctx, host, bot.Identity, src, cwd)
+	copied, release, err := b.agy.Copies.CloneRegistered(ctx, agycopy.Owner{BotID: bot.ID, Host: host, Identity: bot.Identity, Purpose: "base"}, src, cwd)
 	if err != nil {
 		reason := "base_snapshot_copy_failed"
 		if agycopy.IsSQLite3Missing(err) {
 			reason = agycopy.SQLite3Missing
 		}
-		return "", "", conflict(map[string]any{"error": "conflict", "reason": reason, "bot_id": bot.ID, "host": host, "cause": err.Error()})
+		return "", "", nil, conflict(map[string]any{"error": "conflict", "reason": reason, "bot_id": bot.ID, "host": host, "cause": err.Error()})
 	}
-	return copied, host, nil
+	return copied, host, release, nil
 }
 
 func (b *BaseService) spawnSweep(botID string) {

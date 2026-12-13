@@ -1249,3 +1249,120 @@ func TestBrainCloneNeitherOverwritesNorRemovesAConcurrentFile(t *testing.T) {
 	}
 	assertMissing(t, dbFile(e.home, "target"))
 }
+
+func (e *env) pending() string {
+	e.t.Helper()
+	return query(e.t, e.file, "SELECT COALESCE(group_concat(id || '/' || bot_id || '/' || purpose || '/' || COALESCE(run_id, '-'), ' '), '') FROM agy_conversation_copies WHERE created_at = ''")
+}
+
+func TestACopyIsOnFileBeforeItIsMadeAndAnUnrecordedOneIsSweptLater(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	seen, swept := "", -1
+	e.exec.before = func(cmd string) {
+		if strings.Contains(cmd, "agy_copy_files clone-brain") && swept < 0 {
+			seen = e.pending()
+			swept = e.sweep(nil)
+		}
+	}
+	run := "r9"
+	id, release, err := e.s.CloneRegistered(context.Background(), Owner{BotID: "ag", Host: "local", Purpose: "run", RunID: &run}, srcID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec.before = nil
+	if seen != id+"/ag/run/r9" || swept != 0 {
+		t.Fatalf("the copy must be on file, and spared, while it is made: %q swept=%d", seen, swept)
+	}
+	if n := e.sweep(nil); n != 0 || len(e.onDisk(id)) != 1 {
+		t.Fatalf("a copy not yet recorded must be spared while its caller holds it: %d", n)
+	}
+	release()
+	release()
+	if n := e.sweep(nil); n != 1 || len(e.onDisk(id)) != 0 || e.registered() != nil {
+		t.Fatalf("a copy left unrecorded is removed by the next sweep: %d %v %v", n, e.onDisk(id), e.registered())
+	}
+}
+
+func TestARecordedCopyIsKeptAfterItIsReleased(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	run := "r1"
+	id, release, err := e.s.CloneRegistered(context.Background(), Owner{BotID: "ag", Host: "local", Purpose: "run", RunID: &run}, srcID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.Write(context.Background(), func(q db.CoreConn) error {
+		return RecordCopy(context.Background(), q, id, "ag", "local", nil, "run", &run)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if n := e.sweep(nil); n != 0 || len(e.onDisk(id)) != 1 || e.pending() != "" {
+		t.Fatalf("the newest recorded run copy stays: %d %q", n, e.pending())
+	}
+}
+
+func TestAFailedCopyIsRemovedOrLeftForTheSweep(t *testing.T) {
+	e := newEnv(t)
+	conversation(t, e.home, srcID, "")
+	timedOut := errors.New("ssh timed out")
+	e.exec.before = func(cmd string) {
+		if strings.Contains(cmd, "agy_copy_files clone-brain") {
+			if _, err := e.exec.HostExecPort.Exec(context.Background(), ports.HostFence{HostID: "local"}, cmd, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	e.exec.fail = func(cmd string) error {
+		if strings.Contains(cmd, "agy_copy_files clone-brain") {
+			return timedOut
+		}
+		return nil
+	}
+	if id, _, err := e.s.CloneRegistered(context.Background(), Owner{BotID: "ag", Host: "local", Purpose: "base"}, srcID, nil); !errors.Is(err, timedOut) || id != "" {
+		t.Fatalf("%q %v", id, err)
+	}
+	e.onlySourceLeft()
+	if got := e.registered(); got != nil {
+		t.Fatalf("a copy confirmed removed is forgotten: %v", got)
+	}
+	e.exec.fail = func(cmd string) error { return timedOut }
+	e.exec.before = func(cmd string) {
+		if strings.Contains(cmd, "agy_copy_files clone-brain") {
+			if _, err := e.exec.HostExecPort.Exec(context.Background(), ports.HostFence{HostID: "local"}, cmd, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, _, err := e.s.CloneRegistered(context.Background(), Owner{BotID: "ag", Host: "local", Purpose: "base"}, srcID, nil); !errors.Is(err, timedOut) {
+		t.Fatal(err)
+	}
+	left := e.registered()
+	if len(left) != 1 || len(e.onDisk(left...)) != 1 || e.pending() != left[0]+"/ag/base/-" {
+		t.Fatalf("a copy that could not be removed stays on file: %v %q", left, e.pending())
+	}
+	e.exec.fail, e.exec.before = nil, nil
+	if n := e.sweep(nil); n != 1 || len(e.onDisk(left...)) != 0 || e.registered() != nil {
+		t.Fatalf("the sweep removes it once the host answers: %d", n)
+	}
+	e.onlySourceLeft()
+}
+
+func TestAnUnfinishedRunCopyDoesNotDisplaceTheLastRecordedOne(t *testing.T) {
+	e := newEnv(t)
+	for _, id := range []string{"run-done", "run-half"} {
+		conversation(t, e.home, id, "")
+	}
+	e.register("run-done", "ag", "local", nil, "run", "2026-01-01T00:00:00.000Z")
+	e.register("run-half", "ag", "local", nil, "run", "")
+	if n := e.sweep(nil); n != 1 {
+		t.Fatalf("removed %d", n)
+	}
+	if got := e.onDisk("run-done", "run-half"); !reflect.DeepEqual(got, []string{"run-done"}) {
+		t.Fatalf("on disk: %v", got)
+	}
+	if got := e.registered(); !reflect.DeepEqual(got, []string{"run-done"}) {
+		t.Fatalf("registered: %v", got)
+	}
+}
