@@ -1,0 +1,2780 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "agents-manager daemon: core read endpoints",
+    "version": "0.1.0",
+    "description": "OpenAPI trial for #2582 step 3. Covers the five read endpoints the web UI depends on most. Schemas describe what the Go daemon sends today; objects are closed (additionalProperties: false) unless marked open, so an added, renamed or removed field fails TestOpenAPITrial in godaemon/cmd/agents-managerd-go. Only the JSON Schema keywords that test understands are allowed: type, enum, properties, required, additionalProperties, items, oneOf, $ref, description."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:7788"
+    }
+  ],
+  "security": [
+    {
+      "uiToken": []
+    },
+    {
+      "botToken": [],
+      "botId": []
+    }
+  ],
+  "paths": {
+    "/api/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "UI bootstrap: the UI token and port. Loopback/Host/Origin guarded, no principal needed.",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Token for the web UI.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/state": {
+      "get": {
+        "operationId": "getState",
+        "summary": "Everything the sidebar and chat need to render, polled on reconnect.",
+        "responses": {
+          "200": {
+            "description": "User principals get State; bot principals get StateScoped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/State"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StateScoped"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/bots/{id}/messages": {
+      "get": {
+        "operationId": "getBotMessages",
+        "summary": "One page of a bot's conversation, newest last, with the turns those messages belong to.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Message id; returns messages older than it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "turn_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "user",
+                "assistant",
+                "system"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/panes": {
+      "get": {
+        "operationId": "getPanes",
+        "summary": "Shell and service panes the daemon tracks (not agent panes).",
+        "parameters": [
+          {
+            "name": "unowned",
+            "in": "query",
+            "description": "1 or true: only panes no bot or project owns.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tracked panes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaneList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/quota": {
+      "get": {
+        "operationId": "getQuota",
+        "summary": "Cached quota readings per kind, identity and host.",
+        "parameters": [
+          {
+            "name": "refresh",
+            "in": "query",
+            "description": "1, true or yes: probe first (user and AGM roles only).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quota snapshot.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quota"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "uiToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-AM-Token"
+      },
+      "botId": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-AM-Bot-Id"
+      },
+      "botToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-AM-Bot-Token"
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "No valid principal.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Principal is known but not allowed here (user_only, bot_resource_scope, restricted_bot, service scope, child scope).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The named resource does not exist.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "description": "Error body. Only `error` is always present; the other fields depend on the refusal. Open on purpose: handlers add context fields.",
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "bot_id": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": true
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port",
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "Turn": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "web",
+              "external"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_flight",
+              "completed",
+              "completed_fallback",
+              "failed"
+            ]
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ok",
+              "unknown",
+              "failed"
+            ]
+          },
+          "client_request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "native_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "native_turn_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_verified": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "auto_resend": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "awaits_start": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "awaits_idle": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "start_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "queue_class": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "relay",
+              "daemon",
+              null
+            ]
+          }
+        },
+        "required": [
+          "auto_resend",
+          "awaits_idle",
+          "awaits_start",
+          "client_request_id",
+          "completed_at",
+          "conversation_id",
+          "created_at",
+          "delivery",
+          "delivery_verified",
+          "id",
+          "native_session_id",
+          "native_turn_id",
+          "origin",
+          "queue_class",
+          "run_id",
+          "start_error",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ReplyQuote": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "quote",
+          "when",
+          "who"
+        ],
+        "additionalProperties": false
+      },
+      "LedgerItem": {
+        "description": "Ledger item attached to the message it came from. Open: the stored row carries more columns than the web reads.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "code_no": {
+            "type": "integer"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "source_message_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ordinal": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "owner_bot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliverable": {
+            "type": "string"
+          },
+          "next_step": {
+            "type": "string"
+          },
+          "wait_for": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "merged_into_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "close_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deploy_sha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deploy_state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "live"
+            ]
+          },
+          "version": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "code_no",
+          "id",
+          "project_id",
+          "status",
+          "title",
+          "updated_at",
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant",
+              "system"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "web",
+              "hook",
+              "transcript",
+              "terminal_fallback",
+              "system",
+              "share"
+            ]
+          },
+          "incomplete": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "terminal_snapshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attachments_json": {
+            "description": "JSON text of the attachment list, not a parsed array.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "relay_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "relay_unverified": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rewound_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_via": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "send_now",
+              "supplement",
+              null
+            ]
+          },
+          "keep_warm": {
+            "type": "boolean"
+          },
+          "reply_quote": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReplyQuote"
+              }
+            ]
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "relay_from_name": {
+            "type": "string"
+          },
+          "relay_from_deleted": {
+            "type": "boolean"
+          },
+          "relay_from_project_id": {
+            "type": "string"
+          },
+          "via_cluster": {
+            "type": "string"
+          },
+          "assignee_name": {
+            "type": "string"
+          },
+          "assignee_bot_id": {
+            "type": "string"
+          },
+          "ledger_items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerItem"
+            }
+          }
+        },
+        "required": [
+          "attachments_json",
+          "content",
+          "conversation_id",
+          "created_at",
+          "id",
+          "incomplete",
+          "keep_warm",
+          "relay_from",
+          "relay_unverified",
+          "reply_quote",
+          "rewound_at",
+          "role",
+          "sent_via",
+          "seq",
+          "source",
+          "terminal_snapshot",
+          "turn_id",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "MessagesPage": {
+        "type": "object",
+        "properties": {
+          "bot_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Turn"
+            }
+          }
+        },
+        "required": [
+          "bot_id",
+          "conversation_id",
+          "has_more",
+          "messages",
+          "turns"
+        ],
+        "additionalProperties": false
+      },
+      "Pane": {
+        "type": "object",
+        "properties": {
+          "pane_id": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tab_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "shell",
+              "service"
+            ]
+          },
+          "owner_bot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "foreground": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "listen_ports": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "last_output_at": {
+            "type": "string"
+          },
+          "first_seen": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string"
+          },
+          "gc_optin": {
+            "type": "boolean"
+          },
+          "owned_by": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "user",
+              "none"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scratch": {
+            "type": "boolean"
+          },
+          "orphaned": {
+            "type": "boolean"
+          },
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "alias",
+          "cwd",
+          "first_seen",
+          "foreground",
+          "gc_optin",
+          "host",
+          "kind",
+          "label",
+          "last_output_at",
+          "last_seen",
+          "listen_ports",
+          "orphaned",
+          "owned_by",
+          "owner_bot_id",
+          "pane_id",
+          "project_id",
+          "purpose",
+          "read_only",
+          "scratch",
+          "tab_id",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      },
+      "PaneList": {
+        "type": "object",
+        "properties": {
+          "panes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Pane"
+            }
+          }
+        },
+        "required": [
+          "panes"
+        ],
+        "additionalProperties": false
+      },
+      "QuotaWindow": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "used_pct": {
+            "type": "number"
+          },
+          "resets_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "low": {
+            "type": "boolean"
+          },
+          "critical": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "critical",
+          "low",
+          "observed_at",
+          "resets_at",
+          "used_pct"
+        ],
+        "additionalProperties": false
+      },
+      "KindQuota": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "five_hour": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "seven_day": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "fable": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "argon_weekly": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "claude_gpt_five_hour": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "claude_gpt_weekly": {
+            "$ref": "#/components/schemas/QuotaWindow"
+          },
+          "reset_credits": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "available": {
+                "type": "integer"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credits": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "granted_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "expires_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "expires_at",
+                    "granted_at",
+                    "id",
+                    "status",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "available",
+              "credits",
+              "expires_at",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "limit_hit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "at": {
+                "type": "string"
+              },
+              "bucket": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "bucket",
+              "message",
+              "until"
+            ],
+            "additionalProperties": false
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "error_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "reset_offer_snoozed_until": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "fable",
+          "five_hour",
+          "host",
+          "limit_hit",
+          "plan",
+          "reset_credits",
+          "seven_day",
+          "source",
+          "stale",
+          "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "Quota": {
+        "description": "Cached quota per key: `<kind>` or `<kind>:<identity>` for the local host, `<host>/<kind>[:<identity>]` for remote hosts. A known key with no reading yet is null.",
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/KindQuota"
+            }
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "additionalProperties": false
+      },
+      "Run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bot_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "running",
+              "stopping",
+              "stopped",
+              "exited"
+            ]
+          },
+          "agent_status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "working",
+              "blocked",
+              "unknown"
+            ]
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pane_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tab_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "adopted": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "herdr_session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_line": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_json": {
+            "description": "JSON text of the last status line payload, not a parsed object.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "update_notice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_effort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_fast": {
+            "description": "0, 1 or null.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "runtime_identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runtime_role_policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "daemon_url_injected": {
+            "description": "0 or 1.",
+            "type": "integer"
+          },
+          "turn_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "terminal_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "native_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transcript_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_read_revision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_read_tail_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resume_session_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resume_outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_status_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subagent_json": {
+            "description": "JSON text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "launch_rev": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live_rev": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "codex_instant_interrupt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "agy_send_now": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cli_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identity_recovery_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "composer_unreadable": {
+            "type": "boolean"
+          },
+          "background_jobs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "background_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "background_secs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "background_stuck": {
+            "type": "boolean"
+          },
+          "agy_waiting": {
+            "description": "null, or the agy wait marker (open object)."
+          },
+          "background_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "hook",
+              null
+            ]
+          },
+          "background_tasks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {}
+          },
+          "session_crons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {}
+          },
+          "blocked_reason": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "text"
+            ],
+            "additionalProperties": true
+          },
+          "prompt_suggestion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "compacting_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turn_error_kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_api_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cache_ttl_secs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cache_compacted": {
+            "type": "boolean"
+          },
+          "cache_kept_warm_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keep_warm_skip": {
+            "type": "boolean"
+          },
+          "keep_warm_replied_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prompt_cache": {
+            "description": "null, or the prompt cache estimate (open object)."
+          },
+          "send_now_supported": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adopted",
+          "agent_name",
+          "agent_status",
+          "agent_status_since",
+          "agent_title",
+          "agy_send_now",
+          "agy_waiting",
+          "background_jobs",
+          "background_secs",
+          "background_since",
+          "background_source",
+          "background_stuck",
+          "background_tasks",
+          "blocked_reason",
+          "bot_id",
+          "cache_compacted",
+          "cache_kept_warm_at",
+          "cache_ttl_secs",
+          "cli_version",
+          "codex_instant_interrupt",
+          "compacting_since",
+          "composer_unreadable",
+          "daemon_url_injected",
+          "ended_at",
+          "herdr_session",
+          "id",
+          "identity_recovery_reason",
+          "keep_warm_replied_at",
+          "keep_warm_skip",
+          "last_api_at",
+          "last_read_revision",
+          "last_read_tail_hash",
+          "launch_rev",
+          "live_rev",
+          "native_session_id",
+          "pane_id",
+          "prompt_cache",
+          "prompt_suggestion",
+          "resume_outcome",
+          "resume_session_id",
+          "runtime_effort",
+          "runtime_fast",
+          "runtime_identity",
+          "runtime_model",
+          "runtime_role_policy",
+          "send_now_supported",
+          "session_crons",
+          "started_at",
+          "state",
+          "status_json",
+          "status_line",
+          "subagent_json",
+          "tab_id",
+          "terminal_id",
+          "transcript_path",
+          "turn_error",
+          "turn_error_kind",
+          "update_notice",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      },
+      "Bot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "grok",
+              "agy",
+              "muse",
+              "claude-api",
+              "openai-api"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "manager",
+              "executor",
+              "advisor",
+              "specialist",
+              "scheduler",
+              null
+            ]
+          },
+          "runtime_role_policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "daemon_url_pending": {
+            "type": "boolean"
+          },
+          "role_pending": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fast": {
+            "type": "boolean"
+          },
+          "autostart": {
+            "type": "boolean"
+          },
+          "inject_hooks": {
+            "type": "boolean"
+          },
+          "auto_approve": {
+            "type": "boolean"
+          },
+          "managed_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "child"
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "primary_position": {
+            "type": "integer"
+          },
+          "manager_use": {
+            "type": "boolean"
+          },
+          "track": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit_hit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "bucket": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "bucket",
+              "message",
+              "until"
+            ],
+            "additionalProperties": false
+          },
+          "runtime_override": {
+            "description": "null, or the bot's runtime override settings (open object)."
+          },
+          "needs_restart": {
+            "type": "boolean"
+          },
+          "live_apply_deferred": {
+            "type": "boolean"
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "share_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "restricted",
+              "trusted",
+              null
+            ]
+          },
+          "share_enabled": {
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Run"
+              }
+            ]
+          },
+          "preview": {
+            "description": "null, or the preview server state (open object)."
+          },
+          "asleep": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "since": {
+                "type": "string"
+              },
+              "idle_minutes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "idle_minutes",
+              "since"
+            ],
+            "additionalProperties": false
+          },
+          "queued_turn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Turn"
+              }
+            ]
+          },
+          "lamp": {
+            "type": "string",
+            "enum": [
+              "disconnected",
+              "offline",
+              "starting",
+              "stopping",
+              "idle",
+              "working",
+              "blocked",
+              "unknown"
+            ]
+          },
+          "auto_low_priority": {
+            "type": "boolean"
+          },
+          "low_priority": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "waiting": {
+                "type": "boolean"
+              },
+              "exhausted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "active",
+              "exhausted",
+              "until",
+              "waiting"
+            ],
+            "additionalProperties": false
+          },
+          "policy_pending": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled": {
+            "type": "boolean"
+          },
+          "parent_bot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "persona": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "identity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "env": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "herdr_session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "create_request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread": {
+            "type": "integer"
+          },
+          "read_mark": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "at",
+              "id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "agent_name",
+          "args",
+          "asleep",
+          "auto_approve",
+          "auto_low_priority",
+          "autostart",
+          "cluster",
+          "create_request_id",
+          "cwd",
+          "daemon_url_pending",
+          "effort",
+          "env",
+          "fast",
+          "herdr_session",
+          "id",
+          "identity",
+          "inject_hooks",
+          "kind",
+          "lamp",
+          "limit_hit",
+          "live_apply_deferred",
+          "low_priority",
+          "managed_by",
+          "manager_use",
+          "model",
+          "name",
+          "needs_restart",
+          "parent_bot_id",
+          "persona",
+          "policy_pending",
+          "preview",
+          "primary",
+          "primary_position",
+          "project_id",
+          "queued_turn",
+          "read_mark",
+          "role",
+          "role_pending",
+          "run",
+          "runtime_override",
+          "runtime_role_policy",
+          "scheduled",
+          "share_enabled",
+          "share_profile",
+          "track",
+          "unread"
+        ],
+        "additionalProperties": false
+      },
+      "BotScoped": {
+        "description": "A bot as a bot principal sees it: `persona`, `args`, `identity`, `env`, `herdr_session`, `unread`, `read_mark` and `create_request_id` are removed, and `parent_bot_id` only stays when the parent is visible to the caller.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "grok",
+              "agy",
+              "muse",
+              "claude-api",
+              "openai-api"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "manager",
+              "executor",
+              "advisor",
+              "specialist",
+              "scheduler",
+              null
+            ]
+          },
+          "runtime_role_policy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "daemon_url_pending": {
+            "type": "boolean"
+          },
+          "role_pending": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fast": {
+            "type": "boolean"
+          },
+          "autostart": {
+            "type": "boolean"
+          },
+          "inject_hooks": {
+            "type": "boolean"
+          },
+          "auto_approve": {
+            "type": "boolean"
+          },
+          "managed_by": {
+            "type": "string",
+            "enum": [
+              "user",
+              "child"
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "primary_position": {
+            "type": "integer"
+          },
+          "manager_use": {
+            "type": "boolean"
+          },
+          "track": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit_hit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "bucket": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "bucket",
+              "message",
+              "until"
+            ],
+            "additionalProperties": false
+          },
+          "runtime_override": {
+            "description": "null, or the bot's runtime override settings (open object)."
+          },
+          "needs_restart": {
+            "type": "boolean"
+          },
+          "live_apply_deferred": {
+            "type": "boolean"
+          },
+          "cwd": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "share_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "restricted",
+              "trusted",
+              null
+            ]
+          },
+          "share_enabled": {
+            "type": "boolean"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "run": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Run"
+              }
+            ]
+          },
+          "preview": {
+            "description": "null, or the preview server state (open object)."
+          },
+          "asleep": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "since": {
+                "type": "string"
+              },
+              "idle_minutes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "idle_minutes",
+              "since"
+            ],
+            "additionalProperties": false
+          },
+          "queued_turn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Turn"
+              }
+            ]
+          },
+          "lamp": {
+            "type": "string",
+            "enum": [
+              "disconnected",
+              "offline",
+              "starting",
+              "stopping",
+              "idle",
+              "working",
+              "blocked",
+              "unknown"
+            ]
+          },
+          "auto_low_priority": {
+            "type": "boolean"
+          },
+          "low_priority": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "waiting": {
+                "type": "boolean"
+              },
+              "exhausted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "active",
+              "exhausted",
+              "until",
+              "waiting"
+            ],
+            "additionalProperties": false
+          },
+          "policy_pending": {
+            "type": "boolean"
+          },
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduled": {
+            "type": "boolean"
+          },
+          "parent_bot_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "agent_name",
+          "asleep",
+          "auto_approve",
+          "auto_low_priority",
+          "autostart",
+          "cluster",
+          "cwd",
+          "daemon_url_pending",
+          "effort",
+          "fast",
+          "id",
+          "inject_hooks",
+          "kind",
+          "lamp",
+          "limit_hit",
+          "live_apply_deferred",
+          "low_priority",
+          "managed_by",
+          "manager_use",
+          "model",
+          "name",
+          "needs_restart",
+          "policy_pending",
+          "preview",
+          "primary",
+          "primary_position",
+          "project_id",
+          "queued_turn",
+          "role",
+          "role_pending",
+          "run",
+          "runtime_override",
+          "runtime_role_policy",
+          "scheduled",
+          "share_enabled",
+          "share_profile",
+          "track"
+        ],
+        "additionalProperties": false
+      },
+      "Project": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "parent_child",
+              "expert"
+            ]
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handed_off_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role_policy": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "deputy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "bot_id": {
+                "type": "string"
+              },
+              "after_sec": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "after_sec",
+              "bot_id"
+            ],
+            "additionalProperties": false
+          },
+          "specialist_dispatch": {
+            "type": "boolean"
+          },
+          "github": {
+            "description": "null, or the project's GitHub remote (open object with owner, repo, url)."
+          },
+          "bots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bot"
+            }
+          }
+        },
+        "required": [
+          "bots",
+          "deputy",
+          "github",
+          "handed_off_to",
+          "host",
+          "id",
+          "label",
+          "mode",
+          "path",
+          "role_policy",
+          "specialist_dispatch",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      },
+      "ProjectScoped": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "parent_child",
+              "expert"
+            ]
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handed_off_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role_policy": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object"
+            }
+          },
+          "deputy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "bot_id": {
+                "type": "string"
+              },
+              "after_sec": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "after_sec",
+              "bot_id"
+            ],
+            "additionalProperties": false
+          },
+          "specialist_dispatch": {
+            "type": "boolean"
+          },
+          "github": {
+            "description": "null, or the project's GitHub remote (open object with owner, repo, url)."
+          },
+          "bots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BotScoped"
+            }
+          }
+        },
+        "required": [
+          "bots",
+          "deputy",
+          "github",
+          "handed_off_to",
+          "host",
+          "id",
+          "label",
+          "mode",
+          "path",
+          "role_policy",
+          "specialist_dispatch",
+          "workspace_id"
+        ],
+        "additionalProperties": false
+      },
+      "HerdrVersion": {
+        "type": "object",
+        "properties": {
+          "server_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protocol": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "protocol_supported": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cli_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mismatch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cli_version",
+          "mismatch",
+          "protocol",
+          "protocol_supported",
+          "server_version"
+        ],
+        "additionalProperties": false
+      },
+      "Host": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ssh": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ssh_port": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ssh_opts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "herdr_session": {
+            "type": "string"
+          },
+          "remote_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disconnected_since": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared_session": {
+            "type": "boolean"
+          },
+          "attach_command": {
+            "type": "string"
+          },
+          "herdr": {
+            "$ref": "#/components/schemas/HerdrVersion"
+          },
+          "tools": {
+            "description": "null until the first probe, then a map from bot kind to tool status (open)."
+          },
+          "tools_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "baseline": {
+            "description": "null, or the host baseline report (open)."
+          },
+          "identities": {
+            "description": "null, or a map from identity name to login status (open)."
+          },
+          "shell_identities": {
+            "description": "null, or the identities found in the host's shell rc (open)."
+          },
+          "claude_login_expires_at": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "attach_command",
+          "baseline",
+          "claude_login_expires_at",
+          "connected",
+          "disconnected_since",
+          "error",
+          "herdr",
+          "herdr_session",
+          "identities",
+          "name",
+          "remote_path",
+          "shared_session",
+          "shell_identities",
+          "ssh",
+          "ssh_opts",
+          "ssh_port",
+          "tools",
+          "tools_checked_at"
+        ],
+        "additionalProperties": false
+      },
+      "State": {
+        "description": "Full state, as the web UI (user principal) sees it.",
+        "type": "object",
+        "properties": {
+          "daemon_seq": {
+            "type": "integer"
+          },
+          "restart_batch": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cli_updates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "update_id": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "update_chains": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chain_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "codex_reset": {
+            "description": "null, or the codex reset feed (open)."
+          },
+          "herdr_updates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "update_id": {
+                  "type": "string"
+                },
+                "host": {
+                  "type": "string"
+                },
+                "target_version": {
+                  "type": "string"
+                },
+                "phase": {
+                  "type": "string"
+                },
+                "started_at": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "deploy_wait": {
+            "description": "null, or the pending deploy window (open)."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "default_connected": {
+            "type": "boolean"
+          },
+          "herdr_session": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Host"
+            }
+          },
+          "identities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "claude",
+                    "codex",
+                    "grok",
+                    "agy",
+                    "muse",
+                    "claude-api",
+                    "openai-api"
+                  ]
+                },
+                "host": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "env": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": true
+            }
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          },
+          "host_baseline_sync": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "off",
+                "ask",
+                "auto"
+              ]
+            }
+          },
+          "host_baseline_orphan_sync_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "cli_updates",
+          "codex_reset",
+          "connected",
+          "daemon_seq",
+          "default_connected",
+          "deploy_wait",
+          "herdr_session",
+          "herdr_updates",
+          "host_baseline_orphan_sync_keys",
+          "host_baseline_sync",
+          "hosts",
+          "identities",
+          "platform",
+          "projects",
+          "restart_batch",
+          "update_chains"
+        ],
+        "additionalProperties": false
+      },
+      "StateScoped": {
+        "description": "State as a bot principal sees it: only its own projects and bot tree, without hosts, identities, updates, deploy wait or the default session.",
+        "type": "object",
+        "properties": {
+          "daemon_seq": {
+            "type": "integer"
+          },
+          "update_chains": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chain_id": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "codex_reset": {
+            "description": "null, or the codex reset feed (open)."
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectScoped"
+            }
+          }
+        },
+        "required": [
+          "codex_reset",
+          "connected",
+          "daemon_seq",
+          "platform",
+          "projects",
+          "update_chains"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

@@ -46,6 +46,7 @@ check "go" "docs/goals/agm-responder-persona.md"
 check "" "daemon/src/release_triage/fixtures/claude_2.1.276-278.md"
 check "" "crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md"
 check "" "docs/goals/other-goal.md"
+check "go" "docs/openapi/core.json"
 check "ops ob" "scripts/chatgpt-consult.sh"
 check "ob" "scripts/chatgpt-consult.mjs"
 

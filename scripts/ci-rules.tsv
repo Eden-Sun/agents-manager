@@ -21,6 +21,7 @@ AGENTS.md|ops|-|scripts/lint_scope_test.sh
 reports/*|-|-|@default
 docs/goals/agm-responder-persona.md|go|-|@default
 docs/goals/agm-supervisor-persona.md|go|-|@default
+docs/openapi/*|go|-|@default
 docs/*|-|-|@default
 reports/go-p3-*-test-mapping.tsv|-|-|@default
 *.md|-|-|@default
