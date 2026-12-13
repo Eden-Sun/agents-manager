@@ -506,6 +506,11 @@ func wireRunnersPanes(c *core, w *reconcileWorld) error {
 	c.run.reconcile.side = &reconcile.Side{Store: c.store, Events: c.bus, Live: w.live}
 	panes, err := reconcile.NewPanes(reconcile.PaneDeps{
 		Store: c.store, Hosts: runwire.PaneHosts{Hosts: table}, Herdr: c.paneHerdr(), Probe: c.rt.PaneProbe, Side: c.run.reconcile.side, Events: c.bus,
+		Reconcile: func(host string) {
+			if r := c.run.reconcile.runner; r != nil {
+				r.RequestImmediatePass(host)
+			}
+		},
 	})
 	if err != nil {
 		return err

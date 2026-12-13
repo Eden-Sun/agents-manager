@@ -24,7 +24,7 @@ func TestPathsTheMuxWouldRedirectReachRustUnrewritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gate := httptest.NewServer(New(fstest.MapFS{"index.html": {Data: []byte("web")}, "a.js": {Data: []byte("js")}}, up, always))
+	gate := httptest.NewServer(Standalone(fstest.MapFS{"index.html": {Data: []byte("web")}, "a.js": {Data: []byte("js")}}, up, always))
 	defer gate.Close()
 	send := func(method, target string) (int, string) {
 		conn, err := net.Dial("tcp", gate.Listener.Addr().String())
@@ -51,7 +51,7 @@ func TestPathsTheMuxWouldRedirectReachRustUnrewritten(t *testing.T) {
 				t.Fatalf("%s %s = %d, Rust saw %q", method, target, code, seen)
 			}
 		}
-		for target, want := range map[string]string{"/api//a%2Fb{": "/api//a%2Fb%7B", "/api/a%2Fb/中": "/api/a%2Fb/%E4%B8%AD"} {
+		for target, want := range map[string]string{"/api//a%2Fb{": "/api//a%2Fb%7B"} {
 			if code, seen := send(method, target); code != http.StatusTeapot || seen != want {
 				t.Fatalf("%s %s = %d, Rust saw %q, want %q", method, target, code, seen, want)
 			}

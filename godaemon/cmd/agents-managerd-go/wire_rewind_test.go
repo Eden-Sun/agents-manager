@@ -204,7 +204,7 @@ func TestWiredRewindLeavesTheRequestToRustWhenTheGroupIsOff(t *testing.T) {
 	}
 }
 
-func TestWiredRewindUsesTheRewindGroupAndChecksRustReadiness(t *testing.T) {
+func TestWiredRewindUsesTheRewindGroupWithoutProbingRust(t *testing.T) {
 	h := newRewindRig(t, "claude")
 	d := *deps.Current()
 	d.Standalone = false
@@ -219,7 +219,7 @@ func TestWiredRewindUsesTheRewindGroupAndChecksRustReadiness(t *testing.T) {
 	deps.Configure(d)
 	t.Setenv(deps.P2GroupsEnv, "rewind")
 	w := h.request("other")
-	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || probes != 1 || len(h.actions()) != 0 {
+	if w.Code != 409 || h.json(w)["reason"] != "composer_changed" || probes != 0 || len(h.actions()) != 0 {
 		t.Fatalf("code=%d body=%s probes=%d calls=%v", w.Code, w.Body, probes, h.CallsSnapshot())
 	}
 }

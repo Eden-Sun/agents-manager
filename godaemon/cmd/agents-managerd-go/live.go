@@ -100,9 +100,6 @@ func isRegularFile(path string) bool {
 }
 
 func (c *core) openLiveAPI() error {
-	if err := deps.CheckReadRoutes(); err != nil {
-		return err
-	}
 	dir := c.dataRoot()
 	path := filepath.Join(dir, "ui-token")
 	raw, err := os.ReadFile(path)
