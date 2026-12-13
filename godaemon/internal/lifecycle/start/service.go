@@ -70,6 +70,7 @@ type Deps struct {
 	ChildSafety ChildSafety
 	Prompts     Prompts
 	Sends       Sends
+	Config      ports.ConfigReader
 }
 
 type Service struct {

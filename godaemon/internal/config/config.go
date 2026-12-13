@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,7 +341,8 @@ func decode(original []byte) (Config, error) {
 	}
 	if s := strings.TrimSpace(cfg.MuseAPI.StopAt); s != "" {
 		if _, err := time.Parse(time.RFC3339, s); err != nil {
-			return Config{}, fmt.Errorf("parse %s: muse_api.stop_at 不是 RFC3339 時間：%w", fileName, err)
+			slog.Warn("muse_api.stop_at 不是 RFC3339 時間，改用預設值（daemon 照常啟動）", "stop_at", s, "error", err)
+			cfg.MuseAPI.StopAt = ports.MuseAPIStopAtDefault
 		}
 	}
 	if err := cfg.Build.finish(text); err != nil {

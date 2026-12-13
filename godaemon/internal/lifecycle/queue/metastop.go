@@ -5,11 +5,15 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 func (s *Service) metaAutoStopped(ctx context.Context, bot db.Bot) bool {
-	if s.d.Config == nil || !muse.IsMetaAPIBot(bot.Kind, bot.Model) {
+	if s.d.Config == nil {
+		return false
+	}
+	if !muse.IsMetaAPIBot(bot.Kind, bot.Model) && !s.metaLaunched(ctx, bot) {
 		return false
 	}
 	snap, err := s.d.Config.Snapshot(ctx)
@@ -22,4 +26,24 @@ func (s *Service) metaAutoStopped(ctx context.Context, bot db.Bot) bool {
 		slog.Info("Meta API bot 已到期自動停止，排隊訊息保留不送", "bot", bot.ID, "stop_at", atText)
 	}
 	return due
+}
+
+func (s *Service) metaLaunched(ctx context.Context, bot db.Bot) bool {
+	var runtimeModel, launchRev *string
+	err := s.read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT runtime_model, launch_rev FROM runs WHERE bot_id=? AND state IN ('starting','running','stopping') ORDER BY rowid DESC LIMIT 1", bot.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			return rows.Scan(&runtimeModel, &launchRev)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return false
+	}
+	stale := launchRev != nil && *launchRev != launchrev.Of(bot)
+	return muse.LaunchedMetaAPI(bot.Kind, bot.Model, runtimeModel, stale)
 }

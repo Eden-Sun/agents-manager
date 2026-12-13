@@ -641,6 +641,9 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		}
 		var launch error
 		start := func(ctx context.Context) error {
+			if err := s.metaLaunchDue(ctx, bot); err != nil {
+				return err
+			}
 			if museClient != nil {
 				if err := ctx.Err(); err != nil {
 					return err

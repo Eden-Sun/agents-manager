@@ -26,14 +26,29 @@ func ParseStopAt(s string) (time.Time, bool) {
 
 func AutoStopDue(cfg ports.MuseAPIConfig, now time.Time) (due bool, at time.Time, atText string) {
 	atText = strings.TrimSpace(cfg.StopAt)
-	if atText == "" {
-		atText = ports.MuseAPIStopAtDefault
-	}
 	parsed, ok := ParseStopAt(atText)
-	if !ok || !cfg.AutoStop {
+	if !ok {
+		atText = ports.MuseAPIStopAtDefault
+		parsed, _ = ParseStopAt(atText)
+	}
+	if !cfg.AutoStop {
 		return false, parsed, atText
 	}
 	return !now.Before(parsed), parsed, atText
+}
+
+func LaunchedMetaAPI(kind string, botModel *string, runtimeModel *string, launchStale bool) bool {
+	if IsMetaAPIBot(kind, botModel) {
+		return true
+	}
+	if runtimeModel == nil || !launchStale {
+		return false
+	}
+	id := strings.TrimSpace(*runtimeModel)
+	if cut, _, _ := strings.Cut(id, "["); cut != id {
+		id = strings.TrimSpace(cut)
+	}
+	return strings.EqualFold(id, APIModelRealID)
 }
 
 func IsMetaAPIBot(kind string, model *string) bool {
