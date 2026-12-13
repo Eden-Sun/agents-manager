@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -134,14 +133,9 @@ func (s *Service) PendingRetries(ctx context.Context) ([]PendingRetry, error) {
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var owner any
-			var at string
-			if err := rows.Scan(&owner, &at); err != nil {
+			var bot, at string
+			if err := rows.Scan(db.StrictDests(&bot, &at)...); err != nil {
 				return err
-			}
-			bot, ok := owner.(string)
-			if !ok {
-				return fmt.Errorf("conversations.bot_id 不是文字：%T", owner)
 			}
 			left, _ := until(at, now)
 			left = max(left, 0)
