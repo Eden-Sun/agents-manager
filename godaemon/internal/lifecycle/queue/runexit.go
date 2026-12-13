@@ -94,5 +94,6 @@ func (s *Service) MarkRunExited(ctx context.Context, runID ports.RunID, reason s
 		}
 	}
 	s.botStatusChanged(ctx, run.BotID)
+	s.d.Runs.RunExited(runID, reason, *proof)
 	return result, proof
 }

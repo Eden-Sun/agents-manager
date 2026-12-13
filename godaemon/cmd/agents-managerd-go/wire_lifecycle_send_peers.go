@@ -55,6 +55,7 @@ func (c *core) bindSendPeers() {
 		return run.peers.StartPreflight().Pretrust(ctx, bot, host, cwd)
 	}
 	p.UnwatchRunPane = c.unwatchRunPane
+	p.RunExited = goneBurstAfterExit(c.newGoneBurst())
 	p.RunIfCurrent = c.hosts.auth.RunIfCurrent
 	p.Observed = sendObserver{c}
 	p.CollectHooks = func(ctx context.Context, bot ports.BotID) (bool, error) {

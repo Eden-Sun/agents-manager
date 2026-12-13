@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -68,6 +69,7 @@ type Ext struct {
 	NoteRunGone             func(ctx context.Context, bot ports.BotID, why string)
 	ScheduleReconcileSettle func(run ports.RunID, stuck string)
 	UnwatchRunPane          func(ctx context.Context, host ports.HostID, run db.Run)
+	RunExited               func(run ports.RunID, reason string, proof queue.ExitProof)
 	MarkComposerWarning     func(run ports.RunID) bool
 	ClearComposerWarning    func(ctx context.Context, turn ports.TurnID)
 	CollectHooks            func(ctx context.Context, bot ports.BotID) (bool, error)
