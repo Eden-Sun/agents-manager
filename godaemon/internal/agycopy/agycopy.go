@@ -277,7 +277,7 @@ func (s *Service) staleCopies(ctx context.Context, botID *string) ([]copyRow, er
 		defer rows.Close()
 		for rows.Next() {
 			var c copyRow
-			if err := rows.Scan(&c.id, &c.host, &c.identity); err != nil {
+			if err := rows.Scan(db.StrictDests(&c.id, &c.host, &c.identity)...); err != nil {
 				return err
 			}
 			out = append(out, c)

@@ -28,7 +28,7 @@ func (s *Service) row(ctx context.Context, query, arg string, dest ...any) (bool
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(dest...); err != nil {
+			if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 				return err
 			}
 			found = true

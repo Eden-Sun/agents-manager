@@ -56,7 +56,7 @@ func (s Store) pairs(ctx context.Context, query string, args ...any) (map[string
 		defer rows.Close()
 		for rows.Next() {
 			var pane, bot string
-			if err := rows.Scan(&pane, &bot); err != nil {
+			if err := rows.Scan(db.StrictDests(&pane, &bot)...); err != nil {
 				return err
 			}
 			out[pane] = bot
@@ -160,7 +160,7 @@ func (s Store) PruneDeadClaimsBefore(ctx context.Context, host ports.HostID, ses
 		defer rows.Close()
 		for rows.Next() {
 			var pane string
-			if err := rows.Scan(&pane); err != nil {
+			if err := rows.Scan(db.StrictDests(&pane)...); err != nil {
 				return err
 			}
 			panes = append(panes, pane)

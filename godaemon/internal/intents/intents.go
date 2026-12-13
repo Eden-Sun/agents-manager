@@ -85,7 +85,7 @@ func (s *Store) ready() error {
 func scanIntent(sc interface{ Scan(...any) error }) (Intent, error) {
 	var i Intent
 	var step, owner, lastErr sql.NullString
-	err := sc.Scan(&i.ID, &i.Kind, &i.SubjectID, &i.Host, &i.PayloadJSON, &step, &i.Status, &owner, &i.Attempts, &lastErr, &i.CreatedAt, &i.UpdatedAt, &i.ExpiresAt)
+	err := sc.Scan(db.StrictDests(&i.ID, &i.Kind, &i.SubjectID, &i.Host, &i.PayloadJSON, &step, &i.Status, &owner, &i.Attempts, &lastErr, &i.CreatedAt, &i.UpdatedAt, &i.ExpiresAt)...)
 	i.Step, i.OwnerBoot, i.LastError = ptr(step), ptr(owner), ptr(lastErr)
 	return i, err
 }
@@ -137,7 +137,7 @@ func scalar(ctx context.Context, q db.CoreConn, dst any, stmt string, args ...an
 	}
 	defer rows.Close()
 	if rows.Next() {
-		if err := rows.Scan(dst); err != nil {
+		if err := rows.Scan(db.StrictDests(dst)...); err != nil {
 			return err
 		}
 	}

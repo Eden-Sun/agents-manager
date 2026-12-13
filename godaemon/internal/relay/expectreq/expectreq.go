@@ -69,7 +69,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dest .
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	return true, rows.Scan(dest...)
+	return true, rows.Scan(db.StrictDests(dest...)...)
 }
 
 func (s *Store) Existing(ctx context.Context, r Request) (*Existing, error) {

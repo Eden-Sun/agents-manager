@@ -236,7 +236,7 @@ func (s *Service) messageMeta(ctx context.Context, id string) (bot, project *str
 		}
 		defer rows.Close()
 		var b, p string
-		if rows.Next() && rows.Scan(&b, &p) == nil {
+		if rows.Next() && rows.Scan(db.StrictDests(&b, &p)...) == nil {
 			bot, project = &b, &p
 		}
 		return rows.Err()
@@ -523,7 +523,7 @@ func (s *Service) PostTranslate(ctx context.Context, user bool, id string, force
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&role, &content); err != nil {
+			if err := rows.Scan(db.StrictDests(&role, &content)...); err != nil {
 				return err
 			}
 			found = true

@@ -216,7 +216,7 @@ func StuckRuns(ctx context.Context, s *db.CoreStore, startedBefore string) ([]St
 		defer rows.Close()
 		for rows.Next() {
 			var r StuckRun
-			if err := rows.Scan(&r.RunID, &r.BotID, &r.BotName, &r.Identity, &r.Host); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.RunID, &r.BotID, &r.BotName, &r.Identity, &r.Host)...); err != nil {
 				return err
 			}
 			out = append(out, r)

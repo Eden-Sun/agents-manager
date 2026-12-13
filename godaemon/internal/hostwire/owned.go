@@ -40,7 +40,7 @@ func (s SupervisorOwned) LoadOwned(ctx context.Context) (projection.Owned, error
 			}
 			for rows.Next() {
 				var bot, project sql.NullString
-				if err := rows.Scan(&bot, &project); err != nil {
+				if err := rows.Scan(db.StrictDests(&bot, &project)...); err != nil {
 					rows.Close()
 					return err
 				}

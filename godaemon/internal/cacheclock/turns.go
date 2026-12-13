@@ -88,7 +88,7 @@ func scanLastTurn(rows *sql.Rows) (string, LastTurn, error) {
 	var completed, keptWarm, compacted, systemCompacted, repliedAt sql.NullString
 	var ttl sql.NullInt64
 	var skip int64
-	if err := rows.Scan(&bot, &status, &completed, &keptWarm, &compacted, &systemCompacted, &ttl, &skip, &repliedAt); err != nil {
+	if err := rows.Scan(db.StrictDests(&bot, &status, &completed, &keptWarm, &compacted, &systemCompacted, &ttl, &skip, &repliedAt)...); err != nil {
 		return "", LastTurn{}, err
 	}
 	last := LastTurn{
@@ -128,7 +128,7 @@ func IsKeepWarmReply(ctx context.Context, q Querier, botID, at string) (bool, er
 	for rows.Next() {
 		var created string
 		var completed sql.NullString
-		if err := rows.Scan(&created, &completed); err != nil {
+		if err := rows.Scan(db.StrictDests(&created, &completed)...); err != nil {
 			return false, err
 		}
 		if inKeepWarmWindow(t, created, completed) {

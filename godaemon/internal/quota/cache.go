@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 type CacheRow struct {
@@ -35,7 +37,7 @@ func (c SQLCache) LoadAll(ctx context.Context) ([]CacheRow, error) {
 	var out []CacheRow
 	for rows.Next() {
 		var r CacheRow
-		if err := rows.Scan(&r.Key, &r.QuotaJSON, &r.UpdatedAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.Key, &r.QuotaJSON, &r.UpdatedAt)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
