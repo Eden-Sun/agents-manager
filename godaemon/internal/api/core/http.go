@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -48,7 +49,7 @@ func serve(h handlerFunc) http.Handler {
 		req := r.WithContext(ctx)
 		out, err := h(ctx, rt, req)
 		if errors.Is(err, errUnreadableBody) {
-			deps.Proxy(w, req)
+			axumbody.Unreadable(w, req)
 			return
 		}
 		if err != nil {

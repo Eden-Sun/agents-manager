@@ -42,9 +42,19 @@ func WriteRejection(w http.ResponseWriter, r *http.Request, rej axumjson.Rejecti
 	_, _ = w.Write(raw)
 }
 
+const unreadableMessage = "Failed to buffer the request body: error reading a body from connection"
+
+func Unreadable(w http.ResponseWriter, r *http.Request) {
+	if d := deps.Current(); d != nil && d.Live {
+		WriteRejection(w, r, axumjson.Rejection{Status: http.StatusBadRequest, Message: unreadableMessage})
+		return
+	}
+	deps.Proxy(w, r)
+}
+
 func Decoded(w http.ResponseWriter, r *http.Request, rej axumjson.Rejection, err error) bool {
 	if err != nil {
-		deps.Proxy(w, r)
+		Unreadable(w, r)
 		return false
 	}
 	if rej.Status != 0 {

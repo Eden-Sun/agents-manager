@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -135,7 +136,7 @@ func serve(h handler) func(http.ResponseWriter, *http.Request, *Runtime) {
 		}
 		out, err := h(r.Context(), rt, request{Request: r, id: r.PathValue("id"), principal: p})
 		if apicore.IsUnreadableBody(err) {
-			deps.Proxy(w, r)
+			axumbody.Unreadable(w, r)
 			return
 		}
 		apicore.WriteResult(w, out, err)

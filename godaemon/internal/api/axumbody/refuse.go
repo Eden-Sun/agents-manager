@@ -16,7 +16,7 @@ func Decode(r *http.Request, dst any) error {
 		return err
 	}
 	if !ok {
-		return ErrLeft
+		return axumjson.ErrBodyUnread
 	}
 	return nil
 }
@@ -37,6 +37,9 @@ func Refuse(w http.ResponseWriter, r *http.Request, err error) bool {
 			return true
 		}
 		deps.Proxy(w, r)
+		return true
+	case errors.Is(err, axumjson.ErrBodyUnread):
+		Unreadable(w, r)
 		return true
 	case errors.Is(err, ErrLeft):
 		deps.Proxy(w, r)
