@@ -69,7 +69,7 @@ type Candidate struct {
 type ClaimAsk struct {
 	ProjectID  string
 	Caller     string
-	Issue      *int64
+	Issue      *uint64
 	Title      string
 	Child      string
 	ChildBotID string
@@ -175,7 +175,7 @@ func claimKey(ask ClaimAsk) string {
 	}
 	issue := "-"
 	if ask.Issue != nil {
-		issue = strconv.FormatInt(*ask.Issue, 10)
+		issue = strconv.FormatUint(*ask.Issue, 10)
 	}
 	return "claim:" + ask.Caller + ":" + issue
 }

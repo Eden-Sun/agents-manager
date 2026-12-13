@@ -2,11 +2,11 @@ package miscreads
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
@@ -82,18 +82,15 @@ func (m *Models) cacheOnly(ctx context.Context, who auth.Principal) (bool, error
 }
 
 func listModels(rt *Runtime, r *http.Request) (any, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return nil, errToRust
-	}
-	var kind string
-	if err := axumjson.Query(r, axumjson.Need("kind", &kind)); err != nil {
+	kind, err := modelsQuery(r)
+	if err != nil {
 		return nil, err
 	}
+	q := plainQuery(r)
 	if kinds.IsAPI(kind) {
 		list, ok := apiBotModels(kind)
 		if !ok {
-			return nil, errToRust
+			return nil, upstream(errors.New("no static model list for kind " + kind))
 		}
 		return list, nil
 	}

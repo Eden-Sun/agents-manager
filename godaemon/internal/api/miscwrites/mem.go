@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -120,10 +121,7 @@ func previewLineCount(raw string) uint32 {
 }
 
 func panePreview(rt *Runtime, r *http.Request) (response, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return response{}, errToRust
-	}
+	q := axumjson.QueryMap(r.URL.RawQuery)
 	host, given := q["host"]
 	if !given {
 		host = localHost

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -223,10 +222,7 @@ func proofOf(h http.Header) responder.Proof {
 
 func postCollisionCheck(rt *Runtime, r *http.Request) (response, error) {
 	var in collisionBody
-	if err := axumbody.Decode(r, &in); err != nil || (in.Issue != nil && *in.Issue > math.MaxInt64) {
-		if err == nil {
-			err = axumbody.ErrLeft
-		}
+	if err := axumbody.Decode(r, &in); err != nil {
 		return response{}, err
 	}
 	caller, err := responder.VerifiedBotID(r.Context(), rt.Collision.Store, proofOf(r.Header))
@@ -247,11 +243,7 @@ func postCollisionCheck(rt *Runtime, r *http.Request) (response, error) {
 func (c *Collision) queue(ctx context.Context, caller string, in collisionBody) error {
 	ask := judge.ClaimAsk{
 		Caller: caller, Title: strings.TrimSpace(in.Title), Child: strings.TrimSpace(in.Child),
-		ChildBotID: trimmed(in.ChildBotID), ClaimID: trimmed(in.ClaimID), Branch: trimmed(in.Branch),
-	}
-	if in.Issue != nil {
-		n := int64(*in.Issue)
-		ask.Issue = &n
+		ChildBotID: trimmed(in.ChildBotID), ClaimID: trimmed(in.ClaimID), Branch: trimmed(in.Branch), Issue: in.Issue,
 	}
 	if ask.Title == "" || ask.Child == "" {
 		return bad("title 與 child 不能是空的")

@@ -199,7 +199,7 @@ func TestModelsReportsAKindDisabledOnThisHostAndSendsTheRestToRust(t *testing.T)
 		for _, q := range []string{
 			"", "?host=local", "?kind=nope", "?kind=muse", "?kind=Claude-API", "?kind=codex", "?kind=claude", "?kind=claude&host=far",
 			"?kind=grok&host=far", "?kind=grok&host=%20local", "?kind=grok&self_host=1", "?kind=grok&self_host=yes",
-			"?kind=claude-api&kind=grok", "?kind=claude-api&x=%zz", "?kind=claude-api&x=%ff",
+			"?kind=claude-api&kind=grok",
 		} {
 			f.wantRust("/api/models"+q, who)
 		}
@@ -249,7 +249,7 @@ func TestMemProcessesListsThisHostWithBotNames(t *testing.T) {
 
 func TestMemProcessesLeavesOtherHostsAndFailedSamplesToRust(t *testing.T) {
 	f := setup(t)
-	for _, q := range []string{"?host=far", "?host=", "?host=%20local", "?host=local&host=local", "?host=%zz"} {
+	for _, q := range []string{"?host=far", "?host=", "?host=%20local", "?host=local&host=far", "?host=%zz"} {
 		f.wantRust("/api/mem/processes"+q, asUser)
 	}
 	if len(f.exec.cmds) != 0 {

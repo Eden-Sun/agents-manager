@@ -41,8 +41,6 @@ func Configure(rt Runtime) error {
 
 func Reset() { current.Store(nil) }
 
-var errToRust = errors.New("miscreads: left to Rust")
-
 func serve(h func(rt *Runtime, r *http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
@@ -51,14 +49,11 @@ func serve(h func(rt *Runtime, r *http.Request) (any, error)) http.Handler {
 			return
 		}
 		out, err := h(rt, r)
-		switch {
-		case errors.Is(err, errToRust):
-			deps.Proxy(w, r)
-		case err != nil:
+		if err != nil {
 			writeErr(w, err)
-		default:
-			write(w, http.StatusOK, out)
+			return
 		}
+		write(w, http.StatusOK, out)
 	})
 }
 

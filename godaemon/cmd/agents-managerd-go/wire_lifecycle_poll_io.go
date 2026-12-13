@@ -214,11 +214,7 @@ func (j pollJudge) ReadPane(ctx context.Context, run db.Run, pane, kind string) 
 func (j pollJudge) CheckClaimCollision(ctx context.Context, ask hookproc.ClaimAsk) error {
 	claim := judge.ClaimAsk{
 		ProjectID: ask.ProjectID, Caller: ask.Caller, Title: ask.Title, Child: ask.Child,
-		ChildBotID: pollDeref(ask.ChildBotID), ClaimID: pollDeref(ask.ClaimID), Branch: pollDeref(ask.Branch),
-	}
-	if ask.Issue != nil {
-		n := int64(*ask.Issue)
-		claim.Issue = &n
+		ChildBotID: pollDeref(ask.ChildBotID), ClaimID: pollDeref(ask.ClaimID), Branch: pollDeref(ask.Branch), Issue: ask.Issue,
 	}
 	return j.c.lcPoll.judge.CheckClaim(ctx, j.config(ctx), j, claim)
 }

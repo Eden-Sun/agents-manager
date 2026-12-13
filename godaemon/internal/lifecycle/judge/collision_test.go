@@ -105,7 +105,7 @@ func seedChildRun(t *testing.T, store *db.CoreStore, bot, project, parent, name,
 }
 
 func claimAskFor(caller, childBot string) ClaimAsk {
-	issue := int64(1330)
+	issue := uint64(1330)
 	return ClaimAsk{ProjectID: pTest, Caller: caller, Issue: &issue, Title: "修卡住的畫面判斷", Child: "newbie", ChildBotID: childBot, ClaimID: "claim-1330", Branch: "fix/newbie-g1330"}
 }
 
@@ -157,7 +157,7 @@ func TestTheSamePairRaceAsksOnceAndPushesOneHint(t *testing.T) {
 			arrive.Wait()
 		}
 	}
-	issue := int64(1499)
+	issue := uint64(1499)
 	ask := ClaimAsk{ProjectID: pTest, Caller: "bot-caller", Issue: &issue, Title: "修正同一個 Jev 撞題檢查的競態 #1499", Child: "candidate"}
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
@@ -197,11 +197,11 @@ func TestDifferentPairsReachTheModelWhileTheOtherRequestIsPending(t *testing.T) 
 	seedBot(t, env.store, "bot-caller", pTest, "caller", "claude", "", "")
 	seedBot(t, env.store, "bot-other", pTest, "other", "claude", "", "")
 	seedAssignment(t, env.store, "asg-existing", "bot-other", "修正撞題並行認領問題 #1499", "queued", 1)
-	mk := func(issue int64) ClaimAsk {
+	mk := func(issue uint64) ClaimAsk {
 		return ClaimAsk{ProjectID: pTest, Caller: "bot-caller", Issue: &issue, Title: "檢查獨立工作", Child: "candidate"}
 	}
 	var wg sync.WaitGroup
-	for _, issue := range []int64{14991, 14992} {
+	for _, issue := range []uint64{14991, 14992} {
 		wg.Add(1)
 		go func(a ClaimAsk) {
 			defer wg.Done()
@@ -350,7 +350,7 @@ func TestRunningTopLevelBotTitlesAndBranchesAreCandidatesOnlyInTheSameProject(t 
 	seedRun(t, env.store, "run-idle", "bot-idle", "stopped", "idle", "pane-idle", "Idle top-level title should stay out")
 	seedBot(t, env.store, "bot-foreign", "other-project", "foreign-top-level", "claude", "", "")
 	seedRun(t, env.store, "run-foreign", "bot-foreign", "running", "idle", "pane-foreign", "Foreign top-level title should stay out")
-	issue := int64(1468)
+	issue := uint64(1468)
 	ask := ClaimAsk{ProjectID: pTest, Caller: "bot-caller", Issue: &issue, Title: "Candidate issue #1468 title", Child: "caller"}
 	if err := env.svc.CheckClaim(context.Background(), listedCfg(true, true), env.deps, ask); err != nil {
 		t.Fatal(err)
