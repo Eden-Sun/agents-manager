@@ -22,6 +22,7 @@ func liveAssembly(t *testing.T) *core {
 	assemblyHome(t)
 	c.rt = newRuntimeSet(c)
 	closeMaintenanceOnCleanup(t, c)
+	keepLiveHTTPOffline(c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
