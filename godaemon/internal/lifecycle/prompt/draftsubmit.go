@@ -89,6 +89,9 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	if r := metaSwitchRefusal(bot, *run); r != nil {
 		return db.Run{}, r
 	}
+	if r := o.metaLaunchedRefusal(ctx, bot, *run); r != nil {
+		return db.Run{}, r
+	}
 	if run.AgentStatus == "blocked" {
 		return db.Run{}, lcConflict("agent is blocked; answer the prompt first", map[string]any{"run_id": run.ID})
 	}

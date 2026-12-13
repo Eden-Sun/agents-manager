@@ -37,8 +37,11 @@ func TestAutoStopDueUntickAndEmptyStopAt(t *testing.T) {
 		t.Fatalf("empty stop_at must fall back to default, due=%v at=%q", due, atText)
 	}
 	bad := ports.MuseAPIConfig{AutoStop: true, StopAt: "not-a-time"}
-	if due, _, _ := AutoStopDue(bad, at.Add(time.Hour)); due {
-		t.Fatal("unparseable stop_at must not be due")
+	if due, _, atText := AutoStopDue(bad, at.Add(time.Hour)); !due || atText != ports.MuseAPIStopAtDefault {
+		t.Fatalf("unparseable stop_at must fall back to the default deadline, due=%v at=%q", due, atText)
+	}
+	if due, _, _ := AutoStopDue(bad, at.Add(-time.Hour)); due {
+		t.Fatal("before the default deadline must not be due")
 	}
 }
 
@@ -81,6 +84,35 @@ func TestForbiddenMetaModel(t *testing.T) {
 	for _, c := range cases {
 		if got := ForbiddenMetaModel(c.kind, c.model); got != c.want {
 			t.Errorf("ForbiddenMetaModel(%q,%q) = %v, want %v", c.kind, c.model, got, c.want)
+}
+
+func TestLaunchedMetaAPI(t *testing.T) {
+	alias := APIModelID
+	real := APIModelRealID
+	planModel := "muse-wonder-1.1"
+	runtime := func(s string) *string { return &s }
+	cases := []struct {
+		name  string
+		kind  string
+		model *string
+		run   *string
+		stale bool
+		want  bool
+	}{
+		{"alias model counts", Kind, &alias, nil, false, true},
+		{"set to real without restart, launched ember", Kind, &real, runtime(APIModelRealID), true, true},
+		{"plan ember not stale", Kind, &real, runtime(APIModelRealID), false, false},
+		{"plan ember switched runtime only", Kind, &real, runtime(APIModelRealID), false, false},
+		{"set without restart but runtime switched away", Kind, &planModel, runtime("muse-wonder-1.1"), true, false},
+		{"no runtime yet, model alias missing", Kind, &real, nil, true, false},
+		{"claude alias model", "claude", &alias, nil, false, true},
+		{"claude launched ember stale", "claude", &real, runtime(APIModelRealID), true, true},
+		{"claude plan ember not stale", "claude", &real, runtime(APIModelRealID), false, false},
+	}
+	for _, c := range cases {
+		if got := LaunchedMetaAPI(c.kind, c.model, c.run, c.stale); got != c.want {
+			t.Errorf("%s: LaunchedMetaAPI = %v, want %v", c.name, got, c.want)
+>>>>>>> origin/go/muse-api-autostop
 		}
 	}
 }

@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -51,7 +50,11 @@ func TestMuseAPIAutoStopExplicitOff(t *testing.T) {
 
 func TestMuseAPIBadStopAtRejected(t *testing.T) {
 	body := "[muse_api]\nauto_stop = true\nstop_at = \"tomorrow-ish\"\n"
-	if _, err := loadMuseAPI(t, body); err == nil || !strings.Contains(err.Error(), "stop_at") {
-		t.Fatalf("bad stop_at must be rejected, err=%v", err)
+	cfg, err := loadMuseAPI(t, body)
+	if err != nil {
+		t.Fatalf("bad stop_at must not fail the whole config load: %v", err)
+	}
+	if cfg.MuseAPI.StopAt != ports.MuseAPIStopAtDefault {
+		t.Fatalf("bad stop_at must fall back to default, got %q", cfg.MuseAPI.StopAt)
 	}
 }

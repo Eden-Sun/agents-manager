@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
@@ -18,10 +19,13 @@ const LoopName = "meta-api-autostop"
 const tickEvery = 15 * time.Second
 
 type RunningBot struct {
-	ID    ports.BotID
-	Name  string
-	Kind  string
-	Model *string
+	ID           ports.BotID
+	Name         string
+	Kind         string
+	Model        *string
+	RuntimeModel *string
+	Stale        bool
+	State        string
 }
 
 type Deps struct {
@@ -34,9 +38,9 @@ type Deps struct {
 }
 
 type Service struct {
-	d     Deps
-	mu    sync.Mutex
-	fired string
+	d        Deps
+	mu       sync.Mutex
+	notified string
 }
 
 var ErrMissingDeps = errors.New("metaautostop: Deps missing")
@@ -83,27 +87,27 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	due, _, atText := muse.AutoStopDue(snap.MuseAPI, s.d.Clock.Now())
-	s.mu.Lock()
 	if !due {
-		s.fired = ""
+		s.mu.Lock()
+		s.notified = ""
 		s.mu.Unlock()
 		return
 	}
-	if s.fired == atText {
-		s.mu.Unlock()
-		return
-	}
-	s.mu.Unlock()
 
 	bots, err := s.d.ListRunning(ctx)
 	if err != nil {
-		slog.Warn("metaautostop: 列不出 running 的 bot，略過這一輪", "error", err)
+		slog.Warn("metaautostop: 列不出 live 的 bot，略過這一輪", "error", err)
 		return
 	}
 	var stopped []RunningBot
 	failed := false
+	seen := map[ports.BotID]bool{}
 	for _, bot := range bots {
-		if !muse.IsMetaAPIBot(bot.Kind, bot.Model) {
+		if seen[bot.ID] {
+			continue
+		}
+		seen[bot.ID] = true
+		if !muse.LaunchedMetaAPI(bot.Kind, bot.Model, bot.RuntimeModel, bot.Stale) {
 			continue
 		}
 		if err := s.d.Stop(ctx, bot.ID); err != nil {
@@ -112,9 +116,15 @@ func (s *Service) Tick(ctx context.Context) {
 			continue
 		}
 		stopped = append(stopped, bot)
-		slog.Info("metaautostop: Meta API 免費期到期，已停止 bot", "bot", bot.ID, "name", bot.Name, "stop_at", atText)
+		slog.Info("metaautostop: Meta API 免費期到期，已停止 bot", "bot", bot.ID, "name", bot.Name, "stop_at", atText, "state", bot.State)
 	}
 	if failed {
+		return
+	}
+	s.mu.Lock()
+	already := s.notified == atText
+	s.mu.Unlock()
+	if already {
 		return
 	}
 	if err := s.d.Notify(ctx, atText, stopped); err != nil {
@@ -122,15 +132,16 @@ func (s *Service) Tick(ctx context.Context) {
 		return
 	}
 	s.mu.Lock()
-	s.fired = atText
+	s.notified = atText
 	s.mu.Unlock()
 }
 
 func ListRunningBots(ctx context.Context, s *db.CoreStore) ([]RunningBot, error) {
 	var out []RunningBot
 	err := s.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, `SELECT b.id, b.name, b.kind, b.model FROM bots b
-			JOIN runs r ON r.bot_id = b.id AND r.state = 'running'
+		rows, err := q.QueryContext(ctx, `SELECT b.id, b.name, b.kind, b.model, b.effort, b.fast, b.persona, b.args_json, b.identity, b.env_json, b.inject_hooks, b.auto_approve,
+			r.state, r.runtime_model, r.launch_rev, r.live_rev FROM bots b
+			JOIN runs r ON r.bot_id = b.id AND r.state IN ('starting','running','stopping')
 			WHERE b.deleted_at IS NULL`)
 		if err != nil {
 			return err
@@ -138,11 +149,15 @@ func ListRunningBots(ctx context.Context, s *db.CoreStore) ([]RunningBot, error)
 		defer rows.Close()
 		for rows.Next() {
 			var bot RunningBot
-			var model *string
-			if err := rows.Scan(&bot.ID, &bot.Name, &bot.Kind, &model); err != nil {
+			var dbBot db.Bot
+			var launchRev, liveRev *string
+			if err := rows.Scan(&bot.ID, &bot.Name, &bot.Kind, &bot.Model, &dbBot.Effort, &dbBot.Fast, &dbBot.Persona, &dbBot.ArgsJSON, &dbBot.Identity, &dbBot.EnvJSON, &dbBot.InjectHooks, &dbBot.AutoApprove, &bot.State, &bot.RuntimeModel, &launchRev, &liveRev); err != nil {
 				return err
 			}
-			bot.Model = model
+			dbBot.ID = string(bot.ID)
+			dbBot.Kind = bot.Kind
+			dbBot.Model = bot.Model
+			bot.Stale = launchRev != nil && *launchRev != launchrev.Of(dbBot)
 			out = append(out, bot)
 		}
 		return rows.Err()

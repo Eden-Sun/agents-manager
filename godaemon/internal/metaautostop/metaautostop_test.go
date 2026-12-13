@@ -35,9 +35,23 @@ func newRig(t *testing.T, stopAt string, autoStop bool) *rig {
 		{ID: "bot-plan", Name: "plan會話中", Kind: muse.Kind, Model: &plan},
 	}
 	svc, err := New(Deps{
-		Config:      r.cfg,
-		Clock:       r.clock,
-		ListRunning: func(context.Context) ([]RunningBot, error) { return bots, nil },
+		Config: r.cfg,
+		Clock:  r.clock,
+		ListRunning: func(context.Context) ([]RunningBot, error) {
+			var live []RunningBot
+			for _, b := range bots {
+				gone := false
+				for _, id := range r.stopped {
+					if id == b.ID {
+						gone = true
+					}
+				}
+				if !gone {
+					live = append(live, b)
+				}
+			}
+			return live, nil
+		},
 		Stop: func(_ context.Context, id ports.BotID) error {
 			r.stopped = append(r.stopped, id)
 			return nil
@@ -103,6 +117,29 @@ func TestTickUntickThenRefire(t *testing.T) {
 	r.svc.Tick(context.Background())
 	if len(r.notices) != 2 || r.notices[1] != "2026-12-17T15:59:00+08:00" {
 		t.Fatalf("new deadline must fire and notify again: %v", r.notices)
+	}
+}
+
+func TestTickStopsLaunchedMetaBotAfterModelSetWithoutRestart(t *testing.T) {
+	const stopAt = "2026-12-16T15:59:00+08:00"
+	r := newRig(t, stopAt, true)
+	emberReal := muse.APIModelRealID
+	r.svc.d.ListRunning = func(context.Context) ([]RunningBot, error) {
+		return []RunningBot{
+			{ID: "bot-meta", Name: "meta會話中", Kind: muse.Kind, Model: &emberReal, RuntimeModel: &emberReal, Stale: true, State: "starting"},
+			{ID: "bot-plan", Name: "plan會話中", Kind: muse.Kind, Model: &emberReal, RuntimeModel: &emberReal, Stale: false, State: "running"},
+		}, nil
+	}
+	r.svc.Tick(context.Background())
+	if len(r.stopped) != 1 || r.stopped[0] != "bot-meta" {
+		t.Fatalf("launched-meta starting bot must stop, plan ember bot must not: %v", r.stopped)
+	}
+	r.svc.Tick(context.Background())
+	if len(r.stopped) != 2 {
+		t.Fatalf("sweep must re-stop on every tick while due, got %v", r.stopped)
+	}
+	if len(r.notices) != 1 {
+		t.Fatalf("notification must latch once, got %v", r.notices)
 	}
 }
 
