@@ -38,10 +38,7 @@ func nonBlank(s *string) *string {
 }
 
 func probeQuota(rt *Runtime, r *http.Request) (response, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return response{}, errToRust
-	}
+	q := plainQuery(r)
 	if kind, given := q["kind"]; given && kind != probeKind {
 		return response{}, &ports.LcError{Kind: ports.LcBad, Message: "kind `" + kind + "` has no forced usage probe; only `claude`"}
 	}
@@ -390,10 +387,7 @@ func putSnooze(rt *Runtime, r *http.Request) (response, error) {
 }
 
 func deleteSnooze(rt *Runtime, r *http.Request) (response, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return response{}, errToRust
-	}
+	q := plainQuery(r)
 	key := strings.TrimSpace(q["key"])
 	if key == "" {
 		return response{}, badValue(map[string]any{"error": "bad_key", "message": "缺 key"})
