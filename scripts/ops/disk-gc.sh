@@ -253,6 +253,29 @@ EOF_WTS
   cd / || true
 fi
 
+WORKTREE_GC_AGE_SECS="${WORKTREE_GC_AGE_SECS:-86400}"
+if [ -d "${REPO:-}/.claude/worktrees" ] && git -C "$REPO" rev-parse --verify origin/main >/dev/null 2>&1; then
+  now_ts=$(date +%s)
+  wt_removed=0
+  for wt in "$REPO"/.claude/worktrees/*; do
+    [ -d "$wt" ] || continue
+    mtime=$(stat -c %Y "$wt" 2>/dev/null || stat -f %m "$wt" 2>/dev/null || echo "$now_ts")
+    [ $((now_ts - mtime)) -ge "$WORKTREE_GC_AGE_SECS" ] || continue
+    [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] || continue
+    wt_head=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || continue
+    git -C "$REPO" merge-base --is-ancestor "$wt_head" origin/main 2>/dev/null || continue
+    kb=$(du -sk "$wt" 2>/dev/null | awk '{print $1}')
+    if git -C "$REPO" worktree remove "$wt" >/dev/null 2>&1; then
+      FREED_KB=$((FREED_KB + ${kb:-0}))
+      wt_removed=$((wt_removed + 1))
+    fi
+  done
+  if [ "$wt_removed" -gt 0 ]; then
+    git -C "$REPO" worktree prune >/dev/null 2>&1 || true
+    log "清理已合入且乾淨的舊 worktree：${wt_removed} 個"
+  fi
+fi
+
 freed_mb=$((FREED_KB / 1024))
 log "釋放 ${freed_mb} MB${SKIPPED:+；跳過：$SKIPPED}"
 
