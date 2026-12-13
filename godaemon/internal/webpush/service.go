@@ -310,7 +310,11 @@ func (s *Service) loadOrCreateKeyLocked(ctx context.Context) (*ecdsa.PrivateKey,
 func (s *Service) pruneGoneSubsLocked(ctx context.Context, gone []string) {
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	cur := loadSubs(ctx, s.d.FS, s.d.DataDir)
+	cur, err := readSubs(ctx, s.d.FS, s.d.DataDir)
+	if err != nil {
+		slog.Warn("web push: could not read subscriptions to prune", "error", err)
+		return
+	}
 	cur = slices.DeleteFunc(cur, func(sub Subscription) bool {
 		return slices.Contains(gone, sub.Endpoint)
 	})
