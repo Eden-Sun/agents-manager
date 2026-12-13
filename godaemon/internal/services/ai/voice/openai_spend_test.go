@@ -198,3 +198,14 @@ func TestOpenAIVoiceRecordedOnceWhenItIsTheBackup(t *testing.T) {
 		t.Fatalf("providers=%v uncertain=%v, want exactly one priced record", cap.providers, cap.uncertain)
 	}
 }
+
+func TestClientDurationAcceptsRecorderStoppingAtTheLimit(t *testing.T) {
+	for ms, want := range map[int64]float64{59_900: 59.9, 60_000: 60, 60_240: 60, 65_000: 60} {
+		if got := clientDurationSeconds(ms); got == nil || *got != want {
+			t.Fatalf("%d ms: got %v, want %v", ms, got, want)
+		}
+	}
+	if got := clientDurationSeconds(65_001); got != nil {
+		t.Fatalf("over the slack must be rejected, got %v", *got)
+	}
+}

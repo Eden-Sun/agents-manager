@@ -276,11 +276,13 @@ func (s *Service) recordOpenAI(ctx context.Context, out sendOutcome, durationMs 
 	s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
 }
 
+const clientDurationSlackSeconds = 5
+
 func clientDurationSeconds(durationMs int64) *float64 {
-	if durationMs <= 0 || durationMs > MaxAudioSeconds*1000 {
+	if durationMs <= 0 || durationMs > (MaxAudioSeconds+clientDurationSlackSeconds)*1000 {
 		return nil
 	}
-	seconds := float64(durationMs) / 1000
+	seconds := min(float64(durationMs)/1000, MaxAudioSeconds)
 	return &seconds
 }
 
