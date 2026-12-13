@@ -375,7 +375,12 @@ func usageOf(u *claudeapi.Usage) *storedUsage {
 	if u == nil || u.InputTokens == nil || u.OutputTokens == nil {
 		return nil
 	}
-	v := storedUsage(*u)
+	v := storedUsage{
+		InputTokens:              u.InputTokens,
+		OutputTokens:             u.OutputTokens,
+		CacheCreationInputTokens: u.CacheCreationInputTokens,
+		CacheReadInputTokens:     u.CacheReadInputTokens,
+	}
 	return &v
 }
 

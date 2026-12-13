@@ -129,6 +129,7 @@ export function useVoiceInput({
       if (!rec || !snap || stoppingRef.current) return
       stoppingRef.current = true
       recorder.current = null
+      const durationMs = deps.now() - startedRef.current
       try {
         const blob = await rec.stop()
         setLocal({ k: 'idle' })
@@ -136,7 +137,7 @@ export function useVoiceInput({
           setLocal({ k: 'note', tone: 'info', text: t('沒有錄到聲音') })
           return
         }
-        startTranscription(snap, blob, deps.transcribe, autoStopped)
+        startTranscription(snap, blob, deps.transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
       } finally {
         stoppingRef.current = false
       }

@@ -36,7 +36,7 @@ type Keys interface {
 	ReadKey(ctx context.Context, path string) (string, error)
 }
 
-type Upload func(ctx context.Context) (id string, audio []byte, err error)
+type Upload func(ctx context.Context) (id string, audio []byte, durationMs int64, err error)
 
 func KeyedEndpoint(settings func(context.Context) Settings, keys Keys) func(context.Context) (string, string, error) {
 	return func(ctx context.Context) (string, string, error) {
@@ -85,7 +85,7 @@ func (s *Service) Transcribe(ctx context.Context, user bool, botID string, uploa
 	if !found {
 		return Result{Err: ErrBotNotFound}
 	}
-	id, audio, err := upload(ctx)
+	id, audio, durationMs, err := upload(ctx)
 	if err != nil {
 		return Result{Err: err}
 	}
@@ -98,7 +98,7 @@ func (s *Service) Transcribe(ctx context.Context, user bool, botID string, uploa
 	s.Spawn(context.WithoutCancel(ctx), func(bg context.Context) {
 		out := Result{Err: ErrUnconfirmed}
 		defer func() { done <- out }()
-		out = s.Run(context.WithoutCancel(bg), active, audio, keywords)
+		out = s.Run(context.WithoutCancel(bg), active, audio, keywords, durationMs)
 	})
 	select {
 	case out := <-done:

@@ -189,11 +189,7 @@ func wireAIText(c *core) error {
 		Endpoint:       voice.KeyedEndpoint(cfg.voiceOpenAI, keys),
 		GeminiEndpoint: voice.GeminiKeyedEndpoint(cfg.voiceGemini, keys, claudeapi.GeminiOfficialBase+"/"+voice.GeminiVoiceModel+":generateContent"),
 		Settings:       cfg.voice,
-		Spend: func(ctx context.Context, useCase, model string, usage *claudeapi.Usage) {
-			if api.Spend != nil {
-				api.Spend.Record(ctx, useCase, model, usage)
-			}
-		},
+		Spend:          api.Spend,
 		Spawn: func(ctx context.Context, run func(context.Context)) {
 			c.state.Background.Go(ctx, voiceTaskName, run)
 		},
