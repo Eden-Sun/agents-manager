@@ -71,6 +71,7 @@ func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.HerdrPort = modeTestHerdr{herdr}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

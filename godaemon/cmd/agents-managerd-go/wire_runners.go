@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -53,6 +54,7 @@ type runnersWiring struct {
 	remoteTrash   *remotetrash.Trash
 	remotePurge   *remotepurge.Sweeper
 	reconcile     reconcileRun
+	maintenance   *sql.DB
 }
 
 func wireRunners(c *core) error {

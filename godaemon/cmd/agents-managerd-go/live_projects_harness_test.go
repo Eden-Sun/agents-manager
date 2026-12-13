@@ -33,7 +33,10 @@ func liveProjectsCore(t *testing.T, seedConfig string) *core {
 		t.Fatal(err)
 	}
 	t.Setenv("AM_DATA_DIR", root)
-	t.Cleanup(c.closeShadowResources)
+	t.Cleanup(func() {
+		c.conn.Close()
+		c.shadowDir.Close()
+	})
 	t.Cleanup(releaseRouteRuntimes)
 	c.rt = newRuntimeSet(c)
 	out := &modeTestSideEffects{}
@@ -53,6 +56,7 @@ func liveProjectsCore(t *testing.T, seedConfig string) *core {
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(log)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

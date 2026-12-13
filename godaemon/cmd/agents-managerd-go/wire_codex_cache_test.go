@@ -73,6 +73,7 @@ func cacheLiveCore(t *testing.T) (*core, db.Run, *cacheExec) {
 	h := portstest.NewFakeHerdrPort(portstest.NewCallLog())
 	h.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Kind: "codex", AgentSession: &ports.HerdrAgentSession{Value: "session-1"}})
 	c.rt.HostExec, c.rt.HerdrPort, c.rt.PaneProbe = e, modeTestHerdr{h}, modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

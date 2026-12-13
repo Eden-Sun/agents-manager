@@ -103,6 +103,7 @@ func TestLivePortsAssembleWithCountingConnectionsAndSchedules(t *testing.T) {
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(log)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
