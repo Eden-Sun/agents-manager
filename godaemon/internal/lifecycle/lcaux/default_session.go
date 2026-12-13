@@ -273,7 +273,7 @@ func liveLocalProjects(ctx context.Context, store *db.CoreStore) ([]db.Project, 
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -310,7 +310,7 @@ func liveDefaultSessionBots(ctx context.Context, store *db.CoreStore) ([]db.Bot,
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -363,7 +363,7 @@ func ensureImportedBot(
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			ids = append(ids, id)
@@ -534,7 +534,7 @@ func SyncDefaultSession(ctx context.Context, deps DefaultSessionDeps) error {
 				return rows.Err()
 			}
 			hasOccupied = true
-			return rows.Scan(&occupiedBotID, &occupiedNative)
+			return rows.Scan(db.StrictDests(&occupiedBotID, &occupiedNative)...)
 		})
 		if err != nil {
 			return err
@@ -632,7 +632,7 @@ func syncOneAgent(
 			defer rows.Close()
 			if rows.Next() {
 				var v int64
-				if err := rows.Scan(&v); err != nil {
+				if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 					return err
 				}
 				sleeping = v != 0

@@ -36,7 +36,7 @@ func (t StagedTranscripts) RewindAnchor(ctx context.Context, session string) {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&path); err != nil {
+			if err := rows.Scan(db.StrictDests(&path)...); err != nil {
 				return err
 			}
 		}

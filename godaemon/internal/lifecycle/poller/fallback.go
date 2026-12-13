@@ -135,7 +135,7 @@ func (f *Fallbacker) turnUserContents(ctx context.Context, turn string) ([]strin
 		defer rows.Close()
 		for rows.Next() {
 			var s string
-			if err := rows.Scan(&s); err != nil {
+			if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 				return err
 			}
 			out = append(out, s)

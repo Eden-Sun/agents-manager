@@ -346,7 +346,7 @@ func conversationIDForBot(ctx context.Context, q db.CoreConn, botID string) (str
 		return "", false, rows.Err()
 	}
 	var id string
-	if err := rows.Scan(&id); err != nil {
+	if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 		return "", false, err
 	}
 	return id, true, nil
@@ -379,7 +379,7 @@ func LastInboundIsOurAlert(ctx context.Context, store *db.CoreStore, botID strin
 		if !rows.Next() {
 			return rows.Err()
 		}
-		return rows.Scan(&startedBy)
+		return rows.Scan(db.StrictDests(&startedBy)...)
 	})
 	if err != nil || startedBy == nil {
 		return false
@@ -465,7 +465,7 @@ func LastAlertSent(ctx context.Context, store *db.CoreStore, parentID, base stri
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&crid, &status, &delivery, &atStr, &withdrawn)
+		return rows.Scan(db.StrictDests(&crid, &status, &delivery, &atStr, &withdrawn)...)
 	})
 	if err != nil {
 		return AlertSent{}, err

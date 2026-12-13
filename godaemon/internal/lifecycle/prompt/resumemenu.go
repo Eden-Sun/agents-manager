@@ -310,7 +310,7 @@ func (m *ResumeMenu) observePending(ctx context.Context, run db.Run, bot db.Bot,
 		defer rows.Close()
 		var found int64
 		if rows.Next() {
-			if err := rows.Scan(&found); err != nil {
+			if err := rows.Scan(db.StrictDests(&found)...); err != nil {
 				return err
 			}
 		}

@@ -105,7 +105,7 @@ func (p *Purger) PurgeDeletedBotDirs(ctx context.Context) int {
 		defer rows.Close()
 		for rows.Next() {
 			var row [2]string
-			if err := rows.Scan(&row[0], &row[1]); err != nil {
+			if err := rows.Scan(db.StrictDests(&row[0], &row[1])...); err != nil {
 				return err
 			}
 			restricted = append(restricted, row)

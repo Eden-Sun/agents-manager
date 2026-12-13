@@ -231,7 +231,7 @@ func (n *Nudger) PriorRunEndedBusy(ctx context.Context, bot db.Bot, resumeNative
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&state, &status, &startedAt, &turnError); err != nil {
+			if err := rows.Scan(db.StrictDests(&state, &status, &startedAt, &turnError)...); err != nil {
 				return err
 			}
 		}
@@ -295,7 +295,7 @@ func (n *Nudger) Arm(ctx context.Context, bot db.Bot, runID, busy string) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if rows.Scan(&sess, &outcome) == nil {
+			if rows.Scan(db.StrictDests(&sess, &outcome)...) == nil {
 				found = true
 			}
 		}
@@ -398,7 +398,7 @@ func (n *Nudger) verdict(ctx context.Context, botID, runID string) (verdictKind,
 			}
 			return errors.New("no row")
 		}
-		return rows.Scan(&queued, &onRun)
+		return rows.Scan(db.StrictDests(&queued, &onRun)...)
 	}); err != nil {
 		return verdictWait, ""
 	}
@@ -497,7 +497,7 @@ func (n *Nudger) transcriptEndsMidTool(ctx context.Context, bot db.Bot, run db.R
 		defer rows.Close()
 		if rows.Next() {
 			var p string
-			if err := rows.Scan(&p); err != nil {
+			if err := rows.Scan(db.StrictDests(&p)...); err != nil {
 				return err
 			}
 			recorded = &p

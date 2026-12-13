@@ -101,7 +101,7 @@ func (r *Replayer) liveBots(ctx context.Context, host string) (ids []string, err
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			ids = append(ids, id)
