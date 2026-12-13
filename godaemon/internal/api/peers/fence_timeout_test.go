@@ -64,22 +64,32 @@ func TestPeerFenceTimeout(t *testing.T) {
 	}
 	reconnected := make(chan bool, 1)
 	go func() { next, ok := auth.Reconnect("box"); reconnected <- ok && next.Generation != before.Generation }()
-	select {
-	case ok := <-status:
-		if ok || time.Since(start) < 2*time.Second {
-			t.Fatal("status returned before timeout or reported success")
+	var statusAt, changedAt time.Duration
+	gotStatus, gotChanged := false, false
+	deadline := time.After(time.Until(start.Add(6 * time.Second)))
+	for !gotStatus || !gotChanged {
+		select {
+		case ok := <-status:
+			if ok {
+				t.Fatal("status reported success")
+			}
+			statusAt, gotStatus = time.Since(start), true
+		case ok := <-reconnected:
+			if !ok {
+				t.Fatal("host generation did not advance")
+			}
+			changedAt, gotChanged = time.Since(start), true
+		case <-deadline:
+			if !gotStatus {
+				t.Fatal("status blocked on agent.get")
+			}
+			t.Fatal("agent.get kept the host fence after the caller's 2s budget ended")
 		}
-	case <-reconnected:
-		t.Fatal("host changed during the fenced RPC")
-	case <-time.After(time.Until(start.Add(3 * time.Second))):
-		t.Fatal("status blocked on agent.get")
 	}
-	select {
-	case ok := <-reconnected:
-		if !ok {
-			t.Fatal("host generation did not advance")
-		}
-	case <-time.After(time.Until(start.Add(16 * time.Second))):
-		t.Fatal("agent.get kept the host fence past its 15s RPC budget")
+	if statusAt < agentGetTimeout {
+		t.Fatalf("status returned after %v, before the %v timeout", statusAt, agentGetTimeout)
+	}
+	if changedAt < agentGetTimeout {
+		t.Fatalf("host changed after %v, during the fenced RPC", changedAt)
 	}
 }
