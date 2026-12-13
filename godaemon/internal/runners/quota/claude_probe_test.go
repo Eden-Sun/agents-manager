@@ -29,13 +29,13 @@ func TestAClaudeProbeSplitsTheFinishedScreenAndHandsBackTheScreenOnATimeout(t *t
 	ctx := context.Background()
 	m, c := markedEnv()
 	c.screen = qm.ClaudeAuthBegin + "\n{\"loggedIn\":true}\n" + qm.ClaudeAuthEnd + "\nTotal cost: $0\n" + qm.ClaudeUsageDone + "0\n"
-	auth, usage, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "am-quota-claude-zz92la", nil, "true", 5*time.Second)
-	if err != nil || timedOut != nil || !strings.Contains(auth, "loggedIn") || !strings.Contains(usage, "Total cost") || len(c.labels()) != 0 {
-		t.Fatalf("%q %q %v %v %v", auth, usage, timedOut, err, c.labels())
+	auth, usage, usageExit, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "am-quota-claude-zz92la", nil, "true", 5*time.Second)
+	if err != nil || timedOut != nil || usageExit != 0 || !strings.Contains(auth, "loggedIn") || !strings.Contains(usage, "Total cost") || len(c.labels()) != 0 {
+		t.Fatalf("%q %q %d %v %v %v", auth, usage, usageExit, timedOut, err, c.labels())
 	}
 	m, c = markedEnv()
 	c.screen = "$ "
-	if _, _, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "l", nil, "true", 800*time.Millisecond); err != nil || timedOut == nil || *timedOut != "$ " || len(c.labels()) != 0 {
+	if _, _, _, timedOut, err := RunClaudeProbePane(ctx, m, c, "/tmp", "l", nil, "true", 800*time.Millisecond); err != nil || timedOut == nil || *timedOut != "$ " || len(c.labels()) != 0 {
 		t.Fatalf("%v %v %v", timedOut, err, c.labels())
 	}
 }
@@ -43,7 +43,7 @@ func TestAClaudeProbeSplitsTheFinishedScreenAndHandsBackTheScreenOnATimeout(t *t
 func TestACommandThatAlreadyPrintedItsBeginMarkerIsNeverRetyped(t *testing.T) {
 	m, c := markedEnv()
 	c.screen = "$ true\n" + qm.ClaudeAuthBegin + "\n"
-	_, _, timedOut, err := RunClaudeProbePane(context.Background(), m, c, "/tmp", "l", nil, "true", 30*time.Second)
+	_, _, _, timedOut, err := RunClaudeProbePane(context.Background(), m, c, "/tmp", "l", nil, "true", 30*time.Second)
 	if err != nil || timedOut == nil {
 		t.Fatal("still waiting for the done marker when the probe times out", timedOut, err)
 	}
@@ -474,5 +474,32 @@ func TestUnnamedClaudeRunningSQL(t *testing.T) {
             AND TRIM(COALESCE(CASE WHEN r.runtime_identity IS NULL THEN b.identity ELSE r.runtime_identity END, '')) = ''`
 	if sqlUnnamedClaudeRunning != want {
 		t.Fatalf("sqlUnnamedClaudeRunning drifted:\n%s", sqlUnnamedClaudeRunning)
+	}
+}
+
+func TestAClaudeProbeExitingOneIsAFailureWithItsReasonNotAQuotareading(t *testing.T) {
+	f := newClaudeFixture(t)
+	f.h.screen = qm.ClaudeAuthBegin + "\n{\"loggedIn\":true}\n" + qm.ClaudeAuthEnd + "\n" +
+		`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"/usage could not build its prompt: its shell command failed"}` + "\n" +
+		"Error: /usage could not build its prompt: its shell command failed\n" +
+		qm.ClaudeUsageDone + "1\n"
+	if _, err := f.d.RefreshClaude(context.Background(), "m4p"); err != nil {
+		t.Fatal(err)
+	}
+	if _, got := f.store.Get("m4p/claude:cc1"); got {
+		t.Fatal("an exit-1 probe stored a quota reading")
+	}
+	if f.refresh != 0 {
+		t.Fatal("an exit-1 probe refreshed the quota")
+	}
+	if !f.d.State.CoolingDown("m4p/claude:cc1", false, false) {
+		t.Fatal("an exit-1 probe did not park the account")
+	}
+	if strings.Join(f.records, ",") != "cc1" {
+		t.Fatal("login state from the same probe was not recorded:", f.records)
+	}
+	s := "cc1"
+	if _, _, err := f.d.ForceProbe(context.Background(), "m4p", &s); err == nil || !strings.Contains(err.Error(), "could not build its prompt") {
+		t.Fatalf("forced probe did not surface the failure reason: %v", err)
 	}
 }

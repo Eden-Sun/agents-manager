@@ -15,20 +15,24 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-type claudeSplit struct{ auth, usage string }
+type claudeSplit struct {
+	auth, usage string
+	exit        int
+}
 
-func RunClaudeProbePane(ctx context.Context, m MarkedPane, c ProbePane, cwd, label string, env map[string]string, cmd string, timeout time.Duration) (string, string, *string, error) {
+func RunClaudeProbePane(ctx context.Context, m MarkedPane, c ProbePane, cwd, label string, env map[string]string, cmd string, timeout time.Duration) (string, string, int, *string, error) {
 	r, err := RunMarkedPane(ctx, m, c, cwd, label, env, cmd, timeout, qm.ClaudeAuthBegin, func(s string) (claudeSplit, bool) {
 		a, u, ok := qm.SplitClaudeProbeOutput(s)
-		return claudeSplit{a, u}, ok
+		exit, _ := qm.ClaudeProbeExitCode(s)
+		return claudeSplit{a, u, exit}, ok
 	}, func(string) bool { return false })
 	if err != nil {
-		return "", "", nil, err
+		return "", "", -1, nil, err
 	}
 	if r.Kind == MarkedDone {
-		return r.Value.auth, r.Value.usage, nil, nil
+		return r.Value.auth, r.Value.usage, r.Value.exit, nil, nil
 	}
-	return "", "", &r.Screen, nil
+	return "", "", -1, &r.Screen, nil
 }
 
 func ClaudeProbeLabel(account *string) string {
@@ -39,12 +43,13 @@ func ClaudeProbeLabel(account *string) string {
 }
 
 type ClaudeProbeOutcome struct {
-	LoggedIn  *bool
-	Email     *string
-	Plan      *string
-	Quota     *qm.Quota
-	ExpirySet bool
-	ExpiresAt *int64
+	LoggedIn   *bool
+	Email      *string
+	Plan       *string
+	Quota      *qm.Quota
+	UsageError string
+	ExpirySet  bool
+	ExpiresAt  *int64
 }
 
 var (
@@ -117,7 +122,7 @@ func (d ClaudeDeps) RefreshAccount(ctx context.Context, host, home, baseKey stri
 		return nil, err
 	}
 	cmd := ClaudeProbeCommand(*t.Path, env, withUsage)
-	auth, usage, timedOut, err := RunClaudeProbePane(ctx, d.Pane, c, d.Cwd(host, home), d.Label(ctx, host, account), env, cmd, qm.ClaudeProbeTimeout)
+	auth, usage, usageExit, timedOut, err := RunClaudeProbePane(ctx, d.Pane, c, d.Cwd(host, home), d.Label(ctx, host, account), env, cmd, qm.ClaudeProbeTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +143,14 @@ func (d ClaudeDeps) RefreshAccount(ctx context.Context, host, home, baseKey stri
 		q, ok = qm.ParseClaudeUsage(usage, d.Now().In(time.Local), account)
 	}
 	if !ok {
+		if reason := qm.ClaudeUsageErrorReason(usage); usageExit != 0 || reason != "" {
+			if reason == "" {
+				reason = fmt.Sprintf("claude -p '/usage' exited %d", usageExit)
+			}
+			out.UsageError = reason
+			slog.Warn("claude -p '/usage' failed", "host", host, "account", account, "logged_in", loggedIn, "error", reason)
+			return out, nil
+		}
 		slog.Debug("claude `/usage` reported no plan lines", "host", host, "account", account, "logged_in", loggedIn, "usage", strings.TrimSpace(usage))
 		return out, nil
 	}
@@ -247,7 +260,11 @@ func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error
 			default:
 				loggedOut := o.LoggedIn != nil && !*o.LoggedIn
 				retryAfter := d.State.Park(full, loggedOut)
-				slog.Info("claude reported no plan lines; parking this account", "host", host, "key", t.Key, "logged_in", o.LoggedIn, "retry_in_s", int(retryAfter.Seconds()))
+				if o.UsageError != "" {
+					slog.Warn("claude -p '/usage' failed; parking this account", "host", host, "key", t.Key, "logged_in", o.LoggedIn, "error", o.UsageError, "retry_in_s", int(retryAfter.Seconds()))
+				} else {
+					slog.Info("claude reported no plan lines; parking this account", "host", host, "key", t.Key, "logged_in", o.LoggedIn, "retry_in_s", int(retryAfter.Seconds()))
+				}
 			}
 		}
 	}
@@ -313,6 +330,9 @@ func (d ClaudeDeps) ForceProbe(ctx context.Context, host string, account *string
 		d.EmitHostChanged(ctx, fence)
 	}
 	if o.Quota == nil {
+		if o.UsageError != "" {
+			return "", qm.Quota{}, fmt.Errorf("claude `-p '/usage'` failed: %s (logged_in = %s)", o.UsageError, debugOptBool(o.LoggedIn))
+		}
 		return "", qm.Quota{}, fmt.Errorf("claude `/usage` reported no plan lines (logged_in = %s)", debugOptBool(o.LoggedIn))
 	}
 	d.State.Unpark(full)
