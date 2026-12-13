@@ -4,19 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/releasetriage"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
@@ -63,15 +62,7 @@ func respond(w http.ResponseWriter, body map[string]any, err error) {
 	if err != nil {
 		status, body = problem(w, err)
 	}
-	raw, err := serdejson.MarshalSorted(body)
-	if err != nil {
-		slog.Warn("release-triage 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SortedJSON(w, status, body, "release-triage 回應序列化失敗")
 }
 
 func problem(w http.ResponseWriter, err error) (int, map[string]any) {

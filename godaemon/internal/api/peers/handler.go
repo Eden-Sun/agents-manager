@@ -16,7 +16,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/relay/expertcluster"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/relay"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -125,14 +124,7 @@ func forQuery(raw string) (*string, bool) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	raw, err := serdejson.MarshalSorted(body)
-	if err != nil {
-		apierr.Upstream(err).Write(w)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	apierr.SortedJSON(w, status, body)
 }
 
 func forbidden(reason string) *apierr.Error {

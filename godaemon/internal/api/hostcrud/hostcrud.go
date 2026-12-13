@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -19,7 +20,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const LocalHost = "local"
@@ -513,14 +513,7 @@ func optStr(s string) *string {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.Marshal(v)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SerdeJSON(w, status, v, "hostcrud")
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string, detail map[string]any) {

@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	gh "github.com/Eden-Sun/agents-manager/godaemon/internal/github"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const (
@@ -74,14 +73,7 @@ func writeError(w http.ResponseWriter, e *gh.Error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	raw, err := serdejson.MarshalSorted(body)
-	if err != nil {
-		apierr.Upstream(err).Write(w)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	apierr.SortedJSON(w, status, body)
 }
 
 type query struct {

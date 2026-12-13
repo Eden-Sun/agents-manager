@@ -44,3 +44,22 @@ func TestEncodeJSONAnswers500AsPlainTextWhenItCannotEncode(t *testing.T) {
 		t.Fatalf("got %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
 }
+
+func TestSortedJSONSortsKeys(t *testing.T) {
+	rec := httptest.NewRecorder()
+	SortedJSON(rec, http.StatusOK, map[string]any{"b": 1, "a": map[string]any{"d": 2, "c": "<x>"}}, "test")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("got %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if got := rec.Body.String(); got != `{"a":{"c":"<x>","d":2},"b":1}` {
+		t.Fatalf("body %q", got)
+	}
+}
+
+func TestSortedJSONAnswers500WithoutABodyWhenItCannotEncode(t *testing.T) {
+	rec := httptest.NewRecorder()
+	SortedJSON(rec, http.StatusOK, make(chan int), "test")
+	if rec.Code != http.StatusInternalServerError || rec.Body.Len() != 0 || rec.Header().Get("Content-Type") != "" {
+		t.Fatalf("got %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}

@@ -2,13 +2,12 @@ package projgit
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const Group = "projgit"
@@ -86,13 +85,5 @@ func writeLc(w http.ResponseWriter, e *ports.LcError) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.MarshalSorted(v)
-	if err != nil {
-		slog.Warn("projgit 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SortedJSON(w, status, v, "projgit 回應序列化失敗")
 }

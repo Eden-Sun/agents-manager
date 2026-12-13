@@ -3,15 +3,14 @@ package miscreads
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const defaultRetrySecs = 10
@@ -64,15 +63,7 @@ func serve(h func(rt *Runtime, r *http.Request) (any, error)) http.Handler {
 }
 
 func write(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.MarshalSorted(v)
-	if err != nil {
-		slog.Warn("misc-reads response was not serialized", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SortedJSON(w, status, v, "misc-reads response was not serialized")
 }
 
 func writeErr(w http.ResponseWriter, err error) {
