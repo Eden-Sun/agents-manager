@@ -191,6 +191,23 @@ func TestParseArgsRequiresBotAndAValidPort(t *testing.T) {
 	}
 }
 
+func TestRunExitsZeroEvenWhenArgsAreBad(t *testing.T) {
+	for _, args := range [][]string{
+		{},
+		{"--port", "7788"},
+		{"--bot", "b1", "--port", "70000"},
+		{"--bot", "b1", "extra"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if rc := Run(args, strings.NewReader("{}"), &stdout, &stderr); rc != 0 {
+			t.Errorf("Run(%q) = %d, want 0 (stderr %q)", args, rc, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("Run(%q) wrote %q to stdout", args, stdout.String())
+		}
+	}
+}
+
 func TestRunPostsThePayloadAndRelaysTheUserCommand(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"statusLine":{"type":"command","command":"printf 'me | 5h:12'"}}`), 0o600); err != nil {
