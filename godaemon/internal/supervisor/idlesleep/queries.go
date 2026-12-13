@@ -58,7 +58,7 @@ func scalar[T any](ctx context.Context, s *db.CoreStore, query string, args ...a
 			}
 			return sql.ErrNoRows
 		}
-		if err := rows.Scan(&out); err != nil {
+		if err := rows.Scan(db.StrictDests(&out)...); err != nil {
 			return err
 		}
 		return rows.Err()
@@ -92,7 +92,7 @@ func supervisorBotIDs(ctx context.Context, s *db.CoreStore) (map[string]bool, er
 			defer rows.Close()
 			for rows.Next() {
 				var id sql.NullString
-				if err := rows.Scan(&id); err != nil {
+				if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 					return err
 				}
 				if id.Valid && id.String != "" {
@@ -166,7 +166,7 @@ func validSleepMarkers(ctx context.Context, s *db.CoreStore, botID *string) ([]S
 		for rows.Next() {
 			var m SleepMarker
 			var sid sql.NullString
-			if err := rows.Scan(&m.BotID, &m.SleptAt, &m.IdleMinutes, &sid); err != nil {
+			if err := rows.Scan(db.StrictDests(&m.BotID, &m.SleptAt, &m.IdleMinutes, &sid)...); err != nil {
 				return err
 			}
 			if sid.Valid {

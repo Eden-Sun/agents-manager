@@ -55,7 +55,7 @@ func scanAssignments(ctx context.Context, q db.CoreConn, stmt string, args ...an
 	var out []probeAssignment
 	for r.Next() {
 		var a probeAssignment
-		if err := r.Scan(&a.ID, &a.TargetBotID, &a.Status, &a.UpdatedAt, &a.Attempts, &a.Error, &a.NextAttemptAt, &a.CreatedAt); err != nil {
+		if err := r.Scan(db.StrictDests(&a.ID, &a.TargetBotID, &a.Status, &a.UpdatedAt, &a.Attempts, &a.Error, &a.NextAttemptAt, &a.CreatedAt)...); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -72,7 +72,7 @@ func scanInbox(ctx context.Context, q db.CoreConn, stmt string, args ...any) ([]
 	var out []probeInbox
 	for r.Next() {
 		var e probeInbox
-		if err := r.Scan(&e.ID, &e.Kind, &e.EventKey, &e.CreatedAt, &e.NotifyAttempts, &e.NotifyError); err != nil {
+		if err := r.Scan(db.StrictDests(&e.ID, &e.Kind, &e.EventKey, &e.CreatedAt, &e.NotifyAttempts, &e.NotifyError)...); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -143,7 +143,7 @@ func stalledApprovalsProbe(ctx context.Context, q db.CoreConn, afterSecs int64, 
 	var rows []raw
 	for r.Next() {
 		var x raw
-		if err := r.Scan(&x.id, &x.createdAt, &x.waitSince, &x.requester, &x.expiresAt); err != nil {
+		if err := r.Scan(db.StrictDests(&x.id, &x.createdAt, &x.waitSince, &x.requester, &x.expiresAt)...); err != nil {
 			r.Close()
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func autostartBots(ctx context.Context, q db.CoreConn) ([]liveAutostartBot, erro
 	var out []liveAutostartBot
 	for r.Next() {
 		var b liveAutostartBot
-		if err := r.Scan(&b.ID, &b.Name); err != nil {
+		if err := r.Scan(db.StrictDests(&b.ID, &b.Name)...); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -213,7 +213,7 @@ func lastRunState(ctx context.Context, q db.CoreConn, botID string) (*string, er
 		return nil, r.Err()
 	}
 	var state sql.NullString
-	if err := r.Scan(&state); err != nil {
+	if err := r.Scan(db.StrictDests(&state)...); err != nil {
 		return nil, err
 	}
 	if !state.Valid {
@@ -236,7 +236,7 @@ func scalarInt(ctx context.Context, q db.CoreConn, stmt string, args ...any) (in
 	defer r.Close()
 	var n int64
 	if r.Next() {
-		if err := r.Scan(&n); err != nil {
+		if err := r.Scan(db.StrictDests(&n)...); err != nil {
 			return 0, err
 		}
 	}
