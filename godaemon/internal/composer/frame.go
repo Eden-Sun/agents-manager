@@ -38,7 +38,7 @@ func composerFrame(kind, text string) (frame, bool) {
 	}
 	rule := func(line string) bool {
 		t := strings.TrimSpace(line)
-		return t != "" && strings.Trim(t, "─━") == ""
+		return t != "" && strings.Trim(t, "─━") == "" || kind == "agy" && IsAgyUsageRule(t)
 	}
 	above := func(pred func(string) bool) (int, bool) {
 		for i := marker - 1; i >= 0; i-- {

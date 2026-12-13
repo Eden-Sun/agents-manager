@@ -226,6 +226,9 @@ func grokModelFromScreen(screen string) (string, bool) {
 
 func isLongRule(line string) bool {
 	t := strings.TrimSpace(line)
+	if composer.IsAgyUsageRule(t) {
+		return true
+	}
 	n := 0
 	for _, c := range t {
 		if c != '─' {

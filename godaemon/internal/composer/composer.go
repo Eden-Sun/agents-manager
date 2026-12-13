@@ -68,6 +68,29 @@ func IsRuleRow(s string) bool {
 	return true
 }
 
+func IsAgyUsageRule(s string) bool {
+	t := strings.TrimSpace(s)
+	at := strings.Index(t, "ctx ")
+	if at < 0 {
+		return false
+	}
+	rest := t[at+len("ctx "):]
+	digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+	if digits < 1 || digits > 3 || !strings.HasPrefix(rest[digits:], "%") {
+		return false
+	}
+	left, right := t[:at], rest[digits+1:]
+	if (left != "" && !strings.HasSuffix(left, " ")) || (right != "" && !strings.HasPrefix(right, " ")) {
+		return false
+	}
+	line := strings.TrimRight(left, " ") + strings.TrimLeft(right, " ")
+	return utf8.RuneCountInString(line) >= 8 && isBoxRule(line)
+}
+
+func IsRuleRowFor(kind, s string) bool {
+	return IsRuleRow(s) || kind == "agy" && IsAgyUsageRule(s)
+}
+
 func isBoxRule(s string) bool {
 	if s == "" {
 		return false
@@ -266,7 +289,7 @@ func hintRows(kind string, c composerRow, content []hintCh, lines []string, part
 	for _, r := range lines[c.idx+1:] {
 		cells := blankParticles(StyledCells(r), particles)
 		row := cellsText(cells)
-		if IsRuleRow(row) || IsBoxBottom(row) {
+		if IsRuleRowFor(kind, row) || IsBoxBottom(row) {
 			break
 		}
 		shown := 0
@@ -398,7 +421,7 @@ func BoxStateWithin(kind, screen string, tail int) BoxState {
 	case c.boxed:
 		edge = firstWithin(rest, tail, IsBoxBottom)
 	case kinds.Harness(kind) == "claude" || kind == "agy":
-		edge = firstWithin(rest, tail, func(r string) bool { return IsRuleRow(strings.TrimSpace(r)) })
+		edge = firstWithin(rest, tail, func(r string) bool { return IsRuleRowFor(kind, strings.TrimSpace(r)) })
 	case kind == "codex":
 		edge = len(rest)
 		for i, r := range rest {
@@ -424,7 +447,7 @@ func BoxStateWithin(kind, screen string, tail int) BoxState {
 
 func hasTopRule(lines []string, idx int) bool {
 	for i := idx - 1; i >= 0 && i >= idx-6; i-- {
-		if IsRuleRow(strings.TrimSpace(StripANSI(lines[i]))) {
+		if IsRuleRowFor("agy", strings.TrimSpace(StripANSI(lines[i]))) {
 			return true
 		}
 	}
