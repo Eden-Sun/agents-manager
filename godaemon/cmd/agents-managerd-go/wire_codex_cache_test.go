@@ -224,3 +224,53 @@ func TestLiveCodexCacheBacksOffAfterReadFailure(t *testing.T) {
 		t.Fatal("failed read wrote context")
 	}
 }
+
+func TestLiveCodexCacheBindsAnIdleRunsNativeSessionBeforeReading(t *testing.T) {
+	c, run, e := cacheLiveCore(t)
+	defer func() {
+		select {
+		case <-e.release:
+		default:
+			close(e.release)
+		}
+		c.rt.BgTasks.Wait()
+	}()
+	client, err := (pollFallback{c}).CodexClient(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epoch, ok := (pollFallback{c}).TargetEpoch(client.Fence())
+	if !ok {
+		t.Fatal("no target epoch for the remote host")
+	}
+	terminal := "term-1"
+	c.rt.HerdrPort.(modeTestHerdr).SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Kind: "codex", TerminalID: &terminal, AgentSession: &ports.HerdrAgentSession{Value: "session-1"}})
+	wireExec(t, c, `UPDATE runs SET native_session_id=NULL, herdr_session='fake-session', terminal_id=?, host='test-host', host_generation=? WHERE id='cache-r'`, terminal, epoch)
+	if err := c.store.Read(func(q db.CoreConn) error {
+		fresh, err := db.Fetch[db.Run](t.Context(), q, "cache-r")
+		if err == nil {
+			run = *fresh
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.refreshCodexCache(t.Context(), run, "pane")
+	select {
+	case <-e.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no remote read")
+	}
+	close(e.release)
+	c.rt.BgTasks.Wait()
+	var native *string
+	if err := c.conn.QueryRow(`SELECT native_session_id FROM runs WHERE id='cache-r'`).Scan(&native); err != nil {
+		t.Fatal(err)
+	}
+	if native == nil || *native != "session-1" {
+		t.Fatalf("native session = %v", native)
+	}
+	if pct, ok := c.lcTurn.ledger.PromptCache().CodexContextPct("cache-r"); !ok || pct < 11.60 || pct > 11.62 {
+		t.Fatalf("context = %v %v", pct, ok)
+	}
+}
