@@ -22,6 +22,7 @@ GIT="${GIT_BIN:-/usr/bin/git}"
 GH="${GH_BIN:-gh}"
 BUN="${BUN_BIN:-bun}"
 SWAP="${AGM_SWAP_SCRIPT:-$DEPLOY/scripts/ops/daemon-swap.sh}"
+export SWAP_SKIP_UNCHANGED_DB_BACKUP="${SWAP_SKIP_UNCHANGED_DB_BACKUP:-1}"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 go_selected() {

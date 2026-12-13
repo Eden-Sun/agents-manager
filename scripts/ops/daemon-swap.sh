@@ -206,6 +206,7 @@ restore_old_binary() {
 }
 
 prune_old_db_backups() {
+    [ -n "$DBB" ] || return 0
     local backup
     for backup in "$DB".bak-* "$DB".failed-*; do
         [ -f "$backup" ] || continue
@@ -795,6 +796,9 @@ make_db_backup() {
 DBB="$DB.bak-${SWAP_BACKUP_STAMP:-$(date +%Y%m%d-%H%M%S)}"
 if [ "$BUMPED" = yes ]; then
     log "schema bumped：DB 備份改到舊 daemon 停穩後再做，停機前寫入的列才不會漏"
+elif [ "${SWAP_SKIP_UNCHANGED_DB_BACKUP:-0}" = 1 ]; then
+    DBB=""
+    log "schema 未升且 SWAP_SKIP_UNCHANGED_DB_BACKUP=1，略過完整 DB 備份"
 elif ! make_db_backup; then
     release_window "DB 備份失敗" || true
     exit 5
