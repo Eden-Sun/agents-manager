@@ -39,6 +39,7 @@ for crate in am-base am-config am-core am-lifecycle am-ports am-share am-supervi
     printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' "$crate" >"$fixture/crates/$crate/Cargo.toml"
 done
 cp "$ROOT/scripts/check.sh" "$fixture/scripts/check.sh"
+cp "$ROOT/scripts/race-shards.sh" "$fixture/scripts/race-shards.sh"
 cp "$ROOT/scripts/ci-changed-parts.sh" "$fixture/scripts/ci-changed-parts.sh"
 cp "$ROOT/scripts/ci-daemon-filters.sh" "$fixture/scripts/ci-daemon-filters.sh"
 cp "$ROOT/scripts/check-go-affected.sh" "$fixture/scripts/check-go-affected.sh"
@@ -121,9 +122,18 @@ SH
 
 printf '#!/usr/bin/env bash\nexit 99\n' >"$fixture/bin/x86_64-w64-mingw32-gcc"
 mkdir -p "$fixture/godaemon"
-for tool in go gofmt staticcheck exhaustive; do
+for tool in gofmt staticcheck exhaustive; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$fixture/bin/$tool"
 done
+cat >"$fixture/bin/go" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    "list ./cmd/agents-managerd-go/") echo "example.com/main/cmd/agents-managerd-go" ;;
+    "list ./...") printf '%s\n' "example.com/main/cmd/agents-managerd-go" "example.com/main/internal/a" ;;
+    *"test -list"*) printf '%s\n' TestA TestB TestC TestD TestE ;;
+esac
+exit 0
+SH
 chmod +x "$fixture/bin/git" "$fixture/bin/bun" "$fixture/bin/bunx" "$fixture/bin/cargo" "$fixture/bin/x86_64-w64-mingw32-gcc" "$fixture/bin/go" "$fixture/bin/gofmt" "$fixture/bin/staticcheck" "$fixture/bin/exhaustive"
 export AM_TEST_BUN_LOG="$tmp/bun.log"
 export AM_TEST_CARGO_LOG="$tmp/cargo.log"

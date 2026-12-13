@@ -40,7 +40,7 @@ missing_suite=$(cd "$tmp" && printf 'crates/am-base/src/db.rs\n' | python3 -B "$
 grep -qx __all__ <<<"$missing_suite"
 fx="$tmp/repo"
 mkdir -p "$fx/scripts/ops" "$fx/bin"
-cp scripts/check.sh scripts/ci-ops-tests.py scripts/ci-rules.tsv "$fx/scripts/"
+cp scripts/check.sh scripts/race-shards.sh scripts/ci-ops-tests.py scripts/ci-rules.tsv "$fx/scripts/"
 cp scripts/ops/ops-jobs.sh "$fx/scripts/ops/"
 printf '#!/bin/bash\ncat >/dev/null\necho ops\n' > "$fx/scripts/ci-changed-parts.sh"
 printf '#!/bin/bash\ntrue\n' > "$fx/scripts/ops/lint-shell-vars.sh"

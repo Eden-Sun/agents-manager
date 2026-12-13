@@ -133,11 +133,14 @@ fi
 echo "==> go build ./..."
 go build ./...
 [ "$mode" != stage ] || exit 0
+[ -f "$work/scripts/race-shards.sh" ] || { echo "go-merge: 缺 scripts/race-shards.sh，拒絕以未分片的方式跑 go test" >&2; exit 1; }
+. "$work/scripts/race-shards.sh"
+gorun() { "$@"; }
 echo "==> go vet ./..."
 go vet ./...
 if [ "$#" -gt 0 ]; then
     echo "==> go test -race -count=1 $*"
-    go test -race -count=1 "$@"
+    run_go_race_tests "$@"
 else
     echo "==> 沒有受影響的套件，略過 go test"
 fi
