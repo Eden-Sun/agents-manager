@@ -5011,6 +5011,14 @@ issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／
 
 每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
 
+## 16d. 管理頁語音朗讀與語音對話（issue #2558）
+
+取代直接裝 VoiceMode plugin：bot 跑在沒有音訊裝置的主機上，錄音與放音都在網頁做。設定在 `[openai_api.voice_output]`（`enabled` 預設 `false`、`voice` 預設 `coral`、`model` 預設 `gpt-4o-mini-tts`（可選 `tts-1`、`tts-1-hd`）、`speed` 預設 `1`，範圍 0.25–4），沿用 `[openai_api]` 總開關與同一份 `key_file`；總開關或 `voice_output` 沒開時，網頁不顯示任何朗讀入口。
+
+- **朗讀**：`POST /api/messages/{id}/speech`（API.md「管理頁語音朗讀」）只念 assistant 訊息，去掉程式碼區塊、網址與 Markdown 記號，超過 2000 字截斷並以標頭告知；依訊息 id＋設定＋文字快取在 `<data_dir>/speech-cache/`，同一則第二次不計費，14 天沒更新的檔寫入時清掉。成功與額度用完一樣記進 `creditwatch` 的 OpenAI 狀態；每次產生記一行 log（字數、模型、是否截斷）。
+- **語音對話（網頁）**：輸入框旁的「語音對話」鍵開啟後循環：錄音 → 前端 VAD（RMS，開頭 0.4 秒估背景噪音，說話累計 0.25 秒後靜音 1.3 秒算說完；30 秒沒聲音暫停；單段 58 秒上限）→ 走既有 `POST /api/bots/{id}/voice/transcriptions` 轉文字 → **直接送出**（同一般送出，bot 忙時排隊）→ 等 bot 閒下來且出現新的 assistant 訊息 → 朗讀最後一則 → 念完再開始錄音。朗讀時麥克風關著，避免把自己念的內容錄進去。朗讀中按一下就打斷、回到錄音。開啟那一下同時解鎖 iOS 的自動播放，並在支援時取 Screen Wake Lock。轉錄失敗、送出失敗、等回覆超過 15 分鐘或錄音被中斷都會暫停並說明原因，按「繼續語音對話」再開。
+- 費用：TTS 按字數計費，跟語音輸入一樣算在 OpenAI 用量；不另設每日上限。
+
 ## 17. claude 的 `--effort`
 
 claude 有 `--effort <low|medium|high|xhigh|max>`：

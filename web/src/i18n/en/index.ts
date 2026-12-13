@@ -2,6 +2,7 @@ import type { Dict } from '../../lib/i18n/types'
 import { mergeDicts } from '../../lib/i18n/translate'
 import bots from './bots'
 import chat from './chat'
+import chatVoice from './chat-voice'
 import common from './common'
 import core from './core'
 import hosts from './hosts'
@@ -15,6 +16,7 @@ import coreAgy from './core-agy'
 export const EN_PARTS: Readonly<Record<string, Dict>> = {
   common,
   chat,
+  'chat-voice': chatVoice,
   bots,
   hosts,
   updates,

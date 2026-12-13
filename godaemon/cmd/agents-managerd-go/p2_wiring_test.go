@@ -183,6 +183,7 @@ var p2NeedsRuntime = []string{
 	"GET /api/gemini-api/settings",
 	"GET /api/gemini-api/balance",
 	"GET /api/muse-api/settings",
+	"GET /api/voice-output/settings",
 	"GET /api/quota",
 	"GET /api/upstream-updates",
 }

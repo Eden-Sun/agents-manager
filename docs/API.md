@@ -205,6 +205,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| GET | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -297,6 +298,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| HEAD | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -388,6 +390,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/share/rotate` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
 | POST | `/api/bots/{id}/send-queued-now` | 集中 User-only policy＋handler `require_user`；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。它按 `ctrl+x ctrl+s` 打斷使用者的回合 |
 | POST | `/api/messages/{id}/translate` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`；Service 也 → 403 `user_only`。英文會打付費 Claude API；簡體中文只做本地 OpenCC 轉換、不打 API，只供使用者在對話裡按「翻譯」 |
+| POST | `/api/messages/{id}/speech` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。把 assistant 回覆用 OpenAI TTS 念成 mp3（會計費；同一則命中快取不再計費），見「管理頁語音朗讀」 |
 | POST | `/api/messages/{id}/translate-report` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。品質沒過（rejected）→ 把原因摘要送給本專案 manager bot（`bot_request`），10 分鐘內同一則只送一次；非 rejected → 409 `not_rejected`。 |
 | GET | `/api/translate-records` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。所有已快取譯文的翻譯紀錄。Query：`project_id`（篩專案）、`filter`（`retried`／`failed`／`rejected`）、`limit`（預設 50，上限 200）、`before`（分頁游標，上一頁的 `next_before`）。回 `{records: [...], next_before}`，新到舊。 |
 | HEAD | `/api/translate-records` | 集中 User-only policy＋handler；Bot 與 AGM role 均 → 403 `user_only`。所有已快取譯文的翻譯紀錄。 |
@@ -521,6 +524,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| PUT | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/supervisor/handoff` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
 | PUT | `/api/supervisor/persona` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
@@ -3171,6 +3175,30 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 | 502 | `transcription_upstream_error` |
 | 503 | `voice_disabled`、`voice_key_unavailable`、`voice_storage_unavailable` |
 | 504 | `transcription_timeout` |
+
+## 管理頁語音朗讀
+
+**POST /api/messages/{id}/speech** · 管理頁 User-only（issue #2558）。Bot、Child、Service 與分享憑證回 403。沒有 body。
+
+只念 `role='assistant'` 的訊息：去掉 code block（``` 與 ~~~）、圖片、網址、Markdown 記號與表格分隔列，連結只留文字；整理後超過 2000 字就在最後一個句號（或換行）切掉。成功回 `200`，body 是 `audio/mpeg`，標頭 `X-Speech-Truncated: true|false`（有沒有截斷）、`X-Speech-Cache: hit|miss`。上游是 OpenAI `POST /v1/audio/speech`（`response_format=mp3`；`gpt-4o-mini-tts` 另帶繁中朗讀指示），沿用 `[openai_api]` 的總開關與 `key_file`，模型、聲音、語速取 `[openai_api.voice_output]`。
+
+快取：`<data_dir>/speech-cache/<sha256(訊息 id、模型、聲音、語速、整理後文字)>.mp3`（0600），同一則同設定第二次不再呼叫 OpenAI；同時多個請求同一則只送一次上游。寫入時順手刪掉 14 天沒更新的快取檔。用戶端斷線不中止已送出的上游請求（結果照樣寫快取）。
+
+錯誤 JSON 是 `{"error","reason"}`：
+
+| HTTP | reason |
+| --- | --- |
+| 400 | `not_assistant_message` |
+| 403 | `user_only` |
+| 404 | `message_not_found` |
+| 422 | `nothing_to_speak`（整理後沒有可念的字） |
+| 429 | `speech_rate_limited`、`speech_no_credits` |
+| 502 | `speech_upstream_error` |
+| 503 | `speech_disabled`（`[openai_api]` 或 `voice_output` 沒開）、`speech_key_unavailable`、`speech_storage_unavailable` |
+| 504 | `speech_timeout` |
+
+- `GET /api/voice-output/settings`（User-only）→ `{enabled, available, unavailable_reason, voice, model, speed, voices, models, min_speed, max_speed, max_chars}`。`available`／`unavailable_reason` 同 OpenAI 設定（總開關沒開或讀不到 key）；網頁只在 `available && enabled` 時顯示朗讀鈕與語音對話鈕。設定檔裡不認得的聲音／模型或超出範圍的語速一律回預設值。讀之前先熱重載 config.toml。
+- `PUT /api/voice-output/settings {enabled?, voice?, model?, speed?}`（User-only）→ 同上。沒帶＝不動；`voice` 不在 `voices` → 400 `invalid_voice`；`model` 不在 `models` → 400 `invalid_model`；`speed` 不在 0.25–4 → 400 `invalid_speed`。寫回 `[openai_api.voice_output]`，存檔當下生效。
 
 ## 上游新版分診 `/api/release-triage/*`（SPEC §18.2c，issue #204）
 

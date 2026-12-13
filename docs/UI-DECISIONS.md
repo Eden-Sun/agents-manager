@@ -1977,6 +1977,13 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **重試**：連線中斷（沒拿到回應）給「重試」，沿用同一個 `request_id` 讓 daemon 回快取結果、不重複計費；上游錯誤／逾時（408／429／5xx）給「再轉一次（可能再計費）」換新 ID；4xx（太大、太長、格式不符）不給重試。錄音 Blob 只在記憶體留 2 分鐘供重試，取消或成功即釋放。轉錄中的「取消」只停止等待，tooltip 註明已送出的錄音可能仍會計費。
 - **前端對 daemon 的期待**：`POST /api/bots/{id}/voice/transcriptions`，multipart 先 `request_id` 再 `audio`（檔名依實際 MIME：`voice.webm`／`voice.m4a`／`voice.ogg`），成功回 `{ "request_id", "text" }`。錯誤的 `reason` 是機器碼（docs/API.md 的表），前端逐一對成中文；不認得的寫「轉錄失敗（HTTP n）：原始 reason」。404 且 `what=route`（或沒有 reason）表示 daemon 還沒有這條路由，寫「這個 daemon 版本還不支援語音輸入（等更新後再試）」且不給重試；503（關閉、沒 key）也不給重試。格式探測順序 WebM/Opus → MP4 → Ogg/Opus，都不支援就交給瀏覽器預設。mock 模式（`VITE_MOCK=1`）用假錄音與假逐字稿，`?mockVoice=insecure|unsupported|denied|fail|empty|slow` 模擬各狀態。
 
+## 語音朗讀與語音對話（2026-12-13，issue #2558）
+
+- **入口只在設定開著時出現**：`GET /api/voice-output/settings` 的 `available && enabled` 才顯示；設定放在「OpenAI API → 設定」分頁、OpenAI 設定表單下方的「語音朗讀」區塊（開關、聲音、模型、語速），預設關閉。
+- **朗讀鈕**：assistant 回覆的頁尾左側（翻譯鈕前）一顆喇叭鍵；終端備援訊息不放。按下產生／播放，再按停止；同一時間只播一則，按別則會先停掉前一則。失敗用通知列說明原因（關閉、沒 key、限流、沒餘額、只有程式碼、daemon 太舊）。
+- **語音對話鍵**：輸入框左邊、麥克風鍵右邊（波形圖示）。開著時鍵變強調色，狀態列（`voice-bar` 樣式，`role=status`）依序顯示「在聽…」（附「現在送出」「結束」）、「正在轉文字…」、「已送出「…」，等回覆…」、「正在念回覆」（附「打斷」）。朗讀中再按同一顆鍵＝打斷並回到錄音；要整個結束按狀態列的「結束」。暫停時狀態列寫原因並給「繼續語音對話」。
+- 跟既有語音輸入分開：麥克風鍵仍是「錄一段、回到可編輯草稿」；語音對話才是直接送出。
+
 ## 桌機全局通知移至右上角標題列下方（2026-12-02，使用者拍板）
 
 - **位置**：寬於 1366px 的桌機，`.notices` 由原本輸入列上方改移至右上角標題列下方（`top: calc(env(safe-area-inset-top) + 64px); right: 16px`），避免在寬螢幕橫跨聊天區右緣與右側留白、壓到輸入列與最新訊息；與 `<= 1366px` 的右上角策略一致。平板（`top: +136px`）、手機（輸入列上方膠囊，仍保留 `--composer-bottom-offset`）、modal 開啟時讓到左下角的規則不變。
