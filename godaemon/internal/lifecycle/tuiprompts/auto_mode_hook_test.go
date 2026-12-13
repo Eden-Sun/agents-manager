@@ -39,3 +39,11 @@ func TestAutoModeUncheckedDenialLeavesTheComposerIdle(t *testing.T) {
 		t.Error("a finished auto-mode denial has nothing to answer")
 	}
 }
+
+func TestAgyOneTimeApprovalForAHookFlagIsRefusedAsPermission(t *testing.T) {
+	screen := "● Called run_command (ctrl+o to expand)\n\nRun this command?\npkill -f node\nReason: 擋下廣域 kill：目標不是數字 PID\n> 1. Yes, allow once\n  2. No, cancel\n\n  ↑/↓ Navigate\nesc to cancel                                                     Gemini 4 Neon · low\n"
+	menu, refusal := ParseAnswerableMenu(screen, "agy")
+	if refusal == nil || refusal.Reason != "permission" {
+		t.Fatalf("one-time approval must refuse auto-answer as permission, got menu=%+v refusal=%+v", menu, refusal)
+	}
+}
