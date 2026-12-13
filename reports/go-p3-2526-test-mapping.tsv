@@ -2,10 +2,18 @@ rust_file	rust_test	status	go_test
 daemon/src/api.rs	（ws_handler 路由掛載，無對應 Rust 單元測試）	new	TestWSGoesToRustUnlessTheGroupIsOnAndTheCoreIsPublished
 daemon/src/app_ports_p0.rs	（AppEventSink／AppTurnEvents 組裝，無對應 Rust 單元測試）	new	TestEventPortsReachTheSharedBus, TestTurnEventsReadTheShadowDatabase
 daemon/src/internal_emit.rs	（Go 寫入路由的事件出口切換）	new	TestWriteRoutesEmitOnTheGoBusOnlyWhenGoServesWS
-daemon/src/runners/events.rs	（UPDATE runs SET agent_status／UPDATE projects SET workspace_id = NULL 逐字）	new	TestStoreSQLMatchesTheRustSourcesVerbatim
+daemon/src/runners/events.rs	（UPDATE runs SET agent_status／UPDATE projects SET workspace_id = NULL 逐字）	new	TestStoreReadsAndWritesWhatTheStatusAndClosePathsNeed（原本逐字比對 Rust 來源的測試已於 a08fe1ed8，#2596 step 1 刪除，改由功能測試覆蓋）
 daemon/src/runners/events.rs	（清 workspace 綁定的 host 與 handed_off_to IS NULL 條件、status／child 讀寫；無對應 Rust 單元測試）	new	TestStoreReadsAndWritesWhatTheStatusAndClosePathsNeed
 daemon/src/runners/events.rs	global_loop：連線旗標、重連復原、default sync／reconcile 的順序（無對應 Rust 單元測試）	new	TestConnectionFlagsFollowTheRoleOfTheSubscription, TestEstablishedRunsRecoveryBeforeReconcileAndOnlyForTheMainSession
 daemon/src/runners/events.rs	handle_global 的 pane_agent_detected 分支（無對應 Rust 單元測試）	new	TestAgentDetectionSyncsDefaultOrRequestsAPassOnlyOnTheHostsOwnSession, TestAPassRequestedAfterDetectionIsDroppedAtShutdown
 daemon/src/runners/events.rs	retry_pane_close／延遲 reconcile 是 detached spawn（task 103）	new	TestWorkStartedByAnEventOutlivesTheSubscriptionThatDeliveredIt
 daemon/src/serve.rs	spawn_global／hook_inbox::spawn_worker／spawn_status_repair 的啟動與關機 join	new	TestEventsRuntimeIsBuiltOnceEveryInputIsWired
-daemon/src/state.rs	（App::emit_bot_status 的組裝：limit_hit、background_jobs、compacting_since、connected 各自的來源；無對應 Rust 單元測試，payload 本體的對照在 #2537 的 internal/botstatus）	new	TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn, TestEventsRuntimeWaitsForTheBotStatusProjection
+daemon/src/state.rs	（App::emit_bot_status 的組裝：limit_hit、background_jobs、compacting_since、connected 各自的來源；無對應 Rust 單元測試，payload 本體的對照在 #2537 的 internal/botstatus）	new	TestBotStatusProjectionIsBuiltFromTheInstancesOtherDomainsHandIn, TestEventsRuntimeWaitsForEveryEventInput
+daemon/src/runners/events.rs	global_loop 的 set_connected 經組裝好的 runtime 走到 main／default 旗標與 daemon_status（#2525 審查 7622407224 存活變異：wire_events.go NewGlobal 的 MainConnected／DefaultConnected）	new	TestTheGlobalSubscriptionDrivesTheSameMainAndDefaultStateAsTheW8Inputs
+daemon/src/runners/events.rs	（Registry 的工作從登記到返回都追蹤，StopAll 等到全部退出；審查 7610431191 第 1 項）	new	TestStopAllReturnsOnlyAfterEveryGlobalLoopAndPaneWatcherHasReturned, TestStopAllWaitsForAGlobalLoopAConcurrentStopGlobalIsStillDraining, TestStopAllWaitsForAPaneWatcherAConcurrentUnwatchIsStillDraining
+daemon/src/runners/events.rs	（結束的全域迴圈與 pane watcher 離開 live 集合；審查 7612672516 建議）	new	TestWorkThatEndedLeavesNothingInTheLiveSet
+daemon/src/runners/hookrecv.rs	statusline 經 spawn 在 daemon 生命週期上處理，不綁請求（接線計畫 §3 W8：Submit 用生命週期 ctx）	new	TestAStatusLineIsProcessedOnTheDaemonLifetime, TestTheWiredStatuslineSinkDropsBeforeRuntimeAndSubmitsOnceAfter
+daemon/src/runners/events.rs	（status 路徑的 Receipt／DangerousRm 未接時不寫、交給修補；接線計畫 §1.8 粗體條件，task 99、103）	new	TestAClaudeWorkingReportWithoutAReceiptSourceIsRepairedNotWrittenAsWorking, TestAStatusEventWithoutTheDangerousRmGuardIsRepairedNotWritten
+daemon/src/serve.rs	（整個 core 只有一個 events.Worker、一顆 botstatus 投影、一個 TurnBus；接線計畫 §3 W8）	new	TestOnlyWirePortsBuildsSideEffectingPorts, TestCoreOwnsOneTurnBusThatEverySubscriberShares
+daemon/src/ws.rs	（/ws 幀與 Rust 錄製逐位元組相同；接線計畫 §3 W8）	new	TestFramesMatchTheRustFixture
+daemon/src/runners/hookrecv.rs	hook 經 inbox worker 一路到 bot_status、關機後不留工作（M-21，de778a546）	new	TestAHookReachesBotStatusAndNothingOutlivesTheShutdown
