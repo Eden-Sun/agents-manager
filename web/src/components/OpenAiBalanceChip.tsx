@@ -25,6 +25,7 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
   const configured = balance.configured || exact
   const usd = view.usd ?? 0
   const uncertain = exact ? 0 : balance.uncertain_usd ?? 0
+  const uncertainCalls = exact ? 0 : balance.uncertain_calls ?? 0
   const consoleLines = openAiConsoleTooltipLines(balance, view, t)
   const title = exact
     ? [t('OpenAI API 餘額（Console 實際值）'), ...consoleLines, t('點一下：用 OpenAI 目前餘額校正')].join('\n')
@@ -35,13 +36,14 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
         t('錨點：${usd}（{at}）', { usd: (balance.anchor?.usd ?? 0).toFixed(2), at: balance.anchor?.at ?? '' }),
         t('已確定花費：${spent}', { spent: (balance.spent_usd ?? 0).toFixed(2) }),
         uncertain > 0 ? t('另有結果不明的請求最多 ${unk}（以預留上限計）', { unk: uncertain.toFixed(2) }) : '',
+        uncertainCalls > 0 ? t('另有 {count} 筆金額不明的呼叫（未計入估算）', { count: uncertainCalls }) : '',
         t('點一下：用 OpenAI 目前餘額校正'),
       ]
         .filter(Boolean)
         .join('\n')
     : [...consoleLines, t('OpenAI API 餘額：尚未設定。點一下輸入目前餘額當錨點')].join('\n')
   const exhausted = balance.credit_exhausted === true
-  const warn = exhausted || view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0))
+  const warn = exhausted || view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0 || uncertainCalls > 0))
   const cls = variant === 'row' ? `quota-pop-balance${warn ? ' warn' : ''}` : `quota-balance${exact ? ' exact' : ' estimate'}${warn ? ' warn' : ''}`
 
   const usdVal = Number.parseFloat(usdText)
@@ -97,6 +99,7 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
           ) : (
             <p className="hint">{t('還沒設定餘額錨點。輸入 OpenAI 帳戶目前的可用餘額，之後以本機花費往下扣。')}</p>
           )}
+          {uncertainCalls > 0 ? <p className="hint warn">{t('另有 {count} 筆金額不明的呼叫（未計入估算），顯示的餘額是高估。', { count: uncertainCalls })}</p> : null}
           {exact ? null : <p className="hint">{t('OpenAI 沒有餘額查詢端點，儲值與贈送額度只能靠校正。')}</p>}
           <label className="field">
             <span>{t('以 OpenAI 目前餘額校正（美元）')}</span>

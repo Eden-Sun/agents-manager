@@ -70,7 +70,7 @@ func (s Source) attempts(ctx context.Context, provider, since string) ([]Attempt
 	}
 	if from, ok := rstime.ParseRFC3339(since); ok {
 		for _, e := range claudeapi.ReadProviderSpendSince(ctx, s.Files, s.DataDir, from, provider) {
-			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD, Uncertain: e.Uncertain})
+			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD, Uncertain: e.Uncertain, FromSpend: true})
 		}
 	}
 	return out, nil
@@ -194,9 +194,13 @@ func (s Source) OpenAI(ctx context.Context, cfg config.OpenAICfg) (map[string]an
 		return nil, err
 	}
 	spent, uncertain := 0.0, 0.0
+	uncertainCalls := 0
 	for _, a := range local {
 		if a.Uncertain {
 			uncertain += a.usd()
+			if a.FromSpend {
+				uncertainCalls++
+			}
 		} else {
 			spent += a.usd()
 		}
@@ -208,5 +212,6 @@ func (s Source) OpenAI(ctx context.Context, cfg config.OpenAICfg) (map[string]an
 	body["remaining_usd"] = remaining
 	body["uncertain_usd"] = uncertain
 	body["remaining_floor_usd"] = remaining - uncertain
+	body["uncertain_calls"] = uncertainCalls
 	return body, nil
 }

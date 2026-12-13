@@ -28,7 +28,13 @@ type Service struct {
 	Settings       func(ctx context.Context) Settings
 	Spawn          func(ctx context.Context, run func(context.Context))
 	Shutdown       <-chan struct{}
-	Spend          func(ctx context.Context, useCase, model string, usage *claudeapi.Usage)
+	Spend          SpendRecorder
+}
+
+type SpendRecorder interface {
+	Record(ctx context.Context, useCase, model string, usage *claudeapi.Usage)
+	RecordProvider(ctx context.Context, useCase, provider, model string, usage *claudeapi.Usage)
+	RecordUncertain(ctx context.Context, useCase, provider, model string)
 }
 
 func closed(c <-chan struct{}) bool {
@@ -198,9 +204,9 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 				continue
 			}
 			if s.Spend != nil {
-				spendFn := s.Spend
+				spend := s.Spend
 				greq.Record = func(model string, usage *claudeapi.Usage) {
-					spendFn(ctx, "voice_input", model, usage)
+					spend.Record(ctx, "voice_input", model, usage)
 				}
 			}
 			send = func() sendOutcome { return greq.send(ctx, s.HTTP) }
@@ -222,6 +228,9 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 			return Result{Err: ErrUnconfirmed}
 		}
 		out := send()
+		if provider == ProviderOpenAI {
+			s.recordOpenAI(ctx, out)
+		}
 		if out.err == nil {
 			var outcome Result
 			if n, cerr := s.Store.Complete(ctx, a.ID, a.Fingerprint); cerr == nil && n == 1 {
@@ -250,6 +259,17 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 		a.Cache(outcome, s.Shutdown)
 	}
 	return outcome
+}
+
+func (s *Service) recordOpenAI(ctx context.Context, out sendOutcome) {
+	if s.Spend == nil || !out.billed {
+		return
+	}
+	if out.seconds != nil {
+		s.Spend.RecordProvider(ctx, "voice_input", claudeapi.ProviderOpenAI, Model, &claudeapi.Usage{AudioSeconds: out.seconds})
+		return
+	}
+	s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
 }
 
 func (s *Service) resolver(provider Provider) func(context.Context) (string, string, error) {

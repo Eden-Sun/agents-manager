@@ -175,6 +175,20 @@ test('登入過期：退回推算值並提示重新匯出', async () => {
   })
 })
 
+test('金額不明的呼叫：晶片警示，提示與對話框都寫明未計入估算', async () => {
+  await withBalances({ ...anchored, uncertain_calls: 2 }, async () => {
+    await mount(<OpenAiBalanceChip />)
+    await settle()
+    assert.match(chip()!.className, /\bwarn\b/)
+    const tip = chip()!.getAttribute('title') ?? ''
+    assert.match(tip, /另有 2 筆金額不明的呼叫（未計入估算）/)
+    await act(async () => { click(chip()!) })
+    await settle()
+    const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
+    assert.match(dialog?.textContent ?? '', /另有 2 筆金額不明的呼叫（未計入估算），顯示的餘額是高估。/)
+  })
+})
+
 test('餘額用完：晶片警示並寫明用完，點開有說明與帳單連結', async () => {
   const exhaustedBalance = {
     ...anchored,

@@ -71,9 +71,11 @@ func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywo
 }
 
 type sendOutcome struct {
-	text   string
-	err    error
-	status int
+	text    string
+	err     error
+	status  int
+	billed  bool
+	seconds *float64
 }
 
 func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (string, error) {
@@ -112,16 +114,23 @@ func (u UpstreamRequest) send(ctx context.Context, port ports.APIHTTPPort) sendO
 		return sendOutcome{err: transportError(ctx, err)}
 	}
 	if len(body) > MaxTranscriptBytes {
-		return sendOutcome{err: ErrUpstream, status: status}
+		return sendOutcome{err: ErrUpstream, status: status, billed: true}
 	}
 	var reply struct {
-		Text string `json:"text"`
+		Text  string `json:"text"`
+		Usage *struct {
+			Seconds *float64 `json:"seconds"`
+		} `json:"usage"`
 	}
 	if serdejson.Unmarshal(body, &reply) != nil {
-		return sendOutcome{err: ErrUpstream, status: status}
+		return sendOutcome{err: ErrUpstream, status: status, billed: true}
+	}
+	out := sendOutcome{text: strings.TrimSpace(reply.Text), status: status, billed: true}
+	if reply.Usage != nil {
+		out.seconds = reply.Usage.Seconds
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
-	return sendOutcome{text: strings.TrimSpace(reply.Text), status: status}
+	return out
 }
 
 func transportError(ctx context.Context, err error) error {
