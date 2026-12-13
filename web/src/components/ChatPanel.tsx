@@ -1,4 +1,5 @@
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
+import { QueuedInsertButton } from './QueuedInsertButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
 import { ReplyQuoteBlock } from './ReplyQuoteBlock'
 import { ReplyQuoteCard } from './ReplyQuoteCard'
@@ -1021,6 +1022,9 @@ function Composer({
             >
               {t('ESC 中斷')}
             </button>
+          ) : null}
+          {sendNowSupported && !agyIdle && !isApiKind(botKind) ? (
+            <QueuedInsertButton botId={botId} turnId={queued.turnId} onRestored={() => files.restoreAttachments(queuedAttachments)} />
           ) : null}
           <button
             type="button"

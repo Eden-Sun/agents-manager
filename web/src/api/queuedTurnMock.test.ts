@@ -87,3 +87,32 @@ test('mock prompt persists one awaits_idle turn, rejects a second slot, and with
   assert.equal(activeTurn.status, 'in_flight', 'queue_if_busy must leave the active turn alone')
   assert.equal(internals.messages.some((message) => message.content.includes('被插隊送出打斷')), false)
 })
+
+test('mock send-now：只收使用者排隊那則、要對上 run，送一次後再按回 409', async () => {
+  const mock = new MockTransport()
+  const internals = mock as unknown as {
+    bots: { id: string; name: string }[]
+    turns: { id: string; bot_id: string; queue_class?: string; status: string; awaits_idle?: number; created_at: string; conversation_id: string }[]
+    conv: (botId: string) => string
+    addMessage: (m: Record<string, unknown>) => { id: string }
+    runs: { id: string; bot_id: string; state: string; agent_status?: string }[]
+  }
+  const botId = internals.bots.find((bot) => bot.name === 'am-claude')!.id
+  for (const run of internals.runs) if (run.bot_id === botId) run.state = 'exited'
+  const runId = 'sn-run'
+  internals.runs.push({ id: runId, bot_id: botId, state: 'running', agent_status: 'working' })
+  const conv = internals.conv(botId)
+  internals.turns.push({ id: 'sn-user', bot_id: botId, queue_class: 'user', status: 'queued', awaits_idle: 1, created_at: new Date().toISOString(), conversation_id: conv })
+  internals.addMessage({ conversation_id: conv, turn_id: 'sn-user', bot_id: botId, role: 'user', content: '現在就送這句', source: 'web', incomplete: 0 })
+  await assert.rejects(
+    () => mock.request('POST', '/turns/sn-user/send-now', { expect_run_id: 'wrong-run' }),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'superseded_run',
+  )
+  assert.equal(internals.turns.find((t) => t.id === 'sn-user')?.status, 'queued')
+  await mock.request('POST', '/turns/sn-user/send-now', { expect_run_id: runId })
+  assert.equal(internals.turns.find((t) => t.id === 'sn-user')?.status, 'failed')
+  await assert.rejects(
+    () => mock.request('POST', '/turns/sn-user/send-now', { expect_run_id: runId }),
+    (error: unknown) => error instanceof ApiError && error.status === 409 && error.body.reason === 'turn_not_queued',
+  )
+})
