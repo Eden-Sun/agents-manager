@@ -756,9 +756,8 @@
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-panel);
+  border: 0;
+  background: transparent;
   color: var(--text-faint);
   cursor: pointer;
   opacity: 0.55;
