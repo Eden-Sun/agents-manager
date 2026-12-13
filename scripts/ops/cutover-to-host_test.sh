@@ -140,7 +140,17 @@ EOF
 }
 
 spawn_daemon() {
-    ( (exec -a sleep "$ROOT/bin/agents-managerd" 300) > /dev/null 2>&1 & echo $! )
+    local pf="$ROOT/spawn-$1.pid" pid i
+    ( python3 -c '
+import os, sys
+os.setsid()
+with open(sys.argv[1], "w") as f:
+    f.write(str(os.getpid()))
+os.execv(sys.argv[2], ["sleep", "300"])
+' "$pf" "$ROOT/bin/agents-managerd" >/dev/null 2>&1 & )
+    for i in $(seq 50); do [ -s "$pf" ] && break; sleep 0.05; done
+    pid="$(cat "$pf" 2>/dev/null)"
+    printf '%s' "$pid"
 }
 
 setup() {
@@ -168,8 +178,17 @@ setup() {
 
     cp /bin/sleep "$ROOT/bin/agents-managerd"
     command -v codesign > /dev/null && codesign -s - -f "$ROOT/bin/agents-managerd" 2>/dev/null
-    SRC_PID=$(spawn_daemon); DST_PID=$(spawn_daemon)
+    SRC_PID=$(spawn_daemon src); DST_PID=$(spawn_daemon dst)
     export SRC_PID DST_PID
+    local spid sps
+    for spid in "$SRC_PID" "$DST_PID"; do
+        sps=0
+        for i in $(seq 20); do alive "$spid" && break; sleep 0.1; sps=$((sps + 1)); done
+        if ! alive "$spid"; then
+            echo "FAIL - spawn 後假 daemon 不活（pid=${spid}，等了 ${sps} 次）：$(ps -o pid,ppid,pgid,stat,comm -p "$spid" 2>&1)"
+            FAIL=$((FAIL + 1))
+        fi
+    done
 
     cat > "$ROOT/bin/ssh" <<'EOF'
 #!/bin/bash
@@ -512,7 +531,7 @@ setup
 run "$ROOT/out" cutover --execute --foreground
 ST=$(ls -d "$ROOT"/src-data/cutover/*)
 : > "$ROOT/src-api.log"; : > "$ROOT/pt.log"; : > "$ROOT/dst-api.log"
-DST_PID=$(spawn_daemon); export DST_PID
+DST_PID=$(spawn_daemon dst); export DST_PID
 run "$ROOT/out2" cutover --execute --foreground --from start-dst --state-dir "$ST"
 check_eq "--from start-dst 結束碼 0" 0 "$(cat "$ROOT/out2.rc")"
 check_no "不再停來源 bot" "POST /api/bots" "$ROOT/src-api.log"
@@ -587,7 +606,7 @@ ST=$(ls -d "$ROOT"/src-data/cutover/*)
 echo "db-before" > "$DST_DATA/agents-manager.sqlite3.pre-transfer-1"; echo "cfg-before" > "$DST_DATA/config.toml.pre-transfer-1"
 echo "db-mid" > "$DST_DATA/agents-manager.sqlite3.pre-transfer-2"; echo "cfg-mid" > "$DST_DATA/config.toml.pre-transfer-2"
 echo "db-after" > "$DST_DATA/agents-manager.sqlite3"; : > "$DST_DATA/agents-manager.sqlite3-wal"
-DST_PID=$(spawn_daemon); export DST_PID
+DST_PID=$(spawn_daemon dst); export DST_PID
 : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
 run "$ROOT/rb" rollback --state-dir "$ST"
 check_eq "rollback dry-run 結束碼 0" 0 "$(cat "$ROOT/rb.rc")"
