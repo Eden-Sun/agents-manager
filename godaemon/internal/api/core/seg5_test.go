@@ -173,8 +173,13 @@ func TestAChildBotIsPatchedInTheDBDirectly(t *testing.T) {
 func TestPrimaryIsDBOnlyAndNeverRidesAlongAConfigWrite(t *testing.T) {
 	e := newCoreEnv(t)
 	e.userBot("b1", "alfa")
-	_, err := e.patchAs(user, "b1", `{"primary":true,"name":"x"}`)
-	wantLc(t, err, ports.LcBad, "")
+	for _, body := range []string{`{"primary":true,"name":"x"}`, `{"primary":true,"manager_use":false}`, `{"primary":true,"auto_low_priority":true}`} {
+		_, err := e.patchAs(user, "b1", body)
+		wantLc(t, err, ports.LcBad, "")
+		if *e.col("b1", "is_primary") != "0" || len(e.cfg.botPatches) != 0 {
+			t.Fatalf("%s: a refused PATCH must leave both stores alone", body)
+		}
+	}
 	out, err := e.patchAs(user, "b1", `{"primary":true}`)
 	if err != nil || out["needs_restart"] != false || *e.col("b1", "is_primary") != "1" || *e.col("b1", "primary_position") == "0" || len(e.cfg.botPatches) != 0 {
 		t.Fatalf("%v %v", out, err)

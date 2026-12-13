@@ -54,6 +54,8 @@ type NewBotCfg struct {
 	ID                string
 	Kind              string
 	Role              *string
+	Track             *string
+	ForkFrom          *string
 	Model             *string
 	Effort            *string
 	Fast              bool
