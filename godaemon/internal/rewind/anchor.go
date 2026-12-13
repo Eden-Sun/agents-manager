@@ -340,7 +340,7 @@ func AnchorEnsure(ctx context.Context, store *db.CoreStore, sessionID string) {
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&path, &leaf, &n)
+		return rows.Scan(db.StrictDests(&path, &leaf, &n)...)
 	})
 	if err != nil {
 		slog.Warn("rewind: could not read the pinned rewind point", "session", sessionID, "error", err)

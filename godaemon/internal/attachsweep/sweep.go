@@ -73,7 +73,7 @@ func (d Deps) list(ctx context.Context, query string, args ...any) ([]row, error
 		defer rows.Close()
 		for rows.Next() {
 			var r row
-			if err := rows.Scan(&r.id, &r.localPath, &r.agentPath, &r.host); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.id, &r.localPath, &r.agentPath, &r.host)...); err != nil {
 				return err
 			}
 			out = append(out, r)

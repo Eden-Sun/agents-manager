@@ -169,7 +169,7 @@ func query(ctx context.Context, s *db.CoreStore, stmt string, args ...any) ([]Du
 		defer rows.Close()
 		for rows.Next() {
 			var a DueAction
-			if err := rows.Scan(&a.Kind, &a.EntityID, &a.DueAt, &a.Attempts, &a.LastError); err != nil {
+			if err := rows.Scan(db.StrictDests(&a.Kind, &a.EntityID, &a.DueAt, &a.Attempts, &a.LastError)...); err != nil {
 				return err
 			}
 			out = append(out, a)
@@ -196,7 +196,7 @@ func CountsByKind(ctx context.Context, s *db.CoreStore) (map[string]Counts, erro
 			if !rows.Next() {
 				return errors.Join(rows.Err(), sql.ErrNoRows)
 			}
-			if err := rows.Scan(&c.Pending, &c.Overdue, &c.Failing); err != nil {
+			if err := rows.Scan(db.StrictDests(&c.Pending, &c.Overdue, &c.Failing)...); err != nil {
 				return err
 			}
 			return rows.Err()

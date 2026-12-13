@@ -145,7 +145,7 @@ func PromoteProtectedOn(ctx context.Context, q db.CoreConn, childID string) (boo
 	if err != nil || note != nil {
 		return note != nil && note.IntentID != "", err
 	}
-	var legacy int
+	var legacy int64
 	err = scalar(ctx, q, &legacy, "SELECT EXISTS("+sqlLegacyPromote+")", childID, childID)
 	return legacy != 0, err
 }
@@ -198,7 +198,7 @@ func clearPromoteProtectionOn(ctx context.Context, q db.CoreConn, childID string
 		return err
 	}
 	if note == nil {
-		var history int
+		var history int64
 		if err := scalar(ctx, q, &history, "SELECT EXISTS(SELECT 1 FROM intents WHERE kind='promote' AND subject_id=?)", childID); err != nil || history == 0 {
 			return err
 		}

@@ -73,7 +73,7 @@ func scanStrings(ctx context.Context, q db.CoreConn, stmt string, args ...any) (
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -90,7 +90,7 @@ func scanRow(ctx context.Context, q db.CoreConn, stmt string, args []any, dest .
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Close()

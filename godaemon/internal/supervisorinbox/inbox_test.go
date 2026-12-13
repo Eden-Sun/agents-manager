@@ -306,7 +306,7 @@ func TestPushInboxTxSharesCallerTransaction(t *testing.T) {
 		t.Fatalf("write err = %v", err)
 	}
 	err = store.Read(func(q db.CoreConn) error {
-		var n int
+		var n int64
 		if err := scanRow(ctx, q, "SELECT COUNT(*) FROM supervisor_inbox WHERE event_key='tx:1'", nil, &n); err != nil {
 			return err
 		}

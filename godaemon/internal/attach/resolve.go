@@ -50,7 +50,7 @@ func Resolve(ctx context.Context, s *db.CoreStore, botID string, ids []string) (
 			var a Attachment
 			found := rows.Next()
 			if found {
-				err = rows.Scan(&a.ID, &a.Name, &a.Mime, &a.Size, &a.Path)
+				err = rows.Scan(db.StrictDests(&a.ID, &a.Name, &a.Mime, &a.Size, &a.Path)...)
 			}
 			if cerr := rows.Close(); err == nil {
 				err = cerr

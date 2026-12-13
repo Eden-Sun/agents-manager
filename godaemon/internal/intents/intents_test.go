@@ -248,7 +248,7 @@ func TestPromoteRecoveryChargesFailuresAndNotifiesAtomically(t *testing.T) {
 	if gaveUp, err := f.s.RecordPromoteRecoveryFailure(f.ctx, a.ID, "boot", "again"); err != nil || gaveUp {
 		t.Fatalf("terminal promote failed again: %v %v", gaveUp, err)
 	}
-	var notices int
+	var notices int64
 	if err := f.s.Core.Read(func(q db.CoreConn) error {
 		return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind = 'intent_failed'")
 	}); err != nil || notices != 1 {
@@ -510,11 +510,11 @@ func TestExpiredPromoteWaitsForRecoveryBudget(t *testing.T) {
 		if got := f.expire("boot", []string{"local"}); len(got) != 0 {
 			t.Fatal("expired between retries", got)
 		}
-		wantNotices := 0
+		wantNotices := int64(0)
 		if gaveUp {
 			wantNotices = 1
 		}
-		var notices int
+		var notices int64
 		if err := f.s.Core.Read(func(q db.CoreConn) error {
 			return scalar(f.ctx, q, &notices, "SELECT COUNT(*) FROM supervisor_inbox WHERE kind='intent_failed'")
 		}); err != nil || notices != wantNotices {

@@ -116,7 +116,7 @@ func supervisorBot(ctx context.Context, q db.CoreConn) (*string, error) {
 		return nil, rows.Err()
 	}
 	var id sql.NullString
-	if err := rows.Scan(&id); err != nil {
+	if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 		return nil, err
 	}
 	if !id.Valid || id.String == "" {

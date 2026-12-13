@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -67,13 +68,13 @@ type scanner interface {
 
 func ScanAssignment(s scanner) (Assignment, error) {
 	var a Assignment
-	err := s.Scan(
+	err := s.Scan(db.StrictDests(
 		&a.ID, &a.SupervisorID, &a.RequestID, &a.TargetBotID, &a.ClientRequestID, &a.TurnID, &a.Text, &a.Status,
 		&a.Delivery, &a.Result, &a.Error, &a.Attempts, &a.NextAttemptAt, &a.CreatedAt, &a.UpdatedAt, &a.CompletedAt,
 		&a.TurnStatus, &a.EvidenceComplete, &a.ReviewedAt, &a.ReviewedBy, &a.ReviewDecision, &a.ReviewReason,
 		&a.FollowupAssignmentID, &a.FollowUpOf, &a.LegacyClosed, &a.OwnershipJSON, &a.ExpectsReview, &a.ResumeAt,
 		&a.QuotaRetries, &a.TurnError, &a.ReviewRole, &a.ConflictSince, &a.BusyRounds,
-	)
+	)...)
 	return a, err
 }
 

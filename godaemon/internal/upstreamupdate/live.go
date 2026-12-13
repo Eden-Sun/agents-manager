@@ -168,7 +168,7 @@ func (l Live) Running(ctx context.Context, host, kind string) (int64, error) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&running); err != nil {
+			if err := rows.Scan(db.StrictDests(&running)...); err != nil {
 				return err
 			}
 		}

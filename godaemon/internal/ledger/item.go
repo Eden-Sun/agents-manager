@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 var (
@@ -54,7 +56,7 @@ const Columns = `id, project_id, code_no, source_message_id, source_turn_id, ord
 
 func Scan(row interface{ Scan(...any) error }) (Item, error) {
 	var l Item
-	err := row.Scan(&l.ID, &l.ProjectID, &l.CodeNo, &l.SourceMessageID, &l.SourceTurnID, &l.Ordinal, &l.Title, &l.Status, &l.AccountableRole, &l.OwnerBotID, &l.PromisedByBotID, &l.RelayRequestID, &l.AssignmentID, &l.Deliverable, &l.NextStep, &l.WaitFor, &l.DueAt, &l.MergedIntoID, &l.CloseReason, &l.DeploySHA, &l.Version, &l.LastRemindedVer, &l.LastRemindedStage, &l.LastRemindedAt, &l.LastRemindedCount, &l.CreatedAt, &l.UpdatedAt)
+	err := row.Scan(db.StrictDests(&l.ID, &l.ProjectID, &l.CodeNo, &l.SourceMessageID, &l.SourceTurnID, &l.Ordinal, &l.Title, &l.Status, &l.AccountableRole, &l.OwnerBotID, &l.PromisedByBotID, &l.RelayRequestID, &l.AssignmentID, &l.Deliverable, &l.NextStep, &l.WaitFor, &l.DueAt, &l.MergedIntoID, &l.CloseReason, &l.DeploySHA, &l.Version, &l.LastRemindedVer, &l.LastRemindedStage, &l.LastRemindedAt, &l.LastRemindedCount, &l.CreatedAt, &l.UpdatedAt)...)
 	return l, err
 }
 

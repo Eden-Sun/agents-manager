@@ -85,7 +85,7 @@ func StampLiveRevision(ctx context.Context, q db.CoreConn, runID string) (bool, 
 	defer rows.Close()
 	var exists int64
 	if rows.Next() {
-		if err := rows.Scan(&exists); err != nil {
+		if err := rows.Scan(db.StrictDests(&exists)...); err != nil {
 			return false, err
 		}
 	}
