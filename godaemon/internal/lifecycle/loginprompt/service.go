@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/loginline"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
 )
@@ -93,6 +94,9 @@ func (s *Service) turnIdentity(ctx context.Context, bot db.Bot) (string, bool) {
 }
 
 func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		return nil
+	}
 	if bot.Kind == "agy" {
 		if fence == nil {
 			slog.Info("agy turn failed on authentication without an admitted host generation; not marking logged out", "bot", bot.Name)
@@ -131,6 +135,9 @@ func (s *Service) OnAuthFailure(ctx context.Context, bot db.Bot, fence *ports.Ho
 }
 
 func (s *Service) OnTurnOK(ctx context.Context, bot db.Bot, fence *ports.HostFence) error {
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		return nil
+	}
 	if !loginline.HasLoginPrompt(bot.Kind) || fence == nil || s.d.Registry.Empty() {
 		return nil
 	}

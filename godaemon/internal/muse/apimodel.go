@@ -11,13 +11,92 @@ import (
 )
 
 const (
-	APIModelID       = "muse-ember-1.1-api"
-	APIModelRealID   = "muse-ember-1.1"
-	APIDisplayName   = "Ember 1.1（API）"
-	APIConfigDirName = ".muse-api"
+	APIModelID          = "muse-ember-1.1-api"
+	APIModelRealID      = "muse-ember-1.1"
+	APIDisplayName      = "Ember 1.1（API）"
+	APIConfigDirName    = ".muse-api"
+	ClaudeAPIConfigName = ".claude-meta-api"
+	MetaAPIBaseURL      = "https://api.meta.ai"
 
 	apiAuthReadyTimeout = 120 * time.Second
 )
+
+var ClaudeAPIModelIDs = []string{APIModelID}
+
+var MetaClaudeEnvKeys = []string{
+	"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
+	"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+	"CLAUDE_CODE_SUBAGENT_MODEL", "ENABLE_TOOL_SEARCH",
+}
+
+func ResolveClaudeAPIModel(id string) (string, bool) {
+	if strings.TrimSpace(id) == APIModelID {
+		return APIModelRealID, true
+	}
+	return strings.TrimSpace(id), false
+}
+
+func ForbiddenMetaModel(kind, model string) bool {
+	m := strings.TrimSpace(model)
+	if cut, _, _ := strings.Cut(m, "["); cut != m {
+		m = strings.TrimSpace(cut)
+	}
+	m = asciiLower(m)
+	if m == "" || IsClaudeAPIModel(m) || IsAPIModel(m) {
+		return false
+	}
+	switch kind {
+	case "claude":
+		return strings.HasPrefix(m, "muse-")
+	case Kind:
+		return strings.HasPrefix(m, "muse-") && strings.HasSuffix(m, "-api")
+	}
+	return false
+}
+
+func ForbiddenMetaMessage(model string) string {
+	return "拒絕：走 Meta API 只允許 muse-ember-1.1（alias muse-ember-1.1-api）；其他 Meta 模型（" + strings.TrimSpace(model) + "）可能被計費，一律拒絕"
+}
+
+func IsClaudeAPIModel(id string) bool {
+	_, api := ResolveClaudeAPIModel(id)
+	return api
+}
+
+func IsMetaClaudeBot(kind, model string) bool {
+	return kind == "claude" && IsClaudeAPIModel(model)
+}
+
+func ClaudeAPIConfigDir(home string) string {
+	return strings.TrimRight(home, "/") + "/" + ClaudeAPIConfigName
+}
+
+var AnthropicBadEnvKeys = []string{
+	"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+}
+
+func StripMetaClaudeEnv(env map[string]string) {
+	if env["ANTHROPIC_BASE_URL"] != MetaAPIBaseURL {
+		return
+	}
+	for _, k := range MetaClaudeEnvKeys {
+		delete(env, k)
+	}
+}
+
+func StripAnthropicEnv(env map[string]string) {
+	for k := range env {
+		if strings.HasPrefix(k, "ANTHROPIC_") {
+			delete(env, k)
+		}
+	}
+	for _, k := range AnthropicBadEnvKeys {
+		delete(env, k)
+	}
+	delete(env, "CLAUDE_CODE_SUBAGENT_MODEL")
+	delete(env, "ENABLE_TOOL_SEARCH")
+}
 
 type APIConfig struct {
 	Enabled bool

@@ -1,6 +1,7 @@
 import { balanceView } from '../api/claudeApiBalance'
 import { useClaudeApiBalance } from '../hooks/useClaudeApiBalance'
 import { useOpenAiApiBalance } from '../hooks/useOpenAiApiBalance'
+import { useGeminiApiBalance } from '../hooks/useGeminiApiBalance'
 import { useUserTimeZone } from '../lib/userTime'
 
 export function useClaudeBalanceView() {
@@ -15,4 +16,8 @@ export function useClaudeBalanceVisible(): boolean {
 
 export function useOpenAiBalanceVisible(): boolean {
   return Boolean(useOpenAiApiBalance()?.enabled)
+}
+
+export function useGeminiBalanceVisible(): boolean {
+  return Boolean(useGeminiApiBalance()?.enabled)
 }

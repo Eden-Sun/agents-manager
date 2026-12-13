@@ -64,12 +64,13 @@ test('未啟用：整格不畫', async () => {
   })
 })
 
-test('啟用但沒有錨點：畫「設定 OpenAI 餘額」，點開的視窗說明要輸入餘額', async () => {
+test('啟用但沒有錨點：strip 只畫短的「設定」（完整文字在 aria-label），點開的視窗說明要輸入餘額', async () => {
   await withBalances({ enabled: true, configured: false, as_of: '2026-11-19T01:00:00.000Z' }, async () => {
     await mount(<OpenAiBalanceChip />)
     await settle()
     assert.ok(chip(), '啟用就要有入口')
-    assert.equal(chip()!.textContent, '設定 OpenAI 餘額')
+    assert.equal(chip()!.textContent, '設定')
+    assert.equal(chip()!.getAttribute('aria-label'), '設定 OpenAI 餘額')
     await click(chip()!)
     const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
     assert.ok(dialog, '點開同一個設定視窗')

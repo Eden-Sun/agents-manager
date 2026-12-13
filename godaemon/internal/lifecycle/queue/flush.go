@@ -102,6 +102,9 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 	if kinds.IsAPI(first.Kind) {
 		return nil
 	}
+	if s.metaAutoStopped(ctx, *first) {
+		return nil
+	}
 	agy := first.Kind == "agy"
 	to, err := s.handedOffTo(ctx, botID)
 	if err != nil {

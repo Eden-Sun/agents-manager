@@ -205,6 +205,9 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	if mode == "expert" && body.Purpose != "pane" && !d.roleAllows(ctx, bot.ID) {
 		return fail(http.StatusForbidden, "expert_no_child", ExpertNoChild)
 	}
+	if r := d.metaSpawnRefusal(ctx, bot, body); r != nil {
+		return *r
+	}
 	host, err := d.botHost(ctx, bot.ID)
 	if err != nil {
 		slog.Warn("credential spawn could not read bot host", "bot", bot.ID, "error", err)
@@ -219,8 +222,15 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	}
 	var childIdentity **string
 	var resolved *string
+	if body.Purpose == "agent" && muse.ForbiddenMetaModel(body.Kind, body.Model) {
+		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Model))
+	}
 	if body.Purpose == "agent" && body.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) && muse.IsAPIModel(body.Model) {
 		real := muse.APIModelRealID
+		resolved = &real
+	}
+	if body.Purpose == "agent" && body.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) && muse.IsClaudeAPIModel(body.Model) {
+		real, _ := muse.ResolveClaudeAPIModel(body.Model)
 		resolved = &real
 	}
 	if body.Purpose == "agent" && body.Kind == "codex" && strings.TrimSpace(body.Model) != "" {

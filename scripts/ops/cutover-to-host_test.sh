@@ -33,6 +33,7 @@ standalone_bot_id='(^|[^0-9A-Za-z])H1([^0-9A-Za-z]|$)'
 check_eq() {
     if [ "$2" = "$3" ]; then echo "ok   - $1"; PASS=$((PASS + 1)); else echo "FAIL - $1（預期 '$2'，實際 '$3'）"; FAIL=$((FAIL + 1)); fi
 }
+alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" | grep -q '^Z'; }
 line_of() { grep -n -- "$1" "$2" | head -1 | cut -d: -f1; }
 check_before() {
     local a b; a=$(line_of "$2" "$4"); b=$(line_of "$3" "$4")
@@ -139,7 +140,17 @@ EOF
 }
 
 spawn_daemon() {
-    ( "$ROOT/bin/agents-managerd" 300 > /dev/null 2>&1 & echo $! )
+    local pf="$ROOT/spawn-$1.pid" pid i
+    ( python3 -c '
+import os, sys
+os.setsid()
+with open(sys.argv[1], "w") as f:
+    f.write(str(os.getpid()))
+os.execv(sys.argv[2], ["sleep", "300"])
+' "$pf" "$ROOT/bin/agents-managerd" >/dev/null 2>&1 & )
+    for i in $(seq 50); do [ -s "$pf" ] && break; sleep 0.05; done
+    pid="$(cat "$pf" 2>/dev/null)"
+    printf '%s' "$pid"
 }
 
 setup() {
@@ -165,10 +176,24 @@ setup() {
     start_daemon src; start_daemon dst
     SRC_PORT=$(cat "$ROOT/src.port"); DST_PORT=$(cat "$ROOT/dst.port")
 
-    cp /bin/sleep "$ROOT/bin/agents-managerd"
+    if command -v cc >/dev/null 2>&1; then
+        printf '#include <unistd.h>\nint main(void) { sleep(300); return 0; }\n' > "$ROOT/bin/fake-sleeper.c"
+        cc -O2 -o "$ROOT/bin/agents-managerd" "$ROOT/bin/fake-sleeper.c" 2>/dev/null || cp /bin/sleep "$ROOT/bin/agents-managerd"
+    else
+        cp /bin/sleep "$ROOT/bin/agents-managerd"
+    fi
     command -v codesign > /dev/null && codesign -s - -f "$ROOT/bin/agents-managerd" 2>/dev/null
-    SRC_PID=$(spawn_daemon); DST_PID=$(spawn_daemon)
+    SRC_PID=$(spawn_daemon src); DST_PID=$(spawn_daemon dst)
     export SRC_PID DST_PID
+    local spid sps
+    for spid in "$SRC_PID" "$DST_PID"; do
+        sps=0
+        for i in $(seq 20); do alive "$spid" && break; sleep 0.1; sps=$((sps + 1)); done
+        if ! alive "$spid"; then
+            echo "FAIL - spawn 後假 daemon 不活（pid=${spid}，等了 ${sps} 次）：$(ps -o pid,ppid,pgid,stat,comm -p "$spid" 2>&1)"
+            FAIL=$((FAIL + 1))
+        fi
+    done
 
     cat > "$ROOT/bin/ssh" <<'EOF'
 #!/bin/bash
@@ -221,7 +246,7 @@ exit 0
 EOF
     cat > "$ROOT/bin/lsof" <<'EOF'
 #!/bin/bash
-kill -0 "$SRC_PID" 2>/dev/null && echo "$SRC_PID"
+kill -0 "$SRC_PID" 2>/dev/null && ! ps -o stat= -p "$SRC_PID" | grep -q '^Z' && echo "$SRC_PID"
 exit 0
 EOF
     cat > "$ROOT/bin/curl" <<'EOF'
@@ -232,7 +257,7 @@ exit 0
 EOF
     cat > "$ROOT/rbin/ss" <<'EOF'
 #!/bin/bash
-kill -0 "$DST_PID" 2>/dev/null && echo "LISTEN 0 128 0.0.0.0:7788 0.0.0.0:* users:((\"agents-managerd\",pid=$DST_PID,fd=45))"
+kill -0 "$DST_PID" 2>/dev/null && ! ps -o stat= -p "$DST_PID" | grep -q '^Z' && echo "LISTEN 0 128 0.0.0.0:7788 0.0.0.0:* users:((\"agents-managerd\",pid=$DST_PID,fd=45))"
 exit 0
 EOF
     cat > "$ROOT/rbin/systemd-run" <<'EOF'
@@ -333,8 +358,8 @@ check_no "沒在目標起 daemon" "systemd-run --user" "$ROOT/ssh.log"
 check_no "沒在目標 import" "import --bundle" "$ROOT/ssh.log"
 check_no "沒有 export" "export --db" "$ROOT/pt.log"
 check_no "沒搬對話" "--bundle" "$ROOT/tt.log"
-kill -0 "$SRC_PID" 2>/dev/null; check_eq "來源 daemon 行程還活著" 0 $?
-kill -0 "$DST_PID" 2>/dev/null; check_eq "目標 daemon 行程還活著" 0 $?
+alive "$SRC_PID"; check_eq "來源 daemon 行程還活著" 0 $?
+alive "$DST_PID"; check_eq "目標 daemon 行程還活著" 0 $?
 check "dry-run 列出會停的 bot" "\[dry-run\] shelper api POST /api/bots/C1/stop" "$ROOT/out"
 check "dry-run 列出目標接回" "start?resume=native" "$ROOT/out"
 check "在跑名單：接回 user bot，不含 browser-gc" "接回 3 顆：AM-1, AGM, AGM-responder" "$ROOT/out"
@@ -390,7 +415,7 @@ check "兩個專案都設" "PATCH /api/projects/PAGM" "$S"
 check "UI token 用來源的" "tok=tok-src" "$S"
 check "launchd 的 com.agm.* 有載入的才 bootout" "bootout gui/$(id -u)/com.agm.dev-server" "$ROOT/launchctl.log"
 check_no "沒載入的不 bootout" "bootout gui/$(id -u)/com.agm.not-loaded" "$ROOT/launchctl.log"
-kill -0 "$SRC_PID" 2>/dev/null; check_eq "來源 daemon 停了" 1 $?
+alive "$SRC_PID"; check_eq "來源 daemon 停了" 1 $?
 check "只有協調者專案 export 帶 --with-supervisor" "project PAGM .*--with-supervisor" "$ROOT/pt.log"
 check_no "Agents Manager 不帶 --with-supervisor" "project PAM .*--with-supervisor" "$ROOT/pt.log"
 check "對話搬移的 map 含 repo" "--map $SRC_REPO=$DST_REPO" "$ROOT/tt.log"
@@ -402,7 +427,7 @@ check "source ui-token 套用到目標" "tok=tok-src" "$ROOT/dst-api.log"
 check "outbox 檔案搬到目標" "migrated-report" "$DST_DATA/outbox/AM/report.txt"
 check "完整非 project config 在正式 import 前套用" "enabled = true" "$ROOT/import-config.log"
 compgen -G "$ROOT/src-data/cutover/*/*.json.gz" > /dev/null; check_eq "Mac 上的 bundle 傳完就刪" 1 $?
-kill -0 "$DST_PID" 2>/dev/null; check_eq "目標 daemon 停過" 1 $?
+alive "$DST_PID"; check_eq "目標 daemon 停過" 1 $?
 check_before "import 先 --dry-run" "import .*PAM-moved.json.gz.*--dry-run" "import .*PAM-moved.json.gz --host local .*config.toml *$" "$ROOT/pt.log"
 check "import 是本機＋路徑改寫" "--host local --path-map $SRC_REPO=$DST_REPO --path-map $SRC_DATA=$DST_DATA" "$ROOT/pt.log"
 check "協調者專案 import 帶 --with-supervisor" "PAGM-moved.json.gz .*--with-supervisor" "$ROOT/pt.log"
@@ -466,7 +491,7 @@ for case in "TT_MISSING=s-new|要接回的 bot 最後一段對話找不到：AM-
     check_eq "${case%%|*}：結束碼非 0" 1 "$(cat "$ROOT/out.rc")"
     check "${case%%|*}：講明原因" "${case#*|}" "$ROOT/out"
     check_no "${case%%|*}：bundle 沒傳到目標" "moved.json.gz" "$ROOT/rsync.log"
-    kill -0 "$DST_PID" 2>/dev/null; check_eq "${case%%|*}：目標 daemon 沒被停" 0 $?
+    alive "$DST_PID"; check_eq "${case%%|*}：目標 daemon 沒被停" 0 $?
     teardown
 done
 
@@ -478,7 +503,7 @@ run "$ROOT/out" cutover --execute --foreground
 check_eq "結束碼非 0" 1 "$(cat "$ROOT/out.rc")"
 check "講明誰沒停" "還有 1 顆在跑：AM-1" "$ROOT/out"
 check_no "沒設 handed_off_to" "PATCH" "$ROOT/src-api.log"
-kill -0 "$SRC_PID" 2>/dev/null; check_eq "來源 daemon 沒被停" 0 $?
+alive "$SRC_PID"; check_eq "來源 daemon 沒被停" 0 $?
 teardown
 
 echo "# 閘門：已經設了 handed_off_to 的專案＝上一次沒做完，不從頭再來"
@@ -511,7 +536,7 @@ setup
 run "$ROOT/out" cutover --execute --foreground
 ST=$(ls -d "$ROOT"/src-data/cutover/*)
 : > "$ROOT/src-api.log"; : > "$ROOT/pt.log"; : > "$ROOT/dst-api.log"
-DST_PID=$(spawn_daemon); export DST_PID
+DST_PID=$(spawn_daemon dst); export DST_PID
 run "$ROOT/out2" cutover --execute --foreground --from start-dst --state-dir "$ST"
 check_eq "--from start-dst 結束碼 0" 0 "$(cat "$ROOT/out2.rc")"
 check_no "不再停來源 bot" "POST /api/bots" "$ROOT/src-api.log"
@@ -565,7 +590,7 @@ check "失敗在 host-state 傳輸" "injected rsync failure" "$ROOT/out"
 [ -f "$ST/PAM.json.gz" ] && [ -f "$ST/PAM-moved.json.gz" ]; check_eq "Mac 專案 bundle 留著可重跑" 0 $?
 [ -f "$ST/host-state/manifest.json" ]; check_eq "來源 host-state bundle 留著可重跑" 0 $?
 [ -e "$ST/host-state-shipped" ]; check_eq "沒有標成 host-state 已傳好" 1 $?
-kill -0 "$DST_PID" 2>/dev/null; check_eq "失敗後沒有停目標 daemon" 0 $?
+alive "$DST_PID"; check_eq "失敗後沒有停目標 daemon" 0 $?
 check_no "失敗後沒有正式 import" "import --bundle" "$ROOT/ssh.log"
 teardown
 
@@ -586,7 +611,7 @@ ST=$(ls -d "$ROOT"/src-data/cutover/*)
 echo "db-before" > "$DST_DATA/agents-manager.sqlite3.pre-transfer-1"; echo "cfg-before" > "$DST_DATA/config.toml.pre-transfer-1"
 echo "db-mid" > "$DST_DATA/agents-manager.sqlite3.pre-transfer-2"; echo "cfg-mid" > "$DST_DATA/config.toml.pre-transfer-2"
 echo "db-after" > "$DST_DATA/agents-manager.sqlite3"; : > "$DST_DATA/agents-manager.sqlite3-wal"
-DST_PID=$(spawn_daemon); export DST_PID
+DST_PID=$(spawn_daemon dst); export DST_PID
 : > "$ROOT/src-api.log"; : > "$ROOT/launchctl.log"
 run "$ROOT/rb" rollback --state-dir "$ST"
 check_eq "rollback dry-run 結束碼 0" 0 "$(cat "$ROOT/rb.rc")"

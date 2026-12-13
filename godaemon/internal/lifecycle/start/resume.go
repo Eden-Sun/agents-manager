@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -188,6 +189,11 @@ func (s *Service) stageCrossIdentityTranscript(ctx context.Context, bot db.Bot, 
 	}
 	if host == localHost {
 		newDir, err := s.IdentityConfigDir(ctx, localHost, bot.Identity)
+		if err == nil && muse.IsMetaClaudeBot(bot.Kind, str(bot.Model)) {
+			if home := s.d.Identities.LocalHome(); home != "" {
+				newDir = muse.ClaudeAPIConfigDir(home)
+			}
+		}
 		if err != nil {
 			slog.Warn("identity switch：無法確認本機 HOME，改開新對話", "bot", bot.Name, "error", err)
 			return "transcript_missing"

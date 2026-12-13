@@ -15,6 +15,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
@@ -629,5 +630,58 @@ func TestSharedAttemptBudgetLeavesBackupTime(t *testing.T) {
 	}
 	if !geminiSawDeadline.Load() {
 		t.Fatal("backup attempt must run under the shared budget deadline")
+	}
+}
+
+func TestGeminiVoiceRecordsSpendWithUsage(t *testing.T) {
+	type spent struct {
+		useCase, model string
+		in, out        int64
+	}
+	var got []spent
+	capture := func(svc *Service) {
+		svc.Spend = func(_ context.Context, useCase, model string, usage *claudeapi.Usage) {
+			got = append(got, spent{useCase, model, *usage.InputTokens, *usage.OutputTokens})
+		}
+	}
+	c := &fallbackCounter{}
+	gem := func(*http.Request) (*http.Response, error) {
+		return reply(200, `{"candidates":[{"content":{"parts":[{"text":"你好"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1000,"candidatesTokenCount":20,"thoughtsTokenCount":5}}`), nil
+	}
+	st := Settings{Enabled: true, Provider: ProviderGemini, Backup: false}
+	s, _ := fallbackService(t, st, nil, routingPort(c, okOpenAI("unused"), gem))
+	capture(s)
+	r := transcribe(s, testID, fixture(t, "short.ogg"))
+	if r.Err != nil || r.Transcript.Text != "你好" {
+		t.Fatalf("result=%+v err=%v", r.Transcript, r.Err)
+	}
+	if len(got) != 1 || got[0] != (spent{"voice_input", GeminiVoiceModel, 1000, 25}) {
+		t.Fatalf("spent=%v", got)
+	}
+	got = nil
+	c2 := &fallbackCounter{}
+	gemCut := func(*http.Request) (*http.Response, error) {
+		return reply(200, `{"candidates":[{"content":{"parts":[{"text":"切一半"}]},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"promptTokenCount":700,"candidatesTokenCount":9,"thoughtsTokenCount":0}}`), nil
+	}
+	s2, _ := fallbackService(t, st, nil, routingPort(c2, okOpenAI("unused"), gemCut))
+	capture(s2)
+	r2 := transcribe(s2, nextID, fixture(t, "short.ogg"))
+	if r2.Err == nil {
+		t.Fatal("cut-off reply must not succeed")
+	}
+	if len(got) != 1 || got[0].in != 700 || got[0].out != 9 {
+		t.Fatalf("failed call with usage must still be recorded, spent=%v", got)
+	}
+	got = nil
+	c3 := &fallbackCounter{}
+	st3 := Settings{Enabled: true, Provider: ProviderOpenAI, Backup: true}
+	s3, _ := fallbackService(t, st3, nil, routingPort(c3, okOpenAI("來自OpenAI"), okGemini))
+	capture(s3)
+	r3 := transcribe(s3, testID, fixture(t, "short.ogg"))
+	if r3.Err != nil || r3.Transcript.Text != "來自OpenAI" {
+		t.Fatalf("result=%+v err=%v", r3.Transcript, r3.Err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("openai voice path must not record gemini spend, spent=%v", got)
 	}
 }

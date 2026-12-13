@@ -67,6 +67,9 @@ func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	if e.kind.Type != hookrecv.TurnFailed || e.kind.Reason == hookrecv.FailureInterrupted || e.run == nil {
 		return nil
 	}
+	if e.bot.Kind == "claude" && e.bot.Model != nil && muse.IsClaudeAPIModel(*e.bot.Model) {
+		return nil
+	}
 	line, ok := quotaLine(e.kind)
 	if !ok || p.hostMoved(ctx, e.bot, e.run.ID) {
 		return nil
@@ -203,6 +206,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
 	apiBot := e.bot.Kind == muse.Kind && e.bot.Model != nil && muse.IsAPIModel(*e.bot.Model)
+	metaClaude := e.bot.Kind == "claude" && e.bot.Model != nil && muse.IsClaudeAPIModel(*e.bot.Model)
 	billing := false
 	var museTexts []string
 	if e.provider == muse.Kind {
@@ -237,8 +241,15 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 			}
 		}
 	}
+	if metaClaude && !billing {
+		if muse.IsAPIBillingFailureLine(deref(k.Detail)) {
+			billing = true
+		} else if d := hookrecv.FailureDetail(e.body.Payload); d != nil && muse.IsAPIBillingFailureLine(*d) {
+			billing = true
+		}
+	}
 	if k.Reason == hookrecv.FailureAuth && e.admitted != nil {
-		flagLogin := e.provider == "claude" || e.provider == "agy"
+		flagLogin := (e.provider == "claude" || e.provider == "agy") && !metaClaude
 		if e.provider == muse.Kind && !apiBot {
 			for _, text := range museTexts {
 				if text != "" && muse.IsAuthFailureLine(text) {
@@ -257,7 +268,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if e.admitted != nil && seen == "" && !apiBot {
+	if e.admitted != nil && seen == "" && !apiBot && !metaClaude {
 		if line, ok := quotaLine(k); ok {
 			if err := p.markLimitHit(ctx, e.bot, line); err != nil {
 				return "", err
@@ -328,7 +339,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	p.Host.EmitMessageAdded(ctx, bot, message)
 	p.Host.EmitTurn(ctx, ports.TurnID(turn.ID))
 	apiLike := k.Reason == hookrecv.FailureAPI || k.Reason == hookrecv.FailureUnknown || k.Reason == hookrecv.FailureRateLimit
-	if e.bot.Kind == "claude" && apiLike && k.QuotaLine == nil {
+	if e.bot.Kind == "claude" && apiLike && k.QuotaLine == nil && !billing {
 		p.Host.AfterAPIStopFailure(bot, ports.RunID(e.run.ID))
 	}
 	return turn.ID, nil
