@@ -60,8 +60,11 @@ func isFamily(alias, full string) bool {
 
 func (s *Service) AdoptClaude(ctx context.Context, run db.Run, payload any) {
 	p, _ := payload.(map[string]any)
-	m, _ := p["model"].(map[string]any)
-	raw, _ := m["id"].(string)
+	raw, _ := p["model"].(string)
+	if raw == "" {
+		m, _ := p["model"].(map[string]any)
+		raw, _ = m["id"].(string)
+	}
 	id := strings.TrimSpace(raw)
 	if id == "" {
 		return

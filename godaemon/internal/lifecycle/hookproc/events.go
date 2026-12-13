@@ -514,6 +514,47 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 	return nil
 }
 
+func (p *Processor) adoptHookModelInfo(ctx context.Context, e *event) {
+	if e.provider != "claude" || e.run == nil {
+		return
+	}
+	if !blankOrAbsent(e.body.Payload, "agent_id") || !blankOrAbsent(e.body.Payload, "agent_type") {
+		return
+	}
+	if e.kind.Model != nil {
+		p.Host.AdoptStatuslineModel(ctx, *e.run, e.body.Payload)
+	}
+	if e.kind.ContextWindowSize == nil {
+		return
+	}
+	object := map[string]any{}
+	if e.run.StatusJSON != nil {
+		if v, err := serdejson.DecodeAny(*e.run.StatusJSON); err == nil {
+			if m, ok := v.(map[string]any); ok {
+				object = m
+			}
+		}
+	}
+	cw, _ := object["context_window"].(map[string]any)
+	if cw == nil {
+		cw = map[string]any{}
+	}
+	cw["context_window_size"] = *e.kind.ContextWindowSize
+	object["context_window"] = cw
+	rich, err := serdejson.MarshalSortedString(object)
+	if err != nil {
+		return
+	}
+	if e.run.StatusJSON != nil && rich == *e.run.StatusJSON {
+		return
+	}
+	if _, err := p.exec(ctx, "UPDATE runs SET status_json = ? WHERE id = ?", rich, e.run.ID); err != nil {
+		slog.Debug("could not store the hook context window size", "run", e.run.ID, "error", err)
+		return
+	}
+	p.emitStatus(ctx, e.bot.ID)
+}
+
 func (p *Processor) compactMark(ctx context.Context, e *event) {
 	if e.kind.AgentID != nil || e.kind.AgentType != nil || e.run == nil {
 		return
