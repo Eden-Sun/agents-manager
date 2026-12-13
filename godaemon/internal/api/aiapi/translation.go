@@ -18,7 +18,7 @@ func translation(answer translationAnswer) handler {
 		}
 		body, ok := answer(rt.Changelog, r.Context(), changelogtext.Query{Kind: text(kind), Host: text(host), From: text(from), To: text(to)})
 		if !ok {
-			return nil, errOnlyRustKnows
+			return nil, onlyRust(errConfigUnreadable)
 		}
 		return body, nil
 	}

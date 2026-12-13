@@ -3,12 +3,14 @@ package aiapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -89,6 +91,18 @@ func init() {
 
 var errOnlyRustKnows = errors.New("the answer lives in the Rust process")
 
+type goFailure struct{ cause error }
+
+func (e goFailure) Error() string { return e.cause.Error() }
+
+func (e goFailure) Unwrap() error { return e.cause }
+
+func (e goFailure) Is(target error) bool { return target == errOnlyRustKnows }
+
+func onlyRust(cause error) error { return goFailure{cause} }
+
+var errConfigUnreadable = errors.New("config.toml could not be read")
+
 type rejected struct{ axumjson.Rejection }
 
 func (r rejected) Error() string { return r.Message }
@@ -104,8 +118,20 @@ func serve(h handler) http.Handler {
 		}
 		body, err := h(rt, r)
 		if errors.Is(err, errOnlyRustKnows) {
-			deps.Proxy(w, r)
-			return
+			var failed goFailure
+			switch {
+			case !live():
+				deps.Proxy(w, r)
+				return
+			case errors.Is(err, axumjson.ErrBodyUnread):
+				axumbody.Unreadable(w, r)
+				return
+			case errors.As(err, &failed):
+				err = upstream(failed.cause.Error())
+			default:
+				deps.Proxy(w, r)
+				return
+			}
 		}
 		status := http.StatusOK
 		if err != nil {
@@ -157,7 +183,7 @@ func readJSON(r *http.Request, dst any) error {
 	no, err := axumjson.Read(r, dst)
 	switch {
 	case err != nil:
-		return errOnlyRustKnows
+		return onlyRust(fmt.Errorf("%w: %w", axumjson.ErrBodyUnread, err))
 	case no.Status != 0:
 		return rejected{no}
 	}
@@ -184,7 +210,7 @@ func upstream(message string) *ports.LcError {
 func (rt *Runtime) stored() (config.Config, error) {
 	cfg, err := rt.Config.Get()
 	if err != nil {
-		return cfg, errOnlyRustKnows
+		return cfg, onlyRust(err)
 	}
 	return cfg, nil
 }
@@ -192,7 +218,7 @@ func (rt *Runtime) stored() (config.Config, error) {
 func (rt *Runtime) fresh(ctx context.Context) (config.Config, error) {
 	cfg, ok := rt.Fresh(ctx)
 	if !ok {
-		return cfg, errOnlyRustKnows
+		return cfg, onlyRust(errConfigUnreadable)
 	}
 	return cfg, nil
 }
@@ -343,4 +369,9 @@ func parseUnsigned(s string) (uint64, string) {
 		n = next
 	}
 	return n, ""
+}
+
+func live() bool {
+	d := deps.Current()
+	return d != nil && d.Live
 }
