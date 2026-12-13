@@ -402,43 +402,35 @@ func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
 	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
 }
 
-func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
+func TestSpawnBeginRefusesMuseKindMetaAPI(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)
 	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1-api' WHERE id=?", f.parent)
 	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
-	if r.Status != http.StatusOK {
-		t.Fatal(r)
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("muse kind must not spawn with the Meta API model: %v", r)
 	}
-	if got, _ := r.Body["resolved_model"].(string); got != "muse-ember-1.1" {
-		t.Fatalf("resolved = %v", r.Body)
-	}
-	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
 	f.exec("UPDATE bots SET model='muse-ember-1.1' WHERE id=?", f.parent)
 	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
-	if r.Status != http.StatusOK {
-		t.Fatal(r)
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("subscription muse parent must not spawn the API alias either: %v", r)
 	}
-	if _, ok := r.Body["resolved_model"]; ok {
-		t.Fatalf("subscription parent must not resolve the api alias: %v", r.Body)
-	}
-	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
 }
 
 func TestSpawnBeginRefusesMetaSpawnAfterAutoStopDeadline(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)
-	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	f.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id=?", f.parent)
 	f.env.deps.Config = portstest.NewFakeConfigReader(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
 		Enabled: true, AutoStop: true, StopAt: "2026-12-16T15:59:00+08:00",
 	}})
 	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC).UnixMilli())
-	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
 	if r.Status != http.StatusConflict || r.Body["reason"] != "meta_api_auto_stop" {
 		t.Fatalf("due meta spawn must be refused: %v", r)
 	}
 	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 6, 0, 0, 0, time.UTC).UnixMilli())
-	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
 	if r.Status != http.StatusOK {
 		t.Fatalf("before deadline spawn must pass: %v", r)
 	}

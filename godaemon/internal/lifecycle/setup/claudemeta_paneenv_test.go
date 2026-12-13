@@ -25,6 +25,8 @@ func claudeMetaHarness(t *testing.T) (*harness, string) {
 	return h, keyPath
 }
 
+const museAPITestKey = "test-key-value-that-must-not-leak"
+
 func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	managed := filepath.Join(h.home, ".claude-meta-api")

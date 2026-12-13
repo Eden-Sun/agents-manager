@@ -248,9 +248,6 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		return nil, errors.New(muse.ForbiddenMetaMessage(bot.Kind, trimmedOpt(bot.Model)))
 	}
 	if bot.Kind == muse.Kind {
-		if err := d.prepareMuseAPI(ctx, bot, host, h, env, home); err != nil {
-			return nil, err
-		}
 		muse.IsolatePaneEnv(env)
 	}
 	if bot.Kind == kinds.MuseClaude {
@@ -302,51 +299,6 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		}
 	}
 	return env, nil
-}
-
-func (d Deps) prepareMuseAPI(ctx context.Context, bot db.Bot, host string, h Host, env map[string]string, home string) error {
-	if !muse.IsAPIModel(trimmedOpt(bot.Model)) {
-		return nil
-	}
-	if host != localHost {
-		return errors.New("muse-ember-1.1-api 只能在本機使用；遠端主機不支援，請改用訂閱模型")
-	}
-	if d.Config == nil {
-		return errors.New("muse-ember-1.1-api 需要先在設定啟用 [muse_api] 並提供 key_file")
-	}
-	snap, err := d.Config.Snapshot(ctx)
-	if err != nil || !snap.MuseAPI.Enabled || strings.TrimSpace(snap.MuseAPI.KeyFile) == "" {
-		return errors.New("muse-ember-1.1-api 需要先在設定啟用 [muse_api] 並提供 key_file")
-	}
-	now := time.Now()
-	if d.Clock != nil {
-		now = d.Clock.Now()
-	}
-	if due, _, atText := muse.AutoStopDue(snap.MuseAPI, now); due {
-		return errors.New(muse.AutoStopStartMessage(atText))
-	}
-	env[muse.ConfigHomeVar] = muse.APIConfigHome(home)
-	if err := (muse.Shadow{Exec: d.Exec}).EnsureShadow(ctx, h.Fence, env, home); err != nil {
-		logger.Warn("muse API shadow dirs could not be prepared", "host", host, "error", err)
-	}
-	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
-	authInfo, authErr := d.FS.Stat(ctx, muse.APIAuthFilePath(home))
-	keyInfo, keyErr := d.FS.Stat(ctx, keyPath)
-	if authErr == nil && (keyErr != nil || !keyInfo.ModTime().After(authInfo.ModTime())) {
-		return nil
-	}
-	if keyErr != nil {
-		return errors.New("讀不到 muse API 金鑰檔")
-	}
-	key, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
-	if err != nil {
-		return errors.New("讀不到 muse API 金鑰檔")
-	}
-	key = []byte(strings.TrimSpace(string(key)))
-	if len(key) == 0 {
-		return errors.New("muse API 金鑰檔是空的")
-	}
-	return muse.PrepareAPIKey(ctx, d.Exec, h.Fence, home, key)
 }
 
 func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string, h Host, env map[string]string, home string) error {
