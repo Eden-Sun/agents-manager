@@ -41,7 +41,7 @@ async function setup() {
   await act(async () =>
     useStore.setState({
       bots: bots.map((b) => ({ ...b, project_id: 'p' })),
-      notify: () => {},
+      notify: () => 0,
     } as never),
   )
   return { mock, shared, plain }
@@ -405,7 +405,7 @@ test('別處重產連結（share_enabled 沒變）：聊天頂端的分享鈕複
   document.execCommand = () => false
   try {
     await mock.request('POST', `/bots/${shared.id}/share`, { enabled: true })
-    await act(async () => useStore.setState((s) => ({ notify: () => {}, bots: s.bots.map((b) => (b.id === shared.id ? { ...b, share_enabled: true } : b)) })) as never)
+    await act(async () => useStore.setState((s) => ({ notify: () => 0, bots: s.bots.map((b) => (b.id === shared.id ? { ...b, share_enabled: true } : b)) })) as never)
     await mount(<ShareLinkButton botId={shared.id} />)
     await settle()
     await click(mainBtn())

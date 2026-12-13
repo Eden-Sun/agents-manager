@@ -43,6 +43,7 @@ for (const reason of ['cannot_resume', 'restart_run_changed']) {
       notify: (level, message, action) => {
         if (level === 'error') notifications.push(message)
         if (action) restart = action.run
+        return 0
       },
     })
     const statusArea = document.createElement('div')
@@ -87,6 +88,7 @@ test('解除卡對話把受診斷的 run 與回合交給後端，前端還沒更
     notify: (_level, message, action) => {
       seen.push(message)
       if (action) unlock = action.run
+      return 0
     },
   })
   const statusArea = document.createElement('div')

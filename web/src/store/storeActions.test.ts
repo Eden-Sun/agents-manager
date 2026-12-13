@@ -459,7 +459,7 @@ test('刪整組 bot：只跳一張「已刪除 N 顆 bot」摘要，按「全部
   )
 })
 
-test('刪整組時有 AGM 的 bot：先刪的與第二次確認刪的各只跳一張摘要（#2569）', async () => {
+test('刪整組時有 AGM 的 bot：第二次確認刪的併進同一張摘要（#2569）', async () => {
   seed()
   useStore.setState({ bots: [bot('b1'), bot('b2'), bot('b3')], agmDeleteBatch: null })
   routeDaemon((r) =>
@@ -470,7 +470,29 @@ test('刪整組時有 AGM 的 bot：先刪的與第二次確認刪的各只跳�
   await useStore.getState().removeBotGroup(['b1', 'b2', 'b3'])
   assert.deepEqual(noticeTexts(), ['已刪除 2 顆 bot'])
   await useStore.getState().confirmAgmBatch()
-  assert.deepEqual(noticeTexts(), ['已刪除 2 顆 bot', '已刪除 b3'])
+  assert.deepEqual(noticeTexts(), ['已刪除 3 顆 bot'])
+})
+
+test('連續單顆刪 bot：合併成一張「已刪除 N 顆 bot」摘要，不連續跳出好幾張', async () => {
+  seed()
+  useStore.setState({ bots: [bot('b1'), bot('b2'), bot('b3')] })
+  routeDaemon(() => json({}, 200))
+  await useStore.getState().removeBot('b1')
+  assert.deepEqual(noticeTexts(), ['已刪除 b1'])
+  await useStore.getState().removeBot('b2')
+  await useStore.getState().removeBot('b3')
+  const notices = useStore.getState().notices
+  assert.deepEqual(notices.map((n) => n.text), ['已刪除 3 顆 bot'])
+  assert.equal(notices[0].action?.label, '全部復原')
+  await notices[0].action!.run()
+  assert.deepEqual(
+    requests.filter((r) => r.path.endsWith('/restore')).map((r) => r.path).sort(),
+    ['/api/bots/b1/restore', '/api/bots/b2/restore', '/api/bots/b3/restore'],
+  )
+  const id = notices[0].id
+  useStore.getState().dismiss(id)
+  await useStore.getState().removeBot('b1')
+  assert.deepEqual(noticeTexts(), ['已刪除 b1'], '通知已關掉後再刪要重新跳單張，不併進已關掉的那張')
 })
 
 test('通知同時最多掛 4 張：再來的把最舊的擠掉（#2569）', () => {

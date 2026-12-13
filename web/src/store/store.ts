@@ -467,7 +467,7 @@ export interface StoreState {
   recountBot: (botId: string) => void
   pruneUnread: () => void
   pruneDead: () => void
-  notify: (kind: Notice['kind'], text: string, action?: Notice['action'], topCenter?: boolean) => void
+  notify: (kind: Notice['kind'], text: string, action?: Notice['action'], topCenter?: boolean) => number
   dismiss: (id: number) => void
   holdNotices: () => void
   releaseNotices: () => void
@@ -890,7 +890,7 @@ export const useStore = create<StoreState>((set, get) => {
   requestUpdateChip: (kind) => set((s) => ({ updateChipRequest: { kind, seq: (s.updateChipRequest?.seq ?? 0) + 1 } })),
 
   notify: (kind, text, action, topCenter) => {
-    if (!action && get().notices.some((n) => n.kind === kind && n.text === text)) return
+    if (!action && get().notices.some((n) => n.kind === kind && n.text === text)) return -1
     noticeSeq += 1
     const id = noticeSeq
     set((s) => ({ notices: [...s.notices, { id, kind, text, action, topCenter }] }))
@@ -898,6 +898,7 @@ export const useStore = create<StoreState>((set, get) => {
     const ms = action ? 15000 : kind === 'error' ? 8000 : 4000
     if (noticesHeld) noticeRemaining.set(id, ms)
     else scheduleNoticeExpiry(id, ms)
+    return id
   },
 
   dismiss: (id) => {
