@@ -25,6 +25,7 @@ func TestLiveRemoteAssemblyFixes(t *testing.T) {
 		t.Setenv("HOME", home)
 		c.rt = newRuntimeSet(c)
 		closeMaintenanceOnCleanup(t, c)
+		keepLiveHTTPOffline(c)
 		if err := c.wireDomains(); err != nil {
 			t.Fatal(err)
 		}
