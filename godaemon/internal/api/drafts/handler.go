@@ -27,7 +27,7 @@ type putIn struct {
 
 func put(w http.ResponseWriter, r *http.Request) {
 	if !deps.CanEmit() {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	var b putIn
@@ -41,8 +41,8 @@ func put(w http.ResponseWriter, r *http.Request) {
 	}
 	rw, err := db.SharedRW(deps.Current().DataDir)
 	if err != nil {
-		slog.Warn("drafts 寫入池開不起來，轉給 Rust", "error", err)
-		deps.Proxy(w, r)
+		slog.Warn("drafts 寫入池開不起來", "error", err)
+		deps.Fail(w, r, err)
 		return
 	}
 	ctx := r.Context()

@@ -140,7 +140,7 @@ func respond(w http.ResponseWriter, r *http.Request, body any, err error) {
 	var own *apierr.Error
 	switch {
 	case errors.Is(err, store.ErrNeedsRust):
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 	case errors.As(err, &own):
 		own.Write(w)
 	case err != nil:
@@ -271,15 +271,17 @@ type patchBody struct {
 }
 
 func writePool(w http.ResponseWriter, r *http.Request) (*sql.DB, bool) {
-	if deps.CanEmit() {
-		rw, err := db.SharedRW(deps.Current().DataDir)
-		if err == nil {
-			return rw, true
-		}
-		slog.Warn("ledger 寫入池開不起來，轉給 Rust", "error", err)
+	if !deps.CanEmit() {
+		deps.NotWired(w, r)
+		return nil, false
 	}
-	deps.Proxy(w, r)
-	return nil, false
+	rw, err := db.SharedRW(deps.Current().DataDir)
+	if err != nil {
+		slog.Warn("ledger 寫入池開不起來", "error", err)
+		deps.Fail(w, r, err)
+		return nil, false
+	}
+	return rw, true
 }
 
 func create(w http.ResponseWriter, r *http.Request) {

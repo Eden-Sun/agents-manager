@@ -33,7 +33,7 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		deps.Proxy(w, r)
+		deps.Fail(w, r, err)
 		return
 	}
 	path := msgtranslate.CachePath(st.DataDir, msgtranslate.CacheKey(id, content))

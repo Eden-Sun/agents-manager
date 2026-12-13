@@ -25,18 +25,18 @@ func serve(gaps func(*Runtime) []string, h handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
 		if rt == nil {
-			deps.Proxy(w, r)
+			deps.NotWired(w, r)
 			return
 		}
 		if missing := gaps(rt); len(missing) > 0 {
-			slog.Debug("herdr maintenance route is not wired yet; forwarding", "path", r.URL.Path, "missing", missing)
-			deps.Proxy(w, r)
+			slog.Debug("herdr maintenance route is not wired yet", "path", r.URL.Path, "missing", missing)
+			deps.NotWired(w, r)
 			return
 		}
 		out, err := h(r.Context(), rt, r)
 		if errors.Is(err, ErrNotWired) {
-			slog.Debug("herdr maintenance route reached an unwired dependency; forwarding", "path", r.URL.Path, "error", err)
-			deps.Proxy(w, r)
+			slog.Debug("herdr maintenance route reached an unwired dependency", "path", r.URL.Path, "error", err)
+			deps.NotWired(w, r)
 			return
 		}
 		if err != nil {

@@ -126,12 +126,12 @@ func serve(route string, h handlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
 		if rt == nil {
-			deps.Proxy(w, r)
+			deps.NotWired(w, r)
 			return
 		}
 		if missing := rt.problem(route); len(missing) > 0 {
-			slog.Debug("deploy route forwarded to Rust: dependencies are not wired", "route", route, "missing", missing)
-			deps.Proxy(w, r)
+			slog.Debug("deploy route dependencies are not wired", "route", route, "missing", missing)
+			deps.NotWired(w, r)
 			return
 		}
 		p, ok := auth.FromContext(r.Context())

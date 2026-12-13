@@ -43,7 +43,7 @@ func getStatus(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		store, err := storeFor(d)
 		if err != nil {
-			deps.Proxy(w, r)
+			deps.Fail(w, r, err)
 			return
 		}
 		home, hasHome := os.LookupEnv("HOME")

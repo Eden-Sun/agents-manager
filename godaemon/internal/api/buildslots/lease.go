@@ -120,7 +120,7 @@ func leaseFor(w http.ResponseWriter, r *http.Request) (buildlease.Lease, *deps.D
 	}
 	store, err := storeFor(d)
 	if err != nil {
-		deps.Proxy(w, r)
+		deps.Fail(w, r, err)
 		return buildlease.Lease{}, nil, false
 	}
 	return buildlease.Lease{Store: store, Lock: &buildcounts.SlotLock, Config: buildcounts.ConfigAt(config.PathIn(d.DataDir)).Fresh}, d, true

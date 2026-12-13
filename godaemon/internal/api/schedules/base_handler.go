@@ -19,7 +19,7 @@ func init() {
 func baseService(w http.ResponseWriter, r *http.Request) (*schedules.BaseService, bool) {
 	wired := current.Load()
 	if deps.Current() == nil || wired == nil || wired.base == nil {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return nil, false
 	}
 	return wired.base, true

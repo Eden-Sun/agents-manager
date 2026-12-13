@@ -135,6 +135,8 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 - 沒有 Rust 行程可轉發。已登記的路由若仍走到 `Upstream`（handler 裡留下的 `deps.Proxy` 分支、沒接線的依賴），回 502 `{"error":"not_handled_in_go","method":…,"path":…}`，並記一行 warning（方法＋路徑，不含查詢字串；同一條每分鐘最多一行，附上被略過的次數）。完全沒登記的 `/api/*` 路由仍回 404 `{"error":"not_found","what":"route"}`。
 - 寫入路由用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記；群組未開或非使用者請求由認證層或 404 擋下，不進 handler。
 - `X-AM-Served-By: go` 仍由 Go 自己回的回應帶上。轉發給 Rust 的分支已不存在。
+- 啟動時的「維持轉 Rust」只剩非 live 模式：live 模式下 schedules、github、承諾帳本的 deploy_state、projgit、peers 任一缺接線（依賴是 nil 或 PortMode 不是 live）就讓 daemon 拒絕啟動，錯誤訊息寫出群組與原因。
+- handler 裡讀 DB／設定失敗、開不起共享寫入池時用 `deps.Fail`：live 回 Rust 的 `LcError::Upstream` 形狀 502 `{"error":"upstream","message":…}`；依賴沒接（runtime 是 nil、`CanEmit()` 為假、`ErrNotWired`、host-login 缺欄位）用 `deps.NotWired`：live 回 503 `{"error":"unavailable","reason":"live_not_wired"}`。非 live 兩者都照舊交給 `Upstream`。
 
 ### 資料庫守門（`db.Watched`、`deps.Gate`，待核對）
 

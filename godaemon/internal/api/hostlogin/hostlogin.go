@@ -59,6 +59,13 @@ type handler func(rt *Runtime, r *http.Request) (any, error)
 
 var errProxy = errors.New("hostlogin: hand the request to Rust")
 
+func unwired() error {
+	if d := deps.Current(); d != nil && d.Live {
+		return &ports.LcError{Kind: ports.LcUnavailable, Body: map[string]any{"error": "unavailable", "reason": "live_not_wired"}}
+	}
+	return errProxy
+}
+
 func init() {
 	write := func(pattern string, a deps.Access, h handler) {
 		deps.RouteWrite(http.MethodPost, pattern, Group, a, serve(h))
@@ -119,7 +126,7 @@ func shellJSON(s hostshell.Shell, err error) (any, error) {
 func identityAuth(logout bool) handler {
 	return func(rt *Runtime, r *http.Request) (any, error) {
 		if rt.Identities == nil {
-			return nil, errProxy
+			return nil, unwired()
 		}
 		if err := requireUser(r); err != nil {
 			return nil, err
@@ -130,7 +137,7 @@ func identityAuth(logout bool) handler {
 
 func recheck(rt *Runtime, r *http.Request) (any, error) {
 	if rt.Identities == nil {
-		return nil, errProxy
+		return nil, unwired()
 	}
 	if err := requireUser(r); err != nil {
 		return nil, err
@@ -140,7 +147,7 @@ func recheck(rt *Runtime, r *http.Request) (any, error) {
 
 func agyLogout(rt *Runtime, r *http.Request) (any, error) {
 	if rt.AgyLogout == nil {
-		return nil, errProxy
+		return nil, unwired()
 	}
 	if err := requireUser(r); err != nil {
 		return nil, err
@@ -163,7 +170,7 @@ func kindLogout(rt *Runtime, r *http.Request) (any, error) {
 		return agyLogout(rt, r)
 	}
 	if rt.Identities == nil {
-		return nil, errProxy
+		return nil, unwired()
 	}
 	if err := requireUser(r); err != nil {
 		return nil, err
@@ -173,7 +180,7 @@ func kindLogout(rt *Runtime, r *http.Request) (any, error) {
 
 func prelogin(rt *Runtime, r *http.Request) (any, error) {
 	if rt.Prelogin == nil {
-		return nil, errProxy
+		return nil, unwired()
 	}
 	if err := requireUser(r); err != nil {
 		return nil, err
@@ -192,7 +199,7 @@ type installToolIn struct {
 
 func installTool(rt *Runtime, r *http.Request) (any, error) {
 	if rt.Installer == nil {
-		return nil, errProxy
+		return nil, unwired()
 	}
 	var b installToolIn
 	if err := axumjson.Body(r, &b); err != nil {

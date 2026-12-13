@@ -47,7 +47,7 @@ func ready(h func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := runtime.Load()
 		if rt == nil {
-			deps.Proxy(w, r)
+			deps.NotWired(w, r)
 			return
 		}
 		h(w, r, rt)

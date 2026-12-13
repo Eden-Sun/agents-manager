@@ -17,7 +17,9 @@ func TestPeersForTrackFallsBackAsAWholeWhenQuotaSourcesDiverge(t *testing.T) {
 	}
 	restore := w7Without(&e.c.lcObs.peers.quotas)()
 	defer restore()
-	wireProjectPeers(e.c)
+	if err := wireProjectPeers(e.c); err != nil {
+		t.Fatal(err)
+	}
 	got := e.send(http.MethodGet, path, "")
 	if got.Code != http.StatusTeapot || len(e.upstream) != 1 || e.upstream[0].uri != "http://127.0.0.1"+path || e.upstream[0].method != http.MethodGet {
 		t.Fatalf("response=%d %s forwards=%d", got.Code, got.Body, len(e.upstream))
