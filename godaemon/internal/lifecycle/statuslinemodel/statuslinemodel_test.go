@@ -243,6 +243,7 @@ func TestAHookModelIsReadAsAStringOrAnObject(t *testing.T) {
 		{" claude-opus-5 ", "claude-opus-5", true},
 		{map[string]any{"id": "claude-sonnet-5-5", "display_name": "Sonnet 5.5"}, "claude-sonnet-5-5", true},
 		{"", "", false},
+		{"Opus 5.5", "Opus 5.5", false},
 		{map[string]any{"display_name": "Opus 5"}, "", false},
 		{nil, "", false},
 	}
