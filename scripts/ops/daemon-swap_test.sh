@@ -174,7 +174,7 @@ case "$sub:$op" in
                  else
                    printf '{"safe":%s,"working":[],"delivering":[],"in_flight":[%s]}' "$STUB_SAFE" "$fl"
                  fi ;;
-  lease:acquire) printf '{"lease":{"held":true,"fence":9},"lease_token":"tok-legacy"}' ;;
+  lease:acquire) [ -z "${STUB_ACQUIRE_WRITES_DB:-}" ] || printf 'old-daemon-late-write\n' >> "$DAEMON_DB"; printf '{"lease":{"held":true,"fence":9},"lease_token":"tok-legacy"}' ;;
   lease:renew)
       echo "lease renew restart --owner bot-me --fence 9 --ttl 900" >> "$AGM_DIR/calls.log"
       [ -z "$STUB_RENEW_FAIL" ] || { printf '{"error":"lease_lost"}'; exit 1; }
@@ -590,8 +590,50 @@ check_eq "DB 內容是備份的（新版寫的被還原掉）" "db@10" "$(cat "$
 check_file "還原後 -wal 清掉" no "$DAEMON_DB-wal"
 check_file "還原後 -shm 清掉" no "$DAEMON_DB-shm"
 check_eq "還原後的 DB 權限 600" "600" "$(stat -c '%a' "$DAEMON_DB" 2>/dev/null || stat -f '%Lp' "$DAEMON_DB")"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "升版後的 DB 已另存（備份後寫入的列還在）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "另存檔權限 600" "600" "$(stat -c '%a' "$SETASIDE" 2>/dev/null || stat -f '%Lp' "$SETASIDE")"
+check "log 寫明另存路徑" "preserved migrated DB as" "$SWAP_LOG"
+check_eq "last-attempt 紀錄有另存路徑" "true" "$(last_attempt '.detail // "" | contains("failed-")')"
 LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
 check_eq "沒有留下暫存檔" "0" "$LEFT"
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_ACQUIRE_WRITES_DB=1
+rc=$(run)
+check_eq "舊 daemon 停機前寫入的列在回滾後還在 rc=7" "7" "$rc"
+check "還原後的 DB 含停機前寫入" "old-daemon-late-write" "$DAEMON_DB"
+check "log 講明備份延到停穩後再做" "DB 備份改到舊 daemon 停穩後再做" "$SWAP_LOG"
+unset STUB_ACQUIRE_WRITES_DB
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+mkdir -p "$ROOT/fakemv"
+cat > "$ROOT/fakemv/mv" <<'STUB'
+#!/bin/bash
+for a in "$@"; do dest=$a; done
+case "$dest" in *".failed-"*) exit 1 ;; esac
+exec /bin/mv "$@"
+STUB
+chmod +x "$ROOT/fakemv/mv"
+rc=$(PATH="$ROOT/fakemv:$PATH" run)
+check_eq "另存失敗停手 rc=11" "11" "$rc"
+check_eq "停手時 DB 還在原位（新版寫的內容沒被搬走）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
+check_eq "停手時 binary 還是新版的（沒換回舊的）" "new-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check "log 講明另存失敗停手" "無法把升版後的 DB 另存保留，已停手" "$SWAP_LOG"
+check_eq "last-attempt 是 rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
+teardown
+unset STUB_MUTATE_DB
+
+setup 11 10
+rc=$(STUB_BACKUP_FAIL=1 run)
+check_eq "升版延後備份失敗：rc=5" "5" "$rc"
+check "log 講明把舊 daemon 起回來" "升版備份失敗，把舊 daemon 起回來" "$SWAP_LOG"
+check_eq "舊 daemon 已起回（最後啟動的是舊 binary）" "old-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
+check_eq "binary 沒被換上" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check_eq "DB 沒被動" "db@10" "$(cat "$DAEMON_DB")"
 teardown
 
 setup 11 10
@@ -609,9 +651,11 @@ chmod +x "$ROOT/fakecp/cp"
 rc=$(PATH="$ROOT/fakecp:$PATH" run)
 check_eq "DB 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
 check_eq "DB 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check_eq "原 DB 沒被動（新版寫的內容還在）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
-check_eq "原 -wal 沒被刪" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
-check_eq "原 -shm 沒被刪" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "新版 DB 已另存保留（內容還在）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "另存的 WAL 還在" "stale-wal" "$(cat "$SETASIDE-wal" 2>/dev/null)"
+check_eq "另存的 SHM 還在" "stale-shm" "$(cat "$SETASIDE-shm" 2>/dev/null)"
+check_file "還原失敗時原 DB 路徑已移走（不會被誤啟動）" no "$DAEMON_DB"
 LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
 check_eq "失敗後不留暫存檔" "0" "$LEFT"
 check "log 講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
@@ -736,9 +780,10 @@ chmod +x "$ROOT/fakemv/mv"
 rc=$(PATH="$ROOT/fakemv:$PATH" run)
 check_eq "rename 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
 check_eq "rename 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check_eq "rename 失敗保留新版 DB" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
-check_eq "rename 失敗保留 WAL" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
-check_eq "rename 失敗保留 SHM" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "rename 失敗保留新版 DB（已另存）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "rename 失敗保留 WAL（已另存）" "stale-wal" "$(cat "$SETASIDE-wal" 2>/dev/null)"
+check_eq "rename 失敗保留 SHM（已另存）" "stale-shm" "$(cat "$SETASIDE-shm" 2>/dev/null)"
 check "rename 失敗有講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
 teardown
 unset STUB_MUTATE_DB

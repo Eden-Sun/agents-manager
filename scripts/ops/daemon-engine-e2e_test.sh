@@ -385,6 +385,10 @@ bump_seed_project() {
     grep -qE '^(200|201)$' "$S/seed.code"
 }
 
+bump_label_count() {
+    python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM projects WHERE label=? AND deleted_at IS NULL", (sys.argv[2],)).fetchone()[0])' "$1" "$2" 2>/dev/null
+}
+
 bump_proj_present() {
     python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM projects WHERE label=? AND deleted_at IS NULL", ("bump-proj",)).fetchone()[0])' "$DATA/agents-manager.sqlite3" 2>/dev/null | grep -q '^[1-9]'
 }
@@ -413,6 +417,7 @@ test_go_bump_ok() {
     bump_proj_present && ok "換版後 bump-proj 還在（列沒丟）" || bad "換版後 bump-proj 不見了"
     check "log 記下 bumped=yes" "bumped=yes" "$S/swap.out"
     check "log 驗過備份版本" "db backup .*user_version=${pre_now}" "$S/swap.out"
+    check_eq "成功換版不留另存檔" "0" "$(ls "$DATA"/agents-manager.sqlite3.failed-* 2>/dev/null | wc -l | tr -d ' ')"
 }
 
 test_go_bump_fail() {
@@ -434,11 +439,13 @@ for i in $(seq 1 60); do
   kill -0 "$pid" 2>/dev/null || break
   sleep 0.5
 done
+mkdir -p "$dd/after-proj"
+curl -s -m 5 -X POST -H "X-AM-Token: $(cat "$dd/ui-token" 2>/dev/null)" -H 'Content-Type: application/json' -d "{\"path\":\"$dd/after-proj\",\"label\":\"after-backup-proj\"}" "http://127.0.0.1:__PORT__/api/projects" -o /dev/null 2>/dev/null
 kill -9 "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 exit 1
 WRAP
-    sed -i "s|__REAL_BIN__|$AGM_E2E_GO_NEW_BIN|g; s|__EXP__|$exp_now|g" "$S/bump-fail-bin"
+    sed -i "s|__REAL_BIN__|$AGM_E2E_GO_NEW_BIN|g; s|__EXP__|$exp_now|g; s|__PORT__|$PORT|g" "$S/bump-fail-bin"
     chmod +x "$S/bump-fail-bin"
     export SWAP_NEWBIN="$S/bump-fail-bin"
     probe_start bump-fail
@@ -453,6 +460,12 @@ WRAP
     bump_proj_present && ok "還原後 bump-proj 還在（列沒丟）" || bad "還原後 bump-proj 不見了"
     check "log 寫明還原了 DB" "db restored from" "$S/swap.out"
     check "log 記下 bumped=yes" "schema bumped" "$S/swap.out"
+    check "log 寫明另存路徑" "preserved migrated DB as" "$S/swap.out"
+    local setaside
+    setaside=$(ls "$DATA"/agents-manager.sqlite3.failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+    check_eq "備份後寫入的列在另存檔裡" "1" "$(bump_label_count "$setaside" after-backup-proj)"
+    check_eq "還原後的 DB 沒有備份後寫入的列" "0" "$(bump_label_count "$DATA/agents-manager.sqlite3" after-backup-proj)"
+    check_eq "還原後的 DB 還是有種子列" "1" "$(bump_label_count "$DATA/agents-manager.sqlite3" bump-proj)"
 }
 
 find_prev() {

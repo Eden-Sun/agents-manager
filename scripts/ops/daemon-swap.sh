@@ -207,7 +207,7 @@ restore_old_binary() {
 
 prune_old_db_backups() {
     local backup
-    for backup in "$DB".bak-*; do
+    for backup in "$DB".bak-* "$DB".failed-*; do
         [ -f "$backup" ] || continue
         [ "$backup" = "$DBB" ] && continue
         if rm -f "$backup"; then
@@ -776,26 +776,29 @@ if [ -z "$LIVEHASH" ] || [ "$LIVEHASH" != "$OLDHASH" ]; then
     exit 3
 fi
 
+make_db_backup() {
+    if [ -e "$DBB" ]; then
+        log "ABORT: DB 備份 $DBB 已經存在，不覆蓋它（可能是上一趟換版前唯一的好備份）"
+        return 1
+    fi
+    ( umask 077 && "$SQLITE" "$DB" ".backup $DBB" ) || {
+        log "ABORT: DB 備份失敗"
+        return 1
+    }
+    IC=$("$SQLITE" "$DBB" "pragma integrity_check" | head -1)
+    BUV=$("$SQLITE" "$DBB" "pragma user_version")
+    log "db backup $DBB integrity=$IC user_version=$BUV"
+    [ "$IC" = ok ] || { log "ABORT: 備份讀不回來（integrity_check=${IC}），不換版"; return 1; }
+    [ "$BUV" = "$PRE_UV" ] || { log "ABORT: DB 備份的 user_version=${BUV} 不是換版前的 ${PRE_UV}，備份不可信，不換版"; return 1; }
+}
+
 DBB="$DB.bak-${SWAP_BACKUP_STAMP:-$(date +%Y%m%d-%H%M%S)}"
-if [ -e "$DBB" ]; then
-    log "ABORT: DB 備份 $DBB 已經存在，不覆蓋它（可能是上一趟換版前唯一的好備份）"
-    release_window "DB 備份檔已存在" || true
-    exit 5
-fi
-( umask 077 && "$SQLITE" "$DB" ".backup $DBB" ) || {
-    log "ABORT: DB 備份失敗"
+if [ "$BUMPED" = yes ]; then
+    log "schema bumped：DB 備份改到舊 daemon 停穩後再做，停機前寫入的列才不會漏"
+elif ! make_db_backup; then
     release_window "DB 備份失敗" || true
     exit 5
-}
-IC=$("$SQLITE" "$DBB" "pragma integrity_check" | head -1)
-BUV=$("$SQLITE" "$DBB" "pragma user_version")
-log "db backup $DBB integrity=$IC user_version=$BUV"
-[ "$IC" = ok ] || { log "ABORT: 備份讀不回來（integrity_check=${IC}），不換版"
-                    release_window "DB 備份讀不回來" || true
-                    exit 5; }
-[ "$BUV" = "$PRE_UV" ] || { log "ABORT: DB 備份的 user_version=${BUV} 不是換版前的 ${PRE_UV}，備份不可信，不換版"
-                    release_window "DB 備份版本不符" || true
-                    exit 5; }
+fi
 
 OFF=$(wc -c < "$DLOG" 2>/dev/null || echo 0)
 bot_rows() { set -o pipefail; agm state | "$PYTHON" -c 'import json,sys
@@ -848,6 +851,43 @@ wait_session_after_rollback() {
     local j=0
     while [ $j -lt 30 ]; do api /api/session && return 0; sleep 1; j=$((j + 1)); done
     return 1
+}
+
+set_aside_failed_db() {
+    local cand n=1 moved_wal=no moved_shm=no
+    cand="$DB.failed-${SHA:0:8}-$(date +%Y%m%d-%H%M%S)"
+    while [ -e "$cand" ] || [ -e "$cand-wal" ] || [ -e "$cand-shm" ]; do
+        n=$((n + 1))
+        cand="$DB.failed-${SHA:0:8}-$(date +%Y%m%d-%H%M%S)-$n"
+    done
+    FAILED_DB="$cand"
+    if [ -e "$DB-wal" ] || [ -L "$DB-wal" ]; then
+        mv "$DB-wal" "$cand-wal" && moved_wal=yes || { log "ERROR: 無法另存 DB 的 WAL（${DB}-wal）"; FAILED_DB=""; return 1; }
+    fi
+    if [ -e "$DB-shm" ] || [ -L "$DB-shm" ]; then
+        if ! mv "$DB-shm" "$cand-shm"; then
+            log "ERROR: 無法另存 DB 的 SHM（${DB}-shm）"
+            [ "$moved_wal" = yes ] && mv "$cand-wal" "$DB-wal"
+            FAILED_DB=""
+            return 1
+        fi
+        moved_shm=yes
+    fi
+    if ! mv "$DB" "$cand"; then
+        log "ERROR: 無法另存升版後的 DB（${DB} → ${cand}）"
+        [ "$moved_wal" = yes ] && mv "$cand-wal" "$DB-wal"
+        [ "$moved_shm" = yes ] && mv "$cand-shm" "$DB-shm"
+        FAILED_DB=""
+        return 1
+    fi
+    if ! chmod 600 "$cand"; then
+        log "ERROR: 另存的 DB（${cand}）權限設不到 600（檔案已在 ${cand}）"
+        return 1
+    fi
+    if [ "$moved_wal" = yes ]; then chmod 600 "$cand-wal" 2>/dev/null || true; fi
+    if [ "$moved_shm" = yes ]; then chmod 600 "$cand-shm" 2>/dev/null || true; fi
+    log "preserved migrated DB as ${cand}（備份之後寫入的列都在這份裡；還原 ${DBB} 不會包含它們）"
+    return 0
 }
 
 rollback() {
@@ -921,6 +961,12 @@ rollback() {
     if ! stop_daemon_for_rollback; then
         log "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
         write_last_attempt rollback_failed "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
+        exit 11
+    fi
+    FAILED_DB=""
+    if ! set_aside_failed_db; then
+        log "ERROR: 無法把升版後的 DB 另存保留，已停手：binary 與 DB 都還在原位，備份 ${DBB} 也還在，要人工處理"
+        write_last_attempt rollback_failed "升版後的 DB 無法另存保留，已停手（binary 與 DB 未動）"
         exit 11
     fi
     if ! restore_old_binary; then
@@ -999,7 +1045,11 @@ finally:
         exit 12
     fi
     log "rolled back pid $(dpid)"
-    write_last_attempt rolled_back
+    if [ -n "${FAILED_DB:-}" ]; then
+        write_last_attempt rolled_back "已還原備份；備份後寫入的升版 DB 另存於 ${FAILED_DB}"
+    else
+        write_last_attempt rolled_back
+    fi
     exit 7
 }
 
@@ -1093,6 +1143,18 @@ log "restart lease renewed before stopping daemon"
 if ! stop_daemon "$OLDPID"; then
     log "ABORT: daemon is still alive after SIGKILL; refusing to replace binary"
     release_window "線上 daemon 無法停止" || true
+    exit 11
+fi
+if [ "$BUMPED" = yes ] && ! make_db_backup; then
+    log "ABORT: 升版備份失敗，把舊 daemon 起回來，不換版"
+    start "$OLD_ENGINE"; sleep 3
+    if wait_session_after_rollback; then
+        release_window "升版備份失敗，已起回舊 daemon" || true
+        exit 5
+    fi
+    log "ERROR: 備份失敗後舊 daemon 也沒起來，要人工處理（DB 還在 ${DB}，沒被換版碰過）"
+    write_last_attempt rollback_failed "升版備份失敗且舊 daemon 起不來"
+    release_window "升版備份失敗" || true
     exit 11
 fi
 PREV=""
