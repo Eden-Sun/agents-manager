@@ -55,7 +55,31 @@ func IsMetaAPIBot(kind string, model *string) bool {
 	if model == nil {
 		return false
 	}
-	return kind == Kind && IsAPIModel(*model)
+	if kind == Kind {
+		return IsAPIModel(*model)
+	}
+	if kind == "claude" {
+		return IsClaudeAPIModel(*model)
+	}
+	return false
+}
+
+func SwitchedMetaModel(kind string, model *string, runtime *string) (string, bool) {
+	if !IsMetaAPIBot(kind, model) || runtime == nil {
+		return "", false
+	}
+	id := strings.TrimSpace(*runtime)
+	if cut, _, _ := strings.Cut(id, "["); cut != id {
+		id = strings.TrimSpace(cut)
+	}
+	if id == "" || strings.EqualFold(id, APIModelRealID) {
+		return "", false
+	}
+	return id, true
+}
+
+func ModelSwitchedMessage(switched string) string {
+	return fmt.Sprintf("偵測到這個 bot 的模型已被切換為 %s，不是 muse-ember-1.1：已拒絕送出，避免誤用其他模型被計費。請把模型切回 muse-ember-1.1-api 或重啟這個 bot。", switched)
 }
 
 func AutoStopMessage(stopAt string) string {

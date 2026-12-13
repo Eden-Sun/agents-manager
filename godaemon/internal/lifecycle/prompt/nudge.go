@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -510,6 +511,11 @@ func (n *Nudger) transcriptEndsMidTool(ctx context.Context, bot db.Bot, run db.R
 	config, err := n.d.Services.IdentityConfigDir(ctx, host, bot.Identity)
 	if err != nil {
 		return false, err.Error()
+	}
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		if idx := strings.Index(*recorded, "/projects/"); idx > 0 {
+			config = (*recorded)[:idx]
+		}
 	}
 	path, ok := AccountTranscript(config, *recorded, session)
 	if !ok {

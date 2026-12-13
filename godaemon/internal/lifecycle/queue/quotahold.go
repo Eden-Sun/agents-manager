@@ -63,6 +63,9 @@ func (s *Service) BlockingHit(ctx context.Context, bot db.Bot, turn ports.TurnID
 	if bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) {
 		return nil
 	}
+	if bot.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
+		return nil
+	}
 	hit, err := s.d.Quota.TryLimitHitForBot(ctx, bot)
 	if err != nil {
 		return s.unverified(bot, err)

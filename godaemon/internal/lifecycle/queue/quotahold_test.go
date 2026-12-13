@@ -122,6 +122,20 @@ func TestMuseAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 	}
 }
 
+func TestClaudeMetaAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE bots SET kind='claude', model='muse-ember-1.1-api' WHERE id='b'")
+	e.f.hits[""] = limit(later(e, 2*time.Hour), "five_hour")
+	putHold(e, oldHold(e, "", later(e, 2*time.Hour), "five_hour"))
+	if hit := blockingHit(e); hit != nil {
+		t.Fatalf("meta claude bot must not be held by subscription quota, got %+v", hit)
+	}
+	e.exec("UPDATE bots SET model='sonnet' WHERE id='b'")
+	if hit := blockingHit(e); hit == nil {
+		t.Fatal("plan claude bot with the same hold must be held")
+	}
+}
+
 func TestAHoldFromThePreviousBootHoldsUntilTheBackfillThenMemoryTakesOver(t *testing.T) {
 	e := newEnv(t)
 	e.f.identity = ptr("cc-a")

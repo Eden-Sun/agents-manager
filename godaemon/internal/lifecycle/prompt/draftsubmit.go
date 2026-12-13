@@ -86,6 +86,9 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	if run.State != "running" {
 		return db.Run{}, lcConflict("run is not running", map[string]any{"run_id": run.ID, "state": run.State})
 	}
+	if r := metaSwitchRefusal(bot, *run); r != nil {
+		return db.Run{}, r
+	}
 	if r := o.metaLaunchedRefusal(ctx, bot, *run); r != nil {
 		return db.Run{}, r
 	}

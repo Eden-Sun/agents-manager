@@ -28,6 +28,13 @@ func (o *Orchestrator) metaStopRefusal(ctx context.Context, bot db.Bot) *ports.L
 	return nil
 }
 
+func metaSwitchRefusal(bot db.Bot, run db.Run) *ports.LcError {
+	if switched, ok := muse.SwitchedMetaModel(bot.Kind, bot.Model, run.RuntimeModel); ok {
+		return lcConflict(muse.ModelSwitchedMessage(switched), map[string]any{"model": switched})
+	}
+	return nil
+}
+
 func (o *Orchestrator) metaLaunchedRefusal(ctx context.Context, bot db.Bot, run db.Run) *ports.LcError {
 	if o.d.Config == nil || muse.IsMetaAPIBot(bot.Kind, bot.Model) {
 		return nil

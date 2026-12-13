@@ -558,6 +558,9 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 	if run.State != "running" {
 		return db.Run{}, nil, lcConflict("run is not running", map[string]any{"run_id": run.ID, "state": run.State})
 	}
+	if r := metaSwitchRefusal(pre.bot, *run); r != nil {
+		return db.Run{}, nil, r
+	}
 	if r := o.metaLaunchedRefusal(ctx, pre.bot, *run); r != nil {
 		return db.Run{}, nil, r
 	}
