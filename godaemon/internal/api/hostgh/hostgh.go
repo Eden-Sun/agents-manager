@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -53,7 +54,7 @@ func serve(h handler) http.Handler {
 		}
 		out, err := h(rt.GitHub, r)
 		if errors.Is(err, axumjson.ErrBodyUnread) {
-			deps.Proxy(w, r)
+			axumbody.Unreadable(w, r)
 			return
 		}
 		if err != nil {

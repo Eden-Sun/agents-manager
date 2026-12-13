@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -47,8 +48,6 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/share/rotate", group, deps.UserOnly, serve(postRotate))
 }
 
-var errToRust = errors.New("share: left to Rust")
-
 type handler func(rt *Runtime, r *http.Request, id string) (map[string]any, error)
 
 func serve(h handler) http.Handler {
@@ -61,8 +60,8 @@ func serve(h handler) http.Handler {
 		out, err := h(rt, r, r.PathValue("id"))
 		var rejected *bodyRejection
 		switch {
-		case errors.Is(err, errToRust):
-			deps.Proxy(w, r)
+		case errors.Is(err, axumjson.ErrBodyUnread):
+			axumbody.Unreadable(w, r)
 		case errors.As(err, &rejected):
 			writeRejection(w, rejected)
 		case err != nil:
@@ -119,7 +118,7 @@ func decodeShareIn(r *http.Request) (shareIn, error) {
 	var in shareIn
 	rej, err := axumjson.Read(r, &in)
 	if err != nil {
-		return shareIn{}, errToRust
+		return shareIn{}, axumjson.ErrBodyUnread
 	}
 	if rej.Status != 0 {
 		return shareIn{}, (*bodyRejection)(&rej)
