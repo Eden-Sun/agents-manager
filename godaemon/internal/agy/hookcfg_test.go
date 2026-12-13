@@ -1,7 +1,9 @@
 package agy
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -180,6 +182,34 @@ func TestTheRemotePreToolUseAnswersDenyWhenTheGuardIsMissingAndStaysSilentWhenIt
 	jsonEq(t, deny["reason"], KillGuardUnavailableMsg)
 	if out, code := run("true"); code != 0 || out != "" {
 		t.Fatalf("%q %d", out, code)
+	}
+}
+
+func TestTheRemoteDispatcherStaysSilentForPreToolUse(t *testing.T) {
+	run := func(script, event string, env []string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "dispatch.sh")
+		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", path, event)
+		cmd.Stdin = strings.NewReader("{}")
+		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH")}, env...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", event, err)
+		}
+		return string(out)
+	}
+	plain := []string{"PATH=" + os.Getenv("PATH")}
+	if out := run(RemoteDispatchScript("root", ""), "PreToolUse", plain); out != "" {
+		t.Fatalf("PreToolUse without bot env must print no decision, got %q", out)
+	}
+	if out := run(RemoteDispatchScript("root", "demo"), "PreToolUse", append(plain, "AM_BOT_ID=b", "AM_HOOK_TOKEN=t")); out != "" {
+		t.Fatalf("PreToolUse on instance mismatch must print no decision, got %q", out)
+	}
+	if out := run(RemoteDispatchScript("root", ""), "Stop", plain); out != "{}\n" {
+		t.Fatalf("Stop still answers {}, got %q", out)
 	}
 }
 

@@ -2,7 +2,7 @@
 # agents-manager agy dispatcher (SPEC §12a.12, remote host). Installed by the daemon; no-op outside daemon panes.
 # agy runs this synchronously and reads stdout as a decision: hook events answer JSON, the status line prints nothing.
 AM_EVENT=$(printf '%s' "${1:-}" | tr -cd 'A-Za-z')
-am_reply() { [ "$AM_EVENT" = state ] || printf '{}\n'; }
+am_reply() { case $AM_EVENT in state|PreToolUse) ;; *) printf '{}\n' ;; esac; }
 am_inject() {
   if command -v python3 >/dev/null 2>&1; then
     R=$(printf '%s' "$PAYLOAD" | python3 -c '__AM_REPLY_PY__' "$AM_EVENT" 2>/dev/null)
