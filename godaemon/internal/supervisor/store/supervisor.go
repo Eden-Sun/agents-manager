@@ -90,7 +90,14 @@ func readSupervisor(ctx context.Context, s *db.CoreStore) (*Supervisor, error) {
 }
 
 func SetEnv(ctx context.Context, s *db.CoreStore, botID, projectID, cwd string) error {
-	return update(ctx, s, setEnv, botID, projectID, cwd, db.Now(), SupervisorID)
+	now := db.Now()
+	return s.Write(ctx, func(q db.CoreConn) error {
+		if _, err := q.ExecContext(ctx, insertSupervisorDefault, SupervisorID, now, now); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, setEnv, botID, projectID, cwd, now, SupervisorID)
+		return err
+	})
 }
 
 func SetStatus(ctx context.Context, s *db.CoreStore, status string, detail *string) error {

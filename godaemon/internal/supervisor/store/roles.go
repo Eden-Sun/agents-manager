@@ -222,11 +222,11 @@ func BotForRole(ctx context.Context, s *db.CoreStore, role Role) (*string, error
 }
 
 func RoleOfBot(ctx context.Context, s *db.CoreStore, botID string) (*Role, error) {
-	sup, err := GetOrInit(ctx, s)
+	sup, err := readSupervisor(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	if sup.BotID != nil && *sup.BotID == botID {
+	if sup != nil && sup.BotID != nil && *sup.BotID == botID {
 		r := RolePatrol
 		return &r, nil
 	}
