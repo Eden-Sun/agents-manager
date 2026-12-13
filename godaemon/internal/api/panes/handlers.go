@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"strconv"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
@@ -77,13 +77,15 @@ type paneHandler func(rt *Runtime, r *http.Request, paneID, host string, query u
 
 func pane(h paneHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !axumbody.Path(w, r, "id") {
+			return
+		}
 		rt := current.Load()
-		paneID := r.PathValue("id")
-		query, ok := validQuery(r)
-		if rt == nil || !ok || !utf8.ValidString(paneID) {
+		if rt == nil {
 			deps.Proxy(w, r)
 			return
 		}
+		paneID, query := r.PathValue("id"), lossyQuery(r)
 		host, given := last(query, "host")
 		if !given {
 			host = dbview.LocalHost
@@ -143,22 +145,12 @@ func authorize(w http.ResponseWriter, r *http.Request) {
 	reply(w, r, out, err)
 }
 
-func validQuery(r *http.Request) (url.Values, bool) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, false
+func lossyQuery(r *http.Request) url.Values {
+	query := url.Values{}
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		query.Add(pair[0], pair[1])
 	}
-	for key, values := range query {
-		if !utf8.ValidString(key) {
-			return nil, false
-		}
-		for _, v := range values {
-			if !utf8.ValidString(v) {
-				return nil, false
-			}
-		}
-	}
-	return query, true
+	return query
 }
 
 func last(query url.Values, key string) (string, bool) {

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	apicore "github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
@@ -113,8 +112,11 @@ func route(method, pattern string, gate func(*Runtime) error, h handler) {
 
 func wired(gate func(*Runtime) error, next func(http.ResponseWriter, *http.Request, *Runtime)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !axumbody.Path(w, r, "id") {
+			return
+		}
 		rt := current.Load()
-		if rt == nil || !utf8.ValidString(r.PathValue("id")) {
+		if rt == nil {
 			deps.Proxy(w, r)
 			return
 		}

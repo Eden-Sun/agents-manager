@@ -821,13 +821,13 @@ func TestAHungPaneIsGivenTwoSeconds(t *testing.T) {
 	}
 }
 
-func TestQueriesGoCannotReadTheWayRustDoesAreLeftToRust(t *testing.T) {
+func TestQueriesAreReadLikeAxumInsteadOfLeftToTheUpstream(t *testing.T) {
 	w := newWorld(t)
 	w.bot("mgr", "manager", "")
-	for _, target := range []string{"p1/peers?for=a&for=b", "p1/peers?for=%FF", "p1/peers?for=%zz", "%FF/peers"} {
+	for target, status := range map[string]int{"p1/peers?for=a&for=b": http.StatusBadRequest, "p1/peers?for=%FF": http.StatusOK, "p1/peers?for=%zz": http.StatusOK, "%FF/peers": http.StatusBadRequest} {
 		before := w.proxied
-		if code, _ := w.request("user", target); code != http.StatusTeapot || w.proxied != before+1 {
-			t.Errorf("%s = %d, proxied %d", target, code, w.proxied-before)
+		if code, _ := w.request("user", target); code != status || w.proxied != before {
+			t.Errorf("%s = %d, proxied %d, want %d", target, code, w.proxied-before, status)
 		}
 	}
 	w.proxied = 0
