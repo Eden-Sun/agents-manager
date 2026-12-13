@@ -24,10 +24,11 @@ type retryTimer struct {
 	generation uint64
 	armed      ports.MonoTime
 	delay      time.Duration
+	replaced   chan struct{}
 }
 
 func (s *Service) ArmRetry(bot ports.BotID, delay time.Duration, fire func()) bool {
-	generation, ok := s.registerTimer(bot, delay)
+	generation, replaced, ok := s.registerTimer(bot, delay)
 	if !ok {
 		return false
 	}
@@ -36,6 +37,7 @@ func (s *Service) ArmRetry(bot ports.BotID, delay time.Duration, fire func()) bo
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+		case <-replaced:
 		case <-timer.C():
 			if s.takeTimer(bot, generation) {
 				fire()
@@ -45,15 +47,20 @@ func (s *Service) ArmRetry(bot ports.BotID, delay time.Duration, fire func()) bo
 	return true
 }
 
-func (s *Service) registerTimer(bot ports.BotID, delay time.Duration) (uint64, bool) {
+func (s *Service) registerTimer(bot ports.BotID, delay time.Duration) (uint64, chan struct{}, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t, ok := s.timers[bot]; ok && delay+soonerSlack >= t.delay-s.d.Clock.Since(t.armed) {
-		return 0, false
+	old, ok := s.timers[bot]
+	if ok && delay+soonerSlack >= old.delay-s.d.Clock.Since(old.armed) {
+		return 0, nil, false
+	}
+	if ok && old.replaced != nil {
+		close(old.replaced)
 	}
 	s.timerSeq++
-	s.timers[bot] = retryTimer{generation: s.timerSeq, armed: s.d.Clock.MonoNow(), delay: delay}
-	return s.timerSeq, true
+	replaced := make(chan struct{})
+	s.timers[bot] = retryTimer{generation: s.timerSeq, armed: s.d.Clock.MonoNow(), delay: delay, replaced: replaced}
+	return s.timerSeq, replaced, true
 }
 
 func (s *Service) takeTimer(bot ports.BotID, generation uint64) bool {

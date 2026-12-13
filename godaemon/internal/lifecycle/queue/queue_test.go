@@ -114,6 +114,31 @@ func TestASoonerRetryReplacesTheTimerAlreadyArmed(t *testing.T) {
 	}
 }
 
+func TestAReplacedRetryTimerStopsInsteadOfWaitingOutItsDelay(t *testing.T) {
+	e := newEnv(t)
+	before := e.clock.Waiters()
+	if !e.s.ArmRetry("b", 600*time.Second, func() {}) {
+		t.Fatal("arm")
+	}
+	e.clock.BlockUntilWaiters(before + 1)
+	if !e.s.ArmRetry("b", 15*time.Second, func() {}) {
+		t.Fatal("rearm")
+	}
+	eventually(t, "replaced timer stopped", func() bool {
+		return e.clock.Waiters() == before+1 && countTasks(e.tasks.Unfinished(), "queue-retry") == 1
+	})
+}
+
+func countTasks(names []string, name string) int {
+	n := 0
+	for _, got := range names {
+		if got == name {
+			n++
+		}
+	}
+	return n
+}
+
 func TestACancelledScheduleIsRetractedBeforeFlushAndFreesTheUserQueue(t *testing.T) {
 	for _, change := range []string{"enabled=0", "deleted_at='2026-10-13T00:00:00.000Z'", "generation=2"} {
 		e := newEnv(t)
