@@ -102,6 +102,9 @@ func isRuleLine(l string) bool {
 	if t == "" {
 		return false
 	}
+	if composer.IsAgyUsageRule(t) {
+		return true
+	}
 	for _, r := range t {
 		if r != '─' && r != '━' {
 			return false
@@ -175,7 +178,8 @@ func isAgyChrome(s string) bool {
 		s == "agy" ||
 		strings.HasPrefix(s, "? for shortcuts") ||
 		IsAgyScrollIndicator(s) ||
-		agyscreen.IsProgressLine(s) {
+		agyscreen.IsProgressLine(s) ||
+		strings.HasPrefix(strings.TrimLeftFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), "Conversation already open") {
 		return true
 	}
 	if !strings.Contains(s, "@") {

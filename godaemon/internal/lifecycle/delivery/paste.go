@@ -119,7 +119,7 @@ func boxRows(kind, screen string, tail int) []string {
 	var rows []string
 	for n, line := range lines[idx:] {
 		row := composer.UndecorateRow(line)
-		if n > 0 && composer.IsRuleRow(row) {
+		if n > 0 && composer.IsRuleRowFor(kind, row) {
 			break
 		}
 		if n == 0 {
