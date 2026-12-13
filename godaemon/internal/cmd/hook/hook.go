@@ -32,9 +32,9 @@ type Args struct {
 }
 
 func Run(argv []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
-	a, rc, ok := parseArgs(argv, stderr)
+	a, _, ok := parseArgs(argv, stderr)
 	if !ok {
-		return rc
+		return 0
 	}
 	defer func() {
 		if r := recover(); r != nil {

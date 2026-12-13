@@ -39,11 +39,11 @@ func init() {
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 	if !supported {
 		fmt.Fprintln(stderr, "unsupported_on_windows: statusline command")
-		return 1
+		return 0
 	}
-	cfg, rc, ok := parseArgs(args, stderr)
+	cfg, _, ok := parseArgs(args, stderr)
 	if !ok {
-		return rc
+		return 0
 	}
 	defer func() {
 		if r := recover(); r != nil {

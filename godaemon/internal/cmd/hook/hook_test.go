@@ -426,6 +426,25 @@ func TestParseArgsMatchesClapShapeAndExitCodes(t *testing.T) {
 	}
 }
 
+func TestRunExitsZeroEvenWhenArgsAreBad(t *testing.T) {
+	for _, args := range [][]string{
+		{},
+		{"claude"},
+		{"--bot", "b1"},
+		{"claude", "--bot", "b1", "--port", "70000"},
+		{"claude", "--bot", "b1", "--nope"},
+		{"claude", "--bot"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if rc := Run(args, strings.NewReader("{}"), &stdout, &stderr); rc != 0 {
+			t.Errorf("Run(%q) = %d, want 0 (stderr %q)", args, rc, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("Run(%q) wrote %q to stdout", args, stdout.String())
+		}
+	}
+}
+
 func TestAClaudeHookExitsZeroWithNoOutputWhenTheDaemonIsUnreachable(t *testing.T) {
 	data := freshDataDir(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
