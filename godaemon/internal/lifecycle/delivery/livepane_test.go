@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -50,6 +51,9 @@ type livePane struct {
 	texts        []string
 	keys         []string
 	prompts      []string
+	inPaste      bool
+	cursorRow    int
+	cursorCol    int
 }
 
 func (lp *livePane) count(method string) int {
@@ -158,6 +162,8 @@ func (lp *livePane) submit() {
 	}
 	rows := lp.composer
 	lp.composer = nil
+	lp.cursorRow = 0
+	lp.cursorCol = 0
 	if lp.log != "" && len(rows) > 0 {
 		entry, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": strings.Join(rows, "\n")}})
 		f, err := os.OpenFile(lp.log, os.O_APPEND|os.O_WRONLY, 0o644)
@@ -216,6 +222,65 @@ func (lp *livePane) PaneSize(context.Context, string) (uint32, bool, error) {
 
 func (lp *livePane) AgentSessionBound(context.Context, string) bool { return lp.bound }
 
+func (lp *livePane) typePiece(piece string) {
+	for i := 0; i < len(piece); {
+		rest := piece[i:]
+		if strings.HasPrefix(rest, bracketedPasteOpen) {
+			lp.inPaste = true
+			i += len(bracketedPasteOpen)
+			continue
+		}
+		if strings.HasPrefix(rest, bracketedPasteClose) {
+			lp.inPaste = false
+			i += len(bracketedPasteClose)
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(rest)
+		if lp.kind == "agy" && !lp.inPaste && r == '≤' {
+			lp.cursorRow = 0
+			lp.cursorCol = 0
+			i += size
+			continue
+		}
+		if lp.kind == "agy" && !lp.inPaste && r == '≥' {
+			if len(lp.composer) == 0 {
+				lp.cursorRow = 0
+				lp.cursorCol = 0
+			} else {
+				lp.cursorRow = len(lp.composer) - 1
+				lp.cursorCol = len(lp.composer[lp.cursorRow])
+			}
+			i += size
+			continue
+		}
+		if len(lp.composer) == 0 {
+			lp.composer = []string{""}
+			lp.cursorRow = 0
+			lp.cursorCol = 0
+		}
+		if lp.cursorRow >= len(lp.composer) {
+			lp.cursorRow = len(lp.composer) - 1
+			lp.cursorCol = len(lp.composer[lp.cursorRow])
+		}
+		cur := lp.composer[lp.cursorRow]
+		lp.cursorCol = min(max(lp.cursorCol, 0), len(cur))
+		if r == '\n' {
+			before := cur[:lp.cursorCol]
+			after := cur[lp.cursorCol:]
+			lp.composer[lp.cursorRow] = before
+			lp.composer = append(lp.composer, "")
+			copy(lp.composer[lp.cursorRow+2:], lp.composer[lp.cursorRow+1:])
+			lp.composer[lp.cursorRow+1] = after
+			lp.cursorRow++
+			lp.cursorCol = 0
+		} else {
+			lp.composer[lp.cursorRow] = cur[:lp.cursorCol] + rest[:size] + cur[lp.cursorCol:]
+			lp.cursorCol += size
+		}
+		i += size
+	}
+}
+
 func (lp *livePane) SendText(_ context.Context, _, text string) error {
 	if err := lp.fault("pane.send_text"); err != nil {
 		return err
@@ -233,13 +298,7 @@ func (lp *livePane) SendText(_ context.Context, _, text string) error {
 		if lp.swallowText {
 			continue
 		}
-		for n, line := range strings.Split(piece, "\n") {
-			if n == 0 && len(lp.composer) > 0 {
-				lp.composer[len(lp.composer)-1] += line
-			} else {
-				lp.composer = append(lp.composer, line)
-			}
-		}
+		lp.typePiece(piece)
 	}
 	if lp.afterTyped != nil {
 		lp.afterTyped(lp)
@@ -268,8 +327,17 @@ func (lp *livePane) SendKeys(_ context.Context, _ string, keys []string) error {
 			lp.submit()
 		case k == "ctrl+c":
 			lp.composer = nil
+			lp.cursorRow = 0
+			lp.cursorCol = 0
 		case k == "ctrl+u" && len(lp.composer) > 0:
 			lp.composer = lp.composer[:len(lp.composer)-1]
+			if len(lp.composer) == 0 {
+				lp.cursorRow = 0
+				lp.cursorCol = 0
+			} else {
+				lp.cursorRow = len(lp.composer) - 1
+				lp.cursorCol = len(lp.composer[lp.cursorRow])
+			}
 		}
 		prev = k
 	}

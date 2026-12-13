@@ -8,7 +8,7 @@ import (
 
 const (
 	MaxCommandBytes = 900
-	sendTextChunk   = 1000
+	SendTextChunk   = 1000
 	trimMark        = "…（後略）"
 )
 

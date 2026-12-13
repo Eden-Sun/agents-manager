@@ -225,6 +225,7 @@ func TestTheAgentPromptRouteIsFencedAndHandsOver(t *testing.T) {
 
 func TestSendPiecesGuardAgyShortcutsAndCodexSlashLines(t *testing.T) {
 	eq(t, strings.Join(SendPieces("agy", "?help"), "|"), "\x1b[200~?\x1b[201~|help", "agy")
+	eq(t, strings.Join(SendPieces("agy", "?為何 x ≤ 5"), "|"), "\x1b[200~?為何 x ≤ 5\x1b[201~", "agy leading ? with non-ascii")
 	eq(t, len(SendPieces("agy", "!")), 1, "lone char")
 	eq(t, SendPieces("claude", "?help")[0], "?help", "claude")
 	eq(t, SendPieces("codex", "/a\nb")[0], " /a\nb", "codex slash")

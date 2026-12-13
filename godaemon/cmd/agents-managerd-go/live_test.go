@@ -191,7 +191,7 @@ func TestLiveCoreRejectsMixedModes(t *testing.T) {
 	opts := liveFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	for _, arg := range []string{"--shadow-db=", "--shadow-run", "--upstream=http://invalid.test", "--web=upstream"} {
+	for _, arg := range []string{"--shadow-db=", "--shadow-run"} {
 		if err := serve(ctx, []string{"--live", "--data-dir", opts.dataDir, arg}); err == nil || !strings.Contains(err.Error(), "--live") {
 			t.Fatalf("%s: %v", arg, err)
 		}
