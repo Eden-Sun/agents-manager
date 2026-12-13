@@ -60,11 +60,12 @@ func isFamily(alias, full string) bool {
 
 func ClaudeModelID(payload any) (string, bool) {
 	p, _ := payload.(map[string]any)
-	raw, ok := p["model"].(string)
-	if !ok {
-		m, _ := p["model"].(map[string]any)
-		raw, _ = m["id"].(string)
+	if raw, ok := p["model"].(string); ok {
+		id := strings.TrimSpace(raw)
+		return id, id != "" && !strings.ContainsAny(id, " \t")
 	}
+	m, _ := p["model"].(map[string]any)
+	raw, _ := m["id"].(string)
 	id := strings.TrimSpace(raw)
 	return id, id != ""
 }
