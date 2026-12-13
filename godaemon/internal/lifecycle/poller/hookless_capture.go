@@ -159,7 +159,9 @@ func (h *Hookless) CaptureLocked(ctx context.Context, runID ports.RunID, seed bo
 		if err != nil {
 			return false, err
 		}
-		f.d.Host.EmitMessageAdded(ctx, run.BotID, m)
+		if m.ID != "" {
+			f.d.Host.EmitMessageAdded(ctx, run.BotID, m)
+		}
 		if err := h.d.Clock.Sleep(ctx, echoBeforeReply); err != nil {
 			return false, err
 		}

@@ -212,6 +212,9 @@ func (p *Processor) storeResentPromptTx(ctx context.Context, q db.CoreConn, e *e
 	if err != nil {
 		return nil, err
 	}
+	if m.ID == "" {
+		return nil, nil
+	}
 	return &m, nil
 }
 
@@ -805,7 +808,9 @@ func (p *Processor) completeInFlight(ctx context.Context, c completion, turn db.
 					if err != nil {
 						return err
 					}
-					added = append(added, m)
+					if m.ID != "" {
+						added = append(added, m)
+					}
 				} else {
 					m, err := upgradeClippedUserMessage(ctx, q, turn.ID, *user)
 					if err != nil {
@@ -875,7 +880,9 @@ func (p *Processor) insertCompletedExternal(ctx context.Context, c completion) (
 			if err != nil {
 				return err
 			}
-			added = append(added, m)
+			if m.ID != "" {
+				added = append(added, m)
+			}
 		}
 		if c.text == "" {
 			return nil

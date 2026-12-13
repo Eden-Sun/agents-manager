@@ -57,7 +57,14 @@ func RelaySource(ctx context.Context, q db.CoreConn, relays *agentrelay.Store, r
 	return &from
 }
 
+func IsDaemonNotice(text string) bool {
+	return strings.HasPrefix(strings.TrimSpace(text), "[daemon ")
+}
+
 func InsertUserEcho(ctx context.Context, q db.CoreConn, relays *agentrelay.Store, run *db.Run, conversationID, turnID, text, source string) (db.Message, error) {
+	if IsDaemonNotice(text) {
+		return db.Message{}, nil
+	}
 	m := messages.NewMessage{ConversationID: conversationID, TurnID: &turnID, Role: "user", Content: text, Source: source}
 	var fromTurn *string
 	if from := RelaySource(ctx, q, relays, run, text); from != nil {

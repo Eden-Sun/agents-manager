@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -158,7 +159,9 @@ func (e Env) importTx(ctx context.Context, q db.CoreConn, conv string, run RunRo
 			if err != nil {
 				return nil, "", err
 			}
-			added = append(added, id)
+			if id != "" {
+				added = append(added, id)
+			}
 		}
 		if ex.Reply != nil {
 			replies, err := assistantRows(ctx, q, t.ID)
@@ -211,7 +214,9 @@ func (e Env) importTx(ctx context.Context, q db.CoreConn, conv string, run RunRo
 			if err != nil {
 				return nil, "", err
 			}
-			added = append(added, id)
+			if id != "" {
+				added = append(added, id)
+			}
 		}
 		if ex.Reply != nil {
 			id, err := insertAssistant(ctx, q, conv, tid, *ex.Reply)
@@ -397,6 +402,9 @@ func insertAssistant(ctx context.Context, q db.CoreConn, conv, turnID, content s
 }
 
 func (e Env) relayedUser(ctx context.Context, q db.CoreConn, conv, turnID, runID, host, prompt string) (string, error) {
+	if turnclose.IsDaemonNotice(prompt) {
+		return "", nil
+	}
 	var fromBot *string
 	var fromTurn *ports.TurnID
 	if rel, ok := e.Relay.ClaimRelayed(host, runID, prompt); ok {
