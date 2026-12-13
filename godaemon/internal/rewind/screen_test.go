@@ -503,3 +503,12 @@ func TestComposerCASOnlyNormalizesCRLFLineEndings(t *testing.T) {
 		t.Error("佔位不同就不同")
 	}
 }
+
+func TestTheMenuWithOnlyALowercaseFooterIsStillTheRewindMenu(t *testing.T) {
+	for _, footer := range []string{"Enter to continue · Esc to cancel", "enter to continue · esc to cancel"} {
+		screen := "   Rewind\n\n   ❯ (current)\n\n   " + footer + "\n"
+		if m, ok := ParseMenu(screen); !ok || m.Selected != nil {
+			t.Errorf("footer %q: ok=%v selected=%s", footer, ok, selectedOf(m))
+		}
+	}
+}

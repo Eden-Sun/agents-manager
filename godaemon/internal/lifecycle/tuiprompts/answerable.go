@@ -344,7 +344,7 @@ func parseClaudeAskMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 	}
 	footer := false
 	for _, l := range nonBlankLines(screen) {
-		if strings.Contains(l, "Enter to select") && strings.Contains(l, "Esc to cancel") {
+		if n := strings.ToLower(l); strings.Contains(n, "enter to select") && strings.Contains(n, "esc to cancel") {
 			footer = true
 		}
 	}

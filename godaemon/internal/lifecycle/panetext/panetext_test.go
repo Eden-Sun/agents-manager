@@ -117,3 +117,9 @@ func TestReviewNoticeIsRecognised(t *testing.T) {
 		t.Error("missing 'invisible character' must not match")
 	}
 }
+
+func TestReviewNoticeIsRecognisedWithALowercaseKeyHint(t *testing.T) {
+	if !InvisibleReviewNotice("  Removed 1 invisible character · review and press enter to send") {
+		t.Error("lowercase key hint not recognised")
+	}
+}
