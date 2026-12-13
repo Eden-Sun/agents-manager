@@ -288,6 +288,7 @@ export function toToolMap(raw: unknown): ToolMap {
   const out = {} as ToolMap
   const missingMuse: ToolStatus = { installed: false, path: null, version: null, logged_in: null }
   for (const k of BOT_KINDS) out[k] = one(root[k], k === 'muse' && hasReportedTools ? missingMuse : undefined)
+  out['muse-claude'] = { installed: out.claude.installed, path: out.claude.path, version: out.claude.version, logged_in: null }
   out['claude-api'] = { installed: true, path: null, version: null, logged_in: null }
   out['openai-api'] = { installed: true, path: null, version: null, logged_in: null }
   return out

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -208,7 +209,7 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if bot.Kind == "agy" {
 		env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		for _, kv := range claudeRetryWatchdogEnv {
 			env[kv[0]] = kv[1]
 		}
@@ -243,7 +244,7 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		env[k] = v
 	}
 	if muse.ForbiddenMetaModel(bot.Kind, trimmedOpt(bot.Model)) {
-		return nil, errors.New(muse.ForbiddenMetaMessage(trimmedOpt(bot.Model)))
+		return nil, errors.New(muse.ForbiddenMetaMessage(bot.Kind, trimmedOpt(bot.Model)))
 	}
 	if bot.Kind == muse.Kind {
 		if err := d.prepareMuseAPI(ctx, bot, host, h, env, home); err != nil {
@@ -251,13 +252,9 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		}
 		muse.IsolatePaneEnv(env)
 	}
-	if bot.Kind == "claude" {
-		if muse.IsClaudeAPIModel(trimmedOpt(bot.Model)) {
-			if err := d.prepareClaudeMetaAPI(ctx, bot, host, h, env, home); err != nil {
-				return nil, err
-			}
-		} else {
-			muse.StripMetaClaudeEnv(env)
+	if bot.Kind == kinds.MuseClaude {
+		if err := d.prepareClaudeMetaAPI(ctx, bot, host, h, env, home); err != nil {
+			return nil, err
 		}
 	}
 	project, err := db.ProjectByID(ctx, d.DB, bot.ProjectID)
@@ -352,7 +349,10 @@ func (d Deps) prepareMuseAPI(ctx context.Context, bot db.Bot, host string, h Hos
 }
 
 func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string, h Host, env map[string]string, home string) error {
-	real, _ := muse.ResolveClaudeAPIModel(trimmedOpt(bot.Model))
+	real, isAPI := muse.ResolveClaudeAPIModel(trimmedOpt(bot.Model))
+	if !isAPI {
+		return errors.New("拒絕啟動：kind muse-claude 只允許 muse-ember-1.1-api（Muse (Claude)），其他模型請改用原生 claude kind")
+	}
 	if host != localHost {
 		return errors.New("拒絕啟動：Meta API 模型只能在本機以 Claude Code 執行；遠端主機不支援，請改用訂閱模型")
 	}

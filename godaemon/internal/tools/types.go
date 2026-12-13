@@ -22,7 +22,7 @@ const (
 	museKind           = "muse"
 )
 
-var Kinds = config.CLIKinds
+var Kinds = config.ProbedCLIKinds
 
 var ShellIdentityNames = []string{"cc0", "cc1", "cc2", "cc3", "cc4", "cc5", "cc6"}
 

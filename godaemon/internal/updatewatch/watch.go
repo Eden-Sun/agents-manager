@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"slices"
 	"strings"
@@ -375,7 +376,7 @@ func (w *Watcher) sweepOne(ctx context.Context, run db.Run) {
 		w.sweepMuse(ctx, run)
 		return
 	}
-	if kind != "claude" && kind != "codex" && kind != "grok" && kind != "agy" {
+	if kinds.Harness(kind) != "claude" && kind != "codex" && kind != "grok" && kind != "agy" {
 		return
 	}
 	lines := 80

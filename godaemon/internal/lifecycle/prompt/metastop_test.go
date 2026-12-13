@@ -37,7 +37,7 @@ func TestMetaStopRefusalDueMetaBot(t *testing.T) {
 
 func TestMetaSwitchRefusal(t *testing.T) {
 	model := muse.APIModelID
-	bot := db.Bot{Kind: "claude", Model: &model}
+	bot := db.Bot{Kind: "muse-claude", Model: &model}
 	switched := "claude-opus-4-8"
 	r := metaSwitchRefusal(bot, db.Run{RuntimeModel: &switched})
 	if r == nil {

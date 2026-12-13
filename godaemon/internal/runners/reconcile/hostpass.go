@@ -634,7 +634,7 @@ func (h *HostPass) keepRun(ctx context.Context, st *passState, bot db.Bot, run d
 	}
 	status := normalizedStatus(agent.Status)
 	report := observed.NoReceipt
-	if bot.Kind == "claude" && status == statusWorking && paneIs(run, agent.PaneID) {
+	if kinds.Harness(bot.Kind) == "claude" && status == statusWorking && paneIs(run, agent.PaneID) {
 		report = h.deps.Runs.ClaudeWorkingReport(ctx, run)
 	}
 	if report == observed.ReportUnknown {

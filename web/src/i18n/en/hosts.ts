@@ -307,7 +307,7 @@ export default {
   'Gemini API 設定需要更新 daemon。': 'The Gemini API settings need a newer daemon.',
   'Meta API': 'Meta API',
   'Meta API 設定需要更新 daemon。': 'The Meta API settings need a newer daemon.',
-  '走 Meta API 的 bot（muse-ember-1.1-api 與 claude 的 Meta 模型）會用這把 key 按次計費。': 'Bots using the Meta API (muse-ember-1.1-api and Claude Meta models) are billed per call with this key.',
+  '走 Meta API 的 bot（muse 與 Muse (Claude) 兩個 kind，模型 muse-ember-1.1-api）會用這把 key 按次計費。': 'Bots using the Meta API (the muse and Muse (Claude) kinds, model muse-ember-1.1-api) are billed per call with this key.',
   '啟用 Meta API（總開關）': 'Enable Meta API (master switch)',
   'Meta API key 檔案': 'Meta API key file',
   '免費期結束自動停止': 'Stop automatically when the free period ends',

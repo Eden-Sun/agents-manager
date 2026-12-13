@@ -32,7 +32,7 @@ function staticModels(kind: BotKind): ModelInfo[] {
     display_name: id,
     description: '',
     is_default: kind === 'muse' ? id === 'muse-wonder-1.0' : kind === 'openai-api' ? id.includes('astra') : i === 0,
-    default_effort: kind === 'claude-api' || kind === 'muse' ? 'high' : kind === 'openai-api' ? 'medium' : null,
+    default_effort: kind === 'claude-api' || kind === 'muse' || kind === 'muse-claude' ? 'high' : kind === 'openai-api' ? 'medium' : null,
     efforts: kind === 'openai-api' ? [...openAiApiEffortsFor(id)] : kind === 'muse' ? [...museEffortsFor(id)] : efforts,
     service_tiers: kind === 'claude-api' ? [{ id: 'fast', name: 'fast', description: t('speed=fast（單價 2 倍）') }] : [],
   }))

@@ -114,7 +114,7 @@ func check(cfg config.Config) string {
 		if !validSlugName(i.Name) {
 			return fmt.Sprintf("invalid identity name `%s` (must match %s)", i.Name, slugNameRE)
 		}
-		if !validKind(i.Kind) {
+		if !validIdentityKind(i.Kind) {
 			return fmt.Sprintf("invalid identity kind `%s` (must be %s)", i.Kind, kindsList())
 		}
 		if why := checkEnv(i.Env); why != "" {
@@ -236,7 +236,9 @@ func validSlugName(name string) bool {
 	return true
 }
 
-func validKind(kind string) bool { return contains(tools.Kinds, kind) }
+func validKind(kind string) bool { return contains(config.CLIKinds, kind) }
+
+func validIdentityKind(kind string) bool { return contains(tools.Kinds, kind) }
 
 func kindsList() string {
 	k := tools.Kinds
@@ -244,7 +246,7 @@ func kindsList() string {
 }
 
 func botKindsList() string {
-	return strings.Join(tools.Kinds, ", ") + ", " + kinds.ClaudeAPI + ", " + kinds.OpenAIAPI
+	return strings.Join(config.CLIKinds, ", ") + ", " + kinds.ClaudeAPI + ", " + kinds.OpenAIAPI
 }
 
 func checkEnv(env map[string]string) string {

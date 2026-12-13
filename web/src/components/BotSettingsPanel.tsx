@@ -537,7 +537,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
                 )}
               </span>
             </div>
-          ) : (
+          ) : bot.kind === 'muse-claude' ? null : (
             <div className="field account-field">
               <span>{t('帳號')}</span>
               <div className="bs-login-row">

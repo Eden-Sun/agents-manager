@@ -34,6 +34,7 @@ const CLI_LOGIN: Record<BotKind, string> = {
   grok: 'grok login',
   agy: 'AGY_CLI_DISABLE_AUTO_UPDATE=true agy',
   muse: 'MUSE_NO_AUTO_UPDATE=1 muse login',
+  'muse-claude': '',
   'claude-api': '',
   'openai-api': '',
 }

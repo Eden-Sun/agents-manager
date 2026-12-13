@@ -228,7 +228,7 @@ func TestProjectAndBotRulesFollowRust(t *testing.T) {
 	mustFail(t, "bot 名字帶 @", withProjects(proj(nil, "x", bot(nil, "a@b"))), "invalid bot name")
 	k := bot(nil, "a")
 	k.Kind = "gemini"
-	mustFail(t, "未知 bot kind", withProjects(proj(nil, "x", k)), "invalid bot kind `gemini` (must be claude, codex, grok, agy, muse, claude-api, openai-api)")
+	mustFail(t, "未知 bot kind", withProjects(proj(nil, "x", k)), "invalid bot kind `gemini` (must be claude, codex, grok, agy, muse, muse-claude, claude-api, openai-api)")
 	k.Kind = "openai-api"
 	if err := Validate(withProjects(proj(nil, "x", k))); err != nil {
 		t.Fatal(err)

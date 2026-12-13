@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudesessionwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -62,7 +63,7 @@ func (p LaunchPreflight) claudeIdentities(ctx context.Context, host string) []st
 	}
 	var out []string
 	for _, i := range list {
-		if i.Kind == "claude" {
+		if kinds.Harness(i.Kind) == "claude" {
 			out = append(out, i.Name)
 		}
 	}
@@ -70,7 +71,7 @@ func (p LaunchPreflight) claudeIdentities(ctx context.Context, host string) []st
 }
 
 func (p LaunchPreflight) ClaudeHookWarning(ctx context.Context, bot db.Bot, host string) *string {
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return nil
 	}
 	probe := claudesessionwatch.Real{

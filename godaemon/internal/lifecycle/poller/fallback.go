@@ -377,7 +377,7 @@ func (f *Fallbacker) agyTranscriptOutcome(ctx context.Context, run db.Run, turn 
 }
 
 func (f *Fallbacker) compactionNoticeOnly(ctx context.Context, bot db.Bot, turn db.Turn, r string) (bool, error) {
-	if turn.Origin != "external" || bot.Kind != "claude" || !classify.IsScreenNotice(r) {
+	if turn.Origin != "external" || kinds.Harness(bot.Kind) != "claude" || !classify.IsScreenNotice(r) {
 		return false, nil
 	}
 	sent, err := f.echoTexts(ctx, turn.ID)

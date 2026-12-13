@@ -8,8 +8,8 @@
 - AGM 核對其他 Bot 的 WIP、進行中回合與預計影響後，直接核准、排程或拒絕。AGM 明確核准後，修正 Bot 可直接執行並回報證據，不再要求使用者二次同意。
 - AGM 忙碌或尚未核准時，等待 AGM 調度，不把例行申請退回使用者。此授權限於原任務；刪除設定／歷史等原本明訂需使用者確認的操作仍依既有規則。
 
-## 回覆語言
-繁體中文（zh-TW）。commit 訊息可中可英，禁止日文。
+## Reply Language
+Always use English for all replies, commit messages, and agent-to-agent communication for token/cost efficiency (user directive 2026-12-13), unless the user explicitly asks for another language. No Japanese.
 - **禁止在程式碼裡寫註解**（功能性指示除外：TS/JS `@ts-expect-error`／`@ts-ignore`／`eslint-disable`／`biome-ignore`／`/// <reference`／`@vite-ignore`／`webpackChunkName`／`#__PURE__`、Shell/Python shebang `#!`／`shellcheck`／`coding`／`type: ignore`／`noqa`）；說明寫在 commit 訊息、docs 或 issue。
 
 ## 專案長相

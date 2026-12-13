@@ -1,6 +1,7 @@
 import { cacheLevel, cacheState } from './cacheClock'
 import { solWindowApplies } from './codexContextWindow'
 import type { PromptCacheInfo } from '../api/types'
+import { isClaudeHarness, type BotKind } from '../api/types'
 import { t } from './i18n'
 
 export interface CostStatus {
@@ -73,7 +74,7 @@ export function contextTokens(s: CostStatus | null | undefined, pc?: PromptCache
 }
 
 export function contextFallback(input: CacheInput): { pct: string; detail: string | null } | null {
-  if (input.kind !== 'claude' && input.kind !== 'codex') return null
+  if (!isClaudeHarness(input.kind as BotKind) && input.kind !== 'codex') return null
   if (input.status?.context_used_pct != null) return null
   const pc = input.promptCache ?? input.status?.prompt_cache ?? null
   if (solWindowApplies(input.kind, input.model)) return null
@@ -98,7 +99,7 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
 
 export function cacheView(input: CacheInput): CacheView | null {
   const { kind, status, lastApiAt, ttlSecs, nowMs, working } = input
-  if (kind !== 'claude' && kind !== 'claude-api') return null
+  if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api') return null
   const pc = input.promptCache ?? status?.prompt_cache ?? null
   const tokens = kind === 'claude-api' ? (input.apiLastTokens ?? null) : contextTokens(status, pc)
   const viaPc = pc ? fromPromptCache(pc, input, tokens) : undefined

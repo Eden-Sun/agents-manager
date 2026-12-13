@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
@@ -50,7 +51,7 @@ func StagePersona(ctx context.Context, inst PersonaInstaller, hosts Hosts, ids I
 		}
 		return f
 	}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "claude", "grok":
 		f := full()
 		if bot.Kind == "grok" {

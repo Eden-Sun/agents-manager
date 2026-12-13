@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as api from '../api'
 import { toPendingQuestionsFromResponse, type PendingQuestion } from '../lib/pendingQuestion'
 import { useStore } from '../store/store'
+import { isClaudeHarness } from '../api/types'
 
 export interface PendingQuestionSnapshot {
   questions: PendingQuestion[]
@@ -14,7 +15,7 @@ export function usePendingQuestion(botId: string, paused = false): PendingQuesti
   const [state, setState] = useState<PendingQuestionSnapshot & { scope: object }>({ scope, questions: [], status: 'loading' })
 
   useEffect(() => {
-    if (paused || (kind !== 'claude' && kind !== 'codex')) return
+    if (paused || (!isClaudeHarness(kind) && kind !== 'codex')) return
     let alive = true
     let requested = 0
     let applied = 0
@@ -47,7 +48,7 @@ export function usePendingQuestion(botId: string, paused = false): PendingQuesti
     }
   }, [botId, kind, paused, scope])
 
-  return state.scope === scope && (kind === 'claude' || kind === 'codex') && !paused
+  return state.scope === scope && (isClaudeHarness(kind) || kind === 'codex') && !paused
     ? state
     : { questions: [], status: 'loading' }
 }

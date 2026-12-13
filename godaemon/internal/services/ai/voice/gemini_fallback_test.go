@@ -19,6 +19,17 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
+type spendRecorderFunc func(ctx context.Context, useCase, model string, usage *claudeapi.Usage)
+
+func (f spendRecorderFunc) Record(ctx context.Context, useCase, model string, usage *claudeapi.Usage) {
+	f(ctx, useCase, model, usage)
+}
+
+func (f spendRecorderFunc) RecordProvider(context.Context, string, string, string, *claudeapi.Usage) {
+}
+
+func (f spendRecorderFunc) RecordUncertain(context.Context, string, string, string) {}
+
 const quotaBody = `{"error":{"code":"credit_balance_exhausted","type":"insufficient_quota","message":"You have no credits remaining."}}`
 const geminiOKBody = `{"candidates":[{"content":{"parts":[{"text":"你好世界"}]},"finishReason":"STOP"}]}`
 
@@ -640,9 +651,9 @@ func TestGeminiVoiceRecordsSpendWithUsage(t *testing.T) {
 	}
 	var got []spent
 	capture := func(svc *Service) {
-		svc.Spend = func(_ context.Context, useCase, model string, usage *claudeapi.Usage) {
+		svc.Spend = spendRecorderFunc(func(_ context.Context, useCase, model string, usage *claudeapi.Usage) {
 			got = append(got, spent{useCase, model, *usage.InputTokens, *usage.OutputTokens})
-		}
+		})
 	}
 	c := &fallbackCounter{}
 	gem := func(*http.Request) (*http.Response, error) {

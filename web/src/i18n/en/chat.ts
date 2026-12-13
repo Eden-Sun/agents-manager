@@ -489,6 +489,8 @@ export default {
   'Gemini 沒有餘額查詢端點，這裡是依錨點與本機記錄的花費估算；儲值只能靠校正。': 'Gemini has no balance endpoint; this is an estimate from the anchor minus locally recorded spend. Top-ups can only be captured by recalibrating.',
   '以 Gemini 目前餘額校正（美元）': 'Recalibrate with the current Gemini balance (USD)',
   '已用 Gemini 餘額 ${usd} 校正': 'Calibrated to the Gemini balance ${usd}',
+  '另有 {count} 筆金額不明的呼叫（未計入估算）': 'Plus {count} calls with unknown cost (not included in the estimate)',
+  '另有 {count} 筆金額不明的呼叫（未計入估算），顯示的餘額是高估。': 'Plus {count} calls with unknown cost (not included in the estimate); the balance shown is an overestimate.',
   '另有 {count} 次呼叫的花費不明（未知模型，沒有計價）': 'Plus {count} calls with unknown cost (unknown model, not priced)',
   '另有 {count} 次呼叫的花費不明（未知模型，沒有計價），顯示的餘額是高估。': 'Plus {count} calls with unknown cost (unknown model, not priced); the balance shown is an overestimate.',
   'OpenAI API bot 不支援附件': 'OpenAI API bots do not support attachments',

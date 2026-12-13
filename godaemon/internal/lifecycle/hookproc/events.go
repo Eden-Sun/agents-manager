@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strings"
 	"time"
@@ -67,7 +68,7 @@ func (p *Processor) recordLimitHitOnly(ctx context.Context, e *event) error {
 	if e.kind.Type != hookrecv.TurnFailed || e.kind.Reason == hookrecv.FailureInterrupted || e.run == nil {
 		return nil
 	}
-	if e.bot.Kind == "claude" && e.bot.Model != nil && muse.IsClaudeAPIModel(*e.bot.Model) {
+	if e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model) {
 		return nil
 	}
 	line, ok := quotaLine(e.kind)
@@ -206,7 +207,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 		return "", p.Interrupts.SettleLocked(ctx, bot, stop.EvidenceEcho)
 	}
 	apiBot := e.bot.Kind == muse.Kind && e.bot.Model != nil && muse.IsAPIModel(*e.bot.Model)
-	metaClaude := e.bot.Kind == "claude" && e.bot.Model != nil && muse.IsClaudeAPIModel(*e.bot.Model)
+	metaClaude := e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model)
 	billing := false
 	var museTexts []string
 	if e.provider == muse.Kind {
@@ -339,7 +340,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	p.Host.EmitMessageAdded(ctx, bot, message)
 	p.Host.EmitTurn(ctx, ports.TurnID(turn.ID))
 	apiLike := k.Reason == hookrecv.FailureAPI || k.Reason == hookrecv.FailureUnknown || k.Reason == hookrecv.FailureRateLimit
-	if e.bot.Kind == "claude" && apiLike && k.QuotaLine == nil && !billing {
+	if kinds.Harness(e.bot.Kind) == "claude" && apiLike && k.QuotaLine == nil && !billing {
 		p.Host.AfterAPIStopFailure(bot, ports.RunID(e.run.ID))
 	}
 	return turn.ID, nil
@@ -498,7 +499,7 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 			p.Host.AdoptStatuslineModel(ctx, run, e.body.Payload)
 		}
 	}
-	if q := quota.QuotaFromStatusline(e.body.Payload, identity); q != nil {
+	if q := quota.QuotaFromStatusline(e.body.Payload, identity); q != nil && !(e.bot.Model != nil && muse.IsMetaClaudeBot(e.bot.Kind, *e.bot.Model)) {
 		key := "claude"
 		if identity != nil {
 			key = p.Host.QuotaBaseForHost(ctx, host, "claude", identity)

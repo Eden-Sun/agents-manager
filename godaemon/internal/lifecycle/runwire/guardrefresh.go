@@ -14,7 +14,7 @@ import (
 
 const guardBotsSQL = `SELECT r.bot_id, r.id FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
           WHERE p.host = ? AND r.state = 'running' AND b.deleted_at IS NULL AND p.deleted_at IS NULL
-            AND b.inject_hooks != 0 AND b.kind IN ('claude','agy','grok')`
+            AND b.inject_hooks != 0 AND b.kind IN ('claude','muse-claude','agy','grok')`
 
 var guardRetryWaits = [...]time.Duration{0, time.Minute, 5 * time.Minute, 15 * time.Minute}
 

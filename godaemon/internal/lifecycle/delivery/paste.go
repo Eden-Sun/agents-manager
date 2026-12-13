@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rewind"
 )
 
@@ -79,7 +80,7 @@ func FindLostHead(kind, screen, sent string, tail int) *LostHead {
 	if kind == "agy" {
 		return agyLostHead(screen, sent)
 	}
-	if kind != "claude" {
+	if kinds.Harness(kind) != "claude" {
 		return nil
 	}
 	rows := boxRows(kind, screen, tail)

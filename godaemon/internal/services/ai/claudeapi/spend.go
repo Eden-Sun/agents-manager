@@ -39,6 +39,20 @@ func (s *SpendLog) Record(ctx context.Context, useCase, model string, usage *Usa
 	s.record(ctx, useCase, model, usage)
 }
 
+func (s *SpendLog) RecordProvider(ctx context.Context, useCase, provider, model string, usage *Usage) {
+	s.recordWith(ctx, useCase, provider, model, usage, true)
+}
+
+func (s *SpendLog) RecordUncertain(ctx context.Context, useCase, provider, model string) {
+	if s == nil {
+		return
+	}
+	line := map[string]any{"at": db.Now(), "use_case": useCase, "model": model, "provider": provider, "uncertain": true}
+	if err := s.Append(ctx, line); err != nil {
+		slog.Warn("claude api spend log write failed", "error", err)
+	}
+}
+
 func (s *SpendLog) record(ctx context.Context, useCase, model string, usage *Usage) {
 	if s == nil || usage == nil {
 		return
@@ -47,11 +61,18 @@ func (s *SpendLog) record(ctx context.Context, useCase, model string, usage *Usa
 	if strings.HasPrefix(strings.TrimSpace(model), "gemini-") {
 		provider = ProviderGemini
 	}
+	s.recordWith(ctx, useCase, provider, model, usage, provider == ProviderGemini)
+}
+
+func (s *SpendLog) recordWith(ctx context.Context, useCase, provider, model string, usage *Usage, uncertainIfUnpriced bool) {
+	if s == nil || usage == nil {
+		return
+	}
 	line := map[string]any{"at": db.Now(), "use_case": useCase, "model": model, "provider": provider}
 	micro, ok := CostMicroUSD(model, *usage)
 	if ok {
 		line["microusd"] = micro
-	} else if provider == ProviderGemini {
+	} else if uncertainIfUnpriced {
 		line["uncertain"] = true
 	} else {
 		return

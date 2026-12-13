@@ -21,7 +21,7 @@ import { RuntimeSettingsFields } from './RuntimeSettingsFields'
 import type { ShareProfile } from '../api/types'
 import { ShareProfileField } from './ShareProfileField'
 import { KindTag } from './KindTag'
-import { isApiKind } from './kindMeta'
+import { KIND_LABEL, isApiKind } from './kindMeta'
 import { fetchOpenAiApiSettings } from '../api/openaiApi'
 import { EMPTY_SHARE_FOLDER, shareCreateFields, shareFolderInput, shareProfileBlocked, type ShareFolderDraft } from '../lib/shareProfile'
 
@@ -206,12 +206,13 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
   const rolePolicy = project.role_policy?.[role] ?? {}
 
   const suggestedEffort = useMemo(() => {
+    if (kind === 'muse-claude') return null
     if (role === 'manager') return 'high'
     if (role === 'advisor') return 'high'
     if (role === 'specialist') return 'medium'
     if (role === 'executor') return 'low'
     return null
-  }, [role])
+  }, [kind, role])
 
   const nameOk = isValidBotName(name.trim())
   const apiKind = isApiKind(kind)
@@ -367,7 +368,8 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
             const openaiOff = k === 'openai-api' && !openaiReady
             const missing = openaiOff ? true : isApi ? false : !tools[k]?.installed
             const roleBlocked = isApi && role !== 'advisor'
-            const title = roleBlocked ? (k === 'claude-api' ? t('claude-api 只能當顧問：不能接派工、不能用終端工具') : t('openai-api 只能當顧問：不能接派工、不能用終端工具')) : openaiOff ? t('先到 環境設定 → OpenAI API 啟用並設定金鑰') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: k }) : k
+            const remoteBlocked = k === 'muse-claude' && host !== 'local'
+            const title = remoteBlocked ? t('Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機') : roleBlocked ? (k === 'claude-api' ? t('claude-api 只能當顧問：不能接派工、不能用終端工具') : t('openai-api 只能當顧問：不能接派工、不能用終端工具')) : openaiOff ? t('先到 環境設定 → OpenAI API 啟用並設定金鑰') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
             return (
               <span key={k} className="opt-wrap">
                 <button
@@ -375,12 +377,13 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                   role="radio"
                   aria-checked={kind === k}
                   className={`opt${kind === k ? ' on' : ''}`}
-                  disabled={missing || roleBlocked}
+                  disabled={missing || roleBlocked || remoteBlocked}
                   title={title}
                   onClick={() => {
                     modelTouched.current = true
                     setKind(k)
                     setModel(null)
+                    if (k === 'muse-claude') setModel('muse-ember-1.1-api')
                     if (!effortTouched.current) {
                       setEffort(null)
                     }
@@ -390,9 +393,11 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                   }}
                 >
                   <KindTag kind={k} />
-                  <span className="opt-label">{k}</span>
+                  <span className="opt-label">{KIND_LABEL[k]}</span>
                 </button>
-                {roleBlocked ? (
+                {remoteBlocked ? (
+                  <span className="kind-missing-reason">{t('僅限本機')}</span>
+                ) : roleBlocked ? (
                   <span className="kind-missing-reason">{t('限顧問')}</span>
                 ) : missing ? (
                   <span className="kind-missing-reason">{openaiOff ? t('未設定') : t('未安裝')}</span>

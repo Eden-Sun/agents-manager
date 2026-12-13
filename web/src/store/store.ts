@@ -2862,7 +2862,7 @@ export function probeComposerDraftOnce(get: GetFn, botId: string): void {
   if (cur && (cur.busy || cur.editing || cur.editNow)) return
   if (!bot || !run || run.state !== 'running') return
   if (!get().composerDrafts[botId] && run.agent_status !== 'idle') return
-  if (!['claude', 'codex', 'grok'].includes(bot.kind)) return
+  if (!['claude', 'muse-claude', 'codex', 'grok'].includes(bot.kind)) return
   draftProbing.add(botId)
   void get().loadComposerDraft(botId).finally(() => draftProbing.delete(botId))
 }
@@ -3908,7 +3908,7 @@ export function identityStatusOfHost(state: StoreState, host: string): IdentityS
 export function missingTools(state: StoreState): { host: string; kind: BotKind }[] {
   const out: { host: string; kind: BotKind }[] = []
   const scan = (host: string, tools: ToolMap) => {
-    for (const k of BOT_KINDS) if (!tools[k]?.installed) out.push({ host, kind: k })
+    for (const k of BOT_KINDS) if (k !== 'muse-claude' && !tools[k]?.installed) out.push({ host, kind: k })
   }
   scan('local', state.localTools)
   for (const h of state.hosts) if (h.connected) scan(h.name, h.tools)

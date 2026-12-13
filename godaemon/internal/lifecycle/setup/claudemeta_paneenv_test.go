@@ -28,7 +28,7 @@ func claudeMetaHarness(t *testing.T) (*harness, string) {
 func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	managed := filepath.Join(h.home, ".claude-meta-api")
-	env := paneEnv(t, h, "claude", localHost, func(hb *harnessBot) {
+	env := paneEnv(t, h, "muse-claude", localHost, func(hb *harnessBot) {
 		hb.Model = ptr(muse.APIModelID)
 		hb.EnvJSON = `{"ANTHROPIC_API_KEY":"plan-key","CLAUDE_CODE_OAUTH_TOKEN":"plan-oauth","ANTHROPIC_BASE_URL":"https://example.invalid","KEEP_ME":"1"}`
 	})
@@ -99,17 +99,15 @@ func TestClaudePlanBotPaneEnvKeepsOwnAnthropicVars(t *testing.T) {
 		hb.Model = ptr("sonnet")
 		hb.EnvJSON = `{"ANTHROPIC_BASE_URL":"https://api.meta.ai","ANTHROPIC_AUTH_TOKEN":"meta-key","ANTHROPIC_MODEL":"muse-ember-1.1","ANTHROPIC_API_KEY":"plan-key"}`
 	})
-	for _, k := range muse.MetaClaudeEnvKeys {
-		if _, ok := metaEnv[k]; ok {
-			t.Fatalf("our meta var %s must be stripped from a plan bot", k)
-		}
-	}
+	equal(t, metaEnv["ANTHROPIC_BASE_URL"], "https://api.meta.ai")
+	equal(t, metaEnv["ANTHROPIC_AUTH_TOKEN"], "meta-key")
+	equal(t, metaEnv["ANTHROPIC_MODEL"], "muse-ember-1.1")
 	equal(t, metaEnv["ANTHROPIC_API_KEY"], "plan-key")
 }
 
 func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
 	h, keyPath := claudeMetaHarness(t)
-	apiBot := testBot("claude")
+	apiBot := testBot("muse-claude")
 	apiBot.Model = ptr(muse.APIModelID)
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
@@ -130,7 +128,7 @@ func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
 func TestClaudeMetaBotRefusesOtherMetaModelsAndDeadline(t *testing.T) {
 	h, keyPath := claudeMetaHarness(t)
 	for _, model := range []string{"muse-wonder-1.0-api", "muse-wonder-1.0", "muse-ember-1.1"} {
-		bot := testBot("claude")
+		bot := testBot("muse-claude")
 		bot.Model = ptr(model)
 		if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "只允許 muse-ember-1.1") {
 			t.Fatalf("model %s must be refused, got %v", model, err)
@@ -139,7 +137,7 @@ func TestClaudeMetaBotRefusesOtherMetaModelsAndDeadline(t *testing.T) {
 	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
 		Enabled: true, KeyFile: keyPath, AutoStop: true, StopAt: "2026-01-01T00:00:00+08:00",
 	}})
-	bot := testBot("claude")
+	bot := testBot("muse-claude")
 	bot.Model = ptr(muse.APIModelID)
 	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "免費期已結束") {
 		t.Fatalf("due claude meta bot must be refused, got %v", err)
@@ -149,7 +147,7 @@ func TestClaudeMetaBotRefusesOtherMetaModelsAndDeadline(t *testing.T) {
 func TestClaudeMetaSettingsRegeneratedEveryStart(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	managed := filepath.Join(h.home, ".claude-meta-api")
-	paneEnv(t, h, "claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	paneEnv(t, h, "muse-claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
 	dst := filepath.Join(managed, "settings.json")
 	first := read(t, dst)
 	for _, want := range []string{"availableModels", "muse-ember-1.1"} {
@@ -162,7 +160,7 @@ func TestClaudeMetaSettingsRegeneratedEveryStart(t *testing.T) {
 	}
 	write(t, dst, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"installer-added"}]}]},"theme":"dark"}`, 0o600)
 	write(t, filepath.Join(h.home, ".claude", "settings.json"), `{"theme":"light","model":"opus"}`, 0o644)
-	paneEnv(t, h, "claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	paneEnv(t, h, "muse-claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
 	second := read(t, dst)
 	if !strings.Contains(second, `"light"`) || strings.Contains(second, `"dark"`) {
 		t.Fatalf("settings must regenerate from source: %s", second)
@@ -179,7 +177,7 @@ func TestClaudeMetaBotRefusedWhenProjectSettingsSetAnthropicEnv(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	proj := filepath.Join(h.dir, "proj")
 	write(t, filepath.Join(proj, ".claude", "settings.local.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid","OTHER":"1"}}`, 0o644)
-	bot := testBot("claude")
+	bot := testBot("muse-claude")
 	bot.Model = ptr(muse.APIModelID)
 	bot.Cwd = ptr(proj)
 	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "settings.local.json") || !strings.Contains(err.Error(), "ANTHROPIC_BASE_URL") {
@@ -195,7 +193,7 @@ func TestClaudeMetaDirRefusesPlantedCredentials(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	managed := filepath.Join(h.home, ".claude-meta-api")
 	write(t, filepath.Join(managed, ".credentials.json"), "planted", 0o600)
-	apiBot := testBot("claude")
+	apiBot := testBot("muse-claude")
 	apiBot.Model = ptr(muse.APIModelID)
 	if _, err := h.PaneEnv(t.Context(), apiBot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), ".credentials.json") {
 		t.Fatalf("planted credentials must refuse, got %v", err)
@@ -208,7 +206,7 @@ func TestClaudeMetaDirRefusesPlantedCredentials(t *testing.T) {
 	if err := os.Symlink(linkTarget, filepath.Join(managed, ".claude.json")); err != nil {
 		t.Fatal(err)
 	}
-	env := paneEnv(t, h, "claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	env := paneEnv(t, h, "muse-claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
 	equal(t, env["CLAUDE_CONFIG_DIR"], managed)
 	info, err := os.Lstat(filepath.Join(managed, ".claude.json"))
 	if err != nil {
@@ -233,11 +231,37 @@ func TestClaudeMetaDirAllowsOnlyMCPCredentials(t *testing.T) {
 	} {
 		h, _ := claudeMetaHarness(t)
 		write(t, filepath.Join(h.home, ".claude-meta-api", ".credentials.json"), body, 0o600)
-		apiBot := testBot("claude")
+		apiBot := testBot("muse-claude")
 		apiBot.Model = ptr(muse.APIModelID)
 		_, err := h.PaneEnv(t.Context(), apiBot, localHost, "run", "n", nil)
 		if refused := err != nil && strings.Contains(err.Error(), ".credentials.json"); refused == ok {
 			t.Fatalf("%s: refused=%v, want allowed=%v (%v)", body, refused, ok, err)
 		}
+	}
+}
+
+func TestNativeClaudePaneEnvUntouchedByMetaLogic(t *testing.T) {
+	h, _ := claudeMetaHarness(t)
+	env := paneEnv(t, h, "claude", localHost, func(hb *harnessBot) {
+		hb.Model = ptr("sonnet")
+		hb.EnvJSON = `{"ANTHROPIC_BASE_URL":"https://api.meta.ai","ANTHROPIC_AUTH_TOKEN":"meta-key","ANTHROPIC_MODEL":"muse-ember-1.1","ANTHROPIC_DEFAULT_OPUS_MODEL":"muse-ember-1.1","ANTHROPIC_DEFAULT_SONNET_MODEL":"muse-ember-1.1","ANTHROPIC_DEFAULT_HAIKU_MODEL":"muse-ember-1.1","CLAUDE_CODE_SUBAGENT_MODEL":"muse-ember-1.1","ENABLE_TOOL_SEARCH":"true","ANTHROPIC_API_KEY":"plan-key"}`
+	})
+	for _, k := range muse.MetaClaudeEnvKeys {
+		if _, ok := env[k]; !ok {
+			t.Fatalf("native claude env var %s must be kept verbatim", k)
+		}
+	}
+	equal(t, env["ANTHROPIC_API_KEY"], "plan-key")
+	if strings.Contains(env["CLAUDE_CONFIG_DIR"], ".claude-meta-api") {
+		t.Fatal("native claude must not use the managed meta config dir")
+	}
+}
+
+func TestNativeClaudeWithMetaModelRefusedWithNewKindGuidance(t *testing.T) {
+	h, _ := claudeMetaHarness(t)
+	bot := testBot("claude")
+	bot.Model = ptr(muse.APIModelID)
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "muse-claude") {
+		t.Fatalf("legacy claude+meta bot must refuse start pointing at muse-claude, got %v", err)
 	}
 }

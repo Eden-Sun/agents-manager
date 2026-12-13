@@ -1,6 +1,10 @@
 package panetext
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+)
 
 func ClaudeStrips(c rune) bool {
 	e := uint32(c)
@@ -41,7 +45,7 @@ func lineBreak(c rune) bool {
 }
 
 func ForPane(kind, text string) string {
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		return cleanForClaude(text)
 	}
 	return text

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -12,7 +13,7 @@ import (
 
 func PermissionArgs(kind string, autoApprove bool, apiMode bool) []string {
 	switch {
-	case kind == "claude" && autoApprove, kind == "agy" && autoApprove:
+	case kinds.Harness(kind) == "claude" && autoApprove, kind == "agy" && autoApprove:
 		return []string{"--dangerously-skip-permissions"}
 	case kind == "codex" && autoApprove:
 		return []string{"--yolo"}
@@ -60,10 +61,10 @@ func ModelArgs(bot db.Bot) []string {
 		if bot.Kind == muse.Kind {
 			m, _ = muse.ResolveModel(m)
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			m, _ = muse.ResolveClaudeAPIModel(m)
 		}
-		switch bot.Kind {
+		switch kinds.Harness(bot.Kind) {
 		case "claude", muse.Kind:
 			out = append(out, "--model", m)
 		case "codex", "grok":
@@ -73,7 +74,7 @@ func ModelArgs(bot db.Bot) []string {
 		}
 	}
 	if e := trimmedOpt(bot.Effort); e != "" {
-		switch bot.Kind {
+		switch kinds.Harness(bot.Kind) {
 		case "claude":
 			out = append(out, "--effort", strings.ToLower(e))
 		case "grok", muse.Kind:

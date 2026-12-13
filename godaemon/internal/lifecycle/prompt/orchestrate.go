@@ -564,7 +564,7 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 	if r := o.metaLaunchedRefusal(ctx, pre.bot, *run); r != nil {
 		return db.Run{}, nil, r
 	}
-	if pre.bot.Kind == "claude" && run.AgentStatus == "blocked" {
+	if kinds.Harness(pre.bot.Kind) == "claude" && run.AgentStatus == "blocked" {
 		accepted, err := o.d.Resume.AcceptIfShown(ctx, *run)
 		if err != nil {
 			return db.Run{}, nil, paneGuardRetry(*run, ColdResumePending)

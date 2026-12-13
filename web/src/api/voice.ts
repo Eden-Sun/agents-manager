@@ -7,11 +7,12 @@ export interface VoiceTranscript {
   text: string
 }
 
-export type Transcribe = (botId: string, audio: Blob, requestId: string, signal: AbortSignal) => Promise<VoiceTranscript>
+export type Transcribe = (botId: string, audio: Blob, requestId: string, signal: AbortSignal, durationMs?: number) => Promise<VoiceTranscript>
 
-const httpTranscribe: Transcribe = async (botId, audio, requestId, signal) => {
+const httpTranscribe: Transcribe = async (botId, audio, requestId, signal, durationMs) => {
   const form = new FormData()
   form.append('request_id', requestId)
+  if (durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0) form.append('duration_ms', String(Math.round(durationMs)))
   form.append('audio', audio, voiceFileName(audio.type))
   const raw = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/voice/transcriptions`, form, signal)
   const text = raw && typeof raw === 'object' ? (raw as { text?: unknown }).text : null

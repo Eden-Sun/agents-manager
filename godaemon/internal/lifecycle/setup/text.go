@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -90,7 +91,7 @@ func PersonaArgs(bot db.Bot, agentName string, agentMD, stagedPersona *string) [
 
 func PersonaArgsCLIDocs(bot db.Bot, agentName string, agentMD, stagedPersona *string, disableCLIDocs bool) []string {
 	p := PersonaText(bot, agentName, agentMD)
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "claude":
 		if stagedPersona != nil {
 			return []string{"--append-system-prompt-file", *stagedPersona}

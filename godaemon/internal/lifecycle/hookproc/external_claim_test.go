@@ -807,7 +807,7 @@ func TestAStopFailureClosesTheTurnAsFailedWithAReadableReason(t *testing.T) {
 func TestClaudeMetaAPIBot402FailureGetsBillingNoteWithoutLoginOrLimit(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
-	e.sql("UPDATE bots SET model='muse-ember-1.1-api' WHERE id='c'")
+	e.sql("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id='c'")
 	e.turn("t1", "rc", "cc", "web", "跑一次測試")
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","reason":"API Error: 402 Payment Required"}`)
 	if e.status("t1") != "failed" {
@@ -2099,5 +2099,32 @@ END`)
 	}
 	if e.one("SELECT COUNT(*) FROM turns WHERE conversation_id='cc'") != "1" {
 		t.Fatal("no external turn for the dropped payload")
+	}
+}
+
+func TestMuseClaudeStatusLineNeverWritesClaudeQuota(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	payload := `{"hook_event_name":"StatusLine","status_line":" 5h:80% ","session_id":"s9","rate_limits":{"five_hour":{"used_percentage":42}}}`
+	quotaCalls := func() int {
+		n := 0
+		for _, l := range e.log.all() {
+			if strings.HasPrefix(l, "quota ") {
+				n++
+			}
+		}
+		return n
+	}
+	e.send("c", "claude", payload)
+	if quotaCalls() != 1 {
+		t.Fatal("plan claude statusline must write quota (control)", e.log.all())
+	}
+	e.sql("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id='c'")
+	e.send("c", "claude", payload)
+	if quotaCalls() != 1 {
+		t.Fatalf("muse-claude statusline must never write Claude quota: %v", e.log.all())
+	}
+	if got := e.one("SELECT status_line FROM runs WHERE id='rc'"); got != "5h:80%" {
+		t.Fatal("statusline itself must still land on the run", got)
 	}
 }

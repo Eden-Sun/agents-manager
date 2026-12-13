@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/screen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -230,7 +231,7 @@ func IsToolProgress(reply string) bool {
 }
 
 func LiveActivity(parser ports.CaptureParser, kind, text string) (string, bool) {
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		if parser == nil {
 			return "", false
 		}

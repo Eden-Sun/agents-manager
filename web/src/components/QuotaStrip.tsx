@@ -45,7 +45,7 @@ import './quotaStrip.css'
 import { useUserTimeZone } from '../lib/userTime'
 
 const EMPTY_EXPIRY: Record<string, number> = {}
-const QUERYABLE: readonly BotKind[] = BOT_KINDS
+const QUERYABLE: readonly BotKind[] = BOT_KINDS.filter((k) => k !== 'muse-claude')
 
 type QuotaEntry = { key: string; fullKey: string; kind: BotKind; identity: string | null }
 

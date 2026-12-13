@@ -72,7 +72,7 @@ func TestAClaudeLimitHitWhoseHostCannotBeReadIsOwedThenRecordsOnceReadable(t *te
 
 func TestClaudeMetaAPILimitHitIsNeverRecorded(t *testing.T) {
 	host := &fakeLimitHost{}
-	m, q, w, bot := hostMarker(t, "claude", host)
+	m, q, w, bot := hostMarker(t, "muse-claude", host)
 	bot.Model = ptrStr("muse-ember-1.1-api")
 	if err := m.MarkClaudeLimitHit(context.Background(), bot, limitLine); err != nil {
 		t.Fatal(err)

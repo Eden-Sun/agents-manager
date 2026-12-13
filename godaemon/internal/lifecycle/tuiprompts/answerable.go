@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 )
 
@@ -80,7 +81,7 @@ func ParseAnswerableMenu(screen, kind string) (AnswerableMenu, *AnswerRefusal) {
 	if refusal := refusedAnswerScreen(screen); refusal != nil {
 		return AnswerableMenu{}, refusal
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		return parseClaudeAskMenu(screen)
 	case "muse":
