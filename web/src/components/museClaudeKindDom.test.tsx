@@ -11,6 +11,9 @@ import { IdentityOptions } from './PersonaParts'
 import { QuotaStrip } from './QuotaStrip'
 import { KindIcon } from './KindTag'
 import { KIND_DESC, KIND_LABEL } from './kindMeta'
+import { toToolMap } from '../api/normalize'
+import { PRELOGIN_KINDS, runPreloginUpdate } from '../lib/preloginUpdate'
+import { canLoginInSession } from '../lib/quotaLogin'
 
 virtualMockTime()
 before(setupDom)
@@ -22,11 +25,11 @@ after(async () => {
   await teardownDom()
 })
 
-const project = (id: string, mode: 'parent_child' | 'expert' = 'parent_child'): Project => ({
+const project = (id: string, mode: 'parent_child' | 'expert' = 'parent_child', host = 'local'): Project => ({
   id,
   label: `proj-${id}`,
   path: `/${id}`,
-  host: 'local',
+  host,
   mode,
   workspace_id: null,
   github: null,
@@ -80,14 +83,15 @@ let requests: FakeRequest[] = []
 
 beforeEach(() => {
   useStore.setState({
-    localTools: {
+    localTools: toToolMap({
       claude: { installed: true, path: '/bin/claude', version: '2.1.0', logged_in: true },
       codex: { installed: true, path: '/bin/codex', version: '0.1.0', logged_in: true },
       grok: { installed: true, path: '/bin/grok', version: '1.0.0', logged_in: true },
       agy: { installed: true, path: '/bin/agy', version: '1.0.0', logged_in: true },
       muse: { installed: true, path: '/bin/muse', version: '1.0.0', logged_in: true },
-      'muse-claude': { installed: true, path: '/bin/claude', version: '2.1.0', logged_in: null },
-    },
+      'claude-api': { installed: true, path: null, version: null, logged_in: null },
+      'openai-api': { installed: true, path: null, version: null, logged_in: null },
+    }),
     identities: [{ name: 'cc0', kind: 'claude', env: {}, args: [], host: null }],
     models: {
       'claude@local@': [sonnetModel],
@@ -160,7 +164,7 @@ test('專家表單：選 muse-claude 後模型只有 Ember API 一顆、強度�
   await click(execCard)
   await settle()
 
-  await click(kindTab('muse-claude'))
+  await click(kindTab('Muse (Claude)'))
   await settle()
 
   const modelGroup = document.querySelector('[role="radiogroup"][aria-label="模型"]')!
@@ -195,7 +199,7 @@ test('專家表單送出：muse-claude 的 POST 帶 kind、單一模型與 effor
   const execCard = [...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes('執行者'))!
   await click(execCard)
   await settle()
-  await click(kindTab('muse-claude'))
+  await click(kindTab('Muse (Claude)'))
   await settle()
 
   const submit = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '新增並啟動')!
@@ -220,7 +224,7 @@ test('一般（parent_child）表單 kind 列含 Muse (Claude)', async () => {
     selectedBotId: 'b1',
   } as never)
   await openAddBot()
-  assert.ok(kindTab('muse-claude'), '一般表單應有 muse-claude kind')
+  assert.ok(kindTab('Muse (Claude)'), '一般表單應有 muse-claude kind')
 })
 
 test('IdentityOptions：muse-claude 不渲染帳號選擇，claude 渲染', async () => {
@@ -262,4 +266,50 @@ test('QuotaStrip：focusKind 為 muse-claude 時不顯示額度格，對照 clau
   await mount(<QuotaStrip focusKind="claude" />)
   await settle()
   assert.ok(document.querySelectorAll('.quota-hp').length > 0, 'claude 對照組應有額度格')
+})
+
+test('toToolMap：daemon 形狀（無 muse-claude key）派生安裝資訊給 muse-claude，登入永遠 null', () => {
+  const raw = {
+    claude: { installed: true, path: '/usr/bin/claude', version: '2.1.0', logged_in: true },
+    codex: { installed: true, path: '/usr/bin/codex', version: '0.1.0', logged_in: false },
+    grok: { installed: false, path: null, version: null, logged_in: null },
+    agy: { installed: true, path: '/usr/bin/agy', version: '1.0.0', logged_in: null },
+    muse: { installed: true, path: '/usr/bin/muse', version: '1.0.0', logged_in: null },
+  }
+  const out = toToolMap(raw)
+  assert.deepEqual(out['muse-claude'], { installed: true, path: '/usr/bin/claude', version: '2.1.0', logged_in: null })
+  const outMissing = toToolMap({ claude: { installed: false, path: null, version: null, logged_in: null } })
+  assert.equal(outMissing['muse-claude'].installed, false)
+  assert.equal(outMissing['muse-claude'].logged_in, null)
+})
+
+test('muse-claude 沒有登入：不在 PRELOGIN_KINDS，canLoginInSession 為 false，prelogin 不發請求', async () => {
+  assert.equal(PRELOGIN_KINDS.includes('muse-claude'), false)
+  assert.equal(canLoginInSession('muse-claude'), false)
+  let calls = 0
+  const item = { hosts: [{ host: 'local', behind: true, inUse: false }] } as never
+  const r = await runPreloginUpdate('local', 'muse-claude', item, async () => {
+    calls += 1
+    return { state: 'updated' } as never
+  }, () => {}, () => {})
+  assert.equal(r, null)
+  assert.equal(calls, 0)
+})
+
+test('專家表單（遠端主機）：Muse (Claude) 頁籤停用並顯示僅限本機，標籤用 KIND_LABEL', async () => {
+  useStore.setState({
+    projects: [project('p-remote', 'expert', 'm4p')],
+    bots: [],
+    selectedProjectId: 'p-remote',
+    selectedBotId: null,
+  } as never)
+  await openAddBot()
+  const execCard = [...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes('執行者'))!
+  await click(execCard)
+  await settle()
+  const tab = kindTab('Muse (Claude)')
+  assert.ok(tab, '應有 Muse (Claude) 頁籤')
+  assert.equal(tab.disabled, true, '遠端主機應停用')
+  assert.match(tab.title, /本機/)
+  assert.ok(document.querySelector('.new-bot-dialog-expert-wrapper, .new-bot-dialog')?.textContent?.includes('僅限本機'), '應顯示僅限本機原因')
 })

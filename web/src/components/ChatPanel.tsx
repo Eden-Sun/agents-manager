@@ -5,7 +5,7 @@ import { ReplyQuoteCard } from './ReplyQuoteCard'
 import { ReplySelectionPopover } from './ReplySelectionPopover'
 import { replyQuoteFor } from '../lib/replyQuoteStore'
 import { TrackingBar } from './TrackingBar'
-import { isApiKind } from './kindMeta'
+import { KIND_LABEL, isApiKind } from './kindMeta'
 import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
 import { ApiTurnCostTag, ApiTurnProgress } from './ApiTurnCost'
 import { ApiBotCostOverviewDeferred, BotSettingsPanelDeferred, HostShellPanelDeferred } from './deferred'
@@ -1653,7 +1653,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           {}
           {phone ? (
             <div className="mobile-bot-version" title={t('{kind} · {version}', { kind: bot.kind, version: statusInfo?.version ?? t('版本未回報') })}>
-              <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: bot.kind }) : bot.kind}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
+              <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: KIND_LABEL[bot.kind] }) : KIND_LABEL[bot.kind]}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
               {bot.model || statusInfo?.model_name ? (
                 <span className="mobile-bot-model">
                   {shortModel(bot.kind, bot.model ?? statusInfo?.model_name ?? null)}

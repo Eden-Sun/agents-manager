@@ -6,6 +6,7 @@ import { withdrawnNote } from '../lib/turnEndNote'
 import { mockBuildSlots, type MockBuildScene } from './mockBuildSlots'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
 import { ApiError, BOT_KINDS, isClaudeHarness } from './types'
+import { toToolMap } from './normalize'
 import type { BotKind, RuntimeSettings } from './types'
 import { abortError } from './transport'
 import { mockTranslateMessage, mockTranslateRecord, mockTranslateRecords } from './mockTranslateRecord'
@@ -311,7 +312,7 @@ interface MockHost {
   connected: boolean
   error: string | null
   disconnected_since: string | null
-  tools: Record<BotKind, MockTool>
+  tools: Record<Exclude<BotKind, 'muse-claude'>, MockTool>
   identities: Record<string, MockIdentityStatus>
 }
 
@@ -400,13 +401,12 @@ interface MockIdentityStatus {
   env?: Record<string, string>
 }
 
-const TOOLS_ALL_OK: Record<BotKind, MockTool> = {
+const TOOLS_ALL_OK: Record<Exclude<BotKind, 'muse-claude'>, MockTool> = {
   claude: { installed: true, path: '/opt/homebrew/bin/claude', version: '2.1.40', logged_in: true },
   codex: { installed: true, path: '/opt/homebrew/bin/codex', version: '0.68.0', logged_in: true },
   grok: { installed: true, path: '/Users/me/.local/bin/grok', version: '1.0.13', logged_in: null },
   agy: { installed: true, path: '/Users/me/.local/bin/agy', version: '1.2.16', logged_in: null },
   muse: { installed: true, path: '/Users/me/.local/bin/muse', version: '1.0.0', logged_in: null },
-  'muse-claude': { installed: true, path: '/opt/homebrew/bin/claude', version: '2.1.40', logged_in: null },
   'claude-api': { installed: true, path: null, version: null, logged_in: null },
   'openai-api': { installed: true, path: null, version: null, logged_in: null },
 }
@@ -598,13 +598,12 @@ export class MockTransport implements Transport {
   readonly mock = true
 
   private hosts: MockHost[] = []
-  private localTools: Record<BotKind, MockTool> = {
+  private localTools: Record<Exclude<BotKind, 'muse-claude'>, MockTool> = {
     claude: { ...TOOLS_ALL_OK.claude },
     codex: { ...TOOLS_ALL_OK.codex, logged_in: false },
     grok: { installed: false, path: null, version: null, logged_in: null },
     agy: { ...TOOLS_ALL_OK.agy, logged_in: true },
     muse: { installed: false, path: null, version: null, logged_in: null },
-    'muse-claude': { ...TOOLS_ALL_OK['muse-claude'] },
     'claude-api': { ...TOOLS_ALL_OK['claude-api'] },
     'openai-api': { ...TOOLS_ALL_OK['openai-api'] },
   }
@@ -1635,7 +1634,7 @@ export class MockTransport implements Transport {
         return
       }
       pane.lines.push(`✔ ${kind} 1.0.13 installed to /usr/local/bin/${kind}`, '')
-      tools[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: false }
+      ;(tools as Record<string, MockTool>)[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: false }
       this.emit('host_changed', { name: host, connected: true, error: null, tools })
       this.shells.delete(`${host}/${shell.pane_id}`)
       this.emit('tool_install_done', { host, kind, install_id, outcome: 'installed', installed: true, pane_id: shell.pane_id, pane_kept: false, timed_out: false })
@@ -1646,7 +1645,7 @@ export class MockTransport implements Transport {
   private finishCliLogin(host: string, kind: BotKind) {
     const remote = host !== 'local' ? this.host(host) : null
     const tools = remote ? remote.tools : this.localTools
-    tools[kind] = { ...tools[kind], logged_in: true }
+    ;(tools as Record<string, MockTool>)[kind] = { ...(tools as Record<string, MockTool>)[kind], logged_in: true }
     this.emit('host_changed', { name: host, connected: true, error: null, tools })
   }
 
@@ -1656,7 +1655,7 @@ export class MockTransport implements Transport {
     this.messages.length = 0
     this.bots.length = 0
     this.projects.length = 0
-    for (const k of BOT_KINDS) this.localTools[k] = { installed: false, path: null, version: null, logged_in: null }
+    for (const k of BOT_KINDS) if (k !== 'muse-claude') this.localTools[k] = { installed: false, path: null, version: null, logged_in: null }
     for (const k of Object.keys(this.localIdentityStatus)) delete this.localIdentityStatus[k]
     this.emit('host_changed', { name: 'local', connected: true, error: null, tools: this.localTools, identities: this.localIdentityStatus })
     this.forceResync()
@@ -1678,7 +1677,6 @@ export class MockTransport implements Transport {
     this.localTools.claude = { installed: true, path: 'C:\\bin\\claude.exe', version: '2.1.329 (Claude Code)', logged_in: true }
     this.localTools.codex = { installed: true, path: 'C:\\bin\\codex.exe', version: 'codex-cli 0.144.4', logged_in: true }
     this.localTools.agy = { installed: true, path: 'C:\\bin\\agy.exe', version: '1.5.22', logged_in: null }
-    this.localTools['muse-claude'] = { installed: true, path: 'C:\\bin\\claude.exe', version: '2.1.329 (Claude Code)', logged_in: null }
     this.identities.length = 0
     const codex = this.quota.codex
     for (const k of Object.keys(this.quota)) delete this.quota[k]
@@ -1712,7 +1710,7 @@ export class MockTransport implements Transport {
     const res = this.prompt(botId, { text, client_request_id: ulid('cr') }, null, reply)
     const tools = remote ? remote.tools : this.localTools
     later(() => {
-      tools[kind as BotKind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: true }
+      ;(tools as Record<string, MockTool>)[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: true }
       this.emit('host_changed', { name: remote?.name ?? 'local', connected: true, error: null, tools })
     }, 3500)
     return { turn_id: res.turn_id }
@@ -2111,7 +2109,7 @@ export class MockTransport implements Transport {
     const remote = host && host !== 'local' ? this.host(host) : null
     const tools = remote ? remote.tools : this.localTools
     const identities = remote ? remote.identities : this.localIdentityStatus
-    return { name: remote?.name ?? 'local', tools, identities, tools_checked_at: now() }
+    return { name: remote?.name ?? 'local', tools: toToolMap(tools), identities, tools_checked_at: now() }
   }
 
   private loginIdentity(host: string, name: string) {
@@ -2429,7 +2427,7 @@ export class MockTransport implements Transport {
       connected: false,
       error: null,
       disconnected_since: now(),
-      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, muse: { installed: false, path: null, version: null, logged_in: null }, 'muse-claude': { ...TOOLS_ALL_OK['muse-claude'] }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
+      tools: { claude: { ...TOOLS_ALL_OK.claude }, codex: { ...TOOLS_ALL_OK.codex }, grok: { installed: false, path: null, version: null, logged_in: null }, agy: { installed: false, path: null, version: null, logged_in: null }, muse: { installed: false, path: null, version: null, logged_in: null }, 'claude-api': { ...TOOLS_ALL_OK['claude-api'] }, 'openai-api': { ...TOOLS_ALL_OK['openai-api'] } },
       identities: {
         ...Object.fromEntries(
           this.identities.map((i) => [
@@ -2679,7 +2677,7 @@ export class MockTransport implements Transport {
           error: null,
           attach_command: 'herdr --session agents-manager',
           herdr: this.localHerdrRow,
-          tools: this.localTools,
+          tools: toToolMap(this.localTools),
           identities: this.localIdentityStatus,
         },
         ...this.hosts.map((h) => ({
@@ -2695,7 +2693,7 @@ export class MockTransport implements Transport {
           herdr: h.connected
             ? { server_version: '0.8.2', protocol: 20, protocol_supported: true, cli_version: '0.9.1', mismatch: true }
             : { server_version: null, protocol: null, protocol_supported: null, cli_version: null, mismatch: false },
-          tools: h.tools,
+          tools: toToolMap(h.tools),
           identities: h.identities,
         })),
       ],
@@ -4791,8 +4789,8 @@ export class MockTransport implements Transport {
     const from = String(disk.installed_version ?? '')
     const to = String(item.target_version)
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    const tool = this.localTools[kind as BotKind]
-    if (tool) this.localTools[kind as BotKind] = { ...tool, version: to }
+    const tool = (this.localTools as Record<string, MockTool>)[kind]
+    if (tool) (this.localTools as Record<string, MockTool>)[kind] = { ...tool, version: to }
     const next = { ...item, has_update: false, hosts: [{ host: name, installed_version: to, error: null, behind: false, in_use: true }], text: null }
     this.upstreamItems = [...this.upstreamItems.filter((old) => old.kind !== kind), next]
     this.emit('upstream_update', next)

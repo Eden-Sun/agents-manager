@@ -618,7 +618,7 @@ function defaultKindForProject(projectId: string, tools: ReturnType<typeof tools
   }
   for (let i = bots.length - 1; i >= 0; i -= 1) {
     const b = bots[i]
-    if (b.project_id === projectId && tools[b.kind].installed) return b.kind
+    if (b.project_id === projectId && tools[b.kind]?.installed) return b.kind
   }
   return installed[0] ?? BOT_KINDS[0]
 }
@@ -831,7 +831,8 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
         <div className="opt-group kinds" role="radiogroup" aria-label="kind">
           {CREATABLE_KINDS.map((k) => {
             const missing = isApiKind(k) ? false : !tools[k]?.installed
-            const reason = missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: k }) : k
+            const remoteBlocked = k === 'muse-claude' && host !== 'local'
+            const reason = remoteBlocked ? t('Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
             return (
               <span key={k} className="opt-wrap">
                 <button
@@ -839,14 +840,16 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
                   role="radio"
                   aria-checked={kind === k}
                   className={`opt${kind === k ? ' on' : ''}`}
-                  disabled={missing}
+                  disabled={missing || remoteBlocked}
                   title={reason}
                   onClick={() => pickKind(k)}
                 >
                   <KindTag kind={k} />
-                  <span className="opt-label">{k}</span>
+                  <span className="opt-label">{KIND_LABEL[k]}</span>
                 </button>
-                {missing ? (
+                {remoteBlocked ? (
+                  <span className="kind-missing-reason">{t('僅限本機')}</span>
+                ) : missing ? (
                   <>
                     <span className="kind-missing-reason">{t('未安裝')}</span>
                     <InstallToolButton host={host} kind={k} small />
