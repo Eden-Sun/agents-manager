@@ -386,8 +386,7 @@ bump_seed_project() {
 }
 
 bump_proj_present() {
-    go_api /api/projects >/dev/null 2>&1
-    grep -q 'bump-proj' "$S/api.out" 2>/dev/null
+    python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT count(*) FROM projects WHERE label=? AND deleted_at IS NULL", ("bump-proj",)).fetchone()[0])' "$DATA/agents-manager.sqlite3" 2>/dev/null | grep -q '^[1-9]'
 }
 
 bump_guard() {
