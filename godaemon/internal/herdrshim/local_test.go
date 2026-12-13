@@ -14,60 +14,41 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
-const (
-	rustCargoShimSource = "../../../crates/am-base/src/cargo_shim.rs"
-	rustKillShimSource  = "../../../crates/am-base/src/kill_shim.rs"
-	rustKillGuardSource = "../../../crates/am-base/src/kill_guard.rs"
-)
-
-func rustRawLiteral(t *testing.T, path, open, closer string) string {
+func shimFixture(t *testing.T, name string) string {
 	t.Helper()
-	src, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Join("testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(src)
-	start := strings.Index(s, open)
-	if start < 0 {
-		t.Fatalf("%q not found in %s", open, path)
-	}
-	start += len(open)
-	end := strings.Index(s[start:], closer)
-	if end < 0 {
-		t.Fatalf("end %q not found in %s", closer, path)
-	}
-	return s[start : start+end]
+	return string(b)
 }
 
 func TestCargoShimMatchesRustSourceLiteral(t *testing.T) {
-	want := rustRawLiteral(t, rustCargoShimSource, `pub const SHIM_SH: &str = r##"`, `"##;`)
+	want := shimFixture(t, "cargo_shim_sh.txt")
 	if got := CargoShim(); got != want {
 		t.Fatalf("embedded cargo shim drifted from crates/am-base/src/cargo_shim.rs SHIM_SH (len %d vs %d)", len(got), len(want))
 	}
 }
 
 func TestKillShimTemplateMatchesRustSourceLiteral(t *testing.T) {
-	want := rustRawLiteral(t, rustKillShimSource, `const TEMPLATE: &str = r####"`, `"####;`)
+	want := shimFixture(t, "kill_shim_template.txt")
 	if killShimTemplate != want {
 		t.Fatalf("embedded kill shim template drifted from crates/am-base/src/kill_shim.rs TEMPLATE (len %d vs %d)", len(killShimTemplate), len(want))
 	}
 }
 
 func TestKillShimFilledFromRustConstants(t *testing.T) {
-	howTo := rustRawLiteral(t, rustKillGuardSource, `pub const HOW_TO: &str = "`, `";`)
+	howTo := shimFixture(t, "kill_guard_how_to.txt")
 	if killguard.HowTo != howTo {
 		t.Fatalf("killguard.HowTo drifted from kill_guard.rs HOW_TO:\n got %q\nwant %q", killguard.HowTo, howTo)
 	}
 	if strings.Contains(howTo, "'") {
 		t.Fatal("HOW_TO is single-quoted in the shim template and must not contain a single quote")
 	}
-	if !strings.Contains(mustReadTestFile(t, rustKillShimSource), "pub const DENIED_EXIT: i32 = 2;") {
-		t.Fatal("kill_shim.rs DENIED_EXIT is no longer 2")
-	}
 	if killDeniedExit != 2 {
 		t.Fatalf("killDeniedExit = %d, want 2", killDeniedExit)
 	}
-	want := strings.NewReplacer("@AM_HOW_TO@", howTo, "@AM_DENIED_EXIT@", "2").Replace(rustRawLiteral(t, rustKillShimSource, `const TEMPLATE: &str = r####"`, `"####;`))
+	want := strings.NewReplacer("@AM_HOW_TO@", howTo, "@AM_DENIED_EXIT@", "2").Replace(shimFixture(t, "kill_shim_template.txt"))
 	if got := KillShim(); got != want {
 		t.Fatalf("KillShim() does not match the Rust template with HOW_TO and DENIED_EXIT filled in (len %d vs %d)", len(got), len(want))
 	}

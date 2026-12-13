@@ -1,0 +1,16 @@
+#!/bin/sh
+# agents-manager pkill/killall guard shim (issue #1884). Installed at the front of a managed pane's PATH,
+# next to the herdr and cargo shims; the same file is installed as `pkill` and as `killall`.
+# Policy (SPEC §4.4c): both tools are always denied; this shim never execs the real tool.
+#
+# AM_SHIM_MARKER: 這行讓其他 shim（例如 cargo）認得出「PATH 上那個 pkill 其實是 shim」。不要刪。
+
+AM_HOW_TO='@AM_HOW_TO@'
+AM_TOOL=$(basename "$0")
+case $AM_TOOL in
+    pkill) AM_WHY='pkill 一律不准用（不論 -f、-P、-x 或比對字串；窄的比對也會命中自己的 shell 或別的 agent）。' ;;
+    killall) AM_WHY='killall 一律不准用（會殺掉同名的全部行程，包含其他 agent）。' ;;
+    *) AM_WHY='一律不准用。' ;;
+esac
+printf 'agents-manager: 擋下 %s：%s\n%s\n' "$AM_TOOL" "$AM_WHY" "$AM_HOW_TO" >&2
+exit @AM_DENIED_EXIT@

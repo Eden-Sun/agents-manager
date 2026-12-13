@@ -1,0 +1,74 @@
+
+printf 'AM_BA begin\n'
+ba_end() { printf 'AM_BA end\n'; exit 0; }
+case "$HOME" in /*) ;; *) printf 'AM_BA error no_home\n'; ba_end ;; esac
+ba_awk='__AM_TOML_AWK__'
+ba_jq=$(command -v jq 2>/dev/null || true)
+case "$ba_jq" in /*) [ -x "$ba_jq" ] || ba_jq="" ;; *) ba_jq="" ;; esac
+ba_dir=""
+ba_seen="|"
+ba_n=0
+ba_stop=0
+# 第一次真的要寫才建備份目錄；同一個檔只備份一次。manifest：每行 `file <編號> <原本在不在> <權限> <目標>`。
+ba_backup() {
+  case "$ba_seen" in *"|$1|"*) return 0 ;; esac
+  if [ -z "$ba_dir" ]; then
+    ba_root_ok || return 1
+    mkdir -p "$ba_root" 2>/dev/null && chmod 700 "$ba_root" 2>/dev/null || return 1
+    ba_new="$ba_root/$ba_id"
+    mkdir "$ba_new" 2>/dev/null && mkdir "$ba_new/files" 2>/dev/null || return 1
+    chmod 700 "$ba_new" "$ba_new/files" 2>/dev/null || return 1
+    { printf 'am-baseline-backup 1\n'; printf 'id %s\n' "$ba_id"; printf 'plan_rev %s\n' "$ba_rev"; } > "$ba_new/manifest" 2>/dev/null || return 1
+    chmod 600 "$ba_new/manifest" 2>/dev/null || return 1
+    ba_dir=$ba_new
+  fi
+  ba_n=$((ba_n + 1))
+  if [ -n "$2" ]; then
+    cp "$2" "$ba_dir/files/$ba_n" 2>/dev/null && chmod 600 "$ba_dir/files/$ba_n" 2>/dev/null || return 1
+    printf 'file %s 1 %s %s\n' "$ba_n" "$(ba_mode "$2")" "$1" >> "$ba_dir/manifest" 2>/dev/null || return 1
+  else
+    printf 'file %s 0 - %s\n' "$ba_n" "$1" >> "$ba_dir/manifest" 2>/dev/null || return 1
+  fi
+  ba_seen="$ba_seen$1|"
+}
+ba_key() { printf 'AM_BA key %s %s\n' "$@"; }
+# ba_one <編號> <目標> toml <表> <鍵> <值> ｜ ba_one <編號> <目標> json <點號路徑> <JSON 值>
+ba_one() {
+  ba_i=$1
+  ba_tok=$2
+  if [ "$ba_stop" = 1 ]; then ba_key "$ba_i" "skipped aborted"; return; fi
+  ba_f=$(ba_path "$ba_tok") || { ba_key "$ba_i" "skipped bad_target"; return; }
+  ba_d=$(dirname "$ba_f")
+  if [ -L "$ba_f" ] || [ -L "$ba_d" ]; then ba_key "$ba_i" "skipped symlink"; return; fi
+  [ -f "$ba_f" ] || { ba_key "$ba_i" "skipped file_missing"; return; }
+  if [ "$3" = json ] && [ -z "$ba_jq" ]; then ba_key "$ba_i" "manual no_jq"; return; fi
+  ba_tmp=$(mktemp "$ba_d/.am-baseline.XXXXXX" 2>/dev/null) || { ba_key "$ba_i" "skipped write_failed"; return; }
+  if [ "$3" = toml ]; then
+    AM_T=$4 AM_K=$5 AM_V=$6 /usr/bin/awk "$ba_awk" "$ba_f" > "$ba_tmp" 2>/dev/null
+    ba_rc=$?
+  else
+    "$ba_jq" -e --arg p "$4" 'def bl_h($ks): if ($ks | length) == 0 then true elif type == "object" and has($ks[0]) then (.[$ks[0]] | bl_h($ks[1:])) else false end; bl_h($p | split("."))' "$ba_f" >/dev/null 2>&1
+    case $? in
+      0) ba_rc=3 ;;
+      1) "$ba_jq" --arg p "$4" --argjson v "$5" 'setpath($p | split("."); $v)' "$ba_f" > "$ba_tmp" 2>/dev/null && ba_rc=0 || ba_rc=4 ;;
+      *) ba_rc=5 ;;
+    esac
+  fi
+  case $ba_rc in
+    0) ;;
+    3) rm -f "$ba_tmp"; ba_key "$ba_i" present; return ;;
+    5) rm -f "$ba_tmp"; ba_key "$ba_i" "skipped invalid_json"; return ;;
+    *) rm -f "$ba_tmp"; ba_key "$ba_i" "skipped conflict"; return ;;
+  esac
+  if ! ba_backup "$ba_tok" "$ba_f"; then
+    rm -f "$ba_tmp"
+    ba_stop=1
+    printf 'AM_BA error backup_failed\n'
+    ba_key "$ba_i" "skipped backup_failed"
+    return
+  fi
+  ba_m=$(ba_mode "$ba_f")
+  ba_sync "$ba_tmp"
+  [ "$ba_m" = - ] || chmod "$ba_m" "$ba_tmp" 2>/dev/null
+  if mv -f "$ba_tmp" "$ba_f" 2>/dev/null; then ba_key "$ba_i" applied; else rm -f "$ba_tmp"; ba_key "$ba_i" "skipped write_failed"; fi
+}

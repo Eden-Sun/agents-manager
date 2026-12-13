@@ -1,0 +1,90 @@
+
+printf 'AM_BK begin\n'
+bk_end() { printf 'AM_BK skipped %s\n' "$bk_skipped"; printf 'AM_BK end\n'; exit 0; }
+bk_skipped=0
+bk_id_ok() {
+  case "$1" in ????????T??????Z-????????-????-????-????-????????????) ;; *) return 1 ;; esac
+  bk_stamp=${1%%-*}
+  case "$bk_stamp" in *[!0123456789TZ]*) return 1 ;; esac
+  bk_uuid=${1#????????T??????Z-}
+  case "$bk_uuid" in *[!0123456789abcdef-]*) return 1 ;; esac
+  return 0
+}
+case "$HOME" in /*) ;; *) bk_skipped=1; bk_end ;; esac
+if ! ba_root_ok; then bk_skipped=1; bk_end; fi
+if [ -L "$ba_root" ]; then bk_skipped=1; bk_end; fi
+if [ ! -e "$ba_root" ]; then bk_end; fi
+if [ ! -d "$ba_root" ]; then bk_skipped=1; bk_end; fi
+for bk_dir in "$ba_root"/*; do
+  [ -e "$bk_dir" ] || [ -L "$bk_dir" ] || continue
+  bk_id=${bk_dir##*/}
+  bk_id_ok "$bk_id" || continue
+  bk_bad=0
+  if [ -L "$bk_dir" ] || [ ! -d "$bk_dir" ]; then bk_bad=1; fi
+  bk_files_dir="$bk_dir/files"
+  bk_manifest="$bk_dir/manifest"
+  if [ "$bk_bad" = 0 ] && { [ -L "$bk_files_dir" ] || [ ! -d "$bk_files_dir" ] || [ -L "$bk_manifest" ] || [ ! -f "$bk_manifest" ]; }; then bk_bad=1; fi
+  bk_header=0
+  bk_id_seen=0
+  bk_plan_seen=0
+  bk_count=0
+  bk_seen="|"
+  bk_file_ids="|"
+  bk_meta=""
+  if [ "$bk_bad" = 0 ]; then
+    set -f
+    while IFS= read -r bk_line || [ -n "$bk_line" ]; do
+      if [ "$bk_header" = 0 ]; then
+        [ "$bk_line" = "am-baseline-backup 1" ] || { bk_bad=1; break; }
+        bk_header=1
+        continue
+      fi
+      set -- $bk_line
+      [ $# -gt 0 ] || { bk_bad=1; break; }
+      case "$1" in
+        id)
+          [ $# -eq 2 ] && [ "$bk_id_seen" = 0 ] && [ "$2" = "$bk_id" ] || { bk_bad=1; break; }
+          bk_id_seen=1
+          ;;
+        plan_rev)
+          [ $# -eq 2 ] && [ "$bk_plan_seen" = 0 ] || { bk_bad=1; break; }
+          bk_plan_seen=1
+          ;;
+        file)
+          [ $# -eq 5 ] || { bk_bad=1; break; }
+          case "$2" in ''|*[!0-9]*) bk_bad=1 ;; esac
+          case "$3" in 0|1) ;; *) bk_bad=1 ;; esac
+          case "$4" in -|[0-7][0-7][0-7]) ;; *) bk_bad=1 ;; esac
+          ba_token_ok "$5" || bk_bad=1
+          case "$bk_file_ids" in *"|$2|"*) bk_bad=1 ;; esac
+          case "$bk_seen" in *"|$5|"*) bk_bad=1 ;; esac
+          [ "$bk_bad" = 0 ] || break
+          bk_file_ids="$bk_file_ids$2|"
+          bk_seen="$bk_seen$5|"
+          if [ "$3" = 1 ]; then
+            [ -L "$bk_files_dir/$2" ] && bk_bad=1
+            [ -f "$bk_files_dir/$2" ] || bk_bad=1
+          fi
+          bk_target=$(ba_path "$5") || bk_bad=1
+          bk_target_dir=${bk_target%/*}
+          if [ -L "$bk_target" ] || [ -L "$bk_target_dir" ] || [ ! -d "$bk_target_dir" ]; then bk_bad=1; fi
+          if [ -e "$bk_target" ] && [ ! -f "$bk_target" ]; then bk_bad=1; fi
+          [ "$bk_bad" = 0 ] || break
+          if [ "$3" = 1 ]; then bk_action=overwrite; else bk_action=delete; fi
+          bk_meta="$bk_meta"'AM_BK file '"$5"' '"$bk_action"'
+'
+          bk_count=$((bk_count + 1))
+          ;;
+        *) bk_bad=1; break ;;
+      esac
+    done < "$bk_manifest"
+    set +f
+  fi
+  if [ "$bk_bad" = 0 ] && [ "$bk_header" = 1 ] && [ "$bk_id_seen" = 1 ] && [ "$bk_plan_seen" = 1 ] && [ "$bk_count" -gt 0 ]; then
+    printf 'AM_BK backup %s\n' "$bk_id"
+    printf '%s' "$bk_meta"
+  else
+    bk_skipped=$((bk_skipped + 1))
+  fi
+done
+bk_end

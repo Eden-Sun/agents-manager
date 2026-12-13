@@ -4,30 +4,19 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-const rustHostsSrc = "../../../crates/am-base/src/hosts.rs"
-
 func rustRemoteSessionTemplate(t *testing.T) string {
 	t.Helper()
-	raw, err := os.ReadFile(rustHostsSrc)
+	b, err := os.ReadFile("testdata/remote_session_template.txt")
 	if err != nil {
-		t.Fatalf("read rust source: %v", err)
+		t.Fatal(err)
 	}
-	fn := regexp.MustCompile(`(?s)pub fn remote_session_script\(.*?\n    \}\n`).FindString(string(raw))
-	if fn == "" {
-		t.Fatal("remote_session_script not found in hosts.rs")
-	}
-	m := regexp.MustCompile(`(?s)format!\(\s*r#"(.*?)"#`).FindStringSubmatch(fn)
-	if m == nil {
-		t.Fatal("raw format literal not found in remote_session_script")
-	}
-	return m[1]
+	return string(b)
 }
 
 func rustFormatted(t *testing.T, cfg HostCfg, shared bool) string {

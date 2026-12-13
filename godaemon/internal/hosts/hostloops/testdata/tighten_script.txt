@@ -1,0 +1,18 @@
+B="$HOME/{root}/bots"
+[ -d "$B" ] || exit 0
+root_ok=1
+chmod 700 "$B" 2>/dev/null || root_ok=0
+seen=0
+for d in "$B"/*/; do
+[ -d "$d" ] || continue
+seen=1
+ok=$root_ok
+chmod 700 "$d" 2>/dev/null || ok=0
+for f in "$d"/*; do
+[ -e "$f" ] || continue
+chmod go-rwx "$f" 2>/dev/null || ok=0
+done
+if [ "$ok" = 1 ]; then printf 'AM_TIGHTENED\n'; else printf 'AM_TIGHTEN_FAILED\n'; fi
+done
+[ "$root_ok" = 1 ] || [ "$seen" = 1 ] || printf 'AM_TIGHTEN_FAILED\n'
+exit 0

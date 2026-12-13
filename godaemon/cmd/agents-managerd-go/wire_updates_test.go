@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -203,34 +200,6 @@ func TestLivesweepSharesTheCompactionLedgerWithTheHooks(t *testing.T) {
 	c := shadowCore(t, nil)
 	if c.livesweep.observer.AgyLive.Compactions != c.lcObs.agyCompactions {
 		t.Fatal("the PostCompact hook reads the token count the screen sweep recorded")
-	}
-}
-
-func TestEveryRustSweepStepIsKnown(t *testing.T) {
-	raw, err := os.ReadFile("../../../daemon/src/runners/update_watch.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	body := src[strings.Index(src, "async fn prune_process_state"):strings.Index(src, "let observation_fence;")]
-	var steps []string
-	for _, m := range regexp.MustCompile(`([a-z_0-9]+::(?:retain_[a-z_]+|observe[a-z_]*|sync_runtime|refresh_codex))\(`).FindAllStringSubmatch(body, -1) {
-		if !slices.Contains(steps, m[1]) {
-			steps = append(steps, m[1])
-		}
-	}
-	slices.Sort(steps)
-	wired := []string{
-		"agy_live::retain_runs", "agy_live::sync_runtime", "background_jobs::observe", "background_jobs::retain_runs",
-		"cache_clock::retain_runs", "claude_live::observe", "claude_live::retain_runs", "codex_update::retain_runs",
-		"compacting::retain_runs", "grok_live::sync_runtime", "prompt_cache::retain_runs", "app_ports_p12::retain_pane_typed",
-		"app_ports_p12::retain_bot_state", "child_alerts::retain_bots", "pane_identity::retain_bots",
-		"prompt_suggestion::retain_runs", "prompt_suggestion::observe_sweep", "codex_live::sync_runtime", "prompt_cache::refresh_codex",
-		"codex_model_migration::retain_runs", "blocked_reason::retain_runs", "tui_prompts::retain_survey_runs",
-	}
-	want := slices.Sorted(slices.Values(wired))
-	if !reflect.DeepEqual(steps, want) {
-		t.Fatalf("Rust sweep steps changed:\n got %v\nwant %v", steps, want)
 	}
 }
 

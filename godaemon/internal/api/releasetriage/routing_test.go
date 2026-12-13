@@ -22,7 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
-const s9Fixture = "../../../../crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md"
+const s9Fixture = "testdata/claude_2.1.276-278.md"
 
 const s9UI = "s9-ui-token"
 

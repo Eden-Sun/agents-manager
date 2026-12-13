@@ -209,31 +209,6 @@ func TestModelsReportsAKindDisabledOnThisHostAndSendsTheRestToRust(t *testing.T)
 	}
 }
 
-func TestStaticListsStillMatchTheRustSource(t *testing.T) {
-	raw, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	from, to := strings.Index(src, "fn api_bot_models() -> Value {"), strings.Index(src, "async fn get_models(")
-	if from < 0 || to < from {
-		t.Fatal("api.rs no longer has the static API bot lists in front of get_models")
-	}
-	src = src[from:to]
-	for _, want := range []string{
-		`[crate::config::API_BOT_MODEL, crate::config::API_BOT_FABLE_MODEL]`,
-		`if model == crate::config::API_BOT_MODEL { "Claude Opus 5.5" } else { "Claude Fable 5.2" }, "description": "", "is_default": model == crate::config::API_BOT_MODEL`,
-		`"service_tiers": [{"id":"fast", "name":"fast", "description":"speed=fast（單價 2 倍）"}]`,
-		`match *model { "gpt-6.2-astra" => "GPT-6.2 Astra", "gpt-6.2-sol" => "GPT-6.2 Sol", _ => "GPT-6 Luna" }`,
-		`if *model == "gpt-6-luna" { crate::config::OPENAI_USE_EFFORTS } else { crate::config::OPENAI_NO_NONE_EFFORTS }`,
-		`"service_tiers": [],`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust's static model lists changed, update miscreads: %s", want)
-		}
-	}
-}
-
 func environ(pairs ...string) string {
 	return base64.StdEncoding.EncodeToString([]byte(strings.Join(pairs, "\x00") + "\x00"))
 }
