@@ -109,3 +109,45 @@ func TestACutShortExchangeLeavesNeitherTheLocalNorTheRemoteRelayBehind(t *testin
 		})
 	}
 }
+
+func relayPID(t *testing.T, r *Relay) int {
+	t.Helper()
+	r.busy <- struct{}{}
+	defer func() { <-r.busy }()
+	if r.proc == nil || r.proc.cmd.Process == nil {
+		t.Fatal("the relay has no running process")
+	}
+	return r.proc.cmd.Process.Pid
+}
+
+func TestReplacingOrClearingTheRelayStopsTheOldRelayProcess(t *testing.T) {
+	for _, next := range []string{"cleared", "replaced"} {
+		t.Run(next, func(t *testing.T) {
+			sock := echoServer(t)
+			client := NewClient("/nonexistent/herdr.sock")
+			old := localRelay(sock)
+			client.SetRelay(old)
+			if _, err := client.Call("pane.read", map[string]any{}); err != nil {
+				t.Fatalf("call through the relay: %v", err)
+			}
+			pid := relayPID(t, old)
+			var fresh *Relay
+			if next == "replaced" {
+				fresh = localRelay(sock)
+			}
+			client.SetRelay(fresh)
+			defer client.relayClose()
+			waitGone(t, "the old relay process", pid)
+			got := old.Exchange(context.Background(), reqLine("late", "pane.read"), "late", time.Second)
+			if got.Sent {
+				t.Fatal("a relay taken off the client must not start a new process")
+			}
+			old.busy <- struct{}{}
+			left := old.proc
+			<-old.busy
+			if left != nil {
+				t.Fatal("a relay taken off the client must not keep a process")
+			}
+		})
+	}
+}

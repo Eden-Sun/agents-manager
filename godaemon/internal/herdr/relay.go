@@ -41,6 +41,7 @@ type Relay struct {
 	busy          chan struct{}
 	proc          *relayProc
 	proven        bool
+	closed        bool
 	disabledUntil time.Time
 }
 
@@ -67,6 +68,9 @@ func (r *Relay) Exchange(ctx context.Context, line, expectID string, timeout tim
 		return notSent(errors.New("herdr relay busy"))
 	}
 	defer func() { <-r.busy }()
+	if r.closed {
+		return notSent(errors.New("herdr relay closed"))
+	}
 	if time.Now().Before(r.disabledUntil) {
 		return notSent(errors.New("herdr relay disabled for now"))
 	}
@@ -240,6 +244,7 @@ func SSHArgv(sshOpts []string, target, remoteSock string) []string {
 
 func (r *Relay) Close() {
 	r.busy <- struct{}{}
+	r.closed = true
 	r.drop()
 	<-r.busy
 }
