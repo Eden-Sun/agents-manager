@@ -2,18 +2,11 @@ package store
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
-
-var spaces = regexp.MustCompile(`\s+`)
-
-func collapse(s string) string {
-	return strings.TrimSpace(spaces.ReplaceAllString(s, " "))
-}
 
 func TestDueForSQLFragments(t *testing.T) {
 	t.Parallel()

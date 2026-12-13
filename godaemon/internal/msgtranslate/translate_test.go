@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -25,8 +24,7 @@ const (
 )
 
 var (
-	bg           = context.Background()
-	continuation = regexp.MustCompile(`\\\n\s*`)
+	bg = context.Background()
 )
 
 type liveClock struct {

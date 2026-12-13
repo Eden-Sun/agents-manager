@@ -39,7 +39,7 @@ SH
 chmod +x "$tmp/fake/go"
 run_check() {
     rc=0
-    env -u AGM_GO_REMOTE AGM_GO_REMOTE_ENV=/dev/null PATH="$tmp/fake:$sysbin" HOME="$tmp/home" "$BASH" "$ROOT/scripts/check.sh" go >"$tmp/out.log" 2>&1 || rc=$?
+    env -u AGM_GO_REMOTE AGM_GO_REMOTE_ENV=/dev/null PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" "$BASH" "$ROOT/scripts/check.sh" go >"$tmp/out.log" 2>&1 || rc=$?
 }
 export FAKE_FAIL_NAME=""
 

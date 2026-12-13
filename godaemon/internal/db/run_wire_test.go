@@ -3,96 +3,11 @@ package db_test
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
-
-func splitTopLevel(s string, sep byte) []string {
-	var parts []string
-	depth := 0
-	inStr := false
-	start := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if inStr {
-			if c == '\\' && i+1 < len(s) {
-				i++
-				continue
-			}
-			if c == '"' {
-				inStr = false
-			}
-			continue
-		}
-		switch c {
-		case '"':
-			inStr = true
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			if depth > 0 {
-				depth--
-			}
-		default:
-			if c == sep && depth == 0 {
-				parts = append(parts, strings.TrimSpace(s[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	if tail := strings.TrimSpace(s[start:]); tail != "" {
-		parts = append(parts, tail)
-	}
-	return parts
-}
-
-func extractSerdeAttrBodies(line string) []string {
-	var out []string
-	rest := line
-	for {
-		idx := strings.Index(rest, "serde(")
-		if idx < 0 {
-			break
-		}
-		start := idx + len("serde(")
-		depth := 1
-		inStr := false
-		end := -1
-		for i := start; i < len(rest); i++ {
-			c := rest[i]
-			if inStr {
-				if c == '\\' && i+1 < len(rest) {
-					i++
-					continue
-				}
-				if c == '"' {
-					inStr = false
-				}
-				continue
-			}
-			if c == '"' {
-				inStr = true
-			} else if c == '(' {
-				depth++
-			} else if c == ')' {
-				depth--
-				if depth == 0 {
-					end = i
-					break
-				}
-			}
-		}
-		if end < 0 {
-			break
-		}
-		out = append(out, rest[start:end])
-		rest = rest[end+1:]
-	}
-	return out
-}
 
 func TestWireRunJSONKeysAreTheExpectedSet(t *testing.T) {
 	t.Parallel()

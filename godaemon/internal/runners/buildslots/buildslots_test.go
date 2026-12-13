@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -260,13 +259,4 @@ func TestThePushWaitsFiveSecondsAndStopsAtShutdown(t *testing.T) {
 	if len(ev.sent) != 2 {
 		t.Fatalf("one push every five seconds: %d", len(ev.sent))
 	}
-}
-
-func read(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
