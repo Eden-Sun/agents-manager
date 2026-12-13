@@ -29,8 +29,8 @@ func serve(ep endpoint) http.Handler {
 		d := *deps.Current()
 		rw, err := db.SharedRW(d.DataDir)
 		if err != nil {
-			slog.Warn("lineage 寫入池開不起來，轉給 Rust", "error", err)
-			deps.Proxy(w, r)
+			slog.Warn("lineage 寫入池開不起來", "error", err)
+			deps.Fail(w, r, err)
 			return
 		}
 		body, e, forward := ep(call{r: r, d: d, rw: rw, projectID: r.PathValue("id")})

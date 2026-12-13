@@ -89,7 +89,7 @@ func init() {
 
 func (ep endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !deps.CanEmit() {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	if !axumbody.Path(w, r, ep.param) {
@@ -101,8 +101,8 @@ func (ep endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	rw, err := db.SharedRW(deps.Current().DataDir)
 	if err != nil {
-		slog.Warn("prefs 寫入池開不起來，轉給 Rust", "error", err)
-		deps.Proxy(w, r)
+		slog.Warn("prefs 寫入池開不起來", "error", err)
+		deps.Fail(w, r, err)
 		return
 	}
 	host := localHost

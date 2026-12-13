@@ -109,7 +109,7 @@ func mark(ctx context.Context, d deps.Deps, rw *sql.DB, botID string, in markIn)
 func serve(w http.ResponseWriter, r *http.Request) {
 	d := *deps.Current()
 	if !deps.CanEmit() {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	var in markIn
@@ -119,8 +119,8 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	rw, err := db.SharedRW(d.DataDir)
 	if err != nil {
-		slog.Warn("readmarks 寫入池開不起來，轉給 Rust", "error", err)
-		deps.Proxy(w, r)
+		slog.Warn("readmarks 寫入池開不起來", "error", err)
+		deps.Fail(w, r, err)
 		return
 	}
 	out, advanced, e := mark(r.Context(), d, rw, id, in)

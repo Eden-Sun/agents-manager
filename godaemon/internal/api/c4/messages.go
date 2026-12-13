@@ -287,7 +287,7 @@ func queryRows[T any](ctx context.Context, d *sql.DB, query string, args []any, 
 }
 
 func forwardMessages(w http.ResponseWriter, r *http.Request) {
-	deps.Proxy(w, r)
+	deps.NotWired(w, r)
 }
 
 func conversationOf(ctx context.Context, d *sql.DB, botID string) (string, error) {

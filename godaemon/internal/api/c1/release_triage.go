@@ -37,7 +37,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := triageledger.List(ctx, st.DB, kind, version)
 	if err != nil {
-		deps.Proxy(w, r)
+		deps.Fail(w, r, err)
 		return
 	}
 
@@ -46,7 +46,11 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 		if p.Kind == auth.Bot {
 			all, decided, err = triageledger.SeesAll(ctx, st.DB, caller)
 		}
-		if err != nil || !decided {
+		if err != nil {
+			deps.Fail(w, r, err)
+			return
+		}
+		if !decided {
 			deps.Proxy(w, r)
 			return
 		}
@@ -58,7 +62,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 				}
 				ours, err := triageledger.BotWithin(ctx, st.DB, caller, *row.AssignedBotID)
 				if err != nil {
-					deps.Proxy(w, r)
+					deps.Fail(w, r, err)
 					return
 				}
 				if ours {
@@ -71,7 +75,7 @@ func getReleaseTriage(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := config.Load(st.DataDir)
 	if err != nil {
-		deps.Proxy(w, r)
+		deps.Fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

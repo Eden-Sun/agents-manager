@@ -31,7 +31,7 @@ func BotReadStaysOnRust(r *http.Request) bool {
 func service(w http.ResponseWriter, r *http.Request) (*schedules.API, bool) {
 	wired := current.Load()
 	if deps.Current() == nil || wired == nil {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return nil, false
 	}
 	return wired.api, axumbody.Path(w, r, "id")
@@ -54,7 +54,7 @@ func keepBody(r *http.Request) (restore func()) {
 func writeBaseErr(w http.ResponseWriter, r *http.Request, e *apierr.Error, restore func()) {
 	if schedules.IsBaseNotPorted(e) {
 		restore()
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	e.Write(w)

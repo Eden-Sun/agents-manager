@@ -44,7 +44,7 @@ func init() {
 func service(w http.ResponseWriter, r *http.Request) (*releasetriage.Service, bool) {
 	s := current.Load()
 	if deps.Current() == nil || s == nil {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return nil, false
 	}
 	return s, true
@@ -157,7 +157,7 @@ func postVerdicts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.AnalysisGap() != "" {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	var sub triageledger.Submission
@@ -272,7 +272,7 @@ func postAuto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.AnalysisGap() != "" {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	var in autoIn
@@ -299,7 +299,7 @@ func postPublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.AnalysisGap() != "" {
-		deps.Proxy(w, r)
+		deps.NotWired(w, r)
 		return
 	}
 	var in publishIn
