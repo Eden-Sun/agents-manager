@@ -7,4 +7,6 @@ var goOnlyRoutes = map[string]bool{
 	"POST /api/bots/{}/answer-prompt":   true,
 	"GET /api/bots/{id}/answer-prompt":  true,
 	"POST /api/bots/{id}/answer-prompt": true,
+	"POST /api/turns/{}/send-now":       true,
+	"POST /api/turns/{id}/send-now":     true,
 }

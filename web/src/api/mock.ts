@@ -1537,6 +1537,7 @@ export class MockTransport implements Transport {
 
     if (method === 'POST' && seg[0] === 'turns' && seg[2] === 'abandon') return this.abandon(seg[1])
     if (method === 'POST' && seg[0] === 'turns' && seg[2] === 'withdraw') return this.withdraw(seg[1])
+    if (method === 'POST' && seg[0] === 'turns' && seg[2] === 'send-now') return this.sendTurnNow(seg[1], b)
 
     throw new ApiError(404, { reason: `mock: no route for ${method} ${rawPath}` }, 'not found')
   }
@@ -4381,6 +4382,22 @@ export class MockTransport implements Transport {
       incomplete: 0,
     })
     return { text: userMessage?.content ?? '', attachments }
+  }
+
+  private sendTurnNow(turnId: string, b: Rec) {
+    const turn = this.turns.find((t) => t.id === turnId)
+    if (!turn) throw new ApiError(404, { error: 'not_found', what: 'turn' }, 'not found')
+    const userMessage = this.messages.find((message) => message.turn_id === turnId && message.role === 'user')
+    if (turn.status !== 'queued' || turn.awaits_idle !== 1 || (turn.queue_class ?? 'user') !== 'user' || userMessage?.relay_from) {
+      throw new ApiError(409, { error: 'conflict', reason: 'turn_not_queued', turn_id: turnId, status: turn.status }, 'conflict')
+    }
+    const run = this.activeRun(turn.bot_id)
+    if (!run || run.id !== b.expect_run_id) {
+      throw new ApiError(409, { error: 'conflict', reason: 'superseded_run', turn_id: turnId, expected_run_id: b.expect_run_id, run_id: run?.id }, 'conflict')
+    }
+    this.updateTurn(turn, { status: 'failed', delivery: 'failed', completed_at: now() })
+    this.addMessage({ conversation_id: turn.conversation_id, turn_id: turn.id, bot_id: turn.bot_id, role: 'system', content: '改成現在插入：這一則不再排隊，改用插隊送出，送出的是下面那一則。', source: 'system', incomplete: 0 })
+    return this.prompt(turn.bot_id, { text: userMessage?.content ?? '', send_now: true, client_request_id: ulid('sendnow') })
   }
 
   private abandon(turnId: string) {
