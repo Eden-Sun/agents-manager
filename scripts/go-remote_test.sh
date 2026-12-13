@@ -28,7 +28,7 @@ sysbin="$(dirname "$(command -v tar)")"
 
 repo="$tmp/repo"
 mkdir -p "$repo/scripts" "$repo/godaemon/assets" "$repo/docs"
-cp scripts/go-remote.sh scripts/check.sh "$repo/scripts/"
+cp scripts/go-remote.sh scripts/check.sh scripts/race-shards.sh "$repo/scripts/"
 (
     cd "$repo"
     git init -q

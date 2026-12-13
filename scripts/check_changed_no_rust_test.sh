@@ -7,7 +7,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-no-rust.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
 fx="$tmp/repo"
 mkdir -p "$fx/scripts" "$fx/web" "$fx/godaemon" "$fx/bin" "$tmp/home"
-for f in check.sh ci-changed-parts.sh ci-daemon-filters.sh ci-rules.tsv check-go-affected.sh web-test-shards.sh wait-load.sh; do
+for f in check.sh race-shards.sh ci-changed-parts.sh ci-daemon-filters.sh ci-rules.tsv check-go-affected.sh web-test-shards.sh wait-load.sh; do
     cp "$ROOT/scripts/$f" "$fx/scripts/"
 done
 printf '#!/usr/bin/env bash\necho mount >>"$AM_TEST_MOUNT_LOG"\nexit "${AM_TEST_MOUNT_RC:-0}"\n' >"$fx/scripts/rust_test_mount_test.sh"
@@ -29,9 +29,19 @@ SH
 for tool in bun bunx; do
     printf '#!/usr/bin/env bash\necho "%s $*" >>"$AM_TEST_WEB_LOG"\nexit "${AM_TEST_WEB_RC:-0}"\n' "$tool" >"$fx/bin/$tool"
 done
-for tool in go gofmt staticcheck exhaustive x86_64-w64-mingw32-gcc; do
+for tool in gofmt staticcheck exhaustive x86_64-w64-mingw32-gcc; do
     printf '#!/usr/bin/env bash\necho "%s $*" >>"$AM_TEST_GO_LOG"\n' "$tool" >"$fx/bin/$tool"
 done
+cat >"$fx/bin/go" <<'SH'
+#!/usr/bin/env bash
+echo "go $*" >>"$AM_TEST_GO_LOG"
+case "$*" in
+    "list ./cmd/agents-managerd-go/") echo "example.com/main/cmd/agents-managerd-go" ;;
+    "list ./...") printf '%s\n' "example.com/main/cmd/agents-managerd-go" "example.com/main/internal/a" ;;
+    *"test -list"*) printf '%s\n' TestA TestB TestC TestD TestE ;;
+esac
+exit 0
+SH
 for tool in rustc rustup; do cp "$fx/bin/cargo" "$fx/bin/$tool"; done
 chmod +x "$fx/bin/"*
 

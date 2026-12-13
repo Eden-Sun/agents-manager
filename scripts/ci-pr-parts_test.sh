@@ -113,7 +113,7 @@ assert 'workflow_dispatch:' in text and 'schedule:' in text
 PY
 fx="$tmp/webfx"
 mkdir -p "$fx/scripts" "$fx/web" "$fx/bin"
-cp "$repo/scripts/check.sh" "$fx/scripts/"
+cp "$repo/scripts/check.sh" "$repo/scripts/race-shards.sh" "$fx/scripts/"
 cp "$repo/scripts/web-test-shards.sh" "$fx/scripts/"
 cat > "$fx/bin/bun" <<'SH'
 #!/bin/bash

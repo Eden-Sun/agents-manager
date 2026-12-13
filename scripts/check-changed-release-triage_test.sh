@@ -8,6 +8,7 @@ trap '/bin/rm -rf "$tmp"' EXIT
 repo="$tmp/repo"
 mkdir -p "$repo/scripts" "$repo/web" "$tmp/bin"
 cp "$ROOT/scripts/check.sh" "$repo/scripts/check.sh"
+cp "$ROOT/scripts/race-shards.sh" "$repo/scripts/race-shards.sh"
 printf '#!/bin/bash\ncat >/dev/null\necho daemon\n' > "$repo/scripts/ci-changed-parts.sh"
 printf '#!/bin/bash\ncat >/dev/null\necho __daemon_release_triage_submission__\n' > "$repo/scripts/ci-daemon-filters.sh"
 cat > "$tmp/bin/git" <<'SH'
