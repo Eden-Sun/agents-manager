@@ -109,6 +109,17 @@ func captureWarnings(t *testing.T) func(needle string) int {
 	return func(needle string) int { return strings.Count(buf.String(), needle) }
 }
 
+func forgetHostBaselineWarnings(t *testing.T) {
+	t.Helper()
+	forget := func() {
+		hostBaselineSeen.Lock()
+		clear(hostBaselineSeen.m)
+		hostBaselineSeen.Unlock()
+	}
+	forget()
+	t.Cleanup(forget)
+}
+
 func writeConfig(t *testing.T, dir, text string) string {
 	t.Helper()
 	path := filepath.Join(dir, "config.toml")
@@ -119,6 +130,7 @@ func writeConfig(t *testing.T, dir, text string) string {
 }
 
 func TestHostBaselineWarningsComeFromEveryFileReadOncePerProcess(t *testing.T) {
+	forgetHostBaselineWarnings(t)
 	count := captureWarnings(t)
 	ctx := context.Background()
 	orphan := func(host string) string { return "[host_baseline.sync]\n" + host + " = 'ask'\n" }
