@@ -5,11 +5,16 @@ import (
 )
 
 type MuseAPICfg struct {
-	Enabled    bool   `toml:"enabled"`
-	KeyFile    string `toml:"key_file"`
-	SmallModel string `toml:"small_model"`
+	Enabled  bool   `toml:"enabled"`
+	KeyFile  string `toml:"key_file"`
+	AutoStop bool   `toml:"auto_stop"`
+	StopAt   string `toml:"stop_at"`
+}
+
+func defaultMuseAPICfg() MuseAPICfg {
+	return MuseAPICfg{AutoStop: true, StopAt: ports.MuseAPIStopAtDefault}
 }
 
 func (c MuseAPICfg) ToPort() ports.MuseAPIConfig {
-	return ports.MuseAPIConfig{Enabled: c.Enabled, KeyFile: c.KeyFile, SmallModel: c.SmallModel}
+	return ports.MuseAPIConfig{Enabled: c.Enabled, KeyFile: c.KeyFile, AutoStop: c.AutoStop, StopAt: c.StopAt}
 }

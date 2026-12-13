@@ -308,6 +308,13 @@ func (d Deps) prepareMuseAPI(ctx context.Context, bot db.Bot, host string, h Hos
 	if err != nil || !snap.MuseAPI.Enabled || strings.TrimSpace(snap.MuseAPI.KeyFile) == "" {
 		return errors.New("muse-ember-1.1-api 需要先在設定啟用 [muse_api] 並提供 key_file")
 	}
+	now := time.Now()
+	if d.Clock != nil {
+		now = d.Clock.Now()
+	}
+	if due, _, atText := muse.AutoStopDue(snap.MuseAPI, now); due {
+		return errors.New(muse.AutoStopStartMessage(atText))
+	}
 	env[muse.ConfigHomeVar] = muse.APIConfigHome(home)
 	if err := (muse.Shadow{Exec: d.Exec}).EnsureShadow(ctx, h.Fence, env, home); err != nil {
 		logger.Warn("muse API shadow dirs could not be prepared", "host", host, "error", err)

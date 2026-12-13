@@ -38,4 +38,5 @@ var lifeLoops = map[string]string{
 	"hook-spool-scanner": "W1C",
 	"keep-warm":          "W1E",
 	"codex-live":         "W1B",
+	"meta-api-autostop":  "W1A",
 }
