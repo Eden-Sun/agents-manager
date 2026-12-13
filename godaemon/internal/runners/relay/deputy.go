@@ -352,7 +352,7 @@ func (d *Deps) redirect(ctx context.Context, managerID, deputyID string, after u
 				return err
 			}
 			moved, err = execN(ctx, q, sqlRedirectMove, deputyID, managerID, db.Now(), c.id, managerID, managerID)
-			if err != nil || moved != 1 || prior == nil || !strings.HasPrefix(*prior, capUnreadablePrefix) {
+			if err != nil || moved != 1 || prior == nil || !isCapMarked(*prior) {
 				return err
 			}
 			_, err = q.ExecContext(ctx, "UPDATE relay_requests SET error=? WHERE id=?", *prior, c.id)

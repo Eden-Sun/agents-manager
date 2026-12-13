@@ -407,7 +407,7 @@ func TestCapUnreadableWarningMarkerSurvivesDeputyRedirect(t *testing.T) {
 		t.Fatalf("not redirected: %s", to)
 	}
 	got := f.str("SELECT error FROM relay_requests WHERE id=?", id)
-	if got == nil || *got != capUnreadablePrefix+"previous error" {
+	if since, rest, ok := splitCapMarker(*got); got == nil || !ok || since == "" || rest != "previous error" {
 		t.Fatalf("error=%v", got)
 	}
 	if err := CapReadable(f.ctx, f.store, id); err != nil {

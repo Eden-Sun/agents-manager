@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -114,12 +115,16 @@ func (f *fakeInbox) count(key string) int {
 }
 
 type fakeAPIBots struct {
-	failure *string
-	reached bool
-	starts  int
+	failure    *string
+	reached    bool
+	unreadable bool
+	starts     int
 }
 
 func (f *fakeAPIBots) TotalCapReached(context.Context, string) (bool, string, string, error) {
+	if f.unreadable {
+		return false, "", "", errors.New("cap settings unreadable")
+	}
 	return f.reached, "$5", "$6", nil
 }
 
