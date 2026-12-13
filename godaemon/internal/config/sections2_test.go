@@ -132,6 +132,7 @@ func TestHostBaselineAnAbsentTableIsOffEverywhere(t *testing.T) {
 }
 
 func TestHostBaselineUnknownKeysAutoAndBadValuesLoadWithOneWarningEach(t *testing.T) {
+	forgetHostBaselineWarnings(t)
 	text := "[[hosts]]\nname = 'mac_builder'\nssh = 'mac_builder'\n\n[[hosts]]\nname = 'box2'\nssh = 'b'\n\n[host_baseline.sync]\nlocal = 'auto'\nmac_builder = 'yes'\ngone-host = 'ask'\nbox2 = 'off'\n"
 	cfg := mustParse(t, text)
 	if u, _ := unknownKeys([]byte(text)); len(u) != 0 {
