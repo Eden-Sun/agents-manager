@@ -27,7 +27,6 @@ const (
 	FileSlots       = 4
 	defaultLsof     = "/usr/sbin/lsof"
 	walkMaxDepth    = 32
-	agyOutboxPrefix = "agy-images/"
 	shareKeepDays   = 14
 )
 
@@ -190,29 +189,8 @@ func HexBytes(hex string) []byte {
 }
 
 func agyOutboxName(name string) bool {
-	rest, ok := strings.CutPrefix(name, agyOutboxPrefix)
-	if !ok {
-		return false
-	}
-	i := strings.LastIndexByte(rest, '.')
-	if i < 0 {
-		return false
-	}
-	sha, ext := rest[:i], rest[i+1:]
-	if len(sha) != 64 {
-		return false
-	}
-	for j := 0; j < len(sha); j++ {
-		c := sha[j]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	switch ext {
-	case "jpg", "png", "gif", "webp":
-		return true
-	}
-	return false
+	_, _, ok := outbox.AgyOutboxName(name)
+	return ok
 }
 
 type Entry struct {

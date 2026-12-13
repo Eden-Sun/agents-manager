@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -236,11 +237,21 @@ func TestListMissingOutboxIsEmptyNotUntrusted(t *testing.T) {
 	}
 }
 
-func TestAgyImagesDirectoryForcesFallback(t *testing.T) {
+func TestAgyImageNamesAreLeftOutOfTheLocalListingLikeRust(t *testing.T) {
 	dataDir, outboxDir := setup(t)
+	sha := strings.Repeat("a", 64)
+	write(t, filepath.Join(outboxDir, "agy-images", sha+".png"), "png")
 	write(t, filepath.Join(outboxDir, "agy-images", "x.png"), "png")
-	if _, ok := ListLocal(dataDir, "bot1", time.Now().Unix()); ok {
-		t.Fatal("agy-images directory listed locally")
+	l, ok := ListLocal(dataDir, "bot1", time.Now().Unix())
+	if !ok {
+		t.Fatal("outbox with an agy-images directory not listed")
+	}
+	var names []string
+	for _, f := range l.Files {
+		names = append(names, f["name"].(string))
+	}
+	if !slices.Contains(names, "agy-images/x.png") || slices.Contains(names, "agy-images/"+sha+".png") {
+		t.Fatalf("names = %v", names)
 	}
 }
 

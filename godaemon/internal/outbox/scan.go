@@ -22,7 +22,6 @@ type scanned struct {
 type walker struct {
 	seen  int
 	files []scanned
-	agy   bool
 }
 
 func (w *walker) walk(dir *os.File, prefix string, depth int) {
@@ -48,11 +47,10 @@ func (w *walker) walk(dir *os.File, prefix string, depth int) {
 			if c := e.Changed.Unix(); c > landed {
 				landed = c
 			}
-			w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed})
-		} else if e.IsDir && depth < walkMaxDepth && utf8.ValidString(e.Name) {
-			if depth == 0 && e.Name == "agy-images" {
-				w.agy = true
+			if _, _, agy := AgyOutboxName(prefix + e.Name); !agy {
+				w.files = append(w.files, scanned{name: prefix + e.Name, size: e.Size, modified: modified, landed: landed})
 			}
+		} else if e.IsDir && depth < walkMaxDepth && utf8.ValidString(e.Name) {
 			subs = append(subs, sub{name: e.Name, prefix: prefix + e.Name + "/"})
 		}
 		return true
@@ -87,12 +85,9 @@ func fileWithheld(dir *os.File, name string) bool {
 	return contentIsWithheld(head[:n])
 }
 
-func scan(dir *os.File, now int64) ([]map[string]any, bool) {
+func scan(dir *os.File, now int64) []map[string]any {
 	w := &walker{}
 	w.walk(dir, "", 0)
-	if w.agy {
-		return nil, false
-	}
 	files := w.files
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].landed != files[j].landed {
@@ -114,7 +109,7 @@ func scan(dir *os.File, now int64) ([]map[string]any, bool) {
 			"remaining_secs": saturating(expires - now),
 		})
 	}
-	return out, true
+	return out
 }
 
 func saturating(v int64) int64 {
