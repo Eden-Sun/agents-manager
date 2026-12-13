@@ -402,6 +402,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		statusline := shellJoin(StatuslineParts(parts("claude")))
 		timeZone := d.agentsConfig(ctx).TimeZone()
 		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+		withAcceptEditsMvAllow(settings, bot)
 		withKillGuard(settings, cmd)
 		if d.InterruptHook(ctx, localHost) {
 			withInterruptHook(settings, cmd)
