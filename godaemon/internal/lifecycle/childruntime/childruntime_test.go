@@ -3,7 +3,6 @@ package childruntime
 import (
 	"context"
 	"database/sql"
-	"os"
 	"strings"
 	"testing"
 
@@ -124,15 +123,5 @@ func TestAWriteThatFailsIsReportedSoTheCallerLeavesTheRuntimeAlone(t *testing.T)
 	}
 	if len(e.events) != 0 {
 		t.Fatalf("events = %v", e.events)
-	}
-}
-
-func TestTheSQLIsTakenVerbatimFromRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-base/src/child_runtime.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(strings.Fields(string(raw)), " "), strings.Join(strings.Fields(sqlFollow), " ")) {
-		t.Errorf("not in child_runtime.rs: %s", sqlFollow)
 	}
 }

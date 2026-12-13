@@ -3,7 +3,6 @@ package owed
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -26,8 +25,6 @@ var (
 )
 
 var testCtx = db.WithWriteTxBudget(context.TODO(), 30*time.Second)
-
-const rustFile = "../../../../crates/am-lifecycle/src/lifecycle/owed_delivery.rs"
 
 const seed = `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
@@ -553,18 +550,8 @@ func TestNewRefusesNilDeps(t *testing.T) {
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
 
-func TestOwedSQLMatchesTheRustSource(t *testing.T) {
+func TestDeliverySQLPinned(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile(rustFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, s := range []string{runOfTurnSQL, convOfTurnSQL, `"UPDATE turns SET delivery=? WHERE id=?{only_pending}"`, `" AND delivery='pending'"`, SlotTakenNote, UncommittedError, uncommittedMsg} {
-		if !strings.Contains(src, s) {
-			t.Fatalf("與 Rust 原始碼不一致：%q", s)
-		}
-	}
 	eq(t, setDeliverySQL+onlyPendingSQL, "UPDATE turns SET delivery=? WHERE id=? AND delivery='pending'")
 }
 

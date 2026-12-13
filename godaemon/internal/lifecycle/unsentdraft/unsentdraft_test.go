@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -459,16 +458,4 @@ func TestALongCodexDispatchIsRecoveredWithOneDurableEnter(t *testing.T) {
 	want(t, f.resends(), "1", "resends")
 	want(t, len(f.pane.composer), 0, "composer")
 	want(t, f.turn().Status, "in_flight", "status")
-}
-
-func TestUnsentDraftSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{sqlClaimResend, sqlRefundResend} {
-		if !strings.Contains(string(raw), `"`+q+`"`) {
-			t.Errorf("db.rs no longer has %q", q)
-		}
-	}
 }

@@ -759,20 +759,6 @@ func TestASendNowThatFellThroughIsClosedAndLabelled(t *testing.T) {
 	}
 }
 
-func TestOrchestratorSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"prompt.rs")
-	head, _, _ := strings.Cut(directTurnSQL, "WHERE EXISTS")
-	requireSQL(t, src, head)
-	requireSQL(t, src, "SELECT 1 FROM runs\n               WHERE id = ? AND bot_id = ? AND state = 'running'\n                 AND pane_id IS ? AND herdr_session IS ? AND native_session_id IS ?")
-	requireSQL(t, src, directMsgSQL)
-	requireSQL(t, src, relayDispatchMsg)
-	requireSQL(t, src, sendNowCommitMsg)
-	requireSQL(t, src, "SELECT * FROM turns WHERE conversation_id=? AND delivery='unknown' AND status='in_flight' LIMIT 1")
-	grant := rustSource(t, rustDir+"relay_grant.rs")
-	requireSQL(t, grant, `"(SELECT {} FROM (SELECT ? AS f, ? AS t, ? AS a) ra)", relay_allowed_sql("ra.f", "ra.t", "ra.a")`)
-}
-
 func TestNewOrchestratorRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewOrchestrator(OrchestratorDeps{})

@@ -487,19 +487,6 @@ func TestColdResumeAcceptMarksTheRunIdleOnceTheComposerIsEmpty(t *testing.T) {
 	eq(t, fetchRun(t, e.store, "r").AgentStatus, "idle")
 }
 
-func TestColdResumeSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"claude_resume_menu.rs")
-	requireSQL(t, src, supervisorRoleExistSQL)
-	requireSQL(t, src, coldResumeIdleSQL)
-	requireSQL(t, src, `"ops_alert:daemon:claude_cold_resume_stuck:{}"`)
-	requireSQL(t, src, coldResumeStuckDetail)
-	requireSQL(t, src, coldResumeStuckAction)
-	for _, r := range []string{reasonNoPane, reasonReadUntrusted, reasonCursorNotOnResume, reasonAuthorityChanged, reasonScreenChanged, reasonStillShown} {
-		requireSQL(t, src, `"`+r+`"`)
-	}
-}
-
 func TestNewResumeMenuRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewResumeMenu(ResumeMenuDeps{})

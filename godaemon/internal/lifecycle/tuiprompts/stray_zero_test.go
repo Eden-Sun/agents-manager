@@ -7,10 +7,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
 
-const fixtureSurveyStray = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.332-survey-stray-zero.txt"
+const fixtureSurveyStray = "testdata/claude-2.1.332-survey-stray-zero.txt"
 
 func TestTheRealNBSPZeroUnderA2132SurveyIsAStrayZero(t *testing.T) {
-	stray := mustRustFixture(fixtureSurveyStray)
+	stray := mustFixture(fixtureSurveyStray)
 	if !strings.Contains(stray, "❯ 0\n") {
 		t.Fatal("fixture must contain the NBSP zero row")
 	}
@@ -23,7 +23,7 @@ func TestTheRealNBSPZeroUnderA2132SurveyIsAStrayZero(t *testing.T) {
 }
 
 func TestAPlainSpaceZeroIsAStrayZeroAndTheEmptyComposerIsNot(t *testing.T) {
-	stray := mustRustFixture(fixtureSurveyStray)
+	stray := mustFixture(fixtureSurveyStray)
 	if !StrayZeroUnderSurvey(strings.Replace(stray, "❯ 0", "❯ 0", 1)) {
 		t.Error("plain-space zero should be a stray zero")
 	}
@@ -37,7 +37,7 @@ func TestAPlainSpaceZeroIsAStrayZeroAndTheEmptyComposerIsNot(t *testing.T) {
 }
 
 func TestTextTheUserTypedIsNeverAStrayZero(t *testing.T) {
-	stray := mustRustFixture(fixtureSurveyStray)
+	stray := mustFixture(fixtureSurveyStray)
 	for _, typed := range []string{"❯ 0abc", "❯ hi0", "❯ 00", "❯ 10", "❯ 0 0", "❯ abc"} {
 		if StrayZeroUnderSurvey(strings.Replace(stray, "❯ 0", typed, 1)) {
 			t.Errorf("%q should not be a stray zero", typed)
@@ -58,7 +58,7 @@ func TestAQuotedSurveyAboveAComposerHoldingZeroIsNotAStrayZero(t *testing.T) {
 }
 
 func TestASurveyOverAnEmptyComposerDoesNotBlockTyping(t *testing.T) {
-	stray := mustRustFixture(fixtureSurveyStray)
+	stray := mustFixture(fixtureSurveyStray)
 	empty := strings.Replace(stray, "❯ 0", "❯ ", 1)
 	if composer.BoxStateFor("claude", empty) != composer.BoxEmpty {
 		t.Error("a survey over an empty composer should read Empty")
@@ -69,7 +69,7 @@ func TestASurveyOverAnEmptyComposerDoesNotBlockTyping(t *testing.T) {
 }
 
 func TestTheRealNBSPSurveyComposerShapeStillRecognised(t *testing.T) {
-	plain := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-feedback-survey.txt")
+	plain := mustFixture("testdata/claude-2.1.281-feedback-survey.txt")
 	if !IsFeedbackSurvey(plain) {
 		t.Fatal("plain 2.1.281 survey should be recognised")
 	}

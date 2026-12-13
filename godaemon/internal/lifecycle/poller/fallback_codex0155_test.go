@@ -10,7 +10,7 @@ import (
 
 func fixtureText(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fixtures/" + name)
+	raw, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

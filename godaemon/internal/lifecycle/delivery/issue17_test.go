@@ -465,7 +465,7 @@ func TestABoxThatLostTheHeadIsClearedAndNeverSubmitted(t *testing.T) {
 func TestALongPromptInAShortBoxIsSentWhole(t *testing.T) {
 	r := pasteRig(t, "claude", 1024)
 	r.lp.rows = u32(26)
-	text := rustFixture(t, "claude-2.1.280-paste-rows26-box8-7k.sent")
+	text := fixture(t, "claude-2.1.280-paste-rows26-box8-7k.sent")
 	eq(t, len([]rune(text)) > 7000, true, "7k chars")
 	eq(t, r.deliver(t, text).Kind, Submitted, "ok")
 	eq(t, strings.Join(r.lp.received(t), "\x00"), text, "received whole")
@@ -473,14 +473,14 @@ func TestALongPromptInAShortBoxIsSentWhole(t *testing.T) {
 
 func TestANoticeQuotingAChildScreenReachesTheAgent(t *testing.T) {
 	r := pasteRig(t, "claude", 1024)
-	text := rustFixture(t, "claude-2.1.281-paste-child-blocked-notice.sent")
+	text := fixture(t, "claude-2.1.281-paste-child-blocked-notice.sent")
 	eq(t, r.deliver(t, text).Kind, Submitted, "ok")
 	eq(t, strings.Join(r.lp.received(t), "\x00"), text, "received whole")
 }
 
 func TestALongAgyMessageReachesTheAgentWholeAndOnce(t *testing.T) {
 	r := pasteRig(t, "agy", 1024)
-	text := rustFixture(t, "agy-mid.sent.txt")
+	text := fixture(t, "agy-mid.sent.txt")
 	eq(t, len(text) > 1024, true, "over herdr's drop threshold")
 	eq(t, r.deliver(t, text).Kind != NotAttempted, true, "not refused")
 	eq(t, strings.Join(r.lp.received(t), "\x00"), text, "received whole")
@@ -512,7 +512,7 @@ func TestALongAgyRelayNoticeWithComparisonSymbolPreservesOrder(t *testing.T) {
 
 func TestAnAgyBoxThatLostTheHeadIsClearedWithCtrlUAndNeverSubmitted(t *testing.T) {
 	r := pasteRig(t, "agy", 100)
-	text := rustFixture(t, "agy-mid.sent.txt")
+	text := fixture(t, "agy-mid.sent.txt")
 	eq(t, r.deliver(t, text), not("paste_truncated", true), "conflict paste_truncated")
 	eq(t, len(r.lp.received(t)), 0, "half was never sent")
 	keys := strings.Join(r.lp.keys, ",")

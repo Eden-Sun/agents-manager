@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"log/slog"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
@@ -212,19 +211,5 @@ func TestAnAgyStatuslineModelCorrectsTheRuntimeAndAChildsSettings(t *testing.T) 
 	e.send(run, map[string]any{"id": "gemini-3.8-flash-medium"})
 	if got := e.runtime(run); got != "gemini-3.8-flash-high" {
 		t.Fatalf("a child whose settings cannot follow keeps the runtime so the next sweep retries, got %s", got)
-	}
-}
-
-func TestTheSQLIsTakenVerbatimFromRust(t *testing.T) {
-	for file, s := range map[string]string{
-		"../../../../crates/am-base/src/claude_live.rs": sqlClaudeAdopt,
-	} {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(strings.Join(strings.Fields(string(raw)), " "), strings.Join(strings.Fields(s), " ")) {
-			t.Errorf("not in %s: %s", file, s)
-		}
 	}
 }

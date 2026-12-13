@@ -157,8 +157,8 @@ func TestCodexClassifyStopAndLegacyTurnComplete(t *testing.T) {
 }
 
 func TestCodex0169StopAndLegacyNotifyShareSessionAndTurn(t *testing.T) {
-	stop := rustSource(t, "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex_0.169_stop.json")
-	legacy := rustSource(t, "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex_0.169_notify.json")
+	stop := readTestFile(t, "testdata/codex_0.169_stop.json")
+	legacy := readTestFile(t, "testdata/codex_0.169_notify.json")
 	a, b := wantType(t, "codex", stop, TurnComplete), wantType(t, "codex", legacy, TurnComplete)
 	if val(a.SessionID) != "SESSION" || val(a.TurnID) != "TURN" || val(a.SessionID) != val(b.SessionID) || val(a.TurnID) != val(b.TurnID) {
 		t.Fatal(val(a.SessionID), val(a.TurnID))

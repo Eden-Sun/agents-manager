@@ -683,19 +683,3 @@ func (g *gaps) AfterTurnEnd(context.Context, hookrecv.HookBody, *string, string)
 func (g *gaps) AdoptStatuslineModel(context.Context, db.Run, any) { _ = g.hit("statusline") }
 
 func (g *gaps) BackgroundStop(context.Context, db.Run, any) { _ = g.hit("background") }
-
-func TestTheWrittenSQLIsVerbatimFromTheRustSources(t *testing.T) {
-	collapse := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	for path, sql := range map[string]string{
-		"../../../../crates/am-lifecycle/src/lifecycle/claude_child_log.rs": sqlRecordRuntime,
-		"../../../../crates/am-lifecycle/src/lifecycle/agy_session.rs":      sqlRecordStatus,
-	} {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(collapse(string(b)), collapse(sql)) {
-			t.Errorf("not verbatim in %s:\n%s", path, sql)
-		}
-	}
-}

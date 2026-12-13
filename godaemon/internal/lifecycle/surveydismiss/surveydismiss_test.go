@@ -17,7 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-const fixtures = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/"
+const fixtures = "testdata/"
 
 const seed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
 
@@ -552,24 +552,16 @@ func TestALoneZeroInTheComposerIsAStraySurveyAnswer(t *testing.T) {
 	}
 }
 
-func TestConstantsMatchRust(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/tui_prompts.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`const SURVEY_SCREEN_CHANGED: &str = "` + ReasonScreenChanged + `";`,
-		`const SURVEY_AUTHORITY_CHANGED: &str = "` + ReasonAuthorityChange + `";`,
-		`const SURVEY_SEND_FAILED: &str = "` + ReasonSendFailed + `";`,
-		`const SURVEY_KEY_NOT_TAKEN: &str = "` + ReasonKeyNotTaken + `";`,
-		`const SURVEY_ZERO_TYPED: &str = "` + ReasonZeroTyped + `";`,
-		"const SETTLE: Duration = Duration::from_millis(700);",
-		"const SURVEY_MOUNT_GRACE: Duration = Duration::from_millis(900);",
-		"const MAX_STRAY_CLEANUPS: u8 = 2;",
-		`am_base::agy_screen::stray_zero_after(&after.text, "")`,
+func TestConstantsPinned(t *testing.T) {
+	for name, pair := range map[string][2]string{
+		"ReasonScreenChanged":   {ReasonScreenChanged, "survey_screen_changed_or_unreadable_before_key"},
+		"ReasonAuthorityChange": {ReasonAuthorityChange, "survey_run_host_session_or_pane_changed"},
+		"ReasonSendFailed":      {ReasonSendFailed, "survey_send_keys_failed"},
+		"ReasonKeyNotTaken":     {ReasonKeyNotTaken, "survey_key_not_taken"},
+		"ReasonZeroTyped":       {ReasonZeroTyped, "survey_zero_typed_into_composer"},
 	} {
-		if !strings.Contains(string(src), want) {
-			t.Errorf("drifted from Rust: %s", want)
+		if pair[0] != pair[1] {
+			t.Errorf("%s = %q, want %q", name, pair[0], pair[1])
 		}
 	}
 	if Settle != 700*time.Millisecond || MountGrace != 900*time.Millisecond || MaxStrayCleanups != 2 {
