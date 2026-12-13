@@ -403,7 +403,7 @@ func projectHasActiveRun(ctx context.Context, s *db.CoreStore, projectID string)
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				rows.Close()
 				return err
 			}

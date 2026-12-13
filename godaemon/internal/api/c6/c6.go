@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -107,7 +108,7 @@ func approvalRows(ctx context.Context, d *sql.DB, query string, args []any) ([]a
 	return listRows(ctx, d, query, args, func(rows *sql.Rows) (approval, error) {
 		var a approval
 		var unverified int64
-		err := rows.Scan(&a.ID, &a.Requester, &a.Purpose, &a.Scope, &a.TargetCommit, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.Reason, &a.RequestReason, &a.ExpiresAt, &a.ClientRequestID, &unverified, &a.WaitSince, &a.CreatedAt, &a.UpdatedAt)
+		err := rows.Scan(db.StrictDests(&a.ID, &a.Requester, &a.Purpose, &a.Scope, &a.TargetCommit, &a.Status, &a.DecidedBy, &a.DecidedAt, &a.Reason, &a.RequestReason, &a.ExpiresAt, &a.ClientRequestID, &unverified, &a.WaitSince, &a.CreatedAt, &a.UpdatedAt)...)
 		a.RequesterUnverified = unverified != 0
 		return a, err
 	})
@@ -142,7 +143,7 @@ func decisionsFor(ctx context.Context, d *sql.DB, ids []string) (map[string][]ma
 	defer rows.Close()
 	for rows.Next() {
 		var body, at string
-		if err := rows.Scan(&body, &at); err != nil {
+		if err := rows.Scan(db.StrictDests(&body, &at)...); err != nil {
 			return nil, err
 		}
 		var v map[string]any
@@ -179,7 +180,7 @@ func leases(w http.ResponseWriter, r *http.Request) {
 		`SELECT resource, owner, approval_id, fence, target_commit, acquired_at, expires_at, released_at FROM supervisor_leases ORDER BY resource`, nil,
 		func(rows *sql.Rows) (lease, error) {
 			var l lease
-			err := rows.Scan(&l.Resource, &l.Owner, &l.ApprovalID, &l.Fence, &l.TargetCommit, &l.AcquiredAt, &l.ExpiresAt, &l.ReleasedAt)
+			err := rows.Scan(db.StrictDests(&l.Resource, &l.Owner, &l.ApprovalID, &l.Fence, &l.TargetCommit, &l.AcquiredAt, &l.ExpiresAt, &l.ReleasedAt)...)
 			return l, err
 		})
 	if err != nil {
@@ -252,7 +253,7 @@ func incidents(w http.ResponseWriter, r *http.Request) {
 	var err error
 	scan := func(rows *sql.Rows) (incident, error) {
 		var in incident
-		err := rows.Scan(&in.ID, &in.Kind, &in.Resource, &in.Severity, &in.Status, &in.DetailJSON, &in.Occurrences, &in.FirstSeenAt, &in.LastSeenAt, &in.ResolvedAt)
+		err := rows.Scan(db.StrictDests(&in.ID, &in.Kind, &in.Resource, &in.Severity, &in.Status, &in.DetailJSON, &in.Occurrences, &in.FirstSeenAt, &in.LastSeenAt, &in.ResolvedAt)...)
 		return in, err
 	}
 	const cols = `SELECT id, kind, resource, severity, status, detail_json, occurrences, first_seen_at, last_seen_at, resolved_at FROM supervisor_incidents `
@@ -282,7 +283,7 @@ func countOpenIncidents(ctx context.Context, d *sql.DB) (int, error) {
 	rows, err := listRows(ctx, d, `SELECT id FROM supervisor_incidents WHERE supervisor_id = ? AND status = 'open'`, []any{supervisorID},
 		func(rows *sql.Rows) (string, error) {
 			var id string
-			err := rows.Scan(&id)
+			err := rows.Scan(db.StrictDests(&id)...)
 			return id, err
 		})
 	return len(rows), err
@@ -381,8 +382,8 @@ func evidence(w http.ResponseWriter, r *http.Request) {
 		[]any{pattern, botID, botID, projectID, projectID, cursorAt, cursorAt, cursorAt, cursorID, limit + 1},
 		func(rows *sql.Rows) (evidenceRow, error) {
 			var e evidenceRow
-			err := rows.Scan(&e.ID, &e.BotID, &e.BotName, &e.ProjectID, &e.ProjectLabel, &e.BotDeleted, &e.TurnID, &e.Role,
-				&e.RelayFrom, &e.RelayUnverified, &e.Content, &e.Source, &e.Incomplete, &e.RewoundAt, &e.CreatedAt)
+			err := rows.Scan(db.StrictDests(&e.ID, &e.BotID, &e.BotName, &e.ProjectID, &e.ProjectLabel, &e.BotDeleted, &e.TurnID, &e.Role,
+				&e.RelayFrom, &e.RelayUnverified, &e.Content, &e.Source, &e.Incomplete, &e.RewoundAt, &e.CreatedAt)...)
 			return e, err
 		})
 	if err != nil {
@@ -475,7 +476,7 @@ const assignmentCols = `id, target_bot_id, client_request_id, turn_id, status, t
 
 func scanAssignment(rows *sql.Rows) (assignment, error) {
 	var a assignment
-	err := rows.Scan(&a.ID, &a.TargetBotID, &a.ClientRequestID, &a.TurnID, &a.Status, &a.Text, &a.Delivery, &a.Result, &a.Error, &a.Attempts, &a.BusyRounds, &a.NextAttemptAt, &a.RequestID, &a.CreatedAt, &a.UpdatedAt, &a.CompletedAt, &a.TurnStatus, &a.EvidenceComplete, &a.ReviewedAt, &a.ReviewedBy, &a.ReviewDecision, &a.ReviewReason, &a.FollowupAssignment, &a.FollowUpOf, &a.LegacyClosed, &a.OwnershipJSON, &a.ExpectsReview, &a.ResumeAt, &a.QuotaRetries, &a.TurnError, &a.ReviewRole, &a.ConflictSince)
+	err := rows.Scan(db.StrictDests(&a.ID, &a.TargetBotID, &a.ClientRequestID, &a.TurnID, &a.Status, &a.Text, &a.Delivery, &a.Result, &a.Error, &a.Attempts, &a.BusyRounds, &a.NextAttemptAt, &a.RequestID, &a.CreatedAt, &a.UpdatedAt, &a.CompletedAt, &a.TurnStatus, &a.EvidenceComplete, &a.ReviewedAt, &a.ReviewedBy, &a.ReviewDecision, &a.ReviewReason, &a.FollowupAssignment, &a.FollowUpOf, &a.LegacyClosed, &a.OwnershipJSON, &a.ExpectsReview, &a.ResumeAt, &a.QuotaRetries, &a.TurnError, &a.ReviewRole, &a.ConflictSince)...)
 	return a, err
 }
 
@@ -627,7 +628,7 @@ func assignmentDetail(w http.ResponseWriter, r *http.Request) {
 		func(rows *sql.Rows) (map[string]any, error) {
 			var id, decision, from, to, actor, source, createdAt string
 			var reason, evidence, followup *string
-			err := rows.Scan(&id, &decision, &from, &to, &actor, &source, &reason, &evidence, &followup, &createdAt)
+			err := rows.Scan(db.StrictDests(&id, &decision, &from, &to, &actor, &source, &reason, &evidence, &followup, &createdAt)...)
 			return map[string]any{
 				"id": id, "decision": decision, "from_status": from, "to_status": to,
 				"actor": actor, "source": source, "reason": reason, "evidence": evidence,

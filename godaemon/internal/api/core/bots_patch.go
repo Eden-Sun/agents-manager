@@ -141,7 +141,7 @@ func botDescendsFromOrIs(ctx context.Context, s *db.CoreStore, caller, target st
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&found)
+			return rows.Scan(db.StrictDests(&found)...)
 		}
 		return rows.Err()
 	})

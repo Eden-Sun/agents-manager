@@ -164,7 +164,7 @@ func liveBotNames(ctx context.Context, s *db.CoreStore, projectID string) ([]str
 		defer rows.Close()
 		for rows.Next() {
 			var n string
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 			out = append(out, n)
