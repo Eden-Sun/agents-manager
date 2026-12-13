@@ -220,9 +220,27 @@ func bumpDropped(dir string, add int64) int64 {
 		}
 	}
 	total := before + add
-	if f, err := createPrivateTruncate(path); err == nil {
-		_, _ = fmt.Fprintf(f, "%d\n", total)
-		f.Close()
-	}
+	_ = replacePrivate(path, fmt.Sprintf("%d\n", total))
 	return total
+}
+
+func replacePrivate(path, content string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(content)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
