@@ -84,6 +84,8 @@ func TestForbiddenMetaModel(t *testing.T) {
 	for _, c := range cases {
 		if got := ForbiddenMetaModel(c.kind, c.model); got != c.want {
 			t.Errorf("ForbiddenMetaModel(%q,%q) = %v, want %v", c.kind, c.model, got, c.want)
+		}
+	}
 }
 
 func TestLaunchedMetaAPI(t *testing.T) {
@@ -112,7 +114,6 @@ func TestLaunchedMetaAPI(t *testing.T) {
 	for _, c := range cases {
 		if got := LaunchedMetaAPI(c.kind, c.model, c.run, c.stale); got != c.want {
 			t.Errorf("%s: LaunchedMetaAPI = %v, want %v", c.name, got, c.want)
->>>>>>> origin/go/muse-api-autostop
 		}
 	}
 }
