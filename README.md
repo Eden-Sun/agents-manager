@@ -2,7 +2,7 @@
 
 English | [繁體中文](README.zh-TW.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
 
-**One web page to run a whole team of coding agents — Claude Code, Codex, Grok, Antigravity, and API advisors — on your own machines, from your desk, iPad, or phone.**
+**One web page to run a whole team of coding agents — Claude Code, Codex, Grok, Antigravity, Meta Muse Code, and API advisors — on your own machines, from your desk, iPad, or phone.**
 
 Running several coding-agent CLIs usually means juggling terminal tabs, missing the one that has been waiting on a yes/no prompt for an hour, and guessing how much quota is left. AG Man puts every agent session into one self-hosted web UI, alerts you when one needs input, and lets bots coordinate with each other.
 
@@ -17,7 +17,7 @@ Running several coding-agent CLIs usually means juggling terminal tabs, missing 
 
 ## How it works
 
-AG Man is a lightweight local daemon (`agents-managerd`) with an embedded web UI. CLI agents run inside [herdr](https://herdr.dev) (a tmux-like terminal workspace manager); the daemon launches them, delivers your prompts, and receives replies through each CLI's native hooks — so you get clean structured messages and clickable approval cards instead of scraped terminal text. API advisors run directly inside the daemon with your API keys and need no terminal at all. Everything stays on your machines.
+AG Man is a lightweight local Go daemon (`agents-managerd-go`, source in `godaemon/`) with an embedded web UI. CLI agents run inside [herdr](https://herdr.dev) (a tmux-like terminal workspace manager); the daemon launches them, delivers your prompts, and receives replies through each CLI's native hooks — so you get clean structured messages and clickable approval cards instead of scraped terminal text. API advisors run directly inside the daemon with your API keys and need no terminal at all. Everything stays on your machines.
 
 AG Man is not an IDE: there is no code editor, diff viewer, or git worktree manager. Your agents handle those using each repository's own conventions.
 
@@ -30,6 +30,7 @@ AG Man is not an IDE: there is no code editor, diff viewer, or git worktree mana
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
 | `muse` | Meta Muse Code CLI |
+| `muse-claude` | Meta API executed through the Claude Code CLI (local and remote hosts) |
 | `claude-api` | Anthropic API directly (no CLI; advisor role) |
 | `openai-api` | OpenAI API directly (no CLI; advisor role) |
 
@@ -42,6 +43,7 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 - Queue follow-up messages while a turn is running; confirmations and multiple-choice questions turn into clickable cards.
 - Interrupt, rewind, fork a bot to continue its context, or switch to the raw terminal tab anytime.
 - Quote a passage from any reply into your next message. Rewind also works on AG Man–launched Antigravity (agy) bots, restoring the chat only and leaving files untouched.
+- Dictate messages with voice-to-text (OpenAI, with Gemini API as fallback), and translate replies into your language with the OpenAI or Gemini API.
 
 **Stay in the loop from anywhere**
 - Responsive UI for desktop, iPad (portrait/landscape, with Apple Pencil hover preview), and phones over LAN or Tailscale.
@@ -50,12 +52,13 @@ CLI bots run commands and edit files. API bots answer questions and give second 
 
 **Let bots work as a team**
 - **Team roles (Expert mode)**: put a manager bot in charge of a project to dispatch tasks to workers and consult advisors.
+- Managers can answer multiple-choice prompts on behalf of project executors, so work keeps moving without waiting for you.
 - **Clusters**: group identical workers so tasks automatically go to whichever one is free.
 - **Child agents & supervisor**: child agents spawned via herdr appear nested under their parent with completion alerts; an optional supervisor bot patrols the fleet and sleeps idle bots.
 - Managers see their active workers above the composer; experts see the work they dispatched to executors.
 
 **Accounts, quota, and remote hosts**
-- Live subscription quota, reset timers, and Anthropic / OpenAI API balances in one top strip across every account and host.
+- Live subscription quota, reset timers, and Anthropic, OpenAI, and Gemini API balances across every account and host — all in one top strip and one unified balance modal.
 - Add and log in to isolated accounts from the Identities page, and sync identities across connected hosts.
 - Run projects on remote SSH hosts with the same bots, shells, logins, and quota views.
 - Antigravity's Claude/GPT quota shows as its own bar. A weekly quota reset is confirmed and reopened automatically (switch it off per identity).
