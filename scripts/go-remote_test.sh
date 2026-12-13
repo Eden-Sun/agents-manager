@@ -226,22 +226,40 @@ grep -q -- '-o ControlPath=/x/cm cfg@host' "$tmp/ssh.log" || bad "設定檔裡�
 
 mkdir -p "$tmp/remote/.local/go/bin"
 for t in go staticcheck exhaustive; do
+for t in staticcheck exhaustive; do
     printf '#!/bin/sh\necho "remote %s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/remote/.local/go/bin/$t"
+    chmod +x "$tmp/remote/.local/go/bin/$t"
+done
+{
+printf '%s\n' '#!/bin/sh'
+printf '%s\n' "echo \"remote go \$*\" >> \"$tmp/calls.log\""
+printf '%s\n' 'case "$*" in "list ./cmd/agents-managerd-go/") echo "github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go" ;; "list ./...") printf "%s\n" "github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go" "github.com/Eden-Sun/agents-manager/godaemon/internal/a" ;; *"test -list"*) printf "%s\n" TestA TestB TestC TestD TestE ;; esac'
+} >"$tmp/remote/.local/go/bin/go"
+chmod +x "$tmp/remote/.local/go/bin/go"
     chmod +x "$tmp/remote/.local/go/bin/$t"
 done
 for t in go gofmt; do
     printf '#!/bin/sh\necho "local %s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
     chmod +x "$tmp/fake/$t"
 done
+{
+printf '%s\n' '#!/bin/sh'
+printf '%s\n' "echo \"local go \$*\" >> \"$tmp/calls.log\""
+printf '%s\n' 'case "$*" in "list ./cmd/agents-managerd-go/") echo "github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go" ;; "list ./...") printf "%s\n" "github.com/Eden-Sun/agents-manager/godaemon/cmd/agents-managerd-go" "github.com/Eden-Sun/agents-manager/godaemon/internal/a" ;; *"test -list"*) printf "%s\n" TestA TestB TestC TestD TestE ;; esac'
+} >"$tmp/fake/go"
+chmod +x "$tmp/fake/go"
 gr env CHECK_MAX_LOAD=0 CHECK_LOAD_TIMEOUT=1 bash scripts/check.sh go
 [ "$rc" = 0 ] || { bad "遠端可用時 check.sh go 要成功，rc=$rc"; cat "$tmp/out" "$tmp/err" >&2; }
 grep -q '走遠端建置機' "$tmp/out" || bad "走遠端要印一行說明"
 grep -q '不等本機負載' "$tmp/out" || bad "走遠端時不跑本機負載閘"
 grep -qx 'local gofmt -l .' "$tmp/calls.log" || bad "gofmt 留在本機"
-for want in 'remote go vet ./...' 'remote staticcheck ./...' 'remote exhaustive ./...' 'remote go build ./...' 'remote go test -race -count=1 ./...' 'remote go install honnef.co/go/tools/cmd/staticcheck@v0.8.2' 'remote go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0'; do
+for want in 'remote go vet ./...' 'remote staticcheck ./...' 'remote exhaustive ./...' 'remote go build ./...' 'remote go install honnef.co/go/tools/cmd/staticcheck@v0.8.2' 'remote go install github.com/nishanths/exhaustive/cmd/exhaustive@v0.18.0'; do
     grep -qxF "$want" "$tmp/calls.log" || bad "遠端要跑：$want"
 done
 [ "$(grep -c '^remote go build' "$tmp/calls.log")" = 3 ] || bad "三平台 build 都要走遠端"
+[ "$(grep -c '^remote go test.*-run ' "$tmp/calls.log")" = 4 ] || bad "遠端 cmd/agents-managerd-go 要分 4 片：$(grep '^remote go test' "$tmp/calls.log")"
+grep '^remote go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -q -- '-timeout 20m' || bad "遠端其餘套件要帶 -timeout 20m"
+grep '^remote go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -q '/cmd/agents-managerd-go' && bad "遠端其餘套件不可含 cmd/agents-managerd-go"
 if grep -q '^local go \(vet\|build\|test\)' "$tmp/calls.log"; then bad "走遠端時本機不應再跑 vet／build／test"; fi
 
 rm -f "$tmp/calls.log"
@@ -252,7 +270,8 @@ done
 gr env FAKE_SSH_FAIL=1 bash scripts/check.sh go
 [ "$rc" = 0 ] || { bad "連不上時要退回本機並成功，rc=$rc"; cat "$tmp/out" "$tmp/err" >&2; }
 grep -q '退回本機' "$tmp/out" || bad "連不上要印一行退回本機的說明"
-grep -qx 'local go test -race -count=1 ./...' "$tmp/calls.log" || bad "退回本機要在本機跑 go test"
+[ "$(grep -c '^local go test.*-run ' "$tmp/calls.log")" = 4 ] || bad "退回本機 cmd/agents-managerd-go 要分 4 片：$(grep '^local go test' "$tmp/calls.log")"
+grep '^local go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -qx 'local go test -race -count=1 -timeout 20m github.com/Eden-Sun/agents-manager/godaemon/internal/a' || bad "退回本機其餘套件要跑 go test（不含主套件）"
 if grep -q '^remote' "$tmp/calls.log"; then bad "連不上時不應碰遠端"; fi
 
 if [ "$fail" = 0 ]; then echo "go-remote_test: ok"; fi
