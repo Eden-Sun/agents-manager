@@ -70,7 +70,7 @@ func queryOne(ctx context.Context, q db.CoreConn, query string, args []any, dest
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()
@@ -117,7 +117,7 @@ func Profiles(ctx context.Context, s *db.CoreStore) (map[string]string, error) {
 	err := s.Read(func(q db.CoreConn) error {
 		return queryEach(ctx, q, "SELECT bot_id, profile FROM shared_bots", nil, func(r *sql.Rows) error {
 			var id, profile string
-			if err := r.Scan(&id, &profile); err != nil {
+			if err := r.Scan(db.StrictDests(&id, &profile)...); err != nil {
 				return err
 			}
 			out[id] = profile
@@ -139,7 +139,7 @@ func SharedIDs(ctx context.Context, s *db.CoreStore) (map[string]bool, error) {
 	err := s.Read(func(q db.CoreConn) error {
 		return queryEach(ctx, q, "SELECT bot_id FROM bot_shares", nil, func(r *sql.Rows) error {
 			var id string
-			if err := r.Scan(&id); err != nil {
+			if err := r.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out[id] = true
@@ -179,7 +179,7 @@ func PendingKeeps(ctx context.Context, s *db.CoreStore) ([]KeepPending, error) {
 	err := s.Read(func(q db.CoreConn) error {
 		return queryEach(ctx, q, "SELECT host, bot_id, seq, attempts FROM share_keep_pending ORDER BY updated_at", nil, func(r *sql.Rows) error {
 			var k KeepPending
-			if err := r.Scan(&k.Host, &k.BotID, &k.Seq, &k.Attempts); err != nil {
+			if err := r.Scan(db.StrictDests(&k.Host, &k.BotID, &k.Seq, &k.Attempts)...); err != nil {
 				return err
 			}
 			out = append(out, k)
@@ -440,7 +440,7 @@ func ProjectShareIDs(ctx context.Context, s *db.CoreStore, projectID string) ([]
 	err := s.Read(func(q db.CoreConn) error {
 		return queryEach(ctx, q, "SELECT s.bot_id FROM bot_shares s JOIN bots b ON b.id = s.bot_id WHERE b.project_id = ?", []any{projectID}, func(r *sql.Rows) error {
 			var id string
-			if err := r.Scan(&id); err != nil {
+			if err := r.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)

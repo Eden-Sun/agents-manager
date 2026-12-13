@@ -3,6 +3,8 @@ package auth
 import (
 	"database/sql"
 	"errors"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const supervisorID = "AGM"
@@ -30,7 +32,7 @@ func (rv Resolver) bot(id string) (botRow, bool, error) {
 	err := rv.DB.QueryRow(
 		`SELECT id, name, project_id, managed_by, parent_bot_id, deleted_at, role, manager_use, hook_token FROM bots WHERE id = ?`,
 		id,
-	).Scan(&b.id, &b.name, &b.projectID, &b.managedBy, &b.parent, &b.deleted, &b.role, &b.managerUse, &b.hookToken)
+	).Scan(db.StrictDests(&b.id, &b.name, &b.projectID, &b.managedBy, &b.parent, &b.deleted, &b.role, &b.managerUse, &b.hookToken)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return botRow{}, false, nil
 	}
@@ -42,7 +44,7 @@ func (rv Resolver) bot(id string) (botRow, bool, error) {
 
 func (rv Resolver) project(id string) (projectRow, bool, error) {
 	var p projectRow
-	err := rv.DB.QueryRow(`SELECT id, mode, deleted_at FROM projects WHERE id = ?`, id).Scan(&p.id, &p.mode, &p.deleted)
+	err := rv.DB.QueryRow(`SELECT id, mode, deleted_at FROM projects WHERE id = ?`, id).Scan(db.StrictDests(&p.id, &p.mode, &p.deleted)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return projectRow{}, false, nil
 	}
@@ -63,7 +65,7 @@ func (rv Resolver) isShareBot(id string) (bool, error) {
 
 func (rv Resolver) roleOf(id string) (string, error) {
 	var patrol sql.NullString
-	err := rv.DB.QueryRow(`SELECT bot_id FROM supervisors WHERE id = ?`, supervisorID).Scan(&patrol)
+	err := rv.DB.QueryRow(`SELECT bot_id FROM supervisors WHERE id = ?`, supervisorID).Scan(db.StrictDests(&patrol)...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
@@ -71,7 +73,7 @@ func (rv Resolver) roleOf(id string) (string, error) {
 		return "patrol", nil
 	}
 	var responder sql.NullString
-	err = rv.DB.QueryRow(`SELECT bot_id FROM supervisor_roles WHERE role = 'responder'`).Scan(&responder)
+	err = rv.DB.QueryRow(`SELECT bot_id FROM supervisor_roles WHERE role = 'responder'`).Scan(db.StrictDests(&responder)...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
@@ -119,7 +121,7 @@ func (rv Resolver) rootProject(botID string) (string, bool, error) {
          )
          SELECT project_id FROM up WHERE parent IS NULL ORDER BY depth DESC LIMIT 1`,
 		botID,
-	).Scan(&project)
+	).Scan(db.StrictDests(&project)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -133,7 +135,7 @@ func (rv Resolver) activeRelayDeputy(botID string) bool {
           WHERE r.to_bot_id = ? AND p.deputy_bot_id = b.id AND p.mode = 'expert' AND p.deleted_at IS NULL
           AND r.redirected_from IS NOT NULL AND r.state IN ('pending','delivered'))`,
 		botID,
-	).Scan(&found)
+	).Scan(db.StrictDests(&found)...)
 	return err == nil && found
 }
 
@@ -149,7 +151,7 @@ func (rv Resolver) senderMayWithdraw(turnID, sender string) bool {
 
 func (rv Resolver) scalarString(query string, args ...any) (string, bool, error) {
 	var v sql.NullString
-	err := rv.DB.QueryRow(query, args...).Scan(&v)
+	err := rv.DB.QueryRow(query, args...).Scan(db.StrictDests(&v)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

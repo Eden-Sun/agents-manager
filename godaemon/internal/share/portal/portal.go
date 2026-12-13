@@ -379,7 +379,7 @@ func (p *Portal) touchIfStale(ctx context.Context, botID string) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&fresh); err != nil {
+			if err := rows.Scan(db.StrictDests(&fresh)...); err != nil {
 				return err
 			}
 		}
