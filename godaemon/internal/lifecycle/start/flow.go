@@ -227,7 +227,7 @@ func (s *Service) insertRun(ctx context.Context, bot db.Bot, project db.Project,
 	}
 	policy := project.ID + ":" + project.Host + ":" + project.Mode + ":" + str(bot.Role)
 	err := s.write(ctx, func(q db.CoreConn) error {
-		_, err := q.ExecContext(ctx, sqlInsertRun, runID, bot.ID, session, identity, policy, s.d.Preflight.LaunchRev(bot), db.Now(), project.Host, generation)
+		_, err := q.ExecContext(ctx, sqlInsertRun, runID, bot.ID, session, identity, policy, s.d.Preflight.LaunchRev(bot), str(bot.Model), db.Now(), project.Host, generation)
 		return err
 	})
 	if err != nil {

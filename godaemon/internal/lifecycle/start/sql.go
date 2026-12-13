@@ -3,7 +3,7 @@ package start
 const (
 	sqlBotHost            = `SELECT p.host FROM bots b JOIN projects p ON p.id=b.project_id WHERE b.id=?`
 	sqlKindDisabled       = `SELECT disabled FROM kind_prefs WHERE host=? AND kind=?`
-	sqlInsertRun          = `INSERT INTO runs (id, bot_id, state, agent_status, herdr_session, runtime_identity, runtime_role_policy, launch_rev, started_at, host, host_generation) VALUES (?,?,'starting','unknown',?,?,?,?,?,?,?)`
+	sqlInsertRun          = `INSERT INTO runs (id, bot_id, state, agent_status, herdr_session, runtime_identity, runtime_role_policy, launch_rev, launch_model, started_at, host, host_generation) VALUES (?,?,'starting','unknown',?,?,?,?,?,?,?,?)`
 	sqlOtherGrokBotsInCwd = `SELECT COUNT(*) FROM bots b JOIN projects p ON p.id = b.project_id
           WHERE b.kind = 'grok' AND b.id <> ? AND p.host = ?
             AND RTRIM(COALESCE(NULLIF(TRIM(b.cwd), ''), p.path), '/') = RTRIM(?, '/')`

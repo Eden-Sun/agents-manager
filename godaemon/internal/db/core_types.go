@@ -80,6 +80,7 @@ type Run struct {
 	DaemonURLInjected     int64   `db:"daemon_url_injected"`
 	PolicyRev             *string `db:"policy_rev,loose"`
 	CliVersion            *string `db:"cli_version"`
+	LaunchModel           *string `db:"launch_model"`
 }
 
 func (Run) Table() string { return "runs" }
