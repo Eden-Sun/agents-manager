@@ -3,6 +3,8 @@ package webpush
 import (
 	"context"
 	"crypto/ecdsa"
+	"errors"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -61,13 +63,17 @@ func loadOrCreateKey(ctx context.Context, lfs ports.LocalFS, dir string) (*ecdsa
 	vapidMu.Lock()
 	defer vapidMu.Unlock()
 	p := vapidPath(dir)
-	if raw, err := lfs.ReadFile(ctx, p, 0); err == nil {
+	raw, err := lfs.ReadFile(ctx, p, 0)
+	switch {
+	case err == nil:
 		var vf vapidFile
 		if err := serdejson.Unmarshal(raw, &vf); err == nil && vf.PrivateKey != "" {
 			if sk, err := ParsePrivateKeyB64(vf.PrivateKey); err == nil {
 				return sk, nil
 			}
 		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
 	}
 	sk, err := GenerateVAPIDKey()
 	if err != nil {
@@ -87,13 +93,24 @@ func loadOrCreateKey(ctx context.Context, lfs ports.LocalFS, dir string) (*ecdsa
 	return sk, nil
 }
 
-func loadSubs(ctx context.Context, lfs ports.LocalFS, dir string) []Subscription {
+func readSubs(ctx context.Context, lfs ports.LocalFS, dir string) ([]Subscription, error) {
 	raw, err := lfs.ReadFile(ctx, subsPath(dir), 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var subs []Subscription
 	if err := serdejson.Unmarshal(raw, &subs); err != nil {
+		return nil, nil
+	}
+	return subs, nil
+}
+
+func loadSubs(ctx context.Context, lfs ports.LocalFS, dir string) []Subscription {
+	subs, err := readSubs(ctx, lfs, dir)
+	if err != nil {
 		return nil
 	}
 	return subs
