@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
@@ -60,12 +61,12 @@ func (d *Deps) list(ctx context.Context, projectID string, forTrack *string) (an
 	if v.bots, err = read(d.Store, func(q db.CoreConn) ([]db.Bot, error) { return db.LiveBots(ctx, q) }); err != nil {
 		return nil, apierr.Upstream(err)
 	}
+	if forTrack != nil {
+		return d.candidates(ctx, v, *forTrack)
+	}
 	peers, e := d.peers(ctx, v)
 	if e != nil {
 		return nil, e
-	}
-	if forTrack != nil {
-		return d.candidates(ctx, v, *forTrack)
 	}
 	clusters, err := d.Clusters.ProjectClusters(ctx, projectID)
 	if err != nil {
@@ -91,9 +92,9 @@ func (d *Deps) peers(ctx context.Context, v view) ([]map[string]any, *apierr.Err
 	for _, id := range shared {
 		sharedIDs[id] = struct{}{}
 	}
-	peers := []map[string]any{}
-	for i := range v.bots {
-		bot := v.bots[i]
+	var members []db.Bot
+	var runs []*db.Run
+	for _, bot := range v.bots {
 		if bot.ProjectID != v.project.ID || roleIs(bot, "scheduler") {
 			continue
 		}
@@ -101,15 +102,20 @@ func (d *Deps) peers(ctx context.Context, v view) ([]map[string]any, *apierr.Err
 		if err != nil {
 			return nil, apierr.Upstream(err)
 		}
+		members, runs = append(members, bot), append(runs, run)
+	}
+	seen := d.liveStatuses(ctx, v.project.Host, runs)
+	peers := []map[string]any{}
+	for i, bot := range members {
+		run := runs[i]
 		status := "unknown"
 		var observedAt, nativeSession *string
 		runState := "stopped"
 		if run != nil {
 			runState, nativeSession = run.State, run.NativeSessionID
 		}
-		if live, ok := d.liveStatus(ctx, v.project.Host, run); ok {
-			now := db.Now()
-			status, observedAt = live, &now
+		if seen[i].ok {
+			status, observedAt = seen[i].status, &seen[i].at
 		}
 		open, err := queryOne[int64](ctx, d.Store, sqlOpenRequests, bot.ID)
 		if err != nil {
@@ -153,6 +159,34 @@ func (d *Deps) peers(ctx context.Context, v view) ([]map[string]any, *apierr.Err
 
 func (d *Deps) activeRun(ctx context.Context, botID string) (*db.Run, error) {
 	return read(d.Store, func(q db.CoreConn) (*db.Run, error) { return db.ActiveRun(ctx, q, botID) })
+}
+
+type liveSeen struct {
+	status, at string
+	ok         bool
+}
+
+func (d *Deps) liveStatuses(ctx context.Context, host string, runs []*db.Run) []liveSeen {
+	out := make([]liveSeen, len(runs))
+	slots := make(chan struct{}, liveProbeLimit)
+	var wg sync.WaitGroup
+	for i, run := range runs {
+		if run == nil || run.HerdrSession == nil || run.PaneID == nil {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			defer gosafe.Recover("peers.Deps.liveStatuses")
+			if status, ok := d.liveStatus(ctx, host, run); ok {
+				out[i] = liveSeen{status: status, at: db.Now(), ok: true}
+			}
+		}()
+	}
+	wg.Wait()
+	return out
 }
 
 func (d *Deps) liveStatus(ctx context.Context, host string, run *db.Run) (string, bool) {
