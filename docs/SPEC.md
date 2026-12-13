@@ -4651,7 +4651,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 
 「開同類分身」的佔位列以建立請求的 `client_request_id` 對上 `bots[].create_request_id`，不以名稱比對（#1796）；建立時的請求指紋亦記錄於 `bots[].create_fingerprint`（預設 None），用於回應遺失時原樣重送拿回同一顆 bot 的冪等判定（#352）。
 
-專案改路徑（relocate，2026-11-27）：專案目錄在主機上搬家後，以 `PATCH /api/projects/{id} {"path"}`（`agm project set-path`）改記錄的路徑；config.toml 是權威且 daemon 執行中會覆寫，不手改。前提是操作者已搬好檔案、專案內 bot 全停（有 active run → 409 `bots_running`）；daemon 不搬檔、不動 transcript、不重啟。User 或 fleet operator 可呼叫。改的是 config 的 `projects.path` 與 `[agents.projects]` 指示檔路徑（保留 `~` 寫法），以及 DB 中以舊路徑為精確前綴的 `bots.cwd`（含軟刪的 bot）、`attachments.agent_path`、`shared_bots.workspace`、`pane_aliases.key`；歷史文字不改。寫 config 前先記一筆 `project_relocate` intent，DB 改寫失敗又退不回 config 時，重送同一路徑或重啟 daemon 會把 DB 接著搬完，完成前改送別的路徑回 409 `relocate_pending`。細節見 API.md。
+專案改路徑（relocate，2026-11-27）：專案目錄在主機上搬家後，以 `PATCH /api/projects/{id} {"path"}`（`agm project set-path`）改記錄的路徑；config.toml 是權威且 daemon 執行中會覆寫，不手改。前提是操作者已搬好檔案、專案內 bot 全停（有 active run → 409 `bots_running`）；daemon 不搬檔、不動 transcript、不重啟。User 或 fleet operator 可呼叫。改的是 config 的 `projects.path` 與 `[agents.projects]` 指示檔路徑（保留 `~` 寫法），以及 DB 中以舊路徑為精確前綴的 `bots.cwd`（含軟刪的 bot）、`attachments.agent_path`、`shared_bots.workspace`、`pane_aliases.key`；歷史文字不改。寫 config 前先記一筆 `project_relocate` intent，DB 改寫失敗又退不回 config 時，重送同一路徑或重啟 daemon 會把 DB 接著搬完，完成前改送別的路徑回 409 `relocate_pending`；兩筆同時重送同一路徑時，後一筆拿到 bot 鎖後若那筆 intent 已被收掉，就照最新狀態重新判斷（已搬完＝不改，已放棄＝重新搬），不會拿已收掉的那筆去改 DB、失敗後又把 config 退回舊路徑。細節見 API.md。
 
 ## 14. 每台主機各自的額度
 

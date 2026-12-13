@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -104,5 +105,78 @@ func TestRestartFinishesOrDropsOpenMoves(t *testing.T) {
 	}
 	if s := back.journalStatus(stale.Intent); s != "abandoned" {
 		t.Fatalf("journal %s", s)
+	}
+}
+
+func TestASecondResendWaitingOnTheFirstEndsAsANoOp(t *testing.T) {
+	e := newEnv(t)
+	nw := e.moved()
+	first, a := e.halfMoved(nw)
+	held, err := e.r.Prepare(e.ctx, "p", nw)
+	if err != nil || held == nil || held.Intent != first.Intent {
+		t.Fatalf("first resend %+v %v", held, err)
+	}
+	type prepared struct {
+		rel *core.Relocation
+		err error
+	}
+	second := make(chan prepared, 1)
+	go func() {
+		rel, err := e.r.Prepare(e.ctx, "p", nw)
+		second <- prepared{rel, err}
+	}()
+	select {
+	case got := <-second:
+		t.Fatalf("second resend did not wait for the first: %+v %v", got.rel, got.err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := e.r.RewriteDB(e.ctx, "p", *held); err != nil {
+		t.Fatal(err)
+	}
+	held.Release()
+	got := <-second
+	if got.rel != nil {
+		got.rel.Release()
+		err := e.r.RewriteDB(e.ctx, "p", *got.rel)
+		t.Fatalf("second resend got a move to redo (%+v); its rewrite says %v, and the API would then restore the old path in config.toml", got.rel, err)
+	}
+	if got.err != nil {
+		t.Fatalf("second resend: %v", got.err)
+	}
+	if s := e.journalStatus(first.Intent); s != "done" {
+		t.Fatalf("journal %s", s)
+	}
+	if got := e.strings("SELECT cwd FROM bots WHERE id=?", a); got[0] != nw+"/sub" {
+		t.Fatalf("cwd = %v", got)
+	}
+}
+
+func TestAResendWaitingOnAnAbandonedMoveStartsItAgain(t *testing.T) {
+	e := newEnv(t)
+	nw := e.moved()
+	first, _ := e.halfMoved(nw)
+	held, err := e.r.Prepare(e.ctx, "p", nw)
+	if err != nil || held == nil {
+		t.Fatalf("first resend %+v %v", held, err)
+	}
+	second := make(chan *core.Relocation, 1)
+	go func() {
+		rel, err := e.r.Prepare(e.ctx, "p", nw)
+		if err != nil {
+			t.Error(err)
+		}
+		second <- rel
+	}()
+	time.Sleep(100 * time.Millisecond)
+	e.exec("UPDATE projects SET path=? WHERE id='p'", e.old)
+	e.r.Abandon(e.ctx, first, "config.toml was restored to the old path")
+	held.Release()
+	rel := <-second
+	if rel == nil {
+		t.Fatal("the move was dropped")
+	}
+	defer rel.Release()
+	if rel.Old != e.old || rel.New != nw || rel.Intent != "" {
+		t.Fatalf("restarted move %+v", rel)
 	}
 }

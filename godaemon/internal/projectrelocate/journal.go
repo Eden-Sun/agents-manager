@@ -26,6 +26,8 @@ const (
 	insertJournalSQL = `INSERT INTO intents (id, kind, subject_id, host, payload_json, status, created_at, updated_at, expires_at)
          VALUES (?, 'project_relocate', ?, ?, ?, 'pending', ?, ?, ?)`
 
+	journalOpenSQL = `SELECT EXISTS(SELECT 1 FROM intents WHERE id = ? AND kind = 'project_relocate' AND status IN ('pending','running'))`
+
 	finishJournalSQL = `UPDATE intents SET status = ?, last_error = COALESCE(?, last_error), updated_at = ?
          WHERE id = ? AND kind = 'project_relocate' AND status IN ('pending','running')`
 )
@@ -142,8 +144,34 @@ func (r Relocator) resume(ctx context.Context, project *db.Project, open *journa
 	if err != nil {
 		return nil, true, err
 	}
+	still, err := r.journalOpen(ctx, open.ID)
+	if err != nil || !still {
+		set()
+		if err != nil {
+			return nil, true, upstream(err)
+		}
+		return nil, true, errJournalClosed
+	}
 	rel.Release = set
 	return &rel, true, nil
+}
+
+func (r Relocator) journalOpen(ctx context.Context, id string) (bool, error) {
+	var open bool
+	err := r.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, journalOpenSQL, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if rows.Next() {
+			if err := rows.Scan(db.StrictDests(&open)...); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+	return open, err
 }
 
 func (r Relocator) RecoverHost(ctx context.Context, host string) {
