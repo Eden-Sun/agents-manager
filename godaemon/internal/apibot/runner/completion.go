@@ -100,7 +100,7 @@ func scalarBool(ctx context.Context, q db.CoreConn, query string, args ...any) (
 	defer rows.Close()
 	var n int64
 	if rows.Next() {
-		if err := rows.Scan(&n); err != nil {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 			return false, err
 		}
 	}
@@ -115,7 +115,7 @@ func scalarInt(ctx context.Context, q db.CoreConn, query string, args ...any) (i
 	defer rows.Close()
 	var n int64
 	if rows.Next() {
-		if err := rows.Scan(&n); err != nil {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 			return 0, err
 		}
 	}
@@ -132,7 +132,7 @@ func scalarString(ctx context.Context, q db.CoreConn, query string, args ...any)
 		return nil, rows.Err()
 	}
 	var s *string
-	if err := rows.Scan(&s); err != nil {
+	if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 		return nil, err
 	}
 	return s, rows.Err()
@@ -190,7 +190,7 @@ func sessionRevisionOn(ctx context.Context, q db.CoreConn, id core.AdapterIdenti
 		return 0, errors.New("API-bot completion has no exact session cursor")
 	}
 	var rev int64
-	if err := rows.Scan(&rev); err != nil {
+	if err := rows.Scan(db.StrictDests(&rev)...); err != nil {
 		return 0, err
 	}
 	return rev, rows.Err()
@@ -257,7 +257,7 @@ func exactRevision(ctx context.Context, store *db.CoreStore, id core.AdapterIden
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&rev)
+			return rows.Scan(db.StrictDests(&rev)...)
 		}
 		return rows.Err()
 	})
@@ -428,7 +428,7 @@ func probeInTx(ctx context.Context, q db.CoreConn, id core.AdapterIdentity, payl
 		var rev int64
 		found := rows.Next()
 		if found {
-			err = rows.Scan(&rev)
+			err = rows.Scan(db.StrictDests(&rev)...)
 		} else {
 			err = rows.Err()
 		}
@@ -542,7 +542,7 @@ func findAssistantMessage(ctx context.Context, q db.CoreConn, id core.AdapterIde
 	var msgID string
 	found := rows.Next()
 	if found {
-		err = rows.Scan(&msgID)
+		err = rows.Scan(db.StrictDests(&msgID)...)
 	} else {
 		err = rows.Err()
 	}
