@@ -70,6 +70,9 @@ func asLc(err error) *ports.LcError {
 }
 
 func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot, conv string) (db.Run, error) {
+	if r := o.metaStopRefusal(ctx, bot); r != nil {
+		return db.Run{}, r
+	}
 	if r := MaintenanceRefusal(ctx, o.d.Maintenance, AdmissionGated); r != nil {
 		return db.Run{}, r
 	}
@@ -82,6 +85,9 @@ func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot
 	}
 	if run.State != "running" {
 		return db.Run{}, lcConflict("run is not running", map[string]any{"run_id": run.ID, "state": run.State})
+	}
+	if r := o.metaLaunchedRefusal(ctx, bot, *run); r != nil {
+		return db.Run{}, r
 	}
 	if run.AgentStatus == "blocked" {
 		return db.Run{}, lcConflict("agent is blocked; answer the prompt first", map[string]any{"run_id": run.ID})

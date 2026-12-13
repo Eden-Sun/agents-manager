@@ -77,6 +77,8 @@ func init() {
 	write(http.MethodPut, "/api/gemini-api/settings", deps.UserOnly, putGeminiSettings)
 	get("/api/gemini-api/balance", deps.UserOnly, geminiBalance)
 	write(http.MethodPut, "/api/gemini-api/balance-anchor", deps.UserOnly, putGeminiAnchor)
+	get("/api/muse-api/settings", deps.UserOnly, museSettings)
+	write(http.MethodPut, "/api/muse-api/settings", deps.UserOnly, putMuseSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
 	get("/api/claude-update/review", deps.UserAndProxiedBot, getReview)

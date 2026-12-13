@@ -5,6 +5,8 @@ var goOnlyRoutes = map[string]bool{
 	"PUT /api/gemini-api/settings":       true,
 	"GET /api/gemini-api/balance":        true,
 	"PUT /api/gemini-api/balance-anchor": true,
+	"GET /api/muse-api/settings":         true,
+	"PUT /api/muse-api/settings":         true,
 	"GET /api/bots/{}/answer-prompt":     true,
 	"POST /api/bots/{}/answer-prompt":    true,
 	"GET /api/bots/{id}/answer-prompt":   true,

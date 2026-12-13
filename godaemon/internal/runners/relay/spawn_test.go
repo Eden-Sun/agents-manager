@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -394,6 +396,25 @@ func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
 		t.Fatalf("subscription parent must not resolve the api alias: %v", r.Body)
 	}
 	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
+func TestSpawnBeginRefusesMetaSpawnAfterAutoStopDeadline(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	f.env.deps.Config = portstest.NewFakeConfigReader(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
+		Enabled: true, AutoStop: true, StopAt: "2026-12-16T15:59:00+08:00",
+	}})
+	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC).UnixMilli())
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusConflict || r.Body["reason"] != "meta_api_auto_stop" {
+		t.Fatalf("due meta spawn must be refused: %v", r)
+	}
+	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 6, 0, 0, 0, time.UTC).UnixMilli())
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("before deadline spawn must pass: %v", r)
+	}
 }
 
 func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {

@@ -203,6 +203,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| GET | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -294,6 +295,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| HEAD | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | HEAD | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/judge/shadow` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | HEAD | `/api/mem` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -516,6 +518,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/judge/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| PUT | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | PUT | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/supervisor/handoff` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
 | PUT | `/api/supervisor/persona` | User 或 AGM 角色 Bot；一般 Bot 403 `role_required` |
@@ -3130,6 +3133,8 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 - **翻譯可改用 Gemini（issue #2599）**：`provider` 多一個 `gemini` 與 `gemini_allowed`（只有 `translate` 組是 true，與 OpenAI 同一 gating）。`GET /api/claude-api/settings` 另回 `gemini:{enabled, key_present, available, unavailable_reason, models:["gemini-3.8-flash","gemini-4-hydrogen"], efforts:["low","medium","high"]}`。核准模型只有這兩個（沒有 flash-lite），effort 只收 `low|medium|high`（`minimal` 在執行期對應到 `low`；`xhigh`／`max` 在設定驗證就被拒）。`provider="gemini"` 只影響 `message_translate`；同組的 `changelog_translate` 留在 Claude。Gemini 沒開、沒金鑰、402／429、5xx、逾時、空回覆、`MAX_TOKENS` 或 `SAFETY` 時，退回 `claude-sonnet-5-5` 一次（見 SPEC）；每次嘗試只送一次，不自動重送。呼叫走官方 `POST https://generativelanguage.googleapis.com/v1beta/models/<model>:generateContent`，key 只放在 `x-goog-api-key` 標頭，不跟隨 redirect；金鑰在呼叫端讀 `[gemini_api] key_file`（預設 `~/.config/agents-manager/gemini-api-key`）。
 - `GET /api/gemini-api/settings`（User-only，issue #2599）→ `{enabled, key_file, key_present, key_error, spent_month_usd, credit_exhausted, credit_exhausted_since, models, efforts}`。**不回 key**（同 OpenAI）。`spent_month_usd` 是當月（UTC 月初起）Gemini 花費：`api_bot_attempts` provider='gemini' 加 `spend.jsonl` provider='gemini'（Gemini 目前沒有 API bot，所以主要是翻譯等一次性用途；思考 token 併入輸出計價，沒有可驗證的快取價折扣）。`credit_exhausted`／`credit_exhausted_since`：行程內依 provider 偵測到 Gemini 402 的時間與狀態，不落 DB；任一 Gemini 付費請求成功或更換 `[gemini_api] key_file` 後清除。讀之前先熱重載 config.toml。
 - `PUT /api/gemini-api/settings {enabled?, key_file?}`（User-only）→ 同上。沒帶＝不動；`key_file` 驗證同 OpenAI（空、含控制字元、太長，或不是 `/` 或 `~/` 開頭 → 400 `invalid_key_file`）。寫回 `[gemini_api]`（既有設定寫入路徑），存檔當下生效。
+- `GET /api/muse-api/settings`（User-only）→ `{enabled, key_file, key_present, key_error, auto_stop, stop_at, auto_stop_due, default_stop_at}`。**不回 key**。`auto_stop_due` 是當下時鐘是否已到期（`auto_stop` 與 `stop_at`，空 `stop_at` 用預設 `2026-12-16T15:59:00+08:00`）。讀之前熱重載。
+- `PUT /api/muse-api/settings {enabled?, key_file?, auto_stop?, stop_at?}`（User-only）→ 同上。沒帶＝不動；`key_file` 驗證同上 → 400 `invalid_key_file`；`stop_at` 空字串＝回到預設，非空必須是可解析的 RFC3339 → 400 `invalid_stop_at`，寫回時正規化成 RFC3339。寫回 `[muse_api]`，存檔當下生效。
 - `GET /api/openai-api/settings`（User-only，2026-11-18）→ `{enabled, key_file, key_present, key_error, api_bot:{total_cap_usd, total_cap_since, max_turn_cost_microusd}, spent_usd, spent_bots_usd, spent_uses_usd, voice_input:{enabled, provider, backup, gemini_available, openai_available}}`。`voice_input.provider` 是語音轉文字主要供應商（`openai`／`gemini`，issue #2605），`backup` 是另一家是否當備援（設定檔沒寫＝`true`）；`gemini_available`／`openai_available` 表示備援那家是否已啟用且有可用 key（這裡不回 key）。**不回 key**：只有 `key_present`／`key_error`（固定句型的原因，不含 key）與 key 檔路徑。`spent_*` 是 OpenAI 的累計花費（自 `total_cap_since`，沒設上限＝全部歷史）：`spent_bots_usd`＝`api_bot_attempts` provider='openai'（recorded＋reserved＋unknown），`spent_uses_usd`＝`spend.jsonl` provider=openai（翻譯等一次性用途），`spent_usd` 是兩者之和。讀之前先熱重載 config.toml。
 - `PUT /api/openai-api/settings {enabled?, key_file?, total_cap_usd?, total_cap_since?, max_turn_cost_microusd?, voice_input?:{provider?, backup?}}`（User-only）→ 同上。`voice_input.provider` 只收 `openai`／`gemini`（其他值 400 `invalid_voice_provider`）；沒帶＝不動。寫進 `[openai_api.voice_input]` 的 `provider`／`backup`（`backup` 省略＝預設開啟備援）。其餘欄位同前。`max_turn_cost_microusd` 是 `[openai_api.api_bot]` 的單回合成本上限（微美元）：`null`＝不設上限（使用者 2026-11-19：留空＝不設上限，openai-api bot 照常啟動，預留與結算照常記帳，只是不因上限擋下）；有值時必須大於 0，0 或負數 → 400 `invalid_max_turn_cost_microusd`。沒帶＝不動；`total_cap_usd`／`total_cap_since` 帶 `null`＝清除（清上限時起算時間一起清）；設上限沒給起算時間＝從現在起算。`400 invalid_total_cap_usd`（負數或非有限）、`invalid_total_cap_since`（不是 RFC3339）、`invalid_key_file`（空、含控制字元、太長，或不是 `/` 或 `~/` 開頭）。寫回 `[openai_api]`／`[openai_api.api_bot]`（既有設定寫入路徑），存檔當下生效，手改 config.toml 也熱重載。
 - `GET /api/claude-api/ledger?limit=&provider=all|anthropic|openai`：`provider` 篩選列、`totals` 與 `by_use`（沒帶或 `all`＝全部；其他值 `400 invalid_provider`），回應多一個 `provider` 欄。

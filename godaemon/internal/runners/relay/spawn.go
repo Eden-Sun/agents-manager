@@ -205,6 +205,9 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	if mode == "expert" && body.Purpose != "pane" && !d.roleAllows(ctx, bot.ID) {
 		return fail(http.StatusForbidden, "expert_no_child", ExpertNoChild)
 	}
+	if r := d.metaSpawnRefusal(ctx, bot, body); r != nil {
+		return *r
+	}
 	host, err := d.botHost(ctx, bot.ID)
 	if err != nil {
 		slog.Warn("credential spawn could not read bot host", "bot", bot.ID, "error", err)

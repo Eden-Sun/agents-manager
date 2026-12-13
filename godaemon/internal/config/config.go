@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -238,6 +240,7 @@ func DefaultConfig() Config {
 		Agy:                DefaultAgyCfg(),
 		Golden:             DefaultGoldenCfg(),
 		ClaudeAPI:          defaultClaudeAPICfg(),
+		MuseAPI:            defaultMuseAPICfg(),
 		Server: ServerCfg{
 			Listen:       defaultListen,
 			HerdrSession: defaultHerdrSession,
@@ -335,6 +338,12 @@ func decode(original []byte) (Config, error) {
 	}
 	if err := projectDefaults(raw, &cfg); err != nil {
 		return Config{}, err
+	}
+	if s := strings.TrimSpace(cfg.MuseAPI.StopAt); s != "" {
+		if _, err := time.Parse(time.RFC3339, s); err != nil {
+			slog.Warn("muse_api.stop_at 不是 RFC3339 時間，改用預設值（daemon 照常啟動）", "stop_at", s, "error", err)
+			cfg.MuseAPI.StopAt = ports.MuseAPIStopAtDefault
+		}
 	}
 	if err := cfg.Build.finish(text); err != nil {
 		return Config{}, err

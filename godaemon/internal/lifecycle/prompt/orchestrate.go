@@ -193,6 +193,8 @@ type OrchestratorDeps struct {
 	SendNow     SendNowDeliver
 	Watch       Watchers
 	Images      AgyImages
+	Config      ports.ConfigReader
+	Clock       ports.Clock
 }
 
 type Orchestrator struct {
@@ -521,6 +523,9 @@ func (o *Orchestrator) gatePre(ctx context.Context, req PromptRequest) (preGate,
 	if r := MaintenanceRefusal(ctx, o.d.Maintenance, req.Admission); r != nil {
 		return preGate{}, nil, r
 	}
+	if r := o.metaStopRefusal(ctx, *bot); r != nil {
+		return preGate{}, nil, r
+	}
 	return preGate{bot: *bot, conv: conv, files: files, deliver: deliver}, nil, nil
 }
 
@@ -552,6 +557,9 @@ func (o *Orchestrator) gateRun(ctx context.Context, req PromptRequest, pre preGa
 	}
 	if run.State != "running" {
 		return db.Run{}, nil, lcConflict("run is not running", map[string]any{"run_id": run.ID, "state": run.State})
+	}
+	if r := o.metaLaunchedRefusal(ctx, pre.bot, *run); r != nil {
+		return db.Run{}, nil, r
 	}
 	if pre.bot.Kind == "claude" && run.AgentStatus == "blocked" {
 		accepted, err := o.d.Resume.AcceptIfShown(ctx, *run)

@@ -108,6 +108,7 @@ type Deps struct {
 	After       AfterDelivery
 	Runs        RunHooks
 	Quota       QuotaServices
+	Config      ports.ConfigReader
 }
 
 type maintHoldLog struct {
