@@ -5,12 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
 func TestStateHTTPTracksIndependentConnectionTransitions(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/api/state")
 	e := bp1Core(t)
 	e.runtime(nil)
 	ctx := context.Background()

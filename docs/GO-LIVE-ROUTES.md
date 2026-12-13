@@ -4,13 +4,12 @@
 
 ## 結論（缺口先列）
 
-1. **Rust 有、Go 沒登記：`POST /internal/emit`**（`daemon/src/api.rs:431`）。Go 的 emitter 會呼叫這條，預期留在 Rust，不需 Go 接手。需要你確認是否保留。
+1. **Rust 有、Go 沒登記：`POST /internal/emit`**（`daemon/src/api.rs:431`）。只有影子模式的 emitter 會呼叫這條（live 不建立 emitter），不需 Go 接手。正式模式已沒有 Rust 行程，這條不影響上線。
 2. **Go 有、Rust 沒登記：`GET /healthz`**。Go 在頂層登記（`internal/server/register.go:10`），Rust 只有 `/api/healthz`（兩邊都有）。`/healthz` 在 Rust 會落到資產回退，不是健康檢查。需決定是否對齊或刪除。
 3. **同路徑方法不同：無。**
 4. **文件缺口**：`docs/GO-DAEMON.md` 的群組表沒有列出 16 個群組（`build`、`cclass`、`core`、`deploy`、`hostchain`、`hostcrud`、`hostgh`、`hostherdr`、`hostidentity`、`hostlogin`、`hostupdate`、`preview`、`projgit`、`release-triage`、`supervisor`、`ws`）。這些群組的路由預設全數仍轉 Rust，清單不完整時容易漏掉。
 5. **未覆蓋的條件（抽取看不到）**：
-   - `AM_GO_READ_ROUTES`：設了就只有列出的 GET 由 Go 回。
-   - `deps.forwardToRust`：`UserAndProxiedBot` 存取級別的非使用者請求仍會轉 Rust。
+   - `deps.forwardToRust`：live 模式的轉發目標是 `Upstream`（`http.NotFoundHandler`），等同 404。
    - 正式環境實際的 `AM_GO_P2_GROUPS` 值未查（不碰正式環境）；表 5 以文件預設「未設」為準。
    - `shadow_api.go` 的 `Refuse` 只屬於影子模式，未納入。
 
@@ -67,7 +66,7 @@
 | GET | `/api/translate-records` |
 | GET | `/healthz` |
 
-### 5. Go 登記、預設（`AM_GO_P2_GROUPS` 未設）仍轉 Rust 的路由，依群組
+### 5. Go 登記、預設（`AM_GO_P2_GROUPS` 未設）不由 Go 回應（live 回 404）的路由，依群組
 
 | 群組 | 路由數 | 路由（方法 路徑） |
 |---|---|---|
@@ -290,7 +289,7 @@ def render(rust, problems, go, rust_set):
     for m, p in ungrouped:
         w(f"| {m} | `{p}` |")
     w("")
-    w("### 5. Go 登記、預設（`AM_GO_P2_GROUPS` 未設）仍轉 Rust 的路由，依群組")
+    w("### 5. Go 登記、預設（`AM_GO_P2_GROUPS` 未設）不由 Go 回應（live 回 404）的路由，依群組")
     w("")
     w("| 群組 | 路由數 | 路由（方法 路徑） |")
     w("|---|---|---|")

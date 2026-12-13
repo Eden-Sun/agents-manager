@@ -107,12 +107,8 @@ func (g *dispatchRig) call(t *testing.T, method, endpoint, bot string, body any,
 	w := httptest.NewRecorder()
 	before := g.healthChecks
 	g.routes.ServeHTTP(w, req)
-	wantChecks := 0
-	if method == http.MethodPost {
-		wantChecks = 1
-	}
-	if g.healthChecks-before != wantChecks {
-		t.Fatalf("readiness probes = %d, want %d", g.healthChecks-before, wantChecks)
+	if g.healthChecks != before {
+		t.Fatalf("upstream readiness probes = %d, want 0", g.healthChecks-before)
 	}
 	if w.Code != status {
 		t.Fatalf("%s %s by %q: %d %s, want %d", method, endpoint, bot, w.Code, w.Body, status)

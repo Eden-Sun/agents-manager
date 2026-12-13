@@ -5,24 +5,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
 
 func x13Front(t *testing.T, c *core, rust http.Handler) http.Handler {
 	t.Helper()
 	t.Setenv(deps.P2GroupsEnv, strings.Join(deps.RegisteredGroups(), ","))
-	t.Setenv(deps.ReadRoutesEnv, "")
-	if err := os.Unsetenv(deps.ReadRoutesEnv); err != nil {
-		t.Fatal(err)
-	}
 	if rust == nil {
 		rust = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			t.Errorf("unexpected upstream request %s %s", r.Method, r.RequestURI)
@@ -32,7 +27,7 @@ func x13Front(t *testing.T, c *core, rust http.Handler) http.Handler {
 	up := deps.Forwarded(rust)
 	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed(supUIToken), Upstream: up})
 	t.Cleanup(deps.Reset)
-	return buildHandler(fstest.MapFS{}, up, func(*http.Request) bool { return false }, func() access.State { return access.Disabled })
+	return deps.MarkServed(server.Standalone(fstest.MapFS{}, up, func(*http.Request) bool { return false }))
 }
 
 func x13Request(method, uri, body string, headers http.Header) *http.Request {
@@ -200,14 +195,12 @@ func TestX13AllowIncludesOrderedWriteMethods(t *testing.T) {
 }
 
 func TestX13MethodMismatchForwardsWithPartialOwnership(t *testing.T) {
-	const route = "/api/projects/{id}/schedules"
 	const uri = "/api/projects/one%2ftwo/schedules?probe=%2F"
 	const body = `{"probe":"body"}`
 	for _, tc := range []struct {
-		name, groups, reads string
+		name, groups string
 	}{
-		{"write-group-off", "", route},
-		{"read-unlisted", "schedules", "/api/session"},
+		{"write-group-off", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -225,7 +218,6 @@ func TestX13MethodMismatchForwardsWithPartialOwnership(t *testing.T) {
 				_, _ = io.WriteString(w, "upstream fixture")
 			}))
 			t.Setenv(deps.P2GroupsEnv, tc.groups)
-			t.Setenv(deps.ReadRoutesEnv, tc.reads)
 			r := x13Request(http.MethodPut, uri, body, userHeader())
 			r.Header.Set("X-Method-Probe", "keep")
 			w := x13Serve(h, r)
@@ -265,14 +257,14 @@ func TestX13StaticUpdateRestartRejectsPatchWithoutWritingBot(t *testing.T) {
 	const body = `{"primary":true}`
 	before := primary("update-restart")
 	control := x13Serve(h, x13Request(http.MethodPatch, "/api/bots/patch-control", body, userHeader()))
-	if control.Code != http.StatusOK || primary("patch-control")[0] != 1 || probes != 1 {
-		t.Fatalf("registered PATCH control did not pin the bot with one readiness probe: status=%d body=%s probes=%d", control.Code, control.Body, probes)
+	if control.Code != http.StatusOK || primary("patch-control")[0] != 1 || probes != 0 {
+		t.Fatalf("registered PATCH control did not pin the bot without probing upstream: status=%d body=%s probes=%d", control.Code, control.Body, probes)
 	}
 	beforeSeq := c.bus.CurrentSeq()
 	w := x13Serve(h, x13Request(http.MethodPatch, "/api/bots/update-restart", body, userHeader()))
 	x13Response(t, w, http.StatusMethodNotAllowed, "GET,HEAD,POST,DELETE", "")
-	if got := primary("update-restart"); got != before || probes != 1 {
-		t.Errorf("blocked PATCH changed primary fields or probed upstream: fields=%v (before=%v), probes=%d (want 1)", got, before, probes)
+	if got := primary("update-restart"); got != before || probes != 0 {
+		t.Errorf("blocked PATCH changed primary fields or probed upstream: fields=%v (before=%v), probes=%d (want 0)", got, before, probes)
 	}
 	if got := c.bus.CurrentSeq(); got != beforeSeq {
 		t.Errorf("blocked PATCH emitted events: before=%d after=%d", beforeSeq, got)

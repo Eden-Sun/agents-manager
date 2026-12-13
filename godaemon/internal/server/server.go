@@ -19,25 +19,15 @@ type health struct {
 	Impl string `json:"impl"`
 }
 
-func New(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
-	upstream = deps.ProtectChildRoleReads(upstream)
-	return front(routes.Handler(webOrUpstream(web, upstream, ownWeb, false)), upstream)
-}
-
 func Standalone(web fs.FS, fallback http.Handler, ownWeb func(*http.Request) bool) http.Handler {
 	fallback = deps.ProtectChildRoleReads(fallback)
-	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb, true)), fallback)
-}
-
-func ProxyOnly(upstream http.Handler) http.Handler {
-	upstream = deps.ProtectChildRoleReads(upstream)
-	return front(upstream, upstream)
+	return front(routes.Handler(webOrUpstream(web, fallback, ownWeb)), fallback)
 }
 
 func Isolated(web fs.FS, reject http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz)
-	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }, true))
+	mux.Handle("/", webOrUpstream(web, reject, func(*http.Request) bool { return true }))
 	return front(mux, reject)
 }
 
@@ -76,15 +66,15 @@ func internalPath(p string) bool {
 	return c == "/internal" || strings.HasPrefix(c, "/internal/")
 }
 
-func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool, standalone bool) http.Handler {
+func webOrUpstream(web fs.FS, upstream http.Handler, ownWeb func(*http.Request) bool) http.Handler {
 	root := webHandler(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		get := r.Method == http.MethodGet || r.Method == http.MethodHead
-		if get && (isWeb(web, r.URL.Path) || standalone && isShellRoute(web, r.URL.Path)) && ownWeb(r) {
+		if get && (isWeb(web, r.URL.Path) || isShellRoute(web, r.URL.Path)) && ownWeb(r) {
 			root.ServeHTTP(w, r)
 			return
 		}
-		if standalone && isAPIPath(r.URL.Path) {
+		if isAPIPath(r.URL.Path) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(apiRouteNotFoundBody))
