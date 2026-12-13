@@ -101,7 +101,7 @@ func asVoiceError(err error) Error {
 	return ErrUpstream
 }
 
-func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []string) Result {
+func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []string, durationMs int64) Result {
 	defer a.Release()
 	format, err := s.Validate(audio)
 	if err != nil {
@@ -229,7 +229,7 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 		}
 		out := send()
 		if provider == ProviderOpenAI {
-			s.recordOpenAI(ctx, out)
+			s.recordOpenAI(ctx, out, durationMs)
 		}
 		if out.err == nil {
 			var outcome Result
@@ -261,15 +261,27 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 	return outcome
 }
 
-func (s *Service) recordOpenAI(ctx context.Context, out sendOutcome) {
+func (s *Service) recordOpenAI(ctx context.Context, out sendOutcome, durationMs int64) {
 	if s.Spend == nil || !out.billed {
 		return
 	}
-	if out.seconds != nil {
-		s.Spend.RecordProvider(ctx, "voice_input", claudeapi.ProviderOpenAI, Model, &claudeapi.Usage{AudioSeconds: out.seconds})
+	seconds := out.seconds
+	if seconds == nil {
+		seconds = clientDurationSeconds(durationMs)
+	}
+	if seconds != nil {
+		s.Spend.RecordProvider(ctx, "voice_input", claudeapi.ProviderOpenAI, Model, &claudeapi.Usage{AudioSeconds: seconds})
 		return
 	}
 	s.Spend.RecordUncertain(ctx, "voice_input", claudeapi.ProviderOpenAI, Model)
+}
+
+func clientDurationSeconds(durationMs int64) *float64 {
+	if durationMs <= 0 || durationMs > MaxAudioSeconds*1000 {
+		return nil
+	}
+	seconds := float64(durationMs) / 1000
+	return &seconds
 }
 
 func (s *Service) resolver(provider Provider) func(context.Context) (string, string, error) {

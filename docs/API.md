@@ -3146,7 +3146,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 **POST /api/bots/{id}/voice/transcriptions** · 管理頁 User-only。Bot、Child、Service 與分享憑證回 403；既有認證與 CSRF 規則照常。
 
-請求是 `multipart/form-data`，各帶一次 `audio`（帶檔名的單一錄音）和 `request_id`（UUID v4）。支援 WebM/Opus、MP4/AAC、Ogg/Opus，限單音軌、最多 60 秒和 4 MiB。伺服器以容器與音軌內容驗證。
+請求是 `multipart/form-data`，各帶一次 `audio`（帶檔名的單一錄音）和 `request_id`（UUID v4）。支援 WebM/Opus、MP4/AAC、Ogg/Opus，限單音軌、最多 60 秒和 4 MiB。伺服器以容器與音軌內容驗證。可另帶一次 `duration_ms`（網頁錄音器量到的錄音毫秒數，issue #2657）：只在 OpenAI 回應沒有 `usage.seconds` 時作花費記帳的時長依據；格式不合法、非正數或超過 60 秒上限視為未帶，不影響轉錄本身。
 
 200 JSON 是 `{"request_id":"…","text":"…"}`，沒有辨識到語音時 `text` 為空字串。同一管理 principal 的同 ID 綁定原 bot 與錄音，至多送一次上游。文字回應留在記憶體兩分鐘，逾時或結果不明的原 ID 也不能重新送上游。使用者停止等待後，上游可能已收到請求。
 
