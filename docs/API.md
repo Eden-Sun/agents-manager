@@ -358,7 +358,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | POST | `/api/bots/{id}/restart` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | POST | `/api/bots/{id}/recheck-status` | UserOrAgm（使用者與已登記 AGM 角色）。一般 Bot → 403 `user_only`。觸發既有的收件與對帳流程後回報終端狀態，見下方「重新偵測狀態」 |
 | POST | `/api/bots/{id}/member` | User 或同專案 expert manager；把 expert 專案留下的 child 原地轉成成員（同 id 寫進 config.toml、清 parent），body `{role?: executor|advisor|specialist, effort?, session_id?, track?}`（`role=specialist` 必帶 `track`，缺 → 400 `track_required`；與 PATCH／PUT role 同一條規則）；pane 不重啟，回 `needs_restart:true` |
-| POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。Go 若 bot 已建立但後續設定失敗，回 409 `bot_created_member_setup_failed`、`created=true`，帶 `bot_id` 與 `name`；不可原樣重送。舊 body 的 `pool_entry` 退役並忽略 |
+| POST | `/api/projects/{id}/members` | User 或該 expert 專案的 manager；增聘頂層成員，body `{name, kind?, model?, effort?, identity?, role?, track?, fork_from?}`。kind／model／effort 由使用者或 manager 自行決定；`role` 為 `executor`（預設）或 `specialist`（後者必帶 `track`，缺 → 400 `track_required`），不自動啟動。role、track、`fork_from` 與 bot 在同一次 config.toml 寫入裡建立，失敗就整筆沒建。舊 body 的 `pool_entry` 退役並忽略 |
 | POST | `/api/projects/{id}/lineage` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；登記一顆 active session |
 | POST | `/api/projects/{id}/lineage/advance` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；前移檢查點 |
 | POST | `/api/projects/{id}/lineage/retire` | User、同專案的 AGM role Bot、expert 專案的 manager（含代班中的副管理者）、母子模式專案的頂層 Bot；其他同專案 Bot 與 child 403 `role_required`；跨專案 403；退役 |
@@ -726,7 +726,7 @@ daemon 重啟後就是空的（那次不會再推 `herdr_update_done`，前端�
 
 **停用模型的回應（#400）**：POST create 與 PATCH model 若輸入剛好等於停用值，回應帶 `remapped.model.from/to`。Codex 的 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-6-sol` 會換成 `gpt-6.1-sol`，`gpt-5.6-luna` 會換成 `gpt-6-luna`；Claude 的 `opus` 會換成 `claude-opus-5-5`。其他回應不含 `remapped`；同一欄位的 PATCH 只會回報實際替換的值。
 
-**`GET /api/intents`**（#355、#811）：持久 intent 的最近 100 筆（含已結束的，新的先）`{intents:[{id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,last_error,created_at,updated_at,expires_at}]}`。只給 UI token（Bot principal 回 `403 user_only`：payload 含其他 bot 的 session／路徑／錯誤）。唯讀；`restart`／`delete_bot`／`delete_project`／`promote`／`project_relocate` 會寫（見 SPEC §3.1 的持久 intent）；child 退役另寫一列 `kind = retire_child`、`status = done` 的紀錄（payload 見 SPEC §6.5a，#554）。
+**`GET /api/intents`**（#355、#811）：持久 intent 的最近 100 筆（含已結束的，新的先）`{intents:[{id,kind,subject_id,host,payload_json,step,status,owner_boot,attempts,last_error,created_at,updated_at,expires_at}]}`。只給 UI token（Bot principal 回 `403 user_only`：payload 含其他 bot 的 session／路徑／錯誤）。唯讀；`restart`／`delete_bot`／`delete_project`／`promote`／`project_relocate`／`config_write` 會寫（見 SPEC §3.1 的持久 intent）；child 退役另寫一列 `kind = retire_child`、`status = done` 的紀錄（payload 見 SPEC §6.5a，#554）。
 
 **`POST /api/order`**：側欄排序 = config.toml 的陣列順序，`GET /api/state` 的順序就是權威（前端不另存）。只送要改的那一半；沒列到的維持原相對順序接在後面；
 config.toml 裡沒有的 id（child、已刪）忽略。成功推 `project_changed`。
@@ -2167,7 +2167,7 @@ env 前綴跟登入是同一段程式算出來的——少帶 `CLAUDE_CONFIG_DIR
 | `fast` | bool | §12.2 |
 | `auto_approve` | bool，預設 `true` | 注入略過權限確認的旗標：claude `--dangerously-skip-permissions`、codex `--yolo`、grok `--always-approve`、agy `--dangerously-skip-permissions` |
 | `inject_hooks` | bool，預設 `true` | `false` 時回覆走終端備援 |
-| `primary` | bool，預設 `false` | 純顯示用釘選（標題列下面那一列排最前）。不影響 argv/env，永遠 `needs_restart:false`；不進 config.toml（`bots.is_primary`），child bot 也能釘，手機與電腦同步；新釘的排到主力那列最後（`primary_position`，見 `POST /api/order`）。**不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env…）同一個 PATCH 送**（config 內的 bot）：混送 400、什麼都不寫，分兩次（#350，兩個 store 不可能同一個交易）；child bot 全在 DB，不受此限，混送時同一條 `bots` UPDATE 寫入，失敗不會部分生效 |
+| `primary` | bool，預設 `false` | 純顯示用釘選（標題列下面那一列排最前）。不影響 argv/env，永遠 `needs_restart:false`；不進 config.toml（`bots.is_primary`），child bot 也能釘，手機與電腦同步；新釘的排到主力那列最後（`primary_position`，見 `POST /api/order`）。**不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use／auto_low_priority…）同一個 PATCH 送**（config 內的 bot）：混送 400、什麼都不寫，分兩次（#350，兩個 store 不可能同一個交易）；child bot 全在 DB，不受此限，混送時同一條 `bots` UPDATE 寫入，失敗不會部分生效 |
 | `identity` / `env` | 見身份一節 | |
 | `persona` | §12.8 | |
 | `managed_by` / `parent_bot_id` | 唯讀 | `user` = config.toml 的 bot；`child` = bot 自己開的子 agent（§子 agent） |

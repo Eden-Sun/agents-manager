@@ -21,6 +21,24 @@ type Change struct {
 	Written      []byte
 }
 
+func RebuildChange(base, written []byte) (Change, error) {
+	if written == nil {
+		return Change{}, nil
+	}
+	before := DefaultConfig()
+	if base != nil {
+		var err error
+		if before, err = Parse(base); err != nil {
+			return Change{}, err
+		}
+	}
+	next, err := Parse(written)
+	if err != nil {
+		return Change{}, err
+	}
+	return Change{Before: before, Next: next, Base: base, Written: written}, nil
+}
+
 func (s *Store) Undo(ctx context.Context, c Change) error {
 	if err := s.lockCtx(ctx, "config undo"); err != nil {
 		return err

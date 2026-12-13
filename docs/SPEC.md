@@ -153,7 +153,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     也就是說 `user_version` 是**最低相容 binary 的圍籬，不是 migration 帳本**：它只回答「哪些 binary 准開這個檔案」，
     不記錄跑過哪些步驟。等真的出現非 additive 的資料轉換（改欄位型別、拆表、改約束得重建表），再引入照順序執行的
     migration 框架。
-  - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote／project_relocate；另有當下做完、只留紀錄的 retire_child），
+  - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote／project_relocate／config_write；另有當下做完、只留紀錄的 retire_child），
     daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
     認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
@@ -275,6 +275,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
   驗不過就直接回錯誤，**config.toml 一個字都不動**，
   記憶體裡那份也不變；錯誤訊息保留原因並附「（config.toml 未變更）」，recovery path 就是改個合法的值再送一次。
   落盤之後投影失敗（例如撞上 child 才占著的 `(project_id, name)`）會撤銷這次落盤（`ConfigStore::undo_at`）：磁碟仍是這次寫出的全文就還原寫入前的全文，暫存檔備妥後、`rename` 之前才比對；期間有別人寫過就逐鍵撤銷，保留其他寫入者已存檔的設定（#654），被移除的專案與 bot 依 id 從寫入前的全文取回整段表格（含註解與未知鍵）。寫入前檔案不存在（撤銷時沒有寫入前的全文）的情況，撤銷只在磁碟仍是這次寫出的全文時移除該檔並把記憶體還原成寫入前的設定、mtime 與指紋；內容已被別人改過就回錯、檔案不動（#2272）。外部編輯器不拿 daemon 的鎖，比對與 `rename` 之間的極小窗口（Windows 是比對與整個寫入之間）內存檔仍可能被蓋掉。專案、bot、主機等有穩定鍵的陣列逐筆合併，無法安全合併的衝突回報回滾失敗並保留磁碟內容；回滾會新造成重複的唯一鍵（主機名、專案 id、`(host, path)`（本機先取真實路徑，與投影共用 `projected_path`）、bot id、同專案的 bot 名字）也算衝突，例如 A 搬離 `/alpha` 後有人在檔案裡用 `/alpha` 新增了 B。新增 bot 的重名檢查同時看 config 與 DB 裡還活著的名字（含 child）。
+  **撤銷也失敗的寫入（#2577）**：config.toml 落盤後、投影之前先記一筆 `kind = config_write` 的 intent（`subject_id = config.toml`，同時只會有一筆開著；payload 是寫入前與這次寫出的全文），投影成功就在同一個 DB 交易裡刪掉它。投影失敗而撤銷成功標 `abandoned`；撤銷也失敗（例如檔案鎖被別人拿住超過 30 秒）就留著，回應說下次寫設定或重啟 daemon 時會先退回。之後每一筆經投影的寫入（含開機的 `ProjectAtStartup`）都先撤銷這筆再動手：撤銷成功標 `abandoned`、清掉 payload；撤銷還是等不到鎖就擋下這次寫入（API 回 502，不寫），開機則讓 `project-config` 這一步失敗、不把回報過失敗的變更投影進 DB；撤銷因為檔案已被手改而合併不了（或紀錄讀不懂），標 `failed`、推 ops 警示 `config_write_rollback_failed`，照 config.toml 現況投影，請人核對。這筆紀錄是在落盤之後才寫，daemon 剛好死在落盤與記錄之間的那一刻仍會漏記。
   以前只在投影當下驗，而投影跑在 config 已經落盤之後：一筆會被擋的修改先把 TOML 改壞，API 回了錯，現場卻已經變了，
   daemon 下次啟動才爆。`validate` 是純函式（bot／專案 id 格式、bot 名字、kind、identity 綁定與 kind 相符、identity 名字與 kind，
   `[[projects]]` 的 id 不得重複、`[[projects.bots]]` 的 id 不得重複（bot id 全域，名字同一專案內不得重複——#1351：兩列同 id 會靜默合成一顆）；以及 `[[hosts]]` 的名字不得是保留的 `local`、要合 slug 規則、`ssh` 不得為空、不得同名重複——issue #506：這四條以前只擋得住

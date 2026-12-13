@@ -11,7 +11,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -196,7 +195,8 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 	}
 	defer done()
 	created, err := createBot(ctx, rt, pid, &newBotIn{Name: b.Name, Kind: *b.Kind, Model: ownOrSource(b.Model, source.Model),
-		Effort: ownOrSource(b.Effort, source.Effort), Identity: ownOrSource(b.Identity, source.Identity)}, nil)
+		Effort: ownOrSource(b.Effort, source.Effort), Identity: ownOrSource(b.Identity, source.Identity)}, nil,
+		&memberSetup{role: role, track: track, forkFrom: b.ForkFrom})
 	if err != nil {
 		return nil, err
 	}
@@ -204,35 +204,7 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 	if !ok {
 		return created, nil
 	}
-	settled := context.WithoutCancel(ctx)
-	name, _ := created["name"].(string)
-	rolePtr := &role
-	if _, err := patchBot(settled, rt, id, auth.Principal{Kind: auth.User}, &botPatch{role: &rolePtr, track: &track}); err != nil {
-		return nil, memberSetupFailed(id, name, err)
-	}
-	if b.ForkFrom != nil {
-		if err := rt.Config.SetBotForkFrom(settled, pid, id, b.ForkFrom); err != nil {
-			return nil, memberSetupFailed(id, name, err)
-		}
-	}
 	return map[string]any{"bot_id": id, "name": created["name"], "role": role}, nil
-}
-
-func memberSetupFailed(id, name string, err error) *ports.LcError {
-	return ports.NewLcConflict("bot_created_member_setup_failed", map[string]any{
-		"bot_id":  id,
-		"name":    name,
-		"created": true,
-		"message": "bot " + id + " 已建立，但角色、track 或 fork_from 沒有全部寫入；不要原樣重送同一個請求（會回名稱已使用），請直接修正這顆 bot 的設定",
-		"cause":   memberCause(err),
-	})
-}
-
-func memberCause(err error) string {
-	if errors.Is(err, config.ErrConfigChangedOnDisk) {
-		return "config.toml changed on disk; member setup was not written"
-	}
-	return err.Error()
 }
 
 func postAdoptMember(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {

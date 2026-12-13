@@ -407,8 +407,9 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	}
 	defer func() { release() }()
 	managedBy := cur.ManagedBy
-	if in.Primary != nil && (restartRelevant || in.Name != nil || in.Autostart != nil) && managedBy == "user" {
-		return nil, bad("primary（只存 DB）不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env…）同一個請求送，請分成兩次 PATCH")
+	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil || in.AutoLowPriority != nil
+	if in.Primary != nil && touchesConfig && managedBy == "user" {
+		return nil, bad("primary（只存 DB）不能跟會寫 config.toml 的欄位（name／autostart／model／effort／args／identity／env／manager_use／auto_low_priority…）同一個請求送，請分成兩次 PATCH")
 	}
 	if managedBy != "user" && b.role != nil && *b.role != nil && **b.role == "manager" {
 		return nil, bad("child cannot be manager")
@@ -434,7 +435,6 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 			return nil, notFound("bot")
 		}
 	}
-	touchesConfig := restartRelevant || in.Name != nil || in.Autostart != nil || in.ManagerUse != nil || in.AutoLowPriority != nil
 	if !touchesConfig {
 		if managedBy != "user" && in.Primary != nil {
 			if err := patchUnprojectedBot(ctx, rt.Store, id, b); err != nil {

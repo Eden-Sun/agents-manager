@@ -228,7 +228,7 @@
 | P-1 | git 寫入：status 探測失敗回錯、不可當成沒有改動也不可 push；沒有 upstream 才用 `push -u origin HEAD`；pull 一定帶 `--no-autostash`；用真的 repo 與 bare remote | `I/api/projgit/service.go` | `D/git_quick.rs` 10 條 | 高 | haiku |
 | P-2 | git 寫入途中呼叫端斷線：已開始的指令跑完；commit 在 `add -A` 開始後斷線仍做完（status 後、add 前的斷線檢查照舊，push 不因 commit 做完自動接著做）；沒有殘留 `index.lock`；逾時照舊中止，本機 git 先 SIGTERM 寬限再 SIGKILL | `I/api/projgit/service.go` | 同檔（commit 斷線行為已裁示與 Rust 不同，見第 10 節） | 高 | ember |
 | P-3 | git 遠端：結束碼從 stdout 標記取回；ssh 失敗、逾時、主機換代各自的 502；影子模式四條都轉上游、不碰工作目錄 | `I/api/projgit`、`I/gitsh` | 同檔：`a_clean_remote_repo_is_summarised_with_one_git_call` | 中 | haiku |
-| P-4 | 增聘：權限與錯誤碼順序，`fork_*` 各 reason、`track_required`、`manager_role_scope`；建立成功後改角色或寫 `fork_from` 失敗時 bot 留著 | `I/api/core/members.go` | `D/api/hire_fork_api_tests.rs` 7 條、`D/api/manager_role_scope_tests.rs` 7 條 | 高 | ember |
+| P-4 | 增聘：權限與錯誤碼順序，`fork_*` 各 reason、`track_required`、`manager_role_scope`；角色、track、`fork_from` 與 bot 同一次寫入（#2577） | `I/api/core/members.go` | `D/api/hire_fork_api_tests.rs` 7 條、`D/api/manager_role_scope_tests.rs` 7 條 | 高 | ember |
 | P-5 | child 轉成員：DB 交易失敗時設定檔那筆收回、bot 不被軟刪；沒帶 `session_id` 不動 `runs`；設定寫成後斷線仍做完；三段 SQL 與 Rust 逐字 | `I/api/core/members.go`、`I/projection/members.go` | `D/expert_member.rs`、`D/api/expert_member_tests.rs` | 高 | ember |
 | P-6 | peers：專案範圍、停著的也列、共用 bot 與純 API bot 不可派、停派的不可派、`direct`／`via_manager`、代班副管理者視角、跨專案 403 | `I/api/peers/list.go`、`I/api/peers/handler.go` | `D/expert_peers.rs` 15 條 | 高 | haiku |
 | P-7 | peers 候選排序與理由文字：可派 → 同 track 專家 → 分數 → 模型等級 → id；忙碌的同 track codex 建議 fork；額度讀不到整條轉上游 | `I/api/peers/candidates.go` | 同檔：`candidates_evaluation_with_track_prioritizes_and_filters` 等 | 中 | haiku |
@@ -364,7 +364,7 @@
 | host | 安裝 agy 的請求斷線後照樣做完（重新偵測與 NoteInstalled 仍各做一次），5 分鐘上限不變 | 斷線丟掉後續 | 固定，測試見 `TestAnAgyInstallKeepsGoingWhenTheRequestIsCanceled`（`internal/api/hostchain`） |
 | bots | API bot 額度設定讀不到時保留請求、回 202 pending 與 request_id，不啟動或送件 | 沿用記憶體那份 | 固定 |
 | bots | `relay_requests` 的日期溢位回 500 並記 log | 日期溢位時 panic | 負值在 Go 與 Rust 均採預設 7200 秒，見 B-18 |
-| bots | 增聘建好 bot 後，角色／track／fork_from 用與請求脫鉤的 ctx 寫完；後兩步失敗回 409 `bot_created_member_setup_failed` 帶 `bot_id`、`name` 並說明不要原樣重送 | 斷線留下預設 `executor`；錯誤叫人重送又得 409 名稱已使用 | 固定 |
+| bots | 增聘的角色／track／fork_from 與 bot 在同一次 config.toml 寫入裡建立，沒有「bot 建好、角色沒寫」的中間狀態（#2577） | 斷線留下預設 `executor`；錯誤叫人重送又得 409 名稱已使用 | 固定 |
 | bots | 轉成員收回失敗記 error log（含 bot id）；重送時設定檔同專案已有同一 id 就跳過新增、直接補做 DB 收回；失敗時只回滾本次新增且設定檔未變的項目，期間有任何修改就保留；id 只在別的專案時不跳過，照舊走新增 | 收回失敗無紀錄，重送永遠回 `member_config_failed`，只能手改設定檔 | 固定 |
 | bots | 依賴沒齊時 503 先於 404（bots、projects、members、部分送鍵） | 404 | 固定，接齊後不再出現 |
 | proj | 檔案或行程起不來、JSON 壞掉時的錯誤文字 | serde／os error 格式 | 固定，只比狀態碼與 reason |
@@ -418,10 +418,6 @@
 | pane 編號被重用 | herdr 重啟後、對帳之前，搬 pane 與關 pane 可能動到別人的 pane；Rust 與 Go 都有，開在 #2571 | `I/lifecycle/stop/stop.go`、`I/runners/reconcile/panes.go` |
 | `[supervisor]` 低於下限的警告會重複 | `config.Store.Get` 每次重新解析，`notify_max_attempts` 或 `responder_max_backoff_secs` 設得低於下限時，巡檢每一輪都印一次警告；Rust 只在載入時印。功能不受影響 | `I/config/section_supervisor.go` 的 `clamp` |
 | 正式 herdr 的呼叫時限 | 關 pane、送鍵、搬 pane 在送出後已脫離請求，靠 herdr client 每次 15 秒的上限收尾。目前只有重播與測試用的 `HerdrPort`；接正式實作時要沿用這個上限，否則會沒有時限 | `internal/herdr` 的 client |
-| 改專案路徑時 daemon 中途被殺 | 設定檔已是新路徑、DB 還是舊的，重送同一個 path 回 200 但不補。Rust 與 Go 都有；要補得先記一筆 intent，第一階段不做。使用者斷線造成的那種由 `go/s1-q7-project-detach` 修掉 | `I/api/core/projects.go` 的 `patchProject` |
-| 寫入與還原都逾時 | 搬移專案或投影失敗後，還原有獨立的 30 秒期限。還原也逾時時，設定與資料庫可能不一致，重送相同路徑也可能略過未完成的搬移。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/projects.go`、`I/projection/projection.go` |
-| 等待設定鎖無法取消 | 等待 `s.mu` 時不會檢查期限。若前一筆寫入卡住，後一筆可能超過期限仍持有 bot 或投影鎖。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/config/store.go`、`I/config/change.go` |
-| 多步寫入只完成一部分 | 修改 bot 時可能已更新 primary，設定寫入卻逾時。增聘成員時也可能已建立 bot，卻尚未設定角色或分支來源。[#2577](https://github.com/Eden-Sun/agents-manager/issues/2577) | `I/api/core/bots_patch.go`、`I/api/core/members.go` |
 | 兩層捷徑指向還不存在的設定檔 | 更新時第二層捷徑會被換成普通檔；Rust 寫入前會再解析一次，兩層都保留。很少見，之後補 | `I/trust/store.go` 的 `UpdateFile` |
 | API bot 送達未確認的警告沒有原因 | log 印 `error=""`，Rust 印錯誤種類；送件行為不受影響。`Error()` 只回 `Reason`，這種錯誤只填了 `Kind`；改的時候補一條斷言 log 有種類的測試 | `I/lifecycle/prompt/orchestrate.go` 的 `APIPromptError.Error` |
 | API bot 花費上限設定持續讀不到 | 請求一直 pending，不通知派工者；[10 分鐘上限 #2576](https://github.com/Eden-Sun/agents-manager/issues/2576) 切換前不做 | `I/runners/relay/requests.go` |

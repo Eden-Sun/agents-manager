@@ -168,7 +168,7 @@ func TestABotPatchIsStillAppliedToTheRunningBotAfterTheCallerLeaves(t *testing.T
 	}
 }
 
-func TestAHiredMemberStillGetsItsRoleAfterTheCallerLeaves(t *testing.T) {
+func TestAHiredMemberGetsItsRoleInTheWriteThatCreatesIt(t *testing.T) {
 	e := newCoreEnv(t)
 	if err := execSQL(context.Background(), e.rt.Store, "UPDATE projects SET mode='expert' WHERE id='p1'"); err != nil {
 		t.Fatal(err)
@@ -177,7 +177,10 @@ func TestAHiredMemberStillGetsItsRoleAfterTheCallerLeaves(t *testing.T) {
 	defer drop()
 	e.rt.Config = droppingConfig{e.cfg, drop, e.rt.Store}
 	out, err := e.callCtx(ctx, user, postMember, http.MethodPost, "/api/projects/p1/members", `{"name":"hired","kind":"claude","role":"specialist","track":"go"}`)
-	if err != nil || out["role"] != "specialist" || len(e.cfg.botPatches) != 1 || e.cfg.botPatches[0].Role == nil || **e.cfg.botPatches[0].Role != "specialist" {
+	if err != nil || out["role"] != "specialist" || len(e.cfg.botPatches) != 0 || len(e.cfg.bots) != 1 {
 		t.Fatalf("%v %v, patches %+v", out, err, e.cfg.botPatches)
+	}
+	if b := e.cfg.bots[0]; strOr(b.Role) != "specialist" || strOr(b.Track) != "go" {
+		t.Fatalf("created %+v", b.NewBotCfg)
 	}
 }

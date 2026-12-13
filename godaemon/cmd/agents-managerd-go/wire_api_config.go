@@ -390,7 +390,7 @@ func (a apiConfigWriter) CreateBot(ctx context.Context, projectID string, spec a
 		}
 		id := spec.ID
 		p.Bots = append(p.Bots, config.BotCfg{
-			ID: &id, Name: name, Kind: spec.Kind, Role: cloneStrPtr(spec.Role),
+			ID: &id, Name: name, Kind: spec.Kind, Role: cloneStrPtr(spec.Role), Track: cloneStrPtr(spec.Track),
 			RuntimeOverride: nil, ManagerUse: true, AutoLowPriority: nil,
 			Model: cloneStrPtr(spec.Model), Effort: cloneStrPtr(spec.Effort),
 			Fast: spec.Fast, Persona: cloneStrPtr(spec.Persona), Args: args,
@@ -398,7 +398,7 @@ func (a apiConfigWriter) CreateBot(ctx context.Context, projectID string, spec a
 			AutoApprove: spec.AutoApprove, Identity: cloneStrPtr(spec.Identity),
 			Env: spec.Env, HerdrSession: cloneStrPtr(spec.HerdrSession),
 			CreateRequestID:   cloneStrPtr(spec.CreateRequestID),
-			CreateFingerprint: cloneStrPtr(spec.CreateFingerprint), ForkFrom: nil,
+			CreateFingerprint: cloneStrPtr(spec.CreateFingerprint), ForkFrom: cloneStrPtr(spec.ForkFrom),
 		})
 		return nil
 	})

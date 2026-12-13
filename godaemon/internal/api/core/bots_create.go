@@ -205,10 +205,15 @@ func postBot(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any,
 	if err := decodeBody(r, &b); err != nil {
 		return nil, err
 	}
-	return createBot(ctx, rt, pid, &b, b.ShareFolder)
+	return createBot(ctx, rt, pid, &b, b.ShareFolder, nil)
 }
 
-func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareFolder *ShareFolder) (map[string]any, error) {
+type memberSetup struct {
+	role            string
+	track, forkFrom *string
+}
+
+func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareFolder *ShareFolder, member *memberSetup) (map[string]any, error) {
 	if !lcaux.ValidBotName(b.Name) {
 		return nil, bad("bot name: " + config.BotNameRule)
 	}
@@ -234,6 +239,13 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 		role = &rv
 	default:
 		return nil, bad("role on create only accepts `scheduler` (expert projects also `executor`／`advisor`)")
+	}
+	var track, forkFrom *string
+	if member != nil {
+		role, forkFrom = &member.role, member.forkFrom
+		if member.role == "specialist" {
+			track = member.track
+		}
 	}
 	apiBot := kinds.IsAPI(b.Kind)
 	if apiBot {
@@ -418,7 +430,7 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 		}
 	}
 	usedName := b.Name
-	spec := NewBotCfg{ID: id, Kind: b.Kind, Role: role, Model: model, Effort: effort, Fast: b.Fast, Persona: persona, Args: args,
+	spec := NewBotCfg{ID: id, Kind: b.Kind, Role: role, Track: track, ForkFrom: forkFrom, Model: model, Effort: effort, Fast: b.Fast, Persona: persona, Args: args,
 		Autostart: b.Autostart, InjectHooks: injectHooks || shareBot, AutoApprove: autoApprove && !restricted, Identity: identity, Env: env,
 		CreateRequestID: requestID, CreateFingerprint: fingerprint,
 		PickName: func(inConfig func(string) bool) (string, error) {
