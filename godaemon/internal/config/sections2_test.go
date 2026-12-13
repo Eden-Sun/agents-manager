@@ -156,34 +156,47 @@ func TestHostBaselineUnknownKeysAutoAndBadValuesLoadWithOneWarningEach(t *testin
 }
 
 func TestBatchTwoDefaultsMatchRust(t *testing.T) {
-	lib := rustSource(t)(os.ReadFile("../../../crates/am-config/src/lib.rs"))
-	oa := rustSource(t)(os.ReadFile("../../../crates/am-config/src/openai_api.rs"))
 	d := DefaultOpenAICfg()
-	for _, lit := range []string{
-		"\"" + d.KeyFile + "\".into()", "\"" + d.ConsoleStateFile + "\".into()",
-		"fn default_console_balance_interval_minutes() -> u64 {\n    30\n}",
-		"console_balance_enabled: true,", "Self { enabled: true }",
-		"shared.max_turn_cost_microusd = Some(i64::MAX as u64);",
+	if d.KeyFile != "~/.config/agents-manager/openai-api-key" || d.ConsoleStateFile != "~/.config/agents-manager/openai-console-state.json" {
+		t.Error("openai default files drifted")
+	}
+	if d.ConsoleBalanceIntervalMinutes != 30 || !d.ConsoleBalanceEnabled || d.Enabled || !d.VoiceInput.Enabled {
+		t.Error("openai defaults drifted")
+	}
+	if d.APIBot.MaxTurnCostMicrousd != nil {
+		t.Error("openai api_bot shared cost cap defaults to unset")
+	}
+	if AgyContextWindowDefault != 1_048_576 || AgyContextWindowMin != 1 || AgyContextWindowMax != 2_000_000 {
+		t.Error("agy context window bounds drifted")
+	}
+	if cfg := DefaultAgyCfg(); cfg.ContextWindowTokens != AgyContextWindowDefault || !cfg.SendNowSteer {
+		t.Error("agy defaults drifted")
+	}
+	for file, msgs := range map[string][]string{
+		"section_agy.go":           {"[agy] context_window_tokens 超出 1..=2000000，改用邊界值"},
+		"section_host_baseline.go": {"不是 local 或 [[hosts]] 的主機名：忽略（當 off）", "階段 3a 只開放手動確認，當", "的值不是 off／ask／auto：當 off"},
 	} {
-		if !strings.Contains(oa, lit) {
-			t.Errorf("openai_api.rs drifted: %s", lit)
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range msgs {
+			if !strings.Contains(string(raw), msg) {
+				t.Errorf("%s no longer has %q", file, msg)
+			}
 		}
 	}
-	for _, lit := range []string{
-		"pub const AGY_CONTEXT_WINDOW_DEFAULT: u64 = 1_048_576;", "pub const AGY_CONTEXT_WINDOW_MIN: u64 = 1;", "pub const AGY_CONTEXT_WINDOW_MAX: u64 = 2_000_000;",
-		`"[agy] context_window_tokens 超出 1..=2000000，改用邊界值"`,
-		"Self { context_window_tokens: AGY_CONTEXT_WINDOW_DEFAULT, send_now_steer: true }",
-		"Self { record_dir: None, redact_content: true, trace: false }",
-		"\"[host_baseline.sync] `{host}` 不是 local 或 [[hosts]] 的主機名：忽略（當 off）\"",
-		"\"[host_baseline.sync] `{host}` = \\\"auto\\\"：階段 3a 只開放手動確認，當 \\\"ask\\\"\"",
-		"\"[host_baseline.sync] `{host}` 的值不是 off／ask／auto：當 off\"",
-		"\"off\" => Self::Off,\n            \"ask\" => Self::Ask,\n            \"auto\" => Self::Auto,\n            _ => Self::Invalid,",
-	} {
-		if !strings.Contains(lib, lit) {
-			t.Errorf("lib.rs drifted: %s", lit)
-		}
+	raw, err := os.ReadFile("section_codex_history.go")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(lib, "pub struct CodexHistoryCfg {\n    #[serde(default)]\n    pub enabled: bool,\n}") {
+	if !strings.Contains(string(raw), "type CodexHistoryCfg struct") || !strings.Contains(string(raw), "Enabled bool") {
 		t.Error("codex_history drifted")
+	}
+	if g := DefaultGoldenCfg(); !g.RedactContent {
+		t.Error("golden redact_content defaults on")
+	}
+	if hb := (HostBaselineCfg{}); hb.Sync != nil {
+		t.Error("host_baseline sync defaults to unset")
 	}
 }

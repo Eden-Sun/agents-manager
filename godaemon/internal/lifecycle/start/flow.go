@@ -187,13 +187,14 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 	if _, err := s.resolveHostIdentity(ctx, project.Host, idn); err != nil {
 		return "", err
 	}
+	metaClaude := muse.IsMetaClaudeBot(bot.Kind, str(bot.Model))
 	notLoggedIn := s.d.Identities.CachedLoggedOut(ctx, project.Host, idn)
 	if notLoggedIn {
 		if fresh := s.d.Identities.RecheckLogin(ctx, project.Host, idn); fresh != nil {
 			notLoggedIn = !*fresh
 		}
 	}
-	if notLoggedIn {
+	if notLoggedIn && !metaClaude {
 		slog.Warn("explicit identity not logged in on host; refusing to start (fail closed)", "bot", bot.Name, "identity", idn, "host", project.Host)
 		s.systemNote(ctx, bot.ID, fmt.Sprintf("身份 `%s` 在 %s 沒有登入，不啟動（不會退回這台機器的預設帳號）。請到 %s 用 `%s` 登入後再啟動這顆 bot。", idn, project.Host, project.Host, idn))
 		return "", conflict("identity_not_logged_in", map[string]any{
@@ -201,7 +202,7 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 			"hint": fmt.Sprintf("身份 `%s` 在 %s 沒有登入；先在該主機用 `%s` 登入（例如 claude 的 `/login`），再重試啟動。", idn, project.Host, idn),
 		})
 	}
-	if bot.Kind == "claude" && project.Host == localHost {
+	if kinds.Harness(bot.Kind) == "claude" && !metaClaude && project.Host == localHost {
 		if i := s.d.Identities.ForHost(ctx, project.Host, idn); i != nil {
 			if home := s.d.Identities.LocalHome(); home != "" {
 				dir := claudeAccountFileDir(i.Env, home, config.ExpandHome)
@@ -451,7 +452,7 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			}
 			fork = a
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			s.d.Transcripts.RewindAnchor(ctx, from)
 			if opts.ForkSourceBot == nil {
 				return nil, opts, bad("cannot fork: 沒有來源 bot")
@@ -483,7 +484,7 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 		if _, err := s.exec(ctx, sqlResumeSessionID, resume.SessionID, runID); err != nil {
 			return nil, opts, up(err)
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			model, _ := runaux.ModelEffortFromArgv(bot.Kind, args)
 			if err := resumecontext.Restore(ctx, s.d.Store, bot.ID, runID, resume.SessionID, nonEmpty(model)); err != nil {
 				return nil, opts, up(err)
@@ -505,7 +506,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	if err := validateGrokLaunchArgs(bot.Kind, args); err != nil {
 		return "", "", "", err
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		flags, err := s.d.Flags.StartFlags(ctx)
 		if err != nil {
 			return "", "", "", up(err)
@@ -527,7 +528,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	for _, w := range s.d.Preflight.Pretrust(ctx, bot, project.Host, cwd) {
 		slog.Warn("could not pre-trust the working directory", "bot", bot.Name, "cwd", cwd, "warning", w)
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		for _, dir := range addDirArgs(args) {
 			for _, w := range s.d.Preflight.Pretrust(ctx, bot, project.Host, dir) {
 				slog.Warn("could not pre-trust an --add-dir directory", "bot", bot.Name, "dir", dir, "warning", w)
@@ -581,7 +582,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	if err := g.protect(s.execUp(ctx, sqlRunRuntime, orNil(nonEmpty(model)), orNil(nonEmpty(effort)), fast, runID)); err != nil {
 		return "", "", "", err
 	}
-	if bot.Kind == "claude" && !anyArg(args, "--resume", "-r", "--continue", "-c") {
+	if kinds.Harness(bot.Kind) == "claude" && !anyArg(args, "--resume", "-r", "--continue", "-c") {
 		s.d.Effects.ClaudeLiveStartFresh(runID)
 	}
 	startCtx := ctx
@@ -601,6 +602,15 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		line := s.d.Effects.ShimExportLine(herdr.ShQuote(*plan.ShimDir))
 		if err := client.PaneSendText(paneID, line); err != nil {
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
+		}
+	}
+	if line := claudeEnvUnsetLine(bot); line != "" {
+		if err := client.PaneSendText(paneID, line); err != nil {
+			if muse.IsMetaAPIBot(bot.Kind, bot.Model) {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
+			slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
 	for attempt := uint32(0); attempt < 10; attempt++ {
@@ -641,6 +651,9 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 		}
 		var launch error
 		start := func(ctx context.Context) error {
+			if err := s.metaLaunchDue(ctx, bot); err != nil {
+				return err
+			}
 			if museClient != nil {
 				if err := ctx.Err(); err != nil {
 					return err
@@ -657,7 +670,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			if bound, ok := client.(ContextBound); ok {
 				c = bound.Within(ctx)
 			}
-			_, err := c.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
+			_, err := c.AgentStart(plan.Agent, kinds.Harness(bot.Kind), paneID, args, 60_000)
 			return err
 		}
 		if fence != nil {
@@ -734,7 +747,7 @@ func (s *Service) reattachTakenAgent(ctx context.Context, bot db.Bot, runID port
 	}
 	occupant := occ.PaneID
 	refuse := func() (*[3]string, *string, error) { return nil, &occupant, nil }
-	if explicit || str(occ.Agent) != bot.Kind || occ.Agent == nil || occ.Name == nil || *occ.Name != agent {
+	if explicit || str(occ.Agent) != kinds.Harness(bot.Kind) || occ.Agent == nil || occ.Name == nil || *occ.Name != agent {
 		return refuse()
 	}
 	terminal := strings.TrimSpace(str(occ.TerminalID))
@@ -807,7 +820,9 @@ func (s *Service) finish(ctx context.Context, bot db.Bot, runID ports.RunID, ses
 		status, readySession = got.AgentStatus.Normalized(), lcaux.HerdrSessionID(*got)
 	}
 	if bot.Kind == "codex" && opts.ForkSession != nil && readySession != nil && *readySession != *opts.ForkSession {
-		_, _ = s.exec(ctx, sqlCodexForkSession, *readySession, runID)
+		if _, err := s.exec(ctx, sqlCodexForkSession, *readySession, runID); err != nil {
+			slog.Warn("the forked codex session could not be recorded on its run", "bot", bot.Name, "run", runID, "session", *readySession, "error", err)
+		}
 	}
 	expected := fence
 	if expected == nil {

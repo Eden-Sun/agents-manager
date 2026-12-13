@@ -69,16 +69,6 @@ func TestSharedProjectInstructionsDoNotAssignARoleOrIdToAnyBot(t *testing.T) {
 	}
 }
 
-func TestSharedAgentTextIsVerbatimFromSetupRS(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/setup.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), SharedAgentMD()) {
-		t.Fatal("shared agent md drifted from setup.rs")
-	}
-}
-
 func TestDeployFilesLeavesNoTempFilesBehind(t *testing.T) {
 	dir := t.TempDir()
 	ctx := context.Background()

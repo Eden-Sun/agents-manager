@@ -3,8 +3,6 @@ package core
 import (
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -25,23 +23,16 @@ func (e *coreEnv) col(id, column string) *string {
 }
 
 func TestPatchSQLMatchesRustVerbatim(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	order, err := os.ReadFile("../../../../daemon/src/primary_order.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, stmt := range map[string]string{"descends": botDescendsSQL, "unprojected_primary": unprojectedPrimarySet, "api_bot_session": apiBotSessionSQL,
-		"unprojected_update": strings.Replace(unprojectedUpdateSQL, "%s", "{}", 1)} {
-		if !strings.Contains(string(api), stmt) {
-			t.Errorf("%s drifted from api.rs", name)
-		}
-	}
-	for name, stmt := range map[string]string{"pin": pinSQL, "unpin": unpinSQL} {
-		if !strings.Contains(string(order), stmt) {
-			t.Errorf("%s drifted from primary_order.rs", name)
+	for name, drifted := range map[string]bool{
+		"descends":            botDescendsSQL != "WITH RECURSIVE owned(id) AS (\n             SELECT id FROM bots WHERE id = ?\n             UNION\n             SELECT child.id FROM bots child JOIN owned parent ON child.parent_bot_id = parent.id\n         )\n         SELECT EXISTS(SELECT 1 FROM owned WHERE id = ?)",
+		"unprojected_primary": unprojectedPrimarySet != "primary_position = CASE WHEN primary_position = 0 THEN (SELECT COALESCE(MAX(primary_position), 0) + 1 FROM bots) ELSE primary_position END",
+		"api_bot_session":     apiBotSessionSQL != "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL)",
+		"unprojected_update":  unprojectedUpdateSQL != "UPDATE bots SET %s WHERE id = ? AND deleted_at IS NULL",
+		"pin":                 pinSQL != "UPDATE bots SET is_primary = 1,\n           primary_position = CASE WHEN primary_position = 0\n             THEN (SELECT COALESCE(MAX(primary_position), 0) + 1 FROM bots) ELSE primary_position END\n         WHERE id = ? AND deleted_at IS NULL",
+		"unpin":               unpinSQL != "UPDATE bots SET is_primary = 0 WHERE id = ? AND deleted_at IS NULL",
+	} {
+		if drifted {
+			t.Errorf("%s drifted", name)
 		}
 	}
 }
@@ -243,5 +234,62 @@ func TestAPlainBotIsRefusedOnBotPatch(t *testing.T) {
 	}
 	if up.hits != 0 {
 		t.Fatal(up.hits)
+	}
+}
+
+func TestLeavingSpecialistClearsTrackAndEmitsIncrementalBotChanged(t *testing.T) {
+	e := newCoreEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p1'")
+	e.userBot("b1", "alfa")
+	e.userBot("b2", "bravo")
+	e.exec("UPDATE bots SET role='specialist', track='infra' WHERE id='b1'")
+	e.exec("UPDATE bots SET role='executor' WHERE id='b2'")
+
+	if _, err := e.patchAs(user, "b1", `{"role":"executor"}`); err != nil {
+		t.Fatal(err)
+	}
+	p := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p.Role == nil || *p.Role == nil || **p.Role != "executor" {
+		t.Fatalf("role patch = %+v", p.Role)
+	}
+	if p.Track == nil || *p.Track != nil {
+		t.Fatalf("leaving specialist must clear track in config patch, got %+v", p.Track)
+	}
+	e.exec("UPDATE bots SET role='executor', track=NULL WHERE id='b1'")
+	if _, err := e.patchAs(user, "b1", `{"model":"claude-sonnet-4-6"}`); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE bots SET model='claude-sonnet-4-6' WHERE id='b1'")
+	e.exec("UPDATE bots SET role='specialist', track='ui' WHERE id='b1'")
+	if _, err := e.patchAs(user, "b1", `{"role":"advisor"}`); err != nil {
+		t.Fatal(err)
+	}
+	p2 := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p2.Track == nil || *p2.Track != nil {
+		t.Fatalf("specialist -> advisor must clear track, got %+v", p2.Track)
+	}
+	if _, err := e.patchAs(user, "b1", `{"role":null}`); err != nil {
+		t.Fatal(err)
+	}
+	p3 := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p3.Track == nil || *p3.Track != nil {
+		t.Fatalf("specialist -> null must clear track, got %+v", p3.Track)
+	}
+
+	e.childBot("k1", "b1")
+	e.exec("UPDATE bots SET role='specialist', track='db' WHERE id='k1'")
+	if _, err := e.patchAs(user, "k1", `{"role":"executor"}`); err != nil {
+		t.Fatal(err)
+	}
+	if e.col("k1", "track") != nil {
+		t.Fatalf("child leaving specialist kept track %q", *e.col("k1", "track"))
+	}
+	lastKind, lastData := e.emits.lastPayload()
+	if lastKind != "bot_changed" || lastData["bot_id"] != "k1" {
+		t.Fatalf("unexpected emit: %s %+v", lastKind, lastData)
+	}
+	patch, _ := lastData["patch"].(map[string]any)
+	if patch["role"] != "executor" || patch["track"] != nil {
+		t.Fatalf("bot_changed patch = %+v", patch)
 	}
 }

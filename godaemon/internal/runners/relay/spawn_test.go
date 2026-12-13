@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -374,6 +375,33 @@ func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
 	}
 }
 
+func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if got, _ := r.Body["resolved_model"].(string); got != "muse-ember-1.1" {
+		t.Fatalf("resolved = %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+	f.exec("UPDATE bots SET model='sonnet' WHERE id=?", f.parent)
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-wonder-1.0-api"})
+	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
+		t.Fatalf("other meta models must be refused at spawn: %v", r)
+	}
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if _, ok := r.Body["resolved_model"]; ok {
+		t.Fatalf("plan parent must not resolve the meta alias: %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
 func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)
@@ -395,6 +423,25 @@ func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
 		t.Fatalf("subscription parent must not resolve the api alias: %v", r.Body)
 	}
 	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
+func TestSpawnBeginRefusesMetaSpawnAfterAutoStopDeadline(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='muse', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	f.env.deps.Config = portstest.NewFakeConfigReader(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
+		Enabled: true, AutoStop: true, StopAt: "2026-12-16T15:59:00+08:00",
+	}})
+	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 16, 0, 0, 0, time.UTC).UnixMilli())
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusConflict || r.Body["reason"] != "meta_api_auto_stop" {
+		t.Fatalf("due meta spawn must be refused: %v", r)
+	}
+	f.env.deps.Clock = portstest.NewFakeClock(time.Date(2026, 12, 16, 6, 0, 0, 0, time.UTC).UnixMilli())
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse", Model: "muse-ember-1.1-api"})
+	if r.Status != http.StatusOK {
+		t.Fatalf("before deadline spawn must pass: %v", r)
+	}
 }
 
 func TestChildCredentialIsNotIssuedForOccupiedPane(t *testing.T) {
@@ -750,34 +797,13 @@ func TestChildCredentialScopeExpiryAndRevocation(t *testing.T) {
 	}
 }
 
-func TestCredentialSpawnSQLAndConstantsAreVerbatim(t *testing.T) {
+func TestCredentialSpawnConstants(t *testing.T) {
 	t.Parallel()
-	read := func(p string) string {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
+	if PermitTTL != 60*time.Second || MaxPermitTTL != 330*time.Second {
+		t.Fatalf("permit TTL = %v, max = %v", PermitTTL, MaxPermitTTL)
 	}
-	cc := read("../../../../daemon/src/child_credentials.rs")
-	for _, s := range []string{sqlChildCredential, sqlRevokePending, sqlRevokeCredential} {
-		if !strings.Contains(cc, `"`+s+`"`) {
-			t.Errorf("drifted: %s", s)
-		}
-	}
-	cs := read("../../../../daemon/src/runners/credential_spawn.rs")
-	for _, s := range []string{sqlIssueCredential, `const CODEX_MODEL_FAMILIES: [&str; 4] = ["astra", "sol", "terra", "luna"];`, "Duration::from_secs(3)", "crate::db::iso_in(900)"} {
-		if !strings.Contains(cs, s) {
-			t.Errorf("drifted: %s", s)
-		}
-	}
-	gate := read("../../../../crates/am-base/src/credential_spawn.rs")
-	for _, s := range []string{"pub const PERMIT_TTL: Duration = Duration::from_secs(60);", "pub const MAX_PERMIT_TTL: Duration = Duration::from_secs(330);", "Duration::from_secs(30)"} {
-		if !strings.Contains(gate, s) {
-			t.Errorf("drifted: %s", s)
-		}
-	}
-	if !strings.Contains(read("../../../../daemon/src/expert_peers.rs"), `"`+ExpertNoChild+`"`) {
-		t.Error("ExpertNoChild drifted")
+	wantFamilies := [4]string{"astra", "sol", "terra", "luna"}
+	if codexModelFamilies != wantFamilies {
+		t.Fatal(codexModelFamilies)
 	}
 }

@@ -85,6 +85,7 @@ func liveAttachmentTestCore(t *testing.T) (*core, *attachmentTestExec) {
 	c.rt.HostExec = files
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(log)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

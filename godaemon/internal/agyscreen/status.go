@@ -16,6 +16,9 @@ func isRule(line string) bool {
 	if len([]rune(t)) < 20 {
 		return false
 	}
+	if composer.IsAgyUsageRule(t) {
+		return true
+	}
 	for _, c := range t {
 		if c != '─' && c != '━' {
 			return false

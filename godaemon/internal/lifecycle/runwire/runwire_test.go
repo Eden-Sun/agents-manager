@@ -222,34 +222,15 @@ func TestTurnEchoTextsReadsPromptAndUserMessages(t *testing.T) {
 	}
 }
 
-func TestEchoSQLMatchesRustVerbatim(t *testing.T) {
-	for path, sql := range map[string]string{
-		"../../../../crates/am-lifecycle/src/lifecycle/poller.rs": sqlTurnPromptText,
-		"../../../../crates/am-base/src/db.rs":                    sqlTurnUserMessages,
-	} {
-		src, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(src), `"`+sql+`"`) {
-			t.Errorf("%s 裡找不到逐字的 %q", path, sql)
-		}
-	}
-}
-
-func TestRefuseHandedOffTextMatchesRust(t *testing.T) {
+func TestRefuseHandedOffTextPinned(t *testing.T) {
 	e := newEnv(t)
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/handoff.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var lc *ports.LcError
 	if !errors.As(StopRuntime{B: e.b}.RefuseHandedOff(e.ctx, "gone"), &lc) {
 		t.Fatal("不是 LcError")
 	}
 	msg, _ := lc.Body["message"].(string)
-	if msg == "" || !strings.Contains(string(src), `"`+strings.Replace(msg, "m4p", "{host}", 1)+`"`) {
-		t.Errorf("拒絕訊息 %q 不是 Rust 原文", msg)
+	if msg != "這個專案已移交給 m4p 的 daemon 管理，這裡不替它開、關、送 prompt 或操作 pane；要收回請先清掉專案的「已移交」。" {
+		t.Errorf("拒絕訊息 %q", msg)
 	}
 }
 

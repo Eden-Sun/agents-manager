@@ -112,7 +112,7 @@ func (r *Runner) Tick(ctx context.Context) error {
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			bots = append(bots, id)

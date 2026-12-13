@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ func KindVerdict(host, kind string, found *string) error {
 }
 
 func EnsureKindInstalled(ctx context.Context, probe ports.KindProbe, host, kind string) error {
+	kind = kinds.Harness(kind)
 	if !slices.Contains(tools.Kinds, kind) {
 		return fmt.Errorf("未知的 bot kind `%s`", kind)
 	}

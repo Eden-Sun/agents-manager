@@ -96,7 +96,7 @@ func (s *Service) forgetEndedRuns(ctx context.Context) {
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			ids = append(ids, id)

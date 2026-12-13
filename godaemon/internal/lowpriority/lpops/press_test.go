@@ -138,6 +138,19 @@ func env(t *testing.T, bot, extra string) (*Ops, *fakes, *portstest.FakeClock) {
 
 func iso(ms ports.UnixMillis) string { return time.UnixMilli(int64(ms)).UTC().Format(isoLayout) }
 
+func ptrStr(s string) *string { return &s }
+
+func TestPressRefusesMetaClaudeBot(t *testing.T) {
+	o, f, _ := env(t, "bmeta", "UPDATE bots SET model='muse-ember-1.1-api' WHERE id='bmeta';")
+	bot := db.Bot{ID: "bmeta", Kind: "claude", Model: ptrStr("muse-ember-1.1-api")}
+	if _, _, err := o.Press(ctx, bot); err == nil || !strings.Contains(err.Error(), "Meta API") {
+		t.Fatalf("meta bot press must be refused, got %v", err)
+	}
+	if len(f.sends) != 0 {
+		t.Fatalf("meta bot must never receive /low-priority, sends=%v", f.sends)
+	}
+}
+
 func TestPressStartsWithTheLimitHitsUntilThenStopsOnTheSecondPress(t *testing.T) {
 	o, f, _ := env(t, "lp-start", "")
 	until := "2030-01-01T00:00:00.000Z"
@@ -258,26 +271,7 @@ func TestNewRefusesNilDeps(t *testing.T) {
 	}
 }
 
-func TestPressFollowsRustsLowPriorityOps(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/low_priority_ops.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{
-		"const OBSERVE_DELAY: std::time::Duration = std::time::Duration::from_secs(2);",
-		"let hit = crate::runners::quota::try_limit_hit_for_bot(app, bot).await.ok().flatten();\n    press_with(app, bot, hit.and_then(|h| h.until)).await",
-		"let action = low_priority::action_for(&low_priority::state(&bot.id), &db::now());\n    let out = lifecycle::low_priority(app, &bot.id).await?;",
-		"Action::Start => low_priority::mark_started(&bot.id, until, chrono::Utc::now()),\n        Action::Stop => low_priority::mark_stopped(&bot.id),",
-		"schedule_observe(app, &bot.id);",
-		"let Some(run) = db::active_run(&app.db, bot_id).await.map_err(|e| anyhow::anyhow!(\"{e:?}\"))? else { return Ok(()) };",
-		"let Some(pane) = run.pane_id.clone() else { return Ok(()) };",
-		"let read = client.pane_read(&pane, \"recent_unwrapped\", 160).await?;",
-		"low_priority::observe_screen(bot_id, &read.text, chrono::Utc::now());",
-	} {
-		if !strings.Contains(string(src), f) {
-			t.Fatalf("low_priority_ops.rs no longer has %q", f)
-		}
-	}
+func TestObserveConstants(t *testing.T) {
 	if ObserveDelay != 2*time.Second || observeSrc != "recent_unwrapped" || observeLines != 160 {
 		t.Fatal("observe constants drifted from Rust")
 	}

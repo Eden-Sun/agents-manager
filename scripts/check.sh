@@ -1,31 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export AGM_RUST_ENGINE=cargo
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 step() { printf '\n==> %s\n' "$*"; }
 
-TEMPORARY_WEB_DIST_STUB=0
+if [ -f "$ROOT/scripts/race-shards.sh" ]; then
+    . "$ROOT/scripts/race-shards.sh"
+fi
+
+
+
 CANARY_DIR=""
-cleanup_temporary_web_dist_stub() {
-    if [ "$TEMPORARY_WEB_DIST_STUB" = 1 ]; then
-        /bin/rm -f web/dist/index.html
-        rmdir web/dist 2>/dev/null || true
-    fi
-}
-
-RUST_SKIPPED=0
-rust_skip_notice() {
-    echo "!! Rust 建置已略過，未驗證；要跑設 CHECK_RUST=1"
-}
-
 DISK_LOW_KB=2097152
 on_exit() {
     local rc=$? avail_kb
-    cleanup_temporary_web_dist_stub
     if [ -n "${CANARY_DIR}" ]; then
         if [ -s "${CANARY_DIR}/hits.log" ]; then
             echo "!! 中斷前有測試真的叫到破壞性指令（已被擋下）：" >&2
@@ -38,10 +29,6 @@ on_exit() {
         if [ -n "${avail_kb:-}" ] && [ "$avail_kb" -lt "$DISK_LOW_KB" ] 2>/dev/null; then
             printf '\n!! 失敗時磁碟只剩 %s MB（No space left on device）：這次紅很可能是磁碟滿了，不是程式碼；清出空間（例如不用的 worktree 的 target/）後重跑。\n' "$((avail_kb / 1024))" >&2
         fi
-    fi
-    if [ "$RUST_SKIPPED" = 1 ]; then
-        printf '\n'
-        rust_skip_notice
     fi
 }
 trap on_exit EXIT
@@ -92,217 +79,7 @@ check_web() { web_install; web_verify; web_build; }
 check_web_bundle() { web_install; web_build; }
 check_web_verify() { web_verify; }
 
-run_daemon_tests() {
-    local log rc=0 red
-    log="$(mktemp "${TMPDIR:-/tmp}/am-check-daemon.XXXXXX")"
-    env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p agents-managerd --locked "$@" 2>&1 | tee "$log" || rc=$?
-    if [ "$rc" = 0 ] && ! grep -Eq '^test result: ok\. [1-9][0-9]* passed;' "$log"; then
-        echo "daemon: cargo test 沒有選到任何測試（檢查 CHECK_TESTS 或 scripts/ci-daemon-filters.sh 的過濾字串），拒絕放行" >&2
-        rc=2
-    fi
-    if [ "$rc" != 0 ]; then
-        red="$(grep -E '^test .* \.\.\. FAILED$' "$log" | awk '{print $2}' || true)"
-        if [ -n "$red" ]; then
-            printf '\n==> daemon: %s 條測試紅：\n' "$(printf '%s\n' "$red" | wc -l | tr -d ' ')" >&2
-            printf '%s\n' "$red" | sed 's/^/    /' >&2
-        fi
-    fi
-    /bin/rm -f "$log"
-    return "$rc"
-}
 
-check_windows_gnu() {
-    local target=x86_64-pc-windows-gnu
-    if [ "$(uname -s)" != Linux ]; then
-        echo "windows-gnu 交叉檢查需要 Linux 與 MinGW-w64" >&2
-        return 2
-    fi
-    if ! command -v x86_64-w64-mingw32-gcc >/dev/null; then
-        echo "缺 x86_64-w64-mingw32-gcc，Ubuntu 請安裝 gcc-mingw-w64-x86-64" >&2
-        return 2
-    fi
-    step "windows-gnu: cargo check daemon 與 crates（desktop 需要已打包的 daemon sidecar）"
-    CARGO_BUILD_TARGET="$target" cargo check --locked --workspace --exclude agents-manager-desktop --target "$target"
-    step "windows-gnu: typecheck Windows 平台 fixture"
-    CARGO_BUILD_TARGET="$target" cargo check --locked -p am-base --test windows_platform --features test-hooks --target "$target"
-}
-
-touches_rust() {
-    grep -Eq '(\.rs$|(^|/)Cargo\.(toml|lock)$|^rust-toolchain(\.toml)?$|^\.cargo/)' <<<"$1"
-}
-
-check_rust_mount() {
-    if [ "${CHECK_TESTS:-}" != none ] && [ -f scripts/rust_test_mount_test.sh ] && grep -qx daemon <<<"$1" && ! grep -qx ops <<<"$1"; then
-        step "daemon: Rust 測試檔掛載（scripts/rust_test_mount_test.sh）"
-        bash scripts/rust_test_mount_test.sh
-    fi
-}
-
-check_windows_gnu_for_changes() {
-    if [ "$RUST_SKIPPED" = 0 ] && [ "$(uname -s)" = Linux ] && touches_rust "$1"; then
-        check_windows_gnu
-    fi
-}
-
-check_windows_gnu_since() {
-    local base="$1" files
-    [ "$(uname -s)" = Linux ] || return 0
-    if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD; then
-        check_windows_gnu
-        return
-    fi
-    files="$(git -c core.quotePath=false diff --no-renames --name-only "$base" HEAD)"
-    check_windows_gnu_for_changes "$files"
-}
-
-check_daemon() {
-    if [ ! -f web/dist/index.html ]; then
-        echo "web/dist/index.html 不存在：先跑 scripts/check.sh web（daemon 會把它嵌進去）" >&2
-        exit 1
-    fi
-    step "daemon: ci-daemon-filters 的 fixture 測試"
-    bash scripts/ci-daemon-filters_test.sh
-    step "daemon: cargo test -p agents-managerd"
-    run_daemon_tests
-    step "workspace: cargo test -p xtask"
-    env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p xtask --locked
-    local d
-    for d in crates/*/; do
-        d="${d%/}"
-        step "crate: cargo test -p ${d##*/}"
-        env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p "${d##*/}" --locked
-    done
-}
-
-mem_pressure_level() {
-    if [ -n "${WAIT_MEM_FILE:-}" ]; then
-        awk 'NR == 1 {print $2}' "${WAIT_MEM_FILE}" 2>/dev/null || true
-    else
-        sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null || true
-    fi
-}
-
-kill_group() {
-    local n table left problem="" deadline=$((SECONDS + ${KILL_GROUP_TIMEOUT:-5}))
-    {
-        for ((n = 0; n < 200; n++)); do
-            kill -KILL -- "-$1" || break
-        done
-        while :; do
-            if ! table="$(ps -axo pgid=,pid=,stat=,command=)"; then
-                problem="讀不到行程表，無法確認行程群組 $1 已清空"
-                break
-            fi
-            left="$(awk -v group="$1" '$1 == group && $3 !~ /^Z/' <<<"$table")"
-            if [ -z "$left" ]; then
-                wait "$1" || true
-                break
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-                problem="行程群組 $1 送過 KILL 後仍有行程（pgid pid stat command）："$'\n'"$left"
-                break
-            fi
-            if ! awk -v leader="$1" '$2 == leader { found = 1 } END { exit !found }' <<<"$left"; then
-                kill -KILL -- "-$1" || true
-            fi
-            command -p sleep 0.05
-        done
-    } 2>/dev/null
-    [ -n "$problem" ] || return 0
-    printf '%s\n' "$problem" >&2
-    return 1
-}
-
-run_with_pressure_watchdog() {
-    local out="$1" tripped="$1.critical" cpid wpid rc=0
-    shift
-    set -m
-    "$@" </dev/null >"$out" 2>&1 &
-    cpid=$!
-    (
-        while :; do
-            if [ "$(mem_pressure_level)" = 4 ]; then
-                : >"$tripped"
-                kill_group "$cpid" || true
-                exit 0
-            fi
-            sleep "${CHECK_MEM_WATCH_INTERVAL:-5}"
-        done
-    ) </dev/null >/dev/null 2>&1 &
-    wpid=$!
-    set +m
-    trap 'kill_group "$cpid" || true; kill_group "$wpid" || true; exit 130' INT TERM
-    wait "$cpid" 2>/dev/null || rc=$?
-    if ! kill_group "$wpid"; then
-        echo "macos-local 的記憶體看門狗收不掉" >&2
-        [ "$rc" != 0 ] || rc=1
-    fi
-    trap - INT TERM
-    if [ -e "$tripped" ]; then
-        kill_group "$cpid" || echo "macos-local 的 cargo 行程收不掉" >&2
-        echo "記憶體壓力 critical，已中止 macos-local，避免整台機器卡死" >&2
-        return 1
-    fi
-    return "$rc"
-}
-
-check_macos_local() {
-    local local_cargo local_rustc local_rustdoc path_cargo tmp rc=0
-    if [ "$(uname -s)" != Darwin ]; then
-        echo "macos-local tests only run on macOS（這是 Linux／其他系統，什麼都沒驗）：請在 Mac 本機跑 scripts/check.sh macos-local" >&2
-        return 2
-    fi
-    if ! command -v rustup >/dev/null 2>&1; then
-        echo "macos-local tests need rustup to resolve the native macOS toolchain" >&2
-        return 2
-    fi
-
-    local_cargo="$(rustup which cargo)"
-    local_rustc="$(rustup which rustc)"
-    local_rustdoc="$(rustup which rustdoc)"
-    path_cargo="$(command -v cargo || true)"
-    for tool in "$local_cargo" "$local_rustc" "$local_rustdoc"; do
-        if [ ! -x "$tool" ]; then
-            printf 'macos-local could not resolve an executable rustup tool: %s\n' "$tool" >&2
-            return 2
-        fi
-    done
-    if [ "$local_cargo" = "$path_cargo" ]; then
-        echo "macos-local refused: rustup resolved the PATH cargo shim instead of native Cargo" >&2
-        return 2
-    fi
-    step "macOS native Cargo: $local_cargo"
-
-    step "記憶體閘：可用記憶體 ≥ ${CHECK_MIN_FREE_MEM:-30}% 且壓力不是 critical 才開編（最多等 ${CHECK_LOAD_TIMEOUT:-1800} 秒）"
-    bash scripts/wait-load.sh --max 999999 --min-free-mem "${CHECK_MIN_FREE_MEM:-30}" --timeout "${CHECK_LOAD_TIMEOUT:-1800}" || return $?
-
-    tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-macos-local.XXXXXX")"
-    macos_local_cohorts "$local_cargo" "$local_rustc" "$local_rustdoc" "$tmp/cargo.log" || rc=$?
-    rm -rf "$tmp"
-    return "$rc"
-}
-
-macos_local_cohorts() {
-    local local_cargo="$1" local_rustc="$2" local_rustdoc="$3" log="$4" filter output
-
-    local filters=("cli_update::tests" "cargo_shim::tests" "macos_local_")
-    for filter in "${filters[@]}"; do
-        step "macOS tests: $filter"
-        if run_with_pressure_watchdog "$log" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u CARGO_BUILD_TARGET \
-            RUSTC="$local_rustc" RUSTDOC="$local_rustdoc" \
-            "$local_cargo" test --color never --locked -j 1 -p agents-managerd "$filter" -- --test-threads=1; then
-            output="$(cat "$log")"
-            printf '%s\n' "$output"
-        else
-            cat "$log" >&2
-            return 1
-        fi
-        if ! grep -Eq '^test result: ok\. [1-9][0-9]* passed;' <<<"$output"; then
-            printf 'macos-local required cohort %s selected zero tests\n' "$filter" >&2
-            return 1
-        fi
-    done
-}
 
 check_ob() {
     step "repo: 沒有被追蹤的 Python bytecode"
@@ -496,40 +273,15 @@ check_go() {
         if [ -n "$t" ]; then targets+=("$t"); fi
     done <<<"$pkgs"
     step "go: go test -race -count=1 ${targets[*]}"
-    gorun go test -race -count=1 "${targets[@]}"
-}
-
-check_fmt() {
-    step "workspace: cargo fmt --check"
-    cargo fmt --all -- --check
-}
-
-check_clippy() {
-    step "workspace: cargo clippy（lib／bin）"
-    cargo clippy --workspace --exclude agents-manager-desktop --exclude agents-managerd --lib --bins --locked
-    step "daemon: cargo clippy --all-targets"
-    cargo clippy -p agents-managerd --all-targets --locked -- -D warnings
-}
-
-macos_local_hint() {
-    local f hit=""
-    while IFS= read -r f; do
-        case "$f" in
-            crates/am-base/src/cargo_shim.rs | crates/am-base/src/cargo_shim.*.rs | daemon/src/runners/am_base_tests/cargo_shim.rs | daemon/src/cli_update.rs) hit="${hit} ${f}" ;;
-            daemon/src/*.rs | daemon/src/*/*.rs | crates/*.rs) if [ -f "$f" ] && grep -q 'fn macos_local_' "$f" 2>/dev/null; then hit="${hit} ${f}"; fi ;;
-        esac
-    done <<EOF
-$1
-EOF
-    if [ -n "$hit" ] && [ "$RUST_SKIPPED" = 1 ]; then
-        printf '!! 改到平台敏感的模組（%s ）：scripts/check.sh macos-local 也會編 Rust，推送前先不跑，回報時標明 Mac 未驗證\n' "${hit# }" >&2
-    elif [ -n "$hit" ]; then
-        printf '!! 改到平台敏感的模組（%s ）：請在 Mac 本機再跑 scripts/check.sh macos-local（Linux 上跑不了，這裡沒有驗）\n' "${hit# }" >&2
+    if ! declare -F run_go_race_tests >/dev/null 2>&1; then
+        echo "go: 缺 scripts/race-shards.sh（race 分片函式），拒絕以未分片的方式跑 go test" >&2
+        return 2
     fi
+    run_go_race_tests "${targets[@]}"
 }
 
 check_changed() {
-    local base="${1:-origin/main}" committed dirty untracked files parts filters="" nfilters=0 f
+    local base="${1:-origin/main}" committed dirty untracked files parts
     if ! committed="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false git diff --name-only "${base}...HEAD")"; then
         echo "changed: 無法比較 ${base}...HEAD（${base} 不存在、沒 fetch 或沒有共同祖先？）：看不出改了什麼，拒絕放行" >&2
         unset CHECK_MAX_LOAD
@@ -553,145 +305,19 @@ check_changed() {
         return 0
     fi
     echo "changed（base ${base}）：$(echo "$parts" | tr '\n' ' ')"
-    if [ "${CHECK_RUST:-}" != 1 ] && { grep -qx -e daemon -e full <<<"$parts" || touches_rust "$files"; }; then
-        RUST_SKIPPED=1
-        rust_skip_notice
-        if [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ]; then
-            echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：沒設 CHECK_RUST=1，不會跑任何 daemon 測試" >&2
-        fi
-        check_rust_mount "$parts"
-        parts="$(grep -vx daemon <<<"$parts" || true)"
-        if [ -z "$parts" ]; then
-            macos_local_hint "$files"
-            unset CHECK_MAX_LOAD
-            return 0
-        fi
-    fi
     if [ "$parts" = go ] && [ -n "${CHECK_MAX_LOAD:-}" ] && go_remote_ready; then
         echo "負載閘：只有 go 部分且走遠端建置機，不等本機負載"
         unset CHECK_MAX_LOAD
     fi
     load_gate
-    macos_local_hint "$files"
-    if [ "$RUST_SKIPPED" = 0 ] && [ -n "${CHECK_TESTS:-}" ] && [ "${CHECK_TESTS}" != none ] && ! grep -qx -e daemon -e full <<<"$parts"; then
-        echo "!! CHECK_TESTS=${CHECK_TESTS} 沒有用到：這次改動沒有 daemon 部分，不會跑任何 daemon 測試" >&2
-    fi
     if grep -qx full <<<"$parts"; then
         check_ob; check_ops; check_web; check_go lenient
-        if [ "$RUST_SKIPPED" = 0 ]; then
-            check_daemon
-            check_windows_gnu_for_changes "$files"
-        fi
         return
     fi
     if grep -qx ob <<<"$parts"; then check_ob; fi
     if grep -qx go <<<"$parts"; then check_go strict "$files"; fi
     if grep -qx ops <<<"$parts"; then check_ops "$files"; fi
     if grep -qx web <<<"$parts"; then check_web; fi
-    if grep -qx daemon <<<"$parts"; then
-        local release_triage_submission_test=0 daemon_tests_will_run=0 am_base_crate_input=0
-        filters="$(printf '%s\n' "$files" | bash scripts/ci-daemon-filters.sh)"
-        echo "daemon 測試 filter：$(tr '\n' ' ' <<<"$filters")"
-        if grep -qx '__am_base_crate__' <<<"$filters"; then
-            am_base_crate_input=1
-            filters="$(printf '%s\n' "$filters" | grep -vx '__am_base_crate__' || true)"
-        fi
-        if grep -Eq '^(__am_base|__daemon)_release_triage_submission__$' <<<"$filters"; then
-            release_triage_submission_test=1
-            filters="$(printf '%s\n' "$filters" | grep -Ev '^(__am_base|__daemon)_release_triage_submission__$' || true)"
-        fi
-        if [ -n "${CHECK_TESTS:-}" ]; then
-            [ "${CHECK_TESTS}" = none ] || daemon_tests_will_run=1
-        elif grep -qx '__all__' <<<"$filters" || [ -n "$filters" ]; then
-            daemon_tests_will_run=1
-        fi
-        check_rust_mount "$parts"
-        if [ ! -f web/dist/index.html ]; then
-            step "daemon: temporary web/dist stub (skip web build on the Rust fast path)"
-            mkdir -p web/dist
-            printf '<!doctype html>\n' > web/dist/index.html
-            TEMPORARY_WEB_DIST_STUB=1
-        fi
-        if [ "$daemon_tests_will_run" = 1 ]; then
-            echo "daemon: 略過 cargo check（下面的 cargo test 會編同一批 target）"
-        else
-            step "daemon: cargo check --all-targets"
-            env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo check -p agents-managerd --all-targets --locked
-        fi
-        if [ "${CHECK_TESTS:-}" != none ]; then
-            workspace_test_inputs=0
-            while IFS= read -r f; do
-                case "$f" in
-                    Cargo.toml | Cargo.lock | rust-toolchain* | .cargo/*) workspace_test_inputs=1 ;;
-                esac
-            done <<< "$files"
-            if [ "$workspace_test_inputs" = 1 ]; then
-                for d in crates/*/; do
-                    [ -f "${d}Cargo.toml" ] || continue
-                    f="${d%/}"
-                    f="${f##*/}"
-                    step "crate: cargo test -p ${f}（workspace-wide input）"
-                    env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p "${f}" --locked
-                done
-            else
-                has_am_base=0
-                for f in $( { printf '%s\n' "$files" | sed -n 's#^crates/\([^/]*\)/.*#\1#p'; [ "$am_base_crate_input" = 0 ] || echo am-base; } | sort -u); do
-                    if [ "$f" = "am-base" ]; then
-                        has_am_base=1
-                    fi
-                    step "crate: cargo test -p ${f}"
-                    env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p "${f}" --locked
-                done
-                if [ "$has_am_base" = 0 ]; then
-                    if printf '%s\n' "$files" | grep -E '^crates/[^/]+/src/.+\.rs$' >/dev/null; then
-                        step "crate: cargo test -p am-base --locked -- scratch_guard::"
-                        log="$(mktemp "${TMPDIR:-/tmp}/am-check-crate.XXXXXX")"
-                        rc=0
-                        env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR cargo test -p am-base --locked -- scratch_guard:: 2>&1 | tee "$log" || rc=$?
-                        if [ "$rc" = 0 ] && ! grep -Eq '^test result: ok\. [1-9][0-9]* passed;' "$log"; then
-                            echo "crate: cargo test -p am-base 沒有選到任何測試（檢查 scratch_guard:: 過濾字串），拒絕放行" >&2
-                            rc=2
-                        fi
-                        /bin/rm -f "$log"
-                        if [ "$rc" != 0 ]; then
-                            return "$rc"
-                        fi
-                    fi
-                fi
-            fi
-        fi
-        if [ "$release_triage_submission_test" = 1 ]; then
-            if [ "${CHECK_TESTS:-}" = none ]; then
-                echo "daemon: CHECK_TESTS=none：略過發行契約測試（the_task_template_teaches_a_submission_the_daemon_accepts）"
-            else
-                step "daemon: cargo test -p agents-managerd -- runners::am_base_tests::release_triage::tests::the_task_template_teaches_a_submission_the_daemon_accepts"
-                run_daemon_tests -- runners::am_base_tests::release_triage::tests::the_task_template_teaches_a_submission_the_daemon_accepts
-            fi
-        fi
-        if [ -n "${CHECK_TESTS:-}" ]; then
-            if [ "${CHECK_TESTS}" = none ]; then
-                echo "daemon: CHECK_TESTS=none：不跑測試"
-            else
-                step "daemon: cargo test ${CHECK_TESTS}"
-                run_daemon_tests "${CHECK_TESTS}"
-            fi
-        else
-            if grep -qx '__all__' <<<"$filters"; then
-                step "daemon: cargo test（build／crate-wide test input）"
-                run_daemon_tests
-            else
-                for f in $filters; do nfilters=$((nfilters + 1)); done
-            fi
-            if [ "$nfilters" -gt 0 ]; then
-                step "daemon: cargo test（改到的模組：$(echo $filters)）"
-                # shellcheck disable=SC2086  # 過濾字串是 [a-z_:]，不含空白與萬用字元
-                run_daemon_tests -- $filters || return $?
-            elif ! grep -qx '__all__' <<<"$filters" && [ "$release_triage_submission_test" = 0 ] && [ "$am_base_crate_input" = 0 ]; then
-                echo "daemon: 沒有可挑的測試子集（只動了 main.rs 之類不屬於任何模組的檔案）；要跑測試用 CHECK_TESTS=<過濾字串>"
-            fi
-        fi
-    fi
-    check_windows_gnu_for_changes "$files"
 }
 
 case "${1:-default}" in
@@ -699,12 +325,6 @@ case "${1:-default}" in
     web) check_web ;;
     web-bundle) check_web_bundle ;;
     web-verify) check_web_verify ;;
-    daemon)
-        check_daemon
-        if [ "$#" -gt 1 ]; then check_windows_gnu_since "$2"; fi
-        ;;
-    windows-gnu) check_windows_gnu ;;
-    macos-local) check_macos_local ;;
     ob) check_ob ;;
     ops)
         if [ -n "${2:-}" ] && [ -n "${3:-}" ]; then
@@ -722,17 +342,12 @@ case "${1:-default}" in
         fi
         ;;
     go) check_go "${2:-strict}" "${3:-}" ;;
-    fmt) check_fmt ;;
-    clippy) check_clippy ;;
-    default) check_ob; check_ops; check_web; check_go lenient; check_daemon ;;
+    default) check_ob; check_ops; check_web; check_go lenient ;;
     all)
         check_ob
         check_ops
         check_web
         check_go lenient
-        check_daemon
-        check_fmt || echo "!! fmt 不乾淨（不擋）"
-        check_clippy || echo "!! clippy 不乾淨（不擋）"
         ;;
-    *) echo "用法：scripts/check.sh [changed [base]（Rust 建置預設略過，CHECK_RUST=1 才跑）|web|daemon|windows-gnu|macos-local|ob|ops|go [lenient]|fmt|clippy|all]" >&2; exit 2 ;;
+    *) echo "用法：scripts/check.sh [changed [base]|web|ob|ops|go [lenient]|all]" >&2; exit 2 ;;
 esac

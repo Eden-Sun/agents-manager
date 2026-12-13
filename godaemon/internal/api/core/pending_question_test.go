@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -584,40 +583,6 @@ func TestPendingQuestionGoesToRustUntilCoreIsConfigured(t *testing.T) {
 	reset()
 	if w := g.do(http.MethodGet, "/api/bots/b/pending-question", "", asUser); w.Code != http.StatusTeapot || strings.Join(g.up.hits, ",") != "GET /api/bots/b/pending-question" {
 		t.Fatalf("%d %v", w.Code, g.up.hits)
-	}
-}
-
-func TestPendingQuestionWireShapeIsRusts(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/runners/pending_question.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{
-		`json!({"questions": null, "jev_options": null})`,
-		`json!({"questions": null, "jev_options": null, "async_screen": null})`,
-		`json!({"label": o, "description": ""})`,
-		`json!({"question": q.title, "header": "", "multiSelect": false, "options": options, "call_id": q.call_id, "index": q.index})`,
-		`"questions": if questions.is_empty() { Value::Null } else { Value::Array(questions) },`,
-		`"async_screen": {"expanded": snap.screen.expanded, "count": snap.screen.count},`,
-		`json!({"questions": input.get("questions").cloned(), "jev_options": jev_options})`,
-		`run.transcript_path.clone().filter(|p| !p.trim().is_empty())`,
-		`if bot.kind == "codex" {`,
-		`if bot.kind != "claude" {`,
-		`LcError::NotFound("bot".into())`,
-		`LcError::NotFound("run".into())`,
-		`read_tail(std::path::Path::new(&path), TAIL_BYTES)).await.ok().flatten();
-        (log, true)`,
-	} {
-		if !strings.Contains(string(src), f) {
-			t.Fatalf("pending_question.rs no longer has %q", f)
-		}
-	}
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(api), `.route("/bots/{id}/pending-question", get(crate::runners::pending_question::get_pending_question))`) {
-		t.Fatal("api.rs route changed")
 	}
 }
 

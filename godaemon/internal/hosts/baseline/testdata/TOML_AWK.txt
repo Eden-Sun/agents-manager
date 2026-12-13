@@ -1,0 +1,35 @@
+
+function keyname(l,   i, p) { i = index(l, "="); if (i == 0) return ""; p = substr(l, 1, i - 1); sub(/[[:blank:]]+$/, "", p); return p }
+BEGIN { t = ENVIRON["AM_T"]; k = ENVIRON["AM_K"]; v = ENVIRON["AM_V"]; root = 1; intab = 0; found = 0; tabline = 0; first = 0 }
+{
+  lines[NR] = $0
+  l = $0
+  sub(/\r$/, "", l)
+  sub(/^[[:blank:]]+/, "", l)
+  if (l == "" || l ~ /^#/) next
+  if (l ~ /^\[/) {
+    if (!first) first = NR
+    root = 0
+    h = l
+    sub(/\][[:blank:]]*(#.*)?$/, "]", h)
+    gsub(/[[:blank:]]/, "", h)
+    intab = (t != "" && h == "[" t "]")
+    if (intab && !tabline) tabline = NR
+    next
+  }
+  n = keyname(l)
+  gsub(/[[:blank:]]/, "", n)
+  if (t == "") { if (root && n == k) found = 1 }
+  else if ((root && (n == t "." k || n == t)) || (intab && n == k)) found = 1
+}
+END {
+  if (found) exit 3
+  if (t != "" && tabline) at = tabline + 1
+  else at = first ? first : NR + 1
+  line = (t != "" && !tabline) ? t "." k " = " v : k " = " v
+  for (i = 1; i <= NR; i++) {
+    if (i == at) print line
+    print lines[i]
+  }
+  if (at > NR) print line
+}

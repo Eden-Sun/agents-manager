@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,7 +94,7 @@ func WithdrawWaitingTx(ctx context.Context, q db.CoreConn, bot ports.BotID) ([]W
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -273,6 +274,7 @@ func (s *Service) FlushOnceRunning(ctx context.Context, bot ports.BotID, run por
 	s.watching = append(s.watching, run)
 	s.mu.Unlock()
 	s.spawn(ctx, "start.flush_once_running", func(ctx context.Context) {
+		defer s.unwatch(run)
 		for _, d := range flushOnceRunningDelays {
 			if s.sleep(ctx, d) != nil {
 				return
@@ -283,6 +285,14 @@ func (s *Service) FlushOnceRunning(ctx context.Context, bot ports.BotID, run por
 		}
 		slog.Warn("run 還沒收成 running；之後的 idle 邊或重啟接回會叫 flush", "bot", bot, "run", run)
 	})
+}
+
+func (s *Service) unwatch(run ports.RunID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.Index(s.watching, run); i >= 0 {
+		s.watching = slices.Delete(s.watching, i, i+1)
+	}
 }
 
 func (s *Service) WatchingForRunning(run ports.RunID) bool {

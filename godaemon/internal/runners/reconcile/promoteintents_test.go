@@ -619,42 +619,9 @@ func TestAZeroOrIncompletePromoteRecoveryFailsClosed(t *testing.T) {
 	}
 }
 
-func TestPromoteIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
-	src := readRustSource(t, "../../../../daemon/src/promote_intents.rs")
-	for name, sql := range map[string]string{"sqlPromoteSource": sqlPromoteSource, "sqlPromoteSeed": sqlPromoteSeed, "sqlPromoteRuns": sqlPromoteRuns} {
-		if !strings.Contains(src, `"`+collapseSpace(sql)+`"`) {
-			t.Errorf("%s is not verbatim in promote_intents.rs: %s", name, sql)
-		}
-	}
-	for _, s := range []string{
-		`if host != LOCAL_HOST {`,
-		`open.into_iter().filter(|i| i.kind == "promote")`,
-		`"the promote intent payload is unreadable"`,
-		`"the promote intent has no recorded source transcript"`,
-		`format!("the promote intent has invalid {key}: {e}")`,
-		`"` + whyChildNeverStopped + `"`,
-		`format!("cannot finalize the promoted transcript: {x:?}")`,
-		`"the child is gone and the target bot was never created"`,
-		`format!("cannot create the promoted bot: {x:#}")`,
-		`format!("cannot seed the session: {x}")`,
-		`format!("cannot start the promoted bot: {x:?}")`,
-		`format!("cannot retire the child: {x:#}")`,
-		`"` + whyPromoteRecovered + `"`,
-		`StartOpts { resume_native: true, resume_required: true, ..Default::default() }`,
-		`for path in created.iter().rev() {`,
-		`(s(&p, "new_id"), s(&p, "name"), s(&p, "session_id"), s(&p, "dest"), s(&p, "project_id"))`,
-		`lifecycle::purge_bot_dir(app, &child_id, LOCAL_HOST).await;`,
-		`format!("{why}（且記不下失敗：{e:#}）")`,
-		`format!("{why}（且記不下失敗：{e:#}；改寫回 pending 也失敗：{e2:#}）")`,
-	} {
-		if !strings.Contains(src, collapseSpace(s)) {
-			t.Errorf("promote_intents.rs drifted: %s", s)
-		}
-	}
-	if !strings.Contains(readRustSource(t, "../../../../daemon/src/promote.rs"), collapseSpace(`pub(crate) struct FileIdentity { pub(crate) dev: u64, pub(crate) ino: u64, }`)) {
-		t.Error("FileIdentity drifted")
-	}
-	if !strings.Contains(readRustSource(t, "../../../../crates/am-config/src/lib.rs"), `pub const LOCAL_HOST: &str = "local";`) || localHost != "local" {
+func TestPromoteLocalHost(t *testing.T) {
+	t.Parallel()
+	if localHost != "local" {
 		t.Error("LOCAL_HOST drifted")
 	}
 }

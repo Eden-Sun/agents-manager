@@ -2,6 +2,7 @@ package webpush
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -150,7 +151,7 @@ func (s *Service) projectLabel(ctx context.Context, projectID string) string {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&label)
+			return rows.Scan(db.StrictDests(&label)...)
 		}
 		return rows.Err()
 	})
@@ -222,7 +223,7 @@ func (s *Service) newestInTurn(ctx context.Context, turnID string) *string {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&id)
+			return rows.Scan(db.StrictDests(&id)...)
 		}
 		return rows.Err()
 	})
@@ -244,7 +245,7 @@ func (s *Service) userTriggered(ctx context.Context, turnID string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&ok)
+			return rows.Scan(db.StrictDests(&ok)...)
 		}
 		return rows.Err()
 	})
@@ -264,7 +265,7 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 		defer rows.Close()
 		for rows.Next() {
 			var content string
-			if err := rows.Scan(&content); err != nil {
+			if err := rows.Scan(db.StrictDests(&content)...); err != nil {
 				return err
 			}
 			if IsBuiltinSlash(content) {
@@ -286,7 +287,7 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&isCompact)
+			return rows.Scan(db.StrictDests(&isCompact)...)
 		}
 		return rows.Err()
 	})
@@ -340,7 +341,7 @@ func (s *Service) onTurnDone(ctx context.Context, n *MainNotifier, botID, turnID
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&mid, &replyText)
+			return rows.Scan(db.StrictDests(&mid, &replyText)...)
 		}
 		return rows.Err()
 	})
@@ -354,7 +355,7 @@ func (s *Service) onTurnDone(ctx context.Context, n *MainNotifier, botID, turnID
 			}
 			defer rows.Close()
 			if rows.Next() {
-				return rows.Scan(&userPrompt)
+				return rows.Scan(db.StrictDests(&userPrompt)...)
 			}
 			return rows.Err()
 		})
@@ -845,7 +846,7 @@ func QueryAffectedBots(ctx context.Context, store *db.CoreStore, host, kind stri
 		defer rs.Close()
 		for rs.Next() {
 			var r row
-			if err := rs.Scan(&r.id, &r.name, &r.model); err != nil {
+			if err := rs.Scan(db.StrictDests(&r.id, &r.name, &r.model)...); err != nil {
 				return err
 			}
 			rows = append(rows, r)
@@ -1070,12 +1071,58 @@ func (s *Service) claimSchedWaitNotified(occurrenceID string) bool {
 	return true
 }
 
-func (s *Service) SpawnScheduleBotUnavailablePush(ctx context.Context, code, name, reason, projectID, scheduleID, occurrenceID string) {
-	if !s.claimSchedWaitNotified(occurrenceID) {
+func (s *Service) pruneSchedWaitNotified(ctx context.Context, keep string) {
+	if s.d.Store == nil {
 		return
 	}
+	s.schedWaitMu.Lock()
+	ids := make([]string, 0, len(s.schedWaitNotified))
+	for id := range s.schedWaitNotified {
+		if id != keep {
+			ids = append(ids, id)
+		}
+	}
+	s.schedWaitMu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	idJSON, err := json.Marshal(ids)
+	if err != nil {
+		return
+	}
+	open := make(map[string]bool, len(ids))
+	if err := s.d.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT id FROM schedule_occurrences WHERE status IN ('pending','queued') AND id IN (SELECT value FROM json_each(?))", string(idJSON))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			open[id] = true
+		}
+		return rows.Err()
+	}); err != nil {
+		return
+	}
+	s.schedWaitMu.Lock()
+	defer s.schedWaitMu.Unlock()
+	for _, id := range ids {
+		if !open[id] {
+			delete(s.schedWaitNotified, id)
+		}
+	}
+}
 
+func (s *Service) SpawnScheduleBotUnavailablePush(ctx context.Context, code, name, reason, projectID, scheduleID, occurrenceID string) {
 	if !s.SettingEnabled(ctx, "schedules") {
+		return
+	}
+	s.pruneSchedWaitNotified(ctx, occurrenceID)
+	if !s.claimSchedWaitNotified(occurrenceID) {
 		return
 	}
 	payload := ScheduleBotUnavailablePayload(code, name, reason, projectID, scheduleID, occurrenceID)
@@ -1135,7 +1182,7 @@ func scanFirst(ctx context.Context, q db.CoreConn, query string, arg, dest any) 
 	}
 	defer rows.Close()
 	if rows.Next() {
-		return rows.Scan(dest)
+		return rows.Scan(db.StrictDests(dest)...)
 	}
 	return rows.Err()
 }

@@ -101,7 +101,7 @@ func Load(ctx context.Context, q db.CoreConn) (*Owned, error) {
 	defer sup.Close()
 	for sup.Next() {
 		var bot, project *string
-		if err := sup.Scan(&bot, &project); err != nil {
+		if err := sup.Scan(db.StrictDests(&bot, &project)...); err != nil {
 			return nil, err
 		}
 		add(bot, project, "patrol")
@@ -117,7 +117,7 @@ func Load(ctx context.Context, q db.CoreConn) (*Owned, error) {
 	for roles.Next() {
 		var bot, project *string
 		var role string
-		if err := roles.Scan(&bot, &project, &role); err != nil {
+		if err := roles.Scan(db.StrictDests(&bot, &project, &role)...); err != nil {
 			return nil, err
 		}
 		add(bot, project, role)
@@ -226,7 +226,7 @@ func (s *Service) GuardProjectDelete(ctx context.Context, projectID string, conf
 		defer rows.Close()
 		for rows.Next() {
 			var b db.Bot
-			if err := rows.Scan(&b.ID, &b.ProjectID, &b.ParentBotID); err != nil {
+			if err := rows.Scan(db.StrictDests(&b.ID, &b.ProjectID, &b.ParentBotID)...); err != nil {
 				return err
 			}
 			if b.ProjectID == projectID && owned.Owns(b) {

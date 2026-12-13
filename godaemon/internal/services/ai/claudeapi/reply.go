@@ -12,6 +12,7 @@ type Usage struct {
 	OutputTokens             *int64
 	CacheCreationInputTokens *int64
 	CacheReadInputTokens     *int64
+	AudioSeconds             *float64
 }
 
 func ParseUsage(usage any) *Usage {

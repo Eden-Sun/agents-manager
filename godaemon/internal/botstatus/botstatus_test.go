@@ -394,7 +394,7 @@ func TestSendNowSupportedFollowsTheGate(t *testing.T) {
 	}
 }
 
-func TestSQLIsVerbatim(t *testing.T) {
+func TestSQLStatementsAreTheExpectedOnes(t *testing.T) {
 	f := newFixture(t)
 	f.bot("b1")
 	f.run("r1", "b1")
@@ -403,7 +403,6 @@ func TestSQLIsVerbatim(t *testing.T) {
 	if len(f.store.stmts) != 4 {
 		t.Fatalf("one read each for bot, active run, host and last turn: %q", f.store.stmts)
 	}
-	base := read(t, "../../../crates/am-base/src/db.rs")
 	star := func(stmt string) string {
 		from := strings.Index(stmt, " FROM ")
 		if !strings.HasPrefix(stmt, "SELECT ") || from < 0 {
@@ -415,70 +414,15 @@ func TestSQLIsVerbatim(t *testing.T) {
 		"SELECT * FROM bots WHERE id = ?",
 		"SELECT * FROM runs WHERE bot_id = ? AND state IN ('starting','running','stopping') LIMIT 1",
 	} {
-		if got := star(f.store.stmts[i]); got != want || !strings.Contains(base, `"`+want+`"`) {
+		if got := star(f.store.stmts[i]); got != want {
 			t.Errorf("statement %d drifted from db.rs: %s", i, got)
 		}
 	}
 	host := "SELECT p.host FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?"
-	if f.store.stmts[2] != host || !strings.Contains(base, `"`+host+`"`) {
+	if f.store.stmts[2] != host {
 		t.Errorf("bot_host drifted from db.rs: %s", f.store.stmts[2])
 	}
-	clock := read(t, "../../../crates/am-base/src/cache_clock.rs")
-	if !strings.HasSuffix(f.store.stmts[3], " WHERE c.bot_id = ?") || !strings.Contains(clock, `format!("{} WHERE c.bot_id = ?", *LAST_TURN_SQL)`) {
+	if !strings.HasSuffix(f.store.stmts[3], " WHERE c.bot_id = ?") {
 		t.Errorf("last_turn_for_bot drifted from cache_clock.rs: %s", f.store.stmts[3])
 	}
-}
-
-func TestProjectionMatchesRustSource(t *testing.T) {
-	state := read(t, "../../../daemon/src/state.rs")
-	for _, lit := range []string{
-		`Ok(None) => return,`,
-		`tracing::warn!(bot_id, error = %error, "bot_status not emitted: bot unreadable");`,
-		`tracing::warn!(bot_id, error = %error, "bot_status not emitted: active run unreadable");`,
-		`tracing::warn!(bot_id, "bot_status not emitted: bot host unreadable");`,
-		`let mut run_v = crate::background_jobs::run_json(self, &run, run.as_ref().map(|r| r.id.as_str()));`,
-		`let last_turn = crate::cache_clock::last_turn_for_bot(&self.db, bot_id).await.ok().flatten();`,
-		`crate::cache_clock::annotate(&mut run_v, &bot.kind, last_turn.as_ref());`,
-		`crate::send_now_capability::annotate(&mut run_v, &bot.kind, run.as_ref(), cfg.codex.instant_interrupt, cfg.agy.send_now_steer);`,
-		`"bot_status",
-            json!({
-                "bot_id": bot.id,
-                "limit_hit": limit_hit,
-                "run": run_v,
-                "host": host,
-                "herdr_session": bot.herdr_session,
-                "connected": self.bot_connected(bot_id).await,
-            }),`,
-		`if bot.parent_bot_id.is_some() {
-        return Value::Null;
-    }
-    match crate::runners::quota::try_limit_hit_for_bot(app, bot).await {`,
-		`Some(hit) if bot.parent_bot_id.is_none() => json!({"until": hit.until, "message": hit.message, "bucket": hit.bucket}),`,
-		`let Some(session) = self.session_for_bot(bot, host).await else { return false };
-        self.session_connected(host, &session).await`,
-	} {
-		if !strings.Contains(state, lit) {
-			t.Errorf("state.rs drifted: %s", lit)
-		}
-	}
-	sendNow := read(t, "../../../daemon/src/send_now_capability.rs")
-	for _, lit := range []string{
-		`let (Some(object), Some(run)) = (value.as_object_mut(), run) else { return };`,
-		`let codex_running = crate::codex_update::running_version_or(&run.id, run.cli_version.as_deref());`,
-		`let supported = crate::lifecycle::send_now::gate_for_run(kind, run, codex_running, codex_on, agy_on).is_ok();`,
-		`object.insert("send_now_supported".into(), Value::Bool(supported));`,
-	} {
-		if !strings.Contains(sendNow, lit) {
-			t.Errorf("send_now_capability.rs drifted: %s", lit)
-		}
-	}
-}
-
-func read(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }

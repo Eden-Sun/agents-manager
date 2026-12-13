@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -130,11 +129,7 @@ func TestAHitAfterACharThatGrowsWhenLowercasedStaysInBounds(t *testing.T) {
 }
 
 func TestSearchSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), searchMessagesSQL) {
-		t.Fatal("searchMessagesSQL drifted from daemon/src/api.rs search_messages")
+	if searchMessagesSQL != "SELECT c.bot_id, b.deleted_at IS NOT NULL AS bot_deleted, COUNT(*) AS hits,\n                  (SELECT m2.content FROM messages m2\n                     JOIN conversations c2 ON c2.id = m2.conversation_id\n                    WHERE c2.bot_id = c.bot_id AND m2.content LIKE ?1 ESCAPE '\\'\n                    ORDER BY m2.created_at DESC, m2.rowid DESC LIMIT 1) AS newest\n             FROM messages m\n             JOIN conversations c ON c.id = m.conversation_id\n             JOIN bots b ON b.id = c.bot_id\n            WHERE m.content LIKE ?1 ESCAPE '\\'\n            GROUP BY c.bot_id\n            ORDER BY bot_deleted ASC, hits DESC, c.bot_id\n            LIMIT ?2" {
+		t.Fatal("searchMessagesSQL drifted")
 	}
 }

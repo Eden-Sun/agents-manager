@@ -177,7 +177,7 @@ func messageIDs(ctx context.Context, q db.CoreConn, stmt string, args ...any) ([
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 			return nil, err
 		}
 		ids = append(ids, id)

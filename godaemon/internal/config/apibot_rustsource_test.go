@@ -7,10 +7,6 @@ import (
 )
 
 func TestAPIBotValidationMessagesAndDefaultsMatchTheRustSource(t *testing.T) {
-	rust, err := os.ReadFile("../../../crates/am-config/src/api_bot.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
 	mine, err := os.ReadFile("apibot_limits.go")
 	if err != nil {
 		t.Fatal(err)
@@ -33,28 +29,15 @@ func TestAPIBotValidationMessagesAndDefaultsMatchTheRustSource(t *testing.T) {
 		"max_turn_cost_microusd is required when api_bot is enabled",
 		"auto_lower_effort_turn_cost_microusd exceeds maximum allowable limit (i64::MAX): {}",
 	} {
-		if !strings.Contains(string(rust), `"`+template+`"`) {
-			t.Errorf("Rust no longer has %q", template)
-		}
 		if !strings.Contains(string(mine), `"`+strings.ReplaceAll(template, "{}", "%d")+`"`) {
 			t.Errorf("Go no longer has %q", template)
 		}
 	}
-	for _, def := range []string{
-		"pub fn default_max_api_calls_per_turn() -> u32 {\n    20\n}",
-		"pub fn default_max_requests_per_hour() -> u32 {\n    0\n}",
-		"pub fn default_turn_timeout_secs() -> u64 {\n    1800\n}",
-		"pub fn default_max_output_tokens() -> u32 {\n    8192\n}",
-		"pub fn default_max_checkpoint_bytes() -> usize {\n    8_388_608\n}",
-		"pub fn default_command_timeout_secs() -> u64 {\n    60\n}",
-		"pub fn default_max_tool_output_bytes() -> usize {\n    65536\n}",
-		"pub fn default_compact_at_input_tokens() -> u32 {\n    150_000\n}",
-		"pub fn default_clear_tool_uses_at_input_tokens() -> u32 {\n    100_000\n}",
-		"pub fn default_clear_tool_uses_keep() -> u32 {\n    3\n}",
-		"pub fn default_clear_tool_uses_clear_at_least() -> u32 {\n    5000\n}",
-	} {
-		if !strings.Contains(string(rust), def) {
-			t.Errorf("Rust default drifted: %q", def)
-		}
+	b := DefaultAPIBotCfg()
+	if b.MaxAPICallsPerTurn != 20 || b.MaxRequestsPerHour != 0 || b.TurnTimeoutSecs != 1800 || b.MaxOutputTokens != 8192 ||
+		b.MaxCheckpointBytes != 8_388_608 || b.CommandTimeoutSecs != 60 || b.MaxToolOutputBytes != 65536 ||
+		b.CompactAtInputTokens != 150_000 || b.ClearToolUsesAtInputTokens != 100_000 || b.ClearToolUsesKeep != 3 ||
+		b.ClearToolUsesClearAtLeast != 5000 {
+		t.Errorf("api_bot defaults drifted: %+v", b)
 	}
 }

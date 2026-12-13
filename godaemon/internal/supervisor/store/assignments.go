@@ -191,7 +191,7 @@ func optionalString(ctx context.Context, q db.CoreConn, stmt string, args ...any
 		return nil, rows.Err()
 	}
 	var v string
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return nil, err
 	}
 	return &v, rows.Err()

@@ -50,11 +50,11 @@ resolve_engine() {
     fi
     raw="$(tr -d '[:space:]' < "${selector}" 2>/dev/null || true)"
   fi
-  [ -n "${raw}" ] || raw="rust"
+  [ -n "${raw}" ] || raw="go"
   case "${raw}" in
-    rust | go) printf '%s\n' "${raw}" ;;
+    rust | go) printf 'go\n' ;;
     *)
-      alert invalid_daemon_engine "daemon.engine=${raw} 無效（只能是 rust 或 go）"
+      alert invalid_daemon_engine "daemon.engine=${raw} 無效（只能是 go）"
       return 1
       ;;
   esac
@@ -62,18 +62,10 @@ resolve_engine() {
 
 ENGINE="$(resolve_engine)" || exit 1
 
-if [ "${ENGINE}" = "go" ]; then
-  BIN_PATH="${AM_GO_BIN:-${AGM_REPO}/target/release/agents-managerd-go}"
-  if [ ! -x "${BIN_PATH}" ]; then
-    alert binary_missing "找不到 ${BIN_PATH}；開機後 Go daemon 起不來。先建置並安裝 agents-managerd-go"
-    exit 1
-  fi
-else
-  BIN_PATH="${AM_RUST_BIN:-${AGM_REPO}/target/release/agents-managerd}"
-  if [ ! -x "${BIN_PATH}" ]; then
-    alert binary_missing "找不到 ${BIN_PATH}；開機後 daemon 起不來。在 ${AGM_REPO} 跑 cargo build --release -p agents-managerd"
-    exit 1
-  fi
+BIN_PATH="${AM_GO_BIN:-${AGM_REPO}/target/release/agents-managerd-go}"
+if [ ! -x "${BIN_PATH}" ]; then
+  alert binary_missing "找不到 ${BIN_PATH}；開機後 Go daemon 起不來。先建置並安裝 agents-managerd-go"
+  exit 1
 fi
 
 if [ ! -r "$START_PY" ]; then
@@ -89,16 +81,11 @@ fi
 [ -n "${XDG_RUNTIME_DIR:-}" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 PYTHON="$(command -v python3 || echo python3)"
 log "daemon 沒在跑（engine=${ENGINE}），用 systemd-run 起 ${BIN_PATH}（log ${DLOG}）"
-if [ "${ENGINE}" = "go" ]; then
-  START_ARGS=(--engine go --data-dir "${AM_DATA}")
-  [ -n "${AM_GO_BIN:-}" ] && START_ARGS+=(--bin "${AM_GO_BIN}")
-  START_ARGS+=(--live-args "${GO_LIVE_ARGS}")
-  "$SYSTEMD_RUN" --user --collect --unit="am-daemon-boot-$(date +%s)" -p Type=forking -p KillMode=process \
-    -- "$PYTHON" "$START_PY" "${START_ARGS[@]}" "$AGM_REPO" "$DLOG" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
-else
-  "$SYSTEMD_RUN" --user --collect --unit="am-daemon-boot-$(date +%s)" -p Type=forking -p KillMode=process \
-    -- "$PYTHON" "$START_PY" "$AGM_REPO" "$DLOG" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
-fi
+START_ARGS=(--engine go --data-dir "${AM_DATA}")
+[ -n "${AM_GO_BIN:-}" ] && START_ARGS+=(--bin "${AM_GO_BIN}")
+START_ARGS+=(--live-args "${GO_LIVE_ARGS}")
+"$SYSTEMD_RUN" --user --collect --unit="am-daemon-boot-$(date +%s)" -p Type=forking -p KillMode=process \
+  -- "$PYTHON" "$START_PY" "${START_ARGS[@]}" "$AGM_REPO" "$DLOG" >> "$LOG" 2>&1 || log "WARN: systemd-run rc=${?}（下面的 /api/session 驗證會接手判斷）"
 
 waited=0
 while [ "$waited" -lt "$WAIT_SECS" ]; do

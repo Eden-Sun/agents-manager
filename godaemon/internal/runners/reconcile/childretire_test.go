@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -808,45 +807,17 @@ func TestAnIncompleteChildRetireFailsClosed(t *testing.T) {
 	var _ ChildRetirement = re.c
 }
 
-func TestChildRetireSQLMatchesTheRustCoreVerbatim(t *testing.T) {
+func TestChildRetireOutcomesAndModeNames(t *testing.T) {
 	t.Parallel()
-	read := func(path string) string {
-		t.Helper()
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	retire, safety := read("../../../../daemon/src/child_retire.rs"), read("../../../../crates/am-base/src/child_reconcile_safety.rs")
-	rust := strings.NewReplacer("{role}", "%s", "{}", "%s", "{until}", "%s").Replace(retire + safety)
-	for name, want := range map[string]string{
-		"sqlRetireSoftDelete": sqlRetireSoftDelete, "sqlRetireStillHere": sqlRetireStillHere, "sqlRetireLastRunBrief": sqlRetireLastRunBrief,
-		"sqlRetireNoticeKey": sqlRetireNoticeKey, "sqlRetireHold": sqlRetireHold, "sqlRetireGrace": sqlRetireGrace, "sqlRetireGraceInsert": sqlRetireGraceInsert,
-		"msgRetireRefusedAction": msgRetireRefusedAction, "msgRetireGrace": msgRetireGrace,
-		"RetireRecordKind": `"` + RetireRecordKind + `"`, "retireHoldCleared": `"` + retireHoldCleared + `"`,
-		"observed close":      `&["` + retireObservedClose[0] + `", "` + retireObservedClose[1] + `"]`,
-		"notice window":       fmt.Sprintf("NOTICE_WINDOW_SECS: i64 = %d;", retireNoticeWindow),
-		"restore grace":       "RESTORE_GRACE_SECS: i64 = 10 * 60;",
-		"fresh key":           `"child_retire_refused:{bot_id}:%s"`,
-		"last run by rowid":   strings.TrimPrefix(sqlRetireLastRunID, "SELECT id"),
-		"refused kind":        `"` + retireRefusedKind + `"`,
-		"project_changed":     `"project_changed"`,
-		"draft key":           `format!("bot:%s", bot.id)`,
-		"hold kind":           `"` + retireHoldKind + `"`,
-		"grace kind":          `"` + retireGraceKind + `"`,
-		"implicit share gate": `!matches!(app.is_share_bot(&bot.id).await, Ok(false))`,
-	} {
-		if !strings.Contains(rust, want) {
-			t.Errorf("%s is no longer in the Rust core: %q", name, want)
-		}
-	}
 	for _, o := range []RetireOutcome{RetireRetired, RetireAlreadyGone, RetireRefused, RetireUnreadable, RetireHandedOff, RetireShareBot, RetireProtected} {
 		if o == "" {
 			t.Fatal("empty outcome")
 		}
 	}
-	if RetireImplicit.String() != "implicit" || RetireExplicit.String() != "explicit" || !strings.Contains(retire, `if mode == Mode::Implicit { "implicit" } else { "explicit" }`) {
+	if RetireImplicit.String() != "implicit" || RetireExplicit.String() != "explicit" {
 		t.Fatal("mode names")
+	}
+	if retireNoticeWindow != 3600 {
+		t.Fatalf("notice window = %d", retireNoticeWindow)
 	}
 }

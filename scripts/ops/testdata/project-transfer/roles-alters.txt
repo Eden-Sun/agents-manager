@@ -1,0 +1,7 @@
+ALTER TABLE supervisor_inbox ADD COLUMN role TEXT
+ALTER TABLE supervisor_inbox ADD COLUMN wake INTEGER
+ALTER TABLE supervisor_inbox ADD COLUMN acked_by TEXT
+ALTER TABLE supervisor_inbox ADD COLUMN merged_into TEXT
+ALTER TABLE supervisor_inbox ADD COLUMN claimed_by TEXT
+ALTER TABLE supervisor_assignments ADD COLUMN review_role TEXT
+ALTER TABLE supervisor_roles ADD COLUMN waiting_since TEXT

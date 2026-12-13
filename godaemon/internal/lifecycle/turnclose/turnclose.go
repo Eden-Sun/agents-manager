@@ -92,7 +92,7 @@ func SenderTurnAt(ctx context.Context, q db.CoreConn, bot ports.BotID, at string
 		return nil, rows.Err()
 	}
 	var id string
-	if err := rows.Scan(&id); err != nil {
+	if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 		return nil, err
 	}
 	return &id, rows.Err()

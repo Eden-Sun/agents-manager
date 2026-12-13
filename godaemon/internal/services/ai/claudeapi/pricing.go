@@ -96,7 +96,17 @@ func geminiCost(model string, u Usage) (int64, bool) {
 	return int64(math.Round(n(u.InputTokens)*input + n(u.OutputTokens)*output)), true
 }
 
+const TranscriptionModel = "gpt-transcribe"
+
+const transcriptionMicroUSDPerSecond = 75
+
 func CostMicroUSD(model string, u Usage) (int64, bool) {
+	if model == TranscriptionModel {
+		if u.AudioSeconds == nil || *u.AudioSeconds < 0 || *u.AudioSeconds > 1e9 {
+			return 0, false
+		}
+		return int64(math.Round(*u.AudioSeconds * transcriptionMicroUSDPerSecond)), true
+	}
 	if ProviderOfModel(model) == ProviderOpenAI {
 		return openAICost(model, u)
 	}

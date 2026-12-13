@@ -1,0 +1,26 @@
+for D in {dirs}; do
+    [ -d "$D" ] || {{ [ "{create}" = 1 ] && mkdir -p "$D" || continue; }}
+    B="$D/bin"
+    [ -d "$B" ] || {{ [ "{create}" = 1 ] && mkdir -p "$B" || continue; }}
+    for stale_tmp in "$B"/.*.tmp-*; do
+        [ -e "$stale_tmp" ] || continue
+        find "$stale_tmp" -mmin +10 -exec rm -f {{}} + 2>/dev/null
+    done
+    for name in {list}; do
+        f="$B/$name"
+        if [ ! -f "$f" ]; then
+            [ "{create}" = 1 ] || {{ [ "$name" = agm ] && [ -f "$B/herdr" ]; }} || continue
+        elif cmp -s "$T/$name" "$f"; then
+            chmod 755 "$f" 2>/dev/null
+            continue
+        fi
+        tmp=$(mktemp "$B/.$name.tmp-XXXXXX") || {{ echo "AM_SHIM_FAILED $D $name"; continue; }}
+        if cp "$T/$name" "$tmp" && chmod 755 "$tmp" && mv -f "$tmp" "$f"; then
+            echo "AM_SHIM_UPDATED $D $name"
+        else
+            rm -f "$tmp"
+            echo "AM_SHIM_FAILED $D $name"
+        fi
+    done
+done
+echo AM_SHIM_SYNC_DONE

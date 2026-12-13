@@ -1,4 +1,5 @@
 import type { AgentStatus, Bot, Run } from '../api/types'
+import { isClaudeHarness } from '../api/types'
 import { cmpVersion } from './releaseTriage'
 import { updateRange } from './updateRange'
 import { backgroundLabel } from './backgroundJobs'
@@ -12,7 +13,7 @@ export interface UpdateBatchCounts {
 }
 
 export function needsManualInstall(bot: Bot, run: Run | null | undefined): boolean {
-  return (bot.kind === 'codex' || bot.kind === 'claude') && Boolean(run?.update_notice?.includes('需安裝'))
+  return (bot.kind === 'codex' || isClaudeHarness(bot.kind)) && Boolean(run?.update_notice?.includes('需安裝'))
 }
 
 export function isChildBot(bot: Pick<Bot, 'managed_by' | 'parent_bot_id'>): boolean {
@@ -63,7 +64,7 @@ export function updateBatchCounts(
   const busy: UpdateBatchCounts['busy'] = []
   const passive: UpdateBatchCounts['passive'] = []
   for (const bot of bots) {
-    if (bot.kind !== 'claude' && bot.kind !== 'codex') continue
+    if (!isClaudeHarness(bot.kind) && bot.kind !== 'codex') continue
     const run = runs[bot.id]
     if (!run || !run.update_notice?.trim()) continue
     const never = needsManualInstall(bot, run) ? null : neverRestartedReason(bot, run)

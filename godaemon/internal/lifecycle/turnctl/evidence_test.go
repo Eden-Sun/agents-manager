@@ -3,14 +3,12 @@ package turnctl
 import (
 	"context"
 	"database/sql"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/fence"
 )
 
@@ -278,22 +276,4 @@ func TestAbandoningAnAPIRunFailsOnlyItsLiveTurns(t *testing.T) {
 	is(t, rw, "ta", "failed/ok/ra/-/-/0/0/1/0")
 	is(t, rw, "qa", "failed/failed/ra/-/-/0/0/1/0")
 	is(t, rw, "other", "in_flight/ok/r/-/-/0/0/0/0")
-}
-
-func TestTurnControllerSQLMatchesRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/turn_controller.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fold := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	src := fold(string(raw))
-	statements := []string{completeWithEvidenceSQL, failWithEvidenceSQL, `"` + fencedRun + `"`}
-	for _, s := range []string{apiTerminalSQL, apiAbandonSQL} {
-		statements = append(statements, strings.Split(s, kinds.APISQLList)...)
-	}
-	for _, s := range statements {
-		if !strings.Contains(src, fold(s)) {
-			t.Errorf("turn_controller.rs 沒有：%s", s)
-		}
-	}
 }

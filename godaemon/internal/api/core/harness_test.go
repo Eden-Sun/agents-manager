@@ -49,20 +49,31 @@ type coreEnv struct {
 }
 
 type emitLog struct {
-	mu  sync.Mutex
-	all []string
+	mu       sync.Mutex
+	all      []string
+	payloads []map[string]any
 }
 
 func (l *emitLog) emit(kind string, payload map[string]any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.all = append(l.all, kind)
+	l.payloads = append(l.payloads, payload)
 }
 
 func (l *emitLog) kinds() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append([]string(nil), l.all...)
+}
+
+func (l *emitLog) lastPayload() (string, map[string]any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.all) == 0 {
+		return "", nil
+	}
+	return l.all[len(l.all)-1], l.payloads[len(l.payloads)-1]
 }
 
 func newCoreEnv(t *testing.T) *coreEnv {
@@ -309,10 +320,22 @@ func (f *fakeHooks) WithdrawDisabledSpecialists(_ context.Context, id string) {
 func (f *fakeHooks) ReconcileHost(context.Context, string) error { return nil }
 
 type fakeRelocator struct {
-	callers  []*string
-	authErr  error
-	rewrite  error
-	released int
+	callers   []*string
+	authErr   error
+	rewrite   error
+	released  int
+	begun     int
+	abandoned []string
+}
+
+func (f *fakeRelocator) Begin(_ context.Context, _ string, r *Relocation) error {
+	f.begun++
+	r.Intent = "intent-1"
+	return nil
+}
+
+func (f *fakeRelocator) Abandon(_ context.Context, r Relocation, _ string) {
+	f.abandoned = append(f.abandoned, r.Intent)
 }
 
 func (f *fakeRelocator) Authorize(_ context.Context, caller *string) error {

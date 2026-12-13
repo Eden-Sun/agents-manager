@@ -2,7 +2,6 @@ package tuiprompts
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
@@ -18,7 +17,7 @@ func TestChangeEffortConfirmationIsRecognised(t *testing.T) {
 }
 
 func TestCodex0157ModelMigrationIsAUserChoicePrompt(t *testing.T) {
-	screen := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.157-model-migration.txt")
+	screen := mustFixture("testdata/codex-0.157-model-migration.txt")
 	if !IsCodexModelMigrationPrompt(screen) {
 		t.Fatal("0.157 model migration should be a user choice prompt")
 	}
@@ -33,7 +32,7 @@ func TestCodex0157ModelMigrationIsAUserChoicePrompt(t *testing.T) {
 }
 
 func TestCodex0166SafetyRecoursePickerIsAnOpenMenuNotAnIdleComposer(t *testing.T) {
-	picker := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-upstream-safety-recourse-picker.txt")
+	picker := mustFixture("testdata/codex-upstream-safety-recourse-picker.txt")
 	if ComposerIsIdle(splitLines(picker)) {
 		t.Error("picker is not an idle composer")
 	}
@@ -43,7 +42,7 @@ func TestCodex0166SafetyRecoursePickerIsAnOpenMenuNotAnIdleComposer(t *testing.T
 	if !ScreenHasAnswerablePrompt(picker) {
 		t.Error("picker should be answerable")
 	}
-	notice := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-upstream-safety-block-notice.txt")
+	notice := mustFixture("testdata/codex-upstream-safety-block-notice.txt")
 	full := notice + "\n• Finding an explanation and safer ways to continue…\n\n" + picker
 	if !AwaitsMenuChoice(full) {
 		t.Error("picker after the safety notice should await a menu choice")
@@ -58,7 +57,7 @@ func TestCodex0166SafetyRecoursePickerIsAnOpenMenuNotAnIdleComposer(t *testing.T
 }
 
 func TestAWrappedMigrationFooterIsStillThePrompt(t *testing.T) {
-	screen := strings.Replace(mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.157-model-migration.txt"),
+	screen := strings.Replace(mustFixture("testdata/codex-0.157-model-migration.txt"),
 		"  enter/esc confirm · ctrl+c quit", "  enter/esc confirm ·\n  ctrl+c quit", 1)
 	if !IsCodexModelMigrationPrompt(screen) {
 		t.Errorf("wrapped migration footer should still be the prompt:\n%s", screen)
@@ -68,13 +67,6 @@ func TestAWrappedMigrationFooterIsStillThePrompt(t *testing.T) {
 func TestAReportQuotingTheDialogIsNotADialog(t *testing.T) {
 	if IsSwitchModelDialog(quotedReport) {
 		t.Error("quoted report is not a dialog")
-	}
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/tui_prompts.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if IsSwitchModelDialog(string(src)) {
-		t.Error("the Rust source quoting the dialog is not a dialog")
 	}
 }
 

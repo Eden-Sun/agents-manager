@@ -238,7 +238,7 @@ func Sweep(ctx context.Context, s *db.CoreStore, dataDir string) ([]NewlyFull, e
 	err := s.Read(func(q db.CoreConn) error {
 		return queryEach(ctx, q, "SELECT r.bot_id, r.profile, p.host FROM shared_bots r "+sharedBotLive, nil, func(r *sql.Rows) error {
 			var row shareRow
-			if err := r.Scan(&row.id, &row.profile, &row.host); err != nil {
+			if err := r.Scan(db.StrictDests(&row.id, &row.profile, &row.host)...); err != nil {
 				return err
 			}
 			rows = append(rows, row)

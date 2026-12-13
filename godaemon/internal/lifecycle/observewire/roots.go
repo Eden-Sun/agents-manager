@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
@@ -113,6 +114,9 @@ func (d RootDeps) AgyHome(ctx context.Context, bot db.Bot) (string, bool) {
 
 func (d RootDeps) ClaudeConfigDir(ctx context.Context, bot db.Bot) (string, bool) {
 	home := d.Identities.LocalHome()
+	if home != "" && bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		return muse.ClaudeAPIConfigDir(home), true
+	}
 	if v := strings.TrimSpace(botEnv(bot)["CLAUDE_CONFIG_DIR"]); v != "" && home != "" {
 		return config.ExpandHome(v, home), true
 	}

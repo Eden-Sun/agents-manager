@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 func AfterLastPromptEcho(kind string, lines []string) int {
@@ -18,7 +19,7 @@ func AfterLastPromptEcho(kind string, lines []string) int {
 	if kind == "agy" {
 		return agyAfterEcho(lines)
 	}
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		if i, found := claude.PromptEchoRow(lines); found {
 			return i + 1
 		}
@@ -101,6 +102,9 @@ func isRuleLine(l string) bool {
 	if t == "" {
 		return false
 	}
+	if composer.IsAgyUsageRule(t) {
+		return true
+	}
 	for _, r := range t {
 		if r != '─' && r != '━' {
 			return false
@@ -174,7 +178,8 @@ func isAgyChrome(s string) bool {
 		s == "agy" ||
 		strings.HasPrefix(s, "? for shortcuts") ||
 		IsAgyScrollIndicator(s) ||
-		agyscreen.IsProgressLine(s) {
+		agyscreen.IsProgressLine(s) ||
+		strings.HasPrefix(strings.TrimLeftFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }), "Conversation already open") {
 		return true
 	}
 	if !strings.Contains(s, "@") {

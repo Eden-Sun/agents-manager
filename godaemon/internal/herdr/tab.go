@@ -1,6 +1,9 @@
 package herdr
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 type TabInfo struct {
 	TabID     string `json:"tab_id"`
@@ -30,8 +33,12 @@ func (c *Client) TabCreate(workspaceID, cwd, label string, env any) (PaneInfo, e
 }
 
 func (c *Client) TabList(workspaceID string) ([]TabInfo, error) {
+	return c.TabListContext(context.Background(), workspaceID)
+}
+
+func (c *Client) TabListContext(ctx context.Context, workspaceID string) ([]TabInfo, error) {
 	var tabs []TabInfo
-	err := c.callAs("tab.list", map[string]any{"workspace_id": workspaceID}, "tabs", &tabs)
+	err := c.callAsContext(ctx, "tab.list", map[string]any{"workspace_id": workspaceID}, "tabs", &tabs)
 	return tabs, err
 }
 

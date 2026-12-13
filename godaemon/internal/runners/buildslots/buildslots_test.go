@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -152,7 +151,7 @@ func equalDigest(a, b map[string]any) bool {
 	return string(x) == string(y)
 }
 
-func TestDigestShapeMatchesRust(t *testing.T) {
+func TestDigestShape(t *testing.T) {
 	v := decode(t, `{"total_active":3,"total_waiting":1,"slots":[{"holder":"h","status":"held"}],"remote":{"hosts":[{"target":"me@a","active":2,"waiting":null,"x":1}]},"remote_runs":[{"call_id":"c","target":"me@a","pid":9}]}`)
 	got, _ := json.Marshal(digest(v))
 	if string(got) != `[3,1,[["h","held"]],[["me@a",2,null]],[["c","me@a"]]]` {
@@ -260,59 +259,4 @@ func TestThePushWaitsFiveSecondsAndStopsAtShutdown(t *testing.T) {
 	if len(ev.sent) != 2 {
 		t.Fatalf("one push every five seconds: %d", len(ev.sent))
 	}
-}
-
-func TestSQLAndTimingAreVerbatim(t *testing.T) {
-	base := read(t, "../../../../crates/am-base/src/build_scheduler.rs")
-	for _, lit := range []string{
-		`sqlx::query("` + sqlReapExpiredHeld + `")`,
-		`sqlx::query("` + sqlReapStaleWaiting + `")`,
-		`const STALE_WAITING: Duration = Duration::from_secs(60);`,
-		`pub const SWEEP_EVERY: Duration = Duration::from_secs(30);`,
-		`let _g = app.build_slot_lock().lock().await;
-    let now = now_str();
-    let held = reap_expired_held(app.db(), &now).await.unwrap_or(0);
-    let waiting = reap_stale_waiting(app.db()).await.unwrap_or(0);`,
-	} {
-		if !strings.Contains(base, lit) {
-			t.Errorf("build_scheduler.rs drifted: %s", lit)
-		}
-	}
-	sched := read(t, "../../../../daemon/src/runners/build_scheduler.rs")
-	if !strings.Contains(sched, `crate::background_loop::spawn_periodic(&app, "build scheduler sweeper", TICK_EVERY, TICK_EVERY, |app| async move {`) {
-		t.Error("runners/build_scheduler.rs spawn drifted")
-	}
-	counts := read(t, "../../../../daemon/src/runners/build_counts.rs")
-	for _, lit := range []string{
-		`const PUSH_EVERY: Duration = Duration::from_secs(5);`,
-		`pub const EVENT: &str = "` + Event + `";`,
-		`crate::background_loop::spawn_periodic(&app, "build slots push", PUSH_EVERY, PUSH_EVERY, move |app| {`,
-		`if app.ws_listeners() == 0 {
-                return;
-            }
-            let Ok(v) = snapshot(&app).await else { return };
-            let d = digest(&v);
-            let mut last = last.lock().await;
-            if last.as_ref() != Some(&d) {
-                *last = Some(d);
-                app.emit(EVENT, v).await;
-            }`,
-		`.map(|a| a.iter().map(|s| json!([s["holder"], s["status"]])).collect())`,
-		`.map(|a| a.iter().map(|h| json!([h["target"], h["active"], h["waiting"]])).collect())`,
-		`.map(|a| a.iter().map(|r| json!([r["call_id"], r["target"]])).collect())`,
-		`json!([v["total_active"], v["total_waiting"], slots, hosts, runs])`,
-	} {
-		if !strings.Contains(counts, lit) {
-			t.Errorf("build_counts.rs drifted: %s", lit)
-		}
-	}
-}
-
-func read(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }

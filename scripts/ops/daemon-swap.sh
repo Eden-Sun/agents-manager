@@ -87,13 +87,14 @@ STAGE=""
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 validate_engine() {
     case "$1" in
-        rust | go) printf '%s\n' "$1" ;;
-        *) log "ABORT: 無效的 daemon 引擎 '${1}'（只能是 rust 或 go）"; exit 2 ;;
+        go) printf '%s\n' "$1" ;;
+        *) log "ABORT: 無效的 daemon 引擎 '${1}'（只能是 go）"; exit 2 ;;
     esac
 }
 SELECTOR_FILE="$AM_DATA/daemon.engine"
 read_selector_engine() {
     if [ -n "${AM_DAEMON_ENGINE:-}" ]; then
+        if [ "$AM_DAEMON_ENGINE" = rust ]; then printf 'go\n'; return; fi
         validate_engine "$AM_DAEMON_ENGINE"
         return
     fi
@@ -106,11 +107,12 @@ read_selector_engine() {
         local raw
         raw=$(tr -d '[:space:]' < "$SELECTOR_FILE" 2>/dev/null || true)
         if [ -n "$raw" ]; then
+            if [ "$raw" = rust ]; then printf 'go\n'; return; fi
             validate_engine "$raw"
             return
         fi
     fi
-    printf 'rust\n'
+    printf 'go\n'
 }
 if [ -n "$ENGINE" ]; then
     TARGET_ENGINE=$(validate_engine "$ENGINE")
@@ -125,10 +127,7 @@ else
 fi
 ACTIVE_ENGINE="$TARGET_ENGINE"
 engine_bin_path() {
-    case "$1" in
-        go) printf '%s\n' "${AM_GO_BIN:-target/release/agents-managerd-go}" ;;
-        *) printf '%s\n' "${AM_RUST_BIN:-target/release/agents-managerd}" ;;
-    esac
+    printf '%s\n' "${AM_GO_BIN:-target/release/agents-managerd-go}"
 }
 OLD_DEST=$(engine_bin_path "$OLD_ENGINE")
 DEST=$(engine_bin_path "$TARGET_ENGINE")
@@ -208,7 +207,7 @@ restore_old_binary() {
 
 prune_old_db_backups() {
     local backup
-    for backup in "$DB".bak-*; do
+    for backup in "$DB".bak-* "$DB".failed-*; do
         [ -f "$backup" ] || continue
         [ "$backup" = "$DBB" ] && continue
         if rm -f "$backup"; then
@@ -401,10 +400,7 @@ escape_ere() {
     printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
 }
 daemon_pid_pattern() {
-    local pat='^\./target/release/agents-managerd( serve|-go( .*)?)$'
-    if [ -n "${AM_RUST_BIN:-}" ]; then
-        pat="${pat}|^$(escape_ere "${AM_RUST_BIN}") serve$"
-    fi
+    local pat='^\./target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
     if [ -n "${AM_GO_BIN:-}" ]; then
         pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
     fi
@@ -417,7 +413,7 @@ stop_daemon() {
     [ -n "$pid" ] || return 0
     dg_verify "$pid" "$AM_DATA" "$PORT" "$DG_EXPLICIT_DATA" "$DG_EXPLICIT_PORT" \
         "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
-        ${AM_RUST_BIN:+"$AM_RUST_BIN"} ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
+        ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
     while [ $j -lt ${DAEMON_STOP_WAIT_SECS:-60} ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1
@@ -524,10 +520,8 @@ PY
 
 if [ -n "${SWAP_NEWBIN:-}" ]; then
     NEWBIN="$SWAP_NEWBIN"
-elif [ "$TARGET_ENGINE" = go ]; then
-    NEWBIN="$CHECKOUT/target/release/agents-managerd-go"
 else
-    NEWBIN="$CHECKOUT/target/release/agents-managerd"
+    NEWBIN="$CHECKOUT/target/release/agents-managerd-go"
 fi
 SHORT=$(echo "$SHA" | cut -c1-8)
 
@@ -575,21 +569,12 @@ GOT=$(hash16 "$BAK")
 log "rollback binary $BAK verified ($OLDHASH)"
 
 EXP_UV=""
-if [ "$TARGET_ENGINE" = go ] && [ -f "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" ]; then
+if [ -f "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" ]; then
     EXP_UV=$("$PYTHON" - "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
 m = re.search(r"PinnedVersion\s+int64\s*=\s*(\d+)", src)
 print(m.group(1) if m else "")
-PY
-)
-fi
-if [ -z "$EXP_UV" ]; then
-    EXP_UV=$("$PYTHON" - "$CHECKOUT/crates/am-base/src/db.rs" <<'PY'
-import re, sys
-src = open(sys.argv[1]).read()
-m = re.search(r"SCHEMA_HISTORY[^=]*=\s*&?\s*\[(.*?)^\];", src, re.S | re.M)  # 結尾只認單獨成行的 `];`（#1459）
-print(max(int(n) for n in re.findall(r"\(\s*(\d+)\s*,", m.group(1))) if m else "")
 PY
 )
 fi
@@ -604,9 +589,8 @@ if [ "$PRE_UV" -gt "$EXP_UV" ]; then
     log "ABORT: DB 的 schema 版本 $PRE_UV 比要換上的 binary 認得的 $EXP_UV 還新（要換上的 $SHA 比線上舊，或線上已經往前修過）——這顆 binary 會被版本閘擋下，不換"
     exit 3
 fi
-if [ "$TARGET_ENGINE" = go ] && [ "$PRE_UV" -ne "$EXP_UV" ]; then
-    log "ABORT: Go 版不跑 migrate，DB 的 schema 版本 $PRE_UV 必須等於 Go 認得的 ${EXP_UV}（請先用 Rust daemon 升到 ${EXP_UV}）"
-    exit 3
+if [ "$PRE_UV" -lt "$EXP_UV" ]; then
+    log "schema: DB user_version ${PRE_UV} 比要換上的 binary 認得的 ${EXP_UV} 舊：換版前備份會先過驗證，新 daemon 啟動時自行升到 ${EXP_UV}；升版後任一驗證失敗，還原備份與舊 binary（舊 binary 不會在新版 schema 上啟動）"
 fi
 BUMPED=no; [ "$EXP_UV" != "$PRE_UV" ] && BUMPED=yes
 log "schema: checkout SCHEMA_VERSION=$EXP_UV, db user_version=$PRE_UV, bumped=$BUMPED"
@@ -792,23 +776,29 @@ if [ -z "$LIVEHASH" ] || [ "$LIVEHASH" != "$OLDHASH" ]; then
     exit 3
 fi
 
+make_db_backup() {
+    if [ -e "$DBB" ]; then
+        log "ABORT: DB 備份 $DBB 已經存在，不覆蓋它（可能是上一趟換版前唯一的好備份）"
+        return 1
+    fi
+    ( umask 077 && "$SQLITE" "$DB" ".backup $DBB" ) || {
+        log "ABORT: DB 備份失敗"
+        return 1
+    }
+    IC=$("$SQLITE" "$DBB" "pragma integrity_check" | head -1)
+    BUV=$("$SQLITE" "$DBB" "pragma user_version")
+    log "db backup $DBB integrity=$IC user_version=$BUV"
+    [ "$IC" = ok ] || { log "ABORT: 備份讀不回來（integrity_check=${IC}），不換版"; return 1; }
+    [ "$BUV" = "$PRE_UV" ] || { log "ABORT: DB 備份的 user_version=${BUV} 不是換版前的 ${PRE_UV}，備份不可信，不換版"; return 1; }
+}
+
 DBB="$DB.bak-${SWAP_BACKUP_STAMP:-$(date +%Y%m%d-%H%M%S)}"
-if [ -e "$DBB" ]; then
-    log "ABORT: DB 備份 $DBB 已經存在，不覆蓋它（可能是上一趟換版前唯一的好備份）"
-    release_window "DB 備份檔已存在" || true
-    exit 5
-fi
-( umask 077 && "$SQLITE" "$DB" ".backup $DBB" ) || {
-    log "ABORT: DB 備份失敗"
+if [ "$BUMPED" = yes ]; then
+    log "schema bumped：DB 備份改到舊 daemon 停穩後再做，停機前寫入的列才不會漏"
+elif ! make_db_backup; then
     release_window "DB 備份失敗" || true
     exit 5
-}
-IC=$("$SQLITE" "$DBB" "pragma integrity_check" | head -1)
-BUV=$("$SQLITE" "$DBB" "pragma user_version")
-log "db backup $DBB integrity=$IC user_version=$BUV"
-[ "$IC" = ok ] || { log "ABORT: 備份讀不回來（integrity_check=${IC}），不換版"
-                    release_window "DB 備份讀不回來" || true
-                    exit 5; }
+fi
 
 OFF=$(wc -c < "$DLOG" 2>/dev/null || echo 0)
 bot_rows() { set -o pipefail; agm state | "$PYTHON" -c 'import json,sys
@@ -825,13 +815,9 @@ start() {
     local eng="${1:-$ACTIVE_ENGINE}"
     L="am-daemon-swap-$$"
     local start_cmd=("$START_PY")
-    if [ "$eng" = go ]; then
-        start_cmd+=(--engine go --data-dir "$AM_DATA")
-        [ -n "${AM_GO_BIN:-}" ] && start_cmd+=(--bin "$AM_GO_BIN")
-        [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_cmd+=(--live-args "$AM_GO_LIVE_ARGS")
-    elif [ -n "${AM_RUST_BIN:-}" ]; then
-        start_cmd+=(--engine rust --data-dir "$AM_DATA" --bin "$AM_RUST_BIN")
-    fi
+    start_cmd+=(--engine go --data-dir "$AM_DATA")
+    [ -n "${AM_GO_BIN:-}" ] && start_cmd+=(--bin "$AM_GO_BIN")
+    [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_cmd+=(--live-args "$AM_GO_LIVE_ARGS")
     start_cmd+=("$AGM_REPO" "$DLOG")
     if [ "$PLATFORM" = linux ]; then
         START_N=$((START_N + 1))
@@ -867,6 +853,43 @@ wait_session_after_rollback() {
     return 1
 }
 
+set_aside_failed_db() {
+    local cand n=1 moved_wal=no moved_shm=no
+    cand="$DB.failed-${SHA:0:8}-$(date +%Y%m%d-%H%M%S)"
+    while [ -e "$cand" ] || [ -e "$cand-wal" ] || [ -e "$cand-shm" ]; do
+        n=$((n + 1))
+        cand="$DB.failed-${SHA:0:8}-$(date +%Y%m%d-%H%M%S)-$n"
+    done
+    FAILED_DB="$cand"
+    if [ -e "$DB-wal" ] || [ -L "$DB-wal" ]; then
+        mv "$DB-wal" "$cand-wal" && moved_wal=yes || { log "ERROR: 無法另存 DB 的 WAL（${DB}-wal）"; FAILED_DB=""; return 1; }
+    fi
+    if [ -e "$DB-shm" ] || [ -L "$DB-shm" ]; then
+        if ! mv "$DB-shm" "$cand-shm"; then
+            log "ERROR: 無法另存 DB 的 SHM（${DB}-shm）"
+            [ "$moved_wal" = yes ] && mv "$cand-wal" "$DB-wal"
+            FAILED_DB=""
+            return 1
+        fi
+        moved_shm=yes
+    fi
+    if ! mv "$DB" "$cand"; then
+        log "ERROR: 無法另存升版後的 DB（${DB} → ${cand}）"
+        [ "$moved_wal" = yes ] && mv "$cand-wal" "$DB-wal"
+        [ "$moved_shm" = yes ] && mv "$cand-shm" "$DB-shm"
+        FAILED_DB=""
+        return 1
+    fi
+    if ! chmod 600 "$cand"; then
+        log "ERROR: 另存的 DB（${cand}）權限設不到 600（檔案已在 ${cand}）"
+        return 1
+    fi
+    if [ "$moved_wal" = yes ]; then chmod 600 "$cand-wal" 2>/dev/null || true; fi
+    if [ "$moved_shm" = yes ]; then chmod 600 "$cand-shm" 2>/dev/null || true; fi
+    log "preserved migrated DB as ${cand}（備份之後寫入的列都在這份裡；還原 ${DBB} 不會包含它們）"
+    return 0
+}
+
 rollback() {
     log "ROLLBACK requested: $*"
     write_last_attempt rolling_back "$*"
@@ -888,9 +911,13 @@ rollback() {
             start "$TARGET_ENGINE"; sleep 3
             j=0; while [ $j -lt 30 ]; do api /api/session && break; sleep 1; j=$((j + 1)); done
             if api /api/session && api /api/healthz; then
-                log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 留在 $EXP_UV 沒有還原"
-                write_last_attempt forward_fixed
-                exit 6
+                FUV=$("$SQLITE" "$DB" "pragma user_version")
+                if [ "$FUV" = "$EXP_UV" ]; then
+                    log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 在 $EXP_UV 沒有還原"
+                    write_last_attempt forward_fixed
+                    exit 6
+                fi
+                log "forward-fix 後 user_version=${FUV} 還沒升到 ${EXP_UV}，改還原備份與舊 binary"
             fi
         else
             log "forward-fix：新 binary 複製失敗，不起 daemon"
@@ -934,6 +961,12 @@ rollback() {
     if ! stop_daemon_for_rollback; then
         log "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
         write_last_attempt rollback_failed "ERROR: cannot roll back while daemon is still alive; binary and DB left untouched"
+        exit 11
+    fi
+    FAILED_DB=""
+    if ! set_aside_failed_db; then
+        log "ERROR: 無法把升版後的 DB 另存保留，已停手：binary 與 DB 都還在原位，備份 ${DBB} 也還在，要人工處理"
+        write_last_attempt rollback_failed "升版後的 DB 無法另存保留，已停手（binary 與 DB 未動）"
         exit 11
     fi
     if ! restore_old_binary; then
@@ -1012,7 +1045,11 @@ finally:
         exit 12
     fi
     log "rolled back pid $(dpid)"
-    write_last_attempt rolled_back
+    if [ -n "${FAILED_DB:-}" ]; then
+        write_last_attempt rolled_back "已還原備份；備份後寫入的升版 DB 另存於 ${FAILED_DB}"
+    else
+        write_last_attempt rolled_back
+    fi
     exit 7
 }
 
@@ -1106,6 +1143,18 @@ log "restart lease renewed before stopping daemon"
 if ! stop_daemon "$OLDPID"; then
     log "ABORT: daemon is still alive after SIGKILL; refusing to replace binary"
     release_window "線上 daemon 無法停止" || true
+    exit 11
+fi
+if [ "$BUMPED" = yes ] && ! make_db_backup; then
+    log "ABORT: 升版備份失敗，把舊 daemon 起回來，不換版"
+    start "$OLD_ENGINE"; sleep 3
+    if wait_session_after_rollback; then
+        release_window "升版備份失敗，已起回舊 daemon" || true
+        exit 5
+    fi
+    log "ERROR: 備份失敗後舊 daemon 也沒起來，要人工處理（DB 還在 ${DB}，沒被換版碰過）"
+    write_last_attempt rollback_failed "升版備份失敗且舊 daemon 起不來"
+    release_window "升版備份失敗" || true
     exit 11
 fi
 PREV=""

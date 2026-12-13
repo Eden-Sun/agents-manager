@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -131,33 +130,5 @@ func TestAnUnconfiguredRuntimeLeavesLoginAndLowPriorityToRust(t *testing.T) {
 	}
 	if len(e.up.hits) != 2 {
 		t.Fatalf("hits %v", e.up.hits)
-	}
-}
-
-func TestLoginAndLowPriorityHandlersAreRusts(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	slash, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/slash.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{
-		`.route("/bots/{id}/login", post(login_bot))`,
-		`.route("/bots/{id}/low-priority", post(low_priority_bot))`,
-		`("POST", "/api/bots/{id}/login", BotRoutePolicy::UserOrAgm)`,
-		`("POST", "/api/bots/{id}/low-priority", BotRoutePolicy::UserOrAgm)`,
-		"let out = lifecycle::login(&app, &id).await?;\n    Ok((StatusCode::OK, Json(out)).into_response())",
-		`let bot = db::bot(&app.db, &id).await.map_err(any_err)?.ok_or_else(|| LcError::NotFound("bot".into()))?;`,
-		`let action = if action == am_base::low_priority::Action::Start { "start" } else { "stop" };`,
-		`Json(json!({"action": action, "run_id": run_id}))`,
-	} {
-		if !strings.Contains(string(api), f) {
-			t.Fatalf("api.rs no longer has %q", f)
-		}
-	}
-	if !strings.Contains(string(slash), "pub struct LoginOut {\n    pub run_id: String,\n    pub kind: String,\n    pub command: String,\n}") {
-		t.Fatal("slash.rs LoginOut changed")
 	}
 }

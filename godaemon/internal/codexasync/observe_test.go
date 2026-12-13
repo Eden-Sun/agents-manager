@@ -3,7 +3,6 @@ package codexasync
 import (
 	"context"
 	"database/sql"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -309,27 +308,8 @@ func TestRetainAndForgetDropReasons(t *testing.T) {
 	}
 }
 
-func TestObserverConstantsMatchRust(t *testing.T) {
-	src, err := os.ReadFile("../../../daemon/src/runners/codex_async_question.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`client.pane_read(pane, "visible", 200)`,
-		`codex 有 {n} 題非同步提問等你回答（終端按 shift+← 展開）`,
-		`format!("codex 提問等你回答：{title}")`,
-		`format!("codex 提問等你回答（共 {n} 題）：{title}")`,
-		`current.agent_status != "blocked" || current.state != run.state || current.pane_id != run.pane_id || current.started_at != run.started_at`,
-	} {
-		if !strings.Contains(string(src), want) {
-			t.Errorf("drifted from Rust: %s", want)
-		}
-	}
-	base, err := os.ReadFile("../../../crates/am-base/src/codex_async_question.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(base), "pub const TAIL_BYTES: u64 = 8 * 1024 * 1024;") || TailBytes != 8*1024*1024 {
-		t.Fatal("tail bytes drifted")
+func TestObserverTailBytes(t *testing.T) {
+	if TailBytes != 8*1024*1024 {
+		t.Fatal("tail bytes changed")
 	}
 }

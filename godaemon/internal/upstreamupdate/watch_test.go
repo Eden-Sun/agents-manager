@@ -421,47 +421,8 @@ func TestLastNotifiedFileSurvivesGarbageAndIsWrittenThroughThePort(t *testing.T)
 	}
 }
 
-func TestConstantsAndWordingMatchTheRustSource(t *testing.T) {
+func TestUpstreamConstantsAndWording(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../crates/am-base/src/upstream_update.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	for _, want := range []string{
-		`pub const NPM_CLAUDE_LATEST: &str = "` + NpmClaudeLatest + `";`,
-		`const NPM_CLAUDE_PAGE: &str = "` + npmClaudePage + `";`,
-		`const CODEX_RELEASES_PAGE: &str = "` + codexReleasesPage + `";`,
-		`const HERDR_RELEASES_PAGE: &str = "` + herdrReleasesPage + `";`,
-		`pub const HERDR_RELEASES_API: &str = "` + HerdrReleasesAPI + `";`,
-		`pub const GROK_STABLE_URL: &str = "` + GrokStableURL + `";`,
-		`pub const GROK_UPDATE_COMMAND: &str = "` + GrokUpdateCommand + `";`,
-		`pub const AGY_MANIFEST_BASE: &str = "` + AgyManifestBase + `";`,
-		`pub const KINDS: [&str; 6] = ["claude", "codex", "herdr", "grok", "agy", "muse"];`,
-		`pub const SWEEP: Duration = Duration::from_secs(600);`,
-		`const UPSTREAM_TTL: Duration = Duration::from_secs(3600);`,
-		`pub const LAST_FILE: &str = "` + LastFile + `";`,
-		`pub const CLAUDE_NOTICE_PREFIX: &str = "` + ClaudeNoticePrefix + `";`,
-		`pub const CLAUDE_INTERRUPT_HOOK_MIN: &str = "` + ClaudeInterruptHookMin + `";`,
-		`app.emit("upstream_update", ev.clone()).await;`,
-		`format!("{CLAUDE_NOTICE_PREFIX} {from} → {to}，需安裝後重啟")`,
-		`format!("{CLAUDE_NOTICE_PREFIX} {to}，需安裝後重啟")`,
-		`format!("claude 有新版 {disk}（這個 run 跑的是 {running}），已安裝，重啟套用")`,
-		"format!(\"herdr 上游有新版 {latest}（{}）：更新會重啟 herdr server，所有 bot 中斷約 1 分鐘後自動接回\"",
-		"format!(\"grok 上游有新版 {latest}（{}）：到那台主機執行 `{GROK_UPDATE_COMMAND}`（官方升級指令，這裡不代裝）；跑著的 grok bot 要重啟才會換版\"",
-		"format!(\"agy 上游有新版 {latest}（{}）：到設定頁「更新檢查」按更新（官方 manifest＋sha512 驗證，不跑 install.sh）；跑著的 agy bot 不會被打斷，重啟才會換版\"",
-		"format!(\"muse 上游有新版 {latest}（{}）：由 AG Man 安裝（`{}`，下載約 450 MB）；跑著的 muse bot 不會自己換版，裝好後重啟才換\"",
-		`"muse" => "muse-stable channel",`,
-		"format!(\"{} 上游有新版 {latest}（{}）：需先安裝，裝好才會出現「重啟套用」\"",
-		"format!(\"claude 需安裝 {target}（{}）：需安裝到共同版本，裝到每台都相同後才會出現「重啟套用」。指令：`claude install {target}`\"",
-		"format!(\"查 {} 上游最新版失敗（{from}）：{}\"",
-		"format!(\"`{kind} --version` 回了「{line}」，看不出版本\")",
-		`"x.ai 的 grok 發佈位置"`, `"agy 官方 manifest"`, `"讀取失敗"`, `"未知原因"`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust changed, update the Go side: %s", want)
-		}
-	}
 	if Sweep != 600*time.Second || upstreamTTL != time.Hour || EventKind != "upstream_update" {
 		t.Fatal("a constant drifted from the Rust value")
 	}

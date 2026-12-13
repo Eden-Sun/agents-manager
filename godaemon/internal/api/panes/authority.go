@@ -210,7 +210,7 @@ func fetchOne(ctx context.Context, q db.CoreConn, dst any, query string, args ..
 		}
 		return sql.ErrNoRows
 	}
-	if err := rows.Scan(dst); err != nil {
+	if err := rows.Scan(db.StrictDests(dst)...); err != nil {
 		return err
 	}
 	return rows.Close()

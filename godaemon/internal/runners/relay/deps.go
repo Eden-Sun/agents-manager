@@ -115,6 +115,7 @@ type Deps struct {
 	Activity   ActivityProbe
 	Background BackgroundJobs
 	Clock      ports.Clock
+	Config     ports.ConfigReader
 
 	Gate    *Gate
 	Herdr   HerdrAgents

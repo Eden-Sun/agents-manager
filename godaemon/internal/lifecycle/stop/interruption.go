@@ -222,7 +222,7 @@ func (s *Service) settleOne(ctx context.Context, bot ports.BotID, p pending, evi
 	oldInFlight := found && status == "in_flight" && run != nil && *run == p.runID
 	newUnbound := false
 	if p.next != nil {
-		var n int
+		var n int64
 		if _, err := s.queryRow(ctx, "SELECT COUNT(*) FROM turns WHERE id=? AND status='in_flight' AND run_id IS NULL", []any{p.next.id}, &n); err != nil {
 			return err
 		}
@@ -453,7 +453,7 @@ func (s *Service) queryStrings(ctx context.Context, columns int, stmt string, ar
 			for i := range row {
 				ptrs[i] = &row[i]
 			}
-			if err := rows.Scan(ptrs...); err != nil {
+			if err := rows.Scan(db.StrictDests(ptrs...)...); err != nil {
 				return err
 			}
 			out = append(out, row)

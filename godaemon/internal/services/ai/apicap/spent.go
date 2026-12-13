@@ -5,6 +5,7 @@ import (
 	"database/sql"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 type Querier interface {
@@ -22,7 +23,7 @@ func SpentSince(ctx context.Context, q Querier, provider, since string) (int64, 
          ), 0)
          FROM api_bot_attempts
          WHERE provider = ? AND created_at >= ? AND state IN ('recorded', 'reserved', 'unknown')`,
-		provider, since).Scan(&spent)
+		provider, since).Scan(db.StrictDests(&spent)...)
 	return spent, err
 }
 

@@ -74,7 +74,7 @@ func (s *Service) RetireContextLost(ctx context.Context, botID ports.BotID, sess
 		var pairs [][2]string
 		for rows.Next() {
 			var id, msg sql.NullString
-			if err := rows.Scan(&id, &msg); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &msg)...); err != nil {
 				rows.Close()
 				return err
 			}

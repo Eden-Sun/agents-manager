@@ -134,7 +134,7 @@ func (p *Processor) museSubmitAfterStop(ctx context.Context, c completion, origi
 		if !rows.Next() {
 			return rows.Err()
 		}
-		return rows.Scan(&id, &prompt)
+		return rows.Scan(db.StrictDests(&id, &prompt)...)
 	})
 	return id, prompt, err
 }
@@ -169,7 +169,7 @@ func (p *Processor) reviseMuseReply(ctx context.Context, bot ports.BotID, turn, 
 			rows.Close()
 			return err
 		}
-		if err := rows.Scan(&latest, &messageID, &content, &previousAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&latest, &messageID, &content, &previousAt)...); err != nil {
 			rows.Close()
 			return err
 		}

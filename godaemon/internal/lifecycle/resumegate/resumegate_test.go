@@ -2,7 +2,6 @@ package resumegate
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -211,22 +210,8 @@ func TestAWaitInsideTheWindowWritesNothing(t *testing.T) {
 	}
 }
 
-func TestSQLAndNoteMatchTheRustSource(t *testing.T) {
+func TestMissingDepsRefused(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/resume_gate.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	if !strings.Contains(src, GiveUpSQL) {
-		t.Fatalf("SQL 與 Rust 原始碼不一致：%q", GiveUpSQL)
-	}
-	note := Note("{expected}", 0)
-	note = strings.Replace(note, "0 秒內", "{waited} 秒內", 1)
-	joined := strings.ReplaceAll(src, "\\\n         ", "")
-	if !strings.Contains(joined, note) {
-		t.Fatalf("說明文字與 Rust 不一致：%q", note)
-	}
 	if _, err := New(Deps{}); err != ErrMissingDeps {
 		t.Fatal(err)
 	}

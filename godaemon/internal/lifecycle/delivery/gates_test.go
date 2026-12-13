@@ -256,7 +256,7 @@ func TestAnUnreadableBoxAfterTypingIsUnprovenWithoutEnter(t *testing.T) {
 }
 
 func TestTheThreeTruncatedAgyPathsNeverPressEnter(t *testing.T) {
-	text := rustFixture(t, "agy-mid.sent.txt")
+	text := fixture(t, "agy-mid.sent.txt")
 	r, st := agyRig(t)
 	st.inserting = true
 	r.lp.dropHeadOver = 100
@@ -429,7 +429,7 @@ func TestRetrySubmitReadyOnlyForCodexAndOnlyOverOurDraft(t *testing.T) {
 }
 
 func TestAgyClearingStopsOnceTheComposerIsNoLongerOurs(t *testing.T) {
-	text := rustFixture(t, "agy-mid.sent.txt")
+	text := fixture(t, "agy-mid.sent.txt")
 	r, _ := agyRig(t)
 	r.lp.dropHeadOver = 100
 	r.lp.onKey = func(lp *livePane, k string) bool {

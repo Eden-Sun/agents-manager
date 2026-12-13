@@ -26,7 +26,7 @@ for ref in refs:
 if problems:
     for p in problems:
         print(f"error: {p}", file=sys.stderr)
-    print("error: 嵌入的前端與 web/dist 不一致：重編 agents-managerd（crates/am-base/build.rs 盯著 web/dist，正常的 cargo build --release 就會重嵌）", file=sys.stderr)
+    print("error: 嵌入的前端與 web/dist 不一致：重編 agents-managerd（先建 web 再用 scripts/ops/go-daemon-build.sh --build-web 重嵌）", file=sys.stderr)
     sys.exit(1)
 print(f"ok: 嵌入的前端與 {dist}/ 相同（index.html＋{len(refs)} 個 asset）")
 PY

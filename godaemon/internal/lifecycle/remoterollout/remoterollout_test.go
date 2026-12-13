@@ -132,13 +132,13 @@ func TestTheLegacyTailWithoutOffsetIsUnchanged(t *testing.T) {
 	}
 }
 
-func TestTheTailScriptIsTheRustOne(t *testing.T) {
-	raw, err := os.ReadFile("../../../../daemon/src/runners/codex_async_question_tail.py")
+func TestTheTailScriptMatchesThePinnedCopy(t *testing.T) {
+	raw, err := os.ReadFile("testdata/codex_async_question_tail.py")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(raw, []byte(tailScript)) {
-		t.Fatal("codex_async_question_tail.py differs from the Rust copy")
+		t.Fatal("codex_async_question_tail.py differs from the pinned copy")
 	}
 }
 

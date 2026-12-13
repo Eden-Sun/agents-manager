@@ -6,27 +6,6 @@ import (
 	"testing"
 )
 
-func TestShareSQLMatchesRustVerbatim(t *testing.T) {
-	site := readRust(t, "../../../../crates/am-share/src/share/site.rs")
-	mod := readRust(t, "../../../../crates/am-share/src/share/mod.rs")
-	admin := readRust(t, "../../../../crates/am-share/src/share/admin.rs")
-	for name, c := range map[string]struct{ src, sql string }{
-		"site including deleted": {site, sqlSiteRowIncludingDeleted},
-		"site live":              {site, sqlSiteRowLive},
-		"share outboxes":         {mod, sqlShareOutboxes},
-		"project live share bot": {mod, sqlProjectHasLiveShareBot},
-		"project restricted":     {mod, sqlProjectRestrictedBots},
-		"set bot cwd":            {admin, sqlSetBotCwd},
-	} {
-		if !strings.Contains(c.src, `"`+c.sql+`"`) {
-			t.Errorf("%s: SQL drifted from Rust:\n%s", name, c.sql)
-		}
-	}
-	if n := strings.Count(admin, `"`+sqlSetBotCwd+`"`); n != 2 {
-		t.Errorf("admin.rs has %d cwd updates, Go ports 2", n)
-	}
-}
-
 func TestSiteResolve(t *testing.T) {
 	e := newTestEnv(t, `
 INSERT INTO projects (id, path, label, host, created_at) VALUES ('p-remote','/home/u/p-rem','r','rem-1','t');

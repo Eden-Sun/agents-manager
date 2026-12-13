@@ -3,9 +3,9 @@ package relay
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -473,6 +473,31 @@ func TestChildDoneSweepRecoversMissedEvent(t *testing.T) {
 	f.sweep()
 	if f.notices() != 1 {
 		t.Fatal(f.notices())
+	}
+}
+
+type panicOnceBackground struct {
+	fakeBackground
+	fired atomic.Bool
+}
+
+func (f *panicOnceBackground) Known(run string) (int, bool) {
+	if f.fired.CompareAndSwap(false, true) {
+		panic("background probe bug")
+	}
+	return f.fakeBackground.Known(run)
+}
+
+func TestChildDoneSweepRetriesATurnWhoseReconciliationPanicked(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.deps.Background = &panicOnceBackground{}
+	f.sweep()
+	if f.notices() != 0 {
+		t.Fatal(f.notices())
+	}
+	if n := f.sweep(); n != 1 || f.notices() != 1 {
+		t.Fatalf("second sweep handled %d turns and sent %d notices, want the turn retried once", n, f.notices())
 	}
 }
 
@@ -969,37 +994,12 @@ func TestChildDoneOnCompletedTurnDedupesInFlight(t *testing.T) {
 	}
 }
 
-func TestChildDoneSQLIsVerbatim(t *testing.T) {
+func TestChildDoneConstants(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile("../../../../daemon/src/runners/child_done.rs")
-	if err != nil {
-		t.Fatal(err)
+	if fallbackSettleSecs != 3 || childDoneRetryCooldown != 120 || sweepParentsAtOnce != 8 {
+		t.Fatalf("child done settle/cooldown/sweep = %d/%d/%d", fallbackSettleSecs, childDoneRetryCooldown, sweepParentsAtOnce)
 	}
-	src := string(b)
-	for name, s := range map[string]string{
-		"cdSweepCandidates": cdSweepCandidates, "cdCoverRelayTarget": cdCoverRelayTarget, "cdCoverRelayNotice": cdCoverRelayNotice,
-		"cdCoverState": cdCoverState, "cdChild": cdChild, "cdInitState": cdInitState, "cdNoticeOnly": cdNoticeOnly, "cdSetActive": cdSetActive,
-		"cdRunInflight": cdRunInflight, "cdIdle": cdIdle, "cdSourceTurnsTmpl": cdSourceTurnsTmpl, "cdHasPending": cdHasPending,
-		"cdLatestIsNotice": cdLatestIsNotice, "cdAddSource": cdAddSource, "cdSetIdle": cdSetIdle, "cdState": cdState, "cdLastNotice": cdLastNotice,
-		"cdCoverBatch": cdCoverBatch, "cdDelivered": cdDelivered, "cdNewSources": cdNewSources, "cdClearPending": cdClearPending,
-		"cdReleaseBatch": cdReleaseBatch, "cdUnassigned": cdUnassigned, "cdGoneDelivered": cdGoneDelivered, "cdBaseExists": cdBaseExists,
-		"cdAssignBatch": cdAssignBatch, "cdSetPending": cdSetPending, "cdLastCRID": cdLastCRID, "cdBotKind": cdBotKind,
-		"cdBatchTurns": cdBatchTurns, "cdFailedRelay": cdFailedRelay, "cdSettleEmpty": cdSettleEmpty, "cdLastTurn": cdLastTurn, "cdSlotBusy": cdSlotBusy,
-	} {
-		if !strings.Contains(src, `"`+s+`"`) {
-			t.Errorf("%s drifted from child_done.rs", name)
-		}
-	}
-	for _, lit := range []string{"const FALLBACK_SETTLE_SECS: i64 = 3;", "const CHILD_DONE_RETRY_COOLDOWN: i64 = 120;", "const SWEEP_PARENTS_AT_ONCE: usize = 8;"} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("constant %q drifted", lit)
-		}
-	}
-	n, err := os.ReadFile("../../../../crates/am-lifecycle/src/daemon_notice.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(n), `"`+WithdrawnWhy+`"`) {
-		t.Error("WithdrawnWhy drifted")
+	if WithdrawnWhy != "使用者撤回了這則 daemon 自動通知：沒有送出，不會再送。" {
+		t.Fatal(WithdrawnWhy)
 	}
 }

@@ -46,7 +46,11 @@ func processInfoOf(v json.RawMessage) (json.RawMessage, error) {
 }
 
 func (c *Client) PaneProcessInfo(paneID string) ([]ProcessInfo, error) {
-	v, err := c.Call("pane.process_info", map[string]any{"pane_id": paneID})
+	return c.PaneProcessInfoContext(context.Background(), paneID)
+}
+
+func (c *Client) PaneProcessInfoContext(ctx context.Context, paneID string) ([]ProcessInfo, error) {
+	v, err := c.callContext(ctx, "pane.process_info", map[string]any{"pane_id": paneID}, defaultCallTimeout)
 	if err != nil {
 		return nil, err
 	}

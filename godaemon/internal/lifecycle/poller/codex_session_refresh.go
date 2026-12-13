@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -12,6 +13,8 @@ import (
 
 const (
 	codexObservationBudget = 5 * time.Second
+	CodexIdleBindEvery     = 30 * time.Second
+	codexIdleBindKeep      = 512
 
 	sqlRunHost = "SELECT host, host_generation FROM runs WHERE id = ?"
 
@@ -20,7 +23,7 @@ const (
              AND pane_id=? AND herdr_session=? AND terminal_id=? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
                         WHERE b.id=runs.bot_id AND b.kind='codex' AND b.deleted_at IS NULL AND p.host=?)
-             AND EXISTS(SELECT 1 FROM turns t WHERE t.id=? AND t.run_id=runs.id AND t.status='in_flight' AND t.delivery='ok')
+             AND (? IS NULL OR EXISTS(SELECT 1 FROM turns t WHERE t.id=? AND t.run_id=runs.id AND t.status='in_flight' AND t.delivery='ok'))
              AND NOT EXISTS(SELECT 1 FROM runs other WHERE other.bot_id=runs.bot_id AND other.id<>runs.id
                             AND other.state IN ('starting','running','stopping') AND other.ended_at IS NULL)`
 )
@@ -64,7 +67,8 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	if bot.Kind != "codex" || run.NativeSessionID != nil {
 		return run, false
 	}
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, turn)
+	t := string(turn)
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, &t)
 	reason, basis := "not_proven", "not_proven"
 	switch {
 	case err != nil:
@@ -79,7 +83,53 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	return *fresh, true
 }
 
-func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn ports.TurnID) (*db.Run, error) {
+type CodexIdleBinds struct {
+	mu   sync.Mutex
+	last map[string]ports.MonoTime
+}
+
+func NewCodexIdleBinds() *CodexIdleBinds {
+	return &CodexIdleBinds{last: map[string]ports.MonoTime{}}
+}
+
+func (b *CodexIdleBinds) due(run string, now ports.MonoTime) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	recent := func(at ports.MonoTime) bool { return time.Duration(now-at) < CodexIdleBindEvery }
+	if at, ok := b.last[run]; ok && recent(at) {
+		return false
+	}
+	if len(b.last) > codexIdleBindKeep {
+		for id, at := range b.last {
+			if !recent(at) {
+				delete(b.last, id)
+			}
+		}
+	}
+	b.last[run] = now
+	return true
+}
+
+func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run) (db.Run, bool) {
+	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") || !b.due(run.ID, clock.MonoNow()) {
+		return run, false
+	}
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil)
+	reason := "not_proven"
+	switch {
+	case err != nil:
+		reason = "read_or_write_failed"
+	case fresh != nil:
+		reason = "bound"
+	}
+	slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	if err != nil || fresh == nil {
+		return run, false
+	}
+	return *fresh, true
+}
+
+func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string) (*db.Run, error) {
 	pane, okPane := filled(run.PaneID)
 	session, okSession := filled(run.HerdrSession)
 	terminal, okTerminal := filled(run.TerminalID)
@@ -125,7 +175,7 @@ func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 		var changed int64
 		if err := store.Write(ctx, func(q db.CoreConn) error {
 			res, err := q.ExecContext(ctx, sqlBindCodexSession, native, run.ID, run.BotID, run.Adopted,
-				pane, session, terminal, host, generation, fence.HostID, string(turn))
+				pane, session, terminal, host, generation, fence.HostID, turn, turn)
 			if err != nil {
 				return err
 			}

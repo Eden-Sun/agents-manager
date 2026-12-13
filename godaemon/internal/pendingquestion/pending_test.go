@@ -207,7 +207,7 @@ func TestTheTailAndTimeoutMatchRust(t *testing.T) {
 }
 
 func TestAPIRequestRecordsAfterTheQuestionDoNotHideOrAnswerIt(t *testing.T) {
-	raw, err := os.ReadFile("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude_2.1.300_api_request.jsonl")
+	raw, err := os.ReadFile("testdata/claude_2.1.300_api_request.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

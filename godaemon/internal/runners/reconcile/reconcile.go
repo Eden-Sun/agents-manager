@@ -18,7 +18,6 @@ const (
 	immediatePassGap  = 5 * time.Second
 
 	sqlRunsSince = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND started_at >= ?"
-	sqlLiveBots  = "SELECT id, name, kind, autostart FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at"
 )
 
 type Lost struct {
@@ -50,6 +49,7 @@ type BootRecovery interface {
 	RecoverRestartIntents(ctx context.Context, host string)
 	RecoverDeleteIntents(ctx context.Context, host string)
 	RecoverPromoteIntents(ctx context.Context, host string)
+	RecoverRelocateIntents(ctx context.Context, host string)
 	ResumeAfterBoot(ctx context.Context, host string)
 }
 
@@ -371,19 +371,11 @@ type liveBot struct {
 func (r *Runner) liveBots(ctx context.Context) ([]liveBot, error) {
 	var out []liveBot
 	err := r.deps.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, sqlLiveBots)
-		if err != nil {
-			return err
+		bots, err := db.LiveBots(ctx, q)
+		for _, b := range bots {
+			out = append(out, liveBot{id: b.ID, name: b.Name, kind: b.Kind, autostart: b.Autostart})
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var b liveBot
-			if err := rows.Scan(&b.id, &b.name, &b.kind, &b.autostart); err != nil {
-				return err
-			}
-			out = append(out, b)
-		}
-		return rows.Err()
+		return err
 	})
 	return out, err
 }
@@ -542,6 +534,7 @@ func (r *Runner) AutostartAfterReconcile(ctx context.Context, host string, recon
 	r.deps.Boot.RecoverRestartIntents(ctx, host)
 	r.deps.Boot.RecoverDeleteIntents(ctx, host)
 	r.deps.Boot.RecoverPromoteIntents(ctx, host)
+	r.deps.Boot.RecoverRelocateIntents(ctx, host)
 	claim, ok := r.beginClaim(host)
 	if !ok {
 		slog.Info("autostart already ran for this host in this daemon's lifetime; not restarting stopped bots", "host", host)

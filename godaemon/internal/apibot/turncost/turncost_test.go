@@ -2,9 +2,7 @@ package turncost
 
 import (
 	"context"
-	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -58,29 +56,24 @@ func decodeAny(t *testing.T, raw string) any {
 	return v
 }
 
-var rustContinuation = regexp.MustCompile(`\\\n\s*`)
-
 func TestTheSQLIsRustsVerbatimAndOnlyReads(t *testing.T) {
-	read := func(path string) string {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return rustContinuation.ReplaceAllString(string(b), "")
-	}
-	for path, stmts := range map[string][]string{
-		"../../../../daemon/src/api.rs":               {sqlTotals, sqlOutput, sqlLast, sqlLastUsage},
-		"../../../../daemon/src/api_bot_turn_cost.rs": {sqlRecentTurns, sqlCacheLast, sqlCacheWorking, sqlBotKind},
-		"../../../../daemon/src/api_bot/timeline.rs":  {sqlTimelineTurn, sqlTimelineAttempts, sqlTimelineCheckpoint},
+	for name, stmt := range map[string]string{
+		"totals": sqlTotals, "output": sqlOutput, "last": sqlLast, "last_usage": sqlLastUsage,
+		"recent_turns": sqlRecentTurns, "cache_last": sqlCacheLast, "cache_working": sqlCacheWorking,
+		"bot_kind": sqlBotKind, "timeline_turn": sqlTimelineTurn, "timeline_attempts": sqlTimelineAttempts,
+		"timeline_checkpoint": sqlTimelineCheckpoint,
 	} {
-		src := read(path)
-		for _, stmt := range stmts {
-			if !strings.Contains(src, `"`+stmt+`"`) {
-				t.Errorf("%s drifted: %s", path, stmt)
-			}
-			if !strings.HasPrefix(stmt, "SELECT ") || strings.Contains(stmt, ";") {
-				t.Errorf("not a single read: %s", stmt)
-			}
+		want := map[string]string{
+			"totals": "SELECT COUNT(*),\n                COALESCE(SUM(state='recorded'),0), COALESCE(SUM(state='reserved'),0), COALESCE(SUM(state='unknown'),0), COALESCE(SUM(state='failed'),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(estimated_microusd,0) END),0),\n                COALESCE(SUM(CASE WHEN state='reserved' THEN reserved_microusd END),0),\n                COALESCE(SUM(CASE WHEN state='unknown' THEN COALESCE(estimated_microusd,reserved_microusd) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.input_tokens'),0) - COALESCE(json_extract(usage_json,'$.cached_tokens'),0) - COALESCE(json_extract(usage_json,'$.cache_write_tokens'),0) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.cache_read_input_tokens'),json_extract(usage_json,'$.cached_tokens'),0) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.cache_creation_input_tokens'),json_extract(usage_json,'$.cache_write_tokens'),0) END),0)\n         FROM api_bot_attempts WHERE bot_id=?", "output": "SELECT COALESCE(SUM(COALESCE(json_extract(usage_json,'$.output_tokens'),0)),0) FROM api_bot_attempts WHERE bot_id=? AND state='recorded'", "last": "SELECT actual_speed, requested_speed, usage_json, created_at FROM api_bot_attempts WHERE bot_id=? AND state='recorded' ORDER BY created_at DESC, ordinal DESC LIMIT 1", "last_usage": "SELECT usage_json FROM api_bot_attempts WHERE bot_id=? AND state='recorded' ORDER BY created_at DESC, ordinal DESC LIMIT 1",
+			"recent_turns": "SELECT turn_id, COUNT(*),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(estimated_microusd,0) END),0),\n                COALESCE(SUM(CASE WHEN state='reserved' THEN reserved_microusd END),0),\n                COALESCE(SUM(state='reserved'),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.input_tokens'),0) - COALESCE(json_extract(usage_json,'$.cached_tokens'),0) - COALESCE(json_extract(usage_json,'$.cache_write_tokens'),0) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.output_tokens'),0) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.cache_read_input_tokens'),json_extract(usage_json,'$.cached_tokens'),0) END),0),\n                COALESCE(SUM(CASE WHEN state='recorded' THEN COALESCE(json_extract(usage_json,'$.cache_creation_input_tokens'),json_extract(usage_json,'$.cache_write_tokens'),0) END),0),\n                MAX(requested_speed), MIN(created_at),\n                MAX(json_extract(usage_json,'$.effort')),\n                MAX(json_extract(usage_json,'$.auto_lowered_effort')),\n                SUM(CASE WHEN state='recorded' THEN json_extract(usage_json,'$.reasoning_tokens') END)\n         FROM api_bot_attempts WHERE bot_id=? AND turn_id IS NOT NULL AND turn_id<>''\n         GROUP BY turn_id ORDER BY MAX(created_at) DESC, MAX(ordinal) DESC LIMIT 50", "cache_last": "SELECT a.finished_at, t.cache_ttl_secs FROM api_bot_attempts a LEFT JOIN turns t ON t.id=a.turn_id WHERE a.bot_id=? AND a.state='recorded' AND a.finished_at IS NOT NULL ORDER BY a.finished_at DESC, a.ordinal DESC LIMIT 1", "cache_working": "SELECT EXISTS(SELECT 1 FROM api_bot_attempts WHERE bot_id=? AND state='reserved')",
+			"bot_kind": "SELECT kind FROM bots WHERE id=?", "timeline_turn": "SELECT t.id, t.status, t.created_at, t.completed_at, t.start_error, b.model, b.fast, t.cache_ttl_secs FROM turns t JOIN conversations c ON c.id = t.conversation_id JOIN bots b ON b.id = c.bot_id WHERE b.id = ? AND t.id = ?", "timeline_attempts": "SELECT id, session_id, ordinal, requested_speed, actual_speed, state, usage_json, reserved_microusd, estimated_microusd, created_at, finished_at FROM api_bot_attempts WHERE bot_id = ? AND turn_id = ? ORDER BY ordinal ASC, created_at ASC",
+			"timeline_checkpoint": "SELECT checkpoint_json FROM api_bot_sessions WHERE id = ? AND bot_id = ?",
+		}[name]
+		if stmt != want {
+			t.Errorf("%s drifted", name)
+		}
+		if !strings.HasPrefix(stmt, "SELECT ") || strings.Contains(stmt, ";") {
+			t.Errorf("not a single read: %s", stmt)
 		}
 	}
 }

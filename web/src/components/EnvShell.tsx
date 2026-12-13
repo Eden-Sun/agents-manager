@@ -23,6 +23,7 @@ import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
 import { GeminiApiSettings } from './GeminiApiSettings'
+import { MuseApiSettings } from './MuseApiSettings'
 import { KindDisplayToggle } from './KindTag'
 import { KeepAwakeToggle } from './KeepAwakeToggle'
 import { LanguageToggle } from './LanguageToggle'
@@ -268,6 +269,17 @@ export function EnvShell() {
         >
           <h2 className="page-title">Gemini API</h2>
           <GeminiApiSettings />
+        </section>
+
+        <section
+          role="tabpanel"
+          id="env-panel-muse-api"
+          aria-labelledby="env-tab-muse-api"
+          className="env-tabpanel"
+          hidden={activeTab !== 'muse-api'}
+        >
+          <h2 className="page-title">Meta API</h2>
+          <MuseApiSettings />
         </section>
 
         <section

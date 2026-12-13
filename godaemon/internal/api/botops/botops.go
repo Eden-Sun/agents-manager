@@ -191,7 +191,7 @@ func scanAll[T any](ctx context.Context, q db.CoreConn, stmt string, args ...any
 	var out []T
 	for rows.Next() {
 		var v T
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -208,7 +208,7 @@ func scanRow(ctx context.Context, q db.CoreConn, stmt string, args []any, dst ..
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dst...); err != nil {
+	if err := rows.Scan(db.StrictDests(dst...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()

@@ -4,7 +4,8 @@ REAL_HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$REAL_HERE/ops-test-guard.sh"
 ops_test_guard
 . "$REAL_HERE/daemon-guard-fake.sh"
-HERE="$(mktemp -d "${TMPDIR:-/tmp}/daemon-swap-test.XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp}"
+HERE="$(mktemp -d "${TMP_BASE%/}/daemon-swap-test.XXXXXX")"
 trap 'rm -rf "$HERE"' EXIT
 cp "$REAL_HERE/daemon-swap.sh" "$HERE/daemon-swap.sh"
 ln -s "$REAL_HERE/daemon-start.py" "$HERE/daemon-start.py"
@@ -90,18 +91,15 @@ setup() {
   export HERDR_PANE_ID="w1:pA"
   export STUB_CAP=service STUB_PANE_LIST_FAIL=""
   export STUB_PANE_READ_OK=1 STUB_PANE_CURRENT="w1:pA" STUB_PROBE='200 {"delivery":"ok"}' 
-  mkdir -p "$AGM_DIR" "$AM_DATA/service-tokens" "$AGM_REPO/target/release" "$CHECKOUT/crates/am-base/src" "$CHECKOUT/target/release" "$ROOT/bin"
+  mkdir -p "$AGM_DIR" "$AM_DATA/service-tokens" "$AGM_REPO/target/release" "$CHECKOUT/godaemon/internal/schemaguard" "$CHECKOUT/target/release" "$ROOT/bin"
   printf 'test-daemon-swap-service-token\n' > "$AM_DATA/service-tokens/daemon-swap.token"
   chmod 600 "$AM_DATA/service-tokens/daemon-swap.token"
 
-  { echo 'const SCHEMA_HISTORY: &[(i64, &str)] = &['
-    echo '    (9, "aaa"),'
-    echo '    (10, "bbb"),'
-    [ "$1" -ge 11 ] && echo "    ($1, \"ccc\"),"
-    echo '];'; } > "$CHECKOUT/crates/am-base/src/db.rs"
+  if [ "$1" -ge 11 ]; then SCHEMA_V="$1"; else SCHEMA_V=10; fi
+  printf 'package schemaguard\nconst PinnedVersion int64 = %s\n' "$SCHEMA_V" > "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go"
   { echo '#!/bin/sh'
-    echo '[ "$1" = --version ] && printf "agents-managerd 0.1.0 %s\n" "$STUB_BIN_VERSION_SHA"; exit 0'
-    echo 'new-binary'; } > "$CHECKOUT/target/release/agents-managerd"; chmod +x "$CHECKOUT/target/release/agents-managerd"
+    echo '[ "$1" = --version ] && printf "agents-managerd-go go1.27.4 %s\n" "$STUB_BIN_VERSION_SHA"; exit 0'
+    echo 'new-binary'; } > "$CHECKOUT/target/release/agents-managerd-go"; chmod +x "$CHECKOUT/target/release/agents-managerd-go"
   /usr/bin/git init -q "$CHECKOUT"
   ( cd "$CHECKOUT" && /usr/bin/git config user.email t@t && /usr/bin/git config user.name t \
       && /usr/bin/git add -A && /usr/bin/git commit -qm live \
@@ -111,8 +109,8 @@ setup() {
   export STUB_DAEMON_SHA="$SHA"
   export OLD=$(/usr/bin/git -C "$CHECKOUT" rev-parse HEAD~1)
 
-  printf 'old-binary\n' > "$AGM_REPO/target/release/agents-managerd"; chmod +x "$AGM_REPO/target/release/agents-managerd"
-  export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)
+  printf 'old-binary\n' > "$AGM_REPO/target/release/agents-managerd-go"; chmod +x "$AGM_REPO/target/release/agents-managerd-go"
+  export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | cut -c1-16)
 
   printf 'db@%s\n' "$2" > "$DAEMON_DB"
   printf 'stale-wal\n' > "$DAEMON_DB-wal"
@@ -225,6 +223,7 @@ STUB
   cat > "$ROOT/bin/window" <<'STUB'
 #!/bin/bash
 echo "lease acquire restart --owner $1 --commit $2" >> "$AGM_DIR/calls.log"
+[ -z "${STUB_ACQUIRE_WRITES_DB:-}" ] || printf 'old-daemon-late-write\n' >> "$DAEMON_DB"
 # 自測回合還在飛就拿不到窗口（跟正式 daemon 一樣：in_flight 擋，working 名單是空的）。
 # 時間用「查過幾次 safety＋要過幾次窗口」來代表：每問一次，自測回合就往收尾推進一步。
 safeties=$(grep -cE "lease (safety|acquire restart)" "$AGM_DIR/calls.log" 2>/dev/null); safeties=${safeties:-0}
@@ -242,7 +241,7 @@ if [ "${STUB_ACQUIRE_FAIL_TIMES:-0}" -ge "$tries" ] && [ "${STUB_ACQUIRE_FAIL_TI
   exit 0
 fi
 if [ -n "${STUB_SWAP_BINARY_ON_ACQUIRE:-}" ] && [ ! -e "$AGM_DIR/changed-live" ]; then
-  printf 'newer-live-binary\n' > "$AGM_REPO/target/release/agents-managerd"
+  printf 'newer-live-binary\n' > "$AGM_REPO/target/release/agents-managerd-go"
   : > "$AGM_DIR/changed-live"
 fi
 if [ -n "${STUB_WINDOW_ESCALATED_BY:-}" ]; then
@@ -292,12 +291,7 @@ STUB
   cat > "$ROOT/bin/curl" <<'STUB'
 #!/bin/bash
 # 回滾起回的舊 binary（內容是 old-binary）：成不成功由 STUB_SESSION_OK_AFTER_ROLLBACK 決定（issue #1102：回滾後也要驗它起得來）。
-if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
-  starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
-  if [ "$starts" -ge 2 ]; then [ -n "$STUB_SESSION_OK_AFTER_FORWARD" ] && exit 0 || exit 7; fi
-  [ -n "$STUB_SESSION_OK" ] && exit 0 || exit 7
-fi
-if [ "$(cat "$AGM_REPO/target/release/agents-managerd" 2>/dev/null)" = old-binary ]; then [ -n "$STUB_SESSION_OK_AFTER_ROLLBACK" ] && exit 0 || exit 7; fi
+if [ "$(cat "$AGM_REPO/target/release/agents-managerd-go" 2>/dev/null)" = old-binary ]; then [ -n "$STUB_SESSION_OK_AFTER_ROLLBACK" ] && exit 0 || exit 7; fi
 # 第二次啟動（launchctl submit 或 systemd-run）之後＝往前修那次重啟；成不成功由 STUB_SESSION_OK_AFTER_FORWARD 決定。
 starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
 if [ "$starts" -ge 2 ]; then [ -n "$STUB_SESSION_OK_AFTER_FORWARD" ] && exit 0 || exit 7; fi
@@ -313,7 +307,7 @@ case "$1" in
           if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
             echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
           else
-            echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+            echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
           fi
           echo "$STUB_UV_AFTER_START" > "$ROOT/uv" ;;
 esac
@@ -328,7 +322,7 @@ echo systemd-run >> "$AGM_DIR/starts.log"
 if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
   echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
 else
-  echo "$(cat "$AGM_REPO/target/release/agents-managerd")" >> "$AGM_DIR/started-binary.log"
+  echo "$(cat "$AGM_REPO/target/release/agents-managerd-go")" >> "$AGM_DIR/started-binary.log"
 fi
 echo "$STUB_UV_AFTER_START" > "$ROOT/uv"
 exit "${STUB_SYSTEMD_RUN_RC:-0}"
@@ -416,16 +410,16 @@ run_capture() {
 setup 10 10
 printf 'old-backup-1\n' > "$DAEMON_DB.bak-20000101-0000"
 printf 'old-backup-2\n' > "$DAEMON_DB.bak-20010101-0000"
-printf 'stale-bak\n' > "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
-printf 'stale-prev\n' > "$AGM_REPO/target/release/agents-managerd.prev-0000dead-20000101-000000-1"
-ln -s "$SCRIPT" "$AGM_REPO/target/release/agents-managerd.bak-0000link"
+printf 'stale-bak\n' > "$AGM_REPO/target/release/agents-managerd-go.bak-0000dead"
+printf 'stale-prev\n' > "$AGM_REPO/target/release/agents-managerd-go.prev-0000dead-20000101-000000-1"
+ln -s "$SCRIPT" "$AGM_REPO/target/release/agents-managerd-go.bak-0000link"
 rc=$(run)
 check_eq "順利時 rc=0" "0" "$rc"
-check_file "成功後清掉舊的 .bak- binary 備份" no "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
-check_file "成功後清掉舊的 .prev- binary 備份" no "$AGM_REPO/target/release/agents-managerd.prev-0000dead-20000101-000000-1"
-check_file "binary 備份只清一般檔，符號連結不碰" yes "$AGM_REPO/target/release/agents-managerd.bak-0000link"
-check_file "成功後保留這趟的 .bak- 備份" yes "$AGM_REPO/target/release/agents-managerd.bak-$OLD"
-check_eq "成功後只剩這趟的 .prev- 備份" "1" "$(ls "$AGM_REPO"/target/release/agents-managerd.prev-* 2>/dev/null | wc -l | tr -d ' ')"
+check_file "成功後清掉舊的 .bak- binary 備份" no "$AGM_REPO/target/release/agents-managerd-go.bak-0000dead"
+check_file "成功後清掉舊的 .prev- binary 備份" no "$AGM_REPO/target/release/agents-managerd-go.prev-0000dead-20000101-000000-1"
+check_file "binary 備份只清一般檔，符號連結不碰" yes "$AGM_REPO/target/release/agents-managerd-go.bak-0000link"
+check_file "成功後保留這趟的 .bak- 備份" yes "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD"
+check_eq "成功後只剩這趟的 .prev- 備份" "1" "$(ls "$AGM_REPO"/target/release/agents-managerd-go.prev-* 2>/dev/null | wc -l | tr -d ' ')"
 check "預期版本從 checkout 讀出來" "checkout SCHEMA_VERSION=10, db user_version=10, bumped=no" "$SWAP_LOG"
 check "有換上新 binary" "new-binary" "$AGM_DIR/started-binary.log"
 check_eq ".built 寫的是這次的 sha" "$(echo "$SHA" | cut -c1-8)" "$(cat "$AGM_DIR/daemon-update.built")"
@@ -445,7 +439,7 @@ check_eq "停機前 lease renew 失敗就 defer（rc=4）" "4" "$rc"
 check "失敗的續約已留下錯誤" "換版前 restart lease 續約失敗" "$SWAP_LOG"
 check "續約失敗後仍嘗試歸還窗口" "lease release restart" "$AGM_DIR/calls.log"
 check_eq "續約失敗沒有重啟 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
-check_eq "續約失敗保留舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "續約失敗保留舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -464,7 +458,7 @@ MODE=$(stat -c '%a' "$BK" 2>/dev/null || stat -f '%Lp' "$BK")
 check_eq "DB 備份檔權限是 600（呼叫端 umask 022 也一樣）" "600" "$MODE"
 teardown
 
-setup 11 10
+setup 10 10
 printf 'precious-pre-migration-backup\n' > "$DAEMON_DB.bak-samestamp"
 rc=$(SWAP_BACKUP_STAMP=samestamp run)
 check_eq "備份檔已存在：rc=5" "5" "$rc"
@@ -472,7 +466,7 @@ check_eq "既有的備份一個字都沒動" "precious-pre-migration-backup" "$(
 check_eq "沒有重啟 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
 teardown
 
-setup 11 10
+setup 10 10
 rc=$(STUB_BACKUP_FAIL=1 run)
 check_eq "備份失敗：rc=5" "5" "$rc"
 check "備份失敗要交還窗口" "lease release restart" "$AGM_DIR/calls.log"
@@ -484,7 +478,7 @@ rc=$(run)
 check_eq "DB 比目標 binary 新：rc=3" "3" "$rc"
 check "log 講明是 schema 比 binary 新" "比要換上的" "$SWAP_LOG"
 check_eq "沒有重啟 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
-check_eq "線上 binary 沒被動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "線上 binary 沒被動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_eq "沒有拍備份" "0" "$(db_backup_count)"
 teardown
 
@@ -503,7 +497,7 @@ rc=$(run)
 check_eq "目標較舊時 swap rc=3" "3" "$rc"
 check "說明不會降版" "不是要換上的 $SHA 的祖先或同一顆，無法確認不是降版" "$SWAP_LOG"
 check_no "沒有切換 binary" "new-binary" "$AGM_DIR/started-binary.log"
-check_file "沒有備份正式 binary" no "$AGM_REPO/target/release/agents-managerd.bak-$OLD"
+check_file "沒有備份正式 binary" no "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD"
 teardown
 
 setup 10 10
@@ -513,7 +507,7 @@ check_eq "窗口前 live 改變時 swap rc=3" "3" "$rc"
 check "說明 live 已改變並重讀" "取得 restart 窗口後線上 binary 已改變" "$SWAP_LOG"
 check "歸還 restart 窗口" "restart 窗口已交還（線上 binary 已改變）" "$SWAP_LOG"
 check_no "沒有啟動較舊 binary" "new-binary" "$AGM_DIR/started-binary.log"
-check_eq "保留取得窗口時的 live" "newer-live-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "保留取得窗口時的 live" "newer-live-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 11 10
@@ -540,30 +534,19 @@ check_no "沒有還原 DB" "db restored" "$SWAP_LOG"
 check_eq "線上留著新 binary" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 teardown
 
-setup 11 10
-export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
-rc=$(run)
-check_eq "真的救不回來才回滾（rc=7）" "7" "$rc"
-check "往前修失敗有講" "forward-fix 失敗" "$SWAP_LOG"
-check "有還原 DB 並自驗 user_version／integrity" "db restored from .*user_version=.*integrity=ok" "$SWAP_LOG"
-check_file "新版留下的 -wal 要清掉" no "$DAEMON_DB-wal"
-check_file "新版留下的 -shm 要清掉" no "$DAEMON_DB-shm"
-check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
-teardown
-
 setup 10 10
 printf 'older-backup\n' > "$DAEMON_DB.bak-20000101-0000"
-printf 'stale-bak\n' > "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
-printf 'stale-prev\n' > "$AGM_REPO/target/release/agents-managerd.prev-0000dead-20000101-000000-1"
+printf 'stale-bak\n' > "$AGM_REPO/target/release/agents-managerd-go.bak-0000dead"
+printf 'stale-prev\n' > "$AGM_REPO/target/release/agents-managerd-go.prev-0000dead-20000101-000000-1"
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run)
 check_eq "沒升 schema 的失敗走回滾（rc=7）" "7" "$rc"
-check_file "回滾不清舊的 .bak- binary 備份" yes "$AGM_REPO/target/release/agents-managerd.bak-0000dead"
-check_file "回滾不清舊的 .prev- binary 備份" yes "$AGM_REPO/target/release/agents-managerd.prev-0000dead-20000101-000000-1"
+check_file "回滾不清舊的 .bak- binary 備份" yes "$AGM_REPO/target/release/agents-managerd-go.bak-0000dead"
+check_file "回滾不清舊的 .prev- binary 備份" yes "$AGM_REPO/target/release/agents-managerd-go.prev-0000dead-20000101-000000-1"
 check_no "不會講往前修" "forward-fix" "$SWAP_LOG"
 check_no "沒升 schema 不還原 DB" "db restored" "$SWAP_LOG"
 check "說明 DB 原樣保留" "db left as is" "$SWAP_LOG"
-check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check "swap 回滾時先持久化 rejected sha" "$SHA" "$AGM_DIR/daemon-update.rejected"
 check_eq "回滾紀錄 outcome=rolled_back" "rolled_back" "$(last_attempt .outcome)"
 check_eq "回滾紀錄帶候選 sha" "$SHA" "$(last_attempt .sha)"
@@ -599,6 +582,8 @@ check_eq "舊 binary 被起回來" "old-binary" "$(tail -1 "$AGM_DIR/started-bin
 teardown
 unset STUB_MUTATE_DB
 
+unset STUB_MUTATE_DB
+
 setup 11 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
 rc=$(run)
@@ -607,8 +592,50 @@ check_eq "DB 內容是備份的（新版寫的被還原掉）" "db@10" "$(cat "$
 check_file "還原後 -wal 清掉" no "$DAEMON_DB-wal"
 check_file "還原後 -shm 清掉" no "$DAEMON_DB-shm"
 check_eq "還原後的 DB 權限 600" "600" "$(stat -c '%a' "$DAEMON_DB" 2>/dev/null || stat -f '%Lp' "$DAEMON_DB")"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "升版後的 DB 已另存（備份後寫入的列還在）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "另存檔權限 600" "600" "$(stat -c '%a' "$SETASIDE" 2>/dev/null || stat -f '%Lp' "$SETASIDE")"
+check "log 寫明另存路徑" "preserved migrated DB as" "$SWAP_LOG"
+check_eq "last-attempt 紀錄有另存路徑" "true" "$(last_attempt '.detail // "" | contains("failed-")')"
 LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
 check_eq "沒有留下暫存檔" "0" "$LEFT"
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_ACQUIRE_WRITES_DB=1
+rc=$(run)
+check_eq "舊 daemon 停機前寫入的列在回滾後還在 rc=7" "7" "$rc"
+check "還原後的 DB 含停機前寫入" "old-daemon-late-write" "$DAEMON_DB"
+check "log 講明備份延到停穩後再做" "DB 備份改到舊 daemon 停穩後再做" "$SWAP_LOG"
+unset STUB_ACQUIRE_WRITES_DB
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+mkdir -p "$ROOT/fakemv"
+cat > "$ROOT/fakemv/mv" <<'STUB'
+#!/bin/bash
+for a in "$@"; do dest=$a; done
+case "$dest" in *".failed-"*) exit 1 ;; esac
+exec /bin/mv "$@"
+STUB
+chmod +x "$ROOT/fakemv/mv"
+rc=$(PATH="$ROOT/fakemv:$PATH" run)
+check_eq "另存失敗停手 rc=11" "11" "$rc"
+check_eq "停手時 DB 還在原位（新版寫的內容沒被搬走）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
+check_eq "停手時 binary 還是新版的（沒換回舊的）" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
+check "log 講明另存失敗停手" "無法把升版後的 DB 另存保留，已停手" "$SWAP_LOG"
+check_eq "last-attempt 是 rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
+teardown
+unset STUB_MUTATE_DB
+
+setup 11 10
+rc=$(STUB_BACKUP_FAIL=1 run)
+check_eq "升版延後備份失敗：rc=5" "5" "$rc"
+check "log 講明把舊 daemon 起回來" "升版備份失敗，把舊 daemon 起回來" "$SWAP_LOG"
+check_eq "舊 daemon 已起回（最後啟動的是舊 binary）" "old-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
+check_eq "binary 沒被換上" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check_eq "DB 沒被動" "db@10" "$(cat "$DAEMON_DB")"
 teardown
 
 setup 11 10
@@ -626,9 +653,11 @@ chmod +x "$ROOT/fakecp/cp"
 rc=$(PATH="$ROOT/fakecp:$PATH" run)
 check_eq "DB 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
 check_eq "DB 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check_eq "原 DB 沒被動（新版寫的內容還在）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
-check_eq "原 -wal 沒被刪" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
-check_eq "原 -shm 沒被刪" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "新版 DB 已另存保留（內容還在）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "另存的 WAL 還在" "stale-wal" "$(cat "$SETASIDE-wal" 2>/dev/null)"
+check_eq "另存的 SHM 還在" "stale-shm" "$(cat "$SETASIDE-shm" 2>/dev/null)"
+check_file "還原失敗時原 DB 路徑已移走（不會被誤啟動）" no "$DAEMON_DB"
 LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
 check_eq "失敗後不留暫存檔" "0" "$LEFT"
 check "log 講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
@@ -642,18 +671,18 @@ cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
 for a in "$@"; do dest=$a; done
 case "$dest" in
-  *agents-managerd.new.*) printf 'half-written' > "$dest"; exit 1 ;;   # 換版用的暫存檔：寫一半就失敗
+  *agents-managerd-go.new.*) printf 'half-written' > "$dest"; exit 1 ;;   # 換版用的暫存檔：寫一半就失敗
 esac
 exec /bin/cp "$@"
 STUB
 chmod +x "$ROOT/fakecp/cp"
 rc=$(SWAP_BACKUP_STAMP=first PATH="$ROOT/fakecp:$PATH" run)
 check_eq "換版 cp 失敗 rc=5" "5" "$rc"
-check_eq "正式 binary 還是舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "正式 binary 還是舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_eq "舊 daemon 被起回來" "old-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 check_no "不能說已回滾" "rolled back" "$SWAP_LOG"
 check "log 講清楚複製失敗" "新 binary 複製到 target/release 失敗" "$SWAP_LOG"
-check_file "不留截斷的暫存檔" no "$AGM_REPO/target/release/agents-managerd.new.*"
+check_file "不留截斷的暫存檔" no "$AGM_REPO/target/release/agents-managerd-go.new.*"
 check_file "沒有寫 .rejected" no "$AGM_DIR/daemon-update.rejected"
 rc=$(SWAP_BACKUP_STAMP=second run)
 check_eq "cp 恢復後再跑就成功（不是卡在 rc=3）" "0" "$rc"
@@ -666,15 +695,15 @@ cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
 for a in "$@"; do dest=$a; done
 case "$dest" in
-  *agents-managerd.bak-*) printf 'half-written' > "$dest"; exit 1 ;;
+  *agents-managerd-go.bak-*) printf 'half-written' > "$dest"; exit 1 ;;
 esac
 exec /bin/cp "$@"
 STUB
 chmod +x "$ROOT/fakecp/cp"
 rc=$(SWAP_BACKUP_STAMP=first PATH="$ROOT/fakecp:$PATH" run)
 check_eq "備份 cp 失敗 rc=3（什麼都沒動）" "3" "$rc"
-check_file "沒有留下半截的 .bak-<old>" no "$AGM_REPO/target/release/agents-managerd.bak-$OLD"
-check_eq "正式 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_file "沒有留下半截的 .bak-<old>" no "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD"
+check_eq "正式 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_file "沒有啟動任何東西" no "$AGM_DIR/started-binary.log"
 rc=$(SWAP_BACKUP_STAMP=second run)
 check_eq "備份恢復正常後再跑就成功" "0" "$rc"
@@ -691,7 +720,7 @@ rc=$(PATH="$ROOT/fakedf:$PATH" run)
 check_eq "空間不足 rc=5" "5" "$rc"
 check "log 講明空間不足" "不到新 binary 的兩倍" "$SWAP_LOG"
 check_file "沒有啟動任何東西（daemon 沒被停）" no "$AGM_DIR/started-binary.log"
-check_eq "正式 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "正式 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -701,14 +730,14 @@ cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
 for a in "$@"; do dest=$a; done
 case "$dest" in
-  *agents-managerd.restore.*|*/agents-managerd) printf 'half-written' > "$dest"; exit 1 ;;
+  *agents-managerd-go.restore.*|*/agents-managerd-go) printf 'half-written' > "$dest"; exit 1 ;;
 esac
 exec /bin/cp "$@"
 STUB
 chmod +x "$ROOT/fakecp/cp"
 rc=$(PATH="$ROOT/fakecp:$PATH" run)
 check_eq "cp 寫一半也能靠 .prev- 回滾（rc=7）" "7" "$rc"
-check_eq "舊 binary 完整" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "舊 binary 完整" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check "有說回滾完成" "rolled back" "$SWAP_LOG"
 teardown
 
@@ -719,13 +748,13 @@ cat > "$ROOT/fakecp/cp" <<'STUB'
 #!/bin/bash
 for a in "$@"; do dest=$a; done
 case "$dest" in
-  *agents-managerd.restore.*) printf 'half-written' > "$dest"; exit 1 ;;
+  *agents-managerd-go.restore.*) printf 'half-written' > "$dest"; exit 1 ;;
 esac
 exec /bin/cp "$@"
 STUB
 cat > "$ROOT/fakemv/mv" <<'STUB'
 #!/bin/bash
-if [ "$1" = "-f" ] && [[ "$2" == *agents-managerd.prev-* ]]; then exit 1; fi
+if [ "$1" = "-f" ] && [[ "$2" == *agents-managerd-go.prev-* ]]; then exit 1; fi
 exec /bin/mv "$@"
 STUB
 chmod +x "$ROOT/fakecp/cp" "$ROOT/fakemv/mv"
@@ -734,9 +763,11 @@ check_eq "舊 binary 還原不了 rc=11（不是 7）" "11" "$rc"
 check_no "不能說已回滾" "rolled back" "$SWAP_LOG"
 check "log 講明還原失敗" "舊 binary 還原失敗" "$SWAP_LOG"
 check_eq "沒再啟動任何 daemon（最後一次還是換版那次）" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check_file "留著備份可手動還原" yes "$AGM_REPO/target/release/agents-managerd.bak-$OLD"
+check_file "留著備份可手動還原" yes "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD"
 teardown
 unset STUB_SUPERVISOR
+
+unset STUB_MUTATE_DB
 
 setup 11 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
@@ -751,9 +782,10 @@ chmod +x "$ROOT/fakemv/mv"
 rc=$(PATH="$ROOT/fakemv:$PATH" run)
 check_eq "rename 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
 check_eq "rename 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check_eq "rename 失敗保留新版 DB" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
-check_eq "rename 失敗保留 WAL" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
-check_eq "rename 失敗保留 SHM" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+SETASIDE=$(ls "$DAEMON_DB".failed-* 2>/dev/null | grep -v -e '-wal$' -e '-shm$' | head -1)
+check_eq "rename 失敗保留新版 DB（已另存）" "mutated-by-new-binary" "$(cat "$SETASIDE" 2>/dev/null)"
+check_eq "rename 失敗保留 WAL（已另存）" "stale-wal" "$(cat "$SETASIDE-wal" 2>/dev/null)"
+check_eq "rename 失敗保留 SHM（已另存）" "stale-shm" "$(cat "$SETASIDE-shm" 2>/dev/null)"
 check "rename 失敗有講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
 teardown
 unset STUB_MUTATE_DB
@@ -773,52 +805,48 @@ rc=$(SWAP_BACKUP_STAMP=first PATH="$ROOT/fakedate:$PATH" run)
 check_eq "同一秒第一趟換版 rc=0" "0" "$rc"
 check_eq "第一趟換上新 binary" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 STARTS1=$(wc -l < "$AGM_DIR/started-binary.log")
-cp "$AGM_REPO/target/release/agents-managerd.bak-$OLD" "$AGM_REPO/target/release/agents-managerd"
+cp "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD" "$AGM_REPO/target/release/agents-managerd-go"
 rc=$(SWAP_BACKUP_STAMP=second PATH="$ROOT/fakedate:$PATH" run)
 unset SWAP_PREV_NONCE
 check_eq "同一秒第二趟照樣換版 rc=0（不撞名）" "0" "$rc"
 check_eq "第二趟真的又啟動了 daemon" "yes" "$([ "$(wc -l < "$AGM_DIR/started-binary.log")" -gt "$STARTS1" ] && echo yes || echo no)"
 check_eq "第二趟換上新 binary" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
-check "正式 binary 是新的" "new-binary" "$AGM_REPO/target/release/agents-managerd"
+check "正式 binary 是新的" "new-binary" "$AGM_REPO/target/release/agents-managerd-go"
 teardown
 
 setup 10 10
-echo 'no schema history here' > "$CHECKOUT/crates/am-base/src/db.rs"
+printf 'package schemaguard\n' > "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go"
 rc=$(run)
 check_eq "讀不到版本就中止（rc=3）" "3" "$rc"
 check "講清楚不要用上一輪的數字" "不要用上一輪的數字猜" "$SWAP_LOG"
 check_no "沒有動到 binary" "submit" "$AGM_DIR/launchctl.log"
 teardown
 
-REAL_DB_RS="$REAL_HERE/../../crates/am-base/src/db.rs"
-REAL_UV=$(awk '/^pub const SCHEMA_HISTORY/ {on=1; next} on && /^\];/ {exit} on && match($0, /^[[:space:]]*\([0-9]+,/) {v=$0; sub(/^[[:space:]]*\(/, "", v); sub(/,.*/, "", v); last=v} END {print last}' "$REAL_DB_RS")
+REAL_PINNED="$REAL_HERE/../../godaemon/internal/schemaguard/pinned_gen.go"
+REAL_UV=$(sed -n 's/.*PinnedVersion[[:space:]][[:space:]]*int64[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$REAL_PINNED" | head -1)
 case "$REAL_UV" in
-  ''|*[!0-9]*) echo "FAIL - 從真的 db.rs 算不出版本（拿到 '$REAL_UV'）"; FAIL=$((FAIL + 1)) ;;
-  *) echo "ok   - 從真的 db.rs 算出版本 $REAL_UV" ; PASS=$((PASS + 1)) ;;
+  ''|*[!0-9]*) echo "FAIL - 從真的 pinned_gen.go 算不出版本（拿到 '$REAL_UV'）"; FAIL=$((FAIL + 1)) ;;
+  *) echo "ok   - 從真的 pinned_gen.go 算出版本 $REAL_UV" ; PASS=$((PASS + 1)) ;;
 esac
 setup "$REAL_UV" "$REAL_UV"
-cp "$REAL_DB_RS" "$CHECKOUT/crates/am-base/src/db.rs"
+cp "$REAL_PINNED" "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go"
 rc=$(run)
-check "真的 db.rs：腳本讀到的版本跟獨立算法一樣" "checkout SCHEMA_VERSION=$REAL_UV, db user_version=$REAL_UV, bumped=no" "$SWAP_LOG"
-check_no "真的 db.rs：沒有走到讀不到的 ABORT" "讀不到 checkout 的 SCHEMA_VERSION" "$SWAP_LOG"
+check "真的 pinned_gen.go：腳本讀到的版本跟獨立算法一樣" "checkout SCHEMA_VERSION=$REAL_UV, db user_version=$REAL_UV, bumped=no" "$SWAP_LOG"
+check_no "真的 pinned_gen.go：沒有走到讀不到的 ABORT" "讀不到 checkout 的 SCHEMA_VERSION" "$SWAP_LOG"
 teardown
 
 setup 12 12
-cat > "$CHECKOUT/crates/am-base/src/db.rs" <<'RS'
-pub const SCHEMA_HISTORY: &[(i64, &str)] = &[
-    (9, "aaa"),
-    // 舊寫法是 vec![(1, "x")]; 之後改成常數
-    (10, "bbb"),
-    (12, "ccc"),
-];
-RS
+cat > "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" <<'GO'
+package schemaguard
+const PinnedVersion int64 = 12
+GO
 rc=$(run)
-check "註解裡的 ]; 不會讓版本變小" "checkout SCHEMA_VERSION=12, db user_version=12, bumped=no" "$SWAP_LOG"
-check_no "註解裡的 ]; 不會被當成「DB 比 binary 還新」" "比要換上的 binary 認得的" "$SWAP_LOG"
+check "pinned_gen.go 的版本被讀到" "checkout SCHEMA_VERSION=12, db user_version=12, bumped=no" "$SWAP_LOG"
+check_no "版本相等時不會被當成「DB 比 binary 還新」" "比要換上的 binary 認得的" "$SWAP_LOG"
 teardown
 
 setup 10 10
-printf 'someone-elses-binary\n' > "$AGM_REPO/target/release/agents-managerd.bak-$OLD"
+printf 'someone-elses-binary\n' > "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD"
 rc=$(run)
 check_eq "回滾點不對就中止（rc=3）" "3" "$rc"
 check "講出實際的 sha256" "不是 $OLDHASH" "$SWAP_LOG"
@@ -861,7 +889,7 @@ export STUB_AGM_STATE_FAIL=after
 rc=$(run)
 check_eq "換版後 agm state 失敗要 rollback（rc=7）" "7" "$rc"
 check "明講新版後名單不可用" "新版後 agm state 讀取失敗或 bot 名單為空" "$SWAP_LOG"
-check_eq "失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -869,7 +897,7 @@ export STUB_AGM_SUPERVISOR_FAIL=1
 rc=$(run)
 check_eq "agm supervisor 失敗要 rollback（rc=7）" "7" "$rc"
 check "命令回錯時不能接受它輸出的 idle" "agm supervisor 讀取失敗" "$SWAP_LOG"
-check_eq "supervisor 讀取失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "supervisor 讀取失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -877,7 +905,7 @@ export STUB_AGM_SUPERVISOR_FAIL_AT=2
 rc=$(run)
 check_eq "新 daemon provenance 讀取失敗即回滾（rc=7）" "7" "$rc"
 check "provenance 讀取失敗原因清楚" "新 daemon 的 agm supervisor 讀取失敗" "$SWAP_LOG"
-check_eq "provenance 讀取失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "provenance 讀取失敗後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -885,7 +913,7 @@ export STUB_SUPERVISOR=""
 rc=$(run)
 check_eq "空 supervisor status 要 rollback（rc=7）" "7" "$rc"
 check "空 status 要當成讀取失敗" "agm supervisor 讀取失敗" "$SWAP_LOG"
-check_eq "空 status 後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "空 status 後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 for status in waiting_quota unknown; do
@@ -929,7 +957,7 @@ rc=$(run)
 check_eq "換版前後都 waiting_quota 不回滾（rc=0）" "0" "$rc"
 check "log 講明是換版前就存在的額度等待" "換版前就是 waiting_quota" "$SWAP_LOG"
 check_no "沒有 ROLLBACK" "ROLLBACK requested" "$SWAP_LOG"
-check_eq "新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd")"
+check_eq "新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 for status in stopped failed unknown; do
@@ -937,7 +965,7 @@ for status in stopped failed unknown; do
   export STUB_SUPERVISOR_BEFORE="waiting_quota" STUB_SUPERVISOR="$status"
   rc=$(run)
   check_eq "換版前 waiting_quota、換版後 ${status}：照樣 rollback（rc=7）" "7" "$rc"
-  check_eq "額度等待中壞掉的版本（${status}）還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+  check_eq "額度等待中壞掉的版本（${status}）還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
   teardown
 done
 
@@ -947,7 +975,7 @@ rc=$(run)
 check_eq "換版前讀不到、新 daemon desired_running=false 不回滾（rc=0）" "0" "$rc"
 check "log 寫明套用 desired_running=false" "supervisor 狀態值不比對：套用 desired_running=false（status=stopped）" "$SWAP_LOG"
 check "略過比對仍有浸泡檢查" "soak ok: pid" "$SWAP_LOG"
-check_eq "AGM 停用時新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd")"
+check_eq "AGM 停用時新 binary 留在線上" "new-binary" "$(tail -1 "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -1023,7 +1051,7 @@ for pre in idle busy ""; do
   rc=$(run)
   check_eq "換版前 ${pre:-讀不到}、換版後 stopped 要 rollback（rc=7）" "7" "$rc"
   check "換版前 ${pre:-讀不到} 變 stopped 講明不健康" "supervisor status 不健康或未知（stopped）" "$SWAP_LOG"
-  check_eq "換版前 ${pre:-讀不到} 變 stopped 還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+  check_eq "換版前 ${pre:-讀不到} 變 stopped 還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
   teardown
 done
 
@@ -1039,7 +1067,7 @@ export STUB_SUPERVISOR_BEFORE="waiting_quota" STUB_SUPERVISOR="waiting_quota" ST
 rc=$(run)
 check_eq "waiting_quota 放行不蓋過 /api/session 起不來（rc=7）" "7" "$rc"
 check "講的是 session 沒起來" "/api/session 30 秒內沒起來" "$SWAP_LOG"
-check_eq "session 起不來還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "session 起不來還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -1055,10 +1083,10 @@ check_eq "waiting_quota 放行不蓋過 bot 不見（rc=7）" "7" "$rc"
 check "講的是 bot 不見了" "有 bot 不見了" "$SWAP_LOG"
 teardown
 
-setup 11 10
+setup 10 10
 export STUB_SUPERVISOR_BEFORE="waiting_quota" STUB_SUPERVISOR="waiting_quota"
 rc=$(run)
-check_eq "升 schema、前後都 waiting_quota：rc=0，不走往前修" "0" "$rc"
+check_eq "前後都 waiting_quota：rc=0，不走往前修" "0" "$rc"
 check_no "不講往前修" "forward-fix" "$SWAP_LOG"
 teardown
 
@@ -1075,8 +1103,8 @@ check "啟動器會 fork，父行程先結束（job 才不會被 remove 殺到�
 check "啟動器丟掉 AM_DATA_DIR 等 pane 變數" "AM_DATA_DIR" "$HERE/daemon-start.py"
 STARTER_ROOT=$(mktemp -d)
 mkdir -p "$STARTER_ROOT/target/release"
-printf '%s\n' '#!/bin/sh' 'env > "$STARTER_ENV_DUMP.tmp" && mv "$STARTER_ENV_DUMP.tmp" "$STARTER_ENV_DUMP"' > "$STARTER_ROOT/target/release/agents-managerd"
-chmod +x "$STARTER_ROOT/target/release/agents-managerd"
+printf '%s\n' '#!/bin/sh' 'env > "$STARTER_ENV_DUMP.tmp" && mv "$STARTER_ENV_DUMP.tmp" "$STARTER_ENV_DUMP"' > "$STARTER_ROOT/target/release/agents-managerd-go"
+chmod +x "$STARTER_ROOT/target/release/agents-managerd-go"
 # canary-gap: 這一行就是在測「啟動器自己推出來的 PATH」，帶進 canary 目錄會讓下面那條
 STARTER_ENV_DUMP="$STARTER_ROOT/env" AM_DATA_DIR=/should/be/dropped AM_BOT_TOKEN=private-bot-token \
   AM_HOOK_TOKEN=private-hook-token AM_CHILD_OF=parent-agent AM_INSTANCE=instance-7 \
@@ -1113,7 +1141,7 @@ rc=$(run)
 check_eq "pane 讀不到就中止（rc=3）" "3" "$rc"
 check "log 講出 pane_not_found" "pane_not_found" "$SWAP_LOG"
 check_no "沒有動 binary" "submit" "$AGM_DIR/launchctl.log"
-check_eq "線上 binary 沒被換掉" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "線上 binary 沒被換掉" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -1636,7 +1664,7 @@ seed_audit "INSERT INTO bots (id,name,project_id,deleted_at) VALUES ('id-kid','k
 rc=$(run)
 check_eq "沒有刪除紀錄就回滾（rc=7）" "7" "$rc"
 check "log 講是沒有刪除紀錄" "有 bot 不見了（沒有刪除紀錄）：kid" "$SWAP_LOG"
-check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "binary 換回舊的" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -1975,11 +2003,11 @@ seed_audit "INSERT INTO bots (id,name,project_id,deleted_at) VALUES ('id-mom','m
 rc=$(run)
 check_eq "舊 child 無明確 successor 退役證據仍回滾（rc=7）" "7" "$rc"
 check "DB 還原前記下的新收編 child 在回滾後有警示" "WARN: rollback restored the DB but these newly adopted children may still have live panes: new-kid (id-new-kid)" "$SWAP_LOG"
-check_eq "binary 照常還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "binary 照常還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
-setup 11 10
-export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD=""
+setup 10 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run_capture)
 check_eq "forced rollback 完成（rc=7）" "7" "$rc"
 check_no "rollback 時 helper 已定義" "rollback_new_children: command not found" "$ROOT/swap.out"
@@ -2003,7 +2031,7 @@ unset -f kill
 check_eq "daemon 裝死的 rollback 仍完成（rc=7）" "7" "$rc"
 check "rollback 停不掉新 daemon 時補 KILL" "^kill -KILL" "$AGM_DIR/kills.log"
 check_eq "只補一次 KILL（換版主線那次 daemon 正常退出）" "1" "$(grep -c '^kill -KILL' "$AGM_DIR/kills.log")"
-check_eq "KILL 之後 binary 才還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "KILL 之後 binary 才還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -2017,7 +2045,7 @@ export -f kill
 rc=$(run_capture)
 unset -f kill
 check_eq "KILL 後仍存活就以 rc=11 中止" "11" "$rc"
-check_eq "KILL 後仍存活時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "KILL 後仍存活時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_eq "KILL 後仍存活時不啟動另一顆 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
 check "KILL 後仍存活時明確記錄拒絕換檔" "daemon is still alive after SIGKILL" "$SWAP_LOG"
 teardown
@@ -2026,7 +2054,7 @@ setup 10 10
 export STUB_NO_PID=1
 rc=$(run_capture)
 check_eq "舊 daemon pid 找不到就以 rc=11 中止" "11" "$rc"
-check_eq "舊 daemon pid 找不到時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "舊 daemon pid 找不到時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_eq "舊 daemon pid 找不到時不啟動另一顆 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
 check "舊 daemon pid 找不到時記錄拒絕換檔" "could not identify the running daemon pid" "$SWAP_LOG"
 teardown
@@ -2035,7 +2063,7 @@ setup 10 10
 export STUB_PID=$'99999\n99998'
 rc=$(run_capture)
 check_eq "有多個 matching daemon pid 就以 rc=11 中止" "11" "$rc"
-check_eq "有多個 daemon pid 時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "有多個 daemon pid 時正式 binary 不動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check_eq "有多個 daemon pid 時不啟動另一顆 daemon" "0" "$(wc -l < "$AGM_DIR/starts.log" | tr -d ' ')"
 check "多個 daemon pid 時記錄拒絕換檔" "found 2 matching daemon processes" "$SWAP_LOG"
 teardown
@@ -2055,7 +2083,7 @@ export -f kill
 rc=$(run_capture)
 unset -f kill
 check_eq "rollback KILL 後仍存活就以 rc=11 停手" "11" "$rc"
-check "rollback KILL 後仍存活時新版 binary 留在原位" "new-binary" "$AGM_REPO/target/release/agents-managerd"
+check "rollback KILL 後仍存活時新版 binary 留在原位" "new-binary" "$AGM_REPO/target/release/agents-managerd-go"
 check_eq "rollback KILL 後仍存活時新版 DB 不被還原" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
 check_no "rollback KILL 後仍存活時不進行 DB restore" "db restored from" "$SWAP_LOG"
 teardown
@@ -2064,19 +2092,9 @@ setup 10 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_MUTATE_DB=1 STUB_PID_AFTER_START=$'99998\n99997'
 rc=$(run_capture)
 check_eq "rollback 發現多顆 daemon 就以 rc=11 停手" "11" "$rc"
-check_eq "rollback 多顆 daemon 時正式 binary 不還原" "$(shasum -a 256 "$CHECKOUT/target/release/agents-managerd" | awk '{print $1}')" "$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | awk '{print $1}')"
+check_eq "rollback 多顆 daemon 時正式 binary 不還原" "$(shasum -a 256 "$CHECKOUT/target/release/agents-managerd-go" | awk '{print $1}')" "$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | awk '{print $1}')"
 check_eq "rollback 多顆 daemon 時新版 DB 不被還原" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
 check_no "rollback 多顆 daemon 時不進行 DB restore" "db restored from" "$SWAP_LOG"
-teardown
-
-setup 10 10
-export AGM_OPS_PLATFORM=linux
-rc=$(run)
-check_eq "Linux 上順利換版 rc=0" "0" "$rc"
-check "Linux 走 systemd-run --user 的 transient unit" "^--user --collect --unit=am-daemon-swap-[0-9]*-1 -p Type=forking -p KillMode=process -- /" "$AGM_DIR/systemd-run.log"
-check "啟動器用絕對路徑（transient unit 的 cwd 是 HOME）" " $HERE/daemon-start.py $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
-check_eq "Linux 上完全沒叫 launchctl" "" "$(cat "$AGM_DIR/launchctl.log")"
-check "有換上新 binary" "new-binary" "$AGM_DIR/started-binary.log"
 teardown
 
 setup 11 10
@@ -2085,6 +2103,16 @@ rc=$(run)
 check_eq "Linux 往前修 rc=6" "6" "$rc"
 check "第一次啟動 unit -1" "--unit=am-daemon-swap-[0-9]*-1 " "$AGM_DIR/systemd-run.log"
 check "往前修那次換成 unit -2" "--unit=am-daemon-swap-[0-9]*-2 " "$AGM_DIR/systemd-run.log"
+teardown
+
+setup 10 10
+export AGM_OPS_PLATFORM=linux
+rc=$(run)
+check_eq "Linux 上順利換版 rc=0" "0" "$rc"
+check "Linux 走 systemd-run --user 的 transient unit" "^--user --collect --unit=am-daemon-swap-[0-9]*-1 -p Type=forking -p KillMode=process -- /" "$AGM_DIR/systemd-run.log"
+check "啟動器用絕對路徑（transient unit 的 cwd 是 HOME）" " $HERE/daemon-start.py --engine go --data-dir $AM_DATA $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
+check_eq "Linux 上完全沒叫 launchctl" "" "$(cat "$AGM_DIR/launchctl.log")"
+check "有換上新 binary" "new-binary" "$AGM_DIR/started-binary.log"
 teardown
 
 setup 10 10
@@ -2108,7 +2136,7 @@ for case_ in "other:0000000000000000000000000000000000000000" "dirty:DIRTY" "unk
   check "log 講明 binary 內嵌的 sha 對不上" "內嵌" "$SWAP_LOG"
   check_no "沒有去拿窗口" "lease acquire restart" "$AGM_DIR/calls.log"
   check_file "沒有啟動任何東西" no "$AGM_DIR/started"
-  check_eq "線上 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+  check_eq "線上 binary 沒動" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
   check_file "沒有寫 .built" no "$AGM_DIR/daemon-update.built"
   teardown
 done
@@ -2119,7 +2147,7 @@ rc=$(run "" "$PREFIX_SHA")
 check_eq "只給 7 碼前綴就拒絕（rc=10）" "10" "$rc"
 check_no "短前綴沒有去拿窗口" "lease acquire restart" "$AGM_DIR/calls.log"
 check_file "短前綴沒有啟動任何東西" no "$AGM_DIR/started"
-check_eq "短前綴沒有換正式 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "短前綴沒有換正式 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -2134,7 +2162,7 @@ export STUB_BIN_VERSION_SHA="${SHA}f"
 rc=$(run)
 check_eq "binary sha 後面多一碼要拒絕（rc=10）" "10" "$rc"
 check_no "binary sha 多一碼沒有去拿窗口" "lease acquire restart" "$AGM_DIR/calls.log"
-check_eq "binary sha 多一碼沒有換正式 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "binary sha 多一碼沒有換正式 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
 setup 10 10
@@ -2148,7 +2176,7 @@ setup 10 10
 export STUB_DAEMON_SHA="${SHA}f"
 rc=$(run)
 check_eq "daemon 回報的 sha 多一碼要 rollback（rc=7）" "7" "$rc"
-check_eq "daemon 回報多一碼後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "daemon 回報多一碼後還原舊 binary" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 check "daemon 回報多一碼講明 sha 不符" "回報的 sha" "$SWAP_LOG"
 teardown
 
@@ -2172,46 +2200,47 @@ setup 10 10
 export AGM_OPS_PLATFORM=linux
 setup_go_bin 10
 rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
-check_eq "從 Rust 換成 Go（--engine go）成功 rc=0" "0" "$rc"
-check_eq "daemon.engine 寫入 go" "go" "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine")"
+check_eq "Go 換版（--engine go）成功 rc=0" "0" "$rc"
+check_file "Go 換版不寫 daemon.engine（預設即 go）" no "$AM_DATA/daemon.engine"
 check "systemd-run 帶 --engine go" " $HERE/daemon-start.py --engine go --data-dir $AM_DATA $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
 check "有安裝並啟動 agents-managerd-go" "new-go-binary" "$AGM_DIR/started-binary.log"
-check_eq "切換到 Go 時保留原本的 Rust binary 以供退回" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
+check_eq "換版保留原本的舊 Go binary 以供退回" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go.bak-$OLD")"
 teardown
 
 setup 10 9
 export AGM_OPS_PLATFORM=linux
 setup_go_bin 10
 rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
-check_eq "Go 版不跑 migrate：DB 落後 pinned schema 時拒絕換版（rc=3）" "3" "$rc"
-check "log 講明 Go 版不跑 migrate" "Go 版不跑 migrate" "$SWAP_LOG"
-check_file "拒絕時不建 daemon.engine" no "$AM_DATA/daemon.engine"
-check_file "拒絕時不安裝 agents-managerd-go" no "$AGM_REPO/target/release/agents-managerd-go"
+check_eq "DB 落後 pinned schema：新 daemon 自行升版後換版成功 rc=0" "0" "$rc"
+check "log 講明 DB 較舊、備份驗證後由新 daemon 升級" "換版前備份會先過驗證，新 daemon 啟動時自行升到 10" "$SWAP_LOG"
+check "log 驗過備份版本是舊版" "db backup .*user_version=9" "$SWAP_LOG"
+check "換版後 user_version 已升到 10" "user_version=10 (expected 10)" "$SWAP_LOG"
+check_file "升版換版不建 daemon.engine（預設即 go）" no "$AM_DATA/daemon.engine"
+check "有換上新 agents-managerd-go" "new-go-binary" "$AGM_DIR/started-binary.log"
 teardown
 
 setup 10 10
 export AGM_OPS_PLATFORM=linux STUB_DAEMON_DIRTY=true
 setup_go_bin 10
 rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
-check_eq "換成 Go 後驗證失敗 → 自動回滾回 Rust（rc=7）" "7" "$rc"
+check_eq "換版後驗證失敗 → 自動回滾回舊 Go build（rc=7）" "7" "$rc"
 check_file "回滾後清除原本不存在的 daemon.engine" no "$AM_DATA/daemon.engine"
-check_file "回滾後清掉未曾存在的 agents-managerd-go" no "$AGM_REPO/target/release/agents-managerd-go"
-check_eq "回滾後 Rust binary 完整保留" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
-check "回滾後改回啟動 Rust" " $HERE/daemon-start.py $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
+check_eq "回滾後舊 Go binary 完整還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check "回滾後改回啟動 Go" " $HERE/daemon-start.py --engine go" "$AGM_DIR/systemd-run.log"
 teardown
 
 setup 10 10
 SWAP_PORT=7788
-guard_fake_install "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
-export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)
+guard_fake_install "$AGM_REPO/target/release/agents-managerd-go" "$ROOT/fakeserve"
+export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | cut -c1-16)
 mkdir -p "$AM_DATA" "$AGM_DIR"
 printf 'rust\n' > "$AM_DATA/daemon.engine"
 printf 'built-before\n' > "$AGM_DIR/daemon-update.built"
-cp -p "$AGM_REPO/target/release/agents-managerd" "$ROOT/before.bin"
+cp -p "$AGM_REPO/target/release/agents-managerd-go" "$ROOT/before.bin"
 cp -p "$AM_DATA/daemon.engine" "$ROOT/before.engine"
 cp -p "$AGM_DIR/daemon-update.built" "$ROOT/before.built"
 SWAP_MARKS="$ROOT/fake-marks.log"
-if guard_fake_start "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve" "$AM_DATA" "$SWAP_PORT" "$SWAP_MARKS"; then
+if guard_fake_start "$AGM_REPO/target/release/agents-managerd-go" "$ROOT/fakeserve" "$AM_DATA" "$SWAP_PORT" "$SWAP_MARKS"; then
   SWAP_FAKE_PID="$GUARD_FAKE_PID"
   unset AM_PORT_SWAP
   export STUB_PID="$SWAP_FAKE_PID"
@@ -2219,7 +2248,7 @@ if guard_fake_start "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
   check_eq "真的守門時換版被擋下（rc 非 0）" "yes" "$([ "$rc" -ne 0 ] && echo yes || echo "no:$rc")"
   check "守門訊息寫進換版輸出" "daemon-guard: 拒絕停" "$ROOT/swap.out"
   check_file "假 daemon 沒有收到任何 signal" no "$SWAP_MARKS"
-  if cmp -s "$ROOT/before.bin" "$AGM_REPO/target/release/agents-managerd"; then
+  if cmp -s "$ROOT/before.bin" "$AGM_REPO/target/release/agents-managerd-go"; then
     echo "ok   - 守門拒絕時執行檔逐位元組不變"; PASS=$((PASS + 1))
   else
     echo "FAIL - 守門拒絕時執行檔被改動"; FAIL=$((FAIL + 1))

@@ -38,6 +38,12 @@ export function ExpertRoleTag({
   )
 }
 
+export function ExpertRolePendingDot() {
+  useT()
+  const label = t('待套用（需重啟）')
+  return <span className="bot-role-pending-dot" role="img" aria-label={label} title={label} />
+}
+
 export function ExpertDeputyTag({ afterSec }: { afterSec?: number | null }) {
   useT()
   const title = afterSec

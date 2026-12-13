@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export CHECK_RUST=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -22,8 +21,9 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/am-check-pipe-grep.XXXXXX")"
 trap '/bin/rm -rf "$tmp"' EXIT
 fx="$tmp/repo"
 mkdir -p "$fx/scripts" "$fx/web" "$fx/bin"
-cp "$ROOT/scripts/check.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-daemon-filters.sh" "$ROOT/scripts/ci-rules.tsv" "$fx/scripts/"
-seq -f 'daemon/src/gen/m%05g.rs' 1 20000 >"$tmp/changed"
+cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$ROOT/scripts/ci-changed-parts.sh" "$ROOT/scripts/ci-rules.tsv" "$fx/scripts/"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/scripts/web-test-shards.sh"
+seq -f 'web/src/gen/m%05g.ts' 1 20000 >"$tmp/changed"
 
 cat >"$fx/bin/git" <<'SH'
 #!/usr/bin/env bash
@@ -34,22 +34,18 @@ case "$*" in
     *) printf 'unexpected git invocation: %s\n' "$*" >&2; exit 90 ;;
 esac
 SH
-cat >"$fx/bin/cargo" <<'SH'
-#!/usr/bin/env bash
-case "$1" in
-    check) exit 0 ;;
-    test)
-        printf 'running 1 test\ntest a::tests::fine ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored\n'
-        exit 0 ;;
-esac
-SH
-chmod +x "$fx/bin/git" "$fx/bin/cargo"
+for tool in bun bunx; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/$tool"
+    chmod +x "$fx/bin/$tool"
+done
+printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/x86_64-w64-mingw32-gcc"
+chmod +x "$fx/bin/git" "$fx/bin/x86_64-w64-mingw32-gcc"
 
 rc=0
-out="$(cd "$fx" && AM_TEST_CHANGED_FILE="$tmp/changed" CHECK_TESTS=x PATH="$fx/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1)" || rc=$?
+out="$(cd "$fx" && AM_TEST_CHANGED_FILE="$tmp/changed" PATH="$fx/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1)" || rc=$?
 [ "$rc" = 0 ] || bad "兩萬行變更檔下 check.sh changed 中途退出（rc=${rc}）：$(printf '%s\n' "$out" | tail -20)"
-case "$out" in *"daemon: cargo test"*) ;; *) bad "兩萬行 daemon 變更卻沒跑 daemon 測試：$(printf '%s\n' "$out" | tail -20)" ;; esac
-case "$out" in *"web"*"bun"*) bad "只改 daemon 卻跑了 web：$(printf '%s\n' "$out" | tail -20)" ;; esac
+case "$out" in *"web: bun install"*) ;; *) bad "兩萬行 web 變更卻沒跑 web 檢查：$(printf '%s\n' "$out" | tail -20)" ;; esac
+case "$out" in *"go: gofmt"*) bad "只改 web 卻跑了 go：$(printf '%s\n' "$out" | tail -20)" ;; esac
 
 [ "$fail" = 0 ] && echo "check.sh pipe-grep guard: OK"
 exit "$fail"

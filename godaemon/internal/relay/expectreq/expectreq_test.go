@@ -3,8 +3,6 @@ package expectreq
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 
@@ -267,17 +265,5 @@ func TestFailAndAttachOnlyTouchAPendingUndeliveredRequest(t *testing.T) {
 	}
 	if f, _ := Files([]string{"<a>&"}); f != `["<a>&"]` {
 		t.Fatal(f)
-	}
-}
-
-func TestExpectResultSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{ExistingSQL, InsertSQL, RereadSQL, StateSQL, FailSQL, FailUndeliveredSQL, AttachTurnSQL, APIInFlightSQL, reusedMessage, Undeliverable} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("api.rs no longer has %q", q)
-		}
 	}
 }

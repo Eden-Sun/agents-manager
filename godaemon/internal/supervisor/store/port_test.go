@@ -2,115 +2,14 @@ package store
 
 import (
 	"context"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-var spaces = regexp.MustCompile(`\s+`)
-
-func collapse(s string) string {
-	return strings.TrimSpace(spaces.ReplaceAllString(s, " "))
-}
-
-func readRust(t *testing.T, rel string) string {
-	t.Helper()
-	src, err := os.ReadFile(rel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return collapse(string(src))
-}
-
-func rustConcat(t *testing.T, src, name string) string {
-	t.Helper()
-	head := "pub const " + name + ": &str = concat!("
-	i := strings.Index(src, head)
-	if i < 0 {
-		t.Fatalf("%s not found in Rust source", name)
-	}
-	body := src[i+len(head):]
-	end := strings.Index(body, "\");\n")
-	if end < 0 {
-		t.Fatalf("%s: end of concat! not found", name)
-	}
-	body = body[:end+1]
-	tok := regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|crate::config::api_kinds_sql!\(\)`)
-	var b strings.Builder
-	for _, m := range tok.FindAllStringSubmatch(body, -1) {
-		if m[0] == "crate::config::api_kinds_sql!()" {
-			b.WriteString(apiKindsSQL)
-			continue
-		}
-		b.WriteString(m[1])
-	}
-	return b.String()
-}
-
-func TestApprovalLeaseSQLMatchesTheRustStoreVerbatim(t *testing.T) {
+func TestDueForSQLFragments(t *testing.T) {
 	t.Parallel()
-	rust := readRust(t, "../../../../crates/am-supervisor/src/supervisor/store.rs")
-	for name, stmt := range map[string]string{
-		"selectApprovalByID":      selectApprovalByID,
-		"selectApprovalByRequest": selectApprovalByRequest,
-		"selectApprovalPrincipal": selectApprovalPrincipal,
-		"selectSupersedeTarget":   selectSupersedeTarget,
-		"supersedeApproval":       supersedeApproval,
-		"insertApprovalNote":      insertApprovalNote,
-		"handleApprovalInbox":     handleApprovalInbox,
-		"insertApprovalRow":       insertApprovalRow,
-		"insertApprovalPrincipal": insertApprovalPrincipal,
-		"decideApprovalFromSQL":   decideApprovalFromSQL,
-		"oldestLiveWindowSQL":     oldestLiveWindowSQL,
-		"selectLease":             selectLease,
-		"insertLeaseIfMissing":    insertLeaseIfMissing,
-		"staleLeaseApproval":      staleLeaseApproval,
-		"acquireLeaseSQL":         acquireLeaseSQL,
-		"releaseLeaseSQL":         releaseLeaseSQL,
-		"forceReleaseLeaseSQL":    forceReleaseLeaseSQL,
-		"clearRestartHoldsSQL":    clearRestartHoldsSQL,
-		"selectLeaseToken":        selectLeaseToken,
-		"renewLeaseSQL":           renewLeaseSQL,
-	} {
-		if !strings.Contains(rust, collapse(stmt)) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
-	}
-}
-
-func TestDeliveryCriticalPredicateMatchesTheRustConcat(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := collapse(rustConcat(t, string(src), "DELIVERY_CRITICAL_PREDICATE"))
-	if got := collapse(deliveryCriticalPredicate); got != want {
-		t.Errorf("delivery-critical predicate drifted from the Rust concat!\n got: %s\nwant: %s", got, want)
-	}
-}
-
-func TestDueForSQLMatchesTheRustFormatString(t *testing.T) {
-	t.Parallel()
-	rust := readRust(t, "../../../../crates/am-supervisor/src/supervisor/roles.rs")
-	if !strings.Contains(rust, collapse(dueForTemplate)) {
-		t.Errorf("due_for template is not in roles.rs verbatim:\n%s", dueForTemplate)
-	}
-	for _, arm := range []string{
-		"{OWNER}='patrol'",
-		"notify_attempts < ?1",
-		"{OWNER} IN ('patrol','responder')",
-		"({OWNER}='responder' OR notify_attempts < ?1)",
-		"{OWNER}='responder'",
-		"?1 = ?1",
-	} {
-		if !strings.Contains(rust, arm) {
-			t.Errorf("roles.rs no longer has the match arm literal %q", arm)
-		}
-	}
 	patrolLive := dueForSQL(RolePatrol, true)
 	patrolNoResp := dueForSQL(RolePatrol, false)
 	resp := dueForSQL(RoleResponder, true)
@@ -128,7 +27,7 @@ func TestDueForSQLMatchesTheRustFormatString(t *testing.T) {
 	}
 }
 
-func TestOwnerExprIsTheRustOwner(t *testing.T) {
+func TestOwnerExpr(t *testing.T) {
 	t.Parallel()
 	if ownerExpr != "COALESCE(claimed_by, role)" {
 		t.Fatal(ownerExpr)
@@ -375,12 +274,9 @@ func TestReRequestingSupersedesAnExpiredPendingApproval(t *testing.T) {
 	}
 }
 
-func TestLiveBotsSQLMatchesTheRustDBVerbatim(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(collapse(string(src)), collapse(selectLiveBots)) {
-		t.Errorf("selectLiveBots is not the am-base live_bots text verbatim: %s", selectLiveBots)
+func TestLiveBotsSQL(t *testing.T) {
+	t.Parallel()
+	if selectLiveBots != "SELECT * FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at" {
+		t.Fatalf("selectLiveBots drifted: %s", selectLiveBots)
 	}
 }

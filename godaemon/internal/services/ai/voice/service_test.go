@@ -65,7 +65,7 @@ func transcribe(s *Service, id string, audio []byte) Result {
 	if early != nil {
 		return *early
 	}
-	return s.Run(context.Background(), a, audio, keywords)
+	return s.Run(context.Background(), a, audio, keywords, 0)
 }
 
 func rows(t *testing.T, rw *sql.DB) int {
@@ -351,7 +351,7 @@ func TestStorageFailuresAreNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reason(s.Run(context.Background(), a, audio, nil)); got != "request_id_conflict" {
+	if got := reason(s.Run(context.Background(), a, audio, nil, 0)); got != "request_id_conflict" {
 		t.Fatal("insert conflict reports the stored admission", got)
 	}
 	fp := ComputeFingerprint(botID, audio)
@@ -359,7 +359,7 @@ func TestStorageFailuresAreNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ = s.Runtime.Acquire(testID, fp)
-	if got := reason(s.Run(context.Background(), a, audio, nil)); got != "transcription_unconfirmed" {
+	if got := reason(s.Run(context.Background(), a, audio, nil, 0)); got != "transcription_unconfirmed" {
 		t.Fatal(got)
 	}
 	if _, err := rw.Exec("CREATE TRIGGER refuse_voice_insert BEFORE INSERT ON voice_transcription_requests BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
@@ -432,7 +432,7 @@ func TestInsertConflictPrefersTheLiveCachedResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := s.Run(context.Background(), a, audio, nil); r.Err != nil || r.Transcript != first.Transcript {
+	if r := s.Run(context.Background(), a, audio, nil, 0); r.Err != nil || r.Transcript != first.Transcript {
 		t.Fatal("a racing duplicate gets the cached transcript", r)
 	}
 }

@@ -31,12 +31,12 @@ baseline_ref() { PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 -B "$repo
 check() { local want="$1" actual; want="$want"$'\nops_base='"${3:-}"; export CI_TEST_PATHS="$2"; actual=$(run); [ "$actual" = "$want" ] || { echo "FAIL: $2 → $actual"; exit 1; }; }
 check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
 check $'ob=false\nops=false\nweb=true\ndaemon=false\nlint=false' web/src/x.ts
-check "$all" scripts/check.sh
+check "$all" scripts/check.sh "$CI_BASE"
 check $'ob=false\nops=false\nweb=false\ndaemon=true\nlint=true' godaemon/internal/db/db.go
-check $'ob=false\nops=false\nweb=false\ndaemon=true\nlint=true' crates/am-share/src/share/store.rs
+check "$all" crates/am-share/src/share/store.rs
 check $'ob=false\nops=true\nweb=false\ndaemon=false\nlint=false' scripts/ops/outbox-gc.sh "$CI_BASE"
 check $'ob=true\nops=true\nweb=false\ndaemon=false\nlint=false' scripts/chatgpt-consult.sh "$CI_BASE"
-check $'ob=false\nops=false\nweb=true\ndaemon=true\nlint=true' $'web/src/x.ts\ncrates/am-share/src/share/store.rs'
+check "$all" $'web/src/x.ts\ncrates/am-share/src/share/store.rs'
 check "$all" unknown-input
 CI_EVENT=schedule check "$all" scripts/ops/outbox-gc.sh
 CI_EVENT=workflow_dispatch check "$all" scripts/ops/outbox-gc.sh
@@ -56,7 +56,7 @@ check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
 check $'ob=false\nops=true\nweb=false\ndaemon=false\nlint=false' scripts/ops/outbox-gc.sh 3333333333333333333333333333333333333333
 check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
 CI_TEST_PATHS_BASE=docs/other.md check $'ob=false\nops=false\nweb=false\ndaemon=false\nlint=false' docs/readme.md
-CI_TEST_PATHS_BASE=daemon/src/x.rs check $'ob=false\nops=false\nweb=false\ndaemon=true\nlint=true' docs/readme.md
+CI_TEST_PATHS_BASE=daemon/src/x.rs check "$all" docs/readme.md
 CI_TEST_PATHS_BASE=web/src/x.ts check $'ob=false\nops=true\nweb=true\ndaemon=false\nlint=false' scripts/ops/outbox-gc.sh 3333333333333333333333333333333333333333
 CI_TEST_PATHS_BASE=unknown-input check "$all" docs/readme.md
 CI_TEST_DIFF_FAIL_BASE=1 check "$all" docs/readme.md
@@ -86,8 +86,13 @@ for name in ('web', 'daemon'):
     block = job(name)
     assert 'if: ${{ always() }}' in block
     assert "needs.parts.result != 'success'" in block
-ops = job('ob')
+ob, ops = job('ob'), job('ops')
+assert 'runs-on: macos-latest' in ob and 'scripts/check.sh ob' in ob and 'check.sh ops' not in ob
+assert "if: ${{ needs.parts.outputs.ob == 'true' }}" in ob
+assert 'runs-on: ubuntu-latest' in ops
+assert "if: ${{ needs.parts.outputs.ops == 'true' }}" in ops
 assert 'fetch-depth: 0' in ops
+assert 'bun-version: 1.3.14' in ops
 assert 'scripts/check.sh ops "$CI_OPS_BASE" "$CI_OPS_MAIN" "$CI_OPS_HEAD"' in ops
 assert 'CI_OPS_BASE: ${{ needs.parts.outputs.ops_base }}' in ops
 assert 'CI_OPS_MAIN: ${{ github.event.pull_request.base.sha }}' in ops
@@ -113,7 +118,7 @@ assert 'workflow_dispatch:' in text and 'schedule:' in text
 PY
 fx="$tmp/webfx"
 mkdir -p "$fx/scripts" "$fx/web" "$fx/bin"
-cp "$repo/scripts/check.sh" "$fx/scripts/"
+cp "$repo/scripts/check.sh" "$repo/scripts/race-shards.sh" "$fx/scripts/"
 cp "$repo/scripts/web-test-shards.sh" "$fx/scripts/"
 cat > "$fx/bin/bun" <<'SH'
 #!/bin/bash

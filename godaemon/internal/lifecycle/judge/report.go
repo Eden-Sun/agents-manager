@@ -171,7 +171,7 @@ func (s *Service) runOfTurn(ctx context.Context, turnID *string) (string, error)
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&run)
+			return rows.Scan(db.StrictDests(&run)...)
 		}
 		return rows.Err()
 	})
@@ -226,7 +226,7 @@ func (s *Service) conversationOf(ctx context.Context, botID string) (string, err
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&id)
+			return rows.Scan(db.StrictDests(&id)...)
 		}
 		return rows.Err()
 	})

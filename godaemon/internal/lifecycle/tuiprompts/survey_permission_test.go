@@ -1,7 +1,6 @@
 package tuiprompts
 
 import (
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,7 +40,7 @@ func assertNoDialogRecognised(t *testing.T, screen, why string) {
 func TestAQuotedDialogIntoTheComposerIsNotADialog(t *testing.T) {
 	for _, fx := range []struct{ name, text string }{
 		{"2.1.281", dangerousRm},
-		{"2.1.289 countdown", mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.289-dangerous-rm-countdown-30rows.txt")},
+		{"2.1.289 countdown", mustFixture("testdata/claude-2.1.289-dangerous-rm-countdown-30rows.txt")},
 	} {
 		old := parentScreenWithTyped(fx.text)
 		assertNoDialogRecognised(t, old, fx.name+" no-prefix quote in composer")
@@ -637,14 +636,14 @@ func TestAnswerableScreenWithAToolRunningHasNothingToAnswer(t *testing.T) {
 
 func TestOrdinaryIdleAndWorkingScreensHaveNothingToAnswer(t *testing.T) {
 	for _, c := range []struct{ name, file string }{
-		{"claude idle", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.287-linux-idle.txt"},
-		{"claude finished", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.287-linux-finished.txt"},
-		{"dangerous rm 自動拒絕後", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm-auto-denied.txt"},
-		{"feedback survey 被引用", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-feedback-survey-quoted.txt"},
-		{"codex working", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-working.txt"},
-		{"codex idle", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.160-idle.txt"},
+		{"claude idle", "testdata/claude-2.1.287-linux-idle.txt"},
+		{"claude finished", "testdata/claude-2.1.287-linux-finished.txt"},
+		{"dangerous rm 自動拒絕後", "testdata/claude-2.1.281-dangerous-rm-auto-denied.txt"},
+		{"feedback survey 被引用", "testdata/claude-2.1.281-feedback-survey-quoted.txt"},
+		{"codex working", "testdata/codex-0.155-working.txt"},
+		{"codex idle", "testdata/codex-0.160-idle.txt"},
 	} {
-		if ScreenHasAnswerablePrompt(mustRustFixture(c.file)) {
+		if ScreenHasAnswerablePrompt(mustFixture(c.file)) {
 			t.Errorf("%s has something to answer", c.name)
 		}
 	}
@@ -659,17 +658,17 @@ func TestQuotedPromptWordsAboveAnEmptyComposerAreNotAPrompt(t *testing.T) {
 
 func TestClaudeConfirmationMenusAndQuestionnairesHaveSomethingToAnswer(t *testing.T) {
 	for _, c := range []struct{ name, file string }{
-		{"bash 權限框", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.287-bash-permission.txt"},
-		{"fetch 權限框", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.287-fetch-permission.txt"},
-		{"Dangerous rm 確認框", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-dangerous-rm.txt"},
-		{"Dangerous rm 單列", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.286-dangerous-rm-one-row.txt"},
-		{"AskUserQuestion 單選", "../../../../crates/am-lifecycle/src/lifecycle/answerable_fixtures/claude-2.1.290-askuserquestion-radio.txt"},
-		{"AskUserQuestion 多選", "../../../../crates/am-lifecycle/src/lifecycle/answerable_fixtures/claude-2.1.281-askuserquestion-multiselect.txt"},
-		{"滿意度問卷", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-feedback-survey.txt"},
-		{"Session paused", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-session-paused.txt"},
-		{"onboarding 主題", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.278-onboarding-theme.txt"},
+		{"bash 權限框", "testdata/claude-2.1.287-bash-permission.txt"},
+		{"fetch 權限框", "testdata/claude-2.1.287-fetch-permission.txt"},
+		{"Dangerous rm 確認框", "testdata/claude-2.1.281-dangerous-rm.txt"},
+		{"Dangerous rm 單列", "testdata/claude-2.1.286-dangerous-rm-one-row.txt"},
+		{"AskUserQuestion 單選", "testdata/claude-2.1.290-askuserquestion-radio.txt"},
+		{"AskUserQuestion 多選", "testdata/claude-2.1.281-askuserquestion-multiselect.txt"},
+		{"滿意度問卷", "testdata/claude-2.1.281-feedback-survey.txt"},
+		{"Session paused", "testdata/claude-2.1.281-session-paused.txt"},
+		{"onboarding 主題", "testdata/claude-2.1.278-onboarding-theme.txt"},
 	} {
-		if !ScreenHasAnswerablePrompt(mustRustFixture(c.file)) {
+		if !ScreenHasAnswerablePrompt(mustFixture(c.file)) {
 			t.Errorf("%s should have something to answer", c.name)
 		}
 	}
@@ -677,13 +676,13 @@ func TestClaudeConfirmationMenusAndQuestionnairesHaveSomethingToAnswer(t *testin
 
 func TestCodexApprovalsAndDialogsHaveSomethingToAnswer(t *testing.T) {
 	for _, c := range []struct{ name, file string }{
-		{"codex approve 指令", "../../../../crates/am-lifecycle/src/lifecycle/answerable_fixtures/codex-approval-command.txt"},
-		{"codex y/N 問句", "../../../../crates/am-lifecycle/src/lifecycle/answerable_fixtures/codex-yn-approval-narrow.txt"},
-		{"codex 模型遷移", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.157-model-migration.txt"},
-		{"codex 額度換模型", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.157-rate-limit-switch.txt"},
-		{"codex 更新選單", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.155-update-menu.txt"},
+		{"codex approve 指令", "testdata/codex-approval-command.txt"},
+		{"codex y/N 問句", "testdata/codex-yn-approval-narrow.txt"},
+		{"codex 模型遷移", "testdata/codex-0.157-model-migration.txt"},
+		{"codex 額度換模型", "testdata/codex-0.157-rate-limit-switch.txt"},
+		{"codex 更新選單", "testdata/codex-0.155-update-menu.txt"},
 	} {
-		if !ScreenHasAnswerablePrompt(mustRustFixture(c.file)) {
+		if !ScreenHasAnswerablePrompt(mustFixture(c.file)) {
 			t.Errorf("%s should have something to answer", c.name)
 		}
 	}
@@ -720,13 +719,6 @@ func TestAgyStepListWithNumbersAndTimerIsNotAnAnswerableMenu(t *testing.T) {
 }
 
 func TestQuotedSurveyTextIsNotASurvey(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/tui_prompts.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if IsFeedbackSurvey(string(src)) {
-		t.Error("the Rust source quoting the survey is not a survey")
-	}
 	source := "\npub fn is_feedback_survey(screen: &str) -> bool {\n    let t = flatten(screen);\n    t.contains(\"how is claude doing\") && t.contains(\"dismiss\")\n}\n"
 	if IsFeedbackSurvey(source) {
 		t.Error("quoted source is not a survey")

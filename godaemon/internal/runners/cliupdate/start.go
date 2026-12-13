@@ -89,7 +89,7 @@ func (s *Service) inProgress(ctx context.Context, host, kind string) error {
 	id, runningKind, b := "", kind, boot()
 	err := s.d.Store.Read(func(q db.CoreConn) error {
 		return scanRows(ctx, q, "SELECT id, kind, boot FROM cli_updates WHERE host = ? AND status = 'running'", []any{host},
-			func(r *sql.Rows) error { return r.Scan(&id, &runningKind, &b) })
+			func(r *sql.Rows) error { return r.Scan(db.StrictDests(&id, &runningKind, &b)...) })
 	})
 	if err != nil {
 		return lcUpstream(err.Error())

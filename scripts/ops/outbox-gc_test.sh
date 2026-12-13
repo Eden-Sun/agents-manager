@@ -8,10 +8,10 @@ exists() { [ -e "$2" ] && { echo "ok   - $1"; PASS=$((PASS + 1)); } || { echo "F
 gone() { [ ! -e "$2" ] && { echo "ok   - $1"; PASS=$((PASS + 1)); } || { echo "FAIL - $1（$2 還在）"; FAIL=$((FAIL + 1)); }; }
 
 REPO="${OUTBOX_GC_TEST_REPO:-$HERE/../..}"
-STARTUP_RS="$REPO/daemon/src/startup.rs"
-TRIAGE_RS="$REPO/crates/am-base/src/release_triage/mod.rs"
-extract_startup_name() { grep 'open_with(&prepared.dir.join(' | grep -o 'join("[^"]*\.sqlite3")' | head -1 | sed 's/^join("//; s/")$//'; }
-extract_triage_name() { grep -A3 'pub fn default_db_path' | grep -o 'join("[^"]*\.sqlite3")' | head -1 | sed 's/^join("//; s/")$//'; }
+DB_GO="$REPO/godaemon/internal/db/db.go"
+TRIAGE_GO="$REPO/godaemon/internal/cmd/releasetriagecheck/run.go"
+extract_db_name() { grep 'const FileName =' | grep -o '"[^"]*\.sqlite3"' | head -1 | tr -d '"'; }
+extract_triage_name() { grep -o '"[^"]*\.sqlite3"' | head -1 | tr -d '"'; }
 db_name_from() {
   local name
   name=$(cat "$1" 2>/dev/null | "$3")
@@ -19,16 +19,16 @@ db_name_from() {
   [ -n "$name" ] || name=$(git -C "$REPO" show "HEAD:$2" 2>/dev/null | "$3")
   printf '%s' "$name"
 }
-SHARE_DB_NAME=$(db_name_from "$STARTUP_RS" daemon/src/startup.rs extract_startup_name)
-TRIAGE_DB_NAME=$(db_name_from "$TRIAGE_RS" crates/am-base/src/release_triage/mod.rs extract_triage_name)
+SHARE_DB_NAME=$(db_name_from "$DB_GO" godaemon/internal/db/db.go extract_db_name)
+TRIAGE_DB_NAME=$(db_name_from "$TRIAGE_GO" godaemon/internal/cmd/releasetriagecheck/run.go extract_triage_name)
 SKIP_SUITE=""
 if [ -z "$SHARE_DB_NAME" ]; then
-  echo "FAIL - could not read the DB file name from startup.rs（${STARTUP_RS}；工作目錄與 git HEAD 都讀不到），跳過依賴分享名單資料庫的測試"; FAIL=$((FAIL + 1))
+  echo "FAIL - could not read the DB file name from db.go（${DB_GO}；工作目錄與 git HEAD 都讀不到），跳過依賴分享名單資料庫的測試"; FAIL=$((FAIL + 1))
   SKIP_SUITE=1
 elif [ "$SHARE_DB_NAME" = "$TRIAGE_DB_NAME" ]; then
   echo "ok   - daemon 兩處開帳本的檔名一致（${SHARE_DB_NAME}）"; PASS=$((PASS + 1))
 else
-  echo "FAIL - daemon 開帳本的檔名對不上：startup.rs='${SHARE_DB_NAME}' release_triage='${TRIAGE_DB_NAME}'"; FAIL=$((FAIL + 1))
+  echo "FAIL - daemon 開帳本的檔名對不上：db.go='${SHARE_DB_NAME}' releasetriagecheck='${TRIAGE_DB_NAME}'"; FAIL=$((FAIL + 1))
 fi
 [ -n "${OUTBOX_GC_TEST_NAMES_ONLY:-}" ] && SKIP_SUITE=1
 if [ -n "$SHARE_DB_NAME" ]; then
@@ -38,12 +38,12 @@ fi
 if [ -z "${OUTBOX_GC_TEST_INNER:-}" ]; then
   SELF="$HERE/outbox-gc_test.sh"
   SELF_FAKE=$(mktemp -d)
-  mkdir -p "$SELF_FAKE/daemon/src" "$SELF_FAKE/crates/am-base/src/release_triage"
-  printf '// 這個假的 startup.rs 沒有開帳本的那一行\n' > "$SELF_FAKE/daemon/src/startup.rs"
-  cp "$TRIAGE_RS" "$SELF_FAKE/crates/am-base/src/release_triage/mod.rs"
+  mkdir -p "$SELF_FAKE/godaemon/internal/db" "$SELF_FAKE/godaemon/internal/cmd/releasetriagecheck"
+  printf '// 這個假的 db.go 沒有 FileName 那一行\n' > "$SELF_FAKE/godaemon/internal/db/db.go"
+  cp "$TRIAGE_GO" "$SELF_FAKE/godaemon/internal/cmd/releasetriagecheck/run.go"
   out=$(OUTBOX_GC_TEST_REPO="$SELF_FAKE" OUTBOX_GC_TEST_INNER=1 bash "$SELF" 2>&1); rc=$?
   nfail=$(printf '%s\n' "$out" | grep -c '^FAIL' || true)
-  if [ "$rc" -ne 0 ] && [ "$nfail" -eq 1 ] && printf '%s\n' "$out" | grep -q '^FAIL - could not read the DB file name from startup.rs'; then
+  if [ "$rc" -ne 0 ] && [ "$nfail" -eq 1 ] && printf '%s\n' "$out" | grep -q '^FAIL - could not read the DB file name from db.go'; then
     echo "ok   - 自我測試：缺行的假 repo 只出一個 FAIL、不連鎖"; PASS=$((PASS + 1))
   else
     echo "FAIL - 自我測試：缺行的假 repo 應只出一個 FAIL（rc=${rc}，FAIL=${nfail}）"; printf '%s\n' "$out" | sed 's/^/      /'; FAIL=$((FAIL + 1))
@@ -55,11 +55,11 @@ if [ -z "${OUTBOX_GC_TEST_INNER:-}" ]; then
     echo "FAIL - 自我測試：正常 repo 應通過（rc=${rc}）"; printf '%s\n' "$out" | sed 's/^/      /'; FAIL=$((FAIL + 1))
   fi
   G=$(mktemp -d)
-  mkdir -p "$G/daemon/src" "$G/crates/am-base/src/release_triage"
-  cp "$STARTUP_RS" "$G/daemon/src/startup.rs"
-  cp "$TRIAGE_RS" "$G/crates/am-base/src/release_triage/mod.rs"
+  mkdir -p "$G/godaemon/internal/db" "$G/godaemon/internal/cmd/releasetriagecheck"
+  cp "$DB_GO" "$G/godaemon/internal/db/db.go"
+  cp "$TRIAGE_GO" "$G/godaemon/internal/cmd/releasetriagecheck/run.go"
   git -C "$G" init -q && git -C "$G" add -A && git -C "$G" -c user.name=selftest -c user.email=selftest@localhost commit -qm init
-  printf '// 工作目錄暫時沒有那一行\n' > "$G/daemon/src/startup.rs"
+  printf '// 工作目錄暫時沒有那一行\n' > "$G/godaemon/internal/db/db.go"
   out=$(OUTBOX_GC_TEST_REPO="$G" OUTBOX_GC_TEST_NAMES_ONLY=1 OUTBOX_GC_TEST_INNER=1 bash "$SELF" 2>&1); rc=$?
   if [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -q '^ok   - daemon 兩處開帳本的檔名一致'; then
     echo "ok   - 自我測試：工作目錄讀不到時退回 git HEAD 並通過"; PASS=$((PASS + 1))

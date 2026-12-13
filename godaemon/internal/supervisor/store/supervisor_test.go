@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -290,47 +289,5 @@ func TestHandoffNotesKeepOnlyTheMostRecent(t *testing.T) {
 	}
 	if sum := mustGet(t, ctx, s).Summary; sum == nil || *sum != last {
 		t.Fatalf("the current summary is untouched: %v", sum)
-	}
-}
-
-func TestSQLMatchesTheRustStoreVerbatim(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"selectSupervisor":        selectSupervisor,
-		"insertSupervisorDefault": insertSupervisorDefault,
-		"setEnv":                  setEnv,
-		"setStatus":               setStatus,
-		"setStatusDetail":         setStatusDetail,
-		"setDesiredRunning":       setDesiredRunning,
-		"setWatchdog":             setWatchdog,
-		"markWatchdogGaveUp":      markWatchdogGaveUp,
-		"setLastNotify":           setLastNotify,
-		"setPersona":              setPersona,
-		"selectPersonaVersion":    selectPersonaVersion,
-		"seedPersonaFrom":         seedPersonaFrom,
-		"setActiveModel":          setActiveModel,
-		"selectGeneration":        selectGeneration,
-		"bumpGeneration":          bumpGeneration,
-		"clearFallbackBudget":     clearFallbackBudget,
-		"setQuotaReset":           setQuotaReset,
-		"setSummary":              setSummary,
-		"insertHandoffNote":       insertHandoffNote,
-		"pruneHandoffNotes":       pruneHandoffNotes,
-		"selectRequestByKey":      selectRequestByKey,
-		"insertRequest":           insertRequest,
-		"listRequests":            listRequests,
-		"insertAssignmentLinked":  insertAssignmentLinked,
-		"setTurnError":            setTurnError,
-		"listAssignmentsPage":     listAssignmentsPage,
-		"openAssignments":         openAssignments,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
 	}
 }

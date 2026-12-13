@@ -23,6 +23,15 @@ EOF
 cat >"$remote/.local/go/bin/go" <<EOF
 #!/usr/bin/env bash
 echo "go \$*" >>"$tmp/calls.log"
+case "\$*" in
+    "list ./cmd/agents-managerd-go/") echo "example.com/main/cmd/agents-managerd-go" ;;
+    "list ./...") printf '%s\n' "example.com/main/cmd/agents-managerd-go" "example.com/main/internal/a" ;;
+    *"test -list"*) printf '%s\n' TestA TestB TestC TestD TestE ;;
+esac
+if [ -f "$tmp/failname" ]; then
+    _failname="\$(cat "$tmp/failname")"
+    case "\$*" in *"-run"*\$_failname*) echo "fake race failure" >&2; exit 1 ;; esac
+fi
 if [ "\$1" = test ]; then
     pwd -P >>"$tmp/dirs.log"
     pwd >>"$tmp/paths.log"
@@ -37,7 +46,7 @@ chmod +x "$tmp/fake/ssh" "$remote/.local/go/bin/go" "$remote/.local/go/bin/gofmt
 git init -q --bare -b main "$origin"
 git init -q -b main "$repo"
 mkdir -p "$repo/scripts" "$repo/docs" "$repo/web" "$repo/godaemon/contract/fixtures"
-cp scripts/go-merge.sh scripts/ci-changed-parts.sh scripts/ci-rules.tsv scripts/ci-rules-golden.tsv "$repo/scripts/"
+cp scripts/go-merge.sh scripts/race-shards.sh scripts/ci-changed-parts.sh scripts/ci-rules.tsv scripts/ci-rules-golden.tsv "$repo/scripts/"
 printf '#!/bin/sh\n[ ! -f docs/rules-broken.md ]\n' >"$repo/scripts/ci-rules_test.sh"
 printf '#!/bin/sh\ncat >>"%s/affected.log"\necho ./affected\n' "$tmp" >"$repo/scripts/check-go-affected.sh"
 printf 'one\ntwo\nthree\n' >"$repo/godaemon/a.go"
@@ -88,7 +97,9 @@ want_rc 0 "一般合併"
 [ "$(git -C "$origin" rev-parse main^)" = "$before" ] || bad "要接在最新主幹上面，不可蓋掉別人的 commit"
 [ "$(on_main godaemon/new.go)" = a ] || bad "分支的改動要在主幹上"
 grep -q "$(main_sha)" "$tmp/out" || bad "要印出推上去的 hash"
-[ "$(cat "$tmp/calls.log")" = $'gofmt -l .\ngo build ./...\ngo vet ./...\ngo test -race -count=1 ./...' ] || bad "Go 全套要依序跑完：$(cat "$tmp/calls.log")"
+[ "$(head -3 "$tmp/calls.log")" = $'gofmt -l .\ngo build ./...\ngo vet ./...' ] || bad "Go 全套要依序跑完：$(cat "$tmp/calls.log")"
+[ "$(grep -c -- '-run ' "$tmp/calls.log")" = 4 ] || bad "cmd/agents-managerd-go 要分 4 片：$(cat "$tmp/calls.log")"
+grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -q -- '-timeout 20m example.com/main/internal/a' || bad "其餘套件要帶 -timeout 20m 且不含主套件：$(cat "$tmp/calls.log")"
 grep -q '/agm-merge/w/1\.d/godaemon$' "$tmp/paths.log" || bad "要在固定名額路徑下執行，Go 快取才用得到：$(cat "$tmp/paths.log")"
 [ ! -e "$remote/agm-ci" ] || bad "不可用到 go-remote.sh 的目錄"
 [ "$tree_before" = "$(git -C "$repo" rev-parse HEAD main; git -C "$repo" status --porcelain)" ] || bad "主樹的 HEAD、main 與工作樹不可以動"
@@ -141,6 +152,16 @@ for step in build vet test; do
     unchanged "$before" "go $step 失敗"
     clean "go $step 失敗"
 done
+reset_logs
+commit_on "$other" feat/racefail 'echo f >godaemon/racefail.go'
+printf 'TestC\n' >"$tmp/failname"
+merge bash scripts/go-merge.sh --main feat/racefail
+want_rc 4 "race 分片失敗"
+unchanged "$before" "race 分片失敗"
+grep -q 'cmd/agents-managerd-go shard' "$tmp/out" "$tmp/err" || bad "race 失敗要點名分片"
+rm -f "$tmp/failname"
+clean "race 分片失敗"
+
 commit_on "$other" feat/bad-fmt 'echo x >godaemon/unformatted.go'
 merge bash scripts/go-merge.sh --main feat/bad-fmt
 want_rc 4 "未 gofmt"
@@ -173,7 +194,8 @@ EOF
 merge bash scripts/go-merge.sh --main feat/race
 want_rc 0 "撞到別人先推"
 [ "$(on_main godaemon/race.go)$(on_main godaemon/winner.go)" = rw ] || bad "兩邊的 commit 都要在主幹上"
-[ "$(grep '^go test' "$tmp/calls.log")" = $'go test -race -count=1 ./...\ngo test -race -count=1 ./affected' ] || bad "第二輪只跑受影響的套件：$(cat "$tmp/calls.log")"
+[ "$(grep '^go test' "$tmp/calls.log" | tail -1)" = 'go test -race -count=1 -timeout 20m ./affected' ] || bad "第二輪只跑受影響的套件：$(cat "$tmp/calls.log")"
+[ "$(grep -c -- '-run ' "$tmp/calls.log")" = 4 ] || bad "第一輪 cmd/agents-managerd-go 要分 4 片：$(cat "$tmp/calls.log")"
 [ "$(cat "$tmp/affected.log")" = godaemon/winner.go ] || bad "受影響的算法要以上一輪驗過的內容為準：$(cat "$tmp/affected.log")"
 [ "$(sort -u "$tmp/dirs.log" | wc -l)" = 2 ] || bad "每一輪都要用新的遠端目錄"
 clean "撞到別人先推"
@@ -185,7 +207,7 @@ cd "$other" && git fetch -q origin && git checkout -q --detach origin/main && ec
 EOF
 merge bash scripts/go-merge.sh --main feat/starve
 want_rc 5 "一直被別人先推"
-[ "$(grep -c '^go test' "$tmp/calls.log")" = 4 ] || bad "最多重接 3 次：$(cat "$tmp/calls.log")"
+[ "$(grep -c '^gofmt' "$tmp/calls.log")" = 4 ] || bad "最多重接 3 次：$(cat "$tmp/calls.log")"
 [ -z "$(on_main godaemon/starve.go)" ] || bad "放棄時不可推上去"
 
 reset_logs
@@ -195,7 +217,7 @@ before="$(main_sha)"
 merge bash scripts/go-merge.sh --main feat/starve
 rm "$origin/hooks/pre-receive"
 want_rc 5 "推送被拒"
-[ "$(grep -c '^go test' "$tmp/calls.log")" = 1 ] || bad "主幹沒變的推送失敗不應重跑"
+[ "$(grep -c '^gofmt' "$tmp/calls.log")" = 1 ] || bad "主幹沒變的推送失敗不應重跑"
 unchanged "$before" "推送被拒"
 
 merge env FAKE_SSH_DOWN=1 bash scripts/go-merge.sh --main feat/starve
@@ -239,7 +261,7 @@ for p in "${pids[@]}"; do
     wait "$p" || { bad "兩個人同時合併都要成功"; cat "$tmp/out.p1" "$tmp/out.p2" >&2; }
 done
 [ "$(on_main godaemon/p1.go)$(on_main godaemon/p2.go)" = 12 ] || bad "同時合併的兩個分支都要在主幹上"
-[ "$(head -2 "$tmp/paths.log" | sort -u | wc -l)" = 2 ] || bad "同時跑的兩份要用不同名額：$(cat "$tmp/paths.log")"
+[ "$(sort -u "$tmp/paths.log" | wc -l)" = 2 ] || bad "同時跑的兩份要用不同名額：$(cat "$tmp/paths.log")"
 clean "兩個人同時合併"
 
 stage_sha() { git -C "$origin" rev-parse "${1:-go/stage1}"; }

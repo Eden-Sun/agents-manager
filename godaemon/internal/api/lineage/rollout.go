@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -46,7 +47,7 @@ func rolloutHomes(ctx context.Context, ro *sql.DB, dataDir, projectID, sessionID
 	err := ro.QueryRowContext(ctx, `SELECT p.host, b.identity, b.env_json FROM runs r
 		JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
 		WHERE r.native_session_id = ? AND b.project_id = ?
-		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1`, sessionID, projectID).Scan(&host, &identity, &envJSON)
+		ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1`, sessionID, projectID).Scan(db.StrictDests(&host, &identity, &envJSON)...)
 	home, _ := os.UserHomeDir()
 	if errors.Is(err, sql.ErrNoRows) {
 		var homes []string

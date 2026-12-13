@@ -2,8 +2,6 @@ package core
 
 import (
 	"net/http"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -51,19 +49,5 @@ func TestRecheckStatusErrorsKeepTheirRustShape(t *testing.T) {
 	} {
 		e.f.err = c.err
 		want(t, e.do(http.MethodPost, "/api/bots/b/recheck-status", "", asUser), c.code, c.body)
-	}
-}
-
-func TestRecheckWireFieldsAreRusts(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/runners/recheck_status.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{"run_id: String", "outcome: Outcome", "reason: &'static str", "turn_id: Option<String>", "changed: Changes", "before: Status", "after: Status",
-		"queued_scheduled: bool", "background_jobs: u32", "background_secs: Option<i64>", "background_stuck: bool", "screen_summary: Option<Vec<String>>", "suggest: Option<&'static str>",
-		"composer_warning: bool", "agent_status: String", `#[serde(skip_serializing_if = "Option::is_none")]`} {
-		if !strings.Contains(string(src), f) {
-			t.Fatalf("recheck_status.rs no longer has %q", f)
-		}
 	}
 }

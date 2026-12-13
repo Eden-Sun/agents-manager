@@ -3,7 +3,6 @@ package livedebt
 import (
 	"context"
 	"database/sql"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -98,19 +97,6 @@ func debt(run, baseline, target string) prompt.RuntimeDebt {
 }
 
 const runState = "SELECT COALESCE(runtime_model,'-') || '|' || COALESCE(launch_rev,'-') || '|' || COALESCE(live_rev,'-') FROM runs WHERE id='r'"
-
-func TestSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/live_apply_debt.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{StoreSQL, SelectSQL, CommitSQL, DeleteSQL, RecoverSQL} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("SQL 與 Rust 原始碼不一致：%q", q)
-		}
-	}
-}
 
 func TestARetryWaitsForAConcurrentWriterInsteadOfFailingAsLocked(t *testing.T) {
 	t.Parallel()

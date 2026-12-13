@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"net/http"
 	"strings"
 
@@ -64,7 +65,7 @@ func (rt *Runtime) pendingQuestion(ctx context.Context, id string) (map[string]a
 	if bot.Kind == "codex" {
 		return rt.codexAsyncQuestion(ctx, *bot, *run)
 	}
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return null, nil
 	}
 	if rt.Jev == nil {

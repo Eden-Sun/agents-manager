@@ -26,7 +26,7 @@ def rule_for(rules: list[tuple[str, str]], path: str) -> str:
             return ops
     return "@default"
 
-ALWAYS = {"scripts/test_discovery_test.sh", "scripts/rust_test_mount_test.sh", "scripts/db_filename_test.sh"}
+ALWAYS = {"scripts/test_discovery_test.sh", "scripts/db_filename_test.sh"}
 
 def sibling_suite(path: str):
     """A plain script or Python module in scripts/ or scripts/ops with its own `<stem>_test.sh` next to it."""

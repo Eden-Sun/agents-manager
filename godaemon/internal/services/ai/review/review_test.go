@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -345,28 +344,5 @@ func TestReadyNeedsBothSwitchesAndAKeyAndLegacyRecordsStillCount(t *testing.T) {
 	}
 	if started, _ := r.Start(bg, job(), false); started != Existing || len(r.pending) != 0 {
 		t.Fatal("舊摘要還有效就不重做")
-	}
-}
-
-func TestPromptsAndConstantsMatchRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../../../daemon/src/claude_review_api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	continuation := regexp.MustCompile(`\\\n\s*`)
-	flat := func(s string) string {
-		s = strings.ReplaceAll(strings.ReplaceAll(continuation.ReplaceAllString(s, ""), `\"`, `"`), `\n`, "\n")
-		return strings.Join(strings.Fields(s), " ")
-	}
-	rust := flat(string(raw))
-	for name, want := range map[string]string{
-		"SYSTEM": System, "codex": taskCodex, "other": taskOther, "herdr": taskHerdr, "default": taskDefault, "output": outputRules, "diff": diffLabel, "triage": triageLabel,
-		"use": `pub const USE_CASE: &str = "` + UseCase + `";`, "dir": `const LEDGER_DIR: &str = "` + LedgerDir + `";`, "tokens": "const MAX_TOKENS: u32 = 1500;",
-		"stale": "const PENDING_STALE_SECS: i64 = 900;", "line": "const MAX_LINE_CHARS: usize = 600;", "triage lines": "const MAX_TRIAGE_LINES: usize = 40;", "diff chars": "const MAX_DIFF_CHARS: usize = 12_000;",
-		"recommend": `const RECOMMEND: [&str; 4] = ["upgrade_now", "can_wait", "hold", "unknown"];`,
-	} {
-		if !strings.Contains(rust, flat(want)) {
-			t.Errorf("%s 與 Rust 不一致", name)
-		}
 	}
 }

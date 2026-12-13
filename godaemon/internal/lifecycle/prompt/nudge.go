@@ -12,6 +12,8 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -38,7 +40,7 @@ const (
 )
 
 func WantsNudge(kind string, resumeNative bool, busy *string) bool {
-	return kind == "claude" && resumeNative && busy != nil && (*busy == "working" || *busy == "turn_in_flight")
+	return kinds.Harness(kind) == "claude" && resumeNative && busy != nil && (*busy == "working" || *busy == "turn_in_flight")
 }
 
 func jsonLines(log string) []string {
@@ -229,7 +231,7 @@ func (n *Nudger) PriorRunEndedBusy(ctx context.Context, bot db.Bot, resumeNative
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&state, &status, &startedAt, &turnError); err != nil {
+			if err := rows.Scan(db.StrictDests(&state, &status, &startedAt, &turnError)...); err != nil {
 				return err
 			}
 		}
@@ -293,7 +295,7 @@ func (n *Nudger) Arm(ctx context.Context, bot db.Bot, runID, busy string) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if rows.Scan(&sess, &outcome) == nil {
+			if rows.Scan(db.StrictDests(&sess, &outcome)...) == nil {
 				found = true
 			}
 			return nil
@@ -397,7 +399,7 @@ func (n *Nudger) verdict(ctx context.Context, botID, runID string) (verdictKind,
 			}
 			return errors.New("no row")
 		}
-		return rows.Scan(&queued, &onRun)
+		return rows.Scan(db.StrictDests(&queued, &onRun)...)
 	}); err != nil {
 		return verdictWait, ""
 	}
@@ -496,7 +498,7 @@ func (n *Nudger) transcriptEndsMidTool(ctx context.Context, bot db.Bot, run db.R
 		defer rows.Close()
 		if rows.Next() {
 			var p string
-			if err := rows.Scan(&p); err != nil {
+			if err := rows.Scan(db.StrictDests(&p)...); err != nil {
 				return err
 			}
 			recorded = &p
@@ -511,6 +513,11 @@ func (n *Nudger) transcriptEndsMidTool(ctx context.Context, bot db.Bot, run db.R
 	config, err := n.d.Services.IdentityConfigDir(ctx, host, bot.Identity)
 	if err != nil {
 		return false, err.Error()
+	}
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		if idx := strings.Index(*recorded, "/projects/"); idx > 0 {
+			config = (*recorded)[:idx]
+		}
 	}
 	path, ok := AccountTranscript(config, *recorded, session)
 	if !ok {

@@ -18,7 +18,7 @@ func wireLifecycleSend(c *core) error {
 	shared := c.lcTurn.shared()
 	w, err := sendwire.Build(sendwire.Env{
 		RT: &c.rt, Store: c.store, BootID: c.state.BootID(), Events: c.bus, Holds: c.holds,
-		Late: shared.Late, KeepWarm: shared.KeepWarm, Ext: func() sendwire.Ext { return c.lcSend.peers },
+		Late: shared.Late, KeepWarm: shared.KeepWarm, Config: c.rt.ConfigReader, Ext: func() sendwire.Ext { return c.lcSend.peers },
 	})
 	if err != nil {
 		return err

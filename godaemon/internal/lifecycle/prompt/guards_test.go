@@ -3,6 +3,7 @@ package prompt
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -409,16 +410,38 @@ func TestFinalGuardRefusesAChangedRunPaneOrSession(t *testing.T) {
 	eq(t, r, "agent_unreadable")
 }
 
-func TestGuardHintsMatchTheRustSource(t *testing.T) {
+func TestGuardHintsPinned(t *testing.T) {
 	t.Parallel()
-	src := rustSource(t, rustDir+"prompt.rs")
-	for _, h := range []string{autoModeStuckHint, switchModelHint, choiceMenuHint, dangerousRmHint, grokTrustUnreadable, grokTrustStuckHint, codexRateLimitHint, codexPickerHint} {
-		requireSQL(t, src, h)
+	for name, got := range map[string]string{
+		"autoModeStuckHint":   autoModeStuckHint,
+		"switchModelHint":     switchModelHint,
+		"choiceMenuHint":      choiceMenuHint,
+		"dangerousRmHint":     dangerousRmHint,
+		"grokTrustUnreadable": grokTrustUnreadable,
+		"grokTrustStuckHint":  grokTrustStuckHint,
+		"codexRateLimitHint":  codexRateLimitHint,
+		"codexPickerHint":     codexPickerHint,
+		"codexMigrationHint":  codexMigrationHint,
+		"codexHookReviewHint": codexHookReviewHint,
+		"codexUpdateMenuHint": codexUpdateMenuHint,
+	} {
+		want := map[string]string{
+			"autoModeStuckHint":   "claude 2.1.278 的「Auto mode」框擋在輸入列前面，自動選「No, keep bypass permissions」沒有關掉。請到「終端」分頁選第 2 項再送一次。",
+			"switchModelHint":     "claude 的「Switch model?」確認框擋在輸入列前面，關不掉。請到「終端」分頁選 1 或 2 再送一次。",
+			"choiceMenuHint":      "claude 正在等待選單選擇，請到終端處理後再送。",
+			"dangerousRmHint":     "claude 停在防誤刪確認框（Dangerous rm），要使用者本人到終端回答；框關掉之後再送。",
+			"grokTrustUnreadable": "grok 在問「要不要信任這個目錄」，但讀不到這顆 bot 所在的主機或目錄，沒有自動按 y。稍後會自動再試；急的話請到「終端」分頁確認後按 y。",
+			"grokTrustStuckHint":  "grok 在問「要不要信任這個目錄」，自動按 y 沒有關掉。請到「終端」分頁按 y 再送一次。",
+			"codexRateLimitHint":  "codex 正在問要不要為了降低額度消耗切換模型；請到「終端」選擇，daemon 不會替你選，也不會把訊息打進選單。",
+			"codexPickerHint":     "codex 的 /model 選單擋在輸入列前面或畫面讀取失敗。請到「終端」分頁確認後再送一次。",
+			"codexMigrationHint":  "Codex 正停在模型升級提示，請到「終端」選 Try new model 或 Use existing model。daemon 不替你選，也不會把訊息打進選單；完成選擇後排隊的訊息會繼續送出。",
+			"codexHookReviewHint": "Codex 停在「Hooks need review」審核框（有新的或改過的 hook 還沒信任），擋在輸入列前面，訊息送不進去。重新啟動這顆 bot 即可（AG Man 啟動時會清掉自己留下、未信任的 hook；不會自動按鍵，也不會把訊息打進審核框）；排隊的訊息會在重啟後繼續送出。",
+			"codexUpdateMenuHint": "codex 啟動時跳出「Update available」更新選單（預設選 1. Update now）擋在輸入列前面；daemon 不會替你選更新，也不會把訊息打進選單。請到「終端」分頁選 2. Skip（或 3）再送一次。",
+		}[name]
+		if got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
 	}
-	mig := rustSource(t, "../../../../crates/am-lifecycle/src/codex_model_migration.rs")
-	requireSQL(t, mig, codexMigrationHint)
-	requireSQL(t, mig, codexHookReviewHint)
-	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/codex_update.rs"), codexUpdateMenuHint)
 }
 
 func newStoreEnvFrom(e *guardEnv) *storeEnv { return &storeEnv{store: e.store, path: e.path} }
@@ -427,4 +450,31 @@ func TestNewGuardsRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewGuards(GuardDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
+}
+
+func TestClaudeStartupQuestionsAreReportedByNameWithoutSendingKeys(t *testing.T) {
+	t.Parallel()
+	for name, label := range map[string]string{
+		"claude-2.1.339-synth-remote-control-question.txt":   "Remote Control",
+		"claude-2.1.339-synth-managed-settings-question.txt": "managed settings",
+		"claude-2.1.339-synth-account-switch-question.txt":   "another account",
+	} {
+		b, err := os.ReadFile("../tuiprompts/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen := string(b)
+		e := newGuardEnv(t, "claude", screen)
+		r, ok := e.g.AgentPromptDialogReason("claude", screen)
+		eq(t, ok && r == "dialog_open", true, name)
+		body := lcBody(t, e.ready(t))
+		msg, _ := body["message"].(string)
+		eq(t, body["reason"] == "dialog_open" && strings.Contains(msg, label) && strings.Contains(msg, "No, exit Claude Code"), true, name, body)
+		e.noInput(t)
+	}
+}
+
+func TestStartupDialogHintPinned(t *testing.T) {
+	t.Parallel()
+	eq(t, startupDialogHint(tuiprompts.RemoteControlQuestion), "claude 啟動時停在「Remote Control」詢問，擋在輸入列前面；daemon 不會替你選，也不會按 Enter（managed settings 詢問預設是「No, exit Claude Code」，按 Enter 會讓 claude 退出）。請到「終端」選擇後再送。")
 }

@@ -2,7 +2,6 @@ package stop
 
 import (
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -50,17 +49,5 @@ func TestAbandonOfAnUnknownTurnIsNotFound(t *testing.T) {
 	var lc *ports.LcError
 	if !errors.As(err, &lc) || lc.Kind != ports.LcNotFound || lc.Message != "turn" {
 		t.Fatalf("%#v", err)
-	}
-}
-
-func TestAbandonSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/poller.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{sqlAbandonConversation, sqlAbandonBot, `"` + abandonRefusal + `"`, `"` + abandonWhy + `"`, `"` + abandonNote + `"`} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("poller.rs abandon_turn no longer has %s", q)
-		}
 	}
 }

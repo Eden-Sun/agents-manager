@@ -6,10 +6,11 @@ golden=scripts/ci-rules-golden.tsv
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 last=
-while IFS='|' read -r pat parts daemon ops extra; do
+while IFS='|' read -r pat parts reserved ops extra; do
     case "$pat" in '' | '#'*) continue ;; esac
-    [ -z "${extra:-}" ] && [ -n "$parts" ] && [ -n "$daemon" ] && [ -n "$ops" ] || fail "規則列欄位不對：$pat|$parts|$daemon|$ops${extra:+|$extra}"
-    [[ "$parts" == - || "$parts" == FULL || "$parts" =~ ^(web|daemon|ops|ob|go)(,(web|daemon|ops|ob|go))*$ ]] || fail "parts 值不合法：$pat → $parts"
+    [ -z "${extra:-}" ] && [ -n "$parts" ] && [ -n "$reserved" ] && [ -n "$ops" ] || fail "規則列欄位不對：$pat|$parts|$reserved|$ops${extra:+|$extra}"
+    [ "$reserved" = '-' ] || fail "第 3 欄保留欄位必須是 -：$pat → $reserved"
+    [[ "$parts" == - || "$parts" == FULL || "$parts" =~ ^(web|ops|ob|go)(,(web|ops|ob|go))*$ ]] || fail "parts 值不合法：$pat → $parts"
     case "$ops" in
         @default | __all__) ;;
         *)
@@ -19,22 +20,21 @@ while IFS='|' read -r pat parts daemon ops extra; do
             done
             ;;
     esac
+    if [ "$pat" = 'scripts/check.sh' ]; then check_parts="$parts"; fi
+    if [ "$pat" = 'scripts/race-shards.sh' ]; then race_parts="$parts"; fi
     last="$pat|$parts"
 done <"$rules"
 [ "$last" = '*|FULL' ] || fail "最後一列必須是 *|FULL，現在是 $last"
+[ -n "${check_parts:-}" ] && [ "${race_parts:-}" = "$check_parts" ] || fail "scripts/race-shards.sh 必須跟 scripts/check.sh 觸發相同的部分（check.sh=$check_parts race-shards.sh=${race_parts:-沒有這列}）"
 
 n=0
-while IFS='|' read -r f want_parts want_daemon; do
+while IFS='|' read -r f want_parts extra; do
     case "$f" in '' | '#'*) continue ;; esac
+    [ -z "${extra:-}" ] || fail "快照列欄位不對：$f|$want_parts|$extra"
     got_parts=$(printf '%s\n' "$f" | bash scripts/ci-changed-parts.sh | paste -sd, -)
     [ "${got_parts:--}" = "$want_parts" ] || fail "parts：$f → [${got_parts:--}]，預期 [$want_parts]"
-    if [ "$want_daemon" != '@rust' ]; then
-        got_daemon=$(printf '%s\n' "$f" | bash scripts/ci-daemon-filters.sh | paste -sd, -)
-        [ "${got_daemon:--}" = "$want_daemon" ] || fail "daemon：$f → [${got_daemon:--}]，預期 [$want_daemon]"
-    fi
     n=$((n + 1))
 done <"$golden"
 [ "$n" -gt 50 ] || fail "快照只讀到 $n 列"
-grep -q 'bash scripts/ci-daemon-filters_test.sh' scripts/check.sh || fail "check.sh 的 daemon 部分沒有跑 ci-daemon-filters_test.sh"
-[ "$(printf '%s\n' daemon/src/cli.rs | bash scripts/ci-changed-parts.sh | paste -sd, -)" = daemon,go ] || fail "daemon/src/cli.rs 沒有選到 daemon 與 go 部分"
+[ "$(printf '%s\n' somewhere/deep/file.rs | bash scripts/ci-changed-parts.sh | paste -sd, -)" = full ] || fail "somewhere/deep/file.rs 已無規則，應走 FULL"
 echo "ci-rules_test: ok（$n 個對拍路徑）"

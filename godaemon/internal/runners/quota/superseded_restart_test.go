@@ -239,3 +239,54 @@ func TestAgyIdentitySupersededDoesNotCoolDown(t *testing.T) {
 		t.Fatal("a real identity failure still cools down", d.Backoff.m)
 	}
 }
+
+func TestCodexRestartRaceIsRetriedSoon(t *testing.T) {
+	f := newCodexFixture(t)
+	f.d.Identities = func(context.Context, string) []tools.Identity { return nil }
+	f.d.Store = qm.NewStore(t.TempDir(), nil, &restartHosts{stale: 1}, restartCache{}, nil)
+	sleep := recordSupersededSleep(t)
+	f.d.PollOnce(context.Background(), []string{"m4p"}, true)
+	if _, ok := f.d.Store.Get("m4p/codex"); !ok || len(f.rpcs) != 2 || sleep.retries() != 1 {
+		t.Fatal("a reconnect mid-probe is retried at once instead of waiting a whole poll", f.rpcs, sleep.calls)
+	}
+}
+
+func TestCodexHostChangeBeforeTheProbeIsRetriedSoon(t *testing.T) {
+	f := newCodexFixture(t)
+	f.d.Identities = func(context.Context, string) []tools.Identity { return nil }
+	stale := 1
+	f.d.IsCurrent = func(context.Context, ports.HostFence) bool {
+		if stale > 0 {
+			stale--
+			return false
+		}
+		return true
+	}
+	sleep := recordSupersededSleep(t)
+	f.d.PollOnce(context.Background(), []string{"m4p"}, true)
+	if _, ok := f.store.Get("m4p/codex"); !ok || len(f.rpcs) != 1 || sleep.retries() != 1 {
+		t.Fatal("a host change before the probe is retried", f.rpcs, sleep.calls)
+	}
+}
+
+func TestCodexRetriesAreCappedWhenTheHostKeepsReconnecting(t *testing.T) {
+	f := newCodexFixture(t)
+	f.d.Identities = func(context.Context, string) []tools.Identity { return nil }
+	f.d.IsCurrent = func(context.Context, ports.HostFence) bool { return false }
+	sleep := recordSupersededSleep(t)
+	f.d.PollOnce(context.Background(), []string{"m4p"}, true)
+	if len(f.rpcs) != 0 || sleep.retries() != SupersededRetryLimit {
+		t.Fatal("retries stop at the limit", f.rpcs, sleep.calls)
+	}
+}
+
+func TestCodexRealFailureIsNotRetried(t *testing.T) {
+	f := newCodexFixture(t)
+	f.d.Identities = func(context.Context, string) []tools.Identity { return nil }
+	f.rpcErr = errors.New("boom")
+	sleep := recordSupersededSleep(t)
+	f.d.PollOnce(context.Background(), []string{"m4p"}, true)
+	if len(f.rpcs) != 1 || len(sleep.calls) != 0 {
+		t.Fatal("a real failure waits for the next poll", f.rpcs, sleep.calls)
+	}
+}

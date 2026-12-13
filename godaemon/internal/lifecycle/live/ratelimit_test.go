@@ -32,7 +32,7 @@ func TestAWrappedRateLimitFooterIsStillTheOpenPrompt(t *testing.T) {
 }
 
 func TestCodex0157RateLimitSwitchPromptIsAChoiceScreenNotAQuotaHit(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fixtures/codex-0.157-rate-limit-switch.txt")
+	raw, err := os.ReadFile("testdata/codex-0.157-rate-limit-switch.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

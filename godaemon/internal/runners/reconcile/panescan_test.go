@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -1224,69 +1223,10 @@ func TestANotificationThatCannotBePushedIsNotMarkedAsSent(t *testing.T) {
 	}
 }
 
-func stripSQLComments(src string) string {
-	var keep []string
-	for _, line := range strings.Split(src, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--") {
-			continue
-		}
-		keep = append(keep, line)
-	}
-	return collapseSpace(strings.Join(keep, "\n"))
-}
-
-func TestPaneScanSQLMatchesTheRustCoreVerbatim(t *testing.T) {
+func TestPaneScanTiming(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../../daemon/src/panes.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := stripSQLComments(string(raw))
-	for name, stmt := range map[string]string{
-		"sqlScanPrevScratch":    sqlScanPrevScratch,
-		"sqlScanDeleteAll":      sqlScanDeleteAll,
-		"sqlScanDeleteGone":     strings.Replace(sqlScanDeleteGone, "%s", "{keep}", 1),
-		"sqlScanPrev":           sqlScanPrev,
-		"sqlScanTouch":          sqlScanTouch,
-		"sqlScanInsertBlind":    sqlScanInsertBlind,
-		"sqlScanInsertDeferred": sqlScanInsertDeferred,
-		"sqlScanUpsert":         sqlScanUpsert,
-		"sqlScanCandidates":     sqlScanCandidates,
-		"sqlScanSetScratch":     sqlScanSetScratch,
-		"sqlPurposeUpsert":      sqlPurposeUpsert,
-		"sqlPurposeClaim":       sqlPurposeClaim,
-		"sqlGCRows":             sqlGCRows,
-		"sqlNotifyRows":         sqlNotifyRows,
-		"sqlNotifyMark":         strings.Replace(sqlNotifyMark, "%s", "{column}", 1),
-	} {
-		if !strings.Contains(src, `"`+collapseSpace(stmt)+`"`) {
-			t.Errorf("%s is not verbatim in panes.rs: %s", name, stmt)
-		}
-	}
-	for _, s := range []string{
-		`const RESCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);`,
-		`const CLAIM_WINDOW_SECS: i64 = 60;`,
-		`const UNOWNED_PANE_NOTIFICATION_GRACE_SECS: i64 = 60;`,
-		`("pane_orphaned", "orphan_notified_at", "` + msgPaneOrphaned + `")`,
-		`("pane_unowned", "unowned_notified_at", "` + msgPaneUnowned + `")`,
-		`let key = format!("{event}:{host}:{pane_id}:{first_seen}");`,
-		`"host": host, "pane_id": pane_id, "kind": kind, "workspace_id": ws, "foreground": fg, "listen_ports": ports, "last_output_at": last_output_at, "owner_bot_id": owner, "project_id": bound, "message": message,`,
-		`anyhow::bail!("session.snapshot on host ` + "`{host}`" + ` has no ` + "`panes`" + `; skipping the pane scan");`,
-		`.pane_read(pane_id, "recent_unwrapped", log_lines)`,
-		`return Some("not_a_shell");`, `return Some("scratch");`, `return Some("user_pane");`, `return Some("recent_output");`, `return Some("output_unmeasured");`,
-		`if adopted != 0 || owned_by == "user" || owner.as_deref().is_some_and(|o| o != reporter) {`,
-		`let cwd = p.get("foreground_cwd").or_else(|| p.get("cwd")).and_then(Value::as_str).unwrap_or("");`,
-	} {
-		if !strings.Contains(src, collapseSpace(s)) {
-			t.Errorf("panes.rs drifted: %s", s)
-		}
-	}
 	if rescanInterval != 60*time.Second || claimWindow != 60*time.Second || unownedNotifyGrace != 60*time.Second {
 		t.Error("pane scan timing drifted")
-	}
-	p8 := readRustSource(t, "../../../../daemon/src/app_ports_p8.rs")
-	if !strings.Contains(p8, `crate::supervisor_inbox::push_inbox(&self.db, key, event, None, None, None, payload)`) {
-		t.Error("push_pane_inbox drifted")
 	}
 }
 

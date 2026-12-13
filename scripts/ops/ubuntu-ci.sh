@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export AGM_RUST_ENGINE=cargo
 
 CI_ROOT="${AGM_CI_ROOT:-${HOME}/.cache/agents-manager/ci}"
 REPO_URL="${AGM_CI_REPO_URL:-git@github.com:Eden-Sun/agents-manager.git}"
@@ -19,7 +18,7 @@ case "${FULL_INTERVAL}" in
         FULL_INTERVAL=86400 ;;
 esac
 WEB_BUNDLE_CMD="${AGM_CI_WEB_BUNDLE_CMD:-cd web && bun install --frozen-lockfile && bunx vite build}"
-PARTS="ob ops web daemon go"
+PARTS="ob ops web go"
 
 DEPLOY_DIR="${AGM_CI_DEPLOY_DIR:-${AGM_DIR:-${HOME}/.config/agents-manager/supervisor/AGM}}"
 DEPLOY_WAIT="${AGM_CI_DEPLOY_WAIT:-1800}"
@@ -378,17 +377,8 @@ signal_only=1
 ob_secs=null
 ops_secs=null
 web_secs=null
-daemon_secs=null
 go_secs=null
 : > "${log}"
-real_herdr=""
-for candidate in "${AM_REAL_HERDR:-}" "$(type -P herdr 2>/dev/null || true)"; do
-    [ -n "${candidate}" ] || continue
-    [ -f "${candidate}" ] && [ -x "${candidate}" ] || continue
-    [ "$(head -c 2 "${candidate}" 2>/dev/null || true)" != '#!' ] || continue
-    real_herdr="${candidate}"
-    break
-done
 printf '==> [ubuntu-ci] mode=%s reason=%s run=[%s]\n' "${mode}" "${select_reason}" "${run_parts}" >> "${log}"
 part_state_json=""
 part_base_json=""
@@ -402,46 +392,21 @@ for part in ${PARTS}; do
     fi
     part_state_json="${part_state_json}${part_state_json:+,}\"${part}\":\"run\""
     part_base_json="${part_base_json}${part_base_json:+,}\"${part}\":\"\""
-    if [ "${part}" = daemon ]; then yield_to_deploy "${log}"; fi
+    if [ "${part}" = go ]; then yield_to_deploy "${log}"; fi
     write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"
     prc=0
     bundle_failed=0
     part_start=${SECONDS}
-    if [ "${part}" = daemon ] && [ ! -f web/dist/index.html ]; then
-        printf '\n==> [ubuntu-ci] web bundle for daemon（本輪 HEAD 重建）\n' >> "${log}"
+    if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
+        printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${log}"
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 || prc=$?
+            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 9>&- || prc=$?
         [ "${prc}" = 0 ] || bundle_failed=1
     fi
     if [ "${bundle_failed}" = 0 ]; then
         check_args=("${part}")
-        if [ "${part}" = daemon ]; then
-            check_args+=("$(read_sha_file "${CI_ROOT}/part-success/daemon" || true)")
-        fi
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 || prc=$?
-    fi
-    if [ "${part}" = daemon ] && [ -n "${real_herdr}" ] && [ "${bundle_failed}" = 0 ]; then
-        main_prc=${prc}
-        printf '\n==> [ubuntu-ci] daemon primary check rc=%s\n' "${main_prc}" >> "${log}"
-        herdr_prc=0
-        timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            AM_TEST_REAL_HERDR=1 AM_REAL_HERDR="${real_herdr}" cargo test -p agents-managerd --locked -- \
-            the_generated_argv_parses_with_the_real_herdr >> "${log}" 2>&1 || herdr_prc=$?
-        case "${herdr_prc}" in
-            0) herdr_result=success ;;
-            124|137|143) herdr_result=interrupted ;;
-            *) herdr_result=failure ;;
-        esac
-        printf '\n==> [ubuntu-ci] herdr argv parser rc=%s result=%s\n' "${herdr_prc}" "${herdr_result}" >> "${log}"
-        if [ "${herdr_prc}" != 0 ]; then
-            case "${prc}" in
-                0) prc="${herdr_prc}" ;;
-                124|137|143)
-                    case "${herdr_prc}" in 124|137|143) ;; *) prc="${herdr_prc}" ;; esac ;;
-                *) ;;
-            esac
-        fi
+            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 9>&- || prc=$?
     fi
     part_secs=$((SECONDS - part_start))
     printf '\n==> [ubuntu-ci] %s rc=%s secs=%s\n' "${part}" "${prc}" "${part_secs}" >> "${log}"
@@ -449,7 +414,6 @@ for part in ${PARTS}; do
         ob) ob_secs=${part_secs} ;;
         ops) ops_secs=${part_secs} ;;
         web) web_secs=${part_secs} ;;
-        daemon) daemon_secs=${part_secs} ;;
         go) go_secs=${part_secs} ;;
     esac
     if [ "${prc}" = 0 ]; then
@@ -480,8 +444,8 @@ else
 fi
 
 finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"daemon":%s,"go":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","part_state":{%s},"part_base":{%s}' \
-    "${ob_secs}" "${ops_secs}" "${web_secs}" "${daemon_secs}" "${go_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" "${part_state_json}" "${part_base_json}")"
+parts_json="$(printf '"parts":{"ob":%s,"ops":%s,"web":%s,"go":%s},"mode":"%s","select_reason":"%s","full_baseline":"%s","part_state":{%s},"part_base":{%s}' \
+    "${ob_secs}" "${ops_secs}" "${web_secs}" "${go_secs}" "${mode}" "$(json_str "${select_reason}")" "$(json_str "${full_success}")" "${part_state_json}" "${part_base_json}")"
 irc_file="${CI_ROOT}/interrupted-${sha}"
 fail_prefix=""
 for old_irc in "${CI_ROOT}"/interrupted-*; do
@@ -533,7 +497,7 @@ if [ "${rc}" = 0 ]; then
         scoped)
             desc="scoped ${run_parts// /+}（沿用完整成功基準 ${full_success:0:8}）" ;;
         *)
-            desc="ob+ops+web+daemon+go 全綠"
+            desc="ob+ops+web+go 全綠"
             echo "${sha}" > "${CI_ROOT}/full-success-sha"
             date +%s > "${CI_ROOT}/full-success-at" 2>/dev/null || true ;;
     esac

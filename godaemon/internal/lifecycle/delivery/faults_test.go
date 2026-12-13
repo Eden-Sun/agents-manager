@@ -47,7 +47,7 @@ func typeOnly(text string, proof ProofKind) func(t *testing.T, r *liveRig) (Deli
 
 func faultCases(t *testing.T) []faultCase {
 	cold := fixture(t, "claude-2.1.304-cold-resume-unsent-synthetic.txt")
-	agyText := rustFixture(t, "agy-mid.sent.txt")
+	agyText := fixture(t, "agy-mid.sent.txt")
 	return []faultCase{
 		{"claude echo", func(t *testing.T) *liveRig { return newRig(t, wide("claude")) }, deliverText("hello there")},
 		{"claude transcript", func(t *testing.T) *liveRig { r := newRig(t, wide("claude")); r.withTranscript(t); return r }, deliverText("第一行\n第二行")},

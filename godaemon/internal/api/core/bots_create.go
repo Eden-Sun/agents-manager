@@ -14,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -164,7 +165,7 @@ func liveBotNames(ctx context.Context, s *db.CoreStore, projectID string) ([]str
 		defer rows.Close()
 		for rows.Next() {
 			var n string
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 			out = append(out, n)
@@ -250,6 +251,9 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 		if e := botinput.CheckModel(*b.Model); e != nil {
 			return nil, e
 		}
+		if e := botinput.CheckMetaModel(b.Kind, *b.Model); e != nil {
+			return nil, e
+		}
 	}
 	if b.Env != nil {
 		if e := botinput.CheckEnv(*b.Env); e != nil {
@@ -313,6 +317,10 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	} else {
 		model, remapped = remapModel(b.Kind, b.Model)
 	}
+	if b.Kind == kinds.MuseClaude && model == nil {
+		m := muse.APIModelID
+		model = &m
+	}
 	if restricted && model == nil {
 		m := rt.Creation.LatestOpus(ctx, identity)
 		model = &m
@@ -341,6 +349,10 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	var effort *string
 	if effortStr != "" {
 		effort = &effortStr
+	}
+	if b.Kind == kinds.MuseClaude && effort == nil {
+		e := "high"
+		effort = &e
 	}
 	if apiBot && effort == nil {
 		e := config.APIBotDefaultEffort

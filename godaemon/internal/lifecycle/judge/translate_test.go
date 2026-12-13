@@ -3,7 +3,6 @@ package judge
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -58,19 +57,13 @@ func TestTranslateFidelityAsksOnceBooksTheSlotAndFailsOpen(t *testing.T) {
 	}
 }
 
-func TestTranslateFidelityRequestAndSQLMatchRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../../daemon/src/message_translate.rs")
-	if err != nil {
-		t.Fatal(err)
+func TestTranslateFidelityRequestAndSQLPinned(t *testing.T) {
+	if translatePrompt != "Does the TRANSLATION convey the same meaning as the SOURCE, written in Traditional Chinese (Taiwan)? Minor wording choices, translated or kept proper nouns, and omitted English glosses are acceptable; missing or added content is not." ||
+		translateQuestion != "is_faithful" || TranslateFidelityVerdict != "translate_fidelity" || translateChars != 6000 {
+		t.Fatal("Jev 題目或常數漂移")
 	}
-	src := string(raw)
-	if !strings.Contains(src, `const JEV_PROMPT: &str = "`+translatePrompt+`";`) || !strings.Contains(src, `const JEV_QUESTION: &str = "`+translateQuestion+`";`) ||
-		!strings.Contains(src, `"translate_fidelity",`) || !strings.Contains(src, "const JEV_CHARS: usize = 6_000;") {
-		t.Fatal("Jev 題目或常數與 Rust 不一致")
-	}
-	flat := strings.Join(strings.Fields(strings.ReplaceAll(src, "\\\n", "\n")), " ")
-	if !strings.Contains(flat, strings.Join(strings.Fields(translateMessageSQL), " ")) {
-		t.Fatal("SQL 與 Rust 不一致")
+	if translateMessageSQL != "SELECT b.id, b.project_id, p.label, b.kind FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN bots b ON b.id = c.bot_id LEFT JOIN projects p ON p.id = b.project_id WHERE m.id = ?" {
+		t.Fatalf("translateMessageSQL = %q", translateMessageSQL)
 	}
 	b := TranslateRequestBody("jev-1", "s", "t")
 	q := b["questions"].(map[string]any)[translateQuestion].(map[string]any)

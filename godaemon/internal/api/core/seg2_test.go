@@ -247,6 +247,9 @@ func TestARelocationWhoseDBRewriteFailsPutsTheOldPathBack(t *testing.T) {
 	if lc.Message != "db locked" || len(e.cfg.restored) != 1 || e.reloc.released != 1 {
 		t.Fatalf("msg %q restored %v released %d", lc.Message, e.cfg.restored, e.reloc.released)
 	}
+	if e.reloc.begun != 1 || len(e.cfg.patches) != 1 || e.cfg.patches[0].Relocate.Intent != "intent-1" || len(e.reloc.abandoned) != 1 || e.reloc.abandoned[0] != "intent-1" {
+		t.Fatalf("journal begun %d patches %+v abandoned %v", e.reloc.begun, e.cfg.patches, e.reloc.abandoned)
+	}
 	e.reloc.rewrite = nil
 	out, err := e.call(user, patchProject, "PATCH", "/api/projects/p1", `{"path":"/new"}`)
 	if err != nil || out["path"] != "/tmp" {

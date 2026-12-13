@@ -87,8 +87,8 @@ import { ApiModelFields } from './ModelPicker'
 import { InstallToolButton } from './Tools'
 import { UpdateBadge } from './UpdateBadge'
 import { ExpertExecutorSection } from './ExpertExecutorSection'
-import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
-import { canReorderInExpertMode, groupExpertSections } from '../lib/expertSections'
+import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRolePendingDot, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
+import { canReorderInExpertMode, groupExpertSections, shouldShowPendingRoleDot } from '../lib/expertSections'
 import { quotaIdentity, runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { syncKidsScroll, wheelKidsScroll } from '../lib/kidsScroll'
 import { createHitSearch } from '../lib/hitSearch'
@@ -424,7 +424,7 @@ function BotRowImpl({
           {}
           <BotNameField botId={botId} name={bot.name} variant="row" armed={false} hint={herdrIdentity(run, bot.agent_name)?.title}>
             {}
-            {isExpertProject && !compact && bot.role_pending ? <ExpertRoleTag role={bot.role} rolePending /> : null}
+            {isExpertProject && !compact && shouldShowPendingRoleDot(bot) ? <ExpertRolePendingDot /> : null}
             {}
             {isExpertProject && !compact && !bot.parent_bot_id && !bot.role && !bot.scheduled && !bot.share_profile ? <UnsetRoleBadge botId={botId} /> : null}
             {}
@@ -618,7 +618,7 @@ function defaultKindForProject(projectId: string, tools: ReturnType<typeof tools
   }
   for (let i = bots.length - 1; i >= 0; i -= 1) {
     const b = bots[i]
-    if (b.project_id === projectId && tools[b.kind].installed) return b.kind
+    if (b.project_id === projectId && tools[b.kind]?.installed) return b.kind
   }
   return installed[0] ?? BOT_KINDS[0]
 }
@@ -697,6 +697,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
     setKind(k)
     setIdentity('')
     setModel(null)
+    if (k === 'muse-claude') setModel('muse-ember-1.1-api')
     setEffort(null)
     setFast(false)
     if (!nameTouched.current && pid) setName(uniqueBotName(k, pid, bots))
@@ -830,7 +831,8 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
         <div className="opt-group kinds" role="radiogroup" aria-label="kind">
           {CREATABLE_KINDS.map((k) => {
             const missing = isApiKind(k) ? false : !tools[k]?.installed
-            const reason = missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: k }) : k
+            const remoteBlocked = k === 'muse-claude' && host !== 'local'
+            const reason = remoteBlocked ? t('Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
             return (
               <span key={k} className="opt-wrap">
                 <button
@@ -838,14 +840,16 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
                   role="radio"
                   aria-checked={kind === k}
                   className={`opt${kind === k ? ' on' : ''}`}
-                  disabled={missing}
+                  disabled={missing || remoteBlocked}
                   title={reason}
                   onClick={() => pickKind(k)}
                 >
                   <KindTag kind={k} />
-                  <span className="opt-label">{k}</span>
+                  <span className="opt-label">{KIND_LABEL[k]}</span>
                 </button>
-                {missing ? (
+                {remoteBlocked ? (
+                  <span className="kind-missing-reason">{t('僅限本機')}</span>
+                ) : missing ? (
                   <>
                     <span className="kind-missing-reason">{t('未安裝')}</span>
                     <InstallToolButton host={host} kind={k} small />

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -76,19 +75,6 @@ func activeRun(t *testing.T, s *db.CoreStore, botID string) *db.Run {
 		t.Fatal(err)
 	}
 	return r
-}
-
-func collapseSpace(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
-
-func rustSource(t *testing.T) string {
-	t.Helper()
-	b, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/idle_sleep.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return collapseSpace(string(b))
 }
 
 func ptr(s string) *string { return &s }

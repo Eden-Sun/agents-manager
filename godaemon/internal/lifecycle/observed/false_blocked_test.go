@@ -11,7 +11,7 @@ import (
 
 func fixture(t *testing.T, path string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/" + path)
+	b, err := os.ReadFile("testdata/" + path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,11 +19,11 @@ func fixture(t *testing.T, path string) string {
 }
 
 func toolRunning(t *testing.T) string {
-	return fixture(t, "answerable_fixtures/claude-false-blocked-tool-running.txt")
+	return fixture(t, "claude-false-blocked-tool-running.txt")
 }
 
 func bashPermission(t *testing.T) string {
-	return fixture(t, "fixtures/claude-2.1.287-bash-permission.txt")
+	return fixture(t, "claude-2.1.287-bash-permission.txt")
 }
 
 func blockedEnv(t *testing.T, screen string) *env {

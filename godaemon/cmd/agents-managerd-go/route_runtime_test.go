@@ -63,5 +63,18 @@ func releaseRouteRuntimes() {
 func buildCoreForTest(t *testing.T, opts options) (*core, error) {
 	t.Helper()
 	t.Cleanup(releaseRouteRuntimes)
-	return buildCore(opts)
+	c, err := buildCore(opts)
+	if err == nil {
+		closeMaintenanceOnCleanup(t, c)
+	}
+	return c, err
+}
+
+func closeMaintenanceOnCleanup(t *testing.T, c *core) {
+	t.Helper()
+	t.Cleanup(func() {
+		if c.run.maintenance != nil {
+			c.run.maintenance.Close()
+		}
+	})
 }

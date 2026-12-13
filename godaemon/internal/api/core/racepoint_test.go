@@ -5,8 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -177,13 +175,14 @@ func TestLifecycleWorkWhoseHandlerIsDroppedStillFinishes(t *testing.T) {
 }
 
 func TestRacePointNamesMatchRust(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []racepoint.Point{pointDeleteAfterIntent, pointDeleteBotAfterDecided, pointDeleteProjectBeforeLock, pointDeleteProjectAfterCommit} {
-		if p == "" || !strings.Contains(string(api), `race_point::hit("`+string(p)+`"`) {
-			t.Errorf("drifted from Rust: %q", p)
+	for p, want := range map[racepoint.Point]string{
+		pointDeleteAfterIntent:        "delete_after_intent",
+		pointDeleteBotAfterDecided:    "delete_bot_after_decided",
+		pointDeleteProjectBeforeLock:  "delete_project_before_lock",
+		pointDeleteProjectAfterCommit: "delete_project_after_commit",
+	} {
+		if string(p) != want {
+			t.Errorf("drifted: %q, want %q", p, want)
 		}
 	}
 	if pointDetachDone != "detach_done" {

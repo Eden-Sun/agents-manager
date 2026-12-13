@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	coredb "github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
@@ -83,7 +84,7 @@ type Querier interface {
 
 func AlreadySentIn(ctx context.Context, db Querier, crid string) bool {
 	var n int64
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM turns WHERE client_request_id = ?", crid).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM turns WHERE client_request_id = ?", crid).Scan(coredb.StrictDests(&n)...); err != nil {
 		return true
 	}
 	return n != 0

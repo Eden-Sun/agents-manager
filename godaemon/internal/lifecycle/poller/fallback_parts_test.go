@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -143,22 +142,4 @@ func TestRememberPaneCursorStoresRevisionAndTailHash(t *testing.T) {
 	eq(t, rev, int64(42), "revision")
 	eq(t, hash, screen.TailHash(text), "hash")
 	eq(t, screen.SliceAfterCursor(text+"\nnew", &hash), "\nnew", "游標之後")
-}
-
-func TestFallbackPartsSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	for path, wants := range map[string][]string{
-		"../../../../crates/am-lifecycle/src/lifecycle/poller.rs": {sqlAgyHookRecent, sqlFallbackEmptyNative, sqlFallbackVerified, sqlFallbackErrorNative, sqlFallbackTurnError},
-		"../../../../crates/am-base/src/db.rs":                    {sqlTurnUserContents},
-		"../../../../crates/am-lifecycle/src/lifecycle/screen.rs": {sqlLastAssistantMessage, sqlRememberPaneCursor, sqlNoticeExists},
-	} {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, want := range wants {
-			if !strings.Contains(string(raw), `"`+want+`"`) {
-				t.Errorf("%s no longer has %q", path, want)
-			}
-		}
-	}
 }

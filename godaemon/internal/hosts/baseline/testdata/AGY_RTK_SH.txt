@@ -1,0 +1,25 @@
+
+ba_agy_rtk() {
+  ba_i=$1
+  if [ "$ba_stop" = 1 ]; then ba_key "$ba_i" "skipped aborted"; return; fi
+  ba_r=""
+  for ba_c in "$(command -v rtk 2>/dev/null)" "$HOME/.local/bin/rtk" /opt/homebrew/bin/rtk /usr/local/bin/rtk "$HOME/.cargo/bin/rtk"; do
+    case "$ba_c" in /*) if [ -x "$ba_c" ]; then ba_r=$ba_c; break; fi ;; esac
+  done
+  [ -n "$ba_r" ] || { ba_key "$ba_i" "skipped rtk_missing"; return; }
+  ba_f="$HOME/.config/agents-manager/agy-rtk"
+  ba_d=$(dirname "$ba_f")
+  if [ -L "$ba_d" ] || [ -L "$ba_f" ]; then ba_key "$ba_i" "skipped symlink"; return; fi
+  if [ -f "$ba_f" ] && [ "$(head -n 1 "$ba_f" 2>/dev/null)" = "$ba_r" ]; then ba_key "$ba_i" present; return; fi
+  mkdir -p "$ba_d" 2>/dev/null || { ba_key "$ba_i" "skipped write_failed"; return; }
+  ba_tmp=$(mktemp "$ba_d/.am-baseline.XXXXXX" 2>/dev/null) || { ba_key "$ba_i" "skipped write_failed"; return; }
+  printf '%s\n' "$ba_r" > "$ba_tmp" 2>/dev/null && chmod 600 "$ba_tmp" 2>/dev/null || { rm -f "$ba_tmp"; ba_key "$ba_i" "skipped write_failed"; return; }
+  if [ -f "$ba_f" ] && ! ba_backup agy/rtk-rewrite "$ba_f"; then
+    rm -f "$ba_tmp"
+    ba_stop=1
+    printf 'AM_BA error backup_failed\n'
+    ba_key "$ba_i" "skipped backup_failed"
+    return
+  fi
+  if mv -f "$ba_tmp" "$ba_f" 2>/dev/null; then ba_key "$ba_i" applied; else rm -f "$ba_tmp"; ba_key "$ba_i" "skipped write_failed"; fi
+}

@@ -32,7 +32,7 @@ func TurnEchoTexts(ctx context.Context, store *db.CoreStore, turnID ports.TurnID
 		for rows.Next() {
 			var m userMessage
 			var att, rep sql.NullString
-			if err := rows.Scan(&m.content, &att, &rep); err != nil {
+			if err := rows.Scan(db.StrictDests(&m.content, &att, &rep)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -56,7 +56,7 @@ func TurnEchoTexts(ctx context.Context, store *db.CoreStore, turnID ports.TurnID
 		}
 		var delivered sql.NullString
 		if prompt.Next() {
-			if err := prompt.Scan(&delivered); err != nil {
+			if err := prompt.Scan(db.StrictDests(&delivered)...); err != nil {
 				prompt.Close()
 				return err
 			}

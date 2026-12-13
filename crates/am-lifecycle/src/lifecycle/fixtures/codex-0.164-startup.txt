@@ -1,3 +1,0 @@
->_ OpenAI Codex (v0.164.0)
-   ~/project/agents-manager
-  permissions: YOLO mode

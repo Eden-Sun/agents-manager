@@ -27,6 +27,7 @@ type Env struct {
 	Holds    *intents.Holds
 	Late     *lateproof.Service
 	KeepWarm prompt.KeepWarm
+	Config   ports.ConfigReader
 	Ext      func() Ext
 	Fast     bool
 }
@@ -113,7 +114,7 @@ func Build(env Env) (*Wiring, error) {
 	if w.Queue, err = queue.New(queue.Deps{
 		Store: env.Store, Locks: rt.BotLock, Clock: rt.Clock, Tasks: rt.BgTasks, BootID: env.BootID,
 		Messages: msgs, Status: msgs, Maintenance: maint, Gates: queueGates{w}, Delivery: queueDelivery{w},
-		Owed: lazyOwed{w}, After: afterDelivery{w}, Runs: runHooks{w}, Quota: quotaHold{w},
+		Owed: lazyOwed{w}, After: afterDelivery{w}, Runs: runHooks{w}, Quota: quotaHold{w}, Config: env.Config,
 	}); err != nil {
 		return nil, err
 	}
@@ -171,7 +172,7 @@ func Build(env Env) (*Wiring, error) {
 		Handoffs: handoffs{w}, Wake: idleWake{w}, Attach: attachments{w}, Reply: replyComposer{w}, AgyInsert: w.AgyInsert,
 		KeepWarm: env.KeepWarm, Busy: w.Busy, Flush: w.Queue, SendNowCfg: sendNowConfig{w}, AgyBusy: agyBusy{w},
 		ResumeGate: resumeGate{w}, Grace: bridge, Draft: composerDraft{w}, Steer: w.Steerer, Delivery: deliveryExec{w},
-		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w},
+		SendNow: w.SendNow, Watch: watchers{w}, Images: agyImages{w}, Config: env.Config, Clock: rt.Clock,
 	}); err != nil {
 		return nil, err
 	}

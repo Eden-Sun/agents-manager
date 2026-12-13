@@ -155,7 +155,7 @@ func TestOnlyCodexDeliveriesAreCountedAsCodexEvidence(t *testing.T) {
 }
 
 func TestAgyClearingStopsWhenTheBoxIsNoLongerShown(t *testing.T) {
-	text := rustFixture(t, "agy-mid.sent.txt")
+	text := fixture(t, "agy-mid.sent.txt")
 	r, _ := agyRig(t)
 	r.lp.dropHeadOver = 100
 	r.lp.onKey = func(lp *livePane, k string) bool {

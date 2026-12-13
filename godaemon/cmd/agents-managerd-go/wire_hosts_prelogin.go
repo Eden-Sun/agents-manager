@@ -97,7 +97,7 @@ func (l loginInstaller) outcome(ctx context.Context, id string) (status, result 
 			return sql.ErrNoRows
 		}
 		var text sql.NullString
-		err = rows.Scan(&status, &text)
+		err = rows.Scan(db.StrictDests(&status, &text)...)
 		result = text.String
 		return err
 	})

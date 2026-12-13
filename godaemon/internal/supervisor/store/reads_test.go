@@ -2,9 +2,7 @@ package store
 
 import (
 	"context"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -230,34 +228,8 @@ func TestDecisionStatusMapsEveryKnownDecision(t *testing.T) {
 	}
 }
 
-func TestTheReadSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"inboxSQL":                inboxSQL,
-		"openInboxSQL":            openInboxSQL,
-		"ackInboxSQL":             ackInboxSQL,
-		"approvalsSQL":            approvalsSQL,
-		"leasesSQL":               leasesSQL,
-		"approvalDecisionsSQL":    approvalDecisionsSQL,
-		"approvalDecisionsForSQL": approvalDecisionsForSQL,
-		"pruneHandledTemplate":    pruneHandledTemplate,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
-	}
-	for _, want := range []string{
-		`pub const PRUNE_HANDLED_AFTER_SECS: i64 = 60 * 24 * 3600;`,
-		`pub const PRUNABLE_KINDS: [&str; 3] = ["health_changed", "ops_alert", "bot_request"];`,
-	} {
-		if !strings.Contains(rust, want) {
-			t.Errorf("constant drifted from store.rs: %s", want)
-		}
-	}
+func TestPruneHandledConstants(t *testing.T) {
+	t.Parallel()
 	if PruneHandledAfterSecs != 60*24*3600 || PrunableKinds != [3]string{"health_changed", "ops_alert", "bot_request"} {
 		t.Error("Go constants drifted")
 	}

@@ -33,7 +33,7 @@ func CheckpointSession(ctx context.Context, s *db.CoreStore, runID string, l Loc
 			return errors.New("run 不見了")
 		}
 		var sid, path sql.NullString
-		if err := rows.Scan(&sid, &path); err != nil {
+		if err := rows.Scan(db.StrictDests(&sid, &path)...); err != nil {
 			return err
 		}
 		if sid.Valid && path.Valid && sid.String == l.SessionID {
@@ -57,7 +57,7 @@ func LocateRecorded(ctx context.Context, s *db.CoreStore, botID string) (Located
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&runID, &sid, &path); err != nil {
+			if err := rows.Scan(db.StrictDests(&runID, &sid, &path)...); err != nil {
 				return err
 			}
 		}

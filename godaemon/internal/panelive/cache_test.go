@@ -1,8 +1,6 @@
 package panelive
 
 import (
-	"os"
-	"strings"
 	"testing"
 	"time"
 )
@@ -43,12 +41,8 @@ func TestOnlyAReadOnlyVerdictIsReusedAndOnlyWithinTheTTL(t *testing.T) {
 	}
 }
 
-func TestTheTTLMatchesTheRustShell(t *testing.T) {
-	b, err := os.ReadFile("../../../daemon/src/shell.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "const LIVE_TTL: std::time::Duration = std::time::Duration::from_secs(3);") || TTL != 3*time.Second {
-		t.Fatal("LIVE_TTL drifted")
+func TestTTLIsThreeSeconds(t *testing.T) {
+	if TTL != 3*time.Second {
+		t.Fatal("TTL changed")
 	}
 }

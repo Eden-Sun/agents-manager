@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -983,41 +982,9 @@ func TestAFailedEchoReadIsAnError(t *testing.T) {
 	}
 }
 
-func TestShellSourceMatchesTheRustModuleVerbatim(t *testing.T) {
-	collapse := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	read := func(path string) string {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return collapse(string(b))
-	}
-	shell := read("../../../../daemon/src/shell.rs")
-	for _, s := range []string{
-		`"` + sqlTrackedPane + `"`,
-		`pub const MAX_PER_HOST: usize = 8;`,
-		`pub const MAX_TEXT_BYTES: usize = 256 * 1024;`,
-		`pub const MAX_KEYS: usize = 64;`,
-		`const MAX_KEY_LEN: usize = 32;`,
-		`const SHELL_LABEL: &str = "shell";`,
-		`const LIVE_TTL: std::time::Duration = std::time::Duration::from_secs(3);`,
-		`const ECHO_LINES: u32 = 200;`,
-		`"` + msgReadOnly + `"`,
-		`"這顆 pane 在 listen {list}，只能看不能打字（送 Ctrl-C 就是把它關掉）"`,
-		`"` + msgStateUnknown + `"`,
-		`"` + msgAgentPane + `"`,
-		`LcError::conflict("too_many_shells", json!({"host": host, "max": MAX_PER_HOST}))`,
-		`["visible", "recent", "recent_unwrapped", "detection"]`,
-		`"text is too long ({} bytes, max {MAX_TEXT_BYTES})"`,
-		`"too many keys ({}, max {MAX_KEYS})"`,
-	} {
-		if !strings.Contains(shell, collapse(s)) {
-			t.Errorf("shell.rs drifted: %s", s)
-		}
-	}
-	base := read("../../../../crates/am-base/src/db.rs")
-	if want := `"SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY position, created_at"`; !strings.Contains(base, want) ||
-		sqlLiveProjects != strings.Replace(strings.Trim(want, `"`), "*", "host, path, workspace_id", 1) {
+func TestLiveProjectsSQL(t *testing.T) {
+	t.Parallel()
+	if sqlLiveProjects != "SELECT host, path, workspace_id FROM projects WHERE deleted_at IS NULL ORDER BY position, created_at" {
 		t.Errorf("live_projects drifted: %s", sqlLiveProjects)
 	}
 }

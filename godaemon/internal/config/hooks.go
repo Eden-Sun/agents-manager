@@ -15,8 +15,8 @@ func (noHooks) AuditExternalChange(context.Context, string, Config, Config) {}
 func (noHooks) AuditWrite(context.Context, string, Config, Config)          {}
 
 func (s *Store) SetHooks(h Hooks) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.lock()
+	defer s.unlock()
 	if h == nil {
 		h = noHooks{}
 	}

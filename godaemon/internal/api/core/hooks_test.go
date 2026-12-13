@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -153,15 +152,6 @@ func TestAHookBodyGoCannotMirrorGoesToRustAndNeedsNoUIToken(t *testing.T) {
 }
 
 func TestTheHookBotReadMatchesTheSchema(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/runners/hookrecv.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"unknown bot or bad token"`, `"bot deleted"`, `"provider_mismatch", "bot_kind": bot.kind, "provider": provider`, `"not persisted"`, `"stored": accepted.is_new()`} {
-		if !strings.Contains(string(src), want) {
-			t.Fatalf("hookrecv.rs no longer has %s", want)
-		}
-	}
 	e := newEnv(t)
 	if b := readHookBot(context.Background(), e.store, "gone"); !b.Found || !b.Deleted || b.Kind != "claude" || b.Token != "tok" {
 		t.Fatalf("%+v", b)

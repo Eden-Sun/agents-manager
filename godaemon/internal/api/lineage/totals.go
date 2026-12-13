@@ -39,7 +39,7 @@ type TokenWriter struct{ RW *sql.DB }
 func (w TokenWriter) RecordRolloutTokens(ctx context.Context, botID, sessionID string, total promptcache.CodexTotalUsage, contextTokens int64) error {
 	return db.WithWriteTx(ctx, w.RW, func(tx *sql.Tx) error {
 		var projectID string
-		err := tx.QueryRowContext(ctx, "SELECT project_id FROM bots WHERE id = ?", botID).Scan(&projectID)
+		err := tx.QueryRowContext(ctx, "SELECT project_id FROM bots WHERE id = ?", botID).Scan(db.StrictDests(&projectID)...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
