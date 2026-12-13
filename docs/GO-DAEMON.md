@@ -258,7 +258,7 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 - `GET /api/upstream-updates`（user 與 bot）：讀 `c.hostUp.watch` 的快照，不觸發抓取。`c.events.runtime` 沒建起來（還有待接的 events 輸入）時沒有巡邏在更新快照，轉 Rust。
 - 連外走 `c.deny`，shadow 下 changelog 一律回抓取失敗；live 的 HTTP port 由 P4 接。
 - `c.updates.changelog` 是唯一一份快取，上游巡邏的 `CodexChangelog` 與這條路由共用；changelog 翻譯（M3b）也用它的 `Fetch`／`TargetSections`／`Lookup`。
-- 迴圈 `upstream-refresh` 訂閱 `c.bus`，收到 `kind_prefs_changed` 就跑 `Runner.RefreshNow`。`prefs` 群組的事件目前由 `deps.EmitAfterCommit` 送到 Rust，不進 `c.bus`，所以要等 emitter 改接 `c.bus` 才會觸發；在那之前由 Rust 收到事件後自己重算。
+- 迴圈 `upstream-refresh` 訂閱 `c.bus`，收到 `kind_prefs_changed` 就跑 `Runner.RefreshNow`。`publishWS()` 之後 `prefs` 群組的 `deps.EmitAfterCommit` 走 `deps.Emitter.Local` 進 `c.bus`，對應 Rust 寫入 kind prefs 後的 `upstream_update::refresh_now`；其他事件不觸發重算（`upstream_refresh_kind_prefs_test.go`）。
 
 ### ai-api
 
