@@ -44,6 +44,7 @@ import {
   toBotLimitHit,
   toRun,
   toTurn,
+  mergeBotPatch,
   unwrap,
   isRec,
   bool,
@@ -56,7 +57,7 @@ import { getTimeZone } from '../api/timeZone'
 import { DEFAULT_USER_TIME_ZONE } from '../lib/timeZone'
 import { DRAFT_REASON_TEXT, draftBlockFrom, draftBlockFromSnapshot, draftIsGone, draftIsStale, markDraftBusy, pruneStaleDrafts, type ComposerDraftBlock, type DraftRequest } from './composerDraft'
 import { PREVIEW_OFF, toPreviewEvent, type Preview } from '../api/preview'
-import type { ReplyQuote, Bot, BotKind, RestartBatch, MemSnapshot, Host, HerdrVersion, HostBaseline, HostResult, HostShell, Identity, IdentityStatusMap, Lamp, Message, ModelInfo, NewBotInput, NewHostInput, NewIdentityInput, NewProjectInput, PatchBotInput, PatchProjectInput, Project, QuotaMap, Run, TerminalFormat, TerminalSource, ToolMap, Turn, TurnDelivery, ModelRemap } from '../api/types'
+import type { ReplyQuote, Bot, BotKind, RestartBatch, MemSnapshot, Host, HerdrVersion, HostBaseline, HostResult, HostShell, Identity, IdentityStatusMap, Lamp, Message, ModelInfo, NewBotInput, NewHostInput, NewIdentityInput, NewProjectInput, PatchBotInput, PatchBotResult, PatchProjectInput, Project, QuotaMap, Run, TerminalFormat, TerminalSource, ToolMap, Turn, TurnDelivery, ModelRemap } from '../api/types'
 import type { ProjectPane } from '../api'
 import { joinRunningBatch, reconcileBatch, restartProgress } from './restartBatch'
 import { cliUpdateDone, cliUpdateDoneMany, cliUpdateProgressMany, reconcileCliUpdates, updateChainDone, type CliUpdate } from './cliUpdate'
@@ -1942,7 +1943,12 @@ export const useStore = create<StoreState>((set, get) => {
       } else if (res.message) {
         get().notify('info', res.message)
       }
-      await get().refreshState()
+      set((s) => ({
+        bots: s.bots.map((b) => (b.id === botId ? applyLocalBotPatch(b, input, res) : b)),
+      }))
+      if (get().socket !== 'open') {
+        await get().refreshState()
+      }
     })
     return out
   },
@@ -3458,9 +3464,41 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       void get().refreshState()
       return
     }
-    case 'bot_changed':
+    case 'bot_changed': {
+      if (isRec(data)) {
+        const botId = str(pick(data, 'bot_id'))
+        const patch = pick(data, 'patch')
+        if (botId && isRec(patch) && get().bots.some((b) => b.id === botId)) {
+          const projectId = str(pick(data, 'project_id'))
+          const rawClusters = pick(data, 'project_clusters')
+          const projectClusters = isRec(rawClusters) ? rawClusters : null
+          const hasDeputy = 'project_deputy' in data
+          const deputyRaw = pick(data, 'project_deputy')
+          const nextDeputy = isRec(deputyRaw) && str(pick(deputyRaw, 'bot_id'))
+            ? { bot_id: str(pick(deputyRaw, 'bot_id')), after_sec: typeof deputyRaw.after_sec === 'number' ? deputyRaw.after_sec : null }
+            : null
+          if (typeof frame.seq === 'number' && Number.isFinite(frame.seq)) {
+            appliedStateSeq = Math.max(appliedStateSeq, frame.seq)
+          }
+          set((s) => ({
+            bots: s.bots.map((b) => {
+              let next = b.id === botId ? mergeBotPatch(b, patch) : b
+              if (projectId && projectClusters && next.project_id === projectId) {
+                const c = optStr(projectClusters[next.id])
+                if (next.cluster !== c) next = { ...next, cluster: c }
+              }
+              return next
+            }),
+            ...(projectId && hasDeputy
+              ? { projects: s.projects.map((p) => (p.id === projectId ? { ...p, deputy: nextDeputy } : p)) }
+              : {}),
+          }))
+          return
+        }
+      }
       void get().refreshState()
       return
+    }
     case 'composer_draft': {
       const botId = isRec(data) ? str(pick(data, 'bot_id')) : ''
       if (!botId) return
@@ -3475,6 +3513,33 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
     default:
       return
   }
+}
+
+function applyLocalBotPatch(bot: Bot, input: PatchBotInput, res: PatchBotResult): Bot {
+  const next: Bot = { ...bot, needs_restart: res.needs_restart }
+  if (input.name !== undefined) next.name = input.name
+  if (input.role !== undefined) {
+    next.role = input.role
+    if (input.role !== 'specialist') next.track = null
+  }
+  if (input.track !== undefined) next.track = input.track
+  if (input.manager_use !== undefined) next.manager_use = input.manager_use
+  if (res.remapped_model) next.model = res.remapped_model.to
+  else if (input.model !== undefined) next.model = input.model
+  if (input.effort !== undefined) next.effort = input.effort
+  if (input.fast !== undefined) next.fast = input.fast
+  if (input.persona !== undefined) next.persona = input.persona
+  if (input.args !== undefined) next.args = input.args
+  if (input.autostart !== undefined) next.autostart = input.autostart
+  if (input.inject_hooks !== undefined) next.inject_hooks = input.inject_hooks
+  if (input.auto_approve !== undefined) next.auto_approve = input.auto_approve
+  if (input.identity !== undefined) next.identity = input.identity
+  if (input.env !== undefined) next.env = input.env
+  if (input.primary !== undefined) next.primary = input.primary
+  if (input.auto_low_priority !== undefined) next.auto_low_priority = input.auto_low_priority
+  if (input.runtime_override !== undefined) next.runtime_override = input.runtime_override
+  if (res.live_apply?.deferred) next.live_apply_deferred = true
+  return next
 }
 
 function dropPane(set: SetFn, host: string, paneId: string) {

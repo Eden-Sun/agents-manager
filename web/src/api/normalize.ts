@@ -409,6 +409,50 @@ export function toBot(v: unknown, projectId?: string): Bot | null {
   }
 }
 
+export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
+  const next: Bot = { ...bot }
+  if ('name' in v) next.name = str(pick(v, 'name'), bot.name)
+  if ('role' in v) {
+    next.role = v.role === 'manager' || v.role === 'executor' || v.role === 'advisor' || v.role === 'specialist' || v.role === 'scheduler' ? v.role : null
+  }
+  if ('track' in v) next.track = optStr(v.track)
+  if ('runtime_override' in v) next.runtime_override = isRec(v.runtime_override) ? (v.runtime_override as RuntimeSettings) : null
+  if ('manager_use' in v) next.manager_use = v.manager_use === undefined ? true : Boolean(v.manager_use)
+  if ('cluster' in v) next.cluster = optStr(v.cluster)
+  if ('role_pending' in v) next.role_pending = bool(v.role_pending)
+  if ('policy_pending' in v) next.policy_pending = typeof v.policy_pending === 'boolean' ? v.policy_pending : undefined
+  if ('daemon_url_pending' in v) next.daemon_url_pending = bool(v.daemon_url_pending)
+  if ('runtime_role_policy' in v) next.runtime_role_policy = optStr(v.runtime_role_policy)
+  if ('model' in v) next.model = optStr(pick(v, 'model'))
+  if ('effort' in v) next.effort = optStr(pick(v, 'effort'))
+  if ('fast' in v) next.fast = bool(pick(v, 'fast'), false)
+  if ('persona' in v) {
+    const x = pick(v, 'persona')
+    next.persona = typeof x === 'string' && x.trim() ? x : null
+  }
+  if ('args' in v) next.args = arr(pick(v, 'args')).map((a) => str(a))
+  if ('autostart' in v) next.autostart = bool(v.autostart)
+  if ('inject_hooks' in v) next.inject_hooks = bool(v.inject_hooks, true)
+  if ('auto_approve' in v) next.auto_approve = bool(v.auto_approve, true)
+  if ('identity' in v) {
+    const i = pick(v, 'identity')
+    next.identity = typeof i === 'string' && i.trim() ? i : null
+  }
+  if ('env' in v) next.env = envMap(pick(v, 'env'))
+  if ('managed_by' in v) next.managed_by = oneOf<BotManagedBy>(pick(v, 'managed_by'), ['user', 'child'], bot.managed_by)
+  if ('parent_bot_id' in v) next.parent_bot_id = optStr(pick(v, 'parent_bot_id'))
+  if ('primary' in v) next.primary = bool(pick(v, 'primary'))
+  if ('primary_position' in v) {
+    const n = pick(v, 'primary_position')
+    if (typeof n === 'number' && Number.isFinite(n) && n >= 0) next.primary_position = Math.floor(n)
+  }
+  if ('needs_restart' in v) next.needs_restart = bool(pick(v, 'needs_restart'))
+  if ('live_apply_deferred' in v) next.live_apply_deferred = bool(pick(v, 'live_apply_deferred'))
+  if ('share_enabled' in v) next.share_enabled = bool(pick(v, 'share_enabled'))
+  if ('auto_low_priority' in v) next.auto_low_priority = typeof v.auto_low_priority === 'boolean' ? v.auto_low_priority : undefined
+  return next
+}
+
 export function toBotLimitHit(v: unknown): BotLimitHit | null {
   if (!isRec(v)) return null
   const message = v.message

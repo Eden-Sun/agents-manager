@@ -362,7 +362,7 @@ func adoptMember(ctx context.Context, rt *Runtime, id string, p auth.Principal, 
 		}
 		return nil, up(err)
 	}
-	rt.Emit("bot_changed", map[string]any{"bot_id": id})
+	emitBotChanged(settled, rt, id)
 	return map[string]any{"bot_id": id, "member": true, "needs_restart": true}, nil
 }
 

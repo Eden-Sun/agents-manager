@@ -47,6 +47,14 @@ export function roleTitle(role: Bot['role'] | ExpertRole): string {
   return ''
 }
 
+export function shouldShowPendingRoleDot(
+  bot: Pick<Bot, 'role' | 'role_pending' | 'daemon_url_pending'>,
+): boolean {
+  if (!bot.role_pending) return false
+  if (bot.daemon_url_pending) return true
+  return bot.role === 'manager' || bot.role === 'specialist' || bot.role === 'advisor'
+}
+
 export function groupExpertSections<T extends { id: string; role?: Bot['role']; scheduled?: boolean; share_profile?: Bot['share_profile'] }>(items: readonly T[], deputyBotId?: string | null): ExpertSection<T>[] {
   const buckets: Record<ExpertRole, T[]> = {
     manager: [],

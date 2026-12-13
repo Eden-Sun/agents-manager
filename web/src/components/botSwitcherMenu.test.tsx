@@ -40,3 +40,14 @@ test('專家模式：分享 bot 歸「分享用」分段，排在執行者之後
   assert.ok(html.indexOf('分享用') < html.indexOf('two'))
   assert.ok(html.indexOf('one') < html.indexOf('分享用'))
 })
+
+test('專家模式：執行者 role_pending 不掛重複「執」標籤，專家 role_pending 改用小黃點提示', () => {
+  const expert = { ...project, mode: 'expert' } as Project
+  const members = [
+    { ...bots[0], role: 'executor', role_pending: true },
+    { ...bots[1], role: 'specialist', track: 'infra', role_pending: true },
+  ] as Bot[]
+  const html = renderToStaticMarkup(<BotSwitcherMenu groups={[{ project: expert, bots: members }]} onPick={() => {}} />)
+  assert.doesNotMatch(html, /bot-role-tag/, '選單分段列上不掛重複角色文字標籤')
+  assert.equal((html.match(/bot-role-pending-dot/g) ?? []).length, 1, '只有影響分派的專家保留待套用黃點')
+})
