@@ -14,6 +14,7 @@ type Param struct {
 	opt      **string
 	i64      **int64
 	u64      **uint64
+	u32      **uint32
 	flag     **bool
 }
 
@@ -22,6 +23,7 @@ func Default(name string, dst *string) Param    { return Param{name: name, text:
 func Option(name string, dst **string) Param    { return Param{name: name, opt: dst} }
 func OptionI64(name string, dst **int64) Param  { return Param{name: name, i64: dst} }
 func OptionU64(name string, dst **uint64) Param { return Param{name: name, u64: dst} }
+func OptionU32(name string, dst **uint32) Param { return Param{name: name, u32: dst} }
 func OptionBool(name string, dst **bool) Param  { return Param{name: name, flag: dst} }
 
 func isHex(c byte) bool {
@@ -145,6 +147,16 @@ func (p Param) set(v string) string {
 			return p.name + ": " + why
 		}
 		*p.u64 = &n
+	case p.u32 != nil:
+		n, why := parseU64(v)
+		if why == "" && n > math.MaxUint32 {
+			why = "number too large to fit in target type"
+		}
+		if why != "" {
+			return p.name + ": " + why
+		}
+		small := uint32(n)
+		*p.u32 = &small
 	case p.flag != nil:
 		if v != "true" && v != "false" {
 			return p.name + ": provided string was not `true` or `false`"

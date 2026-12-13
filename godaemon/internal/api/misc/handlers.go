@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 )
@@ -321,11 +322,10 @@ func makeDir(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 }
 
 func getAttachment(w http.ResponseWriter, r *http.Request, d deps.Deps) {
-	id := r.PathValue("id")
-	if !utf8.ValidString(id) || id == "" {
-		deps.Proxy(w, r)
+	if !axumbody.Path(w, r, "id") {
 		return
 	}
+	id := r.PathValue("id")
 	mimeType, data, generated, err := readAttachmentForPreview(r.Context(), d.DB, d.DataDir, id)
 	if err != nil {
 		slog.Warn("attachment read failed", "attachment", id, "error", err)

@@ -2,13 +2,13 @@ package github
 
 import (
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	gh "github.com/Eden-Sun/agents-manager/godaemon/internal/github"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -44,9 +44,12 @@ type endpoint func(r *http.Request, d *gh.Detector, projectID string) (body any,
 
 func serve(ep endpoint) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !axumbody.Path(w, r, "id") {
+			return
+		}
 		d := detector.Load()
 		projectID := r.PathValue("id")
-		if d == nil || !utf8.ValidString(projectID) {
+		if d == nil {
 			deps.Proxy(w, r)
 			return
 		}
@@ -90,42 +93,20 @@ type query struct {
 	refresh        bool
 }
 
-func parseQuery(r *http.Request) (query, bool) {
+func parseQuery(r *http.Request) (query, *gh.Error) {
 	out := query{limit: defaultLimit}
-	vals, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return out, false
-	}
-	one := func(name string) (*string, bool) {
-		v := vals[name]
-		switch {
-		case len(v) == 0:
-			return nil, true
-		case len(v) > 1 || !utf8.ValidString(v[0]):
-			return nil, false
-		}
-		return &v[0], true
-	}
-	var limit, refresh *string
-	for _, f := range []struct {
-		name string
-		dst  **string
-	}{{"state", &out.state}, {"limit", &limit}, {"q", &out.q}, {"refresh", &refresh}, {"repo", &out.repo}} {
-		v, ok := one(f.name)
-		if !ok {
-			return out, false
-		}
-		*f.dst = v
+	var limit *uint32
+	var refresh *string
+	rej := axumjson.DecodeQuery(r, axumjson.Option("state", &out.state), axumjson.OptionU32("limit", &limit), axumjson.Option("q", &out.q),
+		axumjson.Option("refresh", &refresh), axumjson.Option("repo", &out.repo))
+	if rej.Status != 0 {
+		return out, &gh.Error{Kind: gh.ErrBad, Msg: rej.Message}
 	}
 	if limit != nil {
-		n, err := strconv.ParseUint(*limit, 10, 32)
-		if err != nil {
-			return out, false
-		}
-		out.limit = uint32(n)
+		out.limit = *limit
 	}
 	out.refresh = flag(refresh)
-	return out, true
+	return out, nil
 }
 
 func flag(v *string) bool {
@@ -158,9 +139,9 @@ func refresh(r *http.Request, d *gh.Detector, projectID string) (any, *gh.Error,
 }
 
 func submodules(r *http.Request, d *gh.Detector, projectID string) (any, *gh.Error, bool) {
-	q, ok := parseQuery(r)
-	if !ok {
-		return nil, nil, true
+	q, e := parseQuery(r)
+	if e != nil {
+		return nil, e, false
 	}
 	p, e := d.LiveProject(r.Context(), projectID)
 	if e != nil {
@@ -174,9 +155,9 @@ func submodules(r *http.Request, d *gh.Detector, projectID string) (any, *gh.Err
 }
 
 func issues(r *http.Request, d *gh.Detector, projectID string) (any, *gh.Error, bool) {
-	q, ok := parseQuery(r)
-	if !ok {
-		return nil, nil, true
+	q, e := parseQuery(r)
+	if e != nil {
+		return nil, e, false
 	}
 	state := orEmpty(q.state)
 	if strings.TrimSpace(state) == "" {
@@ -191,9 +172,9 @@ func issue(r *http.Request, d *gh.Detector, projectID string) (any, *gh.Error, b
 	if err != nil {
 		return nil, nil, true
 	}
-	q, ok := parseQuery(r)
-	if !ok {
-		return nil, nil, true
+	q, e := parseQuery(r)
+	if e != nil {
+		return nil, e, false
 	}
 	body, e := d.GetIssue(r.Context(), projectID, orEmpty(q.repo), number)
 	return body, e, false

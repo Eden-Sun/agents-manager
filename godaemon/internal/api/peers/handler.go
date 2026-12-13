@@ -3,12 +3,12 @@ package peers
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -95,34 +95,24 @@ func init() {
 }
 
 func serve(w http.ResponseWriter, r *http.Request) {
+	if !axumbody.Path(w, r, "id") {
+		return
+	}
+	var forTrack *string
+	if !axumbody.Query(w, r, axumjson.Option("for", &forTrack)) {
+		return
+	}
 	d := current.Load()
-	projectID := r.PathValue("id")
-	forTrack, ok := forQuery(r.URL.RawQuery)
-	if d == nil || !utf8.ValidString(projectID) || !ok {
+	if d == nil {
 		deps.Proxy(w, r)
 		return
 	}
-	body, e := d.list(r.Context(), projectID, forTrack)
+	body, e := d.list(r.Context(), r.PathValue("id"), forTrack)
 	if e != nil {
 		writeJSON(w, e.Status, e.Body)
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
-}
-
-func forQuery(raw string) (*string, bool) {
-	vals, err := url.ParseQuery(raw)
-	if err != nil {
-		return nil, false
-	}
-	v := vals["for"]
-	switch {
-	case len(v) == 0:
-		return nil, true
-	case len(v) > 1 || !utf8.ValidString(v[0]):
-		return nil, false
-	}
-	return &v[0], true
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
