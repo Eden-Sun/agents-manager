@@ -1,7 +1,15 @@
 import { msg, t, tr } from '../lib/i18n'
 
-export type BotKind = 'claude' | 'codex' | 'grok' | 'agy' | 'muse' | 'claude-api' | 'openai-api'
-export const BOT_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy', 'muse']
+export type BotKind = 'claude' | 'codex' | 'grok' | 'agy' | 'muse' | 'muse-claude' | 'claude-api' | 'openai-api'
+export const BOT_KINDS: readonly BotKind[] = ['claude', 'codex', 'grok', 'agy', 'muse', 'muse-claude']
+
+export function harnessKind(kind: BotKind | string | null | undefined): BotKind {
+  return kind === 'muse-claude' ? 'claude' : (kind as BotKind)
+}
+
+export function isClaudeHarness(kind: BotKind | string | null | undefined): boolean {
+  return harnessKind(kind) === 'claude'
+}
 export const API_BOT_KINDS: readonly BotKind[] = ['claude-api', 'openai-api']
 export const CREATABLE_KINDS: readonly BotKind[] = [...BOT_KINDS, ...API_BOT_KINDS]
 export const API_BOT_KIND: BotKind = 'claude-api'
@@ -802,7 +810,8 @@ export function effortShort(level: string): string {
 export const AGY_DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 
 export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
-  claude: ['haiku', 'sonnet', 'claude-opus-5-5', 'fable', 'muse-ember-1.1-api'],
+  claude: ['haiku', 'sonnet', 'claude-opus-5-5', 'fable'],
+  'muse-claude': ['muse-ember-1.1-api'],
   'claude-api': ['claude-opus-5-5', 'claude-fable-5-2'],
   'openai-api': ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
   codex: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra'],

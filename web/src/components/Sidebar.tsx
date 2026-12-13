@@ -697,6 +697,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
     setKind(k)
     setIdentity('')
     setModel(null)
+    if (k === 'muse-claude') setModel('muse-ember-1.1-api')
     setEffort(null)
     setFast(false)
     if (!nameTouched.current && pid) setName(uniqueBotName(k, pid, bots))

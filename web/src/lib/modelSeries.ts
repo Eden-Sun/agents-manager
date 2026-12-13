@@ -108,7 +108,7 @@ export function ensureCurrentModel(
     display_name: model,
     description: '',
     is_default: false,
-    default_effort: defaultModel?.default_effort ?? (kind === 'muse' ? 'high' : null),
+    default_effort: defaultModel?.default_effort ?? (kind === 'muse' || kind === 'muse-claude' ? 'high' : null),
     efforts: defaultEfforts,
     service_tiers: [],
   }

@@ -1,4 +1,4 @@
-import { ApiError, type Bot, type Message, type Run } from '../api/types'
+import { ApiError, isClaudeHarness, type Bot, type Message, type Run } from '../api/types'
 import { t } from './i18n'
 import { humanMessage, plainErrMsg } from './errText'
 
@@ -6,7 +6,7 @@ export function canOfferRewind(msg: Message, bot: (Pick<Bot, 'kind' | 'herdr_ses
   if (!bot || msg.role !== 'user' || msg.rewound_at) return false
   if (bot.herdr_session === 'default') return false
   if (bot.kind === 'agy') return bot.inject_hooks === true
-  return bot.kind === 'claude'
+  return isClaudeHarness(bot.kind)
 }
 
 export function rewindBlocked(run: Pick<Run, 'state' | 'agent_status'> | null | undefined): string | null {

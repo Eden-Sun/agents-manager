@@ -206,12 +206,13 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
   const rolePolicy = project.role_policy?.[role] ?? {}
 
   const suggestedEffort = useMemo(() => {
+    if (kind === 'muse-claude') return null
     if (role === 'manager') return 'high'
     if (role === 'advisor') return 'high'
     if (role === 'specialist') return 'medium'
     if (role === 'executor') return 'low'
     return null
-  }, [role])
+  }, [kind, role])
 
   const nameOk = isValidBotName(name.trim())
   const apiKind = isApiKind(kind)
@@ -381,6 +382,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                     modelTouched.current = true
                     setKind(k)
                     setModel(null)
+                    if (k === 'muse-claude') setModel('muse-ember-1.1-api')
                     if (!effortTouched.current) {
                       setEffort(null)
                     }

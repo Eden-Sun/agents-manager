@@ -19,7 +19,7 @@ import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { BotKind, KindQuota, Message, QuotaWindow, StatusInfo } from '../api/types'
-import { quotaKey } from '../api/types'
+import { isClaudeHarness, quotaKey } from '../api/types'
 import { codexHeaderEffort, headerEffortLabel } from '../lib/headerEffort'
 import { compactThreshold } from '../lib/contextLimit'
 import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
@@ -821,7 +821,7 @@ function Composer({
   const abandonTurn = useStore((s) => s.abandonTurn)
   const interruptBot = useStore((s) => s.interruptBot)
   const abortBot = useStore((s) => s.abortBot)
-  const isClaude = useStore((s) => s.bots.find((b) => b.id === botId)?.kind === 'claude')
+  const isClaude = useStore((s) => isClaudeHarness(s.bots.find((b) => b.id === botId)?.kind as BotKind))
   const botKind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind)
   const runWorking = useStore((s) => s.runs[botId]?.agent_status === 'working')
   const sendNowSupported = useStore((s) => s.runs[botId]?.send_now_supported === true)
@@ -1347,7 +1347,7 @@ function useContextReading(botId: string, status: StatusInfo | null, text: strin
       ? (solCtx?.pct ?? null)
       : status?.context_unknown
         ? null
-        : kind === 'claude' && usedTokens !== null && windowSize !== null && windowSize > 0
+        : isClaudeHarness(kind) && usedTokens !== null && windowSize !== null && windowSize > 0
           ? pctOf(usedTokens, windowSize)
           : (fields?.contextUsedPct ?? status?.context_used_pct ?? (usedTokens !== null && windowSize !== null && windowSize > 0 ? (usedTokens / windowSize) * 100 : null))
   const ctxDetail = limit !== null
@@ -1488,7 +1488,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       if (!b) return null
       const r = s.runs[b.id] ?? null
       if (r?.status && b.kind !== 'agy') return r.status
-      if (b.kind === 'claude') return null
+      if (isClaudeHarness(b.kind)) return null
       const host = projectHostName(s, b.project_id)
       const liveIdentity = runtimeIdentity(r)
       const identity = liveIdentity === undefined ? b.identity : liveIdentity
