@@ -375,8 +375,12 @@ type RemoteObserve struct {
 
 func (c *Client) SetRelay(r *Relay) {
 	c.cfgMu.Lock()
-	defer c.cfgMu.Unlock()
+	old := c.relay
 	c.relay = r
+	c.cfgMu.Unlock()
+	if old != nil && old != r {
+		go old.Close()
+	}
 }
 
 func (c *Client) SetObserveProgram(program string) {
