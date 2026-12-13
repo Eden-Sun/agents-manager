@@ -2,11 +2,13 @@ package preview
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -22,6 +24,8 @@ const (
 	MaxCandidates          = 20
 	tailLines              = 40
 )
+
+const maxPackageJSONBytes = 1 << 20
 
 var configNames = [4]string{"vite.config.ts", "vite.config.mts", "vite.config.js", "vite.config.mjs"}
 
@@ -474,11 +478,16 @@ func ParseDevScript(raw string) (string, bool) {
 }
 
 func readDevScript(dir string) (string, bool) {
-	b, err := os.ReadFile(joinPath(dir, "package.json"))
+	f, err := os.OpenFile(joinPath(dir, "package.json"), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", false
 	}
-	if !utf8Valid(b) {
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxPackageJSONBytes+1))
+	if err != nil || len(b) > maxPackageJSONBytes || !utf8Valid(b) {
 		return "", false
 	}
 	return ParseDevScript(string(b))
