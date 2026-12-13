@@ -109,3 +109,29 @@ func TestARunExitWhoseHostCannotBeReadLeavesTheWatcher(t *testing.T) {
 		t.Fatal("torn down")
 	}
 }
+
+func TestOnlyTheExitThatWroteExitedReportsItsProof(t *testing.T) {
+	e := newEnv(t)
+	_, proof := exit(e)
+	if !slices.Equal(e.f.exited, []string{"r:pane exited:live:" + proof.At}) {
+		t.Fatal(e.f.exited)
+	}
+	exit(e)
+	if len(e.f.exited) != 1 {
+		t.Fatal("an exit that found the run already ended must not report", e.f.exited)
+	}
+
+	e = newEnv(t)
+	e.exec("UPDATE runs SET state='stopping'")
+	_, proof = exit(e)
+	if !slices.Equal(e.f.exited, []string{"r:pane exited:stopping:" + proof.At}) {
+		t.Fatal(e.f.exited)
+	}
+
+	e = newEnv(t)
+	e.exec("CREATE TRIGGER refuse BEFORE UPDATE OF state ON runs WHEN NEW.state='exited' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END")
+	exit(e)
+	if len(e.f.exited) != 0 {
+		t.Fatal("an exit that was not recorded must not report", e.f.exited)
+	}
+}

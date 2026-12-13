@@ -3209,6 +3209,12 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 
 - 未接線：`cmd` 沒有呼叫 `goneburst.New`，Go 的 run 收尾路徑也沒有呼叫 `AfterExit`／`AfterSweep`，所以目前 Go daemon 不會推這則告警。Rust 的呼叫點是 `daemon/src/app_ports_p8.rs` 的 `mark_run_exited`（`lifecycle::mark_run_exited_proved` 之後 `after_exit`）與 `runners/s6_l.rs` 的 `mark_run_exited`、`sweep_dead_panes`（`after_sweep`）；Go 的對應是 `queue.Service.MarkRunExited` 回傳的 `*ExitProof` 與各個收尾、掃描路徑，要逐一接上。
 
+## 同一台主機大量 agent 不見的告警（#2544，`internal/goneburst`）
+
+對照 Rust `daemon/src/gone_burst.rs`（行為見 SPEC 的 `gone_burst`，#1884）：同一台主機 30 秒內有 3 顆以上不同的頂層 bot 被收成 exited，就由 `Store.Push` 寫一則 `agents_gone_burst` 的 `ops_alert`（網頁推播白名單已有，`internal/webpush`）；從 stopping 收尾的、原因不在 `CountedReasons` 的、落在維護時段（`Store.Spans`）裡的都不算。
+
+- 接線：會計入的每一條收尾路徑（對帳、herdr 事件、定時掃描 `pane gone`、default session、relay watch、刪除與重啟）都經過 `queue.Service.MarkRunExited`，它真的寫下 exited 時把 `ExitProof` 交給 `RunHooks.RunExited`；sendwire 轉給 `Ext.RunExited`，`cmd` 的 `wire_goneburst.go` 接到 `goneburst.Burst.AfterExit`。Rust 另有 `after_sweep`（`sweep_dead_panes`），Go 的定時掃描本來就走 `MarkRunExited`，所以 `AfterSweep` 沒有呼叫點。
+
 ## P3 一次性 Claude API 呼叫與帳本（P3-5i，#2469，`internal/services/ai/claudeapi`）
 
 對應 `daemon/src/claude_api.rs` 的呼叫端（`complete*`、`complete_recorded`、保險絲、記憶體帳本、`spend.jsonl`）。測試對照：`reports/go-p3-5i-test-mapping.tsv`。

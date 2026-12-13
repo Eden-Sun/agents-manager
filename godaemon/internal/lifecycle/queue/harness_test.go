@@ -65,6 +65,7 @@ type fakes struct {
 	failErr   error
 	settles   []string
 	unwatched []string
+	exited    []string
 	statuses  []string
 	flushWake []string
 	autoFlush bool
@@ -226,6 +227,13 @@ func (f *fakes) ScheduleReconcileSettle(run ports.RunID, stuck string) {
 }
 func (f *fakes) UnwatchRunPane(_ context.Context, host ports.HostID, run db.Run) {
 	f.unwatched = append(f.unwatched, host+"/"+*run.PaneID)
+}
+func (f *fakes) RunExited(run ports.RunID, reason string, proof ExitProof) {
+	from := "live"
+	if proof.FromStopping {
+		from = "stopping"
+	}
+	f.exited = append(f.exited, run+":"+reason+":"+from+":"+proof.At)
 }
 
 func (f *fakes) BotStatusChanged(_ context.Context, bot ports.BotID) error {

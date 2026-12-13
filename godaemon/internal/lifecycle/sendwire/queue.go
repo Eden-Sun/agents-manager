@@ -193,6 +193,12 @@ func (h runHooks) UnwatchRunPane(ctx context.Context, host ports.HostID, run db.
 	}
 }
 
+func (h runHooks) RunExited(run ports.RunID, reason string, proof queue.ExitProof) {
+	if exited := h.w.ext().RunExited; exited != nil {
+		exited(run, reason, proof)
+	}
+}
+
 type quotaHold struct{ w *Wiring }
 
 func (q quotaHold) TryLimitHitForBot(ctx context.Context, bot db.Bot) (*quota.LimitHit, error) {

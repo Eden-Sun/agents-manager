@@ -81,6 +81,7 @@ type RunHooks interface {
 	FailInFlightOrOwe(ctx context.Context, run ports.RunID, note string) error
 	ScheduleReconcileSettle(run ports.RunID, stuck string)
 	UnwatchRunPane(ctx context.Context, host ports.HostID, run db.Run)
+	RunExited(run ports.RunID, reason string, proof ExitProof)
 }
 
 type QuotaServices interface {
