@@ -176,7 +176,12 @@ setup() {
     start_daemon src; start_daemon dst
     SRC_PORT=$(cat "$ROOT/src.port"); DST_PORT=$(cat "$ROOT/dst.port")
 
-    cp /bin/sleep "$ROOT/bin/agents-managerd"
+    if command -v cc >/dev/null 2>&1; then
+        printf '#include <unistd.h>\nint main(void) { sleep(300); return 0; }\n' > "$ROOT/bin/fake-sleeper.c"
+        cc -O2 -o "$ROOT/bin/agents-managerd" "$ROOT/bin/fake-sleeper.c" 2>/dev/null || cp /bin/sleep "$ROOT/bin/agents-managerd"
+    else
+        cp /bin/sleep "$ROOT/bin/agents-managerd"
+    fi
     command -v codesign > /dev/null && codesign -s - -f "$ROOT/bin/agents-managerd" 2>/dev/null
     SRC_PID=$(spawn_daemon src); DST_PID=$(spawn_daemon dst)
     export SRC_PID DST_PID

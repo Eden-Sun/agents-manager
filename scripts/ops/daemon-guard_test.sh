@@ -164,8 +164,7 @@ printf '#!/bin/bash\nif [ "${1:-}" = --version ]; then echo "agents-managerd-go 
 chmod +x "$TMP/prev-bin/agents-managerd-go"
 PREV_BIN="$TMP/prev-bin/agents-managerd-go"
 OLD_HASH="$(shasum -a 256 "$PREV_BIN" | cut -c1-16)"
-cp -L "$BIN" "$TMP/dest-bin/agents-managerd-go"
-DEST_BIN="$TMP/dest-bin/agents-managerd-go"
+DEST_BIN="$BIN"
 cat > "$TMP/stub/agm" <<'AGMSTUB'
 #!/bin/bash
 printf '%s' '{"safe":true,"held_leases":[],"unreadable":[],"working":[],"delivering":[],"in_flight":[]}'
