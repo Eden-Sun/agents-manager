@@ -33,6 +33,16 @@ func AgyValidSessionID(s string) bool {
 	return true
 }
 
+func AgyAnnotationsArchived(pbtxt string) bool {
+	for _, line := range strings.Split(pbtxt, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "archived: true" || t == "archived:true" {
+			return true
+		}
+	}
+	return false
+}
+
 func AgyConversationFromLink(link string) (string, bool) {
 	const marker = "/antigravity-cli/conversations/"
 	i := strings.LastIndex(link, marker)

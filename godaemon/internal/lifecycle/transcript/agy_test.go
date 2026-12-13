@@ -148,6 +148,25 @@ func TestAgyOpenConversationsLocalReadsOwnProcessFDs(t *testing.T) {
 	}
 }
 
+func TestAgyAnnotationsArchivedOnlyMatchesTheFieldLine(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want bool
+	}{
+		{"title:\"x\"\narchived: true\n", true},
+		{"archived:true", true},
+		{"title:\"x\"\n", false},
+		{"", false},
+		{"title:\"archived: true\"\n", false},
+		{"archived: false\n", false},
+		{"  archived: true  \n", true},
+	} {
+		if got := AgyAnnotationsArchived(c.in); got != c.want {
+			t.Fatalf("%q: got %v want %v", c.in, got, c.want)
+		}
+	}
+}
+
 func TestAgyTranscriptPathAndRecordedOverride(t *testing.T) {
 	const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 	want := "/h/.gemini/antigravity-cli/brain/" + id + "/.system_generated/logs/transcript_full.jsonl"

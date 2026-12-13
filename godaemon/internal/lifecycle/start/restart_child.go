@@ -170,7 +170,11 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	}
 	if found && lastSID.Valid {
 		sid := lastSID.String
-		if a, why := resumeArgsByKind(bot.Kind, sid); why == "" {
+		a, why := resumeArgsByKind(bot.Kind, sid)
+		if why == "" && s.agyConversationArchived(ctx, *bot, host, sid) {
+			why = "conversation_archived"
+		}
+		if why == "" {
 			resume = &resumePlan{SessionID: sid, Args: a}
 		} else {
 			var failed *string

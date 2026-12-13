@@ -24,6 +24,8 @@ func contextLostReason(why string) string {
 		return "接回去之後，實際回報的對話跟原本要接的不是同一個"
 	case "unsupported_kind":
 		return "這個 CLI 種類不支援接續原生對話"
+	case "conversation_archived":
+		return "上一段 agy 對話已經封存，agy 不再接回封存的對話"
 	}
 	return why
 }
