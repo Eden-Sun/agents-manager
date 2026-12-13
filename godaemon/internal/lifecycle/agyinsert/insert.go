@@ -196,7 +196,7 @@ func (in *Inserter) workedSince(ctx context.Context, run db.Run, conversation st
 		defer rows.Close()
 		for rows.Next() {
 			var t *string
-			if err := rows.Scan(&t); err != nil {
+			if err := rows.Scan(db.StrictDests(&t)...); err != nil {
 				return err
 			}
 			fired = append(fired, t)
@@ -355,7 +355,7 @@ func (in *Inserter) typedByTheUser(ctx context.Context, turnID string) (bool, er
 			}
 			return sql.ErrNoRows
 		}
-		return rows.Scan(&ok)
+		return rows.Scan(db.StrictDests(&ok)...)
 	})
 	return ok, err
 }
@@ -397,7 +397,7 @@ func (in *Inserter) loadSteer(ctx context.Context, bot, requestID string) (*stee
 		defer rows.Close()
 		if rows.Next() {
 			var r steerRecord
-			if err := rows.Scan(&r.turnID, &r.hash, &r.delivery, &r.messageID); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.turnID, &r.hash, &r.delivery, &r.messageID)...); err != nil {
 				return err
 			}
 			out = &r
@@ -432,7 +432,7 @@ func (in *Inserter) firstUserMessage(ctx context.Context, q db.CoreConn, turnID,
 		}
 		return sql.ErrNoRows
 	}
-	return rows.Scan(dest...)
+	return rows.Scan(db.StrictDests(dest...)...)
 }
 
 func (in *Inserter) Insert(ctx context.Context, bot db.Bot, run db.Run, current, queued db.Turn) error {

@@ -262,7 +262,7 @@ func (t *Tracker) ClearForFailedTurn(ctx context.Context, turn ports.TurnID) err
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&run); err != nil {
+			if err := rows.Scan(db.StrictDests(&run)...); err != nil {
 				return err
 			}
 		}
@@ -297,7 +297,7 @@ func (t *Tracker) Restore(ctx context.Context, run db.Run) error {
 		}
 		found := rows.Next()
 		if found {
-			err = rows.Scan(&turn, &notIdleAt)
+			err = rows.Scan(db.StrictDests(&turn, &notIdleAt)...)
 		}
 		if err == nil {
 			err = rows.Err()
@@ -313,7 +313,7 @@ func (t *Tracker) Restore(ctx context.Context, run db.Run) error {
 		}
 		defer steers.Close()
 		if steers.Next() {
-			if err := steers.Scan(&inserted); err != nil {
+			if err := steers.Scan(db.StrictDests(&inserted)...); err != nil {
 				return err
 			}
 		}
@@ -478,7 +478,7 @@ func (t *Tracker) IsHeldStored(ctx context.Context, run db.Run, turn ports.TurnI
 		}
 		defer rows.Close()
 		if found = rows.Next(); found {
-			if err := rows.Scan(&notIdleAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&notIdleAt)...); err != nil {
 				return err
 			}
 		}
