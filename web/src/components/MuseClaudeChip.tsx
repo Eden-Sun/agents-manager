@@ -1,49 +1,10 @@
 import { useEffect, useState } from 'react'
-import { fetchMuseApiSettings, type MuseApiSettings } from '../api/museApi'
+import type { MuseApiSettings } from '../api/museApi'
 import { useT } from '../lib/i18n'
 import { KindGlyph } from './KindTag'
 import { fmtTime } from '../lib/userTime'
+import { museChipVisible } from '../lib/museChip'
 import './balanceQuotaChip.css'
-
-let cached: MuseApiSettings | null | undefined
-let inflight: Promise<MuseApiSettings | null> | null = null
-
-function loadSettings(): Promise<MuseApiSettings | null> {
-  if (cached !== undefined) return Promise.resolve(cached)
-  inflight ??= fetchMuseApiSettings()
-    .then((s) => {
-      cached = s
-      return s
-    })
-    .catch(() => {
-      cached = null
-      return null
-    })
-    .finally(() => {
-      inflight = null
-    })
-  return inflight
-}
-
-export function useMuseApiSettings(): MuseApiSettings | null {
-  const [settings, setSettings] = useState<MuseApiSettings | null>(cached ?? null)
-  useEffect(() => {
-    let alive = true
-    void loadSettings().then((s) => {
-      if (alive) setSettings(s)
-    })
-    return () => {
-      alive = false
-    }
-  }, [])
-  return settings
-}
-
-export function museChipVisible(settings: MuseApiSettings | null): boolean {
-  if (!settings?.enabled || !settings.auto_stop) return false
-  const at = Date.parse(settings.stop_at)
-  return !Number.isNaN(at)
-}
 
 function countdownText(leftMs: number, t: ReturnType<typeof useT>): string {
   if (leftMs <= 0) return t('已到期')
@@ -70,7 +31,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   const title = [
     t('Muse (Claude) 免費期倒數'),
     left > 0
-      ? t('{time} 到期自動停止全部 Muse API bot', { time: fmtTime(settings!.stop_at) })
+      ? t('{time} 到期自動停止全部 Muse API bot', { time: fmtTime(stopAt) })
       : t('已到期：Muse API bot 已自動停止'),
     t('免費期內不計費：已用金額 $0（實際以 Meta 官方帳單為準）'),
   ].join('\n')

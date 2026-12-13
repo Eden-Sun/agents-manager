@@ -43,7 +43,6 @@ test('muse kind：保底模型含 contributor 變體、minimal~max（spark-1.2 �
     'muse-wonder-1.0',
     'muse-wonder-1.0-contributor',
     'muse-ember-1.1',
-    'muse-ember-1.1-api',
     'muse-ember-1.0',
     'muse-spark-1.3',
     'muse-spark-1.3-contributor',

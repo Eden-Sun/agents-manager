@@ -2,7 +2,8 @@ import { BalanceQuotaChip } from './BalanceQuotaChip'
 import { useClaudeBalanceVisible, useGeminiBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
 import { OpenAiBalanceChip } from './OpenAiBalanceChip'
 import { GeminiBalanceChip } from './GeminiBalanceChip'
-import { MuseClaudeChip, museChipVisible, useMuseApiSettings } from './MuseClaudeChip'
+import { MuseClaudeChip } from './MuseClaudeChip'
+import { museChipVisible, useMuseApiSettings } from '../lib/museChip'
 
 export function ApiBalanceGroup() {
   const claude = useClaudeBalanceVisible()
