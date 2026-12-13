@@ -3,7 +3,6 @@ package ledger
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -159,38 +158,5 @@ func TestDigestGroupsAndLines(t *testing.T) {
 	got := DigestLines(DigestGroups{StillDoing: many})
 	if len(got) != 12 || got[10] != "- L10 t10" || got[11] != "…另 2 件" {
 		t.Fatalf("%q", got)
-	}
-}
-
-func TestDeputySQLIsVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../crates/am-base/src/ledger.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	strip := func(s string) string { return strings.Replace(s, "SELECT "+Columns+" ", "SELECT * ", 1) }
-	for _, lit := range []string{
-		`const OPEN_SQL: &str = "` + openSQL + `";`,
-		`sqlx::query_scalar("` + sqlRedirectLinked + `")`,
-		`"` + sqlRedirectInsert + `",`,
-		`"` + strings.Replace(strip(sqlRedirectOpen), openSQL, "{OPEN_SQL}", 1) + `"`,
-		`sqlx::query("` + sqlRedirectUpdate + `")`,
-		`"` + strings.Replace(strip(sqlDigestGroups), openSQL, "{OPEN_SQL}", 1) + `"`,
-		`sqlx::query_scalar("` + sqlNextCode + `")`,
-		`let title = if t.is_empty() { "` + redirectFallback + `".to_string() } else { t };`,
-		`actor: "daemon", action: "redirect", from_owner: Some(manager_id), to_owner: Some(deputy_id), from_status: None, to_status: Some("untriaged"), version: 1`,
-		`actor: "daemon", action: "redirect", from_owner: cur.owner_bot_id.as_deref(), to_owner: Some(deputy_id), from_status: Some(&cur.status), to_status: Some(&cur.status), version`,
-		`const MAX: usize = 10;`,
-		`out.push(format!("…另 {} 件", items.len() - MAX));`,
-		`section("【副已完成且已回覆】", &g.done_replied, &|it| format!("- L{} {}", it.code_no, it.title));`,
-		`section("【副仍在做（承辦仍為副手，主勿重做）】", &g.still_doing, &|it| format!("- L{} {}", it.code_no, it.title));`,
-		`section("【待主接手（請用 agm ledger claim L<no> --expect-version <v> 認領）】", &g.awaiting_claim, &|it| {`,
-		`let next = if it.next_step.is_empty() { String::new() } else { format!("，下一步：{}", it.next_step) };
-        format!("- L{} --expect-version {}：{}{}", it.code_no, it.version, it.title, next)`,
-		`first.chars().take(80).collect()`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("ledger.rs drifted: %s", lit)
-		}
 	}
 }

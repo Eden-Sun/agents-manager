@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,25 +15,6 @@ import (
 var testCtx = db.WithWriteTxBudget(context.TODO(), 30*time.Second)
 
 func ptr(s string) *string { return &s }
-
-func TestSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../crates/am-base/src/launch_rev.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{StampSQL, StampLiveSQL, RunExistsSQL} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("SQL 與 Rust 原始碼不一致：%q", q)
-		}
-	}
-	for _, part := range []string{"0xcbf29ce484222325u64", "0x100000001b3", `"{:016x}"`,
-		"bot.model, bot.effort, bot.fast, bot.persona, serde_json::Value::Null, bot.args_json,", "bot.identity, bot.env(), bot.inject_hooks, bot.auto_approve,"} {
-		if !strings.Contains(string(src), part) {
-			t.Fatalf("launch_rev.rs 的版本公式變了：%q", part)
-		}
-	}
-}
 
 func TestOfHashesTheCanonicalLaunchSettings(t *testing.T) {
 	t.Parallel()

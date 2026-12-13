@@ -1,8 +1,6 @@
 package intents
 
 import (
-	"os"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -73,17 +71,5 @@ func TestAdoptedRestartIntentsHoldUntilTheIntentIsSettled(t *testing.T) {
 	}
 	if err := h.AdoptOpenIntents(f.ctx, nil); err == nil {
 		t.Fatal("unreadable store must surface an error")
-	}
-}
-
-func TestRestartHoldSourceIsTheOneWePorted(t *testing.T) {
-	b, err := os.ReadFile("../../../crates/am-lifecycle/src/lifecycle/restart_hold.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, lit := range []string{`filter(|i| i.kind == "restart")`, `"cannot list open restart intents; queued prompts are unprotected until recovery"`, `*n -= 1;`} {
-		if !strings.Contains(string(b), lit) {
-			t.Errorf("restart_hold.rs drifted: %s", lit)
-		}
 	}
 }

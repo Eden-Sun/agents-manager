@@ -1,7 +1,6 @@
 package expertcluster
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -616,46 +615,11 @@ func TestMissingDepsAreRefused(t *testing.T) {
 	}
 }
 
-func TestSQLIsVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../../daemon/src/expert_cluster.rs")
-	if err != nil {
-		t.Fatal(err)
+func TestDispatchableSQLSuffixes(t *testing.T) {
+	if !strings.HasSuffix(sqlDispatchable, "('claude-api','openai-api')"+sqlDispatchableTail) {
+		t.Error("api_kinds_sql changed")
 	}
-	src := string(b)
-	for name, s := range map[string]string{"sqlMemberBusy": sqlMemberBusy, "sqlRequestGone": sqlRequestGone, "sqlRequestRow": sqlRequestRow, "sqlMoveRequestTarget": sqlMoveRequestTarget} {
-		if !strings.Contains(src, `"`+s+`"`) {
-			t.Errorf("%s drifted from expert_cluster.rs", name)
-		}
-	}
-	if !strings.Contains(src, `concat!("`+sqlDispatchableHead+`", crate::config::api_kinds_sql!(), "`+sqlDispatchableTail+`")`) {
-		t.Error("sqlDispatchable drifted")
-	}
-	cfg, err := os.ReadFile("../../../../crates/am-config/src/lib.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(cfg), "\""+"('claude-api','openai-api')"+"\"") || !strings.HasSuffix(sqlDispatchable, "('claude-api','openai-api')"+sqlDispatchableTail) {
-		t.Error("api_kinds_sql drifted")
-	}
-	base, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(base), `"SELECT * FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at"`) ||
-		!strings.HasSuffix(sqlLiveBotIDs, " FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at") {
-		t.Error("live_bots drifted")
-	}
-	for _, lit := range []string{
-		`format!("cluster {cluster}: sender not found")`,
-		`format!("cluster {cluster}: original cluster identity unavailable; please resubmit")`,
-		`format!("cluster {cluster}: sender may no longer dispatch to clusters")`,
-		`format!("cluster {cluster}: no member the sender may dispatch to")`,
-		`"cluster auto-start failed"`,
-		`a.context_pct.unwrap_or(50.0)`,
-		`for fam in ["haiku", "sonnet", "opus", "fable"]`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("literal drifted: %s", lit)
-		}
+	if !strings.HasSuffix(sqlLiveBotIDs, " FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at") {
+		t.Error("live_bots changed")
 	}
 }

@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -540,51 +538,10 @@ func TestEveryRunningAgentPaneIsObservedButOnlyClaudeAndCodexGetNotices(t *testi
 	}
 }
 
-func TestSQLAndWordingMatchTheRustSources(t *testing.T) {
+func TestWatcherConstants(t *testing.T) {
 	t.Parallel()
-	base, err := os.ReadFile("../../../crates/am-base/src/update_watch.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner, err := os.ReadFile("../../../daemon/src/runners/update_watch.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(base), `"`+sqlLiveBotIDs+`",`) {
-		t.Fatalf("live_bot_ids SQL drifted:\n%s", sqlLiveBotIDs)
-	}
-	for _, want := range []string{
-		"pub const SWEEP: Duration = Duration::from_secs(30);",
-		"pub const DISK_VERSION_TTL: Duration = Duration::from_secs(300);",
-		"pub const RETIRED_KEEP_SECS: i64 = 30 * 60;",
-		`format!("磁碟上已是 {disk}（這個 run 跑的是 {running}）· 重啟套用")`,
-	} {
-		if !strings.Contains(string(base), want) {
-			t.Errorf("am-base update_watch changed: %s", want)
-		}
-	}
-	joined := regexp.MustCompile(`\s+`).ReplaceAllString(string(runner), " ")
-	for _, want := range []string{
-		`"` + sqlSetNotice + `"`,
-		`"update watcher", SWEEP, SWEEP,`,
-		`client.pane_read(&pane, "visible", 60)`,
-		`client.pane_read(&pane, "visible", 80)`,
-		`matches!(b.kind.as_str(), "claude" | "codex" | "grok" | "agy"`,
-		`n.contains("重啟套用") && !n.contains("需安裝")`,
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("runner update_watch changed: %s", want)
-		}
-	}
-	ledger, err := os.ReadFile("../../../crates/am-base/src/release_triage/ledger.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(ledger), `"`+sqlTriageVersions+`"`) {
-		t.Fatal("max_version SQL drifted")
-	}
 	if Sweep != 30*time.Second || DiskVersionTTL != 300*time.Second || RetiredKeepSecs != 1800 {
-		t.Fatal("a constant drifted")
+		t.Fatal("a constant changed")
 	}
 }
 

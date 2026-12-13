@@ -3,9 +3,7 @@ package pendingquestion
 import (
 	"context"
 	"errors"
-	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -420,25 +418,5 @@ func TestTheCheckAfterJevAlwaysReadsTheRemoteFreshWhileTheTailIsCached(t *testin
 	g.f.set(func(f *fakeRemote) { f.live = "" })
 	if QuestionPending(ctx, appstate.NewBackground(), h, g.bot, g.run, "toolu_1") || g.f.reads() != 4 {
 		t.Fatal("no live session, no read")
-	}
-}
-
-func TestTheRemoteTailRulesAreRusts(t *testing.T) {
-	src, err := os.ReadFile("../../../daemon/src/runners/pending_question_remote.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []string{
-		"pub const REMOTE_READ_TIMEOUT: Duration = Duration::from_secs(5);",
-		"pub const FRESH_FOR: Duration = Duration::from_secs(4);",
-		"const MAX_RUNS: usize = 256;",
-		`format!("{run_id}\0{started_at}\0{}\0{host}\0{host_id}\0{host_generation}\0{session}", pane.unwrap_or(""))`,
-		`if !matches!(run.state.as_str(), "starting" | "running") {`,
-		"|| current.pane_id != run.pane_id",
-		"if live.as_deref() != Some(session.as_str()) {",
-	} {
-		if !strings.Contains(string(src), f) {
-			t.Fatalf("pending_question_remote.rs no longer has %q", f)
-		}
 	}
 }

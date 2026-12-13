@@ -176,27 +176,7 @@ func TestPromptKeepsCodeNamesAndTargetsZhTW(t *testing.T) {
 	}
 }
 
-func TestPromptsAndConstantsMatchRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../daemon/src/message_translate.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	flat := func(s string) string {
-		return strings.Join(strings.Fields(strings.ReplaceAll(continuation.ReplaceAllString(s, ""), `\"`, `"`)), " ")
-	}
-	rust := flat(string(raw))
-	for name, want := range map[string]string{
-		"SYSTEM": system, "prompt": strings.TrimSuffix(promptHead, "\n<source>\n"), "retry japanese": retryJapanese, "retry structure": retryStructure, "retry echo": retryEcho,
-		"PQ_SYSTEM": pqSystem, "meta sql": messageMetaSQL, "row sql": messageRowSQL, "report sql": reportMessageSQL, "manager sql": projectManagerSQL,
-		"prompt version": `const PROMPT_VERSION: &str = "` + promptVersion + `";`, "pq version": `const PQ_PROMPT_VERSION: &str = "` + pqPromptVersion + `";`,
-		"max chars": "const MAX_CHARS: usize = 20_000;", "max out": "const MAX_OUT_TOKENS: u32 = 8_000;", "pq chars": "const PQ_MAX_CHARS: usize = 12_000;",
-		"pq questions": "const PQ_MAX_QUESTIONS: usize = 8;", "pq out": "const PQ_MAX_OUT_TOKENS: u32 = 6_000;", "report window": "const REPORT_WINDOW_SECS: i64 = 600;",
-		"redo": "const REDO_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);", "fallback": `const RETRY_FALLBACK_MODEL: &str = "` + retryFallbackModel + `";`,
-	} {
-		if !strings.Contains(rust, flat(want)) {
-			t.Errorf("%s 與 Rust 不一致", name)
-		}
-	}
+func TestPromptConstants(t *testing.T) {
 	if MaxChars != 20000 || maxOutTokens != 8000 || PQMaxChars != 12000 || PQMaxQuestions != 8 || pqMaxOutTokens != 6000 || reportWindow != 600*time.Second || redoCooldown != time.Minute {
 		t.Fatal("常數")
 	}

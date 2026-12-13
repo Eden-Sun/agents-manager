@@ -50,7 +50,7 @@ func TestTheFourPermissionModeRowsMatchAndAPausedReplyDoesNot(t *testing.T) {
 			t.Errorf("%q should not be a mode row", reply)
 		}
 	}
-	row := lastNonBlankLine(t, "../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.288-manual-mode-finished.txt")
+	row := lastNonBlankLine(t, "testdata/claude-2.1.288-manual-mode-finished.txt")
 	if !IsModeRow(row) {
 		t.Errorf("fixture row %q should be a mode row", row)
 	}
@@ -90,7 +90,7 @@ func TestOneModeRowCheckCoversAllFourModesAndNotAPausedReply(t *testing.T) {
 			t.Errorf("%q should not be a mode row", reply)
 		}
 	}
-	last := lastNonBlankLine(t, "../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.288-manual-mode-finished.txt")
+	last := lastNonBlankLine(t, "testdata/claude-2.1.288-manual-mode-finished.txt")
 	if !IsModeRow(last) {
 		t.Errorf("fixture row %q should be a mode row", last)
 	}
