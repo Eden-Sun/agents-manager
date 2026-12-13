@@ -151,7 +151,7 @@ func statusOf(ctx context.Context, q db.CoreConn, turnID string) (string, bool, 
 		return "", false, rows.Err()
 	}
 	var status string
-	if err := rows.Scan(&status); err != nil {
+	if err := rows.Scan(db.StrictDests(&status)...); err != nil {
 		return "", false, err
 	}
 	return status, true, nil

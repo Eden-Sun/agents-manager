@@ -142,7 +142,7 @@ func (e Env) sessionInputs(ctx context.Context, bot BotRow, run RunRow) (map[str
 		}
 		for rows.Next() {
 			var sid string
-			if err := rows.Scan(&sid); err != nil {
+			if err := rows.Scan(db.StrictDests(&sid)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -363,7 +363,7 @@ func (e Env) doneTurnKeys(ctx context.Context, sid string) (map[string]bool, err
 		defer rows.Close()
 		for rows.Next() {
 			var k string
-			if err := rows.Scan(&k); err != nil {
+			if err := rows.Scan(db.StrictDests(&k)...); err != nil {
 				return err
 			}
 			done[k] = true

@@ -88,7 +88,7 @@ func (s *Service) scalarBool(ctx context.Context, query string, args ...any) (bo
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 		}

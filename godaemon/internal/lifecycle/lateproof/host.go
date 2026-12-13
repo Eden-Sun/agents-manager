@@ -132,7 +132,7 @@ func count(ctx context.Context, q db.CoreConn, query string, args ...any) int64 
 	}
 	defer rows.Close()
 	var n int64
-	if rows.Next() && rows.Scan(&n) != nil {
+	if rows.Next() && rows.Scan(db.StrictDests(&n)...) != nil {
 		return 0
 	}
 	return n

@@ -182,7 +182,7 @@ func one(ctx context.Context, q db.CoreConn, query string, args []any, dest ...a
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()

@@ -67,7 +67,7 @@ func (s *Service) AfterTurnEnd(ctx context.Context, body hookrecv.HookBody, runI
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&hostGen); err != nil {
+			if err := rows.Scan(db.StrictDests(&hostGen)...); err != nil {
 				return err
 			}
 		}

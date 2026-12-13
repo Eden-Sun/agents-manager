@@ -114,7 +114,7 @@ func (t *Tracker) capture(ctx context.Context, run db.Run) (stamp, error) {
 			}
 			return sql.ErrNoRows
 		}
-		return rows.Scan(&s.host, &s.generation)
+		return rows.Scan(db.StrictDests(&s.host, &s.generation)...)
 	})
 	return s, err
 }

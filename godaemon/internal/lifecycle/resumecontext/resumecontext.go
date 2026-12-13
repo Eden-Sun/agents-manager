@@ -183,7 +183,7 @@ func history(ctx context.Context, q db.CoreConn, bot, run, session string) ([]pr
 	var out []previousRun
 	for rows.Next() {
 		var p previousRun
-		if err := rows.Scan(&p.status, &p.runtimeModel); err != nil {
+		if err := rows.Scan(db.StrictDests(&p.status, &p.runtimeModel)...); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

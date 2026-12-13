@@ -253,7 +253,7 @@ func (s Service) RetryExactText(ctx context.Context, turn db.Turn) error {
 			}
 			return sql.ErrNoRows
 		}
-		return rows.Scan(&raw)
+		return rows.Scan(db.StrictDests(&raw)...)
 	}); err != nil {
 		return err
 	}
@@ -352,7 +352,7 @@ func (s Service) RetryExactText(ctx context.Context, turn db.Turn) error {
 		defer rows.Close()
 		if rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			msgID = &id

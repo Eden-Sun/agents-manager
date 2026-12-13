@@ -176,7 +176,7 @@ func steeredSupplement(ctx context.Context, q db.CoreConn, run db.Run, prompt st
 	defer rows.Close()
 	for rows.Next() {
 		var m, content string
-		if err := rows.Scan(&m, &content); err != nil {
+		if err := rows.Scan(db.StrictDests(&m, &content)...); err != nil {
 			return "", err
 		}
 		if id == "" && hookrecv.PromptTextsMatch(content, prompt) {
@@ -222,7 +222,7 @@ func submitIsLate(ctx context.Context, q db.CoreConn, run db.Run, received strin
 	var turns []finished
 	for rows.Next() {
 		var t finished
-		if err := rows.Scan(&t.id, &t.native); err != nil {
+		if err := rows.Scan(db.StrictDests(&t.id, &t.native)...); err != nil {
 			return false, err
 		}
 		turns = append(turns, t)
@@ -261,7 +261,7 @@ func alreadyLast(ctx context.Context, q db.CoreConn, turn, text string) (bool, e
 		return false, rows.Err()
 	}
 	var role, content string
-	if err := rows.Scan(&role, &content); err != nil {
+	if err := rows.Scan(db.StrictDests(&role, &content)...); err != nil {
 		return false, err
 	}
 	return role == "assistant" && strings.TrimSpace(content) == strings.TrimSpace(text), rows.Err()

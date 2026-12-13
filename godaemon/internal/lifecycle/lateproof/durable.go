@@ -39,7 +39,7 @@ func (s *Service) PersistPendingAt(ctx context.Context, run ports.RunID, p Pendi
 		}
 		found := rows.Next()
 		if found {
-			err = rows.Scan(&turn)
+			err = rows.Scan(db.StrictDests(&turn)...)
 		}
 		rows.Close()
 		if err != nil {
@@ -136,8 +136,8 @@ func (s *Service) loadDurable(ctx context.Context, query string, args ...any) ([
 		defer rows.Close()
 		for rows.Next() {
 			var r durableRow
-			if err := rows.Scan(&r.turn, &r.run, &r.bot, &r.kind, &r.pane, &r.proofKind, &r.format, &r.path, &r.session,
-				&r.offset, &r.baseline, &r.text, &r.since); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.turn, &r.run, &r.bot, &r.kind, &r.pane, &r.proofKind, &r.format, &r.path, &r.session,
+				&r.offset, &r.baseline, &r.text, &r.since)...); err != nil {
 				return err
 			}
 			out = append(out, r)

@@ -15,7 +15,7 @@ func queryOne(ctx context.Context, q db.CoreConn, query string, args []any, dest
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	return true, rows.Scan(dest...)
+	return true, rows.Scan(db.StrictDests(dest...)...)
 }
 
 type RunRow struct {

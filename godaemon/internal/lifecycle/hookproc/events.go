@@ -608,7 +608,7 @@ func (p *Processor) relayBackfill(ctx context.Context, fromBot string, fromTurn 
 		defer rows.Close()
 		for rows.Next() {
 			var m, c, b string
-			if err := rows.Scan(&m, &c, &b); err != nil {
+			if err := rows.Scan(db.StrictDests(&m, &c, &b)...); err != nil {
 				return err
 			}
 			if id == "" && agentrelay.SamePrompt(text, c) {
