@@ -3,7 +3,6 @@ package schemaguard
 import (
 	"context"
 	"database/sql"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -129,18 +128,19 @@ func TestDeliberateColumnChangeIsCaught(t *testing.T) {
 	}
 }
 
-func TestBaseMatchesFrozenDbRs(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "crates", "am-base", "src", "db.rs"))
-	if err != nil {
-		t.Fatal(err)
+func TestBaseMatchesHistoryLastPin(t *testing.T) {
+	pins := history
+	if len(pins) != 120 || pins[0].Version != 5 || pins[0].Fingerprint != "519fd4f808b8ac5b" {
+		t.Fatalf("history 起點或長度變了：%v", pins[:1])
 	}
-	pins, err := ParseHistory(string(src))
-	if err != nil {
-		t.Fatal(err)
+	for i := 1; i < len(pins); i++ {
+		if pins[i].Version != pins[i-1].Version+1 {
+			t.Fatalf("history 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
+		}
 	}
 	last := pins[len(pins)-1]
 	if last.Version != BaseVersion || last.Fingerprint != BaseFingerprint {
-		t.Fatalf("Go 升級起點要等於凍結的 Rust db.rs 最後一版：db.rs = (%d, %s)，BaseVersion = (%d, %s)", last.Version, last.Fingerprint, BaseVersion, BaseFingerprint)
+		t.Fatalf("Go 升級起點要等於凍結歷史的最後一版：history 最後 = (%d, %s)，BaseVersion = (%d, %s)", last.Version, last.Fingerprint, BaseVersion, BaseFingerprint)
 	}
 }
 

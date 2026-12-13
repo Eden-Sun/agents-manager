@@ -188,8 +188,8 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     排到回合結束才套的 live 欄位（§4.4a「忙的時候不重啟」）不算需重啟：state 的 `needs_restart` 為 false、另帶 `live_apply_deferred`；真正套用失敗才顯示需重啟。
   - **什麼時候升 `SCHEMA_VERSION`**：migrate 建出來的任何 schema 物件變了就升——`db::SCHEMA`、ALTER 名單或任何一個
     子模組的 migrate，表、欄位、型別、預設值、約束、索引、trigger 內容（含由轉移表產生的守衛）都算；排版與 `--` 註解
-    不算。不靠人記：`db::schema_guard` 的測試拿全新 DB 的 schema 指紋跟 `db::SCHEMA_HISTORY` 最後一行比，對不上就紅，
-    錯誤訊息直接給出要加的那一行。`SCHEMA_VERSION` 由這份清單的最後一行推出來；**只准在最後加一行，不准改既有的**。
+    不算。不靠人記：`schemaguard` 的測試拿全新 DB 的 schema 指紋跟最後一版指紋（`PinnedFingerprint`）比，對不上就紅，
+    錯誤訊息直接給出要加的那一行。`PinnedVersion` 由這份清單的最後一行推出來；**只准在最後加一行，不准改既有的**。
     1～4 版在指紋之前：4 版之後又改過子模組 schema 卻沒升（`supervisor_approvals.request_reason`、`release_triage`），
     同樣記著 4 的 DB 長相不一，所以從 5 開始釘。
   - **漂移核對涵蓋所有由程式建立的物件**（`db::schema_guard::check_drift`，migrate 的最後一步）：拿一顆全新的 in-memory
@@ -941,7 +941,7 @@ Jev 不負責回合收尾、額度記帳或競態判斷；這些依 run、turn�
 - `api_bot_rejected_responses`：記錄被拒回應的診斷資訊（untrusted usage、invalid response、usage 驗證失敗）。每筆包含 `bot_id`、`turn_id`、`attempt_id`、`created_at`、`reason`、`response_model`、`stop_reason`、`usage_json` 與內容區塊類型序列 `content_blocks_json`。**嚴格隱私**：不存任何訊息文字、工具輸入輸出、思考過程或簽章，content 僅保留 `{"type": "..."}` 與工具名 `{"type": "tool_use", "name": "..."}`；每顆 bot 最多保留 200 筆，超過由最舊者自動滾動刪除；bot 軟刪或 prune 時連帶清理。提供 `scripts/export-api-bot-fixtures.py` 匯出為迴歸測試 fixture。
 - **回合失敗原因可見性**：API bot 回合因回應無法驗證（`api_invalid_response`）失敗時，帶有具體原因（`api_invalid_response:untrusted_usage: <細節>` 或 `api_invalid_response:content: <細節>`）；`completion::failure_explanation` 將其轉換為使用者可見的中文說明（如「API 回應的用量欄位無法驗證：<細節>，已停止。」），並在對話中插入系統提示訊息。
 - **匯出／分享**：上述兩表不是 messages、state 或分享投影的來源。完整 checkpoint（包含 thinking/signature）不得經聊天匯出、分享、狀態 API 或一般 log 帶出；正常可見聊天訊息仍沿用 messages 的既有規則。儲存 DTO 不提供公開 JSON serializer，checkpoint Debug 只顯示 `<private>`。
-- schema 變更只 append SCHEMA_HISTORY 的下一號與真實指紋；舊 binary 受版本圍籬拒絕新 DB。回滾須還原升級前完整 `.bak`，不得把新 DB 的 user_version 調低偽裝相容。migration／回滾驗證只用新造 v67 fixture，不讀寫正式 DB，複本驗完當下刪除。
+- schema 變更只 append `schemaguard` 歷史清單的下一號與真實指紋；舊 binary 受版本圍籬拒絕新 DB。回滾須還原升級前完整 `.bak`，不得把新 DB 的 user_version 調低偽裝相容。migration／回滾驗證只用新造 v67 fixture，不讀寫正式 DB，複本驗完當下刪除。
 - **C1 內部組裝現況（#1944 C1）**：以 `daemon/src/api_bot/` 的 `quote.rs`、`adapter.rs`、`registry.rs` 完成 inert 組裝。報價採完整不可變 `RequestEnvelope`（由 `protocol::request` 生成並計算 canonical full-body SHA256 雜湊綁定 reservation 與 dispatch），無核准定價與上界時 fail closed（不猜價、不打付費端點）。`ApiBotAdapter` 銜接 A 的 Model/Tools/Journal 與 B 的 Storage API：首個 in_flight turn 後以 fence 建立或續接；`false->true` 只允許 reservation，Fresh 授予一次性 dispatch permit，Existing 拒絕重發；`true->false` 結算可信 usage 為 recorded，缺乏可信 usage（malformed/5xx/timeout/未 record 停止）記為 unknown 並保留 reserved 預留額度不計 0。鎖定階層嚴格遵守單 runner 模式：短 DB await 允許持 cursor 鎖，但在發起 Model HTTP 與 Tools child process 等長 IO 前必須放鎖；外部 stop 先 CAS `runs.state = 'stopping'` 並觸發取消，不取 cursor 鎖，放鎖等待 task 結束。C1 本身不提供 KINDS 或建立路由；lifecycle stop 見 C3，建立 API 維持 400。
 - **C2a 窄介面與真 Join 票證（#1944 C2a）**：`crates/am-lifecycle/src/lifecycle/api_bot_port.rs` 定義純值型別（`ApiTurnKey`、`ApiRunCompletion`、`ApiBotError`）與窄契約 `ApiBotPort`，零反向 Cargo 依賴，由 `Arc` 轉送並由 `App` 實作。`daemon/src/api_bot/registry.rs` 新增 `spawn_tracked` 返回私有 `RunTicket`：票證僅能由真 spawn 流程於 map 鎖內簽發，不可 Clone、不可外部偽造；持票者即便在 slot 已自 registry 移除後，仍可藉由票證內專屬 watch receiver 取得 supervisor 對真 JoinHandle 的實際退出結果，不依賴 NotFound 或 DB turn 狀態推定成功。KINDS 尚未開放，不可對外建立 API bot。
 - **C2b App host runtime（#1944）**：`App::new` 只建立記憶體 runtime/registry 與空的 dependency slot，不開連線、不新增 task。admission、turn validation、session identity/rebind、checkpoint-before-run、tracked runner/real join、shutdown 與 map cleanup 都在 production build 編譯；fixture 透過 `ApiBotPort` 呼叫同一份 core。空 slot 在 production 由每次 admission 的已驗證設定和 workspace 建立依賴；缺設定、隔離工具或 key 時 fail closed。slot 的 setter 僅供測試注入 fake quote/tools 與 literal loopback HTTP fixture。production 只沿既有 helper 的 `key_file` 取得當次呼叫快照，直接 HTTPS 送到核准端點；`claude-api` 不在 KINDS，建立、UI 與真 API 驗收仍須另行核准。
@@ -6251,7 +6251,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 - Claude Code：`--settings <abs>` 注入 hooks；Stop stdin 見 §4.1。**Stop hook 的 stdout 若是 JSON 會被當決策**，子命令必須空 stdout。
 - codex：預設 legacy notify；明確啟用 stop_hook 時另安裝 stdin Stop，兩路可並存且按 native turn 去重。信任由使用者 review，legacy 仍保留，見 §4.1。
-- 資料表 schema 以 `crates/am-base/src/db.rs` 的 migration 為準。
+- 資料表 schema 以 Go 端 `godaemon/internal/schemaguard/` 為準：`history.go` 的完整指紋清單（5–124）加上 `migrate.go` 的 `BaseVersion`／`Migrations`，新 DB 的形狀以同套件 `fresh.sql` 為準，不再讀 Rust `db.rs`。
 
 ## 附錄 E：遠端環境事實
 

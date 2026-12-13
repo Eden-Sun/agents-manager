@@ -1,45 +1,129 @@
 package schemaguard
 
-import (
-	"fmt"
-	"regexp"
-	"strconv"
-	"strings"
-)
-
 type Pin struct {
 	Version     int64
 	Fingerprint string
 }
 
-var pinRE = regexp.MustCompile(`\(\s*(\d+)\s*,\s*"([0-9a-f]+)"\s*\)`)
-
-const historyStart = "pub const SCHEMA_HISTORY: &[(i64, &str)] = &["
-
-func ParseHistory(src string) ([]Pin, error) {
-	_, body, found := strings.Cut(src, historyStart)
-	if !found {
-		return nil, fmt.Errorf("找不到 SCHEMA_HISTORY")
-	}
-	block, _, found := strings.Cut(body, "\n];")
-	if !found {
-		return nil, fmt.Errorf("SCHEMA_HISTORY 沒有結尾 `];`")
-	}
-	var pins []Pin
-	for _, m := range pinRE.FindAllStringSubmatch(block, -1) {
-		v, err := strconv.ParseInt(m[1], 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		pins = append(pins, Pin{Version: v, Fingerprint: m[2]})
-	}
-	if len(pins) == 0 {
-		return nil, fmt.Errorf("SCHEMA_HISTORY 是空的")
-	}
-	for i := 1; i < len(pins); i++ {
-		if pins[i].Version != pins[i-1].Version+1 {
-			return nil, fmt.Errorf("SCHEMA_HISTORY 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
-		}
-	}
-	return pins, nil
+var history = []Pin{
+	{Version: 5, Fingerprint: "519fd4f808b8ac5b"},
+	{Version: 6, Fingerprint: "f75ac921663299da"},
+	{Version: 7, Fingerprint: "7372788a43638544"},
+	{Version: 8, Fingerprint: "3b7f1d3c6f8712de"},
+	{Version: 9, Fingerprint: "be0411b44c5111ab"},
+	{Version: 10, Fingerprint: "d17c9db38b9c22e7"},
+	{Version: 11, Fingerprint: "b2704fdf9aeb332c"},
+	{Version: 12, Fingerprint: "dd16404b83c0823f"},
+	{Version: 13, Fingerprint: "44c2487afdf01452"},
+	{Version: 14, Fingerprint: "0cb16547e439691a"},
+	{Version: 15, Fingerprint: "0cb16547e439691a"},
+	{Version: 16, Fingerprint: "cd536b2d4cda75e5"},
+	{Version: 17, Fingerprint: "b9b1eb7d09e3cb5b"},
+	{Version: 18, Fingerprint: "5df2ad9350704345"},
+	{Version: 19, Fingerprint: "5df2ad9350704345"},
+	{Version: 20, Fingerprint: "bfb00c5a78aa5503"},
+	{Version: 21, Fingerprint: "80f6adcef290b9e3"},
+	{Version: 22, Fingerprint: "23efc61b27d2a5a9"},
+	{Version: 23, Fingerprint: "8118ff0f6b5b3027"},
+	{Version: 24, Fingerprint: "190576f2d85181bd"},
+	{Version: 25, Fingerprint: "62482003005235be"},
+	{Version: 26, Fingerprint: "4631f4f3433fc553"},
+	{Version: 27, Fingerprint: "ec6860a3b46abdd7"},
+	{Version: 28, Fingerprint: "a713484136f43301"},
+	{Version: 29, Fingerprint: "bfd0564e8c1a8d5e"},
+	{Version: 30, Fingerprint: "db1edd18d6bf4693"},
+	{Version: 31, Fingerprint: "4aa40b8a872df7d8"},
+	{Version: 32, Fingerprint: "4376ae24058f9753"},
+	{Version: 33, Fingerprint: "ed264766628799b2"},
+	{Version: 34, Fingerprint: "1fb4da468542c3bb"},
+	{Version: 35, Fingerprint: "fe4e118f866a5cfd"},
+	{Version: 36, Fingerprint: "dea182f6831c676b"},
+	{Version: 37, Fingerprint: "5560444159e4c9a5"},
+	{Version: 38, Fingerprint: "f2d07b091615d3d7"},
+	{Version: 39, Fingerprint: "827c54df62168fe1"},
+	{Version: 40, Fingerprint: "715f4def20647528"},
+	{Version: 41, Fingerprint: "7891fefaecfdb8e0"},
+	{Version: 42, Fingerprint: "e3b7ca73b8056a33"},
+	{Version: 43, Fingerprint: "d554cdfaeba6efe4"},
+	{Version: 44, Fingerprint: "0d15873cf9a77b83"},
+	{Version: 45, Fingerprint: "e88ca2badecc5381"},
+	{Version: 46, Fingerprint: "0d415c91ca473b5e"},
+	{Version: 47, Fingerprint: "d9e8f995cf7cd191"},
+	{Version: 48, Fingerprint: "0883f7828daa3cda"},
+	{Version: 49, Fingerprint: "62625b15ce32c1d2"},
+	{Version: 50, Fingerprint: "22bdbf27a684cd91"},
+	{Version: 51, Fingerprint: "d22c0281cffb2f15"},
+	{Version: 52, Fingerprint: "2facd719ec482737"},
+	{Version: 53, Fingerprint: "27e8089933d86980"},
+	{Version: 54, Fingerprint: "0761ab4fd4f7886e"},
+	{Version: 55, Fingerprint: "3337f703704eed22"},
+	{Version: 56, Fingerprint: "08b0bd7b0cd32821"},
+	{Version: 57, Fingerprint: "97ff8e05ebd65f0c"},
+	{Version: 58, Fingerprint: "f1fafc8c7e9ef622"},
+	{Version: 59, Fingerprint: "1d4bdc902d82f33b"},
+	{Version: 60, Fingerprint: "174c28815b653271"},
+	{Version: 61, Fingerprint: "912947f9ac233189"},
+	{Version: 62, Fingerprint: "cf53e353ad0b9965"},
+	{Version: 63, Fingerprint: "56fa10c366935e77"},
+	{Version: 64, Fingerprint: "18d72ba10ff77a10"},
+	{Version: 65, Fingerprint: "243128a550c2ec96"},
+	{Version: 66, Fingerprint: "47e922c6f2ab97d9"},
+	{Version: 67, Fingerprint: "14ee6138116e5ba4"},
+	{Version: 68, Fingerprint: "26359d939fbd1275"},
+	{Version: 69, Fingerprint: "5c5a67ab8a3b16d2"},
+	{Version: 70, Fingerprint: "b87dfcf444f07cd0"},
+	{Version: 71, Fingerprint: "d32e25a1e3418557"},
+	{Version: 72, Fingerprint: "1ea615a552a5e0ad"},
+	{Version: 73, Fingerprint: "7b90de666223749d"},
+	{Version: 74, Fingerprint: "1b4fc0fe9e17728b"},
+	{Version: 75, Fingerprint: "dab5e06d25106ac2"},
+	{Version: 76, Fingerprint: "f00a57c2bd7cfbfa"},
+	{Version: 77, Fingerprint: "02d3beb36275b2dc"},
+	{Version: 78, Fingerprint: "7191b39c27eab19f"},
+	{Version: 79, Fingerprint: "a75a882aefa18996"},
+	{Version: 80, Fingerprint: "f2044f7ae8a9f49a"},
+	{Version: 81, Fingerprint: "791ac96276182d69"},
+	{Version: 82, Fingerprint: "c16167decdd32a1d"},
+	{Version: 83, Fingerprint: "cd92a0ee3855fbc4"},
+	{Version: 84, Fingerprint: "1f27b51cf6de802a"},
+	{Version: 85, Fingerprint: "e55cfce83db3cb81"},
+	{Version: 86, Fingerprint: "5cb62ec809c30f7a"},
+	{Version: 87, Fingerprint: "1b910d09bc467d22"},
+	{Version: 88, Fingerprint: "70e406f78e62381f"},
+	{Version: 89, Fingerprint: "e5a94923aaa5bbbf"},
+	{Version: 90, Fingerprint: "af38ef82eaedb7b4"},
+	{Version: 91, Fingerprint: "f6d42636bb336366"},
+	{Version: 92, Fingerprint: "e31b0a1f55e8ed41"},
+	{Version: 93, Fingerprint: "7f4b8aaaa990df4d"},
+	{Version: 94, Fingerprint: "7ee64d1c638b0801"},
+	{Version: 95, Fingerprint: "9823d73c31741f77"},
+	{Version: 96, Fingerprint: "e0364d581dcb0388"},
+	{Version: 97, Fingerprint: "e221e96c9fdae2a0"},
+	{Version: 98, Fingerprint: "8bda24e0822e32ff"},
+	{Version: 99, Fingerprint: "8392961c08c2cf76"},
+	{Version: 100, Fingerprint: "d159d420a712b673"},
+	{Version: 101, Fingerprint: "bdaf849a9896d73f"},
+	{Version: 102, Fingerprint: "ff718b0b270a7fc9"},
+	{Version: 103, Fingerprint: "e3ed0454395c06d0"},
+	{Version: 104, Fingerprint: "636d5dd624cfe7ab"},
+	{Version: 105, Fingerprint: "f681d6a1e504e1db"},
+	{Version: 106, Fingerprint: "38c5ec0d631f7a40"},
+	{Version: 107, Fingerprint: "b490bf1089d0f868"},
+	{Version: 108, Fingerprint: "4feb69a023e760d7"},
+	{Version: 109, Fingerprint: "44979bd0e42fa14c"},
+	{Version: 110, Fingerprint: "faa899d4cb32f7de"},
+	{Version: 111, Fingerprint: "7ccc79bda6fd7d45"},
+	{Version: 112, Fingerprint: "56f8895dd103439d"},
+	{Version: 113, Fingerprint: "1a45813b3a9010a2"},
+	{Version: 114, Fingerprint: "f6bb57281254371e"},
+	{Version: 115, Fingerprint: "c3d576f8dd3b33cc"},
+	{Version: 116, Fingerprint: "7306cb7931167d93"},
+	{Version: 117, Fingerprint: "a172c038cfcbe20c"},
+	{Version: 118, Fingerprint: "adbb72ff777a278e"},
+	{Version: 119, Fingerprint: "d99c2438b9dfe767"},
+	{Version: 120, Fingerprint: "f805ae37211356f8"},
+	{Version: 121, Fingerprint: "d548c9808d7531ed"},
+	{Version: 122, Fingerprint: "36796fca992a8709"},
+	{Version: 123, Fingerprint: "f99c843d890fa4fa"},
+	{Version: 124, Fingerprint: "9521558589b200d2"},
 }
