@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -56,7 +57,7 @@ func (t *Turns) Publish(ctx context.Context, event ports.TurnEvent) error {
 			return t.publishRow(ctx, *event.TurnID, nil)
 		}
 		var id string
-		err := t.DB.QueryRowContext(ctx, "SELECT id FROM turns WHERE run_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", event.RunID).Scan(&id)
+		err := t.DB.QueryRowContext(ctx, "SELECT id FROM turns WHERE run_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1", event.RunID).Scan(db.StrictDests(&id)...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

@@ -350,7 +350,7 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 		}
 		var hasShared bool
 		if rows.Next() {
-			err = rows.Scan(&hasShared)
+			err = rows.Scan(db.StrictDests(&hasShared)...)
 		} else {
 			err = rows.Err()
 		}
@@ -370,7 +370,7 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 		var keys []string
 		for rows.Next() {
 			var k string
-			if err := rows.Scan(&k); err != nil {
+			if err := rows.Scan(db.StrictDests(&k)...); err != nil {
 				rows.Close()
 				return err
 			}

@@ -178,7 +178,7 @@ func alreadyUnderLegacyKey(ctx context.Context, q db.CoreConn, body hookrecv.Hoo
 		return false, rows.Err()
 	}
 	var raw string
-	if err := rows.Scan(&raw); err != nil {
+	if err := rows.Scan(db.StrictDests(&raw)...); err != nil {
 		return false, err
 	}
 	old, err := hookrecv.DecodeHookBody(raw)
@@ -265,7 +265,7 @@ func (in Inbox) PendingExcluding(ctx context.Context, now string, limit int64, e
 		defer rows.Close()
 		for rows.Next() {
 			var p Pending
-			if err := rows.Scan(&p.ID, &p.BotID, &p.BodyJSON, &p.Attempts); err != nil {
+			if err := rows.Scan(db.StrictDests(&p.ID, &p.BotID, &p.BodyJSON, &p.Attempts)...); err != nil {
 				return err
 			}
 			out = append(out, p)

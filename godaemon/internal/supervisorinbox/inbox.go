@@ -160,7 +160,7 @@ func scanFirst(ctx context.Context, q db.CoreConn, stmt string, args []any, dest
 		}
 		return fmt.Errorf("no row")
 	}
-	if err := rows.Scan(dests...); err != nil {
+	if err := rows.Scan(db.StrictDests(dests...)...); err != nil {
 		return err
 	}
 	return rows.Err()

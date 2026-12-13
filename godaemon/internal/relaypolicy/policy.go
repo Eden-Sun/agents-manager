@@ -66,7 +66,7 @@ func (p Policy) scalarBool(ctx context.Context, stmt string, args ...any) (bool,
 			}
 			return sql.ErrNoRows
 		}
-		return rows.Scan(&v)
+		return rows.Scan(db.StrictDests(&v)...)
 	})
 	return v, err
 }
@@ -81,7 +81,7 @@ func (p Policy) managerName(ctx context.Context, project string) (*string, error
 		defer rows.Close()
 		if rows.Next() {
 			var n string
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 			name = &n
