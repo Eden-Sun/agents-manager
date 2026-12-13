@@ -129,3 +129,11 @@ func scanRecord[T Record](rows *sql.Rows, extra ...any) (T, error) {
 	err := rows.Scan(recordDests(reflect.ValueOf(&v).Elem(), fieldsOf[T](), extra...)...)
 	return v, err
 }
+
+func strictDests(dest ...any) []any {
+	out := make([]any, len(dest))
+	for i, d := range dest {
+		out[i] = &strictCell{dest: d}
+	}
+	return out
+}

@@ -120,7 +120,7 @@ func scalarString(ctx context.Context, q CoreConn, stmt string, args ...any) (*s
 		return nil, rows.Err()
 	}
 	var s string
-	if err := rows.Scan(&s); err != nil {
+	if err := rows.Scan(strictDests(&s)...); err != nil {
 		return nil, fmt.Errorf("query：%w", err)
 	}
 	return &s, nil
