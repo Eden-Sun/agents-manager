@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -41,6 +42,10 @@ func (g *prod47) completed(turn string) {
 	waitFor(g.t, "the turn to complete", func() bool { return g.text("SELECT status FROM turns WHERE id=?", turn) == "completed" })
 	waitFor(g.t, "the owner to exit", func() bool {
 		return !g.rt.Live(context.Background(), FullKey{BotID: "api", RunID: "run", TurnID: turn}) && !g.rt.RegistryActive("run")
+	})
+	waitFor(g.t, "the run to be handed over", func() bool {
+		prior, err := g.rt.PriorFor(FullKey{BotID: "api", RunID: "run", TurnID: "next"})
+		return err == nil && prior != nil && prior.Key.TurnID == turn
 	})
 }
 
@@ -161,6 +166,25 @@ func TestProductionNativePromptCacheTTLReachesTheProviderRequest(t *testing.T) {
 	seen := g.http.Seen()
 	if len(seen) != 2 || !strings.Contains(string(seen[0].Body), `"ttl":"1h"`) || strings.Contains(string(seen[1].Body), `"ttl":"1h"`) {
 		t.Fatal("only a 3600 s turn asks for the one-hour cache")
+	}
+}
+
+func TestTheNextPromptIsSentOnlyAfterTheCompletedTurnHandsTheRunOver(t *testing.T) {
+	t.Parallel()
+	g := newProd47(t)
+	g.arm("api_same_run_owner_before_exit", "run", func() { time.Sleep(300 * time.Millisecond) })
+	first, err := g.pr.send("api", "fixture", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.completed(first.TurnID)
+	second, err := g.pr.send("api", "fixture", "second")
+	if err != nil {
+		t.Fatal("a prompt sent once the run is handed over must be admitted:", err)
+	}
+	g.completed(second.TurnID)
+	if len(g.http.Seen()) != 2 {
+		t.Fatal("both prompts reach the provider", len(g.http.Seen()))
 	}
 }
 
