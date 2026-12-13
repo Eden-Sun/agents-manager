@@ -145,3 +145,93 @@ func TestMigrate125InterruptedRollsBack(t *testing.T) {
 		t.Fatal("rolled-back schema must still refuse muse-claude")
 	}
 }
+
+func seedDanglingLedgerItem(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec("PRAGMA foreign_keys = OFF"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO ledger_items(id, project_id, code_no, source_message_id, title, created_at, updated_at) VALUES ('l1', 'p1', 1, 'missing-message', 'orphan', '2026-01-01T00:00:09Z', '2026-01-01T00:00:09Z')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrate125KeepsPreExistingForeignKeyViolations(t *testing.T) {
+	db, path := baseDB(t)
+	seedV124Rows(t, db)
+	seedDanglingLedgerItem(t, db)
+	before := snapshotRows(t, db, "ledger_items")
+	res, err := Migrate(context.Background(), db, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.To != 125 || versionOf(t, db) != 125 {
+		t.Fatalf("res %+v version %d", res, versionOf(t, db))
+	}
+	after := snapshotRows(t, db, "ledger_items")
+	if strings.Join(after, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("pre-existing dangling row changed\nbefore %q\nafter %q", before, after)
+	}
+	rows, err := db.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var table, parent string
+		var rowid sql.NullInt64
+		var fkid int64
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			t.Fatal(err)
+		}
+		count++
+		if table != "ledger_items" || parent != "messages" {
+			t.Fatalf("unexpected violation %s -> %s", table, parent)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("pre-existing violation must remain exactly one, got %d", count)
+	}
+}
+
+func TestMigrateNewForeignKeyViolationFailsAndRollsBack(t *testing.T) {
+	db, path := baseDB(t)
+	seedV124Rows(t, db)
+	steps := []Migration{
+		{Version: 125, NoForeignKeys: true, Up: func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO ledger_items(id, project_id, code_no, source_message_id, title, created_at, updated_at) VALUES ('l1', 'p1', 1, 'missing-message', 'orphan', '2026-01-01T00:00:09Z', '2026-01-01T00:00:09Z')")
+			return err
+		}},
+	}
+	if _, err := migrateWith(context.Background(), db, path, BaseVersion, steps); err == nil || !strings.Contains(err.Error(), "外鍵") {
+		t.Fatalf("new violation must fail the step: %v", err)
+	}
+	if versionOf(t, db) != BaseVersion {
+		t.Fatalf("version must stay %d, got %d", BaseVersion, versionOf(t, db))
+	}
+	var n int
+	if err := db.QueryRow("SELECT count(*) FROM ledger_items WHERE id='l1'").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("rolled-back row must be absent: n=%d err=%v", n, err)
+	}
+}
+
+func TestMigrate125RefusesUnknownBotsColumn(t *testing.T) {
+	db, path := baseDB(t)
+	seedV124Rows(t, db)
+	if _, err := db.Exec("ALTER TABLE bots ADD COLUMN surprise TEXT"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Migrate(context.Background(), db, path); err == nil || !strings.Contains(err.Error(), "surprise") {
+		t.Fatalf("unknown bots column must fail the migration: %v", err)
+	}
+	if versionOf(t, db) != BaseVersion {
+		t.Fatalf("version must stay %d, got %d", BaseVersion, versionOf(t, db))
+	}
+	if hasTable(t, db, "bots_new") {
+		t.Fatal("bots_new must be rolled back")
+	}
+}

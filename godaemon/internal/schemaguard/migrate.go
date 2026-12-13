@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 )
@@ -125,11 +126,22 @@ func applyMigration(ctx context.Context, conn *sql.Conn, m Migration) (err error
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	var fkBefore map[string]struct{}
+	if m.NoForeignKeys {
+		var err error
+		fkBefore, err = fkViolationKeys(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if len(fkBefore) > 0 {
+			slog.Info("schema 升級前已存在的外鍵違規照原樣保留", "version", m.Version, "count", len(fkBefore))
+		}
+	}
 	if err := m.Up(ctx, tx); err != nil {
 		return err
 	}
 	if m.NoForeignKeys {
-		if err := foreignKeysHold(ctx, tx); err != nil {
+		if err := foreignKeysHold(ctx, tx, fkBefore); err != nil {
 			return err
 		}
 	}
@@ -139,21 +151,61 @@ func applyMigration(ctx context.Context, conn *sql.Conn, m Migration) (err error
 	return tx.Commit()
 }
 
-func foreignKeysHold(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, "PRAGMA foreign_key_check")
+type fkQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func fkViolationKeys(ctx context.Context, q fkQuerier) (map[string]struct{}, error) {
+	rows, err := q.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type violation struct {
+		table, parent string
+		rowid         sql.NullInt64
+		fkid          int64
+	}
+	var found []violation
+	for rows.Next() {
+		var v violation
+		if err := rows.Scan(&v.table, &v.rowid, &v.parent, &v.fkid); err != nil {
+			return nil, err
+		}
+		found = append(found, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	out := map[string]struct{}{}
+	for _, v := range found {
+		key := fmt.Sprintf("%s|%s|%d|", v.table, v.parent, v.fkid)
+		if v.table == "bots" && v.rowid.Valid {
+			var id string
+			if err := q.QueryRowContext(ctx, "SELECT id FROM bots WHERE rowid = ?", v.rowid.Int64).Scan(&id); err == nil {
+				key += "id:" + id
+			} else {
+				key += fmt.Sprintf("rowid:%d", v.rowid.Int64)
+			}
+		} else {
+			key += fmt.Sprintf("rowid:%d", v.rowid.Int64)
+		}
+		out[key] = struct{}{}
+	}
+	return out, nil
+}
+
+func foreignKeysHold(ctx context.Context, tx *sql.Tx, before map[string]struct{}) error {
+	after, err := fkViolationKeys(ctx, tx)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	if rows.Next() {
-		var table string
-		var rowid sql.NullInt64
-		var parent string
-		var fkid int64
-		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
-			return err
+	for key := range after {
+		if _, ok := before[key]; !ok {
+			return fmt.Errorf("升級後新增外鍵違規：%s", key)
 		}
-		return fmt.Errorf("升級後外鍵不成立：%s rowid %v 指向 %s", table, rowid.Int64, parent)
 	}
-	return rows.Err()
+	return nil
 }
