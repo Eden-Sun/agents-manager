@@ -227,7 +227,7 @@ sha, failing stage and reason the moment `rollback()` starts, then overwritten w
 `forward_fixed` or `rollback_failed`; a successful swap writes `deployed` with the supervisor rule it applied. It is
 independent of the request file, survives `drop_now`, and is shown in the Deploy now dialog via `GET /api/deploy/status`
 → `last_attempt`).
-Decision record (#2319): every round that gets past the lock writes `daemon-update.decision.json` (atomic tmp + rename) at each exit: `checked_at` (UTC), `next_check_at` (checked_at + `AGM_KICK_INTERVAL_SECS`, default 300; omitted if that is not a positive integer), `outcome`, `message` (one Chinese sentence for the log and fallback), optional `stage` (`web|cargo|checkout` for `build_failed`), `detail`, `head_sha`, `live_sha`, `target_sha`, and `candidates` (`{sha,state}` for each commit asked, newest first, state `success|pending|failure|error|none|rejected`, at most `AGM_CI_LOOKBACK` entries). Outcomes: `deploying` (a target was picked, or a swap ended with 4/6/8/11), `waiting_ci` (the newest non-rejected candidate is pending or has no status), `ci_failed` (the newest non-rejected candidate failed and no older one is green), `rejected` (every candidate was rolled back before), `lookback_exhausted`, `no_code_change`, `build_failed`, `check_failed` (fetch, gh, origin or live-version read, swap-stage failures; `detail` says why). A green commit further back is picked as usual and the round outcome is `deploying`. Rounds that exit because another runner holds the lock do not write: the running round writes its own record. The daemon reads the file for `GET /api/deploy/status` → `auto_decision` and marks it `stale: true` when `checked_at` is more than 15 minutes old.
+Decision record (#2319): every round that gets past the lock writes `daemon-update.decision.json` (atomic tmp + rename) at each exit: `checked_at` (UTC), `next_check_at` (checked_at + `AGM_KICK_INTERVAL_SECS`, default 300; omitted if that is not a positive integer), `outcome`, `message` (one Chinese sentence for the log and fallback), optional `stage` (`web|go|checkout` for `build_failed`), `detail`, `head_sha`, `live_sha`, `target_sha`, and `candidates` (`{sha,state}` for each commit asked, newest first, state `success|pending|failure|error|none|rejected`, at most `AGM_CI_LOOKBACK` entries). Outcomes: `deploying` (a target was picked, or a swap ended with 4/6/8/11), `waiting_ci` (the newest non-rejected candidate is pending or has no status), `ci_failed` (the newest non-rejected candidate failed and no older one is green), `rejected` (every candidate was rolled back before), `lookback_exhausted`, `no_code_change`, `build_failed`, `check_failed` (fetch, gh, origin or live-version read, swap-stage failures; `detail` says why). A green commit further back is picked as usual and the round outcome is `deploying`. Rounds that exit because another runner holds the lock do not write: the running round writes its own record. The daemon reads the file for `GET /api/deploy/status` → `auto_decision` and marks it `stale: true` when `checked_at` is more than 15 minutes old.
 
 Trust order (since 2026-11-26): the running daemon is the truth. Each round the kick asks the running daemon which commit it was built from (`agm supervisor` → `last_deploy.sha_full`, i.e. the process's own `BUILD_SHA_FULL`); it never reads the binary on disk, which can differ when someone rebuilt `target/release` without restarting. If the daemon cannot be asked, `.built` is kept as is. If that commit exists in the dedicated checkout and differs from `daemon-update.built` (someone replaced the binary outside the pipeline), the kick rewrites `.built` to the live sha, pushes `ops_alert built_reconciled`, and swaps from there. A dirty or unknown sha keeps the `.built` value (safe ABORT path). Because the live sha is re-read every round, a swap that ABORTs with rc=3 (\"線上 binary 已改變\") heals itself on the next round.
 
@@ -569,7 +569,7 @@ executable. Isolated test: `bash scripts/ops/claude_binary_diff_test.sh`. Instal
 Isolated tests: `bash scripts/ops/release-triage-kick_test.sh` (fake `bin/agm` and `agents-managerd`; covers
 `env -i PATH=/usr/bin:/bin` to imitate launchd, stale and live locks, the quota gate, and the merged binary diff
 assignment), and `bash scripts/ops/claude-release-kick_test.sh` for the wrapper. `release-triage-check`'s slicing and
-bucketing are pinned by the daemon's `cargo test`, not re-tested here.
+bucketing are pinned by the Go daemon's tests, not re-tested here.
 
 Production install (**needs AGM approval, and the daemon-side `release-triage-check` must be live first** — without that
 subcommand the script only logs "check failed" every round):
@@ -647,8 +647,8 @@ blip makes no noise. A fully completed check (including "no new version") or a s
 Isolated test: `bash scripts/ops/herdr-update-kick_test.sh` (fake `herdr`, `gh`, `agents-managerd`, `bin/agm`; `file://`
 CHANGELOG; covers `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin` imitating launchd, missing dependencies raising an alert,
 stale and live locks, repeated failures raising an alert; also runs under the system `/bin/bash` 3.2). The correctness of
-`herdr-update-check`'s version comparison and CHANGELOG slicing is pinned by `cargo test -p agents-managerd`
-(`crates/am-base/src/changelog.rs`, `crates/am-base/src/herdr_update.rs`) and not re-tested in this script's test.
+`herdr-update-check`'s version comparison and CHANGELOG slicing is pinned by the Go daemon's
+herdr version/changelog tests and not re-tested in this script's test.
 
 Install (**needs AGM approval**; do not `launchctl bootstrap` on your own):
 
@@ -714,8 +714,8 @@ missing dependencies go through `ops-alert`, silent when nothing happens).
   repeated interruption) rather than a test failure, and it alerts `ci_infra_error` instead of opening a "red" issue.
 - The state file `ci-watch.state.json` records the current red stretch: `first_red_sha`, `first_red_run`, `issue`,
   `assigned`, `failures`.
-  - **Green → red**: extract the failing test names from the failed log (cargo `test X ... FAILED` / the `failures:` block,
-    Python `ERROR:`/`FAIL:`), open one issue (labelled `ci-red`, created if absent; the body holds the first red run, the
+  - **Green → red**: extract the failing test names from the failed log (Go test `--- FAIL` lines, cargo-style
+    `test X ... FAILED` / the `failures:` block, Python `ERROR:`/`FAIL:`), open one issue (labelled `ci-red`, created if absent; the body holds the first red run, the
     failure list and the `git log` between the last green and the first red), then dispatch with
     `bin/agm assign … --request-id ci-red-<first_red_sha>`. Before opening, it checks for an already-open `ci-red` issue (and
     adopts it if the state file was lost, rather than reopening or redispatching).
@@ -835,8 +835,6 @@ launchd plist** (macOS is a separate matter).
 
 | Step | Target | Rule (overridable via env) |
 | --- | --- | --- |
-| (a) | Top-level directories under `~/.cache/agents-manager/remote-cargo/*` | Deleted when mtime is older than `DISK_GC_REMOTE_CARGO_DAYS` (7) days and no process has its cwd or an open file underneath; regardless of the `build.remote` setting |
-| (e) | Hot pools: `~/.cache/agents-manager/remote-cargo/*/shared*/target/*/incremental/*` (crate-level directories only; `deps/` and the pool itself are never touched) | A crate directory is deleted only when nothing under it has mtime newer than `DISK_GC_POOL_INCREMENTAL_HOURS` (6) hours and no process has its cwd or an open file under it; symlinks are not followed; a pool path that is a symlink or otherwise unexpected is skipped |
 | (b) | `target/*/incremental/*` of the main tree, every worktree registered in `git worktree list` (including ones like `~/project/agm-*` outside `.claude/worktrees`, plus unregistered `.claude/worktrees/*`), and the ubuntu-ci resident clone (`${AGM_CI_ROOT:-~/.cache/agents-manager/ci}/repo`) | Subdirectories with mtime older than `DISK_GC_INCREMENTAL_DAYS` (2) days are deleted |
 | (c) | Each worktree's `target/` (**not the main tree, not ubuntu-ci's clone**) | If the newest `target/*/.fingerprint` (and its first level) is older than `DISK_GC_TARGET_DAYS` (7) days → delete the whole `target/`; with no `.fingerprint` at all, make no judgement. ubuntu-ci's `target/` is a warm cache and is never deleted |
 | (f) | Size caps: ubuntu-ci's `ci/repo/target` (`DISK_GC_CI_TARGET_MB`, 25600) and `deploy-checkout/target` (`DISK_GC_DEPLOY_TARGET_MB`, 15360; `AGM_DEPLOY_CHECKOUT`) | Only while holding that build's lock: ubuntu-ci's `ci/lock` flock (refreshes `running-since` so CI does not report itself hung), or the deploy kick's `daemon-update.lock.guard` flock **and** a fresh `daemon-update.lock/` owned by disk-gc; also skipped when a process has its cwd or an open file under `target/`. Over the cap → delete `target/*/incremental` and `target/*/*/incremental`; still over → delete the whole `target/` (next build is a full rebuild). One log line with before/after MB and the reason; `0` disables a cap |
@@ -856,39 +854,6 @@ Isolated test: `bash scripts/ops/disk-gc_test.sh` (HOME pointed at a temp direct
 install -m 755 scripts/ops/disk-gc.sh ~/.config/agents-manager/supervisor/AGM/bin/
 install -m 644 scripts/ops/systemd/com.agm.disk-gc.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now com.agm.disk-gc.timer
-```
-
-## remote-cargo-prewarm.sh (issue #1855, Linux)
-
-Warms the cargo cache on the external build host (r7) so that when a child starts work it hits a warm cache instead of a
-cold start (measured: a cold whole-tree check on r7 takes 3 min 10 s, a warm one-line change 4.8 s). The systemd timer
-`com.agm.remote-cargo-prewarm.timer` runs it first 10 minutes after the timer starts and then every 600 seconds. Each run:
-
-1. Exits at once if it cannot take the lock (a previous round is still running — at most one at a time).
-2. Fetches `origin main`; if the sha equals the one in the state file, exits (a successful sha is warmed once).
-3. Uses a dedicated worktree (`AGM_PREWARM_WORKTREE`) that the script must have created itself (a marker in the gitdir,
-   the same git common dir, detached, clean). Otherwise it refuses, logs, and **does not touch it** (an existing worktree
-   of the same name may hold someone's WIP).
-4. Calls the daemon's `remote-cargo` helper step by step, with the same target set as `scripts/check.sh`'s daemon/xtask/crates
-   tests (desktop excluded: its build script needs a sidecar that only the packaging flow supplies); every step is
-   `-p <package>`, with the same feature unification as `check.sh`.
-5. **Runs only on r7 and never falls back to local**: if the helper returns 125 (not enabled / unreachable), 75 (r7 slots
-   full) or 126 (misconfiguration), it skips without counting an attempt and tries again next round.
-6. Success records the sha in `STATE`. A transient failure (124 timeout, or an interruption by a signal ≥128) goes to
-   `RETRY`: at most 3 attempts per sha, with one round of backoff between the 2nd and 3rd; once used up it gives up on this
-   sha and waits for the next main. Any other cargo failure (a compile error, say) is treated as a problem with this sha and
-   abandoned without retry.
-
-Cache key: the remote directory hash is seeded with the git common dir (`remote_cargo.rs` `cache_hash`, #1856), so the
-prewarm worktree and the children's worktrees of the same repo map to the same `shared/` directory, which is why the
-warmed cache is usable by them. See the external-cargo section of `docs/SPEC.md`. Overridable for tests:
-`AGM_PREWARM_REPO`, `AGM_PREWARM_WORKTREE`, `AGM_PREWARM_CONFIG`, `AGM_PREWARM_DAEMON`, `AGM_PREWARM_STATE`,
-`AGM_PREWARM_FETCH_TIMEOUT`. Isolated test: `bash scripts/ops/remote-cargo-prewarm_test.sh`. Install (**needs AGM approval**):
-
-```sh
-install -m 755 scripts/ops/remote-cargo-prewarm.sh ~/.config/agents-manager/supervisor/AGM/bin/
-install -m 644 scripts/ops/systemd/com.agm.remote-cargo-prewarm.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now com.agm.remote-cargo-prewarm.timer
 ```
 
 ## dev-server-kick.ts (issue #418)
@@ -1059,14 +1024,14 @@ Locally, agents wrap up with `scripts/check.sh changed`, which skips Rust builds
 `web/dist/index.html` temporarily creates a rust-embed stub and removes it afterwards, so it neither installs dependencies
 nor builds web. Web checks and the background full CI still build the real production bundle.
 
-**Yielding to a deploy build.** Before the `daemon` part (the only one that runs `cargo`), `ubuntu-ci.sh` checks the deploy's
+**Yielding to a deploy build.** Before the `daemon` part (the only one that runs a build), `ubuntu-ci.sh` checks the deploy's
 own `daemon-update.lock` (`${AGM_CI_DEPLOY_DIR:-$AGM_DIR}`, default `~/.config/agents-manager/supervisor/AGM`; owner pid alive).
 While a deploy holds it and is still building, the part waits and prints one line (`CI 讓路`), then continues when the binary
 is built. `ob`, `ops` and `web` never wait. The kick writes `swap` to `daemon-update.lock/phase` once the binary is built, so
 waiting for the restart window and the swap itself do not hold CI back; a lock without that file (an older kick, or disk-gc
 trimming the deploy target) counts as building. The wait is bounded by `AGM_CI_DEPLOY_WAIT` seconds (default `1800`, `0` =
 never yield); on timeout it prints the reason and runs anyway. A stale lock whose owner is dead is not waited for, and no new
-lock is created. A CI round already running `cargo` when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
+lock is created. A CI round already running a build when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
 is the poll step.
 
 Isolated test: `bash scripts/ops/ubuntu-ci_test.sh` (a local bare repo, fake `gh`, `AGM_CI_GIT_BIN` as a fake git).
