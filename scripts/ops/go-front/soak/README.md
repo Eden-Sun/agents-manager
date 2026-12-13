@@ -7,7 +7,7 @@
 1. Go 二進位（帶 `soak` build tag，多一個 pprof 監聽，沒有設 `AGM_SOAK_PPROF` 就不開）：
    `bash scripts/go-remote.sh sh -c 'go build -tags soak -o $HOME/agm-soak/agm-go-soak ./cmd/agents-managerd-go'`
 2. 合成資料庫（70 顆 bot、12,620 筆 run、約 30 萬則訊息、約 700 MB；旁邊會產生 `.config.toml`）：
-   `bash scripts/go-remote.sh python3 ../scripts/ops/go-front/soak/make_db.py --schema internal/schemaguard/fresh.sql --out $HOME/agm-soak/synthetic.sqlite3 --content-bytes 1300`
+   `bash scripts/go-remote.sh python3 ../scripts/ops/go-front/soak/make_db.py --schema internal/schemaguard/fresh.sql --out $HOME/agm-soak/agents-manager.sqlite3 --content-bytes 1300`
 3. Rust 對照用既有的除錯建置 `~/agm-rust-cmp/target/debug/agents-managerd`（只讀，不重建）。
 
 ## 執行

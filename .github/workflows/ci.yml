@@ -83,6 +83,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+      - run: sudo apt-get update && sudo apt-get install -y zsh sqlite3
       - run: scripts/check.sh ops "$CI_OPS_BASE" "$CI_OPS_MAIN" "$CI_OPS_HEAD"
         env:
           CI_OPS_BASE: ${{ needs.parts.outputs.ops_base }}

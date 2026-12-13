@@ -18,7 +18,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/daemon-engine-test.XXXXXX")"
 trap '/bin/rm -rf "${TMP}" "${HERE}"' EXIT
 
 mkdir -p "${TMP}/repo/target/release" "${TMP}/repo/crates/am-base/src" "${TMP}/data" "${TMP}/bin"
-printf 'const SCHEMA_HISTORY: &[(i64, &str)] = &[(10, "aaa")];\n' > "${TMP}/repo/crates/am-base/src/db.rs"
+printf 'pub const SCHEMA_HISTORY: &[(i64, &str)] = &[\n    (9, "bbb"),\n    (10, "aaa"),\n];\n' > "${TMP}/repo/crates/am-base/src/db.rs"
 
 cat > "${TMP}/bin/pgrep" <<'STUB'
 #!/bin/bash

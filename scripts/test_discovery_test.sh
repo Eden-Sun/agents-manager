@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MANUAL="scripts/hook-timing-test.sh scripts/remote-loop-test.sh"
+MANUAL="scripts/hook-timing-test.sh scripts/remote-loop-test.sh scripts/ops/daemon-engine-e2e-test.sh scripts/ops/go-front/post-swap-check_test.sh"
 
 fail=0
 runs_directly() {
     case "$1" in
-        scripts/agm_test.py | scripts/ob_test.py | scripts/ob_browser_test.mjs) return 0 ;;
+        scripts/agm_test.py | scripts/ob_test.py | scripts/ob_browser_test.mjs | scripts/ops/go-front/go-front_test.sh) return 0 ;;
         scripts/*_test.sh) [ "$(dirname "$1")" = scripts ] && return 0 ;;
     esac
     case "$1" in scripts/ops/*_test.sh) [ "$(dirname "$1")" = scripts/ops ] && return 0 ;; esac

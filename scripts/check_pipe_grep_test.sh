@@ -43,7 +43,8 @@ case "$1" in
         exit 0 ;;
 esac
 SH
-chmod +x "$fx/bin/git" "$fx/bin/cargo"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/x86_64-w64-mingw32-gcc"
+chmod +x "$fx/bin/git" "$fx/bin/cargo" "$fx/bin/x86_64-w64-mingw32-gcc"
 
 rc=0
 out="$(cd "$fx" && AM_TEST_CHANGED_FILE="$tmp/changed" CHECK_TESTS=x PATH="$fx/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1)" || rc=$?

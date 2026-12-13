@@ -410,7 +410,7 @@ for part in ${PARTS}; do
     if [ "${part}" = daemon ] && [ ! -f web/dist/index.html ]; then
         printf '\n==> [ubuntu-ci] web bundle for daemon（本輪 HEAD 重建）\n' >> "${log}"
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 || prc=$?
+            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 9>&- || prc=$?
         [ "${prc}" = 0 ] || bundle_failed=1
     fi
     if [ "${bundle_failed}" = 0 ]; then
@@ -419,7 +419,7 @@ for part in ${PARTS}; do
             check_args+=("$(read_sha_file "${CI_ROOT}/part-success/daemon" || true)")
         fi
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 || prc=$?
+            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 9>&- || prc=$?
     fi
     if [ "${part}" = daemon ] && [ -n "${real_herdr}" ] && [ "${bundle_failed}" = 0 ]; then
         main_prc=${prc}
@@ -427,7 +427,7 @@ for part in ${PARTS}; do
         herdr_prc=0
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
             AM_TEST_REAL_HERDR=1 AM_REAL_HERDR="${real_herdr}" cargo test -p agents-managerd --locked -- \
-            the_generated_argv_parses_with_the_real_herdr >> "${log}" 2>&1 || herdr_prc=$?
+            the_generated_argv_parses_with_the_real_herdr >> "${log}" 2>&1 9>&- || herdr_prc=$?
         case "${herdr_prc}" in
             0) herdr_result=success ;;
             124|137|143) herdr_result=interrupted ;;

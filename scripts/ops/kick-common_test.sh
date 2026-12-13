@@ -7,12 +7,13 @@ bad() { echo "FAIL - $1"; FAIL=$((FAIL + 1)); }
 
 for k in ci-watch daemon-update herdr-update release-triage browser-gc; do
   for with_agm in 1 0; do
-    R=$(mktemp -d); mkdir -p "$R/agm/bin"
+    R=$(mktemp -d); mkdir -p "$R/agm/bin" "$R/data"
+    echo go > "$R/data/daemon.engine"
     cp "$HERE/$k-kick.sh" "$R/agm/bin/$k-kick.sh"
     if [ "$with_agm" = 1 ]; then
       printf '#!/bin/bash\necho "$*" >> "%s/calls.log"\n' "$R" > "$R/agm/bin/agm"; chmod +x "$R/agm/bin/agm"
     fi
-    AGM_DIR="$R/agm" bash "$R/agm/bin/$k-kick.sh" >/dev/null 2>&1; rc=$?
+    AGM_DIR="$R/agm" AM_DATA="$R/data" AM_DAEMON_ENGINE=go bash "$R/agm/bin/$k-kick.sh" >/dev/null 2>&1; rc=$?
     tag="${k}（agm ${with_agm}）"
     [ "$rc" = 1 ] && ok "${tag}：exit 1" || bad "${tag}：exit ${rc}，預期 1"
     cat "$R"/agm/*.log 2>/dev/null | grep -q 'ALERT kick_common_missing' && ok "${tag}：有寫 log" || bad "${tag}：沒寫 log"

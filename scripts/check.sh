@@ -358,7 +358,7 @@ check_ops() {
         exit 1
     fi
     local tests=() slowest=(scripts/ops/daemon-swap_test.sh scripts/ops/disk-gc_test.sh scripts/ops/release-triage-kick_test.sh)
-    for t in "${slowest[@]}" scripts/*_test.sh scripts/ops/*_test.sh scripts/agm_test.py; do
+    for t in "${slowest[@]}" scripts/*_test.sh scripts/ops/*_test.sh scripts/ops/go-front/go-front_test.sh scripts/agm_test.py; do
         [ -f "$t" ] || continue
         case " ${tests[*]:-} " in *" $t "*) continue ;; esac
         if [ "$selected" != __all__ ] && ! grep -qxF -- "$t" <<<"$selected"; then continue; fi

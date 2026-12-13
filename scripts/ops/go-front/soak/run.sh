@@ -5,7 +5,7 @@ label="${1:?usage: run.sh LABEL [PHASES] [soak.py args...]}"
 phases="${2:-ready,idle,api,shutdown}"
 if [ $# -gt 0 ]; then shift; fi
 if [ $# -gt 0 ]; then shift; fi
-db="${AGM_SOAK_DB:-$HOME/agm-soak/synthetic.sqlite3}"
+db="${AGM_SOAK_DB:-$HOME/agm-soak/agents-manager.sqlite3}"
 go_bin="${AGM_SOAK_GO_BIN:-$HOME/agm-soak/agm-go-soak}"
 rust_bin="${AGM_SOAK_RUST_BIN:-$HOME/agm-rust-cmp/target/debug/agents-managerd}"
 work="${AGM_SOAK_WORK:-$HOME/agm-soak/runs}"

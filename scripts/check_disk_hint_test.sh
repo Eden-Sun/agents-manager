@@ -32,7 +32,8 @@ cat >"$fx/bin/df" <<'SH'
 #!/usr/bin/env bash
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/x 100000000 99500000 %s 99%% /\n' "$AM_TEST_DF_AVAIL_KB"
 SH
-chmod +x "$fx/bin/git" "$fx/bin/cargo" "$fx/bin/df"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/x86_64-w64-mingw32-gcc"
+chmod +x "$fx/bin/git" "$fx/bin/cargo" "$fx/bin/df" "$fx/bin/x86_64-w64-mingw32-gcc"
 
 run() { (cd "$fx" && AM_TEST_DF_AVAIL_KB="$1" AM_TEST_CARGO_RC="$2" PATH="$fx/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1); }
 
