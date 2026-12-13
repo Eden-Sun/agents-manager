@@ -431,7 +431,7 @@ cat > "$BIN/gh-claim" <<STUB
 #!/bin/bash
 case "\$*" in
   *issue\ list*) echo 42 ;;
-  *issue\ view*) printf '<!-- agm:issue-claim {"worktree":"%s/.claude/worktrees/claimed1"} -->\n' "$REPO" ;;
+  *issue\ view*) printf '<!-- agm:issue-claim {"worktree":".claude/worktrees/claimed1"} -->\n' ;;
 esac
 STUB
 chmod 755 "$BIN/gh-claim"
