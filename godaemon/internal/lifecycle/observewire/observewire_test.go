@@ -22,6 +22,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -539,6 +540,109 @@ func TestResumedRunWithHookActivityAfterSessionStartDoesNotSettleQuickly(t *test
 		e.clock.Advance(3 * time.Second)
 	}
 	eq(t, e.run("rn").AgentStatus, "working", "status")
+}
+
+type timelineGateHost struct{ turns []ports.TurnID }
+
+func (h *timelineGateHost) LiveApply(ports.RunID, ports.MonoTime) poller.LiveApply {
+	return poller.LiveApply{}
+}
+func (h *timelineGateHost) StartedByCLI(context.Context, db.Bot, string) bool { return false }
+func (h *timelineGateHost) ReadPane(context.Context, db.Run, ports.PaneReadSource, uint32) (string, error) {
+	return "", nil
+}
+func (h *timelineGateHost) ArmProgress(context.Context, ports.RunID, ports.BotID, ports.TurnID) {}
+func (h *timelineGateHost) EmitMessageAdded(context.Context, ports.BotID, db.Message)           {}
+func (h *timelineGateHost) EmitTurn(_ context.Context, turn ports.TurnID) {
+	h.turns = append(h.turns, turn)
+}
+
+func stuckFixture(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/stuck-thinking-screen.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestResumedStuckTimelineGateAndSettleWithUnknownBackground(t *testing.T) {
+	e := newEnv(t)
+	since := time.Now().Add(-20 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z")
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('b2','p','rs','claude','h9','t')")
+	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,pane_id,herdr_session,started_at,host) VALUES ('rr','b2','running','working',?,'pane2','test','2020-01-01T00:00:00.000Z','local')", since)
+	e.exec("INSERT INTO hook_events (id,bot_id,provider,source,body_json,received_at,processed_at) VALUES ('hrr','b2','claude','http',?,'2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z')", `{"run_id":"rr","payload":{"hook_event_name":"SessionStart"}}`)
+	e.herdr.SetScreen("pane2", stuckFixture(t))
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane2", PaneID: "pane2", Status: "working"})
+	tr := e.tracker()
+	if !tr.ScreenProvesIdle(context.Background(), e.run("rr")) {
+		t.Fatal("screen with a done row and a clean footer proves idle even when the background count is unknown")
+	}
+	host := &timelineGateHost{}
+	x := poller.NewExternalTurns(poller.ExternalDeps{
+		DB: e.store, Clock: e.clock, Locks: appstate.NewBotLocks(), State: poller.StoreState{Store: e.store},
+		Host: host, IdleEvidence: tr.ScreenProvesIdle,
+	})
+	x.Begin(context.Background(), e.run("rr"))
+	eq(t, len(host.turns), 0, "emitted turns")
+	var turns int64
+	if err := e.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(context.Background(), "SELECT COUNT(*) FROM turns WHERE run_id='rr'")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return rows.Err()
+		}
+		return rows.Scan(db.StrictDests(&turns)...)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, turns, int64(0), "turns")
+	ok, err := tr.SettleStaleWorking(context.Background(), e.run("rr"))
+	if err != nil || ok {
+		t.Fatalf("first reading settle = %v, %v", ok, err)
+	}
+	e.clock.Advance(3 * time.Second)
+	ok, err = tr.SettleStaleWorking(context.Background(), e.run("rr"))
+	if err != nil || !ok {
+		t.Fatalf("second reading settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("rr").AgentStatus, "idle", "status")
+}
+
+func TestStuckFixtureStaysWorkingWhenUnknownCountHasShellsOrNoDoneRow(t *testing.T) {
+	fixture := stuckFixture(t)
+	for _, tc := range []struct {
+		name   string
+		screen string
+	}{
+		{"shell in footer", strings.Replace(fixture, "⏵⏵ bypass permissions on (shift+tab to cycle)", "⏵⏵ bypass permissions on · 1 shell · ← for agents", 1)},
+		{"no done row", strings.Replace(fixture, "✻ Baked for 2m 33s · done 17:13", "⏺ 一行回覆。", 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			since := time.Now().Add(-20 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z")
+			e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('b2','p','rs','claude','h9','t')")
+			e.exec("INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,pane_id,herdr_session,started_at,host) VALUES ('rr','b2','running','working',?,'pane2','test','2020-01-01T00:00:00.000Z','local')", since)
+			e.exec("INSERT INTO hook_events (id,bot_id,provider,source,body_json,received_at,processed_at) VALUES ('hrr','b2','claude','http',?,'2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z')", `{"run_id":"rr","payload":{"hook_event_name":"SessionStart"}}`)
+			e.herdr.SetScreen("pane2", tc.screen)
+			e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane2", PaneID: "pane2", Status: "working"})
+			tr := e.tracker()
+			if tr.ScreenProvesIdle(context.Background(), e.run("rr")) {
+				t.Fatal("screen must not prove idle")
+			}
+			for i := 0; i < 2; i++ {
+				ok, err := tr.SettleStaleWorking(context.Background(), e.run("rr"))
+				if err != nil || ok {
+					t.Fatalf("call %d settle = %v, %v", i, ok, err)
+				}
+				e.clock.Advance(3 * time.Second)
+			}
+			eq(t, e.run("rr").AgentStatus, "working", "status")
+		})
+	}
 }
 
 func TestObservedHostForwardsBlockedReasonsAndChildAlerts(t *testing.T) {

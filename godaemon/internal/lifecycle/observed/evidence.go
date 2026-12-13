@@ -80,6 +80,9 @@ func (t *Tracker) ClaudeIdleEvidence(run ports.RunID, screen *string, background
 		if background != nil {
 			return EvidenceIdle
 		}
+		if len(footer) > 0 && doneRowInStatus(status) {
+			return EvidenceIdle
+		}
 		return EvidenceUnknown
 	}
 	for _, line := range tail {
@@ -125,6 +128,10 @@ func (t *Tracker) doneRowAbovePrompt(screen *string) bool {
 	if !ok {
 		return false
 	}
+	return doneRowInStatus(status)
+}
+
+func doneRowInStatus(status []string) bool {
 	for i := len(status) - 1; i >= 0; i-- {
 		row := strings.TrimSpace(status[i])
 		if row == "" {
