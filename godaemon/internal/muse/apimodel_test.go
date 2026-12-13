@@ -57,14 +57,19 @@ func TestResolveClaudeAPIModelCoversBothAliases(t *testing.T) {
 
 func TestStripMetaClaudeEnvVariants(t *testing.T) {
 	env := map[string]string{
-		"ANTHROPIC_BASE_URL": "x", "ANTHROPIC_AUTH_TOKEN": "x", "ANTHROPIC_MODEL": "x",
+		"ANTHROPIC_BASE_URL": "https://example.invalid", "ANTHROPIC_AUTH_TOKEN": "user-own", "ANTHROPIC_MODEL": "user-own-model",
 		"ANTHROPIC_DEFAULT_OPUS_MODEL": "x", "CLAUDE_CODE_SUBAGENT_MODEL": "x", "ENABLE_TOOL_SEARCH": "true",
 		"ANTHROPIC_API_KEY": "keep-for-plan", "CLAUDE_CODE_OAUTH_TOKEN": "keep-for-plan", "OTHER": "1",
 	}
 	StripMetaClaudeEnv(env)
+	if env["ANTHROPIC_AUTH_TOKEN"] != "user-own" || env["ANTHROPIC_MODEL"] != "user-own-model" || env["ANTHROPIC_BASE_URL"] != "https://example.invalid" {
+		t.Fatalf("strip must leave a plan bot's own anthropic env untouched: %v", env)
+	}
+	env["ANTHROPIC_BASE_URL"] = MetaAPIBaseURL
+	StripMetaClaudeEnv(env)
 	for _, k := range MetaClaudeEnvKeys {
 		if _, ok := env[k]; ok {
-			t.Fatalf("plan strip must remove %s", k)
+			t.Fatalf("strip must remove our own %s", k)
 		}
 	}
 	if env["ANTHROPIC_API_KEY"] != "keep-for-plan" || env["CLAUDE_CODE_OAUTH_TOKEN"] != "keep-for-plan" {

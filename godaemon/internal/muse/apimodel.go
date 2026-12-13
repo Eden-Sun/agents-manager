@@ -71,7 +71,15 @@ func ClaudeAPIConfigDir(home string) string {
 	return strings.TrimRight(home, "/") + "/" + ClaudeAPIConfigName
 }
 
+var AnthropicBadEnvKeys = []string{
+	"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_CUSTOM_HEADERS",
+	"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+}
+
 func StripMetaClaudeEnv(env map[string]string) {
+	if env["ANTHROPIC_BASE_URL"] != MetaAPIBaseURL {
+		return
+	}
 	for _, k := range MetaClaudeEnvKeys {
 		delete(env, k)
 	}
@@ -83,7 +91,9 @@ func StripAnthropicEnv(env map[string]string) {
 			delete(env, k)
 		}
 	}
-	delete(env, "CLAUDE_CODE_OAUTH_TOKEN")
+	for _, k := range AnthropicBadEnvKeys {
+		delete(env, k)
+	}
 	delete(env, "CLAUDE_CODE_SUBAGENT_MODEL")
 	delete(env, "ENABLE_TOOL_SEARCH")
 }

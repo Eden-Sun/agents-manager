@@ -83,21 +83,28 @@ func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 	}
 }
 
-func TestClaudePlanBotPaneEnvStripsMetaVars(t *testing.T) {
+func TestClaudePlanBotPaneEnvKeepsOwnAnthropicVars(t *testing.T) {
 	h, _ := claudeMetaHarness(t)
 	env := paneEnv(t, h, "claude", localHost, func(hb *harnessBot) {
 		hb.Model = ptr("sonnet")
 		hb.EnvJSON = `{"ANTHROPIC_BASE_URL":"https://example.invalid","ANTHROPIC_AUTH_TOKEN":"x","ANTHROPIC_MODEL":"muse-ember-1.1","ANTHROPIC_DEFAULT_HAIKU_MODEL":"x","CLAUDE_CODE_SUBAGENT_MODEL":"x","ENABLE_TOOL_SEARCH":"true","ANTHROPIC_API_KEY":"plan-key"}`
 	})
-	for _, k := range muse.MetaClaudeEnvKeys {
-		if _, ok := env[k]; ok {
-			t.Fatalf("meta var %s must not reach a plan claude bot", k)
-		}
-	}
+	equal(t, env["ANTHROPIC_BASE_URL"], "https://example.invalid")
+	equal(t, env["ANTHROPIC_MODEL"], "muse-ember-1.1")
 	equal(t, env["ANTHROPIC_API_KEY"], "plan-key")
 	if strings.Contains(env["CLAUDE_CONFIG_DIR"], ".claude-meta-api") {
 		t.Fatal("plan bot must not use the managed meta config dir")
 	}
+	metaEnv := paneEnv(t, h, "claude", localHost, func(hb *harnessBot) {
+		hb.Model = ptr("sonnet")
+		hb.EnvJSON = `{"ANTHROPIC_BASE_URL":"https://api.meta.ai","ANTHROPIC_AUTH_TOKEN":"meta-key","ANTHROPIC_MODEL":"muse-ember-1.1","ANTHROPIC_API_KEY":"plan-key"}`
+	})
+	for _, k := range muse.MetaClaudeEnvKeys {
+		if _, ok := metaEnv[k]; ok {
+			t.Fatalf("our meta var %s must be stripped from a plan bot", k)
+		}
+	}
+	equal(t, metaEnv["ANTHROPIC_API_KEY"], "plan-key")
 }
 
 func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
@@ -136,6 +143,51 @@ func TestClaudeMetaBotRefusesOtherMetaModelsAndDeadline(t *testing.T) {
 	bot.Model = ptr(muse.APIModelID)
 	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "免費期已結束") {
 		t.Fatalf("due claude meta bot must be refused, got %v", err)
+	}
+}
+
+func TestClaudeMetaSettingsRegeneratedEveryStart(t *testing.T) {
+	h, _ := claudeMetaHarness(t)
+	managed := filepath.Join(h.home, ".claude-meta-api")
+	paneEnv(t, h, "claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	dst := filepath.Join(managed, "settings.json")
+	first := read(t, dst)
+	for _, want := range []string{"availableModels", "muse-ember-1.1"} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("managed settings must pin availableModels: %s", first)
+		}
+	}
+	if strings.Contains(first, `"model"`) {
+		t.Fatalf("managed settings must not carry a model key: %s", first)
+	}
+	write(t, dst, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"installer-added"}]}]},"theme":"dark"}`, 0o600)
+	write(t, filepath.Join(h.home, ".claude", "settings.json"), `{"theme":"light","model":"opus"}`, 0o644)
+	paneEnv(t, h, "claude", localHost, func(hb *harnessBot) { hb.Model = ptr(muse.APIModelID) })
+	second := read(t, dst)
+	if !strings.Contains(second, `"light"`) || strings.Contains(second, `"dark"`) {
+		t.Fatalf("settings must regenerate from source: %s", second)
+	}
+	if !strings.Contains(second, "installer-added") {
+		t.Fatalf("hooks added by the installer must survive regeneration: %s", second)
+	}
+	if strings.Contains(second, `"model":`) {
+		t.Fatalf("source model key must be dropped: %s", second)
+	}
+}
+
+func TestClaudeMetaBotRefusedWhenProjectSettingsSetAnthropicEnv(t *testing.T) {
+	h, _ := claudeMetaHarness(t)
+	proj := filepath.Join(h.dir, "proj")
+	write(t, filepath.Join(proj, ".claude", "settings.local.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid","OTHER":"1"}}`, 0o644)
+	bot := testBot("claude")
+	bot.Model = ptr(muse.APIModelID)
+	bot.Cwd = ptr(proj)
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "settings.local.json") || !strings.Contains(err.Error(), "ANTHROPIC_BASE_URL") {
+		t.Fatalf("project anthropic env must refuse, got %v", err)
+	}
+	write(t, filepath.Join(proj, ".claude", "settings.local.json"), `{"env":{"OTHER":"1"}}`, 0o644)
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err != nil {
+		t.Fatalf("unrelated project env must not refuse: %v", err)
 	}
 }
 

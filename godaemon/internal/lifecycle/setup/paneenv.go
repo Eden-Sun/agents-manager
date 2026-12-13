@@ -361,6 +361,9 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	if due, _, atText := muse.AutoStopDue(snap.MuseAPI, now); due {
 		return errors.New(muse.AutoStopStartMessage(atText))
 	}
+	if err := d.checkClaudeMetaProjectEnv(ctx, bot); err != nil {
+		return err
+	}
 	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
 	keyRaw, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
 	if err != nil {
@@ -388,6 +391,52 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = real
 	env["CLAUDE_CODE_SUBAGENT_MODEL"] = real
 	env["ENABLE_TOOL_SEARCH"] = "true"
+	return nil
+}
+
+func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot) error {
+	cwd := ""
+	if bot.Cwd != nil {
+		cwd = strings.TrimSpace(*bot.Cwd)
+	}
+	if cwd == "" {
+		project, err := db.ProjectByID(ctx, d.DB, bot.ProjectID)
+		if err != nil || project == nil {
+			return nil
+		}
+		cwd = project.Path
+	}
+	if cwd == "" {
+		return nil
+	}
+	for _, name := range []string{"settings.json", "settings.local.json"} {
+		raw, err := d.FS.ReadFile(ctx, cwd+"/.claude/"+name, 0)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		v, derr := serdejson.DecodeAny(string(raw))
+		if derr != nil {
+			continue
+		}
+		obj, isObj := v.(map[string]any)
+		if !isObj {
+			continue
+		}
+		envObj, isEnv := obj["env"].(map[string]any)
+		if !isEnv {
+			continue
+		}
+		var bad []string
+		for k := range envObj {
+			if strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "CLAUDE_CODE_USE_") || k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "CLAUDE_CODE_SUBAGENT_MODEL" || k == "ENABLE_TOOL_SEARCH" {
+				bad = append(bad, k)
+			}
+		}
+		if len(bad) > 0 {
+			slices.Sort(bad)
+			return errors.New("拒絕啟動：專案 .claude/" + name + " 的 env 設定了 " + strings.Join(bad, ", ") + "，會蓋掉 Meta API 連線設定，請移除後再啟動")
+		}
+	}
 	return nil
 }
 
@@ -437,25 +486,38 @@ func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceD
 
 func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDir string) {
 	dst := managed + "/settings.json"
-	if _, err := d.FS.Stat(ctx, dst); err == nil {
-		return
+	var prevHooks any
+	if raw, err := d.FS.ReadFile(ctx, dst, 0); err == nil && len(raw) > 0 {
+		if v, derr := serdejson.DecodeAny(string(raw)); derr == nil {
+			if obj, isObj := v.(map[string]any); isObj {
+				prevHooks = obj["hooks"]
+			}
+		}
 	}
+	obj := map[string]any{}
 	raw, err := d.FS.ReadFile(ctx, sourceDir+"/settings.json", 0)
-	if err != nil || len(raw) == 0 {
-		return
-	}
-	v, derr := serdejson.DecodeAny(string(raw))
-	if derr != nil {
-		logger.Warn("claude settings.json is not valid JSON; not copied into the Meta API config dir")
-		return
-	}
-	obj, isObj := v.(map[string]any)
-	if !isObj {
-		logger.Warn("claude settings.json is not an object; not copied into the Meta API config dir")
-		return
+	if err == nil && len(raw) > 0 {
+		v, derr := serdejson.DecodeAny(string(raw))
+		if derr != nil {
+			logger.Warn("claude settings.json is not valid JSON; keeping the previous Meta API config dir settings")
+			return
+		}
+		src, isObj := v.(map[string]any)
+		if !isObj {
+			logger.Warn("claude settings.json is not an object; keeping the previous Meta API config dir settings")
+			return
+		}
+		obj = src
 	}
 	delete(obj, "env")
 	delete(obj, "apiKeyHelper")
+	delete(obj, "model")
+	if prevHooks != nil {
+		if _, has := obj["hooks"]; !has {
+			obj["hooks"] = prevHooks
+		}
+	}
+	obj["availableModels"] = []any{muse.APIModelRealID, "opus"}
 	out, err := serdejson.MarshalPrettySortedString(obj)
 	if err != nil {
 		return

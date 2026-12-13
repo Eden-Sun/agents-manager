@@ -604,6 +604,11 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
+	if line := claudeEnvUnsetLine(bot); line != "" {
+		if err := client.PaneSendText(paneID, line); err != nil {
+			slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
+		}
+	}
 	for attempt := uint32(0); attempt < 10; attempt++ {
 		if fence != nil {
 			cur, err := s.d.Hosts.IsCurrent(startCtx, *fence)
