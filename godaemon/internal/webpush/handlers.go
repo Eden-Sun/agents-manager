@@ -118,7 +118,10 @@ func (s *Service) Subscribe(ctx context.Context, p auth.Principal, input SubInpu
 
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	subs := loadSubs(ctx, s.d.FS, s.d.DataDir)
+	subs, err := readSubs(ctx, s.d.FS, s.d.DataDir)
+	if err != nil {
+		return nil, upstreamErr(err)
+	}
 	sub := Subscription{
 		Endpoint:  input.Endpoint,
 		P256dh:    p256dhTrim,
@@ -156,7 +159,10 @@ func (s *Service) Unsubscribe(ctx context.Context, p auth.Principal, endpoint st
 	}
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	subs := loadSubs(ctx, s.d.FS, s.d.DataDir)
+	subs, err := readSubs(ctx, s.d.FS, s.d.DataDir)
+	if err != nil {
+		return nil, upstreamErr(err)
+	}
 	before := len(subs)
 	subs = slices.DeleteFunc(subs, func(sub Subscription) bool {
 		return sub.Endpoint == endpoint
