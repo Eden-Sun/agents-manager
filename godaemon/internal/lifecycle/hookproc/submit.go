@@ -71,7 +71,7 @@ func (p *Processor) userPromptSubmit(ctx context.Context, e *event, eventID *str
 func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event, eventID *string) (out *terminalSubmit, err error) {
 	raw, _ := str(e.body.Payload, "prompt")
 	prompt := strings.TrimSpace(raw)
-	if prompt == "" || strings.HasPrefix(prompt, "/") || strings.HasPrefix(prompt, "!") || transcriptread.IsCLIEcho(prompt) {
+	if prompt == "" || strings.HasPrefix(prompt, "/") || strings.HasPrefix(prompt, "!") || transcriptread.IsCLIEcho(prompt) || turnclose.IsDaemonNotice(prompt) {
 		return nil, nil
 	}
 	if run.State != "running" || run.AgentStatus != "working" && run.AgentStatus != "idle" ||
@@ -149,7 +149,9 @@ func (p *Processor) openTerminalSubmit(ctx context.Context, run db.Run, e *event
 			if err != nil {
 				return err
 			}
-			message = &echo
+			if echo.ID != "" {
+				message = &echo
+			}
 		}
 		out = &terminalSubmit{turn, message, created}
 		return nil

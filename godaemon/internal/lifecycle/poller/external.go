@@ -139,7 +139,7 @@ func (x *ExternalTurns) beginLocked(ctx context.Context, runID ports.RunID, edge
 		m, err := insertEcho(ctx, x.d.DB, x.d.Relays(), run, conv, turn, *echo, "hook")
 		if err != nil {
 			slog.Warn("external prompt echo not stored", "turn", turn, "error", err)
-		} else {
+		} else if m.ID != "" {
 			x.d.Host.EmitMessageAdded(ctx, run.BotID, m)
 		}
 	}
