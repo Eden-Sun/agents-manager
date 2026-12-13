@@ -96,6 +96,14 @@ func isAgentsMdNotice(s string) bool {
 		strings.HasPrefix(t, "This project has AGENTS.md but no CLAUDE.md")
 }
 
+func isFastModeCreditNotice(s string) bool {
+	t := strings.TrimSpace(s)
+	return strings.HasPrefix(t, "Fast mode is on and draws from usage credits") ||
+		strings.HasPrefix(t, "Fast mode draws from usage credits") ||
+		strings.Contains(t, " · Fast mode is on and draws from usage credits") ||
+		strings.Contains(t, " · Fast mode draws from usage credits")
+}
+
 func IsNoise(s string) bool {
 	if s == "" {
 		return false
@@ -110,7 +118,7 @@ func IsNoise(s string) bool {
 	if strings.Contains(s, "Auto-update failed") {
 		return true
 	}
-	if isUpdateBanner(s) || claudemode.IsModeRow(s) {
+	if isUpdateBanner(s) || claudemode.IsModeRow(s) || isFastModeCreditNotice(s) {
 		return true
 	}
 	ruleOnly := true

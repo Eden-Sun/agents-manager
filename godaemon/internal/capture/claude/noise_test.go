@@ -1,6 +1,51 @@
 package claude
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
+
+func TestTheFastModeCreditNoticeIsChromeAndSkippedButAMentionIsNot(t *testing.T) {
+	for _, row := range []string{
+		"Fast mode is on and draws from usage credits",
+		"Fast mode draws from usage credits, even if your plan has usage left.",
+		"bypass permissions on · Fast mode is on and draws from usage credits",
+	} {
+		if !IsNoise(row) {
+			t.Errorf("IsNoise(%q) = false", row)
+		}
+		if !isStatusChrome(row) {
+			t.Errorf("isStatusChrome(%q) = false", row)
+		}
+	}
+	for _, s := range []string{
+		"The banner says fast mode is on and draws from usage credits every startup.",
+		"我把 Fast mode is on and draws from usage credits 這行關掉了",
+	} {
+		if IsNoise(s) {
+			t.Errorf("IsNoise(%q) = true", s)
+		}
+		if isStatusChrome(s) {
+			t.Errorf("isStatusChrome(%q) = true", s)
+		}
+	}
+	rule := strings.Repeat("─", 60)
+	busy := "✻ Working… (1s · ↓ 1k tokens)\nFast mode is on and draws from usage credits\n" + rule + "\n❯ \n" + rule + "\n  bot | proj | Opus 5 | 5h:10%\n"
+	if !NewParser().StillBusy(busy) {
+		t.Error("StillBusy missed the spinner above the fast-mode notice")
+	}
+	if !ComposerVisible(busy) {
+		t.Error("ComposerVisible = false with the fast-mode notice above the composer")
+	}
+	if _, _, ok := ComposerStatusRows(rustLines(busy)); !ok {
+		t.Error("ComposerStatusRows not ok with the fast-mode notice above the composer")
+	}
+	screen := "❯ 状态？\n⏺ 目前是快速模式。\n  Fast mode is on and draws from usage credits\n  下一步继续\n"
+	got, ok := NewParser().ExtractReply(screen)
+	if !ok || strings.Contains(got, "draws from usage credits") || !strings.Contains(got, "下一步继续") {
+		t.Errorf("ExtractReply = %q, %v", got, ok)
+	}
+}
 
 func TestIsNoiseRecognisesTheFiveHourLeftStatusline(t *testing.T) {
 	for _, row := range []string{
