@@ -78,6 +78,14 @@ func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *
 }
 
 func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
+	ok, err := d.refreshMuse(ctx, host)
+	if err == nil && d.Backoff != nil {
+		d.Backoff.Clear(host)
+	}
+	return ok, err
+}
+
+func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 	if d.Disabled(ctx, host, muse.Kind) {
 		return false, nil
 	}
@@ -149,7 +157,6 @@ func (d MuseDeps) RefreshMuseIfDue(ctx context.Context, host string) (*bool, err
 		}
 		return nil, err
 	}
-	d.Backoff.Clear(host)
 	return &ok, nil
 }
 

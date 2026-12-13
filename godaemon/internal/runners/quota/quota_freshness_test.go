@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -22,13 +23,11 @@ func (s *freshMuseStore) SetFenced(string, string, qm.Quota, *qm.Fence) error {
 	return nil
 }
 
-func TestMuseFailureRetriesAfterOneMinuteThenGrowsAndSuccessResets(t *testing.T) {
-	clock := portstest.NewFakeClock(0)
+func museFreshnessDeps(t *testing.T, clock *portstest.FakeClock, calls *int, failing *bool) MuseDeps {
+	t.Helper()
 	fence := ports.HostFence{HostID: "local", Generation: 1}
 	exe := "/fixture/muse"
-	calls := 0
-	failing := true
-	d := MuseDeps{
+	return MuseDeps{
 		Disabled: func(context.Context, string, string) bool { return false },
 		Fence:    func(context.Context, string) (*ports.HostFence, error) { return &fence, nil },
 		IsCurrent: func(_ context.Context, got ports.HostFence) bool {
@@ -40,8 +39,8 @@ func TestMuseFailureRetriesAfterOneMinuteThenGrowsAndSuccessResets(t *testing.T)
 			return nil
 		},
 		CLI: func(context.Context, string, *string, string) (string, error) {
-			calls++
-			if failing {
+			*calls++
+			if *failing {
 				return "", errors.New("probe boom")
 			}
 			return `{"allowance":{"asOfMs":1797005202232,"tier":"Fake Tier","weekly":{"resetsAtMs":1797206400000,"usedPercent":1},"window":{"resetsAtMs":1797022653000,"usedPercent":7}},"schemaVersion":1}`, nil
@@ -51,6 +50,13 @@ func TestMuseFailureRetriesAfterOneMinuteThenGrowsAndSuccessResets(t *testing.T)
 		Store:      &freshMuseStore{},
 		Backoff:    NewBackoff(clock.Now),
 	}
+}
+
+func TestMuseFailureRetriesAfterOneMinuteThenGrowsAndSuccessResets(t *testing.T) {
+	clock := portstest.NewFakeClock(0)
+	calls := 0
+	failing := true
+	d := museFreshnessDeps(t, clock, &calls, &failing)
 	ctx := t.Context()
 	if got, err := d.RefreshMuseIfDue(ctx, "local"); got != nil || err == nil || calls != 1 {
 		t.Fatalf("first failure: got=%v err=%v calls=%d", got, err, calls)
@@ -83,6 +89,94 @@ func TestMuseFailureRetriesAfterOneMinuteThenGrowsAndSuccessResets(t *testing.T)
 	clock.Advance(time.Second)
 	if got, err := d.RefreshMuseIfDue(ctx, "local"); got != nil || err == nil || calls != 5 {
 		t.Fatalf("retry 1 minute after success reset: got=%v err=%v calls=%d", got, err, calls)
+	}
+}
+
+func TestMuseManualRefreshSuccessResetsTheFailureBackoff(t *testing.T) {
+	clock := portstest.NewFakeClock(0)
+	calls := 0
+	failing := true
+	d := museFreshnessDeps(t, clock, &calls, &failing)
+	ctx := t.Context()
+	for range 2 {
+		if _, err := d.RefreshMuseIfDue(ctx, "local"); err == nil {
+			t.Fatal("poll must fail")
+		}
+		clock.Advance(time.Minute)
+	}
+	if !d.Backoff.CoolingDown("local") || calls != 2 {
+		t.Fatalf("second failure parks the host: calls=%d", calls)
+	}
+	failing = false
+	if ok, err := d.RefreshMuse(ctx, "local"); !ok || err != nil || calls != 3 {
+		t.Fatalf("manual refresh: ok=%v err=%v calls=%d", ok, err, calls)
+	}
+	if d.Backoff.CoolingDown("local") {
+		t.Fatal("a successful manual refresh must end the failure wait")
+	}
+	failing = true
+	if _, err := d.RefreshMuseIfDue(ctx, "local"); err == nil || calls != 4 {
+		t.Fatalf("poll after manual success probes at once: err=%v calls=%d", err, calls)
+	}
+	clock.Advance(time.Minute)
+	if d.Backoff.CoolingDown("local") {
+		t.Fatal("the failure after a manual success waits 1 minute, not the grown delay")
+	}
+}
+
+func TestGrokManualRefreshSuccessResetsTheFailureBackoff(t *testing.T) {
+	d, h, _, _ := grokFixture(t)
+	now := time.Unix(1_700_000_000, 0)
+	d.Backoff = NewBackoff(func() time.Time { return now })
+	ctx := t.Context()
+	h.screen = "Loading…"
+	for range 2 {
+		if _, err := d.RefreshGrokIfDue(ctx, "m4p"); err == nil {
+			t.Fatal("poll must fail")
+		}
+		now = now.Add(time.Minute)
+	}
+	if !d.Backoff.CoolingDown("m4p/grok") {
+		t.Fatal("second failure parks the host")
+	}
+	h.screen = grokUsageScreen
+	if ok, err := d.RefreshGrok(ctx, "m4p"); !ok || err != nil {
+		t.Fatalf("manual refresh: ok=%v err=%v", ok, err)
+	}
+	if d.Backoff.CoolingDown("m4p/grok") {
+		t.Fatal("a successful manual refresh must end the failure wait")
+	}
+	if got := d.Backoff.ParkFailure("m4p/grok", GrokRetryAfterFailure); got != time.Minute {
+		t.Fatalf("the failure after a manual success waits %v, want 1 minute", got)
+	}
+}
+
+func TestAgyManualRefreshSuccessResetsTheFailureBackoff(t *testing.T) {
+	yes := true
+	f := newAgyFixture(t, &yes)
+	now := time.Unix(1_700_000_000, 0)
+	f.d.Backoff = NewFencedCooldowns(func() time.Time { return now })
+	ctx := t.Context()
+	fence := ports.HostFence{HostID: "m4p", Generation: 1}
+	f.h.screen = quotaagy.PaneBegin + "\n"
+	for range 2 {
+		if _, err := f.d.RefreshIfDue(ctx, "m4p"); err == nil {
+			t.Fatal("poll must fail")
+		}
+		now = now.Add(time.Minute)
+	}
+	if !f.d.Backoff.Active("m4p/agy", fence) {
+		t.Fatal("second failure parks the host")
+	}
+	f.h.screen = agyScreen(agyUsageJSON, 0)
+	if ok, err := f.d.RefreshAgy(ctx, "m4p"); !ok || err != nil {
+		t.Fatalf("manual refresh: ok=%v err=%v", ok, err)
+	}
+	if f.d.Backoff.Active("m4p/agy", fence) {
+		t.Fatal("a successful manual refresh must end the failure wait")
+	}
+	if got := f.d.Backoff.NoteFailure("m4p/agy", fence, AgyRetryAfterFailure); got != time.Minute {
+		t.Fatalf("the failure after a manual success waits %v, want 1 minute", got)
 	}
 }
 
