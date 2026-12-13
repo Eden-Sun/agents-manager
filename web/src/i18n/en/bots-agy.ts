@@ -227,7 +227,6 @@ export default {
   '調整預覽寬度': 'Adjust preview width',
   '{width} 像素': '{width} px',
   '服務': 'Service',
-  '{name} 已在額度條上暫時停用——現在開一顆同樣沒額度可用': '{name} is paused on quota bar — starting one now will also have no available quota',
   '{name} 在 {host} 尚未登入——點一下開登入終端': '{name} is not signed in on {host} — click to open login terminal',
   '在 {host} 開一個 {kind}': 'Start a {kind} on {host}',
   '（{host}）': ' ({host})',

@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { quotaDisableKey, quotaHiddenBotIds } from './quotaHide.ts'
 import { adjacentBotId, orderedBotIds } from './store.ts'
 import { titleUnread } from './unread.ts'
 import type { StoreState } from './store.ts'
@@ -18,25 +17,6 @@ const state = (selectedBotId: string | null): StoreState =>
     botOrder: {},
     selectedBotId,
   }) as unknown as StoreState
-
-const disabledCc1 = { [quotaDisableKey('local', 'claude', 'cc1')]: null }
-
-test('停用的身份整批收起來', () => {
-  assert.deepEqual(quotaHiddenBotIds(state(null), disabledCc1), ['b1', 'b2'])
-  assert.deepEqual(quotaHiddenBotIds(state(null), {}), [])
-})
-
-test('收起來的父列不能留下沒地方掛的子列：孫子還看得到，中間與最上層的父列都要留著', () => {
-  const s = {
-    ...state(null),
-    bots: [bot('G', 'cc1'), bot('P', 'cc1', { parent_bot_id: 'G' }), bot('C', null, { parent_bot_id: 'P' })],
-  } as unknown as StoreState
-  assert.deepEqual(quotaHiddenBotIds(s, disabledCc1), [])
-})
-
-test('正在看的那一顆不收：主面板還開著它的對話，側欄卻找不到那一列', () => {
-  assert.deepEqual(quotaHiddenBotIds(state('b1'), disabledCc1), ['b2'])
-})
 
 test('⌥↑／⌥↓ 跳過收起來的 bot，不會走進畫面上沒有的那一列', () => {
   const s = { ...state(null), hiddenBotIds: ['b2'] }

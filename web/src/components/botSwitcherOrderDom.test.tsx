@@ -2,14 +2,10 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { click, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
-import { quotaDisableKey, setQuotaDisabled } from '../store/quotaHide'
 import type { Bot, Project } from '../api/types'
 import { BotSwitcher } from './BotSwitcher'
 
-const HIDE_KEY = quotaDisableKey('mac_builder', 'claude', 'acct3')
-
 afterEach(async () => {
-  setQuotaDisabled(HIDE_KEY, false, null)
   await unmountAll()
 })
 before(setupDom)
@@ -20,7 +16,6 @@ after(() => {
 
 function seed() {
   resetStoreForTest()
-  setQuotaDisabled(HIDE_KEY, true, null)
   useStore.setState({
     projects: [
       { id: 'P1', label: 'P1', path: '/p1', host: 'mac_builder' } as Project,
@@ -52,12 +47,11 @@ test('選單照側欄的專案順序', async () => {
   assert.ok(projects[1].includes('P1'), `第二個專案要是 P1，實際：${projects.join(' | ')}`)
 })
 
-test('專案內照拖曳後的 bot 順序、收起來的不列', async () => {
+test('專案內照拖曳後的 bot 順序', async () => {
   seed()
   await openMenu()
   const groups = [...document.querySelectorAll<HTMLElement>('.bot-switcher-group')]
   const p1 = groups.find((g) => g.getAttribute('aria-label') === 'P1')!
   const names = [...p1.querySelectorAll('.bot-switcher-name')].map((el) => el.textContent)
-  assert.deepEqual(names, ['b2', 'b1'], '照 botOrder；額度停用的 b3 不列')
-  assert.equal(document.querySelector('.bot-switcher-pop')?.textContent?.includes('b3'), false, '選單裡沒有 b3')
+  assert.deepEqual(names, ['b2', 'b1', 'b3'], '照 botOrder')
 })

@@ -718,12 +718,41 @@
   cursor: pointer;
 }
 
-.quota-pop-row.off {
+.quota-pop-row.exhausted {
   opacity: 0.5;
 }
 
-.quota-pop-row.off .quota-name {
+.quota-pop-row.exhausted .quota-name {
   text-decoration: line-through;
+}
+
+.quota-move {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+}
+
+.quota-move-btn {
+  padding: 0 4px;
+}
+
+.quota-hp.exhausted-mini {
+  flex: 0 0 auto;
+}
+
+.quota-mini-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0.55;
 }
 
 .quota-disable {
@@ -745,14 +774,6 @@
 .quota-disable-note {
   font-size: 10px;
   color: var(--text-faint);
-}
-
-.quota-hp.off {
-  opacity: 0.45;
-}
-
-.quota-hp.off .quota-identity {
-  text-decoration: line-through;
 }
 
 .quota-pop-row:last-child {
@@ -1187,13 +1208,6 @@
 }
 
 @media (width > 1024px) {
-  .main-head .quota-hp.off {
-    flex: 0 0 auto;
-  }
-
-  .main-head .quota-hp.off .quota-bars-open {
-    display: none;
-  }
 }
 
 .quota-pop .quota-plan {
@@ -1249,11 +1263,6 @@
 
   .main-head .quota-open.collapsed .quota-hp {
     flex: 1 0 0;
-    min-width: max-content;
-  }
-
-  .main-head .quota-open .quota-hp.off {
-    flex: 0 0 auto;
     min-width: max-content;
   }
 

@@ -15,7 +15,8 @@ import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, 
 import { useT } from '../lib/i18n'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
-import { isQuotaDisabled, quotaDisableKey, setQuotaDisabled, useDisabledQuota } from '../store/quotaHide'
+import { isQuotaExhausted, quotaEntryKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
+import { applyQuotaOrder, movedQuotaOrder, setQuotaOrder, useQuotaOrder } from '../lib/quotaOrder'
 import { quotaBaseKey, weeklyOnlyKind } from '../store/quotaLookup'
 import { ApiBalanceGroup } from './ApiBalanceGroup'
 import { BalanceQuotaChip } from './BalanceQuotaChip'
@@ -24,7 +25,6 @@ import { OpenAiBalanceChip } from './OpenAiBalanceChip'
 import { GeminiBalanceChip } from './GeminiBalanceChip'
 import { DEFAULT_ACCOUNT, kindBots } from '../store/identityRows'
 import { ConfirmDialog } from './ConfirmDialog'
-import { disableUntil } from '../lib/quotaDisableUntil'
 import { installKindOnHost } from '../lib/onboardingActions'
 import { KindIcon } from './KindTag'
 import { KIND_LABEL } from './kindMeta'
@@ -543,7 +543,7 @@ function Gauge({
     : placeholderKey === '查詢失敗' ? t('查詢失敗')
     : t('查詢中…')
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
-  const disabledMap = useDisabledQuota()
+  const exhaustedMap = useExhaustedQuota()
   const expiryMap = useStore((s) =>
     host === LOCAL_HOST ? s.localClaudeLoginExpiresAt : (s.hosts.find((h) => h.name === host)?.claude_login_expires_at ?? EMPTY_EXPIRY),
   )
@@ -648,16 +648,31 @@ function Gauge({
   const uncapped = !compact && noFiveHourCap(entry.kind, q)
   const title = `${hostLabel(host, t)} · ${label(entry, q, loggedOut, now, t)}`
   const level = worst(q)
-  const off = isQuotaDisabled(disabledMap, quotaDisableKey(host, entry.kind, entry.identity))
-  const withOff = off ? `${title}${t('（已暫時停用，底下的 Bot 收在側欄外）')}` : title
+  const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
+  const withOff = exhausted ? `${title}${t('（已用盡，縮成小符號貼在最右邊）')}` : title
   const blocked = q?.limit_hit ?? null
   const accessibleTitle = focused
     ? `${t('目前選取的 {title}', { title: withOff })}${borderWindows.map((w) => t('；{edge}邊框：{label} 剩餘 {pct}%', { edge: w.edge === 'top' ? t('上') : t('下'), label: w.label, pct: fmtPct(w.pct!, hit) })).join('')}`
     : withOff
 
+  if (exhausted) {
+    const wk = weeklyRemainingOf(q)
+    const miniTitle = wk !== null
+      ? t('{name} 已用盡 · 每週剩餘 {pct}% · 7d 額度增加後自動展開', { name: title, pct: fmtPct(wk, hit) })
+      : t('{name} 已用盡 · 7d 額度增加後自動展開', { name: title })
+    return (
+      <span className={`quota-hp exhausted-mini ${entry.kind}`} title={miniTitle}>
+        <button type="button" className="quota-mini-open" aria-expanded={open} aria-label={miniTitle} onClick={onOpen}>
+          <span aria-hidden="true" className="quota-kind-icon">
+            <KindIcon kind={entry.kind} />
+          </span>
+        </button>
+      </span>
+    )
+  }
   return (
     <span
-      className={`quota-hp ${entry.kind} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${off ? ' off' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
+      className={`quota-hp ${entry.kind} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
       title={blocked ? `${accessibleTitle}\n\n${blockedLine(blocked, t)}` : accessibleTitle}
       aria-current={focused ? 'true' : undefined}
       onClick={(e) => {
@@ -717,7 +732,7 @@ function Gauge({
         ) : null}
         {entry.kind === 'codex' ? <CodexResetHint now={now} compact={compact} /> : null}
         {}
-        <StripDisableToggle entry={entry} host={host} />
+        <StripExhaustedToggle entry={entry} host={host} />
       </span>
       <button
         type="button"
@@ -780,45 +795,45 @@ function Gauge({
   )
 }
 
-function DisableToggle({ on, label: name, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
+function ExhaustedToggle({ on, label: name, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
   const t = useT()
   return (
     <span className="quota-disable">
       <input
         type="checkbox"
-        aria-label={t('暫時停用 {name}（底下的 Bot 先從側欄收起來，額度 reset 後自動回來）', { name })}
+        aria-label={on ? t('解除 {name} 的已用盡', { name }) : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 增加後自動展開）', { name })}
         checked={on}
         onChange={onToggle}
       />
       <span className="quota-disable-note" aria-hidden="true">
-        {on ? t('已停用') : t('停用')}
+        {on ? t('已用盡') : t('標記已用盡')}
       </span>
     </span>
   )
 }
 
-function StripDisableToggle({ entry, host }: { entry: QuotaEntry; host: string }) {
+function StripExhaustedToggle({ entry, host }: { entry: QuotaEntry; host: string }) {
   const t = useT()
   const q = useEntryQuota(entry)
-  const disabledMap = useDisabledQuota()
-  const key = quotaDisableKey(host, entry.kind, entry.identity)
-  const off = isQuotaDisabled(disabledMap, key)
+  const exhaustedMap = useExhaustedQuota()
+  const key = quotaEntryKey(host, entry.kind, entry.identity)
+  const exhausted = isQuotaExhausted(exhaustedMap, key)
   const short = entryLabel(entry)
   const name = `${hostLabel(host, t)} · ${short}`
   return (
     <label
-      className={`quota-cell-toggle icon-tip${off ? ' on' : ''}`}
-      data-tip={off ? t('{short} 已停用 · 額度 reset 後自動回來', { short }) : t('停用 {short} · 底下的 Bot 先收起來', { short })}
+      className={`quota-cell-toggle icon-tip${exhausted ? ' on' : ''}`}
+      data-tip={exhausted ? t('{short} 已用盡 · 7d 額度增加後自動展開', { short }) : t('標記 {short} 已用盡 · 縮成小符號貼到最右邊', { short })}
     >
       <input
         type="checkbox"
         aria-label={
-          off
-            ? t('解除停用 {name}（底下的 Bot 回到側欄）', { name })
-            : t('停用 {name}（底下的 Bot 先從側欄收起來，額度 reset 後自動回來）', { name })
+          exhausted
+            ? t('解除 {name} 的已用盡', { name })
+            : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 額度增加後自動展開）', { name })
         }
-        checked={off}
-        onChange={() => setQuotaDisabled(key, !off, off ? null : disableUntil(q, Date.now()))}
+        checked={exhausted}
+        onChange={() => setQuotaExhausted(key, !exhausted, exhausted ? null : weeklyRemainingOf(q))}
       />
     </label>
   )
@@ -1151,7 +1166,7 @@ function PopWindow({
   )
 }
 
-function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
+function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean }) {
   const t = useT()
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
@@ -1172,14 +1187,14 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
   const fable = remaining(q?.fable)
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
   const pairPool = geminiPool(entry.kind, q)
-  const disabledMap = useDisabledQuota()
-  const key = quotaDisableKey(host, entry.kind, entry.identity)
-  const off = isQuotaDisabled(disabledMap, key)
-  const toggle = () => setQuotaDisabled(key, !off, off ? null : disableUntil(q, Date.now()))
+  const exhaustedMap = useExhaustedQuota()
+  const key = quotaEntryKey(host, entry.kind, entry.identity)
+  const exhausted = isQuotaExhausted(exhaustedMap, key)
+  const toggle = () => setQuotaExhausted(key, !exhausted, exhausted ? null : weeklyRemainingOf(q))
 
   return (
     <div
-      className={`quota-pop-row${off ? ' off' : ''}`}
+      className={`quota-pop-row${exhausted ? ' exhausted' : ''}`}
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return
         if ((e.target as HTMLElement).closest('input, button, a, select, textarea')) return
@@ -1193,7 +1208,15 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
         <span className="quota-name">{entryLabel(entry)}</span>
         {supported ? <RiskDot level={worst(q)} /> : null}
         {q?.plan ? <span className="quota-plan">{q.plan}</span> : null}
-        <DisableToggle on={off} label={entryLabel(entry)} onToggle={toggle} />
+        <span className="quota-move">
+          <button type="button" className="mini-btn quota-move-btn" disabled={moveUpDisabled} aria-label={t('上移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(-1)}>
+            ↑
+          </button>
+          <button type="button" className="mini-btn quota-move-btn" disabled={moveDownDisabled} aria-label={t('下移 {name}', { name: entryLabel(entry) })} onClick={() => onMove(1)}>
+            ↓
+          </button>
+        </span>
+        <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
       </div>
       {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
@@ -1382,12 +1405,26 @@ export function QuotaStrip({
 
   const disabledIdentities = useStore((s) => s.disabledIdentities)
   const disabledKinds = useStore((s) => s.disabledKinds)
+  const quotaOrder = useQuotaOrder()
+  const exhaustedMap = useExhaustedQuota()
   const ordered = useMemo(() => {
     const live = quotaClaimantsOf(configured, idStatus, disabledIdentities, host)
-    return collectEntries(quota, live, host).filter(
+    const base = collectEntries(quota, live, host).filter(
       (e) => !disabledIdentities.includes(identityPrefKey(host, e.kind, e.identity || DEFAULT_ACCOUNT)),
     ).filter((e) => !disabledKinds.includes(kindPrefKey(host, e.kind)))
-  }, [quota, configured, idStatus, host, disabledIdentities, disabledKinds])
+    return applyQuotaOrder(base, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity))
+  }, [quota, configured, idStatus, host, disabledIdentities, disabledKinds, quotaOrder])
+
+  useEffect(() => {
+    for (const e of ordered) {
+      const key = quotaEntryKey(host, e.kind, e.identity)
+      if (!(key in exhaustedMap)) continue
+      const baseline = exhaustedMap[key] ?? null
+      const weekly = weeklyRemainingOf(quota[e.fullKey])
+      if (baseline === null && weekly !== null) setQuotaExhausted(key, true, weekly)
+      else if (weeklyIncreased(baseline, weekly)) setQuotaExhausted(key, false, null)
+    }
+  }, [ordered, exhaustedMap, quota, host])
 
   const fitKey = `${host}|${ordered.map(entryReactKey).join(',')}`
   const fit = fitState.key === fitKey ? fitState.s : QUOTA_FIT_START
@@ -1460,7 +1497,7 @@ export function QuotaStrip({
 
   const collapsed = !phone && fit.level === 2
   const compact = phone
-  const shown = ordered
+  const shown = [...ordered.filter((e) => !isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity))), ...ordered.filter((e) => isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity)))]
   return (
     <div className="quota-strip" ref={wrap} aria-label={quotaTitle(host, t)}>
       {}
@@ -1523,9 +1560,19 @@ export function QuotaStrip({
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
           <div className="quota-pop-title">{quotaTitle(host, t)}</div>
-          {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).map((entry) => (
-            <PopRow key={entryReactKey(entry)} entry={entry} host={host} />
-          ))}
+          {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).map((entry) => {
+            const idx = popEntries.indexOf(entry)
+            return (
+              <PopRow
+                key={entryReactKey(entry)}
+                entry={entry}
+                host={host}
+                moveUpDisabled={idx <= 0}
+                moveDownDisabled={idx < 0 || idx >= popEntries.length - 1}
+                onMove={(dir) => setQuotaOrder(movedQuotaOrder(popEntries, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity), quotaEntryKey(host, entry.kind, entry.identity), dir))}
+              />
+            )
+          })}
           {only && popEntries.length > 1 ? (
             <button type="button" className="mini-btn quota-pop-all" onClick={() => setOnly(null)}>
               {t('看全部（{count}）', { count: popEntries.length })}

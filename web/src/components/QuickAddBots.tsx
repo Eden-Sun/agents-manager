@@ -3,7 +3,6 @@ import { AGY_DEFAULT_IDENTITY } from '../lib/defaultIdentity'
 import type { BotKind } from '../api/types'
 import { BOT_KINDS } from '../api/types'
 import { enabledIdentities, identitiesOfHost, identityStatusOfHost, projectHostName, toolsOfHost, useStore } from '../store/store'
-import { isQuotaDisabled, quotaDisableKey, useDisabledQuota } from '../store/quotaHide'
 import { loginKindOnHost } from '../lib/onboardingActions'
 import { KindTag } from './KindTag'
 import { useT } from '../lib/i18n'
@@ -16,7 +15,6 @@ type Choice = {
   label: string
   title: string
   loggedOut: boolean
-  quotaOff: boolean
 }
 
 function nextName(base: string, projectId: string, bots: { project_id: string; name: string }[]): string {
@@ -35,7 +33,6 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
   const tools = useStore((s) => toolsOfHost(s, host))
   const allIdentities = useStore((s) => s.identities)
   const status = useStore((s) => identityStatusOfHost(s, host))
-  const disabledQuota = useDisabledQuota()
   const [loginPending, setLoginPending] = useState<string | null>(null)
   const refreshTools = useStore((s) => s.refreshTools)
   const toolsBusy = useStore((s) => s.busy[`tools:${host || 'local'}`] === true)
@@ -50,43 +47,34 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
       const ids = enabledIdentities(disabledIdentities, host, identitiesOfHost(allIdentities, status, host)).filter((i) => i.kind === kind)
       if (ids.length === 0) {
         const loggedOut = tools[kind]?.logged_in === false
-        const quotaOff = isQuotaDisabled(disabledQuota, quotaDisableKey(host, kind, null))
         out.push({
           key: kind,
           kind,
           identity: null,
           label: kind,
-          title: quotaOff
-            ? t('{name} 已在額度條上暫時停用——現在開一顆同樣沒額度可用', { name: kind })
-            : loggedOut
+          title: loggedOut
               ? t('{name} 在 {host} 尚未登入——點一下開登入終端', { name: kind, host: hostLabel })
               : t('在 {host} 開一個 {kind}', { host: hostLabel, kind }),
           loggedOut,
-          quotaOff,
         })
         continue
       }
       if (kind === 'agy') {
         const loggedOut = tools[kind]?.logged_in === false
-        const quotaOff = isQuotaDisabled(disabledQuota, quotaDisableKey(host, kind, null))
         out.push({
           key: kind,
           kind,
           identity: null,
           label: AGY_DEFAULT_IDENTITY,
-          title: quotaOff
-            ? t('{name} 已在額度條上暫時停用——現在開一顆同樣沒額度可用', { name: AGY_DEFAULT_IDENTITY })
-            : loggedOut
+          title: loggedOut
               ? t('{name} 在 {host} 尚未登入——點一下開登入終端', { name: AGY_DEFAULT_IDENTITY, host: hostLabel })
               : `${kind} · ${AGY_DEFAULT_IDENTITY}${t('（{host}）', { host: hostLabel })}`,
           loggedOut,
-          quotaOff,
         })
       }
       for (const i of ids) {
         const st = status[i.name]
         const loggedOut = st?.logged_in === false
-        const quotaOff = isQuotaDisabled(disabledQuota, quotaDisableKey(host, kind, i.name))
         const accountStr = st?.account ? ` — ${st.account}` : ''
         const hostNote = t('（{host}）', { host: hostLabel })
         out.push({
@@ -94,18 +82,15 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
           kind,
           identity: i.name,
           label: i.name,
-          title: quotaOff
-            ? t('{name} 已在額度條上暫時停用——現在開一顆同樣沒額度可用', { name: i.name })
-            : loggedOut
+          title: loggedOut
               ? t('{name} 在 {host} 尚未登入——點一下開登入終端', { name: i.name, host: hostLabel })
               : `${kind} · ${i.name}${accountStr}${hostNote}`,
           loggedOut,
-          quotaOff,
         })
       }
     }
     return out
-  }, [tools, allIdentities, status, hostLabel, host, disabledQuota, disabledIdentities, t])
+  }, [tools, allIdentities, status, hostLabel, host, disabledIdentities, t])
 
   if (choices.length === 0) return null
 
@@ -145,16 +130,14 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
         <button
           key={c.key}
           type="button"
-          className={`quick-add-chip${c.quotaOff ? ' quota-off' : ''}`}
-          disabled={busy !== null || c.quotaOff}
+          className="quick-add-chip"
+          disabled={busy !== null}
           title={c.title}
           onClick={() => pick(c)}
         >
           <KindTag kind={c.kind} />
           <span className="quick-add-label">{busy === c.key ? t('建立中…') : c.label}</span>
-          {c.quotaOff ? (
-            <span className="quick-add-out">{t('已停用')}</span>
-          ) : c.loggedOut ? (
+          {c.loggedOut ? (
             <span className="quick-add-out">{t('未登入・點此登入')}</span>
           ) : null}
         </button>
