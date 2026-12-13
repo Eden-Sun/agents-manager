@@ -812,7 +812,8 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 - 未移植：升級遷移測試（屬 `migrate`）、`install_guard`（trigger 已在 `fresh.sql`）。
 - 整列讀取（`Fetch`、`ActiveRun`、`LiveBots`、`TurnWithOwner` 等，`strict.go`）的解碼照 sqlx 0.8：文字欄只收儲存類型 TEXT 且內容是合法 UTF-8，`int64`／`bool` 只收 INTEGER，`float64` 只收 REAL；不符就整個讀取回 `ErrColumnDecode`，不轉型、不截斷。NULL 照 sqlx：指標欄是 nil，非指標欄是空字串／0／false（不報錯）。
 - Rust 的 struct 沒有、只有 Go 多讀的欄位標 `db:"…,loose"`，維持原本寬鬆的掃描：Rust 不解這些欄位，它們的壞值不能讓 Go 多失敗。之後 Rust 的 struct 有了該欄位就拿掉 `loose`。
-- 型別由驅動交出的值判斷（TEXT 是 `string`、BLOB 是 `[]byte`），SQL 不加 `typeof`，沒有額外的欄位成本。自己用 `rows.Scan` 讀少數欄位的查詢不經過這一層，仍是寬鬆的。
+- 型別由驅動交出的值判斷（TEXT 是 `string`、BLOB 是 `[]byte`），SQL 不加 `typeof`，沒有額外的欄位成本。
+- `internal/db` 裡對應 Rust `query_scalar`／`query_as`／`row.get` 的純量與少欄讀取也走同一套規則（`strictDests`）：`scalarString`（`BotHost`、`ShareWorkspace`、`CagedWorkspace`、`EnsureConversationID`）、`BotHandedOffTo`、`ListUpdateRestart`、`receipt.go` 的三個讀取、`apibot.go` 的 session／attempt／保留候選／被拒回應／卡住偵測讀取。`receipt.go` 在 Rust 用 `row.get`，壞值是 panic；Go 回 `ErrColumnDecode`。卡住偵測的 session 讀取解碼失敗照上面的 `unwrap_or` 視為沒有 session。其他套件自己 `rows.Scan` 的查詢（如 `runners/reconcile`）與 `internal/supervisor/store` 不經過這一層，仍是寬鬆的（#2559）。
 
 ## 共用 kind 清單（`internal/kinds`）
 
