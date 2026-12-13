@@ -85,6 +85,19 @@ function useLoggedOut(entry: QuotaEntry, host: string): boolean {
   })
 }
 
+function useClaudeExpiry(entry: QuotaEntry, host: string, now: number): ReturnType<typeof claudeExpiryState> {
+  const expiresAt = useStore((s) => {
+    if (entry.kind !== 'claude') return null
+    const map = host === LOCAL_HOST ? s.localClaudeLoginExpiresAt : (s.hosts.find((h) => h.name === host)?.claude_login_expires_at ?? EMPTY_EXPIRY)
+    return map[entry.identity ?? 'cc0'] ?? null
+  })
+  return claudeExpiryState(expiresAt, now)
+}
+
+function entryLoginExpired(q: KindQuota | null, claudeExpiry: ReturnType<typeof claudeExpiryState>): boolean {
+  return q?.error_reason === 'login_expired' || claudeExpiry?.stage === 'expired'
+}
+
 function useNoReadingReason(entry: QuotaEntry, host: string): 'missing' | 'unsupported' | null {
   return useStore((s) => {
     if (toolsOfHost(s, host)[entry.kind]?.installed === false) return 'missing'
@@ -159,7 +172,7 @@ function entryLabel(entry: QuotaEntry): string {
   return identity ? `${KIND_LABEL[entry.kind]} · ${identity}` : KIND_LABEL[entry.kind]
 }
 
-function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: number, t: ReturnType<typeof useT>): string {
+function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, loginExpired: boolean, now: number, t: ReturnType<typeof useT>): string {
   const parts = [entryLabel(entry)]
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
@@ -199,7 +212,7 @@ function label(entry: QuotaEntry, q: KindQuota | null, loggedOut: boolean, now: 
     const age = staleAge(at, now, t)
     parts.push(age ? t('{name}是沿用 {age}前的讀數', { name, age }) : t('{name}是沿用的讀數', { name }))
   }
-  if (q?.error_reason === 'login_expired') parts.push(t('登入過期，需重新登入'))
+  if (loginExpired) parts.push(t('登入過期，需重新登入'))
   const staleNote = staleSuffix(q, now, t, entry.kind)
   if (staleNote) parts.push(staleNote)
   return parts.join(t('，'))
@@ -546,11 +559,7 @@ function Gauge({
     : t('查詢中…')
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const exhaustedMap = useExhaustedQuota()
-  const expiryMap = useStore((s) =>
-    host === LOCAL_HOST ? s.localClaudeLoginExpiresAt : (s.hosts.find((h) => h.name === host)?.claude_login_expires_at ?? EMPTY_EXPIRY),
-  )
-  const claudeExpiry =
-    entry.kind === 'claude' ? claudeExpiryState(expiryMap[entry.identity ?? 'cc0'], now) : null
+  const claudeExpiry = useClaudeExpiry(entry, host, now)
   const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
   let windows: WindowBar[]
   if (compact && seven !== null) {
@@ -648,7 +657,7 @@ function Gauge({
   const resetLine = compact ? null : resetLineOf(countdownRows, t)
   const resetLineLevel = countdownRows.some((r) => r.win.critical) ? 'crit' : countdownRows.some((r) => r.win.low) ? 'warn' : ''
   const uncapped = !compact && noFiveHourCap(entry.kind, q)
-  const title = `${hostLabel(host, t)} · ${label(entry, q, loggedOut, now, t)}`
+  const title = `${hostLabel(host, t)} · ${label(entry, q, loggedOut, entryLoginExpired(q, claudeExpiry), now, t)}`
   const level = worst(q)
   const exhausted = isQuotaExhausted(exhaustedMap, quotaEntryKey(host, entry.kind, entry.identity))
   const withOff = exhausted ? `${title}${t('（已用盡，縮成小符號貼在最右邊）')}` : title
@@ -1178,7 +1187,8 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
   })
   const supported = QUERYABLE.includes(entry.kind)
   const loggedOut = useLoggedOut(entry, host)
-  const loginExpired = q?.error_reason === 'login_expired'
+  const claudeExpiry = useClaudeExpiry(entry, host, now)
+  const loginExpired = entryLoginExpired(q, claudeExpiry)
   const staleNote = loginExpired ? '' : staleSuffix(q, now, t, entry.kind)
   const reason = useNoReadingReason(entry, host)
   const windowsLocal = useStore((s) => host === LOCAL_HOST && s.platform === 'windows')
@@ -1335,7 +1345,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
         </>
       ) : null}
       {entry.kind === 'codex' ? <CodexResetHint now={now} detail /> : null}
-      {entry.kind === 'claude' && !loggedOut ? <ClaudeExpiryPopNote host={host} identity={entry.identity ?? 'cc0'} now={now} /> : null}
+      {entry.kind === 'claude' && !loggedOut && !loginExpired ? <ClaudeExpiryPopNote host={host} identity={entry.identity ?? 'cc0'} now={now} /> : null}
     </div>
   )
 }

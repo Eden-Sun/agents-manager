@@ -4725,6 +4725,8 @@ codex 5 分、claude 60 秒、grok 30 秒；每輪對 `local` + 每台已連線�
 - 一般探測失敗（claude／agy／muse／grok）：第一次等 1 分鐘，連續失敗依序 2、4、8…分鐘遞增，上限是舊值（claude／grok 5 分、agy／muse 15 分）；成功一次就歸零（輪詢與 `refresh=1` 手動重讀的成功都算，手動重讀成功也會解除該主機正在等的退避），沒有成功就一直遞增到上限。遞增的計算只有一處（`runners/quota` 的 `growingDelay`，`Backoff.ParkFailure`、Claude 的 `ClaudeProbeState.Park` 與 agy 的 `FencedCooldowns.NoteFailure` 共用）。主機重連造成的作廢（superseded）不算失敗：不進退避、也不歸零。不變的等待：沒登入仍 30 分鐘（claude）、agy 授權被拒的冷卻與限流的等待不變、claude `/usage` 成功後仍要 10 分鐘才再探（`UsageFresh`，失敗後縮短的 1 分鐘不會讓成功之後探得比以前頻繁）。輪詢 tick 本身的節奏不變（例如 muse 每 5 分鐘一輪），退避只是下限：到期後等下一輪 tick 才真的探。
 - codex 登入憑證過期：app-server 回 `401`／`token_expired` 時不覆蓋舊讀數，只在該格標 `error_reason: "login_expired"`（API §12.4）；原始錯誤不進 API／UI，畫面在明細顯示「登入過期，需重新登入」。下一筆成功讀數清除此欄位；沒有舊讀數時各窗為 `null` 但仍標此碼。
 - 主機重連造成的作廢在 `refresh=1` 手動重讀也照輪詢的規則重試：codex／claude／grok／muse 同一次重讀最多再試 3 次、每次隔 5 秒（`runners/quota` 的 `RetrySuperseded`，輪詢用同一份 `retrySuperseded`）；agy 的偵測自己就會重試，不再外包一層。重試超過 `refresh=1` 等待的 20 秒時照常回 `X-AM-Quota-Refresh: pending`，背景繼續跑完、跑完推 `quota_updated`。真失敗不重試。
+- claude 登入過期：不另標 `error_reason`，直接用 daemon 已推給網頁的登入到期時刻（主機的 `claude_login_expires_at`：憑證檔的 `refreshTokenExpiresAt`，沒有時用 `claude auth status` 的 `loginExpiresAt`）。該帳號的到期時刻已過，明細與 codex 一樣寫「登入過期，需重新登入」、附重新登入，舊讀數標成過期前的讀數、不再只寫「上次讀數」；換新憑證後到期時刻更新就自動消失（本機約 1 分鐘、遠端約 5 分鐘）。
+- grok／agy／muse 沒有「過期」這種可辨識的訊號：CLI 只說要登入（grok「not authenticated」等、agy `Authentication required`、muse `not logged in`），分不出是過期還是本來就沒登入，所以照舊顯示「未登入」與登入按鈕，不猜成登入過期。
 
 ### 14.4 API / WS
 - `GET /api/quota?refresh=1[&host=<name>]`：給 `host` 只重讀那台（不存在 404）。回應永遠是完整 map（每台主機三個基本 kind 都有 key，沒資料 `null`）。

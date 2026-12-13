@@ -75,3 +75,37 @@ test('沒有 error_reason 的舊讀數，明細只寫時間、不寫登入過期
   assert.match(text, /12 分鐘前更新/)
   assert.doesNotMatch(text, /登入過期/)
 })
+
+async function mountClaudeExpiry(expiresAt: number) {
+  resetStoreForTest()
+  useStore.setState({
+    quota: { claude: quota({ plan: 'Max', updated_at: at(-40 * 60_000), stale: true }) },
+    identities: [],
+    localClaudeLoginExpiresAt: { cc0: expiresAt },
+  } as never)
+  await mount(<QuotaStrip />)
+  await until(() => document.querySelector('.quota-bars-open') !== null, '額度列畫出來')
+  const claude = document.querySelector<HTMLElement>('.quota-hp.claude')!
+  assert.ok(claude, 'claude 格存在')
+  await click(claude.querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop-row') !== null, '明細出現')
+  return { claude, row: document.querySelector<HTMLElement>('.quota-pop-row')! }
+}
+
+test('claude 登入到期時刻已過，明細跟 codex 一樣寫登入過期、不再只寫上次讀數', async () => {
+  const { claude, row } = await mountClaudeExpiry(Date.now() - HOUR)
+  assert.match(claude.getAttribute('title') ?? '', /登入過期，需重新登入/)
+  const text = row.textContent ?? ''
+  assert.match(text, /登入過期，需重新登入，上面是過期前的舊讀數/)
+  assert.doesNotMatch(text, /上次讀數/)
+  assert.doesNotMatch(text, /Claude 登入已過期/, '不重複寫第二句過期說明')
+  assert.ok([...row.querySelectorAll('button')].some((b) => b.textContent?.includes('登入')), '有重新登入入口')
+})
+
+test('claude 登入還沒到期（只是快到），明細不寫登入過期', async () => {
+  const { claude, row } = await mountClaudeExpiry(Date.now() + 2 * 86_400_000)
+  assert.doesNotMatch(claude.getAttribute('title') ?? '', /登入過期/)
+  const text = row.textContent ?? ''
+  assert.doesNotMatch(text, /登入過期/)
+  assert.match(text, /Claude 登入將於 .* 到期/)
+})
