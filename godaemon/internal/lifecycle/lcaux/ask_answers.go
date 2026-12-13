@@ -453,7 +453,7 @@ func RecordAskForTurn(
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&turnStarted)
+		return rows.Scan(db.StrictDests(&turnStarted)...)
 	})
 	if err != nil {
 		return 0, err
@@ -488,7 +488,7 @@ func RecordAskInFlight(
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&turnID, &turnStarted)
+		return rows.Scan(db.StrictDests(&turnID, &turnStarted)...)
 	})
 	if err != nil && err != sql.ErrNoRows {
 		return 0, err

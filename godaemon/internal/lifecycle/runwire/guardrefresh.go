@@ -146,7 +146,7 @@ func guardRuns(ctx context.Context, q db.CoreConn, host string) ([][2]string, er
 	var out [][2]string
 	for rows.Next() {
 		var r [2]string
-		if err := rows.Scan(&r[0], &r[1]); err != nil {
+		if err := rows.Scan(db.StrictDests(&r[0], &r[1])...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

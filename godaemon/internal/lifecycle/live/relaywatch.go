@@ -135,7 +135,7 @@ func (r *Relay) Resolve(ctx context.Context, fromBot, toRunID string) (*db.Run, 
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			ids = append(ids, id)
@@ -171,7 +171,7 @@ func (r *Relay) HandedOffTarget(ctx context.Context, fromBot, toRunID string) (b
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&n)
+			return rows.Scan(db.StrictDests(&n)...)
 		}
 		return rows.Err()
 	})
@@ -205,7 +205,7 @@ func (r *Relay) SenderTurnAt(ctx context.Context, botID, at string) (string, boo
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&id)
+			return rows.Scan(db.StrictDests(&id)...)
 		}
 		return rows.Err()
 	})
@@ -455,7 +455,7 @@ func (r *Relay) giveUp(ctx context.Context, w *Watch) StepKind {
 			return err
 		}
 		if rows.Next() {
-			err = rows.Scan(&conv)
+			err = rows.Scan(db.StrictDests(&conv)...)
 		}
 		rows.Close()
 		if err != nil {
@@ -521,7 +521,7 @@ func (r *Relay) restoreOpenWatches(ctx context.Context, host string) ([]Watch, e
 		defer rs.Close()
 		for rs.Next() {
 			var x row
-			if err := rs.Scan(&x.turn, &x.run, &x.bot, &x.text, &x.created); err != nil {
+			if err := rs.Scan(db.StrictDests(&x.turn, &x.run, &x.bot, &x.text, &x.created)...); err != nil {
 				return err
 			}
 			rows = append(rows, x)

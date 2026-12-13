@@ -333,7 +333,7 @@ func (d Deps) setDaemonURL(ctx context.Context, env map[string]string, host stri
 		return nil
 	}
 	var expert bool
-	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE host=? AND mode='expert' AND deleted_at IS NULL)", host).Scan(&expert); err != nil {
+	if err := d.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE host=? AND mode='expert' AND deleted_at IS NULL)", host).Scan(db.StrictDests(&expert)...); err != nil {
 		return err
 	}
 	if expert {

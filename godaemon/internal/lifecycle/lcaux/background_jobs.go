@@ -424,7 +424,7 @@ func botHost(ctx context.Context, store *db.CoreStore, botID string) (string, bo
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&host)
+		return rows.Scan(db.StrictDests(&host)...)
 	})
 	if err != nil || !found {
 		return "", false
