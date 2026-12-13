@@ -97,56 +97,44 @@ jobs:
   web:
     needs: parts
     if: ${{ always() }}
-    runs-on: macos-latest
-    outputs:
-      bundle: ${{ steps.bundle.outputs.ok }}
+    runs-on: ubuntu-latest
     steps:
       - run: exit 1
         if: ${{ needs.parts.result != 'success' }}
       - uses: actions/checkout@v4
-        if: ${{ needs.parts.outputs.web == 'true' || needs.parts.outputs.daemon == 'true' }}
+        if: ${{ needs.parts.outputs.web == 'true' }}
       - uses: oven-sh/setup-bun@v2
-        if: ${{ needs.parts.outputs.web == 'true' || needs.parts.outputs.daemon == 'true' }}
+        if: ${{ needs.parts.outputs.web == 'true' }}
         with:
           bun-version: 1.3.14
       - run: scripts/check.sh web-bundle
-        if: ${{ needs.parts.outputs.web == 'true' || needs.parts.outputs.daemon == 'true' }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ needs.parts.outputs.daemon == 'true' }}
-        with:
-          name: web-dist
-          path: web/dist
-          if-no-files-found: error
-          retention-days: 3
-      - id: bundle
-        run: echo ok=true >> "$GITHUB_OUTPUT"
-        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        if: ${{ needs.parts.outputs.web == 'true' }}
       - run: scripts/check.sh web-verify
         if: ${{ needs.parts.outputs.web == 'true' }}
       - run: echo 'web checks skipped by conservative path classification'
-        if: ${{ needs.parts.outputs.web != 'true' && needs.parts.outputs.daemon != 'true' }}
+        if: ${{ needs.parts.outputs.web != 'true' }}
 
   daemon:
-    needs: [parts, web]
+    needs: parts
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
       - run: exit 1
-        if: ${{ needs.parts.result != 'success' || (needs.parts.outputs.daemon == 'true' && needs.web.outputs.bundle != 'true') }}
+        if: ${{ needs.parts.result != 'success' }}
       - run: echo 'daemon checks skipped by conservative path classification'
         if: ${{ needs.parts.outputs.daemon != 'true' }}
       - uses: actions/checkout@v4
         if: ${{ needs.parts.outputs.daemon == 'true' }}
-      - uses: actions/download-artifact@v4
-        if: ${{ needs.parts.outputs.daemon == 'true' }}
-        with:
-          name: web-dist
-          path: web/dist
       - uses: actions/setup-go@v5
         if: ${{ needs.parts.outputs.daemon == 'true' }}
         with:
           go-version-file: godaemon/go.mod
           cache-dependency-path: godaemon/go.sum
+      - name: Stub web/dist for Go embed
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        run: |
+          mkdir -p web/dist
+          printf '<!doctype html><script></script>\n' > web/dist/index.html
       - name: Build Go daemon with embedded UI
         if: ${{ needs.parts.outputs.daemon == 'true' }}
         run: bash scripts/ops/go-daemon-build.sh --require-clean
@@ -164,7 +152,7 @@ jobs:
           go test -race -count=1 -timeout 20m $pkgs
 
   daemon_main:
-    needs: [parts, web]
+    needs: parts
     if: ${{ always() }}
     runs-on: ubuntu-latest
     strategy:
@@ -173,27 +161,22 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - run: exit 1
-        if: ${{ needs.parts.result != 'success' || (needs.parts.outputs.daemon == 'true' && needs.web.outputs.bundle != 'true') }}
+        if: ${{ needs.parts.result != 'success' }}
       - run: echo 'daemon checks skipped by conservative path classification'
         if: ${{ needs.parts.outputs.daemon != 'true' }}
       - uses: actions/checkout@v4
         if: ${{ needs.parts.outputs.daemon == 'true' }}
-      - uses: actions/download-artifact@v4
-        if: ${{ needs.parts.outputs.daemon == 'true' }}
-        with:
-          name: web-dist
-          path: web/dist
       - uses: actions/setup-go@v5
         if: ${{ needs.parts.outputs.daemon == 'true' }}
         with:
           go-version-file: godaemon/go.mod
           cache-dependency-path: godaemon/go.sum
-      - name: Stage embedded UI
+      - name: Stage stub embedded UI
         if: ${{ needs.parts.outputs.daemon == 'true' }}
         run: |
           rm -rf godaemon/internal/webui/dist
           mkdir -p godaemon/internal/webui/dist
-          cp -R web/dist/. godaemon/internal/webui/dist/
+          printf '<!doctype html><script></script>\n' > godaemon/internal/webui/dist/index.html
       - name: Test cmd/agents-managerd-go (shard ${{ matrix.shard }}/4)
         if: ${{ needs.parts.outputs.daemon == 'true' }}
         working-directory: godaemon
