@@ -825,7 +825,6 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
     'muse-wonder-1.0',
     'muse-wonder-1.0-contributor',
     'muse-ember-1.1',
-    'muse-ember-1.1-api',
     'muse-ember-1.0',
     'muse-spark-1.3',
     'muse-spark-1.3-contributor',

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"strings"
 	"time"
@@ -49,23 +48,6 @@ func museAPIKeyReady(keyFile string) bool {
 	return err == nil
 }
 
-func withAPIModel(list []Model) []Model {
-	for i, row := range list {
-		if id, _ := row["id"].(string); id == muse.APIModelRealID {
-			alias := maps.Clone(row)
-			alias["id"] = muse.APIModelID
-			alias["display_name"] = muse.APIDisplayName
-			alias["is_default"] = false
-			out := make([]Model, 0, len(list)+1)
-			out = append(out, list[:i+1]...)
-			out = append(out, alias)
-			out = append(out, list[i+1:]...)
-			return out
-		}
-	}
-	return list
-}
-
 func (m *Models) museModelList(ctx context.Context, host string, identity *string) ([]Model, error) {
 	home, err := m.identityHome(ctx, host, identity, muse.Kind, muse.ConfigHomeVar)
 	if err != nil {
@@ -84,12 +66,6 @@ func (m *Models) museModelList(ctx context.Context, host string, identity *strin
 		settings = ""
 	}
 	list := muse.Models(text, catalog, settings)
-	if host == localHost && m.MuseAPI != nil {
-		cfg := m.MuseAPI(ctx)
-		if cfg.Enabled && museAPIKeyReady(cfg.KeyFile) {
-			list = withAPIModel(list)
-		}
-	}
 	if len(list) == 0 {
 		if muse.NotLoggedIn(text) {
 			return nil, fmt.Errorf("muse is not logged in on host `%s`", host)

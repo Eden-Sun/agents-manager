@@ -78,7 +78,7 @@ func TestForbiddenMetaModel(t *testing.T) {
 		{"claude", "sonnet", false},
 		{"claude", "opus", false},
 		{"claude", "MUSE-WONDER-1.0-API", true},
-		{"muse", "muse-ember-1.1-api", false},
+		{"muse", "muse-ember-1.1-api", true},
 		{"muse", "muse-wonder-1.0-api", true},
 		{"muse", "muse-ember-1.1", false},
 		{"muse", "muse-wonder-1.0", false},

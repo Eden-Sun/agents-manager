@@ -23,6 +23,7 @@ import { BalanceQuotaChip } from './BalanceQuotaChip'
 import { useClaudeBalanceVisible, useGeminiBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
 import { OpenAiBalanceChip } from './OpenAiBalanceChip'
 import { GeminiBalanceChip } from './GeminiBalanceChip'
+import { MuseClaudeChip, museChipVisible, useMuseApiSettings } from './MuseClaudeChip'
 import { DEFAULT_ACCOUNT, kindBots } from '../store/identityRows'
 import { ConfirmDialog } from './ConfirmDialog'
 import { installKindOnHost } from '../lib/onboardingActions'
@@ -1380,6 +1381,8 @@ export function QuotaStrip({
   const [open, setOpen] = useState(false)
   const [only, setOnly] = useState<string | null>(null)
   const claudeBalanceVisible = useClaudeBalanceVisible()
+  const museSettings = useMuseApiSettings()
+  const museBalanceVisible = museChipVisible(museSettings)
   const openaiBalanceVisible = useOpenAiBalanceVisible()
   const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
@@ -1487,7 +1490,7 @@ export function QuotaStrip({
 
   const popEntries = ordered
 
-  if (ordered.length === 0 && !claudeBalanceVisible && !openaiBalanceVisible && !geminiBalanceVisible) return null
+  if (ordered.length === 0 && !claudeBalanceVisible && !openaiBalanceVisible && !geminiBalanceVisible && !museBalanceVisible) return null
 
   const freshest = popEntries
     .map((e) => quota[e.fullKey]?.updated_at ?? null)
@@ -1578,12 +1581,13 @@ export function QuotaStrip({
             </button>
           ) : null}
           {}
-          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible ? (
+          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible || museBalanceVisible ? (
             <div className="quota-pop-api" data-k="quota-pop-api">
               <div className="quota-pop-api-title">{t('API 餘額')}</div>
               <BalanceQuotaChip variant="row" />
               <OpenAiBalanceChip variant="row" />
               <GeminiBalanceChip variant="row" />
+              <MuseClaudeChip variant="row" settings={museSettings} />
             </div>
           ) : null}
           {freshest ? <p className="quota-pop-foot">{t('更新於 {time} · ↻ 是距離重置還有多久', { time: fmtTime(freshest) })}</p> : null}

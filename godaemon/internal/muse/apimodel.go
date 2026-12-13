@@ -46,14 +46,14 @@ func ForbiddenMetaModel(kind, model string) bool {
 	if kind == "claude" {
 		return strings.HasPrefix(m, "muse-")
 	}
+	if kind == Kind {
+		return IsAPIModel(m) || (strings.HasPrefix(m, "muse-") && strings.HasSuffix(m, "-api"))
+	}
 	if m == "" || IsClaudeAPIModel(m) || IsAPIModel(m) {
 		return false
 	}
-	switch kind {
-	case kinds.MuseClaude:
+	if kind == kinds.MuseClaude {
 		return strings.HasPrefix(m, "muse-")
-	case Kind:
-		return strings.HasPrefix(m, "muse-") && strings.HasSuffix(m, "-api")
 	}
 	return false
 }
@@ -61,6 +61,9 @@ func ForbiddenMetaModel(kind, model string) bool {
 func ForbiddenMetaMessage(kind, model string) string {
 	if kind == "claude" {
 		return "拒絕：原生 claude 不使用 Meta API 模型（" + strings.TrimSpace(model) + "）；請改用 kind muse-claude 建立 Muse (Claude) bot"
+	}
+	if kind == Kind {
+		return "拒絕：muse 不使用 Meta API 模型（" + strings.TrimSpace(model) + "）；Meta API 只走 Muse (Claude)，請改用 kind muse-claude 建立 Muse (Claude) bot"
 	}
 	return "拒絕：走 Meta API 只允許 muse-ember-1.1（alias muse-ember-1.1-api）；其他 Meta 模型（" + strings.TrimSpace(model) + "）可能被計費，一律拒絕"
 }

@@ -10,32 +10,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
-func TestWithAPIModelClonesTheRealRow(t *testing.T) {
-	list := []Model{
-		{"id": "muse-other-2", "display_name": "Other", "efforts": []any{"low"}},
-		{"id": muse.APIModelRealID, "display_name": "Ember 1.1", "efforts": []any{"low", "high"}, "is_default": true},
-	}
-	out := withAPIModel(list)
-	if len(out) != 3 {
-		t.Fatalf("len = %d", len(out))
-	}
-	alias := out[2]
-	if alias["id"] != muse.APIModelID || alias["display_name"] != muse.APIDisplayName || alias["is_default"] != false {
-		t.Fatalf("alias row = %v", alias)
-	}
-	efforts, _ := alias["efforts"].([]any)
-	if len(efforts) != 2 {
-		t.Fatalf("alias efforts = %v", alias["efforts"])
-	}
-	if list[1]["id"] != muse.APIModelRealID {
-		t.Fatal("real row must stay untouched")
-	}
-	none := withAPIModel([]Model{{"id": "muse-other-2"}})
-	if len(none) != 1 {
-		t.Fatalf("no real row means no alias, got %v", none)
-	}
-}
-
 func TestClaudeMetaAPIModelsRows(t *testing.T) {
 	rows := ClaudeMetaAPIModels()
 	if len(rows) != 1 {
