@@ -33,7 +33,7 @@ func (o *Observer) Observe(ctx context.Context, run db.Run, kind, screen string)
 		return
 	}
 	pane := *run.PaneID
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "grok":
 		groklive.SyncRuntime(ctx, o.Grok, run.BotID, run.ID, pane, &screen)
 	case "agy":

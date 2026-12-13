@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strings"
 	"time"
@@ -339,7 +340,7 @@ func (p *Processor) turnFailed(ctx context.Context, e *event) (string, error) {
 	p.Host.EmitMessageAdded(ctx, bot, message)
 	p.Host.EmitTurn(ctx, ports.TurnID(turn.ID))
 	apiLike := k.Reason == hookrecv.FailureAPI || k.Reason == hookrecv.FailureUnknown || k.Reason == hookrecv.FailureRateLimit
-	if e.bot.Kind == "claude" && apiLike && k.QuotaLine == nil && !billing {
+	if kinds.Harness(e.bot.Kind) == "claude" && apiLike && k.QuotaLine == nil && !billing {
 		p.Host.AfterAPIStopFailure(bot, ports.RunID(e.run.ID))
 	}
 	return turn.ID, nil

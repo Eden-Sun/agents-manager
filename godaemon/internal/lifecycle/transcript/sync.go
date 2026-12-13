@@ -16,7 +16,7 @@ type Synced struct {
 }
 
 func IsTranscriptRun(bot BotRow, run RunRow) bool {
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "grok", "agy", "claude":
 	default:
 		return false

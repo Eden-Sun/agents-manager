@@ -18,7 +18,7 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 		}
 	}
 	var pc any
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		if raw, ok := run["status_json"].(string); ok {
 			if m := FromStatusline(raw); m != nil {

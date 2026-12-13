@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strings"
 	"time"
@@ -64,7 +65,7 @@ func (h *Hookless) CaptureLocked(ctx context.Context, runID ports.RunID, seed bo
 	if turn, err := h.d.State.InFlightTurn(ctx, runID); err != nil || turn != nil {
 		return false, err
 	}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "grok", "agy", "claude":
 		synced, err := h.d.Sync(ctx, runID)
 		if err != nil {

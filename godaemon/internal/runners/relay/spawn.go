@@ -328,7 +328,7 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	if !validChildName(body.ChildName) {
 		return release(fail(http.StatusBadRequest, "invalid_child_name", "child name contains invalid characters"))
 	}
-	switch body.Kind {
+	switch kinds.Harness(body.Kind) {
 	case "agy", "claude", "codex", "grok":
 		cwd := ""
 		if pane.ForegroundCwd != nil {

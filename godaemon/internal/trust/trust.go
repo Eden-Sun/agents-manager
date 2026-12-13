@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strings"
 	"time"
@@ -46,7 +47,7 @@ func New(d Deps) (*Service, error) {
 }
 
 func (s *Service) merged(kind, existing string, paths []string) (string, bool, error) {
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		return ClaudeMerge(existing, paths)
 	case "codex":
