@@ -516,8 +516,13 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 	return nil
 }
 
-func (p *Processor) adoptHookModelInfo(ctx context.Context, e *event) {
-	if e.provider != "claude" || e.run == nil {
+var claudeRuntimeHooks = map[string]bool{
+	"PreToolUse": true, "PostToolUse": true, "PostToolUseFailure": true,
+	"PermissionRequest": true, "PermissionDenied": true, "Stop": true,
+}
+
+func (p *Processor) adoptHookModelInfo(ctx context.Context, e *event, hookName string) {
+	if e.provider != "claude" || e.run == nil || !claudeRuntimeHooks[hookName] {
 		return
 	}
 	if !blankOrAbsent(e.body.Payload, "agent_id") || !blankOrAbsent(e.body.Payload, "agent_type") {
@@ -526,7 +531,7 @@ func (p *Processor) adoptHookModelInfo(ctx context.Context, e *event) {
 	if e.kind.Model != nil {
 		p.Host.AdoptStatuslineModel(ctx, *e.run, e.body.Payload)
 	}
-	if e.kind.ContextWindowSize == nil {
+	if e.kind.ContextWindowSize == nil || resumecontext.IsRestored(e.run.StatusJSON) {
 		return
 	}
 	object := map[string]any{}

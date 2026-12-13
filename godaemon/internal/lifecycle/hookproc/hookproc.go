@@ -430,7 +430,7 @@ func (p *Processor) processLocked(ctx context.Context, body hookrecv.HookBody, e
 	if err != nil || !admit {
 		return "", err
 	}
-	p.adoptHookModelInfo(ctx, e)
+	p.adoptHookModelInfo(ctx, e, hookName)
 	complete := e.kind.Type == hookrecv.TurnComplete
 	if e.provider == "agy" && (complete || e.kind.Type == hookrecv.TurnFailed) && e.run != nil {
 		if e.agyOlder, err = p.agyOlderOwner(ctx, e); err != nil {

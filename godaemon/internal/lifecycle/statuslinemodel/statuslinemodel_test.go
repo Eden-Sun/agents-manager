@@ -232,3 +232,27 @@ func TestAHookStyleStringModelIsAdopted(t *testing.T) {
 		t.Fatalf("the statusline object form still converges, got %s", got)
 	}
 }
+
+func TestAHookModelIsReadAsAStringOrAnObject(t *testing.T) {
+	cases := []struct {
+		model any
+		want  string
+		ok    bool
+	}{
+		{"claude-opus-5", "claude-opus-5", true},
+		{" claude-opus-5 ", "claude-opus-5", true},
+		{map[string]any{"id": "claude-sonnet-5-5", "display_name": "Sonnet 5.5"}, "claude-sonnet-5-5", true},
+		{"", "", false},
+		{map[string]any{"display_name": "Opus 5"}, "", false},
+		{nil, "", false},
+	}
+	for _, c := range cases {
+		got, ok := ClaudeModelID(map[string]any{"model": c.model})
+		if got != c.want || ok != c.ok {
+			t.Errorf("%v: got %q %v", c.model, got, ok)
+		}
+	}
+	if _, ok := ClaudeModelID(map[string]any{"hook_event_name": "Stop"}); ok {
+		t.Error("an older CLI's hook has no model")
+	}
+}

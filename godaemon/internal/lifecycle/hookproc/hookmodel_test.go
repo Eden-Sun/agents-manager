@@ -43,3 +43,22 @@ func TestClaudeToolHookModelAndWindowLandOnTheRun(t *testing.T) {
 		t.Fatalf("a legacy hook keeps the stored window, got %s", got)
 	}
 }
+
+func TestClaudeSessionStartAndRestoredWindowAreNotRead(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	var adopted []any
+	e.p.Host = recordingHost{fakeHost: *e.host, adopted: &adopted}
+	e.send("c", "claude", `{"hook_event_name":"SessionStart","session_id":"s1","source":"startup","model":"claude-opus-5","context_window":{"context_window_size":1000000}}`)
+	if len(adopted) != 0 {
+		t.Fatalf("a SessionStart hook must not adopt, got %v", len(adopted))
+	}
+	if got := e.one("SELECT COALESCE(status_json, '') FROM runs WHERE id='rc'"); got != "" {
+		t.Fatalf("a SessionStart hook must not store a window, got %s", got)
+	}
+	e.sql(`UPDATE runs SET status_json = '{"_agm_resumed_context":"s0","context_window":{"context_window_size":200000}}' WHERE id = 'ro'`)
+	e.send("o", "claude", `{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":""},"model":"claude-opus-5","context_window":{"context_window_size":1000000}}`)
+	if got := e.one("SELECT json_extract(status_json, '$.context_window.context_window_size') FROM runs WHERE id = 'ro'"); got != "200000" {
+		t.Fatalf("a restored status is left to the statusLine's own invalidation, got %s", got)
+	}
+}
