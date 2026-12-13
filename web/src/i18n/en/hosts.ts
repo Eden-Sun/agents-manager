@@ -305,6 +305,7 @@ export default {
   '上限要是 0 以上的數字。': 'The cap must be a number, 0 or more.',
   'OpenAI 累計花費 {spent}（bot {bots}、翻譯等一次性用途 {uses}）。': 'OpenAI total spend {spent} (bots {bots}, one-off uses like translation {uses}).',
   'Gemini API 設定需要更新 daemon。': 'The Gemini API settings need a newer daemon.',
+  'Meta API': 'Meta API',
   'Meta API 設定需要更新 daemon。': 'The Meta API settings need a newer daemon.',
   '走 Meta API 的 bot（muse-ember-1.1-api 與 claude 的 Meta 模型）會用這把 key 按次計費。': 'Bots using the Meta API (muse-ember-1.1-api and Claude Meta models) are billed per call with this key.',
   '啟用 Meta API（總開關）': 'Enable Meta API (master switch)',

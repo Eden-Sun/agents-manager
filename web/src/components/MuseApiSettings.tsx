@@ -1,24 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { fetchMuseApiSettings, saveMuseApiSettings, type MuseApiPatch, type MuseApiSettings as Settings } from '../api/museApi'
 import { useT } from '../lib/i18n'
+import { zonedParts, zonedWallToEpochMs } from '../lib/timeZone'
+import { useUserTimeZone } from '../lib/userTime'
 import './claudeApiPanel.css'
 
-function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
+function toZonedInput(iso: string, zone: string): string {
+  const ms = Date.parse(iso)
+  if (Number.isNaN(ms)) return ''
+  const p = zonedParts(ms, zone)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
 }
 
-function toIso(local: string): string {
-  if (!local) return ''
-  const d = new Date(local)
-  if (Number.isNaN(d.getTime())) return local
-  return d.toISOString()
+function toIso(wall: string, zone: string): string {
+  if (!wall) return ''
+  const ms = zonedWallToEpochMs(wall, zone)
+  return ms === null ? wall : new Date(ms).toISOString()
 }
 
 export function MuseApiSettings() {
   const t = useT()
+  const zone = useUserTimeZone()
   const [settings, setSettings] = useState<Settings | null | undefined>(undefined)
   const [enabled, setEnabled] = useState(false)
   const [keyFile, setKeyFile] = useState('')
@@ -27,13 +30,16 @@ export function MuseApiSettings() {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
 
-  const adopt = (s: Settings) => {
-    setSettings(s)
-    setEnabled(s.enabled)
-    setKeyFile(s.key_file)
-    setAutoStop(s.auto_stop)
-    setStopAtLocal(toLocalInput(s.stop_at))
-  }
+  const adopt = useCallback(
+    (s: Settings) => {
+      setSettings(s)
+      setEnabled(s.enabled)
+      setKeyFile(s.key_file)
+      setAutoStop(s.auto_stop)
+      setStopAtLocal(toZonedInput(s.stop_at, zone))
+    },
+    [zone],
+  )
 
   useEffect(() => {
     let alive = true
@@ -49,7 +55,7 @@ export function MuseApiSettings() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [adopt])
 
   if (settings === undefined) return <p className="hint">{t('讀取中…')}</p>
   if (settings === null) {
@@ -60,7 +66,7 @@ export function MuseApiSettings() {
     )
   }
 
-  const stopAtIso = toIso(stopAtLocal)
+  const stopAtIso = toIso(stopAtLocal, zone)
   const patch: MuseApiPatch = {}
   if (enabled !== settings.enabled) patch.enabled = enabled
   if (keyFile.trim() !== settings.key_file) patch.key_file = keyFile.trim()
@@ -112,7 +118,9 @@ export function MuseApiSettings() {
         <span>{t('免費期結束自動停止')}</span>
       </label>
       <label className="field">
-        <span>{t('自動停止時間')}</span>
+        <span>
+          {t('自動停止時間')} <span data-testid="muse-api-zone">({zone})</span>
+        </span>
         <input type="datetime-local" data-testid="muse-api-stop-at" value={stopAtLocal} disabled={!autoStop} onChange={(e) => setStopAtLocal(e.target.value)} />
         <span className="hint">{t('到這個時間會停掉所有走 Meta API 的 bot（進行中也停）；之後拒絕啟動與送出，排隊訊息保留。到點後的用量會被計費。')}</span>
       </label>

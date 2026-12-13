@@ -35,7 +35,8 @@ test('顯示自動停止勾選與時間欄，時間以本機時區顯示，尚�
   const sw = root.querySelector<HTMLInputElement>('[data-testid=muse-api-auto-stop]')!
   assert.equal(sw.checked, true)
   const input = root.querySelector<HTMLInputElement>('[data-testid=muse-api-stop-at]')!
-  assert.match(input.value, /^2026-12-16T/)
+  assert.equal(input.value, '2026-12-16T15:59')
+  assert.match(root.querySelector('[data-testid=muse-api-zone]')?.textContent ?? '', /Asia\/Taipei/)
   assert.equal(input.disabled, false)
   assert.match(root.querySelector('[data-testid=muse-api-not-due]')?.textContent ?? '', /尚未到期/)
   assert.match(root.querySelector('[data-testid=muse-api-key-status]')?.textContent ?? '', /已設定/)

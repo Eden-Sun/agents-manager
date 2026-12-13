@@ -247,8 +247,6 @@ export function EnvShell() {
         >
           <h2 className="page-title">Claude API</h2>
           <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} />
-          <h2 className="page-title">Meta API（muse）</h2>
-          <MuseApiSettings />
         </section>
 
         <section
@@ -271,6 +269,17 @@ export function EnvShell() {
         >
           <h2 className="page-title">Gemini API</h2>
           <GeminiApiSettings />
+        </section>
+
+        <section
+          role="tabpanel"
+          id="env-panel-muse-api"
+          aria-labelledby="env-tab-muse-api"
+          className="env-tabpanel"
+          hidden={activeTab !== 'muse-api'}
+        >
+          <h2 className="page-title">Meta API</h2>
+          <MuseApiSettings />
         </section>
 
         <section

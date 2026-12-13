@@ -1,6 +1,6 @@
 import { msg } from './i18n'
 
-export type EnvTabId = 'setup' | 'hosts' | 'updates' | 'identities' | 'judge' | 'claude-api' | 'openai-api' | 'gemini-api' | 'display'
+export type EnvTabId = 'setup' | 'hosts' | 'updates' | 'identities' | 'judge' | 'claude-api' | 'openai-api' | 'gemini-api' | 'muse-api' | 'display'
 
 export interface EnvTabMeta {
   id: EnvTabId
@@ -17,6 +17,7 @@ export const ENV_TABS: readonly EnvTabMeta[] = [
   { id: 'claude-api', label: msg('Claude API'), panelTitle: msg('Claude API') },
   { id: 'openai-api', label: msg('OpenAI API'), panelTitle: msg('OpenAI API') },
   { id: 'gemini-api', label: msg('Gemini API'), panelTitle: msg('Gemini API') },
+  { id: 'muse-api', label: msg('Meta API'), panelTitle: msg('Meta API') },
   { id: 'display', label: msg('顯示'), panelTitle: msg('顯示') },
 ] as const
 
