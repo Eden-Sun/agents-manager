@@ -5038,7 +5038,7 @@ SQLite 池健康探測獨立於使用 DB 的業務巡邏：每 30 秒檢查池�
 ### 18.1 開發用 dev server（5173）
 
 - 位址 `http://<本機>:5173`，`--strictPort`（使用者手機書籤寫死，搶不到就失敗，不換 port）。
-- **來源是只跟 origin/main 的乾淨 worktree** `${AGM_REPO:-~/project/agents-manager}-main`（detached HEAD；共用樹旁邊那棵，`AGM_DEV_REPO` 可整個指定，#676）。看門狗每輪 `git fetch && git reset --hard origin/main`（那棵樹沒有任何人的 WIP）；
+- **來源是只跟 origin/main 的乾淨 worktree** `${AGM_REPO:-~/project/agents-manager}-main`（detached HEAD；共用樹旁邊那棵，`AGM_DEV_REPO` 可整個指定，#676）。看門狗每輪 `git fetch && git reset --hard origin/main`（那棵樹沒有任何人的 WIP；但樹上已有領先 `origin/main` 的本地 commit 或未提交修改時跳過同步並以 `dev_worktree_ahead_or_dirty` 喊人，不 reset 洗掉）；
   `web/bun.lock` 變了才 `bun install` 並重啟 vite；install 失敗不砍還在跑的 vite，並留下待安裝標記，之後每輪重試到成功。原始碼變動靠 HMR。**5173 看到的 = 已合併進 origin/main 的事實。** 共用工作樹不再被 5173 使用（它永遠有別人的 WIP、pull 不了）。
 - **bot 驗自己未提交的改動用自己的 port**（例如 5188、`VITE_MOCK=1`），自己起自己收。5173 是使用者的視窗。其他 port 不歸看門狗管。
 - **runtime 是 node 不是 bun**：`node web/node_modules/vite/bin/vite.js`。bun 的 upgrade socket 沒有 `destroySoon`，daemon 一重啟代理斷線 vite 就 crash。bun 只用來 build 與裝套件。

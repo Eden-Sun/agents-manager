@@ -107,6 +107,14 @@ async function syncMain(): Promise<boolean> {
     const before = await git('rev-parse', 'HEAD')
     const lockBefore = await git('rev-parse', 'HEAD:web/bun.lock').catch(() => '')
     await git('fetch', '-q', 'origin', 'main')
+    const ahead = await git('rev-list', '--count', 'origin/main..HEAD').catch(() => '')
+    const dirty = await git('status', '--porcelain', '--untracked-files=no').catch(() => '')
+    if (ahead !== '0' || dirty) {
+      const firstDirty = dirty.split('\n')[0]?.slice(0, 120) ?? ''
+      log(`== ${ts()} ${REPO} 有本地領先 commit（${ahead || '?'} 個）或未提交修改，跳過同步避免 reset 丟失：${firstDirty}`)
+      await alert('dev_worktree_ahead_or_dirty', `${REPO} 領先 origin/main ${ahead || '?'} 個 commit，未提交修改：${firstDirty}；同步已跳過，請先處理那棵樹`)
+      return false
+    }
     await git('reset', '-q', '--hard', 'origin/main')
     const after = await git('rev-parse', 'HEAD')
     const lockAfter = await git('rev-parse', 'HEAD:web/bun.lock').catch(() => '')

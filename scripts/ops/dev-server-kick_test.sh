@@ -92,7 +92,10 @@ echo "git \$*" >> "${FIX}/calls.log"
 shift 2   # -C <repo>
 case "\$1 \${2:-}" in
   "rev-parse HEAD") cat "${FIX}/head" ;;
+  "rev-parse origin/main") cat "${FIX}/head" ;;
   "rev-parse HEAD:web/bun.lock") [ -f "${FIX}/nolock" ] && exit 1; cat "${FIX}/lock" ;;
+  "rev-list --count") [ -f "${FIX}/ahead" ] && cat "${FIX}/ahead" || echo 0 ;;
+  "status --porcelain") cat "${FIX}/status" 2>/dev/null ;;
   "fetch"*) cp "${FIX}/head.after" "${FIX}/head" 2>/dev/null; cp "${FIX}/lock.after" "${FIX}/lock" 2>/dev/null ;;
   "reset"*) : ;;
 esac
@@ -267,6 +270,26 @@ serve >/dev/null; wait_ready
 run >/dev/null
 check "記下同步到 origin/main" "同步到 origin/main aaaaaaa..bbbbbbb" "$LOG"
 check_no "lock 沒變就不 bun install" "bun install" "$FIX/calls.log"
+teardown
+
+setup
+echo "bbbbbbb" > "$FIX/head.after"; echo "lock1" > "$FIX/lock.after"; echo "2" > "$FIX/ahead"
+fake_listener "*:${PORT}" 1 "node /x/vite.js --host 0.0.0.0" >/dev/null
+serve >/dev/null; wait_ready
+run >/dev/null
+check "本地領先時跳過同步" "跳過同步避免 reset 丟失" "$LOG"
+check_no "本地領先時不 reset" "同步到 origin/main" "$LOG"
+check "本地領先時喊人" "dev_worktree_ahead_or_dirty" "$FIX/agm.log"
+teardown
+
+setup
+echo "bbbbbbb" > "$FIX/head.after"; echo "lock1" > "$FIX/lock.after"
+printf ' M web/src/x.ts\n' > "$FIX/status"
+fake_listener "*:${PORT}" 1 "node /x/vite.js --host 0.0.0.0" >/dev/null
+serve >/dev/null; wait_ready
+run >/dev/null
+check "有未提交修改時跳過同步" "跳過同步避免 reset 丟失" "$LOG"
+check "有未提交修改時喊人" "dev_worktree_ahead_or_dirty" "$FIX/agm.log"
 teardown
 
 setup

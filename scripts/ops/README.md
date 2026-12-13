@@ -871,8 +871,8 @@ port. The repo is now the source.
   in its place).
 - **The watchdog runs on bun; vite always runs on node**: bun's upgrade socket has no `destroySoon`, so vite crashes when
   the daemon restarts and the proxy connection drops.
-- **Alerts (issue #859).** When the worktree is missing, node cannot be found, or `vite.js` cannot be found, besides writing
-  `dev-server.log` it runs `agm --compact ops-alert --source dev-server --reason dev_worktree_missing|dev_node_missing|dev_vite_missing`
+- **Alerts (issue #859).** When the worktree is missing, has commits ahead of `origin/main` or uncommitted changes (sync is skipped instead of resetting them away), node cannot be found, or `vite.js` cannot be found, besides writing
+  `dev-server.log` it runs `agm --compact ops-alert --source dev-server --reason dev_worktree_missing|dev_worktree_ahead_or_dirty|dev_node_missing|dev_vite_missing`
   (the daemon sends one per hour per source+reason; `AGM_BIN` overrides the agm path). These three used to log only, so
   nobody knew when 5173 was down.
 - **Host setup (once).** The worktree 5173 serves from must exist first, and when handing over you must remove any
