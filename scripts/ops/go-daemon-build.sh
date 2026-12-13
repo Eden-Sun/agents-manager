@@ -35,6 +35,39 @@ cleanup() {
 }
 trap cleanup EXIT
 
+dist_content_hash() {
+    "${PYTHON_BIN}" - "$1" <<'PY'
+import hashlib, os, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+h = hashlib.sha256()
+found = []
+for cur, dirs, files in os.walk(root):
+    dirs.sort()
+    for name in sorted(files):
+        rel = (Path(cur) / name).relative_to(root)
+        if str(rel) == ".web-tree-hash" or str(rel).startswith(".web-tree-hash.tmp."):
+            continue
+        found.append(rel)
+for rel in sorted(found, key=lambda x: str(x)):
+    data = (root / rel).read_bytes()
+    h.update(str(rel).encode()); h.update(b"\0"); h.update(str(len(data)).encode()); h.update(b"\0"); h.update(data)
+print(h.hexdigest())
+PY
+}
+
+builder_stamp() {
+    local script_path="$1" sum ver
+    [ -f "${script_path}" ] || return 1
+    sum="$("${PYTHON_BIN}" -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${script_path}" 2>/dev/null)" || return 1
+    ver="unknown"
+    if [ -x "${BUN_BIN}" ] || command -v "${BUN_BIN}" >/dev/null 2>&1; then
+        ver="$("${BUN_BIN}" --version 2>/dev/null | head -n 1 || true)"
+        [ -n "${ver}" ] || ver="unknown"
+    fi
+    printf '%s+%s' "${sum}" "${ver}"
+}
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo) require_value "$@"; REPO="$2"; shift 2 ;;
@@ -64,19 +97,30 @@ fi
 
 if [ "${BUILD_WEB}" = 1 ]; then
     WEB_HASH_FILE="${REPO}/web/dist/.web-tree-hash"
+    WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
+    [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
     web_tree="$(git -C "${REPO}" rev-parse HEAD:web 2>/dev/null || true)"
     web_dirty="$(git -C "${REPO}" status --porcelain -- web 2>/dev/null || true)"
+    stamp_ok=0
     if [ "${GO_DAEMON_FORCE_WEB:-0}" != 1 ] \
         && [ -n "${web_tree}" ] \
         && [ -z "${web_dirty}" ] \
         && [ -f "${WEB_HASH_FILE}" ] \
-        && [ "$(cat "${WEB_HASH_FILE}" 2>/dev/null)" = "${web_tree}" ] \
         && [ -f "${REPO}/web/dist/index.html" ] \
         && grep -qi '<script' "${REPO}/web/dist/index.html"; then
-        printf 'go-daemon-build: web/ 未變動（tree %.12s），沿用現有 web/dist\n' "${web_tree}" >&2
+        t_tree="$(sed -n 's/^tree=//p' "${WEB_HASH_FILE}" 2>/dev/null | head -n 1 || true)"
+        t_dist="$(sed -n 's/^dist=//p' "${WEB_HASH_FILE}" 2>/dev/null | head -n 1 || true)"
+        t_builder="$(sed -n 's/^builder=//p' "${WEB_HASH_FILE}" 2>/dev/null | head -n 1 || true)"
+        want_dist="$(dist_content_hash "${REPO}/web/dist" 2>/dev/null || true)"
+        want_builder="$(builder_stamp "${WEB_BUILDER}" 2>/dev/null || true)"
+        if [ "${t_tree}" = "${web_tree}" ] && [ -n "${t_dist}" ] && [ "${t_dist}" = "${want_dist}" ] \
+            && [ -n "${want_builder}" ] && [ "${t_builder}" = "${want_builder}" ]; then
+            stamp_ok=1
+        fi
+    fi
+    if [ "${stamp_ok}" = 1 ]; then
+        printf 'go-daemon-build: web/ 未變動（tree %.12s）且 dist 內容與建置器版本相符，沿用現有 web/dist\n' "${web_tree}" >&2
     else
-        WEB_BUILDER="${SELF_DIR}/build-web-bundle.py"
-        [ -r "${WEB_BUILDER}" ] || WEB_BUILDER="${REPO}/scripts/ops/build-web-bundle.py"
         (
             if ! command -v node >/dev/null 2>&1; then
                 bun_path="$(type -P "$BUN_BIN")" || {
@@ -93,7 +137,13 @@ if [ "${BUILD_WEB}" = 1 ]; then
             "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
         )
         if [ -n "${web_tree}" ] && [ -z "${web_dirty}" ] && [ -d "${REPO}/web/dist" ]; then
-            printf '%s\n' "${web_tree}" > "${WEB_HASH_FILE}"
+            stamp_tmp="$(mktemp "${WEB_HASH_FILE}.tmp.XXXXXX")"
+            {
+                printf 'tree=%s\n' "${web_tree}"
+                printf 'dist=%s\n' "$(dist_content_hash "${REPO}/web/dist")"
+                printf 'builder=%s\n' "$(builder_stamp "${WEB_BUILDER}")"
+            } > "${stamp_tmp}"
+            mv -f "${stamp_tmp}" "${WEB_HASH_FILE}"
         fi
     fi
 fi
@@ -130,7 +180,7 @@ src = Path(sys.argv[1])
 dst = Path(sys.argv[2])
 dst.mkdir(parents=True, exist_ok=True)
 
-def inv(root, ignore_gitkeep=False):
+def inv(root, ignore_gitkeep=False, ignore_stamp=False):
     files, dirs = set(), set()
     for cur, dnames, fnames in os.walk(root):
         rel = Path(cur).relative_to(root)
@@ -139,10 +189,12 @@ def inv(root, ignore_gitkeep=False):
         for f in fnames:
             if ignore_gitkeep and rel == Path(".") and f == ".gitkeep":
                 continue
+            if ignore_stamp and rel == Path(".") and (f == ".web-tree-hash" or f.startswith(".web-tree-hash.tmp.")):
+                continue
             files.add(rel / f)
     return files, dirs
 
-src_files, src_dirs = inv(src)
+src_files, src_dirs = inv(src, ignore_stamp=True)
 if Path(".") / "index.html" not in src_files:
     raise SystemExit("web/dist missing index.html")
 
