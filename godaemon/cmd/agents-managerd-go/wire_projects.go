@@ -33,30 +33,40 @@ type projectsWiring struct {
 }
 
 func init() {
-	allowedNil["projects.github"] = "依賴不齊或模式不一致時 github 群組留在 Rust、不建 Detector；見 wireProjectGitHub"
+	allowedNil["projects.github"] = "依賴不齊或模式不一致時 github 群組留在 Rust、不建 Detector（只限非 live；live 拒絕啟動）；見 wireProjectGitHub"
 	allowedNil["projects.reminders"] = "HerdrPort 的模式與 RuntimeSet 不一致時不建，避免對真 pane 送提醒；見 wireProjectLedger"
 }
 
 func wireProjects(c *core) error {
 	c.projects = projectsWiring{hooks: projecthooks.Hooks{Store: c.store, Relay: projectRelay{c}, Reconcile: projectReconcile{c}}}
-	wireProjectGitHub(c)
-	wireLedgerDeploy(c)
+	if err := wireProjectGitHub(c); err != nil {
+		return err
+	}
+	if err := wireLedgerDeploy(c); err != nil {
+		return err
+	}
 	return wireProjectLedger(c)
 }
 
-func wireProjectGitHub(c *core) {
+func wireProjectGitHub(c *core) error {
 	if problem := projectsModeProblem(c.rt.Mode, "HostExec", c.rt.HostExec); problem != "" {
 		apigithub.Reset()
+		if err := liveRequires(c, "github", problem); err != nil {
+			return err
+		}
 		slog.Info("github 群組維持轉 Rust", "reason", problem)
-		return
+		return nil
 	}
 	d := gh.NewDetector(gh.Deps{
 		Store: c.store, Exec: c.rt.HostExec, Auth: c.hosts.auth, Remote: c.remoteHostCfg, Events: c.bus, Clock: c.rt.Clock,
 		Cache: gh.NewCache(), Issues: gh.NewIssuesCache(), Submodules: gh.NewSubmodulesCache(),
 	})
 	if !apigithub.Configure(d) {
+		if err := liveRequires(c, "github", "Detector 的依賴不齊"); err != nil {
+			return err
+		}
 		slog.Info("github 群組維持轉 Rust", "reason", "Detector 的依賴不齊")
-		return
+		return nil
 	}
 	c.onShutdown = append(c.onShutdown, apigithub.Reset)
 	c.projects.github = d
@@ -67,6 +77,7 @@ func wireProjectGitHub(c *core) {
 		c.projects.scan.DetectAll(c.lifetime())
 		return nil
 	}})
+	return nil
 }
 
 func wireProjectLedger(c *core) error {
@@ -90,14 +101,13 @@ func wireProjectLedger(c *core) error {
 	return err
 }
 
-func wireLedgerDeploy(c *core) {
+func wireLedgerDeploy(c *core) error {
 	apiledger.ResetDeploy()
 	if c.rt.Mode != ports.ModeLive {
-		return
+		return nil
 	}
 	if problem := projectsModeProblem(c.rt.Mode, "HostExec", c.rt.HostExec); problem != "" {
-		slog.Warn("承諾帳本的 deploy_state 維持轉 Rust", "reason", problem)
-		return
+		return liveRequires(c, "ledger deploy_state", problem)
 	}
 	home, _ := os.UserHomeDir()
 	sha := buildSHAFull()
@@ -105,10 +115,10 @@ func wireLedgerDeploy(c *core) {
 		Exec: c.rt.HostExec, Hosts: c.hosts.auth, FS: c.rt.LocalFS, Exe: c.rt.RuntimeMeta.ExePath(), Home: home,
 		LiveSHA: func(context.Context) (string, bool) { return sha, sha != deploynow.UnknownSHA },
 	}) {
-		slog.Warn("承諾帳本的 deploy_state 維持轉 Rust", "reason", "ledger.Deploy 的依賴不齊")
-		return
+		return liveRequires(c, "ledger deploy_state", "ledger.Deploy 的依賴不齊")
 	}
 	c.onShutdown = append(c.onShutdown, apiledger.ResetDeploy)
+	return nil
 }
 
 func projectsModeProblem(mode ports.Mode, name string, port ports.ModeMarker) string {

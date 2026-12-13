@@ -247,7 +247,9 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 	h := routes.Handler(http.NotFoundHandler())
 
 	withInjectedBuild(t, liveFull, "false")
-	wireLedgerDeploy(c)
+	if err := wireLedgerDeploy(c); err != nil {
+		t.Fatal(err)
+	}
 	body := w7JSON(t, w7Call(h, http.MethodGet, "/api/projects/p/ledger", ""), http.StatusOK)
 	items := body["items"].([]any)
 	if got := items[0].(map[string]any)["deploy_state"]; got != "live" {
@@ -255,7 +257,9 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 	}
 
 	withInjectedBuild(t, buildid.Unknown, "false")
-	wireLedgerDeploy(c)
+	if err := wireLedgerDeploy(c); err != nil {
+		t.Fatal(err)
+	}
 	bodyUnknown := w7JSON(t, w7Call(h, http.MethodGet, "/api/projects/p/ledger", ""), http.StatusOK)
 	itemsUnknown := bodyUnknown["items"].([]any)
 	if _, present := itemsUnknown[0].(map[string]any)["deploy_state"]; present {

@@ -45,7 +45,9 @@ VALUES('answer','p',1,0,'fixture','answered','123abcd','t','t');`)
 		}
 	})})
 	h := routes.Handler(http.NotFoundHandler())
-	wireLedgerDeploy(c)
+	if err := wireLedgerDeploy(c); err != nil {
+		t.Fatal(err)
+	}
 	live := w7JSON(t, w7Call(h, http.MethodGet, "/api/projects/p/ledger", ""), http.StatusOK)
 	items, ok := live["items"].([]any)
 	if !ok || len(items) != 1 || forwards != 0 {
@@ -56,7 +58,9 @@ VALUES('answer','p',1,0,'fixture','answered','123abcd','t','t');`)
 	}
 	c.rt.Mode = ports.ModeReplay
 	c.rt.HostExec = portstest.NewFakeHostExecPort(log)
-	wireLedgerDeploy(c)
+	if err := wireLedgerDeploy(c); err != nil {
+		t.Fatal(err)
+	}
 	if got := w7Call(h, http.MethodGet, "/api/projects/p/ledger", ""); got.Code != http.StatusTeapot || forwards != 1 {
 		t.Fatalf("shadow status = %d, forwards = %d", got.Code, forwards)
 	}

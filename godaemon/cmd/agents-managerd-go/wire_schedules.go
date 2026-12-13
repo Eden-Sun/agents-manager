@@ -51,7 +51,7 @@ var schedulesStartPeers = []string{
 }
 
 func init() {
-	allowedNil["schedules.live"] = "來源沒接齊（見 schedulesGaps）時群組留在 Rust、不建 runner；接齊後 wireSchedules 一定會建，TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller 守這條"
+	allowedNil["schedules.live"] = "來源沒接齊（見 schedulesGaps）時群組留在 Rust、不建 runner（只限非 live；live 缺接線直接拒絕啟動）；接齊後 wireSchedules 一定會建，TestSchedulesOpensOnlyWithALiveHostAndRegistersThePoller 守這條"
 }
 
 type schedulesSources struct {
@@ -145,6 +145,9 @@ func wireSchedules(c *core) error {
 		Life:        c.lifetime(),
 	}
 	if missing := schedulesUnready(d); len(missing) > 0 {
+		if err := liveRequires(c, "schedules", missing); err != nil {
+			return err
+		}
 		slog.Info("schedules 群組維持轉 Rust：正式 host 還沒接齊", "missing", missing)
 		return nil
 	}
@@ -153,12 +156,18 @@ func wireSchedules(c *core) error {
 		return err
 	}
 	if problem := schedulesModeProblem(c.rt.Mode, src); problem != "" {
+		if err := liveRequires(c, "schedules", problem); err != nil {
+			return err
+		}
 		slog.Warn("schedules 群組維持轉 Rust：來源的模式與 RuntimeSet 不一致", "reason", problem)
 		return nil
 	}
 	base, _ := src.Base.(*schedules.BaseService)
 	if base != nil {
 		if missing := base.Missing(); len(missing) > 0 {
+			if err := liveRequires(c, "schedules base-snapshot", missing); err != nil {
+				return err
+			}
 			slog.Info("schedules 群組維持轉 Rust：base-snapshot 缺依賴", "missing", missing)
 			return nil
 		}
