@@ -32,6 +32,7 @@ type BotsRuntime struct {
 	PendingRemote PendingRemoteTail
 	CodexAsync    CodexAsyncSnapshots
 	Jev           JevHints
+	AnswerNotes   AnswerNoteInserter
 
 	APIUsage    APIUsagePorts
 	APISessions APISessions
