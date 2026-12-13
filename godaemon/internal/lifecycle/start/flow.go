@@ -820,7 +820,9 @@ func (s *Service) finish(ctx context.Context, bot db.Bot, runID ports.RunID, ses
 		status, readySession = got.AgentStatus.Normalized(), lcaux.HerdrSessionID(*got)
 	}
 	if bot.Kind == "codex" && opts.ForkSession != nil && readySession != nil && *readySession != *opts.ForkSession {
-		_, _ = s.exec(ctx, sqlCodexForkSession, *readySession, runID)
+		if _, err := s.exec(ctx, sqlCodexForkSession, *readySession, runID); err != nil {
+			slog.Warn("the forked codex session could not be recorded on its run", "bot", bot.Name, "run", runID, "session", *readySession, "error", err)
+		}
 	}
 	expected := fence
 	if expected == nil {
