@@ -54,7 +54,7 @@ func RetentionProve(ctx context.Context, q db.CoreConn, c db.SessionRow) string 
 			var turn, bot, run, outcome, state string
 			var revision, generation int64
 			var valid bool
-			if err := rows.Scan(&turn, &revision, &generation, &bot, &run, &outcome, &state, &valid); err != nil {
+			if err := rows.Scan(db.StrictDests(&turn, &revision, &generation, &bot, &run, &outcome, &state, &valid)...); err != nil {
 				reason = retentionStorage
 				break
 			}
@@ -118,7 +118,7 @@ func scanRow(ctx context.Context, q db.CoreConn, query string, args []any, dest 
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()

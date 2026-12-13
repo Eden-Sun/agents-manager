@@ -40,7 +40,11 @@ func (c *Client) AgentRename(target, name string) (AgentInfo, error) {
 }
 
 func (c *Client) AgentGet(target string) (*AgentInfo, error) {
-	v, err := c.Call("agent.get", map[string]any{"target": target})
+	return c.AgentGetContext(context.Background(), target)
+}
+
+func (c *Client) AgentGetContext(ctx context.Context, target string) (*AgentInfo, error) {
+	v, err := c.callContext(ctx, "agent.get", map[string]any{"target": target}, defaultCallTimeout)
 	if err != nil {
 		if isNotFound(err) {
 			return nil, nil
@@ -73,8 +77,12 @@ func (c *Client) AgentStartContext(ctx context.Context, name, kind, paneID strin
 }
 
 func (c *Client) AgentWait(target string, until []AgentStatus, timeoutMS uint64) (AgentInfo, error) {
+	return c.AgentWaitContext(context.Background(), target, until, timeoutMS)
+}
+
+func (c *Client) AgentWaitContext(ctx context.Context, target string, until []AgentStatus, timeoutMS uint64) (AgentInfo, error) {
 	params := map[string]any{"target": target, "until": until, "timeout_ms": timeoutMS}
-	v, err := c.CallTimeout("agent.wait", params, time.Duration(timeoutMS)*time.Millisecond+5*time.Second)
+	v, err := c.callContext(ctx, "agent.wait", params, time.Duration(timeoutMS)*time.Millisecond+5*time.Second)
 	if err != nil {
 		return AgentInfo{}, err
 	}
@@ -86,13 +94,17 @@ func (c *Client) AgentWait(target string, until []AgentStatus, timeoutMS uint64)
 }
 
 func (c *Client) AgentWaitReady(kind, target string, until []AgentStatus, timeoutMS uint64) (AgentInfo, error) {
+	return c.AgentWaitReadyContext(context.Background(), kind, target, until, timeoutMS)
+}
+
+func (c *Client) AgentWaitReadyContext(ctx context.Context, kind, target string, until []AgentStatus, timeoutMS uint64) (AgentInfo, error) {
 	if kind != "codex" {
-		return c.AgentWait(target, until, timeoutMS)
+		return c.AgentWaitContext(ctx, target, until, timeoutMS)
 	}
 	deadline := time.Now().Add(time.Duration(timeoutMS) * time.Millisecond)
 	var last *AgentStatus
 	for {
-		info, err := c.AgentGet(target)
+		info, err := c.AgentGetContext(ctx, target)
 		if err != nil {
 			return AgentInfo{}, err
 		}
@@ -106,7 +118,20 @@ func (c *Client) AgentWaitReady(kind, target string, until []AgentStatus, timeou
 		if time.Now().Add(agentReadyPoll).After(deadline) {
 			return AgentInfo{}, fmt.Errorf("agent %s did not reach %v within %d ms (last %v)", target, until, timeoutMS, lastStatus(last))
 		}
-		time.Sleep(agentReadyPoll)
+		if err := sleepContext(ctx, agentReadyPoll); err != nil {
+			return AgentInfo{}, err
+		}
+	}
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
 	}
 }
 

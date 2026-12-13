@@ -124,6 +124,13 @@ func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url
 		}
 	}
 
+	managerAnswer := false
+	if hasPol && pol == policyManagerAnswer && decodeOK {
+		if managerAnswer, err = rv.managerAnswerAllows(caller, segs); err != nil {
+			return unavailable()
+		}
+	}
+
 	var managerLifecycle, managerBase, fleetLifecycle, fleetProjectPath, fleetIdentityDelete, fleetCodexHook, senderWithdraw bool
 	if decodeOK {
 		senderWithdraw = method == http.MethodPost && len(segs) == 4 && segs[0] == "api" && segs[1] == "turns" && segs[3] == "withdraw" &&
@@ -163,13 +170,14 @@ func (rv Resolver) botSection(ctx context.Context, caller, method string, u *url
 	userOnlyDeny := hasPol && pol == policyUserOnly && !senderWithdraw && !managerBase && !fleetCodexHook
 	agmDeny := hasPol && pol == policyUserOrAgm && !isRole && !managerLifecycle && !fleetLifecycle && !fleetProjectPath && !fleetIdentityDelete
 	sameProjectDeny := hasPol && pol == policyUserOrSameProjectBot && !scheduleRead
-	if userOnlyDeny || agmDeny || sameProjectDeny {
+	answerDeny := hasPol && pol == policyManagerAnswer && !managerAnswer
+	if userOnlyDeny || agmDeny || sameProjectDeny || answerDeny {
 		return userOnly()
 	}
 	if !decodeOK {
 		return botScopeDenied(caller, "")
 	}
-	if !scheduleRead {
+	if !scheduleRead && !managerAnswer {
 		if rej, err := rv.authorizeBotPath(ctx, caller, method, segs); err != nil {
 			return unavailable()
 		} else if rej != nil {

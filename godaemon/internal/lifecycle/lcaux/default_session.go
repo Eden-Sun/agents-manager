@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -272,7 +273,7 @@ func liveLocalProjects(ctx context.Context, store *db.CoreStore) ([]db.Project, 
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -309,7 +310,7 @@ func liveDefaultSessionBots(ctx context.Context, store *db.CoreStore) ([]db.Bot,
 		var ids []string
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -349,12 +350,12 @@ func ensureImportedBot(
 		rows, err := q.QueryContext(
 			ctx,
 			`SELECT DISTINCT b.id FROM bots b JOIN runs r ON r.bot_id=b.id
-			 WHERE b.project_id=? AND b.deleted_at IS NULL AND b.herdr_session=? AND b.kind=?
+			 WHERE b.project_id=? AND b.deleted_at IS NULL AND b.herdr_session=? AND (b.kind=? OR (?='claude' AND b.kind='muse-claude'))
 			   AND r.herdr_session=? AND (
 			     (? IS NOT NULL AND r.native_session_id=?) OR
 			     (r.state IN ('starting','running','stopping') AND r.pane_id=?
 			      AND r.native_session_id IS NULL))`,
-			project.ID, DefaultSessionName, kind, DefaultSessionName, native, native, agent.PaneID,
+			project.ID, DefaultSessionName, kind, kind, DefaultSessionName, native, native, agent.PaneID,
 		)
 		if err != nil {
 			return err
@@ -362,7 +363,7 @@ func ensureImportedBot(
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			ids = append(ids, id)
@@ -533,7 +534,7 @@ func SyncDefaultSession(ctx context.Context, deps DefaultSessionDeps) error {
 				return rows.Err()
 			}
 			hasOccupied = true
-			return rows.Scan(&occupiedBotID, &occupiedNative)
+			return rows.Scan(db.StrictDests(&occupiedBotID, &occupiedNative)...)
 		})
 		if err != nil {
 			return err
@@ -631,7 +632,7 @@ func syncOneAgent(
 			defer rows.Close()
 			if rows.Next() {
 				var v int64
-				if err := rows.Scan(&v); err != nil {
+				if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 					return err
 				}
 				sleeping = v != 0
@@ -668,7 +669,7 @@ func syncOneAgent(
 			return nil
 		}
 		keepStatus := false
-		if kind == "claude" && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
+		if kinds.Harness(kind) == "claude" && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
 			report := deps.Host.ClaudeWorkingReport(ctx, run)
 			keepStatus = report == ClaudeWorkingIdle || report == ClaudeWorkingUnknown
 		}

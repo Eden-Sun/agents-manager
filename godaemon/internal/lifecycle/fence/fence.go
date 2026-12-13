@@ -112,7 +112,7 @@ func priorRun(ctx context.Context, q db.CoreConn, botID, sessionID, runID string
 		return nil, rows.Err()
 	}
 	var id string
-	if err := rows.Scan(&id); err != nil {
+	if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 		return nil, err
 	}
 	return &id, nil

@@ -113,6 +113,20 @@ func (f pollFallback) RefreshCodexSession(ctx context.Context, run db.Run, bot d
 	return poller.RefreshCodexSession(ctx, f.c.store, f.c.rt.Clock, f, run, bot, turn)
 }
 
+func (f pollFallback) BindIdleCodexSession(ctx context.Context, run db.Run) (db.Run, bool) {
+	if run.NativeSessionID != nil {
+		return run, false
+	}
+	if _, err := f.c.lcObs.hooks.runtime(); err != nil {
+		return run, false
+	}
+	bot, err := f.c.pollBot(ctx, run.BotID)
+	if err != nil || bot == nil || bot.Kind != "codex" {
+		return run, false
+	}
+	return f.c.lcPoll.codexIdle.Refresh(ctx, f.c.store, f.c.rt.Clock, f, run)
+}
+
 func (f pollFallback) CodexClient(ctx context.Context, run db.Run) (poller.CodexAgentClient, error) {
 	client, err := f.c.pollClientFor(ctx, run)
 	if err != nil {

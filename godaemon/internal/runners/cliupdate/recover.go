@@ -93,7 +93,7 @@ func (s *Service) unfinishedUpdates(ctx context.Context) ([]recoveryRow, error) 
 			"SELECT id, host, kind, target_version, from_version, host_target FROM cli_updates WHERE status = 'running' AND boot != ?",
 			[]any{boot()}, func(r *sql.Rows) error {
 				var row recoveryRow
-				if err := r.Scan(&row.id, &row.host, &row.kind, &row.target, &row.from, &row.hostTarget); err != nil {
+				if err := r.Scan(db.StrictDests(&row.id, &row.host, &row.kind, &row.target, &row.from, &row.hostTarget)...); err != nil {
 					return err
 				}
 				out = append(out, row)

@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts/baseline"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -195,7 +196,7 @@ func (d Deps) refreshGuardBot(ctx context.Context, h Host, timeZone string, b Gu
 		return false, false, err
 	}
 	baseline := want
-	switch b.Bot.Kind {
+	switch kinds.Harness(b.Bot.Kind) {
 	case "claude":
 		if changed, baseline, err = d.refreshClaudeSettings(ctx, h, p, b.Bot, timeZone, files.settings, interrupt); err != nil {
 			return false, false, err

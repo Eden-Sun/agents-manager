@@ -205,11 +205,19 @@ func (rt *Runtime) openAISettings(ctx context.Context) (map[string]any, error) {
 		uses += e.MicroUSD
 	}
 	problem := rt.keyProblem(ctx, o.KeyFile)
+	geminiAvailable := cfg.GeminiAPI.Enabled && rt.keyProblem(ctx, cfg.GeminiAPI.KeyFile) == nil
 	return map[string]any{
 		"enabled":     o.Enabled,
 		"key_file":    o.KeyFile,
 		"key_present": problem == nil,
 		"key_error":   problem,
+		"voice_input": map[string]any{
+			"enabled":          o.VoiceInput.Enabled,
+			"provider":         o.VoiceInput.EffectiveProvider(),
+			"backup":           o.VoiceInput.EffectiveBackup(),
+			"gemini_available": geminiAvailable,
+			"openai_available": o.Enabled && problem == nil,
+		},
 		"api_bot": map[string]any{
 			"total_cap_usd":          o.APIBot.TotalCapUSD,
 			"total_cap_since":        o.APIBot.TotalCapSince,

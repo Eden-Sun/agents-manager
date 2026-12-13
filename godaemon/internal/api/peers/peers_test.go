@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ type world struct {
 	deps     Deps
 	proxied  int
 
+	mu       sync.Mutex
 	fence    *ports.HostFence
 	fenceErr error
 	stale    bool
@@ -45,6 +47,8 @@ type world struct {
 }
 
 func (w *world) Fence(_ context.Context, host ports.HostID) (*ports.HostFence, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.asked = append(w.asked, "host "+host)
 	return w.fence, w.fenceErr
 }
@@ -54,7 +58,9 @@ func (w *world) IsCurrent(_ context.Context, f ports.HostFence) (bool, error) {
 }
 
 func (w *world) AgentGet(ctx context.Context, _ ports.HostFence, session ports.SessionID, target string) (*ports.HerdrAgentInfo, error) {
+	w.mu.Lock()
 	w.asked = append(w.asked, "agent "+session+" "+target)
+	w.mu.Unlock()
 	if w.agent == nil {
 		return nil, errors.New("herdr is down")
 	}

@@ -1,0 +1,99 @@
+ALTER TABLE runs ADD COLUMN pane_typed INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN resend_count INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN delivery_verified INTEGER NOT NULL DEFAULT 1
+ALTER TABLE turns ADD COLUMN flush_retries INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN next_flush_at TEXT
+ALTER TABLE turns ADD COLUMN auto_resend INTEGER NOT NULL DEFAULT 1
+ALTER TABLE turns ADD COLUMN claimed_from_queue INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN rollout_waits INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN rollout_wait_key TEXT
+ALTER TABLE turns ADD COLUMN delivered_at TEXT
+ALTER TABLE turns ADD COLUMN restamp_pending INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN quota_hold TEXT
+ALTER TABLE turns ADD COLUMN awaits_start INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN start_error TEXT
+ALTER TABLE turns ADD COLUMN awaits_idle INTEGER NOT NULL DEFAULT 0
+ALTER TABLE turns ADD COLUMN composer_draft_proof TEXT
+ALTER TABLE turns ADD COLUMN queue_class TEXT NOT NULL DEFAULT 'user' CHECK (queue_class IN ('user','relay','daemon'))
+ALTER TABLE attachments ADD COLUMN state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN ('staging','ready','failed'))
+ALTER TABLE runs ADD COLUMN agent_status_since TEXT
+ALTER TABLE runs ADD COLUMN subagent_json TEXT
+ALTER TABLE runs ADD COLUMN resume_outcome TEXT
+ALTER TABLE bots ADD COLUMN instruction_files TEXT
+ALTER TABLE runs ADD COLUMN runtime_identity TEXT
+ALTER TABLE bot_previews ADD COLUMN source TEXT NOT NULL DEFAULT 'spawned'
+ALTER TABLE bot_previews ADD COLUMN pid INTEGER
+ALTER TABLE bot_previews ADD COLUMN command TEXT
+ALTER TABLE bot_previews ADD COLUMN kind TEXT
+ALTER TABLE bots ADD COLUMN primary_position INTEGER NOT NULL DEFAULT 0
+ALTER TABLE messages ADD COLUMN rewound_at TEXT
+ALTER TABLE bots ADD COLUMN launch_rev TEXT
+ALTER TABLE api_bot_attempts ADD COLUMN provider TEXT NOT NULL DEFAULT 'anthropic' CHECK(provider IN ('anthropic','openai'))
+ALTER TABLE api_bot_attempts ADD COLUMN service_tier TEXT
+ALTER TABLE runs ADD COLUMN launch_rev TEXT
+ALTER TABLE messages ADD COLUMN relay_unverified INTEGER NOT NULL DEFAULT 0
+ALTER TABLE messages ADD COLUMN relay_turn_id TEXT
+ALTER TABLE runs ADD COLUMN exit_reason TEXT
+ALTER TABLE messages ADD COLUMN sent_via TEXT CHECK (sent_via IN ('send_now','supplement'))
+ALTER TABLE runs ADD COLUMN live_rev TEXT
+ALTER TABLE runs ADD COLUMN terminal_id TEXT
+ALTER TABLE runs ADD COLUMN transcript_baseline_at TEXT
+ALTER TABLE runs ADD COLUMN host TEXT
+ALTER TABLE runs ADD COLUMN host_generation INTEGER
+ALTER TABLE runs ADD COLUMN codex_instant_interrupt INTEGER
+ALTER TABLE runs ADD COLUMN agy_send_now INTEGER
+ALTER TABLE messages ADD COLUMN keep_warm INTEGER NOT NULL DEFAULT 0
+ALTER TABLE messages ADD COLUMN reply_quote_json TEXT
+ALTER TABLE projects ADD COLUMN handed_off_to TEXT
+ALTER TABLE projects ADD COLUMN mode TEXT NOT NULL DEFAULT 'parent_child'
+ALTER TABLE bots ADD COLUMN role TEXT
+ALTER TABLE runs ADD COLUMN runtime_role_policy TEXT
+ALTER TABLE runs ADD COLUMN daemon_url_injected INTEGER NOT NULL DEFAULT 0
+ALTER TABLE runs ADD COLUMN policy_rev TEXT
+ALTER TABLE runs ADD COLUMN cli_version TEXT
+ALTER TABLE turns ADD COLUMN source_event_id TEXT
+ALTER TABLE schedules ADD COLUMN clear_after INTEGER NOT NULL DEFAULT 0 CHECK (clear_after IN (0,1))
+ALTER TABLE schedules ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0 CHECK (retry_count BETWEEN 0 AND 5)
+ALTER TABLE schedules ADD COLUMN retry_interval_mins INTEGER NOT NULL DEFAULT 3 CHECK (retry_interval_mins BETWEEN 1 AND 1440)
+ALTER TABLE schedules ADD COLUMN retry_deadline_mins INTEGER NOT NULL DEFAULT 15 CHECK (retry_deadline_mins BETWEEN 1 AND 10080)
+ALTER TABLE schedule_occurrences ADD COLUMN first_started_at TEXT
+ALTER TABLE schedule_occurrences ADD COLUMN attempt_started_at TEXT
+ALTER TABLE schedule_attempts ADD COLUMN started_at TEXT
+ALTER TABLE schedule_occurrences ADD COLUMN runner_json TEXT
+ALTER TABLE schedule_attempts ADD COLUMN runner_json TEXT
+ALTER TABLE schedules ADD COLUMN from_base INTEGER NOT NULL DEFAULT 0 CHECK (from_base IN (0,1))
+ALTER TABLE schedules ADD COLUMN code_no INTEGER NOT NULL DEFAULT 0
+ALTER TABLE schedule_occurrences ADD COLUMN slot_label TEXT
+ALTER TABLE schedule_occurrences ADD COLUMN outcome TEXT CHECK (outcome IN ('success','failed','refused','unknown'))
+ALTER TABLE schedule_occurrences ADD COLUMN outcome_summary TEXT
+ALTER TABLE schedule_occurrences ADD COLUMN reply_message_id TEXT
+ALTER TABLE schedule_occurrences ADD COLUMN attempt_no INTEGER NOT NULL DEFAULT 1
+ALTER TABLE schedule_occurrences ADD COLUMN next_retry_at TEXT
+ALTER TABLE relay_requests ADD COLUMN track TEXT
+ALTER TABLE bots ADD COLUMN manager_use INTEGER NOT NULL DEFAULT 1
+ALTER TABLE projects ADD COLUMN executor_pool_json TEXT NOT NULL DEFAULT '{}'
+ALTER TABLE bots ADD COLUMN track TEXT
+ALTER TABLE bots ADD COLUMN runtime_override_json TEXT
+ALTER TABLE turns ADD COLUMN cache_ttl_secs INTEGER NOT NULL DEFAULT 300
+ALTER TABLE turns ADD COLUMN stop_reason TEXT
+ALTER TABLE turns ADD COLUMN claude_submit_event_id TEXT
+ALTER TABLE turns ADD COLUMN agy_not_idle_at INTEGER
+ALTER TABLE projects ADD COLUMN role_policy_json TEXT NOT NULL DEFAULT '{}'
+ALTER TABLE projects ADD COLUMN deputy_bot_id TEXT
+ALTER TABLE projects ADD COLUMN deputy_after_sec INTEGER
+ALTER TABLE relay_requests ADD COLUMN redirected_from TEXT
+ALTER TABLE relay_requests ADD COLUMN redirected_at TEXT
+ALTER TABLE relay_requests ADD COLUMN digest_at TEXT
+ALTER TABLE relay_requests ADD COLUMN cluster TEXT
+ALTER TABLE relay_requests ADD COLUMN cluster_key TEXT
+ALTER TABLE relay_requests ADD COLUMN origin_request_id TEXT
+ALTER TABLE projects ADD COLUMN executor_grants_json TEXT NOT NULL DEFAULT '[]'
+ALTER TABLE messages ADD COLUMN relay_auth TEXT
+ALTER TABLE projects ADD COLUMN specialist_dispatch INTEGER NOT NULL DEFAULT 1
+ALTER TABLE ledger_items ADD COLUMN deploy_sha TEXT
+ALTER TABLE ledger_items ADD COLUMN last_reminded_count INTEGER NOT NULL DEFAULT 0
+ALTER TABLE lineage_sessions ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0
+ALTER TABLE lineage_sessions ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0
+ALTER TABLE lineage_sessions ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0
+ALTER TABLE lineage_sessions ADD COLUMN tokens_include_parent INTEGER NOT NULL DEFAULT 0
+ALTER TABLE bots ADD COLUMN deleted_cfg_json TEXT

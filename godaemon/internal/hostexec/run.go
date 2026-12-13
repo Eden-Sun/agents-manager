@@ -159,9 +159,21 @@ func (p *Port) run(ctx context.Context, s runSpec) (ports.ExecResult, error) {
 	}
 	if grace, ok := ports.ExecTermGrace(ctx); ok && timedOut && !exited && exitErr == nil {
 		signalGroup(pid, syscall.SIGTERM)
-		select {
-		case exitErr = <-exitCh:
-		case <-time.After(grace):
+		deadline := time.After(grace)
+	termed:
+		for exitErr == nil && (!exited || pendingCopies > 0) {
+			leader := exitCh
+			if exited {
+				leader = nil
+			}
+			select {
+			case exitErr = <-leader:
+				exited = true
+			case <-copied:
+				pendingCopies--
+			case <-deadline:
+				break termed
+			}
 		}
 	}
 	stopping := timedOut || exitErr != nil

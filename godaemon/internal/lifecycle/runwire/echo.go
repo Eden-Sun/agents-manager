@@ -24,7 +24,7 @@ func (b *Base) TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, 
 			return err
 		}
 		if rows.Next() {
-			if err := rows.Scan(&delivered); err != nil {
+			if err := rows.Scan(db.StrictDests(&delivered)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -43,7 +43,7 @@ func (b *Base) TurnEchoTexts(ctx context.Context, turn ports.TurnID) ([]string, 
 		for msgs.Next() {
 			var content string
 			var attachments, reply *string
-			if err := msgs.Scan(&content, &attachments, &reply); err != nil {
+			if err := msgs.Scan(db.StrictDests(&content, &attachments, &reply)...); err != nil {
 				return err
 			}
 			for _, text := range delivertext.Candidates(content, attachments, reply) {

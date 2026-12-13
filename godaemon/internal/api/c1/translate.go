@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -26,7 +27,7 @@ func getTranslateRecord(w http.ResponseWriter, r *http.Request) {
 	err := st.DB.QueryRowContext(r.Context(),
 		"SELECT m.content, c.bot_id, b.project_id FROM messages m JOIN conversations c ON c.id = m.conversation_id JOIN bots b ON b.id = c.bot_id WHERE m.id = ?",
 		id,
-	).Scan(&content, &botID, &projectID)
+	).Scan(db.StrictDests(&content, &botID, &projectID)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		notFound(w, "message")
 		return

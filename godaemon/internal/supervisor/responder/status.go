@@ -22,7 +22,7 @@ func countOf(ctx context.Context, s *db.CoreStore, stmt string) (int64, error) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 		}

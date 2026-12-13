@@ -364,6 +364,9 @@ func TestStartupRefreshesConfiguredRolesOnlyAndAWriteFailureDoesNotStopBoot(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions, so the write-failure half cannot run")
+	}
 	bin := filepath.Join(responder, "bin")
 	if err := os.Chmod(bin, 0o555); err != nil {
 		t.Fatal(err)

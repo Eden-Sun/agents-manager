@@ -108,6 +108,6 @@ func models(w http.ResponseWriter, r *http.Request) {
 
 func localKindDisabled(r *http.Request, kind string) bool {
 	var disabled int64
-	err := deps.DB().QueryRowContext(r.Context(), `SELECT disabled FROM kind_prefs WHERE host = ? AND kind = ?`, localHost, kind).Scan(&disabled)
+	err := deps.DB().QueryRowContext(r.Context(), `SELECT disabled FROM kind_prefs WHERE host = ? AND kind = ?`, localHost, kind).Scan(db.StrictDests(&disabled)...)
 	return err == nil && disabled != 0
 }

@@ -114,7 +114,7 @@ func approvalDecisionRows(ctx context.Context, s *db.CoreStore, stmt string, arg
 		defer rows.Close()
 		for rows.Next() {
 			var body, at string
-			if err := rows.Scan(&body, &at); err != nil {
+			if err := rows.Scan(db.StrictDests(&body, &at)...); err != nil {
 				return err
 			}
 			var v map[string]any

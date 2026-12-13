@@ -67,7 +67,7 @@ macOS「本機網路」授權綁 identifier。9/20 升 0.9.1 後，herdr 底下�
 升級後在有新版 herdr binary 的 bot pane／工作環境執行：
 
 ```sh
-AM_TEST_REAL_HERDR=1 cargo test -p agents-managerd -- the_generated_argv_parses_with_the_real_herdr
+cd godaemon && go test ./internal/herdrshim/
 ```
 
 測試會把 shim 產生的 `agent start`、`pane split`、`tab create`、`workspace create` argv 交給目前的 herdr parser。它會清除傳給 herdr 的 `AM_*`／`HERDR_*`，並把 `HERDR_SOCKET_PATH`、`HOME`、`TMPDIR` 指到沙盒，所以不會連正式 socket 或操作正式 pane。新 binary 不在 PATH 時，先以 `AM_REAL_HERDR=/path/to/herdr` 指定 binary，再執行上面的命令。

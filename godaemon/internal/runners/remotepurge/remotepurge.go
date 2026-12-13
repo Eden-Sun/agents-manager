@@ -54,7 +54,7 @@ func Pending(ctx context.Context, q db.CoreConn, host string, dueOnly bool) ([]s
 	var out []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 			return nil, err
 		}
 		out = append(out, id)

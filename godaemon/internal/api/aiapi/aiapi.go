@@ -75,6 +75,10 @@ func init() {
 	write(http.MethodPut, "/api/openai-api/balance-anchor", deps.UserOnly, putOpenAIAnchor)
 	get("/api/gemini-api/settings", deps.UserOnly, geminiSettings)
 	write(http.MethodPut, "/api/gemini-api/settings", deps.UserOnly, putGeminiSettings)
+	get("/api/gemini-api/balance", deps.UserOnly, geminiBalance)
+	write(http.MethodPut, "/api/gemini-api/balance-anchor", deps.UserOnly, putGeminiAnchor)
+	get("/api/muse-api/settings", deps.UserOnly, museSettings)
+	write(http.MethodPut, "/api/muse-api/settings", deps.UserOnly, putMuseSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
 	get("/api/claude-update/review", deps.UserAndProxiedBot, getReview)
@@ -261,6 +265,27 @@ func openAIBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
 	if err == nil {
 		out["enabled"] = c.Enabled
 		if since := creditwatch.Since(creditwatch.ProviderOpenAI); since != nil {
+			out["credit_exhausted"] = true
+			out["credit_exhausted_since"] = nowISO(*since)
+		} else {
+			out["credit_exhausted"] = false
+			out["credit_exhausted_since"] = nil
+		}
+	}
+	return out, err
+}
+
+func geminiBalance(rt *Runtime, r *http.Request) (map[string]any, error) {
+	cfg, err := rt.stored()
+	if err != nil {
+		return nil, err
+	}
+	c := cfg.GeminiAPI
+	body, err := rt.source().Gemini(r.Context(), c)
+	out, err := rt.balanceBody(body, err, c.BalanceAnchorAt, nil)
+	if err == nil {
+		out["enabled"] = c.Enabled
+		if since := creditwatch.Since(creditwatch.ProviderGemini); since != nil {
 			out["credit_exhausted"] = true
 			out["credit_exhausted_since"] = nowISO(*since)
 		} else {

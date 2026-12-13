@@ -3,6 +3,8 @@ package hostcrud
 import (
 	"context"
 	"database/sql"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 func DBLiveProjects(d *sql.DB) func(ctx context.Context) ([]Project, error) {
@@ -16,7 +18,7 @@ func DBLiveProjects(d *sql.DB) func(ctx context.Context) ([]Project, error) {
 		for rows.Next() {
 			var id string
 			var p Project
-			if err := rows.Scan(&id, &p.Label, &p.Host); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &p.Label, &p.Host)...); err != nil {
 				return nil, err
 			}
 			p.ID = &id
@@ -49,7 +51,7 @@ func DBBotsNeedingCleanup(d *sql.DB, isShared func(ctx context.Context, host str
 		out := []string{}
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return nil, err
 			}
 			out = append(out, id)

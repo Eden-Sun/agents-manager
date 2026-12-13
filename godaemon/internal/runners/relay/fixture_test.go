@@ -72,13 +72,22 @@ func (e *env) str(stmt string, args ...any) *string {
 	e.t.Helper()
 	var out *string
 	if err := e.store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(e.ctx, stmt, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
 		var s sql.NullString
-		found, err := scanOne(e.ctx, q, stmt, args, &s)
-		if found && s.Valid {
+		if rows.Next() {
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+		}
+		if s.Valid {
 			v := s.String
 			out = &v
 		}
-		return err
+		return rows.Err()
 	}); err != nil {
 		e.t.Fatalf("%s: %v", stmt, err)
 	}

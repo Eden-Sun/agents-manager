@@ -47,6 +47,7 @@ func wireRunnersDB(c *core) error {
 	if err != nil {
 		return err
 	}
+	c.run.maintenance = owner
 	c.onShutdown = append(c.onShutdown, func() {
 		if err := owner.Close(); err != nil {
 			slog.Warn("關機：DB 維護連線關閉失敗", "error", err)

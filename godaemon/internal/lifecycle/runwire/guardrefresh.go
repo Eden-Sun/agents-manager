@@ -14,7 +14,7 @@ import (
 
 const guardBotsSQL = `SELECT r.bot_id, r.id FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
           WHERE p.host = ? AND r.state = 'running' AND b.deleted_at IS NULL AND p.deleted_at IS NULL
-            AND b.inject_hooks != 0 AND b.kind IN ('claude','agy','grok')`
+            AND b.inject_hooks != 0 AND b.kind IN ('claude','muse-claude','agy','grok')`
 
 var guardRetryWaits = [...]time.Duration{0, time.Minute, 5 * time.Minute, 15 * time.Minute}
 
@@ -146,7 +146,7 @@ func guardRuns(ctx context.Context, q db.CoreConn, host string) ([][2]string, er
 	var out [][2]string
 	for rows.Next() {
 		var r [2]string
-		if err := rows.Scan(&r[0], &r[1]); err != nil {
+		if err := rows.Scan(db.StrictDests(&r[0], &r[1])...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

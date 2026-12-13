@@ -330,7 +330,7 @@ func attemptsOf(ctx context.Context, q db.CoreConn, occ *Occurrence) ([]map[stri
 			outcome, summary, fin string
 			runner                *string
 		)
-		if err := rows.Scan(&no, &turnID, &replyID, &outcome, &summary, &fin, &st, &runner); err != nil {
+		if err := rows.Scan(db.StrictDests(&no, &turnID, &replyID, &outcome, &summary, &fin, &st, &runner)...); err != nil {
 			return nil, false, nil, err
 		}
 		var ms any

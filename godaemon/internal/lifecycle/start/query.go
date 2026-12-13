@@ -19,7 +19,7 @@ func scanRow(ctx context.Context, q dbConn, stmt string, args []any, dest ...any
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Close()
@@ -42,7 +42,7 @@ func (s *Service) queryStrings(ctx context.Context, stmt string, args ...any) (o
 		defer rows.Close()
 		for rows.Next() {
 			var v sql.NullString
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 			if !v.Valid {

@@ -111,7 +111,7 @@ func resolveReply(ctx context.Context, rt *Runtime, bot string, in *[2]string, t
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&role, &content, &created); err != nil {
+			if err := rows.Scan(db.StrictDests(&role, &content, &created)...); err != nil {
 				return err
 			}
 		}

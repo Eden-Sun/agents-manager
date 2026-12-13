@@ -41,7 +41,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 			if scanErr == nil {
 				if rows.Next() {
 					var rev sql.NullString
-					if err := rows.Scan(&rev); err == nil && rev.Valid {
+					if err := rows.Scan(db.StrictDests(&rev)...); err == nil && rev.Valid {
 						recorded = rev.String
 						hasRev = true
 					}

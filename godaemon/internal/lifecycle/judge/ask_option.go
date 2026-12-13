@@ -264,7 +264,7 @@ func (s *Service) LookupAsk(ctx context.Context, runID, toolUseID string) (AskPe
 				errMsg      *string
 				model       *string
 			}
-			if err := r.Scan(&row.id, &row.matched, &row.errMsg, &row.model); err != nil {
+			if err := r.Scan(db.StrictDests(&row.id, &row.matched, &row.errMsg, &row.model)...); err != nil {
 				return err
 			}
 			rows = append(rows, row)

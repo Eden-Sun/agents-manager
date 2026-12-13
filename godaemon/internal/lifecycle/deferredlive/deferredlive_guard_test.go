@@ -208,3 +208,21 @@ func TestEachOutcomeIsLoggedAtItsOwnLevel(t *testing.T) {
 		t.Fatalf("a failed emit must be warned once: %+v", got)
 	}
 }
+
+func TestAnApplyThatPanicsDoesNotBlockTheNextApply(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newService(t)
+	s.Defer("b", []string{"model"}, "r0", "r1", false)
+	f.during = func() { panic("apply blew up") }
+	func() {
+		defer func() { _ = recover() }()
+		s.ApplyOnce(context.Background(), "b")
+	}()
+	if _, held := s.applying["b"]; held {
+		t.Fatal("a panicked apply must not stay in flight")
+	}
+	s.Defer("b", []string{"effort"}, "r1", "r2", false)
+	if _, ok := s.ApplyOnce(context.Background(), "b"); !ok || f.applied() != 2 {
+		t.Fatalf("the next apply must run after a panic: applied=%d", f.applied())
+	}
+}

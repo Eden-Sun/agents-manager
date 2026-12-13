@@ -5,7 +5,7 @@ import { herdrDropBannerHidden, herdrState, onboardingModel, type HerdrState } f
 
 const missing: ToolStatus = { installed: false, path: null, version: null, logged_in: null }
 const tool = (logged_in: boolean | null): ToolStatus => ({ installed: true, path: '/bin/x', version: '1.0.0', logged_in })
-const tools = (o: Partial<ToolMap> = {}): ToolMap => ({ claude: missing, codex: missing, grok: missing, agy: missing, muse: missing, 'claude-api': missing, 'openai-api': missing, ...o })
+const tools = (o: Partial<ToolMap> = {}): ToolMap => ({ claude: missing, codex: missing, grok: missing, agy: missing, muse: missing, 'muse-claude': missing, 'claude-api': missing, 'openai-api': missing, ...o })
 const base = { identities: {} as IdentityStatusMap, herdr: 'ok' as HerdrState, projectCount: 1 }
 
 test('一個 CLI 都沒裝：要顯示，下一步是裝 CLI，沒有任何一種就緒', () => {
@@ -67,7 +67,7 @@ test('缺 herdr＋沒 CLI：下一步仍是 herdr，五種 CLI 都列出來給�
 
 test('herdr 狀態：Windows 分沒裝／太舊／連不上／還在查，其他平台只看有沒有連上', () => {
   const cli = (cli_version: string | null, server_version: string | null = null) => ({ ...UNKNOWN_HERDR, cli_version, server_version })
-  const unchecked = tools({ claude: TOOL_UNKNOWN, codex: TOOL_UNKNOWN, grok: TOOL_UNKNOWN, agy: TOOL_UNKNOWN, muse: TOOL_UNKNOWN })
+  const unchecked = tools({ claude: TOOL_UNKNOWN, codex: TOOL_UNKNOWN, grok: TOOL_UNKNOWN, agy: TOOL_UNKNOWN, muse: TOOL_UNKNOWN, 'muse-claude': TOOL_UNKNOWN })
   const win = { platform: 'windows', connected: false, tools: tools() }
   assert.equal(herdrState({ ...win, herdr: cli(null) }), 'missing')
   assert.equal(herdrState({ ...win, herdr: cli(null), tools: unchecked }), 'checking')

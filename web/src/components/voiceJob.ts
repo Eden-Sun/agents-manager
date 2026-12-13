@@ -18,7 +18,7 @@ export type VoiceJob =
 
 export const useVoiceJob = create<{ job: VoiceJob | null }>(() => ({ job: null }))
 
-let live: { abort: AbortController; blob: Blob; requestId: string; transcribe: Transcribe; autoStopped: boolean } | null = null
+let live: { abort: AbortController; blob: Blob; requestId: string; transcribe: Transcribe; autoStopped: boolean; durationMs?: number } | null = null
 let releaseTimer: ReturnType<typeof setTimeout> | null = null
 
 function release() {
@@ -42,7 +42,7 @@ function run(snap: VoiceSnap) {
   const abort = new AbortController()
   cur.abort = abort
   useVoiceJob.setState({ job: { phase: 'transcribing', snap, autoStopped: cur.autoStopped } })
-  cur.transcribe(snap.botId, cur.blob, cur.requestId, abort.signal).then(
+  cur.transcribe(snap.botId, cur.blob, cur.requestId, abort.signal, cur.durationMs).then(
     (res) => {
       if (live !== cur || abort.signal.aborted) return
       release()
@@ -58,9 +58,9 @@ function run(snap: VoiceSnap) {
   )
 }
 
-export function startTranscription(snap: VoiceSnap, blob: Blob, transcribe: Transcribe, autoStopped = false) {
+export function startTranscription(snap: VoiceSnap, blob: Blob, transcribe: Transcribe, autoStopped = false, durationMs?: number) {
   cancelTranscription()
-  live = { abort: new AbortController(), blob, requestId: newVoiceRequestId(), transcribe, autoStopped }
+  live = { abort: new AbortController(), blob, requestId: newVoiceRequestId(), transcribe, autoStopped, durationMs }
   run(snap)
 }
 

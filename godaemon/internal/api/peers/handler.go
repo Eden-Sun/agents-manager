@@ -22,6 +22,7 @@ import (
 const (
 	group           = "peers"
 	agentGetTimeout = 2 * time.Second
+	liveProbeLimit  = 8
 )
 
 type Clusters interface {

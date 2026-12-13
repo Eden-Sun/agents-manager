@@ -122,7 +122,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dst ..
 		}
 		return sql.ErrNoRows
 	}
-	if err := rows.Scan(dst...); err != nil {
+	if err := rows.Scan(db.StrictDests(dst...)...); err != nil {
 		return err
 	}
 	return rows.Close()

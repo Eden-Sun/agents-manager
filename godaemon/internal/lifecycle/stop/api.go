@@ -114,7 +114,7 @@ func (s *Service) apiBeginStop(ctx context.Context, q db.CoreConn, key APIRunKey
 	var state string
 	found := rows.Next()
 	if found {
-		err = rows.Scan(&state)
+		err = rows.Scan(db.StrictDests(&state)...)
 	}
 	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
 		return none, APIStorage

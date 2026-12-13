@@ -44,7 +44,7 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 			exec.SetExecResult(ancestry, tc.ancestry)
 			fs := portstest.NewFakeLocalFS(nil)
 			fs.Mkdir("/repo/.git")
-			fs.Seed("/repo/daemon/Cargo.toml", nil, 0600)
+			fs.Seed("/repo/godaemon/go.mod", nil, 0600)
 			if !ConfigureDeploy(&store.Deploy{
 				FS: fs, Exec: exec, Hosts: ledgerDeployFence{}, Exe: "/repo/daemon/target/bin",
 				LiveSHA: func(context.Context) (string, bool) { return tc.liveSHA, tc.liveSHA != "" },

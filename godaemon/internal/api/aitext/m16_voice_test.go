@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,6 +60,33 @@ func TestMalformedVoiceUploadsReleaseTheRealUploadSlot(t *testing.T) {
 				if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"reason":"invalid_voice_upload"`) {
 					t.Fatalf("attempt %d status=%d body=%s", attempt, w.Code, w.Body.String())
 				}
+			}
+		})
+	}
+}
+
+func TestVoiceUploadDurationMsPart(t *testing.T) {
+	const id = "00112233-4455-4677-8899-aabbccddeeff"
+	build := func(durationPart string) string {
+		return "--fixture\r\nContent-Disposition: form-data; name=\"request_id\"\r\n\r\n" + id + "\r\n" +
+			durationPart +
+			"--fixture\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"fake.ogg\"\r\n\r\nOggS\r\n--fixture--\r\n"
+	}
+	for _, tc := range []struct {
+		name string
+		part string
+		want int64
+	}{
+		{"valid", "--fixture\r\nContent-Disposition: form-data; name=\"duration_ms\"\r\n\r\n12500\r\n", 12500},
+		{"absent", "", 0},
+		{"not a number", "--fixture\r\nContent-Disposition: form-data; name=\"duration_ms\"\r\n\r\nabc\r\n", 0},
+		{"negative kept for caller to reject", "--fixture\r\nContent-Disposition: form-data; name=\"duration_ms\"\r\n\r\n-5\r\n", -5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			form := multipart.NewReader(strings.NewReader(build(tc.part)), "fixture")
+			gotID, _, ms, err := readForm(form)
+			if err != nil || gotID != id || ms != tc.want {
+				t.Fatalf("id=%q ms=%d err=%v, want ms=%d", gotID, ms, err, tc.want)
 			}
 		})
 	}

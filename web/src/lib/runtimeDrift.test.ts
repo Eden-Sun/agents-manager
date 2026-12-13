@@ -137,6 +137,15 @@ test('claude 等價別名與 context 變體不觸發模型 drift；真正不符�
   assert.deepEqual(diffVer.map((x) => x.field), ['model'])
 })
 
+test('muse 設定 muse-ember-1.1-api、runtime 回報 muse-ember-1.1 不算模型落差', () => {
+  assert.deepEqual(
+    runtimeDrift(bot({ kind: 'muse-claude', model: 'muse-ember-1.1-api', effort: null, fast: false }), run({ runtime_model: 'muse-ember-1.1', runtime_effort: null, runtime_fast: null })),
+    [],
+  )
+  const diff = runtimeDrift(bot({ kind: 'muse-claude', model: 'muse-ember-1.1-api', effort: null, fast: false }), run({ runtime_model: 'muse-wonder-1.0', runtime_effort: null, runtime_fast: null }))
+  assert.deepEqual(diff.map((x) => x.field), ['model'])
+})
+
 test('#541：查額度用 run 實際起來的身份，沒有 active run 才退回設定值', () => {
   assert.equal(quotaIdentity(bot({ identity: 'cc2' }), run({ runtime_identity: 'cc1' })), 'cc1')
   assert.equal(quotaIdentity(bot({ identity: 'cc2' }), run({ runtime_identity: '' })), null)

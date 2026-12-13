@@ -105,7 +105,7 @@ func screenHasAnswerablePromptInner(screen string) bool {
 	if AwaitsMenuChoice(screen) || permission || dangerous || IsLoginMenu(screen) ||
 		IsSwitchModelDialog(screen) || IsPlanApprovalDialog(screen) || IsAutoModeOffer(screen) ||
 		IsOnboardingTheme(screen) || cold || IsSessionPausedMenu(screen) || IsFeedbackSurvey(screen) ||
-		IsHeldMessagePrompt(screen) || IsCodexModelMigrationPrompt(screen) ||
+		IsHeldMessagePrompt(screen) || IsCodexModelMigrationPrompt(screen) || IsClaudeStartupDialog(screen) ||
 		live.RateLimitSwitchPromptOpen(screen) || codexupdate.UpdateMenuOpen(screen) {
 		return true
 	}

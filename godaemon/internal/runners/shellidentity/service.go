@@ -235,7 +235,7 @@ func scalar(ctx context.Context, c db.CoreConn, query string, args ...any) (stri
 		return "", false, rows.Err()
 	}
 	var v string
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return "", false, err
 	}
 	return v, true, rows.Err()
@@ -269,7 +269,8 @@ func botReference(ctx context.Context, c db.CoreConn, host, identity string) (st
 		}
 		var id, kind string
 		var botIdentity *string
-		cells[at["id"]], cells[at["kind"]], cells[at["identity"]] = &id, &kind, &botIdentity
+		strict := db.StrictDests(&id, &kind, &botIdentity)
+		cells[at["id"]], cells[at["kind"]], cells[at["identity"]] = strict[0], strict[1], strict[2]
 		if err := rows.Scan(cells...); err != nil {
 			return "", false, err
 		}

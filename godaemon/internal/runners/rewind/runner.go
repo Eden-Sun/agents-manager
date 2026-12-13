@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -79,7 +80,7 @@ func (r *Runner) Rewind(ctx context.Context, botID, messageID string, pane rw.Pa
 		return Result{}, err
 	}
 	agyBot := bot.Kind == "agy"
-	if !(bot.Kind == "claude" || (agyBot && bot.InjectHooks == 1)) {
+	if !(kinds.Harness(bot.Kind) == "claude" || (agyBot && bot.InjectHooks == 1)) {
 		return Result{}, ports.NewLcConflict("unsupported_kind", map[string]any{"message": "只有 claude 與 AG Man 啟動的 agy 能倒回：codex／grok 沒有對應的倒回，匯入的 agy 也不行。"})
 	}
 	if err := lcaux.RefuseDefaultSession(bot); err != nil {
@@ -317,7 +318,7 @@ func sameSession(a, current *string) bool {
 
 func scanUserRow(rows *sql.Rows) (userRow, error) {
 	var u userRow
-	err := rows.Scan(&u.content, &u.turnID, &u.session, &u.prompt)
+	err := rows.Scan(db.StrictDests(&u.content, &u.turnID, &u.session, &u.prompt)...)
 	return u, err
 }
 
@@ -579,7 +580,7 @@ func (r *Runner) waitScreen(pane rw.Pane, timeout time.Duration, ok func(string)
 func scalarText(ctx context.Context, q db.CoreConn, query string, args ...any) (*string, error) {
 	rows, err := queryRows(ctx, q, query, args, func(rows *sql.Rows) (sql.NullString, error) {
 		var v sql.NullString
-		err := rows.Scan(&v)
+		err := rows.Scan(db.StrictDests(&v)...)
 		return v, err
 	})
 	if err != nil || len(rows) == 0 || !rows[0].Valid {

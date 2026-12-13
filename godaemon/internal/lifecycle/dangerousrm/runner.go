@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -47,7 +48,7 @@ func (w *Watcher) isClaude(ctx context.Context, id string) bool {
 		bot, err = db.Fetch[db.Bot](ctx, q, id)
 		return err
 	})
-	return err == nil && bot != nil && bot.Kind == "claude"
+	return err == nil && bot != nil && kinds.Harness(bot.Kind) == "claude"
 }
 
 func (w *Watcher) Observe(ctx context.Context, run db.Run) {

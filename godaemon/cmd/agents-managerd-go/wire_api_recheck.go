@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
@@ -75,7 +76,7 @@ var (
 func (e recheckEnv) Ready(ctx context.Context, bot db.Bot) error {
 	c := e.c
 	need := []string{"Reconcile", "Poller"}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "claude":
 		if _, err := c.lcObs.hooks.runtime(); err != nil {
 			return apiPortMissing("lcObs.hooks")

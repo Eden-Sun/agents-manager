@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
@@ -53,7 +54,7 @@ func (s Services) ComposerReady(ctx context.Context, run db.Run, kind, screen st
 			return notAttempted(CodexCwdPromptReason)
 		}
 		screen = out
-	case kind == "claude":
+	case kinds.Harness(kind) == "claude":
 		if _, cold := tuiprompts.ColdResumeChoice(screen); cold {
 			if s.Resume == nil || s.Host == nil {
 				return notAttempted(ClaudeResumePendingReason)
@@ -127,7 +128,7 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		}
 		marked = v
 	}
-	resumedClaude := bot.Kind == "claude" && (run.ResumeSessionID != nil || run.ResumeOutcome != nil)
+	resumedClaude := kinds.Harness(bot.Kind) == "claude" && (run.ResumeSessionID != nil || run.ResumeOutcome != nil)
 	guardedCodexPaste := bot.Kind == "codex" && (strings.ContainsAny(text, "$@") || strings.HasPrefix(text, "/"))
 	timedSubmit := submitGap(bot.Kind) > 0
 	if !(forcePane || marked || resumedClaude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) {
@@ -140,7 +141,7 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 	}
 	var transcriptPath *string
 	if run.TranscriptPath != nil {
-		if (bot.Kind == "claude" || bot.Kind == "agy") && hostIsLocal && !s.Host.LocalTranscriptAllowed(ctx, bot, *run.TranscriptPath) {
+		if (kinds.Harness(bot.Kind) == "claude" || bot.Kind == "agy") && hostIsLocal && !s.Host.LocalTranscriptAllowed(ctx, bot, *run.TranscriptPath) {
 			transcriptPath = nil
 		} else {
 			transcriptPath = run.TranscriptPath

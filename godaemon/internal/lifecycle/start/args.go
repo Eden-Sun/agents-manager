@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -87,7 +88,7 @@ func resumeArgsByKind(kind, sessionID string) ([]string, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, "no_session_id"
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude", "grok":
 		return []string{"--resume", sessionID}, ""
 	case "codex", muse.Kind:
@@ -111,7 +112,7 @@ func ForkArgsByKind(kind, sessionID string) ([]string, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, "no_session_id"
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude", "grok":
 		return []string{"--resume", sessionID, "--fork-session"}, ""
 	case "codex":

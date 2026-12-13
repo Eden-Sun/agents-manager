@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -40,7 +41,7 @@ func deletedBots(d deps.Deps, w http.ResponseWriter, r *http.Request) *apiError 
 	for rows.Next() {
 		var b deletedBot
 		var model sql.NullString
-		if err := rows.Scan(&b.ID, &b.Name, &b.Kind, &model, &b.DeletedAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&b.ID, &b.Name, &b.Kind, &model, &b.DeletedAt)...); err != nil {
 			return dbError(err)
 		}
 		b.Model = dbview.NullStr(model)

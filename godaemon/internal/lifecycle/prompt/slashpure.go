@@ -97,7 +97,7 @@ func LiveSlashCommand(kind, field, value string, effort *string) (string, bool) 
 	switch {
 	case kind == "grok" && field == "effort":
 		return "", false
-	case (kind == "claude" || kind == "agy") && field == "effort":
+	case (kinds.Harness(kind) == "claude" || kind == "agy") && field == "effort":
 		return "/effort " + strings.ToLower(asciiLower(value)), true
 	case kind == "grok" && field == "model":
 		line := "/model " + value
@@ -107,7 +107,7 @@ func LiveSlashCommand(kind, field, value string, effort *string) (string, bool) 
 			}
 		}
 		return line, true
-	case (kind == "claude" || kind == "agy") && field == "model":
+	case (kinds.Harness(kind) == "claude" || kind == "agy") && field == "model":
 		return "/model " + value, true
 	}
 	return "", false
@@ -193,7 +193,7 @@ func ComposerSettled(kind string, prev *string, screen string) bool {
 }
 
 func LoginSlashCommand(kind string) (string, bool) {
-	if kind == "claude" || kind == "grok" {
+	if kinds.Harness(kind) == "claude" || kind == "grok" {
 		return "/login", true
 	}
 	return "", false
@@ -202,14 +202,14 @@ func LoginSlashCommand(kind string) (string, bool) {
 const lowPriorityCommand = "/low-priority"
 
 func LowPriorityCommand(kind string) (string, bool) {
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		return lowPriorityCommand, true
 	}
 	return "", false
 }
 
 func CompactSlashCommand(kind string) (string, bool) {
-	if kind == "claude" || kind == "codex" || kind == "agy" || kind == kinds.ClaudeAPI {
+	if kinds.Harness(kind) == "claude" || kind == "codex" || kind == "agy" || kind == kinds.ClaudeAPI {
 		return "/compact", true
 	}
 	return "", false
@@ -226,6 +226,9 @@ func grokModelFromScreen(screen string) (string, bool) {
 
 func isLongRule(line string) bool {
 	t := strings.TrimSpace(line)
+	if composer.IsAgyUsageRule(t) {
+		return true
+	}
 	n := 0
 	for _, c := range t {
 		if c != '─' {

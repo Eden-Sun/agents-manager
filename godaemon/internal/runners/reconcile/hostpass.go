@@ -262,7 +262,7 @@ func (h *HostPass) ids(ctx context.Context, stmt string, args ...any) ([]string,
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)
@@ -634,7 +634,7 @@ func (h *HostPass) keepRun(ctx context.Context, st *passState, bot db.Bot, run d
 	}
 	status := normalizedStatus(agent.Status)
 	report := observed.NoReceipt
-	if bot.Kind == "claude" && status == statusWorking && paneIs(run, agent.PaneID) {
+	if kinds.Harness(bot.Kind) == "claude" && status == statusWorking && paneIs(run, agent.PaneID) {
 		report = h.deps.Runs.ClaudeWorkingReport(ctx, run)
 	}
 	if report == observed.ReportUnknown {

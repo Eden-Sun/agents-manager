@@ -68,7 +68,7 @@ func (h deliveryHost) PaneTyped(ctx context.Context, run ports.RunID) (bool, err
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&typed); err != nil {
+			if err := rows.Scan(db.StrictDests(&typed)...); err != nil {
 				return err
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -76,7 +77,7 @@ func remaining(from string, window time.Duration, now time.Time) (time.Duration,
 }
 
 func Decide(bot db.Bot, run db.Run, now time.Time) Gate {
-	if bot.Kind != "claude" || bot.InjectHooks == 0 {
+	if kinds.Harness(bot.Kind) != "claude" || bot.InjectHooks == 0 {
 		return Gate{Kind: Open}
 	}
 	expected := ""

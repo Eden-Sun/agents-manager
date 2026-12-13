@@ -3,6 +3,8 @@ package runaux
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
 
 const agyFooterLines = 3
@@ -25,6 +27,9 @@ func isAgyRule(line string) bool {
 	t := strings.TrimSpace(line)
 	if utf8.RuneCountInString(t) < 10 {
 		return false
+	}
+	if composer.IsAgyUsageRule(t) {
+		return true
 	}
 	for _, r := range t {
 		if r != '─' {
