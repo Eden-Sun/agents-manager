@@ -39,6 +39,8 @@ const (
 	claudeAnchorPath   = "/api/claude-api/balance-anchor"
 	openAISettingsPath = "/api/openai-api/settings"
 	geminiSettingsPath = "/api/gemini-api/settings"
+	geminiBalancePath  = "/api/gemini-api/balance"
+	geminiAnchorPath   = "/api/gemini-api/balance-anchor"
 	openAIAnchorPath   = "/api/openai-api/balance-anchor"
 
 	uiSecret   = "ui-0123456789abcdef"
@@ -740,6 +742,31 @@ func TestVoiceInputSettingsRoundTrip(t *testing.T) {
 	}
 	if g.saved().OpenAIAPI.VoiceInput.Provider != "gemini" {
 		t.Fatal("a rejected PUT must not change the saved provider")
+	}
+	g.noSecrets()
+}
+
+func TestGeminiBalanceAnchorRoundTrip(t *testing.T) {
+	g := newPutRig(t, "")
+	g.mustPut(geminiSettingsPath, `{"enabled":true}`)
+	off := g.call(http.MethodGet, geminiBalancePath, "", map[string]string{"X-AM-Token": uiSecret})
+	if off.code != http.StatusOK || off.body["enabled"] != true || off.body["configured"] != false {
+		t.Fatalf("before anchor = %d %s", off.code, off.raw)
+	}
+	anchored := g.mustPut(geminiAnchorPath, `{"usd":20}`)
+	if anchored.body["ok"] != true {
+		t.Fatalf("anchor put = %s", anchored.raw)
+	}
+	saved := g.saved()
+	if saved.GeminiAPI.BalanceAnchorUSD == nil || *saved.GeminiAPI.BalanceAnchorUSD != 20 || saved.GeminiAPI.BalanceAnchorAt == nil {
+		t.Fatalf("saved gemini anchor = %+v", saved.GeminiAPI)
+	}
+	got := g.call(http.MethodGet, geminiBalancePath, "", map[string]string{"X-AM-Token": uiSecret})
+	if got.code != http.StatusOK || got.body["configured"] != true || got.body["remaining_usd"] != 20.0 || got.body["credit_exhausted"] != false {
+		t.Fatalf("balance = %d %s", got.code, got.raw)
+	}
+	if !strings.Contains(g.read(g.configPath()), "balance_anchor_usd = 20") {
+		t.Fatalf("anchor not persisted in config.toml:\n%s", g.read(g.configPath()))
 	}
 	g.noSecrets()
 }

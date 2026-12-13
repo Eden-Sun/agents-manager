@@ -96,6 +96,8 @@ var botRoutePolicies = []routePolicy{
 	{"PUT", "/api/openai-api/settings", policyUserOnly},
 	{"GET", "/api/gemini-api/settings", policyUserOnly},
 	{"PUT", "/api/gemini-api/settings", policyUserOnly},
+	{"GET", "/api/gemini-api/balance", policyUserOnly},
+	{"PUT", "/api/gemini-api/balance-anchor", policyUserOnly},
 	{"GET", "/api/claude-api/settings", policyUserOrAgm},
 	{"PUT", "/api/claude-api/settings", policyUserOrAgm},
 	{"GET", "/api/claude-api/ledger", policyUserOrAgm},

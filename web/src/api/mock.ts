@@ -1,5 +1,6 @@
 import { mockActiveRelayRequests } from './mockRelayRequests'
 import { mockOpenAiBalance } from './mockOpenAiBalance'
+import { mockGeminiBalance, mockPutGeminiAnchor } from './mockGeminiBalance'
 
 import { withdrawnNote } from '../lib/turnEndNote'
 import { mockBuildSlots, type MockBuildScene } from './mockBuildSlots'
@@ -1275,6 +1276,8 @@ export class MockTransport implements Transport {
     if (method === 'GET' && seg.length === 3 && seg[0] === 'messages' && seg[2] === 'translate-record') return mockTranslateRecord(decodeURIComponent(seg[1]))
     if (method === 'GET' && rawPath === '/translate-records') return mockTranslateRecords(q)
     if (method === 'GET' && rawPath === '/openai-api/balance') return mockOpenAiBalance()
+    if (method === 'GET' && rawPath === '/gemini-api/balance') return mockGeminiBalance()
+    if (method === 'PUT' && rawPath === '/gemini-api/balance-anchor') return mockPutGeminiAnchor(b)
 
     if (method === 'POST' && seg.length === 4 && seg[0] === 'bots' && seg[2] === 'base-snapshot' && seg[3] === 'build') {
       const id = decodeURIComponent(seg[1])

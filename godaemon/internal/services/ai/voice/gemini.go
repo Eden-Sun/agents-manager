@@ -240,9 +240,10 @@ func oggMux(packets []oggPacket) []byte {
 }
 
 type geminiRequest struct {
-	URL  string
-	Key  string
-	Body []byte
+	URL    string
+	Key    string
+	Body   []byte
+	Record func(model string, usage *claudeapi.Usage)
 }
 
 func newGeminiRequest(url, key string, audio []byte, mime string, keywords []string) (geminiRequest, error) {
@@ -321,8 +322,24 @@ func (g geminiRequest) send(ctx context.Context, port ports.APIHTTPPort) sendOut
 			} `json:"content" serde:"default"`
 			FinishReason string `json:"finishReason" serde:"default"`
 		} `json:"candidates" serde:"default"`
+		UsageMetadata struct {
+			PromptTokenCount     int64 `json:"promptTokenCount" serde:"default"`
+			CandidatesTokenCount int64 `json:"candidatesTokenCount" serde:"default"`
+			ThoughtsTokenCount   int64 `json:"thoughtsTokenCount" serde:"default"`
+		} `json:"usageMetadata" serde:"default"`
 	}
-	if serdejson.Unmarshal(body, &reply) != nil || len(reply.Candidates) == 0 {
+	if serdejson.Unmarshal(body, &reply) != nil {
+		return sendOutcome{err: ErrUpstream}
+	}
+	if g.Record != nil {
+		md := reply.UsageMetadata
+		if md.PromptTokenCount > 0 || md.CandidatesTokenCount > 0 || md.ThoughtsTokenCount > 0 {
+			in := md.PromptTokenCount
+			out := md.CandidatesTokenCount + md.ThoughtsTokenCount
+			g.Record(GeminiVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
+		}
+	}
+	if len(reply.Candidates) == 0 {
 		return sendOutcome{err: ErrUpstream}
 	}
 	cand := reply.Candidates[0]

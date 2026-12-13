@@ -30,19 +30,32 @@ type SpendLog struct {
 func SpendPath(dataDir string) string { return filepath.Join(dataDir, "claude-api", SpendFile) }
 
 type SpendEntry struct {
-	At       string
-	MicroUSD int64
+	At        string
+	MicroUSD  int64
+	Uncertain bool
+}
+
+func (s *SpendLog) Record(ctx context.Context, useCase, model string, usage *Usage) {
+	s.record(ctx, useCase, model, usage)
 }
 
 func (s *SpendLog) record(ctx context.Context, useCase, model string, usage *Usage) {
 	if s == nil || usage == nil {
 		return
 	}
+	provider := ProviderOfModel(model)
+	if strings.HasPrefix(strings.TrimSpace(model), "gemini-") {
+		provider = ProviderGemini
+	}
+	line := map[string]any{"at": db.Now(), "use_case": useCase, "model": model, "provider": provider}
 	micro, ok := CostMicroUSD(model, *usage)
-	if !ok {
+	if ok {
+		line["microusd"] = micro
+	} else if provider == ProviderGemini {
+		line["uncertain"] = true
+	} else {
 		return
 	}
-	line := map[string]any{"at": db.Now(), "use_case": useCase, "model": model, "provider": ProviderOfModel(model), "microusd": micro}
 	if err := s.Append(ctx, line); err != nil {
 		slog.Warn("claude api spend log write failed", "error", err)
 	}
@@ -75,7 +88,7 @@ func (s *SpendLog) trim(ctx context.Context) {
 	cutoff := rstime.Time{Instant: s.Clock.Now().UTC().Add(-SpendKeepDays * 24 * time.Hour)}
 	var kept strings.Builder
 	for _, l := range lines(string(raw)) {
-		if at, _, ok := spendLine(l); ok && at.Compare(cutoff) >= 0 {
+		if at, _, _, ok := spendLine(l); ok && at.Compare(cutoff) >= 0 {
 			kept.WriteString(l)
 			kept.WriteByte('\n')
 		}
@@ -112,19 +125,22 @@ func spendProvider(l string) string {
 	return ProviderAnthropic
 }
 
-func spendLine(l string) (rstime.Time, int64, bool) {
+func spendLine(l string) (rstime.Time, int64, bool, bool) {
 	m, _ := spendObject(l)
 	raw, _ := m["at"].(string)
 	at, ok := rstime.ParseRFC3339(raw)
 	if !ok {
-		return rstime.Time{}, 0, false
+		return rstime.Time{}, 0, false, false
+	}
+	if uncertain, _ := m["uncertain"].(bool); uncertain {
+		return at, 0, true, true
 	}
 	n, _ := m["microusd"].(json.Number)
 	micro, err := n.Int64()
 	if err != nil {
-		return rstime.Time{}, 0, false
+		return rstime.Time{}, 0, false, false
 	}
-	return at, micro, true
+	return at, micro, false, true
 }
 
 func ReadSpendSince(ctx context.Context, files ports.LocalFS, dataDir string, since rstime.Time) []SpendEntry {
@@ -141,8 +157,8 @@ func ReadProviderSpendSince(ctx context.Context, files ports.LocalFS, dataDir st
 		if spendProvider(l) != provider {
 			continue
 		}
-		if at, micro, ok := spendLine(l); ok && at.Compare(since) >= 0 {
-			out = append(out, SpendEntry{At: at.ISOMillis(), MicroUSD: micro})
+		if at, micro, uncertain, ok := spendLine(l); ok && at.Compare(since) >= 0 {
+			out = append(out, SpendEntry{At: at.ISOMillis(), MicroUSD: micro, Uncertain: uncertain})
 		}
 	}
 	return out

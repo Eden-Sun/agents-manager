@@ -70,7 +70,7 @@ func (s Source) attempts(ctx context.Context, provider, since string) ([]Attempt
 	}
 	if from, ok := rstime.ParseRFC3339(since); ok {
 		for _, e := range claudeapi.ReadProviderSpendSince(ctx, s.Files, s.DataDir, from, provider) {
-			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD})
+			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD, Uncertain: e.Uncertain})
 		}
 	}
 	return out, nil
@@ -145,6 +145,38 @@ func (s Source) Claude(ctx context.Context, cfg config.ClaudeAPICfg) (map[string
 	if apiError != "" {
 		body["error"] = apiError
 	}
+	return body, nil
+}
+
+func (s Source) Gemini(ctx context.Context, cfg config.GeminiCfg) (map[string]any, error) {
+	body := map[string]any{"enabled": cfg.Enabled, "configured": false, "as_of": iso(s.Now())}
+	if !cfg.Enabled || cfg.BalanceAnchorUSD == nil || cfg.BalanceAnchorAt == nil {
+		return body, nil
+	}
+	at, ok := rstime.ParseRFC3339(*cfg.BalanceAnchorAt)
+	if !ok {
+		return nil, ErrBadAnchor
+	}
+	local, err := s.attempts(ctx, claudeapi.ProviderGemini, at.ISOMillis())
+	if err != nil {
+		return nil, err
+	}
+	spent, uncertainCalls := 0.0, 0
+	for _, a := range local {
+		if a.Uncertain {
+			uncertainCalls++
+		} else {
+			spent += a.usd()
+		}
+	}
+	remaining := *cfg.BalanceAnchorUSD - spent
+	body["configured"] = true
+	body["anchor"] = map[string]any{"usd": *cfg.BalanceAnchorUSD, "at": *cfg.BalanceAnchorAt}
+	body["spent_usd"] = spent
+	body["remaining_usd"] = remaining
+	body["uncertain_usd"] = 0.0
+	body["remaining_floor_usd"] = remaining
+	body["uncertain_calls"] = uncertainCalls
 	return body, nil
 }
 

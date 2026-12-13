@@ -6,6 +6,7 @@ import { rawTransport } from '../api'
 import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { reloadOpenAiApiBalance, resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
+import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -30,12 +31,14 @@ function squeezeLayout(): () => void {
 before(() => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
   return setupDom()
 })
 afterEach(async () => {
   await unmountAll()
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -68,6 +71,7 @@ async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promi
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return claude
     if (path === '/openai-api/balance') return openai
+    if (path === '/gemini-api/balance') return { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }
     if (path === '/openai-api/balance-anchor' && method === 'PUT') return { ok: true }
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
@@ -217,6 +221,7 @@ it('餘額群組在初次量測後才出現：額度條重新量測並收合，�
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return { configured: false }
     if (path === '/openai-api/balance') return openai.current
+    if (path === '/gemini-api/balance') return { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
   try {

@@ -6,6 +6,7 @@ import { rawTransport } from '../api'
 import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
+import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -13,12 +14,14 @@ const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_0
 before(() => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
   return setupDom()
 })
 afterEach(async () => {
   await unmountAll()
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -46,11 +49,14 @@ const openaiAnchored = {
   as_of: '2026-11-19T01:00:00.000Z',
 }
 
-async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>): Promise<T> {
+const geminiOff = { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }
+
+async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>, gemini: unknown = geminiOff): Promise<T> {
   const orig = rawTransport.request.bind(rawTransport)
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return claude
     if (path === '/openai-api/balance') return openai
+    if (path === '/gemini-api/balance') return gemini
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
   try {

@@ -534,3 +534,13 @@ func putOpenAIAnchor(rt *Runtime, r *http.Request) (map[string]any, error) {
 	}
 	return out, err
 }
+
+func putGeminiAnchor(rt *Runtime, r *http.Request) (map[string]any, error) {
+	out, err := rt.putAnchor(r, func(c *config.Config, usd *float64, at *string) {
+		c.GeminiAPI.BalanceAnchorUSD, c.GeminiAPI.BalanceAnchorAt = usd, at
+	})
+	if err == nil {
+		creditwatch.Clear(creditwatch.ProviderGemini)
+	}
+	return out, err
+}
