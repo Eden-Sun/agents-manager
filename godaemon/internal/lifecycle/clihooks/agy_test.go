@@ -443,3 +443,21 @@ func TestUpdateFileFollowsASymlinkedStoreAndKeepsTheLink(t *testing.T) {
 		t.Fatalf("權限沿用原檔：%v", fi.Mode().Perm())
 	}
 }
+
+func TestAGuardThatHangsIsCutOffAndDenied(t *testing.T) {
+	if _, err := exec.LookPath("timeout"); err != nil {
+		if _, err := exec.LookPath("gtimeout"); err != nil {
+			t.Skip("no timeout or gtimeout")
+		}
+	}
+	guard := filepath.Join(t.TempDir(), "hanging-guard")
+	writeExec(t, guard, "#!/bin/sh\nsleep 30\n")
+	started := time.Now()
+	out, code := runDispatcher(t, agy.DispatchScript(guard, "/no/such/data-dir", ""), []string{"PreToolUse"}, "AM_BOT_ID=b1", "AM_HOOK_TOKEN=t")
+	if took := time.Since(started); took >= 20*time.Second {
+		t.Fatalf("the guard ran %v past its time limit", took)
+	}
+	if code != 0 || strings.TrimSpace(out) != agy.UnavailableDecision() {
+		t.Fatalf("%q %d", out, code)
+	}
+}

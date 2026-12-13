@@ -212,6 +212,9 @@ func (c *core) refreshCodexCache(ctx context.Context, run db.Run, pane string) {
 }
 
 func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string) {
+	if bound, ok := (pollFallback{c}).BindIdleCodexSession(ctx, run); ok {
+		run = bound
+	}
 	session := run.NativeSessionID
 	if session == nil || strings.TrimSpace(*session) == "" {
 		got, ok := codexLive{c}.LiveSession(ctx, run, pane)

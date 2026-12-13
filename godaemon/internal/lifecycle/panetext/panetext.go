@@ -57,7 +57,7 @@ func NothingLeft(original, cleaned string) bool {
 
 func InvisibleReviewNotice(screen string) bool {
 	for _, l := range strings.Split(screen, "\n") {
-		if strings.Contains(l, "invisible character") && strings.Contains(l, "review and press Enter to send") {
+		if l = strings.ToLower(l); strings.Contains(l, "invisible character") && strings.Contains(l, "review and press enter to send") {
 			return true
 		}
 	}

@@ -45,6 +45,7 @@ type lifecyclePollWiring struct {
 	judgePort  pollJudge
 	spool      *spoolreplay.Replayer
 	probes     *probews.Registry
+	codexIdle  *poller.CodexIdleBinds
 }
 
 var pollGaps = map[string]string{
@@ -89,6 +90,7 @@ func wireLifecyclePoll(c *core) error {
 	}
 	w.messages = msgs
 	w.banners = limitbanner.NewTable()
+	w.codexIdle = poller.NewCodexIdleBinds()
 	w.agyBusy = agybusy.New(c.store, c.rt.Clock, pollHeld{c})
 	w.probes = probews.New(c.rt.Clock, c.rt.LocalFS)
 	w.probes.Init(context.Background(), c.rt.RuntimeMeta.DataDir())

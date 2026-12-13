@@ -1,0 +1,10 @@
+────────────────────────────────────────────────────────────────────────────────
+ Managed settings
+
+ Your organization's managed settings were found for Claude Code.
+ Do you want to continue with these settings?
+
+ ❯ 1. No, exit Claude Code
+   2. Yes, continue
+
+ enter to confirm · esc to cancel

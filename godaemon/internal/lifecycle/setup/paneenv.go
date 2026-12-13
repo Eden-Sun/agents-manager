@@ -20,10 +20,11 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-var claudeRetryWatchdogEnv = [][2]string{
+var claudePaneEnv = [][2]string{
 	{"CLAUDE_CODE_RETRY_WATCHDOG", "1"},
 	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS", "600000"},
 	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "60000"},
+	{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"},
 }
 
 func marshalStrings(v []string) (string, error) { return serdejson.MarshalString(v) }
@@ -210,7 +211,7 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
 	}
 	if kinds.Harness(bot.Kind) == "claude" {
-		for _, kv := range claudeRetryWatchdogEnv {
+		for _, kv := range claudePaneEnv {
 			env[kv[0]] = kv[1]
 		}
 	}
