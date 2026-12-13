@@ -513,15 +513,28 @@ check_no "沒有啟動較舊 binary" "new-binary" "$AGM_DIR/started-binary.log"
 check_eq "保留取得窗口時的 live" "newer-live-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
 teardown
 
-setup 10 10
+setup 11 10
 rc=$(run)
-check_eq "成功換版 rc=0" "0" "$rc"
-check_no "成功換版不回滾" "ROLLBACK" "$SWAP_LOG"
+check_eq "升 schema 也是 rc=0" "0" "$rc"
+check "認得出這批升了 schema" "SCHEMA_VERSION=11, db user_version=10, bumped=yes" "$SWAP_LOG"
+check "用 checkout 的版本比對，不是寫死的數字" "user_version=11 (expected 11)" "$SWAP_LOG"
+check_no "不會把 migrate 成功當成失敗回滾" "ROLLBACK" "$SWAP_LOG"
 check_eq "成功換版寫下 outcome=deployed" "deployed" "$(last_attempt .outcome)"
 check_eq "成功紀錄帶候選 sha" "$SHA" "$(last_attempt .sha)"
 check_eq "成功紀錄帶套用的 supervisor 規則" "compared" "$(last_attempt .supervisor_rule)"
 check_eq "成功紀錄有開始與結束時間" "true" "$(last_attempt '(.started_at|type=="string") and (.finished_at|type=="string")')"
 check_eq "成功紀錄沒有原因" "null" "$(last_attempt .reason)"
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
+rc=$(run)
+check_eq "往前修之後以 rc=6 結束（不是回滾）" "6" "$rc"
+check_eq "往前修紀錄 outcome=forward_fixed" "forward_fixed" "$(last_attempt .outcome)"
+check "講清楚往前修的理由" "先往前修（舊 binary 開不了這個 DB）" "$SWAP_LOG"
+check "往前修成功就停在新 binary" "forward-fix ok" "$SWAP_LOG"
+check_no "沒有還原 DB" "db restored" "$SWAP_LOG"
+check_eq "線上留著新 binary" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 teardown
 
 setup 10 10
@@ -572,6 +585,43 @@ check_eq "舊 binary 被起回來" "old-binary" "$(tail -1 "$AGM_DIR/started-bin
 teardown
 unset STUB_MUTATE_DB
 
+unset STUB_MUTATE_DB
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+rc=$(run)
+check_eq "原子還原：回滾 rc=7" "7" "$rc"
+check_eq "DB 內容是備份的（新版寫的被還原掉）" "db@10" "$(cat "$DAEMON_DB")"
+check_file "還原後 -wal 清掉" no "$DAEMON_DB-wal"
+check_file "還原後 -shm 清掉" no "$DAEMON_DB-shm"
+check_eq "還原後的 DB 權限 600" "600" "$(stat -c '%a' "$DAEMON_DB" 2>/dev/null || stat -f '%Lp' "$DAEMON_DB")"
+LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
+check_eq "沒有留下暫存檔" "0" "$LEFT"
+teardown
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+mkdir -p "$ROOT/fakecp"
+cat > "$ROOT/fakecp/cp" <<'STUB'
+#!/bin/bash
+for a in "$@"; do dest=$a; done
+case "$dest" in
+  *restore*) printf 'half-written' > "$dest"; exit 1 ;;   # 還原用的暫存檔：寫一半就失敗
+esac
+exec /bin/cp "$@"
+STUB
+chmod +x "$ROOT/fakecp/cp"
+rc=$(PATH="$ROOT/fakecp:$PATH" run)
+check_eq "DB 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
+check_eq "DB 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
+check_eq "原 DB 沒被動（新版寫的內容還在）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
+check_eq "原 -wal 沒被刪" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
+check_eq "原 -shm 沒被刪" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+LEFT=$(ls "$ROOT" | grep -c 'restore' || true)
+check_eq "失敗後不留暫存檔" "0" "$LEFT"
+check "log 講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
+check_no "失敗時不能說還原成功" "db restored from" "$SWAP_LOG"
+teardown
 unset STUB_MUTATE_DB
 
 setup 10 10
@@ -676,6 +726,26 @@ check_file "留著備份可手動還原" yes "$AGM_REPO/target/release/agents-ma
 teardown
 unset STUB_SUPERVISOR
 
+unset STUB_MUTATE_DB
+
+setup 11 10
+export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped STUB_SESSION_OK_AFTER_FORWARD="" STUB_MUTATE_DB=1
+mkdir -p "$ROOT/fakemv"
+cat > "$ROOT/fakemv/mv" <<'STUB'
+#!/bin/bash
+for a in "$@"; do dest=$a; done
+if [ "$dest" = "$DAEMON_DB" ]; then exit 1; fi
+exec /bin/mv "$@"
+STUB
+chmod +x "$ROOT/fakemv/mv"
+rc=$(PATH="$ROOT/fakemv:$PATH" run)
+check_eq "rename 還原失敗不起任何 daemon，以 rc=11 留給人處理（不是已回滾的 7）" "11" "$rc"
+check_eq "rename 還原失敗時沒起舊 binary：最後一次還是換版那次" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
+check_eq "rename 失敗保留新版 DB" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
+check_eq "rename 失敗保留 WAL" "stale-wal" "$(cat "$DAEMON_DB-wal" 2>/dev/null)"
+check_eq "rename 失敗保留 SHM" "stale-shm" "$(cat "$DAEMON_DB-shm" 2>/dev/null)"
+check "rename 失敗有講清楚 DB 還原失敗" "DB 還原失敗" "$SWAP_LOG"
+teardown
 unset STUB_MUTATE_DB
 
 setup 10 10
@@ -1882,6 +1952,18 @@ check_eq "34i exit_reason=crashed：回滾（rc=7）" "7" "$rc"
 check "34i child 列在 missing" 'missing=\[kid \]' "$SWAP_LOG"
 teardown
 
+setup 11 10
+export STUB_SESSION_OK_AFTER_FORWARD=""
+export STUB_NAMES_BEFORE='["mom","kid"]' STUB_NAMES_AFTER='["mom","new-kid"]'
+seed_audit "INSERT INTO bots (id,name,project_id,deleted_at) VALUES ('id-mom','mom','p1',NULL), ('id-kid','kid','p1',NULL);
+  INSERT INTO bots (id,name,project_id,deleted_at,managed_by,parent_bot_id,created_at)
+    VALUES ('id-new-kid','new-kid','p1',NULL,'child','id-mom','2099-01-01T00:00:02.000Z');"
+rc=$(run)
+check_eq "舊 child 無明確 successor 退役證據仍回滾（rc=7）" "7" "$rc"
+check "DB 還原前記下的新收編 child 在回滾後有警示" "WARN: rollback restored the DB but these newly adopted children may still have live panes: new-kid (id-new-kid)" "$SWAP_LOG"
+check_eq "binary 照常還原" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+teardown
+
 setup 10 10
 export STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
 rc=$(run_capture)
@@ -1971,6 +2053,14 @@ check_eq "rollback 發現多顆 daemon 就以 rc=11 停手" "11" "$rc"
 check_eq "rollback 多顆 daemon 時正式 binary 不還原" "$(shasum -a 256 "$CHECKOUT/target/release/agents-managerd-go" | awk '{print $1}')" "$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | awk '{print $1}')"
 check_eq "rollback 多顆 daemon 時新版 DB 不被還原" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
 check_no "rollback 多顆 daemon 時不進行 DB restore" "db restored from" "$SWAP_LOG"
+teardown
+
+setup 11 10
+export AGM_OPS_PLATFORM=linux STUB_SUPERVISOR_BEFORE=idle STUB_SUPERVISOR=stopped
+rc=$(run)
+check_eq "Linux 往前修 rc=6" "6" "$rc"
+check "第一次啟動 unit -1" "--unit=am-daemon-swap-[0-9]*-1 " "$AGM_DIR/systemd-run.log"
+check "往前修那次換成 unit -2" "--unit=am-daemon-swap-[0-9]*-2 " "$AGM_DIR/systemd-run.log"
 teardown
 
 setup 10 10

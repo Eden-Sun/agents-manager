@@ -589,9 +589,8 @@ if [ "$PRE_UV" -gt "$EXP_UV" ]; then
     log "ABORT: DB 的 schema 版本 $PRE_UV 比要換上的 binary 認得的 $EXP_UV 還新（要換上的 $SHA 比線上舊，或線上已經往前修過）——這顆 binary 會被版本閘擋下，不換"
     exit 3
 fi
-if [ "$PRE_UV" -ne "$EXP_UV" ]; then
-    log "ABORT: Go 版不跑 migrate，DB 的 schema 版本 $PRE_UV 必須等於 Go 認得的 ${EXP_UV}"
-    exit 3
+if [ "$PRE_UV" -lt "$EXP_UV" ]; then
+    log "schema: DB user_version ${PRE_UV} 比要換上的 binary 認得的 ${EXP_UV} 舊：換版前備份會先過驗證，新 daemon 啟動時自行升到 ${EXP_UV}；升版後任一驗證失敗，還原備份與舊 binary（舊 binary 不會在新版 schema 上啟動）"
 fi
 BUMPED=no; [ "$EXP_UV" != "$PRE_UV" ] && BUMPED=yes
 log "schema: checkout SCHEMA_VERSION=$EXP_UV, db user_version=$PRE_UV, bumped=$BUMPED"
@@ -794,6 +793,9 @@ log "db backup $DBB integrity=$IC user_version=$BUV"
 [ "$IC" = ok ] || { log "ABORT: 備份讀不回來（integrity_check=${IC}），不換版"
                     release_window "DB 備份讀不回來" || true
                     exit 5; }
+[ "$BUV" = "$PRE_UV" ] || { log "ABORT: DB 備份的 user_version=${BUV} 不是換版前的 ${PRE_UV}，備份不可信，不換版"
+                    release_window "DB 備份版本不符" || true
+                    exit 5; }
 
 OFF=$(wc -c < "$DLOG" 2>/dev/null || echo 0)
 bot_rows() { set -o pipefail; agm state | "$PYTHON" -c 'import json,sys
@@ -869,9 +871,13 @@ rollback() {
             start "$TARGET_ENGINE"; sleep 3
             j=0; while [ $j -lt 30 ]; do api /api/session && break; sleep 1; j=$((j + 1)); done
             if api /api/session && api /api/healthz; then
-                log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 留在 $EXP_UV 沒有還原"
-                write_last_attempt forward_fixed
-                exit 6
+                FUV=$("$SQLITE" "$DB" "pragma user_version")
+                if [ "$FUV" = "$EXP_UV" ]; then
+                    log "forward-fix ok：新 binary 服務中 pid $(dpid)，DB 在 $EXP_UV 沒有還原"
+                    write_last_attempt forward_fixed
+                    exit 6
+                fi
+                log "forward-fix 後 user_version=${FUV} 還沒升到 ${EXP_UV}，改還原備份與舊 binary"
             fi
         else
             log "forward-fix：新 binary 複製失敗，不起 daemon"

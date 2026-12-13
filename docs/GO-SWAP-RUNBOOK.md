@@ -35,7 +35,7 @@ cmp "$CAND" "$R/target/release/agents-managerd-go"
 bash "$B/daemon-health.sh" --engine go --port 7788 --data-dir "$D" --require-sha "$SHA"
 ```
 
-`daemon-swap.sh` moves the replaced build to `target/release/agents-managerd-go.prev-<OLD>-<time>-<random>` and writes `…agents-managerd-go.bak-<OLD>` before it overwrites the binary. A failed health check restores the old build automatically, and the selector stays `go`.
+`daemon-swap.sh` moves the replaced build to `target/release/agents-managerd-go.prev-<OLD>-<time>-<random>` and writes `…agents-managerd-go.bak-<OLD>` before it overwrites the binary. A failed health check restores the old build automatically, and the selector stays `go`. When the database schema is older than the candidate build recognizes, the swap first backs up the DB and verifies the backup, then lets the new daemon migrate it on start and requires `user_version` to reach the candidate's version; on failure it restores the backup and the old binary (the old binary is never started on the newer schema, and the restore happens only once the new daemon is confirmed stopped). Rows written after the backup was taken and before the rollback completes are discarded by that restore.
 
 ### Manual way back to the previous Go build
 
