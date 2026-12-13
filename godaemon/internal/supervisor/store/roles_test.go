@@ -72,6 +72,9 @@ func TestRoleOfBotOnAFreshDatabaseWritesNothing(t *testing.T) {
 	if n := one(t, s, "SELECT count(*) FROM supervisor_roles"); n != "0" {
 		t.Fatalf("a role lookup seeded %s supervisor_roles rows", n)
 	}
+	if n := one(t, s, "SELECT count(*) FROM supervisors"); n != "0" {
+		t.Fatalf("a role lookup seeded %s supervisors rows", n)
+	}
 	if err := SetRoleEnv(ctx, s, RoleResponder, "resp-bot", "p1", "/cwd"); err != nil {
 		t.Fatal(err)
 	}
@@ -154,5 +157,30 @@ func TestWakeAndCountersAccumulate(t *testing.T) {
 	}
 	if r.LastWakeReason == nil || *r.LastWakeReason != "bot_request" || r.NotifyNextAt != nil {
 		t.Fatalf("last wake = %v, notify_next = %v", r.LastWakeReason, r.NotifyNextAt)
+	}
+}
+
+func TestSetEnvCreatesThePatrolRowOnAFreshDatabase(t *testing.T) {
+	t.Parallel()
+	s, ctx := shadow(t)
+	if err := SetEnv(ctx, s, "patrol-bot", "p1", "/cwd"); err != nil {
+		t.Fatal(err)
+	}
+	if n := one(t, s, "SELECT count(*) FROM supervisors"); n != "1" {
+		t.Fatalf("SetEnv left %s supervisors rows", n)
+	}
+	got, err := RoleOfBot(ctx, s, "patrol-bot")
+	if err != nil || got == nil || *got != RolePatrol {
+		t.Fatalf("RoleOfBot(patrol) = %v, %v", got, err)
+	}
+	sup := mustGet(t, ctx, s)
+	if sup.BotID == nil || *sup.BotID != "patrol-bot" || sup.ProjectID == nil || *sup.ProjectID != "p1" || sup.Cwd == nil || *sup.Cwd != "/cwd" || sup.Identity != "cc0" || sup.ActiveModel != "fable" {
+		t.Fatalf("patrol row = %+v", sup)
+	}
+	if err := SetEnv(ctx, s, "other-bot", "p2", "/cwd2"); err != nil {
+		t.Fatal(err)
+	}
+	if sup := mustGet(t, ctx, s); sup.BotID == nil || *sup.BotID != "other-bot" || sup.Generation != 0 {
+		t.Fatalf("second SetEnv = %+v", sup)
 	}
 }

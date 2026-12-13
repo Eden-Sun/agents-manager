@@ -164,6 +164,7 @@ func TestAGMRoleReachesExpertProjectsButPlainBotsDoNot(t *testing.T) {
 	e.deny("worker", "a", relay.AdmitNewRequest, "expert_cross_project")
 	e.run("front", "x:local:expert:manager")
 	e.ok("front", "a", relay.AdmitNewRequest)
+	e.deny("b", "worker", relay.AdmitNewRequest, "expert_cross_project")
 	if err := store.SetEnv(bg, e.p.Store, "b", "p", "/tmp"); err != nil {
 		t.Fatal(err)
 	}
