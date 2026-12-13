@@ -439,13 +439,17 @@ for i in $(seq 1 60); do
   kill -0 "$pid" 2>/dev/null || break
   sleep 0.5
 done
-mkdir -p "$dd/after-proj"
-curl -s -m 5 -X POST -H "X-AM-Token: $(cat "$dd/ui-token" 2>/dev/null)" -H 'Content-Type: application/json' -d "{\"path\":\"$dd/after-proj\",\"label\":\"after-backup-proj\"}" "http://127.0.0.1:__PORT__/api/projects" -o /dev/null 2>/dev/null
+python3 - "$dd/agents-manager.sqlite3" <<'PYEOF' || true
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("INSERT INTO projects (id,path,label,host,created_at) VALUES ('bump-after-1','/after-proj','after-backup-proj','local','2026-01-01T00:00:00.000Z')")
+c.commit()
+PYEOF
 kill -9 "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null
 exit 1
 WRAP
-    sed -i "s|__REAL_BIN__|$AGM_E2E_GO_NEW_BIN|g; s|__EXP__|$exp_now|g; s|__PORT__|$PORT|g" "$S/bump-fail-bin"
+    sed -i "s|__REAL_BIN__|$AGM_E2E_GO_NEW_BIN|g; s|__EXP__|$exp_now|g" "$S/bump-fail-bin"
     chmod +x "$S/bump-fail-bin"
     export SWAP_NEWBIN="$S/bump-fail-bin"
     probe_start bump-fail
