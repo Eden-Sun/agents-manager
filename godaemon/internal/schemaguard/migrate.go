@@ -24,6 +24,7 @@ type Migration struct {
 
 var Migrations = []Migration{
 	{Version: 125, Fingerprint: "b0c242674140928b", NoForeignKeys: true, Up: migrate125BotsKind},
+	{Version: 126, Fingerprint: "2c93a9189fd3264b", Up: migrate126RunsLaunchModel},
 }
 
 var ErrTooOld = errors.New("資料庫 schema 比 Go 能升級的最低版本還舊")

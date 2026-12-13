@@ -52,6 +52,26 @@ func LaunchedMetaAPI(kind string, botModel *string, runtimeModel *string, launch
 	return strings.EqualFold(id, APIModelRealID)
 }
 
+func RunOnMetaAPI(kind string, botModel, launchModel, runtimeModel *string, launchStale bool) bool {
+	if launchModel != nil {
+		return MetaLaunchModel(kind, *launchModel)
+	}
+	if !launchStale && botModel != nil && MetaLaunchModel(kind, *botModel) {
+		return true
+	}
+	return LaunchedMetaAPI(kind, botModel, runtimeModel, launchStale)
+}
+
+func MetaLaunchModel(kind, model string) bool {
+	switch kind {
+	case Kind:
+		return IsAPIModel(model)
+	case kinds.MuseClaude, "claude":
+		return IsClaudeAPIModel(model)
+	}
+	return false
+}
+
 func IsMetaAPIBot(kind string, model *string) bool {
 	if model == nil {
 		return false

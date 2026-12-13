@@ -603,3 +603,23 @@ func TestAForkedCodexSessionThatCannotBeRecordedIsLoggedAndTheStartStillLands(t 
 		t.Fatal("寫 fork session 失敗要留 log", out)
 	}
 }
+
+func TestAStartRecordsTheModelItLaunchedWith(t *testing.T) {
+	e := newEnv(t, "")
+	bot := e.bot("alfa", "claude")
+	e.exec("UPDATE bots SET model='opus' WHERE id=?", bot.ID)
+	if _, err := e.svc.StartBot(context.Background(), bot.ID); err != nil {
+		t.Fatal(err)
+	}
+	unset := e.bot("bravo", "claude")
+	if _, err := e.svc.StartBot(context.Background(), unset.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE bots SET model='sonnet' WHERE id=?", bot.ID)
+	if got := e.strings("SELECT launch_model FROM runs WHERE bot_id=?", bot.ID); len(got) != 1 || got[0] == nil || *got[0] != "opus" {
+		t.Fatalf("launch_model = %v, want opus", got)
+	}
+	if got := e.strings("SELECT launch_model FROM runs WHERE bot_id=?", unset.ID); len(got) != 1 || got[0] == nil || *got[0] != "" {
+		t.Fatalf("a bot without a model must record an empty launch model, got %v", got)
+	}
+}
