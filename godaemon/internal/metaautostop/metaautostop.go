@@ -24,6 +24,7 @@ type RunningBot struct {
 	Kind         string
 	Model        *string
 	RuntimeModel *string
+	LaunchModel  *string
 	Stale        bool
 	State        string
 }
@@ -107,7 +108,7 @@ func (s *Service) Tick(ctx context.Context) {
 			continue
 		}
 		seen[bot.ID] = true
-		if !muse.LaunchedMetaAPI(bot.Kind, bot.Model, bot.RuntimeModel, bot.Stale) {
+		if !muse.RunOnMetaAPI(bot.Kind, bot.Model, bot.LaunchModel, bot.RuntimeModel, bot.Stale) {
 			continue
 		}
 		if err := s.d.Stop(ctx, bot.ID); err != nil {
@@ -140,7 +141,7 @@ func ListRunningBots(ctx context.Context, s *db.CoreStore) ([]RunningBot, error)
 	var out []RunningBot
 	err := s.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, `SELECT b.id, b.name, b.kind, b.model, b.effort, b.fast, b.persona, b.args_json, b.identity, b.env_json, b.inject_hooks, b.auto_approve,
-			r.state, r.runtime_model, r.launch_rev, r.live_rev FROM bots b
+			r.state, r.runtime_model, r.launch_model, r.launch_rev, r.live_rev FROM bots b
 			JOIN runs r ON r.bot_id = b.id AND r.state IN ('starting','running','stopping')
 			WHERE b.deleted_at IS NULL`)
 		if err != nil {
@@ -151,7 +152,7 @@ func ListRunningBots(ctx context.Context, s *db.CoreStore) ([]RunningBot, error)
 			var bot RunningBot
 			var dbBot db.Bot
 			var launchRev, liveRev *string
-			if err := rows.Scan(&bot.ID, &bot.Name, &bot.Kind, &bot.Model, &dbBot.Effort, &dbBot.Fast, &dbBot.Persona, &dbBot.ArgsJSON, &dbBot.Identity, &dbBot.EnvJSON, &dbBot.InjectHooks, &dbBot.AutoApprove, &bot.State, &bot.RuntimeModel, &launchRev, &liveRev); err != nil {
+			if err := rows.Scan(&bot.ID, &bot.Name, &bot.Kind, &bot.Model, &dbBot.Effort, &dbBot.Fast, &dbBot.Persona, &dbBot.ArgsJSON, &dbBot.Identity, &dbBot.EnvJSON, &dbBot.InjectHooks, &dbBot.AutoApprove, &bot.State, &bot.RuntimeModel, &bot.LaunchModel, &launchRev, &liveRev); err != nil {
 				return err
 			}
 			dbBot.ID = string(bot.ID)

@@ -76,7 +76,7 @@ func TestMigrate125BotsKindRebuildKeepsEveryRow(t *testing.T) {
 	for _, tb := range tables {
 		before[tb] = snapshotRows(t, db, tb)
 	}
-	res, err := Migrate(context.Background(), db, path)
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,18 +101,21 @@ func TestMigrate125BotsKindRebuildKeepsEveryRow(t *testing.T) {
 	if fkCount != 0 {
 		t.Fatalf("foreign_key_check must be clean, got %d rows", fkCount)
 	}
-	if err := Check(context.Background(), db); err != nil {
-		t.Fatalf("check after 125: %v", err)
-	}
 	if _, err := db.Exec("INSERT INTO bots(id, project_id, name, kind, model, hook_token, created_at) VALUES ('b4', 'p1', 'bot4', 'muse-claude', 'muse-ember-1.1-api', 'tok4', '2026-01-01T00:00:08Z')"); err != nil {
 		t.Fatalf("muse-claude kind must be insertable after 125: %v", err)
 	}
 	if _, err := db.Exec("INSERT INTO bots(id, project_id, name, kind, hook_token, created_at) VALUES ('b5', 'p1', 'bot5', 'bogus-kind', 'tok5', '2026-01-01T00:00:08Z')"); err == nil {
 		t.Fatal("bogus kind must still be refused by the CHECK")
 	}
-	again, err := Migrate(context.Background(), db, path)
+	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
 	if err != nil || again.Backup != "" || again.From != 125 || again.To != 125 {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
+	}
+	if _, err := Migrate(context.Background(), db, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(context.Background(), db); err != nil {
+		t.Fatalf("check after the remaining steps: %v", err)
 	}
 }
 
@@ -164,7 +167,7 @@ func TestMigrate125KeepsPreExistingForeignKeyViolations(t *testing.T) {
 	seedV124Rows(t, db)
 	seedDanglingLedgerItem(t, db)
 	before := snapshotRows(t, db, "ledger_items")
-	res, err := Migrate(context.Background(), db, path)
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
 	if err != nil {
 		t.Fatal(err)
 	}

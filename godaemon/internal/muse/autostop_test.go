@@ -170,3 +170,39 @@ func TestIsMetaAPIBot(t *testing.T) {
 	}
 	_ = strPtr
 }
+
+func TestRunOnMetaAPI(t *testing.T) {
+	alias := APIModelID
+	plan := APIModelRealID
+	wonder := "muse-wonder-1.1"
+	empty := ""
+	cases := []struct {
+		name    string
+		kind    string
+		model   *string
+		launch  *string
+		runtime *string
+		stale   bool
+		want    bool
+	}{
+		{"plan launch, api change pending restart", Kind, &alias, &plan, strPtr(plan), true, false},
+		{"plan launch, other plan model pending restart", Kind, &wonder, &plan, strPtr(plan), true, false},
+		{"api launch, plan change pending restart", Kind, &plan, &alias, strPtr(plan), true, true},
+		{"api launch, unchanged", Kind, &alias, &alias, strPtr(plan), false, true},
+		{"launched without a model", Kind, &alias, &empty, strPtr(plan), true, false},
+		{"muse-claude api launch", "muse-claude", &alias, &alias, strPtr(plan), false, true},
+		{"codex never meta", "codex", &alias, &alias, nil, false, false},
+		{"unrecorded pre-split claude api run, unchanged", "claude", &alias, nil, strPtr(plan), false, true},
+		{"unrecorded pre-split claude api run, no launch rev", "claude", &alias, nil, nil, false, true},
+		{"unrecorded native claude plan run", "claude", strPtr("opus"), nil, strPtr("claude-opus-4-8"), false, false},
+		{"unrecorded muse api run, unchanged", Kind, &alias, nil, strPtr(plan), false, true},
+		{"unrecorded api change pending restart keeps the old answer", Kind, &alias, nil, strPtr(plan), true, true},
+		{"unrecorded plan change pending restart keeps the old answer", Kind, &plan, nil, strPtr(plan), true, true},
+		{"unrecorded plan run, unchanged", Kind, &plan, nil, strPtr(plan), false, false},
+	}
+	for _, c := range cases {
+		if got := RunOnMetaAPI(c.kind, c.model, c.launch, c.runtime, c.stale); got != c.want {
+			t.Errorf("%s: RunOnMetaAPI = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
