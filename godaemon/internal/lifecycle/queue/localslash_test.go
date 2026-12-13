@@ -25,6 +25,21 @@ func TestIssue2560QueuedClaudeLocalSlashCommandDoesNotHoldTheQueue(t *testing.T)
 	e.expect("q2", "in_flight/ok/r")
 }
 
+func TestIssue2560QueuedMuseClaudeLocalSlashCommandDoesNotHoldTheQueue(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE bots SET kind='muse-claude' WHERE id='b'")
+	e.exec("UPDATE turns SET prompt_text='/remote-control' WHERE id='q'")
+	e.f.deliver = func(string, bool) (Delivered, error) {
+		return Delivered{Kind: Unproven, Reason: "not_proven_submitted"}, nil
+	}
+	e.flush()
+	e.stopTasks()
+	e.expect("q", "completed/ok/r")
+	if len(e.f.watched) != 0 || len(e.f.armed) != 0 {
+		t.Fatal(e.f.watched, e.f.armed)
+	}
+}
+
 func TestIssue2560UnconfirmedQueuedLocalSlashCommandIsClosedAsUnknown(t *testing.T) {
 	e := newEnv(t)
 	e.exec("UPDATE turns SET prompt_text='/remote-control' WHERE id='q'")

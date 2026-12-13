@@ -32,6 +32,22 @@ func TestIssue2560ClaudeLocalSlashCommandClosesItsTurnAndFreesTheBot(t *testing.
 	eq(t, next.Delivery, "ok")
 }
 
+func TestIssue2560MuseClaudeLocalSlashCommandClosesItsTurnAndFreesTheBot(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "muse-claude")
+	e.client.setScreen("❯ \n")
+	e.f.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "not_proven_submitted"}
+	out, err := e.o.Prompt(bg(), "b", "/remote-control", "rc-muse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.Delivery, "unverified")
+	eq(t, scalarString(t, e.store, "SELECT status FROM turns WHERE id=?", out.TurnID), "completed")
+	eq(t, len(e.f.lateProof), 0, e.f.lateProof)
+	eq(t, len(e.f.armed), 0, e.f.armed)
+	eq(t, strings.Join(e.f.flushes, ","), "queued")
+}
+
 func TestIssue2560UnconfirmedLocalSlashCommandIsClosedAsUnknownWithoutResend(t *testing.T) {
 	t.Parallel()
 	e := newOrchEnv(t, "claude")

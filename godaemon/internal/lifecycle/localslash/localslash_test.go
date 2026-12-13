@@ -14,6 +14,8 @@ func TestClaudeRecognisesOnlyLocalCommandsThatNeverReply(t *testing.T) {
 		{"claude", "/remote-control", "/remote-control"},
 		{"claude", "  /remote-control my-phone ", "/remote-control"},
 		{"claude", "/usage", "/usage"},
+		{"muse-claude", "/remote-control", "/remote-control"},
+		{"muse-claude", "/usage", "/usage"},
 		{"codex", "/remote-control", ""},
 		{"claude", "/compact", ""},
 		{"claude", "/clear", ""},

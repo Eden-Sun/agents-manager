@@ -1463,7 +1463,7 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   `late_proof::pending_count()` 提供目前記憶體筆數供診斷。
   欠帳結清（owed unknown 寫入成功後）只認領**綁到同一回合**的基準：持久化時把基準綁上查到的回合；綁到別回合、或沒綁的，一律不認領、不升級（fail closed）。
   這避免 T1 的欠帳結清時誤把 T2 登記的基準升級 T1（#1483 複查）。
-- **Claude 本機 slash 指令不等回覆**（#2560，`lifecycle/localslash`）：一般 prompt 路徑（直接送與排隊 flush）送進 claude、單行且以
+- **Claude 本機 slash 指令不等回覆**（#2560，`lifecycle/localslash`）：一般 prompt 路徑（直接送與排隊 flush）送進 claude（含同樣跑 Claude Code 的 `muse-claude`，看 `kinds.Harness`）、單行且以
   `/remote-control`、`/usage`、`/status`、`/config`、`/mcp` 這類本機指令開頭（清單在 `localslash.Claude`）時，Claude 不發 `UserPromptSubmit`、也不回覆，
   原本的送達確認與收尾永遠等不到。送完照同一套打字流程（補全選單吃掉第一下 Enter 時照舊補按一次）後：送出證明或框已清空
   （`Submitted`／`Unverified`／`Handed`／`not_proven_submitted`）→ 記 `delivery='ok'`、`auto_resend=0`，回合直接收成 `completed`，

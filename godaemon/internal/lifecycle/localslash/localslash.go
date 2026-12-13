@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -29,7 +30,7 @@ var claudeLocal = map[string]bool{
 }
 
 func Claude(kind, text string) (string, bool) {
-	if kind != "claude" {
+	if kinds.Harness(kind) != "claude" {
 		return "", false
 	}
 	t := strings.TrimSpace(text)
