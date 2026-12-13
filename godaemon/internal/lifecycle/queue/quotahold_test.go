@@ -124,13 +124,19 @@ func TestMuseAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 
 func TestClaudeMetaAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 	e := newEnv(t)
-	e.exec("UPDATE bots SET kind='claude', model='muse-ember-1.1-api' WHERE id='b'")
+	e.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id='b'")
 	e.f.hits[""] = limit(later(e, 2*time.Hour), "five_hour")
 	putHold(e, oldHold(e, "", later(e, 2*time.Hour), "five_hour"))
 	if hit := blockingHit(e); hit != nil {
-		t.Fatalf("meta claude bot must not be held by subscription quota, got %+v", hit)
+		t.Fatalf("muse-claude bot must not be held by the default account quota, got %+v", hit)
 	}
-	e.exec("UPDATE bots SET model='sonnet' WHERE id='b'")
+	e.f.hits["cc1"] = limit(later(e, 2*time.Hour), "five_hour")
+	e.exec("UPDATE bots SET identity='cc1' WHERE id='b'")
+	putHold(e, oldHold(e, "cc1", later(e, 2*time.Hour), "five_hour"))
+	if hit := blockingHit(e); hit != nil {
+		t.Fatalf("muse-claude bot must not be held by the cc1 quota, got %+v", hit)
+	}
+	e.exec("UPDATE bots SET kind='claude', model='sonnet' WHERE id='b'")
 	if hit := blockingHit(e); hit == nil {
 		t.Fatal("plan claude bot with the same hold must be held")
 	}
