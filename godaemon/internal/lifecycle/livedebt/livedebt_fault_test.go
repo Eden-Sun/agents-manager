@@ -236,7 +236,7 @@ func TestPendingCoversAHeldDebtWithoutAWorker(t *testing.T) {
 		t.Fatal("a debt held in memory is pending")
 	}
 	delete(e.s.memory, "r")
-	e.s.workers["r"] = struct{}{}
+	e.s.workers["r"] = false
 	if !e.s.Pending("r") {
 		t.Fatal("a running retry is pending")
 	}

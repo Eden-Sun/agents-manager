@@ -50,14 +50,14 @@ type Service struct {
 	d       Deps
 	mu      sync.Mutex
 	memory  map[string]prompt.RuntimeDebt
-	workers map[string]struct{}
+	workers map[string]bool
 }
 
 func New(d Deps) (*Service, error) {
 	if missing(d.Store, d.Clock, d.Tasks, d.Status) {
 		return nil, ErrMissingDeps
 	}
-	return &Service{d: d, memory: map[string]prompt.RuntimeDebt{}, workers: map[string]struct{}{}}, nil
+	return &Service{d: d, memory: map[string]prompt.RuntimeDebt{}, workers: map[string]bool{}}, nil
 }
 
 func (s *Service) LaunchRev(bot db.Bot) string { return launchrev.Of(bot) }
@@ -195,18 +195,19 @@ func (s *Service) Pending(runID string) bool {
 func (s *Service) scheduleRetry(ctx context.Context, runID string) {
 	s.mu.Lock()
 	_, running := s.workers[runID]
-	if !running {
-		s.workers[runID] = struct{}{}
-	}
+	s.workers[runID] = running
 	s.mu.Unlock()
 	if running {
 		return
 	}
 	s.d.Tasks.Go(context.WithoutCancel(ctx), "live apply debt retry", func(task context.Context) {
+		finished := false
 		defer func() {
-			s.mu.Lock()
-			delete(s.workers, runID)
-			s.mu.Unlock()
+			if !finished {
+				s.mu.Lock()
+				delete(s.workers, runID)
+				s.mu.Unlock()
+			}
 		}()
 		delay := firstRetry
 		if s.d.Fast {
@@ -218,7 +219,10 @@ func (s *Service) scheduleRetry(ctx context.Context, runID string) {
 			}
 			_, err := s.Retry(task, runID)
 			if err == nil {
-				return
+				if finished = s.finishWorker(runID); finished {
+					return
+				}
+				continue
 			}
 			if errors.Is(err, sql.ErrNoRows) {
 				slog.Warn("live-apply bookkeeping target run is gone; giving up", "run_id", runID)
@@ -228,6 +232,17 @@ func (s *Service) scheduleRetry(ctx context.Context, runID string) {
 			delay = min(delay*2, maxRetry)
 		}
 	})
+}
+
+func (s *Service) finishWorker(runID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workers[runID] {
+		s.workers[runID] = false
+		return false
+	}
+	delete(s.workers, runID)
+	return true
 }
 
 func (s *Service) Recover(ctx context.Context) error {
