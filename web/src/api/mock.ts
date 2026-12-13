@@ -3063,6 +3063,7 @@ export class MockTransport implements Transport {
     if (b.role !== undefined) {
       bot.role =
         b.role === 'manager' || b.role === 'executor' || b.role === 'advisor' || b.role === 'specialist' || b.role === 'scheduler' ? b.role : null
+      if (bot.role !== 'specialist') bot.track = null
     }
     if (bot.role === 'specialist' && !bot.track) {
       throw new ApiError(400, { error: 'track_required' }, 'bad request')

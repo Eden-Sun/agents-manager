@@ -256,6 +256,10 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		if nextRole != nil && *nextRole == "specialist" && (nextTrack == nil || strings.TrimSpace(*nextTrack) == "") {
 			return nil, badValue(map[string]any{"error": "track_required"})
 		}
+		if b.role != nil && (*b.role == nil || **b.role != "specialist") && (cur.Track != nil || b.track != nil) {
+			var cleared *string
+			b.track = &cleared
+		}
 	}
 	if b.env != nil {
 		if err := checkEnvNames(*b.env); err != nil {
@@ -437,7 +441,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 				return nil, err
 			}
 		}
-		rt.Emit("bot_changed", map[string]any{"bot_id": id})
+		emitBotChanged(ctx, rt, id)
 		return map[string]any{"needs_restart": false}, nil
 	}
 	if managedBy != "user" {
@@ -452,7 +456,7 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 	}
 	release()
 	release = func() {}
-	rt.Emit("bot_changed", map[string]any{"bot_id": id})
+	emitBotChanged(ctx, rt, id)
 	if in.Name != nil {
 		rt.Tasks.Go(context.WithoutCancel(ctx), "relabel bot tab", func(context.Context) { rt.Patching.RelabelTab(id) })
 	}

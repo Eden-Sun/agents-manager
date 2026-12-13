@@ -111,7 +111,7 @@ func putRole(ctx context.Context, rt *Runtime, q request) (map[string]any, error
 	if !live {
 		return patched, nil
 	}
-	rt.Emit("bot_changed", map[string]any{"bot_id": q.id})
+	rt.Emit("bot_changed", apicore.BotChangedPayload(ctx, q.id))
 	return map[string]any{"needs_restart": false, "applied_live": true}, nil
 }
 

@@ -287,6 +287,16 @@
   box-shadow: 0 0 0 1px var(--bg-panel);
 }
 
+.bot-role-pending-dot {
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp-yellow);
+  vertical-align: middle;
+}
+
 .expert-section-head {
   display: flex;
   align-items: center;

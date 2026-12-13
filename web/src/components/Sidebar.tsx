@@ -87,8 +87,8 @@ import { ApiModelFields } from './ModelPicker'
 import { InstallToolButton } from './Tools'
 import { UpdateBadge } from './UpdateBadge'
 import { ExpertExecutorSection } from './ExpertExecutorSection'
-import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
-import { canReorderInExpertMode, groupExpertSections } from '../lib/expertSections'
+import { ExpertBadge, UnsetRoleBadge, ExpertDisabledMark, ExpertDeputyTag, ExpertRolePendingDot, ExpertRoleTag, ExpertSectionHeader } from './ExpertBadge'
+import { canReorderInExpertMode, groupExpertSections, shouldShowPendingRoleDot } from '../lib/expertSections'
 import { quotaIdentity, runningFast, runtimeIdentity, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { syncKidsScroll, wheelKidsScroll } from '../lib/kidsScroll'
 import { createHitSearch } from '../lib/hitSearch'
@@ -424,7 +424,7 @@ function BotRowImpl({
           {}
           <BotNameField botId={botId} name={bot.name} variant="row" armed={false} hint={herdrIdentity(run, bot.agent_name)?.title}>
             {}
-            {isExpertProject && !compact && bot.role_pending ? <ExpertRoleTag role={bot.role} rolePending /> : null}
+            {isExpertProject && !compact && shouldShowPendingRoleDot(bot) ? <ExpertRolePendingDot /> : null}
             {}
             {isExpertProject && !compact && !bot.parent_bot_id && !bot.role && !bot.scheduled && !bot.share_profile ? <UnsetRoleBadge botId={botId} /> : null}
             {}

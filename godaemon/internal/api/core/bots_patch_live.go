@@ -96,7 +96,7 @@ func finishPatch(ctx context.Context, rt *Runtime, id, kind string, b *botPatch,
 	deferred := live != nil && live.Kind == LiveFailed && rt.Patching.IsBusyReason(live.Reason) &&
 		rt.Patching.DeferLive(id, fields, baseline, target, kind != "codex")
 	if deferred {
-		rt.Emit("bot_changed", map[string]any{"bot_id": id})
+		emitBotChanged(ctx, rt, id)
 	}
 	switch {
 	case live != nil && live.Kind == LiveApplied:
