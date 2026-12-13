@@ -1,0 +1,23 @@
+
+ ▐▛███▛█   Claude Code v2.1.346
+▝▜██████▀  Opus 5.5 · Claude Max
+ ▝▝   ▝▝   ~/project/agents-manager
+
+
+❯ Edit hook.sh in the bot dir: change echo to printf
+
+● Edit(~/.config/agents-manager/bots/b1/hook.sh)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Auto mode couldn't check this action, so it needs your approval.
+ Update file
+ ~/.config/agents-manager/bots/b1/hook.sh
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  12    echo "{\"continue\":true}"
+       -     printf "{\"continue\":true}"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to allow this edit?
+ ❯ 1. Yes
+   2. No
+
+ Esc to cancel · Tab to amend
