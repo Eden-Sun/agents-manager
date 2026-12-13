@@ -289,11 +289,6 @@ STUB
   cat > "$ROOT/bin/curl" <<'STUB'
 #!/bin/bash
 # 回滾起回的舊 binary（內容是 old-binary）：成不成功由 STUB_SESSION_OK_AFTER_ROLLBACK 決定（issue #1102：回滾後也要驗它起得來）。
-if [ "$(tr -d '[:space:]' < "$AM_DATA/daemon.engine" 2>/dev/null)" = go ]; then
-  starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
-  if [ "$starts" -ge 2 ]; then [ -n "$STUB_SESSION_OK_AFTER_FORWARD" ] && exit 0 || exit 7; fi
-  [ -n "$STUB_SESSION_OK" ] && exit 0 || exit 7
-fi
 if [ "$(cat "$AGM_REPO/target/release/agents-managerd-go" 2>/dev/null)" = old-binary ]; then [ -n "$STUB_SESSION_OK_AFTER_ROLLBACK" ] && exit 0 || exit 7; fi
 # 第二次啟動（launchctl submit 或 systemd-run）之後＝往前修那次重啟；成不成功由 STUB_SESSION_OK_AFTER_FORWARD 決定。
 starts=$(wc -l < "$AGM_DIR/starts.log" 2>/dev/null | tr -d ' '); starts=${starts:-0}
@@ -2169,10 +2164,12 @@ setup 10 9
 export AGM_OPS_PLATFORM=linux
 setup_go_bin 10
 rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
-check_eq "Go 版不跑 migrate：DB 落後 pinned schema 時拒絕換版（rc=3）" "3" "$rc"
-check "log 講明 Go 版不跑 migrate" "Go 版不跑 migrate" "$SWAP_LOG"
-check_file "拒絕時不建 daemon.engine" no "$AM_DATA/daemon.engine"
-check_eq "拒絕時不換上新 agents-managerd-go" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check_eq "DB 落後 pinned schema：新 daemon 自行升版後換版成功 rc=0" "0" "$rc"
+check "log 講明 DB 較舊、備份驗證後由新 daemon 升級" "換版前備份會先過驗證，新 daemon 啟動時自行升到 10" "$SWAP_LOG"
+check "log 驗過備份版本是舊版" "db backup .*user_version=9" "$SWAP_LOG"
+check "換版後 user_version 已升到 10" "user_version=10 (expected 10)" "$SWAP_LOG"
+check_file "升版換版不建 daemon.engine（預設即 go）" no "$AM_DATA/daemon.engine"
+check "有換上新 agents-managerd-go" "new-go-binary" "$AGM_DIR/started-binary.log"
 teardown
 
 setup 10 10
