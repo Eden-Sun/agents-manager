@@ -35,7 +35,7 @@ func (p *l16SurveyPane) PaneSendKeys(_ context.Context, fence ports.HostFence, s
 }
 
 func TestSurveySendsNoKeyWhenItsAuthorityChangesDuringTheFinalRead(t *testing.T) {
-	frame, err := os.ReadFile("../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-feedback-survey.txt")
+	frame, err := os.ReadFile("testdata/claude-2.1.281-feedback-survey.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

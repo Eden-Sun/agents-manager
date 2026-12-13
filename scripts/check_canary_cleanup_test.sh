@@ -7,7 +7,7 @@ trap '/bin/rm -rf "$tmp"' EXIT
 fx="$tmp/repo"
 canary_tmp="$tmp/t"
 mkdir -p "$fx/scripts/ops" "$fx/bin" "$canary_tmp"
-cp "$ROOT/scripts/check.sh" "$fx/scripts/"
+cp "$ROOT/scripts/check.sh" "$ROOT/scripts/race-shards.sh" "$fx/scripts/"
 cp "$ROOT/scripts/ops/lint-shell-vars.sh" "$ROOT/scripts/ops/destructive-canary.sh" "$ROOT/scripts/ops/ops-jobs.sh" "$fx/scripts/ops/"
 printf '# empty\n' >"$fx/scripts/ops/canary-baseline.tsv"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/bun"

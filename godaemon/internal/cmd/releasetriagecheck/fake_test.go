@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const fixtureDir = "../../../../crates/am-base/src/release_triage/fixtures/"
+const fixtureDir = "testdata/"
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()

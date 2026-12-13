@@ -311,16 +311,6 @@ func TestASuggestionAcceptorNeedsItsCollaborators(t *testing.T) {
 	eq(t, errors.Is(err, ErrMissingDeps), true)
 }
 
-func TestDraftAndSuggestionSQLMatchesRust(t *testing.T) {
-	t.Parallel()
-	draft := rustSource(t, rustDir+"composer_draft.rs")
-	for _, q := range []string{draftTurnSQL, draftMsgSQL, strings.TrimPrefix(unknownSQL, "SELECT id ")} {
-		requireSQL(t, draft, q)
-	}
-	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/db.rs"), setPaneTypedSQL)
-	requireSQL(t, rustSource(t, rustDir+"suggestion.rs"), suggestionCridSQL)
-}
-
 func closedStore(t *testing.T) *db.CoreStore {
 	t.Helper()
 	_, path := shadowStore(t, "")

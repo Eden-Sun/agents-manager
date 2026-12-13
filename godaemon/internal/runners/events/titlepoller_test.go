@@ -2,9 +2,7 @@ package events
 
 import (
 	"context"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -76,19 +74,12 @@ func TestTitlePollerWaitsOnePeriodBeforeTheFirstRoundAndStopsWithItsContext(t *t
 	}
 }
 
-func TestTitlePollerRefusesAMissingDependencyAndKeepsTheRustPeriod(t *testing.T) {
+func TestTitlePollerRefusesAMissingDependencyAndKeepsTheFourSecondPeriod(t *testing.T) {
 	t.Parallel()
 	if _, err := NewTitlePoller(TitleDeps{}); err == nil {
 		t.Fatal("a title poller without dependencies must be refused")
 	}
-	src, err := os.ReadFile("../../../../daemon/src/runners/events.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), "const TITLE_POLL: std::time::Duration = std::time::Duration::from_secs(4);") || TitlePollEvery != 4*time.Second {
-		t.Fatal("the title poll period must stay at the Rust value of 4 seconds")
-	}
-	if !strings.Contains(string(src), `spawn_periodic(&app, "title poller", TITLE_POLL, TITLE_POLL,`) {
-		t.Fatal("Rust no longer waits one period before the first title round; revisit TitlePoller.Run")
+	if TitlePollEvery != 4*time.Second {
+		t.Fatal("the title poll period must stay at 4 seconds")
 	}
 }

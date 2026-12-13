@@ -2,7 +2,6 @@ package reconcile
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -79,15 +78,5 @@ func TestSideClearsTheShellDraftAndForgetsTheLiveVerdict(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("clearing an already empty draft emits nothing: %d", n)
-	}
-}
-
-func TestPanesFingerprintSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	src := readRustSource(t, "../../../../daemon/src/panes.rs")
-	if !strings.Contains(src, `"`+collapseSpace(sqlPanesFingerprint)+`"`) {
-		t.Errorf("sqlPanesFingerprint is not verbatim in panes.rs")
-	}
-	if !strings.Contains(src, `app.emit("panes_changed", json!({"host": host}))`) {
-		t.Error("the panes_changed payload drifted")
 	}
 }

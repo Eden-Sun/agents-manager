@@ -8,6 +8,10 @@ cd "$ROOT"
 
 step() { printf '\n==> %s\n' "$*"; }
 
+if [ -f "$ROOT/scripts/race-shards.sh" ]; then
+    . "$ROOT/scripts/race-shards.sh"
+fi
+
 TEMPORARY_WEB_DIST_STUB=0
 CANARY_DIR=""
 cleanup_temporary_web_dist_stub() {
@@ -496,7 +500,11 @@ check_go() {
         if [ -n "$t" ]; then targets+=("$t"); fi
     done <<<"$pkgs"
     step "go: go test -race -count=1 ${targets[*]}"
-    gorun go test -race -count=1 "${targets[@]}"
+    if ! declare -F run_go_race_tests >/dev/null 2>&1; then
+        echo "go: 缺 scripts/race-shards.sh（race 分片函式），拒絕以未分片的方式跑 go test" >&2
+        return 2
+    fi
+    run_go_race_tests "${targets[@]}"
 }
 
 check_fmt() {

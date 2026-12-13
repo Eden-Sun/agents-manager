@@ -12,31 +12,17 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
 
-const rustHerdrShimSource = "../../../crates/am-base/src/herdr_shim.rs"
-
-func rustShimSHLiteral(t *testing.T) string {
+func herdrShimFixture(t *testing.T) string {
 	t.Helper()
-	src, err := os.ReadFile(rustHerdrShimSource)
+	b, err := os.ReadFile(filepath.Join("testdata", "herdr_shim_sh.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const open = `pub const SHIM_SH: &str = r##"`
-	const closer = `"##;`
-	s := string(src)
-	start := strings.Index(s, open)
-	if start < 0 {
-		t.Fatal("SHIM_SH literal not found in herdr_shim.rs")
-	}
-	start += len(open)
-	end := strings.Index(s[start:], closer)
-	if end < 0 {
-		t.Fatal("SHIM_SH literal end not found in herdr_shim.rs")
-	}
-	return s[start : start+end]
+	return string(b)
 }
 
 func TestHerdrShimMatchesRustSourceLiteral(t *testing.T) {
-	if got, want := HerdrShim(), rustShimSHLiteral(t); got != want {
+	if got, want := HerdrShim(), herdrShimFixture(t); got != want {
 		t.Fatalf("embedded herdr shim drifted from crates/am-base/src/herdr_shim.rs SHIM_SH (len %d vs %d)", len(got), len(want))
 	}
 }

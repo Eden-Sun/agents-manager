@@ -3,9 +3,7 @@ package claudesessionwatch
 import (
 	"context"
 	"errors"
-	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -273,55 +271,10 @@ func TestPreflightIsSilentWhenTheIdentityIsFineOrGetsFixedAndWarnsWhenItCannot(t
 	}
 }
 
-func rustSource(t *testing.T) string {
-	t.Helper()
-	raw, err := os.ReadFile("../../../daemon/src/claude_session_watch.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
-func TestSQLTextsAndConstantsMatchTheRustSourceVerbatim(t *testing.T) {
+func TestWatcherConstants(t *testing.T) {
 	t.Parallel()
-	src := rustSource(t)
-	joined := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(src, "")
-	if !strings.Contains(joined, `"`+sqlStuckRuns+`"`) {
-		t.Fatalf("stuck_runs SQL drifted from Rust:\n%s", sqlStuckRuns)
-	}
-	for _, want := range []string{
-		"pub const SWEEP: Duration = Duration::from_secs(300);",
-		"pub const NO_SESSION_AFTER: Duration = Duration::from_secs(180);",
-		"pub const RETRY_AFTER: Duration = Duration::from_secs(3600);",
-		"const EXEC_TIMEOUT: Duration = Duration::from_secs(40);",
-		`pub const HOOK_MARK: &str = "herdr-agent-state";`,
-		`"claude session watcher", SWEEP, Duration::from_secs(90),`,
-		`"ops_alert:daemon:claude_child_no_session:{}"`,
-		`"ops_alert:daemon:claude_identity_hook_install_failed:{}:{}"`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust no longer contains %s", want)
-		}
-	}
 	if Sweep != 300*time.Second || FirstSweep != 90*time.Second || NoSessionAfter != 180*time.Second || RetryAfter != time.Hour || ExecTimeout != 40*time.Second || HookMark != "herdr-agent-state" {
-		t.Fatal("a constant drifted from the Rust value")
-	}
-	texts := map[string]string{
-		"{} 的 claude config 目錄 {} 缺 herdr 的 SessionStart hook（{HOOK_MARK}），daemon 自動補裝失敗：{why}。用這個身分開的 claude 子 agent 綁不到 session、回合只能靠畫面快照（completed_fallback）。": "",
-		"在 {} 上手動跑 `{}`，確認 settings.json 的 hooks.SessionStart 有 {HOOK_MARK}。daemon 約 1 小時後會再試一次。":                                                                 "",
-		"原因：身分目錄 {} 缺 herdr 的 SessionStart hook（{HOOK_MARK}），自動補裝失敗：{why}。手動補裝：`{}`":                                                                              "",
-		"身分目錄 {} 缺 hook，daemon 剛補裝好；這顆要重開才會綁上 session":                                                                                                            "",
-		"身分目錄的 herdr hook 在；查 `herdr agent get` 的 agent_session、`herdr integration status` 是不是過期":                                                                 "",
-		"claude 子 agent `{}`（{}，身分 {}）已經在跑超過 {} 秒，還是沒有 session 登記：讀不到對話檔，每個回合都只能靠畫面快照。{cause}":                                                                    "",
-		"hook 到位後這顆 agent 要重開（/exit 後 `herdr agent start … -- --resume <session>`）才會綁上 session。":                                                                  "",
-		"身分目錄 {} 缺 herdr 的 SessionStart hook（{HOOK_MARK}），啟動前自動補裝失敗：{why}。這顆 claude 不會有 session（讀不到對話檔、回合只能靠畫面快照）。手動補裝：`{}`":                                      "",
-		"herdr integration install 回報成功，但 settings.json 仍沒有 SessionStart hook":                                                                                    "",
-		"裝完重讀 settings.json 失敗：{e}": "",
-	}
-	for want := range texts {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust wording changed, update the Go text: %s", want)
-		}
+		t.Fatal("a watcher constant changed")
 	}
 }
 

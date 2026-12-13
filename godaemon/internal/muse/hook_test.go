@@ -18,11 +18,11 @@ const (
 	prompt  = "Use your request_user_input tool to ask me: red or blue? Do nothing else."
 	noTurn  = "01a265dc-0000-7000-8000-000000000000"
 
-	stopFixture        = "../../../crates/am-base/tests/fixtures/muse/stop.json"
-	startFixture       = "../../../crates/am-base/tests/fixtures/muse/session_start.json"
-	submitFixture      = "../../../crates/am-base/tests/fixtures/muse/user_prompt_submit.json"
-	postLLMCallFixture = "../../../crates/am-base/tests/fixtures/muse/post_llm_call.json"
-	sessionLogFixture  = "../../../crates/am-base/tests/fixtures/muse/session.jsonl"
+	stopFixture        = "testdata/stop.json"
+	startFixture       = "testdata/session_start.json"
+	submitFixture      = "testdata/user_prompt_submit.json"
+	postLLMCallFixture = "testdata/post_llm_call.json"
+	sessionLogFixture  = "testdata/session.jsonl"
 )
 
 func parsed(t *testing.T, text string) map[string]any {
@@ -72,7 +72,7 @@ func TestHookArgsPointAtTheHooksFile(t *testing.T) {
 }
 
 func TestNormalizeAliasesTurnIDAsPromptIDAndIsIdempotent(t *testing.T) {
-	p := parsed(t, readRepoFile(t, stopFixture))
+	p := parsed(t, readTestFile(t, stopFixture))
 	Normalize(p)
 	if p["prompt_id"] != turn {
 		t.Fatal(p)
@@ -82,7 +82,7 @@ func TestNormalizeAliasesTurnIDAsPromptIDAndIsIdempotent(t *testing.T) {
 	if !reflect.DeepEqual(p, once) {
 		t.Errorf("%v, want %v", p, once)
 	}
-	s := parsed(t, readRepoFile(t, startFixture))
+	s := parsed(t, readTestFile(t, startFixture))
 	Normalize(s)
 	if _, ok := s["prompt_id"]; ok {
 		t.Error("an event without a turn must not get a prompt_id")
@@ -90,7 +90,7 @@ func TestNormalizeAliasesTurnIDAsPromptIDAndIsIdempotent(t *testing.T) {
 }
 
 func TestNormalizeKeepsOnlyUsageAndModelOfAnLLMCall(t *testing.T) {
-	p := parsed(t, readRepoFile(t, postLLMCallFixture))
+	p := parsed(t, readTestFile(t, postLLMCallFixture))
 	if p["messages"] == nil || p["options"] == nil {
 		t.Fatal("the fixture lost the fields this test drops")
 	}
@@ -142,7 +142,7 @@ func TestDataDirPrefersAnAbsoluteXDGDataHome(t *testing.T) {
 }
 
 func TestPromptOfTurnReadsTheStartedRecordOfThatRunOnly(t *testing.T) {
-	text := readRepoFile(t, sessionLogFixture)
+	text := readTestFile(t, sessionLogFixture)
 	for _, tail := range []string{text, "ord\":1}}\n" + text} {
 		if got, ok := PromptOfTurn(tail, turn); !ok || got != prompt {
 			t.Errorf("%q %v", got, ok)
@@ -167,7 +167,7 @@ func museDirWithLog(t *testing.T, day, log string) string {
 }
 
 func TestSessionLogIsFoundUnderItsCreationDayAndRejectsPathTricks(t *testing.T) {
-	dir := museDirWithLog(t, "2026/12/11", readRepoFile(t, sessionLogFixture))
+	dir := museDirWithLog(t, "2026/12/11", readTestFile(t, sessionLogFixture))
 	if err := os.MkdirAll(filepath.Join(dir, "sessions/2026/12/12"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -232,8 +232,8 @@ func TestSessionLogOnlyAcceptsAnIDMadeOfHexDigitsAndDashes(t *testing.T) {
 }
 
 func TestEnrichWithoutAMuseDirNeverReadsTheWorkingDirectory(t *testing.T) {
-	stop := parsed(t, readRepoFile(t, stopFixture))
-	t.Chdir(museDirWithLog(t, "2026/12/11", readRepoFile(t, sessionLogFixture)))
+	stop := parsed(t, readTestFile(t, stopFixture))
+	t.Chdir(museDirWithLog(t, "2026/12/11", readTestFile(t, sessionLogFixture)))
 	Enrich(stop, "")
 	if _, ok := stop[CarriedUserText]; ok {
 		t.Errorf("%v", stop)
@@ -241,18 +241,18 @@ func TestEnrichWithoutAMuseDirNeverReadsTheWorkingDirectory(t *testing.T) {
 }
 
 func TestEnrichCarriesTheUserTextOnStopOnly(t *testing.T) {
-	dir := museDirWithLog(t, "2026/12/11", readRepoFile(t, sessionLogFixture))
-	stop := parsed(t, readRepoFile(t, stopFixture))
+	dir := museDirWithLog(t, "2026/12/11", readTestFile(t, sessionLogFixture))
+	stop := parsed(t, readTestFile(t, stopFixture))
 	Enrich(stop, dir)
 	if stop[CarriedUserText] != prompt || stop["prompt_id"] != turn {
 		t.Errorf("%v", stop)
 	}
-	submit := parsed(t, readRepoFile(t, submitFixture))
+	submit := parsed(t, readTestFile(t, submitFixture))
 	Enrich(submit, dir)
 	if _, ok := submit[CarriedUserText]; ok {
 		t.Error("only Stop carries the user text")
 	}
-	noDir := parsed(t, readRepoFile(t, stopFixture))
+	noDir := parsed(t, readTestFile(t, stopFixture))
 	Enrich(noDir, "")
 	if _, ok := noDir[CarriedUserText]; ok || noDir["prompt_id"] != turn {
 		t.Errorf("%v", noDir)
@@ -277,7 +277,7 @@ func TestEnrichReadsOnlyTheTailOfTheSessionLog(t *testing.T) {
 		{startedLine("first") + startedLine("second"), "second"},
 		{strings.Replace(startedLine("dup"), `"prompt":`, `"prompt":"earlier","prompt":`, 1), "dup"},
 	} {
-		stop := parsed(t, readRepoFile(t, stopFixture))
+		stop := parsed(t, readTestFile(t, stopFixture))
 		Enrich(stop, museDirWithLog(t, "2026/12/11", c.log))
 		if got := stop[CarriedUserText]; got != c.want {
 			t.Errorf("log of %d bytes carried %v, want %v", len(c.log), got, c.want)
@@ -286,12 +286,12 @@ func TestEnrichReadsOnlyTheTailOfTheSessionLog(t *testing.T) {
 }
 
 func TestEnrichLeavesThePayloadAloneWhenTheLogIsMissingOrBroken(t *testing.T) {
-	full := readRepoFile(t, sessionLogFixture)
+	full := readTestFile(t, sessionLogFixture)
 	good := museDirWithLog(t, "2026/12/11", full)
 	for name, c := range map[string]struct{ dir, payload string }{
-		"missing muse dir":   {filepath.Join(good, "nope"), readRepoFile(t, stopFixture)},
-		"empty log":          {museDirWithLog(t, "2026/12/11", ""), readRepoFile(t, stopFixture)},
-		"broken log":         {museDirWithLog(t, "2026/12/11", strings.ReplaceAll(full, "}\n", "\n")), readRepoFile(t, stopFixture)},
+		"missing muse dir":   {filepath.Join(good, "nope"), readTestFile(t, stopFixture)},
+		"empty log":          {museDirWithLog(t, "2026/12/11", ""), readTestFile(t, stopFixture)},
+		"broken log":         {museDirWithLog(t, "2026/12/11", strings.ReplaceAll(full, "}\n", "\n")), readTestFile(t, stopFixture)},
 		"already carried":    {good, `{"hook_event_name":"Stop","session_id":"` + session + `","turn_id":"` + turn + `","prompt_id":"p","agm_user_text":null}`},
 		"no session id":      {good, `{"hook_event_name":"Stop","turn_id":"` + turn + `","prompt_id":"p"}`},
 		"turn id not a text": {good, `{"hook_event_name":"Stop","session_id":"` + session + `","turn_id":7}`},
@@ -314,11 +314,11 @@ func TestEnrichSurvivesAnUnreadableLog(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
 	}
-	dir := museDirWithLog(t, "2026/12/11", readRepoFile(t, sessionLogFixture))
+	dir := museDirWithLog(t, "2026/12/11", readTestFile(t, sessionLogFixture))
 	if err := os.Chmod(filepath.Join(dir, "sessions/2026/12/11", session, "session.jsonl"), 0); err != nil {
 		t.Fatal(err)
 	}
-	stop := parsed(t, readRepoFile(t, stopFixture))
+	stop := parsed(t, readTestFile(t, stopFixture))
 	Enrich(stop, dir)
 	if _, ok := stop[CarriedUserText]; ok || stop["prompt_id"] != turn {
 		t.Errorf("%v", stop)

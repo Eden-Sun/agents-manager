@@ -2,45 +2,13 @@ package herdrshim
 
 import (
 	"os"
-	"regexp"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 )
-
-const rustShimRefreshSource = "../../../crates/am-base/src/shim_refresh.rs"
-
-var (
-	rustPushLiteralRE = regexp.MustCompile(`s\.push_str\("((?:[^"\\]|\\.)*)"\);`)
-	rustFormatLitRE   = regexp.MustCompile(`format!\(\s*"((?:[^"\\]|\\.)*)"`)
-	rustRawLiteralRE  = regexp.MustCompile(`(?s)format!\(\s*r#"(.*?)"#`)
-)
-
-func rustRemoteSyncSection(t *testing.T) string {
-	t.Helper()
-	src, err := os.ReadFile(rustShimRefreshSource)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(src)
-	start := strings.Index(s, "pub fn remote_sync_script(")
-	end := strings.Index(s, "/// 讀 [`remote_sync_script`]")
-	if start < 0 || end < start {
-		t.Fatal("remote_sync_script not found in shim_refresh.rs")
-	}
-	return s[start:end]
-}
-
-func rustStringValue(t *testing.T, lit string) string {
-	t.Helper()
-	v, err := strconv.Unquote(`"` + lit + `"`)
-	if err != nil {
-		t.Fatalf("rust string literal %q: %v", lit, err)
-	}
-	return v
-}
 
 type rustRemoteSyncTemplates struct {
 	prologue []string
@@ -50,26 +18,18 @@ type rustRemoteSyncTemplates struct {
 
 func extractRustRemoteSyncTemplates(t *testing.T) rustRemoteSyncTemplates {
 	t.Helper()
-	sec := rustRemoteSyncSection(t)
-	var out rustRemoteSyncTemplates
-	for _, m := range rustPushLiteralRE.FindAllStringSubmatch(sec, -1) {
-		out.prologue = append(out.prologue, rustStringValue(t, m[1]))
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	fmts := rustFormatLitRE.FindAllStringSubmatch(sec, -1)
-	if len(fmts) != 2 {
-		t.Fatalf("shim_refresh.rs remote_sync_script has %d format! string literals, want 2 (heredoc and length check)", len(fmts))
+	return rustRemoteSyncTemplates{
+		prologue: []string{read("remote_sync_prologue.txt")},
+		heredoc:  read("remote_sync_heredoc.txt"),
+		loop:     read("remote_sync_loop.txt"),
 	}
-	out.heredoc = rustStringValue(t, fmts[0][1])
-	if !strings.Contains(out.heredoc, "AM_SHIM_EOF_{name}") {
-		t.Fatalf("first format! literal is not the heredoc: %q", out.heredoc)
-	}
-	out.heredoc += rustStringValue(t, fmts[1][1])
-	raw := rustRawLiteralRE.FindStringSubmatch(sec)
-	if raw == nil {
-		t.Fatal("loop raw string not found in shim_refresh.rs remote_sync_script")
-	}
-	out.loop = raw[1]
-	return out
 }
 
 func unescapeRustBraces(s string) string {

@@ -19,7 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
 
-const fixtures = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/"
+const fixtures = "testdata/"
 
 const seed = `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');`
 
@@ -491,44 +491,9 @@ func TestAScreenWithoutTheCwdPromptNeverAsksToAnswerIt(t *testing.T) {
 	}
 }
 
-func TestSQLMatchesTheRustSourcesVerbatim(t *testing.T) {
-	base, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mig, err := os.ReadFile("../../../../daemon/src/runners/codex_model_migration.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	consts, err := os.ReadFile("../../../../crates/am-lifecycle/src/codex_model_migration.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		src  []byte
-		want string
-	}{
-		{base, `"` + sqlCASAgentStatus + `"`},
-		{base, `"` + sqlIsCurrentRun + `"`},
-		{mig, `"` + sqlLastMessage + `"`},
-		{mig, "const SETTLE: Duration = Duration::from_millis(800);"},
-		{consts, `"` + WaitingHint + `"`},
-		{consts, `"` + UpdateWaitingHint + `"`},
-		{consts, `"` + RateLimitWaitingHint + `"`},
-		{consts, `"` + HookReviewWaitingHint + `"`},
-		{consts, `"` + ClosedNote + `"`},
-	} {
-		if !strings.Contains(string(c.src), c.want) {
-			t.Errorf("drifted from Rust: %s", c.want)
-		}
-	}
-	for _, d := range []Dialog{Migration, UpdateMenu, RateLimitSwitch, HookReview} {
-		r := d.Reason()
-		if !strings.Contains(string(consts), `code: "`+r.Code+`", text: "`+r.Text+`".into()`) {
-			t.Errorf("reason drifted: %+v", r)
-		}
-	}
+func TestCodexMigrationSettleTime(t *testing.T) {
+	t.Parallel()
 	if Settle != 800*time.Millisecond {
-		t.Fatal(Settle)
+		t.Fatalf("settle = %v", Settle)
 	}
 }

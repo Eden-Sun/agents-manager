@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -373,42 +372,13 @@ func TestSetupWritesThroughTheLocalFSAndCutsThePersonaHeader(t *testing.T) {
 	if err != nil || string(data) != "hello" {
 		t.Fatalf("file = %q, %v", data, err)
 	}
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/setup.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`pub const BOT_NAME: &str = "` + managerBotName + `";`, `app.data_dir().join("supervisor").join(BOT_NAME)`, "am_base::atomic_file::Mode::Exact(0o644)"} {
-		if !strings.Contains(string(src), want) {
-			t.Errorf("setup.rs no longer contains %s", want)
-		}
+	if managerBotName != "AGM" {
+		t.Fatalf("manager bot name = %q", managerBotName)
 	}
 }
 
-func TestTheDefaultsMatchTheRustConfigAndFailoverSources(t *testing.T) {
-	cfgSrc, err := os.ReadFile("../../../../crates/am-config/src/lib.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"fn default_notify_interval_secs() -> u64 {\n    600\n}",
-		"fn default_notify_ack_deadline_secs() -> u64 {\n    1800\n}",
-		"fn default_notify_max_attempts() -> i64 {\n    5\n}",
-		"fn default_host_disconnected_secs() -> u64 {\n    120\n}",
-		"fn default_bot_stopped_secs() -> u64 {\n    300\n}",
-		"fn default_assignment_stalled_secs() -> u64 {\n    7200\n}",
-		"fn default_assignment_queue_wait_secs() -> u64 {\n    1800\n}",
-	} {
-		if !strings.Contains(string(cfgSrc), want) {
-			t.Errorf("am-config no longer contains %q", want)
-		}
-	}
-	failover, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/failover.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(failover), "pub const STALLED_AFTER_SECS: i64 = 1800;") || ApprovalStalledAfterSecs != 1800 {
-		t.Error("STALLED_AFTER_SECS drifted")
-	}
+func TestTheDefaults(t *testing.T) {
+	t.Parallel()
 	c := DefaultSupervisorConfig()
 	if c != (controller.Config{NotifyIntervalSecs: 600, NotifyAckDeadlineSecs: 1800, NotifyMaxAttempts: 5, AssignmentQueueWaitSecs: 1800}) {
 		t.Fatalf("DefaultSupervisorConfig = %+v", c)
@@ -416,6 +386,9 @@ func TestTheDefaultsMatchTheRustConfigAndFailoverSources(t *testing.T) {
 	th := DefaultThresholds()
 	if th.HostDisconnectedSecs != 120 || th.BotStoppedSecs != 300 || th.AssignmentStalledSecs != 7200 || th.NotifyMaxAttempts != 5 || th.ApprovalStalledSecs != 1800 {
 		t.Fatalf("DefaultThresholds = %+v", th)
+	}
+	if ApprovalStalledAfterSecs != 1800 {
+		t.Error("STALLED_AFTER_SECS drifted")
 	}
 }
 

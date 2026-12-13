@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -449,41 +448,10 @@ func (failingInbox) PushFailed(context.Context, db.CoreConn, Intent, string) err
 	return errors.New("inbox down")
 }
 
-func TestSQLIsVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../daemon/src/intents.rs")
-	if err != nil {
-		t.Fatal(err)
+func TestTsSQLNormalizesTheColumn(t *testing.T) {
+	if tsSQL("x") != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', x), x)" {
+		t.Fatal("ts_sql changed")
 	}
-	src := string(b)
-	for name, s := range map[string]string{"sqlGet": sqlGet, "sqlOpenRestart": sqlOpenRestart, "sqlRefreshRestart": sqlRefreshRestart, "sqlSupersede": sqlSupersede,
-		"sqlInsertPending": sqlInsertPending, "sqlInsertDone": sqlInsertDone, "sqlClaim": sqlClaim, "sqlOpenID": sqlOpenID, "sqlInsertClaimed": sqlInsertClaimed,
-		"sqlFinish": sqlFinish, "sqlFail": sqlFail, "sqlAttempts": sqlAttempts, "sqlRequeue": sqlRequeue, "sqlRequeueOwned": sqlRequeueOwned, "sqlOpen": sqlOpen,
-		"sqlSweepEndedTmpl": sqlSweepEndedTmpl, "sqlSweepFailedTmpl": sqlSweepFailedTmpl, "sqlRecent": sqlRecent, "sqlOpenFor": sqlOpenFor} {
-		if !strings.Contains(src, `"`+s+`"`) {
-			t.Errorf("%s drifted from intents.rs", name)
-		}
-	}
-	for _, lit := range []string{"pub const MAX_ATTEMPTS: i64 = 5;", "pub const HARD_TTL_SECS: i64 = 7 * 24 * 3600;", "ago(24 * 3600)", "ago(30 * 24 * 3600)", `"intent_failed"`} {
-		if !strings.Contains(src, lit) && !strings.Contains(read(t, "../../../daemon/src/runners/app_ports_p11.rs"), lit) {
-			t.Errorf("constant %q drifted", lit)
-		}
-	}
-	p11 := read(t, "../../../daemon/src/runners/app_ports_p11.rs")
-	if !strings.Contains(p11, `"{} 沒能補完（已試 {} 次）：{err}。請人工確認 {} 的狀態。"`) || !strings.Contains(p11, `&format!("intent_failed:{}", intent.id)`) {
-		t.Error("inbox payload drifted")
-	}
-	base := read(t, "../../../crates/am-base/src/db.rs")
-	if !strings.Contains(base, `format!("COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', {col}), {col})")`) || tsSQL("x") != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', x), x)" {
-		t.Error("ts_sql drifted")
-	}
-}
-
-func read(t *testing.T, p string) string {
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 func TestPromoteStagingCannotStealOrReversePreservation(t *testing.T) {

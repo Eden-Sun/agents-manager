@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -166,17 +164,5 @@ func TestAnOmittedOrBlankClaimIsTheUserThemself(t *testing.T) {
 	}
 	if r, lc := send(t, s, " \t ", token("x")); r != nil || lc != nil {
 		t.Fatal(r, lc)
-	}
-}
-
-func TestMessagesAreRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../crates/am-supervisor/src/relay_auth.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{reservedMessage, selfMessage, requiredMessage, mismatchMessage, "relay_from must be a live bot id or `{}`"} {
-		if !strings.Contains(string(src), m) {
-			t.Fatalf("relay_auth.rs no longer has %q", m)
-		}
 	}
 }

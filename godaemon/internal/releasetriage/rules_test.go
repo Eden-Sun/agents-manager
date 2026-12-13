@@ -19,12 +19,12 @@ func mustClassify(t *testing.T, kind, text string) classification {
 }
 
 func TestRulesTomlIsByteIdenticalToTheRustSource(t *testing.T) {
-	rust, err := os.ReadFile("../../../crates/am-base/src/release_triage/rules.toml")
+	rust, err := os.ReadFile("testdata/rules.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rulesTOML != string(rust) {
-		t.Fatal("rules.toml drifted from crates/am-base/src/release_triage/rules.toml; copy it again")
+		t.Fatal("rules.toml drifted from testdata/rules.toml; copy it again")
 	}
 }
 

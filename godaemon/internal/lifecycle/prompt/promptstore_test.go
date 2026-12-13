@@ -410,18 +410,6 @@ func TestMaintenanceRefusalFencesGatedButNotControlPlane(t *testing.T) {
 	eq(t, r.Body["reason"], "herdr_updating")
 }
 
-func TestPromptStoreSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"prompt.rs")
-	for _, q := range []string{markClaimSQL, markDeliverySQL, restampTargetSQL, restampClearSQL, restampMsgsSQL, restampBotSQL, restampMoveSQL, restampFinishSQL,
-		rearmScanSQL, rearmScanTailSQL, retractMsgsSQL, retractTurnSQL, answerMsgSQL, answerBotSQL, queueTurnSQL, queueMsgSQL, sameTextSQL, unretractedNote, SendNowNote} {
-		requireSQL(t, src, q)
-	}
-	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/attach.rs"), unbindAttachSQL)
-	ports := rustSource(t, "../../../../crates/am-lifecycle/src/send_ports.rs")
-	requireSQL(t, ports, `"`+herdrUpdateRes+`"`)
-}
-
 func TestNewPromptsRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewPrompts(StoreDeps{})

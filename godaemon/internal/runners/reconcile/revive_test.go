@@ -690,42 +690,8 @@ func TestAZeroOrIncompleteReviverFailsClosed(t *testing.T) {
 	}
 }
 
-func TestAutostartReviveMatchesTheRustSourcesVerbatim(t *testing.T) {
-	core := readRustSource(t, "../../../../daemon/src/autostart_revive.rs")
-	runner := readRustSource(t, "../../../../daemon/src/runners/autostart_revive.rs")
-	for name, c := range map[string][2]string{
-		"sqlReviveSlots": {core, sqlReviveSlots}, "sqlReviveLastRun": {core, sqlReviveLastRun},
-		"sqlReviveDecided": {runner, sqlReviveDecided}, "sqlReviveExitWhy": {runner, sqlReviveExitWhy}, "sqlPaneGoneLostBot": {runner, sqlPaneGoneLostBot},
-	} {
-		if !strings.Contains(c[0], `"`+collapseSpace(c[1])+`"`) {
-			t.Errorf("%s is not verbatim in the Rust source: %s", name, c[1])
-		}
-	}
-	for _, s := range []string{
-		`pub(crate) const LOST_REASON: &str = "` + LostReason + `";`,
-		`pub(crate) const PANE_GONE_REASON: &str = "` + PaneGoneReason + `";`,
-		`pub(crate) const MAX_RESTARTS: usize = 3;`,
-		`pub(crate) const WINDOW: Duration = Duration::from_secs(30 * 60);`,
-		`exit_reason.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()`,
-		`bot.deleted_at.is_some() || bot.autostart != 1 || bot.managed_by == "child"`,
-	} {
-		if !strings.Contains(core, collapseSpace(s)) {
-			t.Errorf("autostart_revive.rs drifted: %s", s)
-		}
-	}
-	for _, s := range []string{
-		`const PANE_GONE_LOOKBACK_SECS: i64 = 30 * 60;`,
-		`const PANE_GONE_SWEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(30);`,
-		`format!("bot_lost:{}:{}", bot.id, l.run_id)`,
-		`"bot_id": bot.id, "name": bot.name, "host": host, "lost_run_id": l.run_id,`,
-		`"outcome": outcome, "error": error,`,
-		`("backoff", None)`, `("restarted", None)`, `("failed", Some(format!("{e:?}")))`,
-		`"bot_lost", None, Some(&bot.id), None, &payload`,
-	} {
-		if !strings.Contains(runner, collapseSpace(s)) {
-			t.Errorf("runners/autostart_revive.rs drifted: %s", s)
-		}
-	}
+func TestReviveConstantsAndSlug(t *testing.T) {
+	t.Parallel()
 	if ReviveMaxRestarts != 3 || reviveWindowSecs != 1800 || paneGoneLookbackSecs != 1800 || paneGoneSweepEvery != 30*time.Second {
 		t.Error("revive constants drifted")
 	}

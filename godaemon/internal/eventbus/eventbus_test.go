@@ -5,12 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"regexp"
-	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -61,52 +56,6 @@ func TestFramesMatchTheRustFixture(t *testing.T) {
 	}
 	if len(f.Cases) == 0 || string(PingFrame()) != f.Ping || string(ResyncFrame(bus.CurrentSeq())) != f.Resync {
 		t.Fatalf("control frames: %s %s", PingFrame(), ResyncFrame(bus.CurrentSeq()))
-	}
-}
-
-func TestKindsMatchRustEmitSites(t *testing.T) {
-	root := filepath.Join("..", "..", "..")
-	dirs, err := filepath.Glob(filepath.Join(root, "crates", "*", "src"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dirs = append(dirs, filepath.Join(root, "daemon", "src"))
-	call := regexp.MustCompile(`\b(?:emit|emit_lifecycle_event|emit_object)\(\s*(?:[^"(),]*(?:\([^()]*\))?,\s*)?"([a-z][a-z0-9_]*)"`)
-	var all strings.Builder
-	emitted := map[string]string{}
-	for _, dir := range dirs {
-		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".rs") {
-				return err
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			all.Write(raw)
-			if strings.Contains(path, "test") {
-				return nil
-			}
-			body, _, _ := strings.Cut(string(raw), "\n#[cfg(test)]\nmod ")
-			for _, m := range call.FindAllStringSubmatch(body, -1) {
-				emitted[m[1]] = path
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	for kind, path := range emitted {
-		if !slices.Contains(Kinds, kind) {
-			t.Errorf("Rust emits %q (%s) but eventbus.Kinds lacks it", kind, path)
-		}
-	}
-	source := all.String()
-	for _, kind := range Kinds {
-		if !strings.Contains(source, `"`+kind+`"`) {
-			t.Errorf("eventbus.Kinds has %q which no Rust source mentions", kind)
-		}
 	}
 }
 

@@ -1,0 +1,22 @@
+
+ba_find() {
+  for ba_c in "$(command -v "$1" 2>/dev/null)" "$HOME/.bun/bin/$1" "$HOME/.local/bin/$1" "/opt/homebrew/bin/$1" "/usr/local/bin/$1" "$HOME/.cargo/bin/$1" "/usr/bin/$1" "/bin/$1"; do
+    case "$ba_c" in /*) if [ -x "$ba_c" ]; then printf '%s' "$ba_c"; return 0; fi ;; esac
+  done
+  return 1
+}
+ba_install() {
+  ba_i=$1
+  ba_tl=$2
+  if [ "$ba_stop" = 1 ]; then ba_key "$ba_i" "skipped aborted"; return; fi
+  if ba_find "$ba_tl" >/dev/null; then ba_key "$ba_i" present; return; fi
+  PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+  export PATH
+  case "$3" in
+    brew\ *) command -v brew >/dev/null 2>&1 || { ba_key "$ba_i" "skipped no_brew"; return; } ;;
+  esac
+  /bin/sh -c "$3" </dev/null >/dev/null 2>&1 || { ba_key "$ba_i" "skipped install_failed"; return; }
+  ba_pt=$(ba_find "$ba_tl") || { ba_key "$ba_i" "skipped install_failed"; return; }
+  "$ba_pt" --version </dev/null >/dev/null 2>&1 || { ba_key "$ba_i" "skipped version_check_failed"; return; }
+  ba_key "$ba_i" applied
+}

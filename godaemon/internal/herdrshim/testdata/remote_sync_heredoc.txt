@@ -1,0 +1,3 @@
+cat > "$T/{name}" <<'AM_SHIM_EOF_{name}'
+{content}AM_SHIM_EOF_{name}
+[ "$(wc -c < "$T/{name}" | tr -d ' ')" = {len} ] || {{ echo AM_SHIM_SYNC_FAILED truncated {name}; exit 1; }}

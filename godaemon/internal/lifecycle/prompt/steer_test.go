@@ -406,14 +406,6 @@ func TestSteerTextHashCoversTheReplyQuote(t *testing.T) {
 	eq(t, SteerTextHash("a", nil), "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb")
 }
 
-func TestSteerSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"codex_steer.rs")
-	for _, s := range []string{pruneSteersSQL, loadSteerSQL, openSteerSQL, recordSteerSQL, forgetSteerSQL, steerMessageSQL, steerReusedMsg, steerUnsavedMsg, steerUnboundMsg} {
-		requireSQL(t, src, s)
-	}
-}
-
 func TestNewSteererRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewSteerer(SteerDeps{})

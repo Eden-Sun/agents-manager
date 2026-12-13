@@ -2,8 +2,6 @@ package supervisorinbox
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -120,23 +118,18 @@ func TestOpsAlertPayloadMatchesHandWrittenShapes(t *testing.T) {
 	}
 }
 
-func TestStatesMatchRustSource(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "crates", "am-base", "src", "supervisor_inbox.rs"))
-	if err != nil {
-		t.Fatal(err)
+func TestStates(t *testing.T) {
+	if SupervisorID != "AGM" {
+		t.Fatal("SUPERVISOR_ID changed")
 	}
-	src := string(raw)
-	if !strings.Contains(src, `pub const SUPERVISOR_ID: &str = "`+SupervisorID+`";`) {
-		t.Fatal("SUPERVISOR_ID drifted from Rust")
+	if got := ExecutingStates; len(got) != 3 || got[0] != "queued" || got[1] != "delivered" || got[2] != "unknown" {
+		t.Fatalf("EXECUTING_STATES changed: %v", got)
 	}
-	for name, list := range map[string][]string{"EXECUTING_STATES": ExecutingStates, "OPEN_STATES": OpenStates, "STALLED_STATES": StalledStates} {
-		quoted := make([]string, len(list))
-		for i, s := range list {
-			quoted[i] = `"` + s + `"`
-		}
-		if want := "[" + strings.Join(quoted, ", ") + "]"; !strings.Contains(src, want) {
-			t.Fatalf("%s drifted from Rust: want %s in supervisor_inbox.rs", name, want)
-		}
+	if got := OpenStates; len(got) != 6 || got[3] != "awaiting_review" || got[4] != "blocked" || got[5] != "quota_blocked" {
+		t.Fatalf("OPEN_STATES changed: %v", got)
+	}
+	if got := StalledStates; len(got) != 4 || got[3] != "awaiting_review" {
+		t.Fatalf("STALLED_STATES changed: %v", got)
 	}
 }
 

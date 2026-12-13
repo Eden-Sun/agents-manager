@@ -1,7 +1,6 @@
 package codexupdate
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -217,24 +216,8 @@ func TestAnUnreadableDiskDoesNotTurnAnInstalledNoticeBackIntoNeedsInstall(t *tes
 	}
 }
 
-func TestNoticeWordingMatchesTheRustSource(t *testing.T) {
+func TestNoticeWording(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../crates/am-base/src/codex_update.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	for _, want := range []string{
-		`pub const NOTICE_PREFIX: &str = "codex 有新版";`,
-		`format!("{NOTICE_PREFIX} {f} → {to}，需安裝後重啟")`,
-		`format!("{NOTICE_PREFIX} {to}，需安裝後重啟")`,
-		`format!("{NOTICE_PREFIX} {}（這個 run 跑的是 {running}），已安裝，重啟套用"`,
-		`format!("{NOTICE_PREFIX} {}，已安裝，重啟套用", p.to)`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust wording changed, update the Go text: %s", want)
-		}
-	}
 	if NoticePrefix != "codex 有新版" {
 		t.Fatal("notice prefix drifted")
 	}

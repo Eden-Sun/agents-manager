@@ -3,8 +3,6 @@ package core
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -208,24 +206,17 @@ func TestRelayRequestRowsCarryEveryRustField(t *testing.T) {
 }
 
 func TestRelayRequestsSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(string(src), "")
-	for _, q := range []string{`let via_chain = "` + relayViaChain + `";`,
-		`"` + strings.TrimSuffix(relayRowsHead, "WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND "),
-		"WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND {via_chain}" + relayRowsFrom + "{via_chain}" + relayRowsTo + "{}" + relayRowsTail + `",`} {
-		if !strings.Contains(s, q) {
-			t.Fatalf("api.rs no longer has %q", q)
+	for name, drifted := range map[string]bool{
+		"via_chain":   relayViaChain != "EXISTS(SELECT 1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE c.child_id=r.id AND p.from_bot_id=?)",
+		"rows_head":   relayRowsHead != "WITH RECURSIVE chain(child_id,anc_id,depth) AS (SELECT id,origin_request_id,1 FROM relay_requests WHERE origin_request_id IS NOT NULL UNION ALL SELECT c.child_id,p.origin_request_id,c.depth+1 FROM chain c JOIN relay_requests p ON p.id=c.anc_id WHERE p.origin_request_id IS NOT NULL AND c.depth<3) SELECT r.id,r.from_bot_id,r.to_bot_id,r.to_run_id,r.to_turn_id,r.state,r.created_at,r.answered_at,r.notified_at,r.notice_turn_id,r.processed_at,r.attempts,r.error,r.redirected_from,r.cluster,r.prompt_text,t.created_at AS turn_created_at,t.status AS turn_status,rn.agent_status AS run_agent_status,(SELECT p.from_bot_id FROM relay_requests p WHERE p.id=r.origin_request_id) AS origin_from_bot_id FROM relay_requests r LEFT JOIN turns t ON t.id=r.to_turn_id LEFT JOIN runs rn ON rn.id=r.to_run_id WHERE (? IS NULL OR r.from_bot_id=? OR r.to_bot_id=? OR (?=1 AND ",
+		"rows_from":   relayRowsFrom != ")) AND (? IS NULL OR r.from_bot_id=? OR (?=1 AND ",
+		"rows_to":     relayRowsTo != ")) AND (? IS NULL OR r.to_bot_id=?) AND (?=0 OR r.state IN ('pending','delivered')) AND (?=0 OR (r.state IN ('pending','delivered') OR (r.state='notified' AND ",
+		"rows_tail":   relayRowsTail != ">=?))) ORDER BY r.created_at DESC",
+		"notified_ts": relayNotifiedTS != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r.notified_at), r.notified_at)",
+	} {
+		if drifted {
+			t.Fatalf("%s drifted", name)
 		}
-	}
-	ts, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(ts), `format!("COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', {col}), {col})")`) || relayNotifiedTS != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', r.notified_at), r.notified_at)" {
-		t.Fatal("ts_sql changed")
 	}
 }
 

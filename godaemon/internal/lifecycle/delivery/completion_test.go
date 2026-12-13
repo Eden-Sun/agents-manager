@@ -142,7 +142,7 @@ func (c *countingTypist) ReadStyled(ctx context.Context, pane, source string, li
 }
 
 func TestServicesDismissCodexCompletionSendsNoEscapeIntoAPromptDialog(t *testing.T) {
-	screen := rustFixture(t, "codex-0.171.0-workspace-approval.txt") + "\nno matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
+	screen := fixture(t, "codex-0.171.0-workspace-approval.txt") + "\nno matches\n\n  enter insert · esc close\n\n" + codexCompletionDraftScreen
 	if !codexDialogOpen(screen) || !CodexCompletionOpen(screen) || !ComposerStillHolds("codex", screen, codexCompletionDraft) {
 		t.Fatal("fixture: the menu is open over our draft while the approval dialog is also on screen")
 	}

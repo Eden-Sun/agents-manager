@@ -1,0 +1,18 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · API Usage Billing
+ ▝▝   ▝▝   /home/user/work
+❯ /clear
+❯ please run ASK now
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Color
+Which color?
+❯ 1. Red
+     warm
+  2. Blue
+     cool
+  3. Green
+     fresh
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+Enter to select · ↑/↓ to navigate · Esc to cancel

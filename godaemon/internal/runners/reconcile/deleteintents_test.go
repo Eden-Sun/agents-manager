@@ -612,41 +612,8 @@ func TestAZeroOrIncompleteDeleteRecoveryFailsClosed(t *testing.T) {
 	}
 }
 
-func TestDeleteIntentRecoveryMatchesTheRustSourcesVerbatim(t *testing.T) {
-	src := readRustSource(t, "../../../../daemon/src/delete_intents.rs")
-	for _, s := range []string{
-		"const DELETE_INTENT_TTL_SECS: i64 = 60 * 60;",
-		`format!("cannot record the {kind} intent: {e:#}")`,
-		`(i.kind == "delete_bot" || i.kind == "delete_project") && i.host == host`,
-		`format!("cannot inspect an unclaimed intent: {e:#}")`,
-		`format!("cannot claim the intent: {e:#}")`,
-		`format!("cannot read the intent: {e:#}")`,
-		`format!("unknown delete intent kind {other}")`,
-		`format!("{why}（且記不下失敗：{e:#}）")`,
-		`format!("{why}（且記不下失敗：{e:#}；改寫回 pending 也失敗：{e2:#}）")`,
-		`format!("invalid delete intent payload: {e}")`,
-		`"delete intent has no bot snapshot array"`,
-		`"delete intent bot snapshot has no string id"`,
-		`"delete intent bot snapshot has no string managed_by"`,
-		`"the bot is gone from config.toml but its soft delete is not projected yet"`,
-		`"the project is gone from config.toml but its soft delete is not projected yet"`,
-		`"` + whyNeverDecided + `"`,
-		`format!("bot:{b}")`,
-		`format!("group:{project_id}")`,
-		`format!("cannot revoke bot share {parent}: {e}")`,
-		`format!("cannot revoke child share {cid}: {e}")`,
-		`format!("cannot revoke project shares: {e}")`,
-		`format!("cannot soft-delete child {cid}: {e}")`,
-		`format!("cannot soft-delete child {bid}: {e}")`,
-		`format!("user bot {bid} is not soft-deleted yet (projection pending)")`,
-		`if b.managed_by != "child" && !in_config_bot(app, &parent).await {`,
-		`app.emit("bot_changed", json!({"bot_id": cid})).await;`,
-		`app.emit("project_changed", json!({"project_id": project_id})).await;`,
-	} {
-		if !strings.Contains(src, collapseSpace(s)) {
-			t.Errorf("delete_intents.rs drifted: %s", s)
-		}
-	}
+func TestDeleteIntentTTL(t *testing.T) {
+	t.Parallel()
 	if DeleteIntentTTLSecs != 3600 {
 		t.Error("TTL drifted")
 	}

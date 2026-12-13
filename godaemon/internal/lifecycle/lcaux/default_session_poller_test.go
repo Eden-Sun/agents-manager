@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -82,34 +80,8 @@ func TestDefaultSessionPollLogsAFailureOnceUntilItChanges(t *testing.T) {
 	step(errors.New("db locked"), defaultSessionPollWarn)
 }
 
-func TestDefaultSessionPollerMatchesRustSource(t *testing.T) {
-	b, err := os.ReadFile("../../../../daemon/src/runners/default_session.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
+func TestDefaultSessionPollIntervalPinned(t *testing.T) {
 	if DefaultSessionPollInterval != 8*time.Second {
 		t.Fatal("interval drifted")
-	}
-	for _, lit := range []string{
-		`const POLL_INTERVAL: Duration = Duration::from_secs(8);`,
-		`crate::background_loop::spawn_restartable(&app, "default session poller", {`,
-		`_ = shutdown.cancelled() => return,
-                _ = tokio::time::sleep(POLL_INTERVAL) => {}`,
-		`if session_absent(&e) {
-                    tracing::debug!(session = SESSION, error = %format!("{e:#}"), "default session not running");
-                    continue;
-                }`,
-		`if last_error.as_deref() != Some(message.as_str()) {
-                    tracing::warn!(session = SESSION, error = %message, "default session poll failed");
-                    last_error = Some(message);
-                }`,
-		`} else {
-                last_error = None;
-            }`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("default_session.rs drifted: %s", lit)
-		}
 	}
 }

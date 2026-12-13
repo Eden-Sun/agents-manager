@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -429,116 +428,118 @@ func TestUnknownKeysInsideTypedSectionsAreStillReported(t *testing.T) {
 	}
 }
 
-func rustSource(t *testing.T) func([]byte, error) string {
-	return func(b []byte, err error) string {
-		t.Helper()
+func TestSectionDefaultsMatchRust(t *testing.T) {
+	s, p, ct, c, b := DefaultSupervisorCfg(), DefaultPanesCfg(), DefaultChangelogTranslateCfg(), defaultClaudeAPICfg(), DefaultAPIBotCfg()
+	for fn, tc := range map[string]struct {
+		got  any
+		want string
+	}{
+		"default_notify_interval_secs":       {got: s.NotifyIntervalSecs, want: `600`},
+		"default_notify_ack_deadline_secs":   {got: s.NotifyAckDeadlineSecs, want: `1800`},
+		"default_notify_max_attempts":        {got: s.NotifyMaxAttempts, want: `5`},
+		"default_host_disconnected_secs":     {got: s.HostDisconnectedSecs, want: `120`},
+		"default_bot_stopped_secs":           {got: s.BotStoppedSecs, want: `300`},
+		"default_assignment_stalled_secs":    {got: s.AssignmentStalledSecs, want: `7200`},
+		"default_assignment_queue_wait_secs": {got: s.AssignmentQueueWaitSecs, want: `1800`},
+		"default_responder_batch_secs":       {got: s.ResponderBatchSecs, want: `15`},
+		"default_responder_max_backoff_secs": {got: s.ResponderMaxBackoffSecs, want: `300`},
+		"default_idle_close_secs":            {got: p.IdleCloseSecsRaw, want: `21600`},
+		"default_scratch_name":               {got: `"` + p.ScratchName + `"`, want: `"scratch"`},
+		"default_close_log_lines":            {got: p.CloseLogLines, want: `20`},
+		"default_changelog_auto":             {got: ct.Auto, want: `true`},
+		"default_changelog_key_file":         {got: `"` + ct.KeyFile + `"`, want: `"~/.config/agents-manager/anthropic-api-key"`},
+		"default_changelog_endpoint":         {got: `"` + ct.Endpoint + `"`, want: `"https://api.anthropic.com/v1/messages"`},
+		"default_changelog_model":            {got: `"` + ct.Model + `"`, want: `"claude-haiku-5-5"`},
+		"default_changelog_lang":             {got: `"` + ct.Lang + `"`, want: `"zh-Hant"`},
+		"default_changelog_effort":           {got: `"` + ct.Effort + `"`, want: `"low"`},
+		"default_changelog_max_input_chars":  {got: ct.MaxInputChars, want: `6000`},
+		"default_changelog_max_in_flight":    {got: ct.MaxInFlight, want: `1`},
+		"default_changelog_max_queued":       {got: ct.MaxQueued, want: `1`},
+		"default_changelog_max_per_hour":     {got: ct.MaxPerHour, want: `0`},
+		"default_changelog_max_attempts":     {got: ct.MaxAttempts, want: `3`},
+		"default_claude_api_endpoint":        {got: `"` + c.Endpoint + `"`, want: `"https://api.anthropic.com/v1/messages"`},
+		"default_claude_api_timeout_ms":      {got: c.TimeoutMS, want: `60000`},
+		"default_console_state_file":         {got: `"` + c.ConsoleStateFile + `"`, want: `"~/.config/agents-manager/claude-console-state.json"`},
+	} {
+		if got := strings.ReplaceAll(toText(tc.got), "_", ""); got != tc.want {
+			t.Errorf("%s: got %s, want %s", fn, got, tc.want)
+		}
+	}
+	if c.KeyFile != ct.KeyFile {
+		t.Error("claude_api key file shares the changelog default")
+	}
+	if c.ConsoleBalanceIntervalMinutes != 30 {
+		t.Error("console interval")
+	}
+	for fn, tc := range map[string]struct {
+		got  any
+		want string
+	}{
+		"default_max_api_calls_per_turn":          {got: b.MaxAPICallsPerTurn, want: `20`},
+		"default_max_requests_per_hour":           {got: b.MaxRequestsPerHour, want: `0`},
+		"default_turn_timeout_secs":               {got: b.TurnTimeoutSecs, want: `1800`},
+		"default_max_output_tokens":               {got: b.MaxOutputTokens, want: `8192`},
+		"default_max_checkpoint_bytes":            {got: b.MaxCheckpointBytes, want: `8388608`},
+		"default_command_timeout_secs":            {got: b.CommandTimeoutSecs, want: `60`},
+		"default_max_tool_output_bytes":           {got: b.MaxToolOutputBytes, want: `65536`},
+		"default_compact_at_input_tokens":         {got: b.CompactAtInputTokens, want: `150000`},
+		"default_clear_tool_uses_at_input_tokens": {got: b.ClearToolUsesAtInputTokens, want: `100000`},
+		"default_clear_tool_uses_keep":            {got: b.ClearToolUsesKeep, want: `3`},
+		"default_clear_tool_uses_clear_at_least":  {got: b.ClearToolUsesClearAtLeast, want: `5000`},
+	} {
+		if got := toText(tc.got); got != tc.want {
+			t.Errorf("%s: got %s, want %s", fn, got, tc.want)
+		}
+	}
+	if MinNotifyMaxAttempts != 1 || MinResponderMaxBackoffSecs != 10 || MinIdleCloseSecs != 600 || PreviewProxyPort != 7800 {
+		t.Error("floor constants drifted")
+	}
+	if !reflect.DeepEqual(ClaudeAPIModels, []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}) ||
+		!reflect.DeepEqual(ClaudeAPIEfforts, []string{"low", "medium", "high", "xhigh", "max"}) ||
+		!reflect.DeepEqual(OpenAIUseModels, []string{"gpt-6-luna"}) ||
+		!reflect.DeepEqual(OpenAIUseEfforts, []string{"none", "low", "medium", "high", "xhigh", "max"}) ||
+		!reflect.DeepEqual(OpenAIAPIBotModels, []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"}) ||
+		OpenAIUseDefaultEffort != "low" {
+		t.Error("model lists drifted")
+	}
+	if len(ClaudeAPIUses) != 5 || len(ClaudeAPIGroups) != 3 {
+		t.Error("use/group tables drifted")
+	}
+	if u := ClaudeAPIUses[0]; u.ID != "schedule_outcome" || u.Group != "schedule_outcome" || u.Label != "排程結果分類" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 120 || u.DefaultOn != true {
+		t.Errorf("use %d drifted: %+v", 0, u)
+	}
+	if u := ClaudeAPIUses[1]; u.ID != "changelog_review" || u.Group != "changelog_analysis" || u.Label != "影響分析 changelog" || u.Model != "claude-opus-5-5" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
+		t.Errorf("use %d drifted: %+v", 1, u)
+	}
+	if u := ClaudeAPIUses[2]; u.ID != "release_triage" || u.Group != "changelog_analysis" || u.Label != "上游新版分診" || u.Model != "claude-opus-5-5" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
+		t.Errorf("use %d drifted: %+v", 2, u)
+	}
+	if u := ClaudeAPIUses[3]; u.ID != "message_translate" || u.Group != "translate" || u.Label != "對話訊息翻譯" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 0 || u.DefaultOn != true {
+		t.Errorf("use %d drifted: %+v", 3, u)
+	}
+	if u := ClaudeAPIUses[4]; u.ID != "changelog_translate" || u.Group != "translate" || u.Label != "更新框翻譯" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 0 || u.DefaultOn != false {
+		t.Errorf("use %d drifted: %+v", 4, u)
+	}
+	if g := ClaudeAPIGroups[0]; g.ID != "schedule_outcome" || g.Label != "排程結果分類" || g.Model != "claude-haiku-5-5" || g.Effort != "low" || g.MaxPerHour != 120 || g.DefaultOn != true || g.RetryModel != "" {
+		t.Errorf("group %d drifted: %+v", 0, g)
+	}
+	if g := ClaudeAPIGroups[1]; g.ID != "changelog_analysis" || g.Label != "changelog 影響分析" || g.Model != "claude-opus-5-5" || g.Effort != "low" || g.MaxPerHour != 30 || g.DefaultOn != false || g.RetryModel != "" {
+		t.Errorf("group %d drifted: %+v", 1, g)
+	}
+	if g := ClaudeAPIGroups[2]; g.ID != "translate" || g.Label != "翻譯" || g.Model != "claude-haiku-5-5" || g.Effort != "low" || g.MaxPerHour != 0 || g.DefaultOn != true || g.RetryModel != "claude-sonnet-5-5" {
+		t.Errorf("group %d drifted: %+v", 2, g)
+	}
+	for file, msgs := range map[string][]string{
+		"section_claude_api.go": {"unknown provider `%s`", "retry_model `%s` is an OpenAI model; only the translate group may retry on OpenAI", "bad retry_model `%s`", "provider openai is only available for the translate group", "`%s` is not an approved OpenAI model", "`%s` is not an OpenAI effort", "bad model id `%s`", "bad effort `%s`"},
+	} {
+		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(b)
-	}
-}
-
-func rustDefault(t *testing.T, src, fn string) string {
-	t.Helper()
-	m := regexp.MustCompile(`fn ` + regexp.QuoteMeta(fn) + `\(\) -> [A-Za-z0-9']+ \{\s*([^}]*?)\s*\}`).FindStringSubmatch(src)
-	if m == nil {
-		t.Fatalf("no %s in Rust source", fn)
-	}
-	return strings.TrimSuffix(strings.ReplaceAll(m[1], "_", ""), ".into()")
-}
-
-func TestSectionDefaultsMatchRust(t *testing.T) {
-	lib := rustSource(t)(os.ReadFile("../../../crates/am-config/src/lib.rs"))
-	bot := rustSource(t)(os.ReadFile("../../../crates/am-config/src/api_bot.rs"))
-	s, p, ct, c, b := DefaultSupervisorCfg(), DefaultPanesCfg(), DefaultChangelogTranslateCfg(), defaultClaudeAPICfg(), DefaultAPIBotCfg()
-	for fn, want := range map[string]any{
-		"default_notify_interval_secs": s.NotifyIntervalSecs, "default_notify_ack_deadline_secs": s.NotifyAckDeadlineSecs,
-		"default_notify_max_attempts": s.NotifyMaxAttempts, "default_host_disconnected_secs": s.HostDisconnectedSecs,
-		"default_bot_stopped_secs": s.BotStoppedSecs, "default_assignment_stalled_secs": s.AssignmentStalledSecs,
-		"default_assignment_queue_wait_secs": s.AssignmentQueueWaitSecs, "default_responder_batch_secs": s.ResponderBatchSecs,
-		"default_responder_max_backoff_secs": s.ResponderMaxBackoffSecs,
-		"default_idle_close_secs":            p.IdleCloseSecsRaw, "default_scratch_name": `"` + p.ScratchName + `"`, "default_close_log_lines": p.CloseLogLines,
-		"default_changelog_auto": ct.Auto, "default_changelog_key_file": `"` + ct.KeyFile + `"`, "default_changelog_endpoint": `"` + ct.Endpoint + `"`,
-		"default_changelog_model": `"` + ct.Model + `"`, "default_changelog_lang": `"` + ct.Lang + `"`, "default_changelog_effort": `"` + ct.Effort + `"`,
-		"default_changelog_max_input_chars": ct.MaxInputChars, "default_changelog_max_in_flight": ct.MaxInFlight, "default_changelog_max_queued": ct.MaxQueued,
-		"default_changelog_max_per_hour": ct.MaxPerHour, "default_changelog_max_attempts": ct.MaxAttempts,
-		"default_claude_api_endpoint": `"` + c.Endpoint + `"`, "default_claude_api_timeout_ms": c.TimeoutMS,
-		"default_console_state_file": `"` + c.ConsoleStateFile + `"`,
-	} {
-		if got := rustDefault(t, lib, fn); got != strings.ReplaceAll(toText(want), "_", "") {
-			t.Errorf("%s: Rust %s, Go %v", fn, got, want)
-		}
-	}
-	if rustDefault(t, lib, "default_claude_api_key_file") != "defaultchangelogkeyfile()" || c.KeyFile != ct.KeyFile {
-		t.Error("claude_api key file shares the changelog default")
-	}
-	if !strings.Contains(lib, "fn default_console_balance_interval_minutes() -> u64 {\n    30\n}") || c.ConsoleBalanceIntervalMinutes != 30 {
-		t.Error("console interval")
-	}
-	for fn, want := range map[string]any{
-		"default_max_api_calls_per_turn": b.MaxAPICallsPerTurn, "default_max_requests_per_hour": b.MaxRequestsPerHour,
-		"default_turn_timeout_secs": b.TurnTimeoutSecs, "default_max_output_tokens": b.MaxOutputTokens,
-		"default_max_checkpoint_bytes": b.MaxCheckpointBytes, "default_command_timeout_secs": b.CommandTimeoutSecs,
-		"default_max_tool_output_bytes": b.MaxToolOutputBytes, "default_compact_at_input_tokens": b.CompactAtInputTokens,
-		"default_clear_tool_uses_at_input_tokens": b.ClearToolUsesAtInputTokens, "default_clear_tool_uses_keep": b.ClearToolUsesKeep,
-		"default_clear_tool_uses_clear_at_least": b.ClearToolUsesClearAtLeast,
-	} {
-		if got := rustDefault(t, bot, fn); got != toText(want) {
-			t.Errorf("%s: Rust %s, Go %v", fn, got, want)
-		}
-	}
-	for _, lit := range []string{
-		"pub const MIN_NOTIFY_MAX_ATTEMPTS: i64 = 1;", "pub const MIN_RESPONDER_MAX_BACKOFF_SECS: u64 = 10;", "pub const MIN_IDLE_CLOSE_SECS: u64 = 600;",
-		"pub const PREVIEW_PROXY_PORT: u16 = 7800;",
-		`"[supervisor] notify_max_attempts 太小，改用下限（0／負數＝沒有人會被叫醒）"`,
-		`"[supervisor] responder_max_backoff_secs 太小，改用下限（低於一個 controller tick 觀測不到）"`,
-		`std::env::var("AM_PANE_IDLE_CLOSE_SECS")`,
-		`!rest.contains(['/', '?', '#', '@']) && !rest.contains(char::is_whitespace)`,
-		`pub const CLAUDE_API_MODELS: &[&str] = &["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"];`,
-		`pub const CLAUDE_API_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];`,
-		`pub const OPENAI_USE_MODELS: &[&str] = &["gpt-6-luna"];`,
-		`pub const OPENAI_USE_EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh", "max"];`,
-		`pub const OPENAI_API_BOT_MODELS: &[&str] = &["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"];`,
-		`pub const OPENAI_USE_DEFAULT_EFFORT: &str = "low";`,
-		`ClaudeApiUseDef { id: "schedule_outcome", group: "schedule_outcome", label: "排程結果分類", model: "claude-haiku-5-5", effort: "low", max_per_hour: 120, legacy_section: None, default_on: true, auto_default: None }`,
-		`ClaudeApiUseDef { id: "changelog_review", group: "changelog_analysis", label: "影響分析 changelog", model: "claude-opus-5-5", effort: "low", max_per_hour: 30, legacy_section: None, default_on: false, auto_default: None }`,
-		`ClaudeApiUseDef { id: "release_triage", group: "changelog_analysis", label: "上游新版分診", model: "claude-opus-5-5", effort: "low", max_per_hour: 30, legacy_section: None, default_on: false, auto_default: None }`,
-		`ClaudeApiUseDef { id: "message_translate", group: "translate", label: "對話訊息翻譯", model: "claude-haiku-5-5", effort: "low", max_per_hour: 0, legacy_section: None, default_on: true, auto_default: Some(true) }`,
-		`ClaudeApiUseDef { id: "changelog_translate", group: "translate", label: "更新框翻譯", model: "claude-haiku-5-5", effort: "low", max_per_hour: 0, legacy_section: Some("changelog_translate"), default_on: false, auto_default: None }`,
-		`ClaudeApiGroupDef { id: "schedule_outcome", label: "排程結果分類", members: &["schedule_outcome"], model: "claude-haiku-5-5", effort: "low", max_per_hour: 120, default_on: true, auto_default: None , retry_model: "" }`,
-		`ClaudeApiGroupDef { id: "changelog_analysis", label: "changelog 影響分析", members: &["changelog_review", "release_triage"], model: "claude-opus-5-5", effort: "low", max_per_hour: 30, default_on: false, auto_default: None , retry_model: "" }`,
-		`ClaudeApiGroupDef { id: "translate", label: "翻譯", members: &["message_translate", "changelog_translate"], model: "claude-haiku-5-5", effort: "low", max_per_hour: 0, default_on: true, auto_default: Some(true) , retry_model: "claude-sonnet-5-5" }`,
-	} {
-		if !strings.Contains(lib, lit) {
-			t.Errorf("Rust literal drifted: %s", lit)
-		}
-	}
-	if len(ClaudeAPIUses) != 5 || len(ClaudeAPIGroups) != 3 || strings.Count(lib, "    ClaudeApiUseDef { id:") != 5 || strings.Count(lib, "    ClaudeApiGroupDef { id:") != 3 {
-		t.Error("use/group tables drifted")
-	}
-	for _, lit := range []string{
-		`"max_api_calls_per_turn must be in 1..=64, got {}"`, `"max_requests_per_hour must be 0 (unlimited) or in 1..=10000, got {}"`,
-		`"turn_timeout_secs must be in 1..=3600, got {}"`, `"max_output_tokens must be in 1..=64000, got {}"`,
-		`"max_checkpoint_bytes must be in 1..=8388608, got {}"`, `"command_timeout_secs must be in 1..=300, got {}"`,
-		`"command_timeout_secs ({}) cannot exceed turn_timeout_secs ({})"`, `"max_tool_output_bytes must be in 1..=1048576, got {}"`,
-		`"compact_at_input_tokens must be 0 or in 50000..=900000, got {}"`, `"clear_tool_uses_at_input_tokens must be 0 or in 20000..=900000, got {}"`,
-		`"clear_tool_uses_keep must be in 1..=50, got {}"`, `"clear_tool_uses_clear_at_least must be in 1000..=100000, got {}"`,
-		`"max_turn_cost_microusd must be greater than 0"`, `"max_turn_cost_microusd exceeds maximum allowable limit (i64::MAX): {}"`,
-		`"max_turn_cost_microusd is required when api_bot is enabled"`, `"auto_lower_effort_turn_cost_microusd exceeds maximum allowable limit (i64::MAX): {}"`,
-	} {
-		if !strings.Contains(bot, lit) {
-			t.Errorf("api_bot message drifted: %s", lit)
-		}
-	}
-	for _, lit := range []string{
-		"\"{gid}: unknown provider `{}`\"", "\"{gid}: retry_model `{retry}` is an OpenAI model; only the translate group may retry on OpenAI\"",
-		"\"{gid}: bad retry_model `{retry}`\"", "\"{gid}: provider openai is only available for the translate group\"",
-		"\"{gid}: `{model}` is not an approved OpenAI model\"", "\"{gid}: `{effort}` is not an OpenAI effort\"",
-		"\"{gid}: bad model id `{model}`\"", "\"{gid}: bad effort `{effort}`\"",
-	} {
-		if !strings.Contains(lib, lit) {
-			t.Errorf("group problem message drifted: %s", lit)
+		for _, msg := range msgs {
+			if !strings.Contains(string(raw), msg) {
+				t.Errorf("%s no longer has %q", file, msg)
+			}
 		}
 	}
 }

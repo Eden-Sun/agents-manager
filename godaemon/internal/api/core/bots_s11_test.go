@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -351,35 +350,4 @@ func TestGetTerminalIsScopedToTheCallingBot(t *testing.T) {
 		t.Fatalf("another bot's terminal: %d %s", w.Code, w.Body)
 	}
 	f.wantCalls(t, "client:rp,read:text:w1-9:visible:200,size:w1-9")
-}
-
-func TestS11HandlersMatchRustsSource(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range []string{
-		`.route("/bots/{id}/keep-warm/skip", post(keep_warm_skip_bot))`,
-		`.route("/bots/{id}/compact", post(compact_bot))`,
-		`.route("/bots/{id}/suggestion/accept", post(accept_suggestion))`,
-		`.route("/bots/{id}/terminal", get(get_terminal))`,
-		`Ok(Json(json!({"keep_warm_skip": skip})).into_response())`,
-		`let out = lifecycle::compact(&app, &id, None).await?;`,
-		`require_user(&principal)?;`,
-		`Some(c) => crate::request_id::validate("client_request_id", c)?,`,
-		`None => db::ulid(),`,
-		`let run = db::active_run(&app.db, &id).await.map_err(any_err)?.ok_or_else(|| LcError::NotFound("run".into()))?;`,
-		`let pane = run.pane_id.clone().ok_or_else(|| LcError::NotFound("pane".into()))?;`,
-		`if !["visible", "recent", "recent_unwrapped", "detection"].contains(&source.as_str()) {`,
-		`let lines: u32 = q.get("lines").and_then(|s| s.parse().ok()).unwrap_or(200).clamp(1, 2000);`,
-		`None | Some("text") => false,`,
-		`return Err(LcError::Bad("` + ansiDetectionRefusal + `".into()));`,
-		".ok_or_else(|| LcError::Upstream(format!(\"no Herdr session is available for run `{}`\", run.id)))?;",
-		`"agent_status": run.agent_status,`,
-		`body["format"] = json!("ansi");`,
-	} {
-		if !strings.Contains(string(src), s) {
-			t.Fatalf("api.rs no longer has %q", s)
-		}
-	}
 }

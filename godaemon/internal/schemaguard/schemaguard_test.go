@@ -3,7 +3,6 @@ package schemaguard
 import (
 	"context"
 	"database/sql"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -129,17 +128,31 @@ func TestDeliberateColumnChangeIsCaught(t *testing.T) {
 	}
 }
 
-func TestPinnedMatchesDbRs(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "crates", "am-base", "src", "db.rs"))
-	if err != nil {
-		t.Fatal(err)
+func TestBaseMatchesHistoryLastPin(t *testing.T) {
+	pins := history
+	if len(pins) != 120 || pins[0].Version != 5 || pins[0].Fingerprint != "519fd4f808b8ac5b" {
+		t.Fatalf("history 起點或長度變了：%v", pins[:1])
 	}
-	pins, err := ParseHistory(string(src))
-	if err != nil {
-		t.Fatal(err)
+	for i := 1; i < len(pins); i++ {
+		if pins[i].Version != pins[i-1].Version+1 {
+			t.Fatalf("history 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
+		}
+	}
+	last := pins[len(pins)-1]
+	if last.Version != BaseVersion || last.Fingerprint != BaseFingerprint {
+		t.Fatalf("Go 升級起點要等於凍結歷史的最後一版：history 最後 = (%d, %s)，BaseVersion = (%d, %s)", last.Version, last.Fingerprint, BaseVersion, BaseFingerprint)
+	}
+}
+
+func TestPinnedMatchesHistory(t *testing.T) {
+	pins := History()
+	for i := 1; i < len(pins); i++ {
+		if pins[i].Version != pins[i-1].Version+1 {
+			t.Fatalf("History 的版本號要逐一往上加：%d 後面接了 %d", pins[i-1].Version, pins[i].Version)
+		}
 	}
 	last := pins[len(pins)-1]
 	if last.Version != PinnedVersion || last.Fingerprint != PinnedFingerprint {
-		t.Fatalf("pinned_gen.go is stale: db.rs last = (%d, %s), generated = (%d, %s); run go generate", last.Version, last.Fingerprint, PinnedVersion, PinnedFingerprint)
+		t.Fatalf("pinned_gen.go 過期：History 最後 = (%d, %s)，產生的 = (%d, %s)；請跑 go generate", last.Version, last.Fingerprint, PinnedVersion, PinnedFingerprint)
 	}
 }

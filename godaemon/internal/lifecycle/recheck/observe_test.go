@@ -3,7 +3,6 @@ package recheck
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -439,23 +438,8 @@ func TestHookActivityWinsOverTheScreen(t *testing.T) {
 	wantFinding(t, got, err, TurnOpen, "turn_unconfirmed")
 }
 
-func TestObserveSQLIsTheRustSQLVerbatim(t *testing.T) {
+func TestObserveConstantsPinned(t *testing.T) {
 	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/recheck_status.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, q := range map[string]string{"hook_pending": sqlHookPending, "last_hook": sqlLastHook, "clear_composer_warning_after_delivery": sqlRunOfTurn} {
-		if !strings.Contains(string(src), `"`+q+`"`) {
-			t.Errorf("%s is not verbatim in recheck_status.rs: %s", name, q)
-		}
-	}
-	for _, c := range []string{"const SAMPLE_GAP: Duration = Duration::from_millis(1250);", "const READ_DEADLINE: Duration = Duration::from_secs(20);",
-		`read_styled_snapshot(client, pane, "visible", 200)`, ".take(5)", ".take(160)"} {
-		if !strings.Contains(string(src), c) {
-			t.Errorf("recheck_status.rs drifted: %s", c)
-		}
-	}
 	if SampleGap != 1250*time.Millisecond || ReadDeadline != 20*time.Second {
 		t.Fatal("constants")
 	}

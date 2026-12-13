@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -103,39 +102,8 @@ func TestFetchDoesNotRetryClientErrorsOrOtherFailures(t *testing.T) {
 	}
 }
 
-func TestInstalledVersionScriptAndParsingMatchTheRustSource(t *testing.T) {
+func TestInstalledVersionScriptAndParsing(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../crates/am-base/src/changelog.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	for _, want := range []string{
-		`"{}; printf 'AM_VER=%s\\n' \"$([ -n \"$p\" ] && {} \"$p\" --version 2>/dev/null </dev/null | head -1 | tr -d '\\r')\""`,
-		`pub const HTTP_RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1000)];`,
-		`anyhow!("抓 {what} 失敗：HTTP {}", resp.status())`,
-		`anyhow!("抓 {what} 失敗：{e}")`,
-		`const VERSION_TIMEOUT: Duration = Duration::from_secs(20);`,
-		"anyhow!(\"`{kind} --version` 回了「{}」，看不出版本\", out.trim())",
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust changed, update the Go side: %s", want)
-		}
-	}
-	runner, err := os.ReadFile("../../../daemon/src/runners/upstream_update.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`.user_agent("agents-manager")`,
-		`.timeout(Duration::from_secs(20))`,
-		`anyhow!("{kind} 上游版本回 HTTP {}", response.status())`,
-		`anyhow!("讀 {kind} 上游版本回應失敗：{e}")`,
-	} {
-		if !strings.Contains(string(runner), want) {
-			t.Errorf("Rust changed, update the Go side: %s", want)
-		}
-	}
 	if len(HTTPRetryDelays) != 2 || HTTPRetryDelays[0] != 500*time.Millisecond || HTTPRetryDelays[1] != time.Second || fetchTimeout != 20*time.Second || VersionTimeout != 20*time.Second {
 		t.Fatal("a fetch constant drifted from the Rust value")
 	}

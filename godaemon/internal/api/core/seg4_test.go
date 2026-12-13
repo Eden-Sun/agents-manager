@@ -1,7 +1,6 @@
 package core
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -13,12 +12,8 @@ func (e *coreEnv) add(body string) (map[string]any, error) {
 }
 
 func TestCreateSQLMatchesRustVerbatim(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(api), liveBotNamesSQL) {
-		t.Fatal("live_bot_names SQL drifted")
+	if liveBotNamesSQL != "SELECT name FROM bots WHERE project_id = ? AND deleted_at IS NULL" {
+		t.Fatal("liveBotNamesSQL drifted")
 	}
 }
 

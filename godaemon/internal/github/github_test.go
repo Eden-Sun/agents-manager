@@ -771,33 +771,7 @@ func TestSubmoduleListPreservesGitConfigPaths(t *testing.T) {
 	}
 }
 
-func TestScriptsSQLAndConstantsAreVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../crates/am-base/src/github.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, lit := range []string{
-		`pub const ISSUES_TTL: Duration = Duration::from_secs(120);`,
-		`const GIT_TIMEOUT: Duration = Duration::from_secs(15);`,
-		`const GH_TIMEOUT: Duration = Duration::from_secs(40);`,
-		`const EXCERPT_CHARS: usize = 300;`,
-		`const ERROR_CHARS: usize = 400;`,
-		`pub const CONTENT_NOTICE: &str = "` + ContentNotice + `";`,
-		`pub const PATH_FIX: &str = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH\"\n\
-export NO_COLOR=1\nunset CLICOLOR_FORCE FORCE_COLOR CLICOLOR 2>/dev/null\n";`,
-		`format!("{PATH_FIX}git -C {} remote get-url origin 2>/dev/null", sh_quote(path))`,
-		`"{PATH_FIX}gh issue list --repo {} --state {state} --limit {limit} --json number,title,state,labels,url,updatedAt,author,body",`,
-		`cmd.push_str(&format!(" --search {}", sh_quote(q)));`,
-		`"{PATH_FIX}gh issue view {number} --repo {} --json number,title,state,labels,url,updatedAt,author,body",`,
-		`let key = format!("{}|{repo}|{state}|{limit}|{}", p.id, q.unwrap_or(""));`,
-		`app.emit("project_changed", json!({})).await;`,
-		`if !app.hosts().is_current(fence).await || !fence.claim_publish() || !app.hosts().is_current(fence).await {`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("github.rs drifted: %s", lit)
-		}
-	}
+func TestSubmoduleListScriptIsTheExpectedOne(t *testing.T) {
 	e := newEnv(t)
 	e.exec.run = func(_, script string) (ports.ExecResult, error) {
 		want := PathFix + `cd '/repo/with space' || exit 0
@@ -820,30 +794,5 @@ git config -z --file .gitmodules --get-regexp '^submodule\..*\.path$' 2>/dev/nul
 	}
 	if _, err := e.g.ListSubmodules(e.ctx, db.Project{ID: "p", Host: LocalHost, Path: "/repo/with space"}, true); err != nil || e.exec.count() != 1 {
 		t.Fatalf("submodule list script calls = %d, error = %v", e.exec.count(), err)
-	}
-	b, err = os.ReadFile("../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"SELECT * FROM projects WHERE deleted_at IS NULL ORDER BY position, created_at"`) {
-		t.Error("live_projects drifted")
-	}
-	b, err = os.ReadFile("../../../daemon/src/runners/github.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, lit := range []string{
-		`crate::background_loop::spawn_named(&tracker, "github host detect", async move {
-        loop {
-            crate::github::detect_host_once(&app, &host).await;
-            if !claim.finish() {
-                break;
-            }
-        }`,
-		`spawn_detect_host(app, crate::config::LOCAL_HOST.to_string());`,
-	} {
-		if !strings.Contains(string(b), lit) {
-			t.Errorf("runners/github.rs drifted: %s", lit)
-		}
 	}
 }

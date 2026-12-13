@@ -6,7 +6,7 @@ import (
 )
 
 func TestThe2137ExitPlanModeDialogIsAPlanApproval(t *testing.T) {
-	screen := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-plan-exit-dialog.txt")
+	screen := mustFixture("testdata/claude-2.1.337-plan-exit-dialog.txt")
 	if !IsPlanApprovalDialog(screen) {
 		t.Error("exit plan mode dialog should be a plan approval")
 	}
@@ -27,24 +27,24 @@ func TestAReplyQuotingTheExitPlanModeDialogIsNotOne(t *testing.T) {
 
 func TestThe2137PermissionFramesAndNoticesAreClassified(t *testing.T) {
 	cases := []struct{ tool, file string }{
-		{"Bash", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-bash-permission.txt"},
-		{"Edit", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-edit-permission.txt"},
-		{"Write", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-write-permission.txt"},
-		{"Fetch", "../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-fetch-permission.txt"},
+		{"Bash", "testdata/claude-2.1.337-bash-permission.txt"},
+		{"Edit", "testdata/claude-2.1.337-edit-permission.txt"},
+		{"Write", "testdata/claude-2.1.337-write-permission.txt"},
+		{"Fetch", "testdata/claude-2.1.337-fetch-permission.txt"},
 	}
 	for _, c := range cases {
-		got, ok := PermissionPrompt(mustRustFixture(c.file))
+		got, ok := PermissionPrompt(mustFixture(c.file))
 		if !ok || got != c.tool {
 			t.Errorf("2.1.337 %s: PermissionPrompt = %q, %v", c.tool, got, ok)
 		}
 	}
-	if _, ok := DangerousRmPrompt(mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-dangerous-rm.txt")); !ok {
+	if _, ok := DangerousRmPrompt(mustFixture("testdata/claude-2.1.337-dangerous-rm.txt")); !ok {
 		t.Error("2.1.337 dangerous rm should be recognised")
 	}
-	if !AwaitsMenuChoice(mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-ask-user-question.txt")) {
+	if !AwaitsMenuChoice(mustFixture("testdata/claude-2.1.337-ask-user-question.txt")) {
 		t.Error("2.1.337 ask-user-question should await a menu choice")
 	}
-	if !IsNotLoggedInReply(mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.337-not-logged-in.txt")) {
+	if !IsNotLoggedInReply(mustFixture("testdata/claude-2.1.337-not-logged-in.txt")) {
 		t.Error("2.1.337 not-logged-in should be recognised")
 	}
 }

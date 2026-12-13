@@ -332,23 +332,3 @@ func TestInboxListsOpenEventsForOneRoleAndRejectsAnUnknownRole(t *testing.T) {
 		t.Fatalf("lc = %v", lc)
 	}
 }
-
-func TestSqlMatchesRustVerbatim(t *testing.T) {
-	src := readRust(t, rustAPISrc)
-	for _, q := range []string{opsAlertRecentSQL, opsAlertExistsSQL} {
-		if !strings.Contains(src, q) {
-			t.Errorf("SQL drifted from %s: %s", rustAPISrc, q)
-		}
-	}
-}
-
-const rustAPISrc = "../../../../daemon/src/runners/supervisor/api.rs"
-
-func readRust(t *testing.T, path string) string {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return string(raw)
-}

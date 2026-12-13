@@ -462,14 +462,17 @@ func TestR2HistoryIdentityAndMixedPendingPreserveSession(t *testing.T) {
 
 func TestRetentionScanReasonsAndStepsMatchRust(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../../daemon/src/api_bot/retention.rs")
-	if err != nil {
-		t.Fatal(err)
+	var src strings.Builder
+	for _, file := range []string{"retention.go", "retention_scan.go"} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Write(raw)
 	}
-	src := string(raw)
-	for _, s := range []string{`"api_retention_before_tx"`, `reason="api_retention_busy"`, `reason="api_retention_inconsistent"`, `"api_retention_no_receipt"`, `"API retention deferred"`, "retention_candidates(", "retention_delete_on(", "page.len() < 64"} {
-		if !strings.Contains(src, s) {
-			t.Fatalf("retention.rs drifted: %s", s)
+	for _, s := range []string{`"api_retention_before_tx"`, `"api_retention_busy"`, `"api_retention_inconsistent"`, `"api_retention_no_receipt"`, `"API retention deferred"`, "APIBotRetentionCandidates(", "RetentionDeleteOn(", "len(page) < 64"} {
+		if !strings.Contains(src.String(), s) {
+			t.Fatalf("retention scan drifted: %s", s)
 		}
 	}
 }

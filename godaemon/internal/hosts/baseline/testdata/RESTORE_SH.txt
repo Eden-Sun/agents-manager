@@ -1,0 +1,70 @@
+
+printf 'AM_BR begin\n'
+br_end() { printf 'AM_BR end\n'; exit 0; }
+br_fail() { printf 'AM_BR error %s\n' "$1"; br_end; }
+case "$HOME" in /*) ;; *) br_fail no_home ;; esac
+br_dir="$ba_root/$br_id"
+ba_root_ok || br_fail symlink
+for br_q in "$br_dir" "$br_dir/files" "$br_dir/manifest"; do [ -L "$br_q" ] && br_fail symlink; done
+[ -d "$br_dir" ] || br_fail not_found
+[ -f "$br_dir/manifest" ] || br_fail manifest_invalid
+set -f
+# 第一趟：整份 manifest 驗過才動手。任一行不對＝整個拒絕，什麼都不寫。
+br_hdr=0
+br_count=0
+br_seen="|"
+while IFS= read -r br_l || [ -n "$br_l" ]; do
+  if [ "$br_hdr" = 0 ]; then
+    [ "$br_l" = "am-baseline-backup 1" ] || br_fail manifest_invalid
+    br_hdr=1
+    continue
+  fi
+  set -- $br_l
+  case "$1" in
+    id) [ $# -eq 2 ] && [ "$2" = "$br_id" ] || br_fail manifest_invalid ;;
+    plan_rev) [ $# -eq 2 ] || br_fail manifest_invalid ;;
+    file)
+      [ $# -eq 5 ] || br_fail manifest_invalid
+      case "$2" in ''|*[!0-9]*) br_fail manifest_invalid ;; esac
+      case "$3" in 0|1) ;; *) br_fail manifest_invalid ;; esac
+      case "$4" in -|[0-7][0-7][0-7]) ;; *) br_fail manifest_invalid ;; esac
+      ba_token_ok "$5" || br_fail manifest_invalid
+      case "$br_seen" in *"|$5|"*) br_fail manifest_invalid ;; esac
+      br_seen="$br_seen$5|"
+      if [ "$3" = 1 ]; then
+        [ -L "$br_dir/files/$2" ] && br_fail symlink
+        [ -f "$br_dir/files/$2" ] || br_fail manifest_invalid
+      fi
+      br_f=$(ba_path "$5") || br_fail manifest_invalid
+      br_d=$(dirname "$br_f")
+      if [ -L "$br_f" ] || [ -L "$br_d" ]; then br_fail symlink; fi
+      [ -d "$br_d" ] || br_fail target_dir_missing
+      if [ -e "$br_f" ] && [ ! -f "$br_f" ]; then br_fail not_a_file; fi
+      br_count=$((br_count + 1))
+      ;;
+    *) br_fail manifest_invalid ;;
+  esac
+done < "$br_dir/manifest"
+[ "$br_hdr" = 1 ] && [ "$br_count" -gt 0 ] || br_fail manifest_invalid
+# 第二趟：照驗過的內容還原。原本在的檔：同目錄暫存檔＋sync＋原權限＋mv；原本不在的：刪掉後來建的。
+br_hdr=0
+while IFS= read -r br_l || [ -n "$br_l" ]; do
+  if [ "$br_hdr" = 0 ]; then br_hdr=1; continue; fi
+  set -- $br_l
+  [ "$1" = file ] || continue
+  br_f=$(ba_path "$5")
+  if [ "$3" = 0 ]; then
+    if [ -f "$br_f" ] && rm -f "$br_f" 2>/dev/null; then printf 'AM_BR file %s deleted\n' "$5"; else printf 'AM_BR file %s absent\n' "$5"; fi
+    continue
+  fi
+  br_d=$(dirname "$br_f")
+  br_tmp=$(mktemp "$br_d/.am-baseline.XXXXXX" 2>/dev/null) || { printf 'AM_BR file %s failed\n' "$5"; continue; }
+  if cat "$br_dir/files/$2" > "$br_tmp" 2>/dev/null; then
+    ba_sync "$br_tmp"
+    [ "$4" = - ] || chmod "$4" "$br_tmp" 2>/dev/null
+    if mv -f "$br_tmp" "$br_f" 2>/dev/null; then printf 'AM_BR file %s restored\n' "$5"; continue; fi
+  fi
+  rm -f "$br_tmp"
+  printf 'AM_BR file %s failed\n' "$5"
+done < "$br_dir/manifest"
+br_end

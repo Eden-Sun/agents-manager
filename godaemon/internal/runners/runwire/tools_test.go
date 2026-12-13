@@ -2,8 +2,6 @@ package runwire
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostauth"
@@ -86,18 +84,6 @@ func TestKindPrefsReadTheShadowPrefsTables(t *testing.T) {
 	}
 	if !p.IdentityDisabled(ctx, "local", "grok", "@default") || p.IdentityDisabled(ctx, "local", "grok", "g1") {
 		t.Fatal("identity_prefs projection")
-	}
-}
-
-func TestPrefsSQLMatchesRustVerbatim(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/identity_prefs.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{sqlKindDisabled, sqlIdentityDisabled} {
-		if !strings.Contains(string(src), `"`+stmt+`"`) {
-			t.Fatalf("SQL drifted from daemon/src/identity_prefs.rs: %s", stmt)
-		}
 	}
 }
 

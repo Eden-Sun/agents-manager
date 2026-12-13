@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -101,12 +100,8 @@ func TestQuoteHelpersAreAmBaseRules(t *testing.T) {
 }
 
 func TestReplyQuoteSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/reply_quote_route.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), replyTargetSQL) {
-		t.Fatal("reply_quote_route.rs no longer has the target query")
+	if replyTargetSQL != "SELECT m.role, m.content, m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id\n          WHERE m.id = ? AND c.bot_id = ? AND m.rewound_at IS NULL AND m.incomplete = 0" {
+		t.Fatal("replyTargetSQL drifted")
 	}
 }
 

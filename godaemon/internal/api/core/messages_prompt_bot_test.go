@@ -535,30 +535,34 @@ func TestRetryingAClusterRequestAfterItMovedReturnsTheOriginal(t *testing.T) {
 }
 
 func TestTheRouteGuardsRustsResponseStrings(t *testing.T) {
-	src := rustAPI(t)
-	for _, m := range []string{
-		`"expect_result requires a bot principal"`, `"expect_result requires authenticated relay"`, `"text must not be empty"`,
-		`"expect_result cannot be combined with interruption, startup, drafts or acknowledgement"`,
-		`"target is not a member of that cluster"`, `"reason":"cluster_manager_only"`, `"reason":"cluster_not_dispatchable"`,
-		`"clear_draft / submit_draft are for the user's own prompts, not relayed ones"`,
-		`"api_native_prompt_unsupported: advisor requires expect_result"`,
-		`（純 API 模型），只接受顧問請教，或母子模式下同專案頂層 bot 的請教（--expect-result）`,
-		`.unwrap_or(300)`, `"api", mark`,
-		`let mut permanent = matches!(&e, LcError::Bad(_) | LcError::BadValue(_) | LcError::NotFound(_) | LcError::Forbidden(_));`,
-	} {
-		if !strings.Contains(src, m) {
-			t.Fatalf("api.rs no longer has %s", m)
-		}
-	}
-}
-
-func rustAPI(t *testing.T) string {
-	t.Helper()
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
+	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(src)
+	var src strings.Builder
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Write(raw)
+	}
+	for _, m := range []string{
+		`"expect_result requires a bot principal"`, `"expect_result requires authenticated relay"`, `"text must not be empty"`,
+		`"expect_result cannot be combined with interruption, startup, drafts or acknowledgement"`,
+		`"target is not a member of that cluster"`, `"reason": "cluster_manager_only"`, `"reason": "cluster_not_dispatchable"`,
+		`"clear_draft / submit_draft are for the user's own prompts, not relayed ones"`,
+		`"api_native_prompt_unsupported: advisor requires expect_result"`,
+		`（純 API 模型），只接受顧問請教，或母子模式下同專案頂層 bot 的請教（--expect-result）`,
+		`secs = 300`,
+	} {
+		if !strings.Contains(src.String(), m) {
+			t.Fatalf("core sources no longer have %s", m)
+		}
+	}
 }
 
 func TestAStoppedMemberIsStartedAndTheRelayRequestIsPersisted(t *testing.T) {

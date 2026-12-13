@@ -2,35 +2,24 @@ package baseline
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const rustHostBaselineApply = "../../../../crates/am-base/src/host_baseline/apply.rs"
-
-func goldenRustLiteral(t *testing.T, name string) string {
+func goldenLiteral(t *testing.T, name string) string {
 	t.Helper()
-	src, err := os.ReadFile(rustHostBaselineApply)
+	b, err := os.ReadFile(filepath.Join("testdata", name+".txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := "const " + name + ": &str = r#\""
-	i := strings.Index(string(src), head)
-	if i < 0 {
-		t.Fatalf("no Rust literal %s", name)
-	}
-	rest := string(src)[i+len(head):]
-	j := strings.Index(rest, "\"#;")
-	if j < 0 {
-		t.Fatalf("unterminated Rust literal %s", name)
-	}
-	return rest[:j]
+	return string(b)
 }
 
 func goldenBackupCommon(t *testing.T) string {
 	t.Helper()
 	list := macVerifyBackupListScript(t)
-	common, found := strings.CutSuffix(list, goldenRustLiteral(t, "LIST_BACKUPS_SH"))
+	common, found := strings.CutSuffix(list, goldenLiteral(t, "LIST_BACKUPS_SH"))
 	if !found || common == "" {
 		t.Fatal("Mac verifier backup list does not contain the common and list blocks")
 	}
@@ -39,14 +28,14 @@ func goldenBackupCommon(t *testing.T) string {
 
 func goldenApply(t *testing.T, id string, blocks []string, lines string) string {
 	t.Helper()
-	apply := strings.ReplaceAll(goldenRustLiteral(t, "APPLY_SH"), "__AM_TOML_AWK__", goldenRustLiteral(t, "TOML_AWK"))
-	tail := strings.ReplaceAll(goldenRustLiteral(t, "APPLY_TAIL_SH"), "__AM_KEEP__", "10")
+	apply := strings.ReplaceAll(goldenLiteral(t, "APPLY_SH"), "__AM_TOML_AWK__", goldenLiteral(t, "TOML_AWK"))
+	tail := strings.ReplaceAll(goldenLiteral(t, "APPLY_TAIL_SH"), "__AM_KEEP__", "10")
 	var s strings.Builder
 	s.WriteString(goldenBackupCommon(t))
 	s.WriteString("ba_id='" + id + "'\nba_rev='rev1'\n")
 	s.WriteString(apply)
 	for _, b := range blocks {
-		s.WriteString(goldenRustLiteral(t, b))
+		s.WriteString(goldenLiteral(t, b))
 	}
 	s.WriteString(lines)
 	s.WriteString(tail)
@@ -107,7 +96,7 @@ func TestGoldenRestoreScriptIsTheCommonBlockThenTheIdThenTheRestoreBlock(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := goldenBackupCommon(t) + "br_id='" + id + "'\n" + goldenRustLiteral(t, "RESTORE_SH")
+	want := goldenBackupCommon(t) + "br_id='" + id + "'\n" + goldenLiteral(t, "RESTORE_SH")
 	if out != want {
 		t.Fatalf("restore script differs from the Go composition (got %d bytes, want %d)", len(out), len(want))
 	}
@@ -115,7 +104,7 @@ func TestGoldenRestoreScriptIsTheCommonBlockThenTheIdThenTheRestoreBlock(t *test
 
 func TestGoldenBackupListScriptIsTheCommonBlockThenTheListBlock(t *testing.T) {
 	t.Parallel()
-	want := goldenBackupCommon(t) + goldenRustLiteral(t, "LIST_BACKUPS_SH")
+	want := goldenBackupCommon(t) + goldenLiteral(t, "LIST_BACKUPS_SH")
 	if got := RenderBackupListSh(); got != want {
 		t.Fatalf("backup list script differs from the Go composition (got %d bytes, want %d)", len(got), len(want))
 	}

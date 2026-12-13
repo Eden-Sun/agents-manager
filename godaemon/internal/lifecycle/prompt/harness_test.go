@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,31 +28,13 @@ func TestMain(m *testing.M) {
 
 var testCtx = db.WithWriteTxBudget(context.TODO(), 30*time.Second)
 
-const rustDir = "../../../../crates/am-lifecycle/src/lifecycle/"
-
 func fixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(rustDir + "fixtures/" + name)
+	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-func rustSource(t *testing.T, rel string) string {
-	t.Helper()
-	b, err := os.ReadFile(rel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-func requireSQL(t *testing.T, src, sql string) {
-	t.Helper()
-	if !strings.Contains(src, sql) {
-		t.Fatalf("SQL 與 Rust 原始碼不一致：%q", sql)
-	}
 }
 
 type autoClock struct {

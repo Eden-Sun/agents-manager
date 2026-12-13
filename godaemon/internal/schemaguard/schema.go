@@ -11,7 +11,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:generate go run gen_pinned.go ../../../crates/am-base/src/db.rs
+//go:generate go run gen_pinned.go
 
 //go:embed fresh.sql
 var freshSQL string
@@ -43,7 +43,7 @@ func Check(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("讀 user_version: %w", err)
 	}
 	if version != PinnedVersion {
-		return fmt.Errorf("資料庫的 schema 版本是 %d，這顆 Go daemon 認得的是 %d。Go 版不跑 migrate：請先用 Rust daemon 把它升到 %d。", version, PinnedVersion, PinnedVersion)
+		return fmt.Errorf("資料庫的 schema 版本是 %d，這顆 Go daemon 認得的是 %d。較舊的資料庫由正式 daemon 開機時自動升級（schemaguard.Migrate）；較新的請換新版 daemon。", version, PinnedVersion)
 	}
 	want, err := Expected()
 	if err != nil {

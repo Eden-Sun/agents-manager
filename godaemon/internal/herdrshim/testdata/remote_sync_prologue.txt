@@ -1,0 +1,2 @@
+T=$(mktemp -d "${TMPDIR:-/tmp}/am-shim-sync.XXXXXX") || { echo AM_SHIM_SYNC_FAILED mktemp; exit 1; }
+trap 'rm -rf "$T"' EXIT
