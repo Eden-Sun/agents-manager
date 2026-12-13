@@ -38,6 +38,23 @@ func policyFor(method string, u *url.URL) (policy, bool) {
 	return 0, false
 }
 
+func BotRoutePolicy(method, pattern string) string {
+	for _, rp := range botRoutePolicies {
+		if rp.method != method || rp.pattern != pattern {
+			continue
+		}
+		switch rp.policy {
+		case policyUserOnly:
+			return "user_only"
+		case policyUserOrAgm:
+			return "user_or_agm"
+		case policyUserOrSameProjectBot:
+			return "user_or_same_project_bot"
+		}
+	}
+	return ""
+}
+
 func queryRequiresUser(u *url.URL) bool {
 	if u.Path != "/api/quota" && u.Path != "/api/models" {
 		return false

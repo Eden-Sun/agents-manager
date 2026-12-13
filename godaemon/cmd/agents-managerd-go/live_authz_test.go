@@ -34,6 +34,7 @@ type liveAuthzFixture struct {
 	out     *modeTestSideEffects
 	conn    *sql.DB
 	calls   *[]string
+	herdr   *portstest.CallLog
 }
 
 func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
@@ -75,8 +76,47 @@ func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
 		t.Fatal(err)
 	}
 
+	const uiToken = "live-ui-token-0123456789abcdef"
+	seed, ids, childPane := authzRoleSeed(uiToken)
+	for _, stmt := range seed {
+		if _, err := c.conn.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	sessKind := "id"
+	herdr.SetAgent(ports.HerdrAgentInfo{Name: "bot-a-child", PaneID: childPane, AgentSession: &ports.HerdrAgentSession{Kind: &sessKind, Value: "sess-1"}})
+
+	if err := os.MkdirAll(filepath.Join(c.shadowRoot, "outbox", ids.BotB), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	upstreamCalls := []string{}
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls = append(upstreamCalls, r.Method+" "+r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":"unavailable","reason":"live_no_upstream"}`))
+	})
+	seedMaintenanceServices(t, c.shadowRoot)
+	deps.Configure(deps.Deps{
+		DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(uiToken),
+		ServiceTokens:  auth.ServiceTokenSources(c.shadowRoot, serviceTokenIDs...),
+		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: upstream,
+	})
+	t.Cleanup(deps.Reset)
+	c.state.Startup.SetReady(true)
+
+	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><html></html>")}}
+	guard := access.Guard(access.Options{
+		ExternalState: func() access.State { return access.Disabled },
+		ExtraHosts:    access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
+		Upstream:      upstream,
+	})
+	handler := deps.MarkServed(guard(server.Standalone(web, shadowFallback(upstream), func(*http.Request) bool { return true })))
+	return liveAuthzFixture{handler: handler, ids: ids, out: out, conn: c.conn, calls: &upstreamCalls, herdr: log}
+}
+
+func authzRoleSeed(uiToken string) ([]string, contract.RoleIDs, string) {
 	const (
-		uiToken    = "live-ui-token-0123456789abcdef"
 		botA       = "zr-bot-a"
 		botAToken  = "zr-token-a"
 		botB       = "zr-bot-b"
@@ -97,44 +137,11 @@ func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
 		fmt.Sprintf("INSERT INTO child_credentials(spawn_id,token_hash,parent_bot_id,child_name,host,herdr_session,pane_id,child_bot_id,run_id,state,created_at,expires_at) VALUES('%s','%s','%s','bot-a-child','local','test','%s','%s','%s','active','%s','2099-01-01T00:00:00.000Z')", childSpawn, relay.HashChildToken(childToken), botA, childPane, childID, childRun, stamp),
 	}
 	seed = append(seed, contract.RoleSeedSQL(botB, projectB)...)
-	for _, stmt := range seed {
-		if _, err := c.conn.Exec(stmt); err != nil {
-			t.Fatalf("%s: %v", stmt, err)
-		}
-	}
-	sessKind := "id"
-	herdr.SetAgent(ports.HerdrAgentInfo{Name: "bot-a-child", PaneID: childPane, AgentSession: &ports.HerdrAgentSession{Kind: &sessKind, Value: "sess-1"}})
-
-	if err := os.MkdirAll(filepath.Join(c.shadowRoot, "outbox", botB), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	upstreamCalls := []string{}
-	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		upstreamCalls = append(upstreamCalls, r.Method+" "+r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"error":"unavailable","reason":"live_no_upstream"}`))
-	})
-	deps.Configure(deps.Deps{
-		DB: c.conn, DataDir: c.shadowRoot, UIToken: auth.Fixed(uiToken),
-		ServiceTokens:  auth.ServiceTokenSources(c.shadowRoot, serviceTokenIDs...),
-		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: upstream,
-	})
-	t.Cleanup(deps.Reset)
-	c.state.Startup.SetReady(true)
-
-	web := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><html></html>")}}
-	guard := access.Guard(access.Options{
-		ExternalState: func() access.State { return access.Disabled },
-		ExtraHosts:    access.ParseHosts(os.Getenv("AM_ALLOWED_HOSTS")),
-		Upstream:      upstream,
-	})
-	handler := deps.MarkServed(guard(server.Standalone(web, shadowFallback(upstream), func(*http.Request) bool { return true })))
 	ids := contract.RoleIDs{
 		BaseURL: "http://127.0.0.1", BotA: botA, BotAToken: botAToken, BotB: botB, ProjectB: projectB,
 		UIToken: uiToken, ChildSpawn: childSpawn, ChildToken: childToken,
 	}
-	return liveAuthzFixture{handler: handler, ids: ids, out: out, conn: c.conn, calls: &upstreamCalls}
+	return seed, ids, childPane
 }
 
 func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {

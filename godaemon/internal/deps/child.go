@@ -117,6 +117,20 @@ var childRules = map[string]childRule{
 	"POST /relay/spawn/claim":                       childToRust,
 }
 
+func (c childRule) String() string {
+	switch c {
+	case childToRust:
+		return "to_rust"
+	case childServed:
+		return "served"
+	case childRefused:
+		return "refused"
+	case childRoleRequired:
+		return "role_required"
+	}
+	return "unknown"
+}
+
 func childRuleFor(method, pattern string) childRule {
 	if rule, ok := childRules[method+" "+pattern]; ok {
 		return rule
