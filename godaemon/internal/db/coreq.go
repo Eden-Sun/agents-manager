@@ -25,7 +25,7 @@ func scanOne(ctx context.Context, q CoreConn, query string, args []any, dest ...
 
 func scanInt(ctx context.Context, q CoreConn, query string, args ...any) (int64, error) {
 	var n int64
-	ok, err := scanOne(ctx, q, query, args, &n)
+	ok, err := scanOne(ctx, q, query, args, StrictDests(&n)...)
 	if err != nil {
 		return 0, err
 	}

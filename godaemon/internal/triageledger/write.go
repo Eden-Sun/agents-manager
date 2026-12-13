@@ -123,7 +123,7 @@ func MaxVersion(ctx context.Context, s Store, kind string) (*string, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var v string
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 			versions = append(versions, v)

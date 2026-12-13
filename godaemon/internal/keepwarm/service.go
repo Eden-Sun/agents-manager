@@ -99,7 +99,7 @@ func (s *Service) planAgyContextCompact(ctx context.Context, bot db.Bot, run db.
 	err := s.db.DB().QueryRowContext(ctx, `SELECT id FROM turns WHERE run_id = ? AND status IN ('completed','completed_fallback')
 AND (client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("client_request_id")+`)
 AND COALESCE(prompt_text, '') <> '' AND prompt_text NOT LIKE '/compact%'
-ORDER BY created_at DESC, rowid DESC LIMIT 1`, run.ID).Scan(&last)
+ORDER BY created_at DESC, rowid DESC LIMIT 1`, run.ID).Scan(db.StrictDests(&last)...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}

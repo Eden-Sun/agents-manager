@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/strictjson"
 )
 
@@ -114,7 +115,7 @@ func queryRaw(ctx context.Context, q Querier, query string, args ...any) ([]rawR
 	var raws []rawRow
 	for rows.Next() {
 		var rr rawRow
-		if err := rows.Scan(&rr.kind, &rr.version, &rr.status, &rr.entries, &rr.verdicts, &rr.issues, &rr.dispatchedAt, &rr.assigned, &rr.dispatchGen, &rr.attempts, &rr.pubErr, &rr.createdAt, &rr.updatedAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&rr.kind, &rr.version, &rr.status, &rr.entries, &rr.verdicts, &rr.issues, &rr.dispatchedAt, &rr.assigned, &rr.dispatchGen, &rr.attempts, &rr.pubErr, &rr.createdAt, &rr.updatedAt)...); err != nil {
 			return nil, err
 		}
 		raws = append(raws, rr)
@@ -190,9 +191,9 @@ func decodeRaw(raw rawRow) (Row, error) {
 	return r, nil
 }
 
-func SeesAll(ctx context.Context, db *sql.DB, bot string) (all bool, decided bool, err error) {
+func SeesAll(ctx context.Context, conn *sql.DB, bot string) (all bool, decided bool, err error) {
 	var sup sql.NullString
-	err = db.QueryRowContext(ctx, "SELECT bot_id FROM supervisors WHERE id = ?", supervisorID).Scan(&sup)
+	err = conn.QueryRowContext(ctx, "SELECT bot_id FROM supervisors WHERE id = ?", supervisorID).Scan(db.StrictDests(&sup)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}
@@ -203,7 +204,7 @@ func SeesAll(ctx context.Context, db *sql.DB, bot string) (all bool, decided boo
 		return true, true, nil
 	}
 	var resp sql.NullString
-	err = db.QueryRowContext(ctx, "SELECT bot_id FROM supervisor_roles WHERE role = 'responder'").Scan(&resp)
+	err = conn.QueryRowContext(ctx, "SELECT bot_id FROM supervisor_roles WHERE role = 'responder'").Scan(db.StrictDests(&resp)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, false, nil
 	}

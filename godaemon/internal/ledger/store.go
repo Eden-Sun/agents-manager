@@ -109,7 +109,7 @@ func one(ctx context.Context, tx *sql.Tx, where string, args ...any) (Item, erro
 
 func insert(ctx context.Context, tx *sql.Tx, projectID string, sourceMessageID, sourceTurnID *string, ordinal int64, status string, owner *string, in NewItem) (string, error) {
 	var code int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(code_no), 0) + 1 FROM ledger_items WHERE project_id = ?", projectID).Scan(&code); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(code_no), 0) + 1 FROM ledger_items WHERE project_id = ?", projectID).Scan(db.StrictDests(&code)...); err != nil {
 		return "", err
 	}
 	id, now := db.NewULID(), db.Now()
@@ -141,7 +141,7 @@ func CommitInTx(ctx context.Context, tx *sql.Tx, projectID, actor string, source
 		if !owned {
 			return Item{}, Invalid("source_message_id 不屬於這個專案")
 		}
-		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM ledger_items WHERE project_id = ? AND source_message_id = ?", projectID, *sourceMessageID).Scan(&ordinal); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM ledger_items WHERE project_id = ? AND source_message_id = ?", projectID, *sourceMessageID).Scan(db.StrictDests(&ordinal)...); err != nil {
 			return Item{}, err
 		}
 	}
@@ -226,7 +226,7 @@ func resolveID(ctx context.Context, tx *sql.Tx, projectID, ref string) (string, 
 		}
 	}
 	var id string
-	err := tx.QueryRowContext(ctx, "SELECT id FROM ledger_items WHERE project_id = ? AND "+column+" = ?", projectID, value).Scan(&id)
+	err := tx.QueryRowContext(ctx, "SELECT id FROM ledger_items WHERE project_id = ? AND "+column+" = ?", projectID, value).Scan(db.StrictDests(&id)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", notFound()
 	}

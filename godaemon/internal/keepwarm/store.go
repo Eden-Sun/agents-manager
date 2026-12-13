@@ -36,7 +36,7 @@ func (s *Service) exec(ctx context.Context, query string, args ...any) (int64, e
 
 func (s *Service) latest(ctx context.Context, query string, args ...any) (*time.Time, error) {
 	var at sql.NullString
-	err := s.db.DB().QueryRowContext(ctx, query, args...).Scan(&at)
+	err := s.db.DB().QueryRowContext(ctx, query, args...).Scan(db.StrictDests(&at)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -51,7 +51,7 @@ func (s *Service) latest(ctx context.Context, query string, args ...any) (*time.
 
 func (s *Service) exists(ctx context.Context, query string, args ...any) (bool, error) {
 	var found bool
-	err := s.db.DB().QueryRowContext(ctx, query, args...).Scan(&found)
+	err := s.db.DB().QueryRowContext(ctx, query, args...).Scan(db.StrictDests(&found)...)
 	return found, err
 }
 
@@ -116,7 +116,7 @@ WHERE bot_id = ? AND kind = 'warm_compact' AND status = 'done' AND note_written 
 	var out []pendingNote
 	for rows.Next() {
 		var n pendingNote
-		if err := rows.Scan(&n.anchor, &n.ageMin); err != nil {
+		if err := rows.Scan(db.StrictDests(&n.anchor, &n.ageMin)...); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
@@ -133,7 +133,7 @@ func (s *Service) runTimes(ctx context.Context, query string, args ...any) (map[
 	out := map[string]string{}
 	for rows.Next() {
 		var id, at string
-		if err := rows.Scan(&id, &at); err != nil {
+		if err := rows.Scan(db.StrictDests(&id, &at)...); err != nil {
 			return nil, err
 		}
 		out[id] = at

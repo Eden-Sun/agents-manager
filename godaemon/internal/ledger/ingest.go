@@ -23,7 +23,7 @@ func IngestUserMessage(ctx context.Context, s *db.CoreStore, projectID, ownerBot
 	var item Item
 	err := inTx(ctx, s, func(tx *sql.Tx) error {
 		var code int64
-		if err := tx.QueryRowContext(ctx, sqlNextCode, projectID).Scan(&code); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlNextCode, projectID).Scan(db.StrictDests(&code)...); err != nil {
 			return err
 		}
 		id, now := db.NewULID(), db.Now()
@@ -61,7 +61,7 @@ func IngestIfManagementMessage(ctx context.Context, s *db.CoreStore, botID, mess
 	var projectID string
 	var entry bool
 	if err := s.Read(func(q db.CoreConn) error {
-		found, err := queryOne(ctx, q, sqlLiveBotProject, []any{botID}, &projectID)
+		found, err := queryOne(ctx, q, sqlLiveBotProject, []any{botID}, db.StrictDests(&projectID)...)
 		if err != nil || !found {
 			return err
 		}
