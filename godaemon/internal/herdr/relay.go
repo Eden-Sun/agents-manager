@@ -157,7 +157,7 @@ func (r *Relay) spawn() (*relayProc, error) {
 
 func readRelayLines(r *bufio.Reader, p *relayProc) {
 	for {
-		text, err := r.ReadString('\n')
+		text, err := readLine(r)
 		if text != "" {
 			select {
 			case p.lines <- relayLine{text: text}:

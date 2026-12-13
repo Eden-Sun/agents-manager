@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strconv"
@@ -152,11 +154,14 @@ func StartObserve(c ObserveCmd) (*ObserveStream, error) {
 
 func (s *ObserveStream) Next() (ObserveMsg, bool) {
 	for {
-		line, err := s.r.ReadString('\n')
+		line, err := readLine(s.r)
 		if msg, ok := ParseObserveLine(line); ok {
 			return msg, true
 		}
 		if err != nil {
+			if errors.Is(err, errLineTooLong) {
+				slog.Warn("herdr observe stream closed", "error", err)
+			}
 			return nil, false
 		}
 	}

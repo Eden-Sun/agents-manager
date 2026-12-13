@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -97,7 +98,7 @@ func (c *Client) subscribeAck(conn net.Conn, line []byte, id string, deadline ti
 		return nil, c.handshakeErr(err)
 	}
 	reader := bufio.NewReader(conn)
-	first, err := reader.ReadString('\n')
+	first, err := readLine(reader)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, c.handshakeErr(err)
 	}
@@ -121,13 +122,16 @@ func (s *Subscription) pump(reader *bufio.Reader, out chan<- Event) {
 	defer close(out)
 	defer s.conn.Close()
 	for {
-		line, err := reader.ReadString('\n')
+		line, err := readLine(reader)
 		if t := strings.TrimRightFunc(line, unicode.IsSpace); t != "" {
 			if !s.deliver(t, out) {
 				return
 			}
 		}
 		if err != nil {
+			if errors.Is(err, errLineTooLong) {
+				slog.Warn("herdr event stream closed", "error", err)
+			}
 			return
 		}
 	}

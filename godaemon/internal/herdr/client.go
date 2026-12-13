@@ -267,7 +267,7 @@ func (c *Client) exchange(ctx context.Context, line []byte, method string, timeo
 	if _, err := conn.Write(line); err != nil {
 		return "", ctxOr(ctx, mapTimeout(err, method, timeout))
 	}
-	buf, err := bufio.NewReader(conn).ReadString('\n')
+	buf, err := readLine(bufio.NewReader(conn))
 	if err != nil && !(errors.Is(err, io.EOF) && buf != "") {
 		if errors.Is(err, io.EOF) {
 			return "", fmt.Errorf("herdr closed connection without a response (%s)", method)
