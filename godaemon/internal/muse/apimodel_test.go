@@ -33,8 +33,7 @@ func (f *fakeExec) ReadFile(context.Context, ports.HostFence, string, int64) ([]
 
 func TestResolveClaudeAPIModelCoversBothAliases(t *testing.T) {
 	for alias, real := range map[string]string{
-		APIModelID:       APIModelRealID,
-		APIModelWonderID: APIModelWonderReal,
+		APIModelID: APIModelRealID,
 	} {
 		if got, api := ResolveClaudeAPIModel(alias); !api || got != real {
 			t.Fatalf("%s resolved to %q api=%v", alias, got, api)
@@ -53,15 +52,6 @@ func TestResolveClaudeAPIModelCoversBothAliases(t *testing.T) {
 	}
 	if got := ClaudeAPIConfigDir("/home/u/"); got != "/home/u/.claude-meta-api" {
 		t.Fatalf("managed dir = %q", got)
-	}
-	if got := SmallModelOrDefault(""); got != DefaultSmallModel {
-		t.Fatalf("default small = %q", got)
-	}
-	if got := SmallModelOrDefault("muse-wonder-1.0-api"); got != "muse-wonder-1.0" {
-		t.Fatalf("alias small must resolve to real, got %q", got)
-	}
-	if got := SmallModelOrDefault("muse-spark-1.3"); got != "muse-spark-1.3" {
-		t.Fatalf("plain small must pass through, got %q", got)
 	}
 }
 

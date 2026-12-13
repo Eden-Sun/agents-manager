@@ -241,6 +241,9 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	for k, v := range overlay {
 		env[k] = v
 	}
+	if muse.ForbiddenMetaModel(bot.Kind, trimmedOpt(bot.Model)) {
+		return nil, errors.New(muse.ForbiddenMetaMessage(trimmedOpt(bot.Model)))
+	}
 	if bot.Kind == muse.Kind {
 		if err := d.prepareMuseAPI(ctx, bot, host, h, env, home); err != nil {
 			return nil, err
@@ -351,6 +354,13 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	if err != nil || !snap.MuseAPI.Enabled || strings.TrimSpace(snap.MuseAPI.KeyFile) == "" {
 		return errors.New("拒絕啟動：Meta API 模型需要先在設定啟用 [muse_api] 並提供 key_file")
 	}
+	now := time.Now()
+	if d.Clock != nil {
+		now = d.Clock.Now()
+	}
+	if due, _, atText := muse.AutoStopDue(snap.MuseAPI, now); due {
+		return errors.New(muse.AutoStopStartMessage(atText))
+	}
 	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
 	keyRaw, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
 	if err != nil {
@@ -368,7 +378,6 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir); err != nil {
 		return err
 	}
-	small := muse.SmallModelOrDefault(snap.MuseAPI.SmallModel)
 	muse.StripAnthropicEnv(env)
 	env["CLAUDE_CONFIG_DIR"] = managed
 	env["ANTHROPIC_BASE_URL"] = muse.MetaAPIBaseURL
@@ -376,8 +385,8 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	env["ANTHROPIC_MODEL"] = real
 	env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = real
 	env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = real
-	env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = small
-	env["CLAUDE_CODE_SUBAGENT_MODEL"] = small
+	env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = real
+	env["CLAUDE_CODE_SUBAGENT_MODEL"] = real
 	env["ENABLE_TOOL_SEARCH"] = "true"
 	return nil
 }

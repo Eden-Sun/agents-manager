@@ -14,18 +14,14 @@ const (
 	APIModelID          = "muse-ember-1.1-api"
 	APIModelRealID      = "muse-ember-1.1"
 	APIDisplayName      = "Ember 1.1（API）"
-	APIModelWonderID    = "muse-wonder-1.0-api"
-	APIModelWonderReal  = "muse-wonder-1.0"
-	APIWonderDisplay    = "Wonder 1.0（API）"
 	APIConfigDirName    = ".muse-api"
 	ClaudeAPIConfigName = ".claude-meta-api"
-	DefaultSmallModel   = "muse-ember-1.1"
 	MetaAPIBaseURL      = "https://api.meta.ai"
 
 	apiAuthReadyTimeout = 120 * time.Second
 )
 
-var ClaudeAPIModelIDs = []string{APIModelID, APIModelWonderID}
+var ClaudeAPIModelIDs = []string{APIModelID}
 
 var MetaClaudeEnvKeys = []string{
 	"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
@@ -34,13 +30,32 @@ var MetaClaudeEnvKeys = []string{
 }
 
 func ResolveClaudeAPIModel(id string) (string, bool) {
-	switch strings.TrimSpace(id) {
-	case APIModelID:
+	if strings.TrimSpace(id) == APIModelID {
 		return APIModelRealID, true
-	case APIModelWonderID:
-		return APIModelWonderReal, true
 	}
 	return strings.TrimSpace(id), false
+}
+
+func ForbiddenMetaModel(kind, model string) bool {
+	m := strings.TrimSpace(model)
+	if cut, _, _ := strings.Cut(m, "["); cut != m {
+		m = strings.TrimSpace(cut)
+	}
+	m = asciiLower(m)
+	if m == "" || IsClaudeAPIModel(m) || IsAPIModel(m) {
+		return false
+	}
+	switch kind {
+	case "claude":
+		return strings.HasPrefix(m, "muse-")
+	case Kind:
+		return strings.HasPrefix(m, "muse-") && strings.HasSuffix(m, "-api")
+	}
+	return false
+}
+
+func ForbiddenMetaMessage(model string) string {
+	return "拒絕：走 Meta API 只允許 muse-ember-1.1（alias muse-ember-1.1-api）；其他 Meta 模型（" + strings.TrimSpace(model) + "）可能被計費，一律拒絕"
 }
 
 func IsClaudeAPIModel(id string) bool {
@@ -73,20 +88,9 @@ func StripAnthropicEnv(env map[string]string) {
 	delete(env, "ENABLE_TOOL_SEARCH")
 }
 
-func SmallModelOrDefault(small string) string {
-	if real, api := ResolveClaudeAPIModel(small); strings.TrimSpace(small) != "" {
-		if api {
-			return real
-		}
-		return strings.TrimSpace(small)
-	}
-	return DefaultSmallModel
-}
-
 type APIConfig struct {
-	Enabled    bool
-	KeyFile    string
-	SmallModel string
+	Enabled bool
+	KeyFile string
 }
 
 func ResolveModel(id string) (string, bool) {

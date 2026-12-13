@@ -59,6 +59,56 @@ func TestParseStopAtTimeZone(t *testing.T) {
 	}
 }
 
+func TestForbiddenMetaModel(t *testing.T) {
+	cases := []struct {
+		kind, model string
+		want        bool
+	}{
+		{"claude", "muse-ember-1.1-api", false},
+		{"claude", "muse-wonder-1.0-api", true},
+		{"claude", "muse-wonder-1.0", true},
+		{"claude", "muse-ember-1.1", true},
+		{"claude", "sonnet", false},
+		{"claude", "opus", false},
+		{"claude", "MUSE-WONDER-1.0-API", true},
+		{"muse", "muse-ember-1.1-api", false},
+		{"muse", "muse-wonder-1.0-api", true},
+		{"muse", "muse-ember-1.1", false},
+		{"muse", "muse-wonder-1.0", false},
+		{"codex", "muse-wonder-1.0-api", false},
+		{"claude", "", false},
+	}
+	for _, c := range cases {
+		if got := ForbiddenMetaModel(c.kind, c.model); got != c.want {
+			t.Errorf("ForbiddenMetaModel(%q,%q) = %v, want %v", c.kind, c.model, got, c.want)
+		}
+	}
+}
+
+func TestSwitchedMetaModel(t *testing.T) {
+	ember := APIModelID
+	run := func(id string) *string { return &id }
+	if _, ok := SwitchedMetaModel("claude", &ember, run("muse-ember-1.1")); ok {
+		t.Fatal("ember runtime must pass")
+	}
+	if _, ok := SwitchedMetaModel("claude", &ember, run("Muse-Ember-1.1")); ok {
+		t.Fatal("case-insensitive ember must pass")
+	}
+	if _, ok := SwitchedMetaModel("claude", &ember, nil); ok {
+		t.Fatal("unknown runtime must pass (no evidence yet)")
+	}
+	if got, ok := SwitchedMetaModel("claude", &ember, run("claude-opus-4-8")); !ok || got != "claude-opus-4-8" {
+		t.Fatalf("/model switch must be detected, got %q %v", got, ok)
+	}
+	if _, ok := SwitchedMetaModel("claude", &ember, run("muse-wonder-1.0")); !ok {
+		t.Fatal("switch to another meta model must be detected")
+	}
+	plan := "sonnet"
+	if _, ok := SwitchedMetaModel("claude", &plan, run("claude-opus-4-8")); ok {
+		t.Fatal("plan bots switching models must pass")
+	}
+}
+
 func TestIsMetaAPIBot(t *testing.T) {
 	ember := APIModelID
 	if !IsMetaAPIBot(Kind, &ember) {
@@ -68,8 +118,11 @@ func TestIsMetaAPIBot(t *testing.T) {
 	if IsMetaAPIBot(Kind, &plan) {
 		t.Fatal("plan muse model must not be a meta bot")
 	}
-	if IsMetaAPIBot("claude", &ember) {
-		t.Fatal("PR-A: claude kind is not meta yet")
+	if !IsMetaAPIBot("claude", &ember) {
+		t.Fatal("claude kind + ember api model is a meta bot")
+	}
+	if IsMetaAPIBot("claude", &plan) {
+		t.Fatal("claude kind + real ember id is not the meta alias")
 	}
 	if IsMetaAPIBot(Kind, nil) {
 		t.Fatal("nil model must not be a meta bot")

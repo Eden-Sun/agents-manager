@@ -802,7 +802,7 @@ export function effortShort(level: string): string {
 export const AGY_DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 
 export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
-  claude: ['haiku', 'sonnet', 'claude-opus-5-5', 'fable', 'muse-ember-1.1-api', 'muse-wonder-1.0-api'],
+  claude: ['haiku', 'sonnet', 'claude-opus-5-5', 'fable', 'muse-ember-1.1-api'],
   'claude-api': ['claude-opus-5-5', 'claude-fable-5-2'],
   'openai-api': ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
   codex: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra'],

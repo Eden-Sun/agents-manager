@@ -124,11 +124,6 @@ func ClaudeMetaAPIModels() []Model {
 			"is_default": false, "default_effort": claudeBuiltinDefaultEffort,
 			"account_default_effort": nil, "efforts": stringsToAny(claudeEfforts), "service_tiers": []any{},
 		},
-		{
-			"id": muse.APIModelWonderID, "display_name": muse.APIWonderDisplay, "description": "",
-			"is_default": false, "default_effort": claudeBuiltinDefaultEffort,
-			"account_default_effort": nil, "efforts": stringsToAny(claudeEfforts), "service_tiers": []any{},
-		},
 	}
 }
 

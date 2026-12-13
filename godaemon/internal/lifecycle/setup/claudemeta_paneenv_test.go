@@ -16,7 +16,7 @@ func claudeMetaHarness(t *testing.T) (*harness, string) {
 	h := newHarness(t, "")
 	keyPath := filepath.Join(h.dir, "muse-api-key")
 	write(t, keyPath, museAPITestKey+"\n", 0o600)
-	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: true, KeyFile: keyPath, SmallModel: "muse-wonder-1.0"}})
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: true, KeyFile: keyPath}})
 	h.exec.handler = shellRun()
 	src := filepath.Join(h.home, ".claude")
 	write(t, filepath.Join(src, "settings.json"), `{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"https://example.invalid"},"apiKeyHelper":"echo plan-token","permissions":{"allow":["Bash"]}}`, 0o644)
@@ -38,8 +38,8 @@ func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 	equal(t, env["ANTHROPIC_MODEL"], muse.APIModelRealID)
 	equal(t, env["ANTHROPIC_DEFAULT_OPUS_MODEL"], muse.APIModelRealID)
 	equal(t, env["ANTHROPIC_DEFAULT_SONNET_MODEL"], muse.APIModelRealID)
-	equal(t, env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "muse-wonder-1.0")
-	equal(t, env["CLAUDE_CODE_SUBAGENT_MODEL"], "muse-wonder-1.0")
+	equal(t, env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], muse.APIModelRealID)
+	equal(t, env["CLAUDE_CODE_SUBAGENT_MODEL"], muse.APIModelRealID)
 	equal(t, env["ENABLE_TOOL_SEARCH"], "true")
 	equal(t, env["KEEP_ME"], "1")
 	for _, k := range []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
@@ -103,7 +103,7 @@ func TestClaudePlanBotPaneEnvStripsMetaVars(t *testing.T) {
 func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
 	h, keyPath := claudeMetaHarness(t)
 	apiBot := testBot("claude")
-	apiBot.Model = ptr(muse.APIModelWonderID)
+	apiBot.Model = ptr(muse.APIModelID)
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +117,25 @@ func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
 	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: false, KeyFile: keyPath}})
 	if _, err := h.PaneEnv(t.Context(), apiBot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "[muse_api]") {
 		t.Fatalf("disabled muse_api must refuse, got %v", err)
+	}
+}
+
+func TestClaudeMetaBotRefusesOtherMetaModelsAndDeadline(t *testing.T) {
+	h, keyPath := claudeMetaHarness(t)
+	for _, model := range []string{"muse-wonder-1.0-api", "muse-wonder-1.0", "muse-ember-1.1"} {
+		bot := testBot("claude")
+		bot.Model = ptr(model)
+		if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "只允許 muse-ember-1.1") {
+			t.Fatalf("model %s must be refused, got %v", model, err)
+		}
+	}
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
+		Enabled: true, KeyFile: keyPath, AutoStop: true, StopAt: "2026-01-01T00:00:00+08:00",
+	}})
+	bot := testBot("claude")
+	bot.Model = ptr(muse.APIModelID)
+	if _, err := h.PaneEnv(t.Context(), bot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "免費期已結束") {
+		t.Fatalf("due claude meta bot must be refused, got %v", err)
 	}
 }
 

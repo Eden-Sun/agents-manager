@@ -124,7 +124,7 @@ func TestMuseAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 
 func TestClaudeMetaAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 	e := newEnv(t)
-	e.exec("UPDATE bots SET kind='claude', model='muse-wonder-1.0-api' WHERE id='b'")
+	e.exec("UPDATE bots SET kind='claude', model='muse-ember-1.1-api' WHERE id='b'")
 	e.f.hits[""] = limit(later(e, 2*time.Hour), "five_hour")
 	putHold(e, oldHold(e, "", later(e, 2*time.Hour), "five_hour"))
 	if hit := blockingHit(e); hit != nil {

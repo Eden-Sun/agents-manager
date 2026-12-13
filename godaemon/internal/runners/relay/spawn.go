@@ -219,6 +219,9 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	}
 	var childIdentity **string
 	var resolved *string
+	if body.Purpose == "agent" && muse.ForbiddenMetaModel(body.Kind, body.Model) {
+		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Model))
+	}
 	if body.Purpose == "agent" && body.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) && muse.IsAPIModel(body.Model) {
 		real := muse.APIModelRealID
 		resolved = &real

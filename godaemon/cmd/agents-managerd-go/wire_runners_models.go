@@ -27,7 +27,7 @@ func wireRunnersModels(c *core) {
 			if err != nil {
 				return muse.APIConfig{}
 			}
-			return muse.APIConfig{Enabled: snap.MuseAPI.Enabled, KeyFile: snap.MuseAPI.KeyFile, SmallModel: snap.MuseAPI.SmallModel}
+			return muse.APIConfig{Enabled: snap.MuseAPI.Enabled, KeyFile: snap.MuseAPI.KeyFile}
 		},
 		Cache:   c.run.modelsCache,
 		Files:   c.rt.LocalFS,

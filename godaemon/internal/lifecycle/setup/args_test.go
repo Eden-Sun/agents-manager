@@ -92,7 +92,7 @@ func TestMuseAPIModelLaunchesAsTheRealModelWithoutContributorMode(t *testing.T) 
 
 func TestClaudeMetaAPIModelLaunchesAsTheRealModel(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("claude", "muse-ember-1.1-api", "xhigh", false)), "--model", "muse-ember-1.1", "--effort", "xhigh")
-	argsAre(t, ModelArgs(modelBot("claude", "muse-wonder-1.0-api", "", false)), "--model", "muse-wonder-1.0")
+	argsAre(t, ModelArgs(modelBot("claude", "muse-wonder-1.0-api", "", false)), "--model", "muse-wonder-1.0-api")
 	argsAre(t, ModelArgs(modelBot("claude", "sonnet", "high", false)), "--model", "sonnet", "--effort", "high")
 	argsAre(t, ModelArgs(modelBot("muse", "muse-wonder-1.0-api", "", false)), "--model", "muse-wonder-1.0-api")
 }

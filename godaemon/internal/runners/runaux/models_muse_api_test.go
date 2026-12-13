@@ -36,14 +36,11 @@ func TestWithAPIModelClonesTheRealRow(t *testing.T) {
 
 func TestClaudeMetaAPIModelsRows(t *testing.T) {
 	rows := ClaudeMetaAPIModels()
-	if len(rows) != 2 {
+	if len(rows) != 1 {
 		t.Fatalf("rows = %d", len(rows))
 	}
 	if rows[0]["id"] != muse.APIModelID || rows[0]["display_name"] != muse.APIDisplayName {
 		t.Fatalf("ember row = %v", rows[0])
-	}
-	if rows[1]["id"] != muse.APIModelWonderID || rows[1]["display_name"] != muse.APIWonderDisplay {
-		t.Fatalf("wonder row = %v", rows[1])
 	}
 	for _, row := range rows {
 		if row["is_default"] != false {
