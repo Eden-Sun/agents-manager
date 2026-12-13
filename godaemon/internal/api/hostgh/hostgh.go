@@ -3,16 +3,15 @@ package hostgh
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/ghauth"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const group = "hostgh"
@@ -113,15 +112,7 @@ func cancel(gh GitHubAuth, r *http.Request) (map[string]any, error) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.Marshal(v)
-	if err != nil {
-		slog.Warn("hostgh 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SerdeJSON(w, status, v, "hostgh")
 }
 
 func writeErr(w http.ResponseWriter, err error) {

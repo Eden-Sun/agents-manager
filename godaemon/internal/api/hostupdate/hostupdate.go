@@ -3,17 +3,16 @@ package hostupdate
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/cliupdate"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const Group = "hostupdate"
@@ -111,15 +110,7 @@ func forbidden(reason string) *ports.LcError {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.Marshal(v)
-	if err != nil {
-		slog.Warn("hostupdate 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SerdeJSON(w, status, v, "hostupdate")
 }
 
 func writeLc(w http.ResponseWriter, e *ports.LcError) {

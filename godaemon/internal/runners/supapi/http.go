@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -86,15 +86,7 @@ func principalOf(ctx context.Context) (auth.Principal, bool) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.Marshal(v)
-	if err != nil {
-		slog.Warn("supervisor 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SerdeJSON(w, status, v, "supervisor")
 }
 
 func writeErr(w http.ResponseWriter, err error) {
