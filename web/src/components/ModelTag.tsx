@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { composerState, useStore } from '../store/store'
 import { chipCache } from '../lib/cacheClock'
+import { isMuseApiCache } from '../lib/composerCost'
 import { useCacheTick } from '../hooks/useCacheTick'
 import './cacheClock.css'
 import { effortLabel, effortShort } from '../api/types'
@@ -24,9 +25,10 @@ export function ModelTag({
   const run = useStore((s) => s.runs[botId] ?? null)
   const reported = useStore((s) => s.runs[botId]?.status ?? null)
   const working = useStore((s) => s.runs[botId]?.agent_status === 'working' || composerState(s, botId).inFlightTurnId !== null)
-  const ticking = withCache && Boolean(run?.cache_ttl_secs)
+  const museApi = isMuseApiCache(bot?.kind, bot?.model)
+  const ticking = withCache && (Boolean(run?.cache_ttl_secs) || museApi)
   const now = useCacheTick(ticking)
-  const cacheNow = ticking ? chipCache(run, now, working) : null
+  const cacheNow = ticking ? chipCache(run, now, working, museApi) : null
   const cache = cacheNow && cacheNow.level !== 'cold' ? cacheNow : null
   if (!bot) return null
 

@@ -16,7 +16,13 @@
   --cache-faint-pct: 6%;
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex) {
+.unread-chip.pinned.cache-api {
+  --cache-hue: var(--lamp-violet);
+  --cache-strong-pct: 12%;
+  --cache-faint-pct: 6%;
+}
+
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api) {
   --cache-strong: color-mix(in srgb, var(--cache-hue) var(--cache-strong-pct, 20%), transparent);
   --cache-faint: color-mix(in srgb, var(--cache-hue) var(--cache-faint-pct, 10%), transparent);
   background-image: linear-gradient(var(--cache-strong), var(--cache-strong)), linear-gradient(var(--cache-faint), var(--cache-faint));
@@ -31,20 +37,20 @@
   }
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex):not(.unread, .needs-reply, .current) {
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(.unread, .needs-reply, .current) {
   color: color-mix(in srgb, var(--text) 55%, var(--text-dim));
 }
 
-.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex):not(.unread, .needs-reply, .current):hover {
+.unread-chip.pinned:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(.unread, .needs-reply, .current):hover {
   color: var(--text);
 }
 
-.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex) {
+.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api) {
   --cache-strong-pct: 9%;
   --cache-faint-pct: 6%;
 }
 
-.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex):not(:hover) {
+.unread-chip.pinned.needs-reply:is(.cache-fresh, .cache-warn, .cache-low, .cache-codex, .cache-api):not(:hover) {
   color: color-mix(in srgb, var(--danger) 75%, var(--text));
 }
 
@@ -60,7 +66,19 @@
   --cache-hue: var(--lamp-red);
 }
 
-.model-tag:is(.cache-fresh, .cache-warn, .cache-low) {
+.model-tag.cache-api {
+  --cache-hue: var(--lamp-violet);
+}
+
+.sl-item.cache-api .sl-v {
+  color: var(--lamp-violet);
+}
+
+.mobile-context-cache.cache-api {
+  color: var(--lamp-violet);
+}
+
+.model-tag:is(.cache-fresh, .cache-warn, .cache-low, .cache-api) {
   --cache-strong: color-mix(in srgb, var(--cache-hue) 22%, transparent);
   --cache-faint: color-mix(in srgb, var(--cache-hue) 8%, transparent);
   background-image: linear-gradient(var(--cache-strong), var(--cache-strong)), linear-gradient(var(--cache-faint), var(--cache-faint));

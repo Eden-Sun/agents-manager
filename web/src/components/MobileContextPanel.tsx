@@ -68,7 +68,7 @@ export function MobileContextPanel({ botId, projectId, status, reading, issues, 
         {detail ? detail.replace('/', ' / ') : '—'}{percentage !== null ? ` · ${Math.round(percentage)}%` : ''}
       </div>
       <progress aria-label={t('Context 已用比例')} max={100} value={percentage === null ? 0 : Math.min(100, Math.max(0, percentage))} aria-valuetext={percentage === null ? '—' : `${Math.round(percentage)}%`} />
-      <div className="mobile-context-cache">{cacheInput.kind === 'codex' ? t('必快取') : cache ? cache.state === 'cold' ? t('已冷') : cacheMinutes != null ? t('熱 · 剩 {n} 分', { n: cacheMinutes }) : t('熱') : '—'}</div>
+      <div className={`mobile-context-cache${cache?.state === 'api' ? ' cache-api' : ''}`}>{cacheInput.kind === 'codex' ? t('必快取') : cache ? cache.state === 'api' ? t('永快取') : cache.state === 'cold' ? t('已冷') : cacheMinutes != null ? t('熱 · 剩 {n} 分', { n: cacheMinutes }) : t('熱') : '—'}</div>
       {}
       <div className="mobile-context-actions">
         <CompactButton botId={botId} />

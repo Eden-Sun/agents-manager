@@ -48,6 +48,16 @@ test('tokensK / contextTokens', () => {
   )
 })
 
+test('muse API 快取是永快取：不倒數、不警示，訂閱版照常倒數', () => {
+  const api = cacheView({ ...base, kind: 'muse-claude', model: 'muse-ember-1.1-api', lastApiAt: ago(120), ttlSecs: 3600 })!
+  assert.equal(api.state, 'api')
+  assert.equal(cacheLabel(api), '永快取 · 不過期')
+  assert.equal(coldWarning(api), null)
+  const runtimeNamed = cacheView({ ...base, model: 'muse-ember-1.1', lastApiAt: ago(120) })!
+  assert.equal(runtimeNamed.state, 'api')
+  assert.equal(cacheView({ ...base, kind: 'claude', model: 'claude-opus-5-5', lastApiAt: ago(120) })!.state, 'cold')
+})
+
 test('toStatusInfo：解出 prompt_cache 精簡欄位（ttl "1h" → 3600）；沒有這塊為 undefined', () => {
   const s = toStatusInfo(pcJson())!
   assert.equal(s.prompt_cache?.warm, true)

@@ -21,6 +21,7 @@ import { StatusLamp } from './StatusLamp'
 import type { Lamp } from '../api/types'
 import { usePinnedDrag, type PinnedDnd } from './usePinnedDrag'
 import { apiChipCache, chipCache, NO_WARM_TEXT, type CacheState } from '../lib/cacheClock'
+import { isMuseApiCache } from '../lib/composerCost'
 import { getApiBotCache, refreshApiBotUsage, useApiBotCacheSub } from '../hooks/useApiTurnCosts'
 import { useCacheTick } from '../hooks/useCacheTick'
 import { ChipLegend } from './ChipLegend'
@@ -219,7 +220,7 @@ export function UnreadChip() {
     if (!b.primary) return false
     const c = b.kind === 'claude-api'
       ? apiChipCache(getApiBotCache(b.id), now, lamps[b.id] === 'working')
-      : b.kind === 'openai-api' ? null : chipCache(runs[b.id], now)
+      : b.kind === 'openai-api' ? null : chipCache(runs[b.id], now, false, isMuseApiCache(b.kind, b.model))
     return c?.level === 'low'
   })
   if (redNow !== primaryRed) setPrimaryRed(redNow)
@@ -272,7 +273,7 @@ export function UnreadChip() {
         cache: pinned
           ? b.kind === 'claude-api'
             ? apiChipCache(getApiBotCache(b.id), now, working)
-            : b.kind === 'openai-api' ? null : chipCache(runs[b.id], now, working)
+            : b.kind === 'openai-api' ? null : chipCache(runs[b.id], now, working, isMuseApiCache(b.kind, b.model))
           : null,
         codexPrimary: pinned && b.kind === 'codex',
         codexUsage,

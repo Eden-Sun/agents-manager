@@ -4,7 +4,7 @@ import { userTimeZone, zonedParts } from './userTime'
 export const CACHE_TICK_MS = 15_000
 export const CACHE_RED_TICK_MS = 5_000
 
-export type CacheLevel = 'fresh' | 'warn' | 'low' | 'cold'
+export type CacheLevel = 'fresh' | 'warn' | 'low' | 'cold' | 'api'
 
 export interface CacheState {
   level: CacheLevel
@@ -69,7 +69,12 @@ export function chipCache(
   run: { last_api_at?: string | null; cache_ttl_secs?: number | null; cache_kept_warm_at?: string | null; keep_warm_skip?: boolean; cache_compacted?: boolean } | null | undefined,
   nowMs: number,
   working = false,
+  museApi = false,
 ): CacheState | null {
+  if (museApi) {
+    if (!run) return null
+    return { level: 'api', remainingSecs: 0, frac: 1, title: t('Meta API 快取 · 不過期') }
+  }
   if (run?.keep_warm_skip === true) return null
   if (run?.cache_compacted === true && !working) return null
   return cacheState(run?.last_api_at, run?.cache_ttl_secs, nowMs, working, run?.cache_kept_warm_at)

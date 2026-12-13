@@ -76,6 +76,17 @@ test('熱壓後視為涼掉：daemon 不帶 cache_kept_warm_at（熱壓前的保
   assert.equal(cacheState(at(2), 3600, T0, false, null)!.level, 'fresh')
 })
 
+test('chipCache：Meta API 永快取不倒數、永遠全格、不吃 keep_warm_skip', () => {
+  const run = { last_api_at: at(120), cache_ttl_secs: 3600 }
+  const s = chipCache(run, T0, false, true)!
+  assert.equal(s.level, 'api')
+  assert.equal(s.frac, 1)
+  assert.equal(s.title, 'Meta API 快取 · 不過期')
+  assert.equal(chipCache(undefined, T0, false, true), null)
+  assert.equal(chipCache({ ...run, keep_warm_skip: true }, T0, false, true)!.level, 'api')
+  assert.equal(chipCache(run, T0, false)!.level, 'cold')
+})
+
 test('chipCache：keep_warm_skip=true 無倒數、false／未帶照常倒數、切換即時生效', () => {
   const run = { last_api_at: at(15), cache_ttl_secs: 3600, cache_kept_warm_at: null as string | null, keep_warm_skip: true }
   assert.equal(chipCache(run, T0), null)

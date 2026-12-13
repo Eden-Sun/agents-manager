@@ -1,4 +1,5 @@
 import { cacheLevel, cacheState } from './cacheClock'
+import { modelMatches } from './modelMatches'
 import { solWindowApplies } from './codexContextWindow'
 import type { PromptCacheInfo } from '../api/types'
 import { isClaudeHarness, type BotKind } from '../api/types'
@@ -26,7 +27,7 @@ export interface CacheInput {
 }
 
 export interface CacheView {
-  state: 'hot' | 'cold'
+  state: 'hot' | 'cold' | 'api'
   mins: number | null
   working: boolean
   approx: boolean
@@ -97,9 +98,14 @@ function fromPromptCache(pc: PromptCacheInfo, input: CacheInput, fallbackTokens:
   return { state: 'cold', mins: null, working: false, approx, rewriteTokens: pc.recache_tokens_if_cold ?? fallbackTokens }
 }
 
+export function isMuseApiCache(kind: string | null | undefined, model: string | null | undefined): boolean {
+  return kind === 'muse-claude' || modelMatches(model, 'muse-ember-1.1-api')
+}
+
 export function cacheView(input: CacheInput): CacheView | null {
   const { kind, status, lastApiAt, ttlSecs, nowMs, working } = input
   if (!isClaudeHarness(kind as BotKind) && kind !== 'claude-api') return null
+  if (isMuseApiCache(kind, input.model)) return { state: 'api', mins: null, working, approx: false, rewriteTokens: null }
   const pc = input.promptCache ?? status?.prompt_cache ?? null
   const tokens = kind === 'claude-api' ? (input.apiLastTokens ?? null) : contextTokens(status, pc)
   const viaPc = pc ? fromPromptCache(pc, input, tokens) : undefined
@@ -116,6 +122,7 @@ function markUnknown(v: CacheView, status: CostStatus | null | undefined): Cache
 }
 
 export function cacheLabel(v: CacheView): string {
+  if (v.state === 'api') return t('永快取 · 不過期')
   if (v.state === 'cold') return v.approx ? t('已冷（約）') : t('已冷')
   if (v.mins === null) return t('熱')
   return v.approx
@@ -155,7 +162,7 @@ export function clockText(secs: number): string {
 
 export interface ApiCacheInfo { last_request_at: string | null; ttl_secs: number | null; expires_at: string | null; working: boolean }
 
-export function apiCacheChip(cache: ApiCacheInfo, nowMs: number, ctxTokens: number | null, model: string | null | undefined, fast: boolean): { label: string; level: 'fresh' | 'warn' | 'low' | 'cold' | 'hot'; title: string } | null {
+export function apiCacheChip(cache: ApiCacheInfo, nowMs: number, ctxTokens: number | null, model: string | null | undefined, fast: boolean): { label: string; level: 'fresh' | 'warn' | 'low' | 'cold' | 'hot' | 'api'; title: string } | null {
   if (cache.working) return { label: t('熱'), level: 'hot', title: t('回合進行中，快取是熱的{when}', { when: '' }) }
   if (!cache.last_request_at || !cache.ttl_secs || !cache.expires_at) return null
   const view = cacheView({ kind: 'claude-api', status: null, lastApiAt: cache.last_request_at, ttlSecs: cache.ttl_secs, nowMs, working: false, apiLastTokens: ctxTokens })
