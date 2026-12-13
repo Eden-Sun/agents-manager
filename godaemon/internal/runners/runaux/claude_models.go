@@ -121,7 +121,7 @@ func ClaudeMetaAPIModels() []Model {
 	return []Model{
 		{
 			"id": muse.APIModelID, "display_name": muse.APIDisplayName, "description": "",
-			"is_default": false, "default_effort": claudeBuiltinDefaultEffort,
+			"is_default": false, "default_effort": "high",
 			"account_default_effort": nil, "efforts": stringsToAny(claudeEfforts), "service_tiers": []any{},
 		},
 	}

@@ -3518,7 +3518,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_role)
     s = sub.add_parser("hire", help="專家模式管理者：增聘同專案成員，自行決定 kind／model／effort（不自動啟動，之後 agm bot start）")
     s.add_argument("name")
-    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse"], help="新成員使用的 CLI kind（必填）")
+    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse", "muse-claude"], help="新成員使用的 CLI kind（必填）")
     s.add_argument("--model", help="新成員使用的模型")
     s.add_argument("--effort", help="新成員使用的推理強度")
     s.add_argument("--identity")
@@ -3558,7 +3558,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_requests)
 
     s = sub.add_parser("models", help="查可用模型；--refresh 由 AGM／User 更新指定主機與身份快取")
-    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy"])
+    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse", "muse-claude"])
     s.add_argument("--host", default="local", help="執行 CLI 的主機名；不是 daemon 的位址")
     s.add_argument("--identity", help="身份名；省略＝該主機預設身份")
     s.add_argument("--refresh", action="store_true", help="強制更新快取；一般 Bot 無此權限，403 不改用其他憑證")

@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -133,10 +134,10 @@ func (s *Service) NativeResumePlan(ctx context.Context, bot db.Bot, host string,
 		return nil, &NativeResumeFailure{Reason: "no_session_id"}, nil
 	}
 	session := sid.String
-	if bot.Kind == "claude" && (transcriptread.Preserved(transcript.String) || transcriptread.Preserved(session)) {
+	if kinds.Harness(bot.Kind) == "claude" && (transcriptread.Preserved(transcript.String) || transcriptread.Preserved(session)) {
 		return nil, &NativeResumeFailure{Reason: "transcript_missing", SessionID: &session}, nil
 	}
-	if !includeActive && bot.Kind == "claude" {
+	if !includeActive && kinds.Harness(bot.Kind) == "claude" {
 		s.d.Transcripts.RewindAnchor(ctx, session)
 	}
 	if transcript.Valid && strings.TrimSpace(transcript.String) != "" {
@@ -184,7 +185,7 @@ func (s *Service) stageCrossIdentityTranscript(ctx context.Context, bot db.Bot, 
 	if transcriptread.Preserved(transcript) {
 		return "transcript_missing"
 	}
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return ""
 	}
 	if host == localHost {

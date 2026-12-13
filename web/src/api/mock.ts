@@ -5,7 +5,8 @@ import { mockGeminiBalance, mockPutGeminiAnchor } from './mockGeminiBalance'
 import { withdrawnNote } from '../lib/turnEndNote'
 import { mockBuildSlots, type MockBuildScene } from './mockBuildSlots'
 import { BOT_NAME_HINT, isValidBotName } from '../lib/botName'
-import { ApiError, BOT_KINDS } from './types'
+import { ApiError, BOT_KINDS, isClaudeHarness } from './types'
+import { toToolMap } from './normalize'
 import type { BotKind, RuntimeSettings } from './types'
 import { abortError } from './transport'
 import { mockTranslateMessage, mockTranslateRecord, mockTranslateRecords } from './mockTranslateRecord'
@@ -311,7 +312,7 @@ interface MockHost {
   connected: boolean
   error: string | null
   disconnected_since: string | null
-  tools: Record<BotKind, MockTool>
+  tools: Record<Exclude<BotKind, 'muse-claude'>, MockTool>
   identities: Record<string, MockIdentityStatus>
 }
 
@@ -400,7 +401,7 @@ interface MockIdentityStatus {
   env?: Record<string, string>
 }
 
-const TOOLS_ALL_OK: Record<BotKind, MockTool> = {
+const TOOLS_ALL_OK: Record<Exclude<BotKind, 'muse-claude'>, MockTool> = {
   claude: { installed: true, path: '/opt/homebrew/bin/claude', version: '2.1.40', logged_in: true },
   codex: { installed: true, path: '/opt/homebrew/bin/codex', version: '0.68.0', logged_in: true },
   grok: { installed: true, path: '/Users/me/.local/bin/grok', version: '1.0.13', logged_in: null },
@@ -492,6 +493,9 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'muse-spark-1.3-contributor', display_name: 'muse-spark-1.3-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
     { id: 'muse-spark-1.2', display_name: 'muse-spark-1.2', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
     { id: 'muse-spark-1.2-contributor', display_name: 'muse-spark-1.2-contributor', description: '', is_default: false, default_effort: 'high', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], service_tiers: [] },
+  ],
+  'muse-claude': [
+    { id: 'muse-ember-1.1-api', display_name: 'Ember 1.1（API）', description: '', is_default: true, default_effort: 'high', efforts: CLAUDE_EFFORTS, service_tiers: [] },
   ],
   'openai-api': [
     { id: 'gpt-6.2-astra', display_name: 'GPT-6.2 Astra', description: '', is_default: true, default_effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
@@ -594,7 +598,7 @@ export class MockTransport implements Transport {
   readonly mock = true
 
   private hosts: MockHost[] = []
-  private localTools: Record<BotKind, MockTool> = {
+  private localTools: Record<Exclude<BotKind, 'muse-claude'>, MockTool> = {
     claude: { ...TOOLS_ALL_OK.claude },
     codex: { ...TOOLS_ALL_OK.codex, logged_in: false },
     grok: { installed: false, path: null, version: null, logged_in: null },
@@ -772,6 +776,25 @@ export class MockTransport implements Transport {
       identity: null,
       env_json: '{}',
       is_primary: 1,
+      managed_by: 'user',
+      cwd: null,
+      created_at: now(),
+    })
+    this.bots.push({
+      id: ulid('bot'),
+      project_id: p.id,
+      name: 'am-muse-claude',
+      kind: 'muse-claude',
+      model: 'muse-ember-1.1-api',
+      effort: 'high',
+      fast: 0,
+      persona: null,
+      args_json: '[]',
+      autostart: 1,
+      inject_hooks: 1,
+      auto_approve: 1,
+      identity: null,
+      env_json: '{}',
       managed_by: 'user',
       cwd: null,
       created_at: now(),
@@ -1611,7 +1634,7 @@ export class MockTransport implements Transport {
         return
       }
       pane.lines.push(`✔ ${kind} 1.0.13 installed to /usr/local/bin/${kind}`, '')
-      tools[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: false }
+      ;(tools as Record<string, MockTool>)[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: false }
       this.emit('host_changed', { name: host, connected: true, error: null, tools })
       this.shells.delete(`${host}/${shell.pane_id}`)
       this.emit('tool_install_done', { host, kind, install_id, outcome: 'installed', installed: true, pane_id: shell.pane_id, pane_kept: false, timed_out: false })
@@ -1622,7 +1645,7 @@ export class MockTransport implements Transport {
   private finishCliLogin(host: string, kind: BotKind) {
     const remote = host !== 'local' ? this.host(host) : null
     const tools = remote ? remote.tools : this.localTools
-    tools[kind] = { ...tools[kind], logged_in: true }
+    ;(tools as Record<string, MockTool>)[kind] = { ...(tools as Record<string, MockTool>)[kind], logged_in: true }
     this.emit('host_changed', { name: host, connected: true, error: null, tools })
   }
 
@@ -1632,7 +1655,7 @@ export class MockTransport implements Transport {
     this.messages.length = 0
     this.bots.length = 0
     this.projects.length = 0
-    for (const k of BOT_KINDS) this.localTools[k] = { installed: false, path: null, version: null, logged_in: null }
+    for (const k of BOT_KINDS) if (k !== 'muse-claude') this.localTools[k] = { installed: false, path: null, version: null, logged_in: null }
     for (const k of Object.keys(this.localIdentityStatus)) delete this.localIdentityStatus[k]
     this.emit('host_changed', { name: 'local', connected: true, error: null, tools: this.localTools, identities: this.localIdentityStatus })
     this.forceResync()
@@ -1687,7 +1710,7 @@ export class MockTransport implements Transport {
     const res = this.prompt(botId, { text, client_request_id: ulid('cr') }, null, reply)
     const tools = remote ? remote.tools : this.localTools
     later(() => {
-      tools[kind as BotKind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: true }
+      ;(tools as Record<string, MockTool>)[kind] = { installed: true, path: `/usr/local/bin/${kind}`, version: '1.0.13', logged_in: true }
       this.emit('host_changed', { name: remote?.name ?? 'local', connected: true, error: null, tools })
     }, 3500)
     return { turn_id: res.turn_id }
@@ -2086,7 +2109,7 @@ export class MockTransport implements Transport {
     const remote = host && host !== 'local' ? this.host(host) : null
     const tools = remote ? remote.tools : this.localTools
     const identities = remote ? remote.identities : this.localIdentityStatus
-    return { name: remote?.name ?? 'local', tools, identities, tools_checked_at: now() }
+    return { name: remote?.name ?? 'local', tools: toToolMap(tools), identities, tools_checked_at: now() }
   }
 
   private loginIdentity(host: string, name: string) {
@@ -2654,7 +2677,7 @@ export class MockTransport implements Transport {
           error: null,
           attach_command: 'herdr --session agents-manager',
           herdr: this.localHerdrRow,
-          tools: this.localTools,
+          tools: toToolMap(this.localTools),
           identities: this.localIdentityStatus,
         },
         ...this.hosts.map((h) => ({
@@ -2670,7 +2693,7 @@ export class MockTransport implements Transport {
           herdr: h.connected
             ? { server_version: '0.8.2', protocol: 20, protocol_supported: true, cli_version: '0.9.1', mismatch: true }
             : { server_version: null, protocol: null, protocol_supported: null, cli_version: null, mismatch: false },
-          tools: h.tools,
+          tools: toToolMap(h.tools),
           identities: h.identities,
         })),
       ],
@@ -3118,8 +3141,8 @@ export class MockTransport implements Transport {
       } else needs_restart = false
     }
     if (needs_restart && bot.kind === 'grok' && (only('model') || only('model', 'effort')) && bot.model) needs_restart = false
-    if (needs_restart && bot.kind === 'claude' && only('model') && bot.model) needs_restart = false
-    if (needs_restart && bot.kind === 'claude' && only('effort') && bot.effort) needs_restart = false
+    if (needs_restart && isClaudeHarness(bot.kind) && only('model') && bot.model) needs_restart = false
+    if (needs_restart && isClaudeHarness(bot.kind) && only('effort') && bot.effort) needs_restart = false
     if (!needs_restart && !deferred && run) {
       if (b.model !== undefined) run.runtime_model = bot.model
       if (b.effort !== undefined) run.runtime_effort = bot.effort
@@ -3277,7 +3300,7 @@ export class MockTransport implements Transport {
     const planned: { bot_id: string; name: string }[] = []
     const skipped: { bot_id: string; name: string; reason: string; reason_label: string }[] = []
     for (const bot of this.bots) {
-      if (scope ? bot.kind !== scope.kind || (this.projects.find((p) => p.id === bot.project_id)?.host ?? 'local') !== scope.host : bot.kind !== 'claude') continue
+      if (scope ? bot.kind !== scope.kind || (this.projects.find((p) => p.id === bot.project_id)?.host ?? 'local') !== scope.host : !isClaudeHarness(bot.kind)) continue
       const run = this.activeRun(bot.id)
       if (!run?.update_notice) continue
       const inFlight = this.turns.some((t) => t.run_id === run.id && t.status === 'in_flight')
@@ -3365,7 +3388,7 @@ export class MockTransport implements Transport {
     const existing = this.activeRun(botId)
     if (existing) throw new ApiError(409, { error: 'conflict', reason: 'active run already exists', run_id: existing.id }, 'conflict')
     const run: MockRun = {
-      send_now_supported: this.bot(botId).kind === 'claude',
+      send_now_supported: isClaudeHarness(this.bot(botId).kind),
       id: ulid('run'),
       bot_id: botId,
       state: 'starting',
@@ -3396,7 +3419,7 @@ export class MockTransport implements Transport {
       setAgentStatus(run, 'idle')
       run.native_session_id = ulid('sess')
       if (this.bot(botId).kind !== 'grok') {
-        run.cache_ttl_secs = this.bot(botId).kind === 'claude' ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
+        run.cache_ttl_secs = isClaudeHarness(this.bot(botId).kind) ? 3600 : this.bot(botId).kind === 'claude-api' ? 300 : null
         const age = MOCK_CACHE_AGE_MIN[this.runs.indexOf(run) % MOCK_CACHE_AGE_MIN.length]
         run.last_api_at = new Date(Date.now() - age * 60_000).toISOString()
       }
@@ -3409,7 +3432,7 @@ export class MockTransport implements Transport {
         run.status = ag ? { context_window: { total_input_tokens: ag.used } } : null
         run.status_json = run.status
       }
-      if (this.bot(botId).kind === 'claude') {
+      if (isClaudeHarness(this.bot(botId).kind)) {
         run.status = claudeStatusJson(this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? '~')
         run.status_json = run.status
         run.status_line = 'tony… | OP5 | 26% | 5h 85% | 7d 27% | $18.67'
@@ -3707,7 +3730,7 @@ export class MockTransport implements Transport {
     }
     const busy = this.turns.find((t) => t.run_id === run.id && t.status === 'in_flight')
     const wantSendNow = b.send_now === true
-    const canSendNow = wantSendNow && this.bot(botId)?.kind === 'claude'
+    const canSendNow = wantSendNow && isClaudeHarness(this.bot(botId)?.kind)
     if (busy && !canSendNow && b.queue_if_busy !== true) {
       const why = wantSendNow
         ? {
@@ -4217,7 +4240,7 @@ export class MockTransport implements Transport {
   private setKeepWarmSkip(botId: string, b: Rec) {
     const bot = this.bots.find((x) => x.id === botId)
     if (!bot) throw new ApiError(404, { error: 'not_found', what: 'bot' }, 'not found')
-    if (bot.is_primary !== 1 || bot.kind !== 'claude') {
+    if (bot.is_primary !== 1 || !isClaudeHarness(bot.kind)) {
       throw new ApiError(400, { error: 'not_primary' }, 'bad request')
     }
     const skip = b.skip === true
@@ -4766,8 +4789,8 @@ export class MockTransport implements Transport {
     const from = String(disk.installed_version ?? '')
     const to = String(item.target_version)
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    const tool = this.localTools[kind as BotKind]
-    if (tool) this.localTools[kind as BotKind] = { ...tool, version: to }
+    const tool = (this.localTools as Record<string, MockTool>)[kind]
+    if (tool) (this.localTools as Record<string, MockTool>)[kind] = { ...tool, version: to }
     const next = { ...item, has_update: false, hosts: [{ host: name, installed_version: to, error: null, behind: false, in_use: true }], text: null }
     this.upstreamItems = [...this.upstreamItems.filter((old) => old.kind !== kind), next]
     this.emit('upstream_update', next)

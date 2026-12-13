@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -223,13 +224,13 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	var childIdentity **string
 	var resolved *string
 	if body.Purpose == "agent" && muse.ForbiddenMetaModel(body.Kind, body.Model) {
-		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Model))
+		return fail(http.StatusBadRequest, "meta_model_forbidden", muse.ForbiddenMetaMessage(body.Kind, body.Model))
 	}
 	if body.Purpose == "agent" && body.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) && muse.IsAPIModel(body.Model) {
 		real := muse.APIModelRealID
 		resolved = &real
 	}
-	if body.Purpose == "agent" && body.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) && muse.IsClaudeAPIModel(body.Model) {
+	if body.Purpose == "agent" && body.Kind == kinds.MuseClaude && bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) && muse.IsClaudeAPIModel(body.Model) {
 		real, _ := muse.ResolveClaudeAPIModel(body.Model)
 		resolved = &real
 	}

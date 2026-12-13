@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -25,7 +26,7 @@ const (
 )
 
 func WarmCompactMinContextPct(kind string) (float64, bool) {
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		return WarmCompactMinContextPctClaude, true
 	}
 	return 0, false
@@ -85,7 +86,7 @@ func DecideFrozen(cacheAgeSecs, ttlSecs int64, compactedSinceAnchor bool, contex
 }
 
 func Eligible(kind string, isPrimary bool, runState, agentStatus string, inFlight, queued bool) bool {
-	return isPrimary && (kind == "claude" || kind == "agy") && runState == "running" && agentStatus == "idle" && !inFlight && !queued
+	return isPrimary && (kinds.Harness(kind) == "claude" || kind == "agy") && runState == "running" && agentStatus == "idle" && !inFlight && !queued
 }
 
 func KeepWarmCrid(anchor string) string { return db.KeepWarmCridPrefix + anchor }
@@ -205,7 +206,7 @@ func ClaudeContextTokens(status map[string]any) (float64, bool) {
 }
 
 func ContextUsedTokensHot(kind string, statusJSON *string) (float64, bool) {
-	if kind != "claude" && kind != "agy" {
+	if kinds.Harness(kind) != "claude" && kind != "agy" {
 		return 0, false
 	}
 	status, ok := measuredStatus(statusJSON)
@@ -218,7 +219,7 @@ func ContextUsedTokensHot(kind string, statusJSON *string) (float64, bool) {
 func contextUsedPct(pc *promptcache.Store, kind, runID string, statusJSON *string) *float64 {
 	var p float64
 	var ok bool
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		status, measured := measuredStatus(statusJSON)
 		if !measured {

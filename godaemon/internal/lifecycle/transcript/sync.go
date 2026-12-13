@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type Synced struct {
@@ -47,7 +48,7 @@ func (e Env) Sync(ctx context.Context, runID string) (Synced, error) {
 	if err != nil || !ok {
 		return Synced{Unavailable: true}, err
 	}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "agy":
 		return e.syncAgy(ctx, bot, run, site)
 	case "claude":

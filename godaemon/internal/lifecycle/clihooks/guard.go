@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -39,7 +40,7 @@ func (g RemoteGuard) Signature(bot db.Bot, p setup.RemoteHookPaths, timeZone str
 	}
 	root, guard := p.KillGuard[:i], setup.RemoteKillGuardCmd(p.KillGuard, bot.Kind)
 	var pre any
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "claude":
 		pre = setup.RemoteClaudePreToolUse(p, bot, timeZone)
 	case "grok":

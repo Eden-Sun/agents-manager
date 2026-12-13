@@ -1071,3 +1071,42 @@ func TestAStatusLineThatAppearsLaterIsPickedUpWithinTheBackoffCap(t *testing.T) 
 		t.Fatalf("讀得出來後要在封頂的拍數內校正，實際第 %d 拍：%v", passes, pe.models.corrected)
 	}
 }
+
+func TestMuseClaudeChildStaysMuseClaudeAfterAdoptionAndReconcile(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	kidPane := pe.herdr.split(root)
+	parent, parentAgent := pe.parentAt("alfa", root)
+	pe.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id=?", parent)
+	pe.herdr.setAgents(agent(parentAgent, root, "idle"), agent(parentAgent+"-ember", kidPane, "idle"))
+	pe.herdr.argv(kidPane.id, 2, "claude", "--dangerously-skip-permissions", "--model", "muse-ember-1.1")
+	pe.hints.claim(parent, kidPane.id)
+	pe.mustReconcile()
+	kid := pe.kidNamed("ember")
+	if kid.Kind != "muse-claude" {
+		t.Fatalf("child of a muse-claude parent must be adopted as muse-claude, got %+v", kid)
+	}
+	pe.mustReconcile()
+	if got := pe.botRow(kid.ID); got.Kind != "muse-claude" {
+		t.Fatalf("a later reconcile pass must not rewrite muse-claude to claude: %+v", got)
+	}
+}
+
+func TestNativeClaudeChildStaysClaudeAfterAdoptionAndReconcile(t *testing.T) {
+	pe := newPassEnv(t)
+	_, root := pe.herdr.workspace()
+	kidPane := pe.herdr.split(root)
+	parent, parentAgent := pe.parentAt("beta", root)
+	pe.herdr.setAgents(agent(parentAgent, root, "idle"), agent(parentAgent+"-plain", kidPane, "idle"))
+	pe.herdr.argv(kidPane.id, 2, "claude", "--dangerously-skip-permissions", "--model", "opus")
+	pe.hints.claim(parent, kidPane.id)
+	pe.mustReconcile()
+	kid := pe.kidNamed("plain")
+	if kid.Kind != "claude" {
+		t.Fatalf("native claude child must stay claude, got %+v", kid)
+	}
+	pe.mustReconcile()
+	if got := pe.botRow(kid.ID); got.Kind != "claude" {
+		t.Fatalf("native claude child changed kind on a later pass: %+v", got)
+	}
+}

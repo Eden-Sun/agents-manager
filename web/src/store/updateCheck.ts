@@ -1,4 +1,5 @@
 import type { HerdrVersion, ToolMap, ToolStatus } from '../api/types'
+import { harnessKind, isClaudeHarness } from '../api/types'
 import type { IntegrationHost, IntegrationRow } from '../api/integrationUpdates'
 import type { UpstreamItem } from './upstreamUpdate'
 import { msg, t } from '../lib/i18n'
@@ -115,8 +116,8 @@ function cliRow(host: string, kind: string, tool: ToolStatus | undefined, item: 
   const target = item.target ?? item.latest
   const deferred = entry?.inUse === false
   const status: CheckStatus = deferred ? 'deferred' : 'update'
-  if (updatable && (kind === 'claude' || kind === 'codex')) {
-    return { ...base, current, latest: target, status, note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新（也可以手動更新）') : null, action: { kind: 'cli', cliKind: kind, target } }
+  if (updatable && (isClaudeHarness(kind) || kind === 'codex')) {
+    return { ...base, current, latest: target, status, note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新（也可以手動更新）') : null, action: { kind: 'cli', cliKind: harnessKind(kind) as 'claude' | 'codex', target } }
   }
   if (updatable && kind === 'agy') {
     return { ...base, current, latest: target, status, note: deferred ? t('這台沒有在用，不提示；下次登入前會先更新（也可以手動更新）') : t('跑著的 agy bot 不會被打斷，重啟才換版'), action: { kind: 'agy', target } }

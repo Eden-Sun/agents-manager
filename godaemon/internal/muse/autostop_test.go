@@ -67,7 +67,11 @@ func TestForbiddenMetaModel(t *testing.T) {
 		kind, model string
 		want        bool
 	}{
-		{"claude", "muse-ember-1.1-api", false},
+		{"claude", "muse-ember-1.1-api", true},
+		{"muse-claude", "muse-ember-1.1-api", false},
+		{"muse-claude", "muse-wonder-1.0-api", true},
+		{"muse-claude", "muse-ember-1.1", true},
+		{"muse-claude", "sonnet", false},
 		{"claude", "muse-wonder-1.0-api", true},
 		{"claude", "muse-wonder-1.0", true},
 		{"claude", "muse-ember-1.1", true},
@@ -107,9 +111,10 @@ func TestLaunchedMetaAPI(t *testing.T) {
 		{"plan ember switched runtime only", Kind, &real, runtime(APIModelRealID), false, false},
 		{"set without restart but runtime switched away", Kind, &planModel, runtime("muse-wonder-1.1"), true, false},
 		{"no runtime yet, model alias missing", Kind, &real, nil, true, false},
-		{"claude alias model", "claude", &alias, nil, false, true},
-		{"claude launched ember stale", "claude", &real, runtime(APIModelRealID), true, true},
-		{"claude plan ember not stale", "claude", &real, runtime(APIModelRealID), false, false},
+		{"muse-claude alias model", "muse-claude", &alias, nil, false, true},
+		{"native claude alias model", "claude", &alias, nil, false, false},
+		{"muse-claude launched ember stale", "muse-claude", &real, runtime(APIModelRealID), true, true},
+		{"muse-claude plan ember not stale", "muse-claude", &real, runtime(APIModelRealID), false, false},
 	}
 	for _, c := range cases {
 		if got := LaunchedMetaAPI(c.kind, c.model, c.run, c.stale); got != c.want {
@@ -121,19 +126,19 @@ func TestLaunchedMetaAPI(t *testing.T) {
 func TestSwitchedMetaModel(t *testing.T) {
 	ember := APIModelID
 	run := func(id string) *string { return &id }
-	if _, ok := SwitchedMetaModel("claude", &ember, run("muse-ember-1.1")); ok {
+	if _, ok := SwitchedMetaModel("muse-claude", &ember, run("muse-ember-1.1")); ok {
 		t.Fatal("ember runtime must pass")
 	}
-	if _, ok := SwitchedMetaModel("claude", &ember, run("Muse-Ember-1.1")); ok {
+	if _, ok := SwitchedMetaModel("muse-claude", &ember, run("Muse-Ember-1.1")); ok {
 		t.Fatal("case-insensitive ember must pass")
 	}
-	if _, ok := SwitchedMetaModel("claude", &ember, nil); ok {
+	if _, ok := SwitchedMetaModel("muse-claude", &ember, nil); ok {
 		t.Fatal("unknown runtime must pass (no evidence yet)")
 	}
-	if got, ok := SwitchedMetaModel("claude", &ember, run("claude-opus-4-8")); !ok || got != "claude-opus-4-8" {
+	if got, ok := SwitchedMetaModel("muse-claude", &ember, run("claude-opus-4-8")); !ok || got != "claude-opus-4-8" {
 		t.Fatalf("/model switch must be detected, got %q %v", got, ok)
 	}
-	if _, ok := SwitchedMetaModel("claude", &ember, run("muse-wonder-1.0")); !ok {
+	if _, ok := SwitchedMetaModel("muse-claude", &ember, run("muse-wonder-1.0")); !ok {
 		t.Fatal("switch to another meta model must be detected")
 	}
 	plan := "sonnet"
@@ -151,11 +156,14 @@ func TestIsMetaAPIBot(t *testing.T) {
 	if IsMetaAPIBot(Kind, &plan) {
 		t.Fatal("plan muse model must not be a meta bot")
 	}
-	if !IsMetaAPIBot("claude", &ember) {
-		t.Fatal("claude kind + ember api model is a meta bot")
+	if !IsMetaAPIBot("muse-claude", &ember) {
+		t.Fatal("muse-claude kind + ember api model is a meta bot")
 	}
-	if IsMetaAPIBot("claude", &plan) {
-		t.Fatal("claude kind + real ember id is not the meta alias")
+	if IsMetaAPIBot("claude", &ember) {
+		t.Fatal("native claude + ember api model is not a meta bot (refused at start)")
+	}
+	if IsMetaAPIBot("muse-claude", &plan) {
+		t.Fatal("muse-claude kind + real ember id is not the meta alias")
 	}
 	if IsMetaAPIBot(Kind, nil) {
 		t.Fatal("nil model must not be a meta bot")

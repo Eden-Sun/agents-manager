@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -91,7 +92,7 @@ func (k HookKind) LogValue() slog.Value         { return slog.StringValue(k.Stri
 func (k HookKind) MarshalJSON() ([]byte, error) { return serdejson.Marshal(k.String()) }
 func ignore(why string) HookKind                { return HookKind{Type: Ignore, Why: why} }
 func ProviderMatchesKind(provider, kind string) bool {
-	return kind == "" || asciiLower(provider) == asciiLower(kind)
+	return kind == "" || asciiLower(provider) == asciiLower(kinds.Harness(kind))
 }
 
 func IsClaimCollision(b HookBody) bool {

@@ -227,7 +227,7 @@ func (t *Tracker) menuBlock(ctx context.Context, fresh db.Run, st stamp, fence p
                  AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
                  AND (? IS NULL OR ABS((julianday('now') - julianday(?)) * 86400) <= 120)
                  AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                            WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                            WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
                  AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
                  AND EXISTS(SELECT 1 FROM turns t WHERE t.id=? AND t.run_id=runs.id AND (?=0 OR (t.status='in_flight' AND t.delivery='ok')) AND (
                        (t.status='in_flight' AND t.delivery='ok') OR
@@ -293,7 +293,7 @@ func (t *Tracker) menuUnblock(ctx context.Context, fresh db.Run, prior owner, fe
              AND agent_status='blocked' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
              AND ?=(SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)`,
 		fresh.ID, prior.since, prior.stamp.run.PaneID, prior.stamp.run.HerdrSession, prior.stamp.run.NativeSessionID,
 		prior.stamp.run.TerminalID, prior.stamp.host, prior.stamp.generation, fence.HostID, turn)

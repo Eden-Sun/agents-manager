@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -185,7 +186,7 @@ func (b *Bulk) Candidates(ctx context.Context, scope *Scope) ([]Cand, error) {
 			continue
 		}
 		if scope != nil {
-			if bot.Kind != scope.Kind {
+			if bot.Kind != scope.Kind && !(scope.Kind == "claude" && bot.Kind == kinds.MuseClaude) {
 				continue
 			}
 			host, err := b.botHost(ctx, bot.ID)

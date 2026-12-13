@@ -378,8 +378,8 @@ func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
 func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)
-	f.exec("UPDATE bots SET kind='claude', model='muse-ember-1.1-api' WHERE id=?", f.parent)
-	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "claude", Model: "muse-ember-1.1-api"})
+	f.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id=?", f.parent)
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
 	if r.Status != http.StatusOK {
 		t.Fatal(r)
 	}
@@ -388,11 +388,11 @@ func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
 	}
 	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
 	f.exec("UPDATE bots SET model='sonnet' WHERE id=?", f.parent)
-	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "claude", Model: "muse-wonder-1.0-api"})
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-wonder-1.0-api"})
 	if r.Status != http.StatusBadRequest || r.Body["reason"] != "meta_model_forbidden" {
 		t.Fatalf("other meta models must be refused at spawn: %v", r)
 	}
-	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "claude", Model: "muse-ember-1.1-api"})
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "muse-claude", Model: "muse-ember-1.1-api"})
 	if r.Status != http.StatusOK {
 		t.Fatal(r)
 	}

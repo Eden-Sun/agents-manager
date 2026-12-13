@@ -98,7 +98,7 @@ export function MuseApiSettings() {
         if (!busy && dirty) save()
       }}
     >
-      <p className="hint">{t('走 Meta API 的 bot（muse-ember-1.1-api 與 claude 的 Meta 模型）會用這把 key 按次計費。')}</p>
+      <p className="hint">{t('走 Meta API 的 bot（muse 與 Muse (Claude) 兩個 kind，模型 muse-ember-1.1-api）會用這把 key 按次計費。')}</p>
       <label className="claude-api-switch">
         <input type="checkbox" data-testid="muse-api-enabled" checked={enabled} disabled={!settings.key_present && !enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span>{t('啟用 Meta API（總開關）')}</span>

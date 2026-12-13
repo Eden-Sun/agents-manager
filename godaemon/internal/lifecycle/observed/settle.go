@@ -155,7 +155,7 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
              AND agent_status='working' AND agent_status_since=? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
              AND ? IS (SELECT id FROM turns WHERE run_id=runs.id ORDER BY created_at DESC,id DESC LIMIT 1)
              AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND
                  (status='in_flight' OR completed_at>=?))

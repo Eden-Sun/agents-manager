@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -39,7 +40,7 @@ const (
 )
 
 func WantsNudge(kind string, resumeNative bool, busy *string) bool {
-	return kind == "claude" && resumeNative && busy != nil && (*busy == "working" || *busy == "turn_in_flight")
+	return kinds.Harness(kind) == "claude" && resumeNative && busy != nil && (*busy == "working" || *busy == "turn_in_flight")
 }
 
 func jsonLines(log string) []string {

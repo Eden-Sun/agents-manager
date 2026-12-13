@@ -728,7 +728,7 @@ am_agent_start() {
     if [ "$_idset" = 1 ]; then
         _ik=${_kind:-${AM_KIND:-}}
         case "$_ik" in
-            claude) _idacct=CLAUDE_CONFIG_DIR ;;
+            claude | muse-claude) _idacct=CLAUDE_CONFIG_DIR ;;
             codex) _idacct=CODEX_HOME ;;
             grok) _idacct=GROK_HOME ;;
             agy) _idacct=HOME ;;
@@ -786,7 +786,7 @@ am_agent_start() {
             _stop=1
             set -- "$@" --model "$AM_MODEL"
             _child_model=$AM_MODEL
-            if [ -n "${AM_EFFORT:-}" ] && [ "$_has_effort" = 0 ] && [ "${AM_KIND:-}" = "claude" ]; then
+            if [ -n "${AM_EFFORT:-}" ] && [ "$_has_effort" = 0 ] && { [ "${AM_KIND:-}" = "claude" ] || [ "${AM_KIND:-}" = "muse-claude" ]; }; then
                 if am_arg_ok "$AM_EFFORT"; then
                     set -- "$@" --effort "$AM_EFFORT"
                 else
@@ -923,12 +923,33 @@ am_agent_start() {
         am_spawn_abort
         exit 2
     fi
-    if [ "${_kind:-${AM_KIND:-}}" = "claude" ]; then
+    if [ "${_kind:-${AM_KIND:-}}" = "claude" ] || [ "${_kind:-${AM_KIND:-}}" = "muse-claude" ]; then
         _hd=""
         [ -z "$_idkv" ] || _hd=$(am_kv_get "$_idkv" CLAUDE_CONFIG_DIR)
         am_ensure_claude_hook "$_hd"
     fi
     am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" "${_AM_RESOLVED_MODEL:-${_requested_model:-${_child_model:-}}}" || { am_spawn_abort; exit 75; }
+    if [ "${_kind:-${AM_KIND:-}}" = "muse-claude" ]; then
+        _nargs=$#
+        _i=0
+        _after_dd=0
+        while [ "$_i" -lt "$_nargs" ]; do
+            _a=$1
+            shift
+            if [ "$_after_dd" = 0 ] && [ "$_a" = "--" ]; then
+                _after_dd=1
+                set -- "$@" "$_a"
+            elif [ "$_after_dd" = 0 ] && [ "$_a" = "--kind" ] && [ $# -gt 0 ] && [ "$1" = "muse-claude" ]; then
+                shift
+                set -- "$@" --kind claude
+            elif [ "$_after_dd" = 0 ] && [ "$_a" = "--kind=muse-claude" ]; then
+                set -- "$@" --kind=claude
+            else
+                set -- "$@" "$_a"
+            fi
+            _i=$((_i + 1))
+        done
+    fi
     if [ -z "${AM_BOT_ID:-}" ]; then
         am_exec agent start "$@"
     fi

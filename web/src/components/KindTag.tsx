@@ -101,6 +101,13 @@ export function KindIcon({ kind }: { kind: BotKind }) {
           <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8Z" />
         </svg>
       )
+    case 'muse-claude':
+      return (
+        <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8Z" />
+          <path d="M20.9 1.1l.95 2.15 2.15.95-2.15.95-.95 2.15-.95-2.15-2.15-.95 2.15-.95Z" stroke="none" style={{ fill: 'var(--kind-claude)' }} />
+        </svg>
+      )
   }
 }
 
