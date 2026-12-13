@@ -78,8 +78,7 @@ const answerScreen = "◇ Request user input Color — running (3s)\n\nWhich col
 
 func answerEnv(t *testing.T, screen string) (*coreEnv, *answerTerm, *answerTypist, *answerNotes) {
 	t.Helper()
-	answerConsumed = sync.Map{}
-	answerLocks = sync.Map{}
+	answers = newAnswerBook()
 	e := newCoreEnv(t)
 	e.bot("mgr", "ManagerBot", "mgr-tok")
 	e.bot("exe", "ExecBot", "exe-tok")
@@ -240,5 +239,49 @@ func TestManagerAnswerConcurrentCallsSendOnce(t *testing.T) {
 	}
 	if okCount != 1 || len(typist.calls) != 1 {
 		t.Fatalf("codes=%v keys=%v", codes, typist.calls)
+	}
+}
+
+func answerStateSizes() (locks, consumed int) {
+	answers.mu.Lock()
+	defer answers.mu.Unlock()
+	return len(answers.locks), len(answers.consumed)
+}
+
+func TestManagerAnswerStateIsDroppedWhenRunsEnd(t *testing.T) {
+	e, _, typist, _ := answerEnv(t, answerScreen)
+	e.bot("other", "OtherBot", "other-tok")
+	e.exec("UPDATE bots SET kind='muse' WHERE id='other'")
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('run-other', 'other', 'running', 'blocked', 'pane-other', 'other', 't')")
+	fp := answerFingerprint(t, e)
+	body, _ := json.Marshal(map[string]any{"option": 1, "fingerprint": fp})
+	for _, bot := range []string{"exe", "other"} {
+		if w := answerRequest(t, e, http.MethodPost, string(body), bot); w.Code != http.StatusOK {
+			t.Fatalf("POST %s: %d %s", bot, w.Code, w.Body.String())
+		}
+	}
+	if w := answerRequest(t, e, http.MethodPost, string(body), "exe"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "already_answered") {
+		t.Fatalf("repeat POST must stay deduplicated: %d %s", w.Code, w.Body.String())
+	}
+	if locks, consumed := answerStateSizes(); locks != 0 || consumed != 2 {
+		t.Fatalf("while runs live: locks=%d consumed=%d, want 0 and 2", locks, consumed)
+	}
+	e.exec("UPDATE runs SET state='exited', ended_at='t2' WHERE id='run-other'")
+	if w := answerRequest(t, e, http.MethodPost, string(body), "exe"); w.Code != http.StatusConflict {
+		t.Fatalf("repeat POST after another run ended: %d %s", w.Code, w.Body.String())
+	}
+	if locks, consumed := answerStateSizes(); locks != 0 || consumed != 1 {
+		t.Fatalf("after run-other ended: locks=%d consumed=%d, want 0 and 1", locks, consumed)
+	}
+	e.exec("UPDATE runs SET state='exited', ended_at='t2' WHERE id='run-exe'")
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('run-exe-2', 'exe', 'running', 'blocked', 'pane-exe', 'exe', 't3')")
+	if w := answerRequest(t, e, http.MethodGet, "", "other"); w.Code != http.StatusNotFound {
+		t.Fatalf("GET for a bot without a run: %d %s", w.Code, w.Body.String())
+	}
+	if locks, consumed := answerStateSizes(); locks != 0 || consumed != 0 {
+		t.Fatalf("after every answered run ended: locks=%d consumed=%d, want 0 and 0", locks, consumed)
+	}
+	if w := answerRequest(t, e, http.MethodPost, string(body), "exe"); w.Code != http.StatusOK || len(typist.calls) != 3 {
+		t.Fatalf("same question in the new run: %d keys=%v %s", w.Code, typist.calls, w.Body.String())
 	}
 }
