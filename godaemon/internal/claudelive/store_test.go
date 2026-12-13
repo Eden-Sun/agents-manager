@@ -14,21 +14,26 @@ func TestSweepObservesOnlyRunningClaudeRunsWithAPaneAndRetainsAllActive(t *testi
 	pane := "w1:p1"
 	w.bot("c", "child", nil, nil)
 	w.bot("x", "child", nil, nil)
+	w.bot("m", "child", nil, nil)
 	runs := []db.Run{
 		{ID: "r1", BotID: "c", State: "running", PaneID: &pane},
 		{ID: "r2", BotID: "x", State: "running", PaneID: &pane},
 		{ID: "r3", BotID: "c", State: "starting", PaneID: &pane},
+		{ID: "r4", BotID: "m", State: "running", PaneID: &pane},
 	}
 	for _, r := range runs {
 		w.runs[r.ID] = &db.Run{ID: r.ID, BotID: r.BotID, PaneID: r.PaneID}
 	}
-	w.screens["c"], w.screens["x"] = screen, screen
+	w.screens["c"], w.screens["x"], w.screens["m"] = screen, screen, screen
 	b.StartFresh("gone")
 	var read []string
 	b.Sweep(ctx, w, SweepDeps{
 		KindOf: func(_ context.Context, id string) (string, bool) {
-			if id == "c" {
+			switch id {
+			case "c":
 				return "claude", true
+			case "m":
+				return "muse-claude", true
 			}
 			return "codex", true
 		},
@@ -37,10 +42,11 @@ func TestSweepObservesOnlyRunningClaudeRunsWithAPaneAndRetainsAllActive(t *testi
 			return screen, true
 		},
 	}, runs)
-	if len(read) != 1 || read[0] != "r1" {
+	if len(read) != 2 || read[0] != "r1" || read[1] != "r4" {
 		t.Fatalf("read = %v", read)
 	}
 	eq(t, w.runs["r1"].RuntimeModel, p("claude-sonnet-5-5"), "running claude 的 run 被觀察")
+	eq(t, w.runs["r4"].RuntimeModel, p("claude-sonnet-5-5"), "running muse-claude 的 run 被觀察")
 	eq(t, w.runs["r2"].RuntimeModel, nil, "codex 不觀察")
 	if b.Has("gone") {
 		t.Fatal("不在清單的 run 要清掉基準")
