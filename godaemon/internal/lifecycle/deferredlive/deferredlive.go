@@ -190,6 +190,7 @@ func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApply
 	if !ok {
 		return prompt.LiveApplyOutcome{}, false
 	}
+	defer s.finish(botID, gen)
 	fields := slices.Clone(queued.Fields)
 	outcome := s.d.Apply.ApplyLiveSettingWithRevision(ctx, botID, fields, queued.BaselineRev, queued.TargetRev)
 	busy := outcome.Kind == prompt.LiveFailed && IsBusyReason(outcome.Reason)

@@ -374,3 +374,23 @@ func TestABackfillThatCannotReadIsNotCountedAsDone(t *testing.T) {
 		t.Fatal("not restored")
 	}
 }
+
+func TestABackfillThatPanicsIsNotCountedAsStartedForever(t *testing.T) {
+	e := newEnv(t)
+	e.f.identity = ptr("cc-a")
+	putHold(e, oldHold(e, "cc-a", later(e, 2*time.Hour), ""))
+	e.f.restoreBoom = true
+	func() {
+		defer func() { _ = recover() }()
+		e.s.BackfillOnce(context.Background(), ports.HostID("local"))
+	}()
+	if e.s.backfilled("local") {
+		t.Fatal("counted as done")
+	}
+	e.f.restoreBoom = false
+	e.clock.Advance(backfillRetry)
+	eventually(t, "retry", func() bool { return e.s.backfilled("local") })
+	if len(e.f.restored) != 1 {
+		t.Fatal("not restored")
+	}
+}

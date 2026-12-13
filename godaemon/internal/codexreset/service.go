@@ -149,8 +149,10 @@ func (s *Service) fetch(ctx context.Context) (forecast, feed any, err error) {
 	}
 	replies := make(chan reply, 2)
 	get := func(path string, into *any) {
-		v, err := s.get(ctx, path)
-		replies <- reply{into: into, value: v, err: err}
+		var v any
+		err := fmt.Errorf("codex reset fetch of %s panicked", path)
+		defer func() { replies <- reply{into: into, value: v, err: err} }()
+		v, err = s.get(ctx, path)
 	}
 	go func() {
 		defer gosafe.Recover("codexreset.Service.fetch")
