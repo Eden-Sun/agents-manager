@@ -14,7 +14,12 @@ for t in go gofmt staticcheck exhaustive; do
     printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"
     chmod +x "$tmp/fake/$t"
 done
-printf '#!/bin/sh\necho "go $*" >> "%s/calls.log"\nif [ "$1" = list ]; then exec env HOME="%s" "%s" "$@"; fi\n' "$tmp" "$HOME" "$realgo" >"$tmp/fake/go"
+{
+printf '%s\n' '#!/bin/sh'
+printf '%s\n' "echo \"go \$*\" >> \"$tmp/calls.log\""
+printf '%s\n' "if [ \"\$1\" = list ]; then exec env HOME=\"$HOME\" \"$realgo\" \"\$@\"; fi"
+printf '%s\n' 'case "$*" in *"test -list"*) printf "%s\n" TestAlpha TestBeta TestGamma TestDelta TestEpsilon ;; esac'
+} >"$tmp/fake/go"
 chmod +x "$tmp/fake/go"
 printf '#!/bin/sh\necho "gofmt $*" >> "%s/calls.log"\n[ -f "%s/gofmt.out" ] && cat "%s/gofmt.out"\nexit 0\n' "$tmp" "$tmp" "$tmp" >"$tmp/fake/gofmt"
 run_check() {
@@ -23,12 +28,27 @@ run_check() {
 }
 
 run_check go
-want=$'gofmt -l .\ngo vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo test -race -count=1 ./...'
-got="$(cat "$tmp/calls.log")"
-if [ "$got" != "$want" ]; then
-    printf 'FAIL: check.sh go 的呼叫順序不對：\n%s\n' "$got" >&2
+want_head=$'gofmt -l .\ngo vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...'
+if [ "$(head -10 "$tmp/calls.log")" != "$want_head" ]; then
+    printf 'FAIL: check.sh go 的呼叫順序不對：\n%s\n' "$(head -10 "$tmp/calls.log")" >&2
     fail=1
 fi
+if ! grep -q '^go list ./cmd/agents-managerd-go/' "$tmp/calls.log" || ! grep -q '^go list ./\.\.\.$' "$tmp/calls.log" || ! grep -q 'test -list' "$tmp/calls.log"; then
+    echo "FAIL: 全量時應先列套件與測試清單再分片" >&2
+    fail=1
+fi
+if [ "$(grep -c -- '-run ' "$tmp/calls.log")" != 4 ]; then
+    echo "FAIL: 全量時 cmd/agents-managerd-go 應跑 4 片，實際 calls：$(grep -- '-run ' "$tmp/calls.log")" >&2
+    fail=1
+fi
+others_line="$(grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' || true)"
+case "$others_line" in
+    *" -timeout 20m "*) ;;
+    *) echo "FAIL: 其餘套件應帶 -timeout 20m：${others_line}" >&2; fail=1 ;;
+esac
+case "$others_line" in
+    *"/cmd/agents-managerd-go"*) echo "FAIL: 其餘套件不可含 cmd/agents-managerd-go：${others_line}" >&2; fail=1 ;;
+esac
 
 rm -f "$tmp/calls.log"
 printf 'internal/shadow/diff.go\n' >"$tmp/gofmt.out"
@@ -87,7 +107,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/cmd/golden-replay/main.go"
-    want="go test -race -count=1 ${godaemon_mod}/cmd/golden-replay"
+    want="go test -race -count=1 -timeout 20m ${godaemon_mod}/cmd/golden-replay"
     if [ "$rc" != 0 ] || [ "$(go_test_line)" != "$want" ]; then
         printf 'FAIL: 葉套件改動應只測該套件，want=%s got=%s rc=%s\n' "$want" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2
@@ -101,7 +121,7 @@ if [ -x "$realgo" ]; then
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "godaemon/internal/golden/golden.go"
-    line="$(go_test_line)"
+    line="$(grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' | tail -1)"
     if [ "$rc" != 0 ] || ! grep -q "${godaemon_mod}/internal/golden" <<<"$line" || ! grep -q "${godaemon_mod}/cmd/golden-replay" <<<"$line" || grep -q "${godaemon_mod}/internal/access" <<<"$line"; then
         printf 'FAIL: 改到被 import 的套件，應測它加上所有反向依賴，且不含無關套件，got=%s rc=%s\n' "$line" "$rc" >&2
         cat "$tmp/out.log" >&2
@@ -115,7 +135,7 @@ for files in "godaemon/go.mod" "godaemon/go.sum" "godaemon/internal/golden/testd
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "$files"
-    if [ "$rc" != 0 ] || [ "$(go_test_line)" != "go test -race -count=1 ./..." ]; then
+    if [ "$rc" != 0 ] || [ "$(grep -c -- "-run " "$tmp/calls.log")" != 4 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
         printf 'FAIL: %s 應退回全量 ./...，got=%s rc=%s\n' "$files" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2
         fail=1
@@ -134,8 +154,8 @@ fi
 restore_fakes
 rm -f "$tmp/calls.log"
 run_check go
-if [ "$(go_test_line)" != "go test -race -count=1 ./..." ]; then
-    echo "FAIL: 不帶檔案（全量／CI）應維持 ./..." >&2
+if [ "$(grep -c -- "-run " "$tmp/calls.log")" != 4 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
+    echo "FAIL: 不帶檔案（全量／CI）應分 4 片跑 cmd/agents-managerd-go，其餘套件不可含它" >&2
     fail=1
 fi
 
