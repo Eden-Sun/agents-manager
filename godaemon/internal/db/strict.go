@@ -108,6 +108,9 @@ func (c *strictCell) Scan(src any) error {
 	case *sql.NullInt64:
 		d.Valid = src != nil
 		return assign(&d.Int64, src, decodeInteger)
+	case *sql.NullBool:
+		d.Valid = src != nil
+		return assign(&d.Bool, src, decodeBool)
 	}
 	return fmt.Errorf("%w：不支援的欄位型別 %T", ErrColumnDecode, c.dest)
 }

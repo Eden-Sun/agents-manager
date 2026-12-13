@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
@@ -60,7 +61,7 @@ func (s Source) attempts(ctx context.Context, provider, since string) ([]Attempt
 	var out []Attempt
 	for rows.Next() {
 		var a Attempt
-		if err := rows.Scan(&a.At, &a.MicroUSD, &a.Uncertain); err != nil {
+		if err := rows.Scan(db.StrictDests(&a.At, &a.MicroUSD, &a.Uncertain)...); err != nil {
 			return nil, LocalError{err}
 		}
 		out = append(out, a)

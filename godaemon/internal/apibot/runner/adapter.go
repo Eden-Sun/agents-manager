@@ -310,7 +310,7 @@ func Rebind(ctx context.Context, store *db.CoreStore, clock ports.Clock, old Ada
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&previousRaw)
+			return rows.Scan(db.StrictDests(&previousRaw)...)
 		}
 		return rows.Err()
 	})
