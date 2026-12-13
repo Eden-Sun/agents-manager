@@ -107,17 +107,17 @@ test('點一下開校正視窗：顯示距上次校正多久；輸入 Console �
     await mount(<BalanceQuotaChip />)
     await settle()
     assert.equal(chip()!.tagName, 'BUTTON')
-    assert.equal(document.querySelector('[data-k="quota-balance-dialog"]'), null, '點之前沒有視窗')
+    assert.equal(document.querySelector('[data-k="api-balances-dialog"]'), null, '點之前沒有視窗')
     await click(chip()!)
-    assert.match(document.querySelector('[data-k="anchor-age"]')?.textContent ?? '', /距上次校正：13 天/)
-    const input = document.querySelector<HTMLInputElement>('[data-k="quota-balance-dialog"] input[type="number"]')!
-    const save = document.querySelector<HTMLButtonElement>('[data-k="anchor-save"]')!
+    assert.match(document.querySelector('[data-k="api-balances-anthropic-anchor-age"]')?.textContent ?? '', /距上次校正：13 天/)
+    const input = document.querySelector<HTMLInputElement>('[data-k="api-balances-anthropic-input"]')!
+    const save = document.querySelector<HTMLButtonElement>('[data-k="api-balances-anthropic-save"]')!
     assert.equal(save.disabled, true, '沒填數字不能送')
     await typeInto(input, '65.67')
     await click(save)
     await settle()
     assert.deepEqual(puts, [{ usd: 65.67 }], '送出 Console 目前餘額當新錨點')
-    assert.equal(document.querySelector('[data-k="quota-balance-dialog"]'), null, '校正完關視窗')
+    assert.equal(document.querySelector('[data-k="api-balances-dialog"]'), null, '校正完關視窗')
     assert.equal(chip()!.textContent, '$65.7', '重讀後顯示新數字')
     await click(chip()!)
     await click(document.querySelector<HTMLButtonElement>('[data-k="goto-api-bot"]')!)
@@ -182,7 +182,7 @@ test('估算成負數：膠囊顯示「需校正」而不是負的金額，視�
     assert.match(tip, /錨點已過舊/)
     assert.doesNotMatch(tip, /-\$?2\.12|\*\*/)
     await click(chip()!)
-    assert.match(document.querySelector('[data-k="stale-note"]')?.textContent ?? '', /估算出來是負的（\$-2\.12）.*校正/)
-    assert.doesNotMatch(document.querySelector('[data-k="quota-balance-dialog"]')?.textContent ?? '', /\*\*/, '視窗文字沒有未渲染的 markdown')
+    assert.match(document.querySelector('[data-k="api-balances-anthropic-stale-note"]')?.textContent ?? '', /估算出來是負的（\$-2\.12）.*校正/)
+    assert.doesNotMatch(document.querySelector('[data-k="api-balances-dialog"]')?.textContent ?? '', /\*\*/, '視窗文字沒有未渲染的 markdown')
   })
 })

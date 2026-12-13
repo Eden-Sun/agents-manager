@@ -72,10 +72,10 @@ test('啟用但沒有錨點：strip 只畫短的「設定」（完整文字在 a
     assert.equal(chip()!.textContent, '設定')
     assert.equal(chip()!.getAttribute('aria-label'), '設定 OpenAI 餘額')
     await click(chip()!)
-    const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
+    const dialog = document.querySelector<HTMLElement>('[data-k="api-balances-dialog"]')
     assert.ok(dialog, '點開同一個設定視窗')
     assert.match(dialog!.textContent ?? '', /還沒設定餘額錨點/)
-    assert.ok(document.querySelector('[data-k="openai-anchor-save"]'))
+    assert.ok(document.querySelector('[data-k="api-balances-openai-save"]'))
   })
 })
 
@@ -116,8 +116,8 @@ test('點開校正：輸入金額送出 PUT balance-anchor，成功後關掉視�
     await mount(<OpenAiBalanceChip />)
     await settle()
     await click(chip()!)
-    const input = document.querySelector<HTMLInputElement>('[data-k="openai-balance-dialog"] input[type="number"]')!
-    const save = document.querySelector<HTMLButtonElement>('[data-k="openai-anchor-save"]')!
+    const input = document.querySelector<HTMLInputElement>('[data-k="api-balances-openai-input"]')!
+    const save = document.querySelector<HTMLButtonElement>('[data-k="api-balances-openai-save"]')!
     assert.equal(save.disabled, true, '沒填不能送')
     await typeInto(input, '25.5')
     await click(save)
@@ -184,7 +184,7 @@ test('金額不明的呼叫：晶片警示，提示與對話框都寫明未計�
     assert.match(tip, /另有 2 筆金額不明的呼叫（未計入估算）/)
     await act(async () => { click(chip()!) })
     await settle()
-    const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
+    const dialog = document.querySelector<HTMLElement>('[data-k="api-balances-dialog"]')
     assert.match(dialog?.textContent ?? '', /另有 2 筆金額不明的呼叫（未計入估算），顯示的餘額是高估。/)
   })
 })
@@ -202,7 +202,7 @@ test('餘額用完：晶片警示並寫明用完，點開有說明與帳單連�
     assert.equal(chip()!.querySelector('.quota-balance-v')?.textContent, 'OpenAI 餘額用完')
     await act(async () => { click(chip()!) })
     await settle()
-    const dialog = document.querySelector<HTMLElement>('[data-k="openai-balance-dialog"]')
+    const dialog = document.querySelector<HTMLElement>('[data-k="api-balances-dialog"]')
     assert.match(dialog?.textContent ?? '', /OpenAI 帳戶沒有餘額了，請儲值後再試。/)
     const link = dialog?.querySelector<HTMLAnchorElement>('a[href="https://platform.openai.com/settings/organization/billing/"]')
     assert.ok(link, 'billing link must be present')
