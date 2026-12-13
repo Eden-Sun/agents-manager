@@ -298,6 +298,11 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		if err != nil {
 			return nil, err
 		}
+		if *b.model != nil {
+			if e := botinput.CheckMetaModel(cur.Kind, **b.model); e != nil {
+				return nil, e
+			}
+		}
 		if dm, _, ok := config.APIBotDefaults(cur.Kind); ok {
 			m := dm
 			if *b.model != nil {

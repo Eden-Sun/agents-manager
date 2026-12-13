@@ -69,7 +69,7 @@ func (a l25PortAuthority) RunIfCurrent(ctx context.Context, f ports.HostFence, f
 func TestL25HerdrAtWithinDoesNotRetakeFenceWithWriterWaiting(t *testing.T) {
 	a := &l25Authority{}
 	e, wire, err := l25Start(t, false, a)
-	if err != nil || !a.waited || !slices.Equal(wire.methods(), []string{"workspace.create", "agent.start", "agent.wait"}) {
+	if err != nil || !a.waited || !slices.Equal(wire.methods(), []string{"workspace.create", "pane.send_text", "agent.start", "agent.wait"}) {
 		t.Fatalf("writer waiting=%v calls=%v err=%v", a.waited, wire.methods(), err)
 	}
 	if e.scalar("SELECT count(*) FROM runs WHERE bot_id='b' AND state='running' AND pane_id='p1'") != "1" {

@@ -6,6 +6,7 @@ import { rawTransport } from '../api'
 import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { reloadOpenAiApiBalance, resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
+import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -30,12 +31,14 @@ function squeezeLayout(): () => void {
 before(() => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
   return setupDom()
 })
 afterEach(async () => {
   await unmountAll()
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -63,11 +66,24 @@ const openaiAnchored = {
   as_of: '2026-11-19T01:00:00.000Z',
 }
 
-async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>): Promise<T> {
+const geminiAnchored = {
+  enabled: true,
+  configured: true,
+  anchor: { usd: 20, at: '2026-11-10T00:00:00.000Z' },
+  spent_usd: 1.58,
+  remaining_usd: 18.42,
+  uncertain_usd: 0,
+  remaining_floor_usd: 18.42,
+  uncertain_calls: 0,
+  as_of: '2026-11-19T01:00:00.000Z',
+}
+
+async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>, gemini: unknown = { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }): Promise<T> {
   const orig = rawTransport.request.bind(rawTransport)
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return claude
     if (path === '/openai-api/balance') return openai
+    if (path === '/gemini-api/balance') return gemini
     if (path === '/openai-api/balance-anchor' && method === 'PUT') return { ok: true }
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
@@ -82,6 +98,7 @@ const settle = () => new Promise((r) => setTimeout(r, 30))
 const group = () => document.querySelector<HTMLElement>('[data-k="quota-api-group"]')
 const claudeChip = () => document.querySelector<HTMLElement>('[data-k="quota-balance"]')
 const openaiChip = () => document.querySelector<HTMLElement>('[data-k="openai-balance"]')
+const geminiChip = () => document.querySelector<HTMLElement>('[data-k="gemini-balance"]')
 
 function seedClaudeGauge(host: string) {
   useStore.setState({
@@ -217,6 +234,7 @@ it('餘額群組在初次量測後才出現：額度條重新量測並收合，�
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return { configured: false }
     if (path === '/openai-api/balance') return openai.current
+    if (path === '/gemini-api/balance') return { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
   try {
@@ -235,4 +253,19 @@ it('餘額群組在初次量測後才出現：額度條重新量測並收合，�
       else delete proto[n]
     }
   }
+})
+
+it('三家都已設定：群組裡同時有 Claude、OpenAI、Gemini 三個晶片', async () => {
+  resetStoreForTest()
+  seedClaudeGauge('local')
+  await withBalances(claudeAnchored, openaiAnchored, async () => {
+    await mount(<QuotaStrip />)
+    await until(() => claudeChip() !== null && openaiChip() !== null && geminiChip() !== null, '三家晶片都畫出來')
+    const g = group()!
+    assert.equal(g.querySelector('[data-k="quota-balance"]'), claudeChip(), 'Claude 在群組裡')
+    assert.equal(g.querySelector('[data-k="openai-balance"]'), openaiChip(), 'OpenAI 在群組裡')
+    assert.equal(g.querySelector('[data-k="gemini-balance"]'), geminiChip(), 'Gemini 在群組裡')
+    assert.equal(g.children.length, 3, '群組同時放三個晶片')
+    assert.match(geminiChip()!.textContent ?? '', /\$18\.4/)
+  }, geminiAnchored)
 })

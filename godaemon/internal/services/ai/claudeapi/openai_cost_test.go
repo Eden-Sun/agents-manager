@@ -1,6 +1,7 @@
 package claudeapi
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -48,5 +49,24 @@ func TestAnUnpricedOpenAICallIsNotWrittenToTheSpendLog(t *testing.T) {
 		if len(got) != 1 || got[0].MicroUSD != want {
 			t.Errorf("%s: booked %v, want one entry of %d", provider, got, want)
 		}
+	}
+}
+
+func TestGeminiUnpricedCallIsBookedUncertainButOpenAIIsNotWritten(t *testing.T) {
+	dir := t.TempDir()
+	clock := newAPIClock()
+	log := &SpendLog{Files: localfs.New(), Clock: clock, Path: SpendPath(dir)}
+	n := ptr[int64]
+	usage := &Usage{InputTokens: n(1000), OutputTokens: n(50)}
+	log.record(context.Background(), "voice_input", "gemini-9-ultra", usage)
+	log.record(context.Background(), "message_translate", "gpt-9-unknown", usage)
+	since, _ := rstime.ParseRFC3339("2000-01-01T00:00:00Z")
+	gemini := ReadProviderSpendSince(context.Background(), localfs.New(), dir, since, ProviderGemini)
+	if len(gemini) != 1 || !gemini[0].Uncertain {
+		t.Fatalf("gemini entries = %v, want one uncertain entry", gemini)
+	}
+	openaiEntries := ReadProviderSpendSince(context.Background(), localfs.New(), dir, since, ProviderOpenAI)
+	if len(openaiEntries) != 0 {
+		t.Fatalf("unpriced openai call must not be written: %v", openaiEntries)
 	}
 }

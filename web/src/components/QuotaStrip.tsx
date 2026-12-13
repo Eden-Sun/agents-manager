@@ -19,8 +19,9 @@ import { isQuotaDisabled, quotaDisableKey, setQuotaDisabled, useDisabledQuota } 
 import { quotaBaseKey, weeklyOnlyKind } from '../store/quotaLookup'
 import { ApiBalanceGroup } from './ApiBalanceGroup'
 import { BalanceQuotaChip } from './BalanceQuotaChip'
-import { useClaudeBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
+import { useClaudeBalanceVisible, useGeminiBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
 import { OpenAiBalanceChip } from './OpenAiBalanceChip'
+import { GeminiBalanceChip } from './GeminiBalanceChip'
 import { DEFAULT_ACCOUNT, kindBots } from '../store/identityRows'
 import { ConfirmDialog } from './ConfirmDialog'
 import { disableUntil } from '../lib/quotaDisableUntil'
@@ -1357,6 +1358,7 @@ export function QuotaStrip({
   const [only, setOnly] = useState<string | null>(null)
   const claudeBalanceVisible = useClaudeBalanceVisible()
   const openaiBalanceVisible = useOpenAiBalanceVisible()
+  const geminiBalanceVisible = useGeminiBalanceVisible()
   const phone = useMediaQuery(PHONE_QUERY)
   const [popTop, setPopTop] = useState<number | null>(null)
   const measure = () => {
@@ -1444,11 +1446,11 @@ export function QuotaStrip({
       ro?.disconnect()
       fonts?.removeEventListener('loadingdone', remeasure)
     }
-  }, [drawn, phone, fit, fitKey, ordered, claudeBalanceVisible, openaiBalanceVisible])
+  }, [drawn, phone, fit, fitKey, ordered, claudeBalanceVisible, openaiBalanceVisible, geminiBalanceVisible])
 
   const popEntries = ordered
 
-  if (ordered.length === 0 && !claudeBalanceVisible && !openaiBalanceVisible) return null
+  if (ordered.length === 0 && !claudeBalanceVisible && !openaiBalanceVisible && !geminiBalanceVisible) return null
 
   const freshest = popEntries
     .map((e) => quota[e.fullKey]?.updated_at ?? null)
@@ -1530,11 +1532,12 @@ export function QuotaStrip({
             </button>
           ) : null}
           {}
-          {claudeBalanceVisible || openaiBalanceVisible ? (
+          {claudeBalanceVisible || openaiBalanceVisible || geminiBalanceVisible ? (
             <div className="quota-pop-api" data-k="quota-pop-api">
               <div className="quota-pop-api-title">{t('API 餘額')}</div>
               <BalanceQuotaChip variant="row" />
               <OpenAiBalanceChip variant="row" />
+              <GeminiBalanceChip variant="row" />
             </div>
           ) : null}
           {freshest ? <p className="quota-pop-foot">{t('更新於 {time} · ↻ 是距離重置還有多久', { time: fmtTime(freshest) })}</p> : null}

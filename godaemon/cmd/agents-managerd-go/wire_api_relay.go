@@ -49,7 +49,7 @@ func wireAPIRelay(c *core) {
 	late := apiRelayQuota{c}
 	hosts := apiRelayHosts{runwire.SpawnHosts{Auth: c.hosts.authority, Sessions: c.rt.HostRuntime, Herdr: c.rt.HerdrPort}, c.rt.Mode}
 	d := &relay.Deps{
-		Store: c.store, Locks: c.run.relayLocks, Gate: c.run.spawnGate, Clock: c.rt.Clock, Mode: c.rt.Mode,
+		Store: c.store, Locks: c.run.relayLocks, Gate: c.run.spawnGate, Clock: c.rt.Clock, Config: c.rt.ConfigReader, Mode: c.rt.Mode,
 		Prompter: apiRelayPrompter{c.lcSend.send.Orchestrator}, Turns: c.lcSend.send.Orchestrator, Announce: c.lcSend.send.Queue,
 		Inbox: c.lcRun.run.Inbox, Clusters: cluster, Ledger: ledger.DeputyLedger{Store: c.store}, APIBots: apiRelayAPIBots{c},
 		Activity: apiRelayActivity{c}, Background: apiRelayBackground{c},

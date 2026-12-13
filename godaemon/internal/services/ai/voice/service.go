@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
 
 type Store interface {
@@ -27,6 +28,7 @@ type Service struct {
 	Settings       func(ctx context.Context) Settings
 	Spawn          func(ctx context.Context, run func(context.Context))
 	Shutdown       <-chan struct{}
+	Spend          func(ctx context.Context, useCase, model string, usage *claudeapi.Usage)
 }
 
 func closed(c <-chan struct{}) bool {
@@ -194,6 +196,12 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 					return finish(gerr)
 				}
 				continue
+			}
+			if s.Spend != nil {
+				spendFn := s.Spend
+				greq.Record = func(model string, usage *claudeapi.Usage) {
+					spendFn(ctx, "voice_input", model, usage)
+				}
 			}
 			send = func() sendOutcome { return greq.send(ctx, s.HTTP) }
 		} else {

@@ -159,5 +159,71 @@ chmod +x "${TMP}/bin/node"
 GO_DAEMON_FORCE_WEB=1 PATH="${TMP}/bin${AM_CANARY_DIR:+:$AM_CANARY_DIR}" /bin/bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --out "$OUT" >/dev/null
 equals "保留既有 node" "node" "$(cat "$NODE_LOG")"
 
+setup_repo "${REPO}"
+cp "$HERE/build-web-bundle.py" "${REPO}/scripts/ops/"
+cat > "${TMP}/bin/bun" <<'STUB'
+#!/bin/bash
+set -eu
+if [ "${1:-}" = --version ]; then echo "1.2.3"; exit 0; fi
+echo "call $*" >> "$BUN_LOG"
+if [ "$1" = run ]; then
+    mkdir -p "$4"
+    printf '<script src="/app.js"></script>\n' > "$4/index.html"
+    printf 'console.log("v1");\n' > "$4/app.js"
+fi
+STUB
+printf '#!/bin/bash\nexit 0\n' > "${TMP}/bin/node"
+chmod +x "${TMP}/bin/bun" "${TMP}/bin/node"
+export BUN_LOG="${TMP}/bun.log"
+: > "$BUN_LOG"
+run_stamp_build() {
+    GO_BIN="${TMP}/bin/go" BUN_BIN="${TMP}/bin/bun" PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" \
+        bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --repo "${REPO}" --out "${TMP}/out/agents-managerd-go" >/dev/null 2>"${TMP}/err"
+}
+bun_calls() { wc -l < "$BUN_LOG" | tr -d ' '; }
+STAMP="${REPO}/web/dist/.web-tree-hash"
+
+run_stamp_build
+equals "stamp：第一次建置呼叫 bun 兩次（install+build）" "2" "$(bun_calls)"
+check "stamp 含有 tree/dist/builder 三行" "^tree=" "${STAMP}"
+check "stamp dist 行是 64 碼 hash" "^dist=[0-9a-f]\{64\}$" "${STAMP}"
+check "stamp builder 行存在" "^builder=" "${STAMP}"
+equals "stamp 不被嵌進 embed 目錄" "no" "$([ -e "${REPO}/godaemon/internal/webui/dist/.web-tree-hash" ] && echo yes || echo no)"
+
+run_stamp_build
+equals "stamp：內容與版本相符時沿用 dist（不再呼叫 bun）" "2" "$(bun_calls)"
+check "沿用訊息說明 dist 內容相符" "dist 內容與建置器版本相符" "${TMP}/err"
+
+printf 'console.log("edited");\n' > "${REPO}/web/dist/app.js"
+run_stamp_build
+equals "stamp：dist 被改過就重建" "4" "$(bun_calls)"
+equals "stamp：重建後 dist 被改回建置內容" 'console.log("v1");' "$(cat "${REPO}/web/dist/app.js")"
+
+rm -f "${REPO}/web/dist/app.js"
+run_stamp_build
+equals "stamp：dist 缺檔就重建" "6" "$(bun_calls)"
+
+printf '\n# builder change\n' >> "${REPO}/scripts/ops/build-web-bundle.py"
+run_stamp_build
+equals "stamp：builder 內容變了就重建" "8" "$(bun_calls)"
+
+sed -i 's/echo "1.2.3"/echo "9.9.9"/' "${TMP}/bin/bun"
+run_stamp_build
+equals "stamp：bun 版本變了就重建" "10" "$(bun_calls)"
+
+printf 'console.log("v2");\n' >> "${REPO}/web/src/main.tsx"
+git -C "${REPO}" commit -qam change-web-src
+run_stamp_build
+equals "stamp：web tree 變了就重建" "12" "$(bun_calls)"
+
+rm -f "${STAMP}" "${REPO}/web/dist/app.js"
+run_stamp_build
+equals "stamp：stamp 遺失（中斷建置模擬）就重建" "14" "$(bun_calls)"
+check "stamp：重建後 stamp 重新寫入" "^dist=" "${STAMP}"
+
+GO_BIN="${TMP}/bin/go" BUN_BIN="${TMP}/bin/bun" GO_DAEMON_FORCE_WEB=1 PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" \
+    bash "${REPO}/scripts/ops/go-daemon-build.sh" --build-web --repo "${REPO}" --out "${TMP}/out/agents-managerd-go" >/dev/null 2>"${TMP}/err"
+equals "stamp：GO_DAEMON_FORCE_WEB=1 強制重建" "16" "$(bun_calls)"
+
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]

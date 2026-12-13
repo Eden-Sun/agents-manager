@@ -60,6 +60,9 @@ func ModelArgs(bot db.Bot) []string {
 		if bot.Kind == muse.Kind {
 			m, _ = muse.ResolveModel(m)
 		}
+		if bot.Kind == "claude" {
+			m, _ = muse.ResolveClaudeAPIModel(m)
+		}
 		switch bot.Kind {
 		case "claude", muse.Kind:
 			out = append(out, "--model", m)

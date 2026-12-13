@@ -17,6 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -242,6 +243,9 @@ func (h transcriptHost) ClaudeRoots(ctx context.Context, bot transcript.BotRow, 
 	home, homeErr := h.hostHome(ctx, host)
 	var roots []string
 	if homeErr == nil {
+		if full.Model != nil && muse.IsMetaClaudeBot(full.Kind, *full.Model) {
+			roots = append(roots, muse.ClaudeAPIConfigDir(home))
+		}
 		if v := strings.TrimSpace(botEnv(*full)["CLAUDE_CONFIG_DIR"]); v != "" {
 			roots = append(roots, config.ExpandHome(v, home))
 		}

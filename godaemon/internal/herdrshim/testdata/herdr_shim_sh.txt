@@ -928,7 +928,7 @@ am_agent_start() {
         [ -z "$_idkv" ] || _hd=$(am_kv_get "$_idkv" CLAUDE_CONFIG_DIR)
         am_ensure_claude_hook "$_hd"
     fi
-    am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" || { am_spawn_abort; exit 75; }
+    am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" "${_AM_RESOLVED_MODEL:-${_requested_model:-${_child_model:-}}}" || { am_spawn_abort; exit 75; }
     if [ -z "${AM_BOT_ID:-}" ]; then
         am_exec agent start "$@"
     fi
@@ -1071,6 +1071,13 @@ export AM_CHILD_TOKEN='${_AM_CHILD_TOKEN}'
 export MUSE_NO_AUTO_UPDATE=1
 "
         _line="${_line}unset CLAUDE_CONFIG_DIR CODEX_HOME; export MUSE_NO_AUTO_UPDATE=1; "
+    fi
+    if [ "$_ckind" = claude ] && [ "${AM_MODEL:-}" = "muse-ember-1.1-api" ] && [ "${6:-}" != "muse-ember-1.1-api" ] && [ "${6:-}" != "muse-ember-1.1" ]; then
+        _meta_unset="ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL CLAUDE_CODE_SUBAGENT_MODEL ENABLE_TOOL_SEARCH ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY"
+        [ -n "$_acct_key" ] || _meta_unset="$_meta_unset CLAUDE_CONFIG_DIR"
+        _body="${_body}unset $_meta_unset
+"
+        _line="${_line}unset $_meta_unset; "
     fi
     _v=$(am_child_of_value)
     if [ -n "$_v" ]; then
