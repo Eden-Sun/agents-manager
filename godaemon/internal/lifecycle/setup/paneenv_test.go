@@ -89,6 +89,17 @@ func TestAPaneGetsItsOwnOutboxThatCustomEnvCannotMove(t *testing.T) {
 	}
 }
 
+func TestPaneEnvDefaultsSharedGoCachesWithoutOverridingCustom(t *testing.T) {
+	h := newHarness(t, "")
+	env := paneEnv(t, h, "claude", "box", nil)
+	equal(t, env["GOCACHE"], "/home/remote/.cache/go-build")
+	equal(t, env["GOMODCACHE"], "/home/remote/go/pkg/mod")
+	custom := func(b *harnessBot) { b.EnvJSON = `{"GOCACHE":"/custom/gocache","GOMODCACHE":"/custom/gomod"}` }
+	overridden := paneEnv(t, h, "claude", "box", custom)
+	equal(t, overridden["GOCACHE"], "/custom/gocache")
+	equal(t, overridden["GOMODCACHE"], "/custom/gomod")
+}
+
 func TestBotAPITokenIsReservedAndIndependentOfHooks(t *testing.T) {
 	h := newHarness(t, "")
 	for _, enabled := range []int64{0, 1} {
