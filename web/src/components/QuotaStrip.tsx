@@ -1555,6 +1555,7 @@ export function QuotaStrip({
         {phone ? null : <UpdateQuotaChip />}
         {}
         {shownActive.map(renderGauge)}
+        {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
         {shownExhausted.length > 0 ? (
           <span className={`quota-exhausted-minis${shownExhausted.length > 1 ? ' two-rows' : ''}`}>{shownExhausted.map(renderGauge)}</span>
         ) : null}
