@@ -58,10 +58,7 @@ func memSnapshot(rt *Runtime, r *http.Request) (any, error) {
 }
 
 func hostProcesses(rt *Runtime, r *http.Request) (any, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return nil, errToRust
-	}
+	q := plainQuery(r)
 	host, given := q["host"]
 	if !given {
 		host = localHost
@@ -83,12 +80,7 @@ func memProcesses(w http.ResponseWriter, r *http.Request) {
 		serve(hostProcesses).ServeHTTP(w, r)
 		return
 	}
-	q, ok := plainQuery(r)
-	if !ok {
-		deps.Proxy(w, r)
-		return
-	}
-	if host, given := q["host"]; given && host != localHost {
+	if host, given := plainQuery(r)["host"]; given && host != localHost {
 		deps.Proxy(w, r)
 		return
 	}
@@ -101,5 +93,5 @@ func memProcesses(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	reply(w, r, http.StatusOK, out)
+	write(w, http.StatusOK, out)
 }

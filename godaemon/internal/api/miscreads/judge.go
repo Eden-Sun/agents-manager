@@ -110,9 +110,6 @@ func (j *Judge) rows(ctx context.Context, limit int64) ([]shadowRow, error) {
 }
 
 func judgeShadow(rt *Runtime, r *http.Request) (any, error) {
-	if _, ok := plainQuery(r); !ok {
-		return nil, errToRust
-	}
 	var given *int64
 	if err := axumjson.Query(r, axumjson.OptionI64("limit", &given)); err != nil {
 		return nil, err

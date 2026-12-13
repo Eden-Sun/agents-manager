@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -83,13 +84,13 @@ func models(w http.ResponseWriter, r *http.Request) {
 		serve(listModels).ServeHTTP(w, r)
 		return
 	}
-	q, ok := plainQuery(r)
-	if !ok || flag(q["refresh"]) {
+	q := plainQuery(r)
+	if _, err := modelsQuery(r); err != nil || flag(q["refresh"]) {
 		deps.Proxy(w, r)
 		return
 	}
 	if list, ok := apiBotModels(q["kind"]); ok {
-		reply(w, r, http.StatusOK, list)
+		write(w, http.StatusOK, list)
 		return
 	}
 	host := localHost
@@ -103,7 +104,14 @@ func models(w http.ResponseWriter, r *http.Request) {
 		deps.Proxy(w, r)
 		return
 	}
-	reply(w, r, http.StatusConflict, kindDisabled{Error: "conflict", Reason: "kind_disabled", Host: host, Kind: q["kind"]})
+	write(w, http.StatusConflict, kindDisabled{Error: "conflict", Reason: "kind_disabled", Host: host, Kind: q["kind"]})
+}
+
+func modelsQuery(r *http.Request) (string, error) {
+	var kind string
+	err := axumjson.Query(r, axumjson.Need("kind", &kind), axumjson.Option("host", new(*string)), axumjson.Option("self_host", new(*string)),
+		axumjson.Option("refresh", new(*string)), axumjson.Option("identity", new(*string)))
+	return kind, err
 }
 
 func localKindDisabled(r *http.Request, kind string) bool {

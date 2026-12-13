@@ -55,15 +55,18 @@ func vapidKey(w http.ResponseWriter, r *http.Request) {
 	d := deps.Current()
 	pub, ok := existingPublicKey(r.Context(), d.DataDir)
 	if !ok && d.Live {
-		if created, err := webpush.PublicKeyFor(r.Context(), localfs.New(), d.DataDir); err == nil {
-			pub, ok = created, true
+		created, err := webpush.PublicKeyFor(r.Context(), localfs.New(), d.DataDir)
+		if err != nil {
+			writeErr(w, upstream(err))
+			return
 		}
+		pub, ok = created, true
 	}
 	if !ok {
 		deps.Proxy(w, r)
 		return
 	}
-	reply(w, r, http.StatusOK, map[string]any{"public_key": pub})
+	write(w, http.StatusOK, map[string]any{"public_key": pub})
 }
 
 func servePush(read func(*webpush.Service, context.Context, auth.Principal) (map[string]any, error)) http.HandlerFunc {
@@ -71,15 +74,15 @@ func servePush(read func(*webpush.Service, context.Context, auth.Principal) (map
 		p, _ := auth.FromContext(r.Context())
 		svc, err := webpush.New(webpush.Deps{DataDir: deps.Current().DataDir, FS: localfs.New(), HTTP: noPush{}, Clock: core.NewLiveClock()})
 		if err != nil {
-			deps.Proxy(w, r)
+			writeErr(w, upstream(err))
 			return
 		}
 		body, err := read(svc, r.Context(), p)
 		if err != nil {
-			deps.Proxy(w, r)
+			writeErr(w, err)
 			return
 		}
-		reply(w, r, http.StatusOK, body)
+		write(w, http.StatusOK, body)
 	}
 }
 

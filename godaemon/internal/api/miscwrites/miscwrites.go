@@ -5,9 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"sync/atomic"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
@@ -68,8 +66,6 @@ func init() {
 	deps.RouteWrite(http.MethodPost, "/api/codex/stop-hook/trust", group, deps.UserAndProxiedBot, serve(stop, stopHookTrust))
 }
 
-var errToRust = errors.New("miscwrites: left to Rust")
-
 type response struct {
 	status int
 	body   any
@@ -89,14 +85,11 @@ func serve(ready func(*Runtime) bool, h handler) http.Handler {
 		if axumbody.Refuse(w, r, err) {
 			return
 		}
-		switch {
-		case errors.Is(err, errToRust):
-			deps.Proxy(w, r)
-		case err != nil:
+		if err != nil {
 			writeErr(w, err)
-		default:
-			write(w, out)
+			return
 		}
+		write(w, out)
 	})
 }
 
@@ -117,10 +110,9 @@ func subscribe(p Push, who auth.Principal, r *http.Request) (map[string]any, err
 }
 
 func unsubscribe(p Push, who auth.Principal, r *http.Request) (map[string]any, error) {
-	q, ok := plainQuery(r)
-	endpoint, given := q["endpoint"]
-	if !ok || !given {
-		return nil, axumbody.QueryRefusal(r, axumjson.Need("endpoint", new(string)))
+	var endpoint string
+	if err := axumjson.Query(r, axumjson.Need("endpoint", &endpoint)); err != nil {
+		return nil, err
 	}
 	return p.Unsubscribe(r.Context(), who, endpoint)
 }
@@ -143,21 +135,6 @@ func postPresence(p Push, who auth.Principal, r *http.Request) (map[string]any, 
 		return nil, err
 	}
 	return p.PostPresence(r.Context(), who, in)
-}
-
-func plainQuery(r *http.Request) (map[string]string, bool) {
-	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, false
-	}
-	out := make(map[string]string, len(values))
-	for k, v := range values {
-		if len(v) != 1 || !utf8.ValidString(k) || !utf8.ValidString(v[0]) {
-			return nil, false
-		}
-		out[k] = v[0]
-	}
-	return out, true
 }
 
 func write(w http.ResponseWriter, out response) {
