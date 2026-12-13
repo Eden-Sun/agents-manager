@@ -3,8 +3,6 @@ package turnctl
 import (
 	"context"
 	"database/sql"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -64,32 +62,5 @@ func TestClaimIsFencedByRunAndAssignmentAndSettlesOnce(t *testing.T) {
 	expect(out, err, Missing)
 	if _, err := SetStatusOn(ctx, rw, "q", "failed", "queued", "x"); err == nil {
 		t.Fatal("illegal edge must be refused")
-	}
-}
-
-func TestGuardSQLMatchesRust(t *testing.T) {
-	read := func(path string) string {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	grant := read("../../../../crates/am-lifecycle/src/lifecycle/relay_grant.rs")
-	if !strings.Contains(grant, relayAllowedTemplate[:len(relayAllowedTemplate)-len("END)")]) {
-		t.Fatal("relay_allowed_sql 與 Rust 不同")
-	}
-	fold := func(s string) string { return strings.Join(strings.Fields(strings.ReplaceAll(s, "\\\n", " ")), " ") }
-	norm := func(goSQL, placeholder, rustName string) string {
-		return fold(strings.ReplaceAll(goSQL, placeholder, rustName))
-	}
-	queue := fold(read("../../../../crates/am-lifecycle/src/lifecycle/queue.rs"))
-	if !strings.Contains(queue, norm(ScheduledTurnAllowedSQL("§"), "§", "{turn_id}")) {
-		t.Fatal("scheduled_turn_allowed_sql 與 Rust 不同")
-	}
-	rel := QueuedTurnGrantsOKSQL("§")
-	head := rel[:strings.Index(rel, "AND NOT ")]
-	if !strings.Contains(fold(grant), norm(head, "§", "{turn}")) {
-		t.Fatal("queued_turn_grants_ok_sql 與 Rust 不同")
 	}
 }

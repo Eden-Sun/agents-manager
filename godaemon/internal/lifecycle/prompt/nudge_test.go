@@ -540,15 +540,6 @@ func TestARemoteBotsTranscriptIsNotRead(t *testing.T) {
 	eq(t, len(e.queued(t)), 0)
 }
 
-func TestNudgeSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"resume_nudge.rs")
-	for _, q := range []string{priorRunSQL, resumedRunSQL, nudgeCountsSQL, recordedPathSQL, withdrawGoneRun, withdrawMismatch, withdrawUnverif, withdrawNoHook, NudgeCRIDPrefix} {
-		requireSQL(t, src, q)
-	}
-	requireSQL(t, src, "[來自 AG Man daemon] 重啟前你正在進行的工作被中斷了（重啟當下可能有工具還在跑，結果不明）。\\\n請先確認上一個工具的實際結果，再接著把原本的工作做完。")
-}
-
 func TestNewNudgerRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewNudger(NudgeDeps{})

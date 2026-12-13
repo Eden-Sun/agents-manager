@@ -3,8 +3,6 @@ package fence
 import (
 	"context"
 	"database/sql"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -112,18 +110,4 @@ INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('`+newRun
 	expect(t, Classify(ctx, conn, "other", current, EventIdentity{SessionID: p("s-old")}), Ownership{Kind: Unproven, Why: WhyNoPriorRun})
 	conn.Close()
 	expect(t, Classify(ctx, conn, "b", current, EventIdentity{SessionID: p("s-old")}), Ownership{Kind: Unproven, Why: WhyLookupFailed})
-}
-
-func TestTheFenceMatchesTheRustSource(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fence.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fold := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	src := fold(string(raw))
-	for _, want := range []string{priorRunSQL, `"` + WhyOtherProcess + `"`, `"` + WhyPriorSession + `"`, `"` + WhyNoSession + `"`, `"` + WhyNoPriorRun + `"`, `"` + WhyLookupFailed + `"`} {
-		if !strings.Contains(src, fold(want)) {
-			t.Errorf("fence.rs 沒有：%s", want)
-		}
-	}
 }

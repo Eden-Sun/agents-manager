@@ -18,7 +18,7 @@ func openTestCoreStore(t *testing.T, seed string) *db.CoreStore {
 
 func readLifecycleFixture(t *testing.T, name string) string {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "crates", "am-lifecycle", "src", "lifecycle", "fixtures", name)
+	path := filepath.Join("testdata", name)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read fixture %s: %v", path, err)

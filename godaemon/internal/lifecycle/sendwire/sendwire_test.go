@@ -3,7 +3,6 @@ package sendwire
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -113,24 +112,6 @@ func (e *env) run(t *testing.T) db.Run {
 		t.Fatal("no active run", err)
 	}
 	return *run
-}
-
-func TestSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	for rel, sqls := range map[string][]string{
-		"../../../../crates/am-lifecycle/src/handoff.rs": {HandedOffSQL},
-		"../../../../crates/am-base/src/db.rs":           {PaneTypedSQL, SetPaneTypedSQL},
-	} {
-		src, err := os.ReadFile(rel)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, sql := range sqls {
-			if !strings.Contains(string(src), sql) {
-				t.Fatalf("SQL 與 Rust 原始碼不一致：%q", sql)
-			}
-		}
-	}
 }
 
 func TestBuildRefusesMissingFoundationsAndLeavesNoNilService(t *testing.T) {

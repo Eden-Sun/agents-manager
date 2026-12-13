@@ -15,11 +15,11 @@ func pasteScreen(rows ...string) string {
 }
 
 func realPaste(t *testing.T, name string) (string, string) {
-	return rustFixture(t, "claude-2.1.280-paste-"+name+".ansi"), rustFixture(t, "claude-2.1.280-paste-"+name+".sent")
+	return fixture(t, "claude-2.1.280-paste-"+name+".ansi"), fixture(t, "claude-2.1.280-paste-"+name+".sent")
 }
 
 func agyPaste(t *testing.T, name string) (string, string) {
-	return rustFixture(t, "agy-"+name+".screen.txt"), rustFixture(t, "agy-"+name+".sent.txt")
+	return fixture(t, "agy-"+name+".screen.txt"), fixture(t, "agy-"+name+".sent.txt")
 }
 
 func agyTruncated(screen, sent string) bool { return truncatedAt("agy", screen, sent, nil) }
@@ -128,8 +128,8 @@ func TestAFullBoxShowingTheTailIsNotALostHead(t *testing.T) {
 }
 
 func TestAPastedRowStartingWithThePromptMarkIsNotTheBoxTop(t *testing.T) {
-	screen := rustFixture(t, "claude-2.1.281-paste-child-blocked-notice.ansi")
-	sent := rustFixture(t, "claude-2.1.281-paste-child-blocked-notice.sent")
+	screen := fixture(t, "claude-2.1.281-paste-child-blocked-notice.ansi")
+	sent := fixture(t, "claude-2.1.281-paste-child-blocked-notice.sent")
 	n := 0
 	for _, l := range rustLines(sent) {
 		if strings.HasPrefix(l, "❯ ") {

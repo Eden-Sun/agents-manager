@@ -9,7 +9,7 @@ import (
 )
 
 func TestTrustPromptsAreAnswerableAndNotIdle(t *testing.T) {
-	ansi := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.326-trust.ansi")
+	ansi := mustFixture("testdata/claude-2.1.326-trust.ansi")
 	plain := composer.StripANSI(ansi)
 	if !strings.Contains(plain, "Quick safety check") {
 		t.Fatalf("plain trust prompt missing title:\n%s", plain)
@@ -26,7 +26,7 @@ func TestTrustPromptsAreAnswerableAndNotIdle(t *testing.T) {
 }
 
 func TestClaude2331ShortTerminalTrustPromptIsAnswerable(t *testing.T) {
-	plain := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.331-trust-24rows.txt")
+	plain := mustFixture("testdata/claude-2.1.331-trust-24rows.txt")
 	if !ScreenHasAnswerablePrompt(plain) {
 		t.Errorf("24-row trust prompt should be answerable:\n%s", plain)
 	}
@@ -39,7 +39,7 @@ func TestClaude2331ShortTerminalTrustPromptIsAnswerable(t *testing.T) {
 }
 
 func TestClaude2331ShortTerminalAddDirFrameIsAnswerable(t *testing.T) {
-	plain := mustRustFixture("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.331-add-dir-24rows.txt")
+	plain := mustFixture("testdata/claude-2.1.331-add-dir-24rows.txt")
 	if !ScreenHasAnswerablePrompt(plain) {
 		t.Errorf("add-dir frame should be answerable:\n%s", plain)
 	}

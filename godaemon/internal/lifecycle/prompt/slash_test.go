@@ -616,16 +616,6 @@ func TestCodexDuringTurnFastOnlyApplies(t *testing.T) {
 	eq(t, str(e.s.ApplyLiveSetting(testCtx, "b", []string{"model"})), "slash_gate: agent_busy")
 }
 
-func TestSlashSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"slash.rs")
-	for _, q := range []string{insertSupplementSQ, compactTurnSQL, switchModelStuckMs} {
-		requireSQL(t, src, q)
-	}
-	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/db.rs"), setPaneTypedSQL)
-	requireSQL(t, rustSource(t, "../../../../crates/am-base/src/low_priority.rs"), `"`+lowPriorityCommand+`"`)
-}
-
 func TestNewSlashRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewSlash(SlashDeps{})

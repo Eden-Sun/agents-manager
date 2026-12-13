@@ -52,7 +52,7 @@ func TestAnEvidenceBaselineThatCannotBeReadStopsBeforeTyping(t *testing.T) {
 }
 
 func TestASecurityBannerOverOurDraftIsNotReadyAfterEscape(t *testing.T) {
-	lines := strings.Split(rustFixture(t, "codex-0.159.3-security-setup-banner.txt"), "\n")
+	lines := strings.Split(fixture(t, "codex-0.159.3-security-setup-banner.txt"), "\n")
 	for i, l := range lines {
 		if strings.HasPrefix(l, "› Ask Codex") {
 			lines[i] = "› hello world"

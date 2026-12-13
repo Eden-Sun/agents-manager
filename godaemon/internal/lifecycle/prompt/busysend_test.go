@@ -338,14 +338,6 @@ func TestABusyAdmissionPublishesIngestsAndAnnounces(t *testing.T) {
 	eq(t, scalarString(t, e.store, "SELECT queue_class || '|' || awaits_idle || '|' || IFNULL(run_id,'-') FROM turns WHERE id=?", out.TurnID), "user|1|-")
 }
 
-func TestBusySendSQLMatchesTheRustSource(t *testing.T) {
-	t.Parallel()
-	src := rustSource(t, rustDir+"busy_send.rs")
-	for _, s := range []string{slotHolderSQL, awaitingSlotSQL, occupantSQL, awaitingTurnSQL, awaitingMsgSQL} {
-		requireSQL(t, src, s)
-	}
-}
-
 func TestNewBusySenderRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewBusySender(BusySendDeps{})

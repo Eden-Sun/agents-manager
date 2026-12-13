@@ -103,7 +103,7 @@ func TestALimitNoticeWhoseKeyIsUnknownIsOwedNotGuessed(t *testing.T) {
 }
 
 func TestTheGrokLimitScreensAreMarkedAgainstTheGrokBot(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fixtures/grok_limit_hit.txt")
+	raw, err := os.ReadFile("testdata/grok_limit_hit.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
