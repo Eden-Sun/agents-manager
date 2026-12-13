@@ -2,6 +2,7 @@ package projectrelocate
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,6 +189,17 @@ func (r Relocator) probe(ctx context.Context, host, path string) (bool, string, 
 }
 
 func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*core.Relocation, error) {
+	rel, err := r.prepare(ctx, projectID, rawPath)
+	if errors.Is(err, errJournalClosed) {
+		rel, err = r.prepare(ctx, projectID, rawPath)
+	}
+	if errors.Is(err, errJournalClosed) {
+		return nil, upstream(err)
+	}
+	return rel, err
+}
+
+func (r Relocator) prepare(ctx context.Context, projectID, rawPath string) (*core.Relocation, error) {
 	newPath, err := NormalizePath(rawPath)
 	if err != nil {
 		return nil, err
