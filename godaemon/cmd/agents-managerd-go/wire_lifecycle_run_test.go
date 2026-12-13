@@ -42,7 +42,7 @@ func TestLifecycleRunRegistersItsLoopAndRecoveryStep(t *testing.T) {
 			loops = append(loops, l.name)
 		}
 	}
-	if !slices.Equal(loops, []string{"bot-trash-gc", "agy-images-collect", "attach-sweep", "survey-watcher"}) {
+	if !slices.Equal(loops, []string{"bot-trash-gc", "agy-images-collect", "attach-sweep", "survey-watcher", "meta-api-autostop"}) {
 		t.Errorf("W1A loops = %v", loops)
 	}
 	for _, name := range []string{"agy-images-collect", "survey-watcher"} {
