@@ -20,9 +20,6 @@ setup() {
 #!/bin/bash
 part="$1"
 echo "==> fake $part"
-if [ "$part" = daemon ] && [ "$#" -gt 1 ]; then
-  printf "==> windows-gnu baseline %s\n" "${2:-none}"
-fi
 [ -e "$FIX/title.$part" ] && cat "$FIX/title.$part"
 if [ -e "$FIX/hang.$part" ]; then trap '' TERM; sleep 30 & wait; fi
 exit "$(cat "$FIX/rc.$part" 2>/dev/null || echo 0)"
@@ -79,7 +76,7 @@ check "先送 pending" "state=pending" "$FIX/gh.log"
 check "最後送 success" "state=success" "$FIX/gh.log"
 check "status.json 是 success" '"state":"success"' "$CI/status.json"
 equals "last-sha 記下這個 sha" "$(cat "$CI/last-sha")" "$SHA"
-check "log 有四段" "\[ubuntu-ci\] daemon rc=0" "$CI/logs/$SHA.log"
+check "log 有四段" "\[ubuntu-ci\] go rc=0" "$CI/logs/$SHA.log"
 
 : > "$FIX/gh.log"
 equals "同 sha 再叫一次 exit 0" "$(run)" "0"
@@ -92,7 +89,7 @@ equals "有一段紅仍 exit 0（結果在 status）" "$(run)" "0"
 check "送 failure" "state=failure" "$FIX/gh.log"
 check "description 點名 ops" "紅：ops" "$FIX/gh.log"
 check "status.json 記 rc=3" '"rc":3' "$CI/status.json"
-check "其他段照樣跑完" "\[ubuntu-ci\] daemon rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+check "其他段照樣跑完" "\[ubuntu-ci\] go rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 teardown
 
 setup
@@ -106,8 +103,8 @@ teardown
 
 setup
 (cd "$ROOT/work" && echo 1 > f && git add f && git commit -q -m c2 && git push -q origin main)
-printf '==> daemon: cargo test -p agents-managerd\ntest ok::fine ... ok\ntest cli_update::tests::flaky_one ... FAILED\ntest other::tests::flaky_two ... FAILED\n' > "$FIX/title.daemon"
-echo 101 > "$FIX/rc.daemon"
+printf '==> daemon: cargo test -p agents-managerd\ntest ok::fine ... ok\ntest cli_update::tests::flaky_one ... FAILED\ntest other::tests::flaky_two ... FAILED\n' > "$FIX/title.go"
+echo 101 > "$FIX/rc.go"
 run >/dev/null
 check "description 點名第一條紅的測試" "cli_update::tests::flaky_one" "$FIX/gh.log"
 check "description 說明還有幾條" "2 條測試紅" "$FIX/gh.log"
@@ -328,7 +325,7 @@ check "補送了 success（同一個 sha，不重跑）" "state=success" "$FIX/g
 check "補送第一個 SHA" "statuses/$SHA1" "$FIX/gh.log"
 check "補送第二個 SHA" "statuses/$SHA2" "$FIX/gh.log"
 [ ! -e "$CI/unposted" ] && echo "ok   - 補送完清掉記錄" && PASS=$((PASS + 1)) || { echo "FAIL - unposted 還在"; FAIL=$((FAIL + 1)); }
-equals "沒有重跑第二個 SHA 的檢查（log 只有一份 daemon 結尾）" "$(grep -c '\[ubuntu-ci\] daemon rc=' "$CI/logs/$SHA2.log")" "1"
+equals "沒有重跑第二個 SHA 的檢查（log 只有一份 go 結尾）" "$(grep -c '\[ubuntu-ci\] go rc=' "$CI/logs/$SHA2.log")" "1"
 teardown
 
 setup
@@ -347,11 +344,11 @@ check_no "最後的 commit status 沒被舊 failure 倒灌" "statuses/$SHA.*stat
 teardown
 
 setup
-echo 143 > "$FIX/rc.daemon"
+echo 143 > "$FIX/rc.go"
 SHA=$(git -C "$ROOT/work" rev-parse HEAD)
 equals "第 1 次中斷 exit 0" "$(run)" "0"
 check "中斷送 error" "state=error" "$FIX/gh.log"
-check "description 點名中斷的段與 rc" "中斷：daemon(rc=143)，會重跑" "$FIX/gh.log"
+check "description 點名中斷的段與 rc" "中斷：go(rc=143)，會重跑" "$FIX/gh.log"
 check_no "中斷不送 failure" "state=failure" "$FIX/gh.log"
 check "status.json 是 error／interrupted" '"reason":"interrupted"' "$CI/status.json"
 check "status.json state 是 error" '"state":"error"' "$CI/status.json"
@@ -362,16 +359,16 @@ equals "中斷計數是 2" "$(cat "$CI/interrupted-$SHA")" "2"
 check_no "兩次中斷都還不算 failure" "state=failure" "$FIX/gh.log"
 equals "第 3 次中斷 exit 0" "$(run)" "0"
 check "第 3 次當 failure" "state=failure" "$FIX/gh.log"
-check "description 有連續中斷前綴" "連續中斷 3 次：紅：daemon" "$FIX/gh.log"
+check "description 有連續中斷前綴" "連續中斷 3 次：紅：go" "$FIX/gh.log"
 equals "failure 寫 last-sha" "$(cat "$CI/last-sha")" "$SHA"
 [ ! -e "$CI/interrupted-$SHA" ] && echo "ok   - 計數檔已刪" && PASS=$((PASS + 1)) || { echo "FAIL - 計數檔還在"; FAIL=$((FAIL + 1)); }
 teardown
 
 setup
-echo 143 > "$FIX/rc.daemon"
+echo 143 > "$FIX/rc.go"
 SHA=$(git -C "$ROOT/work" rev-parse HEAD)
 run >/dev/null
-echo 0 > "$FIX/rc.daemon"
+echo 0 > "$FIX/rc.go"
 equals "恢復後 exit 0" "$(run)" "0"
 check "恢復後 success" "state=success" "$FIX/gh.log"
 [ ! -e "$CI/interrupted-$SHA" ] && echo "ok   - success 刪掉計數檔" && PASS=$((PASS + 1)) || { echo "FAIL - success 後計數檔還在"; FAIL=$((FAIL + 1)); }
@@ -379,8 +376,8 @@ equals "success 寫 last-sha" "$(cat "$CI/last-sha")" "$SHA"
 teardown
 
 setup
-printf 'test a::b ... FAILED\n' > "$FIX/title.daemon"
-echo 143 > "$FIX/rc.daemon"
+printf 'test a::b ... FAILED\n' > "$FIX/title.go"
+echo 143 > "$FIX/rc.go"
 SHA=$(git -C "$ROOT/work" rev-parse HEAD)
 equals "測試紅又 143 exit 0" "$(run)" "0"
 check "直接 failure" "state=failure" "$FIX/gh.log"
@@ -396,7 +393,7 @@ check "ops 的 FAIL - 行也算證據" "state=failure" "$FIX/gh.log"
 teardown
 
 setup
-echo 143 > "$FIX/rc.daemon"
+echo 143 > "$FIX/rc.go"
 echo 1 > "$FIX/rc.web"
 run >/dev/null
 check "普通失敗混中斷仍是 failure" "state=failure" "$FIX/gh.log"
@@ -404,8 +401,8 @@ teardown
 
 setup
 SHA=$(git -C "$ROOT/work" rev-parse HEAD)
-printf '==> daemon: cargo test\nerror: No space left on device (os error 28)\ntest a::b ... FAILED\n' > "$FIX/title.daemon"
-echo 1 > "$FIX/rc.daemon"
+printf '==> daemon: cargo test\nerror: No space left on device (os error 28)\ntest a::b ... FAILED\n' > "$FIX/title.go"
+echo 1 > "$FIX/rc.go"
 equals "磁碟滿第 1 次 exit 0" "$(run)" "0"
 check "送 error" "state=error" "$FIX/gh.log"
 check "說明磁碟滿、會重跑" "磁碟滿：.*會重跑" "$FIX/gh.log"
@@ -417,7 +414,7 @@ equals "磁碟滿第 2 次 exit 0（同一個 sha 重跑）" "$(run)" "0"
 equals "計數是 2" "$(cat "$CI/interrupted-$SHA")" "2"
 check_no "兩次都還不是 failure" "state=failure" "$FIX/gh.log"
 equals "磁碟滿第 3 次 exit 0" "$(run)" "0"
-check "連續 3 次才當 failure" "連續磁碟滿 3 次：紅：daemon" "$FIX/gh.log"
+check "連續 3 次才當 failure" "連續磁碟滿 3 次：紅：go" "$FIX/gh.log"
 equals "failure 寫 last-sha" "$(cat "$CI/last-sha")" "$SHA"
 [ ! -e "$CI/interrupted-$SHA" ] && echo "ok   - 計數檔已刪" && PASS=$((PASS + 1)) || { echo "FAIL - 計數檔還在"; FAIL=$((FAIL + 1)); }
 teardown
@@ -516,8 +513,8 @@ teardown
 
 setup
 NAME86=$(printf 'a%.0s' $(seq 1 86))
-printf 'test %s ... FAILED\n' "$NAME86" > "$FIX/title.daemon"
-echo 1 > "$FIX/rc.daemon"
+printf 'test %s ... FAILED\n' "$NAME86" > "$FIX/title.go"
+echo 1 > "$FIX/rc.go"
 equals "紅燈仍 exit 0" "$(run)" "0"
 equals "status.json 是合法 UTF-8" "$(python3 -c 'import sys; open(sys.argv[1],"rb").read().decode("utf-8"); print("ok")' "$CI/status.json" 2>/dev/null)" "ok"
 equals "送出去的 description 是合法 UTF-8" "$(python3 -c 'import sys; open(sys.argv[1],"rb").read().decode("utf-8"); print("ok")' "$FIX/gh.log" 2>/dev/null)" "ok"
@@ -526,13 +523,13 @@ teardown
 
 parts_ok() { python3 -c 'import json,sys
 p = json.load(open(sys.argv[1])).get("parts")
-ok = isinstance(p, dict) and set(p) == {"ob", "ops", "web", "daemon", "go"} and all(type(v) is int and v >= 0 for v in p.values())
+ok = isinstance(p, dict) and set(p) == {"ob", "ops", "web", "go"} and all(type(v) is int and v >= 0 for v in p.values())
 print("ok" if ok else "bad")' "$1" 2>/dev/null; }
 setup
 equals "全綠 exit 0" "$(run)" "0"
 SHA=$(git -C "$ROOT/work" rev-parse HEAD)
 check 'log 的 ob 段有 secs（綠）' '^==> \[ubuntu-ci\] ob rc=0 secs=[0-9][0-9]*$' "$CI/logs/$SHA.log"
-check 'log 的 daemon 段有 secs（綠）' '^==> \[ubuntu-ci\] daemon rc=0 secs=[0-9][0-9]*$' "$CI/logs/$SHA.log"
+check 'log 的 go 段有 secs（綠）' '^==> \[ubuntu-ci\] go rc=0 secs=[0-9][0-9]*$' "$CI/logs/$SHA.log"
 equals "綠：status.json 有四段 parts" "$(parts_ok "$CI/status.json")" "ok"
 teardown
 
@@ -582,23 +579,23 @@ push_file docs/review.md mixed
 run >/dev/null
 MIXED=$(git -C "$ROOT/work" rev-parse HEAD)
 check "文件提交仍重驗前一個紅的 web" '==> fake web' "$CI/logs/$MIXED.log"
-check_no "累積差異與 daemon 無關：daemon 沿用" '==> fake daemon' "$CI/logs/$MIXED.log"
+check_no "累積差異與 go 無關：go 沿用" '==> fake go' "$CI/logs/$MIXED.log"
 check "文件不能掩蓋前一個 code 紅燈" '"state":"failure"' "$CI/status.json"
 rm "$FIX/rc.web"
 push_file unknown-input opaque
 run >/dev/null
 UNKNOWN=$(git -C "$ROOT/work" rev-parse HEAD)
-check "未知路徑仍全跑" '==> fake daemon' "$CI/logs/$UNKNOWN.log"
+check "未知路徑仍全跑" '==> fake go' "$CI/logs/$UNKNOWN.log"
 equals "完整成功才前進基準" "$(cat "$CI/full-success-sha")" "$UNKNOWN"
 UNRELATED=$(printf unrelated | git -C "$ROOT/work" commit-tree "$(git -C "$ROOT/work" rev-parse HEAD^{tree})")
 printf '%s\n' "$UNRELATED" > "$CI/full-success-sha"
 push_file docs/review.md unrelated
 run >/dev/null
-check "非祖先基準仍全跑" '==> fake daemon' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+check "非祖先基準仍全跑" '==> fake go' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 printf '%040d\n' 0 > "$CI/full-success-sha"
 push_file docs/review.md missing-base
 run >/dev/null
-check "缺基準 object 仍全跑" '==> fake daemon' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+check "缺基準 object 仍全跑" '==> fake go' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 (cd "$ROOT/work" && git mv web/src/change.ts docs/moved.md && git commit -qm rename && git push -q origin main)
 run >/dev/null
 check "程式改名到 docs 仍重驗被改名的 web 程式" '==> fake web' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
@@ -607,7 +604,7 @@ exit 1'
 run >/dev/null
 push_file docs/review.md classifier-failed
 run >/dev/null
-check "分類器失敗仍全跑" '==> fake daemon' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+check "分類器失敗仍全跑" '==> fake go' "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 teardown
 
 push_file() {
@@ -623,38 +620,36 @@ print(d)' "$CI/status.json" "$1" 2>&1; }
 new_baseline() { setup; run >/dev/null; BASE=$(cur); B8=${BASE:0:8}; }
 
 new_baseline
-equals "完整四段建立各段基準" "$(cat "$CI/part-success/daemon")" "$BASE"
-check "daemon 無基準時仍驗 Windows" "windows-gnu baseline none" "$CI/logs/$BASE.log"
+equals "完整四段建立各段基準" "$(cat "$CI/part-success/go")" "$BASE"
 rm -f "$FIX/bundle.log"
 push_file web/src/a.ts web1
 : > "$FIX/gh.log"
 equals "web-only exit 0" "$(run)" "0"
-equals "只跑 web" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1000"
+equals "只跑 web" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1000"
 check "description 是 scoped web（字面 scoped 前綴）" "state=success.*scoped web（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
 equals "部分成功不前進完整基準" "$(cat "$CI/full-success-sha")" "$BASE"
 equals "web 基準前進" "$(cat "$CI/part-success/web")" "$(cur)"
-equals "沒跑的 daemon 基準不動" "$(cat "$CI/part-success/daemon")" "$BASE"
+equals "沒跑的 go 基準不動" "$(cat "$CI/part-success/go")" "$BASE"
 equals "status.json mode" "$(json_get mode)" "scoped"
 equals "status.json 標 web 真的跑" "$(json_get part_state.web)" "run"
-equals "status.json 標 daemon 是 reused" "$(json_get part_state.daemon)" "reused"
-equals "reused 的段附上沿用基準" "$(json_get part_base.daemon)" "$BASE"
-equals "沒跑的段 secs 是 null 不是 0" "$(json_get parts.daemon)" "None"
+equals "status.json 標 go 是 reused" "$(json_get part_state.go)" "reused"
+equals "reused 的段附上沿用基準" "$(json_get part_base.go)" "$BASE"
+equals "沒跑的段 secs 是 null 不是 0" "$(json_get parts.go)" "None"
 equals "跑過的段有秒數" "$(json_get parts.web | grep -c '^[0-9][0-9]*$')" "1"
 [ ! -e "$FIX/bundle.log" ] && echo "ok   - web-only 不重建 bundle" && PASS=$((PASS + 1)) || { echo "FAIL - web-only 不該重建 bundle"; FAIL=$((FAIL + 1)); }
 
-push_file daemon/src/x.rs rust1
+push_file godaemon/x.go rust1
 : > "$FIX/gh.log"
-equals "rust-only exit 0" "$(run)" "0"
-equals "只跑 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "0001"
-check "Windows 比較 daemon 的上次成功 SHA" "windows-gnu baseline $BASE" "$CI/logs/$(cur).log"
-check "description 是 scoped daemon" "scoped daemon（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
-equals "daemon 前重建過 bundle" "$(wc -l < "$FIX/bundle.log" | tr -d ' ')" "1"
+equals "go-only exit 0" "$(run)" "0"
+equals "只跑 go" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "0001"
+check "description 是 scoped go" "scoped go（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
+equals "go 前重建過 bundle" "$(wc -l < "$FIX/bundle.log" | tr -d ' ')" "1"
 equals "web 基準仍是上一個 web 提交（沒因為別段而前進）" "$(cat "$CI/part-success/web")" "$(git -C "$ROOT/work" rev-parse HEAD~1)"
 
 push_file docs/n.md docs1
 : > "$FIX/gh.log"
 equals "docs exit 0" "$(run)" "0"
-equals "沒有任何段執行" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "0000"
+equals "沒有任何段執行" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "0000"
 check "A..C 含 web 程式碼：不是 docs-only，用 scoped none" "state=success.*scoped none（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
 check_no "不標 docs-only skip" "docs-only skip" "$FIX/gh.log"
 equals "status.json mode 是 reuse" "$(json_get mode)" "reuse"
@@ -662,26 +657,26 @@ equals "完整基準仍不前進" "$(cat "$CI/full-success-sha")" "$BASE"
 teardown
 
 new_baseline
-push_file daemon/src/y.rs rust-red
-echo 1 > "$FIX/rc.daemon"
+push_file godaemon/y.go rust-red
+echo 1 > "$FIX/rc.go"
 : > "$FIX/gh.log"
 run >/dev/null
-check "daemon 紅 → failure" "state=failure" "$FIX/gh.log"
-equals "紅的 daemon 基準不前進" "$(cat "$CI/part-success/daemon")" "$BASE"
-rm "$FIX/rc.daemon"
+check "go 紅 → failure" "state=failure" "$FIX/gh.log"
+equals "紅的 daemon 基準不前進" "$(cat "$CI/part-success/go")" "$BASE"
+rm "$FIX/rc.go"
 push_file web/src/b.ts web-after-red
 : > "$FIX/gh.log"
 run >/dev/null
-equals "web+daemon 都跑（按 ob/ops/web/daemon 順序）" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1001"
-check "description 照段落順序 scoped web+daemon" "scoped web+daemon（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
-equals "紅過又補驗成功：daemon 基準前進" "$(cat "$CI/part-success/daemon")" "$(cur)"
+equals "web+go 都跑（按 ob/ops/web/go 順序）" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1001"
+check "description 照段落順序 scoped web+go" "scoped web+go（沿用完整成功基準 ${B8}）" "$FIX/gh.log"
+equals "紅過又補驗成功：daemon 基準前進" "$(cat "$CI/part-success/go")" "$(cur)"
 equals "仍不前進完整基準" "$(cat "$CI/full-success-sha")" "$BASE"
 push_file web/src/c.ts web-ok
-push_file daemon/src/z.rs rust-red2
-echo 1 > "$FIX/rc.daemon"
+push_file godaemon/z.go rust-red2
+echo 1 > "$FIX/rc.go"
 run >/dev/null
 equals "同輪成功的 web 基準前進" "$(cat "$CI/part-success/web")" "$(cur)"
-equals "同輪紅的 daemon 基準不動" "$(cat "$CI/part-success/daemon")" "$(git -C "$ROOT/work" rev-parse HEAD~2)"
+equals "同輪紅的 daemon 基準不動" "$(cat "$CI/part-success/go")" "$(git -C "$ROOT/work" rev-parse HEAD~2)"
 teardown
 
 new_baseline
@@ -689,13 +684,13 @@ push_file scripts/check.sh '#!/bin/bash'"
 "'part="$1"; echo "==> fake $part"; exit 0'
 : > "$FIX/gh.log"
 run >/dev/null
-equals "check.sh 改動跑五段（含 go）" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)$(ran go)" "11111"
-check "description 是完整成功" "ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
+equals "check.sh 改動跑全部四段" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
+check "description 是完整成功" "ob+ops+web+go 全綠" "$FIX/gh.log"
 push_file opaque-unknown x
 run >/dev/null
-equals "未知路徑四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "未知路徑四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 equals "全跑成功才前進完整基準" "$(cat "$CI/full-success-sha")" "$(cur)"
-check "full 成功 description 不變" "ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
+check "full 成功 description 不變" "ob+ops+web+go 全綠" "$FIX/gh.log"
 teardown
 
 new_baseline
@@ -703,17 +698,17 @@ rm "$CI/part-success/web"
 push_file docs/n.md d1
 push_file web/src/m.ts m1
 run >/dev/null
-equals "缺一段基準：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "缺一段基準：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 push_file web/src/m.ts m2
 echo garbage > "$CI/part-success/ops"
 run >/dev/null
-equals "基準讀錯：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "基準讀錯：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 UNREL=$(printf unrel | git -C "$ROOT/work" commit-tree "$(git -C "$ROOT/work" rev-parse 'HEAD^{tree}')")
 git -C "$ROOT/work" push -q origin "$UNREL:refs/heads/other" 2>/dev/null
 printf '%s\n' "$UNREL" > "$CI/part-success/ob"
 push_file web/src/m.ts m3
 run >/dev/null
-equals "基準非祖先：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "基準非祖先：四段全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 teardown
 
 new_baseline
@@ -721,39 +716,39 @@ export AM_REAL_HERDR=/bin/true
 : > "$FIX/cargo.log"
 push_file web/src/q.ts q1
 run >/dev/null
-push_file daemon/src/q.rs q2
+push_file godaemon/q.go q2
 echo 1 > "$FIX/bundle.rc"
 : > "$FIX/gh.log"
 run >/dev/null
-check "bundle 重建失敗 → daemon 紅" "state=failure.*紅：daemon" "$FIX/gh.log"
-equals "bundle 失敗時 daemon 測試不跑" "$(ran daemon)" "0"
-equals "daemon 基準不動" "$(cat "$CI/part-success/daemon")" "$BASE"
+check "bundle 重建失敗 → go 紅" "state=failure.*紅：go" "$FIX/gh.log"
+equals "bundle 失敗時 go 測試不跑" "$(ran go)" "0"
+equals "daemon 基準不動" "$(cat "$CI/part-success/go")" "$BASE"
 rm "$FIX/bundle.rc"
 rm -rf "$ROOT/work/web/dist"
-push_file daemon/src/q.rs q3
+push_file godaemon/q.go q3
 : > "$FIX/gh.log"
 run >/dev/null
-check "daemon 跑了且通過" "\[ubuntu-ci\] daemon rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
+check "go 跑了且通過" "\[ubuntu-ci\] go rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 teardown
 
 new_baseline
-echo 101 > "$FIX/rc.daemon"
-push_file daemon/src/rc-priority.rs main-fails
+echo 101 > "$FIX/rc.go"
+push_file godaemon/rc-priority.go main-fails
 SHA=$(cur)
 run >/dev/null
-check "101 保留主檢查 failure" 'state=failure.*紅：daemon' "$FIX/gh.log"
+check "101 保留主檢查 failure" 'state=failure.*紅：go' "$FIX/gh.log"
 check "101 保留主檢查 rc" '"rc":101' "$CI/status.json"
-check "101 最終 daemon rc" 'daemon rc=101' "$CI/logs/$SHA.log"
+check "101 最終 go rc" 'go rc=101' "$CI/logs/$SHA.log"
 
-echo 124 > "$FIX/rc.daemon"
+echo 124 > "$FIX/rc.go"
 PRIOR=$(cat "$CI/last-sha")
-push_file daemon/src/rc-priority.rs main-times-out
+push_file godaemon/rc-priority.go main-times-out
 SHA=$(cur)
 : > "$FIX/gh.log"
 run >/dev/null
-check "124 純主檢查中斷仍重試" '中斷：daemon(rc=124)，會重跑' "$FIX/gh.log"
+check "124 純主檢查中斷仍重試" '中斷：go(rc=124)，會重跑' "$FIX/gh.log"
 check "124 仍分類為 interrupted" '"reason":"interrupted"' "$CI/status.json"
-check "124 最終 daemon rc" 'daemon rc=124' "$CI/logs/$SHA.log"
+check "124 最終 go rc" 'go rc=124' "$CI/logs/$SHA.log"
 equals "124 不前進 last-sha" "$(cat "$CI/last-sha")" "$PRIOR"
 teardown
 new_baseline
@@ -762,7 +757,7 @@ run >/dev/null
 equals "沒到期的同 sha 不重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
 echo 1 > "$CI/full-success-at"; rm -f "$CI/full-attempt-at"
 equals "到期的同 sha exit 0" "$(run)" "0"
-check "到期補跑完整四段並送 success" "state=success.*ob+ops+web+daemon+go 全綠" "$FIX/gh.log"
+check "到期補跑完整四段並送 success" "state=success.*ob+ops+web+go 全綠" "$FIX/gh.log"
 equals "補跑重新計時" "$(( $(date +%s) - $(cat "$CI/full-success-at") < 100 ))" "1"
 echo 1 > "$CI/full-success-at"; rm -f "$CI/full-attempt-at"
 echo 1 > "$FIX/rc.web"
@@ -776,7 +771,7 @@ equals "失敗後下一輪不重跑" "$(wc -l < "$FIX/gh.log" | tr -d ' ')" "0"
 rm "$FIX/rc.web"; echo 1 > "$CI/full-success-at"; echo 1 > "$CI/full-attempt-at"
 push_file web/src/p.ts p1
 run >/dev/null
-equals "到期時新提交也跑完整四段" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "到期時新提交也跑完整四段" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 teardown
 
 new_baseline
@@ -814,7 +809,7 @@ run >/dev/null
 rm -rf "$CI/part-success" "$CI/full-success-at" "$CI/full-attempt-at"
 push_file web/src/o.ts o1
 run >/dev/null
-equals "未知舊狀態全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1111"
+equals "未知舊狀態全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1111"
 teardown
 
 new_baseline
@@ -824,11 +819,11 @@ run >/dev/null
 equals "定期全量 ops 失敗" "$(json_get state)" "failure"
 push_file web/src/retry.ts web-after-periodic-failure
 run >/dev/null
-equals "舊 ops 基準仍相同也必須補驗 ops+web" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1010"
+equals "舊 ops 基準仍相同也必須補驗 ops+web" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1010"
 equals "ops 持續失敗不得被 web 成功蓋掉" "$(json_get state)" "failure"
 push_file docs/retry.md docs-after-periodic-failure
 run >/dev/null
-equals "文件提交仍補驗失敗的 ops" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "0010"
+equals "文件提交仍補驗失敗的 ops" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "0010"
 equals "文件不能假綠" "$(json_get state)" "failure"
 : > "$FIX/gh.log"
 run >/dev/null
@@ -836,45 +831,45 @@ equals "持續失敗仍保留同 SHA 節流" "$(wc -l < "$FIX/gh.log" | tr -d ' 
 rm "$FIX/rc.ops"
 push_file docs/retry.md docs-recover
 run >/dev/null
-equals "新提交真的補驗 ops 成功才恢復" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0010:success"
+equals "新提交真的補驗 ops 成功才恢復" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0010:success"
 push_file web/src/retry.ts web-after-recovery
 run >/dev/null
-equals "恢復後不再重跑無關的 ops" "$(ran web)$(ran ob)$(ran ops)$(ran daemon)" "1000"
+equals "恢復後不再重跑無關的 ops" "$(ran web)$(ran ob)$(ran ops)$(ran go)" "1000"
 teardown
 
 new_baseline
 echo 1 > "$CI/full-success-at"; echo 1 > "$CI/full-attempt-at"
-echo 1 > "$FIX/rc.ops"; echo 1 > "$FIX/rc.daemon"
+echo 1 > "$FIX/rc.ops"; echo 1 > "$FIX/rc.go"
 run >/dev/null
 push_file docs/recover.md docs-with-two-failures
 run >/dev/null
-equals "有效完整基準也不能走 docs-only 掩蓋兩段失敗" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0011:failure"
+equals "有效完整基準也不能走 docs-only 掩蓋兩段失敗" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0011:failure"
 rm "$FIX/rc.ops"
 push_file docs/recover.md docs-one-recovers
 run >/dev/null
-equals "ops 恢復仍要保留 daemon 失敗" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0011:failure"
-rm "$FIX/rc.daemon"
+equals "ops 恢復仍要保留 daemon 失敗" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0011:failure"
+rm "$FIX/rc.go"
 push_file docs/recover.md docs-both-recover
 run >/dev/null
-equals "下一筆只補驗尚未恢復的 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0001:success"
+equals "下一筆只補驗尚未恢復的 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0001:success"
 push_file docs/recover.md docs-skip-after-recovery
 run >/dev/null
-equals "全部恢復後文件才能零測試成功" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get mode):$(json_get state)" "0000:docs_only:success"
+equals "全部恢復後文件才能零測試成功" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get mode):$(json_get state)" "0000:docs_only:success"
 teardown
 
 new_baseline
 rm "$CI/part-outcomes-v1"
-echo 1 > "$FIX/rc.daemon"
+echo 1 > "$FIX/rc.go"
 push_file docs/upgrade.md legacy-failure
 run >/dev/null
-equals "舊版成功基準不能證明沒有後續失敗：首次仍全跑" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "1111:failure"
+equals "舊版成功基準不能證明沒有後續失敗：首次仍全跑" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "1111:failure"
 push_file docs/upgrade.md after-upgrade
 run >/dev/null
-equals "建立新狀態後只補驗未恢復的 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0001:failure"
-rm "$FIX/rc.daemon"
+equals "建立新狀態後只補驗未恢復的 daemon" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0001:failure"
+rm "$FIX/rc.go"
 push_file docs/upgrade.md recovered-after-upgrade
 run >/dev/null
-equals "失敗真的恢復後才能成功" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "0001:success"
+equals "失敗真的恢復後才能成功" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "0001:success"
 teardown
 
 hold_lock() {
@@ -889,7 +884,7 @@ RELEASER=$!
 equals "部署鎖被持有：等到釋放後照常跑、exit 0" "$(run)" "0"
 check "等待期間印一行說明" "CI 讓路" "$ROOT/out"
 check "釋放後繼續" "部署已建完" "$ROOT/out"
-check "讓路期間先跑不用 cargo 的段，daemon 等到最後" "ob rc=0,ops rc=0,web rc=0,CI 讓路,部署已建完,daemon rc=0," <(grep -oE '(ob|ops|web|daemon) rc=0|CI 讓路|部署已建完' "$CI"/logs/*.log | tr '\n' ',')
+check "讓路期間先跑不用 cargo 的段，go 等到最後" "ob rc=0,ops rc=0,web rc=0,CI 讓路,部署已建完,go rc=0," <(grep -oE '(ob|ops|web|go) rc=0|CI 讓路|部署已建完' "$CI"/logs/*.log | tr '\n' ',')
 check "釋放後 CI 跑完是 success" "state=success" "$FIX/gh.log"
 wait "$RELEASER" 2>/dev/null
 kill "$HOLDER" 2>/dev/null
@@ -906,10 +901,10 @@ check "換版階段前有讓路" "CI 讓路" "$ROOT/out"
 check "看到換版階段就繼續" "部署已建完" "$ROOT/out"
 equals "整輪跑完時鎖還被持有" "$([ -d "$AGM_CI_DEPLOY_DIR/daemon-update.lock" ] && kill -0 "$HOLDER" && echo held)" "held"
 wait "$RELEASER" 2>/dev/null
-push_file daemon/src/a.rs swap-phase
+push_file godaemon/a.go swap-phase
 equals "一開始就在換版階段：不等" "$(run)" "0"
 check_no "換版階段沒有讓路訊息" "CI 讓路" "$ROOT/out"
-equals "這輪有跑 daemon" "$(json_get state)" "success"
+equals "這輪有跑 go" "$(json_get state)" "success"
 kill "$HOLDER" 2>/dev/null
 teardown
 
@@ -919,9 +914,9 @@ run >/dev/null
 sleep 30 & HOLDER=$!
 hold_lock "$HOLDER"
 push_file web/src/a.ts web-only
-equals "這輪沒有 daemon 段：部署在建置也不等" "$(run)" "0"
-check_no "沒有 daemon 段就沒有讓路訊息" "CI 讓路" "$ROOT/out"
-equals "只跑 web" "$(ran web)$(ran ob)$(ran ops)$(ran daemon):$(json_get state)" "1000:success"
+equals "這輪沒有 go 段：部署在建置也不等" "$(run)" "0"
+check_no "沒有 go 段就沒有讓路訊息" "CI 讓路" "$ROOT/out"
+equals "只跑 web" "$(ran web)$(ran ob)$(ran ops)$(ran go):$(json_get state)" "1000:success"
 kill "$HOLDER" 2>/dev/null
 teardown
 
