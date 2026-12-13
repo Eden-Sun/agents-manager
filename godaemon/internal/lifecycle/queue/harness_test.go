@@ -81,15 +81,31 @@ type fakes struct {
 func (f *fakes) PortMode() ports.Mode { return ports.ModeReplay }
 
 func (f *fakes) WindowHeld(context.Context) (*ports.WindowHeld, *ports.WindowUnreadable, error) {
+	f.mu.Lock()
 	f.windows++
+	call := f.windows
 	held, unread := f.held, f.unread
-	if f.window != nil {
-		held, unread = f.window(f.windows)
+	window := f.window
+	f.mu.Unlock()
+	if window != nil {
+		held, unread = window(call)
 	}
 	if unread {
 		return nil, &ports.WindowUnreadable{}, nil
 	}
 	return held, nil, nil
+}
+
+func (f *fakes) setHeld(held *ports.WindowHeld) {
+	f.mu.Lock()
+	f.held = held
+	f.mu.Unlock()
+}
+
+func (f *fakes) windowCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.windows
 }
 
 func (f *fakes) AgyRecover(context.Context, ports.BotID, db.Turn) (bool, error) { return false, nil }
