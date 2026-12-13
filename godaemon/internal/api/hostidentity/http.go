@@ -3,11 +3,11 @@ package hostidentity
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
@@ -18,7 +18,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/identitysync"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -135,15 +134,7 @@ func upstream(err error) *ports.LcError {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := serdejson.Marshal(v)
-	if err != nil {
-		slog.Warn("hostidentity 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SerdeJSON(w, status, v, "hostidentity")
 }
 
 func writeErr(w http.ResponseWriter, err error) {
