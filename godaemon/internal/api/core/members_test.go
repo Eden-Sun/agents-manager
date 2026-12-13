@@ -106,7 +106,7 @@ func (c *projectedConfig) CreateBot(ctx context.Context, pid string, b NewBotCfg
 		return CreatedBot{}, err
 	}
 	err = c.step("create", func() error {
-		return c.svc.AddBotEntry(ctx, pid, config.BotCfg{ID: &b.ID, Name: name, Kind: b.Kind, Role: b.Role, ManagerUse: true, Model: b.Model, Effort: b.Effort,
+		return c.svc.AddBotEntry(ctx, pid, config.BotCfg{ID: &b.ID, Name: name, Kind: b.Kind, Role: b.Role, Track: b.Track, ForkFrom: b.ForkFrom, ManagerUse: true, Model: b.Model, Effort: b.Effort,
 			Args: b.Args, Autostart: b.Autostart, InjectHooks: b.InjectHooks, AutoApprove: b.AutoApprove, Identity: b.Identity, Env: b.Env})
 	})
 	return CreatedBot{BotID: b.ID, Name: name}, err
@@ -420,33 +420,35 @@ func TestAForkedHireKeepsItsSourceAndInheritsOnlyWhatItWasNotGiven(t *testing.T)
 	}
 }
 
-func TestAHireWhoseLaterStepFailsKeepsTheBotItCreated(t *testing.T) {
-	for _, c := range []struct {
-		step, want, role, fork string
-		err                    error
-	}{
-		{"patch", "409 conflict bot_created_member_setup_failed half", "executor", "", errors.New("disk is gone")},
-		{"fork", "409 conflict bot_created_member_setup_failed half", "specialist", "", config.ErrConfigChangedOnDisk},
-	} {
-		t.Run(c.step, func(t *testing.T) {
-			e := newHireEnv(t)
-			e.cfg.fail[c.step] = c.err
-			_, err := e.hire(asBot("boss"), `{"name":"half","kind":"codex","role":"specialist","track":"db","fork_from":"codex-src"}`)
-			if got := saying(err); got != c.want {
-				t.Fatalf("got %q want %q", got, c.want)
-			}
-			var id string
-			if err := e.conn.QueryRow("SELECT id FROM bots WHERE name='half' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); err != nil {
-				t.Fatalf("the bot that was created must stay: %v", err)
-			}
-			if entry := e.entry(id); entry == nil || strOr(entry.Role) != c.role || strOr(entry.ForkFrom) != c.fork {
-				t.Fatalf("config.toml must still hold it: %+v", entry)
-			}
-			e.cfg.fail = map[string]error{}
-			if _, err := e.hire(asBot("boss"), `{"name":"half","kind":"codex"}`); saying(err) != "409 conflict bot name already in use half" {
-				t.Fatalf("a retry must be told the bot is there: %v", err)
-			}
-		})
+func TestAHireIsOneConfigWriteThatLandsWhole(t *testing.T) {
+	e := newHireEnv(t)
+	e.cfg.fail["patch"] = errors.New("a second write must not be needed")
+	e.cfg.fail["fork"] = errors.New("a third write must not be needed")
+	out, err := e.hire(asBot("boss"), `{"name":"whole","kind":"codex","role":"specialist","track":" db ","fork_from":"codex-src"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := out["bot_id"].(string)
+	if entry := e.entry(id); entry == nil || strOr(entry.Role) != "specialist" || strOr(entry.Track) != "db" || strOr(entry.ForkFrom) != "codex-src" {
+		t.Fatalf("role, track and fork_from go in with the bot: %+v", entry)
+	}
+	if got := e.dump("SELECT role, track FROM bots WHERE id='" + id + "'"); got != "specialist db\n" {
+		t.Fatalf("row %q", got)
+	}
+	out, err = e.hire(asBot("boss"), `{"name":"plain","kind":"codex","role":"executor","track":"ignored"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry := e.entry(out["bot_id"].(string)); entry == nil || strOr(entry.Role) != "executor" || entry.Track != nil {
+		t.Fatalf("only a specialist keeps a track: %+v", entry)
+	}
+	e.cfg.fail = map[string]error{"create": errors.New("disk is gone")}
+	before := e.world()
+	if _, err := e.hire(asBot("boss"), `{"name":"none","kind":"codex","role":"specialist","track":"db"}`); err == nil {
+		t.Fatal("a failed create must fail the hire")
+	}
+	if after := e.world(); after != before {
+		t.Fatalf("a failed hire leaves nothing half-made:\n%s\nwas\n%s", after, before)
 	}
 }
 

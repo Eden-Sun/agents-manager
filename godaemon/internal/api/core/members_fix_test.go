@@ -34,44 +34,6 @@ func TestAHireFinishesItsLaterStepsAfterTheCallerLeaves(t *testing.T) {
 	}
 }
 
-func TestAHireFailureAfterCreateNamesTheBotAndSaysNotToResend(t *testing.T) {
-	e := newHireEnv(t)
-	e.cfg.fail["patch"] = errors.New("disk is gone")
-	_, err := e.hire(asBot("boss"), `{"name":"half","kind":"codex","role":"specialist","track":"db"}`)
-	var lc *ports.LcError
-	if !errors.As(err, &lc) {
-		t.Fatalf("err = %v", err)
-	}
-	var id string
-	if qerr := e.conn.QueryRow("SELECT id FROM bots WHERE name='half' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); qerr != nil {
-		t.Fatal(qerr)
-	}
-	if lc.Body["bot_id"] != id {
-		t.Fatalf("body bot_id = %v, want the created bot %s (body %v)", lc.Body["bot_id"], id, lc.Body)
-	}
-	if msg, _ := lc.Body["message"].(string); !strings.Contains(msg, "不要原樣重送") {
-		t.Fatalf("message = %q, want it to say do not resend as-is", msg)
-	}
-}
-
-func TestAForkWriteFailureNamesTheCreatedBot(t *testing.T) {
-	e := newHireEnv(t)
-	e.cfg.fail["fork"] = errors.New("fork write failed")
-	_, err := e.hire(asBot("boss"), `{"name":"half-fork","kind":"codex","role":"specialist","track":"db","fork_from":"codex-src"}`)
-	var lc *ports.LcError
-	if !errors.As(err, &lc) {
-		t.Fatalf("err = %v", err)
-	}
-	var id string
-	if err := e.conn.QueryRow("SELECT id FROM bots WHERE name='half-fork' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	msg, _ := lc.Body["message"].(string)
-	if lc.Body["bot_id"] != id || !strings.Contains(msg, "不要原樣重送") {
-		t.Fatalf("body = %v, want created bot %s and no resend instruction", lc.Body, id)
-	}
-}
-
 func TestAnAdoptRetrySkipsTheAddWhenTheEntryIsAlreadyInTheConfig(t *testing.T) {
 	e := newHireEnv(t)
 	e.richKid()
@@ -174,28 +136,6 @@ func TestAnExistingMemberEntrySurvivesAFailedDetach(t *testing.T) {
 	}
 	if e.entry("kid") == nil || strOr(e.entry("kid").Persona) != note {
 		t.Fatal("existing user setting lost")
-	}
-}
-
-func TestAForkConflictReportsCreatedNameWithoutAResendInstruction(t *testing.T) {
-	e := newHireEnv(t)
-	e.cfg.fail["fork"] = config.ErrConfigChangedOnDisk
-	_, err := e.hire(asBot("boss"), `{"name":"fake-worker","kind":"codex","role":"specialist","track":"db","fork_from":"codex-src"}`)
-	var lc *ports.LcError
-	if !errors.As(err, &lc) || lc.Kind != ports.LcConflict {
-		t.Fatalf("err = %v", err)
-	}
-	var id string
-	if err := e.conn.QueryRow("SELECT id FROM bots WHERE name='fake-worker' AND deleted_at IS NULL AND managed_by='user'").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	if lc.Body["name"] != "fake-worker" || lc.Body["bot_id"] != id || lc.Body["created"] != true {
-		t.Fatalf("body = %v", lc.Body)
-	}
-	msg, _ := lc.Body["message"].(string)
-	cause, _ := lc.Body["cause"].(string)
-	if !strings.Contains(msg, "不要原樣重送") || strings.Contains(strings.ToLower(cause), "retry") || cause == "" {
-		t.Fatalf("body = %v", lc.Body)
 	}
 }
 

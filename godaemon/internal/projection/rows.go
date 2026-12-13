@@ -31,7 +31,7 @@ const (
 	sqlVacateBotName      = "UPDATE bots SET name=? WHERE id=? AND deleted_at IS NULL AND name<>?"
 )
 
-func (s *Service) projectRows(ctx context.Context, cfg config.Config, allow *Deleting, allowBulk bool) error {
+func (s *Service) projectRows(ctx context.Context, cfg config.Config, allow *Deleting, allowBulk bool, pending string) error {
 	now := db.Now()
 	liveProjects, liveBots := liveIDs(cfg)
 	if err := s.guardRemovals(ctx, liveProjects, liveBots, allow, allowBulk); err != nil {
@@ -91,7 +91,7 @@ func (s *Service) projectRows(ctx context.Context, cfg config.Config, allow *Del
 				return err
 			}
 		}
-		return nil
+		return completePendingWrite(ctx, q, pending)
 	})
 }
 

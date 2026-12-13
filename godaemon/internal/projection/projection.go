@@ -305,9 +305,13 @@ func withoutDeleted(cfg config.Config, allow Deleting) config.Config {
 
 type rollbackFailure struct {
 	original, restore error
+	recorded          bool
 }
 
 func (e rollbackFailure) Error() string {
+	if e.recorded {
+		return fmt.Sprintf("%v；還原也失敗，設定與資料庫可能不一致（%v）；這次寫入已記下，下次寫設定或重啟 daemon 時會先把它退回", e.original, e.restore)
+	}
 	return fmt.Sprintf("%v；還原也失敗，設定與資料庫可能不一致（%v）", e.original, e.restore)
 }
 
@@ -333,6 +337,9 @@ func (s *Service) writeThenProjectCapture(ctx context.Context, f func(*config.Co
 			return strict.ChangeGuardedIfWritten(ctx, expected, edit, guard)
 		}
 	}
+	if err := s.settlePendingWrite(ctx); err != nil {
+		return config.Change{}, err
+	}
 	change, err := changeFn(ctx,
 		func(cfg *config.Config) error {
 			if err := f(cfg); err != nil {
@@ -351,17 +358,28 @@ func (s *Service) writeThenProjectCapture(ctx context.Context, f func(*config.Co
 		s.alertOnRefusal(ctx, err)
 		return config.Change{}, err
 	}
-	if err := s.projectRows(ctx, change.Next, allow(), allowBulk); err != nil {
-		restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
-		defer cancelRestore()
-		if restore := s.Config.Undo(restoreCtx, change); restore != nil {
-			s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore)
-			return config.Change{}, rollbackFailure{original: err, restore: restore}
-		}
-		s.logger().Warn("投影失敗，config.toml 已退回這次寫入之前")
-		return config.Change{}, err
+	pending, err := s.beginPendingWrite(ctx, change)
+	if err != nil {
+		return config.Change{}, s.undoWrite(ctx, change, "", err)
+	}
+	if err := s.projectRows(ctx, change.Next, allow(), allowBulk, pending); err != nil {
+		return config.Change{}, s.undoWrite(ctx, change, pending, err)
 	}
 	return change, nil
+}
+
+func (s *Service) undoWrite(ctx context.Context, change config.Change, pending string, err error) error {
+	restoreCtx, cancelRestore := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancelRestore()
+	if restore := s.Config.Undo(restoreCtx, change); restore != nil {
+		s.logger().Error("投影失敗，而且 config.toml 退不回去", "error", restore, "intent", pending)
+		return rollbackFailure{original: err, restore: restore, recorded: pending != ""}
+	}
+	if cerr := s.closePendingWrite(restoreCtx, pending, "abandoned", "projection failed; config.toml was restored"); cerr != nil {
+		s.logger().Warn("config.toml 已退回，但寫入紀錄沒能關掉；下次寫設定時會再確認一次", "intent", pending, "error", cerr)
+	}
+	s.logger().Warn("投影失敗，config.toml 已退回這次寫入之前")
+	return err
 }
 
 func (s *Service) normalize(cfg *config.Config) {
