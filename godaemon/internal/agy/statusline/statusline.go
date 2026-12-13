@@ -200,8 +200,7 @@ func StatusJSONFromStatusline(payload any, prevStatusJSON, fallbackModel *string
 	if state, ok := trimmed(first(obj, "agent_state", "agentState")); ok {
 		out["agent_state"] = state
 	}
-	confirm, _ := first(obj, "tool_confirmation_pending", "toolConfirmationPending").(bool)
-	out["tool_confirmation_pending"] = confirm
+	out["tool_confirmation_pending"] = ConfirmationPending(obj)
 	tasks, _ := asUint(first(obj, "task_count", "taskCount"))
 	out["task_count"] = uint32(tasks)
 	pending, _ := asUint(first(obj, "pending_input_count", "pendingInputCount"))
@@ -212,6 +211,20 @@ func StatusJSONFromStatusline(payload any, prevStatusJSON, fallbackModel *string
 		out["quota"] = q
 	}
 	return encodeJSON(out)
+}
+
+func ConfirmationPending(payload any) bool {
+	obj := asObject(payload)
+	if confirm, _ := first(obj, "tool_confirmation_pending", "toolConfirmationPending").(bool); confirm {
+		return true
+	}
+	subagents, _ := obj["subagents"].([]any)
+	for _, sub := range subagents {
+		if status, ok := trimmed(asObject(sub)["status"]); ok && lowerASCII(status) == "waiting" {
+			return true
+		}
+	}
+	return false
 }
 
 func statuslineModel(out, obj object, prev any, fallbackModel *string) {
@@ -386,9 +399,28 @@ func CompactedStatusJSON(statusJSON *string, after int64, sizeFallback uint64) (
 	if size == 0 {
 		size = max(sizeFallback, 1)
 	}
+	if ceiling, ok := percentBase(cw); ok && ceiling*100 < size*99 {
+		size = ceiling
+	}
 	cw["total_input_tokens"] = after
 	cw["used_percentage"] = usedPercentage(after, size)
 	return encodeJSON(v)
+}
+
+func percentBase(cw object) (uint64, bool) {
+	tokens, ok := asInt(cw["total_input_tokens"])
+	if !ok || tokens <= 0 {
+		return 0, false
+	}
+	pct, ok := asPercent(cw["used_percentage"])
+	if !ok || pct <= 0 || pct >= 100 {
+		return 0, false
+	}
+	base := math.Round(float64(tokens) * 100 / pct)
+	if base < 1 || base >= math.MaxInt64 {
+		return 0, false
+	}
+	return uint64(base), true
 }
 
 func StaleHeldContext(rich string, prev *string, preCompact int64) (string, bool) {

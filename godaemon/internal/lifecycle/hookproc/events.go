@@ -356,7 +356,7 @@ func (p *Processor) agyStatusline(ctx context.Context, e *event) error {
 		return strings.TrimSpace(v)
 	}
 	state := trimmed("agent_state", "agentState")
-	confirm := asBool(payload, "tool_confirmation_pending", "toolConfirmationPending")
+	confirm := statusline.ConfirmationPending(payload)
 	reported := parseTime(e.body.ReceivedAt)
 	applied, err := p.AgyBusy.ApplyStatusline(ctx, run, agybusy.Report{
 		AgentState: state, TaskCount: asUint32(payload, "task_count", "taskCount"),
