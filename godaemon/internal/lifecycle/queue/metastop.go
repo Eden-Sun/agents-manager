@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func (s *Service) metaAutoStopped(ctx context.Context, bot db.Bot) bool {
@@ -25,6 +26,25 @@ func (s *Service) metaAutoStopped(ctx context.Context, bot db.Bot) bool {
 	if due {
 		slog.Info("Meta API bot 已到期自動停止，排隊訊息保留不送", "bot", bot.ID, "stop_at", atText)
 	}
+	return due
+}
+
+func (s *Service) metaDueKeepQueued(ctx context.Context, bot ports.BotID) bool {
+	if s.d.Config == nil {
+		return false
+	}
+	loaded, err := s.bot(ctx, bot)
+	if err != nil || loaded == nil {
+		return false
+	}
+	if !muse.IsMetaAPIBot(loaded.Kind, loaded.Model) && !s.metaLaunched(ctx, *loaded) {
+		return false
+	}
+	snap, err := s.d.Config.Snapshot(ctx)
+	if err != nil {
+		return true
+	}
+	due, _, _ := muse.AutoStopDue(snap.MuseAPI, s.d.Clock.Now())
 	return due
 }
 

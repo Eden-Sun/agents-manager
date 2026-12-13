@@ -165,6 +165,10 @@ func (s *Service) RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID
 		slog.Info("重啟中：排著的 prompt 留給新的 run，不當孤兒撤掉", "bot", bot, "why", why)
 		return nil
 	}
+	if s.metaDueKeepQueued(ctx, bot) {
+		slog.Info("Meta API 到期已停：排著的 prompt 保留不撤，等使用者調整後再送", "bot", bot, "why", why)
+		return nil
+	}
 	s.d.Runs.NoteRunGone(ctx, bot, why)
 	var revoked []ports.TurnID
 	for _, id := range s.firstColumn(ctx, "SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.status = 'queued' AND t.awaits_start = 0", bot) {
