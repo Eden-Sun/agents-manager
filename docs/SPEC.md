@@ -478,7 +478,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 ### 3.3 平台支援
 
 - Linux 與 macOS 維持 Unix socket、私有檔案權限與既有本機行程管理。
-- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。Desktop 需要已打包的 Windows daemon sidecar，因此排除於這項檢查。
+- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
 - Windows 的資料目錄由 `am_config::windows_fs` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項（含只給子檔、子目錄繼承的）只能是目前使用者、SYSTEM、Administrators（繼承用的 CREATOR OWNER 可以，CREATOR GROUP 不行），否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
 - Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
@@ -490,7 +490,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
 - Windows 仍不支援、各自回 `unsupported_on_windows`：預覽、SSH 遠端主機、外部 Cargo、daemon／herdr／CLI 一鍵更新、分享資料夾、API bot 工具沙箱、對話轉正、Claude／agy 額度探測（額度列顯示「不支援」；Codex 走 app-server，可用）、依 PID 列出或終止行程、systemd。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
-- Windows 11 x64 從 v0.3.0 起隨正式版發行：`release.yml` 在 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，與 Linux／macOS 同一個 release，產出 `agents-managerd-<tag>-windows-x64.zip` 與 `.sha256`，不跑測試；任一平台建置失敗就不發佈。發行說明取自 `docs/releases/<tag>.md`，沒有檔案就發佈失敗。預覽版（`windows-preview.yml`）推 tag 時同樣只看 `--version`、不跑測試；手動 dispatch 才跑平台測試、訊息送達測試與 `scripts/windows-smoke.py`（沒有 herdr 與真的 herdr 0.9.5 各一輪：`serve`、`/api/healthz`、網頁、主機 shell 的 list／start／prompt／read、啟動 Claude bot、正常關閉）與 `scripts/windows-smoke-late-herdr.py`（執行中才裝好 herdr／claude，按重新檢查就接上）。預覽版手動 dispatch 只產生 artifact，`v<major>.<minor>.<patch>-windows-preview.<n>` tag 另發 GitHub pre-release。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
+- Windows 11 x64 從 v0.3.0 起隨正式版發行：`release.yml` 在 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，與 Linux／macOS 同一個 release，產出 `agents-managerd-<tag>-windows-x64.zip` 與 `.sha256`，不跑測試；任一平台建置失敗就不發佈。發行說明取自 `docs/releases/<tag>.md`，沒有檔案就發佈失敗。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
 
@@ -5984,7 +5984,6 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 | `stat` 權限、`readlink -f` 等 shell 片段 | BSD 旗標 | GNU 旗標先試、BSD 退回（原本就雙寫） | `trust.rs`、`lifecycle/start.rs` |
 | `PATH` 補 `/opt/homebrew/bin` | 需要 | 不存在的目錄留在 PATH 無害，不另分支 | `github.rs`、`git_sh.rs`、`release_triage/issue.rs` |
 | `/private/tmp` 正規化 | `/tmp` 是 `/private/tmp` 的 symlink | 沒有 `/private`，規則不會命中 | `pane_identity.rs` |
-| `.app` bundle 偵測 | `scripts/package-dmg.sh` 的 `Contents/MacOS` | 不會命中，照一般執行檔處理 | `serve.rs`（`in_app_bundle`） |
 | 5173 看門狗：誰在聽 port、worktree 與 node 位置（§18.1） | `lsof -Fpn`；以前寫死 `/Users/me/…` | `ss -Hltnp 'sport = :5173'`（取本地位址欄，IPv6 萬用 `[::]` 也算對外）；worktree＝`${AGM_REPO:-~/project/agents-manager}-main`、node＝`$HOME/.local/bin/node`，兩個平台同一套 | `scripts/ops/dev-server-kick.ts` |
 
 **不在這一節（別的子項）**：`立即部署` 的 `launchctl kickstart com.agm.daemon-update`（`deploy_now.rs`）、`daemon-swap.sh`、
