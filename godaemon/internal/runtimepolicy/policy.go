@@ -1,10 +1,10 @@
 package runtimepolicy
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"

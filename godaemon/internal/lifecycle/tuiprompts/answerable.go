@@ -8,8 +8,8 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 )
 

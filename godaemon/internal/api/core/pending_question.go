@@ -1,9 +1,9 @@
 package core
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"net/http"
 	"strings"
 

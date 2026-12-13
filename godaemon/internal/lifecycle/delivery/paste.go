@@ -80,7 +80,7 @@ func FindLostHead(kind, screen, sent string, tail int) *LostHead {
 	if kind == "agy" {
 		return agyLostHead(screen, sent)
 	}
-	if (kind != "claude" && kind != kinds.MuseClaude) {
+	if kind != "claude" && kind != kinds.MuseClaude {
 		return nil
 	}
 	rows := boxRows(kind, screen, tail)

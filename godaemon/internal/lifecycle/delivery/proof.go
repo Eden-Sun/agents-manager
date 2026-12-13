@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 type ProofInputs struct {

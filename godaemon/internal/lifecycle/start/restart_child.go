@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"

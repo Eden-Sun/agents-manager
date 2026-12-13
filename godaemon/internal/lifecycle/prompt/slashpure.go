@@ -202,7 +202,7 @@ func LoginSlashCommand(kind string) (string, bool) {
 const lowPriorityCommand = "/low-priority"
 
 func LowPriorityCommand(kind string) (string, bool) {
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		return lowPriorityCommand, true
 	}
 	return "", false

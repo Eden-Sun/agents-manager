@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"

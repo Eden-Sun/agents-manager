@@ -1,11 +1,11 @@
 package updatewatch
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"slices"
 	"strings"

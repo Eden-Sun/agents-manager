@@ -1,10 +1,10 @@
 package botops
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"maps"
 	"os"

@@ -93,7 +93,7 @@ func atLeast(running []uint64, minimum string) bool {
 }
 
 func Supported(kind string, statusJSON *string) Refusal {
-	if (kind != "claude" && kind != kinds.MuseClaude) {
+	if kind != "claude" && kind != kinds.MuseClaude {
 		return UnsupportedKind
 	}
 	running, ok := claudeRunning(statusJSON)

@@ -26,7 +26,7 @@ const (
 )
 
 func WarmCompactMinContextPct(kind string) (float64, bool) {
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		return WarmCompactMinContextPctClaude, true
 	}
 	return 0, false

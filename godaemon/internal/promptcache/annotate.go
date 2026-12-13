@@ -10,7 +10,7 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 	if run == nil {
 		return
 	}
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		if raw, ok := run["status_json"].(string); ok {
 			if masked, ok := MaskInvalidatedContext(raw); ok {
 				run["status_json"] = masked

@@ -1,9 +1,9 @@
 package runtimepolicy
 
 import (
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"encoding/json"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"

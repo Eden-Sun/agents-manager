@@ -45,7 +45,7 @@ func lineBreak(c rune) bool {
 }
 
 func ForPane(kind, text string) string {
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		return cleanForClaude(text)
 	}
 	return text

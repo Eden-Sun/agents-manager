@@ -46,7 +46,7 @@ func ClaudeOpenChoiceMenu(screen string) bool {
 }
 
 func (r Recognizers) unready(kind, screen string) bool {
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		if _, ok := tuiprompts.ColdResumeChoice(screen); ok || ClaudeOpenChoiceMenu(screen) {
 			return true
 		}

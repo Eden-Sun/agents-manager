@@ -70,7 +70,7 @@ func (s *SessionPause) Observe(ctx context.Context, run db.Run) {
 	if !ok {
 		return
 	}
-	if (kind == "claude" || kind == kinds.MuseClaude) {
+	if kind == "claude" || kind == kinds.MuseClaude {
 		s.settle(ctx, run, tuiprompts.IsSessionPausedMenu(screen), nil)
 		return
 	}
