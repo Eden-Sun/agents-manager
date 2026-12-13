@@ -1176,6 +1176,11 @@ StatusLine 分支（過世代圍籬之後，舊 run／舊 hook 進不來）發�
 完整 id 不算分歧、不改寫（別名指到哪一版由 server 決定，也不會憑空多一條 drift）。沒有 statusLine 的收編子 agent 照舊走上一段的
 畫面確認行／argv，不混用。
 
+**hook 帶的模型與視窗大小（claude 2.1.345+，#2556）**：claude 的 tool（`PreToolUse`／`PostToolUse`／`PostToolUseFailure`）、permission（`PermissionRequest`／`PermissionDenied`）與 `Stop` hook 帶 `model` 與 `context_window.context_window_size`。
+過世代圍籬後、主 agent 的這幾種 hook（`agent_id`／`agent_type` 有值的 subagent hook 不算，那是 subagent 的模型）：`model`（字串，或 statusLine 同形的 `{id}` 物件）走上一段同一條校正 `runs.runtime_model`（同家族別名、`[1m]` 規則相同）；
+`context_window_size`（正整數）寫進 `runs.status_json.context_window.context_window_size`，其他欄位保留，大小相同不寫、有改才推 `bot_status`；status 正標著 resume 還原（`_agm_resumed_context`／`_agm_context_invalidated`）時不動，交給 statusLine 自己判斷失效。
+舊版 CLI 沒這兩個欄位時什麼都不做，照舊靠 statusLine、對話紀錄與畫面判讀。SessionStart 等其他 hook 與其他 provider 不讀。
+
 | kind | 執行中改 | 怎麼套用 |
 |---|---|---|
 | claude | 可以 | `apply_live_setting` 送 `/model <alias>`、`/effort <level>`；有對話紀錄時 `/model` 跳「Switch model?」確認框，daemon 回讀畫面按 `1`，關不掉就 Esc 並回 `needs_restart` |

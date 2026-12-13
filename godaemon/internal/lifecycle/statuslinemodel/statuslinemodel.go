@@ -58,12 +58,20 @@ func isFamily(alias, full string) bool {
 	return false
 }
 
-func (s *Service) AdoptClaude(ctx context.Context, run db.Run, payload any) {
+func ClaudeModelID(payload any) (string, bool) {
 	p, _ := payload.(map[string]any)
-	m, _ := p["model"].(map[string]any)
-	raw, _ := m["id"].(string)
+	raw, ok := p["model"].(string)
+	if !ok {
+		m, _ := p["model"].(map[string]any)
+		raw, _ = m["id"].(string)
+	}
 	id := strings.TrimSpace(raw)
-	if id == "" {
+	return id, id != ""
+}
+
+func (s *Service) AdoptClaude(ctx context.Context, run db.Run, payload any) {
+	id, ok := ClaudeModelID(payload)
+	if !ok {
 		return
 	}
 	if run.RuntimeModel != nil {
@@ -85,7 +93,7 @@ func (s *Service) AdoptClaude(ctx context.Context, run db.Run, payload any) {
 	case err != nil:
 		slog.Warn("could not record the statusLine model, keeping the old value", "run", run.ID, "error", err)
 	case n > 0:
-		slog.Info("statusLine reports a different model than the run's recorded one", "run", run.ID, "from", run.RuntimeModel, "to", id)
+		slog.Info("claude reports a different model than the run's recorded one", "run", run.ID, "from", run.RuntimeModel, "to", id)
 		s.d.EmitBotStatus(ctx, ports.BotID(run.BotID))
 	}
 }

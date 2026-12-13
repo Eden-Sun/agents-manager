@@ -65,6 +65,7 @@ type fakeHost struct {
 	moved      bool
 	dir        string
 	unreadable bool
+	adopted    *calls
 }
 
 func (h fakeHost) RunIfCurrent(ctx context.Context, _ ports.HostFence, fn func(context.Context) error) (bool, error) {
@@ -159,8 +160,13 @@ func (h fakeHost) PokeResumeNudge(bot ports.BotID) { h.add("nudge %s", bot) }
 func (h fakeHost) AfterAPIStopFailure(_ ports.BotID, run ports.RunID) {
 	h.add("api_failure %s", run)
 }
-func (h fakeHost) ScheduleDeferredPass(host string)                         { h.add("deferred %s", host) }
-func (h fakeHost) AdoptStatuslineModel(context.Context, db.Run, any)        {}
+func (h fakeHost) ScheduleDeferredPass(host string) { h.add("deferred %s", host) }
+func (h fakeHost) AdoptStatuslineModel(_ context.Context, run db.Run, payload any) {
+	if h.adopted != nil {
+		m, _ := member(payload, "model")
+		h.adopted.add("%s %v", run.ID, m)
+	}
+}
 func (h fakeHost) HostTools(context.Context) map[string]tools.HostTools     { return nil }
 func (h fakeHost) IdentityForRun(db.Bot, *db.Run) *string                   { return nil }
 func (h fakeHost) SetQuota(_ context.Context, _, key string, _ quota.Quota) { h.add("quota %s", key) }
@@ -300,7 +306,7 @@ func setup(t *testing.T) env {
 	locks := portstest.NewFakeBotLock()
 	clock := portstest.NewFakeClock(1_790_000_000_000)
 	ints := &fakeInterrupts{calls: log, locks: locks, prompts: map[ports.TurnID]string{}}
-	host := &fakeHost{calls: log}
+	host := &fakeHost{calls: log, adopted: &calls{}}
 	compactions := statusline.NewCompactions()
 	p := New(Deps{
 		DB: store, Clock: clock, Files: localfs.New(), Locks: locks, Sink: &portstest.FakeEventSink{},
