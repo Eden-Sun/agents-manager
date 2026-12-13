@@ -149,7 +149,7 @@ func (s *Service) projectLabel(ctx context.Context, projectID string) string {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&label)
+			return rows.Scan(db.StrictDests(&label)...)
 		}
 		return rows.Err()
 	})
@@ -221,7 +221,7 @@ func (s *Service) newestInTurn(ctx context.Context, turnID string) *string {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&id)
+			return rows.Scan(db.StrictDests(&id)...)
 		}
 		return rows.Err()
 	})
@@ -243,7 +243,7 @@ func (s *Service) userTriggered(ctx context.Context, turnID string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&ok)
+			return rows.Scan(db.StrictDests(&ok)...)
 		}
 		return rows.Err()
 	})
@@ -263,7 +263,7 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 		defer rows.Close()
 		for rows.Next() {
 			var content string
-			if err := rows.Scan(&content); err != nil {
+			if err := rows.Scan(db.StrictDests(&content)...); err != nil {
 				return err
 			}
 			if IsBuiltinSlash(content) {
@@ -285,7 +285,7 @@ func (s *Service) builtinCommandTurn(ctx context.Context, turnID string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&isCompact)
+			return rows.Scan(db.StrictDests(&isCompact)...)
 		}
 		return rows.Err()
 	})
@@ -339,7 +339,7 @@ func (s *Service) onTurnDone(ctx context.Context, n *MainNotifier, botID, turnID
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&mid, &replyText)
+			return rows.Scan(db.StrictDests(&mid, &replyText)...)
 		}
 		return rows.Err()
 	})
@@ -353,7 +353,7 @@ func (s *Service) onTurnDone(ctx context.Context, n *MainNotifier, botID, turnID
 			}
 			defer rows.Close()
 			if rows.Next() {
-				return rows.Scan(&userPrompt)
+				return rows.Scan(db.StrictDests(&userPrompt)...)
 			}
 			return rows.Err()
 		})
@@ -844,7 +844,7 @@ func QueryAffectedBots(ctx context.Context, store *db.CoreStore, host, kind stri
 		defer rs.Close()
 		for rs.Next() {
 			var r row
-			if err := rs.Scan(&r.id, &r.name, &r.model); err != nil {
+			if err := rs.Scan(db.StrictDests(&r.id, &r.name, &r.model)...); err != nil {
 				return err
 			}
 			rows = append(rows, r)
@@ -1102,13 +1102,13 @@ func (s *Service) SpawnSchedulePush(ctx context.Context, t ScheduleTransition) {
 			_ = s.d.Store.Read(func(q db.CoreConn) error {
 				if rows, err := q.QueryContext(runCtx, "SELECT tz FROM schedules WHERE id = ?", t.ScheduleID); err == nil {
 					if rows.Next() {
-						_ = rows.Scan(&tz)
+						_ = rows.Scan(db.StrictDests(&tz)...)
 					}
 					rows.Close()
 				}
 				if rows, err := q.QueryContext(runCtx, "SELECT first_started_at FROM schedule_occurrences WHERE id = ?", t.OccurrenceID); err == nil {
 					if rows.Next() {
-						_ = rows.Scan(&started)
+						_ = rows.Scan(db.StrictDests(&started)...)
 					}
 					rows.Close()
 				}

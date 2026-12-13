@@ -122,7 +122,7 @@ func (p *Portal) listMessages(w http.ResponseWriter, r *http.Request) {
 			defer rows.Close()
 			if rows.Next() {
 				found = true
-				if err := rows.Scan(&cursor); err != nil {
+				if err := rows.Scan(db.StrictDests(&cursor)...); err != nil {
 					return err
 				}
 			}
@@ -146,7 +146,7 @@ func (p *Portal) listMessages(w http.ResponseWriter, r *http.Request) {
 		defer rs.Close()
 		for rs.Next() {
 			var x row
-			if err := rs.Scan(&x.id, &x.role, &x.content, &x.att, &x.relay, &x.at); err != nil {
+			if err := rs.Scan(db.StrictDests(&x.id, &x.role, &x.content, &x.att, &x.relay, &x.at)...); err != nil {
 				return err
 			}
 			rows = append(rows, x)

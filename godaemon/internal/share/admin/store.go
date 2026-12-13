@@ -23,7 +23,7 @@ func queryOne(ctx context.Context, q db.CoreConn, query string, args []any, dest
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()
@@ -149,7 +149,7 @@ func (s Store) ShareOutboxes(ctx context.Context) ([][2]string, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var id, host string
-			if err := rows.Scan(&id, &host); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &host)...); err != nil {
 				return err
 			}
 			out = append(out, [2]string{id, host})
@@ -183,7 +183,7 @@ func (s Store) ProjectRestrictedBots(ctx context.Context, projectID string) ([]s
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)

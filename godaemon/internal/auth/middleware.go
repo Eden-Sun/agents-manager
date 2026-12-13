@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 type principalKey struct{}
@@ -25,7 +26,7 @@ func Middleware(rv Resolver) func(http.Handler) http.Handler {
 				case Bot:
 					if p.BotID != "" && rv.DB != nil {
 						var name string
-						if err := rv.DB.QueryRowContext(ctx, "SELECT name FROM bots WHERE id = ? AND deleted_at IS NULL", p.BotID).Scan(&name); err == nil {
+						if err := rv.DB.QueryRowContext(ctx, "SELECT name FROM bots WHERE id = ? AND deleted_at IS NULL", p.BotID).Scan(db.StrictDests(&name)...); err == nil {
 							label := fmt.Sprintf("%s(%s)", p.BotID, name)
 							bot = &label
 						}
