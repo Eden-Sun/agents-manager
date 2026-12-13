@@ -22,6 +22,7 @@ type demuxTrack struct {
 	aacFrames uint64
 	aacRate   uint32
 	aacOK     bool
+	channels  uint64
 }
 
 type demuxPacket struct {

@@ -11,6 +11,8 @@ export function OpenAiApiSettings() {
   const [keyFile, setKeyFile] = useState('')
   const [cap, setCap] = useState('')
   const [turnCap, setTurnCap] = useState('')
+  const [voiceProvider, setVoiceProvider] = useState<'openai' | 'gemini'>('openai')
+  const [voiceBackup, setVoiceBackup] = useState(true)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -20,6 +22,8 @@ export function OpenAiApiSettings() {
     setKeyFile(s.key_file)
     setCap(s.total_cap_usd === null ? '' : String(s.total_cap_usd))
     setTurnCap(s.max_turn_cost_microusd === null ? '' : String(s.max_turn_cost_microusd / 1_000_000))
+    setVoiceProvider(s.voice_input.provider)
+    setVoiceBackup(s.voice_input.backup)
   }
 
   useEffect(() => {
@@ -58,6 +62,10 @@ export function OpenAiApiSettings() {
   if (keyFile.trim() !== settings.key_file) patch.key_file = keyFile.trim()
   if (!capInvalid && capNumber !== savedCap) patch.total_cap_usd = capNumber
   if (!turnInvalid && turnMicro !== settings.max_turn_cost_microusd) patch.max_turn_cost_microusd = turnMicro
+  const voicePatch: NonNullable<OpenAiApiPatch['voice_input']> = {}
+  if (voiceProvider !== settings.voice_input.provider) voicePatch.provider = voiceProvider
+  if (voiceBackup !== settings.voice_input.backup) voicePatch.backup = voiceBackup
+  if (Object.keys(voicePatch).length > 0) patch.voice_input = voicePatch
   const dirty = Object.keys(patch).length > 0
 
   const save = () => {
@@ -115,6 +123,24 @@ export function OpenAiApiSettings() {
         </span>
         {turnInvalid ? <span className="hint err" data-testid="openai-api-turn-cap-invalid">{t('單回合上限要大於 0；留空＝不設上限。')}</span> : null}
       </label>
+      <label className="field">
+        <span>{t('語音轉文字主要供應商')}</span>
+        <select data-testid="openai-api-voice-provider" value={voiceProvider} onChange={(e) => setVoiceProvider(e.target.value === 'gemini' ? 'gemini' : 'openai')}>
+          <option value="openai">OpenAI</option>
+          <option value="gemini">Gemini</option>
+        </select>
+        <span className="hint">{t('語音輸入先用這家轉文字。Gemini 不支援 mp4 錄音（該格式會略過 Gemini、改用備援），webm 會自動轉成 ogg 再送 Gemini。')}</span>
+      </label>
+      <label className="claude-api-switch">
+        <input type="checkbox" data-testid="openai-api-voice-backup" checked={voiceBackup} onChange={(e) => setVoiceBackup(e.target.checked)} />
+        <span>{t('主要供應商失敗（無額度、限流、5xx、連線失敗或逾時）時，自動改用另一家當備援')}</span>
+      </label>
+      {voiceBackup && voiceProvider === 'openai' && !settings.voice_input.gemini_available ? (
+        <p className="hint" data-testid="openai-api-voice-gemini-hint">{t('Gemini 備援未就緒：到「Gemini API」設定啟用並填入 key 後才會生效。')}</p>
+      ) : null}
+      {voiceBackup && voiceProvider === 'gemini' && !settings.voice_input.openai_available ? (
+        <p className="hint" data-testid="openai-api-voice-openai-hint">{t('OpenAI 備援未就緒：在上面啟用 OpenAI API 並填入 key 後才會生效。')}</p>
+      ) : null}
       <p className="hint" data-testid="openai-api-spent">
         {t('OpenAI 累計花費 {spent}（bot {bots}、翻譯等一次性用途 {uses}）。', { spent: usd(settings.spent_usd), bots: usd(settings.spent_bots_usd), uses: usd(settings.spent_uses_usd) })}
       </p>

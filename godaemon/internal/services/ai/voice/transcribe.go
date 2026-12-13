@@ -4,9 +4,32 @@ import (
 	"context"
 )
 
+type Provider string
+
+const (
+	ProviderOpenAI Provider = "openai"
+	ProviderGemini Provider = "gemini"
+)
+
+func (p Provider) Normalized() Provider {
+	if p == ProviderGemini {
+		return ProviderGemini
+	}
+	return ProviderOpenAI
+}
+
+func (p Provider) Other() Provider {
+	if p.Normalized() == ProviderGemini {
+		return ProviderOpenAI
+	}
+	return ProviderGemini
+}
+
 type Settings struct {
-	Enabled bool
-	KeyFile string
+	Enabled  bool
+	KeyFile  string
+	Provider Provider
+	Backup   bool
 }
 
 type Keys interface {
@@ -26,6 +49,20 @@ func KeyedEndpoint(settings func(context.Context) Settings, keys Keys) func(cont
 			return "", "", ErrKey
 		}
 		return Endpoint, key, nil
+	}
+}
+
+func GeminiKeyedEndpoint(settings func(context.Context) Settings, keys Keys, url string) func(context.Context) (string, string, error) {
+	return func(ctx context.Context) (string, string, error) {
+		cfg := settings(ctx)
+		if !cfg.Enabled {
+			return "", "", ErrDisabled
+		}
+		key, err := keys.ReadKey(ctx, cfg.KeyFile)
+		if err != nil {
+			return "", "", ErrKey
+		}
+		return url, key, nil
 	}
 }
 

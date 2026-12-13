@@ -4996,6 +4996,8 @@ daemon 只接受唯一的直接單行 alias 定義。本機 bash（目前 `SHELL
 
 使用者 2026-12-02 決定，管理頁在停錄後才上傳，轉寫結果回到可編輯草稿。沿用 `[openai_api]` 總開關與同一份 `key_file`，`[openai_api.voice_input].enabled` 預設 `true`。使用固定的 OpenAI `gpt-transcribe`，語言提示為 `zh-tw` 與 `en`，繁中提示加當前 bot／專案名稱及短詞表。分享頁沒有語音入口。
 
+issue #2605 起，`[openai_api.voice_input]` 多 `provider`（`openai` 預設／`gemini`）與 `backup`（沒寫＝`true`）：主要供應商失敗時自動改用另一家一次。備援只在對方已啟用且 key 可讀時才跑（Gemini 備援看 `[gemini_api]`），且只認可歸類的失敗——缺 key、沒額度、429、5xx、連線失敗、逾時；壞音檔與其他 4xx 直接回錯誤不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 帶兩家錯誤碼。Gemini 走官方 `generateContent`（`gemini-4-hydrogen`、`x-goog-api-key` 標頭、音訊放 `inlineData`，≤20MB 的文件上限由既有 4 MiB 錄音上限涵蓋）：ogg 原樣送，瀏覽器 webm（Opus）先轉封裝成 ogg 再送，mp4（AAC）不是官方音訊格式、不盲送，該次略過 Gemini。既有 admission（request ID 指紋綁定、SQLite 完成標記）對兩次嘗試共用同一列，備援不能繞過「同 ID 至多上游一次」；`creditwatch` 記真正跑了的那一家（成功清除該家額度用盡、429 額度用盡只記該家）。
+
 每段限 60 秒、4 MiB。同一管理登入同時只處理一段；每日使用量沒有額度上限。長度以音軌樣本／封包與時間軸驗證。錄音與轉寫文字只在記憶體處理，結果可用同 request ID 取回兩分鐘。SQLite 只保存 request ID、目標與音檔的合併指紋、完成標記，讓重啟或斷線後也能拒絕重送。使用者在上傳後取消時，只會停止等待回應。端點只回傳文字，由使用者另行決定是否送出草稿。
 
 ## 17. claude 的 `--effort`

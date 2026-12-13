@@ -70,50 +70,63 @@ func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywo
 	return UpstreamRequest{URL: url, Key: key, Body: buf.Bytes(), ContentType: w.FormDataContentType(), Timeout: UpstreamTimeout}, nil
 }
 
+type sendOutcome struct {
+	text   string
+	err    error
+	status int
+}
+
 func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (string, error) {
+	out := u.send(ctx, port)
+	return out.text, out.err
+}
+
+func (u UpstreamRequest) send(ctx context.Context, port ports.APIHTTPPort) sendOutcome {
 	ctx, cancel := context.WithTimeout(ctx, u.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.URL, bytes.NewReader(u.Body))
 	if err != nil {
-		return "", ErrUpstream
+		return sendOutcome{err: ErrUpstream}
 	}
 	req.Header.Set("Authorization", "Bearer "+u.Key)
 	req.Header.Set("Content-Type", u.ContentType)
-	transport := func(err error) error {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctxcut.Err(ctx), context.DeadlineExceeded) {
-			return ErrTimeout
-		}
-		return ErrUnconfirmed
-	}
 	resp, err := port.RoundTrip(req)
 	if err != nil {
-		return "", transport(err)
+		return sendOutcome{err: transportError(ctx, err)}
 	}
 	defer resp.Body.Close()
+	status := resp.StatusCode
 	if resp.StatusCode == http.StatusTooManyRequests {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 		if openai.ClassifyHTTP(resp.StatusCode, strings.ToValidUTF8(string(raw), "\uFFFD"), nil).Kind == openai.ErrClassInsufficientQuota {
 			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
-			return "", ErrNoCredits
+			return sendOutcome{err: ErrNoCredits, status: status}
 		}
-		return "", ErrRateLimited
+		return sendOutcome{err: ErrRateLimited, status: status}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", ErrUpstream
+		return sendOutcome{err: ErrUpstream, status: status}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxTranscriptBytes+1))
 	if err != nil {
-		return "", transport(err)
+		return sendOutcome{err: transportError(ctx, err)}
 	}
 	if len(body) > MaxTranscriptBytes {
-		return "", ErrUpstream
+		return sendOutcome{err: ErrUpstream, status: status}
 	}
 	var reply struct {
 		Text string `json:"text"`
 	}
 	if serdejson.Unmarshal(body, &reply) != nil {
-		return "", ErrUpstream
+		return sendOutcome{err: ErrUpstream, status: status}
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
-	return strings.TrimSpace(reply.Text), nil
+	return sendOutcome{text: strings.TrimSpace(reply.Text), status: status}
+}
+
+func transportError(ctx context.Context, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctxcut.Err(ctx), context.DeadlineExceeded) {
+		return ErrTimeout
+	}
+	return ErrUnconfirmed
 }

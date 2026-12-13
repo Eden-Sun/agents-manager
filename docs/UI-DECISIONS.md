@@ -2131,3 +2131,9 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 回合投影（`/api/state` 的 `queued_turn`、WS `turn_updated`、訊息頁 turns）帶 `queue_class`（`user`、`relay`、`daemon`）。缺欄位或空字串視為使用者那條（舊資料維持原行為）。
 - 輸入框上方的「已排隊」列、`撤回並放回`、composer 的「已有訊息排隊中」提示只看使用者 lane；`queuedSendFor`、`startingSend` 與 composer 狀態都只認這條。通知或 relay 排著時輸入框可打可送，不顯示任何擋字提示。
 - relay 與 daemon 通知排隊改成輸入框外一行可收合的灰字「另有 N 則通知排隊，會在你的訊息之後送」；展開看內文。relay 可撤回，但內文不進輸入框（daemon 對 relay lane 撤回回空字串、system 說明不寫「放回輸入框」）；daemon 通知不可撤。
+
+## 語音轉文字供應商選擇放進 OpenAI API 設定區塊（#2605，2026-12-12）
+
+- 「AI 設定」的 OpenAI API 區塊多兩項：語音轉文字主要供應商（OpenAI／Gemini 下拉）與「失敗時自動用另一家當備援」開關，跟既有欄位共用同一個存檔按鈕（沒有新路由，寫入仍是 User-only 的 `/api/openai-api/settings`）。
+- 取捨：放在 OpenAI 區塊而不是另開「語音」分頁——設定項只有兩個，且語音的 OpenAI key 與總開關都在這一區；Gemini 的啟用與 key 仍在它自己的區塊，備援未就緒時在這一區直接提示要去哪裡補（不跨頁代填）。
+- 格式限制寫在欄位提示裡：Gemini 不支援 mp4 錄音（會略過改用備援）、webm 會自動轉 ogg；不在前端擋選項，因為 mp4 錄音在 OpenAI 主要時仍可正常轉。
