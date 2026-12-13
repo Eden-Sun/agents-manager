@@ -111,7 +111,7 @@ func (s *Service) snapshot(ctx context.Context, chainID string) (*snapshot, erro
 			func(r *sql.Rows) error {
 				got := &snapshot{}
 				var pending, rejected string
-				if err := r.Scan(&got.status, &pending, &rejected, &got.startedAt); err != nil {
+				if err := r.Scan(db.StrictDests(&got.status, &pending, &rejected, &got.startedAt)...); err != nil {
 					return err
 				}
 				if serdejson.UnmarshalString(pending, &got.pending) != nil {
@@ -130,7 +130,7 @@ func (s *Service) snapshot(ctx context.Context, chainID string) (*snapshot, erro
 			func(r *sql.Rows) error {
 				var id string
 				var host, kind, status, result *string
-				if err := r.Scan(&id, &host, &kind, &status, &result); err != nil {
+				if err := r.Scan(db.StrictDests(&id, &host, &kind, &status, &result)...); err != nil {
 					return err
 				}
 				m := memberState{Member: Member{UpdateID: id, Host: orEmpty(host), Kind: orEmpty(kind)}}

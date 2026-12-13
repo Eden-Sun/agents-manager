@@ -66,9 +66,9 @@ func (s SQLStore) Lookup(ctx context.Context, id string) ([]byte, bool, bool, er
 
 func (s SQLStore) Subject(ctx context.Context, botID string) (name, label string, found bool, err error) {
 	var projectID string
-	if found, err = s.row(ctx, subjectBotSQL, botID, &name, &projectID); err != nil || !found {
+	if found, err = s.row(ctx, subjectBotSQL, botID, db.StrictDests(&name, &projectID)...); err != nil || !found {
 		return "", "", false, err
 	}
-	found, err = s.row(ctx, subjectProjectSQL, projectID, &label)
+	found, err = s.row(ctx, subjectProjectSQL, projectID, db.StrictDests(&label)...)
 	return name, label, found, err
 }

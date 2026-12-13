@@ -286,7 +286,7 @@ func (r *Runtime) cleanupTerminalControls(ctx context.Context) {
 			defer rows.Close()
 			if rows.Next() {
 				found = true
-				if err := rows.Scan(&run, &turn); err != nil {
+				if err := rows.Scan(db.StrictDests(&run, &turn)...); err != nil {
 					return err
 				}
 			}
@@ -317,7 +317,7 @@ func scalarExists(ctx context.Context, store *db.CoreStore, query string, args .
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 		}

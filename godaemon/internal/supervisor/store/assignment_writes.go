@@ -89,7 +89,7 @@ func Reviews(ctx context.Context, s *db.CoreStore, assignmentID string) ([]map[s
 		for rows.Next() {
 			var id, decision, from, to, actor, source, createdAt string
 			var reason, evidence, followup *string
-			if err := rows.Scan(&id, &decision, &from, &to, &actor, &source, &reason, &evidence, &followup, &createdAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &decision, &from, &to, &actor, &source, &reason, &evidence, &followup, &createdAt)...); err != nil {
 				return err
 			}
 			out = append(out, map[string]any{

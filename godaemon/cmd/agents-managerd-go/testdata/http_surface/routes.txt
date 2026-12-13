@@ -13,6 +13,7 @@ DELETE /api/quota/reset-credit/snooze access=user child=refused group=quota bot=
 DELETE /api/schedules/{id} access=user child=refused group=schedules bot=user_only
 GET /api/attachments/{id} access=user+proxied_bot child=refused group=misc bot=user_only
 GET /api/bots/update-restart access=user child=refused bot=user_only
+GET /api/bots/{id}/answer-prompt access=user+bot child=to_rust group=core
 GET /api/bots/{id}/api-usage access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/api_fresh_target access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
@@ -42,6 +43,7 @@ GET /api/codex/stop-hook access=user+proxied_bot child=refused group=misc-writes
 GET /api/deploy/status access=user+bot child=refused group=deploy bot=user_only
 GET /api/drafts access=user child=refused bot=user_only
 GET /api/fs/dirs access=user+proxied_bot child=refused group=misc bot=user_only
+GET /api/gemini-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/gemini-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/healthz access=self child=served group=core
 GET /api/hosts/{name}/baseline/backups access=user child=refused group=hostcrud bot=user_only
@@ -64,6 +66,7 @@ GET /api/mem/processes/pane access=user child=refused group=misc-writes bot=user
 GET /api/messages/{id}/translate-record access=user child=refused bot=user_only
 GET /api/model-mode access=user child=refused bot=user_only
 GET /api/models access=user+bot child=to_rust group=misc-reads
+GET /api/muse-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/openai-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/openai-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/panes access=user+live_service child=refused bot=user_only
@@ -124,6 +127,7 @@ PATCH /api/schedules/{id} access=user child=refused group=schedules bot=user_onl
 POST /api/bots/restart-idle access=user+bot child=refused group=hostchain bot=user_or_agm
 POST /api/bots/update-restart access=user child=refused group=cclass bot=user_only
 POST /api/bots/{id}/abort access=user+bot child=refused group=core bot=user_or_agm
+POST /api/bots/{id}/answer-prompt access=user+bot child=refused group=core
 POST /api/bots/{id}/api-session/retire access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/attachments access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/base-snapshot/build access=user+bot child=refused group=schedules bot=user_only
@@ -267,12 +271,14 @@ PUT /api/claude-api/balance-anchor access=user child=refused group=ai-api bot=us
 PUT /api/claude-api/cap access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/settings access=user+proxied_bot child=refused group=ai-api bot=user_or_agm
 PUT /api/drafts/{key} access=user+proxied_bot child=refused group=drafts bot=user_only
+PUT /api/gemini-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/gemini-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/identities/{name}/agy-kickstart access=user+proxied_bot child=refused group=prefs bot=user_only
 PUT /api/identities/{name}/disabled access=user+proxied_bot child=refused group=prefs bot=user_only
 PUT /api/judge/settings access=user+proxied_bot child=refused group=misc-writes bot=user_or_agm
 PUT /api/kinds/{kind}/disabled access=user+proxied_bot child=refused group=prefs bot=user_only
 PUT /api/model-mode access=user+proxied_bot child=refused group=misc bot=user_only
+PUT /api/muse-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/panes/{id}/alias access=user child=refused group=panes bot=user_only

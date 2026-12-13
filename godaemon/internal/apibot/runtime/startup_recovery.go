@@ -123,7 +123,7 @@ func startupCheckpointOn(ctx context.Context, q db.CoreConn, id core.AdapterIden
 	var raw *string
 	found := rows.Next()
 	if found {
-		err = rows.Scan(&version, &raw)
+		err = rows.Scan(db.StrictDests(&version, &raw)...)
 	}
 	if cerr := rows.Close(); err == nil {
 		err = cerr
@@ -255,7 +255,7 @@ func startupMessageMatchesOn(ctx context.Context, q db.CoreConn, id core.Adapter
 		return false, ErrRecoveryStorage
 	}
 	if rows.Next() {
-		err = rows.Scan(&count)
+		err = rows.Scan(db.StrictDests(&count)...)
 	}
 	if cerr := rows.Close(); err == nil {
 		err = cerr
@@ -588,7 +588,7 @@ func (rc *Recovery) AbandonAll(ctx context.Context) error {
 			defer rows.Close()
 			for rows.Next() {
 				var p pair
-				if err := rows.Scan(&p.bot, &p.run); err != nil {
+				if err := rows.Scan(db.StrictDests(&p.bot, &p.run)...); err != nil {
 					return err
 				}
 				runs = append(runs, p)

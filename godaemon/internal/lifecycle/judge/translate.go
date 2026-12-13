@@ -45,7 +45,7 @@ func (s *Service) EvaluateTranslateFidelity(ctx context.Context, cfg Config, mes
 			return err
 		}
 		defer rows.Close()
-		if rows.Next() && rows.Scan(&b, &p, &l, &k) == nil {
+		if rows.Next() && rows.Scan(db.StrictDests(&b, &p, &l, &k)...) == nil {
 			botID, projectID, label, kind = b, p, l.String, k
 		}
 		return rows.Err()

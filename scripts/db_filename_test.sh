@@ -11,12 +11,8 @@ OTHER_DBS=(
 
 check_source() {
     local root=$1 bad=0
-    if ! grep -qF "prepared.dir.join(\"${CANON}\")" "${root}/daemon/src/startup.rs" 2>/dev/null; then
-        echo "FAIL - daemon/src/startup.rs 找不到 prepared.dir.join(\"${CANON}\")：daemon 的 DB 檔名改了，底下每支腳本都要跟著改"
-        bad=1
-    fi
-    if ! grep -qF "dir.join(\"${CANON}\")" "${root}/crates/am-base/src/release_triage/mod.rs" 2>/dev/null; then
-        echo "FAIL - crates/am-base/src/release_triage/mod.rs 找不到 dir.join(\"${CANON}\")：daemon 的 DB 檔名改了，底下每支腳本都要跟著改"
+    if ! grep -qF "const FileName = \"${CANON}\"" "${root}/godaemon/internal/db/db.go" 2>/dev/null; then
+        echo "FAIL - godaemon/internal/db/db.go 找不到 const FileName = \"${CANON}\"：daemon 的 DB 檔名改了，底下每支腳本都要跟著改"
         bad=1
     fi
     return "${bad}"
@@ -77,9 +73,8 @@ selfcheck() {
     tmp=$(mktemp -d)
     SELF_TMP=${tmp}
     trap 'rm -rf "${SELF_TMP:-}"' EXIT
-    mkdir -p "${tmp}/daemon/src" "${tmp}/crates/am-base/src/release_triage" "${tmp}/scripts/ops"
-    printf 'let db = prepared.dir.join("agents-manager.sqlite3");\n' > "${tmp}/daemon/src/startup.rs"
-    printf 'Ok(dir.join("agents-manager.sqlite3"))\n' > "${tmp}/crates/am-base/src/release_triage/mod.rs"
+    mkdir -p "${tmp}/godaemon/internal/db" "${tmp}/scripts/ops"
+    printf 'package db\n\nconst FileName = "agents-manager.sqlite3"\n' > "${tmp}/godaemon/internal/db/db.go"
     git -C "${tmp}" init -q
     printf '#!/bin/bash\n# 註解裡提 db.sqlite3 不算\nDB="$D/db.sqlite3"\n' > "${tmp}/scripts/ops/x.sh"
     git -C "${tmp}" add -A
@@ -97,15 +92,15 @@ selfcheck() {
     else
         echo "FAIL - 自我檢查：正式檔名加後綴被誤判（rc=${rc}）"; echo "${out}" | sed 's/^/      /'; fails=$((fails + 1))
     fi
-    printf 'let db = prepared.dir.join("ledger.sqlite3");\n' > "${tmp}/daemon/src/startup.rs"
+    printf 'package db\n\nconst FileName = "ledger.sqlite3"\n' > "${tmp}/godaemon/internal/db/db.go"
     git -C "${tmp}" add -A
     out=$(check_tree "${tmp}" 2>&1) && rc=0 || rc=$?
-    if [ "${rc}" = 1 ] && grep -qF 'daemon/src/startup.rs 找不到' <<<"${out}"; then
+    if [ "${rc}" = 1 ] && grep -qF 'godaemon/internal/db/db.go 找不到' <<<"${out}"; then
         echo "ok   - 自我檢查：daemon 的檔名改了，檢查 1 會 FAIL"
     else
         echo "FAIL - 自我檢查：daemon 的檔名改了沒有被抓到（rc=${rc}）"; echo "${out}" | sed 's/^/      /'; fails=$((fails + 1))
     fi
-    printf 'let db = prepared.dir.join("agents-manager.sqlite3");\n' > "${tmp}/daemon/src/startup.rs"
+    printf 'package db\n\nconst FileName = "agents-manager.sqlite3"\n' > "${tmp}/godaemon/internal/db/db.go"
     printf '#!/bin/bash\nDB="$D/db.sqlite3"\n' > "${tmp}/scripts/ops/x_test.sh"
     printf '#!/bin/bash\nDB="$D/db.sqlite3"\n' > "${tmp}/scripts/ops/x.sh"
     rm -f "${tmp}/scripts/ops/x.sh"

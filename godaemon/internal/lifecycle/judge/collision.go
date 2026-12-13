@@ -195,7 +195,7 @@ func (s *Service) claimChild(ctx context.Context, ask ClaimAsk) (string, string,
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&id, &kind, &parent); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &kind, &parent)...); err != nil {
 				return err
 			}
 		}
@@ -603,7 +603,7 @@ func runningBotRows(ctx context.Context, store *db.CoreStore, projectID string) 
 		for rows.Next() {
 			var id string
 			var cwd, title, parent sql.NullString
-			if err := rows.Scan(&id, &cwd, &title, &parent); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &cwd, &title, &parent)...); err != nil {
 				return err
 			}
 			out = append(out, runningBotRow{id: id, cwd: cwd.String, title: title.String, parent: parent.String})

@@ -156,7 +156,7 @@ func currentStatus(ctx context.Context, q db.CoreConn, id string) (*string, erro
 		return nil, rows.Err()
 	}
 	var s string
-	if err := rows.Scan(&s); err != nil {
+	if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 		return nil, err
 	}
 	return &s, nil

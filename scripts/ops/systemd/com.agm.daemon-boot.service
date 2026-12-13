@@ -8,7 +8,7 @@ After=default.target
 
 [Service]
 Type=oneshot
-Environment=PATH=%h/.local/bin:%h/.bun/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+Environment=PATH=%h/.local/bin:%h/.bun/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 Environment=HERDR_SESSION=agents-manager
 ExecStart=/bin/bash %h/.config/agents-manager/supervisor/AGM/bin/daemon-boot.sh
 StandardOutput=append:%h/.config/agents-manager/supervisor/AGM/daemon-boot.systemd.log

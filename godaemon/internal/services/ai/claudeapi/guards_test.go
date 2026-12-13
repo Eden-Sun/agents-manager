@@ -135,7 +135,7 @@ func TestSpendLinesAndTheSinceBoundary(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{`{"at":"bad","microusd":1}`, `{"at":3,"microusd":1}`, `{"at":"2026-11-03T00:00:00Z"}`, `{"at":"2026-11-03T00:00:00Z","microusd":1.5}`, `[1]`} {
-		if _, _, ok := spendLine(bad); ok {
+		if _, _, _, ok := spendLine(bad); ok {
 			t.Fatal(bad)
 		}
 	}

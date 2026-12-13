@@ -159,7 +159,7 @@ func (r *AutostartReviver) SweepLostByPaneGone() {
 		defer rows.Close()
 		for rows.Next() {
 			var botID, runID, host string
-			if err := rows.Scan(&botID, &runID, &host); err != nil {
+			if err := rows.Scan(db.StrictDests(&botID, &runID, &host)...); err != nil {
 				return err
 			}
 			byHost[host] = append(byHost[host], Lost{BotID: botID, RunID: runID})
@@ -272,7 +272,7 @@ func (r *AutostartReviver) eligible(ctx context.Context, host string, l Lost) (*
 		if rows.Next() {
 			var id, state string
 			var why *string
-			if err := rows.Scan(&id, &state, &why); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &state, &why)...); err != nil {
 				return err
 			}
 			lost = id == l.RunID && state == "exited" && why != nil && slices.Contains(lostReasons[:], *why)
@@ -371,7 +371,7 @@ func (r *AutostartReviver) reviveOne(ctx context.Context, host string, l Lost) e
 		defer rows.Close()
 		if rows.Next() {
 			var why *string
-			if err := rows.Scan(&why); err != nil {
+			if err := rows.Scan(db.StrictDests(&why)...); err != nil {
 				return err
 			}
 			if why != nil {

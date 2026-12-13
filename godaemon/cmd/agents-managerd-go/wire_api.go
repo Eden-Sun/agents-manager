@@ -35,7 +35,7 @@ func wireAPI(c *core) error {
 	c.api.runtime = apicore.Runtime{
 		Store: c.store, Tasks: c.rt.BgTasks, Inbox: c.api.hookInbox, Locks: c.rt.BotLock, Emit: c.apiEmit, Config: apiConfigWriter{c},
 		Views:     stateview.Views{Builder: stateview.Builder{Store: c.store, Sources: state}, Baseline: state},
-		Relocator: projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome, FleetOperators: c.fleetOperators, Remote: remoteDirProber{c}},
+		Relocator: c.relocator(),
 		Projects:  c.projects.hooks,
 		Stop:      apiStops{c}, Queued: apiQueued{c}, Withdraw: apiWithdraws{c}, Abandon: apiStops{c},
 		Creation: apiCreation{shareCreation: shareCreation{c: c}},
@@ -46,7 +46,8 @@ func wireAPI(c *core) error {
 		Hooks:  apiHookSink{events: c.statusLineSubmitter, wake: c.wakeHookInbox},
 		Agents: apiAgents{c: c}, Recheck: apiRechecks{c}, Suggest: apiSuggestions{c}, APISessions: apiSessions{c},
 		PendingLocal: c.pending.local, PendingRemote: c.pending.remote, CodexAsync: c.pending.codexAsync, Jev: c.pending.jev,
-		Policy: c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
+		AnswerNotes: apiAnswerNotes{c},
+		Policy:      c.api.relay.deps.Policy, Cluster: c.api.relay.cluster, Sessions: c.api.relay.deps.Sessions, Reconcile: apiRelayReconcile{c},
 		Followups: c.api.relay.deps, Relay: c.api.relay.deps, Statuslines: c.lcTurn.ledger, Patching: apiPatching{c},
 		APIUsage: apicore.APIUsagePorts{Config: apiUsageConfig{c}, Stuck: c.apibot.sweeper},
 	}
@@ -54,6 +55,10 @@ func wireAPI(c *core) error {
 	wireAPIDeletes(c)
 	wireRewind(c)
 	return apicore.Configure(c.api.runtime)
+}
+
+func (c *core) relocator() projectrelocate.Relocator {
+	return projectrelocate.Relocator{Store: c.store, Locks: c.rt.BotLock, LocalHome: apiLocalHome, FleetOperators: c.fleetOperators, Remote: remoteDirProber{c}}
 }
 
 func apiLocalHome() string {

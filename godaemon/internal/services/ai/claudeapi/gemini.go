@@ -1,6 +1,7 @@
 package claudeapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -61,7 +62,8 @@ func geminiThinkingLevel(effort string) string {
 }
 
 type geminiPart struct {
-	Text string `json:"text"`
+	Text    string `json:"text"`
+	Thought bool   `json:"thought,omitempty"`
 }
 
 type geminiContent struct {
@@ -145,18 +147,8 @@ func (c GeminiClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		_, _ = io.ReadAll(io.LimitReader(res.Body, geminiErrorBodyCap))
-		retryAfter := res.Header.Get("Retry-After")
-		var failure *Error
-		switch res.StatusCode {
-		case http.StatusPaymentRequired:
-			creditwatch.RecordExhausted(creditwatch.ProviderGemini)
-			failure = &Error{Kind: KindNoCredits, Status: uint16(res.StatusCode)}
-		case http.StatusTooManyRequests:
-			failure = rateLimited(retryAfter)
-		default:
-			failure = statusError(res.StatusCode)
-		}
+		raw, _ := io.ReadAll(io.LimitReader(res.Body, geminiErrorBodyCap))
+		failure := GeminiFailure(res.StatusCode, res.Header.Get("Retry-After"), raw)
 		slog.Warn("gemini api request failed", "status", res.StatusCode, "class", string(failure.Kind))
 		return Outcome{}, nil, failure
 	}
@@ -194,6 +186,9 @@ func (c GeminiClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 	}
 	var sb strings.Builder
 	for _, p := range cand.Content.Parts {
+		if p.Thought {
+			continue
+		}
 		sb.WriteString(p.Text)
 	}
 	text := sb.String()
@@ -202,6 +197,21 @@ func (c GeminiClient) send(ctx context.Context, r Request) (Outcome, *Usage, *Er
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderGemini)
 	return Outcome{Text: text, Model: model, StopReason: "end_turn", Usage: usage}, usage, nil
+}
+
+func GeminiFailure(status int, retryAfter string, body []byte) *Error {
+	switch status {
+	case http.StatusPaymentRequired:
+		creditwatch.RecordExhausted(creditwatch.ProviderGemini)
+		return &Error{Kind: KindNoCredits, Status: uint16(status)}
+	case http.StatusTooManyRequests:
+		return rateLimited(retryAfter)
+	case http.StatusBadRequest:
+		if bytes.Contains(body, []byte("API_KEY_INVALID")) {
+			return &Error{Kind: KindAuth, Status: uint16(status)}
+		}
+	}
+	return statusError(status)
 }
 
 func geminiFinishDetail(reason string) string {

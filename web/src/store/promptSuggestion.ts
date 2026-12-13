@@ -1,4 +1,4 @@
-import { ApiError, type Run } from '../api/types.ts'
+import { ApiError, isClaudeHarness, type Run } from '../api/types.ts'
 import { msg, t, tr } from '../lib/i18n'
 
 export function visibleSuggestion(input: {
@@ -10,7 +10,7 @@ export function visibleSuggestion(input: {
   draftBarOpen: boolean
 }): string | null {
   const { kind, run } = input
-  if (kind !== 'claude' || !run || run.state !== 'running' || run.agent_status !== 'idle') return null
+  if (!isClaudeHarness(kind) || !run || run.state !== 'running' || run.agent_status !== 'idle') return null
   const text = run.prompt_suggestion?.trim()
   if (!text) return null
   if (input.draft.trim() !== '' || input.attachments > 0 || input.composerBusy || input.draftBarOpen) return null

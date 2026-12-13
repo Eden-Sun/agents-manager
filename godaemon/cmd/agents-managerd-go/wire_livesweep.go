@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
@@ -152,7 +153,7 @@ func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen st
 	if run.PaneID == nil {
 		return
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
 	case "codex":
@@ -211,6 +212,9 @@ func (c *core) refreshCodexCache(ctx context.Context, run db.Run, pane string) {
 }
 
 func (c *core) refreshCodexCacheNow(ctx context.Context, run db.Run, pane string) {
+	if bound, ok := (pollFallback{c}).BindIdleCodexSession(ctx, run); ok {
+		run = bound
+	}
 	session := run.NativeSessionID
 	if session == nil || strings.TrimSpace(*session) == "" {
 		got, ok := codexLive{c}.LiveSession(ctx, run, pane)

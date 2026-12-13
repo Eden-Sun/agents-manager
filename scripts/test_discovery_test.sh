@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MANUAL="scripts/hook-timing-test.sh scripts/remote-loop-test.sh"
+MANUAL="scripts/hook-timing-test.sh scripts/remote-loop-test.sh scripts/ops/daemon-engine-e2e-test.sh scripts/ops/go-front/post-swap-check_test.sh"
 
 fail=0
 runs_directly() {

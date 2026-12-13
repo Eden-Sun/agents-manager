@@ -124,6 +124,7 @@ var domains = []domain{
 	{"eventbus", wireEventBus},
 	{"hosts", wireHosts},
 	{"lifecycle_run", wireLifecycleRun},
+	{"meta_autostop", wireMetaAutostop},
 	{"lifecycle_observe", wireLifecycleObserve},
 	{"lifecycle_poll", wireLifecyclePoll},
 	{"lifecycle_turn", wireLifecycleTurn},

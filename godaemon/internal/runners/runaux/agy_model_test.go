@@ -80,3 +80,11 @@ func TestAgyModelFallbackOnlyWhenTheIdentityLacksTheModel(t *testing.T) {
 		t.Fatalf("empty list means no judgement, got %q", got)
 	}
 }
+
+func TestAgyFooterModelReadsUnderACtxPercentDivider(t *testing.T) {
+	screen := "output\n" + "────────────────────── ctx 42% ──────\n" + "  Gemini 3.8 Flash · high\n"
+	got, ok := AgyFooterModel(screen)
+	if !ok || got != "gemini-3.8-flash-high" {
+		t.Fatalf("got %q %v", got, ok)
+	}
+}

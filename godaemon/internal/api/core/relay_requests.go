@@ -112,8 +112,8 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		defer res.Close()
 		for res.Next() {
 			var x relayRequestRow
-			if err := res.Scan(&x.id, &x.from, &x.to, &x.toRun, &x.toTurn, &x.state, &x.createdAt, &x.answeredAt, &x.notifiedAt, &x.noticeTurn, &x.processedAt,
-				&x.attempts, &x.err, &x.redirectedFrom, &x.cluster, &x.promptText, &x.turnCreatedAt, &x.turnStatus, &x.runAgentStatus, &x.originFrom); err != nil {
+			if err := res.Scan(db.StrictDests(&x.id, &x.from, &x.to, &x.toRun, &x.toTurn, &x.state, &x.createdAt, &x.answeredAt, &x.notifiedAt, &x.noticeTurn, &x.processedAt,
+				&x.attempts, &x.err, &x.redirectedFrom, &x.cluster, &x.promptText, &x.turnCreatedAt, &x.turnStatus, &x.runAgentStatus, &x.originFrom)...); err != nil {
 				return err
 			}
 			rows = append(rows, x)

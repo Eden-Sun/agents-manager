@@ -52,13 +52,28 @@ func shadowCore(t *testing.T, edit func(*options)) *core {
 	return c
 }
 
+func TestShadowCoreCleanupClosesItsDatabasePools(t *testing.T) {
+	var c *core
+	t.Run("build", func(t *testing.T) {
+		c = shadowCore(t, nil)
+	})
+	pools := map[string]*sql.DB{"core": c.conn, "maintenance": c.run.maintenance}
+	for name, pool := range pools {
+		if pool == nil {
+			t.Errorf("%s pool was never opened", name)
+		} else if err := pool.Ping(); err == nil || !strings.Contains(err.Error(), "database is closed") {
+			t.Errorf("%s pool is still open after the test that built it: %v", name, err)
+		}
+	}
+}
+
 func TestCoreValidatesInShadowMode(t *testing.T) {
 	c := shadowCore(t, nil)
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
 	unchecked := []string{"eventbus", "lifecycle_agyimages", "lifecycle_codexhistory", "lifecycle_observe_bind", "misc_state", "build_remote", "api_botstart",
-		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish", "outbox"}
+		"projects_api", "botops_api", "runners_watch", "ai_text", "relay_sweep", "lifecycle_relaywatch", "lifecycle_finish", "outbox", "meta_autostop"}
 	for _, name := range unchecked {
 		if !slices.ContainsFunc(domains, func(d domain) bool { return d.name == name }) {
 			t.Errorf("%s is listed as having no wiring struct but is not a domain", name)

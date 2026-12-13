@@ -129,7 +129,7 @@ func scanRows(rows *sql.Rows) ([]Row, error) {
 	var out []Row
 	for rows.Next() {
 		var r Row
-		if err := rows.Scan(&r.BotID, &r.Host, &r.PaneID, &r.Port, &r.Dir, &r.Status, &r.Error, &r.StartedAt, &r.UpdatedAt, &r.Source, &r.PID, &r.Command, &r.Kind); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.BotID, &r.Host, &r.PaneID, &r.Port, &r.Dir, &r.Status, &r.Error, &r.StartedAt, &r.UpdatedAt, &r.Source, &r.PID, &r.Command, &r.Kind)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -225,7 +225,7 @@ func paneReused(ctx context.Context, s *db.CoreStore, host, pane, updatedAt stri
 			return sql.ErrNoRows
 		}
 		var v int64
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 			return err
 		}
 		reused = v != 0
@@ -244,7 +244,7 @@ func projectRoots(ctx context.Context, s *db.CoreStore, host string) []string {
 		defer rows.Close()
 		for rows.Next() {
 			var h, p string
-			if err := rows.Scan(&h, &p); err != nil {
+			if err := rows.Scan(db.StrictDests(&h, &p)...); err != nil {
 				return err
 			}
 			if h == host {

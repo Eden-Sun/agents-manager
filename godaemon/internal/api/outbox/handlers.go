@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	outboxremote "github.com/Eden-Sun/agents-manager/godaemon/internal/outbox/remote"
@@ -48,7 +49,7 @@ func lookupPlace(d deps.Deps, r *http.Request, botID string) (place, bool) {
 	var p place
 	err := d.DB.QueryRowContext(r.Context(),
 		`SELECT p.host, p.path, COALESCE(b.cwd, '') FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?`,
-		botID).Scan(&p.host, &p.path, &p.cwd)
+		botID).Scan(db.StrictDests(&p.host, &p.path, &p.cwd)...)
 	if err != nil || p.host != localHost {
 		return place{}, false
 	}
@@ -59,7 +60,7 @@ func lookupPlaceAny(d deps.Deps, r *http.Request, botID string) (place, bool) {
 	var p place
 	err := d.DB.QueryRowContext(r.Context(),
 		`SELECT p.host, p.path, COALESCE(b.cwd, '') FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`,
-		botID).Scan(&p.host, &p.path, &p.cwd)
+		botID).Scan(db.StrictDests(&p.host, &p.path, &p.cwd)...)
 	if err != nil {
 		return place{}, false
 	}
@@ -116,7 +117,7 @@ func writeRemoteErr(w http.ResponseWriter, err error) {
 
 func hasRows(d deps.Deps, r *http.Request, query, botID string) (bool, bool) {
 	var found bool
-	if err := d.DB.QueryRowContext(r.Context(), query, botID).Scan(&found); err != nil {
+	if err := d.DB.QueryRowContext(r.Context(), query, botID).Scan(db.StrictDests(&found)...); err != nil {
 		return false, false
 	}
 	return found, true

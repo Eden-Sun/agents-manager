@@ -194,9 +194,13 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
 	}
 	var project *db.Project
 	var live []db.Project
+	var open *journal
 	if err := r.Store.Read(func(q db.CoreConn) error {
 		var err error
 		if project, err = db.ProjectByID(ctx, q, projectID); err != nil {
+			return err
+		}
+		if open, err = r.openJournal(ctx, q, projectID); err != nil {
 			return err
 		}
 		live, err = stateview.LiveProjects(ctx, q)
@@ -224,6 +228,9 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
 		}
 		newPath = strings.TrimRight(abs, "/")
 	}
+	if rel, handled, err := r.resume(ctx, project, open, newPath); handled {
+		return rel, err
+	}
 	old := strings.TrimRight(project.Path, "/")
 	if newPath == old {
 		return nil, nil
@@ -240,6 +247,14 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
 	if !isDir {
 		return nil, notFound(newPath)
 	}
+	unlock, err := r.lockIdle(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home, Release: unlock}, nil
+}
+
+func (r Relocator) lockIdle(ctx context.Context, projectID string) (func(), error) {
 	bots, err := r.projectBots(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -261,7 +276,7 @@ func (r Relocator) Prepare(ctx context.Context, projectID, rawPath string) (*cor
 		set.Unlock()
 		return nil, ports.NewLcConflict("bots_running", map[string]any{"project_id": projectID, "bots": running})
 	}
-	return &core.Relocation{Old: old, New: newPath, Host: project.Host, Label: project.Label, Home: home, Release: set.Unlock}, nil
+	return set.Unlock, nil
 }
 
 func (r Relocator) projectBots(ctx context.Context, projectID string) ([]db.Bot, error) {
@@ -357,6 +372,6 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 				return err
 			}
 		}
-		return nil
+		return completeJournal(ctx, q, rel.Intent)
 	})
 }

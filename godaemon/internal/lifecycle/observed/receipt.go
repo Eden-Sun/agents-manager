@@ -40,7 +40,7 @@ func (t *Tracker) recentMainPrecompact(ctx context.Context, q db.CoreConn, run d
 	defer rows.Close()
 	var v int64
 	if rows.Next() {
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 			return false, err
 		}
 	}
@@ -73,7 +73,7 @@ func (t *Tracker) IdleReceiptState(ctx context.Context, q db.CoreConn, run db.Ru
 	}
 	var activity *int64
 	if rows.Next() {
-		if err := rows.Scan(&activity); err != nil {
+		if err := rows.Scan(db.StrictDests(&activity)...); err != nil {
 			rows.Close()
 			return NoReceipt, err
 		}

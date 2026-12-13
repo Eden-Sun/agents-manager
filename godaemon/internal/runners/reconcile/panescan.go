@@ -432,7 +432,7 @@ func queryStrings(ctx context.Context, q db.CoreConn, stmt string, args ...any) 
 	var out []string
 	for rows.Next() {
 		var v string
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 			return nil, err
 		}
 		out = append(out, v)
@@ -451,7 +451,7 @@ func scanPrevRow(ctx context.Context, q db.CoreConn, host, paneID string) (*scan
 	}
 	var p scanPrev
 	var bound, owner sql.NullString
-	if err := rows.Scan(&p.lastRevision, &p.lastOutputAt, &p.firstSeen, &bound, &owner, &p.adopted); err != nil {
+	if err := rows.Scan(db.StrictDests(&p.lastRevision, &p.lastOutputAt, &p.firstSeen, &bound, &owner, &p.adopted)...); err != nil {
 		return nil, err
 	}
 	if bound.Valid {
@@ -737,7 +737,7 @@ func scratchCandidates(ctx context.Context, q db.CoreConn, host string) ([]Scrat
 	for rows.Next() {
 		var c ScratchCandidate
 		var label sql.NullString
-		if err := rows.Scan(&c.PaneID, &c.Kind, &c.OwnedBy, &c.Orphaned, &c.Scratch, &c.FirstSeen, &label); err != nil {
+		if err := rows.Scan(db.StrictDests(&c.PaneID, &c.Kind, &c.OwnedBy, &c.Orphaned, &c.Scratch, &c.FirstSeen, &label)...); err != nil {
 			return nil, err
 		}
 		if label.Valid {
@@ -826,7 +826,7 @@ func (s *PaneScan) mayClaimOwner(ctx context.Context, q db.CoreConn, host, paneI
 	var owner, firstSeen sql.NullString
 	var ownedBy string
 	var adopted int64
-	if err := rows.Scan(&owner, &ownedBy, &adopted, &firstSeen); err != nil {
+	if err := rows.Scan(db.StrictDests(&owner, &ownedBy, &adopted, &firstSeen)...); err != nil {
 		return false, err
 	}
 	if err := rows.Err(); err != nil {
@@ -915,7 +915,7 @@ func (s *PaneScan) gcRows(ctx context.Context, host string) ([]gcRow, error) {
 		for rows.Next() {
 			var r gcRow
 			var ws, tab, ownedBy sql.NullString
-			if err := rows.Scan(&r.paneID, &r.kind, &ws, &tab, &r.lastOutputAt, &r.firstSeen, &r.gcOptin, &ownedBy, &r.scratch); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.paneID, &r.kind, &ws, &tab, &r.lastOutputAt, &r.firstSeen, &r.gcOptin, &ownedBy, &r.scratch)...); err != nil {
 				return err
 			}
 			for _, pair := range []struct {
@@ -1046,7 +1046,7 @@ func (s *PaneScan) NotifyCount(ctx context.Context, host string) (int, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var r notifyRow
-			if err := rows.Scan(&r.paneID, &r.kind, &r.workspace, &r.foreground, &r.listen, &r.lastOutputAt, &r.firstSeen, &r.owner, &r.bound, &r.orphaned); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.paneID, &r.kind, &r.workspace, &r.foreground, &r.listen, &r.lastOutputAt, &r.firstSeen, &r.owner, &r.bound, &r.orphaned)...); err != nil {
 				return err
 			}
 			list = append(list, r)

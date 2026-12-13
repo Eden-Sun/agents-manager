@@ -1,4 +1,5 @@
 import type { Bot, Run } from '../api/types'
+import { isClaudeHarness } from '../api/types'
 import { cacheState } from './cacheClock'
 
 const KEEP_WARM_REQUEST_PREFIXES = ['keep-warm:', 'keepalive:']
@@ -8,7 +9,7 @@ export function isKeepWarmRequestId(clientRequestId: string | null | undefined):
 }
 
 export function keepWarmSkippable(bot: Pick<Bot, 'primary' | 'kind'> | undefined): boolean {
-  return Boolean(bot?.primary) && bot?.kind === 'claude'
+  return Boolean(bot?.primary) && bot != null && isClaudeHarness(bot.kind)
 }
 
 export function keepWarmReplied(

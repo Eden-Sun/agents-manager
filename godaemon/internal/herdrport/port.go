@@ -130,12 +130,12 @@ func (p *Port) Subscribe(ctx context.Context, fence ports.HostFence, session por
 }
 
 func (p *Port) SessionSnapshot(ctx context.Context, fence ports.HostFence, session ports.SessionID) (json.RawMessage, error) {
-	return call(p, ctx, fence, session, (*herdr.Client).SessionSnapshot)
+	return call(p, ctx, fence, session, func(c *herdr.Client) (json.RawMessage, error) { return c.SessionSnapshotContext(ctx) })
 }
 
 func (p *Port) PaneList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrPaneInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrPaneInfo, error) {
-		panes, err := c.PaneList(workspaceID)
+		panes, err := c.PaneListContext(ctx, workspaceID)
 		return mapSlice(panes, paneInfo), err
 	})
 }
@@ -160,13 +160,13 @@ func (p *Port) PaneRead(ctx context.Context, fence ports.HostFence, session port
 
 func (p *Port) PaneReadANSI(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string, source ports.PaneReadSource, lines uint32) (ports.HerdrPaneRead, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrPaneRead, error) {
-		r, err := c.PaneReadANSI(paneID, source.String(), lines)
+		r, err := c.PaneReadANSIContext(ctx, paneID, source.String(), lines)
 		return paneRead(r), err
 	})
 }
 
 func (p *Port) PaneViewportRows(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) (*uint32, error) {
-	return call(p, ctx, fence, session, func(c *herdr.Client) (*uint32, error) { return c.PaneViewportRows(paneID) })
+	return call(p, ctx, fence, session, func(c *herdr.Client) (*uint32, error) { return c.PaneViewportRowsContext(ctx, paneID) })
 }
 
 func (p *Port) PaneSize(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) (ports.HerdrLayoutPane, bool, error) {
@@ -175,7 +175,7 @@ func (p *Port) PaneSize(ctx context.Context, fence ports.HostFence, session port
 		ok   bool
 	}
 	out, err := call(p, ctx, fence, session, func(c *herdr.Client) (sized, error) {
-		l, ok, err := c.PaneSize(paneID)
+		l, ok, err := c.PaneSizeContext(ctx, paneID)
 		return sized{ports.HerdrLayoutPane{PaneID: l.PaneID, Cols: l.Width, Rows: l.Height}, ok}, err
 	})
 	return out.pane, out.ok, err
@@ -183,7 +183,7 @@ func (p *Port) PaneSize(ctx context.Context, fence ports.HostFence, session port
 
 func (p *Port) PaneProcessInfo(ctx context.Context, fence ports.HostFence, session ports.SessionID, paneID string) ([]ports.HerdrProcessInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrProcessInfo, error) {
-		procs, err := c.PaneProcessInfo(paneID)
+		procs, err := c.PaneProcessInfoContext(ctx, paneID)
 		if err != nil {
 			return nil, err
 		}
@@ -242,14 +242,14 @@ func (p *Port) PaneMoveToNewTab(ctx context.Context, fence ports.HostFence, sess
 
 func (p *Port) AgentList(ctx context.Context, fence ports.HostFence, session ports.SessionID) ([]ports.HerdrAgentInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrAgentInfo, error) {
-		agents, err := c.AgentList()
+		agents, err := c.AgentListContext(ctx)
 		return mapSlice(agents, agentInfo), err
 	})
 }
 
 func (p *Port) AgentGet(ctx context.Context, fence ports.HostFence, session ports.SessionID, target string) (*ports.HerdrAgentInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (*ports.HerdrAgentInfo, error) {
-		a, err := c.AgentGet(target)
+		a, err := c.AgentGetContext(ctx, target)
 		if err != nil || a == nil {
 			return nil, err
 		}
@@ -274,14 +274,14 @@ func (p *Port) AgentRename(ctx context.Context, fence ports.HostFence, session p
 
 func (p *Port) AgentWait(ctx context.Context, fence ports.HostFence, session ports.SessionID, target string, until []string, timeoutMS uint64) (ports.HerdrAgentInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrAgentInfo, error) {
-		a, err := c.AgentWait(target, statuses(until), timeoutMS)
+		a, err := c.AgentWaitContext(ctx, target, statuses(until), timeoutMS)
 		return agentInfo(a), err
 	})
 }
 
 func (p *Port) AgentWaitReady(ctx context.Context, fence ports.HostFence, session ports.SessionID, kind, target string, until []string, timeoutMS uint64) (ports.HerdrAgentInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (ports.HerdrAgentInfo, error) {
-		a, err := c.AgentWaitReady(kind, target, statuses(until), timeoutMS)
+		a, err := c.AgentWaitReadyContext(ctx, kind, target, statuses(until), timeoutMS)
 		return agentInfo(a), err
 	})
 }
@@ -298,14 +298,14 @@ func (p *Port) AgentSendKeys(ctx context.Context, fence ports.HostFence, session
 
 func (p *Port) WorkspaceList(ctx context.Context, fence ports.HostFence, session ports.SessionID) ([]ports.HerdrWorkspaceInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrWorkspaceInfo, error) {
-		ws, err := c.WorkspaceList()
+		ws, err := c.WorkspaceListContext(ctx)
 		return mapSlice(ws, workspaceInfo), err
 	})
 }
 
 func (p *Port) WorkspaceGet(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) (*ports.HerdrWorkspaceInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) (*ports.HerdrWorkspaceInfo, error) {
-		w, err := c.WorkspaceGet(workspaceID)
+		w, err := c.WorkspaceGetContext(ctx, workspaceID)
 		if err != nil || w == nil {
 			return nil, err
 		}
@@ -328,7 +328,7 @@ func (p *Port) WorkspaceCreate(ctx context.Context, fence ports.HostFence, sessi
 
 func (p *Port) TabList(ctx context.Context, fence ports.HostFence, session ports.SessionID, workspaceID string) ([]ports.HerdrTabInfo, error) {
 	return call(p, ctx, fence, session, func(c *herdr.Client) ([]ports.HerdrTabInfo, error) {
-		tabs, err := c.TabList(workspaceID)
+		tabs, err := c.TabListContext(ctx, workspaceID)
 		return mapSlice(tabs, func(t herdr.TabInfo) ports.HerdrTabInfo {
 			return ports.HerdrTabInfo{ID: t.TabID, WorkspaceID: workspaceID, PaneCount: t.PaneCount}
 		}), err

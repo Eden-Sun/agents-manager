@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useReviewAsk } from '../hooks/useReviewAsk'
 import { inFlightTurn, projectHostName, useStore } from '../store/store'
 import { useT } from '../lib/i18n'
+import { isClaudeHarness } from '../api/types'
 import { updateRange } from '../lib/updateRange'
 import { isChildBot, passiveUpdateHint, updateBatchCounts } from '../lib/updateBatch'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -61,8 +62,8 @@ export function UpdateBadge({ botId, variant = 'chip' }: { botId: string; varian
   }
 
   const busy = run?.agent_status === 'working' || run?.agent_status === 'blocked'
-  const canReview = botKind === 'claude' || botKind === 'codex'
-  const needsInstall = botKind !== 'claude' && !notice.includes('已安裝')
+  const canReview = isClaudeHarness(botKind) || botKind === 'codex'
+  const needsInstall = !isClaudeHarness(botKind) && !notice.includes('已安裝')
   const restart = () => {
     if (needsInstall) {
       setConfirming(false)

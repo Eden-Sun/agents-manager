@@ -1,0 +1,13 @@
+● Bash(herdr pane read w17:p1MZ 2>&1 | tail -c 3000)
+  ⎿  37 lines
+✻ Thinking…
+
+
+⏺ No misjudgment — all three sources agree.
+
+✻ Baked for 2m 33s · done 17:13
+────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────
+  ? | agents-manager | muse-ember-1.1 M ctx 27% | 5h:- | 7d:-                                    103377 tokens
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

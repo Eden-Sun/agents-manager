@@ -18,7 +18,7 @@ func BotHosts(ctx context.Context, q db.CoreConn) (map[string]string, error) {
 	out := map[string]string{}
 	for rows.Next() {
 		var id, host string
-		if err := rows.Scan(&id, &host); err != nil {
+		if err := rows.Scan(db.StrictDests(&id, &host)...); err != nil {
 			return nil, err
 		}
 		out[id] = host

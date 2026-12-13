@@ -169,7 +169,7 @@ func LoadBotCounts(ctx context.Context, s *db.CoreStore) (BotCounts, []liveBotRu
 		}
 		for r.Next() {
 			var id string
-			if err := r.Scan(&id); err != nil {
+			if err := r.Scan(db.StrictDests(&id)...); err != nil {
 				r.Close()
 				return err
 			}
@@ -187,7 +187,7 @@ func LoadBotCounts(ctx context.Context, s *db.CoreStore) (BotCounts, []liveBotRu
 		defer r.Close()
 		for r.Next() {
 			var runID, botID, agent string
-			if err := r.Scan(&runID, &botID, &agent); err != nil {
+			if err := r.Scan(db.StrictDests(&runID, &botID, &agent)...); err != nil {
 				return err
 			}
 			if _, seen := runByBot[botID]; !seen {

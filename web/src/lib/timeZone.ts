@@ -47,6 +47,18 @@ function partFormat(zone: string): Intl.DateTimeFormat {
   return f
 }
 
+export function zonedWallToEpochMs(wall: string, zone: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(wall)
+  if (!m) return null
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? '0'))
+  const offset = (ms: number) => {
+    const p = zonedParts(ms, zone)
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000
+  }
+  const first = guess - offset(guess)
+  return guess - offset(first)
+}
+
 export function zonedParts(when: number | Date, zone: string): ZonedParts {
   const ms = typeof when === 'number' ? when : when.getTime()
   const o: Record<string, number> = {}

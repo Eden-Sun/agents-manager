@@ -14,6 +14,7 @@ type Attempt struct {
 	At        string
 	MicroUSD  int64
 	Uncertain bool
+	FromSpend bool
 }
 
 func (a Attempt) usd() float64 { return float64(a.MicroUSD) / 1_000_000 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -181,7 +182,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 			}
 		}
 	}
-	if resume != nil && bot.Kind == "claude" {
+	if resume != nil && kinds.Harness(bot.Kind) == "claude" {
 		s.d.Transcripts.RewindAnchor(ctx, resume.SessionID)
 	}
 	if resume != nil {
@@ -209,7 +210,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	if _, err := s.exec(ctx, sqlInsertChildRun, runID, botID, orNil(run.WorkspaceID), paneID, orNil(run.TabID), agent, orNil(run.HerdrSession), resumeSID, db.Now()); err != nil {
 		return "", up(err)
 	}
-	if bot.Kind == "claude" && resume != nil {
+	if kinds.Harness(bot.Kind) == "claude" && resume != nil {
 		model, _ := runaux.ModelEffortFromArgv(bot.Kind, args)
 		if err := resumecontext.Restore(ctx, s.d.Store, botID, runID, resume.SessionID, nonEmpty(model)); err != nil {
 			return "", up(err)
@@ -219,7 +220,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	held = false
 	started := false
 	for attempt := uint32(0); attempt < 10 && !started; attempt++ {
-		_, err := client.AgentStart(agent, bot.Kind, paneID, args, 60_000)
+		_, err := client.AgentStart(agent, kinds.Harness(bot.Kind), paneID, args, 60_000)
 		switch {
 		case err == nil:
 			started = true

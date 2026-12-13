@@ -12,11 +12,13 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/resumecontext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -242,6 +244,9 @@ func (h transcriptHost) ClaudeRoots(ctx context.Context, bot transcript.BotRow, 
 	home, homeErr := h.hostHome(ctx, host)
 	var roots []string
 	if homeErr == nil {
+		if full.Model != nil && muse.IsMetaClaudeBot(full.Kind, *full.Model) {
+			roots = append(roots, muse.ClaudeAPIConfigDir(home))
+		}
 		if v := strings.TrimSpace(botEnv(*full)["CLAUDE_CONFIG_DIR"]); v != "" {
 			roots = append(roots, config.ExpandHome(v, home))
 		}
@@ -292,7 +297,7 @@ func (h transcriptHost) HerdrSession(ctx context.Context, run transcript.RunRow)
 		if err != nil || agent == nil {
 			continue
 		}
-		if agent.PaneID != pane || (agent.Kind != "" && agent.Kind != "claude") {
+		if agent.PaneID != pane || (agent.Kind != "" && kinds.Harness(agent.Kind) != "claude") {
 			continue
 		}
 		s := agent.AgentSession

@@ -88,7 +88,7 @@ func (s *Service) scalarBool(ctx context.Context, query string, args ...any) (bo
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 		}
@@ -200,7 +200,7 @@ func (s *Service) provenReply(ctx context.Context, bot db.Bot, run db.Run, turn 
 }
 
 func (s *Service) loggedReply(ctx context.Context, bot db.Bot, run db.Run, sent []string) *string {
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "claude":
 		if run.TranscriptPath == nil || strings.TrimSpace(*run.TranscriptPath) == "" {
 			return nil

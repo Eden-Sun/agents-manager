@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"strconv"
 )
@@ -20,7 +21,11 @@ type rawLayoutPane struct {
 }
 
 func (c *Client) PaneLayout(params map[string]any) ([]LayoutPane, error) {
-	v, err := c.Call("pane.layout", params)
+	return c.PaneLayoutContext(context.Background(), params)
+}
+
+func (c *Client) PaneLayoutContext(ctx context.Context, params map[string]any) ([]LayoutPane, error) {
+	v, err := c.callContext(ctx, "pane.layout", params, defaultCallTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +70,11 @@ func layoutDimension(raw json.RawMessage) (uint32, bool) {
 }
 
 func (c *Client) PaneSize(paneID string) (LayoutPane, bool, error) {
-	panes, err := c.PaneLayout(map[string]any{"pane_id": paneID})
+	return c.PaneSizeContext(context.Background(), paneID)
+}
+
+func (c *Client) PaneSizeContext(ctx context.Context, paneID string) (LayoutPane, bool, error) {
+	panes, err := c.PaneLayoutContext(ctx, map[string]any{"pane_id": paneID})
 	if err != nil {
 		return LayoutPane{}, false, err
 	}

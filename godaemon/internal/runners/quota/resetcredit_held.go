@@ -17,7 +17,7 @@ func persistedHoldIDs(ctx context.Context, q db.CoreConn) (map[string]bool, erro
 	out := map[string]bool{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 			return nil, err
 		}
 		out[id] = true

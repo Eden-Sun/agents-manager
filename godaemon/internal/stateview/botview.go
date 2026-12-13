@@ -33,7 +33,7 @@ func (b Builder) ViewForBot(ctx context.Context, caller string) (map[string]any,
 		defer r.Close()
 		for r.Next() {
 			var id string
-			if err := r.Scan(&id); err != nil {
+			if err := r.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			visible[id] = true

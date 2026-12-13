@@ -98,7 +98,7 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 		defer rows.Close()
 		for rows.Next() {
 			var turn, parent string
-			if err := rows.Scan(&turn, &parent); err != nil {
+			if err := rows.Scan(db.StrictDests(&turn, &parent)...); err != nil {
 				return err
 			}
 			if _, ok := byParent[parent]; !ok {
@@ -125,15 +125,9 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 			defer func() { <-sem }()
 			n := 0
 			for _, turn := range turns {
-				done, ok := d.Locks.working.start(turn)
-				if !ok {
-					continue
+				if d.sweepTurn(ctx, turn) {
+					n++
 				}
-				n++
-				if err := d.NotifyTurn(ctx, turn); err != nil {
-					slog.Warn("child done reconciliation failed", "turn", turn, "error", err)
-				}
-				done()
 			}
 			mu.Lock()
 			total += n
@@ -142,6 +136,18 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 	}
 	wg.Wait()
 	return total
+}
+
+func (d *Deps) sweepTurn(ctx context.Context, turn string) bool {
+	done, ok := d.Locks.working.start(turn)
+	if !ok {
+		return false
+	}
+	defer done()
+	if err := d.NotifyTurn(ctx, turn); err != nil {
+		slog.Warn("child done reconciliation failed", "turn", turn, "error", err)
+	}
+	return true
 }
 
 type cdChildRow struct {
@@ -320,7 +326,7 @@ func (d *Deps) sourceTurns(ctx context.Context, c *cdChildRow) ([]sourceTurn, er
 		for rows.Next() {
 			var t sourceTurn
 			var reply sql.NullString
-			if err := rows.Scan(&t.Rowid, &t.ID, &t.CompletedAt, &t.Status, &t.Delivery, &reply); err != nil {
+			if err := rows.Scan(db.StrictDests(&t.Rowid, &t.ID, &t.CompletedAt, &t.Status, &t.Delivery, &reply)...); err != nil {
 				return err
 			}
 			t.Reply = ns(reply)

@@ -86,8 +86,13 @@ for name in ('web', 'daemon'):
     block = job(name)
     assert 'if: ${{ always() }}' in block
     assert "needs.parts.result != 'success'" in block
-ops = job('ob')
+ob, ops = job('ob'), job('ops')
+assert 'runs-on: macos-latest' in ob and 'scripts/check.sh ob' in ob and 'check.sh ops' not in ob
+assert "if: ${{ needs.parts.outputs.ob == 'true' }}" in ob
+assert 'runs-on: ubuntu-latest' in ops
+assert "if: ${{ needs.parts.outputs.ops == 'true' }}" in ops
 assert 'fetch-depth: 0' in ops
+assert 'bun-version: 1.3.14' in ops
 assert 'scripts/check.sh ops "$CI_OPS_BASE" "$CI_OPS_MAIN" "$CI_OPS_HEAD"' in ops
 assert 'CI_OPS_BASE: ${{ needs.parts.outputs.ops_base }}' in ops
 assert 'CI_OPS_MAIN: ${{ github.event.pull_request.base.sha }}' in ops

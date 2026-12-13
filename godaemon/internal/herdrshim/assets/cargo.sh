@@ -542,20 +542,6 @@ am_cargo() {
     if ! am_cargo_is_heavy "$_sub"; then
         exec "$_real" "$@"
     fi
-    # Project opt-in happens before taking a slot: the runner re-enters this shim with
-    # `cargo blaze …`, so the whole compiler client still owns exactly one lease.
-    # The marker confines this behavior to repositories that explicitly adopt it.
-    if [ "${AGM_RUST_DISPATCHED:-}" != "$$" ] && [ -z "${AM_BUILD_SLOT_HELD:-}" ] && [ "${AGM_RUST_ENGINE:-auto}" != cargo ]; then
-        _project=$(pwd -P)
-        while [ "$_project" != / ]; do
-            if [ -f "$_project/.cargo/agm-blaze" ] && [ -f "$_project/scripts/project-cargo.sh" ]; then
-                AGM_RUST_DISPATCHED=$$
-                export AGM_RUST_DISPATCHED
-                exec sh "$_project/scripts/project-cargo.sh" "$@"
-            fi
-            _project=$(dirname "$_project")
-        done
-    fi
     # Only this exec chain consumes the marker; programs started by `run` must not
     # disable project dispatch in the agent panes they subsequently create.
     unset AGM_RUST_DISPATCHED

@@ -182,7 +182,7 @@ func (s *Service) isCurrent(ctx context.Context, run db.Run) (bool, error) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&current); err != nil {
+			if err := rows.Scan(db.StrictDests(&current)...); err != nil {
 				return err
 			}
 		}

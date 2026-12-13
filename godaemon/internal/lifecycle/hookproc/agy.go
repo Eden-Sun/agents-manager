@@ -68,7 +68,7 @@ func column(ctx context.Context, q db.CoreConn, query string, args ...any) ([]st
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -86,7 +86,7 @@ func supplements(ctx context.Context, q db.CoreConn, turn string) ([]string, err
 	for rows.Next() {
 		var content string
 		var files, reply sql.NullString
-		if err := rows.Scan(&content, &files, &reply); err != nil {
+		if err := rows.Scan(db.StrictDests(&content, &files, &reply)...); err != nil {
 			return nil, err
 		}
 		out = append(out, delivertext.Candidates(content, nullable(files), nullable(reply))...)
@@ -231,7 +231,7 @@ func (p *Processor) confirmAgyPreInvocationDelivery(ctx context.Context, e *even
 			var id string
 			var prompt, delivered sql.NullString
 			var verified int64
-			if err := rows.Scan(&id, &prompt, &delivered, &verified); err != nil {
+			if err := rows.Scan(db.StrictDests(&id, &prompt, &delivered, &verified)...); err != nil {
 				return err
 			}
 			at := parseTime(nullable(delivered))

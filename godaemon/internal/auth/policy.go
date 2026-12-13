@@ -12,6 +12,7 @@ const (
 	policyUserOnly policy = iota + 1
 	policyUserOrAgm
 	policyUserOrSameProjectBot
+	policyManagerAnswer
 )
 
 type routePolicy struct {

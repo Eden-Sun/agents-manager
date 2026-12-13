@@ -290,7 +290,7 @@ func scalarOptString(ctx context.Context, q db.CoreConn, stmt string, args ...an
 		return nil, sql.ErrNoRows
 	}
 	var v sql.NullString
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return nil, err
 	}
 	if !v.Valid {
@@ -311,7 +311,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dest .
 		}
 		return sql.ErrNoRows
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return err
 	}
 	return rows.Err()

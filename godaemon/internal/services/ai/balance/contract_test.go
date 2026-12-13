@@ -71,11 +71,35 @@ func TestOpenAIOnlyCountsItsAttemptsAfterAnchorAndSeparatesUncertain(t *testing.
  ('b',1,0,'h','standard','recorded',1500000,1500000,'v1','2026-11-12T01:00:00Z','openai'),
  ('c',1,0,'h','standard','unknown',2000000,NULL,'v1','2026-11-12T02:00:00Z','openai'),
  ('d',1,0,'h','standard','recorded',5000000,5000000,'v1','2026-11-12T03:00:00Z','anthropic');`)
+	files := portstest.NewFakeLocalFS(nil)
+	files.Seed("/data/claude-api/spend.jsonl", []byte("{\"at\":\"2026-11-12T04:00:00Z\",\"use_case\":\"voice_input\",\"model\":\"gpt-transcribe\",\"provider\":\"openai\",\"microusd\":938}\n{\"at\":\"2026-11-12T05:00:00Z\",\"use_case\":\"voice_input\",\"model\":\"gpt-transcribe\",\"provider\":\"openai\",\"uncertain\":true}\n{\"at\":\"2026-11-12T06:00:00Z\",\"provider\":\"gemini\",\"microusd\":9000000}\n"), 0o600)
 	anchor := 20.0
 	at := "2026-11-10T00:00:00Z"
-	s := Source{DB: db, Files: portstest.NewFakeLocalFS(nil), DataDir: "/data", Now: func() time.Time { return contractTime(t, "2026-11-13T00:00:00Z") }}
+	s := Source{DB: db, Files: files, DataDir: "/data", Now: func() time.Time { return contractTime(t, "2026-11-13T00:00:00Z") }}
 	body, err := s.OpenAI(context.Background(), config.OpenAICfg{Enabled: true, BalanceAnchorUSD: &anchor, BalanceAnchorAt: &at})
-	if err != nil || body["spent_usd"] != 1.5 || body["remaining_usd"] != 18.5 || body["uncertain_usd"] != 2.0 || body["remaining_floor_usd"] != 16.5 {
+	if err != nil || body["spent_usd"] != 1.5+0.000938 || body["remaining_usd"] != 20-(1.5+0.000938) || body["uncertain_usd"] != 2.0 || body["remaining_floor_usd"] != 20-(1.5+0.000938)-2.0 || body["uncertain_calls"] != 1 {
 		t.Fatalf("%v %v", body, err)
+	}
+}
+
+func TestGeminiBalanceCountsOnlyAfterAnchorAndCountsUncertainCalls(t *testing.T) {
+	_, db := testdb.Fresh(t, `INSERT INTO api_bot_attempts (id,generation,ordinal,request_hash,requested_speed,state,reserved_microusd,estimated_microusd,pricing_version,created_at,provider) VALUES
+ ('d',1,0,'h','standard','recorded',5000000,5000000,'v1','2026-11-12T03:00:00Z','anthropic');`)
+	files := portstest.NewFakeLocalFS(nil)
+	files.Seed("/data/claude-api/spend.jsonl", []byte("{\"at\":\"2026-11-12T04:00:00Z\",\"use_case\":\"message_translate\",\"model\":\"gemini-4-hydrogen\",\"provider\":\"gemini\",\"microusd\":500000}\n{\"at\":\"2026-11-12T05:00:00Z\",\"use_case\":\"voice_input\",\"model\":\"gemini-9-ultra\",\"provider\":\"gemini\",\"uncertain\":true}\n{\"at\":\"2026-11-12T06:00:00Z\",\"provider\":\"openai\",\"microusd\":9000000}\n{\"at\":\"2026-11-01T00:00:00Z\",\"provider\":\"gemini\",\"microusd\":9000000}\n"), 0o600)
+	anchor := 20.0
+	at := "2026-11-10T00:00:00Z"
+	s := Source{DB: db, Files: files, DataDir: "/data", Now: func() time.Time { return contractTime(t, "2026-11-13T00:00:00Z") }}
+	body, err := s.Gemini(context.Background(), config.GeminiCfg{Enabled: true, BalanceAnchorUSD: &anchor, BalanceAnchorAt: &at})
+	if err != nil || body["configured"] != true || body["spent_usd"] != 0.5 || body["remaining_usd"] != 19.5 || body["uncertain_calls"] != 1 {
+		t.Fatalf("%v %v", body, err)
+	}
+	off, err := s.Gemini(context.Background(), config.GeminiCfg{Enabled: false, BalanceAnchorUSD: &anchor, BalanceAnchorAt: &at})
+	if err != nil || off["configured"] != false {
+		t.Fatalf("disabled gemini must not be configured: %v %v", off, err)
+	}
+	noAnchor, err := s.Gemini(context.Background(), config.GeminiCfg{Enabled: true})
+	if err != nil || noAnchor["configured"] != false {
+		t.Fatalf("missing anchor must not be configured: %v %v", noAnchor, err)
 	}
 }

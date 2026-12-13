@@ -72,7 +72,8 @@ func (d *Deps) candidates(ctx context.Context, v view, forTrack string) (any, *a
 		lastTurns = nil
 	}
 	now := d.Clock.Now().UTC()
-	var found []*candidate
+	var bots []db.Bot
+	var runs []*db.Run
 	for _, bot := range v.bots {
 		isSpecialist := roleIs(bot, "specialist")
 		if bot.ProjectID != v.project.ID || (!isSpecialist && !roleIs(bot, "executor")) {
@@ -84,11 +85,16 @@ func (d *Deps) candidates(ctx context.Context, v view, forTrack string) (any, *a
 		if v.caller != nil && v.caller.ID == bot.ID && roleIs(*v.caller, "specialist") {
 			continue
 		}
-		c, err := d.candidate(ctx, v, bot, forTrack, holder, lastTurns, now)
+		run, err := d.activeRun(ctx, bot.ID)
 		if err != nil {
 			return nil, apierr.Upstream(err)
 		}
-		found = append(found, c)
+		bots, runs = append(bots, bot), append(runs, run)
+	}
+	seen := d.liveStatuses(ctx, v.project.Host, runs)
+	var found []*candidate
+	for i, bot := range bots {
+		found = append(found, d.candidate(ctx, v, bot, runs[i], seen[i], forTrack, holder, lastTurns, now))
 	}
 	sort.SliceStable(found, func(i, j int) bool {
 		a, b := found[i], found[j]
@@ -125,17 +131,13 @@ func (d *Deps) candidates(ctx context.Context, v view, forTrack string) (any, *a
 	return out, nil
 }
 
-func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, forTrack string, holder *string, lastTurns map[string]cacheclock.LastTurn, now time.Time) (*candidate, error) {
-	run, err := d.activeRun(ctx, bot.ID)
-	if err != nil {
-		return nil, err
-	}
+func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, seen liveSeen, forTrack string, holder *string, lastTurns map[string]cacheclock.LastTurn, now time.Time) *candidate {
 	status := "unknown"
 	if run != nil {
 		status = run.AgentStatus
 	}
-	if live, ok := d.liveStatus(ctx, v.project.Host, run); ok {
-		status = live
+	if seen.ok {
+		status = seen.status
 	}
 	c := &candidate{bot: bot, eligible: true, reasons: []string{}, rankTier: modelCostRank(bot.Model), specialistMatch: roleIs(bot, "specialist")}
 	if kinds.IsAPI(bot.Kind) {
@@ -203,7 +205,7 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, forTrack strin
 	}
 	busy := status != "idle" && status != "done" && status != "unknown"
 	c.forkHint = bot.Kind == "codex" && sameTrack && busy
-	return c, nil
+	return c
 }
 
 func cacheWarm(bot db.Bot, lastTurns map[string]cacheclock.LastTurn, now time.Time) bool {

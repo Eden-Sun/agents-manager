@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+
+	coredb "github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const ScheduleColumns = `id, project_id, bot_id, name, prompt, mode, tz, spec_json, next_due, enabled,
@@ -53,9 +55,9 @@ func ScanSchedule(s RowScanner) (Schedule, error) {
 	var nextDue sql.NullString
 	var specJSON string
 	var codeNo, enabled, clearAfter, fromBase int64
-	err := s.Scan(&sc.ID, &sc.ProjectID, &sc.BotID, &sc.Name, &sc.Prompt, &sc.Mode, &sc.TZ, &specJSON, &nextDue,
+	err := s.Scan(coredb.StrictDests(&sc.ID, &sc.ProjectID, &sc.BotID, &sc.Name, &sc.Prompt, &sc.Mode, &sc.TZ, &specJSON, &nextDue,
 		&enabled, &sc.Generation, &sc.Notify, &clearAfter, &sc.RetryCount, &sc.RetryIntervalMins, &sc.RetryDeadlineMins,
-		&fromBase, &codeNo, &sc.CreatedAt, &sc.UpdatedAt)
+		&fromBase, &codeNo, &sc.CreatedAt, &sc.UpdatedAt)...)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -89,7 +91,7 @@ func Enrich(ctx context.Context, db *sql.DB, sc *Schedule) error {
 
 func botAvailable(ctx context.Context, db *sql.DB, botID, projectID string) (bool, error) {
 	var kind, owner string
-	err := db.QueryRowContext(ctx, eligibleBotSQL, botID).Scan(&kind, &owner)
+	err := db.QueryRowContext(ctx, eligibleBotSQL, botID).Scan(coredb.StrictDests(&kind, &owner)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -101,7 +103,7 @@ func botAvailable(ctx context.Context, db *sql.DB, botID, projectID string) (boo
 
 func botDedicated(ctx context.Context, db *sql.DB, botID string) (bool, error) {
 	var role sql.NullString
-	err := db.QueryRowContext(ctx, "SELECT role FROM bots WHERE id = ?", botID).Scan(&role)
+	err := db.QueryRowContext(ctx, "SELECT role FROM bots WHERE id = ?", botID).Scan(coredb.StrictDests(&role)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -142,10 +144,10 @@ type Occurrence struct {
 func ScanOccurrence(s RowScanner) (Occurrence, error) {
 	var o Occurrence
 	var slot, crid, waiting, conv, turn, errText, outcome, summary, reply, nextRetry, firstStarted, attemptStarted sql.NullString
-	err := s.Scan(&o.ID, &o.ScheduleID, &o.Source, &o.ScheduledFor, &o.Generation, &o.BotID, &o.Prompt, &slot,
+	err := s.Scan(coredb.StrictDests(&o.ID, &o.ScheduleID, &o.Source, &o.ScheduledFor, &o.Generation, &o.BotID, &o.Prompt, &slot,
 		&crid, &o.Status, &waiting, &o.MergedCount, &conv, &turn, &errText, &outcome,
 		&summary, &reply, &o.AttemptNo, &nextRetry, &firstStarted, &attemptStarted,
-		&o.runnerJSON, &o.CreatedAt, &o.UpdatedAt)
+		&o.runnerJSON, &o.CreatedAt, &o.UpdatedAt)...)
 	if err != nil {
 		return Occurrence{}, err
 	}
@@ -207,7 +209,7 @@ func ViewOccurrence(ctx context.Context, db *sql.DB, occ Occurrence) (Occurrence
 	hasTurn := false
 	if occ.TurnID != nil {
 		err := db.QueryRowContext(ctx, "SELECT status, delivery, start_error, awaits_start FROM turns WHERE id = ?", *occ.TurnID).
-			Scan(&turnStatus, &turnDelivery, &turnStartError, &turnAwaits)
+			Scan(coredb.StrictDests(&turnStatus, &turnDelivery, &turnStartError, &turnAwaits)...)
 		switch {
 		case err == nil:
 			hasTurn = true
@@ -242,7 +244,7 @@ func ViewOccurrence(ctx context.Context, db *sql.DB, occ Occurrence) (Occurrence
 		var a attemptView
 		var turn, reply, started, runner sql.NullString
 		var finished string
-		if err := rows.Scan(&a.AttemptNo, &turn, &reply, &a.Outcome, &a.OutcomeSummary, &finished, &started, &runner); err != nil {
+		if err := rows.Scan(coredb.StrictDests(&a.AttemptNo, &turn, &reply, &a.Outcome, &a.OutcomeSummary, &finished, &started, &runner)...); err != nil {
 			return OccurrenceView{}, err
 		}
 		a.TurnID = NullStr(turn)
@@ -327,7 +329,7 @@ func ResolveKey(ctx context.Context, db *sql.DB, key string) (string, error) {
 		return key, nil
 	}
 	var id string
-	err := db.QueryRowContext(ctx, "SELECT id FROM schedules WHERE code_no = ?", n).Scan(&id)
+	err := db.QueryRowContext(ctx, "SELECT id FROM schedules WHERE code_no = ?", n).Scan(coredb.StrictDests(&id)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return key, nil
 	}

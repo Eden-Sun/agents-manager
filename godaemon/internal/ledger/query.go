@@ -98,7 +98,7 @@ func CountProject(ctx context.Context, q Querier, projectID string) (Counts, err
 	for rows.Next() {
 		var status string
 		var owner, due *string
-		if err := rows.Scan(&status, &owner, &due); err != nil {
+		if err := rows.Scan(db.StrictDests(&status, &owner, &due)...); err != nil {
 			return Counts{}, err
 		}
 		switch status {
@@ -207,7 +207,7 @@ func StartupDigestFor(ctx context.Context, q Querier, projectID, botID string) (
 
 func TopManager(ctx context.Context, q Querier, projectID string) (*string, error) {
 	var id string
-	found, err := queryOne(ctx, q, sqlTopManager, []any{projectID}, &id)
+	found, err := queryOne(ctx, q, sqlTopManager, []any{projectID}, db.StrictDests(&id)...)
 	if err != nil || !found {
 		return nil, err
 	}

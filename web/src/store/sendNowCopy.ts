@@ -1,4 +1,5 @@
 import { t } from '../lib/i18n'
+import { isClaudeHarness, type BotKind } from '../api/types'
 
 export interface SendNowButton {
   label: string
@@ -8,7 +9,7 @@ export interface SendNowButton {
 export function sendNowButton(kind: string | null | undefined, pending: string): SendNowButton | null {
   const chars = [...pending]
   const preview = `${chars.slice(0, 40).join('')}${chars.length > 40 ? '…' : ''}`
-  if (kind === 'claude') {
+  if (isClaudeHarness(kind as BotKind)) {
     return { label: t('插隊'), title: t('插進正在跑的這一輪，不打斷：執行中的指令會移到背景；要立刻停下請先按「中斷」（需要 claude 2.1.281 以上）：{preview}', { preview }) }
   }
   if (kind === 'codex') {

@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
@@ -92,25 +91,15 @@ func textEqual(a, b *string) bool {
 
 func receiptFind(ctx context.Context, q CoreConn, session, turn string) (ReceiptRow, bool, error) {
 	var r ReceiptRow
-	var text sql.NullString
 	ok, err := scanOne(ctx, q,
 		"SELECT session_id,bot_id,run_id,generation,revision,outcome,final_text FROM api_bot_join_receipts WHERE session_id=? AND turn_id=?",
 		[]any{session, turn},
-		&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Generation, &r.Revision, &r.Outcome, &text)
+		StrictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Generation, &r.Revision, &r.Outcome, &r.FinalText)...)
 	if err != nil || !ok {
 		return ReceiptRow{}, false, err
 	}
 	r.Key.Turn = turn
-	r.FinalText = nullStr(text)
 	return r, true, nil
-}
-
-func nullStr(s sql.NullString) *string {
-	if !s.Valid {
-		return nil
-	}
-	v := s.String
-	return &v
 }
 
 func ReceiptMark(ctx context.Context, q CoreConn, r ReceiptRow, state string) (bool, error) {
@@ -147,16 +136,14 @@ func ReceiptFenceStale(ctx context.Context, s *CoreStore, r ReceiptRow) error {
 
 func ReceiptLoad(ctx context.Context, q CoreConn, k ReceiptKey) (ReceiptRow, bool, error) {
 	var r ReceiptRow
-	var text sql.NullString
 	ok, err := scanOne(ctx, q,
 		"SELECT revision,outcome,final_text,state FROM api_bot_join_receipts WHERE session_id=? AND bot_id=? AND run_id=? AND turn_id=? AND generation=?",
 		[]any{k.Session, k.Bot, k.Run, k.Turn, k.Generation},
-		&r.Revision, &r.Outcome, &text, &r.State)
+		StrictDests(&r.Revision, &r.Outcome, &r.FinalText, &r.State)...)
 	if err != nil || !ok {
 		return ReceiptRow{}, false, err
 	}
 	r.Key = k
-	r.FinalText = nullStr(text)
 	return r, true, nil
 }
 
@@ -175,12 +162,10 @@ func ReceiptStartupPage(ctx context.Context, q CoreConn, after *ReceiptCursor, l
 	var rows []ReceiptRow
 	for rs.Next() {
 		var r ReceiptRow
-		var text sql.NullString
-		if err := rs.Scan(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Turn, &r.Key.Generation,
-			&r.Revision, &r.Outcome, &text, &r.State, &r.CreatedAt); err != nil {
+		if err := rs.Scan(StrictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Turn, &r.Key.Generation,
+			&r.Revision, &r.Outcome, &r.FinalText, &r.State, &r.CreatedAt)...); err != nil {
 			return nil, nil, err
 		}
-		r.FinalText = nullStr(text)
 		rows = append(rows, r)
 	}
 	if err := rs.Err(); err != nil {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
 var claudeEfforts = config.EffortsForKind("claude")
@@ -114,6 +115,16 @@ func ClaudeAliasOf(model string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func ClaudeMetaAPIModels() []Model {
+	return []Model{
+		{
+			"id": muse.APIModelID, "display_name": muse.APIDisplayName, "description": "",
+			"is_default": false, "default_effort": "high",
+			"account_default_effort": nil, "efforts": stringsToAny(claudeEfforts), "service_tiers": []any{},
+		},
+	}
 }
 
 func ClaudeStaticModels(global *string, perModel map[string]string, defaultModel *string) []Model {

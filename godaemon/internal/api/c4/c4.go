@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -29,7 +30,7 @@ func updateRestart(w http.ResponseWriter, r *http.Request) {
 		`SELECT u.bot_id FROM bot_update_restart u JOIN bots b ON b.id = u.bot_id WHERE b.deleted_at IS NULL ORDER BY u.requested_at, u.bot_id`,
 		func(rows *sql.Rows) (string, error) {
 			var id string
-			err := rows.Scan(&id)
+			err := rows.Scan(db.StrictDests(&id)...)
 			return id, err
 		})
 	if err != nil {
@@ -56,7 +57,7 @@ func spawnAuthority(w http.ResponseWriter, r *http.Request) {
 	)
 	err := d.QueryRowContext(r.Context(),
 		`SELECT project_id, managed_by, parent_bot_id, deleted_at FROM bots WHERE id = ?`, p.BotID).
-		Scan(&projectID, &managedBy, &parentBotID, &botDeleted)
+		Scan(db.StrictDests(&projectID, &managedBy, &parentBotID, &botDeleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && botDeleted.Valid) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return
@@ -69,7 +70,7 @@ func spawnAuthority(w http.ResponseWriter, r *http.Request) {
 	var projectDeleted sql.NullString
 	err = d.QueryRowContext(r.Context(),
 		`SELECT mode, deleted_at FROM projects WHERE id = ?`, projectID).
-		Scan(&mode, &projectDeleted)
+		Scan(db.StrictDests(&mode, &projectDeleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && projectDeleted.Valid) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 		return

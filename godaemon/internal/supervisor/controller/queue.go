@@ -39,7 +39,7 @@ func (c *Controller) BlockStaleQueues(ctx context.Context) {
 			defer rows.Close()
 			if rows.Next() {
 				found = true
-				if err := rows.Scan(&status, &createdAt); err != nil {
+				if err := rows.Scan(db.StrictDests(&status, &createdAt)...); err != nil {
 					return err
 				}
 			}

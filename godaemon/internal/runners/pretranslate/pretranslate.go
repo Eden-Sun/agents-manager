@@ -131,7 +131,7 @@ func (p *Pretranslator) load(ctx context.Context, id string) (*message, bool) {
 			return rows.Err()
 		}
 		m = &message{}
-		return rows.Scan(&m.role, &m.content, &m.incomplete, &m.rewoundAt, &m.source)
+		return rows.Scan(db.StrictDests(&m.role, &m.content, &m.incomplete, &m.rewoundAt, &m.source)...)
 	})
 	return m, err == nil && m != nil
 }

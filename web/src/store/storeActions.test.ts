@@ -444,6 +444,41 @@ test('刪 Bot 成功：只跳一張帶「復原」的通知，不重複跳第二
   assert.ok(notices[0].action, '這張通知要帶「復原」')
 })
 
+test('刪整組 bot：只跳一張「已刪除 N 顆 bot」摘要，按「全部復原」一次還原全部（#2569）', async () => {
+  seed()
+  useStore.setState({ bots: [bot('b1'), bot('b2'), bot('b3')] })
+  routeDaemon(() => json({}, 200))
+  await useStore.getState().removeBotGroup(['b1', 'b2', 'b3'])
+  const notices = useStore.getState().notices
+  assert.deepEqual(notices.map((n) => n.text), ['已刪除 3 顆 bot'])
+  assert.equal(notices[0].action?.label, '全部復原')
+  await notices[0].action!.run()
+  assert.deepEqual(
+    requests.filter((r) => r.path.endsWith('/restore')).map((r) => r.path).sort(),
+    ['/api/bots/b1/restore', '/api/bots/b2/restore', '/api/bots/b3/restore'],
+  )
+})
+
+test('刪整組時有 AGM 的 bot：先刪的與第二次確認刪的各只跳一張摘要（#2569）', async () => {
+  seed()
+  useStore.setState({ bots: [bot('b1'), bot('b2'), bot('b3')], agmDeleteBatch: null })
+  routeDaemon((r) =>
+    r.method === 'DELETE' && r.path === '/api/bots/b3'
+      ? json({ error: 'conflict', reason: 'supervisor_owned', bot_id: 'b3', name: 'b3', role: 'AGM 協調者' }, 409)
+      : json({}, 200),
+  )
+  await useStore.getState().removeBotGroup(['b1', 'b2', 'b3'])
+  assert.deepEqual(noticeTexts(), ['已刪除 2 顆 bot'])
+  await useStore.getState().confirmAgmBatch()
+  assert.deepEqual(noticeTexts(), ['已刪除 2 顆 bot', '已刪除 b3'])
+})
+
+test('通知同時最多掛 4 張：再來的把最舊的擠掉（#2569）', () => {
+  seed()
+  for (let i = 1; i <= 6; i++) useStore.getState().notify('info', `n${i}`, { label: 'x', run: () => {} })
+  assert.deepEqual(noticeTexts(), ['n3', 'n4', 'n5', 'n6'])
+})
+
 test('刪 AGM 的 Bot：409 supervisor_owned 改問第二次，取消就什麼都不做', async () => {
   seed()
   const agm = { error: 'conflict', reason: 'supervisor_owned', bot_id: 'b1', name: 'build', role: 'AGM 專案裡的常駐工人', message: '…' }

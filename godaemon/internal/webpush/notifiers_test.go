@@ -341,7 +341,7 @@ func TestPrimaryTurnDoneSystemTurnsAndBuiltinSlashAndCompaction(t *testing.T) {
 		t.Fatalf("failed hook turn should push, got=%+v", got)
 	}
 
-	for _, cmd := range []string{"/compact", " /compact  ", "/compact keep", "/clear", "/CLEAR", "/model opus", "/effort max"} {
+	for _, cmd := range []string{"/compact", " /compact  ", "/compact keep", "/clear", "/CLEAR", "/model opus", "/effort max", "/remote-control"} {
 		if !IsBuiltinSlash(cmd) {
 			t.Fatalf("expected builtin slash: %q", cmd)
 		}

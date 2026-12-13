@@ -51,7 +51,7 @@ func Requests(ctx context.Context, s *db.CoreStore, limit int64) ([]Request, err
 		defer rows.Close()
 		for rows.Next() {
 			var r Request
-			if err := rows.Scan(&r.ID, &r.Source, &r.SourceKey, &r.Text, &r.Status, &r.CreatedAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.ID, &r.Source, &r.SourceKey, &r.Text, &r.Status, &r.CreatedAt)...); err != nil {
 				return err
 			}
 			out = append(out, r)

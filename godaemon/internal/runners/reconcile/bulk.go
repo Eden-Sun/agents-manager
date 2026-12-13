@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -185,7 +186,7 @@ func (b *Bulk) Candidates(ctx context.Context, scope *Scope) ([]Cand, error) {
 			continue
 		}
 		if scope != nil {
-			if bot.Kind != scope.Kind {
+			if bot.Kind != scope.Kind && !(scope.Kind == "claude" && bot.Kind == kinds.MuseClaude) {
 				continue
 			}
 			host, err := b.botHost(ctx, bot.ID)
@@ -832,7 +833,7 @@ func (b *Bulk) supervisorBotID(ctx context.Context) (*string, error) {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 		}
@@ -928,7 +929,7 @@ func (b *Bulk) supervisorStillWanted(ctx context.Context, botID string) bool {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&desired); err != nil {
+			if err := rows.Scan(db.StrictDests(&desired)...); err != nil {
 				return err
 			}
 		}

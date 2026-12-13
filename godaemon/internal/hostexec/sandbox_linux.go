@@ -83,11 +83,11 @@ func (p *Port) ExecSandboxed(ctx context.Context, spec ports.SandboxSpec) (ports
 	if err := spec.Validate(); err != nil {
 		return ports.ExecResult{}, err
 	}
-	if st, err := os.Stat(bwrapPath); err != nil || !st.Mode().IsRegular() {
-		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
-	}
 	if spec.Workspace == nil {
 		return ports.ExecResult{}, ports.NewPortError(ports.PortInvalidInput, "worktree descriptor unavailable")
+	}
+	if st, err := os.Stat(bwrapPath); err != nil || !st.Mode().IsRegular() {
+		return ports.ExecResult{}, ports.NewPortError(ports.PortUnavailable, "bash isolation unavailable")
 	}
 	var meta unix.Stat_t
 	if err := unix.Fstat(int(spec.Workspace.Fd()), &meta); err != nil {

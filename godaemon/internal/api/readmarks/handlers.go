@@ -78,7 +78,7 @@ func mark(ctx context.Context, d deps.Deps, rw *sql.DB, botID string, in markIn)
 	if messageID != "" {
 		var created string
 		err := d.DB.QueryRowContext(ctx, `SELECT m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id
-		  WHERE c.bot_id = ? AND m.id = ?`, botID, messageID).Scan(&created)
+		  WHERE c.bot_id = ? AND m.id = ?`, botID, messageID).Scan(db.StrictDests(&created)...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, false, bad("message_id must identify a message in this bot's conversation")
 		}
