@@ -174,7 +174,7 @@ case "$sub:$op" in
                  else
                    printf '{"safe":%s,"working":[],"delivering":[],"in_flight":[%s]}' "$STUB_SAFE" "$fl"
                  fi ;;
-  lease:acquire) [ -z "${STUB_ACQUIRE_WRITES_DB:-}" ] || printf 'old-daemon-late-write\n' >> "$DAEMON_DB"; printf '{"lease":{"held":true,"fence":9},"lease_token":"tok-legacy"}' ;;
+  lease:acquire) printf '{"lease":{"held":true,"fence":9},"lease_token":"tok-legacy"}' ;;
   lease:renew)
       echo "lease renew restart --owner bot-me --fence 9 --ttl 900" >> "$AGM_DIR/calls.log"
       [ -z "$STUB_RENEW_FAIL" ] || { printf '{"error":"lease_lost"}'; exit 1; }
@@ -222,6 +222,7 @@ STUB
   cat > "$ROOT/bin/window" <<'STUB'
 #!/bin/bash
 echo "lease acquire restart --owner $1 --commit $2" >> "$AGM_DIR/calls.log"
+[ -z "${STUB_ACQUIRE_WRITES_DB:-}" ] || printf 'old-daemon-late-write\n' >> "$DAEMON_DB"
 # 自測回合還在飛就拿不到窗口（跟正式 daemon 一樣：in_flight 擋，working 名單是空的）。
 # 時間用「查過幾次 safety＋要過幾次窗口」來代表：每問一次，自測回合就往收尾推進一步。
 safeties=$(grep -cE "lease (safety|acquire restart)" "$AGM_DIR/calls.log" 2>/dev/null); safeties=${safeties:-0}
@@ -621,7 +622,7 @@ chmod +x "$ROOT/fakemv/mv"
 rc=$(PATH="$ROOT/fakemv:$PATH" run)
 check_eq "另存失敗停手 rc=11" "11" "$rc"
 check_eq "停手時 DB 還在原位（新版寫的內容沒被搬走）" "mutated-by-new-binary" "$(cat "$DAEMON_DB")"
-check_eq "停手時 binary 還是新版的（沒換回舊的）" "new-binary" "$(cat "$AGM_REPO/target/release/agents-managerd-go")"
+check_eq "停手時 binary 還是新版的（沒換回舊的）" "new-binary" "$(tail -1 "$AGM_DIR/started-binary.log")"
 check "log 講明另存失敗停手" "無法把升版後的 DB 另存保留，已停手" "$SWAP_LOG"
 check_eq "last-attempt 是 rollback_failed" "rollback_failed" "$(last_attempt .outcome)"
 teardown
