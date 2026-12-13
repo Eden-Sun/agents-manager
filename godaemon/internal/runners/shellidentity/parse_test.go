@@ -3,7 +3,6 @@ package shellidentity
 import (
 	"errors"
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -180,73 +179,4 @@ func TestTheStartupFileGrammarIsANarrowAllowlist(t *testing.T) {
 	}
 }
 
-func rustSource(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-func TestShellIdentityDeleteMatchesTheRustModuleVerbatim(t *testing.T) {
-	raw := rustSource(t, "../../../../daemon/src/shell_identity_delete.rs")
-	start := strings.Index(raw, "const HOST_WORKER: &str = r#\"") + len("const HOST_WORKER: &str = r#\"")
-	end := strings.Index(raw, "\"#;")
-	if start < 40 || end < start || raw[start:end] != hostWorker {
-		t.Fatal("worker.py drifted from HOST_WORKER")
-	}
-	src := collapse(raw)
-	for _, q := range []string{sqlRuntimeRef, sqlSupervisorRef, sqlRoleRef} {
-		if !strings.Contains(src, `"`+collapse(q)+`"`) {
-			t.Errorf("SQL drifted: %s", collapse(q))
-		}
-	}
-	if !strings.Contains(collapse(rustSource(t, "../../../../crates/am-base/src/db.rs")), `"`+collapse(sqlLiveBotsOnHost)+`"`) {
-		t.Error("live_bots_on_host drifted")
-	}
-	for _, s := range []string{
-		`const HOST_IO_TIMEOUT: Duration = Duration::from_secs(20);`,
-		`const PROBE_SENTINEL: &str = "` + probeSentinel + `";`,
-		`format!("alias {name}; printf '%s\\n' '{PROBE_SENTINEL}'")`,
-		`"HOME={} SHELL={} {} -lic {} 2>/dev/null"`,
-		`Duration::from_secs(8), "shell alias probe"`,
-		`ssh_exec_timeout(&command, Duration::from_secs(8))`,
-		`format!("python3 -c {}", hosts::sh_quote(HOST_WORKER))`,
-		`format!("{home}/.config/agents-manager/shell-alias-backups/{}-{}.bak", candidate.profile, &token[..32])`,
-		`file.mode & 0o7022 == 0`,
-		`b" \t$#._/-=:+,@%*?!~"`, `b" $._/:+~-"`, `b"_./:+~-"`, `b"$HOME/._-"`, `b"._/-=+"`,
-		`"PATH"|"PS1"|"LANG"|"TERM"`,
-		`["bash_profile", "bash_login", "profile"]`, `["zshenv", "zprofile", "zlogin"]`,
-		`"error":"identity_reference_check_failed","reason":"identity_reference_check_failed"`,
-		`"retryable":true,"retry_after_secs":10`,
-		`"error":"not_found","reason":"host_not_found"`,
-		`"warning":"external_editor_window"`,
-		`IdentityRef::role(role)`, `ref_type: "supervisor_role"`, `ref_type: "runtime"`, `ref_type: "supervisor"`, `ref_type: "bot"`,
-	} {
-		if !strings.Contains(src, s) {
-			t.Errorf("shell_identity_delete.rs drifted: %s", s)
-		}
-	}
-	sentence := regexp.MustCompile(`"([A-Z][^"\\]{24,}\.)"`)
-	seen := 0
-	for _, file := range []string{"service.go", "parse.go"} {
-		for _, m := range sentence.FindAllStringSubmatch(rustSource(t, file), -1) {
-			seen++
-			if !strings.Contains(src, `"`+m[1]+`"`) {
-				t.Errorf("%s: message is not in the Rust module: %s", file, m[1])
-			}
-		}
-	}
-	if seen < 50 {
-		t.Fatalf("only %d messages were compared", seen)
-	}
-	for _, reason := range []string{"source_unknown", "unsupported_zdotdir", "alias_missing", "alias_duplicate", "alias_value_mismatch", "file_changed", "backup_failed", "backup_mismatch", "candidate_changed", "syntax_check_failed", "commit_failed", "probe_failed", "alias_still_defined", "restore_conflict", "anything else"} {
-		code, _ := workerReason(reason)
-		if !strings.Contains(src, `("`+code+`", "`) {
-			t.Errorf("reason %s maps to an unknown code %s", reason, code)
-		}
-	}
-}

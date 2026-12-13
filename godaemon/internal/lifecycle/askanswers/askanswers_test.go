@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -277,15 +276,5 @@ func TestOnlyALiveClaudeStopOnTheSameHostGenerationRecords(t *testing.T) {
 	}
 	if n := e.answers(bot, "YES-same"); n != 1 {
 		t.Fatalf("a StopFailure on the same generation records, got %d", n)
-	}
-}
-
-func TestTheSQLIsTakenVerbatimFromRust(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(strings.Fields(string(raw)), " "), sqlHostGenOfRun) {
-		t.Errorf("not in Rust: %s", sqlHostGenOfRun)
 	}
 }

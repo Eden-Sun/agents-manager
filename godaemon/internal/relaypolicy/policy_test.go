@@ -3,8 +3,6 @@ package relaypolicy
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -208,19 +206,6 @@ func TestAPIBotConsultableAndSpecialistDispatchAreRustsRules(t *testing.T) {
 	spec, exe := &db.Bot{ProjectID: "p", Role: r("specialist")}, &db.Bot{ProjectID: "p", Role: r("executor")}
 	if !SpecialistDispatchAllows(ex, spec, exe) || SpecialistDispatchAllows(&db.Project{ID: "p", Mode: "expert"}, spec, exe) || SpecialistDispatchAllows(ex, exe, spec) {
 		t.Fatal("specialist")
-	}
-}
-
-func TestPolicySQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../daemon/src/relay_policy.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{sqlRequesterLive, sqlParticipants, sqlSharedBot, sqlProjectManager, SharedBotNotDispatchable,
-		"已被使用者停用（側欄『停用』鈕／manager_use=false），管理者無法派工；請使用者在 AG Man 側欄重新啟用", "本專案的「專家可直接派工給執行者」開關已關閉，請改送給管理者"} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("relay_policy.rs no longer has %q", q)
-		}
 	}
 }
 

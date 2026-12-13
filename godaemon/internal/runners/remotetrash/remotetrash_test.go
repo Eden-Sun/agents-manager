@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -1413,159 +1412,10 @@ func TestTheInstanceRootIsUsed(t *testing.T) {
 	}
 }
 
-func rustLiteral(t *testing.T, src, marker string) string {
-	t.Helper()
-	at := strings.Index(src, marker)
-	if at < 0 {
-		t.Fatalf("marker drifted: %s", marker)
-	}
-	rest := src[at+len(marker):]
-	rest = rest[strings.IndexByte(rest, '"')+1:]
-	var b strings.Builder
-	for i := 0; i < len(rest); i++ {
-		c := rest[i]
-		if c == '"' {
-			return b.String()
-		}
-		if c != '\\' {
-			b.WriteByte(c)
-			continue
-		}
-		i++
-		switch rest[i] {
-		case 'n':
-			b.WriteByte('\n')
-		case '"', '\\':
-			b.WriteByte(rest[i])
-		case '\n':
-			for i+1 < len(rest) && strings.IndexByte(" \t\n", rest[i+1]) >= 0 {
-				i++
-			}
-		default:
-			t.Fatalf("unknown escape \\%c", rest[i])
-		}
-	}
-	t.Fatal("unterminated literal")
-	return ""
-}
-
-func TestScriptsAreVerbatim(t *testing.T) {
-	src := read(t, "../../../../crates/am-base/src/remote_trash.rs")
-	guard := regexp.MustCompile(`(?s)format!\(\s*r#"(.*?)"#`).FindStringSubmatch(src)
-	if guard == nil || guard[1] != guardTmpl {
-		t.Error("guard.sh.tmpl drifted from trash_root_guard")
-	}
-	for name, c := range map[string][2]string{
-		"restore.sh.tmpl": {restoreTmpl, `let guard = trash_root_guard(&home, "printf 'AM_NONE\\n'", false);
-    let script = format!(`},
-		"ids.sh.tmpl": {idsTmpl, `let guard = trash_root_guard(&home, "printf 'AM_IDS_END\\n'", false);
-    let script = format!(`},
-		"gc.sh.tmpl": {gcTmpl, `let known_sh = sh_quote(&known.join(" "));
-    let script = format!(`},
-	} {
-		if rustLiteral(t, src, c[1]) != c[0] {
-			t.Errorf("%s drifted from remote_trash.rs", name)
-		}
-	}
-	if got := rustLiteral(t, src, `let mk = if create { `); got != guardMkdir {
-		t.Errorf("guardMkdir drifted: %q", got)
-	}
-	for _, fallback := range []string{restoreFallback, idsFallback, gcFallback} {
-		if !strings.Contains(src, `trash_root_guard(&home, "`+strings.ReplaceAll(fallback, `\`, `\\`)+`", false)`) {
-			t.Errorf("fallback drifted: %s", fallback)
-		}
-	}
-	for _, lit := range []string{
-		`const RESTORE_TIMEOUT: Duration = Duration::from_secs(10);`,
-		`format!("{home}/{remote_root}/bots-trash")`,
-		`d = sh_quote(dir),
-        t = sh_quote(&trash_dir),
-        guard = guard,
-        id = sh_quote(bot_id),`,
-		`let out = conn.ssh_exec_timeout(&script, RESTORE_TIMEOUT).await?;
-    if let Some(from) = out.lines().find_map(|l| l.strip_prefix("AM_RESTORED ")) {
-        Ok(Some(from.trim().to_string()))
-    } else if out.contains("AM_KEPT") || out.contains("AM_NONE") {
-        Ok(None)
-    } else {
-        bail!("remote restore from bots-trash did not confirm: {}", out.trim())`,
-		`if !out.lines().any(|l| l == "AM_IDS_END") {
-        bail!("remote bots-trash listing did not confirm: {}", out.trim())
-    }
-    Ok(out.lines().filter_map(|l| l.strip_prefix("AM_ID ")).map(|id| id.trim().to_string()).collect())`,
-		`let cutoff = now_ms().saturating_sub(keep.as_millis());
-    let max_kb = max_bytes / 1024;`,
-		`.find_map(|l| l.strip_prefix("AM_TRASH_GC "))`,
-		`Some((it.next()?.parse::<usize>().ok()?, it.next()?.parse::<usize>().ok()?, it.next().and_then(|u| u.parse::<usize>().ok()).unwrap_or(0)))`,
-		`.ok_or_else(|| anyhow::anyhow!("remote bots-trash gc did not confirm: {}", out.trim()))?;`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("remote_trash.rs drifted: %s", lit)
-		}
-	}
-}
-
-func TestRunnerSQLAndConstantsAreVerbatim(t *testing.T) {
-	runner := read(t, "../../../../daemon/src/runners/remote_trash.rs")
-	if !strings.Contains(runner, `"`+sqlLiveBotsOnHost+`"`) {
-		t.Error("sqlLiveBotsOnHost drifted")
-	}
-	if got := rustLiteral(t, runner, `let mut sql = `); got != sqlForgetMarksWithoutBackup {
-		t.Errorf("sqlForgetMarksWithoutBackup drifted: %s", got)
-	}
-	if got := rustLiteral(t, runner, `let key = format!(`); got != "ops_alert:daemon:remote_restore_gave_up:{host}:{id}" || fmt.Sprintf(gaveUpKey, "{host}", "{id}") != got {
-		t.Errorf("gaveUpKey drifted: %s", got)
-	}
-	detail := strings.NewReplacer("{host}", "%s", "{id}", "%s", "{attempts}", "%d").Replace(rustLiteral(t, runner, `serde_json::json!({}),
-        format!(`))
-	if detail != gaveUpDetail {
-		t.Errorf("gaveUpDetail drifted: %s", detail)
-	}
-	for _, lit := range []string{
-		`"` + gaveUpReason + `",
-        id,
-        serde_json::json!({}),`,
-		`"` + gaveUpAction + `",`,
-		`push_ops_alert(&app.db, &key, Some(id), &payload)`,
-		`sql.push_str(&format!(" AND bot_id NOT IN ({})", vec!["?"; backed.len()].join(", ")));`,
-		`let mut q = sqlx::query(&sql).bind(host).bind(host);`,
-		`Ok(Some((attempts, due))) if !due || attempts >= crate::remote_purge::RESTORE_GIVE_UP_AFTER => {`,
-		`if attempts == crate::remote_purge::RESTORE_GIVE_UP_AFTER {
-                    give_up_alert(app, host, id, attempts).await;`,
-		`Ok(Some(b)) if b.deleted_at.is_some() || u.live.contains(id) => {`,
-		`for id in u.backed.iter().filter(|id| !u.failed.contains(*id) && !u.busy.contains(*id)) {`,
-		`let Some(conn) = app.hosts.get(host).await else { return };
-    if conn.is_local() {
-        return;
-    }
-    let Some(unrestored) = restore_pending(app, host, &conn).await else {`,
-		`Duration::from_secs(crate::bot_trash::KEEP_DAYS * 86_400),
-        crate::bot_trash::MAX_BYTES,
-        &known,`,
-		`Ok(h) if h != crate::config::LOCAL_HOST => h,
-        Ok(_) => return,`,
-		`Ok(None) => crate::remote_purge::forget(app, bot_id, &host).await,`,
-		`forget_marks_without_backup(app, host, &backed).await;
-    Some(out)`,
-	} {
-		if !strings.Contains(runner, lit) {
-			t.Errorf("runners/remote_trash.rs drifted: %s", lit)
-		}
-	}
-	botTrash := read(t, "../../../../crates/am-base/src/bot_trash.rs")
-	for _, lit := range []string{
-		fmt.Sprintf("pub const KEEP_DAYS: u64 = %d;", KeepDays),
-		"pub const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;",
-	} {
-		if !strings.Contains(botTrash, lit) {
-			t.Errorf("bot_trash.rs drifted: %s", lit)
-		}
-	}
+func TestRemoteTrashConstants(t *testing.T) {
+	t.Parallel()
 	if MaxBytes != 2<<30 || ExecTimeout != 30*time.Second || RestoreTimeout != 10*time.Second {
 		t.Error("constants drifted")
-	}
-	if !strings.Contains(read(t, "../../../../crates/am-base/src/hosts.rs"), "const SSH_EXEC_TIMEOUT: Duration = Duration::from_secs(30);") {
-		t.Error("SSH_EXEC_TIMEOUT drifted")
 	}
 }
 

@@ -75,7 +75,7 @@ func parityService(t *testing.T, model TriageModel, seed string) *Service {
 func paritySeed(t *testing.T, s *Service, version, md string) []triageledger.Entry {
 	t.Helper()
 	if md == "" {
-		raw, err := os.ReadFile("../../../crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md")
+		raw, err := os.ReadFile("testdata/claude_2.1.276-278.md")
 		if err != nil {
 			t.Fatal(err)
 		}

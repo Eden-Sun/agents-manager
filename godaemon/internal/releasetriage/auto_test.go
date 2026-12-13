@@ -24,7 +24,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
 
-const s8Fixture = "../../../crates/am-base/src/release_triage/fixtures/claude_2.1.276-278.md"
+const s8Fixture = "testdata/claude_2.1.276-278.md"
 
 const s8TaskFile = "../../../scripts/ops/release-triage-task.md"
 

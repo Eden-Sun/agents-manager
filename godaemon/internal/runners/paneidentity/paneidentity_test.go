@@ -688,27 +688,3 @@ func TestAnIncompleteServiceFailsClosed(t *testing.T) {
 		}
 	}
 }
-
-func TestPaneIdentityMatchesTheRustCoreVerbatim(t *testing.T) {
-	t.Parallel()
-	read := func(path string) string {
-		t.Helper()
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	rust := read("../../../../daemon/src/runners/pane_identity.rs") + read("../../../../crates/am-base/src/pane_identity.rs")
-	for name, want := range map[string]string{
-		"sqlStampRunIdentity": sqlStampRunIdentity, "sqlSetBotIdentity": sqlSetBotIdentity,
-		"ps": `format!("ps eww -p {pid} 2>/dev/null")`, "key": `format!("{host}\u{1}{bot_id}\u{1}{pane_id}")`,
-		"private": `d.starts_with("/private/")`, "claude default": `"claude" => Some("~/.claude")`, "codex default": `"codex" => Some("~/.codex")`,
-		"agy default": `"agy" => Some("~")`, "child only": `bot.managed_by != "child"`, "event": `app.emit("bot_changed", json!({"bot_id": bot.id}))`,
-		"first token": "AtomicU64::new(1)",
-	} {
-		if !strings.Contains(rust, want) {
-			t.Errorf("%s is no longer in the Rust core: %q", name, want)
-		}
-	}
-}

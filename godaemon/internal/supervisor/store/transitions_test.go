@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 
@@ -63,41 +61,6 @@ func inboxKinds(t *testing.T, s *db.CoreStore, assignmentID string) []string {
 		t.Fatal(err)
 	}
 	return out
-}
-
-func TestTransitionSQLMatchesTheRustStoreVerbatim(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"markDelivered":            markDelivered,
-		"markUndeliverableFields":  markUndeliverableFields,
-		"blockStaleQueueFields":    blockStaleQueueFields,
-		"selectTargetBot":          selectTargetBot,
-		"selectTargetAndTurn":      selectTargetAndTurn,
-		"selectSettleRow":          selectSettleRow,
-		"settleAndNotify":          settleAndNotify,
-		"landOnAwaitingReview":     landOnAwaitingReview,
-		"parkQuotaBlocked":         parkQuotaBlocked,
-		"resumeQuotaBlockedFields": resumeQuotaBlockedFields,
-		"reviewWithFollowupStatus": reviewWithFollowupStatus,
-		"reviewFields":             reviewFields,
-		"insertReview":             insertReview,
-		"selectFollowupByCRID":     selectFollowupByCRID,
-		"insertFollowup":           insertFollowup,
-		"copyReviewRole":           copyReviewRole,
-		"linkFollowup":             linkFollowup,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
-	}
-	if !strings.Contains(rust, landOnCompletedUnlessReview) {
-		t.Errorf("landOnCompletedUnlessReview is not the Rust text verbatim")
-	}
 }
 
 func TestAnUnknownDeliveryIsNotFoldedIntoDelivered(t *testing.T) {

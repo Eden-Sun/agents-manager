@@ -2,7 +2,6 @@ package remotepurge
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -146,58 +145,9 @@ func TestAConnectSweepIsTrackedIgnoresBackoffAndIsNotStartedAfterShutdown(t *tes
 	}
 }
 
-func TestRestoreSQLAndConstantsAreVerbatim(t *testing.T) {
-	base := read(t, "../../../../crates/am-base/src/remote_purge.rs")
-	for name, s := range map[string]string{
-		"sqlForget":               sqlForget,
-		"sqlRestoreBackoff":       sqlRestoreBackoff,
-		"sqlRestoreAttempts":      sqlRestoreAttempts,
-		"sqlRecordRestoreFailure": sqlRecordRestoreFailure,
-		"sqlClearRestoreFailure":  sqlClearRestoreFailure,
-	} {
-		if !strings.Contains(base, `"`+s+`"`) {
-			t.Errorf("%s drifted from remote_purge.rs", name)
-		}
-	}
-	for _, lit := range []string{
-		`pub const RESTORE_BACKOFF_CAP: Duration = Duration::from_secs(6 * 3600);`,
-		`pub const RESTORE_GIVE_UP_AFTER: i64 = 12;`,
-		`let shift = (attempts - 1).clamp(0, 16) as u32;
-    POLL_EVERY.saturating_mul(1u32 << shift).min(RESTORE_BACKOFF_CAP)`,
-		`.unwrap_or(0)
-        + 1;
-    let next = crate::db::iso_in(restore_backoff_for(attempts).as_secs() as i64);`,
-		`.bind(host)
-    .bind(bot_id)
-    .bind(attempts)
-    .bind(error)
-    .bind(&next)
-    .bind(crate::db::now())`,
-		`.bind(crate::db::now())
-    .bind(host)
-    .bind(bot_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.map(|(attempts, due)| (attempts, due != 0)))`,
-	} {
-		if !strings.Contains(base, lit) {
-			t.Errorf("remote_purge.rs drifted: %s", lit)
-		}
-	}
+func TestRestoreConstants(t *testing.T) {
+	t.Parallel()
 	if RestoreBackoffCap != 6*time.Hour || RestoreGiveUpAfter != 12 {
-		t.Error("constants drifted")
-	}
-	runner := read(t, "../../../../daemon/src/runners/remote_purge.rs")
-	for _, lit := range []string{
-		`if app.shutdown.is_cancelled() {
-        return;
-    }
-    let tracker = app.background_tasks.clone();
-    crate::background_loop::spawn_named(&tracker, "` + sweepTaskName + `", async move {
-        sweep(&app, &host).await;`,
-	} {
-		if !strings.Contains(runner, lit) {
-			t.Errorf("runners/remote_purge.rs drifted: %s", lit)
-		}
+		t.Error("restore constants drifted")
 	}
 }

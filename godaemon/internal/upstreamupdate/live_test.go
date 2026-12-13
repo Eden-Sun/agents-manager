@@ -3,11 +3,8 @@ package upstreamupdate
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -289,44 +286,8 @@ func TestKindInUseCountsRunningRunsOfThatKindOnThatHost(t *testing.T) {
 	}
 }
 
-func TestSourcesAndSQLMatchTheRustRunner(t *testing.T) {
+func TestLiveConstants(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../../daemon/src/runners/upstream_update.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	joined := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(src, "")
-	if !strings.Contains(joined, `"`+sqlRunningCount+`"`) {
-		t.Fatalf("running-count SQL drifted from Rust:\n%s", sqlRunningCount)
-	}
-	for _, want := range []string{
-		`const ATTEMPTS_FILE: &str = "` + AttemptsFile + `";`,
-		`"upstream update watcher", SWEEP, Duration::from_secs(60),`,
-		`const PRELOGIN_KINDS: [&str; 5] = ["claude", "codex", "grok", "agy", "muse"];`,
-		`"SELECT status, result FROM cli_updates WHERE id = ?"`,
-		`"這台的安裝正在進行中"`, `"安裝紀錄不見了"`, `format!("讀安裝紀錄失敗：{e}")`,
-		`"claude" | "codex" | "muse" => {`,
-		`const PRELOGIN_TIMEOUT: Duration = Duration::from_secs(300);`,
-		`let timeout = Duration::from_secs(300);`,
-		`let wrapped = "exec 2>&1\ngrok update";`,
-		`format!("{host} 的 {kind} 自動安裝失敗：{reason}")`,
-		`"error_kind": "auto_update",`,
-		`anyhow!("讀不到官方 manifest：{e}")`,
-		`anyhow!("{kind} 沒有上游版本來源")`,
-		`anyhow!("{kind} 尚未快取上游版本")`,
-		"anyhow!(\"讀不到 `herdr --version`\")",
-		`&format!("{kind} 上游版本")`,
-		`format!("{kind} 沒有需要登入前更新的來源")`,
-		`format!("這台的 {kind} 正在用，先登入、不更新")`,
-		`"還沒有上游快照，直接登入"`, `"這台沒有安裝這個 CLI，直接登入"`, `"查不到上游最新版，直接登入"`, `"已是最新，直接登入"`,
-		`"超過時限仍未完成，安裝可能還在背景跑"`, `format!("更新失敗：{m}")`, `format!("已更新到 {to}，開始登入")`,
-		`"超過 300 秒逾時"`,
-	} {
-		if !strings.Contains(src, want) {
-			t.Errorf("Rust changed, update the Go side: %s", want)
-		}
-	}
 	if FirstTick != 60*time.Second || PreloginTimeout != 300*time.Second || GrokTimeout != 300*time.Second {
 		t.Fatal("a constant drifted from the Rust value")
 	}

@@ -3,7 +3,6 @@ package bgjobsobs
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -100,7 +99,7 @@ func TestRefreshOnlyReadsRunningSupportedKindsWithAPane(t *testing.T) {
 
 func TestOnlyClaudeSubtractsResidentServices(t *testing.T) {
 	d, _, svc := fixture()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "crates", "am-lifecycle", "src", "lifecycle", "fixtures", "codex-0.157-background-working-bg.txt"))
+	raw, err := os.ReadFile("testdata/codex-0.157-background-working-bg.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

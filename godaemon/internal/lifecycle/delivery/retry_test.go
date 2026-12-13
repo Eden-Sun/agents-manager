@@ -2,23 +2,11 @@ package delivery
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
-
-const rustFixtures = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/"
-
-func rustFixture(t *testing.T, name string) string {
-	t.Helper()
-	b, err := os.ReadFile(rustFixtures + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
 
 const codexCompletionDraft = "這是隔離的測試，請只回覆測試字樣。\n第二行測試派工輸入框。\n第三行應完整保留 $AM_OUTBOX"
 const codexCompletionDraftScreen = "› 這是隔離的測試，請只回覆測試字樣。\n  第二行測試派工輸入框。\n  第三行應完整保留 $AM_OUTBOX\n\n  GPT-6.2-Sol default · /tmp/am-codex-popup\n"
@@ -111,8 +99,8 @@ func TestAgyLeadingQuestionMarkIsPastedAloneAndTheTextIsUnchanged(t *testing.T) 
 }
 
 func TestALongCodexDraftGetsExactlyOneRetryPressWhenTheFirstEnterDidNotTake(t *testing.T) {
-	screen := rustFixture(t, "codex-synthetic-long-draft.txt")
-	text := strings.TrimRight(rustFixture(t, "codex-synthetic-long-draft.expected.txt"), "\n")
+	screen := fixture(t, "codex-synthetic-long-draft.txt")
+	text := strings.TrimRight(fixture(t, "codex-synthetic-long-draft.expected.txt"), "\n")
 	eq(t, mayPress("codex", screen, text, false, false), true, "first Enter did not take")
 	eq(t, mayPress("codex", screen, text, false, true), false, "already pressed again")
 	eq(t, mayPress("codex", screen, text, true, false), false, "evidence already grew")
@@ -128,12 +116,12 @@ func TestADigitLedClaudeMessageWaitsWhileTheFeedbackSurveyIsOpen(t *testing.T) {
 }
 
 func TestAHistoryPromptOrATruncatedOrMenuFrameNeverGetsARetryPress(t *testing.T) {
-	long := rustFixture(t, "codex-synthetic-long-draft.txt")
-	text := strings.TrimRight(rustFixture(t, "codex-synthetic-long-draft.expected.txt"), "\n")
+	long := fixture(t, "codex-synthetic-long-draft.txt")
+	text := strings.TrimRight(fixture(t, "codex-synthetic-long-draft.expected.txt"), "\n")
 	eq(t, mayPress("codex", "› 舊問題\n• 舊回覆\n", "舊問題", false, false), false, "history prompt")
 	truncated := strings.Join(rustLines(long)[:12], "\n")
 	eq(t, mayPress("codex", truncated, text, false, false), false, "truncated")
-	eq(t, mayPress("codex", rustFixture(t, "codex-0.169.1-hooks-review.txt"), text, false, false), false, "menu")
+	eq(t, mayPress("codex", fixture(t, "codex-0.169.1-hooks-review.txt"), text, false, false), false, "menu")
 }
 
 func TestMacosLocalANumberedChoiceIsNotAComposerDraft(t *testing.T) {

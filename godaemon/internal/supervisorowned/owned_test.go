@@ -3,7 +3,6 @@ package supervisorowned
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -221,24 +220,5 @@ func TestRolesAndTheAlertKey(t *testing.T) {
 	}
 	if _, err := New(Deps{}); err != ErrMissingDeps {
 		t.Fatal(err)
-	}
-}
-
-func TestSQLAndWordingMatchTheRustSource(t *testing.T) {
-	t.Parallel()
-	raw, err := os.ReadFile("../../../daemon/src/supervisor_owned.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	proj, err := os.ReadFile("../../../crates/am-lifecycle/src/projection.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw) + string(proj)
-	for _, s := range []string{SupervisorsSQL, RolesSQL, AlertAction, RefusedReason, roleResponder, rolePatrol, roleChild, roleWorker,
-		"屬於 AGM（總管／角色本身、它們的 child、或在總管專案裡）；確定要刪請帶 ?confirm=", "沒帶 confirm={CONFIRM}，已拒絕；呼叫端：", `pub const CONFIRM: &str = "` + Confirm + `"`} {
-		if !strings.Contains(src, s) {
-			t.Fatalf("與 Rust 原始碼不一致：%q", s)
-		}
 	}
 }

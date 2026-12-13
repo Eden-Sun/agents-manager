@@ -10,7 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-const fixtureDir = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/"
+const fixtureDir = "testdata/"
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()

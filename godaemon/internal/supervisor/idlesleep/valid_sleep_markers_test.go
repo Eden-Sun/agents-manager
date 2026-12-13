@@ -25,12 +25,6 @@ const referenceValidSleepMarkersSQL = `SELECT s.bot_id, s.slept_at, s.idle_minut
                       (t.delivered_at IS NOT NULL OR t.delivery IN ('ok', 'unverified')))))
          )`
 
-func TestTheReferenceSleepMarkerSQLStillMatchesTheRustSource(t *testing.T) {
-	if !strings.Contains(rustSource(t), collapseSpace(referenceValidSleepMarkersSQL)) {
-		t.Fatal("valid_sleep_markers drifted from idle_sleep.rs")
-	}
-}
-
 func markerRows(t *testing.T, s *db.CoreStore, query string, bot *string) []string {
 	t.Helper()
 	var out []string

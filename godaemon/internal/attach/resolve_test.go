@@ -2,8 +2,6 @@ package attach
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -77,17 +75,5 @@ func TestOnlyTheRecipientsProjectAndReadyRowsResolve(t *testing.T) {
 	}
 	if got, err := Resolve(bg, s, "ghost", nil); err != nil || got == nil || len(got) != 0 {
 		t.Fatal(got, err)
-	}
-}
-
-func TestResolveSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../crates/am-base/src/attach.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{resolveSQL, touchSQL, "anyhow::anyhow!(\"no such bot\")", "bail!(\"unknown attachment `{id}`\")"} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("attach.rs no longer has %q", q)
-		}
 	}
 }

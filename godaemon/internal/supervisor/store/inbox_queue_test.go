@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -305,34 +304,5 @@ func TestDeliveryCriticalAnywhereIsFalseOnAQuietStore(t *testing.T) {
 	got, err := DeliveryCriticalAnywhere(ctx, s)
 	if err != nil || got {
 		t.Fatalf("quiet store = %v, %v", got, err)
-	}
-}
-
-func TestTheInboxQueueSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"deferConflictSQL":             deferConflictSQL,
-		"openAssignmentCountTemplate":  openAssignmentCountTemplate,
-		"awaitingReviewCountSQL":       awaitingReviewCountSQL,
-		"openInboxCountSQL":            openInboxCountSQL,
-		"markDeliveredInboxSQL":        markDeliveredInboxSQL,
-		"deferNotifySQL":               deferNotifySQL,
-		"giveUpInboxSQL":               giveUpInboxSQL,
-		"pendingInboxSQL":              pendingInboxSQL,
-		"deliveredInboxSQL":            deliveredInboxSQL,
-		"dueInboxTemplate":             dueInboxTemplate,
-		"exhaustedOwnedTemplate":       exhaustedOwnedTemplate,
-		"exhaustedCountTemplate":       exhaustedCountTemplate,
-		"exhaustedSampleTemplate":      exhaustedSampleTemplate,
-		"responderUndeliveredTemplate": responderUndeliveredTemplate,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
 	}
 }

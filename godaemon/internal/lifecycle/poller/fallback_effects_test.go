@@ -103,7 +103,7 @@ func TestAScrapedCodexReplyDoesNotClearTheLimitHit(t *testing.T) {
 }
 
 func TestATurnPausedAtANumberedMenuIsNotClosedAndTheMenuIsNotStored(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/fixtures/claude-2.1.281-session-paused.txt")
+	raw, err := os.ReadFile("testdata/claude-2.1.281-session-paused.txt")
 	if err != nil {
 		t.Fatal(err)
 	}

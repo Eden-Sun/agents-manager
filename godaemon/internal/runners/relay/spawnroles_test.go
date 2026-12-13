@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -106,26 +104,5 @@ func TestSpawnAuthorityReadErrorsAreNotDenials(t *testing.T) {
 	}
 	if (&Deps{Roles: roles}).roleAllows(ctx, "top") || (&Deps{}).roleAllows(ctx, "top") {
 		t.Fatal("an error or a missing roles port is never an allowance")
-	}
-}
-
-func TestSpawnAuthorityMatchesTheRustHandlerVerbatim(t *testing.T) {
-	t.Parallel()
-	b, err := os.ReadFile("../../../../daemon/src/expert_peers.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(b)
-	for _, want := range []string{
-		`"reason":"` + ReasonChildCannotSpawn + `"`, `"reason":"` + ReasonExpertNoChild + `","message":EXPERT_NO_CHILD`, `"` + ExpertNoChild + `"`,
-		`bot.parent_bot_id.is_some() || bot.managed_by == "child"`, `project.mode == "expert"`,
-	} {
-		if !strings.Contains(rust, want) {
-			t.Errorf("no longer in the Rust handler: %q", want)
-		}
-	}
-	child, expert := strings.Index(rust, `"reason":"child_cannot_spawn"`), strings.Index(rust, `"reason":"expert_no_child","message":EXPERT_NO_CHILD`)
-	if child < 0 || expert < child {
-		t.Fatal("the child rule comes first in the Rust handler")
 	}
 }

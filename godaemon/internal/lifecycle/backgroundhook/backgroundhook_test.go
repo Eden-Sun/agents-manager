@@ -18,7 +18,7 @@ import (
 
 func fixture(t *testing.T) map[string]any {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", "..", "crates", "am-lifecycle", "src", "lifecycle", "fixtures", "claude-2.1.287-stop-background-tasks.json")
+	path := filepath.Join("testdata", "claude-2.1.287-stop-background-tasks.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

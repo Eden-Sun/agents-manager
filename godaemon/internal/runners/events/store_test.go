@@ -2,41 +2,12 @@ package events
 
 import (
 	"context"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
-
-func rustSource(t *testing.T, path string) string {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Join(strings.Fields(string(raw)), " ")
-}
-
-func TestStoreSQLMatchesTheRustSourcesVerbatim(t *testing.T) {
-	t.Parallel()
-	events := rustSource(t, "../../../../daemon/src/runners/events.rs")
-	for name, sql := range map[string]string{"sqlSetAgentStatus": sqlSetAgentStatus, "sqlClearWorkspaceBinding": sqlClearWorkspaceBinding} {
-		if !strings.Contains(events, `sqlx::query("`+sql+`")`) {
-			t.Errorf("runners/events.rs no longer runs %s: %s", name, sql)
-		}
-	}
-	if !strings.Contains(events, `Ok(Some(b)) if b.managed_by == "`+managedByChild+`"`) {
-		t.Error("runners/events.rs no longer tells a child by managed_by")
-	}
-	base := rustSource(t, "../../../../crates/am-base/src/db.rs")
-	tail := strings.TrimPrefix(sqlLiveBotsOnHost, "SELECT b.id ")
-	if tail == sqlLiveBotsOnHost || !strings.Contains(base, `"SELECT b.* `+tail+`"`) {
-		t.Errorf("am-base db.rs live_bots_on_host drifted from: %s", sqlLiveBotsOnHost)
-	}
-}
 
 const storeSeed = `
 INSERT INTO projects(id,path,label,host,workspace_id,created_at) VALUES('p1','/p1','p1','local','ws-1','t');

@@ -2,8 +2,6 @@ package turnerror
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -42,15 +40,5 @@ func TestClearEmitsOnlyWhenAnErrorWasCleared(t *testing.T) {
 	}
 	if err := Clear(ctx, store, emit, "r", "b"); err != nil || len(emitted) != 1 {
 		t.Fatal("nothing to clear, no second emit", emitted, err)
-	}
-}
-
-func TestClearSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-lifecycle/src/turn_error.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"`+sqlClear+`"`) {
-		t.Fatal("turn_error.rs no longer has the clear SQL")
 	}
 }

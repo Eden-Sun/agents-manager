@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -566,36 +564,12 @@ func TestReplyQuoteParsesLikeSerde(t *testing.T) {
 	}
 }
 
-func rustFields(t *testing.T, src, name string) []string {
-	t.Helper()
-	_, body, ok := strings.Cut(src, "pub struct "+name+" {")
-	body, _, closed := strings.Cut(body, "\n}")
-	if !ok || !closed {
-		t.Fatalf("struct %s not found", name)
-	}
-	var out []string
-	skip := false
-	field := regexp.MustCompile(`^\s*(?:pub )?([a-z_]+):`)
-	for _, line := range strings.Split(body, "\n") {
-		if strings.Contains(line, "serde(skip_serializing)") {
-			skip = true
-		}
-		if m := field.FindStringSubmatch(line); m != nil {
-			if !skip {
-				out = append(out, m[1])
-			}
-			skip = false
-		}
-	}
-	return out
-}
-
-func TestWireShapesMatchTheRustStructs(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestWireShapesPinned(t *testing.T) {
 	goOnly := map[string]map[string]bool{"Turn": {"queue_class": true}}
+	want := map[string][]string{
+		"Turn":        {"id", "conversation_id", "run_id", "origin", "status", "delivery", "client_request_id", "native_session_id", "native_turn_id", "created_at", "completed_at", "delivery_verified", "auto_resend", "awaits_start", "awaits_idle", "start_error"},
+		"MessageWire": {"id", "conversation_id", "turn_id", "role", "content", "source", "incomplete", "terminal_snapshot", "attachments_json", "relay_from", "relay_unverified", "created_at", "updated_at", "rewound_at", "sent_via", "keep_warm", "reply_quote", "seq"},
+	}
 	for name, wire := range map[string]reflect.Type{"Turn": reflect.TypeFor[TurnWire](), "MessageWire": reflect.TypeFor[MessageWire]()} {
 		var got []string
 		for i := range wire.NumField() {
@@ -605,8 +579,8 @@ func TestWireShapesMatchTheRustStructs(t *testing.T) {
 			}
 			got = append(got, field)
 		}
-		if want := rustFields(t, string(src), name); !slices.Equal(got, want) {
-			t.Errorf("%s: Go %v, Rust %v", name, got, want)
+		if !slices.Equal(got, want[name]) {
+			t.Errorf("%s: Go %v, want %v", name, got, want[name])
 		}
 	}
 }

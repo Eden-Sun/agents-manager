@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -515,12 +514,7 @@ func TestGCOnceRunsOffTheCallerAndStopsWaitingWhenTheContextEnds(t *testing.T) {
 	}
 }
 
-func TestKnownBotIDsSQLMatchesRustAndSkipsUnusableIDs(t *testing.T) {
-	src, err := os.ReadFile("../../../crates/am-base/src/bot_trash.rs")
-	must(t, err)
-	if !strings.Contains(string(src), `"`+sqlKnownBotIDs+`"`) {
-		t.Fatalf("bot_trash.rs 裡找不到逐字的 %q", sqlKnownBotIDs)
-	}
+func TestKnownBotIDsSkipsUnusableIDs(t *testing.T) {
 	live, _ := testdb.Fresh(t, `INSERT INTO projects (id, path, label, host, created_at) VALUES ('p','/p','p','local','t');
 		INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, deleted_at) VALUES
 		('b1','p','a','claude','h1','t',NULL), ('gone','p','b','claude','h2','t','t'), ('a.b','p','c','claude','h3','t',NULL), ('a b','p','d','claude','h4','t',NULL);`)

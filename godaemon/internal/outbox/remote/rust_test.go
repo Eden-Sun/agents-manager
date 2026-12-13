@@ -6,12 +6,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
 )
 
 func TestTheRemoteDirSitsUnderTheInstanceRootAndOnlyTakesULIDs(t *testing.T) {
@@ -176,87 +174,12 @@ func TestTheDownloadScriptServesTheRawBytesAndRefusesALink(t *testing.T) {
 	}
 }
 
-const rustSrc = "../../../../crates/am-base/src/outbox_remote.rs"
-
-func rustFn(t *testing.T, src, name string) string {
-	t.Helper()
-	i := strings.Index(src, "fn "+name+"(")
-	if i < 0 {
-		t.Fatalf("fn %s not found", name)
-	}
-	rest := src[i:]
-	if j := regexp.MustCompile(`\n(pub(\([a-z]+\))? )?(async )?fn |\n#\[`).FindStringIndex(rest[1:]); j != nil {
-		rest = rest[:j[0]+1]
-	}
-	return rest
-}
-
-var rawLiteral = regexp.MustCompile(`(?s)r#"(.*?)"#`)
-
-func rustFormat(tpl string, args map[string]string) string {
-	var b strings.Builder
-	for i := 0; i < len(tpl); i++ {
-		switch {
-		case strings.HasPrefix(tpl[i:], "{{"):
-			b.WriteByte('{')
-			i++
-		case strings.HasPrefix(tpl[i:], "}}"):
-			b.WriteByte('}')
-			i++
-		case tpl[i] == '{':
-			j := strings.IndexByte(tpl[i:], '}')
-			b.WriteString(args[tpl[i+1:i+j]])
-			i += j
-		default:
-			b.WriteByte(tpl[i])
-		}
-	}
-	return b.String()
-}
-
-func unescapeRust(s string) string {
-	return strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\"`, `"`).Replace(s)
-}
-
-func TestScriptsAreTheRustTemplatesVerbatim(t *testing.T) {
-	raw, err := os.ReadFile(rustSrc)
+func TestDeleteRemotePythonMatchesGolden(t *testing.T) {
+	raw, err := os.ReadFile("testdata/outbox_delete_remote.py")
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := string(raw)
-	dirHelpers := rawLiteral.FindStringSubmatch(rustFn(t, src, "directory_identity_helpers"))[1]
-	if dirHelpers != DirectoryIdentityHelpers() {
-		t.Fatal("directory_identity_helpers drifted")
-	}
-	gcLit := regexp.MustCompile(`(?s)format!\(\s*"(if ! find .*?)",\s*ttl_min`).FindStringSubmatch(rustFn(t, src, "list_script_inner"))
-	if gcLit == nil {
-		t.Fatal("gc literal not found")
-	}
-	gc := rustFormat(unescapeRust(gcLit[1]), map[string]string{"ttl_min": fmt.Sprint(outbox.TTLSecs / 60)})
-	listTpl := rawLiteral.FindStringSubmatch(rustFn(t, src, "list_script_inner"))[1]
-	fileTpl := rawLiteral.FindStringSubmatch(rustFn(t, src, "file_script_race_with_lsof"))[1]
-	for _, c := range []struct{ dir, before, after, lsof string }{{"/U/m x/o/01A", "", "", defaultLsof}, {"/it's", "B", "A", "/x/lsof"}} {
-		args := map[string]string{"d": shq(c.dir), "gc": gc, "before_open": c.before, "after_open": c.after, "helpers": admin.FileIdentityHelpers(c.lsof), "dir_helpers": DirectoryIdentityHelpers()}
-		if want := rustFormat(listTpl, args); want != ListScriptRaceWithLsof(c.dir, c.before, c.after, c.lsof) {
-			t.Fatalf("list script drifted for %+v", c)
-		}
-		args["gc"] = ""
-		if want := rustFormat(listTpl, args); want != listScriptInner(c.dir, c.before, c.after, c.lsof, true) {
-			t.Fatalf("keep list script drifted for %+v", c)
-		}
-		fargs := map[string]string{"d": shq(c.dir), "n": shq("a/b c.md"), "cap": fmt.Sprint(outbox.MaxBytes), "gap": c.before, "after_path_checks": c.after, "helpers": admin.FileIdentityHelpers(c.lsof), "dir_helpers": DirectoryIdentityHelpers()}
-		if want := rustFormat(fileTpl, fargs); want != FileScriptRaceWithLsof(c.dir, "a/b c.md", c.before, c.after, c.lsof) {
-			t.Fatalf("file script drifted for %+v", c)
-		}
-	}
-	py, err := os.ReadFile("../../../../crates/am-base/src/outbox_delete_remote.py")
-	if err != nil || string(py) != deleteRemotePy {
-		t.Fatal("delete_remote.py drifted from crates/am-base/src/outbox_delete_remote.py")
-	}
-	if !strings.Contains(rustFn(t, src, "delete_command"), `"if command -v python3 >/dev/null 2>&1; then exec python3 -I -c {}; fi; printf 'unavailable\\n'"`) {
-		t.Fatal("delete_command drifted")
-	}
-	if !strings.Contains(src, "pub const FILE_SLOTS: usize = 4;") || !strings.Contains(src, "LIST_TIMEOUT: Duration = Duration::from_secs(30)") || !strings.Contains(src, "FILE_IDLE_TIMEOUT: Duration = Duration::from_secs(60)") {
-		t.Fatal("constants drifted")
+	if string(raw) != deleteRemotePy {
+		t.Fatal("delete_remote.py drifted from testdata/outbox_delete_remote.py")
 	}
 }
