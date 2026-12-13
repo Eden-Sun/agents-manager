@@ -21,7 +21,9 @@ type Migration struct {
 	Up            func(ctx context.Context, tx *sql.Tx) error
 }
 
-var Migrations = []Migration{}
+var Migrations = []Migration{
+	{Version: 125, Fingerprint: "b0c242674140928b", NoForeignKeys: true, Up: migrate125BotsKind},
+}
 
 var ErrTooOld = errors.New("資料庫 schema 比 Go 能升級的最低版本還舊")
 

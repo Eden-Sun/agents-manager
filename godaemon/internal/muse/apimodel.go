@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -42,11 +43,14 @@ func ForbiddenMetaModel(kind, model string) bool {
 		m = strings.TrimSpace(cut)
 	}
 	m = asciiLower(m)
+	if kind == "claude" {
+		return strings.HasPrefix(m, "muse-")
+	}
 	if m == "" || IsClaudeAPIModel(m) || IsAPIModel(m) {
 		return false
 	}
 	switch kind {
-	case "claude":
+	case kinds.MuseClaude:
 		return strings.HasPrefix(m, "muse-")
 	case Kind:
 		return strings.HasPrefix(m, "muse-") && strings.HasSuffix(m, "-api")
@@ -54,7 +58,10 @@ func ForbiddenMetaModel(kind, model string) bool {
 	return false
 }
 
-func ForbiddenMetaMessage(model string) string {
+func ForbiddenMetaMessage(kind, model string) string {
+	if kind == "claude" {
+		return "拒絕：原生 claude 不使用 Meta API 模型（" + strings.TrimSpace(model) + "）；請改用 kind muse-claude 建立 Muse (Claude) bot"
+	}
 	return "拒絕：走 Meta API 只允許 muse-ember-1.1（alias muse-ember-1.1-api）；其他 Meta 模型（" + strings.TrimSpace(model) + "）可能被計費，一律拒絕"
 }
 
@@ -64,7 +71,7 @@ func IsClaudeAPIModel(id string) bool {
 }
 
 func IsMetaClaudeBot(kind, model string) bool {
-	return kind == "claude" && IsClaudeAPIModel(model)
+	return kind == kinds.MuseClaude && IsClaudeAPIModel(model)
 }
 
 func ClaudeAPIConfigDir(home string) string {

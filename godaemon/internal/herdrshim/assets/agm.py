@@ -3518,7 +3518,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_role)
     s = sub.add_parser("hire", help="專家模式管理者：增聘同專案成員，自行決定 kind／model／effort（不自動啟動，之後 agm bot start）")
     s.add_argument("name")
-    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse"], help="新成員使用的 CLI kind（必填）")
+    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse", "muse-claude"], help="新成員使用的 CLI kind（必填）")
     s.add_argument("--model", help="新成員使用的模型")
     s.add_argument("--effort", help="新成員使用的推理強度")
     s.add_argument("--identity")

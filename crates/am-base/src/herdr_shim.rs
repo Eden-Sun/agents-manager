@@ -734,7 +734,7 @@ am_agent_start() {
     if [ "$_idset" = 1 ]; then
         _ik=${_kind:-${AM_KIND:-}}
         case "$_ik" in
-            claude) _idacct=CLAUDE_CONFIG_DIR ;;
+            claude | muse-claude) _idacct=CLAUDE_CONFIG_DIR ;;
             codex) _idacct=CODEX_HOME ;;
             grok) _idacct=GROK_HOME ;;
             agy) _idacct=HOME ;;
@@ -792,7 +792,7 @@ am_agent_start() {
             _stop=1
             set -- "$@" --model "$AM_MODEL"
             _child_model=$AM_MODEL
-            if [ -n "${AM_EFFORT:-}" ] && [ "$_has_effort" = 0 ] && [ "${AM_KIND:-}" = "claude" ]; then
+            if [ -n "${AM_EFFORT:-}" ] && [ "$_has_effort" = 0 ] && [ "${AM_KIND:-}" = "claude" ] || [ "${AM_KIND:-}" = "muse-claude" ]; then
                 if am_arg_ok "$AM_EFFORT"; then
                     set -- "$@" --effort "$AM_EFFORT"
                 else
@@ -929,7 +929,7 @@ am_agent_start() {
         am_spawn_abort
         exit 2
     fi
-    if [ "${_kind:-${AM_KIND:-}}" = "claude" ]; then
+    if [ "${_kind:-${AM_KIND:-}}" = "claude" ] || [ "${_kind:-${AM_KIND:-}}" = "muse-claude" ]; then
         _hd=""
         [ -z "$_idkv" ] || _hd=$(am_kv_get "$_idkv" CLAUDE_CONFIG_DIR)
         am_ensure_claude_hook "$_hd"

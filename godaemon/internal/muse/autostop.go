@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
@@ -58,7 +59,7 @@ func IsMetaAPIBot(kind string, model *string) bool {
 	if kind == Kind {
 		return IsAPIModel(*model)
 	}
-	if kind == "claude" {
+	if kind == kinds.MuseClaude {
 		return IsClaudeAPIModel(*model)
 	}
 	return false

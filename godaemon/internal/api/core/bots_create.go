@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -316,6 +317,10 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	} else {
 		model, remapped = remapModel(b.Kind, b.Model)
 	}
+	if b.Kind == kinds.MuseClaude && model == nil {
+		m := muse.APIModelID
+		model = &m
+	}
 	if restricted && model == nil {
 		m := rt.Creation.LatestOpus(ctx, identity)
 		model = &m
@@ -344,6 +349,10 @@ func createBot(ctx context.Context, rt *Runtime, pid string, b *newBotIn, shareF
 	var effort *string
 	if effortStr != "" {
 		effort = &effortStr
+	}
+	if b.Kind == kinds.MuseClaude && effort == nil {
+		e := "high"
+		effort = &e
 	}
 	if apiBot && effort == nil {
 		e := config.APIBotDefaultEffort

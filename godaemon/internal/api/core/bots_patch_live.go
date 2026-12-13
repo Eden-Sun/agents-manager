@@ -39,7 +39,7 @@ func liveFields(kind string, b *botPatch) []string {
 		if b.effortIn != nil && !extras("effort") {
 			return []string{"effort"}
 		}
-	case "claude", "agy":
+	case "claude", kinds.MuseClaude, "agy":
 		if b.model != nil && !extras("model") {
 			return []string{"model"}
 		}

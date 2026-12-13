@@ -38,7 +38,7 @@ func TestResolveClaudeAPIModelCoversBothAliases(t *testing.T) {
 		if got, api := ResolveClaudeAPIModel(alias); !api || got != real {
 			t.Fatalf("%s resolved to %q api=%v", alias, got, api)
 		}
-		if !IsClaudeAPIModel(alias) || !IsMetaClaudeBot("claude", alias) {
+		if !IsClaudeAPIModel(alias) || !IsMetaClaudeBot("muse-claude", alias) || IsMetaClaudeBot("claude", alias) {
 			t.Fatalf("%s must be a meta claude bot model", alias)
 		}
 	}
@@ -47,7 +47,7 @@ func TestResolveClaudeAPIModelCoversBothAliases(t *testing.T) {
 			t.Fatalf("%q must not resolve as a claude api alias", id)
 		}
 	}
-	if IsMetaClaudeBot("muse", APIModelID) || IsMetaClaudeBot("claude", "sonnet") {
+	if IsMetaClaudeBot("muse", APIModelID) || IsMetaClaudeBot("muse-claude", "sonnet") {
 		t.Fatal("meta claude bot requires kind claude and an api alias")
 	}
 	if got := ClaudeAPIConfigDir("/home/u/"); got != "/home/u/.claude-meta-api" {

@@ -10,7 +10,7 @@ import (
 
 func TestClaudeEnvUnsetLineMetaBot(t *testing.T) {
 	model := muse.APIModelID
-	line := claudeEnvUnsetLine(db.Bot{Kind: "claude", Model: &model})
+	line := claudeEnvUnsetLine(db.Bot{Kind: "muse-claude", Model: &model})
 	for _, bad := range muse.AnthropicBadEnvKeys {
 		if !strings.Contains(line, bad) {
 			t.Fatalf("meta line must unset %s: %q", bad, line)
@@ -25,14 +25,8 @@ func TestClaudeEnvUnsetLineMetaBot(t *testing.T) {
 
 func TestClaudeEnvUnsetLinePlanBotConditional(t *testing.T) {
 	model := "sonnet"
-	line := claudeEnvUnsetLine(db.Bot{Kind: "claude", Model: &model})
-	if !strings.HasPrefix(line, "if [ \"${ANTHROPIC_BASE_URL:-}\" = \""+muse.MetaAPIBaseURL+"\" ]") {
-		t.Fatalf("plan line must be conditional on our base URL: %q", line)
-	}
-	for _, k := range append(append([]string{}, muse.MetaClaudeEnvKeys...), muse.AnthropicBadEnvKeys...) {
-		if !strings.Contains(line, k) {
-			t.Fatalf("plan line must unset %s when ours: %q", k, line)
-		}
+	if got := claudeEnvUnsetLine(db.Bot{Kind: "claude", Model: &model}); got != "" {
+		t.Fatalf("native claude needs no unset line, got %q", got)
 	}
 	if got := claudeEnvUnsetLine(db.Bot{Kind: "codex"}); got != "" {
 		t.Fatalf("non-claude kinds need no line, got %q", got)

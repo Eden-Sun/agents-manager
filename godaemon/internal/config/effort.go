@@ -17,7 +17,7 @@ var (
 
 func EffortsForKind(kind string) []string {
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return claudeEffortList
 	case "grok":
 		return grokEffortList
