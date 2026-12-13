@@ -242,7 +242,7 @@ func selectIntTx(ctx context.Context, q db.CoreConn, stmt string, args ...any) (
 		return 0, sql.ErrNoRows
 	}
 	var v int64
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return 0, err
 	}
 	return v, rows.Err()

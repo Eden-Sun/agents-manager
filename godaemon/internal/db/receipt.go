@@ -94,7 +94,7 @@ func receiptFind(ctx context.Context, q CoreConn, session, turn string) (Receipt
 	ok, err := scanOne(ctx, q,
 		"SELECT session_id,bot_id,run_id,generation,revision,outcome,final_text FROM api_bot_join_receipts WHERE session_id=? AND turn_id=?",
 		[]any{session, turn},
-		strictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Generation, &r.Revision, &r.Outcome, &r.FinalText)...)
+		StrictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Generation, &r.Revision, &r.Outcome, &r.FinalText)...)
 	if err != nil || !ok {
 		return ReceiptRow{}, false, err
 	}
@@ -139,7 +139,7 @@ func ReceiptLoad(ctx context.Context, q CoreConn, k ReceiptKey) (ReceiptRow, boo
 	ok, err := scanOne(ctx, q,
 		"SELECT revision,outcome,final_text,state FROM api_bot_join_receipts WHERE session_id=? AND bot_id=? AND run_id=? AND turn_id=? AND generation=?",
 		[]any{k.Session, k.Bot, k.Run, k.Turn, k.Generation},
-		strictDests(&r.Revision, &r.Outcome, &r.FinalText, &r.State)...)
+		StrictDests(&r.Revision, &r.Outcome, &r.FinalText, &r.State)...)
 	if err != nil || !ok {
 		return ReceiptRow{}, false, err
 	}
@@ -162,7 +162,7 @@ func ReceiptStartupPage(ctx context.Context, q CoreConn, after *ReceiptCursor, l
 	var rows []ReceiptRow
 	for rs.Next() {
 		var r ReceiptRow
-		if err := rs.Scan(strictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Turn, &r.Key.Generation,
+		if err := rs.Scan(StrictDests(&r.Key.Session, &r.Key.Bot, &r.Key.Run, &r.Key.Turn, &r.Key.Generation,
 			&r.Revision, &r.Outcome, &r.FinalText, &r.State, &r.CreatedAt)...); err != nil {
 			return nil, nil, err
 		}

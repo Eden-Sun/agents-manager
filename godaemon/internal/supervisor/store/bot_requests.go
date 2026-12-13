@@ -62,7 +62,7 @@ func LookupBot(ctx context.Context, q db.CoreConn, id string) (BotRecord, bool, 
 	}
 	var b BotRecord
 	var deleted sql.NullString
-	if err := rows.Scan(&b.ID, &b.Name, &b.HookToken, &deleted); err != nil {
+	if err := rows.Scan(db.StrictDests(&b.ID, &b.Name, &b.HookToken, &deleted)...); err != nil {
 		return BotRecord{}, false, fmt.Errorf("scan bots：%w", err)
 	}
 	b.Deleted = deleted.Valid
@@ -85,7 +85,7 @@ func InboxEventByEventKey(ctx context.Context, q db.CoreConn, supervisorID, even
 		return InboxEventByKey{}, fmt.Errorf("supervisor_inbox event_key %q not found", eventKey)
 	}
 	var e InboxEventByKey
-	if err := rows.Scan(&e.ID, &e.PayloadJSON, &e.State); err != nil {
+	if err := rows.Scan(db.StrictDests(&e.ID, &e.PayloadJSON, &e.State)...); err != nil {
 		return InboxEventByKey{}, fmt.Errorf("scan supervisor_inbox：%w", err)
 	}
 	return e, rows.Err()
@@ -110,7 +110,7 @@ func InboxState(ctx context.Context, q db.CoreConn, id string) (string, error) {
 		return "", fmt.Errorf("supervisor_inbox %q not found", id)
 	}
 	var s string
-	if err := rows.Scan(&s); err != nil {
+	if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 		return "", fmt.Errorf("scan supervisor_inbox state：%w", err)
 	}
 	return s, rows.Err()
