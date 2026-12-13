@@ -187,13 +187,14 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 	if _, err := s.resolveHostIdentity(ctx, project.Host, idn); err != nil {
 		return "", err
 	}
+	metaClaude := muse.IsMetaClaudeBot(bot.Kind, str(bot.Model))
 	notLoggedIn := s.d.Identities.CachedLoggedOut(ctx, project.Host, idn)
 	if notLoggedIn {
 		if fresh := s.d.Identities.RecheckLogin(ctx, project.Host, idn); fresh != nil {
 			notLoggedIn = !*fresh
 		}
 	}
-	if notLoggedIn {
+	if notLoggedIn && !metaClaude {
 		slog.Warn("explicit identity not logged in on host; refusing to start (fail closed)", "bot", bot.Name, "identity", idn, "host", project.Host)
 		s.systemNote(ctx, bot.ID, fmt.Sprintf("身份 `%s` 在 %s 沒有登入，不啟動（不會退回這台機器的預設帳號）。請到 %s 用 `%s` 登入後再啟動這顆 bot。", idn, project.Host, project.Host, idn))
 		return "", conflict("identity_not_logged_in", map[string]any{
@@ -201,7 +202,7 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 			"hint": fmt.Sprintf("身份 `%s` 在 %s 沒有登入；先在該主機用 `%s` 登入（例如 claude 的 `/login`），再重試啟動。", idn, project.Host, idn),
 		})
 	}
-	if bot.Kind == "claude" && project.Host == localHost {
+	if bot.Kind == "claude" && !metaClaude && project.Host == localHost {
 		if i := s.d.Identities.ForHost(ctx, project.Host, idn); i != nil {
 			if home := s.d.Identities.LocalHome(); home != "" {
 				dir := claudeAccountFileDir(i.Env, home, config.ExpandHome)

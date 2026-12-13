@@ -223,6 +223,10 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 		real := muse.APIModelRealID
 		resolved = &real
 	}
+	if body.Purpose == "agent" && body.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) && muse.IsClaudeAPIModel(body.Model) {
+		real, _ := muse.ResolveClaudeAPIModel(body.Model)
+		resolved = &real
+	}
 	if body.Purpose == "agent" && body.Kind == "codex" && strings.TrimSpace(body.Model) != "" {
 		ci := d.childPretrustIdentity(ctx, bot, host, body.Kind, body.Identity)
 		childIdentity = &ci

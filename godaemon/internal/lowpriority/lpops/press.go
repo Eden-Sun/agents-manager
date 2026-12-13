@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/prompt"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lowpriority"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
@@ -60,6 +61,9 @@ func ActionName(a lowpriority.Action) string {
 }
 
 func (o *Ops) Press(ctx context.Context, bot db.Bot) (lowpriority.Action, string, error) {
+	if bot.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
+		return lowpriority.ActionFor(lowpriority.StateOf(bot.ID), o.d.Clock.Now().UTC().Format(isoLayout)), "", errors.New("lpops：Meta API 模型不適用 /low-priority（沒有訂閱額度）")
+	}
 	var until *string
 	if hit, err := o.d.Limits.TryLimitHitForBot(ctx, bot); err == nil && hit != nil {
 		until = hit.Until

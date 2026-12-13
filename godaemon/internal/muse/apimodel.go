@@ -11,17 +11,82 @@ import (
 )
 
 const (
-	APIModelID       = "muse-ember-1.1-api"
-	APIModelRealID   = "muse-ember-1.1"
-	APIDisplayName   = "Ember 1.1（API）"
-	APIConfigDirName = ".muse-api"
+	APIModelID          = "muse-ember-1.1-api"
+	APIModelRealID      = "muse-ember-1.1"
+	APIDisplayName      = "Ember 1.1（API）"
+	APIModelWonderID    = "muse-wonder-1.0-api"
+	APIModelWonderReal  = "muse-wonder-1.0"
+	APIWonderDisplay    = "Wonder 1.0（API）"
+	APIConfigDirName    = ".muse-api"
+	ClaudeAPIConfigName = ".claude-meta-api"
+	DefaultSmallModel   = "muse-ember-1.1"
+	MetaAPIBaseURL      = "https://api.meta.ai"
 
 	apiAuthReadyTimeout = 120 * time.Second
 )
 
+var ClaudeAPIModelIDs = []string{APIModelID, APIModelWonderID}
+
+var MetaClaudeEnvKeys = []string{
+	"ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
+	"ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+	"CLAUDE_CODE_SUBAGENT_MODEL", "ENABLE_TOOL_SEARCH",
+}
+
+func ResolveClaudeAPIModel(id string) (string, bool) {
+	switch strings.TrimSpace(id) {
+	case APIModelID:
+		return APIModelRealID, true
+	case APIModelWonderID:
+		return APIModelWonderReal, true
+	}
+	return strings.TrimSpace(id), false
+}
+
+func IsClaudeAPIModel(id string) bool {
+	_, api := ResolveClaudeAPIModel(id)
+	return api
+}
+
+func IsMetaClaudeBot(kind, model string) bool {
+	return kind == "claude" && IsClaudeAPIModel(model)
+}
+
+func ClaudeAPIConfigDir(home string) string {
+	return strings.TrimRight(home, "/") + "/" + ClaudeAPIConfigName
+}
+
+func StripMetaClaudeEnv(env map[string]string) {
+	for _, k := range MetaClaudeEnvKeys {
+		delete(env, k)
+	}
+}
+
+func StripAnthropicEnv(env map[string]string) {
+	for k := range env {
+		if strings.HasPrefix(k, "ANTHROPIC_") {
+			delete(env, k)
+		}
+	}
+	delete(env, "CLAUDE_CODE_OAUTH_TOKEN")
+	delete(env, "CLAUDE_CODE_SUBAGENT_MODEL")
+	delete(env, "ENABLE_TOOL_SEARCH")
+}
+
+func SmallModelOrDefault(small string) string {
+	if real, api := ResolveClaudeAPIModel(small); strings.TrimSpace(small) != "" {
+		if api {
+			return real
+		}
+		return strings.TrimSpace(small)
+	}
+	return DefaultSmallModel
+}
+
 type APIConfig struct {
-	Enabled bool
-	KeyFile string
+	Enabled    bool
+	KeyFile    string
+	SmallModel string
 }
 
 func ResolveModel(id string) (string, bool) {

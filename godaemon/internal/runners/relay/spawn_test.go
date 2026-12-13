@@ -373,6 +373,29 @@ func TestSpawnBeginChecksTheRequestedIdentityCache(t *testing.T) {
 	}
 }
 
+func TestSpawnBeginResolvesClaudeMetaAPIAliasOnlyForMetaParents(t *testing.T) {
+	t.Parallel()
+	f := newSpawn(t)
+	f.exec("UPDATE bots SET kind='claude', model='muse-wonder-1.0-api' WHERE id=?", f.parent)
+	r := f.begin(SpawnBegin{Purpose: "agent", Kind: "claude", Model: "muse-wonder-1.0-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if got, _ := r.Body["resolved_model"].(string); got != "muse-wonder-1.0" {
+		t.Fatalf("resolved = %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+	f.exec("UPDATE bots SET model='sonnet' WHERE id=?", f.parent)
+	r = f.begin(SpawnBegin{Purpose: "agent", Kind: "claude", Model: "muse-wonder-1.0-api"})
+	if r.Status != http.StatusOK {
+		t.Fatal(r)
+	}
+	if _, ok := r.Body["resolved_model"]; ok {
+		t.Fatalf("plan parent must not resolve the meta alias: %v", r.Body)
+	}
+	f.deps.Gate.Release(f.parent, r.Body["permit_id"].(string))
+}
+
 func TestSpawnBeginResolvesMuseAPIAliasOnlyForAPIBotParents(t *testing.T) {
 	t.Parallel()
 	f := newSpawn(t)

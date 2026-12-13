@@ -138,6 +138,19 @@ func env(t *testing.T, bot, extra string) (*Ops, *fakes, *portstest.FakeClock) {
 
 func iso(ms ports.UnixMillis) string { return time.UnixMilli(int64(ms)).UTC().Format(isoLayout) }
 
+func ptrStr(s string) *string { return &s }
+
+func TestPressRefusesMetaClaudeBot(t *testing.T) {
+	o, f, _ := env(t, "bmeta", "UPDATE bots SET model='muse-ember-1.1-api' WHERE id='bmeta';")
+	bot := db.Bot{ID: "bmeta", Kind: "claude", Model: ptrStr("muse-ember-1.1-api")}
+	if _, _, err := o.Press(ctx, bot); err == nil || !strings.Contains(err.Error(), "Meta API") {
+		t.Fatalf("meta bot press must be refused, got %v", err)
+	}
+	if len(f.sends) != 0 {
+		t.Fatalf("meta bot must never receive /low-priority, sends=%v", f.sends)
+	}
+}
+
 func TestPressStartsWithTheLimitHitsUntilThenStopsOnTheSecondPress(t *testing.T) {
 	o, f, _ := env(t, "lp-start", "")
 	until := "2030-01-01T00:00:00.000Z"

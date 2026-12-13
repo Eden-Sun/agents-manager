@@ -247,6 +247,15 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		}
 		muse.IsolatePaneEnv(env)
 	}
+	if bot.Kind == "claude" {
+		if muse.IsClaudeAPIModel(trimmedOpt(bot.Model)) {
+			if err := d.prepareClaudeMetaAPI(ctx, bot, host, h, env, home); err != nil {
+				return nil, err
+			}
+		} else {
+			muse.StripMetaClaudeEnv(env)
+		}
+	}
 	project, err := db.ProjectByID(ctx, d.DB, bot.ProjectID)
 	if err != nil {
 		return nil, err
@@ -321,6 +330,146 @@ func (d Deps) prepareMuseAPI(ctx context.Context, bot db.Bot, host string, h Hos
 		return errors.New("muse API 金鑰檔是空的")
 	}
 	return muse.PrepareAPIKey(ctx, d.Exec, h.Fence, home, key)
+}
+
+func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string, h Host, env map[string]string, home string) error {
+	real, _ := muse.ResolveClaudeAPIModel(trimmedOpt(bot.Model))
+	if host != localHost {
+		return errors.New("拒絕啟動：Meta API 模型只能在本機以 Claude Code 執行；遠端主機不支援，請改用訂閱模型")
+	}
+	if d.Config == nil {
+		return errors.New("拒絕啟動：Meta API 模型需要先在設定啟用 [muse_api] 並提供 key_file")
+	}
+	snap, err := d.Config.Snapshot(ctx)
+	if err != nil || !snap.MuseAPI.Enabled || strings.TrimSpace(snap.MuseAPI.KeyFile) == "" {
+		return errors.New("拒絕啟動：Meta API 模型需要先在設定啟用 [muse_api] 並提供 key_file")
+	}
+	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
+	keyRaw, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
+	if err != nil {
+		return errors.New("讀不到 muse API 金鑰檔")
+	}
+	key := strings.TrimSpace(string(keyRaw))
+	if key == "" {
+		return errors.New("muse API 金鑰檔是空的")
+	}
+	sourceDir := env["CLAUDE_CONFIG_DIR"]
+	if strings.TrimSpace(sourceDir) == "" {
+		sourceDir = home + "/.claude"
+	}
+	managed := muse.ClaudeAPIConfigDir(home)
+	if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir); err != nil {
+		return err
+	}
+	small := muse.SmallModelOrDefault(snap.MuseAPI.SmallModel)
+	muse.StripAnthropicEnv(env)
+	env["CLAUDE_CONFIG_DIR"] = managed
+	env["ANTHROPIC_BASE_URL"] = muse.MetaAPIBaseURL
+	env["ANTHROPIC_AUTH_TOKEN"] = key
+	env["ANTHROPIC_MODEL"] = real
+	env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = real
+	env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = real
+	env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = small
+	env["CLAUDE_CODE_SUBAGENT_MODEL"] = small
+	env["ENABLE_TOOL_SEARCH"] = "true"
+	return nil
+}
+
+func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceDir string) error {
+	if err := d.FS.MkdirAll(ctx, managed, 0o700); err != nil {
+		return errors.New("建立 Meta API 專用 CLAUDE_CONFIG_DIR 失敗")
+	}
+	credPath := managed + "/.credentials.json"
+	if info, err := d.FS.Lstat(ctx, credPath); err == nil {
+		if info.Mode()&0o170000 == 0o120000 {
+			if err := d.FS.Remove(ctx, credPath); err != nil {
+				return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡的憑證連結無法移除，拒絕啟動")
+			}
+		} else {
+			return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡已有 .credentials.json，拒絕啟動以免 Claude 憑證被送到 Meta API")
+		}
+	}
+	jsonPath := managed + "/.claude.json"
+	if info, err := d.FS.Lstat(ctx, jsonPath); err == nil && info.Mode()&0o170000 == 0o120000 {
+		if err := d.FS.Remove(ctx, jsonPath); err != nil {
+			return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡的 .claude.json 連結無法移除，拒絕啟動")
+		}
+	}
+	root := map[string]any{"hasCompletedOnboarding": true}
+	if raw, err := d.FS.ReadFile(ctx, jsonPath, 0); err == nil && len(raw) > 0 {
+		if v, derr := serdejson.DecodeAny(string(raw)); derr == nil {
+			if obj, isObj := v.(map[string]any); isObj {
+				root = obj
+			}
+		}
+	}
+	root["hasCompletedOnboarding"] = true
+	delete(root, "oauthAccount")
+	out, err := serdejson.MarshalPrettySortedString(root)
+	if err != nil {
+		return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 的 .claude.json 無法寫入，拒絕啟動")
+	}
+	if err := d.FS.WriteFileAtomic(ctx, jsonPath, []byte(out+"\n"), 0o600); err != nil {
+		return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 的 .claude.json 無法寫入，拒絕啟動")
+	}
+	if sourceDir != "" && sourceDir != managed {
+		d.copySanitizedClaudeSettings(ctx, managed, sourceDir)
+		d.linkClaudeMetaDirs(ctx, h, managed, sourceDir)
+	}
+	return nil
+}
+
+func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDir string) {
+	dst := managed + "/settings.json"
+	if _, err := d.FS.Stat(ctx, dst); err == nil {
+		return
+	}
+	raw, err := d.FS.ReadFile(ctx, sourceDir+"/settings.json", 0)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	v, derr := serdejson.DecodeAny(string(raw))
+	if derr != nil {
+		logger.Warn("claude settings.json is not valid JSON; not copied into the Meta API config dir")
+		return
+	}
+	obj, isObj := v.(map[string]any)
+	if !isObj {
+		logger.Warn("claude settings.json is not an object; not copied into the Meta API config dir")
+		return
+	}
+	delete(obj, "env")
+	delete(obj, "apiKeyHelper")
+	out, err := serdejson.MarshalPrettySortedString(obj)
+	if err != nil {
+		return
+	}
+	if err := d.FS.WriteFileAtomic(ctx, dst, []byte(out+"\n"), 0o600); err != nil {
+		logger.Warn("sanitized claude settings could not be copied into the Meta API config dir", "error", err)
+	}
+}
+
+func (d Deps) linkClaudeMetaDirs(ctx context.Context, h Host, managed, sourceDir string) {
+	script := ""
+	for _, name := range []string{"skills", "commands"} {
+		src := sourceDir + "/" + name
+		dst := managed + "/" + name
+		if _, err := d.FS.Stat(ctx, dst); err == nil {
+			continue
+		}
+		if _, err := d.FS.Stat(ctx, src); err != nil {
+			continue
+		}
+		script += "[ -e " + hosts.SHQuote(src) + " ] && [ ! -e " + hosts.SHQuote(dst) + " ] && ln -s " + hosts.SHQuote(src) + " " + hosts.SHQuote(dst) + "\n"
+	}
+	if script == "" {
+		return
+	}
+	run, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := d.Exec.Exec(run, h.Fence, script, nil); err != nil {
+		logger.Warn("claude skills/commands links could not be created in the Meta API config dir", "error", err)
+	}
 }
 
 func (d Deps) setDaemonURL(ctx context.Context, env map[string]string, host string, fence ports.HostFence) error {

@@ -136,8 +136,9 @@ type ConfigSnapshot struct {
 }
 
 type MuseAPIConfig struct {
-	Enabled bool
-	KeyFile string
+	Enabled    bool
+	KeyFile    string
+	SmallModel string
 }
 
 type ConfigReader interface {

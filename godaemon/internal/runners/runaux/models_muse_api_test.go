@@ -34,6 +34,28 @@ func TestWithAPIModelClonesTheRealRow(t *testing.T) {
 	}
 }
 
+func TestClaudeMetaAPIModelsRows(t *testing.T) {
+	rows := ClaudeMetaAPIModels()
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if rows[0]["id"] != muse.APIModelID || rows[0]["display_name"] != muse.APIDisplayName {
+		t.Fatalf("ember row = %v", rows[0])
+	}
+	if rows[1]["id"] != muse.APIModelWonderID || rows[1]["display_name"] != muse.APIWonderDisplay {
+		t.Fatalf("wonder row = %v", rows[1])
+	}
+	for _, row := range rows {
+		if row["is_default"] != false {
+			t.Fatalf("meta rows must not be default: %v", row)
+		}
+		efforts, _ := row["efforts"].([]any)
+		if len(efforts) != 5 || efforts[0] != "low" || efforts[4] != "max" {
+			t.Fatalf("efforts must be low..max: %v", row["efforts"])
+		}
+	}
+}
+
 func TestMuseAPIKeyReadyChecksExistenceOnly(t *testing.T) {
 	if museAPIKeyReady("") {
 		t.Fatal("empty key file is never ready")

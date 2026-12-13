@@ -34,7 +34,7 @@ var (
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
 			"console_org_id": true, "api_bot": true, "voice_input": true},
-		"muse_api": {"enabled": true, "key_file": true},
+		"muse_api": {"enabled": true, "key_file": true, "small_model": true},
 	}
 	ownedClaudeUseKeys = map[string]bool{"enabled": true, "model": true, "effort": true, "max_per_hour": true, "auto": true,
 		"retry_model": true, "provider": true}
@@ -144,8 +144,9 @@ type agentsDoc struct {
 }
 
 type museAPIDoc struct {
-	Enabled bool   `toml:"enabled"`
-	KeyFile string `toml:"key_file"`
+	Enabled    bool   `toml:"enabled"`
+	KeyFile    string `toml:"key_file"`
+	SmallModel string `toml:"small_model,omitempty"`
 }
 
 func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
@@ -153,7 +154,7 @@ func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
 	if a == nil {
 		return nil
 	}
-	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile}
+	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, SmallModel: a.SmallModel}
 }
 
 func unlessDefault[T any](v, def T) *T {

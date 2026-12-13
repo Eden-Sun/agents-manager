@@ -804,6 +804,36 @@ func TestAStopFailureClosesTheTurnAsFailedWithAReadableReason(t *testing.T) {
 	}
 }
 
+func TestClaudeMetaAPIBot402FailureGetsBillingNoteWithoutLoginOrLimit(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.sql("UPDATE bots SET model='muse-ember-1.1-api' WHERE id='c'")
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","reason":"API Error: 402 Payment Required"}`)
+	if e.status("t1") != "failed" {
+		t.Fatal("turn", e.status("t1"), e.log.all())
+	}
+	if n := e.notes("t1"); !strings.Contains(n, "Meta API 帳單或金鑰有問題") {
+		t.Fatal("note must carry the billing message", n)
+	}
+	if e.log.has("auth c") || e.log.has("limit c") {
+		t.Fatalf("meta bot must not flag login or the plan limit: %v", e.log.all())
+	}
+}
+
+func TestClaudePlanBotAuthFailureStillFlagsLogin(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.turn("t1", "rc", "cc", "web", "跑一次測試")
+	e.send("c", "claude", `{"hook_event_name":"StopFailure","session_id":"s1","prompt_id":"p1","reason":"OAuth token expired; please login"}`)
+	if e.status("t1") != "failed" || !e.log.has("auth c") {
+		t.Fatal("plan bot auth failure must flag login", e.status("t1"), e.log.all())
+	}
+	if n := e.notes("t1"); strings.Contains(n, "Meta API 帳單或金鑰有問題") {
+		t.Fatal("plan bot note must not carry the billing message", n)
+	}
+}
+
 func TestAUserInterruptIsNeverRecordedAsAProviderFailure(t *testing.T) {
 	t.Parallel()
 	e := setup(t)

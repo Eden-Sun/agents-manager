@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/screen"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	runquota "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/quota"
@@ -157,6 +158,9 @@ func (s *Marker) botHost(ctx context.Context, bot ports.BotID) (string, error) {
 
 func (s *Marker) MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string) error {
 	if bot.Kind != "claude" {
+		return nil
+	}
+	if bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
 		return nil
 	}
 	identity, err := s.billingIdentity(ctx, bot)
