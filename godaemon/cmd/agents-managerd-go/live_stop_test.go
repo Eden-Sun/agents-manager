@@ -72,3 +72,37 @@ func TestLiveUserStopRefusalsAreVisible(t *testing.T) {
 	c.lcRun.peers.StopPreview = nil
 	stop(user, 503, "not_wired")
 }
+
+func TestObserveLiveStopLogsTrailingSlashAndChunkedRefusals(t *testing.T) {
+	var logs bytes.Buffer
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(saved)
+	chunked := observeLiveStop(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"reason":"handed_off","what":"pro`))
+		_, _ = w.Write([]byte(`ject"}`))
+	}))
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:45678/api/bots/remote/stop/", nil)
+	w := httptest.NewRecorder()
+	chunked.ServeHTTP(w, r)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status %d, want %d", w.Code, http.StatusConflict)
+	}
+	line := logs.String()
+	for _, want := range []string{"level=WARN", "bot stop refused", "bot=remote", "reason=handed_off", "what=project"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("missing %s in %s", want, line)
+		}
+	}
+	logs.Reset()
+	ok := observeLiveStop(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	r = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:45678/api/bots/remote/stop", nil)
+	ok.ServeHTTP(httptest.NewRecorder(), r)
+	if logs.Len() != 0 {
+		t.Fatalf("successful stop logged %s", logs.String())
+	}
+}
