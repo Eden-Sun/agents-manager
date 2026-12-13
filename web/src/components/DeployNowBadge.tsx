@@ -116,7 +116,7 @@ export function DeployNowBadge() {
                 const st = candidateStateOf(status.auto_decision, c.sha)
                 return (
                   <li key={c.sha}>
-                    <code>{c.sha}</code> <span title={c.subject}>{c.subject}</span>
+                    <a href={`https://github.com/Eden-Sun/agents-manager/commit/${c.sha}`} target="_blank" rel="noreferrer"><code>{c.sha}</code></a> <span title={c.subject}>{c.subject}</span>
                     {st ? <span className={`deploy-ci deploy-ci-${st}`}>{candidateLabel(st)}</span> : null}
                   </li>
                 )

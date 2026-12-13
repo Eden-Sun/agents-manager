@@ -76,14 +76,17 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  white-space: nowrap;
+}
+
+.deploy-commits a {
+  color: inherit;
+  flex: none;
 }
 
 .deploy-commits li > span:not(.deploy-ci) {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .deploy-commits li > code {
