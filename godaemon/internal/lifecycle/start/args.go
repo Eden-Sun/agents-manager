@@ -88,8 +88,8 @@ func resumeArgsByKind(kind, sessionID string) ([]string, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, "no_session_id"
 	}
-	switch kind {
-	case "claude", kinds.MuseClaude, "grok":
+	switch kinds.Harness(kind) {
+	case "claude", "grok":
 		return []string{"--resume", sessionID}, ""
 	case "codex", muse.Kind:
 		return []string{"resume", sessionID}, ""
@@ -112,8 +112,8 @@ func ForkArgsByKind(kind, sessionID string) ([]string, string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, "no_session_id"
 	}
-	switch kind {
-	case "claude", kinds.MuseClaude, "grok":
+	switch kinds.Harness(kind) {
+	case "claude", "grok":
 		return []string{"--resume", sessionID, "--fork-session"}, ""
 	case "codex":
 		return []string{"fork", sessionID}, ""

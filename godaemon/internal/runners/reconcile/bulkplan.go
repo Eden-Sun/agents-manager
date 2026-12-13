@@ -129,7 +129,7 @@ func (s Skip) Label() string {
 func (s Skip) String() string { return s.Code() }
 
 func updatesByRestart(kind string) bool {
-	return (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex" || kind == muse.Kind
+	return kinds.Harness(kind) == "claude" || kind == "codex" || kind == muse.Kind
 }
 
 func IsCandidate(c Cand) bool {

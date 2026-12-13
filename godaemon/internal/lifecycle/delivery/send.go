@@ -123,7 +123,7 @@ func (s Services) boxStateTyped(kind, screen, text string) composer.BoxState {
 }
 
 func ClaudeSurveyTakesDigits(kind, text, screen string) bool {
-	return (kind == "claude" || kind == kinds.MuseClaude) && text != "" && text[0] >= '0' && text[0] <= '9' && tuiprompts.IsFeedbackSurvey(screen)
+	return kinds.Harness(kind) == "claude" && text != "" && text[0] >= '0' && text[0] <= '9' && tuiprompts.IsFeedbackSurvey(screen)
 }
 
 func isASCII(s string) bool {

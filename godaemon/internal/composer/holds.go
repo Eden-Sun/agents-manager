@@ -107,8 +107,8 @@ func foldedCodexChars(box string) (int, bool) {
 func IsOurFoldedPaste(kind, box, sent string) bool {
 	var n int
 	var ok bool
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		n, ok = foldedClaudeLines(box)
 		ok = ok && n == strings.Count(strings.TrimRightFunc(sent, unicode.IsSpace), "\n")
 	case "codex":

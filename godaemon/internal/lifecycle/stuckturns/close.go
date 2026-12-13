@@ -200,8 +200,8 @@ func (s *Service) provenReply(ctx context.Context, bot db.Bot, run db.Run, turn 
 }
 
 func (s *Service) loggedReply(ctx context.Context, bot db.Bot, run db.Run, sent []string) *string {
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		if run.TranscriptPath == nil || strings.TrimSpace(*run.TranscriptPath) == "" {
 			return nil
 		}

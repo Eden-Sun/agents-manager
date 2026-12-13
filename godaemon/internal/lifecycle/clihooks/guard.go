@@ -40,8 +40,8 @@ func (g RemoteGuard) Signature(bot db.Bot, p setup.RemoteHookPaths, timeZone str
 	}
 	root, guard := p.KillGuard[:i], setup.RemoteKillGuardCmd(p.KillGuard, bot.Kind)
 	var pre any
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		pre = setup.RemoteClaudePreToolUse(p, bot, timeZone)
 	case "grok":
 		v, ok := preToolUse(GrokHooksMergedRemote(nil, root+"/"+setup.GrokDispatchSH, guard), "hooks")

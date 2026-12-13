@@ -377,7 +377,7 @@ func (m *Models) List(ctx context.Context, host, kind string, identity *string, 
 	case err == nil && fetched["source"] != "static":
 		m.saveLastKnown(ctx, host, kind, identity, fetched)
 		v = fetched
-	case err == nil && (kind == "claude" || kind == kinds.MuseClaude):
+	case err == nil && kinds.Harness(kind) == "claude":
 		v = fetched
 	case err == nil:
 		if last, ok := m.fallbackLastKnown(ctx, host, kind, identity); ok {

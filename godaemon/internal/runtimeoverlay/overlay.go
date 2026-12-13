@@ -88,8 +88,8 @@ func PolicyRevOf(eff runtimepolicy.Effective) (string, error) {
 }
 
 func launchParams(kind, model string, tokens uint32) (string, map[string]string, []string) {
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		if tokens > runtimepolicy.ClaudeBaseWindow && !strings.HasSuffix(model, longContext) {
 			model += longContext
 		}

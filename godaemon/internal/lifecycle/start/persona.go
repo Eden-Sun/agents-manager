@@ -51,8 +51,8 @@ func StagePersona(ctx context.Context, inst PersonaInstaller, hosts Hosts, ids I
 		}
 		return f
 	}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude, "grok":
+	switch kinds.Harness(bot.Kind) {
+	case "claude", "grok":
 		f := full()
 		if bot.Kind == "grok" {
 			return staged(inst.InstallGrokRules(ctx, bot, project, shimDir, f))

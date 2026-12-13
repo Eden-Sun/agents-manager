@@ -115,7 +115,7 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		if !ok1 || !ok2 {
 			return composerFrame{}, false
 		}
-	case (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy":
+	case kinds.Harness(kind) == "claude" || kind == "agy":
 		top, bottom = -1, -1
 		for i := marker - 1; i >= 0; i-- {
 			if isRule(plain[i]) {
@@ -157,12 +157,12 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		}
 	}
 	var glyph rune
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "codex":
 		glyph = '›'
 	case "agy":
 		glyph = '>'
-	case "claude", kinds.MuseClaude, "grok":
+	case "claude", "grok":
 		glyph = '❯'
 	default:
 		return composerFrame{}, false

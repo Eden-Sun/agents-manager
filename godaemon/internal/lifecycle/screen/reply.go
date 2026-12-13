@@ -104,7 +104,7 @@ func CleanScreen(kind, text string) (string, bool) {
 	if kind == "muse" {
 		return "", false
 	}
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
 			return "", false
 		}
@@ -112,7 +112,7 @@ func CleanScreen(kind, text string) (string, bool) {
 	if kind == "codex" {
 		text = composer.CodexMainConversation(text)
 	}
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		text = withoutFeedbackSurvey(text)
 	}
 	lines := composer.Lines(text)
@@ -178,12 +178,12 @@ func CleanScreen(kind, text string) (string, bool) {
 			}
 		}
 		var atPrompt bool
-		if kind == "claude" || kind == kinds.MuseClaude {
+		if kinds.Harness(kind) == "claude" {
 			atPrompt = strings.HasPrefix(line, "❯")
 		} else {
 			atPrompt = s == "❯" || s == "›" || strings.HasPrefix(s, "❯ ") || strings.HasPrefix(s, "› ")
 		}
-		if atPrompt || ((kind == "claude" || kind == kinds.MuseClaude) && (s == "›" || strings.HasPrefix(s, "› "))) {
+		if atPrompt || (kinds.Harness(kind) == "claude" && (s == "›" || strings.HasPrefix(s, "› "))) {
 			break
 		}
 		if IsNoise(s) || capture.IsActivityShape(s) || (grok && isGrokNoise(s)) {
@@ -252,7 +252,7 @@ func withoutFeedbackSurvey(text string) string {
 var ErrNoClaudeParser = errors.New("screen: claude reply extraction needs the claude capture parser")
 
 func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool, error) {
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
 			return "", false, nil
 		}

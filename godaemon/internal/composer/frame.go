@@ -73,7 +73,7 @@ func composerFrame(kind, text string) (frame, bool) {
 			return f, false
 		}
 		f.top, f.bottom, f.upperEdge, f.lowerEdge = top, bottom, upper, lower
-	case (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy":
+	case kinds.Harness(kind) == "claude" || kind == "agy":
 		top, ok1 := above(rule)
 		bottom, ok2 := below(rule)
 		if !ok1 || !ok2 {
@@ -93,12 +93,12 @@ func composerFrame(kind, text string) (frame, bool) {
 		}
 	}
 	var glyph rune
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "codex":
 		glyph = '›'
 	case "agy":
 		glyph = '>'
-	case "claude", kinds.MuseClaude, "grok":
+	case "claude", "grok":
 		glyph = '❯'
 	default:
 		return f, false

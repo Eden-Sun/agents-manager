@@ -81,8 +81,8 @@ func ParseAnswerableMenu(screen, kind string) (AnswerableMenu, *AnswerRefusal) {
 	if refusal := refusedAnswerScreen(screen); refusal != nil {
 		return AnswerableMenu{}, refusal
 	}
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		return parseClaudeAskMenu(screen)
 	case "muse":
 		return parseMuseAnswerMenu(screen)

@@ -76,8 +76,8 @@ var (
 func (e recheckEnv) Ready(ctx context.Context, bot db.Bot) error {
 	c := e.c
 	need := []string{"Reconcile", "Poller"}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		if _, err := c.lcObs.hooks.runtime(); err != nil {
 			return apiPortMissing("lcObs.hooks")
 		}

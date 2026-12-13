@@ -91,8 +91,8 @@ func PersonaArgs(bot db.Bot, agentName string, agentMD, stagedPersona *string) [
 
 func PersonaArgsCLIDocs(bot db.Bot, agentName string, agentMD, stagedPersona *string, disableCLIDocs bool) []string {
 	p := PersonaText(bot, agentName, agentMD)
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		if stagedPersona != nil {
 			return []string{"--append-system-prompt-file", *stagedPersona}
 		}

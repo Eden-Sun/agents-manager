@@ -54,7 +54,7 @@ func (s Services) ComposerReady(ctx context.Context, run db.Run, kind, screen st
 			return notAttempted(CodexCwdPromptReason)
 		}
 		screen = out
-	case (kind == "claude" || kind == kinds.MuseClaude):
+	case kinds.Harness(kind) == "claude":
 		if _, cold := tuiprompts.ColdResumeChoice(screen); cold {
 			if s.Resume == nil || s.Host == nil {
 				return notAttempted(ClaudeResumePendingReason)

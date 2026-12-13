@@ -64,15 +64,15 @@ func (s Service) race(point, botID string) {
 }
 
 func clearKeys(kind string) []string {
-	switch kind {
-	case "claude", kinds.MuseClaude, "codex", "grok":
+	switch kinds.Harness(kind) {
+	case "claude", "codex", "grok":
 		return []string{"ctrl+c"}
 	}
 	return nil
 }
 
 func canSubmit(kind string) bool {
-	return (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex" || kind == "grok"
+	return kinds.Harness(kind) == "claude" || kind == "codex" || kind == "grok"
 }
 
 func Actions(kind string) []string {

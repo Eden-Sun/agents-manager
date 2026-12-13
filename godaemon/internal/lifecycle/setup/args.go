@@ -13,7 +13,7 @@ import (
 
 func PermissionArgs(kind string, autoApprove bool, apiMode bool) []string {
 	switch {
-	case (kind == "claude" || kind == kinds.MuseClaude) && autoApprove, kind == "agy" && autoApprove:
+	case kinds.Harness(kind) == "claude" && autoApprove, kind == "agy" && autoApprove:
 		return []string{"--dangerously-skip-permissions"}
 	case kind == "codex" && autoApprove:
 		return []string{"--yolo"}
@@ -64,8 +64,8 @@ func ModelArgs(bot db.Bot) []string {
 		if kinds.Harness(bot.Kind) == "claude" {
 			m, _ = muse.ResolveClaudeAPIModel(m)
 		}
-		switch bot.Kind {
-		case "claude", kinds.MuseClaude, muse.Kind:
+		switch kinds.Harness(bot.Kind) {
+		case "claude", muse.Kind:
 			out = append(out, "--model", m)
 		case "codex", "grok":
 			out = append(out, "-m", m)
@@ -74,8 +74,8 @@ func ModelArgs(bot db.Bot) []string {
 		}
 	}
 	if e := trimmedOpt(bot.Effort); e != "" {
-		switch bot.Kind {
-		case "claude", kinds.MuseClaude:
+		switch kinds.Harness(bot.Kind) {
+		case "claude":
 			out = append(out, "--effort", strings.ToLower(e))
 		case "grok", muse.Kind:
 			out = append(out, "--reasoning-effort", strings.ToLower(e))

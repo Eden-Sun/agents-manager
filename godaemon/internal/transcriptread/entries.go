@@ -103,7 +103,7 @@ func StarterOriginAt(ctx context.Context, files ports.LocalFS, path string) (Ori
 }
 
 func StartedByCLI(ctx context.Context, files ports.LocalFS, roots Roots, kind, path string) bool {
-	if (kind != "claude" && kind != kinds.MuseClaude) || path == "" || !LocalAllowedFor(ctx, files, roots, path) {
+	if kinds.Harness(kind) != "claude" || path == "" || !LocalAllowedFor(ctx, files, roots, path) {
 		return false
 	}
 	o, ok := StarterOriginAt(ctx, files, path)

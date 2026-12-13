@@ -250,8 +250,8 @@ func (d Deps) reconcileRemoteStopHook(ctx context.Context, h Host, codexHome, co
 }
 
 func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) ([]string, error) {
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude, "codex", "grok", "agy", muse.Kind:
+	switch kinds.Harness(bot.Kind) {
+	case "claude", "codex", "grok", "agy", muse.Kind:
 	default:
 		return nil, errors.New("unknown bot kind " + bot.Kind)
 	}
@@ -308,8 +308,8 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 			return nil, err
 		}
 	}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		return []string{"--settings", paths.Settings, "--verbose"}, nil
 	case "codex":
 		return d.remoteCodexArgs(ctx, bot, h, paths, env, stopHook)
@@ -396,8 +396,8 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	parts := func(provider string) []string {
 		return HookCmdParts(d.Meta.ExePath(), d.Meta.ListenPort(), bot.ID, provider, d.Meta.DataDir())
 	}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		cmd := shellJoin(parts("claude"))
 		statusline := shellJoin(StatuslineParts(parts("claude")))
 		timeZone := d.agentsConfig(ctx).TimeZone()

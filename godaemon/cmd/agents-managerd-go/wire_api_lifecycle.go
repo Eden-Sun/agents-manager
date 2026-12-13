@@ -160,8 +160,8 @@ func (a apiStops) gate(ctx context.Context, bot string, cli ...string) error {
 		return a.c.apiRunGate("StopAPIBots")
 	}
 	need := append([]string{"AgyBusy", "RecordDelivery", "CancelAPIErrorNudge"}, cli...)
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		need = append(need, "TranscriptRoots")
 	case "agy":
 		need = append(need, "RestoreAgyEcho")
@@ -262,8 +262,8 @@ type promptShape struct {
 
 func deliveryNeeds(kind string) []string {
 	need := []string{"ResumeGate", "Stop", "Messages", "ArmStall", "ArmProgress", "HasHookActivity", "ClearComposerWarning", "DangerousRmNotify", "RunIfCurrent"}
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		need = append(need, "LocalTranscriptAllowed")
 	case "codex":
 		need = append(need, "CodexHistory", "CodexHome", "CodexNotices", "ObserveCodexScreen")

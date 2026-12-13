@@ -528,8 +528,8 @@ func (p *Processor) seenTurn(ctx context.Context, bot string, session, turn *str
 }
 
 func (p *Processor) markLimitHit(ctx context.Context, bot db.Bot, line string) error {
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		return p.Host.MarkClaudeLimitHit(ctx, bot, line)
 	case "agy":
 		return p.Host.MarkAgyLimitHit(ctx, bot, line)

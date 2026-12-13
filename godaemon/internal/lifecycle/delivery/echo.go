@@ -10,8 +10,8 @@ import (
 )
 
 func EchoMarkers(kind string) []string {
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		return []string{"❯ ", "> "}
 	case "grok", "muse":
 		return []string{"❯ "}

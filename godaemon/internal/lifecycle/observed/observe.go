@@ -10,7 +10,7 @@ import (
 )
 
 func (t *Tracker) Observe(ctx context.Context, client Client, st stamp, turn ports.TurnID, kind, text string) error {
-	if (kind != "claude" && kind != kinds.MuseClaude) || Menu(text) || !t.d.Screen.IsScreenBusy(text) || !t.d.Screen.StillBusy(text) {
+	if kinds.Harness(kind) != "claude" || Menu(text) || !t.d.Screen.IsScreenBusy(text) || !t.d.Screen.StillBusy(text) {
 		return nil
 	}
 	guard, err := t.d.Locks.LockBot(ctx, st.run.BotID)

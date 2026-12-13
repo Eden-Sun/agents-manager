@@ -222,8 +222,8 @@ func ParseBackgroundJobs(kind, screen string) uint32 {
 		start = len(nonEmpty) - backgroundBottomLines
 	}
 	bottom := nonEmpty[start:]
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		for i := len(bottom) - 1; i >= 0; i-- {
 			if n, ok := claudeShells(bottom[i]); ok {
 				return n

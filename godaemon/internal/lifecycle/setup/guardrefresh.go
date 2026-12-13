@@ -196,8 +196,8 @@ func (d Deps) refreshGuardBot(ctx context.Context, h Host, timeZone string, b Gu
 		return false, false, err
 	}
 	baseline := want
-	switch b.Bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(b.Bot.Kind) {
+	case "claude":
 		if changed, baseline, err = d.refreshClaudeSettings(ctx, h, p, b.Bot, timeZone, files.settings, interrupt); err != nil {
 			return false, false, err
 		}

@@ -491,7 +491,7 @@ func (m *ResumeMenu) markIdleAfterMenu(ctx context.Context, run db.Run, c Client
 }
 
 func StartupStatus(kind, screen string, reported herdr.AgentStatus) herdr.AgentStatus {
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(screen); ok {
 			return herdr.StatusUnknown
 		}
@@ -500,7 +500,7 @@ func StartupStatus(kind, screen string, reported herdr.AgentStatus) herdr.AgentS
 }
 
 func (m *ResumeMenu) AfterStart(ctx context.Context, kind, runID string, reported herdr.AgentStatus, expected *ports.HostFence) herdr.AgentStatus {
-	if kind != "claude" && kind != kinds.MuseClaude {
+	if kinds.Harness(kind) != "claude" {
 		return reported
 	}
 	var run *db.Run

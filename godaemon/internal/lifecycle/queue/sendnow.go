@@ -93,7 +93,7 @@ func atLeast(running []uint64, minimum string) bool {
 }
 
 func Supported(kind string, statusJSON *string) Refusal {
-	if kind != "claude" && kind != kinds.MuseClaude {
+	if kinds.Harness(kind) != "claude" {
 		return UnsupportedKind
 	}
 	running, ok := claudeRunning(statusJSON)
@@ -115,7 +115,7 @@ func cliRunning(version *string) ([]uint64, bool) {
 
 func Gate(kind string, statusJSON, running *string, flagOn, launchedWithFlag bool) (Mode, Refusal) {
 	switch {
-	case (kind == "claude" || kind == kinds.MuseClaude):
+	case kinds.Harness(kind) == "claude":
 		if r := Supported(kind, statusJSON); r != Allowed {
 			return NoMode, r
 		}

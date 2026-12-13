@@ -669,7 +669,7 @@ func syncOneAgent(
 			return nil
 		}
 		keepStatus := false
-		if (kind == "claude" || kind == kinds.MuseClaude) && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
+		if kinds.Harness(kind) == "claude" && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
 			report := deps.Host.ClaudeWorkingReport(ctx, run)
 			keepStatus = report == ClaudeWorkingIdle || report == ClaudeWorkingUnknown
 		}

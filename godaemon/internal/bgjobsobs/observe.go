@@ -21,14 +21,14 @@ type Deps struct {
 
 func (d Deps) Observe(ctx context.Context, run db.Run, kind, screen, pane string) {
 	n := lcaux.ParseBackgroundJobs(kind, screen)
-	if n > 0 && (kind == "claude" || kind == kinds.MuseClaude) && d.Services != nil {
+	if n > 0 && kinds.Harness(kind) == "claude" && d.Services != nil {
 		s := d.Services(ctx, run, pane)
 		if s > n {
 			s = n
 		}
 		n -= s
 	}
-	if (kind == "claude" || kind == kinds.MuseClaude) && d.Reconcile != nil {
+	if kinds.Harness(kind) == "claude" && d.Reconcile != nil {
 		n = d.Reconcile(run.ID, n)
 	}
 	d.record(ctx, run, kind, n)
@@ -63,7 +63,7 @@ func (d Deps) ReadOnce(ctx context.Context, run db.Run, kind string, read func(c
 func (d Deps) RetainRuns(active []string) { d.Counts.RetainRuns(active, d.RetainHooks) }
 
 func (d Deps) Refresh(ctx context.Context, run db.Run, kind string, read func(ctx context.Context, run db.Run, lines uint32) (string, bool)) bool {
-	if run.State != "running" || ((kind != "claude" && kind != kinds.MuseClaude) && kind != "codex" && kind != "agy" && kind != muse.Kind) || run.PaneID == nil {
+	if run.State != "running" || (kinds.Harness(kind) != "claude" && kind != "codex" && kind != "agy" && kind != muse.Kind) || run.PaneID == nil {
 		return false
 	}
 	if kind == muse.Kind {

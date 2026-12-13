@@ -518,8 +518,8 @@ func (s *Service) sessionLog(ctx context.Context, bot db.Bot, run db.Run) (strin
 	if host, err := s.botHost(ctx, bot.ID); err != nil || host != localHost {
 		return "", false
 	}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		return s.claudeLog(ctx, bot, run)
 	case "codex":
 		if trimmed(run.NativeSessionID) == "" {

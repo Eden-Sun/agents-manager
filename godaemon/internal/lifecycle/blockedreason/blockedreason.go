@@ -104,7 +104,7 @@ func (t *Tracker) Forget(runID string) {
 }
 
 func (t *Tracker) Observe(ctx context.Context, run db.Run) {
-	if kind, ok := t.d.BotKind(ctx, run.BotID); !ok || (kind != "claude" && kind != kinds.MuseClaude) {
+	if kind, ok := t.d.BotKind(ctx, run.BotID); !ok || kinds.Harness(kind) != "claude" {
 		return
 	}
 	if run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {

@@ -94,7 +94,7 @@ func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 		return found(Working, "activity_changed")
 	}
 	var claude *observed.Evidence
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		e := s.ClaudeIdleEvidence(cx.RunID, plain, cx.KnownJobs)
 		claude = &e
 	}

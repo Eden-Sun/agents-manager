@@ -83,8 +83,8 @@ func Capture(ctx context.Context, store *db.CoreStore, h CaptureHost, botID, exp
 	}
 	var marked error
 	if classify.IsQuotaLimit(line) {
-		switch bot.Kind {
-		case "claude", kinds.MuseClaude:
+		switch kinds.Harness(bot.Kind) {
+		case "claude":
 			marked = h.MarkClaudeLimitHit(ctx, *bot, line)
 		case "agy":
 			marked = h.MarkAgyLimitHit(ctx, *bot, line)

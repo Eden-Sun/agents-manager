@@ -153,8 +153,8 @@ func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen st
 	if run.PaneID == nil {
 		return
 	}
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
 	case "codex":
 		c.syncCodexRuntime(ctx, run, *run.PaneID, screen)

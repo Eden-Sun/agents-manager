@@ -132,8 +132,8 @@ func (g *Guards) AgentPromptDialogReason(kind, screen string) (string, bool) {
 	if kind == "codex" {
 		screen = composer.CodexMainConversation(screen)
 	}
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		switch {
 		case tuiprompts.StuckAtLogin(screen):
 			return "needs_login", true
@@ -283,8 +283,8 @@ func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run,
 		g.note(ctx, conv, hint)
 		return ports.NewLcConflict("needs_login", map[string]any{"run_id": run.ID, "identity": identity, "message": hint})
 	}
-	switch bot.Kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(bot.Kind) {
+	case "claude":
 		if lc := g.claudeDialogs(ctx, c, pane, run, conv, screen); lc != nil {
 			return lc
 		}

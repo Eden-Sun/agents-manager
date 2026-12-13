@@ -48,10 +48,10 @@ func (e Env) Sync(ctx context.Context, runID string) (Synced, error) {
 	if err != nil || !ok {
 		return Synced{Unavailable: true}, err
 	}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "agy":
 		return e.syncAgy(ctx, bot, run, site)
-	case "claude", kinds.MuseClaude:
+	case "claude":
 		return e.syncClaude(ctx, bot, run, site)
 	default:
 		return e.syncGrok(ctx, bot, run, site)

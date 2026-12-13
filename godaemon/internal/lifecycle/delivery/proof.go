@@ -38,8 +38,8 @@ func ChooseProof(ctx context.Context, files ports.LocalFS, i ProofInputs, text s
 	}
 	session, path := trimmed(i.SessionID), trimmed(i.TranscriptPath)
 	if i.HostIsLocal {
-		switch i.Kind {
-		case "claude", kinds.MuseClaude, "agy":
+		switch kinds.Harness(i.Kind) {
+		case "claude", "agy":
 			if session != "" && path != "" && isFile(ctx, files, path) {
 				format := LogClaude
 				if i.Kind == "agy" {

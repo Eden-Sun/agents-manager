@@ -41,7 +41,7 @@ func (o *Observer) Observe(ctx context.Context, run db.Run, kind, screen string)
 		o.AgyLive.SyncRuntime(ctx, o.Agy, run.BotID, run.ID, pane, screen)
 	case "claude", "codex":
 		o.observeJobs(ctx, run, kind, screen, pane)
-		if kind == "claude" || kind == kinds.MuseClaude {
+		if kinds.Harness(kind) == "claude" {
 			o.Bases.Observe(ctx, o.Claude, run, screen)
 		}
 	}

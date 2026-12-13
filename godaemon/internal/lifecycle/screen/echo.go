@@ -19,7 +19,7 @@ func AfterLastPromptEcho(kind string, lines []string) int {
 	if kind == "agy" {
 		return agyAfterEcho(lines)
 	}
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		if i, found := claude.PromptEchoRow(lines); found {
 			return i + 1
 		}

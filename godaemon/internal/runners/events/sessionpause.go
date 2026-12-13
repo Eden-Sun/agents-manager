@@ -60,7 +60,7 @@ func (s *SessionPause) OnIdle(run db.Run) {
 
 func (s *SessionPause) Observe(ctx context.Context, run db.Run) {
 	kind, err := Store{S: s.d.Store}.BotKind(ctx, run.BotID)
-	if err != nil || ((kind != "claude" && kind != kinds.MuseClaude) && kind != "agy") {
+	if err != nil || (kinds.Harness(kind) != "claude" && kind != "agy") {
 		return
 	}
 	if run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {
@@ -70,7 +70,7 @@ func (s *SessionPause) Observe(ctx context.Context, run db.Run) {
 	if !ok {
 		return
 	}
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		s.settle(ctx, run, tuiprompts.IsSessionPausedMenu(screen), nil)
 		return
 	}

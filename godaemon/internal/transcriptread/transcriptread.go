@@ -170,8 +170,8 @@ func TrustedRootsFor(ctx context.Context, src Roots) []string {
 		}
 		return []string{join(dir, tail)}
 	}
-	switch src.Kind() {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(src.Kind()) {
+	case "claude":
 		dir, ok := src.ClaudeConfigDir(ctx)
 		return one(dir, ok, "projects")
 	case "codex":

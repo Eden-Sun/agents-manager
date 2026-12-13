@@ -22,8 +22,8 @@ const (
 )
 
 func ContextWindow(kind string) uint32 {
-	switch kind {
-	case "claude", kinds.MuseClaude:
+	switch kinds.Harness(kind) {
+	case "claude":
 		return 1_000_000
 	case "codex":
 		return 400_000

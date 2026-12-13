@@ -231,7 +231,7 @@ func IsToolProgress(reply string) bool {
 }
 
 func LiveActivity(parser ports.CaptureParser, kind, text string) (string, bool) {
-	if kind == "claude" || kind == kinds.MuseClaude {
+	if kinds.Harness(kind) == "claude" {
 		if parser == nil {
 			return "", false
 		}
