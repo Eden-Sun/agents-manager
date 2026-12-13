@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"log/slog"
 
@@ -76,7 +77,7 @@ func (e recheckEnv) Ready(ctx context.Context, bot db.Bot) error {
 	c := e.c
 	need := []string{"Reconcile", "Poller"}
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		if _, err := c.lcObs.hooks.runtime(); err != nil {
 			return apiPortMissing("lcObs.hooks")
 		}
