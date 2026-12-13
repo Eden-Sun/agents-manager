@@ -413,3 +413,25 @@ func TestNewPrompterRefusesATypedNilPort(t *testing.T) {
 		})
 	}
 }
+
+func TestNativePromptNeverCreatesATurnForARelayRequestThatIsNoLongerPending(t *testing.T) {
+	t.Parallel()
+	g := newRig16(t, seedNoAPI16)
+	g.promptSeed()
+	g.exec("INSERT INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,error) VALUES('rq','cli','api','k','fixture','[]','failed',?,'api_cap_settings_unreadable')", db.Now())
+	prov := answers("answer")
+	pr := g.prompter(g.ports(prov))
+	if _, err := pr.send("api", "fixture", "relay-request:rq"); !errors.Is(err, errPromptUnconfirmed) {
+		t.Fatal(err)
+	}
+	g.assertNothingAccepted(pr, prov)
+	g.exec("UPDATE relay_requests SET state='pending',error=NULL WHERE id='rq'")
+	out, err := pr.send("api", "fixture", "relay-request:rq")
+	if err != nil || out.TurnID == "" {
+		t.Fatal(out, err)
+	}
+	g.waitSends(prov, 1)
+	waitFor(t, "the runner to exit", func() bool {
+		return !g.rt.Live(context.Background(), FullKey{BotID: "api", RunID: "run", TurnID: out.TurnID})
+	})
+}
