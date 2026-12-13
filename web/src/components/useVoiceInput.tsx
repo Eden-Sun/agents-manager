@@ -93,17 +93,19 @@ export function useVoiceInput({
       case 'audio_duration_unverified':
         return t('無法確認錄音長度，請重錄一次')
       case 'transcription_rate_limited':
-        return t('OpenAI 暫時限流，稍後再試')
+        return t('語音轉文字暫時限流，稍後再試')
       case 'transcription_no_credits':
-        return t('OpenAI 沒有餘額，請儲值後再試')
+        return t('語音轉文字沒有餘額，請儲值後再試')
       case 'transcription_upstream_error':
-        return t('OpenAI 轉錄失敗')
+        return t('轉錄失敗，請再試一次')
       case 'transcription_timeout':
-        return t('OpenAI 轉錄逾時')
+        return t('轉錄逾時，請再試一次')
+      case 'transcription_all_providers_failed':
+        return t('OpenAI 與 Gemini 都轉錄失敗，請稍後再試')
       case 'voice_disabled':
         return t('語音輸入已在設定中關閉')
       case 'voice_key_unavailable':
-        return t('沒有可用的 OpenAI API key，請到設定填入')
+        return t('沒有可用的語音轉文字 API key，請到設定填入')
       case 'voice_storage_unavailable':
         return t('daemon 暫時無法處理語音，稍後再試')
       default:

@@ -15,6 +15,7 @@ const (
 	idTrackType       = "\x83"
 	idCodecID         = "\x86"
 	idDefaultDuration = "\x23\xe3\x83"
+	idChannels        = "\x9f"
 	idCluster         = "\x1f\x43\xb6\x75"
 	idTimestamp       = "\xe7"
 	idSimpleBlock     = "\xa3"
@@ -54,6 +55,7 @@ type webmTrackInfo struct {
 	kind            uint64
 	codec           string
 	defaultDuration uint64
+	channels        uint64
 }
 
 func demuxWebm(b []byte) (demuxed, error) {
@@ -108,6 +110,8 @@ func demuxWebm(b []byte) (demuxed, error) {
 						t.codec = string(f.data)
 					case idDefaultDuration:
 						t.defaultDuration = ebmlUint(f.data)
+					case idChannels:
+						t.channels = ebmlUint(f.data)
 					}
 				}
 				entries = append(entries, t)
@@ -125,7 +129,7 @@ func demuxWebm(b []byte) (demuxed, error) {
 		if t.codec == "A_OPUS" {
 			codec = codecOpus
 		}
-		d.tracks = append(d.tracks, demuxTrack{id: t.number, audio: t.kind == 2, codec: codec, timeNumer: scale, timeDenom: 1_000_000_000})
+		d.tracks = append(d.tracks, demuxTrack{id: t.number, audio: t.kind == 2, codec: codec, timeNumer: scale, timeDenom: 1_000_000_000, channels: t.channels})
 	}
 	defaults := map[uint64]uint64{}
 	for _, t := range entries {
