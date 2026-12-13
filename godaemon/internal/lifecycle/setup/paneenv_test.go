@@ -118,13 +118,14 @@ func TestBotAPITokenIsReservedAndIndependentOfHooks(t *testing.T) {
 func TestPaneEnvBaseKeys(t *testing.T) {
 	h := newHarness(t, "")
 	env := paneEnv(t, h, "claude", localHost, func(b *harnessBot) { b.Model, b.Effort = ptr("m"), ptr(" ") })
-	for k, v := range map[string]string{"AM_AGENT_NAME": "proj-alfa", "AM_KIND": "claude", "AM_PROJECT_ID": "p", "AM_WORKSPACE_ID": "ws-1", "AM_MODEL": "m", "AM_RUN_ID": "run-1", "AM_PORT": "7791", "AM_CONFIG_PATH": "/cfg/config.toml", "AM_PROJECT_MODE": "parent_child", "CLAUDECODE": "", "CLAUDE_CODE_CHILD_SESSION": "", "CLAUDE_CODE_RETRY_WATCHDOG": "1"} {
+	for k, v := range map[string]string{"AM_AGENT_NAME": "proj-alfa", "AM_KIND": "claude", "AM_PROJECT_ID": "p", "AM_WORKSPACE_ID": "ws-1", "AM_MODEL": "m", "AM_RUN_ID": "run-1", "AM_PORT": "7791", "AM_CONFIG_PATH": "/cfg/config.toml", "AM_PROJECT_MODE": "parent_child", "CLAUDECODE": "", "CLAUDE_CODE_CHILD_SESSION": "", "CLAUDE_CODE_RETRY_WATCHDOG": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"} {
 		if got, ok := env[k]; !ok || got != v {
 			t.Errorf("%s = %q, %v", k, got, ok)
 		}
 	}
 	absent(t, env, "AM_EFFORT", "PATH", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "AM_INSTANCE")
 	equal(t, paneEnv(t, h, "agy", localHost, nil)["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
+	absent(t, paneEnv(t, h, "codex", localHost, nil), "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG")
 	off := paneEnv(t, h, "claude", "box", func(b *harnessBot) { b.EnvJSON = `{"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION":"false"}` })
 	equal(t, off["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"], "false")
 	absent(t, off, "AM_PORT", "AM_DAEMON_EXE", "AM_CONFIG_PATH", "AM_DATA_DIR")

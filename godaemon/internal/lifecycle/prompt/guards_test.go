@@ -3,6 +3,7 @@ package prompt
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -449,4 +450,31 @@ func TestNewGuardsRefusesNilDeps(t *testing.T) {
 	t.Parallel()
 	_, err := NewGuards(GuardDeps{})
 	eq(t, errors.Is(err, ErrMissingDeps), true)
+}
+
+func TestClaudeStartupQuestionsAreReportedByNameWithoutSendingKeys(t *testing.T) {
+	t.Parallel()
+	for name, label := range map[string]string{
+		"claude-2.1.339-synth-remote-control-question.txt":   "Remote Control",
+		"claude-2.1.339-synth-managed-settings-question.txt": "managed settings",
+		"claude-2.1.339-synth-account-switch-question.txt":   "another account",
+	} {
+		b, err := os.ReadFile("../tuiprompts/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		screen := string(b)
+		e := newGuardEnv(t, "claude", screen)
+		r, ok := e.g.AgentPromptDialogReason("claude", screen)
+		eq(t, ok && r == "dialog_open", true, name)
+		body := lcBody(t, e.ready(t))
+		msg, _ := body["message"].(string)
+		eq(t, body["reason"] == "dialog_open" && strings.Contains(msg, label) && strings.Contains(msg, "No, exit Claude Code"), true, name, body)
+		e.noInput(t)
+	}
+}
+
+func TestStartupDialogHintPinned(t *testing.T) {
+	t.Parallel()
+	eq(t, startupDialogHint(tuiprompts.RemoteControlQuestion), "claude 啟動時停在「Remote Control」詢問，擋在輸入列前面；daemon 不會替你選，也不會按 Enter（managed settings 詢問預設是「No, exit Claude Code」，按 Enter 會讓 claude 退出）。請到「終端」選擇後再送。")
 }

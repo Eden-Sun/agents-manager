@@ -3,6 +3,7 @@ package prompt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ const (
 	autoModeStuckHint   = "claude 2.1.278 的「Auto mode」框擋在輸入列前面，自動選「No, keep bypass permissions」沒有關掉。請到「終端」分頁選第 2 項再送一次。"
 	switchModelHint     = "claude 的「Switch model?」確認框擋在輸入列前面，關不掉。請到「終端」分頁選 1 或 2 再送一次。"
 	choiceMenuHint      = "claude 正在等待選單選擇，請到終端處理後再送。"
+	startupDialogFmt    = "claude 啟動時停在「%s」詢問，擋在輸入列前面；daemon 不會替你選，也不會按 Enter（managed settings 詢問預設是「No, exit Claude Code」，按 Enter 會讓 claude 退出）。請到「終端」選擇後再送。"
 	dangerousRmHint     = "claude 停在防誤刪確認框（Dangerous rm），要使用者本人到終端回答；框關掉之後再送。"
 	grokTrustUnreadable = "grok 在問「要不要信任這個目錄」，但讀不到這顆 bot 所在的主機或目錄，沒有自動按 y。稍後會自動再試；急的話請到「終端」分頁確認後按 y。"
 	grokTrustStuckHint  = "grok 在問「要不要信任這個目錄」，自動按 y 沒有關掉。請到「終端」分頁按 y 再送一次。"
@@ -144,7 +146,8 @@ func (g *Guards) AgentPromptDialogReason(kind, screen string) (string, bool) {
 		if _, ok := tuiprompts.DangerousRmPrompt(screen); ok {
 			return "dangerous_rm_pending", true
 		}
-		if tuiprompts.IsAutoModeOffer(screen) || tuiprompts.IsSwitchModelDialog(screen) || delivery.ClaudeOpenChoiceMenu(screen) {
+		if tuiprompts.IsAutoModeOffer(screen) || tuiprompts.IsSwitchModelDialog(screen) || delivery.ClaudeOpenChoiceMenu(screen) ||
+			tuiprompts.IsClaudeStartupDialog(screen) {
 			return "dialog_open", true
 		}
 	case "grok":
@@ -314,6 +317,9 @@ func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run,
 }
 
 func (g *Guards) claudeDialogs(ctx context.Context, c Client, pane string, run db.Run, conv, screen string) error {
+	if d, ok := tuiprompts.ClaudeStartupDialog(screen); ok {
+		return dialogConflict("dialog_open", run, startupDialogHint(d))
+	}
 	if c != nil {
 		if rm, ok := tuiprompts.DangerousRmPrompt(screen); ok {
 			g.d.DangerousRm.NotifyOnce(ctx, run, rm)
@@ -484,4 +490,8 @@ func (g *Guards) codexDialogs(ctx context.Context, c Client, pane string, run db
 		return dialogConflict("picker_open", run, codexPickerHint)
 	}
 	return nil
+}
+
+func startupDialogHint(d tuiprompts.StartupDialog) string {
+	return fmt.Sprintf(startupDialogFmt, d.Label())
 }
