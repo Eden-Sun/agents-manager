@@ -1463,6 +1463,14 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   `late_proof::pending_count()` 提供目前記憶體筆數供診斷。
   欠帳結清（owed unknown 寫入成功後）只認領**綁到同一回合**的基準：持久化時把基準綁上查到的回合；綁到別回合、或沒綁的，一律不認領、不升級（fail closed）。
   這避免 T1 的欠帳結清時誤把 T2 登記的基準升級 T1（#1483 複查）。
+- **Claude 本機 slash 指令不等回覆**（#2560，`lifecycle/localslash`）：一般 prompt 路徑（直接送與排隊 flush）送進 claude、單行且以
+  `/remote-control`、`/usage`、`/status`、`/config`、`/mcp` 這類本機指令開頭（清單在 `localslash.Claude`）時，Claude 不發 `UserPromptSubmit`、也不回覆，
+  原本的送達確認與收尾永遠等不到。送完照同一套打字流程（補全選單吃掉第一下 Enter 時照舊補按一次）後：送出證明或框已清空
+  （`Submitted`／`Unverified`／`Handed`／`not_proven_submitted`）→ 記 `delivery='ok'`、`auto_resend=0`，回合直接收成 `completed`，
+  附一則系統訊息「執行結果請看終端畫面」；證不出來（字還在框裡、讀不到、herdr 錯誤）→ 回合收成 `failed`＋`delivery='unknown'`，
+  系統訊息請使用者看 pane，不自動重送、不掛 late proof。兩種都立刻叫醒佇列，後面的 prompt 不被擋。`/compact`（壓縮收尾另有一套）、
+  `/clear`／`/resume` 這類會換 session 的、`/model`／`/effort`／`/fast`／`/login`／`/low-priority`（daemon 有專用流程）、
+  以及會產生回覆的 prompt 型指令（`/review`、`/init`、自訂指令）都不在清單內，照一般 prompt 處理。
 - **長段貼上要拆段送**（issue #382，2026-09-21 實測 herdr 0.9.1＋claude）：一次 `pane.send_text` 超過約 1024 位元組（≥ 1024 B 就中；≤ 1020 B 完整），
   **最前面的 1024 位元組不見了**，只剩尾巴進框（1048 B 只剩最後 4 行、1804 B 只剩最後 46 行；使用者 58 行的數字清單就這樣只送到最後 3 行，
   泡泡卻顯示整段）。`HerdrClient::pane_send_text` 一律拆成每段 ≤ 1000 B（優先在換行後切、不切斷多位元組字元）依序送——

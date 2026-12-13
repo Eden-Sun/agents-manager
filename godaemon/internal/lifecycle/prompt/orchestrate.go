@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/panetext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
@@ -858,6 +859,9 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 			}
 			return ports.PromptOut{TurnID: turnID, MessageID: msgID, Delivery: "failed", SendNow: r.sendNow}, nil
 		}
+		if cmd, ok := localslash.Claude(r.bot.Kind, r.deliver); ok && r.interrupted == nil {
+			return o.settleLocalSlash(ctx, req, r, turnID, msgID, cmd, res, resErr)
+		}
 		slog.Warn("agent.prompt delivery unknown", "error", resErr)
 	case res.Kind == delivery.Submitted || res.Kind == delivery.Handed:
 		rec, _ = res.Record()
@@ -874,6 +878,9 @@ func (o *Orchestrator) commitAndDeliver(ctx context.Context, guard ports.BotLock
 		}, "prompt was not sent and its turn could not be withdrawn")
 	default:
 		slog.Warn("prompt delivery could not be proven", "bot", req.BotID, "reason", res.Reason)
+	}
+	if cmd, ok := localslash.Claude(r.bot.Kind, r.deliver); ok && r.interrupted == nil {
+		return o.settleLocalSlash(ctx, req, r, turnID, msgID, cmd, res, resErr)
 	}
 	written := o.d.Owed.Delivered(ctx, bot, ports.TurnID(turnID), rec)
 	if outcome == "ok" || outcome == "unverified" {

@@ -23,7 +23,7 @@ var builtinSlash = map[string]bool{
 	"quit": true, "keybindings": true, "output-style": true, "privacy-settings": true,
 	"upgrade": true, "plan": true, "diff": true, "mention": true, "approvals": true,
 	"skills": true, "plugin": true, "plugins": true, "apps": true, "title": true,
-	"personality": true, "experimental": true,
+	"personality": true, "experimental": true, "remote-control": true,
 }
 
 var systemAlertReasons = map[string]bool{
