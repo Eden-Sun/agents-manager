@@ -319,7 +319,7 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 		if trimmed == "" || isSolidRule(lines[i]) {
 			continue
 		}
-		if strings.HasPrefix(trimmed, "❯") || strings.HasPrefix(trimmed, "◆") {
+		if strings.HasPrefix(trimmed, "❯") {
 			break
 		}
 		return AnswerableMenu{}, &AnswerRefusal{

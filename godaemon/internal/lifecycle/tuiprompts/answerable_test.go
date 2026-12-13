@@ -82,6 +82,10 @@ func TestUnknownNumberedMenuWithSameFooterIsRefused(t *testing.T) {
 	if _, refusal := ParseAnswerableMenu(stale, "muse"); refusal == nil || refusal.Reason != "not_a_question" {
 		t.Fatalf("answered muse question still visible: got %+v", refusal)
 	}
+	staleOutput := "◇ Request user input Color — running (3s)\n\nWhich color do you prefer?\n\n⟩ 1. Red\n  2. Green\n\n  Enter to select · ↑/↓ to move\n\n◆ Done.\n\n❯\n"
+	if _, refusal := ParseAnswerableMenu(staleOutput, "muse"); refusal == nil || refusal.Reason != "not_a_question" {
+		t.Fatalf("muse question followed by agent output: got %+v", refusal)
+	}
 	noFooter := "◇ Request user input Color — running (3s)\n\nWhich color do you prefer?\n\n⟩ 1. Red\n  2. Green\n"
 	if _, refusal := ParseAnswerableMenu(noFooter, "muse"); refusal == nil || refusal.Reason != "not_a_question" {
 		t.Fatalf("muse without footer: got %+v", refusal)
