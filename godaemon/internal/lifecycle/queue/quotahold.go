@@ -231,7 +231,15 @@ func (s *Service) BackfillOnce(ctx context.Context, host ports.HostID) {
 	if !s.beginBackfill(host) {
 		return
 	}
+	settled := false
+	defer func() {
+		if !settled {
+			s.finishBackfill(host, false)
+			s.retryBackfill(host)
+		}
+	}()
 	woken, err := s.backfill(ctx, host)
+	settled = true
 	s.finishBackfill(host, err == nil)
 	if err != nil {
 		slog.Warn("the quota-hold backfill could not read what it needs; queued prompts keep their own evidence until it runs again", "host", host, "error", err)

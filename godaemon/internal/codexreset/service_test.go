@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -17,11 +18,15 @@ import (
 type fakeHTTP struct {
 	forecast map[string]any
 	feed     map[string]any
+	panicOn  string
 }
 
 func (f *fakeHTTP) PortMode() ports.Mode { return ports.ModeReplay }
 
 func (f *fakeHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == f.panicOn {
+		panic("fake transport panic on " + req.URL.Path)
+	}
 	var body any
 	switch req.URL.Path {
 	case "/api/forecast":
@@ -179,5 +184,24 @@ func TestAFailedAtomicWriteKeepsTheLastGoodSnapshotAndEmitsNothing(t *testing.T)
 	}
 	if !bytes.Equal(h.stored(), before) {
 		t.Fatalf("snapshot file changed after a failed write:\n%s", h.stored())
+	}
+}
+
+func TestAFetchThatPanicsFailsTheTickInsteadOfHangingTheLoop(t *testing.T) {
+	h := newHarness(t)
+	s := h.service()
+	h.http.panicOn = "/api/feed"
+	done := make(chan error, 1)
+	go func() { done <- h.tick(s) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a tick whose fetch panicked reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a fetch that panicked left the tick waiting forever")
+	}
+	if len(h.emits) != 0 {
+		t.Fatalf("a failed fetch emitted %d update(s)", len(h.emits))
 	}
 }
