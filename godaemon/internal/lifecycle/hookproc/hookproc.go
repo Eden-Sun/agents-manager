@@ -246,12 +246,6 @@ func asUint32(payload any, keys ...string) uint32 {
 	return uint32(u)
 }
 
-func asBool(payload any, keys ...string) bool {
-	v, _ := member(payload, keys...)
-	b, _ := v.(bool)
-	return b
-}
-
 func blankOrAbsent(payload any, key string) bool {
 	v, ok := member(payload, key)
 	return !ok || v == nil || v == ""
