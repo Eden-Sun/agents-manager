@@ -22,7 +22,6 @@ type repoRef struct {
 }
 
 var knownGaps = map[repoRef]string{
-	{test: "godaemon/contract/rust_methods_test.go", file: "daemon/src"}:                     "resolves route methods from whichever daemon/src module declares them; same undecided scan",
 	{test: "godaemon/cmd/agents-managerd-go/live_projects_rust_cmp_test.go", file: "daemon"}: "TestLiveProjectsMatchRustBehaviorOn3060 runs the Rust daemon built from daemon/ and compares; running go for every Rust change is undecided",
 }
 
