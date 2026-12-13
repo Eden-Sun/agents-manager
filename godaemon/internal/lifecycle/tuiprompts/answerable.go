@@ -81,8 +81,8 @@ func ParseAnswerableMenu(screen, kind string) (AnswerableMenu, *AnswerRefusal) {
 		return AnswerableMenu{}, refusal
 	}
 	switch kind {
-	case "claude", "codex":
-		return parseGenericAnswerMenu(screen, kind)
+	case "claude":
+		return parseClaudeAskMenu(screen)
 	case "muse":
 		return parseMuseAnswerMenu(screen)
 	default:
@@ -121,6 +121,9 @@ func refusedAnswerScreen(screen string) *AnswerRefusal {
 		return refuse("dangerous", "畫面是危險指令確認，代答不開放，請使用者在終端決定")
 	}
 	flat := flatten(screen)
+	if strings.Contains(flat, "submit answers") {
+		return refuse("review", "畫面是「Submit answers」覆核頁，代答不開放，請使用者在終端覆核送出")
+	}
 	if IsGrokTrustDialog(screen) || strings.Contains(flat, "do you trust") || strings.Contains(flat, "trust this folder") || strings.Contains(flat, "one you trust") {
 		return refuse("trust", "畫面是信任目錄確認，代答不開放，請使用者在終端決定")
 	}
@@ -257,6 +260,8 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 	}
 	menu := AnswerableMenu{Kind: "muse"}
 	var question []string
+	footer := -1
+	lastOption := -1
 	for i := header + 1; i < len(lines); i++ {
 		n, label, cursor, isOption := museOptionRow(lines[i])
 		if isOption {
@@ -268,6 +273,7 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 				}
 			}
 			menu.Options = append(menu.Options, AnswerOption{Label: label, RequiresText: optionRequiresText(label)})
+			lastOption = i
 			if cursor {
 				menu.Cursor = n
 			}
@@ -287,7 +293,11 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 				}
 			}
 		}
-		if strings.HasPrefix(trimmed, "Enter to select") || isSolidRule(lines[i]) {
+		if strings.HasPrefix(trimmed, "Enter to select") {
+			footer = i
+			break
+		}
+		if isSolidRule(lines[i]) {
 			break
 		}
 	}
@@ -296,6 +306,51 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 		return AnswerableMenu{}, &AnswerRefusal{
 			Reason:  "not_a_question",
 			Message: "muse 畫面沒有明確的選項問題與游標，拒絕代答",
+		}
+	}
+	if footer < 0 || footer < lastOption {
+		return AnswerableMenu{}, &AnswerRefusal{
+			Reason:  "not_a_question",
+			Message: "muse 選項後沒有 Enter to select 操作列，拒絕代答",
+		}
+	}
+	for i := footer + 1; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || isSolidRule(lines[i]) {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "❯") || strings.HasPrefix(trimmed, "◆") {
+			break
+		}
+		return AnswerableMenu{}, &AnswerRefusal{
+			Reason:  "not_a_question",
+			Message: "選項畫面後還有其他內容（可能是已回答的舊畫面），拒絕代答，請重新讀目前畫面",
+		}
+	}
+	return menu, nil
+}
+
+func parseClaudeAskMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
+	menu, refusal := parseGenericAnswerMenu(screen, "claude")
+	if refusal != nil {
+		return menu, refusal
+	}
+	hasTypeSomething := false
+	for _, o := range menu.Options {
+		if strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.Label)), ".") == "type something" {
+			hasTypeSomething = true
+		}
+	}
+	footer := false
+	for _, l := range nonBlankLines(screen) {
+		if strings.Contains(l, "Enter to select") && strings.Contains(l, "Esc to cancel") {
+			footer = true
+		}
+	}
+	if menu.Page == "" || !hasTypeSomething || !footer {
+		return AnswerableMenu{}, &AnswerRefusal{
+			Reason:  "not_a_question",
+			Message: "畫面不是 Claude 的 AskUserQuestion 提問（缺少問題頁籤列、Type something 選項或操作列），拒絕代答",
 		}
 	}
 	return menu, nil

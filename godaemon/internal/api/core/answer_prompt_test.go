@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,11 +48,15 @@ func (f *answerTerm) set(text string) {
 type answerTypist struct {
 	mu    sync.Mutex
 	calls [][]string
+	err   error
 }
 
 func (f *answerTypist) SendKeys(_ context.Context, _ string, keys []string, _ *string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
 	f.calls = append(f.calls, append([]string{}, keys...))
 	return nil
 }
@@ -183,6 +188,31 @@ func TestManagerAnswerTextOptionAndRefusedScreenSendNothing(t *testing.T) {
 		t.Fatalf("keys sent: %v", typist.calls)
 	}
 }
+
+func TestManagerAnswerRetryAfterSendFailureAndSameQuestionLater(t *testing.T) {
+	e, term, typist, _ := answerEnv(t, answerScreen)
+	fp := answerFingerprint(t, e)
+	body, _ := json.Marshal(map[string]any{"option": 1, "fingerprint": fp})
+	typist.err = errAnswerSendBoom
+	w := answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code == http.StatusOK {
+		t.Fatalf("failed send must not succeed: %s", w.Body.String())
+	}
+	typist.err = nil
+	w = answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusOK || len(typist.calls) != 1 {
+		t.Fatalf("retry after failure: %d keys=%v %s", w.Code, typist.calls, w.Body.String())
+	}
+	term.set("❯ hello\n")
+	answerRequest(t, e, http.MethodGet, "", "exe")
+	term.set(answerScreen)
+	w = answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusOK || len(typist.calls) != 2 {
+		t.Fatalf("same question in a later round: %d keys=%v %s", w.Code, typist.calls, w.Body.String())
+	}
+}
+
+var errAnswerSendBoom = errors.New("send boom")
 
 func TestManagerAnswerConcurrentCallsSendOnce(t *testing.T) {
 	e, _, typist, _ := answerEnv(t, answerScreen)

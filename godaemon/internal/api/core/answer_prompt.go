@@ -84,11 +84,28 @@ func answerMenuBody(menu tuiprompts.AnswerableMenu) map[string]any {
 	}
 }
 
+func dropAnswerConsumedForRun(runID, keepFingerprint string) {
+	prefix := runID + "\x00"
+	keep := prefix + keepFingerprint
+	answerConsumed.Range(func(k, _ any) bool {
+		key, _ := k.(string)
+		if strings.HasPrefix(key, prefix) && key != keep {
+			answerConsumed.Delete(key)
+		}
+		return true
+	})
+}
+
 func answerPromptRoute(w http.ResponseWriter, r *http.Request, rt *Runtime) {
-	_, _, menu, refusal, err := rt.readAnswerMenu(r.Context(), r.PathValue("id"))
+	_, run, menu, refusal, err := rt.readAnswerMenu(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if refusal != nil {
+		dropAnswerConsumedForRun(run.ID, "")
+	} else {
+		dropAnswerConsumedForRun(run.ID, menu.Fingerprint())
 	}
 	if refusal != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -134,10 +151,12 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if refusal != nil {
+		dropAnswerConsumedForRun(run.ID, "")
 		writeErr(w, conflict(refusal.Reason, map[string]any{"message": refusal.Message, "supported": false}))
 		return
 	}
 	fingerprint := menu.Fingerprint()
+	dropAnswerConsumedForRun(run.ID, fingerprint)
 	if fingerprint != b.Fingerprint {
 		writeErr(w, conflict("question_changed", map[string]any{
 			"message":             "問題已變更或消失，請重新讀畫面再代答",
@@ -156,14 +175,13 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		}))
 		return
 	}
-	key := id + "\x00" + fingerprint
+	key := run.ID + "\x00" + fingerprint
 	if _, done := answerConsumed.Load(key); done {
 		writeErr(w, conflict("already_answered", map[string]any{
 			"message": "這題已經代答過（指紋只能送一次），請重新讀畫面確認目前問題",
 		}))
 		return
 	}
-	answerConsumed.Store(key, struct{}{})
 
 	callerID, callerBot := principalOf(r.Context()).CallerBot()
 	callerLabel := "使用者"
@@ -178,6 +196,7 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
+	answerConsumed.Store(key, struct{}{})
 	slog.Info("manager answered on-screen prompt",
 		"caller_bot_id", callerID, "target_bot_id", id,
 		"question", truncateRunes(menu.Question, 200), "option", b.Option, "label", truncateRunes(choice.Label, 100))

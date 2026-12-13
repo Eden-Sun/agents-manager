@@ -62,6 +62,32 @@ func TestClaudeAskUserQuestionParsesAndMarksTextOptions(t *testing.T) {
 	}
 }
 
+func TestUnknownNumberedMenuWithSameFooterIsRefused(t *testing.T) {
+	t.Parallel()
+	screen := "執行前確認\n\n要繼續執行嗎？\n\n❯ 1. 繼續\n  2. 取消\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
+	if _, refusal := ParseAnswerableMenu(screen, "claude"); refusal == nil || refusal.Reason != "not_a_question" {
+		t.Fatalf("invented menu: got %+v", refusal)
+	}
+	if _, refusal := ParseAnswerableMenu(screen, "codex"); refusal == nil || refusal.Reason != "unsupported_kind" {
+		t.Fatalf("codex without a real fixture must be refused: got %+v", refusal)
+	}
+	review, err := os.ReadFile("../../composer/testdata/muse-1.4.28-question-review.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, refusal := ParseAnswerableMenu(string(review), "muse"); refusal == nil || refusal.Reason != "review" {
+		t.Fatalf("muse review page: got %+v", refusal)
+	}
+	stale := "◇ Request user input Color — running (3s)\n\nWhich color do you prefer?\n\n⟩ 1. Red\n  2. Green\n\n  Enter to select · ↑/↓ to move\n\nYou selected Green.\n❯ Type here\n"
+	if _, refusal := ParseAnswerableMenu(stale, "muse"); refusal == nil || refusal.Reason != "not_a_question" {
+		t.Fatalf("answered muse question still visible: got %+v", refusal)
+	}
+	noFooter := "◇ Request user input Color — running (3s)\n\nWhich color do you prefer?\n\n⟩ 1. Red\n  2. Green\n"
+	if _, refusal := ParseAnswerableMenu(noFooter, "muse"); refusal == nil || refusal.Reason != "not_a_question" {
+		t.Fatalf("muse without footer: got %+v", refusal)
+	}
+}
+
 func TestMultiSelectAndRefusedScreensNeverParse(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
