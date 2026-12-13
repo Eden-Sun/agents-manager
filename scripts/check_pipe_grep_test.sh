@@ -38,7 +38,8 @@ for tool in bun bunx; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/$tool"
     chmod +x "$fx/bin/$tool"
 done
-chmod +x "$fx/bin/git"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$fx/bin/x86_64-w64-mingw32-gcc"
+chmod +x "$fx/bin/git" "$fx/bin/x86_64-w64-mingw32-gcc"
 
 rc=0
 out="$(cd "$fx" && AM_TEST_CHANGED_FILE="$tmp/changed" PATH="$fx/bin:$PATH" bash scripts/check.sh changed origin/main 2>&1)" || rc=$?
