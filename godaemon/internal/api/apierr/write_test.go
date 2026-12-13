@@ -180,3 +180,17 @@ func TestJSONWritesStatusContentTypeAndUnescapedBody(t *testing.T) {
 		t.Fatalf("body 字串 = %q", w.Body.String())
 	}
 }
+
+func TestSortedJSONSortsKeysAndFallsBackToUpstream(t *testing.T) {
+	rec := httptest.NewRecorder()
+	SortedJSON(rec, http.StatusCreated, map[string]any{"b": "<x>", "a": 1})
+	if rec.Code != http.StatusCreated || rec.Header().Get("Content-Type") != "application/json" || rec.Body.String() != `{"a":1,"b":"<x>"}` {
+		t.Fatalf("got %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	SortedJSON(rec, http.StatusOK, make(chan int))
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusBadGateway || body["error"] != "upstream" {
+		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+}

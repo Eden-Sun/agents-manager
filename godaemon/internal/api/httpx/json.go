@@ -11,8 +11,17 @@ import (
 
 func SerdeJSON(w http.ResponseWriter, status int, v any, name string) {
 	raw, err := serdejson.Marshal(v)
+	Marshaled(w, status, raw, err, name+" 回應序列化失敗")
+}
+
+func SortedJSON(w http.ResponseWriter, status int, v any, failMsg string) {
+	raw, err := serdejson.MarshalSorted(v)
+	Marshaled(w, status, raw, err, failMsg)
+}
+
+func Marshaled(w http.ResponseWriter, status int, raw []byte, err error, failMsg string) {
 	if err != nil {
-		slog.Warn(name+" 回應序列化失敗", "error", err)
+		slog.Warn(failMsg, "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}

@@ -3,7 +3,6 @@ package hostherdr
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
@@ -66,30 +65,5 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	if axumjson.WriteRefused(w, err) {
-		return
-	}
-	var lc *ports.LcError
-	if !errors.As(err, &lc) {
-		lc = &ports.LcError{Kind: ports.LcUpstream, Message: err.Error()}
-	}
-	switch lc.Kind {
-	case ports.LcNotFound:
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": lc.Message})
-	case ports.LcBad:
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "message": lc.Message})
-	case ports.LcUpstream:
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "upstream", "message": lc.Error()})
-	case ports.LcUnavailable:
-		retry := int64(10)
-		if n, ok := lc.Body["retry_after_secs"].(int64); ok {
-			retry = max(n, 1)
-		}
-		w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
-		writeJSON(w, http.StatusServiceUnavailable, lc.Body)
-	case ports.LcNotFoundValue, ports.LcConflict, ports.LcBadValue, ports.LcUnprocessable, ports.LcForbidden, ports.LcUncommitted:
-		writeJSON(w, lc.HTTPStatus(), lc.Body)
-	default:
-		writeJSON(w, lc.HTTPStatus(), lc.Body)
-	}
+	httpx.WriteErr(w, err, "hostherdr")
 }

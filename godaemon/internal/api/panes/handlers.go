@@ -3,7 +3,6 @@ package panes
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,12 +10,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 const Group = "panes"
@@ -212,13 +211,5 @@ func retryAfter(body map[string]any) int64 {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body map[string]any) {
-	raw, err := serdejson.MarshalSorted(body)
-	if err != nil {
-		slog.Warn("api/panes 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SortedJSON(w, status, body, "api/panes 回應序列化失敗")
 }

@@ -3,7 +3,6 @@ package miscwrites
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"sync/atomic"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -166,14 +166,7 @@ func write(w http.ResponseWriter, out response) {
 		marshal = serdejson.Marshal
 	}
 	raw, err := marshal(out.body)
-	if err != nil {
-		slog.Warn("misc-writes response was not serialized", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(out.status)
-	_, _ = w.Write(raw)
+	httpx.Marshaled(w, out.status, raw, err, "misc-writes response was not serialized")
 }
 
 func writeErr(w http.ResponseWriter, err error) {
