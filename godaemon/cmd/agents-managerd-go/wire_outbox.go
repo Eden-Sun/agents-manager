@@ -7,6 +7,7 @@ import (
 	"time"
 
 	apioutbox "github.com/Eden-Sun/agents-manager/godaemon/internal/api/outbox"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	outboxremote "github.com/Eden-Sun/agents-manager/godaemon/internal/outbox/remote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -43,7 +44,7 @@ func (e liveOutboxEnv) BotHost(ctx context.Context, botID string) (string, error
 	err := e.c.conn.QueryRowContext(ctx,
 		`SELECT p.host FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND b.deleted_at IS NULL AND p.deleted_at IS NULL`,
 		botID,
-	).Scan(&host)
+	).Scan(db.StrictDests(&host)...)
 	return host, err
 }
 
@@ -79,7 +80,7 @@ func (e liveOutboxEnv) Instance() (string, bool) {
 
 func (e liveOutboxEnv) IsShareBot(ctx context.Context, botID string) (bool, error) {
 	var shared bool
-	err := e.c.conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_bots WHERE bot_id = ?)`, botID).Scan(&shared)
+	err := e.c.conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM shared_bots WHERE bot_id = ?)`, botID).Scan(db.StrictDests(&shared)...)
 	return shared, err
 }
 

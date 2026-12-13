@@ -91,7 +91,7 @@ func LiveBotIDs(ctx context.Context, s *db.CoreStore) ([]string, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)
@@ -297,7 +297,7 @@ func (w *Watcher) botKind(ctx context.Context, botID string) (string, bool) {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&kind)
+			return rows.Scan(db.StrictDests(&kind)...)
 		}
 		return rows.Err()
 	})
@@ -314,7 +314,7 @@ func (w *Watcher) ledgerMax(ctx context.Context, kind string) *string {
 		defer rows.Close()
 		for rows.Next() {
 			var v string
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 			if _, ok := rstime.ParseVersion(v); !ok {
