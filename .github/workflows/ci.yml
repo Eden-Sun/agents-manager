@@ -148,8 +148,43 @@ jobs:
           TZ: Asia/Taipei
           AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
         run: |
+          set -o pipefail
           go vet ./...
-          go test -race -count=1 -timeout 25m ./...
+          main=$(go list ./cmd/agents-managerd-go)
+          pkgs=$(go list ./... | grep -vxF "$main")
+          go test -race -count=1 -timeout 25m $pkgs
+
+  daemon_main:
+    needs: [parts, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1
+        if: ${{ needs.parts.result != 'success' || (needs.parts.outputs.daemon == 'true' && needs.web.outputs.bundle != 'true') }}
+      - run: echo 'daemon checks skipped by conservative path classification'
+        if: ${{ needs.parts.outputs.daemon != 'true' }}
+      - uses: actions/checkout@v4
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/setup-go@v5
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        with:
+          go-version-file: godaemon/go.mod
+          cache-dependency-path: godaemon/go.sum
+      - name: Build Go daemon with embedded UI
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        run: bash scripts/ops/go-daemon-build.sh --require-clean
+      - name: Test cmd/agents-managerd-go
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        working-directory: godaemon
+        env:
+          TZ: Asia/Taipei
+          AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
+        run: go test -race -count=1 -timeout 50m ./cmd/agents-managerd-go/
 
   lint:
     needs: parts
