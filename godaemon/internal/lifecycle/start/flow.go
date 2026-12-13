@@ -606,6 +606,10 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	}
 	if line := claudeEnvUnsetLine(bot); line != "" {
 		if err := client.PaneSendText(paneID, line); err != nil {
+			if muse.IsMetaAPIBot(bot.Kind, bot.Model) {
+				g.cleanup()
+				return "", "", "", up(err)
+			}
 			slog.Warn("could not unset inherited anthropic env in the pane", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
