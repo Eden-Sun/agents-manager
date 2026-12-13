@@ -51,13 +51,17 @@ type Service struct {
 	mu      sync.Mutex
 	memory  map[string]prompt.RuntimeDebt
 	workers map[string]struct{}
+	passes  map[string]chan struct{}
+
+	afterRead func(runID string)
+	onWait    func(runID string)
 }
 
 func New(d Deps) (*Service, error) {
 	if missing(d.Store, d.Clock, d.Tasks, d.Status) {
 		return nil, ErrMissingDeps
 	}
-	return &Service{d: d, memory: map[string]prompt.RuntimeDebt{}, workers: map[string]struct{}{}}, nil
+	return &Service{d: d, memory: map[string]prompt.RuntimeDebt{}, workers: map[string]struct{}{}, passes: map[string]chan struct{}{}}, nil
 }
 
 func (s *Service) LaunchRev(bot db.Bot) string { return launchrev.Of(bot) }
@@ -145,10 +149,45 @@ func (s *Service) RetryOnce(ctx context.Context, run ports.RunID) error {
 	return err
 }
 
+func (s *Service) beginPass(ctx context.Context, runID string) (func(), error) {
+	for {
+		s.mu.Lock()
+		busy, running := s.passes[runID]
+		if !running {
+			done := make(chan struct{})
+			s.passes[runID] = done
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				delete(s.passes, runID)
+				s.mu.Unlock()
+				close(done)
+			}, nil
+		}
+		s.mu.Unlock()
+		if s.onWait != nil {
+			s.onWait(runID)
+		}
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 func (s *Service) Retry(ctx context.Context, runID string) (bool, error) {
+	end, err := s.beginPass(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	defer end()
 	s.mu.Lock()
 	debt, held := s.memory[runID]
 	s.mu.Unlock()
+	if s.afterRead != nil {
+		s.afterRead(runID)
+	}
 	if held {
 		if err := s.store(ctx, debt); err != nil {
 			return false, err
