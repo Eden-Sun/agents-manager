@@ -2,6 +2,14 @@ import { t } from '../lib/i18n'
 import { rawTransport } from './index'
 import { judgeApiMissing } from './judge'
 
+export interface VoiceInputSettings {
+  enabled: boolean
+  provider: 'openai' | 'gemini'
+  backup: boolean
+  gemini_available: boolean
+  openai_available: boolean
+}
+
 export interface OpenAiApiSettings {
   enabled: boolean
   key_file: string
@@ -13,6 +21,7 @@ export interface OpenAiApiSettings {
   spent_usd: number
   spent_bots_usd: number
   spent_uses_usd: number
+  voice_input: VoiceInputSettings
 }
 
 export interface OpenAiApiPatch {
@@ -20,6 +29,7 @@ export interface OpenAiApiPatch {
   key_file?: string
   total_cap_usd?: number | null
   max_turn_cost_microusd?: number | null
+  voice_input?: { provider?: 'openai' | 'gemini'; backup?: boolean }
 }
 
 const rec = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {})
@@ -29,6 +39,7 @@ export function parseOpenAiApiSettings(raw: unknown): OpenAiApiSettings | null {
   if (typeof raw !== 'object' || raw === null) return null
   const o = rec(raw)
   const bot = rec(o.api_bot)
+  const voice = rec(o.voice_input)
   return {
     enabled: o.enabled === true,
     key_file: typeof o.key_file === 'string' ? o.key_file : '',
@@ -40,12 +51,19 @@ export function parseOpenAiApiSettings(raw: unknown): OpenAiApiSettings | null {
     spent_usd: num(o.spent_usd),
     spent_bots_usd: num(o.spent_bots_usd),
     spent_uses_usd: num(o.spent_uses_usd),
+    voice_input: {
+      enabled: voice.enabled === true,
+      provider: voice.provider === 'gemini' ? 'gemini' : 'openai',
+      backup: voice.backup !== false,
+      gemini_available: voice.gemini_available === true,
+      openai_available: voice.openai_available === true,
+    },
   }
 }
 
 let mockState: OpenAiApiSettings | null = null
 const mockStateOf = (): OpenAiApiSettings =>
-  (mockState ??= { enabled: false, key_file: '~/.config/agents-manager/openai-api-key', key_present: false, key_error: 'key file unreadable', total_cap_usd: null, total_cap_since: null, max_turn_cost_microusd: null, spent_usd: 0.0123, spent_bots_usd: 0.01, spent_uses_usd: 0.0023 })
+  (mockState ??= { enabled: false, key_file: '~/.config/agents-manager/openai-api-key', key_present: false, key_error: 'key file unreadable', total_cap_usd: null, total_cap_since: null, max_turn_cost_microusd: null, spent_usd: 0.0123, spent_bots_usd: 0.01, spent_uses_usd: 0.0023, voice_input: { enabled: true, provider: 'openai', backup: true, gemini_available: false, openai_available: false } })
 
 export async function fetchOpenAiApiSettings(): Promise<OpenAiApiSettings | null> {
   if (rawTransport.mock) return mockStateOf()
@@ -69,6 +87,7 @@ export async function saveOpenAiApiSettings(patch: OpenAiApiPatch): Promise<Open
       key_file: patch.key_file ?? cur.key_file,
       ...(patch.total_cap_usd === undefined ? {} : { total_cap_usd: patch.total_cap_usd, total_cap_since: patch.total_cap_usd === null ? null : new Date().toISOString() }),
       ...(patch.max_turn_cost_microusd === undefined ? {} : { max_turn_cost_microusd: patch.max_turn_cost_microusd }),
+      ...(patch.voice_input === undefined ? {} : { voice_input: { ...cur.voice_input, ...patch.voice_input } }),
     }
     return { ok: true, settings: mockState }
   }

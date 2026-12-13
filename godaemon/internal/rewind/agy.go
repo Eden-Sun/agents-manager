@@ -41,7 +41,7 @@ func agyRead(p Pane) (string, *Fail) {
 
 func isAgyRule(line string) bool {
 	t := strings.TrimSpace(line)
-	return len([]rune(t)) >= 8 && strings.Trim(t, "─") == ""
+	return len([]rune(t)) >= 8 && strings.Trim(t, "─") == "" || composer.IsAgyUsageRule(t)
 }
 
 func agyMoreLines(row string) (int, bool) {

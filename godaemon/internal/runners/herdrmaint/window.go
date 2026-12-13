@@ -50,7 +50,7 @@ func Row(ctx context.Context, s *db.CoreStore) (*Window, error) {
 			return rows.Err()
 		}
 		var w Window
-		if err := rows.Scan(&w.OpenedAt, &w.Until, &w.OpenedBy, &w.Reason); err != nil {
+		if err := rows.Scan(db.StrictDests(&w.OpenedAt, &w.Until, &w.OpenedBy, &w.Reason)...); err != nil {
 			return err
 		}
 		out = &w
@@ -88,7 +88,7 @@ func unreturnedChildren(ctx context.Context, s *db.CoreStore, since string) ([]k
 		defer rows.Close()
 		for rows.Next() {
 			var k kid
-			if err := rows.Scan(&k.id, &k.name, &k.host); err != nil {
+			if err := rows.Scan(db.StrictDests(&k.id, &k.name, &k.host)...); err != nil {
 				return err
 			}
 			kids = append(kids, k)

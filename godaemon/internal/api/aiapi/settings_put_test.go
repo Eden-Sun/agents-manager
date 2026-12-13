@@ -39,6 +39,8 @@ const (
 	claudeAnchorPath   = "/api/claude-api/balance-anchor"
 	openAISettingsPath = "/api/openai-api/settings"
 	geminiSettingsPath = "/api/gemini-api/settings"
+	geminiBalancePath  = "/api/gemini-api/balance"
+	geminiAnchorPath   = "/api/gemini-api/balance-anchor"
 	openAIAnchorPath   = "/api/openai-api/balance-anchor"
 
 	uiSecret   = "ui-0123456789abcdef"
@@ -378,6 +380,7 @@ func TestTheAnswerShowsWhatWasSaved(t *testing.T) {
 		"enabled": true, "key_file": g.openAIKey, "key_present": false, "key_error": "key file unreadable: No such file or directory (os error 2)",
 		"api_bot":   map[string]any{"total_cap_usd": 8.5, "total_cap_since": anchorTime, "max_turn_cost_microusd": 1000000.0},
 		"spent_usd": 0.0, "spent_bots_usd": 0.0, "spent_uses_usd": 0.0,
+		"voice_input": map[string]any{"enabled": true, "provider": "openai", "backup": true, "gemini_available": false, "openai_available": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("openai settings = %v\nwant %v", got, want)
@@ -704,4 +707,66 @@ func TestTheRequestWithAKeyDoesNotPrintIt(t *testing.T) {
 			t.Errorf("printed as %s", text)
 		}
 	}
+}
+
+func TestVoiceInputSettingsRoundTrip(t *testing.T) {
+	g := newPutRig(t, "")
+	get := func() map[string]any {
+		t.Helper()
+		got := g.call(http.MethodGet, openAISettingsPath, "", map[string]string{"X-AM-Token": uiSecret})
+		if got.code != http.StatusOK {
+			t.Fatalf("GET openai settings = %d %s", got.code, got.raw)
+		}
+		voice, ok := got.body["voice_input"].(map[string]any)
+		if !ok {
+			t.Fatalf("voice_input missing in %s", got.raw)
+		}
+		return voice
+	}
+	voice := get()
+	if voice["provider"] != "openai" || voice["backup"] != true || voice["gemini_available"] != false {
+		t.Fatalf("default voice_input = %v", voice)
+	}
+	g.mustPut(openAISettingsPath, `{"voice_input":{"provider":"gemini","backup":false}}`)
+	saved := g.saved()
+	if saved.OpenAIAPI.VoiceInput.Provider != "gemini" || saved.OpenAIAPI.VoiceInput.Backup == nil || *saved.OpenAIAPI.VoiceInput.Backup {
+		t.Fatalf("saved voice_input = %+v", saved.OpenAIAPI.VoiceInput)
+	}
+	voice = get()
+	if voice["provider"] != "gemini" || voice["backup"] != false {
+		t.Fatalf("saved voice_input readback = %v", voice)
+	}
+	bad := g.put(openAISettingsPath, `{"voice_input":{"provider":"whisper-asr"}}`)
+	if bad.code != http.StatusBadRequest || !strings.Contains(bad.raw, "invalid_voice_provider") {
+		t.Fatalf("invalid provider = %d %s", bad.code, bad.raw)
+	}
+	if g.saved().OpenAIAPI.VoiceInput.Provider != "gemini" {
+		t.Fatal("a rejected PUT must not change the saved provider")
+	}
+	g.noSecrets()
+}
+
+func TestGeminiBalanceAnchorRoundTrip(t *testing.T) {
+	g := newPutRig(t, "")
+	g.mustPut(geminiSettingsPath, `{"enabled":true}`)
+	off := g.call(http.MethodGet, geminiBalancePath, "", map[string]string{"X-AM-Token": uiSecret})
+	if off.code != http.StatusOK || off.body["enabled"] != true || off.body["configured"] != false {
+		t.Fatalf("before anchor = %d %s", off.code, off.raw)
+	}
+	anchored := g.mustPut(geminiAnchorPath, `{"usd":20}`)
+	if anchored.body["ok"] != true {
+		t.Fatalf("anchor put = %s", anchored.raw)
+	}
+	saved := g.saved()
+	if saved.GeminiAPI.BalanceAnchorUSD == nil || *saved.GeminiAPI.BalanceAnchorUSD != 20 || saved.GeminiAPI.BalanceAnchorAt == nil {
+		t.Fatalf("saved gemini anchor = %+v", saved.GeminiAPI)
+	}
+	got := g.call(http.MethodGet, geminiBalancePath, "", map[string]string{"X-AM-Token": uiSecret})
+	if got.code != http.StatusOK || got.body["configured"] != true || got.body["remaining_usd"] != 20.0 || got.body["credit_exhausted"] != false {
+		t.Fatalf("balance = %d %s", got.code, got.raw)
+	}
+	if !strings.Contains(g.read(g.configPath()), "balance_anchor_usd = 20") {
+		t.Fatalf("anchor not persisted in config.toml:\n%s", g.read(g.configPath()))
+	}
+	g.noSecrets()
 }

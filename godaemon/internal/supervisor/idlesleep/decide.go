@@ -1,6 +1,7 @@
 package idlesleep
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"os"
 	"strconv"
 	"strings"
@@ -159,7 +160,7 @@ func canResumeNative(kind, session string) bool {
 	if strings.TrimSpace(session) == "" {
 		return false
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude", "grok", "codex":
 		return true
 	case "agy":

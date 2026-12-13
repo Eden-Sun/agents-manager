@@ -88,12 +88,17 @@ class EngineSelectorTest(unittest.TestCase):
                 os.environ[k] = v
         self._tmp.cleanup()
 
-    def test_defaults_to_rust_serve_when_selector_absent(self):
+    def test_defaults_to_go_live_when_selector_absent(self):
         engine = daemon_start.resolve_engine(None, self.dir, self.log)
-        self.assertEqual(engine, "rust")
+        self.assertEqual(engine, "go")
         exe, argv = daemon_start.build_exec_spec(engine)
-        self.assertEqual(exe, "./target/release/agents-managerd")
-        self.assertEqual(argv, ["./target/release/agents-managerd", "serve"])
+        self.assertEqual(exe, "./target/release/agents-managerd-go")
+        self.assertEqual(argv, ["./target/release/agents-managerd-go", "--live"])
+
+    def test_legacy_rust_selector_is_read_as_go(self):
+        with open(os.path.join(self.dir, "daemon.engine"), "w", encoding="utf-8") as f:
+            f.write("rust\n")
+        self.assertEqual(daemon_start.resolve_engine(None, self.dir, self.log), "go")
 
     def test_reads_go_selector_and_uses_live_flag(self):
         with open(os.path.join(self.dir, "daemon.engine"), "w", encoding="utf-8") as f:
@@ -108,7 +113,7 @@ class EngineSelectorTest(unittest.TestCase):
         with open(os.path.join(self.dir, "daemon.engine"), "w", encoding="utf-8") as f:
             f.write("go\n")
         os.environ["AM_DAEMON_ENGINE"] = "go"
-        self.assertEqual(daemon_start.resolve_engine("rust", self.dir, self.log), "rust")
+        self.assertEqual(daemon_start.resolve_engine("rust", self.dir, self.log), "go")
         os.environ["AM_GO_LIVE_ARGS"] = "--live --port 7799"
         exe, argv = daemon_start.build_exec_spec("go")
         self.assertEqual(exe, "./target/release/agents-managerd-go")

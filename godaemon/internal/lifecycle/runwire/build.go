@@ -135,6 +135,7 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Store:       b.Store,
 		Locks:       b.RT.BotLock,
 		Clock:       b.RT.Clock,
+		Config:      b.RT.ConfigReader,
 		Tasks:       b.RT.BgTasks,
 		Events:      StartEvents{B: b},
 		Status:      statusEmitter{b},

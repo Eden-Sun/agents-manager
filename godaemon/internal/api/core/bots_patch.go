@@ -141,7 +141,7 @@ func botDescendsFromOrIs(ctx context.Context, s *db.CoreStore, caller, target st
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&found)
+			return rows.Scan(db.StrictDests(&found)...)
 		}
 		return rows.Err()
 	})
@@ -297,6 +297,11 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 		cur, err := mustBot(ctx, rt.Store, id)
 		if err != nil {
 			return nil, err
+		}
+		if *b.model != nil {
+			if e := botinput.CheckMetaModel(cur.Kind, **b.model); e != nil {
+				return nil, e
+			}
 		}
 		if dm, _, ok := config.APIBotDefaults(cur.Kind); ok {
 			m := dm

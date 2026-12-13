@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -573,5 +574,32 @@ func TestResumeAcceptsOrdinaryPreservedSubstring(t *testing.T) {
 	plan, failure, err := e.svc.NativeResumePlan(context.Background(), bot, "local", false, nil)
 	if err != nil || plan == nil || failure != nil || plan.SessionID != "sid" {
 		t.Fatal(plan, failure, err)
+	}
+}
+
+func TestAForkedCodexSessionThatCannotBeRecordedIsLoggedAndTheStartStillLands(t *testing.T) {
+	e := newEnv(t, "CREATE TRIGGER refuse_fork_session BEFORE UPDATE OF native_session_id ON runs WHEN NEW.native_session_id='sid-fork' BEGIN SELECT RAISE(ABORT, 'refused fork session'); END;")
+	ctx := context.Background()
+	source := codexWithSession(e, "fork-src", "sid-src")
+	fresh := e.bot("fork-new", "codex")
+	e.forkFrom[fresh.ID] = source.ID
+	e.sw.herdr.onWait = func() {
+		e.sw.herdr.mu.Lock()
+		defer e.sw.herdr.mu.Unlock()
+		e.sw.herdr.agents[len(e.sw.herdr.agents)-1].session = "sid-fork"
+	}
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	if _, err := e.svc.StartBotWith(ctx, fresh.ID, ports.StartOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	if run := e.activeRun(fresh.ID); run == nil || run.State != "running" || run.NativeSessionID != nil {
+		t.Fatal("寫不進 fork session 不擋啟動", run)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "the forked codex session could not be recorded on its run") || !strings.Contains(out, "sid-fork") || !strings.Contains(out, "refused fork session") {
+		t.Fatal("寫 fork session 失敗要留 log", out)
 	}
 }

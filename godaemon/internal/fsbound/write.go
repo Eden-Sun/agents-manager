@@ -43,7 +43,10 @@ func createBoundDirsMode(base string, components []string, mode uint32) (*os.Fil
 }
 
 func createPrivateBase(base string, mode uint32) (*os.File, error) {
-	probe := base
+	probe := strings.TrimRight(base, "/")
+	if probe == "" {
+		probe = base
+	}
 	var missing []string
 	for {
 		real, err := filepath.EvalSymlinks(probe)

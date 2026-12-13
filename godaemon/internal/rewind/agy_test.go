@@ -603,3 +603,10 @@ func TestAgyRealAttachmentDrive(t *testing.T) {
 func TestAgyRealRewindEndToEnd(t *testing.T) {
 	t.Skip("真機：tmux＋agy 1.5.23 並登入（Rust 同名測試為 #[ignore]）")
 }
+
+func TestAgyComposerFramedByACtxPercentDividerReadsBack(t *testing.T) {
+	c := AgyComposerOf("──────────── ctx 42% ────────\n> row 1\n  row 2\n────────────────────\n")
+	if c == nil || c.Windowed || c.Text != "row 1\nrow 2" {
+		t.Fatalf("composer = %+v", c)
+	}
+}

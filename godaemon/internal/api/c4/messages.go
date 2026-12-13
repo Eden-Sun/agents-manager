@@ -61,7 +61,7 @@ const messageCols = `id, conversation_id, turn_id, role, content, source, incomp
 
 func scanMessage(rows *sql.Rows) (message, error) {
 	var m message
-	err := rows.Scan(&m.ID, &m.ConversationID, &m.TurnID, &m.Role, &m.Content, &m.Source, &m.Incomplete, &m.TerminalSnapshot, &m.AttachmentsJSON, &m.RelayFrom, &m.RelayUnverified, &m.CreatedAt, &m.UpdatedAt, &m.RewoundAt, &m.SentVia, &m.ReplyQuoteJSON, &m.KeepWarm, &m.Seq)
+	err := rows.Scan(db.StrictDests(&m.ID, &m.ConversationID, &m.TurnID, &m.Role, &m.Content, &m.Source, &m.Incomplete, &m.TerminalSnapshot, &m.AttachmentsJSON, &m.RelayFrom, &m.RelayUnverified, &m.CreatedAt, &m.UpdatedAt, &m.RewoundAt, &m.SentVia, &m.ReplyQuoteJSON, &m.KeepWarm, &m.Seq)...)
 	return m, err
 }
 
@@ -89,7 +89,7 @@ const turnCols = `id, conversation_id, run_id, origin, status, delivery, client_
 
 func scanTurn(rows *sql.Rows) (turn, error) {
 	var t turn
-	err := rows.Scan(&t.ID, &t.ConversationID, &t.RunID, &t.Origin, &t.Status, &t.Delivery, &t.ClientRequestID, &t.NativeSessionID, &t.NativeTurnID, &t.CreatedAt, &t.CompletedAt, &t.DeliveryVerified, &t.AutoResend, &t.AwaitsStart, &t.AwaitsIdle, &t.StartError, &t.QueueClass)
+	err := rows.Scan(db.StrictDests(&t.ID, &t.ConversationID, &t.RunID, &t.Origin, &t.Status, &t.Delivery, &t.ClientRequestID, &t.NativeSessionID, &t.NativeTurnID, &t.CreatedAt, &t.CompletedAt, &t.DeliveryVerified, &t.AutoResend, &t.AwaitsStart, &t.AwaitsIdle, &t.StartError, &t.QueueClass)...)
 	return t, err
 }
 
@@ -292,7 +292,7 @@ func forwardMessages(w http.ResponseWriter, r *http.Request) {
 
 func conversationOf(ctx context.Context, d *sql.DB, botID string) (string, error) {
 	var id string
-	err := d.QueryRowContext(ctx, `SELECT id FROM conversations WHERE bot_id = ?`, botID).Scan(&id)
+	err := d.QueryRowContext(ctx, `SELECT id FROM conversations WHERE bot_id = ?`, botID).Scan(db.StrictDests(&id)...)
 	if err == sql.ErrNoRows {
 		return "", nil
 	}
@@ -322,7 +322,7 @@ func beforeRowid(ctx context.Context, d *sql.DB, conv, before string) (*int64, e
 	}
 	var rowid int64
 	var owner string
-	err := d.QueryRowContext(ctx, `SELECT rowid, conversation_id FROM messages WHERE id = ?`, before).Scan(&rowid, &owner)
+	err := d.QueryRowContext(ctx, `SELECT rowid, conversation_id FROM messages WHERE id = ?`, before).Scan(db.StrictDests(&rowid, &owner)...)
 	if err == sql.ErrNoRows {
 		return nil, cursorError{reason: "before_message_gone", messageID: before}
 	}
@@ -570,7 +570,7 @@ func relayNames(ctx context.Context, d *sql.DB, ids []string) (map[string]relayN
 	rows, err := queryRows(ctx, d, `SELECT id, name, deleted_at IS NOT NULL, project_id FROM bots WHERE id IN (`+placeholders(len(ids))+`)`, args,
 		func(rows *sql.Rows) (relayRow, error) {
 			var v relayRow
-			err := rows.Scan(&v.id, &v.name, &v.deleted, &v.project)
+			err := rows.Scan(db.StrictDests(&v.id, &v.name, &v.deleted, &v.project)...)
 			return v, err
 		})
 	if err != nil {
@@ -634,7 +634,7 @@ func clusterByTurn(ctx context.Context, d *sql.DB, turnIDs []string) (map[string
          WHERE r.cluster IS NOT NULL AND t.id IN (`+placeholders(len(turnIDs))+`)`, args,
 		func(rows *sql.Rows) (clusterRow, error) {
 			var v clusterRow
-			err := rows.Scan(&v.turn, &v.cluster, &v.assignee)
+			err := rows.Scan(db.StrictDests(&v.turn, &v.cluster, &v.assignee)...)
 			return v, err
 		})
 	if err != nil {

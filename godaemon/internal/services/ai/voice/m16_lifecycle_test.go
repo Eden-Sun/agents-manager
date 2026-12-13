@@ -61,7 +61,7 @@ func TestProviderFailuresReleaseTheRealTranscriptionSlot(t *testing.T) {
 				return reply(200, `{"text":"ok"}`), nil
 			})}
 			upload := func(id string) Upload {
-				return func(context.Context) (string, []byte, error) { return id, []byte("fake audio"), nil }
+				return func(context.Context) (string, []byte, int64, error) { return id, []byte("fake audio"), 0, nil }
 			}
 			if got := reason(s.Transcribe(context.Background(), true, "fake", upload(testID))); got != tc.want {
 				t.Fatalf("first=%q", got)
@@ -97,7 +97,7 @@ func TestCanceledCallerReleasesTheRealSlotAfterTheProviderFinishes(t *testing.T)
 		return reply(200, `{"text":"ok"}`), nil
 	})}
 	upload := func(id string) Upload {
-		return func(context.Context) (string, []byte, error) { return id, []byte("fake audio"), nil }
+		return func(context.Context) (string, []byte, int64, error) { return id, []byte("fake audio"), 0, nil }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan Result, 1)

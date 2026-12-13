@@ -22,8 +22,10 @@ type Change struct {
 }
 
 func (s *Store) Undo(ctx context.Context, c Change) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.lockCtx(ctx, "config undo"); err != nil {
+		return err
+	}
+	defer s.unlock()
 	if c.Written == nil {
 		return nil
 	}

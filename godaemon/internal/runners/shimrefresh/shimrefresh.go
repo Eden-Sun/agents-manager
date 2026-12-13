@@ -111,7 +111,7 @@ func (s *Service) liveBots(ctx context.Context, host string) ([]string, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)
@@ -185,7 +185,7 @@ func (s *Service) expertHost(ctx context.Context, host string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&expert); err != nil {
+			if err := rows.Scan(db.StrictDests(&expert)...); err != nil {
 				return err
 			}
 		}

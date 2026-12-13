@@ -26,21 +26,21 @@ func shimFixture(t *testing.T, name string) string {
 func TestCargoShimMatchesRustSourceLiteral(t *testing.T) {
 	want := shimFixture(t, "cargo_shim_sh.txt")
 	if got := CargoShim(); got != want {
-		t.Fatalf("embedded cargo shim drifted from crates/am-base/src/cargo_shim.rs SHIM_SH (len %d vs %d)", len(got), len(want))
+		t.Fatalf("embedded cargo shim drifted from testdata cargo_shim_sh.txt (len %d vs %d)", len(got), len(want))
 	}
 }
 
 func TestKillShimTemplateMatchesRustSourceLiteral(t *testing.T) {
 	want := shimFixture(t, "kill_shim_template.txt")
 	if killShimTemplate != want {
-		t.Fatalf("embedded kill shim template drifted from crates/am-base/src/kill_shim.rs TEMPLATE (len %d vs %d)", len(killShimTemplate), len(want))
+		t.Fatalf("embedded kill shim template drifted from testdata kill_shim_template.txt (len %d vs %d)", len(killShimTemplate), len(want))
 	}
 }
 
 func TestKillShimFilledFromRustConstants(t *testing.T) {
 	howTo := shimFixture(t, "kill_guard_how_to.txt")
 	if killguard.HowTo != howTo {
-		t.Fatalf("killguard.HowTo drifted from kill_guard.rs HOW_TO:\n got %q\nwant %q", killguard.HowTo, howTo)
+		t.Fatalf("killguard.HowTo drifted from testdata kill_guard_how_to.txt:\n got %q\nwant %q", killguard.HowTo, howTo)
 	}
 	if strings.Contains(howTo, "'") {
 		t.Fatal("HOW_TO is single-quoted in the shim template and must not contain a single quote")

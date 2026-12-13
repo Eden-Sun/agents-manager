@@ -57,7 +57,7 @@ const openAddBot = async () => {
 }
 
 const openaiOption = () =>
-  [...document.querySelectorAll<HTMLButtonElement>('.opt-group.kinds button.opt')].find((b) => b.querySelector('.opt-label')?.textContent === 'openai-api')
+  [...document.querySelectorAll<HTMLButtonElement>('.opt-group.kinds button.opt')].find((b) => b.querySelector('.opt-label')?.textContent === 'OpenAI')
 
 test('新增表單：OpenAI 沒啟用時 openai-api 停用並提示去設定', async () => {
   openaiSettings = { enabled: false, key_present: true, key_file: '', key_error: null, total_cap_usd: null, total_cap_since: null, spent_usd: 0, spent_bots_usd: 0, spent_uses_usd: 0 }

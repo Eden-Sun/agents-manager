@@ -69,13 +69,14 @@ type fakes struct {
 	flushWake []string
 	autoFlush bool
 
-	hits     map[string]*quota.LimitHit
-	hitErr   error
-	identity *string
-	model    *string
-	cleared  bool
-	target   string
-	restored []string
+	hits        map[string]*quota.LimitHit
+	hitErr      error
+	identity    *string
+	model       *string
+	cleared     bool
+	target      string
+	restored    []string
+	restoreBoom bool
 }
 
 func (f *fakes) PortMode() ports.Mode { return ports.ModeReplay }
@@ -268,6 +269,9 @@ func (f *fakes) HostTarget(context.Context, ports.HostID) (string, bool) {
 	return f.target, f.target != ""
 }
 func (f *fakes) RestoreLimitHit(_ context.Context, _ ports.HostID, base string, hit quota.LimitHit) bool {
+	if f.restoreBoom {
+		panic("restore blew up")
+	}
 	f.restored = append(f.restored, base)
 	f.hits[strings.TrimPrefix(base, "claude:")] = &hit
 	return true

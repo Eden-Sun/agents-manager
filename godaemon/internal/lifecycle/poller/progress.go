@@ -260,7 +260,7 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 		return stepContinue
 	}
 	kind := p.bot_.Kind
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		s.d.Effects.ObserveClaudeScreen(p.bot, read.Text)
 	}
 	if token != nil {

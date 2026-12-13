@@ -337,7 +337,7 @@ func promptReplayOn(ctx context.Context, q db.CoreConn, bot, conversation, text,
 	var rows []userRow
 	if err := eachRow(ctx, q, sqlPromptUserRows, []any{ex.turn}, func(r *sql.Rows) error {
 		var u userRow
-		if err := r.Scan(&u.id, &u.content, &u.source, &u.attachments); err != nil {
+		if err := r.Scan(db.StrictDests(&u.id, &u.content, &u.source, &u.attachments)...); err != nil {
 			return err
 		}
 		rows = append(rows, u)
@@ -373,7 +373,7 @@ func promptReplayOn(ctx context.Context, q db.CoreConn, bot, conversation, text,
 	var assistants []assistantRow
 	if err := eachRow(ctx, q, sqlPromptAssistants, []any{ex.turn}, func(r *sql.Rows) error {
 		var a assistantRow
-		if err := r.Scan(&a.source, &a.incomplete, &a.rewound, &a.conversation); err != nil {
+		if err := r.Scan(db.StrictDests(&a.source, &a.incomplete, &a.rewound, &a.conversation)...); err != nil {
 			return err
 		}
 		assistants = append(assistants, a)

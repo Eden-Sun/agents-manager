@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """scripts/ops/project-transfer 的隔離測試（issue #710）：假 DB、假 config、暫存目錄，不碰正式資料。
 
-schema 直接從 crates/am-base/src/db.rs 的 `SCHEMA` 與 additive ALTER 名單抽出來建，daemon 加欄時這裡跟著變。
+schema 用 testdata/project-transfer 裡固化的 fixture（自 db.rs 與 supervisor store/roles 的 DDL 逐字抽出），不再讀 Rust 原始碼。
 """
 
 import datetime
@@ -26,30 +26,33 @@ B1, B2, C1, QB = "01BOT000000000000000000B01", "01BOT000000000000000000B02", "01
 D1 = "01BOT000000000000000000D01"
 DELETED_ROWS = {"r-dead", "r-dead-kid", "t-dead", "m-dead", "m-dead-kid", "a-dead", B2, D1, "cv-" + B2, "cv-" + D1}
 
+FIXTURE_DIR = os.path.join(HERE, "testdata", "project-transfer")
+
+def _fixture_lines(name):
+    with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as f:
+        return [ln.rstrip("\n") for ln in f if ln.strip()]
+
 def schema_statements():
-    with open(os.path.join(ROOT, "crates/am-base/src/db.rs"), encoding="utf-8") as f:
-        src = f.read()
-    body = re.search(r'pub const SCHEMA: &str = r#"(.*?)"#;', src, re.S).group(1)
+    with open(os.path.join(FIXTURE_DIR, "db-schema.sql"), encoding="utf-8") as f:
+        body = f.read()
     stmts = [s.strip() for s in body.split(";\n") if s.strip()]
-    alters = re.findall(r'"(ALTER TABLE \w+ ADD COLUMN [^"]+)"', src)
-    assert len(alters) > 20, "抽不到 db.rs 的 ALTER 名單，正則要跟著改"
+    alters = _fixture_lines("db-alters.txt")
+    assert len(alters) > 20, "fixture 的 ALTER 名單不完整"
     return stmts + alters + module_statements() + [
         "CREATE TABLE IF NOT EXISTS bot_reads (bot_id TEXT PRIMARY KEY, read_at TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '')",
         "PRAGMA user_version = 29",
     ]
 
-MODULES = ["crates/am-supervisor/src/supervisor/store.rs", "crates/am-supervisor/src/supervisor/roles.rs"]
+MODULES = ["store", "roles"]
 
 def module_statements():
     tables, alters, indexes = [], [], []
-    for rel in MODULES:
-        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-            src = f.read()
-        body = re.search(r'const DDL: &str = r#"(.*?)"#;', src, re.S).group(1)
+    for name in MODULES:
+        with open(os.path.join(FIXTURE_DIR, f"{name}-ddl.sql"), encoding="utf-8") as f:
+            body = f.read()
         for st in (x.strip() for x in body.split(";\n") if x.strip()):
             (indexes if re.match(r"CREATE (UNIQUE )?INDEX", st) else tables).append(st.rstrip(";"))
-        alters += re.findall(r'"(ALTER TABLE \w+ ADD COLUMN [^"]+)"', src)
-        indexes += [re.sub(r"\s+", " ", x) for x in re.findall(r'"(CREATE (?:UNIQUE )?INDEX IF NOT EXISTS [^"]+)"', src)]
+        alters += _fixture_lines(f"{name}-alters.txt")
     assert len(tables) >= 12 and len(alters) >= 40, (len(tables), len(alters))
     return tables + alters + indexes
 

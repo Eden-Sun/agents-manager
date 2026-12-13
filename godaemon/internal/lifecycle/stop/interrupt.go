@@ -159,7 +159,7 @@ func (s *Service) clearRestoredPrompt(ctx context.Context, c client, run db.Run,
 			s.d.Turns.RestoreAgyEcho(ctx, c.fence, c.session, pane)
 		}
 	}
-	if bot.Kind != "claude" || pane == "" || strings.TrimSpace(str(expected)) == "" {
+	if kinds.Harness(bot.Kind) != "claude" || pane == "" || strings.TrimSpace(str(expected)) == "" {
 		return
 	}
 	_ = s.d.Clock.Sleep(ctx, 400*time.Millisecond)
@@ -317,14 +317,14 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 		}
 		s.NoteUserInterruptOf(ctx, *bot, *run, inFlight)
 		if inFlight != nil {
-			var more int
+			var more int64
 			if _, err := s.queryRow(ctx, "SELECT COUNT(*) FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE c.bot_id = ? AND t.id <> ? AND (t.status = 'in_flight' OR t.delivery = 'unknown')", []any{botID, inFlight.ID}, &more); err != nil {
 				return out, up(err)
 			}
 			if target != nil {
 				more = 0
 			}
-			if err := s.Interrupted(ctx, botID, run.ID, inFlight.ID, abortNote(1+more)); err != nil {
+			if err := s.Interrupted(ctx, botID, run.ID, inFlight.ID, abortNote(1+int(more))); err != nil {
 				return out, upstream(fmt.Sprintf("回合 %s 沒收成（稍後自動補上）：%v", inFlight.ID, err))
 			}
 		}

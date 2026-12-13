@@ -80,6 +80,7 @@ func newLiveKid(t *testing.T) *liveKid {
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.HerdrPort = liveKidHerdr{modeTestHerdr{herdr}}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

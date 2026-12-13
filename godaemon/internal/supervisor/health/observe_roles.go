@@ -112,7 +112,7 @@ func observeGuardPending(ctx context.Context, s *db.CoreStore, src ObserveSource
 			defer r.Close()
 			if r.Next() {
 				var st string
-				if r.Scan(&st) == nil {
+				if r.Scan(db.StrictDests(&st)...) == nil {
 					state = st
 				}
 			}

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -37,7 +38,7 @@ func ChooseProof(ctx context.Context, files ports.LocalFS, i ProofInputs, text s
 	}
 	session, path := trimmed(i.SessionID), trimmed(i.TranscriptPath)
 	if i.HostIsLocal {
-		switch i.Kind {
+		switch kinds.Harness(i.Kind) {
 		case "claude", "agy":
 			if session != "" && path != "" && isFile(ctx, files, path) {
 				format := LogClaude
@@ -64,7 +65,7 @@ func ChooseProof(ctx context.Context, files ports.LocalFS, i ProofInputs, text s
 	if markerCols > 0 && ProvableByEchoRow(text, markerCols, i.PaneCols) {
 		return Proof{Kind: ProofEchoRow}, nil
 	}
-	if i.Kind == "claude" && i.HostIsLocal && i.Hooks && (session == "" || path == "") {
+	if kinds.Harness(i.Kind) == "claude" && i.HostIsLocal && i.Hooks && (session == "" || path == "") {
 		return Proof{}, &Delivered{Kind: NotAttempted, Reason: "transcript_not_ready", Retry: true}
 	}
 	return Proof{Kind: ProofUnverified}, nil

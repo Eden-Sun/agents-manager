@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 )
 
@@ -73,14 +74,14 @@ func markInTx(ctx context.Context, tx *sql.Tx, botID, at, messageID string) (Mar
 		return Mark{}, false, err
 	}
 	var m Mark
-	err = tx.QueryRowContext(ctx, markSQL, botID).Scan(&m.At, &m.ID, &m.Seq)
+	err = tx.QueryRowContext(ctx, markSQL, botID).Scan(db.StrictDests(&m.At, &m.ID, &m.Seq)...)
 	return m, changed > 0, err
 }
 
 func unreadFor(ctx context.Context, q *sql.DB, botID string) (int64, error) {
 	var bot string
 	var n int64
-	err := q.QueryRowContext(ctx, unreadOneSQL, botID).Scan(&bot, &n)
+	err := q.QueryRowContext(ctx, unreadOneSQL, botID).Scan(db.StrictDests(&bot, &n)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

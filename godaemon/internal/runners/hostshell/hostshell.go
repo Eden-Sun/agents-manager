@@ -330,7 +330,7 @@ func (s *Service) liveProjects(ctx context.Context) ([]project, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var p project
-			if err := rows.Scan(&p.host, &p.path, &p.workspace); err != nil {
+			if err := rows.Scan(db.StrictDests(&p.host, &p.path, &p.workspace)...); err != nil {
 				return err
 			}
 			out = append(out, p)
@@ -563,7 +563,7 @@ func (s *Service) trackedRow(ctx context.Context, host, paneID string) (*tracked
 			return rows.Err()
 		}
 		var r trackedRow
-		if err := rows.Scan(&r.kind, &r.workspace, &r.tab, &r.cwd, &r.firstSeen, &r.listen); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.kind, &r.workspace, &r.tab, &r.cwd, &r.firstSeen, &r.listen)...); err != nil {
 			return err
 		}
 		out = &r

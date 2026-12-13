@@ -171,3 +171,55 @@ func TestMapJoinResult(t *testing.T) {
 		t.Fatal("panic")
 	}
 }
+
+func TestARunnerPanicFailsTheTurnInsteadOfHangingIt(t *testing.T) {
+	t.Parallel()
+	registry := core.NewAPIBotRegistry()
+	ticket, err := registry.SpawnTracked(core.RunTurnKey{RunID: "run", TurnID: "turn"}, func(ctx context.Context) (core.TurnOutcome, error) {
+		runCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		AwaitRunnerDeadline(func() (runner.Halt, error) {
+			<-runCtx.Done()
+			panic("runner bug")
+		}, cancel, 20*time.Millisecond)
+		return core.TurnCompleted(), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := make(chan error, 1)
+	go func() {
+		_, err := ticket.Join()
+		joined <- err
+	}()
+	select {
+	case err := <-joined:
+		if err != core.ErrTaskPanicked() {
+			t.Fatalf("join error = %v, want the registry's task-panicked error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the turn never finished after its runner panicked")
+	}
+	if registry.IsActive("run") {
+		t.Fatal("the run slot must be freed once the turn fails")
+	}
+}
+
+func TestAFastRunnerPanicAlsoReachesTheCaller(t *testing.T) {
+	t.Parallel()
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan any, 1)
+	go func() {
+		defer func() { got <- recover() }()
+		AwaitRunnerDeadline(func() (runner.Halt, error) { panic("early bug") }, cancel, time.Minute)
+	}()
+	select {
+	case p := <-got:
+		if p != "early bug" {
+			t.Fatalf("recovered %v, want the runner's panic", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("AwaitRunnerDeadline never returned after the runner panicked")
+	}
+}

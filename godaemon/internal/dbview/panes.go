@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	coredb "github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const LocalHost = "local"
@@ -56,8 +58,8 @@ func ScanPane(s RowScanner) (Pane, error) {
 	var p Pane
 	var workspace, tab, cwd, owner, projectID, purpose, foreground, ports, label sql.NullString
 	var gc, scratch, orphaned int64
-	err := s.Scan(&p.PaneID, &p.Host, &workspace, &tab, &cwd, &p.Kind, &owner, &projectID,
-		&purpose, &foreground, &ports, &p.LastOutputAt, &p.FirstSeen, &p.LastSeen, &gc, &p.OwnedBy, &label, &scratch, &orphaned)
+	err := s.Scan(coredb.StrictDests(&p.PaneID, &p.Host, &workspace, &tab, &cwd, &p.Kind, &owner, &projectID,
+		&purpose, &foreground, &ports, &p.LastOutputAt, &p.FirstSeen, &p.LastSeen, &gc, &p.OwnedBy, &label, &scratch, &orphaned)...)
 	if err != nil {
 		return Pane{}, err
 	}
@@ -125,7 +127,7 @@ func Aliases(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	out := map[string]string{}
 	for rows.Next() {
 		var k, a string
-		if err := rows.Scan(&k, &a); err != nil {
+		if err := rows.Scan(coredb.StrictDests(&k, &a)...); err != nil {
 			return nil, err
 		}
 		out[k] = a

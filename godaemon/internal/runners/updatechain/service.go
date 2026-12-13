@@ -159,7 +159,7 @@ func (s *Service) RunningList(ctx context.Context) []map[string]any {
 		return query(ctx, q, "SELECT id, status, members FROM cli_update_chains WHERE status IN ('running', 'restarting') ORDER BY started_at", nil,
 			func(r *sql.Rows) error {
 				var id, status, raw string
-				if err := r.Scan(&id, &status, &raw); err != nil {
+				if err := r.Scan(db.StrictDests(&id, &status, &raw)...); err != nil {
 					return err
 				}
 				members, err := serdejson.DecodeAny(raw)
@@ -290,7 +290,7 @@ func (s *Service) RecoverAtStartup() {
 		return query(s.ctx, q, "SELECT id FROM cli_update_chains WHERE status IN ('running', 'restarting') ORDER BY started_at", nil,
 			func(r *sql.Rows) error {
 				var id string
-				if err := r.Scan(&id); err != nil {
+				if err := r.Scan(db.StrictDests(&id)...); err != nil {
 					return err
 				}
 				ids = append(ids, id)

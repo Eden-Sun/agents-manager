@@ -5,13 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -162,10 +161,7 @@ func (rt *Runtime) refresh(hosts []string) (finished bool) {
 }
 
 func getQuota(rt *Runtime, r *http.Request) (response, error) {
-	q, ok := plainQuery(r)
-	if !ok {
-		return response{}, errToRust
-	}
+	q := plainQuery(r)
 	ctx, pending := r.Context(), false
 	if flag(q["refresh"]) {
 		if len(rt.Refreshers) == 0 {
@@ -184,19 +180,12 @@ func getQuota(rt *Runtime, r *http.Request) (response, error) {
 	return response{body: snap, pending: pending}, nil
 }
 
-func plainQuery(r *http.Request) (map[string]string, bool) {
-	values, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, false
+func plainQuery(r *http.Request) map[string]string {
+	out := map[string]string{}
+	for _, pair := range axumjson.ParsePairs(r.URL.RawQuery) {
+		out[pair[0]] = pair[1]
 	}
-	out := make(map[string]string, len(values))
-	for k, v := range values {
-		if len(v) != 1 || !utf8.ValidString(k) || !utf8.ValidString(v[0]) {
-			return nil, false
-		}
-		out[k] = v[0]
-	}
-	return out, true
+	return out
 }
 
 func flag(v string) bool {

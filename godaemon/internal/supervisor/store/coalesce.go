@@ -32,7 +32,7 @@ func queryStringRows(ctx context.Context, q db.CoreConn, stmt string, cols int) 
 		for i := range row {
 			ptrs[i] = &row[i]
 		}
-		if err := rows.Scan(ptrs...); err != nil {
+		if err := rows.Scan(db.StrictDests(ptrs...)...); err != nil {
 			return nil, err
 		}
 		out = append(out, row)

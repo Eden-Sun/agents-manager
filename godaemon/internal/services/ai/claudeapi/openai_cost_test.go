@@ -1,6 +1,7 @@
 package claudeapi
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestOpenAIUsageIsPricedOrLeftUnpricedButNeverWrapped(t *testing.T) {
 		want  int64
 		ok    bool
 	}{
-		"each kind at its own rate, rounded up": {"gpt-6-luna", Usage{n(100), n(20), n(8), n(40)}, 22, true},
+		"each kind at its own rate, rounded up": {"gpt-6-luna", Usage{InputTokens: n(100), OutputTokens: n(20), CacheCreationInputTokens: n(8), CacheReadInputTokens: n(40)}, 22, true},
 		"missing counts are zero":               {"gpt-6-luna", Usage{OutputTokens: n(20)}, 10, true},
 		"a cheap call is not free":              {"gpt-6-luna", Usage{InputTokens: n(1), OutputTokens: n(1)}, 1, true},
 		"surrounding spaces in the model":       {" gpt-6-luna ", Usage{OutputTokens: n(20)}, 10, true},
@@ -48,5 +49,65 @@ func TestAnUnpricedOpenAICallIsNotWrittenToTheSpendLog(t *testing.T) {
 		if len(got) != 1 || got[0].MicroUSD != want {
 			t.Errorf("%s: booked %v, want one entry of %d", provider, got, want)
 		}
+	}
+}
+
+func TestGeminiUnpricedCallIsBookedUncertainButOpenAIIsNotWritten(t *testing.T) {
+	dir := t.TempDir()
+	clock := newAPIClock()
+	log := &SpendLog{Files: localfs.New(), Clock: clock, Path: SpendPath(dir)}
+	n := ptr[int64]
+	usage := &Usage{InputTokens: n(1000), OutputTokens: n(50)}
+	log.record(context.Background(), "voice_input", "gemini-9-ultra", usage)
+	log.record(context.Background(), "message_translate", "gpt-9-unknown", usage)
+	since, _ := rstime.ParseRFC3339("2000-01-01T00:00:00Z")
+	gemini := ReadProviderSpendSince(context.Background(), localfs.New(), dir, since, ProviderGemini)
+	if len(gemini) != 1 || !gemini[0].Uncertain {
+		t.Fatalf("gemini entries = %v, want one uncertain entry", gemini)
+	}
+	openaiEntries := ReadProviderSpendSince(context.Background(), localfs.New(), dir, since, ProviderOpenAI)
+	if len(openaiEntries) != 0 {
+		t.Fatalf("unpriced openai call must not be written: %v", openaiEntries)
+	}
+}
+func TestTranscriptionDurationIsPricedBySeconds(t *testing.T) {
+	sec := func(v float64) *float64 { return &v }
+	for _, tc := range []struct {
+		seconds float64
+		want    int64
+	}{
+		{0, 0},
+		{12.5, 938},
+		{60, 4500},
+	} {
+		got, ok := CostMicroUSD(TranscriptionModel, Usage{AudioSeconds: sec(tc.seconds)})
+		if !ok || got != tc.want {
+			t.Errorf("seconds=%v: got (%d,%v), want (%d,true)", tc.seconds, got, ok, tc.want)
+		}
+	}
+	for _, u := range []Usage{{}, {AudioSeconds: sec(-1)}, {AudioSeconds: sec(2e9)}} {
+		if _, ok := CostMicroUSD(TranscriptionModel, u); ok {
+			t.Errorf("usage %+v must be unpriced", u)
+		}
+	}
+}
+
+func TestRecordProviderBooksTranscriptionAndUncertain(t *testing.T) {
+	dir := t.TempDir()
+	log := &SpendLog{Files: localfs.New(), Clock: newAPIClock(), Path: SpendPath(dir)}
+	sec := 12.5
+	log.RecordProvider(context.Background(), "voice_input", ProviderOpenAI, TranscriptionModel, &Usage{AudioSeconds: &sec})
+	log.RecordProvider(context.Background(), "voice_input", ProviderOpenAI, TranscriptionModel, &Usage{})
+	log.RecordUncertain(context.Background(), "voice_input", ProviderOpenAI, TranscriptionModel)
+	since, _ := rstime.ParseRFC3339("2000-01-01T00:00:00Z")
+	got := ReadProviderSpendSince(context.Background(), localfs.New(), dir, since, ProviderOpenAI)
+	if len(got) != 3 {
+		t.Fatalf("openai entries = %v, want 3", got)
+	}
+	if got[0].Uncertain || got[0].MicroUSD != 938 {
+		t.Fatalf("first entry = %+v, want 938 microusd priced", got[0])
+	}
+	if !got[1].Uncertain || !got[2].Uncertain {
+		t.Fatalf("unpriced/uncertain entries = %v, want both uncertain", got[1:])
 	}
 }

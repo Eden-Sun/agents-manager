@@ -42,12 +42,13 @@ type ExternalHost interface {
 }
 
 type ExternalDeps struct {
-	DB     *db.CoreStore
-	Clock  ports.Clock
-	Locks  ports.BotLock
-	State  StoreState
-	Relays func() *agentrelay.Store
-	Host   ExternalHost
+	DB           *db.CoreStore
+	Clock        ports.Clock
+	Locks        ports.BotLock
+	State        StoreState
+	Relays       func() *agentrelay.Store
+	Host         ExternalHost
+	IdleEvidence func(ctx context.Context, run db.Run) bool
 }
 
 type ExternalTurns struct{ d ExternalDeps }
@@ -75,6 +76,12 @@ func (x *ExternalTurns) beginLocked(ctx context.Context, runID ports.RunID, edge
 	}
 	if turn, err := x.d.State.InFlightTurn(ctx, runID); err != nil || turn != nil {
 		return
+	}
+	if run.AgentStatus == "working" && x.d.IdleEvidence != nil {
+		if bot, err := x.d.State.Bot(ctx, run.BotID); err == nil && bot != nil && kinds.Harness(bot.Kind) == "claude" && x.d.IdleEvidence(ctx, *run) {
+			slog.Info("suppressing external turn: pane screen proves idle while status is working", "run", runID)
+			return
+		}
 	}
 	prefetched, byCLI := false, false
 	var echo *string

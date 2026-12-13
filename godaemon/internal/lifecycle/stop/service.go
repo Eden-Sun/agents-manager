@@ -191,7 +191,7 @@ func (s *Service) queryRow(ctx context.Context, stmt string, args []any, dest ..
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(dest...)
+		return rows.Scan(db.StrictDests(dest...)...)
 	})
 	return found, err
 }

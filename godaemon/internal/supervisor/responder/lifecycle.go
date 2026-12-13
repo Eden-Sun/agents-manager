@@ -303,7 +303,7 @@ func strictBotHost(ctx context.Context, s *db.CoreStore, botID string) *string {
 		defer rows.Close()
 		if rows.Next() {
 			var h *string
-			if rows.Scan(&h) == nil && h != nil && strings.TrimSpace(*h) != "" {
+			if rows.Scan(db.StrictDests(&h)...) == nil && h != nil && strings.TrimSpace(*h) != "" {
 				host = h
 			}
 		}

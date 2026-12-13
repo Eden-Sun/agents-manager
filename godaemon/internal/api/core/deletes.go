@@ -145,7 +145,7 @@ func queryOne(ctx context.Context, s *db.CoreStore, stmt string, args ...any) (s
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 		}
@@ -454,7 +454,7 @@ func affectedSchedules(ctx context.Context, s *db.CoreStore, botID string) ([][2
 		defer rows.Close()
 		for rows.Next() {
 			var row [2]string
-			if err := rows.Scan(&row[0], &row[1]); err != nil {
+			if err := rows.Scan(db.StrictDests(&row[0], &row[1])...); err != nil {
 				return err
 			}
 			out = append(out, row)

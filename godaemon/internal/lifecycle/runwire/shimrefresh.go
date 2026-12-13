@@ -51,7 +51,7 @@ func (b *Base) reportStaleShim(ctx context.Context, f herdrshim.LocalFailure) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&expert); err != nil {
+			if err := rows.Scan(db.StrictDests(&expert)...); err != nil {
 				return err
 			}
 		}

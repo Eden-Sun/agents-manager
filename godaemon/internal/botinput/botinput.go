@@ -10,6 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -36,6 +38,16 @@ func IsInvisibleFormatChar(c rune) bool {
 
 func anyRune(s string, f func(rune) bool) bool {
 	return strings.IndexFunc(s, f) >= 0
+}
+
+func CheckMetaModel(kind, model string) *ports.LcError {
+	if muse.ForbiddenMetaModel(kind, model) {
+		return bad(muse.ForbiddenMetaMessage(kind, model))
+	}
+	if kind == kinds.MuseClaude && strings.TrimSpace(model) != "" && !muse.IsClaudeAPIModel(model) {
+		return bad("拒絕：kind muse-claude 只允許 muse-ember-1.1-api（Muse (Claude)）")
+	}
+	return nil
 }
 
 func CheckModel(model string) *ports.LcError {

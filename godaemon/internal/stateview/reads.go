@@ -86,7 +86,7 @@ func readRows(ctx context.Context, q db.CoreConn) (rows, error) {
 	out.scheduled = map[string]bool{}
 	if err = each(ctx, q, scheduledBotsSQL, func(r *sql.Rows) error {
 		var id string
-		if err := r.Scan(&id); err != nil {
+		if err := r.Scan(db.StrictDests(&id)...); err != nil {
 			return err
 		}
 		out.scheduled[id] = true
@@ -97,7 +97,7 @@ func readRows(ctx context.Context, q db.CoreConn) (rows, error) {
 	out.policyRevs = map[string]string{}
 	err = each(ctx, q, policyRevsSQL, func(r *sql.Rows) error {
 		var id, rev string
-		if err := r.Scan(&id, &rev); err != nil {
+		if err := r.Scan(db.StrictDests(&id, &rev)...); err != nil {
 			return err
 		}
 		out.policyRevs[id] = rev
@@ -305,7 +305,7 @@ func UnreadCounts(ctx context.Context, q db.CoreConn) (map[string]int64, error) 
 	err := each(ctx, q, unreadSQL, func(r *sql.Rows) error {
 		var id string
 		var n int64
-		if err := r.Scan(&id, &n); err != nil {
+		if err := r.Scan(db.StrictDests(&id, &n)...); err != nil {
 			return err
 		}
 		out[id] = n
@@ -319,7 +319,7 @@ func Marks(ctx context.Context, q db.CoreConn) (map[string]ReadMark, error) {
 	err := each(ctx, q, marksSQL, func(r *sql.Rows) error {
 		var id string
 		var m ReadMark
-		if err := r.Scan(&id, &m.At, &m.MessageID, &m.Seq); err != nil {
+		if err := r.Scan(db.StrictDests(&id, &m.At, &m.MessageID, &m.Seq)...); err != nil {
 			return err
 		}
 		out[id] = m

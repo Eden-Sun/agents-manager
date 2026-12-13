@@ -63,7 +63,7 @@ func (d *Deploy) For(ctx context.Context, projectPath string) (DeployLookup, boo
 func (d *Deploy) repoDir(ctx context.Context) string {
 	for dir := d.Exe; ; dir = filepath.Dir(dir) {
 		if _, err := d.FS.Stat(ctx, filepath.Join(dir, ".git")); err == nil {
-			if st, err := d.FS.Stat(ctx, filepath.Join(dir, "daemon", "Cargo.toml")); err == nil && st.Mode().IsRegular() {
+			if st, err := d.FS.Stat(ctx, filepath.Join(dir, "godaemon", "go.mod")); err == nil && st.Mode().IsRegular() {
 				return dir
 			}
 		}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const Group = "lineage"
@@ -46,7 +47,7 @@ func callerInProject(ctx context.Context, d *sql.DB, p auth.Principal, projectID
 	var own string
 	var parent, deleted sql.NullString
 	err := d.QueryRowContext(ctx, "SELECT project_id, managed_by, parent_bot_id, role, deleted_at FROM bots WHERE id = ?", id).
-		Scan(&own, &c.managedBy, &parent, &c.role, &deleted)
+		Scan(db.StrictDests(&own, &c.managedBy, &parent, &c.role, &deleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return nil, forbidden("unknown_bot")
 	}
@@ -68,7 +69,7 @@ func CheckReader(r *http.Request, d *sql.DB, projectID string) *apierr.Error {
 
 func liveProject(ctx context.Context, d *sql.DB, projectID string) (mode string, e *apierr.Error) {
 	var deleted sql.NullString
-	err := d.QueryRowContext(ctx, "SELECT mode, deleted_at FROM projects WHERE id = ?", projectID).Scan(&mode, &deleted)
+	err := d.QueryRowContext(ctx, "SELECT mode, deleted_at FROM projects WHERE id = ?", projectID).Scan(db.StrictDests(&mode, &deleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return "", &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": "project"}}
 	}
@@ -116,7 +117,7 @@ func hasAGMRole(ctx context.Context, d *sql.DB, botID string) (bool, error) {
 		{"SELECT bot_id FROM supervisor_roles WHERE role = ?", "responder"},
 	} {
 		var holder sql.NullString
-		err := d.QueryRowContext(ctx, q.stmt, q.key).Scan(&holder)
+		err := d.QueryRowContext(ctx, q.stmt, q.key).Scan(db.StrictDests(&holder)...)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
@@ -129,6 +130,6 @@ func hasAGMRole(ctx context.Context, d *sql.DB, botID string) (bool, error) {
 
 func acting(ctx context.Context, d *sql.DB, botID string) bool {
 	var ok bool
-	err := d.QueryRowContext(ctx, sqlActing, botID).Scan(&ok)
+	err := d.QueryRowContext(ctx, sqlActing, botID).Scan(db.StrictDests(&ok)...)
 	return err == nil && ok
 }

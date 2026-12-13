@@ -2,7 +2,7 @@ AGM 定期交辦：main 的 GitHub CI 紅了（`ci-watch-kick.sh` 偵測到並�
 
 ## 先判定
 每條失敗的測試先分清楚：
-- **真 bug**：本機 `cargo test -p agents-managerd <測試名>`（或 `scripts/check.sh ob`）也紅 → 修程式。
+- **真 bug**：本機 `scripts/check.sh daemon`（或 `cd godaemon && go test <套件> -run <測試名>`）也紅 → 修程式。
 - **只在 runner 上紅**：本機綠。runner 是 macOS（GitHub hosted）、`TZ=Asia/Taipei`、claude／codex／grok 是空殼、沒有 herdr、沒有 `AM_*`、沒有真的 pane 行程。要在本機用 `env -i`、拿掉 `AM_*`、把外部指令換成會失敗的假貨重現，不要靠猜。環境相依的東西改成可注入，讓測試在哪都驗同一件事。
 - **禁止** `#[ignore]`、刪斷言、放寬斷言換綠燈；真的只能在特定機器跑的，寫明原因、用具體條件在 CI 略過，並至少留一條不依賴環境的版本。
 

@@ -209,7 +209,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dest a
 		}
 		return fmt.Errorf("no row for %q", stmt)
 	}
-	if err := rows.Scan(dest); err != nil {
+	if err := rows.Scan(db.StrictDests(dest)...); err != nil {
 		return err
 	}
 	return rows.Err()

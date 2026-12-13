@@ -225,7 +225,7 @@ VALUES('answer','p',1,0,'fixture','answered','commit 123abcd','t','t');`)
 	exec.SetExecResult("exec env GIT_TERMINAL_PROMPT=0 git -C '/repo' 'merge-base' '--is-ancestor' '123abcd000000000000000000000000000000000' '"+liveFull+"'", ports.ExecResult{ExitCode: 0})
 	fs := portstest.NewFakeLocalFS(nil)
 	fs.Mkdir("/repo/.git")
-	fs.Seed("/repo/daemon/Cargo.toml", nil, 0o600)
+	fs.Seed("/repo/godaemon/go.mod", nil, 0o600)
 	meta := ledgerLiveRuntimeMeta{FakeRuntimeMeta: portstest.NewFakeRuntimeMeta(dir), exe: "/repo/agents-managerd-go"}
 	c := &core{
 		rt: ports.RuntimeSet{

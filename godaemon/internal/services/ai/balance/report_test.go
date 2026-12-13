@@ -74,3 +74,32 @@ func TestCostReportUsesCachedResultsUntilExpiry(t *testing.T) {
 		}
 	}
 }
+
+func TestAPageCursorThatRepeatsStopsThePagingWithAnError(t *testing.T) {
+	const more = `"has_more":true,"next_page":"same token"`
+	for name, call := range map[string]func(o *Official) error{
+		"cost_report": func(o *Official) error {
+			_, err := o.costReport(context.Background(), "key", "start")
+			return err
+		},
+		"analytics/cost": func(o *Official) error {
+			_, _, err := o.analyticsCost(context.Background(), "key", "start", "end")
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			httpFake := &portstest.FakeAPIHTTP{Handle: func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls > 50 {
+					return reportResponse(200, `{"data":[],"has_more":false}`), nil
+				}
+				return reportResponse(200, `{"data":[],`+more+`}`), nil
+			}}
+			o := Official{HTTP: httpFake, Clock: portstest.NewFakeClock(0)}
+			if err := call(&o); err == nil || calls != 2 {
+				t.Fatalf("error=%v requests=%d", err, calls)
+			}
+		})
+	}
+}

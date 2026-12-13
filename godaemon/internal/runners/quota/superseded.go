@@ -31,3 +31,9 @@ func retrySuperseded[T any](ctx context.Context, sleep func(context.Context, tim
 		}
 	}
 }
+
+func RetrySuperseded(sleep func(context.Context, time.Duration) error, refresh func(context.Context, string) (bool, error)) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, host string) (bool, error) {
+		return retrySuperseded(ctx, sleep, func() (bool, error) { return refresh(ctx, host) })
+	}
+}

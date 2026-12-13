@@ -105,7 +105,7 @@ func (s *Service) botIdentities(ctx context.Context, host string) ([]botIdentity
 		defer rows.Close()
 		for rows.Next() {
 			var b botIdentity
-			if err := rows.Scan(&b.id, &b.name, &b.kind, &b.identity, &b.managedBy); err != nil {
+			if err := rows.Scan(db.StrictDests(&b.id, &b.name, &b.kind, &b.identity, &b.managedBy)...); err != nil {
 				return err
 			}
 			out = append(out, b)

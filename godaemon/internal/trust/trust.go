@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -45,7 +47,7 @@ func New(d Deps) (*Service, error) {
 }
 
 func (s *Service) merged(kind, existing string, paths []string) (string, bool, error) {
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		return ClaudeMerge(existing, paths)
 	case "codex":
@@ -75,6 +77,9 @@ func (s *Service) configEnv(ctx context.Context, bot db.Bot, host, home string) 
 	}
 	for k, v := range botEnv(bot) {
 		env[k] = config.ExpandHome(v, home)
+	}
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		env["CLAUDE_CONFIG_DIR"] = muse.ClaudeAPIConfigDir(home)
 	}
 	return env
 }

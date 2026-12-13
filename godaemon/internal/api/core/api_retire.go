@@ -104,7 +104,7 @@ func (rt *Runtime) retirePreflight(ctx context.Context, bot string, target apibo
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&generation); err != nil {
+			if err := rows.Scan(db.StrictDests(&generation)...); err != nil {
 				return err
 			}
 		}

@@ -43,7 +43,7 @@ func readIntent(ctx context.Context, q Querier, kind, version, marker string) (*
 	}
 	var in PublishIntent
 	var target sql.NullInt64
-	if err := rows.Scan(&in.Action, &target, &in.CreatedAt); err != nil {
+	if err := rows.Scan(db.StrictDests(&in.Action, &target, &in.CreatedAt)...); err != nil {
 		return nil, err
 	}
 	if target.Valid {
@@ -115,7 +115,7 @@ func RecentCreateIntents(ctx context.Context, s Store) ([]RecentCreateIntent, er
 		defer rows.Close()
 		for rows.Next() {
 			var r RecentCreateIntent
-			if err := rows.Scan(&r.Kind, &r.Version, &r.Marker, &r.CreatedAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.Kind, &r.Version, &r.Marker, &r.CreatedAt)...); err != nil {
 				return err
 			}
 			out = append(out, r)

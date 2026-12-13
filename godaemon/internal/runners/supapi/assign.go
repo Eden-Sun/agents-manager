@@ -422,7 +422,7 @@ func turnStillQueued(ctx context.Context, rt *Runtime, tid string) bool {
 			return rows.Err()
 		}
 		var s *string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return err
 		}
 		queued = s != nil && *s == "queued"

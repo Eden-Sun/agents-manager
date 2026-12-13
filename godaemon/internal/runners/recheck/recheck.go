@@ -299,7 +299,7 @@ func (r *Runner) hasQueued(ctx context.Context, bot string) (queued bool, err er
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&queued); err != nil {
+			if err := rows.Scan(db.StrictDests(&queued)...); err != nil {
 				return err
 			}
 		}

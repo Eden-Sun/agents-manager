@@ -135,7 +135,7 @@ func targetBot(ctx context.Context, q db.CoreConn, id string) (string, error) {
 		return "", fmt.Errorf("supervisor_assignments %s：%w", id, sql.ErrNoRows)
 	}
 	var bot string
-	if err := rows.Scan(&bot); err != nil {
+	if err := rows.Scan(db.StrictDests(&bot)...); err != nil {
 		return "", err
 	}
 	return bot, rows.Err()
@@ -235,7 +235,7 @@ func SettleAndNotifyOn(ctx context.Context, q db.CoreConn, id, turnStatus string
 	var turn *string
 	var expectsReview int64
 	var status string
-	if err := rows.Scan(&bot, &turn, &expectsReview, &status); err != nil {
+	if err := rows.Scan(db.StrictDests(&bot, &turn, &expectsReview, &status)...); err != nil {
 		return Settled{}, err
 	}
 	if expectsReview == 0 && status == "completed" {
@@ -288,7 +288,7 @@ func ParkQuotaBlockedOn(ctx context.Context, q db.CoreConn, id, resumeAt, why, e
 	}
 	var bot string
 	var turn *string
-	if err := rows.Scan(&bot, &turn); err != nil {
+	if err := rows.Scan(db.StrictDests(&bot, &turn)...); err != nil {
 		return Settled{}, err
 	}
 	_, inserted, err := supervisorinbox.PushInboxTx(ctx, q, eventKey, "assignment_quota_blocked", &id, &bot, turn, payload)
@@ -418,7 +418,7 @@ func followupAssignment(ctx context.Context, q db.CoreConn, parentID string, f *
 	var parent *string
 	found := rows.Next()
 	if found {
-		if err := rows.Scan(&existingID, &parent, &target, &text); err != nil {
+		if err := rows.Scan(db.StrictDests(&existingID, &parent, &target, &text)...); err != nil {
 			rows.Close()
 			return "", err
 		}

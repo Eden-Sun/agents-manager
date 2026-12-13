@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -207,5 +208,56 @@ func TestAStreamLineThatIsValidJSONButNotAnObjectIsSkippedAndBrokenJSONFails(t *
 		if err := (&streamEvents{}).feed([]byte("data: " + line + "\n")); err == nil {
 			t.Errorf("%q must fail the stream", line)
 		}
+	}
+}
+
+type endlessBody struct {
+	unit  []byte
+	limit int
+	read  int
+	tail  string
+}
+
+func (b *endlessBody) Read(p []byte) (int, error) {
+	if b.read >= b.limit {
+		if b.tail == "" {
+			return 0, io.EOF
+		}
+		n := copy(p, b.tail)
+		b.tail = b.tail[n:]
+		return n, nil
+	}
+	n := 0
+	for n < len(p) && b.read < b.limit {
+		k := copy(p[n:], b.unit[b.read%len(b.unit):])
+		n += k
+		b.read += k
+	}
+	return n, nil
+}
+
+func (b *endlessBody) Close() error { return nil }
+
+func TestAnOversizedStreamFailsOnceItPassesTheResponseCap(t *testing.T) {
+	t.Parallel()
+	text := "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"" + strings.Repeat("x", 4000) + "\"}}\n\n"
+	for name, unit := range map[string]string{
+		"one line that never ends": "x",
+		"text that never stops":    text,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body := &endlessBody{unit: []byte(unit), limit: 3 * core.MaxResponseCap, tail: "data: {\"type\":\"message_stop\"}\n"}
+			fake := &portstest.FakeAPIHTTP{Handle: func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: body}, nil
+			}}
+			_, _, err := StreamingClient{HTTP: fake}.Send(t.Context(), streamRequest())
+			if err == nil || err.Kind != KindBadResponse {
+				t.Fatalf("an oversized stream = %+v, want %s", err, KindBadResponse)
+			}
+			if body.read >= 2*core.MaxResponseCap {
+				t.Fatalf("read %d bytes for a %d byte cap", body.read, core.MaxResponseCap)
+			}
+		})
 	}
 }

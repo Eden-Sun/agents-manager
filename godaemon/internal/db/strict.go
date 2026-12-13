@@ -102,6 +102,15 @@ func (c *strictCell) Scan(src any) error {
 		return assign(d, src, decodeReal)
 	case **float64:
 		return assignOption(d, src, decodeReal)
+	case *sql.NullString:
+		d.Valid = src != nil
+		return assign(&d.String, src, decodeText)
+	case *sql.NullInt64:
+		d.Valid = src != nil
+		return assign(&d.Int64, src, decodeInteger)
+	case *sql.NullBool:
+		d.Valid = src != nil
+		return assign(&d.Bool, src, decodeBool)
 	}
 	return fmt.Errorf("%w：不支援的欄位型別 %T", ErrColumnDecode, c.dest)
 }
@@ -128,4 +137,12 @@ func scanRecord[T Record](rows *sql.Rows, extra ...any) (T, error) {
 	var v T
 	err := rows.Scan(recordDests(reflect.ValueOf(&v).Elem(), fieldsOf[T](), extra...)...)
 	return v, err
+}
+
+func StrictDests(dest ...any) []any {
+	out := make([]any, len(dest))
+	for i, d := range dest {
+		out[i] = &strictCell{dest: d}
+	}
+	return out
 }

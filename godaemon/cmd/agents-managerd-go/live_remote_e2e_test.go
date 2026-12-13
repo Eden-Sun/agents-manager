@@ -482,6 +482,7 @@ func TestLiveRemoteBotLifecycleE2E(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	c.rt = newRuntimeSet(c)
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -100,6 +101,9 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 		return errors.New("queued bot is unavailable")
 	}
 	if kinds.IsAPI(first.Kind) {
+		return nil
+	}
+	if s.metaAutoStopped(ctx, *first) {
 		return nil
 	}
 	agy := first.Kind == "agy"
@@ -319,7 +323,7 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 
 func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, turn ports.TurnID, awaitsIdle int64) (out turnctl.Outcome, claimed bool, err error) {
 	report := ClaudeNoReceipt
-	if bot.Kind == "claude" && awaitsIdle == 1 {
+	if kinds.Harness(bot.Kind) == "claude" && awaitsIdle == 1 {
 		report = s.d.Gates.ClaudeWorkingReport(ctx, run)
 	}
 	switch report {
@@ -415,6 +419,9 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		if result.Kind == Submitted {
 			delivery = "ok"
 		}
+	}
+	if cmd, ok := localslash.Claude(bot.Kind, text); ok {
+		return s.settleLocalSlash(ctx, run, botID, turn.ID, cmd, result, err)
 	}
 	written := s.d.Owed.DeliveredOwed(ctx, botID, turn.ID, record)
 	if delivery == "ok" || delivery == "unverified" {

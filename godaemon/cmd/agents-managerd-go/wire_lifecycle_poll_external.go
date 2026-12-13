@@ -15,6 +15,13 @@ func (c *core) wirePollExternal(state poller.StoreState) {
 	w := &c.lcPoll
 	w.external = poller.NewExternalTurns(poller.ExternalDeps{
 		DB: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, State: state, Relays: c.relayStore, Host: pollExternalHost{c},
+		IdleEvidence: func(ctx context.Context, run db.Run) bool {
+			rt, err := c.lcObs.hooks.runtime()
+			if err != nil {
+				return false
+			}
+			return rt.tracker.ScreenProvesIdle(ctx, run)
+		},
 	})
 	w.hookless = poller.NewHookless(poller.HooklessDeps{
 		Fallback: w.fallback, State: state, Clock: c.rt.Clock, Locks: c.rt.BotLock, Tasks: c.rt.BgTasks, Relays: c.relayStore,

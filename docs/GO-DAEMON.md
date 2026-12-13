@@ -4,7 +4,7 @@ Go daemon（`godaemon/`）是正式版，只有 `--live`（含 `serve`）與 `--
 
 ## 執行檔命令列相容性
 
-Rust 入口在 `daemon/src/main.rs`，旗標定義在 `daemon/src/cli.rs`。Go 由 `cmd/agents-managerd-go` 派發。
+Rust 入口原在 `daemon/src/main.rs`、旗標定義在 `daemon/src/cli.rs`（Rust 樹已自 main 刪除，本表為相容歷史紀錄）。Go 由 `cmd/agents-managerd-go` 派發。
 
 | Rust 子命令 | Rust 旗標與位置參數 | Go 現況 |
 |---|---|---|
@@ -90,7 +90,7 @@ P2 之前接手的唯讀路由不受這個開關控制，關掉群組不會讓�
 P3 全表矩陣用同一支腳本跑：`RUN=TestP3 godaemon/contract/run-p2-contract.sh`（P2 群組加 `rewind`、`schedules` 全開）：
 
 - 每條路由以 bot、child、無憑證送出，使用者送全部 `GET`、Go 已註冊的寫入，以及 Rust 沒有、但 Go 登記了同一路徑的方法（由共用 405 層回應）；比狀態碼與完整錯誤 body（遮掉兩顆 Rust 各自的 bot id、token、資料目錄）。差異依「Go 自己回」或「轉發＋單號」分組列出。
-- Go 沒登記、Rust 有的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（領域 `sup`／`proj`／`bots`／`life`／`host`／`misc`；第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。目前只剩 `misc.tsv` 的三列例外（`GET /`、`POST /internal/emit`、`GET /ws`）。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。Rust 沒有某方法、而 Go 登記了同一路徑時由共用 405 層回應，不列進清單（`rust-405` 已廢止）；`/api` 兩邊都是 404，也不列。Rust 的方法集由 `contract/rust_methods_test.go` 解析 `daemon/src/api.rs` 原始碼取得。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
+- Go 沒登記、Rust 有的路由列在 `contract/fixtures/p3_pending/<領域>.tsv`（領域 `sup`／`proj`／`bots`／`life`／`host`／`misc`；第一行固定是表頭；方法、路徑、單號、備註），必須被轉到 Rust。目前只剩 `misc.tsv` 的三列例外（`GET /`、`POST /internal/emit`、`GET /ws`）。讀取端讀整個目錄，同一條路由出現兩次（同檔或跨檔）、缺表頭、或舊的單一檔 `p3_pending.tsv` 又出現都算錯。單號欄只收 `P3-xx #n`、`unassigned`（備註寫邏輯在哪）、`go-404`（`/internal/*`）、`go-webui`（`GET /` 由 Go 送嵌入前端）。Rust 沒有某方法、而 Go 登記了同一路徑時由共用 405 層回應，不列進清單（`rust-405` 已廢止）；`/api` 兩邊都是 404，也不列。Rust 的方法集由 `contract/rust_methods_test.go` 讀 `contract/testdata/rust_routes.txt` fixture 取得（自 `daemon/src/api.rs` 抽出固化）。`TestP3PendingListCoversEveryUnportedRoute` 不需二進位，在 `check.sh` 就會擋：Go 新接一條路由要從清單刪掉，Rust 新增路由要補進清單。
 - 矩陣裡的 Go 路由來自 `contract/p3_routes_test.go` 的 blank import，必須與 `cmd/agents-managerd-go` 一致（測試會比對）。
 - `/ws` 與 `shells/{pane_id}/stream`：14 種路徑別名 × 13 種憑證組合（含 Origin），比握手狀態碼，只有使用者本人能 101。
 - 分享入口 SSE（`/s/{token}/api/events`）在 Rust 是獨立 listener，契約目標不提供；Go 接上 `/s/` 路由前，`TestP3SharePortalSSEIsStillPending` 會擋，要先把它加進矩陣（P3-5e）。
@@ -128,7 +128,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 
 ### 切換入口（已移除）
 
-前門切換（`scripts/ops/go-front/`）只服務已移除的 Rust 前門模式。目錄裡的腳本與 `com.agm.go-front.service` 仍引用 `--upstream`、`--web upstream` 與 `AM_GO_READ_ROUTES`，執行檔已不接受這些旗標，待另案刪除，不要安裝或執行。
+前門切換（`scripts/ops/go-front/`）只服務已移除的 Rust 前門模式。目錄裡的腳本與 `com.agm.go-front.service` 仍引用 `--upstream`、`--web upstream` 與 `AM_GO_READ_ROUTES`，執行檔已不接受這些旗標，已刪除，不要安裝或執行；`post-swap-check.sh` 是通用的換版後檢查，不屬切換工具，保留。
 
 ## 接手的共通規則（live 模式）
 
@@ -258,7 +258,7 @@ Go 只處理本機專案的 bot。遠端主機、分享 bot 與有 agy 圖片的
 - `GET /api/upstream-updates`（user 與 bot）：讀 `c.hostUp.watch` 的快照，不觸發抓取。`c.events.runtime` 沒建起來（還有待接的 events 輸入）時沒有巡邏在更新快照，轉 Rust。
 - 連外走 `c.deny`，shadow 下 changelog 一律回抓取失敗；live 的 HTTP port 由 P4 接。
 - `c.updates.changelog` 是唯一一份快取，上游巡邏的 `CodexChangelog` 與這條路由共用；changelog 翻譯（M3b）也用它的 `Fetch`／`TargetSections`／`Lookup`。
-- 迴圈 `upstream-refresh` 訂閱 `c.bus`，收到 `kind_prefs_changed` 就跑 `Runner.RefreshNow`。`prefs` 群組的事件目前由 `deps.EmitAfterCommit` 送到 Rust，不進 `c.bus`，所以要等 emitter 改接 `c.bus` 才會觸發；在那之前由 Rust 收到事件後自己重算。
+- 迴圈 `upstream-refresh` 訂閱 `c.bus`，收到 `kind_prefs_changed` 就跑 `Runner.RefreshNow`。`publishWS()` 之後 `prefs` 群組的 `deps.EmitAfterCommit` 走 `deps.Emitter.Local` 進 `c.bus`，對應 Rust 寫入 kind prefs 後的 `upstream_update::refresh_now`；其他事件不觸發重算（`upstream_refresh_kind_prefs_test.go`）。
 
 ### ai-api
 
@@ -449,7 +449,7 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
 - 每輪由正式 update watcher（#2538，`update-watcher` 迴圈，每 30 秒）呼叫：`bindLivesweep` 把 `ObserveRunScreen`／`RetainRunState` 接到 `c.observeRunScreen`／`c.retainRunState`。前者除了本 Observer，claude 另跑 prompt suggestion 的 `ObserveSweep`，codex 另跑 runtime 校正（跟額度探測共用 `c.run.probes.live`）與 prompt cache 重讀（`c.lcTurn.ledger.PromptCache()`，lineage token 寫回用 `lineage.TokenWriter`）；後者清各元件的 per-run 帳（含 compacting、cache clock、送字側、問卷、codex 換模型、blocked 原因、composer warnings）。agy 壓縮前 token 的帳與 hook 共用 `c.lcObs.agyCompactions`。
-- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新；閒置時補綁 codex `native_session_id`（Rust `codex_session_refresh::refresh_idle`）沒有 Go 實作。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
+- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新。閒置時補綁 codex `native_session_id`（Rust `codex_session_refresh::refresh_idle`）已由 `poller.CodexIdleBinds` 接在 `refreshCodexCacheNow` 讀 rollout 之前，每 run 至少隔 30 秒。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
 
 ### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
 
@@ -812,7 +812,10 @@ Rust ↔ Go 對照（`crates/am-lifecycle/src/lifecycle/screen.rs`）：
 - 未移植：升級遷移測試（屬 `migrate`）、`install_guard`（trigger 已在 `fresh.sql`）。
 - 整列讀取（`Fetch`、`ActiveRun`、`LiveBots`、`TurnWithOwner` 等，`strict.go`）的解碼照 sqlx 0.8：文字欄只收儲存類型 TEXT 且內容是合法 UTF-8，`int64`／`bool` 只收 INTEGER，`float64` 只收 REAL；不符就整個讀取回 `ErrColumnDecode`，不轉型、不截斷。NULL 照 sqlx：指標欄是 nil，非指標欄是空字串／0／false（不報錯）。
 - Rust 的 struct 沒有、只有 Go 多讀的欄位標 `db:"…,loose"`，維持原本寬鬆的掃描：Rust 不解這些欄位，它們的壞值不能讓 Go 多失敗。之後 Rust 的 struct 有了該欄位就拿掉 `loose`。
-- 型別由驅動交出的值判斷（TEXT 是 `string`、BLOB 是 `[]byte`），SQL 不加 `typeof`，沒有額外的欄位成本。自己用 `rows.Scan` 讀少數欄位的查詢不經過這一層，仍是寬鬆的。
+- `internal/auth`（principal 解析與授權規則的 bot／project／角色讀取）、`internal/share/**`（分享、budget、portal、svgcheck）、`internal/webpush`（通知內容與已讀覆蓋）、`internal/dbview`（`ScanPane`、`ScanSchedule`、`ScanOccurrence`、`Aliases` 等共用 view）與 `internal/stateview` 自己的 `rows.Scan` 也包進 `db.StrictDests`（下面 `internal/db` 那條的規則）。bot 列解不出來時 principal 解析回 503，同 Rust `db::bot` 的 `Err` 分支；webpush 原本就忽略錯誤的讀取照 Rust `unwrap_or_default` 當成空值。維持寬鬆：`stateview` 的 `columnMaps`（`SELECT *` 掃進 `any` 再轉 JSON，刻意吃任何型別）與 `SELECT 1`／`EXISTS`／`COUNT(*)` 掃進 `int` 的探測（#2559）。
+- 型別由驅動交出的值判斷（TEXT 是 `string`、BLOB 是 `[]byte`），SQL 不加 `typeof`，沒有額外的欄位成本。
+- `internal/db` 裡對應 Rust `query_scalar`／`query_as`／`row.get` 的純量與少欄讀取也走同一套規則（`StrictDests`）：`scalarString`（`BotHost`、`ShareWorkspace`、`CagedWorkspace`、`EnsureConversationID`）、`BotHandedOffTo`、`ListUpdateRestart`、`receipt.go` 的三個讀取、`apibot.go` 的 session／attempt／保留候選／被拒回應／卡住偵測讀取。`receipt.go` 在 Rust 用 `row.get`，壞值是 panic；Go 回 `ErrColumnDecode`。卡住偵測的 session 讀取解碼失敗照上面的 `unwrap_or` 視為沒有 session。開機補資料 `live_backfill.go`（`bot_reads`、`release_triage` 的掃描）與 `MuseStartRunsToPrune` 也是。其他套件用匯出的 `db.StrictDests` 走同一套規則，`*sql.NullString`／`*sql.NullInt64` 照 `Option` 處理：`runners/reconcile` 的 autostart 改讀 `db.LiveBots`（同 Rust `db::live_bots` 整列解碼，任一列壞掉整輪不啟動），其餘查詢（pane 掃描、child 收養／退休、revive、bulk restart、promote intents）的 `rows.Scan` 都包進 `db.StrictDests`；`internal/supervisor/store` 的整列掃描（`scanStruct`，對應 Rust `FromRow`）與各自的少欄讀取也是。`side.go` 的 pane 指紋是 Go 自己的變化偵測、沒有 Rust 對應，維持寬鬆。其餘套件自己 `rows.Scan` 的查詢還是寬鬆的（#2559）。
+- `internal/api/**` 自己 `rows.Scan`／`QueryRow().Scan` 的讀取（c1／c2／c4／c6／c7、core、lineage、readmarks、projects、ledger、outbox、drafts、botops、peers、panes、miscreads 等，含共用的 `lineage.ScanSession`／`ScanClaim` 與各套件的 `scanRow`／`queryOne`／`fetchOne` 小工具）也包進 `db.StrictDests`；欄位型別照 Rust 對應的 `query_as`／`query_scalar`／`FromRow`／`row.get`。Rust 用 `row.get` 的（如 judge shadow 列表）壞值是 panic，Go 回 `ErrColumnDecode`，handler 照原本的錯誤回應。維持寬鬆的只有不讀儲存欄位的存在／計數探測（`SELECT 1` 掃進 `int`）與屬於 `internal/ledger` 的 `ledger.Scan`（#2559）。
 
 ## 共用 kind 清單（`internal/kinds`）
 
@@ -2724,7 +2727,7 @@ Rust `daemon/src/lifecycle_tests/hookrecv/` 共 80 條：已轉譯 62、近似 7
 
 ## P3 lifecycle shadow 回放（P3-2r，#2504）
 
-- 樣本：`scripts/ops/shadow-record-lifecycle.py` 在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 36 個 `POST /hook/{provider}`，另用 `herdr pane report-agent` 回報 pane 狀態，覆蓋 herdr 開 external 回合、Stop 從 transcript 補回 user prompt 的路徑；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
+- 樣本：`scripts/ops/shadow-record-lifecycle.py`（已隨 Rust 退場刪除，樣本輸出保留）原本在沙盒裡跑 release 版 Rust daemon（`[golden] trace=true`）、真 herdr 與 stub agent，錄下 claude／codex／agy／grok 共 36 個 `POST /hook/{provider}`，另用 `herdr pane report-agent` 回報 pane 狀態，覆蓋 herdr 開 external 回合、Stop 從 transcript 補回 user prompt 的路徑；沙盒 HOME 的 transcript roots（claude projects、codex sessions、agy brain）照 CLI 順序逐步寫入，Rust 才會收 `transcript_path` 並讀檔。輸出存成純文字 `godaemon/internal/lifecycle/hookproc/testdata/shadow/hooks/{trace.jsonl,init.sql,expected.sql,transcripts.jsonl}`；`transcripts.jsonl` 每行是 `{before_hook, path, line}`，回放在第 n 個 hook 前把 `before_hook == n` 的行附加到暫存根下的 `path`，路徑換成 `/shadow-rec`，hook token 換成常數；repo 不放 sqlite 檔。
 - 回放：`TestShadowReplayOfRecordedHooks` 以 `testdb.Fresh`＋`*.sql` 組 bundle，交給 `shadow.Run`。driver 收到 `herdr_event` 時，用替身更新 `runs.agent_status`，並在轉 working 時以 `turnclose.InsertExternalTurn` 開回合（Go 的 StatusStore 與 `ExternalTurns.Begin` 未接）。hook 照 Rust `runners/hookrecv.rs::receive` 分流：StatusLine 拿 bot 鎖跑 `ProcessLocked`，其餘走 `hookinbox.Accept`→`ProcessFor`→`MarkDone`。transcript 判斷接真 `transcriptread.AllowedFor`／`LocalAllowedFor`（roots 對齊 Rust `trusted_roots_for`），中斷收尾接真 `stop.Service`，WS 走 `messages.WireMessage`／`WireTurn`，`db.SetNowFunc` 接回放時鐘。
 - 判定：殘留差異必須與 `attributedHookDiffs` 逐項相同（目前 `bot_status` ×46、`turn_progress` ×5、`quota_cache` ×1，皆為缺接線）；扣除後的 diff_rate 必須 ≤ Gate 1（5%）。原始 diff_rate 26.53%；臨時整合 W0–W1E／W8 的真接線量測與缺口清單也在收斂路徑見 `reports/go-p3-2r-checkpoint.md`。
 - HTTP 回放：新產生的 ULID 依 Rust／Go 回應 body 的同一位置配對（`shadow.IDMap`，只在狀態碼相同且有錄到 body 時學），後續請求的路徑與 body 先換成 Go 的 id 再送，比對前再換回來。`shadow-replay` 只接 `P2HTTPDriver`：supervisor、回合與排程沒有 driver，回放那些錄製得到的差異是「沒有跑」，不是 Go 的錯。
@@ -3193,12 +3196,18 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 對照 Rust `daemon/src/runners/db_optimize.rs`：啟動先跑一次，之後每 24 小時一次；每次在同一條連線上先 `PRAGMA analysis_limit = 1000` 再 `PRAGMA optimize`，失敗只記 log、迴圈不停。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`（對應 Rust 的 `spawn_restartable`）。
 
 - 連線池：`db.OpenRW` 的 authorizer 拒絕帶參數的 PRAGMA，所以只能交給擁有 DB 的寫入者連線池；`TestTheGuardedWritePoolRefusesOptimizeSoTheOwnerPoolMustRunIt` 鎖住這個現況。
-- 未接線：shadow 期 Go 不擁有 DB，等 Go 接手寫入後再登記背景迴圈。Rust 端沒有測試，Go 測試是新補的守門。
+- 接線：`wireRunnersDB`（`wire_runners_loops.go`）用 `db.OpenMaintenance` 另開不經 authorizer 的維護連線池（live 開資料目錄，shadow 開 shadow 工作目錄；存在 `c.run.maintenance`，關機時關閉），登記成可重啟的背景迴圈 `db-optimize`。Rust 端沒有測試，Go 測試是新補的守門。
 ## SQLite 連線池飢餓偵測（#2544 缺口，`internal/runners/dbpool`）
 
 對照 Rust `daemon/src/runners/db_pool.rs`：每 30 秒看一次連線池，有閒置連線就跳過；沒有就在 5 秒內試取一條，取不到記 `sqlite_pool_health` 警告（`size`、`idle`、`max`、`waited_ms`，逾時的錯誤寫成 pool timed out），讓 DB 卡住的 runner 不必自己回報也看得出原因。`Runner.Run` 交給 `appstate.Background.SpawnRestartable`。關機途中被取消的試取不記警告（Rust 用 `select` 直接丟掉試取，同樣不記）。
 
-- 未接線：等 Go 接手寫入、有自己的主連線池時登記背景迴圈。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+- 接線：`wireRunnersDB` 拿 daemon 的主連線池（`c.conn`）登記成可重啟的背景迴圈 `db-pool`。Rust 兩條測試的對照在 `reports/go-p3-2544-dbpool-test-mapping.tsv`。
+
+## 同一台主機大量 agent 不見的告警（#2544 缺口，`internal/goneburst`）
+
+對照 Rust `daemon/src/gone_burst.rs`（行為見 SPEC 的 `gone_burst`，#1884）：`Burst.AfterExit` 收單一 run 收成 exited 的證據，`Burst.AfterSweep` 收 `sweep_dead_panes` 一次掃掉的 run；從 stopping 收尾的、原因不在 `CountedReasons` 的都不算。同一台主機 30 秒內有 3 顆以上不同的頂層 bot 就由 `Store.Push` 寫一則 `agents_gone_burst` 的 `ops_alert`，落在維護時段（`Store.Spans`）裡的不算。
+
+- 未接線：`cmd` 沒有呼叫 `goneburst.New`，Go 的 run 收尾路徑也沒有呼叫 `AfterExit`／`AfterSweep`，所以目前 Go daemon 不會推這則告警。Rust 的呼叫點是 `daemon/src/app_ports_p8.rs` 的 `mark_run_exited`（`lifecycle::mark_run_exited_proved` 之後 `after_exit`）與 `runners/s6_l.rs` 的 `mark_run_exited`、`sweep_dead_panes`（`after_sweep`）；Go 的對應是 `queue.Service.MarkRunExited` 回傳的 `*ExitProof` 與各個收尾、掃描路徑，要逐一接上。
 
 ## P3 一次性 Claude API 呼叫與帳本（P3-5i，#2469，`internal/services/ai/claudeapi`）
 
@@ -3408,13 +3417,13 @@ P2 群組 `hostlogin`（預設關）；`cmd/agents-managerd-go/wire_hosts_login.
   - `identitylogin.PreloginDeps`：`InUse`＝`upstreamupdate.Live.InUse`，`Snapshot`／`NoteInstalled`＝`upstreamupdate.Watch`，`Install` 是 `wire_hosts_prelogin.go` 的 `loginInstaller`（claude／codex／muse 走 `cliupdate.Service`、agy 走 agy install、grok 走自更新，對照 Rust `install_once`），由 `wireHostUpdates` 補進 `c.hostSvc.login` 後重新 `Configure`。
   - `toolinstall.Deps`：`Detect` 對照 Rust `detect_with_fence`（含寫基線與 `host_tools_installed` 後續），必須把主機換代回成 `tools.ErrSuperseded`；`Prompts`＝lifecycle 的 `Prompt`。
   - `quota.AgyLogout`：`Deps` 與額度 poller 用同一份 `AgyDeps`（同一把 `Locks`）。
-- 未涵蓋：Go 的 `tools` 登入／安裝指令與 `config.CLIKinds` 還沒有 muse，muse 身份的登入／登出回 400、安裝回 400。
+- muse：`tools.IdentityLoginCommand`／`IdentityLogoutCommand` 給 `MUSE_NO_AUTO_UPDATE=1 muse login`／`muse logout`，`InstallShellCommand`／`InstallPrompt` 與 Rust `install_shell_command`／`install_prompt` 相同（官方安裝腳本、`muse login`）；`muse-claude` 不是可安裝或登入的 CLI，回 400。
 ## 身份的新增、刪除與同步（#2473、#2481，`internal/api/hostidentity`、`internal/runners/identitysync`）
 
 - `POST /api/identities`、`DELETE /api/identities/{name}`（P2 群組 `hostidentity`，`Configure` 前轉 Rust），對照 `daemon/src/api.rs` 的 `create_identity`／`delete_identity`。兩條都是 `policyUserOrAgm`：bot 要有總管角色；DELETE 另外放行 fleet operator（每次請求重讀名單）。handler 內各再驗一次。
 - 設定寫入走 `projection.Service.UpdateAndProject`。刪除先查使用中的 bot，再進寫入；中間被別的 bot 用上時由設定驗證擋下，回 409 `identity still used by bots`（`detail` 同 Rust），race 點 `delete_identity_after_check`。
 - 刪除後的順序：工具快取換成同名 shell 身份或移除 → 逐一清額度（原本有額度的才送 `quota_updated`，`quota: null`）→ 清該身份的模型快取 → `identities_changed`。
-- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds` 還沒有 `muse`，`kind: muse` 在 Go 回 400。
+- 與 Rust 的差異：開始寫設定之後脫離請求生命週期，呼叫端斷線不會停在「設定寫了、事件沒送」。`tools.Kinds`＝`config.ProbedCLIKinds`，收 `muse`、不收 `muse-claude`，所以 `kind: muse` 可新增，`kind: muse-claude` 回 400（`kind must be claude, codex, grok, agy or muse`）。
 - `GET /api/hosts/{name}/identities/sync-plan`、`POST /api/hosts/{name}/identities/sync`（只限 User），對照 `daemon/src/identity_sync.rs`。只同步 alias 與目錄，不讀、不寫、不回傳憑證；可同步的名字是 `cc`／`co`／`gk` 加 0–6 與 `ag1`–`ag6`。探測與寫入腳本是 `probe.sh`、`helper.py`（`go:embed`，與 Rust 的 `PROBE`／`HELPER` 逐字相同），請求走 stdin，先備份 rc、語法檢查過才換檔。
 - 同一台主機的套用由每台一把的鎖排隊；取得鎖後才取主機圍籬與探測。遠端寫入開始後脫離請求生命週期，不會因呼叫端斷線停在「alias 寫了、設定檔沒寫」。
 - 接線條件：`Configure` 需要 `Runtime` 全部欄位，其中 `Sync`＝`identitysync.New(Deps)`，`HostChanged` 接 `hostwire.HostChanges.HostChanged`，`ForgetModels(name)`＝`runaux.ModelsCache.ForgetIdentity`（清掉 `host/kind/identity` 第三段等於該名字的項目）。`cmd` 接線在 `wire_hosts_identity.go`：`identitysync.Service` 一律建好（`c.hostIDs.sync`），`Quotas` 要 `c.run.quotaStore`，它建起來之前不 `Configure`，整組轉 Rust。

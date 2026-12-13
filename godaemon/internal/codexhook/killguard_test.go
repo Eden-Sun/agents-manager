@@ -1,10 +1,14 @@
 package codexhook
 
 import (
+	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -211,5 +215,38 @@ func TestTheGuardCommandFailsClosedOnlyInsideAGManPanes(t *testing.T) {
 func TestAGuardCommandThatNeverReadsStdinStillReportsItsExitCode(t *testing.T) {
 	if out, _, code := runSh(t, GuardLocalCommand("/no/such/data"), nil, strings.Repeat("x", 1<<20)); code != 0 || out != "" {
 		t.Fatal(code, out)
+	}
+}
+
+func codexGuardPayload(t *testing.T, command string) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"session_id": "s", "turn_id": "t", "transcript_path": nil, "cwd": "/w",
+		"hook_event_name": "PreToolUse", "model": "m", "permission_mode": "default",
+		"tool_name": "Bash", "tool_use_id": "call_1", "tool_input": map[string]any{"command": command},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestTheRemoteGuardDeniesACodexPayloadInTheShapeCodexParses(t *testing.T) {
+	guard := filepath.Join(t.TempDir(), RemoteKillGuardSH)
+	if err := os.WriteFile(guard, []byte(killguard.RemoteScript()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code := runSh(t, GuardRemoteCommand(guard), []string{"AM_BOT_ID=b1"}, codexGuardPayload(t, "kill -9 -1"))
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	hso, _ := decodeMap(t, out)["hookSpecificOutput"].(map[string]any)
+	reason, _ := hso["permissionDecisionReason"].(string)
+	if hso["hookEventName"] != "PreToolUse" || hso["permissionDecision"] != "deny" || reason == "" {
+		t.Fatalf("decision = %s", out)
+	}
+	out, stderr, code = runSh(t, GuardRemoteCommand(guard), []string{"AM_BOT_ID=b1"}, codexGuardPayload(t, "ls -la"))
+	if code != 0 || out != "" {
+		t.Fatalf("ls -la: exit %d out %q err %q", code, out, stderr)
 	}
 }

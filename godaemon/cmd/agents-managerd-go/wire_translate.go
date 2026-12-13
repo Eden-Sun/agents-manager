@@ -126,7 +126,38 @@ func (a *aiConfig) translateMinProb(context.Context) float64 {
 
 func (a *aiConfig) voice(ctx context.Context) voice.Settings {
 	cfg, ok := a.fresh(ctx)
-	return voice.Settings{Enabled: ok && cfg.OpenAIAPI.Enabled && cfg.OpenAIAPI.VoiceInput.Enabled, KeyFile: cfg.OpenAIAPI.KeyFile}
+	if !ok {
+		return voice.Settings{}
+	}
+	v := cfg.OpenAIAPI.VoiceInput
+	return voice.Settings{
+		Enabled:  v.Enabled && (cfg.OpenAIAPI.Enabled || cfg.GeminiAPI.Enabled),
+		KeyFile:  cfg.OpenAIAPI.KeyFile,
+		Provider: voice.Provider(v.EffectiveProvider()),
+		Backup:   v.EffectiveBackup(),
+	}
+}
+
+func (a *aiConfig) voiceOpenAI(ctx context.Context) voice.Settings {
+	cfg, ok := a.fresh(ctx)
+	if !ok {
+		return voice.Settings{}
+	}
+	return voice.Settings{
+		Enabled: cfg.OpenAIAPI.Enabled && cfg.OpenAIAPI.VoiceInput.Enabled,
+		KeyFile: cfg.OpenAIAPI.KeyFile,
+	}
+}
+
+func (a *aiConfig) voiceGemini(ctx context.Context) voice.Settings {
+	cfg, ok := a.fresh(ctx)
+	if !ok {
+		return voice.Settings{}
+	}
+	return voice.Settings{
+		Enabled: cfg.GeminiAPI.Enabled && cfg.OpenAIAPI.VoiceInput.Enabled,
+		KeyFile: cfg.GeminiAPI.KeyFile,
+	}
 }
 
 func wireAIText(c *core) error {
@@ -155,7 +186,10 @@ func wireAIText(c *core) error {
 	c.run.translate = translate
 	transcriber := &voice.Service{
 		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.ai.http, Validate: voice.ValidateFormat,
-		Endpoint: voice.KeyedEndpoint(cfg.voice, keys), Settings: cfg.voice,
+		Endpoint:       voice.KeyedEndpoint(cfg.voiceOpenAI, keys),
+		GeminiEndpoint: voice.GeminiKeyedEndpoint(cfg.voiceGemini, keys, claudeapi.GeminiOfficialBase+"/"+voice.GeminiVoiceModel+":generateContent"),
+		Settings:       cfg.voice,
+		Spend:          api.Spend,
 		Spawn: func(ctx context.Context, run func(context.Context)) {
 			c.state.Background.Go(ctx, voiceTaskName, run)
 		},
