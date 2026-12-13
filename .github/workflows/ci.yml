@@ -156,8 +156,60 @@ jobs:
           TZ: Asia/Taipei
           AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
         run: |
+          set -euo pipefail
           go vet ./...
-          go test -race -count=1 -timeout 25m ./...
+          main=$(go list ./cmd/agents-managerd-go)
+          pkgs=$(go list ./... | grep -vxF "$main")
+          go test -race -count=1 -timeout 20m $pkgs
+
+  daemon_main:
+    needs: [parts, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - run: exit 1
+        if: ${{ needs.parts.result != 'success' || (needs.parts.outputs.daemon == 'true' && needs.web.outputs.bundle != 'true') }}
+      - run: echo 'daemon checks skipped by conservative path classification'
+        if: ${{ needs.parts.outputs.daemon != 'true' }}
+      - uses: actions/checkout@v4
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: actions/setup-go@v5
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        with:
+          go-version-file: godaemon/go.mod
+          cache-dependency-path: godaemon/go.sum
+      - name: Stage embedded UI
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        run: |
+          rm -rf godaemon/internal/webui/dist
+          mkdir -p godaemon/internal/webui/dist
+          cp -R web/dist/. godaemon/internal/webui/dist/
+      - name: Test cmd/agents-managerd-go (shard ${{ matrix.shard }}/4)
+        if: ${{ needs.parts.outputs.daemon == 'true' }}
+        working-directory: godaemon
+        env:
+          TZ: Asia/Taipei
+          SHARD: ${{ matrix.shard }}
+          SHARDS: 4
+          AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
+        run: |
+          set -euo pipefail
+          all=$(go test -list '^Test' ./cmd/agents-managerd-go/ | grep '^Test' | LC_ALL=C sort)
+          selected=$(printf '%s\n' "$all" | awk -v s="$SHARD" -v n="$SHARDS" '(NR - 1) % n == s')
+          count=$(printf '%s\n' "$selected" | grep -c '^Test' || true)
+          echo "shard ${SHARD}/${SHARDS}: ${count} tests"
+          [ "$count" -gt 0 ] || exit 0
+          pattern=$(printf '%s\n' "$selected" | paste -sd '|' -)
+          go test -race -count=1 -timeout 20m -run "^(${pattern})$" ./cmd/agents-managerd-go/
 
   lint:
     needs: parts

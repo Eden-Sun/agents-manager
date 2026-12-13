@@ -117,6 +117,23 @@ func otherAgentIsForeign(other ports.HerdrAgentInfo, known string) bool {
 	return known != "" && theirs != "" && known != theirs
 }
 
+func (c client) sessionMovedElsewhere(ctx context.Context, run db.Run, pane string) (bool, error) {
+	ours := trimmed(run.NativeSessionID)
+	if ours == "" {
+		return false, nil
+	}
+	agents, err := c.h.AgentList(ctx, c.fence, c.session)
+	if err != nil {
+		return false, err
+	}
+	for _, a := range agents {
+		if a.PaneID != pane && herdrSessionID(a) == ours {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c client) paneTargetStale(ctx context.Context, run db.Run) bool {
 	pane := trimmed(run.PaneID)
 	if pane == "" {
@@ -133,20 +150,56 @@ func (c client) paneTargetStale(ctx context.Context, run db.Run) bool {
 			return false
 		}
 	}
-	ours := trimmed(run.NativeSessionID)
-	if ours == "" {
-		return false
+	moved, err := c.sessionMovedElsewhere(ctx, run, pane)
+	return err == nil && moved
+}
+
+func paneReusedMoveErr(run db.Run, pane string) error {
+	return conflict("pane_reused", map[string]any{
+		"run_id":  run.ID,
+		"pane_id": pane,
+		"sent":    false,
+		"message": "pane 編號已被重用，身分與紀錄不符，已拒絕搬移並觸發對帳",
+	})
+}
+
+func (c client) checkMoveTarget(ctx context.Context, run db.Run, info *ports.HerdrPaneInfo) error {
+	pane := trimmed(run.PaneID)
+	if pane == "" {
+		return notFound("pane")
 	}
-	agents, err := c.h.AgentList(ctx, c.fence, c.session)
+	if ws := trimmed(run.WorkspaceID); ws != "" && info.WorkspaceID != ws {
+		return paneReusedMoveErr(run, pane)
+	}
+	other, err := c.agentGet(ctx, pane)
 	if err != nil {
-		return false
+		return up(err)
 	}
-	for _, a := range agents {
-		if a.PaneID != pane && herdrSessionID(a) == ours {
-			return true
+	if other == nil || info.Agent == nil || strings.TrimSpace(*info.Agent) == "" {
+		return paneReusedMoveErr(run, pane)
+	}
+	if other.PaneID != "" && other.PaneID != pane {
+		return paneReusedMoveErr(run, pane)
+	}
+	if !isRunAgent(*other, run) {
+		if terminal := trimmed(run.TerminalID); terminal != "" && trimmed(other.TerminalID) != terminal {
+			return paneReusedMoveErr(run, pane)
+		}
+		if name := trimmed(run.AgentName); name != "" && strings.TrimSpace(other.Name) != "" && strings.TrimSpace(other.Name) != name {
+			return paneReusedMoveErr(run, pane)
+		}
+		if otherAgentIsForeign(*other, str(run.NativeSessionID)) {
+			return paneReusedMoveErr(run, pane)
 		}
 	}
-	return false
+	moved, err := c.sessionMovedElsewhere(ctx, run, pane)
+	if err != nil {
+		return up(err)
+	}
+	if moved {
+		return paneReusedMoveErr(run, pane)
+	}
+	return nil
 }
 
 func (c client) paneIDReused(ctx context.Context, run db.Run) bool {

@@ -2,6 +2,7 @@ package stop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -426,7 +427,17 @@ func (s *Service) MovePaneToOwnTab(ctx context.Context, botID ports.BotID) error
 		return up(err)
 	}
 	if info == nil {
+		s.triggerReconcile(botID)
 		return notFound("pane")
+	}
+	if err := c.checkMoveTarget(ctx, *run, info); err != nil {
+		if isPaneReused(err) {
+			s.triggerReconcile(botID)
+		}
+		return err
+	}
+	if !s.current(ctx, c.fence) {
+		return conflict("host_superseded", map[string]any{"bot_id": botID, "host": c.fence.HostID})
 	}
 	tabs, err := c.h.TabList(ctx, c.fence, c.session, info.WorkspaceID)
 	if err != nil {
@@ -441,9 +452,17 @@ func (s *Service) MovePaneToOwnTab(ctx context.Context, botID ports.BotID) error
 	}
 	tab := info.TabID
 	if !solo {
-		newTab, previous, err := c.h.PaneMoveToNewTab(ctx, c.fence, c.session, pane, tabLabel(*bot))
+		var newTab, previous string
+		ran, err := s.d.Hosts.RunIfCurrent(ctx, c.fence, func(ctx context.Context) error {
+			var err error
+			newTab, previous, err = c.h.PaneMoveToNewTab(ctx, c.fence, c.session, pane, tabLabel(*bot))
+			return err
+		})
 		if err != nil {
 			return up(err)
+		}
+		if !ran {
+			return conflict("host_superseded", map[string]any{"bot_id": botID, "host": c.fence.HostID})
 		}
 		if previous != "" && previous != newTab {
 			c.closeTabIfEmpty(ctx, info.WorkspaceID, previous)
@@ -477,4 +496,21 @@ func (s *Service) botAndRun(ctx context.Context, botID ports.BotID) (*db.Bot, *d
 		return nil, nil, notFound("run")
 	}
 	return bot, run, nil
+}
+
+func isPaneReused(err error) bool {
+	var lc *ports.LcError
+	return errors.As(err, &lc) && lc.Kind == ports.LcConflict && lc.Body["reason"] == "pane_reused"
+}
+
+func (s *Service) triggerReconcile(botID ports.BotID) {
+	host, err := s.botHost(context.Background(), botID)
+	if err != nil || host == "" {
+		return
+	}
+	s.d.Tasks.Go(context.Background(), "reconcile-pane-reused", func(ctx context.Context) {
+		if err := s.d.Runtime.ReconcileHost(ctx, host); err != nil && ctx.Err() == nil {
+			slog.Warn("reconcile after pane mismatch failed", "bot", botID, "host", host, "error", err)
+		}
+	})
 }
