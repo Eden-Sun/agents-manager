@@ -11,6 +11,8 @@ daemon-swap.sh 的 start()）：systemd 看的是 cgroup 不是程序群，setsi
     python3 daemon-start.py <repo dir> <daemon log>
 """
 
+from __future__ import annotations
+
 import argparse
 import fcntl
 import gzip
