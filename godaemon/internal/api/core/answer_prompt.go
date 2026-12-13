@@ -17,12 +17,108 @@ type AnswerNoteInserter interface {
 	InsertSystemNote(ctx context.Context, conversation, text string) error
 }
 
-var answerLocks sync.Map
-var answerConsumed sync.Map
+type answerBotLock struct {
+	mu   sync.Mutex
+	refs int
+}
 
-func answerLockFor(botID string) *sync.Mutex {
-	m, _ := answerLocks.LoadOrStore(botID, &sync.Mutex{})
-	return m.(*sync.Mutex)
+type answerConsumedEntry struct {
+	fingerprint string
+	seq         uint64
+}
+
+type answerBook struct {
+	mu       sync.Mutex
+	locks    map[string]*answerBotLock
+	consumed map[string]answerConsumedEntry
+	seq      uint64
+}
+
+func newAnswerBook() *answerBook {
+	return &answerBook{locks: map[string]*answerBotLock{}, consumed: map[string]answerConsumedEntry{}}
+}
+
+var answers = newAnswerBook()
+
+const answerActiveRunsSQL = "SELECT id FROM runs WHERE state IN ('starting','running','stopping')"
+
+func (b *answerBook) lock(botID string) func() {
+	b.mu.Lock()
+	l := b.locks[botID]
+	if l == nil {
+		l = &answerBotLock{}
+		b.locks[botID] = l
+	}
+	l.refs++
+	b.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		b.mu.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(b.locks, botID)
+		}
+		b.mu.Unlock()
+	}
+}
+
+func (b *answerBook) dropForRun(runID, keepFingerprint string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if e, ok := b.consumed[runID]; ok && e.fingerprint != keepFingerprint {
+		delete(b.consumed, runID)
+	}
+}
+
+func (b *answerBook) answered(runID, fingerprint string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.consumed[runID]
+	return ok && e.fingerprint == fingerprint
+}
+
+func (b *answerBook) markAnswered(runID, fingerprint string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.seq++
+	b.consumed[runID] = answerConsumedEntry{fingerprint: fingerprint, seq: b.seq}
+}
+
+func (b *answerBook) pruneEndedRuns(ctx context.Context, s *db.CoreStore) {
+	b.mu.Lock()
+	empty, seen := len(b.consumed) == 0, b.seq
+	b.mu.Unlock()
+	if empty || s == nil {
+		return
+	}
+	active := map[string]bool{}
+	err := s.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, answerActiveRunsSQL)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			active[id] = true
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		slog.Warn("answer-prompt: could not list live runs; answered prompts kept", "error", err)
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for runID, e := range b.consumed {
+		if e.seq <= seen && !active[runID] {
+			delete(b.consumed, runID)
+		}
+	}
 }
 
 func init() {
@@ -84,28 +180,17 @@ func answerMenuBody(menu tuiprompts.AnswerableMenu) map[string]any {
 	}
 }
 
-func dropAnswerConsumedForRun(runID, keepFingerprint string) {
-	prefix := runID + "\x00"
-	keep := prefix + keepFingerprint
-	answerConsumed.Range(func(k, _ any) bool {
-		key, _ := k.(string)
-		if strings.HasPrefix(key, prefix) && key != keep {
-			answerConsumed.Delete(key)
-		}
-		return true
-	})
-}
-
 func answerPromptRoute(w http.ResponseWriter, r *http.Request, rt *Runtime) {
+	answers.pruneEndedRuns(r.Context(), rt.Store)
 	_, run, menu, refusal, err := rt.readAnswerMenu(r.Context(), r.PathValue("id"))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	if refusal != nil {
-		dropAnswerConsumedForRun(run.ID, "")
+		answers.dropForRun(run.ID, "")
 	} else {
-		dropAnswerConsumedForRun(run.ID, menu.Fingerprint())
+		answers.dropForRun(run.ID, menu.Fingerprint())
 	}
 	if refusal != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -141,9 +226,8 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 	}
 	id := r.PathValue("id")
 	ctx := r.Context()
-	lock := answerLockFor(id)
-	lock.Lock()
-	defer lock.Unlock()
+	answers.pruneEndedRuns(ctx, rt.Store)
+	defer answers.lock(id)()
 
 	bot, run, menu, refusal, err := rt.readAnswerMenu(ctx, id)
 	if err != nil {
@@ -151,12 +235,12 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		return
 	}
 	if refusal != nil {
-		dropAnswerConsumedForRun(run.ID, "")
+		answers.dropForRun(run.ID, "")
 		writeErr(w, conflict(refusal.Reason, map[string]any{"message": refusal.Message, "supported": false}))
 		return
 	}
 	fingerprint := menu.Fingerprint()
-	dropAnswerConsumedForRun(run.ID, fingerprint)
+	answers.dropForRun(run.ID, fingerprint)
 	if fingerprint != b.Fingerprint {
 		writeErr(w, conflict("question_changed", map[string]any{
 			"message":             "問題已變更或消失，請重新讀畫面再代答",
@@ -175,8 +259,7 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		}))
 		return
 	}
-	key := run.ID + "\x00" + fingerprint
-	if _, done := answerConsumed.Load(key); done {
+	if answers.answered(run.ID, fingerprint) {
 		writeErr(w, conflict("already_answered", map[string]any{
 			"message": "這題已經代答過（指紋只能送一次），請重新讀畫面確認目前問題",
 		}))
@@ -196,7 +279,7 @@ func answerPromptWrite(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		writeErr(w, err)
 		return
 	}
-	answerConsumed.Store(key, struct{}{})
+	answers.markAnswered(run.ID, fingerprint)
 	slog.Info("manager answered on-screen prompt",
 		"caller_bot_id", callerID, "target_bot_id", id,
 		"question", truncateRunes(menu.Question, 200), "option", b.Option, "label", truncateRunes(choice.Label, 100))
