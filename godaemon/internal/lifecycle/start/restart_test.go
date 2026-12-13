@@ -353,3 +353,21 @@ func TestARestartWhoseHostIsReplacedDuringTheStopDoesNotStartAgain(t *testing.T)
 		t.Fatal(e.sw.herdr.methods())
 	}
 }
+
+func TestAWatchForRunningIsForgottenOnceItEnds(t *testing.T) {
+	e := newEnv(t, "")
+	e.autoClock()
+	bot, run := e.botWithRun("user", "claude", "idle")
+	done := make(chan struct{})
+	e.svc.spawn = func(ctx context.Context, _ string, fn func(context.Context)) {
+		go func() {
+			defer close(done)
+			fn(ctx)
+		}()
+	}
+	e.svc.FlushOnceRunning(context.Background(), bot.ID, run)
+	<-done
+	if e.svc.WatchingForRunning(run) {
+		t.Fatal("a finished watch must not stay in the list")
+	}
+}
