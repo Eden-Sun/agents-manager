@@ -350,12 +350,12 @@ func ensureImportedBot(
 		rows, err := q.QueryContext(
 			ctx,
 			`SELECT DISTINCT b.id FROM bots b JOIN runs r ON r.bot_id=b.id
-			 WHERE b.project_id=? AND b.deleted_at IS NULL AND b.herdr_session=? AND b.kind=?
+			 WHERE b.project_id=? AND b.deleted_at IS NULL AND b.herdr_session=? AND (b.kind=? OR (?='claude' AND b.kind='muse-claude'))
 			   AND r.herdr_session=? AND (
 			     (? IS NOT NULL AND r.native_session_id=?) OR
 			     (r.state IN ('starting','running','stopping') AND r.pane_id=?
 			      AND r.native_session_id IS NULL))`,
-			project.ID, DefaultSessionName, kind, DefaultSessionName, native, native, agent.PaneID,
+			project.ID, DefaultSessionName, kind, kind, DefaultSessionName, native, native, agent.PaneID,
 		)
 		if err != nil {
 			return err
