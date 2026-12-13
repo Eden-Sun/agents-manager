@@ -28,6 +28,7 @@ import (
 	resetShare "github.com/Eden-Sun/agents-manager/godaemon/internal/api/share"
 	resetUpdatesRead "github.com/Eden-Sun/agents-manager/godaemon/internal/api/updatesread"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	resetSupAPI "github.com/Eden-Sun/agents-manager/godaemon/internal/runners/supapi"
 )
 
@@ -63,6 +64,15 @@ func releaseRouteRuntimes() {
 func buildCoreForTest(t *testing.T, opts options) (*core, error) {
 	t.Helper()
 	t.Cleanup(releaseRouteRuntimes)
+	edit := opts.beforeWire
+	opts.beforeWire = func(c *core) {
+		if c.rt.Mode == ports.ModeLive {
+			keepLiveHTTPOffline(c)
+		}
+		if edit != nil {
+			edit(c)
+		}
+	}
 	c, err := buildCore(opts)
 	if err == nil {
 		closeMaintenanceOnCleanup(t, c)

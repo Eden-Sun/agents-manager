@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	apibotcore "github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexreset"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/webpush"
 )
@@ -57,6 +59,16 @@ func keepLiveHTTPOffline(c *core) *offlineHTTP {
 	c.outbound.http = o
 	c.outbound.push = webpush.NewHTTPSender(&http.Client{Transport: o, Timeout: webpush.SendTimeout})
 	return o
+}
+
+func parkCodexResetLoop(t *testing.T, c *core) {
+	for i, l := range c.loops {
+		if l.name == codexreset.LoopName {
+			c.loops[i].run = func(ctx context.Context) { <-ctx.Done() }
+			return
+		}
+	}
+	t.Errorf("loop %q is not wired", codexreset.LoopName)
 }
 
 func TestOfflineHTTPRefusesExternalHostsAndKeepsLoopback(t *testing.T) {
@@ -112,7 +124,7 @@ func TestLiveRuntimeTestsKeepHTTPOffline(t *testing.T) {
 				switch n := n.(type) {
 				case *ast.CallExpr:
 					if id, ok := n.Fun.(*ast.Ident); ok {
-						buildsLive = buildsLive || id.Name == "newRuntimeSet"
+						buildsLive = buildsLive || id.Name == "newRuntimeSet" || id.Name == "buildCore"
 						offline = offline || id.Name == "keepLiveHTTPOffline"
 					}
 				case *ast.AssignStmt:
@@ -123,7 +135,7 @@ func TestLiveRuntimeTestsKeepHTTPOffline(t *testing.T) {
 				return true
 			})
 			if buildsLive && !offline {
-				t.Errorf("%s: %s calls newRuntimeSet without keepLiveHTTPOffline or replacing c.outbound.http, so live loops can reach the internet", fset.Position(fn.Pos()), fn.Name.Name)
+				t.Errorf("%s: %s builds a runtime without keepLiveHTTPOffline or replacing c.outbound.http, so live loops can reach the internet", fset.Position(fn.Pos()), fn.Name.Name)
 			}
 		}
 	}

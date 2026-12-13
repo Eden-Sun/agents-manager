@@ -51,6 +51,7 @@ func TestRemoteLiveStartSendStop(t *testing.T) {
 	built := make(chan *core, 1)
 	var cfgErr error
 	afterBuild = func(c *core) {
+		parkCodexResetLoop(t, c)
 		cfgErr = c.hosts.cfg.Update(ctx, func(cfg *config.Config) error {
 			cfg.Hosts = append(cfg.Hosts, config.HostCfg{Name: hc.Name, SSH: hc.SSH, SSHPort: hc.SSHPort, SSHOpts: hc.SSHOpts, HerdrSession: hc.HerdrSession})
 			id := "remote-test"
