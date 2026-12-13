@@ -66,9 +66,8 @@ export function compactHintOf(input: CompactHintInput): CompactHint | null {
   return { usedTokens: input.usedTokens, ...compactLimitOf(input.kind, input.windowTokens, input.derivedLimitTokens) }
 }
 
-export function tokenAmountLabel(tokens: number, lang: Lang): string {
-  if (lang === 'en') return tokens >= 1_000_000 ? `${tokens / 1_000_000}M` : `${Math.round(tokens / 1000)}K`
-  return `${Math.round(tokens / 1000) / 10} 萬`
+export function tokenAmountLabel(tokens: number, _lang: Lang): string {
+  return tokens >= 1_000_000 ? `${tokens / 1_000_000}M` : `${Math.round(tokens / 1000)}K`
 }
 
 export function readCompactHintDismissed(botId: string): boolean {
