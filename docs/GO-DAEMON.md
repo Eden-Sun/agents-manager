@@ -132,7 +132,7 @@ cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
 
 ## 接手的共通規則（live 模式）
 
-- 沒有 Rust 行程可轉發。沒接線的路由，或群組未開的路由，由 `Upstream`（`http.NotFoundHandler`）回 404。
+- 沒有 Rust 行程可轉發。已登記的路由若仍走到 `Upstream`（handler 裡留下的 `deps.Proxy` 分支、沒接線的依賴），回 502 `{"error":"not_handled_in_go","method":…,"path":…}`，並記一行 warning（方法＋路徑，不含查詢字串；同一條每分鐘最多一行，附上被略過的次數）。完全沒登記的 `/api/*` 路由仍回 404 `{"error":"not_found","what":"route"}`。
 - 寫入路由用 `deps.RouteWrite(method, pattern, group, access, handler)` 登記；群組未開或非使用者請求由認證層或 404 擋下，不進 handler。
 - `X-AM-Served-By: go` 仍由 Go 自己回的回應帶上。轉發給 Rust 的分支已不存在。
 

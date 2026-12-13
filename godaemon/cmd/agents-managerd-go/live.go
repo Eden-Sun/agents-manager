@@ -121,7 +121,7 @@ func (c *core) openLiveAPI() error {
 	deps.Configure(deps.Deps{
 		DB: c.conn, LiveStore: c.store, DataDir: dir, UIToken: token,
 		ServiceTokens:  auth.ServiceTokenSources(dir, serviceTokenIDs...),
-		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: http.NotFoundHandler(),
+		FleetOperators: c.fleetOperators, Standalone: true, Live: true, Upstream: newUnhandledInGo(),
 	})
 	c.onShutdown = append(c.onShutdown, func() { liveWS.Store(nil); deps.SetEmitter(nil); deps.Reset() })
 	c.serveRemoteDirs()
