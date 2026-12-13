@@ -68,6 +68,7 @@ func liveStartupUpdateCore(t *testing.T) (*core, *portstest.CallLog, *modeTestSi
 	c.rt.HostExec = startupUpdateExec{modeTestHostExec{portstest.NewFakeHostExecPort(log)}, log}
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(log)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

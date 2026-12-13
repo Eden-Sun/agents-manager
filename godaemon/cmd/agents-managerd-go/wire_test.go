@@ -52,6 +52,21 @@ func shadowCore(t *testing.T, edit func(*options)) *core {
 	return c
 }
 
+func TestShadowCoreCleanupClosesItsDatabasePools(t *testing.T) {
+	var c *core
+	t.Run("build", func(t *testing.T) {
+		c = shadowCore(t, nil)
+	})
+	pools := map[string]*sql.DB{"core": c.conn, "maintenance": c.run.maintenance}
+	for name, pool := range pools {
+		if pool == nil {
+			t.Errorf("%s pool was never opened", name)
+		} else if err := pool.Ping(); err == nil || !strings.Contains(err.Error(), "database is closed") {
+			t.Errorf("%s pool is still open after the test that built it: %v", name, err)
+		}
+	}
+}
+
 func TestCoreValidatesInShadowMode(t *testing.T) {
 	c := shadowCore(t, nil)
 	if err := c.validate(); err != nil {

@@ -64,6 +64,7 @@ func TestLiveScheduleBaseWiringCreatesAndRebindsIsolatedSnapshots(t *testing.T) 
 	c.rt.HostExec = exec
 	c.rt.HerdrPort = modeTestHerdr{portstest.NewFakeHerdrPort(calls)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
