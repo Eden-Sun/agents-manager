@@ -70,6 +70,9 @@ func asLc(err error) *ports.LcError {
 }
 
 func (o *Orchestrator) SubmitGates(ctx context.Context, botID string, bot db.Bot, conv string) (db.Run, error) {
+	if r := o.metaStopRefusal(ctx, bot); r != nil {
+		return db.Run{}, r
+	}
 	if r := MaintenanceRefusal(ctx, o.d.Maintenance, AdmissionGated); r != nil {
 		return db.Run{}, r
 	}

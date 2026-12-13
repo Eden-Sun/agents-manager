@@ -193,6 +193,8 @@ type OrchestratorDeps struct {
 	SendNow     SendNowDeliver
 	Watch       Watchers
 	Images      AgyImages
+	Config      ports.ConfigReader
+	Clock       ports.Clock
 }
 
 type Orchestrator struct {
@@ -519,6 +521,9 @@ func (o *Orchestrator) gatePre(ctx context.Context, req PromptRequest) (preGate,
 		}
 	}
 	if r := MaintenanceRefusal(ctx, o.d.Maintenance, req.Admission); r != nil {
+		return preGate{}, nil, r
+	}
+	if r := o.metaStopRefusal(ctx, *bot); r != nil {
 		return preGate{}, nil, r
 	}
 	return preGate{bot: *bot, conv: conv, files: files, deliver: deliver}, nil, nil
