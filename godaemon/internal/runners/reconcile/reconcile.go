@@ -18,7 +18,6 @@ const (
 	immediatePassGap  = 5 * time.Second
 
 	sqlRunsSince = "SELECT COUNT(*) FROM runs WHERE bot_id = ? AND started_at >= ?"
-	sqlLiveBots  = "SELECT id, name, kind, autostart FROM bots WHERE deleted_at IS NULL ORDER BY position, created_at"
 )
 
 type Lost struct {
@@ -371,19 +370,11 @@ type liveBot struct {
 func (r *Runner) liveBots(ctx context.Context) ([]liveBot, error) {
 	var out []liveBot
 	err := r.deps.Store.Read(func(q db.CoreConn) error {
-		rows, err := q.QueryContext(ctx, sqlLiveBots)
-		if err != nil {
-			return err
+		bots, err := db.LiveBots(ctx, q)
+		for _, b := range bots {
+			out = append(out, liveBot{id: b.ID, name: b.Name, kind: b.Kind, autostart: b.Autostart})
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var b liveBot
-			if err := rows.Scan(&b.id, &b.name, &b.kind, &b.autostart); err != nil {
-				return err
-			}
-			out = append(out, b)
-		}
-		return rows.Err()
+		return err
 	})
 	return out, err
 }

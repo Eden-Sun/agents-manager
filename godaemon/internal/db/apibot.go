@@ -226,7 +226,7 @@ func currentAPISession(ctx context.Context, q CoreConn, f Fence, at string) (api
 	ok, err := scanOne(ctx, q,
 		"SELECT owner_run_id,owner_turn_id,generation,revision,checkpoint_json FROM api_bot_sessions WHERE id=? AND bot_id=? AND retired_at IS NULL AND expires_at>?",
 		[]any{f.Session, f.Bot, at},
-		strictDests(&row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.CheckpointJSON)...)
+		StrictDests(&row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.CheckpointJSON)...)
 	if err != nil {
 		return apiSessionRow{}, err
 	}
@@ -339,7 +339,7 @@ func apiAttempt(ctx context.Context, q CoreConn, id string) (apiAttemptRow, bool
 	ok, err := scanOne(ctx, q,
 		"SELECT session_id,run_id,turn_id,generation,ordinal,request_hash,requested_speed,reserved_microusd,pricing_version,state,actual_speed,usage_json,estimated_microusd FROM api_bot_attempts WHERE id=?",
 		[]any{id},
-		strictDests(&r.SessionID, &r.RunID, &r.TurnID, &r.Generation, &r.Ordinal, &r.RequestHash, &r.RequestedSpeed,
+		StrictDests(&r.SessionID, &r.RunID, &r.TurnID, &r.Generation, &r.Ordinal, &r.RequestHash, &r.RequestedSpeed,
 			&r.ReservedMicrousd, &r.PricingVersion, &r.State, &r.ActualSpeed, &r.UsageJSON, &r.EstimatedMicrousd)...)
 	return r, ok, err
 }
@@ -765,7 +765,7 @@ func APIBotRetentionCandidates(ctx context.Context, s *CoreStore, after *Session
 			"SELECT s.bot_id,s.id,s.owner_run_id,s.owner_turn_id,s.generation,s.revision,s.expires_at,s.retired_at,b.deleted_at FROM api_bot_sessions s JOIN bots b ON b.id=s.bot_id WHERE b.kind IN "+kinds.APISQLList+" AND (s.expires_at<=? OR b.deleted_at IS NOT NULL) AND (? IS NULL OR (s.bot_id,s.id)>(?,?)) ORDER BY s.bot_id,s.id LIMIT 64",
 			[]any{at, afterBot, afterBot, afterID}, func(r *sql.Rows) error {
 				var row SessionRow
-				if err := r.Scan(strictDests(&row.BotID, &row.ID, &row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.ExpiresAt, &row.RetiredAt, &row.DeletedAt)...); err != nil {
+				if err := r.Scan(StrictDests(&row.BotID, &row.ID, &row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.ExpiresAt, &row.RetiredAt, &row.DeletedAt)...); err != nil {
 					return err
 				}
 				out = append(out, row)
@@ -826,7 +826,7 @@ func APIBotRebind(ctx context.Context, s *CoreStore, old Fence, newRun, newTurn 
 		ok, err := scanOne(ctx, q,
 			"SELECT owner_run_id,owner_turn_id,generation,revision,checkpoint_json FROM api_bot_sessions WHERE id=? AND bot_id=? AND retired_at IS NULL AND expires_at>?",
 			[]any{old.Session, old.Bot, at},
-			strictDests(&row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.CheckpointJSON)...)
+			StrictDests(&row.OwnerRunID, &row.OwnerTurnID, &row.Generation, &row.Revision, &row.CheckpointJSON)...)
 		if err != nil {
 			return err
 		}
@@ -950,7 +950,7 @@ func APIBotRecordRejectedResponse(ctx context.Context, s *CoreStore, rec Rejecte
 	           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	           RETURNING id`,
 			[]any{rec.BotID, rec.TurnID, rec.AttemptID, rec.CreatedAt, rec.Reason, rec.ResponseModel, rec.StopReason, usage, blocks},
-			strictDests(&id)...)
+			StrictDests(&id)...)
 		if err != nil {
 			return err
 		}
@@ -984,7 +984,7 @@ func APIBotListRejectedResponses(ctx context.Context, s *CoreStore, botID *strin
 	err := s.Read(func(q CoreConn) error {
 		return scanEach(ctx, q, query, args, func(r *sql.Rows) error {
 			var row RejectedResponseRow
-			if err := r.Scan(strictDests(&row.ID, &row.BotID, &row.TurnID, &row.AttemptID, &row.CreatedAt, &row.Reason,
+			if err := r.Scan(StrictDests(&row.ID, &row.BotID, &row.TurnID, &row.AttemptID, &row.CreatedAt, &row.Reason,
 				&row.ResponseModel, &row.StopReason, &row.UsageJSON, &row.ContentBlocksJSON)...); err != nil {
 				return err
 			}
@@ -1008,7 +1008,7 @@ func StuckClaudeAPIBotsInDB(ctx context.Context, s *CoreStore, reservedCutoff, s
 			"SELECT id, name FROM bots WHERE kind IN "+kinds.APISQLList+" AND deleted_at IS NULL", nil,
 			func(r *sql.Rows) error {
 				var b StuckAPIBot
-				if err := r.Scan(strictDests(&b.BotID, &b.Name)...); err != nil {
+				if err := r.Scan(StrictDests(&b.BotID, &b.Name)...); err != nil {
 					return err
 				}
 				bots = append(bots, b)
@@ -1050,7 +1050,7 @@ func stuckReason(ctx context.Context, q CoreConn, botID, reservedCutoff, staleUn
 	var ownerTurn *string
 	found, err := scanOne(ctx, q,
 		"SELECT checkpoint_json, owner_turn_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL ORDER BY updated_at DESC LIMIT 1",
-		[]any{botID}, strictDests(&raw, &ownerTurn)...)
+		[]any{botID}, StrictDests(&raw, &ownerTurn)...)
 	if err != nil {
 		slog.Warn("API bot 卡住偵測：查詢失敗，視為未卡住", "bot_id", botID, "check", "session", "error", err)
 		return ""
@@ -1075,7 +1075,7 @@ func stuckReason(ctx context.Context, q CoreConn, botID, reservedCutoff, staleUn
 	ownerEnded := true
 	if ownerTurn != nil {
 		var status *string
-		if _, err := scanOne(ctx, q, "SELECT status FROM turns WHERE id=?", []any{*ownerTurn}, strictDests(&status)...); err != nil {
+		if _, err := scanOne(ctx, q, "SELECT status FROM turns WHERE id=?", []any{*ownerTurn}, StrictDests(&status)...); err != nil {
 			slog.Warn("API bot 卡住偵測：查詢失敗，回合狀態視為不明", "bot_id", botID, "check", "owner_status", "error", err)
 			status = nil
 		}

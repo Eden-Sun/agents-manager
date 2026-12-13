@@ -12,7 +12,7 @@ func MuseStartRunsToPrune(ctx context.Context, q CoreConn, botID, current string
 	latestKept := !keepLatest
 	for rows.Next() {
 		var id, state string
-		if err := rows.Scan(&id, &state); err != nil {
+		if err := rows.Scan(StrictDests(&id, &state)...); err != nil {
 			return nil, err
 		}
 		if id == current || state != "stopped" && state != "exited" {

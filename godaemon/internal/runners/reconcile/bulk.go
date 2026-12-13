@@ -832,7 +832,7 @@ func (b *Bulk) supervisorBotID(ctx context.Context) (*string, error) {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 		}
@@ -928,7 +928,7 @@ func (b *Bulk) supervisorStillWanted(ctx context.Context, botID string) bool {
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&desired); err != nil {
+			if err := rows.Scan(db.StrictDests(&desired)...); err != nil {
 				return err
 			}
 		}

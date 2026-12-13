@@ -112,7 +112,7 @@ func AckRole(ctx context.Context, s *db.CoreStore, id string, actor Role, respon
 		}
 		var state string
 		var role, claimed *string
-		if err := rows.Scan(&state, &role, &claimed); err != nil {
+		if err := rows.Scan(db.StrictDests(&state, &role, &claimed)...); err != nil {
 			return fmt.Errorf("scan ack owner：%w", err)
 		}
 		if state == "handled" {

@@ -159,7 +159,7 @@ func (h *HostPass) closeDeadPanes(ctx context.Context, st *passState, owned Shar
 		defer r.Close()
 		for r.Next() {
 			var d dead
-			if err := r.Scan(&d.pane, &d.tab, &d.ws); err != nil {
+			if err := r.Scan(db.StrictDests(&d.pane, &d.tab, &d.ws)...); err != nil {
 				return err
 			}
 			rows = append(rows, d)
@@ -314,7 +314,7 @@ func (h *HostPass) adoptChild(ctx context.Context, st *passState, agent ports.He
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&ownerProject, &botDeleted, &projectDeleted); err != nil {
+			if err := rows.Scan(db.StrictDests(&ownerProject, &botDeleted, &projectDeleted)...); err != nil {
 				return err
 			}
 		}
@@ -433,7 +433,7 @@ func settleCredentials(ctx context.Context, q db.CoreConn, st *passState, agent 
 	}
 	for rows.Next() {
 		var c cred
-		if err := rows.Scan(&c.spawn, &c.parent, &c.name); err != nil {
+		if err := rows.Scan(db.StrictDests(&c.spawn, &c.parent, &c.name)...); err != nil {
 			rows.Close()
 			return err
 		}
@@ -508,7 +508,7 @@ func (h *HostPass) fillCodexRuntime(ctx context.Context, host string, c passClie
 		defer r.Close()
 		for r.Next() {
 			var x row
-			if err := r.Scan(&x.run, &x.pane); err != nil {
+			if err := r.Scan(db.StrictDests(&x.run, &x.pane)...); err != nil {
 				return err
 			}
 			rows = append(rows, x)

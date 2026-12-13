@@ -201,7 +201,7 @@ func optionalStringNullable(ctx context.Context, q db.CoreConn, stmt string, arg
 		return nil, rows.Err()
 	}
 	var v *string
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return nil, fmt.Errorf("read first column: %w", err)
 	}
 	return v, nil

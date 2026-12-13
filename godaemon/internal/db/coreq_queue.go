@@ -9,7 +9,7 @@ const LocalHost = "local"
 
 func BotHandedOffTo(ctx context.Context, q CoreConn, botID string) (*string, error) {
 	var to *string
-	if _, err := scanOne(ctx, q, "SELECT p.handed_off_to FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?", []any{botID}, strictDests(&to)...); err != nil {
+	if _, err := scanOne(ctx, q, "SELECT p.handed_off_to FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?", []any{botID}, StrictDests(&to)...); err != nil {
 		return nil, err
 	}
 	return to, nil

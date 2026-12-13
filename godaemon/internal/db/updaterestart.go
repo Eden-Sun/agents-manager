@@ -61,7 +61,7 @@ func ListUpdateRestart(ctx context.Context, q CoreConn) ([]string, error) {
 		"SELECT u.bot_id FROM bot_update_restart u JOIN bots b ON b.id = u.bot_id WHERE b.deleted_at IS NULL ORDER BY u.requested_at, u.bot_id",
 		nil, func(r *sql.Rows) error {
 			var id string
-			if err := r.Scan(strictDests(&id)...); err != nil {
+			if err := r.Scan(StrictDests(&id)...); err != nil {
 				return err
 			}
 			out = append(out, id)
