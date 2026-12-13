@@ -2410,6 +2410,32 @@ class MiscCommandTest(CliCase):
         self.assertEqual(out["session_id"], "246fcf93-af39")
         self.assertNotEqual(self.run_cli("bot", "start", "b1", "--session", "246fcf93-af39")[0], 0, "沒有 --resume 不收 --session")
 
+    def test_bot_question_prints_descriptor_without_posting(self):
+        FakeDaemon.routes["GET /api/bots/b1/answer-prompt"] = (200, {"supported": True, "fingerprint": "fp-1", "question": "Which color?", "options": [{"index": 1, "label": "Red"}, {"index": 2, "label": "Green"}]})
+        FakeDaemon.routes["POST /api/bots/b1/answer-prompt"] = (200, {"answered": True})
+        out = self.ok("bot", "question", "b1")
+        self.assertEqual(out["fingerprint"], "fp-1")
+        self.assertEqual(out["question"], "Which color?")
+        posts = [s for s in FakeDaemon.seen if s["method"] == "POST" and s["path"] == "/api/bots/b1/answer-prompt"]
+        self.assertEqual(posts, [])
+
+    def test_bot_answer_posts_given_fingerprint_without_reading(self):
+        FakeDaemon.routes["GET /api/bots/b1/answer-prompt"] = (200, {"supported": True, "fingerprint": "fp-other"})
+        FakeDaemon.routes["POST /api/bots/b1/answer-prompt"] = (200, {"answered": True, "option": 2, "label": "Green"})
+        out = self.ok("bot", "answer", "b1", "--option", "2", "--fingerprint", "fp-1")
+        self.assertEqual(out["label"], "Green")
+        gets = [s for s in FakeDaemon.seen if s["method"] == "GET" and s["path"] == "/api/bots/b1/answer-prompt"]
+        self.assertEqual(gets, [], "answer 不應自動讀畫面")
+        self.assertEqual(FakeDaemon.seen[-1]["body"], {"option": 2, "fingerprint": "fp-1"})
+
+    def test_bot_answer_requires_option_and_fingerprint(self):
+        FakeDaemon.routes["POST /api/bots/b1/answer-prompt"] = (200, {"answered": True})
+        seen_before = len(FakeDaemon.seen)
+        self.assertNotEqual(self.run_cli("bot", "answer", "b1", "--option", "1")[0], 0)
+        self.assertNotEqual(self.run_cli("bot", "answer", "b1", "--fingerprint", "fp-1")[0], 0)
+        self.assertNotEqual(self.run_cli("bot", "answer", "b1", "--option", "0", "--fingerprint", "fp-1")[0], 0)
+        self.assertEqual(len(FakeDaemon.seen), seen_before)
+
     def test_bot_restore_posts_to_the_restore_route(self):
         FakeDaemon.routes["POST /api/bots/kid/restore"] = (200, {"bot": {"id": "kid"}})
         self.assertEqual(self.ok("bot", "restore", "kid")["bot"]["id"], "kid")
@@ -3337,18 +3363,18 @@ class SystemdParityTest(unittest.TestCase):
                 for key, want_value in self.SYSTEMD_ONLY.get(name, {}).items():
                     self.assertEqual(svc.get(key), want_value, key)
 
-    def test_daemon_update_path_includes_cargo_bun_and_herdr_locations(self):
+    def test_daemon_update_path_includes_bun_and_herdr_locations(self):
         import plistlib
 
         plist = plistlib.loads((self.REPO / "scripts/ops/launchd/com.agm.daemon-update.plist").read_bytes())
         launchd_path = plist["EnvironmentVariables"]["PATH"].split(":")
-        for directory in ("@HOME@/.cargo/bin", "@HOME@/.bun/bin", "@HOME@/.local/bin"):
+        for directory in ("@HOME@/.bun/bin", "@HOME@/.local/bin"):
             with self.subTest(platform="launchd", directory=directory):
                 self.assertIn(directory, launchd_path)
 
         service = (self.REPO / "scripts/ops/systemd/com.agm.daemon-update.service").read_text(encoding="utf-8")
         [systemd_path] = re.findall(r"^Environment=PATH=(.+)$", service, re.M)
-        for directory in ("%h/.cargo/bin", "%h/.bun/bin", "%h/.local/bin"):
+        for directory in ("%h/.bun/bin", "%h/.local/bin"):
             with self.subTest(platform="systemd", directory=directory):
                 self.assertIn(directory, systemd_path.split(":"))
 

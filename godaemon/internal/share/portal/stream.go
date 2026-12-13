@@ -220,7 +220,7 @@ func (s *stream) visible(ctx context.Context, id string) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&shown); err != nil {
+			if err := rows.Scan(db.StrictDests(&shown)...); err != nil {
 				return err
 			}
 		}

@@ -111,6 +111,14 @@ func (o *Official) get(ctx context.Context, name, target, key, beta string, time
 	return body, nil
 }
 
+func repeatedPage(seen map[string]bool, name, page string) error {
+	if seen[page] {
+		return fmt.Errorf("%s %s returned a next page it already sent", vendor, name)
+	}
+	seen[page] = true
+	return nil
+}
+
 func (o *Official) costReport(ctx context.Context, key, start string) ([]Bucket, error) {
 	if c := o.lookup(&o.report, start, reportTTL); c != nil {
 		return c.buckets, nil
@@ -118,6 +126,7 @@ func (o *Official) costReport(ctx context.Context, key, start string) ([]Bucket,
 	base := reportURL + "?starting_at=" + escape(start) + "&bucket_width=1d"
 	var buckets []Bucket
 	var page *string
+	seen := map[string]bool{}
 	for {
 		raw, err := o.get(ctx, "cost_report", withPage(base, page), key, "", reportTimeout, 0)
 		if err != nil {
@@ -135,6 +144,9 @@ func (o *Official) costReport(ctx context.Context, key, start string) ([]Bucket,
 		if got.HasMore == nil || !*got.HasMore || got.NextPage == nil {
 			break
 		}
+		if err := repeatedPage(seen, "cost_report", *got.NextPage); err != nil {
+			return nil, err
+		}
 		page = got.NextPage
 	}
 	return o.keep(&o.report, &cached{startedAt: start, buckets: buckets}).buckets, nil
@@ -147,6 +159,7 @@ func (o *Official) analyticsCost(ctx context.Context, key, start, end string) ([
 	base := analyticsURL + "?starting_at=" + escape(start) + "&ending_at=" + escape(end) + "&time_bucket_width=1h&order_by=time&order=asc&limit=200"
 	var buckets []Bucket
 	var page, refreshed *string
+	seen := map[string]bool{}
 	for {
 		raw, err := o.get(ctx, "analytics/cost", withPage(base, page), key, analyticsBeta, analyticsTimeout, 200)
 		if err != nil {
@@ -164,6 +177,9 @@ func (o *Official) analyticsCost(ctx context.Context, key, start, end string) ([
 		next, ok := top["next_page"].(string)
 		if more, _ := top["has_more"].(bool); !more || !ok {
 			break
+		}
+		if err := repeatedPage(seen, "analytics/cost", next); err != nil {
+			return nil, nil, err
 		}
 		page = &next
 	}

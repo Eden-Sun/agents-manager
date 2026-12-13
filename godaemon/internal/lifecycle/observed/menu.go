@@ -69,7 +69,7 @@ func (t *Tracker) latestTurnOf(ctx context.Context, run string) (*latestTurn, er
 		}
 		var lt latestTurn
 		var completed sql.NullString
-		if err := rows.Scan(&lt.id, &lt.status, &completed, &lt.delivery); err != nil {
+		if err := rows.Scan(db.StrictDests(&lt.id, &lt.status, &completed, &lt.delivery)...); err != nil {
 			return err
 		}
 		if completed.Valid {

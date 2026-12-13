@@ -23,7 +23,7 @@ func menuFooterBelow(lines []string, i int) bool {
 		end = len(lines)
 	}
 	for _, l := range lines[i+1 : end] {
-		if strings.HasPrefix(strings.TrimLeftFunc(l, unicode.IsSpace), "Enter to select") {
+		if strings.HasPrefix(strings.ToLower(strings.TrimLeftFunc(l, unicode.IsSpace)), "enter to select") {
 			return true
 		}
 	}

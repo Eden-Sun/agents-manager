@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 )
 
@@ -45,7 +46,7 @@ func ClaudeOpenChoiceMenu(screen string) bool {
 }
 
 func (r Recognizers) unready(kind, screen string) bool {
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		if _, ok := tuiprompts.ColdResumeChoice(screen); ok || ClaudeOpenChoiceMenu(screen) {
 			return true
 		}

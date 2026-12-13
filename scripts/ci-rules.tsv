@@ -34,8 +34,6 @@ scripts/chatgpt-consult*.sh|ob,ops|-|@default
 scripts/ob*|ob|-|@default
 scripts/chatgpt-consult*|ob|-|@default
 scripts/dev-sshd.sh|ops|-|scripts/dev-sshd_test.sh
-scripts/go-p3-shadow-report*|ops|-|scripts/go-p3-shadow-report_test.sh
-scripts/go-p3-soak.sh|ops|-|scripts/go-p3-shadow-report_test.sh
 scripts/ops/browser-gc-kick.sh|ops|-|scripts/ops/browser-gc-kick_test.sh
 scripts/ops/ci-watch-kick.sh|ops|-|scripts/ops/ci-watch-kick_test.sh
 scripts/ops/claude-release-kick.sh|ops|-|scripts/ops/claude-release-kick_test.sh
@@ -61,8 +59,6 @@ scripts/ops/canary-baseline.tsv|ops|-|scripts/ops/destructive-canary_test.sh
 scripts/ci-changed-parts.sh|ops|-|__all__
 scripts/ci-ops-tests.py|ops|-|__all__
 scripts/ci-rules.tsv|ops|-|scripts/ci-rules_test.sh,scripts/ci-changed-parts_test.sh,scripts/ci-ops-tests_test.sh,scripts/ci-pr-parts_test.sh,scripts/check_disk_hint_test.sh,scripts/check_pipe_grep_test.sh,scripts/wait-load_test.sh
-scripts/ci-am-base-filters.py|ops|-|__all__
-scripts/ci-crate-only-tests.py|ops|-|__all__
 scripts/ci-pr-parts.py|ops|-|__all__
 scripts/ops/destructive-canary.sh|ops|-|__all__
 scripts/gomutate/*|ops|-|scripts/go-mutation_test.sh

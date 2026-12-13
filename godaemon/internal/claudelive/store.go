@@ -2,6 +2,7 @@ package claudelive
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/childruntime"
@@ -111,7 +112,7 @@ func (b *Baselines) Sweep(ctx context.Context, d ObserveDeps, sd SweepDeps, runs
 		if run.State != "running" || run.PaneID == nil {
 			continue
 		}
-		if kind, ok := sd.KindOf(ctx, run.BotID); !ok || kind != "claude" {
+		if kind, ok := sd.KindOf(ctx, run.BotID); !ok || kinds.Harness(kind) != "claude" {
 			continue
 		}
 		text, ok := sd.Read(ctx, run)

@@ -136,6 +136,10 @@ func (w *reconcileWorld) RecoverPromoteIntents(ctx context.Context, host string)
 	w.c.recoverPromoteIntents(ctx, host)
 }
 
+func (w *reconcileWorld) RecoverRelocateIntents(ctx context.Context, host string) {
+	w.c.relocator().RecoverHost(ctx, host)
+}
+
 func (w *reconcileWorld) ResumeAfterBoot(ctx context.Context, host string) {
 	if s := w.c.lcRun.start; s != nil {
 		s.ResumeAfterBoot(ctx, host)

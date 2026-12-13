@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +38,7 @@ func composerFrame(kind, text string) (frame, bool) {
 	}
 	rule := func(line string) bool {
 		t := strings.TrimSpace(line)
-		return t != "" && strings.Trim(t, "─━") == ""
+		return t != "" && strings.Trim(t, "─━") == "" || kind == "agy" && IsAgyUsageRule(t)
 	}
 	above := func(pred func(string) bool) (int, bool) {
 		for i := marker - 1; i >= 0; i-- {
@@ -72,7 +73,7 @@ func composerFrame(kind, text string) (frame, bool) {
 			return f, false
 		}
 		f.top, f.bottom, f.upperEdge, f.lowerEdge = top, bottom, upper, lower
-	case kind == "claude" || kind == "agy":
+	case kinds.Harness(kind) == "claude" || kind == "agy":
 		top, ok1 := above(rule)
 		bottom, ok2 := below(rule)
 		if !ok1 || !ok2 {
@@ -92,7 +93,7 @@ func composerFrame(kind, text string) (frame, bool) {
 		}
 	}
 	var glyph rune
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "codex":
 		glyph = '›'
 	case "agy":

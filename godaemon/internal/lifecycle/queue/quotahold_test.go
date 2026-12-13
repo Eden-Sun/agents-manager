@@ -122,6 +122,26 @@ func TestMuseAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
 	}
 }
 
+func TestClaudeMetaAPIBotIsNeverHeldBySubscriptionQuota(t *testing.T) {
+	e := newEnv(t)
+	e.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id='b'")
+	e.f.hits[""] = limit(later(e, 2*time.Hour), "five_hour")
+	putHold(e, oldHold(e, "", later(e, 2*time.Hour), "five_hour"))
+	if hit := blockingHit(e); hit != nil {
+		t.Fatalf("muse-claude bot must not be held by the default account quota, got %+v", hit)
+	}
+	e.f.hits["cc1"] = limit(later(e, 2*time.Hour), "five_hour")
+	e.exec("UPDATE bots SET identity='cc1' WHERE id='b'")
+	putHold(e, oldHold(e, "cc1", later(e, 2*time.Hour), "five_hour"))
+	if hit := blockingHit(e); hit != nil {
+		t.Fatalf("muse-claude bot must not be held by the cc1 quota, got %+v", hit)
+	}
+	e.exec("UPDATE bots SET kind='claude', model='sonnet' WHERE id='b'")
+	if hit := blockingHit(e); hit == nil {
+		t.Fatal("plan claude bot with the same hold must be held")
+	}
+}
+
 func TestAHoldFromThePreviousBootHoldsUntilTheBackfillThenMemoryTakesOver(t *testing.T) {
 	e := newEnv(t)
 	e.f.identity = ptr("cc-a")
@@ -348,6 +368,26 @@ func TestABackfillThatCannotReadIsNotCountedAsDone(t *testing.T) {
 	if blockingHit(e) == nil {
 		t.Fatal("own evidence ignored")
 	}
+	e.clock.Advance(backfillRetry)
+	eventually(t, "retry", func() bool { return e.s.backfilled("local") })
+	if len(e.f.restored) != 1 {
+		t.Fatal("not restored")
+	}
+}
+
+func TestABackfillThatPanicsIsNotCountedAsStartedForever(t *testing.T) {
+	e := newEnv(t)
+	e.f.identity = ptr("cc-a")
+	putHold(e, oldHold(e, "cc-a", later(e, 2*time.Hour), ""))
+	e.f.restoreBoom = true
+	func() {
+		defer func() { _ = recover() }()
+		e.s.BackfillOnce(context.Background(), ports.HostID("local"))
+	}()
+	if e.s.backfilled("local") {
+		t.Fatal("counted as done")
+	}
+	e.f.restoreBoom = false
 	e.clock.Advance(backfillRetry)
 	eventually(t, "retry", func() bool { return e.s.backfilled("local") })
 	if len(e.f.restored) != 1 {

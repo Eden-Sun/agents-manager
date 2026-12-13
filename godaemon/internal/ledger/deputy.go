@@ -65,7 +65,7 @@ func RedirectToDeputyInTx(ctx context.Context, tx *sql.Tx, projectID, managerID,
 	now := db.Now()
 	if !linked {
 		var code int64
-		if err := tx.QueryRowContext(ctx, sqlNextCode, projectID).Scan(&code); err != nil {
+		if err := tx.QueryRowContext(ctx, sqlNextCode, projectID).Scan(db.StrictDests(&code)...); err != nil {
 			return nil, err
 		}
 		id := db.NewULID()

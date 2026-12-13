@@ -20,10 +20,12 @@ INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('g','p','g','grok','h2','t','child');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('a','p','a','agy','h3','t','child');
 INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('x','p','x','codex','h4','t','child');
+INSERT INTO bots (id, project_id, name, kind, hook_token, created_at, managed_by) VALUES ('mc','p','mc','muse-claude','h5','t','child');
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rc','c','running','idle','pc','test','t');
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rg','g','running','idle','pg','test','t');
 INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('ra','a','running','idle','pa','test','t');
-INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rx','x','running','idle','px','test','t');`
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rx','x','running','idle','px','test','t');
+INSERT INTO runs (id, bot_id, state, agent_status, pane_id, herdr_session, started_at) VALUES ('rmc','mc','running','idle','pmc','test','t');`
 
 const (
 	claudeScreen = "❯ /model sonnet\n  ⎿  Set model to Sonnet 5.5 and saved as your default for new sessions\n"
@@ -98,7 +100,7 @@ func (noCompaction) Update(string, *string, string, uint64) (string, bool) { ret
 func newObserver(t *testing.T) (*Observer, *src, *db.CoreStore) {
 	t.Helper()
 	store, _ := testdb.ShadowStore(t, seed)
-	s := &src{screens: map[string]string{"pc": claudeScreen, "pg": grokScreen, "pa": agyScreen, "px": claudeScreen}}
+	s := &src{screens: map[string]string{"pc": claudeScreen, "pg": grokScreen, "pa": agyScreen, "px": claudeScreen, "pmc": claudeScreen}}
 	emit := func(context.Context, string, map[string]any) {}
 	stat := func(context.Context, string) {}
 	l := locked{active: map[string]string{"g": "rg", "a": "ra"}}
@@ -128,7 +130,7 @@ func runtimeModel(t *testing.T, store *db.CoreStore, id string) string {
 	return *r.RuntimeModel
 }
 
-var kinds = map[string]string{"rc": "claude", "rg": "grok", "ra": "agy", "rx": "codex"}
+var botKinds = map[string]string{"rc": "claude", "rg": "grok", "ra": "agy", "rx": "codex", "rmc": "muse-claude"}
 
 func (o *Observer) sweep(t *testing.T, s *src, store *db.CoreStore) {
 	t.Helper()
@@ -147,7 +149,7 @@ func (o *Observer) sweep(t *testing.T, s *src, store *db.CoreStore) {
 	}
 	o.Retain(ctx, active)
 	for _, r := range runs {
-		o.Observe(ctx, r, kinds[r.ID], s.screens[*r.PaneID])
+		o.Observe(ctx, r, botKinds[r.ID], s.screens[*r.PaneID])
 	}
 }
 
@@ -155,7 +157,7 @@ func TestOneObservationDispatchesEachRunByKind(t *testing.T) {
 	o, s, store := newObserver(t)
 	o.Bases.StartFresh("gone")
 	o.sweep(t, s, store)
-	for id, want := range map[string]string{"rc": "claude-sonnet-5-5", "rg": "grok-4.7", "ra": "gemini-3.8-flash-high", "rx": "<nil>"} {
+	for id, want := range map[string]string{"rc": "claude-sonnet-5-5", "rg": "grok-4.7", "ra": "gemini-3.8-flash-high", "rx": "<nil>", "rmc": "claude-sonnet-5-5"} {
 		if got := runtimeModel(t, store, id); got != want {
 			t.Fatalf("%s runtime_model = %s want %s", id, got, want)
 		}

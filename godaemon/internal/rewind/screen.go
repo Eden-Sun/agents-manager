@@ -48,7 +48,7 @@ func rewindRegion(screen string) ([]string, bool) {
 	below := lines[title+1:]
 	for _, l := range below {
 		b := body(l)
-		if strings.HasPrefix(b, "Enter to continue") ||
+		if strings.HasPrefix(strings.ToLower(b), "enter to continue") ||
 			strings.HasPrefix(b, "Restore the code and/or conversation") ||
 			strings.HasPrefix(b, "⚠ No code restore") ||
 			strings.HasPrefix(b, confirmTitlePrefix) {

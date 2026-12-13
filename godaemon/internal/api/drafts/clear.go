@@ -44,7 +44,7 @@ func clearKey(ctx context.Context, store *db.CoreStore, key string) (*draft, err
 		defer rows.Close()
 		if rows.Next() {
 			var d draft
-			if err := rows.Scan(&d.Key, &d.Text, &d.Rev, &d.UpdatedAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&d.Key, &d.Text, &d.Rev, &d.UpdatedAt)...); err != nil {
 				return err
 			}
 			out = &d

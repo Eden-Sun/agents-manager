@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/promptcache"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
@@ -99,7 +100,7 @@ func (s *Service) planAgyContextCompact(ctx context.Context, bot db.Bot, run db.
 	err := s.db.DB().QueryRowContext(ctx, `SELECT id FROM turns WHERE run_id = ? AND status IN ('completed','completed_fallback')
 AND (client_request_id IS NULL OR NOT `+db.KeepWarmCridSQL("client_request_id")+`)
 AND COALESCE(prompt_text, '') <> '' AND prompt_text NOT LIKE '/compact%'
-ORDER BY created_at DESC, rowid DESC LIMIT 1`, run.ID).Scan(&last)
+ORDER BY created_at DESC, rowid DESC LIMIT 1`, run.ID).Scan(db.StrictDests(&last)...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -292,7 +293,7 @@ func (s *Service) SkipRoute(ctx context.Context, botID string, skip bool) (bool,
 	if bot == nil || bot.DeletedAt != nil {
 		return false, &ports.LcError{Kind: ports.LcNotFound, Message: "bot"}
 	}
-	if bot.IsPrimary == 0 || bot.Kind != "claude" {
+	if bot.IsPrimary == 0 || kinds.Harness(bot.Kind) != "claude" {
 		return false, &ports.LcError{Kind: ports.LcBadValue, Body: map[string]any{
 			"error":   "not_primary",
 			"message": "keep-warm only applies to a primary claude bot",
@@ -374,7 +375,7 @@ func refusedBeforeTyping(err error) bool {
 
 func (s *Service) sendWarmCompact(ctx context.Context, bot db.Bot, run db.Run, plan Plan) {
 	ageMin := plan.AgeSecs / 60
-	writeNote := bot.Kind == "claude" || (bot.Kind == "agy" && !strings.HasPrefix(plan.Anchor, agyCtxAnchorPrefix))
+	writeNote := kinds.Harness(bot.Kind) == "claude" || (bot.Kind == "agy" && !strings.HasPrefix(plan.Anchor, agyCtxAnchorPrefix))
 	claimed, err := s.ClaimWarmCompact(ctx, bot.ID, plan.Anchor, run.ID, ageMin)
 	if err != nil {
 		slog.Warn("primary cache compaction: could not claim the anchor; not sent", "bot", bot.Name, "error", err)
@@ -440,7 +441,7 @@ func (s *Service) sweepRun(ctx context.Context, run db.Run, now time.Time) {
 		inFlight, err := s.hasInFlightTurn(ctx, run.ID)
 		s.windows.Settle(run.ID, run.AgentStatus == "idle" && (err != nil || !inFlight))
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		s.SettleSkip(ctx, *bot, run, now)
 		s.retryPendingNotes(ctx, *bot)
 	}

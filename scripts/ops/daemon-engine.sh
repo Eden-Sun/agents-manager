@@ -26,8 +26,7 @@ usage() {
     cat >&2 <<'EOF'
 usage:
   daemon-engine.sh status [--repo <dir>] [--data-dir <dir>] [--port <port>]
-  daemon-engine.sh use <rust|go> [--data-dir <dir>]
-  daemon-engine.sh rollback-rust [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct] [--force]
+  daemon-engine.sh use go [--data-dir <dir>]
   daemon-engine.sh rollback-go --prev <舊 Go binary> --old-hash <sha256 前 16 碼> --old-checkout <舊 commit 的 checkout> [--force] [--repo <dir>] [--data-dir <dir>] [--port <port>] [--log <path>] [--wait <secs>] [--direct]
 EOF
 }
@@ -92,19 +91,19 @@ read_selector() {
         raw="$(tr -d '[:space:]' < "${SELECTOR}")"
         if [ -n "${raw}" ]; then
             case "${raw}" in
-                rust | go) printf '%s\n' "${raw}"; return 0 ;;
+                rust | go) printf 'go\n'; return 0 ;;
                 *) echo "daemon-engine: ${SELECTOR} 內容無效：${raw}" >&2; return 1 ;;
             esac
         fi
     fi
-    printf 'rust\n'
+    printf 'go\n'
 }
 
 write_selector() {
     local engine="$1" tmp=""
     case "${engine}" in
-        rust | go) ;;
-        *) echo "daemon-engine: 無效引擎 '${engine}'（只能是 rust 或 go）" >&2; return 2 ;;
+        go) ;;
+        *) echo "daemon-engine: 無效引擎 '${engine}'（只能是 go）" >&2; return 2 ;;
     esac
     [ ! -L "${SELECTOR}" ] || { echo "daemon-engine: ${SELECTOR} 不可為 symlink" >&2; return 1; }
     if [ -e "${SELECTOR}" ] && [ ! -f "${SELECTOR}" ]; then
@@ -122,10 +121,7 @@ escape_ere() {
 }
 
 daemon_pid_pattern() {
-    local pat='^\./target/release/agents-managerd( serve|-go( .*)?)$'
-    if [ -n "${AM_RUST_BIN:-}" ]; then
-        pat="${pat}|^$(escape_ere "${AM_RUST_BIN}") serve$"
-    fi
+    local pat='^\./target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
     if [ -n "${AM_GO_BIN:-}" ]; then
         pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
     fi
@@ -177,34 +173,6 @@ restore_selector() {
     elif [ -n "${SEL_SNAP:-}" ]; then
         cp -p "${SEL_SNAP}" "${SELECTOR}" && rm -f "${SEL_SNAP}"
     fi
-}
-
-check_rust_schema_compat() {
-    local db="${DAEMON_DB:-${DATA_DIR}/agents-manager.sqlite3}"
-    local db_rs="${REPO}/crates/am-base/src/db.rs"
-    [ "${FORCE}" != 1 ] || return 0
-    [ -f "${db}" ] && [ -f "${db_rs}" ] || return 0
-    command -v "${SQLITE_BIN}" >/dev/null 2>&1 || return 0
-    local max_uv db_uv
-    max_uv="$("${PYTHON_BIN}" - "${db_rs}" <<'PY'
-import re, sys
-src = open(sys.argv[1]).read()
-m = re.search(r"SCHEMA_HISTORY[^=]*=\s*&?\s*\[(.*?)^\];", src, re.S | re.M)
-print(max(int(n) for n in re.findall(r"\(\s*(\d+)\s*,", m.group(1))) if m else "")
-PY
-)"
-    db_uv="$("${SQLITE_BIN}" -readonly "${db}" "pragma user_version" 2>/dev/null || true)"
-    case "${max_uv}:${db_uv}" in
-        '':* | *:'' | *[!0-9:]*) return 0 ;;
-    esac
-    if [ "${db_uv}" -gt "${max_uv}" ]; then
-        echo "daemon-engine: DB user_version=${db_uv} 高於 Rust 支援的 ${max_uv}；加 --force 才強制退回" >&2
-        return 1
-    fi
-}
-
-start_rust() {
-    start_engine rust "${AM_RUST_BIN:-}"
 }
 
 start_engine() {
@@ -311,47 +279,6 @@ case "${CMD}" in
     use | set)
         write_selector "${TARGET_SET}"
         printf 'configured=%s\n' "${TARGET_SET}"
-        ;;
-    rollback-rust | rust)
-        RUST_BIN="${AM_RUST_BIN:-${REPO}/target/release/agents-managerd}"
-        [ -f "${RUST_BIN}" ] && [ -x "${RUST_BIN}" ] || {
-            echo "daemon-engine: 找不到可執行的 Rust binary：${RUST_BIN}" >&2
-            exit 1
-        }
-        [ -r "${START_PY}" ] || {
-            echo "daemon-engine: 找不到 ${START_PY}" >&2
-            exit 1
-        }
-        check_rust_schema_compat
-        PIDS="$(daemon_pids)"
-        for p in ${PIDS}; do
-            verify_pid "${p}" || {
-                echo "daemon-engine: 守門拒絕 pid ${p}；沒有改選擇檔、沒有停任何 daemon" >&2
-                exit 1
-            }
-        done
-        snapshot_selector
-        write_selector rust || { restore_selector; exit 1; }
-        for p in ${PIDS}; do
-            stop_pid "${p}" || {
-                restore_selector
-                echo "daemon-engine: 無法停止既有 daemon pid ${p}；選擇檔已還原" >&2
-                exit 1
-            }
-        done
-        if [ "${SEL_SNAP}" != absent ]; then rm -f "${SEL_SNAP}"; fi
-        start_rust
-        i=0
-        while [ "${i}" -lt "${WAIT_SECS}" ]; do
-            if bash "${HEALTH_SH}" --port "${PORT}" --data-dir "${DATA_DIR}" --engine rust >/dev/null 2>&1; then
-                printf 'rolled_back=rust port=%s pids=%s\n' "${PORT}" "$(daemon_pids | tr '\n' ',' | sed 's/,$//')"
-                exit 0
-            fi
-            sleep 1
-            i=$((i + 1))
-        done
-        echo "daemon-engine: Rust 啟動後 ${WAIT_SECS} 秒內未通過健康檢查" >&2
-        exit 1
         ;;
     rollback-go)
         [ -n "${PREV_BIN}" ] && [ -n "${OLD_HASH}" ] && [ -n "${OLD_CHECKOUT}" ] || {

@@ -177,7 +177,7 @@ func UnnamedClaudeRunning(ctx context.Context, conn db.CoreConn, host string) bo
 	}
 	defer rows.Close()
 	var n int64
-	if !rows.Next() || rows.Scan(&n) != nil || rows.Err() != nil {
+	if !rows.Next() || rows.Scan(db.StrictDests(&n)...) != nil || rows.Err() != nil {
 		return true
 	}
 	return n > 0

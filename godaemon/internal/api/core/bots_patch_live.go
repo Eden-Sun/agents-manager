@@ -16,7 +16,7 @@ func liveFields(kind string, b *botPatch) []string {
 		return hit("model", b.model != nil) || hit("effort", b.effortIn != nil) || hit("fast", in.Fast != nil) ||
 			b.persona != nil || in.Args != nil || b.identity != nil || b.env != nil || in.AutoApprove != nil || in.InjectHooks != nil
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "codex":
 		if extras("model", "effort", "fast") {
 			return []string{}
@@ -36,6 +36,10 @@ func liveFields(kind string, b *botPatch) []string {
 		if b.model != nil && !extras("model", "effort") {
 			return []string{"model"}
 		}
+		if b.effortIn != nil && !extras("effort") {
+			return []string{"effort"}
+		}
+	case kinds.MuseClaude:
 		if b.effortIn != nil && !extras("effort") {
 			return []string{"effort"}
 		}

@@ -32,10 +32,6 @@ LICENSE|-
 web/bun.lock|web
 web/index.html|web
 web/package.json|web
-Cargo.toml|full
-Cargo.lock|full
-rust-toolchainx|full
-.cargo/x|full
 scripts/agm.py|ops,go
 scripts/agm_test.py|ops
 scripts/chatgpt-consultx.sh|ops,ob
@@ -67,8 +63,6 @@ scripts/ops/canary-baseline.tsv|ops
 scripts/ci-changed-parts.sh|ops
 scripts/ci-ops-tests.py|ops
 scripts/ci-rules.tsv|ops
-scripts/ci-am-base-filters.py|ops
-scripts/ci-crate-only-tests.py|ops
 scripts/ci-pr-parts.py|ops
 scripts/ops/destructive-canary.sh|ops
 scripts/ci-changed-parts_test.sh|ops
@@ -78,7 +72,4 @@ ops/x|ops
 .mcp.json|full
 reports/jev-spike/build_cases_b.py|-
 scripts/race-shards.sh|web,ops,ob,go
-rust-toolchain.toml|full
-.cargo/config.toml|full
 godaemon/internal/server/server.go|go
-daemon/src/cli.rs|full

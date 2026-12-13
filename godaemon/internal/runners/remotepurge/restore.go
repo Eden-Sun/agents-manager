@@ -68,7 +68,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dest .
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	return true, rows.Scan(dest...)
+	return true, rows.Scan(db.StrictDests(dest...)...)
 }
 
 func RecordRestoreFailure(ctx context.Context, store *db.CoreStore, host ports.HostID, bot ports.BotID, reason string) (int64, error) {

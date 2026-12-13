@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"reflect"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 func scanSupervisor(rows *sql.Rows) (*Supervisor, error) {
@@ -27,7 +29,7 @@ func scanStruct[T any](rows *sql.Rows) (*T, error) {
 	var discard any
 	for i, c := range cols {
 		if f, ok := byName[c]; ok {
-			ptrs[i] = rv.Field(f).Addr().Interface()
+			ptrs[i] = db.StrictDests(rv.Field(f).Addr().Interface())[0]
 		} else {
 			ptrs[i] = &discard
 		}

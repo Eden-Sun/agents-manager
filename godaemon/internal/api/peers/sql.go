@@ -28,7 +28,7 @@ func queryAll[T any](ctx context.Context, q db.CoreConn, stmt string, args ...an
 	var out []T
 	for rows.Next() {
 		var v T
-		if err := rows.Scan(&v); err != nil {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 			return nil, err
 		}
 		out = append(out, v)

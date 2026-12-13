@@ -191,7 +191,7 @@ test('上游失敗換新 request_id 並標可能再計費；連線中斷沿用�
   await recordAndStop(f)
   await act(async () => f.calls[0].reject(new ApiError(502, { error: 'transcription_upstream_error', reason: 'transcription_upstream_error' }, 'x')))
   await until(() => Boolean(button('再轉一次（可能再計費）')), '上游失敗')
-  assert.match(bar().textContent ?? '', /沒能轉成文字：OpenAI 轉錄失敗/)
+  assert.match(bar().textContent ?? '', /沒能轉成文字：轉錄失敗，請再試一次/)
   await click(button('再轉一次（可能再計費）')!)
   await until(() => f.calls.length === 2, '第二次')
   assert.notEqual(f.calls[1].requestId, f.calls[0].requestId)

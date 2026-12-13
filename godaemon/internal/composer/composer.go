@@ -2,6 +2,8 @@ package composer
 
 import (
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"unicode"
 	"unicode/utf8"
 )
@@ -34,7 +36,7 @@ type hintCh struct {
 }
 
 func PromptEchoPrefix(kind string) (string, bool) {
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude", "grok", "muse":
 		return "❯ ", true
 	case "codex":
@@ -66,6 +68,29 @@ func IsRuleRow(s string) bool {
 	return true
 }
 
+func IsAgyUsageRule(s string) bool {
+	t := strings.TrimSpace(s)
+	at := strings.Index(t, "ctx ")
+	if at < 0 {
+		return false
+	}
+	rest := t[at+len("ctx "):]
+	digits := len(rest) - len(strings.TrimLeft(rest, "0123456789"))
+	if digits < 1 || digits > 3 || !strings.HasPrefix(rest[digits:], "%") {
+		return false
+	}
+	left, right := t[:at], rest[digits+1:]
+	if (left != "" && !strings.HasSuffix(left, " ")) || (right != "" && !strings.HasPrefix(right, " ")) {
+		return false
+	}
+	line := strings.TrimRight(left, " ") + strings.TrimLeft(right, " ")
+	return utf8.RuneCountInString(line) >= 8 && isBoxRule(line)
+}
+
+func IsRuleRowFor(kind, s string) bool {
+	return IsRuleRow(s) || kind == "agy" && IsAgyUsageRule(s)
+}
+
 func isBoxRule(s string) bool {
 	if s == "" {
 		return false
@@ -92,7 +117,7 @@ func ComposerTail(kind string, lines []string) int {
 		}
 		return ComposerTailRows
 	}
-	if kind != "claude" && kind != "muse" {
+	if kinds.Harness(kind) != "claude" && kind != "muse" {
 		return ComposerTailRows
 	}
 	if _, ok := locateComposer(kind, lines, false, ComposerTailRows); ok {
@@ -225,7 +250,7 @@ func markerRowContent(kind string, c composerRow, particles bool) []hintCh {
 	if len(content) > 0 && (content[0].ch == ' ' || content[0].ch == ' ') {
 		content = content[1:]
 	}
-	if c.boxed || particles || kind == "claude" || kind == "agy" || kind == "muse" {
+	if c.boxed || particles || kinds.Harness(kind) == "claude" || kind == "agy" || kind == "muse" {
 		for len(content) > 0 && unicode.IsSpace(content[len(content)-1].ch) {
 			content = content[:len(content)-1]
 		}
@@ -264,7 +289,7 @@ func hintRows(kind string, c composerRow, content []hintCh, lines []string, part
 	for _, r := range lines[c.idx+1:] {
 		cells := blankParticles(StyledCells(r), particles)
 		row := cellsText(cells)
-		if IsRuleRow(row) || IsBoxBottom(row) {
+		if IsRuleRowFor(kind, row) || IsBoxBottom(row) {
 			break
 		}
 		shown := 0
@@ -285,7 +310,7 @@ func hintRows(kind string, c composerRow, content []hintCh, lines []string, part
 }
 
 func plainFailedRequestHint(kind, screen string) string {
-	if kind != "claude" || !strings.Contains(screen, claudeFailedRequestHint) {
+	if kinds.Harness(kind) != "claude" || !strings.Contains(screen, claudeFailedRequestHint) {
 		return screen
 	}
 	lines := Lines(screen)
@@ -395,8 +420,8 @@ func BoxStateWithin(kind, screen string, tail int) BoxState {
 	switch {
 	case c.boxed:
 		edge = firstWithin(rest, tail, IsBoxBottom)
-	case kind == "claude" || kind == "agy":
-		edge = firstWithin(rest, tail, func(r string) bool { return IsRuleRow(strings.TrimSpace(r)) })
+	case kinds.Harness(kind) == "claude" || kind == "agy":
+		edge = firstWithin(rest, tail, func(r string) bool { return IsRuleRowFor(kind, strings.TrimSpace(r)) })
 	case kind == "codex":
 		edge = len(rest)
 		for i, r := range rest {
@@ -422,7 +447,7 @@ func BoxStateWithin(kind, screen string, tail int) BoxState {
 
 func hasTopRule(lines []string, idx int) bool {
 	for i := idx - 1; i >= 0 && i >= idx-6; i-- {
-		if IsRuleRow(strings.TrimSpace(StripANSI(lines[i]))) {
+		if IsRuleRowFor("agy", strings.TrimSpace(StripANSI(lines[i]))) {
 			return true
 		}
 	}
@@ -540,7 +565,7 @@ func atMarkerColumn(raw, marker string) bool {
 
 func continuationBody(kind, raw, trimmed string) string {
 	t := strings.TrimRightFunc(raw, unicode.IsSpace)
-	if (kind != "claude" && kind != "codex") || strings.HasPrefix(strings.TrimLeftFunc(t, unicode.IsSpace), "│") {
+	if (kinds.Harness(kind) != "claude" && kind != "codex") || strings.HasPrefix(strings.TrimLeftFunc(t, unicode.IsSpace), "│") {
 		return trimmed
 	}
 	if rest, ok := strings.CutPrefix(t, "  "); ok {
@@ -623,15 +648,15 @@ func ComposerText(kind, screen string) (string, bool) {
 }
 
 func ComposerTextWhole(kind, screen string) (string, bool) {
-	return composerTextRows(kind, screen, kind == "claude" || kind == "codex", -1)
+	return composerTextRows(kind, screen, kinds.Harness(kind) == "claude" || kind == "codex", -1)
 }
 
 func ComposerTextWholeWithin(kind, screen string, tail int) (string, bool) {
-	return composerTextRows(kind, screen, kind == "claude" || kind == "codex", tail)
+	return composerTextRows(kind, screen, kinds.Harness(kind) == "claude" || kind == "codex", tail)
 }
 
 func PromptSuggestion(kind, screen string) (string, bool) {
-	if kind != "claude" || !strings.Contains(screen, "\x1b") || BoxStateFor(kind, screen) != BoxEmpty {
+	if kinds.Harness(kind) != "claude" || !strings.Contains(screen, "\x1b") || BoxStateFor(kind, screen) != BoxEmpty {
 		return "", false
 	}
 	lines := Lines(screen)

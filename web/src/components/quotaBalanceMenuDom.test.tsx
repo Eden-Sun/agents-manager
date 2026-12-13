@@ -6,6 +6,7 @@ import { rawTransport } from '../api'
 import { quotaKey } from '../api/types'
 import { resetClaudeApiBalanceForTest } from '../hooks/useClaudeApiBalance'
 import { resetOpenAiApiBalanceForTest } from '../hooks/useOpenAiApiBalance'
+import { resetGeminiApiBalanceForTest } from '../hooks/useGeminiApiBalance'
 import { QuotaStrip } from './QuotaStrip'
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
@@ -13,12 +14,14 @@ const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_0
 before(() => {
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
   return setupDom()
 })
 afterEach(async () => {
   await unmountAll()
   resetClaudeApiBalanceForTest()
   resetOpenAiApiBalanceForTest()
+  resetGeminiApiBalanceForTest()
 })
 after(async () => {
   resetStoreForTest()
@@ -46,11 +49,14 @@ const openaiAnchored = {
   as_of: '2026-11-19T01:00:00.000Z',
 }
 
-async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>): Promise<T> {
+const geminiOff = { enabled: false, configured: false, as_of: '2026-11-19T01:00:00.000Z' }
+
+async function withBalances<T>(claude: unknown, openai: unknown, fn: () => Promise<T>, gemini: unknown = geminiOff): Promise<T> {
   const orig = rawTransport.request.bind(rawTransport)
   rawTransport.request = (async (method: string, path: string, body?: unknown) => {
     if (path === '/claude-api/balance') return claude
     if (path === '/openai-api/balance') return openai
+    if (path === '/gemini-api/balance') return gemini
     return orig(method as never, path, body)
   }) as typeof rawTransport.request
   try {
@@ -134,7 +140,7 @@ it('本機：額度選單底部有「API 餘額」區，Claude 與 OpenAI 各一
     assert.ok(section!.querySelector('[data-k="quota-balance-row"]'), 'Claude 一列')
     assert.ok(section!.querySelector('[data-k="openai-balance-row"]'), 'OpenAI 一列')
     await click(section!.querySelector('[data-k="openai-balance-row"]')!)
-    assert.ok(document.querySelector('[data-k="openai-balance-dialog"]'), '點了開 OpenAI 校正視窗')
+    assert.ok(document.querySelector('[data-k="api-balances-dialog"]'), '點了開 OpenAI 校正視窗')
   })
 })
 

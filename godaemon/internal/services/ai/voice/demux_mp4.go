@@ -68,6 +68,7 @@ type mp4Track struct {
 	codec        codec
 	frames       uint64
 	rate         uint32
+	channels     uint64
 	aacOK        bool
 	sttsCounts   []uint32
 	sttsDeltas   []uint32
@@ -97,39 +98,41 @@ func (r *bitReader) read(n int) (uint32, bool) {
 
 var aacRates = []uint32{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
 
-func parseASC(asc []byte) (frames uint64, rate uint32, ok bool) {
+func parseASC(asc []byte) (frames uint64, rate uint32, channels uint64, ok bool) {
 	r := bitReader{b: asc}
 	aot, ok := r.read(5)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	if aot != 2 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	idx, ok := r.read(4)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	if idx == 15 {
 		if rate, ok = r.read(24); !ok {
-			return 0, 0, false
+			return 0, 0, 0, false
 		}
 	} else if int(idx) < len(aacRates) {
 		rate = aacRates[idx]
 	} else {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
-	if _, ok := r.read(4); !ok {
-		return 0, 0, false
+	channels64, ok := r.read(4)
+	if !ok {
+		return 0, 0, 0, false
 	}
+	channels = uint64(channels64)
 	flag, ok := r.read(1)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	if flag == 1 {
-		return 960, rate, true
+		return 960, rate, channels, true
 	}
-	return 1024, rate, true
+	return 1024, rate, channels, true
 }
 
 func descriptor(b []byte) (tag byte, body, rest []byte, ok bool) {
@@ -196,7 +199,7 @@ func parseEsds(b []byte, t *mp4Track) {
 	if !ok || tag != 5 {
 		return
 	}
-	t.frames, t.rate, t.aacOK = parseASC(asc)
+	t.frames, t.rate, t.channels, t.aacOK = parseASC(asc)
 }
 
 func u32s(b []byte, n, stride int) ([][]uint32, bool) {
@@ -549,7 +552,7 @@ func demuxMp4(file []byte) (demuxed, error) {
 	}
 	var d demuxed
 	for _, t := range tracks {
-		d.tracks = append(d.tracks, demuxTrack{id: uint64(t.id), audio: t.audio, codec: t.codec, timeNumer: 1, timeDenom: uint64(t.timescale), aacFrames: t.frames, aacRate: t.rate, aacOK: t.aacOK})
+		d.tracks = append(d.tracks, demuxTrack{id: uint64(t.id), audio: t.audio, codec: t.codec, timeNumer: 1, timeDenom: uint64(t.timescale), aacFrames: t.frames, aacRate: t.rate, aacOK: t.aacOK, channels: t.channels})
 	}
 	if len(tracks) == 0 {
 		return d, nil

@@ -226,7 +226,7 @@ func retireFirstString(ctx context.Context, q db.CoreConn, stmt string, args ...
 		return nil, rows.Err()
 	}
 	var v sql.NullString
-	if err := rows.Scan(&v); err != nil {
+	if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 		return nil, err
 	}
 	if !v.Valid {
@@ -457,7 +457,7 @@ func retireStillHere(ctx context.Context, q db.CoreConn, botID string) (bool, er
 	defer func() { _ = rows.Close() }()
 	var still bool
 	if rows.Next() {
-		if err := rows.Scan(&still); err != nil {
+		if err := rows.Scan(db.StrictDests(&still)...); err != nil {
 			return false, err
 		}
 	}
@@ -584,7 +584,7 @@ func (c *ChildRetire) lastRunBrief(ctx context.Context, botID string) any {
 		}
 		var state, status string
 		var pane sql.NullString
-		if err := rows.Scan(&state, &status, &pane); err != nil {
+		if err := rows.Scan(db.StrictDests(&state, &status, &pane)...); err != nil {
 			return err
 		}
 		brief := map[string]any{"state": state, "agent_status": status, "pane_id": nil}

@@ -264,7 +264,7 @@ func (v *Review) row(ctx context.Context, stmt, arg string, dst ...any) (found b
 		}
 		defer rows.Close()
 		if found = rows.Next(); found {
-			if err := rows.Scan(dst...); err != nil {
+			if err := rows.Scan(db.StrictDests(dst...)...); err != nil {
 				return err
 			}
 		}

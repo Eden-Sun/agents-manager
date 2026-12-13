@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
@@ -60,7 +61,7 @@ func (s Source) attempts(ctx context.Context, provider, since string) ([]Attempt
 	var out []Attempt
 	for rows.Next() {
 		var a Attempt
-		if err := rows.Scan(&a.At, &a.MicroUSD, &a.Uncertain); err != nil {
+		if err := rows.Scan(db.StrictDests(&a.At, &a.MicroUSD, &a.Uncertain)...); err != nil {
 			return nil, LocalError{err}
 		}
 		out = append(out, a)
@@ -70,7 +71,7 @@ func (s Source) attempts(ctx context.Context, provider, since string) ([]Attempt
 	}
 	if from, ok := rstime.ParseRFC3339(since); ok {
 		for _, e := range claudeapi.ReadProviderSpendSince(ctx, s.Files, s.DataDir, from, provider) {
-			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD})
+			out = append(out, Attempt{At: e.At, MicroUSD: e.MicroUSD, Uncertain: e.Uncertain, FromSpend: true})
 		}
 	}
 	return out, nil
@@ -148,6 +149,38 @@ func (s Source) Claude(ctx context.Context, cfg config.ClaudeAPICfg) (map[string
 	return body, nil
 }
 
+func (s Source) Gemini(ctx context.Context, cfg config.GeminiCfg) (map[string]any, error) {
+	body := map[string]any{"enabled": cfg.Enabled, "configured": false, "as_of": iso(s.Now())}
+	if !cfg.Enabled || cfg.BalanceAnchorUSD == nil || cfg.BalanceAnchorAt == nil {
+		return body, nil
+	}
+	at, ok := rstime.ParseRFC3339(*cfg.BalanceAnchorAt)
+	if !ok {
+		return nil, ErrBadAnchor
+	}
+	local, err := s.attempts(ctx, claudeapi.ProviderGemini, at.ISOMillis())
+	if err != nil {
+		return nil, err
+	}
+	spent, uncertainCalls := 0.0, 0
+	for _, a := range local {
+		if a.Uncertain {
+			uncertainCalls++
+		} else {
+			spent += a.usd()
+		}
+	}
+	remaining := *cfg.BalanceAnchorUSD - spent
+	body["configured"] = true
+	body["anchor"] = map[string]any{"usd": *cfg.BalanceAnchorUSD, "at": *cfg.BalanceAnchorAt}
+	body["spent_usd"] = spent
+	body["remaining_usd"] = remaining
+	body["uncertain_usd"] = 0.0
+	body["remaining_floor_usd"] = remaining
+	body["uncertain_calls"] = uncertainCalls
+	return body, nil
+}
+
 func (s Source) OpenAI(ctx context.Context, cfg config.OpenAICfg) (map[string]any, error) {
 	body := map[string]any{"enabled": cfg.Enabled, "configured": false, "as_of": iso(s.Now())}
 	if !cfg.Enabled || cfg.BalanceAnchorUSD == nil || cfg.BalanceAnchorAt == nil {
@@ -162,9 +195,13 @@ func (s Source) OpenAI(ctx context.Context, cfg config.OpenAICfg) (map[string]an
 		return nil, err
 	}
 	spent, uncertain := 0.0, 0.0
+	uncertainCalls := 0
 	for _, a := range local {
 		if a.Uncertain {
 			uncertain += a.usd()
+			if a.FromSpend {
+				uncertainCalls++
+			}
 		} else {
 			spent += a.usd()
 		}
@@ -176,5 +213,6 @@ func (s Source) OpenAI(ctx context.Context, cfg config.OpenAICfg) (map[string]an
 	body["remaining_usd"] = remaining
 	body["uncertain_usd"] = uncertain
 	body["remaining_floor_usd"] = remaining - uncertain
+	body["uncertain_calls"] = uncertainCalls
 	return body, nil
 }

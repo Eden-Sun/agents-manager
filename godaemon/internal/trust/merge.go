@@ -3,6 +3,7 @@ package trust
 import (
 	"errors"
 	"fmt"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,7 +23,7 @@ func StorePath(kind string, env map[string]string, home string) (string, bool) {
 		}
 		return fallback
 	}
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		return filepath.Join(dir("CLAUDE_CONFIG_DIR", home), ".claude.json"), true
 	case "codex":

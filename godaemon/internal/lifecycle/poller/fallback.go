@@ -135,7 +135,7 @@ func (f *Fallbacker) turnUserContents(ctx context.Context, turn string) ([]strin
 		defer rows.Close()
 		for rows.Next() {
 			var s string
-			if err := rows.Scan(&s); err != nil {
+			if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 				return err
 			}
 			out = append(out, s)
@@ -377,7 +377,7 @@ func (f *Fallbacker) agyTranscriptOutcome(ctx context.Context, run db.Run, turn 
 }
 
 func (f *Fallbacker) compactionNoticeOnly(ctx context.Context, bot db.Bot, turn db.Turn, r string) (bool, error) {
-	if turn.Origin != "external" || bot.Kind != "claude" || !classify.IsScreenNotice(r) {
+	if turn.Origin != "external" || kinds.Harness(bot.Kind) != "claude" || !classify.IsScreenNotice(r) {
 		return false, nil
 	}
 	sent, err := f.echoTexts(ctx, turn.ID)

@@ -4,7 +4,7 @@
 
 ## 建置引擎
 
-正式版是 Go；收尾入口 `scripts/check.sh` 與 Ubuntu CI 只驗 web／ops／ob／go，不再建置 Rust 的 `daemon/`、`crates/`、`xtask/`。Rust 的 desktop（Tauri）已決定移除、之後重寫，它的建置路徑不再保留。先前的 Blaze 開發加速與 `windows-gnu` 交叉檢查、`macos-local` 原生驗證、`fmt`／`clippy` 模式都已隨 Rust 驗證一起移除。安裝與背景 worker 不會由驗證入口自動啟動。
+正式版是 Go；收尾入口 `scripts/check.sh` 與 Ubuntu CI 只驗 web／ops／ob／go。Rust 原始碼已自 main 刪除（#2644），舊版只剩 `rust-legacy` 分支；先前的 Blaze 開發加速、`fmt`／`clippy`、`macos-local`、`windows-gnu` 等 Rust 驗證模式都已隨之移除。安裝與背景 worker 不會由驗證入口自動啟動。
 
 ## 驗證（收尾前必跑）
 - **不建置、不測試 Rust**（使用者 2026-12-12）：`scripts/check.sh changed` 只跑 web／ops／ob／go，結束碼只反映這些部分。路徑沒有命中規則時照舊走 FULL（全部跑，仍不含 Rust）。不要自己補跑 `cargo check`／`test`／`clippy`。

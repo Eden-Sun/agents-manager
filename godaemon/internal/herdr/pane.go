@@ -9,12 +9,16 @@ import (
 )
 
 func (c *Client) PaneList(workspaceID string) ([]PaneInfo, error) {
+	return c.PaneListContext(context.Background(), workspaceID)
+}
+
+func (c *Client) PaneListContext(ctx context.Context, workspaceID string) ([]PaneInfo, error) {
 	params := map[string]any{}
 	if workspaceID != "" {
 		params["workspace_id"] = workspaceID
 	}
 	var panes []PaneInfo
-	err := c.callAs("pane.list", params, "panes", &panes)
+	err := c.callAsContext(ctx, "pane.list", params, "panes", &panes)
 	return panes, err
 }
 
@@ -38,7 +42,11 @@ func (c *Client) PaneGetContext(ctx context.Context, paneID string) (*PaneInfo, 
 }
 
 func (c *Client) PaneViewportRows(paneID string) (*uint32, error) {
-	p, err := c.PaneGet(paneID)
+	return c.PaneViewportRowsContext(context.Background(), paneID)
+}
+
+func (c *Client) PaneViewportRowsContext(ctx context.Context, paneID string) (*uint32, error) {
+	p, err := c.PaneGetContext(ctx, paneID)
 	if err != nil || p == nil || p.Scroll == nil {
 		return nil, err
 	}
@@ -66,7 +74,11 @@ func (c *Client) PaneReadContext(ctx context.Context, paneID, source string, lin
 }
 
 func (c *Client) PaneReadANSI(paneID, source string, lines uint32) (PaneRead, error) {
-	return c.paneRead(context.Background(), paneID, source, lines, "ansi")
+	return c.PaneReadANSIContext(context.Background(), paneID, source, lines)
+}
+
+func (c *Client) PaneReadANSIContext(ctx context.Context, paneID, source string, lines uint32) (PaneRead, error) {
+	return c.paneRead(ctx, paneID, source, lines, "ansi")
 }
 
 func (c *Client) PaneWaitForOutput(paneID, source string, lines uint32, needle string, timeout time.Duration) (bool, error) {

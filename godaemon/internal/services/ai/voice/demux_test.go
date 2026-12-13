@@ -173,22 +173,22 @@ func TestMp4TrackAndCodecChecks(t *testing.T) {
 }
 
 func TestAacFrameLengthAndRateComeFromTheConfig(t *testing.T) {
-	if frames, rate, ok := parseASC([]byte{0x11, 0x88}); !ok || frames != 1024 || rate != 48000 {
+	if frames, rate, channels, ok := parseASC([]byte{0x11, 0x88}); !ok || frames != 1024 || rate != 48000 || channels != 1 {
+		t.Fatal(frames, rate, channels, ok)
+	}
+	if frames, rate, _, ok := parseASC([]byte{0x11, 0x8c}); !ok || frames != 960 || rate != 48000 {
 		t.Fatal(frames, rate, ok)
 	}
-	if frames, rate, ok := parseASC([]byte{0x11, 0x8c}); !ok || frames != 960 || rate != 48000 {
+	if frames, rate, _, ok := parseASC([]byte{0x12, 0x08}); !ok || frames != 1024 || rate != 44100 {
 		t.Fatal(frames, rate, ok)
 	}
-	if frames, rate, ok := parseASC([]byte{0x12, 0x08}); !ok || frames != 1024 || rate != 44100 {
-		t.Fatal(frames, rate, ok)
-	}
-	if _, rate, ok := parseASC([]byte{0x17, 0x80, 0x5d, 0xc0, 0x08}); !ok || rate != 48000 {
+	if _, rate, _, ok := parseASC([]byte{0x17, 0x80, 0x5d, 0xc0, 0x08}); !ok || rate != 48000 {
 		t.Fatal(rate, ok)
 	}
-	if _, _, ok := parseASC([]byte{0x16, 0x88}); ok {
+	if _, _, _, ok := parseASC([]byte{0x16, 0x88}); ok {
 		t.Fatal("reserved rate index 13")
 	}
-	if _, _, ok := parseASC([]byte{0xf8, 0x00, 0x00}); ok {
+	if _, _, _, ok := parseASC([]byte{0xf8, 0x00, 0x00}); ok {
 		t.Fatal("escaped object type 32 is not AAC-LC")
 	}
 	s := defaultMp4()

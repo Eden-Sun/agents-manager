@@ -47,6 +47,31 @@ func TestMuseAPIBotPaneEnvUsesDaemonAPIConfigHome(t *testing.T) {
 	}
 }
 
+func TestMuseAPIBotRefusedAfterAutoStopDeadline(t *testing.T) {
+	h, keyPath := museAPIHarness(t)
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
+		Enabled: true, KeyFile: keyPath, AutoStop: true, StopAt: "2026-01-01T00:00:00+08:00",
+	}})
+	hb := &harnessBot{Bot: testBot("muse")}
+	hb.Model = ptr(muse.APIModelID)
+	_, err := h.PaneEnv(t.Context(), hb.Bot, localHost, "run-1", "proj-alfa", hb.shim)
+	if err == nil || !strings.Contains(err.Error(), "免費期已結束") {
+		t.Fatalf("due meta bot must be refused at start, err=%v", err)
+	}
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{
+		Enabled: true, KeyFile: keyPath, AutoStop: false, StopAt: "2026-01-01T00:00:00+08:00",
+	}})
+	authPath := filepath.Join(h.home, ".muse-api", "muse", "auth.json")
+	write(t, authPath, "{}", 0o600)
+	future := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(authPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.PaneEnv(t.Context(), hb.Bot, localHost, "run-1", "proj-alfa", hb.shim); err != nil {
+		t.Fatalf("unticking auto_stop must let the bot start again: %v", err)
+	}
+}
+
 func authSetCalls(h *harness) int {
 	n := 0
 	for _, call := range h.exec.calls {

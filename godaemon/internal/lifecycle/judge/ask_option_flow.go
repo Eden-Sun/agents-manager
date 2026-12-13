@@ -61,7 +61,7 @@ func (s *Service) currentPrompt(ctx context.Context, botID, runID string) (*askC
 		}
 		var id string
 		var text *string
-		if err := rows.Scan(&id, &text); err != nil {
+		if err := rows.Scan(db.StrictDests(&id, &text)...); err != nil {
 			return err
 		}
 		if text != nil && strings.TrimSpace(*text) != "" {
@@ -167,7 +167,7 @@ func (s *Service) storedHint(ctx context.Context, hint map[string]any, turnID st
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&matched)
+			return rows.Scan(db.StrictDests(&matched)...)
 		}
 		return rows.Err()
 	}); err != nil || matched == nil {

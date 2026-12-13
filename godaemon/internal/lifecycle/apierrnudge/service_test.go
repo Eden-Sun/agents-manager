@@ -210,6 +210,16 @@ func TestArmNeedsAClaudeBotATransientErrorAndATurn(t *testing.T) {
 	}
 }
 
+func TestArmAcceptsMuseClaudeLikeClaude(t *testing.T) {
+	f := cutFake()
+	f.facts.BotKind = "muse-claude"
+	s := f.service()
+	s.Arm(context.Background(), "b", "r1")
+	if !s.d.State.StillArmed("b", "t1") {
+		t.Fatal("muse-claude arms like claude")
+	}
+}
+
 func TestCheckSendsNothingWhenItCannotReadOrQueue(t *testing.T) {
 	f := cutFake()
 	f.inErr = errors.New("db")

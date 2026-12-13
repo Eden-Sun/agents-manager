@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
@@ -319,6 +320,14 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 		}
 		global, perModel := ParseClaudeEffortSettings(text)
 		source, models = "static", ClaudeStaticModels(global, perModel, ParseClaudeDefaultModel(text))
+	case kinds.MuseClaude:
+		source, models = "static", []Model{}
+		if host == localHost && m.MuseAPI != nil {
+			cfg := m.MuseAPI(ctx)
+			if cfg.Enabled && museAPIKeyReady(cfg.KeyFile) {
+				models = ClaudeMetaAPIModels()
+			}
+		}
 	case "agy":
 		src, list, err := m.agyModelList(ctx, host, identity)
 		if err != nil {
@@ -368,7 +377,7 @@ func (m *Models) List(ctx context.Context, host, kind string, identity *string, 
 	case err == nil && fetched["source"] != "static":
 		m.saveLastKnown(ctx, host, kind, identity, fetched)
 		v = fetched
-	case err == nil && kind == "claude":
+	case err == nil && kinds.Harness(kind) == "claude":
 		v = fetched
 	case err == nil:
 		if last, ok := m.fallbackLastKnown(ctx, host, kind, identity); ok {

@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -143,7 +144,7 @@ func searchMessages(w http.ResponseWriter, r *http.Request) {
 		var bot, newest string
 		var deleted bool
 		var hits int64
-		if err := rows.Scan(&bot, &deleted, &hits, &newest); err != nil {
+		if err := rows.Scan(db.StrictDests(&bot, &deleted, &hits, &newest)...); err != nil {
 			writeErr(w, err)
 			return
 		}

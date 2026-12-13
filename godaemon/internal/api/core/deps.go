@@ -23,13 +23,16 @@ type Hosts interface {
 
 type Relocation struct {
 	Old, New, Host, Label, Home string
+	Intent                      string
 	Release                     func()
 }
 
 type Relocator interface {
 	Authorize(ctx context.Context, botID *string) error
 	Prepare(ctx context.Context, projectID, rawPath string) (*Relocation, error)
+	Begin(ctx context.Context, projectID string, r *Relocation) error
 	RewriteDB(ctx context.Context, projectID string, r Relocation) error
+	Abandon(ctx context.Context, r Relocation, why string)
 }
 
 type DeputyValidator interface {

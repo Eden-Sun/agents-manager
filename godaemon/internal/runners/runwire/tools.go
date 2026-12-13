@@ -108,7 +108,7 @@ func (p KindPrefs) flag(ctx context.Context, stmt string, args ...any) bool {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&disabled); err != nil {
+			if err := rows.Scan(db.StrictDests(&disabled)...); err != nil {
 				return err
 			}
 		}

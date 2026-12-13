@@ -62,7 +62,7 @@ func (i Incident) ToJSON() map[string]any {
 
 func scanIncident(r *sql.Rows) (Incident, error) {
 	var i Incident
-	err := r.Scan(&i.ID, &i.Kind, &i.Resource, &i.Severity, &i.Status, &i.DetailJSON, &i.Occurrences, &i.FirstSeenAt, &i.LastSeenAt, &i.ResolvedAt)
+	err := r.Scan(db.StrictDests(&i.ID, &i.Kind, &i.Resource, &i.Severity, &i.Status, &i.DetailJSON, &i.Occurrences, &i.FirstSeenAt, &i.LastSeenAt, &i.ResolvedAt)...)
 	return i, err
 }
 

@@ -57,7 +57,7 @@ func Classify(ctx context.Context, s *db.CoreStore) (int, error) {
 		defer r.Close()
 		for r.Next() {
 			var u unclassified
-			if err := r.Scan(&u.id, &u.kind, &u.payload, &u.reviewRole, &u.createdAt, &u.botID); err != nil {
+			if err := r.Scan(db.StrictDests(&u.id, &u.kind, &u.payload, &u.reviewRole, &u.createdAt, &u.botID)...); err != nil {
 				return err
 			}
 			rows = append(rows, u)

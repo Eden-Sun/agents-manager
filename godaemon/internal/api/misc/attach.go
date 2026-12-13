@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const (
@@ -23,7 +25,7 @@ func readAttachmentForPreview(ctx context.Context, ro *sql.DB, dataDir, id strin
 		`SELECT mime, local_path, bot_id, EXISTS(SELECT 1 FROM agy_images i WHERE i.bot_id = attachments.bot_id AND i.attachment_id = attachments.id)
 		 FROM attachments WHERE id = ? AND state = 'ready' AND local_path <> ''`,
 		id,
-	).Scan(&mime, &localPath, &botID, &generated)
+	).Scan(db.StrictDests(&mime, &localPath, &botID, &generated)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, false, errors.New("unknown attachment")
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/lineage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -146,7 +147,7 @@ func lineStats(r *http.Request, d deps.Deps, projectID string) ([]lineStat, erro
 		}
 
 		if err := d.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM lineage_claims
-			WHERE project_id = ? AND line = ? AND state = 'open'`, projectID, line).Scan(&st.OpenClaimsCount); err != nil {
+			WHERE project_id = ? AND line = ? AND state = 'open'`, projectID, line).Scan(db.StrictDests(&st.OpenClaimsCount)...); err != nil {
 			return nil, err
 		}
 
@@ -175,7 +176,7 @@ func lineStats(r *http.Request, d deps.Deps, projectID string) ([]lineStat, erro
 			COALESCE(SUM(CASE WHEN tokens_include_parent = 0 THEN cached_input_tokens ELSE 0 END), 0),
 			COALESCE(MAX(tokens_include_parent), 0)
 			FROM lineage_sessions WHERE project_id = ? AND line = ?`, projectID, line).
-			Scan(&input, &cached, &output, &saved, &includes); err != nil {
+			Scan(db.StrictDests(&input, &cached, &output, &saved, &includes)...); err != nil {
 			return nil, err
 		}
 		st.Tokens = lineTokens{InputTokens: input, CachedInputTokens: cached, OutputTokens: output, SavedInputTokens: saved, IncludesParent: includes != 0}
@@ -196,7 +197,7 @@ func queryStrings(ctx context.Context, d deps.Deps, query string, args ...any) (
 	out := []string{}
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

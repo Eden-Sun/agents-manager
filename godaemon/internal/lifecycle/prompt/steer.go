@@ -129,7 +129,7 @@ func (s *Steerer) load(ctx context.Context, k steerKey) (*steered, string, error
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&turnID, &hash, &stored, &msg)
+		return rows.Scan(db.StrictDests(&turnID, &hash, &stored, &msg)...)
 	})
 	if err != nil || !found {
 		return nil, "", err

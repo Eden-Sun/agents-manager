@@ -1,6 +1,6 @@
 import { useState } from "react"
 import * as api from "../api"
-import { ApiError } from "../api/types"
+import { ApiError, isClaudeHarness } from "../api/types"
 import { useStore } from "../store/store"
 import { compactRefusal } from "../lib/compactRefusal"
 import { useT } from "../lib/i18n"
@@ -15,7 +15,7 @@ export function CompactButton({ botId }: { botId: string }) {
   })
   const notify = useStore((s) => s.notify)
   const [busy, setBusy] = useState(false)
-  if (kind !== "claude" && kind !== "codex" && kind !== "agy" && kind !== "claude-api") return null
+  if (!isClaudeHarness(kind) && kind !== "codex" && kind !== "agy" && kind !== "claude-api") return null
   const go = async () => {
     setBusy(true)
     try {

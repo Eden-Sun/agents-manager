@@ -1047,7 +1047,7 @@ def cmd_persona(client: Client, cfg: dict, args) -> object:
     return client.put(base, body)
 
 def cmd_build_inputs(client: Client, cfg: dict, args) -> object:
-    """哪些路徑會被編進 binary（含 include_str! 的 persona 與這支 CLI）。
+    """哪些路徑會被編進 binary（含嵌入的 persona 與這支 CLI）。
 
     例行更新判斷「只動到 docs」時要用這份清單，不然 persona 改了卻被當成不必重建。
     """
@@ -3078,6 +3078,16 @@ def cmd_bot(client: Client, cfg: dict, args) -> object:
         return client.delete(f"/api/bots/{path_segment(args.bot_id)}{query}")
     if args.op == "restore":
         return client.post(f"/api/bots/{path_segment(args.bot_id)}/restore", {})
+    if args.op == "question":
+        return client.get(f"/api/bots/{path_segment(args.bot_id)}/answer-prompt")
+    if args.op == "answer":
+        option = getattr(args, "option", None)
+        fingerprint = getattr(args, "fingerprint", None)
+        if option is None:
+            raise AgmError("bad_args", "bot answer 需要 --option <n>", 2)
+        if not fingerprint:
+            raise AgmError("bad_args", "bot answer 需要 --fingerprint <F>（先跑 bot question 看畫面與指紋）", 2)
+        return client.post(f"/api/bots/{path_segment(args.bot_id)}/answer-prompt", {"option": option, "fingerprint": fingerprint})
     path = f"/api/bots/{path_segment(args.bot_id)}/{args.op}"
     if getattr(args, "session", None) and not getattr(args, "resume", None):
         raise AgmError("bad_args", "--session 要跟 --resume native 或 --resume fork 一起用", 2)
@@ -3344,7 +3354,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role", choices=["patrol", "responder"], default="patrol", help="哪個角色的人設（預設巡檢）")
     s.set_defaults(func=cmd_persona)
 
-    s = sub.add_parser("build-inputs", help="會影響 binary 的路徑（含 include_str! 的檔）")
+    s = sub.add_parser("build-inputs", help="會影響 binary 的路徑（含嵌入的 persona 與這支 CLI）")
     s.set_defaults(func=cmd_build_inputs)
 
     s = sub.add_parser("incidents", help="系統層級故障；預設只列未恢復的")
@@ -3508,7 +3518,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_role)
     s = sub.add_parser("hire", help="專家模式管理者：增聘同專案成員，自行決定 kind／model／effort（不自動啟動，之後 agm bot start）")
     s.add_argument("name")
-    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse"], help="新成員使用的 CLI kind（必填）")
+    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse", "muse-claude"], help="新成員使用的 CLI kind（必填）")
     s.add_argument("--model", help="新成員使用的模型")
     s.add_argument("--effort", help="新成員使用的推理強度")
     s.add_argument("--identity")
@@ -3548,7 +3558,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_requests)
 
     s = sub.add_parser("models", help="查可用模型；--refresh 由 AGM／User 更新指定主機與身份快取")
-    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy"])
+    s.add_argument("--kind", required=True, choices=["claude", "codex", "grok", "agy", "muse", "muse-claude"])
     s.add_argument("--host", default="local", help="執行 CLI 的主機名；不是 daemon 的位址")
     s.add_argument("--identity", help="身份名；省略＝該主機預設身份")
     s.add_argument("--refresh", action="store_true", help="強制更新快取；一般 Bot 無此權限，403 不改用其他憑證")
@@ -3580,17 +3590,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--branch", help="claim：child 會用的分支")
     s.set_defaults(func=cmd_issue, needs_client=False)
 
-    s = sub.add_parser("bot", help="管理 bot：start / stop / restart / set / create / delete / restore")
-    s.add_argument("op", choices=["start", "stop", "restart", "set", "create", "delete", "restore"])
+    s = sub.add_parser("bot", help="管理 bot：start / stop / restart / set / create / delete / restore / answer")
+    s.add_argument("op", choices=["start", "stop", "restart", "set", "create", "delete", "restore", "answer", "question"])
     s.add_argument("bot_id", nargs="?", type=_id_arg, help="start/stop/restart/delete/restore 的目標（delete＝停 pane 並軟刪，子 agent 一起收；restore＝還原被軟刪的子 agent，不開 run）")
     s.add_argument("--project", help="create：所屬 project id")
     s.add_argument("--name", help="create：bot 名稱；set：改名（管理者可改自己專案的成員）")
-    s.add_argument("--kind", help="create：claude / codex / grok / agy / muse")
+    s.add_argument("--kind", help="create：claude / codex / grok / agy / muse / muse-claude")
     s.add_argument("--model")
     s.add_argument("--effort")
     s.add_argument("--identity")
     s.add_argument("--resume", choices=["native", "fresh", "fork"], help="start/restart：預設就會接回記錄的對話（接不回才開新的）；native＝一定要接回（接不回是 409 resumed:false）；fresh＝明確開新對話；fork＝從 --session 指定之 codex 對話持久分岔")
     s.add_argument("--session", help="跟 --resume native 或 --resume fork 一起：不看 DB，指名接回或分岔這一段 session id")
+    s.add_argument("--option", type=_positive_int_arg, help="answer：要選的選項編號（從 1 起）")
+    s.add_argument("--fingerprint", help="answer：bot question 印出的指紋（必帶；畫面變了 daemon 會拒絕）")
     s.add_argument("--confirm-supervisor", dest="confirm_supervisor", action="store_true",
                    help="delete：確定要刪 AGM 的 bot（總管專案裡的、總管的 child）；沒帶會 409 supervisor_owned")
     s.add_argument("--env", action="append", metavar="KEY=VALUE", help="set：設定一個環境變數（可重複；與現有 env 合併）")
@@ -3637,7 +3649,7 @@ def main(argv: list[str] | None = None) -> int:
         client = None
         if getattr(args, "needs_client", True):
             timeout = args.timeout if args.timeout is not None else DEFAULT_TIMEOUT
-            if (args.cmd in ("peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
+            if (args.cmd in ("peers", "requests", "schedules", "role", "hire", "member", "lineage", "ledger", "consult", "ops-alert", "project", "identity") or (args.cmd == "bot" and getattr(args, "op", "") in ("start", "restart", "stop", "restore", "delete", "set", "answer", "question") and os.environ.get("AM_DAEMON_URL") and (os.environ.get("AM_PROJECT_MODE") == "expert" or not os.environ.get("AM_PORT")))) and os.environ.get("AM_BOT_ID"):
                 headers = bot_auth_headers({})
                 if not (headers.get("X-AM-Bot-Token") or (headers.get("X-AM-Child-Spawn-Id") and headers.get("X-AM-Child-Token"))):
                     raise AgmError("no_bot_token", "缺少 bot 憑證", 2)

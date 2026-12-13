@@ -5,6 +5,7 @@ import {
   type AutoUpdateSettings as SettingsData,
 } from '../api/autoUpdateSettings'
 import { useT } from '../lib/i18n'
+import { KIND_LABEL } from './kindMeta'
 
 const KINDS = ['claude', 'codex', 'agy', 'grok'] as const
 type Kind = (typeof KINDS)[number]
@@ -61,12 +62,12 @@ export function AutoUpdateSettings() {
           <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
             <input
               type="checkbox"
-              aria-label={t('{kind} 自動更新', { kind: k })}
+              aria-label={t('{kind} 自動更新', { kind: KIND_LABEL[k] })}
               checked={settings[k]}
               disabled={busy || !loaded}
               onChange={(e) => void toggle(k, e.target.checked)}
             />
-            <span>{k}</span>
+            <span>{KIND_LABEL[k]}</span>
           </label>
         ))}
       </div>

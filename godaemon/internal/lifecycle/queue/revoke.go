@@ -52,12 +52,27 @@ func queryStrings(ctx context.Context, q db.CoreConn, columns int, query string,
 		for i := range row {
 			dest[i] = &row[i]
 		}
-		if err := rows.Scan(dest...); err != nil {
+		if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 			return nil, err
 		}
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+func queryBool(ctx context.Context, q db.CoreConn, query string, args ...any) (bool, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	var v bool
+	if rows.Next() {
+		if err := rows.Scan(db.StrictDests(&v)...); err != nil {
+			return false, err
+		}
+	}
+	return v, rows.Err()
 }
 
 func (s *Service) AssignmentWithdrawal(ctx context.Context, turn ports.TurnID) (*string, error) {
@@ -135,12 +150,9 @@ func (s *Service) withdrawInvalidSchedule(ctx context.Context, turn ports.TurnID
 	allowed := false
 	var revoked *Revoked
 	err := s.d.Store.Write(ctx, func(q db.CoreConn) error {
-		rows, err := queryStrings(ctx, q, 1, "SELECT "+turnctl.ScheduledTurnAllowedSQL("?"), turn)
-		if err != nil {
+		var err error
+		if allowed, err = queryBool(ctx, q, "SELECT "+turnctl.ScheduledTurnAllowedSQL("?"), turn); err != nil || allowed {
 			return err
-		}
-		if allowed = len(rows) == 1 && rows[0][0].String == "1"; allowed {
-			return nil
 		}
 		if revoked, err = RevokeQueuedTurnTx(ctx, q, turn, why); err != nil || revoked == nil {
 			return err
@@ -163,6 +175,10 @@ func (s *Service) RevokeOrphanedQueuedTurns(ctx context.Context, bot ports.BotID
 	}
 	if s.d.Runs.RestartInProgress(bot) {
 		slog.Info("重啟中：排著的 prompt 留給新的 run，不當孤兒撤掉", "bot", bot, "why", why)
+		return nil
+	}
+	if s.metaDueKeepQueued(ctx, bot) {
+		slog.Info("Meta API 到期已停：排著的 prompt 保留不撤，等使用者調整後再送", "bot", bot, "why", why)
 		return nil
 	}
 	s.d.Runs.NoteRunGone(ctx, bot, why)

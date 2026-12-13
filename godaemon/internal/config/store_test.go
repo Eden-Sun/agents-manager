@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
@@ -407,5 +408,57 @@ func TestShadowStoreRefusesHardLinkedSettingsInACustomDataDir(t *testing.T) {
 	}
 	if _, err := config.OpenShadowStore(t.Context(), alias, localfs.New()); !errors.Is(err, config.ErrLivePath) {
 		t.Fatalf("want ErrLivePath, got %v", err)
+	}
+}
+
+func TestWaitingForAnotherWriteEndsAtTheCallersDeadline(t *testing.T) {
+	path := scratch(t, seedText)
+	s := openStore(t, path)
+	entered, release := make(chan struct{}), make(chan struct{})
+	s.SetBeforeCommitForTest(func() {
+		close(entered)
+		<-release
+	})
+	first := make(chan error, 1)
+	go func() {
+		first <- s.Update(context.Background(), func(c *config.Config) error {
+			c.Server.Listen = "127.0.0.1:1"
+			return nil
+		})
+	}()
+	<-entered
+	for _, call := range []struct {
+		name string
+		run  func(ctx context.Context) error
+	}{
+		{"update", func(ctx context.Context) error {
+			return s.Update(ctx, func(c *config.Config) error {
+				c.Server.Listen = "127.0.0.1:2"
+				return nil
+			})
+		}},
+		{"undo", func(ctx context.Context) error {
+			return s.Undo(ctx, config.Change{Written: []byte("x")})
+		}},
+		{"fresh", func(ctx context.Context) error {
+			_, err := s.Fresh(ctx)
+			return err
+		}},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		start := time.Now()
+		err := call.run(ctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+			t.Fatalf("%s: error %v after %v", call.name, err, time.Since(start))
+		}
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := s.Get()
+	if err != nil || cfg.Server.Listen != "127.0.0.1:1" {
+		t.Fatalf("listen %q, error %v", cfg.Server.Listen, err)
 	}
 }

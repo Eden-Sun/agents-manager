@@ -1,0 +1,14 @@
+ ▐▛███▜▌   Claude Code v2.1.339
+▝▜█████▛▘  Opus 5 · Claude Team
+  ▘▘ ▝▝    ~/work/proj
+
+────────────────────────────────────────────────────────────────────────────────
+ Remote Control
+
+ Remote Control lets you continue this session from claude.ai or the Claude app.
+ Turn on Remote Control for this session?
+
+ ❯ 1. Yes
+   2. No
+
+ enter to confirm · esc to cancel

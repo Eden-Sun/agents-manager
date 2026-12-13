@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────
+ This session belongs to another account
+
+ It was started on a different account or organization than the one you are signed in to.
+
+ ❯ Exit
+   Change login
+   Continue in a copy
+   Don't ask again
+
+ enter to confirm · esc to cancel

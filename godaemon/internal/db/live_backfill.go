@@ -67,7 +67,7 @@ func normalizeReadMarks(ctx context.Context, tx *sql.Tx) error {
 	var updates [][2]string
 	err := scanEach(ctx, tx, "SELECT bot_id, read_at FROM bot_reads", nil, func(rows *sql.Rows) error {
 		var bot, at string
-		if err := rows.Scan(&bot, &at); err != nil {
+		if err := rows.Scan(StrictDests(&bot, &at)...); err != nil {
 			return err
 		}
 		parsed, ok := rstime.ParseRFC3339(strings.TrimSpace(at))
@@ -98,7 +98,7 @@ func backfillIssueCreates(ctx context.Context, tx *sql.Tx) error {
 	}
 	return scanEach(ctx, tx, "SELECT kind, version, issue_numbers_json FROM release_triage", nil, func(rows *sql.Rows) error {
 		var kind, version, raw string
-		if err := rows.Scan(&kind, &version, &raw); err != nil {
+		if err := rows.Scan(StrictDests(&kind, &version, &raw)...); err != nil {
 			return err
 		}
 		var issues []struct {

@@ -128,6 +128,7 @@ import { writeShared } from './mobilePreview'
 import { browserTabStores, readTabValue, writeTabValue } from '../lib/tabStorage'
 import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { supervisorOwnedAsk, type AgmDeleteAsk } from '../lib/agmDelete'
+import { inOrder, notifyDeletedBots, type DeletedBot } from './deletedBotsNotice'
 import { handedOffReason, handedOffTo } from '../lib/handoff'
 import { pruneStoredIds } from '../lib/storedIds'
 import { msg, t, tr } from '../lib/i18n'
@@ -534,7 +535,10 @@ export interface StoreState {
   installClaudeUpdates: (hosts: string[], targetVersion: string) => Promise<void>
   updateChain: boolean
   startUpdateChain: (plan: { claude?: { hosts: string[]; target: string }; codex?: { host: string; target: string } }) => Promise<void>
-  removeBot: (botId: string, opts?: { confirmSupervisor?: boolean; onAgmAsk?: (ask: AgmDeleteAsk) => void }) => Promise<void>
+  removeBot: (
+    botId: string,
+    opts?: { confirmSupervisor?: boolean; onAgmAsk?: (ask: AgmDeleteAsk) => void; onDeleted?: (bot: DeletedBot) => void },
+  ) => Promise<void>
   removeBotGroup: (botIds: string[]) => Promise<void>
   restoreBot: (botId: string) => Promise<boolean>
   agmDeleteAsk: AgmDeleteAsk | null
@@ -592,6 +596,7 @@ const noticeDeadlines = new Map<number, number>()
 const noticeRemaining = new Map<number, number>()
 const NOTICE_FADE_MS = 200
 const NOTICE_RESUME_MIN_MS = 1500
+const NOTICE_MAX = 4
 let noticesHeld = false
 
 function forkErrText(e: unknown): string {
@@ -889,6 +894,7 @@ export const useStore = create<StoreState>((set, get) => {
     noticeSeq += 1
     const id = noticeSeq
     set((s) => ({ notices: [...s.notices, { id, kind, text, action, topCenter }] }))
+    for (const old of get().notices.slice(0, -NOTICE_MAX)) get().dismiss(old.id)
     const ms = action ? 15000 : kind === 'error' ? 8000 : 4000
     if (noticesHeld) noticeRemaining.set(id, ms)
     else scheduleNoticeExpiry(id, ms)
@@ -2077,14 +2083,22 @@ export const useStore = create<StoreState>((set, get) => {
 
   async removeBotGroup(botIds) {
     const asks: AgmDeleteAsk[] = []
-    await Promise.allSettled(botIds.map((id) => get().removeBot(id, { onAgmAsk: (ask) => asks.push(ask) })))
+    const deleted: DeletedBot[] = []
+    await Promise.allSettled(
+      botIds.map((id) => get().removeBot(id, { onAgmAsk: (ask) => asks.push(ask), onDeleted: (b) => deleted.push(b) })),
+    )
+    notifyDeletedBots(get, inOrder(botIds, deleted))
     if (asks.length > 0) set({ agmDeleteBatch: asks })
   },
 
   async confirmAgmBatch() {
     const batch = get().agmDeleteBatch ?? []
     set({ agmDeleteBatch: null })
-    await Promise.allSettled(batch.map((ask) => get().removeBot(ask.botId, { confirmSupervisor: true })))
+    const deleted: DeletedBot[] = []
+    await Promise.allSettled(
+      batch.map((ask) => get().removeBot(ask.botId, { confirmSupervisor: true, onDeleted: (b) => deleted.push(b) })),
+    )
+    notifyDeletedBots(get, inOrder(batch.map((ask) => ask.botId), deleted))
   },
 
   cancelAgmBatch() {
@@ -2112,12 +2126,8 @@ export const useStore = create<StoreState>((set, get) => {
       const name = bot?.name ?? 'Bot'
       try {
         await api.deleteBot(botId, opts)
-        get().notify('info', t('已刪除 {name}', { name }), {
-          label: t('復原'),
-          run: async () => {
-            if (await get().restoreBot(botId)) get().selectBot(botId)
-          },
-        })
+        if (opts.onDeleted) opts.onDeleted({ id: botId, name })
+        else notifyDeletedBots(get, [{ id: botId, name }])
         draftSync.forget(`bot:${botId}`)
         set((s) => {
           const drafts = withoutKey(s.drafts, `bot:${botId}`)
@@ -2862,7 +2872,7 @@ export function probeComposerDraftOnce(get: GetFn, botId: string): void {
   if (cur && (cur.busy || cur.editing || cur.editNow)) return
   if (!bot || !run || run.state !== 'running') return
   if (!get().composerDrafts[botId] && run.agent_status !== 'idle') return
-  if (!['claude', 'codex', 'grok'].includes(bot.kind)) return
+  if (!['claude', 'muse-claude', 'codex', 'grok'].includes(bot.kind)) return
   draftProbing.add(botId)
   void get().loadComposerDraft(botId).finally(() => draftProbing.delete(botId))
 }
@@ -3908,7 +3918,7 @@ export function identityStatusOfHost(state: StoreState, host: string): IdentityS
 export function missingTools(state: StoreState): { host: string; kind: BotKind }[] {
   const out: { host: string; kind: BotKind }[] = []
   const scan = (host: string, tools: ToolMap) => {
-    for (const k of BOT_KINDS) if (!tools[k]?.installed) out.push({ host, kind: k })
+    for (const k of BOT_KINDS) if (k !== 'muse-claude' && !tools[k]?.installed) out.push({ host, kind: k })
   }
   scan('local', state.localTools)
   for (const h of state.hosts) if (h.connected) scan(h.name, h.tools)

@@ -137,7 +137,7 @@ func (t timedTools) Execute(ctx context.Context, call core.ToolCall) (string, bo
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&attemptID)
+			return rows.Scan(db.StrictDests(&attemptID)...)
 		}
 		return rows.Err()
 	})

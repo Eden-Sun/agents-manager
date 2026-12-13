@@ -425,3 +425,21 @@ func TestParseArgsMatchesClapShapeAndExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestAClaudeHookExitsZeroWithNoOutputWhenTheDaemonIsUnreachable(t *testing.T) {
+	data := freshDataDir(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	for _, event := range []string{"Stop", "UserPromptSubmit", "SessionStart", "Notification", "PostToolUse"} {
+		var stdout, stderr bytes.Buffer
+		payload := `{"hook_event_name":"` + event + `","session_id":"s","prompt":"hi"}`
+		rc := Run([]string{"claude", "--bot", "b-down", "--token", "fixture-only", "--port", strconv.Itoa(port), "--data-dir", data}, strings.NewReader(payload), &stdout, &stderr)
+		if rc != 0 || stdout.Len() != 0 {
+			t.Errorf("%s: rc=%d stdout=%q: a non-zero exit (2 above all) or stdout would reach claude", event, rc, stdout.String())
+		}
+	}
+}

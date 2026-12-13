@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type Synced struct {
@@ -15,7 +16,7 @@ type Synced struct {
 }
 
 func IsTranscriptRun(bot BotRow, run RunRow) bool {
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "grok", "agy", "claude":
 	default:
 		return false
@@ -47,7 +48,7 @@ func (e Env) Sync(ctx context.Context, runID string) (Synced, error) {
 	if err != nil || !ok {
 		return Synced{Unavailable: true}, err
 	}
-	switch bot.Kind {
+	switch kinds.Harness(bot.Kind) {
 	case "agy":
 		return e.syncAgy(ctx, bot, run, site)
 	case "claude":
@@ -142,7 +143,7 @@ func (e Env) sessionInputs(ctx context.Context, bot BotRow, run RunRow) (map[str
 		}
 		for rows.Next() {
 			var sid string
-			if err := rows.Scan(&sid); err != nil {
+			if err := rows.Scan(db.StrictDests(&sid)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -363,7 +364,7 @@ func (e Env) doneTurnKeys(ctx context.Context, sid string) (map[string]bool, err
 		defer rows.Close()
 		for rows.Next() {
 			var k string
-			if err := rows.Scan(&k); err != nil {
+			if err := rows.Scan(db.StrictDests(&k)...); err != nil {
 				return err
 			}
 			done[k] = true

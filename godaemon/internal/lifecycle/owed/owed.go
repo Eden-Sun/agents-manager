@@ -366,7 +366,7 @@ func queryOne(ctx context.Context, q db.CoreConn, stmt string, arg any, dest any
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest); err != nil {
+	if err := rows.Scan(db.StrictDests(dest)...); err != nil {
 		return false, err
 	}
 	return true, rows.Close()

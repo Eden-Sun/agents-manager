@@ -130,7 +130,7 @@ func (k *AgyKickstart) loadPrefs(ctx context.Context, host string) (kickPrefs, e
 		}
 		if rows.Next() {
 			var disabled int64
-			if err := rows.Scan(&disabled); err != nil {
+			if err := rows.Scan(db.StrictDests(&disabled)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -157,7 +157,7 @@ func scanIdentities(ctx context.Context, q db.CoreConn, into map[string]bool, st
 	defer rows.Close()
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
+		if err := rows.Scan(db.StrictDests(&name)...); err != nil {
 			return err
 		}
 		into[name] = true
@@ -390,7 +390,7 @@ func (k *AgyKickstart) heldBots(ctx context.Context, host, base string) []string
 		defer r.Close()
 		for r.Next() {
 			var h held
-			if err := r.Scan(&h.botID, &h.raw); err != nil {
+			if err := r.Scan(db.StrictDests(&h.botID, &h.raw)...); err != nil {
 				return err
 			}
 			rows = append(rows, h)
