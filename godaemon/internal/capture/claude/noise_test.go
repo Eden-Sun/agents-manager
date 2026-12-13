@@ -108,3 +108,15 @@ func TestSpinnerGlyphSet(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptEchoRowSkipsAMenuCursorAboveALowercaseFooter(t *testing.T) {
+	menu := []string{"Which color?", "❯ 1. Red", "  2. Blue"}
+	if row, ok := PromptEchoRow(menu); !ok || row != 1 {
+		t.Fatalf("without a footer the cursor row reads as typed text: row=%d ok=%v", row, ok)
+	}
+	for _, footer := range []string{"Enter to select · ↑/↓ to navigate · Esc to cancel", "enter to select · ↑/↓ to navigate · esc to cancel"} {
+		if row, ok := PromptEchoRow(append(append([]string{}, menu...), footer)); ok {
+			t.Errorf("footer %q: menu cursor taken as the prompt echo on row %d", footer, row)
+		}
+	}
+}
