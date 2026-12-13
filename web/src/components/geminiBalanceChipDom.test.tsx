@@ -60,11 +60,12 @@ test('Gemini 未啟用：整格不畫', async () => {
   })
 })
 
-test('Gemini 啟用但沒有錨點：畫「設定 Gemini 餘額」，點開輸入後 PUT 錨點', async () => {
+test('Gemini 啟用但沒有錨點：strip 只畫短的「設定」（完整文字在 aria-label），點開輸入後 PUT 錨點', async () => {
   await withGemini({ enabled: true, configured: false, as_of: '2026-12-13T01:00:00.000Z' }, async (puts) => {
     await mount(<GeminiBalanceChip />)
     await settle()
-    assert.match(chip()?.textContent ?? '', /設定 Gemini 餘額/)
+    assert.equal(chip()?.textContent, '設定')
+    assert.equal(chip()?.getAttribute('aria-label'), '設定 Gemini 餘額')
     await click(chip()!)
     await settle()
     const input = document.querySelector<HTMLInputElement>('.quota-balance-dialog input[type="number"]')!

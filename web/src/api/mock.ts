@@ -1275,6 +1275,7 @@ export class MockTransport implements Transport {
     if (method === 'POST' && seg.length === 3 && seg[0] === 'messages' && seg[2] === 'translate') return mockTranslateMessage()
     if (method === 'GET' && seg.length === 3 && seg[0] === 'messages' && seg[2] === 'translate-record') return mockTranslateRecord(decodeURIComponent(seg[1]))
     if (method === 'GET' && rawPath === '/translate-records') return mockTranslateRecords(q)
+    if (method === 'GET' && rawPath === '/claude-api/balance') return { configured: true, anchor: { usd: 98.14, at: '2026-11-02T05:52:10.209Z' }, spent_usd: 74.85, remaining_usd: 23.29, estimate: true, uncertain_usd: 0, remaining_floor_usd: 23.29, as_of: new Date().toISOString() }
     if (method === 'GET' && rawPath === '/openai-api/balance') return mockOpenAiBalance()
     if (method === 'GET' && rawPath === '/gemini-api/balance') return mockGeminiBalance()
     if (method === 'PUT' && rawPath === '/gemini-api/balance-anchor') return mockPutGeminiAnchor(b)

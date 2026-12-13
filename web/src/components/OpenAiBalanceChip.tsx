@@ -63,10 +63,17 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
 
   return (
     <>
-      <button type="button" className={cls} data-k={variant === 'row' ? 'openai-balance-row' : 'openai-balance'} title={title} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={cls}
+        data-k={variant === 'row' ? 'openai-balance-row' : 'openai-balance'}
+        title={title}
+        aria-label={configured || exhausted ? undefined : t('設定 OpenAI 餘額')}
+        onClick={() => setOpen(true)}
+      >
         <KindGlyph kind="codex" label={t('OpenAI API 餘額')} />
         <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>
-          {exhausted ? t('OpenAI 餘額用完') : configured ? `$${usd.toFixed(1)}` : t('設定 OpenAI 餘額')}
+          {exhausted ? t('OpenAI 餘額用完') : configured ? `$${usd.toFixed(1)}` : variant === 'row' ? t('設定 OpenAI 餘額') : t('設定')}
         </span>
       </button>
       <Modal open={open} title={t('OpenAI API 餘額')} width={420} onClose={() => setOpen(false)}>

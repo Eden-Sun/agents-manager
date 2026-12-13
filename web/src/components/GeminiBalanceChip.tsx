@@ -56,10 +56,17 @@ export function GeminiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
 
   return (
     <>
-      <button type="button" className={cls} data-k={variant === 'row' ? 'gemini-balance-row' : 'gemini-balance'} title={title} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className={cls}
+        data-k={variant === 'row' ? 'gemini-balance-row' : 'gemini-balance'}
+        title={title}
+        aria-label={configured || exhausted ? undefined : t('設定 Gemini 餘額')}
+        onClick={() => setOpen(true)}
+      >
         <KindGlyph kind="agy" label={t('Gemini API 餘額')} />
         <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>
-          {exhausted ? t('Gemini 餘額用完') : configured ? `$${usd.toFixed(1)}` : t('設定 Gemini 餘額')}
+          {exhausted ? t('Gemini 餘額用完') : configured ? `$${usd.toFixed(1)}` : variant === 'row' ? t('設定 Gemini 餘額') : t('設定')}
         </span>
       </button>
       <Modal open={open} title={t('Gemini API 餘額')} width={420} onClose={() => setOpen(false)}>

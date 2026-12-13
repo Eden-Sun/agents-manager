@@ -67,18 +67,18 @@ button.quota-balance {
 .quota-api-group {
   flex: none;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
   margin-left: 6px;
 }
 
 .quota-api-group .quota-balance {
   flex-direction: row;
   align-items: baseline;
-  gap: 4px;
+  gap: 3px;
   margin: 0;
-  padding: 1px 6px;
+  padding: 1px 5px;
   font-size: 11px;
 }
 
@@ -123,11 +123,10 @@ button.quota-balance {
   .quota-api-group {
     margin-left: 4px;
     padding: 2px 5px;
-    gap: 1px;
+    gap: 3px;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg-sunken);
-    min-height: 36px;
     justify-content: center;
   }
 
