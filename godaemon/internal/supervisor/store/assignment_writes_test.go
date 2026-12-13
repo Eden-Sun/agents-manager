@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -285,28 +284,6 @@ func TestLinkFollowupPointsTheOldRowAtItsContinuation(t *testing.T) {
 	}
 	if st := stateOf(t, s, "lf1"); str(st.FollowupID) != "lf2" {
 		t.Fatalf("followup = %q", str(st.FollowupID))
-	}
-}
-
-func TestTheNewWritesMatchTheRustSourceVerbatim(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/store.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"amendReviewEvidence":       amendReviewEvidence,
-		"holdAssignment":            holdAssignment,
-		"deferAssignment":           deferAssignment,
-		"extendQuotaBlocked":        extendQuotaBlocked,
-		"selectQuotaBlockedAll":     selectQuotaBlockedAll,
-		"selectSettledWithoutEvent": selectSettledWithoutEvent,
-		"selectReviews":             selectReviews,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
 	}
 }
 

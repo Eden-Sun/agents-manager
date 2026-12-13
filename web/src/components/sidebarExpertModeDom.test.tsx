@@ -1,7 +1,7 @@
 import test, { after, afterEach, beforeEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
-import { useStore } from '../store/store'
+import { act, click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { dispatchFrameForTest, useStore } from '../store/store'
 import { Sidebar } from './Sidebar'
 import type { Bot, Project } from '../api/types'
 
@@ -102,12 +102,9 @@ test('專家模式專案出現段落標題、專案「專家」標籤與角色�
   }
   assert.equal(expSection.querySelector('.bot-track-tag'), null, '側欄不顯示 track')
 
-  const execTag = expSection.querySelector<HTMLElement>('[data-bot-id="exp-exec"] .bot-role-tag')
-  assert.ok(execTag, '執行者 bot 應有角色短標')
-  assert.equal(execTag?.textContent?.trim(), '執', '執行者短標為「執」')
-  assert.ok(execTag?.classList.contains('pending'), 'role_pending bot 角色標籤應有 pending class')
-  assert.ok(execTag?.querySelector('.bot-role-dot'), 'role_pending bot 應有小提示點')
-  assert.match(execTag?.getAttribute('title') ?? '', /待套用（需重啟）/, 'role_pending title 應提示待套用')
+  const execRow = expSection.querySelector<HTMLElement>('[data-bot-id="exp-exec"]')!
+  assert.equal(execRow.querySelector('.bot-role-tag'), null, '執行者即使 role_pending 也不掛重複「執」標籤')
+  assert.equal(execRow.querySelector('.bot-role-pending-dot'), null, '執行者轉角色不影響分派，列上不掛待套用點')
 
   const childRow = expSection.querySelector<HTMLElement>('[data-bot-id="exp-child"]')
   assert.ok(childRow, 'child 列存在')
@@ -116,6 +113,42 @@ test('專家模式專案出現段落標題、專案「專家」標籤與角色�
   const advChild = expSection.querySelector<HTMLElement>('[data-bot-id="exp-child-adv"]')
   assert.ok(advChild?.closest('.bot-kids'), '顧問 child 仍掛在父列底下')
   assert.equal(advChild?.querySelector('.bot-role-tag')?.textContent?.trim(), '顧', '顧問 child 列上有「顧」')
+})
+
+test('專家／顧問／管理者 role_pending 與執行者 daemon_url_pending 改用不擠壓名字的小黃點；不出現重複字方塊', async () => {
+  useStore.setState({
+    projects: [project('p-dot', 'expert')],
+    bots: [
+      bot('dot-mgr', 'p-dot', 'manager', null, true),
+      { ...bot('dot-spec', 'p-dot', 'specialist', null, true), track: 'ui' } as Bot,
+      bot('dot-adv', 'p-dot', 'advisor', null, true),
+      bot('dot-exec-plain', 'p-dot', 'executor', null, true),
+      { ...bot('dot-exec-url', 'p-dot', 'executor', null, true), daemon_url_pending: true } as Bot,
+    ],
+    runs: {},
+    botOrder: {},
+    projectOrder: [],
+    botUnread: {},
+    connected: true,
+    defaultConnected: true,
+    socket: 'open',
+    selectedBotId: 'dot-mgr',
+    selectedProjectId: null,
+    sidePanes: {},
+    unownedPanes: [],
+  } as never)
+
+  await mount(<Sidebar />)
+  await settle()
+
+  const sec = document.querySelector<HTMLElement>('[data-project-id="p-dot"]')!
+  assert.equal(sec.querySelectorAll('.bot-role-tag').length, 0, '分段內所有成員不掛重複漢字標籤')
+  for (const id of ['dot-mgr', 'dot-spec', 'dot-adv', 'dot-exec-url']) {
+    const dot = sec.querySelector<HTMLElement>(`[data-bot-id="${id}"] .bot-role-pending-dot`)
+    assert.ok(dot, `${id} 應有小黃點提示`)
+    assert.match(dot?.getAttribute('title') ?? '', /待套用（需重啟）/)
+  }
+  assert.equal(sec.querySelector('[data-bot-id="dot-exec-plain"] .bot-role-pending-dot'), null, '純 role_pending 的執行者不掛點')
 })
 
 test('副管理者：只有專案設定的那位成員多一顆「副」小標；沒設副管理者的專案沒有', async () => {
@@ -246,4 +279,84 @@ test('停派成員：列淡化並標停派；恢復在 ⋯，不切換對話', a
   assert.ok(patch, '送出 PATCH')
   assert.deepEqual(patch!.body, { manager_use: true })
   assert.notEqual(useStore.getState().selectedBotId, 's1', '點選單不選取這一列')
+})
+
+test('Sidebar 不重整直接收 bot_changed 切換角色來回：分類、群集卡與執行者不掛「執」標籤即時生效', async () => {
+  const requests = fakeApi()
+  useStore.setState({
+    projects: [project('p-live', 'expert')],
+    bots: [
+      bot('live-mgr', 'p-live', 'manager'),
+      { ...bot('live-a', 'p-live', 'specialist'), track: 'infra', model: 'claude-sonnet-4-6' } as Bot,
+      { ...bot('live-b', 'p-live', 'executor'), model: 'claude-sonnet-4-6' } as Bot,
+    ],
+    runs: {},
+    botOrder: {},
+    projectOrder: [],
+    botUnread: {},
+    connected: true,
+    defaultConnected: true,
+    socket: 'open',
+    selectedBotId: 'live-mgr',
+    selectedProjectId: null,
+    sidePanes: {},
+    unownedPanes: [],
+  } as never)
+
+  await mount(<Sidebar />)
+  await settle()
+
+  const sec = document.querySelector<HTMLElement>('[data-project-id="p-live"]')!
+  assert.deepEqual(
+    [...sec.querySelectorAll('.expert-section-title')].map((el) => el.textContent?.trim()),
+    ['管理者', '專家', '執行者'],
+  )
+  assert.equal(sec.querySelectorAll('.bot-cluster-card').length, 0, '一開始只有 1 顆執行者，尚未成群集')
+
+  await act(async () => {
+    dispatchFrameForTest({
+      type: 'bot_changed',
+      seq: 100,
+      data: {
+        bot_id: 'live-a',
+        project_id: 'p-live',
+        patch: { role: 'executor', track: null, role_pending: true, cluster: 'sonnet' },
+        project_clusters: { 'live-a': 'sonnet', 'live-b': 'sonnet' },
+      },
+    })
+  })
+  await settle()
+
+  assert.deepEqual(
+    [...sec.querySelectorAll('.expert-section-title')].map((el) => el.textContent?.trim()),
+    ['管理者', '執行者'],
+    '專家轉成執行者後，專家標題立刻消失',
+  )
+  const cluster = sec.querySelector<HTMLElement>('.bot-cluster-card')!
+  assert.ok(cluster, '兩顆同款執行者立刻組成群集卡片')
+  assert.equal(cluster.querySelector('.bot-cluster-count-stopped')?.textContent, '0/2', '群集數字立即變成 0/2')
+  assert.equal(sec.querySelector('.bot-role-tag'), null, '執行者即使 role_pending 也不掛重複「執」標籤')
+  assert.equal(requests.filter((r) => r.path.endsWith('/state')).length, 0, '不打 /api/state')
+
+  await act(async () => {
+    dispatchFrameForTest({
+      type: 'bot_changed',
+      seq: 101,
+      data: {
+        bot_id: 'live-a',
+        project_id: 'p-live',
+        patch: { role: 'specialist', track: 'infra', role_pending: false, cluster: null },
+        project_clusters: {},
+      },
+    })
+  })
+  await settle()
+
+  assert.deepEqual(
+    [...sec.querySelectorAll('.expert-section-title')].map((el) => el.textContent?.trim()),
+    ['管理者', '專家', '執行者'],
+    '執行者轉回專家後，專家標題立刻出現',
+  )
+  assert.equal(sec.querySelectorAll('.bot-cluster-card').length, 0, '群集卡片立刻解散')
+  assert.equal(requests.filter((r) => r.path.endsWith('/state')).length, 0, '來回都不打 /api/state')
 })

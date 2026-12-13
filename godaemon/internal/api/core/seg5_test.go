@@ -236,3 +236,60 @@ func TestAPlainBotIsRefusedOnBotPatch(t *testing.T) {
 		t.Fatal(up.hits)
 	}
 }
+
+func TestLeavingSpecialistClearsTrackAndEmitsIncrementalBotChanged(t *testing.T) {
+	e := newCoreEnv(t)
+	e.exec("UPDATE projects SET mode='expert' WHERE id='p1'")
+	e.userBot("b1", "alfa")
+	e.userBot("b2", "bravo")
+	e.exec("UPDATE bots SET role='specialist', track='infra' WHERE id='b1'")
+	e.exec("UPDATE bots SET role='executor' WHERE id='b2'")
+
+	if _, err := e.patchAs(user, "b1", `{"role":"executor"}`); err != nil {
+		t.Fatal(err)
+	}
+	p := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p.Role == nil || *p.Role == nil || **p.Role != "executor" {
+		t.Fatalf("role patch = %+v", p.Role)
+	}
+	if p.Track == nil || *p.Track != nil {
+		t.Fatalf("leaving specialist must clear track in config patch, got %+v", p.Track)
+	}
+	e.exec("UPDATE bots SET role='executor', track=NULL WHERE id='b1'")
+	if _, err := e.patchAs(user, "b1", `{"model":"claude-sonnet-4-6"}`); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE bots SET model='claude-sonnet-4-6' WHERE id='b1'")
+	e.exec("UPDATE bots SET role='specialist', track='ui' WHERE id='b1'")
+	if _, err := e.patchAs(user, "b1", `{"role":"advisor"}`); err != nil {
+		t.Fatal(err)
+	}
+	p2 := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p2.Track == nil || *p2.Track != nil {
+		t.Fatalf("specialist -> advisor must clear track, got %+v", p2.Track)
+	}
+	if _, err := e.patchAs(user, "b1", `{"role":null}`); err != nil {
+		t.Fatal(err)
+	}
+	p3 := e.cfg.botPatches[len(e.cfg.botPatches)-1]
+	if p3.Track == nil || *p3.Track != nil {
+		t.Fatalf("specialist -> null must clear track, got %+v", p3.Track)
+	}
+
+	e.childBot("k1", "b1")
+	e.exec("UPDATE bots SET role='specialist', track='db' WHERE id='k1'")
+	if _, err := e.patchAs(user, "k1", `{"role":"executor"}`); err != nil {
+		t.Fatal(err)
+	}
+	if e.col("k1", "track") != nil {
+		t.Fatalf("child leaving specialist kept track %q", *e.col("k1", "track"))
+	}
+	lastKind, lastData := e.emits.lastPayload()
+	if lastKind != "bot_changed" || lastData["bot_id"] != "k1" {
+		t.Fatalf("unexpected emit: %s %+v", lastKind, lastData)
+	}
+	patch, _ := lastData["patch"].(map[string]any)
+	if patch["role"] != "executor" || patch["track"] != nil {
+		t.Fatalf("bot_changed patch = %+v", patch)
+	}
+}

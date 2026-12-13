@@ -56,3 +56,7 @@ func PatchBotRole(ctx context.Context, id string, role, track *string) (map[stri
 	}
 	return patchBot(ctx, rt, id, auth.Principal{Kind: auth.User}, patch)
 }
+
+func BotChangedPayload(ctx context.Context, id string) map[string]any {
+	return buildBotChangedPayload(ctx, runtime.Load(), id)
+}

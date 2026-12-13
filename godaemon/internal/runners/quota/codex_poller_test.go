@@ -3,8 +3,6 @@ package quota
 import (
 	"context"
 	"errors"
-	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -238,22 +236,6 @@ func TestTheCodexPollerAsksTheServerOnlyWhenAskedTo(t *testing.T) {
 	}
 	if qm.CodexPanePoll != 60*time.Second || qm.CodexPoll != 300*time.Second {
 		t.Fatal("SPEC §14.2：狀態列每 60 秒讀一次")
-	}
-}
-
-func TestCodexPaneRunsSQLMatchesRustVerbatim(t *testing.T) {
-	raw, err := os.ReadFile("../../../../daemon/src/runners/quota.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	i := strings.Index(src, "pub async fn refresh_codex_from_panes")
-	if i < 0 {
-		t.Fatal("refresh_codex_from_panes is gone")
-	}
-	m := regexp.MustCompile(`(?s)sqlx::query_as\(\s*"(.*?)"`).FindStringSubmatch(src[i:])
-	if m == nil || m[1] != sqlCodexPaneRuns {
-		t.Fatalf("Go:\n%s\nRust:\n%v", sqlCodexPaneRuns, m)
 	}
 }
 

@@ -3,7 +3,6 @@ package maint
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -346,23 +345,9 @@ func TestEmitsSupervisorChangedOnlyWhenSomethingMovedWhileTheResponderIsDown(t *
 	}
 }
 
-func TestReassignSQLMatchesTheRustFailoverVerbatim(t *testing.T) {
-	failover := readRustSource(t, "../../../../crates/am-supervisor/src/supervisor/failover.rs")
-	store := readRustSource(t, "../../../../crates/am-supervisor/src/supervisor/store.rs")
-	checks := map[string]struct {
-		src, sql string
-	}{
-		"open events":    {failover, sqlOpenApprovalEvents},
-		"approval by id": {store, sqlApprovalByID},
-		"close settled":  {failover, sqlCloseSettledEvent},
-		"reassign one":   {failover, sqlReassignOne},
-	}
-	for name, c := range checks {
-		if !strings.Contains(c.src, c.sql) {
-			t.Errorf("%s does not match the Rust statement verbatim: %s", name, c.sql)
-		}
-	}
+func TestReassignOwnerExpr(t *testing.T) {
+	t.Parallel()
 	if ownerExpr != "COALESCE(claimed_by, role)" {
-		t.Errorf("owner expression drifted: %s", ownerExpr)
+		t.Fatal(ownerExpr)
 	}
 }

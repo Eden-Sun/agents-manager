@@ -24,14 +24,14 @@ func runBatchScript(t *testing.T, script string) (string, string, error) {
 	return stdout.String(), stderr.String(), err
 }
 
-func TestRustBatchPythonFailsWithAnIndentationError(t *testing.T) {
+func TestBatchFixturePythonFailsWithAnIndentationError(t *testing.T) {
 	t.Parallel()
-	stdout, stderr, err := runBatchScript(t, rustBatchScriptBody(t))
+	stdout, stderr, err := runBatchScript(t, batchFixture(t))
 	if err != nil {
-		t.Fatalf("rust body: %v (the trailing exit 0 should keep it successful)", err)
+		t.Fatalf("fixture body: %v (the trailing exit 0 should keep it successful)", err)
 	}
 	if stdout != "" || !bytes.Contains([]byte(stderr), []byte("IndentationError")) {
-		t.Fatalf("rust body stdout=%q stderr=%q; want an empty stdout and an IndentationError (issue #2477)", stdout, stderr)
+		t.Fatalf("fixture body stdout=%q stderr=%q; want an empty stdout and an IndentationError (issue #2477)", stdout, stderr)
 	}
 }
 

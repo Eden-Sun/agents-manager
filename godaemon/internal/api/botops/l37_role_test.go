@@ -333,3 +333,61 @@ func TestPutRoleAppliesAnExpertManagersOwnChildsRoleToItsLiveRun(t *testing.T) {
 		t.Fatalf("status=%d response=%v role=%s policy=%q config writes=%d", st, body, w.roles("child"), policy, w.writer.calls)
 	}
 }
+
+func TestPutRoleClearsTrackWhenLeavingSpecialistAndEmitsClusters(t *testing.T) {
+	w := newRoleWorld(t)
+	w.install()
+	cfg, err := w.config.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := "executor"
+	err = w.writer.service.UpdateAndProject(t.Context(), func(c *config.Config) error {
+		p := projectEntry(c, "p1")
+		p.Bots = append(p.Bots, config.BotCfg{ID: strPtr("b2"), Name: "rot-2", Kind: "claude", Role: &exec, ManagerUse: true, InjectHooks: true, AutoApprove: true})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = cfg
+
+	st, _ := botopsResponse(t, botopsRequest(t, t.Context(), http.MethodPut, "b1", "role", `{"role":"specialist","track":"infra"}`, auth.Principal{Kind: auth.Bot, BotID: "mgr"}), w.rt, putRole)
+	if st != http.StatusOK || w.roles("b1") != "specialist/infra" {
+		t.Fatalf("set specialist status=%d roles=%q", st, w.roles("b1"))
+	}
+
+	w.emits = nil
+	st, _ = botopsResponse(t, botopsRequest(t, t.Context(), http.MethodPut, "b1", "role", `{"role":"executor"}`, auth.Principal{Kind: auth.Bot, BotID: "mgr"}), w.rt, putRole)
+	if st != http.StatusOK || w.roles("b1") != "executor/" {
+		t.Fatalf("to executor status=%d roles=%q", st, w.roles("b1"))
+	}
+	afterCfg, err := w.config.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1Cfg := projectEntry(&afterCfg, "p1").Bots[botIndex(projectEntry(&afterCfg, "p1"), "b1")]
+	if b1Cfg.Track != nil {
+		t.Fatalf("config.toml still retains track %q", *b1Cfg.Track)
+	}
+	if len(w.emits) != 1 || w.emits[0].kind != "bot_changed" {
+		t.Fatalf("emits = %+v", w.emits)
+	}
+	payload := w.emits[0].payload
+	patch, _ := payload["patch"].(map[string]any)
+	clusters, _ := payload["project_clusters"].(map[string]any)
+	if patch["role"] != "executor" || patch["track"] != nil || patch["cluster"] != "claude" || clusters["b1"] != "claude" || clusters["b2"] != "claude" {
+		t.Fatalf("payload = %+v", payload)
+	}
+
+	st, _ = botopsResponse(t, botopsRequest(t, t.Context(), http.MethodPut, "b1", "role", `{"role":"specialist","track":"ui"}`, auth.Principal{Kind: auth.User}), w.rt, putRole)
+	if st != http.StatusOK || w.roles("b1") != "specialist/ui" {
+		t.Fatalf("back to specialist status=%d roles=%q", st, w.roles("b1"))
+	}
+	st, _ = botopsResponse(t, botopsRequest(t, t.Context(), http.MethodPut, "b1", "role", `{"role":"advisor"}`, auth.Principal{Kind: auth.User}), w.rt, putRole)
+	if st != http.StatusOK || w.roles("b1") != "advisor/" {
+		t.Fatalf("to advisor status=%d roles=%q", st, w.roles("b1"))
+	}
+}
+
+func strPtr(s string) *string { return &s }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -86,17 +85,4 @@ func seedBot(t *testing.T, s *db.CoreStore, id string) {
 func ownerOf(t *testing.T, s *db.CoreStore, id string) string {
 	t.Helper()
 	return scalarString(t, s, "SELECT COALESCE(claimed_by, role) FROM supervisor_inbox WHERE id=?", id)
-}
-
-func collapseSpace(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
-
-func readRustSource(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return collapseSpace(string(b))
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -382,35 +381,16 @@ func TestDeputyWithoutTurnOpsQueuesNothingAndMarksNothing(t *testing.T) {
 	}
 }
 
-func TestDeputySQLMatchesTheRustFileVerbatim(t *testing.T) {
+func TestDeputyConstants(t *testing.T) {
 	t.Parallel()
-	src, err := os.ReadFile("../../../../daemon/src/runners/relay_deputy.rs")
-	if err != nil {
-		t.Fatal(err)
+	if redirectPerSweep != 1 || digestMax != 10 {
+		t.Fatalf("redirect per sweep = %d, digest max = %d", redirectPerSweep, digestMax)
 	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"sqlRedirectedOpen": sqlRedirectedOpen, "sqlActing": sqlActing, "sqlRunStatus": sqlRunStatus,
-		"sqlDeputyProjects": sqlDeputyProjects, "sqlDigestManagers": sqlDigestManagers, "sqlProjectManager": sqlProjectManager,
-		"sqlDeputyOK": sqlDeputyOK, "sqlDeputyBusy": sqlDeputyBusy, "sqlRedirectCands": sqlRedirectCands,
-		"sqlBotProject": sqlBotProject, "sqlRedirectMove": sqlRedirectMove, "sqlDigestRowsTmpl": sqlDigestRowsTmpl,
-		"sqlRequestTarget": sqlRequestTarget, "sqlMarkDigested": sqlMarkDigested,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not verbatim in relay_deputy.rs:\n%s", name, stmt)
-		}
+	if DeputyMinAfterSec != 60 || DeputyDefaultAfterSec != 180 {
+		t.Fatalf("deputy after sec min/default = %d/%d", DeputyMinAfterSec, DeputyDefaultAfterSec)
 	}
-	for _, c := range []string{"const REDIRECT_PER_SWEEP: usize = 1;", "const DIGEST_MAX: usize = 10;", `const DIGEST_PREFIX: &str = "relay-deputy-digest:";`} {
-		if !strings.Contains(rust, c) {
-			t.Errorf("constant drifted: %s", c)
-		}
-	}
-	cfg, err := os.ReadFile("../../../../crates/am-config/src/lib.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(cfg), "pub const DEPUTY_MIN_AFTER_SEC: u32 = 60;") || !strings.Contains(string(cfg), "pub const DEPUTY_DEFAULT_AFTER_SEC: u32 = 180;") {
-		t.Error("deputy thresholds drifted from am-config")
+	if DigestPrefix != "relay-deputy-digest:" {
+		t.Fatal(DigestPrefix)
 	}
 }
 

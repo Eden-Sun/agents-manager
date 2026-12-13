@@ -13,7 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const fixtures = "../../../../crates/am-lifecycle/src/lifecycle/fixtures/"
+const fixtures = "testdata/"
 
 func fixture(t *testing.T, path string) string {
 	t.Helper()
@@ -36,13 +36,13 @@ func wrapped(t *testing.T) string {
 }
 func failed(t *testing.T) string { return fixture(t, fixtures+"claude-2.1.289-auth-login-failed.txt") }
 func agyMenu(t *testing.T) string {
-	return fixture(t, "../../../../crates/am-base/src/login_assist/agy_1_menu.txt")
+	return fixture(t, "testdata/agy_1_menu.txt")
 }
 func agyURL(t *testing.T) string {
-	return fixture(t, "../../../../crates/am-base/src/login_assist/agy_2_url.txt")
+	return fixture(t, "testdata/agy_2_url.txt")
 }
 func agyFailed(t *testing.T) string {
-	return fixture(t, "../../../../crates/am-base/src/login_assist/agy_4_failed.txt")
+	return fixture(t, "testdata/agy_4_failed.txt")
 }
 
 func rendered(raw string) string {
@@ -846,56 +846,15 @@ func TestTheAgyMenuIsPickedAtMostThreeTimesAndOnlyOnAgyPanes(t *testing.T) {
 	}
 }
 
-func TestLoginAssistMatchesTheRustSourcesVerbatim(t *testing.T) {
-	collapse := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	base := collapse(fixture(t, "../../../../crates/am-base/src/login_assist.rs"))
-	runner := collapse(fixture(t, "../../../../daemon/src/runners/login_assist.rs"))
-	for _, s := range []string{
-		`pub const PROMPT: &str = "` + Prompt + `";`,
-		`pub const OUTCOME_WAIT: Duration = Duration::from_secs(8);`,
-		`pub const OUTCOME_POLL: Duration = Duration::from_millis(500);`,
-		`pub const MAX_AGE: Duration = Duration::from_secs(20 * 60);`,
-		`pub const MAX_CODE_LEN: usize = 1024;`,
-		`const MAX_URL_LEN: usize = 4096;`,
-		`pub const READ_LINES: u32 = 80;`,
-		`"` + urlPunctuation + `"`,
-		`"` + codePunctuation + `"`,
-		`["claude.com", "claude.ai", "anthropic.com"]`,
-		`pub const CODEX_DEVICE_URL: &str = "` + CodexDeviceURL + `";`,
-		`pub const AGY_CODE_PROMPT: &str = "` + AgyCodePrompt + `";`,
-		`pub const AGY_MENU_TITLE: &str = "` + AgyMenuTitle + `";`,
-		`pub const AGY_MENU_GOOGLE: &str = "` + AgyMenuGoogle + `";`,
-		`const AGY_FAILURE_PREFIX: &str = "` + agyFailure + `";`,
-		`const AGY_BACK_HINT: &str = "` + agyBackHint + `";`,
-		`pub const AGY_MAX_MENU_PICKS: u8 = 3;`,
-		`(4..=24).contains(&code.len())`,
-		`l.find("` + loginFailed + `")`,
-		`.chars().take(200)`,
-		`"` + msgAlreadySent + `"`,
-	} {
-		if !strings.Contains(base, collapse(s)) {
-			t.Errorf("am-base login_assist.rs drifted: %s", s)
-		}
+func TestLoginAssistConstants(t *testing.T) {
+	t.Parallel()
+	if OutcomeWait != 8*time.Second || OutcomePoll != 500*time.Millisecond || MaxAge != 20*time.Minute || MaxCodeLen != 1024 || ReadLines != 80 || AgyMaxMenuPicks != 3 {
+		t.Fatal("login assist outcome/limit constants drifted")
 	}
-	for _, s := range []string{
-		`"` + msgInProgress + `"`,
-		`"` + msgBadCode + `"`,
-		`"` + msgDeviceFlow + `"`,
-		`"登入終端現在不在等 code（{why}），一個字都沒送；到「終端」看一下或重新按登入"`,
-		`"` + whyPromptMoved + `"`,
-		`"` + whyNoPrompt + `"`,
-		`"{} 已經不在這個終端裡跑了"`,
-		`"送出前 {} 已經結束；code 沒有送出，請重新登入"`,
-		`"` + readSource + `", READ_LINES`,
-		`json!({"sent": true, "outcome": "finished", "message": Value::Null})`,
-		`json!({"sent": true, "outcome": "pending", "message": Value::Null})`,
-		`json!({"sent": true, "outcome": "failed", "message": s.failure})`,
-		`&["up", "enter"]`,
-		`"/quit"`,
-		`"ctrl+u"`,
-	} {
-		if !strings.Contains(runner, collapse(s)) {
-			t.Errorf("runners/login_assist.rs drifted: %s", s)
-		}
+	if Prompt != "Paste code here if prompted >" || CodexDeviceURL != "https://auth.openai.com/codex/device" {
+		t.Fatal("prompt or codex device URL drifted")
+	}
+	if AgyCodePrompt != "If you aren't automatically redirected, paste the authorization code below:" || AgyMenuTitle != "Select login method:" || AgyMenuGoogle != "1. Google OAuth" {
+		t.Fatal("agy prompt or menu text drifted")
 	}
 }

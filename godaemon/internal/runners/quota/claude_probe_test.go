@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -261,22 +259,6 @@ func TestLoginExpiryDecision(t *testing.T) {
 	}
 }
 
-func TestUnnamedClaudeRunningSQLMatchesRustVerbatim(t *testing.T) {
-	raw, err := os.ReadFile("../../../../crates/am-base/src/quota_claude.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(raw)
-	i := strings.Index(src, "pub async fn unnamed_claude_running")
-	if i < 0 {
-		t.Fatal("unnamed_claude_running is gone")
-	}
-	m := regexp.MustCompile(`(?s)query_scalar::<_, i64>\(\s*"(.*?)"`).FindStringSubmatch(src[i:])
-	if m == nil || m[1] != sqlUnnamedClaudeRunning {
-		t.Fatalf("Go:\n%s\nRust:\n%v", sqlUnnamedClaudeRunning, m)
-	}
-}
-
 type fakeClaudeStore struct {
 	mu   sync.Mutex
 	set  map[string]qm.Quota
@@ -481,5 +463,16 @@ func TestEachClaudePollSyncsTheNoFiveHourRulesFirst(t *testing.T) {
 	f.d.PollOnce(context.Background(), nil)
 	if r.set != 1 || r.swept != 1 || due != 0 {
 		t.Fatal(r, due)
+	}
+}
+
+func TestUnnamedClaudeRunningSQL(t *testing.T) {
+	t.Parallel()
+	want := `SELECT COUNT(*) FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id
+          WHERE r.state IN ('starting','running','stopping') AND p.host = ? AND b.deleted_at IS NULL
+            AND b.kind = 'claude'
+            AND TRIM(COALESCE(CASE WHEN r.runtime_identity IS NULL THEN b.identity ELSE r.runtime_identity END, '')) = ''`
+	if sqlUnnamedClaudeRunning != want {
+		t.Fatalf("sqlUnnamedClaudeRunning drifted:\n%s", sqlUnnamedClaudeRunning)
 	}
 }
