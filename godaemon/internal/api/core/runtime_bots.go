@@ -12,6 +12,7 @@ type BotsRuntime struct {
 	Queued   QueuedSender
 	Withdraw Withdrawer
 	Abandon  Abandoner
+	TurnNow  QueuedTurnSender
 	Agents   AgentsReader
 	BotPromptPorts
 

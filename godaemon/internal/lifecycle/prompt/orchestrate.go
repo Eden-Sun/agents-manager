@@ -623,22 +623,14 @@ type sendGate struct {
 
 func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preGate, run db.Run) (sendGate, *ports.PromptOut, error) {
 	bot := pre.bot
-	refused, mode := queue.Allowed, queue.NoMode
-	if req.SendNow {
-		codexOn := bot.Kind == "codex" && o.d.SendNowCfg.CodexInstantInterrupt(ctx)
-		agyOn := bot.Kind == "agy" && o.d.SendNowCfg.AgySendNowSteer(ctx)
-		mode, refused = queue.GateForRun(bot.Kind, run, o.d.SendNowCfg.CodexRunningVersion(run), codexOn, agyOn)
-	}
 	inFlight, err := readInFlight(ctx, o.d.Store, run.ID)
 	if err != nil {
 		return sendGate{}, nil, lcUp(err)
 	}
-	if inFlight != nil && mode == queue.AgySteer {
-		if err := o.d.AgyBusy.Restore(ctx, run); err != nil {
-			return sendGate{}, nil, lcUp(err)
-		}
-		if o.d.AgyBusy.WaitingOnBackground(ports.RunID(run.ID), ports.TurnID(inFlight.ID)) {
-			refused, mode = queue.AgyWaitingOnBackground, queue.NoMode
+	refused, mode := queue.Allowed, queue.NoMode
+	if req.SendNow {
+		if mode, refused, err = o.sendNowGate(ctx, bot, run, inFlight); err != nil {
+			return sendGate{}, nil, err
 		}
 	}
 	ok := req.SendNow && refused == queue.Allowed
@@ -686,6 +678,21 @@ func (o *Orchestrator) gateSend(ctx context.Context, req PromptRequest, pre preG
 		}
 	}
 	return sendGate{interrupted: interrupted, sendNow: label, sendNowActive: active, mode: mode}, nil, nil
+}
+
+func (o *Orchestrator) sendNowGate(ctx context.Context, bot db.Bot, run db.Run, inFlight *db.Turn) (queue.Mode, queue.Refusal, error) {
+	codexOn := bot.Kind == "codex" && o.d.SendNowCfg.CodexInstantInterrupt(ctx)
+	agyOn := bot.Kind == "agy" && o.d.SendNowCfg.AgySendNowSteer(ctx)
+	mode, refused := queue.GateForRun(bot.Kind, run, o.d.SendNowCfg.CodexRunningVersion(run), codexOn, agyOn)
+	if inFlight != nil && mode == queue.AgySteer {
+		if err := o.d.AgyBusy.Restore(ctx, run); err != nil {
+			return queue.NoMode, queue.Allowed, lcUp(err)
+		}
+		if o.d.AgyBusy.WaitingOnBackground(ports.RunID(run.ID), ports.TurnID(inFlight.ID)) {
+			return queue.NoMode, queue.AgyWaitingOnBackground, nil
+		}
+	}
+	return mode, refused, nil
 }
 
 func (o *Orchestrator) queueAndRetry(ctx context.Context, req PromptRequest, pre preGate, after time.Duration) (*ports.PromptOut, error) {

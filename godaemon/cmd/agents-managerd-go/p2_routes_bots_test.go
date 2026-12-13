@@ -19,6 +19,7 @@ var botsP2Routes = map[string][]string{
 		"POST /api/bots/{id}/suggestion/accept",
 		"POST /api/bots/{id}/text",
 		"POST /api/turns/{id}/abandon",
+		"POST /api/turns/{id}/send-now",
 		"POST /api/turns/{id}/withdraw",
 		"POST /relay/announce",
 		"POST /relay/pane",

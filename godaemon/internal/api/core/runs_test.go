@@ -210,6 +210,10 @@ func (f *fakes) WithdrawTurnBySender(_ context.Context, turn ports.TurnID, sende
 	f.calls = append(f.calls, "withdraw-by:"+turn+":"+sender)
 	return f.err
 }
+func (f *fakes) SendQueuedTurnNow(_ context.Context, turn ports.TurnID, expectRun string) (ports.PromptOut, error) {
+	f.calls = append(f.calls, "turn-now:"+turn+":"+expectRun)
+	return ports.PromptOut{TurnID: "tn", MessageID: "mn", Delivery: "ok"}, f.err
+}
 func (f *fakes) AbandonTurn(_ context.Context, turn ports.TurnID) error {
 	f.calls = append(f.calls, "abandon:"+turn)
 	return f.err
@@ -326,7 +330,7 @@ func newEnvWith(t *testing.T, liveSeed string) *env {
 	t.Cleanup(deps.Reset)
 	store := openShadow(t)
 	f := &fakes{stopped: true}
-	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
+	if err := Configure(Runtime{Store: store, Tasks: &portstest.FakeBgTasks{}, Stop: f, Queued: f, Withdraw: f, Abandon: f, TurnNow: f, Prompt: f, Starting: f, Drafts: f, Typist: f, Draft: f, Inbox: hookinbox.Inbox{DB: store, Clock: portstest.NewFakeClock(1_700_000_000_000)}, Hooks: f, Agents: f, Recheck: f,
 		Policy: relaypolicy.Policy{Store: store, Deputy: f}, Cluster: f, Sessions: f, Reconcile: f, Followups: f,
 		BotPromptPorts: BotPromptPorts{Starter: f, Claims: f, Intercept: f, Requests: &expectreq.Store{DB: store, Locks: relay.NewLocks()}, APICap: f, APIStart: f, APIPrompt: f}}); err != nil {
 		t.Fatal(err)
@@ -463,6 +467,25 @@ func TestWithdrawByTheUserRestoresTheTextAndBySenderOnlyMarksIt(t *testing.T) {
 		t.Fatalf("a bot that did not send it = %d %s", w.Code, w.Body)
 	}
 	e.calls(t, "withdraw:tq,withdraw-by:tq:plain")
+}
+
+func TestSendTurnNowIsUserOnlyAndNeedsTheExpectedRun(t *testing.T) {
+	e := newEnv(t)
+	w := e.do(http.MethodPost, "/api/turns/tq/send-now", `{"expect_run_id":"r1"}`, asUser)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"turn_id":"tn"`) {
+		t.Fatalf("user got %d %s", w.Code, w.Body)
+	}
+	want(t, e.do(http.MethodPost, "/api/turns/tq/send-now", `{"expect_run_id":""}`, asUser), http.StatusBadRequest,
+		`{"error":"bad_request","message":"expect_run_id must not be empty"}`)
+	for _, who := range [][]string{asPlain, asAGM} {
+		if w := e.do(http.MethodPost, "/api/turns/tq/send-now", `{"expect_run_id":"r1"}`, who); w.Code != http.StatusForbidden {
+			t.Fatalf("bot got %d %s", w.Code, w.Body)
+		}
+	}
+	e.f.err = ports.NewLcConflict("turn_not_queued", map[string]any{"turn_id": "tq"})
+	want(t, e.do(http.MethodPost, "/api/turns/tq/send-now", `{"expect_run_id":"r1"}`, asUser), http.StatusConflict,
+		`{"error":"conflict","reason":"turn_not_queued","turn_id":"tq"}`)
+	e.calls(t, "turn-now:tq:r1,turn-now:tq:r1")
 }
 
 func TestLifecycleErrorsKeepTheRustResponseShape(t *testing.T) {

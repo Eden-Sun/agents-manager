@@ -818,6 +818,10 @@ export async function sendQueuedNow(botId: string, expectRunId: string | null): 
   await transport.request('POST', `/bots/${encodeURIComponent(botId)}/send-queued-now`, expectRunId ? { expect_run_id: expectRunId } : {})
 }
 
+export async function sendTurnNow(turnId: string, expectRunId: string): Promise<void> {
+  await transport.request('POST', `/turns/${encodeURIComponent(turnId)}/send-now`, { expect_run_id: expectRunId })
+}
+
 export async function abandonTurn(turnId: string): Promise<void> {
   await transport.request('POST', `/turns/${encodeURIComponent(turnId)}/abandon`)
 }

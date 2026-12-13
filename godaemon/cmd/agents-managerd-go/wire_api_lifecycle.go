@@ -254,6 +254,7 @@ var (
 	_ apicore.Prompter         = apiPrompts{}
 	_ apicore.StartingPrompter = apiPrompts{}
 	_ apicore.DraftSubmitter   = apiPrompts{}
+	_ apicore.QueuedTurnSender = apiPrompts{}
 )
 
 type promptShape struct {
@@ -327,6 +328,21 @@ func (a apiPrompts) PromptFromAPIQueueIfBusy(ctx context.Context, bot, text, cri
 		return ports.PromptOut{}, err
 	}
 	out, err := a.c.lcSend.send.Orchestrator.PromptFromAPIQueueIfBusy(ctx, bot, text, crid, attachments, relay, sendNow, clearDraft)
+	return out, apiUpstream(err)
+}
+
+func (a apiPrompts) SendQueuedTurnNow(ctx context.Context, turn ports.TurnID, expectRun string) (ports.PromptOut, error) {
+	var bot string
+	if err := a.c.store.Read(func(q db.CoreConn) (err error) {
+		_, bot, err = db.TurnWithOwner(ctx, q, turn)
+		return err
+	}); err != nil {
+		return ports.PromptOut{}, apiUpstream(err)
+	}
+	if err := a.gate(ctx, bot, promptShape{attachments: true, reply: true, sendNow: true, queueIfBusy: true}); err != nil {
+		return ports.PromptOut{}, err
+	}
+	out, err := a.c.lcSend.send.Orchestrator.SendQueuedTurnNow(ctx, turn, expectRun)
 	return out, apiUpstream(err)
 }
 
