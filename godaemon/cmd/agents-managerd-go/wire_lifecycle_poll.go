@@ -157,6 +157,13 @@ func (c *core) assignPollRunPeers() {
 	p.Idle = func() runwire.IdleObserver { return w.stuck.Timers() }
 	p.Poller = func() *poller.Service { return w.progress }
 	p.PollerObserved = func() poller.Observed { return pollObserved{c} }
+	p.ScreenProvesIdle = func(ctx context.Context, run db.Run) bool {
+		rt, err := c.lcObs.hooks.runtime()
+		if err != nil {
+			return false
+		}
+		return rt.tracker.ScreenProvesIdle(ctx, run)
+	}
 	p.AgyBusy = func() *agybusy.Tracker { return w.agyBusy }
 	p.AgyWaiting = c.agyWaiting
 	p.Compacting = func() *compacting.Tracker { return c.lcObs.compacting }

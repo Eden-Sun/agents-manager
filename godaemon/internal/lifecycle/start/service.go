@@ -61,6 +61,8 @@ type Deps struct {
 	Effects     Effects
 	API         APIBots
 
+	ScreenProvesIdle func(ctx context.Context, run db.Run) bool
+
 	Jobs        BackgroundJobs
 	Intents     RestartIntents
 	Holds       RestartHolds

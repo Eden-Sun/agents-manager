@@ -802,15 +802,74 @@ func samePtr(a, b *string) bool {
 	return *a == *b
 }
 
+func (s *Service) waitReady(ctx context.Context, bot db.Bot, runID ports.RunID, client HerdrClient, paneID string, until []herdr.AgentStatus) (herdr.AgentStatus, *string, error) {
+	if kinds.Harness(bot.Kind) != "claude" || s.d.ScreenProvesIdle == nil || s.d.Clock == nil {
+		info, err := client.AgentWaitReady(bot.Kind, paneID, until, 60_000)
+		if err != nil {
+			return "", nil, err
+		}
+		return info.AgentStatus.Normalized(), lcaux.HerdrSessionID(info), nil
+	}
+	run := db.Run{ID: string(runID), BotID: bot.ID, PaneID: &paneID}
+	start := s.d.Clock.MonoNow()
+	var lastErr error
+	trues := 0
+	checked := false
+	var lastCheck ports.MonoTime
+	for {
+		info, err := client.AgentWaitReady(bot.Kind, paneID, until, 1_000)
+		if err == nil {
+			if st := info.AgentStatus.Normalized(); readyStatus(until, st) {
+				return st, lcaux.HerdrSessionID(info), nil
+			}
+			lastErr = nil
+		} else {
+			lastErr = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		now := s.d.Clock.MonoNow()
+		if !checked || now-lastCheck >= ports.MonoTime(2*time.Second) {
+			checked = true
+			lastCheck = now
+			if s.d.ScreenProvesIdle(ctx, run) {
+				trues++
+				if trues >= 2 {
+					if got, gerr := client.AgentGet(paneID); gerr == nil && got != nil {
+						return herdr.StatusIdle, lcaux.HerdrSessionID(*got), nil
+					}
+				}
+			} else {
+				trues = 0
+			}
+		}
+		if s.d.Clock.Since(start) >= 60*time.Second {
+			break
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("agent.wait did not settle within 60s")
+	}
+	return "", nil, lastErr
+}
+
+func readyStatus(until []herdr.AgentStatus, st herdr.AgentStatus) bool {
+	for _, u := range until {
+		if u == st {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) finish(ctx context.Context, bot db.Bot, runID ports.RunID, session ports.SessionID, host string, client HerdrClient, fence, readyFence *ports.HostFence, opts ports.StartOpts, workspaceID, tabID, paneID string) error {
 	s.d.Routes.WatchPane(ctx, host, session, paneID)
 	until := []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusDone, herdr.StatusBlocked}
 	var status herdr.AgentStatus
 	var readySession *string
-	info, err := client.AgentWaitReady(bot.Kind, paneID, until, 60_000)
-	if err == nil {
-		status, readySession = info.AgentStatus.Normalized(), lcaux.HerdrSessionID(info)
-	} else {
+	status, readySession, err := s.waitReady(ctx, bot, runID, client, paneID, until)
+	if err != nil {
 		slog.Warn("agent.wait did not settle", "bot", bot.Name, "error", err)
 		got, gerr := client.AgentGet(paneID)
 		if gerr != nil || got == nil {
