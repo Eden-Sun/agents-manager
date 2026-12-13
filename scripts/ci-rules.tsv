@@ -1,7 +1,6 @@
 # 路徑 pattern | 觸發的 check.sh 部分（web,ops,ob,go；- 沒有） | 保留欄位（-） | ops 測試（路徑/asyncore；@default 預設；__all__ 全部）
 # ci-changed-parts.sh 讀第 2 欄；ci-ops-tests.py 讀第 4 欄。第 3 欄保留四欄格式，內容一律 -。
 # 順序照舊：靠前的 pattern 先命中。沒有命中的路徑一律 FULL（全部跑）。
-# Desktop（Tauri）還在用 root Cargo.toml／Cargo.lock／rust-toolchain／.cargo／，這些列保留但不觸發任何部分（-）。
 .claude/skills/*|ops|-|@default
 scripts/check.sh|web,ops,ob,go|-|__all__
 scripts/race-shards.sh|web,ops,ob,go|-|__all__
@@ -29,10 +28,6 @@ LICENSE|-|-|@default
 .gitignore|-|-|@default
 .github/ISSUE_TEMPLATE/*|-|-|@default
 web/*|web|-|@default
-Cargo.toml|-|-|@default
-Cargo.lock|-|-|@default
-rust-toolchain*|-|-|@default
-.cargo/*|-|-|@default
 scripts/agm.py|ops,go|-|scripts/agm_test.py
 scripts/agm_test.py|ops|-|@default
 scripts/chatgpt-consult*.sh|ob,ops|-|@default

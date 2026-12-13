@@ -32,10 +32,10 @@ LICENSE|-
 web/bun.lock|web
 web/index.html|web
 web/package.json|web
-Cargo.toml|-
-Cargo.lock|-
-rust-toolchainx|-
-.cargo/x|-
+Cargo.toml|full
+Cargo.lock|full
+rust-toolchainx|full
+.cargo/x|full
 scripts/agm.py|ops,go
 scripts/agm_test.py|ops
 scripts/chatgpt-consultx.sh|ops,ob
@@ -76,10 +76,9 @@ bin/x|ops
 ops/x|ops
 .github/workflows/x|ops
 .mcp.json|full
-desktop/tauri.conf.json|full
 reports/jev-spike/build_cases_b.py|-
 scripts/race-shards.sh|web,ops,ob,go
-rust-toolchain.toml|-
-.cargo/config.toml|-
+rust-toolchain.toml|full
+.cargo/config.toml|full
 godaemon/internal/server/server.go|go
 daemon/src/cli.rs|full

@@ -1,33 +1,6 @@
 # 建置快取
 
-正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go，不再建置 Rust 的 `daemon/`、`crates/`、`xtask/`。Rust 現在只剩 desktop（Tauri）還在用（owner 未決定去留）：root `Cargo.toml`、`Cargo.lock`、`rust-toolchain` 與 `.cargo/` 保留。
-
-## Desktop 的 Cargo 建置
-
-desktop 的 cargo 建置照舊走受管 Cargo shim（名額／遠端分流）與 sccache wrapper。先前的 Blaze 開發加速（`scripts/project-cargo.sh`、`scripts/install-blaze.sh`）已移除：它只服務 Rust daemon 的開發建置；受管 shim 在 `.cargo/agm-blaze` 或入口腳本不存在時本來就退回原生 Cargo，desktop 不受影響。
-
-## sccache 相依快取
-
-`.cargo/config.toml` 的 `build.rustc-wrapper` 指到 `scripts/sccache-wrapper.sh`。它快取 rustc 呼叫的產物，不能省掉 Cargo 本身的調度與連結。
-
-- 帶 `-C incremental=…` 或 `-Cincremental=…` 的 workspace crate 原樣交給 rustc，不經過 sccache，也不做 server 探測，保留同一工作樹內的 Cargo 增量編譯。
-- 其餘呼叫在 sccache 已安裝且 `--show-stats` 探測成功時使用快取；缺工具或探測失敗就原樣執行 rustc。真正的編譯錯誤仍原樣傳回。
-- 預設 `SCCACHE_DIR=~/.cache/agents-manager-sccache`、`SCCACHE_CACHE_SIZE=10G`，呼叫端可覆寫。每台主機的工作樹共用此快取，各自的 `CARGO_TARGET_DIR` 與 Cargo 建置名額保持獨立。
-- 不假設換工作樹就會命中；實際收益以 `sccache --show-stats` 為準，不共用或手動搬移不同設定的 target 產物。
-
-### 決策紀錄
-
-- **保留工作樹與 target 隔離（#91）**：各 worktree 使用自己的 `CARGO_TARGET_DIR`，避免 Cargo 鎖與半成品互相干擾；sccache 只作額外快取層，不以共用 target 取代隔離。
-- **sccache 0.18.0 的跨 target 限制**：同一 target 重編命中，換 target 後不命中；該版本的 Rust 快取鍵與各 worktree 獨立 target 的安排存在路徑相關衝突，不能預期跨工作樹命中。保留 wrapper 與可選依賴設計，不承諾跨 target 的收益；實際命中仍以統計為準。
-- **保留 workspace incremental（#1440）**：sccache 不支援 Rust 增量編譯。因此遇到兩種 `-C incremental=…` 寫法都直接呼叫 rustc。registry 依賴仍可使用 sccache。
-- **退回不掩蓋失敗**：缺 sccache 或健康探測失敗時使用原生 rustc；真正編譯開始後的失敗照實回傳。
-
-```text
-desktop cargo → 受管 Cargo shim／名額 → Cargo → sccache wrapper → rustc
-正規驗證（check.sh／CI）→ Go、web、ops、ob，不進這條路
-```
-
-`bash scripts/sccache-wrapper_test.sh` 驗證相依快取的退回與增量行為。Cargo shim 的原生測試另外驗證測試執行緒不能超過名額上限。
+正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go，不再建置 Rust 的 `daemon/`、`crates/`、`xtask/`。Rust 的 desktop（Tauri）已決定移除、之後重寫；它的建置路徑（Cargo shim、sccache wrapper）已隨之移除，`desktop/` 與 Cargo 檔本身留待步驟四刪除。
 
 ## Go
 
