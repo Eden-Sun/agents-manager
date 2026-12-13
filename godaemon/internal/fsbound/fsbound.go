@@ -233,3 +233,11 @@ func statCtime(st *unix.Stat_t) time.Time {
 func IsNotExist(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ENOENT)
 }
+
+func IsInvalid(err error) bool {
+	return errors.Is(err, errEntryName) || errors.Is(err, errNotRegular) || errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EINVAL)
+}
+
+func IsPermissionDenied(err error) bool {
+	return errors.Is(err, errOwnerMismatch) || errors.Is(err, errHardLinked) || errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM)
+}

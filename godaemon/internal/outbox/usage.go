@@ -13,12 +13,6 @@ const ShareKeepMark = ".am-share-keep"
 
 var errBotID = errors.New("outbox bot id is not a single alphanumeric token")
 
-type Usage struct {
-	Bytes     uint64
-	Files     uint64
-	Truncated bool
-}
-
 func OpenTrustedDir(dataDir, botID string) (*os.File, error) {
 	if _, ok := DirFor(dataDir, botID); !ok {
 		return nil, errBotID
@@ -87,4 +81,15 @@ func addSaturating(a, b uint64) uint64 {
 		return ^uint64(0)
 	}
 	return a + b
+}
+
+func ShareUsage(dataDir, botID string) map[string]any {
+	var u Usage
+	if dir, err := OpenTrustedDir(dataDir, botID); err == nil {
+		if got, err := TreeUsage(dir); err == nil {
+			u = got
+		}
+		dir.Close()
+	}
+	return shareUsageJSON(u)
 }

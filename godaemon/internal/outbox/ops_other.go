@@ -3,6 +3,7 @@
 package outbox
 
 import (
+	"errors"
 	"os"
 )
 
@@ -34,4 +35,24 @@ func ResolveImage(projectPath, cwd, requested string) (*os.File, string, bool) {
 
 func ReadImage(f *os.File) ([]byte, bool) {
 	return nil, false
+}
+
+func CheckDownload(f *os.File) (int64, error) {
+	return 0, errors.ErrUnsupported
+}
+
+func DeletablePath(dataDir, botID, requested string) ([]string, bool) {
+	return nil, false
+}
+
+func DeleteFromOutbox(dataDir, botID string, parts []string) error {
+	return errors.ErrUnsupported
+}
+
+func DeleteAttachment(dataDir, botID, name string) error {
+	return errors.ErrUnsupported
+}
+
+func ShareUsage(dataDir, botID string) map[string]any {
+	return shareUsageJSON(Usage{})
 }
