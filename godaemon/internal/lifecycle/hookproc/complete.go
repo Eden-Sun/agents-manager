@@ -181,7 +181,7 @@ func lastOtherUserMessage(ctx context.Context, q db.CoreConn, conv, turn string)
 		return "", nil, nil, rows.Err()
 	}
 	var s, d sql.NullString
-	if err := rows.Scan(&content, &s, &d); err != nil {
+	if err := rows.Scan(db.StrictDests(&content, &s, &d)...); err != nil {
 		return "", nil, nil, err
 	}
 	return content, nullable(s), nullable(d), rows.Err()
@@ -248,7 +248,7 @@ func upgradeClippedUserMessage(ctx context.Context, q db.CoreConn, turn, full st
 	clipped := ""
 	for rows.Next() {
 		var id, content string
-		if err := rows.Scan(&id, &content); err != nil {
+		if err := rows.Scan(db.StrictDests(&id, &content)...); err != nil {
 			return nil, err
 		}
 		have := squash(content)
@@ -363,7 +363,7 @@ func replaceFallbackTx(ctx context.Context, q db.CoreConn, turn db.Turn, text st
 	latest, latestSource, onlyFallback := "", "", true
 	for sources.Next() {
 		var id, source string
-		if err := sources.Scan(&id, &source); err != nil {
+		if err := sources.Scan(db.StrictDests(&id, &source)...); err != nil {
 			return announce{}, err
 		}
 		if latest == "" {

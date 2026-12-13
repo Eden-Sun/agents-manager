@@ -140,7 +140,7 @@ func (t *Tracker) SettleFalseBlocked(ctx context.Context, run db.Run) (bool, err
 			}
 			defer rows.Close()
 			if rows.Next() {
-				if err := rows.Scan(&since); err != nil {
+				if err := rows.Scan(db.StrictDests(&since)...); err != nil {
 					return err
 				}
 			}

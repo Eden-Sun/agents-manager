@@ -144,7 +144,7 @@ func scalar[T any](ctx context.Context, q db.CoreConn, query string, args ...any
 	if !rows.Next() {
 		return out, false, rows.Err()
 	}
-	if err := rows.Scan(&out); err != nil {
+	if err := rows.Scan(db.StrictDests(&out)...); err != nil {
 		return out, false, err
 	}
 	return out, true, rows.Err()

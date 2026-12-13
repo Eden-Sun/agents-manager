@@ -57,7 +57,7 @@ func StuckCandidates(ctx context.Context, store *db.CoreStore, now time.Time, af
 		defer rows.Close()
 		for rows.Next() {
 			var c Stuck
-			if err := rows.Scan(&c.BotID, &c.RunID, &c.PaneID, &c.TurnID, &c.WaitedSecs); err != nil {
+			if err := rows.Scan(db.StrictDests(&c.BotID, &c.RunID, &c.PaneID, &c.TurnID, &c.WaitedSecs)...); err != nil {
 				return err
 			}
 			out = append(out, c)

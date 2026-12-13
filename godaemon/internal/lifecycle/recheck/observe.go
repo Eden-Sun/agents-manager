@@ -297,7 +297,7 @@ func queryRow(ctx context.Context, q db.CoreConn, stmt string, args []any, dest 
 		}
 		return sql.ErrNoRows
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return err
 	}
 	return rows.Close()

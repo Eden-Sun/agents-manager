@@ -29,7 +29,7 @@ func (s *Service) fetchTurn(ctx context.Context, turn ports.TurnID) (status, del
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&status, &deliv, &run)
+		return rows.Scan(db.StrictDests(&status, &deliv, &run)...)
 	})
 	return
 }

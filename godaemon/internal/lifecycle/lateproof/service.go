@@ -107,7 +107,7 @@ func (s *Service) SweepAt(ctx context.Context, wall string, mono ports.MonoTime)
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			active[id] = true

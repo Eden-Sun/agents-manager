@@ -80,7 +80,7 @@ func (t *Tracker) Observe(ctx context.Context, client Client, st stamp, turn por
 			}
 			defer rows.Close()
 			if rows.Next() {
-				return rows.Scan(&since)
+				return rows.Scan(db.StrictDests(&since)...)
 			}
 			return rows.Err()
 		})

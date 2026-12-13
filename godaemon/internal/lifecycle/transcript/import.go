@@ -269,7 +269,7 @@ func runUserPrompts(ctx context.Context, q db.CoreConn, runID string) ([]priorPr
 	var out []priorPrompt
 	for rows.Next() {
 		var p priorPrompt
-		if err := rows.Scan(&p.turnID, &p.content); err != nil {
+		if err := rows.Scan(db.StrictDests(&p.turnID, &p.content)...); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -312,7 +312,7 @@ func assistantRows(ctx context.Context, q db.CoreConn, turnID string) ([]userRow
 	var out []userRow
 	for rows.Next() {
 		var r userRow
-		if err := rows.Scan(&r.ID, &r.Content, &r.Source); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.ID, &r.Content, &r.Source)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -329,7 +329,7 @@ func unboundTurns(ctx context.Context, q db.CoreConn, runID string) ([]unboundTu
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -364,7 +364,7 @@ func userMessages(ctx context.Context, q db.CoreConn, turnID string) ([]userRow,
 	var out []userRow
 	for rows.Next() {
 		var r userRow
-		if err := rows.Scan(&r.ID, &r.Content, &r.Source); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.ID, &r.Content, &r.Source)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -382,7 +382,7 @@ func orphanUsers(ctx context.Context, q db.CoreConn, conv, since string) ([]user
 	var out []userRow
 	for rows.Next() {
 		var r userRow
-		if err := rows.Scan(&r.ID, &r.Content, &r.Source); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.ID, &r.Content, &r.Source)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

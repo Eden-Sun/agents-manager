@@ -202,7 +202,7 @@ func (s *Service) NoteCleared(ctx context.Context, botID string) error {
 		}
 		for rows.Next() {
 			var c candidate
-			if err := rows.Scan(&c.id, &c.at, &c.matched); err != nil {
+			if err := rows.Scan(db.StrictDests(&c.id, &c.at, &c.matched)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -235,7 +235,7 @@ func countSince(ctx context.Context, q db.CoreConn, cutoff string) (int64, error
 	defer rows.Close()
 	var n int64
 	if rows.Next() {
-		if err := rows.Scan(&n); err != nil {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 			return 0, err
 		}
 	}
@@ -328,7 +328,7 @@ func countWhere(ctx context.Context, store *db.CoreStore, stmt string, args ...a
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&n); err != nil {
+			if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 				return err
 			}
 		}

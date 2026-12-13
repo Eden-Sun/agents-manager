@@ -54,7 +54,7 @@ func (t *Tracker) lastTurn(ctx context.Context, run string) (*lastTurn, error) {
 		}
 		var l lastTurn
 		var interrupted int64
-		if err := rows.Scan(&l.id, &l.status, &l.completedAt, &l.nativeTurn, &interrupted); err != nil {
+		if err := rows.Scan(db.StrictDests(&l.id, &l.status, &l.completedAt, &l.nativeTurn, &interrupted)...); err != nil {
 			return err
 		}
 		l.interrupted = interrupted != 0
