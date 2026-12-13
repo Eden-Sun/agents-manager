@@ -1633,7 +1633,7 @@ max_concurrent = 1
   `job-<pid>-<ms>/`，冷編譯、結束就刪，stderr 都會講。整體上限 `timeout_secs` 仍包住這段等待。拿到池裡某份前有等過時，stderr 印「等了 N 秒拿到共用遠端 target（shared-N）」（沒等就不印；跟名額那層的「排到遠端名額…等了 N 秒」是兩件事）。
 - 同步、算 hash 的是**工作區根**（issue #177），不是呼叫時的 cwd：像 cargo 一樣往上找最近一層宣告 `[workspace]` 的
   `Cargo.toml`（沒有工作區就用最近的套件根；完全不在 cargo 專案裡才是 cwd 本身），遠端 cargo 再 `cd` 到同一個相對子目錄。
-  所以 `cd daemon && cargo check` 與在根目錄呼叫共用同一份 `shared/`，遠端有根的 `Cargo.lock`／`[profile]`／`.cargo/config.toml`，
+  所以在子目錄裡呼叫與在根目錄呼叫共用同一份 `shared/`，遠端有根的 `Cargo.lock`／`[profile]`／`.cargo/config.toml`，
   不會重新解析依賴。
 - 每次呼叫先開一條守門 ssh 拿鎖，再 rsync、再跑 cargo；守門讀 stdin 等到 EOF 才清理，所以 helper 成功、失敗、
   被 Ctrl-C／SIGTERM／kill -9 都會清（遠端還在跑的 cargo 按 process group 收掉，`job-*` 刪掉，`shared` 解鎖）。
@@ -2136,7 +2136,7 @@ env 前綴跟登入是同一段程式算出來的——少帶 `CLAUDE_CONFIG_DIR
 登入／登出重驗改變身份快取時推標準 `host_changed` 主機快照（含 `name` 與更新後的 `identities`）；前端收到只帶 `host` 的舊版通知時重讀 `/api/state`。
 
 ### `POST /api/hosts/{name}/kinds/{kind}/prelogin-update`（#2316）
-登入前更新：那台那個 kind 沒在用（見 SPEC §6.9）且落後時，先更新到上游目標版再開登入。`kind` 限 `claude`／`codex`／`grok`／`agy`。只給 User（一般 Bot 與 AGM role Bot 均 → 403 `user_only`；`bot_scope_matrix` 登記為 Forbidden）。
+登入前更新：那台那個 kind 沒在用（見 SPEC §6.9）且落後時，先更新到上游目標版再開登入。`kind` 限 `claude`／`codex`／`grok`／`agy`。只給 User（一般 Bot 與 AGM role Bot 均 → 403 `user_only`；`internal/auth/policy_table.go` 登記為 `policyUserOnly`）。
 `200`（任何結果都是 200，登入由呼叫端照常接著開）：
 ```json
 {"host":"local","kind":"grok","state":"updated","from":"1.0.92","to":"1.0.104","reason":"已更新到 1.0.104，開始登入"}
@@ -2659,7 +2659,7 @@ issue #719 階段 2，SPEC §16.7。**只讀**：只由 daemon 快取的 `hosts[
 - 404：不認得的主機。409 `{"error":"conflict","reason":"baseline_unknown","host"}`：還沒量過，或上一趟探測沒跑完（`issues: null`）。503 `{"reason":"baseline_manifest_invalid"}`：宣告檔讀不懂（只會是沒跑過測試的 build）。
 
 ### 12.6c 一致性備份、補齊與還原 `GET /api/hosts/{name}/baseline/backups`、`POST /api/hosts/{name}/baseline/apply`、`POST /api/hosts/{name}/baseline/restore`
-issue #719 階段 3a／3b，SPEC §16.7。三條都只給使用者（Bot、AGM role → 403 `user_only`；`bot_scope_matrix` 為 Forbidden）。`GET backups` 唯讀列出可還原備份；`apply` 只做 dry-run 計畫（§12.6a）裡的 `merge_key`、只補不蓋，寫之前在**那台主機上**備份；`restore` 會寫回或刪除檔案。網頁主機面板有「補齊 N 項」與「查看備份／還原」按鈕，兩者各自二次確認；列舉與還原不受 `[host_baseline.sync]` 限制。
+issue #719 階段 3a／3b，SPEC §16.7。三條都只給使用者（Bot、AGM role → 403 `user_only`；`internal/auth/policy_table.go` 為 `policyUserOnly`）。`GET backups` 唯讀列出可還原備份；`apply` 只做 dry-run 計畫（§12.6a）裡的 `merge_key`、只補不蓋，寫之前在**那台主機上**備份；`restore` 會寫回或刪除檔案。網頁主機面板有「補齊 N 項」與「查看備份／還原」按鈕，兩者各自二次確認；列舉與還原不受 `[host_baseline.sync]` 限制。
 
 **列舉備份** `GET /api/hosts/{name}/baseline/backups`：主機端只讀備份目錄與 manifest，不讀備份內容、不寫入／刪除／touch。回應僅含固定格式 `backup_id`、由 ID 轉出的 UTC `created_at`、allowlist 內檔名與還原動作，以及略過數；不含主機路徑、檔案內容或主機端錯誤字串。壞 manifest、symlink、無法安全還原的備份會略過並計入 `skipped`。
 - Bot／AGM role → 403 `user_only`；404 不認得的主機；409 `host_superseded`；503 `backup_list_failed`（固定錯誤碼，不包含主機端輸出）。
@@ -3623,7 +3623,7 @@ WS 事件（耐久、只帶 id，網頁自己重抓）：
 
 ### Session 血統（issue #1943 子票 A＋B1）
 
-按專案、模組線（`line`）記 CLI session 的帳本（表 `lineage_sessions`、`lineage_claims`，SCHEMA 101；實作 `crates/am-base/src/db/lineage.rs`、`daemon/src/session_lineage.rs`）。只記帳：不開 session、不碰 pane；派工挑線與 since-diff 注入是後續子票。`lineage_sessions` 每列 `{id, project_id, line, role, kind, session_id, parent_session_id, context_tokens, last_api_at, head_sha, state, summary, created_at, updated_at}`：`role` 是 `worker`／`thinker`（預設 `worker`），`kind` 只收 `codex`（預設；表上有 CHECK，血統只管 codex），`state` 是 `checkpoint`／`active`／`retired`。同一 `(project_id, line)` 最多一顆 `checkpoint`（部分唯一索引）；同一專案同一個 `session_id` 只有一列。`lineage_claims` 每列 `{id, project_id, line, mode, holder_bot_id, base_session_id, base_head_sha, backup_session_id, work_session_id, state, created_at, updated_at}`：`mode` 是 `resume`／`fork`，`state` 是 `open`／`advanced`／`abandoned`；同一 `(project_id, line)` 最多一筆 `mode='resume' AND state='open'`（部分唯一索引），`fork` 可多筆並存。
+按專案、模組線（`line`）記 CLI session 的帳本（表 `lineage_sessions`、`lineage_claims`，SCHEMA 101；實作 `godaemon/internal/api/lineage/store.go`（含 `model.go`））。只記帳：不開 session、不碰 pane；派工挑線與 since-diff 注入是後續子票。`lineage_sessions` 每列 `{id, project_id, line, role, kind, session_id, parent_session_id, context_tokens, last_api_at, head_sha, state, summary, created_at, updated_at}`：`role` 是 `worker`／`thinker`（預設 `worker`），`kind` 只收 `codex`（預設；表上有 CHECK，血統只管 codex），`state` 是 `checkpoint`／`active`／`retired`。同一 `(project_id, line)` 最多一顆 `checkpoint`（部分唯一索引）；同一專案同一個 `session_id` 只有一列。`lineage_claims` 每列 `{id, project_id, line, mode, holder_bot_id, base_session_id, base_head_sha, backup_session_id, work_session_id, state, created_at, updated_at}`：`mode` 是 `resume`／`fork`，`state` 是 `open`／`advanced`／`abandoned`；同一 `(project_id, line)` 最多一筆 `mode='resume' AND state='open'`（部分唯一索引），`fork` 可多筆並存。
 
 - `GET /api/projects/{id}/lineage[?line=<線>&state=<狀態>]` → `{project_id, sessions:[…]}`，依線名排序，每條線檢查點排最前、其餘新的在前。User 或同專案 Bot（含 child）可讀。
 - `GET /api/projects/{id}/lineage/stats` → `{project_id, lines:[{line, checkpoint, open_claims_count, recent_claims, tokens:{input_tokens, cached_input_tokens, output_tokens, hit_ratio, saved_input_tokens, includes_parent}}]}`：列出專案各血統線統計，含檢查點 session（若無則為 `null`）、open claim 數、近期 claim 清單與快取節省統計。背景巡檢讀取 codex rollout 最後一筆 `total_token_usage` 寫回 `lineage_sessions`（覆寫，不累加），寫入前會扣掉祖先鏈已記的累計；若直接父 session 尚未記帳則照原值寫入並標記 `tokens_include_parent=1`（`stats` 回 `includes_parent: true`，且 `saved_input_tokens` 不計入該列以避免把父歷史重複算成省下的量）。User 或同專案 Bot（含 child）可讀。
