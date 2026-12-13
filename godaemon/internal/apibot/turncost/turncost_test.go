@@ -3,7 +3,6 @@ package turncost
 import (
 	"context"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -56,8 +55,6 @@ func decodeAny(t *testing.T, raw string) any {
 	}
 	return v
 }
-
-var rustContinuation = regexp.MustCompile(`\\\n\s*`)
 
 func TestTheSQLIsRustsVerbatimAndOnlyReads(t *testing.T) {
 	for name, stmt := range map[string]string{

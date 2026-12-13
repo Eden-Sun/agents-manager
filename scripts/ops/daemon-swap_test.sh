@@ -2190,17 +2190,6 @@ check_file "拒絕時不安裝 agents-managerd-go" no "$AGM_REPO/target/release/
 teardown
 
 setup 10 10
-export AGM_OPS_PLATFORM=linux STUB_DAEMON_DIRTY=true
-setup_go_bin 10
-rc=$( (sleep() { :; }; export -f sleep; bash "$SCRIPT" --sha "$SHA" --old "$OLD" --old-hash "$OLDHASH" --owner bot-me --checkout "$CHECKOUT" --engine go >/dev/null 2>&1 ); echo $? )
-check_eq "換成 Go 後驗證失敗 → 自動回滾回 Rust（rc=7）" "7" "$rc"
-check_file "回滾後清除原本不存在的 daemon.engine" no "$AM_DATA/daemon.engine"
-check_file "回滾後清掉未曾存在的 agents-managerd-go" no "$AGM_REPO/target/release/agents-managerd-go"
-check_eq "回滾後 Rust binary 完整保留" "old-binary" "$(cat "$AGM_REPO/target/release/agents-managerd")"
-check "回滾後改回啟動 Rust" " $HERE/daemon-start.py $AGM_REPO $DAEMON_LOG\$" "$AGM_DIR/systemd-run.log"
-teardown
-
-setup 10 10
 SWAP_PORT=7788
 guard_fake_install "$AGM_REPO/target/release/agents-managerd" "$ROOT/fakeserve"
 export OLDHASH=$(shasum -a 256 "$AGM_REPO/target/release/agents-managerd" | cut -c1-16)

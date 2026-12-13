@@ -1223,17 +1223,6 @@ func TestANotificationThatCannotBePushedIsNotMarkedAsSent(t *testing.T) {
 	}
 }
 
-func stripSQLComments(src string) string {
-	var keep []string
-	for _, line := range strings.Split(src, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--") {
-			continue
-		}
-		keep = append(keep, line)
-	}
-	return collapseSpace(strings.Join(keep, "\n"))
-}
-
 func TestPaneScanTiming(t *testing.T) {
 	t.Parallel()
 	if rescanInterval != 60*time.Second || claimWindow != 60*time.Second || unownedNotifyGrace != 60*time.Second {

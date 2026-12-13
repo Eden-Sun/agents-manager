@@ -4,4 +4,3 @@ scripts/ops/ci-watch-kick_test.sh	5
 scripts/ops/herdr-update-kick_test.sh	8
 scripts/ops/pane-gc_test.sh	3
 scripts/ops/release-triage-kick_test.sh	3
-scripts/sccache-wrapper_test.sh	11
