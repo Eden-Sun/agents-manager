@@ -160,3 +160,33 @@ func TestAStaleStatuslineReadingIsHeldUntilTheNumberChanges(t *testing.T) {
 	}
 	want(t, held, "23000", "context_window", "total_input_tokens")
 }
+
+func TestWaitingSubagentMarksConfirmationPendingAndIsKept(t *testing.T) {
+	payload := value(t, `{"agent_state":"working","tool_confirmation_pending":false,"subagents":[{"id":"s1","status":"running"},{"id":"s2","status":"waiting"}]}`)
+	if !HasWaitingSubagent(at(payload, "subagents")) {
+		t.Fatal("waiting subagent not detected")
+	}
+	raw, ok := StatusJSONFromStatusline(payload, nil, nil, 400_000)
+	if !ok {
+		t.Fatal("no status")
+	}
+	want(t, raw, `true`, "tool_confirmation_pending")
+	want(t, raw, `[{"id":"s1","status":"running"},{"id":"s2","status":"waiting"}]`, "subagents")
+	for rawSub, expect := range map[string]bool{
+		`[{"status":"running"}]`: false,
+		`[{"status":"WAITING"}]`: true,
+		`[{"status":" done "}]`:  false,
+		`[]`:                     false,
+		`"waiting"`:              false,
+		`[{"name":"x"}]`:         false,
+	} {
+		if got := HasWaitingSubagent(value(t, rawSub)); got != expect {
+			t.Fatalf("%s = %v, want %v", rawSub, got, expect)
+		}
+	}
+	raw, ok = StatusJSONFromStatusline(value(t, `{"agent_state":"idle","subagents":[{"status":"running"}]}`), nil, nil, 400_000)
+	if !ok {
+		t.Fatal("no status")
+	}
+	want(t, raw, `false`, "tool_confirmation_pending")
+}
