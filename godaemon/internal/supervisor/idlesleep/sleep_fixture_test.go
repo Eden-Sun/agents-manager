@@ -166,6 +166,7 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	s, closeDB := shadowStoreCloser(t)
+	t.Cleanup(func() { RetainRuns(nil) })
 	e := &env{t: t, s: s, close: closeDB, turns: &fakeTurns{s: s}, panes: &fakePanes{pids: map[string]int64{}}, probes: &fakeProbes{}, jobs: &fakeJobs{runs: map[string]uint32{}}}
 	e.d = Deps{
 		Store:      s,
