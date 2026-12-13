@@ -8,6 +8,7 @@ AGM="${AGM_BIN:-$DIR/bin/agm}"
 DF="${DF_BIN:-df}"
 GIT="${DISK_GC_GIT:-git}"
 CI_ROOT="${AGM_CI_ROOT:-$HOME/.cache/agents-manager/ci}"
+REMOTE_DAYS="${DISK_GC_REMOTE_CARGO_DAYS:-7}"
 INC_DAYS="${DISK_GC_INCREMENTAL_DAYS:-2}"
 POOL_HOURS="${DISK_GC_POOL_INCREMENTAL_HOURS:-6}"
 TARGET_DAYS="${DISK_GC_TARGET_DAYS:-7}"
@@ -17,7 +18,7 @@ DEPLOY="${AGM_DEPLOY_CHECKOUT:-$HOME/.cache/agents-manager/deploy-checkout}"
 KICK_DIR="${DISK_GC_KICK_DIR:-$DIR}"
 CI_CAP_MB="${DISK_GC_CI_TARGET_MB:-25600}"
 DEPLOY_CAP_MB="${DISK_GC_DEPLOY_TARGET_MB:-15360}"
-for v in INC_DAYS TARGET_DAYS POOL_HOURS ALERT_PCT ALERT_FREE_GB CI_CAP_MB DEPLOY_CAP_MB; do
+for v in REMOTE_DAYS INC_DAYS TARGET_DAYS POOL_HOURS ALERT_PCT ALERT_FREE_GB CI_CAP_MB DEPLOY_CAP_MB; do
   case "${!v}" in ''|*[!0-9]*) echo "disk-gc: ${v} 不是數字（${!v}）" >&2; exit 2 ;; esac
 done
 
@@ -76,6 +77,7 @@ if [ "$PROC_OK" != 1 ]; then
   log "讀不到 /proc，無法確認有沒有行程在用，這輪不刪任何東西"
   skip "沒有 /proc"
 else
+  RC="$HOME/.cache/agents-manager/remote-cargo"
   has_daemon() {
     local file
     for file in "$1"/release/agents-managerd{,-go}{,.bak*,.prev*}; do
@@ -84,7 +86,45 @@ else
     return 1
   }
 
+  if [ -e "$RC" ] || [ -L "$RC" ]; then
+    if safe_dir "$RC" && cd "$RC" 2>/dev/null; then
+      while IFS= read -r -d '' d; do
+        name="${d#./}"
+        if under "$CWDS" "$(phys "$RC/$name")" || under "$FDS" "$(phys "$RC/$name")"; then skip "remote-cargo/${name}（有行程在用）"; continue; fi
+        protected=0
+        for target in "$d"/target "$d"/shared*/target; do
+          if has_daemon "$target"; then protected=1; break; fi
+        done
+        if [ "$protected" = 1 ]; then skip "remote-cargo/$name (daemon)"; continue; fi
+        remove "./$name" || skip "remote-cargo/${name}（刪除失敗）"
+      done < <(find . -mindepth 1 -maxdepth 1 -type d -mmin +$((REMOTE_DAYS * 1440)) -print0 2>/dev/null)
+    else
+      skip "remote-cargo（路徑不符預期或含 symlink，整步放棄）"
+    fi
+  fi
 
+  if [ -d "$RC" ] && [ ! -L "$RC" ] && safe_dir "$RC" && cd "$RC" 2>/dev/null; then
+    for h in ./*/; do
+      h="${h%/}"; [ -d "$h" ] && [ ! -L "$h" ] || continue
+      for s in "$h"/shared*; do
+        [ -e "$s" ] || [ -L "$s" ] || continue
+        if [ -L "$s" ] || ! safe_dir "$RC/${s#./}"; then skip "remote-cargo/${s#./}（路徑不符預期或含 symlink）"; continue; fi
+        [ -d "$s" ] || continue
+        for pr in "$s"/target/*; do
+          [ -d "$pr" ] && [ ! -L "$pr" ] || continue
+          inc="$pr/incremental"
+          [ -d "$inc" ] && [ ! -L "$inc" ] || continue
+          while IFS= read -r -d '' x; do
+            name="${x#./}"
+            if under "$CWDS" "$(phys "$RC/$name")" || under "$FDS" "$(phys "$RC/$name")"; then skip "remote-cargo/${name}（有行程在用）"; continue; fi
+            recent=$(find "$x" -mmin -$((POOL_HOURS * 60)) -print -quit 2>/dev/null); rc=$?
+            if [ -n "$recent" ] || [ "$rc" -ne 0 ]; then continue; fi
+            remove "$x" || skip "remote-cargo/${name}（刪除失敗）"
+          done < <(find "$inc" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
+        done
+      done
+    done
+  fi
 
   gc_tree() {
     local tree="$1" kind="$2" prof inc profname
@@ -225,7 +265,7 @@ if [ -n "$line" ]; then
   case "$avail_kb$pct" in *[!0-9]*|'') log "df 輸出看不懂：$line"; exit 0 ;; esac
   free_gb=$((avail_kb / 1048576))
   if [ "$pct" -ge "$ALERT_PCT" ] || [ "$free_gb" -lt "$ALERT_FREE_GB" ]; then
-    detail="${HOME} 所在磁碟使用率 ${pct}%、剩 ${free_gb} GB（門檻 ${ALERT_PCT}%／${ALERT_FREE_GB} GB）；這輪釋放 ${freed_mb} MB。到 agm-host 查各 worktree 的 target/"
+    detail="${HOME} 所在磁碟使用率 ${pct}%、剩 ${free_gb} GB（門檻 ${ALERT_PCT}%／${ALERT_FREE_GB} GB）；這輪釋放 ${freed_mb} MB。到 agm-host 查 ~/.cache/agents-manager/remote-cargo 與各 worktree 的 target/"
     log "ALERT disk_low：$detail"
     if [ -x "$AGM" ] || command -v "$AGM" >/dev/null 2>&1; then
       "$AGM" --compact ops-alert --source disk-gc --reason disk_low --detail "$detail" >> "$LOG" 2>&1 || log "推 ops-alert 失敗，只留在這份 log"

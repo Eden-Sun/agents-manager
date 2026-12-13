@@ -364,6 +364,8 @@ test_go_manual() {
     check_eq "手動退回後跑的是舊 Go（binary hash）" "$GO_OLD_HASH" "$(exe_hash)"
     check_eq "手動退回後選擇檔仍是 go" go "$(cat "$DATA/daemon.engine" 2>/dev/null)"
     health_sha "$AGM_E2E_OLD_SHA" && ok "手動退回後 daemon 回報舊 sha" || bad "手動退回後 daemon 沒有回報舊 sha"
+    check_eq "手動退回後 /api/healthz 200" 200 "$(go_api /api/healthz)"
+    check_eq "手動退回後 /api/session 200" 200 "$(go_api /api/session)"
     check_eq "手動退回後 bot 數量不變" "$BOTS_BEFORE" "$(bot_count)"
 }
 

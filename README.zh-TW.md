@@ -160,7 +160,7 @@ scripts/check.sh changed    # 只驗證相對於 origin/main 的改動
 | [`docs/API.md`](docs/API.md) | HTTP／WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI hook 回報機制 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 已定案的介面取捨 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包 macOS `.dmg` 與 Windows `.zip` |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包與安裝 daemon |
 | [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 安裝教學、手機連線、更新方式、限制與排錯 |
 
 ## 授權

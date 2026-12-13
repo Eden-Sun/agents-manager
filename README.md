@@ -160,7 +160,7 @@ See [`docs/FRONTEND.md`](docs/FRONTEND.md), [`docs/AGENT-VERIFY.md`](docs/AGENT-
 | [`docs/API.md`](docs/API.md) | HTTP / WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | How each CLI's hooks report replies |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | Settled interface trade-offs |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Packaging macOS `.dmg` and Windows `.zip` |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | Packaging and installing the daemon |
 | [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 setup, phone access, updates, limits, and troubleshooting |
 
 ## License

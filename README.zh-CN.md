@@ -161,7 +161,7 @@ scripts/check.sh changed    # 只验证相对于 origin/main 的改动
 | [`docs/API.md`](docs/API.md) | HTTP／WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI hook 回报机制 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 已定案的界面取舍 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包 macOS `.dmg` 和 Windows `.zip` |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | 打包与安装 daemon |
 | [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 安装教程、手机连接、更新方式、限制与排错 |
 
 ## 许可

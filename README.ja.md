@@ -161,7 +161,7 @@ scripts/check.sh changed    # origin/main との差分のみ検証
 | [`docs/API.md`](docs/API.md) | HTTP / WebSocket API |
 | [`docs/HOOK.md`](docs/HOOK.md) | 各 CLI の hook による応答通知 |
 | [`docs/UI-DECISIONS.md`](docs/UI-DECISIONS.md) | 確定済みの UI 設計判断 |
-| [`docs/PACKAGING.md`](docs/PACKAGING.md) | macOS `.dmg` と Windows `.zip` のパッケージング |
+| [`docs/PACKAGING.md`](docs/PACKAGING.md) | daemon のパッケージングとインストール |
 | [`docs/README-windows.md`](docs/README-windows.md) | Windows 11 x64 のセットアップ手順、スマホ接続、更新、制限事項、トラブルシューティング |
 
 ## ライセンス

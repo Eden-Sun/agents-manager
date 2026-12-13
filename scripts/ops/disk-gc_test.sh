@@ -23,6 +23,7 @@ setup() {
   git -C "$REPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   cp "$HERE/disk-gc.sh" "$AGM_DIR/bin/disk-gc.sh"
   LOG="$AGM_DIR/disk-gc.log"; : > "$LOG"
+  RC="$HOME/.cache/agents-manager/remote-cargo"
   : > "$FIX/agm.log"
   cat > "$BIN/agm" <<STUB
 #!/bin/bash
@@ -58,8 +59,10 @@ run() { PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$RE
 if [ ! -r /proc/self/cwd ] && [ ! -L /proc/self/cwd ]; then
   echo "skip - 此環境沒有 /proc：刪除類案例略過（disk-gc.sh 在這裡不刪任何東西），只驗拒絕行為"
   setup
+  mkdir -p "$RC/oldproj/x"; echo x > "$RC/oldproj/x/f"; old "$RC/oldproj"
   mk_target "$REPO" yes
   equals "沒有 /proc：exit 0" "$(run)" "0"
+  exists "沒有 /proc：舊的 remote-cargo 目錄不刪" "$RC/oldproj"
   exists "沒有 /proc：主樹舊的 incremental 不刪" "$REPO/target/debug/incremental/oldcrate-aaa"
   check  "沒有 /proc：log 記下原因" "沒有 /proc" "$LOG"
   teardown
@@ -67,6 +70,13 @@ if [ ! -r /proc/self/cwd ] && [ ! -L /proc/self/cwd ]; then
   [ "$FAIL" -eq 0 ]
   exit $?
 fi
+
+setup
+mkdir -p "$RC/oldproj/x" "$RC/newproj/x"; echo x > "$RC/oldproj/x/f"; old "$RC/oldproj"
+equals "正常跑 exit 0" "$(run)" "0"
+gone   "舊的 remote-cargo 目錄被刪" "$RC/oldproj"
+exists "新的 remote-cargo 目錄留著" "$RC/newproj"
+teardown
 
 setup
 WT="$REPO/.claude/worktrees/wt1"; mkdir -p "$WT"; mk_target "$WT"
@@ -133,7 +143,14 @@ exists "有行程在用的 worktree：舊 incremental 也不動" "$BUSY/target/d
 check  "log 記下跳過的原因" "有行程的 cwd 在底下" "$LOG"
 teardown
 
-
+setup
+mkdir -p "$ROOT/elsewhere/oldproj"; old "$ROOT/elsewhere/oldproj"
+ln -s "$ROOT/elsewhere" "$RC"
+equals "exit 0" "$(run)" "0"
+exists "symlink 指到的目錄裡的東西沒被刪" "$ROOT/elsewhere/oldproj"
+exists "symlink 本身還在" "$RC"
+check  "log 記下拒絕" "remote-cargo（路徑不符預期" "$LOG"
+teardown
 
 setup
 mkdir -p "$ROOT/outside"; mk_target "$ROOT/outside" yes
@@ -202,6 +219,53 @@ gone   "git 失敗時 .claude/worktrees 照舊掃" "$WT2/target/debug/incrementa
 check  "log 記下 worktree list 失敗" "worktree list 失敗" "$LOG"
 teardown
 
+age_tree() {
+  local f
+  while IFS= read -r f; do old "$f"; done < <(find "$1")
+}
+setup
+POOL="$RC/hashA/shared/target/debug"
+mkdir -p "$POOL/incremental/oldcrate-aaa/s1" "$POOL/incremental/newcrate-bbb" "$POOL/incremental/mixed-ccc/s1" "$POOL/deps" "$RC/hashA/shared/target/release/incremental/oldrel-ddd"
+echo x > "$POOL/incremental/oldcrate-aaa/s1/f"; echo x > "$POOL/incremental/newcrate-bbb/f"; echo x > "$POOL/incremental/mixed-ccc/s1/f"; echo x > "$POOL/deps/libold.rlib"
+echo x > "$RC/hashA/shared/target/release/incremental/oldrel-ddd/f"
+age_tree "$POOL/incremental/oldcrate-aaa"; age_tree "$POOL/deps"; age_tree "$RC/hashA/shared/target/release/incremental/oldrel-ddd"
+age_tree "$POOL/incremental/mixed-ccc"; echo y > "$POOL/incremental/mixed-ccc/s1/fresh"
+mkdir -p "$ROOT/outside-crate"; echo x > "$ROOT/outside-crate/f"; age_tree "$ROOT/outside-crate"
+ln -s "$ROOT/outside-crate" "$POOL/incremental/linkcrate-eee"
+equals "exit 0" "$(run)" "0"
+gone   "熱池：整棵舊的 crate 目錄被刪" "$POOL/incremental/oldcrate-aaa"
+exists "熱池：新的 crate 目錄留著" "$POOL/incremental/newcrate-bbb"
+exists "熱池：裡面有近期檔的 crate 目錄留著（目錄本身舊）" "$POOL/incremental/mixed-ccc"
+exists "熱池：deps 不刪" "$POOL/deps/libold.rlib"
+gone   "熱池：release profile 的舊 crate 也刪" "$RC/hashA/shared/target/release/incremental/oldrel-ddd"
+exists "熱池：shared 與 target 本身留著" "$POOL"
+exists "熱池：symlink crate 本身留著" "$POOL/incremental/linkcrate-eee"
+exists "熱池：symlink 指到的目錄沒被刪" "$ROOT/outside-crate/f"
+teardown
+
+setup
+POOL="$RC/hashB/shared/target/debug"
+mkdir -p "$POOL/incremental/busycrate-fff" "$POOL/incremental/idle-ggg"
+echo x > "$POOL/incremental/busycrate-fff/f"; echo x > "$POOL/incremental/idle-ggg/f"
+age_tree "$POOL/incremental/busycrate-fff"; age_tree "$POOL/incremental/idle-ggg"
+( cd "$POOL/incremental/busycrate-fff" && exec sleep 30 ) >/dev/null 2>&1 & SLEEPERS="$SLEEPERS $!"
+BUSYPOOL=$!
+for _ in $(seq 1 2000); do [ "$(readlink "/proc/$BUSYPOOL/cwd" 2>/dev/null)" = "$(cd "$POOL/incremental/busycrate-fff" && pwd -P)" ] && break; done
+equals "exit 0" "$(run)" "0"
+exists "熱池：有行程在用的舊 crate 目錄不動" "$POOL/incremental/busycrate-fff/f"
+gone   "熱池：沒人用的舊 crate 目錄照刪" "$POOL/incremental/idle-ggg"
+check  "熱池：log 記下跳過的原因" "有行程在用" "$LOG"
+teardown
+
+setup
+mkdir -p "$ROOT/elsewhere-pool/target/debug/incremental/oldx-hhh"; echo x > "$ROOT/elsewhere-pool/target/debug/incremental/oldx-hhh/f"
+age_tree "$ROOT/elsewhere-pool"
+mkdir -p "$RC/hashC"; ln -s "$ROOT/elsewhere-pool" "$RC/hashC/shared"
+equals "exit 0" "$(run)" "0"
+exists "熱池 shared 是 symlink：指到的目錄不被刪" "$ROOT/elsewhere-pool/target/debug/incremental/oldx-hhh/f"
+check  "熱池 shared 是 symlink：log 記下拒絕" "路徑不符預期" "$LOG"
+teardown
+
 setup
 echo 90 > "$FIX/pct"
 equals "90% exit 0" "$(run)" "0"
@@ -222,15 +286,18 @@ setup
 CIT="$HOME/.cache/agents-manager/ci/repo/target"
 DT="$HOME/.cache/agents-manager/deploy-checkout/target"
 WT="$REPO/.claude/worktrees/release/target"
+RT="$RC/archive/shared/target"
 blob "$CIT/release/agents-managerd" 1500
 blob "$DT/release/agents-managerd-go" 1500
 blob "$WT/release/agents-managerd.bak-old" 1
+blob "$RT/release/agents-managerd-go.prev-old" 1
 mkdir -p "$WT/debug/.fingerprint"
-old "$WT/debug/.fingerprint"
+old "$WT/debug/.fingerprint" "$RC/archive"
 equals "daemon retention" "$(run_cap)" "0"
 exists "CI Rust" "$CIT/release/agents-managerd"
 exists "deploy Go" "$DT/release/agents-managerd-go"
 exists "worktree backup" "$WT/release/agents-managerd.bak-old"
+exists "pool previous" "$RT/release/agents-managerd-go.prev-old"
 teardown
 
 setup
