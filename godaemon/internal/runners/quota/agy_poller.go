@@ -252,7 +252,10 @@ func (d AgyDeps) RefreshFenced(ctx context.Context, host string) (*ports.HostFen
 }
 
 func (d AgyDeps) RefreshAgy(ctx context.Context, host string) (bool, error) {
-	_, ok, fail := d.RefreshFenced(ctx, host)
+	fence, ok, fail := d.RefreshFenced(ctx, host)
+	if fail == nil && fence != nil {
+		d.clearBackoff(ctx, host, *fence)
+	}
 	d.RefreshIdentities(ctx, host)
 	if fail != nil {
 		return false, fail.Err
@@ -434,7 +437,7 @@ func (d AgyDeps) PollOnce(ctx context.Context, hosts []string) {
 		case err != nil && errors.Is(err, tools.ErrSuperseded):
 			slog.Info("agy quota refresh superseded by a host reconnect or a newer detection; retrying on the next poll", "host", host, "error", err)
 		case err != nil:
-			slog.Warn("agy quota refresh failed; keeping the last reading", "host", host, "error", err, "retry_in_s", int(AgyRetryAfterFailure.Seconds()))
+			slog.Warn("agy quota refresh failed; keeping the last reading", "host", host, "error", err)
 		case got != nil && !*got:
 			slog.Debug("agy not installed; agy quota stays null", "host", host)
 		}
