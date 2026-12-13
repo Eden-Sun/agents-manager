@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	agystatusline "github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -29,6 +30,7 @@ type LiveState struct {
 	TaskCount               uint32
 	PendingInputCount       uint32
 	ToolConfirmationPending bool
+	SubagentWaiting         bool
 	ReportedAt              int64
 	InsertedAt              int64
 }
@@ -38,6 +40,7 @@ type Report struct {
 	TaskCount               uint32
 	PendingInputCount       uint32
 	ToolConfirmationPending bool
+	SubagentWaiting         bool
 	ReportedAt              *time.Time
 }
 
@@ -98,24 +101,25 @@ func FromStatusJSON(raw *string) (LiveState, bool) {
 		TaskCount:               count("task_count"),
 		PendingInputCount:       count("pending_input_count"),
 		ToolConfirmationPending: pending,
+		SubagentWaiting:         agystatusline.HasWaitingSubagent(v["subagents"]),
 		ReportedAt:              reported,
 	}, true
 }
 
 func (s LiveState) IsWaitingForInput() bool {
-	return s.AgentState == "idle" && !s.ToolConfirmationPending && s.PendingInputCount == 0 &&
+	return s.AgentState == "idle" && !s.ToolConfirmationPending && !s.SubagentWaiting && s.PendingInputCount == 0 &&
 		(s.InsertedAt == 0 || s.ReportedAt > s.InsertedAt)
 }
 
 func (s LiveState) IsBusy() bool {
-	if s.TaskCount > 0 || s.ToolConfirmationPending {
+	if s.TaskCount > 0 || s.ToolConfirmationPending || s.SubagentWaiting {
 		return true
 	}
 	return slices.Contains([]string{"working", "tool_use", "reviewing", "initializing", "authenticating"}, s.AgentState)
 }
 
 func (s LiveState) IsFullyIdle() bool {
-	return s.AgentState == "idle" && s.TaskCount == 0 && !s.ToolConfirmationPending
+	return s.AgentState == "idle" && s.TaskCount == 0 && !s.ToolConfirmationPending && !s.SubagentWaiting
 }
 
 type evidence struct {
@@ -244,7 +248,7 @@ func (t *Tracker) ClearStored(ctx context.Context, run ports.RunID) error {
 		return err
 	}
 	return t.exec(ctx, "UPDATE runs SET status_json = json_set(status_json, '$.agent_state', 'idle', '$.task_count', 0, '$.pending_input_count', 0,\n"+
-		"                                                '$.tool_confirmation_pending', json('false'))\n"+
+		"                                                '$.tool_confirmation_pending', json('false'), '$.subagents', json('[]'))\n"+
 		"          WHERE id = ? AND CASE WHEN json_valid(status_json) THEN json_extract(status_json, '$.agent_state') END IS NOT NULL", run)
 }
 
@@ -395,6 +399,7 @@ func (t *Tracker) NoteStatusline(run ports.RunID, r Report) bool {
 		TaskCount:               r.TaskCount,
 		PendingInputCount:       r.PendingInputCount,
 		ToolConfirmationPending: r.ToolConfirmationPending,
+		SubagentWaiting:         r.SubagentWaiting,
 		ReportedAt:              now,
 	}
 	if r.ReportedAt != nil {
@@ -444,7 +449,7 @@ func (t *Tracker) ApplyStatusline(ctx context.Context, run db.Run, r Report) (bo
 
 func (t *Tracker) ToolConfirmationPending(run ports.RunID) bool {
 	s, _ := t.LiveState(run)
-	return s.ToolConfirmationPending
+	return s.ToolConfirmationPending || s.SubagentWaiting
 }
 
 func (t *Tracker) Holds(run ports.RunID, turn ports.TurnID) bool {

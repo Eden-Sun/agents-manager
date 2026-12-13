@@ -545,3 +545,38 @@ func TestBlockedReasonFromAConfirmingStatusLineOnARunBlockedForAnotherReason(t *
 		t.Fatal("the run stays blocked")
 	}
 }
+
+func TestWaitingSubagentStatusLineMarksRunBlockedAndBack(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.agyTurn("t1", "say OK")
+	e.sql("UPDATE runs SET runtime_model = 'gemini-3.8-flash-medium', agent_status = 'idle' WHERE id = 'rg'")
+
+	waiting := agyStatePayload()
+	waiting["tool_confirmation_pending"] = false
+	waiting["agent_state"] = "working"
+	waiting["subagents"] = []any{map[string]any{"id": "s1", "status": "running"}, map[string]any{"id": "s2", "status": "waiting"}}
+	e.agyProcess(waiting)
+	if got := e.one("SELECT agent_status FROM runs WHERE id='rg'"); got != "blocked" {
+		t.Fatal("waiting subagent marks the run blocked (awaiting approval)", got)
+	}
+	if reason, ok := e.p.BlockedReasonOf("rg"); !ok || reason.Code != "agy_dialog" {
+		t.Fatal("waiting subagent reports the permission dialog reason", reason, ok)
+	}
+	if !e.p.AgyBusy.ToolConfirmationPending("rg") {
+		t.Fatal("waiting subagent counts as tool confirmation pending in the tracker")
+	}
+
+	cleared := maps.Clone(waiting)
+	cleared["agent_state"] = "idle"
+	cleared["task_count"] = 0
+	cleared["pending_input_count"] = 0
+	cleared["subagents"] = []any{map[string]any{"id": "s1", "status": "running"}}
+	e.agyProcess(cleared)
+	if got := e.one("SELECT agent_status FROM runs WHERE id='rg'"); got != "idle" {
+		t.Fatal("clearing the waiting subagent restores the previous status", got)
+	}
+	if _, ok := e.p.BlockedReasonOf("rg"); ok {
+		t.Fatal("the permission block is no longer reported")
+	}
+}

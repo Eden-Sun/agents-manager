@@ -177,6 +177,19 @@ func ModelSlugFromStatusline(payload any) (string, bool) {
 	return "", false
 }
 
+func HasWaitingSubagent(v any) bool {
+	list, ok := v.([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range list {
+		if s, ok := trimmed(first(asObject(item), "status")); ok && lowerASCII(s) == "waiting" {
+			return true
+		}
+	}
+	return false
+}
+
 func StatusJSONFromStatusline(payload any, prevStatusJSON, fallbackModel *string, fallbackWindow uint64) (string, bool) {
 	obj, ok := payload.(object)
 	if !ok {
@@ -201,7 +214,14 @@ func StatusJSONFromStatusline(payload any, prevStatusJSON, fallbackModel *string
 		out["agent_state"] = state
 	}
 	confirm, _ := first(obj, "tool_confirmation_pending", "toolConfirmationPending").(bool)
+	subagents := first(obj, "subagents")
+	if HasWaitingSubagent(subagents) {
+		confirm = true
+	}
 	out["tool_confirmation_pending"] = confirm
+	if list, ok := subagents.([]any); ok {
+		out["subagents"] = list
+	}
 	tasks, _ := asUint(first(obj, "task_count", "taskCount"))
 	out["task_count"] = uint32(tasks)
 	pending, _ := asUint(first(obj, "pending_input_count", "pendingInputCount"))

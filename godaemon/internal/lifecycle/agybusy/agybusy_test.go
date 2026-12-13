@@ -255,3 +255,26 @@ func TestRetainingRunsAlsoForgetsHeldInsertReasons(t *testing.T) {
 		t.Fatal("active run is kept")
 	}
 }
+
+func TestWaitingSubagentIsBusyAndConfirmationPending(t *testing.T) {
+	e := setup(t)
+	e.status(Report{AgentState: "idle", SubagentWaiting: true, ReportedAt: ptr(at(0))})
+	if !e.Holds("r", "a") {
+		t.Fatal("waiting subagent must hold the turn")
+	}
+	if !e.ToolConfirmationPending("r") {
+		t.Fatal("waiting subagent must count as confirmation pending")
+	}
+	state, ok := e.LiveState("r")
+	if !ok || !state.SubagentWaiting || state.IsFullyIdle() || state.IsWaitingForInput() {
+		t.Fatalf("live state %+v %v", state, ok)
+	}
+	stored, ok := FromStatusJSON(ptr(`{"agent_state":"idle","tool_confirmation_pending":false,"subagents":[{"status":"waiting"}]}`))
+	if !ok || !stored.SubagentWaiting || stored.IsBusy() != true || stored.IsFullyIdle() {
+		t.Fatalf("stored state %+v %v", stored, ok)
+	}
+	e.status(Report{AgentState: "idle", ReportedAt: ptr(at(1))})
+	if e.Holds("r", "a") || e.ToolConfirmationPending("r") {
+		t.Fatal("cleared waiting subagent must release the hold")
+	}
+}
