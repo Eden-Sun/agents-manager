@@ -6239,6 +6239,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 - 每個請求一行 `{"id":"<string>","method","params"}`，`id` **必須是字串**；回應 `{"id","result":{"type":…}}` 或 `{"id","error":{"code","message"}}`
   （`agent_not_found`、`workspace_not_found`、`pane_not_found`、`agent_not_ready`、`agent_blocked`、`invalid_request`）。
 - 一條連線一個請求，回應後伺服器關閉；`events.subscribe` 例外，先回 `subscription_started` 再持續推事件行。
+- daemon 讀 herdr 的每一行（socket 回應、`events.subscribe` 事件、relay、`terminal session observe`）上限 64 MiB；超過就當那條串流壞掉、整條關閉並記錄錯誤，不把半行當資料。
 - `pane.agent_status_changed` 訂閱必須帶 pane_id；一次 subscribe 可帶多個 filter。全域 `pane_updated` 不穩定反映 agent 狀態，不可當狀態來源。
 - `agent.start` 非同步（`launch_pending:true`），需 `agent.wait {until:[idle,done,blocked]}`。`agent.read` 的 `source`：`visible | recent | recent_unwrapped | detection`。
 - `session.snapshot` 回 `{version, protocol, workspaces, tabs, panes（含 agent、agent_status）}`；agent name 另以 `agent.list` 取。
