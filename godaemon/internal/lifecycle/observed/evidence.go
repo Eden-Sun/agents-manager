@@ -1,10 +1,14 @@
 package observed
 
 import (
+	"context"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudemode"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -87,6 +91,75 @@ func (t *Tracker) ClaudeIdleEvidence(run ports.RunID, screen *string, background
 		return EvidenceWorking
 	}
 	return EvidenceUnknown
+}
+
+func (t *Tracker) ScreenProvesIdle(ctx context.Context, run db.Run) bool {
+	if run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {
+		return false
+	}
+	client, err := t.d.Host.ClientFor(ctx, run)
+	if err != nil {
+		return false
+	}
+	read, err := client.Read(ctx, *run.PaneID, "recent_unwrapped", 160)
+	if err != nil {
+		return false
+	}
+	var background *uint32
+	if n, ok := t.d.Host.KnownBackgroundJobs(run.ID); ok {
+		background = &n
+	}
+	return t.ClaudeIdleEvidence(run.ID, &read.Text, background) == EvidenceIdle
+}
+
+func (t *Tracker) doneRowAbovePrompt(screen *string) bool {
+	if screen == nil {
+		return false
+	}
+	lines := rustLines(*screen)
+	tail := lines
+	if len(tail) > 18 {
+		tail = tail[len(tail)-18:]
+	}
+	status, _, ok := t.d.Screen.ComposerStatusRows(tail)
+	if !ok {
+		return false
+	}
+	for i := len(status) - 1; i >= 0; i-- {
+		row := strings.TrimSpace(status[i])
+		if row == "" {
+			continue
+		}
+		return isDoneRowText(row)
+	}
+	return false
+}
+
+func isDoneRowText(row string) bool {
+	at := strings.LastIndex(row, "· done ")
+	if at < 0 {
+		return false
+	}
+	rest := row[at+len("· done "):]
+	if len(rest) < 5 {
+		return false
+	}
+	for i := 0; i < 5; i++ {
+		if i == 2 {
+			if rest[i] != ':' {
+				return false
+			}
+			continue
+		}
+		if rest[i] < '0' || rest[i] > '9' {
+			return false
+		}
+	}
+	if !strings.Contains(row, " for ") {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(row)
+	return !unicode.IsLetter(first) && !unicode.IsNumber(first)
 }
 
 func (t *Tracker) forgetIdleSeen(run ports.RunID) {

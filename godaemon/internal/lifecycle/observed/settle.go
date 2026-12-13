@@ -64,6 +64,37 @@ func (t *Tracker) lastTurn(ctx context.Context, run string) (*lastTurn, error) {
 	return out, err
 }
 
+func (t *Tracker) resumedNoTurn(ctx context.Context, run db.Run) (bool, error) {
+	var out bool
+	err := t.d.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, `SELECT
+			EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider='claude'
+			  AND json_extract(e.body_json,'$.run_id')=?
+			  AND COALESCE(json_extract(e.body_json,'$.payload.hook_event_name'),'')='SessionStart'),
+			EXISTS(SELECT 1 FROM hook_events e WHERE e.bot_id=? AND e.provider='claude'
+			  AND json_extract(e.body_json,'$.run_id')=?
+			  AND e.received_at > COALESCE((SELECT MIN(e2.received_at) FROM hook_events e2 WHERE e2.bot_id=? AND e2.provider='claude'
+			    AND json_extract(e2.body_json,'$.run_id')=?
+			    AND COALESCE(json_extract(e2.body_json,'$.payload.hook_event_name'),'')='SessionStart'),'')
+			  AND COALESCE(json_extract(e.body_json,'$.payload.hook_event_name'),'') NOT IN ('SessionStart','StatusLine','Notification'))`,
+			run.BotID, run.ID, run.BotID, run.ID, run.BotID, run.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return rows.Err()
+		}
+		var started, active int64
+		if err := rows.Scan(db.StrictDests(&started, &active)...); err != nil {
+			return err
+		}
+		out = started != 0 && active == 0
+		return nil
+	})
+	return out, err
+}
+
 func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, error) {
 	if run.State != "running" || run.EndedAt != nil || run.AgentStatus != "working" {
 		t.forgetIdleSeen(run.ID)
@@ -81,23 +112,10 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 		return false, err
 	}
 	explicitEnd := last != nil && ((last.status == "completed" && last.nativeTurn != nil) || (last.status == "failed" && last.interrupted))
-	window := staleWorkingAfterSecs
-	if explicitEnd {
-		window = staleAfterExplicitEndSecs
-	}
-	cutoff := db.IsoIn(-window)
-	since, err := t.workingSince(ctx, run)
-	if err != nil || since == nil || !(*since < cutoff) {
-		return false, err
-	}
-	if last != nil {
-		switch last.status {
-		case "completed", "completed_fallback", "failed":
-		default:
-			return false, nil
-		}
-		if last.completedAt == nil || !(*last.completedAt < cutoff) {
-			return false, nil
+	resumed := false
+	if last == nil {
+		if resumed, err = t.resumedNoTurn(ctx, run); err != nil {
+			return false, err
 		}
 	}
 	turn, err := t.inFlight(ctx, run.ID)
@@ -135,7 +153,27 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 		t.forgetIdleSeen(run.ID)
 		return false, nil
 	}
-	if explicitEnd && !t.idleSeenBefore(run.ID, *since) {
+	fast := explicitEnd || resumed || t.doneRowAbovePrompt(screen)
+	window := staleWorkingAfterSecs
+	if fast {
+		window = staleAfterExplicitEndSecs
+	}
+	cutoff := db.IsoIn(-window)
+	since, err := t.workingSince(ctx, run)
+	if err != nil || since == nil || !(*since < cutoff) {
+		return false, err
+	}
+	if last != nil {
+		switch last.status {
+		case "completed", "completed_fallback", "failed":
+		default:
+			return false, nil
+		}
+		if last.completedAt == nil || !(*last.completedAt < cutoff) {
+			return false, nil
+		}
+	}
+	if fast && !t.idleSeenBefore(run.ID, *since) {
 		return false, nil
 	}
 	guard, ok := t.d.Locks.TryLockBot(run.BotID)

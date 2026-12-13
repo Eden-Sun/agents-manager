@@ -430,6 +430,117 @@ func TestABusyClaudeFooterBlocksTheSettleThroughTheRealScreenRules(t *testing.T)
 	eq(t, e.run("r").AgentStatus, "working", "status")
 }
 
+const stuckThinkingScreen = "❯ 看看狀態\n✻ Thinking…\n⏺ 短回覆。\n\n✻ Baked for 2m 13s · done 17:22\n────────\n❯ \n────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+
+const liveThinkingScreen = "❯ 看看狀態\n✽ Determining… (12s · ↓ 542 tokens)\n────────\n❯ \n────────\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt"
+
+func TestStuckThinkingScreenSettlesToIdleAfterTwoIdleReadings(t *testing.T) {
+	e := newEnv(t)
+	e.herdr.SetScreen("pane", stuckThinkingScreen)
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "working"})
+	e.counts.Record("r", 0)
+	tr := e.tracker()
+	ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || ok {
+		t.Fatalf("first reading settle = %v, %v", ok, err)
+	}
+	e.clock.Advance(3 * time.Second)
+	ok, err = tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || !ok {
+		t.Fatalf("second reading settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("r").AgentStatus, "idle", "status")
+}
+
+func TestLiveThinkingScreenStaysWorking(t *testing.T) {
+	e := newEnv(t)
+	e.herdr.SetScreen("pane", liveThinkingScreen)
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "working"})
+	e.counts.Record("r", 0)
+	tr := e.tracker()
+	for i := 0; i < 2; i++ {
+		ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
+		if err != nil || ok {
+			t.Fatalf("call %d settle = %v, %v", i, ok, err)
+		}
+		e.clock.Advance(3 * time.Second)
+	}
+	eq(t, e.run("r").AgentStatus, "working", "status")
+}
+
+func TestStuckScreenStaysWorkingWithEscFooterOrBackgroundJobs(t *testing.T) {
+	escScreen := strings.Replace(stuckThinkingScreen, "cycle)", "cycle) · esc to interrupt", 1)
+	for _, tc := range []struct {
+		name   string
+		screen string
+		jobs   uint32
+	}{
+		{"esc footer", escScreen, 0},
+		{"background jobs", stuckThinkingScreen, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.herdr.SetScreen("pane", tc.screen)
+			e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "working"})
+			e.counts.Record("r", tc.jobs)
+			tr := e.tracker()
+			ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
+			if err != nil || ok {
+				t.Fatalf("first settle = %v, %v", ok, err)
+			}
+			e.clock.Advance(3 * time.Second)
+			ok, err = tr.SettleStaleWorking(context.Background(), e.run("r"))
+			if err != nil || ok {
+				t.Fatalf("second settle = %v, %v", ok, err)
+			}
+			eq(t, e.run("r").AgentStatus, "working", "status")
+		})
+	}
+}
+
+func TestResumedRunWithoutTurnOrHookActivitySettlesQuickly(t *testing.T) {
+	e := newEnv(t)
+	since := time.Now().Add(-20 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z")
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('b2','p','rs','claude','h9','t')")
+	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,pane_id,herdr_session,started_at,host) VALUES ('rr','b2','running','working',?,'pane2','test','2020-01-01T00:00:00.000Z','local')", since)
+	e.exec("INSERT INTO hook_events (id,bot_id,provider,source,body_json,received_at,processed_at) VALUES ('hrr','b2','claude','http',?,'2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z')", `{"run_id":"rr","payload":{"hook_event_name":"SessionStart"}}`)
+	e.herdr.SetScreen("pane2", stuckThinkingScreen)
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane2", PaneID: "pane2", Status: "working"})
+	e.counts.Record("rr", 0)
+	tr := e.tracker()
+	ok, err := tr.SettleStaleWorking(context.Background(), e.run("rr"))
+	if err != nil || ok {
+		t.Fatalf("first reading settle = %v, %v", ok, err)
+	}
+	e.clock.Advance(3 * time.Second)
+	ok, err = tr.SettleStaleWorking(context.Background(), e.run("rr"))
+	if err != nil || !ok {
+		t.Fatalf("second reading settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("rr").AgentStatus, "idle", "status")
+}
+
+func TestResumedRunWithHookActivityAfterSessionStartDoesNotSettleQuickly(t *testing.T) {
+	e := newEnv(t)
+	since := time.Now().Add(-20 * time.Second).UTC().Format("2006-01-02T15:04:05.000Z")
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('b2','p','rs','claude','h9','t')")
+	e.exec("INSERT INTO runs (id,bot_id,state,agent_status,agent_status_since,pane_id,herdr_session,started_at,host) VALUES ('rn','b2','running','working',?,'pane3','test','2020-01-01T00:00:00.000Z','local')", since)
+	e.exec("INSERT INTO hook_events (id,bot_id,provider,source,body_json,received_at,processed_at) VALUES ('hrn1','b2','claude','http',?,'2020-01-01T00:00:00.000Z','2020-01-01T00:00:00.000Z')", `{"run_id":"rn","payload":{"hook_event_name":"SessionStart"}}`)
+	e.exec("INSERT INTO hook_events (id,bot_id,provider,source,body_json,received_at,processed_at) VALUES ('hrn2','b2','claude','http',?,'2020-01-01T00:01:00.000Z','2020-01-01T00:01:00.000Z')", `{"run_id":"rn","payload":{"hook_event_name":"PreToolUse"}}`)
+	e.herdr.SetScreen("pane3", "hello\n────────\n❯ \n────────\n  ⏵⏵ accept edits on")
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane3", PaneID: "pane3", Status: "working"})
+	e.counts.Record("rn", 0)
+	tr := e.tracker()
+	for i := 0; i < 2; i++ {
+		ok, err := tr.SettleStaleWorking(context.Background(), e.run("rn"))
+		if err != nil || ok {
+			t.Fatalf("call %d settle = %v, %v", i, ok, err)
+		}
+		e.clock.Advance(3 * time.Second)
+	}
+	eq(t, e.run("rn").AgentStatus, "working", "status")
+}
+
 func TestObservedHostForwardsBlockedReasonsAndChildAlerts(t *testing.T) {
 	e := newEnv(t)
 	h := NewObservedHost(ObservedDeps{Clients: e.clients, Sink: e.sink, Queue: e.rec, Background: e.counts,
