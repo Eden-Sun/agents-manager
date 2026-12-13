@@ -84,6 +84,14 @@ func GetRole(ctx context.Context, s *db.CoreStore, role Role) (*RoleRow, error) 
 	if err := s.Write(ctx, func(q db.CoreConn) error { return ensureRole(ctx, q, role) }); err != nil {
 		return nil, err
 	}
+	out, err := readRole(ctx, s, role)
+	if err == nil && out == nil {
+		err = fmt.Errorf("supervisor_roles row %s missing after insert", role.AsStr())
+	}
+	return out, err
+}
+
+func readRole(ctx context.Context, s *db.CoreStore, role Role) (*RoleRow, error) {
 	var out *RoleRow
 	err := s.Read(func(q db.CoreConn) error {
 		rows, err := q.QueryContext(ctx, selectRole, role.AsStr())
@@ -92,7 +100,7 @@ func GetRole(ctx context.Context, s *db.CoreStore, role Role) (*RoleRow, error) 
 		}
 		defer rows.Close()
 		if !rows.Next() {
-			return fmt.Errorf("supervisor_roles row %s missing after insert", role.AsStr())
+			return rows.Err()
 		}
 		out, err = scanStruct[RoleRow](rows)
 		return err
@@ -222,11 +230,11 @@ func RoleOfBot(ctx context.Context, s *db.CoreStore, botID string) (*Role, error
 		r := RolePatrol
 		return &r, nil
 	}
-	r, err := GetRole(ctx, s, RoleResponder)
+	r, err := readRole(ctx, s, RoleResponder)
 	if err != nil {
 		return nil, err
 	}
-	if r.BotID != nil && *r.BotID == botID {
+	if r != nil && r.BotID != nil && *r.BotID == botID {
 		resp := RoleResponder
 		return &resp, nil
 	}

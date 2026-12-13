@@ -62,6 +62,25 @@ func TestRoleOfBotNamesThePatrolAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestRoleOfBotOnAFreshDatabaseWritesNothing(t *testing.T) {
+	t.Parallel()
+	s, ctx := shadow(t)
+	got, err := RoleOfBot(ctx, s, "plain-bot")
+	if err != nil || got != nil {
+		t.Fatalf("RoleOfBot(plain) = %v, %v", got, err)
+	}
+	if n := one(t, s, "SELECT count(*) FROM supervisor_roles"); n != "0" {
+		t.Fatalf("a role lookup seeded %s supervisor_roles rows", n)
+	}
+	if err := SetRoleEnv(ctx, s, RoleResponder, "resp-bot", "p1", "/cwd"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = RoleOfBot(ctx, s, "resp-bot")
+	if err != nil || got == nil || *got != RoleResponder {
+		t.Fatalf("RoleOfBot(responder) after setup = %v, %v", got, err)
+	}
+}
+
 func TestSetRoleStatusKeepsWaitingSinceWhileWaitingAndClearsItAfter(t *testing.T) {
 	t.Parallel()
 	s, ctx := shadow(t)
