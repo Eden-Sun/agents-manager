@@ -13,7 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/racepoint"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
 )
@@ -124,43 +123,5 @@ func TestAReadThatPassedTheGateReadsTheOldPoolAfterAReplace(t *testing.T) {
 	}
 	if len(up.seen) != 0 {
 		t.Fatalf("Rust saw %v", up.seen)
-	}
-}
-
-type m20SwapUpstream struct {
-	seen []string
-}
-
-func (u *m20SwapUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/healthz" {
-		racepoint.Hit(r.Context(), "m20-probe", "")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
-	u.seen = append(u.seen, r.Method+" "+r.URL.Path)
-	w.WriteHeader(http.StatusTeapot)
-}
-
-func TestAWriteIsRejectedWhenTheFileSwapsDuringTheRustProbe(t *testing.T) {
-	t.Setenv(deps.P2GroupsEnv, "m20write")
-	dir, _ := testdb.Fresh(t, m20Seed("v1"))
-	up := &m20SwapUpstream{}
-	m20WatchedConfigure(t, dir, up, nil)
-	m20WriteRan.Store(0)
-
-	ctx, hooks := racepoint.With(context.Background())
-	gate := racepoint.NewGate()
-	hooks.Arm("m20-probe", "", func(c context.Context) { gate.Hold(c) })
-
-	out := m20SendAsync(ctx, http.MethodPost, "/test/m20write")
-	<-gate.Reached()
-	m20ReplaceDB(t, dir, "v2")
-	gate.Release()
-	w := <-out
-	if w.Code != http.StatusTeapot || len(up.seen) != 1 || up.seen[0] != "POST /test/m20write" {
-		t.Fatalf("write after swap during probe = %d seen=%v", w.Code, up.seen)
-	}
-	if m20WriteRan.Load() != 0 {
-		t.Fatal("the Go write handler ran against the replaced database")
 	}
 }

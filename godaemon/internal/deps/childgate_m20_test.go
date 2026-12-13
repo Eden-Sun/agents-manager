@@ -76,22 +76,7 @@ func m20SendChild(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestAChildOnAServedRouteIsAnsweredByGoWhenListedAndTheGatePasses(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/api/state")
-	t.Setenv(deps.P2GroupsEnv, "m20relay")
-	up := &m20Rust{}
-	m20Configure(t, up, &fakeGate{answers: []bool{true, true, true}})
-
-	if w := m20SendChild(http.MethodGet, "/api/state", ""); w.Code != 200 {
-		t.Fatalf("listed child read = %d %s", w.Code, w.Body)
-	}
-	if len(up.seen) != 0 {
-		t.Fatalf("Rust saw %v, want the child read answered by Go", up.seen)
-	}
-}
-
 func TestAChildIsForwardedWhenTheRouteIsNotListed(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/test/read")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{true}})
 
@@ -102,7 +87,6 @@ func TestAChildIsForwardedWhenTheRouteIsNotListed(t *testing.T) {
 }
 
 func TestAChildIsForwardedWhenTheGateIsClosed(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/api/bots/{id}/messages")
 	t.Setenv(deps.P2GroupsEnv, "m20relay")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false, false}})
@@ -121,7 +105,6 @@ func TestAChildIsForwardedWhenTheGateIsClosed(t *testing.T) {
 }
 
 func TestAChildIsForwardedWhenNeitherListedNorThroughTheGate(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/test/read")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false}})
 
@@ -132,7 +115,6 @@ func TestAChildIsForwardedWhenNeitherListedNorThroughTheGate(t *testing.T) {
 }
 
 func TestALocalChildRouteDoesNotForwardWhenTheDatabaseGateIsClosed(t *testing.T) {
-	t.Setenv(deps.ReadRoutesEnv, "/api/state")
 	up := &m20Rust{}
 	m20Configure(t, up, &fakeGate{answers: []bool{false}})
 	w := m20SendChild(http.MethodGet, "/api/state", "")

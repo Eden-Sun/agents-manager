@@ -245,6 +245,7 @@ func TestAPaneHerdrNoLongerHasIsForgotten(t *testing.T) {
 func TestCloseClosesAnEmptyTabAfterThePane(t *testing.T) {
 	pe := newPaneEnv(t)
 	pe.pane("w1:p9", "shell")
+	pe.herdr.SetPane(ports.HerdrPaneInfo{ID: "w1:p9", WorkspaceID: "w1", TabID: "w1:t9"})
 	pe.exec("UPDATE panes SET workspace_id='w1', tab_id='w1:t9' WHERE pane_id='w1:p9'")
 	if _, err := pe.p.CloseTracked(context.Background(), "local", "w1:p9", true); err != nil {
 		t.Fatal(err)
@@ -387,6 +388,51 @@ func TestAZeroOrIncompletePanesFailsClosed(t *testing.T) {
 	}
 	if _, err := NewPanes(PaneDeps{}); !errors.Is(err, ErrNotReady) {
 		t.Fatal(err)
+	}
+}
+
+func TestCloseRefusesReusedPaneWhenWorkspaceOrTabMismatchesAndTriggersReconcile(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		workspace string
+		tab       string
+	}{
+		{name: "WorkspaceMismatch", workspace: "w2", tab: "w1:t1"},
+		{name: "TabMismatch", workspace: "w1", tab: "w1:t2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pe := newPaneEnv(t)
+			var reconciled []string
+			pe.p.deps.Reconcile = func(host string) { reconciled = append(reconciled, host) }
+			pe.pane("w1:p1", "shell")
+			pe.exec("UPDATE panes SET workspace_id='w1', tab_id='w1:t1' WHERE pane_id='w1:p1'")
+			pe.herdr.SetPane(ports.HerdrPaneInfo{ID: "w1:p1", WorkspaceID: tc.workspace, TabID: tc.tab})
+			pid := int64(500)
+			pe.herdr.shells["w1:p1"] = ports.HerdrPaneShell{ShellPID: &pid}
+			pe.probe.dump = "500 1 100 bash\n"
+
+			_, err := pe.p.CloseTracked(context.Background(), "local", "w1:p1", false)
+			lc := lcKind(t, err, ports.LcConflict)
+			if lc.Body["reason"] != "pane_reused" || lc.Body["pane_id"] != "w1:p1" || lc.Body["message"] == "" {
+				t.Fatalf("unexpected conflict body: %v", lc.Body)
+			}
+			_, err = pe.p.CloseTracked(context.Background(), "local", "w1:p1", true)
+			lc = lcKind(t, err, ports.LcConflict)
+			if lc.Body["reason"] != "pane_reused" {
+				t.Fatalf("confirmed close must still refuse reused pane: %v", lc.Body)
+			}
+			if pe.rows("w1:p1") != 1 {
+				t.Fatal("refused close keeps the row")
+			}
+			for _, c := range pe.herdr.CallsSnapshot() {
+				if c.Method == "pane.close" || c.Method == "pane.shell" {
+					t.Fatalf("unexpected herdr call on reused pane: %+v", c)
+				}
+			}
+			if !reflect.DeepEqual(reconciled, []string{"local", "local"}) {
+				t.Fatalf("reconciled=%v, want [local local]", reconciled)
+			}
+		})
 	}
 }
 
