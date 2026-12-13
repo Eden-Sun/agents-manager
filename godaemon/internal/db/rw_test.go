@@ -83,7 +83,7 @@ func TestRWDSNIsPinnedToImmediateTransactionsAndWAL(t *testing.T) {
 		"_txlock=immediate",
 		"busy_timeout(10000)",
 		"foreign_keys(1)",
-		"synchronous(FULL)",
+		"synchronous(NORMAL)",
 		"journal_mode(WAL)",
 		"mmap_size(1073741824)",
 	} {
@@ -115,7 +115,7 @@ func TestRWPoolHasOneConnectionWithTheWritePragmas(t *testing.T) {
 	want := map[string]string{
 		"foreign_keys": "1",
 		"busy_timeout": "10000",
-		"synchronous":  "2",
+		"synchronous":  "1",
 		"mmap_size":    "1073741824",
 		"journal_mode": "wal",
 	}

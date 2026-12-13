@@ -17,7 +17,7 @@ Go 遷移 P0 W2（#2346）。量測日期 2026-12-07。這份只講 SQLite 驅�
 版本：`modernc.org/sqlite v1.64.0`、`modernc.org/libc v1.80.1`（SQLite 3.54.1）。`libc` 要跟 `sqlite` 的 `go.mod` 寫的版本一致，不單獨升級。
 
 ```
-file:<路徑>?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_pragma=journal_mode(WAL)&_pragma=mmap_size(1073741824)
+file:<路徑>?_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=journal_mode(WAL)&_pragma=mmap_size(1073741824)
 ```
 
 - 連線池上限 8，migration 用另一個上限 1 的池跑完就關（同 `open_with`）。

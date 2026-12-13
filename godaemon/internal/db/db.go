@@ -31,7 +31,7 @@ func DSN(path string) (string, error) {
 		"?mode=ro" +
 		"&_pragma=busy_timeout(10000)" +
 		"&_pragma=foreign_keys(1)" +
-		"&_pragma=synchronous(FULL)" +
+		"&_pragma=synchronous(NORMAL)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=mmap_size(1073741824)" +
 		"&_pragma=query_only(1)", nil

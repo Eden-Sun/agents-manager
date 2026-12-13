@@ -33,7 +33,7 @@ func TestLiveOpenPublishesOneGuardedWriterAndReopensWithoutDDL(t *testing.T) {
 	if _, _, _, err := OpenLiveCore(dir); err == nil {
 		t.Fatal("second live writer")
 	}
-	for pragma, want := range map[string]string{"journal_mode": "wal", "busy_timeout": "10000", "synchronous": "2", "foreign_keys": "1", "user_version": fmt.Sprint(schemaguard.PinnedVersion)} {
+	for pragma, want := range map[string]string{"journal_mode": "wal", "busy_timeout": "10000", "synchronous": "1", "foreign_keys": "1", "user_version": fmt.Sprint(schemaguard.PinnedVersion)} {
 		var got string
 		if err := conn.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Fatalf("%s=%q want %q: %v", pragma, got, want, err)

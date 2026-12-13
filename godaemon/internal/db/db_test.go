@@ -186,7 +186,7 @@ func TestEveryPooledConnectionHasTheReadOnlyPragmas(t *testing.T) {
 		"query_only":   "1",
 		"foreign_keys": "1",
 		"busy_timeout": "10000",
-		"synchronous":  "2",
+		"synchronous":  "1",
 		"mmap_size":    "1073741824",
 		"journal_mode": "wal",
 	}
