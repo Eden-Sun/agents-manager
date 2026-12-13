@@ -78,6 +78,30 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 	}
 }
 
+func botAcceptsEdits(bot db.Bot) bool {
+	args := botArgs(bot)
+	for i, a := range args {
+		if a == "--permission-mode" && i+1 < len(args) && args[i+1] == "acceptEdits" {
+			return true
+		}
+		if a == "--permission-mode=acceptEdits" {
+			return true
+		}
+	}
+	return false
+}
+
+func withAcceptEditsMvAllow(settings map[string]any, bot db.Bot) {
+	if !botAcceptsEdits(bot) {
+		return
+	}
+	perms, ok := settings["permissions"].(map[string]any)
+	if !ok {
+		return
+	}
+	perms["allow"] = []any{"Bash(mv *)"}
+}
+
 func hooksOf(settings map[string]any) map[string]any {
 	hooks, ok := settings["hooks"].(map[string]any)
 	if !ok {
@@ -113,6 +137,7 @@ func remoteClaudeSettings(p RemoteHookPaths, bot db.Bot, timeZone string, interr
 	cmd := shellJoin([]string{p.HookSH, "claude", bot.ID, RemoteTokenSlot})
 	statusline := shellJoin([]string{p.HookSH, "statusline", bot.ID, RemoteTokenSlot})
 	settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+	withAcceptEditsMvAllow(settings, bot)
 	withKillGuard(settings, RemoteKillGuardCmd(p.KillGuard, "claude"))
 	if interrupt {
 		withInterruptHook(settings, cmd)

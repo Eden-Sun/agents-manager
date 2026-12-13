@@ -386,6 +386,29 @@ func TestClaudeSettings(t *testing.T) {
 	}
 }
 
+func TestAcceptEditsMvGetsAnAllowRule(t *testing.T) {
+	for _, argsJSON := range []string{`["--permission-mode","acceptEdits"]`, `["--permission-mode=acceptEdits"]`} {
+		bot := testBot("claude")
+		bot.ArgsJSON = argsJSON
+		if !botAcceptsEdits(bot) {
+			t.Fatalf("%s should read as acceptEdits", argsJSON)
+		}
+		v := remoteClaudeSettings(remotePaths("/k.sh"), bot, "Asia/Taipei", false)
+		equal(t, jsonAt(t, v, "permissions", "allow", 0), "Bash(mv *)")
+	}
+	for _, argsJSON := range []string{`[]`, `["--permission-mode","default"]`, `["--permission-mode"]`, `["--model","x"]`} {
+		bot := testBot("claude")
+		bot.ArgsJSON = argsJSON
+		if botAcceptsEdits(bot) {
+			t.Fatalf("%s should not read as acceptEdits", argsJSON)
+		}
+		v := remoteClaudeSettings(remotePaths("/k.sh"), bot, "Asia/Taipei", false)
+		if jsonAt(t, v, "permissions", "allow") != nil {
+			t.Fatalf("%s gained an allow rule: %v", argsJSON, jsonAt(t, v, "permissions", "allow"))
+		}
+	}
+}
+
 func remotePaths(killGuard string) RemoteHookPaths {
 	const dir = "/h/.config/agents-manager/bots/b"
 	return RemoteHookPaths{Dir: dir, HookSH: dir + "/hook.sh", Settings: dir + "/claude-settings.json", KillGuard: killGuard}
