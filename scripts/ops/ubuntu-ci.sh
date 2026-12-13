@@ -400,13 +400,13 @@ for part in ${PARTS}; do
     if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
         printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${log}"
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 || prc=$?
+            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 9>&- || prc=$?
         [ "${prc}" = 0 ] || bundle_failed=1
     fi
     if [ "${bundle_failed}" = 0 ]; then
         check_args=("${part}")
         timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 || prc=$?
+            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 9>&- || prc=$?
     fi
     part_secs=$((SECONDS - part_start))
     printf '\n==> [ubuntu-ci] %s rc=%s secs=%s\n' "${part}" "${prc}" "${part_secs}" >> "${log}"
