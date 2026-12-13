@@ -109,7 +109,7 @@ test('點一下開校正視窗：顯示距上次校正多久；輸入 Console �
     assert.equal(chip()!.tagName, 'BUTTON')
     assert.equal(document.querySelector('[data-k="api-balances-dialog"]'), null, '點之前沒有視窗')
     await click(chip()!)
-    assert.match(document.querySelector('[data-k="api-balances-anthropic-anchor-age"]')?.textContent ?? '', /距上次校正：13 天/)
+    assert.match(document.querySelector('[data-k="api-balances-anthropic"]')?.textContent ?? '', /\$23\.29/, '視窗標題列顯示目前估算餘額')
     const input = document.querySelector<HTMLInputElement>('[data-k="api-balances-anthropic-input"]')!
     const save = document.querySelector<HTMLButtonElement>('[data-k="api-balances-anthropic-save"]')!
     assert.equal(save.disabled, true, '沒填數字不能送')
@@ -182,7 +182,7 @@ test('估算成負數：膠囊顯示「需校正」而不是負的金額，視�
     assert.match(tip, /錨點已過舊/)
     assert.doesNotMatch(tip, /-\$?2\.12|\*\*/)
     await click(chip()!)
-    assert.match(document.querySelector('[data-k="api-balances-anthropic-stale-note"]')?.textContent ?? '', /估算出來是負的（\$-2\.12）.*校正/)
+    assert.equal(document.querySelector('[data-k="api-balances-anthropic"] .api-balances-now')?.textContent, '需校正', '負數估算在標題列顯示需校正')
     assert.doesNotMatch(document.querySelector('[data-k="api-balances-dialog"]')?.textContent ?? '', /\*\*/, '視窗文字沒有未渲染的 markdown')
   })
 })

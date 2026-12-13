@@ -1729,7 +1729,7 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 
 ## 統一 API 餘額校正視窗（2026-12-13）
 
-- **一個視窗列三家**：Anthropic、OpenAI、Gemini 的餘額晶片（額度列群組與額度選單列）點下去都開同一個 `ApiBalancesModal`，依序是 Anthropic、OpenAI、Gemini 三段；未啟用／無值的段落不畫。每段保留原本的狀態提示（估算負數的 stale 說明、Console 行、尚未設定的說明、金額不明的警示、額度用完的說明與帳單頁連結、距上次校正）與一組美元輸入加「校正」按鈕，各自呼叫原本的 balance-anchor 端點，成功後關窗並跳通知。Anthropic 段落保留「到 claude-api bot」按鈕。
+- **一個視窗列三家**：Anthropic、OpenAI、Gemini 的餘額晶片（額度列群組與額度選單列）點下去都開同一個 `ApiBalancesModal`，依序是 Anthropic、OpenAI、Gemini 三段；未啟用／無值的段落不畫。每段極簡：標題列（圖示＋名稱＋目前餘額 `$x.xx`／未設定／用完／需校正）、有狀況才出現的一行短警告（金額不明、額度用完的帳單頁連結）、inline 美元輸入加「校正」按鈕，各自呼叫原本的 balance-anchor 端點，成功後關窗並跳通知。Anthropic 段落保留「到 claude-api bot」按鈕。不再有錨點說明、Console 細節行或校正間隔等長段文字（晶片 tooltip 仍保留完整明細）。
 - **聚焦**：點哪個晶片就聚焦該家的輸入框（在 Modal 的初始聚焦之後再聚焦指定輸入）。
 - **不變**：晶片本身的金額／警告／tooltip／aria-label、選單列的「設定」短文字、端點與通知文案都不變；只是不再有三個各自的 Modal。測試：`components/apiBalancesModalDom.test.tsx`（三家同時列出、逐家校正送 PUT、聚焦、OpenAI 用完警示），舊的三支晶片 DOM 測試改指向統一視窗的 selector。
 

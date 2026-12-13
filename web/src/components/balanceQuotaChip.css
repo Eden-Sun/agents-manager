@@ -86,7 +86,7 @@ button.quota-balance {
 }
 
 .api-balances-section {
-  padding: 12px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--border);
 }
 .api-balances-section:first-child {
@@ -98,13 +98,21 @@ button.quota-balance {
   align-items: center;
   gap: 6px;
   font-weight: 600;
-  margin-bottom: 6px;
 }
-.api-balances-section .field {
+.api-balances-now {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.api-balances-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
   margin-top: 8px;
 }
-.api-balances-section .form-actions {
-  margin-top: 8px;
+.api-balances-row input {
+  flex: 1;
+  min-width: 0;
 }
 
 .quota-pop-api {

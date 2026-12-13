@@ -100,7 +100,7 @@ test('統一視窗一次列出三家，從任一晶片點開都能校正該家�
     assert.ok(document.querySelector('[data-k="api-balances-anthropic"]'), 'Anthropic 段落')
     assert.ok(document.querySelector('[data-k="api-balances-openai"]'), 'OpenAI 段落')
     assert.ok(document.querySelector('[data-k="api-balances-gemini"]'), 'Gemini 段落')
-    assert.match(document.querySelector('[data-k="api-balances-gemini"]')!.textContent ?? '', /目前餘額：\$18\.42/)
+    assert.equal(document.querySelector('[data-k="api-balances-gemini"] .api-balances-now')?.textContent, '$18.42')
     assert.equal(document.activeElement?.getAttribute('data-k'), 'api-balances-gemini-input', '點哪家就聚焦哪家的輸入框')
 
     await typeInto(document.querySelector<HTMLInputElement>('[data-k="api-balances-gemini-input"]')!, '30')
@@ -146,7 +146,7 @@ test('統一視窗在 OpenAI 餘額用完時顯示警告與帳單連結', async 
     await click(document.querySelector<HTMLElement>('[data-k="openai-balance"]')!)
     await settle()
     const note = document.querySelector<HTMLElement>('[data-k="api-balances-openai-exhausted-note"]')
-    assert.match(note?.textContent ?? '', /OpenAI 帳戶沒有餘額了/)
+    assert.match(document.querySelector('[data-k="api-balances-openai"]')?.textContent ?? '', /用完/)
     assert.ok(note?.querySelector('a[href="https://platform.openai.com/settings/organization/billing/"]'), '有帳單連結')
     assert.equal(document.querySelector('[data-k="api-balances-gemini"]'), null, '未啟用的 Gemini 不畫段落')
   } finally {
