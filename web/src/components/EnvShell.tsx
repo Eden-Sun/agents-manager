@@ -23,6 +23,7 @@ import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
 import { GeminiApiSettings } from './GeminiApiSettings'
+import { MuseApiSettings } from './MuseApiSettings'
 import { KindDisplayToggle } from './KindTag'
 import { KeepAwakeToggle } from './KeepAwakeToggle'
 import { LanguageToggle } from './LanguageToggle'
@@ -246,6 +247,8 @@ export function EnvShell() {
         >
           <h2 className="page-title">Claude API</h2>
           <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} />
+          <h2 className="page-title">Meta API（muse）</h2>
+          <MuseApiSettings />
         </section>
 
         <section
