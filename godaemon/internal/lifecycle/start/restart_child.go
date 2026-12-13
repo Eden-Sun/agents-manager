@@ -275,8 +275,8 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 		slog.Warn("child restart succeeded but its hand-off grace could not be cleared", "bot", botID, "error", err)
 	}
 	until := []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusDone, herdr.StatusBlocked}
-	if info, err := client.AgentWaitReady(bot.Kind, paneID, until, 60_000); err == nil {
-		ready := s.d.Effects.AfterStartResumeMenu(ctx, bot.Kind, runID, info.AgentStatus.Normalized(), fence)
+	if status, _, err := s.waitReady(ctx, *bot, runID, client, paneID, until); err == nil {
+		ready := s.d.Effects.AfterStartResumeMenu(ctx, bot.Kind, runID, status, fence)
 		s.d.Effects.SpawnBootVersionRead(ctx, client, fence, bot.Kind, botID, runID, paneID)
 		if ready != herdr.StatusUnknown {
 			if _, err := s.exec(ctx, sqlChildReadyStatus, string(ready), runID); err != nil {

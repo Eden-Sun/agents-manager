@@ -30,10 +30,11 @@ type Peers struct {
 	Compacting func() *compacting.Tracker
 	Reconcile  func() *reconcile.Runner
 
-	CodexHistory    func() codexrollout.CodexHistoryHost
-	TranscriptRoots func(bot db.Bot) transcriptread.Roots
-	PollerObserved  func() poller.Observed
-	DefaultHerdr    func() lcaux.DefaultSessionHerdr
+	CodexHistory     func() codexrollout.CodexHistoryHost
+	TranscriptRoots  func(bot db.Bot) transcriptread.Roots
+	PollerObserved   func() poller.Observed
+	ScreenProvesIdle func(ctx context.Context, run db.Run) bool
+	DefaultHerdr     func() lcaux.DefaultSessionHerdr
 
 	ChildDoneAfterCompletedTurn func(turn ports.TurnID)
 	ScheduleDeferredLive        func(bot ports.BotID)

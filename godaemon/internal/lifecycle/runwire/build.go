@@ -154,6 +154,13 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Nudges:      StartNudges{B: b},
 		Effects:     StartEffects{B: b},
 		API:         StartAPIBots{B: b},
+
+		ScreenProvesIdle: func(ctx context.Context, run db.Run) bool {
+			if b.Peers.ScreenProvesIdle == nil {
+				return false
+			}
+			return b.Peers.ScreenProvesIdle(ctx, run)
+		},
 		Jobs:        StartBackgroundJobs{B: b},
 		Intents:     StartIntents{B: b},
 		Holds:       StartHolds{B: b},
