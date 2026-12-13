@@ -120,7 +120,12 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	if fence.HostID != host {
 		return Detection{}, fmt.Errorf("host fence for `%s` cannot detect `%s`", fence.HostID, host)
 	}
-	out, err := execProbe(ctx, d.Exec, fence, ProbeSh)
+	disabled := d.disabledSet(ctx, host)
+	script := ProbeSh
+	if disabled != nil {
+		script = ProbeHeadExcept(disabled) + "{\n" + AliasSh + "} || :\n"
+	}
+	out, err := execProbe(ctx, d.Exec, fence, script)
 	if err != nil {
 		return Detection{}, err
 	}
@@ -139,7 +144,7 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	if !complete && known {
 		ht.retainAliases(cached)
 	}
-	ht.Identities = detectIdentities(ctx, d, host, fence, ht, cached.Identities)
+	ht.Identities = detectIdentities(ctx, d, host, fence, ht, cached.Identities, disabled)
 	if !d.Cache.publish(ctx, d.Auth, host, ht, fence, complete) {
 		return Detection{}, SupersededError{Host: host}
 	}
@@ -147,8 +152,11 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	return Detection{Tools: ht, ProbeOut: privateProbeOutput(out)}, nil
 }
 
-func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, ht HostTools, known map[string]IdentityInfo) map[string]IdentityInfo {
+func detectIdentities(ctx context.Context, d Deps, host string, fence ports.HostFence, ht HostTools, known map[string]IdentityInfo, disabled map[string]bool) map[string]IdentityInfo {
 	all := mergeIdentities(d.Config(ctx), host, ht.ShellIdentities, true, ht.UnsyncableAliases)
+	if len(disabled) > 0 {
+		all = slices.DeleteFunc(all, func(m SourcedIdentity) bool { return disabled[m.Identity.Kind] })
+	}
 	tools := ht.Tools
 	if len(all) == 0 {
 		return map[string]IdentityInfo{}
@@ -357,6 +365,9 @@ func RecheckIdentityLogin(ctx context.Context, d Deps, host, name string, fence 
 	}
 	idn, ok := d.identityForHostCached(ctx, host, name)
 	if !ok || !authCurrent(ctx, d.Auth, fence) {
+		return out
+	}
+	if d.Disabled != nil && d.Disabled(ctx, host, idn.Kind) {
 		return out
 	}
 	args := ClaudeLoginArgs

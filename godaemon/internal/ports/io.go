@@ -132,6 +132,12 @@ type ConfigSnapshot struct {
 	Codex                CodexConfig
 	Judge                JudgeConfig
 	ClaudeAPI            ClaudeAPIConfig
+	MuseAPI              MuseAPIConfig
+}
+
+type MuseAPIConfig struct {
+	Enabled bool
+	KeyFile string
 }
 
 type ConfigReader interface {

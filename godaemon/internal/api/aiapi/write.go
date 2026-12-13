@@ -20,6 +20,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/apicap"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 type useBody struct {
@@ -404,10 +405,64 @@ func putOpenAISettings(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, badReason(reason)
 	}
 	ctx, now := context.WithoutCancel(r.Context()), db.Now()
+	prevKey := ""
+	if prev, err := rt.stored(); err == nil {
+		prevKey = prev.OpenAIAPI.KeyFile
+	}
 	if err := rt.update(ctx, func(c *config.Config) { in.apply(&c.OpenAIAPI, now) }); err != nil {
 		return nil, err
 	}
+	if in.KeyFile != nil && strings.TrimSpace(*in.KeyFile) != prevKey {
+		creditwatch.Clear(creditwatch.ProviderOpenAI)
+	}
 	return rt.openAISettings(ctx)
+}
+
+type geminiBody struct {
+	_       struct{} `serde:"PutSettings"`
+	Enabled *bool    `json:"enabled" serde:"default"`
+	KeyFile *string  `json:"key_file" serde:"default"`
+}
+
+func (b geminiBody) problem() string {
+	if b.KeyFile != nil {
+		p := strings.TrimSpace(*b.KeyFile)
+		if p == "" || len(p) > 512 || strings.ContainsFunc(p, unicode.IsControl) || !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
+			return "invalid_key_file"
+		}
+	}
+	return ""
+}
+
+func (b geminiBody) apply(g *config.GeminiCfg) {
+	if b.Enabled != nil {
+		g.Enabled = *b.Enabled
+	}
+	if b.KeyFile != nil {
+		g.KeyFile = strings.TrimSpace(*b.KeyFile)
+	}
+}
+
+func putGeminiSettings(rt *Runtime, r *http.Request) (map[string]any, error) {
+	var in geminiBody
+	if err := readJSON(r, &in); err != nil {
+		return nil, err
+	}
+	if reason := in.problem(); reason != "" {
+		return nil, badReason(reason)
+	}
+	ctx := context.WithoutCancel(r.Context())
+	prevKey := ""
+	if prev, err := rt.stored(); err == nil {
+		prevKey = prev.GeminiAPI.KeyFile
+	}
+	if err := rt.update(ctx, func(c *config.Config) { in.apply(&c.GeminiAPI) }); err != nil {
+		return nil, err
+	}
+	if in.KeyFile != nil && strings.TrimSpace(*in.KeyFile) != prevKey {
+		creditwatch.Clear(creditwatch.ProviderGemini)
+	}
+	return rt.geminiSettings(ctx)
 }
 
 type anchorBody struct {
@@ -450,7 +505,11 @@ func putClaudeAnchor(rt *Runtime, r *http.Request) (map[string]any, error) {
 }
 
 func putOpenAIAnchor(rt *Runtime, r *http.Request) (map[string]any, error) {
-	return rt.putAnchor(r, func(c *config.Config, usd *float64, at *string) {
+	out, err := rt.putAnchor(r, func(c *config.Config, usd *float64, at *string) {
 		c.OpenAIAPI.BalanceAnchorUSD, c.OpenAIAPI.BalanceAnchorAt = usd, at
 	})
+	if err == nil {
+		creditwatch.Clear(creditwatch.ProviderOpenAI)
+	}
+	return out, err
 }

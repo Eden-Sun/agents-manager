@@ -142,6 +142,19 @@ test('codex：回合整則 401／refresh token 失效被記下（login_needed）
   assert.match(loginPromptText(p).detail, /1 顆 bot.*回合.*失敗/)
 })
 
+test('muse：跟 codex 一樣，探測未登入或回合登入失敗都有提示，kind 不對不算', () => {
+  const museBot = { id: 'bm', name: 'mu-ops', project_id: 'p-mac_builder', identity: 'mu1', kind: 'muse' as const }
+  const down = (over: Partial<IdentityStatus>) =>
+    base({ bots: [museBot], hosts: [{ name: 'mac_builder', connected: true, identity_status: { mu1: st({ kind: 'muse', name: 'mu1', ...over }) } }] })
+  const p = pendingLogins(down({ logged_in: false }))
+  assert.equal(p.length, 1)
+  assert.deepEqual({ identity: p[0].identity, via: p[0].via, bots: p[0].bots }, { identity: 'mu1', via: 'probe', bots: [{ id: 'bm', name: 'mu-ops' }] })
+  const turn = pendingLogins(down({ logged_in: null, login_needed: { since: 'TM', via: 'turn_auth_failure' } }))
+  assert.equal(turn[0].episode, 'TM')
+  const mismatch = base({ bots: [{ id: 'bm', name: 'mu-ops', project_id: 'p-mac_builder', identity: 'mu1', kind: 'codex' as const }], hosts: [{ name: 'mac_builder', connected: true, identity_status: { mu1: st({ kind: 'muse', name: 'mu1', logged_in: false }) } }] })
+  assert.deepEqual(pendingLogins(mismatch), [])
+})
+
 test('codex 身份登入成功（探測回已登入、記號清掉）：不再提示，關掉的紀錄清掉', () => {
   const codexBot = { id: 'bx', name: 'cx-ops', project_id: 'p-mac_builder', identity: 'cx1', kind: 'codex' as const }
   const dismissed = { [dismissKey('mac_builder', 'cx1')]: 'TX' }

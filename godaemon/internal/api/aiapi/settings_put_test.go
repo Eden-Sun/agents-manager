@@ -38,6 +38,7 @@ const (
 	claudeCapPath      = "/api/claude-api/cap"
 	claudeAnchorPath   = "/api/claude-api/balance-anchor"
 	openAISettingsPath = "/api/openai-api/settings"
+	geminiSettingsPath = "/api/gemini-api/settings"
 	openAIAnchorPath   = "/api/openai-api/balance-anchor"
 
 	uiSecret   = "ui-0123456789abcdef"
@@ -47,7 +48,7 @@ const (
 	anchorTime = "2026-12-01T00:00:00.000Z"
 )
 
-var fivePuts = []string{claudeSettingsPath, claudeCapPath, claudeAnchorPath, openAISettingsPath, openAIAnchorPath}
+var fivePuts = []string{claudeSettingsPath, claudeCapPath, claudeAnchorPath, openAISettingsPath, openAIAnchorPath, geminiSettingsPath}
 
 type brokenFiles struct {
 	*localfs.FS
@@ -307,6 +308,12 @@ func TestALeftOutFieldStaysNullClearsAndAValueReplaces(t *testing.T) {
 		"openai: turn cost": {openAISettingsPath, `{"max_turn_cost_microusd":2000000}`, nil, func(c *config.Config) {
 			c.OpenAIAPI.APIBot.MaxTurnCostMicrousd = micro(2000000)
 		}},
+		"gemini: nothing":           {geminiSettingsPath, `{}`, nil, func(*config.Config) {}},
+		"gemini: null switch, path": {geminiSettingsPath, `{"enabled":null,"key_file":null}`, nil, func(*config.Config) {}},
+		"gemini: on":                {geminiSettingsPath, `{"enabled":true}`, nil, func(c *config.Config) { c.GeminiAPI.Enabled = true }},
+		"gemini: path": {geminiSettingsPath, `{"key_file":"  ~/gemini-other-key "}`, nil, func(c *config.Config) {
+			c.GeminiAPI.KeyFile = "~/gemini-other-key"
+		}},
 		"openai: null turn cost": {openAISettingsPath, `{"max_turn_cost_microusd":null}`, nil, func(c *config.Config) {
 			c.OpenAIAPI.APIBot.MaxTurnCostMicrousd = nil
 		}},
@@ -506,6 +513,7 @@ func TestSettingsThatCannotBeSavedLeaveTheOldKey(t *testing.T) {
 		{claudeAnchorPath, `{"usd":1}`},
 		{openAISettingsPath, `{"enabled":false}`},
 		{openAIAnchorPath, `{"usd":1}`},
+		{geminiSettingsPath, `{"enabled":true}`},
 	} {
 		got := g.put(c.path, c.body)
 		if got.code < 500 || got.body["error"] == nil {
@@ -528,6 +536,7 @@ func TestKeysThisVersionDoesNotKnowSurviveEveryPut(t *testing.T) {
 		{claudeAnchorPath, `{"usd":72.5}`, "balance_anchor_usd = 72.5"},
 		{openAISettingsPath, `{"total_cap_usd":73.5}`, "total_cap_usd = 73.5"},
 		{openAIAnchorPath, `{"usd":74.5}`, "balance_anchor_usd = 74.5"},
+		{geminiSettingsPath, `{"enabled":true}`, "[gemini_api]"},
 	} {
 		if c.path != fivePuts[i] {
 			t.Fatalf("%s is not covered", fivePuts[i])

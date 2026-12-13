@@ -252,6 +252,19 @@ func TestOpenAIGroupFallsBackToClaudeForChangelogTranslate(t *testing.T) {
 	}
 }
 
+func TestGeminiGroupFallsBackToClaudeForChangelogTranslate(t *testing.T) {
+	c := mustParse(t, "[claude_api.groups.translate]\nprovider = 'gemini'\nmodel = 'gemini-4-hydrogen'\neffort = 'medium'\nretry_model = 'gemini-3.8-flash'\n")
+	if s, _ := c.ClaudeUseState("message_translate"); s.Provider != APIProviderGemini || s.Model != "gemini-4-hydrogen" || s.Effort != "medium" || s.RetryModel != "gemini-3.8-flash" {
+		t.Fatal(s)
+	}
+	if s, _ := c.ClaudeUseState("changelog_translate"); s.Provider != APIProviderAnthropic {
+		t.Fatal("changelog translate 必須留在 Claude", s)
+	}
+	if APIProviderOfModel("gemini-3.8-flash") != APIProviderGemini || APIProviderOfModel("gemini-4-hydrogen") != APIProviderGemini {
+		t.Fatal("gemini models must resolve to the gemini provider")
+	}
+}
+
 func TestLegacyChangelogTimeoutSurvivesOnRead(t *testing.T) {
 	c := mustParse(t, "# mine\n[changelog_translate]\nenabled = true\ntimeout_ms = 8000\n")
 	if c.ChangelogTranslate.TimeoutMS == nil || *c.ChangelogTranslate.TimeoutMS != 8000 || c.ChangelogTranslate.IsDefault() {
@@ -318,6 +331,7 @@ func TestARetryModelMayBeClaudeOrAnApprovedOpenAIModelButOpenAIOnlyForTranslate(
 		bad        bool
 	}{
 		{"translate", "gpt-6-luna", false}, {"translate", "claude-sonnet-5-5", false}, {"translate", "", false},
+		{"translate", "gemini-3.8-flash", false}, {"translate", "gemini-4-hydrogen", false}, {"changelog_analysis", "gemini-3.8-flash", true},
 		{"changelog_analysis", "gpt-6-luna", true}, {"translate", "gpt-6.2-astra", true}, {"translate", "gpt-6.2-sol", true},
 		{"translate", "gpt-9-unknown", true}, {"translate", "not a model", true},
 	} {
@@ -335,6 +349,10 @@ func TestARetryModelMayBeClaudeOrAnApprovedOpenAIModelButOpenAIOnlyForTranslate(
 	}{
 		{"x", ClaudeAPIUseCfg{Provider: " azure "}, "x: unknown provider `azure`"},
 		{"changelog_analysis", ClaudeAPIUseCfg{Provider: "openai"}, "changelog_analysis: provider openai is only available for the translate group"},
+		{"changelog_analysis", ClaudeAPIUseCfg{Provider: "gemini"}, "changelog_analysis: provider gemini is only available for the translate group"},
+		{"translate", ClaudeAPIUseCfg{Provider: "gemini", Model: "gpt-6-luna"}, "translate: `gpt-6-luna` is not an approved Gemini model"},
+		{"translate", ClaudeAPIUseCfg{Provider: "gemini", Effort: "xhigh"}, "translate: `xhigh` is not a Gemini effort"},
+		{"changelog_analysis", group("gemini-3.8-flash"), "changelog_analysis: retry_model `gemini-3.8-flash` is a Gemini model; only the translate group may retry on Gemini"},
 		{"translate", ClaudeAPIUseCfg{Provider: "openai", Model: "gpt-x"}, "translate: `gpt-x` is not an approved OpenAI model"},
 		{"translate", ClaudeAPIUseCfg{Provider: "openai", Effort: "ultra"}, "translate: `ultra` is not an OpenAI effort"},
 		{"translate", ClaudeAPIUseCfg{Model: "Claude-X"}, "translate: bad model id `Claude-X`"},

@@ -220,8 +220,10 @@ func errorOf(e *claudeapi.Error) *apierr.Error {
 		return conflict("claude_api_not_configured", map[string]any{"message": e.Error()})
 	case claudeapi.KindOpenAINotConfigured:
 		return conflict("openai_not_configured", map[string]any{"message": "OpenAI 未啟用或未設定金鑰", "detail": e.Error()})
+	case claudeapi.KindGeminiNotConfigured:
+		return conflict("gemini_not_configured", map[string]any{"message": "Gemini 未啟用或未設定金鑰", "detail": e.Error()})
 	case claudeapi.KindBudget, claudeapi.KindAuth, claudeapi.KindRateLimited, claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork,
-		claudeapi.KindRejected, claudeapi.KindBadResponse, claudeapi.KindBadConfig, claudeapi.KindCancelled:
+		claudeapi.KindRejected, claudeapi.KindBadResponse, claudeapi.KindBadConfig, claudeapi.KindCancelled, claudeapi.KindNoCredits:
 	}
 	return upstream("translate_failed: %s", e.Error())
 }
@@ -350,18 +352,22 @@ func (s *Service) attempt(ctx context.Context, id, content, effort, prevReason, 
 
 func (s *Service) attemptUpgraded(ctx context.Context, id, content, prevReason, model string) (attempt, *claudeapi.Error) {
 	a, err := s.attempt(ctx, id, content, "", prevReason, model)
-	if err == nil || ctx.Err() != nil || model == retryFallbackModel || !fallsBack(err.Kind) {
+	if err == nil || ctx.Err() != nil || model == retryFallbackModel || !fallsBack(err.Kind, model) {
 		return a, err
 	}
 	slog.Warn("translate retry model failed; retrying once with the default model", "model", model, "fallback", retryFallbackModel, "kind", string(err.Kind), "status", err.Status)
 	return s.attempt(ctx, id, content, "", prevReason, retryFallbackModel)
 }
 
-func fallsBack(kind claudeapi.Kind) bool {
+func fallsBack(kind claudeapi.Kind, model string) bool {
 	switch kind {
-	case claudeapi.KindOpenAINotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
+	case claudeapi.KindOpenAINotConfigured, claudeapi.KindGeminiNotConfigured, claudeapi.KindRejected, claudeapi.KindAuth, claudeapi.KindRateLimited,
 		claudeapi.KindServer, claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindBadConfig:
 		return true
+	case claudeapi.KindNoCredits:
+		return claudeapi.ProviderOfModel(retryFallbackModel) != claudeapi.ProviderOfModel(model)
+	case claudeapi.KindDisabled, claudeapi.KindNoKey, claudeapi.KindBudget, claudeapi.KindBadResponse, claudeapi.KindCancelled:
+		return false
 	}
 	return false
 }

@@ -18,7 +18,7 @@ import (
 const (
 	msgNoLoginCLI  = "CLI 不在 PATH，無法登入"
 	msgNoLogoutCLI = "CLI 不在 PATH，無法登出"
-	msgLogoutKinds = "kind must be one of claude | codex | grok | agy"
+	msgLogoutKinds = "kind must be one of claude | codex | grok | agy | muse"
 	defaultClaude  = "cc0"
 	claudeKind     = "claude"
 	agyKind        = "agy"
@@ -265,7 +265,7 @@ func (s *Service) Recheck(ctx context.Context, host, identity string) *bool {
 
 func (s *Service) LogoutKind(ctx context.Context, host, kind string) (hostshell.Shell, error) {
 	switch kind {
-	case claudeKind, "codex", "grok":
+	case claudeKind, "codex", "grok", museKind:
 	default:
 		return hostshell.Shell{}, Bad(msgLogoutKinds)
 	}

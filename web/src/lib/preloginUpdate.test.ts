@@ -34,6 +34,14 @@ test('no request is sent unless the snapshot says idle and behind', async () => 
   assert.equal(calls, 0)
 })
 
+test('muse goes through the pre-login update like codex when idle and behind', async () => {
+  let calls = 0
+  const museItem: UpstreamItem = { ...item('m4p'), kind: 'muse' }
+  const r = await runPreloginUpdate('m4p', 'muse', museItem, async () => { calls += 1; return updated }, () => {}, () => {})
+  assert.deepEqual(r, updated)
+  assert.equal(calls, 1)
+})
+
 test('an updated install notifies, refreshes that host and returns the result', async () => {
   const notes: string[] = []
   const refreshed: string[] = []

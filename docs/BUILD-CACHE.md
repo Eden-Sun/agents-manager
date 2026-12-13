@@ -116,13 +116,14 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### 本機名額（Go，使用者 2026-12-12）
 
-正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。兩支腳本不進 git，改完要 `install -m 755` 到兩處。
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。`go build` 不再限額（本機與 3060 都不限，使用者 2026-12-13 裁示），`vet` 維持下表 4／2；負載、可用 RAM 與磁碟檢查照常，不足時仍送 3060。兩支腳本不進 git，改完要 `install -m 755` 到兩處。
 
 | 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
 |---|---|---|---|
 | 整套測試（`./...` 或 40 個以上套件） | 3 | 1 | 10 GB |
 | 其他測試 | 6 | 3 | 5 GB |
-| build／vet | 4 | 2 | 5 GB |
+| build | 不限 | 不限 | 5 GB |
+| vet | 4 | 2 | 5 GB |
 
 - 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 14（白天 10）時不在本機開新的。整套 `-race` 預設送遠端。
 - 沙箱是 bwrap＋systemd scope：獨立的 PID 與網路、空的家目錄與 `/run`、原始碼唯讀、CPU 權重 20。所以碰不到正式 daemon、herdr 與憑證，也不能連外。要寫回原始碼（更新 golden 檔、`go generate`）時不適用。

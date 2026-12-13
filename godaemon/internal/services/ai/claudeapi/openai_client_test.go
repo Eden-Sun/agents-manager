@@ -144,7 +144,8 @@ func TestOpenAIFailuresAreClassifiedAndAskedOnlyOnce(t *testing.T) {
 	}{
 		"rate limited":              {wired(429, seven, 0, io.EOF, body("rate_limit_exceeded")), KindRateLimited, 0, ptr(uint64(7))},
 		"rate limited, no hint":     {wired(429, nil, 0, io.EOF, "not json"), KindRateLimited, 0, nil},
-		"out of quota":              {wired(429, seven, 0, io.EOF, body("insufficient_quota")), KindRejected, 429, nil},
+		"out of quota":              {wired(429, seven, 0, io.EOF, body("insufficient_quota")), KindNoCredits, 429, nil},
+		"credits exhausted":         {wired(429, nil, 0, io.EOF, body("credit_balance_exhausted")), KindNoCredits, 429, nil},
 		"bad key":                   {wired(401, nil, 0, io.EOF, body("invalid_api_key")), KindAuth, 401, nil},
 		"not allowed":               {wired(403, nil, 0, io.EOF, body("")), KindAuth, 403, nil},
 		"unknown model":             {wired(404, nil, 0, io.EOF, body("model_not_found")), KindRejected, 404, nil},
@@ -154,7 +155,8 @@ func TestOpenAIFailuresAreClassifiedAndAskedOnlyOnce(t *testing.T) {
 		"cut off without an ending": {wired(200, nil, 0, io.EOF, openAIStart), KindNetwork, 0, nil},
 		"connection lost midway":    {wired(200, nil, 0, errors.New("reset by "+testKey), openAIStart), KindNetwork, 0, nil},
 		"failed: rate limit":        {wired(200, nil, 0, io.EOF, failedEvent("rate_limit_exceeded")), KindRateLimited, 0, nil},
-		"failed: out of quota":      {wired(200, nil, 0, io.EOF, failedEvent("insufficient_quota")), KindRejected, 429, nil},
+		"failed: out of quota":      {wired(200, nil, 0, io.EOF, failedEvent("insufficient_quota")), KindNoCredits, 429, nil},
+		"failed: credits exhausted": {wired(200, nil, 0, io.EOF, failedEvent("credit_balance_exhausted")), KindNoCredits, 429, nil},
 		"failed: server error":      {wired(200, nil, 0, io.EOF, failedEvent("server_error")), KindServer, 502, nil},
 	} {
 		got, failed, err := OpenAIClient{HTTP: row.fake}.Send(t.Context(), openAIRequest())

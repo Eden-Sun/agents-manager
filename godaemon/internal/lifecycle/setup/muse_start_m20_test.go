@@ -28,7 +28,7 @@ func TestInjectedArgsLocalMuseOrderAndHooksFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(h.Meta.DataDir(), "bots", "b", "run-1-"+muse.HooksFile)
-	want := append(append(append(muse.LaunchArgs(), PermissionArgs(muse.Kind, true)...), museHUDArgs()...), muse.HookArgs(path)...)
+	want := append(append(append(muse.LaunchArgs(), PermissionArgs(muse.Kind, true, false)...), museHUDArgs()...), muse.HookArgs(path)...)
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("muse args order = %q\nwant %q", args, want)
 	}
@@ -79,7 +79,7 @@ func TestInjectedArgsLocalMuseWithoutHookInjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append(append(muse.LaunchArgs(), PermissionArgs(muse.Kind, true)...), museHUDArgs()...)
+	want := append(append(muse.LaunchArgs(), PermissionArgs(muse.Kind, true, false)...), museHUDArgs()...)
 	if !reflect.DeepEqual(args, want) {
 		t.Fatalf("muse args without hooks = %q\nwant %q", args, want)
 	}

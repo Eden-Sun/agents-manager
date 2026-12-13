@@ -18,8 +18,10 @@ const (
 	KindRejected            Kind = "rejected"
 	KindBadResponse         Kind = "bad_response"
 	KindOpenAINotConfigured Kind = "openai_not_configured"
+	KindGeminiNotConfigured Kind = "gemini_not_configured"
 	KindBadConfig           Kind = "bad_config"
 	KindCancelled           Kind = "cancelled"
+	KindNoCredits           Kind = "no_credits"
 )
 
 type Error struct {
@@ -34,6 +36,9 @@ func (e *Error) Error() string {
 	name := "claude api"
 	if e.Provider == ProviderOpenAI {
 		name = "openai api"
+	}
+	if e.Provider == ProviderGemini {
+		name = "gemini api"
 	}
 	switch e.Kind {
 	case KindDisabled:
@@ -61,6 +66,16 @@ func (e *Error) Error() string {
 		return name + " returned an unusable response: " + e.Detail
 	case KindOpenAINotConfigured:
 		return "OpenAI 未啟用或未設定金鑰（" + e.Detail + "）"
+	case KindGeminiNotConfigured:
+		return "Gemini 未啟用或未設定金鑰（" + e.Detail + "）"
+	case KindNoCredits:
+		if e.Provider == ProviderOpenAI {
+			return "OpenAI 沒有餘額，請儲值（https://platform.openai.com/settings/organization/billing/）"
+		}
+		if e.Provider == ProviderGemini {
+			return "Gemini 沒有餘額，請儲值（https://ai.studio/projects）"
+		}
+		return "Claude 餘額不足，請儲值"
 	case KindBadConfig:
 		return "api use is misconfigured: " + e.Detail
 	case KindCancelled:

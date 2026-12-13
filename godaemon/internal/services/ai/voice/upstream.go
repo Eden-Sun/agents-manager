@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 const (
@@ -89,6 +91,11 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		if openai.ClassifyHTTP(resp.StatusCode, strings.ToValidUTF8(string(raw), "\uFFFD"), nil).Kind == openai.ErrClassInsufficientQuota {
+			creditwatch.RecordExhausted(creditwatch.ProviderOpenAI)
+			return "", ErrNoCredits
+		}
 		return "", ErrRateLimited
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -107,5 +114,6 @@ func (u UpstreamRequest) Send(ctx context.Context, port ports.APIHTTPPort) (stri
 	if serdejson.Unmarshal(body, &reply) != nil {
 		return "", ErrUpstream
 	}
+	creditwatch.RecordSuccess(creditwatch.ProviderOpenAI)
 	return strings.TrimSpace(reply.Text), nil
 }

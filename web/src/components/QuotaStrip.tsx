@@ -21,8 +21,10 @@ import { ApiBalanceGroup } from './ApiBalanceGroup'
 import { BalanceQuotaChip } from './BalanceQuotaChip'
 import { useClaudeBalanceVisible, useOpenAiBalanceVisible } from './balanceHooks'
 import { OpenAiBalanceChip } from './OpenAiBalanceChip'
-import { DEFAULT_ACCOUNT } from '../store/identityRows'
+import { DEFAULT_ACCOUNT, kindBots } from '../store/identityRows'
+import { ConfirmDialog } from './ConfirmDialog'
 import { disableUntil } from '../lib/quotaDisableUntil'
+import { installKindOnHost } from '../lib/onboardingActions'
 import { KindIcon } from './KindTag'
 import { KIND_LABEL } from './kindMeta'
 import { QuotaLoginShell } from './QuotaLoginShell'
@@ -821,6 +823,81 @@ function StripDisableToggle({ entry, host }: { entry: QuotaEntry; host: string }
   )
 }
 
+const INSTALL_COMMANDS: Partial<Record<BotKind, string>> = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'npm i -g @openai/codex（沒有 npm 時 brew install codex）',
+  grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+  muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
+}
+
+function InstallKindButton({ host, kind }: { host: string; kind: BotKind }) {
+  const t = useT()
+  const connected = useStore((s) => (host === 'local' ? s.connected : s.hosts.find((h) => h.name === host)?.connected === true))
+  const busy = useStore((s) => Boolean(s.busy[`install:${host}:${kind}`]))
+  const [confirm, setConfirm] = useState(false)
+  const label = t('安裝 {kind}', { kind: KIND_LABEL[kind] })
+  return (
+    <>
+      <button
+        type="button"
+        className="mini-btn"
+        disabled={!connected || busy}
+        title={connected ? label : t('{host} 未連線，無法安裝', { host: hostLabel(host, t) })}
+        onClick={() => setConfirm(true)}
+      >
+        {busy ? t('安裝中…') : label}
+      </button>
+      <ConfirmDialog
+        open={confirm}
+        title={t('在 {host} 安裝 {kind}？', { host: hostLabel(host, t), kind: KIND_LABEL[kind] })}
+        body={t.x('將在 {host} 執行官方安裝指令：{command}。裝好會自動重新偵測，接著就能直接在網頁登入，不用開終端打字。', {
+          host: hostLabel(host, t),
+          command: <code>{INSTALL_COMMANDS[kind]}</code>,
+        })}
+        confirmLabel={label}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false)
+          void installKindOnHost(host, kind, { openShell: false })
+        }}
+      />
+    </>
+  )
+}
+
+function SkipKindButton({ host, kind }: { host: string; kind: BotKind }) {
+  const t = useT()
+  const setKindDisabled = useStore((s) => s.setKindDisabled)
+  const bots = useStore((s) => s.bots)
+  const projects = useStore((s) => s.projects)
+  const [confirm, setConfirm] = useState(false)
+  const affected = kindBots(bots, projects, host, kind).length
+  const label = t('這台不檢查 {kind}', { kind: KIND_LABEL[kind] })
+  return (
+    <>
+      <button type="button" className="mini-btn" onClick={() => setConfirm(true)}>
+        {label}
+      </button>
+      <ConfirmDialog
+        open={confirm}
+        title={label}
+        body={t.x('停用後 {host} 的 {kind} 不會再被挑中、派工或啟動。目前 {host} 有 {n} 顆 {kind} Bot：已經在跑的不受影響，之後重新啟動才會停住。', {
+          host: hostLabel(host, t),
+          kind: <code>{kind}</code>,
+          n: affected,
+        })}
+        confirmLabel={label}
+        danger
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false)
+          void setKindDisabled(host, kind, true)
+        }}
+      />
+    </>
+  )
+}
+
 function PopLogin({ entry, host }: { entry: QuotaEntry; host: string }) {
   const t = useT()
   return entry.kind === 'codex' || entry.kind === 'muse' ? (
@@ -1145,6 +1222,12 @@ function PopRow({ entry, host }: { entry: QuotaEntry; host: string }) {
                   ? t('背景查詢中')
                   : t('尚未取得（啟動一個 {kind} bot 後回報）', { kind: KIND_LABEL[entry.kind] })}
           </p>
+          {reason === 'missing' ? (
+            <span className="quota-pop-actions">
+              {entry.kind !== 'agy' ? <InstallKindButton host={host} kind={entry.kind} /> : null}
+              <SkipKindButton host={host} kind={entry.kind} />
+            </span>
+          ) : null}
           {(loggedOut || loginExpired) && reason !== 'missing' ? <PopLogin entry={entry} host={host} /> : null}
         </>
       ) : (

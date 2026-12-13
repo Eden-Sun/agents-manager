@@ -30,14 +30,15 @@ type HostChangedEmitter interface {
 }
 
 type ExpiryDeps struct {
-	Fences   HostFences
-	FS       ports.LocalFS
-	Exec     ports.HostExecPort
-	Clock    ports.Clock
-	Dirs     func(ctx context.Context, host, home string) map[string]string
-	Detected func(host string) map[string]int64
-	Push     LoginExpiryPush
-	Emit     HostChangedEmitter
+	Fences       HostFences
+	FS           ports.LocalFS
+	Exec         ports.HostExecPort
+	Clock        ports.Clock
+	KindDisabled func(ctx context.Context, host string) bool
+	Dirs         func(ctx context.Context, host, home string) map[string]string
+	Detected     func(host string) map[string]int64
+	Push         LoginExpiryPush
+	Emit         HostChangedEmitter
 }
 
 type hostExpiryCache struct {
@@ -169,6 +170,9 @@ func (l *LoginExpiry) readRemote(ctx context.Context, fence ports.HostFence, dir
 }
 
 func (l *LoginExpiry) refresh(ctx context.Context, host string, force bool) {
+	if l.d.KindDisabled != nil && l.d.KindDisabled(ctx, host) {
+		return
+	}
 	fence, err := l.d.Fences.Fence(ctx, host)
 	if err != nil || fence == nil {
 		return

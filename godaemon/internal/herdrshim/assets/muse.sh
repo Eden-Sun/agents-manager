@@ -33,7 +33,7 @@ am_run_env() (
     _tmp=$(mktemp ./.muse-env.XXXXXXXX) || exit 1
     trap 'rm -f "$_tmp"' EXIT
     trap 'exit 1' HUP INT TERM
-    for _k in AM_HOOK_TOKEN AM_BOT_ID AM_RUN_ID AM_PORT AM_DAEMON_URL AM_DATA_DIR AM_INSTANCE AM_REAL_HERDR HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH XDG_DATA_HOME; do
+    for _k in AM_HOOK_TOKEN AM_BOT_ID AM_RUN_ID AM_PORT AM_DAEMON_URL AM_DATA_DIR AM_INSTANCE AM_REAL_HERDR HERDR_PANE_ID HERDR_SESSION HERDR_SOCKET_PATH XDG_DATA_HOME XDG_CONFIG_HOME; do
         eval "_v=\${$_k:-}"
         case "$_v" in '' | *"
 "*) continue ;; esac

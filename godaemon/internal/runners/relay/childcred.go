@@ -16,7 +16,7 @@ const (
 	sqlRevokePending    = "UPDATE child_credentials SET state='revoked' WHERE spawn_id=? AND state='pending'"
 	sqlRevokeCredential = "UPDATE child_credentials SET state='revoked' WHERE spawn_id=?"
 	sqlIssueCredential  = "INSERT INTO child_credentials(spawn_id,token_hash,parent_bot_id,child_name,host,herdr_session,pane_id,state,created_at,expires_at) VALUES(?,?,?,?,?,?,?,'pending',?,?)"
-	sqlSpawnBot         = "SELECT id,project_id,name,kind,identity,managed_by,parent_bot_id,hook_token,deleted_at FROM bots WHERE id=?"
+	sqlSpawnBot         = "SELECT id,project_id,name,kind,identity,managed_by,parent_bot_id,hook_token,deleted_at,model FROM bots WHERE id=?"
 )
 
 func HashChildToken(token string) string {
@@ -40,7 +40,7 @@ type ChildPrincipal struct {
 
 type spawnBot struct {
 	ID, ProjectID, Name, Kind, ManagedBy, HookToken string
-	Identity, ParentBotID, DeletedAt                *string
+	Identity, ParentBotID, DeletedAt, Model         *string
 }
 
 func (d *Deps) loadSpawnBot(ctx context.Context, id string) (*spawnBot, error) {
@@ -49,17 +49,17 @@ func (d *Deps) loadSpawnBot(ctx context.Context, id string) (*spawnBot, error) {
 
 func loadSpawnBot(ctx context.Context, read func(func(db.CoreConn) error) error, id string) (*spawnBot, error) {
 	var b spawnBot
-	var ident, parent, deleted sql.NullString
+	var ident, parent, deleted, model sql.NullString
 	var found bool
 	err := read(func(q db.CoreConn) error {
 		var err error
-		found, err = scanOne(ctx, q, sqlSpawnBot, []any{id}, &b.ID, &b.ProjectID, &b.Name, &b.Kind, &ident, &b.ManagedBy, &parent, &b.HookToken, &deleted)
+		found, err = scanOne(ctx, q, sqlSpawnBot, []any{id}, &b.ID, &b.ProjectID, &b.Name, &b.Kind, &ident, &b.ManagedBy, &parent, &b.HookToken, &deleted, &model)
 		return err
 	})
 	if err != nil || !found {
 		return nil, err
 	}
-	b.Identity, b.ParentBotID, b.DeletedAt = ns(ident), ns(parent), ns(deleted)
+	b.Identity, b.ParentBotID, b.DeletedAt, b.Model = ns(ident), ns(parent), ns(deleted), ns(model)
 	return &b, nil
 }
 

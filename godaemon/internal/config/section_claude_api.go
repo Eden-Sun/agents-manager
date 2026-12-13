@@ -100,17 +100,25 @@ var (
 	ClaudeAPIEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 	OpenAIUseModels  = []string{"gpt-6-luna"}
 	OpenAIUseEfforts = []string{"none", "low", "medium", "high", "xhigh", "max"}
+	GeminiUseModels  = []string{"gemini-3.8-flash", "gemini-4-hydrogen"}
+	GeminiUseEfforts = []string{"low", "medium", "high"}
 )
 
 const (
 	APIProviderAnthropic   = "anthropic"
 	APIProviderOpenAI      = "openai"
+	APIProviderGemini      = "gemini"
 	OpenAIUseDefaultEffort = "low"
+	GeminiUseDefaultEffort = "low"
 )
 
 func ClaudeAPIGroupAllowsOpenAI(gid string) bool { return gid == "translate" }
 
 func ClaudeAPIUseAllowsOpenAI(id string) bool { return id == "message_translate" }
+
+func ClaudeAPIGroupAllowsGemini(gid string) bool { return gid == "translate" }
+
+func ClaudeAPIUseAllowsGemini(id string) bool { return id == "message_translate" }
 
 func APIProviderOf(raw string) (string, bool) {
 	switch strings.TrimSpace(raw) {
@@ -118,6 +126,8 @@ func APIProviderOf(raw string) (string, bool) {
 		return APIProviderAnthropic, true
 	case APIProviderOpenAI:
 		return APIProviderOpenAI, true
+	case APIProviderGemini:
+		return APIProviderGemini, true
 	}
 	return "", false
 }
@@ -126,6 +136,9 @@ func APIProviderOfModel(model string) string {
 	m := strings.TrimSpace(model)
 	if slices.Contains(OpenAIUseModels, m) || slices.Contains(OpenAIAPIBotModels, m) {
 		return APIProviderOpenAI
+	}
+	if slices.Contains(GeminiUseModels, m) {
+		return APIProviderGemini
 	}
 	return APIProviderAnthropic
 }
@@ -157,6 +170,10 @@ func ClaudeAPIGroupProblem(gid string, g ClaudeAPIUseCfg) (string, bool) {
 			if !ClaudeAPIGroupAllowsOpenAI(gid) {
 				return fmt.Sprintf("%s: retry_model `%s` is an OpenAI model; only the translate group may retry on OpenAI", gid, retry), true
 			}
+		} else if slices.Contains(GeminiUseModels, retry) {
+			if !ClaudeAPIGroupAllowsGemini(gid) {
+				return fmt.Sprintf("%s: retry_model `%s` is a Gemini model; only the translate group may retry on Gemini", gid, retry), true
+			}
 		} else if !ClaudeModelIDOK(retry) {
 			return fmt.Sprintf("%s: bad retry_model `%s`", gid, retry), true
 		}
@@ -170,6 +187,18 @@ func ClaudeAPIGroupProblem(gid string, g ClaudeAPIUseCfg) (string, bool) {
 		}
 		if effort != "" && !slices.Contains(OpenAIUseEfforts, effort) {
 			return fmt.Sprintf("%s: `%s` is not an OpenAI effort", gid, effort), true
+		}
+		return "", false
+	}
+	if provider == APIProviderGemini {
+		if !ClaudeAPIGroupAllowsGemini(gid) {
+			return fmt.Sprintf("%s: provider gemini is only available for the translate group", gid), true
+		}
+		if model != "" && !slices.Contains(GeminiUseModels, model) {
+			return fmt.Sprintf("%s: `%s` is not an approved Gemini model", gid, model), true
+		}
+		if effort != "" && !slices.Contains(GeminiUseEfforts, effort) {
+			return fmt.Sprintf("%s: `%s` is not a Gemini effort", gid, effort), true
 		}
 		return "", false
 	}
@@ -267,6 +296,14 @@ func groupOverlay(gd ClaudeAPIGroupDef, g ClaudeAPIUseCfg) ClaudeAPIUseState {
 		return ClaudeAPIUseState{Enabled: enabled, Model: pickTrim(g.Model, OpenAIUseModels[0]), Effort: pickTrim(g.Effort, OpenAIUseDefaultEffort),
 			MaxPerHour: max, Auto: autoOf(gd.AutoDefault, g.Auto), RetryModel: retry, Provider: APIProviderOpenAI}
 	}
+	if p, ok := APIProviderOf(g.Provider); ClaudeAPIGroupAllowsGemini(gd.ID) && ok && p == APIProviderGemini {
+		retry := ""
+		if g.RetryModel != nil {
+			retry = strings.TrimSpace(*g.RetryModel)
+		}
+		return ClaudeAPIUseState{Enabled: enabled, Model: pickTrim(g.Model, GeminiUseModels[0]), Effort: pickTrim(g.Effort, GeminiUseDefaultEffort),
+			MaxPerHour: max, Auto: autoOf(gd.AutoDefault, g.Auto), RetryModel: retry, Provider: APIProviderGemini}
+	}
 	retry := gd.RetryModel
 	if g.RetryModel != nil {
 		retry = *g.RetryModel
@@ -281,7 +318,7 @@ func (c Config) ClaudeUseState(id string) (ClaudeAPIUseState, bool) {
 		gd, hasGD := findGroup(def.Group)
 		if hasG && hasGD {
 			state := groupOverlay(gd, g)
-			if state.Provider == APIProviderOpenAI && !ClaudeAPIUseAllowsOpenAI(id) {
+			if (state.Provider == APIProviderOpenAI && !ClaudeAPIUseAllowsOpenAI(id)) || (state.Provider == APIProviderGemini && !ClaudeAPIUseAllowsGemini(id)) {
 				pick := func(written *string, d string, ok func(string) bool) string {
 					if written != nil {
 						if t := strings.TrimSpace(*written); ok(t) {

@@ -77,11 +77,12 @@ type Detector interface {
 }
 
 type Deps struct {
-	Env       Env
-	Hosts     Hosts
-	Connected func(host string) bool
-	Tools     *tools.Cache
-	Detector  Detector
+	Env          Env
+	Hosts        Hosts
+	Connected    func(host string) bool
+	Tools        *tools.Cache
+	Detector     Detector
+	KindDisabled func(ctx context.Context, host, kind string) bool
 }
 
 type Service struct{ d Deps }
@@ -147,6 +148,9 @@ func (s *Service) AgyInstall(ctx context.Context, host string) (string, error) {
 }
 
 func (s *Service) Install(ctx context.Context, host string) (Installed, error) {
+	if s.d.KindDisabled != nil && s.d.KindDisabled(ctx, host, "agy") {
+		return Installed{}, failed("kind_disabled", "主機 "+host+" 的 agy 已停用（kind_prefs），略過安裝")
+	}
 	fencePtr, err := s.d.Hosts.Fence(ctx, host)
 	if err != nil {
 		return Installed{}, err

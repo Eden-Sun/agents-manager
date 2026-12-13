@@ -3,9 +3,27 @@ package claudeapi
 import (
 	"math"
 	"strings"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 )
+
+var geminiNow = time.Now
+
+var geminiFlashPriceChange = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func geminiPrice(model string, at time.Time) (input, output float64, ok bool) {
+	switch strings.TrimSpace(model) {
+	case "gemini-3.8-flash":
+		if at.Before(geminiFlashPriceChange) {
+			return 0.75, 3.75, true
+		}
+		return 1.50, 7.50, true
+	case "gemini-4-hydrogen":
+		return 1.50, 7.50, true
+	}
+	return 0, 0, false
+}
 
 func PricePerMTok(model string) (input, output float64, ok bool) {
 	m := strings.TrimSpace(model)
@@ -20,6 +38,9 @@ func PricePerMTok(model string) (input, output float64, ok bool) {
 		return 8.0, 40.0, true
 	case strings.HasPrefix(m, "claude-fable-5"):
 		return 10.0, 50.0, true
+	}
+	if input, output, ok := geminiPrice(m, geminiNow()); ok {
+		return input, output, true
 	}
 	return 0, 0, false
 }
@@ -57,9 +78,30 @@ func openAICost(model string, u Usage) (int64, bool) {
 	return int64(cost), true
 }
 
+func geminiCost(model string, u Usage) (int64, bool) {
+	input, output, ok := geminiPrice(model, geminiNow())
+	if !ok {
+		return 0, false
+	}
+	n := func(v *int64) float64 {
+		if v == nil || *v < 0 {
+			return 0
+		}
+		return float64(*v)
+	}
+	extra := n(u.CacheCreationInputTokens) + n(u.CacheReadInputTokens)
+	if extra > 0 {
+		return int64(math.Round((n(u.InputTokens)+extra)*input + n(u.OutputTokens)*output)), true
+	}
+	return int64(math.Round(n(u.InputTokens)*input + n(u.OutputTokens)*output)), true
+}
+
 func CostMicroUSD(model string, u Usage) (int64, bool) {
 	if ProviderOfModel(model) == ProviderOpenAI {
 		return openAICost(model, u)
+	}
+	if ProviderOfModel(model) == ProviderGemini {
+		return geminiCost(model, u)
 	}
 	inp, out, ok := PricePerMTok(model)
 	if !ok {
