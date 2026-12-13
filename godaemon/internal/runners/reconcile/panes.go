@@ -27,6 +27,7 @@ const (
 	aliasMaxChars   = 120
 	msgAliasInvalid = "alias must be at most 120 characters without control characters"
 	msgAgentPane    = "這顆 pane 正在跑 agent，請從 bot 停掉"
+	msgPaneReused   = "這顆 pane 的編號已被重用，與紀錄中的 workspace／tab 不符，已拒絕關閉並觸發對帳"
 	msgNotClosed    = "herdr 沒有把這顆 pane 關掉，紀錄保留，請再試一次"
 	msgCloseUnknown = "關閉後確認不了 pane 的狀態，紀錄保留：%v"
 )
@@ -57,12 +58,13 @@ type PaneSideEffects interface {
 }
 
 type PaneDeps struct {
-	Store  *db.CoreStore
-	Hosts  PaneHosts
-	Herdr  PaneHerdr
-	Probe  PaneProbe
-	Side   PaneSideEffects
-	Events Events
+	Store     *db.CoreStore
+	Hosts     PaneHosts
+	Herdr     PaneHerdr
+	Probe     PaneProbe
+	Side      PaneSideEffects
+	Events    Events
+	Reconcile func(host string)
 }
 
 type Panes struct {
@@ -271,6 +273,16 @@ func (p *Panes) closeTabIfEmpty(ctx context.Context, fence ports.HostFence, sess
 	}
 }
 
+func sameTrackedPane(row dbview.Pane, now *ports.HerdrPaneInfo) bool {
+	if row.WorkspaceID != nil && *row.WorkspaceID != "" && now.WorkspaceID != *row.WorkspaceID {
+		return false
+	}
+	if row.TabID != nil && *row.TabID != "" && now.TabID != *row.TabID {
+		return false
+	}
+	return true
+}
+
 func agentPaneErr() *ports.LcError {
 	return &ports.LcError{Kind: ports.LcForbidden, Body: map[string]any{"error": "agent_pane", "message": msgAgentPane}}
 }
@@ -314,6 +326,16 @@ func (p *Panes) CloseTracked(ctx context.Context, host, paneID string, confirmed
 		p.deps.Side.ClearShellDraft(ctx, host, paneID)
 		p.deps.Side.AnnounceIfChanged(ctx, host)
 		return nil, notFoundLc("pane")
+	}
+	if !sameTrackedPane(*row, got) {
+		if p.deps.Reconcile != nil {
+			p.deps.Reconcile(host)
+		}
+		return nil, ports.NewLcConflict("pane_reused", map[string]any{
+			"host":    host,
+			"pane_id": paneID,
+			"message": msgPaneReused,
+		})
 	}
 	if got.Agent != nil && *got.Agent != "" {
 		return nil, agentPaneErr()

@@ -98,7 +98,7 @@ func (c *Client) PaneSendText(paneID, text string) error {
 
 func (c *Client) PaneSendTextContext(ctx context.Context, paneID, text string) error {
 	sent := 0
-	for _, piece := range SplitPaste(text, sendTextChunk) {
+	for _, piece := range SplitPaste(text, SendTextChunk) {
 		if _, err := c.callContext(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": piece}, defaultCallTimeout); err != nil {
 			if sent > 0 {
 				return &PartialPaste{SentBytes: sent, Err: err}

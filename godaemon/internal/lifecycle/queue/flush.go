@@ -15,7 +15,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
-const CodexLogWaitRetries int64 = 3
+const (
+	CodexLogWaitRetries int64 = 3
+	maintRetryCap             = 15 * time.Second
+)
 
 func RolloutWaitKey(run db.Run) string {
 	session := ""
@@ -61,7 +64,30 @@ func (s *Service) retryAfter(w ports.WindowHeld) time.Duration {
 	if !ok {
 		left = 0
 	}
-	return max(left.Truncate(time.Second), time.Second)
+	return min(max(left.Truncate(time.Second), time.Second), maintRetryCap)
+}
+
+func (s *Service) shouldLogMaintHold(bot ports.BotID, turn ports.TurnID, held ports.WindowHeld) bool {
+	key := maintHoldLog{
+		turn:      turn,
+		resource:  held.Resource,
+		owner:     held.Owner,
+		fence:     held.Fence,
+		expiresAt: held.ExpiresAt,
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if prev, ok := s.maintLogged[bot]; ok && prev == key {
+		return false
+	}
+	s.maintLogged[bot] = key
+	return true
+}
+
+func (s *Service) clearMaintHoldLog(bot ports.BotID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.maintLogged, bot)
 }
 
 func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
@@ -98,6 +124,9 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 		queued, err = db.QueuedTurn(ctx, q, conv)
 		return err
 	}); err != nil || queued == nil {
+		if err == nil && queued == nil {
+			s.clearMaintHoldLog(botID)
+		}
 		return err
 	}
 	turn := *queued
@@ -192,10 +221,13 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 		return nil
 	}
 	if held != nil {
-		slog.Info("維護窗口開著：排隊的 prompt 等窗口關掉再送", "bot", botID, "turn", turn.ID, "until", held.ExpiresAt, "holder", held.Owner)
+		if s.shouldLogMaintHold(botID, turn.ID, *held) {
+			slog.Info("維護窗口開著：排隊的 prompt 等窗口關掉再送", "bot", botID, "turn", turn.ID, "until", held.ExpiresAt, "holder", held.Owner)
+		}
 		s.ScheduleFlushRetry(botID, s.retryAfter(*held))
 		return nil
 	}
+	s.clearMaintHoldLog(botID)
 	if gate := s.d.Gates.ResumeGate(ctx, bot, run, conv); gate.Waiting {
 		slog.Info("resume 還沒驗證：排隊的 prompt 等 claude 回報 session 再送", "bot", botID, "turn", turn.ID, "session", gate.Expected, "wait", gate.Left)
 		s.ScheduleFlushRetry(botID, gate.Left)

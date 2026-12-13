@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/codexrollout"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/panetext"
@@ -124,17 +125,44 @@ func ClaudeSurveyTakesDigits(kind, text, screen string) bool {
 	return kind == "claude" && text != "" && text[0] >= '0' && text[0] <= '9' && tuiprompts.IsFeedbackSurvey(screen)
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func wrapBracketedPaste(text string) []string {
+	limit := herdr.SendTextChunk - len(bracketedPasteOpen) - len(bracketedPasteClose)
+	chunks := herdr.SplitPaste(text, limit)
+	pieces := make([]string, 0, len(chunks))
+	for _, chunk := range chunks {
+		pieces = append(pieces, bracketedPasteOpen+chunk+bracketedPasteClose)
+	}
+	return pieces
+}
+
 func SendPieces(kind, text string) []string {
 	if kind == "codex" && strings.HasPrefix(text, "/") && strings.Contains(text, "\n") {
 		return []string{" " + text}
 	}
-	if kind == "agy" && text != "" && strings.ContainsRune("?!@", rune(text[0])) {
-		c, n := utf8.DecodeRuneInString(text)
-		pieces := []string{bracketedPasteOpen + string(c) + bracketedPasteClose}
-		if text[n:] != "" {
-			pieces = append(pieces, text[n:])
+	if kind == "agy" && text != "" {
+		if !isASCII(text) {
+			if strings.HasPrefix(text, "/") && !strings.Contains(text, "\n") {
+				return append([]string{"/"}, wrapBracketedPaste(text[1:])...)
+			}
+			return wrapBracketedPaste(text)
 		}
-		return pieces
+		if strings.ContainsRune("?!@", rune(text[0])) {
+			c, n := utf8.DecodeRuneInString(text)
+			pieces := []string{bracketedPasteOpen + string(c) + bracketedPasteClose}
+			if text[n:] != "" {
+				pieces = append(pieces, text[n:])
+			}
+			return pieces
+		}
 	}
 	return []string{text}
 }
