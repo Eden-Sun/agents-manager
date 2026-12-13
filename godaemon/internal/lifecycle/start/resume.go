@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/transcript"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -110,6 +111,37 @@ func (s *Service) grokResumeLatest(ctx context.Context, bot db.Bot, host string)
 	return ok
 }
 
+func (s *Service) agyConversationArchived(ctx context.Context, bot db.Bot, host, sessionID string) bool {
+	if kinds.Harness(bot.Kind) != "agy" || !transcript.AgyValidSessionID(strings.TrimSpace(sessionID)) {
+		return false
+	}
+	fence, err := s.d.Hosts.Fence(ctx, host)
+	if err != nil || fence == nil {
+		slog.Debug("agy archived check: unknown host, resuming anyway", "bot", bot.Name, "host", host, "error", err)
+		return false
+	}
+	home, err := s.d.Hosts.Home(ctx, *fence)
+	if err != nil || home == "" {
+		slog.Debug("agy archived check: home unknown, resuming anyway", "bot", bot.Name, "host", host, "error", err)
+		return false
+	}
+	if name := strings.TrimSpace(str(bot.Identity)); name != "" {
+		if id := s.d.Identities.ForHost(ctx, host, name); id != nil && id.Kind == "agy" {
+			if v, ok := tools.AgyIdentityHome(id.Env); ok {
+				home = config.ExpandHome(v, home)
+			}
+		}
+	}
+	ann := home + "/.gemini/antigravity-cli/annotations/" + strings.TrimSpace(sessionID) + ".pbtxt"
+	script := "f=" + herdr.ShQuote(ann) + "; [ -f \"$f\" ] && cat \"$f\"; :"
+	out, err := s.d.Hosts.Stdout(ctx, host, script, 5*time.Second, "agy annotations")
+	if err != nil {
+		slog.Debug("agy archived check failed, resuming anyway", "bot", bot.Name, "error", err)
+		return false
+	}
+	return transcript.AgyAnnotationsArchived(out)
+}
+
 func (s *Service) NativeResumePlan(ctx context.Context, bot db.Bot, host string, includeActive bool, override *string) (*resumePlan, *NativeResumeFailure, error) {
 	var sid, transcript sql.NullString
 	found := false
@@ -148,6 +180,9 @@ func (s *Service) NativeResumePlan(ctx context.Context, bot db.Bot, host string,
 	args, why := resumeArgsByKind(bot.Kind, session)
 	if why != "" {
 		return nil, &NativeResumeFailure{Reason: why, SessionID: &session}, nil
+	}
+	if s.agyConversationArchived(ctx, bot, host, session) {
+		return nil, &NativeResumeFailure{Reason: "conversation_archived", SessionID: &session}, nil
 	}
 	return &resumePlan{SessionID: session, Args: args}, nil, nil
 }

@@ -387,6 +387,48 @@ func TestWithoutARecordedConversationAgyStartsFreshWithAVisibleNote(t *testing.T
 	}
 }
 
+func TestAnArchivedAgyConversationIsNotResumedOptionally(t *testing.T) {
+	e := newEnv(t, "")
+	bot := e.bot("agy-archived", "agy")
+	stoppedRun(e, bot.ID, sp(agySID))
+	e.sw.stdout = "title:\"x\"\narchived: true\n"
+	if _, err := e.svc.StartBotWith(context.Background(), bot.ID, ports.StartOpts{ResumeNative: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range lastStartArgs(e) {
+		if strings.HasPrefix(a, "--conversation") {
+			t.Fatal(a)
+		}
+	}
+	if !hasContextLost(e, bot.ID) {
+		t.Fatal("封存對話接不回要留說明")
+	}
+	notes := e.systemNotes(e.conv(bot.ID))
+	found := false
+	for _, n := range notes {
+		if strings.Contains(n, "封存") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal(notes)
+	}
+}
+
+func TestAnArchivedAgyConversationRefusesARequiredResume(t *testing.T) {
+	e := newEnv(t, "")
+	bot := e.bot("agy-archived-req", "agy")
+	stoppedRun(e, bot.ID, sp(agySID))
+	e.sw.stdout = "archived: true\n"
+	_, err := e.svc.StartBotWith(context.Background(), bot.ID, ports.StartOpts{ResumeNative: true, ResumeRequired: true})
+	if lcKind(err) != ports.LcConflict || lcBody(err)["reason"] != "cannot_resume" || lcBody(err)["resume_reason"] != "conversation_archived" {
+		t.Fatal(err)
+	}
+	if e.activeRun(bot.ID) != nil {
+		t.Fatal("required resume of an archived conversation must not start")
+	}
+}
+
 func TestABrandNewBotFirstStartDoesNotWarnContextLost(t *testing.T) {
 	e := newEnv(t, "")
 	bot := e.bot("rpa-new", "claude")

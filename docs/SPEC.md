@@ -4554,6 +4554,7 @@ hook 與 statusLine 只有 AG Man 自己啟動的 agy bot 才有（dispatcher �
 - **不用 `-c`**：agy 實測（1.2.17）`-c` 只認「這個 cwd 最近一段」（`~/.gemini/antigravity-cli/cache/last_conversations.json` 一個 cwd 一格、後寫的蓋掉前面的），這台的 agy bot 全在同一個 cwd，會互搶；沒用過的 cwd 還會退到「newest free workspace conversation」＝別處的舊對話。沒有 id（上一段從沒送過 prompt）就開新對話。
 - **接不回要看得見**：`--conversation=<不存在的 id>` agy 只在 stderr 警告、exit 0、悄悄開新對話。所以 `runs.resume_session_id` 記下要接的 id，由第一個回報的實際 conversationId 比對（`hookrecv::consume_resume_session`）：agy bot 用 `SessionStart`／`PreInvocation` hook 的 `conversationId`；沒有 hook 的子 agent 用 `agy_session::load` 從 pane 行程開著的對話資料庫認出的 id（`grok_transcript::sync_locked`）。一致＝`resume_outcome='verified'`，不一致＝`mismatch`＋聊天室 `context_lost`（`resume_mismatch`）。沒有 hook 的 grok 也一樣：`sync_locked` 從 `active_sessions.json` 綁上 session 後同樣比對（#2237）。
 - **閘門不等 agy**（`resume_gate`）：對話是第一則 prompt 才建立，送出之前不會有任何回報，等了只會死結（同 codex／grok）；因此第一則 prompt 可能在驗證前就送進一段新對話裡，事後才看到 `resume_mismatch`。
+- **封存對話接不回（#2580）**：agy 1.5.30 起 `/resume` 與 `--continue` 不再列出或接回封存對話。`native_resume_plan` 對 agy 先讀該對話的 `annotations/<id>.pbtxt`，有 `archived: true` 就回 `conversation_archived`（帶 session id）：`ResumeRequired` 的重啟／批次重啟在停掉 bot 之前就回 `cannot_resume` 明確失敗；一般 resume 改開新對話並留 `context_lost` 說明（子 agent 原 pane 重啟同樣走這條）。探測失敗（讀不到註解檔）時照舊帶 `--conversation` 接回，不因探測故障擋住重啟。
 - **子 agent 重啟**：有記到上一段卻接不回（任何 kind 的 `resume_args_by_kind` 回 `Err`）一律走 `context_lost` 在聊天室留說明，不只寫 log；從沒記過 id 的仍只寫 log（沒有脈絡可說斷了）。
 - **不做**：換身份（agy 沒有身份、HOME 不換）、跨 HOME 搬對話檔。
 
