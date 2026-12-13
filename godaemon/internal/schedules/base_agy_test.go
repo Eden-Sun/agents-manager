@@ -43,14 +43,15 @@ func text(s *string) string {
 	return *s
 }
 
-func (a *scriptedAgy) CloneConversation(_ context.Context, host string, identity *string, src string, cwd *string) (string, error) {
+func (a *scriptedAgy) CloneRegistered(_ context.Context, o agycopy.Owner, src string, cwd *string) (string, func(), error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.clones = append(a.clones, cloneCall{host, text(identity), src, text(cwd)})
+	a.clones = append(a.clones, cloneCall{o.Host, text(o.Identity), src, text(cwd)})
 	if a.onClone != nil {
-		return a.onClone()
+		id, err := a.onClone()
+		return id, func() {}, err
 	}
-	return "copy-of-" + src, nil
+	return "copy-of-" + src, func() {}, nil
 }
 
 func (a *scriptedAgy) SweepCopies(_ context.Context, bot *string) (int, error) {

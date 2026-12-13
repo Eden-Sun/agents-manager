@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -94,8 +95,8 @@ func (l *fakeLife) Calls() []lifeCall {
 
 type fakeAgy struct{}
 
-func (fakeAgy) CloneConversation(_ context.Context, _ string, _ *string, src string, _ *string) (string, error) {
-	return "copy-of-" + src, nil
+func (fakeAgy) CloneRegistered(_ context.Context, _ agycopy.Owner, src string, _ *string) (string, func(), error) {
+	return "copy-of-" + src, func() {}, nil
 }
 
 func (fakeAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
