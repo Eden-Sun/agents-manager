@@ -140,10 +140,11 @@ func (b *BaseService) lockLatest(ctx context.Context, bot *db.Bot, by string) (*
 	}
 	copiedOn := ""
 	if bot.Kind == "agy" {
-		copied, host, e := b.copyAgy(ctx, bot, sid)
+		copied, host, release, e := b.copyAgy(ctx, bot, sid)
 		if e != nil {
 			return nil, e
 		}
+		defer release()
 		sid, transcript, copiedOn = copied, nil, host
 	}
 	if transcript != nil && strings.TrimSpace(*transcript) == "" {

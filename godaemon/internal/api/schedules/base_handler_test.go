@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -44,8 +45,8 @@ func (noLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) (por
 
 type noAgy struct{}
 
-func (noAgy) CloneConversation(context.Context, string, *string, string, *string) (string, error) {
-	return "", ports.NewLcConflict("unused", nil)
+func (noAgy) CloneRegistered(context.Context, agycopy.Owner, string, *string) (string, func(), error) {
+	return "", func() {}, ports.NewLcConflict("unused", nil)
 }
 
 func (noAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agycopy"
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -275,8 +276,8 @@ func (unusedLife) RestartBotWith(context.Context, ports.BotID, ports.StartOpts) 
 
 type unusedAgy struct{}
 
-func (unusedAgy) CloneConversation(context.Context, string, *string, string, *string) (string, error) {
-	return "", ports.NewLcConflict("unused", nil)
+func (unusedAgy) CloneRegistered(context.Context, agycopy.Owner, string, *string) (string, func(), error) {
+	return "", func() {}, ports.NewLcConflict("unused", nil)
 }
 
 func (unusedAgy) SweepCopies(context.Context, *string) (int, error) { return 0, nil }
