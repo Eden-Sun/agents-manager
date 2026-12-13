@@ -220,7 +220,7 @@ func (s *Service) RestartChildInPaneWith(ctx context.Context, botID ports.BotID,
 	held = false
 	started := false
 	for attempt := uint32(0); attempt < 10 && !started; attempt++ {
-		_, err := client.AgentStart(agent, bot.Kind, paneID, args, 60_000)
+		_, err := client.AgentStart(agent, kinds.Harness(bot.Kind), paneID, args, 60_000)
 		switch {
 		case err == nil:
 			started = true

@@ -670,7 +670,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			if bound, ok := client.(ContextBound); ok {
 				c = bound.Within(ctx)
 			}
-			_, err := c.AgentStart(plan.Agent, bot.Kind, paneID, args, 60_000)
+			_, err := c.AgentStart(plan.Agent, kinds.Harness(bot.Kind), paneID, args, 60_000)
 			return err
 		}
 		if fence != nil {
@@ -747,7 +747,7 @@ func (s *Service) reattachTakenAgent(ctx context.Context, bot db.Bot, runID port
 	}
 	occupant := occ.PaneID
 	refuse := func() (*[3]string, *string, error) { return nil, &occupant, nil }
-	if explicit || str(occ.Agent) != bot.Kind || occ.Agent == nil || occ.Name == nil || *occ.Name != agent {
+	if explicit || str(occ.Agent) != kinds.Harness(bot.Kind) || occ.Agent == nil || occ.Name == nil || *occ.Name != agent {
 		return refuse()
 	}
 	terminal := strings.TrimSpace(str(occ.TerminalID))
