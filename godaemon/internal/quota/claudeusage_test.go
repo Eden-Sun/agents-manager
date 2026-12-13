@@ -244,3 +244,15 @@ func TestAnUnfinishedRunHasNoAnswerYetUnlessTheStructuredLineIsComplete(t *testi
 		t.Fatal("truncated json")
 	}
 }
+
+func TestTheFastModeCreditNoticeDoesNotDisturbTheUsageScreen(t *testing.T) {
+	screen := strings.Replace(claudeScreen, "Current session\n", "Current session\n   Fast mode draws from usage credits, even if your plan has usage left.\n", 1)
+	q, ok := ParseClaudeUsage(screen, atRFC(t, "2026-09-11T00:00:00+08:00"), nil)
+	if !ok || q.FiveHour.UsedPct != 78 || q.SevenDay.UsedPct != 31 || q.Fable.UsedPct != 39 {
+		t.Fatalf("%+v ok=%v", q, ok)
+	}
+	only := "Fast mode is on and draws from usage credits\n"
+	if _, ok := ParseClaudeUsage(only, atRFC(t, "2026-09-11T00:00:00+08:00"), nil); ok {
+		t.Fatal("the notice alone reads as a usage report")
+	}
+}

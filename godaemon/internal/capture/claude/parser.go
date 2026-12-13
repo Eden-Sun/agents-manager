@@ -104,7 +104,7 @@ func (Parser) ExtractReply(text string) (string, bool) {
 		if lastText >= 0 && strings.HasPrefix(s, replyMarker) && isToolCallRow(lines, i) {
 			break
 		}
-		if isUpdateBanner(s) || isAgentsMdNotice(s) {
+		if isUpdateBanner(s) || isAgentsMdNotice(s) || isFastModeCreditNotice(s) {
 			continue
 		}
 		if rest, ok := strings.CutPrefix(s, replyMarker); ok {
@@ -360,6 +360,7 @@ func isStatusChrome(s string) bool {
 	return capture.IsActivityShape(s) ||
 		isDoneRow(s) ||
 		isUpdateBanner(s) ||
+		isFastModeCreditNotice(s) ||
 		claudemode.IsModeRow(s) ||
 		strings.HasPrefix(s, "Queued") ||
 		strings.HasPrefix(s, "queued") ||
