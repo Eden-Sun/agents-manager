@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/core"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -64,6 +65,10 @@ type streamEvents struct {
 
 func (e *streamEvents) failed() *Error { return statusError(http.StatusBadGateway) }
 
+func (e *streamEvents) tooLarge() *Error {
+	return &Error{Kind: KindBadResponse, Detail: "response is too large"}
+}
+
 func member(v any, key string) any {
 	m, _ := v.(map[string]any)
 	return m[key]
@@ -74,6 +79,9 @@ func (e *streamEvents) feed(chunk []byte) *Error {
 	for {
 		end := bytes.IndexByte(e.pending, '\n')
 		if end < 0 {
+			if len(e.pending) > core.MaxResponseCap {
+				return e.tooLarge()
+			}
 			return nil
 		}
 		line := e.pending[:end]
@@ -115,6 +123,9 @@ func (e *streamEvents) apply(event map[string]any) *Error {
 		text, ok := member(event["delta"], "text").(string)
 		if !ok {
 			return e.failed()
+		}
+		if e.text.Len()+len(text) > core.MaxResponseCap {
+			return e.tooLarge()
 		}
 		e.text.WriteString(text)
 	case "message_delta":
