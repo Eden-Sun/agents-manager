@@ -18,6 +18,8 @@ type fullDoc struct {
 	ChangelogTranslate *ChangelogTranslateCfg `toml:"changelog_translate"`
 	ClaudeAPI          *claudeAPIDoc          `toml:"claude_api"`
 	OpenAIAPI          *openAIAPIDoc          `toml:"openai_api"`
+	GeminiAPI          *geminiAPIDoc          `toml:"gemini_api"`
+	MuseAPI            *museAPIDoc            `toml:"muse_api"`
 	Agents             *fullAgentsDoc         `toml:"agents"`
 	Codex              *CodexCfg              `toml:"codex"`
 	Claude             *ClaudeCfg             `toml:"claude"`
@@ -56,6 +58,11 @@ type claudeAPIUseDoc struct {
 	Auto       *bool   `toml:"auto"`
 	RetryModel *string `toml:"retry_model"`
 	Provider   string  `toml:"provider,omitempty"`
+}
+
+type geminiAPIDoc struct {
+	Enabled bool   `toml:"enabled"`
+	KeyFile string `toml:"key_file"`
 }
 
 type openAIAPIDoc struct {
@@ -98,7 +105,7 @@ func fullText(c Config, seen []byte) (string, error) {
 	doc := fullDoc{
 		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
 		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
-		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI,
+		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI, GeminiAPI: o.GeminiAPI, MuseAPI: o.MuseAPI,
 		Codex: o.Codex, Claude: o.Claude,
 		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy),
 		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
@@ -142,6 +149,14 @@ func openAIAPIDocOf(c, d OpenAICfg) *openAIAPIDoc {
 	return &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
 		a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
 		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput)}
+}
+
+func geminiAPIDocOf(c, d GeminiCfg) *geminiAPIDoc {
+	a := unlessDefault(c, d)
+	if a == nil {
+		return nil
+	}
+	return &geminiAPIDoc{a.Enabled, a.KeyFile}
 }
 
 func claudeAPIUseDocs(m map[string]ClaudeAPIUseCfg) map[string]claudeAPIUseDoc {

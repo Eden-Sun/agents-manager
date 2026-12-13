@@ -4,7 +4,7 @@ import { mockApi, setupDom, teardownDom, unmountAll } from '../testing/domHarnes
 import { sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
 import { startCliLogin } from './cliLogin'
-import { codexLoginReplacesLogin } from './codexLoginGuard'
+import { loginReplacesLogin } from './loginGuard'
 
 virtualMockTime()
 async function closeLocalShells() {
@@ -45,11 +45,13 @@ function seed({ defaultCodex, identities }: { defaultCodex: boolean | null; iden
   })
 }
 
-test('純判斷：只有 codex 且已登入才要問', () => {
-  assert.equal(codexLoginReplacesLogin('codex', true), true)
-  assert.equal(codexLoginReplacesLogin('codex', false), false, '未登入沒有東西可以失效')
-  assert.equal(codexLoginReplacesLogin('codex', null), false, '問不到不擋')
-  assert.equal(codexLoginReplacesLogin('claude', true), false, 'claude 不受影響')
+test('純判斷：只有 codex／muse 且已登入才要問', () => {
+  assert.equal(loginReplacesLogin('codex', true), true)
+  assert.equal(loginReplacesLogin('codex', false), false, '未登入沒有東西可以失效')
+  assert.equal(loginReplacesLogin('codex', null), false, '問不到不擋')
+  assert.equal(loginReplacesLogin('muse', true), true, 'muse 裝置碼登入也會換掉現有登入，跟 codex 一樣先問')
+  assert.equal(loginReplacesLogin('muse', false), false)
+  assert.equal(loginReplacesLogin('claude', true), false, 'claude 不受影響')
 })
 
 it('預設帳號已登入的 codex：先問；取消就不開 shell、不送任何指令', async () => {
@@ -125,4 +127,23 @@ it('還有一個沒答的確認又來了：舊的算取消，不讓它永遠懸�
   assert.equal(await first, false, '舊的那個被取消')
   useStore.getState().answerCodexLoginAsk(false)
   assert.equal(await second, false)
+})
+
+it('預設帳號已登入的 muse：跟 codex 一樣先問，確定才打 muse login 指令', async () => {
+  const requests = mockApi(sharedMock)
+  await closeLocalShells()
+  const s = useStore.getState()
+  useStore.setState({
+    localTools: { ...s.localTools, muse: { installed: true, path: null, version: null, logged_in: true } },
+    localIdentityStatus: {},
+    projects: [{ id: 'p-cli', host: 'local' }] as never,
+    bots: [{ id: 'b-mu', project_id: 'p-cli', kind: 'muse', identity: null }] as never,
+  })
+  const pending = startCliLogin('b-mu')
+  await tick()
+  assert.ok(useStore.getState().codexLoginAsk, '跳確認框')
+  useStore.getState().answerCodexLoginAsk(true)
+  assert.equal(await pending, true)
+  const typed = requests.find((r) => r.method === 'POST' && r.path.endsWith('/text'))
+  assert.match(String((typed?.body as { text?: string } | undefined)?.text ?? ''), /muse login/)
 })

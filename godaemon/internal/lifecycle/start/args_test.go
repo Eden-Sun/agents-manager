@@ -70,12 +70,12 @@ func resumed(t *testing.T, kind, sid string) []string {
 }
 
 func TestACodexResumePinsTheCwdAndThePermissionOverride(t *testing.T) {
-	argv := append(append(resumed(t, "codex", "s1"), codexResumeCwdArgs(nil, "/work/proj")...), setup.PermissionArgs("codex", true)...)
+	argv := append(append(resumed(t, "codex", "s1"), codexResumeCwdArgs(nil, "/work/proj")...), setup.PermissionArgs("codex", true, false)...)
 	eq(t, argv, []string{"resume", "s1", "-C", "/work/proj", "--yolo"})
 	if slices.Contains(argv, "exec") {
 		t.Fatal("不走 codex exec resume")
 	}
-	locked := append(append(resumed(t, "codex", "s1"), codexResumeCwdArgs(nil, "/work/proj")...), setup.PermissionArgs("codex", false)...)
+	locked := append(append(resumed(t, "codex", "s1"), codexResumeCwdArgs(nil, "/work/proj")...), setup.PermissionArgs("codex", false, false)...)
 	eq(t, locked, []string{"resume", "s1", "-C", "/work/proj", "-c", `sandbox_mode="workspace-write"`})
 }
 

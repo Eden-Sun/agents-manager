@@ -76,6 +76,7 @@ func (a *aiConfig) Use(ctx context.Context, useCase string) (claudeapi.Plan, boo
 		Enabled: state.Enabled, MasterEnabled: cfg.ClaudeAPI.Enabled, Model: state.Model, Effort: state.Effort, MaxPerHour: state.MaxPerHour,
 		KeyFile: cfg.ClaudeAPI.KeyFile, Endpoint: cfg.ClaudeAPI.Endpoint, TimeoutMS: cfg.ClaudeAPI.TimeoutMS,
 		OpenAIEnabled: cfg.OpenAIAPI.Enabled, OpenAIKeyFile: cfg.OpenAIAPI.KeyFile,
+		GeminiEnabled: cfg.GeminiAPI.Enabled, GeminiKeyFile: cfg.GeminiAPI.KeyFile,
 	}
 	if useCase == "changelog_translate" {
 		plan.KeyFile = cfg.ChangelogTranslateKeyFile()

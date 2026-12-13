@@ -418,6 +418,53 @@ func putOpenAISettings(rt *Runtime, r *http.Request) (map[string]any, error) {
 	return rt.openAISettings(ctx)
 }
 
+type geminiBody struct {
+	_       struct{} `serde:"PutSettings"`
+	Enabled *bool    `json:"enabled" serde:"default"`
+	KeyFile *string  `json:"key_file" serde:"default"`
+}
+
+func (b geminiBody) problem() string {
+	if b.KeyFile != nil {
+		p := strings.TrimSpace(*b.KeyFile)
+		if p == "" || len(p) > 512 || strings.ContainsFunc(p, unicode.IsControl) || !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
+			return "invalid_key_file"
+		}
+	}
+	return ""
+}
+
+func (b geminiBody) apply(g *config.GeminiCfg) {
+	if b.Enabled != nil {
+		g.Enabled = *b.Enabled
+	}
+	if b.KeyFile != nil {
+		g.KeyFile = strings.TrimSpace(*b.KeyFile)
+	}
+}
+
+func putGeminiSettings(rt *Runtime, r *http.Request) (map[string]any, error) {
+	var in geminiBody
+	if err := readJSON(r, &in); err != nil {
+		return nil, err
+	}
+	if reason := in.problem(); reason != "" {
+		return nil, badReason(reason)
+	}
+	ctx := context.WithoutCancel(r.Context())
+	prevKey := ""
+	if prev, err := rt.stored(); err == nil {
+		prevKey = prev.GeminiAPI.KeyFile
+	}
+	if err := rt.update(ctx, func(c *config.Config) { in.apply(&c.GeminiAPI) }); err != nil {
+		return nil, err
+	}
+	if in.KeyFile != nil && strings.TrimSpace(*in.KeyFile) != prevKey {
+		creditwatch.Clear(creditwatch.ProviderGemini)
+	}
+	return rt.geminiSettings(ctx)
+}
+
 type anchorBody struct {
 	_   struct{} `serde:"PutBalanceAnchorRequest"`
 	USD float64  `json:"usd"`

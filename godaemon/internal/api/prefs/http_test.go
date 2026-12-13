@@ -138,12 +138,14 @@ func TestKindDisableIsPerHostAndRejectsBadKinds(t *testing.T) {
 	want(t, f.rows(kinds), []string{"local|grok|1", "m4p|grok|0"})
 	f.ok("kinds/grok/disabled", `{"disabled":false}`)
 	want(t, f.rows(kinds), []string{"local|grok|0", "m4p|grok|0"})
+	f.ok("kinds/muse/disabled", `{"host":"m4p","disabled":true}`)
+	want(t, f.rows(kinds), []string{"local|grok|0", "m4p|grok|0", "m4p|muse|1"})
 	for _, kind := range []string{"claude-api", "openai-api", "nope", "%20grok"} {
 		code, out := f.do("kinds/"+kind+"/disabled", `{"disabled":true}`)
 		want(t, code, 400)
-		want(t, out, map[string]any{"error": "bad_request", "message": "kind must be claude | codex | grok | agy"})
+		want(t, out, map[string]any{"error": "bad_request", "message": "kind must be claude | codex | grok | agy | muse"})
 	}
-	want(t, len(*f.events), 3)
+	want(t, len(*f.events), 4)
 }
 
 func TestNameIsTrimmedInTheRowButEchoedAsSent(t *testing.T) {

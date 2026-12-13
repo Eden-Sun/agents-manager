@@ -28,7 +28,8 @@ func wireHostLogins(c *core) error {
 	w.installer, err = toolinstall.New(toolinstall.Deps{
 		Hosts: c.hosts.auth, Shells: w.shells, Herdr: c.rt.HerdrPort, Detect: w.baseline.DetectTools,
 		HostChanged: c.hosts.changes.HostChanged, Store: c.store, Prompts: c.lcSend.send.Orchestrator, Lifetime: c.lifetime(),
-		Emit: func(ctx context.Context, kind string, payload map[string]any) { c.hostEmit(ctx, kind, payload) },
+		Emit:         func(ctx context.Context, kind string, payload map[string]any) { c.hostEmit(ctx, kind, payload) },
+		KindDisabled: c.run.kindPrefs.KindDisabled,
 	})
 	if err != nil {
 		return err

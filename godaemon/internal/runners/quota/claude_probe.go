@@ -64,6 +64,7 @@ type ClaudeDeps struct {
 	Identities     func(ctx context.Context, host string) []tools.Identity
 	Live           func(ctx context.Context, host string) map[string]struct{}
 	Disabled       func(ctx context.Context, host string) []string
+	KindDisabled   func(ctx context.Context, host string) bool
 	UnnamedRunning func(ctx context.Context, host string) bool
 	Client         func(ctx context.Context, fence ports.HostFence) (ProbePane, error)
 	Label          func(ctx context.Context, host string, account *string) string
@@ -160,6 +161,9 @@ func (d ClaudeDeps) fenceOf(ctx context.Context, host string) (ports.HostFence, 
 }
 
 func (d ClaudeDeps) RefreshClaude(ctx context.Context, host string) (bool, error) {
+	if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+		return false, nil
+	}
 	defer d.Locks.Lock(host)()
 	fence, err := d.fenceOf(ctx, host)
 	if err != nil {
@@ -337,6 +341,9 @@ func (d ClaudeDeps) SweepStale(ctx context.Context, hosts []string) {
 func (d ClaudeDeps) PollOnce(ctx context.Context, hosts []string) {
 	SyncNoFiveHour(d.Rules, d.QuotaCfg(ctx))
 	qm.ForEachHost(hosts, func(host string) {
+		if d.KindDisabled != nil && d.KindDisabled(ctx, host) {
+			return
+		}
 		ok, err := retrySuperseded(ctx, supersededSleep, func() (bool, error) { return d.RefreshClaude(ctx, host) })
 		switch {
 		case IsSuperseded(err):

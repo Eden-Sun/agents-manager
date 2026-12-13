@@ -758,7 +758,6 @@ func TestWithdrawNotifiesEverySenderOfTheTurnAndRefusesCollisions(t *testing.T) 
 	}
 }
 
-
 func TestUserWithdrawRelayTurnSettlesEverySharingRequestExactlyOnce(t *testing.T) {
 	t.Parallel()
 	f := newReqFx(t)

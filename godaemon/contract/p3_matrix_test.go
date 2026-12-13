@@ -267,7 +267,7 @@ func TestGoRoutesAreInRust(t *testing.T) {
 	rust := rustMethods(t)
 	var extra []string
 	for key := range goOwnedRoutes() {
-		if key != "GET /healthz" && !rust[key] {
+		if key != "GET /healthz" && !goOnlyRoutes[key] && !rust[key] {
 			extra = append(extra, key)
 		}
 	}

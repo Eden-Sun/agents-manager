@@ -16,10 +16,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/consolebalance"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 const Group = "ai-api"
@@ -73,6 +73,8 @@ func init() {
 	write(http.MethodPut, "/api/openai-api/settings", deps.UserOnly, putOpenAISettings)
 	get("/api/openai-api/balance", deps.UserOnly, openAIBalance)
 	write(http.MethodPut, "/api/openai-api/balance-anchor", deps.UserOnly, putOpenAIAnchor)
+	get("/api/gemini-api/settings", deps.UserOnly, geminiSettings)
+	write(http.MethodPut, "/api/gemini-api/settings", deps.UserOnly, putGeminiSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
 	get("/api/claude-update/review", deps.UserAndProxiedBot, getReview)

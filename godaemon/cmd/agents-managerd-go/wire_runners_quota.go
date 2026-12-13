@@ -375,7 +375,8 @@ func wireRunnersQuota(c *core) {
 	q.live = live.NewRuntime(c.store, q)
 	q.expiry = rq.NewLoginExpiry(rq.ExpiryDeps{
 		Fences: auth, FS: c.rt.LocalFS, Exec: c.rt.HostExec, Clock: c.rt.Clock,
-		Dirs: q.claudeDirs, Detected: q.detectedExpiries,
+		KindDisabled: func(ctx context.Context, host string) bool { return c.run.kindPrefs.KindDisabled(ctx, host, "claude") },
+		Dirs:         q.claudeDirs, Detected: q.detectedExpiries,
 		Push: runwire.LoginExpiryPush{Push: push, Cleared: push}, Emit: q,
 	})
 	clients := rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: q, Sockets: c.rt.HerdrPort}
@@ -393,7 +394,8 @@ func wireRunnersQuota(c *core) {
 	obs.mu.Unlock()
 
 	codex := rq.CodexDeps{
-		Fence: auth.Fence, IsCurrent: q.isCurrent, Tools: c.hosts.tools, Detect: q.detect,
+		KindDisabled: func(ctx context.Context, host string) bool { return c.run.kindPrefs.KindDisabled(ctx, host, "codex") },
+		Fence:        auth.Fence, IsCurrent: q.isCurrent, Tools: c.hosts.tools, Detect: q.detect,
 		RPC: c.run.models.CodexRPC, IdentityHome: c.run.models.IdentityHome, Identities: q.identities,
 		Base: func(host, kind string, identity *string) string {
 			return qm.QuotaBaseForHost(c.run.peers.quotaIDs, host, kind, identity)
@@ -414,7 +416,7 @@ func wireRunnersQuota(c *core) {
 
 	claude := rq.ClaudeDeps{
 		Fence: auth.Fence, IsCurrent: q.isCurrent, Home: auth.Home, Cwd: claudeProbeCwd, Tools: c.hosts.tools, Detect: q.detect,
-		Identities: q.identities, Live: q.liveIdentities, Disabled: q.disabled("claude"), UnnamedRunning: q.unnamedClaude,
+		Identities: q.identities, Live: q.liveIdentities, Disabled: q.disabled("claude"), KindDisabled: func(ctx context.Context, host string) bool { return c.run.kindPrefs.KindDisabled(ctx, host, "claude") }, UnnamedRunning: q.unnamedClaude,
 		Client: func(ctx context.Context, fence ports.HostFence) (rq.ProbePane, error) {
 			return clients.ClientForFence(ctx, fence.HostID, fence)
 		},

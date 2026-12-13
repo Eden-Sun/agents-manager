@@ -23,6 +23,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/spoolreplay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -413,6 +414,63 @@ func TestAPermanentOrQuotaFailureIsNeverNudgedAndOnlyExhaustionMarksTheLimit(t *
 	e.send("c", "claude", `{"hook_event_name":"StopFailure","prompt_id":"p2","error":"rate_limit","last_assistant_message":"You've hit your session limit · resets 3pm"}`)
 	if e.status("t1") != "failed" || e.status("t2") != "failed" || e.count("limit c") != 1 || e.log.has("api_failure rc") {
 		t.Fatal(e.status("t1"), e.status("t2"), e.log.all())
+	}
+}
+
+func museFailureTurn(t *testing.T, e env, model string, payload map[string]any) string {
+	t.Helper()
+	e.museSetup()
+	if model != "" {
+		e.sql("UPDATE bots SET model=? WHERE id='c'", model)
+	}
+	at := e.real(3 * time.Second)
+	e.museEvent(museSubmit(museTurnOne, "x"), at)
+	turn := e.inFlightIn("rc")
+	if turn == "" {
+		t.Fatal("submit did not open a turn", e.log.all())
+	}
+	payload["session_id"] = museSessionID
+	payload["turn_id"] = museTurnOne
+	e.museEvent(payload, e.real(0))
+	return turn
+}
+
+func TestMuseAPIBot402FailureGetsBillingNoteWithoutLoginFlagOrPlanLimit(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	turn := museFailureTurn(t, e, "muse-ember-1.1-api", map[string]any{
+		"hook_event_name": "StopFailure",
+		"error_details":   "API Error: 402 Payment Required for api key",
+	})
+	if e.status(turn) != "failed" {
+		t.Fatal(e.status(turn), e.log.all())
+	}
+	note := e.one("SELECT content FROM messages WHERE turn_id=? AND role='system'", turn)
+	if !strings.Contains(note, muse.APIBillingProblemMessage) {
+		t.Fatalf("note must carry the billing message, got %q", note)
+	}
+	if e.log.has("auth c") || e.log.has("limit c") {
+		t.Fatalf("api bot must not flag login or the plan limit: %v", e.log.all())
+	}
+}
+
+func TestMusePlanBotFailuresAreUnchangedByBillingText(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	turn := museFailureTurn(t, e, "muse-ember-1.1", map[string]any{
+		"hook_event_name":        "StopFailure",
+		"error":                  "not logged in; run muse login",
+		"last_assistant_message": "not logged in: run `muse login` first",
+		"error_details":          "invalid api key",
+		"transcript_path":        nil,
+		"stop_hook_active":       false,
+	})
+	if e.status(turn) != "failed" || !e.log.has("auth c") {
+		t.Fatal(e.status(turn), e.log.all())
+	}
+	note := e.one("SELECT content FROM messages WHERE turn_id=? AND role='system'", turn)
+	if strings.Contains(note, muse.APIBillingProblemMessage) {
+		t.Fatalf("plan bot note must not carry the billing message, got %q", note)
 	}
 }
 

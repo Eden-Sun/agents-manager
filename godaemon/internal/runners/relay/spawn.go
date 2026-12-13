@@ -9,6 +9,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
@@ -218,6 +219,10 @@ func (d *Deps) SpawnBegin(ctx context.Context, h http.Header, body SpawnBegin) S
 	}
 	var childIdentity **string
 	var resolved *string
+	if body.Purpose == "agent" && body.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) && muse.IsAPIModel(body.Model) {
+		real := muse.APIModelRealID
+		resolved = &real
+	}
 	if body.Purpose == "agent" && body.Kind == "codex" && strings.TrimSpace(body.Model) != "" {
 		ci := d.childPretrustIdentity(ctx, bot, host, body.Kind, body.Identity)
 		childIdentity = &ci

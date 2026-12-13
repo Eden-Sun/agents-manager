@@ -78,6 +78,9 @@ func ReadLoginAnswer(text string) (loggedIn, known bool) {
 		return false, false
 	}
 	v, _ := decodeJSON(text[i : j+1])
+	if reason, ok := strAt(v, "reason"); ok && reason == "api_key" {
+		return true, true
+	}
 	allowance, _ := lookup(v, "allowance")
 	_, ok := allowance.(map[string]any)
 	return ok, ok

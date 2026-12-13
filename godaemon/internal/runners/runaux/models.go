@@ -27,6 +27,7 @@ const (
 )
 
 type ModelsDeps struct {
+	MuseAPI func(ctx context.Context) muse.APIConfig
 	Cache   *ModelsCache
 	Files   ports.LocalFS
 	Exec    ports.HostExecPort
