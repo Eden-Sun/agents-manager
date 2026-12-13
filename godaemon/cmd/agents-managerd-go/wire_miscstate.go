@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/miscreads"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/quotaapi"
@@ -53,13 +54,14 @@ func wireMiscState(c *core) error {
 		c.sealQuotaActions(&rt)
 	} else {
 		p := c.run.pollers
-		rt.Refreshers = []quotaapi.Refresher{
-			{Kind: "codex", Run: p.codex.RefreshCodex},
-			{Kind: "claude", Run: p.claude.RefreshClaude},
-			{Kind: "grok", Run: p.grok.RefreshGrok},
-			{Kind: "agy", Run: c.run.agy.RefreshAgy},
-			{Kind: "muse", Run: c.hostSvc.muse.RefreshMuse},
-		}
+		rt.Refreshers = manualRefresh{
+			sleep:  c.rt.Clock.Sleep,
+			codex:  p.codex.RefreshCodex,
+			claude: p.claude.RefreshClaude,
+			grok:   p.grok.RefreshGrok,
+			agy:    c.run.agy.RefreshAgy,
+			muse:   c.hostSvc.muse.RefreshMuse,
+		}.refreshers()
 		rt.Probe = p.claude.ForceProbe
 		rt.Redeem = c.quotaRedeem(p.codex.RefreshCodex)
 		rt.Redeem.Home = func(ctx context.Context, host, identity string) (*string, error) {
@@ -74,6 +76,24 @@ func wireMiscState(c *core) error {
 	}
 	c.onShutdown = append(c.onShutdown, quotaapi.Reset)
 	return nil
+}
+
+type refreshFunc = func(context.Context, string) (bool, error)
+
+type manualRefresh struct {
+	sleep                          func(context.Context, time.Duration) error
+	codex, claude, grok, agy, muse refreshFunc
+}
+
+func (m manualRefresh) refreshers() []quotaapi.Refresher {
+	retry := func(f refreshFunc) refreshFunc { return rq.RetrySuperseded(m.sleep, f) }
+	return []quotaapi.Refresher{
+		{Kind: "codex", Run: retry(m.codex)},
+		{Kind: "claude", Run: retry(m.claude)},
+		{Kind: "grok", Run: retry(m.grok)},
+		{Kind: "agy", Run: m.agy},
+		{Kind: "muse", Run: retry(m.muse)},
+	}
 }
 
 func (c *core) quotaRedeem(refreshCodex func(context.Context, string) (bool, error)) *quotaapi.Redeem {

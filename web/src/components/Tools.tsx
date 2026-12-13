@@ -98,7 +98,7 @@ export function ToolBadges({ host, tools }: { host: string; tools: ToolMap }) {
       {BOT_KINDS.filter((k) => !disabledKinds.includes(kindPrefKey(host, k))).map((k) => {
         const info = tools[k]
         const state = !info?.installed ? 'missing' : info.logged_in === false ? 'nologin' : 'ok'
-        const label = k === 'agy' ? t('agy（預設帳號）') : k
+        const label = k === 'agy' ? t('agy（預設帳號）') : KIND_LABEL[k]
         const title = !info?.installed
           ? t('{kind}：未安裝', { kind: label })
           : t('{kind}：已安裝{version}{path}{login}', {
@@ -185,7 +185,7 @@ export function ToolsHint({
                   {t.x('主機 {host} 缺少 {tag} {kind}', {
                     host: <strong>{hostLabel(host)}</strong>,
                     tag: <KindTag kind={kind} />,
-                    kind: <strong>{kind}</strong>,
+                    kind: <strong>{KIND_LABEL[kind]}</strong>,
                   })}
                 </span>
                 <InstallToolButton host={host} kind={kind} />

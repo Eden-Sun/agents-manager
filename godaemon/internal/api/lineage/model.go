@@ -3,6 +3,7 @@ package lineage
 import (
 	"database/sql"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 )
 
@@ -60,9 +61,9 @@ func ScanSession(s RowScanner) (Session, error) {
 	var parent, lastAPI, head, summary sql.NullString
 	var ctxTokens sql.NullInt64
 	var includeParent int64
-	err := s.Scan(&v.ID, &v.ProjectID, &v.Line, &v.Role, &v.Kind, &v.SessionID, &parent, &ctxTokens,
+	err := s.Scan(db.StrictDests(&v.ID, &v.ProjectID, &v.Line, &v.Role, &v.Kind, &v.SessionID, &parent, &ctxTokens,
 		&v.InputTokens, &v.CachedInputTokens, &v.OutputTokens, &includeParent, &lastAPI, &head,
-		&v.State, &summary, &v.CreatedAt, &v.UpdatedAt)
+		&v.State, &summary, &v.CreatedAt, &v.UpdatedAt)...)
 	if err != nil {
 		return Session{}, err
 	}
@@ -78,8 +79,8 @@ func ScanSession(s RowScanner) (Session, error) {
 func ScanClaim(s RowScanner) (Claim, error) {
 	var v Claim
 	var holder, baseHead, backup, work sql.NullString
-	err := s.Scan(&v.ID, &v.ProjectID, &v.Line, &v.Mode, &holder, &v.BaseSessionID, &baseHead,
-		&backup, &work, &v.State, &v.CreatedAt, &v.UpdatedAt)
+	err := s.Scan(db.StrictDests(&v.ID, &v.ProjectID, &v.Line, &v.Mode, &holder, &v.BaseSessionID, &baseHead,
+		&backup, &work, &v.State, &v.CreatedAt, &v.UpdatedAt)...)
 	if err != nil {
 		return Claim{}, err
 	}

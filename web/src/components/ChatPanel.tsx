@@ -5,7 +5,7 @@ import { ReplyQuoteCard } from './ReplyQuoteCard'
 import { ReplySelectionPopover } from './ReplySelectionPopover'
 import { replyQuoteFor } from '../lib/replyQuoteStore'
 import { TrackingBar } from './TrackingBar'
-import { isApiKind } from './kindMeta'
+import { KIND_LABEL, isApiKind } from './kindMeta'
 import { terminalFooterFor } from '../hooks/useCodexTerminalFooter'
 import { ApiTurnCostTag, ApiTurnProgress } from './ApiTurnCost'
 import { ApiBotCostOverviewDeferred, BotSettingsPanelDeferred, HostShellPanelDeferred } from './deferred'
@@ -19,7 +19,7 @@ import { KeepWarmSkipButton } from './KeepWarmSkipButton'
 import type { ReactNode, RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { BotKind, KindQuota, Message, QuotaWindow, StatusInfo } from '../api/types'
-import { quotaKey } from '../api/types'
+import { isClaudeHarness, quotaKey } from '../api/types'
 import { codexHeaderEffort, headerEffortLabel } from '../lib/headerEffort'
 import { compactThreshold } from '../lib/contextLimit'
 import { DRAWER_QUERY, PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
@@ -824,7 +824,7 @@ function Composer({
   const abandonTurn = useStore((s) => s.abandonTurn)
   const interruptBot = useStore((s) => s.interruptBot)
   const abortBot = useStore((s) => s.abortBot)
-  const isClaude = useStore((s) => s.bots.find((b) => b.id === botId)?.kind === 'claude')
+  const isClaude = useStore((s) => isClaudeHarness(s.bots.find((b) => b.id === botId)?.kind as BotKind))
   const botKind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind)
   const runWorking = useStore((s) => s.runs[botId]?.agent_status === 'working')
   const sendNowSupported = useStore((s) => s.runs[botId]?.send_now_supported === true)
@@ -1353,7 +1353,7 @@ function useContextReading(botId: string, status: StatusInfo | null, text: strin
       ? (solCtx?.pct ?? null)
       : status?.context_unknown
         ? null
-        : kind === 'claude' && usedTokens !== null && windowSize !== null && windowSize > 0
+        : isClaudeHarness(kind) && usedTokens !== null && windowSize !== null && windowSize > 0
           ? pctOf(usedTokens, windowSize)
           : (fields?.contextUsedPct ?? status?.context_used_pct ?? (usedTokens !== null && windowSize !== null && windowSize > 0 ? (usedTokens / windowSize) * 100 : null))
   const ctxDetail = limit !== null
@@ -1494,7 +1494,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       if (!b) return null
       const r = s.runs[b.id] ?? null
       if (r?.status && b.kind !== 'agy') return r.status
-      if (b.kind === 'claude') return null
+      if (isClaudeHarness(b.kind)) return null
       const host = projectHostName(s, b.project_id)
       const liveIdentity = runtimeIdentity(r)
       const identity = liveIdentity === undefined ? b.identity : liveIdentity
@@ -1659,7 +1659,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           {}
           {phone ? (
             <div className="mobile-bot-version" title={t('{kind} · {version}', { kind: bot.kind, version: statusInfo?.version ?? t('版本未回報') })}>
-              <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: bot.kind }) : bot.kind}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
+              <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: KIND_LABEL[bot.kind] }) : KIND_LABEL[bot.kind]}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
               {bot.model || statusInfo?.model_name ? (
                 <span className="mobile-bot-model">
                   {shortModel(bot.kind, bot.model ?? statusInfo?.model_name ?? null)}

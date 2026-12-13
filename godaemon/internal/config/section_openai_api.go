@@ -19,7 +19,20 @@ type OpenAICfg struct {
 }
 
 type VoiceInputCfg struct {
-	Enabled bool `toml:"enabled"`
+	Enabled  bool   `toml:"enabled"`
+	Provider string `toml:"provider"`
+	Backup   *bool  `toml:"backup"`
+}
+
+func (v VoiceInputCfg) EffectiveProvider() string {
+	if v.Provider == "gemini" {
+		return "gemini"
+	}
+	return "openai"
+}
+
+func (v VoiceInputCfg) EffectiveBackup() bool {
+	return v.Backup == nil || *v.Backup
 }
 
 type OpenAIAPIBotCfg struct {

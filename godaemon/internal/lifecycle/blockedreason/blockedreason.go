@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 )
 
@@ -103,7 +104,7 @@ func (t *Tracker) Forget(runID string) {
 }
 
 func (t *Tracker) Observe(ctx context.Context, run db.Run) {
-	if kind, ok := t.d.BotKind(ctx, run.BotID); !ok || kind != "claude" {
+	if kind, ok := t.d.BotKind(ctx, run.BotID); !ok || kinds.Harness(kind) != "claude" {
 		return
 	}
 	if run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {

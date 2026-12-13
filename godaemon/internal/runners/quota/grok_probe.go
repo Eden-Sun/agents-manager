@@ -130,6 +130,14 @@ func (d GrokDeps) waitForGrokPane(ctx context.Context, c ProbeHerdr, paneID stri
 }
 
 func (d GrokDeps) RefreshGrok(ctx context.Context, host string) (bool, error) {
+	ok, err := d.refreshGrok(ctx, host)
+	if err == nil && d.Backoff != nil {
+		d.Backoff.Clear(qm.QuotaKey(host, "grok"))
+	}
+	return ok, err
+}
+
+func (d GrokDeps) refreshGrok(ctx context.Context, host string) (bool, error) {
 	if d.Disabled(ctx, host) {
 		return false, nil
 	}
@@ -241,7 +249,6 @@ func (d GrokDeps) RefreshGrokIfDue(ctx context.Context, host string) (*bool, err
 	ok, err := retrySuperseded(ctx, d.sleep, func() (bool, error) { return d.RefreshGrok(ctx, host) })
 	switch {
 	case err == nil:
-		d.Backoff.Clear(key)
 		return &ok, nil
 	case errors.Is(err, ErrGrokNotLoggedIn):
 		d.MarkLoggedOut(host)

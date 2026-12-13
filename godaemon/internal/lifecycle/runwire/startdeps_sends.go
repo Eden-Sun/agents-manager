@@ -41,7 +41,7 @@ func readyAttachment(ctx context.Context, q db.CoreConn, id, project string) (st
 		return start.Attachment{}, fmt.Errorf("unknown attachment `%s`", id)
 	}
 	var a start.Attachment
-	if err := rows.Scan(&a.ID, &a.Name, &a.Mime, &a.Size, &a.Path); err != nil {
+	if err := rows.Scan(db.StrictDests(&a.ID, &a.Name, &a.Mime, &a.Size, &a.Path)...); err != nil {
 		return start.Attachment{}, err
 	}
 	return a, rows.Err()

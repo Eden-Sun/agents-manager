@@ -225,7 +225,7 @@ func ChildAlreadyReported(
 		defer rows.Close()
 		for rows.Next() {
 			var c string
-			if err := rows.Scan(&c); err != nil {
+			if err := rows.Scan(db.StrictDests(&c)...); err != nil {
 				return err
 			}
 			relayed = append(relayed, c)
@@ -309,7 +309,7 @@ func SupplementedReplies(ctx context.Context, store *db.CoreStore, turnID string
 		}
 		var exists int64
 		if rows.Next() {
-			if err := rows.Scan(&exists); err != nil {
+			if err := rows.Scan(db.StrictDests(&exists)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -332,7 +332,7 @@ func SupplementedReplies(ctx context.Context, store *db.CoreStore, turnID string
 		defer pRows.Close()
 		for pRows.Next() {
 			var c string
-			if err := pRows.Scan(&c); err != nil {
+			if err := pRows.Scan(db.StrictDests(&c)...); err != nil {
 				return err
 			}
 			if strings.TrimSpace(c) != "" {

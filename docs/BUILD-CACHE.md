@@ -1,6 +1,6 @@
 # 建置快取
 
-正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go，不再建置 Rust 的 `daemon/`、`crates/`、`xtask/`。Rust 的 desktop（Tauri）已決定移除、之後重寫；它的建置路徑（Cargo shim、sccache wrapper）已隨之移除，`desktop/` 與 Cargo 檔本身留待步驟四刪除。
+正式版是 Go（`godaemon/`），收尾入口 `scripts/check.sh` 只跑 web／ops／ob／go。Rust 原始碼（含 desktop（Tauri）與 Cargo 檔）已自 main 刪除（#2644）；舊 Rust 版只剩分支 `rust-legacy` 可供退回與對照，不再改。
 
 ## Go
 
@@ -21,7 +21,7 @@ export PATH="$HOME/.local/go/bin:$PATH"; go version
 cd godaemon && go build ./... && go vet ./... && go test ./...
 ```
 
-前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。`scripts/go-remote.sh` 直接執行 Go 指令時，會編出 `agents-managerd-go` 才多送這個被忽略的目錄，遠端沒有 `index.html` 就印警告。透過 `sh`、`bash` 或 `zsh` 的 `-c` 執行時，指令字串只要同時含有 `go` 和 `build`、`install`、`run` 其中之一就送，即使只出現在 `echo` 文字裡也一樣，缺檔時不警告。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791（7790 是 Rust daemon 內部在用），`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
+前端 `/` 由 `embed` 內嵌 `godaemon/internal/webui/dist`（Go 的 embed 不能跨模組外的路徑，所以要先複製）。`bun run build` 後執行 `rm -rf godaemon/internal/webui/dist/* && cp -r web/dist/. godaemon/internal/webui/dist/`；未複製時 `/` 回 503。`scripts/go-remote.sh` 直接執行 Go 指令時，會編出 `agents-managerd-go` 才多送這個被忽略的目錄，遠端沒有 `index.html` 就印警告。透過 `sh`、`bash` 或 `zsh` 的 `-c` 執行時，指令字串只要同時含有 `go` 和 `build`、`install`、`run` 其中之一就送，即使只出現在 `echo` 文字裡也一樣，缺檔時不警告。執行：`go run ./cmd/agents-managerd-go --port 7791`（`--port` 不得為 7788；預設 7791，`--data-dir` 為 `~/.config/agents-manager`）。`GET /healthz` 回 `{"ok":true,"impl":"go"}`。
 
 ### 靜態檢查工具（`scripts/check.sh go` 與 ubuntu-ci 的 go 段）
 

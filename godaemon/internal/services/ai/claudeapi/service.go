@@ -167,21 +167,34 @@ func (a *API) Complete(ctx context.Context, req UseRequest, opt Options) (Reply,
 	started := a.Clock.MonoNow()
 	out, failed, sendErr := client.Send(ctx, request)
 	elapsed := uint64(a.Clock.Since(started) / time.Millisecond)
+	recordSpend := func(spendModel string, usage *Usage) {
+		if usage == nil {
+			return
+		}
+		spend, stop := PersistContext(ctx)
+		a.Spend.record(spend, req.UseCase, spendModel, usage)
+		stop()
+	}
+	recordFailedSpend := func(spendModel string, usage *Usage) {
+		if ProviderOfModel(spendModel) == ProviderGemini {
+			recordSpend(spendModel, usage)
+		}
+	}
 	if sendErr != nil {
+		recordFailedSpend(request.Model, failed)
 		sendErr.Provider = provider
 		a.Ledger.Record(newRow(req.UseCase, request.Model, elapsed, sendErr.Kind, failed, ""))
 		return Reply{}, sendErr
 	}
 	reply, bad := usable(out, request.Model)
 	if bad != nil {
+		recordFailedSpend(request.Model, out.Usage)
 		bad.Provider = provider
 		a.Ledger.Record(newRow(req.UseCase, request.Model, elapsed, bad.Kind, out.Usage, ""))
 		return Reply{}, bad
 	}
 	a.Ledger.Record(newRow(req.UseCase, reply.Model, elapsed, "", reply.Usage, reply.StopReason))
-	spend, stop := PersistContext(ctx)
-	a.Spend.record(spend, req.UseCase, reply.Model, reply.Usage)
-	stop()
+	recordSpend(reply.Model, reply.Usage)
 	return reply, nil
 }
 
@@ -190,7 +203,18 @@ func (a *API) Recorded(ctx context.Context, client Messages, req Request, useCas
 	out, failed, err := client.Send(ctx, req)
 	elapsed := uint64(a.Clock.Since(started) / time.Millisecond)
 	model := req.Model
+	recordSpend := func(usage *Usage) {
+		if usage == nil {
+			return
+		}
+		spend, stop := PersistContext(ctx)
+		a.Spend.record(spend, useCase, model, usage)
+		stop()
+	}
 	if err != nil {
+		if ProviderOfModel(model) == ProviderGemini {
+			recordSpend(failed)
+		}
 		a.Ledger.Record(newRow(useCase, model, elapsed, err.Kind, failed, ""))
 		return out, failed, err
 	}
@@ -199,10 +223,8 @@ func (a *API) Recorded(ctx context.Context, client Messages, req Request, useCas
 	}
 	kind := classify(out)
 	a.Ledger.Record(newRow(useCase, model, elapsed, kind, out.Usage, out.StopReason))
-	if kind == "" {
-		spend, stop := PersistContext(ctx)
-		a.Spend.record(spend, useCase, model, out.Usage)
-		stop()
+	if kind == "" || ProviderOfModel(model) == ProviderGemini {
+		recordSpend(out.Usage)
 	}
 	return out, nil, nil
 }

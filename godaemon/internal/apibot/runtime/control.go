@@ -43,7 +43,7 @@ func (r *Runtime) StopProof(ctx context.Context, key RunKey) (StopProof, error) 
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			if err := rows.Scan(&botID, &state); err != nil {
+			if err := rows.Scan(db.StrictDests(&botID, &state)...); err != nil {
 				return err
 			}
 		}
@@ -213,7 +213,7 @@ func (r *Runtime) InterruptTurn(ctx context.Context, key FullKey) (Completion, e
 			defer rows.Close()
 			if rows.Next() {
 				found = true
-				return rows.Scan(&status)
+				return rows.Scan(db.StrictDests(&status)...)
 			}
 			return rows.Err()
 		})

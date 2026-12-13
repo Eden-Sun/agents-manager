@@ -37,7 +37,7 @@ func readHookBot(ctx context.Context, s *db.CoreStore, id string) hookrecv.BotAu
 		defer rows.Close()
 		if rows.Next() {
 			var deleted sql.NullString
-			if err := rows.Scan(&b.Kind, &b.Token, &deleted); err != nil {
+			if err := rows.Scan(db.StrictDests(&b.Kind, &b.Token, &deleted)...); err != nil {
 				return err
 			}
 			b.Deleted = deleted.Valid

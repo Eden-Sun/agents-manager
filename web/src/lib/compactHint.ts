@@ -1,4 +1,5 @@
-import type { AgentStatus, PromptCacheInfo, StatusInfo } from '../api/types'
+import type { AgentStatus, BotKind, PromptCacheInfo, StatusInfo } from '../api/types'
+import { isClaudeHarness } from '../api/types'
 import type { Lang } from './i18n/types'
 import { claudePctIsLegacy } from './claudeContext'
 
@@ -6,7 +7,7 @@ export const COMPACT_HINT_TOKENS = 300_000
 export const AUTO_COMPACT_LIMIT_TOKENS = 400_000
 
 const DISMISS_PREFIX = 'am.compactHint.dismissed:'
-const HINT_KINDS: readonly string[] = ['claude', 'codex', 'agy']
+const HINT_KINDS: readonly string[] = ['claude', 'muse-claude', 'codex', 'agy']
 
 export type CompactLimitKind = 'auto' | 'window'
 
@@ -52,7 +53,7 @@ export function compactLimitOf(
   if (kind === 'codex') {
     return windowTokens !== null && windowTokens > 0 ? { limitTokens: windowTokens, limitKind: 'window' } : { limitTokens: null, limitKind: null }
   }
-  if (kind === 'claude' && derivedLimitTokens !== null && derivedLimitTokens > 0) {
+  if (isClaudeHarness(kind as BotKind) && derivedLimitTokens !== null && derivedLimitTokens > 0) {
     return { limitTokens: derivedLimitTokens, limitKind: 'auto' }
   }
   return { limitTokens: AUTO_COMPACT_LIMIT_TOKENS, limitKind: 'auto' }

@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	apischedules "github.com/Eden-Sun/agents-manager/godaemon/internal/api/schedules"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/dbview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
@@ -61,7 +62,7 @@ func drafts(w http.ResponseWriter, r *http.Request) {
 	rows, err := listRows(r.Context(), d, `SELECT key, text, rev, updated_at FROM composer_drafts WHERE text <> '' ORDER BY key`,
 		func(rows *sql.Rows) (draft, error) {
 			var v draft
-			err := rows.Scan(&v.Key, &v.Text, &v.Rev, &v.UpdatedAt)
+			err := rows.Scan(db.StrictDests(&v.Key, &v.Text, &v.Rev, &v.UpdatedAt)...)
 			return v, err
 		})
 	if err != nil {
@@ -81,7 +82,7 @@ func intents(w http.ResponseWriter, r *http.Request) {
 		func(rows *sql.Rows) (intent, error) {
 			var v intent
 			var step, owner, lastErr sql.NullString
-			err := rows.Scan(&v.ID, &v.Kind, &v.SubjectID, &v.Host, &v.PayloadJSON, &step, &v.Status, &owner, &v.Attempts, &lastErr, &v.CreatedAt, &v.UpdatedAt, &v.ExpiresAt)
+			err := rows.Scan(db.StrictDests(&v.ID, &v.Kind, &v.SubjectID, &v.Host, &v.PayloadJSON, &step, &v.Status, &owner, &v.Attempts, &lastErr, &v.CreatedAt, &v.UpdatedAt, &v.ExpiresAt)...)
 			v.Step = dbview.NullStr(step)
 			v.OwnerBoot = dbview.NullStr(owner)
 			v.LastError = dbview.NullStr(lastErr)
@@ -192,7 +193,7 @@ func scheduleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var exists string
-	err = d.QueryRowContext(ctx, `SELECT id FROM schedules WHERE id = ?`, id).Scan(&exists)
+	err = d.QueryRowContext(ctx, `SELECT id FROM schedules WHERE id = ?`, id).Scan(db.StrictDests(&exists)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found", "what": "schedule"})
 		return

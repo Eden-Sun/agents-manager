@@ -106,7 +106,7 @@ func readDebt(ctx context.Context, q db.CoreConn, runID string) (*prompt.Runtime
 		return nil, rows.Err()
 	}
 	var d prompt.RuntimeDebt
-	if err := rows.Scan(&d.RunID, &d.BotID, &d.BaselineRev, &d.TargetRev, &d.RuntimeModel, &d.RuntimeEffort, &d.RuntimeFast, &d.CreatedAt); err != nil {
+	if err := rows.Scan(db.StrictDests(&d.RunID, &d.BotID, &d.BaselineRev, &d.TargetRev, &d.RuntimeModel, &d.RuntimeEffort, &d.RuntimeFast, &d.CreatedAt)...); err != nil {
 		return nil, err
 	}
 	return &d, rows.Err()

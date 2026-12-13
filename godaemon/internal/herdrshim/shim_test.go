@@ -23,7 +23,7 @@ func herdrShimFixture(t *testing.T) string {
 
 func TestHerdrShimMatchesRustSourceLiteral(t *testing.T) {
 	if got, want := HerdrShim(), herdrShimFixture(t); got != want {
-		t.Fatalf("embedded herdr shim drifted from crates/am-base/src/herdr_shim.rs SHIM_SH (len %d vs %d)", len(got), len(want))
+		t.Fatalf("embedded herdr shim drifted from testdata herdr_shim_sh.txt (len %d vs %d)", len(got), len(want))
 	}
 }
 

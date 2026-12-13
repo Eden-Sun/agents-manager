@@ -1037,6 +1037,7 @@ cc1 的 bot 好幾個回合都收在 `authentication_failed`，對話只寫「�
 - 現況：只剩刪除當下 15 秒的通知「復原」（store 的 `restoreBot`，走 `POST /api/bots/{id}/restore`）。過了 15 秒、重整、換裝置就救不回來；這是刻意的取捨，之後若要再找回，須重新開這個決策。
 - agm CLI 的 `bot restore` 不受影響，仍可用。
 - 2026-11-30 使用者重開這個決策（pt-hub「月報產生」被刪後通知已過、救不回）：專案設定頁加「已刪除的 bot」區塊（`ProjectDeletedBots`），列該專案已刪的頂層 user bot（名稱、kind／model、刪除時間、「還原」），不列 child；不用確認框，還原後不自動啟動；失敗（例如同名 409）照 daemon 訊息出錯誤通知。不恢復環境設定的「最近刪除」頁。
+- 整組刪除只跳一張通知（#2569）：群組刪除（含 AGM 第二次確認那一批）不再每顆各跳一張「已刪除 <bot>」，改成一張「已刪除 N 顆 bot」帶「全部復原」（一次還原這批，失敗的照 `restoreBot` 各自報錯）；只刪到一顆時照舊寫名字與「復原」。toast 同時最多掛 4 張，再來的把最舊的擠掉，避免其他批次操作洗版；被擠掉的刪除通知仍可從專案設定的「已刪除的 bot」還原。
 
 ## 重啟一律接回原對話（2026-10-02 使用者）
 
@@ -1722,10 +1723,16 @@ bot 其實還在正常回合（codex 7d 寫 0、codex-sol 還在回）。
 - **做法**：餘額是一個 `ApiBalanceGroup`（`.quota-api-group`），放在 `.quota-open` 外面、同一排、`flex: none`，不收合、不被裁。Claude 在上、OpenAI 在下，只有一家有值就一行。
 - **量表讓位**：fit 量測（`remeasure`）的可用寬度先扣掉群組寬度、gap 與左右 margin，所以收合時讓位的是量表，不是餘額。
 - **桌機收合溢出（2026-11-23 使用者截圖：m4p 6 格額度讓 ag2 數字被裁）**：收合（`.quota-open.collapsed`）時啟用格改以各自內容寬為下限（`min-width: max-content`，不再強制撐成最寬格的 `--quota-cell-min`），未收合仍維持等寬；若仍超過標題列寬度，`.quota-open.collapsed` 改為 `overflow-x: auto`（隱藏捲軸、支援滾輪橫捲，左右邊緣依捲動位置顯示 `mask-image` 漸層提示），`ApiBalanceGroup` 維持釘在右側不被捲走。
-- **點擊**：群組裡兩顆晶片各自開原本的校正視窗。
+- **點擊**：群組裡任一晶片開同一個統一校正視窗（見下「統一 API 餘額校正視窗」），點哪家就聚焦哪家的輸入框。
 - **選單餘額區保留**：額度選單（`.quota-pop`）底部的「API 餘額」區（Claude、OpenAI 各一列，同一校正視窗，手機 setOnly 時仍顯示）保留，與群組並存；群組負責窄寬度不被裁，選單區負責遠端主機與手機看得到。（使用者 2026-11-19 撤回先前「取消」的指示。）
 - **沒有額度格的主機**：選單入口是額度格，沒有格時開不了選單，所以餘額只在群組裡看，這是刻意的。
-- 測試：`components/apiBalanceGroupDom.test.tsx`（群組不在 `.quota-open` 內、窄寬度收合時仍在、m4p 無格仍畫、兩家都不可見不畫、只有一家一行、兩家兩行、點擊各開各的視窗）；`quotaBalanceChipDom.test.tsx` 的版面斷言改成群組版。
+- 測試：`components/apiBalanceGroupDom.test.tsx`（群組不在 `.quota-open` 內、窄寬度收合時仍在、m4p 無格仍畫、兩家都不可見不畫、只有一家一行、兩家兩行、點擊任一家開統一視窗）；`quotaBalanceChipDom.test.tsx` 的版面斷言改成群組版。
+
+## 統一 API 餘額校正視窗（2026-12-13）
+
+- **一個視窗列三家**：Anthropic、OpenAI、Gemini 的餘額晶片（額度列群組與額度選單列）點下去都開同一個 `ApiBalancesModal`，依序是 Anthropic、OpenAI、Gemini 三段；未啟用／無值的段落不畫。每段極簡：標題列（圖示＋名稱＋目前餘額 `$x.xx`／未設定／用完／需校正）、有狀況才出現的一行短警告（金額不明、額度用完的帳單頁連結）、inline 美元輸入加「校正」按鈕，各自呼叫原本的 balance-anchor 端點，成功後關窗並跳通知。Anthropic 段落保留「到 claude-api bot」按鈕。不再有錨點說明、Console 細節行或校正間隔等長段文字（晶片 tooltip 仍保留完整明細）。
+- **聚焦**：點哪個晶片就聚焦該家的輸入框（在 Modal 的初始聚焦之後再聚焦指定輸入）。
+- **不變**：晶片本身的金額／警告／tooltip／aria-label、選單列的「設定」短文字、端點與通知文案都不變；只是不再有三個各自的 Modal。測試：`components/apiBalancesModalDom.test.tsx`（三家同時列出、逐家校正送 PUT、聚焦、OpenAI 用完警示），舊的三支晶片 DOM 測試改指向統一視窗的 selector。
 
 ## Claude 餘額的標籤與金額（2026-11-19，使用者截圖）
 
@@ -2138,3 +2145,9 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 回合投影（`/api/state` 的 `queued_turn`、WS `turn_updated`、訊息頁 turns）帶 `queue_class`（`user`、`relay`、`daemon`）。缺欄位或空字串視為使用者那條（舊資料維持原行為）。
 - 輸入框上方的「已排隊」列、`撤回並放回`、composer 的「已有訊息排隊中」提示只看使用者 lane；`queuedSendFor`、`startingSend` 與 composer 狀態都只認這條。通知或 relay 排著時輸入框可打可送，不顯示任何擋字提示。
 - relay 與 daemon 通知排隊改成輸入框外一行可收合的灰字「另有 N 則通知排隊，會在你的訊息之後送」；展開看內文。relay 可撤回，但內文不進輸入框（daemon 對 relay lane 撤回回空字串、system 說明不寫「放回輸入框」）；daemon 通知不可撤。
+
+## 語音轉文字供應商選擇放進 OpenAI API 設定區塊（#2605，2026-12-12）
+
+- 「AI 設定」的 OpenAI API 區塊多兩項：語音轉文字主要供應商（OpenAI／Gemini 下拉）與「失敗時自動用另一家當備援」開關，跟既有欄位共用同一個存檔按鈕（沒有新路由，寫入仍是 User-only 的 `/api/openai-api/settings`）。
+- 取捨：放在 OpenAI 區塊而不是另開「語音」分頁——設定項只有兩個，且語音的 OpenAI key 與總開關都在這一區；Gemini 的啟用與 key 仍在它自己的區塊，備援未就緒時在這一區直接提示要去哪裡補（不跨頁代填）。
+- 格式處理寫在欄位提示裡：送 Gemini 前 webm 轉 ogg、mp4（iPhone Safari 的錄音格式）包成 ADTS AAC；不在前端擋選項，真的包不了的格式在伺服器略過 Gemini 走備援。

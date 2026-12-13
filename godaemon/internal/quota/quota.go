@@ -28,7 +28,7 @@ const (
 	ErrorReasonLoginExpired  = "login_expired"
 )
 
-var KINDS = config.CLIKinds
+var KINDS = config.ProbedCLIKinds
 
 type Bucket int
 

@@ -71,6 +71,7 @@ func TestLiveChildAlertSweepQueuesTheEligibleChildDespiteUnrelatedBadRuns(t *tes
 	c.rt.HerdrPort = modeTestHerdr{herdr}
 	c.rt.HostExec = modeTestHostExec{portstest.NewFakeHostExecPort(log)}
 	c.rt.PaneProbe = modeTestPaneProbe{portstest.NewFakePaneProbe()}
+	closeMaintenanceOnCleanup(t, c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}

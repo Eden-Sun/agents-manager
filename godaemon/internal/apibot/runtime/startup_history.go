@@ -35,7 +35,7 @@ func scalarOn(ctx context.Context, q db.CoreConn, query string, args ...any) (bo
 	defer rows.Close()
 	var n int64
 	if rows.Next() {
-		if err := rows.Scan(&n); err != nil {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 			return false, err
 		}
 	}
@@ -57,7 +57,7 @@ func (rc *Recovery) classify(ctx context.Context, item core.Pending) (Historical
 		var state string
 		found := rows.Next()
 		if found {
-			err = rows.Scan(&state)
+			err = rows.Scan(db.StrictDests(&state)...)
 		}
 		if cerr := rows.Close(); err == nil {
 			err = cerr

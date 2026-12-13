@@ -112,7 +112,7 @@ func reminderStage(ctx context.Context, q Querier, it Item, now rstime.Time) (st
 		turnDone := true
 		if it.SourceTurnID != nil {
 			var status string
-			found, err := queryOne(ctx, q, "SELECT status FROM turns WHERE id = ?", []any{*it.SourceTurnID}, &status)
+			found, err := queryOne(ctx, q, "SELECT status FROM turns WHERE id = ?", []any{*it.SourceTurnID}, db.StrictDests(&status)...)
 			if err != nil {
 				return "", err
 			}

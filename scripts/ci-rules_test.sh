@@ -36,5 +36,5 @@ while IFS='|' read -r f want_parts extra; do
     n=$((n + 1))
 done <"$golden"
 [ "$n" -gt 50 ] || fail "快照只讀到 $n 列"
-[ "$(printf '%s\n' daemon/src/cli.rs | bash scripts/ci-changed-parts.sh | paste -sd, -)" = full ] || fail "daemon/src/cli.rs 已無規則，應走 FULL"
+[ "$(printf '%s\n' somewhere/deep/file.rs | bash scripts/ci-changed-parts.sh | paste -sd, -)" = full ] || fail "somewhere/deep/file.rs 已無規則，應走 FULL"
 echo "ci-rules_test: ok（$n 個對拍路徑）"

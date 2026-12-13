@@ -229,7 +229,7 @@ func botIsLive(ctx context.Context, s *db.CoreStore, id string) (bool, error) {
 			return rows.Err()
 		}
 		var deleted *string
-		if err := rows.Scan(&deleted); err != nil {
+		if err := rows.Scan(db.StrictDests(&deleted)...); err != nil {
 			return err
 		}
 		live = deleted == nil

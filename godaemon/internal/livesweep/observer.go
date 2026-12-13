@@ -8,6 +8,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/groklive"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type Observer struct {
@@ -32,7 +33,7 @@ func (o *Observer) Observe(ctx context.Context, run db.Run, kind, screen string)
 		return
 	}
 	pane := *run.PaneID
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "grok":
 		groklive.SyncRuntime(ctx, o.Grok, run.BotID, run.ID, pane, &screen)
 	case "agy":
@@ -40,7 +41,7 @@ func (o *Observer) Observe(ctx context.Context, run db.Run, kind, screen string)
 		o.AgyLive.SyncRuntime(ctx, o.Agy, run.BotID, run.ID, pane, screen)
 	case "claude", "codex":
 		o.observeJobs(ctx, run, kind, screen, pane)
-		if kind == "claude" {
+		if kinds.Harness(kind) == "claude" {
 			o.Bases.Observe(ctx, o.Claude, run, screen)
 		}
 	}

@@ -320,10 +320,22 @@ func (f *fakeHooks) WithdrawDisabledSpecialists(_ context.Context, id string) {
 func (f *fakeHooks) ReconcileHost(context.Context, string) error { return nil }
 
 type fakeRelocator struct {
-	callers  []*string
-	authErr  error
-	rewrite  error
-	released int
+	callers   []*string
+	authErr   error
+	rewrite   error
+	released  int
+	begun     int
+	abandoned []string
+}
+
+func (f *fakeRelocator) Begin(_ context.Context, _ string, r *Relocation) error {
+	f.begun++
+	r.Intent = "intent-1"
+	return nil
+}
+
+func (f *fakeRelocator) Abandon(_ context.Context, r Relocation, _ string) {
+	f.abandoned = append(f.abandoned, r.Intent)
 }
 
 func (f *fakeRelocator) Authorize(_ context.Context, caller *string) error {

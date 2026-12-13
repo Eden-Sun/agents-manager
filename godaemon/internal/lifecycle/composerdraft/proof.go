@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pastedcontent"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -24,7 +25,7 @@ func (s Service) DraftProof(ctx context.Context, p Pane, run db.Run, bot db.Bot,
 		return delivery.Proof{}, notAttempted(run.ID, "host_unreadable", true)
 	}
 	transcript := run.TranscriptPath
-	if transcript != nil && bot.Kind == "claude" && local && !s.Host.LocalTranscriptAllowed(ctx, bot, *transcript) {
+	if transcript != nil && kinds.Harness(bot.Kind) == "claude" && local && !s.Host.LocalTranscriptAllowed(ctx, bot, *transcript) {
 		transcript = nil
 	}
 	var codexLog *string
@@ -253,7 +254,7 @@ func (s Service) RetryExactText(ctx context.Context, turn db.Turn) error {
 			}
 			return sql.ErrNoRows
 		}
-		return rows.Scan(&raw)
+		return rows.Scan(db.StrictDests(&raw)...)
 	}); err != nil {
 		return err
 	}
@@ -296,7 +297,7 @@ func (s Service) RetryExactText(ctx context.Context, turn db.Turn) error {
 	}
 	var format delivery.LogFormat
 	switch {
-	case bot.Kind == "claude" && cp.Format == "claude", bot.Kind == "agy" && cp.Format == "agy":
+	case kinds.Harness(bot.Kind) == "claude" && cp.Format == "claude", bot.Kind == "agy" && cp.Format == "agy":
 		if !s.Host.LocalTranscriptAllowed(ctx, *bot, cp.Path) {
 			return errors.New("composer transcript path is no longer trusted")
 		}
@@ -352,7 +353,7 @@ func (s Service) RetryExactText(ctx context.Context, turn db.Turn) error {
 		defer rows.Close()
 		if rows.Next() {
 			var id string
-			if err := rows.Scan(&id); err != nil {
+			if err := rows.Scan(db.StrictDests(&id)...); err != nil {
 				return err
 			}
 			msgID = &id

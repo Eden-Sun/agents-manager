@@ -59,7 +59,7 @@ func column(ctx context.Context, q db.CoreConn, query string, args ...any) ([]st
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -109,7 +109,7 @@ func compactionTurn(ctx context.Context, q db.CoreConn, run ports.RunID) (*ownTu
 	defer rows.Close()
 	var users, others, compactUsers int64
 	if rows.Next() {
-		if err := rows.Scan(&users, &others, &compactUsers); err != nil {
+		if err := rows.Scan(db.StrictDests(&users, &others, &compactUsers)...); err != nil {
 			return nil, err
 		}
 	}

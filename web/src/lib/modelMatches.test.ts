@@ -29,3 +29,10 @@ test('等價別名雙向對稱比對、忽略大小寫與 context [1m] 變體', 
   assert.equal(modelMatches('claude-opus-4-6', 'claude-opus-5-5'), false)
   assert.equal(modelMatches('opus', 'sonnet[1m]'), false)
 })
+
+test('muse API 模型與 CLI 回報的模型名互認，別的 muse 模型不算', () => {
+  assert.equal(modelMatches('muse-ember-1.1', 'muse-ember-1.1-api'), true)
+  assert.equal(modelMatches('muse-ember-1.1-api', 'muse-ember-1.1'), true)
+  assert.equal(modelMatches('muse-ember-1.1-api', 'muse-wonder-1.0'), false)
+  assert.equal(modelMatches('muse-ember-1.1', 'muse-wonder-1.0'), false)
+})

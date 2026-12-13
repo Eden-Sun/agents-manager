@@ -6,10 +6,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 func EchoMarkers(kind string) []string {
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		return []string{"❯ ", "> "}
 	case "grok", "muse":

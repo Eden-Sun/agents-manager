@@ -63,6 +63,9 @@ func (s *Service) BlockingHit(ctx context.Context, bot db.Bot, turn ports.TurnID
 	if bot.Kind == muse.Kind && bot.Model != nil && muse.IsAPIModel(*bot.Model) {
 		return nil
 	}
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
+		return nil
+	}
 	hit, err := s.d.Quota.TryLimitHitForBot(ctx, bot)
 	if err != nil {
 		return s.unverified(bot, err)
@@ -231,7 +234,15 @@ func (s *Service) BackfillOnce(ctx context.Context, host ports.HostID) {
 	if !s.beginBackfill(host) {
 		return
 	}
+	settled := false
+	defer func() {
+		if !settled {
+			s.finishBackfill(host, false)
+			s.retryBackfill(host)
+		}
+	}()
 	woken, err := s.backfill(ctx, host)
+	settled = true
 	s.finishBackfill(host, err == nil)
 	if err != nil {
 		slog.Warn("the quota-hold backfill could not read what it needs; queued prompts keep their own evidence until it runs again", "host", host, "error", err)

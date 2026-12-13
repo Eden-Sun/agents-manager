@@ -90,6 +90,13 @@ func TestMuseAPIModelLaunchesAsTheRealModelWithoutContributorMode(t *testing.T) 
 	argsAre(t, PermissionArgs("muse", false, false), "--disable-sandbox", "--contributor-mode", "on")
 }
 
+func TestClaudeMetaAPIModelLaunchesAsTheRealModel(t *testing.T) {
+	argsAre(t, ModelArgs(modelBot("claude", "muse-ember-1.1-api", "xhigh", false)), "--model", "muse-ember-1.1", "--effort", "xhigh")
+	argsAre(t, ModelArgs(modelBot("claude", "muse-wonder-1.0-api", "", false)), "--model", "muse-wonder-1.0-api")
+	argsAre(t, ModelArgs(modelBot("claude", "sonnet", "high", false)), "--model", "sonnet", "--effort", "high")
+	argsAre(t, ModelArgs(modelBot("muse", "muse-wonder-1.0-api", "", false)), "--model", "muse-wonder-1.0-api")
+}
+
 func TestGrokAndClaudeEffort(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("grok", "grok-4.6", "low", true)), "-m", "grok-4.6", "--reasoning-effort", "low")
 	argsAre(t, ModelArgs(modelBot("claude", "opus", "high", true)), "--model", "claude-opus-5-5", "--effort", "high")

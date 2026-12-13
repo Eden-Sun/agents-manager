@@ -358,7 +358,7 @@ func (r *PromoteRecovery) resume(ctx context.Context, intent Intent) error {
 			}
 			defer rows.Close()
 			if rows.Next() {
-				if err := rows.Scan(&source); err != nil {
+				if err := rows.Scan(db.StrictDests(&source)...); err != nil {
 					return err
 				}
 				hasSource = true

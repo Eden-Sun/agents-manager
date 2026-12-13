@@ -1,6 +1,9 @@
 package herdr
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 type WorkspaceInfo struct {
 	WorkspaceID string  `json:"workspace_id"`
@@ -25,13 +28,21 @@ func (w *WorkspaceInfo) UnmarshalJSON(b []byte) error {
 }
 
 func (c *Client) WorkspaceList() ([]WorkspaceInfo, error) {
+	return c.WorkspaceListContext(context.Background())
+}
+
+func (c *Client) WorkspaceListContext(ctx context.Context) ([]WorkspaceInfo, error) {
 	var ws []WorkspaceInfo
-	err := c.callAs("workspace.list", map[string]any{}, "workspaces", &ws)
+	err := c.callAsContext(ctx, "workspace.list", map[string]any{}, "workspaces", &ws)
 	return ws, err
 }
 
 func (c *Client) WorkspaceGet(workspaceID string) (*WorkspaceInfo, error) {
-	v, err := c.Call("workspace.get", map[string]any{"workspace_id": workspaceID})
+	return c.WorkspaceGetContext(context.Background(), workspaceID)
+}
+
+func (c *Client) WorkspaceGetContext(ctx context.Context, workspaceID string) (*WorkspaceInfo, error) {
+	v, err := c.callContext(ctx, "workspace.get", map[string]any{"workspace_id": workspaceID}, defaultCallTimeout)
 	if err != nil {
 		if isNotFound(err) {
 			return nil, nil

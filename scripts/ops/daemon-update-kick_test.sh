@@ -90,7 +90,7 @@ STUB
 #!/bin/bash
 echo "$*" >> "$AGM_DIR/agm.log"
 case "$*" in
-  *build-inputs*) [ -z "${STUB_BUILD_INPUTS_FAIL:-}" ] || exit 1; printf '{"paths":["daemon","web","Cargo.toml","Cargo.lock"]}' ;;
+  *build-inputs*) [ -z "${STUB_BUILD_INPUTS_FAIL:-}" ] || exit 1; printf '{"paths":["godaemon","web","docs/goals/agm-supervisor-persona.md","docs/goals/agm-responder-persona.md","scripts/agm.py"]}' ;;
   *supervisor*) [ -f "$AGM_DIR/live.json" ] && cat "$AGM_DIR/live.json" || printf '{}' ;;
   *ops-alert*) reason=""; nxt=0
       for a in "$@"; do [ "$nxt" = 1 ] && { reason="$a"; nxt=0; }; [ "$a" = "--reason" ] && nxt=1; done

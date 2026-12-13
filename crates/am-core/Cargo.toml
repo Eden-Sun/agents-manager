@@ -1,7 +1,0 @@
-[package]
-name = "am-core"
-version = "0.3.3"
-edition = "2021"
-publish = false
-
-[dependencies]

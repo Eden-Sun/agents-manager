@@ -239,7 +239,7 @@ func (w *Wiring) RefuseHandedOff(ctx context.Context, bot ports.BotID) error {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&to); err != nil {
+			if err := rows.Scan(db.StrictDests(&to)...); err != nil {
 				return err
 			}
 		}

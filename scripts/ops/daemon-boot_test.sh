@@ -19,7 +19,7 @@ setup() {
   REPO="$ROOT/repo"; STARTPY="$ROOT/daemon-start.py"
   mkdir -p "$HOME/.config/agents-manager/supervisor/AGM" "$FIX" "$BIN" "$REPO/target/release"
   : > "$FIX/sr.log"; : > "$FIX/agm.log"
-  echo "#!/bin/sh" > "$REPO/target/release/agents-managerd"; chmod 755 "$REPO/target/release/agents-managerd"
+  echo "#!/bin/sh" > "$REPO/target/release/agents-managerd-go"; chmod 755 "$REPO/target/release/agents-managerd-go"
   : > "$STARTPY"
   cat > "$BIN/curl" <<STUB
 #!/bin/bash
@@ -69,7 +69,7 @@ equals "systemd-run 只叫一次" "$(wc -l < "$FIX/sr.log" | tr -d ' ')" "1"
 check "帶 --user --collect" "systemd-run --user --collect --unit=am-daemon-boot-" "$FIX/sr.log"
 check "帶 Type=forking" "\-p Type=forking" "$FIX/sr.log"
 check "帶 KillMode=process" "\-p KillMode=process" "$FIX/sr.log"
-check "跑 daemon-start.py <repo> <log>" "${STARTPY} ${REPO} ${DLOG}" "$FIX/sr.log"
+check "跑 daemon-start.py --engine go <repo> <log>" "${STARTPY} --engine go --data-dir $HOME/.config/agents-manager --live-args --live --port 7788 --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
 equals "起得來時不喊人" "$(wc -c < "$FIX/agm.log" | tr -d ' ')" "0"
 teardown
 
@@ -77,7 +77,7 @@ setup
 : > "$FIX/up-after-start"
 rm -f "$STARTPY"; mkdir -p "$REPO/scripts/ops"; : > "$REPO/scripts/ops/daemon-start.py"
 equals "退回 repo 的 daemon-start.py：exit 0" "$(run)" "0"
-check "用的是 repo 裡那份" "$REPO/scripts/ops/daemon-start.py ${REPO} ${DLOG}" "$FIX/sr.log"
+check "用的是 repo 裡那份" "$REPO/scripts/ops/daemon-start.py --engine go --data-dir $HOME/.config/agents-manager --live-args --live --port 7788 --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
 teardown
 
 setup
@@ -88,14 +88,14 @@ equals "不呼叫 systemd-run" "$(wc -c < "$FIX/sr.log" | tr -d ' ')" "0"
 teardown
 
 setup
-rm -f "$REPO/target/release/agents-managerd"
+rm -f "$REPO/target/release/agents-managerd-go"
 equals "binary 不在：exit 1" "$(run)" "1"
 equals "binary 不在：不呼叫 systemd-run" "$(wc -c < "$FIX/sr.log" | tr -d ' ')" "0"
 check "喊 binary_missing" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
 teardown
 
 setup
-rm -f "$REPO/target/release/agents-managerd" "$BIN/agm"
+rm -f "$REPO/target/release/agents-managerd-go" "$BIN/agm"
 equals "agm 不在也只是 exit 1" "$(run)" "1"
 check "log 記下 binary_missing" "binary_missing" "$BLOG"
 teardown
@@ -115,13 +115,14 @@ check "缺 kick-common：推 kick_common_missing" "ops-alert --source daemon-boo
 teardown
 
 setup
-rm -f "$REPO/target/release/agents-managerd"
+rm -f "$REPO/target/release/agents-managerd-go"
 equals "binary 不在：exit 1" "$(run)" "1"
 check "共用 alert 的 --source 是 daemon-boot" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
 teardown
 
 setup
 printf 'go\n' > "$HOME/.config/agents-manager/daemon.engine"
+rm -f "$REPO/target/release/agents-managerd-go"
 equals "selector=go 但缺 agents-managerd-go：exit 1" "$(run)" "1"
 check "selector=go 缺 binary 喊 binary_missing" "ops-alert --source daemon-boot --reason binary_missing" "$FIX/agm.log"
 teardown
@@ -132,6 +133,13 @@ echo "#!/bin/sh" > "$REPO/target/release/agents-managerd-go"; chmod 755 "$REPO/t
 : > "$FIX/up-after-start"
 equals "selector=go 且 binary 在：exit 0" "$(run)" "0"
 check "selector=go 傳 --engine go 給 daemon-start.py" "${STARTPY} --engine go --data-dir $HOME/.config/agents-manager --live-args --live --port 7788 --data-dir $HOME/.config/agents-manager ${REPO} ${DLOG}" "$FIX/sr.log"
+teardown
+
+setup
+printf 'rust\n' > "$HOME/.config/agents-manager/daemon.engine"
+: > "$FIX/up-after-start"
+equals "舊 selector=rust 視為 go 且 binary 在：exit 0" "$(run)" "0"
+check "舊 selector=rust 傳 --engine go 給 daemon-start.py" "${STARTPY} --engine go" "$FIX/sr.log"
 teardown
 
 setup

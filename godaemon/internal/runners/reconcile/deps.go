@@ -104,7 +104,7 @@ func scanCount(ctx context.Context, q db.CoreConn, stmt string, args ...any) (in
 	defer rows.Close()
 	var n int64
 	if rows.Next() {
-		if err := rows.Scan(&n); err != nil {
+		if err := rows.Scan(db.StrictDests(&n)...); err != nil {
 			return 0, err
 		}
 	}

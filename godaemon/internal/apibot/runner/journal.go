@@ -78,7 +78,7 @@ func (a *Adapter) scalar(ctx context.Context, query string, args ...any) (int64,
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&n)
+			return rows.Scan(db.StrictDests(&n)...)
 		}
 		return rows.Err()
 	})

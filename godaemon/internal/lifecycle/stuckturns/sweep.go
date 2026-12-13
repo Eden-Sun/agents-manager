@@ -39,7 +39,7 @@ func (s *Service) candidates(ctx context.Context, host *string) ([]candidate, er
 		defer rows.Close()
 		for rows.Next() {
 			var c candidate
-			if err := rows.Scan(&c.turn, &c.run, &c.bot, &c.status); err != nil {
+			if err := rows.Scan(db.StrictDests(&c.turn, &c.run, &c.bot, &c.status)...); err != nil {
 				return err
 			}
 			out = append(out, c)
@@ -147,7 +147,7 @@ func (s *Service) HookActiveWithin(ctx context.Context, botID ports.BotID, thres
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&active); err != nil {
+			if err := rows.Scan(db.StrictDests(&active)...); err != nil {
 				return err
 			}
 		}

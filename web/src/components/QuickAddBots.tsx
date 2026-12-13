@@ -49,7 +49,7 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
       if (!tools[kind]?.installed) continue
       const ids = enabledIdentities(disabledIdentities, host, identitiesOfHost(allIdentities, status, host)).filter((i) => i.kind === kind)
       if (ids.length === 0) {
-        const loggedOut = tools[kind].logged_in === false
+        const loggedOut = tools[kind]?.logged_in === false
         const quotaOff = isQuotaDisabled(disabledQuota, quotaDisableKey(host, kind, null))
         out.push({
           key: kind,
@@ -67,7 +67,7 @@ export function QuickAddBots({ projectId }: { projectId: string }) {
         continue
       }
       if (kind === 'agy') {
-        const loggedOut = tools[kind].logged_in === false
+        const loggedOut = tools[kind]?.logged_in === false
         const quotaOff = isQuotaDisabled(disabledQuota, quotaDisableKey(host, kind, null))
         out.push({
           key: kind,

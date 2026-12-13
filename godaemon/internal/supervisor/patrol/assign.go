@@ -321,7 +321,7 @@ func (s *Service) firstString(ctx context.Context, stmt string, args ...any) (*s
 		defer rows.Close()
 		if rows.Next() {
 			var v string
-			if err := rows.Scan(&v); err != nil {
+			if err := rows.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 			out = &v

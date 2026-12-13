@@ -174,7 +174,7 @@ func (d *Deps) turnSenders(ctx context.Context, turnID string) ([]sender, error)
 		for rows.Next() {
 			var s sender
 			var auth sql.NullString
-			if err := rows.Scan(&s.From, &s.To, &auth); err != nil {
+			if err := rows.Scan(db.StrictDests(&s.From, &s.To, &auth)...); err != nil {
 				return err
 			}
 			s.Auth = ns(auth)
@@ -551,7 +551,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		for rs.Next() {
 			var r row
 			var crid sql.NullString
-			if err := rs.Scan(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users); err != nil {
+			if err := rs.Scan(db.StrictDests(&r.id, &r.status, &r.at, &r.origin, &crid, &r.class, &r.users)...); err != nil {
 				return err
 			}
 			r.crid = ns(crid)
@@ -604,7 +604,7 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		defer rs.Close()
 		for rs.Next() {
 			var n nrow
-			if err := rs.Scan(&n.crid, &n.at); err != nil {
+			if err := rs.Scan(db.StrictDests(&n.crid, &n.at)...); err != nil {
 				return err
 			}
 			notices = append(notices, n)

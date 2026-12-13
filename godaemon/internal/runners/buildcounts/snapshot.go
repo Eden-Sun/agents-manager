@@ -135,7 +135,7 @@ func (s *Snapshotter) Status(ctx context.Context) (map[string]any, error) {
 		for rows.Next() {
 			var holder, status, host, since, lastSeen string
 			var botID, purpose, expiresAt sql.NullString
-			if err := rows.Scan(&holder, &status, &botID, &purpose, &host, &since, &lastSeen, &expiresAt); err != nil {
+			if err := rows.Scan(db.StrictDests(&holder, &status, &botID, &purpose, &host, &since, &lastSeen, &expiresAt)...); err != nil {
 				return err
 			}
 			slots = append(slots, map[string]any{

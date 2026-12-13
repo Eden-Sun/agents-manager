@@ -119,7 +119,7 @@ func (s *Sweeper) sweepAbandonedPendingCheckpoints(ctx context.Context, report *
 		defer rows.Close()
 		for rows.Next() {
 			var r sessionRow
-			if err := rows.Scan(&r.id, &r.botID, &r.ownerRun, &r.ownerTurn, &r.generation, &r.revision, &r.checkpointJSON); err != nil {
+			if err := rows.Scan(db.StrictDests(&r.id, &r.botID, &r.ownerRun, &r.ownerTurn, &r.generation, &r.revision, &r.checkpointJSON)...); err != nil {
 				return err
 			}
 			sessions = append(sessions, r)
@@ -167,7 +167,7 @@ func (s *Sweeper) ownerTurnActive(ctx context.Context, sess sessionRow) (bool, e
 		defer rows.Close()
 		if rows.Next() {
 			found = true
-			return rows.Scan(&status, &runID, &runState)
+			return rows.Scan(db.StrictDests(&status, &runID, &runState)...)
 		}
 		return rows.Err()
 	})

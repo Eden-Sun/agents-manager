@@ -40,7 +40,7 @@ func (d DBReadMarks) Covers(ctx context.Context, botID, messageID string) (bool,
 		for rows.Next() {
 			var bot string
 			var m readMark
-			if err := rows.Scan(&bot, &m.at, &m.messageID, &m.seq); err != nil {
+			if err := rows.Scan(db.StrictDests(&bot, &m.at, &m.messageID, &m.seq)...); err != nil {
 				rows.Close()
 				return err
 			}
@@ -67,7 +67,7 @@ func (d DBReadMarks) Covers(ctx context.Context, botID, messageID string) (bool,
 		}
 		var createdAt string
 		var rowid int64
-		if err := msg.Scan(&createdAt, &rowid); err != nil {
+		if err := msg.Scan(db.StrictDests(&createdAt, &rowid)...); err != nil {
 			return err
 		}
 		switch c := strings.Compare(mark.at, createdAt); {

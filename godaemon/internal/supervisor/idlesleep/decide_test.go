@@ -149,8 +149,8 @@ func TestGrokAndAgyBotsAreCollectedWhenTheirSessionCanComeBack(t *testing.T) {
 	if !resumable("grok", ptr("grok-sess-1"), nil, true, noTranscript) || !resumable("agy", ptr("abc-123"), nil, true, noTranscript) {
 		t.Fatal("grok/agy resume")
 	}
-	if !resumable("claude", ptr("sess-1"), nil, true, noTranscript) || !resumable("codex", ptr("sess-1"), nil, true, noTranscript) {
-		t.Fatal("claude/codex resume")
+	if !resumable("claude", ptr("sess-1"), nil, true, noTranscript) || !resumable("codex", ptr("sess-1"), nil, true, noTranscript) || !resumable("muse-claude", ptr("sess-1"), nil, true, noTranscript) {
+		t.Fatal("claude/codex/muse-claude resume")
 	}
 	if resumable("agy", ptr("bad id!"), nil, true, noTranscript) || resumable("grok", nil, nil, true, noTranscript) {
 		t.Fatal("bad agy id / missing grok session")

@@ -234,3 +234,11 @@ func TestTheZeroDeliveredIsNeverASuccessAndRecordsAsUnproven(t *testing.T) {
 	eq(t, ok, true, "has a record")
 	eq(t, rec, DeliveryRecord{Stored: "unknown", Verified: false, AutoResend: true}, "unknown, resendable, unverified")
 }
+
+func TestAClaudeStartupQuestionWithoutNumbersIsNotAnEmptyComposer(t *testing.T) {
+	b, err := os.ReadFile("../tuiprompts/testdata/claude-2.1.339-synth-account-switch-question.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, int(Recognizers{}.BoxState("claude", string(b))), 2, "account question")
+}

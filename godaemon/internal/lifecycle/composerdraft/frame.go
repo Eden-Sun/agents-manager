@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type composerFrame struct {
@@ -33,10 +34,13 @@ func SameSnapshot(kind string, before, after Read) bool {
 	return ok && a.equal(b)
 }
 
-func isRule(line string) bool {
+func isRule(kind, line string) bool {
 	t := strings.TrimFunc(line, unicode.IsSpace)
 	if t == "" {
 		return false
+	}
+	if kind == "agy" && composer.IsAgyUsageRule(t) {
+		return true
 	}
 	for _, c := range t {
 		if c != '─' && c != '━' {
@@ -114,16 +118,16 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		if !ok1 || !ok2 {
 			return composerFrame{}, false
 		}
-	case kind == "claude" || kind == "agy":
+	case kinds.Harness(kind) == "claude" || kind == "agy":
 		top, bottom = -1, -1
 		for i := marker - 1; i >= 0; i-- {
-			if isRule(plain[i]) {
+			if isRule(kind, plain[i]) {
 				top = i
 				break
 			}
 		}
 		for i := marker + 1; i < len(lines); i++ {
-			if isRule(plain[i]) {
+			if isRule(kind, plain[i]) {
 				bottom = i
 				break
 			}
@@ -156,7 +160,7 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		}
 	}
 	var glyph rune
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "codex":
 		glyph = '›'
 	case "agy":

@@ -40,7 +40,7 @@ func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexP
 	var out []CodexPaneRun
 	for rows.Next() {
 		var r CodexPaneRun
-		if err := rows.Scan(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -187,7 +187,7 @@ func (d CodexDeps) RefreshCodex(ctx context.Context, host string) (bool, error) 
 			}
 		}
 		if !d.IsCurrent(ctx, fence) {
-			return false, fmt.Errorf("host `%s` changed before its codex quota probe", host)
+			return false, fmt.Errorf("host `%s` changed before its codex quota probe: %w", host, qm.ErrStaleFence)
 		}
 		ht, _ := d.Tools.Snapshot(host)
 		if t, ok := ht.Tools["codex"]; !ok || t.Path == nil {
@@ -264,7 +264,7 @@ func (d CodexDeps) PollOnce(ctx context.Context, hosts []string, askServer bool)
 			return
 		}
 		if askServer {
-			ok, err := d.RefreshCodex(ctx, host)
+			ok, err := retrySuperseded(ctx, supersededSleep, func() (bool, error) { return d.RefreshCodex(ctx, host) })
 			switch {
 			case err != nil:
 				slog.Warn("codex quota refresh failed", "host", host, "error", err)

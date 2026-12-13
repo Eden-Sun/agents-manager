@@ -1,12 +1,16 @@
 package promptcache
 
-import "time"
+import (
+	"time"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+)
 
 func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTTL *int64) {
 	if run == nil {
 		return
 	}
-	if kind == "claude" {
+	if kinds.Harness(kind) == "claude" {
 		if raw, ok := run["status_json"].(string); ok {
 			if masked, ok := MaskInvalidatedContext(raw); ok {
 				run["status_json"] = masked
@@ -14,7 +18,7 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 		}
 	}
 	var pc any
-	switch kind {
+	switch kinds.Harness(kind) {
 	case "claude":
 		if raw, ok := run["status_json"].(string); ok {
 			if m := FromStatusline(raw); m != nil {

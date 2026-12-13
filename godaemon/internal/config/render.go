@@ -61,8 +61,10 @@ type claudeAPIUseDoc struct {
 }
 
 type geminiAPIDoc struct {
-	Enabled bool   `toml:"enabled"`
-	KeyFile string `toml:"key_file"`
+	Enabled          bool     `toml:"enabled"`
+	KeyFile          string   `toml:"key_file"`
+	BalanceAnchorUSD *float64 `toml:"balance_anchor_usd,omitempty"`
+	BalanceAnchorAt  *string  `toml:"balance_anchor_at,omitempty"`
 }
 
 type openAIAPIDoc struct {
@@ -157,7 +159,7 @@ func geminiAPIDocOf(c, d GeminiCfg) *geminiAPIDoc {
 	if a == nil {
 		return nil
 	}
-	return &geminiAPIDoc{a.Enabled, a.KeyFile}
+	return &geminiAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt}
 }
 
 func claudeAPIUseDocs(m map[string]ClaudeAPIUseCfg) map[string]claudeAPIUseDoc {

@@ -251,6 +251,9 @@ func TestProjectRestoreWithHeldLockIsBounded(t *testing.T) {
 	if err != nil || project == nil || project.Path != "/old" {
 		t.Fatalf("database after failed restore: %+v, error %v", project, err)
 	}
+	if e.reloc.begun != 1 || len(e.reloc.abandoned) != 0 {
+		t.Fatalf("a move that could not be restored keeps its journal open: begun %d abandoned %v", e.reloc.begun, e.reloc.abandoned)
+	}
 }
 
 type slowGitHubHooks struct{ *fakeHooks }

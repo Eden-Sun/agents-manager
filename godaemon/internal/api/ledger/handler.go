@@ -74,7 +74,7 @@ func checkTitle(raw *string) (string, error) {
 
 func liveProject(ctx context.Context, d *sql.DB, projectID string) (path string, err error) {
 	var deleted sql.NullString
-	err = d.QueryRowContext(ctx, "SELECT path, deleted_at FROM projects WHERE id = ?", projectID).Scan(&path, &deleted)
+	err = d.QueryRowContext(ctx, "SELECT path, deleted_at FROM projects WHERE id = ?", projectID).Scan(db.StrictDests(&path, &deleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return "", &apierr.Error{Status: http.StatusNotFound, Body: map[string]any{"error": "not_found", "what": "project"}}
 	}
@@ -96,7 +96,7 @@ func callerInProject(ctx context.Context, d *sql.DB, p auth.Principal, projectID
 	id, _ := p.CallerBot()
 	var own string
 	var deleted sql.NullString
-	err := d.QueryRowContext(ctx, "SELECT project_id, deleted_at FROM bots WHERE id = ?", id).Scan(&own, &deleted)
+	err := d.QueryRowContext(ctx, "SELECT project_id, deleted_at FROM bots WHERE id = ?", id).Scan(db.StrictDests(&own, &deleted)...)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && deleted.Valid) {
 		return forbidden("unknown_bot")
 	}

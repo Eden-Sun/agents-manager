@@ -115,7 +115,7 @@ func (q *quotaRun) names(ctx context.Context, stmt string, args ...any) ([]strin
 		defer rows.Close()
 		for rows.Next() {
 			var name string
-			if err := rows.Scan(&name); err != nil {
+			if err := rows.Scan(db.StrictDests(&name)...); err != nil {
 				return err
 			}
 			out = append(out, name)

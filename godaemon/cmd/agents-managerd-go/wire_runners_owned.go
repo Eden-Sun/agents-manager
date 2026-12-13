@@ -62,7 +62,7 @@ func (o *sharedOwned) collect(ctx context.Context, q db.CoreConn, stmt string, a
 	defer rows.Close()
 	for rows.Next() {
 		var ws, tab, pane sql.NullString
-		if err := rows.Scan(&ws, &tab, &pane); err != nil {
+		if err := rows.Scan(db.StrictDests(&ws, &tab, &pane)...); err != nil {
 			return err
 		}
 		if ws.Valid {
@@ -185,7 +185,7 @@ func (o supervisorOwned) collect(ctx context.Context, q db.CoreConn, stmt string
 	for rows.Next() {
 		var bot, project sql.NullString
 		var role string
-		if err := rows.Scan(&bot, &project, &role); err != nil {
+		if err := rows.Scan(db.StrictDests(&bot, &project, &role)...); err != nil {
 			return err
 		}
 		if bot.String != "" {
@@ -212,7 +212,7 @@ func runnerScalar(ctx context.Context, store *db.CoreStore, stmt string, args ..
 		}
 		defer rows.Close()
 		if rows.Next() {
-			if err := rows.Scan(&text); err != nil {
+			if err := rows.Scan(db.StrictDests(&text)...); err != nil {
 				return err
 			}
 			found = true

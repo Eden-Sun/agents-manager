@@ -14,6 +14,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnclose"
@@ -61,7 +62,7 @@ func (p *Processor) beforeTurnComplete(ctx context.Context, e *event) {
 
 func (p *Processor) limitClearedByReplyAt(ctx context.Context, e *event, reply string) (time.Time, bool) {
 	none := time.Time{}
-	claude := e.bot.Kind == "claude"
+	claude := kinds.Harness(e.bot.Kind) == "claude"
 	if !(claude || e.bot.Kind == "grok") || strings.TrimSpace(reply) == "" || hookrecv.GrokReplyIsFailure(reply) {
 		return none, false
 	}
@@ -180,7 +181,7 @@ func lastOtherUserMessage(ctx context.Context, q db.CoreConn, conv, turn string)
 		return "", nil, nil, rows.Err()
 	}
 	var s, d sql.NullString
-	if err := rows.Scan(&content, &s, &d); err != nil {
+	if err := rows.Scan(db.StrictDests(&content, &s, &d)...); err != nil {
 		return "", nil, nil, err
 	}
 	return content, nullable(s), nullable(d), rows.Err()
@@ -247,7 +248,7 @@ func upgradeClippedUserMessage(ctx context.Context, q db.CoreConn, turn, full st
 	clipped := ""
 	for rows.Next() {
 		var id, content string
-		if err := rows.Scan(&id, &content); err != nil {
+		if err := rows.Scan(db.StrictDests(&id, &content)...); err != nil {
 			return nil, err
 		}
 		have := squash(content)
@@ -362,7 +363,7 @@ func replaceFallbackTx(ctx context.Context, q db.CoreConn, turn db.Turn, text st
 	latest, latestSource, onlyFallback := "", "", true
 	for sources.Next() {
 		var id, source string
-		if err := sources.Scan(&id, &source); err != nil {
+		if err := sources.Scan(db.StrictDests(&id, &source)...); err != nil {
 			return announce{}, err
 		}
 		if latest == "" {

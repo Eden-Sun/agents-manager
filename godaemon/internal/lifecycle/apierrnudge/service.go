@@ -2,6 +2,7 @@ package apierrnudge
 
 import (
 	"context"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"log/slog"
 	"time"
 )
@@ -87,7 +88,7 @@ func (s *Service) captureOnce(ctx context.Context, bot, run string) (done, captu
 
 func (s *Service) Arm(ctx context.Context, bot, run string) {
 	f, err := s.d.ArmFacts(ctx, bot, run)
-	if err != nil || f == nil || f.BotKind != "claude" || f.TurnError == nil || !IsTransient(*f.TurnError) || f.TurnID == "" {
+	if err != nil || f == nil || kinds.Harness(f.BotKind) != "claude" || f.TurnError == nil || !IsTransient(*f.TurnError) || f.TurnID == "" {
 		return
 	}
 	switch s.d.State.Arm(bot, run, f.TurnID, f.CRID, *f.TurnError, s.d.Now()) {

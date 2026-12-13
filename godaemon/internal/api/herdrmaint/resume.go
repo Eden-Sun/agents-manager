@@ -79,7 +79,7 @@ func startedJSON(ctx context.Context, rt *Runtime, runID string) (any, error) {
 		}
 		defer rows.Close()
 		if rows.Next() {
-			return rows.Scan(&pending, &outcome, &native)
+			return rows.Scan(db.StrictDests(&pending, &outcome, &native)...)
 		}
 		return rows.Err()
 	})

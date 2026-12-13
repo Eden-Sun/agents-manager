@@ -30,7 +30,7 @@ var (
 		"claude_api": {"enabled": true, "key_file": true, "endpoint": true, "timeout_ms": true, "admin_key_file": true,
 			"balance_anchor_usd": true, "balance_anchor_at": true, "console_balance_enabled": true,
 			"console_balance_interval_minutes": true, "console_state_file": true, "api_bot": true, "uses": true, "groups": true},
-		"gemini_api": {"enabled": true, "key_file": true},
+		"gemini_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true},
 		"openai_api": {"enabled": true, "key_file": true, "balance_anchor_usd": true, "balance_anchor_at": true,
 			"console_balance_enabled": true, "console_balance_interval_minutes": true, "console_state_file": true,
 			"console_org_id": true, "api_bot": true, "voice_input": true, "voice_output": true},
@@ -145,8 +145,10 @@ type agentsDoc struct {
 }
 
 type museAPIDoc struct {
-	Enabled bool   `toml:"enabled"`
-	KeyFile string `toml:"key_file"`
+	Enabled  bool   `toml:"enabled"`
+	KeyFile  string `toml:"key_file"`
+	AutoStop bool   `toml:"auto_stop"`
+	StopAt   string `toml:"stop_at"`
 }
 
 func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
@@ -154,7 +156,7 @@ func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
 	if a == nil {
 		return nil
 	}
-	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile}
+	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, AutoStop: a.AutoStop, StopAt: a.StopAt}
 }
 
 func unlessDefault[T any](v, def T) *T {

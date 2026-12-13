@@ -115,7 +115,7 @@ export function IdentityOptions({
     const live = enabledIdentities(disabledList, host, ofKind)
     return ofKind.filter((i) => i.name === value || live.some((l) => l.name === i.name))
   }, [all, status, kind, disabledList, host, value])
-  if (identities.length === 0) return null
+  if (kind === 'muse-claude' || identities.length === 0) return null
   const hostLabel = !host || host === 'local' ? t('本機') : host
   const selectedStatus = value ? status[value] : undefined
   const selectedWarning = value ? identityWarning(selectedStatus, hostLabel) : null

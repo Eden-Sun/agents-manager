@@ -21,9 +21,7 @@ type repoRef struct {
 	source string
 }
 
-var knownGaps = map[repoRef]string{
-	{test: "godaemon/cmd/agents-managerd-go/live_projects_rust_cmp_test.go", file: "daemon"}: "TestLiveProjectsMatchRustBehaviorOn3060 runs the Rust daemon built from daemon/ and compares; running go for every Rust change is undecided",
-}
+var knownGaps = map[repoRef]string{}
 
 func TestEveryRepoFileReadByGoTestsTriggersGoCI(t *testing.T) {
 	godaemon, repo := absDir(t, godaemonRel), absDir(t, repoRel)
