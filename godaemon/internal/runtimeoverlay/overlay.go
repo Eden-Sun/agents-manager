@@ -123,8 +123,11 @@ func Build(bot db.Bot, eff runtimepolicy.Effective, apply Apply) Overlay {
 		slog.Warn("role policy context above 200000 needs a model; not applied", "bot", bot.Name)
 		return out
 	}
-	model, out.Env, out.Args = launchParams(bot.Kind, model, min(ctx, window))
-	out.Model = &model
+	launched, env, args := launchParams(bot.Kind, model, min(ctx, window))
+	out.Env, out.Args = env, args
+	if launched != model {
+		out.Model = &launched
+	}
 	return out
 }
 
