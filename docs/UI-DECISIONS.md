@@ -2136,4 +2136,4 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 
 - 「AI 設定」的 OpenAI API 區塊多兩項：語音轉文字主要供應商（OpenAI／Gemini 下拉）與「失敗時自動用另一家當備援」開關，跟既有欄位共用同一個存檔按鈕（沒有新路由，寫入仍是 User-only 的 `/api/openai-api/settings`）。
 - 取捨：放在 OpenAI 區塊而不是另開「語音」分頁——設定項只有兩個，且語音的 OpenAI key 與總開關都在這一區；Gemini 的啟用與 key 仍在它自己的區塊，備援未就緒時在這一區直接提示要去哪裡補（不跨頁代填）。
-- 格式限制寫在欄位提示裡：Gemini 不支援 mp4 錄音（會略過改用備援）、webm 會自動轉 ogg；不在前端擋選項，因為 mp4 錄音在 OpenAI 主要時仍可正常轉。
+- 格式處理寫在欄位提示裡：送 Gemini 前 webm 轉 ogg、mp4（iPhone Safari 的錄音格式）包成 ADTS AAC；不在前端擋選項，真的包不了的格式在伺服器略過 Gemini 走備援。

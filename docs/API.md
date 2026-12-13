@@ -3138,7 +3138,7 @@ WS `upstream_update`：快照有變或要通知時推，`data` ＝上面一筆 i
 
 200 JSON 是 `{"request_id":"…","text":"…"}`，沒有辨識到語音時 `text` 為空字串。同一管理 principal 的同 ID 綁定原 bot 與錄音，至多送一次上游。文字回應留在記憶體兩分鐘，逾時或結果不明的原 ID 也不能重新送上游。使用者停止等待後，上游可能已收到請求。
 
-轉文字供應商由 `[openai_api.voice_input]` 的 `provider`（`openai` 預設／`gemini`）與 `backup`（預設 `true`）決定（issue #2605，設定頁在「OpenAI API」區塊）。主要供應商沒金鑰／未啟用、沒額度、429、5xx、連線失敗或逾時時，若 `backup` 開著且備援供應商有啟用並有 key，自動改用備援一次（不迴圈）；壞音檔、其他 4xx 不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 欄位帶兩家的錯誤碼（不含 key 或音檔內容）。Gemini 只收官方音訊格式（ogg 等）：瀏覽器 webm 錄音在送 Gemini 前轉成 ogg/opus，mp4（AAC）不送 Gemini——該次略過 Gemini 改用備援，兩家都不能處理時 `detail` 會寫 `unsupported_audio_format`。哪一家真的跑了，就由哪一家記 `creditwatch` 成功／額度用盡；既有的 request ID 綁定與「至多送一次上游」對備援同樣生效（備援也只送一次，送出後結果不明時維持 `transcription_unconfirmed` 的語意）。
+轉文字供應商由 `[openai_api.voice_input]` 的 `provider`（`openai` 預設／`gemini`）與 `backup`（預設 `true`）決定（issue #2605，設定頁在「OpenAI API」區塊）。主要供應商沒金鑰／未啟用、沒額度、429、5xx、連線失敗或逾時時，若 `backup` 開著且備援供應商有啟用並有 key，自動改用備援一次（不迴圈）；壞音檔、其他 4xx 不備援。兩家都失敗回 `transcription_all_providers_failed`，`detail` 欄位帶兩家的錯誤碼（不含 key 或音檔內容）。Gemini 只收官方音訊格式（`audio/ogg`、`audio/aac` 等）：瀏覽器 webm 錄音在送 Gemini 前轉封裝成 ogg/opus，mp4（AAC，含 iPhone Safari 錄音）拆出 AAC 音框包成 ADTS AAC 再送；ADTS 包不下的（取樣率不在 ADTS 表、聲道組態無法表示、單幀過大）才略過 Gemini，該次失敗在 `detail` 會寫 `unsupported_audio_format`。哪一家真的跑了，就由哪一家記 `creditwatch` 成功／額度用盡；既有的 request ID 綁定與「至多送一次上游」對備援同樣生效（備援也只送一次，送出後結果不明時維持 `transcription_unconfirmed` 的語意）。
 
 語音路由的錯誤 JSON 包含 `error` 和機器可讀的 `reason`。
 

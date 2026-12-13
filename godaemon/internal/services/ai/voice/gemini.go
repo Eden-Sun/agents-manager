@@ -11,12 +11,17 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
 const GeminiVoiceModel = "gemini-4-hydrogen"
 
 const GeminiPrompt = "台灣軟體團隊的開發口述。中文以繁體書寫，英文名稱、指令與路徑保留原文。只輸出轉錄文字，不要加任何說明。"
+
+const geminiReplyBodyCap = MaxTranscriptBytes + 1024*1024
+
+var attemptTimeout = UpstreamTimeout
 
 func geminiAudio(format AudioFormat, audio []byte) ([]byte, string, error) {
 	f, ok := format.(Format)
@@ -33,9 +38,70 @@ func geminiAudio(format AudioFormat, audio []byte) ([]byte, string, error) {
 		}
 		return ogg, "audio/ogg", nil
 	case FormatMp4:
-		return nil, "", FromAudio(AudioUnsupported)
+		aac, err := mp4ToAacADTS(audio)
+		if err != nil {
+			return nil, "", err
+		}
+		return aac, "audio/aac", nil
 	}
 	return nil, "", FromAudio(AudioUnsupported)
+}
+
+func mp4ToAacADTS(audio []byte) ([]byte, error) {
+	_, patched, err := Sniff(audio)
+	if err != nil {
+		return nil, FromAudio(AudioInvalid)
+	}
+	d, err := demuxMp4(patched)
+	if err != nil {
+		return nil, FromAudio(AudioInvalid)
+	}
+	if d.tail != nil || len(d.tracks) != 1 {
+		return nil, FromAudio(AudioUnsupported)
+	}
+	track := d.tracks[0]
+	if !track.audio || track.codec != codecAAC || !track.aacOK {
+		return nil, FromAudio(AudioUnsupported)
+	}
+	return aacToADTS(track, d.packets)
+}
+
+func aacToADTS(track demuxTrack, packets []demuxPacket) ([]byte, error) {
+	rateIndex := -1
+	for i, rate := range aacRates {
+		if rate == track.aacRate {
+			rateIndex = i
+		}
+	}
+	if rateIndex < 0 || track.channels == 0 || track.channels > 7 {
+		return nil, FromAudio(AudioUnsupported)
+	}
+	channels := byte(track.channels)
+	profile := byte(1)
+	var out bytes.Buffer
+	for _, p := range packets {
+		if p.track != track.id {
+			return nil, FromAudio(AudioUnsupported)
+		}
+		frameLen := len(p.data) + 7
+		if len(p.data) == 0 || frameLen > 8191 {
+			return nil, FromAudio(AudioUnsupported)
+		}
+		header := []byte{
+			0xFF, 0xF1,
+			(profile << 6) | byte(rateIndex<<2) | (channels >> 2),
+			((channels & 3) << 6) | byte((frameLen>>11)&1),
+			byte((frameLen >> 3) & 0xFF),
+			byte(((frameLen & 7) << 5) | 0x1F),
+			0xFC,
+		}
+		out.Write(header)
+		out.Write(p.data)
+	}
+	if out.Len() == 0 {
+		return nil, FromAudio(AudioUnsupported)
+	}
+	return out.Bytes(), nil
 }
 
 func remuxWebmToOgg(audio []byte) ([]byte, error) {
@@ -74,7 +140,7 @@ func remuxWebmToOgg(audio []byte) ([]byte, error) {
 	tags := make([]byte, 0, 12)
 	tags = append(tags, []byte("OpusTags")...)
 	tags = append(tags, make([]byte, 8)...)
-	packets := []oggPacket{{data: head}, {data: tags}}
+	packets := []oggPacket{{data: head, flushAfter: true}, {data: tags, flushAfter: true}}
 	for _, p := range d.packets {
 		if p.track != track.id {
 			return nil, FromAudio(AudioUnsupported)
@@ -89,8 +155,9 @@ func remuxWebmToOgg(audio []byte) ([]byte, error) {
 }
 
 type oggPacket struct {
-	data    []byte
-	samples uint64
+	data       []byte
+	samples    uint64
+	flushAfter bool
 }
 
 func oggMux(packets []oggPacket) []byte {
@@ -100,21 +167,15 @@ func oggMux(packets []oggPacket) []byte {
 		end     bool
 		samples uint64
 	}
-	var segs []seg
-	for _, p := range packets {
-		rest := p.data
-		for len(rest) >= 255 {
-			segs = append(segs, seg{data: rest[:255]})
-			rest = rest[255:]
-		}
-		segs = append(segs, seg{data: rest, end: true, samples: p.samples})
-	}
 	var out bytes.Buffer
 	var pageSegs []seg
 	var granule int64
 	sequence := uint32(0)
 	continued := false
 	flush := func(last bool) {
+		if len(pageSegs) == 0 {
+			return
+		}
 		var flags byte
 		if sequence == 0 {
 			flags |= 2
@@ -126,14 +187,14 @@ func oggMux(packets []oggPacket) []byte {
 			flags |= 4
 		}
 		g := granule
-		if len(pageSegs) == 0 || !pageSegs[len(pageSegs)-1].end {
+		if !pageSegs[len(pageSegs)-1].end {
 			g = -1
 		}
 		header := make([]byte, 27)
 		copy(header, []byte("OggS"))
 		header[4] = 0
 		header[5] = flags
-		binary.LittleEndian.PutUint64(header[8:16], uint64(g))
+		binary.LittleEndian.PutUint64(header[6:14], uint64(g))
 		binary.LittleEndian.PutUint32(header[14:18], serial)
 		binary.LittleEndian.PutUint32(header[18:22], sequence)
 		table := make([]byte, len(pageSegs))
@@ -153,15 +214,24 @@ func oggMux(packets []oggPacket) []byte {
 		out.Write(table)
 		out.Write(payload.Bytes())
 		sequence++
-		continued = len(pageSegs) > 0 && len(pageSegs[len(pageSegs)-1].data) == 255
+		continued = len(pageSegs[len(pageSegs)-1].data) == 255
 		pageSegs = pageSegs[:0]
 	}
-	for _, s := range segs {
-		pageSegs = append(pageSegs, s)
-		if s.end {
-			granule += int64(s.samples)
+	for pi, p := range packets {
+		rest := p.data
+		for len(rest) >= 255 {
+			pageSegs = append(pageSegs, seg{data: rest[:255]})
+			rest = rest[255:]
+			if len(pageSegs) == 255 {
+				flush(false)
+			}
 		}
+		pageSegs = append(pageSegs, seg{data: rest, end: true, samples: p.samples})
 		if len(pageSegs) == 255 {
+			flush(false)
+		}
+		granule += int64(p.samples)
+		if p.flushAfter && pi < len(packets)-1 {
 			flush(false)
 		}
 	}
@@ -200,7 +270,7 @@ func newGeminiRequest(url, key string, audio []byte, mime string, keywords []str
 }
 
 func (g geminiRequest) send(ctx context.Context, port ports.APIHTTPPort) sendOutcome {
-	ctx, cancel := context.WithTimeout(ctx, UpstreamTimeout)
+	ctx, cancel := context.WithTimeout(ctx, attemptTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.URL, bytes.NewReader(g.Body))
 	if err != nil {
@@ -214,47 +284,61 @@ func (g geminiRequest) send(ctx context.Context, port ports.APIHTTPPort) sendOut
 	}
 	defer resp.Body.Close()
 	status := resp.StatusCode
-	if status == http.StatusTooManyRequests {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
-		text := strings.ToLower(strings.ToValidUTF8(string(raw), "�"))
-		if strings.Contains(text, "resource_exhausted") || strings.Contains(text, "quota") {
-			creditwatch.RecordExhausted(creditwatch.ProviderGemini)
-			return sendOutcome{err: ErrNoCredits, status: status}
-		}
-		return sendOutcome{err: ErrRateLimited, status: status}
-	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return sendOutcome{err: ErrKey, status: status}
-	}
-	if status == http.StatusBadRequest {
-		return sendOutcome{err: FromAudio(AudioInvalid), status: status}
-	}
 	if status < 200 || status > 299 {
-		return sendOutcome{err: ErrUpstream, status: status}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		failure := claudeapi.GeminiFailure(status, resp.Header.Get("Retry-After"), raw)
+		switch failure.Kind {
+		case claudeapi.KindNoCredits:
+			return sendOutcome{err: ErrNoCredits, status: status}
+		case claudeapi.KindRateLimited:
+			return sendOutcome{err: ErrRateLimited, status: status}
+		case claudeapi.KindAuth:
+			return sendOutcome{err: ErrKey, status: status}
+		case claudeapi.KindDisabled, claudeapi.KindNoKey, claudeapi.KindBudget, claudeapi.KindServer,
+			claudeapi.KindTimeout, claudeapi.KindNetwork, claudeapi.KindRejected, claudeapi.KindBadResponse,
+			claudeapi.KindOpenAINotConfigured, claudeapi.KindGeminiNotConfigured, claudeapi.KindBadConfig,
+			claudeapi.KindCancelled:
+			if status == http.StatusBadRequest {
+				return sendOutcome{err: FromAudio(AudioInvalid), status: status}
+			}
+			return sendOutcome{err: ErrUpstream, status: status}
+		}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxTranscriptBytes+4096))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, geminiReplyBodyCap+1))
 	if err != nil {
 		return sendOutcome{err: transportError(ctx, err)}
+	}
+	if len(body) > geminiReplyBodyCap {
+		return sendOutcome{err: ErrUpstream}
 	}
 	var reply struct {
 		Candidates []struct {
 			Content struct {
 				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
+					Text    string `json:"text" serde:"default"`
+					Thought bool   `json:"thought" serde:"default"`
+				} `json:"parts" serde:"default"`
+			} `json:"content" serde:"default"`
+			FinishReason string `json:"finishReason" serde:"default"`
+		} `json:"candidates" serde:"default"`
 	}
 	if serdejson.Unmarshal(body, &reply) != nil || len(reply.Candidates) == 0 {
-		return sendOutcome{err: ErrUpstream, status: status}
+		return sendOutcome{err: ErrUpstream}
+	}
+	cand := reply.Candidates[0]
+	if cand.FinishReason != "STOP" {
+		return sendOutcome{err: ErrUpstream}
 	}
 	var sb strings.Builder
-	for _, part := range reply.Candidates[0].Content.Parts {
+	for _, part := range cand.Content.Parts {
+		if part.Thought {
+			continue
+		}
 		sb.WriteString(part.Text)
 	}
 	text := strings.TrimSpace(sb.String())
-	if len(text) > MaxTranscriptBytes {
-		return sendOutcome{err: ErrUpstream, status: status}
+	if text == "" || len(text) > MaxTranscriptBytes {
+		return sendOutcome{err: ErrUpstream}
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderGemini)
 	return sendOutcome{text: text, status: status}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -76,8 +77,13 @@ func fallbackEligible(err error, status int) bool {
 	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500 {
 		return true
 	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return true
+	}
 	return status == 0
 }
+
+var totalAttemptsBudget = 80 * time.Second
 
 func asVoiceError(err error) Error {
 	var ve Error
@@ -100,6 +106,11 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 			return Result{Err: ve}
 		}
 		return Result{Err: FromAudio(AudioInvalid)}
+	}
+	if totalAttemptsBudget > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, totalAttemptsBudget)
+		defer cancel()
 	}
 	settings := Settings{}
 	if s.Settings != nil {

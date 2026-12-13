@@ -67,7 +67,7 @@ func NewUpstreamRequest(url, key string, audio []byte, format AudioFormat, keywo
 	if err := w.Close(); err != nil {
 		return UpstreamRequest{}, ErrUpstream
 	}
-	return UpstreamRequest{URL: url, Key: key, Body: buf.Bytes(), ContentType: w.FormDataContentType(), Timeout: UpstreamTimeout}, nil
+	return UpstreamRequest{URL: url, Key: key, Body: buf.Bytes(), ContentType: w.FormDataContentType(), Timeout: attemptTimeout}, nil
 }
 
 type sendOutcome struct {

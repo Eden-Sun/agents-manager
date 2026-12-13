@@ -129,7 +129,7 @@ export function OpenAiApiSettings() {
           <option value="openai">OpenAI</option>
           <option value="gemini">Gemini</option>
         </select>
-        <span className="hint">{t('語音輸入先用這家轉文字。Gemini 不支援 mp4 錄音（該格式會略過 Gemini、改用備援），webm 會自動轉成 ogg 再送 Gemini。')}</span>
+        <span className="hint">{t('語音輸入先用這家轉文字。送 Gemini 前會依錄音格式處理：webm 轉 ogg、mp4（AAC，iPhone Safari 的錄音格式）包成 ADTS AAC。')}</span>
       </label>
       <label className="claude-api-switch">
         <input type="checkbox" data-testid="openai-api-voice-backup" checked={voiceBackup} onChange={(e) => setVoiceBackup(e.target.checked)} />
