@@ -35,6 +35,7 @@ func (o *onceFunc) Do() { o.once.Do(o.fn) }
 func (r *Runtime) spawn(ctx context.Context, p SpawnPorts, key FullKey, native bool) error {
 	merged, cancelMerged := r.withShutdown(ctx)
 	defer cancelMerged()
+	r.awaitSameRunHandover(merged, key)
 	rk := RunKey{BotID: key.BotID, RunID: key.RunID}
 	release, err := r.bothGates(merged, rk)
 	if err != nil {
