@@ -2,6 +2,7 @@ package webpush
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -1069,12 +1070,58 @@ func (s *Service) claimSchedWaitNotified(occurrenceID string) bool {
 	return true
 }
 
-func (s *Service) SpawnScheduleBotUnavailablePush(ctx context.Context, code, name, reason, projectID, scheduleID, occurrenceID string) {
-	if !s.claimSchedWaitNotified(occurrenceID) {
+func (s *Service) pruneSchedWaitNotified(ctx context.Context, keep string) {
+	if s.d.Store == nil {
 		return
 	}
+	s.schedWaitMu.Lock()
+	ids := make([]string, 0, len(s.schedWaitNotified))
+	for id := range s.schedWaitNotified {
+		if id != keep {
+			ids = append(ids, id)
+		}
+	}
+	s.schedWaitMu.Unlock()
+	if len(ids) == 0 {
+		return
+	}
+	idJSON, err := json.Marshal(ids)
+	if err != nil {
+		return
+	}
+	open := make(map[string]bool, len(ids))
+	if err := s.d.Store.Read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, "SELECT id FROM schedule_occurrences WHERE status IN ('pending','queued') AND id IN (SELECT value FROM json_each(?))", string(idJSON))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			open[id] = true
+		}
+		return rows.Err()
+	}); err != nil {
+		return
+	}
+	s.schedWaitMu.Lock()
+	defer s.schedWaitMu.Unlock()
+	for _, id := range ids {
+		if !open[id] {
+			delete(s.schedWaitNotified, id)
+		}
+	}
+}
 
+func (s *Service) SpawnScheduleBotUnavailablePush(ctx context.Context, code, name, reason, projectID, scheduleID, occurrenceID string) {
 	if !s.SettingEnabled(ctx, "schedules") {
+		return
+	}
+	s.pruneSchedWaitNotified(ctx, occurrenceID)
+	if !s.claimSchedWaitNotified(occurrenceID) {
 		return
 	}
 	payload := ScheduleBotUnavailablePayload(code, name, reason, projectID, scheduleID, occurrenceID)
