@@ -831,8 +831,7 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
         <div className="opt-group kinds" role="radiogroup" aria-label="kind">
           {CREATABLE_KINDS.map((k) => {
             const missing = isApiKind(k) ? false : !tools[k]?.installed
-            const remoteBlocked = k === 'muse-claude' && host !== 'local'
-            const reason = remoteBlocked ? t('Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
+            const reason = missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
             return (
               <span key={k} className="opt-wrap">
                 <button
@@ -840,16 +839,14 @@ export function NewBotForm({ onDone, initialProjectId, onCreated, scheduler, def
                   role="radio"
                   aria-checked={kind === k}
                   className={`opt${kind === k ? ' on' : ''}`}
-                  disabled={missing || remoteBlocked}
+                  disabled={missing}
                   title={reason}
                   onClick={() => pickKind(k)}
                 >
                   <KindTag kind={k} />
                   <span className="opt-label">{KIND_LABEL[k]}</span>
                 </button>
-                {remoteBlocked ? (
-                  <span className="kind-missing-reason">{t('僅限本機')}</span>
-                ) : missing ? (
+                {missing ? (
                   <>
                     <span className="kind-missing-reason">{t('未安裝')}</span>
                     <InstallToolButton host={host} kind={k} small />

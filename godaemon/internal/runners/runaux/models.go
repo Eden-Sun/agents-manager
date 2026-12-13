@@ -322,7 +322,7 @@ func (m *Models) fetch(ctx context.Context, host, kind string, identity *string)
 		source, models = "static", ClaudeStaticModels(global, perModel, ParseClaudeDefaultModel(text))
 	case kinds.MuseClaude:
 		source, models = "static", []Model{}
-		if host == localHost && m.MuseAPI != nil {
+		if m.MuseAPI != nil {
 			cfg := m.MuseAPI(ctx)
 			if cfg.Enabled && museAPIKeyReady(cfg.KeyFile) {
 				models = ClaudeMetaAPIModels()

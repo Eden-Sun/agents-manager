@@ -1,10 +1,12 @@
 package runaux
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
@@ -66,5 +68,29 @@ func TestMuseAPIKeyReadyChecksExistenceOnly(t *testing.T) {
 	}
 	if !museAPIKeyReady(path) {
 		t.Fatal("existing key file must be ready")
+	}
+}
+
+func TestClaudeMetaModelsListedOnRemoteHost(t *testing.T) {
+	keyPath := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(keyPath, []byte("test-key-value-that-must-not-leak"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &Models{ModelsDeps: ModelsDeps{
+		Prefs: &fakePrefs{},
+		Hosts: &fakeHosts{names: []string{"local", "m4p"}},
+		MuseAPI: func(context.Context) muse.APIConfig {
+			return muse.APIConfig{Enabled: true, KeyFile: keyPath}
+		},
+	}}
+	for _, host := range []string{"local", "m4p"} {
+		got, err := m.fetch(context.Background(), host, kinds.MuseClaude, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		models, _ := got["models"].([]Model)
+		if len(models) != 1 || models[0]["id"] != muse.APIModelID {
+			t.Fatalf("%s models = %v, want the single Meta API model", host, models)
+		}
 	}
 }

@@ -354,9 +354,6 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	if !isAPI {
 		return errors.New("拒絕啟動：kind muse-claude 只允許 muse-ember-1.1-api（Muse (Claude)），其他模型請改用原生 claude kind")
 	}
-	if host != localHost {
-		return errors.New("拒絕啟動：Meta API 模型只能在本機以 Claude Code 執行；遠端主機不支援，請改用訂閱模型")
-	}
 	if d.Config == nil {
 		return errors.New("拒絕啟動：Meta API 模型需要先在設定啟用 [muse_api] 並提供 key_file")
 	}
@@ -371,10 +368,18 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	if due, _, atText := muse.AutoStopDue(snap.MuseAPI, now); due {
 		return errors.New(muse.AutoStopStartMessage(atText))
 	}
-	if err := d.checkClaudeMetaProjectEnv(ctx, bot); err != nil {
+	if err := d.checkClaudeMetaProjectEnv(ctx, bot, host, h); err != nil {
 		return err
 	}
-	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, home)
+	keyHome := home
+	if host != localHost {
+		localHome, lerr := d.localHome(ctx)
+		if lerr != nil {
+			return errors.New("讀不到 muse API 金鑰檔")
+		}
+		keyHome = localHome
+	}
+	keyPath := config.ExpandHome(snap.MuseAPI.KeyFile, keyHome)
 	keyRaw, err := d.FS.ReadFile(ctx, keyPath, 64*1024)
 	if err != nil {
 		return errors.New("讀不到 muse API 金鑰檔")
@@ -388,7 +393,11 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 		sourceDir = home + "/.claude"
 	}
 	managed := muse.ClaudeAPIConfigDir(home)
-	if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir); err != nil {
+	if host == localHost {
+		if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir); err != nil {
+			return err
+		}
+	} else if err := d.prepareClaudeMetaDirRemote(ctx, h, managed, sourceDir); err != nil {
 		return err
 	}
 	muse.StripAnthropicEnv(env)
@@ -404,7 +413,7 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	return nil
 }
 
-func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot) error {
+func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot, host string, h Host) error {
 	cwd := ""
 	if bot.Cwd != nil {
 		cwd = strings.TrimSpace(*bot.Cwd)
@@ -420,34 +429,51 @@ func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot) error {
 		return nil
 	}
 	for _, name := range []string{"settings.json", "settings.local.json"} {
-		raw, err := d.FS.ReadFile(ctx, cwd+"/.claude/"+name, 0)
-		if err != nil || len(raw) == 0 {
-			continue
-		}
-		v, derr := serdejson.DecodeAny(string(raw))
-		if derr != nil {
-			continue
-		}
-		obj, isObj := v.(map[string]any)
-		if !isObj {
-			continue
-		}
-		envObj, isEnv := obj["env"].(map[string]any)
-		if !isEnv {
-			continue
-		}
-		var bad []string
-		for k := range envObj {
-			if strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "CLAUDE_CODE_USE_") || k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "CLAUDE_CODE_SUBAGENT_MODEL" || k == "ENABLE_TOOL_SEARCH" {
-				bad = append(bad, k)
+		var raw []byte
+		if host == localHost {
+			var err error
+			raw, err = d.FS.ReadFile(ctx, cwd+"/.claude/"+name, 0)
+			if err != nil || len(raw) == 0 {
+				continue
 			}
+		} else {
+			kind, data, err := d.remoteStatRead(ctx, h, cwd+"/.claude/"+name)
+			if err != nil || kind != remoteFileRegular || len(data) == 0 {
+				continue
+			}
+			raw = data
 		}
-		if len(bad) > 0 {
-			slices.Sort(bad)
+		if bad := claudeMetaBadEnvKeys(raw); len(bad) > 0 {
 			return errors.New("拒絕啟動：專案 .claude/" + name + " 的 env 設定了 " + strings.Join(bad, ", ") + "，會蓋掉 Meta API 連線設定，請移除後再啟動")
 		}
 	}
 	return nil
+}
+
+func claudeMetaBadEnvKeys(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	v, derr := serdejson.DecodeAny(string(raw))
+	if derr != nil {
+		return nil
+	}
+	obj, isObj := v.(map[string]any)
+	if !isObj {
+		return nil
+	}
+	envObj, isEnv := obj["env"].(map[string]any)
+	if !isEnv {
+		return nil
+	}
+	var bad []string
+	for k := range envObj {
+		if strings.HasPrefix(k, "ANTHROPIC_") || strings.HasPrefix(k, "CLAUDE_CODE_USE_") || k == "CLAUDE_CODE_OAUTH_TOKEN" || k == "CLAUDE_CODE_SUBAGENT_MODEL" || k == "ENABLE_TOOL_SEARCH" {
+			bad = append(bad, k)
+		}
+	}
+	slices.Sort(bad)
+	return bad
 }
 
 func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceDir string) error {
@@ -499,6 +525,10 @@ func (d Deps) onlyMCPCredentials(ctx context.Context, path string) bool {
 	if err != nil {
 		return false
 	}
+	return onlyMCPCredentialsBytes(raw)
+}
+
+func onlyMCPCredentialsBytes(raw []byte) bool {
 	v, err := serdejson.DecodeAny(string(raw))
 	if err != nil {
 		return false
@@ -515,28 +545,24 @@ func (d Deps) onlyMCPCredentials(ctx context.Context, path string) bool {
 	return true
 }
 
-func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDir string) {
-	dst := managed + "/settings.json"
+func sanitizeClaudeMetaSettings(prevRaw, srcRaw []byte) ([]byte, bool) {
 	var prevHooks any
-	if raw, err := d.FS.ReadFile(ctx, dst, 0); err == nil && len(raw) > 0 {
-		if v, derr := serdejson.DecodeAny(string(raw)); derr == nil {
+	if len(prevRaw) > 0 {
+		if v, derr := serdejson.DecodeAny(string(prevRaw)); derr == nil {
 			if obj, isObj := v.(map[string]any); isObj {
 				prevHooks = obj["hooks"]
 			}
 		}
 	}
 	obj := map[string]any{}
-	raw, err := d.FS.ReadFile(ctx, sourceDir+"/settings.json", 0)
-	if err == nil && len(raw) > 0 {
-		v, derr := serdejson.DecodeAny(string(raw))
+	if len(srcRaw) > 0 {
+		v, derr := serdejson.DecodeAny(string(srcRaw))
 		if derr != nil {
-			logger.Warn("claude settings.json is not valid JSON; keeping the previous Meta API config dir settings")
-			return
+			return nil, false
 		}
 		src, isObj := v.(map[string]any)
 		if !isObj {
-			logger.Warn("claude settings.json is not an object; keeping the previous Meta API config dir settings")
-			return
+			return nil, false
 		}
 		obj = src
 	}
@@ -551,9 +577,29 @@ func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDi
 	obj["availableModels"] = []any{muse.APIModelRealID, "opus"}
 	out, err := serdejson.MarshalPrettySortedString(obj)
 	if err != nil {
+		return nil, false
+	}
+	return []byte(out + "\n"), true
+}
+
+func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDir string) {
+	dst := managed + "/settings.json"
+	prevRaw, _ := d.FS.ReadFile(ctx, dst, 0)
+	srcRaw, _ := d.FS.ReadFile(ctx, sourceDir+"/settings.json", 0)
+	if len(srcRaw) > 0 {
+		if v, derr := serdejson.DecodeAny(string(srcRaw)); derr != nil {
+			logger.Warn("claude settings.json is not valid JSON; keeping the previous Meta API config dir settings")
+			return
+		} else if _, isObj := v.(map[string]any); !isObj {
+			logger.Warn("claude settings.json is not an object; keeping the previous Meta API config dir settings")
+			return
+		}
+	}
+	out, ok := sanitizeClaudeMetaSettings(prevRaw, srcRaw)
+	if !ok {
 		return
 	}
-	if err := d.FS.WriteFileAtomic(ctx, dst, []byte(out+"\n"), 0o600); err != nil {
+	if err := d.FS.WriteFileAtomic(ctx, dst, out, 0o600); err != nil {
 		logger.Warn("sanitized claude settings could not be copied into the Meta API config dir", "error", err)
 	}
 }

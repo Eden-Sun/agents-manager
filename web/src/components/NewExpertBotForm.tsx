@@ -368,8 +368,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
             const openaiOff = k === 'openai-api' && !openaiReady
             const missing = openaiOff ? true : isApi ? false : !tools[k]?.installed
             const roleBlocked = isApi && role !== 'advisor'
-            const remoteBlocked = k === 'muse-claude' && host !== 'local'
-            const title = remoteBlocked ? t('Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機') : roleBlocked ? (k === 'claude-api' ? t('claude-api 只能當顧問：不能接派工、不能用終端工具') : t('openai-api 只能當顧問：不能接派工、不能用終端工具')) : openaiOff ? t('先到 環境設定 → OpenAI API 啟用並設定金鑰') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
+            const title = roleBlocked ? (k === 'claude-api' ? t('claude-api 只能當顧問：不能接派工、不能用終端工具') : t('openai-api 只能當顧問：不能接派工、不能用終端工具')) : openaiOff ? t('先到 環境設定 → OpenAI API 啟用並設定金鑰') : missing ? t('{host} 尚未安裝 {kind}', { host: host === 'local' ? t('本機') : host, kind: KIND_LABEL[k] }) : KIND_LABEL[k]
             return (
               <span key={k} className="opt-wrap">
                 <button
@@ -377,7 +376,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                   role="radio"
                   aria-checked={kind === k}
                   className={`opt${kind === k ? ' on' : ''}`}
-                  disabled={missing || roleBlocked || remoteBlocked}
+                  disabled={missing || roleBlocked}
                   title={title}
                   onClick={() => {
                     modelTouched.current = true
@@ -395,9 +394,7 @@ export function NewExpertBotForm({ project, onDone, onCreated }: NewExpertBotFor
                   <KindTag kind={k} />
                   <span className="opt-label">{KIND_LABEL[k]}</span>
                 </button>
-                {remoteBlocked ? (
-                  <span className="kind-missing-reason">{t('僅限本機')}</span>
-                ) : roleBlocked ? (
+                {roleBlocked ? (
                   <span className="kind-missing-reason">{t('限顧問')}</span>
                 ) : missing ? (
                   <span className="kind-missing-reason">{openaiOff ? t('未設定') : t('未安裝')}</span>

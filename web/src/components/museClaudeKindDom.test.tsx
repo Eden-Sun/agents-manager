@@ -296,12 +296,27 @@ test('muse-claude 沒有登入：不在 PRELOGIN_KINDS，canLoginInSession 為 f
   assert.equal(calls, 0)
 })
 
-test('專家表單（遠端主機）：Muse (Claude) 頁籤停用並顯示僅限本機，標籤用 KIND_LABEL', async () => {
+test('專家表單（遠端主機）：遠端主機已安裝 claude 時 Muse (Claude) 頁籤可選，標籤用 KIND_LABEL', async () => {
   useStore.setState({
     projects: [project('p-remote', 'expert', 'm4p')],
     bots: [],
     selectedProjectId: 'p-remote',
     selectedBotId: null,
+    hosts: [{
+      name: 'm4p',
+      connected: true,
+      tools: toToolMap({
+        claude: { installed: true, path: '/opt/homebrew/bin/claude', version: '2.1.40', logged_in: true },
+        codex: { installed: true, path: '/opt/homebrew/bin/codex', version: '0.68.0', logged_in: true },
+        grok: { installed: true, path: '/Users/me/.local/bin/grok', version: '1.0.13', logged_in: null },
+        agy: { installed: true, path: '/Users/me/.local/bin/agy', version: '1.2.16', logged_in: null },
+        muse: { installed: true, path: '/Users/me/.local/bin/muse', version: '1.0.0', logged_in: null },
+      }),
+    }],
+    models: {
+      'claude@m4p@': [sonnetModel],
+      'muse-claude@m4p@': [emberModel],
+    },
   } as never)
   await openAddBot()
   const execCard = [...document.querySelectorAll<HTMLLabelElement>('.expert-role-card')].find((c) => c.textContent?.includes('執行者'))!
@@ -309,7 +324,6 @@ test('專家表單（遠端主機）：Muse (Claude) 頁籤停用並顯示僅限
   await settle()
   const tab = kindTab('Muse (Claude)')
   assert.ok(tab, '應有 Muse (Claude) 頁籤')
-  assert.equal(tab.disabled, true, '遠端主機應停用')
-  assert.match(tab.title, /本機/)
-  assert.ok(document.querySelector('.new-bot-dialog-expert-wrapper, .new-bot-dialog')?.textContent?.includes('僅限本機'), '應顯示僅限本機原因')
+  assert.equal(tab.disabled, false, '遠端主機已安裝 claude 時應可選')
+  assert.equal(document.querySelector('.new-bot-dialog-expert-wrapper, .new-bot-dialog')?.textContent?.includes('僅限本機'), false, '不應顯示僅限本機')
 })

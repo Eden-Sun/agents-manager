@@ -35,8 +35,6 @@ export default {
   'agy · Google Antigravity CLI（Gemini 模型）': 'agy · Google Antigravity CLI (Gemini models)',
   'muse · Meta Muse Code CLI（Muse 模型）': 'muse · Meta Muse Code CLI (Muse models)',
   'muse-claude · Claude Code 跑 Meta API（Muse 模型）': 'muse-claude · Claude Code on the Meta API (Muse models)',
-  'Muse (Claude) 只能在本機建立：Meta API 模型不支援遠端主機': 'Muse (Claude) can only be created on the local machine: Meta API models are not supported on remote hosts',
-  '僅限本機': 'Local only',
   '{name} {n} 分頁 {bytes}': { one: '{name} {n} tab {bytes}', other: '{name} {n} tabs {bytes}' },
   '在 {label} 新增': 'Add in {label}',
   '新增 Bot': 'Add Bot',

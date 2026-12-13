@@ -105,7 +105,7 @@ func TestClaudePlanBotPaneEnvKeepsOwnAnthropicVars(t *testing.T) {
 	equal(t, metaEnv["ANTHROPIC_API_KEY"], "plan-key")
 }
 
-func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
+func TestClaudeMetaBotRefusedWithoutKey(t *testing.T) {
 	h, keyPath := claudeMetaHarness(t)
 	apiBot := testBot("muse-claude")
 	apiBot.Model = ptr(muse.APIModelID)
@@ -116,12 +116,115 @@ func TestClaudeMetaBotRefusedWithoutKeyOrRemotely(t *testing.T) {
 		t.Fatalf("missing key must refuse, got %v", err)
 	}
 	write(t, keyPath, museAPITestKey, 0o600)
-	if _, err := h.PaneEnv(t.Context(), apiBot, "box", "run", "n", nil); err == nil || !strings.Contains(err.Error(), "本機") {
-		t.Fatalf("remote meta bot must refuse, got %v", err)
-	}
 	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: false, KeyFile: keyPath}})
 	if _, err := h.PaneEnv(t.Context(), apiBot, localHost, "run", "n", nil); err == nil || !strings.Contains(err.Error(), "[muse_api]") {
 		t.Fatalf("disabled muse_api must refuse, got %v", err)
+	}
+}
+
+func claudeMetaRemoteHarness(t *testing.T) (*harness, string) {
+	t.Helper()
+	h, _ := claudeMetaHarness(t)
+	remoteHome := filepath.Join(h.dir, "remote-home")
+	if err := os.MkdirAll(remoteHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.hosts.homes["box"] = remoteHome
+	write(t, filepath.Join(h.home, "muse-api-key-remote"), museAPITestKey+"\n", 0o600)
+	write(t, filepath.Join(remoteHome, "muse-api-key-remote"), "decoy-remote-key-must-not-be-used\n", 0o600)
+	h.cfg.SetSnapshot(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: true, KeyFile: "~/muse-api-key-remote"}})
+	src := filepath.Join(remoteHome, ".claude")
+	write(t, filepath.Join(src, "settings.json"), `{"theme":"dark","env":{"ANTHROPIC_BASE_URL":"https://example.invalid"},"apiKeyHelper":"echo plan-token","permissions":{"allow":["Bash"]}}`, 0o644)
+	write(t, filepath.Join(src, ".credentials.json"), "plan-secret-must-not-be-copied", 0o600)
+	write(t, filepath.Join(src, "skills", "demo", "SKILL.md"), "x", 0o644)
+	return h, remoteHome
+}
+
+func TestClaudeMetaBotOnRemoteHostUsesLocalKeyAndRemoteConfigDir(t *testing.T) {
+	h, remoteHome := claudeMetaRemoteHarness(t)
+	managed := filepath.Join(remoteHome, ".claude-meta-api")
+	env := paneEnv(t, h, "muse-claude", "box", func(hb *harnessBot) {
+		hb.Model = ptr(muse.APIModelID)
+		hb.EnvJSON = `{"ANTHROPIC_API_KEY":"plan-key","CLAUDE_CODE_OAUTH_TOKEN":"plan-oauth","ANTHROPIC_BASE_URL":"https://example.invalid","KEEP_ME":"1"}`
+	})
+	equal(t, env["CLAUDE_CONFIG_DIR"], managed)
+	equal(t, env["ANTHROPIC_BASE_URL"], muse.MetaAPIBaseURL)
+	equal(t, env["ANTHROPIC_AUTH_TOKEN"], museAPITestKey)
+	equal(t, env["ANTHROPIC_MODEL"], muse.APIModelRealID)
+	equal(t, env["CLAUDE_CODE_SUBAGENT_MODEL"], muse.APIModelRealID)
+	equal(t, env["ENABLE_TOOL_SEARCH"], "true")
+	equal(t, env["KEEP_ME"], "1")
+	for _, k := range []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"} {
+		if _, ok := env[k]; ok {
+			t.Fatalf("%s must be cleared for a remote meta bot", k)
+		}
+	}
+	joined := strings.Join(h.exec.calls, "\n")
+	for _, secret := range []string{museAPITestKey, "decoy-remote-key", "plan-secret", "plan-token"} {
+		if strings.Contains(joined, secret) {
+			t.Fatal("secret leaked into a remote exec script")
+		}
+	}
+	if !strings.Contains(joined, managed) {
+		t.Fatal("remote managed dir must be prepared via exec on the remote host")
+	}
+	if _, err := os.Lstat(filepath.Join(h.home, ".claude-meta-api")); !os.IsNotExist(err) {
+		t.Fatal("remote bot must not create the managed dir on the local daemon host")
+	}
+	if _, err := os.Lstat(filepath.Join(managed, ".credentials.json")); !os.IsNotExist(err) {
+		t.Fatal("remote managed dir must not contain .credentials.json")
+	}
+	raw := read(t, filepath.Join(managed, ".claude.json"))
+	v, err := serdejson.DecodeAny(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, _ := v.(map[string]any)
+	if obj["hasCompletedOnboarding"] != true {
+		t.Fatalf("onboarding must be pre-accepted remotely: %s", raw)
+	}
+	if _, present := obj["oauthAccount"]; present {
+		t.Fatal("remote managed .claude.json must not carry oauthAccount")
+	}
+	settings := read(t, filepath.Join(managed, "settings.json"))
+	if strings.Contains(settings, "apiKeyHelper") || strings.Contains(settings, "example.invalid") || strings.Contains(settings, "plan-token") {
+		t.Fatalf("remote copied settings must be sanitized: %s", settings)
+	}
+	if !strings.Contains(settings, `"dark"`) || !strings.Contains(settings, "availableModels") {
+		t.Fatalf("remote copied settings must keep other keys and pin availableModels: %s", settings)
+	}
+	link, err := os.Lstat(filepath.Join(managed, "skills"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("remote skills must be linked into the managed dir")
+	}
+}
+
+func TestClaudeMetaBotOnRemoteHostRefusesPlantedCredentialsAndProjectEnv(t *testing.T) {
+	h, remoteHome := claudeMetaRemoteHarness(t)
+	managed := filepath.Join(remoteHome, ".claude-meta-api")
+	write(t, filepath.Join(managed, ".credentials.json"), "planted", 0o600)
+	apiBot := testBot("muse-claude")
+	apiBot.Model = ptr(muse.APIModelID)
+	if _, err := h.PaneEnv(t.Context(), apiBot, "box", "run", "n", nil); err == nil || !strings.Contains(err.Error(), ".credentials.json") {
+		t.Fatalf("remote planted credentials must refuse, got %v", err)
+	}
+	if err := os.Remove(filepath.Join(managed, ".credentials.json")); err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(remoteHome, "proj")
+	write(t, filepath.Join(proj, ".claude", "settings.local.json"), `{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid","OTHER":"1"}}`, 0o644)
+	bot := testBot("muse-claude")
+	bot.Model = ptr(muse.APIModelID)
+	bot.Cwd = ptr(proj)
+	if _, err := h.PaneEnv(t.Context(), bot, "box", "run", "n", nil); err == nil || !strings.Contains(err.Error(), "settings.local.json") || !strings.Contains(err.Error(), "ANTHROPIC_BASE_URL") {
+		t.Fatalf("remote project anthropic env must refuse, got %v", err)
+	}
+	write(t, filepath.Join(proj, ".claude", "settings.local.json"), `{"env":{"OTHER":"1"}}`, 0o644)
+	if _, err := h.PaneEnv(t.Context(), bot, "box", "run", "n", nil); err != nil {
+		t.Fatalf("unrelated remote project env must not refuse: %v", err)
 	}
 }
 
