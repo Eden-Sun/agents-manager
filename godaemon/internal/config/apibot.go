@@ -24,9 +24,20 @@ const (
 
 var (
 	CLIKinds           = []string{"claude", "codex", "grok", "agy", "muse", kinds.MuseClaude}
+	ProbedCLIKinds     = probedCLIKinds()
 	APIBotKinds        = []string{kinds.ClaudeAPI, kinds.OpenAIAPI}
 	OpenAIAPIBotModels = []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"}
 )
+
+func probedCLIKinds() []string {
+	out := make([]string, 0, len(CLIKinds))
+	for _, k := range CLIKinds {
+		if k != kinds.MuseClaude {
+			out = append(out, k)
+		}
+	}
+	return out
+}
 
 func OpenAIAPIEffortSupported(model, effort string) bool {
 	list, _ := OpenAIAPIEffortsForModel(model)
