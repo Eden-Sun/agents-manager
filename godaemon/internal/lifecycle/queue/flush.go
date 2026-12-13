@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/localslash"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -418,6 +419,9 @@ func (s *Service) deliverClaimed(ctx context.Context, bot db.Bot, run db.Run, tu
 		if result.Kind == Submitted {
 			delivery = "ok"
 		}
+	}
+	if cmd, ok := localslash.Claude(bot.Kind, text); ok {
+		return s.settleLocalSlash(ctx, run, botID, turn.ID, cmd, result, err)
 	}
 	written := s.d.Owed.DeliveredOwed(ctx, botID, turn.ID, record)
 	if delivery == "ok" || delivery == "unverified" {
