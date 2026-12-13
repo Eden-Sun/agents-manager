@@ -7,7 +7,7 @@ if [ "${AGM_E2E_ISOLATED:-}" != 1 ]; then
     echo "e2e: 只准在 3060 的隔離環境跑（要求 AGM_E2E_ISOLATED=1）" >&2
     exit 3
 fi
-E2E_SEL="${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}"
+E2E_SEL="${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock go_bump_ok go_bump_fail}"
 E2E_NEED="AGM_E2E_GO_BIN AGM_E2E_CHECKOUT AGM_E2E_HERDR"
 case " ${E2E_SEL} " in *" go_"*) E2E_NEED="${E2E_NEED} AGM_E2E_GO_NEW_BIN AGM_E2E_OLD_SHA AGM_E2E_NEW_SHA AGM_E2E_OLD_CHECKOUT" ;; esac
 for v in $E2E_NEED; do
@@ -369,6 +369,93 @@ test_go_manual() {
     check_eq "手動退回後 bot 數量不變" "$BOTS_BEFORE" "$(bot_count)"
 }
 
+
+bump_exp_uv() {
+    sed -n 's/.*PinnedVersion[[:space:]][[:space:]]*int64[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$AGM_E2E_CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" | head -1
+}
+
+bump_db_uv() {
+    "$BIN/sqlite3" "$DATA/agents-manager.sqlite3" "pragma user_version"
+}
+
+bump_seed_project() {
+    mkdir -p "$S/bump-proj"
+    curl -s -m 10 -X POST -H "X-AM-Token: $(cat "$DATA/ui-token" 2>/dev/null)" -H 'Content-Type: application/json' \
+        -d "{\"path\":\"$S/bump-proj\",\"label\":\"bump-proj\"}" "http://127.0.0.1:${PORT}/api/projects" -o "$S/seed.out" -w '%{http_code}' > "$S/seed.code" 2>/dev/null
+    grep -qE '^(200|201)$' "$S/seed.code"
+}
+
+bump_proj_present() {
+    go_api /api/projects >/dev/null 2>&1
+    grep -q 'bump-proj' "$S/api.out" 2>/dev/null
+}
+
+bump_guard() {
+    local exp_now
+    exp_now=$(bump_exp_uv)
+    [ -n "$exp_now" ] && [ "$(bump_db_uv)" = "$((exp_now - 1))" ]
+}
+
+test_go_bump_ok() {
+    go_start go-bump-ok || { bad "舊 Go 起不來"; return; }
+    local exp_now pre_now
+    exp_now=$(bump_exp_uv); pre_now=$((exp_now - 1))
+    if ! bump_guard; then ok "略過 bump 情境：DB 版本 $(bump_db_uv) 不是 EXP-1=${pre_now}（本環境 new-bin schema 未比 old 高一版）"; return; fi
+    check_eq "起始：DB 版本是舊版" "$pre_now" "$(bump_db_uv)"
+    bump_seed_project && ok "種子資料：建立 bump-proj" || bad "種子資料：建立 bump-proj 失敗（code=$(cat "$S/seed.code" 2>/dev/null)）"
+    bump_proj_present && ok "換版前 bump-proj 在" || bad "換版前找不到 bump-proj"
+    probe_start bump-ok
+    SWAP_RC=$(go_swap_cmd; echo $?)
+    probe_stop "舊版 DB 換版（新 daemon 自行升 schema）"
+    check_eq "升 schema 換版 rc=0" "0" "$SWAP_RC"
+    check_eq "換版後 DB 版本已升到 EXP" "$exp_now" "$(bump_db_uv)"
+    check_eq "換版後跑的是新 build（binary hash）" "$GO_NEW_HASH" "$(exe_hash)"
+    health_sha "$AGM_E2E_NEW_SHA" && ok "換版後 daemon 回報新 sha" || bad "換版後 daemon 沒有回報新 sha"
+    bump_proj_present && ok "換版後 bump-proj 還在（列沒丟）" || bad "換版後 bump-proj 不見了"
+    check "log 記下 bumped=yes" "bumped=yes" "$S/swap.out"
+    check "log 驗過備份版本" "db backup .*user_version=${pre_now}" "$S/swap.out"
+}
+
+test_go_bump_fail() {
+    go_start go-bump-fail || { bad "舊 Go 起不來"; return; }
+    local exp_now pre_now
+    exp_now=$(bump_exp_uv); pre_now=$((exp_now - 1))
+    if ! bump_guard; then ok "略過 bump 失敗情境：DB 版本 $(bump_db_uv) 不是 EXP-1=${pre_now}"; return; fi
+    bump_seed_project && ok "種子資料：建立 bump-proj" || bad "種子資料：建立 bump-proj 失敗"
+    cat > "$S/bump-fail-bin" <<'WRAP'
+#!/bin/bash
+if [ "${1:-}" = --version ]; then exec "__REAL_BIN__" "$@"; fi
+dd=""; prev=""
+for a in "$@"; do [ "$prev" = --data-dir ] && dd="$a"; prev="$a"; done
+"__REAL_BIN__" "$@" &
+pid=$!
+for i in $(seq 1 60); do
+  uv=$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$dd/agents-manager.sqlite3" 2>/dev/null)
+  [ "$uv" = "__EXP__" ] && break
+  kill -0 "$pid" 2>/dev/null || break
+  sleep 0.5
+done
+kill -9 "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null
+exit 1
+WRAP
+    sed -i "s|__REAL_BIN__|$AGM_E2E_GO_NEW_BIN|g; s|__EXP__|$exp_now|g" "$S/bump-fail-bin"
+    chmod +x "$S/bump-fail-bin"
+    export SWAP_NEWBIN="$S/bump-fail-bin"
+    probe_start bump-fail
+    SWAP_RC=$(go_swap_cmd; echo $?)
+    probe_stop "新 daemon 升完 schema 後失敗（wrapper 殺掉進程）"
+    export SWAP_NEWBIN="$AGM_E2E_GO_NEW_BIN"
+    check_eq "升級後失敗走還原並完成回滾 rc=7" "7" "$SWAP_RC"
+    check_eq "還原後 DB 版本回到換版前" "$pre_now" "$(bump_db_uv)"
+    check_eq "還原後跑的是舊 build（binary hash）" "$GO_OLD_HASH" "$(exe_hash)"
+    health_sha "$AGM_E2E_OLD_SHA" && ok "還原後 daemon 回報舊 sha（健康）" || bad "還原後 daemon 沒有回報舊 sha"
+    check_eq "還原後 /api/healthz 200" 200 "$(go_api /api/healthz)"
+    bump_proj_present && ok "還原後 bump-proj 還在（列沒丟）" || bad "還原後 bump-proj 不見了"
+    check "log 寫明還原了 DB" "db restored from" "$S/swap.out"
+    check "log 記下 bumped=yes" "schema bumped" "$S/swap.out"
+}
+
 find_prev() {
     ls "$AM_GO_BIN".prev-"$AGM_E2E_OLD_SHA"-* 2>/dev/null | head -1
 }
@@ -483,7 +570,7 @@ test_go_deploy_lock() {
     rm -rf "${AGM_DIR:?}/daemon-update.lock"
 }
 
-for t in ${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}; do
+for t in ${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock go_bump_ok go_bump_fail}; do
     "test_${t}"
 done
 
