@@ -50,16 +50,18 @@ var typeNames = map[Type]string{
 }
 
 type HookKind struct {
-	Type           Type
-	SessionID      *string
-	TurnID         *string
-	PromptID       *string
-	TranscriptPath *string
-	Assistant      *string
-	User           *string
-	AgentID        *string
-	AgentType      *string
-	Source         *string
+	Type              Type
+	SessionID         *string
+	TurnID            *string
+	PromptID          *string
+	TranscriptPath    *string
+	Assistant         *string
+	User              *string
+	AgentID           *string
+	AgentType         *string
+	Source            *string
+	Model             *string
+	ContextWindowSize *int64
 
 	Reason    FailureReason
 	Detail    *string
@@ -123,7 +125,7 @@ func Classify(provider string, p any) HookKind {
 	}
 	switch provider {
 	case "claude":
-		return classifyClaude(p)
+		return withModelInfo(classifyClaude(p), p)
 	case "codex":
 		return classifyCodex(p)
 	case "grok":

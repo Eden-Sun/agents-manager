@@ -213,3 +213,22 @@ func TestAnAgyStatuslineModelCorrectsTheRuntimeAndAChildsSettings(t *testing.T) 
 		t.Fatalf("a child whose settings cannot follow keeps the runtime so the next sweep retries, got %s", got)
 	}
 }
+
+func TestAHookStyleStringModelIsAdopted(t *testing.T) {
+	e := setup(t)
+	bot := e.bot("claude", "user", sp("claude-opus-5-5"))
+	run := e.run(bot, sp("claude-opus-5-5"))
+	e.send(run, "claude-sonnet-5-5")
+	if got := e.runtime(run); got != "claude-sonnet-5-5" {
+		t.Fatalf("a plain string model from a tool hook is adopted, got %s", got)
+	}
+	e.send(run, "  ")
+	e.send(run, 123)
+	if got := e.runtime(run); got != "claude-sonnet-5-5" {
+		t.Fatalf("blank or non-string models keep the value, got %s", got)
+	}
+	e.send(run, map[string]any{"id": "claude-opus-5-5"})
+	if got := e.runtime(run); got != "claude-opus-5-5" {
+		t.Fatalf("the statusline object form still converges, got %s", got)
+	}
+}
