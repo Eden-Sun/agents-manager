@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -801,13 +800,4 @@ func TestThePollerWaitsFiveMinutesAndLeavesOnShutdown(t *testing.T) {
 	if len(r.gc.hosts) != 1 {
 		t.Fatalf("one pass after five minutes: %v", r.gc.hosts)
 	}
-}
-
-func read(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }

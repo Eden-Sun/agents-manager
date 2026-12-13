@@ -178,5 +178,3 @@ func TestTheStartupFileGrammarIsANarrowAllowlist(t *testing.T) {
 		t.Fatal("digest is sha256 hex")
 	}
 }
-
-func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }

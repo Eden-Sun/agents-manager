@@ -2,19 +2,10 @@ package health
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
-
-func fromClause(sql string) string {
-	i := strings.Index(sql, "FROM ")
-	if i < 0 {
-		return sql
-	}
-	return sql[i:]
-}
 
 func TestIncidentProbeConstants(t *testing.T) {
 	t.Parallel()
