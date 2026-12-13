@@ -1,6 +1,10 @@
 package contract
 
 var goOnlyRoutes = map[string]bool{
-	"GET /api/gemini-api/settings": true,
-	"PUT /api/gemini-api/settings": true,
+	"GET /api/gemini-api/settings":      true,
+	"PUT /api/gemini-api/settings":      true,
+	"GET /api/bots/{}/answer-prompt":    true,
+	"POST /api/bots/{}/answer-prompt":   true,
+	"GET /api/bots/{id}/answer-prompt":  true,
+	"POST /api/bots/{id}/answer-prompt": true,
 }
