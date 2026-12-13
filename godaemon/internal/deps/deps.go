@@ -121,10 +121,26 @@ func RouteStream(pattern, group string, h http.Handler) {
 }
 
 type registeredRoute struct {
-	method  string
-	pattern string
-	group   string
-	access  Access
+	method   string
+	pattern  string
+	group    string
+	access   Access
+	declared Access
+}
+
+type RouteInfo struct {
+	Method, Pattern, Group, Child string
+	Access                        Access
+}
+
+func RouteTable() []RouteInfo {
+	routeMetaMu.RLock()
+	defer routeMetaMu.RUnlock()
+	out := make([]RouteInfo, 0, len(routeMeta))
+	for _, r := range routeMeta {
+		out = append(out, RouteInfo{Method: r.method, Pattern: r.pattern, Group: r.group, Access: r.declared, Child: childRuleFor(r.method, r.pattern).String()})
+	}
+	return out
 }
 
 var (
@@ -233,10 +249,10 @@ func resolverFor(d Deps, child auth.ChildAuthenticator) auth.Resolver {
 	return auth.Resolver{DB: d.DB, UIToken: d.UIToken, ServiceTokens: d.ServiceTokens, FleetOperators: fleet, Child: child}
 }
 
-func recordRoute(method, pattern, group string, a Access) {
+func recordRoute(method, pattern, group string, declared Access) {
 	routeMetaMu.Lock()
 	full := method + " " + pattern
-	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: a})
+	routeMeta = append(routeMeta, registeredRoute{method: method, pattern: pattern, group: group, access: declared &^ LiveService, declared: declared})
 	if routeMux == nil {
 		routeMux = http.NewServeMux()
 		routePathMux = http.NewServeMux()
@@ -254,7 +270,7 @@ func recordRoute(method, pattern, group string, a Access) {
 
 func register(method, pattern, group string, write bool, access Access, h http.Handler) {
 	a := access &^ LiveService
-	recordRoute(method, pattern, group, a)
+	recordRoute(method, pattern, group, access)
 
 	rule := childRuleFor(method, pattern)
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
