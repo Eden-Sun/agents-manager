@@ -568,3 +568,34 @@ func TestEveryPkillAndKillallIsDeniedAndKillOnlyTakesNumericPidsOrDollarBang(t *
 	expectAllowed(t, "kill 4242", "kill -9 4242 4243", "sleep 30 & kill $!", "lsof -ti :3917 | xargs kill", "lsof -ti :3917 | xargs -r kill -9")
 	expectDenied(t, "ps aux | grep next | xargs kill", "lsof -ti :3917 | xargs pkill")
 }
+
+func codexPayload(t *testing.T, command string) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"session_id": "s", "turn_id": "t", "transcript_path": nil, "cwd": "/w",
+		"hook_event_name": "PreToolUse", "model": "m", "permission_mode": "default",
+		"tool_name": "Bash", "tool_use_id": "call_1", "tool_input": map[string]any{"command": command},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestTheLocalHookReadsACodexPayloadAndDeniesInHookSpecificOutput(t *testing.T) {
+	v := denyJSON(t, "codex", "", codexPayload(t, "kill -9 -1"))
+	if v == nil {
+		t.Fatal("kill -9 -1 must be denied")
+	}
+	hso, _ := v["hookSpecificOutput"].(map[string]any)
+	reason, _ := hso["permissionDecisionReason"].(string)
+	if hso["hookEventName"] != "PreToolUse" || hso["permissionDecision"] != "deny" || strings.TrimSpace(reason) == "" {
+		t.Fatalf("hookSpecificOutput = %v", v)
+	}
+	if g := guardOf("codex", "", codexPayload(t, "lsof -ti :3917 | xargs kill")); g != GuardPass {
+		t.Fatalf("lsof xargs kill = %v", g)
+	}
+	if g := guardOf("codex", "", codexPayload(t, "pkill -f next")); g != GuardDeny {
+		t.Fatalf("pkill -f next = %v", g)
+	}
+}

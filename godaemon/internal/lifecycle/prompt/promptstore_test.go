@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/attachsweep"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -301,6 +302,33 @@ func TestRetractingAnUnsentTurnWithAnAttachmentWithdrawsIt(t *testing.T) {
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM messages"), int64(0))
 	eq(t, scalarInt(t, e.store, "SELECT COUNT(*) FROM attachments WHERE message_id IS NULL"), int64(1))
 	eq(t, e.f.events[len(e.f.events)-1].kind, "resync")
+}
+
+type sweepNoFiles struct{ removed []string }
+
+func (f *sweepNoFiles) Remove(_ context.Context, p string) error {
+	f.removed = append(f.removed, p)
+	return nil
+}
+
+type sweepLocalHosts struct{}
+
+func (sweepLocalHosts) IsRemote(context.Context, string) bool      { return false }
+func (sweepLocalHosts) Exec(context.Context, string, string) error { return nil }
+
+func TestUnbindingAnOldAttachmentRestartsItsSweepClock(t *testing.T) {
+	t.Parallel()
+	e := newStoreEnv(t, "INSERT INTO runs (id, bot_id, state, agent_status, started_at) VALUES ('r','b','running','idle','t');")
+	exec(t, e.store, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at) VALUES ('t','c','r','web','in_flight','pending','t')")
+	exec(t, e.store, "INSERT INTO messages (id, conversation_id, turn_id, role, content, source, created_at) VALUES ('m','c','t','user','看圖','web','t')")
+	exec(t, e.store, "INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, state, message_id, created_at) VALUES ('a','b','old.png','image/png',3,'/old.png','/old.png','local','ready','m',?)", db.IsoIn(-3*86400))
+	out, un := e.p.RetractUnsentTurn(testCtx, "b", "t", "m")
+	eq(t, out == Withdrawn && un == nil, true)
+	files := &sweepNoFiles{}
+	swept := attachsweep.SweepUnreferenced(testCtx, attachsweep.Deps{Store: e.store, Files: files, Hosts: sweepLocalHosts{}}, attachsweep.UnreferencedKeepSecs)
+	eq(t, swept, 0)
+	eq(t, len(files.removed), 0)
+	eq(t, scalarString(t, e.store, "SELECT state FROM attachments WHERE id='a' AND message_id IS NULL"), "ready")
 }
 
 func TestATurnTheRunEndAlreadyFailedIsLeftAloneAndAnsweredLikeAResend(t *testing.T) {
