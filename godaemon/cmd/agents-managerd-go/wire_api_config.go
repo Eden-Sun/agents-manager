@@ -176,12 +176,12 @@ func (a apiConfigWriter) PatchProject(ctx context.Context, projectID string, pat
 		return err
 	}
 	return convertConfigErr(svc.UpdateAndProject(ctx, func(cfg *config.Config) error {
-		if r := patch.Relocate; r != nil {
-			rewriteAgents(cfg, []string{projectID, r.Label}, r.Old, r.New, r.Home)
-		}
 		p := findProject(cfg, projectID)
 		if p == nil {
 			return apicore.ErrNoProject
+		}
+		if r := patch.Relocate; r != nil && strings.TrimRight(p.Path, "/") != r.New {
+			rewriteAgents(cfg, []string{projectID, r.Label}, r.Old, r.New, r.Home)
 		}
 		if patch.ManagerBotID != nil {
 			manager := *patch.ManagerBotID
@@ -239,8 +239,12 @@ func (a apiConfigWriter) RestoreProjectPath(ctx context.Context, projectID strin
 		return err
 	}
 	return convertConfigErr(svc.UpdateAndProject(ctx, func(cfg *config.Config) error {
+		p := findProject(cfg, projectID)
+		if p != nil && strings.TrimRight(p.Path, "/") == r.Old {
+			return nil
+		}
 		rewriteAgents(cfg, []string{projectID, r.Label}, r.New, r.Old, r.Home)
-		if p := findProject(cfg, projectID); p != nil {
+		if p != nil {
 			p.Path = r.Old
 		}
 		return nil

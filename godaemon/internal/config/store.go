@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -26,7 +25,7 @@ type Store struct {
 	path string
 	fs   ports.LocalFS
 
-	mu   sync.Mutex
+	gate chan struct{}
 	cfg  Config
 	base []byte
 	seen []byte
@@ -60,7 +59,7 @@ func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (
 	if lfs == nil {
 		return nil, ports.NewPortError(ports.PortInvalidInput, "config store requires non-nil LocalFS")
 	}
-	s := &Store{link: path, live: live, fs: lfs, cfg: DefaultConfig(), hooks: noHooks{}}
+	s := &Store{link: path, live: live, fs: lfs, gate: make(chan struct{}, 1), cfg: DefaultConfig(), hooks: noHooks{}}
 	target, err := s.target()
 	if err != nil {
 		return nil, err
@@ -171,9 +170,27 @@ func resolvePath(p string) string {
 
 func (s *Store) Path() string { return s.path }
 
+func (s *Store) lock() { s.gate <- struct{}{} }
+
+func (s *Store) unlock() { <-s.gate }
+
+func (s *Store) lockCtx(ctx context.Context, what string) error {
+	select {
+	case s.gate <- struct{}{}:
+		return nil
+	default:
+	}
+	select {
+	case s.gate <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return &ports.PortError{Kind: ports.PortUnavailable, Message: what + " canceled while waiting for another config.toml write", Cause: ctx.Err()}
+	}
+}
+
 func (s *Store) Get() (Config, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.lock()
+	defer s.unlock()
 	return s.fresh()
 }
 
@@ -225,8 +242,10 @@ func (s *Store) ChangeGuardedIfWritten(ctx context.Context, expected []byte, edi
 }
 
 func (s *Store) changeGuarded(ctx context.Context, edit func(*Config) error, guard func(Config) error, expected []byte, check bool) (Change, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.lockCtx(ctx, "config update"); err != nil {
+		return Change{}, err
+	}
+	defer s.unlock()
 	if err := ctx.Err(); err != nil {
 		return Change{}, &ports.PortError{Kind: ports.PortUnavailable, Message: "config update canceled", Cause: err}
 	}

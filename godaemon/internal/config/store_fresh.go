@@ -8,8 +8,10 @@ import (
 )
 
 func (s *Store) Fresh(ctx context.Context) (Config, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if err := s.lockCtx(ctx, "config read"); err != nil {
+		return Config{}, err
+	}
+	defer s.unlock()
 	if ctx.Err() == nil {
 		s.refreshHotLocked(ctx)
 	}

@@ -153,7 +153,7 @@ React 前端 (Vite) ◄── REST + WebSocket ──► Rust daemon (axum) ◄�
     也就是說 `user_version` 是**最低相容 binary 的圍籬，不是 migration 帳本**：它只回答「哪些 binary 准開這個檔案」，
     不記錄跑過哪些步驟。等真的出現非 additive 的資料轉換（改欄位型別、拆表、改約束得重建表），再引入照順序執行的
     migration 框架。
-  - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote；另有當下做完、只留紀錄的 retire_child），
+  - **持久 intent 與啟動版本（v13，#355）**：`intents` 表記「已承諾、可能只做了一半」的多步驟動作（restart／delete_bot／delete_project／promote／project_relocate；另有當下做完、只留紀錄的 retire_child），
     daemon 中途死掉後開機由 `intents.rs` 接續（設計與階段見 #355）；同一目標同一種動作同時只能有一件開著（partial unique index `intents_one_open`），
     認領用 CAS（`owner_boot`）。每個 daemon 行程啟動時產生自己的 ULID，行程內固定使用。補做失敗最多 5 次就 `failed`。`bots.launch_rev`／`runs.launch_rev` 是啟動相關設定的版本雜湊（NULL＝沒記，不誤報需重啟）。
     **已接線：`restart`**（`restart_bot_with`，含一鍵重啟每顆各一件）：記 `stopping` 之前先 commit intent（寫不進去就不重啟）；reconcile 遇到仍有對應開啟 intent 的 `stopping` run 時保留狀態，讓後續 recovery 能完成重啟；正常完成標 `done`、
@@ -4648,7 +4648,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
 
 「開同類分身」的佔位列以建立請求的 `client_request_id` 對上 `bots[].create_request_id`，不以名稱比對（#1796）；建立時的請求指紋亦記錄於 `bots[].create_fingerprint`（預設 None），用於回應遺失時原樣重送拿回同一顆 bot 的冪等判定（#352）。
 
-專案改路徑（relocate，2026-11-27）：專案目錄在主機上搬家後，以 `PATCH /api/projects/{id} {"path"}`（`agm project set-path`）改記錄的路徑；config.toml 是權威且 daemon 執行中會覆寫，不手改。前提是操作者已搬好檔案、專案內 bot 全停（有 active run → 409 `bots_running`）；daemon 不搬檔、不動 transcript、不重啟。User 或 fleet operator 可呼叫。改的是 config 的 `projects.path` 與 `[agents.projects]` 指示檔路徑（保留 `~` 寫法），以及 DB 中以舊路徑為精確前綴的 `bots.cwd`（含軟刪的 bot）、`attachments.agent_path`、`shared_bots.workspace`、`pane_aliases.key`；歷史文字不改。細節見 API.md。
+專案改路徑（relocate，2026-11-27）：專案目錄在主機上搬家後，以 `PATCH /api/projects/{id} {"path"}`（`agm project set-path`）改記錄的路徑；config.toml 是權威且 daemon 執行中會覆寫，不手改。前提是操作者已搬好檔案、專案內 bot 全停（有 active run → 409 `bots_running`）；daemon 不搬檔、不動 transcript、不重啟。User 或 fleet operator 可呼叫。改的是 config 的 `projects.path` 與 `[agents.projects]` 指示檔路徑（保留 `~` 寫法），以及 DB 中以舊路徑為精確前綴的 `bots.cwd`（含軟刪的 bot）、`attachments.agent_path`、`shared_bots.workspace`、`pane_aliases.key`；歷史文字不改。寫 config 前先記一筆 `project_relocate` intent，DB 改寫失敗又退不回 config 時，重送同一路徑或重啟 daemon 會把 DB 接著搬完，完成前改送別的路徑回 409 `relocate_pending`。細節見 API.md。
 
 ## 14. 每台主機各自的額度
 

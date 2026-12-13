@@ -149,10 +149,11 @@ func (b *fakeBoot) note(s string) {
 	b.mu.Unlock()
 }
 
-func (b *fakeBoot) RecoverRestartIntents(context.Context, string) { b.note("restart") }
-func (b *fakeBoot) RecoverDeleteIntents(context.Context, string)  { b.note("delete") }
-func (b *fakeBoot) RecoverPromoteIntents(context.Context, string) { b.note("promote") }
-func (b *fakeBoot) ResumeAfterBoot(context.Context, string)       { b.note("resume") }
+func (b *fakeBoot) RecoverRestartIntents(context.Context, string)  { b.note("restart") }
+func (b *fakeBoot) RecoverDeleteIntents(context.Context, string)   { b.note("delete") }
+func (b *fakeBoot) RecoverPromoteIntents(context.Context, string)  { b.note("promote") }
+func (b *fakeBoot) RecoverRelocateIntents(context.Context, string) { b.note("relocate") }
+func (b *fakeBoot) ResumeAfterBoot(context.Context, string)        { b.note("resume") }
 
 type fakeStartup struct {
 	fails atomic.Int32
@@ -345,7 +346,7 @@ func TestAutostartAfterReconcileRunsRecoveryFirstAndOnlyOncePerHost(t *testing.T
 	if !re.r.AutostartAfterReconcile(ctx, "local", true) {
 		t.Fatal("first run")
 	}
-	if !reflect.DeepEqual(re.boot.order, []string{"restart", "delete", "promote", "resume"}) {
+	if !reflect.DeepEqual(re.boot.order, []string{"restart", "delete", "promote", "relocate", "resume"}) {
 		t.Fatal(re.boot.order)
 	}
 	if re.activeRunID(b) == "" || re.r.AutostartStatus("local") != AutostartDone {
@@ -355,7 +356,7 @@ func TestAutostartAfterReconcileRunsRecoveryFirstAndOnlyOncePerHost(t *testing.T
 	if re.r.AutostartAfterReconcile(ctx, "local", true) || re.activeRunID(b) != "" {
 		t.Fatal("a second connect must not restart stopped bots")
 	}
-	if !reflect.DeepEqual(re.boot.order[4:], []string{"restart", "delete", "promote"}) {
+	if !reflect.DeepEqual(re.boot.order[5:], []string{"restart", "delete", "promote", "relocate"}) {
 		t.Fatal(re.boot.order)
 	}
 }
