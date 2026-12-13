@@ -246,6 +246,9 @@ func TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown(t *testing.T) {
 	if n := c.deny.Calls() - c.deny.CallsFor(previewLoopbackRefusal); n != 0 {
 		t.Fatalf("the loops reached out %d times in shadow mode", n)
 	}
+	if n := c.deny.CallsFor(previewLoopbackRefusal); n != 1 {
+		t.Fatalf("only the one startup preview loopback listener may be refused, got %d", n)
+	}
 }
 
 func TestSharePromptsAndSettingsBindAfterAssembly(t *testing.T) {

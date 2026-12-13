@@ -1,9 +1,9 @@
 rust_file	rust_test	go_test
 (task 66：am-config HostCfg 必填 name／ssh，serde 缺欄位報錯)	-	TestParseRejectsAHostWithoutNameOrSSHLikeRust
 (task 62：hosts.rs authority gate／reconnect)	-	TestReconnectWaitsForARunningCallbackOnTheOldGeneration
-(task 62：hosts.rs fence_for_generation)	-	TestFenceForGenerationOnlyIssuesATicketForThatGeneration
+(task 62：hosts.rs fence_for_generation；W6 自己的 FenceForGeneration 在 a33e21218 改以 main #2553 為準後拿掉，ensureRemoteSession 的換代比對由 18af056bc 補上)	-	TestARunOvertakenBetweenIsCurrentAndFenceLeavesTheNewGenerationAlone, TestEnsureRemoteSessionOfTheCurrentRunExecsUnderItsOwnGeneration
 (task 62：Reconnect 回的 fence 不帶 ticket)	-	TestReconnectReturnsNoTicketSoHostChangedMustTakeAFenceFirst
-(Rust 無直接測試：herdr_version.rs refresh_with_fence 的 tools 寫入)	-	TestHerdrCLIIsOnlyWrittenForAKnownHostAndACurrentFenceLikeRust
+(Rust 無直接測試：herdr_version.rs refresh_with_fence 的 tools 寫入)	-	TestCacheAccessorsReadAndWriteOnlyCachedHosts, TestACLIVersionMeasuredBeforeAReconfigureIsNotAttachedToTheNewHost, TestRefreshVersionNeverCreatesAToolEntry
 (Rust 無直接測試：state.rs session_for_bot)	-	TestSessionForBotMirrorsRustSessionForBot
 (Rust 無直接測試：app_ports_p3.rs HostRuntime::session_for_run)	-	TestSessionForRunPrefersTheStoredSessionThenTheHostLikeTheRustPort
 (Rust 無直接測試：app_ports_p3.rs HostRuntime::is_connected／port_conn、state.rs session_connected)	-	TestIsConnectedChecksTheFenceThenTheSession
@@ -41,3 +41,14 @@ login_prompt/tests.rs	a_probe_that_flips_the_identity_to_logged_in_clears_the_ma
 (hosts.rs HostConn::cached_home)	-	TestCachedHomeNeverProbesAndIsUnknownUntilSomeoneAsked
 am-config/lib.rs	a_missing_config_is_still_created_in_place	TestAMissingConfigIsCreatedInPlaceOnFirstLaunchLikeRust
 am-config/lib.rs	(read_file：解析不了的 symlink 不蓋成預設)	TestADanglingSymlinkIsNotReplacedByADefaultConfig
+(接線計畫 §3 W6：herdr ProcessInfo 的 argv 以空格接成 Command、空時退回 argv0，task 105、113)	-	TestHerdrProcessInfoReadsTheSameWireAsTheHerdrClient
+(state.rs emit_host_changed 的後半：同一個 fence 閘內接著 emit_daemon_status、live_bots_on_host 每顆 emit_bot_status)	-	TestHostChangedThenPushesDaemonStatusAndEveryLiveBotOfThatHostLikeRust
+(W8 交辦：bot_status 投影的 Flags 讀 W6 的 config store，send_now_supported 的來源)	-	TestBotStatusSendNowFlagsReadTheHostsConfigStore
+(W8 交辦：主機連上後 SpawnGlobalForHost 用該主機設定的 session 起全域訂閱，Rust host_connected 的 spawn_global)	-	TestAConnectedHostGetsItsGlobalSubscriptionBeforeDetection
+(審查 7618820324 第 1 項：default 狀態只有一份，主／default 上下線各發 daemon_status)	-	TestW8EventInputsDriveOneSharedLinkStateAndEmitDaemonStatus
+(審查 7618820324 第 2 項：PaneProbe 在影子模式一律拒絕、不讀實機)	-	TestPaneProbeNeverReadsTheRealMachine
+(審查 7623967902 必改 1：shared_host::is_shared)	-	TestIsSharedHostReadsTheConfigFlagLikeRustIsShared
+(審查 7623967902 必改 2：app_ports_p3.rs forget_host_observations 先清 tools)	-	TestForgettingAHostDropsW6ToolsSoARepointedHostDoesNotInheritThem, TestForgetDropsOnlyThatHost
+(審查 7623967902 必改 3：遠端連線狀態來自 mgr，hostLinks 與 authority 讀同一份)	-	TestRemoteLinkStatusIsMainsMgrAndFeedsHostLinksAndAuthorityAlike
+(審查 7623967902 次要：hostauth 的 exec 是影子的拒絕端)	-	TestShadowHostauthExecIsTheRefusingPort
+(審查 7627194146 建議：影子啟動只拒絕那一次預覽 loopback listener)	-	TestShareAndPreviewLoopsNeverBlockStartupAndJoinOnShutdown
