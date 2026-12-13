@@ -740,6 +740,15 @@
   flex: 0 0 auto;
 }
 
+.quota-exhausted-minis {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0;
+}
+
 .quota-mini-open {
   display: inline-flex;
   align-items: center;

@@ -73,6 +73,21 @@ it('條上勾「已用盡」：存基準（當下 7d 剩餘）、格子縮成靠
   }
 })
 
+it('標記超過 1 顆時：小圖示包進同一包，掛上 two-rows 類別排上下兩排', async () => {
+  await open()
+  await click(stripBox())
+  await until(() => mini() !== null, '第一顆縮起來')
+  const codexBox = document.querySelector<HTMLInputElement>('.quota-cell-toggle input[aria-label^="標記 本機 · codex"]')!
+  assert.ok(codexBox, 'codex 那格有標記開關')
+  await click(codexBox)
+  await until(() => document.querySelectorAll('.quota-hp.exhausted-mini').length === 2, '兩顆都縮起來')
+  const wrapEl = document.querySelector('.quota-exhausted-minis')!
+  assert.ok(wrapEl.classList.contains('two-rows'), '超過 1 顆掛 two-rows')
+  assert.equal(wrapEl.querySelectorAll('.quota-hp.exhausted-mini').length, 2)
+  const openRow = document.querySelector('.quota-open')!
+  assert.equal(openRow.lastElementChild, wrapEl, '整包貼在額度條最右邊')
+})
+
 it('7d 額度增加後自動展開：基準 0% 時標記，讀數回升到剩 60% 就解除已用盡', async () => {
   const quotas = (mock as unknown as { quota: Record<string, { seven_day: Record<string, unknown> }> }).quota
   const q = quotas.claude

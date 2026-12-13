@@ -1497,7 +1497,42 @@ export function QuotaStrip({
 
   const collapsed = !phone && fit.level === 2
   const compact = phone
-  const shown = [...ordered.filter((e) => !isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity))), ...ordered.filter((e) => isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity)))]
+  const shownActive = ordered.filter((e) => !isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity)))
+  const shownExhausted = ordered.filter((e) => isQuotaExhausted(exhaustedMap, quotaEntryKey(host, e.kind, e.identity)))
+  const shown = [...shownActive, ...shownExhausted]
+  const renderGauge = (entry: QuotaEntry) => {
+    let focused = false
+    if (focusKind && entry.kind === focusKind) {
+      if (entry.kind !== 'claude') {
+        const target = quotaBaseKey(quota, host, entry.kind, focusIdentity?.trim() || null, identities)
+        focused = shown.some((e) => e.kind === entry.kind && e.key === target) ? entry.key === target : !entry.identity
+      } else {
+        const focusId =
+          focusIdentity && focusIdentity.trim()
+            ? focusIdentity.trim()
+            : claudeIdentities(identities).some((i) => i.name === 'cc0')
+              ? 'cc0'
+              : null
+        focused = focusId ? entry.identity === focusId : !entry.identity
+      }
+    }
+    const onOpen = () => {
+      const k = entryReactKey(entry)
+      if (open && (!phone || only === k)) {
+        setOpen(false)
+        setOnly(null)
+      } else {
+        setOnly(phone ? k : null)
+        measure()
+        setOpen(true)
+      }
+    }
+    return (
+      <Fragment key={entryReactKey(entry)}>
+        <Gauge entry={entry} host={host} compact={compact} focused={focused} open={open} onOpen={onOpen} />
+      </Fragment>
+    )
+  }
   return (
     <div className="quota-strip" ref={wrap} aria-label={quotaTitle(host, t)}>
       {}
@@ -1515,46 +1550,10 @@ export function QuotaStrip({
         {}
         {phone ? null : <UpdateQuotaChip />}
         {}
-        {shown.map((entry) => {
-          let focused = false
-          if (focusKind && entry.kind === focusKind) {
-            if (entry.kind !== 'claude') {
-              const target = quotaBaseKey(quota, host, entry.kind, focusIdentity?.trim() || null, identities)
-              focused = shown.some((e) => e.kind === entry.kind && e.key === target) ? entry.key === target : !entry.identity
-            } else {
-              const focusId =
-                focusIdentity && focusIdentity.trim()
-                  ? focusIdentity.trim()
-                  : claudeIdentities(identities).some((i) => i.name === 'cc0')
-                    ? 'cc0'
-                    : null
-              focused = focusId ? entry.identity === focusId : !entry.identity
-            }
-          }
-          const onOpen = () => {
-            const k = entryReactKey(entry)
-            if (open && (!phone || only === k)) {
-              setOpen(false)
-              setOnly(null)
-            } else {
-              setOnly(phone ? k : null)
-              measure()
-              setOpen(true)
-            }
-          }
-          return (
-            <Fragment key={entryReactKey(entry)}>
-              <Gauge
-                entry={entry}
-                host={host}
-                compact={compact}
-                focused={focused}
-                open={open}
-                onOpen={onOpen}
-              />
-            </Fragment>
-          )
-        })}
+        {shownActive.map(renderGauge)}
+        {shownExhausted.length > 0 ? (
+          <span className={`quota-exhausted-minis${shownExhausted.length > 1 ? ' two-rows' : ''}`}>{shownExhausted.map(renderGauge)}</span>
+        ) : null}
       </div>
       <ApiBalanceGroup />
       {open ? (
