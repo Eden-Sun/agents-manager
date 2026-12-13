@@ -2,15 +2,14 @@ package aitext
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/speech"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 )
@@ -59,19 +58,11 @@ func route(pattern string, h handlerFunc) {
 }
 
 func writeRaw(w http.ResponseWriter, status int, raw []byte, err error) {
-	if err != nil {
-		slog.Warn("ai-text 回應序列化失敗", "error", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.Marshaled(w, status, raw, err, "ai-text 回應序列化失敗")
 }
 
 func writeSorted(w http.ResponseWriter, status int, body any) {
-	raw, err := serdejson.MarshalSorted(body)
-	writeRaw(w, status, raw, err)
+	httpx.SortedJSON(w, status, body, "ai-text 回應序列化失敗")
 }
 
 func respond(w http.ResponseWriter, body map[string]any, failed *apierr.Error) {

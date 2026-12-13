@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rustio"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/balance"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/changelogtext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
@@ -123,14 +123,7 @@ func serve(h handler) http.Handler {
 }
 
 func respond(w http.ResponseWriter, status int, body map[string]any) {
-	raw, err := serdejson.MarshalSorted(body)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	httpx.SortedJSON(w, status, body, "ai-api 回應序列化失敗")
 }
 
 func failure(err error) (int, map[string]any) {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
 type Error struct {
@@ -54,4 +55,15 @@ func (e *Error) Write(w http.ResponseWriter) {
 		w.Header().Set("Retry-After", e.RetryAfter)
 	}
 	JSON(w, e.Status, e.Body)
+}
+
+func SortedJSON(w http.ResponseWriter, status int, v any) {
+	raw, err := serdejson.MarshalSorted(v)
+	if err != nil {
+		Upstream(err).Write(w)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
 }
