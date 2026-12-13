@@ -16,7 +16,7 @@ func scanOne(ctx context.Context, q db.CoreConn, stmt string, args []any, dest .
 	if !rows.Next() {
 		return false, rows.Err()
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := rows.Scan(db.StrictDests(dest...)...); err != nil {
 		return false, err
 	}
 	return true, rows.Err()
@@ -49,7 +49,7 @@ func strings1(ctx context.Context, q db.CoreConn, stmt string, args ...any) ([]s
 	var out []string
 	for rows.Next() {
 		var s sql.NullString
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		if s.Valid {

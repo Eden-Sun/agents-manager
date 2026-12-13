@@ -176,7 +176,7 @@ func (s *Service) RunningList(ctx context.Context) []map[string]any {
 			"SELECT id, host, kind, target_version, phase, boot FROM cli_updates WHERE status = 'running' ORDER BY started_at",
 			nil, func(r *sql.Rows) error {
 				var id, host, kind, target, phase, b string
-				if err := r.Scan(&id, &host, &kind, &target, &phase, &b); err != nil {
+				if err := r.Scan(db.StrictDests(&id, &host, &kind, &target, &phase, &b)...); err != nil {
 					return err
 				}
 				out = append(out, map[string]any{"update_id": id, "host": host, "kind": kind, "target_version": target, "phase": phase, "recovered": b != boot()})
@@ -216,7 +216,7 @@ func (s *Service) storedTerminal(ctx context.Context, id string) (*storedRow, er
 	err := s.d.Store.Read(func(q db.CoreConn) error {
 		return scanRows(ctx, q, "SELECT status, result FROM cli_updates WHERE id = ?", []any{id}, func(r *sql.Rows) error {
 			row = &storedRow{}
-			return r.Scan(&row.status, &row.result)
+			return r.Scan(db.StrictDests(&row.status, &row.result)...)
 		})
 	})
 	return row, err
@@ -306,7 +306,7 @@ func (s *Service) scalar(ctx context.Context, stmt string, args ...any) (*string
 	err := s.d.Store.Read(func(q db.CoreConn) error {
 		return scanRows(ctx, q, stmt, args, func(r *sql.Rows) error {
 			var v string
-			if err := r.Scan(&v); err != nil {
+			if err := r.Scan(db.StrictDests(&v)...); err != nil {
 				return err
 			}
 			out = &v

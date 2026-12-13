@@ -116,7 +116,7 @@ func (s *Service) runningCLIUpdate(ctx context.Context, host string) (id, kind s
 			return rows.Err()
 		}
 		found = true
-		return rows.Scan(&id, &kind)
+		return rows.Scan(db.StrictDests(&id, &kind)...)
 	})
 	return id, kind, found, err
 }

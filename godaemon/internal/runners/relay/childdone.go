@@ -98,7 +98,7 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 		defer rows.Close()
 		for rows.Next() {
 			var turn, parent string
-			if err := rows.Scan(&turn, &parent); err != nil {
+			if err := rows.Scan(db.StrictDests(&turn, &parent)...); err != nil {
 				return err
 			}
 			if _, ok := byParent[parent]; !ok {
@@ -326,7 +326,7 @@ func (d *Deps) sourceTurns(ctx context.Context, c *cdChildRow) ([]sourceTurn, er
 		for rows.Next() {
 			var t sourceTurn
 			var reply sql.NullString
-			if err := rows.Scan(&t.Rowid, &t.ID, &t.CompletedAt, &t.Status, &t.Delivery, &reply); err != nil {
+			if err := rows.Scan(db.StrictDests(&t.Rowid, &t.ID, &t.CompletedAt, &t.Status, &t.Delivery, &reply)...); err != nil {
 				return err
 			}
 			t.Reply = ns(reply)

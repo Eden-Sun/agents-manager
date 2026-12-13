@@ -40,7 +40,7 @@ func CodexPaneRuns(ctx context.Context, conn db.CoreConn, host string) ([]CodexP
 	var out []CodexPaneRun
 	for rows.Next() {
 		var r CodexPaneRun
-		if err := rows.Scan(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&r.RunID, &r.PaneID, &r.Identity, &r.ScreenAt)...); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

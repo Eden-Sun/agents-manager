@@ -318,7 +318,7 @@ func sameSession(a, current *string) bool {
 
 func scanUserRow(rows *sql.Rows) (userRow, error) {
 	var u userRow
-	err := rows.Scan(&u.content, &u.turnID, &u.session, &u.prompt)
+	err := rows.Scan(db.StrictDests(&u.content, &u.turnID, &u.session, &u.prompt)...)
 	return u, err
 }
 
@@ -580,7 +580,7 @@ func (r *Runner) waitScreen(pane rw.Pane, timeout time.Duration, ok func(string)
 func scalarText(ctx context.Context, q db.CoreConn, query string, args ...any) (*string, error) {
 	rows, err := queryRows(ctx, q, query, args, func(rows *sql.Rows) (sql.NullString, error) {
 		var v sql.NullString
-		err := rows.Scan(&v)
+		err := rows.Scan(db.StrictDests(&v)...)
 		return v, err
 	})
 	if err != nil || len(rows) == 0 || !rows[0].Valid {

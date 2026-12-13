@@ -23,7 +23,7 @@ func LoadKickRow(ctx context.Context, q db.CoreConn, key, resetsAt string) (*Kic
 	}
 	var state, updated string
 	var attempts int64
-	if err := rows.Scan(&state, &attempts, &updated); err != nil {
+	if err := rows.Scan(db.StrictDests(&state, &attempts, &updated)...); err != nil {
 		return nil, err
 	}
 	at, ok := parseRFC3339(updated)
