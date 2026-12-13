@@ -1,0 +1,24 @@
+
+ba_file() {
+  ba_i=$1
+  ba_tok=$2
+  ba_md=$3
+  if [ "$ba_stop" = 1 ]; then ba_key "$ba_i" "skipped aborted"; return; fi
+  ba_f=$(ba_path "$ba_tok") || { ba_key "$ba_i" "skipped bad_target"; return; }
+  ba_d=$(dirname "$ba_f")
+  if [ -L "$ba_f" ] || [ -L "$ba_d" ]; then ba_key "$ba_i" "skipped symlink"; return; fi
+  [ -d "$ba_d" ] || { ba_key "$ba_i" "skipped dir_missing"; return; }
+  if [ -e "$ba_f" ]; then ba_key "$ba_i" present; return; fi
+  ba_tmp=$(mktemp "$ba_d/.am-baseline.XXXXXX" 2>/dev/null) || { ba_key "$ba_i" "skipped write_failed"; return; }
+  if ! { cat > "$ba_tmp" 2>/dev/null && chmod "$ba_md" "$ba_tmp" 2>/dev/null; }; then rm -f "$ba_tmp"; ba_key "$ba_i" "skipped write_failed"; return; fi
+  if ! ba_backup "$ba_tok" ""; then
+    rm -f "$ba_tmp"
+    ba_stop=1
+    printf 'AM_BA error backup_failed\n'
+    ba_key "$ba_i" "skipped backup_failed"
+    return
+  fi
+  ba_sync "$ba_tmp"
+  if [ -e "$ba_f" ] || [ -L "$ba_f" ]; then rm -f "$ba_tmp"; ba_key "$ba_i" present; return; fi
+  if mv -f "$ba_tmp" "$ba_f" 2>/dev/null; then ba_key "$ba_i" applied; else rm -f "$ba_tmp"; ba_key "$ba_i" "skipped write_failed"; fi
+}

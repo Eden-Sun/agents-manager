@@ -43,7 +43,7 @@ func TestThePriceTableMatchesTheDatedFixture(t *testing.T) {
 		{"gpt-6.2-sol", "gpt-6.2-sol-pricing-2026-11-19.json"},
 	}
 	for _, f := range fixtures {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "daemon", "src", "api_bot", "openai", "fixtures", f.file))
+		raw, err := os.ReadFile(filepath.Join("testdata", f.file))
 		if err != nil {
 			t.Fatal(err)
 		}

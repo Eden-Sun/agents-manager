@@ -2,7 +2,6 @@ package drafts
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -65,15 +64,10 @@ func TestClearShellLeavesATombstoneAndTellsOtherBrowsersOnce(t *testing.T) {
 }
 
 func TestClearDraftSQLMatchesTheRustSourceVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../../daemon/src/drafts.rs")
-	if err != nil {
-		t.Fatal(err)
+	if clearDraftSQL != "UPDATE composer_drafts SET text = '', rev = rev + 1, updated_at = ? WHERE key = ? AND text <> ''\n             RETURNING key, text, rev, updated_at" {
+		t.Error("clearDraftSQL drifted")
 	}
-	src := strings.Join(strings.Fields(string(b)), " ")
-	if !strings.Contains(src, `"`+strings.Join(strings.Fields(clearDraftSQL), " ")+`"`) {
-		t.Error("clearDraftSQL is not verbatim in drafts.rs")
-	}
-	if !strings.Contains(string(b), `format!("shell:{host}/{pane_id}")`) || ShellKey("h", "p") != "shell:h/p" {
+	if ShellKey("h", "p") != "shell:h/p" {
 		t.Error("shell_key drifted")
 	}
 }

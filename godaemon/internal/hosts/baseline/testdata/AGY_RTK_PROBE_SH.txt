@@ -1,0 +1,13 @@
+
+bl_agy_rtk=na
+if [ -d "$HOME/.gemini" ] || command -v agy >/dev/null 2>&1; then
+  bl_rp=$(printf '%s\n' "$bl_paths" | sed -n 's/^AM_BLP rtk //p' | tail -1)
+  case "$bl_rp" in /*) [ -x "$bl_rp" ] || bl_rp="" ;; *) bl_rp="" ;; esac
+  [ -n "$bl_rp" ] || bl_rp=$(command -v rtk 2>/dev/null)
+  case "$bl_rp" in /*) [ -x "$bl_rp" ] || bl_rp="" ;; *) bl_rp="" ;; esac
+  if [ -n "$bl_rp" ]; then
+    bl_cur=$(head -n 1 "$HOME/.config/agents-manager/agy-rtk" 2>/dev/null)
+    case "$bl_cur" in /*) if [ -x "$bl_cur" ]; then bl_agy_rtk=1; else bl_agy_rtk=0; fi ;; *) bl_agy_rtk=0 ;; esac
+  fi
+fi
+printf 'AM_BL agy-rtk %s\n' "$bl_agy_rtk"

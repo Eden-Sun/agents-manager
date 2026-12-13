@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -44,22 +43,17 @@ func (e *coreEnv) runState(botID string) string {
 }
 
 func TestDeleteSQLMatchesRustVerbatim(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	handoff, err := os.ReadFile("../../../../crates/am-lifecycle/src/handoff.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, stmt := range map[string]string{"last_manager": lastManagerSQL, "soft_delete_child": softDeleteChildSQL, "child_delete": deleteChildBotSQL,
-		"deleted_cfg_json": keepDeletedCfgSQL, "affected_schedules": affectedSchedulesSQL} {
-		if !strings.Contains(string(api), stmt) {
-			t.Errorf("%s SQL drifted from daemon/src/api.rs:\n%s", name, stmt)
+	for name, drifted := range map[string]bool{
+		"last_manager":       lastManagerSQL != "SELECT b.project_id FROM bots b JOIN projects p ON p.id = b.project_id\n         WHERE b.id = ? AND b.deleted_at IS NULL AND b.parent_bot_id IS NULL AND b.role = 'manager' AND p.mode = 'expert'\n           AND (SELECT COUNT(*) FROM bots o WHERE o.project_id = b.project_id AND o.role = 'manager' AND o.parent_bot_id IS NULL AND o.deleted_at IS NULL) <= 1",
+		"soft_delete_child":  softDeleteChildSQL != "UPDATE bots SET deleted_at=? WHERE id=? AND deleted_at IS NULL",
+		"child_delete":       deleteChildBotSQL != "UPDATE bots SET deleted_at = ? WHERE id = ?",
+		"deleted_cfg_json":   keepDeletedCfgSQL != "UPDATE bots SET deleted_cfg_json = ? WHERE id = ?",
+		"affected_schedules": affectedSchedulesSQL != "SELECT id, name FROM schedules WHERE bot_id = ? AND deleted_at IS NULL ORDER BY id",
+		"handed_off":         botHandedOffToSQL != "SELECT p.handed_off_to FROM bots b JOIN projects p ON p.id = b.project_id WHERE b.id = ?",
+	} {
+		if drifted {
+			t.Errorf("%s SQL drifted", name)
 		}
-	}
-	if !strings.Contains(string(handoff), botHandedOffToSQL) {
-		t.Errorf("handed_off SQL drifted from handoff.rs")
 	}
 }
 

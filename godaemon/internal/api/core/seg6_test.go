@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 	"testing"
 
@@ -70,13 +68,13 @@ func (e *coreEnv) newRun(id, botID, extra string) {
 }
 
 func TestLifecycleSQLMatchesRustVerbatim(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{forkedSessionSQL, resumeOutcomeSQL, childRestartError} {
-		if !strings.Contains(string(api), stmt) {
-			t.Errorf("drifted: %s", stmt)
+	for name, drifted := range map[string]bool{
+		"forked_session":      forkedSessionSQL != "SELECT native_session_id FROM runs WHERE id = ?",
+		"resume_outcome":      resumeOutcomeSQL != "SELECT resume_session_id, resume_outcome, native_session_id FROM runs WHERE id = ?",
+		"child_restart_error": childRestartError != "子 agent 一律由父 bot 用 herdr 重開；被軟刪的先 POST /api/bots/{id}/restore（§10.4a）",
+	} {
+		if drifted {
+			t.Errorf("%s drifted", name)
 		}
 	}
 }

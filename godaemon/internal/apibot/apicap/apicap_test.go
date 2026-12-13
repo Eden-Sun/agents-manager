@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
@@ -135,17 +133,5 @@ func TestStartFailuresMapToRustsStrings(t *testing.T) {
 	}
 	if got, _ := (Starts{API: api{start.APIStart{RunID: "r"}}}).NativeStart(bg, "adv"); got != nil {
 		t.Fatal(*got)
-	}
-}
-
-func TestFailureStringsAreRusts(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{`"start_failed:api_model_changed"`, `"start_failed:api_run_already_active"`, `"start_failed:api_native_start_unconfirmed"`, `format!("start_failed:{reason}")`, `format!("api_total_cap_reached:cap={cap_str}:spent={spent_str}")`} {
-		if !strings.Contains(string(src), m) {
-			t.Fatalf("api.rs no longer has %s", m)
-		}
 	}
 }

@@ -684,19 +684,14 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 }
 
 func TestMemberSQLIsTheRustTextVerbatim(t *testing.T) {
-	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
-	for sql, file := range map[string]string{
-		latestNativeSessionSQL: "../../../../crates/am-base/src/db.rs",
-		detachChildSQL:         "../../../../daemon/src/expert_member.rs",
-		adoptSessionSQL:        "../../../../daemon/src/expert_member.rs",
-		adoptRoleMessage:       "../../../../daemon/src/expert_member.rs",
+	for name, drifted := range map[string]bool{
+		"latest_native_session": latestNativeSessionSQL != "SELECT native_session_id FROM runs\n          WHERE bot_id = ? AND native_session_id IS NOT NULL\n          ORDER BY (transcript_path IS NULL), started_at DESC, rowid DESC LIMIT 1",
+		"detach_child":          detachChildSQL != "UPDATE bots SET managed_by='user', parent_bot_id=NULL WHERE id=?",
+		"adopt_session":         adoptSessionSQL != "UPDATE runs SET native_session_id=? WHERE id=(SELECT id FROM runs WHERE bot_id=? ORDER BY rowid DESC LIMIT 1)",
+		"adopt_role_message":    adoptRoleMessage != "role must be executor, advisor, specialist or empty",
 	} {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(squash(string(raw)), `"`+squash(sql)+`"`) {
-			t.Errorf("not verbatim in %s: %s", file, sql)
+		if drifted {
+			t.Errorf("%s drifted", name)
 		}
 	}
 }

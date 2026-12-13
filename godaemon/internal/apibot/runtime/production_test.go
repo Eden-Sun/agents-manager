@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/openai"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/apibot/runner"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -518,44 +516,33 @@ func TestProductionSpawnInstallsARunnerThatFailsClosedWithoutANetwork(t *testing
 
 func TestProductionSQLAndPromptMatchTheRustSourcesVerbatim(t *testing.T) {
 	t.Parallel()
-	read := func(path string) string {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	runtimeSrc := read("../../../../daemon/src/api_bot/runtime.rs")
-	for name, sql := range map[string]string{
-		"sqlTurnPrompt": sqlTurnPrompt, "sqlTurnCacheTTL": sqlTurnCacheTTL, "sqlSameConversation": sqlSameConversation,
-		"sqlTurnQueueClass": sqlTurnQueueClass, "sqlTurnScheduled": sqlTurnScheduled, "sqlTurnAttachments": sqlTurnAttachments,
-		"sqlSessionLive": sqlSessionLive, "sqlSessionOwner": sqlSessionOwner, "sqlAdmitDelivery": sqlAdmitDelivery, "sqlFailPendingTurn": sqlFailPendingTurn,
+	for name, drifted := range map[string]bool{
+		"sqlTurnPrompt":       sqlTurnPrompt != "SELECT prompt_text FROM turns WHERE id=? AND run_id=? AND status='in_flight'",
+		"sqlTurnCacheTTL":     sqlTurnCacheTTL != "SELECT cache_ttl_secs FROM turns WHERE id=?",
+		"sqlSameConversation": sqlSameConversation != "SELECT EXISTS(SELECT 1 FROM turns old JOIN turns next ON next.conversation_id=old.conversation_id WHERE old.id=? AND old.run_id=? AND next.id=? AND next.run_id=? AND next.status='in_flight' AND (next.delivery='ok' OR (? AND next.delivery='pending')))",
+		"sqlTurnQueueClass":   sqlTurnQueueClass != "SELECT queue_class FROM turns WHERE id=?",
+		"sqlTurnScheduled":    sqlTurnScheduled != "SELECT EXISTS(SELECT 1 FROM schedule_occurrences WHERE turn_id=?) OR EXISTS(SELECT 1 FROM schedule_attempts WHERE turn_id=?)",
+		"sqlTurnAttachments":  sqlTurnAttachments != "SELECT attachments_json FROM messages WHERE turn_id=? AND role='user' ORDER BY id ASC LIMIT 1",
+		"sqlSessionLive":      sqlSessionLive != "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL)",
+		"sqlSessionOwner":     sqlSessionOwner != "SELECT owner_run_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL",
+		"sqlAdmitDelivery":    sqlAdmitDelivery != "UPDATE turns SET delivery='ok',delivery_verified=1 WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id JOIN conversations c ON c.id=turns.conversation_id AND c.bot_id=b.id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.kind IN ('claude-api','openai-api') AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND b.cwd IS ? AND p.path=?)",
+		"sqlFailPendingTurn":  sqlFailPendingTurn != "UPDATE turns SET status='failed', delivery='failed', start_error=?, completed_at=? WHERE id=? AND run_id=? AND status='in_flight' AND delivery='pending' AND EXISTS(SELECT 1 FROM runs r JOIN bots b ON b.id=r.bot_id WHERE r.id=turns.run_id AND r.id=? AND r.bot_id=? AND r.state='running' AND b.deleted_at IS NULL)",
+		"sqlHasAPIBots":       sqlHasAPIBots != "SELECT EXISTS(SELECT 1 FROM bots WHERE kind IN ('claude-api','openai-api'))",
 	} {
-		for _, part := range strings.Split(sql, kinds.APISQLList) {
-			if !strings.Contains(runtimeSrc, part) {
-				t.Errorf("runtime.rs drifted: %s", name)
-			}
+		if drifted {
+			t.Errorf("drifted: %s", name)
 		}
 	}
-	retentionSrc := read("../../../../daemon/src/api_bot/retention.rs")
-	gateSrc := read("../../../../daemon/src/api_bot/startup_gate.rs")
-	for _, part := range strings.Split(sqlHasAPIBots, kinds.APISQLList) {
-		if !strings.Contains(retentionSrc, part) || !strings.Contains(gateSrc, part) {
-			t.Error("retention.rs or startup_gate.rs drifted: sqlHasAPIBots")
-		}
+	if sandboxInstructions != "你在 bubblewrap（bwrap）沙箱環境中執行，具備以下真實環境條件與限制：\n- **可用工具**：只有 `bash`（bash_20250124）與 `str_replace_based_edit_tool`（text_editor_20250728，檔案路徑使用 `/workspace/...`）。\n- **每次呼叫獨立**：每次 bash 呼叫都是全新的 bwrap 沙箱行程（--unshare-all --share-net --clearenv --die-with-parent），前一次的 cd、export、shell 變數與背景行程都不會延續；指令結束時行程群組即被 SIGKILL，不能留背景服務；需要多步驟請在同一次呼叫中以 `&&` 串接。\n- **臨時目錄無狀態**：`/tmp` 為每次呼叫獨立的 tmpfs，`HOME=/tmp`；寫入 `/tmp` 或 `~` 的檔案在該次呼叫結束後即消失，要保留的檔案必須放在 `/workspace`。\n- **工作目錄可讀寫**：`/workspace` 綁定至專案目錄，可讀寫且指令間會保留；預設工作目錄（cwd）為 `/workspace`。\n- **檔案系統唯讀限制**：根目錄僅唯讀掛載 `/usr`、`/bin`、`/lib`、`/lib64`，另有 `/proc` 與 `/dev`；`/etc` 只唯讀掛入 resolv.conf、hosts、nsswitch.conf、host.conf、gai.conf、ssl、ca-certificates、passwd、group，沒有 hostname、git/ssh 全域設定或憑證。\n- **可以連網**：沙箱共用主機網路，curl、git clone/fetch、套件下載可用；DNS 與 TLS 憑證已掛入。\n- **精簡環境變數**：環境變數僅提供 `PATH=/usr/bin:/bin`、`HOME=/tmp`、`LANG=C.UTF-8`；沒有任何 `$AM_*` 環境變數。\n- **無 herdr 與 CLI 週邊**：沒有 herdr、不能開子 agent、沒有 agent-browser、沒有 outbox（`$AM_OUTBOX`）、沒有 CLI 登入憑證。\n- **無跨對話記憶與自動 compact**：對話不會自動 compact，會持續累積至 context 上限；一旦超限回合將失敗，需由使用者在介面按「清除對話」；不支援 fork/resume 或模型查詢 API。\n後面的共用／專案指示若提到 herdr、開子 agent、agent-browser、outbox、CLI 登入、`$AM_*` 環境變數、auto compact、fork/resume，在這個環境一律不適用，以本段為準。" {
+		t.Error("prompt drifted: sandbox")
 	}
-	promptSrc := strings.NewReplacer("\\n\\\n", "\n", "{host}", "H", "{dir}", "D", "{root}", "R").Replace(read("../../../../daemon/src/api_bot/prompt.rs"))
-	for name, text := range map[string]string{
-		"sandbox": sandboxInstructions,
-		"remote":  remoteInstructions("H", "D"),
-		"mapping": pathMappingNote("R"),
-	} {
-		if !strings.Contains(promptSrc, text) {
-			t.Errorf("prompt.rs drifted: %s", name)
-		}
+	if remoteInstructions("H", "D") != "你在主機 `H` 上以 AG Man 登入該主機的 ssh 帳號權限執行，**沒有沙箱**；這是使用者的真實機器，具備以下環境條件與限制：\n- **可用工具**：只有 `bash`（bash_20250124）與 `str_replace_based_edit_tool`（text_editor_20250728；`view`／`create`／`str_replace`／`insert`，路徑限專案目錄底下）。\n- **工作目錄**：cwd 是專案目錄 `D`，`/workspace` 也代表它（`/workspace/foo` 等於 `D/foo`）；編輯器的路徑可寫相對路徑、`D/…` 或 `/workspace/…`，含 `..` 的路徑會被拒絕。bash 不受目錄限制，是該帳號的完整權限。\n- **每次呼叫獨立**：每次 bash 呼叫都是新的一次 ssh 連線與新的 shell，前一次的 cd、export、shell 變數與背景行程都不會延續，不能留背景服務；需要多步驟請在同一次呼叫中以 `&&` 串接。\n- **可以連網**：curl、git clone/fetch、套件下載可用；`HOME` 是該帳號的家目錄，寫進去的檔案（含專案目錄）會保留。\n- **無 herdr 與 CLI 週邊**：沒有 herdr、不能開子 agent、沒有 agent-browser、沒有 outbox（`$AM_OUTBOX`）、沒有 CLI 登入憑證。\n- **無跨對話記憶與自動 compact**：對話不會自動 compact，會持續累積至 context 上限；一旦超限回合將失敗，需由使用者在介面按「清除對話」；不支援 fork/resume 或模型查詢 API。\n- **小心操作**：沒有沙箱擋著，刪除檔案、覆寫、`git reset --hard`、強制推送、改系統設定這類破壞性或難以復原的操作，**先向使用者說明再做**；不要碰專案目錄以外與任務無關的東西。\n後面的共用／專案指示若提到 herdr、開子 agent、agent-browser、outbox、CLI 登入、`$AM_*` 環境變數、auto compact、fork/resume，在這個環境一律不適用，以本段為準。" {
+		t.Error("prompt drifted: remote")
 	}
-	configSrc := read("../../../../crates/am-config/src/lib.rs")
-	if !strings.Contains(configSrc, `pub const OPENAI_API_BOT_MODEL: &str = "`+openAIAPIBotModel+`";`) {
+	if pathMappingNote("R") != "**路徑對應**：`/workspace` 就是主機上的 `R`。使用者或上面的指示提到 `R/…`（或 `~/` 開頭、指向這個目錄的路徑）時，一律換成 `/workspace/…` 再操作；回報時可兩者並列。`R` 以外的主機路徑（例如其他專案、`~/.config/agents-manager`）在沙箱裡看不到，直接說明無法存取，不要猜。" {
+		t.Error("prompt drifted: mapping")
+	}
+	if openAIAPIBotModel != "gpt-6.2-astra" {
 		t.Error("the default openai-api model drifted")
 	}
 }

@@ -1,0 +1,13 @@
+
+if [ -n "$ba_dir" ]; then
+  ba_c=0
+  for ba_x in "$ba_root"/[0-9]*T[0-9]*Z-*; do [ -d "$ba_x" ] && [ ! -L "$ba_x" ] && ba_c=$((ba_c + 1)); done
+  for ba_x in "$ba_root"/[0-9]*T[0-9]*Z-*; do
+    [ "$ba_c" -gt __AM_KEEP__ ] || break
+    [ -d "$ba_x" ] && [ ! -L "$ba_x" ] || continue
+    [ "$ba_x" = "$ba_dir" ] && continue
+    rm -rf "$ba_x" && ba_c=$((ba_c - 1))
+  done
+  printf 'AM_BA backup\n'
+fi
+ba_end

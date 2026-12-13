@@ -3,8 +3,6 @@ package core
 import (
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
@@ -25,23 +23,16 @@ func (e *coreEnv) col(id, column string) *string {
 }
 
 func TestPatchSQLMatchesRustVerbatim(t *testing.T) {
-	api, err := os.ReadFile("../../../../daemon/src/api.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	order, err := os.ReadFile("../../../../daemon/src/primary_order.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, stmt := range map[string]string{"descends": botDescendsSQL, "unprojected_primary": unprojectedPrimarySet, "api_bot_session": apiBotSessionSQL,
-		"unprojected_update": strings.Replace(unprojectedUpdateSQL, "%s", "{}", 1)} {
-		if !strings.Contains(string(api), stmt) {
-			t.Errorf("%s drifted from api.rs", name)
-		}
-	}
-	for name, stmt := range map[string]string{"pin": pinSQL, "unpin": unpinSQL} {
-		if !strings.Contains(string(order), stmt) {
-			t.Errorf("%s drifted from primary_order.rs", name)
+	for name, drifted := range map[string]bool{
+		"descends":            botDescendsSQL != "WITH RECURSIVE owned(id) AS (\n             SELECT id FROM bots WHERE id = ?\n             UNION\n             SELECT child.id FROM bots child JOIN owned parent ON child.parent_bot_id = parent.id\n         )\n         SELECT EXISTS(SELECT 1 FROM owned WHERE id = ?)",
+		"unprojected_primary": unprojectedPrimarySet != "primary_position = CASE WHEN primary_position = 0 THEN (SELECT COALESCE(MAX(primary_position), 0) + 1 FROM bots) ELSE primary_position END",
+		"api_bot_session":     apiBotSessionSQL != "SELECT EXISTS(SELECT 1 FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL)",
+		"unprojected_update":  unprojectedUpdateSQL != "UPDATE bots SET %s WHERE id = ? AND deleted_at IS NULL",
+		"pin":                 pinSQL != "UPDATE bots SET is_primary = 1,\n           primary_position = CASE WHEN primary_position = 0\n             THEN (SELECT COALESCE(MAX(primary_position), 0) + 1 FROM bots) ELSE primary_position END\n         WHERE id = ? AND deleted_at IS NULL",
+		"unpin":               unpinSQL != "UPDATE bots SET is_primary = 0 WHERE id = ? AND deleted_at IS NULL",
+	} {
+		if drifted {
+			t.Errorf("%s drifted", name)
 		}
 	}
 }

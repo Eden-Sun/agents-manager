@@ -198,14 +198,23 @@ func TestAutoTargetsFilterByTierAndTrack(t *testing.T) {
 }
 
 func TestResolveSQLIsRustsWordForWord(t *testing.T) {
-	src, err := os.ReadFile("../../../../daemon/src/api.rs")
+	for name, drifted := range map[string]bool{
+		"running_candidates": relayRunningCandidatesSQL != "SELECT b.id,r.id,r.agent_name,r.pane_id,b.name FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE r.state='running' AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND p.host=? AND COALESCE(r.herdr_session,?)=? AND (r.pane_id=? OR r.agent_name=? OR b.name=?)",
+		"member_candidates":  relayMemberCandidatesSQL != "SELECT b.id,r.id,r.agent_name,r.pane_id,b.name FROM bots b JOIN projects p ON p.id=b.project_id LEFT JOIN runs r ON r.bot_id=b.id AND r.state='running' WHERE b.project_id=(SELECT project_id FROM bots WHERE id=?) AND b.name=? AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL",
+		"agent_candidates":   relayAgentCandidatesSQL != "SELECT b.id,r.id,r.agent_name,r.pane_id,b.name FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE r.state='running' AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.agent_name=?",
+		"child_pending":      relayChildPendingMessage != "找不到目標；剛啟動的 child 約數秒內會被認領，請稍後重試",
+	} {
+		if drifted {
+			t.Fatalf("%s drifted", name)
+		}
+	}
+	src, err := os.ReadFile("relay_resolve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{relayRunningCandidatesSQL, relayMemberCandidatesSQL, relayAgentCandidatesSQL, relayChildPendingMessage,
-		"這個群集沒有你可以直接派工的執行者：請改送管理者", "群集沒有可派工的成員：成員可能已停用或額度不足", "沒有可派工的成員：成員可能已停用或額度不足", "auto tier 必須是 cheap、standard 或 strong"} {
-		if !strings.Contains(string(src), q) {
-			t.Fatalf("api.rs no longer has %q", q)
+	for _, msg := range []string{"這個群集沒有你可以直接派工的執行者：請改送管理者", "群集沒有可派工的成員：成員可能已停用或額度不足", "沒有可派工的成員：成員可能已停用或額度不足", "auto tier 必須是 cheap、standard 或 strong"} {
+		if !strings.Contains(string(src), msg) {
+			t.Fatalf("relay_resolve.go no longer has %q", msg)
 		}
 	}
 }

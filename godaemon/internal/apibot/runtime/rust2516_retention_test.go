@@ -3,8 +3,6 @@ package runtime
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -14,20 +12,11 @@ import (
 
 func TestRetentionScanSQLMatchesTheRustSourcesVerbatim(t *testing.T) {
 	t.Parallel()
-	for _, file := range []string{"../../../../daemon/src/api_bot/retention.rs", "../../../../daemon/src/api_bot/startup_gate.rs"} {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		src := string(raw)
-		for _, part := range strings.Split(sqlHasAPIBots, kinds.APISQLList) {
-			if !strings.Contains(src, "\""+part) && !strings.Contains(src, part+"\"") {
-				t.Errorf("%s drifted: sqlHasAPIBots", file)
-			}
-		}
-		if !strings.Contains(src, "api_kinds_sql!()") {
-			t.Errorf("%s no longer splices the API kinds", file)
-		}
+	if sqlHasAPIBots != "SELECT EXISTS(SELECT 1 FROM bots WHERE kind IN ('claude-api','openai-api'))" {
+		t.Error("drifted: sqlHasAPIBots")
+	}
+	if kinds.APISQLList != "('claude-api','openai-api')" {
+		t.Error("the API kinds splice drifted")
 	}
 }
 
