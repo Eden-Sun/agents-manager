@@ -672,3 +672,19 @@ func TestCompactLockedRechecksUnderTheCallersGuard(t *testing.T) {
 		t.Fatal("the own-lock path must reach the pane")
 	}
 }
+
+func TestAGrokStartNeverTypesEffortWhateverTheFrameShows(t *testing.T) {
+	t.Parallel()
+	const high = "  ╭──────────────────────────────────────────╮\n  │ ❯                                        │\n  ╰──────────────── Grok 4.6 (high) · always-approve ─╯\n"
+	const medium = "  ╭──────────────────────────────────────────╮\n  │ ❯                                        │\n  ╰──────────────── Grok 4.6 (medium) · always-approve ─╯\n"
+	for _, c := range []struct {
+		screen string
+		effort *string
+	}{{high, ptr("medium")}, {medium, ptr("medium")}, {high, nil}} {
+		e := newSlashEnv(t, "grok", c.screen)
+		exec(t, e.store, "UPDATE bots SET effort=? WHERE id='b'", c.effort)
+		bot := fetchBot(t, e.store, "b")
+		eq(t, e.s.ApplyGrokStartupEffort(testCtx, bot, "r", "pane", e.client), nil)
+		eq(t, len(e.client.texts)+e.client.keyCount(), 0)
+	}
+}
