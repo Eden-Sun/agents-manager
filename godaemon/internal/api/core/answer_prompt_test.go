@@ -1,0 +1,214 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+)
+
+type answerTerm struct {
+	mu   sync.Mutex
+	text string
+}
+
+func (f *answerTerm) ClientForRun(_ context.Context, _ db.Run) (TerminalClient, bool) {
+	return f, true
+}
+
+func (f *answerTerm) PaneRead(_, _ string, _ uint32) (herdr.PaneRead, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return herdr.PaneRead{Text: f.text}, nil
+}
+
+func (f *answerTerm) PaneReadANSI(_, _ string, _ uint32) (herdr.PaneRead, error) {
+	return f.PaneRead("", "", 0)
+}
+
+func (f *answerTerm) PaneSize(string) (herdr.LayoutPane, bool, error) {
+	return herdr.LayoutPane{}, false, nil
+}
+
+func (f *answerTerm) set(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.text = text
+}
+
+type answerTypist struct {
+	mu    sync.Mutex
+	calls [][]string
+}
+
+func (f *answerTypist) SendKeys(_ context.Context, _ string, keys []string, _ *string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, append([]string{}, keys...))
+	return nil
+}
+
+func (f *answerTypist) SendTextRecorded(context.Context, string, string, bool, *string, bool) (*db.Message, error) {
+	return nil, nil
+}
+
+type answerNotes struct {
+	texts []string
+}
+
+func (f *answerNotes) InsertSystemNote(_ context.Context, _, text string) error {
+	f.texts = append(f.texts, text)
+	return nil
+}
+
+const answerScreen = "◇ Request user input Color — running (3s)\n\nWhich color do you prefer?\n\n⟩ 1. Red\n  2. Green\n  3. Blue\n  4. None of the above\n\n  Enter to select · ↑/↓ to move\n"
+
+func answerEnv(t *testing.T, screen string) (*coreEnv, *answerTerm, *answerTypist, *answerNotes) {
+	t.Helper()
+	answerConsumed = sync.Map{}
+	answerLocks = sync.Map{}
+	e := newCoreEnv(t)
+	e.bot("mgr", "ManagerBot", "mgr-tok")
+	e.bot("exe", "ExecBot", "exe-tok")
+	e.exec("UPDATE bots SET kind='muse' WHERE id='exe'")
+	e.exec("INSERT INTO conversations (id, bot_id, created_at) VALUES ('conv-exe', 'exe', 't')")
+	e.exec("INSERT INTO runs (id, bot_id, state, agent_status, pane_id, agent_name, started_at) VALUES ('run-exe', 'exe', 'running', 'blocked', 'pane-exe', 'exe', 't')")
+	term := &answerTerm{text: screen}
+	typist := &answerTypist{}
+	notes := &answerNotes{}
+	e.rt.Terminal = term
+	e.rt.Typist = typist
+	e.rt.AnswerNotes = notes
+	return e, term, typist, notes
+}
+
+func answerRequest(t *testing.T, e *coreEnv, method, body, botID string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, "/api/bots/"+botID+"/answer-prompt", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.SetPathValue("id", botID)
+	ctx := withPrincipal(r.Context(), auth.Principal{Kind: auth.Bot, BotID: "mgr"})
+	w := httptest.NewRecorder()
+	if method == http.MethodGet {
+		answerPromptRoute(w, r.WithContext(ctx), e.rt)
+	} else {
+		answerPromptWrite(w, r.WithContext(ctx), e.rt)
+	}
+	return w
+}
+
+func answerFingerprint(t *testing.T, e *coreEnv) string {
+	t.Helper()
+	w := answerRequest(t, e, http.MethodGet, "", "exe")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET answer-prompt: %d %s", w.Code, w.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["supported"] != true {
+		t.Fatalf("not supported: %v", body)
+	}
+	fp, _ := body["fingerprint"].(string)
+	if fp == "" {
+		t.Fatalf("no fingerprint: %v", body)
+	}
+	return fp
+}
+
+func TestManagerAnswerSendsArrowsAndNotesOnce(t *testing.T) {
+	e, _, typist, notes := answerEnv(t, answerScreen)
+	fp := answerFingerprint(t, e)
+	body, _ := json.Marshal(map[string]any{"option": 3, "fingerprint": fp})
+	w := answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST: %d %s", w.Code, w.Body.String())
+	}
+	if len(typist.calls) != 1 || strings.Join(typist.calls[0], ",") != "down,down,enter" {
+		t.Fatalf("keys sent = %v", typist.calls)
+	}
+	if len(notes.texts) != 1 || !strings.Contains(notes.texts[0], "ManagerBot") || !strings.Contains(notes.texts[0], "Blue") {
+		t.Fatalf("note = %v", notes.texts)
+	}
+	w = answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusConflict {
+		t.Fatalf("repeat POST: %d %s", w.Code, w.Body.String())
+	}
+	if len(typist.calls) != 1 {
+		t.Fatalf("repeat sent keys again: %v", typist.calls)
+	}
+}
+
+func TestManagerAnswerChangedQuestionSendsNothing(t *testing.T) {
+	e, term, typist, _ := answerEnv(t, answerScreen)
+	fp := answerFingerprint(t, e)
+	term.set(strings.Replace(answerScreen, "Which color do you prefer?", "Which fruit do you prefer?", 1))
+	body, _ := json.Marshal(map[string]any{"option": 1, "fingerprint": fp})
+	w := answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "question_changed") {
+		t.Fatalf("changed: %d %s", w.Code, w.Body.String())
+	}
+	if len(typist.calls) != 0 {
+		t.Fatalf("keys sent after change: %v", typist.calls)
+	}
+}
+
+func TestManagerAnswerTextOptionAndRefusedScreenSendNothing(t *testing.T) {
+	e, term, typist, _ := answerEnv(t, answerScreen)
+	fp := answerFingerprint(t, e)
+	body, _ := json.Marshal(map[string]any{"option": 4, "fingerprint": fp})
+	w := answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "option_requires_text") {
+		t.Fatalf("text option: %d %s", w.Code, w.Body.String())
+	}
+	term.set("Please sign in\n❯ 1. Continue with Google\n  2. Continue with GitHub\n")
+	w = answerRequest(t, e, http.MethodPost, string(body), "exe")
+	if w.Code != http.StatusConflict {
+		t.Fatalf("refused screen POST: %d %s", w.Code, w.Body.String())
+	}
+	w = answerRequest(t, e, http.MethodGet, "", "exe")
+	if !strings.Contains(w.Body.String(), `"supported":false`) {
+		t.Fatalf("refused screen GET: %s", w.Body.String())
+	}
+	if len(typist.calls) != 0 {
+		t.Fatalf("keys sent: %v", typist.calls)
+	}
+}
+
+func TestManagerAnswerConcurrentCallsSendOnce(t *testing.T) {
+	e, _, typist, _ := answerEnv(t, answerScreen)
+	fp := answerFingerprint(t, e)
+	menu, refusal := tuiprompts.ParseAnswerableMenu(answerScreen, "muse")
+	if refusal != nil || menu.Fingerprint() != fp {
+		t.Fatalf("fixture fingerprint mismatch: %v", refusal)
+	}
+	body, _ := json.Marshal(map[string]any{"option": 2, "fingerprint": fp})
+	var wg sync.WaitGroup
+	codes := make([]int, 2)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = answerRequest(t, e, http.MethodPost, string(body), "exe").Code
+		}(i)
+	}
+	wg.Wait()
+	okCount := 0
+	for _, c := range codes {
+		if c == http.StatusOK {
+			okCount++
+		}
+	}
+	if okCount != 1 || len(typist.calls) != 1 {
+		t.Fatalf("codes=%v keys=%v", codes, typist.calls)
+	}
+}

@@ -2410,6 +2410,26 @@ class MiscCommandTest(CliCase):
         self.assertEqual(out["session_id"], "246fcf93-af39")
         self.assertNotEqual(self.run_cli("bot", "start", "b1", "--session", "246fcf93-af39")[0], 0, "沒有 --resume 不收 --session")
 
+    def test_bot_answer_reads_fingerprint_then_posts_option(self):
+        FakeDaemon.routes["GET /api/bots/b1/answer-prompt"] = (200, {"supported": True, "fingerprint": "fp-1", "question": "Which color?", "options": [{"index": 1, "label": "Red"}]})
+        FakeDaemon.routes["POST /api/bots/b1/answer-prompt"] = (200, {"answered": True, "option": 2, "label": "Green"})
+        out = self.ok("bot", "answer", "b1", "--option", "2")
+        self.assertEqual(out["label"], "Green")
+        self.assertEqual(FakeDaemon.seen[-2]["path"], "/api/bots/b1/answer-prompt")
+        self.assertEqual(FakeDaemon.seen[-1]["body"], {"option": 2, "fingerprint": "fp-1"})
+
+    def test_bot_answer_refused_screen_posts_nothing(self):
+        FakeDaemon.routes["GET /api/bots/b1/answer-prompt"] = (200, {"supported": False, "reason": "login", "message": "畫面是登入相關頁面"})
+        FakeDaemon.routes["POST /api/bots/b1/answer-prompt"] = (200, {"answered": True})
+        err = self.bad("bot", "answer", "b1", "--option", "1")
+        self.assertEqual(err["error"], "answer_refused")
+        posts = [s for s in FakeDaemon.seen if s["method"] == "POST" and s["path"] == "/api/bots/b1/answer-prompt"]
+        self.assertEqual(posts, [], "畫面被拒絕時不應送出代答")
+
+    def test_bot_answer_requires_option(self):
+        self.assertNotEqual(self.run_cli("bot", "answer", "b1")[0], 0)
+        self.assertNotEqual(self.run_cli("bot", "answer", "b1", "--option", "0")[0], 0)
+
     def test_bot_restore_posts_to_the_restore_route(self):
         FakeDaemon.routes["POST /api/bots/kid/restore"] = (200, {"bot": {"id": "kid"}})
         self.assertEqual(self.ok("bot", "restore", "kid")["bot"]["id"], "kid")

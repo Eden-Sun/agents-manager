@@ -1,0 +1,96 @@
+package tuiprompts
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func readFixture(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestMuseRequestUserInputParsesWithCursorAndTextOptions(t *testing.T) {
+	t.Parallel()
+	menu, refusal := ParseAnswerableMenu(readFixture(t, "muse-1.4.28-request-user-input.txt"), "muse")
+	if refusal != nil {
+		t.Fatalf("refused: %+v", refusal)
+	}
+	if menu.Question != "Which color do you prefer?" {
+		t.Fatalf("question = %q", menu.Question)
+	}
+	if len(menu.Options) != 5 || menu.Cursor != 1 || menu.Page != "1 of 2" {
+		t.Fatalf("menu = %+v", menu)
+	}
+	if menu.Options[0].Label != "Red (Recommended) Pick red." || menu.Options[0].RequiresText {
+		t.Fatalf("option 1 = %+v", menu.Options[0])
+	}
+	if !menu.Options[3].RequiresText || !menu.Options[4].RequiresText {
+		t.Fatalf("text options must be marked: %+v", menu.Options)
+	}
+	if got := menu.Keys(3); len(got) != 3 || got[2] != "enter" {
+		t.Fatalf("keys to option 3 = %v", got)
+	}
+	if menu.Fingerprint() == "" {
+		t.Fatal("empty fingerprint")
+	}
+}
+
+func TestClaudeAskUserQuestionParsesAndMarksTextOptions(t *testing.T) {
+	t.Parallel()
+	menu, refusal := ParseAnswerableMenu(readFixture(t, "claude-2.1.337-ask-user-question.txt"), "claude")
+	if refusal != nil {
+		t.Fatalf("refused: %+v", refusal)
+	}
+	if menu.Question != "Which color?" || len(menu.Options) != 5 || menu.Cursor != 1 {
+		t.Fatalf("menu = %+v", menu)
+	}
+	if !menu.Options[3].RequiresText || !menu.Options[4].RequiresText {
+		t.Fatalf("type/chat options must be marked: %+v", menu.Options)
+	}
+	radio, refusal := ParseAnswerableMenu(readFixture(t, "claude-2.1.290-askuserquestion-radio.txt"), "claude")
+	if refusal != nil {
+		t.Fatalf("radio refused: %+v", refusal)
+	}
+	if !strings.Contains(radio.Question, "cc2") || len(radio.Options) < 4 {
+		t.Fatalf("radio menu = %+v", radio)
+	}
+}
+
+func TestMultiSelectAndRefusedScreensNeverParse(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, file, kind, reason string
+	}{
+		{"multi", "claude-2.1.281-askuserquestion-multiselect.txt", "claude", "multi_select"},
+		{"permission", "claude-2.1.286-bash-permission.txt", "claude", "permission"},
+		{"dangerous", "claude-2.1.281-dangerous-rm.txt", "claude", "dangerous"},
+		{"trust", "claude-2.1.331-trust-24rows.txt", "claude", "trust"},
+		{"grok trust", "grok-1.0.46-trust-dialog.txt", "grok", "trust"},
+		{"onboarding", "claude-2.1.278-onboarding-theme.txt", "claude", "login"},
+	}
+	for _, tc := range cases {
+		_, refusal := ParseAnswerableMenu(readFixture(t, tc.file), tc.kind)
+		if refusal == nil || refusal.Reason != tc.reason {
+			t.Fatalf("%s: got %+v, want reason %s", tc.name, refusal, tc.reason)
+		}
+	}
+	payment := "Choose a plan\n❯ 1. Pro\n  2. Team\nPlease add a payment method to continue.\nEnter to select"
+	if _, refusal := ParseAnswerableMenu(payment, "claude"); refusal == nil || refusal.Reason != "payment" {
+		t.Fatalf("payment: got %+v", refusal)
+	}
+	if _, refusal := ParseAnswerableMenu(readFixture(t, "claude-2.1.287-linux-idle.txt"), "claude"); refusal == nil || refusal.Reason != "not_a_question" {
+		t.Fatalf("idle: got %+v", refusal)
+	}
+	if _, refusal := ParseAnswerableMenu(readFixture(t, "muse-1.4.28-request-user-input.txt"), "grok"); refusal == nil || refusal.Reason != "unsupported_kind" {
+		t.Fatalf("grok unsupported: got %+v", refusal)
+	}
+	if _, refusal := ParseAnswerableMenu(readFixture(t, "muse-1.4.28-request-user-input.txt"), "agy"); refusal == nil || refusal.Reason != "unsupported_kind" {
+		t.Fatalf("agy unsupported: got %+v", refusal)
+	}
+}

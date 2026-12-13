@@ -27,6 +27,13 @@ func (s botOpsStarter) RestartStart(ctx context.Context, botID ports.BotID, opts
 	return s.start.RestartStart(ctx, botID, opts, fence)
 }
 
+type apiAnswerNotes struct{ c *core }
+
+func (n apiAnswerNotes) InsertSystemNote(ctx context.Context, conversation, text string) error {
+	_, err := n.c.lcSend.peers.Messages.Insert(ctx, messages.NewMessage{ConversationID: conversation, Role: "system", Content: text, Source: "system"})
+	return err
+}
+
 type botOpsPanes struct{ c *core }
 
 func (p botOpsPanes) MovePaneToOwnTab(ctx context.Context, botID ports.BotID) error {
