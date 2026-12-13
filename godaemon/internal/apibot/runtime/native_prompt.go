@@ -29,7 +29,7 @@ const (
 	sqlPromptAssistants   = "SELECT source,incomplete,rewound_at,conversation_id FROM messages WHERE turn_id=? AND role='assistant' LIMIT 2"
 	sqlPromptRunningRun   = "SELECT r.id FROM runs r JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=b.project_id WHERE b.id=? AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.state='running'"
 	sqlPromptSessionOwner = "SELECT owner_run_id FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL"
-	sqlPromptInsertTurn   = "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,prompt_text,auto_resend,cache_ttl_secs) SELECT ?,?,?,'web','in_flight','pending',?,?,?,0,? WHERE EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id JOIN runs r ON r.bot_id=b.id JOIN conversations c ON c.bot_id=b.id WHERE b.id=? AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.id=? AND r.state='running' AND c.id=?)"
+	sqlPromptInsertTurn   = "INSERT INTO turns(id,conversation_id,run_id,origin,status,delivery,client_request_id,created_at,prompt_text,auto_resend,cache_ttl_secs) SELECT ?,?,?,'web','in_flight','pending',?,?,?,0,? WHERE EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id JOIN runs r ON r.bot_id=b.id JOIN conversations c ON c.bot_id=b.id WHERE b.id=? AND b.kind IN " + kinds.APISQLList + " AND b.deleted_at IS NULL AND p.deleted_at IS NULL AND p.handed_off_to IS NULL AND r.id=? AND r.state='running' AND c.id=?) AND NOT EXISTS(SELECT 1 FROM relay_requests WHERE id=? AND state<>'pending')"
 	sqlPromptInsertMsg    = "INSERT INTO messages(id,conversation_id,turn_id,role,content,source,reply_quote_json,created_at) VALUES(?,?,?,'user',?,'web',?,?)"
 	sqlPromptReadback     = "SELECT EXISTS(SELECT 1 FROM turns t JOIN conversations c ON c.id=t.conversation_id JOIN messages m ON m.turn_id=t.id AND m.conversation_id=c.id WHERE t.id=? AND t.run_id=? AND t.client_request_id=? AND c.bot_id=? AND m.id=? AND m.role='user' AND m.content=?)"
 	sqlFreshTarget        = "SELECT id,generation,COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', expires_at), expires_at)>? FROM api_bot_sessions WHERE bot_id=? AND retired_at IS NULL"
@@ -269,7 +269,7 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 			}
 		}
 		turn, message = db.NewULID(), db.NewULID()
-		res, err := q.ExecContext(ctx, sqlPromptInsertTurn, turn, conversation, run, crid, now, sent, cacheTTLSecs, bot, run, conversation)
+		res, err := q.ExecContext(ctx, sqlPromptInsertTurn, turn, conversation, run, crid, now, sent, cacheTTLSecs, bot, run, conversation, relayRequestOf(crid))
 		if err != nil {
 			return errPromptUnconfirmed
 		}
@@ -313,6 +313,13 @@ func (p *Prompter) promptBody(ctx context.Context, bot, text, crid string, cache
 	}
 	d.Publish(ctx, bot, message)
 	return ports.PromptOut{TurnID: turn, MessageID: message, Delivery: "ok"}, nil
+}
+
+func relayRequestOf(crid string) any {
+	if id, ok := strings.CutPrefix(crid, "relay-request:"); ok {
+		return id
+	}
+	return nil
 }
 
 func promptResumeError(err error) *PromptError {
