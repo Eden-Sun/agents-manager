@@ -265,9 +265,14 @@ func TestRustRoutesAreInTheScopeMatrix(t *testing.T) {
 
 func TestGoRoutesAreInRust(t *testing.T) {
 	rust := rustMethods(t)
+	goOnly := map[string]bool{}
+	for p := range goOnlyRoutes {
+		method, path, _ := strings.Cut(p, " ")
+		goOnly[routeKey(method, path)] = true
+	}
 	var extra []string
 	for key := range goOwnedRoutes() {
-		if key != "GET /healthz" && !goOnlyRoutes[key] && !rust[key] {
+		if key != "GET /healthz" && !goOnly[key] && !rust[key] {
 			extra = append(extra, key)
 		}
 	}

@@ -76,6 +76,7 @@ type openAIAPIDoc struct {
 	ConsoleOrgID                  *string          `toml:"console_org_id"`
 	APIBot                        *OpenAIAPIBotCfg `toml:"api_bot"`
 	VoiceInput                    *VoiceInputCfg   `toml:"voice_input"`
+	VoiceOutput                   *VoiceOutputCfg  `toml:"voice_output"`
 }
 
 type fullAgentsDoc struct {
@@ -148,7 +149,7 @@ func openAIAPIDocOf(c, d OpenAICfg) *openAIAPIDoc {
 	}
 	return &openAIAPIDoc{a.Enabled, a.KeyFile, a.BalanceAnchorUSD, a.BalanceAnchorAt, a.ConsoleBalanceEnabled,
 		a.ConsoleBalanceIntervalMinutes, a.ConsoleStateFile, a.ConsoleOrgID,
-		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput)}
+		unlessDefault(a.APIBot, d.APIBot), unlessDefault(a.VoiceInput, d.VoiceInput), unlessDefault(a.VoiceOutput, d.VoiceOutput)}
 }
 
 func geminiAPIDocOf(c, d GeminiCfg) *geminiAPIDoc {

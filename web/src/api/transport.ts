@@ -18,6 +18,7 @@ export interface Transport {
   request: (method: HttpMethod, path: string, body?: unknown, signal?: AbortSignal) => Promise<unknown>
   upload: (path: string, file: Blob, opts?: UploadOptions) => Promise<unknown>
   blobUrl: (path: string) => Promise<string>
+  postBlob?: (path: string, signal?: AbortSignal) => Promise<{ blob: Blob; headers: Headers }>
   openSocket: (handlers: SocketHandlers) => () => void
   openStream?: (path: string, handlers: StreamHandlers) => () => void
 }
@@ -285,6 +286,16 @@ export class HttpTransport implements Transport {
     } finally {
       timers.clearTimeout(timeoutId)
     }
+  }
+
+  async postBlob(path: string, signal?: AbortSignal): Promise<{ blob: Blob; headers: Headers }> {
+    const res = await fetch(`/api${path}`, { method: 'POST', headers: this.token ? { 'X-AM-Token': this.token } : {}, signal })
+    if (!res.ok) {
+      const parsed = parseText(res.status, await res.text().catch(() => ''))
+      const body: ApiErrorBody = parsed && typeof parsed === 'object' ? (parsed as ApiErrorBody) : { reason: plainReason(parsed) || res.statusText }
+      throw new ApiError(res.status, body, `POST ${path} failed (${res.status})`)
+    }
+    return { blob: await res.blob(), headers: res.headers }
   }
 
   openStream(path: string, handlers: StreamHandlers): () => void {

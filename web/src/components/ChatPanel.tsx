@@ -33,6 +33,8 @@ import { typeAlongside } from '../store/alongside'
 import { sendNowButton } from '../store/sendNowCopy'
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
+import { useVoiceConversation } from './useVoiceConversation'
+import { SpeakButton } from './SpeakButton'
 import { SentViaTag } from './SentViaTag'
 import { startingSend, startingSendLabel } from '../store/startingSend'
 import { ATTACHMENT_FAILED_NOTICE, composerPlaceholder, sendButtonLabel, sendButtonTitle } from '../lib/composerLabels'
@@ -331,6 +333,7 @@ const PlainBubble = memo(function PlainBubble({
           <div className="msg-footer">
             <div className="msg-footer-start">
               <MessageLedgerBar msg={msg} part="actions" />
+              {fallback ? null : <SpeakButton messageId={msg.id} />}
               {translation.button ? (
                 <span className="msg-footer-tr">
                   {translation.button}
@@ -961,6 +964,7 @@ function Composer({
     if (el) setDraftCursor(draftKey, el.selectionStart, el.selectionEnd)
   }
   const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending })
+  const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
 
   return (
     <div className="composer bot-composer">
@@ -1138,12 +1142,14 @@ function Composer({
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
       {voice.bar}
+      {talk.bar}
       <ReplyQuoteCard botId={botId} />
       <ReplySelectionPopover />
       <div className="composer-box">
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
         {voice.button}
+        {talk.button}
         <textarea
           ref={ref}
           data-draft-key={draftKey}

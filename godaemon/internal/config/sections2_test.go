@@ -80,13 +80,25 @@ func TestOpenAIAPIIsOffByDefaultHasItsOwnKeyFileAndSharesTheLimitValidation(t *t
 func TestOpenAIAPINestedFieldsAndDefaults(t *testing.T) {
 	d := DefaultConfig().OpenAIAPI
 	want := OpenAICfg{KeyFile: "~/.config/agents-manager/openai-api-key", ConsoleBalanceEnabled: true, ConsoleBalanceIntervalMinutes: 30,
-		ConsoleStateFile: "~/.config/agents-manager/openai-console-state.json", APIBot: DefaultOpenAIAPIBotCfg(), VoiceInput: VoiceInputCfg{Enabled: true}}
+		ConsoleStateFile: "~/.config/agents-manager/openai-console-state.json", APIBot: DefaultOpenAIAPIBotCfg(), VoiceInput: VoiceInputCfg{Enabled: true},
+		VoiceOutput: VoiceOutputCfg{Voice: "coral", Model: "gpt-4o-mini-tts", Speed: 1}}
 	if !reflect.DeepEqual(d, want) {
 		t.Fatal(d)
 	}
 	c := mustParse(t, "[openai_api]\nconsole_org_id = 'org-1'\nbalance_anchor_usd = 3\nconsole_balance_enabled = false\n[openai_api.voice_input]\nenabled = false\n[openai_api.api_bot]\nturn_timeout_secs = 99\n").OpenAIAPI
 	if *c.ConsoleOrgID != "org-1" || *c.BalanceAnchorUSD != 3 || c.ConsoleBalanceEnabled || c.VoiceInput.Enabled || c.APIBot.TurnTimeoutSecs != 99 || c.APIBot.MaxAPICallsPerTurn != 20 {
 		t.Fatal(c)
+	}
+}
+
+func TestOpenAIVoiceOutputKeepsDefaultsForMissingKeys(t *testing.T) {
+	c := mustParse(t, "[openai_api.voice_output]\nenabled = true\nspeed = 1.5\n").OpenAIAPI.VoiceOutput
+	if c != (VoiceOutputCfg{Enabled: true, Voice: "coral", Model: "gpt-4o-mini-tts", Speed: 1.5}) {
+		t.Fatal(c)
+	}
+	odd := VoiceOutputCfg{Enabled: true, Voice: "robot", Model: "tts-9", Speed: 9}.Normalized()
+	if odd != (VoiceOutputCfg{Enabled: true, Voice: "coral", Model: "gpt-4o-mini-tts", Speed: 1}) {
+		t.Fatal(odd)
 	}
 }
 

@@ -3,6 +3,7 @@ import { fetchClaudeApiLedger, type ClaudeApiLedger } from '../api/claudeApi'
 import { useT } from '../lib/i18n'
 import { EnvSubTabs, type EnvSubTabItem } from './EnvSubTabs'
 import { OpenAiApiSettings } from './OpenAiApiSettings'
+import { VoiceOutputSettings } from './VoiceOutputSettings'
 import { translationModelName } from './messageTranslationConstants'
 import './claudeApiPanel.css'
 
@@ -79,7 +80,17 @@ export function OpenAiApiPanel() {
   const t = useT()
   const [tab, setTab] = useState<'form' | 'book'>('form')
   const items: EnvSubTabItem<'form' | 'book'>[] = [
-    { id: 'form', label: t('設定'), panelId: 'openai-form', content: <OpenAiApiSettings /> },
+    {
+      id: 'form',
+      label: t('設定'),
+      panelId: 'openai-form',
+      content: (
+        <>
+          <OpenAiApiSettings />
+          <VoiceOutputSettings />
+        </>
+      ),
+    },
     { id: 'book', label: t('帳本'), panelId: 'openai-book', content: <OpenAiLedger /> },
   ]
   return <EnvSubTabs<'form' | 'book'> ariaLabel={t('OpenAI API 分類')} value={tab} onChange={setTab} items={items} />

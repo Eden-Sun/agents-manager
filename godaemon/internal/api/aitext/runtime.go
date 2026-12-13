@@ -11,6 +11,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/speech"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 )
 
@@ -19,6 +20,7 @@ const group = "ai-text"
 type Runtime struct {
 	Translate *msgtranslate.Service
 	Voice     *voice.Service
+	Speech    *speech.Service
 }
 
 var current atomic.Pointer[Runtime]
@@ -38,6 +40,7 @@ func init() {
 	route("/api/messages/{id}/translate-report", postTranslateReport)
 	route("/api/pending-questions/translate", postQuestions)
 	route("/api/bots/{id}/voice/transcriptions", postTranscription)
+	route("/api/messages/{id}/speech", postSpeech)
 }
 
 type handlerFunc func(rt *Runtime, user bool, w http.ResponseWriter, r *http.Request)

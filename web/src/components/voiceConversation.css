@@ -1,0 +1,15 @@
+.msg-speak {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+}
+
+.msg-speak.active {
+  color: var(--accent-ink);
+}
+
+.icon-btn.voice-btn.voice-talk-btn.talking,
+.icon-btn.voice-btn.voice-talk-btn.talking:hover:not(:disabled) {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}

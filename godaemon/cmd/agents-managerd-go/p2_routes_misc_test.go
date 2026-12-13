@@ -15,6 +15,7 @@ var miscP2Routes = map[string][]string{
 		"POST /api/bots/{id}/voice/transcriptions",
 		"POST /api/messages/{id}/translate",
 		"POST /api/messages/{id}/translate-report",
+		"POST /api/messages/{id}/speech",
 		"POST /api/pending-questions/translate",
 	},
 	"ai-api": {
@@ -29,6 +30,8 @@ var miscP2Routes = map[string][]string{
 		"PUT /api/openai-api/settings",
 		"GET /api/gemini-api/settings",
 		"PUT /api/gemini-api/settings",
+		"GET /api/voice-output/settings",
+		"PUT /api/voice-output/settings",
 		"GET /api/openai-api/balance",
 		"PUT /api/openai-api/balance-anchor",
 		"GET /api/changelog/translation",
