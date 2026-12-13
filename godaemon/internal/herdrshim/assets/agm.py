@@ -1047,7 +1047,7 @@ def cmd_persona(client: Client, cfg: dict, args) -> object:
     return client.put(base, body)
 
 def cmd_build_inputs(client: Client, cfg: dict, args) -> object:
-    """哪些路徑會被編進 binary（含 include_str! 的 persona 與這支 CLI）。
+    """哪些路徑會被編進 binary（含嵌入的 persona 與這支 CLI）。
 
     例行更新判斷「只動到 docs」時要用這份清單，不然 persona 改了卻被當成不必重建。
     """
@@ -3354,7 +3354,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role", choices=["patrol", "responder"], default="patrol", help="哪個角色的人設（預設巡檢）")
     s.set_defaults(func=cmd_persona)
 
-    s = sub.add_parser("build-inputs", help="會影響 binary 的路徑（含 include_str! 的檔）")
+    s = sub.add_parser("build-inputs", help="會影響 binary 的路徑（含嵌入的 persona 與這支 CLI）")
     s.set_defaults(func=cmd_build_inputs)
 
     s = sub.add_parser("incidents", help="系統層級故障；預設只列未恢復的")

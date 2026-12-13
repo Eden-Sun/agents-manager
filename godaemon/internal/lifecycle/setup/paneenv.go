@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -293,6 +294,14 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 		env["AM_OUTBOX"] = box
 	} else {
 		delete(env, "AM_OUTBOX")
+	}
+	if home != "" {
+		if strings.TrimSpace(env["GOCACHE"]) == "" {
+			env["GOCACHE"] = filepath.Join(home, ".cache", "go-build")
+		}
+		if strings.TrimSpace(env["GOMODCACHE"]) == "" {
+			env["GOMODCACHE"] = filepath.Join(home, "go", "pkg", "mod")
+		}
 	}
 	return env, nil
 }

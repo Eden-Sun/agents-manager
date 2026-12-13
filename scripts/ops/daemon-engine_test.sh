@@ -17,8 +17,7 @@ FAIL=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/daemon-engine-test.XXXXXX")"
 trap '/bin/rm -rf "${TMP}" "${HERE}"' EXIT
 
-mkdir -p "${TMP}/repo/target/release" "${TMP}/repo/crates/am-base/src" "${TMP}/data" "${TMP}/bin"
-printf 'const SCHEMA_HISTORY: &[(i64, &str)] = &[(10, "aaa")];\n' > "${TMP}/repo/crates/am-base/src/db.rs"
+mkdir -p "${TMP}/repo/target/release" "${TMP}/data" "${TMP}/bin"
 
 cat > "${TMP}/bin/pgrep" <<'STUB'
 #!/bin/bash
@@ -65,32 +64,16 @@ chmod +x "${TMP}/bin/kill"
 rc=0
 PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" PGREP_BIN="${TMP}/bin/pgrep" CURL_BIN="${TMP}/bin/curl" \
     bash "${SCRIPT}" status --repo "${TMP}/repo" --data-dir "${TMP}/data" >"${TMP}/out" || rc=$?
-equals "預設 status 顯示 configured=rust" "0" "${rc}"
-check "status 包含 configured=rust" "configured=rust" "${TMP}/out"
+equals "預設 status 顯示 configured=go" "0" "${rc}"
+check "status 包含 configured=go" "configured=go" "${TMP}/out"
 
 bash "${SCRIPT}" use go --data-dir "${TMP}/data" >/dev/null
 equals "use go 寫入 daemon.engine" "go" "$(tr -d '[:space:]' < "${TMP}/data/daemon.engine")"
 
 rc=0
-bash "${SCRIPT}" rollback-rust --repo "${TMP}/repo" --data-dir "${TMP}/data" >/dev/null 2>"${TMP}/err" || rc=$?
-equals "缺少 Rust binary 時拒絕退回（不覆寫 selector）" "1" "${rc}"
-equals "失敗時仍維持 go" "go" "$(tr -d '[:space:]' < "${TMP}/data/daemon.engine")"
-
-printf '#!/bin/sh\nexit 0\n' > "${TMP}/repo/target/release/agents-managerd"
-chmod 755 "${TMP}/repo/target/release/agents-managerd"
-printf 'db' > "${TMP}/data/agents-manager.sqlite3"
-rc=0
-STUB_DB_UV=99 SQLITE_BIN="${TMP}/bin/sqlite3" bash "${SCRIPT}" rollback-rust --repo "${TMP}/repo" --data-dir "${TMP}/data" >/dev/null 2>"${TMP}/err" || rc=$?
-equals "DB schema 新於 Rust 時拒絕退回" "1" "${rc}"
-
-rc=0
-PATH="${TMP}/bin:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" AGM_OPS_PLATFORM=linux \
-    PGREP_BIN="${TMP}/bin/pgrep" KILL_BIN="${TMP}/bin/kill" CURL_BIN="${TMP}/bin/curl" SQLITE_BIN="${TMP}/bin/sqlite3" \
-    SYSTEMD_RUN_BIN="${TMP}/bin/systemd-run" STUB_DB_UV=10 \
-    bash "${SCRIPT}" rollback-rust --repo "${TMP}/repo" --data-dir "${TMP}/data" --wait 3 >"${TMP}/out" 2>"${TMP}/err" || rc=$?
-equals "一鍵退回 Rust 成功" "0" "${rc}"
-equals "daemon.engine 已切回 rust" "rust" "$(tr -d '[:space:]' < "${TMP}/data/daemon.engine")"
-check "啟動參數帶 --engine rust" "--engine rust --data-dir ${TMP}/data" "${TMP_SR_LOG}"
+bash "${SCRIPT}" use rust --data-dir "${TMP}/data" >/dev/null 2>"${TMP}/err" || rc=$?
+equals "use rust 被拒絕" "2" "${rc}"
+equals "被拒絕後仍維持 go" "go" "$(tr -d '[:space:]' < "${TMP}/data/daemon.engine")"
 
 echo "${PASS} passed, ${FAIL} failed"
 [ "${FAIL}" -eq 0 ]
