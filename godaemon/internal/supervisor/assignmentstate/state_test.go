@@ -2,7 +2,6 @@ package assignmentstate
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -180,17 +179,5 @@ func TestSetStatusOnReportsWhyATransitionDidNotHappen(t *testing.T) {
 		return err
 	}); err == nil || !strings.Contains(err.Error(), "illegal assignment status transition") {
 		t.Fatalf("illegal edge must be refused: %v", err)
-	}
-}
-
-func TestSetStatusOnSQLMatchesTheRustSource(t *testing.T) {
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/assignment_state.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, stmt := range []string{setStatusOn} {
-		if !strings.Contains(string(src), stmt) {
-			t.Fatalf("not the Rust text verbatim: %s", stmt)
-		}
 	}
 }

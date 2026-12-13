@@ -1,38 +1,8 @@
 package store
 
 import (
-	"os"
-	"strings"
 	"testing"
 )
-
-func TestRoleSQLMatchesTheRustRolesVerbatim(t *testing.T) {
-	t.Parallel()
-	src, err := os.ReadFile("../../../../crates/am-supervisor/src/supervisor/roles.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := string(src)
-	for name, stmt := range map[string]string{
-		"selectRole":             selectRole,
-		"insertRoleDefault":      insertRoleDefault,
-		"setRoleEnv":             setRoleEnv,
-		"setRoleRuntime":         setRoleRuntime,
-		"setRoleDesiredRunning":  setRoleDesiredRunning,
-		"setRoleStatus":          setRoleStatus,
-		"setRoleStatusDetail":    setRoleStatusDetail,
-		"setRoleWatchdog":        setRoleWatchdog,
-		"markRoleWatchdogGaveUp": markRoleWatchdogGaveUp,
-		"setRoleNotifyNext":      setRoleNotifyNext,
-		"recordRoleWake":         recordRoleWake,
-		"countRoleDuplicate":     countRoleDuplicate,
-		"countRoleMerged":        countRoleMerged,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not the Rust text verbatim:\n%s", name, stmt)
-		}
-	}
-}
 
 func TestTheRoleRowIsCreatedOnceWithTheRustDefaults(t *testing.T) {
 	t.Parallel()

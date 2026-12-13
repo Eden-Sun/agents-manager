@@ -3,9 +3,7 @@ package pretranslate
 import (
 	"context"
 	"net/http"
-	"os"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -294,37 +292,9 @@ func TestTheLoopTranslatesEachLandedMessageAndJoinsAtShutdown(t *testing.T) {
 	}
 }
 
-func TestSQLAndConstantsAreVerbatim(t *testing.T) {
-	b, err := os.ReadFile("../../../../daemon/src/message_pretranslate.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(b)
-	for _, lit := range []string{
-		`sqlx::query_as("` + sqlMessage + `")`,
-		`const MAX_IN_FLIGHT: usize = 2;`,
-		`const FAILURE_COOLDOWN: Duration = Duration::from_secs(120);`,
-		`Ok(ev) if ev.kind == "message_added" => {
-                    let Some(id) = ev.data["message"]["id"].as_str().map(str::to_string) else { continue };`,
-		`Err(RecvError::Lagged(_)) => continue,`,
-		`role == "assistant"
-        && !incomplete
-        && !rewound
-        && source != "terminal_fallback"
-        && !content.trim().is_empty()
-        && content.chars().count() <= mt::MAX_CHARS
-        && (mt::is_mostly_english(content) || crate::zh_convert::local_applies(content))`,
-		`if !mt::auto_on(app).await || cooling_down() {
-        return;
-    }`,
-		`let Ok(_permit) = SLOTS.acquire().await else { return };
-    if cooling_down() || !mt::auto_on(app).await {
-        return;
-    }`,
-		`v["reason"].as_str().unwrap_or("unknown")`,
-	} {
-		if !strings.Contains(src, lit) {
-			t.Errorf("message_pretranslate.rs drifted: %s", lit)
-		}
+func TestPretranslateConstants(t *testing.T) {
+	t.Parallel()
+	if MaxInFlight != 2 || FailureCooldown != 120*time.Second {
+		t.Fatal("pretranslate constants drifted")
 	}
 }

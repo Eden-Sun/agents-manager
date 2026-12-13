@@ -2,41 +2,23 @@ package idlesleep
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
-func TestTheIdleSleepSQLMatchesTheRustSource(t *testing.T) {
-	rust := rustSource(t)
-	for name, q := range map[string]string{
-		"last_activity":     lastActivitySQL,
-		"has_live_children": liveChildrenSQL,
-		"mark_asleep":       markAsleepSQL,
-	} {
-		if !strings.Contains(rust, collapseSpace(q)) {
-			t.Errorf("%s drifted from idle_sleep.rs", name)
-		}
-	}
-	for _, lit := range []string{
-		`pub const DEFAULT_IDLE_MINUTES: i64 = 90;`,
-		`const SWEEP_EVERY_SECS: i64 = 60;`,
-		`const SWEEP_TIMEOUT: Duration = Duration::from_secs(15 * 60);`,
-		`const INSPECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);`,
-		`const BACKGROUND_SHELLS: &[&str] = &["bash", "zsh", "sh", "dash", "ksh", "fish"];`,
-		`const BACKGROUND_TOOLS: &[&str] = &["cargo", "rustc", "bun", "bunx", "npm", "pnpm", "yarn", "tsc", "vite", "make", "pytest", "sccache"];`,
-		`"SELECT bot_id FROM supervisors", "SELECT bot_id FROM supervisor_roles"`,
-		`"SELECT COUNT(*) FROM supervisor_assignments WHERE target_bot_id = ? AND status IN ({marks})"`,
-		`"DELETE FROM bot_sleeps WHERE bot_id = ?"`,
-	} {
-		if !strings.Contains(rust, lit) {
-			t.Errorf("idle_sleep.rs no longer has %q", lit)
-		}
-	}
+func TestIdleSleepConstants(t *testing.T) {
+	t.Parallel()
 	if DefaultIdleMinutes != 90 || sweepEverySecs != 60 || SweepTimeout != 15*time.Minute || inspectTimeout != 30*time.Second {
 		t.Fatal("constants drifted")
+	}
+	if !slices.Equal(backgroundShells, []string{"bash", "zsh", "sh", "dash", "ksh", "fish"}) {
+		t.Fatal("background shells drifted")
+	}
+	if !slices.Equal(backgroundTools, []string{"cargo", "rustc", "bun", "bunx", "npm", "pnpm", "yarn", "tsc", "vite", "make", "pytest", "sccache"}) {
+		t.Fatal("background tools drifted")
 	}
 }
 

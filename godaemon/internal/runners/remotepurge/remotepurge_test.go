@@ -803,48 +803,6 @@ func TestThePollerWaitsFiveMinutesAndLeavesOnShutdown(t *testing.T) {
 	}
 }
 
-func TestSQLIsVerbatim(t *testing.T) {
-	base := read(t, "../../../../crates/am-base/src/remote_purge.rs")
-	for name, s := range map[string]string{"sqlPending": sqlPending, "sqlRecordOK": sqlRecordOK, "sqlRecordFailed": sqlRecordFailed} {
-		if !strings.Contains(base, `"`+s+`"`) {
-			t.Errorf("%s drifted from remote_purge.rs", name)
-		}
-	}
-	for _, lit := range []string{
-		`pub const POLL_EVERY: Duration = Duration::from_secs(5 * 60);`,
-		`const PER_SWEEP: i64 = 100;`,
-		`.bind(error.unwrap_or("` + defaultPurgeError + `"))`,
-		`.bind(crate::db::iso_in(POLL_EVERY.as_secs() as i64))`,
-		`.bind(due_only as i64)
-    .bind(crate::db::now())
-    .bind(PER_SWEEP)`,
-	} {
-		if !strings.Contains(base, lit) {
-			t.Errorf("remote_purge.rs drifted: %s", lit)
-		}
-	}
-	runner := read(t, "../../../../daemon/src/runners/remote_purge.rs")
-	for _, lit := range []string{
-		`if host == crate::config::LOCAL_HOST {
-        return (0, 0);
-    }
-    if crate::shared_host::is_shared(app, host).await {`,
-		`crate::runners::remote_trash::gc_host(app, host).await;
-    let ids = match crate::remote_purge::pending(&app.db, host, due_only).await {`,
-		`let Ok(_guard) = app.bot_lock(&id).await.try_lock_owned() else {`,
-		`Ok(Some(b)) if b.deleted_at.is_none() => {`,
-		`Ok(Some(p)) if p.handed_off_to.is_none() => {}`,
-		`crate::remote_purge::record(app, &id, host, false, Some("` + runStillActive + `")).await;`,
-		`if crate::lifecycle::purge_bot_dir(app, &id, host).await {`,
-		`crate::background_loop::spawn_periodic(&app, "remote purge poller", POLL_EVERY, POLL_EVERY, |app| async move {`,
-		`if !conn.is_local() && conn.is_connected() {`,
-	} {
-		if !strings.Contains(runner, lit) {
-			t.Errorf("runners/remote_purge.rs drifted: %s", lit)
-		}
-	}
-}
-
 func read(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)

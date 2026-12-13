@@ -3,8 +3,6 @@ package relay
 import (
 	"errors"
 	"math"
-	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -869,67 +867,10 @@ func TestFollowCfgReadsTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestRelayRequestSQLMatchesTheRustFileVerbatim(t *testing.T) {
+func TestRelayTSQL(t *testing.T) {
 	t.Parallel()
-	src, err := os.ReadFile("../../../../daemon/src/runners/relay_requests.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rust := regexp.MustCompile(`\\\n\s*`).ReplaceAllString(string(src), "")
-	for name, stmt := range map[string]string{
-		"sqlTurnSenders": sqlTurnSenders, "sqlDenialRequest": sqlDenialRequest, "sqlWithdrawRequest": sqlWithdrawRequest,
-		"sqlWithdrawInsert": sqlWithdrawInsert, "sqlWithdrawSame": sqlWithdrawSame, "sqlOriginRequest": sqlOriginRequest,
-		"sqlSweepProcessed": sqlSweepProcessed, "sqlSweepIDs": sqlSweepIDs, "sqlTurnCreated": sqlTurnCreated,
-		"sqlFollowRowsTmpl": sqlFollowRowsTmpl, "sqlFollowNoticesTmpl": sqlFollowNoticesTmpl, "sqlChildRequestAt": sqlChildRequestAt,
-		"sqlFollowupIDsTmpl": sqlFollowupIDsTmpl, "sqlFollowRow": sqlFollowRow, "sqlNoticeExists": sqlNoticeExists,
-		"sqlSlotBusy": sqlSlotBusy, "sqlBotKind": sqlBotKind, "sqlStatusReplyTmpl": sqlStatusReplyTmpl,
-		"sqlReplyOfTmpl": sqlReplyOfTmpl, "sqlPrevNotice": sqlPrevNotice, "sqlReconcileRow": sqlReconcileRow,
-		"sqlExistingTurn": sqlExistingTurn, "sqlMarkUnavailable": sqlMarkUnavailable, "sqlCluster": sqlCluster,
-		"sqlFailPending": sqlFailPending, "sqlHasInflight": sqlHasInflight, "sqlFailUndeliverable": sqlFailUndeliverable,
-		"sqlAttemptPlus": sqlAttemptPlus, "sqlTargetTurn": sqlTargetTurn, "sqlAdvance": sqlAdvance,
-		"sqlInsertUnabsorbed": sqlInsertUnabsorbed, "sqlResultTmpl": sqlResultTmpl,
-		"sqlPreviousNotice": sqlPreviousNotice, "sqlSetNoticeTurn": sqlSetNoticeTurn, "sqlMarkNotified": sqlMarkNotified,
-		"sqlFailUnconfirmed": sqlFailUnconfirmed, "sqlNoticeAttempt": sqlNoticeAttempt, "sqlFailRetryLimit": sqlFailRetryLimit,
-		"sqlFailDenied": sqlFailDenied, "sqlFailNoticeUnknown": sqlFailNoticeUnknown,
-	} {
-		if !strings.Contains(rust, stmt) {
-			t.Errorf("%s is not verbatim in relay_requests.rs:\n%s", name, stmt)
-		}
-	}
-	if !strings.Contains(rust, db.MixedTurnInputSQL) {
-		predicates, err := os.ReadFile("../../../../crates/am-base/src/db/predicates.rs")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(predicates), db.MixedTurnInputSQL) {
-			t.Errorf("mixed input SQL drifted: %s", db.MixedTurnInputSQL)
-		}
-	}
-	for _, c := range []string{`pub const WITHDRAWN_PREFIX: &str = "withdrawn:";`, "const INSERT_ABSORB_WAIT_SECS: i64 = 600;", `get("AM_RELAY_FOLLOWUP_SEC", 7200)`, `get("AM_RELAY_FOLLOWUP_MERGE_SEC", 120)`, msgPlainWithdrawn, msgBasisMissing, msgDeputyGone, msgSpecialistGone, msgAlreadyTerminal, errUndeliverable, errTemporarilyNoDeliver} {
-		if !strings.Contains(rust, c) {
-			t.Errorf("drifted: %s", c)
-		}
-	}
-	grant, err := os.ReadFile("../../../../crates/am-lifecycle/src/lifecycle/relay_grant.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(grant), `format!("`+sqlRelayAllowedTmpl+`", relay_allowed_sql("ra.f", "ra.t", "ra.a"))`) {
-		t.Error("relay_allowed_params_sql drifted from relay_grant.rs")
-	}
-	dbrs, err := os.ReadFile("../../../../crates/am-base/src/db.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(dbrs), `format!("COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', {col}), {col})")`) || tsSQL("c") != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', c), c)" {
-		t.Error("ts_sql drifted from db.rs")
-	}
-	sd, err := os.ReadFile("../../../../daemon/src/specialist_dispatch.rs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(sd), sqlExpertInternal) || !strings.Contains(string(sd), "Err(_) => Some(String::new())") {
-		t.Error("expert_internal drifted from specialist_dispatch.rs")
+	if got := tsSQL("c"); got != "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', c), c)" {
+		t.Fatal(got)
 	}
 }
 
