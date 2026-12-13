@@ -83,7 +83,7 @@ func DueMarks(ctx context.Context, q db.CoreConn, now string, limit int64) ([]Ma
 	for rows.Next() {
 		var m Mark
 		var sid, before sql.NullString
-		if err := rows.Scan(&m.TurnID, &m.BotID, &m.Host, &sid, &before, &m.Attempts, &m.CreatedAt); err != nil {
+		if err := rows.Scan(db.StrictDests(&m.TurnID, &m.BotID, &m.Host, &sid, &before, &m.Attempts, &m.CreatedAt)...); err != nil {
 			return nil, err
 		}
 		if sid.Valid {
@@ -131,7 +131,7 @@ func KnownHashes(ctx context.Context, q db.CoreConn, botID string) (map[string]s
 	out := map[string]struct{}{}
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out[s] = struct{}{}
@@ -144,7 +144,7 @@ func scanStored(rows *sql.Rows) ([]Stored, error) {
 	var out []Stored
 	for rows.Next() {
 		var s Stored
-		if err := rows.Scan(&s.BotID, &s.SHA256, &s.AttachmentID, &s.LocalPath, &s.Size); err != nil {
+		if err := rows.Scan(db.StrictDests(&s.BotID, &s.SHA256, &s.AttachmentID, &s.LocalPath, &s.Size)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -195,7 +195,7 @@ func BotsWithImages(ctx context.Context, q db.CoreConn) ([]string, error) {
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
+		if err := rows.Scan(db.StrictDests(&s)...); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

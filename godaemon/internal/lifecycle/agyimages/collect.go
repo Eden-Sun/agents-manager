@@ -90,7 +90,7 @@ func (s *Service) lastSession(ctx context.Context, botID string) (session, error
 	defer rows.Close()
 	var last session
 	if rows.Next() {
-		if err := rows.Scan(&last.id, &last.recorded, &last.identity); err != nil {
+		if err := rows.Scan(db.StrictDests(&last.id, &last.recorded, &last.identity)...); err != nil {
 			return session{}, err
 		}
 	}

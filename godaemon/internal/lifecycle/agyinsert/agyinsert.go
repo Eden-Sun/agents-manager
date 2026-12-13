@@ -86,7 +86,7 @@ func matching(ctx context.Context, q db.CoreConn, bot ports.BotID, run ports.Run
 		var s steer
 		var content string
 		var files, reply *string
-		if err := rows.Scan(&s.requestID, &s.turnID, &content, &files, &reply); err != nil {
+		if err := rows.Scan(db.StrictDests(&s.requestID, &s.turnID, &content, &files, &reply)...); err != nil {
 			return nil, err
 		}
 		if slices.ContainsFunc(delivertext.Candidates(content, files, reply), func(t string) bool { return same(t, input) }) {
@@ -109,7 +109,7 @@ func conversationOf(ctx context.Context, q db.CoreConn, turn string) (string, er
 		}
 		return "", sql.ErrNoRows
 	}
-	if err := rows.Scan(&conversation); err != nil {
+	if err := rows.Scan(db.StrictDests(&conversation)...); err != nil {
 		return "", err
 	}
 	return conversation, rows.Err()
