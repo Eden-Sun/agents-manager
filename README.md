@@ -80,7 +80,7 @@ English and Chinese UI included (switches in Settings → Display). Full behavio
 - **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native since v0.3.0 with some limits, or WSL2 for every feature).
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
 - **At least one agent CLI or API key** from the table above.
-- Building from source also requires a Rust toolchain (`cargo`) and [Bun](https://bun.sh).
+- Building from source also requires a Go toolchain (`go`) and [Bun](https://bun.sh).
 
 The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, `jq`, `gh`) if missing.
 
@@ -114,14 +114,13 @@ agents-managerd serve   # make sure ~/.local/bin is in your PATH
 
 On macOS, a downloaded binary may need `xattr -d com.apple.quarantine ~/.local/bin/agents-managerd` once.
 
-**Option 3: Build from source** (requires `herdr`, Rust, and Bun)
+**Option 3: Build from source** (requires `herdr`, Go, and Bun)
 
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
-(cd web && bun install && bun run build)        # embeds the web UI into the daemon
-cargo build --release -p agents-managerd
-./target/release/agents-managerd serve
+bash scripts/ops/go-daemon-build.sh --build-web  # build the web UI and the Go daemon binary
+./target/release/agents-managerd-go serve --live
 ```
 
 Then open **http://127.0.0.1:7788** (signed in automatically; new installations listen on `127.0.0.1` only — to connect a phone or another device, enable **Environment Settings → Hosts → Allow other devices to connect** and copy an address). Click **Add Project**, then **Add Bot**, and start chatting.
@@ -147,8 +146,8 @@ Previews, SSH remote hosts, one-click updates, shared folders and managed child 
 ## Development
 
 ```bash
-scripts/check.sh changed    # verify what changed relative to origin/main (Rust builds only with CHECK_RUST=1)
-cargo dev                   # daemon on :7788 + Vite dev server on :5173 (cargo down to stop)
+scripts/check.sh changed    # verify what changed relative to origin/main
+./target/release/agents-managerd-go serve --live  # daemon (:7788); run (cd web && bun run dev) for Vite (:5173)
 ```
 
 See [`docs/FRONTEND.md`](docs/FRONTEND.md), [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md), and [`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md).

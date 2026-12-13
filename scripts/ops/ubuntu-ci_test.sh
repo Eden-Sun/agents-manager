@@ -54,10 +54,6 @@ GH
 #!/bin/bash
 echo "AM_TEST_REAL_HERDR=${AM_TEST_REAL_HERDR:-} AM_REAL_HERDR=${AM_REAL_HERDR:-} $*" >> "$FIX/cargo.log"
 rc_file="$FIX/cargo.rc"
-case " $* " in
-  *" the_generated_argv_parses_with_the_real_herdr "*)
-    [ -f "$FIX/parser.rc" ] && rc_file="$FIX/parser.rc" ;;
-esac
 exit "$(cat "$rc_file" 2>/dev/null || echo 0)"
 CARGO
   chmod +x "$ROOT/bin/cargo"
@@ -97,18 +93,6 @@ check "送 failure" "state=failure" "$FIX/gh.log"
 check "description 點名 ops" "紅：ops" "$FIX/gh.log"
 check "status.json 記 rc=3" '"rc":3' "$CI/status.json"
 check "其他段照樣跑完" "\[ubuntu-ci\] daemon rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
-teardown
-
-setup
-export AM_REAL_HERDR=""
-equals "只有 PATH shim 時全綠" "$(run)" "0"
-check_no "只有 PATH shim 時略過真 herdr parser 測試" "the_generated_argv_parses_with_the_real_herdr" "$FIX/cargo.log"
-export AM_REAL_HERDR=/bin/true
-echo 1 > "$ROOT/work/next"
-(cd "$ROOT/work" && git add next && git commit -q -m c2 && git push -q origin main)
-equals "找到真 herdr binary 時全綠" "$(run)" "0"
-check "只對 argv parser 測試設 AM_TEST_REAL_HERDR=1" "AM_TEST_REAL_HERDR=1 AM_REAL_HERDR=/bin/true test -p agents-managerd --locked -- the_generated_argv_parses_with_the_real_herdr" "$FIX/cargo.log"
-check_no "不啟用會連正式 pane 的 delivery 測試" "the_scan_source_is_one_real_herdr_accepts" "$FIX/cargo.log"
 teardown
 
 setup
@@ -737,7 +721,6 @@ export AM_REAL_HERDR=/bin/true
 : > "$FIX/cargo.log"
 push_file web/src/q.ts q1
 run >/dev/null
-check_no "web-only 不跑 real-herdr smoke" "the_generated_argv_parses_with_the_real_herdr" "$FIX/cargo.log"
 push_file daemon/src/q.rs q2
 echo 1 > "$FIX/bundle.rc"
 : > "$FIX/gh.log"
@@ -747,73 +730,32 @@ equals "bundle 失敗時 daemon 測試不跑" "$(ran daemon)" "0"
 equals "daemon 基準不動" "$(cat "$CI/part-success/daemon")" "$BASE"
 rm "$FIX/bundle.rc"
 rm -rf "$ROOT/work/web/dist"
-echo 1 > "$FIX/cargo.rc"
 push_file daemon/src/q.rs q3
 : > "$FIX/gh.log"
 run >/dev/null
-check "daemon 跑了（含 real-herdr smoke）" "the_generated_argv_parses_with_the_real_herdr" "$FIX/cargo.log"
-check "herdr smoke 失敗 → daemon 紅" "state=failure.*紅：daemon" "$FIX/gh.log"
-equals "herdr smoke 失敗不記 daemon 成功" "$(cat "$CI/part-success/daemon")" "$BASE"
-rm -f "$FIX/cargo.rc"; export AM_REAL_HERDR=""
+check "daemon 跑了且通過" "\[ubuntu-ci\] daemon rc=0" "$CI/logs/$(git -C "$ROOT/work" rev-parse HEAD).log"
 teardown
 
 new_baseline
-export AM_REAL_HERDR=/bin/true
 echo 101 > "$FIX/rc.daemon"
-echo 0 > "$FIX/parser.rc"
-push_file daemon/src/rc-priority.rs main-fails-parser-passes
+push_file daemon/src/rc-priority.rs main-fails
 SHA=$(cur)
 run >/dev/null
-check "101+0 保留主檢查 failure" 'state=failure.*紅：daemon' "$FIX/gh.log"
-check "101+0 保留主檢查 rc" '"rc":101' "$CI/status.json"
-check "101+0 記錄主檢查 rc" 'daemon primary check rc=101' "$CI/logs/$SHA.log"
-check "101+0 記錄 parser rc" 'herdr argv parser rc=0' "$CI/logs/$SHA.log"
-
-echo 124 > "$FIX/parser.rc"
-push_file daemon/src/rc-priority.rs main-fails-parser-times-out
-SHA=$(cur)
-: > "$FIX/gh.log"
-run >/dev/null
-check "101+124 保留程式失敗" 'state=failure.*紅：daemon' "$FIX/gh.log"
-check "101+124 status rc 不被覆蓋" '"rc":101' "$CI/status.json"
-check "101+124 附上 parser 中斷證據" 'herdr argv parser rc=124 result=interrupted' "$CI/logs/$SHA.log"
-check "101+124 最終 daemon rc 保留 101" 'daemon rc=101' "$CI/logs/$SHA.log"
-
-echo 137 > "$FIX/parser.rc"
-push_file daemon/src/rc-priority.rs main-fails-parser-killed
-SHA=$(cur)
-: > "$FIX/gh.log"
-run >/dev/null
-check "101+137 保留程式失敗" 'state=failure.*紅：daemon' "$FIX/gh.log"
-check "101+137 status rc 不被覆蓋" '"rc":101' "$CI/status.json"
-check "101+137 附上 parser 中斷證據" 'herdr argv parser rc=137 result=interrupted' "$CI/logs/$SHA.log"
-check "101+137 最終 daemon rc 保留 101" 'daemon rc=101' "$CI/logs/$SHA.log"
-
-echo 0 > "$FIX/rc.daemon"
-echo 124 > "$FIX/parser.rc"
-PRIOR=$(cat "$CI/last-sha")
-push_file daemon/src/rc-priority.rs main-passes-parser-times-out
-SHA=$(cur)
-: > "$FIX/gh.log"
-run >/dev/null
-check "0+124 純 parser 中斷仍重試" '中斷：daemon(rc=124)，會重跑' "$FIX/gh.log"
-check "0+124 仍分類為 interrupted" '"reason":"interrupted"' "$CI/status.json"
-check "0+124 主檢查為成功" 'daemon primary check rc=0' "$CI/logs/$SHA.log"
-check "0+124 parser 中斷有記錄" 'herdr argv parser rc=124' "$CI/logs/$SHA.log"
-equals "0+124 不前進 last-sha" "$(cat "$CI/last-sha")" "$PRIOR"
+check "101 保留主檢查 failure" 'state=failure.*紅：daemon' "$FIX/gh.log"
+check "101 保留主檢查 rc" '"rc":101' "$CI/status.json"
+check "101 最終 daemon rc" 'daemon rc=101' "$CI/logs/$SHA.log"
 
 echo 124 > "$FIX/rc.daemon"
-echo 0 > "$FIX/parser.rc"
-push_file daemon/src/rc-priority.rs main-times-out-parser-passes
+PRIOR=$(cat "$CI/last-sha")
+push_file daemon/src/rc-priority.rs main-times-out
 SHA=$(cur)
 : > "$FIX/gh.log"
 run >/dev/null
-check "124+0 純主檢查中斷仍重試" '中斷：daemon(rc=124)，會重跑' "$FIX/gh.log"
-check "124+0 仍分類為 interrupted" '"reason":"interrupted"' "$CI/status.json"
-check "124+0 主檢查中斷有記錄" 'daemon primary check rc=124' "$CI/logs/$SHA.log"
-check "124+0 parser 成功有記錄" 'herdr argv parser rc=0' "$CI/logs/$SHA.log"
+check "124 純主檢查中斷仍重試" '中斷：daemon(rc=124)，會重跑' "$FIX/gh.log"
+check "124 仍分類為 interrupted" '"reason":"interrupted"' "$CI/status.json"
+check "124 最終 daemon rc" 'daemon rc=124' "$CI/logs/$SHA.log"
+equals "124 不前進 last-sha" "$(cat "$CI/last-sha")" "$PRIOR"
 teardown
-
 new_baseline
 : > "$FIX/gh.log"
 run >/dev/null

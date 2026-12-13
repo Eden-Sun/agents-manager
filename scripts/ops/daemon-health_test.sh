@@ -33,12 +33,17 @@ chmod +x "${TMP}/bin/curl"
 
 rc=0
 CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine rust >/dev/null 2>"${TMP}/err" || rc=$?
-equals "預設未設 selector 符合 rust 且健康" "0" "${rc}"
+equals "預設未設 selector 符合 go 且健康" "0" "${rc}"
 
-printf 'go\n' > "${TMP}/data/daemon.engine"
+printf 'rust\n' > "${TMP}/data/daemon.engine"
 rc=0
 CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine rust >/dev/null 2>"${TMP}/err" || rc=$?
-equals "selector=go 時預期 rust 應失敗" "1" "${rc}"
+equals "舊 selector=rust 視為 go 且健康" "0" "${rc}"
+
+printf 'bogus\n' > "${TMP}/data/daemon.engine"
+rc=0
+CURL_BIN="${TMP}/bin/curl" bash "${SCRIPT}" --port 7788 --data-dir "${TMP}/data" --engine go >/dev/null 2>"${TMP}/err" || rc=$?
+equals "selector 內容無效時應失敗" "1" "${rc}"
 
 rc=0
 CURL_BIN="${TMP}/bin/curl" STUB_SHA="1111111111111111111111111111111111111111" STUB_DIRTY=false \

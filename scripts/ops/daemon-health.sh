@@ -13,7 +13,7 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 usage() {
     cat >&2 <<'EOF'
-usage: daemon-health.sh [--port <port>] [--data-dir <dir>] [--engine rust|go] [--require-sha <sha>] [--require-clean] [--check-supervisor] [--timeout <secs>]
+usage: daemon-health.sh [--port <port>] [--data-dir <dir>] [--engine go] [--require-sha <sha>] [--require-clean] [--check-supervisor] [--timeout <secs>]
 EOF
 }
 
@@ -40,7 +40,7 @@ done
 
 if [ -n "${ENGINE}" ]; then
     case "${ENGINE}" in
-        rust | go) ;;
+        rust | go) ENGINE="go" ;;
         *) echo "daemon-health: 無效的 --engine '${ENGINE}'" >&2; exit 2 ;;
     esac
     SELECTOR="${DATA_DIR}/daemon.engine"
@@ -48,11 +48,12 @@ if [ -n "${ENGINE}" ]; then
         echo "daemon-health: ${SELECTOR} 不可為 symlink" >&2
         exit 1
     fi
-    CONFIGURED="rust"
+    CONFIGURED="go"
     if [ -f "${SELECTOR}" ]; then
         RAW="$(tr -d '[:space:]' < "${SELECTOR}")"
         if [ -n "${RAW}" ]; then
             CONFIGURED="${RAW}"
+            [ "${CONFIGURED}" = "rust" ] && CONFIGURED="go"
         fi
     fi
     if [ "${CONFIGURED}" != "${ENGINE}" ]; then

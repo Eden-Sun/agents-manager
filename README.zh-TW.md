@@ -80,7 +80,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 - **macOS（arm64）**、**Linux（x86_64、arm64）**與 **Windows 11 x64**（v0.3.0 起可原生執行，部分功能不支援；需要完整功能請用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 會自動安裝；若使用預編譯執行檔或從原始碼建置，請先從 [herdr.dev](https://herdr.dev) 安裝 `herdr`。
 - **至少一個上表支援的 agent CLI 或 API key**。
-- 從原始碼建置另需 Rust 工具鏈（`cargo`）與 [Bun](https://bun.sh)。
+- 從原始碼建置另需 Go 工具鏈（`go`）與 [Bun](https://bun.sh)。
 
 設定頁會自動檢查各主機環境，缺少選用輔助工具（`rtk`、`zsh`、`jq`、`gh`）時主動提示。
 
@@ -114,14 +114,13 @@ agents-managerd serve   # 請確認 ~/.local/bin 在 PATH 中
 
 macOS 下載的執行檔首次執行可能需要 `xattr -d com.apple.quarantine ~/.local/bin/agents-managerd`。
 
-**方式三：從原始碼建置**（需先安裝 `herdr`、Rust 與 Bun）
+**方式三：從原始碼建置**（需先安裝 `herdr`、Go 與 Bun）
 
 ```bash
 git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
-(cd web && bun install && bun run build)        # 建置網頁並內嵌至 daemon
-cargo build --release -p agents-managerd
-./target/release/agents-managerd serve
+bash scripts/ops/go-daemon-build.sh --build-web  # 建置網頁並內嵌至 Go daemon
+./target/release/agents-managerd-go serve --live
 ```
 
 啟動後開啟 **http://127.0.0.1:7788**（自動登入；新安裝預設僅監聽本機 `127.0.0.1`，要從手機或其他裝置連線請先到「環境設定 → 主機」開啟「允許其他裝置連線」並複製網址）。按 **新增 Project**、再按 **新增 Bot** 即可開始對話。
@@ -147,8 +146,8 @@ Windows 尚不支援：預覽、SSH 遠端主機、一鍵更新、分享資料�
 ## 開發
 
 ```bash
-scripts/check.sh changed    # 只驗證相對於 origin/main 的改動（Rust 建置要設 CHECK_RUST=1 才跑）
-cargo dev                   # 同時啟動 daemon (:7788) 與 Vite (:5173)，cargo down 停止
+scripts/check.sh changed    # 只驗證相對於 origin/main 的改動
+./target/release/agents-managerd-go serve --live  # daemon (:7788)；Vite (:5173) 另跑 (cd web && bun run dev)
 ```
 
 詳見 [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md) 與 [`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md)。

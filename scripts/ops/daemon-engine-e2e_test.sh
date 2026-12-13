@@ -7,9 +7,8 @@ if [ "${AGM_E2E_ISOLATED:-}" != 1 ]; then
     echo "e2e: 只准在 3060 的隔離環境跑（要求 AGM_E2E_ISOLATED=1）" >&2
     exit 3
 fi
-E2E_SEL="${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}"
+E2E_SEL="${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}"
 E2E_NEED="AGM_E2E_GO_BIN AGM_E2E_CHECKOUT AGM_E2E_HERDR"
-case " ${E2E_SEL} " in *" swap_manual "* | *" health_fail "* | *" engine_mv "* | *" engine_stuck "* | *" engine_slowstop "* | *" boot "*) E2E_NEED="${E2E_NEED} AGM_E2E_RUST_BIN AGM_E2E_RUST_DB_RS" ;; esac
 case " ${E2E_SEL} " in *" go_"*) E2E_NEED="${E2E_NEED} AGM_E2E_GO_NEW_BIN AGM_E2E_OLD_SHA AGM_E2E_NEW_SHA AGM_E2E_OLD_CHECKOUT" ;; esac
 for v in $E2E_NEED; do
     [ -n "$(eval echo "\${$v:-}")" ] || { echo "e2e: 缺 $v" >&2; exit 2; }
@@ -124,10 +123,8 @@ new_scenario() {
     REPO="$S/repo"
     SESS="e2e-$$-$RANDOM"
     PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-    mkdir -p "$DATA" "$REPO/target/release" "$REPO/crates/am-base/src" "$S/agm" "$H/.local/bin" "$S/bin"
+    mkdir -p "$DATA" "$REPO/target/release" "$S/agm" "$H/.local/bin" "$S/bin"
     ln -sf "$AGM_E2E_HERDR" "$H/.local/bin/herdr"
-    [ -n "${AGM_E2E_RUST_DB_RS:-}" ] && cp "$AGM_E2E_RUST_DB_RS" "$REPO/crates/am-base/src/db.rs"
-    [ -n "${AGM_E2E_RUST_BIN:-}" ] && cp -L "$AGM_E2E_RUST_BIN" "$REPO/target/release/agents-managerd"
     cp -L "$AGM_E2E_GO_BIN" "$REPO/target/release/agents-managerd-go"
     printf "[server]\nlisten = '127.0.0.1:%s'\nherdr_session = '%s'\nexternal_access = false\n" "$PORT" "$SESS" > "$DATA/config.toml"
     cat > "$S/bin/herdr" <<WRAP
@@ -146,7 +143,7 @@ WRAP
     export SYSTEMD_RUN_BIN="$S/bin/systemd-run" HERDR_BIN="$S/bin/herdr" AGM_OPS_PLATFORM=linux
     export SWAP_CAP_CMD="$BIN/cap" SWAP_SKIP_PROBE=1 SWAP_SETTLE_SECS=0 SWAP_WINDOW_TRIES=1 SWAP_WINDOW_WAIT_SECS=0
     export SWAP_PROBE_SETTLE_TRIES=1 SWAP_PROBE_SETTLE_WAIT_SECS=0 STUB_HEALTH_RC=0
-    export AM_RUST_BIN="$REPO/target/release/agents-managerd" AM_GO_BIN="$REPO/target/release/agents-managerd-go"
+    export AM_GO_BIN="$REPO/target/release/agents-managerd-go"
     export AM_GO_LIVE_ARGS="--live --port $PORT --data-dir $DATA"
     unset AM_DATA_DIR AM_DAEMON_ENGINE SWAP_NEWBIN
     export DAEMON_ENGINE_WAIT_SECS=60
@@ -163,9 +160,7 @@ herdr_server_stop() {
 }
 
 start_engine() {
-    local eng="$1" extra=()
-    if [ "$eng" = go ]; then extra=(--live-args "$AM_GO_LIVE_ARGS"); fi
-    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-start.py" --engine "$eng" --data-dir "$DATA" --bin "$([ "$eng" = go ] && echo "$AM_GO_BIN" || echo "$AM_RUST_BIN")" "${extra[@]}" "$REPO" "$DAEMON_LOG"
+    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-start.py" --engine go --data-dir "$DATA" --bin "$AM_GO_BIN" --live-args "$AM_GO_LIVE_ARGS" "$REPO" "$DAEMON_LOG"
     wait_port
 }
 
@@ -185,7 +180,6 @@ live_engine() {
         e=$(readlink "/proc/$p/exe" 2>/dev/null)
         case "$e" in
             "${REPO}/target/release/agents-managerd-go" | "${REPO}/target/release/agents-managerd-go (deleted)") found=go ;;
-            "${REPO}/target/release/agents-managerd") found=rust ;;
         esac
     done
     echo "$found"
@@ -240,133 +234,20 @@ print("downtime %s: %.0f ms（最長一段無回應；失敗取樣 %d 次，成�
 ' "$PROBE_FILE" "$1" | tee -a "$TMP/downtime.txt"
 }
 
-test_swap() {
-    new_scenario swap-ok
-    cp "$AM_RUST_BIN" "$S/old-rust"
-    local old_hash
-    old_hash=$(shasum -a 256 "$AM_RUST_BIN" | cut -c1-16)
-    start_engine rust || { bad "Rust 起不來"; return; }
-    check_eq "起始：Rust 在跑" rust "$(live_engine)"
-    probe_start swap
-    local sha
-    sha=$(git -C "$AGM_E2E_CHECKOUT" rev-parse HEAD)
-    local rc
-    local old_sha
-    old_sha=$(git -C "$AGM_E2E_CHECKOUT" rev-parse 9cba06c519dff52773ed8cce213fe2d05b8b934b 2>/dev/null || echo "$AGM_E2E_OLD_SHA")
-    rc=$(cd "$S" && bash "$HERE/daemon-swap.sh" --sha "$sha" --old "$old_sha" --old-hash "$old_hash" --owner e2e --checkout "$AGM_E2E_CHECKOUT" --approval ap-e2e --engine go >"$S/swap.out" 2>&1; echo $?)
-    probe_stop "換版成功（Rust→Go）"
-    check_eq "Rust→Go 換版 rc=0" 0 "$rc"
-    check_eq "換版後 Go 在跑" go "$(live_engine)"
-    check_eq "選擇檔是 go" go "$(cat "$DATA/daemon.engine" 2>/dev/null)"
-    check "換版日誌寫 DONE" "DONE" "$S/swap.out"
-    check_eq ".built 寫入這次的 sha" "${sha:0:8}" "$(cat "$S/agm/daemon-update.built" 2>/dev/null)"
-    curl -s -m 3 "http://127.0.0.1:${PORT}/api/healthz" >/dev/null && ok "換版後 healthz 可達" || bad "換版後 healthz 不可達"
-}
 
 check() {
     if grep -q -- "$2" "$3" 2>/dev/null; then ok "$1"; else bad "$1（找不到 '$2'）"; fi
 }
 
-test_health_fail() {
-    new_scenario swap-health
-    local old_hash old_sha rc
-    old_hash=$(shasum -a 256 "$AM_RUST_BIN" | cut -c1-16)
-    cp -p "$AM_RUST_BIN" "$S/before.rust"
-    start_engine rust || { bad "Rust 起不來"; return; }
-    old_sha=$(git -C "$AGM_E2E_CHECKOUT" rev-parse 9cba06c519dff52773ed8cce213fe2d05b8b934b)
-    local sha
-    sha=$(git -C "$AGM_E2E_CHECKOUT" rev-parse HEAD)
-    probe_start health
-    export STUB_HEALTH_RC=1
-    rc=$(cd "$S" && bash "$HERE/daemon-swap.sh" --sha "$sha" --old "$old_sha" --old-hash "$old_hash" --owner e2e --checkout "$AGM_E2E_CHECKOUT" --approval ap-e2e --engine go >"$S/swap.out" 2>&1; echo $?)
-    export STUB_HEALTH_RC=0
-    probe_stop "自動退回（health 失敗）"
-    if [ "$rc" != 0 ]; then ok "Go 健康檢查失敗：換版回報失敗（rc=${rc}）"; else bad "Go 健康檢查失敗卻 rc=0"; fi
-    check "log 寫明 health 失敗並退回" "ROLLBACK requested: health 失敗" "$S/swap.out"
-    check_eq "退回後 Rust 在跑" rust "$(live_engine)"
-    check_cmp "退回後 Rust 執行檔逐位元組與換版前相同" "$S/before.rust" "$AM_RUST_BIN"
-    curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/session" | grep -q '^2' && ok "退回後 /api/session 可達" || bad "退回後 /api/session 不可達"
-}
 
-test_swap_manual() {
-    test_swap
-    local rc
-    probe_start manual
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
-    probe_stop "手動退回（rollback-rust）"
-    check_eq "換版後手動 rollback-rust 放行（rc=0）" 0 "$rc"
-    check_eq "手動退回後 Rust 在跑" rust "$(live_engine)"
-    check_eq "手動退回後選擇檔是 rust" rust "$(cat "$DATA/daemon.engine" 2>/dev/null)"
-    check_cmp "手動退回後 Rust 執行檔逐位元組與換版前相同" "$S/old-rust" "$AM_RUST_BIN"
-}
 
-test_engine_mv() {
-    new_scenario engine-mv
-    printf 'go\n' > "$DATA/daemon.engine"
-    start_engine go || { bad "Go 起不來"; return; }
-    check_eq "起始：Go 在跑（daemon-start 依選擇檔）" go "$(live_engine)"
-    local gp
-    gp=$(live_pid "$AM_GO_BIN")
-    mv "$AM_GO_BIN" "$AM_GO_BIN.prev-0000e2e-20261212-000000-e2e"
-    cp -L "$AGM_E2E_GO_BIN" "$AM_GO_BIN"
-    check_eq "執行中的 Go 檔已改名成 .prev-*（/proc exe 跟著改名）" "$AM_GO_BIN.prev-0000e2e-20261212-000000-e2e" "$(readlink "/proc/$gp/exe")"
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
-    check_eq "改名後 rollback-rust 仍放行（rc=0）" 0 "$rc"
-    check_eq "退回後 Rust 在跑" rust "$(live_engine)"
-    check_eq "選擇檔已是 rust" rust "$(cat "$DATA/daemon.engine")"
-    kill -0 "$gp" 2>/dev/null && bad "改名後的 Go 行程沒有被停" || ok "改名後的 Go 行程已停"
-}
 
-test_engine_stuck() {
-    new_scenario engine-stuck
-    printf 'go\n' > "$DATA/daemon.engine"
-    cp -L "$(command -v python3)" "$AM_GO_BIN"
-    cat > "$S/stuck.py" <<PY
-import fcntl, os, time
-lock = open("$DATA/daemon.lock", "a+")
-fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-while True:
-    time.sleep(1000)
-PY
-    AM_GO_LIVE_ARGS="-I $S/stuck.py" start_engine go >/dev/null 2>&1
-    sleep 2
-    local sp
-    sp=$(live_pid "$AM_GO_BIN")
-    if [ -n "$sp" ] && ! curl -s -m 2 -o /dev/null "http://127.0.0.1:${PORT}/api/session"; then ok "卡住的 Go：持鎖、不監聽"; else bad "卡住的 Go 沒有就位（pid=${sp}）"; fi
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
-    check_eq "卡住不監聽時 rollback-rust 放行（rc=0）" 0 "$rc"
-    check_eq "退回後 Rust 在跑" rust "$(live_engine)"
-    kill -0 "$sp" 2>/dev/null && bad "卡住的 Go 沒有被停" || ok "卡住的 Go 已停"
-}
 
-test_engine_slowstop() {
-    new_scenario engine-slowstop
-    printf 'go\n' > "$DATA/daemon.engine"
-    cp -L "$(command -v python3)" "$AM_GO_BIN"
-    cat > "$S/slow.py" <<PY
-import fcntl, signal, time
-signal.signal(signal.SIGTERM, signal.SIG_IGN)
-lock = open("$DATA/daemon.lock", "a+")
-fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-open("$S/slow.started", "w").close()
-time.sleep(40)
-open("$S/slow.clean", "w").close()
-PY
-    PATH="${AM_CANARY_DIR:+$AM_CANARY_DIR:}$PATH" python3 "$HERE/daemon-start.py" --engine go --data-dir "$DATA" --bin "$AM_GO_BIN" --live-args "-I $S/slow.py" "$REPO" "$DAEMON_LOG" >/dev/null 2>&1
-    sleep 2
-    local sp rc
-    sp=$(live_pid "$AM_GO_BIN")
-    [ -n "$sp" ] && [ -e "$S/slow.started" ] && ok "卡住的 Go：無視 SIGTERM、持鎖" || bad "無視 SIGTERM 的 Go 沒有就位（pid=${sp}）"
-    rc=$(bash "$HERE/daemon-engine.sh" rollback-rust --repo "$REPO" --data-dir "$DATA" --port "$PORT" --log "$DAEMON_LOG" --wait 60 >"$S/engine.out" 2>&1; echo $?)
-    check_eq "等 60 秒內自己結束的 Go：rollback-rust 放行（rc=0）" 0 "$rc"
-    [ -e "$S/slow.clean" ] && ok "Go 自己結束（沒有被 KILL 在 30 秒時砍掉）" || bad "Go 被提前 KILL（結束標記不存在）"
-    check_eq "退回後 Rust 在跑" rust "$(live_engine)"
-}
 
 test_boot() {
     new_scenario boot
     local BOOT_ENV=(env AGM_REPO="$REPO" AM_DATA_DIR="$DATA" AM_PORT_CHECK="$PORT" AGM_START_PY="$HERE/daemon-start.py"
-        AM_GO_BIN="$AM_GO_BIN" AM_GO_LIVE_ARGS="$AM_GO_LIVE_ARGS" AM_RUST_BIN="$AM_RUST_BIN" DAEMON_LOG="$DAEMON_LOG"
+        AM_GO_BIN="$AM_GO_BIN" AM_GO_LIVE_ARGS="$AM_GO_LIVE_ARGS" DAEMON_LOG="$DAEMON_LOG"
         DAEMON_BOOT_LOG="$S/boot.log" DAEMON_BOOT_WAIT_SECS=60 AGM_BIN="$BIN/agm" SYSTEMD_RUN_BIN="$S/bin/systemd-run" CURL_BIN=curl)
     printf 'go\n' > "$DATA/daemon.engine"
     "${BOOT_ENV[@]}" bash "$HERE/daemon-boot.sh" >"$S/boot1.out" 2>&1
@@ -377,7 +258,7 @@ test_boot() {
     sleep 3
     printf 'rust\n' > "$DATA/daemon.engine"
     "${BOOT_ENV[@]}" bash "$HERE/daemon-boot.sh" >"$S/boot2.out" 2>&1
-    check_eq "選擇檔 rust：開機起的是 Rust" rust "$(live_engine)"
+    check_eq "舊選擇檔 rust：開機起的是 Go" go "$(live_engine)"
 }
 
 hash16() { shasum -a 256 "$1" 2>/dev/null | cut -c1-16; }
@@ -600,7 +481,7 @@ test_go_deploy_lock() {
     rm -rf "${AGM_DIR:?}/daemon-update.lock"
 }
 
-for t in ${AGM_E2E_TESTS:-swap_manual health_fail engine_mv engine_stuck engine_slowstop boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}; do
+for t in ${AGM_E2E_TESTS:-boot go_swap go_health_fail go_manual go_copy_fail go_rename_fail go_schema_new go_lease_busy go_broken go_lease_force go_force_held go_deploy_lock}; do
     "test_${t}"
 done
 

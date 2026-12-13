@@ -2836,7 +2836,7 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
 - **多台建置主機與本機執行器（#1956）**：`[build.remote]` 是第一台，`[[build.remote.hosts]]` 照順序接在後面（沒寫的欄位沿用第一台；只支援金鑰／agent；`enabled` 與 `timeout_secs` 整組共用）；只有一台時行為不變。
   `host = "local"` 是本機執行器：同一套守門／共用 target 池／名額／manifest 直接在本機 `sh -c` 跑，不經 ssh 與 rsync-over-ssh，環境跟 ssh 進去一樣乾淨（pane 的 `AM_*` 不帶過去），只在 Linux。
   多台時照順序逐台「試用」：池裡有空的份、名額有空（本機另看 1 分鐘負載 ≤ `max_load`，預設呼叫端的 `CHECK_MAX_LOAD` 或核心數 × 1.25）就直接在那台開工；都忙就排排隊人數最少的那台、同分照設定順序；
-  設錯的那台（缺 user、macOS 上的 `host = "local"` 等）只略過並警告，全部都錯才退回本機；連不上的那台略過並記健康檔（每台一份；名額排到逾時退回本機時，記的是排的那台）。`/api/build-slots` 的 `remote.hosts` 每台一格。預熱（`remote-cargo-prewarm.sh`）照 `remote-cargo --list-hosts` 逐台各帶 `--host` 跑，狀態每台一份。
+  設錯的那台（缺 user、macOS 上的 `host = "local"` 等）只略過並警告，全部都錯才退回本機；連不上的那台略過並記健康檔（每台一份；名額排到逾時退回本機時，記的是排的那台）。`/api/build-slots` 的 `remote.hosts` 每台一格。
 - **本機原生 cargo 與同機熱池共用名額（`AGM_RUST_ENGINE=cargo` 等會落到本機的指令）**：`[build.remote]` 指到這台（`host` 為 `local`／`127.0.0.1`／`localhost`）時，熱池的名額就是 `$HOME/<remote_root>/.slots/<n>`（`n` 在 1..`max_concurrent`，守門拿 flock、整段編譯持有）。名額回應（`POST /api/build-slots/acquire` 的 `granted:true`）額外帶 `local_slot_dir`／`local_slot_max`，shim 在起本機 cargo 之前，先在同一組 `<n>` 拿一顆 flock（fd 7，跟著 exec 鏈傳給守衛與 cargo），全滿就每 2 秒再試並印「排隊」訊息；cargo 結束（或被砍、shim 被殺）fd 全關，名額即放。因此同機的熱池與本機原生 cargo 合計同時最多 `max_concurrent` 個編譯，不會各自再編一份。`max_concurrent = 0`（自動）時沿用 `[build] max_concurrent`。不指到這台的熱池、或舊 daemon（回應沒有這兩個欄位）不加這一道，仍只受本機 `[build] max_concurrent` 管。`engine=cargo` 的語意不變（不經遠端池、不 offload），只多了名額。
 - **轉到外部編譯主機的指令不佔本機名額（issue #155，使用者 2026-09-19 決定）**：本機名額管的是本機的 RAM／CPU。`check`／`test`／`clippy`
   （#104 的 verification 三個）在 pane 有 `AM_DAEMON_EXE`／`AM_CONFIG_PATH` 時，shim **先**叫 `remote-cargo` helper，
@@ -2866,21 +2866,6 @@ rustup 換位置或遠端主機上反而是錯的——讓 shim 每次在 pane �
   測試行程照樣看不到它。改 `check`／`test`／`clippy` 前後的環境時不能拿掉 `AM_DAEMON_EXE`／`AM_CONFIG_PATH`——`cargo_shim.rs` 的
   `the_check_script_env_still_offloads_without_leaking_the_data_dir` 拿 `check.sh` 實際那一行去跑 shim，把兩邊綁在一起。
   daemon 連不上時遠端編譯照樣能跑（它不需要 daemon）。
-- **預熱 r7 的快取（issue #1855）**：`scripts/ops/remote-cargo-prewarm.sh`，由 Linux 的 systemd user timer `com.agm.remote-cargo-prewarm`（每 600 秒）叫一次。origin/main 的 sha 變了，就在專用的 detached worktree（`AGM_PREWARM_WORKTREE`，預設 `<repo>/.claude/worktrees/remote-cargo-prewarm`）依序跑 `agents-managerd remote-cargo … -- …`：`check -p agents-managerd --all-targets --locked`、`test -p agents-managerd --no-run --locked`、`test -p xtask --no-run --locked`、以及每個 `crates/*` 的 `test -p <包> --no-run --locked`。目標集合與逐包 `-p` 跟 `scripts/check.sh` 的 daemon／xtask／crates 測試一致；**不含 desktop**（它的 build script 要打包流程放進來的 sidecar），clippy 不預熱。同時只一輪（flock）。
-  - **專用 worktree 必須是腳本自己建的**：gitdir 裡有 marker（`.git/worktrees/<名>/agm-remote-cargo-prewarm`，不進工作樹）、同一個 git common dir、detached、乾淨。任一條不符就記 log 拒絕、**不碰它**（同名的既有 worktree 可能有人的 WIP）。新建時才會 `worktree add`；已存在且通過檢查才 checkout 到新 sha。
-  - **成功與失敗分開記**：成功的 sha 記在 `~/.cache/agents-manager/remote-cargo-prewarm.sha`，同一個 sha 只預熱一次。暫時失敗（helper 124 逾時、或 128 以上的訊號中斷）記在 `…sha.retry`（`sha 次數 還要跳過的輪數`）：同一個 sha 最多 3 次，第 2、3 次之間各隔一輪（退避），用完放棄，等下一版 main。其他 cargo 失敗（例如編譯錯）直接放棄那個 sha、不重試。換了 sha 重試記錄就從頭算。
-  - helper 回 125（沒啟用／連不上）、75（r7 名額滿）、126（設定錯）只跳過、不記次數、下一輪再試，**絕不在本機跑**（那會佔本機名額）。
-  - **首次啟用（手動）**：`ops-install` 不會裝這支腳本與 timer（dry-run 實測 `not-installed bin/remote-cargo-prewarm.sh`：新檔要手動第一次裝，`systemd/` 的 unit 也一律跳過）。在 repo 根目錄做一次：
-    ```sh
-    AGM_DIR="$HOME/.config/agents-manager/supervisor/AGM"
-    mkdir -p "$AGM_DIR/bin" "$HOME/.config/systemd/user"
-    install -m 755 scripts/ops/remote-cargo-prewarm.sh "$AGM_DIR/bin/remote-cargo-prewarm.sh"
-    cp scripts/ops/systemd/com.agm.remote-cargo-prewarm.{service,timer} "$HOME/.config/systemd/user/"
-    systemctl --user daemon-reload
-    systemctl --user enable --now com.agm.remote-cargo-prewarm.timer
-    ```
-    service 的 `ExecStart` 指向 `$AGM_DIR/bin/remote-cargo-prewarm.sh`，所以腳本要先放到那裡；之後 repo 的腳本改了，同一行 `install` 再跑一次即可（`ops-install` 之後會照對照表換已裝的檔，但 unit 仍要手動）。**停用**：`systemctl --user disable --now com.agm.remote-cargo-prewarm.timer`（要移除 unit 再 `rm` 兩個檔並 `daemon-reload`）。
-  - **快取是依 repo 分的（issue #1856）**：遠端目錄 hash＝`fnv1a64(git common dir 的本機路徑)`（`remote_cargo.rs` 的 `cache_hash`），同一個 repo 的主樹、預熱用的 detached worktree 與所有 child worktree 共用同一份 `shared/`，所以預熱熱的快取，新 child 從新 main 開工就吃得到。來源每次仍由 rsync 同步成該次 cwd 的樣子（`--delete` 與 manifest 處理差異），共用的是 `target/`。預熱只熱 `shared/` 那一份；child 同時編時各拿池裡一份（`shared-<N>`，第一次從熱的那份複製），整池都忙才排隊，等太久的呼叫改用獨立 `job-*` 冷編譯（#1956）。
 - `CARGO_BUILD_JOBS` 由 daemon 的 acquire 回應決定（`build.cargo_jobs`，預設 2），不吃 cargo 自己抓核心數的預設值。
 - **測試執行緒跟著名額走（issue #813、#1711）**：名額罩住整個測試執行階段（cargo 退出才放），但 `CARGO_BUILD_JOBS` 只限 rustc；測試 runner 預設依 CPU 數平行，
   多個名額可能因此把整台機器壓滿。`test`／`t` 在呼叫端沒設 `RUST_TEST_THREADS` 時，shim 注入 acquire 回應的 `test_threads`（`build.test_threads`，預設 8；
@@ -5152,12 +5137,10 @@ AG Man 搬到 Linux 主機（#675）後，`com.agm.*` 例行 job 由 systemd use
 - **herdr server 也交給 systemd**：`scripts/ops/systemd/herdr@.service`（不是排程、沒有 .timer），daemon 要起 session 時
   `systemctl --user start herdr@<session>.service`，只有 systemd 一個看管者；細節與退回條件見 §19。只 enable `herdr@agents-manager`（開機起 daemon 用的 session，#858），其他 session 仍由 daemon 決定何時起。
 - **開機自己起 daemon**（issue #858）：`com.agm.daemon-boot.service`（oneshot、`WantedBy=default.target`、需 `loginctl enable-linger`）跑 `bin/daemon-boot.sh`：
-  `127.0.0.1:7788/api/session` 已有回應（2xx／401）就直接結束；否則照 `daemon-swap.sh` 的 `start()` 用 `systemd-run --user --collect -p Type=forking -p KillMode=process` 跑 `daemon-start.py`（優先同目錄，缺少時退回 repo 版，依資料目錄的 daemon.engine 選擇引擎），最多等 60 秒（`DAEMON_BOOT_WAIT_SECS`）。
+  `127.0.0.1:7788/api/session` 已有回應（2xx／401）就直接結束；否則照 `daemon-swap.sh` 的 `start()` 用 `systemd-run --user --collect -p Type=forking -p KillMode=process` 跑 `daemon-start.py`（優先同目錄，缺少時退回 repo 版，舊的 daemon.engine 值 rust 視為 go），最多等 60 秒（`DAEMON_BOOT_WAIT_SECS`）。
   binary 不在、`daemon-start.py` 找不到、起不來分別 `ops-alert --source daemon-boot --reason binary_missing｜start_script_missing｜boot_start_failed`。重複啟動無害：daemon 自己有 `daemon.lock` 獨佔鎖。沒有 launchd 對應檔（manifest 標 `linux`）。
 - **browser-gc 排程也有 Linux 版**：`com.agm.browser-gc.service`／`.timer` 每 1800 秒執行 `browser_gc_linux.py`，只回收本使用者的孤兒 headless Chrome（父程序是 pid 1 或自己的 `systemd --user`——Linux user session 的 subreaper，孤兒掛在它底下而不是 pid 1；至少 2 分鐘、CDP 狀態可查且無連線）與安全標記的舊 `/tmp/am-*` profile，再跑 `pane-gc`。`ss` 不存在或查詢錯誤時保留程序。Linux worker 不啟動 browser-gc bot、不派 ego-browser task；圖形瀏覽器／OB worker 依 #718 暫不實作。macOS 的 `browser-gc-kick.sh`、task 與 plist 仍只裝在 `darwin`。
-- **編譯快取回收**（issue #835，Linux 才有）：`com.agm.disk-gc.timer`（開機後 10 分鐘、之後每小時）跑 `bin/disk-gc.sh`：刪 `~/.cache/agents-manager/remote-cargo/*` 超過 7 天且沒人用的頂層目錄（不論 `build.remote` 開關）、
-  熱池 `remote-cargo/*/shared*/target/*/incremental/*` 的 crate 層目錄整棵（目錄與底下所有東西）超過 6 小時沒動且沒人在用才刪（`DISK_GC_POOL_INCREMENTAL_HOURS`；熱池本身與 `deps/` 不動）、
-  主樹與各 worktree 的 `target/*/incremental/*` 超過 2 天的子目錄、各 worktree（不含主樹）`.fingerprint` 超過 7 天沒動的整個 `target/`；ubuntu-ci 的 `ci/repo/target` 超過 25G、`deploy-checkout/target` 超過 15G（`DISK_GC_CI_TARGET_MB`／`DISK_GC_DEPLOY_TARGET_MB`）時，只在拿得到該建置的鎖（CI 的 `ci/lock` flock；部署的 `daemon-update.lock.guard` flock 加上自己建的 `daemon-update.lock/`）且 `target/` 沒有行程在用時，先刪 `target/*/incremental`、仍超過刪整個 `target/`，log 一行前後大小與原因；之後 `$HOME` 磁碟使用率 ≥ 85% 或剩餘 < 20 GB 就 `ops-alert --source disk-gc --reason disk_low`。
+- **編譯快取回收**（issue #835，Linux 才有）：`com.agm.disk-gc.timer`（開機後 10 分鐘、之後每小時）跑 `bin/disk-gc.sh`：主樹與各 worktree 的 `target/*/incremental/*` 超過 2 天的子目錄、各 worktree（不含主樹）`.fingerprint` 超過 7 天沒動的整個 `target/`；ubuntu-ci 的 `ci/repo/target` 超過 25G、`deploy-checkout/target` 超過 15G（`DISK_GC_CI_TARGET_MB`／`DISK_GC_DEPLOY_TARGET_MB`）時，只在拿得到該建置的鎖（CI 的 `ci/lock` flock；部署的 `daemon-update.lock.guard` flock 加上自己建的 `daemon-update.lock/`）且 `target/` 沒有行程在用時，先刪 `target/*/incremental`、仍超過刪整個 `target/`，log 一行前後大小與原因；之後 `$HOME` 磁碟使用率 ≥ 85% 或剩餘 < 20 GB 就 `ops-alert --source disk-gc --reason disk_low`。
   只刪明確路徑，路徑含 `..`／symlink／實際位置不符就整步放棄；worktree 有行程 cwd、`target/` 有行程開檔、或讀不到 `/proc` 就不動。沒有 launchd 對應檔。
 - **對照表依平台選組**：`install-manifest.tsv` 可選第三欄 `darwin`／`linux`；`agm ops-sync --check` 只比這台平台的列，另一邊的放進 `skipped`。
   排程列必須標對（`LaunchAgents/…`＝`darwin`、`systemd/…`＝`linux`），否則 `bad_manifest`。Linux 上掃 `~/.config/systemd/user/com.agm.*` 找沒版控的 unit（`extra`），
@@ -5704,8 +5687,8 @@ incident 以資源為單位持久化（`supervisor_incidents`，`(kind, resource
 - `config.toml` 與 `persona.md` 是從持久版產生的副本；改人設走 `PUT /api/supervisor/persona`（可帶 `expected_version` 樂觀鎖）。
 - **已載入版不可觀測**：daemon 只在啟動 CLI 時傳 persona，看不到 session 現在握著什麼。`loaded.status` 只有 `unknown`／`stale`／`unverified`，沒有 `verified`；
   `needs_restart=false` 只代表不是舊 session。
-- **建置依賴**：`GET /api/supervisor/build-inputs` 列出會進 binary 的路徑（含 `include_str!` 的 `docs/goals/agm-supervisor-persona.md` 與 `scripts/agm.py`）；這些改了 binary 就落後，
-  但何時重建、何時重啟由 AGM 分開判斷。清單與實際 `include_str!` 由測試綁住（`every_embedded_file_is_declared_as_a_build_input`）。
+- **建置依賴**：`GET /api/supervisor/build-inputs` 列出會進 binary 的路徑（含嵌入的 `docs/goals/agm-supervisor-persona.md` 與 `scripts/agm.py`）；這些改了 binary 就落後，
+  但何時重建、何時重啟由 AGM 分開判斷。清單與實際嵌入路徑由測試綁住（`every_embedded_file_is_declared_as_a_build_input`）。
 
 ### 18.12 手機 Remote Control 已移除（使用者 2026-10-12，issue #1477）
 

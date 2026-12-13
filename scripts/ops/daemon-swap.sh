@@ -87,13 +87,14 @@ STAGE=""
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 validate_engine() {
     case "$1" in
-        rust | go) printf '%s\n' "$1" ;;
-        *) log "ABORT: 無效的 daemon 引擎 '${1}'（只能是 rust 或 go）"; exit 2 ;;
+        go) printf '%s\n' "$1" ;;
+        *) log "ABORT: 無效的 daemon 引擎 '${1}'（只能是 go）"; exit 2 ;;
     esac
 }
 SELECTOR_FILE="$AM_DATA/daemon.engine"
 read_selector_engine() {
     if [ -n "${AM_DAEMON_ENGINE:-}" ]; then
+        if [ "$AM_DAEMON_ENGINE" = rust ]; then printf 'go\n'; return; fi
         validate_engine "$AM_DAEMON_ENGINE"
         return
     fi
@@ -106,11 +107,12 @@ read_selector_engine() {
         local raw
         raw=$(tr -d '[:space:]' < "$SELECTOR_FILE" 2>/dev/null || true)
         if [ -n "$raw" ]; then
+            if [ "$raw" = rust ]; then printf 'go\n'; return; fi
             validate_engine "$raw"
             return
         fi
     fi
-    printf 'rust\n'
+    printf 'go\n'
 }
 if [ -n "$ENGINE" ]; then
     TARGET_ENGINE=$(validate_engine "$ENGINE")
@@ -125,10 +127,7 @@ else
 fi
 ACTIVE_ENGINE="$TARGET_ENGINE"
 engine_bin_path() {
-    case "$1" in
-        go) printf '%s\n' "${AM_GO_BIN:-target/release/agents-managerd-go}" ;;
-        *) printf '%s\n' "${AM_RUST_BIN:-target/release/agents-managerd}" ;;
-    esac
+    printf '%s\n' "${AM_GO_BIN:-target/release/agents-managerd-go}"
 }
 OLD_DEST=$(engine_bin_path "$OLD_ENGINE")
 DEST=$(engine_bin_path "$TARGET_ENGINE")
@@ -401,10 +400,7 @@ escape_ere() {
     printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
 }
 daemon_pid_pattern() {
-    local pat='^\./target/release/agents-managerd( serve|-go( .*)?)$'
-    if [ -n "${AM_RUST_BIN:-}" ]; then
-        pat="${pat}|^$(escape_ere "${AM_RUST_BIN}") serve$"
-    fi
+    local pat='^\./target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
     if [ -n "${AM_GO_BIN:-}" ]; then
         pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
     fi
@@ -417,7 +413,7 @@ stop_daemon() {
     [ -n "$pid" ] || return 0
     dg_verify "$pid" "$AM_DATA" "$PORT" "$DG_EXPLICIT_DATA" "$DG_EXPLICIT_PORT" \
         "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
-        ${AM_RUST_BIN:+"$AM_RUST_BIN"} ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
+        ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
     while [ $j -lt ${DAEMON_STOP_WAIT_SECS:-60} ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1
@@ -524,10 +520,8 @@ PY
 
 if [ -n "${SWAP_NEWBIN:-}" ]; then
     NEWBIN="$SWAP_NEWBIN"
-elif [ "$TARGET_ENGINE" = go ]; then
-    NEWBIN="$CHECKOUT/target/release/agents-managerd-go"
 else
-    NEWBIN="$CHECKOUT/target/release/agents-managerd"
+    NEWBIN="$CHECKOUT/target/release/agents-managerd-go"
 fi
 SHORT=$(echo "$SHA" | cut -c1-8)
 
@@ -575,21 +569,12 @@ GOT=$(hash16 "$BAK")
 log "rollback binary $BAK verified ($OLDHASH)"
 
 EXP_UV=""
-if [ "$TARGET_ENGINE" = go ] && [ -f "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" ]; then
+if [ -f "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" ]; then
     EXP_UV=$("$PYTHON" - "$CHECKOUT/godaemon/internal/schemaguard/pinned_gen.go" <<'PY'
 import re, sys
 src = open(sys.argv[1]).read()
 m = re.search(r"PinnedVersion\s+int64\s*=\s*(\d+)", src)
 print(m.group(1) if m else "")
-PY
-)
-fi
-if [ -z "$EXP_UV" ]; then
-    EXP_UV=$("$PYTHON" - "$CHECKOUT/crates/am-base/src/db.rs" <<'PY'
-import re, sys
-src = open(sys.argv[1]).read()
-m = re.search(r"SCHEMA_HISTORY[^=]*=\s*&?\s*\[(.*?)^\];", src, re.S | re.M)  # 結尾只認單獨成行的 `];`（#1459）
-print(max(int(n) for n in re.findall(r"\(\s*(\d+)\s*,", m.group(1))) if m else "")
 PY
 )
 fi
@@ -604,8 +589,8 @@ if [ "$PRE_UV" -gt "$EXP_UV" ]; then
     log "ABORT: DB 的 schema 版本 $PRE_UV 比要換上的 binary 認得的 $EXP_UV 還新（要換上的 $SHA 比線上舊，或線上已經往前修過）——這顆 binary 會被版本閘擋下，不換"
     exit 3
 fi
-if [ "$TARGET_ENGINE" = go ] && [ "$PRE_UV" -ne "$EXP_UV" ]; then
-    log "ABORT: Go 版不跑 migrate，DB 的 schema 版本 $PRE_UV 必須等於 Go 認得的 ${EXP_UV}（請先用 Rust daemon 升到 ${EXP_UV}）"
+if [ "$PRE_UV" -ne "$EXP_UV" ]; then
+    log "ABORT: Go 版不跑 migrate，DB 的 schema 版本 $PRE_UV 必須等於 Go 認得的 ${EXP_UV}"
     exit 3
 fi
 BUMPED=no; [ "$EXP_UV" != "$PRE_UV" ] && BUMPED=yes
@@ -825,13 +810,9 @@ start() {
     local eng="${1:-$ACTIVE_ENGINE}"
     L="am-daemon-swap-$$"
     local start_cmd=("$START_PY")
-    if [ "$eng" = go ]; then
-        start_cmd+=(--engine go --data-dir "$AM_DATA")
-        [ -n "${AM_GO_BIN:-}" ] && start_cmd+=(--bin "$AM_GO_BIN")
-        [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_cmd+=(--live-args "$AM_GO_LIVE_ARGS")
-    elif [ -n "${AM_RUST_BIN:-}" ]; then
-        start_cmd+=(--engine rust --data-dir "$AM_DATA" --bin "$AM_RUST_BIN")
-    fi
+    start_cmd+=(--engine go --data-dir "$AM_DATA")
+    [ -n "${AM_GO_BIN:-}" ] && start_cmd+=(--bin "$AM_GO_BIN")
+    [ -n "${AM_GO_LIVE_ARGS:-}" ] && start_cmd+=(--live-args "$AM_GO_LIVE_ARGS")
     start_cmd+=("$AGM_REPO" "$DLOG")
     if [ "$PLATFORM" = linux ]; then
         START_N=$((START_N + 1))

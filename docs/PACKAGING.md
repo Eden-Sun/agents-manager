@@ -1,6 +1,6 @@
 # 打包與安裝
 
-正式打包使用原生 Cargo／rustc 的 release 產物；本專案的 Blaze 開發入口不接管 release／跨目標建置。開發迭代與切換方式見 [BUILD-CACHE.md](BUILD-CACHE.md)。
+正式打包的 daemon 是 Go release 產物（`scripts/ops/go-daemon-build.sh`）；桌面版 `.dmg` 內的 Tauri 殼與 sidecar 仍是 Rust，見下方桌面版章節；本專案的 Blaze 開發入口不接管 release／跨目標建置。開發迭代與切換方式見 [BUILD-CACHE.md](BUILD-CACHE.md)。
 
 ## GitHub Release（Linux、macOS、Windows）
 
