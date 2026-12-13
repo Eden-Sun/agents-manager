@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type composerFrame struct {
@@ -114,7 +115,7 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		if !ok1 || !ok2 {
 			return composerFrame{}, false
 		}
-	case kind == "claude" || kind == "agy":
+	case (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy":
 		top, bottom = -1, -1
 		for i := marker - 1; i >= 0; i-- {
 			if isRule(plain[i]) {
@@ -161,7 +162,7 @@ func frameOf(kind, text string) (composerFrame, bool) {
 		glyph = '›'
 	case "agy":
 		glyph = '>'
-	case "claude", "grok":
+	case "claude", kinds.MuseClaude, "grok":
 		glyph = '❯'
 	default:
 		return composerFrame{}, false

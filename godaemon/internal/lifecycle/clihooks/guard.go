@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/killguard"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
@@ -40,7 +41,7 @@ func (g RemoteGuard) Signature(bot db.Bot, p setup.RemoteHookPaths, timeZone str
 	root, guard := p.KillGuard[:i], setup.RemoteKillGuardCmd(p.KillGuard, bot.Kind)
 	var pre any
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		pre = setup.RemoteClaudePreToolUse(p, bot, timeZone)
 	case "grok":
 		v, ok := preToolUse(GrokHooksMergedRemote(nil, root+"/"+setup.GrokDispatchSH, guard), "hooks")

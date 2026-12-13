@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -102,7 +103,7 @@ func StarterOriginAt(ctx context.Context, files ports.LocalFS, path string) (Ori
 }
 
 func StartedByCLI(ctx context.Context, files ports.LocalFS, roots Roots, kind, path string) bool {
-	if kind != "claude" || path == "" || !LocalAllowedFor(ctx, files, roots, path) {
+	if (kind != "claude" && kind != kinds.MuseClaude) || path == "" || !LocalAllowedFor(ctx, files, roots, path) {
 		return false
 	}
 	o, ok := StarterOriginAt(ctx, files, path)

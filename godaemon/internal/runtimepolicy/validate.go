@@ -1,6 +1,7 @@
 package runtimepolicy
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -22,7 +23,7 @@ const (
 
 func ContextWindow(kind string) uint32 {
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return 1_000_000
 	case "codex":
 		return 400_000
@@ -93,7 +94,7 @@ func ValidateBot(kind, model string, v any) (RuntimeSettings, *ports.LcError) {
 				"error": "bad_request", "reason": "context_out_of_range", "field": "context_tokens", "min": ContextMin, "max": window, "got": *t,
 			}}
 		}
-		if kind == "claude" && *t > ClaudeBaseWindow && trimmedEmpty(model) {
+		if kinds.Harness(kind) == "claude" && *t > ClaudeBaseWindow && trimmedEmpty(model) {
 			return s, badPolicy("context_tokens", "a claude context above 200000 needs a model")
 		}
 	}

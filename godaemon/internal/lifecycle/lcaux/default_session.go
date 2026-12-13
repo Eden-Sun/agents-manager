@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -668,7 +669,7 @@ func syncOneAgent(
 			return nil
 		}
 		keepStatus := false
-		if kind == "claude" && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
+		if (kind == "claude" || kind == kinds.MuseClaude) && status == "working" && run.PaneID != nil && *run.PaneID == agent.PaneID && deps.Host != nil {
 			report := deps.Host.ClaudeWorkingReport(ctx, run)
 			keepStatus = report == ClaudeWorkingIdle || report == ClaudeWorkingUnknown
 		}

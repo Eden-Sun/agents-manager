@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"strconv"
 	"strings"
 	"unicode"
@@ -107,7 +108,7 @@ func IsOurFoldedPaste(kind, box, sent string) bool {
 	var n int
 	var ok bool
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		n, ok = foldedClaudeLines(box)
 		ok = ok && n == strings.Count(strings.TrimRightFunc(sent, unicode.IsSpace), "\n")
 	case "codex":

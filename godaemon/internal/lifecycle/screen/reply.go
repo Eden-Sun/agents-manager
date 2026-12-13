@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
@@ -103,7 +104,7 @@ func CleanScreen(kind, text string) (string, bool) {
 	if kind == "muse" {
 		return "", false
 	}
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
 			return "", false
 		}
@@ -111,7 +112,7 @@ func CleanScreen(kind, text string) (string, bool) {
 	if kind == "codex" {
 		text = composer.CodexMainConversation(text)
 	}
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		text = withoutFeedbackSurvey(text)
 	}
 	lines := composer.Lines(text)
@@ -177,12 +178,12 @@ func CleanScreen(kind, text string) (string, bool) {
 			}
 		}
 		var atPrompt bool
-		if kind == "claude" {
+		if (kind == "claude" || kind == kinds.MuseClaude) {
 			atPrompt = strings.HasPrefix(line, "❯")
 		} else {
 			atPrompt = s == "❯" || s == "›" || strings.HasPrefix(s, "❯ ") || strings.HasPrefix(s, "› ")
 		}
-		if atPrompt || (kind == "claude" && (s == "›" || strings.HasPrefix(s, "› "))) {
+		if atPrompt || ((kind == "claude" || kind == kinds.MuseClaude) && (s == "›" || strings.HasPrefix(s, "› "))) {
 			break
 		}
 		if IsNoise(s) || capture.IsActivityShape(s) || (grok && isGrokNoise(s)) {
@@ -251,7 +252,7 @@ func withoutFeedbackSurvey(text string) string {
 var ErrNoClaudeParser = errors.New("screen: claude reply extraction needs the claude capture parser")
 
 func ExtractReply(kind, text string, parser ports.CaptureParser) (string, bool, error) {
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		if _, ok := tuiprompts.ColdResumeChoice(text); ok {
 			return "", false, nil
 		}

@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -93,7 +94,7 @@ func Diagnose(cx Context, first, last Sample, plain string, s Screens) Finding {
 		return found(Working, "activity_changed")
 	}
 	var claude *observed.Evidence
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		e := s.ClaudeIdleEvidence(cx.RunID, plain, cx.KnownJobs)
 		claude = &e
 	}

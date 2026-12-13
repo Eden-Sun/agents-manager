@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -64,14 +65,14 @@ func (s Service) race(point, botID string) {
 
 func clearKeys(kind string) []string {
 	switch kind {
-	case "claude", "codex", "grok":
+	case "claude", kinds.MuseClaude, "codex", "grok":
 		return []string{"ctrl+c"}
 	}
 	return nil
 }
 
 func canSubmit(kind string) bool {
-	return kind == "claude" || kind == "codex" || kind == "grok"
+	return (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex" || kind == "grok"
 }
 
 func Actions(kind string) []string {

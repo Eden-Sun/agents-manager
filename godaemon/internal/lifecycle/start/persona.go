@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
@@ -51,7 +52,7 @@ func StagePersona(ctx context.Context, inst PersonaInstaller, hosts Hosts, ids I
 		return f
 	}
 	switch bot.Kind {
-	case "claude", "grok":
+	case "claude", kinds.MuseClaude, "grok":
 		f := full()
 		if bot.Kind == "grok" {
 			return staged(inst.InstallGrokRules(ctx, bot, project, shimDir, f))

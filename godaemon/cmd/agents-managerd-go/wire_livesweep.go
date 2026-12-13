@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,7 +154,7 @@ func (c *core) observeRunScreen(ctx context.Context, run db.Run, kind, screen st
 		return
 	}
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		c.api.suggest.observer.ObserveSweep(ctx, run, screen, sweepStyled{c, run}, *run.PaneID)
 	case "codex":
 		c.syncCodexRuntime(ctx, run, *run.PaneID, screen)

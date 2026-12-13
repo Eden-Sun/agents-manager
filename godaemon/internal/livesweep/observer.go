@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agylive"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/bgjobsobs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/claudelive"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -40,7 +41,7 @@ func (o *Observer) Observe(ctx context.Context, run db.Run, kind, screen string)
 		o.AgyLive.SyncRuntime(ctx, o.Agy, run.BotID, run.ID, pane, screen)
 	case "claude", "codex":
 		o.observeJobs(ctx, run, kind, screen, pane)
-		if kind == "claude" {
+		if (kind == "claude" || kind == kinds.MuseClaude) {
 			o.Bases.Observe(ctx, o.Claude, run, screen)
 		}
 	}

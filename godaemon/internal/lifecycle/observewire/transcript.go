@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -296,7 +297,7 @@ func (h transcriptHost) HerdrSession(ctx context.Context, run transcript.RunRow)
 		if err != nil || agent == nil {
 			continue
 		}
-		if agent.PaneID != pane || (agent.Kind != "" && agent.Kind != "claude") {
+		if agent.PaneID != pane || (agent.Kind != "" && kinds.Harness(agent.Kind) != "claude") {
 			continue
 		}
 		s := agent.AgentSession

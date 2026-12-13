@@ -5,11 +5,12 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
 func (t *Tracker) Observe(ctx context.Context, client Client, st stamp, turn ports.TurnID, kind, text string) error {
-	if kind != "claude" || Menu(text) || !t.d.Screen.IsScreenBusy(text) || !t.d.Screen.StillBusy(text) {
+	if (kind != "claude" && kind != kinds.MuseClaude) || Menu(text) || !t.d.Screen.IsScreenBusy(text) || !t.d.Screen.StillBusy(text) {
 		return nil
 	}
 	guard, err := t.d.Locks.LockBot(ctx, st.run.BotID)
@@ -61,7 +62,7 @@ func (t *Tracker) Observe(ctx context.Context, client Client, st stamp, turn por
              AND agent_status=? AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
              AND EXISTS(SELECT 1 FROM turns WHERE id=? AND run_id=runs.id AND status='in_flight' AND delivery='ok')`,
 				fresh.ID, fresh.AgentStatus, fresh.AgentStatusSince, st.run.PaneID, st.run.HerdrSession,
 				st.run.NativeSessionID, st.run.TerminalID, st.host, st.generation, fence.HostID, turn)
@@ -157,7 +158,7 @@ func (t *Tracker) Finish(ctx context.Context, run ports.RunID, turn ports.TurnID
              AND agent_status='working' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
              AND EXISTS(SELECT 1 FROM turns WHERE id=? AND run_id=runs.id AND status NOT IN('queued','in_flight'))
              AND NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND status='in_flight')`,
 				run, prior.since, prior.stamp.run.PaneID, prior.stamp.run.HerdrSession, prior.stamp.run.NativeSessionID,

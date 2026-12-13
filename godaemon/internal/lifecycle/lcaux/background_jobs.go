@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -222,7 +223,7 @@ func ParseBackgroundJobs(kind, screen string) uint32 {
 	}
 	bottom := nonEmpty[start:]
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		for i := len(bottom) - 1; i >= 0; i-- {
 			if n, ok := claudeShells(bottom[i]); ok {
 				return n

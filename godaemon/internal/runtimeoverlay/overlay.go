@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
@@ -64,13 +65,13 @@ func Resolve(bot db.Bot, rolePolicy map[string]any, isShareBot bool) (runtimepol
 	role := roleSettings(bot, rolePolicy)
 	eff := runtimepolicy.Merge(ov, role)
 	explicit := eff.ContextTokens != nil
-	if !explicit && (isShareBot || bot.Kind == "claude") {
+	if !explicit && (isShareBot || kinds.Harness(bot.Kind) == "claude") {
 		eff.ContextTokens = runtimepolicy.DefaultContextTokensFor(bot.Kind, isShareBot)
 	}
 	switch {
 	case explicit || isShareBot:
 		return eff, Explicit
-	case bot.Kind == "claude" && eff.ContextTokens != nil:
+	case kinds.Harness(bot.Kind) == "claude" && eff.ContextTokens != nil:
 		return eff, ClaudeDefault
 	}
 	return eff, Off
@@ -88,7 +89,7 @@ func PolicyRevOf(eff runtimepolicy.Effective) (string, error) {
 
 func launchParams(kind, model string, tokens uint32) (string, map[string]string, []string) {
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		if tokens > runtimepolicy.ClaudeBaseWindow && !strings.HasSuffix(model, longContext) {
 			model += longContext
 		}
@@ -118,7 +119,7 @@ func Build(bot db.Bot, eff runtimepolicy.Effective, apply Apply) Overlay {
 		slog.Warn("role policy context not applied: unsupported kind or too small", "bot", bot.Name, "kind", bot.Kind, "ctx", ctx)
 		return out
 	}
-	if bot.Kind == "claude" && ctx > runtimepolicy.ClaudeBaseWindow && model == "" {
+	if kinds.Harness(bot.Kind) == "claude" && ctx > runtimepolicy.ClaudeBaseWindow && model == "" {
 		slog.Warn("role policy context above 200000 needs a model; not applied", "bot", bot.Name)
 		return out
 	}

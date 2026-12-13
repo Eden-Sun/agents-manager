@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
@@ -122,7 +123,7 @@ func (s Services) boxStateTyped(kind, screen, text string) composer.BoxState {
 }
 
 func ClaudeSurveyTakesDigits(kind, text, screen string) bool {
-	return kind == "claude" && text != "" && text[0] >= '0' && text[0] <= '9' && tuiprompts.IsFeedbackSurvey(screen)
+	return (kind == "claude" || kind == kinds.MuseClaude) && text != "" && text[0] >= '0' && text[0] <= '9' && tuiprompts.IsFeedbackSurvey(screen)
 }
 
 func isASCII(s string) bool {
@@ -569,7 +570,7 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 		}
 		seen = screen
 	}
-	if _, cold := tuiprompts.ColdResumeChoice(seen); bot.Kind == "claude" && cold {
+	if _, cold := tuiprompts.ColdResumeChoice(seen); kinds.Harness(bot.Kind) == "claude" && cold {
 		if s.Resume == nil || s.Resume.AcceptIfShown(ctx, run) != nil {
 			return done(unproven(ClaudeResumePendingReason)), nil
 		}
@@ -740,7 +741,7 @@ poll:
 		if err != nil {
 			return Delivered{}, err
 		}
-		if _, cold := tuiprompts.ColdResumeChoice(now); bot.Kind == "claude" && cold {
+		if _, cold := tuiprompts.ColdResumeChoice(now); kinds.Harness(bot.Kind) == "claude" && cold {
 			if s.Resume == nil || s.Resume.AcceptIfShown(ctx, run) != nil {
 				return unproven(ClaudeResumePendingReason), nil
 			}

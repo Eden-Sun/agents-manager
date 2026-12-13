@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -185,7 +186,7 @@ func (b *Bulk) Candidates(ctx context.Context, scope *Scope) ([]Cand, error) {
 			continue
 		}
 		if scope != nil {
-			if bot.Kind != scope.Kind {
+			if bot.Kind != scope.Kind && !(scope.Kind == "claude" && bot.Kind == kinds.MuseClaude) {
 				continue
 			}
 			host, err := b.botHost(ctx, bot.ID)

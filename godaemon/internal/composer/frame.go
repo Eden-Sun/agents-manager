@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,7 +73,7 @@ func composerFrame(kind, text string) (frame, bool) {
 			return f, false
 		}
 		f.top, f.bottom, f.upperEdge, f.lowerEdge = top, bottom, upper, lower
-	case kind == "claude" || kind == "agy":
+	case (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy":
 		top, ok1 := above(rule)
 		bottom, ok2 := below(rule)
 		if !ok1 || !ok2 {
@@ -97,7 +98,7 @@ func composerFrame(kind, text string) (frame, bool) {
 		glyph = '›'
 	case "agy":
 		glyph = '>'
-	case "claude", "grok":
+	case "claude", kinds.MuseClaude, "grok":
 		glyph = '❯'
 	default:
 		return f, false

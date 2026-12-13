@@ -128,7 +128,7 @@ func runtimeModel(t *testing.T, store *db.CoreStore, id string) string {
 	return *r.RuntimeModel
 }
 
-var kinds = map[string]string{"rc": "claude", "rg": "grok", "ra": "agy", "rx": "codex"}
+var botKinds = map[string]string{"rc": "claude", "rg": "grok", "ra": "agy", "rx": "codex"}
 
 func (o *Observer) sweep(t *testing.T, s *src, store *db.CoreStore) {
 	t.Helper()
@@ -147,7 +147,7 @@ func (o *Observer) sweep(t *testing.T, s *src, store *db.CoreStore) {
 	}
 	o.Retain(ctx, active)
 	for _, r := range runs {
-		o.Observe(ctx, r, kinds[r.ID], s.screens[*r.PaneID])
+		o.Observe(ctx, r, botKinds[r.ID], s.screens[*r.PaneID])
 	}
 }
 

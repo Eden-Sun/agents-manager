@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
 )
@@ -170,7 +171,7 @@ func TrustedRootsFor(ctx context.Context, src Roots) []string {
 		return []string{join(dir, tail)}
 	}
 	switch src.Kind() {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		dir, ok := src.ClaudeConfigDir(ctx)
 		return one(dir, ok, "projects")
 	case "codex":

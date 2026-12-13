@@ -2,6 +2,8 @@ package composer
 
 import (
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"unicode"
 	"unicode/utf8"
 )
@@ -35,7 +37,7 @@ type hintCh struct {
 
 func PromptEchoPrefix(kind string) (string, bool) {
 	switch kind {
-	case "claude", "grok", "muse":
+	case "claude", kinds.MuseClaude, "grok", "muse":
 		return "❯ ", true
 	case "codex":
 		return "› ", true
@@ -92,7 +94,7 @@ func ComposerTail(kind string, lines []string) int {
 		}
 		return ComposerTailRows
 	}
-	if kind != "claude" && kind != "muse" {
+	if (kind != "claude" && kind != kinds.MuseClaude) && kind != "muse" {
 		return ComposerTailRows
 	}
 	if _, ok := locateComposer(kind, lines, false, ComposerTailRows); ok {
@@ -225,7 +227,7 @@ func markerRowContent(kind string, c composerRow, particles bool) []hintCh {
 	if len(content) > 0 && (content[0].ch == ' ' || content[0].ch == ' ') {
 		content = content[1:]
 	}
-	if c.boxed || particles || kind == "claude" || kind == "agy" || kind == "muse" {
+	if c.boxed || particles || (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy" || kind == "muse" {
 		for len(content) > 0 && unicode.IsSpace(content[len(content)-1].ch) {
 			content = content[:len(content)-1]
 		}
@@ -285,7 +287,7 @@ func hintRows(kind string, c composerRow, content []hintCh, lines []string, part
 }
 
 func plainFailedRequestHint(kind, screen string) string {
-	if kind != "claude" || !strings.Contains(screen, claudeFailedRequestHint) {
+	if (kind != "claude" && kind != kinds.MuseClaude) || !strings.Contains(screen, claudeFailedRequestHint) {
 		return screen
 	}
 	lines := Lines(screen)
@@ -395,7 +397,7 @@ func BoxStateWithin(kind, screen string, tail int) BoxState {
 	switch {
 	case c.boxed:
 		edge = firstWithin(rest, tail, IsBoxBottom)
-	case kind == "claude" || kind == "agy":
+	case (kind == "claude" || kind == kinds.MuseClaude) || kind == "agy":
 		edge = firstWithin(rest, tail, func(r string) bool { return IsRuleRow(strings.TrimSpace(r)) })
 	case kind == "codex":
 		edge = len(rest)
@@ -540,7 +542,7 @@ func atMarkerColumn(raw, marker string) bool {
 
 func continuationBody(kind, raw, trimmed string) string {
 	t := strings.TrimRightFunc(raw, unicode.IsSpace)
-	if (kind != "claude" && kind != "codex") || strings.HasPrefix(strings.TrimLeftFunc(t, unicode.IsSpace), "│") {
+	if ((kind != "claude" && kind != kinds.MuseClaude) && kind != "codex") || strings.HasPrefix(strings.TrimLeftFunc(t, unicode.IsSpace), "│") {
 		return trimmed
 	}
 	if rest, ok := strings.CutPrefix(t, "  "); ok {
@@ -623,15 +625,15 @@ func ComposerText(kind, screen string) (string, bool) {
 }
 
 func ComposerTextWhole(kind, screen string) (string, bool) {
-	return composerTextRows(kind, screen, kind == "claude" || kind == "codex", -1)
+	return composerTextRows(kind, screen, (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex", -1)
 }
 
 func ComposerTextWholeWithin(kind, screen string, tail int) (string, bool) {
-	return composerTextRows(kind, screen, kind == "claude" || kind == "codex", tail)
+	return composerTextRows(kind, screen, (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex", tail)
 }
 
 func PromptSuggestion(kind, screen string) (string, bool) {
-	if kind != "claude" || !strings.Contains(screen, "\x1b") || BoxStateFor(kind, screen) != BoxEmpty {
+	if (kind != "claude" && kind != kinds.MuseClaude) || !strings.Contains(screen, "\x1b") || BoxStateFor(kind, screen) != BoxEmpty {
 		return "", false
 	}
 	lines := Lines(screen)

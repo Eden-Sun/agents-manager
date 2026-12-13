@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/hookrecv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -40,7 +41,7 @@ func (s *Service) AfterTurnEnd(ctx context.Context, body hookrecv.HookBody, runI
 	var stale bool
 	var hostGen *int64
 	err := s.d.Store.Read(func(q db.CoreConn) (err error) {
-		if bot, err = db.Fetch[db.Bot](ctx, q, body.BotID); err != nil || bot == nil || bot.DeletedAt != nil || bot.Kind != "claude" {
+		if bot, err = db.Fetch[db.Bot](ctx, q, body.BotID); err != nil || bot == nil || bot.DeletedAt != nil || kinds.Harness(bot.Kind) != "claude" {
 			return err
 		}
 		if handedOff, err = db.BotHandedOffTo(ctx, q, bot.ID); err != nil || handedOff != nil {
@@ -76,7 +77,7 @@ func (s *Service) AfterTurnEnd(ctx context.Context, body hookrecv.HookBody, runI
 	if err != nil {
 		return err
 	}
-	if bot == nil || bot.DeletedAt != nil || bot.Kind != "claude" || handedOff != nil || stale || (runID != nil && run == nil) {
+	if bot == nil || bot.DeletedAt != nil || kinds.Harness(bot.Kind) != "claude" || handedOff != nil || stale || (runID != nil && run == nil) {
 		return nil
 	}
 	if hostGen != nil && s.d.HostEpoch != nil {

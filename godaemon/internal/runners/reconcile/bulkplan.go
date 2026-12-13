@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type Cand struct {
@@ -128,7 +129,7 @@ func (s Skip) Label() string {
 func (s Skip) String() string { return s.Code() }
 
 func updatesByRestart(kind string) bool {
-	return kind == "claude" || kind == "codex" || kind == muse.Kind
+	return (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex" || kind == muse.Kind
 }
 
 func IsCandidate(c Cand) bool {

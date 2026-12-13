@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -217,7 +218,7 @@ func (t *Tracker) isClaude(ctx context.Context, bot string) (bool, error) {
 		b, err = db.Fetch[db.Bot](ctx, q, bot)
 		return err
 	})
-	return err == nil && b != nil && b.Kind == "claude", err
+	return err == nil && b != nil && kinds.Harness(b.Kind) == "claude", err
 }
 
 func (t *Tracker) inFlight(ctx context.Context, run string) (*db.Turn, error) {

@@ -1,6 +1,7 @@
 package botops
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"errors"
 	"fmt"
@@ -190,7 +191,7 @@ func forkableSession(ctx context.Context, rt *Runtime, source *db.Bot) (string, 
 			return "", conflict("transcript_missing", map[string]any{"session_id": from.id, "transcript_path": *from.transcript})
 		}
 	}
-	if source.Kind != "claude" {
+	if kinds.Harness(source.Kind) != "claude" {
 		return from.id, nil
 	}
 	recorded, err := read(rt, func(q db.CoreConn) ([]string, error) {

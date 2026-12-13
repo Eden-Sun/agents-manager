@@ -159,7 +159,7 @@ func (s *Service) clearRestoredPrompt(ctx context.Context, c client, run db.Run,
 			s.d.Turns.RestoreAgyEcho(ctx, c.fence, c.session, pane)
 		}
 	}
-	if bot.Kind != "claude" || pane == "" || strings.TrimSpace(str(expected)) == "" {
+	if kinds.Harness(bot.Kind) != "claude" || pane == "" || strings.TrimSpace(str(expected)) == "" {
 		return
 	}
 	_ = s.d.Clock.Sleep(ctx, 400*time.Millisecond)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
@@ -210,7 +211,7 @@ func (m *ResumeMenu) current(ctx context.Context, run db.Run, c Client) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if bot == nil || bot.Kind != "claude" {
+	if bot == nil || kinds.Harness(bot.Kind) != "claude" {
 		return false, nil
 	}
 	if !m.d.Hosts.IsCurrent(ctx, c.Fence()) {
@@ -364,7 +365,7 @@ func (m *ResumeMenu) acceptInner(ctx context.Context, run db.Run, c Client, obse
 	if err != nil {
 		return false, err
 	}
-	if bot == nil || bot.Kind != "claude" {
+	if bot == nil || kinds.Harness(bot.Kind) != "claude" {
 		return false, nil
 	}
 	m.withPending(func(p pendingRuns) { p.clearOtherRuns(run.BotID, run.ID) })
@@ -490,7 +491,7 @@ func (m *ResumeMenu) markIdleAfterMenu(ctx context.Context, run db.Run, c Client
 }
 
 func StartupStatus(kind, screen string, reported herdr.AgentStatus) herdr.AgentStatus {
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		if _, ok := tuiprompts.ColdResumeChoice(screen); ok {
 			return herdr.StatusUnknown
 		}
@@ -499,7 +500,7 @@ func StartupStatus(kind, screen string, reported herdr.AgentStatus) herdr.AgentS
 }
 
 func (m *ResumeMenu) AfterStart(ctx context.Context, kind, runID string, reported herdr.AgentStatus, expected *ports.HostFence) herdr.AgentStatus {
-	if kind != "claude" {
+	if (kind != "claude" && kind != kinds.MuseClaude) {
 		return reported
 	}
 	var run *db.Run

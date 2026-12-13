@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexupdate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
@@ -132,7 +133,7 @@ func (g *Guards) AgentPromptDialogReason(kind, screen string) (string, bool) {
 		screen = composer.CodexMainConversation(screen)
 	}
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		switch {
 		case tuiprompts.StuckAtLogin(screen):
 			return "needs_login", true
@@ -261,7 +262,7 @@ func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run,
 		}
 		screen = s
 	}
-	if _, shown := tuiprompts.ColdResumeChoice(screen); bot.Kind == "claude" && shown {
+	if _, shown := tuiprompts.ColdResumeChoice(screen); kinds.Harness(bot.Kind) == "claude" && shown {
 		if _, err := g.d.Resume.AcceptIfShown(ctx, run); err != nil {
 			return paneGuardRetry(run, ColdResumePending)
 		}
@@ -273,7 +274,7 @@ func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run,
 			screen = s
 		}
 	}
-	if bot.Kind == "claude" && tuiprompts.StuckAtLogin(screen) {
+	if kinds.Harness(bot.Kind) == "claude" && tuiprompts.StuckAtLogin(screen) {
 		identity := str(bot.Identity)
 		hint := "這個 claude 還沒登入：到「終端」分頁選 1 完成登入，或在額度那格按「登入」。"
 		if identity != "" {
@@ -283,7 +284,7 @@ func (g *Guards) PaneReadyForPrompt(ctx context.Context, bot db.Bot, run db.Run,
 		return ports.NewLcConflict("needs_login", map[string]any{"run_id": run.ID, "identity": identity, "message": hint})
 	}
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		if lc := g.claudeDialogs(ctx, c, pane, run, conv, screen); lc != nil {
 			return lc
 		}

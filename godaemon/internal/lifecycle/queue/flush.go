@@ -322,7 +322,7 @@ func (s *Service) flush(ctx context.Context, botID ports.BotID) error {
 
 func (s *Service) claimForFlush(ctx context.Context, bot db.Bot, run db.Run, turn ports.TurnID, awaitsIdle int64) (out turnctl.Outcome, claimed bool, err error) {
 	report := ClaudeNoReceipt
-	if bot.Kind == "claude" && awaitsIdle == 1 {
+	if kinds.Harness(bot.Kind) == "claude" && awaitsIdle == 1 {
 		report = s.d.Gates.ClaudeWorkingReport(ctx, run)
 	}
 	switch report {

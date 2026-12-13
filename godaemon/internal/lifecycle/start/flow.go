@@ -202,7 +202,7 @@ func (s *Service) startSession(ctx context.Context, bot db.Bot, project db.Proje
 			"hint": fmt.Sprintf("身份 `%s` 在 %s 沒有登入；先在該主機用 `%s` 登入（例如 claude 的 `/login`），再重試啟動。", idn, project.Host, idn),
 		})
 	}
-	if bot.Kind == "claude" && !metaClaude && project.Host == localHost {
+	if kinds.Harness(bot.Kind) == "claude" && !metaClaude && project.Host == localHost {
 		if i := s.d.Identities.ForHost(ctx, project.Host, idn); i != nil {
 			if home := s.d.Identities.LocalHome(); home != "" {
 				dir := claudeAccountFileDir(i.Env, home, config.ExpandHome)
@@ -452,7 +452,7 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			}
 			fork = a
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			s.d.Transcripts.RewindAnchor(ctx, from)
 			if opts.ForkSourceBot == nil {
 				return nil, opts, bad("cannot fork: 沒有來源 bot")
@@ -484,7 +484,7 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 		if _, err := s.exec(ctx, sqlResumeSessionID, resume.SessionID, runID); err != nil {
 			return nil, opts, up(err)
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			model, _ := runaux.ModelEffortFromArgv(bot.Kind, args)
 			if err := resumecontext.Restore(ctx, s.d.Store, bot.ID, runID, resume.SessionID, nonEmpty(model)); err != nil {
 				return nil, opts, up(err)
@@ -506,7 +506,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	if err := validateGrokLaunchArgs(bot.Kind, args); err != nil {
 		return "", "", "", err
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		flags, err := s.d.Flags.StartFlags(ctx)
 		if err != nil {
 			return "", "", "", up(err)
@@ -528,7 +528,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	for _, w := range s.d.Preflight.Pretrust(ctx, bot, project.Host, cwd) {
 		slog.Warn("could not pre-trust the working directory", "bot", bot.Name, "cwd", cwd, "warning", w)
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		for _, dir := range addDirArgs(args) {
 			for _, w := range s.d.Preflight.Pretrust(ctx, bot, project.Host, dir) {
 				slog.Warn("could not pre-trust an --add-dir directory", "bot", bot.Name, "dir", dir, "warning", w)
@@ -582,7 +582,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 	if err := g.protect(s.execUp(ctx, sqlRunRuntime, orNil(nonEmpty(model)), orNil(nonEmpty(effort)), fast, runID)); err != nil {
 		return "", "", "", err
 	}
-	if bot.Kind == "claude" && !anyArg(args, "--resume", "-r", "--continue", "-c") {
+	if kinds.Harness(bot.Kind) == "claude" && !anyArg(args, "--resume", "-r", "--continue", "-c") {
 		s.d.Effects.ClaudeLiveStartFresh(runID)
 	}
 	startCtx := ctx

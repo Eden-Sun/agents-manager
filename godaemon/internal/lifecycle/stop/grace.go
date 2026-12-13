@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/pastedcontent"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
@@ -291,7 +292,7 @@ func claudeLastPromptID(log string) string {
 }
 
 func (s *Service) claudePromptID(ctx context.Context, bot db.Bot, run db.Run) string {
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return ""
 	}
 	if host, err := s.botHost(ctx, bot.ID); err != nil || host != localHost {
@@ -518,7 +519,7 @@ func (s *Service) sessionLog(ctx context.Context, bot db.Bot, run db.Run) (strin
 		return "", false
 	}
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return s.claudeLog(ctx, bot, run)
 	case "codex":
 		if trimmed(run.NativeSessionID) == "" {
@@ -538,7 +539,7 @@ func (s *Service) logInterruptedAt(ctx context.Context, bot db.Bot, run db.Run) 
 	if !ok {
 		return time.Time{}, false
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		return claudeInterruptedAt(log)
 	}
 	return codexInterruptedAt(log)
@@ -552,7 +553,7 @@ func (s *Service) logInterruptedAfter(ctx context.Context, bot db.Bot, run db.Ru
 	if !ok {
 		return false
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		return claudeInterruptedAfter(log, sent)
 	}
 	return codexInterruptedAfter(log, sent)
@@ -567,7 +568,7 @@ func (s *Service) logShowsPromptSince(ctx context.Context, bot db.Bot, run db.Ru
 		if !notBefore(v, since) {
 			return false
 		}
-		if bot.Kind == "claude" {
+		if kinds.Harness(bot.Kind) == "claude" {
 			t, ok := transcriptread.UserText(line)
 			return ok && pastedcontent.IsSent(t, prompt)
 		}
@@ -581,7 +582,7 @@ func (s *Service) logInterruptedSince(ctx context.Context, bot db.Bot, run db.Ru
 	if !ok {
 		return false
 	}
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		return claudeInterruptedSince(log, since)
 	}
 	return codexInterruptedSince(log, since)

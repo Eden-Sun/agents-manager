@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
@@ -47,7 +48,7 @@ func (d Deps) installRemoteHook(ctx context.Context, h Host, bot db.Bot, timeZon
 		return p, err
 	}
 	sigLine := ""
-	if bot.Kind == "claude" {
+	if kinds.Harness(bot.Kind) == "claude" {
 		if file, sig, ok := d.Guard.Signature(bot, p, timeZone); ok {
 			sigLine = "printf '%s' " + hosts.SHQuote(sig) + " > \"$D/" + file + "\"\n"
 		}
@@ -250,7 +251,7 @@ func (d Deps) reconcileRemoteStopHook(ctx context.Context, h Host, codexHome, co
 
 func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) ([]string, error) {
 	switch bot.Kind {
-	case "claude", "codex", "grok", "agy", muse.Kind:
+	case "claude", kinds.MuseClaude, "codex", "grok", "agy", muse.Kind:
 	default:
 		return nil, errors.New("unknown bot kind " + bot.Kind)
 	}
@@ -268,7 +269,7 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	if bot.InjectHooks == 0 && restricted == nil {
 		return out, nil
 	}
-	if restricted != nil && bot.Kind != "claude" {
+	if restricted != nil && kinds.Harness(bot.Kind) != "claude" {
 		return nil, errors.New("restricted share bot must be a claude bot")
 	}
 	runID := env["AM_RUN_ID"]
@@ -291,7 +292,7 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		return nil, err
 	}
 	timeZone := d.agentsConfig(ctx).TimeZone()
-	interrupt := bot.Kind == "claude" && d.InterruptHook(ctx, project.Host)
+	interrupt := kinds.Harness(bot.Kind) == "claude" && d.InterruptHook(ctx, project.Host)
 	paths, err := d.installRemoteHook(ctx, h, bot, timeZone, interrupt, runID)
 	if err != nil {
 		return nil, err
@@ -308,7 +309,7 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		}
 	}
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return []string{"--settings", paths.Settings, "--verbose"}, nil
 	case "codex":
 		return d.remoteCodexArgs(ctx, bot, h, paths, env, stopHook)
@@ -396,7 +397,7 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 		return HookCmdParts(d.Meta.ExePath(), d.Meta.ListenPort(), bot.ID, provider, d.Meta.DataDir())
 	}
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		cmd := shellJoin(parts("claude"))
 		statusline := shellJoin(StatuslineParts(parts("claude")))
 		timeZone := d.agentsConfig(ctx).TimeZone()
@@ -475,7 +476,7 @@ func (d Deps) localCodexArgs(ctx context.Context, parts []string, env map[string
 }
 
 func (d Deps) InstallHerdrSkill(ctx context.Context, bot db.Bot, project db.Project, env map[string]string) {
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return
 	}
 	configDir := env["CLAUDE_CONFIG_DIR"]

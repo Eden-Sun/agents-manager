@@ -161,7 +161,7 @@ func (a apiStops) gate(ctx context.Context, bot string, cli ...string) error {
 	}
 	need := append([]string{"AgyBusy", "RecordDelivery", "CancelAPIErrorNudge"}, cli...)
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		need = append(need, "TranscriptRoots")
 	case "agy":
 		need = append(need, "RestoreAgyEcho")
@@ -263,7 +263,7 @@ type promptShape struct {
 func deliveryNeeds(kind string) []string {
 	need := []string{"ResumeGate", "Stop", "Messages", "ArmStall", "ArmProgress", "HasHookActivity", "ClearComposerWarning", "DangerousRmNotify", "RunIfCurrent"}
 	switch kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		need = append(need, "LocalTranscriptAllowed")
 	case "codex":
 		need = append(need, "CodexHistory", "CodexHome", "CodexNotices", "ObserveCodexScreen")
@@ -295,7 +295,7 @@ func (a apiPrompts) gate(ctx context.Context, bot string, s promptShape) error {
 	}
 	if s.queueIfBusy {
 		need = append(need, "OwnsBot", "RelayQueueDenial", "Quota.TryLimitHitForBot")
-		if kind == "claude" {
+		if kinds.Harness(kind) == "claude" {
 			need = append(need, "Observed")
 		}
 	}

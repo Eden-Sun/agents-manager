@@ -122,7 +122,7 @@ func (t *Tracker) SettleFalseBlocked(ctx context.Context, run db.Run) (bool, err
              AND agent_status='blocked' AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
              AND (?='working' OR ?='unknown' OR NOT EXISTS(SELECT 1 FROM turns WHERE run_id=runs.id AND status='in_flight'))`,
 				target, fresh.ID, fresh.AgentStatusSince, st.run.PaneID, st.run.HerdrSession, st.run.NativeSessionID,
 				st.run.TerminalID, st.host, st.generation, fence.HostID, target, target)
@@ -217,7 +217,7 @@ func (t *Tracker) ReblockIfPrompt(ctx context.Context, run db.Run) (bool, error)
              AND agent_status IN ('working','idle','unknown') AND agent_status_since IS ? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
-                        WHERE b.id=runs.bot_id AND b.kind='claude' AND b.deleted_at IS NULL AND p.host=?)`,
+                        WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)`,
 			fresh.ID, prior.since, prior.stamp.run.PaneID, prior.stamp.run.HerdrSession, prior.stamp.run.NativeSessionID,
 			prior.stamp.run.TerminalID, prior.stamp.host, prior.stamp.generation, fence.HostID)
 		if err != nil {

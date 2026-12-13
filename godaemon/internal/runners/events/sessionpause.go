@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/sessionpaused"
@@ -59,7 +60,7 @@ func (s *SessionPause) OnIdle(run db.Run) {
 
 func (s *SessionPause) Observe(ctx context.Context, run db.Run) {
 	kind, err := Store{S: s.d.Store}.BotKind(ctx, run.BotID)
-	if err != nil || (kind != "claude" && kind != "agy") {
+	if err != nil || ((kind != "claude" && kind != kinds.MuseClaude) && kind != "agy") {
 		return
 	}
 	if run.PaneID == nil || strings.TrimSpace(*run.PaneID) == "" {
@@ -69,7 +70,7 @@ func (s *SessionPause) Observe(ctx context.Context, run db.Run) {
 	if !ok {
 		return
 	}
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		s.settle(ctx, run, tuiprompts.IsSessionPausedMenu(screen), nil)
 		return
 	}

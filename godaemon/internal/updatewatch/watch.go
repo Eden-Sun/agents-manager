@@ -1,6 +1,7 @@
 package updatewatch
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
 	"errors"
@@ -375,7 +376,7 @@ func (w *Watcher) sweepOne(ctx context.Context, run db.Run) {
 		w.sweepMuse(ctx, run)
 		return
 	}
-	if kind != "claude" && kind != "codex" && kind != "grok" && kind != "agy" {
+	if kinds.Harness(kind) != "claude" && kind != "codex" && kind != "grok" && kind != "agy" {
 		return
 	}
 	lines := 80

@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/composerdraft"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/delivery"
@@ -150,7 +151,7 @@ func (a *SuggestionAcceptor) Accept(ctx context.Context, botID, expectText strin
 	if bot == nil || bot.DeletedAt != nil {
 		return ports.PromptOut{}, lcNotFound("bot")
 	}
-	if bot.Kind != "claude" {
+	if kinds.Harness(bot.Kind) != "claude" {
 		return ports.PromptOut{}, ports.NewLcConflict("suggestion_unsupported", map[string]any{"kind": bot.Kind, "sent": false})
 	}
 	conv, err := db.EnsureConversationID(ctx, o.d.Store, botID)

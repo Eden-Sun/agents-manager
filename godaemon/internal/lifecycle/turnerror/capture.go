@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/turnctl"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -83,7 +84,7 @@ func Capture(ctx context.Context, store *db.CoreStore, h CaptureHost, botID, exp
 	var marked error
 	if classify.IsQuotaLimit(line) {
 		switch bot.Kind {
-		case "claude":
+		case "claude", kinds.MuseClaude:
 			marked = h.MarkClaudeLimitHit(ctx, *bot, line)
 		case "agy":
 			marked = h.MarkAgyLimitHit(ctx, *bot, line)

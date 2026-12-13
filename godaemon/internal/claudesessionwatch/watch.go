@@ -203,7 +203,7 @@ type StuckRun struct {
 
 const sqlStuckRuns = "SELECT r.id AS run_id, r.bot_id AS bot_id, b.name AS bot_name, COALESCE(NULLIF(r.runtime_identity, ''), b.identity, '') AS identity, p.host AS host " +
 	"FROM runs r JOIN bots b ON b.id = r.bot_id JOIN projects p ON p.id = b.project_id " +
-	"WHERE r.state = 'running' AND b.kind = 'claude' AND r.adopted = 1 AND b.inject_hooks = 0 AND b.deleted_at IS NULL " +
+	"WHERE r.state = 'running' AND b.kind IN ('claude','muse-claude') AND r.adopted = 1 AND b.inject_hooks = 0 AND b.deleted_at IS NULL " +
 	"AND (r.native_session_id IS NULL OR r.native_session_id = '') AND r.started_at < ?"
 
 func StuckRuns(ctx context.Context, s *db.CoreStore, startedBefore string) ([]StuckRun, error) {

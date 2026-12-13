@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -251,6 +252,9 @@ func (h *HostPass) nameUnnamedChild(ctx context.Context, st *passState, agent po
 }
 
 func (h *HostPass) childKind(ctx context.Context, c passClient, agent ports.HerdrAgentInfo, fallback string) string {
+	if fallback == kinds.MuseClaude && agent.Kind == "claude" {
+		return kinds.MuseClaude
+	}
 	kind := agent.Kind
 	if k, ok := knownKind(&kind); ok {
 		return k
@@ -267,6 +271,9 @@ func (h *HostPass) childKind(ctx context.Context, c passClient, agent ports.Herd
 
 func (h *HostPass) refreshChildKind(ctx context.Context, host string, bot *db.Bot, paneID, kind string) error {
 	if bot.ManagedBy != managedChild || bot.Kind == kind {
+		return nil
+	}
+	if bot.Kind == kinds.MuseClaude && kind == "claude" {
 		return nil
 	}
 	changed := false
@@ -604,7 +611,7 @@ func (h *HostPass) syncPaneModel(ctx context.Context, host string, c passClient,
 			effort = te
 		}
 	}
-	if bot.Kind == "claude" && effort == "" && bot.Effort == nil {
+	if kinds.Harness(bot.Kind) == "claude" && effort == "" && bot.Effort == nil {
 		alias := model
 		if alias == "" && bot.Model != nil {
 			alias = *bot.Model

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -121,7 +122,7 @@ func (o *Observer) isClaude(ctx context.Context, botID string) bool {
 		bot, err = db.Fetch[db.Bot](ctx, q, botID)
 		return err
 	})
-	return err == nil && bot != nil && bot.Kind == "claude"
+	return err == nil && bot != nil && kinds.Harness(bot.Kind) == "claude"
 }
 
 func (o *Observer) Observe(ctx context.Context, run db.Run) (has bool, ok bool) {

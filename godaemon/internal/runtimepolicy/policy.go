@@ -1,6 +1,7 @@
 package runtimepolicy
 
 import (
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,7 @@ func Merge(botOverride, role *RuntimeSettings) Effective {
 }
 
 func DefaultContextTokensFor(kind string, isShareBot bool) *uint32 {
-	if isShareBot || kind == "agy" || kind == "claude" {
+	if isShareBot || kind == "agy" || kinds.Harness(kind) == "claude" {
 		v := claudeDefaultContextTokens
 		return &v
 	}

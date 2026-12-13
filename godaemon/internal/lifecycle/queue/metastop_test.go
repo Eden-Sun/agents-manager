@@ -32,7 +32,7 @@ func TestMetaAutoStopHoldsQueuedTurnThenUntickFlushes(t *testing.T) {
 
 func TestMetaSwitchedModelHoldsQueuedTurn(t *testing.T) {
 	e := newEnv(t)
-	e.exec("UPDATE bots SET kind='claude', model='muse-ember-1.1-api' WHERE id='b'")
+	e.exec("UPDATE bots SET kind='muse-claude', model='muse-ember-1.1-api' WHERE id='b'")
 	e.exec("UPDATE runs SET runtime_model='claude-opus-4-8' WHERE id='r'")
 	e.s.d.Config = portstest.NewFakeConfigReader(ports.ConfigSnapshot{MuseAPI: ports.MuseAPIConfig{Enabled: true}})
 

@@ -160,7 +160,7 @@ func (s *Marker) MarkClaudeLimitHit(ctx context.Context, bot db.Bot, line string
 	if bot.Kind != "claude" {
 		return nil
 	}
-	if bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
 		return nil
 	}
 	identity, err := s.billingIdentity(ctx, bot)

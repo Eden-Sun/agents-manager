@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agyscreen"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/capture/claude"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
 )
@@ -18,7 +19,7 @@ func AfterLastPromptEcho(kind string, lines []string) int {
 	if kind == "agy" {
 		return agyAfterEcho(lines)
 	}
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		if i, found := claude.PromptEchoRow(lines); found {
 			return i + 1
 		}

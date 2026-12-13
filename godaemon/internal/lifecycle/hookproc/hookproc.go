@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agentrelay"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy/statusline"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cacheclock"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/compacting"
@@ -309,7 +310,7 @@ func (p *Processor) permissionNotification(ctx context.Context, body hookrecv.Ho
 		return nil
 	}
 	bot, err := p.bot(ctx, body.BotID)
-	if err != nil || bot == nil || bot.Kind != "claude" || bot.DeletedAt != nil {
+	if err != nil || bot == nil || kinds.Harness(bot.Kind) != "claude" || bot.DeletedAt != nil {
 		return err
 	}
 	if to, err := p.handedOffTo(ctx, bot.ID); err != nil || to != nil {
@@ -528,7 +529,7 @@ func (p *Processor) seenTurn(ctx context.Context, bot string, session, turn *str
 
 func (p *Processor) markLimitHit(ctx context.Context, bot db.Bot, line string) error {
 	switch bot.Kind {
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return p.Host.MarkClaudeLimitHit(ctx, bot, line)
 	case "agy":
 		return p.Host.MarkAgyLimitHit(ctx, bot, line)

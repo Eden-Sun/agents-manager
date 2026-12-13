@@ -60,7 +60,7 @@ func museAPIBot(bot db.Bot) bool {
 	if bot.Kind == muse.Kind && muse.IsAPIModel(*bot.Model) {
 		return true
 	}
-	return bot.Kind == "claude" && muse.IsClaudeAPIModel(*bot.Model)
+	return muse.IsMetaClaudeBot(bot.Kind, *bot.Model)
 }
 
 func TryLimitHitForBot(ctx context.Context, d HoldDeps, bot db.Bot) (*qm.LimitHit, error) {

@@ -97,7 +97,7 @@ func LiveSlashCommand(kind, field, value string, effort *string) (string, bool) 
 	switch {
 	case kind == "grok" && field == "effort":
 		return "", false
-	case (kind == "claude" || kind == "agy") && field == "effort":
+	case ((kind == "claude" || kind == kinds.MuseClaude) || kind == "agy") && field == "effort":
 		return "/effort " + strings.ToLower(asciiLower(value)), true
 	case kind == "grok" && field == "model":
 		line := "/model " + value
@@ -107,7 +107,7 @@ func LiveSlashCommand(kind, field, value string, effort *string) (string, bool) 
 			}
 		}
 		return line, true
-	case (kind == "claude" || kind == "agy") && field == "model":
+	case ((kind == "claude" || kind == kinds.MuseClaude) || kind == "agy") && field == "model":
 		return "/model " + value, true
 	}
 	return "", false
@@ -193,7 +193,7 @@ func ComposerSettled(kind string, prev *string, screen string) bool {
 }
 
 func LoginSlashCommand(kind string) (string, bool) {
-	if kind == "claude" || kind == "grok" {
+	if (kind == "claude" || kind == kinds.MuseClaude) || kind == "grok" {
 		return "/login", true
 	}
 	return "", false
@@ -202,14 +202,14 @@ func LoginSlashCommand(kind string) (string, bool) {
 const lowPriorityCommand = "/low-priority"
 
 func LowPriorityCommand(kind string) (string, bool) {
-	if kind == "claude" {
+	if (kind == "claude" || kind == kinds.MuseClaude) {
 		return lowPriorityCommand, true
 	}
 	return "", false
 }
 
 func CompactSlashCommand(kind string) (string, bool) {
-	if kind == "claude" || kind == "codex" || kind == "agy" || kind == kinds.ClaudeAPI {
+	if (kind == "claude" || kind == kinds.MuseClaude) || kind == "codex" || kind == "agy" || kind == kinds.ClaudeAPI {
 		return "/compact", true
 	}
 	return "", false

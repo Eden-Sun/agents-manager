@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/composer"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
@@ -79,7 +80,7 @@ func (r *Runner) Rewind(ctx context.Context, botID, messageID string, pane rw.Pa
 		return Result{}, err
 	}
 	agyBot := bot.Kind == "agy"
-	if !(bot.Kind == "claude" || (agyBot && bot.InjectHooks == 1)) {
+	if !(kinds.Harness(bot.Kind) == "claude" || (agyBot && bot.InjectHooks == 1)) {
 		return Result{}, ports.NewLcConflict("unsupported_kind", map[string]any{"message": "只有 claude 與 AG Man 啟動的 agy 能倒回：codex／grok 沒有對應的倒回，匯入的 agy 也不行。"})
 	}
 	if err := lcaux.RefuseDefaultSession(bot); err != nil {

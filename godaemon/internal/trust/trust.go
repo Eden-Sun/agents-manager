@@ -77,7 +77,7 @@ func (s *Service) configEnv(ctx context.Context, bot db.Bot, host, home string) 
 	for k, v := range botEnv(bot) {
 		env[k] = config.ExpandHome(v, home)
 	}
-	if bot.Kind == "claude" && bot.Model != nil && muse.IsClaudeAPIModel(*bot.Model) {
+	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
 		env["CLAUDE_CONFIG_DIR"] = muse.ClaudeAPIConfigDir(home)
 	}
 	return env

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
 type Synced struct {
@@ -50,7 +51,7 @@ func (e Env) Sync(ctx context.Context, runID string) (Synced, error) {
 	switch bot.Kind {
 	case "agy":
 		return e.syncAgy(ctx, bot, run, site)
-	case "claude":
+	case "claude", kinds.MuseClaude:
 		return e.syncClaude(ctx, bot, run, site)
 	default:
 		return e.syncGrok(ctx, bot, run, site)
