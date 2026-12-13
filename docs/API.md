@@ -2,6 +2,7 @@
 
 daemon 預設 `http://127.0.0.1:7788`（`config.toml` 的 `server.listen`）。行為與理由在 `SPEC.md`，這份只寫契約；前端以此為準。
 時間欄位一律 RFC3339 UTC（毫秒）；id 為 ULID 字串。
+`GET /api/session`、`/api/state`、`/api/bots/{id}/messages`、`/api/panes`、`/api/quota` 另有機器可讀的回應結構 [`openapi/core.json`](openapi/core.json)（OpenAPI 3.1，#2582 試做）；`godaemon/cmd/agents-managerd-go` 的 `TestOpenAPITrial*` 拿真 daemon 的回應對它，這五支的欄位增刪或改型別要同步改這份。
 
 ## 0. 認證
 

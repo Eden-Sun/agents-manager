@@ -38,6 +38,7 @@ check "" ""
 check "go" "docs/goals/agm-supervisor-persona.md"
 check "go" "docs/goals/agm-responder-persona.md"
 check "" "docs/goals/other-goal.md"
+check "go" "docs/openapi/core.json"
 check "ops ob" "scripts/chatgpt-consult.sh"
 check "ob" "scripts/chatgpt-consult.mjs"
 
