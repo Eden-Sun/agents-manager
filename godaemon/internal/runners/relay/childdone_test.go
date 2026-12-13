@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -472,6 +473,31 @@ func TestChildDoneSweepRecoversMissedEvent(t *testing.T) {
 	f.sweep()
 	if f.notices() != 1 {
 		t.Fatal(f.notices())
+	}
+}
+
+type panicOnceBackground struct {
+	fakeBackground
+	fired atomic.Bool
+}
+
+func (f *panicOnceBackground) Known(run string) (int, bool) {
+	if f.fired.CompareAndSwap(false, true) {
+		panic("background probe bug")
+	}
+	return f.fakeBackground.Known(run)
+}
+
+func TestChildDoneSweepRetriesATurnWhoseReconciliationPanicked(t *testing.T) {
+	t.Parallel()
+	f := newCD(t, "hook", "completed")
+	f.deps.Background = &panicOnceBackground{}
+	f.sweep()
+	if f.notices() != 0 {
+		t.Fatal(f.notices())
+	}
+	if n := f.sweep(); n != 1 || f.notices() != 1 {
+		t.Fatalf("second sweep handled %d turns and sent %d notices, want the turn retried once", n, f.notices())
 	}
 }
 

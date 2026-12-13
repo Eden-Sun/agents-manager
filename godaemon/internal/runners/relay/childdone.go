@@ -125,15 +125,9 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 			defer func() { <-sem }()
 			n := 0
 			for _, turn := range turns {
-				done, ok := d.Locks.working.start(turn)
-				if !ok {
-					continue
+				if d.sweepTurn(ctx, turn) {
+					n++
 				}
-				n++
-				if err := d.NotifyTurn(ctx, turn); err != nil {
-					slog.Warn("child done reconciliation failed", "turn", turn, "error", err)
-				}
-				done()
 			}
 			mu.Lock()
 			total += n
@@ -142,6 +136,18 @@ func (d *Deps) ChildDoneSweep(ctx context.Context) int {
 	}
 	wg.Wait()
 	return total
+}
+
+func (d *Deps) sweepTurn(ctx context.Context, turn string) bool {
+	done, ok := d.Locks.working.start(turn)
+	if !ok {
+		return false
+	}
+	defer done()
+	if err := d.NotifyTurn(ctx, turn); err != nil {
+		slog.Warn("child done reconciliation failed", "turn", turn, "error", err)
+	}
+	return true
 }
 
 type cdChildRow struct {
