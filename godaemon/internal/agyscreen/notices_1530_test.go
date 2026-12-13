@@ -62,3 +62,24 @@ esc to cancel                                                     Gemini 4 Neon 
 		t.Fatal(d, ok)
 	}
 }
+
+func TestAOneTimeApprovalForAHookFlaggedCommandIsThePermissionDialog(t *testing.T) {
+	screen := `● Called run_command (ctrl+o to expand)
+
+Run this command?
+pkill -f node
+Reason: 擋下廣域 kill：目標不是數字 PID
+> 1. Yes, allow once
+  2. No, cancel
+
+  ↑/↓ Navigate
+esc to cancel                                                     Gemini 4 Neon · low
+`
+	d, ok := BlockingDialog(screen)
+	if !ok || d != Permission || d.Reason() != "dialog_open" {
+		t.Fatal(d, ok)
+	}
+	if IsBusy(screen) || ForegroundBusy(screen) {
+		t.Fatal("an open approval prompt is waiting on the user, not work in progress")
+	}
+}
