@@ -32,6 +32,7 @@ func liveShareStart(t *testing.T, listen string) (*liveShareListener, error) {
 	c := shadowCore(t, nil)
 	c.opts.mode = ports.ModeLive
 	live := newRuntimeSet(c)
+	keepLiveHTTPOffline(c)
 	c.rt.Mode = live.Mode
 	c.rt.HostExec = live.HostExec
 	c.rt.LocalFS = live.LocalFS

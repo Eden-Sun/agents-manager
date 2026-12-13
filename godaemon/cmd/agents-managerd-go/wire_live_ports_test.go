@@ -21,6 +21,7 @@ func liveAssembly(t *testing.T) *core {
 	t.Cleanup(releaseRouteRuntimes)
 	assemblyHome(t)
 	c.rt = newRuntimeSet(c)
+	keepLiveHTTPOffline(c)
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
