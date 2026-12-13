@@ -2,10 +2,17 @@ package outbox
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
+
+type Usage struct {
+	Bytes     uint64
+	Files     uint64
+	Truncated bool
+}
 
 type Listing struct {
 	Dir   string
@@ -244,3 +251,59 @@ func upperHex2(b byte) string {
 	const digits = "0123456789ABCDEF"
 	return string([]byte{digits[b>>4], digits[b&0xf]})
 }
+
+const AgyOutboxPrefix = "agy-images/"
+
+func AgyOutboxName(requested string) (sha, ext string, ok bool) {
+	rest, found := strings.CutPrefix(requested, AgyOutboxPrefix)
+	if !found {
+		return "", "", false
+	}
+	i := strings.LastIndexByte(rest, '.')
+	if i < 0 {
+		return "", "", false
+	}
+	sha, ext = rest[:i], rest[i+1:]
+	if len(sha) != 64 {
+		return "", "", false
+	}
+	for j := 0; j < len(sha); j++ {
+		c := sha[j]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return "", "", false
+		}
+	}
+	switch ext {
+	case "jpg", "png", "gif", "webp":
+		return sha, ext, true
+	}
+	return "", "", false
+}
+
+type TooLarge struct {
+	Size int64
+}
+
+func (e TooLarge) Error() string { return "file too large" }
+
+const (
+	ShareKeepDays        = 14
+	ShareCapBytes uint64 = 500 * 1024 * 1024
+	ShareCapFiles uint64 = 1000
+)
+
+func shareUsageJSON(u Usage) map[string]any {
+	return map[string]any{
+		"bytes":     u.Bytes,
+		"files":     u.Files,
+		"truncated": u.Truncated,
+		"cap":       map[string]any{"bytes": ShareCapBytes, "files": ShareCapFiles},
+		"keep_days": ShareKeepDays,
+	}
+}
+
+var (
+	ErrGone    = errors.New("outbox file gone")
+	ErrInvalid = errors.New("outbox path untrusted")
+	ErrChanged = errors.New("outbox file changed")
+)

@@ -1,12 +1,14 @@
 package outbox
 
 import (
-	"errors"
 	"os"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/fsbound"
+	"golang.org/x/sys/unix"
 )
 
-const deleteSupported = false
+const deleteSupported = true
 
 func renameNoReplace(from *os.File, old string, to *os.File, neu string) error {
-	return errors.ErrUnsupported
+	return unix.RenameatxNp(fsbound.FdOf(from), old, fsbound.FdOf(to), neu, unix.RENAME_EXCL)
 }

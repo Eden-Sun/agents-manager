@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumbody"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -39,6 +40,13 @@ func currentRemote() outboxremote.Env {
 	remoteMu.RLock()
 	defer remoteMu.RUnlock()
 	return remoteEnv
+}
+
+func remoteFor(d deps.Deps) outboxremote.Env {
+	if !d.Live && !d.Standalone {
+		return nil
+	}
+	return currentRemote()
 }
 
 type place struct {
@@ -138,25 +146,9 @@ func isAgyPath(requested string) bool {
 func list(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	if env := currentRemote(); env != nil {
-		p, found := lookupPlaceAny(d, r, id)
-		if !found || p.host != localHost {
-			if found {
-				if agy, ok := hasRows(d, r, `SELECT EXISTS(SELECT 1 FROM agy_images WHERE bot_id = ?)`, id); !ok || agy {
-					return false
-				}
-			}
-			body, handled, err := outboxremote.ListFor(r.Context(), env, id, uint64(time.Now().Unix()))
-			if err != nil {
-				writeRemoteErr(w, err)
-				return true
-			}
-			if !handled {
-				return false
-			}
-			apierr.JSON(w, http.StatusOK, body)
-			return true
-		}
+	if env := remoteFor(d); env != nil {
+		listLive(w, r, d, env, id)
+		return true
 	}
 	if _, ok := lookupPlace(d, r, id); !ok {
 		return false
@@ -178,31 +170,11 @@ func list(w http.ResponseWriter, r *http.Request) bool {
 func file(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	requested, ok := single(r, "path")
-	if env := currentRemote(); env != nil {
-		p, found := lookupPlaceAny(d, r, id)
-		if !found || p.host != localHost {
-			if !ok {
-				writeRemoteErr(w, outboxremote.Invalid())
-				return true
-			}
-			if isAgyPath(requested) {
-				return false
-			}
-			target, err := outboxremote.ResolveTarget(r.Context(), env, id)
-			if err != nil {
-				writeRemoteErr(w, err)
-				return true
-			}
-			dl, err := outboxremote.File(r.Context(), target, requested, inlineRequested(r))
-			if err != nil {
-				writeRemoteErr(w, err)
-				return true
-			}
-			_ = dl.Write(w)
-			return true
-		}
+	if env := remoteFor(d); env != nil {
+		fileLive(w, r, d, env, id)
+		return true
 	}
+	requested, ok := single(r, "path")
 	if !ok || isAgyPath(requested) {
 		return false
 	}
@@ -218,17 +190,7 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
-	inline := inlineRequested(r) && outbox.IsInlineAllowed(name)
-	h := w.Header()
-	h.Set("Content-Type", outbox.MimeOf(name))
-	h.Set("Content-Disposition", outbox.ContentDisposition(name, inline))
-	h.Set("Content-Length", strconv.FormatInt(size, 10))
-	h.Set("Cache-Control", "private, no-store")
-	h.Set("X-Content-Type-Options", "nosniff")
-	if inline {
-		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	}
-	w.WriteHeader(http.StatusOK)
+	writeDownloadHeaders(w, outbox.MimeOf(name), name, size, inlineRequested(r) && outbox.IsInlineAllowed(name))
 	if _, err := io.CopyN(w, f, size); err != nil {
 		panic(http.ErrAbortHandler)
 	}
@@ -238,30 +200,11 @@ func file(w http.ResponseWriter, r *http.Request) bool {
 func remove(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	requested, ok := single(r, "path")
-	if env := currentRemote(); env != nil {
-		p, found := lookupPlaceAny(d, r, id)
-		if !found || p.host != localHost {
-			if !ok {
-				writeRemoteErr(w, outboxremote.Invalid())
-				return true
-			}
-			if isAgyPath(requested) {
-				return false
-			}
-			target, err := outboxremote.ResolveTarget(r.Context(), env, id)
-			if err != nil {
-				writeRemoteErr(w, err)
-				return true
-			}
-			if err := outboxremote.Delete(r.Context(), target, requested); err != nil {
-				writeRemoteErr(w, err)
-				return true
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return true
-		}
+	if env := remoteFor(d); env != nil {
+		removeLive(w, r, d, env, id)
+		return true
 	}
+	requested, ok := single(r, "path")
 	if !outbox.DeleteSupported() {
 		return false
 	}
@@ -281,18 +224,11 @@ func remove(w http.ResponseWriter, r *http.Request) bool {
 func image(w http.ResponseWriter, r *http.Request) bool {
 	d := *deps.Current()
 	id := r.PathValue("id")
-	requested, ok := single(r, "path")
-	if env := currentRemote(); env != nil {
-		p, found := lookupPlaceAny(d, r, id)
-		if !found || p.host != localHost {
-			if !found {
-				apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "bot"})
-				return true
-			}
-			apierr.JSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "what": "image"})
-			return true
-		}
+	if remoteFor(d) != nil {
+		imageLive(w, r, d, id)
+		return true
 	}
+	requested, ok := single(r, "path")
 	if !ok {
 		return false
 	}
@@ -320,6 +256,9 @@ func image(w http.ResponseWriter, r *http.Request) bool {
 
 func serve(h func(http.ResponseWriter, *http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if deps.Current().Live && !axumbody.Path(w, r, "id") {
+			return
+		}
 		if !h(w, r) {
 			deps.Proxy(w, r)
 		}
