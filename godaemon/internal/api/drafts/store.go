@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 )
 
 const (
@@ -57,7 +59,7 @@ func validKey(key string) bool {
 
 func scanDraft(row *sql.Row) (*draft, error) {
 	var d draft
-	err := row.Scan(&d.Key, &d.Text, &d.Rev, &d.UpdatedAt)
+	err := row.Scan(db.StrictDests(&d.Key, &d.Text, &d.Rev, &d.UpdatedAt)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -85,7 +87,7 @@ func putInTx(ctx context.Context, tx *sql.Tx, key, text, now string) (*draft, bo
 	afterNoop()
 	if text != "" {
 		var live bool
-		if err := tx.QueryRowContext(ctx, "SELECT "+liveTarget, key).Scan(&live); err != nil || !live {
+		if err := tx.QueryRowContext(ctx, "SELECT "+liveTarget, key).Scan(db.StrictDests(&live)...); err != nil || !live {
 			return nil, false, err
 		}
 	}

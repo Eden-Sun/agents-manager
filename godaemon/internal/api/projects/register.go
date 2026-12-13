@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	coredb "github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -15,7 +16,7 @@ type projectRow struct {
 
 func findProject(ctx context.Context, db *sql.DB, id string) (projectRow, bool, error) {
 	var p projectRow
-	err := db.QueryRowContext(ctx, "SELECT host, deleted_at FROM projects WHERE id = ?", id).Scan(&p.host, &p.deletedAt)
+	err := db.QueryRowContext(ctx, "SELECT host, deleted_at FROM projects WHERE id = ?", id).Scan(coredb.StrictDests(&p.host, &p.deletedAt)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return projectRow{}, false, nil
 	}

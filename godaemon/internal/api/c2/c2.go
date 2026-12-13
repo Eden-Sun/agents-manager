@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
@@ -63,7 +64,7 @@ func identityPrefs(w http.ResponseWriter, r *http.Request) {
 		`SELECT host, kind, identity FROM identity_prefs WHERE disabled = 1 ORDER BY host, kind, identity`,
 		func(rows *sql.Rows) (identityRow, error) {
 			var v identityRow
-			err := rows.Scan(&v.Host, &v.Kind, &v.Identity)
+			err := rows.Scan(db.StrictDests(&v.Host, &v.Kind, &v.Identity)...)
 			return v, err
 		})
 	if err != nil {
@@ -74,7 +75,7 @@ func identityPrefs(w http.ResponseWriter, r *http.Request) {
 		`SELECT host, identity FROM identity_prefs WHERE kind = 'agy' AND agy_kickstart_disabled = 1 ORDER BY host, identity`,
 		func(rows *sql.Rows) (agyKickstartRow, error) {
 			var v agyKickstartRow
-			err := rows.Scan(&v.Host, &v.Identity)
+			err := rows.Scan(db.StrictDests(&v.Host, &v.Identity)...)
 			return v, err
 		})
 	if err != nil {
@@ -93,7 +94,7 @@ func kindPrefs(w http.ResponseWriter, r *http.Request) {
 		`SELECT host, kind FROM kind_prefs WHERE disabled = 1 ORDER BY host, kind`,
 		func(rows *sql.Rows) (kindRow, error) {
 			var v kindRow
-			err := rows.Scan(&v.Host, &v.Kind)
+			err := rows.Scan(db.StrictDests(&v.Host, &v.Kind)...)
 			return v, err
 		})
 	if err != nil {

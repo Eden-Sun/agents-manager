@@ -98,6 +98,6 @@ func selectOne(ctx context.Context, s *db.CoreStore) error {
 			}
 			return errors.New("SELECT 1 returned no row")
 		}
-		return rows.Scan(&one)
+		return rows.Scan(db.StrictDests(&one)...)
 	})
 }

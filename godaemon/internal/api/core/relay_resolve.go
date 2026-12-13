@@ -232,7 +232,7 @@ func scanCandidates(ctx context.Context, q db.CoreConn, stmt string, args ...any
 	var out []relayCandidate
 	for rows.Next() {
 		var c relayCandidate
-		if err := rows.Scan(&c.bot, &c.run, &c.agent, &c.pane, &c.name); err != nil {
+		if err := rows.Scan(db.StrictDests(&c.bot, &c.run, &c.agent, &c.pane, &c.name)...); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

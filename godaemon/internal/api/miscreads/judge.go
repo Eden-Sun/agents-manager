@@ -98,8 +98,8 @@ func (j *Judge) rows(ctx context.Context, limit int64) ([]shadowRow, error) {
 		defer rows.Close()
 		for rows.Next() {
 			var s shadowRow
-			if err := rows.Scan(&s.ID, &s.At, &s.BotID, &s.RunID, &s.Kind, &s.MatchedLine, &s.ComposerIdle, &s.RegexVerdict, &s.JevIsLiveUI, &s.JevSameWork,
-				&s.Model, &s.Ms, &s.InputTokens, &s.Error, &s.ClearedAt, &s.AssignmentID, &s.ClaimsVerified, &s.AsksParentAction); err != nil {
+			if err := rows.Scan(db.StrictDests(&s.ID, &s.At, &s.BotID, &s.RunID, &s.Kind, &s.MatchedLine, &s.ComposerIdle, &s.RegexVerdict, &s.JevIsLiveUI, &s.JevSameWork,
+				&s.Model, &s.Ms, &s.InputTokens, &s.Error, &s.ClearedAt, &s.AssignmentID, &s.ClaimsVerified, &s.AsksParentAction)...); err != nil {
 				return err
 			}
 			out = append(out, s)
