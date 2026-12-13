@@ -114,6 +114,9 @@ func TestCodexResumeAndForkPinPermissionsToAutoApprove(t *testing.T) {
 				t.Fatalf("auto=%d head: %q", auto, args)
 			}
 			yolo, pinned := countArg(args, "--yolo"), hasPair(args, "-c", `sandbox_mode="workspace-write"`)
+			if slices.Contains(args, "--approve-for-me") {
+				t.Fatalf("codex resume/fork must not depend on --approve-for-me carryover (#2466): %q", args)
+			}
 			if auto == 0 && (yolo != 0 || pinned != 1) {
 				t.Fatalf("auto_approve=0 pins a non-yolo sandbox: %q", args)
 			}
