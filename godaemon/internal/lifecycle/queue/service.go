@@ -110,6 +110,14 @@ type Deps struct {
 	Quota       QuotaServices
 }
 
+type maintHoldLog struct {
+	turn      ports.TurnID
+	resource  string
+	owner     string
+	fence     int64
+	expiresAt string
+}
+
 type Service struct {
 	d Deps
 
@@ -118,6 +126,7 @@ type Service struct {
 	timers       map[ports.BotID]retryTimer
 	timerSeq     uint64
 	heldAt       map[ports.BotID]ports.MonoTime
+	maintLogged  map[ports.BotID]maintHoldLog
 	backfills    map[ports.HostID]bool
 	unresolved   map[ports.BotID]bool
 
@@ -137,6 +146,7 @@ func New(d Deps) (*Service, error) {
 		readFailures: make(map[ports.BotID]uint32),
 		timers:       make(map[ports.BotID]retryTimer),
 		heldAt:       make(map[ports.BotID]ports.MonoTime),
+		maintLogged:  make(map[ports.BotID]maintHoldLog),
 		backfills:    make(map[ports.HostID]bool),
 		unresolved:   make(map[ports.BotID]bool),
 	}, nil

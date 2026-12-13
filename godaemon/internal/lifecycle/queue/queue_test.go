@@ -1,10 +1,13 @@
 package queue
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -217,17 +220,124 @@ func TestAQueuedDispatchWaitsOutTheInterruptGraceButTheUsersOwnDoesNot(t *testin
 	e.expect("q", "in_flight/ok/r")
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestAQueuedPromptWaitsOutAMaintenanceWindow(t *testing.T) {
 	e := newEnv(t)
 	e.f.held = &ports.WindowHeld{ExpiresAt: e.clock.Now().Add(5 * time.Minute).UTC().Format(time.RFC3339)}
 	e.flush()
 	e.expect("q", "queued/pending/-")
-	if left := e.expectTimer(); left > 5*time.Minute || left < 4*time.Minute {
+	if left := e.expectTimer(); left != maintRetryCap {
+		t.Fatal(left)
+	}
+	e.forgetTimer()
+	e.f.held = &ports.WindowHeld{ExpiresAt: isoAt(e.clock.Now().Add(5 * time.Second))}
+	e.flush()
+	if left := e.expectTimer(); left != 5*time.Second {
 		t.Fatal(left)
 	}
 	e.f.held = nil
 	e.flush()
 	e.expect("q", "in_flight/ok/r")
+}
+
+func TestAMaintenanceWindowReleasedEarlyFlushesWithinTheRetryCapAndSendsOnce(t *testing.T) {
+	e := newEnv(t)
+	e.f.setHeld(&ports.WindowHeld{
+		Resource:  "restart",
+		Owner:     "ops",
+		Fence:     1,
+		ExpiresAt: e.clock.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339),
+	})
+	e.flush()
+	e.expect("q", "queued/pending/-")
+	if left := e.expectTimer(); left > maintRetryCap {
+		t.Fatalf("retry timer %v exceeded cap %v", left, maintRetryCap)
+	}
+	e.clock.Advance(2 * time.Second)
+	e.f.setHeld(nil)
+	e.clock.Advance(maintRetryCap - 2*time.Second)
+	eventually(t, "early window release flush", func() bool { return e.state("q") == "in_flight/ok/r" })
+	e.tasks.Wait()
+	e.clock.Advance(16 * time.Minute)
+	e.tasks.Wait()
+	if e.f.typedCount() != 1 {
+		t.Fatalf("typed %d times, want 1", e.f.typedCount())
+	}
+}
+
+func TestAnOpenMaintenanceWindowHoldsThePromptWithoutSpammingLogs(t *testing.T) {
+	var logs syncBuffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	e := newEnv(t)
+	e.f.setHeld(&ports.WindowHeld{
+		Resource:  "restart",
+		Owner:     "ops",
+		Fence:     1,
+		ExpiresAt: e.clock.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339),
+	})
+	e.flush()
+	e.expect("q", "queued/pending/-")
+	if count := strings.Count(logs.String(), "維護窗口開著"); count != 1 {
+		t.Fatalf("initial log count = %d, want 1\n%s", count, logs.String())
+	}
+	for range 20 {
+		before := e.f.windowCalls()
+		e.clock.BlockUntilWaiters(1)
+		e.clock.Advance(maintRetryCap)
+		eventually(t, "maintenance recheck", func() bool {
+			return e.f.windowCalls() > before && e.clock.Waiters() >= 1
+		})
+	}
+	e.expect("q", "queued/pending/-")
+	if e.f.typedCount() != 0 {
+		t.Fatalf("typed %d times while window stayed open", e.f.typedCount())
+	}
+	if calls := e.f.windowCalls(); calls < 21 {
+		t.Fatalf("window checked %d times, want >= 21", calls)
+	}
+	if count := strings.Count(logs.String(), "維護窗口開著"); count != 1 {
+		t.Fatalf("repeated maintenance log count = %d, want 1\n%s", count, logs.String())
+	}
+	e.f.setHeld(nil)
+	e.clock.Advance(maintRetryCap)
+	eventually(t, "flush after window clears", func() bool { return e.state("q") == "in_flight/ok/r" })
+	e.tasks.Wait()
+	if e.f.typedCount() != 1 {
+		t.Fatalf("typed %d times, want 1", e.f.typedCount())
+	}
+
+	e.exec("UPDATE turns SET status='completed' WHERE id='q'")
+	e.exec("INSERT INTO turns (id, conversation_id, origin, status, delivery, prompt_text, created_at) VALUES ('q2','c','web','queued','pending','pong','2026-01-01T00:01:00.000Z')")
+	e.f.setHeld(&ports.WindowHeld{
+		Resource:  "restart",
+		Owner:     "ops",
+		Fence:     2,
+		ExpiresAt: e.clock.Now().Add(15 * time.Minute).UTC().Format(time.RFC3339),
+	})
+	e.flush()
+	e.expect("q2", "queued/pending/-")
+	if count := strings.Count(logs.String(), "維護窗口開著"); count != 2 {
+		t.Fatalf("new window log count = %d, want 2\n%s", count, logs.String())
+	}
 }
 
 func TestAQueuedPromptStaysQueuedWhileTheLeaseCannotBeRead(t *testing.T) {

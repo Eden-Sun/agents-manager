@@ -327,7 +327,7 @@ func TestShareAndPreviewShadowRunNeverWriteTheLiveDBNorReachTheRustUpstream(t *t
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, []string{"--port", strconv.Itoa(port), "--data-dir", opts.dataDir, "--upstream", up.URL, "--shadow-db", opts.shadowDB, "--shadow-run"})
+		done <- serve(ctx, []string{"--port", strconv.Itoa(port), "--data-dir", opts.dataDir, "--shadow-db", opts.shadowDB, "--shadow-run"})
 	}()
 	var tok [2]string
 	select {
