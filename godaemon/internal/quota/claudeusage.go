@@ -430,6 +430,51 @@ func ParseClaudeUsageReport(segment string, account *string) (Quota, bool) {
 	return claudeQuota(five, seven, fable, account), true
 }
 
+func ClaudeProbeExitCode(out string) (int, bool) {
+	done := strings.LastIndex(out, ClaudeUsageDone)
+	if done < 0 {
+		return 0, false
+	}
+	rest := out[done+len(ClaudeUsageDone):]
+	digits := leadingDigits(strings.TrimSpace(rest))
+	if digits == "" {
+		return 0, false
+	}
+	v, err := strconv.Atoi(digits)
+	return v, err == nil
+}
+
+func ClaudeUsageErrorReason(usage string) string {
+	for _, l := range screenLines(usage) {
+		line := strings.TrimSpace(l)
+		if strings.Contains(line, `"is_error"`) {
+			if start := strings.IndexByte(line, '{'); start >= 0 {
+				var v any
+				if json.Unmarshal([]byte(line[start:]), &v) == nil {
+					if isErr, _ := jsonPath(v, "is_error").(bool); isErr {
+						if r, _ := jsonPath(v, "result").(string); strings.TrimSpace(r) != "" {
+							return capReason(r)
+						}
+						return "claude -p reported is_error"
+					}
+				}
+			}
+		}
+		if r, ok := strings.CutPrefix(line, "Error:"); ok && strings.TrimSpace(r) != "" {
+			return capReason(strings.TrimSpace(r))
+		}
+	}
+	return ""
+}
+
+func capReason(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 300 {
+		return s[:300]
+	}
+	return s
+}
+
 func SplitClaudeProbeOutput(out string) (string, string, bool) {
 	head, finished := out, false
 	if done := strings.LastIndex(out, ClaudeUsageDone); done >= 0 {
