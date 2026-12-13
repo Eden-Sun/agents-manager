@@ -37,7 +37,7 @@ if [ -z "$BINARY" ]; then
     [ -n "$c" ] && [ -x "$c" ] && { BINARY="$c"; break; }
   done
 fi
-[ -n "$BINARY" ] || die "agents-managerd not built; run 'cargo build' or pass --binary"
+[ -n "$BINARY" ] || die "agents-managerd not built; run 'scripts/ops/go-daemon-build.sh --build-web' or pass --binary"
 
 if [ "$MODE" = "live" ]; then
   [ -n "$BOT_ID" ] && [ -n "$BOT_TOKEN" ] || die "--live needs --bot and --bot-token"
