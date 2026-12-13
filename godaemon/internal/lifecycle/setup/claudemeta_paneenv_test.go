@@ -221,3 +221,23 @@ func TestClaudeMetaDirRefusesPlantedCredentials(t *testing.T) {
 		t.Fatalf("source .claude.json must stay untouched, got %s", got)
 	}
 }
+
+func TestClaudeMetaDirAllowsOnlyMCPCredentials(t *testing.T) {
+	for body, ok := range map[string]bool{
+		`{"mcpOAuth":{"x":{}}}`:                 true,
+		`{}`:                                    true,
+		`{"claudeAiOauth":{"accessToken":"a"}}`: false,
+		`{"mcpOAuth":{},"claudeAiOauth":{"accessToken":"a"}}`: false,
+		`{"mcpOAuth":{},"somethingNew":{"accessToken":"a"}}`:  false,
+		`[]`: false,
+	} {
+		h, _ := claudeMetaHarness(t)
+		write(t, filepath.Join(h.home, ".claude-meta-api", ".credentials.json"), body, 0o600)
+		apiBot := testBot("claude")
+		apiBot.Model = ptr(muse.APIModelID)
+		_, err := h.PaneEnv(t.Context(), apiBot, localHost, "run", "n", nil)
+		if refused := err != nil && strings.Contains(err.Error(), ".credentials.json"); refused == ok {
+			t.Fatalf("%s: refused=%v, want allowed=%v (%v)", body, refused, ok, err)
+		}
+	}
+}

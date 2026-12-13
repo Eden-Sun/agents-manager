@@ -459,8 +459,8 @@ func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceD
 			if err := d.FS.Remove(ctx, credPath); err != nil {
 				return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡的憑證連結無法移除，拒絕啟動")
 			}
-		} else {
-			return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡已有 .credentials.json，拒絕啟動以免 Claude 憑證被送到 Meta API")
+		} else if !d.onlyMCPCredentials(ctx, credPath) {
+			return errors.New("拒絕啟動：Meta API 專用 CLAUDE_CONFIG_DIR 裡的 .credentials.json 含 MCP 以外的登入，拒絕啟動以免 Claude 憑證被送到 Meta API")
 		}
 	}
 	jsonPath := managed + "/.claude.json"
@@ -491,6 +491,27 @@ func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceD
 		d.linkClaudeMetaDirs(ctx, h, managed, sourceDir)
 	}
 	return nil
+}
+
+func (d Deps) onlyMCPCredentials(ctx context.Context, path string) bool {
+	raw, err := d.FS.ReadFile(ctx, path, 0)
+	if err != nil {
+		return false
+	}
+	v, err := serdejson.DecodeAny(string(raw))
+	if err != nil {
+		return false
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	for k := range obj {
+		if k != "mcpOAuth" {
+			return false
+		}
+	}
+	return true
 }
 
 func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDir string) {
