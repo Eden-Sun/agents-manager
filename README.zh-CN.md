@@ -2,7 +2,7 @@
 
 [English](README.md) | [繁體中文](README.zh-TW.md) | 简体中文 | [日本語](README.ja.md)
 
-**一个网页，同时指挥整支 coding agent 团队——Claude Code、Codex、Grok、Antigravity 与 API 顾问——运行在你自己的机器上，桌面、iPad、手机都能随时操作。**
+**一个网页，同时指挥整支 coding agent 团队——Claude Code、Codex、Grok、Antigravity、Meta Muse Code 与 API 顾问——运行在你自己的机器上，桌面、iPad、手机都能随时操作。**
 
 同时开多个 coding agent CLI，往往要在一堆终端标签页间切换、漏掉卡在 yes/no 确认题一小时的那一颗，还得猜各账号剩多少额度。AG Man 把所有 agent 会话收进同一个自托管网页界面，需要你介入时立刻通知，还能让多颗 bot 相互协作。
 
@@ -17,7 +17,7 @@
 
 ## 运作方式
 
-AG Man 由一个轻量本机 daemon（`agents-managerd`）与内嵌网页界面组成。CLI agent 运行在 [herdr](https://herdr.dev)（类似 tmux 的终端工作区管理器）的 pane 里；daemon 负责启动、发送消息，并通过各 CLI 原生 hook 接收回复——拿到的是干净的结构化消息与可点击的确认卡片，而不是从终端画面抓字。API 顾问则直接用 API key 在 daemon 内运行，无需终端。所有数据都留在你自己的机器上。
+AG Man 由一个轻量本机 Go daemon（`agents-managerd-go`，源码在 `godaemon/`）与内嵌网页界面组成。CLI agent 运行在 [herdr](https://herdr.dev)（类似 tmux 的终端工作区管理器）的 pane 里；daemon 负责启动、发送消息，并通过各 CLI 原生 hook 接收回复——拿到的是干净的结构化消息与可点击的确认卡片，而不是从终端画面抓字。API 顾问则直接用 API key 在 daemon 内运行，无需终端。所有数据都留在你自己的机器上。
 
 AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管理，这些交由 agent 按各 repo 惯例自行处理。
 
@@ -30,6 +30,7 @@ AG Man 不是 IDE：不提供代码编辑器、diff 审阅或 git worktree 管�
 | `grok` | xAI Grok CLI |
 | `agy` | Google Antigravity CLI |
 | `muse` | Meta Muse Code CLI |
+| `muse-claude` | 通过 Claude Code CLI 执行 Meta API（本地与远程主机均可） |
 | `claude-api` | 直连 Anthropic API（无需 CLI；担任顾问） |
 | `openai-api` | 直连 OpenAI API（无需 CLI；担任顾问） |
 
@@ -42,6 +43,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 - 回合执行中可直接排队下一条消息；确认与多选题自动转为可点击卡片。
 - 随时中断、回退（rewind）、fork 接续上下文，或一键切回原始终端标签页。
 - 可把回复中的一段引用到下一条消息；回退（rewind）也支持 AG Man 启动的 Antigravity（agy）bot，只回退对话、不动文件。
+- 可用语音转文字输入消息（OpenAI，Gemini API 备援），也可将回复以 OpenAI 或 Gemini API 翻译成你的语言。
 
 **任何设备都掌握进度**
 - 支持桌面、iPad（竖／横屏，支持 Apple Pencil 悬停预览）与手机，局域网或 Tailscale 皆可连。
@@ -50,12 +52,13 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 **让多颗 bot 组队协作**
 - **团队角色（专家模式）**：为项目指派管理者 bot，由它派工给执行者并咨询顾问。
+- 管理者可代项目执行者回答选择题，让工作没有你介入也能继续。
 - **群集派工**：将同规格执行者组成群集，自动分配给闲置成员。
 - **子 agent 与总管**：通过 herdr 开启的子 agent 会缩进挂在父 bot 下，完成或卡住时自动回报；另可选配总管 bot 巡检并收起闲置 bot。
 - 管理者可在输入框上方看到自己派出、进行中的工作；专家也能看到自己派给执行者的工作。
 
 **账号、额度与远程主机**
-- 顶部单一额度栏实时显示各账号、各主机的订阅额度、重置倒计时与 Anthropic／OpenAI API 余额。
+- 顶部单一额度栏实时显示各账号、各主机的订阅额度、重置倒计时与 Anthropic、OpenAI 与 Gemini API 余额（同一弹窗）。
 - 在“身份（Identities）”页添加与登录隔离账号，并支持跨已连接主机同步身份。
 - 项目可放在远程 SSH 主机，享有相同的 bot、shell、登录与额度视图。
 - Antigravity 的 Claude／GPT 额度独立成一条；周额度重置后会自动确认并开启新窗口（可在身份页按身份关闭）。
