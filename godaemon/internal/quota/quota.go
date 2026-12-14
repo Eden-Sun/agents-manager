@@ -123,23 +123,23 @@ type quotaJSON struct {
 	ErrorReason       *string       `json:"error_reason,omitempty"`
 }
 
-func bucketJSON(w *Window, len time.Duration, now time.Time) *windowJSON {
+func bucketJSON(w *Window, len time.Duration, now time.Time, plan *string) *windowJSON {
 	if w == nil {
 		return nil
 	}
-	v := w.view(w.LowPaced(len, now), w.Critical())
+	v := w.view(w.LowPacedForPlan(len, now, plan), w.Critical())
 	return &v
 }
 
 func (q Quota) MarshalJSON() ([]byte, error) {
 	now := clock()
 	return json.Marshal(quotaJSON{
-		FiveHour:          bucketJSON(q.FiveHour, FiveHourLen, now),
-		SevenDay:          bucketJSON(q.SevenDay, SevenDayLen, now),
-		Fable:             bucketJSON(q.Fable, SevenDayLen, now),
-		ArgonWeekly:       bucketJSON(q.ArgonWeekly, SevenDayLen, now),
-		ClaudeGPTFiveHour: bucketJSON(q.ClaudeGPTFiveHour, FiveHourLen, now),
-		ClaudeGPTWeekly:   bucketJSON(q.ClaudeGPTWeekly, SevenDayLen, now),
+		FiveHour:          bucketJSON(q.FiveHour, FiveHourLen, now, q.Plan),
+		SevenDay:          bucketJSON(q.SevenDay, SevenDayLen, now, q.Plan),
+		Fable:             bucketJSON(q.Fable, SevenDayLen, now, q.Plan),
+		ArgonWeekly:       bucketJSON(q.ArgonWeekly, SevenDayLen, now, q.Plan),
+		ClaudeGPTFiveHour: bucketJSON(q.ClaudeGPTFiveHour, FiveHourLen, now, q.Plan),
+		ClaudeGPTWeekly:   bucketJSON(q.ClaudeGPTWeekly, SevenDayLen, now, q.Plan),
 		ResetCredits:      q.ResetCredits,
 		LimitHit:          q.LimitHit,
 		Plan:              q.Plan,

@@ -1,6 +1,24 @@
 package quota
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+func lowThresholdForPlan(plan *string) float64 {
+	if plan == nil {
+		return LowRemainingPct
+	}
+	p := asciiLowerStr(strings.TrimSpace(*plan))
+	switch {
+	case strings.Contains(p, "ultra"):
+		return LowRemainingPct / 10.0
+	case strings.Contains(p, "max"):
+		return LowRemainingPct / 5.0
+	default:
+		return LowRemainingPct
+	}
+}
 
 func (w *Window) remainingPct() float64 {
 	r := 100.0 - w.UsedPct
@@ -14,12 +32,20 @@ func (w *Window) Low() bool {
 	return w.remainingPct() < LowRemainingPct
 }
 
+func (w *Window) LowForPlan(plan *string) bool {
+	return w.remainingPct() < lowThresholdForPlan(plan)
+}
+
 func (w *Window) Critical() bool {
 	return w.remainingPct() < CriticalRemainingPct
 }
 
 func (w *Window) LowPaced(length time.Duration, now time.Time) bool {
-	if !w.Low() {
+	return w.LowPacedForPlan(length, now, nil)
+}
+
+func (w *Window) LowPacedForPlan(length time.Duration, now time.Time, plan *string) bool {
+	if !w.LowForPlan(plan) {
 		return false
 	}
 	if w.Critical() || w.ResetPassed(now) {
