@@ -20,6 +20,7 @@ type fakeQuota struct {
 	readings map[string]quota.Quota
 	stale    map[string]bool
 	bases    map[string]string
+	exempt   map[string]bool
 }
 
 func newFakeQuota(s *db.CoreStore) *fakeQuota {
@@ -50,7 +51,7 @@ func (f *fakeQuota) Reading(key string) (quota.Quota, bool) {
 }
 
 func (f *fakeQuota) Stale(key string) bool      { return f.stale[key] }
-func (f *fakeQuota) NoFiveHour(key string) bool { return false }
+func (f *fakeQuota) NoFiveHour(key string) bool { return f.exempt[key] }
 
 type fakeLifecycle struct {
 	startErr error
@@ -270,11 +271,11 @@ func TestAnAuthoritativeCodexWeekOnlyReadingIsComplete(t *testing.T) {
 	q.UpdatedAt = "2026-10-12T13:55:00Z"
 	q.FiveHour = nil
 	q.Source = "codex-app-server"
-	if !SharedWindowReadingsComplete(&q, now) {
+	if !SharedWindowReadingsComplete(&q, now, false) {
 		t.Fatal("codex app-server 只有週窗也算完整")
 	}
 	q.SevenDay = nil
-	if SharedWindowReadingsComplete(&q, now) {
+	if SharedWindowReadingsComplete(&q, now, false) {
 		t.Fatal("空的權威回應是不知道")
 	}
 	q = available()
@@ -282,9 +283,31 @@ func TestAnAuthoritativeCodexWeekOnlyReadingIsComplete(t *testing.T) {
 	q.FiveHour = nil
 	for _, src := range []string{"codex-statusline", "claude-usage", "statusline", "grok-usage", "agy-usage"} {
 		q.Source = src
-		if SharedWindowReadingsComplete(&q, now) {
+		if SharedWindowReadingsComplete(&q, now, false) {
 			t.Fatalf("%s：不完整的讀數不能當完整帳號", src)
 		}
+	}
+	if !SharedWindowReadingsComplete(&q, now, true) {
+		t.Fatal("沒有 5h 窗的帳號只有週窗也算完整")
+	}
+	q.SevenDay = nil
+	if SharedWindowReadingsComplete(&q, now, true) {
+		t.Fatal("沒有 5h 窗、週窗也沒有：不知道")
+	}
+}
+
+func TestANoFiveHourAccountWithOnlyAWeeklyReadingIsAvailable(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot(t)
+	q := available()
+	q.FiveHour = nil
+	e.q.readings["claude:cc0"] = q
+	if r := QuotaStateOf(e.ctx, e.s, e.q, bot); r.Kind != QuotaUnknown {
+		t.Fatalf("沒有標記也沒有 5h 讀數：%+v", r)
+	}
+	e.q.exempt = map[string]bool{"claude:cc0": true}
+	if r := QuotaStateOf(e.ctx, e.s, e.q, bot); r.Kind != QuotaAvailable {
+		t.Fatalf("標記沒有 5h 窗的帳號只有週窗讀數也算可用：%+v", r)
 	}
 }
 

@@ -44,6 +44,7 @@ type world struct {
 	asked    []string
 	agent    func(ctx context.Context, pane string) (*ports.HerdrAgentInfo, error)
 	quotas   map[string]quota.Quota
+	exempt   map[string]bool
 }
 
 func (w *world) Fence(_ context.Context, host ports.HostID) (*ports.HostFence, error) {
@@ -73,7 +74,7 @@ func (w *world) IdentityForHost(_, name string) (quota.IdentityCfg, bool) {
 	return quota.IdentityCfg{Name: name, Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/cfg/" + name}}, name == "cc1"
 }
 func (w *world) HostToolsDetected(string) bool { return true }
-func (w *world) NoFiveHour(string) bool        { return false }
+func (w *world) NoFiveHour(key string) bool        { return w.exempt[key] }
 func (w *world) Now() time.Time                { return noon }
 
 func (w *world) ChildAuthWired() bool { return true }
@@ -89,7 +90,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { raw.Close() })
-	w := &world{t: t, raw: raw, quotas: map[string]quota.Quota{}}
+	w := &world{t: t, raw: raw, quotas: map[string]quota.Quota{}, exempt: map[string]bool{}}
 	deputy := &relay.Deps{Store: store, Locks: relay.NewLocks()}
 	w.deps = Deps{Store: store, Deputy: deputy, Agents: w, Hosts: w, Quotas: w, Identities: w, Clock: w,
 		Clusters: &expertcluster.Deps{Store: store, Quotas: w, Identities: w, FiveHour: w, Deputy: deputy}}
@@ -499,6 +500,25 @@ func TestAnExhaustedFiveHourWindowOfTheRunsAccountRulesOut(t *testing.T) {
 	w.quotas["box/claude"] = five(90)
 	if got := see(); got != "false 額度用盡|閒著" {
 		t.Error("the host's own quota:", got)
+	}
+}
+
+func TestANoFiveHourAccountIsPickedWithoutAFiveHourReading(t *testing.T) {
+	w := newWorld(t)
+	w.bot("e", "executor", "")
+	w.run("e", "idle")
+	w.exempt["claude"] = true
+	see := func() string {
+		c := w.pick(w.ok("user", "p1/peers?for=x"), "candidates", "e")
+		return fmt.Sprint(c["eligible"], " ", reasons(c))
+	}
+	w.quotas["claude"] = quota.Quota{SevenDay: &quota.Window{UsedPct: 99}}
+	if got := see(); got != "true 閒著" {
+		t.Error("no five-hour window:", got)
+	}
+	w.quotas["claude"] = quota.Quota{FiveHour: &quota.Window{UsedPct: 100}, SevenDay: &quota.Window{UsedPct: 1}}
+	if got := see(); got != "true 閒著" {
+		t.Error("a leftover five-hour reading must not rule it out:", got)
 	}
 }
 

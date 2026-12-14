@@ -34,8 +34,8 @@ func quotaKeyFor(ctx context.Context, s *db.CoreStore, src QuotaSource, bot db.B
 	return &key
 }
 
-func SharedWindowReadingsComplete(q *quota.Quota, now time.Time) bool {
-	fiveKnown := q.UsableWindow(quota.FiveHour, now) != nil || (q.Source == "codex-app-server" && q.FiveHour == nil)
+func SharedWindowReadingsComplete(q *quota.Quota, now time.Time, fiveHourExempt bool) bool {
+	fiveKnown := q.UsableWindow(quota.FiveHour, now) != nil || fiveHourExempt || (q.Source == "codex-app-server" && q.FiveHour == nil)
 	return fiveKnown && q.UsableWindow(quota.SevenDay, now) != nil
 }
 
@@ -103,7 +103,7 @@ func QuotaStateOf(ctx context.Context, s *db.CoreStore, src QuotaSource, bot db.
 	if quota.ReadingIsStale(&q, src.Stale(*key), now) {
 		return unknown
 	}
-	if SharedWindowReadingsComplete(&q, now) {
+	if SharedWindowReadingsComplete(&q, now, src.NoFiveHour(*key)) {
 		return QuotaReading{Kind: QuotaAvailable}
 	}
 	return unknown

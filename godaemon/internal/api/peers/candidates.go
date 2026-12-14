@@ -161,10 +161,15 @@ func (d *Deps) candidate(ctx context.Context, v view, bot db.Bot, run *db.Run, s
 	}
 
 	base := quota.QuotaBaseForHost(d.Identities, v.project.Host, bot.Kind, rq.IdentityForRun(bot, run))
-	if q, ok := d.Quotas.Get(quota.QuotaKey(v.project.Host, base)); !ok || q.FiveHour == nil {
+	key := quota.QuotaKey(v.project.Host, base)
+	if q, ok := d.Quotas.Get(key); !ok {
 		c.reasons = append(c.reasons, "額度未知")
-	} else if q.FiveHour.UsedPct >= 85.0 {
-		c.deny("額度用盡")
+	} else if !d.Quotas.NoFiveHour(key) {
+		if q.FiveHour == nil {
+			c.reasons = append(c.reasons, "額度未知")
+		} else if q.FiveHour.UsedPct >= 85.0 {
+			c.deny("額度用盡")
+		}
 	}
 
 	if holder != nil && *holder != bot.ID {

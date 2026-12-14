@@ -3057,7 +3057,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `expertcluster` 對應 `expert_cluster.rs`：純邏輯（`Group` 命名與撞名後綴、`PickBestMember`（track → menu 位置 → context（缺值當 50）→ 最近閒下來 → id）、`PickToStartMember`、`TierOf`、`ParseAutoTarget`、`ClusterKey`）與 DB 部分（`ProjectExecutors`、`SenderScope`、`DispatchableExecutors`、`MemberIdle`、`StartOneIfNeeded`、`ClaimTarget`）。`*Deps` 滿足 `runners/relay.ClusterClaimer`。
 - 依賴是小介面：`QuotaReader`（`quota.Store` 的 `Get`）、`quota.Identities`、`FiveHourRules`（`NoFiveHour(key)`，對應 `am_base::quota::no_five_hour`，含 `no_five_hour` 設定與方案 Ultra 規則）、`MenuOrder`（config 的 `[[projects]].bots` 索引）、`DeputyProbe`（`runners/relay.Deps.Acting`）、`Starter`（`lifecycle::start_bot`）。Store／Quotas／Identities／FiveHour／Deputy 缺一律回錯；Starter 缺只記 warn。
 - 自動啟動照 Rust 脫離呼叫端執行（goroutine＋`context.WithoutCancel`）。
-- 接線待辦：Go 的 `internal/quota` 還沒有 `no_five_hour`／`plan_label` 覆寫／Ultra 判定（#2500），`FiveHourRules` 的正式實作要等 quota 地基補上；resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。
+- 接線待辦：resolve 路由（`resolve_cluster_target`／`resolve_auto_target`）與 prompt 路徑的 `cluster_key` 寫入在 api 層（#2502）。`no_five_hour`／`plan_label`／Ultra 判定已在 `internal/quota`（見下方 P3 地基 A 組，#2551／#2500），`FiveHourRules` 的正式實作即 `quota.Store.NoFiveHour`。
 
 ## 送達領域的接線（go-p3 W1B，#2519，`internal/lifecycle/sendwire`）
 
@@ -3076,7 +3076,7 @@ redactguard：含檔案內容或檔名的型別（`RFSFrame`、`PrivateFile`、`
 - `runwire` 只做轉接：把 runners 各消費端宣告的小介面接到既有正式實作，依賴以消費端小介面收（`Authority`＝`*hostauth.Manager`、`HostSessions`、`ToolsView`、`SpawnHerdrPort`＝`ports.HerdrPort` 的子集、webpush 的幾個方法），不自己建任何 port。
 - 已有的 adapter：`QuotaAccess`（`ports.QuotaAccess`，對應 Rust `AppQuotaAccess`）、`QuotaHosts`、`HostState`／`PassHosts`／`PaneHosts`／`HostNames`、`IntentStore`／`RestartHold`、`SpawnHints`、`SpawnHosts`（relay 的 `SpawnHosts`／`SpawnFence`／`SpawnHerdr`／`HerdrAgents`）、`Tools`（`KickTools`、`ToolLookup`、relay 的身份清單）、`KindPrefs`、`KickNotify`、`LoginExpiryPush`。
 - `SpawnFence.RunCurrent` 的回呼內只用 `IsCurrentNow`（查旗標、不取 authority gate）；回呼內再呼叫 `RunCurrent` 會在有 writer 排隊時死鎖，禁止。
-- `QuotaAccess.NoFiveHour` 由接線注入：Rust `quota::no_five_hour`（`[quota.claude]` 的 `no_five_hour`／`plan_label`、Ultra 方案）Go 還沒有，補上前不得把 `QuotaAccess` 接進 `RuntimeSet`。
+- `QuotaAccess.NoFiveHour` 由接線注入 `quota.Store.NoFiveHour`（`[quota.claude]` 的 `no_five_hour`／`plan_label`、Ultra 方案，#2551／#2500 已移植）。
 - `wire_runners.go` 目前只建不依賴其他領域的單一實例：`c.run.intents`（`FailureInbox` 已接）、`intentStore`、`restartHold`（共用 `c.holds`）、`kindPrefs`、`modelsCache`、`promptCache`、`relayLocks`、`spawnGate`、`quotaCache`（shadow 寫池）。其他領域要用就讀 `c.run.<欄位>`，不要另建。
 - W6 晚綁：`runnersPeersOf(c)` 回傳 W6／webpush／judge 要給的依賴（`quotaIDs`、`quotaHosts`、`quotaPush`、`judgeNoter`），目前全空。`quotaIDs` 與 `quotaHosts` 都到齊才建唯一的 `c.run.quotaStore`（shadow 根目錄、寫 `c.run.quotaCache`）並登錄 W2 迴圈 `reset-credit-expiry`（`RunCreditExpiryTicker` 讀 `quotaStore.Readings`、寫 shadow 的 `supervisor_inbox`）；未到齊時 `quotaStore` 為 nil（`allowedNil` 登記）、W2 迴圈 0 個。quota 事件（`emit`）等 W8 sink，現在不發。
 - 消費端晚綁入口：`c.run.quota`（`ports.QuotaAccess`，呼叫當下轉給 `c.rt.QuotaAccess`）與 `c.run.limits`（W1E 的 `TurnCloseClearLimit`、W1C 的 `ClearLimitHitOlderThan`，每次呼叫才讀當下的 `c.run.quotaStore` 與 `c.run.peers`，建 core 後補接也生效）。依賴未接時一律回 `PortUnavailable`，不 panic、不當成功；`runwire.QuotaAccess` 缺 `Store`／`Ids`／`Push`／`Cleared`／`NoFiveHour` 時同樣回 `PortUnavailable`，且不先動到 store。

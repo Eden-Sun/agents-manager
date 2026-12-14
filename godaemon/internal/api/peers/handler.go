@@ -44,6 +44,7 @@ type Hosts interface {
 
 type Quotas interface {
 	Get(key string) (quota.Quota, bool)
+	NoFiveHour(key string) bool
 }
 
 type Clock interface {
