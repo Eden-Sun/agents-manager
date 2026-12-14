@@ -31,26 +31,26 @@ const hint = (root: HTMLElement) => root.querySelector('.compact-hint')
 const text = (root: HTMLElement) => hint(root)?.querySelector('.compact-hint-text')?.textContent ?? ''
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)
 
-test('a primary claude bot at 300k shows the hint with the used amount and the 40 萬 auto-compact limit', async () => {
+test('a primary claude bot at 300k shows the hint with the used amount and the 400k auto-compact limit', async () => {
   setBot(bot(), run())
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /31 萬/)
-  assert.match(text(el), /自動壓縮在 40 萬/)
+  assert.match(text(el), /310k/)
+  assert.match(text(el), /自動壓縮在 400k/)
   assert.ok(button(el, '壓縮'))
 })
 
-test('a claude bot with a statusLine-derived auto-compact point shows that point, not 40 萬', async () => {
+test('a claude bot with a statusLine-derived auto-compact point shows that point, not 400k', async () => {
   setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /自動壓縮在 51\.2 萬/)
-  assert.doesNotMatch(text(el), /40 萬/)
+  assert.match(text(el), /自動壓縮在 512k/)
+  assert.doesNotMatch(text(el), /400k/)
 })
 
 test('a primary codex bot shows the hint from its prompt-cache reading with a context limit, not an auto-compact point', async () => {
   setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /35 萬/)
-  assert.match(text(el), /context 上限 100 萬/)
+  assert.match(text(el), /350k/)
+  assert.match(text(el), /context 上限 1000k/)
   assert.doesNotMatch(text(el), /自動壓縮/)
   assert.ok(button(el, '壓縮'))
 })
@@ -58,13 +58,13 @@ test('a primary codex bot shows the hint from its prompt-cache reading with a co
 test('a primary codex bot with no known window shows the hint without a bracket', async () => {
   setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 320_000, context_size: null } }))
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.equal(text(el), 'context 已 32 萬，建議壓縮')
+  assert.equal(text(el), 'context 已 320k，建議壓縮')
 })
 
 test('a primary agy bot shows the hint at 300k and offers the compact button', async () => {
   setBot(bot({ kind: 'agy' }), run({ status: { context_used_tokens: 305_000 } }))
   const el = await mount(<CompactHint botId="bot-1" />)
-  assert.match(text(el), /自動壓縮在 40 萬/)
+  assert.match(text(el), /自動壓縮在 400k/)
   assert.ok(button(el, '壓縮'))
 })
 
@@ -73,11 +73,11 @@ test('English shows the same amounts in K with the context limit wording', async
   try {
     setBot(bot({ kind: 'codex' }), run({ status: null, prompt_cache: { context_used_tokens: 350_000, context_size: 1_000_000 } }))
     const el = await mount(<CompactHint botId="bot-1" />)
-    assert.equal(text(el), 'Context at 350K (context limit 1M), consider compacting')
+    assert.equal(text(el), 'Context at 350k (context limit 1000k), consider compacting')
     await unmountAll()
     setBot(bot(), run({ status: { context_used_tokens: 310_000, context_limit_tokens: 512_000 } }))
     const claude = await mount(<CompactHint botId="bot-1" />)
-    assert.equal(text(claude), 'Context at 310K (auto-compact at 512K), consider compacting')
+    assert.equal(text(claude), 'Context at 310k (auto-compact at 512k), consider compacting')
   } finally {
     setLangOverride(null)
   }

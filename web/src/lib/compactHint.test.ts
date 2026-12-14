@@ -60,10 +60,10 @@ test('used tokens prefer the run prompt-cache reading and fall back to the statu
   assert.equal(usedTokensOf({ context_used_tokens: 0 } as never, null), null)
 })
 
-test('amounts read in 萬 for zh-TW and in K or M for English, keeping one decimal only when needed', () => {
-  assert.equal(tokenAmountLabel(400_000, 'zh-TW'), '40 萬')
-  assert.equal(tokenAmountLabel(512_000, 'zh-TW'), '51.2 萬')
-  assert.equal(tokenAmountLabel(310_000, 'en'), '310K')
-  assert.equal(tokenAmountLabel(512_000, 'en'), '512K')
-  assert.equal(tokenAmountLabel(1_000_000, 'en'), '1M')
+test('amounts always read in k across all languages', () => {
+  assert.equal(tokenAmountLabel(400_000, 'zh-TW'), '400k')
+  assert.equal(tokenAmountLabel(512_000, 'zh-TW'), '512k')
+  assert.equal(tokenAmountLabel(310_000, 'en'), '310k')
+  assert.equal(tokenAmountLabel(512_000, 'en'), '512k')
+  assert.equal(tokenAmountLabel(1_000_000, 'en'), '1000k')
 })
