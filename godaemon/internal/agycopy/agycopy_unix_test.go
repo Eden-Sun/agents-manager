@@ -989,6 +989,53 @@ func TestCopyRollbackPreservesPreexistingDestinations(t *testing.T) {
 	}
 }
 
+func TestCloneScriptVacuumIntoMustNotTargetReservedDB(t *testing.T) {
+	cli, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 unavailable")
+	}
+	e := newEnv(t)
+	wrap := t.TempDir()
+	wrapper := "#!/bin/sh\n" +
+		"for a in \"$@\"; do\n" +
+		"  case \"$a\" in\n" +
+		"    \"VACUUM INTO \"*)\n" +
+		"      T=${a#\"VACUUM INTO '\"}\n" +
+		"      T=$(printf '%s' \"${T%\\'}\" | sed \"s/''/'/g\")\n" +
+		"      if [ -e \"$T\" ] || [ -L \"$T\" ]; then echo \"Error in 2nd command line argument: output file already exists\" >&2; exit 1; fi\n" +
+		"      ;;\n" +
+		"  esac\n" +
+		"done\n" +
+		"exec " + hosts.SHQuote(cli) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(wrap, "sqlite3"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", wrap+":"+os.Getenv("PATH"))
+	conversation(t, e.home, srcID, "")
+	out, stderr, err := runCopyShell(t, CloneScript(agyDir(e.home), srcID, "target"))
+	if err != nil || !strings.Contains(out, cloneOK) {
+		t.Fatalf("stdout %q, stderr %q, error %v", out, stderr, err)
+	}
+	if got := query(t, dbFile(e.home, "target"), "SELECT cascade_id FROM trajectory_meta"); got != "target" {
+		t.Fatalf("copied cascade_id = %q, want target", got)
+	}
+	if got := query(t, dbFile(e.home, srcID), "SELECT cascade_id FROM trajectory_meta"); got != srcID {
+		t.Fatalf("source cascade_id = %q, want %s", got, srcID)
+	}
+	entries, err := os.ReadDir(filepath.Join(agyDir(e.home), "conversations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+	slices.Sort(got)
+	if want := []string{srcID + ".db", "target.db"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("conversations = %v, want %v", got, want)
+	}
+}
+
 const brainCopyRacePython = `
 import os, sys
 

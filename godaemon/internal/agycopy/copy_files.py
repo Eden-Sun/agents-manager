@@ -119,6 +119,49 @@ def reserve_db(conv, brain, id):
         os.close(fd)
 
 
+def vacuum_name_ok(name):
+    return re.fullmatch(r"[a-zA-Z0-9-]{1,64}\.db-vacuum-[0-9a-f]{16}", name) is not None
+
+
+def prepare_vacuum(conv, id):
+    if conv is None:
+        raise OSError("conversations directory is missing")
+    name = id + ".db-vacuum-" + os.urandom(8).hex()
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=conv)
+    try:
+        info = os.fstat(fd)
+    finally:
+        os.close(fd)
+    current = entry(conv, name)
+    if current is None or identity(current) != identity(info):
+        raise OSError("vacuum target changed")
+    os.unlink(name, dir_fd=conv)
+    return name
+
+
+def vacuum_sql(path, tmp):
+    if not vacuum_name_ok(tmp):
+        raise OSError("invalid vacuum target")
+    return "'" + (path + "/conversations/" + tmp).replace("'", "''") + "'"
+
+
+def install_db(conv, id, tmp, expected):
+    if not vacuum_name_ok(tmp):
+        raise OSError("invalid vacuum target")
+    db_name = conversation_files(id)[0]
+    db_info = entry(conv, db_name)
+    if db_info is None or not stat.S_ISREG(db_info.st_mode) or owned(conv, db_info) != expected:
+        raise OSError("conversation destination changed")
+    tmp_info = entry(conv, tmp)
+    if tmp_info is None or not stat.S_ISREG(tmp_info.st_mode):
+        raise OSError("vacuum output is missing")
+    os.rename(tmp, db_name, src_dir_fd=conv, dst_dir_fd=conv)
+    installed = entry(conv, db_name)
+    if installed is None or not stat.S_ISREG(installed.st_mode) or identity(installed) != identity(tmp_info):
+        raise OSError("conversation destination changed during install")
+    return owned(conv, installed)
+
+
 def checked_directory(stack, parent, name, expected):
     fd = open_directory(stack, name, parent)
     if fd is None or identity(os.fstat(fd)) != identity(expected):
@@ -201,7 +244,13 @@ def clone_brain(path, fds, src, dest):
             raise
 
 
-def rollback(conv, id, db_owner):
+def rollback(conv, id, db_owner, tmp=""):
+    if tmp:
+        if not vacuum_name_ok(tmp):
+            raise OSError("invalid vacuum target")
+        info = entry(conv, tmp)
+        if info is not None and stat.S_ISREG(info.st_mode):
+            unlink(conv, tmp)
     db_name = conversation_files(id)[0]
     info = entry(conv, db_name)
     if info is not None and db_owner:
@@ -212,13 +261,13 @@ def rollback(conv, id, db_owner):
 
 def main(mode, path, *args):
     if not path or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY") or not (
-        {os.open, os.stat, os.unlink, os.rmdir, os.mkdir} <= os.supports_dir_fd
+        {os.open, os.rename, os.stat, os.unlink, os.rmdir, os.mkdir} <= os.supports_dir_fd
         and os.stat in os.supports_follow_symlinks
         and os.listdir in os.supports_fd
     ):
         raise OSError("safe file operations are unavailable")
     path = path.rstrip("/") or "/"
-    ids = args if mode in ("remove", "clone-brain") else args[:1]
+    ids = args if mode in ("remove", "clone-brain") else () if mode == "vacuum-sql" else args[:1]
     if not all(re.fullmatch(r"[a-zA-Z0-9-]{1,64}", id) for id in ids):
         raise OSError("invalid copy id")
     with directories(path) as fds:
@@ -233,10 +282,16 @@ def main(mode, path, *args):
                     print("AGY_GONE " + id)
         elif mode == "reserve-db":
             print(reserve_db(conv, brain, args[0]))
+        elif mode == "prepare-vacuum":
+            print(prepare_vacuum(conv, args[0]))
+        elif mode == "vacuum-sql":
+            print(vacuum_sql(path, args[0]))
+        elif mode == "install-db":
+            print(install_db(conv, *args))
         elif mode == "clone-brain":
             clone_brain(path, fds, *args)
         elif mode == "rollback":
-            rollback(conv, *args)
+            rollback(conv, args[0], args[1], args[2] if len(args) > 2 else "")
 
 
 try:
