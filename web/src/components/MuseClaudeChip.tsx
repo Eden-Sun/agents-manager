@@ -27,7 +27,8 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   if (!museChipVisible(settings)) return null
   const stopAt = Date.parse(settings!.stop_at)
   const left = stopAt - now
-  const text = `${countdownText(left, t)} · $0`
+  const countdown = countdownText(left, t)
+  const text = `${countdown} · $0`
   const title = [
     t('Muse (Claude) 免費期倒數'),
     left > 0
@@ -39,7 +40,14 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   return (
     <span className={cls} data-k={variant === 'row' ? 'muse-claude-row' : 'muse-claude-balance'} title={title} aria-label={title}>
       <KindGlyph kind="muse-claude" label={t('Muse (Claude) 免費期倒數')} />
-      <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>{text}</span>
+      {variant === 'row' ? (
+        <span className="quota-pop-balance-v">{text}</span>
+      ) : (
+        <span className="quota-balance-v muse-chip-lines">
+          <span>{countdown}</span>
+          <span>$0</span>
+        </span>
+      )}
     </span>
   )
 }

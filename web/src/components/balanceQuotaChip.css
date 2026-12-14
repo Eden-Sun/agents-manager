@@ -178,3 +178,9 @@ button.quota-balance {
     font-weight: 650;
   }
 }
+
+.muse-chip-lines {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
