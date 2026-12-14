@@ -20,20 +20,9 @@ type museQuotaWrite struct {
 	fence qm.Fence
 }
 
-type museProbeStore struct {
-	writes []museQuotaWrite
-	notes  []museQuotaWrite
-}
+type museProbeStore struct{ writes []museQuotaWrite }
 
 func (*museProbeStore) Get(string) (qm.Quota, bool) { return qm.Quota{}, false }
-
-func (s *museProbeStore) SetErrorReason(host, base, reason string, fence *qm.Fence) bool {
-	if fence == nil || reason != qm.ErrorReasonLoginExpired {
-		return false
-	}
-	s.notes = append(s.notes, museQuotaWrite{key: qm.QuotaKey(host, base), fence: *fence})
-	return true
-}
 
 func (s *museProbeStore) SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error {
 	if fence == nil || q.FiveHour == nil || q.SevenDay == nil || q.SevenDay.UsedPct != 1 ||
@@ -51,6 +40,8 @@ func TestMuseProbeKeepsItsAccountsSeparateAndHonorsPollBackoff(t *testing.T) {
 	fence := ports.HostFence{HostID: "local", Generation: 3}
 	exe, home := "/fixture/muse", "/fixture/secondary"
 	var calls []string
+	var logins []string
+	emits := 0
 	var disabled, loggedOut bool
 	d := MuseDeps{
 		Disabled: func(_ context.Context, host, kind string) bool {
@@ -90,8 +81,17 @@ func TestMuseProbeKeepsItsAccountsSeparateAndHonorsPollBackoff(t *testing.T) {
 			}
 			return nil, nil
 		},
-		Base:  func(_, kind string, id *string) string { return qm.QuotaBase(kind, id) },
-		Store: store, Backoff: NewBackoff(clock.Now),
+		Base: func(_, kind string, id *string) string { return qm.QuotaBase(kind, id) },
+		SetLoggedIn: func(_ context.Context, host string, fence ports.HostFence, loggedIn bool) bool {
+			logins = append(logins, fmt.Sprintf("default:%v", loggedIn))
+			return true
+		},
+		RecordIdentityLogin: func(_ context.Context, host, name string, _ ports.HostFence, loggedIn bool) bool {
+			logins = append(logins, fmt.Sprintf("%s:%v", name, loggedIn))
+			return true
+		},
+		EmitHostChanged: func(context.Context, ports.HostFence) { emits++ },
+		Store:           store, Backoff: NewBackoff(clock.Now),
 	}
 	ctx := t.Context()
 	if ok, err := d.RefreshMuse(ctx, "local"); ok || err != nil {
@@ -118,17 +118,19 @@ func TestMuseProbeKeepsItsAccountsSeparateAndHonorsPollBackoff(t *testing.T) {
 		t.Fatalf("first probe: %v %v", ok, err)
 	}
 	checkWrites(1)
+	if want := []string{"secondary:true", "default:true"}; !reflect.DeepEqual(logins, want) {
+		t.Fatalf("logins after first probe = %v, want %v", logins, want)
+	}
 	loggedOut = true
 	if got, err := d.RefreshMuseIfDue(ctx, "local"); got != nil || err == nil || !strings.Contains(err.Error(), "not logged in") {
 		t.Fatalf("logged-out poll = %v %v", got, err)
 	}
 	checkWrites(1)
-	wantNotes := []museQuotaWrite{
-		{key: "muse:secondary", fence: qm.Fence{Host: "local", Generation: 3}},
-		{key: "muse", fence: qm.Fence{Host: "local", Generation: 3}},
+	if want := []string{"secondary:true", "default:true", "secondary:false", "default:false"}; !reflect.DeepEqual(logins, want) {
+		t.Fatalf("logins after logged-out poll = %v, want %v", logins, want)
 	}
-	if !reflect.DeepEqual(store.notes, wantNotes) {
-		t.Fatalf("login-expired notes = %+v, want %+v", store.notes, wantNotes)
+	if emits != 2 {
+		t.Fatalf("host-changed emits = %d, want 2 (one per poll with a login change)", emits)
 	}
 	loggedOut = false
 	clock.Advance(59 * time.Second)

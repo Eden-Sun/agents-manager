@@ -468,15 +468,7 @@ func (s *Store) SetErrorReason(host, base, reason string, fence *Fence) bool {
 	}
 	q, ok := s.quotas[key]
 	if !ok {
-		kind := base
-		if i := strings.IndexByte(base, ':'); i >= 0 {
-			kind = base[:i]
-		}
-		source := "codex-app-server"
-		if kind == "muse" {
-			source = "muse-usage"
-		}
-		q = Quota{UpdatedAt: NowString(), Source: source, Host: host}
+		q = Quota{UpdatedAt: NowString(), Source: "codex-app-server", Host: host}
 	}
 	r := reason
 	q.ErrorReason = &r
