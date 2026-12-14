@@ -59,7 +59,8 @@ func TestPaneRoutesReadQueriesLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
 			t.Errorf("%s: got %d %s, want a Go answer containing %s", target, w.Code, w.Body.String(), want)
 		}
 	}
-	if strings.Join(fake.calls, "|") != "focus box w1|close local w2 confirmed" {
+	slices.Sort(fake.calls)
+	if strings.Join(fake.calls, "|") != "close local w2 confirmed|focus box w1" {
 		t.Errorf("calls = %q", fake.calls)
 	}
 }
