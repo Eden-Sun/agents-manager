@@ -292,7 +292,7 @@ export function useVoiceInput({
         (chunk) => liveRef.current?.send(chunk),
       )
       recorder.current = rec
-      liveRef.current = deps.startLive?.(botId, rec.mime ?? '') ?? null
+      liveRef.current = rec.liveMime && deps.startLive ? deps.startLive(botId, rec.liveMime) : null
       const started = deps.now()
       startedRef.current = started
       setNow(started)

@@ -154,10 +154,13 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	text, liveErr := res.text, res.err
 	<-readerDone
 	if liveErr == nil && text != "" && !overflow {
-		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text, "model": voice.GeminiVoiceModel})
+		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text, "model": voice.GeminiLiveVoiceModel})
 		return
 	}
 	if overflow || !endReached {
+		return
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(start.Mime)), "audio/pcm") {
 		return
 	}
 	if _, perr := voice.ParseID([]byte(endMsg.RequestID)); perr != nil {

@@ -115,7 +115,7 @@ func TestStreamLiveCollectsTranscriptAndRecordsSpend(t *testing.T) {
 	if len(writes) != 4 {
 		t.Fatalf("writes = %v", writes)
 	}
-	if !strings.Contains(writes[0], `"model":"models/gemini-4-hydrogen"`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
+	if !strings.Contains(writes[0], `"model":"models/gemini-transcribe-live-1"`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
 		t.Fatalf("setup = %s", writes[0])
 	}
 	wantFirst := base64.StdEncoding.EncodeToString([]byte("chunk-one"))
@@ -125,7 +125,7 @@ func TestStreamLiveCollectsTranscriptAndRecordsSpend(t *testing.T) {
 	if writes[3] != liveAudioStreamEndMessage {
 		t.Fatalf("last write = %s", writes[3])
 	}
-	if len(spend.rows) != 1 || spend.rows[0] != (liveSpendRow{useCase: "voice_input", model: GeminiVoiceModel, in: 100, out: 10}) {
+	if len(spend.rows) != 1 || spend.rows[0] != (liveSpendRow{useCase: "voice_input", model: GeminiLiveVoiceModel, in: 100, out: 10}) {
 		t.Fatalf("spend = %+v", spend.rows)
 	}
 }

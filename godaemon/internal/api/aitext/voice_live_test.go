@@ -149,7 +149,7 @@ func TestVoiceLiveStreamsTranscript(t *testing.T) {
 	srv := voiceLiveTestServer(t, conn, nil)
 	client := dialVoiceLive(t, srv, "token=test-token")
 	final := runVoiceLiveSession(t, client)
-	if !strings.Contains(final, "即時轉錄結果") {
+	if !strings.Contains(final, "即時轉錄結果") || !strings.Contains(final, `"model":"gemini-transcribe-live-1"`) {
 		t.Fatalf("final = %s", final)
 	}
 }
@@ -160,6 +160,28 @@ func TestVoiceLiveFallsBackToBatchOnLiveFailure(t *testing.T) {
 	final := runVoiceLiveSession(t, client)
 	if !strings.Contains(final, "批次轉錄結果") {
 		t.Fatalf("final = %s", final)
+	}
+}
+
+func TestVoiceLivePcmChunksSkipServerBatchFallback(t *testing.T) {
+	srv := voiceLiveTestServer(t, nil, errors.New("dial refused"))
+	client := dialVoiceLive(t, srv, "token=test-token")
+	ctx := context.Background()
+	if err := client.Write(ctx, websocket.MessageText, []byte(`{"type":"start","mime":"audio/pcm;rate=16000"}`)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := client.Write(ctx, websocket.MessageBinary, []byte("pcm-bytes")); err != nil {
+		t.Fatalf("chunk: %v", err)
+	}
+	end := `{"type":"end","request_id":"` + voiceLiveTestID + `","duration_ms":1200}`
+	if err := client.Write(ctx, websocket.MessageText, []byte(end)); err != nil {
+		t.Fatalf("end: %v", err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, data, err := client.Read(readCtx)
+	if err == nil && strings.Contains(string(data), "批次轉錄結果") {
+		t.Fatalf("pcm session must not run server batch fallback, final = %s", data)
 	}
 }
 

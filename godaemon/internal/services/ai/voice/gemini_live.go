@@ -16,6 +16,8 @@ import (
 
 const GeminiLiveEndpointBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.Glob"
 
+const GeminiLiveVoiceModel = "gemini-transcribe-live-1"
+
 var ErrLiveUnavailable = errors.New("voice live unavailable")
 
 func GeminiLiveURL(key string) string {
@@ -67,7 +69,7 @@ func geminiPromptText(keywords []string) string {
 func liveSetupMessage(keywords []string) (string, error) {
 	raw, err := serdejson.Marshal(map[string]any{
 		"setup": map[string]any{
-			"model": "models/" + GeminiVoiceModel,
+			"model": "models/" + GeminiLiveVoiceModel,
 			"generationConfig": map[string]any{
 				"responseModalities": []string{"TEXT"},
 				"temperature":        0,
@@ -251,7 +253,7 @@ readLoop:
 		if usage.PromptTokenCount > 0 || usage.CandidatesTokenCount > 0 || usage.ThoughtsTokenCount > 0 {
 			in := usage.PromptTokenCount
 			out := usage.CandidatesTokenCount + usage.ThoughtsTokenCount
-			s.Spend.Record(ctx, "voice_input", GeminiVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
+			s.Spend.Record(ctx, "voice_input", GeminiLiveVoiceModel, &claudeapi.Usage{InputTokens: &in, OutputTokens: &out})
 		}
 	}
 	creditwatch.RecordSuccess(creditwatch.ProviderGemini)
