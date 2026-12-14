@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useT } from '../lib/i18n'
 import { transcribeVoice, type Transcribe } from '../api/voice'
+import { startLiveVoice, type LiveVoiceSession } from '../api/voiceLive'
 import { useStore, type DraftKey } from '../store/store'
 import { formatElapsed, micFailure, voiceErrorView, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
 import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecorder } from '../lib/voiceRecorder'
@@ -11,10 +12,11 @@ export interface VoiceDeps {
   support: () => VoiceSupport
   startRecorder: StartRecorder
   transcribe: Transcribe
+  startLive?: (botId: string, mime: string) => LiveVoiceSession | null
   now: () => number
 }
 
-const DEFAULT_DEPS: VoiceDeps = { support: currentVoiceSupport, startRecorder, transcribe: transcribeVoice, now: () => Date.now() }
+const DEFAULT_DEPS: VoiceDeps = { support: currentVoiceSupport, startRecorder, transcribe: transcribeVoice, startLive: startLiveVoice, now: () => Date.now() }
 
 type Local =
   | { k: 'idle' }
@@ -41,6 +43,7 @@ export function useVoiceInput({
   const [now, setNow] = useState(deps.now)
   const job = useVoiceJob((s) => s.job)
   const recorder = useRef<VoiceRecorder | null>(null)
+  const liveRef = useRef<LiveVoiceSession | null>(null)
   const snapRef = useRef<VoiceSnap | null>(null)
   const startedRef = useRef(0)
   const stoppingRef = useRef(false)
@@ -134,10 +137,19 @@ export function useVoiceInput({
         const blob = await rec.stop()
         setLocal({ k: 'idle' })
         if (blob.size === 0) {
+          liveRef.current?.cancel()
+          liveRef.current = null
           setLocal({ k: 'note', tone: 'info', text: t('沒有錄到聲音') })
           return
         }
-        startTranscription(snap, blob, deps.transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
+        const live = liveRef.current
+        liveRef.current = null
+        const transcribe: Transcribe = async (botID, audio, requestId, signal, durMs) => {
+          const streamed = live ? await live.finish(requestId, durMs, signal) : null
+          if (streamed) return { text: streamed }
+          return deps.transcribe(botID, audio, requestId, signal, durMs)
+        }
+        startTranscription(snap, blob, transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
       } finally {
         stoppingRef.current = false
       }
@@ -148,12 +160,16 @@ export function useVoiceInput({
   const cancelRecording = useCallback(() => {
     recorder.current?.cancel()
     recorder.current = null
+    liveRef.current?.cancel()
+    liveRef.current = null
     setLocal({ k: 'idle' })
   }, [])
 
   useEffect(() => () => {
     recorder.current?.cancel()
     recorder.current = null
+    liveRef.current?.cancel()
+    liveRef.current = null
   }, [])
 
   const recording = local.k === 'recording'
@@ -243,11 +259,17 @@ export function useVoiceInput({
     if (job) clearVoiceJob()
     setLocal({ k: 'starting' })
     try {
-      const rec = await deps.startRecorder(() => {
-        recorder.current = null
-        setLocal({ k: 'note', tone: 'error', text: t('錄音被中斷（來電、鎖屏或麥克風拔除），這段沒有送出') })
-      })
+      const rec = await deps.startRecorder(
+        () => {
+          recorder.current = null
+          liveRef.current?.cancel()
+          liveRef.current = null
+          setLocal({ k: 'note', tone: 'error', text: t('錄音被中斷（來電、鎖屏或麥克風拔除），這段沒有送出') })
+        },
+        (chunk) => liveRef.current?.send(chunk),
+      )
       recorder.current = rec
+      liveRef.current = deps.startLive?.(botId, rec.mime ?? '') ?? null
       const started = deps.now()
       startedRef.current = started
       setNow(started)

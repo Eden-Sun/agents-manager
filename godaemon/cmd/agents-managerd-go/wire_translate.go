@@ -188,6 +188,7 @@ func wireAIText(c *core) error {
 		Runtime: voice.NewRuntime(), Store: voice.SQLStore{DB: c.store}, HTTP: c.ai.http, Validate: voice.ValidateFormat,
 		Endpoint:       voice.KeyedEndpoint(cfg.voiceOpenAI, keys),
 		GeminiEndpoint: voice.GeminiKeyedEndpoint(cfg.voiceGemini, keys, claudeapi.GeminiOfficialBase+"/"+voice.GeminiVoiceModel+":generateContent"),
+		LiveEndpoint:   voice.GeminiLiveKeyedEndpoint(cfg.voiceGemini, keys),
 		Settings:       cfg.voice,
 		Spend:          api.Spend,
 		Spawn: func(ctx context.Context, run func(context.Context)) {

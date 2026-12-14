@@ -25,6 +25,8 @@ type Service struct {
 	Validate       func([]byte) (AudioFormat, error)
 	Endpoint       func(ctx context.Context) (url, key string, err error)
 	GeminiEndpoint func(ctx context.Context) (url, key string, err error)
+	LiveEndpoint   func(ctx context.Context) (url, key string, err error)
+	LiveDial       func(ctx context.Context, url string) (LiveConn, error)
 	Settings       func(ctx context.Context) Settings
 	Spawn          func(ctx context.Context, run func(context.Context))
 	Shutdown       <-chan struct{}

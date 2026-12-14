@@ -107,3 +107,17 @@ func (s *Service) Transcribe(ctx context.Context, user bool, botID string, uploa
 		return Result{Err: ErrUnconfirmed}
 	}
 }
+
+func GeminiLiveKeyedEndpoint(settings func(context.Context) Settings, keys Keys) func(context.Context) (string, string, error) {
+	return func(ctx context.Context) (string, string, error) {
+		cfg := settings(ctx)
+		if !cfg.Enabled {
+			return "", "", ErrDisabled
+		}
+		key, err := keys.ReadKey(ctx, cfg.KeyFile)
+		if err != nil {
+			return "", "", ErrKey
+		}
+		return GeminiLiveURL(key), key, nil
+	}
+}
