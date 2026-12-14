@@ -68,7 +68,10 @@ func optionRequiresText(label string) bool {
 	low := strings.ToLower(strings.TrimSpace(label))
 	low = strings.TrimSuffix(low, ".")
 	switch low {
-	case "type something", "chat about this", "other":
+	case "chat about this", "other":
+		return true
+	}
+	if strings.HasPrefix(low, "type something") {
 		return true
 	}
 	if strings.HasPrefix(low, "none of the above") {
@@ -331,14 +334,50 @@ func parseMuseAnswerMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 	return menu, nil
 }
 
+func isTypeSomethingLabel(label string) bool {
+	low := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(label)), ".")
+	return strings.HasPrefix(low, "type something")
+}
+
+func unsentDraftBelowMenu(screen string) bool {
+	lines := nonBlankLines(screen)
+	last := -1
+	for i, l := range lines {
+		if _, _, ok := menuRow(l); ok {
+			last = i
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	for _, l := range lines[last+1:] {
+		if _, _, ok := menuRow(l); ok {
+			continue
+		}
+		body := strings.TrimLeftFunc(strings.TrimSpace(l), unicode.IsSpace)
+		for _, marker := range []string{"❯", "›"} {
+			if rest, ok := strings.CutPrefix(body, marker); ok && strings.TrimSpace(rest) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func parseClaudeAskMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
 	menu, refusal := parseGenericAnswerMenu(screen, "claude")
 	if refusal != nil {
 		return menu, refusal
 	}
+	if unsentDraftBelowMenu(screen) {
+		return AnswerableMenu{}, &AnswerRefusal{
+			Reason:  "unsent_draft",
+			Message: "輸入框有未送出的文字，Claude 會先等它送出、清空或收起（Ctrl+S）才接受回答，拒絕代答，請先處理輸入框裡的文字",
+		}
+	}
 	hasTypeSomething := false
 	for _, o := range menu.Options {
-		if strings.TrimSuffix(strings.ToLower(strings.TrimSpace(o.Label)), ".") == "type something" {
+		if isTypeSomethingLabel(o.Label) {
 			hasTypeSomething = true
 		}
 	}

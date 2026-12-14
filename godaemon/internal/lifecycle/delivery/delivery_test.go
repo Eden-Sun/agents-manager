@@ -242,3 +242,19 @@ func TestAClaudeStartupQuestionWithoutNumbersIsNotAnEmptyComposer(t *testing.T) 
 	}
 	eq(t, int(Recognizers{}.BoxState("claude", string(b))), 2, "account question")
 }
+
+func TestClaude339QuestionAndUnsentDraftNeverReadAsEmptyComposer(t *testing.T) {
+	for _, name := range []string{
+		"claude-2.1.339-ask-user-question.txt",
+		"claude-2.1.339-ask-user-question-unsent-draft.txt",
+	} {
+		b, err := os.ReadFile("../tuiprompts/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := Recognizers{}.BoxState("claude", string(b))
+		if got == 0 {
+			t.Errorf("%s: box state = %d, want never empty (a prompt must not be typed over a question)", name, got)
+		}
+	}
+}
