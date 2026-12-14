@@ -17,6 +17,10 @@ func TestClaudeUsageCreditNoticesAndUsageWarningsAreNotALimitHit(t *testing.T) {
 		"You've reached 95% of your session limit · resets 3pm",
 		"Approaching your usage limit · your usage credits won't cover the rest of this week",
 		"Your usage credits won't cover this session · resets 3pm",
+		"Approaching your session limit · /usage-credits to keep using Claude Code",
+		"Approaching the org's monthly usage limit · /usage-credits to keep using Claude Code",
+		"You're close to your session limit",
+		"You're close to your weekly limit · resets Dec 15 at 9am",
 	} {
 		if IsQuotaLimit(line) || IsQuotaExhaustion(line) {
 			t.Errorf("%q read as an exhausted quota", line)
