@@ -371,9 +371,9 @@ const PlainBubble = memo(function PlainBubble({
                 </span>
               </button>
             ) : null}
+            {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
             <RewindButton msg={msg} />
             {timeEl}
-            {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
           </div>
         </div>
       ) : null}
