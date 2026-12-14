@@ -77,7 +77,17 @@ func isProjectManager(ctx context.Context, s *db.CoreStore, caller, projectID st
 	if err != nil || m == nil {
 		return false, err
 	}
-	return m.ParentBotID == nil && m.Role != nil && *m.Role == "manager" && m.ProjectID == projectID, nil
+	if m.ParentBotID != nil || m.ProjectID != projectID {
+		return false, nil
+	}
+	if m.Role != nil && *m.Role == "manager" {
+		return true, nil
+	}
+	p, err := projectByID(ctx, s, projectID)
+	if err != nil {
+		return false, up(err)
+	}
+	return p != nil && p.DeletedAt == nil && p.DeputyBotID != nil && *p.DeputyBotID == caller, nil
 }
 
 func validateForkSource(ctx context.Context, rt *Runtime, project *db.Project, sourceID, newKind string) error {
