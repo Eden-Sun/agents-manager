@@ -94,7 +94,8 @@ test('Gemini 額度用完：顯示警告文字', async () => {
   await withGemini(exhausted, async () => {
     await mount(<GeminiBalanceChip />)
     await settle()
-    assert.match(chip()?.textContent ?? '', /Gemini 餘額用完/)
+    assert.equal(chip()?.querySelector('.quota-balance-v')?.textContent, '$0.0', '緊湊晶片只顯示短額度')
+    assert.match(chip()?.getAttribute('title') ?? '', /Gemini 餘額用完/, '完整用完說明留在 tooltip')
     assert.match(chip()?.className ?? '', /warn/)
   })
 })

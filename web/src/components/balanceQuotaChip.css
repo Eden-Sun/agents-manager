@@ -175,7 +175,8 @@ button.quota-balance {
 
   .quota-api-group .quota-balance.warn .quota-balance-v {
     color: var(--warn, #c98a00);
-    font-weight: 650;
+    font-weight: 400;
+    opacity: 0.85;
   }
 }
 

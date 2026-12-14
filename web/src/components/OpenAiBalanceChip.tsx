@@ -39,6 +39,7 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
           .join('\n')
       : [...consoleLines, t('OpenAI API 餘額：尚未設定。點一下輸入目前餘額當錨點')].join('\n')
   const exhausted = balance.credit_exhausted === true
+  const fullTitle = exhausted ? [t('OpenAI 餘額用完'), title].join('\n') : title
   const warn = exhausted || view.loggedOut || view.expiringSoon || (configured && (usd < 0 || uncertain > 0 || uncertainCalls > 0))
   const cls = variant === 'row' ? `quota-pop-balance${warn ? ' warn' : ''}` : `quota-balance${exact ? ' exact' : ' estimate'}${warn ? ' warn' : ''}`
 
@@ -48,13 +49,13 @@ export function OpenAiBalanceChip({ variant = 'chip' }: { variant?: 'chip' | 'ro
         type="button"
         className={cls}
         data-k={variant === 'row' ? 'openai-balance-row' : 'openai-balance'}
-        title={title}
+        title={fullTitle}
         aria-label={configured || exhausted ? undefined : t('設定 OpenAI 餘額')}
         onClick={() => setOpen(true)}
       >
         <KindGlyph kind="codex" label={t('OpenAI API 餘額')} />
         <span className={variant === 'row' ? 'quota-pop-balance-v' : 'quota-balance-v'}>
-          {exhausted ? t('OpenAI 餘額用完') : configured ? `$${usd.toFixed(1)}` : variant === 'row' ? t('設定 OpenAI 餘額') : t('設定')}
+          {exhausted ? (variant === 'row' ? t('OpenAI 餘額用完') : '$0.0') : configured ? `$${usd.toFixed(1)}` : variant === 'row' ? t('設定 OpenAI 餘額') : t('設定')}
         </span>
       </button>
       <ApiBalancesModal open={open} focusProvider="openai" onClose={() => setOpen(false)} />
