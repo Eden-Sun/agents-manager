@@ -523,6 +523,7 @@ type followScan struct {
 func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (followScan, error) {
 	var created *string
 	var liveBot *string
+	var stoppedRun *string
 	if err := d.read(func(q db.CoreConn) error {
 		var err error
 		if liveBot, err = optString(ctx, q, `SELECT id FROM bots WHERE id = ? AND deleted_at IS NULL`, to); err != nil {
@@ -531,12 +532,18 @@ func (d *Deps) followScan(ctx context.Context, id, from, to, turn string) (follo
 		if liveBot == nil {
 			return nil
 		}
+		if stoppedRun, err = optString(ctx, q, `SELECT r.id FROM turns t JOIN runs r ON r.id = t.run_id WHERE t.id = ? AND r.state != 'running'`, turn); err != nil {
+			return err
+		}
+		if stoppedRun != nil {
+			return nil
+		}
 		created, err = optString(ctx, q, sqlTurnCreated, turn)
 		return err
 	}); err != nil {
 		return followScan{}, err
 	}
-	if liveBot == nil || created == nil {
+	if liveBot == nil || stoppedRun != nil || created == nil {
 		return followScan{Ended: true}, nil
 	}
 	bound := *created
