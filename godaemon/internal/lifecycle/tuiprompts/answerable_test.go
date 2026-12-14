@@ -62,6 +62,31 @@ func TestClaudeAskUserQuestionParsesAndMarksTextOptions(t *testing.T) {
 	}
 }
 
+func TestClaude339AskUserQuestionWithoutChatRowParses(t *testing.T) {
+	t.Parallel()
+	screen := readFixture(t, "claude-2.1.339-ask-user-question.txt")
+	menu, refusal := ParseAnswerableMenu(screen, "claude")
+	if refusal != nil {
+		t.Fatalf("refused: %+v", refusal)
+	}
+	if menu.Question != "Which color?" || len(menu.Options) != 4 || menu.Cursor != 1 {
+		t.Fatalf("menu = %+v", menu)
+	}
+	if menu.Options[0].RequiresText || !menu.Options[3].RequiresText {
+		t.Fatalf("type-something-else must be the only text option: %+v", menu.Options)
+	}
+	if !AwaitsMenuChoice(screen) || !ScreenHasAnswerablePrompt(screen) {
+		t.Fatal("2.1.339 question must read as awaiting a choice")
+	}
+	draft := readFixture(t, "claude-2.1.339-ask-user-question-unsent-draft.txt")
+	if _, refusal := ParseAnswerableMenu(draft, "claude"); refusal == nil || refusal.Reason != "unsent_draft" {
+		t.Fatalf("question over an unsent draft: got %+v, want unsent_draft refusal", refusal)
+	}
+	if !AwaitsMenuChoice(draft) {
+		t.Fatal("question over an unsent draft still awaits a choice")
+	}
+}
+
 func TestUnknownNumberedMenuWithSameFooterIsRefused(t *testing.T) {
 	t.Parallel()
 	screen := "執行前確認\n\n要繼續執行嗎？\n\n❯ 1. 繼續\n  2. 取消\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
