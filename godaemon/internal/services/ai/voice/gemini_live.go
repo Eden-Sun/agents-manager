@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -74,6 +75,7 @@ func liveSetupMessage(keywords []string) (string, error) {
 				"responseModalities": []string{"TEXT"},
 				"temperature":        0,
 			},
+			"inputAudioTranscription": map[string]any{},
 			"systemInstruction": map[string]any{
 				"parts": []any{map[string]any{"text": geminiPromptText(keywords)}},
 			},
@@ -102,6 +104,17 @@ func liveAudioMessage(mime string, chunk []byte) (string, error) {
 
 const liveAudioStreamEndMessage = `{"realtimeInput":{"audioStreamEnd":true}}`
 
+const (
+	liveDrainTimeout      = 1500 * time.Millisecond
+	liveSilenceChunkBytes = 9600
+	liveSilenceChunkCount = 2
+	liveWriterFinishGrace = 2 * time.Second
+)
+
+func isPcmMime(mime string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), "audio/pcm")
+}
+
 type liveUsage struct {
 	PromptTokenCount     int64 `json:"promptTokenCount" serde:"default"`
 	CandidatesTokenCount int64 `json:"candidatesTokenCount" serde:"default"`
@@ -124,6 +137,12 @@ type liveServerMessage struct {
 		OutputTranscription *struct {
 			Text string `json:"text" serde:"default"`
 		} `json:"outputTranscription" serde:"default"`
+		InputTranscription *struct {
+			Text string `json:"text" serde:"default"`
+		} `json:"inputTranscription" serde:"default"`
+		InterimInputTranscription *struct {
+			Text string `json:"text" serde:"default"`
+		} `json:"interimInputTranscription" serde:"default"`
 		TurnComplete bool `json:"turnComplete" serde:"default"`
 	} `json:"serverContent" serde:"default"`
 	UsageMetadata *liveUsage `json:"usageMetadata" serde:"default"`
@@ -194,17 +213,62 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 					return
 				}
 			}
+			if isPcmMime(mime) {
+				silence := make([]byte, liveSilenceChunkBytes)
+				for i := 0; i < liveSilenceChunkCount; i++ {
+					msg, merr := liveAudioMessage(mime, silence)
+					if merr != nil || conn.WriteText(ctx, msg) != nil {
+						return
+					}
+				}
+			}
 			_ = conn.WriteText(ctx, liveAudioStreamEndMessage)
 		}()
 	}
 	var text strings.Builder
+	var latestInterim string
 	var usage *liveUsage
 	ready := false
+	streamEnded := false
+	endedCh := writerDone
+	var drainTimer *time.Timer
+	var drainC <-chan time.Time
+	armDrain := func() {
+		if drainTimer == nil {
+			drainTimer = time.NewTimer(liveDrainTimeout)
+			drainC = drainTimer.C
+			return
+		}
+		if !drainTimer.Stop() {
+			select {
+			case <-drainTimer.C:
+			default:
+			}
+		}
+		drainTimer.Reset(liveDrainTimeout)
+	}
+	defer func() {
+		if drainTimer != nil {
+			drainTimer.Stop()
+		}
+	}()
+	hasText := func() bool {
+		return strings.TrimSpace(text.String()) != "" || strings.TrimSpace(latestInterim) != ""
+	}
 readLoop:
 	for {
 		select {
+		case <-endedCh:
+			endedCh = nil
+			streamEnded = true
+			armDrain()
+		case <-drainC:
+			break readLoop
 		case out := <-reads:
 			if out.err != nil {
+				if hasText() {
+					break readLoop
+				}
 				return "", ErrLiveUnavailable
 			}
 			var msg liveServerMessage
@@ -223,11 +287,14 @@ readLoop:
 				}
 				ready = true
 				startWriter()
+				endedCh = writerDone
 			}
 			if msg.ServerContent == nil {
 				continue
 			}
 			sc := msg.ServerContent
+			gotFinalInput := false
+			gotTranscription := false
 			if sc.ModelTurn != nil {
 				for _, part := range sc.ModelTurn.Parts {
 					if !part.Thought {
@@ -237,15 +304,36 @@ readLoop:
 			} else if sc.OutputTranscription != nil {
 				text.WriteString(sc.OutputTranscription.Text)
 			}
-			if sc.TurnComplete {
+			if sc.InputTranscription != nil {
+				text.WriteString(sc.InputTranscription.Text)
+				gotFinalInput = true
+				gotTranscription = true
+			}
+			if sc.InterimInputTranscription != nil {
+				latestInterim = sc.InterimInputTranscription.Text
+				gotTranscription = true
+			}
+			if streamEnded && gotTranscription {
+				armDrain()
+			}
+			if sc.TurnComplete || (streamEnded && gotFinalInput) {
 				break readLoop
 			}
 		case <-ctx.Done():
+			if hasText() {
+				break readLoop
+			}
 			return "", ErrLiveUnavailable
 		}
 	}
-	<-writerDone
+	select {
+	case <-writerDone:
+	case <-time.After(liveWriterFinishGrace):
+	}
 	result := strings.TrimSpace(text.String())
+	if result == "" {
+		result = strings.TrimSpace(latestInterim)
+	}
 	if result == "" || len(result) > MaxTranscriptBytes {
 		return "", ErrLiveUnavailable
 	}

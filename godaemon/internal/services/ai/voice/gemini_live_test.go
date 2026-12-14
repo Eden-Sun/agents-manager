@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -115,7 +116,7 @@ func TestStreamLiveCollectsTranscriptAndRecordsSpend(t *testing.T) {
 	if len(writes) != 4 {
 		t.Fatalf("writes = %v", writes)
 	}
-	if !strings.Contains(writes[0], `"model":"models/gemini-transcribe-live-1"`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
+	if !strings.Contains(writes[0], `"model":"models/gemini-transcribe-live-1"`) || !strings.Contains(writes[0], `"inputAudioTranscription":{}`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
 		t.Fatalf("setup = %s", writes[0])
 	}
 	wantFirst := base64.StdEncoding.EncodeToString([]byte("chunk-one"))
@@ -175,5 +176,149 @@ func TestStreamLiveUnavailableCases(t *testing.T) {
 	}}
 	if _, err := liveService(empty, &liveSpend{}).StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x"))); !errors.Is(err, ErrLiveUnavailable) {
 		t.Fatalf("empty err = %v", err)
+	}
+}
+
+type blockingLiveConn struct {
+	inner *fakeLiveConn
+}
+
+func (b *blockingLiveConn) WriteText(ctx context.Context, text string) error {
+	return b.inner.WriteText(ctx, text)
+}
+
+func (b *blockingLiveConn) ReadText(ctx context.Context) (string, error) {
+	b.inner.mu.Lock()
+	if b.inner.idx < len(b.inner.reads) {
+		text := b.inner.reads[b.inner.idx]
+		b.inner.idx++
+		b.inner.mu.Unlock()
+		return text, nil
+	}
+	b.inner.mu.Unlock()
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func (b *blockingLiveConn) Close() error { return nil }
+
+func audioDataOf(t *testing.T, write string) ([]byte, string) {
+	t.Helper()
+	var frame struct {
+		RealtimeInput struct {
+			Audio struct {
+				MimeType string `json:"mimeType"`
+				Data     string `json:"data"`
+			} `json:"audio"`
+		} `json:"realtimeInput"`
+	}
+	if err := json.Unmarshal([]byte(write), &frame); err != nil {
+		t.Fatalf("audio frame %q: %v", write, err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(frame.RealtimeInput.Audio.Data)
+	if err != nil {
+		t.Fatalf("audio data: %v", err)
+	}
+	return raw, frame.RealtimeInput.Audio.MimeType
+}
+
+func TestStreamLivePcmSendsRealtimeAudioAndTrailingSilence(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"inputTranscription":{"text":"你好世界"},"turnComplete":true}}`,
+	}}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("pcm-one")))
+	if err != nil {
+		t.Fatalf("StreamLive: %v", err)
+	}
+	if text != "你好世界" {
+		t.Fatalf("text = %q", text)
+	}
+	writes := conn.written()
+	if len(writes) != 5 {
+		t.Fatalf("writes = %v", writes)
+	}
+	if !strings.Contains(writes[0], `"inputAudioTranscription":{}`) {
+		t.Fatalf("setup missing inputAudioTranscription: %s", writes[0])
+	}
+	raw, mime := audioDataOf(t, writes[1])
+	if string(raw) != "pcm-one" || mime != "audio/pcm;rate=16000" {
+		t.Fatalf("first audio = %q mime=%q", raw, mime)
+	}
+	totalSilence := 0
+	for _, w := range writes[2:4] {
+		raw, mime = audioDataOf(t, w)
+		if mime != "audio/pcm;rate=16000" {
+			t.Fatalf("silence mime = %q", mime)
+		}
+		for _, b := range raw {
+			if b != 0 {
+				t.Fatalf("silence must be zero bytes")
+			}
+		}
+		totalSilence += len(raw)
+	}
+	if totalSilence != 19200 {
+		t.Fatalf("silence bytes = %d, want 19200", totalSilence)
+	}
+	if writes[4] != liveAudioStreamEndMessage {
+		t.Fatalf("last write = %s", writes[4])
+	}
+}
+
+func TestStreamLiveAppendsInputTranscriptionSegments(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"interimInputTranscription":{"text":"第"}}}`,
+		`{"serverContent":{"inputTranscription":{"text":"第一段。"}}}`,
+		`{"serverContent":{"interimInputTranscription":{"text":"第一段。第二"}}}`,
+		`{"serverContent":{"inputTranscription":{"text":"第二段。"},"turnComplete":true}}`,
+	}}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
+	if err != nil || text != "第一段。第二段。" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+}
+
+func TestStreamLiveReturnsInterimWhenStreamCloses(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"interimInputTranscription":{"text":"只有中間結果"}}}`,
+	}}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
+	if err != nil || text != "只有中間結果" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+}
+
+func TestStreamLiveDrainsAfterAudioStreamEndWithoutTurnComplete(t *testing.T) {
+	inner := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"interimInputTranscription":{"text":"收尾草稿"}}}`,
+	}}
+	conn := &blockingLiveConn{inner: inner}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
+	if err != nil || text != "收尾草稿" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+	if got := inner.written(); len(got) == 0 || got[len(got)-1] != liveAudioStreamEndMessage {
+		t.Fatalf("audioStreamEnd must be sent before drain, writes = %v", got)
+	}
+}
+
+func TestStreamLiveReturnsFinalInputTranscriptionAfterStreamEnd(t *testing.T) {
+	inner := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"inputTranscription":{"text":"最終定稿"}}}`,
+	}}
+	conn := &blockingLiveConn{inner: inner}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
+	if err != nil || text != "最終定稿" {
+		t.Fatalf("text=%q err=%v", text, err)
 	}
 }
