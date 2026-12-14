@@ -28,24 +28,40 @@ type MuseDeps struct {
 	Tools     interface {
 		Snapshot(host string) (tools.HostTools, bool)
 	}
-	Detect       func(ctx context.Context, host string) error
-	CLI          func(ctx context.Context, host string, configHome *string, args string) (string, error)
-	IdentityHome func(ctx context.Context, host string, identity *string, kind, varName string) (*string, error)
-	Identities   func(ctx context.Context, host string) []tools.Identity
-	Base         func(host, kind string, identity *string) string
-	Store        interface {
+	Detect              func(ctx context.Context, host string) error
+	CLI                 func(ctx context.Context, host string, configHome *string, args string) (string, error)
+	IdentityHome        func(ctx context.Context, host string, identity *string, kind, varName string) (*string, error)
+	Identities          func(ctx context.Context, host string) []tools.Identity
+	Base                func(host, kind string, identity *string) string
+	SetLoggedIn         func(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool
+	RecordIdentityLogin func(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool
+	EmitHostChanged     func(ctx context.Context, fence ports.HostFence)
+	Store               interface {
 		Get(key string) (qm.Quota, bool)
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
-		SetErrorReason(host, base, reason string, fence *qm.Fence) bool
 	}
 	Backoff *Backoff
 }
 
 var errMuseNotLoggedIn = errors.New("muse is not logged in")
 
-func (d MuseDeps) noteNotLoggedIn(host, base string, fence ports.HostFence) {
-	if d.Store != nil {
-		d.Store.SetErrorReason(host, base, qm.ErrorReasonLoginExpired, qmFence(fence))
+func (d MuseDeps) recordLogin(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool {
+	if d.SetLoggedIn == nil {
+		return false
+	}
+	return d.SetLoggedIn(ctx, host, fence, loggedIn)
+}
+
+func (d MuseDeps) recordIdentityLogin(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool {
+	if d.RecordIdentityLogin == nil {
+		return false
+	}
+	return d.RecordIdentityLogin(ctx, host, name, fence, loggedIn)
+}
+
+func (d MuseDeps) emitHostChanged(ctx context.Context, fence ports.HostFence, changed bool) {
+	if changed && d.EmitHostChanged != nil {
+		d.EmitHostChanged(ctx, fence)
 	}
 }
 
@@ -118,6 +134,7 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 	if t, ok := ht.Tools[muse.Kind]; !ok || t.Path == nil {
 		return false, nil
 	}
+	changed := false
 	for _, idn := range d.Identities(ctx, host) {
 		if idn.Kind != muse.Kind {
 			continue
@@ -135,13 +152,15 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 		q, err := d.readUsage(ctx, host, base, home)
 		if err != nil {
 			if errors.Is(err, errMuseNotLoggedIn) {
-				d.noteNotLoggedIn(host, base, fence)
+				changed = d.recordIdentityLogin(ctx, host, name, fence, false) || changed
 			}
 			slog.Warn("muse identity quota refresh failed", "host", host, "identity", name, "error", err)
 			continue
 		}
 		if q != nil {
+			changed = d.recordIdentityLogin(ctx, host, name, fence, true) || changed
 			if err := d.Store.SetFenced(host, base, *q, qmFence(fence)); err != nil {
+				d.emitHostChanged(ctx, fence, changed)
 				return false, err
 			}
 		}
@@ -149,15 +168,19 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 	q, err := d.readUsage(ctx, host, muse.Kind, nil)
 	if err != nil {
 		if errors.Is(err, errMuseNotLoggedIn) {
-			d.noteNotLoggedIn(host, muse.Kind, fence)
+			changed = d.recordLogin(ctx, host, fence, false) || changed
 		}
+		d.emitHostChanged(ctx, fence, changed)
 		return false, err
 	}
 	if q != nil {
+		changed = d.recordLogin(ctx, host, fence, true) || changed
 		if err := d.Store.SetFenced(host, muse.Kind, *q, qmFence(fence)); err != nil {
+			d.emitHostChanged(ctx, fence, changed)
 			return false, err
 		}
 	}
+	d.emitHostChanged(ctx, fence, changed)
 	return true, nil
 }
 

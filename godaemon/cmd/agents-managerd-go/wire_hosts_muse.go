@@ -21,9 +21,17 @@ func wireHostMuse(c *core) {
 		Hosts: runaux.AuthorityHostTable{Auth: auth, Hosts: auth, Entries: auth},
 		Tools: runnerswire.Tools{View: c.hosts.tools, Config: c.configIdentities, Homes: auth},
 	})
+	q := &quotaRun{c: c}
 	c.hostSvc.muse = &rq.MuseDeps{
 		Disabled: c.run.kindPrefs.KindDisabled, Fence: auth.Fence, IsCurrent: currentHosts{c}.IsCurrent,
 		Tools: c.hosts.tools, Detect: c.detectHostTools, CLI: models.MuseCLI, IdentityHome: models.IdentityHome,
+		SetLoggedIn: func(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool {
+			return q.setToolLoggedIn(ctx, host, "muse", fence, loggedIn)
+		},
+		RecordIdentityLogin: func(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool {
+			return q.recordIdentity(ctx, host, name, fence, &loggedIn, nil, nil)
+		},
+		EmitHostChanged: q.hostChanged,
 		Identities: func(ctx context.Context, host string) []tools.Identity {
 			list, _ := c.lcRun.launcher.Identities(ctx, host)
 			return list
