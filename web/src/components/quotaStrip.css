@@ -1019,7 +1019,7 @@
 
   .main-head .quota-open {
     overflow-x: auto;
-    overflow-y: hidden;
+    overflow-y: clip;
     flex-wrap: nowrap;
     gap: 3px;
     padding: 2px 0;
@@ -1249,7 +1249,7 @@
 
   .main-head .quota-open.collapsed {
     overflow-x: auto;
-    overflow-y: hidden;
+    overflow-y: clip;
     scrollbar-width: none;
     justify-content: flex-start;
   }
