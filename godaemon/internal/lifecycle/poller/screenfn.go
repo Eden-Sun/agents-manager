@@ -517,6 +517,9 @@ func isCodexWorkingLine(s string) bool {
 }
 
 func PaneStillBusy(parser ports.CaptureParser, screenText string) bool {
+	if busy, present := screen.OSC7501Busy(screenText); present {
+		return busy
+	}
 	s := composer.CodexMainConversation(screenText)
 	if parser != nil && parser.StillBusy(s) {
 		return true
@@ -530,6 +533,9 @@ func PaneStillBusy(parser ports.CaptureParser, screenText string) bool {
 }
 
 func IsScreenBusy(parser ports.CaptureParser, screenText string) bool {
+	if busy, present := screen.OSC7501Busy(screenText); present {
+		return busy
+	}
 	s := composer.CodexMainConversation(screenText)
 	if PaneStillBusy(parser, s) {
 		return true
@@ -567,7 +573,14 @@ func (s Screens) StripEchoedPrompt(text, prompt string) string {
 	return StripEchoedPrompt(text, prompt)
 }
 
-func (s Screens) AwaitsInput(kind, text string) bool { return composer.PaneAwaitsInput(kind, text) }
+func (s Screens) AwaitsInput(kind, text string) bool {
+	if kinds.Harness(kind) == "claude" {
+		if awaits, present := screen.OSC7501AwaitsInput(text); present {
+			return awaits
+		}
+	}
+	return composer.PaneAwaitsInput(kind, text)
+}
 
 func (s Screens) NeedsStyledRead(kind, text string) bool {
 	return kind == "muse" && composer.BoxStateFor(kind, text) == composer.BoxNonEmpty && !PaneStillBusy(s.Parser, text)
