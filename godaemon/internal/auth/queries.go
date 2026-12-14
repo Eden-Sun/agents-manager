@@ -22,9 +22,10 @@ type botRow struct {
 }
 
 type projectRow struct {
-	id      string
-	mode    string
-	deleted sql.NullString
+	id          string
+	mode        string
+	deleted     sql.NullString
+	deputyBotID sql.NullString
 }
 
 func (rv Resolver) bot(id string) (botRow, bool, error) {
@@ -44,7 +45,7 @@ func (rv Resolver) bot(id string) (botRow, bool, error) {
 
 func (rv Resolver) project(id string) (projectRow, bool, error) {
 	var p projectRow
-	err := rv.DB.QueryRow(`SELECT id, mode, deleted_at FROM projects WHERE id = ?`, id).Scan(db.StrictDests(&p.id, &p.mode, &p.deleted)...)
+	err := rv.DB.QueryRow(`SELECT id, mode, deleted_at, deputy_bot_id FROM projects WHERE id = ?`, id).Scan(db.StrictDests(&p.id, &p.mode, &p.deleted, &p.deputyBotID)...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return projectRow{}, false, nil
 	}
