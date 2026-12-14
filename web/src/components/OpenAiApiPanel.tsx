@@ -3,7 +3,6 @@ import { fetchClaudeApiLedger, type ClaudeApiLedger } from '../api/claudeApi'
 import { useT } from '../lib/i18n'
 import { EnvSubTabs, type EnvSubTabItem } from './EnvSubTabs'
 import { OpenAiApiSettings } from './OpenAiApiSettings'
-import { VoiceOutputSettings } from './VoiceOutputSettings'
 import { translationModelName } from './messageTranslationConstants'
 import './claudeApiPanel.css'
 
@@ -84,12 +83,7 @@ export function OpenAiApiPanel() {
       id: 'form',
       label: t('設定'),
       panelId: 'openai-form',
-      content: (
-        <>
-          <OpenAiApiSettings />
-          <VoiceOutputSettings />
-        </>
-      ),
+      content: <OpenAiApiSettings />,
     },
     { id: 'book', label: t('帳本'), panelId: 'openai-book', content: <OpenAiLedger /> },
   ]

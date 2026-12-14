@@ -2152,3 +2152,9 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 「AI 設定」的 OpenAI API 區塊多兩項：語音轉文字主要供應商（OpenAI／Gemini 下拉）與「失敗時自動用另一家當備援」開關，跟既有欄位共用同一個存檔按鈕（沒有新路由，寫入仍是 User-only 的 `/api/openai-api/settings`）。
 - 取捨：放在 OpenAI 區塊而不是另開「語音」分頁——設定項只有兩個，且語音的 OpenAI key 與總開關都在這一區；Gemini 的啟用與 key 仍在它自己的區塊，備援未就緒時在這一區直接提示要去哪裡補（不跨頁代填）。
 - 格式處理寫在欄位提示裡：送 Gemini 前 webm 轉 ogg、mp4（iPhone Safari 的錄音格式）包成 ADTS AAC；不在前端擋選項，真的包不了的格式在伺服器略過 Gemini 走備援。
+
+## 語音與翻譯獨立分頁；API 分頁只管供應商本身（2026-12-14）
+
+- 環境設定新增「語音與翻譯」分頁（`ai-features`）：訊息翻譯（供應商／模型／自動翻譯）、語音輸入（主要供應商＋備援）、語音朗讀（TTS）集中在同一頁，頂部有 Claude／OpenAI／Gemini 三家啟用狀態列與跳轉按鈕。
+- Claude／OpenAI／Gemini API 分頁只留該供應商自己的總開關、金鑰、上限與帳本；功能設定不再埋在別家供應商的面板裡（取代上一節「放進 OpenAI API 區塊」的放法，格式處理與備援提示文字不變）。
+- 不改任何後端 API：翻譯仍寫 `/api/claude-api/settings` 的 groups、語音輸入仍寫 `/api/openai-api/settings` 的 `voice_input`，只是各自在新分頁用獨立表單存自己那一份（部分更新）。

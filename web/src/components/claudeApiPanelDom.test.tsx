@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mount, setupDom, settle, teardownDom, unmountAll } from '../testing/domHarness'
 import { resetStoreForTest } from '../store/store'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
+import { MessageTranslationSettings } from './MessageTranslationSettings'
 
 afterEach(unmountAll)
 before(setupDom)
@@ -54,7 +55,7 @@ test('沒有 key 時總開關與各用途都不能開，帳本顯示累計 token
   const root = await mount(<ClaudeApiPanel />)
   await settle()
   const boxes = [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
-  assert.ok(boxes.length >= 3)
+  assert.ok(boxes.length >= 2)
   assert.ok(boxes.every((b) => b.disabled && !b.checked), '沒 key 全部不能勾')
   assert.match(root.textContent ?? '', /未設定（key file unreadable）/)
   assert.match(root.querySelector('[data-testid=claude-api-totals]')?.textContent ?? '', /共 3 次.*輸入 9,120.*輸出 1,480/)
@@ -199,23 +200,23 @@ test('對話訊息翻譯有「自動翻譯英文訊息」切換（預設開）�
   const puts: unknown[] = []
   const tr = { id: 'message_translate', label: '對話訊息翻譯', enabled: true, model: 'claude-haiku-5-5', effort: 'low', max_per_hour: 120, default_model: 'claude-haiku-5-5', default_effort: 'low', default_max_per_hour: 120, legacy_section: null, auto: true }
   stub(settings({ enabled: true, key_present: true, key_error: null, uses: [...uses(false), tr], groups: [groups(false)[0], { ...groups(false)[1], label: '翻譯', enabled: true, auto: true, max_per_hour: 120 }] }), puts)
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
-  assert.equal(root.querySelector('fieldset[data-use=changelog_analysis] [data-testid^=claude-api-auto]'), null)
+  assert.equal(root.querySelector('fieldset[data-use=changelog_analysis]'), null, '翻譯設定已移到語音與翻譯分頁')
   const box = root.querySelector<HTMLInputElement>('fieldset[data-use=translate] [data-testid=claude-api-auto-translate] input')!
   assert.ok(box.checked, '預設開')
   box.click()
   await settle()
   root.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   await settle()
-  assert.deepEqual(puts, [{ enabled: true, groups: { translate: { auto: false } } }])
+  assert.deepEqual(puts, [{ groups: { translate: { auto: false } } }])
 })
 
 test('同組的用途只顯示一列，列上寫出含哪些用途；每列開關對應一組', async () => {
   stub(settings({ enabled: true, key_present: true, key_error: null, uses: uses(true), groups: groups(true) }), [])
   const root = await mount(<ClaudeApiPanel />)
   await settle()
-  assert.equal(root.querySelectorAll('fieldset.claude-api-use').length, 2, '兩組＝兩列')
+  assert.equal(root.querySelectorAll('fieldset.claude-api-use').length, 1, 'Claude 分頁只剩非翻譯組一列（翻譯組已移到語音與翻譯）')
   assert.equal(root.querySelector('fieldset[data-use=changelog_review]'), null)
   assert.match(root.querySelector('fieldset[data-use=changelog_analysis]')?.textContent ?? '', /含：影響分析 changelog、release_triage/)
 })
@@ -280,7 +281,7 @@ const change = (el: HTMLSelectElement, value: string) => {
 
 test('翻譯組有供應商選單；OpenAI 未啟用時選項停用並顯示原因，其他組沒有選單', async () => {
   stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(false) }), [])
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
   const select = selectIn(root, 'claude-api-provider-translate')
   assert.ok(select, '翻譯組有供應商選單')
@@ -294,7 +295,7 @@ test('翻譯組有供應商選單；OpenAI 未啟用時選項停用並顯示原�
 test('選 OpenAI：模型與思考強度換成 OpenAI 的清單，存檔帶 provider 與 OpenAI 的模型', async () => {
   const puts: unknown[] = []
   stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(true) }), puts)
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
   const select = selectIn(root, 'claude-api-provider-translate')
   assert.ok(select && !select.querySelector<HTMLOptionElement>('option[value="openai"]')?.disabled)
@@ -316,14 +317,14 @@ test('選 OpenAI：模型與思考強度換成 OpenAI 的清單，存檔帶 prov
 
 test('已經是 OpenAI 的翻譯組：選單停在 OpenAI', async () => {
   stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({ provider: 'openai', model: 'gpt-6-luna', effort: 'medium' }), openai: openai(true) }), [])
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
   assert.equal(selectIn(root, 'claude-api-provider-translate')?.value, 'openai')
 })
 
 test('Gemini 未啟用：選項與重試模型都停用並顯示原因', async () => {
   stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(true), gemini: gemini(false) }), [])
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
   const select = selectIn(root, 'claude-api-provider-translate')!
   const option = select.querySelector<HTMLOptionElement>('option[value="gemini"]')
@@ -337,7 +338,7 @@ test('Gemini 未啟用：選項與重試模型都停用並顯示原因', async (
 test('選 Gemini：模型與思考強度換成 Gemini 的清單，存檔帶 provider 與 Gemini 模型', async () => {
   const puts: unknown[] = []
   stub(settings({ enabled: true, key_present: true, key_error: null, groups: translateGroup({}), openai: openai(true), gemini: gemini(true) }), puts)
-  const root = await mount(<ClaudeApiPanel />)
+  const root = await mount(<MessageTranslationSettings />)
   await settle()
   const select = selectIn(root, 'claude-api-provider-translate')!
   change(select, 'gemini')

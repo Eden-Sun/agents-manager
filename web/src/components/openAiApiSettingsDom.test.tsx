@@ -4,6 +4,8 @@ import { click, mount, settle, setupDom, teardownDom, typeInto, unmountAll, unti
 import { resetStoreForTest } from '../store/store'
 import { OpenAiApiSettings } from './OpenAiApiSettings'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
+import { MessageTranslationSettings } from './MessageTranslationSettings'
+import { VoiceInputSettings } from './VoiceAndTranslatePanel'
 
 afterEach(unmountAll)
 before(setupDom)
@@ -177,7 +179,7 @@ test('Claude 分頁翻譯組的供應商旁有連到 OpenAI API 分頁的連結'
     if (path === '/claude-api/ledger') return new Response(JSON.stringify({ totals: {}, by_use: {}, rows: [] }), { status: 200 })
     return new Response('{}', { status: 404 })
   }) as unknown as typeof fetch
-  const root = await mount(<ClaudeApiPanel onOpenOpenAi={() => { opened += 1 }} />)
+  const root = await mount(<MessageTranslationSettings onOpenOpenAi={() => { opened += 1 }} />)
   await settle()
   const link = root.querySelector<HTMLButtonElement>('[data-testid=claude-api-open-openai-translate]')!
   assert.ok(link, '翻譯組有連結')
@@ -219,7 +221,7 @@ test('語音轉文字：選 Gemini 主要供應商並關閉備援，PUT 只送 v
   const puts: unknown[] = []
   const saved = { ...base, voice_input: { enabled: true, provider: 'gemini', backup: false, gemini_available: false, openai_available: false } }
   stub(base, puts, saved)
-  const root = await mount(<OpenAiApiSettings />)
+  const root = await mount(<VoiceInputSettings />)
   await settle()
   assert.match(root.querySelector('[data-testid=openai-api-voice-gemini-hint]')?.textContent ?? '', /Gemini 備援未就緒/)
   const sel = root.querySelector<HTMLSelectElement>('[data-testid=openai-api-voice-provider]')!

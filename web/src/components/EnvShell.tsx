@@ -21,6 +21,7 @@ import { UpdateCheckPanel } from './UpdateCheckPanel'
 import { IdentitiesPanel } from './IdentitiesPanel'
 import { JudgePanel } from './JudgePanel'
 import { ClaudeApiPanel } from './ClaudeApiPanel'
+import { VoiceAndTranslatePanel } from './VoiceAndTranslatePanel'
 import { OpenAiApiPanel } from './OpenAiApiPanel'
 import { GeminiApiSettings } from './GeminiApiSettings'
 import { MuseApiSettings } from './MuseApiSettings'
@@ -240,13 +241,24 @@ export function EnvShell() {
 
         <section
           role="tabpanel"
+          id="env-panel-ai-features"
+          aria-labelledby="env-tab-ai-features"
+          className="env-tabpanel"
+          hidden={activeTab !== 'ai-features'}
+        >
+          <h2 className="page-title">{t('語音與翻譯')}</h2>
+          <VoiceAndTranslatePanel onJump={selectTab} />
+        </section>
+
+        <section
+          role="tabpanel"
           id="env-panel-claude-api"
           aria-labelledby="env-tab-claude-api"
           className="env-tabpanel"
           hidden={activeTab !== 'claude-api'}
         >
           <h2 className="page-title">Claude API</h2>
-          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} />
+          <ClaudeApiPanel onOpenOpenAi={() => selectTab('openai-api')} onOpenGemini={() => selectTab('gemini-api')} onOpenFeatures={() => selectTab('ai-features')} />
         </section>
 
         <section
