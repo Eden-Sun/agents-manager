@@ -49,6 +49,8 @@ type Deps struct {
 	EmitHostChanged func(ctx context.Context, fence ports.HostFence)
 	PushOpsAlert    func(ctx context.Context, key string, payload map[string]any) (bool, error)
 
+	MuseLoginRefresh func(ctx context.Context, host string)
+
 	ToolsJSON      func(host string, t map[string]tools.ToolInfo) any
 	IdentitiesJSON func(host string, ids map[string]tools.IdentityInfo) any
 }
@@ -179,6 +181,11 @@ func (s *Service) RefreshTools(ctx context.Context, host string) (map[string]any
 		return nil, err
 	}
 	s.d.EmitHostChanged(ctx, fence)
+	if s.d.MuseLoginRefresh != nil {
+		if t, ok := ht.Tools["muse"]; ok && t.LoggedIn != nil && *t.LoggedIn {
+			s.d.MuseLoginRefresh(ctx, host)
+		}
+	}
 	var view any
 	if v, ok := s.View(host); ok {
 		view = v

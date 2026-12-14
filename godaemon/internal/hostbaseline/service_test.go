@@ -226,3 +226,38 @@ func TestAfterDetectAppliesAndMarksDone(t *testing.T) {
 		t.Fatalf("a successful auto apply must respawn detect once, spawns=%d", spawned.Load())
 	}
 }
+
+func TestRefreshToolsTriggersMuseLoginRefreshOnlyWhenLoggedIn(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		login     string
+		triggered bool
+	}{
+		{name: "logged in", login: "1", triggered: true},
+		{name: "logged out", login: "0", triggered: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := "AM_PATH muse /fake/bin/muse\nAM_VER muse 1.2.3\nAM_LOGIN muse " + tc.login + "\nAM_LOGIN claude 0\nAM_LOGIN codex 0\nAM_LOGIN grok 0\nAM_LOGIN agy 0\nAM_TZ +0800\n"
+			auth := &fakeAuthority{fence: ports.HostFence{HostID: "local", Generation: 7}}
+			exec := &fakeExec{respond: func(string) ports.ExecResult {
+				return ports.ExecResult{Stdout: out}
+			}}
+			var spawned atomic.Int32
+			svc := newTestService(t, auth, exec, &fakeTasks{}, config.HostBaselineAsk, seededCache(), NewAuto(), &spawned)
+			var refreshed []string
+			svc.d.MuseLoginRefresh = func(_ context.Context, host string) {
+				refreshed = append(refreshed, host)
+			}
+			if _, err := svc.RefreshTools(context.Background(), "local"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.triggered {
+				if len(refreshed) != 1 || refreshed[0] != "local" {
+					t.Fatalf("muse login refresh = %v, want [local]", refreshed)
+				}
+			} else if len(refreshed) != 0 {
+				t.Fatalf("muse login refresh = %v, want none", refreshed)
+			}
+		})
+	}
+}

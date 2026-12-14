@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -35,6 +36,13 @@ func wireHostBaseline(c *core, auth *hostauth.Manager, cache *tools.Cache, store
 		},
 		ToolsJSON:      c.hostToolsJSON,
 		IdentitiesJSON: c.hostIdentitiesJSON,
+		MuseLoginRefresh: func(ctx context.Context, host string) {
+			if m := c.hostSvc.muse; m != nil {
+				if _, err := m.RefreshAfterLogin(ctx, host); err != nil {
+					slog.Warn("muse quota refresh after login failed", "host", host, "error", err)
+				}
+			}
+		},
 	})
 	w.baseline = svc
 	return svc, err

@@ -110,6 +110,13 @@ func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
 	return ok, err
 }
 
+func (d MuseDeps) RefreshAfterLogin(ctx context.Context, host string) (bool, error) {
+	if d.Backoff != nil {
+		d.Backoff.Clear(host)
+	}
+	return d.RefreshMuse(ctx, host)
+}
+
 func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 	if d.Disabled(ctx, host, muse.Kind) {
 		return false, nil

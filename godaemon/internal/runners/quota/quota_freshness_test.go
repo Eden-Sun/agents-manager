@@ -124,6 +124,38 @@ func TestMuseManualRefreshSuccessResetsTheFailureBackoff(t *testing.T) {
 	}
 }
 
+func TestMuseRefreshAfterLoginClearsBackoffAndProbesImmediately(t *testing.T) {
+	clock := portstest.NewFakeClock(0)
+	calls := 0
+	failing := true
+	d := museFreshnessDeps(t, clock, &calls, &failing)
+	ctx := t.Context()
+	for range 2 {
+		if _, err := d.RefreshMuseIfDue(ctx, "local"); err == nil {
+			t.Fatal("poll must fail")
+		}
+		clock.Advance(time.Minute)
+	}
+	if !d.Backoff.CoolingDown("local") || calls != 2 {
+		t.Fatalf("second failure parks the host: calls=%d", calls)
+	}
+	failing = false
+	if ok, err := d.RefreshAfterLogin(ctx, "local"); !ok || err != nil || calls != 3 {
+		t.Fatalf("refresh after login: ok=%v err=%v calls=%d", ok, err, calls)
+	}
+	if d.Backoff.CoolingDown("local") {
+		t.Fatal("a post-login refresh must end the failure wait")
+	}
+	failing = true
+	if _, err := d.RefreshMuseIfDue(ctx, "local"); err == nil || calls != 4 {
+		t.Fatalf("poll after post-login success probes at once: err=%v calls=%d", err, calls)
+	}
+	clock.Advance(time.Minute)
+	if d.Backoff.CoolingDown("local") {
+		t.Fatal("the failure after a post-login success waits 1 minute, not the grown delay")
+	}
+}
+
 func TestGrokManualRefreshSuccessResetsTheFailureBackoff(t *testing.T) {
 	d, h, _, _ := grokFixture(t)
 	now := time.Unix(1_700_000_000, 0)
