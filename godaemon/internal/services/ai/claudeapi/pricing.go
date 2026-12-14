@@ -21,6 +21,8 @@ func geminiPrice(model string, at time.Time) (input, output float64, ok bool) {
 		return 1.50, 7.50, true
 	case "gemini-4-hydrogen":
 		return 1.50, 7.50, true
+	case "gemini-transcribe-live-1":
+		return 2.50, 15.00, true
 	}
 	return 0, 0, false
 }
