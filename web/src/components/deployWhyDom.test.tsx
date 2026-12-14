@@ -80,11 +80,11 @@ test('deploy_wait 在等換版窗口時，說明區改寫已建好在等', async
   assert.match(document.querySelector('.deploy-why')?.textContent ?? '', /已建好，等換版時機（bot 正在送訊息）/)
 })
 
-test('決定檔超過 15 分鐘沒更新：標 stale，另外提醒可能沒在跑', async () => {
+test('決定檔超過 5 分鐘沒更新：標 stale，另外提醒可能沒在跑', async () => {
   await mount(<DeployWhy status={status(dec({ stale: true, candidates: pending }))} waiting={false} fmtWhen={fmt} />)
   const box = document.querySelector('.deploy-why')
   assert.equal(box?.classList.contains('stale'), true)
-  assert.match(box?.textContent ?? '', /自動部署 15 分鐘沒有回報，可能沒在跑/)
+  assert.match(box?.textContent ?? '', /自動部署 5 分鐘沒有回報，可能沒在跑/)
 })
 
 test('沒有決定紀錄：說明還沒有檢查紀錄，不假裝有原因', async () => {

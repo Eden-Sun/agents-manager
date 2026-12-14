@@ -37,7 +37,7 @@ const (
 
 	DaemonSwapActor = "service(daemon-swap)"
 
-	decisionStaleSecs     int64 = 15 * 60
+	decisionStaleSecs     int64 = 5 * 60
 	decisionCandidatesMax       = 20
 	commitListMax               = 30
 	fetchEvery                  = 5 * time.Minute

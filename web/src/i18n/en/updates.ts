@@ -387,7 +387,7 @@ export default {
   '檢查失敗：{detail}，這輪不動': 'Check failed: {detail}; this round does nothing',
   'kick 回報的狀態「{outcome}」：{message}': 'Kick reported state "{outcome}": {message}',
   '，{time} 再檢查': ', checked again at {time}',
-  '自動部署 15 分鐘沒有回報，可能沒在跑': 'Auto-deploy has not reported for 15 minutes; it may not be running',
+  '自動部署 5 分鐘沒有回報，可能沒在跑': 'Auto-deploy has not reported for 5 minutes; it may not be running',
   '通過': 'Passed',
   '跑中': 'Running',
   '被回滾過': 'Rolled back before',

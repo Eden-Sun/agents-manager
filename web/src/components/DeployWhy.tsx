@@ -11,7 +11,7 @@ export function DeployWhy({ status, waiting, fmtWhen }: { status: DeployStatus; 
     <section className={`deploy-why${why.stale ? ' stale' : ''}`} aria-label={t('為什麼還沒自動部署')}>
       <p className="deploy-why-head">{t('為什麼還沒自動部署')}</p>
       <p className="deploy-why-text">{why.text}</p>
-      {why.stale ? <p className="deploy-why-stale">{t('自動部署 15 分鐘沒有回報，可能沒在跑')}</p> : null}
+      {why.stale ? <p className="deploy-why-stale">{t('自動部署 5 分鐘沒有回報，可能沒在跑')}</p> : null}
     </section>
   )
 }

@@ -505,18 +505,18 @@ func TestAutoDecisionIsNullForMissingBrokenOrUntimedRecords(t *testing.T) {
 	}
 }
 
-func TestAutoDecisionMarksARecordOlderThanFifteenMinutesStale(t *testing.T) {
+func TestAutoDecisionMarksARecordOlderThanFiveMinutesStale(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.decision(t, `{"checked_at":"2026-12-05T04:44:59Z","outcome":"deploying"}`)
+	f.decision(t, `{"checked_at":"2026-12-05T04:54:59Z","outcome":"deploying"}`)
 	v := f.svc.AutoDecision(ctx, f.agm, testNow)
 	if v == nil || v["stale"] != true {
-		t.Fatalf("decision = %v, want stale after 15 minutes and 1 second", v)
+		t.Fatalf("decision = %v, want stale after 5 minutes and 1 second", v)
 	}
-	f.decision(t, `{"checked_at":"2026-12-05T04:45:01Z","outcome":"deploying"}`)
+	f.decision(t, `{"checked_at":"2026-12-05T04:55:01Z","outcome":"deploying"}`)
 	v = f.svc.AutoDecision(ctx, f.agm, testNow)
 	if _, has := v["stale"]; has {
-		t.Fatalf("decision = %v, want no stale flag inside 15 minutes", v)
+		t.Fatalf("decision = %v, want no stale flag inside 5 minutes", v)
 	}
 }
 
