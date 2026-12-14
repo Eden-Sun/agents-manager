@@ -46,6 +46,9 @@ func CLIScript(exe string, configHome *string, args string) string {
 
 func NotLoggedIn(text string) bool {
 	t := asciiLower(text)
+	if strings.Contains(t, "keychain is locked") || strings.Contains(t, "unlock-keychain") {
+		return false
+	}
 	return strings.Contains(t, "not logged in") || strings.Contains(t, "missing meta credentials")
 }
 
