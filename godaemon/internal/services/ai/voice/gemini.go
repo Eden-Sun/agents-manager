@@ -263,6 +263,12 @@ func newGeminiRequest(url, key string, audio []byte, mime string, keywords []str
 				},
 			},
 		},
+		"generationConfig": map[string]any{
+			"temperature": 0,
+			"thinkingConfig": map[string]any{
+				"thinkingBudget": 0,
+			},
+		},
 	})
 	if err != nil {
 		return geminiRequest{}, ErrUpstream
