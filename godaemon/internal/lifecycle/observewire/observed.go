@@ -10,8 +10,10 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hostexec"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/poller"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/screen"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -186,9 +188,19 @@ func NewObservedScreen(parser ports.CaptureParser) observed.Screen {
 
 func (s observedScreen) IsScreenBusy(text string) bool { return poller.IsScreenBusy(s.parser, text) }
 
-func (s observedScreen) StillBusy(text string) bool { return s.parser.StillBusy(text) }
+func (s observedScreen) StillBusy(text string) bool {
+	if busy, present := screen.OSC7501Busy(text); present {
+		return busy
+	}
+	return s.parser.StillBusy(text)
+}
 
 func (s observedScreen) PaneAwaitsInput(kind, text string) bool {
+	if kinds.Harness(kind) == "claude" {
+		if awaits, present := screen.OSC7501AwaitsInput(text); present {
+			return awaits
+		}
+	}
 	return composer.PaneAwaitsInput(kind, text)
 }
 
