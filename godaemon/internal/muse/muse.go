@@ -45,6 +45,11 @@ func CLIScript(exe string, configHome *string, args string) string {
 }
 
 func NotLoggedIn(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if IsAuthFailureLine(line) {
+			return true
+		}
+	}
 	t := asciiLower(text)
 	if strings.Contains(t, "keychain is locked") || strings.Contains(t, "unlock-keychain") {
 		return false
