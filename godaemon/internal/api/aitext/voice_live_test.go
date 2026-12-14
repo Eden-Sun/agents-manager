@@ -158,7 +158,7 @@ func TestVoiceLiveFallsBackToBatchOnLiveFailure(t *testing.T) {
 	srv := voiceLiveTestServer(t, nil, errors.New("dial refused"))
 	client := dialVoiceLive(t, srv, "token=test-token")
 	final := runVoiceLiveSession(t, client)
-	if !strings.Contains(final, "批次轉錄結果") {
+	if !strings.Contains(final, "批次轉錄結果") || !strings.Contains(final, `"live_error":"voice live unavailable"`) {
 		t.Fatalf("final = %s", final)
 	}
 }
@@ -180,8 +180,14 @@ func TestVoiceLivePcmChunksSkipServerBatchFallback(t *testing.T) {
 	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	_, data, err := client.Read(readCtx)
-	if err == nil && strings.Contains(string(data), "批次轉錄結果") {
+	if err != nil {
+		t.Fatalf("final read: %v", err)
+	}
+	if strings.Contains(string(data), "批次轉錄結果") {
 		t.Fatalf("pcm session must not run server batch fallback, final = %s", data)
+	}
+	if !strings.Contains(string(data), `"error":"live_failed"`) || !strings.Contains(string(data), `"reason":"voice live unavailable"`) {
+		t.Fatalf("final = %s, want live_failed frame with reason", data)
 	}
 }
 

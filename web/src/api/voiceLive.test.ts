@@ -76,11 +76,11 @@ test('queues chunks until open, then sends start, chunks and end', async () => {
   assert.equal(ws.sent[1], first)
   assert.deepEqual(JSON.parse(ws.sent[2] as string), { type: 'end', request_id: 'req-1', duration_ms: 1200 })
   ws.push({ text: '即時結果', model: 'gemini-4-hydrogen' })
-  assert.deepEqual(await finishing, { text: '即時結果', model: 'gemini-4-hydrogen' })
+  assert.deepEqual(await finishing, { transcript: { text: '即時結果', model: 'gemini-4-hydrogen' } })
   assert.equal(live.finish('req-1'), finishing)
 })
 
-test('server error and socket close resolve null for batch fallback', async () => {
+test('server error and socket close resolve a fallback reason for batch fallback', async () => {
   rig()
   const live = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
   assert.ok(live)
@@ -88,8 +88,8 @@ test('server error and socket close resolve null for batch fallback', async () =
   await tick()
   const ws = FakeWS.instances[0]
   ws.open()
-  ws.push({ error: 'transcription_upstream_error' })
-  assert.equal(await finishing, null)
+  ws.push({ error: 'live_failed', reason: 'voice live unavailable' })
+  assert.deepEqual(await finishing, { transcript: null, fallbackReason: 'voice live unavailable' })
 
   rig()
   const live2 = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
@@ -98,10 +98,10 @@ test('server error and socket close resolve null for batch fallback', async () =
   await tick()
   FakeWS.instances[0].open()
   FakeWS.instances[0].close()
-  assert.equal(await finishing2, null)
+  assert.deepEqual(await finishing2, { transcript: null, fallbackReason: 'ws_closed' })
 })
 
-test('cancel closes the socket and settles null', async () => {
+test('cancel closes the socket and settles with a fallback reason', async () => {
   rig()
   const live = startLiveVoice('bot1', 'audio/webm', async () => 'tok')
   assert.ok(live)
@@ -111,5 +111,30 @@ test('cancel closes the socket and settles null', async () => {
   ws.open()
   live.cancel()
   assert.equal(ws.closed, true)
-  assert.equal(await finishing, null)
+  assert.deepEqual(await finishing, { transcript: null, fallbackReason: 'cancelled' })
+})
+
+test('batch transcript carrying live_error surfaces it as fallbackReason', async () => {
+  rig()
+  const live = startLiveVoice('bot1', 'audio/pcm;rate=16000', async () => 'tok')
+  assert.ok(live)
+  const finishing = live.finish('req-5')
+  await tick()
+  const ws = FakeWS.instances[0]
+  ws.open()
+  ws.push({ text: '批次結果', model: 'gemini-4-hydrogen', live_error: 'voice live unavailable' })
+  assert.deepEqual(await finishing, {
+    transcript: { text: '批次結果', model: 'gemini-4-hydrogen', fallbackReason: 'voice live unavailable' },
+    fallbackReason: 'voice live unavailable',
+  })
+})
+
+test('token failure settles with token_error even when finish comes later', async () => {
+  rig()
+  const live = startLiveVoice('bot1', 'audio/webm', async () => {
+    throw new Error('no token')
+  })
+  assert.ok(live)
+  await tick()
+  assert.deepEqual(await live.finish('req-6'), { transcript: null, fallbackReason: 'token_error' })
 })

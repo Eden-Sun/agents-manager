@@ -6,6 +6,7 @@ import { MOCK_VOICE_FLAG } from '../lib/voiceRecorder'
 export interface VoiceTranscript {
   text: string
   model?: string
+  fallbackReason?: string
 }
 
 export type Transcribe = (botId: string, audio: Blob, requestId: string, signal: AbortSignal, durationMs?: number) => Promise<VoiceTranscript>

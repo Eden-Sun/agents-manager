@@ -1,15 +1,26 @@
 import { MOCK_MODE, session } from './index'
 import type { VoiceTranscript } from './voice'
 
+export interface LiveFinishResult {
+  transcript: VoiceTranscript | null
+  fallbackReason?: string
+}
+
 export interface LiveVoiceSession {
   send: (chunk: Blob) => void
-  finish: (requestId: string, durationMs?: number, signal?: AbortSignal) => Promise<VoiceTranscript | null>
+  finish: (requestId: string, durationMs?: number, signal?: AbortSignal) => Promise<LiveFinishResult>
   cancel: () => void
 }
 
 export const LIVE_FINISH_TIMEOUT_MS = 30_000
 export const LIVE_TOKEN_TIMEOUT_MS = 5_000
 const LIVE_QUEUE_MAX = 512
+const LIVE_REASON_MAX = 200
+
+function shortReason(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && value.trim()) return value.trim().slice(0, LIVE_REASON_MAX)
+  return fallback
+}
 
 export function liveVoiceUrl(botId: string, token: string): string {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
@@ -23,17 +34,20 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
   let opened = false
   let dead = false
   let settled = false
-  let resolveFinal: ((res: VoiceTranscript | null) => void) | null = null
-  let finalPromise: Promise<VoiceTranscript | null> | null = null
+  let settledResult: LiveFinishResult | null = null
+  let resolveFinal: ((res: LiveFinishResult) => void) | null = null
+  let finalPromise: Promise<LiveFinishResult> | null = null
   let pendingEnd: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const settle = (res: VoiceTranscript | null) => {
+  const settle = (res: LiveFinishResult) => {
+    if (settledResult === null) settledResult = res
     if (settled) return
     settled = true
     if (timer) clearTimeout(timer)
-    resolveFinal?.(res)
+    resolveFinal?.(settledResult)
   }
+  const settleFailure = (fallbackReason: string) => settle({ transcript: null, fallbackReason: shortReason(fallbackReason, 'ws_error') })
   const closeSocket = () => {
     try {
       socket?.close()
@@ -61,21 +75,24 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
       ws.onmessage = (ev) => {
         if (typeof ev.data !== 'string') return
         try {
-          const body = JSON.parse(ev.data) as { text?: unknown; model?: unknown; error?: unknown }
+          const body = JSON.parse(ev.data) as { text?: unknown; model?: unknown; error?: unknown; reason?: unknown; live_error?: unknown }
           if (typeof body.text === 'string' && body.text.trim()) {
             const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined
-            settle(model ? { text: body.text, model } : { text: body.text })
-          } else if (body.error !== undefined) settle(null)
+            const fallbackReason = typeof body.live_error === 'string' && body.live_error.trim() ? body.live_error.trim().slice(0, LIVE_REASON_MAX) : undefined
+            settle({ transcript: model ? { text: body.text, model, ...(fallbackReason ? { fallbackReason } : {}) } : { text: body.text, ...(fallbackReason ? { fallbackReason } : {}) }, ...(fallbackReason ? { fallbackReason } : {}) })
+          } else if (body.error !== undefined) {
+            settleFailure(shortReason(body.reason, shortReason(body.error, 'live_failed')))
+          }
         } catch {
-          settle(null)
+          settleFailure('ws_error')
         }
       }
-      ws.onerror = () => settle(null)
-      ws.onclose = () => settle(null)
+      ws.onerror = () => settleFailure('ws_error')
+      ws.onclose = () => settleFailure('ws_closed')
     })
     .catch(() => {
       dead = true
-      settle(null)
+      settleFailure('token_error')
     })
 
   return {
@@ -86,21 +103,25 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
     },
     finish(requestId, durationMs, signal) {
       if (finalPromise) return finalPromise
-      finalPromise = new Promise<VoiceTranscript | null>((resolve) => {
+      if (settledResult !== null) {
+        finalPromise = Promise.resolve(settledResult)
+        return finalPromise
+      }
+      finalPromise = new Promise<LiveFinishResult>((resolve) => {
         resolveFinal = resolve
         if (signal?.aborted) {
-          settle(null)
+          settleFailure('aborted')
           closeSocket()
           return
         }
         timer = setTimeout(() => {
-          settle(null)
+          settleFailure('timeout')
           closeSocket()
         }, LIVE_FINISH_TIMEOUT_MS)
         signal?.addEventListener(
           'abort',
           () => {
-            settle(null)
+            settleFailure('aborted')
             closeSocket()
           },
           { once: true },
@@ -108,13 +129,13 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
         const end = JSON.stringify({ type: 'end', request_id: requestId, ...(durationMs ? { duration_ms: Math.round(durationMs) } : {}) })
         if (opened && socket?.readyState === WebSocket.OPEN) socket.send(end)
         else if (!dead) pendingEnd = end
-        else settle(null)
+        else settleFailure('token_error')
       })
       return finalPromise
     },
     cancel() {
       dead = true
-      settle(null)
+      settleFailure('cancelled')
       closeSocket()
     },
   }
