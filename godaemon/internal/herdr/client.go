@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ctxcut"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 )
 
 const (
@@ -379,7 +380,10 @@ func (c *Client) SetRelay(r *Relay) {
 	c.relay = r
 	c.cfgMu.Unlock()
 	if old != nil && old != r {
-		go old.Close()
+		go func() {
+			defer gosafe.Recover("herdr.Client.SetRelay")
+			old.Close()
+		}()
 	}
 }
 

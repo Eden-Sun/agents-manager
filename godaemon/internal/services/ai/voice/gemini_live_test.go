@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 )
@@ -320,5 +321,25 @@ func TestStreamLiveReturnsFinalInputTranscriptionAfterStreamEnd(t *testing.T) {
 	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
 	if err != nil || text != "最終定稿" {
 		t.Fatalf("text=%q err=%v", text, err)
+	}
+}
+
+type panickingLiveConn struct{ fakeLiveConn }
+
+func (p *panickingLiveConn) ReadText(context.Context) (string, error) { panic("read boom") }
+
+func TestStreamLiveReaderPanicEndsTheStreamInsteadOfCrashing(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		_, err := liveService(&panickingLiveConn{}, &liveSpend{}).StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x")))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrLiveUnavailable) {
+			t.Fatalf("err = %v, want ErrLiveUnavailable", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("StreamLive still waiting after its reader panicked")
 	}
 }

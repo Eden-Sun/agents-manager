@@ -13,6 +13,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
 )
@@ -111,6 +112,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(readerDone)
 		defer close(liveCh)
+		defer gosafe.Recover("aitext.voiceLive.read")
 		for {
 			msgType, msg, rerr := conn.Read(ctx)
 			if rerr != nil {
@@ -146,9 +148,13 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	}
 	resultCh := make(chan liveResult, 1)
 	go func() {
-		text, liveErr := rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), voice.Keywords(name, label), liveCh)
-		resultCh <- liveResult{text: text, err: liveErr}
-		close(stopCh)
+		res := liveResult{err: voice.ErrLiveUnavailable}
+		defer func() {
+			resultCh <- res
+			close(stopCh)
+		}()
+		defer gosafe.Recover("aitext.voiceLive.stream")
+		res.text, res.err = rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), voice.Keywords(name, label), liveCh)
 	}()
 	res := <-resultCh
 	text, liveErr := res.text, res.err

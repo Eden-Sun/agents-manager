@@ -10,6 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
@@ -191,6 +192,13 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	}
 	reads := make(chan readOut, 1)
 	go func() {
+		defer func() {
+			select {
+			case reads <- readOut{err: ErrLiveUnavailable}:
+			case <-ctx.Done():
+			}
+		}()
+		defer gosafe.Recover("voice.StreamLive.read")
 		for {
 			text, err := conn.ReadText(ctx)
 			select {
@@ -207,6 +215,7 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	startWriter := func() {
 		go func() {
 			defer close(writerDone)
+			defer gosafe.Recover("voice.StreamLive.write")
 			for chunk := range chunks {
 				msg, merr := liveAudioMessage(mime, chunk)
 				if merr != nil || conn.WriteText(ctx, msg) != nil {
