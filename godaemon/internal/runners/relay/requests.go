@@ -1213,6 +1213,16 @@ func (d *Deps) notifyResult(ctx context.Context, id, from, to string, turn *stri
 	if err != nil {
 		return err
 	}
+	if turn != nil && state != "failed" {
+		effTurn, deferred, derr := d.runningNoticeDeferral(ctx, id, from, to, turn)
+		if derr != nil {
+			return derr
+		}
+		if deferred {
+			return nil
+		}
+		turn = effTurn
+	}
 	var unabsorbed, mixed bool
 	if turn != nil {
 		if err := d.read(func(q db.CoreConn) error {

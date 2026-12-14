@@ -182,7 +182,7 @@ func TestRelayRequestRowsCarryEveryRustField(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("%v", rows)
 	}
-	want := []string{"id", "from_bot_id", "to_bot_id", "to_run_id", "to_turn_id", "state", "created_at", "answered_at", "notified_at", "notice_turn_id", "processed_at", "attempts", "error", "redirected_from", "origin_from_bot_id", "title", "cluster", "work_started_at", "phase", "followup"}
+	want := []string{"id", "from_bot_id", "to_bot_id", "to_run_id", "to_turn_id", "state", "created_at", "answered_at", "notified_at", "notice_turn_id", "processed_at", "attempts", "error", "redirected_from", "origin_from_bot_id", "title", "cluster", "work_started_at", "phase", "followup", "waiting_background"}
 	if len(rows[0]) != len(want) {
 		t.Fatalf("%v", rows[0])
 	}

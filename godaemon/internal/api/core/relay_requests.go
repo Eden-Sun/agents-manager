@@ -140,6 +140,14 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 		if x.state == "notified" {
 			followup = rt.Followups.FollowupView(ctx, x.id, x.from, x.to, x.toTurn, x.notifiedAt, cfg)
 		}
+		waitingBackground := false
+		if x.state == "answered" {
+			if bw, ok := rt.Followups.(interface {
+				WaitingBackground(ctx context.Context, id, from string) bool
+			}); ok {
+				waitingBackground = bw.WaitingBackground(ctx, x.id, x.to)
+			}
+		}
 		waiting := followup != nil && followup["state"] == "waiting"
 		phase := activePhase(x.state, x.turnStatus, x.runAgentStatus, waiting)
 		if active && phase == nil {
@@ -154,7 +162,7 @@ func listRelayRequests(w http.ResponseWriter, r *http.Request, rt *Runtime) {
 			"created_at": x.createdAt, "answered_at": x.answeredAt, "notified_at": x.notifiedAt, "notice_turn_id": x.noticeTurn, "processed_at": x.processedAt,
 			"attempts": x.attempts, "error": x.err, "redirected_from": x.redirectedFrom, "origin_from_bot_id": x.originFrom,
 			"title": relaytitle.Title(x.promptText), "cluster": x.cluster, "work_started_at": x.turnCreatedAt, "phase": phase,
-			"followup": fv,
+			"followup": fv, "waiting_background": waitingBackground,
 		})
 	}
 	apierr.JSON(w, http.StatusOK, map[string]any{"requests": out})
