@@ -1,0 +1,198 @@
+package aitext
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+)
+
+const (
+	voiceLiveSessionTimeout = 120 * time.Second
+	voiceLiveStartTimeout   = 10 * time.Second
+	voiceLiveBatchTimeout   = 90 * time.Second
+	voiceLiveMaxMessage     = 1024 * 1024
+)
+
+type voiceLiveStart struct {
+	Type string `json:"type" serde:"default"`
+	Mime string `json:"mime" serde:"default"`
+}
+
+type voiceLiveEnd struct {
+	Type       string `json:"type" serde:"default"`
+	RequestID  string `json:"request_id" serde:"default"`
+	DurationMs int64  `json:"duration_ms" serde:"default"`
+}
+
+func voiceLiveTokenOK(r *http.Request) bool {
+	d := deps.Current()
+	if d == nil || d.UIToken == nil {
+		return false
+	}
+	if auth.CarriesChildCredentials(r.Header) || r.Header.Get("X-AM-Bot-Id") != "" || r.Header.Get("X-AM-Bot-Token") != "" {
+		return false
+	}
+	if origins := r.Header.Values("Origin"); len(origins) > 0 {
+		u, err := url.Parse(origins[0])
+		if err != nil || u.Host != r.Host {
+			return false
+		}
+	}
+	want, err := d.UIToken.Current()
+	if err != nil || want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("token")), []byte(want)) == 1
+}
+
+func voiceLive(w http.ResponseWriter, r *http.Request) {
+	rt := current.Load()
+	if rt == nil || rt.Voice == nil {
+		deps.Proxy(w, r)
+		return
+	}
+	if !voiceLiveTokenOK(r) {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	botID := r.PathValue("id")
+	name, label, found, err := rt.Voice.Store.Subject(r.Context(), botID)
+	if err != nil || !found {
+		http.Error(w, `{"error":"bot_not_found"}`, http.StatusNotFound)
+		return
+	}
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	conn.SetReadLimit(voiceLiveMaxMessage)
+	ctx, cancel := context.WithTimeout(r.Context(), voiceLiveSessionTimeout)
+	defer cancel()
+	startCtx, startCancel := context.WithTimeout(ctx, voiceLiveStartTimeout)
+	typ, data, err := conn.Read(startCtx)
+	startCancel()
+	if err != nil || typ != websocket.MessageText {
+		_ = conn.Close(websocket.StatusPolicyViolation, "voice_live_bad_start")
+		return
+	}
+	var start voiceLiveStart
+	if serdejson.Unmarshal(data, &start) != nil || start.Type != "start" {
+		_ = conn.Close(websocket.StatusPolicyViolation, "voice_live_bad_start")
+		return
+	}
+	release, ok := rt.Voice.Runtime.TryUpload()
+	if !ok {
+		_ = conn.Close(websocket.StatusPolicyViolation, "voice_busy")
+		return
+	}
+	defer release()
+	liveCh := make(chan []byte, 32)
+	var (
+		buffered   [][]byte
+		total      int
+		overflow   bool
+		endReached bool
+		endMsg     voiceLiveEnd
+	)
+	readerDone := make(chan struct{})
+	stopCh := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		defer close(liveCh)
+		for {
+			msgType, msg, rerr := conn.Read(ctx)
+			if rerr != nil {
+				return
+			}
+			if msgType == websocket.MessageBinary {
+				if total+len(msg) > voice.MaxAudioBytes {
+					overflow = true
+					continue
+				}
+				cp := append([]byte(nil), msg...)
+				buffered = append(buffered, cp)
+				total += len(cp)
+				select {
+				case liveCh <- cp:
+				case <-stopCh:
+				case <-ctx.Done():
+					return
+				}
+				continue
+			}
+			var end voiceLiveEnd
+			if serdejson.Unmarshal(msg, &end) == nil && end.Type == "end" {
+				endMsg = end
+				endReached = true
+				return
+			}
+		}
+	}()
+	type liveResult struct {
+		text string
+		err  error
+	}
+	resultCh := make(chan liveResult, 1)
+	go func() {
+		text, liveErr := rt.Voice.StreamLive(ctx, strings.TrimSpace(start.Mime), voice.Keywords(name, label), liveCh)
+		resultCh <- liveResult{text: text, err: liveErr}
+		close(stopCh)
+	}()
+	res := <-resultCh
+	text, liveErr := res.text, res.err
+	<-readerDone
+	if liveErr == nil && text != "" && !overflow {
+		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text})
+		return
+	}
+	if overflow || !endReached {
+		return
+	}
+	if _, perr := voice.ParseID([]byte(endMsg.RequestID)); perr != nil {
+		return
+	}
+	audio := make([]byte, 0, total)
+	for _, chunk := range buffered {
+		audio = append(audio, chunk...)
+	}
+	if len(audio) == 0 {
+		return
+	}
+	release()
+	batchCtx, batchCancel := context.WithTimeout(context.WithoutCancel(r.Context()), voiceLiveBatchTimeout)
+	defer batchCancel()
+	out := rt.Voice.Transcribe(batchCtx, true, botID, func(context.Context) (string, []byte, int64, error) {
+		return endMsg.RequestID, audio, endMsg.DurationMs, nil
+	})
+	if out.Err != nil {
+		var failed voice.Error
+		if !errors.As(out.Err, &failed) {
+			failed = voice.ErrUpstream
+		}
+		writeVoiceLiveFinal(conn, ctx, map[string]any{"error": failed.Code})
+		return
+	}
+	writeVoiceLiveFinal(conn, ctx, map[string]any{"text": out.Transcript.Text})
+}
+
+func writeVoiceLiveFinal(conn *websocket.Conn, ctx context.Context, body map[string]any) {
+	raw, err := serdejson.Marshal(body)
+	if err != nil {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_ = conn.Write(writeCtx, websocket.MessageText, raw)
+}

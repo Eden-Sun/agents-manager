@@ -1,0 +1,179 @@
+package voice
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
+)
+
+type fakeLiveConn struct {
+	mu     sync.Mutex
+	writes []string
+	reads  []string
+	idx    int
+}
+
+func (f *fakeLiveConn) WriteText(_ context.Context, text string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.writes = append(f.writes, text)
+	return nil
+}
+
+func (f *fakeLiveConn) ReadText(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.idx >= len(f.reads) {
+		return "", io.EOF
+	}
+	text := f.reads[f.idx]
+	f.idx++
+	return text, nil
+}
+
+func (f *fakeLiveConn) Close() error { return nil }
+
+func (f *fakeLiveConn) written() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.writes...)
+}
+
+type liveSpend struct {
+	mu   sync.Mutex
+	rows []liveSpendRow
+}
+
+type liveSpendRow struct {
+	useCase string
+	model   string
+	in, out int64
+}
+
+func (s *liveSpend) Record(_ context.Context, useCase, model string, usage *claudeapi.Usage) {
+	row := liveSpendRow{useCase: useCase, model: model}
+	if usage != nil {
+		if usage.InputTokens != nil {
+			row.in = *usage.InputTokens
+		}
+		if usage.OutputTokens != nil {
+			row.out = *usage.OutputTokens
+		}
+	}
+	s.mu.Lock()
+	s.rows = append(s.rows, row)
+	s.mu.Unlock()
+}
+
+func (s *liveSpend) RecordProvider(context.Context, string, string, string, *claudeapi.Usage) {}
+func (s *liveSpend) RecordUncertain(context.Context, string, string, string)                  {}
+
+func liveChunks(parts ...[]byte) chan []byte {
+	ch := make(chan []byte, len(parts))
+	for _, p := range parts {
+		ch <- p
+	}
+	close(ch)
+	return ch
+}
+
+func liveService(conn LiveConn, spend *liveSpend) *Service {
+	return &Service{
+		LiveEndpoint: func(context.Context) (string, string, error) { return "wss://fake-live", "k-live", nil },
+		LiveDial: func(_ context.Context, url string) (LiveConn, error) {
+			if url != "wss://fake-live" {
+				return nil, errors.New("bad url")
+			}
+			return conn, nil
+		},
+		Spend: spend,
+	}
+}
+
+func TestStreamLiveCollectsTranscriptAndRecordsSpend(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"modelTurn":{"parts":[{"text":"幫我看 "}]}}}`,
+		`{"serverContent":{"modelTurn":{"parts":[{"text":"內部推理","thought":true},{"text":"herdr 的 pane"}]},"turnComplete":true},"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":7,"thoughtsTokenCount":3}}`,
+	}}
+	spend := &liveSpend{}
+	svc := liveService(conn, spend)
+	text, err := svc.StreamLive(context.Background(), "audio/webm", []string{"herdr"}, liveChunks([]byte("chunk-one"), []byte("chunk-two")))
+	if err != nil {
+		t.Fatalf("StreamLive: %v", err)
+	}
+	if text != "幫我看 herdr 的 pane" {
+		t.Fatalf("text = %q", text)
+	}
+	writes := conn.written()
+	if len(writes) != 4 {
+		t.Fatalf("writes = %v", writes)
+	}
+	if !strings.Contains(writes[0], `"model":"models/gemini-4-hydrogen"`) || !strings.Contains(writes[0], GeminiPrompt) || !strings.Contains(writes[0], "herdr") {
+		t.Fatalf("setup = %s", writes[0])
+	}
+	wantFirst := base64.StdEncoding.EncodeToString([]byte("chunk-one"))
+	if !strings.Contains(writes[1], `"mimeType":"audio/webm"`) || !strings.Contains(writes[1], wantFirst) {
+		t.Fatalf("audio write = %s", writes[1])
+	}
+	if writes[3] != liveAudioStreamEndMessage {
+		t.Fatalf("last write = %s", writes[3])
+	}
+	if len(spend.rows) != 1 || spend.rows[0] != (liveSpendRow{useCase: "voice_input", model: GeminiVoiceModel, in: 100, out: 10}) {
+		t.Fatalf("spend = %+v", spend.rows)
+	}
+}
+
+func TestStreamLiveFallsBackToOutputTranscription(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"outputTranscription":{"text":"原生音訊轉錄"},"turnComplete":true}}`,
+	}}
+	svc := liveService(conn, &liveSpend{})
+	text, err := svc.StreamLive(context.Background(), "", nil, liveChunks([]byte("x")))
+	if err != nil || text != "原生音訊轉錄" {
+		t.Fatalf("text=%q err=%v", text, err)
+	}
+	if !strings.Contains(conn.written()[1], `"mimeType":"audio/webm"`) {
+		t.Fatalf("default mime missing: %v", conn.written())
+	}
+}
+
+func TestStreamLiveUnavailableCases(t *testing.T) {
+	cases := []struct {
+		name string
+		svc  *Service
+	}{
+		{"no endpoint", &Service{}},
+		{"dial error", liveService(nil, &liveSpend{})},
+	}
+	cases[1].svc.LiveDial = func(context.Context, string) (LiveConn, error) { return nil, errors.New("dial refused") }
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.svc.StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x")))
+			if !errors.Is(err, ErrLiveUnavailable) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"error":{"code":400,"message":"bad mime"}}`,
+	}}
+	if _, err := liveService(conn, &liveSpend{}).StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x"))); !errors.Is(err, ErrLiveUnavailable) {
+		t.Fatalf("server error err = %v", err)
+	}
+	empty := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"turnComplete":true}}`,
+	}}
+	if _, err := liveService(empty, &liveSpend{}).StreamLive(context.Background(), "audio/webm", nil, liveChunks([]byte("x"))); !errors.Is(err, ErrLiveUnavailable) {
+		t.Fatalf("empty err = %v", err)
+	}
+}

@@ -1,0 +1,178 @@
+package aitext
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/voice"
+)
+
+const voiceLiveTestID = "00112233-4455-4677-8899-aabbccddeeff"
+
+type fakeLiveConn struct {
+	mu    sync.Mutex
+	reads []string
+	idx   int
+}
+
+func (f *fakeLiveConn) WriteText(context.Context, string) error { return nil }
+
+func (f *fakeLiveConn) ReadText(context.Context) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.idx >= len(f.reads) {
+		return "", io.EOF
+	}
+	text := f.reads[f.idx]
+	f.idx++
+	return text, nil
+}
+
+func (f *fakeLiveConn) Close() error { return nil }
+
+type voiceLiveStore struct{}
+
+func (voiceLiveStore) Insert(context.Context, string, voice.Fingerprint) (bool, error) {
+	return true, nil
+}
+func (voiceLiveStore) Complete(context.Context, string, voice.Fingerprint) (int64, error) {
+	return 1, nil
+}
+func (voiceLiveStore) Lookup(context.Context, string) ([]byte, bool, bool, error) {
+	return nil, false, false, nil
+}
+func (voiceLiveStore) Subject(context.Context, string) (string, string, bool, error) {
+	return "fixture", "project", true, nil
+}
+
+type voiceLivePort struct{}
+
+func (voiceLivePort) PortMode() ports.Mode { return ports.ModeLive }
+func (voiceLivePort) RoundTrip(*http.Request) (*http.Response, error) {
+	body := `{"candidates":[{"content":{"parts":[{"text":"批次轉錄結果"}]},"finishReason":"STOP"}]}`
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}, nil
+}
+
+func voiceLiveTestServer(t *testing.T, conn voice.LiveConn, dialErr error) *httptest.Server {
+	t.Helper()
+	deps.Configure(deps.Deps{
+		UIToken:  auth.Fixed("test-token"),
+		Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }),
+	})
+	t.Cleanup(deps.Reset)
+	svc := &voice.Service{
+		Runtime:  voice.NewRuntime(),
+		Store:    voiceLiveStore{},
+		HTTP:     voiceLivePort{},
+		Validate: func([]byte) (voice.AudioFormat, error) { return voice.FormatOgg, nil },
+		Settings: func(context.Context) voice.Settings {
+			return voice.Settings{Enabled: true, Provider: voice.ProviderGemini}
+		},
+		GeminiEndpoint: func(context.Context) (string, string, error) {
+			return "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent", "k", nil
+		},
+		LiveEndpoint: func(context.Context) (string, string, error) { return "wss://fake-live", "k", nil },
+		LiveDial: func(context.Context, string) (voice.LiveConn, error) {
+			if dialErr != nil {
+				return nil, dialErr
+			}
+			return conn, nil
+		},
+		Spawn: func(_ context.Context, run func(context.Context)) { go run(context.Background()) },
+	}
+	if err := Configure(Runtime{Translate: &msgtranslate.Service{}, Voice: svc}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(Reset)
+	srv := httptest.NewServer(http.HandlerFunc(voiceLive))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func dialVoiceLive(t *testing.T, srv *httptest.Server, query string) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live?" + query
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{})
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	return conn
+}
+
+func runVoiceLiveSession(t *testing.T, conn *websocket.Conn) string {
+	t.Helper()
+	ctx := context.Background()
+	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"start","mime":"audio/ogg"}`)); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if err := conn.Write(ctx, websocket.MessageBinary, []byte("OggS-fake-audio")); err != nil {
+		t.Fatalf("chunk: %v", err)
+	}
+	end := `{"type":"end","request_id":"` + voiceLiveTestID + `","duration_ms":1200}`
+	if err := conn.Write(ctx, websocket.MessageText, []byte(end)); err != nil {
+		t.Fatalf("end: %v", err)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, data, err := conn.Read(readCtx)
+	if err != nil {
+		t.Fatalf("final read: %v", err)
+	}
+	return string(data)
+}
+
+func TestVoiceLiveStreamsTranscript(t *testing.T) {
+	conn := &fakeLiveConn{reads: []string{
+		`{"setupComplete":{}}`,
+		`{"serverContent":{"modelTurn":{"parts":[{"text":"即時轉錄結果"}]},"turnComplete":true}}`,
+	}}
+	srv := voiceLiveTestServer(t, conn, nil)
+	client := dialVoiceLive(t, srv, "token=test-token")
+	final := runVoiceLiveSession(t, client)
+	if !strings.Contains(final, "即時轉錄結果") {
+		t.Fatalf("final = %s", final)
+	}
+}
+
+func TestVoiceLiveFallsBackToBatchOnLiveFailure(t *testing.T) {
+	srv := voiceLiveTestServer(t, nil, errors.New("dial refused"))
+	client := dialVoiceLive(t, srv, "token=test-token")
+	final := runVoiceLiveSession(t, client)
+	if !strings.Contains(final, "批次轉錄結果") {
+		t.Fatalf("final = %s", final)
+	}
+}
+
+func TestVoiceLiveRejectsBadToken(t *testing.T) {
+	srv := voiceLiveTestServer(t, &fakeLiveConn{}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/bots/fake/voice/live?token=wrong"
+	_, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{})
+	if err == nil {
+		t.Fatal("dial with bad token succeeded")
+	}
+	if resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("resp = %v", resp)
+	}
+}

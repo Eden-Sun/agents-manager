@@ -30,6 +30,7 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/bots/{id}/local-image", policyUserOnly},
 	{"GET", "/api/bots/{id}/api_fresh_target", policyUserOnly},
 	{"POST", "/api/bots/{id}/voice/transcriptions", policyUserOnly},
+	{"GET", "/api/bots/{id}/voice/live", policyUserOnly},
 	{"POST", "/api/bots/{id}/api-session/retire", policyUserOnly},
 	{"GET", "/api/bots/{id}/api-usage", policyUserOnly},
 	{"GET", "/api/bots/{id}/turns/{turn_id}/api-timeline", policyUserOnly},

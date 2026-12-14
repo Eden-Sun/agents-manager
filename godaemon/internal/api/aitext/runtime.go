@@ -41,6 +41,7 @@ func init() {
 	route("/api/pending-questions/translate", postQuestions)
 	route("/api/bots/{id}/voice/transcriptions", postTranscription)
 	route("/api/messages/{id}/speech", postSpeech)
+	deps.RouteStream("/api/bots/{id}/voice/live", group, http.HandlerFunc(voiceLive))
 }
 
 type handlerFunc func(rt *Runtime, user bool, w http.ResponseWriter, r *http.Request)

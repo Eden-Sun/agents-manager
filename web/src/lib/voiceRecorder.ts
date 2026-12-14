@@ -4,11 +4,12 @@ import { browserVoiceSupport, pickVoiceMime, type VoiceSupport } from './voiceIn
 export interface VoiceRecorder {
   stop: () => Promise<Blob>
   cancel: () => void
+  mime?: string
 }
 
-export type StartRecorder = (onInterrupt: () => void) => Promise<VoiceRecorder>
+export type StartRecorder = (onInterrupt: () => void, onChunk?: (chunk: Blob) => void) => Promise<VoiceRecorder>
 
-export const startBrowserRecorder: StartRecorder = async (onInterrupt) => {
+export const startBrowserRecorder: StartRecorder = async (onInterrupt, onChunk) => {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
   const stopTracks = () => stream.getTracks().forEach((track) => track.stop())
   let rec: MediaRecorder
@@ -24,7 +25,10 @@ export const startBrowserRecorder: StartRecorder = async (onInterrupt) => {
   let ended = false
   const stopped = new Promise<void>((resolve) => rec.addEventListener('stop', () => resolve(), { once: true }))
   rec.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data)
+    if (e.data.size > 0) {
+      chunks.push(e.data)
+      onChunk?.(e.data)
+    }
   }
   const interrupt = () => {
     if (ended) return
@@ -37,12 +41,13 @@ export const startBrowserRecorder: StartRecorder = async (onInterrupt) => {
   rec.onerror = interrupt
   stream.getAudioTracks().forEach((track) => track.addEventListener('ended', interrupt, { once: true }))
   try {
-    rec.start(1000)
+    rec.start(250)
   } catch (e) {
     stopTracks()
     throw e
   }
   return {
+    mime: rec.mimeType || mime || undefined,
     async stop() {
       ended = true
       if (rec.state !== 'inactive') rec.stop()
@@ -62,6 +67,7 @@ export const startBrowserRecorder: StartRecorder = async (onInterrupt) => {
 const startMockRecorder: StartRecorder = async () => {
   if (MOCK_VOICE_FLAG === 'denied') throw Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' })
   return {
+    mime: 'audio/webm;codecs=opus',
     stop: async () => new Blob([new Uint8Array(2048)], { type: 'audio/webm;codecs=opus' }),
     cancel: () => undefined,
   }

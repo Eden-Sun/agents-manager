@@ -247,10 +247,7 @@ type geminiRequest struct {
 }
 
 func newGeminiRequest(url, key string, audio []byte, mime string, keywords []string) (geminiRequest, error) {
-	text := GeminiPrompt
-	if len(keywords) > 0 {
-		text += "\n關鍵字提示：" + strings.Join(keywords, "、")
-	}
+	text := geminiPromptText(keywords)
 	body, err := serdejson.Marshal(map[string]any{
 		"contents": []any{
 			map[string]any{
