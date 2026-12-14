@@ -36,8 +36,17 @@ type MuseDeps struct {
 	Store        interface {
 		Get(key string) (qm.Quota, bool)
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
+		SetErrorReason(host, base, reason string, fence *qm.Fence) bool
 	}
 	Backoff *Backoff
+}
+
+var errMuseNotLoggedIn = errors.New("muse is not logged in")
+
+func (d MuseDeps) noteNotLoggedIn(host, base string, fence ports.HostFence) {
+	if d.Store != nil {
+		d.Store.SetErrorReason(host, base, qm.ErrorReasonLoginExpired, qmFence(fence))
+	}
 }
 
 func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *string) (*qm.Quota, error) {
@@ -49,7 +58,7 @@ func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *
 		return q, nil
 	}
 	if muse.NotLoggedIn(text) {
-		return nil, errors.New("muse is not logged in")
+		return nil, errMuseNotLoggedIn
 	}
 	var response struct {
 		Reason    string          `json:"reason"`
@@ -125,6 +134,9 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 		base := d.Base(host, muse.Kind, &name)
 		q, err := d.readUsage(ctx, host, base, home)
 		if err != nil {
+			if errors.Is(err, errMuseNotLoggedIn) {
+				d.noteNotLoggedIn(host, base, fence)
+			}
 			slog.Warn("muse identity quota refresh failed", "host", host, "identity", name, "error", err)
 			continue
 		}
@@ -136,6 +148,9 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 	}
 	q, err := d.readUsage(ctx, host, muse.Kind, nil)
 	if err != nil {
+		if errors.Is(err, errMuseNotLoggedIn) {
+			d.noteNotLoggedIn(host, muse.Kind, fence)
+		}
 		return false, err
 	}
 	if q != nil {

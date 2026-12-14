@@ -17,7 +17,8 @@ import (
 
 type freshMuseStore struct{ writes int }
 
-func (*freshMuseStore) Get(string) (qm.Quota, bool) { return qm.Quota{}, false }
+func (*freshMuseStore) Get(string) (qm.Quota, bool)                           { return qm.Quota{}, false }
+func (*freshMuseStore) SetErrorReason(string, string, string, *qm.Fence) bool { return true }
 func (s *freshMuseStore) SetFenced(string, string, qm.Quota, *qm.Fence) error {
 	s.writes++
 	return nil

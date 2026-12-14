@@ -530,11 +530,12 @@ function Gauge({
 }) {
   const t = useT()
   const q = useEntryQuota(entry)
-  const loggedOut = useLoggedOut(entry, host)
+  const now = useMinuteNow()
+  const claudeExpiry = useClaudeExpiry(entry, host, now)
+  const loggedOut = useLoggedOut(entry, host) || entryLoginExpired(q, claudeExpiry)
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)
-  const now = useMinuteNow()
   const topBorder = five !== null
     ? { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null }
     : entry.kind === 'claude' && fable !== null
@@ -559,7 +560,6 @@ function Gauge({
     : t('查詢中…')
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const exhaustedMap = useExhaustedQuota()
-  const claudeExpiry = useClaudeExpiry(entry, host, now)
   const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
   let windows: WindowBar[]
   if (compact && seven !== null) {
