@@ -308,6 +308,7 @@ const PlainBubble = memo(function PlainBubble({
         ) : null}
         {}
         {system || unified || userFooter ? null : timeEl}
+        {userFooter ? <RewindButton msg={msg} /> : null}
       </div>
       <div
         className={`bubble bubble-copyable${msg.role === 'assistant' && !fallback ? ' md' : ''}${rail ? ' rail' : ''}${folded ? ' folded' : ''}`}
@@ -371,9 +372,8 @@ const PlainBubble = memo(function PlainBubble({
                 </span>
               </button>
             ) : null}
-            {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
-            <RewindButton msg={msg} />
             {timeEl}
+            {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
           </div>
         </div>
       ) : null}
