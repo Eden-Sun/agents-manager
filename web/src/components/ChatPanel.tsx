@@ -363,19 +363,19 @@ const PlainBubble = memo(function PlainBubble({
       {userFooter ? (
         <div className="msg-footer msg-footer-user">
           <div className="msg-footer-end">
+            {preview?.truncated && !expandRelay ? (
+              <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}
+                <span className="disclosure-note">
+                  {t('{n} 字', { n: preview.length })}{msg.attachments.length ? ` · ${t('{n} 個附件', { n: msg.attachments.length })}` : ''}
+                </span>
+              </button>
+            ) : null}
             <RewindButton msg={msg} />
             {timeEl}
             {slash ? null : <MessageLedgerBar msg={msg} part="actions" />}
           </div>
         </div>
-      ) : null}
-      {preview?.truncated && !expandRelay ? (
-        <button type="button" className="disclosure sub relay-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-          <span className="chev">{expanded ? '▼' : '▶'}</span> {expanded ? t('收合') : t('展開全文')}
-          <span className="disclosure-note">
-            {t('{n} 字', { n: preview.length })}{msg.attachments.length ? ` · ${t('{n} 個附件', { n: msg.attachments.length })}` : ''}
-          </span>
-        </button>
       ) : null}
       {isAuthFailure(msg) ? <AuthLoginAction msg={msg} /> : null}
     </article>
