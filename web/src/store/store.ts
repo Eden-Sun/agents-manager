@@ -2640,6 +2640,7 @@ export const useStore = create<StoreState>((set, get) => {
       set((s) =>
         s.shellView && s.shellView.host === host && s.shellView.paneId === paneId ? { shellView: null } : {},
       )
+      void get().refreshTools(host)
     })
     return needs
   },
