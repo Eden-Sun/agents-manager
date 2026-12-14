@@ -354,7 +354,7 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	}
 	muse.StripAnthropicEnv(env)
 	env["CLAUDE_CONFIG_DIR"] = managed
-	env["ANTHROPIC_BASE_URL"] = muse.MetaAPIBaseURL
+	env["ANTHROPIC_BASE_URL"] = d.metaProxyBase(ctx, host, h)
 	env["ANTHROPIC_AUTH_TOKEN"] = key
 	env["ANTHROPIC_MODEL"] = real
 	env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = real
@@ -363,6 +363,16 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	env["CLAUDE_CODE_SUBAGENT_MODEL"] = real
 	env["ENABLE_TOOL_SEARCH"] = "true"
 	return nil
+}
+
+func (d Deps) metaProxyBase(ctx context.Context, host string, h Host) string {
+	if host == localHost {
+		return "http://127.0.0.1:" + strconv.Itoa(int(d.Meta.ListenPort())) + "/api/meta-proxy"
+	}
+	if url, ok := d.Hosts.DaemonURL(ctx, h.Fence, d.Meta.ListenPort()); ok && url != "" {
+		return strings.TrimRight(url, "/") + "/api/meta-proxy"
+	}
+	return muse.MetaAPIBaseURL
 }
 
 func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot, host string, h Host) error {

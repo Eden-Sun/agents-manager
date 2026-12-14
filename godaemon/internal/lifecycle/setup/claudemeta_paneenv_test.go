@@ -35,7 +35,7 @@ func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 		hb.EnvJSON = `{"ANTHROPIC_API_KEY":"plan-key","CLAUDE_CODE_OAUTH_TOKEN":"plan-oauth","ANTHROPIC_BASE_URL":"https://example.invalid","KEEP_ME":"1"}`
 	})
 	equal(t, env["CLAUDE_CONFIG_DIR"], managed)
-	equal(t, env["ANTHROPIC_BASE_URL"], muse.MetaAPIBaseURL)
+	equal(t, env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:7791/api/meta-proxy")
 	equal(t, env["ANTHROPIC_AUTH_TOKEN"], museAPITestKey)
 	equal(t, env["ANTHROPIC_MODEL"], muse.APIModelRealID)
 	equal(t, env["ANTHROPIC_DEFAULT_OPUS_MODEL"], muse.APIModelRealID)

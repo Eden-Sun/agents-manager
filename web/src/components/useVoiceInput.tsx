@@ -398,7 +398,12 @@ export function useVoiceInput({
         onKeyDown={(e) => {
           if (e.key === 'Enter') e.stopPropagation()
         }}
-        onClick={() => {
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('.voice-btn-caret')) {
+            if (menuOpen) setMenuOpen(false)
+            else openProviderMenu()
+            return
+          }
           if (longPressedRef.current) {
             longPressedRef.current = false
             return
@@ -412,6 +417,7 @@ export function useVoiceInput({
         }}
       >
         {recording ? STOP_ICON : MIC_ICON}
+        {recording ? null : <span className="voice-btn-caret" aria-hidden="true">▾</span>}
       </button>
       {menuOpen ? (
         <div className="voice-provider-menu" role="menu" aria-label={t('選擇語音模型')}>

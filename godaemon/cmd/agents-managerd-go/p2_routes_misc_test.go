@@ -42,6 +42,8 @@ var miscP2Routes = map[string][]string{
 		"POST /api/changelog/translation",
 		"GET /api/claude-update/review",
 		"POST /api/claude-update/review",
+		"POST /api/meta-proxy/v1/messages",
+		"POST /api/meta-proxy/v1/messages/count_tokens",
 	},
 	"misc-writes": {
 		"POST /api/push/subscriptions",

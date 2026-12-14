@@ -205,6 +205,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| POST | `/api/meta-proxy/v1/messages`（含 `/v1/messages/count_tokens`）、GET `/api/meta-proxy/v1/models` | Self-authenticated（handler 驗 `Authorization`／`X-Api-Key` 存在後轉發至 Meta API；含 `tool_addition` 時轉換後送出） |
 | GET | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |

@@ -884,3 +884,6 @@ body f82dbe49 application/json "{\"bot_id\":\"zr-dep\",\"error\":\"forbidden\",\
 body fb11fb3d application/json object{host,processes,sampled_at}
 body fc9aaac2 application/json "{\"error\":\"not_found\",\"what\":\"pane\"}"
 body fd057361 application/json "{\"error\":\"bad_request\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `skip` at line 1 column 2\"}"
+POST /api/meta-proxy/v1/messages user=401:1ff2cdc9 self=401:1ff2cdc9 other=401:1ff2cdc9 child=403:89bd0d86 executor=401:1ff2cdc9 manager=401:1ff2cdc9 deputy=401:1ff2cdc9 specialist=401:1ff2cdc9 advisor=401:1ff2cdc9 agm=401:1ff2cdc9 caged=401:1ff2cdc9 share=401:1ff2cdc9 none=401:1ff2cdc9 stopped=401:1ff2cdc9 stale=401:1ff2cdc9 service:daemon-swap=401:1ff2cdc9 service:herdr-upgrade=401:1ff2cdc9
+POST /api/meta-proxy/v1/messages/count_tokens user=401:1ff2cdc9 self=401:1ff2cdc9 other=401:1ff2cdc9 child=403:89bd0d86 executor=401:1ff2cdc9 manager=401:1ff2cdc9 deputy=401:1ff2cdc9 specialist=401:1ff2cdc9 advisor=401:1ff2cdc9 agm=401:1ff2cdc9 caged=401:1ff2cdc9 share=401:1ff2cdc9 none=401:1ff2cdc9 stopped=401:1ff2cdc9 stale=401:1ff2cdc9 service:daemon-swap=401:1ff2cdc9 service:herdr-upgrade=401:1ff2cdc9
+body 1ff2cdc9 text/plain;charset=utf-8 "missing anthropic credentials\n"

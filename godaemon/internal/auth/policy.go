@@ -51,6 +51,8 @@ func BotRoutePolicy(method, pattern string) string {
 			return "user_or_agm"
 		case policyUserOrSameProjectBot:
 			return "user_or_same_project_bot"
+		case policyManagerAnswer:
+			return "manager_answer"
 		}
 	}
 	return ""
