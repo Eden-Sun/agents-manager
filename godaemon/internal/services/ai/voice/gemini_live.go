@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -16,7 +17,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/creditwatch"
 )
 
-const GeminiLiveEndpointBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.Glob"
+const GeminiLiveEndpointBase = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
 const GeminiLiveVoiceModel = "gemini-transcribe-live-1"
 
@@ -43,7 +44,7 @@ func (l liveWSConn) ReadText(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if typ != websocket.MessageText {
+	if typ != websocket.MessageText && typ != websocket.MessageBinary {
 		return "", ErrLiveUnavailable
 	}
 	return string(data), nil
@@ -160,7 +161,7 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	if err != nil {
 		for range chunks {
 		}
-		return "", ErrLiveUnavailable
+		return "", fmt.Errorf("%w: endpoint: %v", ErrLiveUnavailable, err)
 	}
 	dial := s.LiveDial
 	if dial == nil {
@@ -172,7 +173,7 @@ func (s *Service) StreamLive(ctx context.Context, mime string, keywords []string
 	if err != nil {
 		for range chunks {
 		}
-		return "", ErrLiveUnavailable
+		return "", fmt.Errorf("%w: dial: %v", ErrLiveUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()
 	setup, err := liveSetupMessage(keywords)
