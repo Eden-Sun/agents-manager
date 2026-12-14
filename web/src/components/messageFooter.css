@@ -131,6 +131,6 @@
   white-space: nowrap;
 }
 
-.msg.user .msg-meta-above:has(> .msg-meta-left:empty) {
+.msg.user .msg-meta-above:has(> .msg-meta-left:empty):not(:has(> .msg-rewind)) {
   display: none;
 }
