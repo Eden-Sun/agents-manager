@@ -9582,7 +9582,7 @@
 {"method":"GET","path":"/api/bots/{id}/low-priority","principal":"user","target":"/api/bots/$BOT_B/low-priority","body":"{}","status":405},
 {"method":"GET","path":"/api/bots/{id}/member","principal":"user","target":"/api/bots/$BOT_B/member","body":"{}","status":405},
 {"method":"GET","path":"/api/bots/{id}/messages","principal":"user","target":"/api/bots/$BOT_B/messages","body":"{}","status":200},
-{"method":"GET","path":"/api/bots/{id}/outbox","principal":"user","target":"/api/bots/$BOT_B/outbox","body":"{}","status":200},
+{"method":"GET","path":"/api/bots/{id}/outbox","principal":"user","target":"/api/bots/$BOT_B/outbox","body":"{}","status":404,"reason":"not_found"},
 {"method":"GET","path":"/api/bots/{id}/outbox/file","principal":"user","target":"/api/bots/$BOT_B/outbox/file","body":"{}","status":400,"reason":"bad_request"},
 {"method":"GET","path":"/api/bots/{id}/pane/move-to-tab","principal":"user","target":"/api/bots/$BOT_B/pane/move-to-tab","body":"{}","status":405},
 {"method":"GET","path":"/api/bots/{id}/pending-question","principal":"user","target":"/api/bots/$BOT_B/pending-question","body":"{}","status":404,"reason":"not_found"},
