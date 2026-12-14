@@ -316,6 +316,8 @@ export default {
   '{time} 到期自動停止全部 Muse API bot': 'All Muse API bots stop automatically at {time}',
   '已到期：Muse API bot 已自動停止': 'Expired: Muse API bots have been stopped automatically',
   '免費期內不計費：已用金額 $0（實際以 Meta 官方帳單為準）': 'No billing during the free period: spent $0 (official Meta billing prevails)',
+  '已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）': 'Spent amount estimated from local Muse (Claude) bot token usage at uncached input $0.07 / cache read $0.002 / output $0.35 per million tokens',
+  '免費期內實際帳單 $0；估算以 Meta 官方帳單為準': 'Actual billing is $0 during the free period; the official Meta bill prevails over this estimate',
   '啟用 Meta API（總開關）': 'Enable Meta API (master switch)',
   'Meta API key 檔案': 'Meta API key file',
   '免費期結束自動停止': 'Stop automatically when the free period ends',

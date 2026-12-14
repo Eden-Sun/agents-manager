@@ -11,6 +11,7 @@ export interface MuseApiSettings {
   stop_at: string
   auto_stop_due: boolean
   default_stop_at: string
+  spent_microusd: number | null
 }
 
 export interface MuseApiPatch {
@@ -34,12 +35,13 @@ export function parseMuseApiSettings(raw: unknown): MuseApiSettings | null {
     stop_at: typeof o.stop_at === 'string' ? o.stop_at : '',
     auto_stop_due: o.auto_stop_due === true,
     default_stop_at: typeof o.default_stop_at === 'string' ? o.default_stop_at : '',
+    spent_microusd: typeof o.spent_microusd === 'number' ? o.spent_microusd : null,
   }
 }
 
 let mockState: MuseApiSettings | null = null
 const mockStateOf = (): MuseApiSettings =>
-  (mockState ??= { enabled: true, key_file: '~/.config/agents-manager/meta-api-key', key_present: true, key_error: null, auto_stop: true, stop_at: '2026-12-16T15:59:00+08:00', auto_stop_due: false, default_stop_at: '2026-12-16T15:59:00+08:00' })
+  (mockState ??= { enabled: true, key_file: '~/.config/agents-manager/meta-api-key', key_present: true, key_error: null, auto_stop: true, stop_at: '2026-12-16T15:59:00+08:00', auto_stop_due: false, default_stop_at: '2026-12-16T15:59:00+08:00', spent_microusd: 0 })
 
 export async function fetchMuseApiSettings(): Promise<MuseApiSettings | null> {
   if (rawTransport.mock) return mockStateOf()

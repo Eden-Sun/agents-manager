@@ -24,6 +24,7 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 	m := cfg.MuseAPI
 	problem := rt.keyProblem(ctx, m.KeyFile)
 	due, _, atText := muse.AutoStopDue(m.ToPort(), rt.Now())
+	spentMicrousd, usage := rt.museSpent(ctx)
 	return map[string]any{
 		"enabled":         m.Enabled,
 		"key_file":        m.KeyFile,
@@ -33,6 +34,13 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 		"stop_at":         atText,
 		"auto_stop_due":   due,
 		"default_stop_at": ports.MuseAPIStopAtDefault,
+		"spent_microusd":  spentMicrousd,
+		"usage_tokens": map[string]any{
+			"input":        usage.Input,
+			"cache_read":   usage.CacheRead,
+			"cache_create": usage.CacheCreation,
+			"output":       usage.Output,
+		},
 	}, nil
 }
 

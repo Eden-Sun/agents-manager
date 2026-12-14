@@ -6,6 +6,14 @@ import { fmtTime } from '../lib/userTime'
 import { museChipVisible } from '../lib/museChip'
 import './balanceQuotaChip.css'
 
+function formatSpent(microusd: number): string {
+  const usd = microusd / 1_000_000
+  if (usd < 0.01) return '$0'
+  if (usd < 10) return `$${usd.toFixed(2)}`
+  if (usd < 1000) return `$${usd.toFixed(1)}`
+  return `$${Math.round(usd)}`
+}
+
 function countdownText(leftMs: number, t: ReturnType<typeof useT>): string {
   if (leftMs <= 0) return t('已到期')
   const mins = Math.floor(leftMs / 60_000)
@@ -28,13 +36,16 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   const stopAt = Date.parse(settings!.stop_at)
   const left = stopAt - now
   const countdown = countdownText(left, t)
-  const text = `${countdown} · $0`
+  const spent = settings!.spent_microusd
+  const amount = spent === null ? '$0' : formatSpent(spent)
+  const text = `${countdown} · ${amount}`
   const title = [
     t('Muse (Claude) 免費期倒數'),
     left > 0
       ? t('{time} 到期自動停止全部 Muse API bot', { time: fmtTime(stopAt) })
       : t('已到期：Muse API bot 已自動停止'),
-    t('免費期內不計費：已用金額 $0（實際以 Meta 官方帳單為準）'),
+    t('已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）'),
+    t('免費期內實際帳單 $0；估算以 Meta 官方帳單為準'),
   ].join('\n')
   const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate'
   return (
@@ -45,7 +56,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
       ) : (
         <span className="quota-balance-v muse-chip-lines">
           <span>{countdown}</span>
-          <span>$0</span>
+          <span>{amount}</span>
         </span>
       )}
     </span>
