@@ -36,4 +36,8 @@ export default {
   '正在念回覆': 'Reading the reply',
   '打斷': 'Interrupt',
   '繼續語音對話': 'Resume voice chat',
+  '已切換語音模型為 Gemini': 'Voice model switched to Gemini',
+  '已切換語音模型為 OpenAI': 'Voice model switched to OpenAI',
+  '切換語音模型失敗，請稍後再試': 'Could not switch voice model; try again later',
+  '選擇語音模型': 'Choose voice model',
 } satisfies Dict
