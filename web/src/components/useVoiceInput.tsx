@@ -40,7 +40,7 @@ type Local =
   | { k: 'starting' }
   | { k: 'recording'; started: number }
   | { k: 'note'; tone: 'info' | 'error'; text: string; https?: boolean }
-  | { k: 'inserted'; key: DraftKey; before: string; after: string; model?: string }
+  | { k: 'inserted'; key: DraftKey; before: string; after: string; model?: string; fallbackReason?: string }
 
 export function useVoiceInput({
   botId,
@@ -169,8 +169,9 @@ export function useVoiceInput({
         liveRef.current = null
         const transcribe: Transcribe = async (botID, audio, requestId, signal, durMs) => {
           const streamed = live ? await live.finish(requestId, durMs, signal) : null
-          if (streamed) return streamed
-          return deps.transcribe(botID, audio, requestId, signal, durMs)
+          if (streamed?.transcript) return streamed.transcript
+          const batch = await deps.transcribe(botID, audio, requestId, signal, durMs)
+          return streamed?.fallbackReason ? { ...batch, fallbackReason: batch.fallbackReason ?? streamed.fallbackReason } : batch
         }
         startTranscription(snap, blob, transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
       } finally {
@@ -207,7 +208,7 @@ export function useVoiceInput({
   }, [recording, deps, stopRecording])
 
   const insert = useCallback(
-    (text: string, at: { start: number; end: number } | null, model?: string) => {
+    (text: string, at: { start: number; end: number } | null, model?: string, fallbackReason?: string) => {
       const state = useStore.getState()
       const cur = state.drafts[draftKey] ?? ''
       const el = inputRef.current
@@ -233,7 +234,7 @@ export function useVoiceInput({
           node.setSelectionRange(next.cursor, next.cursor)
         })
       }
-      setLocal({ k: 'inserted', key: draftKey, before: cur, after, model })
+      setLocal({ k: 'inserted', key: draftKey, before: cur, after, model, fallbackReason })
     },
     [draftKey, inputRef],
   )
@@ -248,7 +249,7 @@ export function useVoiceInput({
     const untouched = job.snap.botId === botId && (useStore.getState().drafts[job.snap.key] ?? '') === job.snap.text
     if (!untouched) return
     clearVoiceJob()
-    insert(job.text, { start: job.snap.start, end: job.snap.end }, job.model)
+    insert(job.text, { start: job.snap.start, end: job.snap.end }, job.model, job.fallbackReason)
   }, [job, botId, insert, t])
 
   const insertedKey = local.k === 'inserted' ? local.key : null
@@ -520,7 +521,7 @@ export function useVoiceInput({
   } else if (local.k === 'inserted') {
     bar = (
       <>
-        <span className="voice-msg">{local.model ? `${t('已插入轉錄文字')} · ${local.model}` : t('已插入轉錄文字')}</span>
+        <span className="voice-msg">{local.model ? `${t('已插入轉錄文字')} · ${local.model}` : t('已插入轉錄文字')}{local.fallbackReason ? t('（Live 失敗：{reason}）', { reason: local.fallbackReason }) : ''}</span>
         <button type="button" className="mini-btn" onClick={undo}>
           {t('復原')}
         </button>

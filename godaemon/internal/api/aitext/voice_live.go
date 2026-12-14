@@ -159,17 +159,37 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	res := <-resultCh
 	text, liveErr := res.text, res.err
 	<-readerDone
+	liveReason := ""
+	switch {
+	case overflow:
+		liveReason = "audio_overflow"
+	case liveErr != nil:
+		liveReason = liveErr.Error()
+	case text == "":
+		liveReason = "empty_transcript"
+	}
+	if len(liveReason) > 200 {
+		liveReason = liveReason[:200]
+	}
+	writeLiveFailed := func() {
+		if liveReason != "" {
+			writeVoiceLiveFinal(conn, ctx, map[string]any{"error": "live_failed", "reason": liveReason})
+		}
+	}
 	if liveErr == nil && text != "" && !overflow {
 		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text, "model": voice.GeminiLiveVoiceModel})
 		return
 	}
 	if overflow || !endReached {
+		writeLiveFailed()
 		return
 	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(start.Mime)), "audio/pcm") {
+		writeLiveFailed()
 		return
 	}
 	if _, perr := voice.ParseID([]byte(endMsg.RequestID)); perr != nil {
+		writeLiveFailed()
 		return
 	}
 	audio := make([]byte, 0, total)
@@ -177,6 +197,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 		audio = append(audio, chunk...)
 	}
 	if len(audio) == 0 {
+		writeLiveFailed()
 		return
 	}
 	release()
@@ -190,10 +211,18 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 		if !errors.As(out.Err, &failed) {
 			failed = voice.ErrUpstream
 		}
-		writeVoiceLiveFinal(conn, ctx, map[string]any{"error": failed.Code})
+		body := map[string]any{"error": failed.Code}
+		if liveReason != "" {
+			body["live_error"] = liveReason
+		}
+		writeVoiceLiveFinal(conn, ctx, body)
 		return
 	}
-	writeVoiceLiveFinal(conn, ctx, map[string]any{"text": out.Transcript.Text, "model": out.Transcript.Model})
+	body := map[string]any{"text": out.Transcript.Text, "model": out.Transcript.Model}
+	if liveReason != "" {
+		body["live_error"] = liveReason
+	}
+	writeVoiceLiveFinal(conn, ctx, body)
 }
 
 func writeVoiceLiveFinal(conn *websocket.Conn, ctx context.Context, body map[string]any) {
