@@ -501,6 +501,11 @@ if [ "${rc}" = 0 ]; then
             echo "${sha}" > "${CI_ROOT}/full-success-sha"
             date +%s > "${CI_ROOT}/full-success-at" 2>/dev/null || true ;;
     esac
+    if [ "${mode}" != docs_only ] && [ "${AGM_CI_PREBUILT_POPULATE:-1}" != 0 ] && [ -x scripts/ops/go-daemon-build.sh ]; then
+        printf '\n==> [ubuntu-ci] populate prebuilt daemon cache（失敗不影響 CI 結果）\n' >> "${log}"
+        timeout -k "${KILL_AFTER}" "${TIMEOUT}" bash scripts/ops/go-daemon-build.sh --build-web --require-clean >> "${log}" 2>&1 \
+            || printf '==> [ubuntu-ci] prebuilt cache populate 跳過或失敗（不影響 CI 結果）\n' >> "${log}"
+    fi
 else
     state=failure
     first="$(awk '/^==> \[ubuntu-ci\] .* rc=[1-9]/ {print last; exit} /^==> / {last=substr($0, 5)}' "${log}")"

@@ -198,6 +198,8 @@ binary differs, stop → walk back along first-parent to the newest sha whose `u
 
 Configure `AGM_GO_REMOTE` for a compatible Linux builder. The kick sends the selected commit and Bun via `scripts/go-remote.sh`. The builder checks out that exact SHA in a fresh directory and runs `go-daemon-build.sh --require-clean --build-web`. The receiver verifies SHA-256 before running `--version` and checks the full embedded commit. Cached candidates undergo both checks on every retry.
 
+`go-daemon-build.sh` keeps a prebuilt binary cache (`${GO_DAEMON_PREBUILT_DIR:-~/.cache/agents-manager/prebuilt}`, newest 5 by mtime, keyed by HEAD SHA + GOOS/GOARCH with a `.sha256` sidecar). A clean-tree build whose SHA+platform entry verifies is copied to `--out` without running web/Go builds; `ubuntu-ci` populates the cache after a green run (non-fatal, disable with `AGM_CI_PREBUILT_POPULATE=0`). Set `GO_DAEMON_PREBUILT_DISABLE=1` (or `GO_DAEMON_FORCE_BUILD=1` / `GO_DAEMON_FORCE_WEB=1`) to bypass the cache entirely.
+
 Keep `com.agm.daemon-update.timer` disabled until the user enables it. The configured interval is five minutes. With nothing new, a round is a single
 `git fetch` and never asks GitHub.
 

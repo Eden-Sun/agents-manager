@@ -6,6 +6,7 @@ ops_test_guard
 SCRIPT="$HERE/go-daemon-build.sh"
 PASS=0
 FAIL=0
+export GO_DAEMON_PREBUILT_DISABLE=1
 . "$HERE/../test-assertions.sh"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/go-daemon-build-test.XXXXXX")"

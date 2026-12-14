@@ -61,6 +61,60 @@ print(h.hexdigest())
 PY
 }
 
+PREBUILT_DIR="${GO_DAEMON_PREBUILT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/prebuilt}"
+PREBUILT_ELIGIBLE=0
+PREBUILT_KEY=""
+PREBUILT_SHA=""
+
+file_sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" 2>/dev/null | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+prebuilt_prune() {
+    [ -d "${PREBUILT_DIR}" ] || return 0
+    local n=0 f
+    ls -t "${PREBUILT_DIR}"/agents-managerd-go-* 2>/dev/null | while IFS= read -r f; do
+        case "${f}" in
+            *.sha256 | *.tmp.*) continue ;;
+        esac
+        n=$((n + 1))
+        if [ "${n}" -gt 5 ]; then
+            rm -f "${f}" "${f}.sha256"
+        fi
+    done
+    return 0
+}
+
+prebuilt_save() {
+    [ "${PREBUILT_ELIGIBLE}" = 1 ] || return 0
+    local now_sha cached tmp_bin tmp_sha sum
+    now_sha="$("${GIT_BIN}" -C "${REPO}" rev-parse HEAD 2>/dev/null || true)"
+    [ "${now_sha}" = "${PREBUILT_SHA}" ] || return 0
+    [ -z "$("${GIT_BIN}" -C "${REPO}" status --porcelain -- godaemon web 2>/dev/null || true)" ] || return 0
+    mkdir -p "${PREBUILT_DIR}" || return 0
+    cached="${PREBUILT_DIR}/${PREBUILT_KEY}"
+    tmp_bin="$(mktemp "${PREBUILT_DIR}/.tmp.${PREBUILT_KEY}.XXXXXX")" || return 0
+    cp "${OUT}" "${tmp_bin}" || { rm -f "${tmp_bin}"; return 0; }
+    chmod 755 "${tmp_bin}" || { rm -f "${tmp_bin}"; return 0; }
+    sum="$(file_sha256 "${tmp_bin}" || true)"
+    if [ -z "${sum}" ]; then
+        rm -f "${tmp_bin}"
+        return 0
+    fi
+    mv -f "${tmp_bin}" "${cached}" || return 0
+    tmp_sha="$(mktemp "${PREBUILT_DIR}/.tmp.${PREBUILT_KEY}.sha.XXXXXX")" || return 0
+    printf '%s\n' "${sum}" > "${tmp_sha}" || { rm -f "${tmp_sha}"; return 0; }
+    mv -f "${tmp_sha}" "${cached}.sha256" || return 0
+    prebuilt_prune || true
+    return 0
+}
+
 builder_stamp() {
     local script_path="$1" sum ver
     [ -f "${script_path}" ] || return 1
@@ -98,6 +152,45 @@ done
 
 if [ -z "${OUT}" ]; then
     OUT="${REPO}/target/release/agents-managerd-go"
+fi
+
+if [ "${GO_DAEMON_PREBUILT_DISABLE:-0}" != 1 ] && [ "${GO_DAEMON_FORCE_BUILD:-0}" != 1 ] && [ "${GO_DAEMON_FORCE_WEB:-0}" != 1 ]; then
+    PREBUILT_SHA="$("${GIT_BIN}" -C "${REPO}" rev-parse HEAD 2>/dev/null || true)"
+    case "${PREBUILT_SHA}" in
+        [0-9a-f]*)
+            if [ "${#PREBUILT_SHA}" -eq 40 ] && [ -z "$("${GIT_BIN}" -C "${REPO}" status --porcelain -- godaemon web 2>/dev/null || true)" ]; then
+                p_os="${TARGET_GOOS}"
+                p_arch="${TARGET_GOARCH}"
+                if [ -z "${p_os}" ] || [ -z "${p_arch}" ]; then
+                    h_os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+                    h_arch="$(uname -m)"
+                    case "${h_arch}" in
+                        x86_64) h_arch=amd64 ;;
+                        aarch64 | arm64) h_arch=arm64 ;;
+                    esac
+                    [ -n "${p_os}" ] || p_os="${h_os}"
+                    [ -n "${p_arch}" ] || p_arch="${h_arch}"
+                fi
+                PREBUILT_KEY="agents-managerd-go-${PREBUILT_SHA}-${p_os}-${p_arch}"
+                PREBUILT_ELIGIBLE=1
+                cached="${PREBUILT_DIR}/${PREBUILT_KEY}"
+                if [ -f "${cached}" ] && [ -f "${cached}.sha256" ]; then
+                    want="$(file_sha256 "${cached}" || true)"
+                    have="$(tr -d '[:space:]' < "${cached}.sha256" 2>/dev/null || true)"
+                    if [ -n "${want}" ] && [ "${want}" = "${have}" ]; then
+                        mkdir -p "$(dirname "${OUT}")"
+                        STAGE_TMP="$(mktemp "${OUT}.tmp.XXXXXX")"
+                        cp "${cached}" "${STAGE_TMP}"
+                        chmod 755 "${STAGE_TMP}"
+                        mv -f "${STAGE_TMP}" "${OUT}"
+                        STAGE_TMP=""
+                        printf 'go-daemon-build: prebuilt cache hit (%.12s), skipping build\n' "${PREBUILT_SHA}" >&2
+                        exit 0
+                    fi
+                fi
+            fi
+            ;;
+    esac
 fi
 
 if [ "${BUILD_WEB}" = 1 ]; then
@@ -326,5 +419,6 @@ fi
 
 mv -f "${STAGE_TMP}" "${OUT}"
 STAGE_TMP=""
+prebuilt_save || true
 GO_PREWARM_PID=""
 printf '%s\n' "${OUT}"
