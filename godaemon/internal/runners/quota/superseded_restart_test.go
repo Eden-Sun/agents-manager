@@ -79,6 +79,14 @@ func (s *staleThenOK) SetFenced(host, base string, q qm.Quota, _ *qm.Fence) erro
 	return nil
 }
 
+func (s *staleThenOK) SetErrorReason(host, base, reason string, _ *qm.Fence) bool {
+	q, _ := s.set[qm.QuotaKey(host, base)]
+	r := reason
+	q.ErrorReason = &r
+	s.set[qm.QuotaKey(host, base)] = q
+	return true
+}
+
 func (s *staleThenOK) Get(key string) (qm.Quota, bool) {
 	q, ok := s.set[key]
 	return q, ok
