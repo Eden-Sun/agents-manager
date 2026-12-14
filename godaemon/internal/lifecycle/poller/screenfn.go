@@ -392,6 +392,20 @@ func asciiLower(s string) string {
 	}, s)
 }
 
+func LiveRetry(kind, text string) (classify.UpstreamRetry, bool) {
+	if kinds.Harness(kind) != "claude" {
+		return classify.UpstreamRetry{}, false
+	}
+	lines := composer.Lines(text)
+	found, ok := classify.UpstreamRetry{}, false
+	for _, line := range lines[screen.AfterLastPromptEcho(kind, lines):] {
+		if retry, hit := classify.ParseUpstreamRetry(line); hit {
+			found, ok = retry, true
+		}
+	}
+	return found, ok
+}
+
 func LiveAlert(kind, text string) (string, bool) {
 	if kind == "codex" {
 		for _, n := range screen.CodexUsageNoticeLines(text) {
@@ -543,6 +557,10 @@ func (s Screens) LiveActivity(kind, text string) string {
 func (s Screens) LiveAlert(kind, text string) string {
 	out, _ := LiveAlert(kind, text)
 	return out
+}
+
+func (s Screens) LiveRetry(kind, text string) (classify.UpstreamRetry, bool) {
+	return LiveRetry(kind, text)
 }
 
 func (s Screens) StripEchoedPrompt(text, prompt string) string {

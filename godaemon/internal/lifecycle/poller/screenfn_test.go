@@ -459,3 +459,28 @@ func TestLiveReplyStillWinsOnceThereIsOutput(t *testing.T) {
 	s, ok := LiveReply("claude", "❯ Reply with PONG\n⏺ PONG\n✻ Cooked for 5s\n──────\n❯\n")
 	some(t, s, ok, "PONG", "reply")
 }
+
+func TestLiveRetryReadsTheMuse503LoopForMuseClaudeAndClaudeAlike(t *testing.T) {
+	screen := fx(t, "muse-claude-503-retry-attempt-23.txt")
+	for _, kind := range []string{"claude", "muse-claude"} {
+		r, ok := LiveRetry(kind, screen)
+		if !ok || r.Status != 503 || r.Attempt != 23 || r.Max != 300 || !r.Sustained() {
+			t.Fatalf("%s: %+v %v", kind, r, ok)
+		}
+		s, ok := LiveAlert(kind, screen)
+		some(t, s, ok, "503 Facebook | Error · retrying in 15s · attempt 23/300", kind)
+	}
+	if _, ok := LiveRetry("codex", screen); ok {
+		t.Fatal("codex read a claude retry row")
+	}
+}
+
+func TestLiveRetryIgnoresARecoveredRetryAndAQuotedRow(t *testing.T) {
+	if _, ok := LiveRetry("claude", fx(t, "claude-2.1.337-retry-recovered.txt")); ok {
+		t.Fatal("recovered screen still retrying")
+	}
+	reply := "❯ 看一下 log\n⏺ 日誌裡有這行：\n  ✻ 503 Facebook | Error · retrying in 15s · attempt 23/300\n\n❯ \n"
+	if _, ok := LiveRetry("muse-claude", reply); ok {
+		t.Fatal("quoted row counted")
+	}
+}

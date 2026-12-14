@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appstate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 )
@@ -55,6 +56,9 @@ type fakes struct {
 	locks        ports.BotLock
 	onFinish     func()
 	panicLive    bool
+	retry        classify.UpstreamRetry
+	retrying     bool
+	outages      []classify.UpstreamRetry
 }
 
 func (f *fakes) InFlightTurn(_ context.Context, run ports.RunID) (*db.Turn, error) {
@@ -110,6 +114,16 @@ func (f *fakes) LiveReply(_, text string) string {
 }
 func (f *fakes) LiveActivity(string, string) string { return "" }
 func (f *fakes) LiveAlert(string, string) string    { return "" }
+func (f *fakes) LiveRetry(string, string) (classify.UpstreamRetry, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.retry, f.retrying
+}
+func (f *fakes) UpstreamOutage(_ context.Context, _ db.Bot, _ ports.RunID, _ ports.TurnID, r classify.UpstreamRetry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.outages = append(f.outages, r)
+}
 func (f *fakes) StripEchoedPrompt(text, prompt string) string {
 	return strings.TrimPrefix(text, prompt)
 }
@@ -668,4 +682,48 @@ func TestAPanickingPollerLeavesNoRegistryEntry(t *testing.T) {
 	waitFor(t, "sleeping", func() bool { return e.clock.Waiters() >= 1 })
 	e.clock.Advance(ProgressBackoffMax)
 	waitFor(t, "registry cleared", func() bool { return !e.alive() })
+}
+
+func (e *env) setRetry(attempt, status int, retrying bool) {
+	e.f.mu.Lock()
+	defer e.f.mu.Unlock()
+	e.f.retry, e.f.retrying = classify.UpstreamRetry{Status: status, Attempt: attempt, Max: 300}, retrying
+}
+
+func (e *env) outageCount() int {
+	e.f.mu.Lock()
+	defer e.f.mu.Unlock()
+	return len(e.f.outages)
+}
+
+func TestASustained5xxRetryLoopIsReportedOncePerEpisodeAndClearsWhenTheRowGoes(t *testing.T) {
+	e := newEnv(t)
+	e.arm()
+	e.setRetry(2, 503, true)
+	e.ticks(2)
+	eq(t, e.outageCount(), 0, "below the attempt threshold")
+	e.setRetry(23, 503, true)
+	e.ticks(2)
+	eq(t, e.outageCount(), 1, "sustained retry reported")
+	e.setRetry(24, 503, true)
+	e.ticks(2)
+	eq(t, e.outageCount(), 1, "same episode reported again")
+	e.setRetry(0, 0, false)
+	e.ticks(2)
+	e.setRetry(4, 529, true)
+	e.ticks(2)
+	eq(t, e.outageCount(), 2, "new episode after the row went away")
+	e.setRetry(40, 429, true)
+	e.ticks(2)
+	e.setRetry(41, 503, true)
+	e.ticks(2)
+	eq(t, e.outageCount(), 3, "a 4xx row ends the episode")
+}
+
+func TestA4xxRetryLoopIsNeverAnOutage(t *testing.T) {
+	e := newEnv(t)
+	e.arm()
+	e.setRetry(50, 429, true)
+	e.ticks(3)
+	eq(t, e.outageCount(), 0, "429 loop")
 }

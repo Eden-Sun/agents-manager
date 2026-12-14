@@ -450,3 +450,51 @@ func TestAFableLimitIsQuotaLimitNotAConnectionError(t *testing.T) {
 		t.Error("connection loss counted")
 	}
 }
+
+func TestMuse503RetryLoopIsParsedButNotAFinalAPIError(t *testing.T) {
+	screen := fixture(t, "muse-claude-503-retry-attempt-23.txt")
+	wantNoLine(t, screen)
+	var row string
+	for _, l := range strings.Split(screen, "\n") {
+		if r, ok := RetryStatusRow(strings.TrimRight(l, "\r")); ok {
+			row = r
+		}
+	}
+	got, ok := ParseUpstreamRetry("✻ " + row)
+	if !ok || got.Status != 503 || got.Attempt != 23 || got.Max != 300 || !got.Sustained() {
+		t.Fatalf("ParseUpstreamRetry = %+v, %v", got, ok)
+	}
+	if got.Row != "503 Facebook | Error · retrying in 15s · attempt 23/300" {
+		t.Errorf("Row = %q", got.Row)
+	}
+}
+
+func TestUpstreamRetrySustainedNeedsA5xxAndEnoughAttempts(t *testing.T) {
+	cases := []struct {
+		line      string
+		status    int
+		attempt   int
+		sustained bool
+	}{
+		{"✻ 503 Facebook | Error · retrying in 15s · attempt 2/300", 503, 2, false},
+		{"✻ 503 Facebook | Error · retrying in 15s · attempt 3/300", 503, 3, true},
+		{"✻ 529 Overloaded · retrying in 4s · attempt 4/300", 529, 4, true},
+		{"✻ 429 Too many requests · retrying in 4s · attempt 40/300", 429, 40, false},
+	}
+	for _, c := range cases {
+		got, ok := ParseUpstreamRetry(c.line)
+		if !ok || got.Status != c.status || got.Attempt != c.attempt || got.Sustained() != c.sustained {
+			t.Errorf("%q => %+v, %v", c.line, got, ok)
+		}
+	}
+	for _, no := range []string{
+		"  ✻ 503 Facebook | Error · retrying in 15s · attempt 23/300",
+		"503 Facebook | Error · retrying in 15s · attempt 23/300",
+		"✻ API error · Retrying in 3s · attempt 5/10",
+		"⏺ API Error: 503 Facebook | Error",
+	} {
+		if got, ok := ParseUpstreamRetry(no); ok {
+			t.Errorf("%q parsed as %+v", no, got)
+		}
+	}
+}

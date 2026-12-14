@@ -842,6 +842,7 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
 - **重試列的警示（#2309）**：spinner 列（第 0 欄）＋ HTTP 4xx／5xx ＋ `retrying in Ns` ＋ `attempt N/M` 三者都在，就是重試中的暫時狀態（真畫面 429 限流／429 額度／529／500，fixture `claude-2.1.337-retry-*.txt`）。
   只給 `poller::live_alert` → `turn_progress.alert`。`turn_error::api_error_line` **不認**它：那支的呼叫端（`capture` 會寫 `turn_error`、收回合、武裝續行；agy 額度判斷）拿到重試列就會把還在重試的回合收成失敗。
   重試成功後那一列消失，警示跟著消失（`claude-2.1.337-retry-recovered.txt`）。引文（縮排的 `  ✻ …`、`⎿` 輸出、`⏺` 回覆內文）不算。401 不處理（bot 都用訂閱登入）。
+- **持續 5xx 重試＝上游中斷（mid-turn，kind=claude 與 muse-claude 同一條路徑，`kinds.Harness`）**：Muse／Anthropic 上游 503 時 CLI 會在回合中重試到 300 次（約 75 分鐘），回合不結束，`turn_error`／`capture` 都不會動，bot 一直是 `running`。`turn_progress` 輪詢器每 tick 用 `poller::live_retry`（`classify::parse_upstream_retry`，真畫面 fixture `muse-claude-503-retry-attempt-23.txt`）讀重試列；HTTP ≥ 500 且 `attempt ≥ 3`（`UpstreamOutageAttempts`）時，每個輪詢器（＝每個回合）的這一段中斷只做一次：`slog.Warn`＋`ops_alert`（reason `upstream_api_outage`，key `ops_alert:daemon:upstream_api_outage:<run>:<turn>`，帶 bot／status／attempt／max）。**不殺 pane、不收回合、不寫 `turn_error`**：CLI 自己還在重試，上游一好就接著跑。重試列消失或改成 4xx 就記 `slog.Info` 並重新武裝（同一回合再中斷會再發一次；key 同一回合只入一筆 inbox）。`turn_progress.alert` 的即時顯示不變。限制：沒有 run 層級的持久狀態欄位或網頁徽章，輪詢器結束（回合收掉）時不補發「恢復」通知。
 - **暫時性 API 錯誤自動續行**（`api_error_nudge.rs`，2026-11-04）：kind=claude（本機、遠端皆可，只靠畫面與 DB）的回合被**暫時性**錯誤截斷時，
   `capture` 之後 daemon 在記憶體 arm 一個等待，30 秒後才確認。暫時性＝`Connection lost`／`connection error`／`Overloaded`／529／500／502／503／504／
   `timeout`／`timed out`／`ECONNRESET`；額度撞限、模型滿載、資安過濾、任何 4xx（400／401／403／404／429、`invalid_request`）一律不補。

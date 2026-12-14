@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/classify"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -32,6 +33,7 @@ type Screen interface {
 	LiveReply(kind, text string) string
 	LiveActivity(kind, text string) string
 	LiveAlert(kind, text string) string
+	LiveRetry(kind, text string) (classify.UpstreamRetry, bool)
 	StripEchoedPrompt(text, prompt string) string
 	AwaitsInput(kind, text string) bool
 	NeedsStyledRead(kind, text string) bool
@@ -53,6 +55,7 @@ type Effects interface {
 	ClientFor(ctx context.Context, run db.Run) (Pane, error)
 	ObserveClaudeScreen(bot ports.BotID, text string)
 	ObserveCompaction(ctx context.Context, run ports.RunID, text string) bool
+	UpstreamOutage(ctx context.Context, bot db.Bot, run ports.RunID, turn ports.TurnID, retry classify.UpstreamRetry)
 	BotStatusChanged(ctx context.Context, bot ports.BotID)
 	CaptureUsageNotices(ctx context.Context, bot ports.BotID, run ports.RunID) error
 	Emit(ctx context.Context, kind string, payload map[string]any) error
@@ -128,6 +131,7 @@ type poll struct {
 	quiet          uint32
 	pending        *frame
 	grokScanned    bool
+	outage         bool
 }
 
 func (s *Service) stillOurs(ctx context.Context, p *poll) (*db.Run, error) {
@@ -274,6 +278,8 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 	}
 	activity := s.d.Screen.LiveActivity(kind, read.Text)
 	alert := s.d.Screen.LiveAlert(kind, read.Text)
+	retry, retrying := s.d.Screen.LiveRetry(kind, read.Text)
+	s.trackOutage(ctx, p, retry, retrying)
 	if s.d.Effects.ObserveCompaction(ctx, p.run, read.Text) {
 		s.d.Effects.BotStatusChanged(ctx, p.bot)
 	}
@@ -330,6 +336,19 @@ func (s *Service) step(ctx context.Context, p *poll, run db.Run) stepResult {
 		p.quiet = 0
 	}
 	return stepContinue
+}
+
+func (s *Service) trackOutage(ctx context.Context, p *poll, retry classify.UpstreamRetry, retrying bool) {
+	sustained := retrying && retry.Sustained()
+	switch {
+	case sustained && !p.outage:
+		p.outage = true
+		slog.Warn("upstream API outage: the CLI keeps retrying a 5xx mid-turn", "bot", p.bot, "kind", p.bot_.Kind, "run", p.run, "turn", p.turn, "status", retry.Status, "attempt", retry.Attempt, "max", retry.Max, "row", retry.Row)
+		s.d.Effects.UpstreamOutage(ctx, *p.bot_, p.run, p.turn, retry)
+	case !sustained && p.outage:
+		p.outage = false
+		slog.Info("upstream API outage cleared: the retry row is gone", "bot", p.bot, "run", p.run, "turn", p.turn)
+	}
 }
 
 func (s *Service) styledAwaitsInput(ctx context.Context, client Pane, kind, pane, plain string) bool {
