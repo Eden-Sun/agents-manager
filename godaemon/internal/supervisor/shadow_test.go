@@ -162,6 +162,7 @@ func (replaySwitch) SwitchSupervisorCandidate(context.Context, string, string, *
 
 type replayRun struct {
 	promptSideEffects bool
+	seededResponder   bool
 	store             *db.CoreStore
 	ctl               *controller.Controller
 	now               time.Time
@@ -351,6 +352,9 @@ func replay(t *testing.T, name string, arrange func(*replayRun, baseline)) *repl
 		arrange(r, b)
 	}
 	r.play(t, b)
+	if r.seededResponder {
+		b.FinalSQL = withoutDefaultResponderSeed(t, b.FinalSQL)
+	}
 	var ignore []string
 	if r.promptSideEffects {
 		ignore = []string{"conversations"}
@@ -366,6 +370,7 @@ func replay(t *testing.T, name string, arrange func(*replayRun, baseline)) *repl
 
 func TestShadowReplayADispatchIntoAnExhaustedIdentityParksLikeRust(t *testing.T) {
 	r := replay(t, "quota_park", func(r *replayRun, _ baseline) {
+		r.seededResponder = true
 		until := "2999-01-07T00:00:00Z"
 		r.quota.hits["q1"] = &quota.LimitHit{Message: "You've reached your limit", Until: &until}
 	})
@@ -452,4 +457,22 @@ func openRO(t *testing.T, path string) *sql.DB {
 	}
 	t.Cleanup(func() { _ = q.Close() })
 	return q
+}
+
+func withoutDefaultResponderSeed(t *testing.T, finalSQL string) string {
+	t.Helper()
+	lines := strings.Split(finalSQL, "\n")
+	kept := lines[:0]
+	dropped := 0
+	for _, line := range lines {
+		if strings.HasPrefix(line, `INSERT OR REPLACE INTO "supervisor_roles" `) && strings.Contains(line, "VALUES ('responder',NULL,") {
+			dropped++
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if dropped != 1 {
+		t.Fatalf("expected exactly one default responder row seeded by Rust's role_of_bot in the baseline, found %d", dropped)
+	}
+	return strings.Join(kept, "\n")
 }
