@@ -154,7 +154,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 	text, liveErr := res.text, res.err
 	<-readerDone
 	if liveErr == nil && text != "" && !overflow {
-		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text})
+		writeVoiceLiveFinal(conn, ctx, map[string]any{"text": text, "model": voice.GeminiVoiceModel})
 		return
 	}
 	if overflow || !endReached {
@@ -184,7 +184,7 @@ func voiceLive(w http.ResponseWriter, r *http.Request) {
 		writeVoiceLiveFinal(conn, ctx, map[string]any{"error": failed.Code})
 		return
 	}
-	writeVoiceLiveFinal(conn, ctx, map[string]any{"text": out.Transcript.Text})
+	writeVoiceLiveFinal(conn, ctx, map[string]any{"text": out.Transcript.Text, "model": out.Transcript.Model})
 }
 
 func writeVoiceLiveFinal(conn *websocket.Conn, ctx context.Context, body map[string]any) {

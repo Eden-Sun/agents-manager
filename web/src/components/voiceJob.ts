@@ -13,7 +13,7 @@ export interface VoiceSnap {
 
 export type VoiceJob =
   | { phase: 'transcribing'; snap: VoiceSnap; autoStopped: boolean }
-  | { phase: 'result'; snap: VoiceSnap; text: string }
+  | { phase: 'result'; snap: VoiceSnap; text: string; model?: string }
   | { phase: 'failed'; snap: VoiceSnap; error: unknown; retry: VoiceRetry }
 
 export const useVoiceJob = create<{ job: VoiceJob | null }>(() => ({ job: null }))
@@ -46,7 +46,7 @@ function run(snap: VoiceSnap) {
     (res) => {
       if (live !== cur || abort.signal.aborted) return
       release()
-      useVoiceJob.setState({ job: { phase: 'result', snap, text: res.text.trim() } })
+      useVoiceJob.setState({ job: { phase: 'result', snap, text: res.text.trim(), model: res.model } })
     },
     (error: unknown) => {
       if (live !== cur || abort.signal.aborted) return

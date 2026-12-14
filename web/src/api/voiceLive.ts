@@ -1,8 +1,9 @@
 import { MOCK_MODE, session } from './index'
+import type { VoiceTranscript } from './voice'
 
 export interface LiveVoiceSession {
   send: (chunk: Blob) => void
-  finish: (requestId: string, durationMs?: number, signal?: AbortSignal) => Promise<string | null>
+  finish: (requestId: string, durationMs?: number, signal?: AbortSignal) => Promise<VoiceTranscript | null>
   cancel: () => void
 }
 
@@ -22,16 +23,16 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
   let opened = false
   let dead = false
   let settled = false
-  let resolveFinal: ((text: string | null) => void) | null = null
-  let finalPromise: Promise<string | null> | null = null
+  let resolveFinal: ((res: VoiceTranscript | null) => void) | null = null
+  let finalPromise: Promise<VoiceTranscript | null> | null = null
   let pendingEnd: string | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
 
-  const settle = (text: string | null) => {
+  const settle = (res: VoiceTranscript | null) => {
     if (settled) return
     settled = true
     if (timer) clearTimeout(timer)
-    resolveFinal?.(text)
+    resolveFinal?.(res)
   }
   const closeSocket = () => {
     try {
@@ -60,9 +61,11 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
       ws.onmessage = (ev) => {
         if (typeof ev.data !== 'string') return
         try {
-          const body = JSON.parse(ev.data) as { text?: unknown; error?: unknown }
-          if (typeof body.text === 'string' && body.text.trim()) settle(body.text)
-          else if (body.error !== undefined) settle(null)
+          const body = JSON.parse(ev.data) as { text?: unknown; model?: unknown; error?: unknown }
+          if (typeof body.text === 'string' && body.text.trim()) {
+            const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined
+            settle(model ? { text: body.text, model } : { text: body.text })
+          } else if (body.error !== undefined) settle(null)
         } catch {
           settle(null)
         }
@@ -83,7 +86,7 @@ export function startLiveVoice(botId: string, mime: string, tokenProvider: () =>
     },
     finish(requestId, durationMs, signal) {
       if (finalPromise) return finalPromise
-      finalPromise = new Promise<string | null>((resolve) => {
+      finalPromise = new Promise<VoiceTranscript | null>((resolve) => {
         resolveFinal = resolve
         if (signal?.aborted) {
           settle(null)

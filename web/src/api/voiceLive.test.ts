@@ -75,8 +75,8 @@ test('queues chunks until open, then sends start, chunks and end', async () => {
   assert.deepEqual(JSON.parse(ws.sent[0] as string), { type: 'start', mime: 'audio/webm;codecs=opus' })
   assert.equal(ws.sent[1], first)
   assert.deepEqual(JSON.parse(ws.sent[2] as string), { type: 'end', request_id: 'req-1', duration_ms: 1200 })
-  ws.push({ text: '即時結果' })
-  assert.equal(await finishing, '即時結果')
+  ws.push({ text: '即時結果', model: 'gemini-4-hydrogen' })
+  assert.deepEqual(await finishing, { text: '即時結果', model: 'gemini-4-hydrogen' })
   assert.equal(live.finish('req-1'), finishing)
 })
 

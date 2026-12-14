@@ -23,7 +23,7 @@ type Local =
   | { k: 'starting' }
   | { k: 'recording'; started: number }
   | { k: 'note'; tone: 'info' | 'error'; text: string; https?: boolean }
-  | { k: 'inserted'; key: DraftKey; before: string; after: string }
+  | { k: 'inserted'; key: DraftKey; before: string; after: string; model?: string }
 
 export function useVoiceInput({
   botId,
@@ -146,7 +146,7 @@ export function useVoiceInput({
         liveRef.current = null
         const transcribe: Transcribe = async (botID, audio, requestId, signal, durMs) => {
           const streamed = live ? await live.finish(requestId, durMs, signal) : null
-          if (streamed) return { text: streamed }
+          if (streamed) return streamed
           return deps.transcribe(botID, audio, requestId, signal, durMs)
         }
         startTranscription(snap, blob, transcribe, autoStopped, durationMs > 0 ? durationMs : undefined)
@@ -184,7 +184,7 @@ export function useVoiceInput({
   }, [recording, deps, stopRecording])
 
   const insert = useCallback(
-    (text: string, at: { start: number; end: number } | null) => {
+    (text: string, at: { start: number; end: number } | null, model?: string) => {
       const state = useStore.getState()
       const cur = state.drafts[draftKey] ?? ''
       const el = inputRef.current
@@ -210,7 +210,7 @@ export function useVoiceInput({
           node.setSelectionRange(next.cursor, next.cursor)
         })
       }
-      setLocal({ k: 'inserted', key: draftKey, before: cur, after })
+      setLocal({ k: 'inserted', key: draftKey, before: cur, after, model })
     },
     [draftKey, inputRef],
   )
@@ -225,7 +225,7 @@ export function useVoiceInput({
     const untouched = job.snap.botId === botId && (useStore.getState().drafts[job.snap.key] ?? '') === job.snap.text
     if (!untouched) return
     clearVoiceJob()
-    insert(job.text, { start: job.snap.start, end: job.snap.end })
+    insert(job.text, { start: job.snap.start, end: job.snap.end }, job.model)
   }, [job, botId, insert, t])
 
   const insertedKey = local.k === 'inserted' ? local.key : null
@@ -356,13 +356,14 @@ export function useVoiceInput({
       <>
         <span className="voice-msg voice-preview" title={job.text}>
           {t('轉錄完成：{text}', { text: job.text })}
+          {job.model ? ` · ${job.model}` : ''}
         </span>
         <button
           type="button"
           className="mini-btn primary"
           onClick={() => {
             clearVoiceJob()
-            insert(job.text, null)
+            insert(job.text, null, job.model)
           }}
         >
           {t('插入轉錄文字')}
@@ -383,7 +384,7 @@ export function useVoiceInput({
   } else if (local.k === 'inserted') {
     bar = (
       <>
-        <span className="voice-msg">{t('已插入轉錄文字')}</span>
+        <span className="voice-msg">{local.model ? `${t('已插入轉錄文字')} · ${local.model}` : t('已插入轉錄文字')}</span>
         <button type="button" className="mini-btn" onClick={undo}>
           {t('復原')}
         </button>

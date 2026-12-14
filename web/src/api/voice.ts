@@ -5,6 +5,7 @@ import { MOCK_VOICE_FLAG } from '../lib/voiceRecorder'
 
 export interface VoiceTranscript {
   text: string
+  model?: string
 }
 
 export type Transcribe = (botId: string, audio: Blob, requestId: string, signal: AbortSignal, durationMs?: number) => Promise<VoiceTranscript>
@@ -15,8 +16,10 @@ const httpTranscribe: Transcribe = async (botId, audio, requestId, signal, durat
   if (durationMs !== undefined && Number.isFinite(durationMs) && durationMs > 0) form.append('duration_ms', String(Math.round(durationMs)))
   form.append('audio', audio, voiceFileName(audio.type))
   const raw = await rawTransport.request('POST', `/bots/${encodeURIComponent(botId)}/voice/transcriptions`, form, signal)
-  const text = raw && typeof raw === 'object' ? (raw as { text?: unknown }).text : null
-  return { text: typeof text === 'string' ? text : '' }
+  const obj = raw && typeof raw === 'object' ? (raw as { text?: unknown; model?: unknown }) : null
+  const text = typeof obj?.text === 'string' ? obj.text : ''
+  const model = typeof obj?.model === 'string' && obj.model.trim() ? obj.model.trim() : undefined
+  return model ? { text, model } : { text }
 }
 
 const MOCK_TEXT = '幫我看一下 herdr 的 pane 狀態，然後跑 SQLite 的 migration 測試'

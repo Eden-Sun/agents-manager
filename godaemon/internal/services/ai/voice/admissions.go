@@ -10,6 +10,7 @@ const ResultTTL = 120 * time.Second
 type Transcript struct {
 	RequestID string `json:"request_id"`
 	Text      string `json:"text"`
+	Model     string `json:"model,omitempty"`
 }
 
 type Result struct {

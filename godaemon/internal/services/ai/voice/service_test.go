@@ -178,7 +178,7 @@ func TestIsClaimedOnceEvenWhenTheCallerDrops(t *testing.T) {
 	}
 	close(resume)
 	first := <-done
-	if first.Err != nil || first.Transcript != (Transcript{RequestID: testID, Text: "語音測試"}) {
+	if first.Err != nil || first.Transcript != (Transcript{RequestID: testID, Text: "語音測試", Model: Model}) {
 		t.Fatal(first)
 	}
 	if again := transcribe(s, testID, audio); again.Err != nil || again.Transcript != first.Transcript {

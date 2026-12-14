@@ -236,7 +236,11 @@ func (s *Service) Run(ctx context.Context, a *Active, audio []byte, keywords []s
 		if out.err == nil {
 			var outcome Result
 			if n, cerr := s.Store.Complete(ctx, a.ID, a.Fingerprint); cerr == nil && n == 1 {
-				outcome = Result{Transcript: Transcript{RequestID: a.ID, Text: out.text}}
+				usedModel := Model
+				if provider == ProviderGemini {
+					usedModel = GeminiVoiceModel
+				}
+				outcome = Result{Transcript: Transcript{RequestID: a.ID, Text: out.text, Model: usedModel}}
 			} else {
 				outcome = Result{Err: ErrStorage}
 			}
