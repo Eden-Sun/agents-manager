@@ -14,6 +14,7 @@ GIT_BIN="${GIT_BIN:-git}"
 TARGET_GOOS="${GOOS:-}"
 TARGET_GOARCH="${GOARCH:-}"
 STAGE_TMP=""
+GO_PREWARM_PID=""
 
 usage() {
     cat >&2 <<'EOF'
@@ -29,6 +30,10 @@ require_value() {
 }
 
 cleanup() {
+    if [ -n "${GO_PREWARM_PID}" ]; then
+        kill "${GO_PREWARM_PID}" 2>/dev/null || true
+        wait "${GO_PREWARM_PID}" 2>/dev/null || true
+    fi
     if [ -n "${STAGE_TMP}" ] && [ -f "${STAGE_TMP}" ]; then
         /bin/rm -f "${STAGE_TMP}"
     fi
@@ -121,6 +126,13 @@ if [ "${BUILD_WEB}" = 1 ]; then
     if [ "${stamp_ok}" = 1 ]; then
         printf 'go-daemon-build: web/ 未變動（tree %.12s）且 dist 內容與建置器版本相符，沿用現有 web/dist\n' "${web_tree}" >&2
     else
+        if [ "${REMOTE}" = 0 ]; then
+            (
+                cd "${REPO}/godaemon"
+                GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" "${GO_BIN}" build ./internal/... >/dev/null 2>&1 || true
+            ) &
+            GO_PREWARM_PID=$!
+        fi
         (
             if ! command -v node >/dev/null 2>&1; then
                 bun_path="$(type -P "$BUN_BIN")" || {
@@ -136,6 +148,10 @@ if [ "${BUILD_WEB}" = 1 ]; then
             fi
             "${PYTHON_BIN}" "${WEB_BUILDER}" --web "${REPO}/web" --bun "${BUN_BIN}"
         )
+        if [ -n "${GO_PREWARM_PID}" ]; then
+            wait "${GO_PREWARM_PID}" 2>/dev/null || true
+            GO_PREWARM_PID=""
+        fi
         if [ -n "${web_tree}" ] && [ -z "${web_dirty}" ] && [ -d "${REPO}/web/dist" ]; then
             stamp_tmp="$(mktemp "${WEB_HASH_FILE}.tmp.XXXXXX")"
             {
@@ -310,4 +326,5 @@ fi
 
 mv -f "${STAGE_TMP}" "${OUT}"
 STAGE_TMP=""
+GO_PREWARM_PID=""
 printf '%s\n' "${OUT}"
