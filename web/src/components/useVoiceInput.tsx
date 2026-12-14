@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useT } from '../lib/i18n'
 import { transcribeVoice, type Transcribe } from '../api/voice'
+import { fetchOpenAiApiSettings, saveOpenAiApiSettings } from '../api/openaiApi'
 import { startLiveVoice, type LiveVoiceSession } from '../api/voiceLive'
 import { useStore, type DraftKey } from '../store/store'
 import { formatElapsed, micFailure, voiceErrorView, spliceDraft, VOICE_MAX_MS, type MicFailure, type VoiceSupport } from '../lib/voiceInput'
@@ -8,15 +9,31 @@ import { currentVoiceSupport, startRecorder, type StartRecorder, type VoiceRecor
 import { cancelTranscription, clearVoiceJob, retryTranscription, startTranscription, useVoiceJob, type VoiceSnap } from './voiceJob'
 import './voiceInput.css'
 
+export type VoiceProviderChoice = 'openai' | 'gemini'
+
 export interface VoiceDeps {
   support: () => VoiceSupport
   startRecorder: StartRecorder
   transcribe: Transcribe
   startLive?: (botId: string, mime: string) => LiveVoiceSession | null
+  getProvider?: () => Promise<VoiceProviderChoice | null>
+  setProvider?: (provider: VoiceProviderChoice) => Promise<void>
   now: () => number
 }
 
-const DEFAULT_DEPS: VoiceDeps = { support: currentVoiceSupport, startRecorder, transcribe: transcribeVoice, startLive: startLiveVoice, now: () => Date.now() }
+const DEFAULT_DEPS: VoiceDeps = {
+  support: currentVoiceSupport,
+  startRecorder,
+  transcribe: transcribeVoice,
+  startLive: startLiveVoice,
+  getProvider: async () => (await fetchOpenAiApiSettings())?.voice_input.provider ?? null,
+  setProvider: async (provider) => {
+    await saveOpenAiApiSettings({ voice_input: { provider } })
+  },
+  now: () => Date.now(),
+}
+
+const LONG_PRESS_MS = 500
 
 type Local =
   | { k: 'idle' }
@@ -47,6 +64,12 @@ export function useVoiceInput({
   const snapRef = useRef<VoiceSnap | null>(null)
   const startedRef = useRef(0)
   const stoppingRef = useRef(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [provider, setProviderState] = useState<VoiceProviderChoice | null>(null)
+  const [savingProvider, setSavingProvider] = useState(false)
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const longPressedRef = useRef(false)
+  const menuWrapRef = useRef<HTMLSpanElement | null>(null)
 
   const insecureText = t('語音輸入需要 HTTPS；也可用鍵盤聽寫')
   const unsupportedText = t('這個瀏覽器不支援網頁錄音；可用鍵盤聽寫')
@@ -279,30 +302,143 @@ export function useVoiceInput({
     }
   }
 
+  const clearLongPress = useCallback(() => {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current)
+      longPressTimer.current = null
+    }
+  }, [])
+
+  const openProviderMenu = useCallback(() => {
+    if (recording || job?.phase === 'transcribing' || local.k === 'starting') return
+    setMenuOpen(true)
+    void deps.getProvider?.().then((p) => {
+      if (p) setProviderState(p)
+    }).catch(() => {})
+  }, [deps, job?.phase, local.k, recording])
+
+  const chooseProvider = useCallback(
+    async (next: VoiceProviderChoice) => {
+      if (savingProvider) return
+      setSavingProvider(true)
+      try {
+        await deps.setProvider?.(next)
+        setProviderState(next)
+        setMenuOpen(false)
+        setLocal({
+          k: 'note',
+          tone: 'info',
+          text: next === 'gemini' ? t('已切換語音模型為 Gemini') : t('已切換語音模型為 OpenAI'),
+        })
+      } catch {
+        setMenuOpen(false)
+        setLocal({ k: 'note', tone: 'error', text: t('切換語音模型失敗，請稍後再試') })
+      } finally {
+        setSavingProvider(false)
+      }
+    },
+    [deps, savingProvider, t],
+  )
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) setMenuOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
+
+  useEffect(() => () => clearLongPress(), [clearLongPress])
+
   const transcribing = job?.phase === 'transcribing'
   const unavailable = support !== 'ok'
   const label = recording ? t('停止並轉文字') : unavailable ? (support === 'insecure' ? insecureText : unsupportedText) : t('語音輸入')
 
   const button = (
-    <button
-      type="button"
-      className={`icon-btn voice-btn icon-tip${recording ? ' recording' : ''}${unavailable ? ' unavailable' : ''}`}
-      aria-label={label}
-      aria-pressed={recording}
-      aria-disabled={unavailable || undefined}
-      data-tip={label}
-      disabled={disabled || transcribing || local.k === 'starting'}
-      onMouseDown={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.stopPropagation()
-      }}
-      onClick={() => {
-        if (recording) void stopRecording(false)
-        else void begin()
-      }}
-    >
-      {recording ? STOP_ICON : MIC_ICON}
-    </button>
+    <span className="voice-btn-wrap" ref={menuWrapRef}>
+      <button
+        type="button"
+        className={`icon-btn voice-btn icon-tip${recording ? ' recording' : ''}${unavailable ? ' unavailable' : ''}`}
+        aria-label={label}
+        aria-pressed={recording}
+        aria-disabled={unavailable || undefined}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        data-tip={label}
+        disabled={disabled || transcribing || local.k === 'starting'}
+        onMouseDown={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || disabled || transcribing || local.k === 'starting' || recording) return
+          longPressedRef.current = false
+          clearLongPress()
+          longPressTimer.current = setTimeout(() => {
+            longPressTimer.current = null
+            longPressedRef.current = true
+            openProviderMenu()
+          }, LONG_PRESS_MS)
+        }}
+        onPointerUp={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onContextMenu={(e) => {
+          if (disabled || transcribing || local.k === 'starting' || recording) return
+          e.preventDefault()
+          clearLongPress()
+          openProviderMenu()
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.stopPropagation()
+        }}
+        onClick={() => {
+          if (longPressedRef.current) {
+            longPressedRef.current = false
+            return
+          }
+          if (menuOpen) {
+            setMenuOpen(false)
+            return
+          }
+          if (recording) void stopRecording(false)
+          else void begin()
+        }}
+      >
+        {recording ? STOP_ICON : MIC_ICON}
+      </button>
+      {menuOpen ? (
+        <div className="voice-provider-menu" role="menu" aria-label={t('選擇語音模型')}>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={provider === 'openai'}
+            className={`voice-provider-item${provider === 'openai' ? ' active' : ''}`}
+            disabled={savingProvider}
+            onClick={() => void chooseProvider('openai')}
+          >
+            <span>OpenAI (gpt-transcribe)</span>
+            {provider === 'openai' ? <span className="voice-provider-check">✓</span> : null}
+          </button>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={provider === 'gemini'}
+            className={`voice-provider-item${provider === 'gemini' ? ' active' : ''}`}
+            disabled={savingProvider}
+            onClick={() => void chooseProvider('gemini')}
+          >
+            <span>Gemini (gemini-4-hydrogen)</span>
+            {provider === 'gemini' ? <span className="voice-provider-check">✓</span> : null}
+          </button>
+        </div>
+      ) : null}
+    </span>
   )
 
   const dismiss = (onClick: () => void) => (
