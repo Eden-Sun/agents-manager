@@ -1019,6 +1019,7 @@
 
   .main-head .quota-open {
     overflow-x: auto;
+    overflow-y: hidden;
     flex-wrap: nowrap;
     gap: 3px;
     padding: 2px 0;
