@@ -47,15 +47,17 @@ func copyFilesScript() string {
 
 func CloneScript(agyDir, src, next string) string {
 	d := hosts.SHQuote(agyDir)
-	target := strings.TrimRight(agyDir, "/") + "/conversations/" + next + ".db"
-	vacuum := hosts.SHQuote("VACUUM INTO " + sqlText(target))
 	relabel := hosts.SHQuote("UPDATE trajectory_meta SET cascade_id=" + sqlText(next))
 	return copyFilesScript() + "set -e; D=" + d + "; S=" + hosts.SHQuote(src) + "; N=" + hosts.SHQuote(next) +
-		"; command -v sqlite3 >/dev/null 2>&1 || { echo " + sqlite3Mark + "; echo " + sqlite3Mark + " >&2; exit 4; }; " +
+		"; T=; VACSQL=; " +
+		`command -v sqlite3 >/dev/null 2>&1 || { echo ` + sqlite3Mark + `; echo ` + sqlite3Mark + ` >&2; exit 4; }; ` +
 		`[ -f "$D/conversations/$S.db" ] || { echo "no conversation $S" >&2; exit 3; }; ` +
-		`DB_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" || :; fi; exit "$RC"' EXIT; ` +
+		`DB_OWNER=; trap 'RC=$?; if [ -n "$DB_OWNER" ]; then agy_copy_files rollback "$D" "$N" "$DB_OWNER" "$T" || :; fi; exit "$RC"' EXIT; ` +
 		`DB_OWNER=$(agy_copy_files reserve-db "$D" "$N"); ` +
-		`sqlite3 "$D/conversations/$S.db" ` + vacuum + "; " +
+		`T=$(agy_copy_files prepare-vacuum "$D" "$N"); ` +
+		`VACSQL=$(agy_copy_files vacuum-sql "$D" "$T"); ` +
+		`sqlite3 "$D/conversations/$S.db" "VACUUM INTO $VACSQL"; ` +
+		`DB_OWNER=$(agy_copy_files install-db "$D" "$N" "$T" "$DB_OWNER"); T=; ` +
 		`sqlite3 "$D/conversations/$N.db" ` + relabel + "; " +
 		`agy_copy_files clone-brain "$D" "$S" "$N"; trap - EXIT; echo ` + cloneOK
 }
