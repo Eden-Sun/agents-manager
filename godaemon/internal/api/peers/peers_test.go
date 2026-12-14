@@ -74,7 +74,7 @@ func (w *world) IdentityForHost(_, name string) (quota.IdentityCfg, bool) {
 	return quota.IdentityCfg{Name: name, Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "/cfg/" + name}}, name == "cc1"
 }
 func (w *world) HostToolsDetected(string) bool { return true }
-func (w *world) NoFiveHour(key string) bool        { return w.exempt[key] }
+func (w *world) NoFiveHour(key string) bool    { return w.exempt[key] }
 func (w *world) Now() time.Time                { return noon }
 
 func (w *world) ChildAuthWired() bool { return true }
