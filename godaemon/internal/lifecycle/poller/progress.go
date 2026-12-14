@@ -56,6 +56,7 @@ type Effects interface {
 	ObserveClaudeScreen(bot ports.BotID, text string)
 	ObserveCompaction(ctx context.Context, run ports.RunID, text string) bool
 	UpstreamOutage(ctx context.Context, bot db.Bot, run ports.RunID, turn ports.TurnID, retry classify.UpstreamRetry)
+	UpstreamOutageCleared(ctx context.Context, bot db.Bot, run ports.RunID, turn ports.TurnID)
 	BotStatusChanged(ctx context.Context, bot ports.BotID)
 	CaptureUsageNotices(ctx context.Context, bot ports.BotID, run ports.RunID) error
 	Emit(ctx context.Context, kind string, payload map[string]any) error
@@ -348,6 +349,7 @@ func (s *Service) trackOutage(ctx context.Context, p *poll, retry classify.Upstr
 	case !sustained && p.outage:
 		p.outage = false
 		slog.Info("upstream API outage cleared: the retry row is gone", "bot", p.bot, "run", p.run, "turn", p.turn)
+		s.d.Effects.UpstreamOutageCleared(ctx, *p.bot_, p.run, p.turn)
 	}
 }
 

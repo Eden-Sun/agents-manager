@@ -124,6 +124,7 @@ func (f *fakes) UpstreamOutage(_ context.Context, _ db.Bot, _ ports.RunID, _ por
 	defer f.mu.Unlock()
 	f.outages = append(f.outages, r)
 }
+func (f *fakes) UpstreamOutageCleared(_ context.Context, _ db.Bot, _ ports.RunID, _ ports.TurnID) {}
 func (f *fakes) StripEchoedPrompt(text, prompt string) string {
 	return strings.TrimPrefix(text, prompt)
 }

@@ -35,4 +35,23 @@ func (e pollEffects) UpstreamOutage(ctx context.Context, bot db.Bot, run ports.R
 	if _, _, err := supervisorinbox.PushOpsAlert(ctx, e.c.store, key, &botID, payload); err != nil {
 		slog.Warn("could not queue the upstream outage ops_alert", "bot", bot.ID, "run", run, "turn", turn, "error", err)
 	}
+	if err := e.c.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, `UPDATE runs SET agent_status = 'blocked' WHERE id = ? AND state = 'running' AND agent_status = 'working'`, string(run))
+		return err
+	}); err != nil {
+		slog.Warn("could not mark run blocked on upstream outage", "bot", bot.ID, "run", run, "error", err)
+		return
+	}
+	e.BotStatusChanged(ctx, bot.ID)
+}
+
+func (e pollEffects) UpstreamOutageCleared(ctx context.Context, bot db.Bot, run ports.RunID, _ ports.TurnID) {
+	if err := e.c.store.Write(ctx, func(q db.CoreConn) error {
+		_, err := q.ExecContext(ctx, `UPDATE runs SET agent_status = 'working' WHERE id = ? AND state = 'running' AND agent_status = 'blocked'`, string(run))
+		return err
+	}); err != nil {
+		slog.Warn("could not restore run working after upstream outage cleared", "bot", bot.ID, "run", run, "error", err)
+		return
+	}
+	e.BotStatusChanged(ctx, bot.ID)
 }
