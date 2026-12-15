@@ -1153,7 +1153,8 @@
   .main-head .quota-open {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: clip;
   }
 
   .main-head .quota-hp {
