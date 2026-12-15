@@ -748,6 +748,10 @@
   flex: 0 0 auto;
   margin-left: auto;
   padding: 0;
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--bg-panel);
 }
 
 .quota-exhausted-minis.two-rows {
