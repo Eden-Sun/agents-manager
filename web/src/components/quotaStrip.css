@@ -1493,7 +1493,33 @@
 
 @media (width > 640px) {
   .main-head .quota-hp.agy {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
+  }
+
+  .main-head .quota-open.collapsed .quota-hp.agy {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
+  }
+
+  .main-head .quota-open:not(.collapsed) .quota-hp.agy {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
+  }
+
+  .main-head .quota-hp.agy .quota-bars-open {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
+  }
+
+  .main-head .quota-hp.agy .quota-bars {
+    flex: 0 0 auto;
+    width: max-content;
+    min-width: max-content;
   }
 }
 
