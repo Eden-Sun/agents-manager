@@ -1407,25 +1407,25 @@
 }
 
 .quota-hp.agy {
-  padding: 4px 8px;
-  gap: 7px;
+  padding: 2px 6px;
+  gap: 5px;
 }
 
 .quota-hp.agy .quota-head {
-  padding: 3px 5px;
-  gap: 3px;
+  padding: 1px 2px;
+  gap: 2px;
 }
 
 .quota-hp.agy .quota-cell-toggle {
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .quota-hp.agy .quota-bars {
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 5px;
+  align-items: center;
+  gap: 4px;
   min-height: 0;
 }
 
@@ -1434,11 +1434,12 @@
   grid-template-areas:
     'name'
     'bar';
-  gap: 3px;
-  min-width: 92px;
-  padding: 4px 7px 5px;
+  gap: 2px;
+  min-width: 0;
+  width: max-content;
+  padding: 2px 5px 3px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--bg-sunken);
 }
 
@@ -1455,9 +1456,10 @@
 .quota-hp.agy .quota-pool-card .quota-window-name {
   grid-area: name;
   overflow: hidden;
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1473,19 +1475,24 @@
 
 .quota-hp.agy .quota-pool-card .quota-bar-row {
   grid-area: bar;
+  display: flex;
+  align-items: center;
   min-width: 0;
+  width: max-content;
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-rail {
-  --half: 4px;
-  --pool-gap: 4px;
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 44px;
+  --half: 3.5px;
+  --pool-gap: 3px;
+  flex: 0 0 34px;
+  width: 34px;
+  min-width: 34px;
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-nums {
-  padding-left: 4px;
+  width: auto;
+  min-width: 0;
+  padding-left: 3px;
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-nums.stacked .quota-pool-num {
@@ -1495,13 +1502,14 @@
 .main-head .quota-open.collapsed .quota-hp.agy .quota-bars {
   flex-direction: row;
   flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 5px;
+  align-items: center;
+  gap: 4px;
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card {
-  min-width: 86px;
-  padding: 3px 6px 4px;
+  min-width: 0;
+  width: max-content;
+  padding: 2px 5px 3px;
   gap: 2px;
 }
 
@@ -1512,12 +1520,14 @@
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-pool-rail {
   --half: 3.5px;
   --pool-gap: 3px;
-  min-width: 38px;
+  flex: 0 0 32px;
+  width: 32px;
+  min-width: 32px;
 }
 
 @media (width > 640px) {
   .quota-hp.agy.focused {
-    margin: 2px;
-    outline-offset: 2px;
+    margin: 0;
+    outline-offset: -1px;
   }
 }
