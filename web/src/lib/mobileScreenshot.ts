@@ -148,42 +148,204 @@ export function normalizeRect(
 export function screenshotFileName(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-  return `screenshot-${stamp}.png`
+  return `screenshot-${stamp}.jpg`
+}
+
+type ModernScreenshotModule = typeof import('modern-screenshot')
+
+let screenshotModulePromise: Promise<ModernScreenshotModule> | null = null
+
+export function preloadScreenshot(): Promise<ModernScreenshotModule> {
+  if (!screenshotModulePromise) {
+    screenshotModulePromise = import('modern-screenshot').catch((e) => {
+      screenshotModulePromise = null
+      throw e
+    })
+  }
+  return screenshotModulePromise
+}
+
+export interface CropRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export const MIN_CROP = 0.08
+
+export const FULL_CROP: CropRect = { x: 0, y: 0, w: 1, h: 1 }
+
+export type CropHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'move'
+
+export function clampCrop(crop: CropRect): CropRect {
+  const w = Math.max(MIN_CROP, Math.min(1, crop.w))
+  const h = Math.max(MIN_CROP, Math.min(1, crop.h))
+  const x = Math.max(0, Math.min(1 - w, crop.x))
+  const y = Math.max(0, Math.min(1 - h, crop.y))
+  return { x, y, w, h }
+}
+
+export function applyCropDrag(
+  crop: CropRect,
+  handle: CropHandle,
+  start: { x: number; y: number },
+  current: { x: number; y: number },
+): CropRect {
+  const dx = current.x - start.x
+  const dy = current.y - start.y
+  if (handle === 'move') {
+    return clampCrop({ ...crop, x: crop.x + dx, y: crop.y + dy })
+  }
+  let { x, y, w, h } = crop
+  const right = x + w
+  const bottom = y + h
+  if (handle.includes('w')) x = Math.min(right - MIN_CROP, Math.max(0, x + dx))
+  if (handle.includes('e')) w = Math.max(MIN_CROP, Math.min(1 - x, w + dx))
+  if (handle.includes('n')) y = Math.min(bottom - MIN_CROP, Math.max(0, y + dy))
+  if (handle.includes('s')) h = Math.max(MIN_CROP, Math.min(1 - y, h + dy))
+  if (handle === 'n' || handle === 's') {
+    const top = handle === 'n' ? y : crop.y
+    return { x: crop.x, y: top, w: crop.w, h: handle === 'n' ? bottom - top : h }
+  }
+  if (handle === 'e' || handle === 'w') {
+    const left = handle === 'w' ? x : crop.x
+    return { x: left, y: crop.y, w: handle === 'w' ? right - left : w, h: crop.h }
+  }
+  const w2 = handle.includes('e') ? w : right - x
+  const h2 = handle.includes('s') ? h : bottom - y
+  return clampCrop({ x, y, w: w2, h: h2 })
+}
+
+export function clampBoxToCrop(box: RectBox, crop: CropRect): RectBox | null {
+  const x = Math.max(box.x, crop.x)
+  const y = Math.max(box.y, crop.y)
+  const right = Math.min(box.x + box.w, crop.x + crop.w)
+  const bottom = Math.min(box.y + box.h, crop.y + crop.h)
+  const w = right - x
+  const h = bottom - y
+  if (w < 0.015 || h < 0.015) return null
+  return { x, y, w, h, color: box.color }
+}
+
+export function cropSourceRect(sourceWidth: number, sourceHeight: number, crop: CropRect): { sx: number; sy: number; sw: number; sh: number } {
+  const c = clampCrop(crop)
+  const sx = Math.max(0, Math.min(sourceWidth - 1, Math.round(c.x * sourceWidth)))
+  const sy = Math.max(0, Math.min(sourceHeight - 1, Math.round(c.y * sourceHeight)))
+  const sw = Math.max(1, Math.min(sourceWidth - sx, Math.round(c.w * sourceWidth)))
+  const sh = Math.max(1, Math.min(sourceHeight - sy, Math.round(c.h * sourceHeight)))
+  return { sx, sy, sw, sh }
+}
+
+export function pickBackgroundColor(values: readonly string[], isLight: boolean): string {
+  for (const v of values) {
+    const t = v.trim()
+    if (!t || t === 'transparent') continue
+    const norm = t.replace(/\s+/g, '')
+    if (norm === 'rgba(0,0,0,0)' || norm === 'rgba(0,0,0,0.0)') continue
+    return t
+  }
+  return isLight ? '#ffffff' : '#111111'
+}
+
+export function resolveScreenshotBackground(rootEl?: Element | null): string {
+  try {
+    const root = rootEl ?? document.getElementById('root')
+    const isLight =
+      document.documentElement.dataset.theme === 'light' ||
+      window.matchMedia('(prefers-color-scheme: light)').matches
+    return pickBackgroundColor(
+      [
+        root ? getComputedStyle(root).backgroundColor : '',
+        getComputedStyle(document.body).backgroundColor,
+        getComputedStyle(document.documentElement).backgroundColor,
+        getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+      ],
+      isLight,
+    )
+  } catch {
+    return '#ffffff'
+  }
 }
 
 export async function captureViewportCanvas(): Promise<HTMLCanvasElement> {
-  const { domToCanvas } = await import('modern-screenshot')
+  const { domToCanvas } = await preloadScreenshot()
   const width = window.innerWidth
   const height = window.innerHeight
-  const scale = Math.min(window.devicePixelRatio || 1, 2)
-  const bg = getComputedStyle(document.body).backgroundColor || '#111111'
-  return domToCanvas(document.body, {
-    width,
-    height,
-    scale,
-    backgroundColor: bg === 'rgba(0, 0, 0, 0)' ? '#111111' : bg,
-    filter: (node) =>
-      !(node instanceof Element && node.hasAttribute(SCREENSHOT_OVERLAY_ATTR)),
-  })
+  const vh = height
+  const scale = Math.min(window.devicePixelRatio || 1, 1.5)
+  const target = document.getElementById('root') ?? document.body
+  const bg = resolveScreenshotBackground(target)
+  const hollowParents = new WeakSet<Element>()
+  const skipNodes = new WeakSet<Element>()
+  const restore: { el: HTMLElement; height: string }[] = []
+
+  const msgs = Array.from(document.querySelectorAll<HTMLElement>('.msg'))
+  const msgRects = msgs.map((el) => ({ el, r: el.getBoundingClientRect() }))
+  for (const side of document.querySelectorAll<HTMLElement>(
+    `[${SCREENSHOT_OVERLAY_ATTR}], .shelf, .sidebar, [aria-hidden="true"]`,
+  )) {
+    if (side.hasAttribute(SCREENSHOT_OVERLAY_ATTR)) {
+      skipNodes.add(side)
+      continue
+    }
+    const r = side.getBoundingClientRect()
+    const offscreen = r.bottom < -32 || r.top > vh + 32 || r.width === 0 || r.height === 0
+    if (side.classList.contains('shelf') || side.classList.contains('sidebar')) {
+      if (offscreen || getComputedStyle(side).display === 'none') skipNodes.add(side)
+    } else if (offscreen) {
+      skipNodes.add(side)
+    }
+  }
+  for (const { el, r } of msgRects) {
+    if (r.bottom < -32 || r.top > vh + 32) {
+      restore.push({ el, height: el.style.height })
+      el.style.height = `${r.height}px`
+      hollowParents.add(el)
+    }
+  }
+
+  try {
+    return await domToCanvas(target, {
+      width,
+      height,
+      scale,
+      font: false,
+      fetch: { bypassingCache: false },
+      backgroundColor: bg,
+      filter: (node) => {
+        if (!(node instanceof Element)) return true
+        if (node.hasAttribute(SCREENSHOT_OVERLAY_ATTR) || skipNodes.has(node)) return false
+        if (node.parentElement && hollowParents.has(node.parentElement)) return false
+        return true
+      },
+    })
+  } finally {
+    for (const { el, height: h } of restore) el.style.height = h
+  }
 }
 
 export async function renderAnnotatedScreenshot(
   source: HTMLCanvasElement,
   boxes: readonly RectBox[],
+  cropRect: CropRect = FULL_CROP,
 ): Promise<File> {
+  const { sx, sy, sw, sh } = cropSourceRect(source.width, source.height, cropRect)
   const out = document.createElement('canvas')
-  out.width = source.width
-  out.height = source.height
+  out.width = sw
+  out.height = sh
   const ctx = out.getContext('2d')
   if (!ctx) throw new Error('canvas_2d_unavailable')
 
-  ctx.drawImage(source, 0, 0)
+  ctx.fillStyle = resolveScreenshotBackground()
+  ctx.fillRect(0, 0, out.width, out.height)
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, sw, sh)
   const lineWidth = Math.max(3, Math.round(Math.min(out.width, out.height) * 0.009))
   for (const box of boxes) {
-    const rx = Math.round(box.x * out.width)
-    const ry = Math.round(box.y * out.height)
-    const rw = Math.round(box.w * out.width)
-    const rh = Math.round(box.h * out.height)
+    const rx = Math.round(box.x * source.width) - sx
+    const ry = Math.round(box.y * source.height) - sy
+    const rw = Math.round(box.w * source.width)
+    const rh = Math.round(box.h * source.height)
     ctx.save()
     ctx.lineWidth = lineWidth
     ctx.strokeStyle = box.color
@@ -196,8 +358,9 @@ export async function renderAnnotatedScreenshot(
   const blob = await new Promise<Blob>((resolve, reject) => {
     out.toBlob(
       (b) => (b ? resolve(b) : reject(new Error('canvas_encode_failed'))),
-      'image/png',
+      'image/jpeg',
+      0.9,
     )
   })
-  return new File([blob], screenshotFileName(), { type: 'image/png' })
+  return new File([blob], screenshotFileName(), { type: 'image/jpeg' })
 }

@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
 import {
+  FULL_CROP,
+  applyCropDrag,
   captureViewportCanvas,
+  clampBoxToCrop,
   createQuadTapDetector,
   normalizeRect,
+  preloadScreenshot,
   renderAnnotatedScreenshot,
 } from '../lib/mobileScreenshot'
-import type { RectBox } from '../lib/mobileScreenshot'
+import type { CropHandle, CropRect, RectBox } from '../lib/mobileScreenshot'
 import { MAX_BYTES, SHELF_MAX, useShelf } from '../store/shelf'
 import { useStore } from '../store/store'
 import { formatSize } from './attachmentsHelpers'
@@ -18,6 +23,8 @@ const COARSE_QUERY = '(pointer: coarse)'
 
 const COLOR_VALUES = ['#ff3b30', '#ffcc00', '#0a84ff'] as const
 
+const HANDLE_HIT_PX = 44
+
 interface DraftDrag {
   pointerId: number
   startX: number
@@ -26,9 +33,40 @@ interface DraftDrag {
   endY: number
 }
 
+interface CropDrag {
+  pointerId: number
+  handle: CropHandle
+  startX: number
+  startY: number
+  startCrop: CropRect
+}
+
 export interface MobileScreenshotProps {
   capture?: () => Promise<HTMLCanvasElement>
-  render?: (source: HTMLCanvasElement, boxes: readonly RectBox[]) => Promise<File>
+  render?: (source: HTMLCanvasElement, boxes: readonly RectBox[], cropRect: CropRect) => Promise<File>
+}
+
+function cropHandleAt(pt: { x: number; y: number }, crop: CropRect, rectWidth: number, rectHeight: number): CropHandle | null {
+  if (rectWidth <= 0 || rectHeight <= 0) return null
+  const px = pt.x * rectWidth
+  const py = pt.y * rectHeight
+  const left = crop.x * rectWidth
+  const right = (crop.x + crop.w) * rectWidth
+  const top = crop.y * rectHeight
+  const bottom = (crop.y + crop.h) * rectHeight
+  const near = (v: number, edge: number) => Math.abs(v - edge) <= HANDLE_HIT_PX / 2
+  const nearX = (edge: number) => near(px, edge)
+  const nearY = (edge: number) => near(py, edge)
+  if (nearX(left) && nearY(top)) return 'nw'
+  if (nearX(right) && nearY(top)) return 'ne'
+  if (nearX(left) && nearY(bottom)) return 'sw'
+  if (nearX(right) && nearY(bottom)) return 'se'
+  if (px >= left - 4 && px <= right + 4 && nearY(top)) return 'n'
+  if (px >= left - 4 && px <= right + 4 && nearY(bottom)) return 's'
+  if (py >= top - 4 && py <= bottom + 4 && nearX(left)) return 'w'
+  if (py >= top - 4 && py <= bottom + 4 && nearX(right)) return 'e'
+  if (pt.x >= crop.x && pt.x <= crop.x + crop.w && pt.y >= crop.y && pt.y <= crop.y + crop.h) return 'move'
+  return null
 }
 
 export function MobileScreenshot({
@@ -45,19 +83,59 @@ export function MobileScreenshot({
 
   const [capturing, setCapturing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [shot, setShot] = useState<{ canvas: HTMLCanvasElement; previewUrl: string } | null>(null)
+  const [shot, setShot] = useState<{ canvas: HTMLCanvasElement } | null>(null)
   const [boxes, setBoxes] = useState<RectBox[]>([])
   const [draft, setDraft] = useState<DraftDrag | null>(null)
+  const [cropRect, setCropRect] = useState<CropRect>(FULL_CROP)
+  const [mode, setMode] = useState<'box' | 'crop'>('box')
   const [color, setColor] = useState<string>(COLOR_VALUES[0])
 
   const busyRef = useRef(false)
   const openRef = useRef(false)
   const draftRef = useRef<DraftDrag | null>(null)
+  const cropDragRef = useRef<CropDrag | null>(null)
+  const cropRectRef = useRef<CropRect>(FULL_CROP)
   const stageRef = useRef<HTMLDivElement | null>(null)
+  const previewRef = useRef<HTMLCanvasElement | null>(null)
+  const overlayRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocus(shot !== null, overlayRef)
 
   useEffect(() => {
     openRef.current = shot !== null
   }, [shot])
+
+  useEffect(() => {
+    const canvas = previewRef.current
+    if (!canvas || !shot) return
+    try {
+      const ctx = canvas.getContext('2d')
+      if (ctx) ctx.drawImage(shot.canvas, 0, 0)
+    } catch {}
+  }, [shot])
+
+  useEffect(() => {
+    if (!enabled) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const run = () => {
+      if (!cancelled) void preloadScreenshot().catch(() => {})
+    }
+    const ric = (window as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback
+    if (ric) {
+      const id = ric.call(window, run, { timeout: 1500 })
+      const cancelIdle = (window as { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
+      return () => {
+        cancelled = true
+        cancelIdle?.call(window, id)
+      }
+    }
+    timer = setTimeout(run, 1500)
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
+  }, [enabled])
 
   const triggerCapture = useCallback(async () => {
     if (busyRef.current || openRef.current) return
@@ -65,11 +143,14 @@ export function MobileScreenshot({
     setCapturing(true)
     try {
       const canvas = await capture()
-      const previewUrl = canvas.toDataURL('image/png')
       setBoxes([])
       draftRef.current = null
       setDraft(null)
-      setShot({ canvas, previewUrl })
+      cropDragRef.current = null
+      cropRectRef.current = FULL_CROP
+      setCropRect(FULL_CROP)
+      setMode('box')
+      setShot({ canvas })
     } catch {
       notify('error', t('截圖失敗，請再試一次'))
     } finally {
@@ -87,6 +168,7 @@ export function MobileScreenshot({
     })
     const onDown = (e: PointerEvent) => {
       if (openRef.current || busyRef.current) return
+      void preloadScreenshot().catch(() => {})
       detector.onPointerDown({
         x: e.clientX,
         y: e.clientY,
@@ -153,8 +235,20 @@ export function MobileScreenshot({
 
   const onStageDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary) return
+    const el = stageRef.current
     const pt = toNormalized(e.clientX, e.clientY)
-    if (!pt) return
+    if (!el || !pt) return
+    if (mode === 'crop') {
+      const rect = el.getBoundingClientRect()
+      const handle = cropHandleAt(pt, cropRectRef.current, rect.width, rect.height)
+      if (!handle) return
+      const next: CropDrag = { pointerId: e.pointerId, handle, startX: pt.x, startY: pt.y, startCrop: cropRectRef.current }
+      cropDragRef.current = next
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+      } catch {}
+      return
+    }
     const next: DraftDrag = { pointerId: e.pointerId, startX: pt.x, startY: pt.y, endX: pt.x, endY: pt.y }
     draftRef.current = next
     setDraft(next)
@@ -164,24 +258,44 @@ export function MobileScreenshot({
   }
 
   const onStageMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const cur = draftRef.current
-    if (!cur || cur.pointerId !== e.pointerId) return
     const pt = toNormalized(e.clientX, e.clientY)
     if (!pt) return
+    if (mode === 'crop') {
+      const cur = cropDragRef.current
+      if (!cur || cur.pointerId !== e.pointerId) return
+      const next = applyCropDrag(cur.startCrop, cur.handle, { x: cur.startX, y: cur.startY }, pt)
+      cropRectRef.current = next
+      setCropRect(next)
+      return
+    }
+    const cur = draftRef.current
+    if (!cur || cur.pointerId !== e.pointerId) return
     const next: DraftDrag = { ...cur, endX: pt.x, endY: pt.y }
     draftRef.current = next
     setDraft(next)
   }
 
   const onStageUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const pt = toNormalized(e.clientX, e.clientY)
+    if (mode === 'crop') {
+      const cur = cropDragRef.current
+      if (!cur || cur.pointerId !== e.pointerId) return
+      cropDragRef.current = null
+      if (pt) {
+        const next = applyCropDrag(cur.startCrop, cur.handle, { x: cur.startX, y: cur.startY }, pt)
+        cropRectRef.current = next
+        setCropRect(next)
+      }
+      return
+    }
     const cur = draftRef.current
     if (!cur || cur.pointerId !== e.pointerId) return
-    const pt = toNormalized(e.clientX, e.clientY)
     const endX = pt ? pt.x : cur.endX
     const endY = pt ? pt.y : cur.endY
     draftRef.current = null
     setDraft(null)
-    const box = normalizeRect(cur.startX, cur.startY, endX, endY, color)
+    const raw = normalizeRect(cur.startX, cur.startY, endX, endY, color)
+    const box = raw ? clampBoxToCrop(raw, cropRectRef.current) : null
     if (box) setBoxes((prev) => [...prev, box])
   }
 
@@ -189,7 +303,7 @@ export function MobileScreenshot({
     if (!shot || saving) return
     setSaving(true)
     try {
-      const file = await render(shot.canvas, boxes)
+      const file = await render(shot.canvas, boxes, cropRect)
       const res = addToShelf([file])
       if (res.tooBig.length > 0) {
         notify(
@@ -209,6 +323,7 @@ export function MobileScreenshot({
         )
       } else {
         notify('info', t('已將截圖放進檔案暫存區'))
+        if (res.added > 0) window.dispatchEvent(new Event('am:shelf-open'))
         setShot(null)
       }
     } catch {
@@ -230,12 +345,30 @@ export function MobileScreenshot({
 
   if (!shot) return null
 
-  const draftBox = draft
-    ? normalizeRect(draft.startX, draft.startY, draft.endX, draft.endY, color)
-    : null
+  const rawDraft = draft ? normalizeRect(draft.startX, draft.startY, draft.endX, draft.endY, color) : null
+  const draftBox = rawDraft ? clampBoxToCrop(rawDraft, cropRect) : null
+
+  const cropRight = cropRect.x + cropRect.w
+  const cropBottom = cropRect.y + cropRect.h
+  const isFullCrop = cropRect.x === 0 && cropRect.y === 0 && cropRect.w === 1 && cropRect.h === 1
+
+  const handles: { id: CropHandle; className: string; style: Record<string, string> }[] =
+    mode !== 'crop' && isFullCrop
+      ? []
+    : [
+        { id: 'nw', className: 'mshot-handle nw', style: { left: `${cropRect.x * 100}%`, top: `${cropRect.y * 100}%` } },
+        { id: 'n', className: 'mshot-handle n', style: { left: `${(cropRect.x + cropRect.w / 2) * 100}%`, top: `${cropRect.y * 100}%` } },
+        { id: 'ne', className: 'mshot-handle ne', style: { left: `${cropRight * 100}%`, top: `${cropRect.y * 100}%` } },
+        { id: 'e', className: 'mshot-handle e', style: { left: `${cropRight * 100}%`, top: `${(cropRect.y + cropRect.h / 2) * 100}%` } },
+        { id: 'se', className: 'mshot-handle se', style: { left: `${cropRight * 100}%`, top: `${cropBottom * 100}%` } },
+        { id: 's', className: 'mshot-handle s', style: { left: `${(cropRect.x + cropRect.w / 2) * 100}%`, top: `${cropBottom * 100}%` } },
+        { id: 'sw', className: 'mshot-handle sw', style: { left: `${cropRect.x * 100}%`, top: `${cropBottom * 100}%` } },
+        { id: 'w', className: 'mshot-handle w', style: { left: `${cropRect.x * 100}%`, top: `${(cropRect.y + cropRect.h / 2) * 100}%` } },
+      ]
 
   return (
     <div
+      ref={overlayRef}
       className="mshot-overlay"
       data-screenshot-overlay="1"
       role="dialog"
@@ -243,24 +376,13 @@ export function MobileScreenshot({
       aria-label={t('螢幕截圖標記')}
     >
       <div className="mshot-top">
+        <button type="button" className="mshot-btn" onClick={() => setShot(null)} disabled={saving}>
+          {t('取消')}
+        </button>
         <span className="mshot-hint">{t('拖曳畫面畫框標記')}</span>
-        <div className="mshot-colors" role="radiogroup" aria-label={t('框線顏色')}>
-          {COLOR_VALUES.map((c) => {
-            const label = c === '#ff3b30' ? t('紅色框線') : c === '#ffcc00' ? t('黃色框線') : t('藍色框線')
-            return (
-              <button
-                key={c}
-                type="button"
-                className={`mshot-color${color === c ? ' active' : ''}`}
-                style={{ background: c }}
-                aria-label={label}
-                aria-checked={color === c}
-                role="radio"
-                onClick={() => setColor(c)}
-              />
-            )
-          })}
-        </div>
+        <button type="button" className="mshot-btn primary" onClick={() => void onSave()} disabled={saving}>
+          {saving ? t('處理中…') : t('放進暫存區')}
+        </button>
       </div>
 
       <div className="mshot-canvas-wrap">
@@ -272,10 +394,50 @@ export function MobileScreenshot({
           onPointerUp={onStageUp}
           onPointerCancel={() => {
             draftRef.current = null
+            cropDragRef.current = null
             setDraft(null)
           }}
         >
-          <img className="mshot-img" src={shot.previewUrl} alt={t('截圖預覽')} draggable={false} />
+          <canvas
+            ref={previewRef}
+            className="mshot-img"
+            width={shot.canvas.width}
+            height={shot.canvas.height}
+            aria-label={t('截圖預覽')}
+          />
+          {!isFullCrop ? (
+            <>
+              <div className="mshot-scrim" style={{ left: 0, top: 0, width: '100%', height: `${cropRect.y * 100}%` }} />
+              <div
+                className="mshot-scrim"
+                style={{ left: 0, top: `${cropBottom * 100}%`, width: '100%', height: `${(1 - cropBottom) * 100}%` }}
+              />
+              <div
+                className="mshot-scrim"
+                style={{ left: 0, top: `${cropRect.y * 100}%`, width: `${cropRect.x * 100}%`, height: `${cropRect.h * 100}%` }}
+              />
+              <div
+                className="mshot-scrim"
+                style={{ left: `${cropRight * 100}%`, top: `${cropRect.y * 100}%`, width: `${(1 - cropRight) * 100}%`, height: `${cropRect.h * 100}%` }}
+              />
+              <div
+                className="mshot-crop-frame"
+                style={{
+                  left: `${cropRect.x * 100}%`,
+                  top: `${cropRect.y * 100}%`,
+                  width: `${cropRect.w * 100}%`,
+                  height: `${cropRect.h * 100}%`,
+                }}
+              />
+              {handles.map((h) => (
+                <div key={h.id} className={h.className} data-crop-handle={h.id} style={h.style} aria-hidden="true" />
+              ))}
+            </>
+          ) : mode === 'crop' ? (
+            handles.map((h) => (
+              <div key={h.id} className={h.className} data-crop-handle={h.id} style={h.style} aria-hidden="true" />
+            ))
+          ) : null}
           <svg className="mshot-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             {boxes.map((b, i) => (
               <rect
@@ -303,30 +465,77 @@ export function MobileScreenshot({
       </div>
 
       <div className="mshot-bar">
-        <button type="button" className="mshot-btn" onClick={() => setShot(null)} disabled={saving}>
-          {t('取消')}
-        </button>
-        <div className="mshot-bar-mid">
+        <div className="mshot-modes" role="group" aria-label={t('螢幕截圖標記')}>
           <button
             type="button"
-            className="mshot-btn"
-            disabled={boxes.length === 0 || saving}
-            onClick={() => setBoxes((prev) => prev.slice(0, -1))}
+            className={`mshot-btn mshot-mode${mode === 'box' ? ' active' : ''}`}
+            aria-pressed={mode === 'box'}
+            onClick={() => setMode('box')}
+            disabled={saving}
           >
-            {t('復原')}
+            {t('畫框')}
           </button>
           <button
             type="button"
-            className="mshot-btn"
-            disabled={boxes.length === 0 || saving}
-            onClick={() => setBoxes([])}
+            className={`mshot-btn mshot-mode${mode === 'crop' ? ' active' : ''}`}
+            aria-pressed={mode === 'crop'}
+            onClick={() => setMode('crop')}
+            disabled={saving}
           >
-            {t('清除')}
+            {t('裁切')}
           </button>
         </div>
-        <button type="button" className="mshot-btn primary" onClick={() => void onSave()} disabled={saving}>
-          {saving ? t('處理中…') : t('放進暫存區')}
-        </button>
+        {mode === 'box' ? (
+          <>
+            <div className="mshot-colors" role="radiogroup" aria-label={t('框線顏色')}>
+              {COLOR_VALUES.map((c) => {
+                const label = c === '#ff3b30' ? t('紅色框線') : c === '#ffcc00' ? t('黃色框線') : t('藍色框線')
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`mshot-color${color === c ? ' active' : ''}`}
+                    style={{ background: c }}
+                    aria-label={label}
+                    aria-checked={color === c}
+                    role="radio"
+                    onClick={() => setColor(c)}
+                  />
+                )
+              })}
+            </div>
+            <div className="mshot-bar-mid">
+              <button
+                type="button"
+                className="mshot-btn"
+                disabled={boxes.length === 0 || saving}
+                onClick={() => setBoxes((prev) => prev.slice(0, -1))}
+              >
+                {t('復原')}
+              </button>
+              <button
+                type="button"
+                className="mshot-btn"
+                disabled={boxes.length === 0 || saving}
+                onClick={() => setBoxes([])}
+              >
+                {t('清除')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="mshot-btn"
+            disabled={saving || isFullCrop}
+            onClick={() => {
+              cropRectRef.current = FULL_CROP
+              setCropRect(FULL_CROP)
+            }}
+          >
+            {t('重設裁切')}
+          </button>
+        )}
       </div>
     </div>
   )

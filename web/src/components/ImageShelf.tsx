@@ -169,8 +169,13 @@ export function ImageShelf() {
 
   useEffect(() => {
     const onCollapse = () => setOpenPersisted(false)
+    const onOpen = () => setOpenPersisted(true)
     window.addEventListener('am:shelf-collapse', onCollapse)
-    return () => window.removeEventListener('am:shelf-collapse', onCollapse)
+    window.addEventListener('am:shelf-open', onOpen)
+    return () => {
+      window.removeEventListener('am:shelf-collapse', onCollapse)
+      window.removeEventListener('am:shelf-open', onOpen)
+    }
   }, [])
 
   const take = (files: File[]) => {
@@ -189,7 +194,7 @@ export function ImageShelf() {
   return (
     <aside
       ref={shelfRef}
-      className={`shelf${open ? ' open' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
+      className={`shelf${open ? ' open' : ''}${count > 0 ? ' has-items' : ''}${drop.over ? ' dropping' : ''}${!open && fileDrag ? ' armed' : ''}`}
       aria-label={t("檔案暫存區")}
       onPaste={(e) => {
         const imgs = Array.from(e.clipboardData?.files ?? [])

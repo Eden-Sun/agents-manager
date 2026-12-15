@@ -1752,7 +1752,7 @@ button.pane-toggle:hover:not(:disabled) {
 }
 
 @media (width <= 640px) {
-  .app > .shelf {
+  .app > .shelf:not(.has-items) {
     display: none;
   }
 }

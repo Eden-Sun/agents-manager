@@ -1,11 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  FULL_CROP,
+  MIN_CROP,
+  applyCropDrag,
+  clampBoxToCrop,
+  clampCrop,
   createQuadTapDetector,
+  cropSourceRect,
   isIgnoredTapTarget,
   normalizeRect,
+  pickBackgroundColor,
+  renderAnnotatedScreenshot,
   screenshotFileName,
 } from './mobileScreenshot'
+import type { CropRect } from './mobileScreenshot'
 
 test('double-tap triggers on 2 rapid taps within window and radius, 1 tap does not', () => {
   let now = 1000
@@ -92,7 +101,124 @@ test('normalizeRect clamps and rejects tiny boxes', () => {
   assert.equal(box.color, '#ffcc00')
 })
 
-test('screenshotFileName formats timestamped PNG name', () => {
+test('screenshotFileName formats timestamped JPG name', () => {
   const name = screenshotFileName(new Date(2026, 11, 15, 9, 5, 3))
-  assert.equal(name, 'screenshot-20261215-090503.png')
+  assert.equal(name, 'screenshot-20261215-090503.jpg')
+})
+
+test('applyCropDrag handles corners, edges and move with clamping', () => {
+  const start = { x: 0, y: 0 }
+
+  const nw = applyCropDrag(FULL_CROP, 'nw', start, { x: 0.2, y: 0.25 })
+  assert.equal(Math.round(nw.x * 100), 20)
+  assert.equal(Math.round(nw.y * 100), 25)
+  assert.equal(Math.round(nw.w * 100), 80)
+  assert.equal(Math.round(nw.h * 100), 75)
+
+  const se = applyCropDrag(FULL_CROP, 'se', { x: 1, y: 1 }, { x: 0.6, y: 0.5 })
+  assert.equal(Math.round(se.w * 100), 60)
+  assert.equal(Math.round(se.h * 100), 50)
+
+  const e = applyCropDrag({ x: 0.1, y: 0.1, w: 0.5, h: 0.4 }, 'e', { x: 0.6, y: 0.3 }, { x: 0.4, y: 0.3 })
+  assert.equal(Math.round(e.w * 100), 30)
+  assert.equal(e.y, 0.1)
+
+  const n = applyCropDrag({ x: 0.1, y: 0.1, w: 0.5, h: 0.4 }, 'n', { x: 0.3, y: 0.1 }, { x: 0.3, y: 0.3 })
+  assert.equal(Math.round(n.y * 100), 30)
+  assert.equal(Math.round(n.h * 100), 20)
+
+  const move = applyCropDrag({ x: 0.1, y: 0.1, w: 0.5, h: 0.4 }, 'move', { x: 0.3, y: 0.3 }, { x: 0.9, y: 0.9 })
+  assert.equal(Math.round(move.x * 100), 50)
+  assert.equal(Math.round(move.y * 100), 60)
+
+  const clamped = applyCropDrag(FULL_CROP, 'nw', start, { x: 2, y: 2 })
+  assert.ok(clamped.w >= MIN_CROP - 1e-9)
+  assert.ok(clamped.h >= MIN_CROP - 1e-9)
+  assert.ok(clamped.x + clamped.w <= 1 + 1e-9)
+
+  const neg = applyCropDrag(FULL_CROP, 'se', { x: 1, y: 1 }, { x: -1, y: -1 })
+  assert.ok(neg.w >= MIN_CROP - 1e-9)
+  assert.ok(neg.x >= 0 && neg.y >= 0)
+})
+
+test('clampCrop enforces minimum size and bounds', () => {
+  const c = clampCrop({ x: 0.95, y: -0.5, w: 0.01, h: 2 })
+  assert.ok(c.w >= MIN_CROP)
+  assert.equal(c.h, 1)
+  assert.equal(c.y, 0)
+  assert.ok(c.x + c.w <= 1 + 1e-9)
+})
+
+test('clampBoxToCrop intersects box with crop rect', () => {
+  const crop: CropRect = { x: 0.2, y: 0.2, w: 0.5, h: 0.5 }
+  const box = clampBoxToCrop({ x: 0, y: 0, w: 0.5, h: 0.5, color: '#ff3b30' }, crop)!
+  assert.equal(Math.round(box.x * 100), 20)
+  assert.equal(Math.round(box.w * 100), 30)
+  assert.equal(clampBoxToCrop({ x: 0, y: 0, w: 0.1, h: 0.1, color: '#fff' }, crop), null)
+})
+
+test('cropSourceRect maps normalized crop to source pixels', () => {
+  const r = cropSourceRect(390, 844, { x: 0.25, y: 0.5, w: 0.5, h: 0.25 })
+  assert.equal(r.sx, 98)
+  assert.equal(r.sy, 422)
+  assert.equal(r.sw, 195)
+  assert.equal(r.sh, 211)
+})
+
+test('pickBackgroundColor skips transparent and falls back by theme', () => {
+  assert.equal(pickBackgroundColor(['rgba(0, 0, 0, 0)', 'rgb(250, 250, 250)'], true), 'rgb(250, 250, 250)')
+  assert.equal(pickBackgroundColor(['rgba(0, 0, 0, 0)'], true), '#ffffff')
+  assert.equal(pickBackgroundColor(['', 'transparent'], true), '#ffffff')
+  assert.equal(pickBackgroundColor(['rgba(0, 0, 0, 0)'], false), '#111111')
+  assert.equal(pickBackgroundColor(['#123456'], false), '#123456')
+})
+
+test('renderAnnotatedScreenshot crops, shifts boxes and encodes jpeg', async () => {
+  const calls: { draw: unknown[][]; rects: number[][]; fill: number[]; mime: string; quality?: number } = { draw: [], rects: [], fill: [], mime: '' }
+  const fakeCtx = {
+    drawImage: (...args: unknown[]) => calls.draw.push(args),
+    fillRect: (...args: number[]) => calls.fill.push(...args),
+    fillStyle: '',
+    save: () => {},
+    restore: () => {},
+    strokeRect: (...args: number[]) => calls.rects.push(args),
+    lineWidth: 0,
+    strokeStyle: '',
+    shadowColor: '',
+    shadowBlur: 0,
+  }
+  const realDoc = globalThis.document
+  ;(globalThis as unknown as { document: unknown }).document = {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => fakeCtx,
+      toBlob: (cb: (b: Blob | null) => void, mime: string, quality?: number) => {
+        calls.mime = mime
+        calls.quality = quality
+        cb(new Blob(['x'], { type: mime }))
+      },
+    }),
+  }
+  try {
+    const source = { width: 400, height: 800 } as HTMLCanvasElement
+    const file = await renderAnnotatedScreenshot(
+      source,
+      [{ x: 0.3, y: 0.6, w: 0.2, h: 0.1, color: '#ff3b30' }],
+      { x: 0.25, y: 0.5, w: 0.5, h: 0.25 },
+    )
+    assert.equal(file.type, 'image/jpeg')
+    assert.match(file.name, /^screenshot-\d{8}-\d{6}\.jpg$/)
+    assert.equal(calls.mime, 'image/jpeg')
+    assert.equal(calls.quality, 0.9)
+    assert.deepEqual(calls.fill, [0, 0, 200, 200])
+    assert.deepEqual(calls.draw[0].slice(1), [100, 400, 200, 200, 0, 0, 200, 200])
+    assert.equal(calls.rects.length, 1)
+    assert.equal(calls.rects[0][0], 20)
+    assert.equal(calls.rects[0][1], 80)
+    assert.equal(calls.rects[0][2], 80)
+    assert.equal(calls.rects[0][3], 80)
+  } finally {
+    ;(globalThis as unknown as { document: unknown }).document = realDoc
+  }
 })
