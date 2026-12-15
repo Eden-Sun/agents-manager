@@ -1491,6 +1491,12 @@
   width: max-content;
 }
 
+@media (width > 640px) {
+  .main-head .quota-hp.agy {
+    flex: 0 1 auto;
+  }
+}
+
 .quota-hp.agy .quota-pool-card .quota-pool-rail {
   --half: 4.5px;
   --pool-gap: 3px;
