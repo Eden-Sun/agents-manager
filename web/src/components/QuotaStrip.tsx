@@ -15,7 +15,7 @@ import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, 
 import { useT } from '../lib/i18n'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
-import { isQuotaExhausted, quotaEntryKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
+import { claudePoolWeeklyRemainingOf, isQuotaExhausted, quotaEntryKey, quotaPoolKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
 import { applyQuotaOrder, movedQuotaOrder, setQuotaOrder, useQuotaOrder } from '../lib/quotaOrder'
 import { quotaBaseKey, weeklyOnlyKind } from '../store/quotaLookup'
 import { ApiBalanceGroup } from './ApiBalanceGroup'
@@ -570,6 +570,7 @@ function Gauge({
     : t('查詢中…')
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const exhaustedMap = useExhaustedQuota()
+  const cPoolExhausted = entry.kind === 'agy' && isQuotaExhausted(exhaustedMap, quotaPoolKey(quotaEntryKey(host, entry.kind, entry.identity), 'c'))
   const ageHint = q && readingOverPeriod(entry.kind, q.updated_at, now) ? shortAge(q.updated_at, now) : ''
   let windows: WindowBar[]
   if (compact && seven !== null) {
@@ -584,17 +585,17 @@ function Gauge({
     if (argon !== null && (q?.argon_weekly?.low || q?.argon_weekly?.critical)) {
       rivals.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
     }
-    if (pool && !pool.notStarted && (pool.window?.low || pool.window?.critical)) {
+    if (pool && !cPoolExhausted && !pool.notStarted && (pool.window?.low || pool.window?.critical)) {
       rivals.push(poolBar('C', pool, q?.updated_at))
     }
     windows = [rivals.reduce((best, w) => (moreUrgent(w, best) ? w : best), shown)]
-  } else if (compact && seven === null && (five !== null || fable !== null || argon !== null || pool !== null)) {
+  } else if (compact && seven === null && (five !== null || fable !== null || argon !== null || (pool !== null && !cPoolExhausted))) {
     const cands: WindowBar[] = []
     if (five !== null) cands.push(windowBar('5h', five, q?.five_hour, q?.updated_at))
     if (fable !== null) cands.push(windowBar('F', fable, q?.fable, q?.updated_at))
     if (argon !== null) cands.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
-    if (pool) cands.push(poolBar('C', pool, q?.updated_at))
-    windows = [cands.reduce((best, w) => (moreUrgent(w, best) ? w : best))]
+    if (pool && !cPoolExhausted) cands.push(poolBar('C', pool, q?.updated_at))
+    windows = cands.length ? [cands.reduce((best, w) => (moreUrgent(w, best) ? w : best))] : []
   } else if (noReading) {
     windows = []
   } else {
@@ -618,7 +619,7 @@ function Gauge({
     if (argon !== null) {
       windows.push(windowBar('Ar', argon, q?.argon_weekly, q?.updated_at))
     }
-    if (pool) {
+    if (pool && !cPoolExhausted) {
       windows.push(poolBar('C', pool, q?.updated_at))
     }
   }
@@ -640,6 +641,7 @@ function Gauge({
         <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={rowTitle}>
           {soon ?? windowText(w.name, t)}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
+          {w.pool && w.name === 'C' && entry.kind === 'agy' ? <PoolExhaustedStripToggle entry={entry} host={host} /> : null}
         </span>
         {w.pool ? (
           <PoolBar pool={w.pool} now={now} hit={hit} sm />
@@ -816,18 +818,24 @@ function Gauge({
   )
 }
 
-function ExhaustedToggle({ on, label: name, onToggle }: { on: boolean; label: string; onToggle: () => void }) {
+function ExhaustedToggle({ on, label: name, onToggle, cPool = false }: { on: boolean; label: string; onToggle: () => void; cPool?: boolean }) {
   const t = useT()
   return (
     <span className="quota-disable">
       <input
         type="checkbox"
-        aria-label={on ? t('解除 {name} 的已用盡', { name }) : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 增加後自動展開）', { name })}
+        aria-label={
+          on
+            ? t('解除 {name} 的已用盡', { name })
+            : cPool
+              ? t('標記 {name} 已用盡（C 池從額度列隱藏，7d 增加後自動重新顯示）', { name })
+              : t('標記 {name} 已用盡（縮成小符號貼到最右邊，7d 增加後自動展開）', { name })
+        }
         checked={on}
         onChange={onToggle}
       />
       <span className="quota-disable-note" aria-hidden="true">
-        {on ? t('已用盡') : t('標記已用盡')}
+        {on ? (cPool ? t('C 已用盡') : t('已用盡')) : cPool ? t('標記 C 已用盡') : t('標記已用盡')}
       </span>
     </span>
   )
@@ -855,6 +863,30 @@ function StripExhaustedToggle({ entry, host }: { entry: QuotaEntry; host: string
         }
         checked={exhausted}
         onChange={() => setQuotaExhausted(key, !exhausted, exhausted ? null : weeklyRemainingOf(q))}
+      />
+    </label>
+  )
+}
+
+function PoolExhaustedStripToggle({ entry, host }: { entry: QuotaEntry; host: string }) {
+  const t = useT()
+  const q = useEntryQuota(entry)
+  const exhaustedMap = useExhaustedQuota()
+  const key = quotaPoolKey(quotaEntryKey(host, entry.kind, entry.identity), 'c')
+  const exhausted = isQuotaExhausted(exhaustedMap, key)
+  const name = `${hostLabel(host, t)} · ${entryLabel(entry)} · C`
+  return (
+    <label
+      className={`quota-cell-toggle quota-pool-toggle icon-tip${exhausted ? ' on' : ''}`}
+      data-tip={exhausted ? t('C 已用盡 · 7d 增加後自動重新顯示') : t('標記 C 已用盡（只隱藏 C 池，G 池照常）')}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <input
+        type="checkbox"
+        aria-label={exhausted ? t('解除 {name} 的已用盡', { name }) : t('標記 {name} 已用盡（C 池從額度列隱藏，7d 增加後自動重新顯示）', { name })}
+        checked={exhausted}
+        onClick={(e) => e.stopPropagation()}
+        onChange={() => setQuotaExhausted(key, !exhausted, exhausted ? null : claudePoolWeeklyRemainingOf(q))}
       />
     </label>
   )
@@ -1062,6 +1094,7 @@ function PopPool({
   hit,
   title,
   updatedAt,
+  exhausted = false,
 }: {
   icon: string
   label: string
@@ -1070,11 +1103,12 @@ function PopPool({
   hit: boolean
   title: string
   updatedAt?: string | null
+  exhausted?: boolean
 }) {
   const t = useT()
   if (pool.notStarted) {
     return (
-      <div className="quota-pop-line quota-pool-line" title={title}>
+      <div className={`quota-pop-line quota-pool-line${exhausted ? ' pool-exhausted' : ''}`} title={title}>
         <span className="quota-win">
           <span className="quota-ico" aria-hidden="true">
             {icon}
@@ -1096,7 +1130,7 @@ function PopPool({
   if (pool.five) rows.push({ tag: '5h', p: pool.five })
   if (pool.week) rows.push({ tag: '7d', p: pool.week })
   return (
-    <div className="quota-pool-group" title={title}>
+    <div className={`quota-pool-group${exhausted ? ' pool-exhausted' : ''}`} title={title}>
       {rows.map(({ tag, p }, i) => {
         const w = p.window
         const left = msUntil(w.resets_at, now)
@@ -1213,6 +1247,9 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
   const key = quotaEntryKey(host, entry.kind, entry.identity)
   const exhausted = isQuotaExhausted(exhaustedMap, key)
   const toggle = () => setQuotaExhausted(key, !exhausted, exhausted ? null : weeklyRemainingOf(q))
+  const cKey = quotaPoolKey(key, 'c')
+  const cExhausted = entry.kind === 'agy' && isQuotaExhausted(exhaustedMap, cKey)
+  const cToggle = () => setQuotaExhausted(cKey, !cExhausted, cExhausted ? null : claudePoolWeeklyRemainingOf(q))
 
   return (
     <div
@@ -1239,6 +1276,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
           </button>
         </span>
         <ExhaustedToggle on={exhausted} label={entryLabel(entry)} onToggle={toggle} />
+        {entry.kind === 'agy' && pool ? <ExhaustedToggle on={cExhausted} label="C" onToggle={cToggle} cPool /> : null}
       </div>
       {staleNote ? <p className="quota-stale-note">{t('{note}，新的探測回來後會更新', { note: staleNote })}</p> : null}
       {!supported ? (
@@ -1309,6 +1347,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
                 now={now}
                 hit={Boolean(q?.limit_hit)}
                 updatedAt={q?.updated_at}
+                exhausted={cExhausted}
                 title={[
                   t('C＝Claude 與 GPT 模型的獨立額度池，不扣 Gemini 額度'),
                   poolLine(t('Claude·GPT 5 小時'), q?.claude_gpt_five_hour, Boolean(q?.limit_hit), t),
@@ -1442,11 +1481,21 @@ export function QuotaStrip({
   useEffect(() => {
     for (const e of ordered) {
       const key = quotaEntryKey(host, e.kind, e.identity)
-      if (!(key in exhaustedMap)) continue
-      const baseline = exhaustedMap[key] ?? null
-      const weekly = weeklyRemainingOf(quota[e.fullKey])
-      if (baseline === null && weekly !== null) setQuotaExhausted(key, true, weekly)
-      else if (weeklyIncreased(baseline, weekly)) setQuotaExhausted(key, false, null)
+      if (key in exhaustedMap) {
+        const baseline = exhaustedMap[key] ?? null
+        const weekly = weeklyRemainingOf(quota[e.fullKey])
+        if (baseline === null && weekly !== null) setQuotaExhausted(key, true, weekly)
+        else if (weeklyIncreased(baseline, weekly)) setQuotaExhausted(key, false, null)
+      }
+      if (e.kind === 'agy') {
+        const cKey = quotaPoolKey(key, 'c')
+        if (cKey in exhaustedMap) {
+          const cBaseline = exhaustedMap[cKey] ?? null
+          const cWeekly = claudePoolWeeklyRemainingOf(quota[e.fullKey])
+          if (cBaseline === null && cWeekly !== null) setQuotaExhausted(cKey, true, cWeekly)
+          else if (weeklyIncreased(cBaseline, cWeekly)) setQuotaExhausted(cKey, false, null)
+        }
+      }
     }
   }, [ordered, exhaustedMap, quota, host])
 

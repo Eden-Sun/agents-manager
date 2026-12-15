@@ -1454,6 +1454,9 @@
 }
 
 .quota-hp.agy .quota-pool-card .quota-window-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   grid-area: name;
   overflow: hidden;
   font-size: 9px;
@@ -1530,4 +1533,22 @@
     margin: 0;
     outline-offset: -1px;
   }
+}
+
+.quota-hp.agy .quota-pool-toggle {
+  margin-left: auto;
+  cursor: pointer;
+}
+
+.quota-hp.agy .quota-pool-toggle input {
+  width: 11px;
+  height: 11px;
+}
+
+.quota-pop .pool-exhausted {
+  opacity: 0.55;
+}
+
+.quota-pop .pool-exhausted .quota-pool-lead {
+  text-decoration: line-through;
 }

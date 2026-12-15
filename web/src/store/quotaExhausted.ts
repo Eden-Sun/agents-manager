@@ -16,6 +16,15 @@ export function weeklyRemainingOf(q: KindQuota | null | undefined): number | nul
   return w ? leftPct(w.used_pct) : null
 }
 
+export function quotaPoolKey(baseKey: string, pool: string): string {
+  return `${baseKey}:${pool}`
+}
+
+export function claudePoolWeeklyRemainingOf(q: KindQuota | null | undefined): number | null {
+  const w = q?.claude_gpt_weekly
+  return w ? leftPct(w.used_pct) : null
+}
+
 function load(): Record<string, number | null> {
   try {
     const raw = localStorage.getItem(QUOTA_EXHAUSTED_KEY)
