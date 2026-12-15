@@ -401,7 +401,11 @@ escape_ere() {
     printf '%s' "$1" | sed 's/[][(){}.+*?^$|\\]/\\&/g'
 }
 daemon_pid_pattern() {
-    local pat='^\./target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
+    local suffix='target/release/agents-managerd( serve|-go( .*)?| --live( .*)?)$'
+    local pat="^\./${suffix}"
+    if [ -n "${AGM_REPO:-}" ]; then
+        pat="${pat}|^$(escape_ere "${AGM_REPO}")/${suffix}"
+    fi
     if [ -n "${AM_GO_BIN:-}" ]; then
         pat="${pat}|^$(escape_ere "${AM_GO_BIN}")( .*)?$"
     fi
@@ -1420,4 +1424,4 @@ else
     log "ERROR: 部署成功但寫入 daemon-update.built 失敗；新 binary 已通過驗證並在線，DB 備份保留在 $DBB"
 fi
 [ "$RELEASE_FAILED" = 0 ] || { log "EXIT 8: 換版成功，但 restart 窗口沒有交還成功（見上面的 rc）"; exit 8; }
-[ "$BUILT_WRITE_FAILED" = 0 ] || { log "EXIT 11: 新 binary 健康在線，但部署 sha 標記沒有更新"; exit 11; }
+[ "$BUILT_WRITE_FAILED" = 0 ] || { log "EXIT 13: 新 binary 健康在線，但部署 sha 標記沒有更新"; exit 13; }

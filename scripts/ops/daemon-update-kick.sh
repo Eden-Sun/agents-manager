@@ -591,7 +591,7 @@ case "$SWAP_RC" in
     rm -f "$BUILD_MARK"
     now_fail "rc=10"
     ;;
-  11)
+  13)
     decide deploying "新 binary ${SHORT} 已驗證並在線，部署 sha 標記寫入失敗（kick 會修復）" "" "" "$TARGET"
     if write_built_marker "$SHORT"; then
       log "daemon-swap 的部署 sha 標記失敗，kick 已修復為 ${SHORT}"
