@@ -13,6 +13,7 @@ DELETE /api/quota/reset-credit/snooze access=user child=refused group=quota bot=
 DELETE /api/schedules/{id} access=user child=refused group=schedules bot=user_only
 GET /api/attachments/{id} access=user+proxied_bot child=refused group=misc bot=user_only
 GET /api/bots/update-restart access=user child=refused bot=user_only
+GET /api/bots/{id}/answer-prompt access=user+bot child=to_rust group=core bot=manager_answer
 GET /api/bots/{id}/api-usage access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/api_fresh_target access=user child=refused group=core bot=user_only
 GET /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules bot=user_only
@@ -69,6 +70,7 @@ GET /api/models access=user+bot child=to_rust group=misc-reads
 GET /api/muse-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/openai-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/openai-api/settings access=user child=to_rust group=ai-api bot=user_only
+GET /api/outbox-ticket/{ticket}/{name} access=self child=refused group=outbox bot=user_only
 GET /api/panes access=user+live_service child=refused bot=user_only
 GET /api/projects/{id}/deleted-bots access=user child=refused bot=user_only
 GET /api/projects/{id}/git access=user+bot child=served group=projgit
@@ -128,6 +130,7 @@ PATCH /api/schedules/{id} access=user child=refused group=schedules bot=user_onl
 POST /api/bots/restart-idle access=user+bot child=refused group=hostchain bot=user_or_agm
 POST /api/bots/update-restart access=user child=refused group=cclass bot=user_only
 POST /api/bots/{id}/abort access=user+bot child=refused group=core bot=user_or_agm
+POST /api/bots/{id}/answer-prompt access=user+bot child=refused group=core bot=manager_answer
 POST /api/bots/{id}/api-session/retire access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/attachments access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/base-snapshot/build access=user+bot child=refused group=schedules bot=user_only
@@ -140,6 +143,7 @@ POST /api/bots/{id}/keys access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/login access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/low-priority access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/member access=user+bot child=refused group=core
+POST /api/bots/{id}/outbox/ticket access=user child=refused group=outbox bot=user_only
 POST /api/bots/{id}/pane/move-to-tab access=user+bot child=refused group=bot-ops bot=user_or_agm
 POST /api/bots/{id}/preview access=user+bot child=refused group=preview bot=user_or_agm
 POST /api/bots/{id}/preview/ticket access=user child=refused group=preview bot=user_only
@@ -196,6 +200,8 @@ POST /api/mem/processes/kill access=user+proxied_bot child=refused group=misc-wr
 POST /api/messages/{id}/speech access=user+proxied_bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate access=user+proxied_bot child=refused group=ai-text bot=user_only
 POST /api/messages/{id}/translate-report access=user+proxied_bot child=refused group=ai-text bot=user_only
+POST /api/meta-proxy/v1/messages access=self child=refused group=ai-api
+POST /api/meta-proxy/v1/messages/count_tokens access=self child=refused group=ai-api
 POST /api/order access=user+bot child=refused group=cclass bot=user_or_agm
 POST /api/pane-authorize access=user+bot child=to_rust group=panes
 POST /api/panes/{id}/adopt access=user child=refused group=panes bot=user_only
@@ -293,7 +299,3 @@ PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_g
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/responder/persona access=user+bot child=refused group=supervisor agm_gated
 PUT /api/voice-output/settings access=user child=refused group=ai-api bot=user_only
-GET /api/bots/{id}/answer-prompt access=user+bot child=to_rust group=core bot=manager_answer
-POST /api/bots/{id}/answer-prompt access=user+bot child=refused group=core bot=manager_answer
-POST /api/meta-proxy/v1/messages access=self child=refused group=ai-api
-POST /api/meta-proxy/v1/messages/count_tokens access=self child=refused group=ai-api

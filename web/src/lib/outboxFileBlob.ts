@@ -2,6 +2,10 @@ import * as api from '../api'
 import type { OutboxFile } from '../api'
 import { splitOutboxName, tryOutboxCopies, type OutboxRow } from './outboxList'
 
+export async function loadOutboxTicketUrl(botId: string, row: OutboxRow): Promise<string> {
+  return tryOutboxCopies(row, (file) => api.outboxFileTicketUrl(file.owner ?? botId, file.name, true))
+}
+
 export async function loadOutboxBlob(botId: string, row: OutboxRow): Promise<{ blob: Blob; name: string }> {
   let used: OutboxFile = row
   const raw = await tryOutboxCopies(row, (file) => {

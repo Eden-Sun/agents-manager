@@ -190,6 +190,18 @@ export function lastSettledTurnKey(turns: Record<string, Pick<Turn, 'id' | 'stat
   return best ? `${best.id}:${best.at}` : ''
 }
 
+export function isPdfFile(name: string): boolean {
+  return /\.pdf$/i.test(name)
+}
+
+export function hasCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+}
+
+export function useOutboxTicketForPdf(name: string): boolean {
+  return isPdfFile(name) && hasCoarsePointer()
+}
+
 export function isPreviewableImage(name: string): boolean {
   return /\.(png|jpe?g|gif|webp)$/i.test(name)
 }

@@ -2,7 +2,7 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import type { OutboxFile } from '../api'
-import { downloadFailure, lastSettledTurnKey, LOAD_FAILED, mergeOutboxFiles, outboxFileKey, readOutbox, relayedOutboxRefs, remainingNow, splitOutboxName, tryOutboxCopies, type OutboxRow } from '../lib/outboxList'
+import { downloadFailure, lastSettledTurnKey, LOAD_FAILED, mergeOutboxFiles, outboxFileKey, readOutbox, relayedOutboxRefs, remainingNow, splitOutboxName, tryOutboxCopies, useOutboxTicketForPdf, type OutboxRow } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
@@ -123,6 +123,7 @@ export function useOutboxFiles() {
       const url = await tryOutboxCopies(row, (file) => {
         attempted = file
         const from = file.owner ?? botId
+        if (mode === 'preview' && useOutboxTicketForPdf(file.name)) return api.outboxFileTicketUrl(from, file.name, true)
         if (mode === 'preview' && isHtmlFile(file.name)) return api.outboxHtmlUrl(from, file.name)
         return api.outboxFileUrl(from, file.name, mode === 'preview')
       }, markMissing)
@@ -173,12 +174,15 @@ export function useOutboxFiles() {
 
     try {
       await transfer(row, 'preview', (url) => {
+        const ticket = url.startsWith('/api/outbox-ticket/')
         try {
-          w.location.href = url
+          if (ticket) w.location.replace(url)
+          else w.location.href = url
         } catch {
           URL.revokeObjectURL(url)
           throw new Error(t('無法導向預覽分頁'))
         }
+        if (ticket) return
         const timer = setInterval(() => {
           try {
             if (!w.closed) return

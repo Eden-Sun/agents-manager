@@ -37,6 +37,8 @@ var botRoutePolicies = []routePolicy{
 	{"GET", "/api/bots/{id}/outbox", policyUserOnly},
 	{"GET", "/api/bots/{id}/outbox/file", policyUserOnly},
 	{"DELETE", "/api/bots/{id}/outbox/file", policyUserOnly},
+	{"POST", "/api/bots/{id}/outbox/ticket", policyUserOnly},
+	{"GET", "/api/outbox-ticket/{ticket}/{name}", policyUserOnly},
 	{"GET", "/api/build-slots", policyUserOnly},
 	{"GET", "/api/changelog", policyUserOnly},
 	{"GET", "/api/changelog/translation", policyUserOnly},

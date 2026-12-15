@@ -148,6 +148,8 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/bots/{id}/outbox` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | DELETE | `/api/bots/{id}/outbox/file` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
+| POST | `/api/bots/{id}/outbox/ticket` | User-only；Bot 與 AGM role 均 → 403 `user_only`；mint 短期 inline ticket（見下「outbox ticket」） |
+| GET | `/api/outbox-ticket/{ticket}/{name}` | 自我認證：ticket 為 HMAC 簽章的短期憑證，URL 不帶 UI token 也可讀；無效／過期 → 403 `invalid_ticket` |
 | GET | `/api/bots/{id}/pending-question` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/preview` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | GET | `/api/bots/{id}/share` | User-only；Bot／Service principal（含 AGM role Bot）→ 403 `user_only` |
@@ -1353,6 +1355,13 @@ bot 或 active Run 不存在 404。
 
 預設 `Content-Disposition: attachment`（檔名走 `filename` + RFC 5987 `filename*`），加 `X-Content-Type-Options: nosniff` 與 `Cache-Control: private, no-store`。`Content-Type` 只認白名單（文字/JSON/CSV/TSV/PNG/JPEG/GIF/WebP/PDF），其餘一律 `application/octet-stream`。只讀，沒有刪除或覆寫的端點。
 帶 `&inline=1` 或 `&inline=true` 時（issue #1866），若副檔名在安全預覽白名單內（PDF、MP4 影片、點陣圖 PNG/JPEG/GIF/WebP、文字 txt/log/md/csv/tsv、JSON），改回 `Content-Disposition: inline` 並額外帶 `Content-Security-Policy: sandbox; default-src 'none'`；非白名單格式或可執行內容（如 SVG、HTML）絕不 inline，仍維持 `attachment`。注意：前端若轉成 `blob:` URL 開啟新分頁，該頁與主畫面同源，伺服器的 CSP sandbox 對它無效，真正的安全防線在於 MIME 白名單（只對應純文字、圖片、MP4 影片、JSON 與 PDF，不對應可執行腳本；issue #1868）；未來若要支援 SVG/HTML 預覽必須另行設計隔離容器，不能直接納入 inline 白名單。
+
+### outbox ticket：`POST /api/bots/{id}/outbox/ticket`、`GET /api/outbox-ticket/{ticket}/{name}`
+
+iOS standalone PWA 下，`navigator.share({files:[pdf]})` 的 LINE Share Extension 不接受 PDF、`blob:` 新分頁的原生 Share 也傳不出檔案。改走真 HTTPS URL：以 `target=_blank` 開 inline ticket URL 進 iOS 原生 PDFKit，底部的 Share 才帶得到原生檔案引用。
+- `POST`（僅 User）body `{"name":"<相對路徑>","inline":true}`，先以與下載相同的 bot／路徑檢查驗證檔案存在（遠端 bot 只驗 bot 與主機可達，實際檔案在 GET 時才以遠端下載驗證）。回 `{"url":"/api/outbox-ticket/<token>/<urlencoded basename>"}`。
+- token 為 daemon 啟動時生成的 32-byte 隨機 HMAC-SHA256 key 簽名（in-memory，不進 DB；daemon 重啟後舊 ticket 失效），payload 含 `{bot_id,name,inline,exp}`，TTL 2 分鐘、TTL 內可重複使用（PDFKit 可能 range／二次 GET）。
+- `GET` 自我認證、不需要 UI token：驗簽章、過期、且 URL 的 basename 必須等於簽名檔名的 basename，不符一律 `403 {"error":"forbidden","reason":"invalid_ticket"}`。通過後以與一般下載相同的串流規則送出（含遠端主機），`inline` 時才回 `Content-Disposition: inline`，MIME 白名單同下載（`.html`/`.svg` 等永不 inline）。
 
 ### `DELETE /api/bots/{id}/outbox/file?path=<相對路徑>`
 

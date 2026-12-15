@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { downloadFailure, fileSize, isPreviewableImage, isPreviewableVideo, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
-import { loadOutboxBlob } from '../lib/outboxFileBlob'
+import { downloadFailure, fileSize, isPreviewableImage, isPreviewableVideo, remainingLabel, remainingNow, splitOutboxName, useOutboxTicketForPdf, type OutboxRow } from '../lib/outboxList'
+import { loadOutboxBlob, loadOutboxTicketUrl } from '../lib/outboxFileBlob'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import { shareOrSave } from '../share/shareImage'
 import { useStore } from '../store/store'
@@ -120,12 +120,33 @@ function PhoneOutboxTrayInner() {
     setPeek(null)
   }
 
-  const shareFile = (f: OutboxRow) => {
+  const shareFile = async (f: OutboxRow) => {
     setSharing(f.key)
-    loadOutboxBlob(botId, f)
-      .then(({ blob, name }) => shareOrSave(blob, name, blob.type))
-      .catch((e) => notify('error', downloadFailure(f.name, e).text))
-      .finally(() => setSharing(null))
+    try {
+      if (useOutboxTicketForPdf(f.name)) {
+        const win = window.open('', '_blank')
+        if (win) {
+          try {
+            win.opener = null
+          } catch {}
+          try {
+            const url = await loadOutboxTicketUrl(botId, f)
+            win.location.replace(url)
+            return
+          } catch {
+            try {
+              win.close()
+            } catch {}
+          }
+        }
+      }
+      const { blob, name } = await loadOutboxBlob(botId, f)
+      await shareOrSave(blob, name, blob.type)
+    } catch (e) {
+      notify('error', downloadFailure(f.name, e).text)
+    } finally {
+      setSharing(null)
+    }
   }
 
   return (

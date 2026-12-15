@@ -400,6 +400,13 @@ export async function outboxFileUrl(botId: string, name: string, inline = false)
   return inline ? utf8PreviewUrl(url) : url
 }
 
+export async function outboxFileTicketUrl(botId: string, name: string, inline = false): Promise<string> {
+  const raw = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/outbox/ticket`, { name, inline })
+  const url = isRec(raw) ? optStr(pick(raw, 'url')) : undefined
+  if (!url) throw new ApiError(0, { error: 'bad_response' }, 'outbox ticket missing url')
+  return url
+}
+
 export async function outboxHtmlUrl(botId: string, name: string): Promise<string> {
   const raw = await outboxFileUrl(botId, name, false)
   try {
