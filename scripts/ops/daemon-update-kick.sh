@@ -261,6 +261,13 @@ NOW_FAIL_MAX=${AGM_NOW_FAIL_MAX:-3}
 drop_now() { rm -f "$NOW_FILE" "$NOW_FAILS"; log "收掉立即部署請求（$1）"; }
 now_fail() {
   [ "$NOW" = 1 ] || return 0
+  if [ "$(uname -s)" = Linux ] && command -v systemctl >/dev/null 2>&1 \
+    && systemctl --user show-environment >/dev/null 2>&1 \
+    && ! systemctl --user is-active --quiet com.agm.daemon-update.timer 2>/dev/null; then
+    alert now_failed "立即部署 ${NOW_SHA} 失敗（${1}），且 com.agm.daemon-update.timer 未啟用不會重試，已收掉請求；細節見 ${DIR}/daemon-swap.log"
+    drop_now "失敗且自動排程未啟用（${1}）"
+    return 0
+  fi
   _nsha=""; _nn=0
   [ -e "$NOW_FAILS" ] && read -r _nsha _nn < "$NOW_FAILS" || true
   case "$_nn" in ''|*[!0-9]*) _nn=0 ;; esac
