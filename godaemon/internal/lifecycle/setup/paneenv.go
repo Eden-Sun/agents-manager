@@ -301,6 +301,9 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 			env["GOMODCACHE"] = filepath.Join(home, "go", "pkg", "mod")
 		}
 	}
+	if kinds.Harness(bot.Kind) == "claude" {
+		env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
+	}
 	return env, nil
 }
 

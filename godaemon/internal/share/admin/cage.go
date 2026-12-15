@@ -112,6 +112,7 @@ func CageEnv(env map[string]any, identityEnv map[string]string, home string) {
 		env[k] = ""
 	}
 	env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
+	env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] = "1"
 }
 
 func RemoteCagePath(remotePath, home string) string {

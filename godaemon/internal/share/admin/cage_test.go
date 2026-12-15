@@ -258,9 +258,9 @@ func asLc(err error, out **ports.LcError) bool {
 }
 
 func TestCageEnvKeepsOnlyTheHookAndBlanksTheRest(t *testing.T) {
-	env := map[string]any{"AM_HOOK_TOKEN": "tok", "AM_OUTBOX": "/o", "OPENAI_API_KEY": "sk-leak", "PATH": "/evil", "AM_AGENT_NAME": "x", "AM_BOT_TOKEN": "secret", "CLAUDECODE": "1"}
+	env := map[string]any{"AM_HOOK_TOKEN": "tok", "AM_OUTBOX": "/o", "OPENAI_API_KEY": "sk-leak", "PATH": "/evil", "AM_AGENT_NAME": "x", "AM_BOT_TOKEN": "secret", "CLAUDECODE": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "0"}
 	CageEnv(env, map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-cc1", "AM_BOT_TOKEN": "id-secret", "PATH": "/id/bin"}, "/home/u")
-	if env["AM_HOOK_TOKEN"] != "tok" || env["AM_OUTBOX"] != "/o" || env["CLAUDECODE"] != "1" || env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] != "1" {
+	if env["AM_HOOK_TOKEN"] != "tok" || env["AM_OUTBOX"] != "/o" || env["CLAUDECODE"] != "1" || env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] != "1" || env["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"] != "1" {
 		t.Fatalf("%v", env)
 	}
 	if env["CLAUDE_CONFIG_DIR"] != "/home/u/.claude-cc1" {

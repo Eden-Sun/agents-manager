@@ -126,6 +126,8 @@ func TestPaneEnvBaseKeys(t *testing.T) {
 	absent(t, env, "AM_EFFORT", "PATH", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "AM_INSTANCE")
 	equal(t, paneEnv(t, h, "agy", localHost, nil)["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
 	absent(t, paneEnv(t, h, "codex", localHost, nil), "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG")
+	forced := paneEnv(t, h, "claude", localHost, func(b *harnessBot) { b.EnvJSON = `{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG":"0"}` })
+	equal(t, forced["CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"], "1")
 	off := paneEnv(t, h, "claude", "box", func(b *harnessBot) { b.EnvJSON = `{"CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION":"false"}` })
 	equal(t, off["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"], "false")
 	absent(t, off, "AM_PORT", "AM_DAEMON_EXE", "AM_CONFIG_PATH", "AM_DATA_DIR")
