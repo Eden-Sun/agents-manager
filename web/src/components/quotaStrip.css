@@ -451,14 +451,14 @@
 }
 
 .quota-pool-rail.sm {
-  --half: 3px;
-  --stem: 1.5px;
-  --dot: 3px;
-  --pool-gap: 1px;
+  --half: 4px;
+  --stem: 2px;
+  --dot: 3.5px;
+  --pool-gap: 2px;
 }
 
 .quota-compact .quota-pool-rail.sm {
-  width: 30px;
+  width: 38px;
 }
 
 @media (width <= 640px) {
@@ -467,7 +467,7 @@
   }
 
   .quota-pool-rail.sm {
-    --pool-gap: 0.75px;
+    --pool-gap: 1.5px;
   }
 }
 
@@ -564,11 +564,11 @@
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  line-height: 0.95;
+  line-height: 0.8;
 }
 
 .quota-pool-nums.stacked .quota-pool-num {
-  font-size: 8px;
+  font-size: 10px;
 }
 
 .quota-pool-num.ok {
@@ -1293,8 +1293,8 @@
   }
 
   .main-head .quota-open.collapsed .quota-bar-wrap {
-    flex: 1 0 24px;
-    min-width: 24px;
+    flex: 1 0 38px;
+    min-width: 38px;
   }
 
   .main-head .quota-open.collapsed .quota-pool-nums {
@@ -1306,8 +1306,8 @@
   }
 
   .main-head .quota-open.collapsed .quota-pool-rail {
-    flex: 1 0 24px;
-    min-width: 24px;
+    flex: 1 0 38px;
+    min-width: 38px;
   }
 
   .main-head .quota-open.collapsed .quota-bars {
