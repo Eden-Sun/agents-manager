@@ -79,3 +79,33 @@ func TestIssue2560OrdinarySlashPromptsKeepTheNormalReplyPath(t *testing.T) {
 	eq(t, scalarString(t, e.store, "SELECT status FROM turns WHERE id=?", out.TurnID), "in_flight")
 	eq(t, strings.Join(e.f.lateProof, ","), out.TurnID)
 }
+
+func TestClaude347RemoteControlWithMessageKeepsTheNormalReplyPath(t *testing.T) {
+	t.Parallel()
+	e := newOrchEnv(t, "claude")
+	e.client.setScreen("❯ \n")
+	e.f.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "not_proven_submitted"}
+	out, err := e.o.Prompt(bg(), "b", "/remote-control hello world", "rc-msg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, out.Delivery, "unknown")
+	eq(t, scalarString(t, e.store, "SELECT status FROM turns WHERE id=?", out.TurnID), "in_flight")
+	eq(t, strings.Join(e.f.lateProof, ","), out.TurnID)
+}
+
+func TestClaude347RemoteControlOffClosesItsTurn(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"claude", "muse-claude"} {
+		e := newOrchEnv(t, kind)
+		e.client.setScreen("❯ \n")
+		e.f.result = delivery.Delivered{Kind: delivery.Unproven, Reason: "not_proven_submitted"}
+		out, err := e.o.Prompt(bg(), "b", "/remote-control off", "rc-off-"+kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eq(t, out.Delivery, "unverified")
+		eq(t, scalarString(t, e.store, "SELECT status FROM turns WHERE id=?", out.TurnID), "completed")
+		eq(t, len(e.f.lateProof), 0, e.f.lateProof)
+	}
+}

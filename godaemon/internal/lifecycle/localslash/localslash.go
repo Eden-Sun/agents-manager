@@ -20,7 +20,7 @@ const (
 )
 
 var claudeLocal = map[string]bool{
-	"remote-control": true, "cost": true, "usage": true, "stats": true, "status": true, "context": true,
+	"cost": true, "usage": true, "stats": true, "status": true, "context": true,
 	"help": true, "doctor": true, "release-notes": true, "config": true, "settings": true, "theme": true,
 	"vim": true, "permissions": true, "mcp": true, "agents": true, "hooks": true, "memory": true,
 	"ide": true, "export": true, "terminal-setup": true, "privacy-settings": true, "output-style": true,
@@ -37,11 +37,20 @@ func Claude(kind, text string) (string, bool) {
 	if strings.ContainsAny(t, "\r\n") {
 		return "", false
 	}
-	rest, ok := strings.CutPrefix(t, "/")
-	if !ok {
+	fields := strings.Fields(t)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
 		return "", false
 	}
-	name, _, _ := strings.Cut(rest, " ")
+	name := fields[0][1:]
+	if name == "remote-control" {
+		if len(fields) == 1 {
+			return "/remote-control", true
+		}
+		if len(fields) == 2 && strings.EqualFold(fields[1], "off") {
+			return "/remote-control", true
+		}
+		return "", false
+	}
 	if !claudeLocal[name] {
 		return "", false
 	}
