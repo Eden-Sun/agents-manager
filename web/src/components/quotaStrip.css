@@ -749,6 +749,13 @@
   padding: 0;
 }
 
+.quota-exhausted-minis.two-rows {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 22px);
+  align-content: center;
+}
+
 .quota-mini-open {
   display: inline-flex;
   align-items: center;

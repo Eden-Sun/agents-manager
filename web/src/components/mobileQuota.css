@@ -60,10 +60,4 @@
     padding: 0;
   }
 
-  .main-head .quota-exhausted-minis.two-rows {
-    display: grid;
-    grid-auto-flow: column;
-    grid-template-rows: repeat(2, 22px);
-    align-content: center;
-  }
 }
