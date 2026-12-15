@@ -38,6 +38,7 @@ var botsP2Routes = map[string][]string{
 		"GET /api/bots/{id}/outbox",
 		"GET /api/bots/{id}/outbox/file",
 		"DELETE /api/bots/{id}/outbox/file",
+		"POST /api/bots/{id}/outbox/ticket",
 		"GET /api/bots/{id}/local-image",
 	},
 }

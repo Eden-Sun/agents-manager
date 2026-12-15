@@ -77,6 +77,7 @@ GET /api/intents childRefused
 GET /api/mem/processes/pane childRefused
 GET /api/messages/{id}/translate-record childRefused
 GET /api/model-mode childRefused
+GET /api/outbox-ticket/{ticket}/{name} childRefused
 GET /api/panes childRefused
 GET /api/projects/{id}/deleted-bots childRefused
 GET /api/projects/{id}/panes childRefused
@@ -84,6 +85,7 @@ GET /api/settings/auto-update childRefused
 GET /api/settings/external-access childRefused
 GET /api/spawn-authority childRefused
 GET /api/translate-records childRefused
+POST /api/bots/{id}/outbox/ticket childRefused
 GET /api/bots/{id}/composer-draft childToRust
 GET /api/bots/{id}/messages childToRust
 GET /api/bots/{id}/pending-question childToRust
