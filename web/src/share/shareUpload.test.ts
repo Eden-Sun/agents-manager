@@ -42,6 +42,29 @@ test('瀏覽器解不開的 HEIC：說「這張照片打不開」，不送一個
   assert.equal(uploadRetryable(new PhotoUnreadableError()), false)
 })
 
+test('Chrome 原生解不開 HEIC 時改走 fallback decoder，一樣轉成縮好長邊的 JPEG', async () => {
+  const drawn: Array<[number, number]> = []
+  let fallbackCalls = 0
+  const codec: ImageCodec = {
+    async decode() {
+      return null
+    },
+    async decodeHeicFallback() {
+      fallbackCalls++
+      return { width: 4032, height: 3024, source: {} as CanvasImageSource, close() {} }
+    },
+    async encodeJpeg(_s, w, h) {
+      drawn.push([w, h])
+      return new Blob([new Uint8Array(1000)], { type: 'image/jpeg' })
+    },
+  }
+  const out = await preparePhoto(file('IMG_6894.HEIC', 'image/heic'), codec)
+  assert.equal(fallbackCalls, 1)
+  assert.equal(out.name, 'IMG_6894.jpg')
+  assert.equal(out.type, 'image/jpeg')
+  assert.deepEqual(drawn, [[PHOTO_MAX_EDGE, 1536]])
+})
+
 test('大張 JPEG 縮小；本來就不大的 JPEG、PNG 截圖原樣送', async () => {
   const big = fakeCodec(3000, 4000)
   const out = await preparePhoto(file('photo.jpeg', 'image/jpeg'), big.codec)

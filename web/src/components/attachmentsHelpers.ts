@@ -21,8 +21,35 @@ import type { Pending, UploadDeps } from './attachmentUpload'
 
 export type { Pending } from './attachmentUpload'
 
+export function isHeicFile(f: { name: string; type: string }): boolean {
+  return /^image\/hei[cf]/i.test(f.type) || /\.hei[cf]s?$/i.test(f.name)
+}
+
 export function isImageFile(f: File): boolean {
-  return f.type.startsWith('image/')
+  return f.type.startsWith('image/') || isHeicFile(f)
+}
+
+export interface PrepareChatAttachmentDeps {
+  convertHeic?: (file: File) => Promise<File>
+  compress?: (file: File) => Promise<File>
+}
+
+export async function prepareChatAttachment(file: File, deps: PrepareChatAttachmentDeps = {}): Promise<File> {
+  const compress = deps.compress ?? compressImage
+  if (!isHeicFile(file)) return compress(file)
+  let converted: File
+  try {
+    if (deps.convertHeic) {
+      converted = await deps.convertHeic(file)
+    } else {
+      const mod = await import('../lib/heicConvert')
+      converted = await mod.convertHeicToJpeg(file)
+    }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'HeicConvertError') throw new Error(t('這張 HEIC 照片打不開，請換一張或改用截圖'))
+    throw e
+  }
+  return compress(converted)
 }
 
 export function formatSize(bytes: number): string {
@@ -81,7 +108,17 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
       const ctl = new AbortController()
       inflight.current.set(key, ctl)
       const deps: UploadDeps = {
-        compress: compressImage,
+        compress: async (f) => {
+          const out = await prepareChatAttachment(f)
+          if (isHeicFile(f) && out !== f && !ctl.signal.aborted) {
+            const old = itemsRef.current.find((it) => it.key === key)
+            if (old?.previewUrl) revokePreview(old.previewUrl)
+            const previewUrl = URL.createObjectURL(out)
+            urls.current.add(previewUrl)
+            dispatch({ type: 'preview', key, previewUrl })
+          }
+          return out
+        },
         upload: (f, opts) => api.uploadAttachment(to, f, opts),
         dispatch: (action) => {
           if (action.type === 'uploaded' && resetKey) {
@@ -99,7 +136,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         if (inflight.current.get(key) === ctl) inflight.current.delete(key)
       })
     },
-    [notify, resetKey],
+    [notify, resetKey, revokePreview],
   )
 
   const restoreDrafts = useCallback(
@@ -116,7 +153,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         if (match) seq.current = Math.max(seq.current, parseInt(match[1], 10))
 
         const file = draft.file as File | undefined
-        const previewUrl = draft.isImage && file ? URL.createObjectURL(file) : ''
+        const previewUrl = draft.isImage && file && !isHeicFile(file) ? URL.createObjectURL(file) : ''
         if (previewUrl) urls.current.add(previewUrl)
         seen.current.add(draft.fp)
 
@@ -147,14 +184,14 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
             originalSize: draft.originalSize,
             isImage: draft.isImage,
             previewUrl,
-            compressing: false,
+            compressing: isHeicFile(file),
             loaded: 0,
             id: null,
             error: null,
             retryable: true,
           }
           dispatch({ type: 'add', item })
-          if (uploadTo) start(uploadTo, draft.key, file, false)
+          if (uploadTo) start(uploadTo, draft.key, file, isHeicFile(file))
         }
       }
     },
@@ -193,7 +230,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
       }
       for (const file of files) {
         const fp = `${file.name}|${file.size}|${file.lastModified}`
-        const compress = compressible(file.type)
+        const compress = compressible(file.type) || isHeicFile(file)
         const verdict = admitFile(seen.current, fp, file.size, compress)
         if (verdict === 'duplicate') continue
         if (verdict === 'too-large') {
@@ -203,7 +240,7 @@ export function useAttachments(uploadTo: string | null, resetKey: string | null)
         seq.current += 1
         const key = `a${seq.current}`
         const isImage = isImageFile(file)
-        const previewUrl = isImage ? URL.createObjectURL(file) : ''
+        const previewUrl = isImage && !isHeicFile(file) ? URL.createObjectURL(file) : ''
         if (previewUrl) urls.current.add(previewUrl)
         const item: Pending = {
           key, fp, name: file.name || t('檔案'), size: file.size, isImage, previewUrl,

@@ -52,8 +52,16 @@ function jpegName(name: string): string {
   return `${base || 'photo'}.jpg`
 }
 
+export interface DecodedImage {
+  width: number
+  height: number
+  source: CanvasImageSource
+  close(): void
+}
+
 export interface ImageCodec {
-  decode(f: File): Promise<{ width: number; height: number; source: CanvasImageSource; close(): void } | null>
+  decode(f: File): Promise<DecodedImage | null>
+  decodeHeicFallback?(f: File): Promise<DecodedImage | null>
   encodeJpeg(source: CanvasImageSource, width: number, height: number, quality: number): Promise<Blob | null>
 }
 
@@ -63,6 +71,14 @@ const browserCodec: ImageCodec = {
     try {
       const bmp = await createImageBitmap(f)
       return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() }
+    } catch {
+      return null
+    }
+  },
+  async decodeHeicFallback(f) {
+    try {
+      const mod = await import('../lib/heicConvert')
+      return await mod.decodeHeicFallback(f)
     } catch {
       return null
     }
@@ -83,7 +99,14 @@ const browserCodec: ImageCodec = {
 export async function preparePhoto(f: File, codec: ImageCodec = browserCodec): Promise<File> {
   const heic = isHeic(f)
   if (!heic && !isJpeg(f)) return f
-  const img = await codec.decode(f)
+  let img = await codec.decode(f)
+  if (!img && heic && codec.decodeHeicFallback) {
+    try {
+      img = await codec.decodeHeicFallback(f)
+    } catch {
+      img = null
+    }
+  }
   if (!img) {
     if (heic) throw new PhotoUnreadableError()
     return f

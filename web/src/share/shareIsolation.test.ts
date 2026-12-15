@@ -20,6 +20,7 @@ test('src/share 只 import 自己資料夾、react、markdown 套件', () => {
         spec === '../lib/chunkReload' ||
         spec === '../lib/i18n/translate' ||
         spec === '../lib/i18n/lang' ||
+        spec === '../lib/heicConvert' ||
         ['react', 'react-dom/client', 'react-markdown', 'remark-gfm'].includes(spec)
       assert.ok(ok, `${f} import 了 ${spec}：分享頁不能帶主 UI 的程式碼`)
     }
@@ -31,6 +32,12 @@ test('分享頁可 import 的 ../lib 檔自己不 import 任何東西（不能�
     const src = readFileSync(join(dir, '..', 'lib', name), 'utf8')
     assert.equal(/(?:from|import)\s*\(?\s*'/.test(src), false, `${name} 不能有 import`)
   }
+})
+
+test('heicConvert 沒有任何靜態 import，只動態 import heic-to，不會把主 UI 帶進分享頁', () => {
+  const src = readFileSync(join(dir, '..', 'lib', 'heicConvert.ts'), 'utf8')
+  assert.equal(/^\s*import\s+[^(]/m.test(src), false)
+  assert.match(src, /import\('heic-to'\)/)
 })
 
 test('分享頁用到的 chunk 載入保護只互相 import 與 react', () => {
