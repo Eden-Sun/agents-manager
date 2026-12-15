@@ -40,4 +40,5 @@ export default {
   '已切換語音模型為 OpenAI': 'Voice model switched to OpenAI',
   '切換語音模型失敗，請稍後再試': 'Could not switch voice model; try again later',
   '選擇語音模型': 'Choose voice model',
+  '（Live 失敗：{reason}）': '(Live failed: {reason})',
 } satisfies Dict

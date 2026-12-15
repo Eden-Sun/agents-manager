@@ -143,12 +143,12 @@ it('手機：有 5h 的 Claude 帳號仍只寫一個窗口', async () => {
   }
 })
 
-it('5h、7d、F 全部沒有值時顯示「查詢中…」佔位，不畫窗口列', async () => {
+it('5h、7d、F 全部沒有值時顯示「尚無用量資料」佔位，不畫窗口列', async () => {
   resetStoreForTest()
   const cell = await openWith({ five: false, seven: false, fable: false })
   const names = [...cell.querySelectorAll('.quota-window-name')].map((el) => el.textContent)
   assert.deepEqual(names, [], `沒有讀數時不該有窗口列，實際 ${JSON.stringify(names)}`)
-  assert.equal(cell.querySelector('.quota-placeholder')?.textContent, '查詢中…')
+  assert.equal(cell.querySelector('.quota-placeholder')?.textContent, '尚無用量資料')
 })
 
 test('cc0 共用裸 claude 額度：舊的 claude:cc0 殘留格不能蓋過落點（照 quotaBaseKey，只讀裸 key）', { timeout: 30_000 }, async () => {

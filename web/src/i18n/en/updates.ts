@@ -2,6 +2,7 @@ import type { Dict } from '../../lib/i18n/types'
 
 export default {
   '環境準備': 'Setup',
+  '語音與翻譯': 'Voice & Translation',
   '在本機開 shell 執行 {kind} 的官方安裝指令': 'Open a shell on this machine and run the official {kind} installer',
   '安裝中…': 'Installing…',
   '安裝': 'Install',

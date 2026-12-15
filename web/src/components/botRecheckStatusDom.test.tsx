@@ -9,8 +9,8 @@ import { click, mount, setupDom, teardownDom, unmountAll, until } from '../testi
 import { BotRecheckAction, BotRecheckStatus } from './BotRecheckStatus'
 
 const request = rawTransport.request
-before(() => {
-  setupDom()
+before(async () => {
+  await setupDom()
   setLangOverride('zh-TW')
 })
 afterEach(async () => {

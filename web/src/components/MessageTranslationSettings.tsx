@@ -6,7 +6,8 @@ import {
   type ClaudeApiUsePatch,
 } from '../api/claudeApi'
 import { useT } from '../lib/i18n'
-import { ClaudeApiUseFieldset, isTranslationUseGroup, isUseDirty } from './ClaudeApiUseFieldset'
+import { ClaudeApiUseFieldset } from './ClaudeApiUseFieldset'
+import { isTranslationUseGroup, isUseDirty } from './claudeApiUse'
 import './claudeApiPanel.css'
 
 export function MessageTranslationSettings({ onOpenOpenAi, onOpenGemini }: { onOpenOpenAi?: () => void; onOpenGemini?: () => void } = {}) {

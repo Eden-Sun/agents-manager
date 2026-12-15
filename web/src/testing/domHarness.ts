@@ -26,6 +26,7 @@ const trackedDomIntervals = new Map<unknown, PendingDomTimer>()
 const DOM_TIMER_DRAIN_TIMEOUT_MS = 2000
 let domLeaseTail: Promise<void> = Promise.resolve()
 let releaseDomLease: (() => void) | null = null
+let pendingSetupDom: Promise<void> | null = null
 
 function trackedSetTimeout(handler: TimerHandler, timeout?: number, ...args: unknown[]): ReturnType<typeof setTimeout> {
   const ms = typeof timeout === 'number' && Number.isFinite(timeout) ? Math.max(0, timeout) : 0
@@ -167,18 +168,26 @@ function registerDom(): void {
 }
 
 export async function setupDom(): Promise<void> {
-  const previous = domLeaseTail
-  let release!: () => void
-  domLeaseTail = new Promise<void>((resolve) => { release = resolve })
-  await previous
-  releaseDomLease = release
-  resetTranslateReady()
+  const run = (async () => {
+    const previous = domLeaseTail
+    let release!: () => void
+    domLeaseTail = new Promise<void>((resolve) => { release = resolve })
+    await previous
+    releaseDomLease = release
+    resetTranslateReady()
+    try {
+      registerDom()
+    } catch (error) {
+      releaseDomLease = null
+      release()
+      throw error
+    }
+  })()
+  pendingSetupDom = run
   try {
-    registerDom()
-  } catch (error) {
-    releaseDomLease = null
-    release()
-    throw error
+    await run
+  } finally {
+    if (pendingSetupDom === run) pendingSetupDom = null
   }
 }
 
@@ -327,6 +336,12 @@ export async function imeEnter(el: Element, how: 'composing' | 'keycode229' = 'c
 }
 
 export async function teardownDom(): Promise<void> {
+  if (!releaseDomLease && pendingSetupDom) {
+    try {
+      await pendingSetupDom
+    } catch {
+    }
+  }
   if (!releaseDomLease) return
 
   let cleanupError: unknown

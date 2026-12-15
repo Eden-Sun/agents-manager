@@ -34,7 +34,11 @@ async function mountKind(kind: 'claude' | 'agy', quota: Record<string, unknown>)
   return document.querySelector<HTMLElement>(`.quota-hp.${kind}`)!
 }
 
-const names = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)].map((n) => n.textContent?.replace(/[⏱📅✦◆]/gu, '').trim())
+const names = (root: ParentNode, sel: string) => [...root.querySelectorAll(sel)].map((n) => {
+  const clone = n.cloneNode(true) as HTMLElement
+  clone.querySelector('.quota-agy-head')?.remove()
+  return clone.textContent?.replace(/[⏱📅✦◆]/gu, '').trim()
+})
 
 it('Claude：維持三條獨立單條 5h／7d／F，不合併', async () => {
   const cell = await mountKind('claude', { five_hour: win(60, 2), seven_day: win(40, 50), fable: win(80, 60) })

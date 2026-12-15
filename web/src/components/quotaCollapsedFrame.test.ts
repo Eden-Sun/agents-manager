@@ -25,10 +25,10 @@ test('收合列仍放不下時可水平捲動且帶邊緣漸層提示', () => {
   assert.match(fadeRight, /mask-image:/)
 })
 
-test('收合量表隨格子增長，最窄仍保留 24px', () => {
+test('收合量表隨格子增長，最窄仍保留 38px', () => {
   const body = ruleBody('.main-head .quota-open.collapsed .quota-bar-wrap')
-  assert.match(body, /flex:\s*1 0 24px;/)
-  assert.match(body, /min-width:\s*24px;/)
+  assert.match(body, /flex:\s*1 0 38px;/)
+  assert.match(body, /min-width:\s*38px;/)
 })
 
 test('收合的圖示欄跟內容等寬：左內距只剩格子自己的 7px（不再有 3.2em 的空欄）', () => {

@@ -723,4 +723,5 @@ export default {
   '這段引用不能跟草稿一起送，請先取消引用': 'A quote cannot go with a draft; cancel the quote first',
   '指令不能帶引用：請先取消引用，或刪掉開頭的 /': 'A command cannot carry a quote: cancel the quote, or remove the leading /',
   '這則訊息不在專案裡，無法加入追蹤': 'This message is not in a project, so it cannot be tracked',
+  '這張 HEIC 照片打不開，請換一張或改用截圖': 'This HEIC photo cannot be opened; please use a different photo or a screenshot',
 } satisfies Dict

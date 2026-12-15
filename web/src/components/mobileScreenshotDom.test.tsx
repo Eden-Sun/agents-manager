@@ -7,8 +7,8 @@ import { useShelf } from '../store/shelf'
 
 let origMatchMedia: typeof window.matchMedia | undefined
 
-before(() => {
-  setupDom()
+before(async () => {
+  await setupDom()
   origMatchMedia = window.matchMedia
 })
 

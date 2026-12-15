@@ -10,7 +10,11 @@ const C_KEY = 'local|agy|:c'
 
 const disk = (): Record<string, number | null> => JSON.parse(localStorage.getItem(QUOTA_EXHAUSTED_KEY) ?? '{}')
 const cell = () => document.querySelector<HTMLElement>('.quota-hp.agy')!
-const poolNames = () => [...cell().querySelectorAll('.quota-pool-card .quota-window-name')].map((n) => n.textContent?.trim())
+const poolNames = () => [...cell().querySelectorAll('.quota-pool-card .quota-window-name')].map((n) => {
+  const clone = n.cloneNode(true) as HTMLElement
+  clone.querySelector('.quota-agy-head')?.remove()
+  return clone.textContent?.trim()
+})
 const stripCToggle = () => document.querySelector<HTMLInputElement>('.quota-hp.agy .quota-pool-toggle input')!
 
 const hoursAhead = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()

@@ -355,7 +355,7 @@ const dict: Dict = {
   "截圖預覽": "Screenshot preview",
   "復原": "Undo",
   "清除": "Clear",
-  "處理中…": "Saving…",
+  "處理中…": "Processing…",
   "放進暫存區": "Add to shelf",
   "畫框": "Box",
   "裁切": "Crop",

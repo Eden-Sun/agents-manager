@@ -8,8 +8,8 @@ import { PhoneOutboxTray } from './PhoneOutboxTray'
 
 const realFetch = globalThis.fetch
 const realCreate = URL.createObjectURL
-const realMatchMedia = window.matchMedia
-const realOpen = window.open
+let realMatchMedia: typeof window.matchMedia
+let realOpen: typeof window.open
 const realIO = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
 let fileFetches: string[] = []
 let opened: Array<{ replaced: string | null; closed: boolean }> = []
@@ -27,6 +27,8 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 
 before(async () => {
   await setupDom()
+  realMatchMedia = window.matchMedia
+  realOpen = window.open
   ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO
   ;(window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px') || q.includes('pointer: coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
