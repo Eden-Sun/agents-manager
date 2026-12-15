@@ -1485,11 +1485,11 @@
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-rail {
-  --half: 3.5px;
+  --half: 4.5px;
   --pool-gap: 3px;
-  flex: 0 0 34px;
-  width: 34px;
-  min-width: 34px;
+  flex: 0 0 46px;
+  width: 46px;
+  min-width: 46px;
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-nums {
@@ -1499,7 +1499,7 @@
 }
 
 .quota-hp.agy .quota-pool-card .quota-pool-nums.stacked .quota-pool-num {
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-bars {
@@ -1521,11 +1521,11 @@
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-pool-rail {
-  --half: 3.5px;
+  --half: 4.5px;
   --pool-gap: 3px;
-  flex: 0 0 32px;
-  width: 32px;
-  min-width: 32px;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
 }
 
 @media (width > 640px) {
