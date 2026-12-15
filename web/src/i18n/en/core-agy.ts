@@ -29,7 +29,7 @@ const dict: Dict = {
   '分析中，結論回來就會出現在這裡。': 'Analyzing; the conclusion will appear here when ready.',
   '影響分析': 'Impact analysis',
   '看過了，沒有要處理的': 'Reviewed, nothing to action',
-  '分診中…': 'Triaging…',
+  '分析中…': 'Analyzing…',
   '尚未分析': 'Not analyzed',
   '沒有要處理的': 'Nothing to action',
   '提防': 'Watch out',

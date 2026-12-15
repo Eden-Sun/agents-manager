@@ -52,7 +52,7 @@ test('輪詢刷新分診結果，卸載停止輪詢', { timeout: 30000 }, async 
     return { rows: [{ version: '2.0', status: complete ? 'empty' : 'dispatched', entries: [] }] }
   })
   const root = await mount(<AgmReviewBox kind="codex" host="local" from="1.0" to="2.0" refreshKey={0} />)
-  await until(() => root.textContent?.includes('分診中') === true, '分診中')
+  await until(() => root.textContent?.includes('分析中') === true, '分析中')
   complete = true
   await until(() => root.textContent?.includes('看過了，沒有要處理的') === true, '輪詢刷新', 10000)
   await unmountAll()

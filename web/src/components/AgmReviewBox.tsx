@@ -156,7 +156,7 @@ export function AgmReviewBox({
 const STATE_TEXT: Record<TriageVersion['state'], string> = {
   judged: '',
   empty: msg('看過了，沒有要處理的'),
-  pending: msg('分診中…'),
+  pending: msg('分析中…'),
   failed: msg('影響分析失敗'),
   missing: msg('尚未分析'),
 }
