@@ -66,6 +66,10 @@
     padding: 2px 4px;
   }
 
+  .quota-pop .quota-pop-head {
+    flex-wrap: wrap;
+  }
+
   .main-head .quota-hp.agy .quota-head {
     flex-direction: column;
     gap: 1px;

@@ -99,6 +99,18 @@ it('popover 解除 C：C 小卡回來', async () => {
   assert.deepEqual(poolNames(), ['G', 'C'])
 })
 
+it('點 popover「標記 C 已用盡」文字只標記 C，不連動整格 AGY 已用盡', async () => {
+  await mountAgy()
+  await click(cell().querySelector('.quota-bars-open')!)
+  await until(() => document.querySelector('.quota-pop') !== null, 'popover 開啟')
+  const note = [...document.querySelectorAll<HTMLElement>('.quota-pop .quota-disable-note')].find((n) => n.textContent === '標記 C 已用盡')!
+  assert.ok(note, 'C 開關文字在')
+  await click(note)
+  await until(() => C_KEY in disk(), '點文字也標記到 C 池')
+  assert.equal('local|agy|' in disk(), false, '整格 AGY 沒有被標記已用盡')
+  assert.equal(document.querySelector<HTMLElement>('.quota-hp.agy')!.classList.contains('exhausted-mini'), false)
+})
+
 it('C 池 7d 剩餘增加（重置）後自動解除，C 小卡重新出現', async () => {
   await mountAgy()
   await click(stripCToggle())
