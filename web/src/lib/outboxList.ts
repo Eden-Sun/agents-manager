@@ -204,8 +204,32 @@ export function isStandalonePwa(): boolean {
   return (navigator as Navigator & { standalone?: boolean }).standalone === true
 }
 
-export function useOutboxTicketForPdf(name: string): boolean {
-  return isPdfFile(name) && hasCoarsePointer() && !isStandalonePwa()
+export function shouldUseOutboxTicketForPdf(name: string): boolean {
+  return isPdfFile(name) && hasCoarsePointer()
+}
+
+export function safariExternalUrl(pathOrUrl: string, base?: string): string | null {
+  try {
+    const originBase = base ?? (typeof window !== 'undefined' ? window.location.href : '')
+    const abs = new URL(pathOrUrl, originBase).href
+    if (abs.startsWith('https://')) return `x-safari-https://${abs.slice('https://'.length)}`
+    if (abs.startsWith('http://')) return `x-safari-http://${abs.slice('http://'.length)}`
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function openExternalInSafari(pathOrUrl: string): boolean {
+  const target = safariExternalUrl(pathOrUrl)
+  if (!target || typeof document === 'undefined') return false
+  const a = document.createElement('a')
+  a.href = target
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  return true
 }
 
 export function isPreviewableImage(name: string): boolean {

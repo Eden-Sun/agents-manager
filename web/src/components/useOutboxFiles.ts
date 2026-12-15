@@ -2,7 +2,22 @@ import { useT } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import * as api from '../api'
 import type { OutboxFile } from '../api'
-import { downloadFailure, lastSettledTurnKey, LOAD_FAILED, mergeOutboxFiles, outboxFileKey, readOutbox, relayedOutboxRefs, remainingNow, splitOutboxName, tryOutboxCopies, useOutboxTicketForPdf, type OutboxRow } from '../lib/outboxList'
+import {
+  downloadFailure,
+  isStandalonePwa,
+  lastSettledTurnKey,
+  LOAD_FAILED,
+  mergeOutboxFiles,
+  openExternalInSafari,
+  outboxFileKey,
+  readOutbox,
+  relayedOutboxRefs,
+  remainingNow,
+  splitOutboxName,
+  tryOutboxCopies,
+  shouldUseOutboxTicketForPdf,
+  type OutboxRow,
+} from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
@@ -123,7 +138,7 @@ export function useOutboxFiles() {
       const url = await tryOutboxCopies(row, (file) => {
         attempted = file
         const from = file.owner ?? botId
-        if (mode === 'preview' && useOutboxTicketForPdf(file.name)) return api.outboxFileTicketUrl(from, file.name, true)
+        if (mode === 'preview' && shouldUseOutboxTicketForPdf(file.name)) return api.outboxFileTicketUrl(from, file.name, true)
         if (mode === 'preview' && isHtmlFile(file.name)) return api.outboxHtmlUrl(from, file.name)
         return api.outboxFileUrl(from, file.name, mode === 'preview')
       }, markMissing)
@@ -163,6 +178,14 @@ export function useOutboxFiles() {
 
   const openPreview = async (row: OutboxRow) => {
     if (!botId) return
+    if (isStandalonePwa() && shouldUseOutboxTicketForPdf(row.name)) {
+      await transfer(row, 'preview', (url) => {
+        if (!openExternalInSafari(url)) {
+          throw new Error(t('無法導向預覽分頁'))
+        }
+      }).catch(() => {})
+      return
+    }
     const w = window.open('', '_blank')
     if (!w) {
       notify('error', t('瀏覽器擋了彈出視窗'))

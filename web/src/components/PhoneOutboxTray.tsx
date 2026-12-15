@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { downloadFailure, fileSize, isPdfFile, isPreviewableImage, isPreviewableVideo, isStandalonePwa, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
-import { loadOutboxBlob } from '../lib/outboxFileBlob'
+import {
+  downloadFailure,
+  fileSize,
+  isPreviewableImage,
+  isPreviewableVideo,
+  isStandalonePwa,
+  openExternalInSafari,
+  remainingLabel,
+  remainingNow,
+  splitOutboxName,
+  shouldUseOutboxTicketForPdf,
+  type OutboxRow,
+} from '../lib/outboxList'
+import { loadOutboxBlob, loadOutboxTicketUrl } from '../lib/outboxFileBlob'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import { shareOrSave } from '../share/shareImage'
 import { useStore } from '../store/store'
@@ -121,9 +133,45 @@ function PhoneOutboxTrayInner() {
   }
 
   const shareFile = (f: OutboxRow) => {
+    const shareViaBlob = () =>
+      loadOutboxBlob(botId, f).then(({ blob, name }) => shareOrSave(blob, name, blob.type))
+
+    if (shouldUseOutboxTicketForPdf(f.name)) {
+      if (isStandalonePwa()) {
+        setSharing(f.key)
+        loadOutboxTicketUrl(botId, f)
+          .then((url) => {
+            if (!openExternalInSafari(url)) return shareViaBlob()
+          })
+          .catch(() => shareViaBlob())
+          .catch((e) => notify('error', downloadFailure(f.name, e).text))
+          .finally(() => setSharing(null))
+        return
+      }
+      const w = window.open('', '_blank')
+      if (w) {
+        try {
+          w.opener = null
+        } catch {}
+        setSharing(f.key)
+        loadOutboxTicketUrl(botId, f)
+          .then((url) => {
+            w.location.replace(url)
+          })
+          .catch(() => {
+            try {
+              w.close()
+            } catch {}
+            return shareViaBlob()
+          })
+          .catch((e) => notify('error', downloadFailure(f.name, e).text))
+          .finally(() => setSharing(null))
+        return
+      }
+    }
+
     setSharing(f.key)
-    loadOutboxBlob(botId, f)
-      .then(({ blob, name }) => shareOrSave(blob, name, blob.type))
+    shareViaBlob()
       .catch((e) => notify('error', downloadFailure(f.name, e).text))
       .finally(() => setSharing(null))
   }
@@ -247,7 +295,7 @@ function PhoneOutboxTrayInner() {
                     className="outbox-file"
                     disabled={isBusy}
                     title={t('預覽 {name}', { name: f.name })}
-                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : isStandalonePwa() && isPdfFile(f.name) ? shareFile(f) : void openPreview(f))}
+                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : void openPreview(f))}
                   >
                     <span className="outbox-name">
                       {folder ? <span className="outbox-dir">{folder}</span> : null}
