@@ -1542,6 +1542,25 @@
   }
 }
 
+@media (width > 640px) {
+  .quota-hp.agy-g-head .quota-head {
+    display: none;
+  }
+
+  .quota-hp.agy .quota-pool-card .quota-window-name {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .quota-agy-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: auto;
+  }
+}
+
 .quota-hp.agy .quota-pool-toggle {
   margin-left: auto;
   cursor: pointer;

@@ -641,6 +641,14 @@ function Gauge({
         <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={rowTitle}>
           {soon ?? windowText(w.name, t)}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
+          {w.pool && w.name === 'G' && entry.kind === 'agy' ? (
+            <span className="quota-agy-head">
+              <span aria-hidden="true" className="quota-kind-icon">
+                <KindIcon kind={entry.kind} />
+              </span>
+              <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`}>{quotaIdentityLabel(entry.kind, entry.identity)}</span>
+            </span>
+          ) : null}
           {w.pool && w.name === 'C' && entry.kind === 'agy' ? <PoolExhaustedStripToggle entry={entry} host={host} /> : null}
         </span>
         {w.pool ? (
@@ -701,7 +709,7 @@ function Gauge({
   }
   return (
     <span
-      className={`quota-hp ${entry.kind} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
+      className={`quota-hp ${entry.kind}${entry.kind === 'agy' && windows.some((w) => w.name === 'G' && w.pool) ? ' agy-g-head' : ''} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
       title={blocked ? `${accessibleTitle}\n\n${blockedLine(blocked, t)}` : accessibleTitle}
       aria-current={focused ? 'true' : undefined}
       onClick={(e) => {
