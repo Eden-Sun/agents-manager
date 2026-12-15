@@ -1,6 +1,6 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { act, click, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
+import { act, mockApi, mount, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { sharedMock, virtualMockTime } from '../testing/sharedMock'
 import { resetStoreForTest, useStore } from '../store/store'
 import { QUOTA_EXHAUSTED_KEY, quotaPoolKey, setQuotaExhausted } from '../store/quotaExhausted'
@@ -76,22 +76,21 @@ after(async () => {
 
 const it = (name: string, fn: () => Promise<void>) => test(name, { timeout: 30_000 }, fn)
 
-it('手機 AGY：G 與 C 小卡並排，各顯示 binding 窗與另一窗小字', async () => {
+it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊量表在下，不再有另一窗小字或卡上開關', async () => {
   await withPhone(async () => {
     await mountPhone()
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual(poolNames(cell), ['G', 'C'])
-    const cards = [...cell.querySelectorAll('.quota-mobile-pool')]
-    assert.match(cards[0].textContent ?? '', /84%/)
-    assert.match(cards[0].textContent ?? '', /5h 100%/)
-    assert.match(cards[1].textContent ?? '', /5%/)
-    assert.match(cards[1].textContent ?? '', /5h 100%/)
-    assert.ok(cell.querySelector('.quota-mobile-pool.pool-c .quota-pool-toggle input'), 'C 卡上有已用盡開關')
+    const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
+    assert.deepEqual(pcts, ['84%', '5%'])
+    assert.equal(cell.querySelectorAll('.quota-mobile-pool-bar').length, 2, '每卡一條底邊量表')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-pool-toggle'), null, '手機小卡不放已用盡開關')
+    assert.doesNotMatch(cell.textContent ?? '', /5h 100%/, '不再顯示另一窗小字')
     assert.equal(cell.querySelector('.quota-compact-win'), null, '不再顯示單窗緊縮列')
   })
 })
 
-it('手機 AGY：C 標記已用盡時只剩 G 小卡；在卡上勾 C 也只隱藏 C', async () => {
+it('手機 AGY：C 標記已用盡時只剩 G 小卡，解除後 C 回來', async () => {
   await withPhone(async () => {
     setQuotaExhausted(C_KEY, true, 5)
     await mountPhone()
@@ -99,9 +98,7 @@ it('手機 AGY：C 標記已用盡時只剩 G 小卡；在卡上勾 C 也只隱�
     assert.deepEqual(poolNames(cell), ['G'], 'C 已用盡時手機只剩 G')
     setQuotaExhausted(C_KEY, false, null)
     await until(() => poolNames(cell).length === 2, '解除後 C 回來')
-    await click(cell.querySelector<HTMLInputElement>('.quota-mobile-pool.pool-c .quota-pool-toggle input')!)
-    await until(() => poolNames(cell).length === 1, '卡上勾 C 後只剩 G')
-    assert.deepEqual(poolNames(cell), ['G'])
+    assert.deepEqual(poolNames(cell), ['G', 'C'])
   })
 })
 

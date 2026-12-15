@@ -62,12 +62,18 @@
 
   .main-head .quota-hp.agy {
     flex-direction: row;
-    gap: 6px;
-    padding-bottom: 2px;
+    gap: 4px;
+    padding: 2px 4px;
   }
 
   .main-head .quota-hp.agy .quota-head {
     flex-direction: column;
+    gap: 1px;
+    padding: 0 1px;
+  }
+
+  .main-head .quota-hp.agy .quota-identity {
+    font-size: 9.5px;
   }
 
   .main-head .quota-hp.agy .quota-border-meter {
@@ -76,15 +82,16 @@
 
   .main-head .quota-mobile-pools {
     display: flex;
-    gap: 5px;
+    gap: 4px;
     align-items: stretch;
   }
 
   .main-head .quota-mobile-pool {
     display: grid;
-    gap: 0;
-    min-width: 56px;
-    padding: 1px 5px 2px;
+    align-content: start;
+    gap: 1px;
+    width: 38px;
+    padding: 1px 4px 3px;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg-panel);
@@ -98,12 +105,6 @@
   .main-head .quota-mobile-pool.pool-c {
     border-color: color-mix(in srgb, var(--kind-claude) 30%, var(--border));
     background: color-mix(in srgb, var(--kind-claude) 10%, var(--bg-panel));
-  }
-
-  .main-head .quota-mobile-pool-head {
-    display: flex;
-    align-items: center;
-    gap: 3px;
   }
 
   .main-head .quota-mobile-pool-name {
@@ -122,54 +123,56 @@
     color: var(--kind-claude);
   }
 
-  .main-head .quota-mobile-pool .quota-pool-toggle {
-    margin-left: auto;
-  }
-
-  .main-head .quota-mobile-pool-binding {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-  }
-
-  .main-head .quota-mobile-pool-binding .lbl {
-    font-size: 8px;
-  }
-
-  .main-head .quota-mobile-pool .quota-bar-row {
-    flex: 1 1 auto;
-    min-width: 0;
-    gap: 3px;
-  }
-
-  .main-head .quota-mobile-pool .quota-bar-wrap {
-    width: 22px;
-    min-width: 16px;
-  }
-
-  .main-head .quota-mobile-pool .quota-bar-pct {
-    min-width: 2em;
-    padding-left: 0;
-    font-size: 8.5px;
-    line-height: 1.1;
-  }
-
-  .main-head .quota-mobile-pool-other {
-    font-size: 8px;
-    line-height: 1.1;
-    color: var(--text-faint);
+  .main-head .quota-mobile-pool-pct {
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--text-dim);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
-  .main-head .quota-mobile-pool-other.warn {
+  .main-head .quota-mobile-pool-pct.warn {
     color: var(--warn);
-    font-weight: 700;
   }
 
-  .main-head .quota-mobile-pool-other.crit {
+  .main-head .quota-mobile-pool-pct.crit {
     color: var(--danger);
-    font-weight: 700;
+  }
+
+  .main-head .quota-mobile-pool-bar {
+    position: relative;
+    display: block;
+    height: 3px;
+    margin-top: 1px;
+    border-radius: 99px;
+    background: var(--border);
+  }
+
+  .main-head .quota-mobile-pool-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: inherit;
+    background: var(--lamp-green);
+  }
+
+  .main-head .quota-mobile-pool-bar.warn i {
+    background: var(--warn);
+  }
+
+  .main-head .quota-mobile-pool-bar.crit i {
+    background: var(--danger);
+  }
+
+  .main-head .quota-mobile-pool-tick {
+    position: absolute;
+    top: -2px;
+    width: 2px;
+    height: 7px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--text);
+    box-shadow: 0 0 0 1px var(--bg-panel);
   }
 
 }

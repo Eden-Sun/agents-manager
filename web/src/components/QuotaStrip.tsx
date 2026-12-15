@@ -782,35 +782,20 @@ function Gauge({
             <span className="quota-mobile-pools">
               {agyPoolCards.map(({ label: poolLabel, pool: pl }) => {
                 const bindP = pl.tag === '5h' ? pl.five : pl.tag === '7d' ? pl.week : null
-                const otherP = pl.tag === '5h' ? (pl.week ? { tag: '7d' as const, p: pl.week } : null) : pl.tag === '7d' ? (pl.five ? { tag: '5h' as const, p: pl.five } : null) : null
+                const bindLevel = bindP ? levelOf(bindP) : 'ok'
+                const bindMark = bindP && pl.tag ? resetMark(bindP.window.resets_at, WINDOW_MS[pl.tag], now) : null
                 const bindLeft = bindP && pl.tag ? msUntil(bindP.window.resets_at, now) : null
                 return (
                   <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
-                    <span className="quota-mobile-pool-head">
-                      <span className="quota-mobile-pool-name">{poolLabel}</span>
-                      {poolLabel === 'C' ? <PoolExhaustedStripToggle entry={entry} host={host} /> : null}
+                    <span className="quota-mobile-pool-name">{poolLabel}</span>
+                    <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>{fmtPct(bindP ? bindP.pct : pl.pct, hit)}%</span>
+                    <span
+                      className={`quota-mobile-pool-bar ${bindLevel}`}
+                      title={bindP && pl.tag && bindLeft !== null ? t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) }) : undefined}
+                    >
+                      <i style={{ width: `${bindP ? Math.min(100, Math.max(0, bindP.pct)) : pl.pct}%` }} />
+                      {bindMark !== null ? <span className="quota-mobile-pool-tick" style={{ left: `${bindMark}%` }} /> : null}
                     </span>
-                    {bindP && pl.tag ? (
-                      <span className="quota-mobile-pool-binding">
-                        <span className="lbl">{pl.tag}</span>
-                        <Bar
-                          pct={bindP.pct}
-                          low={bindP.low}
-                          critical={bindP.critical}
-                          mark={resetMark(bindP.window.resets_at, WINDOW_MS[pl.tag], now)}
-                          markTitle={bindLeft === null ? undefined : t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) })}
-                          unit
-                          hit={hit}
-                        />
-                      </span>
-                    ) : (
-                      <span className="quota-compact-pct">{fmtPct(pl.pct, hit)}%</span>
-                    )}
-                    {otherP ? (
-                      <span className={`quota-mobile-pool-other mono${otherP.p.critical ? ' crit' : otherP.p.low ? ' warn' : ''}`}>
-                        {otherP.tag} {fmtPct(otherP.p.pct, hit)}%
-                      </span>
-                    ) : null}
                   </span>
                 )
               })}

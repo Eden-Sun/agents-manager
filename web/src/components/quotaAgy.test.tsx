@@ -220,8 +220,7 @@ test('agy 手機視圖改 G 小卡（binding 5h 12%＋另一窗小字），邊�
     await until(() => document.querySelector('.quota-hp.agy') !== null, '一格 agy')
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'])
-    assert.equal(cell.querySelector('.quota-mobile-pool .quota-bar-pct')?.textContent, '12%', 'binding 窗是 5h 12%')
-    assert.equal(cell.querySelector('.quota-mobile-pool-other')?.textContent?.trim(), '7d 98%')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '12%', 'binding 窗是 12%')
     assert.equal(cell.querySelectorAll('.quota-border-meter').length, 2, '兩個窗口都保留邊框提示')
     assert.match(cell.querySelector('.quota-border-meter.top')?.getAttribute('aria-label') ?? '', /5H/)
     assert.match(cell.querySelector('.quota-border-meter.bottom')?.getAttribute('aria-label') ?? '', /7D/)
@@ -245,7 +244,7 @@ test('agy 手機：Ar 不 low 時顯示 G 小卡，Ar 不取代', { timeout: 30_
     await mountAgyWith({ five_hour: quotaWindow(90, 4), argon_weekly: quotaWindow(88, 100) })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'], 'Ar 不 low 不取代')
-    assert.equal(cell.querySelector('.quota-mobile-pool .quota-bar-pct')?.textContent, '90%')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-mobile-pool-pct')?.textContent, '90%')
   })
 })
 
