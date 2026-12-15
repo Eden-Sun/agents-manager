@@ -74,7 +74,13 @@ func anyPrefix(s string, prefixes []string) bool {
 
 func museIsRule(s string) bool {
 	t := strings.TrimSpace(s)
-	return utf8.RuneCountInString(t) >= 3 && strings.Trim(t, "─") == ""
+	if utf8.RuneCountInString(t) < 3 {
+		return false
+	}
+	if strings.Trim(t, "─") == "" {
+		return true
+	}
+	return strings.HasPrefix(t, "──") && strings.HasSuffix(t, "───")
 }
 
 func musePlainLines(lines []string) []string {

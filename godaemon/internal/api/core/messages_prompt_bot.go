@@ -477,7 +477,7 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 		src.Auth = basis
 		out, err = rt.Prompt.PromptFromAPIQueueIfBusy(ctx, id, *b.text, key, attachments, src, false, nil)
 		if err != nil {
-			slog.Warn("relay request accepted for later reconciliation", "request", rid)
+			slog.Warn("relay request accepted for later reconciliation", "request", rid, "error", err)
 			permanent := false
 			var lc *ports.LcError
 			if errors.As(err, &lc) {

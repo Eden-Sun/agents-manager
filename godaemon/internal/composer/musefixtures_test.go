@@ -343,3 +343,28 @@ func TestMuseWorkingLinesAreToldFromFinishedRows(t *testing.T) {
 		}
 	}
 }
+
+func TestMuseLabeledTopRuleReadsAsEmptyOrDraftComposer(t *testing.T) {
+	idle := "  Muse Code 1.4.28\n\n" +
+		"── Voice input (⌥ + v to start) ────────────────────────\n" +
+		"❯\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"  muse-ember-1.1 · high · ~/project/wt · ctx — · session 01a277c7\n"
+	if got := MuseBoxState(idle); got != BoxEmpty {
+		t.Fatalf("labeled top rule idle: got %v, want BoxEmpty", got)
+	}
+	if !MuseAwaitsInput(idle) || !PaneAwaitsInput("muse", idle) {
+		t.Fatal("labeled top rule idle must await input")
+	}
+
+	draft := "── Voice input (⌥ + v to start) ────────────────────────\n" +
+		"❯ hello world\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"  muse-ember-1.1 · high\n"
+	if got := MuseBoxState(draft); got != BoxNonEmpty {
+		t.Fatalf("labeled top rule draft: got %v, want BoxNonEmpty", got)
+	}
+	if got, ok := ComposerText("muse", draft); !ok || got != "hello world" {
+		t.Fatalf("labeled top rule draft text: got (%q, %v)", got, ok)
+	}
+}
