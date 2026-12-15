@@ -51,7 +51,7 @@ function fakeCanvas(): HTMLCanvasElement {
   return c
 }
 
-test('desktop viewport ignores 4 rapid taps', async () => {
+test('desktop viewport ignores 2 rapid taps', async () => {
   mockMedia(false)
   let captured = 0
   await mount(
@@ -64,7 +64,7 @@ test('desktop viewport ignores 4 rapid taps', async () => {
   )
 
   await act(async () => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {
       document.body.dispatchEvent(ptr('pointerdown', 100, 100))
       document.body.dispatchEvent(ptr('pointerup', 100, 100))
     }
@@ -74,7 +74,33 @@ test('desktop viewport ignores 4 rapid taps', async () => {
   assert.equal(document.querySelector('.mshot-overlay'), null)
 })
 
-test('mobile 4 rapid taps captures, draws boxes, undoes, and saves to shelf', async () => {
+test('mobile double-tap on a button does not capture', async () => {
+  mockMedia(true)
+  let captured = 0
+  await mount(
+    <MobileScreenshot
+      capture={async () => {
+        captured += 1
+        return fakeCanvas()
+      }}
+    />,
+  )
+  const btn = document.createElement('button')
+  btn.textContent = 'tap me'
+  document.body.appendChild(btn)
+
+  await act(async () => {
+    for (let i = 0; i < 2; i++) {
+      btn.dispatchEvent(ptr('pointerdown', 120, 220))
+      btn.dispatchEvent(ptr('pointerup', 120, 220))
+    }
+  })
+
+  assert.equal(captured, 0)
+  assert.equal(document.querySelector('.mshot-overlay'), null)
+})
+
+test('mobile 2 rapid taps captures, draws boxes, undoes, and saves to shelf', async () => {
   mockMedia(true)
   let renderedBoxes: readonly RectBox[] = []
 
@@ -91,14 +117,18 @@ test('mobile 4 rapid taps captures, draws boxes, undoes, and saves to shelf', as
   )
 
   await act(async () => {
-    for (let i = 0; i < 4; i++) {
-      document.body.dispatchEvent(ptr('pointerdown', 120, 220))
-      document.body.dispatchEvent(ptr('pointerup', 120, 220))
-    }
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
+  })
+  assert.equal(document.querySelector('.mshot-overlay'), null, 'single tap must not open overlay')
+
+  await act(async () => {
+    document.body.dispatchEvent(ptr('pointerdown', 120, 220))
+    document.body.dispatchEvent(ptr('pointerup', 120, 220))
   })
 
   const overlay = document.querySelector('.mshot-overlay')
-  assert.ok(overlay, 'overlay must open after 4 rapid taps')
+  assert.ok(overlay, 'overlay must open after 2 rapid taps')
 
   const stage = document.querySelector<HTMLDivElement>('.mshot-stage')!
   stage.getBoundingClientRect = () =>

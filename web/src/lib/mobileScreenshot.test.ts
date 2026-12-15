@@ -1,61 +1,83 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createQuadTapDetector, normalizeRect, screenshotFileName } from './mobileScreenshot'
+import {
+  createQuadTapDetector,
+  isIgnoredTapTarget,
+  normalizeRect,
+  screenshotFileName,
+} from './mobileScreenshot'
 
-test('quad-tap triggers on 4 rapid taps within window and radius', () => {
+test('double-tap triggers on 2 rapid taps within window and radius, 1 tap does not', () => {
   let now = 1000
   let triggered = 0
   const d = createQuadTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
 
-  for (let i = 0; i < 4; i++) {
-    d.onPointerDown({ x: 100 + i * 4, y: 200, pointerId: 1 })
-    d.onPointerUp({ x: 100 + i * 4, y: 200, pointerId: 1 })
-    now += 150
-  }
+  d.onPointerDown({ x: 100, y: 200, pointerId: 1 })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 1 })
+  assert.equal(triggered, 0)
+
+  now += 150
+  d.onPointerDown({ x: 104, y: 200, pointerId: 1 })
+  d.onPointerUp({ x: 104, y: 200, pointerId: 1 })
   assert.equal(triggered, 1)
 
-  for (let i = 0; i < 3; i++) {
-    d.onPointerDown({ x: 100, y: 200, pointerId: 1 })
-    d.onPointerUp({ x: 100, y: 200, pointerId: 1 })
-    now += 100
-  }
+  d.onPointerDown({ x: 100, y: 200, pointerId: 1 })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 1 })
   assert.equal(triggered, 1)
 })
 
-test('quad-tap resets on slow interval, large drift, or drag', () => {
+test('double-tap resets on slow interval, large drift, or drag', () => {
   let now = 1000
   let triggered = 0
   const d = createQuadTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
 
-  for (let i = 0; i < 3; i++) {
-    d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
-    d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
-    now += 100
-  }
-  now += 600
+  d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
+  d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
+  now += 400
   d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
   d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
   assert.equal(triggered, 0)
 
   d.reset()
-  for (let i = 0; i < 3; i++) {
-    d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
-    d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
-    now += 100
-  }
+  d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
+  d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
+  now += 100
   d.onPointerDown({ x: 200, y: 50, pointerId: 1 })
   d.onPointerUp({ x: 200, y: 50, pointerId: 1 })
   assert.equal(triggered, 0)
 
   d.reset()
-  for (let i = 0; i < 3; i++) {
-    d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
-    d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
-    now += 100
-  }
+  d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
+  d.onPointerUp({ x: 50, y: 50, pointerId: 1 })
+  now += 100
   d.onPointerDown({ x: 50, y: 50, pointerId: 1 })
   d.onPointerMove({ x: 50, y: 90, pointerId: 1 })
   d.onPointerUp({ x: 50, y: 90, pointerId: 1 })
+  assert.equal(triggered, 0)
+})
+
+test('double-tap ignores interactive targets', () => {
+  let now = 1000
+  let triggered = 0
+  const d = createQuadTapDetector({ now: () => now, onTrigger: () => { triggered += 1 } })
+  const buttonTarget = {
+    closest: (sel: string) => (sel.includes('button') ? {} : null),
+  } as unknown as EventTarget
+  assert.equal(isIgnoredTapTarget(buttonTarget), true)
+  assert.equal(isIgnoredTapTarget(null), false)
+
+  for (let i = 0; i < 2; i++) {
+    d.onPointerDown({ x: 100, y: 200, pointerId: 1, target: buttonTarget })
+    d.onPointerUp({ x: 100, y: 200, pointerId: 1, target: buttonTarget })
+    now += 100
+  }
+  assert.equal(triggered, 0)
+
+  d.onPointerDown({ x: 100, y: 200, pointerId: 1 })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 1 })
+  now += 100
+  d.onPointerDown({ x: 100, y: 200, pointerId: 1, target: buttonTarget })
+  d.onPointerUp({ x: 100, y: 200, pointerId: 1, target: buttonTarget })
   assert.equal(triggered, 0)
 })
 

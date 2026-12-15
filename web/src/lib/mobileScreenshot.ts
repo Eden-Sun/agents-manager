@@ -32,10 +32,10 @@ export interface QuadTapDetector {
   reset: () => void
 }
 
-const DEFAULT_TAP_COUNT = 4
-const DEFAULT_MAX_INTERVAL_MS = 450
-const DEFAULT_MAX_WINDOW_MS = 1200
-const DEFAULT_MAX_DRIFT_PX = 80
+const DEFAULT_TAP_COUNT = 2
+const DEFAULT_MAX_INTERVAL_MS = 320
+const DEFAULT_MAX_WINDOW_MS = 380
+const DEFAULT_MAX_DRIFT_PX = 48
 const DEFAULT_MAX_MOVE_PX = 14
 
 export const SCREENSHOT_OVERLAY_ATTR = 'data-screenshot-overlay'
@@ -44,7 +44,9 @@ export function isIgnoredTapTarget(target: EventTarget | null | undefined): bool
   if (!target || typeof (target as Element).closest !== 'function') return false
   const el = target as Element
   return Boolean(
-    el.closest(`input, textarea, select, [contenteditable="true"], [${SCREENSHOT_OVERLAY_ATTR}]`),
+    el.closest(
+      `button, a, label, summary, [role="button"], input, textarea, select, [contenteditable="true"], [${SCREENSHOT_OVERLAY_ATTR}]`,
+    ),
   )
 }
 
