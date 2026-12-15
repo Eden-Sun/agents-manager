@@ -546,8 +546,8 @@ shell 面板本來只有「打一行、Enter 送出」：TUI（`top`、`vim`、�
   - 展開後：圖檔排成橫向捲動的縮圖列，下面是全部檔案的清單（名稱、剩多久、下載鈕）。點縮圖或圖檔的檔名開全螢幕預覽（手機的 `.modal` 本來就是滿版 sheet），預覽裡有下載；非圖檔點名字照舊直接下載。展開區最多佔 40% 視窗高，其餘在裡面捲。
   - 不重寫一份：清單、回合結束重讀、下載與錯誤處理抽成 `useOutboxFiles`，桌面托盤與手機收合列共用；縮圖與全螢幕預覽都走 `outboxPreviewCache` 的 blob 快取（同一張圖只抓一次）。
   - Git 彈窗拿掉 outbox，標題與 `aria-label` 回到「Git / 專案資訊」，入口只有一個。桌面右側欄托盤不變。
-- **iOS PDF 分享走 ticket URL，不走 blob 分享**（使用者指定，2026-12-15）：iOS LINE Share Extension 拒絕 `navigator.share({ files })` 的 `application/pdf`，所以 coarse pointer 上的 outbox PDF 改用短效、自我驗證的 inline ticket URL（`/api/outbox-ticket/{ticket}/{name}`），讓 Safari 以原生 Share 交給 LINE。
-  - 一般行動瀏覽器：同步開空白分頁，ticket 取得後以 `location.replace(ticketUrl)` 導向，Safari 顯示 inline PDF 並提供原生 Share → LINE；開窗被擋或 ticket 失敗時退回 blob `shareOrSave`。
+- **iOS PDF 分享走 attachment ticket、預覽走 inline ticket，不走 blob 分享**（使用者指定，2026-12-15 修訂）：iOS LINE Share Extension 拒絕 `navigator.share({ files })` 的 `application/pdf`，所以 coarse pointer 上的 outbox PDF 改用短效、自我驗證的 ticket URL（`/api/outbox-ticket/{ticket}/{name}`）讓 Safari 以原生 Share 交給 LINE。分享與預覽的差別在 `inline`：**分享用 `inline=false`**，伺服器回 `Content-Disposition: attachment`，Safari 下載檔案後從 Downloads／Files 分享出去的是檔案本身，不把頁面 URL（內含主機名）當連結送出；inline ticket 顯示在 Safari 時 Share 的 Send As: Automatic 會寄出頁面 URL 而不是檔案。**預覽用 `inline=true`**，Safari 直接顯示 PDF。
+  - 一般行動瀏覽器：同步開空白分頁，ticket 取得後以 `location.replace(ticketUrl)` 導向，分享時 Safari 承擔下載再交出檔案、預覽時顯示 inline PDF；開窗被擋或 ticket 失敗時退回 blob `shareOrSave`。
   - iOS standalone PWA（`display-mode: standalone` 或 `navigator.standalone`）：同源 `window.open` 會陷進沒有 Back／Share 的 chromeless fullscreen WebView，所以 PDF 分享與預覽都把 ticket URL 改成 `x-safari-https://`（或 `x-safari-http://`），透過 `<a>` click 交給真 Safari，PWA 留在原地；分享在 ticket 或轉址失敗時退回 `shareOrSave`，預覽失敗則顯示錯誤。
   - 圖片、影片與非 PDF 檔案仍走 `shareOrSave`，MIME 經 `normalizeShareMime` 正規化。
 
