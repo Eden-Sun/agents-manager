@@ -129,7 +129,7 @@ func (c *paneClient) agentIdle(ctx context.Context, target string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	return a != nil && a.Status == string(herdr.StatusIdle), nil
+	return a != nil && herdr.AgentStatus(a.Status).Normalized() == herdr.StatusIdle, nil
 }
 
 func agentInfo(a ports.HerdrAgentInfo) herdr.AgentInfo {
