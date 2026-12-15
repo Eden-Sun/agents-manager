@@ -205,7 +205,7 @@ test('agy 沒有 Argon 組（ag1）時晶片不出現 Argon 段（只有 G 一�
   assert.equal(cell.querySelector('.quota-argon'), null)
 })
 
-test('agy 手機視圖沿用 claude 的緊縮規則並保留 5h／7d 邊框提示', { timeout: 30_000 }, async () => {
+test('agy 手機視圖改 G 小卡（binding 5h 12%＋另一窗小字），邊框提示 aria 保留', { timeout: 30_000 }, async () => {
   const original = window.matchMedia
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   try {
@@ -219,7 +219,9 @@ test('agy 手機視圖沿用 claude 的緊縮規則並保留 5h／7d 邊框提�
     await mount(<QuotaStrip />)
     await until(() => document.querySelector('.quota-hp.agy') !== null, '一格 agy')
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-    assert.deepEqual([...cell.querySelectorAll('.quota-compact-win .quota-window-name')].map((n) => n.textContent), ['5h'])
+    assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'])
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-bar-pct')?.textContent, '12%', 'binding 窗是 5h 12%')
+    assert.equal(cell.querySelector('.quota-mobile-pool-other')?.textContent?.trim(), '7d 98%')
     assert.equal(cell.querySelectorAll('.quota-border-meter').length, 2, '兩個窗口都保留邊框提示')
     assert.match(cell.querySelector('.quota-border-meter.top')?.getAttribute('aria-label') ?? '', /5H/)
     assert.match(cell.querySelector('.quota-border-meter.bottom')?.getAttribute('aria-label') ?? '', /7D/)
@@ -238,11 +240,12 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-test('agy 手機：Ar 不 low 時照舊只顯示 7d', { timeout: 30_000 }, async () => {
+test('agy 手機：Ar 不 low 時顯示 G 小卡，Ar 不取代', { timeout: 30_000 }, async () => {
   await withPhone(async () => {
     await mountAgyWith({ five_hour: quotaWindow(90, 4), argon_weekly: quotaWindow(88, 100) })
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
-    assert.deepEqual([...cell.querySelectorAll('.quota-compact-win .quota-window-name')].map((n) => n.textContent), ['7d'], 'Ar 不 low 不取代')
+    assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-name')].map((n) => n.textContent), ['G'], 'Ar 不 low 不取代')
+    assert.equal(cell.querySelector('.quota-mobile-pool .quota-bar-pct')?.textContent, '90%')
   })
 })
 

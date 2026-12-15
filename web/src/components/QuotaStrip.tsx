@@ -665,7 +665,13 @@ function Gauge({
       return back && w.resetsAt ? [{ name: w.name, back, resetsAt: w.resetsAt, win: w, owner }] : []
     }),
   )
-  const headPct = compact ? headPctOf(windows[0], now, hit, t) : null
+  const agyPoolCards = compact && entry.kind === 'agy' && !windows.some((w) => w.name === 'Ar')
+    ? [
+        pairPool ? { label: 'G', pool: pairPool } : null,
+        pool && !cPoolExhausted ? { label: 'C', pool } : null,
+      ].filter((c): c is { label: string; pool: ClaudeGptPool } => c !== null)
+    : []
+  const headPct = compact && agyPoolCards.length === 0 ? headPctOf(windows[0], now, hit, t) : null
   const resetLine = compact ? null : resetLineOf(countdownRows, t)
   const resetLineLevel = countdownRows.some((r) => r.win.critical) ? 'crit' : countdownRows.some((r) => r.win.low) ? 'warn' : ''
   const uncapped = !compact && noFiveHourCap(entry.kind, q)
@@ -772,7 +778,45 @@ function Gauge({
               <span className="quota-compact-pct quota-placeholder" title={placeholderTitle}>{placeholder}</span>
             </span>
           ) : null}
-          {windows.map((w) => {
+          {agyPoolCards.length ? (
+            <span className="quota-mobile-pools">
+              {agyPoolCards.map(({ label: poolLabel, pool: pl }) => {
+                const bindP = pl.tag === '5h' ? pl.five : pl.tag === '7d' ? pl.week : null
+                const otherP = pl.tag === '5h' ? (pl.week ? { tag: '7d' as const, p: pl.week } : null) : pl.tag === '7d' ? (pl.five ? { tag: '5h' as const, p: pl.five } : null) : null
+                const bindLeft = bindP && pl.tag ? msUntil(bindP.window.resets_at, now) : null
+                return (
+                  <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
+                    <span className="quota-mobile-pool-head">
+                      <span className="quota-mobile-pool-name">{poolLabel}</span>
+                      {poolLabel === 'C' ? <PoolExhaustedStripToggle entry={entry} host={host} /> : null}
+                    </span>
+                    {bindP && pl.tag ? (
+                      <span className="quota-mobile-pool-binding">
+                        <span className="lbl">{pl.tag}</span>
+                        <Bar
+                          pct={bindP.pct}
+                          low={bindP.low}
+                          critical={bindP.critical}
+                          mark={resetMark(bindP.window.resets_at, WINDOW_MS[pl.tag], now)}
+                          markTitle={bindLeft === null ? undefined : t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) })}
+                          unit
+                          hit={hit}
+                        />
+                      </span>
+                    ) : (
+                      <span className="quota-compact-pct">{fmtPct(pl.pct, hit)}%</span>
+                    )}
+                    {otherP ? (
+                      <span className={`quota-mobile-pool-other mono${otherP.p.critical ? ' crit' : otherP.p.low ? ' warn' : ''}`}>
+                        {otherP.tag} {fmtPct(otherP.p.pct, hit)}%
+                      </span>
+                    ) : null}
+                  </span>
+                )
+              })}
+            </span>
+          ) : (
+            windows.map((w) => {
             const back = resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
             const soon = back ? null : soonLabel(spanKey(w), w.resetsAt, now)
             return (
@@ -792,7 +836,8 @@ function Gauge({
               )}
             </span>
             )
-          })}
+            })
+          )}
         </span>
       ) : (
       <span className={`quota-bars${windows.length === 1 && !uncapped ? ' single' : ''}`}>
