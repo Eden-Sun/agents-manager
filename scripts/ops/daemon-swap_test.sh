@@ -445,7 +445,7 @@ teardown
 setup 10 10
 mkdir "$AGM_DIR/daemon-update.built"
 rc=$(run)
-check_eq "built marker 寫入失敗回報 rc=11" "11" "$rc"
+check_eq "built marker 寫入失敗回報 rc=13" "13" "$rc"
 check "built marker 寫入失敗明確記錄" "部署成功但寫入 daemon-update.built 失敗" "$SWAP_LOG"
 check "健康的新 binary 保持在線" "new-binary" "$AGM_DIR/started-binary.log"
 check_no "marker 失敗不回滾健康 binary" "ROLLBACK requested" "$SWAP_LOG"

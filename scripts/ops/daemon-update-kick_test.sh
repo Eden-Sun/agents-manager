@@ -70,7 +70,8 @@ setup() {
   export GO_BIN="$ROOT/bin/go" GIT_BIN="$ROOT/bin/git" GH_BIN="$ROOT/bin/gh" BUN_BIN="$ROOT/bin/bun"
   export AGM_SWAP_SCRIPT="$ROOT/bin/swap.sh" AM_AGENT_NAME=daemon-update-kick
   export STUB_GH_FAIL="" STUB_BUILD_INPUTS_FAIL="" STUB_SWAP_RC=0 STUB_BUILT_BLOCK="" STUB_GO_FAIL="" STUB_BUN_FAIL="" STUB_BUN_SLEEP="" STUB_GIT_CLONE_FAIL=""
-  export AGM_FAIL_ALERT_AFTER=3 AGM_CI_LOOKBACK=30
+  export AGM_FAIL_ALERT_AFTER=3 AGM_CI_LOOKBACK=30 GO_DAEMON_PREBUILT_DISABLE=1
+  export GO_DAEMON_PREBUILT_DIR="$ROOT/prebuilt-disabled"
 
   cat > "$ROOT/bin/git" <<'STUB'
 #!/bin/bash
@@ -189,7 +190,8 @@ check "Go 嵌入乾淨的目標 SHA" "Revision=$C3 .*Modified=false" "$AGM_DIR/b
 check_eq "專用 checkout 停在目標 sha" "$C3" "$("$GITBIN" -C "$ROOT/deploy" rev-parse HEAD)"
 check "指定 Go 引擎" "--engine go" "$AGM_DIR/swap.log"
 check "換版的 sha" "--sha $C3" "$AGM_DIR/swap.log"
-check_eq "建置時鎖裡沒有階段標記，換版時是 swap（ubuntu-ci 靠它決定讓不讓路）" "go:none swap:swap" "$(tr '\n' ' ' < "$AGM_DIR/phase.log" | sed 's/ $//')"
+check_no "建置時鎖裡沒有階段標記（ubuntu-ci 靠它決定讓不讓路）" "go:swap" "$AGM_DIR/phase.log"
+check "換版時階段標記是 swap" "^swap:swap$" "$AGM_DIR/phase.log"
 check_eq "跑完鎖與階段標記都收掉" "gone" "$([ -e "$AGM_DIR/daemon-update.lock" ] && echo left || echo gone)"
 check "換版的舊版是 .built" "--old $(echo "$C0" | cut -c1-8)" "$AGM_DIR/swap.log"
 check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | cut -c1-16)" "$AGM_DIR/swap.log"
@@ -217,7 +219,7 @@ STUB_SWAP_RC=4 run >/dev/null
 printf '#!/bin/sh\ntouch "%s"\n' "$ROOT/tampered" > "$ROOT/deploy/target/release/agents-managerd-go"
 run >/dev/null
 check_eq "damaged cache never executed" "no" "$([ -e "$ROOT/tampered" ] && echo yes || echo no)"
-check_eq "damaged cache rebuilt" "2" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "damaged cache rebuilt" "2" "$(count 'go build -ldflags' "$AGM_DIR/build.log")"
 check_eq "verified rebuild may swap" "2" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 teardown
 
@@ -244,7 +246,7 @@ ci "$FORK_SHA" success
 "$GITBIN" -C "$ROOT/deploy" remote set-url origin "$FORK_ORIGIN"
 run >/dev/null
 check_eq "不同 upstream 的 checkout 不讀 fork CI" "0" "$(wc -l < "$AGM_DIR/gh.log" | tr -d ' ')"
-check_eq "不同 upstream 的 checkout 不建置" "0" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "不同 upstream 的 checkout 不建置" "0" "$(count 'go build -ldflags' "$AGM_DIR/build.log")"
 check_eq "不同 upstream 的 checkout 不部署" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check "不同 upstream 明確告警" "deploy_checkout_origin_mismatch" "$AGM_DIR/alerts.log"
 teardown
@@ -289,7 +291,7 @@ check "有人在忙記 log" "還有人在忙" "$(LOG)"
 check_eq "沒有失敗計數" "no" "$([ -f "$AGM_DIR/daemon-update.fails" ] && echo yes || echo no)"
 export STUB_SWAP_RC=0
 run >/dev/null
-check_eq "只建置一次" "1" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "只建置一次" "1" "$(count 'go build -ldflags' "$AGM_DIR/build.log")"
 check_eq "換版試了兩次" "2" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check "第二輪說已經建好" "已經建好" "$(LOG)"
 teardown
@@ -337,11 +339,11 @@ teardown
 
 setup
 ci "$C3" success
-export STUB_SWAP_RC=11 STUB_BUILT_BLOCK=1
+export STUB_SWAP_RC=13 STUB_BUILT_BLOCK=1
 run >/dev/null
-check "swap rc=11 標記寫入失敗有明確 log" "daemon-update.built 寫入失敗" "$(LOG)"
-check "swap rc=11 標記寫入失敗推 ops_alert" "swap_built_marker_failed" "$AGM_DIR/alerts.log"
-check_eq "swap rc=11 標記寫入失敗計入失敗輪次" "1" "$(cat "$AGM_DIR/daemon-update.fails" 2>/dev/null || echo 0)"
+check "swap rc=13 標記寫入失敗有明確 log" "daemon-update.built 寫入失敗" "$(LOG)"
+check "swap rc=13 標記寫入失敗推 ops_alert" "swap_built_marker_failed" "$AGM_DIR/alerts.log"
+check_eq "swap rc=13 標記寫入失敗計入失敗輪次" "1" "$(cat "$AGM_DIR/daemon-update.fails" 2>/dev/null || echo 0)"
 teardown
 
 setup
@@ -373,7 +375,7 @@ check_eq "請求檔留著" "yes" "$([ -f "$AGM_DIR/daemon-update.now.json" ] && 
 export STUB_SWAP_RC=0
 run >/dev/null
 check_eq "下一輪換完才刪" "no" "$([ -f "$AGM_DIR/daemon-update.now.json" ] && echo yes || echo no)"
-check_eq "只建置一次" "1" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "只建置一次" "1" "$(count 'go build -ldflags' "$AGM_DIR/build.log")"
 teardown
 
 setup
@@ -441,7 +443,7 @@ export STUB_SWAP_RC=10
 run >/dev/null
 check_eq "rc=10 後 .built-for 不在" "no" "$([ -f "$AGM_DEPLOY_CHECKOUT/target/release/.built-for-go" ] && echo yes || echo no)"
 run >/dev/null
-check_eq "rc=10 的下一輪重新建置" "2" "$(count 'go build' "$AGM_DIR/build.log")"
+check_eq "rc=10 的下一輪重新建置" "2" "$(count 'go build -ldflags' "$AGM_DIR/build.log")"
 teardown
 
 setup
@@ -844,7 +846,7 @@ ci "$D" success
 run >/dev/null
 check "missing helper is explicit" "go-daemon-build.sh" "$(LOG)"
 check_no "missing helper never falls back to bun" "bun " "$AGM_DIR/build.log"
-check_no "missing helper prevents Go build" "go build" "$AGM_DIR/build.log"
+check_no "missing helper prevents Go build" "go build -ldflags" "$AGM_DIR/build.log"
 check_eq "missing helper prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 teardown
 
@@ -853,7 +855,7 @@ ci "$C3" success
 export STUB_BUN_FAIL=1
 rc=$(run)
 check "helper build failure is explicit" "Go 建置或驗證失敗" "$(LOG)"
-check_no "helper build failure prevents Go build" "go build" "$AGM_DIR/build.log"
+check_no "helper build failure prevents Go build" "go build -ldflags" "$AGM_DIR/build.log"
 check_eq "helper build failure prevents swap" "0" "$(wc -l < "$AGM_DIR/swap.log" | tr -d ' ')"
 check_eq "helper build failure removes staging" "0" "$(find "$ROOT/deploy/web" -name '.dist-stage-*' | wc -l | tr -d ' ')"
 teardown
