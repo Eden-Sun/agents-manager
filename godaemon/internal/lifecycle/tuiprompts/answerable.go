@@ -16,6 +16,7 @@ import (
 type AnswerOption struct {
 	Label        string
 	RequiresText bool
+	KeySeq       []string
 }
 
 type AnswerableMenu struct {
@@ -40,11 +41,16 @@ func (m AnswerableMenu) Fingerprint() string {
 	for _, o := range m.Options {
 		h.Write([]byte(o.Label))
 		h.Write([]byte{0})
+		h.Write([]byte(strings.Join(o.KeySeq, "\x00")))
+		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (m AnswerableMenu) Keys(option int) []string {
+	if option >= 1 && option <= len(m.Options) && len(m.Options[option-1].KeySeq) > 0 {
+		return append([]string{}, m.Options[option-1].KeySeq...)
+	}
 	delta := option - m.Cursor
 	keys := make([]string, 0, absInt(delta)+1)
 	for i := 0; i < absInt(delta); i++ {
@@ -365,6 +371,9 @@ func unsentDraftBelowMenu(screen string) bool {
 }
 
 func parseClaudeAskMenu(screen string) (AnswerableMenu, *AnswerRefusal) {
+	if menu, refusal := parseAutoModeBlockedAnswer(screen); refusal != nil || len(menu.Options) > 0 {
+		return menu, refusal
+	}
 	menu, refusal := parseGenericAnswerMenu(screen, "claude")
 	if refusal != nil {
 		return menu, refusal

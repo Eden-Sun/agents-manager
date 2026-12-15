@@ -162,12 +162,16 @@ func (rt *Runtime) readAnswerMenu(ctx context.Context, id string) (db.Bot, db.Ru
 func answerMenuBody(menu tuiprompts.AnswerableMenu) map[string]any {
 	options := make([]any, 0, len(menu.Options))
 	for i, o := range menu.Options {
-		options = append(options, map[string]any{
+		option := map[string]any{
 			"index":          i + 1,
 			"label":          o.Label,
 			"requires_text":  o.RequiresText,
 			"current_cursor": i+1 == menu.Cursor,
-		})
+		}
+		if len(o.KeySeq) > 0 {
+			option["keys"] = o.KeySeq
+		}
+		options = append(options, option)
 	}
 	return map[string]any{
 		"supported":   true,

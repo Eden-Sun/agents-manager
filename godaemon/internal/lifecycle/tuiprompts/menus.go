@@ -104,6 +104,7 @@ func screenHasAnswerablePromptInner(screen string) bool {
 	_, cold := ColdResumeChoice(screen)
 	if AwaitsMenuChoice(screen) || permission || dangerous || IsLoginMenu(screen) ||
 		IsSwitchModelDialog(screen) || IsPlanApprovalDialog(screen) || IsAutoModeOffer(screen) ||
+		IsAutoModeBlockedPrompt(screen) ||
 		IsOnboardingTheme(screen) || cold || IsSessionPausedMenu(screen) || IsFeedbackSurvey(screen) ||
 		IsHeldMessagePrompt(screen) || IsCodexModelMigrationPrompt(screen) || IsClaudeStartupDialog(screen) ||
 		live.RateLimitSwitchPromptOpen(screen) || codexupdate.UpdateMenuOpen(screen) {
@@ -344,7 +345,7 @@ func awaitsMenuChoiceInner(screen string) bool {
 		return false
 	}
 	_, _, menu := openChoiceMenu(tailOf(nonBlankLines(screen), choiceMenuTailLines))
-	return menu || IsHeldMessagePrompt(screen)
+	return menu || IsHeldMessagePrompt(screen) || IsAutoModeBlockedPrompt(screen)
 }
 
 func withoutAgyProgress(screen string) string {
@@ -653,6 +654,9 @@ func permissionPromptInner(screen string) (string, bool) {
 	}
 	if IsPlanApprovalDialog(screen) {
 		return "Plan", true
+	}
+	if IsAutoModeBlockedPrompt(screen) {
+		return "", false
 	}
 	_, dangerous := DangerousRmPrompt(screen)
 	_, cold := ColdResumeChoice(screen)
