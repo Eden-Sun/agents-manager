@@ -101,7 +101,7 @@ func claudeMetaJSONRootContent(raw []byte) (string, error) {
 	return out + "\n", nil
 }
 
-func (d Deps) prepareClaudeMetaDirRemote(ctx context.Context, h Host, managed, sourceDir string) error {
+func (d Deps) prepareClaudeMetaDirRemote(ctx context.Context, h Host, managed, sourceDir, home string) error {
 	if _, err := d.remoteRun(ctx, h, "umask 077\nmkdir -p "+hosts.SHQuote(managed)+"\nchmod 700 "+hosts.SHQuote(managed)+"\n"); err != nil {
 		return errors.New("建立 Meta API 專用 CLAUDE_CONFIG_DIR 失敗")
 	}
@@ -147,6 +147,7 @@ func (d Deps) prepareClaudeMetaDirRemote(ctx context.Context, h Host, managed, s
 		d.copySanitizedClaudeSettingsRemote(ctx, h, managed, sourceDir)
 		d.linkClaudeMetaDirsRemote(ctx, h, managed, sourceDir)
 	}
+	d.preserveDefaultClaudeConfigRemote(ctx, h, managed, home)
 	return nil
 }
 
@@ -171,7 +172,7 @@ func (d Deps) copySanitizedClaudeSettingsRemote(ctx context.Context, h Host, man
 
 func (d Deps) linkClaudeMetaDirsRemote(ctx context.Context, h Host, managed, sourceDir string) {
 	script := ""
-	for _, name := range []string{"skills", "commands"} {
+	for _, name := range []string{"skills", "commands", "rules"} {
 		src := sourceDir + "/" + name
 		dst := managed + "/" + name
 		script += "if [ -e " + hosts.SHQuote(src) + " ] && [ ! -e " + hosts.SHQuote(dst) + " ] && [ ! -L " + hosts.SHQuote(dst) + " ]; then ln -s " + hosts.SHQuote(src) + " " + hosts.SHQuote(dst) + "; fi\n"

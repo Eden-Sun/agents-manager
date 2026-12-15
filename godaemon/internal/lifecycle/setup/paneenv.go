@@ -244,6 +244,9 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	for k, v := range overlay {
 		env[k] = v
 	}
+	if kinds.Harness(bot.Kind) == "claude" {
+		d.preserveDefaultClaudeConfig(ctx, h, env["CLAUDE_CONFIG_DIR"], home)
+	}
 	if muse.ForbiddenMetaModel(bot.Kind, trimmedOpt(bot.Model)) {
 		return nil, errors.New(muse.ForbiddenMetaMessage(bot.Kind, trimmedOpt(bot.Model)))
 	}
@@ -346,10 +349,10 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	}
 	managed := muse.ClaudeAPIConfigDir(home)
 	if host == localHost {
-		if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir); err != nil {
+		if err := d.prepareClaudeMetaDir(ctx, h, managed, sourceDir, home); err != nil {
 			return err
 		}
-	} else if err := d.prepareClaudeMetaDirRemote(ctx, h, managed, sourceDir); err != nil {
+	} else if err := d.prepareClaudeMetaDirRemote(ctx, h, managed, sourceDir, home); err != nil {
 		return err
 	}
 	muse.StripAnthropicEnv(env)
@@ -438,7 +441,7 @@ func claudeMetaBadEnvKeys(raw []byte) []string {
 	return bad
 }
 
-func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceDir string) error {
+func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceDir, home string) error {
 	if err := d.FS.MkdirAll(ctx, managed, 0o700); err != nil {
 		return errors.New("建立 Meta API 專用 CLAUDE_CONFIG_DIR 失敗")
 	}
@@ -479,6 +482,7 @@ func (d Deps) prepareClaudeMetaDir(ctx context.Context, h Host, managed, sourceD
 		d.copySanitizedClaudeSettings(ctx, managed, sourceDir)
 		d.linkClaudeMetaDirs(ctx, h, managed, sourceDir)
 	}
+	d.preserveDefaultClaudeConfigLocal(ctx, h, managed, home)
 	return nil
 }
 
@@ -568,7 +572,7 @@ func (d Deps) copySanitizedClaudeSettings(ctx context.Context, managed, sourceDi
 
 func (d Deps) linkClaudeMetaDirs(ctx context.Context, h Host, managed, sourceDir string) {
 	script := ""
-	for _, name := range []string{"skills", "commands"} {
+	for _, name := range []string{"skills", "commands", "rules"} {
 		src := sourceDir + "/" + name
 		dst := managed + "/" + name
 		if _, err := d.FS.Stat(ctx, dst); err == nil {
