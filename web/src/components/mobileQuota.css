@@ -96,14 +96,12 @@
     gap: 1px;
     width: 38px;
     padding: 1px 4px 3px;
-    border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg-panel);
   }
 
   .main-head .quota-mobile-pool.pool-g {
     width: 54px;
-    border-color: color-mix(in srgb, var(--kind-agy) 30%, var(--border));
     background: color-mix(in srgb, var(--kind-agy) 10%, var(--bg-panel));
   }
 
@@ -123,7 +121,6 @@
   }
 
   .main-head .quota-mobile-pool.pool-c {
-    border-color: color-mix(in srgb, var(--kind-claude) 30%, var(--border));
     background: color-mix(in srgb, var(--kind-claude) 10%, var(--bg-panel));
   }
 

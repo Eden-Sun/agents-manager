@@ -1445,18 +1445,15 @@
   min-width: 0;
   width: max-content;
   padding: 2px 5px 3px;
-  border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-sunken);
 }
 
 .quota-hp.agy .quota-pool-card.pool-g {
-  border-color: color-mix(in srgb, var(--kind-agy) 28%, var(--border));
   background: color-mix(in srgb, var(--kind-agy) 8%, var(--bg-panel));
 }
 
 .quota-hp.agy .quota-pool-card.pool-c {
-  border-color: color-mix(in srgb, var(--kind-claude) 28%, var(--border));
   background: color-mix(in srgb, var(--kind-claude) 8%, var(--bg-panel));
 }
 
