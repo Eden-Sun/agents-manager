@@ -1405,3 +1405,121 @@
   color: var(--warn);
   opacity: 1;
 }
+
+.quota-hp.agy {
+  padding: 4px 8px;
+  gap: 7px;
+}
+
+.quota-hp.agy .quota-head {
+  padding: 3px 5px;
+  gap: 3px;
+}
+
+.quota-hp.agy .quota-cell-toggle {
+  margin-top: 2px;
+}
+
+.quota-hp.agy .quota-bars {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+.quota-hp.agy .quota-pool-card {
+  display: grid;
+  grid-template-areas:
+    'name'
+    'bar';
+  gap: 4px;
+  min-width: 100px;
+  padding: 5px 8px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-sunken);
+}
+
+.quota-hp.agy .quota-pool-card.pool-g {
+  border-color: color-mix(in srgb, var(--kind-agy) 28%, var(--border));
+  background: color-mix(in srgb, var(--kind-agy) 8%, var(--bg-panel));
+}
+
+.quota-hp.agy .quota-pool-card.pool-c {
+  border-color: color-mix(in srgb, var(--kind-claude) 28%, var(--border));
+  background: color-mix(in srgb, var(--kind-claude) 8%, var(--bg-panel));
+}
+
+.quota-hp.agy .quota-pool-card .quota-window-name {
+  grid-area: name;
+  overflow: hidden;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quota-hp.agy .quota-pool-card.pool-g .quota-window-name {
+  color: var(--kind-agy);
+}
+
+.quota-hp.agy .quota-pool-card.pool-c .quota-window-name {
+  color: var(--kind-claude);
+}
+
+.quota-hp.agy .quota-pool-card .quota-bar-row {
+  grid-area: bar;
+  min-width: 0;
+}
+
+.quota-hp.agy .quota-pool-card .quota-pool-rail {
+  --half: 4px;
+  --pool-gap: 4px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 44px;
+}
+
+.quota-hp.agy .quota-pool-card .quota-pool-nums {
+  padding-left: 4px;
+}
+
+.quota-hp.agy .quota-pool-card .quota-pool-nums.stacked .quota-pool-num {
+  font-size: 9px;
+}
+
+.main-head .quota-open.collapsed .quota-hp.agy .quota-bars {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card {
+  grid-template-areas: 'name bar';
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 5px;
+}
+
+.main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-window-name {
+  font-size: 9px;
+}
+
+.main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-pool-rail {
+  --half: 3px;
+  --pool-gap: 1px;
+}
+
+@media (width > 640px) {
+  .quota-hp.agy.focused {
+    margin: 2px;
+    outline-offset: 2px;
+  }
+}

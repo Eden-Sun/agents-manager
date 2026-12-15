@@ -636,7 +636,7 @@ function Gauge({
         ? t('{name} 還有 {soon} 重置', { name: w.name, soon })
         : undefined
     return (
-      <span key={w.name} className="quota-window" title={w.name === 'Ar' ? rowTitle : undefined}>
+      <span key={w.name} className={`quota-window${w.pool ? ` quota-pool-card pool-${w.name.toLowerCase()}` : ''}`} title={w.name === 'Ar' ? rowTitle : undefined}>
         <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={rowTitle}>
           {soon ?? windowText(w.name, t)}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
