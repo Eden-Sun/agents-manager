@@ -85,6 +85,14 @@ function useLoggedOut(entry: QuotaEntry, host: string): boolean {
   })
 }
 
+function useLoggedIn(entry: QuotaEntry, host: string): boolean {
+  return useStore((s) => {
+    const name = entry.identity
+    if (!name) return toolsOfHost(s, host)[entry.kind]?.logged_in === true
+    return identityStatusOfHost(s, host)[name]?.logged_in === true
+  })
+}
+
 function useClaudeExpiry(entry: QuotaEntry, host: string, now: number): ReturnType<typeof claudeExpiryState> {
   const expiresAt = useStore((s) => {
     if (entry.kind !== 'claude') return null
@@ -533,6 +541,7 @@ function Gauge({
   const now = useMinuteNow()
   const claudeExpiry = useClaudeExpiry(entry, host, now)
   const loggedOut = useLoggedOut(entry, host) || entryLoginExpired(q, claudeExpiry)
+  const loggedIn = useLoggedIn(entry, host)
   const five = remaining(q?.five_hour)
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)
@@ -551,12 +560,13 @@ function Gauge({
   const noReading = five === null && seven === null && fable === null && argon === null && pool === null
   const reason = useNoReadingReason(entry, host)
   const agyQuotaError = useStore((s) => agyOwnQuotaError(entry, toolsOfHost(s, host)))
-  const placeholderKey = gaugePlaceholderKey({ missing: reason === 'missing', loggedOut, unsupported: reason === 'unsupported', quotaError: agyQuotaError })
+  const placeholderKey = gaugePlaceholderKey({ missing: reason === 'missing', loggedOut, loggedIn, unsupported: reason === 'unsupported', quotaError: agyQuotaError })
   const placeholder = placeholderKey === '未安裝' ? t('未安裝')
     : placeholderKey === '未登入' ? t('未登入')
     : placeholderKey === '不支援' ? t('不支援')
     : placeholderKey === '需驗證' ? t('需驗證')
     : placeholderKey === '查詢失敗' ? t('查詢失敗')
+    : placeholderKey === '尚無用量資料' ? t('尚無用量資料')
     : t('查詢中…')
   const placeholderTitle = agyQuotaError ? agyQuotaErrorText(agyQuotaError) : undefined
   const exhaustedMap = useExhaustedQuota()

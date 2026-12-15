@@ -45,6 +45,7 @@ test('格子的佔位字：驗證→需驗證；其他錯誤→查詢失敗；�
   assert.equal(gaugePlaceholderKey({ ...base, quotaError: err('verify') }), '需驗證')
   assert.equal(gaugePlaceholderKey({ ...base, quotaError: err('exit') }), '查詢失敗')
   assert.equal(gaugePlaceholderKey({ ...base, quotaError: null }), '查詢中…')
+  assert.equal(gaugePlaceholderKey({ ...base, loggedIn: true, quotaError: null }), '尚無用量資料')
   assert.equal(gaugePlaceholderKey({ ...base, loggedOut: true, quotaError: err('verify') }), '未登入')
   assert.equal(gaugePlaceholderKey({ ...base, missing: true, quotaError: err('verify') }), '未安裝')
   assert.equal(gaugePlaceholderKey({ ...base, unsupported: true, quotaError: null }), '不支援')

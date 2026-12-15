@@ -39,7 +39,10 @@ func wireHostMuse(c *core) {
 		Base: func(host, kind string, identity *string) string {
 			return quota.QuotaBaseForHost(c.run.peers.quotaIDs, host, kind, identity)
 		},
-		Store: c.run.quotaStore, Backoff: rq.NewBackoff(c.rt.Clock.Now),
+		Clients: rq.HerdrProbeClients{Herdr: c.rt.HerdrPort, Sessions: &quotaRun{c: c}, Sockets: c.rt.HerdrPort},
+		Marked:  rq.MarkedPane{Clock: c.rt.Clock, Probe: c.lcPoll.probes},
+		Home:    auth.Home,
+		Store:   c.run.quotaStore, Backoff: rq.NewBackoff(c.rt.Clock.Now),
 	}
 	muse := *c.hostSvc.muse
 	c.loops = append(c.loops, loop{name: rq.MusePollerLoopName, restartable: true, run: func(ctx context.Context) {

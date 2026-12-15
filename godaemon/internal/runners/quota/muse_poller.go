@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
@@ -19,6 +21,11 @@ const (
 	MusePollerLoopName    = "quota-muse-poller"
 	MusePoll              = 5 * time.Minute
 	MuseRetryAfterFailure = 15 * time.Minute
+	MusePaneTimeout       = 40 * time.Second
+
+	musePaneBegin        = "AM_MUSE_BEGIN"
+	musePaneDone         = "AM_MUSE_DONE="
+	museProbeLabelPrefix = "am-quota-muse"
 )
 
 type MuseDeps struct {
@@ -36,6 +43,9 @@ type MuseDeps struct {
 	SetLoggedIn         func(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool
 	RecordIdentityLogin func(ctx context.Context, host, name string, fence ports.HostFence, loggedIn bool) bool
 	EmitHostChanged     func(ctx context.Context, fence ports.HostFence)
+	Clients             ProbeClients
+	Marked              MarkedPane
+	Home                func(ctx context.Context, fence ports.HostFence) (string, error)
 	Store               interface {
 		Get(key string) (qm.Quota, bool)
 		SetFenced(host, base string, q qm.Quota, fence *qm.Fence) error
@@ -44,6 +54,8 @@ type MuseDeps struct {
 }
 
 var errMuseNotLoggedIn = errors.New("muse is not logged in")
+
+var errMuseLoggedInNoUsage = errors.New("muse is logged in but the server sent no usage data")
 
 func (d MuseDeps) recordLogin(ctx context.Context, host string, fence ports.HostFence, loggedIn bool) bool {
 	if d.SetLoggedIn == nil {
@@ -65,11 +77,19 @@ func (d MuseDeps) emitHostChanged(ctx context.Context, fence ports.HostFence, ch
 	}
 }
 
-func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *string) (*qm.Quota, error) {
-	text, err := d.CLI(ctx, host, configHome, "usage --json")
-	if err != nil {
-		return nil, err
+func (d MuseDeps) readUsage(ctx context.Context, host string, fence ports.HostFence, base string, configHome, exe *string) (*qm.Quota, error) {
+	text, paneRan := d.paneUsageText(ctx, host, fence, exe, configHome)
+	if !paneRan {
+		var err error
+		text, err = d.CLI(ctx, host, configHome, "usage --json")
+		if err != nil {
+			return nil, err
+		}
 	}
+	return d.parseUsageText(text, host, base)
+}
+
+func (d MuseDeps) parseUsageText(text, host, base string) (*qm.Quota, error) {
 	if q := muse.QuotaFromUsage(text); q != nil {
 		return q, nil
 	}
@@ -81,14 +101,14 @@ func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *
 		Allowance json.RawMessage `json:"allowance"`
 	}
 	if json.Unmarshal([]byte(text), &response) == nil && response.Reason == "api_key" {
-		return nil, nil
+		return nil, errMuseLoggedInNoUsage
 	}
 	if json.Unmarshal([]byte(text), &response) != nil || response.Reason != "server_sent_no_usage" || string(response.Allowance) != "null" {
 		return nil, fmt.Errorf("unexpected `muse usage --json` output: %s", strings.TrimSpace(text))
 	}
 	q, ok := d.Store.Get(qm.QuotaKey(host, base))
 	if !ok {
-		return nil, nil
+		return nil, errMuseLoggedInNoUsage
 	}
 	now := d.Backoff.now()
 	for _, w := range []*qm.Window{q.FiveHour, q.SevenDay} {
@@ -100,6 +120,64 @@ func (d MuseDeps) readUsage(ctx context.Context, host, base string, configHome *
 	}
 	q.UpdatedAt = qm.FormatTime(now)
 	return &q, nil
+}
+
+func (d MuseDeps) paneUsageText(ctx context.Context, host string, fence ports.HostFence, exe, configHome *string) (string, bool) {
+	if d.Clients == nil || d.Home == nil || d.Marked.Probe == nil {
+		return "", false
+	}
+	client, err := d.Clients.ClientForFence(ctx, host, fence)
+	if err != nil {
+		return "", false
+	}
+	home, err := d.Home(ctx, fence)
+	if err != nil {
+		return "", false
+	}
+	label := museProbeLabelPrefix
+	if tag, ok := d.Clients.ProbeTag(ctx, host); ok {
+		label = hosts.TaggedLabel(label, tag)
+	}
+	run, err := RunMarkedPane(ctx, d.Marked, client, home, label, map[string]string{}, musePaneCommand(exe, configHome), MusePaneTimeout, musePaneBegin, musePaneDoneOut, func(string) bool { return false })
+	if err != nil || run.Kind != MarkedDone {
+		return "", false
+	}
+	return run.Value.text, true
+}
+
+func musePaneCommand(exe, configHome *string) string {
+	x := "muse"
+	if exe != nil && *exe != "" {
+		x = *exe
+	}
+	assign := ""
+	if configHome != nil && *configHome != "" {
+		assign = "XDG_CONFIG_HOME=" + hosts.SHQuote(*configHome) + " "
+	}
+	return `printf '\nAM_MUSE_%s\n' BEGIN; ` + assign + hosts.SHQuote(x) + ` usage --json </dev/null 2>&1; rc=$?; printf '\nAM_MUSE_%s=%s\n' DONE "$rc"`
+}
+
+type musePaneOut struct {
+	rc   int
+	text string
+}
+
+func musePaneDoneOut(screen string) (musePaneOut, bool) {
+	done := strings.LastIndex(screen, musePaneDone)
+	if done < 0 {
+		return musePaneOut{}, false
+	}
+	rc := 1
+	if fields := strings.Fields(screen[done+len(musePaneDone):]); len(fields) > 0 {
+		if v, err := strconv.Atoi(fields[0]); err == nil {
+			rc = v
+		}
+	}
+	body := ""
+	if i := strings.LastIndex(screen[:done], musePaneBegin); i >= 0 {
+		body = screen[i+len(musePaneBegin) : done]
+	}
+	return musePaneOut{rc: rc, text: strings.TrimSpace(body)}, true
 }
 
 func (d MuseDeps) RefreshMuse(ctx context.Context, host string) (bool, error) {
@@ -138,9 +216,11 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 		return false, fmt.Errorf("host `%s` changed before its muse quota probe: %w", host, qm.ErrStaleFence)
 	}
 	ht, _ := d.Tools.Snapshot(host)
-	if t, ok := ht.Tools[muse.Kind]; !ok || t.Path == nil {
+	tool, ok := ht.Tools[muse.Kind]
+	if !ok || tool.Path == nil {
 		return false, nil
 	}
+	exe := tool.Path
 	changed := false
 	for _, idn := range d.Identities(ctx, host) {
 		if idn.Kind != muse.Kind {
@@ -156,8 +236,12 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 			continue
 		}
 		base := d.Base(host, muse.Kind, &name)
-		q, err := d.readUsage(ctx, host, base, home)
+		q, err := d.readUsage(ctx, host, fence, base, home, exe)
 		if err != nil {
+			if errors.Is(err, errMuseLoggedInNoUsage) {
+				changed = d.recordIdentityLogin(ctx, host, name, fence, true) || changed
+				continue
+			}
 			if errors.Is(err, errMuseNotLoggedIn) {
 				changed = d.recordIdentityLogin(ctx, host, name, fence, false) || changed
 			}
@@ -172,10 +256,15 @@ func (d MuseDeps) refreshMuse(ctx context.Context, host string) (bool, error) {
 			}
 		}
 	}
-	q, err := d.readUsage(ctx, host, muse.Kind, nil)
+	q, err := d.readUsage(ctx, host, fence, muse.Kind, nil, exe)
 	if err != nil {
-		if errors.Is(err, errMuseNotLoggedIn) {
+		switch {
+		case errors.Is(err, errMuseNotLoggedIn):
 			changed = d.recordLogin(ctx, host, fence, false) || changed
+		case errors.Is(err, errMuseLoggedInNoUsage):
+			changed = d.recordLogin(ctx, host, fence, true) || changed
+			d.emitHostChanged(ctx, fence, changed)
+			return true, nil
 		}
 		d.emitHostChanged(ctx, fence, changed)
 		return false, err

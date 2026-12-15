@@ -10,13 +10,14 @@ export function agyOwnQuotaError(entry: { kind: string; identity?: string | null
 }
 
 /** 沒有讀數的格子該顯示的佔位字（回傳的是原文 key，交給 t 翻）。未安裝、未登入、不支援先於錯誤。 */
-export type GaugePlaceholderKey = '未安裝' | '未登入' | '不支援' | '需驗證' | '查詢失敗' | '查詢中…'
+export type GaugePlaceholderKey = '未安裝' | '未登入' | '不支援' | '需驗證' | '查詢失敗' | '尚無用量資料' | '查詢中…'
 
-export function gaugePlaceholderKey(s: { missing: boolean; loggedOut: boolean; unsupported: boolean; quotaError: AgyQuotaError | null }): GaugePlaceholderKey {
+export function gaugePlaceholderKey(s: { missing: boolean; loggedOut: boolean; loggedIn?: boolean; unsupported: boolean; quotaError: AgyQuotaError | null }): GaugePlaceholderKey {
   if (s.missing) return '未安裝'
   if (s.loggedOut) return '未登入'
   if (s.unsupported) return '不支援'
   if (s.quotaError) return s.quotaError.reason === 'verify' ? '需驗證' : '查詢失敗'
+  if (s.loggedIn) return '尚無用量資料'
   return '查詢中…'
 }
 
