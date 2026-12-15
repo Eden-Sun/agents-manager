@@ -164,6 +164,48 @@ export function saveBlob(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
+const SHARE_MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  pdf: 'application/pdf',
+  txt: 'text/plain',
+  md: 'text/plain',
+  markdown: 'text/plain',
+  log: 'text/plain',
+  yaml: 'text/plain',
+  yml: 'text/plain',
+  csv: 'text/csv',
+  tsv: 'text/tab-separated-values',
+  json: 'application/json',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  zip: 'application/zip',
+}
+
+export function normalizeShareMime(name: string, type: string): string {
+  const base = type.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (base === 'image/jpg') return 'image/jpeg'
+  if (base === 'text/markdown' || base === 'text/x-markdown') return 'text/plain'
+  if (base && base !== 'application/octet-stream') return base
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+  return SHARE_MIME_BY_EXT[ext] ?? base
+}
+
 type ShareNav = Navigator & { canShare?: (d: { files: File[] }) => boolean }
 
 export function canShareFile(file: File): boolean {
@@ -173,7 +215,8 @@ export function canShareFile(file: File): boolean {
 }
 
 export async function shareOrSave(blob: Blob, name: string, type: string): Promise<'shared' | 'saved' | 'cancelled'> {
-  const file = new File([blob], name, { type })
+  const mime = normalizeShareMime(name, type || blob.type)
+  const file = new File([blob], name, { type: mime })
   if (canShareFile(file)) {
     try {
       await navigator.share({ files: [file] })

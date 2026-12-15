@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { displayName, imagesByMessage, isImageName, pngCanvasSize, pngName, svgExternalRefs, svgSize, svgWithSize } from './shareImage.ts'
+import { displayName, imagesByMessage, isImageName, normalizeShareMime, pngCanvasSize, pngName, svgExternalRefs, svgSize, svgWithSize } from './shareImage.ts'
 
 test('圖片副檔名、PNG 檔名與顯示名', () => {
   for (const n of ['a.svg', 'B.PNG', 'c.jpg', 'd.jpeg', 'e.webp', 'f.gif']) assert.ok(isImageName(n), n)
@@ -81,4 +81,15 @@ test('回覆提到較長的檔名時，不把名字被它包住的另一張圖�
   assert.deepEqual(names([msg('c', '早安.png 與 星期日早安.png 都好了')], 'c'), ['早安.png', '星期日早安.png'], '短的那個有一處是單獨出現')
   assert.deepEqual(names([msg('d', '1.png')], 'd'), ['1.png'])
   assert.equal(names([msg('e', '沒有提到圖')], 'e'), undefined)
+})
+
+test('normalizeShareMime strips charset params and maps generic MIME by extension', () => {
+  assert.equal(normalizeShareMime('notes.md', 'text/plain; charset=utf-8'), 'text/plain')
+  assert.equal(normalizeShareMime('notes.md', 'text/markdown; charset=utf-8'), 'text/plain')
+  assert.equal(normalizeShareMime('photo.jpg', 'image/jpg'), 'image/jpeg')
+  assert.equal(normalizeShareMime('report.xlsx', 'application/octet-stream'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  assert.equal(normalizeShareMime('clip.MOV', ''), 'video/quicktime')
+  assert.equal(normalizeShareMime('doc.PDF', 'application/octet-stream'), 'application/pdf')
+  assert.equal(normalizeShareMime('page.html', 'application/octet-stream'), 'application/octet-stream')
+  assert.equal(normalizeShareMime('a.png', 'image/png'), 'image/png')
 })
