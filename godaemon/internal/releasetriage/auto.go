@@ -62,14 +62,14 @@ const systemPrompt = "你是 agents-manager（AG Man）的上游新版分診員�
 	"- none：跟這個系統無關，或對得到的模組找不到影響。認為有關但找不到對應模組＝none，理由照寫；拿不準時選 none 並在 reason 寫「不確定」。\n" +
 	"每個 verdict 附一句理由（reason）與對到我們哪個模組（module；none 可給空字串）。\n" +
 	"\n" +
-	"模組對照表：\n" +
-	"- 額度：quota_claude.rs、quota.rs\n" +
-	"- 送達（打字、prompt）：lifecycle/delivery.rs、prompt.rs\n" +
-	"- 注入設定（--settings、env）：lifecycle/setup.rs\n" +
-	"- hook：hookrecv.rs、hook_cmd.rs\n" +
-	"- 畫面判讀：lifecycle/screen.rs、tui_prompts.rs、codex_live.rs\n" +
-	"- resume／fork：lifecycle/start.rs、bulk_restart.rs\n" +
-	"- 子 agent：herdr_shim.rs、reconcile.rs\n" +
+	"模組對照表（godaemon/）：\n" +
+	"- 額度：internal/quota\n" +
+	"- 送達（打字、prompt）：internal/lifecycle/delivery、internal/lifecycle/prompt\n" +
+	"- 注入設定（--settings、env）：internal/lifecycle/setup\n" +
+	"- hook：internal/lifecycle/hookrecv、internal/lifecycle/hookproc、internal/cmd/hook\n" +
+	"- 畫面判讀：internal/lifecycle/screen、internal/lifecycle/tuiprompts、internal/panelive\n" +
+	"- resume／fork：internal/lifecycle/start、internal/lifecycle/restartcoalesce\n" +
+	"- 子 agent：internal/herdrshim、internal/runners/reconcile\n" +
 	"\n" +
 	"issues（只有 guard／adopt 會變成 issue）：\n" +
 	"- 每張 issue 的 entry_ids 只能放 verdict 是 guard 或 adopt 的 entry_id；同一個 entry 只能出現在一張 issue；同一原因的多條合併成一張。\n" +

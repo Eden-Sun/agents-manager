@@ -317,16 +317,23 @@ func TestThePromptRulesMatchTheBotTaskFile(t *testing.T) {
 			t.Errorf("verdict %s missing", v)
 		}
 	}
+	checked := 0
 	for _, line := range strings.Split(string(task), "\n") {
-		if !strings.HasPrefix(line, "| ") || !strings.Contains(line, ".rs") {
+		if !strings.HasPrefix(line, "| ") || !strings.Contains(line, "internal/") {
 			continue
 		}
 		parts := strings.Split(line, "`")
 		for i := 1; i < len(parts); i += 2 {
-			if !strings.Contains(systemPrompt, parts[i]) {
-				t.Errorf("module %s missing", parts[i])
+			if strings.HasPrefix(parts[i], "internal/") {
+				checked++
+				if !strings.Contains(systemPrompt, parts[i]) {
+					t.Errorf("module %s missing", parts[i])
+				}
 			}
 		}
+	}
+	if checked == 0 {
+		t.Error("expected at least one Go module in task file")
 	}
 }
 

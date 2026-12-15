@@ -478,15 +478,25 @@ func TestS8ThePromptRulesStayInStepWithTheBotTaskFile(t *testing.T) {
 			t.Fatalf("verdict %s is missing from the task file or the system prompt", v)
 		}
 	}
+	if strings.Contains(systemPrompt, ".rs") {
+		t.Fatal("system prompt still references Rust .rs files")
+	}
+	checked := 0
 	for _, line := range strings.Split(task, "\n") {
-		if !strings.HasPrefix(line, "| ") || !strings.Contains(line, ".rs") {
+		if !strings.HasPrefix(line, "| ") || !strings.Contains(line, "internal/") {
 			continue
 		}
 		for i, m := range strings.Split(line, "`") {
-			if i%2 == 1 && !strings.Contains(systemPrompt, m) {
-				t.Fatalf("prompt is missing module %s (task file row: %s)", m, line)
+			if i%2 == 1 && strings.HasPrefix(m, "internal/") {
+				checked++
+				if !strings.Contains(systemPrompt, m) {
+					t.Fatalf("prompt is missing module %s (task file row: %s)", m, line)
+				}
 			}
 		}
+	}
+	if checked == 0 {
+		t.Fatal("expected at least one Go module in task file")
 	}
 }
 

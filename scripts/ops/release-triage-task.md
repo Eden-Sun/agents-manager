@@ -28,13 +28,13 @@ AGM 定期交辦：上游（claude／codex／agy／grok）出新版了，請對�
 
 | 主題 | 模組 |
 | --- | --- |
-| 額度 | `quota_claude.rs`、`quota.rs` |
-| 送達（打字、prompt） | `lifecycle/delivery.rs`、`prompt.rs` |
-| 注入設定（`--settings`、env） | `lifecycle/setup.rs` |
-| hook | `hookrecv.rs`、`hook_cmd.rs` |
-| 畫面判讀 | `lifecycle/screen.rs`、`tui_prompts.rs`、`codex_live.rs` |
-| resume／fork | `lifecycle/start.rs`、`bulk_restart.rs` |
-| 子 agent | `herdr_shim.rs`、`reconcile.rs` |
+| 額度 | `internal/quota` |
+| 送達（打字、prompt） | `internal/lifecycle/delivery`、`internal/lifecycle/prompt` |
+| 注入設定（`--settings`、env） | `internal/lifecycle/setup` |
+| hook | `internal/lifecycle/hookrecv`、`internal/lifecycle/hookproc`、`internal/cmd/hook` |
+| 畫面判讀 | `internal/lifecycle/screen`、`internal/lifecycle/tuiprompts`、`internal/panelive` |
+| resume／fork | `internal/lifecycle/start`、`internal/lifecycle/restartcoalesce` |
+| 子 agent | `internal/herdrshim`、`internal/runners/reconcile` |
 
 ## 怎麼查（控制成本）
 
@@ -67,7 +67,7 @@ bin/agm release-triage submit --file verdicts-<版號>.json
   "version": "2.1.280",
   "dispatch_gen": 1,
   "verdicts": [
-    {"entry_id": "a1b2c3d4e5", "verdict": "guard", "reason": "一句話理由", "module": "lifecycle/screen.rs"}
+    {"entry_id": "a1b2c3d4e5", "verdict": "guard", "reason": "一句話理由", "module": "internal/lifecycle/screen"}
   ],
   "issues": [
     {
