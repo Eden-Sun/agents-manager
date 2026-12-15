@@ -114,6 +114,11 @@ func (s *Service) StartEnvironment(ctx context.Context, deps EnvironmentDeps, bo
 		if section, ok := SpecialistRoleSection(bot.Role, bot.Track); ok {
 			md.Text += section
 		}
+		if project.Mode == "expert" {
+			if section, ok := HistoryRuleSection(bot.Kind, bot.Role); ok {
+				md.Text += section
+			}
+		}
 	}
 	if len(md.Problems) > 0 {
 		reason := "agent md 有問題，這次啟動沒帶到：" + strings.Join(md.Problems, "；")
