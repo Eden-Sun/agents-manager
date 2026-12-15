@@ -1422,10 +1422,10 @@
 
 .quota-hp.agy .quota-bars {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: center;
-  gap: 6px;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 5px;
   min-height: 0;
 }
 
@@ -1434,9 +1434,9 @@
   grid-template-areas:
     'name'
     'bar';
-  gap: 4px;
-  min-width: 100px;
-  padding: 5px 8px 6px;
+  gap: 3px;
+  min-width: 92px;
+  padding: 4px 7px 5px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--bg-sunken);
@@ -1493,19 +1493,16 @@
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-bars {
-  flex-direction: column;
+  flex-direction: row;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 3px;
+  gap: 5px;
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card {
-  grid-template-areas: 'name bar';
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  padding: 2px 5px;
+  min-width: 86px;
+  padding: 3px 6px 4px;
+  gap: 2px;
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-window-name {
@@ -1513,8 +1510,9 @@
 }
 
 .main-head .quota-open.collapsed .quota-hp.agy .quota-pool-card .quota-pool-rail {
-  --half: 3px;
-  --pool-gap: 1px;
+  --half: 3.5px;
+  --pool-gap: 3px;
+  min-width: 38px;
 }
 
 @media (width > 640px) {
