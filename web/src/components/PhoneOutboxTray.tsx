@@ -139,7 +139,7 @@ function PhoneOutboxTrayInner() {
     if (shouldUseOutboxTicketForPdf(f.name)) {
       if (isStandalonePwa()) {
         setSharing(f.key)
-        loadOutboxTicketUrl(botId, f)
+        loadOutboxTicketUrl(botId, f, false)
           .then((url) => {
             if (!openExternalInSafari(url)) return shareViaBlob()
           })
@@ -154,7 +154,7 @@ function PhoneOutboxTrayInner() {
           w.opener = null
         } catch {}
         setSharing(f.key)
-        loadOutboxTicketUrl(botId, f)
+        loadOutboxTicketUrl(botId, f, false)
           .then((url) => {
             w.location.replace(url)
           })

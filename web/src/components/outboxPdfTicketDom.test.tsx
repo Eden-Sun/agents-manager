@@ -12,6 +12,7 @@ let realMatchMedia: typeof window.matchMedia
 let realOpen: typeof window.open
 const realIO = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
 let fileFetches: string[] = []
+let ticketBodies: Array<{ name?: string; inline?: boolean }> = []
 let opened: Array<{ replaced: string | null; closed: boolean }> = []
 
 class FakeIO {
@@ -32,9 +33,14 @@ before(async () => {
   ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO
   ;(window as unknown as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO
   window.matchMedia = ((q: string) => ({ matches: q.includes('max-width: 640px') || q.includes('pointer: coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
-  globalThis.fetch = ((input: string) => {
+  globalThis.fetch = ((input: string, init?: RequestInit) => {
     const url = String(input)
-    if (url.includes('/outbox/ticket')) return Promise.resolve(json({ url: '/api/outbox-ticket/tok123/report.pdf' }))
+    if (url.includes('/outbox/ticket')) {
+      try {
+        ticketBodies.push(JSON.parse(String(init?.body ?? '{}')))
+      } catch {}
+      return Promise.resolve(json({ url: '/api/outbox-ticket/tok123/report.pdf' }))
+    }
     if (url.includes('/outbox/file') || url.startsWith('blob:')) {
       fileFetches.push(url)
       return Promise.resolve(new Response(new Blob(['x'], { type: 'application/pdf' }), { status: 200 }))
@@ -46,6 +52,7 @@ before(async () => {
 
 afterEach(async () => {
   fileFetches = []
+  ticketBodies = []
   opened = []
   window.open = realOpen
   await unmountAll()
@@ -114,6 +121,7 @@ test('PDF 分享：一般行動瀏覽器開新分頁導向 ticket；standalone P
   await click(document.querySelector<HTMLButtonElement>('.outbox-share-btn')!)
   await until(() => opened[0]?.replaced !== null, '一般瀏覽器導向 ticket URL')
   assert.equal(opened[0].replaced, '/api/outbox-ticket/tok123/report.pdf')
+  assert.deepEqual(ticketBodies, [{ name: 'report.pdf', inline: false }])
 
   opened = []
   window.matchMedia = ((q: string) => ({
@@ -132,6 +140,10 @@ test('PDF 分享：一般行動瀏覽器開新分頁導向 ticket；standalone P
     await until(() => clickedHrefs.length === 1, 'standalone PWA 走 x-safari- 跳出 Safari')
     assert.equal(opened.length, 0)
     assert.match(clickedHrefs[0], /^x-safari-https?:\/\/.*\/api\/outbox-ticket\/tok123\/report\.pdf$/)
+    assert.deepEqual(ticketBodies, [
+      { name: 'report.pdf', inline: false },
+      { name: 'report.pdf', inline: false },
+    ])
   } finally {
     HTMLAnchorElement.prototype.click = origClick
   }
@@ -160,6 +172,7 @@ test('PDF 預覽：standalone PWA 也走 x-safari- 跳出 Safari，不開新窗�
     await until(() => clickedHrefs.length === 1, 'standalone PWA 預覽也跳出 Safari')
     assert.equal(opened.length, 0)
     assert.match(clickedHrefs[0], /^x-safari-https?:\/\/.*\/api\/outbox-ticket\/tok123\/report\.pdf$/)
+    assert.deepEqual(ticketBodies, [{ name: 'report.pdf', inline: true }])
   } finally {
     HTMLAnchorElement.prototype.click = origClick
   }
