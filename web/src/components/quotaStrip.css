@@ -738,6 +738,7 @@
 
 .quota-hp.exhausted-mini {
   flex: 0 0 auto;
+  border-left-color: transparent;
 }
 
 .quota-exhausted-minis {
