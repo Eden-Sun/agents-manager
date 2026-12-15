@@ -23,6 +23,7 @@ export const AREA_FILES: Readonly<Record<AreaId, readonly string[]>> = {
     'components/CopyChip.tsx',
     'components/ImageShelf.tsx',
     'components/MarkdownImage.tsx',
+    'components/MobileScreenshot.tsx',
     'components/OutboxFiles.tsx',
     'components/OutboxImagePreview.tsx',
     'components/PaneCopy.tsx',

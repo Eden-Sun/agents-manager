@@ -24,6 +24,7 @@ const ProjectSettingsPanel = lazy(() => import('./components/ProjectSettingsPane
 import { HostShellPanelDeferred } from './components/deferred'
 import { ImageShelf } from './components/ImageShelf'
 import { MobilePreview } from './components/MobilePreview'
+import { MobileScreenshot } from './components/MobileScreenshot'
 import { PreviewColumn } from './components/PreviewColumn'
 import { Sidebar } from './components/Sidebar'
 import { screenTitle, useDrawerRoute } from './store/routeSync'
@@ -396,6 +397,7 @@ export default function App() {
       {}
       <ImageShelf />
       <MobilePreview />
+      <MobileScreenshot />
       <PreviewColumn />
       <Notices />
       <StaleBundleBanner />
