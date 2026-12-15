@@ -33,7 +33,7 @@ before(async () => {
   globalThis.fetch = ((input: string) => {
     const url = String(input)
     if (url.includes('/outbox/ticket')) return Promise.resolve(json({ url: '/api/outbox-ticket/tok123/report.pdf' }))
-    if (url.includes('/outbox/file')) {
+    if (url.includes('/outbox/file') || url.startsWith('blob:')) {
       fileFetches.push(url)
       return Promise.resolve(new Response(new Blob(['x'], { type: 'application/pdf' }), { status: 200 }))
     }
@@ -94,21 +94,29 @@ test('pdf helpers: only pdf on coarse pointers uses the ticket', () => {
   assert.equal(useOutboxTicketForPdf('report.txt'), false)
 })
 
-test('PDF 分享：同步開 blank window，改導 ticket URL，不抓 blob', async () => {
+test('PDF 分享：走原生 shareOrSave，不開新窗卡全螢幕', async () => {
   fakeWindowOpen()
+  const shared: File[] = []
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+  Object.defineProperty(navigator, 'share', {
+    configurable: true,
+    value: async (d: { files?: File[] }) => {
+      if (d.files) shared.push(...d.files)
+    },
+  })
   useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots } as never)
   await mount(<PhoneOutboxTray />)
   await until(() => document.querySelector('.phone-outbox-bar') !== null, '收合列出現')
   await click(document.querySelector<HTMLButtonElement>('.phone-outbox-bar')!)
   await until(() => document.querySelector('.phone-outbox-item') !== null, '檔案出現')
   await click(document.querySelector<HTMLButtonElement>('.outbox-share-btn')!)
-  await until(() => opened[0]?.replaced !== null, '導向 ticket URL')
-  assert.equal(opened[0].replaced, '/api/outbox-ticket/tok123/report.pdf')
-  assert.equal(opened[0].closed, false)
-  assert.deepEqual(fileFetches, [])
+  await until(() => shared.length === 1, '呼叫 navigator.share')
+  assert.equal(opened.length, 0)
+  assert.equal(shared[0].name, 'report.pdf')
+  assert.equal(shared[0].type, 'application/pdf')
 })
 
-test('PDF 預覽：改導 ticket URL', async () => {
+test('PDF 預覽：一般行動瀏覽器導向 ticket URL；standalone PWA 不開新窗', async () => {
   fakeWindowOpen()
   useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots } as never)
   await mount(<PhoneOutboxTray />)
@@ -118,4 +126,24 @@ test('PDF 預覽：改導 ticket URL', async () => {
   await click(document.querySelector<HTMLButtonElement>('.phone-outbox-item .outbox-file')!)
   await until(() => opened[0]?.replaced !== null, '導向 ticket URL')
   assert.equal(opened[0].replaced, '/api/outbox-ticket/tok123/report.pdf')
+
+  opened = []
+  window.matchMedia = ((q: string) => ({
+    matches: q.includes('max-width: 640px') || q.includes('pointer: coarse') || q.includes('display-mode: standalone'),
+    media: q,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia
+  assert.equal(useOutboxTicketForPdf('report.pdf'), false)
+  const shared: File[] = []
+  Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true })
+  Object.defineProperty(navigator, 'share', {
+    configurable: true,
+    value: async (d: { files?: File[] }) => {
+      if (d.files) shared.push(...d.files)
+    },
+  })
+  await click(document.querySelector<HTMLButtonElement>('.phone-outbox-item .outbox-file')!)
+  await until(() => shared.length === 1, 'standalone PWA 改走 shareOrSave')
+  assert.equal(opened.length, 0)
 })

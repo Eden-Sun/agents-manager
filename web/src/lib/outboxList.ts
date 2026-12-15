@@ -198,8 +198,14 @@ export function hasCoarsePointer(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 }
 
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) return true
+  return (navigator as Navigator & { standalone?: boolean }).standalone === true
+}
+
 export function useOutboxTicketForPdf(name: string): boolean {
-  return isPdfFile(name) && hasCoarsePointer()
+  return isPdfFile(name) && hasCoarsePointer() && !isStandalonePwa()
 }
 
 export function isPreviewableImage(name: string): boolean {

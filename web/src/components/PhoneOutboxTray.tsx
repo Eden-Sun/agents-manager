@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { downloadFailure, fileSize, isPreviewableImage, isPreviewableVideo, remainingLabel, remainingNow, splitOutboxName, useOutboxTicketForPdf, type OutboxRow } from '../lib/outboxList'
-import { loadOutboxBlob, loadOutboxTicketUrl } from '../lib/outboxFileBlob'
+import { downloadFailure, fileSize, isPdfFile, isPreviewableImage, isPreviewableVideo, isStandalonePwa, remainingLabel, remainingNow, splitOutboxName, type OutboxRow } from '../lib/outboxList'
+import { loadOutboxBlob } from '../lib/outboxFileBlob'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
 import { shareOrSave } from '../share/shareImage'
 import { useStore } from '../store/store'
@@ -120,33 +120,12 @@ function PhoneOutboxTrayInner() {
     setPeek(null)
   }
 
-  const shareFile = async (f: OutboxRow) => {
+  const shareFile = (f: OutboxRow) => {
     setSharing(f.key)
-    try {
-      if (useOutboxTicketForPdf(f.name)) {
-        const win = window.open('', '_blank')
-        if (win) {
-          try {
-            win.opener = null
-          } catch {}
-          try {
-            const url = await loadOutboxTicketUrl(botId, f)
-            win.location.replace(url)
-            return
-          } catch {
-            try {
-              win.close()
-            } catch {}
-          }
-        }
-      }
-      const { blob, name } = await loadOutboxBlob(botId, f)
-      await shareOrSave(blob, name, blob.type)
-    } catch (e) {
-      notify('error', downloadFailure(f.name, e).text)
-    } finally {
-      setSharing(null)
-    }
+    loadOutboxBlob(botId, f)
+      .then(({ blob, name }) => shareOrSave(blob, name, blob.type))
+      .catch((e) => notify('error', downloadFailure(f.name, e).text))
+      .finally(() => setSharing(null))
   }
 
   return (
@@ -268,7 +247,7 @@ function PhoneOutboxTrayInner() {
                     className="outbox-file"
                     disabled={isBusy}
                     title={t('預覽 {name}', { name: f.name })}
-                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : void openPreview(f))}
+                    onClick={() => (isPreviewableVideo(f.name) ? setVideo({ row: f, bot: botId }) : isStandalonePwa() && isPdfFile(f.name) ? shareFile(f) : void openPreview(f))}
                   >
                     <span className="outbox-name">
                       {folder ? <span className="outbox-dir">{folder}</span> : null}
