@@ -87,6 +87,15 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
     assert.equal(cell.querySelector('.quota-mobile-pool .quota-pool-toggle'), null, '手機小卡不放已用盡開關')
     assert.doesNotMatch(cell.textContent ?? '', /5h 100%/, '不再顯示另一窗小字')
     assert.equal(cell.querySelector('.quota-compact-win'), null, '不再顯示單窗緊縮列')
+    assert.ok(cell.classList.contains('agy-g-head'), 'G 小卡在場時整格帶 agy-g-head（手機 CSS 據此隱藏獨立的 .quota-head 列）')
+    const gCard = cell.querySelector<HTMLElement>('.quota-mobile-pool.pool-g')!
+    assert.ok(gCard, 'G 小卡在場')
+    const gHead = gCard.querySelector('.quota-mobile-pool-head .quota-agy-head')
+    assert.ok(gHead, 'G 小卡頭列裡有 icon＋身份')
+    assert.ok(gHead.querySelector('.quota-kind-icon svg'), 'G 卡頭列有 agy icon')
+    assert.equal(gHead.querySelector('.quota-identity')?.textContent, 'ag0', 'G 卡頭列顯示身份 ag0')
+    assert.equal(gCard.querySelector('.quota-mobile-pool-name')?.textContent, 'G', '池名仍是 G，與 icon／身份並排')
+    assert.equal(cell.querySelector('.quota-mobile-pool.pool-c .quota-agy-head'), null, 'C 小卡不放 icon／身份')
   })
 })
 
@@ -96,6 +105,8 @@ it('手機 AGY：C 標記已用盡時只剩 G 小卡，解除後 C 回來', asyn
     await mountPhone()
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual(poolNames(cell), ['G'], 'C 已用盡時手機只剩 G')
+    assert.ok(cell.classList.contains('agy-g-head'), '只剩 G 時仍帶 agy-g-head')
+    assert.equal(cell.querySelector('.quota-mobile-pool.pool-g .quota-agy-head .quota-identity')?.textContent, 'ag0', '只剩 G 時 icon＋身份仍在 G 卡頭列')
     setQuotaExhausted(C_KEY, false, null)
     await until(() => poolNames(cell).length === 2, '解除後 C 回來')
     assert.deepEqual(poolNames(cell), ['G', 'C'])

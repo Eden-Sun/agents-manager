@@ -72,6 +72,10 @@
     padding: 0 1px;
   }
 
+  .main-head .quota-hp.agy.agy-g-head .quota-head {
+    display: none;
+  }
+
   .main-head .quota-hp.agy .quota-identity {
     font-size: 9.5px;
   }
@@ -98,8 +102,24 @@
   }
 
   .main-head .quota-mobile-pool.pool-g {
+    width: 54px;
     border-color: color-mix(in srgb, var(--kind-agy) 30%, var(--border));
     background: color-mix(in srgb, var(--kind-agy) 10%, var(--bg-panel));
+  }
+
+  .main-head .quota-mobile-pool-head {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .main-head .quota-mobile-pool .quota-agy-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    font-size: 11px;
   }
 
   .main-head .quota-mobile-pool.pool-c {

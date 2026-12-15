@@ -709,7 +709,7 @@ function Gauge({
   }
   return (
     <span
-      className={`quota-hp ${entry.kind}${entry.kind === 'agy' && windows.some((w) => w.name === 'G' && w.pool) ? ' agy-g-head' : ''} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
+      className={`quota-hp ${entry.kind}${entry.kind === 'agy' && (windows.some((w) => w.name === 'G' && w.pool) || agyPoolCards.some((c) => c.label === 'G')) ? ' agy-g-head' : ''} ${level}${focused ? ' focused' : ''}${borderWindows.length ? ' quota-framed' : ''}${blocked ? ' quota-blocked' : ''}${q?.stale ? ' stale' : ''}`}
       title={blocked ? `${accessibleTitle}\n\n${blockedLine(blocked, t)}` : accessibleTitle}
       aria-current={focused ? 'true' : undefined}
       onClick={(e) => {
@@ -795,7 +795,17 @@ function Gauge({
                 const bindLeft = bindP && pl.tag ? msUntil(bindP.window.resets_at, now) : null
                 return (
                   <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
-                    <span className="quota-mobile-pool-name">{poolLabel}</span>
+                    <span className="quota-mobile-pool-head">
+                      <span className="quota-mobile-pool-name">{poolLabel}</span>
+                      {poolLabel === 'G' ? (
+                        <span className="quota-agy-head">
+                          <span aria-hidden="true" className="quota-kind-icon">
+                            <KindIcon kind={entry.kind} />
+                          </span>
+                          <span className={`quota-identity${loggedOut ? ' logged-out' : ''}`}>{quotaIdentityLabel(entry.kind, entry.identity)}</span>
+                        </span>
+                      ) : null}
+                    </span>
                     <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>{fmtPct(bindP ? bindP.pct : pl.pct, hit)}%</span>
                     <span
                       className={`quota-mobile-pool-bar ${bindLevel}`}
