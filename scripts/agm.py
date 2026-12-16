@@ -3595,7 +3595,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("bot_id", nargs="?", type=_id_arg, help="start/stop/restart/delete/restore 的目標（delete＝停 pane 並軟刪，子 agent 一起收；restore＝還原被軟刪的子 agent，不開 run）")
     s.add_argument("--project", help="create：所屬 project id")
     s.add_argument("--name", help="create：bot 名稱；set：改名（管理者可改自己專案的成員）")
-    s.add_argument("--kind", help="create：claude / codex / grok / agy / muse / muse-claude")
+    s.add_argument("--kind", help="create：claude / codex / grok / agy / muse / muse-claude（herdr 子 agent 別名 cmuse）")
     s.add_argument("--model")
     s.add_argument("--effort")
     s.add_argument("--identity")

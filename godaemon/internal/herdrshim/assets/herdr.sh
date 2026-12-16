@@ -536,7 +536,7 @@ am_models() {
         shift
     done
     if [ "$#" -ne 0 ] || [ -z "$_models_kind" ]; then
-        printf '用法：herdr models --kind <kind> [--host <host>] [--identity <身份>]\n' >&2
+        printf '用法：herdr models --kind <kind：claude / codex / agy / grok / muse / muse-claude（別名 cmuse）> [--host <host>] [--identity <身份>]\n' >&2
         return 2
     fi
     _models_base=$(am_spawn_daemon_base) || { printf 'agents-manager: daemon 位址不可用\n' >&2; return 75; }
@@ -646,11 +646,14 @@ am_agent_start() {
         fi
         # 只看 `--` 之前（之後是 agent 自己的 argv）；clap 的 `--kind=X`／`--pane=X` 與空白拼法同義。
         if [ "$_stop" = 0 ]; then
-            if [ "$_prev" = "--kind" ]; then _kind=$_a; fi
+            if [ "$_prev" = "--kind" ]; then
+                _kind=$_a
+                if [ "$_a" = cmuse ]; then _kind=muse-claude; _a=muse-claude; fi
+            fi
             if [ "$_prev" = "--pane" ]; then _pane=$_a; fi
             if [ "$_prev" = "--timeout" ]; then _AM_SPAWN_TIMEOUT_MS=$_a; fi
             case "$_a" in
-                --kind=*) _kind=${_a#--kind=} ;;
+                --kind=*) _kind=${_a#--kind=}; if [ "$_kind" = cmuse ]; then _kind=muse-claude; _a=--kind=muse-claude; fi ;;
                 --pane=*) _pane=${_a#--pane=} ;;
                 --timeout=*) _AM_SPAWN_TIMEOUT_MS=${_a#--timeout=} ;;
             esac
@@ -776,6 +779,38 @@ am_agent_start() {
             *) [ "$_api_child" = 1 ] || set -- "$@" --contributor-mode on ;;
         esac
         set -- "$@" -c context.foreign_personal_rules=false -c context.foreign_personal_skills=false
+    fi
+    if [ "$_kind" = "muse-claude" ]; then
+        case "$_child_model" in
+            "" | muse-ember-1.1 | muse-ember-1.1-api | muse-ember-1.1\[* | muse-ember-1.1-api\[*) ;;
+            muse-*)
+                printf 'agents-manager: 拒絕：Muse (Claude) 子 agent 只允許 muse-ember-1.1（alias muse-ember-1.1-api），不可以用 `%s`；沒有開 agent\n' "$_child_model" >&2
+                exit 2
+                ;;
+        esac
+        if [ "$_idset" = 0 ] && [ "${AM_KIND:-}" != "muse-claude" ]; then
+            _metadir="${HOME:-}/.claude-meta-api"
+            if [ -z "${HOME:-}" ] || [ ! -d "$_metadir" ]; then
+                printf 'agents-manager: 這台沒有 Muse (Claude) 的設定目錄 %s，拒絕開 muse-claude 子 agent（不會改開普通 Claude）；先在這台準備好該目錄再試，沒有開 agent\n' "$_metadir" >&2
+                exit 2
+            fi
+            _idacct="CLAUDE_CONFIG_DIR"
+            _idkv="CLAUDE_CONFIG_DIR=$_metadir"
+            if [ "$_has_model" = 0 ]; then
+                [ "$_stop" = 1 ] || set -- "$@" --
+                _stop=1
+                set -- "$@" --model muse-ember-1.1-api
+                _has_model=1
+                _child_model="muse-ember-1.1-api"
+            fi
+            if [ "$_has_effort" = 0 ]; then
+                [ "$_stop" = 1 ] || set -- "$@" --
+                _stop=1
+                set -- "$@" --effort high
+                _has_effort=1
+            fi
+            printf 'agents-manager: Muse (Claude) 子 agent 用本機 Meta API 設定目錄 `%s`、模型 `muse-ember-1.1-api`\n' "$_metadir" >&2
+        fi
     fi
     # 沒指定模型的子 agent 會跑 CLI 的預設（claude 現在是 fable），跟母 bot 明明選的 opus 對不上，
     # 側欄就多出一顆「claude-fable-5-1」看不懂的。母 bot 的模型／強度在 AM_MODEL / AM_EFFORT，

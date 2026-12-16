@@ -29,7 +29,7 @@ func pinText(t *testing.T, name, got, wantHash string) {
 
 func TestInjectedTextsPinnedByteForByte(t *testing.T) {
 	t.Parallel()
-	pinText(t, "child_agent_rules", ChildAgentRules(), "adde8c1d82dc75e0453f4ddfe7744f6186d5f0af89808f2c6d1d29584d7f023f")
+	pinText(t, "child_agent_rules", ChildAgentRules(), "9de42f695fd3fd1589090bdec7504eb7ee7691121535c3aab1bc127bb17c512d")
 	pinText(t, "herdrSkillDesc", herdrSkillDesc, "32d7e38a55f5e6c3791f75428a5cc5d869be1067af4bffde1b67081821f2350e")
 	pinText(t, "herdrSkillRulesFormat", herdrSkillRulesFormat, "b12314e0f057a17cb013c50cb6b6880ab4c3b04ec036e03b19629e7d9bfbae57")
 	pinText(t, "agent_name_note", AgentNameNote("N"), "67d32bd00ad59794f154aaceb57b25d1a42fd336e4c354368e70975c56e80ab2")
