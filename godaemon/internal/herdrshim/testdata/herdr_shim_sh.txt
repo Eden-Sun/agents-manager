@@ -796,6 +796,7 @@ am_agent_start() {
             fi
             _idacct="CLAUDE_CONFIG_DIR"
             _idkv="CLAUDE_CONFIG_DIR=$_metadir"
+            _meta_strip=strip-anthropic
             if [ "$_has_model" = 0 ]; then
                 [ "$_stop" = 1 ] || set -- "$@" --
                 _stop=1
@@ -963,7 +964,7 @@ am_agent_start() {
         [ -z "$_idkv" ] || _hd=$(am_kv_get "$_idkv" CLAUDE_CONFIG_DIR)
         am_ensure_claude_hook "$_hd"
     fi
-    am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" "${_AM_RESOLVED_MODEL:-${_requested_model:-${_child_model:-}}}" || { am_spawn_abort; exit 75; }
+    am_reexport_env_before_start "$_pane" "$_idkv" "$_idacct" "$_child_name" "${_kind:-${AM_KIND:-}}" "${_AM_RESOLVED_MODEL:-${_requested_model:-${_child_model:-}}}" "${_meta_strip:-}" || { am_spawn_abort; exit 75; }
     if [ "${_kind:-${AM_KIND:-}}" = "muse-claude" ]; then
         _nargs=$#
         _i=0
@@ -1134,6 +1135,15 @@ export MUSE_NO_AUTO_UPDATE=1
         _body="${_body}unset $_meta_unset
 "
         _line="${_line}unset $_meta_unset; "
+    fi
+    if [ "${7:-}" = "strip-anthropic" ]; then
+        _strip_keys="ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_API_KEY ANTHROPIC_CUSTOM_HEADERS CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_SUBAGENT_MODEL ENABLE_TOOL_SEARCH"
+        for _ek in $(env | sed -n 's/^\(ANTHROPIC_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
+            case " $_strip_keys " in *" $_ek "*) ;; *) _strip_keys="$_strip_keys $_ek" ;; esac
+        done
+        _body="${_body}unset $_strip_keys
+"
+        _line="${_line}unset $_strip_keys; "
     fi
     _v=$(am_child_of_value)
     if [ -n "$_v" ]; then

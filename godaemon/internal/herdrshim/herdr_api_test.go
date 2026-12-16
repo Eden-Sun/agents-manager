@@ -239,6 +239,10 @@ func TestHerdrShimMuseClaudeChildFromPlainClaudeParent(t *testing.T) {
 			"AM_MODEL=claude-opus-4-8",
 			"AM_EFFORT=low",
 			"CLAUDE_CONFIG_DIR=" + filepath.Join(root, ".claude-parent"),
+			"ANTHROPIC_API_KEY=parent-secret",
+			"ANTHROPIC_BASE_URL=https://api.anthropic.com",
+			"ANTHROPIC_FOO_BAR=1",
+			"CLAUDE_CODE_OAUTH_TOKEN=parent-token",
 			"AM_IDENTITIES=muse-claude/ccx:CLAUDE_CONFIG_DIR=" + customDir,
 			"AM_DAEMON_URL=" + stub.URL,
 			"AM_REAL_HERDR=" + fakeHerdr,
@@ -279,6 +283,11 @@ func TestHerdrShimMuseClaudeChildFromPlainClaudeParent(t *testing.T) {
 		}
 		if !strings.Contains(r.env, metaEnv) || strings.Contains(r.env, ".claude-parent") {
 			t.Fatalf("%s: child env must export %q and not the parent config dir:\n%s", label, metaEnv, r.env)
+		}
+		for _, key := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOO_BAR", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_SUBAGENT_MODEL", "ENABLE_TOOL_SEARCH"} {
+			if !strings.Contains(r.env, "unset ") || !strings.Contains(r.env, key) {
+				t.Fatalf("%s: child env must unset parent Anthropic key %s:\n%s", label, key, r.env)
+			}
 		}
 	}
 	plain := run("--kind", "muse-claude")
@@ -333,6 +342,9 @@ func TestHerdrShimMuseClaudeChildFromPlainClaudeParent(t *testing.T) {
 	}
 	if strings.Contains(identity.calls, "muse-ember-1.1-api") {
 		t.Fatalf("identity child must not get the default meta model:\n%s", identity.calls)
+	}
+	if strings.Contains(identity.env, "ANTHROPIC_API_KEY") {
+		t.Fatalf("identity child env must be unchanged (no Anthropic strip):\n%s", identity.env)
 	}
 }
 
