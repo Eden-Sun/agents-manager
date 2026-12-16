@@ -256,7 +256,7 @@ func (w *Watcher) observeRun(ctx context.Context, run db.Run) {
 	if st != "blocked" {
 		_, _ = w.p.ReblockIfPrompt(ctx, run)
 	}
-	if st == "working" {
+	if st == "working" || st == "unknown" {
 		_, _ = w.p.SettleStaleWorking(ctx, run)
 	}
 	if st == "blocked" || st == "idle" || st == "unknown" {

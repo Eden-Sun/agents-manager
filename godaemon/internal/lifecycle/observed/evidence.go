@@ -87,6 +87,9 @@ func (t *Tracker) ClaudeIdleEvidence(run ports.RunID, screen *string, background
 		if shells || (background != nil && *background > 0) {
 			return EvidenceWorking
 		}
+		if len(footer) > 0 && emptyComposerInTail(tail) && !spinnerRowInTail(tail, t.d.Screen.ActiveStatusRow) {
+			return EvidenceIdle
+		}
 		return EvidenceUnknown
 	}
 	for _, line := range tail {
@@ -133,6 +136,63 @@ func (t *Tracker) doneRowAbovePrompt(screen *string) bool {
 		return false
 	}
 	return doneRowInStatus(status)
+}
+
+func (t *Tracker) emptyComposerAbovePrompt(screen *string) bool {
+	if screen == nil {
+		return false
+	}
+	lines := rustLines(*screen)
+	tail := lines
+	if len(tail) > 18 {
+		tail = tail[len(tail)-18:]
+	}
+	if _, _, ok := t.d.Screen.ComposerStatusRows(tail); !ok {
+		return false
+	}
+	return emptyComposerInTail(tail)
+}
+
+func emptyComposerInTail(tail []string) bool {
+	prompt := -1
+	for i := len(tail) - 1; i >= 0; i-- {
+		if strings.HasPrefix(tail[i], "❯") || strings.HasPrefix(tail[i], " ❯") {
+			prompt = i
+			break
+		}
+	}
+	if prompt < 0 || strings.TrimSpace(tail[prompt]) != "❯" {
+		return false
+	}
+	for i := prompt + 1; i < len(tail); i++ {
+		row := strings.TrimSpace(tail[i])
+		if row == "" {
+			continue
+		}
+		return isFullRuleText(row)
+	}
+	return false
+}
+
+func spinnerRowInTail(tail []string, active func(string) bool) bool {
+	for _, line := range tail {
+		if active(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func isFullRuleText(row string) bool {
+	if row == "" {
+		return false
+	}
+	for _, r := range row {
+		if r != '─' {
+			return false
+		}
+	}
+	return true
 }
 
 func doneRowInStatus(status []string) bool {

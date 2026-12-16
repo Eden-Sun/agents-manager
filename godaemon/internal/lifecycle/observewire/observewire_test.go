@@ -664,6 +664,39 @@ func TestCompletedTurnSettlesIdleWithRunningBackgroundShell(t *testing.T) {
 	eq(t, e.run("r").AgentStatus, "idle", "status")
 }
 
+func TestInterruptedQuestionSettlesUnknownRunToIdle(t *testing.T) {
+	e := newEnv(t)
+	raw, err := os.ReadFile("testdata/interrupted-question-screen.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := string(raw)
+	e.herdr.SetScreen("pane", strings.Replace(screen, "\n❯\n", "\n❯ draft\n", 1))
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "idle"})
+	tr := e.tracker()
+	if tr.ScreenProvesIdle(context.Background(), e.run("r")) {
+		t.Fatal("a draft in the composer must not prove idle")
+	}
+	e.herdr.SetScreen("pane", screen)
+	e.exec(`UPDATE runs SET agent_status='unknown' WHERE id='r'`)
+	e.exec(`UPDATE runs SET agent_status_since='2020-01-01T00:00:00.000Z' WHERE id='r'`)
+	e.exec(`INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, created_at, completed_at, prompt_text)
+		VALUES ('t2','c','r','web','failed','ok','2020-01-01T00:00:02.000Z','2020-01-01T00:00:03.000Z','ask')`)
+	if !tr.ScreenProvesIdle(context.Background(), e.run("r")) {
+		t.Fatal("empty prompt after a declined question must prove idle")
+	}
+	ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || ok {
+		t.Fatalf("first reading settle = %v, %v", ok, err)
+	}
+	e.clock.Advance(3 * time.Second)
+	ok, err = tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || !ok {
+		t.Fatalf("second reading settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("r").AgentStatus, "idle", "status")
+}
+
 func TestObservedHostForwardsBlockedReasonsAndChildAlerts(t *testing.T) {
 	e := newEnv(t)
 	h := NewObservedHost(ObservedDeps{Clients: e.clients, Sink: e.sink, Queue: e.rec, Background: e.counts,

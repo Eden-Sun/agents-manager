@@ -96,7 +96,7 @@ func (t *Tracker) resumedNoTurn(ctx context.Context, run db.Run) (bool, error) {
 }
 
 func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, error) {
-	if run.State != "running" || run.EndedAt != nil || run.AgentStatus != "working" {
+	if run.State != "running" || run.EndedAt != nil || (run.AgentStatus != "working" && run.AgentStatus != "unknown") {
 		t.forgetIdleSeen(run.ID)
 		return false, nil
 	}
@@ -154,6 +154,7 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 		return false, nil
 	}
 	fast := explicitEnd || resumed || t.doneRowAbovePrompt(screen)
+	emptyPrompt := t.emptyComposerAbovePrompt(screen)
 	window := staleWorkingAfterSecs
 	if fast {
 		window = staleAfterExplicitEndSecs
@@ -176,6 +177,9 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 	if fast && !t.idleSeenBefore(run.ID, *since) {
 		return false, nil
 	}
+	if !fast && emptyPrompt && !(background != nil && *background == 0) && !t.idleSeenBefore(run.ID, *since) {
+		return false, nil
+	}
 	guard, ok := t.d.Locks.TryLockBot(run.BotID)
 	if !ok {
 		return false, nil
@@ -190,7 +194,7 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 				return err
 			}
 			res, err := q.ExecContext(ctx, `UPDATE runs SET agent_status='idle' WHERE id=? AND state='running' AND ended_at IS NULL
-             AND agent_status='working' AND agent_status_since=? AND pane_id IS ? AND herdr_session IS ?
+             AND agent_status IN ('working','unknown') AND agent_status_since=? AND pane_id IS ? AND herdr_session IS ?
              AND native_session_id IS ? AND terminal_id IS ? AND host IS ? AND host_generation IS ?
              AND EXISTS(SELECT 1 FROM bots b JOIN projects p ON p.id=b.project_id
                         WHERE b.id=runs.bot_id AND b.kind IN ('claude','muse-claude') AND b.deleted_at IS NULL AND p.host=?)
@@ -226,7 +230,7 @@ func (t *Tracker) SettleStaleWorking(ctx context.Context, run db.Run) (bool, err
 	}
 	changed = changed && current
 	if changed {
-		slog.Warn("run stuck at working after its turn completed and the pane is idle; settled to idle", "run", run.ID, "working_since", *since)
+		slog.Warn("run status settled to idle after its turn ended and the pane is idle", "run", run.ID, "from", run.AgentStatus, "status_since", *since)
 		t.drop(run.ID)
 		t.d.Host.BotStatusChanged(ctx, run.BotID)
 		t.d.Host.ScheduleFlushQueued(run.BotID)

@@ -1,0 +1,11 @@
+⏺ Bash(some command)
+  ⎿  output
+
+⏺ Declined to answer Claude's questions:
+  ⎿  · a sub-agent hit a quota warning and asked how to proceed (switch model / keep going)?
+
+────────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────────
+  ? | proj | model-x M ctx 27% | 5h:- | 7d:-                                    103377 tokens
+  ⏵⏵ bypass permissions on (shift+tab to cycle)

@@ -265,7 +265,7 @@ func TestSurveyTickCallsObserversByStatus(t *testing.T) {
 	cases := map[string][]string{
 		"working": {"reblock:r", "stale:r", "migrate:r"},
 		"idle":    {"reblock:r", "resume:r", "unlock", "dismiss:r", "rm:r", "paused:r", "migrate:r"},
-		"unknown": {"reblock:r", "resume:r", "unlock", "migrate:r"},
+		"unknown": {"reblock:r", "stale:r", "resume:r", "unlock", "migrate:r"},
 		"blocked": {"resume:r", "unlock", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"},
 	}
 	for status, want := range cases {
