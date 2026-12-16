@@ -96,6 +96,7 @@ func wireLifecyclePrompts(c *core) error {
 	c.lcObs.peers.blocked = p.reasons
 	c.lcObs.peers.mu.Unlock()
 	c.lcRun.peers.BlockedReason = p.reasons.JSON
+	c.lcRun.peers.ForgetBlockedReason = p.reasons.Forget
 	c.lcRun.peers.SurveyLoop = p.watcher.Run
 	c.lcSend.peers.DangerousRmNotify = func(ctx context.Context, run db.Run, rm tuiprompts.DangerousRm) {
 		p.dangerous.NotifyOnce(ctx, run, rm)

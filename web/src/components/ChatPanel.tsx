@@ -828,6 +828,8 @@ function Composer({
   const isClaude = useStore((s) => isClaudeHarness(s.bots.find((b) => b.id === botId)?.kind as BotKind))
   const botKind = useStore((s) => s.bots.find((b) => b.id === botId)?.kind)
   const runWorking = useStore((s) => s.runs[botId]?.agent_status === 'working')
+  const agentStatus = useStore((s) => s.runs[botId]?.agent_status)
+  const stuckStatus = agentStatus === 'working' || agentStatus === 'blocked' || agentStatus === 'unknown'
   const sendNowSupported = useStore((s) => s.runs[botId]?.send_now_supported === true)
   const aborting = useStore((s) => Boolean(s.busy[`abort:${botId}`]))
   const startBot = useStore((s) => s.startBot)
@@ -956,7 +958,10 @@ function Composer({
     if (withdrawn) files.restoreAttachments(queuedAttachments)
   }
 
-  const showLock = !hideLock && Boolean(state.reason) && (state.disabled || Boolean(state.inFlightTurnId))
+  const showLock =
+    !hideLock &&
+    ((Boolean(state.reason) && (state.disabled || Boolean(state.inFlightTurnId))) ||
+      (stuckStatus && !state.inFlightTurnId && !state.unknownTurnId))
 
   const nothingToSend = !text.trim() && files.ids.length === 0
 
@@ -1082,7 +1087,7 @@ function Composer({
       ) : null}
       {showLock ? (
         <div className={`composer-lock${state.disabled ? '' : ' running'}`} role="status">
-          <span title={state.reason}>{phone && !state.disabled && state.inFlightTurnId && !state.supplement ? t('執行中 · 送出排隊') : state.reason}</span>
+          <span title={state.reason}>{phone && !state.disabled && state.inFlightTurnId && !state.supplement ? t('執行中 · 送出排隊') : state.reason || t('狀態可能卡住，可按「解除卡對話」重新檢查狀態')}</span>
           {}
           {state.unknownTurnId && !state.unknownWorking ? (
             <button type="button" className="mini-btn" onClick={() => void abandonTurn(botId, state.unknownTurnId!)}>
@@ -1127,12 +1132,12 @@ function Composer({
           ) : null}
           <SendQueuedNowButton botId={botId} inFlightTurnId={state.inFlightTurnId} inputEmpty={!pending.trim()} />
           {}
-          {state.inFlightTurnId || state.unknownTurnId ? (
+          {state.inFlightTurnId || state.unknownTurnId || stuckStatus ? (
             <button
               type="button"
               className="mini-btn danger"
               disabled={aborting}
-              title={t('對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。')}
+              title={t('對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。沒有進行中回合但狀態卡住時，也會重新檢查終端畫面，確認閒置就把狀態改回閒置並送出排隊訊息。')}
               onClick={() => void abortBot(botId)}
             >
               {aborting ? t('解除中…') : t('解除卡對話')}

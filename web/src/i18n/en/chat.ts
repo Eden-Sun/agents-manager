@@ -280,7 +280,9 @@ export default {
   '送出排隊的補充': 'Send queued note now',
   '補充還排在終端佇列（CLI 正在跑工具）時，把執行中的指令移到背景、立刻送進去': 'If the note is still queued in the terminal (the CLI is running a tool), move the running command to the background and send it now',
   '沒有排隊中的補充：已經送進去了': 'No queued note: it has already been delivered',
-  '對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。': 'If the conversation is stuck and will not accept text, mark this turn as failed and unlock the input without waiting for the agent. The Bot stays running and may still be working.',
+  '對話卡住、送不出字時用這顆：不等 agent 回應，直接把這回合標成失敗並解開輸入框。Bot 仍保持啟動——它那頭可能還在跑。沒有進行中回合但狀態卡住時，也會重新檢查終端畫面，確認閒置就把狀態改回閒置並送出排隊訊息。':
+    'If the conversation is stuck and will not accept text, mark this turn as failed and unlock the input without waiting for the agent. The Bot stays running and may still be working. With no open turn but a stuck status, it also re-checks the terminal screen and, if idle, resets the status to idle and sends queued messages.',
+  '狀態可能卡住，可按「解除卡對話」重新檢查狀態': 'The status may be stuck; press “Unlock stuck chat” to re-check it',
   '解除中…': 'Unlocking…',
   '解除卡對話': 'Unlock stuck chat',
   'Enter 送出，Shift+Enter 換行；檔案可拖放或貼上': 'Enter to send, Shift+Enter for a new line. Drop or paste files here.',
