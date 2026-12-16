@@ -28,7 +28,7 @@ func TestAbortSettlesStuckStatusWhenScreenProvesIdle(t *testing.T) {
 		if err != nil {
 			t.Fatal(status, err)
 		}
-		if !out.StatusSettled || out.AgentStatus != "idle" || e.runStatus() != "idle" {
+		if !out.StatusSettled || out.Status != "idle" || e.runStatus() != "idle" {
 			t.Fatal(status, out, e.runStatus())
 		}
 		if !slices.Equal(e.w.flushed, []string{"b"}) || !slices.Equal(e.w.forgotBlocked, []string{"r:b"}) {
@@ -60,7 +60,7 @@ func TestAbortKeepsStuckStatusOnBusyOrAnswerableScreen(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if out.StatusSettled || out.AgentStatus != c.status || e.runStatus() != c.status || len(e.w.flushed) != 0 {
+		if out.StatusSettled || out.Status != c.status || e.runStatus() != c.status || len(e.w.flushed) != 0 {
 			t.Fatal(name, out, e.runStatus(), e.w.flushed)
 		}
 	}

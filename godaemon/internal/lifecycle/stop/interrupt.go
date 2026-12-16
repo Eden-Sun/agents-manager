@@ -229,7 +229,7 @@ type AbortResult struct {
 	Aborted       []ports.TurnID `json:"aborted"`
 	KeysSent      bool           `json:"keys_sent"`
 	KeyError      *string        `json:"key_error"`
-	AgentStatus   string         `json:"agent_status"`
+	Status        string         `json:"status"`
 	StatusSettled bool           `json:"status_settled"`
 }
 
@@ -347,7 +347,7 @@ func (s *Service) AbortTurns(ctx context.Context, botID ports.BotID, target *Abo
 		}
 	}
 	if run != nil {
-		out.AgentStatus, out.StatusSettled = s.settleStuckStatus(ctx, *bot, sentTo)
+		out.Status, out.StatusSettled = s.settleStuckStatus(ctx, *bot, sentTo)
 	}
 	slog.Info("turn(s) force-aborted by user", "bot", bot.Name, "keys_sent", out.KeysSent, "aborted", len(out.Aborted))
 	return out, nil

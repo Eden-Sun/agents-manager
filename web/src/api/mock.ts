@@ -3649,7 +3649,7 @@ export class MockTransport implements Transport {
       aborted: stuck.map((t) => t.id),
       keys_sent: Boolean(run),
       key_error: run ? null : 'no active run',
-      agent_status: run ? 'idle' : '',
+      status: run ? 'idle' : '',
       status_settled: statusSettled,
     }
   }
