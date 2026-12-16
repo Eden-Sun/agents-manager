@@ -34,18 +34,18 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 升級時改這裡的版本號並重跑 `scripts/check.sh go`。`check.sh go` 會先把 `~/.local/go/bin`、`~/go/bin` 加進 PATH，依序跑 `go vet ./...`、`staticcheck ./...`、`exhaustive ./...`、`go test -race -count=1 ./...`（在 `godaemon/`）；明確跑 `scripts/check.sh go`，或改動含 `godaemon/` 時，缺任一工具直接 exit 2 並印出缺哪個。full／default／all 模式傳 `scripts/check.sh go lenient`，缺工具只印 `go: 略過（缺 X）` 並繼續，避免沒裝 Go 的主機整個失敗。`-race` 需要 gcc。`godaemon/` 有改動時 `scripts/check.sh changed` 與 ubuntu-ci 只跑 go 段。
 
-### 本機名額（Go，使用者 2026-12-12）
+### 本機名額（Go，使用者 2026-12-16）
 
-正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。`go build` 不再限額（本機與 3060 都不限，使用者 2026-12-13 裁示），`vet` 維持下表 4／2；負載、可用 RAM 與磁碟檢查照常，不足時仍送 3060。兩支腳本不進 git，改完要 `install -m 755` 到兩處。
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。`go build` 不再限額（本機與 3060 都不限，使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時仍送 3060。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
 
 | 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
 |---|---|---|---|
-| 整套測試（`./...` 或 40 個以上套件） | 3 | 1 | 10 GB |
-| 其他測試 | 6 | 3 | 5 GB |
+| 整套測試（`./...` 或 40 個以上套件） | 3 | 2 | 10 GB |
+| 其他測試 | 8 | 6 | 5 GB |
 | build | 不限 | 不限 | 5 GB |
-| vet | 4 | 2 | 5 GB |
+| vet | 4 | 4 | 5 GB |
 
-- 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 14（白天 10）時不在本機開新的。整套 `-race` 預設送遠端。
+- 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 16（白天 14）時不在本機開新的。整套 `-race` 預設送遠端。
 - 沙箱是 bwrap＋systemd scope：獨立的 PID 與網路、空的家目錄與 `/run`、原始碼唯讀、CPU 權重 20。所以碰不到正式 daemon、herdr 與憑證，也不能連外。要寫回原始碼（更新 golden 檔、`go generate`）時不適用。
 - 快取是 `~/.cache/agents-manager/go-local/gocache`，各工作樹共用同一個沙箱路徑；每小時最多一次清掉一天沒用到的檔。
 - 只想用遠端：`AGM_GO_WHERE=remote go test …`。`go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
