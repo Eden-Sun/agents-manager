@@ -84,22 +84,24 @@ type PaneUnwatcher interface {
 }
 
 type Deps struct {
-	Store       *db.CoreStore
-	Locks       ports.BotLock
-	Herdr       ports.HerdrPort
-	Hosts       Hosts
-	Clock       ports.Clock
-	Tasks       ports.BgTasks
-	FS          ports.LocalFS
-	Transcripts ports.TranscriptAccess
-	Events      Events
-	Status      messages.BotStatus
-	Watches     PaneUnwatcher
-	Queue       Queue
-	Runtime     Runtime
-	Turns       TurnSupport
-	API         APIBots
-	Race        func(point, id string)
+	Store         *db.CoreStore
+	Locks         ports.BotLock
+	Herdr         ports.HerdrPort
+	Hosts         Hosts
+	Clock         ports.Clock
+	Tasks         ports.BgTasks
+	FS            ports.LocalFS
+	Transcripts   ports.TranscriptAccess
+	Events        Events
+	Status        messages.BotStatus
+	Watches       PaneUnwatcher
+	Queue         Queue
+	Runtime       Runtime
+	Turns         TurnSupport
+	API           APIBots
+	Race          func(point, id string)
+	FlushQueued   func(bot ports.BotID)
+	ForgetBlocked func(run ports.RunID, bot ports.BotID)
 }
 
 type Service struct {

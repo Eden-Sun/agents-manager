@@ -3639,11 +3639,19 @@ export class MockTransport implements Transport {
         incomplete: 0,
       })
     }
+    const prevStatus = run?.agent_status ?? ''
+    const statusSettled = Boolean(run) && (prevStatus === 'working' || prevStatus === 'blocked' || prevStatus === 'unknown')
     if (run) {
       setAgentStatus(run, 'idle')
       this.emitBotStatus(botId)
     }
-    return { aborted: stuck.map((t) => t.id), keys_sent: Boolean(run), key_error: run ? null : 'no active run' }
+    return {
+      aborted: stuck.map((t) => t.id),
+      keys_sent: Boolean(run),
+      key_error: run ? null : 'no active run',
+      agent_status: run ? 'idle' : '',
+      status_settled: statusSettled,
+    }
   }
 
   private login(botId: string) {

@@ -344,3 +344,25 @@ test('清掉再送我這則：附件上傳中／失敗時 disabled', { timeout: 
   assert.equal(submitBtn.disabled, false)
 })
 
+test('沒有進行中回合但狀態卡住時也顯示「解除卡對話」', { timeout: 30_000 }, async () => {
+  const { bot } = await openChat('am-claude')
+  const unlockBtn = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '解除卡對話')
+  assert.equal(unlockBtn(), undefined)
+  for (const status of ['blocked', 'unknown', 'working'] as const) {
+    await act(async () => {
+      const run = useStore.getState().runs[bot.id]
+      assert.ok(run)
+      useStore.setState({ runs: { ...useStore.getState().runs, [bot.id]: { ...run, agent_status: status } } })
+    })
+    await until(() => Boolean(unlockBtn()), `狀態 ${status} 時出現解除卡對話`)
+    assert.equal(unlockBtn()?.disabled, false)
+  }
+  await act(async () => {
+    const run = useStore.getState().runs[bot.id]
+    assert.ok(run)
+    useStore.setState({ runs: { ...useStore.getState().runs, [bot.id]: { ...run, agent_status: 'idle' } } })
+  })
+  await until(() => !unlockBtn(), '狀態回 idle 後解除卡對話消失')
+})
+

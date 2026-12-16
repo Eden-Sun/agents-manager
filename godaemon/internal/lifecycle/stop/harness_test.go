@@ -44,9 +44,13 @@ func (c testClock) Sleep(ctx context.Context, d time.Duration) error {
 type paneState struct {
 	transcript []string
 	composer   []string
+	raw        string
 }
 
 func (p paneState) render() string {
+	if p.raw != "" {
+		return p.raw
+	}
 	rule := strings.Repeat("─", 40)
 	rows := append(slices.Clone(p.transcript), rule)
 	if len(p.composer) == 0 {
@@ -205,22 +209,24 @@ func (h fakeHosts) RunIfCurrent(ctx context.Context, fence ports.HostFence, fn f
 }
 
 type world struct {
-	mu          sync.Mutex
-	events      []string
-	status      int
-	previews    []string
-	revoked     []string
-	announced   []string
-	reconciled  []ports.HostID
-	agyCleared  []string
-	deliveries  []string
-	restarting  bool
-	jobs        uint32
-	jobsUnread  bool
-	sent        []string
-	partial     string
-	idle        time.Duration
-	withdrawErr error
+	mu            sync.Mutex
+	events        []string
+	status        int
+	previews      []string
+	revoked       []string
+	announced     []string
+	reconciled    []ports.HostID
+	agyCleared    []string
+	deliveries    []string
+	restarting    bool
+	flushed       []string
+	forgotBlocked []string
+	jobs          uint32
+	jobsUnread    bool
+	sent          []string
+	partial       string
+	idle          time.Duration
+	withdrawErr   error
 }
 
 func (w *world) add(list *[]string, v string) {
@@ -409,7 +415,9 @@ func newEnv(t *testing.T) *env {
 func (e *env) restart() *Service {
 	e.t.Helper()
 	s, err := New(Deps{Store: e.store, Locks: e.locks, Herdr: e.h, Hosts: fakeHosts{e.hosts}, Clock: e.clock, Tasks: e.tasks,
-		FS: localfs.New(), Transcripts: e.logs, Events: e.w, Status: e.w, Watches: messages.NewPaneWatches(), Queue: e.w, Runtime: e.w, Turns: e.w, API: e.api})
+		FS: localfs.New(), Transcripts: e.logs, Events: e.w, Status: e.w, Watches: messages.NewPaneWatches(), Queue: e.w, Runtime: e.w, Turns: e.w, API: e.api,
+		FlushQueued:   func(b ports.BotID) { e.w.add(&e.w.flushed, string(b)) },
+		ForgetBlocked: func(r ports.RunID, b ports.BotID) { e.w.add(&e.w.forgotBlocked, string(r)+":"+string(b)) }})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/start"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/stop"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
@@ -116,6 +117,13 @@ func Build(b *Base, opts Options) (*Run, error) {
 		Runtime:     StopRuntime{B: b},
 		Turns:       StopTurns{B: b},
 		API:         LateAPIBots{B: b},
+		FlushQueued: LateQueue{B: b}.ScheduleFlushQueued,
+		ForgetBlocked: func(run ports.RunID, bot ports.BotID) {
+			r.AlertState.Forget(bot)
+			if b.Peers.ForgetBlockedReason != nil {
+				b.Peers.ForgetBlockedReason(run)
+			}
+		},
 	}); err != nil {
 		return nil, err
 	}

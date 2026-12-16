@@ -723,13 +723,18 @@ export async function interruptBot(botId: string): Promise<void> {
   await transport.request('POST', `/bots/${encodeURIComponent(botId)}/interrupt`)
 }
 
-export async function abortBot(botId: string, target?: { runId: string; turnId: string }): Promise<{ aborted: string[]; keys_sent: boolean }> {
+export async function abortBot(
+  botId: string,
+  target?: { runId: string; turnId: string },
+): Promise<{ aborted: string[]; keys_sent: boolean; agent_status: string; status_settled: boolean }> {
   const qs = target ? `?${new URLSearchParams({ expected_run_id: target.runId, expected_turn_id: target.turnId })}` : ''
   const r = await transport.request('POST', `/bots/${encodeURIComponent(botId)}/abort${qs}`)
   const o = isRec(r) ? r : {}
   return {
     aborted: Array.isArray(o.aborted) ? o.aborted.map((x) => String(x)) : [],
     keys_sent: o.keys_sent === true,
+    agent_status: typeof o.agent_status === 'string' ? o.agent_status : '',
+    status_settled: o.status_settled === true,
   }
 }
 

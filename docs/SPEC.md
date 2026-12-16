@@ -4629,7 +4629,7 @@ statusLine 只在狀態改變時送，值是 0／false 的欄位會省略。
   兩邊文字相同時看時間：Stop 比現在這一回合的送出早 2 秒以上才算舊的。主對話身分（§12a.3 的 #2257）先判，這裡不放寬；判斷回合是否結束時只讀 run 已綁的對話，不改綁；還沒綁就當不知道。
 - **只靠較新的正向證據收尾**：這一回合收過 `fullyIdle:false` 的 Stop、或 statusLine 報過背景工作，就記一筆證據（`turns.agy_not_idle_at`，agy 那台報的時間）。解除它只有兩種：同一回合 `fullyIdle:true` 的 Stop，
   或回報時間**比證據新**、而且 idle＋零工作＋無待確認的 statusLine。等多久、畫面停多久、herdr 報過 working 又 idle 都不解除，idle 清掃、備援與佇列都照舊等。
-  真的卡住由使用者按「解除卡對話」（`POST /api/bots/{id}/abort`，連同證據與存著的 statusLine 一起清）或重啟這顆 bot。
+  真的卡住由使用者按「解除卡對話」（`POST /api/bots/{id}/abort`，連同證據與存著的 statusLine 一起清）或重啟這顆 bot。沒有進行中回合但 run 狀態卡住時同一顆按鈕也負責復原：畫面證明閒置才把狀態 CAS 回 `idle` 並送出排隊訊息（API §4.2）。
 - **時間只用來顯示**：最後一筆 statusLine 超過 10 分鐘，泡泡標「上次回報」與時間；背景工作滿 60 分鐘標「可能卡住」（§6.14）。兩者都不影響收尾與插話。
 - **重啟**：每筆 statusLine 記 agy 那台的回報時間（`status_json.agm_state_at`），比手上舊的不收。daemon 重啟後第一次用到這個 run 時由 `agy_busy::restore` 接回進行中回合的證據、最後一筆 statusLine 與最後一次插話時間；讀畫面或讀 DB 失敗都不當成閒置。
   沒有進行中的回合就不接：存著的是已經結束那一回合的狀態，不該擋住下一則排隊訊息。
