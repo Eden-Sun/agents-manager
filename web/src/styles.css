@@ -3311,6 +3311,7 @@ button.model-tag:hover:not(:disabled) {
 
   .shelf {
     padding-bottom: env(safe-area-inset-bottom);
+    max-height: min(calc(176px + env(safe-area-inset-bottom)), calc(var(--vvh, 100dvh) * 0.35));
   }
 
   .main-head .icon-btn,

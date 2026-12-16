@@ -2,7 +2,7 @@ import { useT } from '../lib/i18n'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
-import { DRAWER_QUERY, TABLET_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
+import { DRAWER_QUERY, PHONE_QUERY, TABLET_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { FileIcon } from './Attachments'
 import { formatSize, useDropTarget } from './attachmentsHelpers'
 import { MAX_BYTES, SHELF_MAX, SHELF_MIME, useShelf } from '../store/shelf'
@@ -88,6 +88,7 @@ export function ImageShelf() {
   const [stored, setStored] = useState(readStoredOpen)
   const [outboxCount, setOutboxCount] = useState(0)
   const atBottom = useMediaQuery(DRAWER_QUERY)
+  const isPhone = useMediaQuery(PHONE_QUERY)
   const isTablet = useMediaQuery(TABLET_QUERY)
   const isWide = useMediaQuery(WIDE_QUERY)
   const fileDrag = useFileDragActive()
@@ -97,6 +98,8 @@ export function ImageShelf() {
   if (autoOpen && latched !== layout) setLatched(layout)
   const pinned = stored ?? (autoOpen || latched === layout)
   const open = pinned || (isWide && fileDrag)
+  const openRef = useRef(open)
+  openRef.current = open
   const picker = useRef<HTMLInputElement>(null)
   const shelfRef = useRef<HTMLElement>(null)
   const [peek, setPeek] = useState<PeekAt | null>(null)
@@ -177,6 +180,19 @@ export function ImageShelf() {
       window.removeEventListener('am:shelf-open', onOpen)
     }
   }, [])
+
+  useEffect(() => {
+    if (!isPhone) return
+    const collapseOnComposerFocus = (target: EventTarget | null) => {
+      if (openRef.current && target instanceof Element && target.matches('.composer textarea')) {
+        setOpenPersisted(false)
+      }
+    }
+    collapseOnComposerFocus(document.activeElement)
+    const onFocusIn = (e: FocusEvent) => collapseOnComposerFocus(e.target)
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [isPhone])
 
   const take = (files: File[]) => {
     if (files.length === 0) return
@@ -268,7 +284,7 @@ export function ImageShelf() {
             )}
           </div>
           {}
-          <OutboxFiles onCount={setOutboxCount} />
+          {isPhone ? null : <OutboxFiles onCount={setOutboxCount} />}
           {drop.over ? (
             <div className="shelf-veil" aria-hidden="true">
               {t("放開以暫存")}

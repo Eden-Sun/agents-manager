@@ -271,6 +271,16 @@
   }
 }
 
+@media (width <= 640px) {
+  .shelf-body {
+    max-height: 100%;
+  }
+
+  .shelf-card-file {
+    height: 64px;
+  }
+}
+
 .shelf-peek {
   position: fixed;
   z-index: 40;
