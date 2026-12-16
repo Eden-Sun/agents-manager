@@ -36,7 +36,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### 本機名額（Go，使用者 2026-12-16）
 
-正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 先試本機沙箱（同目錄的 `go-shim-local.sh`），沒空位就送遠端；遠端連不上時改等本機名額，最多 15 分鐘（`AGM_GO_LOCAL_WAIT` 秒）。`go build` 不再限額（本機與 3060 都不限，使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時仍送 3060。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 一律在本機沙箱跑（同目錄的 `go-shim-local.sh`）：3060 遠端建置機已於 2026-12-16 退役，不再送遠端；名額滿時直接等本機沙箱空位，最多 900 秒（`AGM_GO_LOCAL_WAIT`）。`go build` 不限額（使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時不開新的。整套測試（heavy）用 `-p 12` 與 `GOMAXPROCS=12`、`MemoryMax=10G`；其他測試、build 與 vet（light）用 `GOMAXPROCS=6`、`MemoryMax=5G`，CPU 權重一律 20。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
 
 | 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
 |---|---|---|---|
@@ -45,13 +45,15 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 | build | 不限 | 不限 | 5 GB |
 | vet | 4 | 4 | 5 GB |
 
-- 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 16（白天 14）時不在本機開新的。整套 `-race` 預設送遠端。
+- 可用 RAM 低於 16 GB、磁碟低於 40 GB、一分鐘負載到 16（白天 14）時不在本機開新的。整套 `-race` 也在本機沙箱跑。
 - 沙箱是 bwrap＋systemd scope：獨立的 PID 與網路、空的家目錄與 `/run`、原始碼唯讀、CPU 權重 20。所以碰不到正式 daemon、herdr 與憑證，也不能連外。要寫回原始碼（更新 golden 檔、`go generate`）時不適用。
 - 快取是 `~/.cache/agents-manager/go-local/gocache`，各工作樹共用同一個沙箱路徑；每小時最多一次清掉一天沒用到的檔。
-- 只想用遠端：`AGM_GO_WHERE=remote go test …`。`go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
+- `go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
 - 實測（16 核、62 GB）：一份整套測試 358 秒、2.0 GB；三份同時 385 秒、各約 2.0 GB。
 
 ### Go 檢查走遠端建置機（#2507）
+
+3060 遠端建置機已於 2026-12-16 退役（正式機的 `go-remote.env` 已停用），`scripts/check.sh` 預設全在本機跑；`scripts/go-remote.sh` 仍留在 repo 作為可選工具，日後若另設遠端建置機再依下文設定。
 
 本機負載高時 `go test -race ./...` 會拖到逾時，`scripts/check.sh` 的 go 段可以改在遠端建置機跑。設定放 repo 外，不進 git：環境變數 `AGM_GO_REMOTE`（`user@host`）與 `AGM_GO_REMOTE_SSH_OPTS`（額外 ssh 參數，例如 ControlPath），或寫成 `~/.config/agents-manager/go-remote.env`（shell 語法，`scripts/go-remote.sh` 每次執行自動 source；路徑可用 `AGM_GO_REMOTE_ENV` 改，不存在就當沒設定）。遠端要有同版 Go（`~/.local/go/bin`）與 gcc。
 
