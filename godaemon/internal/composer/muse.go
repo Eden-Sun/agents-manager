@@ -180,6 +180,11 @@ func MuseBlocked(screen string) MuseBlock {
 		slices.ContainsFunc(tail, func(l string) bool { return strings.HasPrefix(l, "Log in with browser") }) {
 		return MuseLogin
 	}
+	recent := lines[max(len(lines)-24, 0):]
+	if slices.ContainsFunc(recent, func(l string) bool { return strings.Contains(l, "You're using your quota fast") }) &&
+		slices.ContainsFunc(recent, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "▸ ") }) {
+		return MuseMenu
+	}
 	top, bottom, ok := museFrame(lines)
 	if !ok {
 		return MuseNotBlocked

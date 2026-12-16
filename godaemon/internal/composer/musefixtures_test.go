@@ -344,6 +344,26 @@ func TestMuseWorkingLinesAreToldFromFinishedRows(t *testing.T) {
 	}
 }
 
+func TestMuseQuotaFastNoticeReadsAsMenu(t *testing.T) {
+	screen := "── Voice input (⌥ + v to start) ────────────────────────\n" +
+		"You're using your quota fast\n" +
+		"At this pace your 5-hour quota runs out in about 5 minutes (resets at 5:30 PM).\n" +
+		"▸ Switch to Spark — about 5× more turns\n" +
+		"  Spark becomes your default model. Switch back anytime with /model.\n" +
+		"  Keep going\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"  muse-wonder-1.0 · high · ~/project/wt · Launch overrides\n"
+	if got := MuseBlocked(screen); got != MuseMenu {
+		t.Fatalf("quota fast notice: got %v, want MuseMenu", got)
+	}
+	if got := MuseBoxState(screen); got != BoxUnready {
+		t.Fatalf("quota fast notice box: got %v, want BoxUnready", got)
+	}
+	if MuseAwaitsInput(screen) {
+		t.Fatal("quota fast menu must not read as awaiting typed input")
+	}
+}
+
 func TestMuseLabeledTopRuleReadsAsEmptyOrDraftComposer(t *testing.T) {
 	idle := "  Muse Code 1.4.28\n\n" +
 		"── Voice input (⌥ + v to start) ────────────────────────\n" +
