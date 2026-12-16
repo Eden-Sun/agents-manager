@@ -52,7 +52,7 @@ func (t *Tracker) ClaudeIdleEvidence(run ports.RunID, screen *string, background
 	if screen == nil {
 		return EvidenceUnknown
 	}
-	if (background != nil && *background > 0) || (t.d.Compacting != nil && t.d.Compacting.HookIsActive(run, t.d.Clock.Now())) {
+	if t.d.Compacting != nil && t.d.Compacting.HookIsActive(run, t.d.Clock.Now()) {
 		return EvidenceWorking
 	}
 	lines := rustLines(*screen)
@@ -74,14 +74,18 @@ func (t *Tracker) ClaudeIdleEvidence(run ports.RunID, screen *string, background
 				active = true
 			}
 		}
-		if interrupt || active || lcaux.ParseBackgroundJobs("claude", strings.Join(footer, "\n")) > 0 {
+		if interrupt || active {
 			return EvidenceWorking
 		}
-		if background != nil {
+		shells := lcaux.ParseBackgroundJobs("claude", strings.Join(footer, "\n")) > 0
+		if background != nil && *background == 0 && !shells {
 			return EvidenceIdle
 		}
 		if len(footer) > 0 && doneRowInStatus(status) {
 			return EvidenceIdle
+		}
+		if shells || (background != nil && *background > 0) {
+			return EvidenceWorking
 		}
 		return EvidenceUnknown
 	}

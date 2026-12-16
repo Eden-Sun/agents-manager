@@ -469,21 +469,19 @@ func TestLiveThinkingScreenStaysWorking(t *testing.T) {
 	eq(t, e.run("r").AgentStatus, "working", "status")
 }
 
-func TestStuckScreenStaysWorkingWithEscFooterOrBackgroundJobs(t *testing.T) {
+func TestStuckScreenStaysWorkingWithEscFooter(t *testing.T) {
 	escScreen := strings.Replace(stuckThinkingScreen, "cycle)", "cycle) · esc to interrupt", 1)
 	for _, tc := range []struct {
 		name   string
 		screen string
-		jobs   uint32
 	}{
-		{"esc footer", escScreen, 0},
-		{"background jobs", stuckThinkingScreen, 2},
+		{"esc footer", escScreen},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)
 			e.herdr.SetScreen("pane", tc.screen)
 			e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "working"})
-			e.counts.Record("r", tc.jobs)
+			e.counts.Record("r", 0)
 			tr := e.tracker()
 			ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
 			if err != nil || ok {
@@ -612,13 +610,12 @@ func TestResumedStuckTimelineGateAndSettleWithUnknownBackground(t *testing.T) {
 	eq(t, e.run("rr").AgentStatus, "idle", "status")
 }
 
-func TestStuckFixtureStaysWorkingWhenUnknownCountHasShellsOrNoDoneRow(t *testing.T) {
+func TestStuckFixtureStaysWorkingWhenUnknownCountHasNoDoneRow(t *testing.T) {
 	fixture := stuckFixture(t)
 	for _, tc := range []struct {
 		name   string
 		screen string
 	}{
-		{"shell in footer", strings.Replace(fixture, "⏵⏵ bypass permissions on (shift+tab to cycle)", "⏵⏵ bypass permissions on · 1 shell · ← for agents", 1)},
 		{"no done row", strings.Replace(fixture, "✻ Baked for 2m 33s · done 17:13", "⏺ 一行回覆。", 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -643,6 +640,28 @@ func TestStuckFixtureStaysWorkingWhenUnknownCountHasShellsOrNoDoneRow(t *testing
 			eq(t, e.run("rr").AgentStatus, "working", "status")
 		})
 	}
+}
+
+func TestCompletedTurnSettlesIdleWithRunningBackgroundShell(t *testing.T) {
+	e := newEnv(t)
+	screen := strings.Replace(stuckFixture(t), "⏵⏵ bypass permissions on (shift+tab to cycle)", "⏵⏵ bypass permissions on · 1 shell · ← for agents", 1)
+	e.herdr.SetScreen("pane", screen)
+	e.herdr.SetAgent(ports.HerdrAgentInfo{Name: "pane", PaneID: "pane", Status: "working"})
+	e.counts.Record("r", 1)
+	tr := e.tracker()
+	if !tr.ScreenProvesIdle(context.Background(), e.run("r")) {
+		t.Fatal("done row with a running background shell must prove idle for queue purposes")
+	}
+	ok, err := tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || ok {
+		t.Fatalf("first reading settle = %v, %v", ok, err)
+	}
+	e.clock.Advance(3 * time.Second)
+	ok, err = tr.SettleStaleWorking(context.Background(), e.run("r"))
+	if err != nil || !ok {
+		t.Fatalf("second reading settle = %v, %v", ok, err)
+	}
+	eq(t, e.run("r").AgentStatus, "idle", "status")
 }
 
 func TestObservedHostForwardsBlockedReasonsAndChildAlerts(t *testing.T) {
