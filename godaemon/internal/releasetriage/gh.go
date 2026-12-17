@@ -27,7 +27,7 @@ type GhRunner interface {
 
 type HostExecGh struct {
 	Exec  ports.HostExecPort
-	Fence ports.HostFence
+	Fence func(context.Context) (ports.HostFence, error)
 }
 
 func (g HostExecGh) PortMode() ports.Mode {
@@ -42,6 +42,13 @@ func (g HostExecGh) Run(ctx context.Context, bin string, args []string) (string,
 	if g.PortMode() != ports.ModeLive {
 		return "", ports.NewPortError(ports.PortUnavailable, "影子模式不執行 gh（gh "+head+"）")
 	}
+	if g.Fence == nil {
+		return "", ports.NewPortError(ports.PortUnavailable, "gh 無法執行（"+bin+"）：本機 host fence 尚未接上")
+	}
+	fence, err := g.Fence(ctx)
+	if err != nil {
+		return "", fmt.Errorf("gh 無法執行（%s）：取得本機 host fence 失敗：%w", bin, err)
+	}
 	var script strings.Builder
 	script.WriteString(`export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH" NO_COLOR=1; unset CLICOLOR_FORCE FORCE_COLOR; exec ` + hosts.SHQuote(bin))
 	for _, a := range args {
@@ -49,7 +56,7 @@ func (g HostExecGh) Run(ctx context.Context, bin string, args []string) (string,
 	}
 	runCtx, cancel := context.WithTimeout(ports.WithExecOutputLimit(ports.WithExecBudget(ctx, ghTimeout), ghOutputLimit), ghTimeout)
 	defer cancel()
-	res, err := g.Exec.Exec(runCtx, g.Fence, script.String(), nil)
+	res, err := g.Exec.Exec(runCtx, fence, script.String(), nil)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()

@@ -70,7 +70,7 @@ type Service struct {
 	Config func() (config.Config, error)
 	Files  ports.LocalFS
 	Exec   ports.HostExecPort
-	Fence  ports.HostFence
+	Fence  func(context.Context) (ports.HostFence, error)
 	HTTP   ports.APIHTTPPort
 	Clock  ports.Clock
 

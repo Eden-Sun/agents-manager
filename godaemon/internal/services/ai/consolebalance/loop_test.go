@@ -220,7 +220,7 @@ func newRig(t *testing.T) *rig {
 	}
 	g.cfg.ClaudeAPI.ConsoleStateFile, g.cfg.OpenAIAPI.ConsoleStateFile = g.path, g.path
 	g.cfg.OpenAIAPI.Enabled = true
-	g.Service = &Service{Config: g.config, Files: g.files, Exec: g.browser, HTTP: g.openai, Clock: core.NewLiveClock()}
+	g.Service = &Service{Config: g.config, Files: g.files, Exec: g.browser, Fence: func(context.Context) (ports.HostFence, error) { return ports.HostFence{HostID: "local"}, nil }, HTTP: g.openai, Clock: core.NewLiveClock()}
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(g.log, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })

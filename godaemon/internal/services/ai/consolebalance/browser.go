@@ -103,7 +103,14 @@ func (b *browser) run(ctx context.Context, timeout time.Duration, args ...string
 	for _, arg := range append([]string{"--session", browserSession}, args...) {
 		script.WriteString(" " + hosts.SHQuote(arg))
 	}
-	res, err := b.s.Exec.Exec(ports.WithExecBudget(ctx, timeout), b.s.Fence, script.String(), nil)
+	if b.s.Fence == nil {
+		return "", errors.New("agent-browser spawn failed: local host fence not wired")
+	}
+	fence, err := b.s.Fence(ctx)
+	if err != nil {
+		return "", fmt.Errorf("agent-browser spawn failed: local host fence: %w", err)
+	}
+	res, err := b.s.Exec.Exec(ports.WithExecBudget(ctx, timeout), fence, script.String(), nil)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "", errors.New("agent-browser timed out")

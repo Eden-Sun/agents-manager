@@ -12,6 +12,8 @@ import {
   type TranslationView,
 } from '../api/changelog'
 import { msg, t, tr, useT } from '../lib/i18n'
+import { stripVersionHeading } from '../lib/changelogHeading'
+import { SafeMarkdown } from './SafeMarkdown'
 import './updateChangelog.css'
 
 export function UpdateChangelog({
@@ -169,7 +171,7 @@ export function UpdateChangelog({
         {sections.map((s) => (
           <section key={s.version}>
             <h4>{s.version}</h4>
-            <pre>{s.body}</pre>
+            <SafeMarkdown text={stripVersionHeading(s.body, s.version)} />
           </section>
         ))}
       </div>

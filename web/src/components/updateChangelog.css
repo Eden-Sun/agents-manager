@@ -53,6 +53,19 @@
   color: var(--text);
 }
 
+.update-changelog-body section > :not(h4) :is(h1, h2, h3, h4, h5, h6) {
+  margin: 6px 0 2px;
+  font-size: 12px;
+}
+
+.update-changelog-body section :is(p, ul, ol) {
+  margin: 2px 0 6px;
+}
+
+.update-changelog-body section :is(ul, ol) {
+  padding-left: 18px;
+}
+
 .update-changelog-src,
 .update-changelog.missing a {
   display: inline-block;

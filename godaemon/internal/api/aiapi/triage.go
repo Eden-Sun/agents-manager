@@ -16,7 +16,7 @@ import (
 type Triage struct {
 	Service *releasetriage.Service
 	Exec    ports.HostExecPort
-	Fence   ports.HostFence
+	Fence   func(context.Context) (ports.HostFence, error)
 	Spawn   func(run func(ctx context.Context))
 }
 
@@ -113,8 +113,10 @@ func (v *Review) startTriage(ctx context.Context, kind, to string, found changel
 
 func (t *Triage) run(ctx context.Context, kind, target string, jobs []triageJob, diff *releasetriage.BinaryDiff) {
 	var report *string
-	if diff != nil && slices.ContainsFunc(jobs, func(j triageJob) bool { return !j.publishOnly }) {
-		report = diff.Run(ctx, t.Exec, t.Fence)
+	if diff != nil && t.Fence != nil && slices.ContainsFunc(jobs, func(j triageJob) bool { return !j.publishOnly }) {
+		if fence, err := t.Fence(ctx); err == nil {
+			report = diff.Run(ctx, t.Exec, fence)
+		}
 	}
 	for _, job := range jobs {
 		if ctx.Err() != nil {
