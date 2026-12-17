@@ -294,9 +294,21 @@ func CodexDraftReadyAfterEscape(screen, text string) bool {
 	return !CodexCompletionOpen(screen) && !codexDialogOpen(screen) && ComposerStillHolds("codex", screen, text)
 }
 
+func (s Services) submittedBoxState(kind, screen, text string) composer.BoxState {
+	state := s.boxStateTyped(kind, screen, text)
+	if state == composer.BoxUnready && !s.recognizers().unready(kind, screen) && composer.TallBoxHoldsTail(kind, screen, text) {
+		return composer.BoxNonEmpty
+	}
+	return state
+}
+
+func submittedHolds(kind, screen, text string) bool {
+	return ComposerStillHolds(kind, screen, text) || composer.TallBoxHoldsTail(kind, screen, text)
+}
+
 func (s Services) mayPressRetrySubmit(kind, screen, text string, positiveEvidence, pressedAgain bool) bool {
-	return !pressedAgain && !positiveEvidence && s.boxStateTyped(kind, screen, text) == composer.BoxNonEmpty &&
-		!panetext.InvisibleReviewNotice(screen) && ComposerStillHolds(kind, screen, text)
+	return !pressedAgain && !positiveEvidence && s.submittedBoxState(kind, screen, text) == composer.BoxNonEmpty &&
+		!panetext.InvisibleReviewNotice(screen) && submittedHolds(kind, screen, text)
 }
 
 func PressSubmit(ctx context.Context, p Typist, t Ready) error {
@@ -755,7 +767,7 @@ poll:
 		case SessionUnavailable:
 			continue
 		}
-		state := s.boxStateTyped(bot.Kind, now, text)
+		state := s.submittedBoxState(bot.Kind, now, text)
 		n, evErr := s.Evidence(ctx, bot.Kind, t.Proof, t.Offset, now, text)
 		grew := evErr == nil && n > t.Baseline
 		if !grew && s.historyLanded(ctx, run, t, text) {
@@ -797,7 +809,7 @@ poll:
 	if err != nil {
 		return Delivered{}, err
 	}
-	state := s.boxStateTyped(bot.Kind, last, text)
+	state := s.submittedBoxState(bot.Kind, last, text)
 	if state == composer.BoxEmpty && s.historyLanded(ctx, run, t, text) {
 		return Delivered{Kind: Submitted}, nil
 	}
@@ -805,7 +817,7 @@ poll:
 	switch state {
 	case composer.BoxNonEmpty:
 		why = "composer_changed_or_unreadable"
-		if ComposerStillHolds(bot.Kind, last, text) {
+		if submittedHolds(bot.Kind, last, text) {
 			why = "still_in_box"
 		}
 	case composer.BoxUnready:
