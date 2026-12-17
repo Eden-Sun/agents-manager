@@ -632,6 +632,7 @@ shell 面板本來只有「打一行、Enter 送出」：TUI（`top`、`vim`、�
   - grok／shell 不畫。
   - 成功 `send_now: "steered"` 顯示「已插入進行中的回合」；bot 閒著時被閘門拒絕（200 帶 `send_now_*`）依 kind 講原因，**不再一律說「claude 還沒有 send-now 鍵」**。
 
+- **補充能帶附件（2026-12-17，feat/web-supplement-attachments）**：bot 能插進去（claude 跑 2.1.281 以上，或 send_now 已支援的 codex）時，「補充」改走 `sendPrompt(send_now:true)`，附件 id 綁在這則補充上（與「插隊」同一條路，`steered` 後清空輸入框與附件）；不能插進去時維持 `/text` 純文字補充，附件在輸入框時「補充」停用，標題「這顆 bot 的補充不支援附件，請等這輪結束再送」。
 - **預設仍是排隊**：送出鍵不變（`排隊送出`），插隊是次要動作，要多按一顆才會打斷別人的回合。
 - **只顯示支援的操作**（2026-10-13，#1672）：daemon 在 run 的 `send_now_supported` 回傳與送出時相同的閘門結果；只有 `true` 才畫插隊／插入。舊版、版本未知、旗標關與舊 daemon 未帶欄位時隱藏，避免按下才知道不支援。Codex 旗標開且執行版本達 0.159.0 仍顯示「插入」；Claude 達 2.1.275 顯示「插隊」。送出時 daemon 仍再確認，狀態變動造成的拒絕原樣顯示。
 - **手機也要有插隊**：把插隊藏在手機外更糟，使用者本來就常從手機插話（`docs/screenshots/send-now/`）。

@@ -282,6 +282,7 @@ export default {
   '強制中斷': 'Force interrupt',
   '立刻中止進行中的 API 請求並結束這一回合（不再繼續花費），Bot 仍保持啟動': 'Stops the in-flight API request immediately and ends this turn (no further spend); the bot stays running',
   '補充一句給正在跑的這一輪：不建立新回合，直接打進終端，它邊做邊看到。這句會記在對話裡（標「補充」），回覆併在目前這一輪。': 'Add a note to the current turn without starting a new one. It is typed into the terminal while the Bot is working, saved in the conversation as a supplement, and included in the current reply.',
+  '這顆 bot 的補充不支援附件，請等這輪結束再送': 'Supplements for this bot do not support attachments. Wait for this turn to finish before sending.',
   '補充': 'Supplement',
   '送出排隊的補充': 'Send queued note now',
   '補充還排在終端佇列（CLI 正在跑工具）時，把執行中的指令移到背景、立刻送進去': 'If the note is still queued in the terminal (the CLI is running a tool), move the running command to the background and send it now',

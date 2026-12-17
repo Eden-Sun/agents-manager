@@ -32,6 +32,7 @@ import { useTapCopy } from '../hooks/useTapCopy'
 import { cleanLiveActivity, cleanLiveText } from '../store/liveText'
 import { typeAlongside } from '../store/alongside'
 import { sendNowButton } from '../store/sendNowCopy'
+import { canSteerSupplement } from '../lib/supplementSteer'
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
@@ -832,6 +833,8 @@ function Composer({
   const agentStatus = useStore((s) => s.runs[botId]?.agent_status)
   const stuckStatus = agentStatus === 'working' || agentStatus === 'blocked' || agentStatus === 'unknown'
   const sendNowSupported = useStore((s) => s.runs[botId]?.send_now_supported === true)
+  const claudeVersion = useStore((s) => s.runs[botId]?.status?.version ?? null)
+  const steerable = canSteerSupplement(botKind, sendNowSupported, claudeVersion)
   const aborting = useStore((s) => Boolean(s.busy[`abort:${botId}`]))
   const startBot = useStore((s) => s.startBot)
   const sendText = useStore((s) => s.sendText)
@@ -944,8 +947,9 @@ function Composer({
   }
 
   const sendAlongside = async () => {
+    if (steerable) return sendNow()
     const body = pending.trim()
-    if (!body) return
+    if (!body || files.items.length) return
     setSending(true)
     const edits = trackDraftEdits(draftKey)
     const ok = await typeAlongside({ sendText }, botId, body).finally(edits.stop)
@@ -983,12 +987,13 @@ function Composer({
       {isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
     </button>
   ) : null
+  const steerBlocked = files.items.length > 0 && !steerable
   const steerButton = (
     <button
       type="button"
       className="mini-btn composer-tool-steer"
-      disabled={sending}
-      title={t('補充一句給正在跑的這一輪：不建立新回合，直接打進終端，它邊做邊看到。這句會記在對話裡（標「補充」），回覆併在目前這一輪。')}
+      disabled={sending || steerBlocked || files.uploading}
+      title={steerBlocked ? t('這顆 bot 的補充不支援附件，請等這輪結束再送') : t('補充一句給正在跑的這一輪：不建立新回合，直接打進終端，它邊做邊看到。這句會記在對話裡（標「補充」），回覆併在目前這一輪。')}
       onClick={() => void sendAlongside()}
     >
       {t('補充')}
