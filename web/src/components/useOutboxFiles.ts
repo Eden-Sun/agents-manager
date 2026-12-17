@@ -20,6 +20,7 @@ import {
 } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
+import { forgetOutboxShare } from '../lib/outboxShare'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
 import { useStore } from '../store/store'
 
@@ -234,6 +235,7 @@ export function useOutboxFiles() {
           const attachment = await api.deleteOutboxFile(from, file.name)
           removed.add(outboxFileKey(from, file.name))
           forgetOutboxPreview(from, file.name)
+          forgetOutboxShare(from, file.name)
           if (attachment) forgetAttachmentPreview(attachment)
         } catch (error) {
           failures.push({ file, error })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ShareClient } from './shareApi'
-import { canShareFile, displayName, isSvgName, pngName, shareOrSave } from './shareImage'
+import { canShareFile, displayName, isSvgName, pngName, saveBlob, shareOrSave } from './shareImage'
 import { pngRequest, rasterRequest, type PngResult } from './shareImageCache'
 import { ImageWorkSkipped } from './shareImageQueue'
 import type { ShareFile } from './shareModel'
@@ -95,7 +95,13 @@ export function ShareButton({ file, client }: { file: ShareFile; client: ShareCl
         aria-busy={!ready}
         onClick={() => {
           if (!ready) return
-          void shareOrSave(res.blob, outName, type).then((r) => setNote(r === 'saved' ? t('存好了') : null))
+          void shareOrSave(res.blob, outName, type).then((r) => {
+            if (r === 'saved') setNote(t('存好了'))
+            else if (r === 'failed') {
+              saveBlob(res.blob, outName)
+              setNote(t('分享沒成功，已改存到手機'))
+            } else setNote(null)
+          })
         }}
       >
         {share ? t('分享') : t('存到手機')}

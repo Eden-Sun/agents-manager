@@ -64,6 +64,8 @@ export default {
   '快取冷 · {tokens}': 'Cache cold · {tokens}',
   '快取冷': 'Cache cold',
   '快取將過期': 'Cache expiring',
+  '準備中…': 'Preparing…',
+  '瀏覽器擋下了分享視窗，請再按一次「分享」': 'The browser blocked the share window. Tap Share again.',
   '快取已過期；剛壓縮或接回過，context 大小下一回合才知道': 'The cache has expired. It was just compacted or resumed, so the context size is known after the next turn',
   '快取已過期，送出這則會重寫整段 context': 'The cache has expired. Sending this will rewrite the full context',
   '目前無法送出訊息': 'Cannot send a message right now',

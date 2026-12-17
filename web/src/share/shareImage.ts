@@ -214,17 +214,20 @@ export function canShareFile(file: File): boolean {
   return coarse && typeof nav?.share === 'function' && nav.canShare?.({ files: [file] }) === true
 }
 
-export async function shareOrSave(blob: Blob, name: string, type: string): Promise<'shared' | 'saved' | 'cancelled'> {
+export type ShareOutcome = 'shared' | 'saved' | 'cancelled' | 'failed'
+
+export async function shareOrSave(blob: Blob, name: string, type: string): Promise<ShareOutcome> {
   const mime = normalizeShareMime(name, type || blob.type)
   const file = new File([blob], name, { type: mime })
-  if (canShareFile(file)) {
-    try {
-      await navigator.share({ files: [file] })
-      return 'shared'
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled'
-    }
+  if (!canShareFile(file)) {
+    saveBlob(blob, name)
+    return 'saved'
   }
-  saveBlob(blob, name)
-  return 'saved'
+  try {
+    await navigator.share({ files: [file] })
+    return 'shared'
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled'
+    return 'failed'
+  }
 }

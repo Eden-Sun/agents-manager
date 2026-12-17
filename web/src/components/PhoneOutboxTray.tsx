@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import { useT } from '../lib/i18n'
 import {
-  downloadFailure,
   fileSize,
   isPreviewableImage,
   isPreviewableVideo,
@@ -12,7 +11,7 @@ import {
   type OutboxRow,
 } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { shareOutboxFile } from '../lib/outboxShare'
+import { openOutboxTicket, outboxShareStatus, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
@@ -52,8 +51,6 @@ function PhoneOutboxTrayInner() {
   const [peek, setPeek] = useState<OutboxRow | null>(null)
   const [viewer, setViewer] = useState<{ pictures: Picture[]; index: number; bot: string } | null>(null)
   const [video, setVideo] = useState<{ row: OutboxRow; bot: string } | null>(null)
-  const [sharing, setSharing] = useState<string | null>(null)
-  const notify = useStore((s) => s.notify)
   const viewerLease = useRef<(() => void) | null>(null)
   const thumbsRef = useRef<HTMLUListElement>(null)
   const press = useRef<{
@@ -126,13 +123,6 @@ function PhoneOutboxTrayInner() {
   const endPeek = () => {
     clearPress()
     setPeek(null)
-  }
-
-  const shareFile = (f: OutboxRow) => {
-    setSharing(f.key)
-    shareOutboxFile(botId, f)
-      .catch((e) => notify('error', downloadFailure(f.name, e).text))
-      .finally(() => setSharing(null))
   }
 
   return (
@@ -269,16 +259,7 @@ function PhoneOutboxTrayInner() {
                       {left === null ? null : <span className="outbox-meta-ttl">{remainingLabel(left)}</span>}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="icon-btn outbox-share-btn"
-                    disabled={isBusy || sharing === f.key}
-                    aria-label={t('分享 {name}', { name: f.name })}
-                    title={t('分享 {name}', { name: f.name })}
-                    onClick={() => shareFile(f)}
-                  >
-                    ⇪
-                  </button>
+                  <OutboxShareButton botId={botId} file={f} disabled={isBusy} />
                   <OutboxDeleteAction file={f} botName={botName} disabled={isBusy} remove={remove} />
                 </li>
               )
@@ -301,6 +282,61 @@ function PhoneOutboxTrayInner() {
 }
 
 const RETRY_DELAYS = [1500, 4000]
+
+function OutboxShareButton({ botId, file, disabled }: { botId: string; file: OutboxRow; disabled: boolean }) {
+  const t = useT()
+  const notify = useStore((s) => s.notify)
+  const holder = useRef<HTMLButtonElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  const [, refresh] = useReducer((n: number) => n + 1, 0)
+  const status = outboxShareStatus(file)
+  const preparing = status.state === 'preparing'
+  useEffect(() => {
+    if (visible) return
+    const el = holder.current
+    if (!el) return
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisible(true)
+        io.disconnect()
+      }
+    }, { rootMargin: '120px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [visible])
+  useEffect(() => {
+    if (!visible || !preparing) return
+    let alive = true
+    const done = () => {
+      if (alive) refresh()
+    }
+    void prepareOutboxShare(botId, file).then(done, done)
+    return () => {
+      alive = false
+    }
+  }, [botId, file, visible, preparing])
+  const onShare = () => {
+    const now = outboxShareStatus(file)
+    if (now.state === 'preparing') return
+    shareOutboxFileNow(now.state === 'ready' ? now.file : null, () => openOutboxTicket(botId, file)).catch((e) =>
+      notify('error', shareFailureText(file.name, e)),
+    )
+  }
+  return (
+    <button
+      ref={holder}
+      type="button"
+      className="outbox-share-btn"
+      disabled={disabled || preparing}
+      aria-busy={preparing}
+      aria-label={t('分享 {name}', { name: file.name })}
+      title={t('分享 {name}', { name: file.name })}
+      onClick={onShare}
+    >
+      {preparing ? t('準備中…') : t('分享')}
+    </button>
+  )
+}
 
 function OutboxThumb({ botId, file, full = false }: { botId: string; file: OutboxRow; full?: boolean }) {
   const t = useT()

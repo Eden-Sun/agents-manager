@@ -208,10 +208,6 @@ export function shouldUseOutboxTicketForPdf(name: string): boolean {
   return isPdfFile(name) && hasCoarsePointer()
 }
 
-export function shouldShareOutboxViaTicket(): boolean {
-  return hasCoarsePointer()
-}
-
 export function safariExternalUrl(pathOrUrl: string, base?: string): string | null {
   try {
     const originBase = base ?? (typeof window !== 'undefined' ? window.location.href : '')
