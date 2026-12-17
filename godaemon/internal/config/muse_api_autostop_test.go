@@ -58,3 +58,20 @@ func TestMuseAPIBadStopAtRejected(t *testing.T) {
 		t.Fatalf("bad stop_at must fall back to default, got %q", cfg.MuseAPI.StopAt)
 	}
 }
+
+func TestMuseAPICountSinceParsesAndBadValueFallsBackToAllUsage(t *testing.T) {
+	cfg, err := loadMuseAPI(t, "[muse_api]\nenabled = true\nkey_file = \"~/k\"\ncount_since = \"2026-12-17T08:30:00.123+08:00\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MuseAPI.CountSince != "2026-12-17T08:30:00.123+08:00" || cfg.MuseAPI.ToPort().CountSince != cfg.MuseAPI.CountSince {
+		t.Fatalf("count_since = %+v", cfg.MuseAPI)
+	}
+	cfg, err = loadMuseAPI(t, "[muse_api]\nenabled = true\ncount_since = \"yesterday\"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MuseAPI.CountSince != "" {
+		t.Fatalf("invalid count_since must be cleared, got %q", cfg.MuseAPI.CountSince)
+	}
+}

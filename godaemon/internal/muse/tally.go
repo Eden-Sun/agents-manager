@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"time"
 )
 
 type TallyDeps struct {
@@ -21,6 +22,7 @@ type tallyFile struct {
 }
 
 type tallyState struct {
+	Since string                `json:"since,omitempty"`
 	Files map[string]*tallyFile `json:"files"`
 }
 
@@ -36,7 +38,8 @@ func NewUsageTally(deps TallyDeps) *UsageTally {
 }
 
 type usageEntry struct {
-	Usage *struct {
+	Timestamp string `json:"timestamp"`
+	Usage     *struct {
 		InputTokens              int64 `json:"input_tokens"`
 		CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 		CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
@@ -52,7 +55,14 @@ type usageEntry struct {
 	} `json:"message"`
 }
 
-func scanUsageChunk(buf []byte) (TokenUsage, int64) {
+func sinceKey(since time.Time) string {
+	if since.IsZero() {
+		return ""
+	}
+	return since.UTC().Format(time.RFC3339Nano)
+}
+
+func scanUsageChunk(buf []byte, since time.Time) (TokenUsage, int64) {
 	var total TokenUsage
 	consumed := int64(0)
 	for len(buf) > 0 {
@@ -76,6 +86,12 @@ func scanUsageChunk(buf []byte) (TokenUsage, int64) {
 		}
 		if u == nil {
 			continue
+		}
+		if !since.IsZero() {
+			ts, err := time.Parse(time.RFC3339Nano, e.Timestamp)
+			if err != nil || ts.Before(since) {
+				continue
+			}
 		}
 		total = total.Add(TokenUsage{
 			Input:         u.InputTokens,
@@ -105,7 +121,7 @@ func (t *UsageTally) ensureLoaded() {
 	}
 }
 
-func (t *UsageTally) Refresh(ctx context.Context) (TokenUsage, error) {
+func (t *UsageTally) Refresh(ctx context.Context, since time.Time) (TokenUsage, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.ensureLoaded()
@@ -114,6 +130,10 @@ func (t *UsageTally) Refresh(ctx context.Context) (TokenUsage, error) {
 		return TokenUsage{}, err
 	}
 	changed := false
+	if key := sinceKey(since); t.state.Since != key {
+		t.state = tallyState{Since: key, Files: map[string]*tallyFile{}}
+		changed = true
+	}
 	for _, path := range paths {
 		f := t.state.Files[path]
 		if f == nil {
@@ -138,7 +158,7 @@ func (t *UsageTally) Refresh(ctx context.Context) (TokenUsage, error) {
 			if err != nil || len(buf) == 0 {
 				break
 			}
-			used, consumed := scanUsageChunk(buf)
+			used, consumed := scanUsageChunk(buf, since)
 			if consumed == 0 {
 				if f.Offset+int64(len(buf)) >= size {
 					break

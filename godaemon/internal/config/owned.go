@@ -145,10 +145,11 @@ type agentsDoc struct {
 }
 
 type museAPIDoc struct {
-	Enabled  bool   `toml:"enabled"`
-	KeyFile  string `toml:"key_file"`
-	AutoStop bool   `toml:"auto_stop"`
-	StopAt   string `toml:"stop_at"`
+	Enabled    bool   `toml:"enabled"`
+	KeyFile    string `toml:"key_file"`
+	AutoStop   bool   `toml:"auto_stop"`
+	StopAt     string `toml:"stop_at"`
+	CountSince string `toml:"count_since,omitempty"`
 }
 
 func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
@@ -156,7 +157,7 @@ func museAPIDocOf(c, d MuseAPICfg) *museAPIDoc {
 	if a == nil {
 		return nil
 	}
-	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, AutoStop: a.AutoStop, StopAt: a.StopAt}
+	return &museAPIDoc{Enabled: a.Enabled, KeyFile: a.KeyFile, AutoStop: a.AutoStop, StopAt: a.StopAt, CountSince: a.CountSince}
 }
 
 func unlessDefault[T any](v, def T) *T {

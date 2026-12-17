@@ -63,3 +63,16 @@ test('已到期時顯示到期狀態列', async () => {
   await settle()
   assert.match(root.querySelector('[data-testid=muse-api-due]')?.textContent ?? '', /已到期/)
 })
+
+test('重新計數送出 reset_count，並改顯示起算時間', async () => {
+  const puts: unknown[] = []
+  stub(base, puts, { ...base, count_since: '2026-12-17T01:00:00.000Z' })
+  const root = await mount(<MuseApiSettings />)
+  await settle()
+  assert.match(root.querySelector('[data-testid=muse-api-count-since]')?.textContent ?? '', /尚未重新計數/)
+  await click(root.querySelector('[data-testid=muse-api-reset-count]')!)
+  await until(() => puts.length === 1, 'reset PUT')
+  assert.deepEqual(puts, [{ reset_count: true }])
+  await until(() => /起計/.test(root.querySelector('[data-testid=muse-api-count-since]')?.textContent ?? ''), '起計 text')
+  assert.match(root.querySelector('[data-testid=muse-api-count-since]')?.textContent ?? '', /從 .+ 起計/)
+})

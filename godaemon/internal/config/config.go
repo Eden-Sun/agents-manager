@@ -345,6 +345,12 @@ func decode(original []byte) (Config, error) {
 			cfg.MuseAPI.StopAt = ports.MuseAPIStopAtDefault
 		}
 	}
+	if s := strings.TrimSpace(cfg.MuseAPI.CountSince); s != "" {
+		if _, err := time.Parse(time.RFC3339, s); err != nil {
+			slog.Warn("muse_api.count_since 不是 RFC3339 時間，改為計入全部用量（daemon 照常啟動）", "count_since", s, "error", err)
+			cfg.MuseAPI.CountSince = ""
+		}
+	}
 	if err := cfg.Build.finish(text); err != nil {
 		return Config{}, err
 	}

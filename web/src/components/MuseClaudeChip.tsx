@@ -33,21 +33,44 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
     return () => clearInterval(id)
   }, [])
   if (!museChipVisible(settings)) return null
+  const spent = settings!.spent_microusd
+  const amount = spent === null ? '$0' : formatSpent(spent)
+  const pricing = t('已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）')
+  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate'
+  if (!settings!.auto_stop) {
+    const since = settings!.count_since
+    const title = [
+      t('Muse (Claude) 付費計數'),
+      since ? t('從 {time} 起計', { time: fmtTime(Date.parse(since)) }) : t('計入全部用量'),
+      pricing,
+      t('估算值，以 Meta 官方帳單為準'),
+    ].join('\n')
+    return (
+      <span className={cls} data-k={variant === 'row' ? 'muse-claude-row' : 'muse-claude-balance'} title={title} aria-label={title}>
+        <KindGlyph kind="muse-claude" label={t('Muse (Claude) 付費計數')} />
+        {variant === 'row' ? (
+          <span className="quota-pop-balance-v">{`${t('付費')} · ${amount}`}</span>
+        ) : (
+          <span className="quota-balance-v muse-chip-lines">
+            <span>{t('付費')}</span>
+            <span>{amount}</span>
+          </span>
+        )}
+      </span>
+    )
+  }
   const stopAt = Date.parse(settings!.stop_at)
   const left = stopAt - now
   const countdown = countdownText(left, t)
-  const spent = settings!.spent_microusd
-  const amount = spent === null ? '$0' : formatSpent(spent)
   const text = `${countdown} · ${amount}`
   const title = [
     t('Muse (Claude) 免費期倒數'),
     left > 0
       ? t('{time} 到期自動停止全部 Muse API bot', { time: fmtTime(stopAt) })
       : t('已到期：Muse API bot 已自動停止'),
-    t('已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）'),
+    pricing,
     t('免費期內實際帳單 $0；估算以 Meta 官方帳單為準'),
   ].join('\n')
-  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate'
   return (
     <span className={cls} data-k={variant === 'row' ? 'muse-claude-row' : 'muse-claude-balance'} title={title} aria-label={title}>
       <KindGlyph kind="muse-claude" label={t('Muse (Claude) 免費期倒數')} />

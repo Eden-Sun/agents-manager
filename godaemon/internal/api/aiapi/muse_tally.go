@@ -6,6 +6,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
@@ -80,8 +81,8 @@ func (rt *Runtime) museUsageTally() *muse.UsageTally {
 	return museTally
 }
 
-func (rt *Runtime) museSpent(ctx context.Context) (spentMicrousd int64, usage muse.TokenUsage) {
-	totals, err := rt.museUsageTally().Refresh(ctx)
+func (rt *Runtime) museSpent(ctx context.Context, since time.Time) (spentMicrousd int64, usage muse.TokenUsage) {
+	totals, err := rt.museUsageTally().Refresh(ctx, since)
 	if err != nil {
 		return 0, muse.TokenUsage{}
 	}
