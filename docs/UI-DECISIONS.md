@@ -165,6 +165,7 @@
 
 ## 額度
 
+- **點哪張額度格，popover 就把那個帳號置頂（使用者 2026-12-17，#2726）**：從格子開 popover 時，被點的那個帳號排第一並淡藍左邊線標示；從其他入口開（或沒有點格）維持存的排序。↑／↓ 改的是存的排序（`am.quotaEntryOrder`），置頂不寫進排序；置頂中按 ↑／↓ 只動存的順序，被置頂的列仍在最上面。
 - **AGY 2 列，5h／7d 合併成雙膠囊；Claude 與 Codex 維持原樣（2026-12-07 使用者）**：AGY 格子與 popover 都是兩列：上列 `G`（Gemini 5h／7d 雙膠囊，上 5h、下 7d，各帶 pace 黑點），下列 `C`（Claude／GPT 5h／7d 雙膠囊）。popover 的兩列都帶 `5h XX%`、`7d YY%` 晶片與較早的重置時刻，完整重置時刻在 title。Argon `Ar` 仍是獨立一條、只在有讀數時出現。Claude 維持三條獨立單條 `5h`／`7d`／`F`（有 Fable 才顯示），Codex 維持 `5h`／`7d` 兩條，皆不合併。雙膠囊的兩半與填色各自是完整膠囊（`border-radius: 999px`），中間留縫：popover 1.5px、側欄緊湊 1px、手機 popover 1px、手機側欄 0.75px，避免同色時黏成一塊階梯。手機 header 仍是緊湊卡片，沿用既有規則。
 - **AGY 額度列改雙池並排小卡（2026-12-15 使用者，Proposal D）**：桌機 (>640px) 額度列的 AGY 格不再把 G、C 兩列上下疊（四條半高量表擠進 Claude／Codex 的兩列高度、pace 黑點與數字互撞），改成 G、C 並排的淡色小卡（G 用 Gemini 色淡底、池名同色，C 用 Claude 色淡底），小卡不畫內框（只靠淡底區分 G／C），避免與焦點格金框重疊（使用者 2026-12-15：「內部小框不需要的 與focus重疊」），每卡內 5h／7d 上下兩半拉開間距（半高 4px、縫 4px、數字 9px）。AGY 的 icon／身份名／已用盡 checkbox 加 padding 與間距；焦點格的金框改到格外（`outline-offset: 2px`＋`margin: 2px`）不再貼著 checkbox。收合列仍上下疊兩卡。Claude 與 Codex 額度格、popover 與手機緊湊卡片不變；warn／critical 仍逐窗著色（例如 C 5h 正常、C 7d 紅），已用盡、未登入與無讀數走既有狀態。
 - **AGY 的 C 池可以單獨標記已用盡（2026-12-15 使用者）**：C 小卡池名旁有一顆小 checkbox（一鍵標記），標記後 C 小卡從額度列隱藏、只剩 G（整格 AGY 已用盡的 checkbox 行為不變）；popover 的 AGY 列多一顆「標記 C 已用盡」開關，標記時 C 的明細淡化＋刪除線，隨時可在此解除。鍵是整格帳號鍵加 `:c`（`quotaPoolKey`，localStorage 同一份 exhausted map），基準存 C 池 7d 剩餘 %，C 池 7d 剩餘增加（重置）時自動解除、卡片重新出現，與整格已用盡同一套自動展開規則。手機緊湊列被標記的 C 池也不再跳出來取代顯示窗。

@@ -1269,7 +1269,7 @@ function PopWindow({
   )
 }
 
-function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean }) {
+function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned }: { entry: QuotaEntry; host: string; onMove: (dir: 1 | -1) => void; moveUpDisabled: boolean; moveDownDisabled: boolean; pinned: boolean }) {
   const t = useT()
   const q = useEntryQuota(entry)
   const now = useMinuteNow()
@@ -1301,7 +1301,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled }: { ent
 
   return (
     <div
-      className={`quota-pop-row${exhausted ? ' exhausted' : ''}`}
+      className={`quota-pop-row${exhausted ? ' exhausted' : ''}${pinned ? ' pinned' : ''}`}
       onClick={(e) => {
         if (!e.currentTarget.contains(e.target as Node)) return
         if ((e.target as HTMLElement).closest('input, button, a, select, textarea')) return
@@ -1488,6 +1488,7 @@ export function QuotaStrip({
   const [fitState, setFitState] = useState<{ key: string; s: QuotaFitState }>({ key: '', s: QUOTA_FIT_START })
   const [open, setOpen] = useState(false)
   const [only, setOnly] = useState<string | null>(null)
+  const [pinned, setPinned] = useState<string | null>(null)
   const claudeBalanceVisible = useClaudeBalanceVisible()
   const museSettings = useMuseApiSettings()
   const museBalanceVisible = museChipVisible(museSettings)
@@ -1606,7 +1607,9 @@ export function QuotaStrip({
     }
   }, [drawn, phone, fit, fitKey, ordered, claudeBalanceVisible, openaiBalanceVisible, geminiBalanceVisible])
 
-  const popEntries = ordered
+  const pinKey = open ? pinned : null
+  const isPinned = (e: QuotaEntry) => pinKey !== null && quotaEntryKey(host, e.kind, e.identity) === pinKey
+  const popEntries = pinKey ? [...ordered.filter(isPinned), ...ordered.filter((e) => !isPinned(e))] : ordered
 
   if (ordered.length === 0 && !claudeBalanceVisible && !openaiBalanceVisible && !geminiBalanceVisible && !museBalanceVisible) return null
 
@@ -1644,6 +1647,7 @@ export function QuotaStrip({
         setOnly(null)
       } else {
         setOnly(phone ? k : null)
+        setPinned(quotaEntryKey(host, entry.kind, entry.identity))
         measure()
         setOpen(true)
       }
@@ -1682,15 +1686,16 @@ export function QuotaStrip({
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>
           <div className="quota-pop-title">{quotaTitle(host, t)}</div>
           {(only ? popEntries.filter((e) => entryReactKey(e) === only) : popEntries).map((entry) => {
-            const idx = popEntries.indexOf(entry)
+            const idx = ordered.indexOf(entry)
             return (
               <PopRow
                 key={entryReactKey(entry)}
                 entry={entry}
                 host={host}
+                pinned={isPinned(entry)}
                 moveUpDisabled={idx <= 0}
-                moveDownDisabled={idx < 0 || idx >= popEntries.length - 1}
-                onMove={(dir) => setQuotaOrder(movedQuotaOrder(popEntries, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity), quotaEntryKey(host, entry.kind, entry.identity), dir))}
+                moveDownDisabled={idx < 0 || idx >= ordered.length - 1}
+                onMove={(dir) => setQuotaOrder(movedQuotaOrder(ordered, quotaOrder, (e) => quotaEntryKey(host, e.kind, e.identity), quotaEntryKey(host, entry.kind, entry.identity), dir))}
               />
             )
           })}
