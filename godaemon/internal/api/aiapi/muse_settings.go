@@ -24,7 +24,12 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 	m := cfg.MuseAPI
 	problem := rt.keyProblem(ctx, m.KeyFile)
 	due, _, atText := muse.AutoStopDue(m.ToPort(), rt.Now())
-	spentMicrousd, usage := rt.museSpent(ctx)
+	since, _ := muse.ParseStopAt(m.CountSince)
+	spentMicrousd, usage := rt.museSpent(ctx, since)
+	var countSince any
+	if m.CountSince != "" {
+		countSince = m.CountSince
+	}
 	return map[string]any{
 		"enabled":         m.Enabled,
 		"key_file":        m.KeyFile,
@@ -34,6 +39,7 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 		"stop_at":         atText,
 		"auto_stop_due":   due,
 		"default_stop_at": ports.MuseAPIStopAtDefault,
+		"count_since":     countSince,
 		"spent_microusd":  spentMicrousd,
 		"usage_tokens": map[string]any{
 			"input":        usage.Input,
@@ -45,11 +51,12 @@ func (rt *Runtime) museSettings(ctx context.Context) (map[string]any, error) {
 }
 
 type museBody struct {
-	_        struct{} `serde:"PutMuseSettings"`
-	Enabled  *bool    `json:"enabled" serde:"default"`
-	KeyFile  *string  `json:"key_file" serde:"default"`
-	AutoStop *bool    `json:"auto_stop" serde:"default"`
-	StopAt   *string  `json:"stop_at" serde:"default"`
+	_          struct{} `serde:"PutMuseSettings"`
+	Enabled    *bool    `json:"enabled" serde:"default"`
+	KeyFile    *string  `json:"key_file" serde:"default"`
+	AutoStop   *bool    `json:"auto_stop" serde:"default"`
+	StopAt     *string  `json:"stop_at" serde:"default"`
+	ResetCount *bool    `json:"reset_count" serde:"default"`
 }
 
 func (b museBody) problem() string {
@@ -70,7 +77,7 @@ func (b museBody) problem() string {
 	return ""
 }
 
-func (b museBody) apply(m *config.MuseAPICfg) {
+func (b museBody) apply(m *config.MuseAPICfg, now time.Time) {
 	if b.Enabled != nil {
 		m.Enabled = *b.Enabled
 	}
@@ -88,6 +95,9 @@ func (b museBody) apply(m *config.MuseAPICfg) {
 			m.StopAt = parsed.Format(time.RFC3339)
 		}
 	}
+	if b.ResetCount != nil && *b.ResetCount {
+		m.CountSince = now.UTC().Format(time.RFC3339Nano)
+	}
 }
 
 func putMuseSettings(rt *Runtime, r *http.Request) (map[string]any, error) {
@@ -99,7 +109,7 @@ func putMuseSettings(rt *Runtime, r *http.Request) (map[string]any, error) {
 		return nil, badReason(reason)
 	}
 	ctx := context.WithoutCancel(r.Context())
-	if err := rt.update(ctx, func(c *config.Config) { in.apply(&c.MuseAPI) }); err != nil {
+	if err := rt.update(ctx, func(c *config.Config) { in.apply(&c.MuseAPI, rt.Now()) }); err != nil {
 		return nil, err
 	}
 	return rt.museSettings(ctx)

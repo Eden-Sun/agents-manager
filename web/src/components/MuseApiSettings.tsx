@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchMuseApiSettings, saveMuseApiSettings, type MuseApiPatch, type MuseApiSettings as Settings } from '../api/museApi'
+import { publishMuseApiSettings } from '../lib/museChip'
 import { useT } from '../lib/i18n'
 import { zonedParts, zonedWallToEpochMs } from '../lib/timeZone'
-import { useUserTimeZone } from '../lib/userTime'
+import { fmtTime, useUserTimeZone } from '../lib/userTime'
 import './claudeApiPanel.css'
 
 function toZonedInput(iso: string, zone: string): string {
@@ -74,6 +75,22 @@ export function MuseApiSettings() {
   if (stopAtIso !== settings.stop_at) patch.stop_at = stopAtIso
   const dirty = Object.keys(patch).length > 0
 
+  const resetCount = () => {
+    setBusy(true)
+    setNote(null)
+    void saveMuseApiSettings({ reset_count: true })
+      .then((r) => {
+        if (r.ok) {
+          setSettings(r.settings)
+          publishMuseApiSettings(r.settings)
+          setNote({ ok: true, text: t('已重新計數。') })
+        } else {
+          setNote({ ok: false, text: t('儲存失敗：{message}', { message: r.message }) })
+        }
+      })
+      .finally(() => setBusy(false))
+  }
+
   const save = () => {
     setBusy(true)
     setNote(null)
@@ -81,6 +98,7 @@ export function MuseApiSettings() {
       .then((r) => {
         if (r.ok) {
           adopt(r.settings)
+          publishMuseApiSettings(r.settings)
           setNote({ ok: true, text: t('已儲存，立即生效。') })
         } else {
           setNote({ ok: false, text: t('儲存失敗：{message}', { message: r.message }) })
@@ -133,6 +151,15 @@ export function MuseApiSettings() {
           {t('尚未到期。')}
         </p>
       )}
+      <p className="hint" data-testid="muse-api-count-since">
+        {settings.count_since
+          ? t('從 {time} 起計', { time: fmtTime(Date.parse(settings.count_since)) })
+          : t('尚未重新計數，計入全部用量。')}
+        {' '}
+        <button type="button" className="btn" data-testid="muse-api-reset-count" disabled={busy} onClick={resetCount}>
+          {t('重新計數')}
+        </button>
+      </p>
       <div className="form-actions">
         {note ? <span className={note.ok ? 'claude-api-note ok' : 'claude-api-note err'} role="status">{note.text}</span> : null}
         <button type="submit" className="btn primary" data-testid="muse-api-save" disabled={busy || !dirty}>

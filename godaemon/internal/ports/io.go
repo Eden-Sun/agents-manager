@@ -136,10 +136,11 @@ type ConfigSnapshot struct {
 }
 
 type MuseAPIConfig struct {
-	Enabled  bool
-	KeyFile  string
-	AutoStop bool
-	StopAt   string
+	Enabled    bool
+	KeyFile    string
+	AutoStop   bool
+	StopAt     string
+	CountSince string
 }
 
 const MuseAPIStopAtDefault = "2026-12-16T15:59:00+08:00"

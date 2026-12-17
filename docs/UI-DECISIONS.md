@@ -2192,3 +2192,7 @@ agy 卡片固定三條（`5h`、`7d`、`C`），不因 Claude·GPT 組多出兩�
 - 依剩餘時間一律縮放，剩餘額度超過縮放後滿刻度時填色頂到 `100%`，右側百分比數字維持實際剩餘比例；`7d` 標籤隨刻度改寫為 `3d`／`1d`（`F`、`Ar`、`週` 等保留原名），條上 tooltip 標示目前刻度。
 - 既有的 `0–10%` 細外框刻度條（剩量 `< 10%` 且原始 7d/5h 時間刻度 `< 10%`）維持不變。
 - 實作：`web/src/lib/quotaScale.ts`、`web/src/components/QuotaStrip.tsx`；測試 `quotaScale.test.ts`、`quotaZoomDom.test.tsx`。
+
+## Muse (Claude) 付費計數（2026-12-17，使用者裁示）
+
+- 免費期結束改付費後，額度條 Muse 圖示改顯示「付費 · 金額」（auto_stop 關時，不倒數）；計數從 `[muse_api] count_since` 起算，設定頁「重新計數」把起點設為現在，tooltip 註明為估算、以 Meta 官方帳單為準。

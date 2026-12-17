@@ -198,7 +198,7 @@ GET /api/messages/foreign/translate-record user=404:350919eb self=403:1cca58b7 o
 GET /api/model-mode user=200:e0ea289f self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/models?kind=codex user=502:20a6b529 self=503:62528ad5 other=503:db3a4d50 child=503:db3a4d50 executor=503:db3a4d50 manager=503:db3a4d50 deputy=503:db3a4d50 specialist=503:db3a4d50 advisor=503:db3a4d50 agm=502:20a6b529 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=503:db3a4d50 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/models?kind=codex&refresh=1 user=502:20a6b529 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=502:20a6b529 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
-GET /api/muse-api/settings user=200:30374e18 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
+GET /api/muse-api/settings user=200:6fc0d5bf self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/openai-api/balance user=200:36930824 self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/openai-api/settings user=200:e4181fdb self=403:1cca58b7 other=403:1cca58b7 child=403:1cca58b7 executor=403:1cca58b7 manager=403:1cca58b7 deputy=403:1cca58b7 specialist=403:1cca58b7 advisor=403:1cca58b7 agm=403:1cca58b7 caged=403:69ff34fa share=401:55f9d4b4 none=401:55f9d4b4 stopped=403:1cca58b7 stale=401:55f9d4b4 service:daemon-swap=403:57c91c30 service:herdr-upgrade=403:04fc4976
 GET /api/outbox-ticket/zr-missing/zr-missing user=403:5226e800 self=403:5226e800 other=403:5226e800 child=403:1cca58b7 executor=403:5226e800 manager=403:5226e800 deputy=403:5226e800 specialist=403:5226e800 advisor=403:5226e800 agm=403:5226e800 caged=403:5226e800 share=403:5226e800 none=403:5226e800 stopped=403:5226e800 stale=403:5226e800 service:daemon-swap=403:5226e800 service:herdr-upgrade=403:5226e800
@@ -723,7 +723,6 @@ body 2ab848d4 application/json "{\"bots\":[\"bot-a\",\"bot-b\",\"zr-adv\",\"zr-c
 body 2cf65821 application/json "{\"bot_id\":\"zr-stp\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 2dc44a46 application/json object{all,incidents,open}
 body 2e3dffc0 application/json object{panes}
-body 30374e18 application/json object{auto_stop,auto_stop_due,default_stop_at,enabled,key_error,key_file,key_present,spent_microusd,stop_at,usage_tokens}
 body 31ba382b application/json object{embedded_hash,roles}
 body 31c4c3d0 application/json "{\"bot_id\":\"zr-mgr\",\"error\":\"forbidden\",\"message\":\"這支只給 AGM 角色（巡檢／協調者）或沒有 bot 身份的使用者：這顆 bot 證明得了自己，但它不是巡檢也不是協調者\",\"reason\":\"role_required\"}"
 body 350919eb application/json "{\"error\":\"not_found\",\"what\":\"message\"}"
@@ -784,6 +783,7 @@ body 6ad00796 application/json object{drafts}
 body 6ae9104a application/json object{allow_embed,created_at,enabled,last_used_at,needs_rotate,shareable,token_hint,url}
 body 6af34fea application/json object{auto_decision,behind,code_changed,commits,error,kick_ready,last_attempt,live_sha,log_path,running,working}
 body 6eb72266 application/json "{\"error\":\"not_found\",\"what\":\"host\"}"
+body 6fc0d5bf application/json object{auto_stop,auto_stop_due,count_since,default_stop_at,enabled,key_error,key_file,key_present,spent_microusd,stop_at,usage_tokens}
 body 7060c2c9 application/json "{\"error\":\"not_found\",\"what\":\"schedule\"}"
 body 709efca5 application/json object{from,host,kind,reason,state,to}
 body 72ce9ef9 text/html text
