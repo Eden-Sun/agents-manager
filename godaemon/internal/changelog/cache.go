@@ -60,7 +60,7 @@ func (s *Service) read(ctx context.Context, key string, load loader, ok func(str
 	s.mu.Lock()
 	now := s.clock.Now()
 	e := s.entryLocked(key)
-	if e != nil && e.servable(now) && (ok == nil || ok(e.text)) {
+	if e != nil && e.servable(now) && (ok == nil || ok(e.text) || now.Sub(e.fetchedAt) < cacheTTL) {
 		if now.Sub(e.lastSuccessAt) >= cacheTTL {
 			s.startLocked(key, load)
 		}

@@ -43,9 +43,9 @@ func TestAChangelogExpiresSixHoursAfterSuccessEvenWhenFailuresAreRecent(t *testi
 
 func TestAgyFallsBackToTheExactReleaseWithoutFollowingMarkdownLinks(t *testing.T) {
 	const releases = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases?per_page=30"
-	for md, calls := range map[string]struct{ first, again, missing []string }{
-		"## 1.4.9\n- older only":                     {first: []string{agyURL, releases}, again: []string{agyURL}, missing: []string{agyURL, releases}},
-		"# Release version 1.5.0\n- changed heading": {first: []string{agyURL, releases, releases}, again: []string{agyURL, releases}, missing: []string{agyURL, releases, releases}},
+	for md, calls := range map[string]struct{ first []string }{
+		"## 1.4.9\n- older only":                     {first: []string{agyURL, releases}},
+		"# Release version 1.5.0\n- changed heading": {first: []string{agyURL, releases, releases}},
 	} {
 		s, h, _ := contractService(t)
 		h.routes[agyURL] = contractResponse{status: 200, body: md}
@@ -56,12 +56,12 @@ func TestAgyFallsBackToTheExactReleaseWithoutFollowingMarkdownLinks(t *testing.T
 		}
 		before := len(h.calls)
 		again := s.Lookup(t.Context(), "local", "agy", "1.4.8", "1.5.0")
-		if !again.Found || !slices.Equal(h.calls[before:], calls.again) {
+		if !again.Found || len(h.calls[before:]) != 0 {
 			t.Fatalf("%+v calls %v", again, h.calls)
 		}
 		before = len(h.calls)
 		missing := s.Lookup(t.Context(), "local", "agy", "", "1.5.1")
-		if missing.Found || missing.Error == nil || !strings.Contains(*missing.Error, "GitHub Releases 裡沒有 1.5.1 這一版的段落") || !slices.Equal(h.calls[before:], calls.missing) {
+		if missing.Found || missing.Error == nil || !strings.Contains(*missing.Error, "GitHub Releases 裡沒有 1.5.1 這一版的段落") || len(h.calls[before:]) != 0 {
 			t.Fatalf("%+v calls %v", missing, h.calls)
 		}
 	}

@@ -90,7 +90,7 @@ func TestStaleCacheReturnsAtOnceAndRefreshesExactlyOnce(t *testing.T) {
 }
 
 func TestMissingTargetForcesOneSynchronousFetch(t *testing.T) {
-	s, h, _ := contractService(t)
+	s, h, c := contractService(t)
 	h.routes[agyURL] = contractResponse{status: 200, body: "## 1.0.0\n- first"}
 	if _, err := s.Fetch(t.Context(), "agy"); err != nil {
 		t.Fatal(err)
@@ -98,6 +98,7 @@ func TestMissingTargetForcesOneSynchronousFetch(t *testing.T) {
 	if got := s.Lookup(t.Context(), "local", "agy", "", "1.0.0"); !got.Found || len(h.calls) != 1 {
 		t.Fatalf("cached target %+v calls %v", got, h.calls)
 	}
+	c.now = c.now.Add(cacheTTL)
 	h.routes[agyURL] = contractResponse{status: 200, body: "## 1.1.0\n- second\n## 1.0.0\n- first"}
 	got := s.Lookup(t.Context(), "local", "agy", "", "1.1.0")
 	if !got.Found || got.Sections[0].Version != "1.1.0" || len(h.calls) != 2 {
@@ -129,5 +130,28 @@ func TestConcurrentCallersShareOneFetch(t *testing.T) {
 	}
 	if !slices.Equal(h.calls, []string{agyURL}) {
 		t.Fatalf("calls %v", h.calls)
+	}
+}
+
+func TestPrimaryLackingTheVersionIsNotRefetchedWithinTheTTL(t *testing.T) {
+	const releases = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases?per_page=30"
+	s, h, c := contractService(t)
+	h.routes[agyURL] = contractResponse{status: 200, body: "## 1.0.0\n- first"}
+	h.routes[releases] = contractResponse{status: 200, body: `[{"tag_name":"v1.5.0","body":"## Features\n- long release","draft":false,"prerelease":false}]`}
+	for i := range 2 {
+		got := s.Lookup(t.Context(), "local", "agy", "", "1.5.0")
+		if !got.Found {
+			t.Fatalf("lookup %d: %+v", i, got)
+		}
+		settle(s)
+	}
+	if !slices.Equal(h.calls, []string{agyURL, releases}) {
+		t.Fatalf("calls %v", h.calls)
+	}
+	c.now = c.now.Add(cacheTTL)
+	s.Lookup(t.Context(), "local", "agy", "", "1.5.0")
+	settle(s)
+	if len(h.calls) != 4 || h.calls[2] != agyURL {
+		t.Fatalf("after ttl calls %v", h.calls)
 	}
 }
