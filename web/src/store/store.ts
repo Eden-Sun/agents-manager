@@ -1,5 +1,6 @@
 import { activeWorkersTick } from '../lib/activeWorkersTick'
 import { receiveCodexReset } from './codexReset'
+import { retryTransientNotSent } from './transientSendRetry'
 import { receiveBuildSlots } from './buildSlots'
 import { isApiKind } from '../components/kindMeta'
 import { agyWaiting } from '../lib/agyWaiting'
@@ -490,6 +491,7 @@ export interface StoreState {
     reply?: ReplyQuote,
   ) => Promise<boolean>
   composerDrafts: Record<string, ComposerDraftBlock>
+  promptRetry: Record<string, number>
   dismissComposerDraft: (botId: string) => void
   loadComposerDraft: (botId: string, opts?: { editNow?: boolean; tries?: number; delayMs?: number }) => Promise<ComposerDraftBlock | null>
   setComposerEditing: (botId: string, flags: { editing?: boolean; editNow?: boolean }) => void
@@ -855,6 +857,7 @@ export const useStore = create<StoreState>((set, get) => {
   hiddenBotIds: [],
   liveReply: {},
   composerDrafts: {},
+  promptRetry: {},
   loginPromptDismissed: {},
   codexLoginAsk: null,
   apiModelConflict: null,
@@ -1487,7 +1490,17 @@ export const useStore = create<StoreState>((set, get) => {
     const crid = createRequestId(reqKey, { maxAgeMs: SEND_RETRY_WINDOW_MS })
     if (draft) set((s) => markDraftBusy(s, botId, draft.action))
     try {
-      const res = await api.sendPrompt(botId, text, crid, attachments, sendNow, startIfStopped, draft, queueIfBusy, cacheTtl, reply)
+      const send = () => api.sendPrompt(botId, text, crid, attachments, sendNow, startIfStopped, draft, queueIfBusy, cacheTtl, reply)
+      const composerKey = `bot:${botId}` as const
+      const draftAtSend = get().drafts[composerKey]
+      const viewedAtSend = get().selectedBotId
+      const cancelled = () => get().drafts[composerKey] !== draftAtSend || (viewedAtSend === botId && get().selectedBotId !== botId)
+      const res = await (draft
+        ? send()
+        : retryTransientNotSent(send, {
+            cancelled,
+            onWait: (attempt) => set((s) => ({ promptRetry: { ...s.promptRetry, [botId]: attempt } })),
+          }).finally(() => set((s) => ({ promptRetry: withoutKey(s.promptRetry, botId) }))))
       settleCreateRequest(reqKey)
       if (reply) useReplyQuotes.getState().clearQuote(botId, reply)
       set((s) => ({ composerDrafts: withoutKey(s.composerDrafts, botId) }))

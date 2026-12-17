@@ -61,3 +61,8 @@ test('agy 可插話：說補充，不說排隊；收不了才說排隊', () => {
   }
   assert.doesNotMatch(sendButtonTitle(open, false) ?? '', /排隊|結束後/)
 })
+
+test('送出中且正在自動重試：送出鍵寫「重試中…」，不再寫「送出中…」', () => {
+  assert.equal(sendButtonLabel(idle, { phone: false, sending: true, uploading: false, retrying: true }), '重試中…')
+  assert.equal(sendButtonLabel(idle, { phone: false, sending: true, uploading: false }), '送出中…')
+})

@@ -25,8 +25,8 @@ export function composerPlaceholder(state: ComposerLabelState, o: { phone: boole
 
 export const ATTACHMENT_FAILED_NOTICE = msg('有附件上傳失敗：按卡片上的「重試」或把它移除，再送')
 
-export function sendButtonLabel(state: ComposerLabelState, o: { phone: boolean; sending: boolean; uploading: boolean; failed?: boolean }): string {
-  if (o.sending) return t('送出中…')
+export function sendButtonLabel(state: ComposerLabelState, o: { phone: boolean; sending: boolean; uploading: boolean; failed?: boolean; retrying?: boolean }): string {
+  if (o.sending) return o.retrying ? t('重試中…') : t('送出中…')
   if (o.uploading) return t('上傳中…')
   if (o.failed) return t('有附件上傳失敗')
   if (state.queued && state.autoStart) return o.phone ? t('啟動送出') : t('啟動並送出')
