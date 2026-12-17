@@ -119,6 +119,7 @@ import { ChildNoticeMessages } from './ChildNoticeMessages'
 import { interruptSuffix, lastAskOf, phoneAskTurn, turnEnds, type TurnEnd } from '../lib/turnEndNote'
 import { msg, t, useT } from '../lib/i18n'
 import './chatPanel.css'
+import './composerPhoneCard.css'
 import './messageFooter.css'
 import { pctOf } from '../lib/claudeContext'
 
@@ -971,6 +972,27 @@ function Composer({
   }
   const voice = useVoiceInput({ botId, draftKey, inputRef: ref, disabled: sending })
   const talk = useVoiceConversation({ botId, disabled: sending || state.disabled })
+  const interruptButton = state.inFlightTurnId ? (
+    <button
+      type="button"
+      className="mini-btn composer-tool-stop"
+      title={isApiKind(botKind) ? t('立刻中止進行中的 API 請求並結束這一回合（不再繼續花費），Bot 仍保持啟動') : t('送一個 Esc 請 Bot 中斷目前回覆，Bot 仍保持啟動')}
+      onClick={() => void interruptBot(botId)}
+    >
+      {isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
+    </button>
+  ) : null
+  const steerButton = (
+    <button
+      type="button"
+      className="mini-btn composer-tool-steer"
+      disabled={sending}
+      title={t('補充一句給正在跑的這一輪：不建立新回合，直接打進終端，它邊做邊看到。這句會記在對話裡（標「補充」），回覆併在目前這一輪。')}
+      onClick={() => void sendAlongside()}
+    >
+      {t('補充')}
+    </button>
+  )
 
   return (
     <div className="composer bot-composer">
@@ -1094,16 +1116,7 @@ function Composer({
               {t('放棄該回合')}
             </button>
           ) : null}
-          {state.inFlightTurnId ? (
-            <button
-              type="button"
-              className="mini-btn"
-              title={isApiKind(botKind) ? t('立刻中止進行中的 API 請求並結束這一回合（不再繼續花費），Bot 仍保持啟動') : t('送一個 Esc 請 Bot 中斷目前回覆，Bot 仍保持啟動')}
-              onClick={() => void interruptBot(botId)}
-            >
-              {isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
-            </button>
-          ) : null}
+          {phone ? null : interruptButton}
           {state.inFlightTurnId && pending.trim() && (isClaude || sendNowSupported) && sendNowButton(botKind, pending) ? (
             <>
               {}
@@ -1117,17 +1130,7 @@ function Composer({
                 {sendNowButton(botKind, pending)!.label}
               </button> : null}
               {}
-              {isClaude ? (
-                <button
-                  type="button"
-                  className="mini-btn"
-                  disabled={sending}
-                  title={t('補充一句給正在跑的這一輪：不建立新回合，直接打進終端，它邊做邊看到。這句會記在對話裡（標「補充」），回覆併在目前這一輪。')}
-                  onClick={() => void sendAlongside()}
-                >
-                  {t('補充')}
-                </button>
-              ) : null}
+              {isClaude && !phone ? steerButton : null}
             </>
           ) : null}
           <SendQueuedNowButton botId={botId} inFlightTurnId={state.inFlightTurnId} inputEmpty={!pending.trim()} />
@@ -1146,7 +1149,7 @@ function Composer({
         </div>
       ) : null}
       <ModelCapacityNote botId={botId} />
-      <ComposerCostHint botId={botId} />
+      {phone ? null : <ComposerCostHint botId={botId} />}
       <LowPriorityChip botId={botId} />
       <AttachTray items={files.items} onRemove={files.remove} onRetry={files.retry} disabled={sending} />
       <DraftTooLargeNote draftKey={draftKey} />
@@ -1159,6 +1162,9 @@ function Composer({
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
         {voice.button}
         {talk.button}
+        {phone ? <ComposerCostHint botId={botId} chip /> : null}
+        {phone && state.inFlightTurnId && pending.trim() && isClaude ? steerButton : null}
+        {phone ? interruptButton : null}
         <textarea
           ref={ref}
           data-draft-key={draftKey}

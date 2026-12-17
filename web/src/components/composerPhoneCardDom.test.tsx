@@ -1,0 +1,110 @@
+import test, { after, afterEach, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { fakeApi, mount, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { resetStoreForTest, useStore } from '../store/store'
+import { toPromptCache, toRun } from '../api/normalize'
+import { ChatPanel } from './ChatPanel'
+
+let realMatchMedia: typeof window.matchMedia
+
+function installMatchMedia(width: number) {
+  window.matchMedia = ((query: string) => {
+    const maxM = query.match(/max-width:\s*(\d+)px/)
+    const minM = query.match(/min-width:\s*(\d+)px/)
+    const matches = (maxM ? width <= Number(maxM[1]) : true) && (minM ? width >= Number(minM[1]) : true)
+    return { matches, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false } } as MediaQueryList
+  }) as typeof window.matchMedia
+}
+
+before(async () => {
+  await setupDom()
+  realMatchMedia = window.matchMedia
+})
+afterEach(async () => {
+  await unmountAll()
+  resetStoreForTest()
+  window.matchMedia = realMatchMedia
+})
+after(teardownDom)
+
+const nowS = () => Math.floor(Date.now() / 1000)
+
+function seed({ running, draft, cold }: { running: boolean; draft: string; cold: boolean }) {
+  fakeApi(() => undefined)
+  const pc = cold ? { source: 'statusline', warm: false, expires_at: nowS() - 3900, recache_tokens_if_cold: 811_000 } : null
+  useStore.setState({
+    connected: true,
+    defaultConnected: true,
+    selectedBotId: 'b1',
+    bots: [{ id: 'b1', name: 'b1', project_id: 'p1', kind: 'claude', identity: null, model: null, effort: null, args: [], env: {}, autostart: false }],
+    projects: [{ id: 'p1', path: '/tmp/phone-card', host: 'local' }],
+    runs: {
+      b1: {
+        ...toRun({ id: 'r1', bot_id: 'b1', state: 'running', agent_status: running ? 'working' : 'idle', pane_id: 'w1:p1' }),
+        prompt_cache: pc ? toPromptCache(pc) : null,
+        last_api_at: new Date(Date.now() - 3900_000).toISOString(),
+        cache_ttl_secs: 3600,
+      },
+    },
+    turns: running ? { b1: { t1: { id: 't1', run_id: 'r1', status: 'in_flight', delivery: 'ok' } } } : {},
+    drafts: { 'bot:b1': draft },
+    messages: { b1: [] },
+  } as never)
+}
+
+const box = () => document.querySelector<HTMLElement>('.bot-composer .composer-box')!
+
+test('手機 idle：冷快取只出一顆 chip 在工具列，不出整行警示；工具列是附件、語音、送出', async () => {
+  installMatchMedia(390)
+  seed({ running: false, draft: '', cold: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.equal(document.querySelector('.composer-cost'), null, '手機不再畫整行警示')
+  const chip = box().querySelector<HTMLElement>(':scope > .composer-cost-chip')
+  assert.ok(chip, 'chip 在 composer-box 內')
+  assert.equal(chip.textContent, '快取冷 · 重寫 811K')
+  assert.equal(chip.getAttribute('title'), '快取已過期，送出這則會重寫約 811K')
+  assert.ok(box().querySelector(':scope > .attach-pick'), '附件鍵在工具列')
+  assert.ok(box().querySelector(':scope > .voice-btn-wrap, :scope > .voice-btn'), '語音鍵在工具列')
+  const send = box().querySelector<HTMLButtonElement>(':scope > .send-btn')!
+  assert.equal(send.textContent?.trim(), '送出')
+  assert.equal(box().querySelector('.composer-tool-stop'), null, 'idle 不出 Stop')
+  assert.equal(box().querySelector('.composer-tool-steer'), null, 'idle 不出補充')
+})
+
+test('手機 執行中：工具列有 Stop 與（有草稿時）補充；鎖列不再重複 ESC 中斷', async () => {
+  installMatchMedia(390)
+  seed({ running: true, draft: '補一句', cold: false })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  const stop = box().querySelector<HTMLButtonElement>(':scope > .composer-tool-stop')
+  assert.equal(stop?.textContent?.trim(), 'ESC 中斷')
+  const steer = box().querySelector<HTMLButtonElement>(':scope > .composer-tool-steer')
+  assert.equal(steer?.textContent?.trim(), '補充')
+  assert.equal([...document.querySelectorAll('.composer-lock button')].filter((b) => b.textContent === 'ESC 中斷').length, 0)
+})
+
+test('手機 執行中沒草稿：Stop 還在，補充不出現', async () => {
+  installMatchMedia(390)
+  seed({ running: true, draft: '', cold: false })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.ok(box().querySelector('.composer-tool-stop'))
+  assert.equal(box().querySelector('.composer-tool-steer'), null)
+})
+
+test('桌面 1280 不變：冷快取仍是輸入框上方整行警示，工具列沒有 chip', async () => {
+  installMatchMedia(1280)
+  seed({ running: false, draft: '', cold: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.ok(document.querySelector('.composer-cost.cold'), '桌面仍畫整行警示')
+  assert.equal(box().querySelector('.composer-cost-chip'), null)
+  assert.equal(box().querySelector('.composer-tool-stop'), null)
+})
+
+test('桌面 1280 執行中：ESC 中斷與補充仍在輸入鎖列裡', async () => {
+  installMatchMedia(1280)
+  seed({ running: true, draft: '補一句', cold: false })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  assert.equal(box().querySelector('.composer-tool-stop'), null)
+  assert.equal(box().querySelector('.composer-tool-steer'), null)
+  assert.ok([...document.querySelectorAll('.composer-lock button')].some((b) => b.textContent === 'ESC 中斷'))
+  assert.ok([...document.querySelectorAll('.composer-lock button')].some((b) => b.textContent === '補充'))
+})
