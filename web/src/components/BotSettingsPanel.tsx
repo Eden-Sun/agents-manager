@@ -403,7 +403,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
             save()
           }}
         >
-          <label className="field">
+          <label className="field name-field">
             <span id={nameLabelId}>{t('名稱')}</span>
             <input
               ref={nameRef}

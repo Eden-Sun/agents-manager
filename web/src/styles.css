@@ -2753,7 +2753,8 @@ button.model-tag:hover:not(:disabled) {
 .bs-body .field input[type='text'],
 .bs-body .field select,
 .bs-body .field textarea {
-  min-height: 40px;
+  min-height: 30px;
+  padding: 4px 8px;
   background: var(--bg-sunken);
   border-color: var(--border-strong);
 }
