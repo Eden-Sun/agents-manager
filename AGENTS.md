@@ -47,7 +47,7 @@ Always use English for all replies, commit messages, and agent-to-agent communic
 - **agy 例外**（#2338）：agy 的 `run_command` 結束時會殺掉它的整棵子行程樹，同一指令裡 `&` 丟出去的 check 會跟著 wait-log 逾時一起死，永遠等不到 `CHECK_RC`。agy 一律前景分段：`timeout 580 scripts/check.sh changed > LOG 2>&1; echo CHECK_RC=$? >> LOG`，逾時（`CHECK_RC=124`）就用同一指令再跑（Go 快取會接續）；真要背景就用 `systemd-run --user --collect` 脫離行程樹。任何 kind 在 wait-log 逾時時都先確認 check 還在跑（log 有在更新、自己記的 PID 還在），不在就重跑；不要用 timer／schedule 空等。
 - 開始驗證前，必讀 [`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)；完整的負載閘、Mac 原生驗證、UI 真畫面與 CI 分工都在該檔，這裡不複製第二份。
 - **repo 內已無 Rust 原始碼**（#2596 步驟四自 main 刪除）：不要對本 repo 跑任何 cargo 指令。Go 改動推送前 `go vet` 要乾淨、碰到的套件與 `cmd/agents-managerd-go` 測試要綠；共用基礎的改動由 lead 合併時跑整套。
-- 在自己的 worktree 跑 `CHECK_MAX_LOAD=40 scripts/check.sh changed`；共用基礎或大範圍改動才依細則擴大，不為保險另跑整樹或等待 GitHub Actions。
+- 在自己的 worktree 跑 `CHECK_MAX_LOAD=16 scripts/check.sh changed`；共用基礎或大範圍改動才依細則擴大，不為保險另跑整樹或等待 GitHub Actions。
 - 修改 shell／行程／signal 或平台差異仍須 Mac 原生驗證（標「Mac 未驗證」由 lead 一起安排）；UI 改動仍須 agent-browser 真畫面驗證。不可把未執行或中斷的檢查報成通過。
 
 ## 提交

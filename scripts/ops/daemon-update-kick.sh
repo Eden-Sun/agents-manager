@@ -533,8 +533,12 @@ if cached_candidate; then
 else
   rm -f "$BUILD_MARK" || { build_fail go "無法清除過期的建置標記"; exit 0; }
   log "建置 ${SHORT}：本機 Go 與 web"
+  DEPLOY_BUSY="${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/deploy-building"
+  mkdir -p "$(dirname "$DEPLOY_BUSY")" && echo "$$" > "$DEPLOY_BUSY" || log "寫不下建置中標記，測試不會讓路"
   build_go >> "$LOG" 2>&1
-  if [ "$?" != 0 ]; then
+  build_rc=$?
+  rm -f "$DEPLOY_BUSY"
+  if [ "$build_rc" != 0 ]; then
     build_fail go "Go 建置或驗證失敗（${SHORT}）"
     now_fail "Go 建置失敗"
     exit 0

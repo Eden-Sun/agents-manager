@@ -113,6 +113,10 @@ while :; do
     blocked=""
     awk -v l="${now_load}" -v m="${max}" 'BEGIN {exit !(l <= m)}' || blocked="負載 ${now_load} > ${max}"
     status="負載 ${now_load}（門檻 ${max}）"
+    busy="${WAIT_DEPLOY_BUSY_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/agents-manager/deploy-building}"
+    if [ -n "$(find "${busy}" -mmin -30 2>/dev/null)" ]; then
+        blocked="${blocked:+${blocked}、}正式版建置中"
+    fi
     if [ "${min_free_mem}" -gt 0 ]; then
         if ! free="$(mem_free_pct)" || ! pressure="$(mem_pressure_level)"; then
             echo "wait-load: 讀不到可用記憶體或記憶體壓力，不放行" >&2

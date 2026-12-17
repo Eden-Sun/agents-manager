@@ -15,6 +15,7 @@ has() {
 ROOT="$(mktemp -d)"
 trap 'rm -rf "${ROOT}"' EXIT
 LOAD="${ROOT}/loadavg"
+export WAIT_DEPLOY_BUSY_FILE="${ROOT}/deploy-building"
 
 echo "12.50 30.00 40.00 3/900 1234" > "${LOAD}"
 out="$(WAIT_LOAD_FILE="${LOAD}" bash "${WAIT}" --max 40 --timeout 5 2>&1)"; rc=$?
@@ -158,6 +159,16 @@ case "${out}" in *"ops: shell 變數"*) echo "FAIL - check.sh changed：負載�
 out="$(cd "${changed_repo}" && PATH="${changed_repo}/bin:${PATH}" WAIT_LOAD_FILE="${LOAD}" CHECK_MAX_LOAD=40 CHECK_LOAD_TIMEOUT=0 AM_TEST_BASE_MISSING=1 bash scripts/check.sh changed 2>&1)"; rc=$?
 equals "check.sh changed：base 不存在回 2" "${rc}" 2
 case "${out}" in *"負載閘"*) echo "FAIL - check.sh changed：base 錯誤仍跑負載閘"; FAIL=$((FAIL + 1)) ;; *) echo "ok   - check.sh changed：base 錯誤不跑負載閘"; PASS=$((PASS + 1)) ;; esac
+
+echo "1.00 1 1" > "${LOAD}"
+touch "${WAIT_DEPLOY_BUSY_FILE}"
+out="$(WAIT_LOAD_FILE="${LOAD}" bash "${WAIT}" --max 40 --timeout 0 2>&1)"; rc=$?
+equals "正式版建置中：負載再低也不放行" "${rc}" 124
+has "講明在等正式版建置" "${out}" "正式版建置中"
+touch -d '-31 minutes' "${WAIT_DEPLOY_BUSY_FILE}"
+WAIT_LOAD_FILE="${LOAD}" bash "${WAIT}" --max 40 --timeout 0 >/dev/null 2>&1; rc=$?
+equals "建置中標記超過 30 分鐘視為殘留：放行" "${rc}" 0
+rm -f "${WAIT_DEPLOY_BUSY_FILE}"
 
 out="$(bash "${WAIT}" --help 2>&1)"; rc=$?
 equals "--help 回 2" "${rc}" 2

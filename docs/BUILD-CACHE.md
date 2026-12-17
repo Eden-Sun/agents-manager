@@ -36,7 +36,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### 本機名額（Go，使用者 2026-12-16）
 
-正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 一律在本機沙箱跑（同目錄的 `go-shim-local.sh`）：3060 遠端建置機已於 2026-12-16 退役，不再送遠端；名額滿時直接等本機沙箱空位，最多 900 秒（`AGM_GO_LOCAL_WAIT`）。`go build` 不限額（使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時不開新的。整套測試（heavy）用 `-p 12` 與 `GOMAXPROCS=12`、`MemoryMax=10G`；其他測試、build 與 vet（light）用 `GOMAXPROCS=6`、`MemoryMax=5G`，CPU 權重一律 20。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
+正式機 PATH 上的 `go`（`~/.config/agents-manager/go-shim.sh`，安裝在 `~/.local/go/bin/go`）對 `build`／`vet`／`test` 一律在本機沙箱跑（同目錄的 `go-shim-local.sh`）：3060 遠端建置機已於 2026-12-16 退役，不再送遠端；名額滿時直接等本機沙箱空位，最多 900 秒（`AGM_GO_LOCAL_WAIT`）。`go build` 不限額（使用者 2026-12-13 裁示），`vet` 維持下表 4／4；負載、可用 RAM 與磁碟檢查照常，不足時不開新的。整套測試（heavy）用 `-p 12` 與 `GOMAXPROCS=12`、`MemoryMax=10G`；其他測試、build 與 vet（light）用 `GOMAXPROCS=6`、`MemoryMax=5G`，CPU 權重一律 20。正式版建置中（`~/.cache/agents-manager/deploy-building` 30 分鐘內）不開新的 test／vet 名額（使用者 2026-12-17：更新建置優先）。兩支腳本不進 git，改完要 `install -m 755` 到兩處。2026-12-16 放寬名額：Rust 已自 repo 移除，本機 16 核、62 GB RAM 只剩 Go 測試在跑。
 
 | 類別 | 週末、假日、19:00–08:00（+8） | 平日白天 | 記憶體上限 |
 |---|---|---|---|
