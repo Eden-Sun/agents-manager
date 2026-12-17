@@ -874,6 +874,7 @@ function Composer({
   const setDraftCursor = useStore((s) => s.setDraftCursor)
   const setText = (v: string) => setDraft(draftKey, v)
   const [sending, setSendingState] = useState(false)
+  const retrying = useStore((s) => s.promptRetry[botId] !== undefined)
   const ref = inputRef
   const noteSend = useRefocusAfterSend(sending, ref, phone)
   const setSending = (v: boolean) => {
@@ -1220,7 +1221,7 @@ function Composer({
                       ttl === '5m' ? t('送出（快取 5 分）') : t('送出（快取 1 小時）')
                     )
                   ) : (
-                    sendButtonLabel(state, { phone, sending, uploading: files.uploading, failed: files.failed })
+                    sendButtonLabel(state, { phone, sending, retrying, uploading: files.uploading, failed: files.failed })
                   )}
                 </button>
               )
@@ -1235,7 +1236,7 @@ function Composer({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => submit()}
           >
-            {sendButtonLabel(state, { phone, sending, uploading: files.uploading, failed: files.failed })}
+            {sendButtonLabel(state, { phone, sending, retrying, uploading: files.uploading, failed: files.failed })}
           </button>
         )}
       </div>

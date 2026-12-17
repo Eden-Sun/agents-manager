@@ -1529,6 +1529,7 @@ AskUserQuestion 畫面帶並排 `preview` 時，選項 parser 按 grapheme clust
 
 codex 0.159.3 的帳號安全提醒 inline banner（`› 1. Set up security`／`Press a number to choose · …`，辨識在 `screen::codex_inline_banner`）開著時輸入框看起來是空的，但打進去的開頭數字會被當成「選第 N 項」吃掉、殘字卡在框裡（#782）。規劃、準備、第一次貼字前三次讀框都先看它：開著就一個鍵都不按（**不**按 Esc 關它，使用者 2026-10-03 裁示），回可重試的 `NotAttempted(codex_security_banner)`（直接送的 409、排隊的放回），bot 對話插一則 system 訊息請人到終端處理，同時推一則 `ops_alert`（`source=daemon`、`reason=codex_security_banner`，payload 帶 `bot_id`、`bot_name`、`run_id`、`action`）進 AGM inbox 給巡檢（#789）；同一個 run 的同一次橫幅兩者都只發一次，橫幅不見後再出現才再發（去重在記憶體，daemon 重啟後還開著的橫幅會再發一次；event_key `ops_alert:daemon:codex_security_banner:<run>:<這一次的 id>`）（`lifecycle/codex_banner.rs`）。只有資訊、沒有選項的 banner 不吃數字，不擋。
 
+- **網頁自動重試暫時送不出（2026-12-17）**：`POST /api/bots/{id}/prompt` 回 409 且 `sent:false`、`retryable:true`、reason 是 `composer_unreadable`／`transcript_not_ready`／`codex_log_not_ready`／`transcript_unreadable` 之一（daemon 剛重啟、窗格讀取器還沒就緒）時，網頁自動重試三次（間隔約 1.5、3、5 秒），沿用同一個 `client_request_id`（撤回的回合連同訊息已刪除，去重查不到，重送不會重複），草稿留在輸入框，送出鍵顯示「重試中…」。三次都失敗才顯示原本的錯誤。其他 reason、`sent` 不是 `false` 的錯誤、網路錯誤（送達不明）一律不重試；等待期間草稿被改、或切到別的 bot，就取消重試。草稿送出（`draft`）與 `composer_busy` 不走這條路，照舊。
 **框裡卡著草稿**（2026-09-26 w16T:p3：claude 的「Edit prompt and retry」把上一則放回框裡，網頁每送一則都 409、網頁上卻沒有地方處理）：
 `composer_busy` 的 409 附上框裡現在的字（`poller::composer_text`，截到 500 字）與這個 kind 驗過的動作，網頁在輸入列上方常駐一條
 （UI-DECISIONS「輸入框卡著草稿」），給兩個動作（`lifecycle/composer_draft.rs`，API.md「輸入框卡著草稿」）：
