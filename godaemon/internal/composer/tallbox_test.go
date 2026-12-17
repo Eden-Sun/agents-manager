@@ -53,3 +53,16 @@ func TestHoldsPromptFindsATallClaudeBoxWhoseTopIsOffScreen(t *testing.T) {
 		t.Fatal("unrelated text")
 	}
 }
+
+func TestTallBoxHoldsTailNeedsOurTextBelowTheRuleNotJustSomeRules(t *testing.T) {
+	screen, text := tallScreenFixture(300)
+	if TallBoxHoldsTail("claude", screen, strings.Repeat("完全不同的字", 20)) {
+		t.Fatal("unrelated text")
+	}
+	if !TallBoxHoldsTail("claude", "────────\n第一行的舊歷史\n────────\n"+screen, text) {
+		t.Fatal("our tall box below an older rule")
+	}
+	if TallBoxHoldsTail("claude", "────────\n逐字稿第 1 行另外一段\n"+strings.Repeat("─", 40)+"\n  user | web\n", text) {
+		t.Fatal("a rule and an unrelated row right above the bottom rule")
+	}
+}

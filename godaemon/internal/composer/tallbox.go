@@ -14,6 +14,7 @@ func TallBoxHoldsTail(kind, screen, sent string) bool {
 	if kinds.Harness(kind) != "claude" || sent == "" {
 		return false
 	}
+	want := dropSpace(sent)
 	lines := Lines(StripANSI(screen))
 	bottom := -1
 	for i := len(lines) - 1; i >= max(len(lines)-ComposerTailRows, 0); i-- {
@@ -25,16 +26,20 @@ func TallBoxHoldsTail(kind, screen, sent string) bool {
 	if bottom < 1 {
 		return false
 	}
-	var visible strings.Builder
-	for _, l := range lines[:bottom] {
-		t := strings.TrimSpace(l)
-		if IsRuleRow(t) || strings.HasPrefix(t, "❯") {
-			return false
+	tail := ""
+	for i := bottom - 1; i >= 0 && i >= bottom-1-TypedTail(sent); i-- {
+		row := strings.TrimSpace(lines[i])
+		boxStart := strings.HasPrefix(row, "❯")
+		candidate := dropSpace(strings.TrimPrefix(row, "❯")) + tail
+		if !strings.HasSuffix(want, candidate) {
+			break
 		}
-		visible.WriteString(t)
+		tail = candidate
+		if boxStart {
+			break
+		}
 	}
-	tail := dropSpace(visible.String())
-	return utf8.RuneCountInString(tail) >= tallBoxMinChars && strings.HasSuffix(dropSpace(sent), tail)
+	return utf8.RuneCountInString(tail) >= tallBoxMinChars
 }
 
 func dropSpace(s string) string {

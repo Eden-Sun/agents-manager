@@ -1507,7 +1507,7 @@ Codex 派工含 `$`、`@` 或以 `/` 開頭時走 pane 路徑，以便檢查送�
   框裡**只有**這一個佔位、且 M 等於送出字的換行數，就當成我們那則還沒送出、照樣補 Enter；行數對不上或後面還有字
   （使用者自己貼的／正在打的）不動。以前比對原文落空、重送又因框不空被擋，12 秒後直接判 stall——AM-1-XH 就這樣
   沒收到子 agent v4 卡在 blocked 的通知。
-- **太高的 claude 框**（2026-12-17）：送出的字讓框高過畫面時，`❯` 列與上框都在畫面外、框讀不到（`BoxUnready`）。`composer.TallBoxHoldsTail` 改以底框之上可見的列判：可見列去空白後是我們那則的結尾（至少 40 字）才算還在框裡，送出後補按 Enter 與閒置收尾的 `PressEnterOnce` 都靠它（`composer.HoldsPrompt` 的後備）；仍只補按一次（每回合一個 Enter 額度）。
+- **太高的 claude 框**（2026-12-17）：送出的字讓框高過畫面時，`❯` 列與上框都在畫面外（上緣是 `─── ↑ N more ───` 或捲離畫面），框讀不到（`BoxUnready`）。`composer.TallBoxHoldsTail` 從底框往上走，只收「與我們那則文字的結尾一致」的列（去空白後逐列接上、必須仍是送出字的後綴），遇到第一列不符就停（例如歷史對話的 `❯` 或分隔線）；收到的至少 40 字才算還在框裡。送出後補按 Enter 與閒置收尾的 `PressEnterOnce` 都靠它（`composer.HoldsPrompt` 的後備），讀的是 `recent_unwrapped` 400 列，歷史對話會在框上方；仍只補按一次（每回合一個 Enter 額度）。
 - `NotAttempted`：一個字都沒送。
 - `Unproven`：按過鍵、該有證據卻證明不了——只有這種會變成 `delivery='unknown'`。
 

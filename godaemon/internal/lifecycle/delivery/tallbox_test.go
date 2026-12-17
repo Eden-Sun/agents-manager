@@ -64,3 +64,40 @@ func TestAnEmptyClaudeBoxAfterSubmitIsNotRetriedAndStaysUnverified(t *testing.T)
 	eq(t, d, Delivered{Kind: Unverified}, "empty box with no lossless proof")
 	eq(t, enterPresses(r.lp), 0, "no press on an empty box")
 }
+
+func tallClaudePasteText() string {
+	var b strings.Builder
+	for i := 1; i <= 300; i++ {
+		fmt.Fprintf(&b, "逐字稿第 %d 行：與會者討論專案進度與下週分工，記錄原文不作摘要，第 %d 段結尾標記 END%03d。", i, i, i)
+		if i < 300 {
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
+func TestTallBoxHoldsTailOnRealClaudeCaptures(t *testing.T) {
+	paste := tallClaudePasteText()
+	for _, name := range []string{"claude-tall-visible-alt.screen.txt", "claude-tall-visible-main.screen.txt", "claude-tall-unwrapped-main.screen.txt"} {
+		t.Run(name, func(t *testing.T) {
+			eq(t, composer.TallBoxHoldsTail("claude", fixture(t, name), paste), true, name)
+		})
+	}
+}
+
+func TestConfirmSubmittedPressesRetryOnceOnRealClaudeCaptures(t *testing.T) {
+	ctx := context.Background()
+	text := tallClaudePasteText()
+	for _, name := range []string{"claude-tall-visible-alt.screen.txt", "claude-tall-unwrapped-main.screen.txt"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, wide("claude"))
+			r.lp.overlay = fixture(t, name)
+			d, err := r.s.ConfirmSubmitted(ctx, r.lp, r.run, r.bot, text, typed(ProofUnverified))
+			if err != nil {
+				t.Fatal(err)
+			}
+			eq(t, enterPresses(r.lp), 1, "exactly one retry press")
+			eq(t, d, unproven("still_in_box"), "screen never changes")
+		})
+	}
+}
