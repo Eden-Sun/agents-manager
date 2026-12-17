@@ -17,6 +17,8 @@ export function useViewportPin() {
     const root = document.documentElement
     const apply = () => {
       if (vv) root.style.setProperty('--vvh', `${Math.round(vv.height)}px`)
+      if (vv && vv.height < window.innerHeight - 100) root.dataset.kbOpen = '1'
+      else delete root.dataset.kbOpen
       if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0)
       if (root.scrollTop !== 0) root.scrollTop = 0
     }
@@ -39,6 +41,7 @@ export function useViewportPin() {
       window.removeEventListener('focusin', onFocus)
       window.removeEventListener('focusout', onFocus)
       root.style.removeProperty('--vvh')
+      delete root.dataset.kbOpen
     }
   }, [narrow])
 }

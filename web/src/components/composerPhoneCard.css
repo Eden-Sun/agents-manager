@@ -1,0 +1,131 @@
+@media (width <= 640px) {
+  .bot-composer {
+    border-top: 0;
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+    min-height: 0;
+  }
+
+  :root[data-kb-open='1'] .bot-composer {
+    padding-bottom: 6px;
+  }
+
+  .bot-composer .composer-box {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: var(--bg-panel);
+    box-shadow: 0 1px 3px rgb(27 36 48 / 6%);
+  }
+
+  .bot-composer .composer-box:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .bot-composer .composer-box > textarea {
+    order: -1;
+    flex: 0 0 100%;
+    min-height: 40px;
+    padding: 6px 2px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 16px;
+    line-height: 1.42;
+  }
+
+  .bot-composer .composer-box > textarea:focus {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .bot-composer .composer-cost-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    order: 1;
+    min-height: 32px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--warn);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .bot-composer .composer-cost-chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bot-composer .composer-tool-steer {
+    order: 2;
+    min-height: 40px;
+    border-radius: 999px;
+    border-color: var(--accent);
+    color: var(--accent-ink);
+    padding: 0 12px;
+  }
+
+  .bot-composer .composer-tool-stop {
+    order: 3;
+    min-height: 40px;
+    border-radius: 999px;
+    padding: 0 12px;
+    border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong));
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-weight: 700;
+  }
+
+  .bot-composer .composer-tool-stop::before {
+    content: '■';
+    margin-right: 4px;
+    font-size: 10px;
+  }
+
+  .bot-composer .composer-box > .send-btn,
+  .bot-composer .composer-box > .send-btns {
+    order: 4;
+    margin-left: auto;
+  }
+
+  .bot-composer .composer-box > .send-btn {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .bot-composer .composer-box > .send-btn::after {
+    content: '↑';
+    margin-left: 6px;
+  }
+
+  .bot-composer .composer-box > .send-btn:disabled {
+    background: var(--bg-sunken);
+    border-color: var(--border);
+    color: var(--text-faint);
+  }
+
+  .bot-composer .composer-box > .send-btns {
+    align-self: center;
+  }
+
+  .bot-composer .send-btns .send-btn {
+    min-height: 44px;
+  }
+
+  .bot-composer .composer-box > .icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

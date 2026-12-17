@@ -130,6 +130,11 @@ export function cacheLabel(v: CacheView): string {
     : t('熱（剩 {n} 分）', { n: v.mins })
 }
 
+export function coldChipText(v: CacheView | null): string | null {
+  if (!v || v.working || v.state !== 'cold' || v.rewriteTokens === null) return null
+  return t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) })
+}
+
 export function coldWarning(v: CacheView | null): string | null {
   if (!v || v.working) return null
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) {
