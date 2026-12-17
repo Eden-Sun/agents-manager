@@ -201,26 +201,34 @@ func (s *Service) fetchFeed(ctx context.Context, kind string) (string, error) {
 	return "", fmt.Errorf("%s 沒有 changelog 來源", kind)
 }
 
-func (s *Service) releaseSections(ctx context.Context, url, to string) ([]Section, error) {
+func (s *Service) releaseFeed(ctx context.Context, url string) (string, error) {
 	raw, err := s.getPinned(ctx, append(slices.Clone(allowedPrefixes), url), url, maxFeedBytes, "GitHub Releases 備援")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	md, err := upstreamupdate.CodexReleasesToMD(raw)
+	return upstreamupdate.CodexReleasesToMD(raw)
+}
+
+func (s *Service) releaseSections(ctx context.Context, url, to string) ([]Section, error) {
+	md, err := s.read(ctx, releaseKey(url), func(ctx context.Context) (string, error) {
+		return s.releaseFeed(ctx, url)
+	}, func(md string) bool { return covers(codexSections(md), to) })
 	if err != nil {
 		return nil, err
 	}
 	all := codexSections(md)
-	if len(Pick(all, nil, to)) == 0 {
+	if !covers(all, to) {
 		return nil, fmt.Errorf("GitHub Releases 裡沒有 %s 這一版的段落", to)
 	}
 	return all, nil
 }
 
 func (s *Service) TargetSections(ctx context.Context, kind, to string) ([]Section, error) {
-	primary, primaryErr := s.Fetch(ctx, kind)
+	primary, primaryErr := s.read(ctx, kind, s.feed(kind), func(text string) bool {
+		return covers(SourceSections(kind, text), to)
+	})
 	if primaryErr == nil {
-		if all := SourceSections(kind, primary); len(Pick(all, nil, to)) > 0 {
+		if all := SourceSections(kind, primary); covers(all, to) {
 			return all, nil
 		}
 	}

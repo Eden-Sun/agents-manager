@@ -4,26 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/triageledger"
 )
-
-const (
-	cacheTTL               = 600 * time.Second
-	maxConsecutiveFailures = 3
-	maxFailureDuration     = 6 * time.Hour
-)
-
-type entry struct {
-	text                string
-	fetchedAt           time.Time
-	lastSuccessAt       time.Time
-	consecutiveFailures int
-}
 
 type InstalledVersion func(ctx context.Context, host, kind string) (string, error)
 
@@ -31,61 +16,33 @@ type Service struct {
 	http      ports.APIHTTPPort
 	clock     ports.Clock
 	installed InstalledVersion
+	files     ports.LocalFS
+	bg        ports.BgTasks
+	life      context.Context
+	dir       string
 
-	mu      sync.Mutex
-	entries map[string]*entry
+	mu       sync.Mutex
+	entries  map[string]*entry
+	loaded   map[string]bool
+	inflight map[string]*flight
 }
 
-func New(http ports.APIHTTPPort, clock ports.Clock, installed InstalledVersion) (*Service, error) {
-	if http == nil || clock == nil || installed == nil {
-		return nil, errors.New("changelog needs an HTTP port, a clock and a version probe")
+func New(life context.Context, http ports.APIHTTPPort, clock ports.Clock, installed InstalledVersion, files ports.LocalFS, bg ports.BgTasks, dir string) (*Service, error) {
+	if life == nil || http == nil || clock == nil || installed == nil || files == nil || bg == nil || dir == "" {
+		return nil, errors.New("changelog needs a lifetime, an HTTP port, a clock, a version probe, a file port, background tasks and a data dir")
 	}
-	return &Service{http: http, clock: clock, installed: installed, entries: map[string]*entry{}}, nil
+	return &Service{
+		http: http, clock: clock, installed: installed, files: files, bg: bg, life: life, dir: dir,
+		entries: map[string]*entry{}, loaded: map[string]bool{}, inflight: map[string]*flight{},
+	}, nil
 }
 
 func (s *Service) Fetch(ctx context.Context, kind string) (string, error) {
-	if text, ok := s.cached(kind); ok {
-		return text, nil
-	}
-	text, err := s.fetchFeed(ctx, kind)
-	if err != nil && ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	return s.settle(kind, text, err)
+	return s.read(ctx, kind, s.feed(kind), nil)
 }
 
-func (s *Service) cached(kind string) (string, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e := s.entries[kind]
-	if e == nil || e.consecutiveFailures != 0 || s.clock.Now().Sub(e.fetchedAt) >= cacheTTL {
-		return "", false
-	}
-	return e.text, true
-}
-
-func (s *Service) settle(kind, text string, err error) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.clock.Now()
-	if err == nil {
-		s.entries[kind] = &entry{text: text, fetchedAt: now, lastSuccessAt: now}
-		return text, nil
-	}
-	e := s.entries[kind]
-	if e == nil {
-		return "", err
-	}
-	e.consecutiveFailures++
-	e.fetchedAt = now
-	age := now.Sub(e.lastSuccessAt)
-	about := []any{"kind", kind, "error", err, "consecutive", e.consecutiveFailures, "last_success_secs", int64(age.Seconds())}
-	if e.consecutiveFailures <= maxConsecutiveFailures && age <= maxFailureDuration {
-		slog.Warn("抓 CHANGELOG 暫時性失敗，沿用上次成功快取", about...)
-		return e.text, nil
-	}
-	slog.Error("抓 CHANGELOG 連續失敗超過門檻，通知使用者", about...)
-	return "", err
+func (s *Service) feed(kind string) loader {
+	return func(ctx context.Context) (string, error) { return s.fetchFeed(ctx, kind) }
 }
 
 type Reply struct {
@@ -139,4 +96,8 @@ func (s *Service) Lookup(ctx context.Context, host, kind, from, to string) Reply
 	}
 	reply.Found, reply.Sections = true, picked
 	return reply
+}
+
+func covers(all []Section, to string) bool {
+	return len(Pick(all, nil, to)) > 0
 }

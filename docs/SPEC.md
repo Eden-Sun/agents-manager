@@ -3502,6 +3502,7 @@ max_input_chars={n}
 
 更新說明來源共用 `changelog::lookup`：agy 官方 Markdown 抓取或解析失敗會改讀 GitHub Releases；agy、claude、herdr 的 Markdown 缺目標版本（含格式變更）也讀各自固定官方 repo 的 Releases 備援。codex 本來就讀 Releases，grok 沿用官方 CDN（沒有設定 GitHub 備援）。所有 kind 必須有目標版本的非空段落才可回傳版本範圍，不得用範圍內較舊版本冒充；備援也缺版／失敗就回 found:false，不送翻譯。
 
+**CHANGELOG 磁碟快取（2026-12-17）**：`changelog.Service` 每個 kind 的最後一次成功全文，以及 releases 備援每個 URL 的全文，都寫到 `<data-dir>/cache/changelog/<kind>.json`（`releases-<sha256 前 8 bytes>.json`，`text`／`fetched_at`／`last_success_at`，0600，原子寫入）；第一次用到時才從磁碟載入，daemon 重啟後不必重抓上游就能回答。讀取採 stale-while-revalidate：有快取就立刻回快取，超過 10 分鐘（`cacheTTL`）才在 daemon 生命週期的背景啟動一次刷新，同一 key 只允許一個 in-flight（`Fetch`／`Lookup` 不會因為上游慢而等）。只有沒有可用快取（冷啟動且無磁碟檔），或快取抓取於 10 分鐘內（含失敗的嘗試）且目標版本在快取全文裡找不到時才同步抓一次（主 feed 本來就沒有、要靠 Releases 備援的版本，10 分鐘內不重抓主 feed）；超過 10 分鐘仍找不到才同步抓，並與進行中的背景刷新共用同一個 in-flight。失敗政策不變：連續失敗 3 次內或距上次成功 6 小時內沿用上次成功全文，之後回錯誤；磁碟讀寫失敗只記 warn，不擋查詢。
 只有使用者明確授權付費時，才可執行忽略測試 `changelog_translate::live_probe::live_agy_translation_probe`（需 `CHANGELOG_TRANSLATION_PAID_PROBE=1` 與 `CHANGELOG_TRANSLATION_PROBE_HOME=<原始家目錄絕對路徑>`；測試 harness 會隔離 HOME，因此只對唯讀設定與 key 路徑另帶原始家目錄，不修改 HOME。一般檢查不跑）。它唯讀現場 `[claude_api] key_file`，用相同 prompt/schema/串流 client 對官方 agy 1.5.0 與 1.5.3 各送一次、完整原文不截斷；驗證 end_turn、schema、版本及 usage，輸出 tokens／耗時／牌價換算費用。結果寫隔離暫存目錄後刪除，不建立 App、資料庫或現場帳本，不重試、不輸出 key。
 
 ### 6.10 Fork 頂層 bot（接續對話脈絡）

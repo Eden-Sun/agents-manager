@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/upstreamupdate"
 )
@@ -52,12 +54,33 @@ func contractService(t *testing.T) (*Service, *contractHTTP, *contractClock) {
 	t.Helper()
 	h := &contractHTTP{routes: map[string]contractResponse{}}
 	c := &contractClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	s, err := New(h, c, func(context.Context, string, string) (string, error) { return "1.0.0", nil })
+	return contractServiceAt(t, h, c, t.TempDir()), h, c
+}
+
+func contractServiceAt(t *testing.T, h ports.APIHTTPPort, c ports.Clock, dir string) *Service {
+	t.Helper()
+	s, err := New(t.Context(), h, c, func(context.Context, string, string) (string, error) { return "1.0.0", nil }, localfs.New(), &testBg{}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, h, c
+	return s
 }
+
+type testBg struct{ wg sync.WaitGroup }
+
+func (b *testBg) PortMode() ports.Mode { return ports.ModeReplay }
+
+func (b *testBg) Go(ctx context.Context, _ string, fn func(context.Context)) {
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		fn(ctx)
+	}()
+}
+
+func (b *testBg) Wait() { b.wg.Wait() }
+
+func settle(s *Service) { s.bg.(*testBg).Wait() }
 
 func TestChangelogCacheExpiryAndFailureThreshold(t *testing.T) {
 	s, h, c := contractService(t)
@@ -73,16 +96,17 @@ func TestChangelogCacheExpiryAndFailureThreshold(t *testing.T) {
 	c.now = c.now.Add(600 * time.Second)
 	h.routes[agyURL] = contractResponse{status: 404}
 	h.routes[agyReleasesAPI] = contractResponse{status: 404}
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 5; i++ {
 		text, err := s.Fetch(context.Background(), "agy")
-		if i < 3 && (err != nil || !strings.Contains(text, "first")) {
+		if i < 4 && (err != nil || !strings.Contains(text, "first")) {
 			t.Fatalf("failure %d: %q %v", i, text, err)
 		}
-		if i == 3 && err == nil {
-			t.Fatal("fourth failure accepted")
+		if i == 4 && err == nil {
+			t.Fatal("fifth failure accepted")
 		}
+		settle(s)
 	}
-	if len(h.calls) != 9 {
+	if len(h.calls) != 11 {
 		t.Fatalf("requests %v", h.calls)
 	}
 }
