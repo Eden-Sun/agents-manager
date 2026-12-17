@@ -137,7 +137,7 @@ func ptr(s string) *string { return &s }
 func TestAnOrphanRemindsTheManagerOncePerVersion(t *testing.T) {
 	w := newWorld(t)
 	item := w.item(ledger.NewItem{Title: "追蹤 CI", Status: ptr("following"), NextStep: "  看 log \n"})
-	want := sent{to: "mgr", class: ports.QueueClassDaemonNotice, text: "承諾帳本提醒（系統排的，不是使用者訊息）：以下事項需要你處理\n" +
+	want := sent{to: "mgr", from: ptr("daemon"), class: ports.QueueClassDaemonNotice, text: "承諾帳本提醒（系統排的，不是使用者訊息）：以下事項需要你處理\n" +
 		"- L1（沒有承辦人，請認領：agm ledger claim L1 --expect-version 1）追蹤 CI\n  下一步：看 log\n逐件處理：回覆使用者、更新狀態，或交回給對的人。"}
 	got := w.sweep()
 	if len(got) != 1 || !strings.HasPrefix(got[0].crid, "ledger-reminder:") || len(got[0].crid) != len("ledger-reminder:")+16 {

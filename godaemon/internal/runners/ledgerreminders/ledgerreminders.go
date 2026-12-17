@@ -103,7 +103,8 @@ func (r *Runner) notify(ctx context.Context, target string, items []ledger.Remin
 		return
 	}
 	crid := fmt.Sprintf("%s%016x", noticePrefix, hashOf(marked))
-	_, err := r.d.Turns.PromptRelayedQueueable(ctx, ports.BotID(target), noticeText(marked), crid, nil, ports.QueueClassDaemonNotice)
+	daemonSender := "daemon"
+	_, err := r.d.Turns.PromptRelayedQueueable(ctx, ports.BotID(target), noticeText(marked), crid, &daemonSender, ports.QueueClassDaemonNotice)
 	if err == nil {
 		slog.Info("ledger reminder queued", "target", target, "items", len(marked))
 		return
