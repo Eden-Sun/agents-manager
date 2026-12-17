@@ -8,7 +8,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aitext"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/keyfile"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/judge"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
@@ -232,10 +231,9 @@ func (c *core) background(name string) func(run func(context.Context)) {
 
 func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) error {
 	dataDir := c.rt.RuntimeMeta.DataDir()
-	fence := ports.HostFence{HostID: hosts.LocalHost}
 	c.triage.svc.Model = releasetriage.APIModel{API: api, Config: cfg.store.Get}
 	c.ai.console = &consolebalance.Service{
-		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: fence, HTTP: c.ai.http, Clock: c.rt.Clock,
+		Config: cfg.store.Get, Files: c.rt.LocalFS, Exec: c.rt.HostExec, Fence: c.localFence, HTTP: c.ai.http, Clock: c.rt.Clock,
 	}
 	if c.rt.Mode == ports.ModeLive {
 		c.loops = append(c.loops,
@@ -266,7 +264,7 @@ func (c *core) wireAIAPI(cfg *aiConfig, api *claudeapi.API, keys keyfile.Store) 
 				},
 			},
 			Store: c.store, Lookup: c.updates.changelog.Lookup, Behind: c.hostUp.watch.BehindTargetForHost, Assign: c.sup.w.Patrol.Assign,
-			Triage: &aiapi.Triage{Service: c.triage.svc, Exec: c.rt.HostExec, Fence: fence, Spawn: c.background(triageTaskName)},
+			Triage: &aiapi.Triage{Service: c.triage.svc, Exec: c.rt.HostExec, Fence: c.localFence, Spawn: c.background(triageTaskName)},
 		},
 	})
 	if err != nil {

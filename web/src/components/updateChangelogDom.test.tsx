@@ -2,6 +2,7 @@ import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { useState } from 'react'
 import { AUTO_RETRY_MIN_MS, autoRetryDelay, shouldAutoTranslate, TRANSLATION_POLL_MAX, translationPollAction, type TranslationView } from '../api/changelog'
+import { stripVersionHeading } from '../lib/changelogHeading'
 import { UpdateChangelog } from './UpdateChangelog'
 import { click, fakeApi, mount, setupDom, settle, teardownDom, unmountAll, until, type FakeRequest } from '../testing/domHarness'
 import { virtualTime } from '../testing/virtualTime'
@@ -463,4 +464,29 @@ test('預算擋下（in_flight）不排計時重打，只留按鈕', async () =>
   } finally {
     vt.restore()
   }
+})
+
+test('原文用 Markdown 呈現，且不重複版本標題', async () => {
+  fakeApi((req) => {
+    const { pathname } = pathOf(req.path)
+    if (pathname === '/api/changelog') {
+      return { ...CHANGELOG, sections: [{ version: '1.6.0', body: '## 1.6.0\n\n- Added `agy update` flag\n- **Fixed** login' }] }
+    }
+    if (pathname === '/api/changelog/translation') return { enabled: false, status: 'unconfigured', error: null, summary: [], sections: [] }
+    return {}
+  })
+  const root = await mount(<UpdateChangelog kind="agy" host="local" from="1.5.0" to="1.6.0" />)
+  await until(() => root.querySelector('.update-changelog-body code') !== null, 'markdown')
+  const body = root.querySelector('.update-changelog-body')
+  assert.equal(body?.querySelector('code')?.textContent, 'agy update')
+  assert.equal(body?.querySelectorAll('li').length, 2)
+  assert.equal(body?.textContent?.includes('##'), false)
+  assert.equal(body?.textContent?.split('1.6.0').length, 2)
+})
+
+test('只拿掉與版本相同的開頭標題', () => {
+  assert.equal(stripVersionHeading('## 1.6.0\n\n- a', '1.6.0'), '- a')
+  assert.equal(stripVersionHeading('## [v1.6.0] - 2026-12-01\n- a', '1.6.0'), '- a')
+  assert.equal(stripVersionHeading('### Features\n- a', '1.6.0'), '### Features\n- a')
+  assert.equal(stripVersionHeading('- a', '1.6.0'), '- a')
 })

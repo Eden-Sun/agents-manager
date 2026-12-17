@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"errors"
+
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/aiapi"
 	apireleasetriage "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
@@ -27,7 +30,7 @@ func wireReleaseTriage(c *core) error {
 	svc := releasetriage.New(releasetriage.Options{
 		Store:  c.store,
 		Config: c.hosts.cfg.Get,
-		Gh:     releasetriage.HostExecGh{Exec: c.rt.HostExec, Fence: ports.HostFence{HostID: hosts.LocalHost}},
+		Gh:     releasetriage.HostExecGh{Exec: c.rt.HostExec, Fence: c.localFence},
 		Emit:   c.apiEmit,
 		Judge:  triageIssueHint{c},
 		Gap:    c.triageGap,
@@ -36,4 +39,18 @@ func wireReleaseTriage(c *core) error {
 	apireleasetriage.Configure(svc)
 	c.onShutdown = append(c.onShutdown, apireleasetriage.Reset)
 	return nil
+}
+
+func (c *core) localFence(ctx context.Context) (ports.HostFence, error) {
+	if c.hosts.auth == nil {
+		return ports.HostFence{}, errors.New("host authority not wired")
+	}
+	fence, err := c.hosts.auth.Fence(ctx, hosts.LocalHost)
+	if err != nil {
+		return ports.HostFence{}, err
+	}
+	if fence == nil {
+		return ports.HostFence{}, errors.New("local host is not connected")
+	}
+	return *fence, nil
 }
