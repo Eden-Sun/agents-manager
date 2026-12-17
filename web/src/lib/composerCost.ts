@@ -135,6 +135,13 @@ export function coldChipText(v: CacheView | null): string | null {
   return t('快取冷 · 重寫 {tokens}', { tokens: tokensK(v.rewriteTokens) })
 }
 
+export function coldChipShort(v: CacheView | null): string | null {
+  if (!v || v.working) return null
+  if (v.state === 'hot' && v.mins !== null && v.mins <= 2) return t('快取將過期')
+  if (v.state !== 'cold') return null
+  return v.rewriteTokens !== null ? t('快取冷 · {tokens}', { tokens: tokensK(v.rewriteTokens) }) : t('快取冷')
+}
+
 export function coldWarning(v: CacheView | null): string | null {
   if (!v || v.working) return null
   if (v.state === 'hot' && v.mins !== null && v.mins <= 2) {

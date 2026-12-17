@@ -3,6 +3,9 @@
     border-top: 0;
     padding: 8px 8px max(8px, env(safe-area-inset-bottom));
     min-height: 0;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
   }
 
   :root[data-kb-open='1'] .bot-composer {
@@ -13,6 +16,9 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 6px 8px 6px 10px;
     border: 1px solid var(--border-strong);
     border-radius: 16px;
@@ -43,14 +49,15 @@
   }
 
   .bot-composer .composer-cost-chip {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 4px;
     order: 1;
+    flex: 1 1 0;
     min-height: 32px;
     min-width: 0;
     max-width: 100%;
-    padding: 0 10px;
+    padding: 0 4px 0 10px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--warn) 14%, transparent);
     color: var(--warn);
@@ -59,25 +66,39 @@
     white-space: nowrap;
   }
 
-  .bot-composer .composer-cost-chip > span {
+  .bot-composer .composer-cost-chip > span:first-child {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  .bot-composer .composer-cost-chip .compact-btn {
+    flex: none;
+    min-height: 24px;
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
   .bot-composer .composer-tool-steer {
     order: 2;
+    flex: none;
     min-height: 40px;
     border-radius: 999px;
     border-color: var(--accent);
     color: var(--accent-ink);
-    padding: 0 12px;
+    padding: 0 10px;
+    white-space: nowrap;
   }
 
   .bot-composer .composer-tool-stop {
     order: 3;
+    flex: none;
     min-height: 40px;
     border-radius: 999px;
-    padding: 0 12px;
+    padding: 0 10px;
+    white-space: nowrap;
     border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong));
     background: var(--danger-soft);
     color: var(--danger);
@@ -97,6 +118,8 @@
   }
 
   .bot-composer .composer-box > .send-btn {
+    flex: none;
+    min-width: 84px;
     min-height: 44px;
     padding: 0 16px;
     border-radius: 999px;

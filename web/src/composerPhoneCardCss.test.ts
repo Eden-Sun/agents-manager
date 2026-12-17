@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const css = readFileSync(new URL('./components/composerPhoneCard.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+function phoneRule(selector: string): string {
+  const start = css.indexOf('@media (width <= 640px) {')
+  assert.ok(start >= 0, '手機區塊要在 @media (width <= 640px)')
+  const block = css.slice(start)
+  const i = block.indexOf(`${selector} {`)
+  assert.ok(i >= 0, `手機區塊要有 ${selector}`)
+  return block.slice(i, block.indexOf('}', i))
+}
+
+test('手機工具列不換行：chip 用 basis 0 收縮、不撐寬，文字省略號，壓縮鍵不縮', () => {
+  const chip = phoneRule('.bot-composer .composer-cost-chip')
+  assert.match(chip, /flex:\s*1 1 0/)
+  assert.match(chip, /min-width:\s*0/)
+  assert.match(chip, /white-space:\s*nowrap/)
+  const label = phoneRule('.bot-composer .composer-cost-chip > span:first-child')
+  assert.match(label, /text-overflow:\s*ellipsis/)
+  assert.match(label, /min-width:\s*0/)
+  assert.match(phoneRule('.bot-composer .composer-cost-chip .compact-btn'), /flex:\s*none/)
+})
+
+test('手機送出、補充、中斷不收縮，送出鍵寬度固定（空與送出中位置不跳）', () => {
+  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /flex:\s*none/)
+  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /min-width:\s*84px/)
+  assert.match(phoneRule('.bot-composer .composer-tool-steer'), /flex:\s*none/)
+  assert.match(phoneRule('.bot-composer .composer-tool-stop'), /flex:\s*none/)
+})
+
+test('手機 composer 不超出視窗：容器與輸入框區都 min-width 0、max-width 100%', () => {
+  assert.match(phoneRule('.bot-composer'), /max-width:\s*100%/)
+  const box = phoneRule('.bot-composer .composer-box')
+  assert.match(box, /min-width:\s*0/)
+  assert.match(box, /max-width:\s*100%/)
+  assert.match(box, /box-sizing:\s*border-box/)
+})

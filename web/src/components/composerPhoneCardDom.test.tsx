@@ -29,9 +29,10 @@ after(teardownDom)
 
 const nowS = () => Math.floor(Date.now() / 1000)
 
-function seed({ running, draft, cold }: { running: boolean; draft: string; cold: boolean }) {
+function seed({ running, draft, cold, expiring = false }: { running: boolean; draft: string; cold: boolean; expiring?: boolean }) {
   fakeApi(() => undefined)
   const pc = cold ? { source: 'statusline', warm: false, expires_at: nowS() - 3900, recache_tokens_if_cold: 811_000 } : null
+  const lastApiAgoMs = expiring ? 3500_000 : 3900_000
   useStore.setState({
     connected: true,
     defaultConnected: true,
@@ -42,7 +43,7 @@ function seed({ running, draft, cold }: { running: boolean; draft: string; cold:
       b1: {
         ...toRun({ id: 'r1', bot_id: 'b1', state: 'running', agent_status: running ? 'working' : 'idle', pane_id: 'w1:p1' }),
         prompt_cache: pc ? toPromptCache(pc) : null,
-        last_api_at: new Date(Date.now() - 3900_000).toISOString(),
+        last_api_at: new Date(Date.now() - lastApiAgoMs).toISOString(),
         cache_ttl_secs: 3600,
       },
     },
@@ -61,7 +62,7 @@ test('手機 idle：冷快取只出一顆 chip 在工具列，不出整行警示
   assert.equal(document.querySelector('.composer-cost'), null, '手機不再畫整行警示')
   const chip = box().querySelector<HTMLElement>(':scope > .composer-cost-chip')
   assert.ok(chip, 'chip 在 composer-box 內')
-  assert.equal(chip.textContent, '快取冷 · 重寫 811K')
+  assert.equal(chip.textContent, '快取冷 · 811K')
   assert.equal(chip.getAttribute('title'), '快取已過期，送出這則會重寫約 811K')
   assert.ok(box().querySelector(':scope > .attach-pick'), '附件鍵在工具列')
   assert.ok(box().querySelector(':scope > .voice-btn-wrap, :scope > .voice-btn'), '語音鍵在工具列')
@@ -69,6 +70,20 @@ test('手機 idle：冷快取只出一顆 chip 在工具列，不出整行警示
   assert.equal(send.textContent?.trim(), '送出')
   assert.equal(box().querySelector('.composer-tool-stop'), null, 'idle 不出 Stop')
   assert.equal(box().querySelector('.composer-tool-steer'), null, 'idle 不出補充')
+})
+
+test('手機快取快過期：長句收成短標籤「快取將過期」，整句放 title；工具列仍是單列（附件、語音、chip、送出都是同一層直屬子元素）', async () => {
+  installMatchMedia(390)
+  seed({ running: false, draft: '', cold: false, expiring: true })
+  await mount(<ChatPanel onOpenSidebar={() => {}} />)
+  const chip = box().querySelector<HTMLElement>(':scope > .composer-cost-chip')
+  assert.ok(chip, '快過期也在工具列 chip')
+  assert.equal(chip.querySelector(':scope > span')?.textContent, '快取將過期')
+  assert.equal(chip.getAttribute('title'), '快取快過期，繼續工作就送出／可先壓縮')
+  for (const sel of [':scope > .attach-pick', ':scope > .composer-cost-chip', ':scope > .send-btn']) {
+    assert.equal(box().querySelectorAll(sel).length, 1, sel)
+  }
+  assert.equal(document.querySelector('.composer-cost'), null, '手機不畫整行警示')
 })
 
 test('手機 執行中：工具列有 Stop 與（有草稿時）補充；鎖列不再重複 ESC 中斷', async () => {
