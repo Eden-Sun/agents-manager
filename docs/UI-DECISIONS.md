@@ -547,11 +547,15 @@ shell 面板本來只有「打一行、Enter 送出」：TUI（`top`、`vim`、�
   - 展開後：圖檔排成橫向捲動的縮圖列，下面是全部檔案的清單（名稱、剩多久、下載鈕）。點縮圖或圖檔的檔名開全螢幕預覽（手機的 `.modal` 本來就是滿版 sheet），預覽裡有下載；非圖檔點名字照舊直接下載。展開區最多佔 40% 視窗高，其餘在裡面捲。
   - 不重寫一份：清單、回合結束重讀、下載與錯誤處理抽成 `useOutboxFiles`，桌面托盤與手機收合列共用；縮圖與全螢幕預覽都走 `outboxPreviewCache` 的 blob 快取（同一張圖只抓一次）。
   - Git 彈窗拿掉 outbox，標題與 `aria-label` 回到「Git / 專案資訊」，入口只有一個。桌面右側欄托盤不變。
-- **outbox 分享一律走 attachment ticket（coarse pointer，使用者 2026-12-17 裁示；延伸 2026-12-15 的 iOS PDF 決定）**：iOS LINE Share Extension 不接受 `navigator.share({ files })` 的 PDF、xlsx 等多數格式，所以手機上分享任何 outbox 檔案都改用短效、自我驗證的 ticket URL（`/api/outbox-ticket/{ticket}/{name}`），以 `inline=false` 取得；伺服器回 `Content-Disposition: attachment`，Safari 下載後由原生 Share 交給 LINE，送出的是檔案本身，不是頁面 URL。
-  - 伺服器只在 MIME 白名單內的檔案才會回 `inline`；xlsx、docx、zip、html 等一律 attachment，html 永不 inline。PDF 預覽仍用 `inline=true`（`useOutboxFiles` 的 preview），圖片與影片的 in-app 檢視器不變。
-  - 一般行動瀏覽器：同步開空白分頁，ticket 取得後以 `location.replace(ticketUrl)` 導向；開窗被擋或 ticket 失敗時退回 blob `shareOrSave`。托盤與影片檢視器的分享共用 `shareOutboxFile`（`web/src/lib/outboxShare.ts`）。iOS standalone PWA（`display-mode: standalone` 或 `navigator.standalone`）：同源 `window.open` 會陷進沒有 Back／Share 的 chromeless fullscreen WebView，所以分享與 PDF 預覽都把 ticket URL 改成 `x-safari-https://`（或 `x-safari-http://`），透過 `<a>` click 交給真 Safari，PWA 留在原地；分享在 ticket 或轉址失敗時退回 `shareOrSave`，預覽失敗則顯示錯誤。
-  - 桌面（fine pointer）仍走 blob `shareOrSave`，MIME 經 `normalizeShareMime` 正規化。
-
+- **outbox 分享：準備好的檔案走 Web Share 為主路，attachment ticket 為備援（使用者 2026-12-17 裁示，取代同日稍早「一律 ticket」的決定）**：
+  - 起因：舊版點了才開始抓檔，等網路回來時 iOS 的使用者手勢已經用掉，`navigator.share` 丟 `NotAllowedError`，`shareOrSave` 悄悄改存檔；看起來就是「LINE 收不到檔案」。「LINE 不接受 `navigator.share` 的檔案」這句沒有測試依據，不再當成前提。
+  - 主路：托盤與影片檢視器在檔案出現或列進可視範圍時先抓好（`prepareOutboxShare`，同一版本只抓一次，mtime 或大小變了才重抓，最多兩個同時抓；超過 100 MB 不抓）。按鈕顯示「準備中…」直到檔案好，之後是「分享」；點下去的同一個同步呼叫就是 `navigator.share({ files })`，只帶 `files`，前面不能有 `await`，準備完成也不會自動分享。
+  - 備援（明確的 fallback，不是靜默）：`canShare` 為 false、`NotAllowedError`、超過 100 MB 或準備失敗，都改走 attachment ticket（`/api/outbox-ticket/{ticket}/{name}`，`inline=false`）。一般瀏覽器同步開空白分頁、取得 ticket 後導過去；iOS standalone PWA 用 `x-safari-https://` 交給真 Safari。`AbortError`（使用者取消）什麼都不做。
+  - 伺服器只在 MIME 白名單內的檔案才會回 `inline`；xlsx、docx、zip、html 等一律 attachment，html 永不 inline。PDF 預覽仍用 `inline=true`，圖片與影片的 in-app 檢視器不變。
+  - MIME 依副檔名正規化（`normalizeShareMime`），伺服器給 `application/octet-stream` 或空白時照副檔名。
+  - 桌面（fine pointer）沒有 `navigator.share` 時也走同一個備援（新分頁下載），不再用 blob 存檔。
+  - **待真機確認**：LINE 對每一種格式（PDF、xlsx、docx、pptx、csv、zip、jpg、png、heic、mp4、mov）接不接 `navigator.share` 的檔案；iOS 上按「分享」後系統選單出現的時機；準備中時換 bot 或關閉檢視器的行為。這些只能在真 iPhone 上驗，桌面 DOM 測試與 agent-browser 都證明不了。
+  - 托盤與影片檢視器共用 `web/src/lib/outboxShare.ts`；`shareOrSave`（聊天圖片的分享／存到手機）回 `failed`（不再靜默存檔），由呼叫端決定備援。
 - **桌機 GitHub 收合**：對話上方以 GitHub 按鈕開啟 Git 與 issue 彈窗；context 與帳號等狀態仍留在原處。手機維持原有的 Git／專案資訊彈窗（檔案已移到對話下方，見上一條）。
 
 ### 手機的帳號警告（#930）

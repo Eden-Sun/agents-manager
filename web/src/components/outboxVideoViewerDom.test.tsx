@@ -131,7 +131,7 @@ test('分享鈕在支援 share 的觸控裝置呼叫 navigator.share，帶 clip.
   assert.equal(shared[0].files[0].type, 'video/mp4')
 })
 
-test('不支援 share 的桌面瀏覽器：分享鈕退回 <a download> 下載', async () => {
+test('不支援 share：分享鈕退回附件 ticket（開新分頁），不用 blob 下載', async () => {
   const downloads: string[] = []
   HTMLAnchorElement.prototype.click = function () {
     if (this.download) downloads.push(this.download)
@@ -140,7 +140,8 @@ test('不支援 share 的桌面瀏覽器：分享鈕退回 <a download> 下載',
   await until(() => video() !== null, '播放器出現')
   await until(() => !shareBtn().disabled, '分享鈕可按')
   await click(shareBtn())
-  assert.deepEqual(downloads, ['clip.mp4'])
+  assert.equal(opened, 1, '開了附件 ticket 的分頁（這裡 window.open 回 null，所以被擋）')
+  assert.deepEqual(downloads, [])
 })
 
 test('Escape 關閉時釋放播放器的 blob 網址', async () => {

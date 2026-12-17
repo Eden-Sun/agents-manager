@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
 import { loadOutboxBlob } from '../lib/outboxFileBlob'
-import { downloadFailure, splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
-import { shareOutboxFile } from '../lib/outboxShare'
+import { splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
+import { openOutboxTicket, outboxShareStatus, primeOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import './videoViewer.css'
 
@@ -29,6 +29,7 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
     loadOutboxBlob(botId, row).then(
       (file) => {
         if (!alive) return
+        primeOutboxShare(row, file.blob, file.name)
         const blob = new Blob([file.blob], { type: videoMimeType(file.name) })
         url = URL.createObjectURL(blob)
         setState({ status: 'ready', url, blob, name: file.name })
@@ -57,7 +58,10 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
 
   const share = () => {
     if (state.status !== 'ready') return
-    shareOutboxFile(botId, row).catch((e) => notify('error', downloadFailure(row.name, e).text))
+    const now = outboxShareStatus(row)
+    shareOutboxFileNow(now.state === 'ready' ? now.file : null, () => openOutboxTicket(botId, row)).catch((e) =>
+      notify('error', shareFailureText(row.name, e)),
+    )
   }
 
   return createPortal(

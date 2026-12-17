@@ -174,9 +174,15 @@
 
 .phone-outbox-item .outbox-share-btn {
   flex-shrink: 0;
-  min-width: 44px;
+  min-width: 64px;
   min-height: 44px;
-  padding: 0;
-  font-size: 16px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
+}
+
+.phone-outbox-item .outbox-share-btn[aria-busy='true'] {
+  opacity: 0.7;
 }

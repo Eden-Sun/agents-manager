@@ -32,6 +32,7 @@ export const SHARE_EN: Record<string, string | { one: string; other: string }> =
   '存好了': 'Saved',
   '分享': 'Share',
   '存到手機': 'Save to phone',
+  '分享沒成功，已改存到手機': 'Sharing did not work, so it was saved to the phone instead.',
   '放大 {name}': 'Enlarge {name}',
   '關閉': 'Close',
   '這則訊息的格式太複雜，無法轉成 Markdown。': 'This message is too complex to render as Markdown.',
