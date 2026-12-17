@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { DAY_MS, THREE_DAYS_MS, WEEK_MS, scaledFillPct, scaledWindowName, windowScale } from './quotaScale'
+import { DAY_MS, THREE_DAYS_MS, WEEK_MS, scaledFillPct, scaledWindowName, weekScaleLabel, windowScale } from './quotaScale'
 
 const NOW = Date.parse('2026-12-17T00:00:00.000Z')
 const at = (ms: number) => new Date(NOW + ms).toISOString()
@@ -72,4 +72,14 @@ test('scaledWindowName only renames 7d', () => {
   assert.equal(scaledWindowName('Ar', '1d'), 'Ar')
   assert.equal(scaledWindowName('週', '3d'), '週')
   assert.equal(scaledWindowName('5h', null), '5h')
+})
+
+test('weekScaleLabel: 7d above 3d, 3d below 3d, 1d below 1d, none when missing', () => {
+  assert.equal(weekScaleLabel(at(5 * DAY_MS), NOW), '7d')
+  assert.equal(weekScaleLabel(at(THREE_DAYS_MS), NOW), '7d')
+  assert.equal(weekScaleLabel(at(2 * DAY_MS), NOW), '3d')
+  assert.equal(weekScaleLabel(at(DAY_MS), NOW), '3d')
+  assert.equal(weekScaleLabel(at(12 * 3_600_000), NOW), '1d')
+  assert.equal(weekScaleLabel(null, NOW), '7d')
+  assert.equal(weekScaleLabel('not-a-date', NOW), '7d')
 })

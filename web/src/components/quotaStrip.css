@@ -571,6 +571,20 @@
   font-size: 10px;
 }
 
+.quota-pool-week {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+}
+
+.quota-pool-scale {
+  font-size: 0.8em;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+}
+
 .quota-pool-num.ok {
   color: var(--text-dim);
 }

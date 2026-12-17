@@ -38,7 +38,7 @@ import { claudeExpiryState, formatExpiryTime } from '../lib/claudeLoginExpiry'
 import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { RULE_5H, RULE_WEEKLY, fmtLeft, fmtLeftLong, msUntil, resetBadge } from '../lib/quotaReset'
-import { scaledFillPct, scaledWindowName, WEEK_MS, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
+import { scaledFillPct, scaledWindowName, WEEK_MS, weekScaleLabel, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
@@ -405,13 +405,15 @@ function Bar({
   )
 }
 
-function poolHalf(p: PoolWindow | null, edge: 'five' | 'week', now: number) {
+function poolHalf(p: PoolWindow | null, edge: 'five' | 'week', now: number, t: ReturnType<typeof useT>) {
   const scale = p ? windowScale(WINDOW_MS[edge === 'five' ? '5h' : '7d'], p.window.resets_at, now) : null
   const mark = scale?.mark ?? null
+  const left = edge === 'week' && p ? msUntil(p.window.resets_at, now) : null
   return (
     <span
       className={`quota-pool-half ${edge} ${p ? levelOf(p) : 'nodata'}${mark !== null ? ' marked' : ''}`}
       style={mark !== null ? ({ '--mark': `${mark}%` } as CSSProperties) : undefined}
+      title={left !== null ? t('每週還有 {back} 重置', { back: fmtLeft(left) }) : undefined}
     >
       <span className="quota-pool-fill" style={{ width: `${p ? scaledFillPct(p.pct, scale?.factor ?? 1) : 0}%` }} />
       {mark !== null ? <span className="quota-pool-stem" /> : null}
@@ -420,22 +422,26 @@ function poolHalf(p: PoolWindow | null, edge: 'five' | 'week', now: number) {
 }
 
 function PoolRail({ pool, now, sm = false }: { pool: ClaudeGptPool; now: number; sm?: boolean }) {
+  const t = useT()
   return (
     <span className={`quota-pool-rail${sm ? ' sm' : ''}`} aria-hidden="true">
-      {poolHalf(pool.five, 'five', now)}
-      {poolHalf(pool.week, 'week', now)}
+      {poolHalf(pool.five, 'five', now, t)}
+      {poolHalf(pool.week, 'week', now, t)}
     </span>
   )
 }
 
-function PoolNums({ pool, hit }: { pool: ClaudeGptPool; hit: boolean }) {
+function PoolNums({ pool, hit, now }: { pool: ClaudeGptPool; hit: boolean; now: number }) {
   if (pool.notStarted) return <span className="quota-pool-nums"><span className="quota-pool-num ok">{fmtPct(pool.pct, hit)}</span></span>
   const part = (p: PoolWindow | null) =>
     p ? <span className={`quota-pool-num ${levelOf(p)}`}>{fmtPct(p.pct, hit)}</span> : <span className="quota-pool-num nodata">—</span>
   return (
     <span className="quota-pool-nums stacked">
       {part(pool.five)}
-      {part(pool.week)}
+      <span className="quota-pool-week">
+        {pool.week ? <span className="quota-pool-scale">{weekScaleLabel(pool.week.window.resets_at, now)}</span> : null}
+        {part(pool.week)}
+      </span>
     </span>
   )
 }
@@ -444,7 +450,7 @@ function PoolBar({ pool, now, hit, sm = false }: { pool: ClaudeGptPool; now: num
   return (
     <span className="quota-bar-row quota-pool-bar">
       <PoolRail pool={pool} now={now} sm={sm} />
-      <PoolNums pool={pool} hit={hit} />
+      <PoolNums pool={pool} hit={hit} now={now} />
     </span>
   )
 }
@@ -814,7 +820,10 @@ function Gauge({
                         </span>
                       ) : null}
                     </span>
-                    <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>{fmtPct(bindP ? bindP.pct : pl.pct, hit)}%</span>
+                    <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>
+                      {bindP && pl.tag === '7d' ? <span className="quota-pool-scale">{weekScaleLabel(bindP.window.resets_at, now)}</span> : null}
+                      {fmtPct(bindP ? bindP.pct : pl.pct, hit)}%
+                    </span>
                     <span
                       className={`quota-mobile-pool-bar ${bindLevel}`}
                       title={bindP && pl.tag && bindLeft !== null ? t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) }) : undefined}

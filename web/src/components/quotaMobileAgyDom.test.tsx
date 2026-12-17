@@ -82,7 +82,7 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual(poolNames(cell), ['G', 'C'])
     const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
-    assert.deepEqual(pcts, ['84%', '5%'])
+    assert.deepEqual(pcts, ['7d84%', '7d5%'], 'binding % 前標 7d／3d／1d（週窗在 7 天以上為 7d）')
     assert.equal(cell.querySelectorAll('.quota-mobile-pool-bar').length, 2, '每卡一條底邊量表')
     assert.equal(cell.querySelector('.quota-mobile-pool .quota-pool-toggle'), null, '手機小卡不放已用盡開關')
     assert.doesNotMatch(cell.textContent ?? '', /5h 100%/, '不再顯示另一窗小字')

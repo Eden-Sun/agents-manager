@@ -154,6 +154,7 @@ const dict: Dict = {
   '剩 {pct}%（條的刻度是 0–10%）': 'Remaining {pct}% (scale is 0–10%)',
   '剩 {pct}%（條的刻度是 {unit}）': 'Remaining {pct}% (scale is {unit})',
   '{name} 還有 {back} 重置': '{name} resets in {back}',
+  '每週還有 {back} 重置': 'Weekly, resets in {back}',
   '{name} 還有 {soon} 重置': '{name} resets in {soon}',
   '目前選取的 {title}': 'Currently selected {title}',
   '；{edge}邊框：{label} 剩餘 {pct}%': '; {edge} border: {label} remaining {pct}%',

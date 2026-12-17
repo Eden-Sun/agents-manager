@@ -44,3 +44,7 @@ export function scaledFillPct(pct: number, factor: number): number {
 export function scaledWindowName(name: string, unit: QuotaScaleUnit | null): string {
   return name === '7d' && unit ? unit : name
 }
+
+export function weekScaleLabel(resetsAt: string | null | undefined, now: number): string {
+  return scaledWindowName('7d', windowScale(WEEK_MS, resetsAt, now).unit)
+}
