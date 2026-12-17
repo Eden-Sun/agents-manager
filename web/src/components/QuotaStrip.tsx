@@ -38,6 +38,7 @@ import { claudeExpiryState, formatExpiryTime } from '../lib/claudeLoginExpiry'
 import { useAgyMissing } from './agyInstallState'
 import { creditRows, creditUrgent, fmtCreditDate, fmtCreditIn, nearestCreditLeft } from '../lib/resetCredits'
 import { RULE_5H, RULE_WEEKLY, fmtLeft, fmtLeftLong, msUntil, resetBadge } from '../lib/quotaReset'
+import { scaledFillPct, scaledWindowName, WEEK_MS, windowScale, type QuotaScaleUnit } from '../lib/quotaScale'
 import { CODEX_LOGIN_GUIDE, MUSE_LOGIN_GUIDE, cliLoginCommand, identityEnv, shouldUseIdentityLogin } from '../lib/quotaLogin'
 import './quotaLimitHit.css'
 import { carriedOverAt, readingOverPeriod, windowUpdatedAt } from '../lib/quotaWindowAge'
@@ -301,25 +302,16 @@ type WindowName = '5h' | '7d' | '週' | 'F' | 'Ar' | 'C' | 'G'
 
 const WINDOW_MS: Record<WindowName, number> = {
   '5h': 5 * 3_600_000,
-  '7d': 7 * 86_400_000,
-  '週': 7 * 86_400_000,
-  F: 7 * 86_400_000,
-  Ar: 7 * 86_400_000,
-  C: 7 * 86_400_000,
-  G: 7 * 86_400_000,
+  '7d': WEEK_MS,
+  '週': WEEK_MS,
+  F: WEEK_MS,
+  Ar: WEEK_MS,
+  C: WEEK_MS,
+  G: WEEK_MS,
 }
 
 function spanKey(w: WindowBar): WindowName {
   return w.pool ? (w.tag ?? '5h') : w.name
-}
-
-function resetMark(resetsAt: string | null | undefined, span: number, now: number): number | null {
-  if (!resetsAt) return null
-  const t = new Date(resetsAt).getTime()
-  if (Number.isNaN(t)) return null
-  const left = t - now
-  if (left <= 0) return 0
-  return Math.min(100, (left / span) * 100)
 }
 
 function resetRule(name: WindowName) {
@@ -364,6 +356,9 @@ function Bar({
   low,
   critical,
   mark,
+  rawMark = mark,
+  factor = 1,
+  scaleUnit = null,
   markTitle,
   unit,
   hit = false,
@@ -372,13 +367,19 @@ function Bar({
   low: boolean
   critical: boolean
   mark: number | null
+  rawMark?: number | null
+  factor?: number
+  scaleUnit?: QuotaScaleUnit | null
   markTitle?: string
   hit?: boolean
   unit?: boolean
 }) {
   const t = useT()
   const lv = levelOf({ low, critical })
-  const zoom = pct !== null && pct < 10 && (mark === null || mark < 10)
+  const zoom = pct !== null && pct < 10 && (rawMark === null || rawMark < 10)
+  const wrapTitle = scaleUnit && pct !== null
+    ? t('剩 {pct}%（條的刻度是 {unit}）', { pct: fmtPct(pct, hit), unit: scaleUnit })
+    : undefined
   const bar = zoom ? (
     <span className="quota-bar-wrap zoomed" title={t('剩 {pct}%（條的刻度是 0–10%）', { pct: fmtPct(pct, hit) })}>
       <span className={`quota-bar ${lv}`}>
@@ -386,9 +387,9 @@ function Bar({
       </span>
     </span>
   ) : (
-    <span className="quota-bar-wrap">
+    <span className="quota-bar-wrap" title={wrapTitle}>
       <span className={`quota-bar ${lv}${pct === null ? ' nodata' : ''}`}>
-        <span className="quota-bar-fill" style={{ width: pct === null ? '0%' : `${pct}%` }} />
+        <span className="quota-bar-fill" style={{ width: pct === null ? '0%' : `${scaledFillPct(pct, factor)}%` }} />
       </span>
       {mark !== null ? <span className="quota-bar-mark" style={{ left: `${mark}%` }} title={markTitle} /> : null}
     </span>
@@ -405,13 +406,14 @@ function Bar({
 }
 
 function poolHalf(p: PoolWindow | null, edge: 'five' | 'week', now: number) {
-  const mark = p ? resetMark(p.window.resets_at, WINDOW_MS[edge === 'five' ? '5h' : '7d'], now) : null
+  const scale = p ? windowScale(WINDOW_MS[edge === 'five' ? '5h' : '7d'], p.window.resets_at, now) : null
+  const mark = scale?.mark ?? null
   return (
     <span
       className={`quota-pool-half ${edge} ${p ? levelOf(p) : 'nodata'}${mark !== null ? ' marked' : ''}`}
       style={mark !== null ? ({ '--mark': `${mark}%` } as CSSProperties) : undefined}
     >
-      <span className="quota-pool-fill" style={{ width: `${p ? p.pct : 0}%` }} />
+      <span className="quota-pool-fill" style={{ width: `${p ? scaledFillPct(p.pct, scale?.factor ?? 1) : 0}%` }} />
       {mark !== null ? <span className="quota-pool-stem" /> : null}
     </span>
   )
@@ -546,13 +548,14 @@ function Gauge({
   const seven = remaining(q?.seven_day)
   const fable = remaining(q?.fable)
   const topBorder = five !== null
-    ? { edge: 'top', label: '5H', window: q?.five_hour, pct: five, mark: null }
+    ? { edge: 'top', label: '5H', window: q?.five_hour, pct: five, fillPct: five, mark: null }
     : entry.kind === 'claude' && fable !== null
-      ? { edge: 'top', label: 'F', window: q?.fable, pct: fable, mark: null }
+      ? { edge: 'top', label: 'F', window: q?.fable, pct: fable, fillPct: fable, mark: null }
       : null
+  const sevenScale = windowScale(WINDOW_MS[weekLabel(entry.kind)], q?.seven_day?.resets_at, now)
   const borderWindows = compact ? [
     ...(topBorder ? [topBorder] : []),
-    { edge: 'bottom', label: weekLabel(entry.kind).toUpperCase(), window: q?.seven_day, pct: seven, mark: resetMark(q?.seven_day?.resets_at, WINDOW_MS[weekLabel(entry.kind)], now) },
+    { edge: 'bottom', label: weekLabel(entry.kind).toUpperCase(), window: q?.seven_day, pct: seven, fillPct: seven !== null ? scaledFillPct(seven, sevenScale.factor) : null, mark: sevenScale.mark },
   ].filter((w) => w.pct !== null && Number.isFinite(w.pct)) : []
   const argon = entry.kind === 'agy' ? remaining(q?.argon_weekly) : null
   const pool = entry.kind === 'agy' ? claudeGptPool(q?.claude_gpt_five_hour, q?.claude_gpt_weekly) : null
@@ -626,9 +629,10 @@ function Gauge({
   const hit = Boolean(q?.limit_hit)
   const winRow = (w: WindowBar, countdown: boolean) => {
     const span = WINDOW_MS[spanKey(w)]
-    const mark = resetMark(w.resetsAt, span, now)
+    const scale = windowScale(span, w.resetsAt, now)
     const left = msUntil(w.resetsAt, now)
     const soon = countdown ? null : soonLabel(spanKey(w), w.resetsAt, now)
+    const displayName = soon ?? (w.name === '7d' && scale.unit ? scale.unit : windowText(w.name, t))
     const rowTitle = w.name === 'Ar'
       ? left !== null
         ? `${t('Gemini 4 Argon 獨立週額度，不扣 Gemini 額度，沒有 5 小時限制')} (${t('{name} 還有 {back} 重置', { name: w.name, back: fmtLeft(left) })})`
@@ -639,7 +643,7 @@ function Gauge({
     return (
       <span key={w.name} className={`quota-window${w.pool ? ` quota-pool-card pool-${w.name.toLowerCase()}` : ''}`} title={w.name === 'Ar' ? rowTitle : undefined}>
         <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={rowTitle}>
-          {soon ?? windowText(w.name, t)}
+          {displayName}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
           {w.pool && w.name === 'G' && entry.kind === 'agy' ? (
             <span className="quota-agy-head">
@@ -658,7 +662,10 @@ function Gauge({
             pct={w.pct}
             low={w.low}
             critical={w.critical}
-            mark={mark}
+            mark={scale.mark}
+            rawMark={scale.rawMark}
+            factor={scale.factor}
+            scaleUnit={scale.unit}
             markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name: w.name, back: fmtLeft(left) })}
             unit={countdown}
             hit={hit}
@@ -727,7 +734,7 @@ function Gauge({
           aria-valuemax={100}
           aria-valuenow={Math.min(100, Math.max(0, w.pct!))}
         >
-          <span className="quota-border-fill" style={{ width: `${Math.min(100, Math.max(0, w.pct!))}%` }} />
+          <span className="quota-border-fill" style={{ width: `${Math.min(100, Math.max(0, w.fillPct!))}%` }} />
           {}
           {w.edge === 'bottom' && w.mark !== null ? <span className="quota-border-mark" style={{ left: `${w.mark}%` }} /> : null}
         </span>
@@ -791,7 +798,8 @@ function Gauge({
               {agyPoolCards.map(({ label: poolLabel, pool: pl }) => {
                 const bindP = pl.tag === '5h' ? pl.five : pl.tag === '7d' ? pl.week : null
                 const bindLevel = bindP ? levelOf(bindP) : 'ok'
-                const bindMark = bindP && pl.tag ? resetMark(bindP.window.resets_at, WINDOW_MS[pl.tag], now) : null
+                const bindScale = bindP && pl.tag ? windowScale(WINDOW_MS[pl.tag], bindP.window.resets_at, now) : null
+                const bindMark = bindScale?.mark ?? null
                 const bindLeft = bindP && pl.tag ? msUntil(bindP.window.resets_at, now) : null
                 return (
                   <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
@@ -811,7 +819,7 @@ function Gauge({
                       className={`quota-mobile-pool-bar ${bindLevel}`}
                       title={bindP && pl.tag && bindLeft !== null ? t('{name} 還有 {back} 重置', { name: pl.tag, back: fmtLeft(bindLeft) }) : undefined}
                     >
-                      <i style={{ width: `${bindP ? Math.min(100, Math.max(0, bindP.pct)) : pl.pct}%` }} />
+                      <i style={{ width: `${bindP ? scaledFillPct(bindP.pct, bindScale?.factor ?? 1) : pl.pct}%` }} />
                       {bindMark !== null ? <span className="quota-mobile-pool-tick" style={{ left: `${bindMark}%` }} /> : null}
                     </span>
                   </span>
@@ -822,10 +830,11 @@ function Gauge({
             windows.map((w) => {
             const back = resetBadge(w.pct, w.resetsAt, now, resetRule(spanKey(w)))
             const soon = back ? null : soonLabel(spanKey(w), w.resetsAt, now)
+            const compactScale = windowScale(WINDOW_MS[spanKey(w)], w.resetsAt, now)
             return (
             <span key={w.name} className={`quota-compact-win ${levelOf(w)}`}>
               <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={soon ? t('{name} 還有 {soon} 重置', { name: w.name, soon }) : undefined}>
-                {soon ?? windowText(w.name, t)}
+                {soon ?? (w.name === '7d' && compactScale.unit ? compactScale.unit : windowText(w.name, t))}
                 {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
               </span>
               {w.pool ? (
@@ -1181,6 +1190,7 @@ function PopPool({
     <div className={`quota-pool-group${exhausted ? ' pool-exhausted' : ''}`} title={title}>
       {rows.map(({ tag, p }, i) => {
         const w = p.window
+        const scale = windowScale(WINDOW_MS[tag], w.resets_at, now)
         const left = msUntil(w.resets_at, now)
         const notStarted = w.used_pct === 0 && !w.resets_at
         const ageAt = windowUpdatedAt(w, updatedAt)
@@ -1194,13 +1204,16 @@ function PopPool({
               <span className={i === 0 ? 'quota-pool-lead' : 'quota-pool-lead ghost'} aria-hidden={i > 0 || undefined}>
                 {label}
               </span>
-              <span className="quota-pool-tag">{tag}</span>
+              <span className="quota-pool-tag">{scaledWindowName(tag, scale.unit)}</span>
             </span>
             <Bar
               pct={p.pct}
               low={p.low}
               critical={p.critical}
-              mark={resetMark(w.resets_at, WINDOW_MS[tag], now)}
+              mark={scale.mark}
+              rawMark={scale.rawMark}
+              factor={scale.factor}
+              scaleUnit={scale.unit}
               markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name: tag, back: fmtLeft(left) })}
               hit={hit}
             />
@@ -1239,6 +1252,7 @@ function PopWindow({
   const pct = remaining(w)
   if (pct === null) return null
   const left = msUntil(w?.resets_at, now)
+  const scale = windowScale(WINDOW_MS[win], w?.resets_at, now)
   const ageAt = windowUpdatedAt(w, updatedAt)
   const ageText = ageAt ? staleAge(ageAt, now, t) : ''
   return (
@@ -1247,13 +1261,16 @@ function PopWindow({
         <span className="quota-ico" aria-hidden="true">
           {icon}
         </span>
-        {name}
+        {scaledWindowName(name, scale.unit)}
       </span>
       <Bar
         pct={pct}
         low={w?.low ?? false}
         critical={w?.critical ?? false}
-        mark={resetMark(w?.resets_at, WINDOW_MS[win], now)}
+        mark={scale.mark}
+        rawMark={scale.rawMark}
+        factor={scale.factor}
+        scaleUnit={scale.unit}
         markTitle={left === null ? undefined : t('{name} 還有 {back} 重置', { name, back: fmtLeft(left) })}
         hit={hit}
       />

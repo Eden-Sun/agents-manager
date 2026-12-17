@@ -152,6 +152,7 @@ const dict: Dict = {
   '{name} 這一格是沿用的讀數——這幾次的狀態列沒有帶它，數字不一定是現況': '{name} carried over reading—recent status bars did not include it, numbers may not reflect current state',
   '舊': 'stale',
   '剩 {pct}%（條的刻度是 0–10%）': 'Remaining {pct}% (scale is 0–10%)',
+  '剩 {pct}%（條的刻度是 {unit}）': 'Remaining {pct}% (scale is {unit})',
   '{name} 還有 {back} 重置': '{name} resets in {back}',
   '{name} 還有 {soon} 重置': '{name} resets in {soon}',
   '目前選取的 {title}': 'Currently selected {title}',

@@ -84,17 +84,51 @@ test('讀數 0 而且 daemon 記到撞限：才真的寫 0%', async () => {
   assert.equal(cell.querySelector('.quota-bar-pct')!.textContent, '0%')
 })
 
-test('剩 50%：普通條，沒有外框，有黑針', async () => {
-  const cell = await mountWeek(50, 40)
+test('剩 50%（≥3d）：普通條，標籤 7d，沒有外框，有黑針', async () => {
+  const cell = await mountWeek(50, 60)
   assert.equal(zoomed(cell), 0)
+  assert.equal(cell.querySelector('.quota-window-name')?.textContent, '7d')
   assert.equal(fillOf(cell), 50)
-  assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - 40) < 0.1)
+  assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - 60) < 0.1)
 })
 
-test('剩 8% 但刻度 40%：不畫刻度條（刻度要靠一比一的條看）', async () => {
-  const cell = await mountWeek(8, 40)
+test('剩 8% 但刻度 60%（≥3d）：不畫刻度條（刻度要靠一比一的條看）', async () => {
+  const cell = await mountWeek(8, 60)
   assert.equal(zoomed(cell), 0)
   assert.equal(fillOf(cell), 8)
+})
+
+test('7d 低於 3d（1.5d、剩 30%）：改標 3d，條與黑針都以 3d 為滿刻度，數字維持 30', async () => {
+  const cell = await mountQuota({ remaining: 30, inMs: 36 * HOUR_MS })
+  assert.equal(zoomed(cell), 0)
+  assert.equal(cell.querySelector('.quota-window-name')?.textContent, '3d')
+  assert.ok(Math.abs(fillOf(cell) - 70) < 0.1)
+  assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - 50) < 0.1)
+  assert.equal(cell.querySelector('.quota-bar-pct')?.textContent, '30')
+  assert.equal(cell.querySelector('.quota-bar-wrap')?.getAttribute('title'), '剩 30%（條的刻度是 3d）')
+})
+
+test('7d 低於 3d 但剩量超過 3/7（2d、剩 60%）：填色頂到 100%，黑針照 3d 刻度，數字維持 60', async () => {
+  const cell = await mountQuota({ remaining: 60, inMs: 48 * HOUR_MS })
+  assert.equal(zoomed(cell), 0)
+  assert.equal(cell.querySelector('.quota-window-name')?.textContent, '3d')
+  assert.equal(fillOf(cell), 100)
+  assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - (2 / 3) * 100) < 0.2)
+  assert.equal(cell.querySelector('.quota-bar-pct')?.textContent, '60')
+})
+
+test('7d 低於 1d（12h、剩 12%）：改標 1d，條與黑針都以 1d 為滿刻度，popover 同步套用', async () => {
+  const cell = await mountQuota({ remaining: 12, inMs: 12 * HOUR_MS })
+  assert.equal(zoomed(cell), 0)
+  assert.equal(cell.querySelector('.quota-window-name')?.textContent, '1d')
+  assert.ok(Math.abs(fillOf(cell) - 84) < 0.1)
+  assert.ok(Math.abs(parseFloat(cell.querySelector<HTMLElement>('.quota-bar-mark')!.style.left) - 50) < 0.1)
+  assert.equal(cell.querySelector('.quota-bar-pct')?.textContent, '12')
+  assert.equal(cell.querySelector('.quota-bar-wrap')?.getAttribute('title'), '剩 12%（條的刻度是 1d）')
+  await click(cell.querySelector('.quota-bars-open')!)
+  const pop = document.querySelector<HTMLElement>('.quota-pop')!
+  assert.ok(pop.querySelector('.quota-win')?.textContent?.includes('1d'))
+  assert.ok(Math.abs(fillOf(pop) - 84) < 0.1)
 })
 
 test('倒數模式的列：列內沒有倒數文字，只有條和百分比；倒數在底下一行', async () => {
