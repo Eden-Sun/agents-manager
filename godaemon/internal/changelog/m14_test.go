@@ -15,6 +15,7 @@ func TestAChangelogExpiresSixHoursAfterSuccessEvenWhenFailuresAreRecent(t *testi
 	fetch := func(want string) {
 		t.Helper()
 		got, err := s.Fetch(t.Context(), "herdr")
+		settle(s)
 		if got != want || (err != nil) != (want == "") {
 			t.Fatalf("got %q, %v, want %q", got, err, want)
 		}
@@ -31,30 +32,36 @@ func TestAChangelogExpiresSixHoursAfterSuccessEvenWhenFailuresAreRecent(t *testi
 	fetch("new")
 	delete(h.routes, herdrURL)
 	c.now = c.now.Add(600 * time.Second)
-	for range 3 {
+	for range 4 {
 		fetch("new")
 	}
 	fetch("")
-	if len(h.calls) != 9 || len(c.waits) != 0 {
+	if len(h.calls) != 10 || len(c.waits) != 0 {
 		t.Fatalf("calls %v, waits %v", h.calls, c.waits)
 	}
 }
 
 func TestAgyFallsBackToTheExactReleaseWithoutFollowingMarkdownLinks(t *testing.T) {
 	const releases = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases?per_page=30"
-	for md, want := range map[string][]string{
-		"## 1.4.9\n- older only":                     {agyURL, releases},
-		"# Release version 1.5.0\n- changed heading": {agyURL, releases, releases},
+	for md, calls := range map[string]struct{ first, again, missing []string }{
+		"## 1.4.9\n- older only":                     {first: []string{agyURL, releases}, again: []string{agyURL}, missing: []string{agyURL, releases}},
+		"# Release version 1.5.0\n- changed heading": {first: []string{agyURL, releases, releases}, again: []string{agyURL, releases}, missing: []string{agyURL, releases, releases}},
 	} {
 		s, h, _ := contractService(t)
 		h.routes[agyURL] = contractResponse{status: 200, body: md}
 		h.routes[releases] = contractResponse{status: 200, body: `[{"tag_name":"v1.5.0","body":"## Features\n- [New long release](https://example.invalid/)","draft":false,"prerelease":false}]`}
 		got := s.Lookup(t.Context(), "local", "agy", "1.4.8", "1.5.0")
-		if !got.Found || len(got.Sections) != 1 || got.Sections[0].Version != "1.5.0" || !strings.Contains(got.Sections[0].Body, "New long release") || !slices.Equal(h.calls, want) {
+		if !got.Found || len(got.Sections) != 1 || got.Sections[0].Version != "1.5.0" || !strings.Contains(got.Sections[0].Body, "New long release") || !slices.Equal(h.calls, calls.first) {
 			t.Fatalf("%+v calls %v", got, h.calls)
 		}
+		before := len(h.calls)
+		again := s.Lookup(t.Context(), "local", "agy", "1.4.8", "1.5.0")
+		if !again.Found || !slices.Equal(h.calls[before:], calls.again) {
+			t.Fatalf("%+v calls %v", again, h.calls)
+		}
+		before = len(h.calls)
 		missing := s.Lookup(t.Context(), "local", "agy", "", "1.5.1")
-		if missing.Found || missing.Error == nil || !strings.Contains(*missing.Error, "GitHub Releases 裡沒有 1.5.1 這一版的段落") || !slices.Equal(h.calls, append(want, releases)) {
+		if missing.Found || missing.Error == nil || !strings.Contains(*missing.Error, "GitHub Releases 裡沒有 1.5.1 這一版的段落") || !slices.Equal(h.calls[before:], calls.missing) {
 			t.Fatalf("%+v calls %v", missing, h.calls)
 		}
 	}
