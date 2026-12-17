@@ -43,3 +43,13 @@ func TestTallBoxHoldsTailOnlyForAClaudeBoxWhoseTopIsOffScreen(t *testing.T) {
 		t.Fatal("empty screen")
 	}
 }
+
+func TestHoldsPromptFindsATallClaudeBoxWhoseTopIsOffScreen(t *testing.T) {
+	screen, text := tallScreenFixture(300)
+	if !HoldsPrompt("claude", screen, text) {
+		t.Fatal("the shared helper must see our tall draft")
+	}
+	if HoldsPrompt("claude", screen, "完全不同的另一段訊息，沒有出現在畫面上的任何內容，用來確認不會誤判。") {
+		t.Fatal("unrelated text")
+	}
+}

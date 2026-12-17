@@ -201,7 +201,7 @@ func rowsWithin(shown, sent string) bool {
 func HoldsPrompt(kind, screen, sent string) bool {
 	box, ok := ComposerTextWholeWithin(kind, screen, TypedTail(sent))
 	if !ok {
-		return false
+		return TallBoxHoldsTail(kind, screen, sent)
 	}
 	if IsOurFoldedPaste(kind, box, sent) {
 		return true

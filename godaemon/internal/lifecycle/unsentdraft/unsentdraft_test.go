@@ -23,6 +23,7 @@ type fakePane struct {
 	mu         sync.Mutex
 	transcript []string
 	composer   []string
+	overlay    string
 	swallow    bool
 	failReads  int
 	reads      int
@@ -30,6 +31,9 @@ type fakePane struct {
 }
 
 func (p *fakePane) render() string {
+	if p.overlay != "" {
+		return p.overlay
+	}
 	var b strings.Builder
 	for _, l := range p.transcript {
 		b.WriteString(strings.Replace(l, "❯ ", "› ", 1) + "\n")
@@ -458,4 +462,31 @@ func TestALongCodexDispatchIsRecoveredWithOneDurableEnter(t *testing.T) {
 	want(t, f.resends(), "1", "resends")
 	want(t, len(f.pane.composer), 0, "composer")
 	want(t, f.turn().Status, "in_flight", "status")
+}
+
+func TestAClaudeDraftTallerThanTheScreenGetsOneEnterAndNoMore(t *testing.T) {
+	var text strings.Builder
+	for i := 1; i <= 300; i++ {
+		fmt.Fprintf(&text, "逐字稿第 %d 行：與會者討論專案進度與下週分工，記錄原文不作摘要。\n", i)
+	}
+	body := strings.TrimRight(text.String(), "\n")
+	all := strings.Split(body, "\n")
+	var screen strings.Builder
+	for _, l := range all[len(all)-40:] {
+		screen.WriteString("  " + l + "\n")
+	}
+	screen.WriteString(strings.Repeat("─", 45) + "\n")
+	screen.WriteString("  user. | web | 5h:53% | 7d:95%\n")
+	f := newFixture(t, nil, true)
+	f.exec("UPDATE bots SET kind='claude' WHERE id='b'")
+	f.exec("UPDATE turns SET prompt_text=? WHERE id='t'", body)
+	f.exec("UPDATE messages SET content=? WHERE turn_id='t' AND role='user'", body)
+	f.pane.overlay = screen.String()
+	want(t, composer.BoxStateFor("claude", f.pane.overlay), composer.BoxUnready, "the plain reader cannot see the box")
+	want(t, f.check(), stuckturns.Wait, "first sweep presses once")
+	want(t, f.pane.enters(), 1, "one Enter")
+	want(t, f.resends(), "1", "budget spent in the DB")
+	want(t, f.check(), stuckturns.Failed, "second sweep does not press again")
+	want(t, f.pane.enters(), 1, "still one Enter")
+	want(t, f.turn().Status, "failed", "status")
 }
