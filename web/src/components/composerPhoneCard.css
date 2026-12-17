@@ -119,9 +119,9 @@
 
   .bot-composer .composer-box > .send-btn {
     flex: none;
-    min-width: 84px;
+    min-width: 72px;
     min-height: 44px;
-    padding: 0 16px;
+    padding: 0 12px;
     border-radius: 999px;
     font-size: 14px;
     font-weight: 700;
@@ -148,7 +148,9 @@
   }
 
   .bot-composer .composer-box > .icon-btn {
-    min-width: 40px;
+    width: 34px;
+    min-width: 34px;
     min-height: 40px;
+    padding: 0;
   }
 }

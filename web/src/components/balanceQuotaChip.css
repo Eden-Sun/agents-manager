@@ -180,8 +180,29 @@ button.quota-balance {
   }
 }
 
+.quota-balance.muse-chip {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  min-width: max-content;
+}
+
+.quota-balance.muse-chip .kind-glyph {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  justify-content: center;
+}
+
 .muse-chip-lines {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   line-height: 1.2;
+  white-space: nowrap;
+}
+
+.muse-chip-lines > span {
+  display: block;
+  white-space: nowrap;
 }

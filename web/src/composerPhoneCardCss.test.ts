@@ -26,9 +26,17 @@ test('手機工具列不換行：chip 用 basis 0 收縮、不撐寬，文字省
 
 test('手機送出、補充、中斷不收縮，送出鍵寬度固定（空與送出中位置不跳）', () => {
   assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /flex:\s*none/)
-  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /min-width:\s*84px/)
+  assert.match(phoneRule('.bot-composer .composer-box > .send-btn'), /min-width:\s*72px/)
   assert.match(phoneRule('.bot-composer .composer-tool-steer'), /flex:\s*none/)
   assert.match(phoneRule('.bot-composer .composer-tool-stop'), /flex:\s*none/)
+})
+
+test('手機 390 一列放得下附件、語音、補充、中斷與排隊：圖示鍵 34px、送出鍵 72px', () => {
+  const icon = phoneRule('.bot-composer .composer-box > .icon-btn')
+  assert.match(icon, /width:\s*34px/)
+  assert.match(icon, /min-width:\s*34px/)
+  const send = phoneRule('.bot-composer .composer-box > .send-btn')
+  assert.match(send, /min-width:\s*72px/)
 })
 
 test('手機 composer 不超出視窗：容器與輸入框區都 min-width 0、max-width 100%', () => {

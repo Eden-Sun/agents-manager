@@ -982,9 +982,10 @@ function Composer({
       type="button"
       className="mini-btn composer-tool-stop"
       title={isApiKind(botKind) ? t('立刻中止進行中的 API 請求並結束這一回合（不再繼續花費），Bot 仍保持啟動') : t('送一個 Esc 請 Bot 中斷目前回覆，Bot 仍保持啟動')}
+      aria-label={isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
       onClick={() => void interruptBot(botId)}
     >
-      {isApiKind(botKind) ? t('強制中斷') : t('ESC 中斷')}
+      {isApiKind(botKind) ? t('強制中斷') : phone ? t('中斷') : t('ESC 中斷')}
     </button>
   ) : null
   const steerBlocked = files.items.length > 0 && !steerable

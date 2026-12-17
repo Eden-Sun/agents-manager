@@ -36,7 +36,7 @@ export function MuseClaudeChip({ variant = 'chip', settings }: { variant?: 'chip
   const spent = settings!.spent_microusd
   const amount = spent === null ? '$0' : formatSpent(spent)
   const pricing = t('已用金額依本機 Muse (Claude) bot 的 token 用量與定價估算（未快取輸入 $0.07 / 快取讀取 $0.002 / 輸出 $0.35，每百萬 tokens）')
-  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate'
+  const cls = variant === 'row' ? 'quota-pop-balance' : 'quota-balance estimate muse-chip'
   if (!settings!.auto_stop) {
     const since = settings!.count_since
     const title = [

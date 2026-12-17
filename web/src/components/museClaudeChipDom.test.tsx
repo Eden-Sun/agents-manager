@@ -58,3 +58,22 @@ test('Meta API 未啟用時不顯示 chip', async () => {
   const root = await mount(<MuseClaudeChip settings={{ ...base, enabled: false }} />)
   assert.equal(chipOf(root), null)
 })
+
+test('Muse chip：圖示在左、兩行文字在右，三段各自獨立（不疊在一起）', async () => {
+  const root = await mount(<MuseClaudeChip settings={base} />)
+  const chip = chipOf(root)!
+  assert.ok(chip.classList.contains('muse-chip'))
+  const kids = [...chip.children].map((c) => c.className)
+  assert.deepEqual(kids, ['kind-glyph muse-claude', 'quota-balance-v muse-chip-lines'])
+  const lines = [...chip.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
+  assert.equal(lines.length, 2)
+  assert.match(lines[0] ?? '', /付費/)
+  assert.match(lines[1] ?? '', /\$2\.5/)
+})
+
+test('Muse chip 倒數狀態：已到期也是兩行，不含 · 分隔', async () => {
+  const past = new Date(Date.now() - 60_000).toISOString()
+  const root = await mount(<MuseClaudeChip settings={{ ...base, auto_stop: true, stop_at: past }} />)
+  const lines = [...chipOf(root)!.querySelector('.muse-chip-lines')!.children].map((c) => c.textContent)
+  assert.deepEqual(lines.map((x) => x?.trim()), ['已到期', '$2.50'])
+})
