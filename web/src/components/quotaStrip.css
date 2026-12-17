@@ -1150,6 +1150,10 @@
     justify-content: flex-end;
   }
 
+  .main-head .quota-open > .quota-balance {
+    margin: 0;
+  }
+
   .main-head .quota-open {
     flex: 1 1 auto;
     min-width: 0;
@@ -1271,18 +1275,6 @@
 
   .main-head .quota-open.collapsed::-webkit-scrollbar {
     display: none;
-  }
-
-  .main-head .quota-open.collapsed[data-fade-right='1'] {
-    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
-  }
-
-  .main-head .quota-open.collapsed[data-fade-left='1'] {
-    mask-image: linear-gradient(to left, #000 calc(100% - 20px), transparent);
-  }
-
-  .main-head .quota-open.collapsed[data-fade-left='1'][data-fade-right='1'] {
-    mask-image: linear-gradient(to right, transparent, #000 16px, #000 calc(100% - 20px), transparent);
   }
 
   .main-head .quota-open.collapsed .quota-hp {
