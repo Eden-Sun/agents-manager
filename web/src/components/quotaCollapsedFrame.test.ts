@@ -17,12 +17,11 @@ test('收合格按各自內容寬為下限（不再強制跟最寬格等寬）',
   assert.match(body, /min-width:\s*max-content;/)
 })
 
-test('收合列仍放不下時可水平捲動且帶邊緣漸層提示', () => {
+test('收合列仍放不下時可水平捲動；桌機不用 mask-image 蓋住末端卡片（#2727）', () => {
   const body = ruleBody('.main-head .quota-open.collapsed')
   assert.match(body, /overflow-x:\s*auto;/)
   assert.match(body, /scrollbar-width:\s*none;/)
-  const fadeRight = ruleBody(".main-head .quota-open.collapsed[data-fade-right='1']")
-  assert.match(fadeRight, /mask-image:/)
+  assert.doesNotMatch(css, /\.main-head \.quota-open\.collapsed\[data-fade-[^{]*\{[^}]*mask-image/)
 })
 
 test('收合量表隨格子增長，最窄仍保留 38px', () => {
