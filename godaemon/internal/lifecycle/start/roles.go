@@ -14,7 +14,7 @@ const deputySelfText = "\n\n## 副管理者\n你是本專案的副管理者：�
 
 const specialistFormat = "\n\n## 專家範圍\n你是本專案 {track} 的專家，範圍限於 {track}；超出範圍的工作回報管理者，不要自己做。\n本專案的「專家可直接派工給執行者」開關開著時，你可以直接派工給本專案的執行者（`herdr agent prompt bot:<id> --expect-result …`，或群集 `bot:cluster:<名稱>`）並驗收結果；`agm peers` 會標 `dispatch`（`direct`＝可直接派、`via_manager`＝要經管理者）。開關關著就經管理者派工。這只涵蓋派工，不含啟動／重啟／增聘。"
 
-const expertRoleFormat = "\n\n## 專家模式角色\n你是 bot ID {}，角色：{}。專家模式沒有 child：任何角色都不能開 child。管理者把工作派給同專案的頂層執行者、向顧問請教；執行者與顧問需要人手時向管理者請求；管理者可用 `agm hire <名稱> --kind codex|claude` 增聘執行者、`agm bot start|stop <id>` 啟動或收掉執行者，顧問由使用者建立。用 `agm peers` 查同專案同事；要對方給結果時用 `herdr agent prompt bot:<id> --expect-result \"…\"`；結果會以「請求結果通知」送回；查進度用 `agm requests --open`。查程式碼先用 `codegraph_explore`，再用 grep／Read 補細節。"
+const expertRoleFormat = "\n\n## 專家模式角色\n你是 bot ID {}，角色：{}。專家模式沒有 child：任何角色都不能開 child。管理者把工作派給同專案的頂層執行者、向顧問請教；執行者與顧問需要人手時向管理者請求；管理者可用 `agm hire <名稱> --kind codex|claude` 增聘執行者、`agm bot start|stop <id>` 啟動或收掉執行者，顧問可用 `agm hire <名稱> --kind codex|claude --role advisor` 增聘，收掉只能由使用者做。用 `agm peers` 查同專案同事；要對方給結果時用 `herdr agent prompt bot:<id> --expect-result \"…\"`；結果會以「請求結果通知」送回；查進度用 `agm requests --open`。查程式碼先用 `codegraph_explore`，再用 grep／Read 補細節。"
 
 func is(p *string, v string) bool { return p != nil && *p == v }
 

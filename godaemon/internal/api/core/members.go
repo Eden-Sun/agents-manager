@@ -169,10 +169,10 @@ func hireMember(ctx context.Context, rt *Runtime, pid string, p auth.Principal, 
 	role := "executor"
 	switch rv := strings.TrimSpace(strOr(b.Role)); rv {
 	case "", "executor":
-	case "specialist", "scheduler":
+	case "advisor", "specialist", "scheduler":
 		role = rv
 	default:
-		return nil, bad("role must be executor, specialist or scheduler")
+		return nil, bad("role must be executor, advisor, specialist or scheduler")
 	}
 	var track *string
 	if t, ok := trimmedNonEmpty(b.Track); ok {

@@ -315,8 +315,8 @@ func TestHiringIsRefusedInTheSameOrderAsRustAndChangesNothing(t *testing.T) {
 		{"nobody", "p1", `{"name":"w","kind":"claude"}`, scope, auth.Principal{Kind: auth.Unauthenticated}},
 		{"the user outside an expert project", "flat", `{"name":"w","kind":"claude"}`, scope, user},
 		{"the manager outside an expert project", "flat", `{"name":"w","kind":"claude"}`, scope, asBot("flat-boss")},
-		{"another manager", "p1", `{"name":"w","role":"manager"}`, "400 role must be executor, specialist or scheduler", user},
-		{"an advisor", "p1", `{"name":"w","role":"advisor","fork_from":"nope"}`, "400 role must be executor, specialist or scheduler", manager},
+		{"another manager", "p1", `{"name":"w","role":"manager"}`, "400 role must be executor, advisor, specialist or scheduler", user},
+		{"an unknown role", "p1", `{"name":"w","role":"owner","fork_from":"nope"}`, "400 role must be executor, advisor, specialist or scheduler", manager},
 		{"a specialist without a track before its source", "p1", `{"name":"w","role":" specialist ","track":"  ","fork_from":"nope"}`, "400 track_required", manager},
 		{"forking without a kind", "p1", `{"name":"w","fork_from":"codex-src"}`, "400 bad_request fork_target_not_codex codex-src", manager},
 		{"forking into claude before the source is looked up", "p1", `{"name":"w","kind":"claude","fork_from":"nope"}`, "400 bad_request fork_target_not_codex nope", manager},
@@ -367,6 +367,8 @@ func TestAManagerHiresTopLevelMembersWithTheRoleItAskedFor(t *testing.T) {
 		{asBot("boss"), `{"name":"w2","kind":"codex","model":"gpt-6.1-sol","effort":"high","role":" "}`, "executor", ""},
 		{asBot("boss"), `{"name":"w3","kind":"claude","role":" specialist ","track":" infra "}`, "specialist", "infra"},
 		{user, `{"name":"w4","kind":"claude","role":"scheduler"}`, "scheduler", ""},
+		{asBot("boss"), `{"name":"w5","kind":"claude","role":"advisor"}`, "advisor", ""},
+		{asBot("boss"), `{"name":"w6","kind":"codex","role":"advisor","track":"infra"}`, "advisor", ""},
 	} {
 		out, err := e.hire(c.who, c.body)
 		if err != nil {
@@ -676,12 +678,16 @@ func TestMemberRoutesLetTheManagerInAndKeepTheOthersOut(t *testing.T) {
 		{"a foreign manager adopting", "/api/bots/kid/member", adopt, botHeaders("p2-boss", "tok-p2-boss"), 403, ""},
 		{"an executor adopting", "/api/bots/kid/member", adopt, botHeaders("worker", "tok-worker"), 403, ""},
 		{"the manager hiring", membersURL, hire, botHeaders("boss", "tok-boss"), 200, `"role":"executor"`},
+		{"the manager hiring an advisor", membersURL, `{"name":"w2","kind":"claude","role":"advisor"}`, botHeaders("boss", "tok-boss"), 200, `"role":"advisor"`},
 		{"the manager adopting", "/api/bots/kid/member", adopt, botHeaders("boss", "tok-boss"), 200, `"member":true`},
 	} {
 		w := send(http.MethodPost, c.path, c.body, c.h)
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.part) {
 			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
 		}
+	}
+	if got := e.dump("SELECT managed_by, role FROM bots WHERE project_id='p1' AND name='w2'"); got != "user advisor\n" {
+		t.Fatalf("a manager-hired advisor keeps its role and stays user-managed: %q", got)
 	}
 }
 

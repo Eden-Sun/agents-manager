@@ -2364,7 +2364,7 @@ def cmd_role(client: Client, cfg: dict, args) -> object:
     return client.put("/api/bots/" + urllib.parse.quote(args.bot_id, safe="") + "/role", body)
 
 def cmd_hire(client: Client, cfg: dict, args) -> object:
-    """專家模式 manager 增聘成員（頂層；預設 executor，--role specialist 時必帶 --track；不自動啟動）。"""
+    """專家模式 manager 增聘成員（頂層；預設 executor，--role specialist 時必帶 --track，--role advisor 增聘顧問；只有使用者能收掉顧問；不自動啟動）。"""
     project_id = os.environ.get("AM_PROJECT_ID", "")
     if not project_id:
         raise AgmError("no_project", "缺少 AM_PROJECT_ID", 2)
@@ -3522,7 +3522,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--model", help="新成員使用的模型")
     s.add_argument("--effort", help="新成員使用的推理強度")
     s.add_argument("--identity")
-    s.add_argument("--role", choices=["executor", "specialist"], help="預設 executor；specialist 必須同時給 --track")
+    s.add_argument("--role", choices=["executor", "advisor", "specialist"], help="預設 executor；advisor 為顧問（只有使用者能收掉）；specialist 必須同時給 --track")
     s.add_argument("--track", help="專家負責的軌道（--role specialist 必填）")
     s.add_argument("--fork-from", dest="fork_from", metavar="BOT", help="從同專案同主機的 codex bot 分岔（新成員也必須是 codex；第一次啟動用 codex fork，之後走自己的 session）")
     s.set_defaults(func=cmd_hire)
