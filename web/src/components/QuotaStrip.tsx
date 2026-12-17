@@ -1587,12 +1587,13 @@ export function QuotaStrip({
     const row = strip?.querySelector<HTMLElement>('.quota-open')
     if (!drawn || phone || !strip || !head || !row) return
     const remeasure = () => {
-      const groupEl = strip.querySelector<HTMLElement>('[data-k="quota-api-group"]')
+      const sideEls = [...strip.querySelectorAll<HTMLElement>('[data-k="quota-api-group"], [data-k="muse-claude-balance"]')]
       const groupGap = parseFloat(getComputedStyle(strip).columnGap) || 0
-      const groupMargin = groupEl
-        ? (parseFloat(getComputedStyle(groupEl).marginLeft) || 0) + (parseFloat(getComputedStyle(groupEl).marginRight) || 0)
-        : 0
-      const avail = Math.max(0, measureQuotaAvail(head, strip) - (groupEl ? groupEl.getBoundingClientRect().width + groupGap + groupMargin : 0))
+      const sideWidth = sideEls.reduce((sum, el) => {
+        const cs = getComputedStyle(el)
+        return sum + el.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0) + groupGap
+      }, 0)
+      const avail = Math.max(0, measureQuotaAvail(head, strip) - sideWidth)
       const wasCollapsed = row.classList.contains('collapsed')
       row.classList.remove('collapsed')
       let full
@@ -1614,15 +1615,14 @@ export function QuotaStrip({
     remeasure()
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(remeasure)
     for (const el of [head, ...head.children, ...row.children]) ro?.observe(el)
-    const apiGroup = strip.querySelector<HTMLElement>('[data-k="quota-api-group"]')
-    if (apiGroup) ro?.observe(apiGroup)
+    for (const el of strip.querySelectorAll<HTMLElement>('[data-k="quota-api-group"], [data-k="muse-claude-balance"]')) ro?.observe(el)
     const fonts = document.fonts
     fonts?.addEventListener('loadingdone', remeasure)
     return () => {
       ro?.disconnect()
       fonts?.removeEventListener('loadingdone', remeasure)
     }
-  }, [drawn, phone, fit, fitKey, ordered, claudeBalanceVisible, openaiBalanceVisible, geminiBalanceVisible])
+  }, [drawn, phone, fit, fitKey, ordered, claudeBalanceVisible, openaiBalanceVisible, geminiBalanceVisible, museBalanceVisible])
 
   const pinKey = open ? pinned : null
   const isPinned = (e: QuotaEntry) => pinKey !== null && quotaEntryKey(host, e.kind, e.identity) === pinKey
@@ -1693,11 +1693,11 @@ export function QuotaStrip({
         {phone ? null : <UpdateQuotaChip />}
         {}
         {shownActive.map(renderGauge)}
-        {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
         {shownExhausted.length > 0 ? (
           <span className={`quota-exhausted-minis${shownExhausted.length > 1 ? ' two-rows' : ''}`}>{shownExhausted.map(renderGauge)}</span>
         ) : null}
       </div>
+      {museBalanceVisible ? <MuseClaudeChip settings={museSettings} /> : null}
       <ApiBalanceGroup />
       {open ? (
         <div className="quota-pop" role="dialog" aria-label={t('所有{title}', { title: quotaTitle(host, t) })} style={popTop !== null ? { top: popTop } : undefined}>

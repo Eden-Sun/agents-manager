@@ -96,6 +96,7 @@ test('手機 執行中：工具列有 Stop 與（有草稿時）補充；鎖列�
   assert.match(stop?.getAttribute('title') ?? '', /Esc/)
   const steer = box().querySelector<HTMLButtonElement>(':scope > .composer-tool-steer')
   assert.equal(steer?.textContent?.trim(), '補充')
+  assert.equal(box().querySelector('.composer-cost-chip'), null, '執行中手機不畫費用 chip，免得擠壓工具列')
   assert.equal([...document.querySelectorAll('.composer-lock button')].filter((b) => b.textContent === 'ESC 中斷').length, 0)
 })
 

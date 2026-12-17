@@ -1169,7 +1169,7 @@ function Composer({
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
         {voice.button}
         {talk.button}
-        {phone ? <ComposerCostHint botId={botId} chip short /> : null}
+        {phone && !state.inFlightTurnId ? <ComposerCostHint botId={botId} chip short /> : null}
         {phone && state.inFlightTurnId && pending.trim() && isClaude ? steerButton : null}
         {phone ? interruptButton : null}
         <textarea
