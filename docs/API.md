@@ -1359,10 +1359,10 @@ bot 或 active Run 不存在 404。
 
 ### outbox ticket：`POST /api/bots/{id}/outbox/ticket`、`GET /api/outbox-ticket/{ticket}/{name}`
 
-iOS standalone PWA 下，`navigator.share({files:[pdf]})` 的 LINE Share Extension 不接受 PDF、`blob:` 新分頁的原生 Share 也傳不出檔案。改走真 HTTPS URL：以 `target=_blank` 開 inline ticket URL 進 iOS 原生 PDFKit，底部的 Share 才帶得到原生檔案引用。
+coarse pointer 上分享 outbox 任何檔案（PDF、xlsx 等）時，`navigator.share({files})` 的 LINE Share Extension 不接受多數格式，`blob:` 新分頁的原生 Share 也傳不出檔案。改走真 HTTPS URL：分享以 `inline:false` 取得 ticket，伺服器回 `attachment`，Safari 下載後由原生 Share 交出檔案；PDF 預覽以 `inline:true` 進 iOS 原生 PDFKit。
 - `POST`（僅 User）body `{"name":"<相對路徑>","inline":true}`，先以與下載相同的 bot／路徑檢查驗證檔案存在（遠端 bot 只驗 bot 與主機可達，實際檔案在 GET 時才以遠端下載驗證）。回 `{"url":"/api/outbox-ticket/<token>/<urlencoded basename>"}`。
 - token 為 daemon 啟動時生成的 32-byte 隨機 HMAC-SHA256 key 簽名（in-memory，不進 DB；daemon 重啟後舊 ticket 失效），payload 含 `{bot_id,name,inline,exp}`，TTL 2 分鐘、TTL 內可重複使用（PDFKit 可能 range／二次 GET）。
-- `GET` 自我認證、不需要 UI token：驗簽章、過期、且 URL 的 basename 必須等於簽名檔名的 basename，不符一律 `403 {"error":"forbidden","reason":"invalid_ticket"}`。通過後以與一般下載相同的串流規則送出（含遠端主機），`inline` 時才回 `Content-Disposition: inline`，MIME 白名單同下載（`.html`/`.svg` 等永不 inline）。
+- `GET` 自我認證、不需要 UI token：驗簽章、過期、且 URL 的 basename 必須等於簽名檔名的 basename，不符一律 `403 {"error":"forbidden","reason":"invalid_ticket"}`。通過後以與一般下載相同的串流規則送出（含遠端主機），`inline` 且在白名單內才回 `Content-Disposition: inline`；其餘（xlsx、docx、zip、html、svg 等）一律 `attachment`，MIME 同下載（`.html`/`.svg` 等永不 inline）。
 
 ### `DELETE /api/bots/{id}/outbox/file?path=<相對路徑>`
 

@@ -154,6 +154,14 @@ func MimeOf(name string) string {
 		return "application/pdf"
 	case "mp4":
 		return "video/mp4"
+	case "xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	case "docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case "pptx":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	case "zip":
+		return "application/zip"
 	}
 	return "application/octet-stream"
 }

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { click, mount, settle, setupDom, teardownDom, unmountAll, until } from '../testing/domHarness'
 import { resetStoreForTest, useStore } from '../store/store'
 import { clearOutboxPreviews } from '../lib/outboxPreviewCache'
-import { isPdfFile, safariExternalUrl, shouldUseOutboxTicketForPdf } from '../lib/outboxList'
+import { isPdfFile, safariExternalUrl, shouldShareOutboxViaTicket, shouldUseOutboxTicketForPdf, type OutboxRow } from '../lib/outboxList'
+import { shareOutboxFile } from '../lib/outboxShare'
 import { PhoneOutboxTray } from './PhoneOutboxTray'
 
 const realFetch = globalThis.fetch
@@ -13,6 +14,7 @@ let realOpen: typeof window.open
 const realIO = (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver
 let fileFetches: string[] = []
 let ticketBodies: Array<{ name?: string; inline?: boolean }> = []
+let listFiles = [{ name: 'report.pdf', size: 2048, modified: 1, remaining_secs: 1800 }]
 let opened: Array<{ replaced: string | null; closed: boolean }> = []
 
 class FakeIO {
@@ -39,13 +41,14 @@ before(async () => {
       try {
         ticketBodies.push(JSON.parse(String(init?.body ?? '{}')))
       } catch {}
-      return Promise.resolve(json({ url: '/api/outbox-ticket/tok123/report.pdf' }))
+      const name = ticketBodies[ticketBodies.length - 1]?.name ?? 'report.pdf'
+      return Promise.resolve(json({ url: `/api/outbox-ticket/tok123/${name}` }))
     }
     if (url.includes('/outbox/file') || url.startsWith('blob:')) {
       fileFetches.push(url)
       return Promise.resolve(new Response(new Blob(['x'], { type: 'application/pdf' }), { status: 200 }))
     }
-    return Promise.resolve(json({ dir: '/x', reason: null, ttl_secs: 3600, kept: false, files: [{ name: 'report.pdf', size: 2048, modified: 1, remaining_secs: 1800 }] }))
+    return Promise.resolve(json({ dir: '/x', reason: null, ttl_secs: 3600, kept: false, files: listFiles }))
   }) as typeof fetch
   URL.createObjectURL = ((b: Blob) => `blob:${b.type || 'x'}`) as typeof URL.createObjectURL
 })
@@ -53,6 +56,7 @@ before(async () => {
 afterEach(async () => {
   fileFetches = []
   ticketBodies = []
+  listFiles = [{ name: 'report.pdf', size: 2048, modified: 1, remaining_secs: 1800 }]
   opened = []
   window.open = realOpen
   await unmountAll()
@@ -109,6 +113,41 @@ test('pdf helpers: only pdf on coarse pointers uses the ticket, safariExternalUr
     safariExternalUrl('/api/outbox-ticket/tok/a.pdf', 'http://127.0.0.1:7788/'),
     'x-safari-http://127.0.0.1:7788/api/outbox-ticket/tok/a.pdf',
   )
+})
+
+test('share helper: every file on coarse pointers uses the ticket, fine pointers keep blob share', () => {
+  assert.equal(shouldShareOutboxViaTicket(), true)
+  const coarse = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    assert.equal(shouldShareOutboxViaTicket(), false)
+  } finally {
+    window.matchMedia = coarse
+  }
+})
+
+test('分享 xlsx 與 png：coarse pointer 一律走 attachment ticket（inline=false），不抓 blob', async () => {
+  fakeWindowOpen()
+  listFiles = [{ name: 'budget.xlsx', size: 4096, modified: 1, remaining_secs: 1800 }]
+  useStore.setState({ selectedProjectId: null, selectedBotId: 'a', bots } as never)
+  await mount(<PhoneOutboxTray />)
+  await until(() => document.querySelector('.phone-outbox-bar') !== null, '收合列出現')
+  await click(document.querySelector<HTMLButtonElement>('.phone-outbox-bar')!)
+  await until(() => document.querySelector('.phone-outbox-item') !== null, '檔案出現')
+  await click(document.querySelector<HTMLButtonElement>('.outbox-share-btn')!)
+  await until(() => opened[0]?.replaced !== null, 'xlsx 導向 ticket URL')
+  assert.equal(opened[0].replaced, '/api/outbox-ticket/tok123/budget.xlsx')
+  assert.deepEqual(ticketBodies, [{ name: 'budget.xlsx', inline: false }])
+  assert.deepEqual(fileFetches, [])
+
+  opened = []
+  ticketBodies = []
+  const self = { name: 'chart.png', size: 1, modified: 1, remainingSecs: null }
+  const png: OutboxRow = { ...self, key: 'k', copies: [self] }
+  await shareOutboxFile('a', png)
+  assert.equal(opened[0].replaced, '/api/outbox-ticket/tok123/chart.png')
+  assert.deepEqual(ticketBodies, [{ name: 'chart.png', inline: false }])
+  assert.deepEqual(fileFetches, [])
 })
 
 test('PDF 分享：一般行動瀏覽器開新分頁導向 ticket；standalone PWA 走 x-safari- 跳出到 Safari', async () => {

@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 import { useDialogFocus } from '../hooks/useDialogFocus'
 import { useT } from '../lib/i18n'
 import { loadOutboxBlob } from '../lib/outboxFileBlob'
-import { splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
-import { shareOrSave } from '../share/shareImage'
+import { downloadFailure, splitOutboxName, videoMimeType, type OutboxRow } from '../lib/outboxList'
+import { shareOutboxFile } from '../lib/outboxShare'
+import { useStore } from '../store/store'
 import './videoViewer.css'
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; url: string; blob: Blob; name: string }
@@ -18,6 +19,7 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
     close.current = onClose
   }, [onClose])
   const shown = splitOutboxName(row.name).base
+  const notify = useStore((s) => s.notify)
 
   useDialogFocus(true, root)
 
@@ -55,7 +57,7 @@ export function VideoViewer({ botId, row, onClose }: { botId: string; row: Outbo
 
   const share = () => {
     if (state.status !== 'ready') return
-    void shareOrSave(state.blob, state.name, state.blob.type)
+    shareOutboxFile(botId, row).catch((e) => notify('error', downloadFailure(row.name, e).text))
   }
 
   return createPortal(

@@ -6,17 +6,13 @@ import {
   fileSize,
   isPreviewableImage,
   isPreviewableVideo,
-  isStandalonePwa,
-  openExternalInSafari,
   remainingLabel,
   remainingNow,
   splitOutboxName,
-  shouldUseOutboxTicketForPdf,
   type OutboxRow,
 } from '../lib/outboxList'
-import { loadOutboxBlob, loadOutboxTicketUrl } from '../lib/outboxFileBlob'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { shareOrSave } from '../share/shareImage'
+import { shareOutboxFile } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
@@ -133,45 +129,8 @@ function PhoneOutboxTrayInner() {
   }
 
   const shareFile = (f: OutboxRow) => {
-    const shareViaBlob = () =>
-      loadOutboxBlob(botId, f).then(({ blob, name }) => shareOrSave(blob, name, blob.type))
-
-    if (shouldUseOutboxTicketForPdf(f.name)) {
-      if (isStandalonePwa()) {
-        setSharing(f.key)
-        loadOutboxTicketUrl(botId, f, false)
-          .then((url) => {
-            if (!openExternalInSafari(url)) return shareViaBlob()
-          })
-          .catch(() => shareViaBlob())
-          .catch((e) => notify('error', downloadFailure(f.name, e).text))
-          .finally(() => setSharing(null))
-        return
-      }
-      const w = window.open('', '_blank')
-      if (w) {
-        try {
-          w.opener = null
-        } catch {}
-        setSharing(f.key)
-        loadOutboxTicketUrl(botId, f, false)
-          .then((url) => {
-            w.location.replace(url)
-          })
-          .catch(() => {
-            try {
-              w.close()
-            } catch {}
-            return shareViaBlob()
-          })
-          .catch((e) => notify('error', downloadFailure(f.name, e).text))
-          .finally(() => setSharing(null))
-        return
-      }
-    }
-
     setSharing(f.key)
-    shareViaBlob()
+    shareOutboxFile(botId, f)
       .catch((e) => notify('error', downloadFailure(f.name, e).text))
       .finally(() => setSharing(null))
   }

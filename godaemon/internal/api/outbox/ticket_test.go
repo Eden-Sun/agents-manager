@@ -2,6 +2,7 @@ package outbox_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,6 +68,63 @@ func TestOutboxTicketMissingAndBadBody(t *testing.T) {
 		f.handler.ServeHTTP(w, req)
 		if w.Code < 400 {
 			t.Fatalf("body=%s code=%d resp=%s", body, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestOutboxTicketAttachmentEveryType(t *testing.T) {
+	f := setup(t, "outbox")
+	d := f.outbox("b1")
+	files := map[string]string{
+		"budget.xlsx": "PK\x03\x04 xlsx",
+		"page.html":   "<script>alert(1)</script>",
+		"pic.png":     "\x89PNG\r\n",
+		"clip.mp4":    "mp4",
+		"bundle.zip":  "PK\x03\x04 zip",
+		"notes.docx":  "PK\x03\x04 docx",
+	}
+	wantMime := map[string]string{
+		"budget.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+		"page.html":   "application/octet-stream",
+		"pic.png":     "image/png",
+		"clip.mp4":    "video/mp4",
+		"bundle.zip":  "application/zip",
+		"notes.docx":  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name := range files {
+		for _, inline := range []bool{false, true} {
+			req := httptest.NewRequest(http.MethodPost, "/api/bots/b1/outbox/ticket", strings.NewReader(fmt.Sprintf(`{"name":%q,"inline":%t}`, name, inline)))
+			req.Header.Set("X-AM-Token", token)
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			f.handler.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("%s ticket code=%d body=%s", name, w.Code, w.Body.String())
+			}
+			var out struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			f.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, out.URL, nil))
+			cd := rec.Header().Get("Content-Disposition")
+			wantInline := inline && (name == "pic.png" || name == "clip.mp4")
+			if rec.Code != http.StatusOK || strings.HasPrefix(cd, "inline") != wantInline || strings.HasPrefix(cd, "attachment") == wantInline {
+				t.Fatalf("%s inline=%t get code=%d cd=%q", name, inline, rec.Code, cd)
+			}
+			if rec.Header().Get("Content-Type") != wantMime[name] {
+				t.Fatalf("%s ct=%q want %q", name, rec.Header().Get("Content-Type"), wantMime[name])
+			}
+			if rec.Header().Get("X-Content-Type-Options") != "nosniff" || (rec.Header().Get("Content-Security-Policy") != "") != wantInline {
+				t.Fatalf("%s headers=%v", name, rec.Header())
+			}
 		}
 	}
 }
