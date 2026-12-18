@@ -1,17 +1,13 @@
 package setup
 
-import (
-	"reflect"
-	"testing"
-)
+import "testing"
 
-func TestClaudeBotSettingsDropConnectorsWorkflowsAndForeignMCP(t *testing.T) {
+func TestClaudeBotSettingsDropConnectorsAndWorkflows(t *testing.T) {
 	v := ClaudeSettings("hook", "sl", false, true, "Asia/Taipei")
 	if v["disableClaudeAiConnectors"] != true || v["disableWorkflows"] != true {
 		t.Fatalf("connectors and workflows must be off for bot sessions: %v", v)
 	}
-	want := []any{map[string]any{"serverName": "codegraph"}}
-	if !reflect.DeepEqual(v["allowedMcpServers"], want) {
-		t.Fatalf("allowedMcpServers = %v, want only codegraph", v["allowedMcpServers"])
+	if _, ok := v["allowedMcpServers"]; ok {
+		t.Fatalf("bot settings must not allowlist MCP servers: %v", v["allowedMcpServers"])
 	}
 }

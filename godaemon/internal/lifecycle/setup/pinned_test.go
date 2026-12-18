@@ -99,7 +99,7 @@ func TestInstallScriptsPinned(t *testing.T) {
 	if _, err := h.installRemoteHook(t.Context(), host, bot, "Asia/Taipei", false, ""); err != nil {
 		t.Fatal(err)
 	}
-	pinText(t, "remote_hook_install_script", h.exec.calls[0], "84b7774d5b177452a2e77e045512a474727bfc81b86d7a8a653948a25828232e")
+	pinText(t, "remote_hook_install_script", h.exec.calls[0], "f28806cb0af2a8366ca0b33ef6ffafa7fba1a8a220fdcb919bc4fbafc9b9ae5b")
 	h.exec.calls = nil
 	h.exec.handler = replies(func(s string) (string, error) {
 		if strings.Contains(s, "AM_GROK_INSTALLED") {

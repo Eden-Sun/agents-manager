@@ -1,9 +1,4 @@
 {
-  "allowedMcpServers": [
-    {
-      "serverName": "codegraph"
-    }
-  ],
   "autoContinueAtUsageLimit": false,
   "crossSessionInbound": "refuse",
   "disableClaudeAiConnectors": true,

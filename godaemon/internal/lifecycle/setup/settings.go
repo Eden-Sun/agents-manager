@@ -77,7 +77,6 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 		"syncClaudeAiPlugins":               false,
 		"disableClaudeAiConnectors":         true,
 		"disableWorkflows":                  true,
-		"allowedMcpServers":                 []any{map[string]any{"serverName": "codegraph"}},
 	}
 }
 
