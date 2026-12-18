@@ -207,10 +207,10 @@ func (w *Watched) reopen() {
 	}
 	w.pools = append(w.pools, fresh)
 	w.trusted, w.problem = true, ""
+	slog.Info("資料庫守門通過，恢復由 Go 處理已接手的請求")
 	w.swapped(fresh.ro)
 	idle := w.drained()
 	w.mu.Unlock()
-	slog.Info("資料庫守門通過，恢復由 Go 處理已接手的請求")
 	for _, old := range idle {
 		old.close()
 	}
