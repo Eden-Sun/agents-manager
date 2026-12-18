@@ -53,6 +53,7 @@ import type {
   Run,
   RunState,
   PromptCacheInfo,
+  ResumeCacheInfo,
   StatusInfo,
   TerminalSnapshot,
   TerminalSource,
@@ -569,6 +570,12 @@ export function toPromptCache(v: unknown): PromptCacheInfo | undefined {
   }
 }
 
+export function toResumeCache(v: unknown): ResumeCacheInfo | null {
+  if (!isRec(v) || typeof v.likely_expired !== 'boolean') return null
+  const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : null)
+  return { likely_expired: v.likely_expired, estimated_cache_write_usd: num(v.estimated_cache_write_usd), context_tokens: num(v.context_tokens) }
+}
+
 export function toBlockedReason(v: unknown): BlockedReason | null {
   if (!isRec(v)) return null
   const code = typeof v.code === 'string' ? v.code.trim() : ''
@@ -622,6 +629,7 @@ export function toRun(v: unknown, botId?: string): Run | null {
     keep_warm_skip: bool(pick(v, 'keep_warm_skip')),
     keep_warm_replied_at: optStr(pick(v, 'keep_warm_replied_at')),
     prompt_cache: toPromptCache(v.prompt_cache) ?? null,
+    resume_cache: toResumeCache(v.resume_cache),
     cache_ttl_secs: typeof v.cache_ttl_secs === 'number' && v.cache_ttl_secs > 0 ? v.cache_ttl_secs : null,
   }
 }

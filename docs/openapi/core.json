@@ -1481,6 +1481,9 @@
           "prompt_cache": {
             "description": "null, or the prompt cache estimate (open object)."
           },
+          "resume_cache": {
+            "description": "claude only: null, or the re-read estimate from the resume SessionStart hook (open object)."
+          },
           "send_now_supported": {
             "type": "boolean"
           }

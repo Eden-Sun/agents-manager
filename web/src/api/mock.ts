@@ -131,6 +131,7 @@ interface MockRun {
   status: Record<string, unknown> | null
   status_json?: Record<string, unknown> | null
   prompt_cache?: Record<string, unknown> | null
+  resume_cache?: Record<string, unknown> | null
   status_line: string | null
   update_notice: string | null
   turn_error: string | null
@@ -3435,6 +3436,8 @@ export class MockTransport implements Transport {
       if (isClaudeHarness(this.bot(botId).kind)) {
         run.status = claudeStatusJson(this.projects.find((p) => p.id === this.bot(botId).project_id)?.path ?? '~')
         run.status_json = run.status
+        const resumed = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem('mock_resume_cache')
+        run.resume_cache = resumed ? (JSON.parse(resumed) as Record<string, unknown>) : null
         run.status_line = 'tony… | OP5 | 26% | 5h 85% | 7d 27% | $18.67'
         if (this.bot(botId).name === 'am-claude') run.update_notice = 'Update installed · Restart to update'
         if (this.bot(botId).name === 'am-claude') run.prompt_suggestion = L('跑一次完整測試，確認都綠再收尾', 'Run the full test suite and wrap up once it is green')

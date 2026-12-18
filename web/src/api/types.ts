@@ -427,6 +427,13 @@ export interface Run {
   keep_warm_skip?: boolean
   keep_warm_replied_at?: string | null
   prompt_cache?: PromptCacheInfo | null
+  resume_cache?: ResumeCacheInfo | null
+}
+
+export interface ResumeCacheInfo {
+  likely_expired: boolean
+  estimated_cache_write_usd: number | null
+  context_tokens: number | null
 }
 
 export interface RestartSkip {

@@ -17,6 +17,15 @@ func (s *Store) Annotate(run map[string]any, kind string, now time.Time, codexTT
 			}
 		}
 	}
+	if kinds.Harness(kind) == "claude" {
+		var rc any
+		if raw, ok := run["status_json"].(string); ok {
+			if m := ResumeCacheOf(raw); m != nil {
+				rc = m
+			}
+		}
+		run["resume_cache"] = rc
+	}
 	var pc any
 	switch kinds.Harness(kind) {
 	case "claude":

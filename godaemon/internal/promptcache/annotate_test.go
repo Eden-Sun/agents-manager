@@ -97,3 +97,23 @@ func TestCodexAnnotateUsesTheRememberedRolloutReading(t *testing.T) {
 		t.Fatalf("沒讀過 rollout 應為 nil：%v", fresh["prompt_cache"])
 	}
 }
+
+func TestClaudeRunsCarryTheResumeCacheEstimate(t *testing.T) {
+	s := New(portstest.NewFakeClock(0))
+	run := map[string]any{"id": "r", "status_json": `{"_agm_resume_cache":{"likely_expired":true,"estimated_cache_write_usd":0.6565}}`}
+	s.Annotate(run, "claude", annotateNow, nil)
+	rc, ok := run["resume_cache"].(map[string]any)
+	if !ok || rc["likely_expired"] != true {
+		t.Fatalf("resume_cache = %v", run["resume_cache"])
+	}
+	plain := map[string]any{"id": "r2", "status_json": statusSample}
+	s.Annotate(plain, "claude", annotateNow, nil)
+	if plain["resume_cache"] != nil {
+		t.Fatalf("no estimate expected: %v", plain["resume_cache"])
+	}
+	codex := map[string]any{"id": "r3", "status_json": `{"_agm_resume_cache":{}}`}
+	s.Annotate(codex, "codex", annotateNow, nil)
+	if _, ok := codex["resume_cache"]; ok {
+		t.Fatal("only claude carries the field")
+	}
+}

@@ -475,6 +475,7 @@ func (p *Processor) statusline(ctx context.Context, e *event) error {
 				object["account_warning"] = *warning
 			}
 			if e.provider == "claude" {
+				resumecontext.RetainResumeCache(object, run.StatusJSON)
 				resumecontext.RetainUntilUsage(object, run.StatusJSON)
 			}
 			value = object
@@ -780,6 +781,11 @@ func (p *Processor) identity(ctx context.Context, e *event) error {
 	if e.provider == "claude" {
 		if err := resumecontext.OnIdentity(ctx, p.DB, run, k.SessionID, source == "compact"); err != nil {
 			return err
+		}
+		if entry, ok := resumecontext.ResumeCacheFromSessionStart(e.body.Payload, deref(k.SessionID), db.Now()); ok {
+			if err := resumecontext.RecordResumeCache(ctx, p.DB, ports.RunID(run.ID), entry); err != nil {
+				slog.Warn("could not record the resume cache estimate", "bot", e.bot.Name, "error", err)
+			}
 		}
 	}
 	p.emitStatus(ctx, e.bot.ID)

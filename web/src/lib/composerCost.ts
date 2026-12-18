@@ -1,7 +1,7 @@
 import { cacheLevel, cacheState } from './cacheClock'
 import { modelMatches } from './modelMatches'
 import { solWindowApplies } from './codexContextWindow'
-import type { PromptCacheInfo } from '../api/types'
+import type { PromptCacheInfo, ResumeCacheInfo } from '../api/types'
 import { isClaudeHarness, type BotKind } from '../api/types'
 import { t } from './i18n'
 
@@ -16,6 +16,7 @@ export interface CostStatus {
 export interface CacheInput {
   kind: string | null | undefined
   promptCache?: PromptCacheInfo | null
+  resumeCache?: ResumeCacheInfo | null
   model?: string | null
   status: CostStatus | null | undefined
   lastApiAt: string | null | undefined

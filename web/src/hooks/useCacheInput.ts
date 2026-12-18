@@ -14,6 +14,7 @@ export function useCacheInput(botId: string): CacheInput {
         kind: bot?.kind ?? null,
         model: effectiveModelOf(r?.runtime_model, bot?.model),
         promptCache: r?.prompt_cache ?? null,
+        resumeCache: r?.resume_cache ?? null,
         status: r?.status ?? null,
         lastApiAt: r?.last_api_at ?? null,
         keptWarmAt: r?.cache_kept_warm_at ?? null,
