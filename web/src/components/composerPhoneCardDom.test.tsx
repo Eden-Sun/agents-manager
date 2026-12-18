@@ -68,6 +68,7 @@ test('手機 idle：冷快取只出一顆 chip 在工具列，不出整行警示
   assert.ok(box().querySelector(':scope > .voice-btn-wrap, :scope > .voice-btn'), '語音鍵在工具列')
   const send = box().querySelector<HTMLButtonElement>(':scope > .send-btn')!
   assert.equal(send.textContent?.trim(), '送出')
+  assert.ok(send.previousElementSibling?.matches('.voice-btn-wrap, .voice-btn'), '語音鍵緊貼送出鍵左側')
   assert.equal(box().querySelector('.composer-tool-stop'), null, 'idle 不出 Stop')
   assert.equal(box().querySelector('.composer-tool-steer'), null, 'idle 不出補充')
 })

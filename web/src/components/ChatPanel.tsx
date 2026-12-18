@@ -1167,7 +1167,6 @@ function Composer({
       <div className="composer-box">
         {}
         {botKind === 'openai-api' ? null : <AttachPicker onFiles={files.add} disabled={state.disabled || sending} />}
-        {voice.button}
         {talk.button}
         {phone && !state.inFlightTurnId ? <ComposerCostHint botId={botId} chip short /> : null}
         {phone && phoneSteerVisible(Boolean(state.inFlightTurnId), Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
@@ -1202,6 +1201,7 @@ function Composer({
           }}
           {...enterToSend.props}
         />
+        {voice.button}
         {botKind === 'claude-api' ? (
           <div className="send-btns" role="group" aria-label={t('送出')}>
             {(['5m', '1h'] as const).map((ttl) => {

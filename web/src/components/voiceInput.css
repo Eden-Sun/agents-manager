@@ -34,7 +34,7 @@
 .voice-provider-menu {
   position: absolute;
   bottom: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 40;
   min-width: 210px;
   display: flex;
@@ -188,5 +188,23 @@
 
   .voice-bar .mini-btn {
     min-height: 36px;
+  }
+}
+
+@media (width <= 640px) {
+  .bot-composer .composer-box > .voice-btn-wrap {
+    order: 4;
+    align-self: center;
+    margin-left: auto;
+  }
+
+  .bot-composer .composer-box > .voice-btn-wrap ~ .send-btn,
+  .bot-composer .composer-box > .voice-btn-wrap ~ .send-btns {
+    margin-left: 0;
+  }
+
+  .bot-composer .composer-box > .voice-btn-wrap > .voice-btn {
+    width: 40px;
+    height: 40px;
   }
 }
