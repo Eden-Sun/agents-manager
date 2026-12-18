@@ -87,6 +87,15 @@ func migrateWith(ctx context.Context, db *sql.DB, path string, base int64, steps
 		}
 		res.To = m.Version
 	}
+	if res.Backup != "" {
+		removed, err := PruneMigrationBackups(path, KeepMigrationBackups)
+		if err != nil {
+			slog.Warn("舊的 schema 升級備份沒刪乾淨，下次升級再試", "error", err)
+		}
+		if len(removed) > 0 {
+			slog.Info("刪掉舊的 schema 升級備份", "removed", removed, "kept", KeepMigrationBackups)
+		}
+	}
 	return res, nil
 }
 
@@ -108,7 +117,36 @@ func backupBeforeMigrate(ctx context.Context, conn *sql.Conn, path string, versi
 	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", backup); err != nil {
 		return "", err
 	}
+	if err := verifyBackup(ctx, conn, backup, version); err != nil {
+		return "", fmt.Errorf("備份 %s 驗證失敗：%w", backup, err)
+	}
 	return backup, nil
+}
+
+func verifyBackup(ctx context.Context, conn *sql.Conn, backup string, version int64) (err error) {
+	if _, err := conn.ExecContext(ctx, "ATTACH DATABASE ? AS migrate_backup", "file:"+backup+"?mode=ro"); err != nil {
+		return err
+	}
+	defer func() {
+		if _, derr := conn.ExecContext(context.WithoutCancel(ctx), "DETACH DATABASE migrate_backup"); derr != nil && err == nil {
+			err = derr
+		}
+	}()
+	var got int64
+	if err := conn.QueryRowContext(ctx, "PRAGMA migrate_backup.user_version").Scan(&got); err != nil {
+		return err
+	}
+	if got != version {
+		return fmt.Errorf("user_version 是 %d，應該是 %d", got, version)
+	}
+	var check string
+	if err := conn.QueryRowContext(ctx, "PRAGMA migrate_backup.quick_check").Scan(&check); err != nil {
+		return err
+	}
+	if check != "ok" {
+		return fmt.Errorf("quick_check：%s", check)
+	}
+	return nil
 }
 
 func applyMigration(ctx context.Context, conn *sql.Conn, m Migration) (err error) {
