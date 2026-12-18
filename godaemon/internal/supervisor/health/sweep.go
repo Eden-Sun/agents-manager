@@ -51,6 +51,9 @@ func Sweep(ctx context.Context, s *db.CoreStore, src ObserveSources, t Threshold
 		emit("supervisor_changed", map[string]any{"incident": inc.ToJSON()})
 	}
 	for _, k := range plan.Resolve {
+		if holdGuardPending(ctx, s, src, k) {
+			continue
+		}
 		inc, err := ResolveIncident(ctx, s, k.Kind, k.Resource, Notifiable(k.Kind, k.Resource, responderConfigured))
 		if err != nil || inc == nil {
 			continue

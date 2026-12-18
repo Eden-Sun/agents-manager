@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/store"
@@ -133,4 +134,25 @@ func observeGuardPending(ctx context.Context, s *db.CoreStore, src ObserveSource
 				"action":  "kill-guard.sh 已即時更新，但這顆 bot 的 CLI 啟動時載入的 hook 設定是舊版（執行中不會重載）；方便時重啟這顆 bot",
 			})})
 	}
+}
+
+func holdGuardPending(ctx context.Context, s *db.CoreStore, src ObserveSources, k Key) bool {
+	if k.Kind != KindRemoteGuardPending || src.GuardReported == nil {
+		return false
+	}
+	host, botID, ok := strings.Cut(k.Resource, "/")
+	if !ok || src.GuardReported(host) {
+		return false
+	}
+	running := false
+	err := s.Read(func(q db.CoreConn) error {
+		r, err := q.QueryContext(ctx, "SELECT 1 FROM runs WHERE bot_id=? AND state='running' LIMIT 1", botID)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		running = r.Next()
+		return r.Err()
+	})
+	return err != nil || running
 }

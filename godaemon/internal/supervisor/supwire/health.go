@@ -27,6 +27,7 @@ type HealthLoop struct {
 	Incidents  *IncidentState
 	Hosts      func(ctx context.Context) ([]health.HostLink, error)
 	Guards     func(ctx context.Context) ([]health.GuardPending, error)
+	Reported   func(host string) bool
 	Thresholds func() health.Thresholds
 	Snapshot   func(ctx context.Context) (map[string]any, error)
 	DataDir    string
@@ -68,6 +69,7 @@ func (h *HealthLoop) sources(ctx context.Context) health.ObserveSources {
 	src := health.ObserveSources{Now: h.Clock.Now(), RoleFault: h.Faults.View}
 	src.Hosts = readOrBlind(ctx, h.Hosts, health.KindHostDisconnected, &src.Blind)
 	src.GuardPending = readOrBlind(ctx, h.Guards, health.KindRemoteGuardPending, &src.Blind)
+	src.GuardReported = h.Reported
 	if h.Incidents != nil {
 		src.ClassifyFailures = h.Incidents.ClassifyFailureCount()
 		src.RemoteShimStale = h.Incidents.RemoteShimStaleSnapshot()

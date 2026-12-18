@@ -81,8 +81,11 @@ func wireSupervisor(c *core) error {
 			DueActionsSnapshot:       c.dueActionsSnapshot,
 			QuotaSnapshot:            c.supervisorQuotaSnapshot,
 		},
-		Hosts:       c.hostLinks,
-		Guards:      c.guardPending,
+		Hosts:  c.hostLinks,
+		Guards: c.guardPending,
+		GuardReported: func(host string) bool {
+			return c.hosts.guards != nil && c.hosts.guards.Reported(host)
+		},
 		Locks:       c.rt.BotLock,
 		FS:          c.rt.LocalFS,
 		Panes:       supwire.LazyPanes{Get: func() ports.RunPaneReader { return c.rt.RunPaneReader }, Mode: c.rt.Mode},

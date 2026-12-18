@@ -61,6 +61,7 @@ type ObserveSources struct {
 	SpoolStuck       map[string]SpoolStuck
 	RemoteShimStale  map[string]string
 	GuardPending     []GuardPending
+	GuardReported    func(host string) bool
 	RoleFault        func(role store.Role) RoleFaultView
 	Blind            []string
 }

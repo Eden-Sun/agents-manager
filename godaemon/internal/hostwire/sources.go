@@ -72,13 +72,24 @@ type HostPending struct {
 }
 
 type GuardPending struct {
-	mu    sync.Mutex
-	hosts map[string][]PendingRestart
+	mu       sync.Mutex
+	hosts    map[string][]PendingRestart
+	reported map[string]bool
+}
+
+func (g *GuardPending) Reported(host string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.reported[host]
 }
 
 func (g *GuardPending) SetHost(host string, pending []PendingRestart) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.reported == nil {
+		g.reported = map[string]bool{}
+	}
+	g.reported[host] = true
 	if len(pending) == 0 {
 		delete(g.hosts, host)
 		return
