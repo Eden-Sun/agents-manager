@@ -15,10 +15,11 @@ import (
 )
 
 type fakeLiveConn struct {
-	mu     sync.Mutex
-	writes []string
-	reads  []string
-	idx    int
+	mu       sync.Mutex
+	writes   []string
+	reads    []string
+	idx      int
+	lastRead func()
 }
 
 func (f *fakeLiveConn) WriteText(_ context.Context, text string) error {
@@ -36,6 +37,9 @@ func (f *fakeLiveConn) ReadText(context.Context) (string, error) {
 	}
 	text := f.reads[f.idx]
 	f.idx++
+	if f.idx == len(f.reads) && f.lastRead != nil {
+		f.lastRead()
+	}
 	return text, nil
 }
 
@@ -276,8 +280,11 @@ func TestStreamLiveAppendsInputTranscriptionSegments(t *testing.T) {
 		`{"serverContent":{"interimInputTranscription":{"text":"第一段。第二"}}}`,
 		`{"serverContent":{"inputTranscription":{"text":"第二段。"},"turnComplete":true}}`,
 	}}
+	chunks := make(chan []byte, 1)
+	chunks <- []byte("x")
+	conn.lastRead = func() { close(chunks) }
 	svc := liveService(conn, &liveSpend{})
-	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, liveChunks([]byte("x")))
+	text, err := svc.StreamLive(context.Background(), "audio/pcm;rate=16000", nil, chunks)
 	if err != nil || text != "第一段。第二段。" {
 		t.Fatalf("text=%q err=%v", text, err)
 	}
