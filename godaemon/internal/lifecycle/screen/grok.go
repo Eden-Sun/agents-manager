@@ -25,7 +25,7 @@ func isGrokNoise(s string) bool {
 		isGrokBanner(s) {
 		return true
 	}
-	if strings.Contains(s, "Ctrl+.:shortcuts") || strings.Contains(s, "Shift+Tab:mode") || strings.Contains(s, "Esc:cancel") {
+	if strings.Contains(s, "Ctrl+.:shortcuts") || strings.Contains(s, "Shift+Tab:mode") || strings.Contains(s, "Esc:cancel") || strings.HasSuffix(strings.TrimSpace(s), "Shortcuts Ctrl+.") {
 		return true
 	}
 	if i := strings.LastIndex(s, "  "); i >= 0 {

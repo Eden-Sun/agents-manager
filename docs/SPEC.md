@@ -6335,6 +6335,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
 
 - herdr 的 grok manifest：blocked 靠 OSC title 含 `Action Required`、`(○) Yes, proceed` 選單、頁尾 `:select │ ctrl+o:yolo │ ctrl+c:cancel`；
   working 靠 OSC 9;4 `4;1;-1`、braille spinner `[stop]`、頁尾 `esc:cancel`；idle 靠 OSC title `grok` / `<session> - grok`、頁尾 `ctrl+.:shortcuts`。
+- grok 1.0.111（Grok Build 2.0）起頁尾預設收合成 `Shortcuts Ctrl+.` 一列；daemon 的回覆擷取把以 `Shortcuts Ctrl+.` 結尾的列當成頁尾雜訊（#2756）。
 
 ### F.4 身份隔離
 `GROK_HOME` 覆寫設定目錄（`config.toml`、`auth.json`、`sessions/`、`hooks/`、`plugins/`、`memory/`），沒有 `GROK_CONFIG_DIR`。其他 env：`XAI_API_KEY`、`GROK_SANDBOX`、`GROK_FOLDER_TRUST=0`。
