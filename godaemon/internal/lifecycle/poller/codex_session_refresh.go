@@ -3,6 +3,7 @@ package poller
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 const (
 	codexObservationBudget = 5 * time.Second
 	CodexIdleBindEvery     = 30 * time.Second
+	CodexIdleBindMax       = 10 * time.Minute
 	codexIdleBindKeep      = 512
 
 	sqlRunHost = "SELECT host, host_generation FROM runs WHERE id = ?"
@@ -68,7 +70,7 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 		return run, false
 	}
 	t := string(turn)
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, &t)
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, &t, nil)
 	reason, basis := "not_proven", "not_proven"
 	switch {
 	case err != nil:
@@ -83,38 +85,117 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	return *fresh, true
 }
 
+type idleBindEntry struct {
+	key    string
+	obs    string
+	logged string
+	next   ports.MonoTime
+	last   ports.MonoTime
+	delay  time.Duration
+	seen   bool
+}
+
 type CodexIdleBinds struct {
 	mu   sync.Mutex
-	last map[string]ports.MonoTime
+	runs map[string]*idleBindEntry
 }
 
 func NewCodexIdleBinds() *CodexIdleBinds {
-	return &CodexIdleBinds{last: map[string]ports.MonoTime{}}
+	return &CodexIdleBinds{runs: map[string]*idleBindEntry{}}
 }
 
-func (b *CodexIdleBinds) due(run string, now ports.MonoTime) bool {
+func idleBindKey(run db.Run) string {
+	var b strings.Builder
+	for _, s := range []*string{run.PaneID, run.HerdrSession, run.TerminalID, run.Host} {
+		if s != nil {
+			b.WriteString(*s)
+		}
+		b.WriteByte('|')
+	}
+	if run.HostGeneration != nil {
+		b.WriteString(strconv.FormatInt(*run.HostGeneration, 10))
+	}
+	return b.String()
+}
+
+func idleBindObservation(a *ports.HerdrAgentInfo) string {
+	if a == nil {
+		return ""
+	}
+	terminal, session := "", "none"
+	if a.TerminalID != nil {
+		terminal = *a.TerminalID
+	}
+	if a.AgentSession != nil {
+		kind := ""
+		if a.AgentSession.Kind != nil {
+			kind = *a.AgentSession.Kind
+		}
+		session = kind + ":" + strconv.FormatBool(strings.TrimSpace(a.AgentSession.Value) != "")
+	}
+	return a.Kind + "|" + a.Status + "|" + a.PaneID + "|" + terminal + "|" + session
+}
+
+func (b *CodexIdleBinds) Forget(run string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	recent := func(at ports.MonoTime) bool { return time.Duration(now-at) < CodexIdleBindEvery }
-	if at, ok := b.last[run]; ok && recent(at) {
+	delete(b.runs, run)
+}
+
+func (b *CodexIdleBinds) due(run, key string, now ports.MonoTime) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.runs[run]
+	if ok && e.key == key && now < e.next {
 		return false
 	}
-	if len(b.last) > codexIdleBindKeep {
-		for id, at := range b.last {
-			if !recent(at) {
-				delete(b.last, id)
+	if !ok || e.key != key {
+		if len(b.runs) > codexIdleBindKeep {
+			for id, old := range b.runs {
+				if time.Duration(now-old.last) >= 2*CodexIdleBindMax {
+					delete(b.runs, id)
+				}
 			}
 		}
+		e = &idleBindEntry{key: key, delay: CodexIdleBindEvery}
+		b.runs[run] = e
 	}
-	b.last[run] = now
+	e.last = now
+	e.next = now + ports.MonoTime(e.delay)
 	return true
 }
 
+func (b *CodexIdleBinds) record(run string, now ports.MonoTime, reason, obs string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e, ok := b.runs[run]
+	if !ok {
+		return true
+	}
+	if reason == "bound" {
+		delete(b.runs, run)
+		return true
+	}
+	state := reason + "|" + obs
+	changed := !e.seen || e.logged != state
+	switch {
+	case !e.seen || obs != e.obs:
+		e.delay = CodexIdleBindEvery
+	default:
+		e.delay = min(e.delay*2, CodexIdleBindMax)
+	}
+	e.seen, e.obs, e.logged = true, obs, state
+	e.last = now
+	e.next = now + ports.MonoTime(e.delay)
+	return changed
+}
+
 func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run) (db.Run, bool) {
-	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") || !b.due(run.ID, clock.MonoNow()) {
+	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") || !b.due(run.ID, idleBindKey(run), clock.MonoNow()) {
 		return run, false
 	}
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil)
+	var obs string
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil, &obs)
 	reason := "not_proven"
 	switch {
 	case err != nil:
@@ -122,14 +203,16 @@ func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock
 	case fresh != nil:
 		reason = "bound"
 	}
-	slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	if b.record(run.ID, clock.MonoNow(), reason, obs) {
+		slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	}
 	if err != nil || fresh == nil {
 		return run, false
 	}
 	return *fresh, true
 }
 
-func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string) (*db.Run, error) {
+func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string, obs *string) (*db.Run, error) {
 	pane, okPane := filled(run.PaneID)
 	session, okSession := filled(run.HerdrSession)
 	terminal, okTerminal := filled(run.TerminalID)
@@ -157,6 +240,9 @@ func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	octx, cancel := context.WithTimeout(ctx, codexObservationBudget)
 	seen, err := client.AgentGet(octx, pane)
 	cancel()
+	if obs != nil {
+		*obs = idleBindObservation(seen)
+	}
 	if err != nil || seen == nil {
 		return nil, nil
 	}

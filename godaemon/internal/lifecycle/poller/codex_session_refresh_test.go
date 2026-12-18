@@ -3,6 +3,8 @@ package poller
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -270,11 +272,12 @@ func TestAnIdleCodexBindSkipsRunsThatAreBoundOrNotLive(t *testing.T) {
 func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 	f := newRefreshFixture(t, false)
 	binds := NewCodexIdleBinds()
-	f.exec("UPDATE runs SET terminal_id='some-other-terminal' WHERE id=?", f.run)
+	session := f.fake.agent.AgentSession
+	f.fake.agent.AgentSession = nil
 	if _, ok := f.idle(binds); ok {
-		t.Fatal("bound with a mismatched terminal")
+		t.Fatal("bound without a session")
 	}
-	f.exec("UPDATE runs SET terminal_id=? WHERE id=?", refreshTerminal, f.run)
+	f.fake.agent.AgentSession = session
 	if _, ok := f.idle(binds); ok || f.native() != nil || f.fake.gets != 1 {
 		t.Fatalf("retried inside the throttle window: %v gets=%d", ok, f.fake.gets)
 	}
@@ -287,21 +290,139 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 	}
 }
 
+func (f *refreshFixture) missUntilDue(binds *CodexIdleBinds, wait time.Duration) {
+	f.t.Helper()
+	before := f.fake.gets
+	f.clock.Advance(wait - time.Nanosecond)
+	f.idle(binds)
+	if f.fake.gets != before {
+		f.t.Fatalf("attempted %v early", time.Nanosecond)
+	}
+	f.clock.Advance(time.Nanosecond)
+	f.idle(binds)
+	if f.fake.gets != before+1 {
+		f.t.Fatalf("not attempted after %v", wait)
+	}
+}
+
+func TestAnIdleCodexBindBacksOffDoublingUpToTheCap(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	f.idle(binds)
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, CodexIdleBindMax, CodexIdleBindMax, CodexIdleBindMax} {
+		f.missUntilDue(binds, wait)
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsWhenTheAgentInfoChanges(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	session := f.fake.agent.AgentSession
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	f.idle(binds)
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute} {
+		f.missUntilDue(binds, wait)
+	}
+	f.fake.agent.Status = "working"
+	f.missUntilDue(binds, 4*time.Minute)
+	f.missUntilDue(binds, CodexIdleBindEvery)
+	f.missUntilDue(binds, time.Minute)
+	f.fake.agent.AgentSession = session
+	f.clock.Advance(2 * time.Minute)
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound once a session appeared")
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsWhenTheRunTargetChangesOrATurnStarts(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	f.idle(binds)
+	f.missUntilDue(binds, CodexIdleBindEvery)
+	f.missUntilDue(binds, time.Minute)
+	gets := f.fake.gets
+	binds.Forget(f.run)
+	f.idle(binds)
+	if f.fake.gets != gets+1 {
+		t.Fatal("not retried right after a turn started")
+	}
+	f.missUntilDue(binds, CodexIdleBindEvery)
+	gets = f.fake.gets
+	f.exec("UPDATE runs SET herdr_session='another-session' WHERE id=?", f.run)
+	f.idle(binds)
+	if f.fake.gets != gets+1 {
+		t.Fatal("not retried right after the pane identity changed")
+	}
+}
+
+type recordedLogs struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (r *recordedLogs) Enabled(context.Context, slog.Level) bool { return true }
+func (r *recordedLogs) WithAttrs([]slog.Attr) slog.Handler       { return r }
+func (r *recordedLogs) WithGroup(string) slog.Handler            { return r }
+func (r *recordedLogs) Handle(_ context.Context, rec slog.Record) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.lines = append(r.lines, rec.Message)
+	return nil
+}
+
+func TestAnIdleCodexBindLogsTheFirstMissAndOnlyStateChanges(t *testing.T) {
+	logs := &recordedLogs{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(logs))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	f := newRefreshFixture(t, false)
+	session := f.fake.agent.AgentSession
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	count := func() int {
+		logs.mu.Lock()
+		defer logs.mu.Unlock()
+		return len(logs.lines)
+	}
+	f.idle(binds)
+	if count() != 1 {
+		t.Fatalf("first miss logged %d lines", count())
+	}
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		f.missUntilDue(binds, wait)
+	}
+	if count() != 1 {
+		t.Fatalf("repeated misses logged %d lines", count())
+	}
+	f.fake.agent.Status = "working"
+	f.missUntilDue(binds, 8*time.Minute)
+	if count() != 2 {
+		t.Fatalf("state change logged %d lines", count())
+	}
+	f.fake.agent.AgentSession = session
+	f.clock.Advance(CodexIdleBindEvery)
+	if _, ok := f.idle(binds); !ok || count() != 3 {
+		t.Fatalf("bound=%v lines=%d", ok, count())
+	}
+}
+
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
 	for range codexIdleBindKeep + 1 {
-		if !binds.due(db.NewULID(), 0) {
+		if !binds.due(db.NewULID(), "k", 0) {
 			t.Fatal("first attempt throttled")
 		}
 	}
-	later := ports.MonoTime(CodexIdleBindEvery)
-	if !binds.due("fresh", later) {
+	later := ports.MonoTime(2 * CodexIdleBindMax)
+	if !binds.due("fresh", "k", later) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	if len(binds.runs) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.runs))
 	}
-	if binds.due("fresh", later+1) {
+	if binds.due("fresh", "k", later+1) {
 		t.Fatal("fresh run not throttled")
 	}
 }
