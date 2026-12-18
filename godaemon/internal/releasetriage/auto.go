@@ -119,6 +119,21 @@ func fenced(label, body string) string {
 	return fence + label + "\n" + body + "\n" + fence
 }
 
+const binaryDiffUnavailable = "binary diff unavailable: "
+
+func BinaryDiffUnavailable(reason string) *string {
+	s := binaryDiffUnavailable + reason
+	return &s
+}
+
+func usableBinaryDiff(d *string) bool {
+	if d == nil {
+		return false
+	}
+	t := strings.TrimSpace(*d)
+	return t != "" && !strings.HasPrefix(t, binaryDiffUnavailable)
+}
+
 func BuildPrompt(kind, version string, entries []triageledger.Entry, recent []string, binaryDiff *string) string {
 	judged := []any{}
 	for _, e := range entries {
@@ -145,7 +160,9 @@ func BuildPrompt(kind, version string, entries []triageledger.Entry, recent []st
 		out.WriteString("\n" + fenced("text", strings.Join(recent, "\n")) + "\n")
 	}
 	if binaryDiff != nil {
-		if diff := strings.TrimSpace(*binaryDiff); diff != "" {
+		if reason, ok := strings.CutPrefix(strings.TrimSpace(*binaryDiff), binaryDiffUnavailable); ok {
+			out.WriteString("\nClaude binary diff：不可用（" + reason + "）。本次分析沒有差集，不要推測其內容。\n")
+		} else if diff := strings.TrimSpace(*binaryDiff); diff != "" {
 			out.WriteString("\nClaude binary diff（舊版→新版的 --help／設定欄位／環境變數差集，由 daemon 的固定程式產生）：\n\n" + fenced("text", diff) + "\n")
 		}
 	}
@@ -278,7 +295,7 @@ func (s *Service) RunAutoWithRetry(ctx context.Context, kind string, versions []
 		text := NoticeText(kind, run.model, handled, run.binaryNotes)
 		notice = map[string]any{"event_key": s.pushNotice(ctx, kind, to, text, run.model, handled), "to": to, "text": text}
 	}
-	binaryUsed := binaryDiff != nil && strings.TrimSpace(*binaryDiff) != "" && len(results) > 0 && results[len(results)-1].handled()
+	binaryUsed := usableBinaryDiff(binaryDiff) && len(results) > 0 && results[len(results)-1].handled()
 	return map[string]any{"kind": kind, "results": rendered, "notice": notice, "binary_used": binaryUsed}, nil
 }
 

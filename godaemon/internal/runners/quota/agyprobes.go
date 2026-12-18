@@ -152,13 +152,17 @@ func (p *AgyProbes) PaneProbe(ctx context.Context, host string, fence ports.Host
 }
 
 func (p *AgyProbes) LocalKick(ctx context.Context, exe string, env map[string]string, model *string) error {
-	fence := ports.HostFence{HostID: hosts.LocalHost}
-	if p.Fences != nil {
-		if f, err := p.Fences.Fence(ctx, hosts.LocalHost); err == nil && f != nil {
-			fence = *f
-		}
+	if p.Fences == nil {
+		return kickFail(quotaagy.Other("fence_unavailable", "local host fence not wired"))
 	}
-	run, err := p.shLocalCapture(ctx, fence, quotaagy.KickScriptWithEnv(&exe, env, model), KickTimeout)
+	f, err := p.Fences.Fence(ctx, hosts.LocalHost)
+	if err != nil {
+		return kickFail(quotaagy.Other("fence_unavailable", "local host fence unavailable: "+err.Error()))
+	}
+	if f == nil {
+		return kickFail(quotaagy.Other("fence_unavailable", "local host is not connected"))
+	}
+	run, err := p.shLocalCapture(ctx, *f, quotaagy.KickScriptWithEnv(&exe, env, model), KickTimeout)
 	if err != nil {
 		return kickFail(quotaagy.Other("timeout", err.Error()))
 	}

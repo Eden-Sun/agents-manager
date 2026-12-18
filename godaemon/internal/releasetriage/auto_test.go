@@ -701,3 +701,18 @@ func TestS8TokenAndTimeoutBudgetGrowWithEntriesAndAreCapped(t *testing.T) {
 		t.Fatalf("budget for 10000 entries = (%d, %d), want both capped (48000, 900000)", tok, ms)
 	}
 }
+
+func TestAnUnavailableBinaryDiffIsSaidSoInThePromptAndIsNotCountedAsUsed(t *testing.T) {
+	unavailable := BinaryDiffUnavailable("local host is not connected")
+	prompt := BuildPrompt("claude", "9.9.9", nil, nil, unavailable)
+	if !strings.Contains(prompt, "不可用（local host is not connected）") || strings.Contains(prompt, binaryDiffUnavailable) {
+		t.Fatal(prompt)
+	}
+	if usableBinaryDiff(unavailable) {
+		t.Fatal("an unavailable diff must not count as used")
+	}
+	diff := "NEW ENV\n['CLAUDE_X']"
+	if !usableBinaryDiff(&diff) {
+		t.Fatal("a real diff must count as used")
+	}
+}

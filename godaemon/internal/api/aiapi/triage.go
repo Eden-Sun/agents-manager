@@ -2,6 +2,7 @@ package aiapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -113,10 +114,8 @@ func (v *Review) startTriage(ctx context.Context, kind, to string, found changel
 
 func (t *Triage) run(ctx context.Context, kind, target string, jobs []triageJob, diff *releasetriage.BinaryDiff) {
 	var report *string
-	if diff != nil && t.Fence != nil && slices.ContainsFunc(jobs, func(j triageJob) bool { return !j.publishOnly }) {
-		if fence, err := t.Fence(ctx); err == nil {
-			report = diff.Run(ctx, t.Exec, fence)
-		}
+	if diff != nil && slices.ContainsFunc(jobs, func(j triageJob) bool { return !j.publishOnly }) {
+		report = t.binaryReport(ctx, kind, target, diff)
 	}
 	for _, job := range jobs {
 		if ctx.Err() != nil {
@@ -137,4 +136,19 @@ func (t *Triage) run(ctx context.Context, kind, target string, jobs []triageJob,
 		}
 	}
 	t.Service.Emit("supervisor_changed", map[string]any{"release_triage": kind})
+}
+
+func (t *Triage) binaryReport(ctx context.Context, kind, target string, diff *releasetriage.BinaryDiff) *string {
+	var fence ports.HostFence
+	var err error
+	if t.Fence == nil {
+		err = errors.New("local host fence not wired")
+	} else {
+		fence, err = t.Fence(ctx)
+	}
+	if err != nil {
+		slog.Warn("update triage binary diff unavailable", "kind", kind, "target", target, "error", err)
+		return releasetriage.BinaryDiffUnavailable(err.Error())
+	}
+	return diff.Run(ctx, t.Exec, fence)
 }
