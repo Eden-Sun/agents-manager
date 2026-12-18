@@ -21,7 +21,7 @@ func TestRoleTextsPinned(t *testing.T) {
 	pinText(t, "deputyManagerText", deputyManagerText, "6f1af4ee37e059a01d02fd5e89eecbdec3c9e5baa00b2a30815ec9474f66d048")
 	pinText(t, "deputySelfText", deputySelfText, "edf42d2bc5429327f5bc5a3ded931127a032c5c5f68fc8427cc95598cfde00b1")
 	pinText(t, "specialistFormat", specialistFormat, "b48ef2bab9a3b7583c99daa2c1770f52feba35556e7dc4a4a585e62a9fc5dfad")
-	pinText(t, "expertRoleFormat", expertRoleFormat, "3fd6e512649392ae8c7c336d989552b18dd061927a7ef036392aa2b4fda37899")
+	pinText(t, "expertRoleFormat", expertRoleFormat, "b7bb9a033374894fc7077b7b742436170b46ccdffa7be5def3e9b85813584066")
 }
 
 func TestRemoteScriptsPinned(t *testing.T) {

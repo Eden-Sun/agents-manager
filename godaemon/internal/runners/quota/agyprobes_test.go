@@ -244,3 +244,23 @@ func TestAgyModelsOnAPaneAreReadFromTheScreenAndASignInWallIsAnEmptyList(t *test
 		t.Fatal(err)
 	}
 }
+
+type brokenFences struct{ *agyFences }
+
+func (brokenFences) Fence(context.Context, ports.HostID) (*ports.HostFence, error) {
+	return nil, errors.New("authority down")
+}
+
+func TestALocalKickWithoutAUsableLocalFenceFailsBeforeAnythingRuns(t *testing.T) {
+	var pf ProbeFail
+	p, exec, _, _ := agyEnv("")
+	p.Fences = nil
+	if err := p.LocalKick(context.Background(), "/opt/agy", nil, nil); !errors.As(err, &pf) || pf.Reason != "fence_unavailable" || len(exec.cmds) != 0 {
+		t.Fatal(err, exec.cmds)
+	}
+	p, exec, _, _ = agyEnv("")
+	p.Fences = brokenFences{&agyFences{current: true}}
+	if err := p.LocalKick(context.Background(), "/opt/agy", nil, nil); !errors.As(err, &pf) || pf.Reason != "fence_unavailable" || !strings.Contains(pf.Message, "authority down") || len(exec.cmds) != 0 {
+		t.Fatal(err, exec.cmds)
+	}
+}
