@@ -461,8 +461,9 @@ type apiRelayCluster struct {
 }
 
 var (
-	_ apicore.ClusterSource = (*apiRelayCluster)(nil)
-	_ relay.ClusterClaimer  = (*apiRelayCluster)(nil)
+	_ apicore.ClusterSource      = (*apiRelayCluster)(nil)
+	_ apicore.AgyClaudeFallbacks = (*apiRelayCluster)(nil)
+	_ relay.ClusterClaimer       = (*apiRelayCluster)(nil)
 )
 
 func (a *apiRelayCluster) RouteGap(string) string {
@@ -505,4 +506,11 @@ func (a *apiRelayCluster) ClaimTarget(ctx context.Context, requestID, to, cluste
 		return nil, err
 	}
 	return a.deps.ClaimTarget(ctx, requestID, to, cluster)
+}
+
+func (a *apiRelayCluster) AgyClaudeFallback(ctx context.Context, targetID string) (*expertcluster.ClaudeFallback, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.deps.AgyClaudeFallback(ctx, targetID)
 }

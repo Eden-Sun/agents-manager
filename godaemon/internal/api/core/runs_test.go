@@ -77,29 +77,30 @@ func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type fakes struct {
-	calls     []string
-	err       error
-	stopped   bool
-	withdrawn start.WithdrawnPrompt
-	abort     stop.AbortResult
-	out       ports.PromptOut
-	relays    []prompt.RelaySrc
-	tz        string
-	agentsErr error
-	recheck   RecheckResult
-	clusters  []expertcluster.Cluster
-	scope     *expertcluster.Scope
-	reconcile func()
-	followups map[string]map[string]any
-	followed  []string
-	start     func(bot string) error
-	intercept map[string]any
-	idle      bool
-	claim     *string
-	capHit    bool
-	apiStart  *string
-	apiOut    ports.PromptOut
-	apiErr    error
+	agyFallback map[string]*expertcluster.ClaudeFallback
+	calls       []string
+	err         error
+	stopped     bool
+	withdrawn   start.WithdrawnPrompt
+	abort       stop.AbortResult
+	out         ports.PromptOut
+	relays      []prompt.RelaySrc
+	tz          string
+	agentsErr   error
+	recheck     RecheckResult
+	clusters    []expertcluster.Cluster
+	scope       *expertcluster.Scope
+	reconcile   func()
+	followups   map[string]map[string]any
+	followed    []string
+	start       func(bot string) error
+	intercept   map[string]any
+	idle        bool
+	claim       *string
+	capHit      bool
+	apiStart    *string
+	apiOut      ports.PromptOut
+	apiErr      error
 }
 
 func (f *fakes) Intercept(_ context.Context, in responder.Incoming) (map[string]any, error) {
@@ -157,6 +158,10 @@ func (f *fakes) SenderScope(context.Context, db.Bot) (*expertcluster.Scope, erro
 func (f *fakes) ProjectClusters(context.Context, string) ([]expertcluster.Cluster, error) {
 	return f.clusters, nil
 }
+func (f *fakes) AgyClaudeFallback(_ context.Context, id string) (*expertcluster.ClaudeFallback, error) {
+	return f.agyFallback[id], nil
+}
+
 func (f *fakes) ProjectExecutors(context.Context, string) ([]expertcluster.Member, error) {
 	var out []expertcluster.Member
 	for _, c := range f.clusters {
