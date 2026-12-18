@@ -20,7 +20,7 @@ import {
 } from '../lib/outboxList'
 import { isHtmlFile } from '../lib/htmlPreview'
 import { clearOutboxPreviews, forgetOutboxPreview } from '../lib/outboxPreviewCache'
-import { forgetOutboxShare } from '../lib/outboxShare'
+import { forgetOutboxShare, pruneOutboxShares } from '../lib/outboxShare'
 import { forgetAttachmentPreview } from '../lib/attachmentLoad'
 import { useStore } from '../store/store'
 
@@ -62,6 +62,10 @@ export function useOutboxFiles() {
   }
 
   useEffect(() => () => clearOutboxPreviews(), [botId])
+
+  useEffect(() => {
+    pruneOutboxShares(new Set(files.map((row) => row.key)))
+  }, [files])
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)

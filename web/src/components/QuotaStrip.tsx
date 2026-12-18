@@ -811,6 +811,16 @@ function Gauge({
                   <span key={poolLabel} className={`quota-mobile-pool pool-${poolLabel.toLowerCase()}`}>
                     <span className="quota-mobile-pool-head">
                       <span className="quota-mobile-pool-name">{poolLabel}</span>
+                      {pl.week ? (
+                        <span
+                          className="quota-pool-scale quota-pool-week-scale"
+                          role="img"
+                          title={t('週窗（7d）的時間刻度：{scale}，不是旁邊的百分比', { scale: weekScaleLabel(pl.week.window.resets_at, now) })}
+                          aria-label={t('週窗（7d）的時間刻度：{scale}', { scale: weekScaleLabel(pl.week.window.resets_at, now) })}
+                        >
+                          {weekScaleLabel(pl.week.window.resets_at, now)}
+                        </span>
+                      ) : null}
                       {poolLabel === 'G' ? (
                         <span className="quota-agy-head">
                           <span aria-hidden="true" className="quota-kind-icon">
@@ -821,7 +831,6 @@ function Gauge({
                       ) : null}
                     </span>
                     <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>
-                      {pl.week ? <span className="quota-pool-scale">{weekScaleLabel(pl.week.window.resets_at, now)}</span> : null}
                       {fmtPct(bindP ? bindP.pct : pl.pct, hit)}%
                     </span>
                     <span

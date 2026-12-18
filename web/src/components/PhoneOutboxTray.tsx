@@ -11,7 +11,7 @@ import {
   type OutboxRow,
 } from '../lib/outboxList'
 import { blobForOutboxRow } from '../lib/outboxPreviewCache'
-import { openOutboxTicket, outboxShareStatus, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
+import { MAX_SHARE_BYTES, openOutboxTicket, outboxShareStatus, prefetchableOutboxShare, prepareOutboxShare, shareFailureText, shareOutboxFileNow } from '../lib/outboxShare'
 import { useStore } from '../store/store'
 import type { Picture } from './ImageViewer'
 import { ImageViewerDeferred } from './deferred'
@@ -291,6 +291,7 @@ function OutboxShareButton({ botId, file, disabled }: { botId: string; file: Out
   const [, refresh] = useReducer((n: number) => n + 1, 0)
   const status = outboxShareStatus(file)
   const preparing = status.state === 'preparing'
+  const wantPrefetch = preparing || (status.state === 'idle' && prefetchableOutboxShare(file))
   useEffect(() => {
     if (visible) return
     const el = holder.current
@@ -305,22 +306,30 @@ function OutboxShareButton({ botId, file, disabled }: { botId: string; file: Out
     return () => io.disconnect()
   }, [visible])
   useEffect(() => {
-    if (!visible || !preparing) return
+    if (!visible || !wantPrefetch) return
     let alive = true
     const done = () => {
       if (alive) refresh()
     }
-    void prepareOutboxShare(botId, file).then(done, done)
+    const pending = prepareOutboxShare(botId, file)
+    refresh()
+    void pending.then(done, done)
     return () => {
       alive = false
     }
-  }, [botId, file, visible, preparing])
+  }, [botId, file, visible, wantPrefetch])
   const onShare = () => {
     const now = outboxShareStatus(file)
     if (now.state === 'preparing') return
-    shareOutboxFileNow(now.state === 'ready' ? now.file : null, () => openOutboxTicket(botId, file)).catch((e) =>
-      notify('error', shareFailureText(file.name, e)),
-    )
+    const failed = (e: unknown) => notify('error', shareFailureText(file.name, e))
+    if (now.state === 'ready') {
+      shareOutboxFileNow(now.file, () => openOutboxTicket(botId, file)).catch(failed)
+      return
+    }
+    void prepareOutboxShare(botId, file).then(() => refresh(), () => refresh())
+    refresh()
+    if (now.state === 'idle' && file.size <= MAX_SHARE_BYTES) return
+    openOutboxTicket(botId, file).catch(failed)
   }
   return (
     <button

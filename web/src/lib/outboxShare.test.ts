@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { setupDom, teardownDom } from '../testing/domHarness'
-import { clearOutboxShares, forgetOutboxShare, MAX_SHARE_BYTES, openOutboxTicket, outboxShareStatus, PopupBlockedError, prepareOutboxShare, primeOutboxShare, shareFailureText, shareOutboxFileNow } from './outboxShare'
+import { clearOutboxShares, forgetOutboxShare, MAX_SHARE_BYTES, openOutboxTicket, outboxShareStatus, PopupBlockedError, prefetchableOutboxShare, prepareOutboxShare, pruneOutboxShares, primeOutboxShare, PREFETCH_MAX_BYTES, shareFailureText, shareOutboxFileNow } from './outboxShare'
 import { mergeOutboxFiles, type OutboxRow } from './outboxList'
 import { shareOrSave } from '../share/shareImage'
 import type { OutboxFile } from '../api'
@@ -110,7 +110,7 @@ test('canShare 回 false：不呼叫 share，直接走 fallback（附件 ticket�
   assert.equal(fallbacks, 1)
 })
 
-test('share 非同步拒絕 NotAllowedError：走 fallback', async () => {
+test('share 非同步拒絕 NotAllowedError：不開彈出視窗，改存檔', async () => {
   installShare()
   shareImpl = async () => {
     throw new DOMException('no activation', 'NotAllowedError')
@@ -118,11 +118,13 @@ test('share 非同步拒絕 NotAllowedError：走 fallback', async () => {
   const r = row('a.pdf')
   await prepareOutboxShare('a', r)
   const st = outboxShareStatus(r)
+  const created = seq
   let fallbacks = 0
   await shareOutboxFileNow(st.state === 'ready' ? st.file : null, async () => {
     fallbacks++
   })
-  assert.equal(fallbacks, 1)
+  assert.equal(fallbacks, 0)
+  assert.equal(seq, created + 1, '存檔走 saveBlob（建立一次 object URL）')
 })
 
 test('share 同步丟出 NotAllowedError：走 fallback', async () => {
@@ -182,11 +184,49 @@ test('超過 100 MB 不下載，直接 fallback', async () => {
   assert.equal(shared.length, 0)
 })
 
-test('下載失敗：狀態是 fallback，不卡在準備中', async () => {
+test('下載失敗：狀態是 fallback，不卡在準備中；下一次準備會重試', async () => {
   fileFails = true
   const r = row('a.pdf')
   assert.equal(await prepareOutboxShare('a', r), null)
   assert.equal(outboxShareStatus(r).state, 'fallback')
+  fileFails = false
+  const again = await prepareOutboxShare('a', r)
+  assert.equal(again?.name, 'a.pdf')
+  assert.equal(outboxShareStatus(r).state, 'ready')
+  assert.equal(fileGets, 2)
+})
+
+test('只預抓 20 MB 以下的檔案；較大的等第一次點擊才準備', async () => {
+  assert.equal(prefetchableOutboxShare(row('a.pdf', { size: PREFETCH_MAX_BYTES })), true)
+  assert.equal(prefetchableOutboxShare(row('b.mov', { size: PREFETCH_MAX_BYTES + 1 })), false)
+  const big = row('b.mov', { size: PREFETCH_MAX_BYTES + 1 })
+  assert.equal(outboxShareStatus(big).state, 'idle')
+  assert.equal(fileGets, 0)
+  await prepareOutboxShare('a', big)
+  assert.equal(fileGets, 1)
+})
+
+test('列表更新後移除已不在清單裡的檔案快取，留下的檔案不變', async () => {
+  const keep = row('keep.pdf')
+  const gone = row('gone.pdf')
+  await prepareOutboxShare('a', keep)
+  await prepareOutboxShare('a', gone)
+  pruneOutboxShares(new Set([keep.key]))
+  assert.equal(outboxShareStatus(keep).state, 'ready')
+  assert.equal(outboxShareStatus(gone).state, 'idle')
+})
+
+test('快取上限 150 MB：超過時淘汰最久沒用的 ready 檔案，淘汰後降為 fallback', () => {
+  const a = row('a.bin', { size: 60 * 1024 * 1024 })
+  const b = row('b.bin', { size: 60 * 1024 * 1024 })
+  const c = row('c.bin', { size: 60 * 1024 * 1024 })
+  primeOutboxShare(a, new Blob(['1']), 'a.bin')
+  primeOutboxShare(b, new Blob(['2']), 'b.bin')
+  assert.equal(outboxShareStatus(a).state, 'ready')
+  primeOutboxShare(c, new Blob(['3']), 'c.bin')
+  assert.equal(outboxShareStatus(b).state, 'fallback')
+  assert.equal(outboxShareStatus(a).state, 'ready')
+  assert.equal(outboxShareStatus(c).state, 'ready')
 })
 
 test('MIME 依副檔名：Blob 沒帶型別或是 octet-stream 時照副檔名給', async () => {
@@ -240,7 +280,7 @@ test('刪除後 forgetOutboxShare 清掉，下次重新準備', async () => {
   const r = row('a.pdf')
   await prepareOutboxShare('a', r)
   forgetOutboxShare('a', 'a.pdf')
-  assert.equal(outboxShareStatus(r).state, 'preparing')
+  assert.equal(outboxShareStatus(r).state, 'idle')
 })
 
 test('彈出視窗被擋：openOutboxTicket 丟 PopupBlockedError，提示請再按一次', async () => {

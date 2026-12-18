@@ -549,13 +549,14 @@ shell 面板本來只有「打一行、Enter 送出」：TUI（`top`、`vim`、�
   - Git 彈窗拿掉 outbox，標題與 `aria-label` 回到「Git / 專案資訊」，入口只有一個。桌面右側欄托盤不變。
 - **outbox 分享：準備好的檔案走 Web Share 為主路，attachment ticket 為備援（使用者 2026-12-17 裁示，取代同日稍早「一律 ticket」的決定）**：
   - 起因：舊版點了才開始抓檔，等網路回來時 iOS 的使用者手勢已經用掉，`navigator.share` 丟 `NotAllowedError`，`shareOrSave` 悄悄改存檔；看起來就是「LINE 收不到檔案」。「LINE 不接受 `navigator.share` 的檔案」這句沒有測試依據，不再當成前提。
-  - 主路：托盤與影片檢視器在檔案出現或列進可視範圍時先抓好（`prepareOutboxShare`，同一版本只抓一次，mtime 或大小變了才重抓，最多兩個同時抓；超過 100 MB 不抓）。按鈕顯示「準備中…」直到檔案好，之後是「分享」；點下去的同一個同步呼叫就是 `navigator.share({ files })`，只帶 `files`，前面不能有 `await`，準備完成也不會自動分享。
-  - 備援（明確的 fallback，不是靜默）：`canShare` 為 false、`NotAllowedError`、超過 100 MB 或準備失敗，都改走 attachment ticket（`/api/outbox-ticket/{ticket}/{name}`，`inline=false`）。一般瀏覽器同步開空白分頁、取得 ticket 後導過去；iOS standalone PWA 用 `x-safari-https://` 交給真 Safari。`AbortError`（使用者取消）什麼都不做。
+  - 主路：托盤與影片檢視器在檔案出現或列進可視範圍時先抓好（`prepareOutboxShare`，同一版本只抓一次，mtime 或大小變了才重抓，最多兩個同時抓）。預抓只限 20 MB 以下；更大的檔案等第一次點「分享」才開始準備（按鈕「準備中…」，準備完再點一次分享）。超過 100 MB 不抓。快取有界：列表更新時移除已不在清單裡的檔案，ready 的檔案總計上限 150 MB、超過時淘汰最久沒用的（淘汰或失敗後狀態降為備援，下一次點擊重新準備）。按鈕顯示「準備中…」直到檔案好，之後是「分享」；點下去的同一個同步呼叫就是 `navigator.share({ files })`，只帶 `files`，前面不能有 `await`，準備完成也不會自動分享。
+  - 備援（明確的 fallback，不是靜默）：`canShare` 為 false、點擊當下同步丟 `NotAllowedError`、超過 100 MB 或準備失敗，都改走 attachment ticket（`/api/outbox-ticket/{ticket}/{name}`，`inline=false`）。一般瀏覽器同步開空白分頁、取得 ticket 後導過去；iOS standalone PWA 用 `x-safari-https://` 交給真 Safari。準備失敗的那一次點擊同時開 ticket 並重試準備，下一次點擊就能分享。`navigator.share` 的 promise 非同步拒絕 `NotAllowedError` 時改存檔（不開彈出視窗：已離開使用者手勢，瀏覽器一定擋）。`AbortError`（使用者取消）什麼都不做。
   - 伺服器只在 MIME 白名單內的檔案才會回 `inline`；xlsx、docx、zip、html 等一律 attachment，html 永不 inline。PDF 預覽仍用 `inline=true`，圖片與影片的 in-app 檢視器不變。
   - MIME 依副檔名正規化（`normalizeShareMime`），伺服器給 `application/octet-stream` 或空白時照副檔名。
   - 桌面（fine pointer）沒有 `navigator.share` 時也走同一個備援（新分頁下載），不再用 blob 存檔。
   - **待真機確認**：LINE 對每一種格式（PDF、xlsx、docx、pptx、csv、zip、jpg、png、heic、mp4、mov）接不接 `navigator.share` 的檔案；iOS 上按「分享」後系統選單出現的時機；準備中時換 bot 或關閉檢視器的行為。這些只能在真 iPhone 上驗，桌面 DOM 測試與 agent-browser 都證明不了。
   - 托盤與影片檢視器共用 `web/src/lib/outboxShare.ts`；`shareOrSave`（聊天圖片的分享／存到手機）回 `failed`（不再靜默存檔），由呼叫端決定備援。
+- **手機池卡的週窗刻度標在池名旁（2026-12-18，Fable review #7）**：`7d`／`3d`／`1d` 是週窗的時間刻度，不是旁邊那個百分比（百分比可能是 5h）。刻度移到池名（`G`／`C`）同一列，文字不變，帶 `title` 與 `aria-label`「週窗（7d）的時間刻度：…」；百分比那一格只剩數字。
 - **桌機 GitHub 收合**：對話上方以 GitHub 按鈕開啟 Git 與 issue 彈窗；context 與帳號等狀態仍留在原處。手機維持原有的 Git／專案資訊彈窗（檔案已移到對話下方，見上一條）。
 
 ### 手機的帳號警告（#930）
@@ -632,7 +633,7 @@ shell 面板本來只有「打一行、Enter 送出」：TUI（`top`、`vim`、�
   - grok／shell 不畫。
   - 成功 `send_now: "steered"` 顯示「已插入進行中的回合」；bot 閒著時被閘門拒絕（200 帶 `send_now_*`）依 kind 講原因，**不再一律說「claude 還沒有 send-now 鍵」**。
 
-- **補充能帶附件（2026-12-17，feat/web-supplement-attachments）**：bot 能插進去（claude 跑 2.1.281 以上，或 send_now 已支援的 codex）時，「補充」改走 `sendPrompt(send_now:true)`，附件 id 綁在這則補充上（與「插隊」同一條路，`steered` 後清空輸入框與附件）；不能插進去時維持 `/text` 純文字補充，附件在輸入框時「補充」停用，標題「這顆 bot 的補充不支援附件，請等這輪結束再送」。
+- **補充能帶附件（2026-12-17，feat/web-supplement-attachments）**：bot 能插進去（claude 跑 2.1.281 以上，或 send_now 已支援的 codex）**且輸入框有附件**時，「補充」改走 `sendPrompt(send_now:true)`，附件 id 綁在這則補充上（與「插隊」同一條路，`steered` 後清空輸入框與附件）；純文字的「補充」維持原本的 `/text` 併排輸入（不搶先打斷目前那一步）。不能插進去而附件在輸入框時「補充」停用，標題「這顆 bot 的補充不支援附件，請等這輪結束再送」。手機的「補充」鈕在回合執行中、有字或有附件就出現，可插入的 codex 也顯示（2026-12-18）。
 - **預設仍是排隊**：送出鍵不變（`排隊送出`），插隊是次要動作，要多按一顆才會打斷別人的回合。
 - **只顯示支援的操作**（2026-10-13，#1672）：daemon 在 run 的 `send_now_supported` 回傳與送出時相同的閘門結果；只有 `true` 才畫插隊／插入。舊版、版本未知、旗標關與舊 daemon 未帶欄位時隱藏，避免按下才知道不支援。Codex 旗標開且執行版本達 0.159.0 仍顯示「插入」；Claude 達 2.1.275 顯示「插隊」。送出時 daemon 仍再確認，狀態變動造成的拒絕原樣顯示。
 - **手機也要有插隊**：把插隊藏在手機外更糟，使用者本來就常從手機插話（`docs/screenshots/send-now/`）。

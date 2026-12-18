@@ -1,16 +1,28 @@
-import { normalizeShareMime } from '../share/shareImage'
+import { normalizeShareMime, saveBlob } from '../share/shareImage'
 import { loadOutboxBlob, loadOutboxTicketUrl } from './outboxFileBlob'
 import { createLimiter } from './outboxPreviewCache'
 import { downloadFailure, isStandalonePwa, openExternalInSafari, outboxFileKey, type OutboxRow } from './outboxList'
 import { t } from './i18n'
 
 export const MAX_SHARE_BYTES = 100 * 1024 * 1024
+export const PREFETCH_MAX_BYTES = 20 * 1024 * 1024
+export const SHARE_CACHE_BYTES = 150 * 1024 * 1024
 
 const loadLimited = createLimiter(2)
 
-export type OutboxShareStatus = { state: 'preparing' } | { state: 'ready'; file: File } | { state: 'fallback' }
+export type OutboxShareStatus =
+  | { state: 'idle' }
+  | { state: 'preparing' }
+  | { state: 'ready'; file: File }
+  | { state: 'fallback' }
 
-type Entry = { stamp: string; status: 'pending' | 'ready' | 'fallback'; file: File | null; promise: Promise<File | null> }
+type Entry = {
+  stamp: string
+  bytes: number
+  status: 'pending' | 'ready' | 'fallback'
+  file: File | null
+  promise: Promise<File | null>
+}
 
 const entries = new Map<string, Entry>()
 
@@ -20,23 +32,51 @@ function stampOf(row: OutboxRow): string {
   return `${row.modified}:${row.size}`
 }
 
+function touch(key: string, entry: Entry) {
+  entries.delete(key)
+  entries.set(key, entry)
+}
+
+function enforceCap() {
+  let total = 0
+  for (const e of entries.values()) if (e.status === 'ready') total += e.bytes
+  for (const e of entries.values()) {
+    if (total <= SHARE_CACHE_BYTES) return
+    if (e.status !== 'ready') continue
+    total -= e.bytes
+    e.status = 'fallback'
+    e.file = null
+  }
+}
+
+export function prefetchableOutboxShare(row: OutboxRow): boolean {
+  return row.size <= PREFETCH_MAX_BYTES
+}
+
+export function pruneOutboxShares(keep: ReadonlySet<string>) {
+  for (const key of [...entries.keys()]) if (!keep.has(key)) entries.delete(key)
+}
+
 export function prepareOutboxShare(botId: string, row: OutboxRow): Promise<File | null> {
   const key = row.key
   const stamp = stampOf(row)
   const hit = entries.get(key)
-  if (hit && hit.stamp === stamp) return hit.promise
-  const entry: Entry = { stamp, status: 'pending', file: null, promise: Promise.resolve(null) }
-  entries.set(key, entry)
+  if (hit && hit.stamp === stamp && hit.status !== 'fallback') {
+    touch(key, hit)
+    return hit.promise
+  }
+  const entry: Entry = { stamp, bytes: row.size, status: 'pending', file: null, promise: Promise.resolve(null) }
+  touch(key, entry)
   if (row.size > MAX_SHARE_BYTES) {
     entry.status = 'fallback'
     return entry.promise
   }
   entry.promise = loadLimited(() => loadOutboxBlob(botId, row)).then(
     ({ blob, name }) => {
-      if (entries.get(key) === entry) {
-        entry.file = new File([blob], name, { type: normalizeShareMime(name, blob.type) })
-        entry.status = 'ready'
-      }
+      if (entries.get(key) !== entry) return null
+      entry.file = new File([blob], name, { type: normalizeShareMime(name, blob.type) })
+      entry.status = 'ready'
+      enforceCap()
       return entry.file
     },
     () => {
@@ -48,19 +88,24 @@ export function prepareOutboxShare(botId: string, row: OutboxRow): Promise<File 
 }
 
 export function primeOutboxShare(row: OutboxRow, blob: Blob, name: string): void {
-  const entry: Entry = { stamp: stampOf(row), status: 'fallback', file: null, promise: Promise.resolve(null) }
+  const entry: Entry = { stamp: stampOf(row), bytes: row.size, status: 'fallback', file: null, promise: Promise.resolve(null) }
   if (blob.size <= MAX_SHARE_BYTES) {
     entry.file = new File([blob], name, { type: normalizeShareMime(name, blob.type) })
     entry.status = 'ready'
     entry.promise = Promise.resolve(entry.file)
   }
-  entries.set(row.key, entry)
+  touch(row.key, entry)
+  enforceCap()
 }
 
 export function outboxShareStatus(row: OutboxRow): OutboxShareStatus {
   const entry = entries.get(row.key)
-  if (!entry || entry.stamp !== stampOf(row) || entry.status === 'pending') return { state: 'preparing' }
-  if (entry.status === 'ready' && entry.file) return { state: 'ready', file: entry.file }
+  if (!entry || entry.stamp !== stampOf(row)) return { state: 'idle' }
+  if (entry.status === 'pending') return { state: 'preparing' }
+  if (entry.status === 'ready' && entry.file) {
+    touch(row.key, entry)
+    return { state: 'ready', file: entry.file }
+  }
   return { state: 'fallback' }
 }
 
@@ -77,8 +122,8 @@ export function canShareOutboxFile(file: File): boolean {
   return typeof nav.share === 'function' && typeof nav.canShare === 'function' && nav.canShare({ files: [file] })
 }
 
-function isAbort(e: unknown): boolean {
-  return e instanceof DOMException && e.name === 'AbortError'
+function isDomError(e: unknown, name: string): boolean {
+  return e instanceof DOMException && e.name === name
 }
 
 export function shareOutboxFileNow(file: File | null, fallback: () => Promise<unknown>): Promise<unknown> {
@@ -87,11 +132,18 @@ export function shareOutboxFileNow(file: File | null, fallback: () => Promise<un
   try {
     pending = navigator.share({ files: [file] })
   } catch (e) {
-    return isAbort(e) ? Promise.resolve() : fallback()
+    return isDomError(e, 'AbortError') ? Promise.resolve() : fallback()
   }
   return pending.then(
     () => undefined,
-    (e: unknown) => (isAbort(e) ? undefined : fallback()),
+    (e: unknown) => {
+      if (isDomError(e, 'AbortError')) return undefined
+      if (isDomError(e, 'NotAllowedError')) {
+        saveBlob(file, file.name)
+        return undefined
+      }
+      return fallback()
+    },
   )
 }
 

@@ -32,7 +32,7 @@ import { useTapCopy } from '../hooks/useTapCopy'
 import { cleanLiveActivity, cleanLiveText } from '../store/liveText'
 import { typeAlongside } from '../store/alongside'
 import { sendNowButton } from '../store/sendNowCopy'
-import { canSteerSupplement } from '../lib/supplementSteer'
+import { canSteerSupplement, phoneSteerVisible, supplementSendsNow } from '../lib/supplementSteer'
 import { trackDraftEdits } from '../store/draftEdits'
 import { useVoiceInput } from './useVoiceInput'
 import { useVoiceConversation } from './useVoiceConversation'
@@ -947,7 +947,7 @@ function Composer({
   }
 
   const sendAlongside = async () => {
-    if (steerable) return sendNow()
+    if (supplementSendsNow(steerable, files.items.length)) return sendNow()
     const body = pending.trim()
     if (!body || files.items.length) return
     setSending(true)
@@ -1170,7 +1170,7 @@ function Composer({
         {voice.button}
         {talk.button}
         {phone && !state.inFlightTurnId ? <ComposerCostHint botId={botId} chip short /> : null}
-        {phone && state.inFlightTurnId && pending.trim() && isClaude ? steerButton : null}
+        {phone && phoneSteerVisible(Boolean(state.inFlightTurnId), Boolean(pending.trim()), files.items.length > 0, isClaude, steerable) ? steerButton : null}
         {phone ? interruptButton : null}
         <textarea
           ref={ref}

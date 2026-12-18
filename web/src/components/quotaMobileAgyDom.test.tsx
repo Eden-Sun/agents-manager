@@ -84,7 +84,8 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
     const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
     assert.deepEqual(poolNames(cell), ['G', 'C'])
     const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
-    assert.deepEqual(pcts, ['7d84%', '7d5%'], 'binding % 前標 7d／3d／1d（週窗在 7 天以上為 7d）')
+    assert.deepEqual(pcts, ['84%', '5%'], '百分比只有數字；週窗刻度標在池名旁（週窗在 7 天以上為 7d）')
+    assert.deepEqual([...cell.querySelectorAll('.quota-mobile-pool-head .quota-pool-week-scale')].map((n) => n.textContent), ['7d', '7d'])
     assert.equal(cell.querySelectorAll('.quota-mobile-pool-bar').length, 2, '每卡一條底邊量表')
     assert.equal(cell.querySelector('.quota-mobile-pool .quota-pool-toggle'), null, '手機小卡不放已用盡開關')
     assert.doesNotMatch(cell.textContent ?? '', /5h 100%/, '不再顯示另一窗小字')
@@ -111,7 +112,11 @@ it('手機 AGY：5h 為 binding 時週窗仍標 7d／3d／1d，依剩餘時間�
     const scales = [...cell.querySelectorAll('.quota-mobile-pool .quota-pool-scale')].map((n) => n.textContent)
     assert.deepEqual(scales, ['3d', '1d'], 'G 週窗 60h→3d、C 週窗 12h→1d，即使顯示的是 5h 數字也要標')
     const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
-    assert.deepEqual(pcts, ['3d3%', '1d5%'], 'G 5h 剩 3% 為 binding（不標 7d 數字，但週窗仍標 3d）；C 週窗剩 5% 標 1d')
+    assert.deepEqual(pcts, ['3%', '5%'], '百分比只有數字，週窗刻度標在池名旁，不混進百分比')
+    const tags = [...cell.querySelectorAll('.quota-mobile-pool-head .quota-pool-week-scale')]
+    assert.deepEqual(tags.map((n) => n.textContent), ['3d', '1d'])
+    assert.ok(tags.every((n) => /週窗（7d）/.test(n.getAttribute('title') ?? '')), '刻度標籤的 tooltip 說明是週窗')
+    assert.ok(tags.every((n) => /週窗（7d）/.test(n.getAttribute('aria-label') ?? '')), '刻度標籤的 aria-label 說明是週窗')
   })
 })
 
