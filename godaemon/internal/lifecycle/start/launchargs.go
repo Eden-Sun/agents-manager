@@ -2,6 +2,8 @@ package start
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/setup"
@@ -58,9 +60,19 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 	if overlay.Model != nil {
 		modelBot.Model = overlay.Model
 	}
+	if err := requireCodexModel(modelBot); err != nil {
+		return nil, "", up(err)
+	}
 	args = append(args, setup.ModelArgs(modelBot)...)
 	args = append(args, identityArgs...)
 	args = append(args, botArgs(bot)...)
 	args = append(args, overlay.Args...)
 	return args, overlay.PolicyRev, nil
+}
+
+func requireCodexModel(bot db.Bot) error {
+	if bot.Kind != "codex" || (bot.Model != nil && strings.TrimSpace(*bot.Model) != "") {
+		return nil
+	}
+	return errors.New("codex bot has no model set; choose one before starting, otherwise codex picks its own default model")
 }

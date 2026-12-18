@@ -132,7 +132,7 @@ func TestInjectedArgsGrokAndAgy(t *testing.T) {
 	h := newHarness(t, "")
 	argsAre(t, inject(t, h, "grok", false, nil), "--always-approve")
 	h.cli.agyErr = errors.New("no hooks")
-	argsAre(t, inject(t, h, "agy", false, nil), "--dangerously-skip-permissions")
+	argsAre(t, inject(t, h, "agy", false, nil), "--dangerously-skip-permissions", "--no-server")
 	h.cli.grokErr = errors.New("grok failed")
 	if _, err := h.InjectedArgs(t.Context(), testBot("grok"), localProject(), nil); err == nil {
 		t.Fatal("a grok install failure stops the start")

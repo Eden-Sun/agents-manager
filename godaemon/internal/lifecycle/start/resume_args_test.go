@@ -92,7 +92,7 @@ func TestCodexResumeAndForkPinPermissionsToAutoApprove(t *testing.T) {
 	l := newLaunchEnv(t, "")
 	e := l.env
 	bot := e.bot("codex", "codex")
-	e.exec("UPDATE bots SET identity=NULL WHERE id=?", bot.ID)
+	e.exec("UPDATE bots SET identity=NULL, model='gpt-5.6-sol' WHERE id=?", bot.ID)
 	stoppedRun(e, bot.ID, sp("codex-previous"))
 	for _, auto := range []int{1, 0} {
 		e.exec("UPDATE bots SET auto_approve=? WHERE id=?", auto, bot.ID)
