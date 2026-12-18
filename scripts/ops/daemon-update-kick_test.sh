@@ -52,6 +52,7 @@ setup() {
   "$GITBIN" -C "$WORK" config user.email t@t; "$GITBIN" -C "$WORK" config user.name t
   mkdir -p "$WORK/web"; : > "$WORK/web/.keep"
   export AM_DATA="$ROOT" STUB_VERSION=""
+  export XDG_CACHE_HOME="$ROOT/xdg-cache"
   printf 'go\n' > "$ROOT/daemon.engine"
   mkdir -p "$WORK/scripts/ops" "$WORK/godaemon/internal/webui/dist"
   cp "$HERE/go-daemon-build.sh" "$HERE/build-web-bundle.py" "$WORK/scripts/ops/"
@@ -125,6 +126,7 @@ STUB
 set -eu
 echo "go $* @ $(pwd)" >> "$AGM_DIR/build.log"
 echo "go:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
+echo "busy:$(cat "$XDG_CACHE_HOME/agents-manager/deploy-building" 2>/dev/null || echo none)" >> "$AGM_DIR/phase.log"
 [ -z "$STUB_GO_FAIL" ] || exit 1
 while [ "$1" != -o ]; do shift; done
 printf '#!/bin/sh\necho "agents-managerd-go go1.27.4 %s"\n' "${STUB_VERSION:-$(git rev-parse HEAD)}" > "$2"
@@ -194,6 +196,8 @@ check "指定 Go 引擎" "--engine go" "$AGM_DIR/swap.log"
 check "換版的 sha" "--sha $C3" "$AGM_DIR/swap.log"
 check_no "建置時鎖裡沒有階段標記（ubuntu-ci 靠它決定讓不讓路）" "go:swap" "$AGM_DIR/phase.log"
 check "換版時階段標記是 swap" "^swap:swap$" "$AGM_DIR/phase.log"
+check "建置中標記寫在測試的 XDG_CACHE_HOME" "^busy:[0-9][0-9]*$" "$AGM_DIR/phase.log"
+check_eq "建置完收掉建置中標記" "gone" "$([ -e "$XDG_CACHE_HOME/agents-manager/deploy-building" ] && echo left || echo gone)"
 check_eq "跑完鎖與階段標記都收掉" "gone" "$([ -e "$AGM_DIR/daemon-update.lock" ] && echo left || echo gone)"
 check "換版的舊版是 .built" "--old $(echo "$C0" | cut -c1-8)" "$AGM_DIR/swap.log"
 check "換版帶舊 binary 的 hash" "--old-hash $(shasum -a 256 "$AGM_REPO/target/release/agents-managerd-go" | cut -c1-16)" "$AGM_DIR/swap.log"
