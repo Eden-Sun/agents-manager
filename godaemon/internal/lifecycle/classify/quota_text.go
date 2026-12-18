@@ -90,7 +90,13 @@ func bannerTail(after string) bool {
 func agyLine(lower string) bool {
 	s := stripWarning(lower)
 	return (strings.HasPrefix(s, "individual quota reached") && strings.Contains(s, "resets in")) ||
-		agyPrepaidLine(s) || agyFiveHourLine(s)
+		agyPrepaidLine(s) || agyFiveHourLine(s) || agyThirdPartyLine(s)
+}
+
+func agyThirdPartyLine(s string) bool {
+	tail, ok := strings.CutPrefix(s, "third-party quota reached")
+	tail = strings.TrimRightFunc(tail, unicode.IsSpace)
+	return ok && (tail == "" || strings.HasPrefix(tail, ".") || strings.HasPrefix(tail, " for ") || strings.Contains(tail, "resets in"))
 }
 
 func agyFiveHourLine(s string) bool {

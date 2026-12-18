@@ -206,6 +206,27 @@ func TestAnAgyIndividualQuotaBannerIsDetectedFromTheScreen(t *testing.T) {
 	}
 }
 
+func TestAnAgyThirdPartyQuotaBannerIsExhaustionNotARateLimitRetry(t *testing.T) {
+	for _, line := range []string{
+		"Third-party quota reached.",
+		"Third-party quota reached for Claude Opus 4.5. Resets in 2h0m0s.",
+	} {
+		wantLine(t, "❯ prompt\n⚠ "+line+"\nError ID: 12ab\n─────\n❯\n", line)
+		if !IsQuotaLimit(line) || !IsQuotaExhaustion(line) || KindOf(line) != "quota_limit" {
+			t.Errorf("%q not quota exhaustion", line)
+		}
+		if !IsQuotaExhaustion("RESOURCE_EXHAUSTED (code 8): " + line) {
+			t.Errorf("grpc-wrapped %q not exhaustion", line)
+		}
+	}
+	if got, _ := AgyResetUntil("Third-party quota reached. Resets in 2h0m0s.", "2026-12-18T10:00:00Z"); got != "2026-12-18T12:00:00.000Z" {
+		t.Errorf("AgyResetUntil = %q", got)
+	}
+	if IsQuotaExhaustion("third-party quota reachedness is a made-up word") {
+		t.Error("prose counted as third-party quota banner")
+	}
+}
+
 func TestARetryRowIsNotAFinalAPIError(t *testing.T) {
 	for _, name := range []string{"claude-2.1.337-retry-529.txt", "claude-2.1.337-retry-429-usage-limit.txt"} {
 		wantNoLine(t, fixture(t, name))
