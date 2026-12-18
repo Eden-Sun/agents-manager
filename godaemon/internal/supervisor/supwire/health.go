@@ -113,6 +113,12 @@ func (h *HealthLoop) Pass(ctx context.Context) {
 			slog.Info("pruned old handled log events from the inbox", "pruned", n)
 		}
 	}
+	switch n, err := store.ExpireStalePending(ctx, h.Store, store.ExpirePendingAfterSecs); {
+	case err != nil:
+		slog.Warn("could not expire stale pending inbox events", "error", err)
+	case n > 0:
+		slog.Warn("closed pending inbox events nobody picked up within a day", "expired", n)
+	}
 	h.Faults.Refresh(ctx)
 	health.Sweep(ctx, h.Store, h.sources(ctx), h.Thresholds(), &h.detector, h.DataDir, now, h.emit)
 	if h.Snapshot == nil {
