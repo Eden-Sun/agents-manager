@@ -138,12 +138,14 @@ echo "swap:$(cat "$AGM_DIR/daemon-update.lock/phase" 2>/dev/null || echo none)" 
 [ -z "$STUB_BUILT_BLOCK" ] || { rm -f "$AGM_DIR/daemon-update.built"; mkdir "$AGM_DIR/daemon-update.built"; }
 exit "$STUB_SWAP_RC"
 STUB
-  chmod +x "$AGM_DIR/bin/agm" "$ROOT/bin/"*
+  mkdir -p "$ROOT/sysbin"
+  printf '#!/bin/sh\nexit 1\n' > "$ROOT/sysbin/systemctl"
+  chmod +x "$AGM_DIR/bin/agm" "$ROOT/bin/"* "$ROOT/sysbin/systemctl"
   : > "$AGM_DIR/agm.log"; : > "$AGM_DIR/gh.log"; : > "$AGM_DIR/build.log"; : > "$AGM_DIR/swap.log"; : > "$AGM_DIR/alerts.log"
   : > "$AGM_DIR/daemon-update.log"
 }
 teardown() { [ -n "${KEEP:-}" ] && echo "KEPT $ROOT" && return; rm -rf "$ROOT"; }
-run() { bash "$SCRIPT" >/dev/null 2>"$AGM_DIR/stderr.log"; echo $?; }
+run() { (unset -f systemctl; PATH="$ROOT/sysbin:$PATH" bash "$SCRIPT" >/dev/null 2>"$AGM_DIR/stderr.log"; echo $?); }
 ci() { echo "$2" > "$ROOT/ci/$1"; }
 LOG() { echo "$AGM_DIR/daemon-update.log"; }
 
@@ -560,7 +562,7 @@ teardown
 setup
 ci "$C3" success
 export STUB_BUN_SLEEP=30
-bash "$SCRIPT" > "$ROOT/live-runner.log" 2>&1 & SLEEPER=$!
+(unset -f systemctl; PATH="$ROOT/sysbin:$PATH" exec bash "$SCRIPT") > "$ROOT/live-runner.log" 2>&1 & SLEEPER=$!
 _wait=0
 while [ ! -s "$AGM_DIR/daemon-update.lock/owner" ] && [ "$_wait" -lt 100 ]; do
   sleep 0.05

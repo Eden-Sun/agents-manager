@@ -97,14 +97,10 @@ assert 'scripts/check.sh ops "$CI_OPS_BASE" "$CI_OPS_MAIN" "$CI_OPS_HEAD"' in op
 assert 'CI_OPS_BASE: ${{ needs.parts.outputs.ops_base }}' in ops
 assert 'CI_OPS_MAIN: ${{ github.event.pull_request.base.sha }}' in ops
 assert 'CI_OPS_HEAD: ${{ github.event.pull_request.head.sha }}' in ops
-# web publishes a valid bundle before running unit tests; its red must not hide or replace daemon's own result.
 web, daemon = job('web'), job('daemon')
-assert 'bundle: ${{ steps.bundle.outputs.ok }}' in web
-order = [web.index(m) for m in ('scripts/check.sh web-bundle', 'actions/upload-artifact', 'id: bundle', 'scripts/check.sh web-verify')]
-assert order == sorted(order), order
-assert 'if-no-files-found: error' in web
-assert "needs.web.outputs.bundle != 'true'" in daemon
-assert 'needs.web.result' not in daemon
+assert web.index('scripts/check.sh web-bundle') < web.index('scripts/check.sh web-verify')
+assert 'needs: parts\n' in daemon and 'needs.web' not in daemon
+assert 'web/dist/index.html' in daemon
 assert 'go test -race' in daemon and 'go-daemon-build.sh' in daemon
 release = Path(sys.argv[1]).with_name('release.yml').read_text()
 for workflow in (text, release):
@@ -140,4 +136,4 @@ export FX_LOG="$fx/log"
 if (cd "$fx" && FX_TEST_FAIL=1 PATH="$fx/bin:$PATH" bash scripts/check.sh web-verify >/dev/null 2>&1); then echo 'FAIL: web-verify swallowed a red unit test'; exit 1; fi
 grep -q '^bun test' "$FX_LOG"
 if grep -q 'vite build\|install' "$FX_LOG"; then echo 'FAIL: web-verify rebuilt bundle'; exit 1; fi
-echo 'ci-pr-parts: docs/scoped/full selection, diverged main, scoped baselines and web/daemon bundle gating passed'
+echo 'ci-pr-parts: docs/scoped/full selection, diverged main, scoped baselines and web/daemon decoupling passed'

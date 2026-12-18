@@ -97,6 +97,10 @@ check_ob() {
 }
 
 run_ops_test() {
+    if grep -q 'ops-test-guard\.sh' "$1" && scripts/ops/ops-sandbox.sh true 2>/dev/null; then
+        AM_CANARY_TEST="$1" AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE= scripts/ops/ops-sandbox.sh bash "$1"
+        return
+    fi
     case "$1" in
         *.py) AM_CANARY_TEST="$1" AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE= python3 -B "$1" ;;
         *) AM_CANARY_TEST="$1" AGM_GO_REMOTE_ENV=/dev/null AGM_GO_REMOTE= bash "$1" ;;
