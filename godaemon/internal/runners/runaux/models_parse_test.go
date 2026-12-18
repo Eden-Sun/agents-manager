@@ -59,14 +59,14 @@ func TestAgyStaticListIsTheFourteenCurrentModels(t *testing.T) {
 }
 
 func TestAgyModelRuleIsGemini38AndUp(t *testing.T) {
-	for _, ok := range []string{"gemini-3.8-flash-medium", "gemini-3.8-flash-high", "gemini-3.8-flash-low", "gemini-4-argon", "gemini-4.1-argon-high", "gemini-3.10-flash-low", "gemini-5-whatever"} {
+	for _, ok := range []string{"gemini-3.8-flash-medium", "gemini-3.8-flash-high", "gemini-3.8-flash-low", "gemini-4-argon", "gemini-4.1-argon-high", "gemini-3.10-flash-low", "gemini-5-whatever", "gemini-helium-low", "gemini-helium-xhigh"} {
 		if !AgyModelAllowed(ok) {
 			t.Errorf("%s should be allowed", ok)
 		}
 	}
 	for _, no := range []string{
 		"gemini-3.7-flash-high", "gemini-3.6-flash-medium", "gemini-3.1-pro-high", "gemini-3-flash", "gemini-3.8.1-flash",
-		"gemini-", "gemini-argon", "gemini3.8-flash", "claude-opus-4-6-thinking", "claude-", "claude-opus",
+		"gemini-", "gemini-argon", "gemini-helium", "gemini-helium-ultra", "gemini-Helium-high", "gemini-helium-high-x", "gemini-pro-high", "gemini-he1ium-high", "gemini3.8-flash", "claude-opus-4-6-thinking", "claude-", "claude-opus",
 		"claude-opus-5-5-ultra", "claude-Opus-5-5", "gpt-oss-120b-medium", "",
 	} {
 		if AgyModelAllowed(no) {
@@ -592,4 +592,22 @@ func boolText(b bool) string {
 
 func strPtr(s string) *string {
 	return &s
+}
+
+func TestAgyVersionlessFamilyFromRealModelsOutput(t *testing.T) {
+	models := AgyModelsFromText("gemini-4-neon-high\tGemini 4 Neon (High)\n" +
+		"gemini-helium-low\tGemini Helium (Low)\n" +
+		"gemini-helium-medium\tGemini Helium (Medium)\n" +
+		"gemini-helium-high\tGemini Helium (High)\n" +
+		"gemini-helium-xhigh\tGemini Helium (XHigh)\n")
+	want := []string{"gemini-4-neon-high", "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh"}
+	if got := ids(models); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+	if got, ok := AgyDisplayNameToSlug("Gemini Helium (High)"); !ok || got != "gemini-helium-high" {
+		t.Fatalf("display %q %v", got, ok)
+	}
+	if got := CanonicalModel("agy", "gemini-helium-medium"); got != "gemini-helium-medium" {
+		t.Fatalf("canonical %s", got)
+	}
 }

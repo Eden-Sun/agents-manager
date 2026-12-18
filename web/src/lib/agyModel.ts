@@ -4,6 +4,7 @@ export const AGY_FAMILY_ORDER: Record<string, number> = {
   hydrogen: 1,
   argon: 2,
   neon: 3,
+  helium: 4,
 }
 
 export const AGY_EFFORT_ORDER: Record<string, number> = {
@@ -35,7 +36,8 @@ const CLAUDE_AGY_RE = /^claude-([a-z]+)-(\d+(?:-\d+)*)(?:-(low|medium|high|xhigh
 
 export function parseAgyModel(id: string): ParsedAgyModel | null {
   const c = CLAUDE_AGY_RE.exec(id)
-  const m = c ? null : /^gemini-(\d+(?:\.\d+)*)-([a-z0-9]+)(?:-([a-z0-9]+))?$/i.exec(id)
+  const m = c ? null : (/^gemini-(\d+(?:\.\d+)*)-([a-z0-9]+)(?:-([a-z0-9]+))?$/i.exec(id) ??
+    /^gemini-()(?!pro-)([a-z]+)-(low|medium|high|xhigh)$/i.exec(id))
   if (!c && !m) return null
   const kind = c ? 'claude' : 'gemini'
   const version = c ? c[2].replace(/-/g, '.') : m![1]
@@ -77,6 +79,7 @@ export function formatAgyModelLabel(id: string): string {
   const capitalizedFamily = parsed.family.charAt(0).toUpperCase() + parsed.family.slice(1)
   const effortPart = parsed.effort ? ` ${formatAgyEffortLabel(parsed.effort)}` : ''
   if (parsed.kind === 'claude') return `Claude ${capitalizedFamily} ${parsed.version}${effortPart}`
+  if (!parsed.version) return `${capitalizedFamily}${effortPart}`
   return `${parsed.version}-${capitalizedFamily}${effortPart}`
 }
 

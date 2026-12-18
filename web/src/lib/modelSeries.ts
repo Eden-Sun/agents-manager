@@ -32,8 +32,8 @@ export function parseModelSeries(kind: BotKind, id: string): Parsed | null {
   if (kind === 'agy') {
     const claude = /^claude-([a-z]+)-(\d+(?:-\d+)*)(?:-(?:low|medium|high|xhigh))?$/.exec(norm)
     if (claude) return { series: `agy:claude-${claude[1]}`, version: toVersion(claude[2]) }
-    const m = /^gemini-(\d+(?:\.\d+)*)-([a-z]+)(?:-(?:low|medium|high|xhigh))?$/.exec(norm)
-    return m ? { series: `agy:${m[2]}`, version: toVersion(m[1]) } : null
+    const m = /^gemini-(?:(\d+(?:\.\d+)*)-)?([a-z]+)(?:-(?:low|medium|high|xhigh))?$/.exec(norm)
+    return m ? { series: `agy:${m[2]}`, version: m[1] ? toVersion(m[1]) : [] } : null
   }
   return null
 }

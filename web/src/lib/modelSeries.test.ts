@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { agyModelAllowed, type ModelInfo } from '../api/types.ts'
 import { compareVersion, ensureCurrentModel, latestModels, parseModelSeries } from './modelSeries.ts'
+import { groupAgyModels } from './agyModelGroup.ts'
 import { compareAgyModels, formatAgyEffortLabel, formatAgyModelLabel, parseAgyModel, sortAgyModelIds } from './agyModel.ts'
 
 const m = (id: string): ModelInfo => ({
@@ -282,4 +283,23 @@ test('agyModelAllowed：Orchestrator slug 放行；第三方與 3.7 以下仍擋
   for (const no of ['gemini-pro-orchestrator-', 'gemini-pro-orchestrator-Neon', 'claude-', 'claude-opus', 'gpt-oss-120b-medium', 'gemini-3.7-flash-high']) {
     assert.equal(agyModelAllowed(no), false, no)
   }
+})
+
+test('agy: version-less Gemini Helium is allowed, labelled, grouped and sorted next to Neon', () => {
+  for (const id of ['gemini-helium-low', 'gemini-helium-medium', 'gemini-helium-high', 'gemini-helium-xhigh']) {
+    assert.equal(agyModelAllowed(id), true, id)
+  }
+  for (const no of ['gemini-helium', 'gemini-helium-ultra', 'gemini-pro-high', 'gemini-Helium-high']) {
+    assert.equal(agyModelAllowed(no), false, no)
+  }
+  assert.equal(formatAgyModelLabel('gemini-helium-xhigh'), 'Helium XHigh')
+  assert.deepEqual(parseModelSeries('agy', 'gemini-helium-high'), { series: 'agy:helium', version: [] })
+  assert.deepEqual(
+    sortAgyModelIds(['gemini-helium-high', 'gemini-4-neon-low', 'gemini-helium-low', 'gemini-3.8-flash-low']),
+    ['gemini-3.8-flash-low', 'gemini-4-neon-low', 'gemini-helium-low', 'gemini-helium-high'],
+  )
+  const groups = groupAgyModels([m('gemini-helium-low'), m('gemini-helium-high')])
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].label, 'Helium')
+  assert.deepEqual(groups[0].efforts, ['low', 'high'])
 })

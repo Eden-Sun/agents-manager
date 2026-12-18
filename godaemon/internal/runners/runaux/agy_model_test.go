@@ -88,3 +88,10 @@ func TestAgyFooterModelReadsUnderACtxPercentDivider(t *testing.T) {
 		t.Fatalf("got %q %v", got, ok)
 	}
 }
+
+func TestAgyFooterModelReadsVersionlessHelium(t *testing.T) {
+	screen := "output\n" + "──────────────────────────────\n" + "  Gemini Helium · medium\n"
+	if got, ok := AgyFooterModel(screen); !ok || got != "gemini-helium-medium" {
+		t.Fatalf("got %q %v", got, ok)
+	}
+}

@@ -125,6 +125,9 @@ func AgyModelAllowed(slug string) bool {
 	if !ok {
 		return false
 	}
+	if agyFamilySlugOK(rest) {
+		return true
+	}
 	ver, _, _ := strings.Cut(rest, "-")
 	parts := strings.Split(ver, ".")
 	major, err := strconv.ParseUint(parts[0], 10, 32)
@@ -142,6 +145,23 @@ func AgyModelAllowed(slug string) bool {
 		return false
 	}
 	return major > 3 || (major == 3 && minor >= 8)
+}
+
+func agyFamilySlugOK(rest string) bool {
+	family, effort, ok := strings.Cut(rest, "-")
+	if !ok || family == "" || family == "pro" {
+		return false
+	}
+	for _, r := range family {
+		if r < 'a' || r > 'z' {
+			return false
+		}
+	}
+	switch effort {
+	case "low", "medium", "high", "xhigh":
+		return true
+	}
+	return false
 }
 
 func agyClaudeSlugOK(slug string) bool {

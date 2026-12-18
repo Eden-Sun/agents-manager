@@ -18,7 +18,9 @@ export function groupAgyModels(models: readonly ModelInfo[]): AgyModelGroup[] {
     const key = withEffort && parsed ? groupKey(parsed) : m.id
     let g = groups.get(key)
     if (!g) {
-      const label = withEffort ? formatAgyModelLabel(key) : parsed || isAgyOrchestrator(m.id) ? formatAgyModelLabel(m.id) : m.display_name || m.id
+      const label = withEffort && parsed && !parsed.version
+        ? parsed.family.charAt(0).toUpperCase() + parsed.family.slice(1)
+        : withEffort ? formatAgyModelLabel(key) : parsed || isAgyOrchestrator(m.id) ? formatAgyModelLabel(m.id) : m.display_name || m.id
       g = { key, label, efforts: [], variants: new Map(), single: null, isDefault: false }
       groups.set(key, g)
     }
@@ -38,7 +40,9 @@ export function groupAgyModels(models: readonly ModelInfo[]): AgyModelGroup[] {
 function groupKey(parsed: { kind: 'gemini' | 'claude'; version: string; family: string }): string {
   return parsed.kind === 'claude'
     ? `claude-${parsed.family}-${parsed.version.replace(/\./g, '-')}`
-    : `gemini-${parsed.version}-${parsed.family}`
+    : parsed.version
+      ? `gemini-${parsed.version}-${parsed.family}`
+      : `gemini-${parsed.family}`
 }
 
 function rank(effort: string): number {
