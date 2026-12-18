@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	qm "github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/quotaagy"
@@ -488,5 +489,22 @@ func every(ctx context.Context, first, period time.Duration, fn func()) {
 }
 
 func (d AgyDeps) Run(ctx context.Context, hosts func(ctx context.Context) []string) {
-	every(ctx, 0, quotaagy.AgyPoll, func() { d.PollOnce(ctx, hosts(ctx)) })
+	last := map[string]time.Time{}
+	every(ctx, 0, quotaagy.AgyPoll, func() { d.PollOnce(ctx, AgyDueHosts(hosts(ctx), last, d.Now())) })
+}
+
+func AgyDueHosts(all []string, last map[string]time.Time, now time.Time) []string {
+	due := make([]string, 0, len(all))
+	for _, h := range all {
+		if h == hosts.LocalHost {
+			due = append(due, h)
+			continue
+		}
+		if at, ok := last[h]; ok && now.Sub(at) < quotaagy.AgyRemotePoll {
+			continue
+		}
+		last[h] = now
+		due = append(due, h)
+	}
+	return due
 }

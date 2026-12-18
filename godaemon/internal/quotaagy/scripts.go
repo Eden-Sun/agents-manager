@@ -11,6 +11,7 @@ import (
 
 const (
 	AgyPoll          = 60 * time.Second
+	AgyRemotePoll    = 10 * time.Minute
 	ProbeTimeout     = 40 * time.Second
 	PaneBegin        = "AM_AGY_BEGIN"
 	PaneDone         = "AM_AGY_DONE="
