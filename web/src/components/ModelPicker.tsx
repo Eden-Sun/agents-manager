@@ -11,6 +11,7 @@ import { useMenuKeys } from '../hooks/useMenuKeys'
 import { modelMatches } from '../lib/modelMatches'
 import { modelSwitchPatch } from '../lib/modelSwitch'
 import { ensureCurrentModel, latestModels } from '../lib/modelSeries'
+import { PRICES_AS_OF, formatModelPrice, modelPrice, sortByPrice } from '../lib/modelPrices'
 import { runningFast } from '../lib/runtimeDrift'
 import { t, useT } from '../lib/i18n'
 import { useStore } from '../store/store'
@@ -61,6 +62,20 @@ function modelLabel(m: ModelInfo, kind?: BotKind): string {
 }
 
 function sortModels(kind: BotKind, models: ModelInfo[]): ModelInfo[] {
+  return sortByPrice(sortModelsByFamily(kind, models), (m) => m.id)
+}
+
+function priceHint(id: string | null | undefined): { price: string; title: string } | null {
+  const p = modelPrice(id)
+  return p ? { price: formatModelPrice(p), title: t('每百萬 token 輸入／輸出，公開定價（{date}）', { date: PRICES_AS_OF }) } : null
+}
+
+function optTitle(parts: (string | null | undefined)[], id: string | null | undefined): string {
+  const hint = priceHint(id)
+  return [...parts, hint ? `${hint.price} ${hint.title}` : ''].filter(Boolean).join(' — ')
+}
+
+function sortModelsByFamily(kind: BotKind, models: ModelInfo[]): ModelInfo[] {
   if (kind === 'codex' || kind === 'openai-api') {
     return models
       .map((m, i) => ({ m, i }))
@@ -208,7 +223,8 @@ export function ApiModelFields({
                 role="radio"
                 aria-checked={on}
                 className={`opt${on ? ' on' : ''}`}
-                title={[target?.id ?? g.key, g.isDefault ? t('模型預設') : ''].filter(Boolean).join(' — ')}
+                title={optTitle([target?.id ?? g.key, g.isDefault ? t('模型預設') : ''], target?.id ?? g.key)}
+                data-price={priceHint(target?.id ?? g.key)?.price}
                 onClick={() => { if (target) pickModel(target.id) }}
               >
                 {g.label}
@@ -222,7 +238,8 @@ export function ApiModelFields({
               role="radio"
               aria-checked={modelMatches(m.id, selectedModel)}
               className={`opt${modelMatches(m.id, selectedModel) ? ' on' : ''}`}
-              title={[m.id, m.description, m.is_default ? t('模型預設') : ''].filter(Boolean).join(' — ')}
+              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : ''], m.id)}
+              data-price={priceHint(m.id)?.price}
               onClick={() => pickModel(m.id)}
             >
               {modelLabel(m, kind)}
@@ -531,7 +548,8 @@ export function ModelQuickPicker({
                 aria-checked={on}
                 tabIndex={-1}
                 className={`opt${on ? ' on' : ''}`}
-                title={[target?.id ?? g.key, g.isDefault ? t('模型預設') : ''].filter(Boolean).join(' — ')}
+                title={optTitle([target?.id ?? g.key, g.isDefault ? t('模型預設') : ''], target?.id ?? g.key)}
+                data-price={priceHint(target?.id ?? g.key)?.price}
                 disabled={patching}
                 onClick={() => { if (target) pickModel(target.id) }}
               >
@@ -547,7 +565,8 @@ export function ModelQuickPicker({
               aria-checked={selectedModel === m.id || modelMatches(m.id, selectedModel)}
               tabIndex={-1}
               className={`opt${selectedModel === m.id || modelMatches(m.id, selectedModel) ? ' on' : ''}`}
-              title={[m.id, m.description, m.is_default ? t('模型預設') : ''].filter(Boolean).join(' — ')}
+              title={optTitle([m.id, m.description, m.is_default ? t('模型預設') : ''], m.id)}
+              data-price={priceHint(m.id)?.price}
               disabled={patching}
               onClick={() => pickModel(m.id)}
             >

@@ -116,7 +116,7 @@ test('parseAgyModel：解析 gemini-<版號>-<家族>[-<強度>]', () => {
   const p3 = parseAgyModel('gemini-4-argon')
   assert.ok(p3)
   assert.equal(p3?.family, 'argon')
-  assert.equal(p3?.familyRank, 2)
+  assert.equal(p3?.familyRank, 4)
   assert.equal(p3?.effort, undefined)
   assert.equal(p3?.effortRank, -1)
 
@@ -141,13 +141,15 @@ test('parseAgyModel：解析 gemini-<版號>-<家族>[-<強度>]', () => {
   assert.equal(parseAgyModel('gemini-flash'), null)
 })
 
-test('compareAgyModels：家族由便宜到貴：flash < hydrogen < argon < neon', () => {
+test('compareAgyModels: families cheapest first: flash < hydrogen < helium < neon < argon < carbon', () => {
   assert.ok(compareAgyModels('gemini-3.8-flash-low', 'gemini-4-hydrogen-low') < 0)
-  assert.ok(compareAgyModels('gemini-4-hydrogen-low', 'gemini-4-argon-low') < 0)
-  assert.ok(compareAgyModels('gemini-4-argon-low', 'gemini-4-neon-low') < 0)
+  assert.ok(compareAgyModels('gemini-4-hydrogen-low', 'gemini-helium-low') < 0)
+  assert.ok(compareAgyModels('gemini-helium-low', 'gemini-4-neon-low') < 0)
+  assert.ok(compareAgyModels('gemini-4-neon-low', 'gemini-4-argon-low') < 0)
+  assert.ok(compareAgyModels('gemini-4-argon-low', 'gemini-4-carbon-low') < 0)
 })
 
-test('sortAgyModelIds：14 個模型亂序輸入 → flash(low,medium,high)、hydrogen(…)、argon(…)、neon(…)', () => {
+test('sortAgyModelIds：14 個模型亂序輸入 → flash(low,medium,high)、hydrogen(…)、neon(…)、argon(…)', () => {
   const input = [
     'gemini-4-neon-high',
     'gemini-4-argon-low',
@@ -172,13 +174,13 @@ test('sortAgyModelIds：14 個模型亂序輸入 → flash(low,medium,high)、hy
     'gemini-4-hydrogen-medium',
     'gemini-4-hydrogen-high',
     'gemini-4-hydrogen-xhigh',
-    'gemini-4-argon-low',
-    'gemini-4-argon-medium',
-    'gemini-4-argon-high',
     'gemini-4-neon-low',
     'gemini-4-neon-medium',
     'gemini-4-neon-high',
     'gemini-4-neon-xhigh',
+    'gemini-4-argon-low',
+    'gemini-4-argon-medium',
+    'gemini-4-argon-high',
   ]
   const actual = sortAgyModelIds(input)
   assert.deepEqual(actual, expected)
@@ -285,7 +287,7 @@ test('agyModelAllowed：Orchestrator slug 放行；第三方與 3.7 以下仍擋
   }
 })
 
-test('agy: version-less Gemini Helium is allowed, labelled, grouped and sorted next to Neon', () => {
+test('agy: version-less Gemini Helium is allowed, labelled, grouped and sorted before Neon', () => {
   for (const id of ['gemini-helium-low', 'gemini-helium-medium', 'gemini-helium-high', 'gemini-helium-xhigh']) {
     assert.equal(agyModelAllowed(id), true, id)
   }
@@ -296,7 +298,7 @@ test('agy: version-less Gemini Helium is allowed, labelled, grouped and sorted n
   assert.deepEqual(parseModelSeries('agy', 'gemini-helium-high'), { series: 'agy:helium', version: [] })
   assert.deepEqual(
     sortAgyModelIds(['gemini-helium-high', 'gemini-4-neon-low', 'gemini-helium-low', 'gemini-3.8-flash-low']),
-    ['gemini-3.8-flash-low', 'gemini-4-neon-low', 'gemini-helium-low', 'gemini-helium-high'],
+    ['gemini-3.8-flash-low', 'gemini-helium-low', 'gemini-helium-high', 'gemini-4-neon-low'],
   )
   const groups = groupAgyModels([m('gemini-helium-low'), m('gemini-helium-high')])
   assert.equal(groups.length, 1)

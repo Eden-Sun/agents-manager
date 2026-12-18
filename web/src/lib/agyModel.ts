@@ -2,9 +2,10 @@
 export const AGY_FAMILY_ORDER: Record<string, number> = {
   flash: 0,
   hydrogen: 1,
-  argon: 2,
+  helium: 2,
   neon: 3,
-  helium: 4,
+  argon: 4,
+  carbon: 5,
 }
 
 export const AGY_EFFORT_ORDER: Record<string, number> = {

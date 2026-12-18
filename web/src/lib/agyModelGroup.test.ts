@@ -37,12 +37,12 @@ const FULL = [
 test('16 個 id 分成 6 組，模型列順序與標籤正確', () => {
   const models = sortAgyModelIds(FULL).map((id) => m(id, { is_default: id === 'gemini-3.8-flash-medium' }))
   const groups = groupAgyModels(models)
-  assert.deepEqual(groups.map((g) => g.label), ['3.8-Flash', '4-Hydrogen', '4-Argon', '4-Neon', 'Orchestrator Neon', 'Orchestrator Argon'])
+  assert.deepEqual(groups.map((g) => g.label), ['3.8-Flash', '4-Hydrogen', '4-Neon', '4-Argon', 'Orchestrator Neon', 'Orchestrator Argon'])
   assert.deepEqual(groups.map((g) => g.efforts), [
     ['low', 'medium', 'high'],
     ['low', 'medium', 'high', 'xhigh'],
-    ['low', 'medium', 'high'],
     ['low', 'medium', 'high', 'xhigh'],
+    ['low', 'medium', 'high'],
     [],
     [],
   ])

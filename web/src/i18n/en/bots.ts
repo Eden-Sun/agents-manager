@@ -277,6 +277,7 @@ export default {
   '不在清單': 'not in list',
   '舊版': 'old version',
   '模型預設': 'Model default',
+  '每百萬 token 輸入／輸出，公開定價（{date}）': 'Input / output per 1M tokens, public list price ({date})',
   '強度': 'Effort',
   '這個模型': 'this model',
   '依 {model}': 'For {model}',

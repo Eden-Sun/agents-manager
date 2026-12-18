@@ -26,6 +26,20 @@
   margin: 0;
 }
 
+.opt-group.models .opt[data-price]::after {
+  content: attr(data-price);
+  margin-left: 6px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.opt-group.models .opt.on[data-price]::after {
+  color: inherit;
+  opacity: 0.8;
+}
+
 .opt-group .opt .effort-recommended {
   flex: none;
   font-size: 9px;

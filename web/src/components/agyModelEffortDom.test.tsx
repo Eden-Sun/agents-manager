@@ -44,7 +44,7 @@ const labels = (el: HTMLElement, group: 'models' | 'efforts') =>
 test('16 個 slug 分成 6 個模型按鈕；Orchestrator 不畫強度列', async () => {
   const picked: (string | null)[] = []
   const el = await fields('gemini-pro-orchestrator-neon', (v) => picked.push(v))
-  assert.deepEqual(labels(el, 'models'), ['3.8-Flash', '4-Hydrogen', '4-Argon', '4-Neon', 'Orchestrator Neon', 'Orchestrator Argon'])
+  assert.deepEqual(labels(el, 'models'), ['3.8-Flash', '4-Hydrogen', '4-Neon', '4-Argon', 'Orchestrator Neon', 'Orchestrator Argon'])
   assert.deepEqual(labels(el, 'efforts'), [], 'Orchestrator 沒有強度列')
 })
 
