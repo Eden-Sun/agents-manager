@@ -35,9 +35,14 @@ run_go_race_tests() {
     tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/am-race-shards.XXXXXX")"
     names="$tmpdir/names"
     sorted="$tmpdir/sorted"
-    if ! gorun go test -list '^(Test|Fuzz|Example)' ./cmd/agents-managerd-go/ >"$names" 2>"$tmpdir/list.err"; then
+    list_rc=0
+    gorun go test -list '^(Test|Fuzz|Example)' ./cmd/agents-managerd-go/ >"$names" 2>"$tmpdir/list.err" || list_rc=$?
+    if [ "$list_rc" != 0 ]; then
         cat "$tmpdir/list.err" >&2
-        echo "go: go test -list 列不出 cmd/agents-managerd-go 的測試，拒絕放行" >&2
+        if [ "$list_rc" = 76 ]; then
+            echo "go: go 包裝回 76：等不到本機沙箱名額（負載／記憶體／磁碟不足或等待逾時，AGM_GO_LOCAL_WAIT），不是測試失敗；負載降下後重跑" >&2
+        fi
+        echo "go: go test -list 列不出 cmd/agents-managerd-go 的測試（rc=${list_rc}），拒絕放行" >&2
         /bin/rm -rf "$tmpdir"
         return 1
     fi
