@@ -217,7 +217,6 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 		if d.Menu != nil {
 			menu = d.Menu.MenuPositions(projectID)
 		}
-		now := d.now()
 		for _, b := range bots {
 			if !isExecutorBot(b, projectID) {
 				continue
@@ -231,11 +230,7 @@ func (d *Deps) ProjectExecutors(ctx context.Context, projectID string) ([]Member
 				p := pos
 				m.MenuPos = &p
 			}
-			key := qm.QuotaKey(project.Host, qm.QuotaBaseForHost(d.Identities, project.Host, b.Kind, rq.IdentityForRun(b, run)))
-			if quota, ok := d.Quotas.Get(key); ok {
-				view := qm.PoolView(b.Kind, m.Model, &quota)
-				m.QuotaBlocked = (!d.FiveHour.NoFiveHour(key) && view.Exhausted(qm.FiveHour, now)) || view.Exhausted(qm.SevenDay, now)
-			}
+			_, m.QuotaBlocked = d.blocked(project.Host, b, run)
 			if m.Idle {
 				var busy int64
 				if _, err := scanRow(ctx, q, sqlMemberBusy, []any{m.ID}, &busy); err != nil {

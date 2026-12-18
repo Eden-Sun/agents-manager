@@ -255,6 +255,12 @@ func runPrompt(ctx context.Context, rt *Runtime, h http.Header, p auth.Principal
 	if err != nil {
 		return nil, err
 	}
+	if !b.expectResult && rel != nil && p.Kind == auth.Bot {
+		if to, _ := agyClaudeRedirect(ctx, rt, rel.From, id); to != "" {
+			claude := "claude"
+			id, kind = to, &claude
+		}
+	}
 	var relayAuth *string
 	if !b.expectResult && rel != nil {
 		if relayAuth, err = relayBasis(ctx, rt, rel.From, id); err != nil {
@@ -393,7 +399,43 @@ func clusterTarget(ctx context.Context, rt *Runtime, sender, id, name string) (*
 	return key, nil
 }
 
-func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relayauth.Relay, id string, kind *string, crid string, b promptIn, attachments []string) (*promptReply, error) {
+type AgyClaudeFallbacks interface {
+	AgyClaudeFallback(ctx context.Context, targetID string) (*expertcluster.ClaudeFallback, error)
+}
+
+func agyClaudeRedirect(ctx context.Context, rt *Runtime, sender, id string) (to string, note map[string]any) {
+	fb, ok := rt.Cluster.(AgyClaudeFallbacks)
+	if !ok {
+		return "", nil
+	}
+	got, err := fb.AgyClaudeFallback(ctx, id)
+	if err != nil {
+		slog.Warn("could not check the agy Claude fallback; keeping the original target", "target", id, "error", err)
+		return "", nil
+	}
+	if got == nil {
+		return "", nil
+	}
+	if got.To != "" {
+		if _, err := rt.Policy.PromptBasis(ctx, sender, got.To, relay.AdmitNewRequest); err == nil {
+			slog.Info("agy Claude quota exhausted; redirecting the request to a cc0 claude bot", "from", id, "to", got.To)
+			return got.To, map[string]any{"redirected_from": id, "redirected_to": got.To, "fallback_reason": got.Reason}
+		}
+		got.Reason += "; the sender may not dispatch to the fallback bot, left on the original target"
+	}
+	slog.Warn("agy Claude quota exhausted; no cc0 fallback", "target", id, "reason", got.Reason)
+	return "", map[string]any{"fallback_reason": got.Reason}
+}
+
+func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relayauth.Relay, id string, kind *string, crid string, b promptIn, attachments []string) (reply *promptReply, err error) {
+	var note map[string]any
+	defer func() {
+		if body, ok := replyBody(reply); ok {
+			for k, v := range note {
+				body[k] = v
+			}
+		}
+	}()
 	sender, ok := p.CallerBot()
 	if !ok {
 		return nil, bad("expect_result requires a bot principal")
@@ -425,6 +467,14 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 			return nil, expectreq.Reused()
 		}
 		return stateReply(existing.ID, existing.Turn, existing.State), nil
+	}
+	if to, n := agyClaudeRedirect(ctx, rt, sender, id); n != nil {
+		note = n
+		if to != "" {
+			orig, claude := id, "claude"
+			id, kind, cluster = to, &claude, nil
+			req.Target, req.Cluster, req.RedirectedFrom = to, nil, &orig
+		}
 	}
 	basis, err := relayBasis(ctx, rt, sender, id)
 	if err != nil {
@@ -520,6 +570,14 @@ func expectResult(ctx context.Context, rt *Runtime, p auth.Principal, rel *relay
 	}
 	body["request_id"] = rid
 	return ok200(body), nil
+}
+
+func replyBody(r *promptReply) (map[string]any, bool) {
+	if r == nil {
+		return nil, false
+	}
+	m, ok := r.body.(map[string]any)
+	return m, ok
 }
 
 func deliverAPI(ctx context.Context, rt *Runtime, rid, id, kind, key string, b promptIn, attachments []string) (ports.PromptOut, *promptReply, error) {

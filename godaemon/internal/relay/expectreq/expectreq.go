@@ -12,7 +12,7 @@ import (
 
 const (
 	ExistingSQL        = "SELECT id,prompt_text,attachments_json,state,to_turn_id FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND (to_bot_id=? OR redirected_from=? OR (cluster IS NOT NULL AND cluster=?)) ORDER BY to_bot_id<>? LIMIT 1"
-	InsertSQL          = "INSERT OR IGNORE INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,track,cluster,cluster_key,origin_request_id) SELECT ?,?,?,?,?,?,'pending',?,?,?,?,? WHERE ? IS NULL OR NOT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND cluster=?)"
+	InsertSQL          = "INSERT OR IGNORE INTO relay_requests(id,from_bot_id,to_bot_id,client_request_id,prompt_text,attachments_json,state,created_at,track,cluster,cluster_key,origin_request_id,redirected_from,redirected_at,digest_at) SELECT ?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,? WHERE ? IS NULL OR NOT EXISTS(SELECT 1 FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND cluster=?)"
 	RereadSQL          = "SELECT id,prompt_text,attachments_json FROM relay_requests WHERE from_bot_id=? AND client_request_id=? AND (to_bot_id=? OR (cluster IS NOT NULL AND cluster=?)) ORDER BY id<>?, to_bot_id<>? LIMIT 1"
 	StateSQL           = "SELECT state,to_turn_id FROM relay_requests WHERE id=?"
 	FailSQL            = "UPDATE relay_requests SET state='failed',error=? WHERE id=? AND state='pending' AND to_turn_id IS NULL"
@@ -34,6 +34,7 @@ type Request struct {
 	Sender, Target, CRID, Text string
 	Attachments                []string
 	Track, Cluster, ClusterKey *string
+	RedirectedFrom             *string
 }
 
 type Existing struct {
@@ -111,8 +112,13 @@ func (s *Store) create(ctx context.Context, r Request, id, files string) (*Creat
 		if err != nil {
 			return err
 		}
-		res, err := q.ExecContext(ctx, InsertSQL, id, r.Sender, r.Target, r.CRID, r.Text, files, db.Now(), r.Track, r.Cluster, r.ClusterKey, origin,
-			r.Cluster, r.Sender, r.CRID, r.Cluster)
+		now := db.Now()
+		var redirectedAt *string
+		if r.RedirectedFrom != nil {
+			redirectedAt = &now
+		}
+		res, err := q.ExecContext(ctx, InsertSQL, id, r.Sender, r.Target, r.CRID, r.Text, files, now, r.Track, r.Cluster, r.ClusterKey, origin,
+			r.RedirectedFrom, redirectedAt, redirectedAt, r.Cluster, r.Sender, r.CRID, r.Cluster)
 		if err != nil {
 			return err
 		}

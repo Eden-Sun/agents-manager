@@ -1322,6 +1322,8 @@ except Exception: sys.exit(1)' || am_announce_refuse 75 "$_requested" "daemon �
         fi
         _rid=$(printf '%s' "$_reply" | python3 -c 'import json,sys; print(json.load(sys.stdin)["request_id"])') || am_announce_refuse 75 "$_requested" "回應缺少 request_id；用 --request-id $_request_id 原樣重試"
         printf 'request_id=%s\n' "$_rid"
+        _fallback=$(printf '%s' "$_reply" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d.get("fallback_reason") or ""; print(("redirected_to=%s " % d["redirected_to"] if d.get("redirected_to") else "") + r if r else "")' 2>/dev/null) || _fallback=""
+        [ -z "$_fallback" ] || printf 'fallback=%s\n' "$_fallback"
         return 0
     fi
 

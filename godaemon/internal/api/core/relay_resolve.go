@@ -357,6 +357,9 @@ func resolveClusterTarget(ctx context.Context, rt *Runtime, sender, name string)
 		}
 	}
 	if chosen == "" {
+		if out, ok := agyFallbackMember(ctx, rt, sender, cluster.Members); ok {
+			return out, nil
+		}
 		return nil, forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": "群集沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
 	}
 	return clusterReply(ctx, rt, sender, chosen, name, false)
@@ -412,7 +415,35 @@ func resolveAutoTarget(ctx context.Context, rt *Runtime, sender, selector string
 		chosen = minID(members, dispatchable)
 	}
 	if chosen == "" {
+		if out, ok := agyFallbackMember(ctx, rt, sender, members); ok {
+			return out, nil
+		}
 		return nil, forbiddenBody(map[string]any{"error": "member_not_dispatchable", "message": "沒有可派工的成員：成員可能已停用或額度不足", "sent": false})
 	}
 	return clusterReply(ctx, rt, sender, chosen, cluster, false)
+}
+
+func agyFallbackMember(ctx context.Context, rt *Runtime, sender string, members []expertcluster.Member) (map[string]any, bool) {
+	fb, ok := rt.Cluster.(AgyClaudeFallbacks)
+	if !ok {
+		return nil, false
+	}
+	for _, m := range members {
+		if m.Kind != "agy" || !m.ManagerUse || !m.QuotaBlocked {
+			continue
+		}
+		got, err := fb.AgyClaudeFallback(ctx, m.ID)
+		if err != nil || got == nil || got.To == "" {
+			continue
+		}
+		if checkRelayPolicy(ctx, rt, sender, m.ID) != nil {
+			continue
+		}
+		out, err := targetReply(ctx, rt, m.ID)
+		if err != nil {
+			return nil, false
+		}
+		return out, true
+	}
+	return nil, false
 }
