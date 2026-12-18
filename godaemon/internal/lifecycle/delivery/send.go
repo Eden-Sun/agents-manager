@@ -525,11 +525,11 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 				return refused(reason), nil
 			}
 		}
-		if agyscreen.ShortcutsHelpOpen(before) {
+		if reason, open := agyEscOverlay(before); open {
 			if err := p.SendKeys(ctx, pane, []string{"esc"}); err != nil {
 				return Typing{}, err
 			}
-			return refused("shortcuts_help_open"), nil
+			return refused(reason), nil
 		}
 		if agyscreen.FeedbackSurveyOpen(before) {
 			screen, open, err := s.dismissAgySurvey(ctx, p, pane, "")
@@ -560,17 +560,18 @@ func (s Services) TypeText(ctx context.Context, p Typist, run db.Run, bot db.Bot
 		return Typing{}, err
 	}
 	inserting := agy && s.AgyState.IsInserting(run.ID)
-	if inserting && (agyscreen.ShortcutsHelpOpen(seen) || agyscreen.FeedbackSurveyOpen(seen)) {
+	_, overlay := agyEscOverlay(seen)
+	if inserting && (overlay || agyscreen.FeedbackSurveyOpen(seen)) {
 		return done(unproven("screen_changed_after_typing")), nil
 	}
-	if agy && agyscreen.ShortcutsHelpOpen(seen) {
+	if reason, open := agyEscOverlay(seen); agy && open {
 		if err := p.SendKeys(ctx, pane, []string{"esc"}); err != nil {
 			return Typing{}, err
 		}
 		if err := s.settle(ctx, TypeSettleMS); err != nil {
 			return Typing{}, err
 		}
-		return refused("shortcuts_help_open"), nil
+		return refused(reason), nil
 	}
 	if agy && agyscreen.FeedbackSurveyOpen(seen) {
 		screen, open, err := s.dismissAgySurvey(ctx, p, pane, text)
@@ -891,4 +892,14 @@ func SentProofOf(t Ready, text string) (SentProof, bool) {
 func (s Services) Shows(ctx context.Context, sent SentProof) bool {
 	n, err := LogHitsSince(ctx, s.Files, sent.proof.Format, sent.proof.Path, sent.offset, sent.text)
 	return err == nil && n > sent.baseline
+}
+
+func agyEscOverlay(screen string) (string, bool) {
+	if agyscreen.ShortcutsHelpOpen(screen) {
+		return "shortcuts_help_open", true
+	}
+	if agyscreen.QuotaMenuOpen(screen) {
+		return "quota_menu_open", true
+	}
+	return "", false
 }

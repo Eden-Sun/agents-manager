@@ -26,7 +26,7 @@ func heldCode(why string) string {
 	switch why {
 	case "statusline_not_waiting", "foreground_busy", "newer_hook", "transcript_grew", "screen_moving", "herdr_not_idle":
 		return "working"
-	case "shortcuts_help_open", "feedback_survey_open", "composer_not_empty", "composer_busy", "pane_not_ready":
+	case "shortcuts_help_open", "quota_menu_open", "feedback_survey_open", "composer_not_empty", "composer_busy", "pane_not_ready":
 		return "terminal_input"
 	case "herdr_unreadable", "no_pane", "host_unreachable", "pane_unreadable", "composer_unreadable":
 		return "terminal_unreadable"

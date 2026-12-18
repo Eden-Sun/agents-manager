@@ -88,6 +88,17 @@ func FeedbackSurveyOpen(screen string) bool {
 }
 
 func ShortcutsHelpOpen(screen string) bool {
+	return escCloseOverlayOpen(screen, func(n string) bool { return n == "keyboard shortcuts" })
+}
+
+func QuotaMenuOpen(screen string) bool {
+	return escCloseOverlayOpen(screen, func(n string) bool {
+		n = strings.Join(strings.Fields(n), " ")
+		return n == "antigravity cli quota limit reached" || strings.HasPrefix(n, "quota limit reached (")
+	})
+}
+
+func escCloseOverlayOpen(screen string, title func(string) bool) bool {
 	var lines []string
 	for _, l := range composer.Lines(screen) {
 		if strings.TrimSpace(l) != "" {
@@ -104,7 +115,7 @@ func ShortcutsHelpOpen(screen string) bool {
 		return false
 	}
 	for _, l := range lines[max(len(lines)-shortcutsTailLines, 0):] {
-		if feedbackNorm(l) == "keyboard shortcuts" {
+		if title(feedbackNorm(l)) {
 			return true
 		}
 	}

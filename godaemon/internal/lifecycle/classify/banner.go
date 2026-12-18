@@ -252,11 +252,28 @@ func isChrome(s string) bool {
 		capture.IsActivityShape(s) ||
 		strings.Contains(s, "Update installed") ||
 		isTokenCount(s) ||
-		s == ">" || strings.HasPrefix(s, "Error ID:") || strings.Contains(s, "? for shortcuts")
+		s == ">" || strings.HasPrefix(s, "Error ID:") || strings.Contains(s, "? for shortcuts") ||
+		isAgyUpsell(s)
+}
+
+func isAgyUpsell(s string) bool {
+	return strings.HasPrefix(s, "https://antigravity.google/") || (strings.HasPrefix(s, "Upgrade to AI ") && strings.HasSuffix(s, ":"))
+}
+
+func agyQuotaMenuTop(ls []string) int {
+	for i := len(ls) - 1; i >= 0; i-- {
+		if strings.Join(strings.Fields(asciiLower(undecorated(ls[i]))), " ") == "antigravity cli quota limit reached" {
+			return i
+		}
+	}
+	return len(ls)
 }
 
 func APIErrorLine(screenText string) (string, bool) {
 	ls := lines(screenText)
+	if agyscreen.QuotaMenuOpen(screenText) {
+		ls = ls[:agyQuotaMenuTop(ls)]
+	}
 	start := max(0, len(ls)-tailLines)
 	top, bottom, hasSurvey := agyscreen.FeedbackSurveySpan(screenText)
 	for i := len(ls) - 1; i >= start; i-- {

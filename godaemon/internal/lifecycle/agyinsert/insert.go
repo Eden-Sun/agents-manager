@@ -142,6 +142,9 @@ func (in *Inserter) ScreenRefusal(run ports.RunID, screen string) (string, bool)
 	if agyscreen.ShortcutsHelpOpen(screen) {
 		return "shortcuts_help_open", true
 	}
+	if agyscreen.QuotaMenuOpen(screen) {
+		return "quota_menu_open", true
+	}
 	if agyscreen.FeedbackSurveyOpen(screen) {
 		return "feedback_survey_open", true
 	}
