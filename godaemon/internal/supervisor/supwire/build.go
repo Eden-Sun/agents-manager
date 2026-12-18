@@ -57,6 +57,7 @@ type Config struct {
 	ResponderNotify func() responder.NotifyConfig
 	Hosts           func(ctx context.Context) ([]health.HostLink, error)
 	Guards          func(ctx context.Context) ([]health.GuardPending, error)
+	GuardReported   func(host string) bool
 	Snapshot        func(ctx context.Context) (map[string]any, error)
 	CodeCommits     func(ctx context.Context) uint64
 }
@@ -219,7 +220,7 @@ func Build(cfg Config) (*Wiring, error) {
 		snapshot = w.healthSnapshot
 	}
 	w.Health = &HealthLoop{
-		Store: cfg.Store, Clock: cfg.Clock, Faults: w.Faults, Incidents: w.Incidents, Hosts: cfg.Hosts, Guards: cfg.Guards,
+		Store: cfg.Store, Clock: cfg.Clock, Faults: w.Faults, Incidents: w.Incidents, Hosts: cfg.Hosts, Guards: cfg.Guards, Reported: cfg.GuardReported,
 		Thresholds: cfg.Thresholds, Snapshot: snapshot, DataDir: cfg.DataDir, Emit: cfg.Emit,
 	}
 	return w, nil
