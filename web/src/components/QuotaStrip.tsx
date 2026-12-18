@@ -821,7 +821,7 @@ function Gauge({
                       ) : null}
                     </span>
                     <span className={`quota-mobile-pool-pct mono${bindP ? ` ${bindLevel}` : ''}`}>
-                      {bindP && pl.tag === '7d' ? <span className="quota-pool-scale">{weekScaleLabel(bindP.window.resets_at, now)}</span> : null}
+                      {pl.week ? <span className="quota-pool-scale">{weekScaleLabel(pl.week.window.resets_at, now)}</span> : null}
                       {fmtPct(bindP ? bindP.pct : pl.pct, hit)}%
                     </span>
                     <span

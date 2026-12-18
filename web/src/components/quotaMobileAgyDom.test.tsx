@@ -27,7 +27,9 @@ async function withPhone(run: () => Promise<void>) {
   }
 }
 
-async function mountPhone() {
+type PhoneOverride = { g?: Partial<{ five: ReturnType<typeof quotaWindow>; week: ReturnType<typeof quotaWindow> }>; c?: Partial<{ five: ReturnType<typeof quotaWindow>; week: ReturnType<typeof quotaWindow> }> }
+
+async function mountPhone(o: PhoneOverride = {}) {
   mockApi(sharedMock)
   await useStore.getState().refreshState()
   await useStore.getState().loadQuota()
@@ -37,12 +39,12 @@ async function mountPhone() {
       quota: {
         ...s.quota,
         agy: {
-          five_hour: quotaWindow(100, 4),
-          seven_day: quotaWindow(84, 100),
+          five_hour: o.g?.five ?? quotaWindow(100, 4),
+          seven_day: o.g?.week ?? quotaWindow(84, 100),
           fable: null,
           argon_weekly: null,
-          claude_gpt_five_hour: quotaWindow(100, 4),
-          claude_gpt_weekly: quotaWindow(5, 100),
+          claude_gpt_five_hour: o.c?.five ?? quotaWindow(100, 4),
+          claude_gpt_weekly: o.c?.week ?? quotaWindow(5, 100),
           reset_credits: null,
           limit_hit: null,
           plan: null,
@@ -96,6 +98,29 @@ it('手機 AGY：G 與 C 小卡並排，池名在上、binding % 在中、底邊
     assert.equal(gHead.querySelector('.quota-identity')?.textContent, 'ag0', 'G 卡頭列顯示身份 ag0')
     assert.equal(gCard.querySelector('.quota-mobile-pool-name')?.textContent, 'G', '池名仍是 G，與 icon／身份並排')
     assert.equal(cell.querySelector('.quota-mobile-pool.pool-c .quota-agy-head'), null, 'C 小卡不放 icon／身份')
+  })
+})
+
+it('手機 AGY：5h 為 binding 時週窗仍標 7d／3d／1d，依剩餘時間縮放', async () => {
+  await withPhone(async () => {
+    await mountPhone({
+      g: { five: quotaWindow(3, 4), week: quotaWindow(84, 60) },
+      c: { five: quotaWindow(100, 4), week: quotaWindow(5, 12) },
+    })
+    const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    const scales = [...cell.querySelectorAll('.quota-mobile-pool .quota-pool-scale')].map((n) => n.textContent)
+    assert.deepEqual(scales, ['3d', '1d'], 'G 週窗 60h→3d、C 週窗 12h→1d，即使顯示的是 5h 數字也要標')
+    const pcts = [...cell.querySelectorAll('.quota-mobile-pool-pct')].map((n) => n.textContent)
+    assert.deepEqual(pcts, ['3d3%', '1d5%'], 'G 5h 剩 3% 為 binding（不標 7d 數字，但週窗仍標 3d）；C 週窗剩 5% 標 1d')
+  })
+})
+
+it('手機 AGY：週窗超過 3 天時手機仍標 7d', async () => {
+  await withPhone(async () => {
+    await mountPhone({ g: { five: quotaWindow(100, 4), week: quotaWindow(84, 100) } })
+    const cell = document.querySelector<HTMLElement>('.quota-hp.agy')!
+    const scales = [...cell.querySelectorAll('.quota-mobile-pool .quota-pool-scale')].map((n) => n.textContent)
+    assert.deepEqual(scales, ['7d', '7d'])
   })
 })
 

@@ -94,14 +94,13 @@
     display: grid;
     align-content: start;
     gap: 1px;
-    width: 38px;
+    width: 54px;
     padding: 1px 4px 3px;
     border-radius: 6px;
     background: var(--bg-panel);
   }
 
   .main-head .quota-mobile-pool.pool-g {
-    width: 54px;
     background: color-mix(in srgb, var(--kind-agy) 10%, var(--bg-panel));
   }
 
