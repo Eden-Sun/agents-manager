@@ -371,7 +371,7 @@ func needSetsid(t *testing.T) {
 func TestStreamCloseReclaimsAStderrHolderLeftBehindByTheLeader(t *testing.T) {
 	h := newHarness(t, writeFakeSSH(t, fakeSSHOK), func(c *Config) { c.ReapTimeout = 300 * time.Millisecond })
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	s, err := h.p.Stream(context.Background(), gpuFence(), "sh -c 'echo $$ > "+pidFile+"; exec sleep 30' >/dev/null &", nil)
+	s, err := h.p.Stream(context.Background(), gpuFence(), "sh -c 'echo $$ > "+pidFile+"; exec sleep 30' >/dev/null & until [ -s "+pidFile+" ]; do sleep 0.01; done", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
