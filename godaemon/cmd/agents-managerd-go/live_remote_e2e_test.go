@@ -510,8 +510,13 @@ func TestLiveRemoteBotLifecycleE2E(t *testing.T) {
 		mu.Unlock()
 		botDir := filepath.Join(lab.Home, hosts.RemoteRootFor(c.instance, true), "bots", agent.Env["AM_BOT_ID"])
 		hookScript := filepath.Join(botDir, "hook.sh")
+		status := func(st string) {
+			lab.Herdr.Emit("pane.agent_status_changed", map[string]any{"pane_id": agent.PaneID, "agent": agent.Kind, "agent_status": st})
+		}
+		status("working")
 		appendClaudeAssistantJSONL(t, tp, "sess-1", "u1", "m1", "FIRST_REMOTE_REPLY")
 		runRemoteStopHook(t, lab.Home, hookScript, agent.Env["AM_BOT_ID"], agent.Env["AM_HOOK_TOKEN"], "sess-1", tp, "FIRST_REMOTE_REPLY", agent.Env)
+		status("idle")
 	})
 
 	hc := lab.HostCfg()
