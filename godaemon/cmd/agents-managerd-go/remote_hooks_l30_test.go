@@ -114,7 +114,7 @@ func TestARemoteAgyStartWritesTheDispatcherAndMergesOnlyOurKeysIntoTheUsersFiles
 	const other = `{"enabled":true,"Stop":[{"type":"command","command":"/home/u/mine.sh","timeout":3}]}`
 	b.write("home/.gemini/config/hooks.json", `{"my-hook":`+other+`,"note":"keep"}`)
 	b.write("home/.gemini/antigravity-cli/settings.json", `{"trustedWorkspaces":["/work/a"],"toolPermission":"request-review"}`)
-	if args := b.startArgs("agy", 1, nil); !slices.Equal(args, []string{"--dangerously-skip-permissions"}) {
+	if args := b.startArgs("agy", 1, nil); !slices.Equal(args, []string{"--dangerously-skip-permissions", "--no-server"}) {
 		t.Fatalf("agy 沒有 hook 旗標，只有權限旗標：%v", args)
 	}
 	if !b.exists(filepath.Join(b.root(), "bots/rb1/hook.sh")) || b.mode(dispatcher).Perm() != 0o700 {
@@ -153,7 +153,7 @@ func TestARemoteAgyStartCreatesPrivateFilesAndKeepsAUsersOwnStatusLine(t *testin
 	hooks, settings, _ := b.agyFiles()
 	const mine = `{"statusLine":{"type":"command","command":"/home/u/mine-status.sh"}}`
 	b.write("home/.gemini/antigravity-cli/settings.json", mine)
-	if args := b.startArgs("agy", 0, nil); len(args) != 0 {
+	if args := b.startArgs("agy", 0, nil); !slices.Equal(args, []string{"--no-server"}) {
 		t.Fatalf("沒有自動核准就沒有旗標：%v", args)
 	}
 	if b.mode(hooks).Perm() != 0o600 {
@@ -168,7 +168,7 @@ func TestARemoteAgyStartSurvivesABrokenHooksFileWithoutOverwritingIt(t *testing.
 	b := newRemoteBox(t, "")
 	hooks, settings, dispatcher := b.agyFiles()
 	b.write("home/.gemini/config/hooks.json", "{ not json")
-	if args := b.startArgs("agy", 0, nil); len(args) != 0 {
+	if args := b.startArgs("agy", 0, nil); !slices.Equal(args, []string{"--no-server"}) {
 		t.Fatalf("照常啟動：%v", args)
 	}
 	if b.read(hooks) != "{ not json" || b.exists(settings) {

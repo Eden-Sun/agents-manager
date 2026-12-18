@@ -1,6 +1,13 @@
 {
+  "allowedMcpServers": [
+    {
+      "serverName": "codegraph"
+    }
+  ],
   "autoContinueAtUsageLimit": false,
   "crossSessionInbound": "refuse",
+  "disableClaudeAiConnectors": true,
+  "disableWorkflows": true,
   "feedbackSurveyRate": 0,
   "hooks": {
     "Notification": [

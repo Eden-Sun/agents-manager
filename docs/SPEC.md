@@ -498,10 +498,13 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 ### 4.1 主要來源：hooks / notify（每次啟動注入）
 - **provider 要等於 bot 的 kind**（2026-09-22）：hook 的路由只靠 `bot_id`＋`hook_token`，而這兩個是 pane 環境變數、任何子行程都繼承得到；claude bot 的 pane 裡跑 `codex exec` 帶 notify，codex 的 thread-id 就會被記成這顆 claude bot 的 `native_session_id` 還標 `verified`，之後 `--resume` 一個不存在的 id 立刻退出。所以 `/hook/{provider}` 與 spool 重播都先比 provider 與 `bots.kind`，不一致就丟掉（HTTP 409 `provider_mismatch`）。救援路徑：`?resume=native&session=<id>` 指名接回真正那段。
 
+**agy**：啟動參數固定帶 `--no-server`（#Fable Part 2 #2a，2026-12-18）：agy 1.6.0 預設可能附掛共用的本機 language server，AG Man 的「一個 pane 一個行程」假設（`/proc/<pid>/fd` 追對話、以 PID 收掉）要求每顆 bot 用自己的內嵌 server。
+
 **Claude Code**：`--settings <abs>`，檔案 `~/.config/agents-manager/bots/<bot_id>/claude-settings.json`，註冊 `SessionStart`、`Stop`、`StopFailure`、
 `SubagentStart`、`SubagentStop` 五個 hook，另有 `PostToolUse` 的 Bash／AskUserQuestion matcher；command 為 `/abs/agents-managerd hook claude --bot <bot_id> --token <t> --port <port>`，每個 command hook 的 timeout 設為 5 秒。
 （五個指向同一支，分類在 daemon 的 `hookrecv::classify` 裡做——`hook_cmd.rs` 是通用轉發，不看事件名字）。
-**bot 的 claude 設定鍵**（#2284）：`claude_settings`（本機、遠端共用，受限分享 bot 由 `cage_settings` 在它之上改寫）另外寫死三個鍵：`feedbackSurveyRate: 0`（關掉品質問卷，官方型別是 0–1 的數字）、`spinnerTipsEnabled: false`（隱藏 spinner 提示，布林）、`crossSessionInbound: "refuse"`（丟掉其他 session 送來的訊息；官方允許 `accept`／`hold`／`refuse`）。`syncClaudeAi*` 不動。舊 session 仍可能出現問卷或扣留框，畫面辨識照舊。設定檔改動不會自動重啟 bot：啟動版本（`launch_rev`）只看 bot 的欄位，守門簽章只看 `PreToolUse`，兩者都不含設定檔內容；執行中的 bot 要重啟才拿到新設定。
+**bot 的 claude 設定鍵**（#2284）：`claude_settings`（本機、遠端共用，受限分享 bot 由 `cage_settings` 在它之上改寫）另外寫死三個鍵：`feedbackSurveyRate: 0`（關掉品質問卷，官方型別是 0–1 的數字）、`spinnerTipsEnabled: false`（隱藏 spinner 提示，布林）、`crossSessionInbound: "refuse"`（丟掉其他 session 送來的訊息；官方允許 `accept`／`hold`／`refuse`）。
+**bot 工具面鎖定（Fable review Part 2 #1，2026-12-18）**：同一份設定再寫 `disableClaudeAiConnectors: true`（不載入 claude.ai 的 Gmail／Slack／Drive 等 connector）、`disableWorkflows: true`（關掉 Workflow 工具與內建 workflow 指令）、`allowedMcpServers: [{"serverName": "codegraph"}]`（MCP server 只放本 repo 的 codegraph；外掛與 `--mcp-config` 帶的其他 server 一律擋）。`Agent` 工具保留。目前沒有逐 bot 開放 connector 的設定鍵，要開得改程式；`ENABLE_CLAUDEAI_MCP_SERVERS` 環境變數擋不住 settings 檔的 `true`，所以不能靠它開。外掛的 skill／指令不受 allowlist 管（只管 MCP server）。`syncClaudeAi*` 不動。舊 session 仍可能出現問卷或扣留框，畫面辨識照舊。設定檔改動不會自動重啟 bot：啟動版本（`launch_rev`）只看 bot 的欄位，守門簽章只看 `PreToolUse`，兩者都不含設定檔內容；執行中的 bot 要重啟才拿到新設定。
 `stop_hook_active = true` 的 Stop 忽略。
 stdin：SessionStart 含 `session_id`、`transcript_path`、`cwd`；Stop 另含 `prompt_id`、`last_assistant_message`、`stop_hook_active`。
 
@@ -578,6 +581,8 @@ daemon 本來把它釘成 `claude-md`、再由 `bots.instruction_files` 逐顆�
 `launch_rev` 為此保留一個固定 `null` 的格子，沒設過它的 bot 版本不變，升級 daemon 不會把現役 bot 全標成「需重啟」；曾設過非預設值的 bot 會被標成需重啟（設定檔內容確實不同了）。
 `capture::claude::is_noise` 仍把這個 plugin 的提示（`⏺ agents-md: no CLAUDE.md found; AGENTS.md loaded: <path>`）當雜訊，因為預設值現在就會畫出這一行，不會被 §4.3 備援收進回覆（#212）。
 `runs.runtime_identity`（issue #238，見 §12.4 的「額度記在 run 的身份」）是 ALTER 加的欄位（舊列 NULL＝沒記）、`SCHEMA_VERSION` 6 → 7；回滾到 ≤ 6 的 binary 會被 §3.1 的版本閘擋下，要連 DB 一起還原成升級前的備份。
+
+**codex 必帶 model**（Fable review Part 2 #2b，2026-12-18）：啟動前解析出的 model（含 overlay 覆寫）為空時，`StartLaunchArgs` 直接拒絕啟動並回錯，不交給 codex 自選預設（0.178 起無 model 的帳號會落到 GPT-6.3 Astra）。舊的無 model codex bot 要先到設定頁選一個模型。
 
 **Codex**（#1989）：`[codex] stop_hook` 預設 `false`。關閉時不安裝 dispatcher、不寫 `hooks.json`，啟動 argv 沿用原本的 `-c notify=["/abs/agents-managerd","hook","codex","--bot",…,"--port",…]`；legacy notify 將 `agent-turn-complete` JSON 作為最後一個 argv，含 `thread-id`、`turn-id`、`input-messages`、`last-assistant-message`，token 從 pane env 讀取。
 - 開啟時，只在有效 `CODEX_HOME/hooks.json` 的 `hooks.Stop` 尾端追加自己的穩定 dispatcher group，保留使用者與 herdr 的事件、group index。壞 JSON、讀取或傳輸失敗不覆寫；新設定檔 `0600`、dispatcher `0700`。dispatcher 對非 AGM、子 pane（`AM_CHILD_OF`）或其他 instance 不送事件、不印 stdout。

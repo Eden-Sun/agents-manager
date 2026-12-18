@@ -312,7 +312,7 @@ func TestCodexStartPassesTheFullPersonaByProfileWithoutTruncation(t *testing.T) 
 	e := newLaunchEnv(t, "")
 	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-persona"
 	persona := "CODEX-PERSONA-START " + strings.Repeat("完整的人設內容", 120) + " CODEX-PERSONA-END"
-	bot := e.kindBot("codex-persona", "codex", "identity=NULL, persona=?", persona)
+	bot := e.kindBot("codex-persona", "codex", "identity=NULL, model='gpt-5.5', persona=?", persona)
 	e.mustStart(bot)
 	args := e.lastArgs()
 	if !pairIn(args, "-p", "am-bot-"+bot.ID) {
@@ -333,7 +333,7 @@ func TestCodexStartPassesTheFullPersonaByProfileWithoutTruncation(t *testing.T) 
 func TestCodexBotWithItsOwnProfileKeepsTheInlineInstructions(t *testing.T) {
 	e := newLaunchEnv(t, "")
 	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-own-profile"
-	bot := e.kindBot("codex-own-profile", "codex", "identity=NULL, args_json=?", `["-p","x"]`)
+	bot := e.kindBot("codex-own-profile", "codex", "identity=NULL, model='gpt-5.5', args_json=?", `["-p","x"]`)
 	e.mustStart(bot)
 	args := e.lastArgs()
 	if !argMatches(args, func(a string) bool { return strings.HasPrefix(a, "developer_instructions=") }) {
@@ -348,7 +348,7 @@ func TestCodexBotWithItsOwnProfileKeepsTheInlineInstructions(t *testing.T) {
 	}
 	m := newLaunchEnv(t, "")
 	m.f.md = setup.AgentMD{Text: "OWN-MD-MARK"}
-	m.mustStart(m.kindBot("codex-own-profile-md", "codex", "identity=NULL, args_json=?", `["-p","x"]`))
+	m.mustStart(m.kindBot("codex-own-profile-md", "codex", "identity=NULL, model='gpt-5.5', args_json=?", `["-p","x"]`))
 	if !argMatches(m.lastArgs(), func(a string) bool {
 		return strings.HasPrefix(a, "developer_instructions=") && strings.Contains(a, "OWN-MD-MARK")
 	}) {
@@ -364,7 +364,7 @@ func TestACorruptCodexProfileRefusesStartWithASafeActionableSystemMessage(t *tes
 	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-corrupt-home"
 	reason := "Codex profile /tmp/codex-corrupt-home/am-bot-x.config.toml 第 2 行無法解析；修好這個檔或刪掉它，就會重新產生"
 	e.f.codexErr = errors.New(reason)
-	bot := e.kindBot("codex-corrupt-profile", "codex", "identity=NULL")
+	bot := e.kindBot("codex-corrupt-profile", "codex", "identity=NULL, model='gpt-5.5'")
 	err := e.start(bot)
 	if lcKind(err) != ports.LcUpstream || err.Error() != reason {
 		t.Fatalf("expected the safe profile Upstream failure: %v", err)
@@ -528,7 +528,7 @@ func TestCodexWithAnUnreadableAgentMDDoesNotCapProjectDocs(t *testing.T) {
 	e := newLaunchEnv(t, "")
 	e.f.md = unreadableMD("GLOBAL-CODEX-MARKER\n")
 	e.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-md"
-	e.mustStart(e.kindBot("md-codex", "codex", "identity=NULL"))
+	e.mustStart(e.kindBot("md-codex", "codex", "identity=NULL, model='gpt-5.5'"))
 	if argMatches(e.lastArgs(), func(a string) bool { return strings.Contains(a, "project_doc_max_bytes") }) {
 		t.Fatalf("%q", e.lastArgs())
 	}
@@ -538,7 +538,7 @@ func TestCodexWithAnUnreadableAgentMDDoesNotCapProjectDocs(t *testing.T) {
 	r := newLaunchEnv(t, "")
 	r.f.md = setup.AgentMD{Configured: true, Text: "OK"}
 	r.f.paneEnv["CODEX_HOME"] = "/tmp/codex-home-md2"
-	r.mustStart(r.kindBot("md-codex-ok", "codex", "identity=NULL"))
+	r.mustStart(r.kindBot("md-codex-ok", "codex", "identity=NULL, model='gpt-5.5'"))
 	if !pairIn(r.lastArgs(), "-c", "project_doc_max_bytes=0") {
 		t.Fatalf("every file read caps codex's own docs: %q", r.lastArgs())
 	}

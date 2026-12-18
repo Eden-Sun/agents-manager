@@ -266,6 +266,9 @@ func (d Deps) InjectedArgs(ctx context.Context, bot db.Bot, project db.Project, 
 	if bot.Kind == muse.Kind {
 		out = append(append(muse.LaunchArgs(), out...), museHUDArgs()...)
 	}
+	if bot.Kind == "agy" {
+		out = append(out, "--no-server")
+	}
 	if bot.InjectHooks == 0 && restricted == nil {
 		return out, nil
 	}

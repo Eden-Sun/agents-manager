@@ -117,7 +117,11 @@ func TestRemoteLiveStartSendStop(t *testing.T) {
 		return out
 	}
 	for _, kind := range []string{"claude", "codex"} {
-		id, _ := post("projects/remote-test/bots", map[string]any{"name": "remote-" + kind, "kind": kind, "autostart": false})["bot_id"].(string)
+		body := map[string]any{"name": "remote-" + kind, "kind": kind, "autostart": false}
+		if kind == "codex" {
+			body["model"] = "gpt-5.5"
+		}
+		id, _ := post("projects/remote-test/bots", body)["bot_id"].(string)
 		if id == "" {
 			t.Fatal("no bot id")
 		}
