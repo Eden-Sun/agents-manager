@@ -187,3 +187,26 @@ func TestAGrokBotSetToMediumTakesItsEffortFromTheLaunchArgument(t *testing.T) {
 		}
 	}
 }
+
+func TestGrokForkStartUsesForkFlagOnlyOnACliThatHasIt(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		want    []string
+	}{
+		{"grok 1.0.113 (73cb19915d32) [stable]\n", []string{"--fork", "grok-source"}},
+		{"grok 1.0.104 (c886b8920efa) [stable]\n", []string{"--resume", "grok-source", "--fork-session"}},
+		{"", []string{"--resume", "grok-source", "--fork-session"}},
+	} {
+		l := newLaunchEnv(t, "")
+		e := l.env
+		bot := e.bot("grok", "grok")
+		e.sw.stdout = c.version
+		if _, err := e.svc.StartBotWith(context.Background(), bot.ID, ports.StartOpts{ForkSession: sp("grok-source")}); err != nil {
+			t.Fatal(c.version, err)
+		}
+		args := lastStartArgs(e)
+		if !slices.Equal(args[len(args)-len(c.want):], c.want) {
+			t.Fatalf("%q: %q", c.version, args)
+		}
+	}
+}

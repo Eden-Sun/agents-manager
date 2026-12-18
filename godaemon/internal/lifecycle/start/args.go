@@ -19,7 +19,10 @@ const (
 	grokProbeMark    = "---AM-GROK-SESSIONS---"
 )
 
-var grokResumeLatestSince = []uint64{1, 0, 97}
+var (
+	grokResumeLatestSince = []uint64{1, 0, 97}
+	grokForkSince         = []uint64{1, 0, 113}
+)
 
 func codexResumeCwdArgs(botArgs []string, cwd string) []string {
 	for _, a := range botArgs {
@@ -49,7 +52,7 @@ func validateGrokLaunchArgs(kind string, args []string) error {
 		var canonical string
 		switch flag {
 		case "--always-approve", "--permission-mode", "--sandbox", "--rules", "--model",
-			"--resume", "--fork-session", "--tools", "--disallowed-tools":
+			"--resume", "--fork", "--fork-session", "--tools", "--disallowed-tools":
 			canonical = flag
 		default:
 			short, ok := strings.CutPrefix(flag, "-")
@@ -120,6 +123,15 @@ func ForkArgsByKind(kind, sessionID string) ([]string, string) {
 	default:
 		return nil, "unsupported_kind"
 	}
+}
+
+func GrokForkArgs(version *string, sessionID string) []string {
+	if version != nil {
+		if v, ok := rstime.ParseVersion(*version); ok && compareVersions(v, grokForkSince) >= 0 {
+			return []string{"--fork", sessionID}
+		}
+	}
+	return []string{"--resume", sessionID, "--fork-session"}
 }
 
 type GrokLatestFacts struct {

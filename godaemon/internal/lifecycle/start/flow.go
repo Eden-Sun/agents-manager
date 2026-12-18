@@ -450,6 +450,9 @@ func (s *Service) forkAndResume(ctx context.Context, bot db.Bot, project db.Proj
 			if why != "" {
 				return nil, opts, bad("cannot fork: " + why)
 			}
+			if bot.Kind == "grok" {
+				a = GrokForkArgs(s.probeCLIVersion(ctx, host, tools.LoginAbsSh("grok")+"; \"$p\" --version", "grok"), from)
+			}
 			fork = a
 		}
 		if kinds.Harness(bot.Kind) == "claude" {

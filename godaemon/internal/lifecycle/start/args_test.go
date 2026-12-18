@@ -35,6 +35,7 @@ func TestRejectsRepeatedManagedFlagsAndToolLists(t *testing.T) {
 		{[]string{"--rules", "managed", "--rules=custom"}, "--rules"},
 		{[]string{"-cmgrok-4.6", "--model", "grok-4.7"}, "--model"},
 		{[]string{"-r", "old", "--resume=-1"}, "--resume"},
+		{[]string{"--fork", "a", "--fork=b"}, "--fork"},
 		{[]string{"--tools", "read_file", "--tools=shell"}, "--tools"},
 		{[]string{"--disallowed-tools=read_file", "--disallowed-tools", "shell"}, "--disallowed-tools"},
 		{[]string{"--always-approve", "--debug", "--always-approve"}, "--always-approve"},
@@ -395,3 +396,13 @@ func TestLaunchGuardHelpersMatchRust(t *testing.T) {
 }
 
 func dbBot(args string) db.Bot { return db.Bot{ArgsJSON: args} }
+
+func TestGrokForkUsesTheNativeForkFlagOnlyFromTheVersionThatHasIt(t *testing.T) {
+	eq(t, GrokForkArgs(sp("1.0.113"), "sid"), []string{"--fork", "sid"})
+	eq(t, GrokForkArgs(sp("1.0.116"), "sid"), []string{"--fork", "sid"})
+	eq(t, GrokForkArgs(sp("1.1.0"), "sid"), []string{"--fork", "sid"})
+	eq(t, GrokForkArgs(sp("1.0.112"), "sid"), []string{"--resume", "sid", "--fork-session"})
+	eq(t, GrokForkArgs(sp("1.0.104"), "sid"), []string{"--resume", "sid", "--fork-session"})
+	eq(t, GrokForkArgs(nil, "sid"), []string{"--resume", "sid", "--fork-session"})
+	eq(t, GrokForkArgs(sp("garbage"), "sid"), []string{"--resume", "sid", "--fork-session"})
+}
