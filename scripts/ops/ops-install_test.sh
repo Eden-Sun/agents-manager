@@ -478,5 +478,48 @@ equals "再跑一次 exit 0" "$(run)" "0"
 check "lib 已在就 unchanged" "unchanged bin/lib-common.sh" "$OUT"
 teardown
 
+setup
+equals "首次跑記下已裝的檔" "$(run)" "0"
+check "owned 有 a-kick" "bin/a-kick.sh" "$DIR/ops-install.owned"
+check_no "owned 沒有未裝的 new-one" "new-one.sh" "$DIR/ops-install.owned"
+check_no "owned 沒有排程 unit" "systemd/" "$DIR/ops-install.owned"
+printf '#!/bin/bash\necho hand-edit\n' > "$DIR/bin/linux-only.sh"
+sed -i -e '/a-kick.sh/d' -e '/linux-only.sh/d' -e '/x.timer/d' "$REPO/scripts/ops/install-manifest.tsv"
+"$GITBIN" -C "$REPO" rm -q scripts/ops/a-kick.sh scripts/ops/linux-only.sh scripts/ops/systemd/x.timer
+"$GITBIN" -C "$REPO" add -A; "$GITBIN" -C "$REPO" commit -q -m retire
+equals "dry-run 退役 exit 0" "$(run --dry-run)" "0"
+check "dry-run 報 would-remove" "would-remove bin/a-kick.sh" "$OUT"
+equals "dry-run 沒刪" "$([ -f "$DIR/bin/a-kick.sh" ] && echo y)" "y"
+equals "退役 exit 0" "$(run)" "0"
+check "退役的 a-kick 刪了" "removed bin/a-kick.sh" "$OUT"
+gone "a-kick 不在了" "$DIR/bin/a-kick.sh"
+B=$(ls -d "$DIR"/ops-install-backups/*/ | head -1)
+equals "刪掉的 a-kick 有備份" "$(sed -n 2p "${B}bin/a-kick.sh")" "echo a-v1"
+check "手改過的退役檔不刪" "drifted bin/linux-only.sh" "$OUT"
+equals "手改的 linux-only 還在" "$(sed -n 2p "$DIR/bin/linux-only.sh")" "echo hand-edit"
+equals "沒裝過的檔不碰" "$(cat "$DIR/bin/not-in-manifest.sh")" "unversioned"
+equals "排程 unit 不碰" "$(sed -n 2p "$DIR/systemd/x.timer")" "OnCalendar=hourly"
+check_no "owned 不再有 a-kick" "a-kick.sh" "$DIR/ops-install.owned"
+check "手改的仍記著，之後 --force 可收" "linux-only.sh" "$DIR/ops-install.owned"
+equals "--force 收手改的退役檔" "$(run --force)" "0"
+check "force 刪了" "removed bin/linux-only.sh" "$OUT"
+gone "linux-only 不在了" "$DIR/bin/linux-only.sh"
+equals "再跑一次 exit 0" "$(run)" "0"
+check_no "沒東西可刪" "removed" "$OUT"
+teardown
+
+setup
+equals "先裝一次留下 ops-install.last" "$(run)" "0"
+bump b-tool.py $'print("b-v2")\n'
+equals "有變動才寫 last" "$(run)" "0"
+rm -f "$DIR/ops-install.owned"
+sed -i '/c-task.md/d' "$REPO/scripts/ops/install-manifest.tsv"
+"$GITBIN" -C "$REPO" rm -q scripts/ops/c-task.md
+"$GITBIN" -C "$REPO" add -A; "$GITBIN" -C "$REPO" commit -q -m retire-task
+equals "沒有 owned 時從 last 的 manifest 推回" "$(run)" "0"
+check "舊安裝的退役檔也收" "removed c-task.md" "$OUT"
+gone "c-task 不在了" "$DIR/c-task.md"
+teardown
+
 echo "ops-install_test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

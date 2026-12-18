@@ -236,8 +236,72 @@ printf '%s\n' "$MANIFEST" | while IFS= read -r line || [ -n "$line" ]; do
   else echo "installed ${tgt}（舊檔備份在 ${BACKUP}/${tgt}）"; fi
 done
 }
+manifest_rows() {
+  printf '%s\n' "$1" | while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    # shellcheck disable=SC2086
+    set -- $line
+    [ $# -ge 2 ] || continue
+    src="$1"; tgt="$2"; parse_flags "$@"
+    [ -z "$plat" ] || [ "$plat" = "$PLATFORM" ] || continue
+    case "$tgt" in systemd/*|LaunchAgents/*|/*|..|../*|*/..|*/../*) continue ;; esac
+    printf '%s\t%s\n' "$src" "$tgt"
+  done
+}
+
+OWNED="$DIR/ops-install.owned"
+retire_pass() {
+  if [ -f "$OWNED" ] && [ ! -L "$OWNED" ]; then
+    cat "$OWNED" > "$TMP/owned-prev"
+  else
+    _last=$(sed -n '1s/^[^ ]* \([0-9a-f]*\).*/\1/p' "$DIR/ops-install.last" 2>/dev/null)
+    _prev_manifest=""
+    [ -n "$_last" ] && _prev_manifest=$("$GIT" -C "$REPO" show "${_last}:scripts/ops/install-manifest.tsv" 2>/dev/null)
+    manifest_rows "$_prev_manifest" > "$TMP/owned-prev"
+  fi
+  printf '%s\n' "$MANIFEST" | while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    # shellcheck disable=SC2086
+    set -- $line
+    [ $# -ge 2 ] && printf '%s\n' "$2"
+  done > "$TMP/manifest-targets"
+  : > "$TMP/owned-keep"
+  while IFS="$(printf '\t')" read -r src tgt; do
+    [ -n "$src" ] && [ -n "$tgt" ] || continue
+    grep -qxF -- "$tgt" "$TMP/manifest-targets" && continue
+    case "$tgt" in systemd/*|LaunchAgents/*|/*|..|../*|*/..|*/../*) continue ;; esac
+    has_symlink_parent "$tgt" && continue
+    dest="$DIR/$tgt"
+    [ -L "$dest" ] && { echo "skipped ${tgt}（已從 manifest 移除，但安裝端是 symlink，不刪）"; continue; }
+    [ -f "$dest" ] || continue
+    if [ "$FORCE" != 1 ] && ! known_version "$src" "$dest"; then
+      echo "drifted ${tgt}（已從 manifest 移除，但安裝端的檔不是 repo 任何一版，有人手改過；沒刪。要刪就加 --force，舊檔照樣會備份）"
+      echo D >> "$TMP/results"; printf '%s\t%s\n' "$src" "$tgt" >> "$TMP/owned-keep"; continue
+    fi
+    echo C >> "$TMP/results"
+    if [ "$DRY" = 1 ]; then echo "would-remove $tgt"; continue; fi
+    mkdir -p "$BACKUP/$(dirname "$tgt")"
+    if ! cp -p "$dest" "$BACKUP/$tgt" || ! rm -f "$dest"; then
+      echo "failed ${tgt}（已從 manifest 移除，但備份或刪除失敗，沒動它）"; echo F >> "$TMP/results"
+      printf '%s\t%s\n' "$src" "$tgt" >> "$TMP/owned-keep"; continue
+    fi
+    echo "removed ${tgt}（已從 manifest 移除，舊檔備份在 ${BACKUP}/${tgt}）"
+  done < "$TMP/owned-prev"
+}
+
+record_owned() {
+  manifest_rows "$MANIFEST" | while IFS="$(printf '\t')" read -r src tgt; do
+    has_symlink_parent "$tgt" && continue
+    [ -f "$DIR/$tgt" ] && [ ! -L "$DIR/$tgt" ] && printf '%s\t%s\n' "$src" "$tgt"
+  done > "$TMP/owned-new"
+  cat "$TMP/owned-keep" >> "$TMP/owned-new" 2>/dev/null
+  [ -L "$OWNED" ] && return 0
+  cp "$TMP/owned-new" "$OWNED.new.$$" && mv -f "$OWNED.new.$$" "$OWNED" || rm -f "$OWNED.new.$$"
+}
+
 PASS=0
-{ run_pass 1; run_pass 0; } > "$TMP/lines"
+{ run_pass 1; run_pass 0; retire_pass; } > "$TMP/lines"
+[ "$DRY" = 1 ] || record_owned
 
 cat "$TMP/lines"
 changes=$(grep -c '^C$' "$TMP/results" 2>/dev/null || true)
