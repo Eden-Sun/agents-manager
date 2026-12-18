@@ -989,8 +989,25 @@ am_agent_start() {
     if [ -z "${AM_BOT_ID:-}" ]; then
         am_exec agent start "$@"
     fi
-    _start_out=$(am_herdr agent start "$@")
-    _rc=$?
+    _start_err=$(mktemp "${TMPDIR:-/tmp}/am-start-err.XXXXXX" 2>/dev/null) || _start_err=""
+    _busy_left=${AM_START_BUSY_TRIES:-10}
+    while :; do
+        if [ -z "$_start_err" ]; then
+            _start_out=$(am_herdr agent start "$@")
+            _rc=$?
+            break
+        fi
+        _start_out=$(am_herdr agent start "$@" 2>"$_start_err")
+        _rc=$?
+        [ "$_rc" -ne 0 ] && [ "$_busy_left" -gt 1 ] \
+            && grep -q '"agent_pane_busy"' "$_start_err" && grep -q 'not an available shell' "$_start_err" || break
+        _busy_left=$((_busy_left - 1))
+        sleep "${AM_START_BUSY_SLEEP:-1}"
+    done
+    if [ -n "$_start_err" ]; then
+        cat "$_start_err" >&2
+        rm -f "$_start_err"
+    fi
     # 失敗也登記：上面已確認 `--pane` 是空的、是這顆 bot 要用的 pane。herdr 等不到 agent 起好就回 `timeout`，
     # 但 agent 常常隨後才起來、被 reconcile 收編（2026-10-16 某遠端主機上的 ro-ocr 開 cifable：start 回 timeout，沒有登記，
     # 歸屬又退回名字推斷）。真的沒起來的 pane 關掉後，claim 會被 reconcile 清掉。
