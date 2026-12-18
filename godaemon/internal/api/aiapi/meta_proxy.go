@@ -3,9 +3,13 @@ package aiapi
 import (
 	"bytes"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 )
 
@@ -13,10 +17,38 @@ var metaProxyUpstream = muse.MetaAPIBaseURL
 
 const metaProxyPathPrefix = "/api/meta-proxy"
 
-const metaProxyMaxBody = 128 << 20
+const metaProxyMaxBody = 32 << 20
+
+var metaProxyClient = &http.Client{Transport: &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          16,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   15 * time.Second,
+	ResponseHeaderTimeout: 10 * time.Minute,
+	ExpectContinueTimeout: time.Second,
+}}
+
+var metaProxyForwardHeaders = map[string]bool{
+	"Authorization": true,
+	"X-Api-Key":     true,
+	"Content-Type":  true,
+	"Accept":        true,
+	"User-Agent":    true,
+}
+
+func metaProxyForwardable(name string) bool {
+	k := http.CanonicalHeaderKey(name)
+	return metaProxyForwardHeaders[k] || strings.HasPrefix(k, "Anthropic-")
+}
 
 func metaProxyHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, rej := auth.MetaProxyCaller(r.Context(), deps.DB(), r.Header.Values(muse.MetaProxyAuthHeader)); rej != nil {
+			auth.WriteRejection(w, rej)
+			return
+		}
 		if r.Header.Get("Authorization") == "" && r.Header.Get("X-Api-Key") == "" {
 			http.Error(w, "missing anthropic credentials", http.StatusUnauthorized)
 			return
@@ -24,6 +56,10 @@ func metaProxyHandler() http.Handler {
 		suffix := strings.TrimPrefix(r.URL.Path, metaProxyPathPrefix)
 		if suffix == "" || suffix == r.URL.Path {
 			http.NotFound(w, r)
+			return
+		}
+		if r.ContentLength > metaProxyMaxBody {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
 			return
 		}
 		var body []byte
@@ -49,14 +85,14 @@ func metaProxyHandler() http.Handler {
 			return
 		}
 		for k, values := range r.Header {
-			if strings.EqualFold(k, "Host") || strings.EqualFold(k, "Content-Length") {
+			if !metaProxyForwardable(k) {
 				continue
 			}
 			for _, v := range values {
 				req.Header.Add(k, v)
 			}
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := metaProxyClient.Do(req)
 		if err != nil {
 			http.Error(w, "upstream request failed", http.StatusBadGateway)
 			return

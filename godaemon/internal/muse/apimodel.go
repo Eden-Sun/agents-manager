@@ -18,6 +18,7 @@ const (
 	APIConfigDirName    = ".muse-api"
 	ClaudeAPIConfigName = ".claude-meta-api"
 	MetaAPIBaseURL      = "https://api.meta.ai"
+	MetaProxyAuthHeader = "X-AM-Meta-Proxy"
 
 	apiAuthReadyTimeout = 120 * time.Second
 )

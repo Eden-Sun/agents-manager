@@ -604,7 +604,7 @@ func (s *Service) paneAndLaunch(ctx context.Context, bot db.Bot, project db.Proj
 			slog.Warn("could not prepend the herdr shim to the pane PATH", "bot", bot.Name, "pane", paneID, "error", err)
 		}
 	}
-	if line := claudeEnvUnsetLine(bot); line != "" {
+	if line := claudeEnvUnsetLine(bot, plan.Env); line != "" {
 		if err := client.PaneSendText(paneID, line); err != nil {
 			if muse.IsMetaAPIBot(bot.Kind, bot.Model) {
 				g.cleanup()

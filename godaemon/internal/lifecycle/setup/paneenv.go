@@ -360,7 +360,11 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	}
 	muse.StripAnthropicEnv(env)
 	env["CLAUDE_CONFIG_DIR"] = managed
-	env["ANTHROPIC_BASE_URL"] = d.metaProxyBase(ctx, host, h)
+	base, proxied := d.metaProxyBase(ctx, host, h)
+	env["ANTHROPIC_BASE_URL"] = base
+	if proxied {
+		env["ANTHROPIC_CUSTOM_HEADERS"] = muse.MetaProxyAuthHeader + ": " + bot.ID + ":" + bot.HookToken
+	}
 	env["ANTHROPIC_AUTH_TOKEN"] = key
 	env["ANTHROPIC_MODEL"] = real
 	env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = real
@@ -371,14 +375,14 @@ func (d Deps) prepareClaudeMetaAPI(ctx context.Context, bot db.Bot, host string,
 	return nil
 }
 
-func (d Deps) metaProxyBase(ctx context.Context, host string, h Host) string {
+func (d Deps) metaProxyBase(ctx context.Context, host string, h Host) (string, bool) {
 	if host == localHost {
-		return "http://127.0.0.1:" + strconv.Itoa(int(d.Meta.ListenPort())) + "/api/meta-proxy"
+		return "http://127.0.0.1:" + strconv.Itoa(int(d.Meta.ListenPort())) + "/api/meta-proxy", true
 	}
 	if url, ok := d.Hosts.DaemonURL(ctx, h.Fence, d.Meta.ListenPort()); ok && url != "" {
-		return strings.TrimRight(url, "/") + "/api/meta-proxy"
+		return strings.TrimRight(url, "/") + "/api/meta-proxy", true
 	}
-	return muse.MetaAPIBaseURL
+	return muse.MetaAPIBaseURL, false
 }
 
 func (d Deps) checkClaudeMetaProjectEnv(ctx context.Context, bot db.Bot, host string, h Host) error {

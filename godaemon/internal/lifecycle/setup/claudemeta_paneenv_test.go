@@ -36,6 +36,7 @@ func TestClaudeMetaBotPaneEnvIsCredentialIsolated(t *testing.T) {
 	})
 	equal(t, env["CLAUDE_CONFIG_DIR"], managed)
 	equal(t, env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:7791/api/meta-proxy")
+	equal(t, env["ANTHROPIC_CUSTOM_HEADERS"], muse.MetaProxyAuthHeader+": b:t")
 	equal(t, env["ANTHROPIC_AUTH_TOKEN"], museAPITestKey)
 	equal(t, env["ANTHROPIC_MODEL"], muse.APIModelRealID)
 	equal(t, env["ANTHROPIC_DEFAULT_OPUS_MODEL"], muse.APIModelRealID)
@@ -152,6 +153,9 @@ func TestClaudeMetaBotOnRemoteHostUsesLocalKeyAndRemoteConfigDir(t *testing.T) {
 	})
 	equal(t, env["CLAUDE_CONFIG_DIR"], managed)
 	equal(t, env["ANTHROPIC_BASE_URL"], muse.MetaAPIBaseURL)
+	if _, ok := env["ANTHROPIC_CUSTOM_HEADERS"]; ok {
+		t.Fatal("the daemon credential must not be sent when the pane talks to the third-party API directly")
+	}
 	equal(t, env["ANTHROPIC_AUTH_TOKEN"], museAPITestKey)
 	equal(t, env["ANTHROPIC_MODEL"], muse.APIModelRealID)
 	equal(t, env["CLAUDE_CODE_SUBAGENT_MODEL"], muse.APIModelRealID)

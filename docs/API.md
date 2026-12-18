@@ -207,7 +207,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | GET | `/api/claude-api/ledger` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/openai-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/gemini-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
-| POST | `/api/meta-proxy/v1/messages`（含 `/v1/messages/count_tokens`）、GET `/api/meta-proxy/v1/models` | Self-authenticated（handler 驗 `Authorization`／`X-Api-Key` 存在後轉發至 Meta API；含 `tool_addition` 時轉換後送出） |
+| POST | `/api/meta-proxy/v1/messages`（含 `/v1/messages/count_tokens`） | Self-authenticated：只准 `muse-claude` bot。必帶 `X-AM-Meta-Proxy: <bot id>:<bot token>`（daemon 啟動 bot 時經 `ANTHROPIC_CUSTOM_HEADERS` 放進 pane env），缺少／格式錯／token 不符／bot 已刪除 → 401，其他 kind 的 bot → 403 `meta_proxy_muse_claude_only`，皆不連上游；另需 `Authorization` 或 `X-Api-Key`。body 上限 32 MiB（Meta／Anthropic Messages API 的請求上限，超過 → 413，在連上游前拒絕）。只轉發 `Authorization`、`X-Api-Key`、`Anthropic-*`、`Content-Type`、`Accept`、`User-Agent`，其餘（含 `Cookie`、`X-AM-*`）一律不送上游；上游等回應標頭最多 10 分鐘，串流回應不設總時限。含 `tool_addition` 時轉換後送出 |
 | GET | `/api/muse-api/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權）。回 `enabled`、`key_file`、`key_present`、`key_error`、`auto_stop`、`stop_at`、`auto_stop_due`、`default_stop_at`、`count_since`（RFC3339，未重新計數為 `null`）、`spent_microusd`、`usage_tokens` |
 | GET | `/api/voice-output/settings` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
 | GET | `/api/claude-api/settings` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
