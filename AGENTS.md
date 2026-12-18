@@ -39,7 +39,6 @@ Always use English for all replies, commit messages, and agent-to-agent communic
 ## Go 開發建置
 - 建置與測試在 `godaemon/` 下直接用 `go build`／`go vet`／`go test`（使用者 2026-12-12）：3060 遠端建置機已於 2026-12-16 退役，PATH 上的 `go` 包裝一律在本機 bwrap 沙箱跑（包括整套 `-race`），名額與隔離見 [BUILD-CACHE](docs/BUILD-CACHE.md)「本機名額」。**禁止**設 `AGM_GO_LOCAL=1` 或直接叫 `go.real`：那會繞過沙箱與名額，測試會碰到正式 daemon。
 - 這台機器上不跑會停、起、換 daemon 的腳本或它們的測試（`daemon-swap`、`daemon-engine`、`daemon-start`、`go-front`），只在隔離的遠端機跑。
-- 自動更新（`com.agm.daemon-update.timer`）在流程改成建 Go 之前保持停用。
 
 ## 驗證（收尾前必跑）
 - 等待背景 log 完成用 `scripts/wait-log.py`（用法見 `--help`）。
