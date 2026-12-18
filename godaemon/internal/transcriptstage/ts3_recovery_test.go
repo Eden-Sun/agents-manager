@@ -8,14 +8,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -144,29 +142,28 @@ func TestTS3ConcurrentFirstStagersBothSucceed(t *testing.T) {
 
 func ts3DeleteTempDuringStage(t *testing.T, src, destDir, wantDest string) {
 	t.Helper()
-	var saw atomic.Bool
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		deadline := time.Now().Add(30 * time.Second)
-		for time.Now().Before(deadline) {
-			entries, err := os.ReadDir(destDir)
-			if err == nil {
-				for _, e := range entries {
-					if strings.HasPrefix(e.Name(), ".sid.jsonl.stage-") {
-						_ = os.Remove(filepath.Join(destDir, e.Name()))
-						saw.Store(true)
-						return
-					}
-				}
-			}
-			runtime.Gosched()
+	saw := false
+	t.Cleanup(func() { stageTempWritten = func() {} })
+	stageTempWritten = func() {
+		if saw {
+			return
 		}
-	}()
+		entries, err := os.ReadDir(destDir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".sid.jsonl.stage-") {
+				_ = os.Remove(filepath.Join(destDir, e.Name()))
+				saw = true
+				return
+			}
+		}
+	}
 	_, stageErr := StageFile(src, destDir, "sid.jsonl")
-	<-done
-	if !saw.Load() {
-		t.Fatal("deleter never saw the staging temp; the restore path was not exercised")
+	stageTempWritten = func() {}
+	if !saw {
+		t.Fatal("the staging temp was never seen after it was written; the restore path was not exercised")
 	}
 	if stageErr == nil {
 		t.Fatal("StageFile succeeded after its temp was deleted, want the rename failure")

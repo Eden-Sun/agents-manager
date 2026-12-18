@@ -82,6 +82,8 @@ func writeNew(dir *os.File, name string, from io.Reader) error {
 	return errors.Join(err, out.Close())
 }
 
+var stageTempWritten = func() {}
+
 func StageFile(src, destDir, name string) (Staged, error) {
 	if !IsClaudeTranscript(src) {
 		return Staged{}, errors.New("source is not a real Claude transcript")
@@ -120,6 +122,7 @@ func StageFile(src, destDir, name string) (Staged, error) {
 		_ = fsbound.UnlinkIn(dir, tmp)
 		return Staged{}, err
 	}
+	stageTempWritten()
 	out := Staged{Outcome: Copied}
 	backup := ""
 	if replace {
