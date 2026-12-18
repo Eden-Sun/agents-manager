@@ -119,9 +119,12 @@ func TestShadowRunRearmsTheQueueAndShutsDownClean(t *testing.T) {
 			has := func(suffix string) bool {
 				return slices.ContainsFunc(names, func(name string) bool { return strings.HasSuffix(name, suffix) })
 			}
-			agyGrokPoll := (has("/runners/quota.AgyDeps.PollOnce.func1") || has("/runners/quota.GrokDeps.PollOnce.func1")) &&
+			inClosureOf := func(fn string) bool {
+				return slices.ContainsFunc(names, func(name string) bool { return strings.Contains(name, fn+".") })
+			}
+			agyGrokPoll := (inClosureOf("/runners/quota.AgyDeps.PollOnce") || inClosureOf("/runners/quota.GrokDeps.PollOnce")) &&
 				has("/agents-managerd-go.(*quotaRun).detect")
-			musePoll := has("/runners/quota.MuseDeps.PollOnce.func1") &&
+			musePoll := inClosureOf("/runners/quota.MuseDeps.PollOnce") &&
 				has("agents-managerd-go.(*core).detectHostTools")
 			matched = (agyGrokPoll || musePoll) &&
 				has("/tools.Detect") &&
