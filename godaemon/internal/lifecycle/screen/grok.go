@@ -14,7 +14,7 @@ func isGrokNoise(s string) bool {
 	if branchCwdRow(s) || s == "Coming from Claude Code? Resume your session from moments ago using ctrl+u" {
 		return true
 	}
-	if strings.HasPrefix(s, "◆") || isGrokWorkedFooter(s) || strings.Contains(s, "[hooks:") {
+	if strings.HasPrefix(s, "◆") || isGrokWorkedFooter(s) || strings.Contains(s, "[hooks:") || isGrokHooksLoadError(s) {
 		return true
 	}
 	if strings.HasPrefix(s, "Help improve Grok") ||
@@ -35,6 +35,11 @@ func isGrokNoise(s string) bool {
 		}
 	}
 	return false
+}
+
+func isGrokHooksLoadError(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, "Hooks loaded with ") && strings.Contains(s, " error") && strings.HasSuffix(s, "See /hooks or grok inspect.")
 }
 
 func branchCwdRow(s string) bool {
