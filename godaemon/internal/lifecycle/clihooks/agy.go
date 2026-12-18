@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -39,10 +38,7 @@ func (a Agy) InstallAt(ctx context.Context, home string) (bool, error) {
 		return false, err
 	}
 	changed = changed || c
-	statusline := hosts.SHQuote(dispatcher) + " state"
-	c, err = UpdateFile(ctx, a.FS, agy.SettingsPath(home), func(existing string) (string, bool, error) {
-		return agy.StatuslineMerge(existing, statusline)
-	})
+	c, err = UpdateFile(ctx, a.FS, agy.SettingsPath(home), agy.StatuslineUnmerge)
 	if err != nil {
 		return false, err
 	}

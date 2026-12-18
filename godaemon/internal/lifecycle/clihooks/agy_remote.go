@@ -36,10 +36,7 @@ func (a RemoteAgy) Install(ctx context.Context, identityHome *string) (bool, err
 	mergeHooks := func(existing string) (string, bool, error) {
 		return agy.HooksMergeRemote(existing, name, dispatcher, guard)
 	}
-	statusline := hosts.SHQuote(dispatcher) + " state"
-	mergeSettings := func(existing string) (string, bool, error) {
-		return agy.StatuslineMerge(existing, statusline)
-	}
+	mergeSettings := agy.StatuslineUnmerge
 	if err := a.preflightFile(ctx, hooks, mergeHooks); err != nil {
 		return false, err
 	}

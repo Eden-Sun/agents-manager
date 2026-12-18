@@ -72,24 +72,30 @@ func TestUnreadableOrWrongShapedSettingsAreNeverOverwritten(t *testing.T) {
 	failed(t, func() (string, bool, error) {
 		return TrustedWorkspacesMerge(`{"trustedWorkspaces":"/a"}`, []string{"/a"})
 	})
-	failed(t, func() (string, bool, error) { return StatuslineMerge("{not json", "x") })
+	failed(t, func() (string, bool, error) { return StatuslineUnmerge("{not json") })
 	failed(t, func() (string, bool, error) { return HooksMerge("[]", "agents-manager", "/d/agy-hook.sh") })
 }
 
-func TestStatuslineIsOursToSetOnlyWhenUnsetOrAlreadyOurs(t *testing.T) {
-	cmd := "/data/agy-hook.sh state"
-	out := mustMerge(t, func() (string, bool, error) { return StatuslineMerge(`{"colorScheme":"dark"}`, cmd) })
-	v := decode(t, out)
-	jsonEq(t, v["statusLine"], map[string]any{"type": "command", "command": cmd, "stack_with_default": true})
-	jsonEq(t, v["colorScheme"], "dark")
-	unchanged(t, func() (string, bool, error) { return StatuslineMerge(out, cmd) })
-	moved := mustMerge(t, func() (string, bool, error) { return StatuslineMerge(out, "/new/agy-hook.sh state") })
-	if !strings.Contains(moved, "/new/agy-hook.sh") {
-		t.Fatal(moved)
+func TestOnlyOurOldStatusLineIsTakenOutOfTheUsersSettings(t *testing.T) {
+	ours := `{"colorScheme":"dark","statusLine":{"type":"command","command":"'/data/agy-hook.sh' state","stack_with_default":true}}`
+	v := decode(t, mustMerge(t, func() (string, bool, error) { return StatuslineUnmerge(ours) }))
+	if _, ok := v["statusLine"]; ok {
+		t.Fatal(v)
 	}
+	jsonEq(t, v["colorScheme"], "dark")
 	unchanged(t, func() (string, bool, error) {
-		return StatuslineMerge(`{"statusLine":{"type":"command","command":"/home/me/bar.sh"}}`, cmd)
+		return StatuslineUnmerge(`{"statusLine":{"type":"command","command":"/home/me/bar.sh"}}`)
 	})
+	unchanged(t, func() (string, bool, error) { return StatuslineUnmerge("") })
+}
+
+func TestTheStatusLineRidesOnThePerRunSettings(t *testing.T) {
+	args := SessionSettingsArgs("/my data/agy-hook.sh")
+	if len(args) != 2 || args[0] != "--settings" {
+		t.Fatal(args)
+	}
+	v := decode(t, args[1])
+	jsonEq(t, v["statusLine"], map[string]any{"type": "command", "command": "'/my data/agy-hook.sh' state", "stack_with_default": true})
 }
 
 func TestOurNamedHookIsFlatForTheThreeEventsAndOtherHooksSurvive(t *testing.T) {

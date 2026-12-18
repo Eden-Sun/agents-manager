@@ -77,7 +77,8 @@ func TestBuildTurnsTheWindowIntoLaunchParameters(t *testing.T) {
 		{"below the minimum is not applied", db.Bot{Kind: "codex"}, u32(100_000), Explicit, nil, nil, nil},
 		{"a kind without a known window is not applied", db.Bot{Kind: "grok", Model: str("g")}, u32(400_000), Explicit, nil, nil, nil},
 		{"codex is clamped to its window", db.Bot{Kind: "codex", Model: str("gpt")}, u32(1_000_000), Explicit, nil, nil, []string{"-c", "model_auto_compact_token_limit=400000"}},
-		{"agy only records the window", db.Bot{Kind: "agy", Model: str("gemini-x")}, u32(400_000), Explicit, nil, nil, nil},
+		{"agy gets the auto-compact override", db.Bot{Kind: "agy", Model: str("gemini-x")}, u32(400_000), Explicit, nil, map[string]string{agyAutoCompactEnv: "400000"}, nil},
+		{"agy is clamped to its window", db.Bot{Kind: "agy"}, u32(2_000_000), Explicit, nil, map[string]string{agyAutoCompactEnv: "1048576"}, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -103,24 +103,30 @@ func TrustedWorkspacesMerge(existing string, paths []string) (string, bool, erro
 	return out, err == nil, err
 }
 
-func StatuslineMerge(existing, command string) (string, bool, error) {
+func StatuslineCommand(dispatcher string) string {
+	return hosts.SHQuote(dispatcher) + " state"
+}
+
+func SessionSettingsArgs(dispatcher string) []string {
+	settings, _ := serdejson.MarshalSortedString(map[string]any{
+		"statusLine": map[string]any{"type": "command", "command": StatuslineCommand(dispatcher), "stack_with_default": true},
+	})
+	return []string{"--settings", settings}
+}
+
+func StatuslineUnmerge(existing string) (string, bool, error) {
 	root, err := parseConfigObject(existing, "agy `settings.json`")
 	if err != nil {
 		return "", false, err
 	}
-	want := map[string]any{"type": "command", "command": command, "stack_with_default": true}
-	if cur, ok := root["statusLine"]; ok && cur != nil {
-		ours := false
-		if m, ok := cur.(map[string]any); ok {
-			if c, ok := m["command"].(string); ok && strings.Contains(c, DispatchSH) {
-				ours = true
-			}
-		}
-		if !ours || sameJSON(cur, want) {
-			return "", false, nil
-		}
+	m, ok := root["statusLine"].(map[string]any)
+	if !ok {
+		return "", false, nil
 	}
-	root["statusLine"] = want
+	if c, ok := m["command"].(string); !ok || !strings.Contains(c, DispatchSH) {
+		return "", false, nil
+	}
+	delete(root, "statusLine")
 	out, err := render(root)
 	return out, err == nil, err
 }

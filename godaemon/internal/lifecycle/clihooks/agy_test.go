@@ -101,8 +101,8 @@ func TestInstallMergesOnlyOurEntriesIntoTheUsersFilesAtomically(t *testing.T) {
 	if s["colorScheme"] != "dark" || asJSON(s["trustedWorkspaces"]) != `["/already"]` || asJSON(path(s, "permissions", "allow")) != `["command(git)"]` {
 		t.Fatalf("信任清單不是 install 的事：%v", s)
 	}
-	if !strings.HasSuffix(path(s, "statusLine", "command").(string), " state") || path(s, "statusLine", "stack_with_default") != true {
-		t.Fatal(s["statusLine"])
+	if _, ok := s["statusLine"]; ok {
+		t.Fatal("the status line rides on the per-run --settings, not the user's settings.json", s["statusLine"])
 	}
 	entries, _ := os.ReadDir(filepath.Dir(hooks))
 	var names []string
@@ -337,7 +337,7 @@ func TestTheDispatcherOnlyServesItsOwnDaemonInstance(t *testing.T) {
 }
 
 func installedFiles(home, data string) []string {
-	return []string{filepath.Join(data, agy.DispatchSH), agy.HooksPath(home), agy.SettingsPath(home)}
+	return []string{filepath.Join(data, agy.DispatchSH), agy.HooksPath(home)}
 }
 
 func mtimes(t *testing.T, files []string) []time.Time {
@@ -388,7 +388,7 @@ func TestHealOnAnUpToDateInstallChangesNoFileAndKeepsTheUsersEntries(t *testing.
 		t.Fatalf("內容已經正確：不改：%v %v", changed, err)
 	}
 	if !slices.EqualFunc(mtimes(t, files), before, time.Time.Equal) {
-		t.Fatal("三個檔的 mtime 都不能變（merge 沒有多寫）")
+		t.Fatal("installed files keep their mtime (no extra write)")
 	}
 	if asJSON(readJSON(t, hooks)["herdr"]) != asJSON(root["herdr"]) {
 		t.Fatal("使用者的 entry 原樣保留")
@@ -459,5 +459,18 @@ func TestAGuardThatHangsIsCutOffAndDenied(t *testing.T) {
 	}
 	if code != 0 || strings.TrimSpace(out) != agy.UnavailableDecision() {
 		t.Fatalf("%q %d", out, code)
+	}
+}
+
+func TestInstallTakesOurOldStatusLineOutOfTheUsersSettings(t *testing.T) {
+	e := newAgy(t)
+	settings := agy.SettingsPath(e.home)
+	mustWrite(t, settings, `{"colorScheme":"dark","statusLine":{"type":"command","command":"'`+filepath.Join(e.a.DataDir, agy.DispatchSH)+`' state","stack_with_default":true}}`)
+	if changed, err := e.a.InstallAt(e.ctx, e.home); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	s := readJSON(t, settings)
+	if _, ok := s["statusLine"]; ok || s["colorScheme"] != "dark" {
+		t.Fatal(s)
 	}
 }

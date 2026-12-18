@@ -114,8 +114,8 @@ func TestARemoteAgyStartWritesTheDispatcherAndMergesOnlyOurKeysIntoTheUsersFiles
 	const other = `{"enabled":true,"Stop":[{"type":"command","command":"/home/u/mine.sh","timeout":3}]}`
 	b.write("home/.gemini/config/hooks.json", `{"my-hook":`+other+`,"note":"keep"}`)
 	b.write("home/.gemini/antigravity-cli/settings.json", `{"trustedWorkspaces":["/work/a"],"toolPermission":"request-review"}`)
-	if args := b.startArgs("agy", 1, nil); !slices.Equal(args, []string{"--dangerously-skip-permissions", "--no-server"}) {
-		t.Fatalf("agy 沒有 hook 旗標，只有權限旗標：%v", args)
+	if args := b.startArgs("agy", 1, nil); !slices.Equal(args, append([]string{"--dangerously-skip-permissions", "--no-server"}, agy.SessionSettingsArgs(dispatcher)...)) {
+		t.Fatalf("agy gets the permission flag, --no-server and the per-run status line: %v", args)
 	}
 	if !b.exists(filepath.Join(b.root(), "bots/rb1/hook.sh")) || b.mode(dispatcher).Perm() != 0o700 {
 		t.Fatal("hook.sh 要在，dispatcher 要是 0700")
@@ -138,8 +138,8 @@ func TestARemoteAgyStartWritesTheDispatcherAndMergesOnlyOurKeysIntoTheUsersFiles
 	if !reflect.DeepEqual(s["trustedWorkspaces"], []any{"/work/a"}) || s["toolPermission"] != "request-review" {
 		t.Fatalf("使用者的設定要原樣：%v", s)
 	}
-	if line := s["statusLine"].(map[string]any); line["command"] != hosts.SHQuote(dispatcher)+" state" || line["stack_with_default"] != true {
-		t.Fatalf("statusLine = %v", line)
+	if _, ok := s["statusLine"]; ok {
+		t.Fatalf("the status line rides on --settings, not the user's file: %v", s)
 	}
 	b.onScript(nil)
 	b.startArgs("agy", 1, nil)
@@ -150,11 +150,11 @@ func TestARemoteAgyStartWritesTheDispatcherAndMergesOnlyOurKeysIntoTheUsersFiles
 
 func TestARemoteAgyStartCreatesPrivateFilesAndKeepsAUsersOwnStatusLine(t *testing.T) {
 	b := newRemoteBox(t, "")
-	hooks, settings, _ := b.agyFiles()
+	hooks, settings, dispatcher := b.agyFiles()
 	const mine = `{"statusLine":{"type":"command","command":"/home/u/mine-status.sh"}}`
 	b.write("home/.gemini/antigravity-cli/settings.json", mine)
-	if args := b.startArgs("agy", 0, nil); !slices.Equal(args, []string{"--no-server"}) {
-		t.Fatalf("沒有自動核准就沒有旗標：%v", args)
+	if args := b.startArgs("agy", 0, nil); !slices.Equal(args, append([]string{"--no-server"}, agy.SessionSettingsArgs(dispatcher)...)) {
+		t.Fatalf("without auto-approve: --no-server and the per-run status line: %v", args)
 	}
 	if b.mode(hooks).Perm() != 0o600 {
 		t.Fatalf("新檔要是 0600：%v", b.mode(hooks))
@@ -204,7 +204,7 @@ func TestARemoteAgyIdentityHomeGetsItsOwnHooksWhileTheDispatcherStaysInTheRealHo
 	shadow := filepath.Join(b.dir, "identity")
 	b.startArgs("agy", 0, map[string]string{"HOME": shadow})
 	hooks, _, dispatcher := b.agyFiles()
-	if !b.exists(dispatcher) || !b.exists(filepath.Join(shadow, ".gemini/config/hooks.json")) || !b.exists(filepath.Join(shadow, ".gemini/antigravity-cli/settings.json")) {
+	if !b.exists(dispatcher) || !b.exists(filepath.Join(shadow, ".gemini/config/hooks.json")) || b.exists(filepath.Join(shadow, ".gemini/antigravity-cli/settings.json")) {
 		t.Fatal("dispatcher 在真的家目錄，設定檔在身份的家目錄")
 	}
 	if b.exists(hooks) {

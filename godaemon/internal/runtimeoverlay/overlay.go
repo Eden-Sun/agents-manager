@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	autoCompactEnv = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
-	longContext    = "[1m]"
+	autoCompactEnv    = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+	agyAutoCompactEnv = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
+	longContext       = "[1m]"
 )
 
 type Apply int
@@ -96,6 +97,8 @@ func launchParams(kind, model string, tokens uint32) (string, map[string]string,
 		return model, map[string]string{autoCompactEnv: fmt.Sprint(tokens)}, nil
 	case "codex":
 		return model, nil, []string{"-c", fmt.Sprintf("model_auto_compact_token_limit=%d", tokens)}
+	case "agy":
+		return model, map[string]string{agyAutoCompactEnv: fmt.Sprint(tokens)}, nil
 	}
 	return model, nil, nil
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdrshim"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
@@ -328,9 +329,10 @@ func (d Deps) remoteHookArgs(ctx context.Context, bot db.Bot, project db.Project
 		}
 		if _, err := d.Hooks.InstallRemoteAgy(ctx, h.Fence, agyHome); err != nil {
 			logger.Warn("could not install the remote agy hooks; the bot starts without them", "bot", bot.Name, "host", project.Host, "error", err)
-		} else {
-			d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
+			return nil, nil
 		}
+		d.Guard.NoteStarted(ctx, h.Fence, paths, bot, timeZone)
+		return agy.SessionSettingsArgs(strings.TrimSuffix(paths.KillGuard, remoteKillGuardSH) + agy.DispatchSH), nil
 	case muse.Kind:
 		if err := d.syncRemoteShims(ctx, h, paths.Dir, []string{herdrshim.NameMuse}); err != nil {
 			return nil, err
@@ -432,7 +434,9 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	case "agy":
 		if err := d.Hooks.InstallLocalAgy(ctx); err != nil {
 			logger.Warn("could not install the agy hooks; the bot starts without them", "bot", bot.Name, "error", err)
+			return nil, nil
 		}
+		return agy.SessionSettingsArgs(filepath.Join(d.Meta.DataDir(), agy.DispatchSH)), nil
 	case muse.Kind:
 		return d.localMuseArgs(ctx, dir, bot.ID, parts(muse.Kind), runID)
 	}

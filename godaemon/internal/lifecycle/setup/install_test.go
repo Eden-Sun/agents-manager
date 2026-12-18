@@ -150,8 +150,12 @@ func TestInjectedArgsGrokAndAgy(t *testing.T) {
 	inject(t, h, "agy", true, nil)
 	equal(t, h.guard.started, []string{"grok"})
 	h.cli.agyErr = nil
-	inject(t, h, "agy", true, nil)
+	remote := inject(t, h, "agy", true, nil)
 	equal(t, h.guard.started, []string{"grok", "agy"})
+	argsAre(t, remote[:3], "--dangerously-skip-permissions", "--no-server", "--settings")
+	contains(t, remote[3], `"command":"'/home/remote/`+h.remoteRoot()+`/agy-hook.sh' state"`)
+	local := inject(t, h, "agy", false, nil)
+	contains(t, local[3], `"command":"'`+filepath.Join(h.Meta.DataDir(), "agy-hook.sh")+`' state"`)
 }
 
 func TestRemoteInstallRequiresItsConfirmationAndAValidBotID(t *testing.T) {

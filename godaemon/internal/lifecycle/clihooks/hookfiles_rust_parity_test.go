@@ -40,14 +40,6 @@ func TestFreshHookFilesMatchTheRustRenderingByteForByte(t *testing.T) {
 	if hooks != rustHookFile(t, "agy_hooks_fresh.json", data) {
 		t.Fatalf("agy hooks.json differs:\n%s", hooks)
 	}
-
-	settings, _, err := agy.StatuslineMerge("", "'"+data+"/agy-hook.sh' state")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if settings != rustHookFile(t, "agy_settings_fresh.json", data) {
-		t.Fatalf("agy settings.json differs:\n%s", settings)
-	}
 }
 
 func TestRemoteGrokHooksMatchTheRustRenderingByteForByte(t *testing.T) {

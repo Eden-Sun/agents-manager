@@ -86,11 +86,17 @@ func TestRemoteAgyPreflightsBothMergedFiles(t *testing.T) {
 			a := RemoteAgy{Remote: r}
 			changed, err := a.Install(t.Context(), nil)
 			if file == "normal" {
-				if !changed || err != nil || !strings.Contains(fixtureContents(t, hooks), "SessionStart") || !strings.Contains(fixtureContents(t, settings), "statusLine") {
+				if !changed || err != nil || !strings.Contains(fixtureContents(t, hooks), "SessionStart") || statErr(settings) == nil {
 					t.Fatalf("install=%v err=%v", changed, err)
 				}
 				if changed, err = a.Install(t.Context(), nil); changed || err != nil {
 					t.Fatalf("retry=%v err=%v", changed, err)
+				}
+				return
+			}
+			if file == "settings" {
+				if !changed || err != nil || fixtureContents(t, settings) != growJSON(`{"extra":true}`) {
+					t.Fatalf("a settings.json without our status line is left alone: changed=%v err=%v", changed, err)
 				}
 				return
 			}
@@ -226,4 +232,9 @@ func TestRemoteCodexRetryKeepsOriginalBackup(t *testing.T) {
 		}
 	}
 	t.Fatal("original backup was lost")
+}
+
+func statErr(path string) error {
+	_, err := os.Stat(path)
+	return err
 }

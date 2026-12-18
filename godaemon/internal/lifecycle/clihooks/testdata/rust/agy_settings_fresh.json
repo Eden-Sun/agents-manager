@@ -1,7 +1,0 @@
-{
-  "statusLine": {
-    "command": "'{DATA}/agy-hook.sh' state",
-    "stack_with_default": true,
-    "type": "command"
-  }
-}
