@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -289,19 +292,131 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
-	for range codexIdleBindKeep + 1 {
+	for range codexIdleBindKeep {
 		if !binds.due(db.NewULID(), 0) {
 			t.Fatal("first attempt throttled")
 		}
 	}
-	later := ports.MonoTime(CodexIdleBindEvery)
+	later := ports.MonoTime(CodexIdleBindEvery + CodexIdleBindMax)
 	if !binds.due("fresh", later) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	if len(binds.runs) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.runs))
 	}
 	if binds.due("fresh", later+1) {
 		t.Fatal("fresh run not throttled")
+	}
+}
+
+func unboundRefreshFixture(t *testing.T) *refreshFixture {
+	f := newRefreshFixture(t, false)
+	f.exec("DELETE FROM turns WHERE run_id=?", f.run)
+	f.fake.agent.AgentSession = nil
+	return f
+}
+
+func (f *refreshFixture) attemptsOver(binds *CodexIdleBinds, span time.Duration) []time.Duration {
+	f.t.Helper()
+	var at []time.Duration
+	for elapsed := time.Duration(0); elapsed <= span; elapsed += time.Second {
+		before := f.fake.gets
+		if _, ok := f.idle(binds); ok {
+			f.t.Fatalf("bound without a session at %s", elapsed)
+		}
+		if f.fake.gets != before {
+			at = append(at, elapsed)
+		}
+		f.clock.Advance(time.Second)
+	}
+	return at
+}
+
+func gaps(at []time.Duration) []time.Duration {
+	var out []time.Duration
+	for i := 1; i < len(at); i++ {
+		out = append(out, at[i]-at[i-1])
+	}
+	return out
+}
+
+func TestAnUnprovenIdleCodexBindBacksOffUpToTheCap(t *testing.T) {
+	f := unboundRefreshFixture(t)
+	got := gaps(f.attemptsOver(NewCodexIdleBinds(), 46*time.Minute))
+	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	if len(got) != len(want) {
+		t.Fatalf("gaps %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("gaps %v, want %v", got, want)
+		}
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsWhenATurnStarts(t *testing.T) {
+	f := unboundRefreshFixture(t)
+	binds := NewCodexIdleBinds()
+	f.attemptsOver(binds, 4*time.Minute)
+	gets := f.fake.gets
+	if _, ok := f.idle(binds); ok || f.fake.gets != gets {
+		t.Fatalf("attempted inside the backoff: gets=%d", f.fake.gets)
+	}
+	binds.TurnStarted(f.run)
+	if f.idle(binds); f.fake.gets != gets+1 {
+		t.Fatalf("not retried after a turn started: gets=%d", f.fake.gets)
+	}
+	if got := f.attemptsOver(binds, 2*time.Minute); len(got) != 2 || got[0] != CodexIdleBindEvery || got[1] != 90*time.Second {
+		t.Fatalf("backoff did not restart from the base: %v", got)
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsWhenThePaneAgentChanges(t *testing.T) {
+	f := unboundRefreshFixture(t)
+	binds := NewCodexIdleBinds()
+	f.attemptsOver(binds, 8*time.Minute)
+	f.fake.agent.Status = "working"
+	at := f.attemptsOver(binds, 20*time.Minute)
+	got := gaps(at)
+	if len(got) < 2 || got[0] != CodexIdleBindEvery || got[1] != time.Minute {
+		t.Fatalf("backoff did not restart after the agent changed: %v", got)
+	}
+	kind := "id"
+	f.fake.agent.AgentSession = &ports.HerdrAgentSession{Kind: &kind, Value: refreshSession}
+	f.clock.Advance(CodexIdleBindMax)
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound once the session appeared")
+	}
+	if _, ok := binds.runs[f.run]; ok {
+		t.Fatal("bound run kept its backoff")
+	}
+}
+
+func TestAnIdleCodexBindLogsTheFirstMissAndThenOnlyChanges(t *testing.T) {
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(slog.New(slog.DiscardHandler)) })
+	lines := func() int { return strings.Count(buf.String(), "codex native session idle bind") }
+	f := unboundRefreshFixture(t)
+	binds := NewCodexIdleBinds()
+	f.attemptsOver(binds, 30*time.Minute)
+	if f.fake.gets < 5 || lines() != 1 {
+		t.Fatalf("gets=%d lines=%d", f.fake.gets, lines())
+	}
+	f.fake.agent.Status = "working"
+	f.attemptsOver(binds, 10*time.Minute)
+	if lines() != 2 {
+		t.Fatalf("state change logged %d lines", lines())
+	}
+	binds.TurnStarted(f.run)
+	f.attemptsOver(binds, 5*time.Minute)
+	if lines() != 2 {
+		t.Fatalf("an unchanged miss after a turn logged %d lines", lines())
+	}
+	kind := "id"
+	f.fake.agent.AgentSession = &ports.HerdrAgentSession{Kind: &kind, Value: refreshSession}
+	f.clock.Advance(CodexIdleBindMax)
+	if _, ok := f.idle(binds); !ok || lines() != 3 || !strings.Contains(buf.String(), "reason=bound") {
+		t.Fatalf("bind not logged: %v\n%s", ok, buf.String())
 	}
 }
