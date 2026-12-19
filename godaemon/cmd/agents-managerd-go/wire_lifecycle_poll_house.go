@@ -94,6 +94,9 @@ func (h pollDraftHost) DismissCodexCompletion(ctx context.Context, c unsentdraft
 
 func (h pollDraftHost) ObserveWorking(run ports.RunID) {
 	h.c.lcPoll.stuck.Timers().Observe(run, "working", h.c.rt.Clock.MonoNow())
+	if h.c.lcPoll.codexIdle != nil {
+		h.c.lcPoll.codexIdle.Reset(string(run))
+	}
 }
 
 func (h pollDraftHost) EmitMessageAdded(ctx context.Context, bot ports.BotID, m db.Message) {

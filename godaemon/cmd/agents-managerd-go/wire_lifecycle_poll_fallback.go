@@ -110,6 +110,9 @@ func (f pollFallback) RefreshCodexSession(ctx context.Context, run db.Run, bot d
 	if _, err := f.c.lcObs.hooks.runtime(); err != nil {
 		return run, false
 	}
+	if f.c.lcPoll.codexIdle != nil {
+		f.c.lcPoll.codexIdle.Reset(run.ID)
+	}
 	return poller.RefreshCodexSession(ctx, f.c.store, f.c.rt.Clock, f, run, bot, turn)
 }
 

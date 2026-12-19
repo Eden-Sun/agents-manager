@@ -113,6 +113,9 @@ type eventObservers struct{ c *core }
 
 func (o eventObservers) ObserveAgentStatus(run, status string) {
 	o.c.lcPoll.stuck.Timers().Observe(run, status, o.c.rt.Clock.MonoNow())
+	if o.c.lcPoll.codexIdle != nil {
+		o.c.lcPoll.codexIdle.ObserveStatus(run, status)
+	}
 }
 
 func (o eventObservers) ObserveIdleStatus(run, status string) { o.c.sup.w.ObserveStatus(run, status) }
