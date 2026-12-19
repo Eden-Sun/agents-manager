@@ -25,16 +25,21 @@ func TestTrustPromptsAreAnswerableAndNotIdle(t *testing.T) {
 	}
 }
 
-func TestClaude2331ShortTerminalTrustPromptIsAnswerable(t *testing.T) {
-	plain := mustFixture("testdata/claude-2.1.331-trust-24rows.txt")
-	if !ScreenHasAnswerablePrompt(plain) {
-		t.Errorf("24-row trust prompt should be answerable:\n%s", plain)
-	}
-	if _, ok := PermissionPrompt(plain); ok {
-		t.Error("trust prompt is not a permission prompt")
-	}
-	if ComposerIsIdle(splitLines(plain)) {
-		t.Error("trust prompt holds the composer, it is not an empty row")
+func TestClaudeTrustPromptsAreAnswerableNotPermissionNotIdle(t *testing.T) {
+	for _, file := range []string{"testdata/claude-2.1.331-trust-24rows.txt", "testdata/claude-2.1.353-trust.txt"} {
+		plain := mustFixture(file)
+		if !ScreenHasAnswerablePrompt(plain) {
+			t.Errorf("%s: trust prompt should be answerable:\n%s", file, plain)
+		}
+		if _, ok := PermissionPrompt(plain); ok {
+			t.Errorf("%s: trust prompt is not a permission prompt", file)
+		}
+		if IsClaudeStartupDialog(plain) {
+			t.Errorf("%s: trust prompt is not one of the startup dialogs", file)
+		}
+		if ComposerIsIdle(splitLines(plain)) {
+			t.Errorf("%s: trust prompt holds the composer, it is not an empty row", file)
+		}
 	}
 }
 

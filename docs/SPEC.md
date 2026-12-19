@@ -844,6 +844,7 @@ claude 連線在回應中途掉了時，pane 只多一行 `⏺ API Error: Connec
   （額度重置超過 1 分鐘就不等，照舊結束回合交給額度暫停）。互動 TUI 實測生效（2.1.332，mock 回 529：畫面 `529 Overloaded · retrying in Ns · attempt N/300`、
   到上限才印 `API Error` 結束回合）。重試期間畫面是 working（esc to interrupt），卡住偵測只看 idle，不受影響。等滿上限仍失敗才走下面的續行後備。
 - **帳號確認框關掉**（#2388，claude 2.1.339；2.1.341／347 未帶 `--allow-account-switch` 或本 env 時，繼續別的帳號／API key 建的 session 會在啟動前停下來）：managed Claude 啟動一律強制帶 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`，resume 到別的帳號／組織開的 session 時不停在「This session belongs to another account」詢問。範圍：claude 與 muse-claude 的 pane env（bot／身份 env 蓋不掉，`PaneEnv` 在所有覆寫之後重釘）、分享受限（cage）claude bot 的 env、額度探測的 `claude -p '/usage'`（與 `auth status` 共用同一 env 前綴）。注入的數值型 env 一律只寫數字（2.1.339 起 `64k` 讀成 64000、`60s` 直接忽略），測試釘住。
+- **畫面原樣顯示**（#2781，claude 2.1.353）：managed Claude 的 pane env 另帶 `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS=0`（看不見的字元不改顯示成 `U+` 碼，終端快照取回覆時不夾進 `U+200B` 這類字樣）與 `CLAUDE_CODE_DIM_BEHIND_DIALOGS=0`（對話框不把背後的對話調暗）；身份 env 可覆寫。
 - **重試列的警示（#2309）**：spinner 列（第 0 欄）＋ HTTP 4xx／5xx ＋ `retrying in Ns` ＋ `attempt N/M` 三者都在，就是重試中的暫時狀態（真畫面 429 限流／429 額度／529／500，fixture `claude-2.1.337-retry-*.txt`）。
   只給 `poller::live_alert` → `turn_progress.alert`。`turn_error::api_error_line` **不認**它：那支的呼叫端（`capture` 會寫 `turn_error`、收回合、武裝續行；agy 額度判斷）拿到重試列就會把還在重試的回合收成失敗。
   重試成功後那一列消失，警示跟著消失（`claude-2.1.337-retry-recovered.txt`）。引文（縮排的 `  ✻ …`、`⎿` 輸出、`⏺` 回覆內文）不算。401 不處理（bot 都用訂閱登入）。

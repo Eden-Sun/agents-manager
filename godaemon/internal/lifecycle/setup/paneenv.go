@@ -25,6 +25,8 @@ var claudePaneEnv = [][2]string{
 	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS", "600000"},
 	{"CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS", "60000"},
 	{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"},
+	{"CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS", "0"},
+	{"CLAUDE_CODE_DIM_BEHIND_DIALOGS", "0"},
 }
 
 func marshalStrings(v []string) (string, error) { return serdejson.MarshalString(v) }

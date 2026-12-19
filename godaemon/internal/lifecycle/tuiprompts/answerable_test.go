@@ -126,6 +126,7 @@ func TestMultiSelectAndRefusedScreensNeverParse(t *testing.T) {
 		{"permission", "claude-2.1.286-bash-permission.txt", "claude", "permission"},
 		{"dangerous", "claude-2.1.281-dangerous-rm.txt", "claude", "dangerous"},
 		{"trust", "claude-2.1.331-trust-24rows.txt", "claude", "trust"},
+		{"trust 2.1.353", "claude-2.1.353-trust.txt", "claude", "trust"},
 		{"grok trust", "grok-1.0.46-trust-dialog.txt", "grok", "trust"},
 		{"onboarding", "claude-2.1.278-onboarding-theme.txt", "claude", "login"},
 	}

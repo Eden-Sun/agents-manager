@@ -1142,9 +1142,13 @@ func TestSubagentEventsUpdateTheRunsSnapshotWithoutTouchingAnyTurn(t *testing.T)
 	if s := snapshot(); s["event"] != "start" || s["agent_id"] != "a1" || s["agent_type"] != "Explore" || s["transcript_path"] != nil {
 		t.Fatal("start", s)
 	}
-	e.send("c", "claude", `{"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore","agent_transcript_path":"/tmp/a1.jsonl"}`)
+	messages := e.one("SELECT COUNT(*) FROM messages")
+	e.send("c", "claude", `{"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore","agent_transcript_path":"/tmp/a1.jsonl","stop_hook_active":false,"last_assistant_message":"SubagentHandback report: found 3 files"}`)
 	if s := snapshot(); s["event"] != "stop" || s["transcript_path"] != "/tmp/a1.jsonl" {
 		t.Fatal("the later stop replaces the start", s)
+	}
+	if e.one("SELECT COUNT(*) FROM messages") != messages {
+		t.Fatal("a subagent's handback report must not become a reply of the parent turn")
 	}
 	if e.status("t1") != "in_flight" {
 		t.Fatal("subagent events must not touch a turn", e.status("t1"))

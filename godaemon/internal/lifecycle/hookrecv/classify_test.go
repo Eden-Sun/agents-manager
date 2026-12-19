@@ -297,6 +297,10 @@ func TestSubagentStartAndStopClassifyAsAPureSnapshot(t *testing.T) {
 	if k.Event != "stop" || val(k.TranscriptPath) != "/tmp/a1.jsonl" {
 		t.Fatal("stop")
 	}
+	k = wantType(t, "claude", `{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a1","agent_type":"general-purpose","stop_hook_active":true,"last_assistant_message":"SubagentHandback report"}`, SubagentEvent)
+	if k.Event != "stop" || val(k.AgentID) != "a1" || k.Assistant != nil {
+		t.Fatal("a blocked-then-retried SubagentStop stays a snapshot and never carries the handback report as the parent's reply")
+	}
 	wantType(t, "claude", `{"hook_event_name":"TeammateIdle"}`, Ignore)
 }
 
