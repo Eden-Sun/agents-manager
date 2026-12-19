@@ -16,7 +16,7 @@ func (c *core) wirePollStall(state poller.StoreState) {
 	w := &c.lcPoll
 	w.stall = poller.NewStallWatch(poller.StallDeps{
 		DB: c.store, Clock: c.rt.Clock, Locks: c.rt.BotLock, Tasks: c.rt.BgTasks, Gens: c.state.StallTimers,
-		State: state, Parser: c.rt.CaptureParser, Fallback: w.fallback, Host: pollStallHost{c},
+		CodexIdle: w.codexIdle, State: state, Parser: c.rt.CaptureParser, Fallback: w.fallback, Host: pollStallHost{c},
 	})
 	c.lcSend.peers.ArmStall = w.stall.ArmStall
 	c.lcTurn.in.Watchdogs = pollWatchdogs{StallWatch: w.stall, progress: w.progress}

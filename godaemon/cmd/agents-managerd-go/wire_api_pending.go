@@ -168,6 +168,9 @@ func (l codexLive) session(ctx context.Context, run db.Run, pane string) (sessio
 	if err != nil || agent == nil || agent.PaneID != pane || (agent.Kind != "" && agent.Kind != "codex") {
 		return "", false, true
 	}
+	if idle := l.c.lcPoll.codexIdle; idle != nil {
+		idle.Observe(run.ID, *agent)
+	}
 	s := agent.AgentSession
 	if s == nil || (s.Kind != nil && *s.Kind != "id") {
 		return "", false, true

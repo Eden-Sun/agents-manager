@@ -50,15 +50,16 @@ type StallHost interface {
 }
 
 type StallDeps struct {
-	DB       *db.CoreStore
-	Clock    ports.Clock
-	Locks    ports.BotLock
-	Tasks    ports.BgTasks
-	Gens     TimerGens
-	State    StoreState
-	Parser   ports.CaptureParser
-	Fallback *Fallbacker
-	Host     StallHost
+	CodexIdle *CodexIdleBinds
+	DB        *db.CoreStore
+	Clock     ports.Clock
+	Locks     ports.BotLock
+	Tasks     ports.BgTasks
+	Gens      TimerGens
+	State     StoreState
+	Parser    ports.CaptureParser
+	Fallback  *Fallbacker
+	Host      StallHost
 }
 
 type StallWatch struct{ d StallDeps }
@@ -108,6 +109,9 @@ func (w *StallWatch) deadlineFor(ctx context.Context, bot ports.BotID) uint64 {
 func (w *StallWatch) ArmStall(ctx context.Context, run ports.RunID, bot ports.BotID, turn ports.TurnID) {
 	if w.isAPI(ctx, bot) {
 		return
+	}
+	if w.d.CodexIdle != nil {
+		w.d.CodexIdle.Reset(string(run))
 	}
 	st := &stallState{run: run, bot: bot, turn: turn, deadline: w.deadlineFor(ctx, bot)}
 	st.gen = w.d.Gens.Arm(run)

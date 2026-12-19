@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,18 +293,68 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
 	for range codexIdleBindKeep + 1 {
-		if !binds.due(db.NewULID(), 0) {
-			t.Fatal("first attempt throttled")
+		binds.last[db.NewULID()] = &idleBind{delay: 10 * time.Minute}
+	}
+	later := ports.MonoTime(20*time.Minute + 1)
+	if binds.begin("fresh", later) == nil || len(binds.last) != 1 {
+		t.Fatalf("expected only fresh run, got %d", len(binds.last))
+	}
+	if binds.begin("fresh", later+1) != nil {
+		t.Fatal("overlapping attempt")
+	}
+}
+
+func TestIdleCodexBackoffAndLogs(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	binds := NewCodexIdleBinds()
+	session := f.fake.agent.AgentSession
+	f.fake.agent.AgentSession = nil
+	var log bytes.Buffer
+	previous := slog.Default()
+	defer slog.SetDefault(previous)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	f.idle(binds)
+	for i, seconds := range []time.Duration{30, 60, 120, 240, 480, 600, 600} {
+		f.clock.Advance(seconds*time.Second - time.Millisecond)
+		f.idle(binds)
+		if f.fake.gets != i+1 {
+			t.Fatalf("early retry before %ds", seconds)
+		}
+		f.clock.Advance(time.Millisecond)
+		f.idle(binds)
+		if f.fake.gets != i+2 {
+			t.Fatalf("missed retry at %ds", seconds)
 		}
 	}
-	later := ports.MonoTime(CodexIdleBindEvery)
-	if !binds.due("fresh", later) {
-		t.Fatal("fresh run throttled")
+	f.fake.agent.Status = "working"
+	binds.Observe(f.run, *f.fake.agent)
+	f.idle(binds)
+	if f.fake.gets != 9 {
+		t.Fatal("status change did not reset backoff")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	binds.Observe(f.run, *f.fake.agent)
+	f.idle(binds)
+	if f.fake.gets != 9 {
+		t.Fatal("unchanged agent reset backoff")
 	}
-	if binds.due("fresh", later+1) {
-		t.Fatal("fresh run not throttled")
+	f.clock.Advance(30 * time.Second)
+	f.fake.agent.AgentSession = session
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("did not bind after reset")
+	}
+	if strings.Count(log.String(), "reason=not_proven") != 1 || strings.Count(log.String(), "reason=bound") != 1 {
+		t.Fatal(log.String())
+	}
+}
+
+func TestTurnStartsResetIdleCodexBackoff(t *testing.T) {
+	e := l1New(t, "codex", "")
+	binds := NewCodexIdleBinds()
+	e.w.d.CodexIdle = binds
+	binds.last[string(e.run)] = &idleBind{delay: time.Minute}
+	binds.last["other"] = &idleBind{delay: time.Minute}
+	e.watch()
+	if binds.begin(string(e.run), 1) == nil || binds.begin("other", 1) != nil {
+		t.Fatal("turn must reset only its own run")
 	}
 }

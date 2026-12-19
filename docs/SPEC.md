@@ -1364,6 +1364,7 @@ pane 上回過 ok 卻沒送進去（wits-c1-op-xh 14:24、15:33，第二次距 s
 行尾空白看不見、tab／emoji／組合字元／ZWJ 的寬度不可靠），所以不做任何還原。無損證據有三種：
 
 - **claude transcript**：本機、run 有 `native_session_id` 且 `transcript_path` 檔案存在。
+- **Codex idle session binding** retries per run after 30 seconds, doubling to a 10-minute cap. Starting a turn or observing changed pane agent identity, status, terminal or session resets the delay. Only the first result and changes in outcome are logged.
 - **codex rollout**：本機、run 有 `native_session_id`（codex 第一次回合結束時回報），且在該 bot 的
   `CODEX_HOME`（identity env → bot env → `~/.codex`）底下 `sessions/` 日期樹（由新到舊整棵走）找到檔名恰為
   `rollout-…-<session id>.jsonl` 的檔案；同一天有多個取修改時間最新的，canonicalize 後必須仍在 `sessions/` 底下。
