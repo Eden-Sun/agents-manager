@@ -262,7 +262,7 @@ func isAgyUpsell(s string) bool {
 
 func agyQuotaMenuTop(ls []string) int {
 	for i := len(ls) - 1; i >= 0; i-- {
-		if strings.Join(strings.Fields(asciiLower(undecorated(ls[i]))), " ") == "antigravity cli quota limit reached" {
+		if agyscreen.QuotaMenuHeader(ls[i]) {
 			return i
 		}
 	}

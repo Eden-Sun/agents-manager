@@ -91,11 +91,31 @@ func ShortcutsHelpOpen(screen string) bool {
 	return escCloseOverlayOpen(screen, func(n string) bool { return n == "keyboard shortcuts" })
 }
 
+var quotaMenuTitles = []string{"quota limit reached", "out of ai credits", "upgrade to keep going"}
+
 func QuotaMenuOpen(screen string) bool {
 	return escCloseOverlayOpen(screen, func(n string) bool {
+		if QuotaMenuHeader(n) {
+			return true
+		}
 		n = strings.Join(strings.Fields(n), " ")
-		return n == "antigravity cli quota limit reached" || strings.HasPrefix(n, "quota limit reached (")
+		for _, t := range quotaMenuTitles {
+			if n == t || strings.HasPrefix(n, t+" (") {
+				return true
+			}
+		}
+		return false
 	})
+}
+
+func QuotaMenuHeader(line string) bool {
+	n := strings.Join(strings.Fields(feedbackNorm(line)), " ")
+	for _, t := range quotaMenuTitles {
+		if n == "antigravity cli "+t {
+			return true
+		}
+	}
+	return false
 }
 
 func escCloseOverlayOpen(screen string, title func(string) bool) bool {

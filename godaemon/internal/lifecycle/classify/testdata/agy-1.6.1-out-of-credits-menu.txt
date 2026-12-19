@@ -1,0 +1,32 @@
+$ agy --model claude-sonnet-5-5-low
+
+
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       user@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Claude Sonnet 5.5 (Low)
+   ▄▀▀    ▀▀▄     /tmp/ws
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Reply with the single word ok.
+
+⚠ You've reached your Google AI Pro quota limit. Resets tomorrow at 5:40 AM.
+Upgrade to AI Ultra:
+https://antigravity.google/g1-upgrade?utm_campaign=argon_cli_limit
+Error ID: dccd1550-9a1f-4ab0-bc63-4be24704c1a7-2
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Antigravity CLI  out of ai credits
+Out of AI credits  (Google AI Pro)
+
+> Add AI credits
+  Purchase top-up credits in your browser
+  Switch model
+  Continue with another available model (/model)
+  Not now
+
+Keyboard: ↑/↓ Navigate  enter Select  esc Close
+
+                                                                                                                                                                                 Claude Sonnet 5.5 · low
