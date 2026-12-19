@@ -29,3 +29,9 @@ func TestAgy160PrintModeThirdPartyQuotaErrorIsExhaustionWithItsReset(t *testing.
 func TestAgyUpsellRowsAboveAReplyDoNotHideIt(t *testing.T) {
 	wantNoLine(t, "> hi\nUpgrade to AI Ultra: it is a plan name\n────\n>\n────\n? for shortcuts\n")
 }
+
+func TestAgy161RecoveryMenusDoNotHideTheBannerAboveThem(t *testing.T) {
+	for _, name := range []string{"agy-1.6.1-out-of-credits-menu.txt", "agy-1.6.1-upgrade-menu.txt"} {
+		wantLine(t, fixture(t, name), "You've reached your Google AI Pro quota limit. Resets tomorrow at 5:40 AM.")
+	}
+}
