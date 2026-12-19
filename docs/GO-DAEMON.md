@@ -451,7 +451,7 @@ Console 餘額（`claude_console_balance.rs`、`openai_console_balance.rs`，`in
 - 分派：grok 以畫面當 hint 呼叫 `groklive.SyncRuntime`；agy 先記背景工作再 `agylive.SyncRuntime`；claude 先記背景工作再 `claudelive.Observe`；codex 只記背景工作；沒有 pane 或不認得的 kind 不動。`Retain` 清背景工作帳、claude 基準、agy 橫幅嘗試次數。
 - 讀畫面一律經 `RunPaneReader`，先依 runID 查 DB，run 存在、pane 非 NULL 且等於要讀的 pane 才以該 run 的 bot 與 `herdr_session` 讀；reader 回錯就算讀不到。core 只有一份 `lcaux.BackgroundCounts`（`c.bgCounts`），supervisor 的 idle-sleep 讀同一份。
 - 每輪由正式 update watcher（#2538，`update-watcher` 迴圈，每 30 秒）呼叫：`bindLivesweep` 把 `ObserveRunScreen`／`RetainRunState` 接到 `c.observeRunScreen`／`c.retainRunState`。前者除了本 Observer，claude 另跑 prompt suggestion 的 `ObserveSweep`，codex 另跑 runtime 校正（跟額度探測共用 `c.run.probes.live`）與 prompt cache 重讀（`c.lcTurn.ledger.PromptCache()`，lineage token 寫回用 `lineage.TokenWriter`）；後者清各元件的 per-run 帳（含 compacting、cache clock、送字側、問卷、codex 換模型、blocked 原因、composer warnings）。agy 壓縮前 token 的帳與 hook 共用 `c.lcObs.agyCompactions`。
-- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新。閒置時補綁 codex `native_session_id`（Rust `codex_session_refresh::refresh_idle`）已由 `poller.CodexIdleBinds` 接在 `refreshCodexCacheNow` 讀 rollout 之前，每 run 至少隔 30 秒。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
+- 還缺：遠端 codex 的 rollout 讀取（`ports.TranscriptAccess.RemoteCodexRolloutRead` 尚未移植），遠端 codex 的 prompt cache 因此不會更新。閒置時補綁 codex `native_session_id`（Rust `codex_session_refresh::refresh_idle`）已由 `poller.CodexIdleBinds` 接在 `refreshCodexCacheNow` 讀 rollout 之前，依 run 退避：首次未綁後、最少隔 30 秒、每次翻倍、上限約 10 分鐘；turn 開始、run 狀態改變或 pane 的 agent 資訊改變時重置退避，未綁定的 log 只記首次與狀態改變。claude 背景工作與 `c.lcObs.hookJobs` 對帳。
 
 ### 專案 git（#2564 P4，`internal/gitsh`、`internal/api/projgit`）
 
