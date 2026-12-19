@@ -72,9 +72,10 @@ type Deps struct {
 	Fallback Fallback
 	Effects  Effects
 
-	Pollers  *ProgressPollers
-	Emitted  *ProgressEmitted
-	Interval func(run ports.RunID) time.Duration
+	Pollers   *ProgressPollers
+	Emitted   *ProgressEmitted
+	CodexIdle *CodexIdleBinds
+	Interval  func(run ports.RunID) time.Duration
 }
 
 type Service struct{ d Deps }
@@ -179,6 +180,7 @@ func (s *Service) ArmProgress(ctx context.Context, run ports.RunID, bot ports.Bo
 	if b, err := s.d.State.Bot(ctx, bot); err == nil && b != nil && kinds.IsAPI(b.Kind) {
 		return
 	}
+	s.d.CodexIdle.Reset(string(run))
 	cleared := s.d.Effects.ClearTurnError(ctx, run, bot) == nil
 	pctx, gen := s.d.Pollers.Replace(run)
 	p := &poll{run: run, bot: bot, turn: turn, errorCleared: cleared}

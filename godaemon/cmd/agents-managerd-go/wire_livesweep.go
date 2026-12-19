@@ -236,6 +236,7 @@ func (c *core) retainRunState(ctx context.Context, active []string) {
 	c.lcTurn.ledger.RetainRuns(active)
 	c.lcSend.send.RetainRuns(active)
 	c.lcPoll.agyBusy.RetainRuns(active)
+	c.lcPoll.codexIdle.RetainRuns(active)
 	c.prompts.retainRuns(active)
 	c.api.recheck.warnings.Retain(active)
 }

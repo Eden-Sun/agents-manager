@@ -108,7 +108,7 @@ func wireLifecyclePoll(c *core) error {
 	w.progress = poller.New(poller.Deps{
 		Clock: c.rt.Clock, Locks: c.rt.BotLock, Tasks: c.rt.BgTasks, State: state,
 		Screen: poller.Screens{Parser: c.rt.CaptureParser}, Observed: pollObserved{c}, Fallback: w.fallback, Effects: pollEffects{c},
-		Pollers: poller.NewProgressPollers(), Emitted: poller.NewProgressEmitted(),
+		Pollers: poller.NewProgressPollers(), Emitted: poller.NewProgressEmitted(), CodexIdle: w.codexIdle,
 		Interval: func(ports.RunID) time.Duration { return poller.ProgressInterval },
 	})
 	w.timers = poller.NewFallbackTimers(poller.FallbackTimerDeps{

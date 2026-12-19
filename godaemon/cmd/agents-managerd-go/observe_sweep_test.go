@@ -200,6 +200,39 @@ func TestCodexSweepUsesTheLiveSessionForPromptCacheAfterSessionIsMissing(t *test
 	}
 }
 
+func TestWiredCodexIdleBindBacksOffAndResetsWhenATurnStartsOrWorkingObserved(t *testing.T) {
+	w := l12Core(t, "UPDATE bots SET kind='codex' WHERE id='b'; UPDATE runs SET adopted=1, terminal_id='term-1', native_session_id=NULL WHERE id='r';")
+	term := "term-1"
+	w.pane.SetAgent(ports.HerdrAgentInfo{Name: "%1", PaneID: "%1", Kind: "codex", Status: "idle", TerminalID: &term})
+	gets := 0
+	w.pane.onAgent = func() { gets++ }
+	ctx := testCtx(t)
+
+	bind := func() (db.Run, bool) {
+		return (pollFallback{w.core}).BindIdleCodexSession(ctx, activeRun(t, w.core, "r"))
+	}
+
+	if _, ok := bind(); ok || gets != 1 {
+		t.Fatalf("initial bind: ok=%v gets=%d", ok, gets)
+	}
+	w.clock.pass(30 * time.Second)
+	if _, ok := bind(); ok || gets != 2 {
+		t.Fatalf("at 30s: ok=%v gets=%d", ok, gets)
+	}
+	w.clock.pass(30 * time.Second)
+	if _, ok := bind(); ok || gets != 2 {
+		t.Fatalf("at +30s (inside 1m backoff): ok=%v gets=%d", ok, gets)
+	}
+
+	w.events.in.Observers.ObserveAgentStatus("r", "working")
+	kind := "id"
+	w.pane.SetAgent(ports.HerdrAgentInfo{Name: "%1", PaneID: "%1", Kind: "codex", Status: "working", TerminalID: &term, AgentSession: &ports.HerdrAgentSession{Kind: &kind, Value: "session-after-working"}})
+	bound, ok := bind()
+	if !ok || bound.NativeSessionID == nil || *bound.NativeSessionID != "session-after-working" || gets != 3 {
+		t.Fatalf("after working reset: ok=%v native=%v gets=%d", ok, bound.NativeSessionID, gets)
+	}
+}
+
 type sweepStyledReader struct {
 	ports.StyledRunPaneReader
 	calls  []string
