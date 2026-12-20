@@ -28,10 +28,6 @@ type Codex struct {
 	Instance string
 }
 
-func LocalStopCommand(dataDir string) string {
-	return hosts.SHQuote(filepath.Join(dataDir, CodexHookSH))
-}
-
 func codexGate(instance string) string {
 	if instance != "" {
 		return "[ \"${AM_INSTANCE:-}\" = " + hosts.SHQuote(instance) + " ] || exit 0\n"
@@ -125,7 +121,7 @@ func (c Codex) StopHookStatus(ctx context.Context, home, command string) (codexh
 
 func (c Codex) GuardStatus(ctx context.Context, home string, desired codexhook.FailurePolicy) (codexhook.GuardStatus, error) {
 	hooks, config := hooksAndConfig(home)
-	return codexhook.GuardStatusIn(c.readOrEmpty(ctx, hooks), c.readOrEmpty(ctx, config), hooks, codexhook.GuardLocalCommand(c.DataDir), desired)
+	return codexhook.GuardStatusIn(c.readOrEmpty(ctx, hooks), c.readOrEmpty(ctx, config), hooks, localGuardCommand(c.DataDir), desired)
 }
 
 func (c Codex) backup(ctx context.Context, path, suffix string) error {
@@ -204,8 +200,8 @@ func (c Codex) InstallLocal(ctx context.Context, codexHome string) (bool, error)
 	if err := createPrivateDir(ctx, c.FS, c.DataDir); err != nil {
 		return false, err
 	}
-	if err := WriteAtomic(ctx, c.FS, filepath.Join(c.DataDir, CodexHookSH), LocalDispatchSH(c.DataDir, c.Instance), 0o700); err != nil {
-		return false, errors.New("writing local codex dispatcher: " + err.Error())
+	if err := c.writeLocalDispatcher(ctx); err != nil {
+		return false, err
 	}
 	command := LocalStopCommand(c.DataDir)
 	status, err := c.StopHookStatus(ctx, codexHome, command)
@@ -382,7 +378,7 @@ func (c Codex) ObserveLocal(ctx context.Context, codexHome string) {
 
 func (c Codex) InstallAndTrustGuard(ctx context.Context, codexHome string, desired codexhook.FailurePolicy) error {
 	hooks, config := hooksAndConfig(codexHome)
-	command := codexhook.GuardLocalCommand(c.DataDir)
+	command := localGuardCommand(c.DataDir)
 	plan, _, err := codexhook.GuardPlanInstall(c.readOrEmpty(ctx, hooks), command, desired)
 	if err != nil {
 		return err
@@ -411,7 +407,7 @@ func (c Codex) InstallAndTrustLocal(ctx context.Context, codexHome string, guard
 	if err := createPrivateDir(ctx, c.FS, codexHome); err != nil {
 		return err
 	}
-	if err := WriteAtomic(ctx, c.FS, filepath.Join(c.DataDir, CodexHookSH), LocalDispatchSH(c.DataDir, c.Instance), 0o700); err != nil {
+	if err := c.writeLocalDispatcher(ctx); err != nil {
 		return err
 	}
 	hooks, config := hooksAndConfig(codexHome)

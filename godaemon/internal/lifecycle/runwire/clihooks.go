@@ -46,6 +46,9 @@ func (b *Base) RemoteGuard() clihooks.RemoteGuard {
 }
 
 func (b *Base) HealCLIHooks(ctx context.Context) error {
+	if !cliHooksHealSupported {
+		return nil
+	}
 	if changed, err := b.Grok().HealAtStartup(ctx, b.GrokHome, b.Home); err != nil {
 		slog.Warn("could not check the grok hooks file at startup", "error", err)
 	} else if changed {
