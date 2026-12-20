@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/muse"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/utf8lossy"
@@ -224,11 +225,11 @@ func dataDirFrom(env string) string {
 	if env != "" {
 		return env
 	}
-	home, err := os.UserHomeDir()
+	dir, err := appdir.Dir()
 	if err != nil {
 		return ".agents-manager"
 	}
-	return filepath.Join(home, ".config", "agents-manager")
+	return dir
 }
 
 func resolveDataDir(arg string) string {

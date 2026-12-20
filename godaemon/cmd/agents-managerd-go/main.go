@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpsrv"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -30,6 +30,9 @@ var afterBuild func(*core)
 
 func main() {
 	args := os.Args[1:]
+	if len(args) == 0 && doubleClick != nil {
+		os.Exit(doubleClick())
+	}
 	if versionRequested(args) {
 		printVersion(os.Stdout)
 		return
@@ -192,9 +195,5 @@ func serve(ctx context.Context, args []string) error {
 }
 
 func defaultDataDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "."
-	}
-	return filepath.Join(home, ".config", "agents-manager")
+	return appdir.DefaultDir()
 }

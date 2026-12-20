@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
@@ -118,11 +119,11 @@ func sameDisk(a, b []byte) bool {
 }
 
 func shadowTarget(path string) (string, error) {
-	home, err := os.UserHomeDir()
+	dir, err := appdir.Dir()
 	if err != nil {
 		return "", ports.NewPortErrorCause(ports.PortUnavailable, "resolve home for live config guard", err)
 	}
-	live := filepath.Join(home, ".config", "agents-manager", fileName)
+	live := filepath.Join(dir, fileName)
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", ports.NewPortErrorCause(ports.PortInvalidInput, "config store path is not absolute", err)
