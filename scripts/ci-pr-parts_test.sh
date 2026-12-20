@@ -107,7 +107,7 @@ for workflow in (text, release):
     assert 'actions/setup-go@' in workflow
     assert 'cargo ' not in workflow and 'rust-toolchain' not in workflow
 assert 'go-daemon-build.sh' in release and 'go test' in release
-for asset in ('linux-x86_64', 'linux-arm64', 'macos-arm64'):
+for asset in ('linux-x86_64', 'linux-arm64', 'macos-arm64', 'windows-x64'):
     assert f'asset: {asset}' in release
 assert text.count('scripts/check.sh web-bundle') == 1  # one bundle build per run
 assert 'workflow_dispatch:' in text and 'schedule:' in text

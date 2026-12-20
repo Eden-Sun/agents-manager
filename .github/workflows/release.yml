@@ -19,6 +19,7 @@ jobs:
           - { os: ubuntu-22.04, asset: linux-x86_64, binary: agents-managerd }
           - { os: ubuntu-22.04-arm, asset: linux-arm64, binary: agents-managerd }
           - { os: macos-15, asset: macos-arm64, binary: agents-managerd }
+          - { os: windows-latest, asset: windows-x64, binary: agents-managerd.exe }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +37,9 @@ jobs:
           bash scripts/ops/go-daemon-build.sh --build-web --require-clean --out "$PWD/target/release/${{ matrix.binary }}"
           version=$("target/release/${{ matrix.binary }}" --version)
           test "${version##* }" = "$(git rev-parse HEAD)"
+      - name: Smoke test serve without herdr (Windows)
+        if: runner.os == 'Windows'
+        run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
       - name: Package
         if: runner.os != 'Windows'
         shell: bash
