@@ -351,3 +351,37 @@ func TestRelocationSQLIsRustsVerbatim(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsCaseInsensitiveRewriteStaysInsideTheExactPrefix(t *testing.T) {
+	e := newEnv(t)
+	rel := core.Relocation{Old: `C:\Old\Wt`, New: `D:\New\Wt`}
+	a := e.bot("ci-a")
+	b := e.bot("ci-b")
+	e.exec("INSERT INTO projects (id,path,label,host,created_at) VALUES ('q','/q','q','local','2026-09-15T00:00:00.000Z')")
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,created_at) VALUES ('ci-c','q','ci-c','claude','t','2026-09-15T00:00:00.000Z')")
+	e.exec("UPDATE bots SET cwd=? WHERE id=?", `c:\old\wt\sub`, a)
+	e.exec("UPDATE bots SET cwd=? WHERE id=?", `C:\OLD\WT2\sub`, b)
+	e.exec("UPDATE bots SET cwd=? WHERE id='ci-c'", `c:\old\wt\sub`)
+	e.exec("INSERT INTO attachments (id, bot_id, name, mime, size, local_path, agent_path, host, created_at) VALUES ('ci-att',?,'x','image/png',1,'/l',?,'local','2026-09-15T00:00:00.000Z')", a, `C:\OLD\WT\x.png`)
+	e.exec("INSERT INTO shared_bots (bot_id, profile, workspace, created_at) VALUES (?, 'restricted', ?, 'now')", a, `c:\old\wt\ws`)
+	cwdSQL, attachmentsSQL, sharedSQL, from, prefix := rewriteSQLs(true, rel)
+	args := []any{rel.New, from, "p", rel.Old, from, prefix}
+	for _, stmt := range []string{cwdSQL, attachmentsSQL, sharedSQL} {
+		e.exec(stmt, args...)
+	}
+	if got := e.strings("SELECT cwd FROM bots WHERE id=?", a); got[0] != `D:\New\Wt\sub` {
+		t.Fatalf("mixed-case cwd = %v", got)
+	}
+	if got := e.strings("SELECT cwd FROM bots WHERE id=?", b); got[0] != `C:\OLD\WT2\sub` {
+		t.Fatalf("sibling prefix must stay untouched: %v", got)
+	}
+	if got := e.strings("SELECT cwd FROM bots WHERE id='ci-c'"); got[0] != `c:\old\wt\sub` {
+		t.Fatalf("other project must stay untouched: %v", got)
+	}
+	if got := e.strings("SELECT agent_path FROM attachments WHERE id='ci-att'"); got[0] != `D:\New\Wt\x.png` {
+		t.Fatalf("attachment = %v", got)
+	}
+	if got := e.strings("SELECT workspace FROM shared_bots WHERE bot_id=?", a); got[0] != `D:\New\Wt\ws` {
+		t.Fatalf("shared workspace = %v", got)
+	}
+}

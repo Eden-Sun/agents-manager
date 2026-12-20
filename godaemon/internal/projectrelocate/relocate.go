@@ -29,6 +29,14 @@ const (
 	rewriteSharedSQL = `UPDATE shared_bots SET workspace = ? || substr(workspace, ?)
              WHERE bot_id IN (SELECT id FROM bots WHERE project_id = ?) AND (workspace = ? OR substr(workspace, 1, ?) = ?)`
 
+	rewriteCwdSQLCI = "UPDATE bots SET cwd = ? || substr(cwd, ?) WHERE project_id = ? AND (lower(cwd) = lower(?) OR substr(lower(cwd), 1, ?) = lower(?))"
+
+	rewriteAttachmentsSQLCI = `UPDATE attachments SET agent_path = ? || substr(agent_path, ?)
+         WHERE bot_id IN (SELECT id FROM bots WHERE project_id = ?) AND (lower(agent_path) = lower(?) OR substr(lower(agent_path), 1, ?) = lower(?))`
+
+	rewriteSharedSQLCI = `UPDATE shared_bots SET workspace = ? || substr(workspace, ?)
+             WHERE bot_id IN (SELECT id FROM bots WHERE project_id = ?) AND (lower(workspace) = lower(?) OR substr(lower(workspace), 1, ?) = lower(?))`
+
 	aliasKeysSQL = "SELECT key FROM pane_aliases"
 
 	moveAliasSQL = "UPDATE OR REPLACE pane_aliases SET key = ? WHERE key = ?"
@@ -62,6 +70,7 @@ func NormalizePath(raw string) (string, error) {
 		return "", bad("path_not_absolute")
 	}
 	if vol := filepath.VolumeName(p); vol != "" && filepath.IsAbs(p) {
+		p = filepath.FromSlash(p)
 		sep := string(filepath.Separator)
 		p = strings.TrimRight(p, sep)
 		if p == vol {
@@ -354,19 +363,28 @@ func (r Relocator) runningBots(ctx context.Context, projectID string) ([]any, er
 	return running, nil
 }
 
-func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Relocation) error {
+func rewriteSQLs(ci bool, rel core.Relocation) (cwdSQL, attachmentsSQL, sharedSQL string, from int64, prefix string) {
 	sep := "/"
-	if runtime.GOOS == "windows" && filepath.VolumeName(rel.Old) != "" {
-		sep = string(filepath.Separator)
+	if ci {
+		sep = "\\"
 	}
-	prefix := rel.Old + sep
-	from := int64(len([]rune(rel.Old))) + 1
+	prefix = rel.Old + sep
+	from = int64(len([]rune(rel.Old))) + 1
+	if ci {
+		return rewriteCwdSQLCI, rewriteAttachmentsSQLCI, rewriteSharedSQLCI, from, prefix
+	}
+	return rewriteCwdSQL, rewriteAttachmentsSQL, rewriteSharedSQL, from, prefix
+}
+
+func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Relocation) error {
+	ci := runtime.GOOS == "windows" && filepath.VolumeName(rel.Old) != ""
+	cwdSQL, attachmentsSQL, sharedSQL, from, prefix := rewriteSQLs(ci, rel)
 	return r.Store.Write(ctx, func(q db.CoreConn) error {
 		args := []any{rel.New, from, projectID, rel.Old, from, prefix}
-		if _, err := q.ExecContext(ctx, rewriteCwdSQL, args...); err != nil {
+		if _, err := q.ExecContext(ctx, cwdSQL, args...); err != nil {
 			return err
 		}
-		if _, err := q.ExecContext(ctx, rewriteAttachmentsSQL, args...); err != nil {
+		if _, err := q.ExecContext(ctx, attachmentsSQL, args...); err != nil {
 			return err
 		}
 		rows, err := q.QueryContext(ctx, hasSharedSQL)
@@ -384,7 +402,7 @@ func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Rel
 			return err
 		}
 		if hasShared {
-			if _, err := q.ExecContext(ctx, rewriteSharedSQL, args...); err != nil {
+			if _, err := q.ExecContext(ctx, sharedSQL, args...); err != nil {
 				return err
 			}
 		}
