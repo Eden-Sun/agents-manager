@@ -63,7 +63,7 @@ func AgyTranscriptPath(home, conversationID string) string {
 }
 
 func AgyPathOf(home, recorded, conversationID string, local bool) string {
-	if local && recorded != "" && strings.HasSuffix(recorded, "/transcript_full.jsonl") && slices.Contains(strings.Split(recorded, "/"), conversationID) {
+	if local && recorded != "" && strings.HasSuffix(normSlash(recorded), "/transcript_full.jsonl") && slices.Contains(strings.Split(normSlash(recorded), "/"), conversationID) {
 		return recorded
 	}
 	return AgyTranscriptPath(home, conversationID)
