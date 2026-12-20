@@ -21,6 +21,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/contract"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/access"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
@@ -46,6 +47,7 @@ func newLiveAuthzFixture(t *testing.T) liveAuthzFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.closeShadowResources)
+	t.Cleanup(func() { db.CloseSharedRW(c.shadowRoot) })
 	t.Setenv("HOME", t.TempDir())
 	t.Cleanup(func() {
 		for i := len(c.onShutdown) - 1; i >= 0; i-- {

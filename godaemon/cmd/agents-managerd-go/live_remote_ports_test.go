@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/sendwire"
@@ -36,7 +38,11 @@ func TestLiveRemoteAssemblyFixes(t *testing.T) {
 			t.Fatalf("local fence: %v %v", fence, err)
 		}
 		res, err := c.rt.HostExec.Exec(ctx, *fence, "printf ok", nil)
-		if err != nil || res.Stdout != "ok" {
+		if runtime.GOOS == "windows" {
+			if err == nil || !strings.Contains(err.Error(), "unsupported_on_windows: POSIX shell execution") {
+				t.Fatalf("local HostExec should refuse POSIX shell execution: res=%+v err=%v", res, err)
+			}
+		} else if err != nil || res.Stdout != "ok" {
 			t.Fatalf("local HostExec with live fence failed: res=%+v err=%v", res, err)
 		}
 

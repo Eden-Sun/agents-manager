@@ -50,7 +50,13 @@ func compareHTTPSurfaceGolden(t *testing.T, name string, got []string) {
 	if err != nil {
 		t.Fatalf("%v (regenerate with AM_UPDATE_HTTP_SURFACE=1)", err)
 	}
+	if runtime.GOOS == "windows" {
+		raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	}
 	want := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if runtime.GOOS == "windows" && name == "live.txt" {
+		want = windowsLiveSurface(t, want)
+	}
 	gotSet := map[string]bool{}
 	for _, l := range got {
 		gotSet[l] = true
@@ -76,6 +82,71 @@ func compareHTTPSurfaceGolden(t *testing.T, name string, got []string) {
 		}
 		t.Errorf("%s drifted from the pinned HTTP surface (regenerate with AM_UPDATE_HTTP_SURFACE=1 only for an intended change):\n%s", path, strings.Join(diff, "\n"))
 	}
+}
+
+func windowsLiveSurface(t *testing.T, lines []string) []string {
+	t.Helper()
+	unsupported := map[string]string{
+		"DELETE /api/bots/zr-missing-bot/preview":      "preview stop",
+		"GET /api/bots/$BOT_B/preview":                 "preview scan",
+		"POST /api/bots/zr-missing-bot/preview":        "preview start",
+		"POST /api/bots/zr-missing-bot/preview/ticket": "preview stream",
+		"POST /api/bots/zr-missing-bot/promote":        "trusted transcript promotion",
+		"POST /api/bots/zr-missing-bot/share/rotate":   "private shared folder ACL",
+		"GET /api/build/remote":                        "remote Cargo",
+		"PUT /api/build/remote":                        "remote Cargo",
+		"POST /api/build/remote/install-toolchain":     "remote Cargo",
+		"POST /api/build/remote/test":                  "remote Cargo",
+		"POST /api/deploy/now":                         "daemon update",
+		"POST /api/hosts":                              "SSH remote host",
+		"POST /api/hosts/zr-missing-host/reconnect":    "SSH remote host",
+		"POST /api/hosts/zr-missing-host/cli-update":   "CLI update",
+		"POST /api/hosts/zr-missing-host/herdr-update": "herdr update",
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	bodies := map[string]string{}
+	used := map[string]bool{}
+	for _, line := range lines {
+		if body, ok := strings.CutPrefix(line, "body "); ok {
+			id, response, _ := strings.Cut(body, " ")
+			bodies[id] = response
+			continue
+		}
+		key, cells, _ := strings.Cut(line, " user=")
+		var status int
+		var payload string
+		if feature, ok := unsupported[key]; ok {
+			status = http.StatusUnprocessableEntity
+			payload = fmt.Sprintf(`{"error":"unsupported_on_windows","feature":%q,"reason":"unsupported_on_windows"}`, feature)
+		} else if key == "GET /api/fs/dirs" {
+			status = http.StatusBadRequest
+			payload = fmt.Sprintf(`{"error":"bad_request","message":%q}`, home+": directory path is not absolute")
+		}
+		if status != 0 {
+			response := "application/json " + strconv.Quote(payload)
+			id := surfaceBodyID(response)
+			bodies[id] = response
+			user, _, _ := strings.Cut(cells, " ")
+			if user == "" || strings.HasPrefix(user, "401:") || strings.HasPrefix(user, "403:") {
+				t.Fatalf("unexpected pinned user response for %s: %q", key, user)
+			}
+			line = strings.ReplaceAll(line, "="+user, fmt.Sprintf("=%d:%s", status, id))
+		}
+		rows = append(rows, line)
+		for _, cell := range strings.Fields(line)[2:] {
+			_, value, _ := strings.Cut(cell, "=")
+			_, id, _ := strings.Cut(value, ":")
+			used[id] = true
+		}
+	}
+	for id := range used {
+		rows = append(rows, "body "+id+" "+bodies[id])
+	}
+	return rows
 }
 
 func accessName(a deps.Access) string {

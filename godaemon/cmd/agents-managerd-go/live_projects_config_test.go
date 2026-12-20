@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,6 +22,12 @@ func TestLiveConfigStoreIsTheDataDirFileAndProjectCreationKeepsItsComments(t *te
 	err := apiConfigWriter{c}.CreateProject(context.Background(), apicore.NewProjectCfg{ID: "p-live", Path: project, Label: "live", Host: "local"})
 	if err != nil {
 		t.Fatalf("create project: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		project, err = filepath.EvalSymlinks(project)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	raw, err := os.ReadFile(want)
 	if err != nil {
