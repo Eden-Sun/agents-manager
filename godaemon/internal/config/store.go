@@ -158,7 +158,7 @@ func shadowTarget(path string) (string, error) {
 }
 
 func sameLocation(a, b string) bool {
-	ra, rb := resolvePath(a), resolvePath(b)
+	ra, rb := canonicalForCompare(resolvePath(a)), canonicalForCompare(resolvePath(b))
 	if strings.EqualFold(ra, rb) {
 		return true
 	}

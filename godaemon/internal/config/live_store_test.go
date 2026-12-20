@@ -18,7 +18,7 @@ func TestLiveStoreWritesTheLiveConfigKeepingCommentsAndManualEdits(t *testing.T)
 		t.Skip("POSIX layout and file modes: live config is %APPDATA%/agents-manager/config.toml on Windows")
 	}
 	home := fakeHome(t)
-	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
+	live := filepath.Join(liveDir(home), "config.toml")
 	if err := os.MkdirAll(filepath.Dir(live), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestLiveStoreWritesTheLiveConfigKeepingCommentsAndManualEdits(t *testing.T)
 
 func TestLiveStoreUndoRestoresTheLiveConfig(t *testing.T) {
 	home := fakeHome(t)
-	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
+	live := filepath.Join(liveDir(home), "config.toml")
 	if err := os.MkdirAll(filepath.Dir(live), 0o700); err != nil {
 		t.Fatal(err)
 	}

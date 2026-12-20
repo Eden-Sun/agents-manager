@@ -46,11 +46,8 @@ func setHerdr(v string) func(*config.Config) error {
 }
 
 func TestOpenShadowStoreRefusesLivePath(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX layout: live config is %APPDATA%/agents-manager/config.toml on Windows, not ~/.config/agents-manager")
-	}
 	home := fakeHome(t)
-	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
+	live := filepath.Join(liveDir(home), "config.toml")
 	_, err := config.OpenShadowStore(context.Background(), live, localfs.New())
 	if !errors.Is(err, config.ErrLivePath) {
 		t.Fatalf("want ErrLivePath, got %v", err)
@@ -70,6 +67,9 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 }
 
 func TestAMissingConfigIsCreatedInPlaceOnFirstLaunchLikeRust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file-mode assertion; Windows uses DACLs, not mode bits")
+	}
 	path := scratch(t, "")
 	s := openStore(t, path)
 	info, err := os.Lstat(path)
@@ -135,6 +135,9 @@ func TestNoopUpdateLeavesFileByteIdentical(t *testing.T) {
 }
 
 func TestWriteKeepsExistingPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file-mode assertion; Windows uses DACLs, not mode bits")
+	}
 	path := scratch(t, seedText)
 	if err := os.Chmod(path, 0o640); err != nil {
 		t.Fatal(err)
@@ -289,11 +292,19 @@ func TestEditOfUnownedSectionIsRefusedAndUntouched(t *testing.T) {
 	}
 }
 
+func liveDir(home string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(home, "AppData", "Roaming", "agents-manager")
+	}
+	return filepath.Join(home, ".config", "agents-manager")
+}
+
 func fakeHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	live := filepath.Join(home, ".config", "agents-manager")
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	live := liveDir(home)
 	if err := os.MkdirAll(live, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +316,7 @@ func fakeHome(t *testing.T) string {
 
 func TestShadowPathsThatReachTheLiveFileAreRefused(t *testing.T) {
 	home := fakeHome(t)
-	live := filepath.Join(home, ".config", "agents-manager")
+	live := liveDir(home)
 	cases := map[string]string{
 		"exact":            filepath.Join(live, "config.toml"),
 		"case-variant":     filepath.Join(live, "Config.toml"),
@@ -355,7 +366,7 @@ func TestSymlinkedShadowFileWritesThroughTheLinkAndKeepsIt(t *testing.T) {
 
 func TestSymlinkToTheLiveFileIsRefused(t *testing.T) {
 	home := fakeHome(t)
-	live := filepath.Join(home, ".config", "agents-manager")
+	live := liveDir(home)
 	link := filepath.Join(home, "shadow.toml")
 	if err := os.Symlink(filepath.Join(live, "config.toml"), link); err != nil {
 		t.Fatal(err)
