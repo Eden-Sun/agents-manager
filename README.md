@@ -79,7 +79,7 @@ English and Chinese UI included (switches in Settings → Display). Full behavio
 
 ## Platforms and requirements
 
-- **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native since v0.3.0 with some limits, or WSL2 for every feature).
+- **macOS (arm64)**, **Linux (x86_64, arm64)** and **Windows 11 x64** (native with some limits, or WSL2 for every feature).
 - **[herdr](https://herdr.dev)** — installed automatically by Homebrew; for prebuilt binaries or source builds, install `herdr` from [herdr.dev](https://herdr.dev) first.
 - **At least one agent CLI or API key** from the table above.
 - Building from source also requires a Go toolchain (`go`) and [Bun](https://bun.sh).
@@ -129,13 +129,13 @@ Then open **http://127.0.0.1:7788** (signed in automatically; new installations 
 
 ## Windows
 
-**v0.3.0 is the first stable release with a native Windows 11 x64 build.** The daemon starts natively and serves the web UI. The executable is unsigned, the release build does not run the Windows tests, and verification on physical Windows machines is limited.
+**The Go daemon runs natively on Windows 11 x64 and serves the web UI.** The executable is unsigned and verification on physical Windows machines is limited. No release since v0.3.3 (the last released Windows build, a Rust daemon) includes a Windows build yet; until one does, take the current build from the `windows-preview` workflow artifact.
 
 1. Install [herdr for Windows](https://herdr.dev/docs/windows-beta/) 0.9.5 or newer with `winget install --id Herdr.Herdr -e`, plus at least one agent CLI.
-2. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it.
-3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`.
+2. Run the `windows-preview` workflow (Actions tab), download its `agents-manager-<commit>-windows-x64` artifact and extract it.
+3. Double-click `agents-managerd.exe` (if SmartScreen blocks it: **More info → Run anyway**). Your browser opens **http://127.0.0.1:7788**; closing the console window stops the daemon. Startup prints which of herdr and the CLIs are missing and how to install them; it does not block on them. Data lives in `%APPDATA%\agents-manager`, readable only by your Windows account.
 
-Previews, SSH remote hosts, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
+Previews, SSH remote hosts, remote builds, one-click updates, shared folders and managed child agents are not supported on Windows yet. Use WSL2 with the Linux quick start for the complete feature set. See the [Windows guide](docs/README-windows.md) for all limits and how to report a problem.
 
 ## Data and security
 

@@ -79,7 +79,7 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 
 ## 支持平台与需求
 
-- **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 11 x64**（v0.3.0 起可原生运行，部分功能不支持；需要完整功能请用 WSL2）。
+- **macOS（arm64）**、**Linux（x86_64、arm64）**和 **Windows 11 x64**（可原生运行，部分功能不支持；需要完整功能请用 WSL2）。
 - **[herdr](https://herdr.dev)**——Homebrew 会自动安装；若使用预编译可执行文件或从源码构建，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr`。
 - **至少一个上表支持的 agent CLI 或 API key**。
 - 从源码构建另需 Go 工具链（`go`）与 [Bun](https://bun.sh)。
@@ -130,13 +130,13 @@ bash scripts/ops/go-daemon-build.sh --build-web
 
 ## Windows
 
-**v0.3.0 是第一个包含 Windows 11 x64 原生版的正式版，daemon 可直接在 Windows 上启动并提供网页 UI。** 可执行文件未签名，发行构建不运行 Windows 测试，真机验证有限。
+**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** 可执行文件未签名，真机验证有限。v0.3.3（Rust daemon）是最后一个包含 Windows 版的正式版，之后的正式版尚未附带 Windows 版；在那之前请从 `windows-preview` workflow 的 artifact 获取当前构建。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
-2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载 `agents-managerd-<version>-windows-x64.zip`，并解压。
-3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`。
+2. 在 Actions 页运行 `windows-preview` workflow，下载它的 `agents-manager-<commit>-windows-x64` artifact 并解压。
+3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
-Windows 尚不支持：预览、SSH 远程主机、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
+Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
 
 ## 数据与安全
 

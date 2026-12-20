@@ -1,6 +1,8 @@
 # Agents Manager on Windows 11 x64
 
-v0.3.0 is the **first stable release that includes Windows**: `agents-managerd.exe` runs natively, stores its data in `%APPDATA%\agents-manager` and serves the web UI. The executable is unsigned. Releases are built and packaged on a GitHub Actions Windows runner without running the Windows tests, which run only in manual workflow runs. Verification on physical Windows machines is limited.
+`agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Physical Windows verification is limited; the `windows-preview` workflow builds the daemon and runs the Windows tests, the herdr tests with a real herdr, and smoke tests on a GitHub-hosted runner.
+
+**Where to get the Windows build.** No release since v0.3.3 includes a Windows build, and v0.3.3 (the Rust daemon) is the last released Windows build. Until the next release ships one, build the current Go daemon from the `windows-preview` workflow: run it from the Actions tab (**Run workflow**) and download the `agents-manager-<commit>-windows-x64` artifact. It contains `agents-managerd.exe`, this guide and the license.
 
 ## Install
 
@@ -27,12 +29,16 @@ v0.3.0 is the **first stable release that includes Windows**: `agents-managerd.e
    claude --version     # then run `claude` once to finish sign-in (or `codex` / `agy` / `grok`)
    ```
 
-4. Download `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up). The `.sha256` file next to it has the checksum.
-5. Double-click `agents-managerd.exe` in the extracted directory. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
+4. Download the zip from the `windows-preview` artifact (see above) and extract it to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up).
+5. Double-click `agents-managerd.exe`. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
 
-A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788>. **Closing the console window stops Agents Manager.** Double-clicking again while it runs only opens the page. If it cannot start, the window shows the error until you press Enter.
+A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788> (or the port in `[server] listen` of `config.toml`). The window prints the address and that **closing the console window stops Agents Manager**. A double-click is the same as `serve`.
 
-To start it from PowerShell instead, open a **new** window after installing herdr and the CLIs, so that it sees the updated PATH. This does not open a browser; Ctrl-C stops the daemon.
+- If an Agents Manager daemon is already running on that port, the double-click only opens the browser and exits.
+- If another program uses the port, or the daemon cannot start, the window shows the error and waits for Enter.
+- Set `AM_NO_BROWSER` to any value to skip opening the browser.
+
+To start it from PowerShell instead, open a **new** window after installing herdr and the CLIs. This does not open a browser; Ctrl-C stops the daemon.
 
 ```powershell
 .\agents-managerd.exe serve
@@ -59,10 +65,10 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-One-click updates are not supported on Windows yet. To update manually:
+One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
 1. Close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell).
-2. Download the new `agents-managerd-<version>-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) and extract it over the old folder. Your settings and history stay in `%APPDATA%\agents-manager` and are preserved.
+2. Replace `agents-managerd.exe` with the new build. Your settings and history stay in `%APPDATA%\agents-manager`.
 3. Update `herdr` and your agent CLIs with winget:
 
    ```powershell
@@ -71,12 +77,15 @@ One-click updates are not supported on Windows yet. To update manually:
 
 4. Double-click `agents-managerd.exe` again to restart.
 
-## Startup check
+## Startup check and herdr
 
-`serve` prints what it found and starts either way.
+`serve` prints a startup check and starts either way. It lists herdr (found on `PATH`, version 0.9.5 or newer, named pipe reachable) and each agent CLI (`.exe`, `.cmd` or `.bat` on `PATH`), with a winget command for every missing one.
 
-- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. After installing herdr, press **Check again** in the web UI; there is no need to restart.
+- herdr missing, older than 0.9.5 or unreachable: the web UI opens, but the main features do not work. The daemon keeps retrying the connection.
 - An agent CLI missing: bots of that kind cannot start.
+- The daemon re-reads the system and user `Path` from the registry on every check, so a tool installed after the daemon started is found without restarting it. After installing, press **Check again** in the web UI.
+- When herdr is installed but not reachable, the daemon starts the local herdr server and reconnects, both at startup and on **Check again**. This works only for a named herdr session; it does not start the default session. Apart from those two moments, Agents Manager never restarts a stopped herdr server.
+- The local herdr connection uses the default pipe. Set `HERDR_SOCKET_PATH` (for example `\\.\pipe\<name>`) to use another one.
 
 **Settings → Setup** in the web UI shows the same list with commands to copy. Agents Manager does not run installers on Windows.
 
@@ -88,20 +97,29 @@ For a Claude bot using the default account, wait until it is idle, then run `csw
 
 ## Data and permissions
 
-`%APPDATA%\agents-manager` is created so that only your Windows account can open it. If the directory already exists and other accounts can reach it, `serve` refuses to start and prints an `icacls` command instead of changing the directory itself. `ui-token` in that directory grants full control of the UI.
+`%APPDATA%\agents-manager` (or the directory in `AM_DATA_DIR`) is created with an owner-only DACL: only your Windows account can open it, and the files inside, including the SQLite database, inherit it. `ui-token` and other private files are written owner-only; a file that is too open is tightened first and refused if it cannot be.
 
-## Not supported on Windows yet
+An existing data directory whose owner or access entries include anyone other than your account, SYSTEM and Administrators makes `serve` refuse to start. The error prints an `icacls` command to run in PowerShell; Agents Manager never changes an existing directory itself. `ui-token` grants full control of the UI.
 
-The web UI shows "Not supported on Windows yet" for these, and the API answers `unsupported_on_windows`.
+The daemon refuses paths that go through links where it matters: transcripts are read only from the trusted `projects` and `sessions` folders after the real path is resolved (junctions and symbolic links included), and the folder browser does not list the data directory, `.ssh`, `.claude*` and similar private folders even when reached through a junction.
 
-- Web previews, SSH remote hosts and external Cargo.
-- One-click updates of Agents Manager, herdr and the CLIs. Update them with winget or by replacing the zip.
-- Shared folders, the tool sandbox of API bots, and trusted transcript promotion.
-- The `herdr`, `agm` and `cargo` wrappers that bots get on Linux and macOS. Bots cannot open managed child agents.
-- Quota display for Claude and Antigravity accounts. Codex quota is implemented but has not been verified with a real account on Windows.
-- The Claude status line and the Grok and Antigravity hooks. Replies of those bots are read from the terminal.
-- Claude hooks when the path of `agents-managerd.exe` or of `%APPDATA%` contains a space and Git for Windows is not installed. Replies are then read from the terminal.
-- Windows Service, installer, automatic start and code signing.
+## Not supported on Windows
+
+The web UI shows "Not supported on Windows yet" for these, and the API answers `422 unsupported_on_windows`.
+
+- Web previews.
+- SSH remote hosts (adding one or reconnecting) and remote Cargo.
+- One-click updates of the daemon, herdr and the agent CLIs, and the CLI installer on this computer.
+- Shared folders.
+- Trusted transcript promotion.
+- Running POSIX shell commands on the local host.
+
+Also different on Windows:
+
+- Bots do not get the `herdr`, `agm` and `cargo` wrappers that Linux and macOS bots get, so bots cannot open managed child agents.
+- The Claude status line is not installed; the `statusline` command prints `unsupported_on_windows` and exits 0.
+- Codex Stop and observation hooks run through PowerShell after you trust them; the default still returns turn results through Codex notify.
+- Windows Service, an installer, automatic start and code signing do not exist.
 
 [WSL2](https://learn.microsoft.com/windows/wsl/install) has the complete feature set: follow the [Linux quick start](https://github.com/Eden-Sun/agents-manager#quick-start) there, with Linux herdr and the CLIs installed inside WSL2, and open `http://localhost:7788` from your Windows browser. It uses its own data directory. Do not run both daemons on port 7788 at once.
 
@@ -112,7 +130,8 @@ The web UI shows "Not supported on Windows yet" for these, and the API answers `
 - **`herdr` is installed but unreachable**: Make sure `agents-managerd.exe` and `herdr` run at the same privilege level (both standard user or both Administrator).
 - **Port 7788 is already in use**: Check whether another `agents-managerd.exe` window or a WSL2 daemon is already listening on 7788; stop one of them before starting again.
 - **Refuses to start with a `%APPDATA%\agents-manager` permission error**: Run the `icacls` command printed in the console window so only your Windows account can access the data directory.
+- **The window closes right away**: Start `.\agents-managerd.exe serve` from PowerShell to keep the error output visible.
 
 ## Report a problem
 
-File a [GitHub issue](https://github.com/Eden-Sun/agents-manager/issues) with the zip name, Windows version and build, `herdr --version`, the startup check and the error output. Remove credentials from any logs you attach.
+File a [GitHub issue](https://github.com/Eden-Sun/agents-manager/issues) with the build (artifact name or commit), Windows version and build, `herdr --version`, the startup check and the error output. Remove credentials from any logs you attach.

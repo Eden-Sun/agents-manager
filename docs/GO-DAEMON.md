@@ -8,9 +8,9 @@ Rust 入口原在 `daemon/src/main.rs`、旗標定義在 `daemon/src/cli.rs`（R
 
 | Rust 子命令 | Rust 旗標與位置參數 | Go 現況 |
 |---|---|---|
-| `serve` | `--config`、`--dev-watch-all-panes` | Go 收 `serve [--config <path>]`，走 `--live` 路徑；資料目錄＝設定檔所在目錄（同 Rust），port 讀設定的 `listen`，拿不到 `daemon.lock` 時以 `fatal:` 結束碼 1。檔名非 `config.toml` 或設定檔不存在時拒絕。`--dev-watch-all-panes` 尚未實作，會以結束碼 2 拒絕。`--shadow-*` 在 `serve` 下不被接受。不帶任何參數執行時印用法、結束碼 2（同 Rust）。只帶旗標（`--port`、`--upstream`、`--web` 等）的前門模式仍是舊行為。Windows 無參數啟動尚未接上。 |
+| `serve` | `--config`、`--dev-watch-all-panes` | Go 收 `serve [--config <path>]`，走 `--live` 路徑；資料目錄＝設定檔所在目錄（同 Rust），port 讀設定的 `listen`，拿不到 `daemon.lock` 時以 `fatal:` 結束碼 1。檔名非 `config.toml` 或設定檔不存在時拒絕。`--dev-watch-all-panes` 尚未實作，會以結束碼 2 拒絕。`--shadow-*` 在 `serve` 下不被接受。不帶任何參數執行時，Linux／macOS 印用法、結束碼 2（同 Rust）；Windows 等同 `serve`（雙擊啟動：就緒後開瀏覽器，已有自己的 daemon 在執行就只開瀏覽器，失敗時印錯誤並等 Enter 後回 1，`AM_NO_BROWSER` 有值時不開瀏覽器）。只帶旗標（`--port`、`--upstream`、`--web` 等）的前門模式仍是舊行為。 |
 | `hook` | provider、`--bot`、`--token`、`--port`、`--data-dir`、`--event`、尾端 payload | Go 收相同執行參數，另有 `--env-file`。一般事件回 0 且 stdout 空，工具守門事件可輸出決策。Codex 取最後一個尾端參數。HTTP 送出上限 2 秒、總預算 2.5 秒，讀到回應標頭即判斷狀態。 |
-| `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | Go 收相同旗標，並保留使用者狀態列輸出。Unix 執行回 0，預算 1.9 秒。Windows 拒絕執行並回 1。 |
+| `statusline` | `--bot`、`--token`、`--port`、`--data-dir` | Go 收相同旗標，並保留使用者狀態列輸出。Unix 執行回 0，預算 1.9 秒。Windows 印 `unsupported_on_windows: statusline command` 並回 0；Windows 的 Claude 設定不安裝 `statusLine`，所以不會被呼叫。 |
 | `remote-cargo` | `--config`、`--data-dir`、`--cwd`、`--host`、`--list-hosts`、`--engine`、尾端 Cargo 參數 | Go 收相同旗標。列主機每行一筆，轉回本機用 125。真主機 offload 與 Blaze 的逐項行為尚待切換驗證。 |
 | `herdr-update-check` | `--installed`、`--latest`、`--changelog-file`、`--last-notified` | Go 收相同旗標。成功回 0 並輸出單行 JSON，版本或檔案錯誤回 2。 |
 | `release-triage-check` | `--kind`、`--since`、`--to`、`--json`、`--installed`、`--db`、`--feed-file` | Go 收相同旗標。正式帳本 opener 尚未接上，命令回 1 與錯誤 JSON。Rust 未指定 `--db` 時可使用預設資料目錄，Go 目前需要 `AM_DATA_DIR`。 |
@@ -1629,12 +1629,12 @@ svg_check 以同樣方式對拍：Rust `check_bytes` 的原檔（編譯成獨立
 
 - 測試 `a_hung_login_shell_probe_times_out_and_is_reaped` 已移植為 `TestAHungLoginShellProbeTimesOutAndIsReaped`（P3-4l-d）：以真實 `hostexec` 本機執行、假 login shell 取代 `$SHELL`，逾時後檢查行程已被收掉。
 - 以下仍被擋，未移植：
-  - Windows 分支（`windows_env::find`、`CREATE_NO_WINDOW` 旗標、`USERPROFILE`／`GROK_HOME`、Windows 本機讀檔、`save_last_known` 的 `cfg(windows)` 版）：擋在 P3-0j（Go 在 Windows 的本機原子寫入與私有寫入仍一律拒絕）與 `windows_env` 尚未有 Go 版。
+  - Windows 分支（`windows_env::find`、`CREATE_NO_WINDOW` 旗標、`USERPROFILE`／`GROK_HOME`、Windows 本機讀檔、`save_last_known` 的 `cfg(windows)` 版）：本模組尚未接上這些分支（Go 在 Windows 的本機原子寫入與私有寫入已由 `internal/localfs` 提供，`windows_env` 對應 `internal/winenv`）。
   - 組裝與接線（建立 `Models`、`NewModelsScanner`，把 `AuthorityHostTable` 與 `webpush.Service` 接進 app）：屬接線單，依賴上面的 HTTP 與金鑰出口。
 
 ### 已知差異與地基缺口
 
-- Windows 專用分支（`save_last_known` 的 `write_atomic`、本機讀檔、`windows_env`）未移植；`ports` 在 Windows 上本來就拒絕原子私有寫入（P3-0j）。
+- Windows 專用分支（`save_last_known` 的 `write_atomic`、本機讀檔、`windows_env`）本模組尚未接上；Windows 的原子私有寫入已由 `internal/localfs` 提供，`windows_env` 對應 `internal/winenv`。
 - claude 強度清單改讀 `config.EffortsForKind("claude")`（P3-4l-b）。
 
 ### 測試對照

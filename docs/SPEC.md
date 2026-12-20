@@ -479,21 +479,20 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 ### 3.3 平台支援
 
 - Linux 與 macOS 維持 Unix socket、私有檔案權限與既有本機行程管理。
-- Windows B0 已以 MinGW-w64 對 `x86_64-pc-windows-gnu` 交叉檢查 daemon 與各 crate。Ubuntu 的 Rust 變更仍走 GNU 交叉檢查。
 - Windows 的預設資料目錄是 `%APPDATA%\agents-manager`。herdr 0.9.5 的本機連線使用 named pipe 與既有換行分隔的 JSON 協定。預設 session 可用 `HERDR_SOCKET_PATH` 指定 pipe 名稱。
-- Windows shadow stores refuse the live `config.toml` under both `%APPDATA%\agents-manager` and `AM_DATA_DIR` on open, refresh, update and undo. This includes case variants, symlinks, junctions, hard links and 8.3 aliases.
-- Windows 的資料目錄由 `localfs.EnsureDataDir` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項（含只給子檔、子目錄繼承的）只能是目前使用者、SYSTEM、Administrators（繼承用的 CREATOR OWNER 可以，CREATOR GROUP 不行），否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。`canonicalize` 的 `\\?\` 前綴在 `am_config::canonicalize` 拿掉。
-- Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（`connected=false`，events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `am_base::windows_env` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。`tools::detect` 在 Windows 用同一份檢查，網頁「環境準備」顯示同樣結果。
-- Windows 不帶任何參數執行（雙擊，`daemon/src/windows_launch.rs`）等同 `serve`，就緒後用預設瀏覽器開 `127.0.0.1` 與設定的管理埠並在視窗印出網址與「關閉視窗就停止」；`/api/healthz` 認得出是自己的 daemon 已在執行時，只開瀏覽器後以 0 結束；port 被別的程式占用或啟動失敗時印出錯誤，等 Enter（stdin 關閉就不等）後以 1 結束。`AM_NO_BROWSER` 有值時不開瀏覽器。帶參數的執行（含 `serve`）與 Linux／macOS 不變。
-- Windows 裝好 herdr 或 CLI 不必重開 AG Man：`windows_env::find` 每次先把登錄檔的系統與使用者 `Path`（變數已展開）中行程 `PATH` 沒有的目錄補到後面，之後起的 herdr server 與 bot pane 都用這份 `PATH`。`POST /api/hosts/local/tools/refresh`（網頁「重新檢查」）在沒連上而找得到 herdr 時，先以 `ensure_session` 啟動 server 並重新訂閱，再偵測。除了 daemon 啟動與這次檢查，AG Man 不會自己把停掉的 herdr server 帶起來。
-- 主機 shell 打字前的複查在 Windows 用 `am_base::windows_proc`（Toolhelp 行程表與 `GetExtendedTcpTable`），「有 listen port 就唯讀」的規則不變。
-- Windows 上 daemon 不跑安裝程式：本機的 `tools/install`、`agy/install` 回 `unsupported_on_windows`，網頁只給可複製的指令。
-- Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`），`bots/<id>/bin` 只放指示檔、不進 PATH；Claude 不設 `statusLine`；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。hook 指令的路徑用正斜線。
+- Windows 的 shadow store 在開啟、更新、提交與還原時，都拒絕指到正式 `config.toml` 的路徑（`%APPDATA%\agents-manager` 與 `AM_DATA_DIR` 底下皆然），包含大小寫變體、symlink、junction、硬連結與 8.3 短檔名。
+- Windows 的資料目錄由 `localfs.EnsureDataDir` 建立：受保護的 DACL 只給目前使用者，裡面的檔案（含 SQLite）繼承它。既有目錄的擁有者與允許項（含只給子檔、子目錄繼承的）只能是目前使用者、SYSTEM、Administrators（繼承用的 CREATOR OWNER 可以，CREATOR GROUP 不行），否則拒絕啟動並印出 `icacls` 指令，不自動改。`ui-token`、設定檔等私有檔案寫入時一律只給目前使用者；讀到過寬的會先收緊，收不緊就拒絕。`daemon.lock` 以不共用寫入的開檔方式當互斥鎖。
+- Windows `serve` 在 herdr 缺少、太舊或連不上時**照樣啟動**（events 迴圈照常重連）；Linux／macOS 維持啟動失敗。啟動時 `internal/winenv` 檢查 herdr（PATH、0.9.5 以上、named pipe）與 claude／codex／agy／grok（PATH 上的 `.exe`／`.cmd`／`.bat` 與 `--version`），在終端印清單：缺 herdr＝主要功能不能用，缺 CLI＝該 kind 的 bot 不能啟動，都附 winget 指令與官方連結。網頁「環境準備」顯示同樣結果。
+- Windows 不帶任何參數執行（雙擊，`cmd/agents-managerd-go/launch_windows.go`）等同 `serve`，就緒後用預設瀏覽器開 `127.0.0.1` 與設定的管理埠並在視窗印出網址與「關閉視窗就停止」；`/api/healthz` 認得出是自己的 daemon 已在執行時，只開瀏覽器後以 0 結束；port 被別的程式占用或啟動失敗時印出錯誤，等 Enter 後以 1 結束。`AM_NO_BROWSER` 有值時不開瀏覽器。帶參數的執行（含 `serve`）與 Linux／macOS 不變（無參數印用法、結束碼 2）。
+- Windows 裝好 herdr 或 CLI 不必重開 AG Man：`winenv.Find` 每次先把登錄檔的系統與使用者 `Path`（變數已展開）中行程 `PATH` 沒有的目錄補到後面，之後起的 herdr server 與 bot pane 都用這份 `PATH`。daemon 啟動與網頁「重新檢查」（`POST /api/hosts/local/tools/refresh`）在 herdr 連不上而找得到、版本夠新且用具名 session 時，由 `bringUpLocalHerdr`（`cmd/agents-managerd-go/wire_local_herdr_windows.go`）啟動 herdr server 並重新連線；預設 session 不啟動。除了這兩個時機，AG Man 不會自己把停掉的 herdr server 帶起來。
+- 主機 shell 打字前的複查在 Windows 以 Toolhelp 行程表與 `GetExtendedTcpTable`（`internal/memproc/native_windows.go`）取得行程樹與 listen port，「有 listen port 就唯讀」的規則不變。
+- Windows 上 daemon 不跑安裝程式：本機的 CLI 安裝（`hostlogin`）回 `unsupported_on_windows`，網頁只給可複製的指令。
+- Windows 的 bot 沒有 POSIX shim（`herdr`／`agm`／`cargo`，由 `herdrshim` 在 Windows 略過），不能開受管的 child agent；Claude 不設 `statusLine`（`statusline` 子命令在 Windows 印 `unsupported_on_windows` 並回 0）；grok／agy 的 hook 裝不了，仍啟動、回覆走終端。hook 指令的路徑用正斜線。
 - Windows 本機啟動 Claude 前依 CLI 的斜線格式登錄工作目錄，並建立帳號的 `projects` 目錄，供首次 SessionStart 驗證。Claude／Codex session log 可從磁碟機絕對路徑讀取。daemon 驗證已開啟檔案的實際路徑與單一連結，僅讀取通過來源檢查的 `projects`／`sessions` JSONL。
-- On Windows, the Go daemon identifies an open file by its volume serial number and 64-bit file index. A path lookup uses the same identifiers so a replacement can be distinguished from the original open handle.
+- Windows 以磁碟區序號與 64 位元檔案索引辨識已開啟的檔案，以路徑查詢時用同一組識別，才能分辨原檔與被換掉的檔案。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
-- Windows 仍不支援、各自回 `unsupported_on_windows`：預覽、SSH 遠端主機、外部 Cargo、daemon／herdr／CLI 一鍵更新、分享資料夾、API bot 工具沙箱、對話轉正、Claude／agy 額度探測（額度列顯示「不支援」；Codex 走 app-server，可用）、依 PID 列出或終止行程、systemd。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
-- Windows 11 x64 從 v0.3.0 起隨正式版發行：`release.yml` 在 GitHub-hosted `windows-latest` 以 `x86_64-pc-windows-msvc` 建置，與 Linux／macOS 同一個 release，產出 `agents-managerd-<tag>-windows-x64.zip` 與 `.sha256`，不跑測試；任一平台建置失敗就不發佈。發行說明取自 `docs/releases/<tag>.md`，沒有檔案就發佈失敗。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
+- Windows 仍不支援、各自回 422 `unsupported_on_windows`：預覽、SSH 遠端主機（新增與重連）、外部 Cargo、daemon／herdr／CLI 一鍵更新、本機 CLI 安裝、分享資料夾、對話轉正，以及在本機執行 POSIX shell。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
+- Windows 11 x64 目前不隨正式版發行：`release.yml` 的矩陣只有 Linux 與 macOS，最後一個含 Windows 的正式版是 v0.3.3（Rust daemon）。Go daemon 的 Windows 版由手動觸發的 `windows-preview.yml` 在 GitHub-hosted `windows-latest` 建置，跑 Windows 測試、真 herdr 測試與冒煙測試，產出 `agents-manager-<commit>-windows-x64.zip` artifact（內含 `agents-managerd.exe`、`docs/README-windows.md` 與授權檔）。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
 
