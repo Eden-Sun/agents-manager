@@ -70,6 +70,8 @@ type Config struct {
 	HasSlug bool
 	Hooks   Hooks
 	Timing  Timing
+
+	BringUpLocal func(context.Context)
 }
 
 type Manager struct {
@@ -256,6 +258,10 @@ func (m *Manager) Reconnect(ctx context.Context, name string) (connected bool, e
 	}
 	if name == hosts.LocalHost {
 		ok := m.pingLocal()
+		if !ok && m.cfg.BringUpLocal != nil {
+			m.cfg.BringUpLocal(ctx)
+			ok = m.pingLocal()
+		}
 		m.cfg.Hooks.SetLocalHerdrConnected(ok)
 		if fence, err := m.auth.Fence(ctx, name); err == nil && fence != nil {
 			m.cfg.Hooks.HostChanged(ctx, *fence)
