@@ -138,6 +138,20 @@ func CheckProjectPath(raw string) *ports.LcError {
 	return nil
 }
 
+func CheckRemoteProjectPath(raw string) *ports.LcError {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return bad("project path must not be empty")
+	}
+	if strings.ContainsRune(p, 0) {
+		return bad("project path must not contain NUL")
+	}
+	if !(p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, "/")) {
+		return bad("project path must be absolute (or start with ~/)")
+	}
+	return nil
+}
+
 func CheckNewDirName(raw string) (string, *ports.LcError) {
 	name := strings.TrimSpace(raw)
 	if name == "" {

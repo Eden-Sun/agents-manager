@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -13,9 +12,6 @@ import (
 )
 
 func TestProjectCreationRefusesMissingHostFence(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX absolute project paths (e.g. /tmp/...) are not absolute on Windows")
-	}
 	c := shadowCore(t, nil)
 	fence := c.events.in.HostFence
 	t.Cleanup(func() { c.events.in.HostFence = fence })

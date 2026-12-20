@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -103,9 +102,6 @@ func (e *b5Env) run(bot string) {
 }
 
 func TestDeletingABotWhoseStopIsNotConfirmedKeepsItsDirectory(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("bot directory removal under the shadow OpenRoot handle fails on Windows (test-harness artifact; live daemon has no OpenRoot)")
-	}
 	for name, tc := range map[string]struct {
 		trigger, reason, state string
 	}{

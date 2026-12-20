@@ -77,11 +77,11 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 			return nil, e
 		}
 	}
-	if e := botinput.CheckProjectPath(b.Path); e != nil {
-		return nil, e
-	}
 	var path string
 	if host == localHost {
+		if e := botinput.CheckProjectPath(b.Path); e != nil {
+			return nil, e
+		}
 		c, err := canonicalPath(strings.TrimSpace(b.Path))
 		if err != nil {
 			return nil, bad(err.Error())
@@ -91,6 +91,9 @@ func postProject(ctx context.Context, rt *Runtime, r *http.Request) (map[string]
 		}
 		path = c
 	} else {
+		if e := botinput.CheckRemoteProjectPath(b.Path); e != nil {
+			return nil, e
+		}
 		if rt.Hosts == nil {
 			return nil, notWired("hosts")
 		}
