@@ -22,6 +22,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/extaccess"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"golang.org/x/sys/windows"
 )
 
@@ -84,6 +85,7 @@ func launch(ctx context.Context) error {
 	fmt.Println("Agents Manager 啟動中… / Agents Manager is starting…")
 	var opened atomic.Bool
 	go func() {
+		defer gosafe.Recover("launch.browserWatch")
 		if waitUntilReady(addr) && !opened.Swap(true) {
 			fmt.Printf("\nAgents Manager 網址：%s（關閉這個視窗就會停止 Agents Manager）\nAgents Manager is at %s (closing this window stops Agents Manager)\n\n", url, url)
 			openBrowser(url)
