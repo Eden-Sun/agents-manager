@@ -32,6 +32,9 @@ func InstallLocal(ctx context.Context, lf ports.LocalFS, botDir string, names []
 		}
 	}
 	dir := filepath.Join(botDir, "bin")
+	if shimsSkipped {
+		return dir, nil
+	}
 	if err := lf.MkdirAll(ctx, dir, 0o777); err != nil {
 		return "", err
 	}
@@ -48,6 +51,9 @@ func InstallLocal(ctx context.Context, lf ports.LocalFS, botDir string, names []
 
 func RefreshAll(ctx context.Context, lf ports.LocalFS, dataDir string) LocalRefresh {
 	var out LocalRefresh
+	if shimsSkipped {
+		return out
+	}
 	botsDir := filepath.Join(dataDir, "bots")
 	entries, err := lf.ReadDir(ctx, botsDir)
 	if err != nil {

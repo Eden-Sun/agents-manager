@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -213,7 +212,7 @@ func installTool(rt *Runtime, r *http.Request) (any, error) {
 		return nil, err
 	}
 	host := r.PathValue("name")
-	if runtime.GOOS == "windows" && host == hosts.LocalHost {
+	if isWindows && host == hosts.LocalHost {
 		return nil, &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{
 			"error": "unsupported_on_windows", "reason": "unsupported_on_windows", "feature": "CLI installer",
 		}}

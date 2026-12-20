@@ -404,7 +404,10 @@ func (d Deps) localHookArgs(ctx context.Context, bot db.Bot, env map[string]stri
 	switch kinds.Harness(bot.Kind) {
 	case "claude":
 		cmd := shellJoin(parts("claude"))
-		statusline := shellJoin(StatuslineParts(parts("claude")))
+		statusline := ""
+		if !isWindows {
+			statusline = shellJoin(StatuslineParts(parts("claude")))
+		}
 		timeZone := d.agentsConfig(ctx).TimeZone()
 		settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
 		withAcceptEditsMvAllow(settings, bot)

@@ -157,6 +157,9 @@ func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
+	if isWindows && in.Enabled {
+		return nil, windowsUnsupported("private shared folder ACL")
+	}
 	ctx := r.Context()
 	unlock, err := rt.lock(ctx, id)
 	if err != nil {
@@ -202,6 +205,9 @@ func postShare(rt *Runtime, r *http.Request, id string) (map[string]any, error) 
 }
 
 func postRotate(rt *Runtime, r *http.Request, id string) (map[string]any, error) {
+	if isWindows {
+		return nil, windowsUnsupported("private shared folder ACL")
+	}
 	ctx := r.Context()
 	unlock, err := rt.lock(ctx, id)
 	if err != nil {
