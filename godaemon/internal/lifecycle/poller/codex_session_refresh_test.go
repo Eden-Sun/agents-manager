@@ -3,6 +3,8 @@ package poller
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ type codexRefreshFake struct {
 	epoch    int64
 	hasEpoch bool
 	stale    bool
+	runErr   error
 	before   func()
 	gets     int
 	resumes  []string
@@ -50,6 +53,9 @@ func (f *codexRefreshFake) RunIfCurrent(ctx context.Context, _ ports.HostFence, 
 	}
 	if f.stale {
 		return false, nil
+	}
+	if f.runErr != nil {
+		return true, f.runErr
 	}
 	return true, fn(ctx)
 }
@@ -290,18 +296,161 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
 	for range codexIdleBindKeep + 1 {
-		if !binds.due(db.NewULID(), 0) {
-			t.Fatal("first attempt throttled")
-		}
+		binds.noteMiss(db.NewULID(), 0, "", false, "not_proven")
 	}
 	later := ports.MonoTime(CodexIdleBindEvery)
 	if !binds.due("fresh", later) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	binds.noteMiss("fresh", later, "", false, "not_proven")
+	if len(binds.runs) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.runs))
 	}
 	if binds.due("fresh", later+1) {
 		t.Fatal("fresh run not throttled")
+	}
+}
+
+func TestAnIdleCodexBindBacksOffPerRun(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("UPDATE runs SET terminal_id='some-other-terminal' WHERE id=?", f.run)
+	binds := NewCodexIdleBinds()
+	delays := []time.Duration{
+		0,
+		CodexIdleBindEvery,
+		2 * CodexIdleBindEvery,
+		4 * CodexIdleBindEvery,
+		8 * CodexIdleBindEvery,
+		16 * CodexIdleBindEvery,
+		codexIdleBindMax,
+		codexIdleBindMax,
+	}
+	for i, d := range delays {
+		if i > 0 {
+			f.clock.Advance(d - time.Second)
+			if _, ok := f.idle(binds); ok || f.fake.gets != i {
+				t.Fatalf("attempt %d fired before its delay: bound=%v gets=%d", i, ok, f.fake.gets)
+			}
+			f.clock.Advance(time.Second)
+		}
+		if _, ok := f.idle(binds); ok || f.fake.gets != i+1 {
+			t.Fatalf("attempt %d: bound=%v gets=%d", i, ok, f.fake.gets)
+		}
+	}
+}
+
+func TestAnIdleCodexBindResetReprobesImmediately(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("UPDATE runs SET terminal_id='some-other-terminal' WHERE id=?", f.run)
+	binds := NewCodexIdleBinds()
+	if _, ok := f.idle(binds); ok || f.fake.gets != 1 {
+		t.Fatalf("first attempt: bound=%v gets=%d", ok, f.fake.gets)
+	}
+	if _, ok := f.idle(binds); ok || f.fake.gets != 1 {
+		t.Fatalf("retry inside backoff: bound=%v gets=%d", ok, f.fake.gets)
+	}
+	binds.Reset(f.run)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 2 {
+		t.Fatalf("no immediate retry after reset: bound=%v gets=%d", ok, f.fake.gets)
+	}
+}
+
+func TestAnIdleCodexBindAgentChangeResetsBackoff(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("UPDATE runs SET terminal_id='some-other-terminal' WHERE id=?", f.run)
+	binds := NewCodexIdleBinds()
+	if _, ok := f.idle(binds); ok || f.fake.gets != 1 {
+		t.Fatalf("first attempt: bound=%v gets=%d", ok, f.fake.gets)
+	}
+	f.clock.Advance(CodexIdleBindEvery)
+	f.fake.agent.Status = "working"
+	if _, ok := f.idle(binds); ok || f.fake.gets != 2 {
+		t.Fatalf("second attempt: bound=%v gets=%d", ok, f.fake.gets)
+	}
+	f.clock.Advance(CodexIdleBindEvery - time.Second)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 2 {
+		t.Fatalf("retry inside the reset backoff: bound=%v gets=%d", ok, f.fake.gets)
+	}
+	f.clock.Advance(time.Second)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 3 {
+		t.Fatalf("no retry after the reset delay: bound=%v gets=%d", ok, f.fake.gets)
+	}
+}
+
+type slogCapture struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (c *slogCapture) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *slogCapture) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.records = append(c.records, r)
+	return nil
+}
+
+func (c *slogCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *slogCapture) WithGroup(string) slog.Handler { return c }
+
+func (c *slogCapture) reasons(message string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, r := range c.records {
+		if r.Message != message {
+			continue
+		}
+		reason := ""
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "reason" {
+				reason = a.Value.String()
+			}
+			return true
+		})
+		out = append(out, reason)
+	}
+	return out
+}
+
+func TestAnIdleCodexBindLogsTheFirstMissAndStateChangesOnly(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("UPDATE runs SET terminal_id='some-other-terminal' WHERE id=?", f.run)
+	binds := NewCodexIdleBinds()
+	cap := &slogCapture{}
+	slog.SetDefault(slog.New(cap))
+	defer slog.SetDefault(slog.New(slog.DiscardHandler))
+	const message = "codex native session idle bind"
+	if _, ok := f.idle(binds); ok {
+		t.Fatal("bound with a mismatched terminal")
+	}
+	if got := cap.reasons(message); len(got) != 1 || got[0] != "not_proven" {
+		t.Fatalf("first miss: %v", got)
+	}
+	f.clock.Advance(CodexIdleBindEvery)
+	if _, ok := f.idle(binds); ok {
+		t.Fatal("bound with a mismatched terminal")
+	}
+	if got := cap.reasons(message); len(got) != 1 {
+		t.Fatalf("repeated miss logged again: %v", got)
+	}
+	f.exec("UPDATE runs SET terminal_id=? WHERE id=?", refreshTerminal, f.run)
+	f.fake.runErr = errors.New("write failed")
+	f.clock.Advance(2 * CodexIdleBindEvery)
+	if _, ok := f.idle(binds); ok {
+		t.Fatal("bound while writes fail")
+	}
+	if got := cap.reasons(message); len(got) != 2 || got[1] != "read_or_write_failed" {
+		t.Fatalf("reason change: %v", got)
+	}
+	f.fake.runErr = nil
+	f.clock.Advance(4 * CodexIdleBindEvery)
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound after the terminal matched")
+	}
+	if got := cap.reasons(message); len(got) != 3 || got[2] != "bound" {
+		t.Fatalf("bind: %v", got)
 	}
 }
