@@ -17,6 +17,4 @@ func mkdirAllPlatform(path string, perm fs.FileMode) error {
 	return privateDirWin(path, looseTighten)
 }
 
-func stripVerbatimPath(path string) string {
-	return stripVerbatim(path)
-}
+func resolvePath(path string) (string, error) { return finalPath(path) }

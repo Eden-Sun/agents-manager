@@ -48,16 +48,23 @@ func safeRelative(rel string) ([]string, bool) {
 	return out, len(out) > 0
 }
 
+func isLink(mode fs.FileMode) bool {
+	return mode&(fs.ModeSymlink|fs.ModeIrregular) != 0
+}
+
 func stripPrefix(dataDir, path string) (string, bool) {
 	base := filepath.Clean(dataDir)
-	if path == base {
+	if strings.EqualFold(path, base) {
 		return "", true
 	}
 	prefix := base
 	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
 		prefix += string(filepath.Separator)
 	}
-	return strings.CutPrefix(path, prefix)
+	if len(path) >= len(prefix) && strings.EqualFold(path[:len(prefix)], prefix) {
+		return path[len(prefix):], true
+	}
+	return "", false
 }
 
 func hasSymlinkComponent(root string, parts []string) bool {
@@ -68,7 +75,7 @@ func hasSymlinkComponent(root string, parts []string) bool {
 		if err != nil {
 			return false
 		}
-		if fi.Mode()&fs.ModeSymlink != 0 {
+		if isLink(fi.Mode()) {
 			return true
 		}
 	}
@@ -77,7 +84,7 @@ func hasSymlinkComponent(root string, parts []string) bool {
 
 func isSymlinkPath(path string) bool {
 	fi, err := os.Lstat(path)
-	return err == nil && fi.Mode()&fs.ModeSymlink != 0
+	return err == nil && isLink(fi.Mode())
 }
 
 func pathParent(dataDir, path string, create bool) (string, string, error) {
@@ -111,7 +118,7 @@ func pathParent(dataDir, path string, create bool) (string, string, error) {
 		return "", "", invalid("path crosses a symlink")
 	}
 	if create {
-		if fi, err := os.Stat(parent); err != nil || !fi.IsDir() || fi.Mode()&fs.ModeSymlink != 0 {
+		if fi, err := os.Stat(parent); err != nil || !fi.IsDir() || isLink(fi.Mode()) {
 			if err := os.MkdirAll(parent, 0o700); err != nil {
 				return "", "", err
 			}
@@ -179,7 +186,7 @@ func readRoot(dir *os.File) ([]rootEntry, error) {
 				size = uint64(fi.Size())
 			}
 		}
-		out = append(out, rootEntry{name: e.Name(), isDir: e.IsDir(), isSymlink: e.Type()&fs.ModeSymlink != 0, size: size})
+		out = append(out, rootEntry{name: e.Name(), isDir: e.IsDir(), isSymlink: isLink(e.Type()), size: size})
 	}
 	return out, nil
 }
@@ -248,7 +255,7 @@ func RestoreKind(dataDir, botID, kind, dir string) (string, bool, error) {
 	}
 	dest := filepath.Join(parent, destName)
 	if fi, err := os.Lstat(dest); err == nil {
-		if fi.Mode()&fs.ModeSymlink == 0 {
+		if !isLink(fi.Mode()) {
 			return "", false, nil
 		}
 		if err := os.Remove(dest); err != nil {

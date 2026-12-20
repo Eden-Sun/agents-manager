@@ -97,7 +97,14 @@ func under(path, root string) bool {
 		return false
 	}
 	p, r := components(path), components(root)
-	return len(p) >= len(r) && slices.Equal(p[:len(r)], r)
+	return len(p) >= len(r) && slices.EqualFunc(p[:len(r)], r, sameComponent)
+}
+
+func sameComponent(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func join(base, name string) string {

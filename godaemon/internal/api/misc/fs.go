@@ -10,6 +10,7 @@ import (
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 )
 
 const dirListLimit = 2000
@@ -65,7 +66,7 @@ func canonicalize(path string) (string, error) {
 	if strings.ContainsRune(path, '\x00') {
 		return "", errors.New("file name contained an unexpected NUL byte")
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := localfs.ResolvePath(path)
 	if err != nil {
 		if err.Error() == "EvalSymlinks: too many links" {
 			return "", symlinkLoopErr()

@@ -45,6 +45,10 @@ func openRegular(path string) (*os.File, error) {
 		_ = windows.CloseHandle(handle)
 		return nil, refuse(path, "file has more than one hard link", fs.ErrPermission)
 	}
+	if !handleAtRequestedPath(handle, path) {
+		_ = windows.CloseHandle(handle)
+		return nil, refuse(path, "path crosses a link", fs.ErrInvalid)
+	}
 	return os.NewFile(uintptr(handle), path), nil
 }
 

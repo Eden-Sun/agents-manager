@@ -6,6 +6,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -14,7 +15,7 @@ func mkdirAllPlatform(path string, perm fs.FileMode) error {
 	return os.MkdirAll(path, perm.Perm())
 }
 
-func stripVerbatimPath(path string) string { return path }
+func resolvePath(path string) (string, error) { return filepath.EvalSymlinks(path) }
 
 func EnsureDataDir(path string) error {
 	return os.MkdirAll(path, 0o700)

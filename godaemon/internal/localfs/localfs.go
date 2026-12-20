@@ -79,12 +79,10 @@ func (*FS) Canonicalize(ctx context.Context, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", &fs.PathError{Op: "canonicalize", Path: path, Err: fs.ErrInvalid}
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", err
-	}
-	return stripVerbatimPath(resolved), nil
+	return resolvePath(path)
 }
+
+func ResolvePath(path string) (string, error) { return resolvePath(path) }
 
 func (*FS) Readlink(ctx context.Context, path string) (string, error) {
 	if err := ctxErr(ctx); err != nil {
