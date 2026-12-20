@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           cd godaemon
-          go test -count=1 ./internal/localfs/... ./internal/herdr/... ./internal/winenv/... ./internal/memproc/... ./internal/db/... ./internal/appdir/... ./internal/lifecycle/clihooks/... ./internal/cmd/hook/... ./internal/config/... ./internal/tools/... ./internal/hostwire/... ./cmd/agents-managerd-go/...
+          go test -count=1 ./internal/localfs/... ./internal/bottrash/... ./internal/transcriptread/... ./internal/api/misc/... ./internal/herdr/... ./internal/winenv/... ./internal/memproc/... ./internal/db/... ./internal/appdir/... ./internal/lifecycle/clihooks/... ./internal/cmd/hook/... ./internal/config/... ./internal/tools/... ./internal/hostwire/... ./cmd/agents-managerd-go/...
       - name: Smoke test serve without herdr
         if: always()
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
