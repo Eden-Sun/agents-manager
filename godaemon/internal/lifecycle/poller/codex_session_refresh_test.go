@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -298,10 +301,104 @@ func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	if !binds.due("fresh", later) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	if len(binds.states) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.states))
 	}
 	if binds.due("fresh", later+1) {
 		t.Fatal("fresh run not throttled")
+	}
+}
+
+func captureIdleBindLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func TestAnIdleCodexBindBacksOffDoublingCappedAtTenMinutes(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("DELETE FROM turns WHERE run_id=?", f.run)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	if _, ok := f.idle(binds); ok {
+		t.Fatal("bound without a session")
+	}
+	for _, wait := range []time.Duration{30 * time.Second, 60 * time.Second, 120 * time.Second, 240 * time.Second, 480 * time.Second, 600 * time.Second, 600 * time.Second} {
+		before := f.fake.gets
+		f.clock.Advance(wait - time.Second)
+		if _, ok := f.idle(binds); ok || f.fake.gets != before {
+			t.Fatalf("wait %v: retried early gets=%d want %d", wait, f.fake.gets, before)
+		}
+		f.clock.Advance(time.Second)
+		if _, ok := f.idle(binds); ok || f.fake.gets != before+1 {
+			t.Fatalf("wait %v: not retried gets=%d want %d", wait, f.fake.gets, before+1)
+		}
+	}
+}
+
+func TestAnIdleCodexBindResetsBackoffOnTurnStartPaneChangeAgentChangeAndExplicitReset(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.exec("DELETE FROM turns WHERE run_id=?", f.run)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	if _, ok := f.idle(binds); ok || f.fake.gets != 1 {
+		t.Fatalf("first: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.aTurn(f.bot, f.run, "in_flight")
+	if _, ok := f.idle(binds); ok || f.fake.gets != 2 {
+		t.Fatalf("turn start did not reset: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.exec("UPDATE runs SET pane_id='pane-other' WHERE id=?", f.run)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 3 {
+		t.Fatalf("pane change did not reset: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.exec("UPDATE runs SET pane_id=? WHERE id=?", "pane-"+f.bot, f.run)
+	binds.Reset(f.run)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 4 {
+		t.Fatalf("explicit reset: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.clock.Advance(30 * time.Second)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 5 {
+		t.Fatalf("second attempt: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.fake.agent.Status = "working"
+	f.clock.Advance(60 * time.Second)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 6 {
+		t.Fatalf("agent change attempt: ok=%v gets=%d", ok, f.fake.gets)
+	}
+	f.clock.Advance(30 * time.Second)
+	if _, ok := f.idle(binds); ok || f.fake.gets != 7 {
+		t.Fatalf("agent change did not shorten backoff: ok=%v gets=%d", ok, f.fake.gets)
+	}
+}
+
+func TestAnIdleCodexBindLogsFirstMissAndThenOnlyStateChanges(t *testing.T) {
+	buf := captureIdleBindLogs(t)
+	f := newRefreshFixture(t, false)
+	f.exec("DELETE FROM turns WHERE run_id=?", f.run)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	for range 3 {
+		if _, ok := f.idle(binds); ok {
+			t.Fatal("bound without a session")
+		}
+		f.clock.Advance(10 * time.Minute)
+	}
+	if got := strings.Count(buf.String(), "codex native session idle bind"); got != 1 {
+		t.Fatalf("miss logs=%d want 1: %q", got, buf.String())
+	}
+	kind := "id"
+	f.fake.agent.AgentSession = &ports.HerdrAgentSession{Kind: &kind, Value: refreshSession}
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound after session appeared")
+	}
+	if got := strings.Count(buf.String(), "codex native session idle bind"); got != 2 {
+		t.Fatalf("logs after bound=%d want 2: %q", got, buf.String())
+	}
+	if !strings.Contains(buf.String(), "reason=bound") {
+		t.Fatalf("bound not logged: %q", buf.String())
 	}
 }

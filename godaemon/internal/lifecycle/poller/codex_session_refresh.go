@@ -14,6 +14,7 @@ import (
 const (
 	codexObservationBudget = 5 * time.Second
 	CodexIdleBindEvery     = 30 * time.Second
+	codexIdleBindMax       = 10 * time.Minute
 	codexIdleBindKeep      = 512
 
 	sqlRunHost = "SELECT host, host_generation FROM runs WHERE id = ?"
@@ -83,38 +84,108 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	return *fresh, true
 }
 
+type codexIdleBindState struct {
+	next       ports.MonoTime
+	interval   time.Duration
+	runFP      string
+	turn       string
+	agentFP    string
+	lastReason string
+}
+
 type CodexIdleBinds struct {
-	mu   sync.Mutex
-	last map[string]ports.MonoTime
+	mu     sync.Mutex
+	states map[string]*codexIdleBindState
 }
 
 func NewCodexIdleBinds() *CodexIdleBinds {
-	return &CodexIdleBinds{last: map[string]ports.MonoTime{}}
+	return &CodexIdleBinds{states: map[string]*codexIdleBindState{}}
 }
 
-func (b *CodexIdleBinds) due(run string, now ports.MonoTime) bool {
+func (b *CodexIdleBinds) Reset(run string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	recent := func(at ports.MonoTime) bool { return time.Duration(now-at) < CodexIdleBindEvery }
-	if at, ok := b.last[run]; ok && recent(at) {
-		return false
+	delete(b.states, run)
+}
+
+func codexIdleRunFingerprint(run db.Run) string {
+	pane, _ := filled(run.PaneID)
+	session, _ := filled(run.HerdrSession)
+	return pane + "\x00" + session
+}
+
+func codexIdleAgentFingerprint(a *ports.HerdrAgentInfo) string {
+	if a == nil {
+		return ""
 	}
-	if len(b.last) > codexIdleBindKeep {
-		for id, at := range b.last {
-			if !recent(at) {
-				delete(b.last, id)
-			}
+	terminal, _ := filled(a.TerminalID)
+	session, sessionKind := "", ""
+	if a.AgentSession != nil {
+		session = a.AgentSession.Value
+		if a.AgentSession.Kind != nil {
+			sessionKind = *a.AgentSession.Kind
 		}
 	}
-	b.last[run] = now
+	return strings.Join([]string{a.PaneID, a.Kind, a.Status, a.WorkspaceID, a.TabID, terminal, sessionKind, session}, "\x00")
+}
+
+func (b *CodexIdleBinds) acquire(run, runFP, turn string, now ports.MonoTime) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st, ok := b.states[run]
+	if ok && ((runFP != "" && st.runFP != "" && st.runFP != runFP) || (turn != "" && st.turn != turn)) {
+		delete(b.states, run)
+		ok = false
+	}
+	if !ok {
+		if len(b.states) > codexIdleBindKeep {
+			for id, s := range b.states {
+				if now >= s.next {
+					delete(b.states, id)
+				}
+			}
+		}
+		st = &codexIdleBindState{interval: CodexIdleBindEvery, runFP: runFP}
+		b.states[run] = st
+	}
+	if runFP != "" {
+		st.runFP = runFP
+	}
+	if turn != "" {
+		st.turn = turn
+	}
+	if now < st.next {
+		return false
+	}
+	st.next = now + ports.MonoTime(st.interval)
 	return true
 }
 
+func (b *CodexIdleBinds) due(run string, now ports.MonoTime) bool {
+	return b.acquire(run, "", "", now)
+}
+
+func (b *CodexIdleBinds) inFlightTurn(ctx context.Context, store *db.CoreStore, run string) string {
+	var id string
+	_ = store.Read(func(q db.CoreConn) error {
+		turn, err := db.InFlightTurn(ctx, q, run)
+		if err == nil && turn != nil {
+			id = turn.ID
+		}
+		return nil
+	})
+	return id
+}
+
 func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run) (db.Run, bool) {
-	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") || !b.due(run.ID, clock.MonoNow()) {
+	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") {
 		return run, false
 	}
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil)
+	turn := b.inFlightTurn(ctx, store, run.ID)
+	if !b.acquire(run.ID, codexIdleRunFingerprint(run), turn, clock.MonoNow()) {
+		return run, false
+	}
+	fresh, agentFP, err := refreshCodexSessionObserved(ctx, store, clock, h, run, nil)
 	reason := "not_proven"
 	switch {
 	case err != nil:
@@ -122,19 +193,64 @@ func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock
 	case fresh != nil:
 		reason = "bound"
 	}
-	slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	if reason == "bound" {
+		b.mu.Lock()
+		_, existed := b.states[run.ID]
+		prev := ""
+		if existed {
+			prev = b.states[run.ID].lastReason
+		}
+		delete(b.states, run.ID)
+		b.mu.Unlock()
+		if !existed || prev != reason {
+			slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+		}
+	} else if b.completeMiss(run.ID, agentFP, reason, clock.MonoNow()) {
+		slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	}
 	if err != nil || fresh == nil {
 		return run, false
 	}
 	return *fresh, true
 }
 
+func (b *CodexIdleBinds) completeMiss(run, agentFP, reason string, now ports.MonoTime) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st, ok := b.states[run]
+	if !ok {
+		st = &codexIdleBindState{interval: CodexIdleBindEvery}
+		b.states[run] = st
+	}
+	changed := agentFP != "" && st.agentFP != "" && st.agentFP != agentFP
+	if agentFP != "" {
+		st.agentFP = agentFP
+	}
+	logIt := st.lastReason != reason
+	st.lastReason = reason
+	if changed {
+		st.next = now + ports.MonoTime(CodexIdleBindEvery)
+		st.interval = CodexIdleBindEvery * 2
+		return logIt
+	}
+	st.interval *= 2
+	if st.interval > codexIdleBindMax {
+		st.interval = codexIdleBindMax
+	}
+	return logIt
+}
+
 func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string) (*db.Run, error) {
+	fresh, _, err := refreshCodexSessionObserved(ctx, store, clock, h, run, turn)
+	return fresh, err
+}
+
+func refreshCodexSessionObserved(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string) (*db.Run, string, error) {
 	pane, okPane := filled(run.PaneID)
 	session, okSession := filled(run.HerdrSession)
 	terminal, okTerminal := filled(run.TerminalID)
 	if !okPane || !okSession || !okTerminal {
-		return nil, nil
+		return nil, "", nil
 	}
 	var host *string
 	var generation *int64
@@ -142,30 +258,31 @@ func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 		_, err := scanOne(ctx, q, sqlRunHost, []any{run.ID}, &host, &generation)
 		return err
 	}); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	client, err := h.CodexClient(ctx, run)
 	if err != nil {
-		return nil, nil
+		return nil, "", nil
 	}
 	fence := client.Fence()
 	epoch, hasEpoch := h.TargetEpoch(fence)
 	if (host != nil && *host != fence.HostID) || !sameEpoch(generation, epoch, hasEpoch) {
-		return nil, nil
+		return nil, "", nil
 	}
 	started := clock.MonoNow()
 	octx, cancel := context.WithTimeout(ctx, codexObservationBudget)
 	seen, err := client.AgentGet(octx, pane)
 	cancel()
 	if err != nil || seen == nil {
-		return nil, nil
+		return nil, "", nil
 	}
+	agentFP := codexIdleAgentFingerprint(seen)
 	if seen.PaneID != pane || seen.Kind != "codex" || seen.TerminalID == nil || *seen.TerminalID != terminal {
-		return nil, nil
+		return nil, agentFP, nil
 	}
 	native, ok := HerdrSessionID(*seen)
 	if !ok {
-		return nil, nil
+		return nil, agentFP, nil
 	}
 	var fresh *db.Run
 	ran, err := h.RunIfCurrent(ctx, fence, func(ctx context.Context) error {
@@ -190,15 +307,15 @@ func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 		})
 	})
 	if err != nil {
-		return nil, err
+		return nil, agentFP, err
 	}
 	if !ran || fresh == nil {
-		return nil, nil
+		return nil, agentFP, nil
 	}
 	if fresh.ResumeSessionID != nil {
 		if err := h.ConsumeResume(ctx, *fresh, native); err != nil {
 			slog.Warn("codex resume check after the session refresh failed", "run", run.ID, "error", err)
 		}
 	}
-	return fresh, nil
+	return fresh, agentFP, nil
 }
