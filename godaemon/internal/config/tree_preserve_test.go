@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -192,8 +193,12 @@ func (f *flipOnWriteFS) WriteFileAtomicChecked(ctx context.Context, p string, da
 func TestUndoRestoreDoesNotOverwriteAUserEditThatLandsDuringTheWrite(t *testing.T) {
 	path := scratch(t, seedText)
 	flipped := []byte("user = 'edit'\n")
-	fs := &flipOnWriteFS{LocalFS: localfs.New(), path: path, flipped: flipped}
-	s, err := config.OpenShadowStore(context.Background(), path, fs)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := &flipOnWriteFS{LocalFS: localfs.New(), path: resolved, flipped: flipped}
+	s, err := config.OpenShadowStore(context.Background(), resolved, fs)
 	if err != nil {
 		t.Fatal(err)
 	}

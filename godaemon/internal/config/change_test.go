@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -131,7 +132,7 @@ func TestHooksAuditExternalChangeAndWrite(t *testing.T) {
 	if err := s.Update(context.Background(), setHerdr("shadow")); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.writes) != 1 || h.writes[0] != path {
+	if len(h.writes) != 1 || !samePathForTest(h.writes[0], path) {
 		t.Fatalf("writes=%v", h.writes)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(mustRead(t, path)), "127.0.0.1:9", "127.0.0.1:11", 1)), 0o600); err != nil {
@@ -143,6 +144,16 @@ func TestHooksAuditExternalChangeAndWrite(t *testing.T) {
 	if h.external != 1 {
 		t.Fatalf("external audits=%d, want 1", h.external)
 	}
+}
+
+func samePathForTest(a, b string) bool {
+	if ra, err := filepath.EvalSymlinks(a); err == nil {
+		a = ra
+	}
+	if rb, err := filepath.EvalSymlinks(b); err == nil {
+		b = rb
+	}
+	return strings.EqualFold(a, b)
 }
 
 func mustRead(t *testing.T, path string) []byte {
