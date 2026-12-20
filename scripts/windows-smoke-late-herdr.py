@@ -6,7 +6,9 @@ Usage: windows-smoke-late-herdr.py <agents-managerd.exe>
 Needs herdr and claude on the PATH. The daemon starts without their directories; they then show up where installers
 put them, in the user's Path in the registry.
 """
+import json
 import os
+import re
 import pathlib
 import runpy
 import shutil
@@ -47,6 +49,19 @@ def recheck(token):
     return state["connected"], local["herdr"], tools["claude"]["installed"]
 
 
+def report_pane_claude(token):
+    pane = ok("POST", "/api/hosts/local/shells", {"cwd": str(pathlib.Path.home())}, token)["pane_id"]
+    url = f"/api/hosts/local/shells/{pane}"
+    ok("POST", f"{url}/text", {"text": '$o = claude --version 2>&1 | Out-String; "CLV=" + $o.Trim() + " rc=" + $LASTEXITCODE; (Get-Command claude).Source'}, token)
+
+    def done():
+        status, text = smoke["request"]("GET", f"{url}/terminal", token=token)
+        return status == 200 and re.search(r"rc=-?\d", text) and text
+
+    print("pane claude:", json.loads(smoke["wait"]("the pane claude report", done, 40)).get("text", "")[-1500:], flush=True)
+    ok("DELETE", f"{url}?confirm=true", token=token)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe = sys.argv[1]
@@ -60,7 +75,9 @@ def main():
     hidden = [(npm / name, npm / name.replace("claude", "late-claude")) for name in ("claude", "claude.cmd", "claude.ps1") if (npm / name).is_file()]
     for shown, parked in hidden:
         shown.rename(parked)
-    (root / "claude.cmd").write_text(f'@"{npm / "late-claude.cmd"}" %*\r\n', "utf-8")
+    if (npm / "late-claude.cmd").is_file():
+        shim = (npm / "late-claude.cmd").read_bytes().replace(b"%~dp0", f"{npm}\\".encode())
+        (root / "claude.cmd").write_bytes(shim)
     os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d and not same(d, str(source)))
     assert shutil.which("herdr") is None and shutil.which("claude") is None
 
@@ -80,6 +97,11 @@ def main():
 
         set_user_path(os.pathsep.join([*user, str(source), "%AM_LATE_ROOT%"]))
         assert recheck(token)[2], "claude must be found through an expanded registry variable"
+        try:
+            smoke["claude_bot"](token)
+        except Exception:
+            report_pane_claude(token)
+            raise
 
         subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], check=True, timeout=30)
         smoke["wait"]("the dropped connection", lambda: not ok("GET", "/api/state", token=token)["connected"])
