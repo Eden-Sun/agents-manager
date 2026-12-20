@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -81,6 +82,7 @@ func StdoutOf(ctx context.Context, program string, args []string, env map[string
 	}
 	cmd.Stdin = nil
 	cmd.Stderr = nil
+	cmd.WaitDelay = time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	out, err := cmd.Output()
 	if err != nil {
@@ -111,16 +113,31 @@ func Check() []Program {
 
 func check(ctx context.Context) []Program {
 	RefreshPath()
-	programs := make([]Program, 0, len(Programs))
-	for _, spec := range Programs {
-		p := Program{Name: spec.Name}
-		if path := Find(spec.Name); path != "" {
-			p.Path = path
-			p.Version = VersionOf(ctx, path)
-		}
-		programs = append(programs, p)
+	programs := make([]Program, len(Programs))
+	var wg sync.WaitGroup
+	for i, spec := range Programs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p := Program{Name: spec.Name}
+			if path := Find(spec.Name); path != "" {
+				p.Path = path
+				p.Version = VersionOf(ctx, path)
+			}
+			programs[i] = p
+		}()
 	}
+	wg.Wait()
 	return programs
+}
+
+func ProbeHerdr(ctx context.Context) string {
+	RefreshPath()
+	path := Find("herdr")
+	if path == "" {
+		return ""
+	}
+	return "AM_HERDR " + VersionOf(ctx, path) + "\n"
 }
 
 func Probe() string {

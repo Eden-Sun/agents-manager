@@ -19,6 +19,8 @@ import (
 
 var localProbe func(ctx context.Context) (string, error)
 
+var localHerdrProbe func(ctx context.Context) (string, error)
+
 type Cache struct {
 	mu    sync.Mutex
 	hosts map[string]*HostTools
@@ -269,6 +271,10 @@ func prevIdentity(known map[string]IdentityInfo, name string) *IdentityInfo {
 }
 
 func ProbeHerdrCLI(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence) *string {
+	if fence.HostID == LocalHost && localHerdrProbe != nil {
+		out, _ := localHerdrProbe(ctx)
+		return ParseHerdrCLI(out)
+	}
 	if fence.HostID == LocalHost && localProbe != nil {
 		out, _ := localProbe(ctx)
 		return ParseHerdrCLI(out)
