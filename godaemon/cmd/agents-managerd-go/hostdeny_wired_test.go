@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -344,6 +345,9 @@ func TestHostUpdateRoutesParseTheBodyBeforeRefusingABot(t *testing.T) {
 }
 
 func TestHostUpdateRoutesLetTheUserThroughAndCallTheReplacementOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("CLI update answers unsupported_on_windows on Windows (WP7a); the user-through path does not exist there")
+	}
 	e := hdSetup(t)
 	cli := e.send(hostDenyRoutesCLI, hdWiredRoutes[0].body, hdUser)
 	if cli.code != http.StatusAccepted || len(cli.upstream) != 0 || !hdExactlyOnce(cli.calls, "cli-update.start") {

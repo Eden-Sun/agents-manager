@@ -4,12 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 )
 
 func TestShadowRejectsConfiguredDataDirectoryOverlap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink fixtures (resolved-parent case) and home-layout assumptions")
+	}
 	for _, mode := range []string{"absolute", "relative", "home", "home itself", "resolved parent"} {
 		t.Run(mode, func(t *testing.T) {
 			isolateShadowTestEnv(t)

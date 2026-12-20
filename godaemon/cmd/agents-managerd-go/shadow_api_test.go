@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -86,6 +87,9 @@ func TestTheRefusalNamesTheRouteNotTheValuesInThePath(t *testing.T) {
 }
 
 func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file-mode assertions; Windows uses DACLs, not mode bits")
+	}
 	c, h, ui := shadowAPI(t)
 	snapshot := wholeTree(t, c.opts.dataDir)
 	given, err := os.ReadFile(c.opts.shadowDB)
@@ -135,6 +139,9 @@ func refusedCore(t *testing.T, opts options) string {
 }
 
 func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink fixtures for shadow isolation; symlink semantics differ on Windows")
+	}
 	link := func(t *testing.T, target, at string) {
 		t.Helper()
 		if err := os.Symlink(target, at); err != nil {
@@ -217,6 +224,9 @@ func TestAShadowThatOverlapsARealDataDirDoesNotStart(t *testing.T) {
 }
 
 func TestTheShadowTokenIsAFileOfItsOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file-mode assertions; Windows uses DACLs, not mode bits")
+	}
 	for name, c := range map[string]struct {
 		arrange func(t *testing.T, at string)
 		ok      bool

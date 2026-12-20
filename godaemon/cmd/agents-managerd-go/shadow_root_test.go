@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,9 @@ func refused(err error) bool {
 }
 
 func TestShadowWritesCannotEscapeTheRootThroughASymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink escape and file modes; Windows uses DACLs and reparse points")
+	}
 	c := shadowCore(t, nil)
 	fsys := c.rt.LocalFS
 	ctx := context.Background()
@@ -121,6 +125,9 @@ func TestTheShadowRootIsADedicatedResolvedTempSubdir(t *testing.T) {
 }
 
 func TestShadowWritesRefuseAHardLinkSharedWithAnOutsideFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX hardlink and file-mode semantics; Windows differs")
+	}
 	c := shadowCore(t, nil)
 	fsys := c.rt.LocalFS
 	ctx := context.Background()
@@ -204,6 +211,9 @@ func assertUntouchedDB(t *testing.T, path string, before []byte) {
 }
 
 func TestBuildCoreRunsSQLiteOnlyOnAPrivateCopyNeverOnTheGivenDB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX directory-mode (0700) assertion; Windows uses DACLs")
+	}
 	opts := shadowOptions(t)
 	before, err := os.ReadFile(opts.shadowDB)
 	if err != nil {

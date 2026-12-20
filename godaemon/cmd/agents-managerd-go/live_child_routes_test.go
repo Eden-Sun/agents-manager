@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -236,6 +237,9 @@ func TestLiveChildRoutes(t *testing.T) {
 }
 
 func TestLiveChildRoutesSpawn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("live fixture symlinks the data dir at the default path; Windows symlink creation in the profile differs")
+	}
 	e := newLiveKid(t)
 	e.fake.SetPane(ports.HerdrPaneInfo{ID: "w1:p3", WorkspaceID: "w1"})
 	parent := http.Header{}
@@ -266,6 +270,9 @@ func TestLiveChildRoutesSpawn(t *testing.T) {
 }
 
 func TestLiveChildRoutesExpectResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("live fixture symlinks the data dir at the default path; Windows symlink creation in the profile differs")
+	}
 	e := newLiveKid(t)
 	e.call(t, "/api/bots/parent/prompt", `{"text":"report","client_request_id":"live-report","expect_result":true,"queue_if_busy":true}`, e.proof, 200)
 	l12Want(t, "request sender", l12Rows(t, e.c, "SELECT from_bot_id FROM relay_requests WHERE client_request_id='live-report' AND to_bot_id='parent'"), "kid")

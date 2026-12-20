@@ -1,12 +1,16 @@
 package main
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 )
 
 func TestAShadowAssemblyLeavesNoRuntimeForP2Routes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("remote Cargo answers unsupported_on_windows on Windows (WP7a)")
+	}
 	t.Run("assemble and finish", func(t *testing.T) {
 		shadowCore(t, nil)
 	})

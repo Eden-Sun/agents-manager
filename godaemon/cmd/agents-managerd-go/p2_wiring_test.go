@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -189,6 +190,9 @@ var p2NeedsRuntime = []string{
 }
 
 func TestP2GroupNameTakesOverItsRoutes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("remote Cargo answers unsupported_on_windows on Windows (WP7a)")
+	}
 	do, names := p2Setup(t)
 	uncheckedReads := slices.Clone(p2NeedsRuntime)
 	for _, group := range names {

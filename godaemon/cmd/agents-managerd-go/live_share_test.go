@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +88,9 @@ func liveShareGet(t *testing.T, addr, path string) (int, string) {
 }
 
 func TestLiveShareListenerServesRevokesAndKeepsFileBoundaries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shared folders answer unsupported_on_windows on Windows (WP7a)")
+	}
 	address := fmt.Sprintf("127.0.0.1:%d", freePort(t))
 	s, err := liveShareStart(t, address)
 	if err != nil {

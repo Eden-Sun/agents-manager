@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -55,6 +56,9 @@ func l20Reconciled(t *testing.T, c *core) {
 }
 
 func TestOneChildCompletionSeenByItsEventAndBySweepsReachesTheParentPaneOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	c, pane := l20Core(t)
 	ctx := context.Background()
 	l20Finish(t, c, "k1", "the work is done")
@@ -76,6 +80,9 @@ func TestOneChildCompletionSeenByItsEventAndBySweepsReachesTheParentPaneOnce(t *
 }
 
 func TestANoticeThatWentOutIsNotSentAgainByTheNextDaemon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	c, pane := l20Core(t)
 	ctx := context.Background()
 	l20Finish(t, c, "k1", "the work is done")
@@ -99,6 +106,9 @@ func TestANoticeThatWentOutIsNotSentAgainByTheNextDaemon(t *testing.T) {
 }
 
 func TestACompletionDuringTheParentsTurnIsQueuedAndTypedOnceWhenThatTurnEnds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	c, pane := l20Core(t)
 	ctx := context.Background()
 	l3Exec(t, c, "INSERT INTO turns (id, conversation_id, run_id, origin, status, delivery, client_request_id, created_at) VALUES ('busy','c','r','web','in_flight','ok','mine',?)", l3At(time.Minute))
@@ -123,6 +133,9 @@ func TestACompletionDuringTheParentsTurnIsQueuedAndTypedOnceWhenThatTurnEnds(t *
 }
 
 func TestAParentWaitingForAResultGetsTheResultAndNoCompletionNotice(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	c, pane := l20Core(t)
 	ctx := context.Background()
 	l20Finish(t, c, "k1", "the work is done")
@@ -142,6 +155,9 @@ func TestAParentWaitingForAResultGetsTheResultAndNoCompletionNotice(t *testing.T
 }
 
 func TestACompletionIsReportedRightAwayWhenTheChildsBackgroundWorkCannotBeCounted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	c, pane := l20Core(t)
 	pane.broken = "%2"
 	l20Finish(t, c, "k1", "the work is done")

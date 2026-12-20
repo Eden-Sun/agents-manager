@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -212,6 +213,9 @@ func l49Finishes(t *testing.T, w *l12World, op l49Op, post func(context.Context)
 }
 
 func TestACallerGoneBetweenTheTextAndTheEnterStillGetsItSentAndRecordedOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	for name, op := range l49Ops {
 		t.Run(name, func(t *testing.T) {
 			w, post := l49World(t, op)
@@ -231,6 +235,9 @@ func TestACallerGoneBetweenTheTextAndTheEnterStillGetsItSentAndRecordedOnce(t *t
 }
 
 func TestACallerGoneAfterTheEnterStillGetsItRecordedOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	for name, op := range l49Ops {
 		t.Run(name, func(t *testing.T) {
 			w, post := l49World(t, op)

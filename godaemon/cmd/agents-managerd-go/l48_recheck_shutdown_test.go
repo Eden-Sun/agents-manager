@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,6 +95,9 @@ func l48State(t *testing.T, w *l12World) []string {
 }
 
 func TestARecheckCutOffByAShutdownLeavesNothingHalfWrittenAndTheNextOneFinishes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	for name, tc := range map[string]struct {
 		cut  func(t *testing.T, w *l12World, stop func())
 		left string

@@ -49,11 +49,20 @@ func liveRoot(dir string, cfg config.Config) (string, error) {
 			return "", err
 		}
 		real, err = filepath.Abs(real)
-		if err != nil || real != root {
+		if err != nil || !pathsEqual(real, root) {
 			return "", errors.New("AM_DATA_DIR conflicts with live data directory")
 		}
 	}
 	return root, nil
+}
+
+func pathsEqual(a, b string) bool {
+	if strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) {
+		return true
+	}
+	sa, errA := os.Stat(a)
+	sb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(sa, sb)
 }
 
 func newLiveCore(opts options) (*core, error) {
