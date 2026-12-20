@@ -92,7 +92,7 @@ func (c *core) withLocalHerdrRecheck(e hostcrud.Env) hostcrud.Env {
 	}
 	e.RefreshTools = func(ctx context.Context, host string) (map[string]any, error) {
 		if host == hosts.LocalHost && c.hosts.conns != nil && c.hosts.conns.mgr != nil {
-			if st, ok := c.hosts.conns.mgr.StatusOf(hosts.LocalHost); !ok || !st.Connected {
+			if !c.hosts.conns.hooks.LocalHerdrConnected() {
 				if up, _, _ := c.hosts.conns.mgr.Reconnect(ctx, hosts.LocalHost); up {
 					c.refreshHerdrVersion(ctx, hosts.LocalHost)
 				}
