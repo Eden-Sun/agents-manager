@@ -17,6 +17,8 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
 
+var localProbe func(ctx context.Context) (string, error)
+
 type Cache struct {
 	mu    sync.Mutex
 	hosts map[string]*HostTools
@@ -125,7 +127,13 @@ func Detect(ctx context.Context, d Deps, host string, fence ports.HostFence) (De
 	if disabled != nil {
 		script = ProbeHeadExcept(disabled) + "{\n" + AliasSh + "} || :\n"
 	}
-	out, err := execProbe(ctx, d.Exec, fence, script)
+	var out string
+	var err error
+	if fence.HostID == LocalHost && localProbe != nil {
+		out, err = localProbe(ctx)
+	} else {
+		out, err = execProbe(ctx, d.Exec, fence, script)
+	}
 	if err != nil {
 		return Detection{}, err
 	}
@@ -261,6 +269,10 @@ func prevIdentity(known map[string]IdentityInfo, name string) *IdentityInfo {
 }
 
 func ProbeHerdrCLI(ctx context.Context, exec ports.HostExecPort, fence ports.HostFence) *string {
+	if fence.HostID == LocalHost && localProbe != nil {
+		out, _ := localProbe(ctx)
+		return ParseHerdrCLI(out)
+	}
 	out, err := execText(ctx, exec, fence, HerdrCLISh, ProbeTimeout)
 	if err != nil {
 		return nil

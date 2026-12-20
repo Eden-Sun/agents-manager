@@ -17,6 +17,8 @@ const (
 	remoteProbeTimeout = 30 * time.Second
 )
 
+var localKindFind func(kind string) string
+
 type KindProbe struct {
 	Mode ports.Mode
 	Auth *hostauth.Manager
@@ -38,6 +40,10 @@ func (k KindProbe) ProbeKind(ctx context.Context, host ports.HostID, kind string
 	fence, err := k.Auth.Fence(ctx, host)
 	if err != nil || fence == nil {
 		return nil, err
+	}
+	if host == hosts.LocalHost && localKindFind != nil {
+		found := localKindFind(kind)
+		return &found, nil
 	}
 	script := ProbeCommand(kind)
 	budget := localProbeTimeout

@@ -166,6 +166,9 @@ func serve(ctx context.Context, args []string) error {
 			<-errCh
 			return err
 		}
+		if *live {
+			printWinenvReport()
+		}
 	}
 	select {
 	case err := <-errCh:
