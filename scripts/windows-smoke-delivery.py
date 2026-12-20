@@ -160,8 +160,10 @@ def exercise(api, root, token, kind):
         trusted = ok("POST", "/api/codex/stop-hook/trust", {"host": "local", "identity": "delivery-test"}, token)
         assert trusted["status"] == "trusted", trusted
         assert ok("GET", "/api/codex/stop-hook", token=token)["enabled"]
-    bot = ok("POST", f"/api/projects/{project_id}/bots",
-             {"name": "delivery-" + kind, "kind": kind, "env": env}, token)["bot_id"]
+    spec = {"name": "delivery-" + kind, "kind": kind, "env": env}
+    if kind == "codex":
+        spec["model"] = "windows-smoke"
+    bot = ok("POST", f"/api/projects/{project_id}/bots", spec, token)["bot_id"]
     url = f"/api/bots/{bot}"
     try:
         run_id = ok("POST", url + "/start", {}, token)["run_id"]
