@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
@@ -62,13 +63,18 @@ func expandDirPath(raw *string, home string) (string, *apierr.Error) {
 	return "", badRequest("path must be absolute (or `~` / start with `~/`)")
 }
 
+func cantResolveFilename(err error) bool {
+	var errno syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &errno) && errno == 1921
+}
+
 func canonicalize(path string) (string, error) {
 	if strings.ContainsRune(path, '\x00') {
 		return "", errors.New("file name contained an unexpected NUL byte")
 	}
 	real, err := localfs.ResolvePath(path)
 	if err != nil {
-		if err.Error() == "EvalSymlinks: too many links" {
+		if err.Error() == "EvalSymlinks: too many links" || cantResolveFilename(err) {
 			return "", symlinkLoopErr()
 		}
 		var pe *os.PathError

@@ -46,6 +46,14 @@ func TestWindowsBrowserSeesThroughJunctionsIntoPrivateDirectories(t *testing.T) 
 			t.Fatalf("mklink /J: %v %s", err, out)
 		}
 	}
+	canonHome, err := canonicalize(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonData, err := canonicalize(data)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []string{
 		filepath.Join(outside, "sshlink"), filepath.Join(outside, "sshlink", "keys"),
 		filepath.Join(outside, "datalink"), filepath.Join(outside, "datalink", "bots"),
@@ -57,7 +65,7 @@ func TestWindowsBrowserSeesThroughJunctionsIntoPrivateDirectories(t *testing.T) 
 		if strings.HasPrefix(strings.ToLower(real), strings.ToLower(outside)) {
 			t.Fatalf("canonicalize(%q) = %q, junction was not resolved", p, real)
 		}
-		if !fsDirDenied(real, home, data) {
+		if !fsDirDenied(real, canonHome, canonData) {
 			t.Errorf("accepted private directory reached through a junction: %q -> %q", p, real)
 		}
 	}
