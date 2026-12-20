@@ -87,6 +87,17 @@ func TestLabelsAndPathsAreShapedBeforeTheyReachHerdrOrTheFilesystem(t *testing.T
 	}
 }
 
+func TestRemoteProjectPathsUsePosixRulesOnEveryOS(t *testing.T) {
+	for _, p := range []string{"", "  ", ".", "..", "foo/bar", "./x", "a\x00b", `C:\fake\project`} {
+		isBad(t, CheckRemoteProjectPath(p), p)
+	}
+	for _, p := range []string{"/tmp", "/fake/project", "~", "~/project/x"} {
+		if e := CheckRemoteProjectPath(p); e != nil {
+			t.Errorf("%q: %v", p, e)
+		}
+	}
+}
+
 func TestCheckIsDirRefusesFilesAndMissingPaths(t *testing.T) {
 	dir := t.TempDir()
 	if e := CheckIsDir(dir); e != nil {
