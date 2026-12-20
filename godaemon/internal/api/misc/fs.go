@@ -88,7 +88,7 @@ func pathHasPrefix(path, base string) bool {
 	if cb == "/" {
 		return strings.HasPrefix(cp, "/")
 	}
-	return cp == cb || strings.HasPrefix(cp, cb+"/")
+	return cp == cb || strings.HasPrefix(cp, cb+string(filepath.Separator))
 }
 
 func fsDirDenied(path, home, dataDir string) bool {
@@ -188,27 +188,46 @@ func safeRelativeComponents(rel string) ([]string, bool) {
 	return out, true
 }
 
-func pathComponents(absPath string) ([]string, error) {
+func splitAbsPath(absPath string) (string, []string, error) {
+	if runtime.GOOS == "windows" {
+		return splitWindowsAbsPath(absPath)
+	}
 	if absPath == "/" {
-		return nil, nil
+		return "/", nil, nil
 	}
 	rel, ok := strings.CutPrefix(absPath, "/")
 	if !ok {
-		return nil, errors.New("directory path is not absolute")
+		return "", nil, errors.New("directory path is not absolute")
 	}
 	comps, ok := safeRelativeComponents(rel)
 	if !ok {
-		return nil, errors.New("unsafe directory path")
+		return "", nil, errors.New("unsafe directory path")
 	}
-	return comps, nil
+	return "/", comps, nil
+}
+
+func splitWindowsAbsPath(absPath string) (string, []string, error) {
+	vol := filepath.VolumeName(absPath)
+	rest := absPath[len(vol):]
+	if vol == "" || (rest != "" && rest[0] != '\\' && rest[0] != '/') {
+		return "", nil, errors.New("directory path is not absolute")
+	}
+	base := vol + "\\"
+	segs := strings.FieldsFunc(rest, func(r rune) bool { return r == '\\' || r == '/' })
+	for _, seg := range segs {
+		if seg == "." || seg == ".." {
+			return "", nil, errors.New("unsafe directory path")
+		}
+	}
+	return base, segs, nil
 }
 
 func localDirEntries(path string, hidden bool) ([]dirEntry, bool, error) {
-	comps, err := pathComponents(path)
+	base, comps, err := splitAbsPath(path)
 	if err != nil {
 		return nil, false, err
 	}
-	dir, err := openBoundDir("/", comps)
+	dir, err := openBoundDir(base, comps)
 	if err != nil {
 		return nil, false, err
 	}
@@ -252,17 +271,20 @@ func localDirEntries(path string, hidden bool) ([]dirEntry, bool, error) {
 		if path != "/" {
 			full = path + "/" + item.display
 		}
+		if runtime.GOOS == "windows" {
+			full = strings.TrimSuffix(path, "\\") + "\\" + item.display
+		}
 		out = append(out, dirEntry{Name: item.display, Path: full, Git: hasGit})
 	}
 	return out, truncated, nil
 }
 
 func localMakeDir(parent, name string) error {
-	comps, err := pathComponents(parent)
+	base, comps, err := splitAbsPath(parent)
 	if err != nil {
 		return err
 	}
-	dir, err := openBoundDir("/", comps)
+	dir, err := openBoundDir(base, comps)
 	if err != nil {
 		return err
 	}
