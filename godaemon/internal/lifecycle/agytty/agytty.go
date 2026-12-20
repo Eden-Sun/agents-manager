@@ -124,13 +124,13 @@ type Shell interface {
 }
 
 func RestoreEcho(ctx context.Context, sh Shell, host string, client Processes, pane string) Outcome {
-	if runtime.GOOS == "windows" {
-		return Skip
-	}
 	procs, err := client.PaneProcessInfo(pane)
 	if err != nil {
 		slog.Debug("agy echo: could not read the pane's foreground processes", "error", err)
 		return Failed
+	}
+	if runtime.GOOS == "windows" && host == "local" {
+		return Skip
 	}
 	pid, ok := AgyPID(procs)
 	if !ok {

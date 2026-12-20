@@ -3,7 +3,9 @@ package transcriptread
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -21,7 +23,7 @@ const PreservedComponent = `(?s)^.+\.preserved-[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv
 var preservedComponent = regexp.MustCompile(PreservedComponent)
 
 func Preserved(path string) bool {
-	for part := range strings.SplitSeq(path, "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(path), "/") {
 		if preservedComponent.MatchString(part) {
 			return true
 		}
@@ -74,7 +76,7 @@ func ReadSince(ctx context.Context, files ports.LocalFS, path string, offset int
 }
 
 func components(p string) []string {
-	return slices.DeleteFunc(strings.Split(p, "/"), func(c string) bool { return c == "" || c == "." })
+	return slices.DeleteFunc(strings.Split(filepath.ToSlash(p), "/"), func(c string) bool { return c == "" || c == "." })
 }
 
 func wellShaped(path string) bool {
@@ -91,7 +93,7 @@ func wellShaped(path string) bool {
 }
 
 func under(path, root string) bool {
-	if strings.HasPrefix(path, "/") != strings.HasPrefix(root, "/") {
+	if filepath.IsAbs(path) != filepath.IsAbs(root) {
 		return false
 	}
 	p, r := components(path), components(root)
@@ -110,28 +112,34 @@ func canonicalRoot(ctx context.Context, files ports.LocalFS, root string) (strin
 	if err != nil || !info.IsDir() {
 		return "", false
 	}
-	parts := components(root)
+	volume := filepath.VolumeName(root)
+	parts := components(root[len(volume):])
 	if len(parts) == 0 {
 		return "", false
 	}
-	parent, err := files.Canonicalize(ctx, "/"+strings.Join(parts[:len(parts)-1], "/"))
+	parent, err := files.Canonicalize(ctx, volume+"/"+strings.Join(parts[:len(parts)-1], "/"))
 	if err != nil {
 		return "", false
 	}
 	resolved, err := files.Canonicalize(ctx, root)
-	if err != nil || resolved != join(parent, parts[len(parts)-1]) {
+	if err != nil || filepath.ToSlash(resolved) != join(filepath.ToSlash(parent), parts[len(parts)-1]) {
 		return "", false
 	}
 	return resolved, true
 }
 
 func PathWithinRoots(ctx context.Context, files ports.LocalFS, path string, roots []string) bool {
-	if !wellShaped(path) || !slices.ContainsFunc(roots, func(r string) bool { return under(path, r) }) {
+	volume := filepath.VolumeName(path)
+	local := filepath.ToSlash(path[len(volume):])
+	if runtime.GOOS == "windows" && (!filepath.IsAbs(path) || len(volume) != 2 || strings.Contains(local, ":")) {
 		return false
 	}
-	parts := components(path)
+	if !wellShaped(local) || !slices.ContainsFunc(roots, func(r string) bool { return under(path, r) }) {
+		return false
+	}
+	parts := components(local)
 	for i := len(parts); i >= 0; i-- {
-		resolved, err := files.Canonicalize(ctx, "/"+strings.Join(parts[:i], "/"))
+		resolved, err := files.Canonicalize(ctx, volume+"/"+strings.Join(parts[:i], "/"))
 		if err != nil {
 			continue
 		}

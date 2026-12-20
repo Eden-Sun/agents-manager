@@ -96,7 +96,7 @@ func TestRestoreScriptOnlyTouchesTheOneTTYItWasGiven(t *testing.T) {
 func TestRestoreScriptTurnsEchoOffOnlyWhenItIsOn(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
-		t.Skip("unix only")
+		t.Skip("requires POSIX sh, stty, /dev/null and SIGWINCH")
 	}
 	dir := t.TempDir()
 	log, on := filepath.Join(dir, "log"), filepath.Join(dir, "stty_on")
@@ -168,9 +168,6 @@ func (f *fakeShell) Sh(_ context.Context, host, script string, timeout time.Dura
 
 func TestRestoreEchoWalksDiscoverThenRestoreOnTheBotsHost(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("unix only")
-	}
 	agy := fakeProcs{procs: []herdr.ProcessInfo{proc([]string{"/bin/agy"}, pid(42))}}
 	for _, c := range []struct {
 		name    string
