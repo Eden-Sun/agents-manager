@@ -21,10 +21,6 @@ func createPrivateTruncate(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|oNoFollow, 0o600)
 }
 
-func appendPrivate(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|oNoFollow, 0o600)
-}
-
 func logLineIn(dataDir, botID, msg string) {
 	dir := filepath.Join(dataDir, "bots", botID)
 	if createPrivateDir(dir) != nil {
