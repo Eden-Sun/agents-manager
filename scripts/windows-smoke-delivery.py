@@ -148,6 +148,7 @@ def exercise(api, root, token, kind):
     work.mkdir()
     project = ok("POST", "/api/projects", {"path": str(work), "label": "delivery"}, token)
     project_id = project.get("project_id") or project["id"]
+    (root / "claude" / "projects").mkdir(parents=True)
     env = {
         "ANTHROPIC_API_KEY": "sk-ant-windows-smoke-test",
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{api.server_port}",
@@ -171,6 +172,13 @@ def exercise(api, root, token, kind):
         print(f"{kind} bot started", flush=True)
         if kind == "claude":
             wait_for_composer(url, run_id, token)
+
+            def transcript_ready():
+                state = ok("GET", "/api/state", token=token)
+                return any(b.get("run") and b["run"].get("transcript_path") for project in state["projects"]
+                           for b in project["bots"] if b["id"] == bot)
+
+            wait("session transcript registration", transcript_ready, 25)
         else:
             def codex_ready():
                 screen = ok("GET", url + "/terminal", token=token).get("text", "")

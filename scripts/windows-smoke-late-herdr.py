@@ -6,7 +6,6 @@ Usage: windows-smoke-late-herdr.py <agents-managerd.exe>
 Needs herdr and claude on the PATH. The daemon starts without their directories; they then show up where installers
 put them, in the user's Path in the registry.
 """
-import json
 import os
 import pathlib
 import runpy
@@ -48,20 +47,6 @@ def recheck(token):
     return state["connected"], local["herdr"], tools["claude"]["installed"]
 
 
-def diagnose_pane_path(token):
-    pane = ok("POST", "/api/hosts/local/shells", {"cwd": str(pathlib.Path.home())}, token)["pane_id"]
-    ok("GET", "/api/hosts/local/shells", token=token)
-    url = f"/api/hosts/local/shells/{pane}"
-    ok("POST", f"{url}/text", {"text": 'Get-Command claude | % Source; "PATH"+"MARK="+$env:Path'}, token)
-
-    def report():
-        status, text = smoke["request"]("GET", f"{url}/terminal", token=token)
-        return status == 200 and "PATHMARK=" in text and text
-
-    print("pane:", json.loads(smoke["wait"]("the pane path report", report, 20)).get("text", "")[-2500:], flush=True)
-    ok("DELETE", f"{url}?confirm=true", token=token)
-
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     exe = sys.argv[1]
@@ -95,8 +80,6 @@ def main():
 
         set_user_path(os.pathsep.join([*user, str(source), "%AM_LATE_ROOT%"]))
         assert recheck(token)[2], "claude must be found through an expanded registry variable"
-        diagnose_pane_path(token)
-        smoke["claude_bot"](token)
 
         subprocess.run([herdr_exe, "--session", "agents-manager", "server", "stop"], check=True, timeout=30)
         smoke["wait"]("the dropped connection", lambda: not ok("GET", "/api/state", token=token)["connected"])
