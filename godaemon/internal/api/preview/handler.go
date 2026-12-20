@@ -34,6 +34,10 @@ func init() {
 }
 
 func serveTicket(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeErr(w, windowsUnsupported("preview stream"))
+		return
+	}
 	a := wired(w)
 	if a == nil {
 		return

@@ -41,3 +41,17 @@ func TestPR4PromoteRefusesWhenHandoffCannotBeRead(t *testing.T) {
 		t.Fatalf("status=%d body=%s promoter calls=%v", got.status, got.raw, fp.calls)
 	}
 }
+
+func TestPR4PromoteRefusesOnWindows(t *testing.T) {
+	old := isWindows
+	isWindows = true
+	defer func() { isWindows = old }()
+	e := newEnv(t)
+	fp := &fakePromoter{}
+	e.rt.Promoter = fp
+	child := e.bot("child")
+	got := promoteCall(e, auth.User, child, "")
+	if got.status != http.StatusUnprocessableEntity || got.body["reason"] != "unsupported_on_windows" || len(fp.calls) != 0 {
+		t.Fatalf("status=%d body=%v promoter calls=%v", got.status, got.body, fp.calls)
+	}
+}

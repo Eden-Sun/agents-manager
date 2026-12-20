@@ -50,6 +50,10 @@ func writeResult(w http.ResponseWriter, out map[string]any, err error) {
 }
 
 func serveGet(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeErr(w, windowsUnsupported("preview scan"))
+		return
+	}
 	a := wired(w)
 	if a == nil {
 		return
@@ -59,6 +63,10 @@ func serveGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func serveStart(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeErr(w, windowsUnsupported("preview start"))
+		return
+	}
 	a := wired(w)
 	if a == nil {
 		return
@@ -80,6 +88,10 @@ func serveStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func serveStop(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeErr(w, windowsUnsupported("preview stop"))
+		return
+	}
 	a := wired(w)
 	if a == nil {
 		return

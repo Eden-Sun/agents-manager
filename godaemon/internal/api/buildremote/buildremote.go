@@ -49,6 +49,10 @@ func init() {
 
 func serve(h func(*Runtime, context.Context) (map[string]any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWindows {
+			writeWindowsUnsupported(w)
+			return
+		}
 		rt := current.Load()
 		if rt == nil {
 			deps.Proxy(w, r)

@@ -176,6 +176,9 @@ func getStatus(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {
 }
 
 func postNow(rt *Runtime, _ auth.Principal, r *http.Request) (any, error) {
+	if isWindows {
+		return nil, windowsUnsupported("daemon update")
+	}
 	var b nowIn
 	if err := decoded(axumjson.ReadOptional(r, &b)); err != nil {
 		return nil, err

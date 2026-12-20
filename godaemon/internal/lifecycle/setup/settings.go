@@ -3,6 +3,7 @@ package setup
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 )
 
 const RemoteTokenSlot = "-"
+
+var isWindows = runtime.GOOS == "windows"
 
 func HookCmdParts(exe string, port uint16, botID, provider, dataDir string) []string {
 	return []string{exe, "hook", provider, "--bot", botID, "--port", strconv.Itoa(int(port)), "--data-dir", dataDir}
@@ -58,13 +61,12 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 	if autoApprove {
 		mode = "bypassPermissions"
 	}
-	return map[string]any{
+	settings := map[string]any{
 		"tui":                               "default",
 		"idleCompaction":                    false,
 		"permissions":                       map[string]any{"defaultMode": mode},
 		"remoteControlAtStartup":            wantsRemote,
 		"hooks":                             hooks,
-		"statusLine":                        map[string]any{"type": "command", "command": statusline},
 		"outputStyle":                       "Concise",
 		"feedbackSurveyRate":                0,
 		"spinnerTipsEnabled":                false,
@@ -78,6 +80,10 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 		"disableClaudeAiConnectors":         true,
 		"disableWorkflows":                  true,
 	}
+	if statusline != "" {
+		settings["statusLine"] = map[string]any{"type": "command", "command": statusline}
+	}
+	return settings
 }
 
 func botAcceptsEdits(bot db.Bot) bool {

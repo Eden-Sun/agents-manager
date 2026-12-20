@@ -239,6 +239,10 @@ func findHost(cfg config.Config, name string) (config.HostCfg, bool) {
 }
 
 func (h *Handlers) create(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeWindowsUnsupported(w, "SSH remote host")
+		return
+	}
 	ctx := r.Context()
 	var confirmed string
 	var b newHost
@@ -450,6 +454,10 @@ func (h *Handlers) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) reconnect(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeWindowsUnsupported(w, "SSH remote host")
+		return
+	}
 	name := r.PathValue("name")
 	connected, msg, ok := h.env.Hosts.Reconnect(r.Context(), name)
 	if !ok {

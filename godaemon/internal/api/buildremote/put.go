@@ -46,6 +46,10 @@ type settingsInput struct {
 }
 
 func putSettings(w http.ResponseWriter, r *http.Request) {
+	if isWindows {
+		writeWindowsUnsupported(w)
+		return
+	}
 	rt := current.Load()
 	if rt == nil {
 		deps.Proxy(w, r)

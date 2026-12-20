@@ -20,6 +20,9 @@ func init() {
 }
 
 func postHerdrUpdate(rt *Runtime, r *http.Request) (int, any, error) {
+	if isWindows {
+		return 0, nil, windowsUnsupported("herdr update")
+	}
 	var in herdrUpdateIn
 	if err := axumjson.OptionalBody(r, &in); err != nil {
 		return 0, nil, err

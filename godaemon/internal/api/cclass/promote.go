@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"runtime"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/axumjson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/configcheck"
@@ -56,7 +55,7 @@ func promoteBot(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	ctx = configcheck.WithHTTPCaller(ctx, configcheck.DescribeRequest(q.Request, nil, nil))
-	if runtime.GOOS == "windows" {
+	if isWindows {
 		return nil, &ports.LcError{Kind: ports.LcUnprocessable, Body: map[string]any{
 			"error": "unsupported_on_windows", "reason": "unsupported_on_windows", "feature": "trusted transcript promotion",
 		}}
