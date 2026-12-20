@@ -344,12 +344,29 @@ func replaceFile(from, to string) error {
 		if err == nil {
 			return nil
 		}
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && replaceOpenFile(from, to) == nil {
+			return nil
+		}
 		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) && !errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 			return err
 		}
 		time.Sleep(time.Duration(10*attempt) * time.Millisecond)
 	}
 	return windows.MoveFileEx(from16, to16, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+}
+
+func replaceOpenFile(from, to string) error {
+	h, err := openWinInherit(to, windows.DELETE, shareAll, windows.OPEN_EXISTING)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	dir, err := os.OpenRoot(filepath.Dir(to))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Rename(filepath.Base(from), filepath.Base(to))
 }
 
 func stripVerbatim(path string) string {
