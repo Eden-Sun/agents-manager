@@ -59,6 +59,9 @@ func readEventually(path string) string {
 }
 
 func TestStartsTheSessionInstanceAndSuppliesTheRuntimeDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd unit start is POSIX-only")
+	}
 	dir := t.TempDir()
 	u, log := fakeSystemctl(t, dir, 0, "")
 	if _, err := retryBusy(func() (struct{}, error) { return struct{}{}, u.Run() }); err != nil {
@@ -74,6 +77,9 @@ func TestStartsTheSessionInstanceAndSuppliesTheRuntimeDir(t *testing.T) {
 }
 
 func TestReportsWhyTheUnitDidNotStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd unit start is POSIX-only")
+	}
 	dir := t.TempDir()
 	u, _ := fakeSystemctl(t, dir, 5, "Unit herdr@agents-manager.service not found.")
 	if _, err := retryBusy(func() (struct{}, error) { return struct{}{}, u.Run() }); err == nil || err.Error() != "Unit herdr@agents-manager.service not found." {
@@ -99,6 +105,9 @@ func TestSessionNamesSystemdWouldRewriteAreNotSentToAUnit(t *testing.T) {
 }
 
 func TestAStartedUnitIsTheOnlyServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd unit start is POSIX-only")
+	}
 	dir := t.TempDir()
 	u, sysLog := fakeSystemctl(t, dir, 0, "")
 	herdr, herdrLog := fakeHerdr(t, dir)
@@ -123,6 +132,9 @@ func runStart(u *UnitStart, dir, herdr string) (string, error) {
 }
 
 func TestFallsBackToSpawningWhenTheUnitCannotStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd unit start is POSIX-only")
+	}
 	dir := t.TempDir()
 	u, sysLog := fakeSystemctl(t, dir, 1, "Failed to connect to bus: No medium found")
 	herdr, herdrLog := fakeHerdr(t, dir)
