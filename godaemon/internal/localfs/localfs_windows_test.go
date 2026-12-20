@@ -225,11 +225,11 @@ func TestLockExclusiveIsExclusiveUntilDropped(t *testing.T) {
 	if _, err := New().LockExclusive(blocked, path); err == nil {
 		t.Fatal("second lock succeeded while first was held")
 	}
-	if err := first.Close(); err != nil {
-		t.Fatal(err)
-	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "pid 1" {
 		t.Fatalf("lock file = %q, %v", got, err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
 	}
 	second, err := New().LockExclusive(ctx, path)
 	if err != nil {
@@ -277,6 +277,13 @@ func TestMkdirAllWithGroupOtherPermLeavesExistingDirAlone(t *testing.T) {
 	}
 	if err := New().MkdirAll(ctx, link, 0o755); err != nil {
 		t.Fatalf("MkdirAll on junction: %v", err)
+	}
+	regular := filepath.Join(t.TempDir(), "regular")
+	if err := os.WriteFile(regular, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := New().MkdirAll(ctx, regular, 0o755); err == nil {
+		t.Fatal("MkdirAll on a regular file succeeded, want error")
 	}
 	nested := filepath.Join(t.TempDir(), "created", "nested")
 	if err := New().MkdirAll(ctx, nested, 0o755); err != nil {
