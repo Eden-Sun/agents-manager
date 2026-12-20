@@ -2,6 +2,7 @@ package observewire
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -155,7 +156,13 @@ func (r botRoots) CodexHome(ctx context.Context) (string, bool) { return r.d.Cod
 func (r botRoots) AgyHome(ctx context.Context) (string, bool) { return r.d.AgyHome(ctx, r.bot) }
 
 func (d RootDeps) TranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
-	return transcriptread.AllowedFor(ctx, d.Files, d.For(bot), path)
+	ok := transcriptread.AllowedFor(ctx, d.Files, d.For(bot), path)
+	if !ok {
+		local, known := d.For(bot).IsLocal(ctx)
+		cfg, cfgOK := d.ClaudeConfigDir(ctx, bot)
+		slog.Warn("DIAG transcript refused", "local", local, "known", known, "cfg", cfg, "cfgOK", cfgOK, "roots", transcriptread.TrustedRootsFor(ctx, d.For(bot)), "botenv", botEnv(bot)["CLAUDE_CONFIG_DIR"], "home", d.Identities.LocalHome())
+	}
+	return ok
 }
 
 func (d RootDeps) LocalTranscriptAllowed(ctx context.Context, bot db.Bot, path string) bool {
