@@ -26,7 +26,11 @@ func TestLiveConfigStoreIsTheDataDirFileAndProjectCreationKeepsItsComments(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, keep := range []string{"# 我的設定", "# 手改的", "p-live", project} {
+	stored, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keep := range []string{"# 我的設定", "# 手改的", "p-live", stored} {
 		if !strings.Contains(string(raw), keep) {
 			t.Fatalf("%q missing from the written config:\n%s", keep, raw)
 		}

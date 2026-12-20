@@ -146,9 +146,6 @@ func (e *liveKid) prompt(t *testing.T, id string) {
 }
 
 func TestLiveChildRoutes(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("live fixture symlinks the data dir at the default path; Windows symlink creation in the profile differs")
-	}
 	e := newLiveKid(t)
 	for _, route := range []string{"messages", "composer-draft", "pending-question"} {
 		t.Run(route, func(t *testing.T) {

@@ -232,7 +232,7 @@ func privateDirWin(path string, mode loose) error {
 }
 
 func EnsureDataDir(path string) error {
-	if err := privateDirWin(path, looseTighten); err != nil {
+	if err := privateDirWin(path, looseRefuse); err != nil {
 		return fmt.Errorf("資料目錄 %[1]s 必須只有目前的 Windows 使用者（與 SYSTEM、Administrators）能存取。請改用使用者設定檔底下的目錄，或先在 PowerShell 執行：icacls \"%[1]s\" /reset; icacls \"%[1]s\" /inheritance:r /grant:r \"${env:USERNAME}:(OI)(CI)F\": %w", path, err)
 	}
 	return nil
