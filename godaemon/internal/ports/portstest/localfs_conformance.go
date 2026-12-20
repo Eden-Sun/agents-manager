@@ -23,15 +23,13 @@ type LocalFSFixture struct {
 
 func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFixture) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("atomic writes are refused on windows until owner-only DACL and replace retry exist")
-	}
+
 	newCase := func(t *testing.T) (ports.LocalFS, string, func(string, string) error) {
 		fx := newFixture(t)
 		return fx.FS, fx.Root, fx.Symlink
 	}
 	ctx := context.Background()
-	perms := true
+	perms := runtime.GOOS != "windows"
 
 	t.Run("AtomicWriteRoundTripsWithMode", func(t *testing.T) {
 		fsys, root, _ := newCase(t)
@@ -213,6 +211,9 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 	})
 
 	t.Run("OpenRegularRefusesEverythingButASingleLinkRegularFile", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("transcript open is not ported to windows yet")
+		}
 		fx := newFixture(t)
 		at := func(parts ...string) string { return filepath.Join(append([]string{fx.Root}, parts...)...) }
 		must := func(err error) {
@@ -505,12 +506,14 @@ func RunLocalFSConformance(t *testing.T, newFixture func(t *testing.T) LocalFSFi
 		if last, err := h.ReadAt(ctx, 2, 1); err != nil || string(last) != "b" {
 			t.Fatalf("last byte = %q, %v", last, err)
 		}
-		if st, err := fsys.Stat(ctx, p); err != nil || st.Mode().Perm() != 0o600 {
-			t.Fatalf("mode = %v, %v", st, err)
+		if perms {
+			if st, err := fsys.Stat(ctx, p); err != nil || st.Mode().Perm() != 0o600 {
+				t.Fatalf("mode = %v, %v", st, err)
+			}
 		}
 		link := filepath.Join(root, "link")
 		if err := symlink(p, link); err != nil {
-			t.Fatal(err)
+			t.Skipf("symlink unavailable: %v", err)
 		}
 		if _, err := fsys.OpenAppendPrivate(ctx, link); err == nil {
 			t.Fatal("appending through a symlink must be refused")
