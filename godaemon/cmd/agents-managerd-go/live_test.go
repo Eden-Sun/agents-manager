@@ -25,8 +25,7 @@ func liveFixture(t *testing.T) options {
 	t.Helper()
 	t.Cleanup(releaseRouteRuntimes)
 	t.Setenv("HOME", t.TempDir())
-	dir, freshPool := testdb.Fresh(t, "")
-	freshPool.Close()
+	dir, _ := testdb.Fresh(t, "")
 	t.Setenv("AM_DATA_DIR", dir)
 	if err := os.WriteFile(config.PathIn(dir), []byte("[server]\nlisten='127.0.0.1:45678'\n"), 0600); err != nil {
 		t.Fatal(err)

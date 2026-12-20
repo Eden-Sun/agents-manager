@@ -105,6 +105,9 @@ func TestLiveExternalAccessLoadsThePersistedSettingAndRegistersTheRefreshLoop(t 
 }
 
 func TestLiveExternalAccessStaysOffWhenTheSettingIsOffAndSeedsAnUnsetOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing the live DB file while the testdb pool holds it open fails on Windows")
+	}
 	for name, tc := range map[string]struct {
 		config  string
 		keepDB  bool
