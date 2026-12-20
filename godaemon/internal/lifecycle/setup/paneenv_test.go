@@ -123,7 +123,12 @@ func TestPaneEnvBaseKeys(t *testing.T) {
 			t.Errorf("%s = %q, %v", k, got, ok)
 		}
 	}
-	absent(t, env, "AM_EFFORT", "PATH", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "AM_INSTANCE")
+	absent(t, env, "AM_EFFORT", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "AM_INSTANCE")
+	if isWindows {
+		equal(t, env["PATH"], os.Getenv("PATH"))
+	} else {
+		absent(t, env, "PATH")
+	}
 	equal(t, paneEnv(t, h, "agy", localHost, nil)["AGY_CLI_DISABLE_AUTO_UPDATE"], "true")
 	absent(t, paneEnv(t, h, "codex", localHost, nil), "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG")
 	forced := paneEnv(t, h, "claude", localHost, func(b *harnessBot) { b.EnvJSON = `{"CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG":"0"}` })
@@ -157,7 +162,11 @@ func TestPaneEnvPATH(t *testing.T) {
 	equal(t, remote["PATH"], shim+":/opt/tools/bin:/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
 	h.DaemonPATH = ptr("/x/bots/other/bin:/usr/bin::" + shim + "/:/bin")
 	local := paneEnv(t, h, "claude", localHost, func(b *harnessBot) { b.shim = &shim })
-	equal(t, local["PATH"], shim+":/usr/bin:/bin")
+	if isWindows {
+		equal(t, local["PATH"], os.Getenv("PATH"))
+	} else {
+		equal(t, local["PATH"], shim+":/usr/bin:/bin")
+	}
 }
 
 func TestPaneEnvFailsClosed(t *testing.T) {

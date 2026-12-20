@@ -94,26 +94,6 @@ func identitiesEnv(identities []tools.Identity, home string) string {
 	return strings.Join(out, ";")
 }
 
-func isBotShimDir(entry string) bool {
-	parts := strings.Split(strings.TrimRight(entry, "/"), "/")
-	n := len(parts)
-	return n >= 3 && parts[n-1] == "bin" && parts[n-2] != "" && parts[n-3] == "bots"
-}
-
-func prependOwnShimDir(path, own string) string {
-	trimmed := strings.TrimRight(own, "/")
-	var kept []string
-	for _, e := range strings.Split(path, ":") {
-		if e != "" && !isBotShimDir(e) && strings.TrimRight(e, "/") != trimmed {
-			kept = append(kept, e)
-		}
-	}
-	if len(kept) == 0 {
-		return own
-	}
-	return own + ":" + strings.Join(kept, ":")
-}
-
 func remoteOutboxDir(home, instance, botID string) (string, bool) {
 	if botID == "" || !allBytes(botID, func(c byte) bool { return isLower(c|0x20) || isDigit(c) }) || !strings.HasPrefix(home, "/") {
 		return "", false
@@ -193,13 +173,12 @@ func (d Deps) PaneEnvForFence(ctx context.Context, bot db.Bot, host, runID, agen
 	if trimmedOpt(bot.Effort) != "" {
 		env["AM_EFFORT"] = *bot.Effort
 	}
-	if shimDir != nil {
-		if local && d.DaemonPATH != nil {
-			env["PATH"] = prependOwnShimDir(*d.DaemonPATH, *shimDir)
-		} else {
-			dirs := append([]string{*shimDir}, hosts.RemotePathDirs(h.RemotePath, home)...)
-			env["PATH"] = strings.Join(append(dirs, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"), ":")
-		}
+	if local {
+		setLocalPanePath(env, d.DaemonPATH, shimDir)
+	}
+	if _, set := env["PATH"]; !set && shimDir != nil {
+		dirs := append([]string{*shimDir}, hosts.RemotePathDirs(h.RemotePath, home)...)
+		env["PATH"] = strings.Join(append(dirs, "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"), ":")
 	}
 	env["AM_RUN_ID"] = runID
 	if local {
