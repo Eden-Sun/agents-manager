@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -442,5 +443,8 @@ func TestHTTPSurfaceLiveResponses(t *testing.T) {
 }
 
 func TestHTTPSurfaceShadowResponses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pinned HTTP surface golden was captured on POSIX (paths in bodies differ on Windows)")
+	}
 	probeHTTPSurface(t, "shadow.txt", newShadowSurfaceFixture)
 }

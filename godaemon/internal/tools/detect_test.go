@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -58,6 +59,9 @@ func localDeps(exec ports.HostExecPort, auth ports.HostAuthority, cfg []Identity
 }
 
 func TestDetectPublishesToolsAndIdentities(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	cfg := []Identity{{Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "$HOME/.claude-cc1"}}}
 	exec := newScriptedExec(func(cmd string) string {
 		if strings.Contains(cmd, "AM_IDENT_BEGIN") {
@@ -218,6 +222,9 @@ func TestPollAliasesReadsCurrentShellIdentities(t *testing.T) {
 }
 
 func TestProbeHerdrCLIReadsVersionOrNil(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	exec := newScriptedExec(func(string) string { return "AM_HERDR herdr 0.9.1\n" })
 	if got := ProbeHerdrCLI(context.Background(), exec, fence(LocalHost)); !eqStr(got, strp("herdr 0.9.1")) {
 		t.Fatalf("herdr: %v", got)

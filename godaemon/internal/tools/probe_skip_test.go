@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -35,6 +36,9 @@ func TestProbeHeadExceptSkipsKinds(t *testing.T) {
 }
 
 func TestDetectSkipsDisabledKindsInProbeAndIdentities(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	t.Parallel()
 	cfg := []Identity{
 		{Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "$HOME/.claude-cc1"}},

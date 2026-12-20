@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -177,6 +178,9 @@ func TestWatchedRechecksTheSchemaBeforeResuming(t *testing.T) {
 }
 
 func TestWatchedNeverServesTheReplacedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing/replacing an open SQLite file (mmap) is not possible on Windows")
+	}
 	dir, _ := testdb.Fresh(t, projectSeed("old"))
 	w, pool := watch(t, dir)
 	if !enter(w) || onlyProject(t, pool.Load()) != "old" {
@@ -193,6 +197,9 @@ func TestWatchedNeverServesTheReplacedFile(t *testing.T) {
 }
 
 func TestWatchedRefusesAReplacementThatFailsTheSchemaCheck(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing/replacing an open SQLite file (mmap) is not possible on Windows")
+	}
 	dir, _ := testdb.Fresh(t, projectSeed("old"))
 	w, pool := watch(t, dir)
 	first := pool.Load()
@@ -213,6 +220,9 @@ func TestWatchedRefusesAReplacementThatFailsTheSchemaCheck(t *testing.T) {
 }
 
 func TestWatchedStartsWithoutAUsableDatabaseAndRecovers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming/removing an open SQLite file (mmap) is not possible on Windows")
+	}
 	for name, breakIt := range map[string]func(*testing.T, string){
 		"missing file": func(t *testing.T, dir string) {
 			if err := os.Rename(db.Path(dir), db.Path(dir)+".away"); err != nil {
@@ -253,6 +263,9 @@ func closedPool(pool *sql.DB) bool {
 }
 
 func TestARetiredPoolStaysOpenUntilEveryEarlierRequestLeaves(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing the WAL of an open SQLite pool is not possible on Windows")
+	}
 	dir, _ := testdb.Fresh(t, projectSeed("zero"))
 	w, pool := watch(t, dir)
 	zero := pool.Load()
@@ -279,6 +292,9 @@ func TestARetiredPoolStaysOpenUntilEveryEarlierRequestLeaves(t *testing.T) {
 }
 
 func TestTheWritePoolMovesToTheNewFileAndLeavesItsWALAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing the WAL of an open SQLite pool is not possible on Windows")
+	}
 	dir, _ := testdb.Fresh(t, projectSeed("old"))
 	t.Cleanup(func() { db.CloseSharedRW(dir) })
 	w, _ := watch(t, dir)
@@ -341,6 +357,9 @@ func TestACancelledRequestDoesNotStopTheOthers(t *testing.T) {
 }
 
 func TestRequestsDuringReplacementNeverSeeAClosedPool(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing the WAL of an open SQLite pool is not possible on Windows")
+	}
 	dir, _ := testdb.Fresh(t, projectSeed("g0"))
 	w, pool := watch(t, dir)
 	var served, refused atomic.Int64

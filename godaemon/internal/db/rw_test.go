@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -537,6 +538,9 @@ func assertDatabaseIntact(t *testing.T, dir string) {
 }
 
 func TestAWriteThatNeverBeganIsTypedApartFromItsOwnFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("1ns budget race: Windows timer does not fire before BEGIN completes")
+	}
 	t.Parallel()
 	dir := makeDataDir(t, schemaguard.PinnedVersion)
 	rw := openRWForTest(t, dir)

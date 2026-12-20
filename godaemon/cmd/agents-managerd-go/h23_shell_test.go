@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -135,6 +136,9 @@ func (w *h23Worker) Exec(ctx context.Context, f ports.HostFence, command string,
 }
 
 func TestH23AWorkerInterruptionRestoresTheShellProfileAndKeepsTheIdentity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell profile restore is POSIX (/bin/sh rc files); no Windows equivalent")
+	}
 	c := hostsCore(t)
 	runRecovery(t, c)
 	ctx := context.Background()

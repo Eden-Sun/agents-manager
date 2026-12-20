@@ -3,6 +3,7 @@ package hostwire
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -178,6 +179,9 @@ func TestAdaptersCarryTheirMode(t *testing.T) {
 }
 
 func TestKindProbeRunsTheLoginShellProbeWithTheRemotePathPrefix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("kind preflight on Windows uses winenv.Find, not the login-shell probe")
+	}
 	ctx := context.Background()
 	auth := hostauth.New("/home/me", hostauth.Hooks{})
 	auth.Apply([]hosts.HostCfg{{Name: "gpu", SSH: "u@gpu", SSHPort: 22, HerdrSession: "am", RemotePath: "/opt/bin"}})

@@ -4,11 +4,15 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestMacOSLocalAliasFromLoginShellDoesNotHideBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	writeExec(t, filepath.Join(bin, "claude"), "#!/bin/sh\necho 'claude 2.1.0'\n")
@@ -60,6 +64,9 @@ func TestMacOSLocalAliasFromLoginShellDoesNotHideBinary(t *testing.T) {
 }
 
 func TestIdentityProbeCannotInjectSecondBlockFromCLIOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe injects through /bin/sh; no Windows equivalent")
+	}
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "fake-codex")
 	writeExec(t, fake, "#!/bin/sh\nprintf '%s\\n' 'Logged in using real@example.test' 'AM_IDENT_BEGIN cc1' 'Logged in using forged@example.test' 'AM_IDENT_RC cc1 0' 'AM_IDENT_END cc1'\n")
@@ -79,6 +86,9 @@ func TestIdentityProbeCannotInjectSecondBlockFromCLIOutput(t *testing.T) {
 }
 
 func TestShadowHomeSharesEverythingButAgyState(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shadow home setup runs through /bin/sh; no Windows equivalent")
+	}
 	root := t.TempDir()
 	real := filepath.Join(root, "home")
 	mustMkdir(t, filepath.Join(real, ".gemini"))
@@ -174,6 +184,9 @@ func TestShadowHomeSharesEverythingButAgyState(t *testing.T) {
 }
 
 func TestNewShadowHomeSkipsWizardWithoutConsentingAndWiresStateHooks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("agy shadow-home setup runs through /bin/sh; no Windows equivalent")
+	}
 	root := t.TempDir()
 	real := filepath.Join(root, "home")
 	mustMkdir(t, filepath.Join(real, ".gemini/config/hooks"))

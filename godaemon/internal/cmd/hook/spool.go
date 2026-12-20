@@ -165,6 +165,9 @@ func trimFront(dir string, keep int64) (int64, int64, error) {
 	if err := out.Close(); err != nil {
 		return 0, 0, err
 	}
+	if err := src.Close(); err != nil {
+		return 0, 0, err
+	}
 	if err := os.Rename(tmp, active); err != nil {
 		return 0, 0, err
 	}

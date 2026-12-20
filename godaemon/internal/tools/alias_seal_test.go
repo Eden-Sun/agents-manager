@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,9 @@ import (
 )
 
 func TestDetectionAndAliasPollShareTheRejectionSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	ctx := context.Background()
 	cache := NewCache()
 	auth := hostauth.New("/home/fixture", hostauth.Hooks{})
@@ -65,6 +69,9 @@ func TestDetectionAndAliasPollShareTheRejectionSnapshot(t *testing.T) {
 }
 
 func TestAliasPollFiltersLoginShellOutputBeforeItLeavesTheHost(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	home := t.TempDir()
 	shell := filepath.Join(home, "login")
 	writeExec(t, shell, "#!/bin/sh\nprintf \"alias cc3='TOKEN=FAKE_SECRET claude'\\n"+"alias cc4='CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096 claude'\\n\"\n")
@@ -107,6 +114,9 @@ func TestDetectionSkipsRejectedRemoteFallback(t *testing.T) {
 }
 
 func TestDetectionKeepsToolResultsWhenPythonIsMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX login-shell probe (/bin/sh) has no Windows equivalent; the local probe uses winenv")
+	}
 	const host = "box"
 	home := t.TempDir()
 	bin := t.TempDir()

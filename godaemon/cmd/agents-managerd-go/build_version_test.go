@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -214,6 +215,9 @@ func (m ledgerLiveRuntimeMeta) PortMode() ports.Mode { return ports.ModeLive }
 func (m ledgerLiveRuntimeMeta) ExePath() string { return m.exe }
 
 func TestInjectedBuildIDFeedsLedgerDeployStateInLiveAssembly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake git exec expectations use POSIX paths and shell quoting; no Windows equivalent")
+	}
 	const liveFull = "aabbccdd00000000000000000000000000000000"
 	dir, conn := testdb.Fresh(t, `
 INSERT INTO projects(id,path,label,created_at) VALUES('p','/repo','fixture','t');
