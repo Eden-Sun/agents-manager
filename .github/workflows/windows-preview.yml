@@ -23,7 +23,7 @@ jobs:
           bun-version: 1.3.14
       - name: Build Go daemon with embedded UI
         shell: bash
-        run: bash scripts/ops/go-daemon-build.sh --build-web --out target/release/agents-managerd.exe
+        run: bash scripts/ops/go-daemon-build.sh --build-web --out "$PWD/target/release/agents-managerd.exe"
       - name: Check daemon version
         shell: bash
         run: target/release/agents-managerd.exe --version
@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           cd godaemon
-          go test ./internal/localfs/... ./internal/herdr/... ./internal/winenv/... ./internal/memproc/... ./internal/db/... ./internal/appdir/... ./internal/lifecycle/clihooks/... ./cmd/agents-managerd-go/...
+          go test -count=1 ./internal/localfs/... ./internal/herdr/... ./internal/winenv/... ./internal/memproc/... ./internal/db/... ./internal/appdir/... ./internal/lifecycle/clihooks/... ./internal/cmd/hook/... ./internal/config/... ./internal/tools/... ./internal/hostwire/... ./cmd/agents-managerd-go/...
       - name: Smoke test serve without herdr
         if: always()
         run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           cd godaemon
-          go test ./internal/herdr/...
+          go test -count=1 ./internal/herdr/...
       - name: Verify Claude message delivery
         if: always()
         run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe claude
