@@ -110,7 +110,7 @@ func wireHosts(c *core) error {
 		if err != nil {
 			return err
 		}
-		if dir != c.dataRoot() {
+		if !pathsEqual(dir, c.dataRoot()) {
 			return fmt.Errorf("live data directory changed during startup")
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +46,9 @@ func setHerdr(v string) func(*config.Config) error {
 }
 
 func TestOpenShadowStoreRefusesLivePath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX layout: live config is %APPDATA%/agents-manager/config.toml on Windows, not ~/.config/agents-manager")
+	}
 	home := fakeHome(t)
 	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
 	_, err := config.OpenShadowStore(context.Background(), live, localfs.New())

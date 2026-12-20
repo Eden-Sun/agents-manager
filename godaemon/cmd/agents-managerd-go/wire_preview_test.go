@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,9 @@ func TestPreviewProxyIsClosedUntilExternalAccessIsWired(t *testing.T) {
 }
 
 func TestPreviewTicketRouteIsServedByTheWiredServiceWhenItsGroupIsOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("preview answers unsupported_on_windows on Windows (WP7a)")
+	}
 	c := shadowCore(t, nil)
 	do, _ := p2Setup(t)
 	a := apipreview.Current()

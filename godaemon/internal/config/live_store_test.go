@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,6 +14,9 @@ import (
 )
 
 func TestLiveStoreWritesTheLiveConfigKeepingCommentsAndManualEdits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX layout and file modes: live config is %APPDATA%/agents-manager/config.toml on Windows")
+	}
 	home := fakeHome(t)
 	live := filepath.Join(home, ".config", "agents-manager", "config.toml")
 	if err := os.MkdirAll(filepath.Dir(live), 0o700); err != nil {

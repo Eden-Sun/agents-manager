@@ -76,6 +76,9 @@ func buildCoreForTest(t *testing.T, opts options) (*core, error) {
 	c, err := buildCore(opts)
 	if err == nil {
 		closeMaintenanceOnCleanup(t, c)
+		if !c.opts.live {
+			t.Cleanup(func() { c.closeShadowResources() })
+		}
 	}
 	return c, err
 }

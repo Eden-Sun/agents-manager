@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 )
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 type q7Dropping struct {
 	apicore.ConfigWriter
@@ -44,7 +54,7 @@ func TestAProjectMoveWhoseCallerLeavesAfterTheConfigWriteAlsoMovesTheBots(t *tes
 	if err := rt.Config.CreateProject(t.Context(), apicore.NewProjectCfg{ID: "q7-p", Path: old, Label: "q7", Host: "local"}); err != nil {
 		t.Fatal(err)
 	}
-	apibotExec(t, c, "INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,managed_by,cwd) VALUES('q7-b','q7-p','q7-b','claude','t','t','child','"+old+"/sub')")
+	apibotExec(t, c, "INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,managed_by,cwd) VALUES('q7-b','q7-p','q7-b','claude','t','t','child','"+filepath.Join(old, "sub")+"')")
 	rt.Config = q7Dropping{rt.Config, drop}
 	if err := apicore.Configure(rt); err != nil {
 		t.Fatal(err)
@@ -52,7 +62,7 @@ func TestAProjectMoveWhoseCallerLeavesAfterTheConfigWriteAlsoMovesTheBots(t *tes
 	deps.Configure(deps.Deps{DB: c.conn, UIToken: auth.Fixed("ui-q7"), Standalone: true, Upstream: http.NotFoundHandler()})
 	t.Cleanup(deps.Reset)
 	t.Setenv(deps.P2GroupsEnv, "core")
-	r := httptest.NewRequestWithContext(ctx, http.MethodPatch, "http://127.0.0.1/api/projects/q7-p", strings.NewReader(`{"path":"`+moved+`"}`))
+	r := httptest.NewRequestWithContext(ctx, http.MethodPatch, "http://127.0.0.1/api/projects/q7-p", strings.NewReader(mustJSON(t, map[string]string{"path": moved})))
 	r.Header.Set("X-AM-Token", "ui-q7")
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -61,7 +71,7 @@ func TestAProjectMoveWhoseCallerLeavesAfterTheConfigWriteAlsoMovesTheBots(t *tes
 	if err := c.conn.QueryRow("SELECT p.path,b.cwd FROM projects p JOIN bots b ON b.project_id=p.id WHERE p.id='q7-p'").Scan(&project, &cwd); err != nil {
 		t.Fatal(err)
 	}
-	if ctx.Err() == nil || project != moved || cwd != moved+"/sub" {
+	if ctx.Err() == nil || project != moved || cwd != filepath.Join(moved, "sub") {
 		t.Fatalf("project %s, bot cwd %s, answer %d %s", project, cwd, w.Code, w.Body)
 	}
 }

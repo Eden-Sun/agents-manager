@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -57,7 +58,23 @@ func upstream(err error) error {
 
 func NormalizePath(raw string) (string, error) {
 	p := strings.TrimSpace(raw)
-	if !strings.HasPrefix(p, "/") || strings.ContainsFunc(p, unicode.IsControl) {
+	if strings.ContainsFunc(p, unicode.IsControl) {
+		return "", bad("path_not_absolute")
+	}
+	if vol := filepath.VolumeName(p); vol != "" && filepath.IsAbs(p) {
+		sep := string(filepath.Separator)
+		p = strings.TrimRight(p, sep)
+		if p == vol {
+			return "", bad("path_not_absolute")
+		}
+		for _, seg := range strings.Split(p[len(vol):], sep)[1:] {
+			if seg == "" || seg == "." || seg == ".." {
+				return "", bad("path_not_absolute")
+			}
+		}
+		return p, nil
+	}
+	if !strings.HasPrefix(p, "/") {
 		return "", bad("path_not_absolute")
 	}
 	p = strings.TrimRight(p, "/")
@@ -76,10 +93,14 @@ func SwapPrefix(value, old, new string) (string, bool) {
 	if value == old {
 		return new, true
 	}
-	if rest, ok := strings.CutPrefix(value, old); ok && strings.HasPrefix(rest, "/") {
+	if rest, ok := strings.CutPrefix(value, old); ok && HasSepPrefix(rest) {
 		return new + rest, true
 	}
 	return "", false
+}
+
+func HasSepPrefix(s string) bool {
+	return strings.HasPrefix(s, "/") || (runtime.GOOS == "windows" && strings.HasPrefix(s, "\\"))
 }
 
 func RewriteMDPath(path, old, new, home string) (string, bool) {
@@ -97,7 +118,7 @@ func RewriteMDPath(path, old, new, home string) (string, bool) {
 	if swapped == home {
 		return "~", true
 	}
-	if rest, ok := strings.CutPrefix(swapped, home); ok && strings.HasPrefix(rest, "/") {
+	if rest, ok := strings.CutPrefix(swapped, home); ok && HasSepPrefix(rest) {
 		return "~" + rest, true
 	}
 	return swapped, true
@@ -334,7 +355,11 @@ func (r Relocator) runningBots(ctx context.Context, projectID string) ([]any, er
 }
 
 func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Relocation) error {
-	prefix := rel.Old + "/"
+	sep := "/"
+	if runtime.GOOS == "windows" && filepath.VolumeName(rel.Old) != "" {
+		sep = string(filepath.Separator)
+	}
+	prefix := rel.Old + sep
 	from := int64(len([]rune(rel.Old))) + 1
 	return r.Store.Write(ctx, func(q db.CoreConn) error {
 		args := []any{rel.New, from, projectID, rel.Old, from, prefix}

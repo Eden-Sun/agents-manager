@@ -53,7 +53,8 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	}
 	sharedRW.Lock()
 	defer sharedRW.Unlock()
-	if sharedRW.byDir[dataDir] != nil {
+	key := dirKey(dataDir)
+	if sharedRW.byDir[key] != nil {
 		return nil, nil, nil, fmt.Errorf("資料目錄 %s 已經有共用寫池", dataDir)
 	}
 	if err = prepareLiveDB(dataDir); err != nil {
@@ -80,14 +81,14 @@ func OpenLiveCore(dataDir string) (*sql.DB, *CoreStore, func(), error) {
 	if sharedRW.byDir == nil {
 		sharedRW.byDir = make(map[string]*sql.DB)
 	}
-	sharedRW.byDir[dataDir] = conn
+	sharedRW.byDir[key] = conn
 	ok = true
 	var once sync.Once
 	return conn, &CoreStore{conn: conn}, func() {
 		once.Do(func() {
 			sharedRW.Lock()
-			if sharedRW.byDir[dataDir] == conn {
-				delete(sharedRW.byDir, dataDir)
+			if sharedRW.byDir[key] == conn {
+				delete(sharedRW.byDir, key)
 			}
 			sharedRW.Unlock()
 			closeLivePool(conn)

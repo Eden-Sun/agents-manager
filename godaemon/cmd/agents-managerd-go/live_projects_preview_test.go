@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ func (p *liveFakeProbe) Cwds(context.Context, []int32) (string, bool) {
 func (p *liveFakeProbe) Commands(context.Context) (string, bool) { return p.cmds, true }
 
 func TestLivePreviewUsesConfiguredManagementSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("preview answers unsupported_on_windows on Windows (WP7a)")
+	}
 	c := liveProjectsCore(t, "[server]\nlisten = '127.0.0.1:9'\nherdr_session = \"custom-iso\"\n")
 	if got := c.preview.envs.Management; got != "custom-iso" {
 		t.Fatalf("preview.envs.Management = %q, want %q", got, "custom-iso")

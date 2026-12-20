@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,9 @@ func (e *w72Env) w73HostUp() {
 }
 
 func TestStartAndRestartStayOffWhileAnyPartOfTheLifecycleIsMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("kind preflight on Windows uses winenv.Find; the fake login-shell probe path does not apply")
+	}
 	e := w72Core(t, "claude")
 	e.w73HostUp()
 	needs := []string{"lcSend", "sup.w", "apibot.native", "hosts.cclass", "lcRun", "lcRun.auth", "lcRun.launcher", "events.project"}

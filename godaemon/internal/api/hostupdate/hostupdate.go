@@ -54,10 +54,6 @@ type updateBody struct {
 }
 
 func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
-	if isWindows {
-		writeErr(w, windowsUnsupported("CLI update"))
-		return
-	}
 	rt := current.Load()
 	if !rt.ready() {
 		deps.Proxy(w, r)
@@ -72,6 +68,10 @@ func postCLIUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := allowed(r); err != nil {
 		writeErr(w, err)
+		return
+	}
+	if isWindows {
+		writeErr(w, windowsUnsupported("CLI update"))
 		return
 	}
 	host := r.PathValue("name")

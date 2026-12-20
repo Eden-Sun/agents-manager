@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -73,6 +74,9 @@ func TestShadowStartupRequiresAnUnusedExplicitPortBeforeWrites(t *testing.T) {
 }
 
 func TestShadowStartupRefusesSharedSettingsAndTokens(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink fixtures; symlink creation and dangling-link semantics differ on Windows")
+	}
 	isolateShadowTestEnv(t)
 	for _, tc := range []struct {
 		name, file, dir string
@@ -146,6 +150,9 @@ func shadowRunAPI(t *testing.T, setup func(*core)) (*core, http.Handler, map[str
 }
 
 func TestShadowPreviewKeepsRowsWithoutProbingOrBinding(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("preview answers unsupported_on_windows on Windows (WP7a)")
+	}
 	isolateShadowTestEnv(t)
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -255,6 +262,9 @@ func TestShadowDeployStatusUsesUnreadableFormatWithoutRunningGit(t *testing.T) {
 }
 
 func TestShadowUpdateLogsKeepExternalFilesByteIdentical(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("CLI update answers unsupported_on_windows on Windows (WP7a), superseding the shadow deny-port expectation")
+	}
 	isolateShadowTestEnv(t)
 	for _, tc := range []struct {
 		kind, name, done string

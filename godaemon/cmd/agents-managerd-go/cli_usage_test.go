@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+func lfOnly(b []byte) string { return strings.ReplaceAll(string(b), "\r\n", "\n") }
+
 func TestHelpMatchesTheRustBytes(t *testing.T) {
 	want, err := os.ReadFile("testdata/rust_help.txt")
 	if err != nil {
@@ -16,7 +18,7 @@ func TestHelpMatchesTheRustBytes(t *testing.T) {
 	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
 		var out bytes.Buffer
 		code, ok := dispatch(args, nil, &out, io.Discard)
-		if !ok || code != 0 || out.String() != string(want) {
+		if !ok || code != 0 || out.String() != lfOnly(want) {
 			t.Fatalf("dispatch(%v) = (%d, %v), stdout differs from the Rust help", args, code, ok)
 		}
 	}
@@ -29,7 +31,7 @@ func TestUnknownSubcommandMatchesTheRustBytesAndExitsTwo(t *testing.T) {
 	}
 	var out, errb bytes.Buffer
 	code, ok := dispatch([]string{"bogus-cmd"}, nil, &out, &errb)
-	if !ok || code != 2 || out.Len() != 0 || errb.String() != string(want) {
+	if !ok || code != 2 || out.Len() != 0 || errb.String() != lfOnly(want) {
 		t.Fatalf("dispatch = (%d, %v) stdout=%q stderr=%q", code, ok, out.String(), errb.String())
 	}
 }

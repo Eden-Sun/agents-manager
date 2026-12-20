@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -152,6 +153,9 @@ func l6Fire(t *testing.T, w *l12World) {
 }
 
 func TestAStopHookStoresTheAnswersUnderTheLockItHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	w := l6Asked(t)
 	l6Hook(t, w, "claude", map[string]any{"hook_event_name": "Stop", "session_id": "sess", "prompt_id": "p", "last_assistant_message": "done"})
 	l12Want(t, "turns", l6Turns(t, w), "t completed ok run=r")
@@ -159,6 +163,9 @@ func TestAStopHookStoresTheAnswersUnderTheLockItHolds(t *testing.T) {
 }
 
 func TestAFallbackTimerStoresTheAnswersUnderTheLockItHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
+	}
 	w := l6Asked(t)
 	w.pane.edit(func(p *l12Pane) {
 		p.fixed = map[string]string{"%1": "❯ do it\n⏺ all of it is done\n✻ Worked for 5s · done 1:07 AM\n──────\n❯\n"}

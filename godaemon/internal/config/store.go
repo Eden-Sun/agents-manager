@@ -90,6 +90,25 @@ func openStore(ctx context.Context, path string, lfs ports.LocalFS, live bool) (
 	return s, nil
 }
 
+func CreateDefaultIfMissing(ctx context.Context, path string, lfs ports.LocalFS) error {
+	text, err := rewrite(DefaultConfig(), nil)
+	if err != nil {
+		return err
+	}
+	_ = lfs.MkdirAll(ctx, filepath.Dir(path), 0o777)
+	unlock, err := lfs.LockExclusive(ctx, path+".lock")
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", path, err)
+	}
+	defer func() { _ = unlock.Close() }()
+	if _, err := lfs.Stat(ctx, path); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return lfs.WriteFileAtomic(ctx, path, text, 0o600)
+}
+
 func (s *Store) createDefault(ctx context.Context) ([]byte, error) {
 	text, err := rewrite(DefaultConfig(), nil)
 	if err != nil {

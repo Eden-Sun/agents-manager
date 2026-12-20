@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -23,6 +24,9 @@ import (
 const coreRouteToken = "ui-core-route-token"
 
 func TestCoreRoutesAnswerNotWiredWhileTheirPortsAreMissing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX absolute project paths (e.g. /tmp/...) are not absolute on Windows")
+	}
 	c0 := shadowCore(t, nil)
 	_, ro := testdb.Fresh(t, "")
 	var forwarded []string

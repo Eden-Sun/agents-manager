@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -173,6 +174,9 @@ func TestOpenShadowRWRefusesASidecarThatIsALinkOrShared(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesARootOrHomeAncestorTempRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX path semantics: volume-root ancestor and symlink resolution differ on Windows")
+	}
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	shadow := shadowCopyOf(t, live)
 	t.Setenv("TMPDIR", "/")
@@ -201,6 +205,9 @@ func TestOpenShadowRWRefusesAShadowInsideTheDefaultDataDir(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesThePercentEncodingBypass(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX path trick: %2F patient path is a syntax error, not a traversal, on Windows")
+	}
 	t.Parallel()
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	copyPath := shadowCopyOf(t, live)
@@ -318,6 +325,9 @@ func TestDSNBuildersRefusePercentAndURIDelimiters(t *testing.T) {
 }
 
 func TestOpenShadowRWRefusesAShadowInsideEitherDefaultDataDirResolvedThroughSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX path semantics: symlink resolution of the default data dir differs on Windows")
+	}
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	base := t.TempDir()
 	real := filepath.Join(base, "real")
@@ -354,6 +364,9 @@ func TestOpenShadowRWRefusesAShadowInsideEitherDefaultDataDirResolvedThroughSyml
 }
 
 func TestOpenShadowRWRefusesAShadowInsideTheHomeDefaultDataDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX layout: live data dir is %APPDATA%/agents-manager on Windows, not ~/.config/agents-manager")
+	}
 	live := makeDataDir(t, schemaguard.PinnedVersion)
 	home := t.TempDir()
 	tmpRoot := filepath.Join(home, ".config")

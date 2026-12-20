@@ -280,10 +280,14 @@ func resolveConfiguredDataDir(configDir, value string) (string, error) {
 		value = formalHomeDir() + value[1:]
 	}
 	path := configDir
-	if filepath.IsAbs(value) {
+	rest := value
+	if vol := filepath.VolumeName(value); vol != "" {
+		path = vol + string(filepath.Separator)
+		rest = value[len(vol):]
+	} else if filepath.IsAbs(value) {
 		path = string(filepath.Separator)
 	}
-	for part := range strings.SplitSeq(value, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rest, string(filepath.Separator)) {
 		if part == "" || part == "." {
 			continue
 		}

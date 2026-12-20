@@ -14,7 +14,7 @@ func TestLiveConfigStoreIsTheDataDirFileAndProjectCreationKeepsItsComments(t *te
 	seed := "# 我的設定\n[server]\nlisten = '127.0.0.1:9' # 手改的\n"
 	c := liveProjectsCore(t, seed)
 	want := filepath.Join(c.opts.dataDir, "config.toml")
-	if got := c.hosts.cfg.Path(); got != want {
+	if got := c.hosts.cfg.Path(); !pathsEqual(got, want) {
 		t.Fatalf("the live config store sits on %q, want %q", got, want)
 	}
 	project := t.TempDir()

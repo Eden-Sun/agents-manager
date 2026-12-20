@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -10,6 +11,9 @@ import (
 )
 
 func TestLiveAChildIsRefusedTheShareOfAnyBot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("live fixture symlinks the data dir at the default path; Windows symlink creation in the profile differs")
+	}
 	e := newLiveKid(t)
 	for bot, reason := range map[string]string{"parent": `"bot_resource_scope"`, "kid": `"user_only"`} {
 		if raw := e.call(t, "/api/bots/"+bot+"/share", "", e.proof, http.StatusForbidden); !strings.Contains(raw, reason) {
@@ -19,6 +23,9 @@ func TestLiveAChildIsRefusedTheShareOfAnyBot(t *testing.T) {
 }
 
 func TestLiveMissingPathAndRewindFieldsAnswerLikeRust(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("live fixture symlinks the data dir at the default path; Windows symlink creation in the profile differs")
+	}
 	e := newLiveKid(t)
 	apibotExec(t, e.c, "INSERT INTO bots(id,project_id,name,kind,hook_token,created_at,managed_by,deleted_at) VALUES('gone','p','gone','claude','fake-gone','t','user','t')")
 	token, err := auth.LoadUIToken(e.c.opts.dataDir)

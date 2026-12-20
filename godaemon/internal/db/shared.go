@@ -2,8 +2,19 @@ package db
 
 import (
 	"database/sql"
+	"path/filepath"
 	"sync"
 )
+
+func dirKey(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return filepath.Clean(p)
+}
 
 var sharedRW struct {
 	sync.Mutex
@@ -13,7 +24,8 @@ var sharedRW struct {
 func SharedRW(dataDir string) (*sql.DB, error) {
 	sharedRW.Lock()
 	defer sharedRW.Unlock()
-	if w := sharedRW.byDir[dataDir]; w != nil {
+	key := dirKey(dataDir)
+	if w := sharedRW.byDir[key]; w != nil {
 		return w, nil
 	}
 	w, err := OpenRW(dataDir)
@@ -23,14 +35,15 @@ func SharedRW(dataDir string) (*sql.DB, error) {
 	if sharedRW.byDir == nil {
 		sharedRW.byDir = map[string]*sql.DB{}
 	}
-	sharedRW.byDir[dataDir] = w
+	sharedRW.byDir[key] = w
 	return w, nil
 }
 
 func CloseSharedRW(dataDir string) {
 	sharedRW.Lock()
-	w := sharedRW.byDir[dataDir]
-	delete(sharedRW.byDir, dataDir)
+	key := dirKey(dataDir)
+	w := sharedRW.byDir[key]
+	delete(sharedRW.byDir, key)
 	sharedRW.Unlock()
 	if w != nil {
 		_ = w.Close()

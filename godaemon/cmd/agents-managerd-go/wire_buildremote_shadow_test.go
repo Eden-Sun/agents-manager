@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -21,6 +22,9 @@ import (
 const shadowBuildRemoteToken = "ui-shadow-build-remote-token"
 
 func TestShadowBuildRemoteTestAndInstallFailThroughTheDenyPortWithoutSSH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("remote Cargo answers unsupported_on_windows on Windows (WP7a), superseding the shadow deny-port expectation")
+	}
 	c := shadowCore(t, nil)
 	t.Setenv(deps.P2GroupsEnv, "build-remote")
 	hits := 0

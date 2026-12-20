@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -104,6 +105,9 @@ func TestLiveExternalAccessLoadsThePersistedSettingAndRegistersTheRefreshLoop(t 
 }
 
 func TestLiveExternalAccessStaysOffWhenTheSettingIsOffAndSeedsAnUnsetOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removing the live DB file while the testdb pool holds it open fails on Windows")
+	}
 	for name, tc := range map[string]struct {
 		config  string
 		keepDB  bool
@@ -460,6 +464,9 @@ func TestLivePushSocketEnforcesBothOriginLeaseAndSessionChecks(t *testing.T) {
 }
 
 func TestLiveEventRefreshHerdrVersionRefreshesInLiveAndSkipsInShadow(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local herdr probe uses winenv on Windows (WP4); the fake login-shell probe does not apply")
+	}
 	t.Run("live", func(t *testing.T) {
 		log := portstest.NewCallLog()
 		fakeExec := probeLiveExec{portstest.NewFakeHostExecPort(log)}
@@ -579,6 +586,9 @@ func seedAutostartBot(t *testing.T, c *core, botID string) {
 }
 
 func TestLiveStartupProbesLocalHerdrBeforeReconcileAndLateConnectAutostartsOnce(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local herdr probe uses winenv on Windows (WP4/WP5); the fake login-shell probe does not apply")
+	}
 	t.Run("probes local herdr before startup reconcile", func(t *testing.T) {
 		sockDir, err := os.MkdirTemp("", "am-hd-")
 		if err != nil {
@@ -825,6 +835,9 @@ func installFakeSSH(t *testing.T, output string) string {
 }
 
 func TestLiveBuildSlotsSharesSSHProbedSnapshotterAndShadowStaysSealed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake ssh on PATH is a POSIX shell script; Windows PATH handling differs")
+	}
 	t.Run("live", func(t *testing.T) {
 		marker := installFakeSSH(t, `SLOTS\t3\t1`)
 		remoteRoot := t.TempDir()

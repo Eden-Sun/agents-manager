@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -40,6 +41,9 @@ func serveFakeHerdrPings(conn net.Conn, pings *atomic.Int32) {
 }
 
 func TestLiveHerdrVersionRefreshPingsTheConfiguredSession(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("herdr session socket is a named pipe on Windows (WP3/WP5), not a unix socket")
+	}
 	opts := liveFixture(t)
 	home, err := os.MkdirTemp("", "agmh")
 	if err != nil {

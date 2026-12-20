@@ -2,6 +2,7 @@ package clihooks
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,6 +20,9 @@ func rustHookFile(t *testing.T, name, data string) string {
 }
 
 func TestFreshHookFilesMatchTheRustRenderingByteForByte(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Rust byte-for-byte rendering is the Unix rendering; Windows codex hooks use a PowerShell command (WP6)")
+	}
 	const data = "/var/lib/am"
 
 	out, err := codexhook.MergeHooksJSON("", LocalStopCommand(data))
@@ -43,6 +47,9 @@ func TestFreshHookFilesMatchTheRustRenderingByteForByte(t *testing.T) {
 }
 
 func TestRemoteGrokHooksMatchTheRustRenderingByteForByte(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Rust byte-for-byte rendering is the Unix rendering; Grok hooks are not installed on Windows")
+	}
 	got := GrokHooksMergedRemote(nil, "/h/.config/agents-manager/grok-hook.sh", "'/h/.config/agents-manager/kill-guard.sh' grok")
 	if got != rustHookFile(t, "grok_remote_hooks_fresh.json", "") {
 		t.Fatalf("remote grok hooks.json differs from the Rust rendering:\n%s", got)
