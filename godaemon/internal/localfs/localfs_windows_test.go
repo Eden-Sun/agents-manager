@@ -225,11 +225,11 @@ func TestLockExclusiveIsExclusiveUntilDropped(t *testing.T) {
 	if _, err := New().LockExclusive(blocked, path); err == nil {
 		t.Fatal("second lock succeeded while first was held")
 	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "pid 1" {
-		t.Fatalf("lock file = %q, %v", got, err)
-	}
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "pid 1" {
+		t.Fatalf("lock file = %q, %v", got, err)
 	}
 	second, err := New().LockExclusive(ctx, path)
 	if err != nil {
