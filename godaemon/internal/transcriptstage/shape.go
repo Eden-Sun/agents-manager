@@ -2,7 +2,6 @@ package transcriptstage
 
 import (
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -29,17 +28,10 @@ func jsonl(path string) bool {
 }
 
 func climbs(path string) bool {
-	if runtime.GOOS == "windows" {
-		return slices.Contains(strings.Split(strings.ReplaceAll(path, "\\", "/"), "/"), "..")
-	}
 	return slices.Contains(strings.Split(path, "/"), "..")
 }
 
 func HasClaudeShape(path string) bool {
-	abs := strings.HasPrefix(path, "/")
-	if runtime.GOOS == "windows" {
-		abs = abs || len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')
-	}
-	return !transcriptread.Preserved(path) && abs && !strings.ContainsFunc(path, unicode.IsControl) && !climbs(path) && jsonl(path) &&
+	return !transcriptread.Preserved(path) && strings.HasPrefix(path, "/") && !strings.ContainsFunc(path, unicode.IsControl) && !climbs(path) && jsonl(path) &&
 		filepath.Base(filepath.Dir(filepath.Dir(path))) == "projects"
 }

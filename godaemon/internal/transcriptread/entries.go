@@ -148,8 +148,7 @@ func CodexSessionLog(ctx context.Context, files ports.LocalFS, codexHome, sessio
 			for _, day := range subdirs(ctx, files, month) {
 				newest, newestAt := "", int64(0)
 				for _, p := range children(ctx, files, day) {
-					np := normPath(p)
-					name := np[strings.LastIndexByte(np, '/')+1:]
+					name := p[strings.LastIndexByte(p, '/')+1:]
 					if !strings.HasPrefix(name, "rollout-") || !strings.HasSuffix(name, suffix) {
 						continue
 					}

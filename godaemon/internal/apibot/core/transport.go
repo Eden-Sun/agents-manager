@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -124,6 +126,21 @@ func NewLiveHTTP() ports.APIHTTPPort {
 }
 
 var monoOrigin = time.Now()
+var lastMono atomic.Int64
+
+func monoElapsed() time.Duration {
+	elapsed := time.Since(monoOrigin)
+	if runtime.GOOS != "windows" {
+		return elapsed
+	}
+	for {
+		prev := lastMono.Load()
+		next := max(prev+1, int64(elapsed))
+		if lastMono.CompareAndSwap(prev, next) {
+			return time.Duration(next)
+		}
+	}
+}
 
 type liveTimer struct{ t *time.Timer }
 
@@ -136,9 +153,9 @@ type liveClock struct{}
 func (liveClock) PortMode() ports.Mode        { return ports.ModeLive }
 func (liveClock) Now() time.Time              { return time.Now() }
 func (liveClock) NowUnixMS() ports.UnixMillis { return time.Now().UnixMilli() }
-func (liveClock) MonoNow() ports.MonoTime     { return ports.MonoTime(time.Since(monoOrigin)) }
+func (liveClock) MonoNow() ports.MonoTime     { return ports.MonoTime(monoElapsed()) }
 func (liveClock) Since(t ports.MonoTime) time.Duration {
-	return time.Since(monoOrigin) - time.Duration(t)
+	return monoElapsed() - time.Duration(t)
 }
 func (liveClock) Sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {

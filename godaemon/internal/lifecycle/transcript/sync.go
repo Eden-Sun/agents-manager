@@ -397,7 +397,7 @@ func derefOptional(s *string) string {
 func u64ref(v uint64) *uint64 { return &v }
 
 func localRegularFile(ctx context.Context, site Site, path string) bool {
-	if !isAbsSlash(path) {
+	if !strings.HasPrefix(path, "/") {
 		return false
 	}
 	info, err := site.Files.Stat(ctx, path)

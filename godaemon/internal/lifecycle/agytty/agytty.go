@@ -3,6 +3,7 @@ package agytty
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -127,6 +128,9 @@ func RestoreEcho(ctx context.Context, sh Shell, host string, client Processes, p
 	if err != nil {
 		slog.Debug("agy echo: could not read the pane's foreground processes", "error", err)
 		return Failed
+	}
+	if runtime.GOOS == "windows" && host == "local" {
+		return Skip
 	}
 	pid, ok := AgyPID(procs)
 	if !ok {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -102,11 +101,11 @@ func EndsMidTool(log string) bool {
 
 func AccountTranscript(configDir, recorded, session string) (string, bool) {
 	parent := filepath.Dir(recorded)
-	if parent == recorded || recorded == "" || !strings.ContainsAny(recorded, "/\\") {
+	if parent == recorded || recorded == "" || !strings.Contains(filepath.ToSlash(recorded), "/") {
 		return "", false
 	}
 	key := filepath.Base(parent)
-	if key == "/" || key == "." || key == ".." {
+	if filepath.ToSlash(key) == "/" || key == "." || key == ".." {
 		return "", false
 	}
 	return filepath.Join(configDir, "projects", key, session+".jsonl"), true
@@ -516,12 +515,8 @@ func (n *Nudger) transcriptEndsMidTool(ctx context.Context, bot db.Bot, run db.R
 		return false, err.Error()
 	}
 	if bot.Model != nil && muse.IsMetaClaudeBot(bot.Kind, *bot.Model) {
-		if idx := strings.Index(*recorded, "/projects/"); idx > 0 {
+		if idx := strings.Index(filepath.ToSlash(*recorded), "/projects/"); idx > 0 {
 			config = (*recorded)[:idx]
-		} else if runtime.GOOS == "windows" {
-			if idx := strings.Index(*recorded, "\\projects\\"); idx > 0 {
-				config = (*recorded)[:idx]
-			}
 		}
 	}
 	path, ok := AccountTranscript(config, *recorded, session)

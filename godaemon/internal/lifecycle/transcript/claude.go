@@ -3,7 +3,6 @@ package transcript
 import (
 	"context"
 	"path"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -287,36 +286,9 @@ func SameFamilyAlias(alias, id string) bool {
 	return baseAlias == baseID || isFamily(baseAlias, baseID) || isFamily(baseID, baseAlias)
 }
 
-func normSlash(p string) string {
-	if runtime.GOOS != "windows" {
-		return p
-	}
-	return strings.ReplaceAll(p, "\\", "/")
-}
-
-func isAbsSlash(p string) bool {
-	p = normSlash(p)
-	if runtime.GOOS == "windows" {
-		return strings.HasPrefix(p, "/") || len(p) >= 3 && p[1] == ':' && p[2] == '/'
-	}
-	return strings.HasPrefix(p, "/")
-}
-
-func cleanSlash(p string) string { return path.Clean(normSlash(p)) }
-
-func cutPrefixFold(p, prefix string) (string, bool) {
-	if runtime.GOOS == "windows" {
-		if len(p) >= len(prefix) && strings.EqualFold(p[:len(prefix)], prefix) {
-			return p[len(prefix):], true
-		}
-		return "", false
-	}
-	return strings.CutPrefix(p, prefix)
-}
-
 func splitComponents(p string) []string {
 	var out []string
-	for _, c := range strings.Split(normSlash(p), "/") {
+	for _, c := range strings.Split(p, "/") {
 		if c != "" && c != "." {
 			out = append(out, c)
 		}
@@ -328,7 +300,7 @@ func WithinProjects(p string, roots []string) bool {
 	if transcriptread.Preserved(p) {
 		return false
 	}
-	if !isAbsSlash(p) || strings.ContainsFunc(p, unicode.IsControl) {
+	if !strings.HasPrefix(p, "/") || strings.ContainsFunc(p, unicode.IsControl) {
 		return false
 	}
 	comps := splitComponents(p)
@@ -341,8 +313,8 @@ func WithinProjects(p string, roots []string) bool {
 		return false
 	}
 	for _, root := range roots {
-		base := strings.TrimSuffix(cleanSlash(root), "/")
-		if rest, ok := cutPrefixFold(cleanSlash(p), base+"/projects/"); ok {
+		base := strings.TrimSuffix(path.Clean(root), "/")
+		if rest, ok := strings.CutPrefix(path.Clean(p), base+"/projects/"); ok {
 			parts := splitComponents(rest)
 			if len(parts) == 2 && parts[0] != ".." && parts[1] != ".." {
 				return true
@@ -356,11 +328,11 @@ func recordedUnder(root, sid, recorded string) (string, bool) {
 	if transcriptread.Preserved(recorded) {
 		return "", false
 	}
-	prefix := strings.TrimRight(normSlash(root), "/") + "/projects/"
-	if normSlash(root) == "/" {
+	prefix := strings.TrimRight(root, "/") + "/projects/"
+	if root == "/" {
 		prefix = "/projects/"
 	}
-	rest, ok := cutPrefixFold(normSlash(recorded), prefix)
+	rest, ok := strings.CutPrefix(recorded, prefix)
 	if !ok {
 		return "", false
 	}
@@ -372,16 +344,16 @@ func recordedUnder(root, sid, recorded string) (string, bool) {
 }
 
 func projectsDir(root string) string {
-	return strings.TrimRight(normSlash(root), "/") + "/projects"
+	return strings.TrimRight(root, "/") + "/projects"
 }
 
 func normalizeRoots(roots []string) []string {
 	var out []string
 	for _, r := range roots {
-		if !isAbsSlash(r) || slices.Contains(splitComponents(r), "..") {
+		if !strings.HasPrefix(r, "/") || slices.Contains(splitComponents(r), "..") {
 			continue
 		}
-		out = append(out, cleanSlash(r))
+		out = append(out, path.Clean(r))
 	}
 	return out
 }
@@ -392,11 +364,7 @@ func localClaudeRoots(ctx context.Context, files ports.LocalFS, roots []string) 
 		cur := ""
 		ok := true
 		for _, c := range splitComponents(r) {
-			if cur == "" && runtime.GOOS == "windows" && len(c) == 2 && c[1] == ':' {
-				cur = c
-			} else {
-				cur += "/" + c
-			}
+			cur += "/" + c
 			info, err := files.Lstat(ctx, cur)
 			if err != nil || !info.IsDir() {
 				ok = false

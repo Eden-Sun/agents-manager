@@ -7,7 +7,7 @@ import (
 )
 
 func fileStem(p string) string {
-	name := path.Base(strings.TrimRight(normSlash(p), "/"))
+	name := path.Base(strings.TrimRight(p, "/"))
 	if name == "/" || name == "." || name == ".." || name == "" {
 		return ""
 	}
