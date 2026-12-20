@@ -1,0 +1,97 @@
+name: Windows Preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: godaemon/go.mod
+          cache-dependency-path: godaemon/go.sum
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Build Go daemon with embedded UI
+        shell: bash
+        run: bash scripts/ops/go-daemon-build.sh --build-web --out target/release/agents-managerd.exe
+      - name: Check daemon version
+        shell: bash
+        run: target/release/agents-managerd.exe --version
+      - name: Go Windows tests
+        shell: bash
+        run: |
+          cd godaemon
+          go test ./internal/localfs/... ./internal/herdr/... ./internal/winenv/... ./internal/memproc/... ./internal/db/... ./internal/appdir/... ./internal/lifecycle/clihooks/... ./cmd/agents-managerd-go/...
+      - name: Smoke test serve without herdr
+        if: always()
+        run: python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr
+      - name: Smoke test a double-click
+        if: always()
+        run: python scripts/windows-smoke.py target/release/agents-managerd.exe double-click
+      - name: Install herdr, Claude Code and Codex
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dir = "$env:RUNNER_TEMP/herdr"
+          gh release download v0.9.5 --repo herdrdev/herdr --pattern herdr-windows-x86_64.zip --dir $dir
+          Expand-Archive -LiteralPath "$dir/herdr-windows-x86_64.zip" -DestinationPath $dir
+          $herdr = Get-ChildItem -Path $dir -Recurse -Filter herdr.exe | Select-Object -First 1
+          & $herdr.FullName --version
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $herdr.DirectoryName
+          npm i -g @anthropic-ai/claude-code @openai/codex
+          claude --version
+          codex --version
+      - name: Run herdr tests with a real herdr
+        if: always()
+        env:
+          AM_TEST_HERDR: "1"
+        shell: bash
+        run: |
+          cd godaemon
+          go test ./internal/herdr/...
+      - name: Verify Claude message delivery
+        if: always()
+        run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe claude
+      - name: Verify Codex message delivery
+        if: always()
+        run: python scripts/windows-smoke-delivery.py target/release/agents-managerd.exe codex
+      - name: Smoke test serve with herdr
+        if: always()
+        run: python scripts/windows-smoke.py target/release/agents-managerd.exe with-herdr
+      - name: Smoke test installing herdr while serve runs
+        if: always()
+        run: python scripts/windows-smoke-late-herdr.py target/release/agents-managerd.exe
+      - name: Package preview
+        if: always()
+        id: package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = git rev-parse --short HEAD
+          $name = "agents-manager-$version-windows-x64"
+          $stage = New-Item -ItemType Directory -Force -Path "dist/$name"
+          Copy-Item -LiteralPath "target/release/agents-managerd.exe", "docs/README-windows.md", "LICENSE" -Destination $stage.FullName
+          $zip = "dist/$name.zip"
+          Compress-Archive -LiteralPath $stage.FullName -DestinationPath $zip
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "name=$name"
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$name.zip ($((Get-Item -LiteralPath $zip).Length) bytes)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/${{ steps.package.outputs.name }}.zip
+          if-no-files-found: error
+          compression-level: 0
