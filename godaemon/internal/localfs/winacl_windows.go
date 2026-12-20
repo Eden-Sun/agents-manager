@@ -239,7 +239,7 @@ func EnsureDataDir(path string) error {
 }
 
 func openPrivateAppend(path string) (*os.File, error) {
-	handle, err := openWin(path, windows.FILE_APPEND_DATA, shareAll, windows.OPEN_ALWAYS, false, looseTighten)
+	handle, err := openWin(path, windows.FILE_APPEND_DATA|windows.FILE_READ_DATA, shareAll, windows.OPEN_ALWAYS, false, looseTighten)
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +270,14 @@ func readPrivate(path string) (string, error) {
 	return string(b), err
 }
 
+func openWinInherit(path string, access, share, disposition uint32) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	return windows.CreateFile(name, access, share, nil, disposition, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+}
+
 func writeAtomicPlatform(ctx context.Context, path string, data []byte, mode fs.FileMode, beforeRename func() error) error {
 	name := filepath.Base(path)
 	if name == "." || name == string(filepath.Separator) {
@@ -280,12 +288,18 @@ func writeAtomicPlatform(ctx context.Context, path string, data []byte, mode fs.
 	var f *os.File
 	for range createAttempts {
 		tmp = filepath.Join(dir, fmt.Sprintf(".%s.am-tmp.%d.%d", name, os.Getpid(), seq.Add(1)))
-		handle, err := openWin(tmp, windows.GENERIC_WRITE, shareAll, windows.CREATE_NEW, false, looseRefuse)
+		var handle windows.Handle
+		var err error
+		if mode&0o077 != 0 {
+			handle, err = openWinInherit(tmp, windows.GENERIC_WRITE, shareAll, windows.CREATE_NEW)
+		} else {
+			handle, err = openWin(tmp, windows.GENERIC_WRITE, shareAll, windows.CREATE_NEW, false, looseRefuse)
+		}
 		if err == nil {
 			f = os.NewFile(uintptr(handle), tmp)
 			break
 		}
-		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		if !errors.Is(err, windows.ERROR_ALREADY_EXISTS) && !errors.Is(err, windows.ERROR_FILE_EXISTS) {
 			return err
 		}
 	}

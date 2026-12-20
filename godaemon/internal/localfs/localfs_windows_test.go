@@ -225,11 +225,11 @@ func TestLockExclusiveIsExclusiveUntilDropped(t *testing.T) {
 	if _, err := New().LockExclusive(blocked, path); err == nil {
 		t.Fatal("second lock succeeded while first was held")
 	}
-	if got, err := os.ReadFile(path); err != nil || string(got) != "pid 1" {
-		t.Fatalf("lock file = %q, %v", got, err)
-	}
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "pid 1" {
+		t.Fatalf("lock file = %q, %v", got, err)
 	}
 	second, err := New().LockExclusive(ctx, path)
 	if err != nil {
@@ -250,5 +250,62 @@ func TestCanonicalPathsHaveNoVerbatimPrefix(t *testing.T) {
 	}
 	if got := stripVerbatim(`\\?\UNC\server\share\x`); got != `\\server\share\x` {
 		t.Fatalf("stripVerbatim UNC = %q", got)
+	}
+}
+
+func TestMkdirAllWithGroupOtherPermLeavesExistingDirAlone(t *testing.T) {
+	ctx := context.Background()
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	openToEveryone(t, shared)
+	before := aclEntries(t, shared)
+	if err := New().MkdirAll(ctx, shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if n := aclEntries(t, shared); n != before {
+		t.Fatalf("entries changed from %d to %d: loose MkdirAll must not tighten an existing dir", before, n)
+	}
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J unavailable: %v (%s)", err, out)
+	}
+	if err := New().MkdirAll(ctx, link, 0o755); err != nil {
+		t.Fatalf("MkdirAll on junction: %v", err)
+	}
+	nested := filepath.Join(t.TempDir(), "created", "nested")
+	if err := New().MkdirAll(ctx, nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(nested); err != nil || !st.IsDir() {
+		t.Fatalf("nested dir not created: %v", err)
+	}
+}
+
+func TestAtomicWriteInheritsParentDACLWhenModeAllowsOthers(t *testing.T) {
+	ctx := context.Background()
+	parent := filepath.Join(t.TempDir(), "parent")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	icacls(t, parent, "/grant", "*S-1-5-18:(OI)(CI)F")
+	shared := filepath.Join(parent, "shared.txt")
+	if err := New().WriteFileAtomic(ctx, shared, []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := aclEntries(t, shared); n <= 1 {
+		t.Fatalf("0644 file entries = %d, want inherited parent DACL with more than 1", n)
+	}
+	private := filepath.Join(parent, "private.txt")
+	if err := New().WriteFileAtomic(ctx, private, []byte("p"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n := aclEntries(t, private); n != 1 {
+		t.Fatalf("0600 file entries = %d, want 1", n)
 	}
 }
