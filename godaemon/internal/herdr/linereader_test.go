@@ -106,6 +106,7 @@ func TestAnOversizeEventEndsTheStreamAfterLargeEventsPass(t *testing.T) {
 }
 
 func TestARelayAnsweringWithAnOversizeLineFailsCleanly(t *testing.T) {
+	skipWindowsLocalRelay(t)
 	sock := fakeServer(t, func(conn net.Conn, req fakeReq) {
 		replyOK(conn, req.ID, map[string]any{"text": strings.Repeat("z", bigFrame)})
 	})

@@ -4,11 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func skipWindowsLocalRelay(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the python3 RemotePy relay connects over AF_UNIX; POSIX-only")
+	}
+}
 
 func localRelay(sock string) *Relay {
 	return NewRelay([]string{"python3", "-u", "-c", RemotePy, sock})
@@ -27,6 +35,7 @@ func echoServer(t *testing.T) string {
 }
 
 func TestOneRelayCarriesManyRequestsInOrder(t *testing.T) {
+	skipWindowsLocalRelay(t)
 	relay := localRelay(echoServer(t))
 	defer relay.Close()
 	for i := 0; i < 20; i++ {
@@ -78,6 +87,7 @@ func TestTheRemoteCommandCarriesTheSocketAndABase64Script(t *testing.T) {
 }
 
 func TestAClientWithARelayAnswersThroughIt(t *testing.T) {
+	skipWindowsLocalRelay(t)
 	client := NewClient("/nonexistent/herdr.sock")
 	client.SetRelay(localRelay(echoServer(t)))
 	defer client.relayClose()
@@ -178,6 +188,7 @@ func TestARelayTimeoutNeverFallsBackToTheSocket(t *testing.T) {
 }
 
 func TestAFailureAfterTheRelayWorkedIsSentWithAnErrorAndNeverFallsBack(t *testing.T) {
+	skipWindowsLocalRelay(t)
 	var hits atomic.Int32
 	sock := fakeServer(t, countingEcho(&hits))
 	relay := localRelay(sock)
@@ -242,6 +253,7 @@ func (c *Client) relayClose() {
 }
 
 func TestAPingCutShortThroughTheRelayNeverRecordsTheLatePong(t *testing.T) {
+	skipWindowsLocalRelay(t)
 	asked := make(chan struct{})
 	release := make(chan struct{})
 	answered := make(chan struct{})

@@ -56,7 +56,7 @@ func TestPipePingAgentListAndSubscribe(t *testing.T) {
 		case "ping":
 			replyOK(conn, req.ID, map[string]any{"version": "0.9.5", "protocol": 22})
 		case "agent.list":
-			replyOK(conn, req.ID, map[string]any{"agents": []map[string]any{{"pane_id": "p1", "workspace_id": "w1", "tab_id": "t1"}}})
+			replyOK(conn, req.ID, map[string]any{"agents": []map[string]any{{"pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent_status": "idle"}}})
 		case "events.subscribe":
 			replyOK(conn, req.ID, map[string]any{"type": "ok"})
 			writeLine(conn, map[string]any{"event": "fixture", "data": map[string]any{}})
