@@ -329,7 +329,7 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 			if _, err := shadowConfigPath(c); err == nil {
 				t.Error("live core accepted shadow config")
 			}
-			if botDir, err := c.rt.RuntimeMeta.BotDir("test"); err != nil || botDir != filepath.Join(dir, "bots", "test") {
+			if botDir, err := c.rt.RuntimeMeta.BotDir("test"); err != nil || !pathsEqual(botDir, filepath.Join(dir, "bots", "test")) {
 				t.Error("incorrect bot directory")
 			}
 			c.closeShadowResources()

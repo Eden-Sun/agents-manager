@@ -355,7 +355,11 @@ func (r Relocator) runningBots(ctx context.Context, projectID string) ([]any, er
 }
 
 func (r Relocator) RewriteDB(ctx context.Context, projectID string, rel core.Relocation) error {
-	prefix := rel.Old + "/"
+	sep := "/"
+	if runtime.GOOS == "windows" && filepath.VolumeName(rel.Old) != "" {
+		sep = string(filepath.Separator)
+	}
+	prefix := rel.Old + sep
 	from := int64(len([]rune(rel.Old))) + 1
 	return r.Store.Write(ctx, func(q db.CoreConn) error {
 		args := []any{rel.New, from, projectID, rel.Old, from, prefix}
