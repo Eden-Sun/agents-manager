@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -113,9 +112,6 @@ func TestAPromptTypedInThePaneOpensOneTurnOnTheLiveRunWithItsEcho(t *testing.T) 
 }
 
 func TestATurnTheCLIStartsByItselfDoesNotBorrowThePreviousPrompt(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	c, _ := l7Core(t)
 	l7Log(t, c, l7Human+l7Wake)
 	c.lcPoll.external.Begin(context.Background(), l7Run(t, c, "r"))
@@ -124,9 +120,6 @@ func TestATurnTheCLIStartsByItselfDoesNotBorrowThePreviousPrompt(t *testing.T) {
 }
 
 func TestARemoteTranscriptPathThatExistsHereSaysNothingAboutWhoTyped(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	c, _ := l7Core(t)
 	path := l7Log(t, c, l7Wake)
 	started := func() bool {
@@ -236,9 +229,6 @@ func TestAnAPIBotHasNoPaneAndGetsNoExternalTurn(t *testing.T) {
 }
 
 func TestOurOwnSettingChangeIsNotMistakenForAPromptTypedInThePane(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	effort := "/effort xhigh"
 	for name, tc := range map[string]struct {
 		screen string

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -62,9 +61,6 @@ func l12PassJudged(t *testing.T, w *l12World, d time.Duration) {
 }
 
 func TestATurnCutShortByTheAPIGetsOneContinuePromptInThePane(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	w := l12CutShort(t)
 	l12Armed(t, w)
 	if err := w.lcErr.nudges.CaptureAfterFallback(context.Background(), "b", "r"); err != nil {
@@ -181,9 +177,6 @@ func l12ResumeTurns(t *testing.T, w *l12World) []string {
 }
 
 func TestARestartThatKilledAToolGetsOneContinuePromptHoweverOftenItIsPoked(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	w := l12Resumed(t)
 	for range 3 {
 		w.lcObs.peers.nudges.Poke("b")

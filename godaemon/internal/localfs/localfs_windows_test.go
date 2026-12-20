@@ -3,6 +3,7 @@ package localfs
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -314,5 +315,39 @@ func TestAtomicWriteInheritsParentDACLWhenModeAllowsOthers(t *testing.T) {
 	}
 	if n := aclEntries(t, private); n != 1 {
 		t.Fatalf("0600 file entries = %d, want 1", n)
+	}
+}
+
+func TestOpenRegularReadsAPlainFileAndRefusesDirHardlinkAndReparse(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "t.jsonl")
+	if err := os.WriteFile(plain, []byte("line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := OpenRegularFile(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(f)
+	_ = f.Close()
+	if err != nil || string(b) != "line\n" {
+		t.Fatalf("read = %q, %v", b, err)
+	}
+	if _, err := OpenRegularFile(dir); err == nil {
+		t.Fatal("OpenRegular on a directory succeeded, want error")
+	}
+	linked := filepath.Join(dir, "linked.jsonl")
+	if err := os.Link(plain, linked); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenRegularFile(plain); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("OpenRegular on hard-linked file err = %v, want ErrPermission", err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, dir).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J unavailable: %v (%s)", err, out)
+	}
+	if _, err := OpenRegularFile(link); err == nil {
+		t.Fatal("OpenRegular on a junction succeeded, want error")
 	}
 }

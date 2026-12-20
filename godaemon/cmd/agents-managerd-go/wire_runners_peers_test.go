@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"runtime"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/queue"
@@ -64,9 +63,6 @@ func s15Delivery(t *testing.T, c *core) string {
 }
 
 func TestRestoreAgyEchoReadsThePaneThroughTheCoresOwnHerdrPort(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	c := shadowCore(t, nil)
 	fake := &s15Herdr{}
 	c.rt.HerdrPort = fake

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"reflect"
-	"runtime"
 	"slices"
 	"testing"
 
@@ -60,9 +59,6 @@ func (h *stopEchoPort) PaneProcessInfo(_ context.Context, fence ports.HostFence,
 }
 
 func TestRestoreAgyEchoUsesTheCorePortsAndOriginalFence(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("transcript reading (OpenRegular) is unsupported_on_windows and not yet ported")
-	}
 	c := shadowCore(t, nil)
 	log := portstest.NewCallLog()
 	commands := portstest.NewFakeHostExecPort(log)
