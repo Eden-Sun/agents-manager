@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/gosafe"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -119,6 +120,7 @@ func check(ctx context.Context) []Program {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer gosafe.Recover("winenv.check")
 			p := Program{Name: spec.Name}
 			if path := Find(spec.Name); path != "" {
 				p.Path = path
