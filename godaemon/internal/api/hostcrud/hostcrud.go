@@ -454,11 +454,11 @@ func (h *Handlers) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) reconnect(w http.ResponseWriter, r *http.Request) {
-	if isWindows {
+	name := r.PathValue("name")
+	if isWindows && name != LocalHost {
 		writeWindowsUnsupported(w, "SSH remote host")
 		return
 	}
-	name := r.PathValue("name")
 	connected, msg, ok := h.env.Hosts.Reconnect(r.Context(), name)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "host", nil)

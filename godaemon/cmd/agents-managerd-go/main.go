@@ -170,7 +170,9 @@ func serve(ctx context.Context, args []string) error {
 			return err
 		}
 		if *live {
-			printWinenvReport(wired.bringUpLocalHerdr(ctx))
+			herdrErr := wired.bringUpLocalHerdr(ctx)
+			wired.syncLocalHerdrAfterBringUp(ctx, herdrErr)
+			printWinenvReport(herdrErr)
 		}
 	}
 	select {

@@ -8,10 +8,18 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/winenv"
 )
 
 var bringUpLocalMu sync.Mutex
+
+func (c *core) syncLocalHerdrAfterBringUp(ctx context.Context, herdrErr string) {
+	if herdrErr != "" || c.hosts.conns == nil || c.hosts.conns.mgr == nil {
+		return
+	}
+	c.hosts.conns.mgr.Reconnect(ctx, hosts.LocalHost)
+}
 
 func (c *core) localHerdrBringUp() func(context.Context) {
 	return func(ctx context.Context) {
