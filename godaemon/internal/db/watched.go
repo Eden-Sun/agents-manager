@@ -241,10 +241,5 @@ func (w *Watched) Close() {
 }
 
 func detachSharedRW(dataDir string) *sql.DB {
-	sharedRW.Lock()
-	defer sharedRW.Unlock()
-	key := dirKey(dataDir)
-	rw := sharedRW.byDir[key]
-	delete(sharedRW.byDir, key)
-	return rw
+	return takeSharedRW(dataDir)
 }

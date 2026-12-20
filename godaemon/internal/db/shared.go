@@ -19,14 +19,25 @@ func dirKey(p string) string {
 var sharedRW struct {
 	sync.Mutex
 	byDir map[string]*sql.DB
+	byRaw map[string]string
+}
+
+func sharedKeyLocked(dataDir string) (string, bool) {
+	if key, ok := sharedRW.byRaw[dataDir]; ok {
+		return key, true
+	}
+	return dirKey(dataDir), false
 }
 
 func SharedRW(dataDir string) (*sql.DB, error) {
 	sharedRW.Lock()
 	defer sharedRW.Unlock()
-	key := dirKey(dataDir)
+	key, known := sharedKeyLocked(dataDir)
 	if w := sharedRW.byDir[key]; w != nil {
 		return w, nil
+	}
+	if known {
+		key = dirKey(dataDir)
 	}
 	w, err := OpenRW(dataDir)
 	if err != nil {
@@ -35,17 +46,30 @@ func SharedRW(dataDir string) (*sql.DB, error) {
 	if sharedRW.byDir == nil {
 		sharedRW.byDir = map[string]*sql.DB{}
 	}
+	if sharedRW.byRaw == nil {
+		sharedRW.byRaw = map[string]string{}
+	}
 	sharedRW.byDir[key] = w
+	sharedRW.byRaw[dataDir] = key
 	return w, nil
 }
 
-func CloseSharedRW(dataDir string) {
+func takeSharedRW(dataDir string) *sql.DB {
 	sharedRW.Lock()
-	key := dirKey(dataDir)
+	defer sharedRW.Unlock()
+	key, _ := sharedKeyLocked(dataDir)
 	w := sharedRW.byDir[key]
 	delete(sharedRW.byDir, key)
-	sharedRW.Unlock()
-	if w != nil {
+	for raw, k := range sharedRW.byRaw {
+		if k == key {
+			delete(sharedRW.byRaw, raw)
+		}
+	}
+	return w
+}
+
+func CloseSharedRW(dataDir string) {
+	if w := takeSharedRW(dataDir); w != nil {
 		_ = w.Close()
 	}
 }
