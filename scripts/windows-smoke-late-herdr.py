@@ -79,7 +79,7 @@ def main():
         shim = (npm / "late-claude.cmd").read_bytes().replace(b"%~dp0", f"{npm}\\".encode())
         (root / "claude.cmd").write_bytes(shim)
     if (npm / "late-claude.ps1").is_file():
-        script, count = re.subn(rb"\$basedir\s*=\s*Split-Path[^\r\n]*", f'$basedir="{npm}"'.encode(), (npm / "late-claude.ps1").read_bytes())
+        script, count = re.subn(rb"\$basedir\s*=\s*Split-Path[^\r\n]*", lambda _: f'$basedir="{npm}"'.encode(), (npm / "late-claude.ps1").read_bytes())
         assert count, "the npm claude.ps1 shim has no $basedir line to relocate"
         (root / "claude.ps1").write_bytes(script)
     os.environ["PATH"] = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep) if d and not same(d, str(source)))
