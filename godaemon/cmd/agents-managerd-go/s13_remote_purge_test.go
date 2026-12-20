@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -114,6 +115,9 @@ UPDATE bots SET deleted_at='2026-12-01T01:00:00Z' WHERE id='shared-bot';
 }
 
 func TestS13EachInstanceSweepsOnlyItsOwnRemoteBotDirectoryAndTrash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("remote purge speaks POSIX shell quoting to SSH hosts; SSH hosts are unsupported on Windows (WP7a)")
+	}
 	f := &s13RemoteFS{FakeHostExecPort: portstest.NewFakeHostExecPort(portstest.NewCallLog()), dirs: map[string]string{}}
 	first, firstFence := s13Core(t, f)
 	second, secondFence := s13Core(t, f)

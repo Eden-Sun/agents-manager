@@ -109,7 +109,7 @@ func TestLiveCoreRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.shutdown(nil)
-	if c.api.runtime.Attach.DataDir() != dir || c.rt.RuntimeMeta.DataDir() != dir || c.configPath() != cfg {
+	if !pathsEqual(c.api.runtime.Attach.DataDir(), dir) || !pathsEqual(c.rt.RuntimeMeta.DataDir(), dir) || !pathsEqual(c.configPath(), cfg) {
 		t.Fatal("live config and data directory mixed up")
 	}
 	if err := c.hosts.cfg.Update(context.Background(), func(cfg *config.Config) error { cfg.Server.Listen = "127.0.0.1:45680"; return nil }); err != nil {
@@ -323,7 +323,7 @@ func TestLiveCorePreservesFilesOnClose(t *testing.T) {
 				defer root.Close()
 				c.shadowRoot, c.shadowWork, c.shadowDir = dir, ".agm-core-user", root
 			}
-			if c.lcRun.run.Base.DataDir != dir || c.rt.RuntimeMeta.DataDir() != dir || deps.Current().DataDir != dir {
+			if !pathsEqual(c.lcRun.run.Base.DataDir, dir) || !pathsEqual(c.rt.RuntimeMeta.DataDir(), dir) || !pathsEqual(deps.Current().DataDir, dir) {
 				t.Error("incorrect live data root")
 			}
 			if _, err := shadowConfigPath(c); err == nil {

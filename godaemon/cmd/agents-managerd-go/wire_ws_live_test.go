@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -210,6 +211,9 @@ func TestLiveWSClientsReadStateAndReceiveOrderedEventsAndReplay(t *testing.T) {
 }
 
 func TestLiveWSDisconnectsBothClientsWhenTheSessionChanges(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("renaming an open SQLite file (session-change simulation) is not possible on Windows")
+	}
 	cases := []struct {
 		name       string
 		invalidate func(*testing.T, *livePushTest)

@@ -85,7 +85,7 @@ func TestCoreValidatesInShadowMode(t *testing.T) {
 	if !c.rt.DBContext.IsShadow() || c.rt.Mode != ports.ModeReplay {
 		t.Fatalf("core must sit on the shadow pool in replay mode, got shadow=%v mode=%s", c.rt.DBContext.IsShadow(), c.rt.Mode)
 	}
-	if got := c.rt.RuntimeMeta.DataDir(); got != filepath.Dir(c.opts.shadowDB) || got == c.opts.dataDir {
+	if got := c.rt.RuntimeMeta.DataDir(); !pathsEqual(got, filepath.Dir(c.opts.shadowDB)) || pathsEqual(got, c.opts.dataDir) {
 		t.Fatalf("shadow data dir must be the shadow db's directory, got %s", got)
 	}
 	rt := reflect.ValueOf(c.rt)
