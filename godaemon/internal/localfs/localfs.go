@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -15,10 +14,7 @@ import (
 
 const createAttempts = 16
 
-var (
-	seq         atomic.Uint64
-	currentGOOS = runtime.GOOS
-)
+var seq atomic.Uint64
 
 type FS struct{}
 
@@ -83,7 +79,11 @@ func (*FS) Canonicalize(ctx context.Context, path string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", &fs.PathError{Op: "canonicalize", Path: path, Err: fs.ErrInvalid}
 	}
-	return filepath.EvalSymlinks(path)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	return stripVerbatimPath(resolved), nil
 }
 
 func (*FS) Readlink(ctx context.Context, path string) (string, error) {
@@ -104,10 +104,7 @@ func (*FS) MkdirAll(ctx context.Context, path string, perm fs.FileMode) error {
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
-	if currentGOOS == "windows" {
-		return ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: directory creation for atomic private writes needs an owner-only DACL")
-	}
-	return os.MkdirAll(path, perm.Perm())
+	return mkdirAllPlatform(path, perm.Perm())
 }
 
 func (*FS) Rename(ctx context.Context, oldPath, newPath string) error {
@@ -136,67 +133,5 @@ func writeFileAtomic(ctx context.Context, path string, data []byte, mode fs.File
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
-	if currentGOOS == "windows" {
-		return ports.NewPortError(ports.PortUnavailable, "unsupported_on_windows: atomic private write needs an owner-only DACL and replace retry")
-	}
-	dir := filepath.Dir(path)
-	tmp, f, err := createTemp(dir, filepath.Base(path))
-	if err != nil {
-		return err
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Chmod(mode.Perm()); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if beforeRename != nil {
-		if err := beforeRename(); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	committed = true
-	syncDir(dir)
-	return nil
-}
-
-func createTemp(dir, name string) (string, *os.File, error) {
-	for range createAttempts {
-		tmp := filepath.Join(dir, fmt.Sprintf(".%s.am-tmp.%d.%d", name, os.Getpid(), seq.Add(1)))
-		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			return tmp, f, nil
-		}
-		if !os.IsExist(err) {
-			return "", nil, err
-		}
-	}
-	return "", nil, &fs.PathError{Op: "createtemp", Path: dir, Err: fs.ErrExist}
-}
-
-func syncDir(dir string) {
-	d, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	_ = d.Sync()
-	_ = d.Close()
+	return writeAtomicPlatform(ctx, path, data, mode, beforeRename)
 }

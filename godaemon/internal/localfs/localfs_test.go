@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
@@ -102,22 +101,6 @@ func TestAtomicWriteSkipsOneCollisionAndLeavesNoTemp(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, decoyName("y", next))); string(b) != "keep" {
 		t.Fatalf("decoy changed: %q", b)
-	}
-}
-
-func TestAtomicWriteRefusedOnWindowsBeforeTouchingDisk(t *testing.T) {
-	prev := currentGOOS
-	currentGOOS = "windows"
-	t.Cleanup(func() { currentGOOS = prev })
-	dir := t.TempDir()
-	err := New().WriteFileAtomic(context.Background(), filepath.Join(dir, "p"), []byte("secret"), 0o600)
-	var pe *ports.PortError
-	if !errors.As(err, &pe) || pe.Kind != ports.PortUnavailable || !strings.Contains(err.Error(), "unsupported_on_windows") {
-		t.Fatalf("err = %v, want unsupported_on_windows", err)
-	}
-	entries, _ := os.ReadDir(dir)
-	if len(entries) != 0 {
-		t.Fatalf("refused write still left files: %d", len(entries))
 	}
 }
 
