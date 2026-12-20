@@ -170,7 +170,7 @@ func serve(ctx context.Context, args []string) error {
 			return err
 		}
 		if *live {
-			printWinenvReport()
+			printWinenvReport(wired.bringUpLocalHerdr(ctx))
 		}
 	}
 	select {

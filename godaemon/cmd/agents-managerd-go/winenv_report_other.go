@@ -2,4 +2,4 @@
 
 package main
 
-func printWinenvReport() {}
+func printWinenvReport(string) {}

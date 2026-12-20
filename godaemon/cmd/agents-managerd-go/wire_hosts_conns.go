@@ -158,6 +158,7 @@ type hostConns struct {
 }
 
 func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector hostloops.Detector, session string) (*hostConns, error) {
+	c.herdrSess = session
 	peers := &hostConnPeers{}
 	adapter := hostConnHooks{p: peers, c: c}
 	hooks, err := hostloops.NewHooks(adapter, adapter)
@@ -167,6 +168,7 @@ func wireHostConns(c *core, auth *hostauth.Manager, cache *tools.Cache, detector
 	m, err := mgr.New(mgr.Config{
 		Auth: auth, Exec: c.rt.HostExec, SSH: c.outbound.ssh, Local: c.defaultHerdrClient(session),
 		Slug: c.rt.RuntimeMeta.Instance(), HasSlug: c.rt.RuntimeMeta.Isolated(), Hooks: hooks,
+		BringUpLocal: c.localHerdrBringUp(),
 	})
 	if err != nil {
 		return nil, err

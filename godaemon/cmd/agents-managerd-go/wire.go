@@ -78,6 +78,7 @@ type core struct {
 	shadowDir  *os.Root
 	shadowWork string
 	instance   string
+	herdrSess  string
 
 	supDomain
 	projDomain
