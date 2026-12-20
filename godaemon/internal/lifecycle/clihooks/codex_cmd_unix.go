@@ -4,7 +4,6 @@ package clihooks
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexhook"
@@ -21,7 +20,7 @@ func localGuardCommand(dataDir string) string {
 
 func (c Codex) writeLocalDispatcher(ctx context.Context) error {
 	if err := WriteAtomic(ctx, c.FS, filepath.Join(c.DataDir, CodexHookSH), LocalDispatchSH(c.DataDir, c.Instance), 0o700); err != nil {
-		return errors.New("writing local codex dispatcher: " + err.Error())
+		return err
 	}
 	return nil
 }

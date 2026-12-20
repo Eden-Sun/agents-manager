@@ -4,6 +4,7 @@ package clihooks
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/codexhook"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports/portstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
 
@@ -382,5 +384,22 @@ func TestObserveLocalRecordsTheGuardStatusForHealth(t *testing.T) {
 	e.c.ObserveLocal(e.ctx, e.home)
 	if GuardSeen()[[2]string{"local", e.home}] != "not_installed" {
 		t.Fatal(GuardSeen())
+	}
+}
+
+func TestLocalDispatcherWriteErrorShapes(t *testing.T) {
+	sentinel := errors.New("disk full sentinel")
+	setup := func() Codex {
+		fs := portstest.NewFakeLocalFS(&portstest.CallLog{})
+		fs.Fail("write_file_atomic", filepath.Join("/data", CodexHookSH), sentinel)
+		return Codex{FS: fs, DataDir: "/data"}
+	}
+	ctx := context.Background()
+	if err := setup().InstallAndTrustLocal(ctx, "/codex-home", codexhook.PolicyNone); !errors.Is(err, sentinel) || err.Error() != sentinel.Error() {
+		t.Fatalf("InstallAndTrustLocal error = %v, want raw %v", err, sentinel)
+	}
+	_, err := setup().InstallLocal(ctx, "/codex-home")
+	if !errors.Is(err, sentinel) || err.Error() != "writing local codex dispatcher: "+sentinel.Error() {
+		t.Fatalf("InstallLocal error = %v, want wrapped text keeping the chain", err)
 	}
 }

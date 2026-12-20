@@ -3,6 +3,7 @@ package clihooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -201,7 +202,7 @@ func (c Codex) InstallLocal(ctx context.Context, codexHome string) (bool, error)
 		return false, err
 	}
 	if err := c.writeLocalDispatcher(ctx); err != nil {
-		return false, err
+		return false, fmt.Errorf("writing local codex dispatcher: %w", err)
 	}
 	command := LocalStopCommand(c.DataDir)
 	status, err := c.StopHookStatus(ctx, codexHome, command)

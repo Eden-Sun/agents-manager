@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"sync/atomic"
 	"syscall"
@@ -108,7 +109,8 @@ func launch(ctx context.Context) error {
 
 func serveWithRecover(ctx context.Context) (err error) {
 	defer func() {
-		if recover() != nil {
+		if r := recover(); r != nil {
+			fmt.Fprintf(os.Stderr, "panic: %v\n%s\n", r, debug.Stack())
 			err = errors.New("internal error, see above")
 		}
 	}()
