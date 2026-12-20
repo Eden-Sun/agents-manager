@@ -17,7 +17,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
-	"github.com/Eden-Sun/agents-manager/godaemon/internal/localfs"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/projection"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/server"
 )
@@ -56,20 +55,11 @@ func liveRoot(dir string, cfg config.Config) (string, error) {
 	return root, nil
 }
 
-func pathsEqual(a, b string) bool {
-	if strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) {
-		return true
-	}
-	sa, errA := os.Stat(a)
-	sb, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(sa, sb)
-}
-
 func newLiveCore(opts options) (*core, error) {
 	if opts.dataDir == "" {
 		return nil, errors.New("empty live config directory")
 	}
-	if err := os.MkdirAll(opts.dataDir, 0o755); err != nil {
+	if err := ensureLiveDataDir(opts.dataDir); err != nil {
 		return nil, err
 	}
 	dir, err := filepath.EvalSymlinks(opts.dataDir)
@@ -80,15 +70,9 @@ func newLiveCore(opts options) (*core, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfgInfo, err := os.Stat(config.PathIn(opts.dataDir))
-	fresh := errors.Is(err, fs.ErrNotExist)
-	if err != nil && !fresh {
+	cfgInfo, fresh, err := liveConfigInfo(opts.dataDir)
+	if err != nil {
 		return nil, err
-	}
-	if fresh {
-		if err := config.CreateDefaultIfMissing(context.Background(), config.PathIn(opts.dataDir), localfs.New()); err != nil {
-			return nil, err
-		}
 	}
 	cfg, err := config.Load(opts.dataDir)
 	if err != nil {
