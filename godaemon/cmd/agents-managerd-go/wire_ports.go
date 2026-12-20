@@ -501,7 +501,7 @@ func (c *core) wireHostPorts() {
 }
 
 func (c *core) liveHerdrSocket(ctx context.Context, socket string) (*herdr.Client, error) {
-	if _, err := c.rt.LocalFS.Stat(ctx, socket); err != nil {
+	if !herdr.SocketPresent(ctx, c.rt.LocalFS, socket) {
 		return nil, upstreamText("herdr socket `" + socket + "` 不在了")
 	}
 	return newHerdrClient(socket), nil

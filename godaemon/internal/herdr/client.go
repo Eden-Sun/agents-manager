@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,13 +173,6 @@ func NewClient(socket string) *Client {
 	return &Client{socket: socket, handshake: SubscribeHandshakeTimeout}
 }
 
-func SessionSocket(home, session string) string {
-	if session == "default" {
-		return filepath.Join(home, ".config", "herdr", "herdr.sock")
-	}
-	return filepath.Join(home, ".config", "herdr", "sessions", session, "herdr.sock")
-}
-
 func (c *Client) Socket() string {
 	return c.socket
 }
@@ -252,7 +244,7 @@ func (c *Client) exchange(ctx context.Context, line []byte, method string, timeo
 	if remaining <= 0 {
 		return "", timedOut(method, timeout)
 	}
-	conn, err := (&net.Dialer{Timeout: remaining}).DialContext(ctx, "unix", c.socket)
+	conn, err := dialHerdr(ctx, c.socket, deadline)
 	if err != nil {
 		if isTimeout(err) {
 			return "", timedOut(method, timeout)
