@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,7 +70,7 @@ func (c *Client) Subscribe(subscriptions []map[string]any) (*Subscription, error
 		return nil, err
 	}
 	deadline := time.Now().Add(c.handshake)
-	conn, err := (&net.Dialer{Deadline: deadline}).Dial("unix", c.socket)
+	conn, err := dialHerdr(context.Background(), c.socket, deadline)
 	if err != nil {
 		if isTimeout(err) {
 			return nil, c.handshakeErr(err)
