@@ -13,8 +13,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/tools"
 )
 
-const shimPathScrub = ` export PATH="$(printf %s "$PATH" | tr ':' '\n' | grep -v '/bots/[^/]*/bin$' | tr '\n' ':' | sed 's/:$//')"; export PATH=`
-
 type LaunchEffects struct {
 	Store           *db.CoreStore
 	ResumeMenu      func(ctx context.Context, kind, runID string, reported herdr.AgentStatus, expected *ports.HostFence) herdr.AgentStatus
@@ -49,7 +47,7 @@ func (LaunchEffects) ApplyGrokStartupEffort(context.Context, db.Bot, string, str
 }
 
 func (LaunchEffects) ShimExportLine(quotedDir string) string {
-	return shimPathScrub + quotedDir + ":\"$PATH\"\n"
+	return shimExportLine(quotedDir)
 }
 
 func (LaunchEffects) CodexVersionProbe() string {

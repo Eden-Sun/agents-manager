@@ -50,10 +50,15 @@ def recheck(token):
 
 def diagnose_pane_path(token):
     pane = ok("POST", "/api/hosts/local/shells", {"cwd": str(pathlib.Path.home())}, token)["pane_id"]
+    ok("GET", "/api/hosts/local/shells", token=token)
     url = f"/api/hosts/local/shells/{pane}"
     ok("POST", f"{url}/text", {"text": "Get-Command claude | Format-List Source; $env:Path"}, token)
-    smoke["wait"]("the pane path report", lambda: "Source" in json.dumps(ok("GET", f"{url}/terminal", token=token)), 20)
-    print("pane:", ok("GET", f"{url}/terminal", token=token).get("text", "")[-2500:], flush=True)
+
+    def report():
+        status, text = smoke["request"]("GET", f"{url}/terminal", token=token)
+        return status == 200 and "Source" in text and text
+
+    print("pane:", json.loads(smoke["wait"]("the pane path report", report, 20)).get("text", "")[-2500:], flush=True)
     ok("DELETE", f"{url}?confirm=true", token=token)
 
 
