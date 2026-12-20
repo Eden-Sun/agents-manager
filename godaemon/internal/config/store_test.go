@@ -67,16 +67,13 @@ func TestUpdateEditsOwnedValueAndKeepsCommentsAndUnownedSections(t *testing.T) {
 }
 
 func TestAMissingConfigIsCreatedInPlaceOnFirstLaunchLikeRust(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX file-mode assertion; Windows uses DACLs, not mode bits")
-	}
 	path := scratch(t, "")
 	s := openStore(t, path)
 	info, err := os.Lstat(path)
 	if err != nil {
 		t.Fatalf("a missing config must be written on open: %v", err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != 0o600 {
+	if info.Mode()&os.ModeSymlink != 0 || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("mode = %v", info.Mode())
 	}
 	created, _ := os.ReadFile(path)
@@ -303,7 +300,9 @@ func fakeHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	if runtime.GOOS == "windows" {
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	}
 	live := liveDir(home)
 	if err := os.MkdirAll(live, 0o700); err != nil {
 		t.Fatal(err)

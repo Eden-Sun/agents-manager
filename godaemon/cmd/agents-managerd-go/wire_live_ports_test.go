@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -37,7 +38,9 @@ func assemblyHome(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	t.Setenv("HOME", home)
-	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	if runtime.GOOS == "windows" {
+		t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	}
 }
 
 func TestLiveAssemblyHasNoReplayPorts(t *testing.T) {

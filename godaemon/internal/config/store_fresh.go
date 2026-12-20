@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"log/slog"
+	"runtime"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 )
@@ -13,13 +14,21 @@ func (s *Store) Fresh(ctx context.Context) (Config, error) {
 	}
 	defer s.unlock()
 	if ctx.Err() == nil {
-		s.refreshHotLocked(ctx)
+		path := s.link
+		if runtime.GOOS == "windows" && !s.live {
+			var err error
+			path, err = s.target()
+			if err != nil {
+				return Config{}, err
+			}
+		}
+		s.refreshHotLocked(ctx, path)
 	}
 	return s.fresh()
 }
 
-func (s *Store) refreshHotLocked(ctx context.Context) {
-	raw, parsed := s.disk.reload(ctx, s.fs, s.link)
+func (s *Store) refreshHotLocked(ctx context.Context, path string) {
+	raw, parsed := s.disk.reload(ctx, s.fs, path)
 	if parsed == nil {
 		return
 	}

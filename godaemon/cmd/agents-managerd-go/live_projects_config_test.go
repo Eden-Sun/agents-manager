@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -22,15 +23,17 @@ func TestLiveConfigStoreIsTheDataDirFileAndProjectCreationKeepsItsComments(t *te
 	if err != nil {
 		t.Fatalf("create project: %v", err)
 	}
+	if runtime.GOOS == "windows" {
+		project, err = filepath.EvalSymlinks(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw, err := os.ReadFile(want)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := filepath.EvalSymlinks(project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, keep := range []string{"# 我的設定", "# 手改的", "p-live", stored} {
+	for _, keep := range []string{"# 我的設定", "# 手改的", "p-live", project} {
 		if !strings.Contains(string(raw), keep) {
 			t.Fatalf("%q missing from the written config:\n%s", keep, raw)
 		}

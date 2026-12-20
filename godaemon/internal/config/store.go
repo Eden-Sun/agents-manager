@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
@@ -386,6 +387,11 @@ func unresolvableSymlinkError(path string) error {
 }
 
 func (s *Store) readDisk(ctx context.Context) ([]byte, error) {
+	if runtime.GOOS == "windows" && !s.live {
+		if _, err := shadowTarget(s.path); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := s.fs.Stat(ctx, s.path); err != nil {
 		if unresolvableSymlink(ctx, s.fs, s.path) {
 			return nil, unresolvableSymlinkError(s.link)

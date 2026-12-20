@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -177,14 +176,14 @@ func (f *flipOnWriteFS) flip() {
 }
 
 func (f *flipOnWriteFS) WriteFileAtomic(ctx context.Context, p string, data []byte, mode fs.FileMode) error {
-	if p == f.path {
+	if samePathForTest(p, f.path) {
 		f.flip()
 	}
 	return f.LocalFS.WriteFileAtomic(ctx, p, data, mode)
 }
 
 func (f *flipOnWriteFS) WriteFileAtomicChecked(ctx context.Context, p string, data []byte, mode fs.FileMode, beforeRename func() error) error {
-	if p == f.path {
+	if samePathForTest(p, f.path) {
 		f.flip()
 	}
 	return f.LocalFS.WriteFileAtomicChecked(ctx, p, data, mode, beforeRename)
@@ -193,12 +192,8 @@ func (f *flipOnWriteFS) WriteFileAtomicChecked(ctx context.Context, p string, da
 func TestUndoRestoreDoesNotOverwriteAUserEditThatLandsDuringTheWrite(t *testing.T) {
 	path := scratch(t, seedText)
 	flipped := []byte("user = 'edit'\n")
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fs := &flipOnWriteFS{LocalFS: localfs.New(), path: resolved, flipped: flipped}
-	s, err := config.OpenShadowStore(context.Background(), resolved, fs)
+	fs := &flipOnWriteFS{LocalFS: localfs.New(), path: path, flipped: flipped}
+	s, err := config.OpenShadowStore(context.Background(), path, fs)
 	if err != nil {
 		t.Fatal(err)
 	}

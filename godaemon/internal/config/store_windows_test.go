@@ -66,7 +66,7 @@ func TestWindowsShortNamesOfTheLiveConfigAreRefused(t *testing.T) {
 	shortFile := shortPathName(t, file)
 	shortDir := shortPathName(t, live)
 	if strings.EqualFold(filepath.Base(shortFile), "config.toml") && strings.EqualFold(filepath.Base(shortDir), "agents-manager") {
-		t.Skip("8.3 short-name generation is disabled on the volume holding the test temp dir, so no short alias of the live config exists")
+		t.Log("the volume did not generate distinct 8.3 aliases, checking the returned paths")
 	}
 	wantLivePathRefused(t, "short file name", shortFile)
 	wantLivePathRefused(t, "short dir name", filepath.Join(shortDir, "config.toml"))
@@ -94,6 +94,12 @@ func TestWindowsShadowStoreRefusesToWriteOnceItsJunctionIsRepointedAtTheLiveDir(
 		t.Fatal(err)
 	}
 	makeJunction(t, link, live)
+	if _, err := s.Fresh(t.Context()); !errors.Is(err, config.ErrLivePath) {
+		t.Fatalf("refresh after junction moved: got %v, want ErrLivePath", err)
+	}
+	if err := s.Undo(t.Context(), config.Change{Written: before}); !errors.Is(err, config.ErrLivePath) {
+		t.Fatalf("undo after junction moved: got %v, want ErrLivePath", err)
+	}
 	if err := s.Update(context.Background(), setHerdr("repointed")); !errors.Is(err, config.ErrLivePath) {
 		t.Fatalf("want ErrLivePath after the junction moved to the live dir, got %v", err)
 	}
@@ -103,5 +109,42 @@ func TestWindowsShadowStoreRefusesToWriteOnceItsJunctionIsRepointedAtTheLiveDir(
 	}
 	if !bytes.Equal(before, after) {
 		t.Fatalf("live config changed:\n%s", after)
+	}
+}
+
+func TestWindowsShadowStoreCannotCreateMissingLiveConfigThroughJunction(t *testing.T) {
+	home := fakeHome(t)
+	dir := liveDir(home)
+	file := filepath.Join(dir, "config.toml")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "junction")
+	makeJunction(t, link, dir)
+	wantLivePathRefused(t, "missing via junction", filepath.Join(link, "CONFIG.TOML"))
+	wantLivePathRefused(t, "missing via short parent", filepath.Join(shortPathName(t, dir), "config.toml"))
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("shadow open created live config or stat failed: %v", err)
+	}
+}
+
+func TestWindowsShadowStoreRechecksFileIdentityAtCommit(t *testing.T) {
+	home := fakeHome(t)
+	live := filepath.Join(liveDir(home), "config.toml")
+	path := scratch(t, seedText)
+	s := openStore(t, path)
+	s.SetBeforeCommitForTest(func() {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(live, path); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := s.Update(t.Context(), setHerdr("changed")); !errors.Is(err, config.ErrLivePath) {
+		t.Fatalf("commit after file replacement: got %v, want ErrLivePath", err)
+	}
+	if string(mustRead(t, live)) != seedText || !samePathForTest(path, live) {
+		t.Fatal("the live file or its hard link changed")
 	}
 }

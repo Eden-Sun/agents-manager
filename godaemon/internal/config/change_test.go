@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -147,13 +147,12 @@ func TestHooksAuditExternalChangeAndWrite(t *testing.T) {
 }
 
 func samePathForTest(a, b string) bool {
-	if ra, err := filepath.EvalSymlinks(a); err == nil {
-		a = ra
+	if runtime.GOOS != "windows" {
+		return a == b
 	}
-	if rb, err := filepath.EvalSymlinks(b); err == nil {
-		b = rb
-	}
-	return strings.EqualFold(a, b)
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }
 
 func mustRead(t *testing.T, path string) []byte {

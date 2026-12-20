@@ -14,9 +14,6 @@ import (
 )
 
 func TestLiveStoreWritesTheLiveConfigKeepingCommentsAndManualEdits(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX layout and file modes: live config is %APPDATA%/agents-manager/config.toml on Windows")
-	}
 	home := fakeHome(t)
 	live := filepath.Join(liveDir(home), "config.toml")
 	if err := os.MkdirAll(filepath.Dir(live), 0o700); err != nil {
@@ -44,7 +41,7 @@ func TestLiveStoreWritesTheLiveConfigKeepingCommentsAndManualEdits(t *testing.T)
 			t.Fatalf("%q lost from the live config:\n%s", want, raw)
 		}
 	}
-	if info, err := os.Stat(live); err != nil || info.Mode().Perm() != 0o640 {
+	if info, err := os.Stat(live); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o640) {
 		t.Fatalf("the file mode must survive the rewrite: %v %v", info, err)
 	}
 }
