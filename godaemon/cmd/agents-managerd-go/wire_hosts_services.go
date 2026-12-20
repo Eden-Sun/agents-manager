@@ -90,11 +90,11 @@ func wireHostServices(c *core) error {
 	}
 	w.github = gh
 	hostgh.Configure(hostgh.Runtime{GitHub: gh, Shutdown: c.lifetime()})
-	hostcrud.Bind(hostcrud.Env{
+	hostcrud.Bind(c.withLocalHerdrRecheck(hostcrud.Env{
 		Store: c.hosts.cfg, Hosts: c.hosts.conns.mgr,
 		LiveProjects: hostcrud.DBLiveProjects(c.conn), BotsNeedingCleanup: hostcrud.DBBotsNeedingCleanup(c.conn, hostEvents{c}.IsSharedHost),
 		Emit: c.hostEmit, EmitDaemonStatus: c.emitDaemonStatus,
-	}.WithBaseline(w.baseline))
+	}.WithBaseline(w.baseline)))
 
 	rt := c.hosts.cclass
 	rt.Shells = cclass.ShellService{Service: w.shells}

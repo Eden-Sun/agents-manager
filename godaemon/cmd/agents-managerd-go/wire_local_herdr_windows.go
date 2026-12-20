@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/hostcrud"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/hosts"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/winenv"
@@ -82,4 +83,22 @@ func (c *core) bringUpLocalHerdr(ctx context.Context) string {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+func (c *core) withLocalHerdrRecheck(e hostcrud.Env) hostcrud.Env {
+	refresh := e.RefreshTools
+	if refresh == nil {
+		return e
+	}
+	e.RefreshTools = func(ctx context.Context, host string) (map[string]any, error) {
+		if host == hosts.LocalHost && c.hosts.conns != nil && c.hosts.conns.mgr != nil {
+			if st, ok := c.hosts.conns.mgr.StatusOf(hosts.LocalHost); !ok || !st.Connected {
+				if up, _, _ := c.hosts.conns.mgr.Reconnect(ctx, hosts.LocalHost); up {
+					c.refreshHerdrVersion(ctx, hosts.LocalHost)
+				}
+			}
+		}
+		return refresh(ctx, host)
+	}
+	return e
 }

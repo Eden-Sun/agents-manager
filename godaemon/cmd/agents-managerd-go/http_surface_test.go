@@ -103,10 +103,6 @@ func windowsLiveSurface(t *testing.T, lines []string) []string {
 		"POST /api/hosts/zr-missing-host/cli-update":   "CLI update",
 		"POST /api/hosts/zr-missing-host/herdr-update": "herdr update",
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
 	var rows []string
 	bodies := map[string]string{}
 	used := map[string]bool{}
@@ -122,9 +118,6 @@ func windowsLiveSurface(t *testing.T, lines []string) []string {
 		if feature, ok := unsupported[key]; ok {
 			status = http.StatusUnprocessableEntity
 			payload = fmt.Sprintf(`{"error":"unsupported_on_windows","feature":%q,"reason":"unsupported_on_windows"}`, feature)
-		} else if key == "GET /api/fs/dirs" {
-			status = http.StatusBadRequest
-			payload = fmt.Sprintf(`{"error":"bad_request","message":%q}`, home+": directory path is not absolute")
 		}
 		if status != 0 {
 			response := "application/json " + strconv.Quote(payload)

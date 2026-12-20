@@ -71,6 +71,7 @@ class Daemon:
             return request("GET", "/api/healthz", timeout=5)[0] == 200
 
         wait("/api/healthz", healthy)
+        wait("the startup list", lambda: "Windows 啟動檢查" in self.text())
 
     def stop(self):
         self.proc.send_signal(signal.CTRL_BREAK_EVENT)
