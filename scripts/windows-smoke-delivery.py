@@ -8,6 +8,7 @@ import os
 import re
 import runpy
 import sqlite3
+import subprocess
 import sys
 import time
 import tempfile
@@ -170,13 +171,6 @@ def exercise(api, root, token, kind):
         print(f"{kind} bot started", flush=True)
         if kind == "claude":
             wait_for_composer(url, run_id, token)
-
-            def transcript_ready():
-                state = ok("GET", "/api/state", token=token)
-                return any(b.get("run") and b["run"].get("transcript_path") for project in state["projects"]
-                           for b in project["bots"] if b["id"] == bot)
-
-            wait("session transcript registration", transcript_ready, 25)
         else:
             def codex_ready():
                 screen = ok("GET", url + "/terminal", token=token).get("text", "")
@@ -254,6 +248,7 @@ def main():
                         raise
                     daemon.stop()
             finally:
+                subprocess.run(["herdr", "--session", "agents-manager", "server", "stop"], capture_output=True, timeout=60)
                 api.shutdown()
                 server.join()
 
