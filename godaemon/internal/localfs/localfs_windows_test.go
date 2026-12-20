@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func icacls(t *testing.T, path string, args ...string) string {
@@ -349,5 +351,23 @@ func TestOpenRegularReadsAPlainFileAndRefusesDirHardlinkAndReparse(t *testing.T)
 	}
 	if _, err := OpenRegularFile(link); err == nil {
 		t.Fatal("OpenRegular on a junction succeeded, want error")
+	}
+}
+
+func TestAtomicWriteRespectsReaderDenyingDelete(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "held.txt")
+	if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := openWinInherit(path, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.OPEN_EXISTING)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	if err := New().WriteFileAtomic(t.Context(), path, []byte("replacement"), 0o600); err == nil {
+		t.Fatal("replaced a file whose reader denied delete sharing")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "original" {
+		t.Fatalf("original file after refused replacement = %q, %v", got, err)
 	}
 }

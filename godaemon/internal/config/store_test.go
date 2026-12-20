@@ -20,7 +20,15 @@ const seedText = "# mine\n[server]\nlisten = '127.0.0.1:9' # keep\n\n[claude_api
 
 func scratch(t *testing.T, body string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.toml")
+	dir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		var err error
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(dir, "config.toml")
 	if body != "" {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
