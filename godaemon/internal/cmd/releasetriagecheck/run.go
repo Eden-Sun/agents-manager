@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/cli"
 )
 
@@ -30,11 +31,11 @@ func DefaultDeps() Deps {
 		DBPath: func() (string, error) {
 			dir := os.Getenv("AM_DATA_DIR")
 			if dir == "" {
-				home, err := os.UserHomeDir()
+				resolved, err := appdir.Dir()
 				if err != nil {
 					return "", err
 				}
-				dir = filepath.Join(home, ".config", "agents-manager")
+				dir = resolved
 			}
 			return filepath.Join(dir, "agents-manager.sqlite3"), nil
 		},

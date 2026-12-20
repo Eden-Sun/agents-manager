@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -167,7 +168,7 @@ func (c *core) openShadowAPI() error {
 
 func formalDataDirs(liveDataDir string) []string {
 	dirs := []string{liveDataDir}
-	def := filepath.Join(formalHomeDir(), ".config", "agents-manager")
+	def := appdir.DefaultDir()
 	if def != liveDataDir {
 		dirs = append(dirs, def)
 	}

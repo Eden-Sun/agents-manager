@@ -58,6 +58,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 		return fatalStatus(err)
 	}
 	dir := filepath.Dir(cfgPath)
+	if err := ensureDataDirPlatform(dir); err != nil {
+		return fatalStatus(err)
+	}
 	err = serve(ctx, []string{"--live", "--data-dir", dir})
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return fatalStatus(fmt.Errorf("資料目錄 %s 已經有一顆 daemon 佔著（%v）。同一個資料目錄只能有一顆 daemon：要隔離測試請把 --config 指到另一個目錄，資料目錄會跟著設定檔走。", dir, err))

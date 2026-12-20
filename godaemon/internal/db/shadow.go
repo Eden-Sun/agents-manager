@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/appdir"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schemaguard"
 
 	"modernc.org/sqlite"
@@ -183,8 +184,8 @@ func defaultDataDirs() []string {
 	if d := os.Getenv("AM_DATA_DIR"); d != "" {
 		raw = append(raw, d)
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		raw = append(raw, filepath.Join(home, ".config", "agents-manager"))
+	if dir, err := appdir.Dir(); err == nil {
+		raw = append(raw, dir)
 	}
 	out := make([]string, 0, len(raw))
 	for _, d := range raw {
