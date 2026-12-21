@@ -284,7 +284,7 @@ func TestThePersonaBodyDropsTheHumanPreamble(t *testing.T) {
 }
 
 func TestCandidatesStayAliasesSoAModelReleaseCannotStrandTheSupervisor(t *testing.T) {
-	for in, want := range map[string]string{"fable": "fable", "sonnet": "sonnet", "bogus": "fable", "opus": "claude-opus-5-5"} {
+	for in, want := range map[string]string{"fable": "fable", "sonnet": "sonnet", "bogus": "fable", "opus": "opus"} {
 		if got := ModelArg(in); got != want {
 			t.Fatalf("ModelArg(%q) = %q, want %q", in, got, want)
 		}

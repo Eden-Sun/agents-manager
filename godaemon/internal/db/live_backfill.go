@@ -30,7 +30,6 @@ func backfillLive(ctx context.Context, conn *sql.DB) error {
 		"UPDATE messages SET keep_warm=1 WHERE keep_warm=0 AND turn_id IN (SELECT t.id FROM turns t WHERE " + KeepWarmCridSQL("t.client_request_id") + ")",
 		`UPDATE bots SET model=CASE model WHEN 'gpt-5.6-luna' THEN 'gpt-6-luna' ELSE 'gpt-6-sol' END
 		  WHERE kind='codex' AND model IN ('gpt-5.6-sol','gpt-5.6-terra','gpt-5.6-luna')`,
-		"UPDATE bots SET model='claude-opus-5-5' WHERE kind='claude' AND model='opus'",
 		`UPDATE turns SET delivery_verified=1 WHERE delivery_verified=0 AND status='completed'
 		  AND native_turn_id IS NOT NULL AND source_event_id IS NOT NULL`,
 		`UPDATE supervisor_incidents SET kind='role_unavailable'

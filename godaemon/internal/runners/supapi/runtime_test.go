@@ -364,7 +364,7 @@ func TestAnExpiredCooldownClearsTheBudgetAndAStoppedManagerIsSwitchedOnRecordOnl
 	if !ok || err != nil {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	if len(p.recorded) != 1 || p.recorded[0] != bot+"|claude-opus-5-5|high" {
+	if len(p.recorded) != 1 || p.recorded[0] != bot+"|opus|high" {
 		t.Fatalf("recorded=%v", p.recorded)
 	}
 	if p.applied != 0 || p.stops != 0 || len(p.starts) != 0 {

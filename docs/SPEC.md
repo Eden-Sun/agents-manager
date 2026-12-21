@@ -1128,7 +1128,6 @@ Codex 0.173.0 起，信任時為同步 Bash 守門加上 `"onFailure": "block"`�
 |---|---|---|---|
 | codex | `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-6-sol` | `gpt-6.1-sol` | 原樣保留 |
 | codex | `gpt-5.6-luna` | `gpt-6-luna` | 原樣保留 |
-| claude | `opus` | `claude-opus-5-5` | 原樣保留，包括 `claude-opus-4-1` 及其他 `claude-opus-*` 完整名 |
 
 create／PATCH／promote 回應以 `remapped.model.from/to` 說明實際替換；`GET /api/models?kind=codex` 不列出這三個精確的 `gpt-5.6-*` 值及 `gpt-6-sol`。app-server 的預設若被排除，改標到改派目標；身份 config.toml 的模型覆寫也先改派，再套用預設強度。既存 DB 的 `gpt-6-sol` 下次啟動以 `gpt-6.1-sol` 傳入參數，不回寫 DB。啟動舊 DB 設定、採納子 agent argv、config.toml 投影與 responder/supervisor 的啟動設定都套用同一 helper。schema v15 將 `bots.model` 的既有精確舊值改寫，包含軟刪列；資料 migration 可重複執行。額度與 runtime 探測到明確版本 id 時不做前綴推測或降版。
   **codex 啟動時的「Update available」互動選單**（預設選 `1. Update now`、底下 `Press enter to continue`，`codex_update::update_menu_open`）跟 model migration、rate-limit 切換選單一樣算「使用者的選擇」：送 prompt 前遇到回 409 `dialog_open`（訊息請使用者到終端選 `2. Skip`），**不按任何鍵、不打字**（打進去的 Enter 會選到預設的 Update now，在 pane 裡直接跑安裝）；live apply 的 `/model`、`/fast` 也不碰它（`picker_open`／`close_picker` 都認得，Escape 都不按）。只認畫面尾巴、最後一行（窄 pane 折成 `Press enter to`／`continue` 兩行也算）是 `Press enter to continue` 的那種；非互動方框（底下就是輸入列）與對話裡引用選單原文都不算。
@@ -5053,11 +5052,11 @@ claude 的預設強度來自**帳號的 `settings.json`**：
 ```
 
 - `effortLevel` 全域；`modelSettings.<真實 model id>.effortLevel` 是 CLI 記住的「這個帳號上次對該模型選的強度」（**不是廠商推薦**）。CLI 照**完整 model id** 查這張表，沒有那一列就用內建預設，
-  所以 daemon 也只對完整 id：裸別名先換成目前版本的完整 id（`models::claude_current_model_id`：opus→`claude-opus-5-5`、sonnet→`claude-sonnet-5-5`、haiku→`claude-haiku-5-5`、fable→`claude-fable-5-1`）再查，
+  所以 daemon 也只對完整 id：裸別名先換成目前版本的完整 id（`models::claude_current_model_id`：opus→`claude-opus-5-6`、sonnet→`claude-sonnet-5-6`、haiku→`claude-haiku-5-5`、fable→`claude-fable-5-2`）再查，
   完整 id 只認完全相等（不分大小寫，不做子字串）；檔案只有**舊版**的列＝沒有，不拿舊版的值頂替（#1679；舊寫法「取該家族版本最高的那列」會把 cc1 的 `claude-opus-5: xhigh` 套到 opus-5-5）。這張表要跟著新模型上線更新，過期時查不到列、退回內建預設，不會錯標。
-- **兩個欄位分開**（#1679）：`GET /api/models` 的 claude `default_effort` 只放廠商內建預設（每個帳號一樣）；帳號記住的值（目前版本那一列 > 全域 `effortLevel`；Opus 5.5 不吃全域）放 `account_default_effort`，
+- **兩個欄位分開**（#1679）：`GET /api/models` 的 claude `default_effort` 只放廠商內建預設（每個帳號一樣）；帳號記住的值（目前版本那一列 > 全域 `effortLevel`；Opus 5.5 起、Sonnet 5.5 起、Haiku 5.5、Fable 5.2 起不吃全域）放 `account_default_effort`，
   跟內建相同或沒有就是 `null`。不帶 `--effort` 實際會跑的是 `account_default_effort ?? default_effort`（`claude_default_effort`；對帳記進 bot 的就是這個值）。
-- 兩者都沒有、讀不到、非法 JSON → claude 的「廠推薦」**一律 `medium`**（`models::claude_builtin_default_effort`；使用者 2026-10-13：「廠推一律用 medium 就好，這樣比較簡單」），不照模型分、每個帳號一樣。Anthropic 文件（https://code.claude.com/docs/en/model-config ）裡 Opus／Sonnet／Haiku 5.5 本來就是 `medium`，Fable 5.1、Opus 5 寫 `high`——刻意不跟。同一份文件：頂層 `effortLevel` 對 **Opus 5.5 不算數**（只認 `modelSettings` 那一列），其餘模型照舊算數（`models::claude_global_effort_applies`）。沒有 hook 的 claude 子 agent 另以對話紀錄最新一則 assistant 的 `effort`／`message.model` 寫進 `runs.runtime_effort`／`runtime_model`（`claude_child_log::record_runtime`，§12.5b），網頁顯示優先用 runtime、`bots.effort` 只是設定值，不回寫。
+- 兩者都沒有、讀不到、非法 JSON → claude 的「廠推薦」**一律 `medium`**（`models::claude_builtin_default_effort`；使用者 2026-10-13：「廠推一律用 medium 就好，這樣比較簡單」），不照模型分、每個帳號一樣。Anthropic 文件（https://code.claude.com/docs/en/model-config ）裡 Opus／Sonnet／Haiku 5.5 本來就是 `medium`，Fable 5.1、Opus 5 寫 `high`——刻意不跟。同一份文件：頂層 `effortLevel` 對 **Opus 5.5 起、Sonnet 5.5 起、Haiku 5.5、Fable 5.2 起不算數**（只認 `modelSettings` 那一列），更舊的模型照舊算數（`models::claude_global_effort_applies`）。沒有 hook 的 claude 子 agent 另以對話紀錄最新一則 assistant 的 `effort`／`message.model` 寫進 `runs.runtime_effort`／`runtime_model`（`claude_child_log::record_runtime`，§12.5b），網頁顯示優先用 runtime、`bots.effort` 只是設定值，不回寫。
 - `GET /api/models?kind=claude&host=&identity=` 的 `identity` 決定讀哪個 `CLAUDE_CONFIG_DIR/settings.json`（`identities_for_host`）；不指定或不存在 → 預設帳號 `~/.claude/settings.json`。
   本機讀檔、遠端 ssh `cat`。快取 key `{host}/{kind}/{identity}`，10 分鐘 TTL。
 - **預設標記（`is_default`）跟著同一份 settings.json 的頂層 `model`**（#941）：對到哪個系列別名就標哪顆（`claude_alias_of`：整段相等，或 `claude-<alias>-…` 開頭；不做子字串）。沒有 `model`、或對不到 → 一顆都不標，不猜 `opus`。
@@ -6067,7 +6066,7 @@ daemon 要能在 Linux（目標：Ubuntu，外部編譯主機 192.168.1.46，#67
   `{"kind":"existing","path"}`＝任意既有資料夾（本機，或遠端專案那台的實體路徑；絕對路徑、符號連結解開後判斷），但根目錄、家目錄本身與它的上層、daemon 資料目錄（含上下層）、`~/Library`、`~/.ssh`／`~/.config`／`~/.claude*`／`~/.codex`／`~/.grok`／`~/.aws`／`~/.gnupg`／`~/.local`／`~/.azure`／`~/.password-store`／`~/.mozilla`…、系統目錄一律 400 `bad_share_folder`。
   沒帶＝新資料夾、名字用 bot 名。上傳一律放 `<資料夾>/inbox/`（不存在就建，0700）。建失敗或重送時只刪「這次新建的」資料夾，既有資料夾絕不動。
   資料夾在啟動時不見了就不啟動（不替使用者重建空的）。2026-10-03 之前建的受限 bot（資料夾在 `<data_dir>/shared-bots/<id>/workspace/`）照舊能用，不搬。
-- 模型：沒指定＝`/api/models?kind=claude` 當下列出的最新 Opus（有完整 id 挑版本最大的；只有別名就用 `opus`，claude 2.1.288 解析成 claude-opus-5-5，實測），不落回帳號預設（線上那顆就這樣跑成舊版），也不寫死版本號。
+- 模型：沒指定＝`/api/models?kind=claude` 當下列出的最新 Opus（有完整 id 挑版本最大的；只有別名就用 `opus`，claude 2.1.354 解析成 claude-opus-5-6，實測），不落回帳號預設（線上那顆就這樣跑成舊版），也不寫死版本號。
 - 資料夾的指示與記憶（`share::folder::instructions`，啟動時讀一次、`O_NOFOLLOW` 逐層打開，指到外面的符號連結不讀）：`CLAUDE.md`、`.claude/CLAUDE.md`、`AGENTS.md`，
   加上 `memory/*.md` 與 `.claude/memory/*.md`（`MEMORY.md` 索引在前），單檔最多載入 32 KiB、合計 96 KiB；超過單檔上限時只載入前 32 KiB 並註明；截點落在 UTF-8 字元中間時略過不完整的尾字元（本機與遠端一致），接在系統提示檔最後。不讓 claude 自己載入：`--restricted` 不讀 project／user settings，
   claude 也就不載入資料夾的 CLAUDE.md（AGENTS.md 一般模式也不載）；就算可以，它還會一路往上讀到家目錄與帳號層的 CLAUDE.md（AG Man 的派工規則），所以 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` 照舊、由 daemon 只讀這個資料夾的。

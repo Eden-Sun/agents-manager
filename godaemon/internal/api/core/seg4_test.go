@@ -85,7 +85,10 @@ func TestDeprecatedModelsAreRemappedAtCreateAndTheResponseSaysSo(t *testing.T) {
 		t.Fatal(out)
 	}
 	out, _ = e.add(`{"name":"old-claude","kind":"claude","model":"opus"}`)
-	if out["remapped"].(map[string]any)["model"].(map[string]any)["to"] != "claude-opus-5-5" {
+	if _, has := out["remapped"]; has {
+		t.Fatal(out)
+	}
+	if *e.cfg.bots[1].Model != "opus" {
 		t.Fatal(out)
 	}
 	out, _ = e.add(`{"name":"exact","kind":"claude","model":"claude-opus-4-1"}`)
