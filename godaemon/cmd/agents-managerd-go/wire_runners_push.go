@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/buildid"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
@@ -111,6 +112,14 @@ func wireRunnersPush(c *core) {
 		Keys:      claudeKeys{c},
 		Push:      push,
 	}
+	aliases := &runaux.ClaudeAliasWatch{
+		Files:    c.rt.LocalFS,
+		DataDir:  c.dataRoot(),
+		Hosts:    scan.Hosts,
+		Versions: claudeVersions{c},
+		Exec:     c.claudeAliasExec,
+		Push:     push,
+	}
 	c.recover = append(c.recover, step{order: stepExtraNotifiers, name: "webpush extra notifiers", run: func(context.Context) error {
 		webpush.WireExtraNotifiers(c.lifetime(), push.service(), buildRevision(), supervisorinbox.SetInboxObserver)
 		return nil
@@ -121,8 +130,31 @@ func wireRunnersPush(c *core) {
 		loop{name: webpush.NewModelsLoopName, restartable: true, run: func(ctx context.Context) {
 			(&webpush.NewModelsLoop{Svc: push.service(), Scan: scan}).Run(ctx)
 		}},
+		loop{name: webpush.ClaudeAliasLoopName, restartable: true, run: func(ctx context.Context) {
+			(&webpush.ClaudeAliasLoop{Svc: push.service(), Scan: aliases}).Run(ctx)
+		}},
 		loop{name: webpush.ResetCreditLoopName, restartable: true, run: func(ctx context.Context) {
 			(&webpush.ResetCreditLoop{Svc: push.service(), Snapshot: heldBotsSnapshot{c}}).Run(ctx)
 		}},
 	)
+}
+
+type claudeVersions struct{ c *core }
+
+func (v claudeVersions) InstalledClaudeVersion(ctx context.Context, host string) (string, bool) {
+	if !v.c.hostConnected(ctx, host) {
+		return "", false
+	}
+	return v.c.hostUp.watch.InstalledClaudeVersion(host)
+}
+
+func (c *core) claudeAliasExec(ctx context.Context, host, script string) (ports.ExecResult, error) {
+	if c.rt.Mode != ports.ModeLive {
+		return ports.ExecResult{}, c.outbound.guard("claude alias probe")
+	}
+	fence, ok := c.events.in.HostFence(ctx, host)
+	if !ok {
+		return ports.ExecResult{}, fmt.Errorf("unknown host `%s`", host)
+	}
+	return c.hostExec(ctx, fence, script)
 }
