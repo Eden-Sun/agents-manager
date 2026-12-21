@@ -310,8 +310,6 @@ func RemapDeprecatedModel(kind, model string) (string, bool) {
 		return "gpt-6.1-sol", true
 	case kind == "codex" && model == "gpt-5.6-luna":
 		return "gpt-6-luna", true
-	case kind == "claude" && model == "opus":
-		return "claude-opus-5-5", true
 	}
 	return "", false
 }

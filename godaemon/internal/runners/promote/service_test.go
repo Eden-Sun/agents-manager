@@ -89,16 +89,10 @@ func (f *fakeDeps) HasDescendants(context.Context, string) (bool, error) { retur
 func (f *fakeDeps) TakenNames(context.Context, string) (func(string) bool, error) {
 	return func(n string) bool { return f.taken[n] }, nil
 }
-func (f *fakeDeps) RemapDeprecatedModel(_, m string) (string, bool) {
-	if m == "opus" {
-		return "claude-opus-5-5", true
-	}
+func (f *fakeDeps) RemapDeprecatedModel(_, _ string) (string, bool) {
 	return "", false
 }
 func (f *fakeDeps) CanonicalModel(_, m string) string {
-	if m == "opus" {
-		return "claude-opus-5-5"
-	}
 	return m
 }
 func (f *fakeDeps) NormalizeEffort(_ string, e *string) (*string, error) {
@@ -345,8 +339,7 @@ func TestAChildBecomesATopLevelBotOnTheSameSession(t *testing.T) {
 	if out["name"] != "kid-top" {
 		t.Fatalf("name %v", out["name"])
 	}
-	remapped, _ := out["remapped"].(map[string]any)
-	if m, _ := remapped["model"].(map[string]any); m["to"] != "claude-opus-5-5" || m["from"] != "opus" {
+	if _, has := out["remapped"]; has {
 		t.Fatalf("remapped %v", out["remapped"])
 	}
 	from, _ := out["promoted_from"].(map[string]any)
@@ -367,7 +360,7 @@ func TestAChildBecomesATopLevelBotOnTheSameSession(t *testing.T) {
 	if b == nil || b.ID == nil || *b.ID != newID {
 		t.Fatalf("new bot not added to config: %+v", b)
 	}
-	if b.Kind != "claude" || b.Model == nil || *b.Model != "claude-opus-5-5" || b.Identity == nil || *b.Identity != "cc-a" || !b.InjectHooks || b.Autostart || !b.ManagerUse || len(b.Args) != 0 || b.Env["A"] != "1" {
+	if b.Kind != "claude" || b.Model == nil || *b.Model != "opus" || b.Identity == nil || *b.Identity != "cc-a" || !b.InjectHooks || b.Autostart || !b.ManagerUse || len(b.Args) != 0 || b.Env["A"] != "1" {
 		t.Fatalf("bot cfg %+v", b)
 	}
 	if fmt.Sprint(r.f.seeded) != fmt.Sprint([]string{"kid-id", newID, testSID, r.dest()}) {

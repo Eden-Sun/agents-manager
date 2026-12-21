@@ -136,7 +136,7 @@ func TestLiveOpenRepairsRustRowsExactlyOnce(t *testing.T) {
 		conn, _, release := livePool(t, dir)
 		for query, want := range map[string]string{
 			"SELECT group_concat(bot_id) FROM bot_sleeps":                                      "b",
-			"SELECT group_concat(model) FROM (SELECT model FROM bots ORDER BY id)":             "claude-opus-5-5,gpt-6-sol",
+			"SELECT group_concat(model) FROM (SELECT model FROM bots ORDER BY id)":             "opus,gpt-6-sol",
 			"SELECT group_concat(code_no) FROM (SELECT code_no FROM schedules ORDER BY id)":    "3,4,5",
 			"SELECT restamp_pending || delivery_verified FROM turns":                           "11",
 			"SELECT keep_warm FROM messages":                                                   "1",

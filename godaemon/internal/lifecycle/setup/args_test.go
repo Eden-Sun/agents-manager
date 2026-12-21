@@ -53,7 +53,7 @@ func TestCodexEffortAndFast(t *testing.T) {
 
 func TestFullModelIDsAreVerbatimAndRetiredOnesRewritten(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("claude", "claude-opus-5-5", "", false)), "--model", "claude-opus-5-5")
-	argsAre(t, ModelArgs(modelBot("claude", "opus", "", false)), "--model", "claude-opus-5-5")
+	argsAre(t, ModelArgs(modelBot("claude", "opus", "", false)), "--model", "opus")
 	argsAre(t, ModelArgs(modelBot("claude", "claude-opus-4-1", "", false)), "--model", "claude-opus-4-1")
 	for in, want := range map[string]string{"gpt-6-luna": "gpt-6-luna", "gpt-5.6-sol": "gpt-6.1-sol", "gpt-5.6-terra": "gpt-6.1-sol", "gpt-5.6-luna": "gpt-6-luna", "gpt-5.6-sol-preview": "gpt-5.6-sol-preview"} {
 		argsAre(t, ModelArgs(modelBot("codex", in, "", false)), "-m", want, "-c", `service_tier=""`)
@@ -99,7 +99,7 @@ func TestClaudeMetaAPIModelLaunchesAsTheRealModel(t *testing.T) {
 
 func TestGrokAndClaudeEffort(t *testing.T) {
 	argsAre(t, ModelArgs(modelBot("grok", "grok-4.6", "low", true)), "-m", "grok-4.6", "--reasoning-effort", "low")
-	argsAre(t, ModelArgs(modelBot("claude", "opus", "high", true)), "--model", "claude-opus-5-5", "--effort", "high")
+	argsAre(t, ModelArgs(modelBot("claude", "opus", "high", true)), "--model", "opus", "--effort", "high")
 	argsAre(t, ModelArgs(modelBot("claude", "", "MAX", false)), "--effort", "max")
 	argsAre(t, ModelArgs(modelBot("claude", "", "", true)))
 }

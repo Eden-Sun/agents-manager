@@ -114,8 +114,8 @@ func TestASpawnedChildIsAdoptedWithTheModelItsArgvNames(t *testing.T) {
 		t.Fatal("the child was adopted", kids)
 	}
 	kid := kids[0]
-	if kid.Name != "lastq" || opt(kid.Model) != "claude-opus-5-5" || opt(kid.Effort) != "high" || kid.InjectHooks != 0 {
-		t.Fatalf("read off argv after exact retired-alias mapping, still no hooks: %+v", kid)
+	if kid.Name != "lastq" || opt(kid.Model) != "opus" || opt(kid.Effort) != "high" || kid.InjectHooks != 0 {
+		t.Fatalf("read off argv, still no hooks: %+v", kid)
 	}
 	if pe.botRow(parent).Model != nil {
 		t.Fatal("a user bot's model is configuration, never scraped from its process")
@@ -268,7 +268,7 @@ func TestASpawnedChildsIdentityIsProbedOnItsOwnPaneProcess(t *testing.T) {
 	pe.mustReconcile()
 	for _, name := range []string{"head", "lost", "same"} {
 		kid := pe.kidNamed(name)
-		if kid.ManagedBy != "child" || opt(kid.Identity) != "cc1" || opt(kid.Model) != "claude-opus-5-5" || pe.runOf(kid.ID).RuntimeIdentity != nil {
+		if kid.ManagedBy != "child" || opt(kid.Identity) != "cc1" || opt(kid.Model) != "opus" || pe.runOf(kid.ID).RuntimeIdentity != nil {
 			t.Fatalf("inherited until its own pane says otherwise, model from the same process_info: %+v", kid)
 		}
 	}

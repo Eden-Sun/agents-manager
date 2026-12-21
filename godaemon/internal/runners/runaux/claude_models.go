@@ -2,6 +2,7 @@ package runaux
 
 import (
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -13,10 +14,10 @@ var claudeEfforts = config.EffortsForKind("claude")
 const claudeBuiltinDefaultEffort = "medium"
 
 var claudeCurrentModelIDs = [][2]string{
-	{"opus", "claude-opus-5-5"},
-	{"sonnet", "claude-sonnet-5-5"},
+	{"opus", "claude-opus-5-6"},
+	{"sonnet", "claude-sonnet-5-6"},
 	{"haiku", "claude-haiku-5-5"},
-	{"fable", "claude-fable-5-1"},
+	{"fable", "claude-fable-5-2"},
 }
 
 var claudeFamilies = []string{"opus", "sonnet", "haiku", "fable"}
@@ -60,12 +61,32 @@ func ClaudeBuiltinDefaultEffort(_ string) string {
 	return claudeBuiltinDefaultEffort
 }
 
+var claudeNoGlobalEffortFrom = map[string][2]int{
+	"opus":   {5, 5},
+	"sonnet": {5, 5},
+	"haiku":  {5, 5},
+	"fable":  {5, 2},
+}
+
 func ClaudeGlobalEffortApplies(model string) bool {
 	m := asciiLower(strings.TrimSpace(model))
 	if cur, ok := ClaudeCurrentModelID(m); ok {
 		m = cur
 	}
-	return !strings.HasPrefix(m, "claude-opus-5-5")
+	parts := strings.Split(strings.SplitN(m, "[", 2)[0], "-")
+	if len(parts) < 4 || parts[0] != "claude" {
+		return true
+	}
+	from, ok := claudeNoGlobalEffortFrom[parts[1]]
+	if !ok {
+		return true
+	}
+	major, err1 := strconv.Atoi(parts[2])
+	minor, err2 := strconv.Atoi(parts[3])
+	if err1 != nil || err2 != nil {
+		return true
+	}
+	return major < from[0] || major == from[0] && minor < from[1]
 }
 
 func ClaudeCurrentModelID(alias string) (string, bool) {

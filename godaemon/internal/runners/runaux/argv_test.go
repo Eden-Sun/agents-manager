@@ -55,7 +55,7 @@ func TestArgvAdoptedModelIsCanonicalizedOnlyForRetiredNames(t *testing.T) {
 		{"codex", splitArgv("codex", "-m", "gpt-5.6-sol"), "gpt-6.1-sol"},
 		{"codex", splitArgv("codex", "-m", "gpt-5.6-terra"), "gpt-6.1-sol"},
 		{"codex", splitArgv("codex", "-m", "gpt-5.6-luna"), "gpt-6-luna"},
-		{"claude", splitArgv("claude", "--model", "opus"), "claude-opus-5-5"},
+		{"claude", splitArgv("claude", "--model", "opus"), "opus"},
 		{"claude", splitArgv("claude", "--model", "claude-opus-4-1"), "claude-opus-4-1"},
 	}
 	for _, c := range cases {

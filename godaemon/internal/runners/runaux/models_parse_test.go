@@ -262,7 +262,7 @@ func TestDeprecatedCodexAndClaudeModelsRemapOnlyOnExactMatches(t *testing.T) {
 		{"codex", "gpt-5.6-luna-extra", "", false},
 		{"codex", "gpt-6-sol", "gpt-6.1-sol", true},
 		{"codex", "gpt-6-sol-preview", "", false},
-		{"claude", "opus", "claude-opus-5-5", true},
+		{"claude", "opus", "", false},
 		{"claude", "claude-opus-4-1", "", false},
 		{"claude", "claude-opus-5-5", "", false},
 		{"claude", "gpt-6-sol", "", false},
@@ -373,8 +373,8 @@ func TestGrokConfigEffortReadsTheRightTable(t *testing.T) {
 }
 
 func TestClaudeVendorDefaultIgnoresTheAccountValue(t *testing.T) {
-	global, per := ParseClaudeEffortSettings(`{"effortLevel":"high","modelSettings":{"claude-opus-5-5":{"effortLevel":"low"}}}`)
-	if global == nil || *global != "high" || per["claude-opus-5-5"] != "low" {
+	global, per := ParseClaudeEffortSettings(`{"effortLevel":"high","modelSettings":{"claude-opus-5-6":{"effortLevel":"low"}}}`)
+	if global == nil || *global != "high" || per["claude-opus-5-6"] != "low" {
 		t.Fatalf("parse: %v %v", global, per)
 	}
 	models := ClaudeStaticModels(global, per, nil)
@@ -394,9 +394,9 @@ func TestClaudeVendorDefaultIgnoresTheAccountValue(t *testing.T) {
 		{"opus", "default_effort", "medium"},
 		{"opus", "account_default_effort", "low"},
 		{"sonnet", "default_effort", "medium"},
-		{"sonnet", "account_default_effort", "high"},
-		{"fable", "account_default_effort", "high"},
-		{"haiku", "account_default_effort", "high"},
+		{"sonnet", "account_default_effort", nil},
+		{"fable", "account_default_effort", nil},
+		{"haiku", "account_default_effort", nil},
 	}
 	for _, c := range checks {
 		if got := field(models, c.id, c.f); got != c.want {
@@ -404,10 +404,26 @@ func TestClaudeVendorDefaultIgnoresTheAccountValue(t *testing.T) {
 		}
 	}
 	g, p := ParseClaudeEffortSettings(`{"effortLevel":"high"}`)
-	if field(ClaudeStaticModels(g, p, nil), "opus", "account_default_effort") != nil {
-		t.Error("opus must not take the global value")
+	for _, id := range []string{"opus", "sonnet", "haiku", "fable"} {
+		if field(ClaudeStaticModels(g, p, nil), id, "account_default_effort") != nil {
+			t.Errorf("%s must not take the global value", id)
+		}
 	}
-	g2, p2 := ParseClaudeEffortSettings(`{"modelSettings":{"claude-fable-5-1":{"effortLevel":"low"}}}`)
+	for _, tc := range []struct {
+		model string
+		want  bool
+	}{
+		{"claude-opus-5-5", false}, {"claude-opus-5-6", false}, {"claude-opus-4-1", true},
+		{"claude-sonnet-5-5", false}, {"claude-sonnet-5-6", false}, {"claude-sonnet-4-6", true},
+		{"claude-haiku-5-5", false}, {"claude-haiku-4-5", true},
+		{"claude-fable-5-2", false}, {"claude-fable-5-1", true},
+		{"opus", false}, {"sonnet", false}, {"haiku", false}, {"fable", false},
+	} {
+		if got := ClaudeGlobalEffortApplies(tc.model); got != tc.want {
+			t.Errorf("global applies %s = %v want %v", tc.model, got, tc.want)
+		}
+	}
+	g2, p2 := ParseClaudeEffortSettings(`{"modelSettings":{"claude-fable-5-2":{"effortLevel":"low"}}}`)
 	if g2 != nil {
 		t.Fatal("no global")
 	}
@@ -427,12 +443,14 @@ func TestClaudeVendorDefaultIgnoresTheAccountValue(t *testing.T) {
 
 func TestClaudeEffortOverrideLooksUpOnlyTheCurrentVersion(t *testing.T) {
 	_, per := ParseClaudeEffortSettings(`{"modelSettings":{
-		"claude-fable-5-1":{"effortLevel":"medium"},
+		"claude-fable-5-2":{"effortLevel":"medium"},
 		"claude-haiku-4-5":{"effortLevel":"medium"},
 		"claude-opus-5":{"effortLevel":"high"},
-		"claude-opus-5-5":{"effortLevel":"medium"},
+		"claude-opus-5-5":{"effortLevel":"xhigh"},
+		"claude-opus-5-6":{"effortLevel":"medium"},
 		"claude-sonnet-5":{"effortLevel":"low"},
-		"claude-sonnet-5-5":{"effortLevel":"high"}}}`)
+		"claude-sonnet-5-5":{"effortLevel":"high"},
+		"claude-sonnet-5-6":{"effortLevel":"xhigh"}}}`)
 	of := func(m string) string {
 		v, _ := ClaudeEffortOverride(per, m)
 		return v
@@ -444,8 +462,8 @@ func TestClaudeEffortOverrideLooksUpOnlyTheCurrentVersion(t *testing.T) {
 		t.Error("no substring match")
 	}
 	checks := map[string]string{
-		"sonnet": "high", "opus": "medium", "claude-sonnet-5": "low", "claude-sonnet-5-5": "high",
-		"fable": "medium", "Claude-Sonnet-5-5": "high", "SONNET": "high",
+		"sonnet": "xhigh", "opus": "medium", "claude-sonnet-5": "low", "claude-sonnet-5-5": "high",
+		"claude-opus-5-5": "xhigh", "fable": "medium", "Claude-Sonnet-5-6": "xhigh", "SONNET": "xhigh",
 	}
 	for in, want := range checks {
 		if got := of(in); got != want {
@@ -457,13 +475,18 @@ func TestClaudeEffortOverrideLooksUpOnlyTheCurrentVersion(t *testing.T) {
 	}
 }
 
-func TestClaudeCurrentModelIDsMatchTheAliasRemap(t *testing.T) {
-	id, ok := ClaudeCurrentModelID("opus")
-	if !ok || id != "claude-opus-5-5" {
-		t.Fatalf("opus -> %s", id)
+func TestClaudeCurrentModelIDsResolveBareAliases(t *testing.T) {
+	for alias, want := range map[string]string{
+		"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6",
+		"haiku": "claude-haiku-5-5", "fable": "claude-fable-5-2",
+	} {
+		id, ok := ClaudeCurrentModelID(alias)
+		if !ok || id != want {
+			t.Errorf("%s -> %s %v want %s", alias, id, ok, want)
+		}
 	}
-	if r, _ := RemapDeprecatedModel("claude", "opus"); r != id {
-		t.Fatalf("remap %s != %s", r, id)
+	if r, ok := RemapDeprecatedModel("claude", "opus"); ok {
+		t.Fatalf("opus must not remap, got %s", r)
 	}
 	for _, alias := range []string{"opus", "sonnet", "haiku", "fable"} {
 		cur, _ := ClaudeCurrentModelID(alias)

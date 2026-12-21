@@ -57,7 +57,7 @@ func TestPatrolPersonaBeginsAtTheRoleWithoutTheHumanPreamble(t *testing.T) {
 }
 
 func TestPatrolModelChoicesMatchTheSupervisorLaunchArguments(t *testing.T) {
-	for arg, want := range map[string]string{"fable": "fable", "sonnet": "sonnet", "bogus": "fable", "opus": "claude-opus-5-5"} {
+	for arg, want := range map[string]string{"fable": "fable", "sonnet": "sonnet", "bogus": "fable", "opus": "opus"} {
 		if got := ModelArg(arg); got != want {
 			t.Errorf("ModelArg(%q)=%q, want %q", arg, got, want)
 		}

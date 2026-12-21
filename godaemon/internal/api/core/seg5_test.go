@@ -61,11 +61,17 @@ func TestBotPatchRefusesFlagLikeModelsReservedEnvAndControlCharacters(t *testing
 	}
 }
 
-func TestPatchRemapsDeprecatedModelsAndKeepsAnExactVersion(t *testing.T) {
+func TestPatchKeepsTheClaudeOpusAliasAndAnExactVersion(t *testing.T) {
 	e := newCoreEnv(t)
 	e.userBot("b1", "c")
 	out, err := e.patchAs(user, "b1", `{"model":"opus"}`)
-	if err != nil || out["remapped"].(map[string]any)["model"].(map[string]any)["to"] != "claude-opus-5-5" || **e.cfg.botPatches[0].Model != "claude-opus-5-5" {
+	if err != nil {
+		t.Fatalf("%v %v", out, err)
+	}
+	if _, has := out["remapped"]; has {
+		t.Fatal(out)
+	}
+	if **e.cfg.botPatches[0].Model != "opus" {
 		t.Fatalf("%v %v", out, err)
 	}
 	out, _ = e.patchAs(user, "b1", `{"model":"claude-opus-4-1"}`)

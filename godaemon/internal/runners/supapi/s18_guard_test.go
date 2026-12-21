@@ -224,7 +224,7 @@ func TestASwitchRecordsTheCooldownAndReplacesTheQuotaReset(t *testing.T) {
 				row.FallbackTries != 1 || !reflect.DeepEqual(row.QuotaResetAt, reset) {
 				t.Fatalf("cooldown=%v fallback=%d quota reset=%v", row.CooldownUntil, row.FallbackTries, row.QuotaResetAt)
 			}
-			if want := []string{bot + "|claude-opus-5-5|high"}; !reflect.DeepEqual(fake.recorded, want) {
+			if want := []string{bot + "|opus|high"}; !reflect.DeepEqual(fake.recorded, want) {
 				t.Fatalf("model writes = %v, want %v", fake.recorded, want)
 			}
 		})
