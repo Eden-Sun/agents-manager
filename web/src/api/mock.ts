@@ -503,7 +503,8 @@ const models = (): Record<BotKind, Rec[]> => ({
     { id: 'gpt-6-luna', display_name: 'GPT-6 Luna', description: '', is_default: false, default_effort: 'medium', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
   ],
   'claude-api': [
-    { id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6', description: '', is_default: true, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [{ id: 'fast', name: 'fast', description: L('speed=fast（單價 2 倍）', 'speed=fast (2x price)') }] },
+    { id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6', description: '', is_default: true, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [] },
+    { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5', description: '', is_default: false, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [{ id: 'fast', name: 'fast', description: L('speed=fast（單價 2 倍）', 'speed=fast (2x price)') }] },
     { id: 'claude-fable-5-2', display_name: 'Claude Fable 5.2', description: '', is_default: false, default_effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [{ id: 'fast', name: 'fast', description: L('speed=fast（單價 2 倍）', 'speed=fast (2x price)') }] },
   ],
 })

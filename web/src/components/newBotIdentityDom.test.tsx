@@ -144,7 +144,7 @@ test('claude-api：不帶身份，未選模型時保留 daemon 預設，預設�
   assert.ok(text.length > 0)
   assert.ok(!text.includes('身份'), 'claude-api 沒有帳號身份欄位')
   assert.ok(!document.querySelector('.share-profile-field'), '沒有分享設定')
-  assert.ok(text.includes('Fast') && text.includes('單價 2 倍'), '有 fast 開關並標明單價 2 倍')
+  assert.equal(document.querySelector('.fast-row'), null, '預設的 claude-opus-5-6 沒有 fast')
   await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '新增並啟動')!)
   await settle(50)
   const post = requests.find((r) => r.method === 'POST' && /\/projects\/p1\/bots$/.test(r.path))
@@ -171,6 +171,8 @@ test('claude-api：選 Fable 5.2 時 POST 保留完整模型 id', async () => {
   const option = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('fable-5-2'))
   assert.ok(option, '模型選擇包含 Fable 5.2')
   await click(option)
+  const fastRow = document.querySelector('.fast-row')?.textContent ?? ''
+  assert.ok(fastRow.includes('Fast') && fastRow.includes('單價 2 倍'), '有 fast 開關並標明單價 2 倍')
   await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '新增並啟動')!)
   await settle(50)
   const post = requests.find((r) => r.method === 'POST' && /\/projects\/p1\/bots$/.test(r.path))
