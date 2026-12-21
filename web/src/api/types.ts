@@ -819,7 +819,7 @@ export const AGY_DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
   claude: ['haiku', 'sonnet', 'opus', 'fable'],
   'muse-claude': ['muse-ember-1.1-api'],
-  'claude-api': ['claude-opus-5-6', 'claude-fable-5-2'],
+  'claude-api': ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2'],
   'openai-api': ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
   codex: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra'],
   grok: ['grok-4.7', 'grok-4.7-build-fast', 'grok-4.6', 'grok-4.5'],
