@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-//go:embed testdata/base_v124.sql
+//go:embed testdata/base_v122.sql
 var baseSQL string
 
 func openMigrateDB(t *testing.T, path string) *sql.DB {

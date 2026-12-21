@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	BaseVersion     int64  = 124
-	BaseFingerprint string = "9521558589b200d2"
+	BaseVersion     int64  = 122
+	BaseFingerprint string = "36796fca992a8709"
 )
 
 type Migration struct {
@@ -23,6 +23,8 @@ type Migration struct {
 }
 
 var Migrations = []Migration{
+	{Version: 123, Fingerprint: "f99c843d890fa4fa", Up: migrate123RunsAgySendNow},
+	{Version: 124, Fingerprint: "9521558589b200d2", Up: migrate124BotsKind},
 	{Version: 125, Fingerprint: "b0c242674140928b", NoForeignKeys: true, Up: migrate125BotsKind},
 	{Version: 126, Fingerprint: "2c93a9189fd3264b", Up: migrate126RunsLaunchModel},
 }
@@ -72,7 +74,7 @@ func migrateWith(ctx context.Context, db *sql.DB, path string, base int64, steps
 	case version == target:
 		return res, nil
 	case version < base:
-		return res, fmt.Errorf("%w：資料庫是 %d，Go 只能從 %d 往上升，請先用 rust-legacy 升到 %d", ErrTooOld, version, base, base)
+		return res, fmt.Errorf("%w：資料庫是 %d，Go 只能從 %d 往上升，請先備份，再用 v0.3.3 升到 %d", ErrTooOld, version, base, base)
 	}
 	if path != "" {
 		backup, err := backupBeforeMigrate(ctx, conn, path, version)

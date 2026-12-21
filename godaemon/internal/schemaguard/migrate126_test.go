@@ -10,7 +10,7 @@ import (
 func TestMigrate126AddsAnEmptyRunsLaunchModel(t *testing.T) {
 	db, path := baseDB(t)
 	seedV124Rows(t, db)
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1]); err != nil {
+	if _, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:125-BaseVersion]); err != nil {
 		t.Fatal(err)
 	}
 	before := snapshotRows(t, db, "runs")

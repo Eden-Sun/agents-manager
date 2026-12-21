@@ -9,6 +9,15 @@ import (
 	"testing"
 )
 
+func v124DB(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+	db, path := baseDB(t)
+	if _, err := migrateWith(context.Background(), db, "", BaseVersion, Migrations[:124-BaseVersion]); err != nil {
+		t.Fatal(err)
+	}
+	return db, path
+}
+
 func seedV124Rows(t *testing.T, db *sql.DB) {
 	t.Helper()
 	stmts := []string{
@@ -69,18 +78,18 @@ func snapshotRows(t *testing.T, db *sql.DB, table string) []string {
 }
 
 func TestMigrate125BotsKindRebuildKeepsEveryRow(t *testing.T) {
-	db, path := baseDB(t)
+	db, path := v124DB(t)
 	seedV124Rows(t, db)
 	tables := []string{"bots", "runs", "turns", "messages", "child_credentials", "conversations", "projects"}
 	before := map[string][]string{}
 	for _, tb := range tables {
 		before[tb] = snapshotRows(t, db, tb)
 	}
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:125-BaseVersion])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.From != BaseVersion || res.To != 125 || versionOf(t, db) != 125 {
+	if res.From != 124 || res.To != 125 || versionOf(t, db) != 125 {
 		t.Fatalf("res %+v version %d", res, versionOf(t, db))
 	}
 	for _, tb := range tables {
@@ -107,7 +116,7 @@ func TestMigrate125BotsKindRebuildKeepsEveryRow(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO bots(id, project_id, name, kind, hook_token, created_at) VALUES ('b5', 'p1', 'bot5', 'bogus-kind', 'tok5', '2026-01-01T00:00:08Z')"); err == nil {
 		t.Fatal("bogus kind must still be refused by the CHECK")
 	}
-	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
+	again, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:125-BaseVersion])
 	if err != nil || again.Backup != "" || again.From != 125 || again.To != 125 {
 		t.Fatalf("second run must be a no-op: %+v %v", again, err)
 	}
@@ -120,7 +129,7 @@ func TestMigrate125BotsKindRebuildKeepsEveryRow(t *testing.T) {
 }
 
 func TestMigrate125InterruptedRollsBack(t *testing.T) {
-	db, path := baseDB(t)
+	db, path := v124DB(t)
 	seedV124Rows(t, db)
 	before := snapshotRows(t, db, "bots")
 	boom := errors.New("boom")
@@ -132,11 +141,11 @@ func TestMigrate125InterruptedRollsBack(t *testing.T) {
 			return boom
 		}},
 	}
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, steps); !errors.Is(err, boom) {
+	if _, err := migrateWith(context.Background(), db, path, 124, steps); !errors.Is(err, boom) {
 		t.Fatalf("want boom, got %v", err)
 	}
-	if versionOf(t, db) != BaseVersion {
-		t.Fatalf("user_version must stay %d, got %d", BaseVersion, versionOf(t, db))
+	if versionOf(t, db) != 124 {
+		t.Fatalf("user_version must stay %d, got %d", 124, versionOf(t, db))
 	}
 	if hasTable(t, db, "bots_new") {
 		t.Fatal("bots_new must be rolled back")
@@ -163,11 +172,11 @@ func seedDanglingLedgerItem(t *testing.T, db *sql.DB) {
 }
 
 func TestMigrate125KeepsPreExistingForeignKeyViolations(t *testing.T) {
-	db, path := baseDB(t)
+	db, path := v124DB(t)
 	seedV124Rows(t, db)
 	seedDanglingLedgerItem(t, db)
 	before := snapshotRows(t, db, "ledger_items")
-	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:1])
+	res, err := migrateWith(context.Background(), db, path, BaseVersion, Migrations[:125-BaseVersion])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +211,7 @@ func TestMigrate125KeepsPreExistingForeignKeyViolations(t *testing.T) {
 }
 
 func TestMigrateNewForeignKeyViolationFailsAndRollsBack(t *testing.T) {
-	db, path := baseDB(t)
+	db, path := v124DB(t)
 	seedV124Rows(t, db)
 	steps := []Migration{
 		{Version: 125, NoForeignKeys: true, Up: func(ctx context.Context, tx *sql.Tx) error {
@@ -210,11 +219,11 @@ func TestMigrateNewForeignKeyViolationFailsAndRollsBack(t *testing.T) {
 			return err
 		}},
 	}
-	if _, err := migrateWith(context.Background(), db, path, BaseVersion, steps); err == nil || !strings.Contains(err.Error(), "外鍵") {
+	if _, err := migrateWith(context.Background(), db, path, 124, steps); err == nil || !strings.Contains(err.Error(), "外鍵") {
 		t.Fatalf("new violation must fail the step: %v", err)
 	}
-	if versionOf(t, db) != BaseVersion {
-		t.Fatalf("version must stay %d, got %d", BaseVersion, versionOf(t, db))
+	if versionOf(t, db) != 124 {
+		t.Fatalf("version must stay %d, got %d", 124, versionOf(t, db))
 	}
 	var n int
 	if err := db.QueryRow("SELECT count(*) FROM ledger_items WHERE id='l1'").Scan(&n); err != nil || n != 0 {
@@ -223,7 +232,7 @@ func TestMigrateNewForeignKeyViolationFailsAndRollsBack(t *testing.T) {
 }
 
 func TestMigrate125RefusesUnknownBotsColumn(t *testing.T) {
-	db, path := baseDB(t)
+	db, path := v124DB(t)
 	seedV124Rows(t, db)
 	if _, err := db.Exec("ALTER TABLE bots ADD COLUMN surprise TEXT"); err != nil {
 		t.Fatal(err)
@@ -231,8 +240,8 @@ func TestMigrate125RefusesUnknownBotsColumn(t *testing.T) {
 	if _, err := Migrate(context.Background(), db, path); err == nil || !strings.Contains(err.Error(), "surprise") {
 		t.Fatalf("unknown bots column must fail the migration: %v", err)
 	}
-	if versionOf(t, db) != BaseVersion {
-		t.Fatalf("version must stay %d, got %d", BaseVersion, versionOf(t, db))
+	if versionOf(t, db) != 124 {
+		t.Fatalf("version must stay %d, got %d", 124, versionOf(t, db))
 	}
 	if hasTable(t, db, "bots_new") {
 		t.Fatal("bots_new must be rolled back")

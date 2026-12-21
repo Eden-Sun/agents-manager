@@ -131,7 +131,7 @@ CREATE TABLE bot_update_restart (
 );
 CREATE TABLE bots (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','muse','claude-api','openai-api')),
+  name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('claude','codex','grok','agy','claude-api','openai-api')),
   model TEXT,
   effort TEXT,
   fast INTEGER NOT NULL DEFAULT 0,
@@ -633,7 +633,7 @@ CREATE TABLE runs (
   exit_reason TEXT,
   -- live_apply 讀回且已持久化的 runtime snapshot 所屬版本；只在 launch_rev stamp 的同一交易清掉。
   live_rev TEXT
-, pane_typed INTEGER NOT NULL DEFAULT 0, launch_rev TEXT, terminal_id TEXT, transcript_baseline_at TEXT, host TEXT, host_generation INTEGER, codex_instant_interrupt INTEGER, agy_send_now INTEGER, runtime_role_policy TEXT, daemon_url_injected INTEGER NOT NULL DEFAULT 0, policy_rev TEXT, cli_version TEXT);
+, pane_typed INTEGER NOT NULL DEFAULT 0, launch_rev TEXT, terminal_id TEXT, transcript_baseline_at TEXT, host TEXT, host_generation INTEGER, codex_instant_interrupt INTEGER, runtime_role_policy TEXT, daemon_url_injected INTEGER NOT NULL DEFAULT 0, policy_rev TEXT, cli_version TEXT);
 CREATE TABLE schedule_attempts (
   occurrence_id TEXT NOT NULL REFERENCES schedule_occurrences(id), attempt_no INTEGER NOT NULL,
   turn_id TEXT, reply_message_id TEXT, outcome TEXT NOT NULL CHECK (outcome IN ('success','failed','refused','unknown')),
