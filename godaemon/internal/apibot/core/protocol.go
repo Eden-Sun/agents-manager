@@ -98,6 +98,9 @@ func (o Options) Validate() error {
 	if !config.APIBotModelSupported(o.Model) {
 		return errors.New("unsupported model")
 	}
+	if o.Fast && !config.APIBotFastSupported(o.Model) {
+		return errors.New("fast mode unsupported for model")
+	}
 	switch o.Effort {
 	case "low", "medium", "high", "xhigh", "max":
 	default:

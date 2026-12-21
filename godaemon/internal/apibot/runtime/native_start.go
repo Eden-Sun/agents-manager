@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/runstate"
@@ -206,7 +207,11 @@ func (n *Native) dependenciesReady(ctx context.Context, botID string) error {
 	if !rt.hasDeps.Load() {
 		openai := bot.Kind == kinds.OpenAIAPI
 		factor := int64(1)
-		if bot.Fast != 0 {
+		model := config.APIBotModel
+		if bot.Model != nil {
+			model = *bot.Model
+		}
+		if bot.Fast != 0 && (openai || config.APIBotFastSupported(model)) {
 			factor = 2
 		}
 		reserve := (32_768*5 + limits.MaxOutputTokens*20) * factor

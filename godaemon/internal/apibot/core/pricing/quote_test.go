@@ -26,7 +26,7 @@ func envelopeOf(t *testing.T, opts core.Options, system any, messages []core.Mes
 }
 
 func fixtureEnvelope(t *testing.T, fast bool, system any) *core.RequestEnvelope {
-	return envelopeOf(t, quoteOpts(config.APIBotModel, fast, 1024, false), system, []core.Message{{Role: "user", Content: "fixture"}})
+	return envelopeOf(t, quoteOpts(config.APIBotOpus55Model, fast, 1024, false), system, []core.Message{{Role: "user", Content: "fixture"}})
 }
 
 func usageResponse(t *testing.T, raw string) core.Response {
@@ -35,7 +35,7 @@ func usageResponse(t *testing.T, raw string) core.Response {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return core.Response{ID: "fake", Model: config.APIBotModel, Content: []any{}, StopReason: "end_turn", Usage: v}
+	return core.Response{ID: "fake", Model: config.APIBotOpus55Model, Content: []any{}, StopReason: "end_turn", Usage: v}
 }
 
 func boundOf(t *testing.T, env *core.RequestEnvelope) int64 {
@@ -182,7 +182,7 @@ func TestFableQuotesCoverStandardFastAndItsDistinctCacheReadRate(t *testing.T) {
 		if got, err := settleOf(env, resp); err != nil || got != 14600*factor {
 			t.Fatalf("settle %d %v", got, err)
 		}
-		resp.Model = config.APIBotModel
+		resp.Model = config.APIBotOpus55Model
 		if _, err := settleOf(env, resp); err == nil {
 			t.Fatal("a mismatched model is never priced")
 		}
@@ -216,7 +216,7 @@ func TestColdPrefixCacheReservesTheFullWritePrice(t *testing.T) {
 	now := int64(1_700_000_000_000)
 	d := DirectGlobal{Now: func() int64 { return now }}
 	build := func(ttl1h bool, prev core.Response) *core.RequestEnvelope {
-		return envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, ttl1h), "system", messages).WithPreviousResponse(&prev)
+		return envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, ttl1h), "system", messages).WithPreviousResponse(&prev)
 	}
 	fullWrite := func(env *core.RequestEnvelope, write int64) int64 {
 		bound := boundOf(t, env)
@@ -291,17 +291,17 @@ func TestTurnWithPreviousUsageReservesWithPrefixAndSettlesCleanly(t *testing.T) 
 
 func TestOneHourBotsMayCarryThe1hCacheControlAndReserveAtThe1hWriteRate(t *testing.T) {
 	messages := []core.Message{{Role: "user", Content: "fixture"}}
-	five := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "fixture", messages)
-	hour := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, true), "fixture", messages)
+	five := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "fixture", messages)
+	hour := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, true), "fixture", messages)
 	q5, q1 := reserveOf(t, five), reserveOf(t, hour)
 	if want := (boundOf(t, hour)*80 + 1024*200 + 9) / 10; q1 != want || q1 <= q5 {
 		t.Fatalf("1h reserve %d want %d (5m %d)", q1, want, q5)
 	}
-	sneaky := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), map[string]any{"c": map[string]any{"cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}}}, messages)
+	sneaky := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), map[string]any{"c": map[string]any{"cache_control": map[string]any{"type": "ephemeral", "ttl": "1h"}}}, messages)
 	if _, err := (DirectGlobal{}).Reserve(sneaky); err == nil {
 		t.Fatal("a 5m bot must not carry a 1h cache_control")
 	}
-	other := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, true), map[string]any{"c": map[string]any{"cache_control": map[string]any{"type": "ephemeral", "ttl": "2h"}}}, messages)
+	other := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, true), map[string]any{"c": map[string]any{"cache_control": map[string]any{"type": "ephemeral", "ttl": "2h"}}}, messages)
 	if _, err := (DirectGlobal{}).Reserve(other); err == nil {
 		t.Fatal("an unknown TTL must be refused")
 	}
@@ -315,7 +315,7 @@ func TestLongSessionReserveIsMuchLowerThanTheLegacyFormula(t *testing.T) {
 		{Role: "assistant", Content: "reply"},
 		{Role: "user", Content: "next question"},
 	}
-	env := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages)
+	env := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "system", messages)
 	bound := boundOf(t, env)
 	if bound <= 60_000 {
 		t.Fatalf("bound %d", bound)
@@ -439,8 +439,8 @@ func TestOpusCacheReadIsTwentyCentsPerMillionAndTheVersionMoved(t *testing.T) {
 
 func TestTheWireBodyCarriesTheRightCacheControlForEachTTL(t *testing.T) {
 	messages := []core.Message{{Role: "user", Content: "fixture"}}
-	five := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "fixture", messages)
-	hour := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, true), "fixture", messages)
+	five := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "fixture", messages)
+	hour := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, true), "fixture", messages)
 	fiveWire, hourWire := string(five.Wire()), string(hour.Wire())
 	if !strings.Contains(fiveWire, `"cache_control":{"type":"ephemeral"}`) || strings.Contains(fiveWire, `"ttl"`) {
 		t.Fatalf("5m wire %s", fiveWire)
@@ -454,7 +454,7 @@ func TestTheWireBodyCarriesTheRightCacheControlForEachTTL(t *testing.T) {
 }
 
 func TestServerToolUsePricingAndAuthorization(t *testing.T) {
-	opts := quoteOpts(config.APIBotModel, false, 1024, false)
+	opts := quoteOpts(config.APIBotOpus55Model, false, 1024, false)
 	messages := []core.Message{{Role: "user", Content: "search something"}}
 	unauth := envelopeOf(t, opts, "sys", messages)
 	prov := func(env *core.RequestEnvelope, resp core.Response) *string {
@@ -579,7 +579,7 @@ func previousTurnEnvelope(t *testing.T) (*core.RequestEnvelope, core.Response) {
 	}
 	prev := usageResponse(t, `{"input_tokens":1000,"cache_read_input_tokens":59000,"cache_creation_input_tokens":0,"output_tokens":100,"speed":"standard","effort":"high","completed_at_ms":1700000000000}`)
 	prev.Content = []any{map[string]any{"type": "text", "text": "ok"}}
-	return envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages), prev
+	return envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "system", messages), prev
 }
 
 func TestTheIncrementalBoundUsesTheOriginalLastMessageNotTheCacheMarkedCopy(t *testing.T) {
@@ -619,7 +619,7 @@ func TestReserveAndSettleWithAPreviousResponseMatchTheRustNumbers(t *testing.T) 
 func TestMutatingTheCallersValuesNeverChangesTheEnvelope(t *testing.T) {
 	_, prev := previousTurnEnvelope(t)
 	messages := []core.Message{{Role: "user", Content: map[string]any{"k": "v"}}}
-	env := envelopeOf(t, quoteOpts(config.APIBotModel, false, 1024, false), "system", messages)
+	env := envelopeOf(t, quoteOpts(config.APIBotOpus55Model, false, 1024, false), "system", messages)
 	messages[0].Content.(map[string]any)["k"] = "changed"
 	if env.Messages()[0].Content.(map[string]any)["k"] != "v" {
 		t.Fatal("the envelope must own a deep copy of the messages")

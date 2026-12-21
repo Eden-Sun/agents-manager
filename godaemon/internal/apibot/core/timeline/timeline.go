@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 )
@@ -195,7 +196,7 @@ func Build(t Turn, lookup PriceLookup) map[string]any {
 		if att.ActualSpeed != nil {
 			effectiveSpeed = *att.ActualSpeed
 		}
-		isFast := effectiveSpeed == "fast" || t.BotFast
+		isFast := effectiveSpeed == "fast" || t.BotFast && !config.APIBotFastRefused(t.Model)
 		if isFast {
 			fastModeUsed = true
 		}

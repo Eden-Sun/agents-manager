@@ -34,7 +34,7 @@ func PricePerMTok(model string) (input, output float64, ok bool) {
 		return 0.10, 0.50, true
 	case strings.HasPrefix(m, "claude-sonnet-5"):
 		return 2.0, 10.0, true
-	case strings.HasPrefix(m, "claude-opus-5-5"):
+	case strings.HasPrefix(m, "claude-opus-5-5"), strings.HasPrefix(m, "claude-opus-5-6"):
 		return 4.0, 20.0, true
 	case strings.HasPrefix(m, "claude-fable-5-2"):
 		return 8.0, 40.0, true
@@ -52,7 +52,8 @@ func CacheReadMultiplier(model string) float64 {
 	switch {
 	case strings.HasPrefix(m, "claude-fable-5-1"), strings.HasPrefix(m, "claude-fable-5-2"):
 		return 0.025
-	case strings.HasPrefix(m, "claude-opus-5-5"), strings.HasPrefix(m, "claude-sonnet-5-5"):
+	case strings.HasPrefix(m, "claude-opus-5-5"), strings.HasPrefix(m, "claude-sonnet-5-5"),
+		strings.HasPrefix(m, "claude-opus-5-6"), strings.HasPrefix(m, "claude-sonnet-5-6"):
 		return 0.05
 	}
 	return 0.1

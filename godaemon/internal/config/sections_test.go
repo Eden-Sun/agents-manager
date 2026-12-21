@@ -145,7 +145,7 @@ func TestClaudeAPIIsOffByDefaultAndUsesResolveToTheLatestModels(t *testing.T) {
 		t.Fatal("enabled")
 	}
 	d, _ := none.ClaudeAPI.UseState("changelog_review")
-	if d.Enabled || d.Model != "claude-opus-5-5" || d.Effort != "low" || d.MaxPerHour != 30 {
+	if d.Enabled || d.Model != "claude-opus-5-6" || d.Effort != "low" || d.MaxPerHour != 30 {
 		t.Fatal(d)
 	}
 	if s, _ := none.ClaudeUseState("changelog_translate"); s.Model != "claude-haiku-5-5" {
@@ -196,7 +196,7 @@ func TestClaudeAPIIsOffByDefaultAndUsesResolveToTheLatestModels(t *testing.T) {
 
 func TestClaudeAPIGroupsResolveUseToGroupAndProjectLegacyConfig(t *testing.T) {
 	none := DefaultConfig()
-	if a, _ := none.ClaudeGroupState("changelog_analysis"); a.Model != "claude-opus-5-5" || a.Effort != "low" || a.Enabled {
+	if a, _ := none.ClaudeGroupState("changelog_analysis"); a.Model != "claude-opus-5-6" || a.Effort != "low" || a.Enabled {
 		t.Fatal(a)
 	}
 	r1, _ := none.ClaudeUseState("changelog_review")
@@ -223,7 +223,7 @@ func TestClaudeAPIGroupsResolveUseToGroupAndProjectLegacyConfig(t *testing.T) {
 	if s, _ := old.ClaudeUseState("release_triage"); s.Model != "claude-sonnet-5-5" {
 		t.Fatal(s)
 	}
-	if s, _ := old.ClaudeUseState("changelog_review"); s.Model != "claude-opus-5-5" {
+	if s, _ := old.ClaudeUseState("changelog_review"); s.Model != "claude-opus-5-6" {
 		t.Fatal("沒寫的成員用新預設", s)
 	}
 	legacy := mustParse(t, "[changelog_translate]\nenabled = true\nmodel = \"claude-sonnet-5-5\"\n[claude_api.uses.message_translate]\nenabled = false\n")
@@ -494,7 +494,7 @@ func TestSectionDefaultsMatchRust(t *testing.T) {
 	if MinNotifyMaxAttempts != 1 || MinResponderMaxBackoffSecs != 10 || MinIdleCloseSecs != 600 || PreviewProxyPort != 7800 {
 		t.Error("floor constants drifted")
 	}
-	if !reflect.DeepEqual(ClaudeAPIModels, []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}) ||
+	if !reflect.DeepEqual(ClaudeAPIModels, []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6"}) ||
 		!reflect.DeepEqual(ClaudeAPIEfforts, []string{"low", "medium", "high", "xhigh", "max"}) ||
 		!reflect.DeepEqual(OpenAIUseModels, []string{"gpt-6-luna"}) ||
 		!reflect.DeepEqual(OpenAIUseEfforts, []string{"none", "low", "medium", "high", "xhigh", "max"}) ||
@@ -508,10 +508,10 @@ func TestSectionDefaultsMatchRust(t *testing.T) {
 	if u := ClaudeAPIUses[0]; u.ID != "schedule_outcome" || u.Group != "schedule_outcome" || u.Label != "排程結果分類" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 120 || u.DefaultOn != true {
 		t.Errorf("use %d drifted: %+v", 0, u)
 	}
-	if u := ClaudeAPIUses[1]; u.ID != "changelog_review" || u.Group != "changelog_analysis" || u.Label != "影響分析 changelog" || u.Model != "claude-opus-5-5" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
+	if u := ClaudeAPIUses[1]; u.ID != "changelog_review" || u.Group != "changelog_analysis" || u.Label != "影響分析 changelog" || u.Model != "claude-opus-5-6" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
 		t.Errorf("use %d drifted: %+v", 1, u)
 	}
-	if u := ClaudeAPIUses[2]; u.ID != "release_triage" || u.Group != "changelog_analysis" || u.Label != "上游新版分診" || u.Model != "claude-opus-5-5" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
+	if u := ClaudeAPIUses[2]; u.ID != "release_triage" || u.Group != "changelog_analysis" || u.Label != "上游新版分診" || u.Model != "claude-opus-5-6" || u.Effort != "low" || u.MaxPerHour != 30 || u.DefaultOn != false {
 		t.Errorf("use %d drifted: %+v", 2, u)
 	}
 	if u := ClaudeAPIUses[3]; u.ID != "message_translate" || u.Group != "translate" || u.Label != "對話訊息翻譯" || u.Model != "claude-haiku-5-5" || u.Effort != "low" || u.MaxPerHour != 0 || u.DefaultOn != true {
@@ -523,7 +523,7 @@ func TestSectionDefaultsMatchRust(t *testing.T) {
 	if g := ClaudeAPIGroups[0]; g.ID != "schedule_outcome" || g.Label != "排程結果分類" || g.Model != "claude-haiku-5-5" || g.Effort != "low" || g.MaxPerHour != 120 || g.DefaultOn != true || g.RetryModel != "" {
 		t.Errorf("group %d drifted: %+v", 0, g)
 	}
-	if g := ClaudeAPIGroups[1]; g.ID != "changelog_analysis" || g.Label != "changelog 影響分析" || g.Model != "claude-opus-5-5" || g.Effort != "low" || g.MaxPerHour != 30 || g.DefaultOn != false || g.RetryModel != "" {
+	if g := ClaudeAPIGroups[1]; g.ID != "changelog_analysis" || g.Label != "changelog 影響分析" || g.Model != "claude-opus-5-6" || g.Effort != "low" || g.MaxPerHour != 30 || g.DefaultOn != false || g.RetryModel != "" {
 		t.Errorf("group %d drifted: %+v", 1, g)
 	}
 	if g := ClaudeAPIGroups[2]; g.ID != "translate" || g.Label != "翻譯" || g.Model != "claude-haiku-5-5" || g.Effort != "low" || g.MaxPerHour != 0 || g.DefaultOn != true || g.RetryModel != "claude-sonnet-5-5" {

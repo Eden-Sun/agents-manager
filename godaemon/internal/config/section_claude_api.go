@@ -83,20 +83,20 @@ var autoOn = func() *bool { v := true; return &v }()
 
 var ClaudeAPIUses = []ClaudeAPIUseDef{
 	{ID: "schedule_outcome", Group: "schedule_outcome", Label: "排程結果分類", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 120, DefaultOn: true},
-	{ID: "changelog_review", Group: "changelog_analysis", Label: "影響分析 changelog", Model: "claude-opus-5-5", Effort: "low", MaxPerHour: 30},
-	{ID: "release_triage", Group: "changelog_analysis", Label: "上游新版分診", Model: "claude-opus-5-5", Effort: "low", MaxPerHour: 30},
+	{ID: "changelog_review", Group: "changelog_analysis", Label: "影響分析 changelog", Model: "claude-opus-5-6", Effort: "low", MaxPerHour: 30},
+	{ID: "release_triage", Group: "changelog_analysis", Label: "上游新版分診", Model: "claude-opus-5-6", Effort: "low", MaxPerHour: 30},
 	{ID: "message_translate", Group: "translate", Label: "對話訊息翻譯", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, DefaultOn: true, AutoDefault: autoOn},
 	{ID: "changelog_translate", Group: "translate", Label: "更新框翻譯", Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, LegacySection: "changelog_translate"},
 }
 
 var ClaudeAPIGroups = []ClaudeAPIGroupDef{
 	{ID: "schedule_outcome", Label: "排程結果分類", Members: []string{"schedule_outcome"}, Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 120, DefaultOn: true},
-	{ID: "changelog_analysis", Label: "changelog 影響分析", Members: []string{"changelog_review", "release_triage"}, Model: "claude-opus-5-5", Effort: "low", MaxPerHour: 30},
+	{ID: "changelog_analysis", Label: "changelog 影響分析", Members: []string{"changelog_review", "release_triage"}, Model: "claude-opus-5-6", Effort: "low", MaxPerHour: 30},
 	{ID: "translate", Label: "翻譯", Members: []string{"message_translate", "changelog_translate"}, Model: "claude-haiku-5-5", Effort: "low", MaxPerHour: 0, DefaultOn: true, AutoDefault: autoOn, RetryModel: "claude-sonnet-5-5"},
 }
 
 var (
-	ClaudeAPIModels  = []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"}
+	ClaudeAPIModels  = []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5-6"}
 	ClaudeAPIEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 	OpenAIUseModels  = []string{"gpt-6-luna"}
 	OpenAIUseEfforts = []string{"none", "low", "medium", "high", "xhigh", "max"}

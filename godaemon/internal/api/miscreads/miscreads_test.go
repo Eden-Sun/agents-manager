@@ -176,7 +176,8 @@ func TestDeniedCallersAreRefusedLikeRust(t *testing.T) {
 func TestModelsAnswersTheStaticAPIBotLists(t *testing.T) {
 	f := setup(t)
 	claude := `{"fetched_at":"T","host":"local","kind":"claude-api","models":[` +
-		`{"default_effort":"high","description":"","display_name":"Claude Opus 5.5","efforts":["low","medium","high","xhigh","max"],"id":"claude-opus-5-5","is_default":true,"service_tiers":[{"description":"speed=fast（單價 2 倍）","id":"fast","name":"fast"}]},` +
+		`{"default_effort":"high","description":"","display_name":"Claude Opus 5.6","efforts":["low","medium","high","xhigh","max"],"id":"claude-opus-5-6","is_default":true,"service_tiers":[]},` +
+		`{"default_effort":"high","description":"","display_name":"Claude Opus 5.5","efforts":["low","medium","high","xhigh","max"],"id":"claude-opus-5-5","is_default":false,"service_tiers":[{"description":"speed=fast（單價 2 倍）","id":"fast","name":"fast"}]},` +
 		`{"default_effort":"high","description":"","display_name":"Claude Fable 5.2","efforts":["low","medium","high","xhigh","max"],"id":"claude-fable-5-2","is_default":false,"service_tiers":[{"description":"speed=fast（單價 2 倍）","id":"fast","name":"fast"}]}],"source":"static"}`
 	openai := `{"fetched_at":"T","host":"local","kind":"openai-api","models":[` +
 		`{"default_effort":"medium","description":"","display_name":"GPT-6.2 Astra","efforts":["low","medium","high","xhigh","max"],"id":"gpt-6.2-astra","is_default":true,"service_tiers":[]},` +

@@ -655,7 +655,7 @@ func TestChangingAGroupKeepsTheRestOfIt(t *testing.T) {
 		{"and back", `{"groups":{"translate":{"provider":"anthropic","enabled":false}}}`, "translate",
 			group{false, "claude-haiku-5-5", "low", 1000, false, "claude-sonnet-5-5", ""}, "falseclaude-haiku-5-5low"},
 		{"another group", `{"groups":{"changelog_analysis":{"max_per_hour":3}}}`, "changelog_analysis",
-			group{false, "claude-opus-5-5", "low", 3, nil, "", ""}, "falseclaude-haiku-5-5low"},
+			group{false, "claude-opus-5-6", "low", 3, nil, "", ""}, "falseclaude-haiku-5-5low"},
 	} {
 		g.mustPut(claudeSettingsPath, step.body)
 		if got := state(step.gid); got != step.want {

@@ -268,6 +268,7 @@ func (t *turnPorts) Plan(ctx context.Context, key FullKey, _ bool) (TurnPlan, er
 		options.Model = *f.bot.Model
 	}
 	if !openAI {
+		options.Fast = options.Fast && config.APIBotFastSupported(options.Model)
 		if err := options.Validate(); err != nil {
 			return TurnPlan{}, stop.APIUpstream
 		}

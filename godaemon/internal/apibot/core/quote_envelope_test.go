@@ -79,6 +79,7 @@ func TestEmptyMessagesAndUnsupportedModelAreInvalidRequests(t *testing.T) {
 
 func TestSpeedFollowsTheFastFlagAndModelIsTheOptionsModel(t *testing.T) {
 	opts := DefaultOptions()
+	opts.Model = config.APIBotOpus55Model
 	opts.Fast = true
 	env, err := NewRequestEnvelope(opts, "system", quoteMessages())
 	if err != nil {

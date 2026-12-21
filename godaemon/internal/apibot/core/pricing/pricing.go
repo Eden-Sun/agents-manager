@@ -34,6 +34,8 @@ type Rates struct {
 
 func RatesFor(model string) (Rates, error) {
 	switch model {
+	case "claude-opus-5-6":
+		return Rates{Input: 40, Write5m: 50, Write1h: 80, Read: 2, Output: 200, Version: "claude-opus-5-6-global-2026-12-21"}, nil
 	case "claude-opus-5-5":
 		return Rates{Input: 40, Write5m: 50, Write1h: 80, Read: 2, Output: 200, Version: "claude-opus-5-5-global-2026-11-14"}, nil
 	case "claude-fable-5-2":
