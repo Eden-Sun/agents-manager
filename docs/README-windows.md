@@ -2,7 +2,7 @@
 
 `agents-managerd.exe` is the Go daemon built natively for Windows. It stores its data in `%APPDATA%\agents-manager`, serves the web UI on `127.0.0.1:7788` and talks to herdr over a named pipe. The executable is unsigned. Physical Windows verification is limited; the `windows-preview` workflow builds the daemon and runs the Windows tests, the herdr tests with a real herdr, and smoke tests on a GitHub-hosted runner.
 
-**Where to get the Windows build.** No release since v0.3.3 includes a Windows build, and v0.3.3 (the Rust daemon) is the last released Windows build. Until the next release ships one, build the current Go daemon from the `windows-preview` workflow: run it from the Actions tab (**Run workflow**) and download the `agents-manager-<commit>-windows-x64` artifact. It contains `agents-managerd.exe`, this guide and the license.
+**Where to get the Windows build.** Download `agents-managerd-v0.4.0-windows-x64.zip` from [Releases](https://github.com/Eden-Sun/agents-manager/releases). It contains `agents-managerd.exe`, this guide and the license. The release workflow smoke-tests `serve` without herdr before packaging.
 
 ## Install
 
@@ -29,7 +29,7 @@
    claude --version     # then run `claude` once to finish sign-in (or `codex` / `agy` / `grok`)
    ```
 
-4. Download the zip from the `windows-preview` artifact (see above) and extract it to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up).
+4. Extract the release zip to a permanent folder (for example `C:\Tools\agents-manager`, not inside `Downloads` where it may be cleaned up).
 5. Double-click `agents-managerd.exe`. The executable is unsigned, so SmartScreen may block the first start: choose **More info → Run anyway**（其他資訊 → 仍要執行）.
 
 A console window opens and, once the daemon is ready, your default browser opens <http://127.0.0.1:7788> (or the port in `[server] listen` of `config.toml`). The window prints the address and that **closing the console window stops Agents Manager**. A double-click is the same as `serve`.
@@ -65,6 +65,8 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
+**Upgrading from v0.3.3?** Back up the database and use `rust-legacy` to upgrade schema 122 to 124 before replacing the executable with the Go build. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 
 1. Close the running `agents-managerd.exe` console window (or press Ctrl-C if started from PowerShell).
@@ -96,6 +98,8 @@ For a Claude bot using the default account, wait until it is idle, then run `csw
 **Antigravity.** Neither switcher was tested end to end with a Google login. Stop the bot, switch the default account under the same Windows user, then start the bot again. The Python switcher updates the token file and active email, so the new account takes effect only if agy reads that file. The Go switcher also updates Windows Credential Manager by default. Neither implementation establishes which account a restarted bot actually uses with Google. [Python switch implementation](https://github.com/pr656d/agy-swap/blob/7b3a66dc84c81af75c875343ba89cf77b29dfe9c/agyswap/switcher.py#L406-L435) · [Go credential handling](https://github.com/aklkbqx/agy-swap/blob/70cb6e761d36ff6df83c4a8a75d5d0790143d3e5/internal/app/credentials.go)
 
 ## Data and permissions
+
+Use a single-user machine. The daemon does not check the owner of the herdr named pipe. Keep your home directory and CLI transcripts on a local drive. AG Man refuses to read transcripts from UNC home directories or mapped network drives that resolve to UNC paths.
 
 `%APPDATA%\agents-manager` (or the directory in `AM_DATA_DIR`) is created with an owner-only DACL: only your Windows account can open it, and the files inside, including the SQLite database, inherit it. `ui-token` and other private files are written owner-only; a file that is too open is tightened first and refused if it cannot be.
 

@@ -492,7 +492,7 @@ Vite + React + TypeScript + Zustand，只做 daemon 狀態的投影；正式版 
 - Windows 以磁碟區序號與 64 位元檔案索引辨識已開啟的檔案，以路徑查詢時用同一組識別，才能分辨原檔與被換掉的檔案。
 - Windows 的 Codex 原生 Stop 與觀測 hook 經使用者信任後，以 PowerShell 呼叫 daemon。預設仍透過 Codex notify 回傳回合結果。
 - Windows 仍不支援、各自回 422 `unsupported_on_windows`：預覽、SSH 遠端主機（新增與重連）、外部 Cargo、daemon／herdr／CLI 一鍵更新、本機 CLI 安裝、分享資料夾、對話轉正，以及在本機執行 POSIX shell。前端把帶這個代碼的錯誤一律顯示成「Windows 尚不支援」。完整功能可在 WSL2 內執行 Linux 套件。
-- Windows 11 x64 目前不隨正式版發行：`release.yml` 的矩陣只有 Linux 與 macOS，最後一個含 Windows 的正式版是 v0.3.3（Rust daemon）。Go daemon 的 Windows 版由手動觸發的 `windows-preview.yml` 在 GitHub-hosted `windows-latest` 建置，跑 Windows 測試、真 herdr 測試與冒煙測試，產出 `agents-manager-<commit>-windows-x64.zip` artifact（內含 `agents-managerd.exe`、`docs/README-windows.md` 與授權檔）。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
+- Windows 11 x64 自 v0.4.0 起隨 Go daemon 正式版發行（#2785）。`release.yml` 的矩陣包含 `windows-latest`，打包前先跑 `python scripts/windows-smoke.py target/release/agents-managerd.exe without-herdr`，確認未安裝 herdr 時也能啟動 `serve`。推送版本標籤後，[Releases](https://github.com/Eden-Sun/agents-manager/releases) 提供 `agents-managerd-<tag>-windows-x64.zip` 與 SHA-256 校驗檔。手動觸發的 `windows-preview.yml` 在 GitHub-hosted `windows-latest` 建置，跑 Windows 測試、真 herdr 測試與冒煙測試，產出 `agents-manager-<commit>-windows-x64.zip` artifact（內含 `agents-managerd.exe`、`docs/README-windows.md` 與授權檔）。Windows 真機驗證有限；MSI、Windows Service、自動更新與程式碼簽章未做。
 
 ## 4. 回覆擷取
 
