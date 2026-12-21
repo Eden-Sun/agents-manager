@@ -125,7 +125,7 @@ test('英文介面：待套用橫幅的內文全部是英文，不留中文（#2
 
 test('claude-api bot 取消勾選 fast：按儲存送出 PATCH 帶 fast:false', async () => {
   const apiBot = {
-    id: 'api1', name: 'api-bot', project_id: 'p1', kind: 'claude-api', model: 'claude-opus-5-5', effort: 'high', fast: true,
+    id: 'api1', name: 'api-bot', project_id: 'p1', kind: 'claude-api', model: 'claude-opus-5-6', effort: 'high', fast: true,
     identity: null, persona: null, live_apply_deferred: false, needs_restart: false,
   } as unknown as Bot
   useStore.setState({ bots: [apiBot], runs: {}, busy: {} })
@@ -146,7 +146,7 @@ test('claude-api bot 取消勾選 fast：按儲存送出 PATCH 帶 fast:false', 
 
 test('claude-api bot 勾選 fast：按儲存送出 PATCH 帶 fast:true', async () => {
   const apiBot = {
-    id: 'api2', name: 'api-bot-off', project_id: 'p1', kind: 'claude-api', model: 'claude-opus-5-5', effort: 'high', fast: false,
+    id: 'api2', name: 'api-bot-off', project_id: 'p1', kind: 'claude-api', model: 'claude-opus-5-6', effort: 'high', fast: false,
     identity: null, persona: null, live_apply_deferred: false, needs_restart: false,
   } as unknown as Bot
   useStore.setState({ bots: [apiBot], runs: {}, busy: {} })

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { toPromptCache, toStatusInfo } from '../api/normalize'
-import { cacheLabel, cacheView, coldWarning, contextFallback, contextTokens, tokensK, type CacheInput } from './composerCost'
+import { apiRewriteUsd, cacheLabel, cacheView, coldWarning, contextFallback, contextTokens, tokensK, type CacheInput } from './composerCost'
 
 const NOW = Date.parse('2026-10-04T12:00:00Z')
 const nowS = Math.floor(NOW / 1000)
@@ -56,6 +56,8 @@ test('muse API 快取是永快取：不倒數、不警示，訂閱版照常倒�
   const runtimeNamed = cacheView({ ...base, model: 'muse-ember-1.1', lastApiAt: ago(120) })!
   assert.equal(runtimeNamed.state, 'api')
   assert.equal(cacheView({ ...base, kind: 'claude', model: 'claude-opus-5-5', lastApiAt: ago(120) })!.state, 'cold')
+  assert.equal(apiRewriteUsd(1_000_000, 'claude-opus-5-6', 300, false), 5)
+  assert.equal(apiRewriteUsd(1_000_000, 'claude-opus-5-6', 3600, false), 8)
 })
 
 test('toStatusInfo：解出 prompt_cache 精簡欄位（ttl "1h" → 3600）；沒有這塊為 undefined', () => {
