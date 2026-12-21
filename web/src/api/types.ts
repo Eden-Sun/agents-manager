@@ -817,7 +817,7 @@ export function effortShort(level: string): string {
 export const AGY_DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 
 export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
-  claude: ['haiku', 'sonnet', 'claude-opus-5-5', 'fable'],
+  claude: ['haiku', 'sonnet', 'opus', 'fable'],
   'muse-claude': ['muse-ember-1.1-api'],
   'claude-api': ['claude-opus-5-5', 'claude-fable-5-2'],
   'openai-api': ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'],
@@ -843,7 +843,6 @@ export const MODEL_OPTIONS: Record<BotKind, readonly string[]> = {
 export const HIDDEN_MODELS: readonly string[] = ['gpt-5.5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']
 
 export const DEPRECATED_MODELS: Readonly<Record<string, string>> = {
-  'claude:opus': 'claude-opus-5-5',
   'codex:gpt-5.6-sol': 'gpt-6-sol',
   'codex:gpt-5.6-terra': 'gpt-6-sol',
   'codex:gpt-5.6-luna': 'gpt-6-luna',

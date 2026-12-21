@@ -29,36 +29,42 @@ async function withDaemon<T>(handler: (path: string, method: string) => Response
 }
 let patched = 0
 
-function daemonThatRemaps(applied: string) {
-  useStore.setState({ projects: [project()], bots: [bot()], notices: [], busy: {} })
+function daemonThatRemaps(from: string, applied: string, kind: Bot['kind'] = 'codex') {
+  useStore.setState({ projects: [project()], bots: [bot({ kind, model: 'gpt-6-luna' })], notices: [], busy: {} })
   return (path: string, method: string) => {
     if (path === '/api/session') return json({ token: 't' })
     if (path === '/api/bots/b1' && method === 'PATCH') {
-      return json({ needs_restart: false, remapped: { model: { from: 'opus', to: applied } } })
+      return json({ needs_restart: false, remapped: { model: { from, to: applied } } })
     }
     if (path === '/api/state') {
-      return json({ daemon_seq: 1, projects: [{ id: 'p1', path: '/p', bots: [{ id: 'b1', name: 'b1', kind: 'claude', model: applied }] }] })
+      return json({ daemon_seq: 1, projects: [{ id: 'p1', path: '/p', bots: [{ id: 'b1', name: 'b1', kind, model: applied }] }] })
     }
     return json({})
   }
 }
 
 test('#539：被換掉時回報實際採用的值，並講一句；面板記的也是那個值', async () => {
-  const applied = canonicalModel('claude', 'opus')
-  assert.equal(applied, 'claude-opus-5-5')
+  const from = 'gpt-5.6-sol'
+  const applied = canonicalModel('codex', from)
+  assert.equal(applied, 'gpt-6-sol')
 
-  const res = await withDaemon(daemonThatRemaps(applied), () => useStore.getState().patchBot('b1', { model: 'opus' }))
-  assert.deepEqual(res, { needsRestart: false, deferred: false, remappedModel: { from: 'opus', to: applied } })
+  const res = await withDaemon(daemonThatRemaps(from, applied), () => useStore.getState().patchBot('b1', { model: from }))
+  assert.deepEqual(res, { needsRestart: false, deferred: false, remappedModel: { from, to: applied } })
   assert.equal(patched, 1)
 
   const said = useStore.getState().notices.map((n) => n.text)
   assert.equal(said.length, 1, `只講一次，實際 ${said.length} 則`)
-  assert.match(said[0], /opus/)
+  assert.match(said[0], /gpt-5\.6-sol/)
   assert.match(said[0], new RegExp(applied))
 
   const stored: BotFormBase = { name: 'b1', model: applied, effort: null, fast: false, persona: null, identity: null }
   assert.deepEqual(pruneSaved({ model: applied }, stored), {}, '記實際採用的值：放得掉')
-  assert.deepEqual(pruneSaved({ model: 'opus' }, stored), { model: 'opus' }, '記送出的值：永遠追不上')
+  assert.deepEqual(pruneSaved({ model: from }, stored), { model: from }, '記送出的值：永遠追不上')
+})
+
+test('claude opus alias stays unpinned instead of remapping to an older version', () => {
+  assert.equal(canonicalModel('claude', 'opus'), 'opus')
+  assert.ok(MODEL_OPTIONS.claude.includes('opus'))
 })
 
 test('#539：沒有 remapped 就照舊，不要無中生有一則通知', async () => {
