@@ -418,10 +418,15 @@ func TestClaudeVendorDefaultIgnoresTheAccountValue(t *testing.T) {
 		{"claude-haiku-5-5", false}, {"claude-haiku-4-5", true},
 		{"claude-fable-5-2", false}, {"claude-fable-5-1", true},
 		{"opus", false}, {"sonnet", false}, {"haiku", false}, {"fable", false},
+		{"claude-opus-5", true}, {"claude-opus-5-20261101", true}, {"claude-opus-4-20250514", true},
+		{"opus[1m]", false}, {"claude-opus-6", false}, {"claude-mythos-9", true},
 	} {
 		if got := ClaudeGlobalEffortApplies(tc.model); got != tc.want {
 			t.Errorf("global applies %s = %v want %v", tc.model, got, tc.want)
 		}
+	}
+	if e, ok := ClaudeAccountEffort(g, p, "claude-opus-4-1"); !ok || e != "high" {
+		t.Errorf("old model takes the global value: %q %v", e, ok)
 	}
 	g2, p2 := ParseClaudeEffortSettings(`{"modelSettings":{"claude-fable-5-2":{"effortLevel":"low"}}}`)
 	if g2 != nil {
@@ -464,6 +469,7 @@ func TestClaudeEffortOverrideLooksUpOnlyTheCurrentVersion(t *testing.T) {
 	checks := map[string]string{
 		"sonnet": "xhigh", "opus": "medium", "claude-sonnet-5": "low", "claude-sonnet-5-5": "high",
 		"claude-opus-5-5": "xhigh", "fable": "medium", "Claude-Sonnet-5-6": "xhigh", "SONNET": "xhigh",
+		"opus[1m]": "medium",
 	}
 	for in, want := range checks {
 		if got := of(in); got != want {
