@@ -157,6 +157,7 @@ export function coldWarning(v: CacheView | null): string | null {
 }
 
 const API_WRITE_USD_PER_M: Record<string, { m5: number; h1: number }> = {
+  'claude-opus-5-6': { m5: 5, h1: 8 },
   'claude-opus-5-5': { m5: 5, h1: 8 },
   'claude-fable-5-2': { m5: 10, h1: 16 },
 }
