@@ -94,6 +94,8 @@ CLI bot 可执行命令与编辑文件；API bot 专责问答与第二意见，�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
+**从 v0.3.3 升级？** Go 版会先备份数据库，再直接从 schema 122 升到 126。请保留这份备份，回退时要用它还原。详见 [v0.4.0 升级注意事项](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
+
 **方式一：Homebrew**（macOS 与 Linux，会自动安装 `herdr`）
 
 ```bash
@@ -106,7 +108,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方式二：预编译可执行文件**（已内嵌网页界面；release 归档仅含 `agents-managerd`、不含 `herdr`，请先从 [herdr.dev](https://herdr.dev) 安装 `herdr` 并确认在 `PATH` 中）。从 [Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) 下载最新版：
 
 ```bash
-VERSION=v0.3.3          # 请改为 Releases 页最新版本号
+VERSION=v0.4.0          # 请改为 Releases 页最新版本号
 ASSET=linux-x86_64      # 或 linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -123,17 +125,17 @@ git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
 (cd web && bun install && bun run build)        # 构建网页并内嵌至 daemon
 bash scripts/ops/go-daemon-build.sh --build-web
-./target/release/agents-managerd-go serve --live
+./target/release/agents-managerd-go serve
 ```
 
 启动后打开 **http://127.0.0.1:7788**（自动登录；新安装默认仅监听本机 `127.0.0.1`，要从手机或其他设备连接请先到「环境设置 → 主机」开启「允许其他设备连接」并复制地址）。点击 **新增 Project**、再点击 **新增 Bot** 即可开始对话。
 
 ## Windows
 
-**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** 可执行文件未签名，真机验证有限。v0.3.3（Rust daemon）是最后一个包含 Windows 版的正式版，之后的正式版尚未附带 Windows 版；在那之前请从 `windows-preview` workflow 的 artifact 获取当前构建。
+**Go daemon 可直接在 Windows 11 x64 上原生运行并提供网页 UI。** v0.4.0 的 zip 包含未签名的可执行文件。CI 会在打包前运行冒烟测试，真机验证有限。
 
 1. 用 `winget install --id Herdr.Herdr -e` 安装 [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 或更高版本，并至少安装一种 agent CLI。
-2. 在 Actions 页运行 `windows-preview` workflow，下载它的 `agents-manager-<commit>-windows-x64` artifact 并解压。
+2. 从 [Releases](https://github.com/Eden-Sun/agents-manager/releases) 下载 `agents-managerd-v0.4.0-windows-x64.zip` 并解压。
 3. 双击 `agents-managerd.exe`（SmartScreen 拦截时点击“更多信息 → 仍要运行”），浏览器会打开 **http://127.0.0.1:7788**；关闭控制台窗口就会停止 daemon。启动时会列出缺少的 herdr／CLI 和安装命令，缺少时仍会启动。数据保存在 `%APPDATA%\agents-manager`，只有你的 Windows 账号能读取。
 
 Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新、共享文件夹、受管的子 agent。需要完整功能请在 WSL2 内按 Linux 快速开始安装。全部限制和反馈方式见 [Windows 说明](docs/README-windows.md)。
@@ -150,7 +152,7 @@ Windows 尚不支持：预览、SSH 远程主机、远程构建、一键更新�
 
 ```bash
 scripts/check.sh changed    # 只验证相对于 origin/main 的改动
-./target/release/agents-managerd-go serve --live  # daemon (:7788)；Vite (:5173) 另跑 (cd web && bun run dev)
+./target/release/agents-managerd-go serve  # daemon (:7788)；Vite (:5173) 另跑 (cd web && bun run dev)
 ```
 
 详见 [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md) 与 [`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md)。

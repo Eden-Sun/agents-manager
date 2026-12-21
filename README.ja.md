@@ -94,6 +94,8 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
+**v0.3.3 からのアップグレード**では、Go 版がデータベースをバックアップし、スキーマを 122 から 126 に直接更新します。旧版に戻すにはこのバックアップが必要です。[v0.4.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)をご覧ください。
+
 **方法 1：Homebrew**（macOS / Linux・`herdr` も同時インストール）
 
 ```bash
@@ -106,7 +108,7 @@ brew services start agents-manager    # 停止：brew services stop agents-manag
 **方法 2：事前ビルドバイナリ**（Web UI 内蔵。リリースアーカイブには `agents-managerd` のみ含まれ `herdr` は同梱されないため、先に [herdr.dev](https://herdr.dev) から `herdr` を導入し `PATH` に通してください）。[Releases](https://github.com/Eden-Sun/agents-manager/releases/latest) から最新版を取得：
 
 ```bash
-VERSION=v0.3.3          # Releases ページの最新タグに置き換えてください
+VERSION=v0.4.0          # Releases ページの最新タグに置き換えてください
 ASSET=linux-x86_64      # または linux-arm64 / macos-arm64
 curl -fLO "https://github.com/Eden-Sun/agents-manager/releases/download/$VERSION/agents-managerd-$VERSION-$ASSET.tar.gz"
 tar -xzf "agents-managerd-$VERSION-$ASSET.tar.gz"
@@ -123,17 +125,17 @@ git clone https://github.com/Eden-Sun/agents-manager.git
 cd agents-manager
 (cd web && bun install && bun run build)        # Web UI をビルドして daemon に埋め込み
 bash scripts/ops/go-daemon-build.sh --build-web
-./target/release/agents-managerd-go serve --live
+./target/release/agents-managerd-go serve
 ```
 
 起動後、ブラウザで **http://127.0.0.1:7788** を開きます（自動サインイン。新規インストールでは `127.0.0.1` のみで待ち受けるため、スマートフォンや別端末から接続する場合は「環境設定 → ホスト」で他の端末からの接続を有効にし、表示されたアドレスをコピーしてください）。**Add Project** → **Add Bot** を選べばチャットを始められます。
 
 ## Windows
 
-**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** 実行ファイルは未署名で、実機での検証は限られています。v0.3.3（Rust 版 daemon）が Windows 版を含む最後の正式版で、それ以降の正式版にはまだ Windows 版がありません。それまでは `windows-preview` workflow の artifact から現在のビルドを入手してください。
+**Go 版 daemon は Windows 11 x64 上でネイティブに動作し、Web UI を提供します。** v0.4.0 の zip に含まれる実行ファイルは未署名です。パッケージ化の前に CI でスモークテストを実行します。実機での検証は限られています。
 
 1. `winget install --id Herdr.Herdr -e` で [Windows 版 herdr](https://herdr.dev/docs/windows-beta/) 0.9.5 以降をインストールし、agent CLI も 1 つ以上インストールします。
-2. Actions タブで `windows-preview` workflow を実行し、`agents-manager-<commit>-windows-x64` artifact をダウンロードして展開します。
+2. [Releases](https://github.com/Eden-Sun/agents-manager/releases) から `agents-managerd-v0.4.0-windows-x64.zip` をダウンロードして展開します。
 3. `agents-managerd.exe` をダブルクリックします（SmartScreen にブロックされたら「詳細情報 → 実行」）。ブラウザで **http://127.0.0.1:7788** が開きます。コンソールウィンドウを閉じると daemon も停止します。起動時に、見つからない herdr／CLI とインストールコマンドを表示します。不足していても起動は続きます。データは `%APPDATA%\agents-manager` に保存し、あなたの Windows アカウントだけが読み取れます。
 
 プレビュー、SSH リモートホスト、リモートビルド、ワンクリック更新、共有フォルダー、管理対象の子 agent は、Windows ではまだ使えません。すべての機能が必要な場合は、WSL2 内で Linux のクイックスタートに従ってください。制限の一覧と問題の報告方法は [Windows ガイド](docs/README-windows.md) を参照してください。
@@ -150,7 +152,7 @@ bash scripts/ops/go-daemon-build.sh --build-web
 
 ```bash
 scripts/check.sh changed    # origin/main との差分のみ検証
-./target/release/agents-managerd-go serve --live  # daemon (:7788)；Vite (:5173) は別途 (cd web && bun run dev)
+./target/release/agents-managerd-go serve  # daemon (:7788)；Vite (:5173) は別途 (cd web && bun run dev)
 ```
 
 詳細は [`docs/FRONTEND.md`](docs/FRONTEND.md)、[`docs/AGENT-VERIFY.md`](docs/AGENT-VERIFY.md)、[`docs/BUILD-CACHE.md`](docs/BUILD-CACHE.md) を参照してください。
