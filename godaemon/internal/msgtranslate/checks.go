@@ -363,27 +363,72 @@ func isMostlyEnglish(text string) bool {
 	return englishByCJKRatio(withoutTableLines(text), 4)
 }
 
+func withoutInlineCode(line string) string {
+	var b strings.Builder
+	for i, tok := range strings.Split(line, "`") {
+		if i%2 == 0 {
+			b.WriteString(tok)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	return b.String()
+}
+
 func withoutTableLines(text string) string {
-	var kept []string
+	lines := strings.Split(text, "\n")
+	stripped := make([]string, len(lines))
+	fenced := make([]bool, len(lines))
 	inFence := false
-	for _, line := range strings.Split(text, "\n") {
+	for i, line := range lines {
+		stripped[i] = withoutInlineCode(line)
 		if inFence {
-			kept = append(kept, line)
+			fenced[i] = true
 			if strings.Count(line, "```")%2 == 1 {
 				inFence = false
 			}
 			continue
 		}
 		if strings.Count(line, "```")%2 == 1 {
-			kept = append(kept, line)
+			fenced[i] = true
 			inFence = true
+		}
+	}
+	drop := make([]bool, len(lines))
+	for i := 0; i < len(lines); {
+		if fenced[i] || strings.TrimSpace(lines[i]) == "" {
+			i++
 			continue
 		}
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, " | ") {
-			continue
+		j := i
+		delim := -1
+		for j < len(lines) && !fenced[j] && strings.TrimSpace(lines[j]) != "" {
+			if delim < 0 {
+				if _, ok := parseDelimiterRow(stripped[j]); ok {
+					delim = j
+				}
+			}
+			j++
 		}
-		kept = append(kept, line)
+		tableStart := -1
+		if delim >= 0 {
+			tableStart = delim
+			if delim > i {
+				tableStart = delim - 1
+			}
+		}
+		for k := i; k < j; k++ {
+			if strings.HasPrefix(strings.TrimSpace(stripped[k]), "|") || (tableStart >= 0 && k >= tableStart) {
+				drop[k] = true
+			}
+		}
+		i = j
+	}
+	var kept []string
+	for i, line := range lines {
+		if !drop[i] {
+			kept = append(kept, line)
+		}
 	}
 	return strings.Join(kept, "\n")
 }

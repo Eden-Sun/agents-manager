@@ -105,13 +105,51 @@ func TestMostlyEnglishWithCJKTable(t *testing.T) {
 
 func TestTableLineInsideFenceIsNotRemoved(t *testing.T) {
 	text := "English prose line here for context.\n| 訂單 | 狀態 |\n|---|---|\n```\ncode | 不應刪除的中文行\n```\n中文說明 | English words here\n尾行 English closing line."
-	want := "English prose line here for context.\n```\ncode | 不應刪除的中文行\n```\n尾行 English closing line."
+	want := "English prose line here for context.\n```\ncode | 不應刪除的中文行\n```\n中文說明 | English words here\n尾行 English closing line."
 	if got := withoutTableLines(text); got != want {
 		t.Fatalf("withoutTableLines = %q, want %q", got, want)
 	}
 	fenced := "這是中文說明，內容很長，繼續說明處理方式與結果。\n\n```\na | b | c | this english line should not count at all here\n```"
 	if isMostlyEnglish(fenced) {
 		t.Fatal("English inside a fence must not make CJK prose mostly English")
+	}
+}
+
+func TestMostlyEnglishTableRowRule(t *testing.T) {
+	inlineCode := "The nightly backup finished without any errors at all.\n請先執行 `ps aux | grep herdr` 確認相關行程是否還在執行中。\n接著再執行 `cat app.log | tail -n 50` 查看最後輸出的錯誤內容。"
+	if isMostlyEnglish(inlineCode) {
+		t.Fatal("a pipe inside inline code must not make CJK prose a table row")
+	}
+	status := "The nightly run finished without errors.\n建置：通過 | 測試：通過 | 部署：等待中\n發布：完成 | 備份：完成 | 通知：已送出\n檢查：通過 | 復原：可用 | 監控：正常中"
+	if isMostlyEnglish(status) {
+		t.Fatal("status lines joined with a pipe must not count as table rows")
+	}
+	if got := withoutTableLines(status); got != status {
+		t.Fatalf("withoutTableLines(status) = %q, want unchanged", got)
+	}
+	prose := strings.Join([]string{
+		"12 sizing kits went out between Friday 12/18 16:00 and today 12/21 16:00 (+8). No official-site orders are waiting to ship.",
+		"All of the tracking numbers below came from the carrier notices that arrived this morning, and every order on this list has already left the warehouse.",
+		"- **#2 can't get a text:** it isn't in witsper's orders yet, so the script found no order status and no mobile number.",
+		"That leaves 10 orders to text. Do you want me to send them now, or would you rather review the list first and tell me which ones to skip today?",
+	}, "\n")
+	var pipeRows []string
+	var githubRows []string
+	for i := 0; i < 8; i++ {
+		pipeRows = append(pipeRows, fmt.Sprintf("| 第%d筆 | 新竹貨運物流配送中心 | 已經寄出等待簽收 | 未發 |", i+1))
+		githubRows = append(githubRows, fmt.Sprintf("第%d筆 | 新竹貨運物流配送中心 | 已經寄出等待簽收 | 未發", i+1))
+	}
+	pipeTable := strings.Join(append([]string{"| 項目 | 配送 | 狀態 | 備註 |", "|---|---|---|---|"}, pipeRows...), "\n")
+	if !isMostlyEnglish(prose + "\n\n" + pipeTable + "\n") {
+		t.Fatal("English prose alongside a pipe-led CJK table must count as mostly English")
+	}
+	githubTable := strings.Join(append([]string{"項目 | 配送 | 狀態 | 備註", "--- | --- | --- | ---"}, githubRows...), "\n")
+	if !isMostlyEnglish(prose + "\n\n" + githubTable + "\n") {
+		t.Fatal("English prose alongside a GitHub-style CJK table must count as mostly English")
+	}
+	fenced := "這是中文說明，內容很長，繼續說明處理方式與結果以及後續安排。\n\n```\na | b | c | this english line inside a fence should not count at all here\n```"
+	if isMostlyEnglish(fenced) {
+		t.Fatal("a pipe inside a fence must not make the fenced English count")
 	}
 }
 

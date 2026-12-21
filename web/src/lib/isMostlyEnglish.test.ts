@@ -92,3 +92,48 @@ test('純英文表格（無散文）：是', () => {
   ].join('\n')
   assert.equal(isMostlyEnglish(text), true)
 })
+test('行內程式碼裡的 pipe 不算表格列：否', () => {
+  const text = [
+    'The nightly backup finished without any errors at all.',
+    '請先執行 `ps aux | grep herdr` 確認相關行程是否還在執行中。',
+    '接著再執行 `cat app.log | tail -n 50` 查看最後輸出的錯誤內容。',
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), false)
+})
+test('狀態列用 pipe 連接不算表格列：否', () => {
+  const text = [
+    'The nightly run finished without errors.',
+    '建置：通過 | 測試：通過 | 部署：等待中',
+    '發布：完成 | 備份：完成 | 通知：已送出',
+    '檢查：通過 | 復原：可用 | 監控：正常中',
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), false)
+})
+test('英文說明加 pipe 開頭的繁中表格：是', () => {
+  const rows = Array.from({ length: 8 }, (_, i) => `| ${i + 1} | 新竹貨運物流配送中心已經寄出 | 等待簽收處理中未發出 |`)
+  const text = [
+    'Here is the summary of the nightly run and every check passed on this branch today.',
+    'All of the remaining orders are listed in the table below for your review right now.',
+    '',
+    '| 項目 | 配送狀態 | 備註說明 |',
+    '|---|---|---|',
+    ...rows,
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), true)
+})
+test('英文說明加無開頭 pipe 但有分隔列的繁中表格：是', () => {
+  const rows = Array.from({ length: 8 }, (_, i) => `${i + 1} | 新竹貨運物流配送中心已經寄出 | 等待簽收處理中未發出`)
+  const text = [
+    'Here is the summary of the nightly run and every check passed on this branch today.',
+    'All of the remaining orders are listed in the table below for your review right now.',
+    '',
+    '項目 | 配送狀態 | 備註說明',
+    '--- | --- | ---',
+    ...rows,
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), true)
+})
+test('圍欄內的 pipe 仍不計入：否', () => {
+  const text = '這次的處理結果說明如下，後續會繼續追蹤並回報最新狀態給大家。\n```\na | b | c | this english line inside a fence should not count at all here\n```'
+  assert.equal(isMostlyEnglish(text), false)
+})

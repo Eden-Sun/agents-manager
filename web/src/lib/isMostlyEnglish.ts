@@ -1,5 +1,36 @@
-function isTableLine(trimmedLine: string): boolean {
-  return trimmedLine.startsWith('|') || trimmedLine.includes(' | ')
+function isDelimiterRow(trimmedLine: string): boolean {
+  if (!trimmedLine.includes('|')) return false
+  let body = trimmedLine
+  if (body.startsWith('|')) body = body.slice(1)
+  if (body.endsWith('|')) body = body.slice(0, -1)
+  if (body.trim() === '') return false
+  return body.split('|').every((cell) => /^:?-+:?$/.test(cell.trim()))
+}
+
+function isTableLine(trimmedLine: string, inTableBlock: boolean): boolean {
+  return inTableBlock || trimmedLine.startsWith('|')
+}
+
+function tableRowIndexes(lines: string[]): Set<number> {
+  const rows = new Set<number>()
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].trim() === '') {
+      i++
+      continue
+    }
+    let j = i
+    let delim = -1
+    while (j < lines.length && lines[j].trim() !== '') {
+      if (delim < 0 && isDelimiterRow(lines[j].trim())) delim = j
+      j++
+    }
+    const tableStart = delim < 0 ? -1 : delim > i ? delim - 1 : delim
+    for (let k = i; k < j; k++) {
+      if (isTableLine(lines[k].trim(), tableStart >= 0 && k >= tableStart)) rows.add(k)
+    }
+    i = j
+  }
+  return rows
 }
 
 function linesMostlyEnglish(lines: string[]): boolean {
@@ -34,5 +65,6 @@ export function isMostlyEnglish(text: string): boolean {
 
   const lines = prose.split('\n')
   if (linesMostlyEnglish(lines)) return true
-  return linesMostlyEnglish(lines.filter((line) => !isTableLine(line.trim())))
+  const tableRows = tableRowIndexes(lines)
+  return linesMostlyEnglish(lines.filter((_, i) => !tableRows.has(i)))
 }
