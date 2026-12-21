@@ -94,7 +94,7 @@ The Settings page checks each host and suggests optional helpers (`rtk`, `zsh`, 
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**Upgrading an existing database?** Go requires schema 124 or later. Back up older databases and upgrade them with `rust-legacy` first. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+**Upgrading from v0.3.3?** Go backs up the database before upgrading directly from schema 122 to 126. Keep that backup to roll back. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
 
 **Option 1: Homebrew** (macOS and Linux — installs `herdr` automatically)
 

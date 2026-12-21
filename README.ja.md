@@ -94,7 +94,7 @@ CLI bot はコマンド実行やファイル編集を行い、API bot は質問�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**既存のデータベースを引き継ぐ場合**、Go 版にはスキーマ 124 以降が必要です。古い場合はバックアップを取り、先に `rust-legacy` で 124 に更新してください。[v0.4.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)をご覧ください。
+**v0.3.3 からのアップグレード**では、Go 版がデータベースをバックアップし、スキーマを 122 から 126 に直接更新します。旧版に戻すにはこのバックアップが必要です。[v0.4.0 のアップグレード手順](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)をご覧ください。
 
 **方法 1：Homebrew**（macOS / Linux・`herdr` も同時インストール）
 

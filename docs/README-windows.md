@@ -65,7 +65,7 @@ Only this computer (`127.0.0.1`) can open the page by default.
 
 ## Updating on Windows
 
-**Upgrading from v0.3.3?** Back up the database and use `rust-legacy` to upgrade schema 122 to 124 before replacing the executable with the Go build. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
+**Upgrading from v0.3.3?** Follow the steps below. On first startup the Go daemon backs up schema 122 before upgrading directly to 126. Keep the backup and the old executable to roll back. See the [v0.4.0 upgrade notes](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md).
 
 One-click updates of Agents Manager, herdr and the agent CLIs are not supported on Windows. To update manually:
 

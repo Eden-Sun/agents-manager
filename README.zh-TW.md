@@ -94,7 +94,7 @@ CLI bot 可執行指令與編輯檔案；API bot 專責問答與第二意見，�
 > cd agents-manager/web && bun install && VITE_MOCK=1 bun run dev
 > ```
 
-**沿用舊資料庫？** Go 版至少需要 schema 124。更舊的資料庫請先備份，再用 `rust-legacy` 升到 124。詳見 [v0.4.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
+**從 v0.3.3 升級？** Go 版會先備份資料庫，再直接從 schema 122 升到 126。請保留這份備份，退版時要用它還原。詳見 [v0.4.0 升級注意事項](https://github.com/Eden-Sun/agents-manager/blob/v0.4.0/docs/releases/v0.4.0.md)。
 
 **方式一：Homebrew**（macOS 與 Linux，會自動安裝 `herdr`）
 
