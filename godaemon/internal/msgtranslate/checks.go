@@ -357,7 +357,35 @@ func hasJapaneseKana(text string) bool {
 }
 
 func isMostlyEnglish(text string) bool {
-	return englishByCJKRatio(text, 4)
+	if englishByCJKRatio(text, 4) {
+		return true
+	}
+	return englishByCJKRatio(withoutTableLines(text), 4)
+}
+
+func withoutTableLines(text string) string {
+	var kept []string
+	inFence := false
+	for _, line := range strings.Split(text, "\n") {
+		if inFence {
+			kept = append(kept, line)
+			if strings.Count(line, "```")%2 == 1 {
+				inFence = false
+			}
+			continue
+		}
+		if strings.Count(line, "```")%2 == 1 {
+			kept = append(kept, line)
+			inFence = true
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "|") || strings.Contains(trimmed, " | ") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }
 
 func isMostlyEnglishReply(text string) bool {

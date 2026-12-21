@@ -1,6 +1,10 @@
 package msgtranslate
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func reason(source, reply string) string {
 	f := localCheckFlags(source, reply)
@@ -68,6 +72,46 @@ func TestMarkdownStructureMatchesOnTablesFencesAndHeadings(t *testing.T) {
 	}
 	if markdownStructureMatches("- a\n- b\n- c\n- d\n- e\n- f\n", "中文") {
 		t.Fatal("dropped list items must not match")
+	}
+}
+
+func TestMostlyEnglishWithCJKTable(t *testing.T) {
+	var rows []string
+	for i := 0; i < 13; i++ {
+		rows = append(rows, fmt.Sprintf("| %d | 2026122014003%d | 12/21 11:11 | 新竹貨運 | 8766259246 | 否 | 未發 |", i+1, i))
+	}
+	table := strings.Join(append([]string{
+		"| # | 訂單 | 寄出 (+8) | 配送 | 物流單號 | 已填表 | 簡訊 |",
+		"|---|---|---|---|---|---|---|",
+	}, rows...), "\n")
+	prose := strings.Join([]string{
+		"12 sizing kits went out between Friday 12/18 16:00 and today 12/21 16:00 (+8). No official-site orders are waiting to ship.",
+		"All of the tracking numbers below came from the carrier notices that arrived this morning, and every order on this list has already left the warehouse.",
+		"- **#2 can't get a text:** it isn't in witsper's orders yet, so the script found no order status and no mobile number.",
+		"That leaves 10 orders to text. Do you want me to send them now, or would you rather review the list first and tell me which ones to skip today?",
+	}, "\n")
+	text := prose + "\n\n" + table + "\n"
+	if englishByCJKRatio(text, 4) {
+		t.Fatal("regression case must fail the whole-message ratio")
+	}
+	if !isMostlyEnglish(text) {
+		t.Fatal("English prose alongside a CJK table must count as mostly English")
+	}
+	cjkText := "以下是今日出貨清單，共有十筆訂單已經寄出，剩下十筆還在等候處理中。\n\n" + table + "\n"
+	if isMostlyEnglish(cjkText) {
+		t.Fatal("mostly CJK prose with a CJK table must not count as mostly English")
+	}
+}
+
+func TestTableLineInsideFenceIsNotRemoved(t *testing.T) {
+	text := "English prose line here for context.\n| 訂單 | 狀態 |\n|---|---|\n```\ncode | 不應刪除的中文行\n```\n中文說明 | English words here\n尾行 English closing line."
+	want := "English prose line here for context.\n```\ncode | 不應刪除的中文行\n```\n尾行 English closing line."
+	if got := withoutTableLines(text); got != want {
+		t.Fatalf("withoutTableLines = %q, want %q", got, want)
+	}
+	fenced := "這是中文說明，內容很長，繼續說明處理方式與結果。\n\n```\na | b | c | this english line should not count at all here\n```"
+	if isMostlyEnglish(fenced) {
+		t.Fatal("English inside a fence must not make CJK prose mostly English")
 	}
 }
 
