@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	ClaudeAliasLoopName = "webpush-claude-aliases"
 	IncidentLoopName    = "webpush-incident"
 	MainLoopName        = "webpush-main"
 	NewModelsLoopName   = "webpush-new-models"
@@ -20,6 +21,8 @@ const (
 	ResetCreditFirst    = 30 * time.Second
 	NewModelsScanEvery  = 6 * time.Hour
 	NewModelsScanFirst  = 120 * time.Second
+	ClaudeAliasEvery    = 5 * time.Minute
+	ClaudeAliasFirst    = 3 * time.Minute
 )
 
 func toEvent(ev eventbus.WsEvent) WsEvent {
@@ -125,6 +128,15 @@ type NewModelsLoop struct {
 
 func (l *NewModelsLoop) Run(ctx context.Context) {
 	periodic(ctx, l.Svc, NewModelsScanEvery, NewModelsScanFirst, l.Scan.Run)
+}
+
+type ClaudeAliasLoop struct {
+	Svc  *Service
+	Scan NewModelsScan
+}
+
+func (l *ClaudeAliasLoop) Run(ctx context.Context) {
+	periodic(ctx, l.Svc, ClaudeAliasEvery, ClaudeAliasFirst, l.Scan.Run)
 }
 
 type ResetCreditLoop struct {

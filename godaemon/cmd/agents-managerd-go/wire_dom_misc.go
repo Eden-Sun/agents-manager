@@ -51,6 +51,7 @@ var miscLoops = map[string]string{
 	"webpush-incident":        "W2",
 	"webpush-main":            "W2",
 	"webpush-new-models":      "W2",
+	"webpush-claude-aliases":  "W2",
 	"webpush-reset-credits":   "W2",
 	"message-pretranslate":    "W2",
 	"db-optimize":             "W2",
