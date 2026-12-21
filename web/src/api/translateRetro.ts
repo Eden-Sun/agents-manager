@@ -25,6 +25,7 @@ export interface TranslateLocalChecks {
   partiallyUntranslated: boolean
   markdownStructure: boolean
   japaneseOutput: boolean
+  simplifiedOutput: boolean
 }
 
 export interface TranslateRecord {
@@ -82,6 +83,7 @@ function parseLocalChecks(raw: unknown): TranslateLocalChecks | null {
     partiallyUntranslated: bool(lc.partially_untranslated),
     markdownStructure: bool(lc.markdown_structure),
     japaneseOutput: bool(lc.japanese_output),
+    simplifiedOutput: bool(lc.simplified_output),
   }
 }
 

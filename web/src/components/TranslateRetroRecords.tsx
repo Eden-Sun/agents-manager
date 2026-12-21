@@ -26,6 +26,7 @@ function failedChecks(t: T, c: TranslateLocalChecks): string[] {
   if (c.partiallyUntranslated) out.push(t('部分未翻'))
   if (c.markdownStructure) out.push(t('Markdown 結構'))
   if (c.japaneseOutput) out.push(t('出現日文'))
+  if (c.simplifiedOutput) out.push(t('簡體輸出'))
   return out
 }
 
@@ -80,6 +81,7 @@ function AttemptRow({ t, a, i, r }: { t: T; a: RetroAttempt; i: number; r: Trans
         t('通過')
       )}
       {a.jevProb !== null ? ` · Jev ${a.jevProb.toFixed(2)}` : ''}
+      {!failed && a.checks?.simplifiedOutput ? ` · ${t('簡體輸出')}` : ''}
     </>
   )
   if (!expandable) return <li className={`attempt-row${failed ? ' failed' : ''}`} data-k="attempt-row">{head}</li>

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/apierr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate/zhconvert"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/services/ai/claudeapi"
@@ -153,9 +154,16 @@ func (s *Service) save(ctx context.Context, path string, entry CacheEntry) error
 
 func hitBody(hit CacheEntry) map[string]any {
 	return map[string]any{
-		"translation": hit.Translation, "model": hit.Model, "cached": true,
+		"translation": traditional(hit.Translation), "model": hit.Model, "cached": true,
 		"cost_usd": floatOrNil(hit.CostUSD), "low_confidence": hit.LowConfidence, "jev_prob": floatOrNil(hit.JevProb),
 	}
+}
+
+func traditional(text string) string {
+	if zhconvert.IsMostlySimplified(text) {
+		return zhconvert.ToTraditional(text)
+	}
+	return text
 }
 
 func floatOrNil(v *float64) any {
@@ -182,7 +190,7 @@ func usageJSON(u *claudeapi.Usage) map[string]any {
 func rejectionError(reason string, translation *string, detail *RejectDetail) *apierr.Error {
 	body := map[string]any{"error": "translate_rejected", "reason": reason}
 	if translation != nil && strings.TrimSpace(*translation) != "" {
-		body["translation"] = *translation
+		body["translation"] = traditional(*translation)
 	}
 	if detail != nil {
 		body["detail"] = *detail
@@ -491,6 +499,7 @@ func (s *Service) upstream(ctx context.Context, id, content, path string, force 
 		}
 	}
 	b := attempts[best]
+	b.translation = traditional(b.translation)
 	low := b.jev != nil && *b.jev < minProb
 	now, head := db.Now(), truncRunes(content, recordTextMaxRune)
 	entry := CacheEntry{

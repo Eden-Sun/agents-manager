@@ -3,6 +3,8 @@ package msgtranslate
 import (
 	"strings"
 	"unicode"
+
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate/zhconvert"
 )
 
 type fence struct {
@@ -503,10 +505,14 @@ func splitInclusiveNewline(s string) []string {
 }
 
 func localCheckFlags(source, reply string) map[string]any {
-	return map[string]any{
+	flags := map[string]any{
 		"untranslated":           isMostlyEnglish(source) && isMostlyEnglishReply(reply),
 		"partially_untranslated": partiallyUntranslated(source, reply),
 		"markdown_structure":     !markdownStructureMatches(source, reply),
 		"japanese_output":        !hasJapaneseKana(source) && hasJapaneseKana(reply),
 	}
+	if zhconvert.IsMostlySimplified(reply) {
+		flags["simplified_output"] = true
+	}
+	return flags
 }

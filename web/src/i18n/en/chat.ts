@@ -548,6 +548,7 @@ export default {
   '部分未翻': 'Partly untranslated',
   'Markdown 結構': 'Markdown structure',
   '出現日文': 'Japanese output',
+  '簡體輸出': 'Simplified output',
   '品質分數偏低': 'Low quality score',
   '原文': 'Source',
   '譯文': 'Translation',

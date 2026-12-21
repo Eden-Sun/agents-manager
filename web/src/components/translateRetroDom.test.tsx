@@ -207,14 +207,14 @@ test('翻譯紀錄子分頁：讀取清單、篩選與載入更多', async () =>
 const baseRecord = (over: Partial<TranslateRecord> = {}): TranslateRecord => ({
   at: '2026-11-21T06:40:00.000Z', messageId: 'm-att', botId: 'b1', projectId: 'p1', status: 'done', model: 'gpt-6-luna', effort: 'high',
   promptVersion: '4', costUsd: 0.02, attempts: [], retried: true, jevProb: 0.61, lowConfidence: false,
-  localChecks: { untranslated: false, partiallyUntranslated: false, markdownStructure: false, japaneseOutput: false }, checkFailed: false,
+  localChecks: { untranslated: false, partiallyUntranslated: false, markdownStructure: false, japaneseOutput: false, simplifiedOutput: false }, checkFailed: false,
   rejected: null, rejectDetail: null, source: 'Round 22: add tests.', translation: '第 22 輪：補測試。', notes: [], ...over,
 })
 
 const failedAttempt = (over: Record<string, unknown> = {}) => ({
   model: 'claude-haiku-5-5', effort: null, reason: 'untranslated', jevProb: null, costUsd: 0.004,
   text: null, textTruncated: false, hasText: true, sameAsFinal: false,
-  checks: { untranslated: true, partiallyUntranslated: false, markdownStructure: false, japaneseOutput: false }, ...over,
+  checks: { untranslated: true, partiallyUntranslated: false, markdownStructure: false, japaneseOutput: false, simplifiedOutput: false }, ...over,
 })
 
 test('嘗試可展開看那一版譯文：未過的標示、列出未過原因，並與原文對照', async () => {
