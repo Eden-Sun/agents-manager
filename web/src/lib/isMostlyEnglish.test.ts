@@ -64,3 +64,31 @@ test('中文說明加數字表格：否', () => {
 test('純表格、無字母：否', () => {
   assert.equal(isMostlyEnglish('|---:|---|\n| 1 | | 18 |\n| 2 | | 9 |\n---'), false)
 })
+test('英文說明夾多列繁中表格（表格不稀釋英文散文）：是', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => `| ${i + 1} | 20261220140030${i} | 12/21 11:11 | 新竹貨運 | 8766259246 | 否 | 未發 |`)
+  const text = [
+    '12 sizing kits went out between Friday 12/18 16:00 and today 12/21 16:00 (+8). No official-site orders are waiting to ship.',
+    '',
+    '| # | 訂單 | 寄出 (+8) | 配送 | 物流單號 | 已填表 | 簡訊 |',
+    '|---|---|---|---|---|---|---|',
+    ...rows,
+    '',
+    '- **#2 can\'t get a text:** it isn\'t in witsper\'s orders yet, so the script found no order status and no mobile number.',
+    'That leaves 10 orders to text. Do you want me to send them?',
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), true)
+})
+test('純中文說明配中文表格：否', () => {
+  const rows = Array.from({ length: 5 }, (_, i) => `| ${i + 1} | 新竹貨運 | 未發 |`)
+  const text = ['以下是今日出貨清單：', '| # | 配送 | 簡訊 |', '|---|---|---|', ...rows].join('\n')
+  assert.equal(isMostlyEnglish(text), false)
+})
+test('純英文表格（無散文）：是', () => {
+  const text = [
+    '| Item | Description |',
+    '|---|---|',
+    '| Alpha | This row explains the alpha behavior in detail. |',
+    '| Beta | Another full English sentence describing beta. |',
+  ].join('\n')
+  assert.equal(isMostlyEnglish(text), true)
+})
