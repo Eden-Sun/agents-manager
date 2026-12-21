@@ -304,3 +304,23 @@ func TestLeavingSpecialistClearsTrackAndEmitsIncrementalBotChanged(t *testing.T)
 		t.Fatalf("bot_changed patch = %+v", patch)
 	}
 }
+
+func TestClaudeAPIBotPatchRefusesFastOnOpus56(t *testing.T) {
+	e := newCoreEnv(t)
+	e.exec("INSERT INTO bots (id,project_id,name,kind,hook_token,managed_by,model,effort,fast,created_at) VALUES ('ca','p1','ca','claude-api','t','user','claude-opus-5-6','high',0,'2026-01-01T00:00:00.000Z')")
+	for _, body := range []string{`{"fast":true}`, `{"model":"claude-opus-5-6","fast":true}`} {
+		_, err := e.patchAs(user, "ca", body)
+		wantLc(t, err, ports.LcBadValue, "api_bot_fast_unsupported_for_model")
+	}
+	e.exec("UPDATE bots SET model='claude-opus-5-5', fast=1 WHERE id='ca'")
+	for _, body := range []string{`{"model":"claude-opus-5-6"}`, `{"model":null}`} {
+		_, err := e.patchAs(user, "ca", body)
+		wantLc(t, err, ports.LcBadValue, "api_bot_fast_unsupported_for_model")
+	}
+	if len(e.cfg.botPatches) != 0 {
+		t.Fatal("nothing written")
+	}
+	if _, err := e.patchAs(user, "ca", `{"model":"claude-opus-5-6","fast":false}`); err != nil {
+		t.Fatal(err)
+	}
+}

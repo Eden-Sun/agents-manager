@@ -126,7 +126,14 @@ func TestOpenAIAPIBotIsCreatedOnlyWhenConfiguredAndWithItsOwnModels(t *testing.T
 	if _, err := e.add(`{"name":"x8","kind":"openai-api","model":"gpt-6-luna","effort":"none"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.add(`{"name":"ca","kind":"claude-api"}`); err != nil || *e.cfg.bots[2].Model != "claude-opus-5-5" || *e.cfg.bots[2].Effort != "high" {
+	if _, err := e.add(`{"name":"ca","kind":"claude-api"}`); err != nil || *e.cfg.bots[2].Model != "claude-opus-5-6" || *e.cfg.bots[2].Effort != "high" {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"name":"f1","kind":"claude-api","fast":true}`, `{"name":"f2","kind":"claude-api","model":"claude-opus-5-6","fast":true}`} {
+		_, err := e.add(body)
+		wantLc(t, err, ports.LcBadValue, "api_bot_fast_unsupported_for_model")
+	}
+	if _, err := e.add(`{"name":"f3","kind":"claude-api","model":"claude-opus-5-5","fast":true}`); err != nil || !e.cfg.bots[3].Fast {
 		t.Fatal(err)
 	}
 }

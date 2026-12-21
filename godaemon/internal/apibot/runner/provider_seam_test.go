@@ -35,7 +35,7 @@ const (
 
 func seamOptions() core.Options {
 	o := core.DefaultOptions()
-	o.MaxTokens = 4096
+	o.Model, o.MaxTokens = testModel, 4096
 	return o
 }
 
@@ -172,7 +172,7 @@ func TestAWrapUpRequestFromALegacyCheckpointMatchesTheGoldenRequestAndPrice(t *t
 		t.Fatalf("wrap up sends once, got %d", len(model.sent))
 	}
 	opts := core.DefaultOptions()
-	opts.MaxTokens, opts.Effort, opts.Fast, opts.CacheTTL1h, opts.WebSearch = 2048, "medium", true, true, true
+	opts.Model, opts.MaxTokens, opts.Effort, opts.Fast, opts.CacheTTL1h, opts.WebSearch = testModel, 2048, "medium", true, true, true
 	system := []any{map[string]any{"type": "text", "text": "You are AG Man's API bot."}}
 	env, err := core.NewRequestEnvelope(opts, system, model.sent[0])
 	if err != nil {

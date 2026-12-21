@@ -22,7 +22,7 @@ const httpKey = "fixture-not-a-real-key"
 
 func httpOptions() core.Options {
 	o := core.DefaultOptions()
-	o.Effort, o.Fast, o.MaxTokens = "medium", true, 4096
+	o.Model, o.Effort, o.Fast, o.MaxTokens = testModel, "medium", true, 4096
 	return o
 }
 

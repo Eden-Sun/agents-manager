@@ -316,6 +316,28 @@ func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *
 			b.model = &mp
 		}
 	}
+	if b.model != nil || in.Fast != nil {
+		cur, err := mustBot(ctx, rt.Store, id)
+		if err != nil {
+			return nil, err
+		}
+		if cur.Kind == kinds.ClaudeAPI {
+			m := strOr(cur.Model)
+			if b.model != nil {
+				m = strOr(*b.model)
+			}
+			if m == "" {
+				m = config.APIBotModel
+			}
+			fast := cur.Fast != 0
+			if in.Fast != nil {
+				fast = *in.Fast
+			}
+			if fast && !config.APIBotFastSupported(m) {
+				return nil, badValue(map[string]any{"error": "bad_request", "reason": "api_bot_fast_unsupported_for_model"})
+			}
+		}
+	}
 	if b.env != nil {
 		if e := botinput.CheckEnv(*b.env); e != nil {
 			return nil, e

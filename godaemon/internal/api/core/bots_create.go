@@ -69,6 +69,15 @@ func checkAPIBotCreate(b *newBotIn, shareFolder *ShareFolder) error {
 	if hasModel && !config.APIBotModelSupportedFor(b.Kind, model) {
 		return badReason("api_bot_model_unsupported")
 	}
+	if b.Kind == kinds.ClaudeAPI && b.Fast {
+		m := config.APIBotModel
+		if hasModel {
+			m = model
+		}
+		if !config.APIBotFastSupported(m) {
+			return badReason("api_bot_fast_unsupported_for_model")
+		}
+	}
 	if b.Kind == kinds.OpenAIAPI {
 		if b.Effort != nil {
 			if e := strings.ToLower(strings.TrimSpace(*b.Effort)); e != "" {

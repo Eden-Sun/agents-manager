@@ -20,7 +20,7 @@ func TestMessageStringShowsShapeNotContent(t *testing.T) {
 
 func TestResponseStringRedactsUsage(t *testing.T) {
 	r := Response{Model: config.APIBotModel, StopReason: "end_turn", Content: []any{"a"}, Usage: map[string]any{"input_tokens": 1}}
-	want := `Response { model: "claude-opus-5-5", stop_reason: "end_turn", content: <len=1>, usage: <redacted> }`
+	want := `Response { model: "claude-opus-5-6", stop_reason: "end_turn", content: <len=1>, usage: <redacted> }`
 	if got := r.String(); got != want {
 		t.Fatalf("got %s", got)
 	}

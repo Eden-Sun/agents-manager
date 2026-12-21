@@ -95,7 +95,7 @@ func TestCodecAcceptsAndPairsToolCalls(t *testing.T) {
 	if reason, bad := InvalidContentReason(response, state, config.APIBotModel); !bad || reason != "tool id already completed: t1" {
 		t.Fatal(reason)
 	}
-	if reason, bad := InvalidContentReason(response, state, config.APIBotFableModel); !bad || reason != "response model claude-opus-5-5 != requested claude-fable-5-2" {
+	if reason, bad := InvalidContentReason(response, state, config.APIBotFableModel); !bad || reason != "response model claude-opus-5-6 != requested claude-fable-5-2" {
 		t.Fatal(reason)
 	}
 	var many []any

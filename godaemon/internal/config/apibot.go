@@ -7,12 +7,22 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 )
 
-const APIBotModel = "claude-opus-5-5"
+const APIBotModel = "claude-opus-5-6"
+
+const APIBotOpus55Model = "claude-opus-5-5"
 
 const APIBotFableModel = "claude-fable-5-2"
 
 func APIBotModelSupported(model string) bool {
-	return model == APIBotModel || model == APIBotFableModel
+	return model == APIBotModel || APIBotFastSupported(model)
+}
+
+func APIBotFastRefused(model string) bool {
+	return APIBotModelSupported(model) && !APIBotFastSupported(model)
+}
+
+func APIBotFastSupported(model string) bool {
+	return model == APIBotOpus55Model || model == APIBotFableModel
 }
 
 const (

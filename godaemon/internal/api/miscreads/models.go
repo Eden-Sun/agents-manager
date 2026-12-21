@@ -44,11 +44,12 @@ type kindDisabled struct {
 }
 
 var displayNames = map[string]string{
-	config.APIBotModel:      "Claude Opus 5.5",
-	config.APIBotFableModel: "Claude Fable 5.2",
-	"gpt-6.2-astra":         "GPT-6.2 Astra",
-	"gpt-6.2-sol":           "GPT-6.2 Sol",
-	"gpt-6-luna":            "GPT-6 Luna",
+	config.APIBotModel:       "Claude Opus 5.6",
+	config.APIBotOpus55Model: "Claude Opus 5.5",
+	config.APIBotFableModel:  "Claude Fable 5.2",
+	"gpt-6.2-astra":          "GPT-6.2 Astra",
+	"gpt-6.2-sol":            "GPT-6.2 Sol",
+	"gpt-6-luna":             "GPT-6 Luna",
 }
 
 func apiBotModels(kind string) (staticList, bool) {
@@ -59,8 +60,7 @@ func apiBotModels(kind string) (staticList, bool) {
 	ids := config.OpenAIAPIBotModels
 	tiers := []serviceTier{}
 	if kind == kinds.ClaudeAPI {
-		ids = []string{config.APIBotModel, config.APIBotFableModel}
-		tiers = []serviceTier{{ID: "fast", Name: "fast", Description: "speed=fast（單價 2 倍）"}}
+		ids = []string{config.APIBotModel, config.APIBotOpus55Model, config.APIBotFableModel}
 	}
 	rows := make([]staticModel, 0, len(ids))
 	for _, id := range ids {
@@ -74,7 +74,11 @@ func apiBotModels(kind string) (staticList, bool) {
 		if !known {
 			return staticList{}, false
 		}
-		rows = append(rows, staticModel{ID: id, DisplayName: name, IsDefault: id == def, DefaultEffort: effort, Efforts: efforts, ServiceTiers: tiers})
+		rowTiers := tiers
+		if kind == kinds.ClaudeAPI && config.APIBotFastSupported(id) {
+			rowTiers = []serviceTier{{ID: "fast", Name: "fast", Description: "speed=fast（單價 2 倍）"}}
+		}
+		rows = append(rows, staticModel{ID: id, DisplayName: name, IsDefault: id == def, DefaultEffort: effort, Efforts: efforts, ServiceTiers: rowTiers})
 	}
 	return staticList{Kind: kind, Host: localHost, Source: "static", FetchedAt: db.Now(), Models: rows}, true
 }
