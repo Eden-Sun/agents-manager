@@ -69,12 +69,12 @@ var claudeNoGlobalEffortFrom = map[string][2]int{
 }
 
 func ClaudeGlobalEffortApplies(model string) bool {
-	m := asciiLower(strings.TrimSpace(model))
+	m, _, _ := strings.Cut(asciiLower(strings.TrimSpace(model)), "[")
 	if cur, ok := ClaudeCurrentModelID(m); ok {
 		m = cur
 	}
-	parts := strings.Split(strings.SplitN(m, "[", 2)[0], "-")
-	if len(parts) < 4 || parts[0] != "claude" {
+	parts := strings.Split(m, "-")
+	if len(parts) < 3 || parts[0] != "claude" {
 		return true
 	}
 	from, ok := claudeNoGlobalEffortFrom[parts[1]]
@@ -82,7 +82,10 @@ func ClaudeGlobalEffortApplies(model string) bool {
 		return true
 	}
 	major, err1 := strconv.Atoi(parts[2])
-	minor, err2 := strconv.Atoi(parts[3])
+	minor, err2 := 0, error(nil)
+	if len(parts) > 3 && len(parts[3]) < 6 {
+		minor, err2 = strconv.Atoi(parts[3])
+	}
 	if err1 != nil || err2 != nil {
 		return true
 	}
@@ -102,7 +105,8 @@ func ClaudeCurrentModelID(alias string) (string, bool) {
 func ClaudeEffortOverride(perModel map[string]string, model string) (string, bool) {
 	m := asciiLower(strings.TrimSpace(model))
 	key := m
-	if cur, ok := ClaudeCurrentModelID(m); ok {
+	base, _, _ := strings.Cut(m, "[")
+	if cur, ok := ClaudeCurrentModelID(base); ok {
 		key = cur
 	}
 	keys := make([]string, 0, len(perModel))
