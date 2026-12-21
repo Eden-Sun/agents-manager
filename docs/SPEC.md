@@ -3228,6 +3228,7 @@ default Bot 的 prompt／keys／terminal 讀取依 Run 的 session 回到 defaul
 1. 驗 token、解析 active Run；沒有 → external（第 5 點）。
 2. 分類：
    - Claude `SessionStart` / grok `session_start` / Codex 首次任何事件 → 回填 `native_session_id`、`transcript_path`，**不建 Turn**。
+     - 沒有回合的閒置 codex run（`starting`／`running`、尚無 `native_session_id`）由巡檢向 herdr 查 session 綁定，逐 run 退避（30 秒起倍增、上限 10 分鐘）；回合開始、run 的 agent 狀態或 pane／terminal 身分改變時立即重查，查到 herdr 的 agent 資訊改變時退避回到 30 秒（#2774）。`codex native session idle bind` 只記第一次查不到與之後的結果變化。
    - Claude `Stop`（`stop_hook_active=false`）/ Codex `agent-turn-complete` / grok `stop`（`reason = end_turn` 且 `stopHookActive = false`）→ 配對。
    - 其他 → ack 丟棄。
 3. 去重：`(native_session_id, native_turn_id)` 已存在 → 忽略。
