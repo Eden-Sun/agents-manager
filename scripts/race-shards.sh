@@ -2,8 +2,23 @@ race_step() { printf '\n==> %s\n' "$*"; }
 
 RACE_GOFLAGS="'-gcflags=modernc.org/...=-race=false -d=checkptr=0' -gcflags=modernc.org/sqlite="
 
+RACE_WEIGHTS_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/race-weights.tsv"
+RACE_DEFAULT_TEST_WEIGHT=0.2
+
 race_shard_names() {
-    awk -v s="$2" -v n="$3" '(NR - 1) % n == s' "$1"
+    awk -v file="$RACE_WEIGHTS_FILE" -v dflt="$RACE_DEFAULT_TEST_WEIGHT" '
+        BEGIN { while ((getline line < file) > 0) { split(line, f, " "); if (f[1] == "test") w[f[3]] = f[2] + 0 } }
+        { printf "%.3f %s\n", ($0 in w) ? w[$0] : dflt, $0 }' "$1" |
+        LC_ALL=C sort -k1,1nr -k2,2 |
+        awk -v s="$2" -v n="$3" '{ best = 0; for (i = 1; i < n; i++) if (load[i] + 0 < load[best] + 0) best = i; load[best] += $1; if (best == s) print $2 }'
+}
+
+race_order_packages() {
+    awk -v file="$RACE_WEIGHTS_FILE" -v prefix="$1/" '
+        BEGIN { while ((getline line < file) > 0) { split(line, f, " "); if (f[1] == "pkg") w[prefix f[3]] = f[2] + 0 } }
+        { printf "%.3f %d %s\n", ($0 in w) ? w[$0] : 0, NR, $0 }' |
+        LC_ALL=C sort -k1,1nr -k2,2n |
+        awk '{ print $3 }'
 }
 
 run_go_race_tests() {
@@ -57,6 +72,27 @@ run_go_race_tests() {
     fi
     local total
     total="$(wc -l <"$sorted" | tr -d ' ')"
+    local -a sels=()
+    : >"$tmpdir/union"
+    for s in 0 1 2 3; do
+        sels[$s]="$(race_shard_names "$sorted" "$s" 4)"
+        if [ -n "${sels[$s]}" ]; then printf '%s\n' "${sels[$s]}" >>"$tmpdir/union"; fi
+    done
+    if ! LC_ALL=C sort "$tmpdir/union" | cmp -s - "$sorted" || [ -n "$(LC_ALL=C sort "$tmpdir/union" | uniq -d)" ]; then
+        echo "go: cmd/agents-managerd-go 的 4 片合起來不等於 go test -list 的清單（有漏或重複），拒絕放行" >&2
+        /bin/rm -rf "$tmpdir"
+        return 1
+    fi
+    if [ "${#others[@]}" -gt 1 ]; then
+        printf '%s\n' "${others[@]}" >"$tmpdir/pkgs"
+        race_order_packages "${main_pkg%/cmd/agents-managerd-go}" <"$tmpdir/pkgs" >"$tmpdir/ordered" || true
+        if [ "$(LC_ALL=C sort "$tmpdir/ordered")" = "$(LC_ALL=C sort "$tmpdir/pkgs")" ]; then
+            others=()
+            while IFS= read -r t; do others+=("$t"); done <"$tmpdir/ordered"
+        else
+            echo "go: 套件排序失敗，照原順序跑" >&2
+        fi
+    fi
     race_step "go: go test -race -count=1 -timeout 20m：cmd/agents-managerd-go 分 4 片（共 ${total} 項）與其餘套件並行"
     if [ "${#others[@]}" -gt 0 ]; then
         logs+=("$tmpdir/others.log")
@@ -65,7 +101,7 @@ run_go_race_tests() {
         pids+=("$!")
     fi
     for s in 0 1 2 3; do
-        sel="$(race_shard_names "$sorted" "$s" 4)"
+        sel="${sels[$s]}"
         count="$(printf '%s\n' "$sel" | grep -c . || true)"
         race_step "go: cmd/agents-managerd-go shard ${s}/4：${count} 項"
         if [ "$count" = 0 ]; then continue; fi
