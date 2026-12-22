@@ -22,6 +22,7 @@ type LiveOutcome struct {
 
 type BotPatching interface {
 	FleetOperatorOver(ctx context.Context, caller string, target db.Bot) (bool, error)
+	ModelOnlyPatch(ctx context.Context, caller, target string) (bool, error)
 	LaunchRev(bot db.Bot) string
 	StampLaunchRevIfMissing(ctx context.Context, run db.Run, bot db.Bot) error
 	LaunchRevStale(bot db.Bot, run db.Run) bool

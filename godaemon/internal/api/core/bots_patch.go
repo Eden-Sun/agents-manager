@@ -158,6 +158,13 @@ func unavailableRev(reason string, err error) *ports.LcError {
 	}}
 }
 
+func (b *botPatch) beyondModel() bool {
+	in := b.in
+	return b.role != nil || b.persona != nil || b.track != nil || b.identity != nil || b.env != nil || b.overrideRaw ||
+		in.EnvMerge != nil || in.Args != nil || in.Autostart != nil || in.AutoLowPriority != nil || in.Name != nil ||
+		in.InjectHooks != nil || in.AutoApprove != nil || in.Primary != nil || in.ManagerUse != nil
+}
+
 func patchBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[string]any, error) {
 	if rt.Store == nil || rt.Emit == nil || rt.Config == nil || rt.Patching == nil || rt.Creation == nil {
 		return nil, notWired("bots")
@@ -183,6 +190,15 @@ func patchBotRoute(ctx context.Context, rt *Runtime, r *http.Request) (map[strin
 func patchBot(ctx context.Context, rt *Runtime, id string, p auth.Principal, b *botPatch) (map[string]any, error) {
 	in := b.in
 	isUser := p.Kind == auth.User
+	if p.Kind == auth.Bot && b.beyondModel() {
+		limited, err := rt.Patching.ModelOnlyPatch(ctx, p.BotID, id)
+		if err != nil {
+			return nil, up(err)
+		}
+		if limited {
+			return nil, forbidden("user_only")
+		}
+	}
 	if b.env != nil || in.EnvMerge != nil || b.overrideRaw {
 		ok, err := patchFleetAllowed(ctx, rt, p, id)
 		if err != nil {

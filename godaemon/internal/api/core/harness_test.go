@@ -568,6 +568,7 @@ func (f *fakeConfig) PatchBot(_ context.Context, id string, p BotPatch) error {
 }
 
 type fakePatching struct {
+	real      *auth.Resolver
 	fleet     map[string]bool
 	stampErr  error
 	stale     bool
@@ -579,8 +580,18 @@ type fakePatching struct {
 	targets   []string
 }
 
-func (f *fakePatching) FleetOperatorOver(_ context.Context, caller string, _ db.Bot) (bool, error) {
+func (f *fakePatching) FleetOperatorOver(ctx context.Context, caller string, target db.Bot) (bool, error) {
+	if f.real != nil {
+		return f.real.FleetOperatorOverPatch(ctx, caller, target)
+	}
 	return f.fleet[caller], nil
+}
+
+func (f *fakePatching) ModelOnlyPatch(ctx context.Context, caller, target string) (bool, error) {
+	if f.real != nil {
+		return f.real.ModelOnlyPatch(ctx, caller, target)
+	}
+	return false, nil
 }
 
 func (f *fakePatching) LaunchRev(b db.Bot) string {

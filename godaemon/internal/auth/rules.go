@@ -251,7 +251,8 @@ func (rv Resolver) fleetOperatorOver(ctx context.Context, caller, method string,
 
 func (rv Resolver) fleetOperatorDecision(ctx context.Context, caller, method string, segs []string, tb botRow) (ok, shared bool, err error) {
 	restore := subSegment(segs) == "restore"
-	if !fleetOperatorOp(method, segs) || tb.id == caller || tb.parent.Valid || tb.managedBy == "child" || (tb.deleted.Valid && !restore) {
+	patch := method == http.MethodPatch && len(segs) == 3
+	if !fleetOperatorOp(method, segs) || tb.id == caller && !patch || tb.parent.Valid || tb.managedBy == "child" || (tb.deleted.Valid && !restore) {
 		return false, false, nil
 	}
 	fleet, err := rv.isFleetOperator(ctx, caller)
@@ -262,7 +263,7 @@ func (rv Resolver) fleetOperatorDecision(ctx context.Context, caller, method str
 	if err != nil {
 		return false, false, nil
 	}
-	if shared && !fleetShareOp(method, segs) {
+	if shared && !patch && !fleetShareOp(method, segs) {
 		return false, shared, nil
 	}
 	if restore || subSegment(segs) == "stop" || method == http.MethodDelete {
@@ -295,7 +296,24 @@ func (rv Resolver) FleetOperatorOverPatch(ctx context.Context, caller string, ta
 	if target.DeletedAt != nil {
 		tb.deleted = sql.NullString{String: *target.DeletedAt, Valid: true}
 	}
-	return rv.fleetOperatorOver(ctx, caller, http.MethodPatch, []string{"api", "bots", target.ID}, tb)
+	if target.ID == caller {
+		return false, nil
+	}
+	ok, shared, err := rv.fleetOperatorDecision(ctx, caller, http.MethodPatch, []string{"api", "bots", target.ID}, tb)
+	return ok && !shared, err
+}
+
+func (rv Resolver) ModelOnlyPatch(ctx context.Context, caller, target string) (bool, error) {
+	role, err := rv.roleOf(caller)
+	if err != nil || role != "" {
+		return false, err
+	}
+	shared, err := rv.isShareBot(target)
+	if err != nil || (target != caller && !shared) {
+		return false, err
+	}
+	manager, err := rv.managerMayStart(caller, http.MethodPatch, []string{"api", "bots", target})
+	return err == nil && !manager, err
 }
 
 func (rv Resolver) fleetOperatorRoute(ctx context.Context, caller, method string, segs []string) (bool, error) {

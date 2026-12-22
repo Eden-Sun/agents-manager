@@ -96,7 +96,7 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 | API.md 其餘標 User-only 的管理操作 | 該路由註冊的方法 | 一般 Bot 不允許 | 中央 Bot route policy 回 `403 user_only`；只有標明 User-only even for AGM 的路徑會連 AGM 角色一併拒絕。 |
 | `/api/services/daemon-swap/probe/{bot_id}`、`/api/services/herdr-upgrade/resume/{bot_id}` | POST | 不適用 | 只接受各自列明的 Service principal；Bot principal 維持 403。 |
 
-**Fleet operator（`[agents] fleet_operators`，使用者 2026-11-18）**：代表主控 daemon 的管理者 bot。列在 `config.toml` `[agents] fleet_operators = ["<bot_id>"]` 的 bot（只認 bot id，本身必須是存活的頂層 bot；child 不繼承）可對**任何專案、任何主機**上別的存活頂層 bot 打下列路由，其餘照舊：
+**Fleet operator（`[agents] fleet_operators`，使用者 2026-11-18）**：代表主控 daemon 的管理者 bot。列在 `config.toml` `[agents] fleet_operators = ["<bot_id>"]` 的 bot（只認 bot id，本身必須是存活的頂層 bot；child 不繼承）可對**任何專案、任何主機**上別的存活頂層 bot 打下列路由，其餘照舊（另可 `PATCH` 自己與分享用 bot，只限 `model`／`effort`／`fast`，見表後）：
 
 | 放行 | 限制 |
 |---|---|
@@ -107,9 +107,11 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 | `POST /api/bots/{id}/restore` | 使用者 2026-11-30 授權（能刪就要能救）；對象是**已刪除**的頂層 user bot，限制與刪除對稱：不能還原自己、child、分享用 bot、AGM 角色（403）；還沒刪的照 §10.4a 回 409。還原保留刪除前的設定、不自動啟動 |
 | `DELETE /api/identities/{name}` | 使用者 2026-11-27 授權；沒有目標 bot，只看 caller；還有 bot 在用 → 409 `identity still used by bots`。新增身份、login／logout 不放行 |
 
+**`PATCH` 自己與分享用 bot（使用者 2026-12-22 授權）**：fleet operator 對**自己**與**分享用 bot** 的 `PATCH /api/bots/{id}` 只收 `model`／`effort`／`fast`；request 帶任何其他欄位（`name`、`env`、`env_merge`、`args`、`identity`、`persona`、`role`、`autostart`、`runtime_override`…）整個 403 `user_only`，什麼都不寫。AGM 角色與原本就能經專家管理者路徑改該 bot 的 caller 不受這條影響。
+
 另外可代使用者查看與確認 Codex Stop hook 信任：`GET /api/codex/stop-hook`、`POST /api/codex/stop-hook/trust`（body `{"host":"<主機名>","identity":null}`；這兩支沒有目標 bot，只看 caller 是不是 fleet operator）；信任時記一行 log `fleet operator trusts the Codex Stop hook on behalf of the user`（`op="codex_stop_hook_trust"`、`host`、`identity`、`codex_home`）。
 
-不放行：`DELETE` 專案、`PUT …/role`、`credential/rotate`、`identity`／`args`／`persona` 等欄位、fork／promote／rewind／login／abort／compact、訊息與附件、分享用 bot 的 start／restart 以外操作（stop、interrupt、DELETE、PATCH、terminal、分享設定）、別人的 child、host／shell／設定類的 User-only 路由。清單只有使用者能改（沒有 API 寫入它）；`[agents]` 熱重載，加入或移除在下一個請求就生效。預設空清單＝行為與沒有這個功能時相同。每次放行在 daemon log 記一行 `fleet operator cross-project bot operation`（`fleet_operator`、`target_bot`、`target_project`、`op`、`share`；刪身份記 `target_identity`、`target_host`、`op="delete_identity"`）。
+不放行：`DELETE` 專案、`PUT …/role`、`credential/rotate`、`identity`／`args`／`persona` 等欄位、fork／promote／rewind／login／abort／compact、訊息與附件、分享用 bot 的 start／restart 與上述 `PATCH` 以外操作（stop、interrupt、DELETE、terminal、分享設定）、別人的 child、host／shell／設定類的 User-only 路由。清單只有使用者能改（沒有 API 寫入它）；`[agents]` 熱重載，加入或移除在下一個請求就生效。預設空清單＝行為與沒有這個功能時相同。每次放行在 daemon log 記一行 `fleet operator cross-project bot operation`（`fleet_operator`、`target_bot`、`target_project`、`op`、`share`；刪身份記 `target_identity`、`target_host`、`op="delete_identity"`）。
 
 跨資源測試逐一打上述動態路徑家族的每個方法，並覆蓋 Bot A 對 Bot B、編碼 ID、同 bot、child、AGM 專用任務／交辦例外與 User principal。
 
@@ -342,7 +344,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/integration-updates` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/api/upstream-updates` | User 或 Bot principal；Service 僅可走其明列 method/path scope |
 | HEAD | `/ws` | query token；TCP loopback、Host 與 Origin 守衛 |
-| PATCH | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
+| PATCH | `/api/bots/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制；fleet operator 見上（自己與分享用 bot 只限 `model`／`effort`／`fast`） |
 | PATCH | `/api/projects/{id}` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | GET | `/api/bots/update-restart` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"bot_ids":[…]}`＝排著「閒下來自動重啟套用更新」的 bot（§10.3b） |
 | HEAD | `/api/bots/update-restart` | User-only；Bot 與 AGM role 均 → 403 `user_only` |

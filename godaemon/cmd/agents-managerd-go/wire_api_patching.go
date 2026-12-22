@@ -30,6 +30,18 @@ func (p apiPatching) FleetOperatorOver(ctx context.Context, caller string, targe
 	return rv.FleetOperatorOverPatch(ctx, caller, target)
 }
 
+func (p apiPatching) ModelOnlyPatch(ctx context.Context, caller, target string) (bool, error) {
+	if p.c == nil || p.c.rt.ConfigReader == nil {
+		return false, apiPortMissing("ModelOnlyPatch")
+	}
+	d := deps.Current()
+	if d == nil || d.DB == nil {
+		return false, apiPortMissing("ModelOnlyPatch")
+	}
+	rv := auth.Resolver{DB: d.DB, FleetOperators: p.c.fleetOperators}
+	return rv.ModelOnlyPatch(ctx, caller, target)
+}
+
 func (p apiPatching) LaunchRev(bot db.Bot) string {
 	return launchrev.Of(bot)
 }
