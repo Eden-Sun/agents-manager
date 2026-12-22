@@ -67,6 +67,7 @@ func (r *rec) ports() Ports {
 		ScheduleFlushQueued: func(bot string) { r.calls = append(r.calls, fmt.Sprintf("flush:%s:locked=%v", bot, r.locked)) },
 		DangerousRmOpen:     func(id string) bool { return r.rmOpen[id] },
 		DismissSurvey:       func(_ context.Context, run db.Run) { r.add("dismiss", run) },
+		ObserveLimitMenu:    func(_ context.Context, run db.Run) { r.add("limit", run) },
 		ObserveDangerousRm:  func(_ context.Context, run db.Run) { r.add("rm", run) },
 		SessionPausedForced: func(id string) bool { return r.pauseForce[id] },
 		ObserveSessionPause: func(_ context.Context, run db.Run) { r.add("paused", run) },
@@ -264,9 +265,9 @@ func TestMenuTickGivesUpWhenRunsCannotBeRead(t *testing.T) {
 func TestSurveyTickCallsObserversByStatus(t *testing.T) {
 	cases := map[string][]string{
 		"working": {"reblock:r", "stale:r", "migrate:r"},
-		"idle":    {"reblock:r", "resume:r", "unlock", "dismiss:r", "rm:r", "paused:r", "migrate:r"},
-		"unknown": {"reblock:r", "stale:r", "resume:r", "unlock", "migrate:r"},
-		"blocked": {"resume:r", "unlock", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"},
+		"idle":    {"reblock:r", "resume:r", "unlock", "limit:r", "dismiss:r", "rm:r", "paused:r", "migrate:r"},
+		"unknown": {"reblock:r", "stale:r", "resume:r", "unlock", "limit:r", "migrate:r"},
+		"blocked": {"resume:r", "unlock", "limit:r", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"},
 	}
 	for status, want := range cases {
 		r := &rec{runs: []db.Run{{ID: "r", BotID: "b", AgentStatus: status}}}
@@ -298,12 +299,12 @@ func TestAnAcceptedResumeMenuNotifiesUnderTheLockAndEndsThatRun(t *testing.T) {
 func TestABusyBotLockOrAFailedAcceptFallsThrough(t *testing.T) {
 	r := &rec{runs: []db.Run{{ID: "r", BotID: "b", AgentStatus: "blocked"}}, lockBusy: true, accept: true}
 	watcher(t, r).SurveyTick(context.Background())
-	if want := []string{"dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"}; !reflect.DeepEqual(r.calls, want) {
+	if want := []string{"limit:r", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"}; !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("busy lock calls = %v", r.calls)
 	}
 	r = &rec{runs: []db.Run{{ID: "r", BotID: "b", AgentStatus: "blocked"}}, accept: true, acceptErr: errors.New("x")}
 	watcher(t, r).SurveyTick(context.Background())
-	if want := []string{"resume:r", "unlock", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"}; !reflect.DeepEqual(r.calls, want) {
+	if want := []string{"resume:r", "unlock", "limit:r", "dismiss:r", "rm:r", "migrate:r", "blocked:r", "ask:r", "false:r"}; !reflect.DeepEqual(r.calls, want) {
 		t.Fatalf("failed accept calls = %v", r.calls)
 	}
 }

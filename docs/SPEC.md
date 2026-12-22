@@ -3852,6 +3852,12 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
   不叫醒巡檢、**不自動殺行程**。開始時間在記憶體，daemon 重啟後從重啟後第一次看到算起（下限）。
 - 網頁只在 run `running` 且 `agent_status = idle` 時標（回合中燈號已經說了）：側欄那格「閒置」換成「背景 N」、輸入框上方一條說明（標題列不放，2026-09-30 使用者）（claude 說 shell、codex 說終端）。
 
+### 6.15 極速模式（issue #2795）
+
+**用量上限選單**（`lifecycle/limitmenu`，只在模式開著時）：巡邏（`surveywatch`，10 秒一輪，`working` 以外的 run）讀 `kind == claude` 的可見畫面，認到上限選單且游標在「Stop and wait for limit to reset」那一項時，取 bot 鎖、重讀一次仍相同才按 `Enter`；同一次出現只按一次，畫面上看不到選單後才算下一次。
+- 認定條件（`tuiprompts.ParseUsageLimitMenu`）：標題 `What do you want to do?`、兩個以上從 1 連號的選項、恰好一個游標、每一項都是認得的字串、選單後面只能有說明列與 `Esc to cancel`／`Enter to confirm` 列。引用、捲上去的舊選單、底下有輸入列或回覆、認不得的選項、游標在別項：什麼都不按，永遠不移動游標。
+- 字串取自 claude 2.1.355 的執行檔，**不是實機畫面**；版面（標題、編號、頁尾、縮排）未經實測，認不出來時行為是不按。fixture 是 `tuiprompts/testdata/claude-2.1.355-limit-menu-from-binary.txt`。選項順序受 CLI 的旗標控制，游標不一定預設在這一項。
+
 ## 7. API
 
 完整契約在 `API.md`；這裡只記存取控制與 WS 語意。

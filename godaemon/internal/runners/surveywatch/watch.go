@@ -32,6 +32,7 @@ type Ports struct {
 	ScheduleFlushQueued func(botID string)
 	DangerousRmOpen     func(runID string) bool
 	DismissSurvey       func(ctx context.Context, run db.Run)
+	ObserveLimitMenu    func(ctx context.Context, run db.Run)
 	ObserveDangerousRm  func(ctx context.Context, run db.Run)
 	SessionPausedForced func(runID string) bool
 	ObserveSessionPause func(ctx context.Context, run db.Run)
@@ -263,6 +264,9 @@ func (w *Watcher) observeRun(ctx context.Context, run db.Run) {
 		if w.acceptResumeMenu(ctx, run) {
 			return
 		}
+	}
+	if st != "working" {
+		w.p.ObserveLimitMenu(ctx, run)
 	}
 	if st == "blocked" || st == "idle" || w.p.DangerousRmOpen(run.ID) {
 		w.p.DismissSurvey(ctx, run)

@@ -12,6 +12,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/herdr"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/blockedreason"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/dangerousrm"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitmenu"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/messages"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observed"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/observewire"
@@ -29,6 +30,7 @@ type promptsWiring struct {
 	dangerous      *dangerousrm.Service
 	dangerousWatch *dangerousrm.Watcher
 	survey         *surveydismiss.Dismisser
+	limitMenu      *limitmenu.Presser
 	codexMigration *codexmigration.Tracker
 	watcher        *surveywatch.Watcher
 }
@@ -51,6 +53,9 @@ func wireLifecyclePrompts(c *core) error {
 	if p.survey, err = surveydismiss.New(surveydismiss.Deps{
 		Store: c.store, Routes: surveyRoutes{c}, FirstGiveUp: c.lcSend.send.Resume.FirstGiveUp,
 	}); err != nil {
+		return err
+	}
+	if p.limitMenu, err = c.newLimitMenu(); err != nil {
 		return err
 	}
 	alerts := runChildAlerts{c}
@@ -111,6 +116,7 @@ func wireLifecyclePrompts(c *core) error {
 
 func (p promptsWiring) retainRuns(active []string) {
 	p.survey.RetainRuns(active)
+	p.limitMenu.RetainRuns(active)
 	p.codexMigration.RetainRuns(active)
 	p.reasons.RetainRuns(active)
 }
@@ -189,6 +195,7 @@ func (c *core) surveyPorts(p promptsWiring, flush func(string)) surveywatch.Port
 		ScheduleFlushQueued: flush,
 		DangerousRmOpen:     p.dangerous.IsOpen,
 		DismissSurvey:       p.survey.DismissSurveyIfShown,
+		ObserveLimitMenu:    p.limitMenu.Observe,
 		ObserveDangerousRm:  p.dangerousWatch.Observe,
 		SessionPausedForced: c.lcObs.paused.IsForced,
 		ObserveSessionPause: c.observeSessionPause,

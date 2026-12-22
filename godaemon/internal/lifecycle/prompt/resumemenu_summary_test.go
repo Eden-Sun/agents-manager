@@ -119,6 +119,7 @@ func TestSummaryResumeSurveyTickSelectsOnlyThirdOption(t *testing.T) {
 		},
 		DangerousRmOpen: func(string) bool { return false },
 		DismissSurvey:   func(context.Context, db.Run) {}, ObserveDangerousRm: func(context.Context, db.Run) {},
+		ObserveLimitMenu:    func(context.Context, db.Run) {},
 		SessionPausedForced: func(string) bool { return false }, ObserveSessionPause: func(context.Context, db.Run) {},
 		ObserveCodexMigrate: func(context.Context, db.Run) {}, ObserveBlocked: func(context.Context, db.Run) {},
 		ObserveCodexAsk: func(context.Context, db.Run) {}, SettleFalseBlocked: func(context.Context, db.Run) (bool, error) { return false, nil },
