@@ -997,6 +997,15 @@ commit status `ubuntu-ci`, `~/.cache/agents-manager/ci/status.json`, and `logs/<
   success/failure/interrupted records all carry `"parts":{"ob":<s>,"ops":<s>,"web":<s>,"daemon":<s>}` (daemon includes the
   small herdr-argv step; a part that did not run is `null`). `mode`, `select_reason`, `full_baseline`, `part_state` and
   `part_base` distinguish what this round ran from what it inherited.
+- Order: two lanes run at the same time, `ops` in one and `ob` then `web` in the other; `go` starts only after both have
+  ended (it needs the CPU and the `web/dist` that web built). A red or timed-out lane does not stop the other. Each part in
+  the lanes writes to a temporary log under `ci/lanes.*`, appended to `logs/<sha>.log` in the fixed order ob, ops, web, go,
+  so the lane output shows up in the log only once both lanes have ended. If only one lane has work, the parts run one by one
+  and write to the log directly. Only the parent shell writes `part-pending/`, `part-success/` and status.json: pending for
+  every lane part before either lane starts, success after both lanes end.
+- On TERM or INT the script stops every part it started (TERM, `timeout -k` escalates after `AGM_CI_KILL_AFTER`, then the
+  part's process group is killed), keeps the pending markers, posts `error` and exits 143/130. A timed-out part has its
+  process group killed the same way.
 - On taking the lock it writes `~/.cache/agents-manager/ci/running-since`; if it cannot take the lock and that file is
   older than `AGM_CI_HUNG_AFTER` seconds (default 11700), it calls `ops-alert --source ubuntu-ci --reason ci_hung` using the
   CI clone's `agm.py` (one per hour per source+reason; a failed alert is swallowed) (#946).

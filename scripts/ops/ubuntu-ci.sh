@@ -286,8 +286,18 @@ printf '{"sha":"%s","state":"running","started":"%s","log":"%s"}\n' "${sha}" "${
 status pending "ubuntu 完整 CI 執行中"
 
 finalized=0
+lane_dir=""
+flush_lane_log() {
+    [ -n "${lane_dir}" ] && [ -f "${lane_dir}/$1.log" ] || return 0
+    cat "${lane_dir}/$1.log" >> "${log}"
+    rm -f -- "${lane_dir}/$1.log"
+}
 on_exit() {
-    local code=$?
+    local code=$? p
+    if [ -n "${lane_dir}" ]; then
+        for p in ${PARTS}; do flush_lane_log "${p}" || true; done
+        rm -rf -- "${lane_dir}"
+    fi
     if [ "${finalized}" = 0 ]; then
         status error "ubuntu-ci 腳本中斷（rc=${code}），見 journal"
         printf '{"sha":"%s","state":"error","rc":%s,"started":"%s","log":"%s"}\n' \
@@ -295,6 +305,53 @@ on_exit() {
     fi
 }
 trap on_exit EXIT
+
+stop_jobs() {
+    local code="$1" pid pids
+    trap '' TERM INT
+    pids="$(jobs -p)"
+    for pid in ${pids}; do kill -TERM "${pid}" 2>/dev/null || true; done
+    for pid in ${pids}; do
+        wait "${pid}" 2>/dev/null || true
+        kill -KILL -- "-${pid}" 2>/dev/null || true
+    done
+    exit "${code}"
+}
+trap 'stop_jobs 130' INT
+trap 'stop_jobs 143' TERM
+
+bounded() {
+    local out="$1" pid brc=0
+    shift
+    timeout -k "${KILL_AFTER}" "${TIMEOUT}" "$@" >> "${out}" 2>&1 9>&- &
+    pid=$!
+    wait "${pid}" || brc=$?
+    case "${brc}" in 124|137|143) kill -KILL -- "-${pid}" 2>/dev/null || true ;; esac
+    return "${brc}"
+}
+
+run_part() {
+    local part="$1" out="$2" prc=0
+    local -a clean_env=(env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH)
+    if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
+        printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${out}"
+        bounded "${out}" "${clean_env[@]}" bash -c "${WEB_BUNDLE_CMD}" || prc=$?
+        [ "${prc}" = 0 ] || return "${prc}"
+    fi
+    bounded "${out}" "${clean_env[@]}" bash scripts/check.sh "${part}" || prc=$?
+    return "${prc}"
+}
+
+run_lane() {
+    local part prc start
+    trap 'stop_jobs 143' TERM
+    for part in "$@"; do
+        prc=0
+        start=${SECONDS}
+        run_part "${part}" "${lane_dir}/${part}.log" || prc=$?
+        printf '%s %s\n' "${prc}" "$((SECONDS - start))" > "${lane_dir}/${part}.result"
+    done
+}
 
 git checkout -q --detach -f "${sha}"
 git clean -q -fdx -e target -e web/node_modules
@@ -383,6 +440,29 @@ printf '==> [ubuntu-ci] mode=%s reason=%s run=[%s]\n' "${mode}" "${select_reason
 part_state_json=""
 part_base_json=""
 if [ "${docs_only}" = 0 ]; then
+rm -rf -- "${CI_ROOT}"/lanes.*
+ops_lane=""
+rest_lane=""
+for part in ${run_parts}; do
+    case "${part}" in
+        ops) ops_lane="${part}" ;;
+        ob|web) rest_lane="${rest_lane}${rest_lane:+ }${part}" ;;
+    esac
+done
+overlapped=""
+if [ -n "${ops_lane}" ] && [ -n "${rest_lane}" ]; then
+    overlapped="${ops_lane} ${rest_lane}"
+    lane_dir="$(mktemp -d "${CI_ROOT}/lanes.XXXXXX")"
+    for part in ${overlapped}; do write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"; done
+    run_lane ${ops_lane} 9>&- &
+    ops_pid=$!
+    run_lane ${rest_lane} 9>&- &
+    rest_pid=$!
+    ops_wait=0
+    rest_wait=0
+    wait "${ops_pid}" || ops_wait=$?
+    wait "${rest_pid}" || rest_wait=$?
+fi
 for part in ${PARTS}; do
     if ! in_run_parts "${part}"; then
         part_state_json="${part_state_json}${part_state_json:+,}\"${part}\":\"reused\""
@@ -392,23 +472,22 @@ for part in ${PARTS}; do
     fi
     part_state_json="${part_state_json}${part_state_json:+,}\"${part}\":\"run\""
     part_base_json="${part_base_json}${part_base_json:+,}\"${part}\":\"\""
-    if [ "${part}" = go ]; then yield_to_deploy "${log}"; fi
-    write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"
     prc=0
-    bundle_failed=0
-    part_start=${SECONDS}
-    if [ "${part}" = go ] && [ ! -f web/dist/index.html ]; then
-        printf '\n==> [ubuntu-ci] web bundle for go（本輪 HEAD 重建）\n' >> "${log}"
-        timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash -c "${WEB_BUNDLE_CMD}" >> "${log}" 2>&1 9>&- || prc=$?
-        [ "${prc}" = 0 ] || bundle_failed=1
-    fi
-    if [ "${bundle_failed}" = 0 ]; then
-        check_args=("${part}")
-        timeout -k "${KILL_AFTER}" "${TIMEOUT}" env -u AM_MODEL -u AM_EFFORT -u AM_DATA_DIR -u AM_DAEMON_EXE -u AM_CONFIG_PATH \
-            bash scripts/check.sh "${check_args[@]}" >> "${log}" 2>&1 9>&- || prc=$?
-    fi
-    part_secs=$((SECONDS - part_start))
+    case " ${overlapped} " in
+        *" ${part} "*)
+            flush_lane_log "${part}"
+            if ! read -r prc part_secs 2>/dev/null < "${lane_dir}/${part}.result"; then
+                if [ "${part}" = ops ]; then prc="${ops_wait}"; else prc="${rest_wait}"; fi
+                [ "${prc}" != 0 ] || prc=1
+                part_secs=0
+            fi ;;
+        *)
+            if [ "${part}" = go ]; then yield_to_deploy "${log}"; fi
+            write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"
+            part_start=${SECONDS}
+            run_part "${part}" "${log}" || prc=$?
+            part_secs=$((SECONDS - part_start)) ;;
+    esac
     printf '\n==> [ubuntu-ci] %s rc=%s secs=%s\n' "${part}" "${prc}" "${part_secs}" >> "${log}"
     case "${part}" in
         ob) ob_secs=${part_secs} ;;
@@ -503,7 +582,7 @@ if [ "${rc}" = 0 ]; then
     esac
     if [ "${mode}" != docs_only ] && [ "${AGM_CI_PREBUILT_POPULATE:-1}" != 0 ] && [ -x scripts/ops/go-daemon-build.sh ]; then
         printf '\n==> [ubuntu-ci] populate prebuilt daemon cache（失敗不影響 CI 結果）\n' >> "${log}"
-        timeout -k "${KILL_AFTER}" "${TIMEOUT}" bash scripts/ops/go-daemon-build.sh --build-web --require-clean >> "${log}" 2>&1 \
+        bounded "${log}" bash scripts/ops/go-daemon-build.sh --build-web --require-clean \
             || printf '==> [ubuntu-ci] prebuilt cache populate 跳過或失敗（不影響 CI 結果）\n' >> "${log}"
     fi
 else

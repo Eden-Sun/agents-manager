@@ -20,8 +20,25 @@ setup() {
 #!/bin/bash
 part="$1"
 echo "==> fake $part"
+echo "start $part" >> "$FIX/events"
+[ -e "$AGM_CI_ROOT/part-pending/$part" ] || echo "$part" >> "$FIX/no-pending"
+[ ! -e "/proc/$$/fd/9" ] || echo "$part" >> "$FIX/lock-leak"
+ls -d "$AGM_CI_ROOT"/lanes.* 2>/dev/null | wc -l | tr -d ' ' > "$FIX/lanes.$part"
 [ -e "$FIX/title.$part" ] && cat "$FIX/title.$part"
-if [ -e "$FIX/hang.$part" ]; then trap '' TERM; sleep 30 & wait; fi
+if [ -e "$FIX/meet.$part" ]; then
+  : > "$FIX/started.$part"
+  peer="$FIX/started.$(cat "$FIX/meet.$part")"
+  for _ in $(seq 1 100); do [ -e "$peer" ] && break; sleep 0.1; done
+  [ -e "$peer" ] || { echo "no overlap: $part"; exit 9; }
+fi
+[ -e "$FIX/slow.$part" ] && sleep 1
+if [ -e "$FIX/hang.$part" ]; then trap '' TERM; sleep 30 & echo "$$ $!" >> "$FIX/pids"; wait; fi
+if [ -e "$FIX/orphan.$part" ]; then
+  (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
+  echo "$$ $!" >> "$FIX/pids"
+  wait
+fi
+echo "end $part" >> "$FIX/events"
 exit "$(cat "$FIX/rc.$part" 2>/dev/null || echo 0)"
 CK
   cat > "$ROOT/work/scripts/agm.py" <<'AGMPY'
@@ -944,6 +961,142 @@ hold_lock "$HOLDER"
 equals "AGM_CI_DEPLOY_WAIT=0：不讓路" "$(run)" "0"
 check_no "沒有讓路訊息" "CI 讓路" "$ROOT/out"
 kill "$HOLDER" 2>/dev/null
+teardown
+
+log_order() { grep -oE '^==> (fake (ob|ops|web|go)$|\[ubuntu-ci\] (ob|ops|web|go) rc=[0-9]+)' "$CI/logs/$(cur).log" | awk '{print $3}' | tr '\n' ','; }
+ORDER="ob,ob,ops,ops,web,web,go,go,"
+line_of() { grep -n "^$1\$" "$FIX/events" | head -1 | cut -d: -f1; }
+go_last() {
+  local g; g=$(line_of "start go")
+  [ -n "$g" ] && [ "$g" -gt "$(line_of "end ops")" ] && [ "$g" -gt "$(line_of "end web")" ] && echo last
+}
+empty() { equals "$1" "$(cat "$2" 2>/dev/null)" ""; }
+alive() {
+  local pid n=0
+  for _ in $(seq 1 30); do
+    n=0
+    for pid in $(cat "$FIX/pids" 2>/dev/null); do
+      case "$(ps -o stat= -p "$pid" 2>/dev/null)" in ''|Z*) ;; *) n=$((n + 1)) ;; esac
+    done
+    [ "$n" = 0 ] && break
+    sleep 0.1
+  done
+  echo "$n"
+}
+pending() { ls "$CI/part-pending" 2>/dev/null | tr '\n' ','; }
+
+setup
+echo ops > "$FIX/meet.ob"; echo ob > "$FIX/meet.ops"; : > "$FIX/slow.ob"
+equals "兩條 lane：ob 與 ops 同時在跑" "$(run)" "0"
+equals "同時跑的那輪全綠" "$(json_get state)" "success"
+equals "ops 先結束，log 仍是固定順序" "$(log_order)" "$ORDER"
+equals "go 在兩條 lane 都結束後才開始" "$(go_last)" "last"
+empty "每段開始前 pending 已寫好" "$FIX/no-pending"
+empty "子行程都沒有拿著鎖的 fd" "$FIX/lock-leak"
+equals "全綠後沒有殘留 pending" "$(pending)" ""
+equals "暫存的 lane log 目錄已清掉" "$(ls -d "$CI"/lanes.* 2>/dev/null)" ""
+check_no "lane 子 shell 沒有誤送 error" "state=error" "$FIX/gh.log"
+teardown
+
+setup
+echo ops > "$FIX/meet.web"; echo web > "$FIX/meet.ops"; : > "$FIX/slow.ops"
+equals "兩條 lane：ops 還在跑時 web 就開始" "$(run)" "0"
+equals "web 與 ops 重疊那輪全綠" "$(json_get state)" "success"
+equals "web 先結束，log 仍是固定順序" "$(log_order)" "$ORDER"
+equals "慢的是 ops 時 go 也等它" "$(go_last)" "last"
+equals "go 的 secs 照記" "$(json_get parts.go | grep -c '^[0-9][0-9]*$')" "1"
+equals "慢的 ops 自己算秒數" "$([ "$(json_get parts.ops)" -ge 1 ] && echo timed)" "timed"
+teardown
+
+setup
+echo 1 > "$FIX/rc.ops"; : > "$FIX/slow.web"
+run >/dev/null
+equals "ops 紅、web 綠：web 與 go 照跑完" "$(grep -c -E '^end (web|go)$' "$FIX/events")" "2"
+equals "ops 紅、web 綠：失敗" "$(json_get state):$(json_get rc)" "failure:1"
+check "只點名 ops" "紅：ops（" "$FIX/gh.log"
+equals "只有 ops 留 pending" "$(pending)" "ops,"
+equals "web 基準照樣前進" "$(cat "$CI/part-success/web")" "$(cur)"
+[ ! -e "$CI/part-success/ops" ] && echo "ok   - ops 沒有成功基準" && PASS=$((PASS + 1)) || { echo "FAIL - ops 不該有成功基準"; FAIL=$((FAIL + 1)); }
+teardown
+
+setup
+echo 1 > "$FIX/rc.web"; : > "$FIX/slow.ops"
+run >/dev/null
+equals "web 紅、ops 綠：ops 與 go 照跑完" "$(grep -c -E '^end (ops|go)$' "$FIX/events")" "2"
+check "只點名 web" "紅：web（" "$FIX/gh.log"
+equals "只有 web 留 pending" "$(pending)" "web,"
+equals "ops 基準照樣前進" "$(cat "$CI/part-success/ops")" "$(cur)"
+teardown
+
+setup
+echo 1 > "$FIX/rc.ob"; echo 2 > "$FIX/rc.ops"
+run >/dev/null
+equals "ob 紅：同一條 lane 的 web 照跑" "$(grep -c '^end web$' "$FIX/events")" "1"
+check "兩條 lane 的紅都點名、順序固定" "紅：ob,ops（" "$FIX/gh.log"
+teardown
+
+setup
+: > "$FIX/hang.ops"
+export AGM_CI_TIMEOUT=3s
+equals "ops lane 超時：整輪跑得完" "$(run)" "0"
+check "超時記成中斷、只有 ops" "中斷：ops(rc=137)，會重跑" "$FIX/gh.log"
+equals "另一條 lane 與 go 照跑完" "$(grep -c -E '^end (ob|web|go)$' "$FIX/events")" "3"
+equals "超時後沒有殘留子行程" "$(alive)" "0"
+equals "超時的段留 pending" "$(pending)" "ops,"
+teardown
+
+setup
+: > "$FIX/orphan.web"
+export AGM_CI_TIMEOUT=3s
+equals "web lane 超時（直接子行程先死）：跑得完" "$(run)" "0"
+check "記成中斷 web" "中斷：web(rc=" "$FIX/gh.log"
+equals "不理 TERM 的孫行程也被收掉" "$(alive)" "0"
+teardown
+
+start_ci() {
+  env --default-signal=INT,TERM bash "$HERE/ubuntu-ci.sh" >"$ROOT/out" 2>&1 &
+  CI_PID=$!
+  for _ in $(seq 1 100); do [ "$(wc -l 2>/dev/null < "$FIX/pids" || echo 0)" -ge "$1" ] && break; sleep 0.1; done
+}
+interrupt_ci() { kill -"$1" "$CI_PID"; CI_RC=0; wait "$CI_PID" || CI_RC=$?; }
+
+for spec in TERM:143 INT:130; do
+  sig=${spec%:*}
+  setup
+  : > "$FIX/hang.ops"; : > "$FIX/orphan.web"
+  start_ci 2
+  equals "${sig}：兩條 lane 都在跑" "$(wc -l < "$FIX/pids" | tr -d ' ')" "2"
+  interrupt_ci "${sig}"
+  equals "${sig} 中斷兩條 lane：以訊號碼結束" "$CI_RC" "${spec#*:}"
+  equals "${sig} 後沒有殘留子行程" "$(alive)" "0"
+  equals "${sig} 後 pending 全留著" "$(pending)" "ob,ops,web,"
+  equals "${sig} 後沒有任何成功基準" "$(ls "$CI/part-success" 2>/dev/null)" ""
+  equals "${sig} 後 status.json 是 error" "$(json_get state)" "error"
+  check "${sig} 後送 error status" "state=error" "$FIX/gh.log"
+  check "${sig} 中斷前的 lane 輸出併回 log" "^==> fake web$" "$CI/logs/$(cur).log"
+  equals "${sig} 後鎖已放掉" "$( ( exec 9>"$CI/lock"; flock -n 9 && echo got ) )" "got"
+  equals "${sig} 後沒有 go" "$(grep -c '^start go$' "$FIX/events")" "0"
+  teardown
+done
+
+setup
+: > "$FIX/hang.go"
+start_ci 1
+interrupt_ci TERM
+equals "TERM 中斷 go 段" "$CI_RC" "143"
+equals "go 段中斷後沒有殘留子行程" "$(alive)" "0"
+equals "只有 go 留 pending" "$(pending)" "go,"
+teardown
+
+new_baseline
+rm -f "$FIX/no-pending"
+push_file web/src/lane.ts one-lane
+run >/dev/null
+equals "只有 web lane：照舊單條跑" "$(ran ob)$(ran ops)$(ran web)$(ran go):$(cat "$FIX/lanes.web")" "0010:0"
+push_file scripts/ops/lane.sh ops-lane
+run >/dev/null
+equals "只有 ops lane：照舊單條跑" "$(ran ob)$(ran ops)$(ran web)$(ran go):$(cat "$FIX/lanes.ops")" "0100:0"
+empty "單條 lane 時 pending 一樣先寫" "$FIX/no-pending"
 teardown
 
 echo "ubuntu-ci_test: $PASS passed, $FAIL failed"
