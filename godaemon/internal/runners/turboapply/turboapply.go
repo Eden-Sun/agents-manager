@@ -42,7 +42,7 @@ type Deps struct {
 	Launch     func(ctx context.Context, bot db.Bot) (turbo.Decision, error)
 	Running    func(ctx context.Context) ([]Entry, error)
 	Latest     func(ctx context.Context, botID string) (run *db.Run, err error)
-	HostOnline func(ctx context.Context, host string) bool
+	HostOnline func(ctx context.Context, e Entry) bool
 	Restart    func(ctx context.Context, e Entry) error
 	Start      func(ctx context.Context, e Entry) error
 	Changed    func(ctx context.Context)
@@ -247,7 +247,7 @@ func (a *Applier) Pass(ctx context.Context) {
 			a.settled(e.Bot.ID)
 			continue
 		}
-		if e.Run.State != "running" || e.Run.AgentStatus != "idle" || !a.d.HostOnline(ctx, e.Host) || !a.claim(e) {
+		if e.Run.State != "running" || e.Run.AgentStatus != "idle" || !a.d.HostOnline(ctx, e) || !a.claim(e) {
 			continue
 		}
 		a.d.Go(ctx, "turbo: restart "+e.Bot.ID, func(ctx context.Context) { a.apply(ctx, e, a.restart) })
@@ -275,7 +275,7 @@ func (a *Applier) startLeftDown(ctx context.Context, running map[string]bool) {
 			a.forgetDown(e.Bot.ID)
 			continue
 		}
-		if !a.d.HostOnline(ctx, e.Host) || !a.claim(e) {
+		if !a.d.HostOnline(ctx, e) || !a.claim(e) {
 			continue
 		}
 		a.d.Go(ctx, "turbo: start "+e.Bot.ID, func(ctx context.Context) { a.apply(ctx, e, a.d.Start) })

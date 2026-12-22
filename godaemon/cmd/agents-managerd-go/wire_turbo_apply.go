@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/api/cclass"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/botstatus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/eventbus"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/limitmenu"
@@ -54,12 +55,14 @@ func wireTurboApply(c *core) error {
 		Launch: func(ctx context.Context, bot db.Bot) (turbo.Decision, error) {
 			return turbostate.ResolveLaunch(ctx, c.conn, bot)
 		},
-		Running:    c.turboRunning,
-		Latest:     c.turboLatestRun,
-		HostOnline: func(ctx context.Context, host string) bool { return recheckEnv{c}.HostConnected(ctx, host) },
-		Restart:    c.turboRestart,
-		Start:      c.turboStart,
-		Changed:    c.turboAnnounce,
+		Running: c.turboRunning,
+		Latest:  c.turboLatestRun,
+		HostOnline: func(ctx context.Context, e turboapply.Entry) bool {
+			return botstatus.Connected(ctx, c.rt.HostRuntime, e.Bot, e.Host)
+		},
+		Restart: c.turboRestart,
+		Start:   c.turboStart,
+		Changed: c.turboAnnounce,
 		Go: func(ctx context.Context, name string, fn func(context.Context)) {
 			c.rt.BgTasks.Go(c.lifetime(), name, fn)
 		},

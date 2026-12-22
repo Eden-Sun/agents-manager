@@ -84,7 +84,7 @@ func (w *world) applier(t *testing.T) *Applier {
 			if w.excluded[bot.ID] {
 				return turbo.Decision{Reason: "child"}, nil
 			}
-			if bot.Model != nil && *bot.Model == turbo.Model {
+			if bot.Model != nil && IsTurboModel(*bot.Model) {
 				return turbo.Decision{Reason: turbo.ReasonAlready}, nil
 			}
 			return turbo.Decision{Applies: true, Model: turbo.Model}, nil
@@ -108,7 +108,7 @@ func (w *world) applier(t *testing.T) *Applier {
 			r := w.runs[id]
 			return &r, nil
 		},
-		HostOnline: func(_ context.Context, host string) bool { return !w.offline[host] },
+		HostOnline: func(_ context.Context, e Entry) bool { return !w.offline[e.Host] },
 		Restart: func(_ context.Context, e Entry) error {
 			w.restarts = append(w.restarts, e.Bot.ID)
 			return relaunch(e)
@@ -464,4 +464,38 @@ func TestARestartThatLeavesNoRevisionIsNotRepeatedForever(t *testing.T) {
 		w.now = w.now.Add(MaxBackoff)
 	}
 	want(t, w.restarts, "a", "a", "a")
+}
+
+func TestABotOnItsOwnFableIsNeverPending(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		on, launched bool
+		state        any
+		counts       turbo.Counts
+	}{
+		{name: "on, launched by turbo then saved as fable", on: true, launched: true, state: StateSwitched, counts: turbo.Counts{Switched: 1}},
+		{name: "on, launched on its own", on: true, state: StateSwitched, counts: turbo.Counts{Switched: 1}},
+		{name: "off, launched by turbo", launched: true},
+		{name: "off, launched on its own"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld("a")
+			model := "claude-fable-5-2"
+			bot := w.bots["a"]
+			bot.Model = &model
+			w.bots["a"] = bot
+			w.launch("a", "idle", c.launched)
+			w.on = c.on
+			a := w.applier(t)
+			w.pass(a)
+			want(t, w.restarts)
+			run := w.runs["a"]
+			if m, s := a.View(context.Background(), bot, &run); m != model || s != c.state {
+				t.Fatal(m, s)
+			}
+			if got := counts(t, a); got != c.counts {
+				t.Fatal(got)
+			}
+		})
+	}
 }
