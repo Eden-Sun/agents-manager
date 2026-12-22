@@ -14,9 +14,12 @@ import (
 const (
 	codexObservationBudget = 5 * time.Second
 	CodexIdleBindEvery     = 30 * time.Second
+	CodexIdleBindMax       = 10 * time.Minute
 	codexIdleBindKeep      = 512
 
 	sqlRunHost = "SELECT host, host_generation FROM runs WHERE id = ?"
+
+	sqlRunStartedTurns = "SELECT COUNT(*) FROM turns WHERE run_id = ? AND status <> 'queued'"
 
 	sqlBindCodexSession = `UPDATE runs SET native_session_id=? WHERE id=? AND bot_id=? AND adopted=?
              AND state IN ('starting','running','stopping') AND ended_at IS NULL AND native_session_id IS NULL
@@ -68,7 +71,7 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 		return run, false
 	}
 	t := string(turn)
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, &t)
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, &t, func(ports.HerdrAgentInfo) {})
 	reason, basis := "not_proven", "not_proven"
 	switch {
 	case err != nil:
@@ -83,38 +86,116 @@ func RefreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	return *fresh, true
 }
 
+type codexIdleRunKey struct {
+	pane, session, terminal, agent, status string
+	generation, turns                      int64
+}
+
+type codexIdleAgentKey struct {
+	name, kind, pane, terminal, status, sessionKind, session string
+}
+
+type codexIdleBind struct {
+	at     ports.MonoTime
+	wait   time.Duration
+	run    codexIdleRunKey
+	agent  *codexIdleAgentKey
+	reason string
+}
+
 type CodexIdleBinds struct {
 	mu   sync.Mutex
-	last map[string]ports.MonoTime
+	runs map[string]*codexIdleBind
 }
 
 func NewCodexIdleBinds() *CodexIdleBinds {
-	return &CodexIdleBinds{last: map[string]ports.MonoTime{}}
+	return &CodexIdleBinds{runs: map[string]*codexIdleBind{}}
 }
 
-func (b *CodexIdleBinds) due(run string, now ports.MonoTime) bool {
+func orZero[T any](v *T) T {
+	if v == nil {
+		var zero T
+		return zero
+	}
+	return *v
+}
+
+func idleRunKey(run db.Run, turns int64) codexIdleRunKey {
+	return codexIdleRunKey{
+		pane: orZero(run.PaneID), session: orZero(run.HerdrSession), terminal: orZero(run.TerminalID),
+		agent: orZero(run.AgentName), status: run.AgentStatus, generation: orZero(run.HostGeneration), turns: turns,
+	}
+}
+
+func idleAgentKey(a ports.HerdrAgentInfo) codexIdleAgentKey {
+	session := orZero(a.AgentSession)
+	return codexIdleAgentKey{
+		name: a.Name, kind: a.Kind, pane: a.PaneID, terminal: orZero(a.TerminalID), status: a.Status,
+		sessionKind: orZero(session.Kind), session: session.Value,
+	}
+}
+
+func (b *CodexIdleBinds) due(run string, key codexIdleRunKey, now ports.MonoTime) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	recent := func(at ports.MonoTime) bool { return time.Duration(now-at) < CodexIdleBindEvery }
-	if at, ok := b.last[run]; ok && recent(at) {
-		return false
-	}
-	if len(b.last) > codexIdleBindKeep {
-		for id, at := range b.last {
-			if !recent(at) {
-				delete(b.last, id)
+	e := b.runs[run]
+	if e == nil {
+		if len(b.runs) > codexIdleBindKeep {
+			for id, old := range b.runs {
+				if time.Duration(now-old.at) >= 2*CodexIdleBindMax {
+					delete(b.runs, id)
+				}
 			}
 		}
+		b.runs[run] = &codexIdleBind{at: now, wait: CodexIdleBindEvery, run: key}
+		return true
 	}
-	b.last[run] = now
+	if e.run != key {
+		e.run, e.wait = key, 0
+	}
+	if time.Duration(now-e.at) < max(e.wait, CodexIdleBindEvery) {
+		return false
+	}
+	e.at, e.wait = now, min(max(2*e.wait, CodexIdleBindEvery), CodexIdleBindMax)
 	return true
 }
 
+func (b *CodexIdleBinds) settle(run, reason string, agent *codexIdleAgentKey) (changed bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	e := b.runs[run]
+	if e == nil {
+		return true
+	}
+	changed = e.reason != reason
+	e.reason = reason
+	if agent != nil && (e.agent == nil || *e.agent != *agent) {
+		e.agent, e.wait = agent, CodexIdleBindEvery
+		changed = true
+	}
+	return changed
+}
+
 func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run) (db.Run, bool) {
-	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") || !b.due(run.ID, clock.MonoNow()) {
+	if run.NativeSessionID != nil || (run.State != "starting" && run.State != "running") {
 		return run, false
 	}
-	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil)
+	var turns int64
+	if err := store.Read(func(q db.CoreConn) error {
+		_, err := scanOne(ctx, q, sqlRunStartedTurns, []any{run.ID}, &turns)
+		return err
+	}); err != nil {
+		slog.Warn("codex native session idle bind could not read the run's turns", "run", run.ID, "error", err)
+		return run, false
+	}
+	if !b.due(run.ID, idleRunKey(run, turns), clock.MonoNow()) {
+		return run, false
+	}
+	var agent *codexIdleAgentKey
+	fresh, err := refreshCodexSession(ctx, store, clock, h, run, nil, func(seen ports.HerdrAgentInfo) {
+		key := idleAgentKey(seen)
+		agent = &key
+	})
 	reason := "not_proven"
 	switch {
 	case err != nil:
@@ -122,14 +203,16 @@ func (b *CodexIdleBinds) Refresh(ctx context.Context, store *db.CoreStore, clock
 	case fresh != nil:
 		reason = "bound"
 	}
-	slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	if b.settle(run.ID, reason, agent) {
+		slog.Info("codex native session idle bind", "run", run.ID, "reason", reason)
+	}
 	if err != nil || fresh == nil {
 		return run, false
 	}
 	return *fresh, true
 }
 
-func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string) (*db.Run, error) {
+func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.Clock, h CodexRefreshHost, run db.Run, turn *string, observe func(ports.HerdrAgentInfo)) (*db.Run, error) {
 	pane, okPane := filled(run.PaneID)
 	session, okSession := filled(run.HerdrSession)
 	terminal, okTerminal := filled(run.TerminalID)
@@ -160,6 +243,7 @@ func refreshCodexSession(ctx context.Context, store *db.CoreStore, clock ports.C
 	if err != nil || seen == nil {
 		return nil, nil
 	}
+	observe(*seen)
 	if seen.PaneID != pane || seen.Kind != "codex" || seen.TerminalID == nil || *seen.TerminalID != terminal {
 		return nil, nil
 	}
