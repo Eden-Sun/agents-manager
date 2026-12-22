@@ -502,4 +502,12 @@ export default {
   '刪除於 {time}': 'Deleted {time}',
   '還原 bot': 'Restore',
   '已還原 {name}（未啟動）': 'Restored {name} (not started)',
+  '極速': 'Turbo',
+  '待極速': 'Turbo pending',
+  '待換回': 'Reverting',
+  '極速模式：閒置時會自動重啟換成 Fable，對話接著用': 'Turbo mode: restarts onto Fable when idle and keeps the conversation',
+  '極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用': 'Turbo mode is off: restarts back to its own model when idle and keeps the conversation',
+  '極速模式：原本的模型是 {model}，關閉後換回': 'Turbo mode: the original model is {model}; it returns when turbo is off',
+  '極速模式開著：這裡選的是原本的模型，關閉後才用': 'Turbo mode is on: this picks the original model, used after switch-off',
+  '原本的模型（關閉極速模式後使用）': 'Original model (used after turbo mode is off)',
 } satisfies Dict

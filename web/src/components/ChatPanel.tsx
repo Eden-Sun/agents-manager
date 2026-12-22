@@ -1,3 +1,4 @@
+import { turboApplies } from '../lib/turbo'
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { QueuedInsertButton } from './QueuedInsertButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
@@ -1556,6 +1557,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
       })
     : (statusInfo?.effort ?? slugEffort)
   const fast = bot ? runningFast(bot, run) : false
+  const turboShown = turboApplies(bot) && bot?.turbo !== 'waiting'
   const modelExtra = modelExtraOf(headerEffort, fast)
   const codexFast = bot?.kind === 'codex' && runningFast(bot, run)
   const herdrId = herdrIdentity(run, bot?.agent_name)
@@ -1712,13 +1714,16 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 host={hostName}
                 className={`model-tag${bot.model ? '' : ' reported'}`}
                 title={
-                  bot.model
+                  turboShown
+                    ? t('極速模式：原本的模型是 {model}，關閉後換回', { model: bot.model ?? t('CLI 預設') })
+                    : bot.model
                     ? t('點一下改模型（{model}）', { model: bot.model })
                     : t('CLI 預設，實際載入 {model}。點一下改模型', { model: statusInfo?.model_name ?? '' })
                 }
               >
-                {shortModel(bot.kind, bot.model ?? statusInfo?.model_name ?? null)}
+                {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
                 {modelExtra ? <span className="model-tag-extra">{modelExtra}</span> : null}
+                {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
               </ModelQuickPicker>
             ) : null}
             {}

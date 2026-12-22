@@ -1,0 +1,60 @@
+.turbo-settings {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.turbo-settings-title {
+  margin: 0 0 6px;
+}
+
+.turbo-settings-note {
+  margin: 0 0 6px;
+  color: var(--text-dim);
+}
+
+.turbo-settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.turbo-settings-main {
+  font-weight: 600;
+}
+
+.turbo-settings-skip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+}
+
+.turbo-settings-skip legend {
+  padding: 0;
+  color: var(--text-dim);
+}
+
+.turbo-settings-counts {
+  margin: 6px 0 0;
+}
+
+.turbo-settings-error {
+  color: var(--danger);
+}
+
+.model-tag-turbo {
+  margin-left: 3px;
+  color: var(--accent);
+  font-weight: 700;
+  flex: none;
+}
+
+.model-tag-turbo.waiting {
+  color: var(--warn);
+}

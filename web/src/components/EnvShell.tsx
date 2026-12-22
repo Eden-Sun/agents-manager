@@ -30,6 +30,7 @@ import { KeepAwakeToggle } from './KeepAwakeToggle'
 import { LanguageToggle } from './LanguageToggle'
 import { PushSettings } from './PushSettings'
 import { TimeZoneSettings } from './TimeZoneSettings'
+import { TurboModeSettings } from './TurboModeSettings'
 import './envShell.css'
 
 export function EnvShell() {
@@ -225,6 +226,7 @@ export function EnvShell() {
           hidden={activeTab !== 'identities'}
         >
           <h2 className="page-title">{t('身份')}</h2>
+          {activeTab === 'identities' && <TurboModeSettings />}
           <IdentitiesPanel />
         </section>
 

@@ -1,3 +1,4 @@
+import { turboApplies } from '../lib/turbo'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { isApiKind } from './kindMeta'
 import type { ReactNode } from 'react'
@@ -136,6 +137,7 @@ export function ApiModelFields({
   fast,
   onFast,
   suggestedEffort,
+  fieldLabel,
 }: {
   kind: BotKind
   host: string
@@ -147,6 +149,7 @@ export function ApiModelFields({
   fast: boolean
   onFast: (v: boolean) => void
   suggestedEffort?: string | null
+  fieldLabel?: string
 }) {
   const t = useT()
   const key = `${kind}@${host || 'local'}@${identity || ''}`
@@ -200,7 +203,7 @@ export function ApiModelFields({
     <>
       <div className="field">
         <span>
-          {t('模型')}
+          {fieldLabel ?? t('模型')}
           {loading ? (
             <span className="field-note">{t('載入中…')}</span>
           ) : warnText ? (
@@ -533,6 +536,7 @@ export function ModelQuickPicker({
             {warnText}
           </span>
         ) : null}
+        {turboApplies(bot) ? <span className="hint">{t('極速模式開著：這裡選的是原本的模型，關閉後才用')}</span> : null}
         <div className="opt-group models" role="group" aria-label={t('模型')}>
           {agy ? agyGroups.map((g) => {
             const on = selGroup === g

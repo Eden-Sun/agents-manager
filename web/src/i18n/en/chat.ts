@@ -738,4 +738,6 @@ export default {
   '指令不能帶引用：請先取消引用，或刪掉開頭的 /': 'A command cannot carry a quote: cancel the quote, or remove the leading /',
   '這則訊息不在專案裡，無法加入追蹤': 'This message is not in a project, so it cannot be tracked',
   '這張 HEIC 照片打不開，請換一張或改用截圖': 'This HEIC photo cannot be opened; please use a different photo or a screenshot',
+  '這一回合根本沒跑：{quotaName} 額度已用盡，claude 直接拒絕。重送沒有用——等額度重置，或到環境設定關掉極速模式。': 'This turn never ran: the {quotaName} quota is used up and claude refused it. Resending will not help. Wait for the reset, or turn turbo mode off in environment settings.',
+  '額度還沒重置，重送只會再被拒絕一次': 'The quota has not reset; resending would only be refused again',
 } satisfies Dict

@@ -1,3 +1,4 @@
+import { turboPatch } from '../lib/turbo'
 import { activeWorkersTick } from '../lib/activeWorkersTick'
 import { receiveCodexReset } from './codexReset'
 import { retryTransientNotSent } from './transientSendRetry'
@@ -3185,9 +3186,11 @@ export function handleFrame(set: SetFn, get: GetFn, frame: { seq?: number; type:
       })
       const limitHit = record && 'limit_hit' in record ? toBotLimitHit(record.limit_hit) : undefined
       const limitChanged = limitHit !== undefined && bot !== undefined && JSON.stringify(bot.limit_hit ?? null) !== JSON.stringify(limitHit)
+      const patch: Partial<Bot> = { ...turboPatch(record), ...(limitChanged ? { limit_hit: limitHit } : {}) }
+      const changed = bot !== undefined && Object.entries(patch).some(([k, v]) => k === 'limit_hit' || bot[k as keyof Bot] !== v)
       set((s) => ({
         runs: { ...s.runs, [botId]: run },
-        ...(limitChanged ? { bots: s.bots.map((b) => (b.id === botId ? { ...b, limit_hit: limitHit } : b)) } : {}),
+        ...(changed ? { bots: s.bots.map((b) => (b.id === botId ? { ...b, ...patch } : b)) } : {}),
         ...(target.kind === 'global' ? { connected: target.connected } : {}),
         ...(target.kind === 'default' ? { defaultConnected: target.connected } : {}),
         ...(target.kind === 'host'
