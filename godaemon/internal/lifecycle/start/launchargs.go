@@ -11,9 +11,20 @@ import (
 
 type RuntimeOverlay struct {
 	Model     *string
+	Effort    *string
 	Env       map[string]string
 	Args      []string
 	PolicyRev string
+}
+
+func (o RuntimeOverlay) Onto(bot db.Bot) db.Bot {
+	if o.Model != nil {
+		bot.Model = o.Model
+	}
+	if o.Effort != nil {
+		bot.Effort = o.Effort
+	}
+	return bot
 }
 
 type LaunchArgsDeps interface {
@@ -40,10 +51,7 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 			return nil, "", up(err)
 		}
 		modelBot := s.LaunchModelBot(ctx, lister, effort, bot, project.Host)
-		if overlay.Model != nil {
-			modelBot.Model = overlay.Model
-		}
-		args = append(args, setup.ModelArgs(modelBot)...)
+		args = append(args, setup.ModelArgs(overlay.Onto(modelBot))...)
 		return args, overlay.PolicyRev, nil
 	}
 	var md *string
@@ -57,9 +65,7 @@ func (s *Service) StartLaunchArgs(ctx context.Context, deps LaunchArgsDeps, list
 		return nil, "", up(err)
 	}
 	modelBot := s.LaunchModelBot(ctx, lister, effort, bot, project.Host)
-	if overlay.Model != nil {
-		modelBot.Model = overlay.Model
-	}
+	modelBot = overlay.Onto(modelBot)
 	if err := requireCodexModel(modelBot); err != nil {
 		return nil, "", up(err)
 	}

@@ -1,6 +1,8 @@
 package contract
 
 var goOnlyRoutes = map[string]bool{
+	"GET /api/settings/turbo":                       true,
+	"PUT /api/settings/turbo":                       true,
 	"GET /api/gemini-api/settings":                  true,
 	"PUT /api/gemini-api/settings":                  true,
 	"GET /api/gemini-api/balance":                   true,

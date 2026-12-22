@@ -1128,3 +1128,14 @@ func TestAnAgyWhoseOwnAgentMDCannotBeReadDoesNotStart(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestAnOverlayEffortSurvivesTheEffortCheck(t *testing.T) {
+	low := "low"
+	fable := "fable"
+	configured := "opus"
+	got := RuntimeOverlay{Model: &fable, Effort: &low}.Onto(db.Bot{Kind: "claude", Model: &configured})
+	args := strings.Join(setup.ModelArgs(got), " ")
+	if args != "--model fable --effort low" {
+		t.Fatalf("args = %q", args)
+	}
+}

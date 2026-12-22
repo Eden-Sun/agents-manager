@@ -12,12 +12,15 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/launchrev"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo/turbostate"
 )
 
 const (
 	autoCompactEnv    = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 	agyAutoCompactEnv = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
 	longContext       = "[1m]"
+	TurboRevSuffix    = ".turbo"
 )
 
 type Apply int
@@ -33,6 +36,9 @@ type Overlay struct {
 	Env   map[string]string
 	Args  []string
 	Eff   runtimepolicy.Effective
+
+	Effort *string
+	Turbo  turbo.Decision
 }
 
 func settings(raw string) *runtimepolicy.RuntimeSettings {
@@ -78,14 +84,18 @@ func Resolve(bot db.Bot, rolePolicy map[string]any, isShareBot bool) (runtimepol
 	return eff, Off
 }
 
-func PolicyRevOf(eff runtimepolicy.Effective) (string, error) {
+func PolicyRevOf(eff runtimepolicy.Effective, decision turbo.Decision) (string, error) {
 	canon, err := serdejson.MarshalString([]any{
 		eff.ContextTokens, eff.KeepWarm, eff.KeepWarmAfterMin, eff.HotCompactAfterMin, eff.HotCompactMinPct, eff.WebSearch, eff.WebFetch,
 	})
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%016x", launchrev.FNV1a64(canon)), nil
+	rev := fmt.Sprintf("%016x", launchrev.FNV1a64(canon))
+	if decision.Applies {
+		rev += TurboRevSuffix
+	}
+	return rev, nil
 }
 
 func launchParams(kind, model string, tokens uint32) (string, map[string]string, []string) {
@@ -156,11 +166,28 @@ func For(ctx context.Context, q db.CoreConn, bot db.Bot) (Overlay, error) {
 	if err != nil {
 		return Overlay{}, err
 	}
+	decision, err := turbostate.ResolveLaunch(ctx, q, bot)
+	if err != nil {
+		return Overlay{}, err
+	}
 	eff, apply := Resolve(bot, policy, isShare)
-	return Build(bot, eff, apply), nil
+	return BuildTurbo(bot, eff, apply, decision), nil
 }
 
-func PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShareBot bool) (string, error) {
+func BuildTurbo(bot db.Bot, eff runtimepolicy.Effective, apply Apply, decision turbo.Decision) Overlay {
+	effective := turbostate.Apply(bot, decision)
+	out := Build(effective, eff, apply)
+	out.Turbo = decision
+	if decision.Applies {
+		if out.Model == nil {
+			out.Model = effective.Model
+		}
+		out.Effort = decision.Effort
+	}
+	return out
+}
+
+func PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShareBot bool, decision turbo.Decision) (string, error) {
 	eff, _ := Resolve(bot, rolePolicy, isShareBot)
-	return PolicyRevOf(eff)
+	return PolicyRevOf(eff, decision)
 }

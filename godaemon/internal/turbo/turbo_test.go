@@ -59,3 +59,16 @@ func TestDecide(t *testing.T) {
 		})
 	}
 }
+
+func TestDecideLeavesABotThatIsAlreadyOnFable(t *testing.T) {
+	cfg := config.TurboCfg{Enabled: true}
+	for model, already := range map[string]bool{
+		"fable": true, "fable[1m]": true, "claude-fable-5-2": true, "claude-fable-5[1m]": true,
+		"opus": false, "claude-opus-5-6": false, "": false,
+	} {
+		d := Decide(cfg, Input{Kind: Kind, Model: str(model), DefaultEffort: "high"})
+		if d.Applies == already || (d.Reason == ReasonAlready) != already {
+			t.Errorf("%q: %+v, want already=%v", model, d, already)
+		}
+	}
+}

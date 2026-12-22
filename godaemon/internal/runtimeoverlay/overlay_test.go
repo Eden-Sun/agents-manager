@@ -7,6 +7,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimepolicy"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
 
 func str(s string) *string { return &s }
@@ -119,11 +120,11 @@ func deref(s *string) string {
 
 func TestPolicyRevChangesWithEveryAppliedField(t *testing.T) {
 	base := runtimepolicy.Effective{ContextTokens: u32(400_000)}
-	a, err := PolicyRevOf(base)
+	a, err := PolicyRevOf(base, turbo.Decision{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := PolicyRevOf(runtimepolicy.Effective{ContextTokens: u32(400_000)}); again != a || len(a) != 16 {
+	if again, _ := PolicyRevOf(runtimepolicy.Effective{ContextTokens: u32(400_000)}, turbo.Decision{}); again != a || len(a) != 16 {
 		t.Fatalf("rev not stable: %q vs %q", a, again)
 	}
 	yes := true
@@ -137,12 +138,12 @@ func TestPolicyRevChangesWithEveryAppliedField(t *testing.T) {
 		"web search": {ContextTokens: u32(400_000), WebSearch: &yes},
 		"web fetch":  {ContextTokens: u32(400_000), WebFetch: &yes},
 	} {
-		b, err := PolicyRevOf(eff)
+		b, err := PolicyRevOf(eff, turbo.Decision{})
 		if err != nil || b == a {
 			t.Fatalf("%s: rev %q unchanged (%v)", name, b, err)
 		}
 	}
-	now, err := PolicyRevNow(db.Bot{Kind: "claude"}, nil, false)
+	now, err := PolicyRevNow(db.Bot{Kind: "claude"}, nil, false, turbo.Decision{})
 	if err != nil || now != a {
 		t.Fatalf("PolicyRevNow for a default claude = %q; want %q", now, a)
 	}
