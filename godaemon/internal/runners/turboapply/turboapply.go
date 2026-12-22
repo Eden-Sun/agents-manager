@@ -11,6 +11,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
@@ -38,6 +39,7 @@ type Entry struct {
 type Deps struct {
 	Enabled    func() (bool, error)
 	Decide     func(ctx context.Context, bot db.Bot) (turbo.Decision, error)
+	Launch     func(ctx context.Context, bot db.Bot) (turbo.Decision, error)
 	Running    func(ctx context.Context) ([]Entry, error)
 	Latest     func(ctx context.Context, botID string) (run *db.Run, err error)
 	HostOnline func(ctx context.Context, host string) bool
@@ -68,7 +70,7 @@ type Applier struct {
 var _ turbo.Applier = (*Applier)(nil)
 
 func New(d Deps) (*Applier, error) {
-	if d.Enabled == nil || d.Decide == nil || d.Running == nil || d.Latest == nil || d.HostOnline == nil ||
+	if d.Enabled == nil || d.Decide == nil || d.Launch == nil || d.Running == nil || d.Latest == nil || d.HostOnline == nil ||
 		d.Restart == nil || d.Start == nil || d.Changed == nil || d.Go == nil || d.Now == nil {
 		return nil, errors.New("turboapply: missing dependency")
 	}
@@ -87,17 +89,31 @@ func IsTurboModel(model string) bool {
 	return strings.Contains(strings.ToLower(model), turbo.Model)
 }
 
-func pending(run db.Run, d turbo.Decision) bool {
+func ownTurboModel(bot db.Bot) bool {
+	if bot.Model == nil {
+		return false
+	}
+	alias, ok := runaux.ClaudeAliasOf(*bot.Model)
+	return ok && alias == turbo.Model
+}
+
+func pending(bot db.Bot, run db.Run, d turbo.Decision) bool {
+	if ownTurboModel(bot) {
+		return false
+	}
+	if run.PolicyRev == nil {
+		return d.Applies && (run.RuntimeModel == nil || !IsTurboModel(*run.RuntimeModel))
+	}
 	return d.Applies != Launched(run)
 }
 
-func state(enabled bool, run db.Run, d turbo.Decision) string {
+func state(enabled bool, bot db.Bot, run db.Run, d turbo.Decision) string {
 	switch {
-	case pending(run, d):
+	case pending(bot, run, d):
 		return StateWaiting
 	case !enabled:
 		return ""
-	case d.Applies:
+	case d.Applies || d.Reason == turbo.ReasonAlready:
 		return StateSwitched
 	}
 	return StateExcluded
@@ -121,7 +137,7 @@ func (a *Applier) View(ctx context.Context, bot db.Bot, run *db.Run) (effective,
 		effective = d.Model
 	}
 	if run != nil && run.State == "running" {
-		if s := state(enabled, *run, d); s != "" {
+		if s := state(enabled, bot, *run, d); s != "" {
 			turboState = s
 		}
 	}
@@ -143,7 +159,7 @@ func (a *Applier) Counts(ctx context.Context) (turbo.Counts, error) {
 		if err != nil {
 			return out, err
 		}
-		switch state(enabled, e.Run, d) {
+		switch state(enabled, e.Bot, e.Run, d) {
 		case StateSwitched:
 			out.Switched++
 		case StateWaiting:
@@ -227,14 +243,14 @@ func (a *Applier) Pass(ctx context.Context) {
 			slog.Warn("turbo: cannot decide", "bot", e.Bot.ID, "error", err)
 			continue
 		}
-		if !pending(e.Run, d) {
+		if !pending(e.Bot, e.Run, d) {
 			a.settled(e.Bot.ID)
 			continue
 		}
 		if e.Run.State != "running" || e.Run.AgentStatus != "idle" || !a.d.HostOnline(ctx, e.Host) || !a.claim(e) {
 			continue
 		}
-		a.d.Go(ctx, "turbo: restart "+e.Bot.ID, func(ctx context.Context) { a.apply(ctx, e, a.d.Restart) })
+		a.d.Go(ctx, "turbo: restart "+e.Bot.ID, func(ctx context.Context) { a.apply(ctx, e, a.restart) })
 	}
 	a.startLeftDown(ctx, running)
 }
@@ -300,6 +316,19 @@ func refusedBusy(err error) bool {
 	return false
 }
 
+var errNoEffort = errors.New("the default effort cannot be resolved; the bot keeps its own model for now")
+
+func (a *Applier) restart(ctx context.Context, e Entry) error {
+	d, err := a.d.Launch(ctx, e.Bot)
+	if err != nil {
+		return err
+	}
+	if d.Reason == turbo.ReasonEffort {
+		return errNoEffort
+	}
+	return a.d.Restart(ctx, e)
+}
+
 func (a *Applier) apply(ctx context.Context, e Entry, do func(context.Context, Entry) error) {
 	err := do(ctx, e)
 	ineffective := err == nil && a.stillPending(ctx, e.Bot.ID)
@@ -358,7 +387,7 @@ func (a *Applier) stillPending(ctx context.Context, botID string) bool {
 			continue
 		}
 		d, err := a.d.Decide(ctx, e.Bot)
-		return err == nil && e.Run.PolicyRev != nil && pending(e.Run, d)
+		return err == nil && pending(e.Bot, e.Run, d)
 	}
 	return false
 }

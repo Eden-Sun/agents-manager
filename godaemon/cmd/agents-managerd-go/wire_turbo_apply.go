@@ -51,6 +51,9 @@ func wireTurboApply(c *core) error {
 		Decide: func(ctx context.Context, bot db.Bot) (turbo.Decision, error) {
 			return turbostate.Resolve(ctx, c.conn, bot)
 		},
+		Launch: func(ctx context.Context, bot db.Bot) (turbo.Decision, error) {
+			return turbostate.ResolveLaunch(ctx, c.conn, bot)
+		},
 		Running:    c.turboRunning,
 		Latest:     c.turboLatestRun,
 		HostOnline: func(ctx context.Context, host string) bool { return recheckEnv{c}.HostConnected(ctx, host) },
