@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/reconcile"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
 
 type ConfigStore interface {
@@ -70,6 +71,7 @@ type Runtime struct {
 	Projection ports.ConfigProjection
 	Emit       func(kind string, payload map[string]any)
 	External   ExternalAccess
+	Turbo      turbo.Applier
 	Due        DueRestarter
 	Shells     HostShells
 	Stream     http.Handler

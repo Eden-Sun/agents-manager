@@ -23,6 +23,7 @@ type fullDoc struct {
 	Agents             *fullAgentsDoc         `toml:"agents"`
 	Codex              *CodexCfg              `toml:"codex"`
 	Claude             *ClaudeCfg             `toml:"claude"`
+	Turbo              *TurboCfg              `toml:"turbo"`
 	CodexHistory       *CodexHistoryCfg       `toml:"codex_history"`
 	Agy                *AgyCfg                `toml:"agy"`
 	Ledger             *LedgerCfg             `toml:"ledger"`
@@ -109,7 +110,7 @@ func fullText(c Config, seen []byte) (string, error) {
 		Server: c.Server, Supervisor: c.Supervisor, Identities: c.Identities, Hosts: c.Hosts, Projects: c.Projects,
 		Panes: c.Panes, Build: c.Build, ReleaseTriage: o.Triage, Judge: o.Judge,
 		ChangelogTranslate: o.Changelog, ClaudeAPI: o.ClaudeAPI, OpenAIAPI: o.OpenAIAPI, GeminiAPI: o.GeminiAPI, MuseAPI: o.MuseAPI,
-		Codex: o.Codex, Claude: o.Claude,
+		Codex: o.Codex, Claude: o.Claude, Turbo: o.Turbo,
 		CodexHistory: unlessDefault(c.CodexHistory, d.CodexHistory), Agy: unlessDefault(c.Agy, d.Agy),
 		Ledger: unlessDefault(c.Ledger, d.Ledger), Share: unlessDefault(c.Share, d.Share),
 		Updates: o.Updates, Preview: unlessDefault(c.Preview, d.Preview),

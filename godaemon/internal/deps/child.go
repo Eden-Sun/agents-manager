@@ -82,6 +82,7 @@ var childRules = map[string]childRule{
 	"GET /api/projects/{id}/panes":                    childRefused,
 	"GET /api/settings/auto-update":                   childRefused,
 	"GET /api/settings/external-access":               childRefused,
+	"GET /api/settings/turbo":                         childRefused,
 	"GET /api/spawn-authority":                        childRefused,
 	"GET /api/translate-records":                      childRefused,
 
