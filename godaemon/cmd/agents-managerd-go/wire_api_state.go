@@ -19,6 +19,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/stateview"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisor/idlesleep"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo/turbostate"
 )
 
 type apiStateInputs struct {
@@ -274,8 +275,12 @@ func (f apiSendNowFlags) SendNowFlags(context.Context) (codexInstantInterrupt, a
 	return cfg.Codex.InstantInterrupt, cfg.Agy.SendNowSteer
 }
 
-func (apiStateSources) PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
-	rev, err := runtimeoverlay.PolicyRevNow(bot, rolePolicy, isShare)
+func (s apiStateSources) PolicyRevNow(bot db.Bot, rolePolicy map[string]any, isShare bool) (string, bool) {
+	decision, err := turbostate.Resolve(context.Background(), s.c.conn, bot)
+	var rev string
+	if err == nil {
+		rev, err = runtimeoverlay.PolicyRevNow(bot, rolePolicy, isShare, decision)
+	}
 	if err != nil {
 		slog.Warn("cannot compute the runtime policy revision; drift is not reported", "bot", bot.ID, "error", err)
 		return "", false

@@ -204,6 +204,7 @@ func wireHosts(c *core) error {
 		Background: c.lifetime(),
 	}
 	cclass.Configure(*c.hosts.cclass)
+	c.configureTurbo()
 	c.onShutdown = append(c.onShutdown, cclass.Reset)
 	c.wireExternalRefresh(external)
 

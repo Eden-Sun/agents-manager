@@ -93,11 +93,11 @@ func (x launcherExtras) OverlayFor(ctx context.Context, bot db.Bot) (start.Runti
 	if err != nil {
 		return start.RuntimeOverlay{}, err
 	}
-	rev, err := runtimeoverlay.PolicyRevOf(o.Eff)
+	rev, err := runtimeoverlay.PolicyRevOf(o.Eff, o.Turbo)
 	if err != nil {
 		return start.RuntimeOverlay{}, err
 	}
-	return start.RuntimeOverlay{Model: o.Model, Env: o.Env, Args: o.Args, PolicyRev: rev}, nil
+	return start.RuntimeOverlay{Model: o.Model, Effort: o.Effort, Env: o.Env, Args: o.Args, PolicyRev: rev}, nil
 }
 
 func (x launcherExtras) StartupDigest(ctx context.Context, projectID, botID string) (string, bool, error) {

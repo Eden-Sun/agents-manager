@@ -83,6 +83,7 @@ GET /api/projects/{id}/deleted-bots childRefused
 GET /api/projects/{id}/panes childRefused
 GET /api/settings/auto-update childRefused
 GET /api/settings/external-access childRefused
+GET /api/settings/turbo childRefused
 GET /api/spawn-authority childRefused
 GET /api/translate-records childRefused
 POST /api/bots/{id}/outbox/ticket childRefused
