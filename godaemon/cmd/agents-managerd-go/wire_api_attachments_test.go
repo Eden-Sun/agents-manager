@@ -91,8 +91,8 @@ func liveAttachmentTestCore(t *testing.T) (*core, *attachmentTestExec) {
 	}
 	c.hosts.auth.Apply([]hosts.HostCfg{{Name: "far", SSH: "fake"}})
 	t.Cleanup(func() {
-		if out.count != 0 {
-			t.Errorf("unrelated outbound calls = %d", out.count)
+		if out.count.Load() != 0 {
+			t.Errorf("unrelated outbound calls = %d", out.count.Load())
 		}
 	})
 	return c, files

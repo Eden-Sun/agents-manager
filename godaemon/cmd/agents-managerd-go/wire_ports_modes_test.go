@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deploynow"
@@ -19,47 +20,50 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/schedules"
 )
 
-type modeTestSideEffects struct{ count int }
+type modeTestSideEffects struct{ count atomic.Int64 }
 
 func (*modeTestSideEffects) PortMode() ports.Mode { return ports.ModeLive }
 
 func (p *modeTestSideEffects) RoundTrip(*http.Request) (*http.Response, error) {
-	p.count++
+	p.count.Add(1)
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 }
 
 func (p *modeTestSideEffects) StartMaster(context.Context, string, []string) (ports.SSHMaster, error) {
-	p.count++
+	p.count.Add(1)
 	return nil, errors.New("test SSH")
 }
 
 func (p *modeTestSideEffects) Control(context.Context, []string) ([]byte, error) {
-	p.count++
+	p.count.Add(1)
 	return nil, nil
 }
 
 func (p *modeTestSideEffects) PostPush(context.Context, ports.PushHTTPRequest) (ports.PushHTTPResponse, error) {
-	p.count++
+	p.count.Add(1)
 	return ports.PushHTTPResponse{}, nil
 }
 
 func (p *modeTestSideEffects) Spawn(context.Context, ports.StdioSpec) (ports.StdioProcess, error) {
-	p.count++
+	p.count.Add(1)
 	return nil, errors.New("test process")
 }
 
 func (p *modeTestSideEffects) Run(context.Context, string, ...string) (deploynow.Output, error) {
-	p.count++
+	p.count.Add(1)
 	return deploynow.Output{}, nil
 }
 
-func (p *modeTestSideEffects) Kick(context.Context) error              { p.count++; return nil }
-func (p *modeTestSideEffects) FetchMain(context.Context, string) error { p.count++; return nil }
+func (p *modeTestSideEffects) Kick(context.Context) error              { p.count.Add(1); return nil }
+func (p *modeTestSideEffects) FetchMain(context.Context, string) error { p.count.Add(1); return nil }
 func (p *modeTestSideEffects) WriteRequest(context.Context, string, []byte) error {
-	p.count++
+	p.count.Add(1)
 	return nil
 }
-func (p *modeTestSideEffects) RemoveRequest(context.Context, string) error { p.count++; return nil }
+func (p *modeTestSideEffects) RemoveRequest(context.Context, string) error {
+	p.count.Add(1)
+	return nil
+}
 
 type modeTestHerdr struct{ *portstest.FakeHerdrPort }
 
@@ -96,7 +100,7 @@ func TestLivePortsAssembleWithCountingConnectionsAndSchedules(t *testing.T) {
 	c.outbound.deployGit = out
 	c.outbound.deployActions = out
 	c.outbound.listen = func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
-		out.count++
+		out.count.Add(1)
 		return nil, errors.New("test listener")
 	}
 	log := portstest.NewCallLog()
@@ -107,8 +111,8 @@ func TestLivePortsAssembleWithCountingConnectionsAndSchedules(t *testing.T) {
 	if err := c.wireDomains(); err != nil {
 		t.Fatal(err)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("assembly invoked effects: live %d, replay %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("assembly invoked effects: live %d, replay %d", out.count.Load(), c.deny.Calls())
 	}
 	if c.schedules.live == nil || c.schedules.live.runner == nil {
 		t.Fatal("the live selection must build the schedules runner")
@@ -142,7 +146,7 @@ func TestLivePortsAssembleWithCountingConnectionsAndSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if out.count != 1 {
+	if out.count.Load() != 1 {
 		t.Fatal("the composed HTTP dependency did not reach the counting connection")
 	}
 }

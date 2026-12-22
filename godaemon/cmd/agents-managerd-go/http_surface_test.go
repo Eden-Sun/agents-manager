@@ -379,7 +379,7 @@ type surfaceFixture struct {
 
 func (fx liveAuthzFixture) surface() surfaceFixture {
 	return surfaceFixture{handler: fx.handler, ids: fx.ids, conn: fx.conn, outbound: func() int64 {
-		n := int64(fx.out.count + len(*fx.calls))
+		n := fx.out.count.Load() + int64(len(*fx.calls))
 		for _, e := range fx.herdr.Snapshot() {
 			if herdrMutations[e.Method] {
 				n++

@@ -57,11 +57,11 @@ func liveStartupUpdateCore(t *testing.T) (*core, *portstest.CallLog, *modeTestSi
 	c.outbound.deployGit = fakeEffects
 	c.outbound.deployActions = fakeEffects
 	c.outbound.listen = func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
-		fakeEffects.count++
+		fakeEffects.count.Add(1)
 		return nil, errors.New("unexpected recovery listener")
 	}
 	c.outbound.interfaces = func() ([]netip.Addr, error) {
-		fakeEffects.count++
+		fakeEffects.count.Add(1)
 		return nil, errors.New("unexpected recovery interface probe")
 	}
 	log := portstest.NewCallLog()
@@ -147,8 +147,8 @@ func TestLiveStartupRecoversCLIUpdatesBeforeUpdateChains(t *testing.T) {
 	for _, call := range calls.Snapshot() {
 		methods = append(methods, call.Port+"/"+call.Method)
 	}
-	if !slices.Equal(methods, []string{"exec/lock", "exec/version"}) || effects.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects = %v, other live calls = %d, replay calls = %d", methods, effects.count, c.deny.Calls())
+	if !slices.Equal(methods, []string{"exec/lock", "exec/version"}) || effects.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects = %v, other live calls = %d, replay calls = %d", methods, effects.count.Load(), c.deny.Calls())
 	}
 }
 

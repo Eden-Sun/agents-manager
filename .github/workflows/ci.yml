@@ -144,6 +144,7 @@ jobs:
         env:
           TZ: Asia/Taipei
           AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
+          GOFLAGS: "'-gcflags=modernc.org/...=-race=false -d=checkptr=0' -gcflags=modernc.org/sqlite="
         run: |
           set -euo pipefail
           go vet ./...
@@ -185,6 +186,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: 4
           AM_TEST_GUARD_ITERS: ${{ github.event_name == 'schedule' && '60' || '5' }}
+          GOFLAGS: "'-gcflags=modernc.org/...=-race=false -d=checkptr=0' -gcflags=modernc.org/sqlite="
         run: |
           set -euo pipefail
           all=$(go test -list '^Test' ./cmd/agents-managerd-go/ | grep '^Test' | LC_ALL=C sort)

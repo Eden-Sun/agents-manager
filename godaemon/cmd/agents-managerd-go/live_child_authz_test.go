@@ -32,8 +32,8 @@ func TestLiveChildForgedCredentialIsRejected(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("forged child token: want 401, got %d %s", rec.Code, rec.Body.String())
 	}
-	if fx.out.count != 0 {
-		t.Fatalf("forged child token reached a side effect: %d", fx.out.count)
+	if fx.out.count.Load() != 0 {
+		t.Fatalf("forged child token reached a side effect: %d", fx.out.count.Load())
 	}
 }
 
@@ -46,8 +46,8 @@ func TestLiveChildExpiredCredentialIsRejected(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expired child credential: want 401, got %d %s", rec.Code, rec.Body.String())
 	}
-	if fx.out.count != 0 {
-		t.Fatalf("expired child credential reached a side effect: %d", fx.out.count)
+	if fx.out.count.Load() != 0 {
+		t.Fatalf("expired child credential reached a side effect: %d", fx.out.count.Load())
 	}
 }
 
@@ -61,8 +61,8 @@ func TestLiveChildCannotReadOrPromptAnotherBot(t *testing.T) {
 	if prompt.Code != http.StatusForbidden || !strings.Contains(prompt.Body.String(), `"child_scope_denied"`) {
 		t.Fatalf("child prompt to another bot: want 403 child_scope_denied, got %d %s", prompt.Code, prompt.Body.String())
 	}
-	if fx.out.count != 0 {
-		t.Fatalf("child cross-bot probes reached a side effect: %d", fx.out.count)
+	if fx.out.count.Load() != 0 {
+		t.Fatalf("child cross-bot probes reached a side effect: %d", fx.out.count.Load())
 	}
 }
 
@@ -75,7 +75,7 @@ func TestLiveMixedBotAndChildHeadersAreRejected(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("bot and child headers together: want 401, got %d %s", rec.Code, rec.Body.String())
 	}
-	if fx.out.count != 0 {
-		t.Fatalf("mixed headers reached a side effect: %d", fx.out.count)
+	if fx.out.count.Load() != 0 {
+		t.Fatalf("mixed headers reached a side effect: %d", fx.out.count.Load())
 	}
 }

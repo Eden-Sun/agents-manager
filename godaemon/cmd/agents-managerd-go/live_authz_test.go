@@ -162,13 +162,13 @@ func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		prevOut := out.count
+		prevOut := out.count.Load()
 		req.RemoteAddr = "127.0.0.1:1234"
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
-		if out.count > prevOut && !(w.Principal == "user" && w.Method == http.MethodGet && w.Path == "/api/deploy/status") {
-			unexpectedOutbound += out.count - prevOut
-			t.Errorf("unexpected outbound side effect on %s %s %s (%d -> %d)", w.Principal, w.Method, w.Target, prevOut, out.count)
+		if out.count.Load() > prevOut && !(w.Principal == "user" && w.Method == http.MethodGet && w.Path == "/api/deploy/status") {
+			unexpectedOutbound += int(out.count.Load() - prevOut)
+			t.Errorf("unexpected outbound side effect on %s %s %s (%d -> %d)", w.Principal, w.Method, w.Target, prevOut, out.count.Load())
 		}
 		res := rec.Result()
 		body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
@@ -227,7 +227,7 @@ func TestLiveAuthzMatrixAgreesWithRust(t *testing.T) {
 	if unexpectedOutbound != 0 {
 		t.Errorf("authz probe triggered %d unexpected outbound side-effect calls", unexpectedOutbound)
 	}
-	t.Logf("%d ModeLive requests checked (upstream fallbacks: %d, total outbound: %d)", len(want), len(*upstreamCalls), out.count)
+	t.Logf("%d ModeLive requests checked (upstream fallbacks: %d, total outbound: %d)", len(want), len(*upstreamCalls), out.count.Load())
 }
 
 func TestLiveAuthzCatchesUnregisteredRouteInFixture(t *testing.T) {

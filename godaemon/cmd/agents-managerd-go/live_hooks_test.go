@@ -127,8 +127,8 @@ func TestLiveHostHooksReachTheirWiredServices(t *testing.T) {
 	if got := capture.unwired(); len(got) != 0 {
 		t.Fatalf("unwired hooks: %v", got)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects %d deny %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects %d deny %d", out.count.Load(), c.deny.Calls())
 	}
 }
 
@@ -203,8 +203,8 @@ func TestLiveAPIAndSupervisorHooksReachTheirWiredServices(t *testing.T) {
 	if got := capture.unwired(); len(got) != 0 {
 		t.Fatalf("unwired hooks: %v", got)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects %d deny %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects %d deny %d", out.count.Load(), c.deny.Calls())
 	}
 }
 
@@ -255,8 +255,8 @@ func TestLiveRunnerHooksReachTheirWiredServices(t *testing.T) {
 	if got := capture.unwired(); len(got) != 0 {
 		t.Fatalf("unwired hooks: %v", got)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects %d deny %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects %d deny %d", out.count.Load(), c.deny.Calls())
 	}
 }
 
@@ -370,8 +370,8 @@ func TestLiveLifecycleAndRelayHooksReachTheirWiredServices(t *testing.T) {
 	if got := capture.unwired(); len(got) != 0 {
 		t.Fatalf("unwired hooks: %v", got)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects %d deny %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects %d deny %d", out.count.Load(), c.deny.Calls())
 	}
 }
 
@@ -492,8 +492,8 @@ func TestLiveShareHooksReachTheirWiredServices(t *testing.T) {
 	if got := capture.unwired(); len(got) != 0 {
 		t.Fatalf("unwired hooks: %v", got)
 	}
-	if out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("effects %d deny %d", out.count, c.deny.Calls())
+	if out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("effects %d deny %d", out.count.Load(), c.deny.Calls())
 	}
 }
 

@@ -51,6 +51,10 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 - `go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
 - 實測（16 核、62 GB）：一份整套測試 358 秒、2.0 GB；三份同時 385 秒、各約 2.0 GB。
 
+### `-race` 不檢查 SQLite 函式庫
+
+`-race` 會把 `modernc.org/sqlite`（C 轉成的 Go）也加上檢查，資料庫多的測試因此慢約 6 倍。`scripts/race-shards.sh` 的 `RACE_GOFLAGS`、`.github/workflows/ci.yml` 與本機沙箱的 `go-shim-local.sh` 都以 `GOFLAGS` 關掉 `modernc.org/...` 的 race 與 checkptr，只留驅動層 `modernc.org/sqlite` 本身；我們自己的程式與其他依賴照常檢查。三處的值要一致，否則編譯快取不共用。自己設了 `GOFLAGS` 就以自己的為準；要連 SQLite 一起檢查時用 `GOFLAGS=-mod=readonly`。
+
 ### Go 檢查走遠端建置機（#2507）
 
 3060 遠端建置機已於 2026-12-16 退役（正式機的 `go-remote.env` 已停用），`scripts/check.sh` 預設全在本機跑；`scripts/go-remote.sh` 仍留在 repo 作為可選工具，日後若另設遠端建置機再依下文設定。

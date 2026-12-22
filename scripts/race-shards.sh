@@ -1,11 +1,14 @@
 race_step() { printf '\n==> %s\n' "$*"; }
 
+RACE_GOFLAGS="'-gcflags=modernc.org/...=-race=false -d=checkptr=0' -gcflags=modernc.org/sqlite="
+
 race_shard_names() {
     awk -v s="$2" -v n="$3" '(NR - 1) % n == s' "$1"
 }
 
 run_go_race_tests() {
     local main_pkg="" has_main=0 t s sel pattern count tmpdir names sorted listed
+    local -x GOFLAGS="${GOFLAGS:-$RACE_GOFLAGS}"
     local -a others=() pids=() labels=() logs=()
     for t in "$@"; do
         case "$t" in

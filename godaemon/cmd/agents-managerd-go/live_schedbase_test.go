@@ -158,7 +158,7 @@ func TestLiveScheduleBaseWiringCreatesAndRebindsIsolatedSnapshots(t *testing.T) 
 		t.Fatalf("rebound bot=%s error=%v", botID, err)
 	}
 	c.state.Wait()
-	if upstreamCalls != 0 || out.count != 0 {
-		t.Fatalf("upstream=%d external=%d", upstreamCalls, out.count)
+	if upstreamCalls != 0 || out.count.Load() != 0 {
+		t.Fatalf("upstream=%d external=%d", upstreamCalls, out.count.Load())
 	}
 }

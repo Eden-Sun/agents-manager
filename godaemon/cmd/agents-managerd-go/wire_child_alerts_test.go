@@ -62,7 +62,7 @@ func TestLiveChildAlertSweepQueuesTheEligibleChildDespiteUnrelatedBadRuns(t *tes
 	c.outbound.http, c.outbound.ssh, c.outbound.push, c.outbound.stdio = out, out, out, out
 	c.outbound.deployGit, c.outbound.deployActions = out, out
 	c.outbound.listen = func(context.Context, netip.AddrPort, bool) (net.Listener, error) {
-		out.count++
+		out.count.Add(1)
 		return nil, errors.New("test listener")
 	}
 	log := portstest.NewCallLog()
@@ -81,8 +81,8 @@ func TestLiveChildAlertSweepQueuesTheEligibleChildDespiteUnrelatedBadRuns(t *tes
 	c.lcRun.run.Alerts.Clock = clock
 	sweepChildAlertsAndWait(t, c)
 	l12Want(t, "parent's queued alerts", l12Rows(t, c, "SELECT m.relay_from FROM turns t JOIN messages m ON m.turn_id=t.id WHERE t.conversation_id='cp' AND t.status='queued' AND m.role='user'"), "kid")
-	if clock.retries != 0 || out.count != 0 || c.deny.Calls() != 0 {
-		t.Fatalf("retries=%d, calls to other external ports=%d, denials=%d", clock.retries, out.count, c.deny.Calls())
+	if clock.retries != 0 || out.count.Load() != 0 || c.deny.Calls() != 0 {
+		t.Fatalf("retries=%d, calls to other external ports=%d, denials=%d", clock.retries, out.count.Load(), c.deny.Calls())
 	}
 }
 
