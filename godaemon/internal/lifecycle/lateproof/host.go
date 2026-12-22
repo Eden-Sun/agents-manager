@@ -114,7 +114,7 @@ func (h *AppHost) Evidence(ctx context.Context, kind string, proof delivery.Proo
 		}
 		return delivery.EchoRowHits(kind, strings.Join(lines, "\n"), text), nil
 	case delivery.ProofTranscript:
-		return delivery.LogHitsSince(ctx, h.d.Files, proof.Format, proof.Path, offset, text)
+		return delivery.ProofHits(ctx, h.d.Files, proof, offset, text)
 	case delivery.ProofUnverified:
 		return 0, nil
 	}

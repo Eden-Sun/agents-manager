@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/agy"
@@ -57,6 +59,14 @@ func LogHitsSince(ctx context.Context, files ports.LocalFS, format LogFormat, pa
 		}
 	}
 	return hits, nil
+}
+
+func ProofHits(ctx context.Context, files ports.LocalFS, proof Proof, offset uint64, text string) (int, error) {
+	hits, err := LogHitsSince(ctx, files, proof.Format, proof.Path, offset, text)
+	if proof.AbsentAtBaseline && errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	return hits, err
 }
 
 type SessionMatch int

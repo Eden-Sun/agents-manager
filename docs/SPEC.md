@@ -1361,6 +1361,7 @@ label = "foo"
 （當場套用 slash、codex 選單、`/login`、`POST /bots/:id/text` 併送），就把 `runs.pane_typed` 設為 1；寫不進去就不打。herdr `agent.prompt` 在這種
 pane 上回過 ok 卻沒送進去（wits-c1-op-xh 14:24、15:33，第二次距 slash 兩分鐘）。之後這個 run 的 prompt
 一律改成打字進 pane，`agent.get` 查不到 `agent_session` 綁定的 agent 也走這條（`lifecycle/delivery.rs`）。
+claude harness 不論新開或 resume 一律打字（#2790）：新開、本機、transcript 檔尚未建立時以 offset 0 的 transcript 為證據，啟動 60 秒內的 run 最多等輸入框 10 秒。
 
 **證據在打字之前就決定**。畫面上 TUI 畫出來的文字不能拿來重建 prompt（軟折行與使用者按的換行在畫面上一樣、
 行尾空白看不見、tab／emoji／組合字元／ZWJ 的寬度不可靠），所以不做任何還原。無損證據有三種：

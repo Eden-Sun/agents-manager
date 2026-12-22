@@ -61,6 +61,8 @@ type Proof struct {
 	Format    LogFormat
 	Path      string
 	SessionID string
+
+	AbsentAtBaseline bool
 }
 
 type Submit int

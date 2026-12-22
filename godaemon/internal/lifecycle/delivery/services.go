@@ -82,4 +82,6 @@ const (
 	composerReadLines   = DeliverScanLines
 	unreadableRetryWait = 1600 * time.Millisecond
 	unreadablePoll      = 200 * time.Millisecond
+	youngRunAge         = 60 * time.Second
+	youngRunReadyWait   = 10 * time.Second
 )

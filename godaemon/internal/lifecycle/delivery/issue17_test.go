@@ -264,7 +264,7 @@ func TestAnAgentWithoutASessionBindingIsTypedIntoNotPrompted(t *testing.T) {
 }
 
 func TestAnAgentWithASessionBindingStillGoesThroughAgentPrompt(t *testing.T) {
-	lp := wide("claude")
+	lp := wide("grok")
 	lp.bound = true
 	r := newRig(t, lp)
 	r.host.typed = false

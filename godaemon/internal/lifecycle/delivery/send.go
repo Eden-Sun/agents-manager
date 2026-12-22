@@ -2,7 +2,9 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"strings"
 	"time"
@@ -112,7 +114,7 @@ func (s Services) Evidence(ctx context.Context, kind string, proof Proof, offset
 		}
 		return EchoRowHits(kind, strings.Join(lines, "\n"), text), nil
 	case ProofTranscript:
-		return LogHitsSince(ctx, s.Files, proof.Format, proof.Path, offset, text)
+		return ProofHits(ctx, s.Files, proof, offset, text)
 	case ProofUnverified:
 	}
 	return 0, nil
@@ -361,7 +363,13 @@ func (s Services) PrepareDelivery(ctx context.Context, p Typist, run db.Run, bot
 	}
 	var offset uint64
 	if plan.Proof.Kind == ProofTranscript {
-		if offset, err = TranscriptLen(ctx, s.Files, plan.Proof.Path); err != nil {
+		offset, err = TranscriptLen(ctx, s.Files, plan.Proof.Path)
+		switch {
+		case err == nil:
+			plan.Proof.AbsentAtBaseline = false
+		case plan.Proof.AbsentAtBaseline && errors.Is(err, fs.ErrNotExist):
+			offset = 0
+		default:
 			slog.Warn("evidence file unreadable before typing", "run", run.ID, "path", plan.Proof.Path, "error", err)
 			return Ready{}, notAttempted("transcript_unreadable")
 		}

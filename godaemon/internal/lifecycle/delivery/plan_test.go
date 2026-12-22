@@ -197,8 +197,10 @@ func TestPlanDeliveryUsesAgentPromptOnlyWhenNothingForcesTyping(t *testing.T) {
 	h := &fakeHost{hostLocal: true}
 	s := newPlanServices(h)
 	pane := &fakePane{bound: true, screens: []string{claudeEmpty}}
-	plan, d := s.PlanDelivery(ctx, pane, runWithPane(), db.Bot{Kind: "claude"}, "hi", false, false)
+	plan, d := s.PlanDelivery(ctx, pane, runWithPane(), db.Bot{Kind: "grok"}, "hi", false, false)
 	eq(t, d == nil && plan.Kind == PlanAgentPrompt && plan.Target == "%1", true, "agent prompt")
+	plan, d = s.PlanDelivery(ctx, pane, runWithPane(), db.Bot{Kind: "claude"}, "hi", false, false)
+	eq(t, d == nil && plan.Kind == PlanType, true, "fresh claude is typed")
 
 	h.typed = true
 	plan, _ = s.PlanDelivery(ctx, pane, runWithPane(), db.Bot{Kind: "claude"}, "hi", false, false)

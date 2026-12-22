@@ -9,6 +9,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/kinds"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/tuiprompts"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/rstime"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/transcriptread"
 )
 
@@ -128,10 +129,10 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		}
 		marked = v
 	}
-	resumedClaude := kinds.Harness(bot.Kind) == "claude" && (run.ResumeSessionID != nil || run.ResumeOutcome != nil)
+	claude := kinds.Harness(bot.Kind) == "claude"
 	guardedCodexPaste := bot.Kind == "codex" && (strings.ContainsAny(text, "$@") || strings.HasPrefix(text, "/"))
 	timedSubmit := submitGap(bot.Kind) > 0
-	if !(forcePane || marked || resumedClaude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) {
+	if !(forcePane || marked || claude || guardedCodexPaste || timedSubmit || !p.AgentSessionBound(ctx, target)) {
 		return Plan{Kind: PlanAgentPrompt, Target: target}, nil
 	}
 	hostIsLocal, err := s.Host.ProjectHostIsLocal(ctx, bot.ProjectID)
@@ -168,6 +169,7 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		CodexLog:       codexLog,
 		WaitedForLog:   waitedForLog,
 		PaneCols:       paneCols,
+		FreshRun:       claude && run.ResumeSessionID == nil && run.ResumeOutcome == nil,
 	}, text)
 	if refused != nil {
 		return Plan{}, refused
@@ -182,8 +184,12 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 	}
 	ready := s.ComposerReady(ctx, run, bot.Kind, screen)
 	if isUnreadable(ready) {
+		budget := unreadableRetryWait
+		if claude && s.youngRun(run) {
+			budget = youngRunReadyWait
+		}
 		start := s.Clock.MonoNow()
-		for s.Clock.Since(start) < unreadableRetryWait {
+		for s.Clock.Since(start) < budget && !(claude && claudeDialogShown(screen)) {
 			if s.Clock.Sleep(ctx, unreadablePoll) != nil {
 				break
 			}
@@ -202,4 +208,18 @@ func (s Services) PlanDelivery(ctx context.Context, p Pane, run db.Run, bot db.B
 		return Plan{}, ready
 	}
 	return Plan{Kind: PlanType, Pane: target, Proof: proof, Submit: SubmitEnter}, nil
+}
+
+func (s Services) youngRun(run db.Run) bool {
+	started, ok := rstime.ParseRFC3339(run.StartedAt)
+	return ok && s.Clock.Now().Sub(started.Instant) < youngRunAge
+}
+
+func claudeDialogShown(screen string) bool {
+	if tuiprompts.StuckAtLogin(screen) || tuiprompts.IsClaudeStartupDialog(screen) || tuiprompts.IsAutoModeOffer(screen) ||
+		tuiprompts.IsSwitchModelDialog(screen) || ClaudeOpenChoiceMenu(screen) {
+		return true
+	}
+	_, rm := tuiprompts.DangerousRmPrompt(screen)
+	return rm
 }
