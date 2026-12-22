@@ -2,6 +2,7 @@ package turbostate
 
 import (
 	"context"
+	"log/slog"
 	"sync/atomic"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -45,7 +46,8 @@ func ResolveLaunch(ctx context.Context, q db.CoreConn, bot db.Bot) (turbo.Decisi
 		return d, nil
 	}
 	if in.DefaultEffort, err = src.DefaultEffort(ctx, bot); err != nil {
-		return turbo.Decision{}, err
+		slog.Warn("turbo: no default effort; starting on the configured model for this run", "bot", bot.ID, "error", err)
+		return turbo.Decision{Reason: turbo.ReasonEffort}, nil
 	}
 	return turbo.Decide(cfg, in), nil
 }
@@ -65,6 +67,7 @@ func Apply(bot db.Bot, d turbo.Decision) db.Bot {
 func input(ctx context.Context, q db.CoreConn, bot db.Bot) (config.TurboCfg, turbo.Input, error) {
 	in := turbo.Input{
 		Kind:     bot.Kind,
+		Model:    bot.Model,
 		Child:    bot.ParentBotID != nil || bot.ManagedBy == "child",
 		Identity: bot.Identity,
 		Effort:   bot.Effort,

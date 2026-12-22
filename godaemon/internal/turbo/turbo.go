@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
 const (
@@ -19,10 +20,13 @@ const (
 	ReasonSupervisor = "supervisor"
 	ReasonChild      = "child"
 	ReasonIdentity   = "identity"
+	ReasonAlready    = "already"
+	ReasonEffort     = "effort"
 )
 
 type Input struct {
 	Kind          string
+	Model         *string
 	Supervisor    bool
 	Child         bool
 	Identity      *string
@@ -68,8 +72,18 @@ func Decide(cfg config.TurboCfg, in Input) Decision {
 		return Decision{Reason: ReasonChild}
 	case slices.Contains(cfg.SkipIdentities, IdentityName(in.Identity)):
 		return Decision{Reason: ReasonIdentity}
+	case alreadyOn(in.Model):
+		return Decision{Reason: ReasonAlready}
 	}
 	return Decision{Applies: true, Model: Model, Effort: effort(in)}
+}
+
+func alreadyOn(model *string) bool {
+	if model == nil {
+		return false
+	}
+	alias, ok := runaux.ClaudeAliasOf(*model)
+	return ok && alias == Model
 }
 
 func effort(in Input) *string {

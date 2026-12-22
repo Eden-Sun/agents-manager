@@ -2,6 +2,7 @@ package runtimeoverlay
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
@@ -167,6 +168,30 @@ func TestPolicyRevMarksATurboLaunchWithASuffix(t *testing.T) {
 	} {
 		if got, err := PolicyRevOf(eff, c.decision); err != nil || got != c.want {
 			t.Errorf("PolicyRevOf(%+v) = %q, %v; want %q", c.decision, got, err, c.want)
+		}
+	}
+}
+
+func TestTurboLeavesTheLaunchAloneWhenItCannotOrNeedNotSwitch(t *testing.T) {
+	cfg := &config.TurboCfg{}
+	store := turboStore(t, cfg)
+	turbostate.Configure(turbostate.Source{
+		Config:        func() (config.TurboCfg, error) { return *cfg, nil },
+		DefaultEffort: func(context.Context, db.Bot) (string, error) { return "", errors.New("unreadable") },
+	})
+	if err := store.Write(context.Background(), func(q db.CoreConn) error {
+		_, err := q.ExecContext(context.Background(), "INSERT INTO bots (id, project_id, name, kind, model, hook_token, created_at) VALUES ('fab','p','fab','claude','claude-fable-5-2','t10','t')")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for id, reason := range map[string]string{"auto": turbo.ReasonEffort, "fab": turbo.ReasonAlready} {
+		cfg.Enabled = false
+		before, off := overlayOf(t, store, id)
+		cfg.Enabled = true
+		after, on := overlayOf(t, store, id)
+		if after.Turbo.Applies || after.Turbo.Reason != reason || on != off || text(after.Model) != text(before.Model) || after.Effort != nil {
+			t.Errorf("%s: %+v rev %s, want reason %q and the launch of turbo off (rev %s)", id, after, on, reason, off)
 		}
 	}
 }
