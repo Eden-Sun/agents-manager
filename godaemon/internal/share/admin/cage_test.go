@@ -90,7 +90,10 @@ func has(xs []string, x string) bool { return contains(xs, x) }
 
 func TestTheSettingsAreAWhitelistOfTheFolderAndTheOutbox(t *testing.T) {
 	env := map[string]any{"CLAUDE_CONFIG_DIR": "/home/u/.claude-cc1/", "AM_OUTBOX": "/data/outbox/B1"}
-	settings := CageSettings(map[string]any{"skipDangerousModePermissionPrompt": true}, "/srv/support", env)
+	settings := CageSettings(map[string]any{"skipDangerousModePermissionPrompt": true, "disableClaudeAiConnectors": false}, "/srv/support", env)
+	if settings["disableClaudeAiConnectors"] != true {
+		t.Fatal("a caged bot never gets the owner's claude.ai connectors")
+	}
 	p := settings["permissions"].(map[string]any)
 	allow := strs(p["allow"])
 	want := []string{"Read(//srv/support/**)", "Edit(//srv/support/**)", "WebSearch", "Read(//data/outbox/B1/**)", "Edit(//data/outbox/B1/**)"}

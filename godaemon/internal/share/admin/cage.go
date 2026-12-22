@@ -157,6 +157,7 @@ func CageSettings(settings any, workspace string, env map[string]any) map[string
 	}
 	m["remoteControlAtStartup"] = false
 	m["enableAllProjectMcpServers"] = false
+	m["disableClaudeAiConnectors"] = true
 	delete(m, "skipDangerousModePermissionPrompt")
 	return m
 }
