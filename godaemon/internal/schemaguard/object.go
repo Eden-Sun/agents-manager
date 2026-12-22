@@ -50,14 +50,15 @@ func ReadObjects(ctx context.Context, db *sql.DB) ([]Object, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	columns, err := allTableColumns(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Object, 0, len(found))
 	for _, r := range found {
 		var defs []ColDef
 		if r.kind == "table" {
-			defs, err = tableColumns(ctx, db, r.name)
-			if err != nil {
-				return nil, err
-			}
+			defs = columns[r.name]
 		}
 		cols := make([]string, 0, len(defs))
 		for _, c := range defs {
@@ -68,24 +69,28 @@ func ReadObjects(ctx context.Context, db *sql.DB) ([]Object, error) {
 	return out, nil
 }
 
-func tableColumns(ctx context.Context, db *sql.DB, table string) ([]ColDef, error) {
+func allTableColumns(ctx context.Context, db *sql.DB) (map[string][]ColDef, error) {
 	rows, err := db.QueryContext(ctx,
-		`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?) ORDER BY cid`, table)
+		`SELECT m.name, c.name, c.type, c."notnull", c.dflt_value, c.pk
+		   FROM sqlite_master m JOIN pragma_table_info(m.name) c
+		  WHERE m.type = 'table' AND m.sql IS NOT NULL AND substr(m.name, 1, 7) != 'sqlite_'
+		  ORDER BY m.name, c.cid`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var defs []ColDef
+	out := map[string][]ColDef{}
 	for rows.Next() {
+		var table string
 		var c ColDef
 		var typ sql.NullString
-		if err := rows.Scan(&c.Name, &typ, &c.NotNull, &c.Default, &c.PK); err != nil {
+		if err := rows.Scan(&table, &c.Name, &typ, &c.NotNull, &c.Default, &c.PK); err != nil {
 			return nil, err
 		}
 		c.Type = typ.String
-		defs = append(defs, c)
+		out[table] = append(out[table], c)
 	}
-	return defs, rows.Err()
+	return out, rows.Err()
 }
 
 func NormalizeSQL(sql string) string {
