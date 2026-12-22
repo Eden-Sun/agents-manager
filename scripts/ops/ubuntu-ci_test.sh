@@ -1003,9 +1003,25 @@ echo ops > "$FIX/meet.web"; echo web > "$FIX/meet.ops"; : > "$FIX/slow.ops"
 equals "兩條 lane：ops 還在跑時 web 就開始" "$(run)" "0"
 equals "web 與 ops 重疊那輪全綠" "$(json_get state)" "success"
 equals "web 先結束，log 仍是固定順序" "$(log_order)" "$ORDER"
-equals "慢的是 ops 時 go 也等它" "$(go_last)" "last"
 equals "go 的 secs 照記" "$(json_get parts.go | grep -c '^[0-9][0-9]*$')" "1"
 equals "慢的 ops 自己算秒數" "$([ "$(json_get parts.ops)" -ge 1 ] && echo timed)" "timed"
+teardown
+
+setup
+echo go > "$FIX/meet.ops"; echo ops > "$FIX/meet.go"
+equals "ops 還在跑時 go 就開始" "$(run)" "0"
+equals "go 等 web 結束才開始" "$([ "$(line_of "start go")" -gt "$(line_of "end web")" ] && echo after)" "after"
+equals "go 與 ops 重疊，log 仍是固定順序" "$(log_order)" "$ORDER"
+equals "go 與 ops 重疊那輪沒有殘留 pending" "$(pending)" ""
+empty "go 重疊時 pending 一樣先寫" "$FIX/no-pending"
+teardown
+
+setup
+echo go > "$FIX/meet.ops"; echo ops > "$FIX/meet.go"; echo 1 > "$FIX/rc.go"
+run >/dev/null
+equals "重疊的 go 紅：失敗" "$(json_get state):$(json_get rc)" "failure:1"
+check "重疊的 go 紅：只點名 go" "紅：go（" "$FIX/gh.log"
+equals "重疊的 go 紅：只有 go 留 pending" "$(pending)" "go,"
 teardown
 
 setup
@@ -1082,10 +1098,20 @@ done
 setup
 : > "$FIX/hang.go"
 start_ci 1
+for _ in $(seq 1 100); do [ "$(pending)" = "go," ] && break; sleep 0.1; done
 interrupt_ci TERM
 equals "TERM 中斷 go 段" "$CI_RC" "143"
 equals "go 段中斷後沒有殘留子行程" "$(alive)" "0"
 equals "只有 go 留 pending" "$(pending)" "go,"
+teardown
+
+setup
+: > "$FIX/hang.ops"; : > "$FIX/hang.go"
+start_ci 2
+interrupt_ci TERM
+equals "TERM 中斷重疊的 ops 與 go" "$CI_RC" "143"
+equals "重疊的 ops 與 go 中斷後沒有殘留子行程" "$(alive)" "0"
+equals "重疊中斷後 pending 全留著" "$(pending)" "go,ob,ops,web,"
 teardown
 
 new_baseline

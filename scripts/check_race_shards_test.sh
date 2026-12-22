@@ -46,7 +46,7 @@ export FAKE_FAIL_NAME=""
 rm -f "$tmp/calls.log"
 run_check
 [ "$rc" = 0 ] || { bad "全綠情境 rc 要 0，實際 ${rc}"; cat "$tmp/out.log" >&2; }
-others_line="$(grep '^test -race -count=1 -timeout 20m github' "$tmp/calls.log" || true)"
+others_line="$(grep '^test -race -count=1 -timeout 20m \(-p=16 \)\{0,1\}github' "$tmp/calls.log" || true)"
 case "$others_line" in
     *internal/a*internal/b*) ;;
     *) bad "其餘套件那行要含 internal/a 與 internal/b：${others_line}" ;;
@@ -55,7 +55,7 @@ case "$others_line" in
     *cmd/agents-managerd-go*) bad "其餘套件那行不可含 cmd/agents-managerd-go：${others_line}" ;;
 esac
 shard_lines="$(grep -- '-run ' "$tmp/calls.log" || true)"
-[ "$(printf '%s\n' "$shard_lines" | grep -c .)" = 4 ] || bad "shard 應有 4 行，實際：${shard_lines}"
+[ "$(printf '%s\n' "$shard_lines" | grep -c .)" = 5 ] || bad "shard 應有 5 行，實際：${shard_lines}"
 printf '%s\n' "$shard_lines" | grep -v -- '-timeout 20m' && bad "每片都要 -timeout 20m"
 extract_names() {
     awk '{ i = index($0, "-run ^("); if (i == 0) next; s = substr($0, i + 7); j = index(s, ")$"); print substr(s, 1, j - 1) }' | tr '|' '\n'
@@ -65,13 +65,13 @@ want_names="$(LC_ALL=C sort "$tmp/list.txt")"
 [ "$all_names" = "$want_names" ] || bad "shard 併集要等於完整清單（含 Fuzz／Example），want：${want_names} got：${all_names}"
 dup="$(printf '%s\n' "$shard_lines" | extract_names | sort | uniq -d)"
 [ -z "$dup" ] || bad "shard 不可重複：${dup}"
-grep -q '分 4 片（共 8 項）' "$tmp/out.log" || bad "輸出要印總項數 8，實際：$(grep '分 4 片' "$tmp/out.log" || true)"
+grep -q '分 5 片（共 8 項）' "$tmp/out.log" || bad "輸出要印總項數 8，實際：$(grep '分 5 片' "$tmp/out.log" || true)"
 
 rm -f "$tmp/calls.log"
 export FAKE_FAIL_NAME="TestGamma"
 run_check
 [ "$rc" != 0 ] || bad "任一片紅時整支 check.sh 要非零"
-grep -q 'go: cmd/agents-managerd-go shard [0-9]/4 輸出' "$tmp/out.log" || bad "失敗片輸出要整段印出並有 shard 標題"
+grep -q 'go: cmd/agents-managerd-go shard [0-9]/5 輸出' "$tmp/out.log" || bad "失敗片輸出要整段印出並有 shard 標題"
 grep -q 'ran: test -race' "$tmp/out.log" || bad "失敗片的完整輸出要出現"
 grep -q 'go test -race 失敗' "$tmp/out.log" || bad "失敗摘要要點名 shard"
 grep -q '逾時：go test -timeout 20m' "$tmp/out.log" || bad "逾時要印 shard 與 20m 上限"
@@ -92,6 +92,8 @@ grep -q 'go test -list' "$tmp/out.log" || bad "list 失敗要說明"
 rm "$tmp/fail_list"
 . "$ROOT/scripts/race-shards.sh"
 [ -s "$RACE_WEIGHTS_FILE" ] || bad "checked-in 的權重檔不存在或是空的：$RACE_WEIGHTS_FILE"
+[ -z "$(AM_TEST_RACE_CORES=4 race_pkg_flags)" ] || bad "小機器不可提高同時跑的套件數"
+[ "$(AM_TEST_RACE_CORES=16 race_pkg_flags)" = "-p=16" ] || bad "16 核以上要同時跑 16 個套件"
 mod=github.com/x/godaemon
 printf '%s\n' "$mod/internal/a" "$mod/internal/slow" "$mod/internal/b" "$mod/internal/slower" >"$tmp/pkgs"
 LC_ALL=C sort "$tmp/list.txt" >"$tmp/sorted"
@@ -143,7 +145,7 @@ rc=0
     run_go_race_tests ./...
 ) >"$tmp/out.log" 2>&1 || rc=$?
 [ "$rc" = 0 ] || { bad "套件排序壞掉時照原順序跑，rc=${rc}"; cat "$tmp/out.log" >&2; }
-grep '^test -race -count=1 -timeout 20m github' "$tmp/calls.log" | grep -q 'internal/a .*internal/b$' || bad "套件排序壞掉時每個套件仍要跑到"
+grep '^test -race -count=1 -timeout 20m \(-p=16 \)\{0,1\}github' "$tmp/calls.log" | grep -q 'internal/a .*internal/b$' || bad "套件排序壞掉時每個套件仍要跑到"
 
 if [ "$fail" = 0 ]; then echo "check_race_shards_test: ok"; fi
 exit "$fail"

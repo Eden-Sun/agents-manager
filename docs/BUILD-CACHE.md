@@ -53,7 +53,7 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 
 ### `-race` 的分片與順序
 
-`scripts/race-shards.sh` 把 `cmd/agents-managerd-go` 分成 4 片，和「其餘套件」那一個 `go test` 同時跑。`scripts/race-weights.tsv` 是實測秒數（`pkg <秒> <套件相對路徑>`、`test <秒> <測試名>`）：4 片用「秒數長的先放進目前最空的那片」分配，沒列到的測試算 0.2 秒；其餘套件照秒數由慢到快傳給 `go test -p`（它照引數順序開跑），沒列到的排在後面、維持原順序。權重檔過期、空白或不存在只會讓分配變差，不會漏測：4 片併集必須剛好等於 `go test -list`，否則直接失敗。只列套件約 15 秒以上、測試約 1 秒以上的；明顯失衡時照最新的 `ubuntu-ci` 完整 log 更新。
+`scripts/race-shards.sh` 把 `cmd/agents-managerd-go` 分成 5 片，和「其餘套件」那一個 `go test` 同時跑；16 核以上的機器，其餘套件以 `-p=16` 同時跑 16 個（測試多半在等待，沙箱預設的 12 個用不滿 CPU）。`scripts/race-weights.tsv` 是實測秒數（`pkg <秒> <套件相對路徑>`、`test <秒> <測試名>`）：5 片用「秒數長的先放進目前最空的那片」分配，沒列到的測試算 0.2 秒；其餘套件照秒數由慢到快傳給 `go test -p`（它照引數順序開跑），沒列到的排在後面、維持原順序。權重檔過期、空白或不存在只會讓分配變差，不會漏測：5 片併集必須剛好等於 `go test -list`，否則直接失敗。只列套件約 15 秒以上、測試約 1 秒以上的；明顯失衡時照最新的 `ubuntu-ci` 完整 log 更新。
 
 ### `-race` 不檢查 SQLite 函式庫
 

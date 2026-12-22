@@ -443,25 +443,37 @@ if [ "${docs_only}" = 0 ]; then
 rm -rf -- "${CI_ROOT}"/lanes.*
 ops_lane=""
 rest_lane=""
+go_lane=""
 for part in ${run_parts}; do
     case "${part}" in
         ops) ops_lane="${part}" ;;
         ob|web) rest_lane="${rest_lane}${rest_lane:+ }${part}" ;;
+        go) go_lane="${part}" ;;
     esac
 done
 overlapped=""
-if [ -n "${ops_lane}" ] && [ -n "${rest_lane}" ]; then
+if [ -n "${ops_lane}" ] && [ -n "${rest_lane}${go_lane}" ]; then
     overlapped="${ops_lane} ${rest_lane}"
     lane_dir="$(mktemp -d "${CI_ROOT}/lanes.XXXXXX")"
     for part in ${overlapped}; do write_sha_file "${CI_ROOT}/part-pending/${part}" "${sha}"; done
     run_lane ${ops_lane} 9>&- &
     ops_pid=$!
-    run_lane ${rest_lane} 9>&- &
-    rest_pid=$!
     ops_wait=0
     rest_wait=0
+    go_wait=0
+    if [ -n "${rest_lane}" ]; then
+        run_lane ${rest_lane} 9>&- &
+        rest_pid=$!
+        wait "${rest_pid}" || rest_wait=$?
+    fi
+    if [ -n "${go_lane}" ]; then
+        yield_to_deploy "${lane_dir}/go.log"
+        write_sha_file "${CI_ROOT}/part-pending/go" "${sha}"
+        run_lane go 9>&- &
+        go_pid=$!
+        overlapped="${overlapped} go"
+    fi
     wait "${ops_pid}" || ops_wait=$?
-    wait "${rest_pid}" || rest_wait=$?
 fi
 for part in ${PARTS}; do
     if ! in_run_parts "${part}"; then
@@ -475,9 +487,10 @@ for part in ${PARTS}; do
     prc=0
     case " ${overlapped} " in
         *" ${part} "*)
+            if [ "${part}" = go ]; then wait "${go_pid}" || go_wait=$?; fi
             flush_lane_log "${part}"
             if ! read -r prc part_secs 2>/dev/null < "${lane_dir}/${part}.result"; then
-                if [ "${part}" = ops ]; then prc="${ops_wait}"; else prc="${rest_wait}"; fi
+                case "${part}" in ops) prc="${ops_wait}" ;; go) prc="${go_wait}" ;; *) prc="${rest_wait}" ;; esac
                 [ "${prc}" != 0 ] || prc=1
                 part_secs=0
             fi ;;

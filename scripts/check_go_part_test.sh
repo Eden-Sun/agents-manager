@@ -37,8 +37,8 @@ if ! grep -q '^go list ./cmd/agents-managerd-go/' "$tmp/calls.log" || ! grep -q 
     echo "FAIL: 全量時應先列套件與測試清單再分片" >&2
     fail=1
 fi
-if [ "$(grep -c -- '-run ' "$tmp/calls.log")" != 4 ]; then
-    echo "FAIL: 全量時 cmd/agents-managerd-go 應跑 4 片，實際 calls：$(grep -- '-run ' "$tmp/calls.log")" >&2
+if [ "$(grep -c -- '-run ' "$tmp/calls.log")" != 5 ]; then
+    echo "FAIL: 全量時 cmd/agents-managerd-go 應跑 5 片，實際 calls：$(grep -- '-run ' "$tmp/calls.log")" >&2
     fail=1
 fi
 others_line="$(grep '^go test -race' "$tmp/calls.log" | grep -v -- '-run ' || true)"
@@ -169,7 +169,7 @@ for files in "godaemon/go.mod" "godaemon/go.sum" "godaemon/internal/golden/testd
     restore_fakes
     rm -f "$tmp/calls.log"
     run_check go strict "$files"
-    if [ "$rc" != 0 ] || [ "$(grep -c -- "-run " "$tmp/calls.log")" != 4 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
+    if [ "$rc" != 0 ] || [ "$(grep -c -- "-run " "$tmp/calls.log")" != 5 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
         printf 'FAIL: %s 應退回全量 ./...，got=%s rc=%s\n' "$files" "$(go_test_line)" "$rc" >&2
         cat "$tmp/out.log" >&2
         fail=1
@@ -188,8 +188,8 @@ fi
 restore_fakes
 rm -f "$tmp/calls.log"
 run_check go
-if [ "$(grep -c -- "-run " "$tmp/calls.log")" != 4 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
-    echo "FAIL: 不帶檔案（全量／CI）應分 4 片跑 cmd/agents-managerd-go，其餘套件不可含它" >&2
+if [ "$(grep -c -- "-run " "$tmp/calls.log")" != 5 ] || grep "^go test -race" "$tmp/calls.log" | grep -v -- "-run " | grep -q "/cmd/agents-managerd-go"; then
+    echo "FAIL: 不帶檔案（全量／CI）應分 5 片跑 cmd/agents-managerd-go，其餘套件不可含它" >&2
     fail=1
 fi
 

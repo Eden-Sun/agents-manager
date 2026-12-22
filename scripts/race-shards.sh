@@ -4,6 +4,13 @@ RACE_GOFLAGS="'-gcflags=modernc.org/...=-race=false -d=checkptr=0' -gcflags=mode
 
 RACE_WEIGHTS_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/race-weights.tsv"
 RACE_DEFAULT_TEST_WEIGHT=0.2
+RACE_CMD_SHARDS=5
+RACE_PKG_JOBS=16
+
+race_pkg_flags() {
+    local cores="${AM_TEST_RACE_CORES:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}"
+    if [ "$cores" -ge "$RACE_PKG_JOBS" ]; then echo "-p=$RACE_PKG_JOBS"; fi
+}
 
 race_shard_names() {
     awk -v file="$RACE_WEIGHTS_FILE" -v dflt="$RACE_DEFAULT_TEST_WEIGHT" '
@@ -74,12 +81,12 @@ run_go_race_tests() {
     total="$(wc -l <"$sorted" | tr -d ' ')"
     local -a sels=()
     : >"$tmpdir/union"
-    for s in 0 1 2 3; do
-        sels[$s]="$(race_shard_names "$sorted" "$s" 4)"
+    for ((s = 0; s < RACE_CMD_SHARDS; s++)); do
+        sels[$s]="$(race_shard_names "$sorted" "$s" "$RACE_CMD_SHARDS")"
         if [ -n "${sels[$s]}" ]; then printf '%s\n' "${sels[$s]}" >>"$tmpdir/union"; fi
     done
     if ! LC_ALL=C sort "$tmpdir/union" | cmp -s - "$sorted" || [ -n "$(LC_ALL=C sort "$tmpdir/union" | uniq -d)" ]; then
-        echo "go: cmd/agents-managerd-go 的 4 片合起來不等於 go test -list 的清單（有漏或重複），拒絕放行" >&2
+        echo "go: cmd/agents-managerd-go 的 ${RACE_CMD_SHARDS} 片合起來不等於 go test -list 的清單（有漏或重複），拒絕放行" >&2
         /bin/rm -rf "$tmpdir"
         return 1
     fi
@@ -93,21 +100,21 @@ run_go_race_tests() {
             echo "go: 套件排序失敗，照原順序跑" >&2
         fi
     fi
-    race_step "go: go test -race -count=1 -timeout 20m：cmd/agents-managerd-go 分 4 片（共 ${total} 項）與其餘套件並行"
+    race_step "go: go test -race -count=1 -timeout 20m：cmd/agents-managerd-go 分 ${RACE_CMD_SHARDS} 片（共 ${total} 項）與其餘套件並行"
     if [ "${#others[@]}" -gt 0 ]; then
         logs+=("$tmpdir/others.log")
         labels+=("其餘套件")
-        (gorun go test -race -count=1 -timeout 20m "${others[@]}") >"$tmpdir/others.log" 2>&1 &
+        (gorun go test -race -count=1 -timeout 20m $(race_pkg_flags) "${others[@]}") >"$tmpdir/others.log" 2>&1 &
         pids+=("$!")
     fi
-    for s in 0 1 2 3; do
+    for ((s = 0; s < RACE_CMD_SHARDS; s++)); do
         sel="${sels[$s]}"
         count="$(printf '%s\n' "$sel" | grep -c . || true)"
-        race_step "go: cmd/agents-managerd-go shard ${s}/4：${count} 項"
+        race_step "go: cmd/agents-managerd-go shard ${s}/${RACE_CMD_SHARDS}：${count} 項"
         if [ "$count" = 0 ]; then continue; fi
         pattern="$(printf '%s\n' "$sel" | paste -sd '|' -)"
         logs+=("$tmpdir/shard${s}.log")
-        labels+=("cmd/agents-managerd-go shard ${s}/4")
+        labels+=("cmd/agents-managerd-go shard ${s}/${RACE_CMD_SHARDS}")
         (gorun go test -race -count=1 -timeout 20m -run "^(${pattern})$" ./cmd/agents-managerd-go/) >"$tmpdir/shard${s}.log" 2>&1 &
         pids+=("$!")
     done
