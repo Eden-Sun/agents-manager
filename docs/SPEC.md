@@ -3858,7 +3858,7 @@ child 把長工作（遠端 cargo）丟到背景就結束回合：agent 真的 i
 - 認定條件（`tuiprompts.ParseUsageLimitMenu`）：標題 `What do you want to do?`、兩個以上從 1 連號的選項、恰好一個游標、每一項都是認得的字串、選單後面只能有說明列與 `Esc to cancel`／`Enter to confirm` 列。引用、捲上去的舊選單、底下有輸入列或回覆、認不得的選項、游標在別項：什麼都不按，永遠不移動游標。
 - 字串取自 claude 2.1.355 的執行檔，**不是實機畫面**；版面（標題、編號、頁尾、縮排）未經實測，認不出來時行為是不按。fixture 是 `tuiprompts/testdata/claude-2.1.355-limit-menu-from-binary.txt`。選項順序受 CLI 的旗標控制，游標不一定預設在這一項。
 
-**套用與收斂**（`runners/turboapply`）：只處理本模式造成的差異——run 的 `policy_rev` 是否帶 `.turbo`，與現在的決定是否一致。其他設定漂移不重啟；模式關閉且沒有帶 `.turbo` 的 run 時什麼都不做，部署不會重啟任何 bot。
+**套用與收斂**（`runners/turboapply`）：只處理本模式造成的差異——run 的 `policy_rev` 是否帶 `.turbo`，與現在的決定是否一致。自己的模型已是 Fable 的 bot 永不因本模式重啟，模式開著時回報 `switched`。沒有 `policy_rev` 的 run（adopt 來的）只在模式套用且 `runtime_model` 不是 Fable 時重啟，模式關閉時不動。原模型的預設 effort 解析不出來時不重啟，維持 `waiting` 並退避重試。其他設定漂移不重啟；模式關閉且沒有帶 `.turbo` 的 run 時什麼都不做，部署不會重啟任何 bot。
 - 時機：切換開關（10 秒 debounce）、daemon 啟動、回合結束、主機變更、每 60 秒。狀態只存在 run 上，daemon 中途重啟後照常算出剩下的部分。
 - 只重啟 `idle` 的執行中 bot，走 `RestartBotWithHostFence`（`ExpectedRestartRun`、`ResumeRequired`、`RequireIdle`、`RefuseBackgroundJobs`），停之前在 bot 鎖內重讀輸入框（`RequireEmptyComposer`）：有對話框、草稿或讀不到就不停。停著的 bot 不啟動；不用即時 `/model`。每台主機同時最多 2 顆。
 - 忙碌被拒下一輪再試；重啟失敗指數退避（1 分鐘起、上限 30 分鐘）；重啟成功但啟動方式沒變，三次後放棄到下次切換。被失敗的重啟留在 `exited` 的 bot 會再啟動（只記在記憶體，daemon 重啟後不補）。

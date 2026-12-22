@@ -22,6 +22,7 @@ type world struct {
 	hosts     map[string]string
 	fail      map[string]error
 	leaveDown map[string]bool
+	noEffort  map[string]bool
 	restarts  []string
 	starts    []string
 	queued    []func()
@@ -30,7 +31,7 @@ type world struct {
 
 func newWorld(bots ...string) *world {
 	w := &world{now: time.Unix(1000, 0), bots: map[string]db.Bot{}, runs: map[string]db.Run{}, excluded: map[string]bool{},
-		offline: map[string]bool{}, hosts: map[string]string{}, fail: map[string]error{}, leaveDown: map[string]bool{}}
+		offline: map[string]bool{}, hosts: map[string]string{}, fail: map[string]error{}, leaveDown: map[string]bool{}, noEffort: map[string]bool{}}
 	for _, id := range bots {
 		w.bot(id, "idle")
 	}
@@ -83,7 +84,16 @@ func (w *world) applier(t *testing.T) *Applier {
 			if w.excluded[bot.ID] {
 				return turbo.Decision{Reason: "child"}, nil
 			}
+			if bot.Model != nil && IsTurboModel(*bot.Model) {
+				return turbo.Decision{Reason: turbo.ReasonAlready}, nil
+			}
 			return turbo.Decision{Applies: true, Model: turbo.Model}, nil
+		},
+		Launch: func(_ context.Context, bot db.Bot) (turbo.Decision, error) {
+			if w.on && w.noEffort[bot.ID] {
+				return turbo.Decision{Reason: turbo.ReasonEffort}, nil
+			}
+			return turbo.Decision{}, nil
 		},
 		Running: func(context.Context) ([]Entry, error) {
 			var out []Entry
@@ -98,7 +108,7 @@ func (w *world) applier(t *testing.T) *Applier {
 			r := w.runs[id]
 			return &r, nil
 		},
-		HostOnline: func(_ context.Context, host string) bool { return !w.offline[host] },
+		HostOnline: func(_ context.Context, e Entry) bool { return !w.offline[e.Host] },
 		Restart: func(_ context.Context, e Entry) error {
 			w.restarts = append(w.restarts, e.Bot.ID)
 			return relaunch(e)
@@ -376,5 +386,116 @@ func TestTheViewNamesTheNextModelAndTheRunState(t *testing.T) {
 	w.on = false
 	if m, s := a.View(context.Background(), w.bots["a"], &run); m != "opus" || s != nil {
 		t.Fatal(m, s)
+	}
+}
+
+func TestABotOnItsOwnFableIsSwitchedAndNeverRestarted(t *testing.T) {
+	w := newWorld("a", "b")
+	for _, id := range []string{"a", "b"} {
+		model := "claude-fable-5-2"
+		if id == "a" {
+			model = turbo.Model
+		}
+		bot := w.bots[id]
+		bot.Model = &model
+		w.bots[id] = bot
+	}
+	w.launch("b", "idle", true)
+	a := w.applier(t)
+	w.toggle(a, true)
+	w.pass(a)
+	w.toggle(a, false)
+	w.pass(a)
+	want(t, w.restarts)
+	w.on = true
+	delete(w.bots, "b")
+	delete(w.runs, "b")
+	if c := counts(t, a); c != (turbo.Counts{Switched: 1}) {
+		t.Fatal(c)
+	}
+}
+
+func TestAnUnresolvedEffortWaitsWithBackoffWithoutRestarting(t *testing.T) {
+	w := newWorld("a")
+	w.noEffort["a"] = true
+	a := w.applier(t)
+	w.toggle(a, true)
+	for range 10 {
+		w.pass(a)
+		w.now = w.now.Add(MaxBackoff)
+	}
+	want(t, w.restarts)
+	if c := counts(t, a); c != (turbo.Counts{Waiting: 1}) {
+		t.Fatal(c)
+	}
+	delete(w.noEffort, "a")
+	w.pass(a)
+	want(t, w.restarts, "a")
+}
+
+func TestARunWithoutARevisionIsJudgedByTheModelItRuns(t *testing.T) {
+	w := newWorld("fable", "opus")
+	for id, model := range map[string]string{"fable": "claude-fable-5-2", "opus": "claude-opus-5-6"} {
+		r := w.runs[id]
+		r.PolicyRev, r.RuntimeModel = nil, &model
+		w.runs[id] = r
+	}
+	a := w.applier(t)
+	w.pass(a)
+	want(t, w.restarts)
+	w.toggle(a, true)
+	w.pass(a)
+	want(t, w.restarts, "opus")
+}
+
+func TestARestartThatLeavesNoRevisionIsNotRepeatedForever(t *testing.T) {
+	w := newWorld("a")
+	a := w.applier(t)
+	w.toggle(a, true)
+	a.d.Restart = func(_ context.Context, e Entry) error {
+		w.restarts = append(w.restarts, e.Bot.ID)
+		r := w.runs[e.Bot.ID]
+		r.PolicyRev = nil
+		w.runs[e.Bot.ID] = r
+		return nil
+	}
+	for range 10 {
+		w.pass(a)
+		w.now = w.now.Add(MaxBackoff)
+	}
+	want(t, w.restarts, "a", "a", "a")
+}
+
+func TestABotOnItsOwnFableIsNeverPending(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		on, launched bool
+		state        any
+		counts       turbo.Counts
+	}{
+		{name: "on, launched by turbo then saved as fable", on: true, launched: true, state: StateSwitched, counts: turbo.Counts{Switched: 1}},
+		{name: "on, launched on its own", on: true, state: StateSwitched, counts: turbo.Counts{Switched: 1}},
+		{name: "off, launched by turbo", launched: true},
+		{name: "off, launched on its own"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld("a")
+			model := "claude-fable-5-2"
+			bot := w.bots["a"]
+			bot.Model = &model
+			w.bots["a"] = bot
+			w.launch("a", "idle", c.launched)
+			w.on = c.on
+			a := w.applier(t)
+			w.pass(a)
+			want(t, w.restarts)
+			run := w.runs["a"]
+			if m, s := a.View(context.Background(), bot, &run); m != model || s != c.state {
+				t.Fatal(m, s)
+			}
+			if got := counts(t, a); got != c.counts {
+				t.Fatal(got)
+			}
+		})
 	}
 }
