@@ -80,6 +80,8 @@ import { KIND_LABEL, isApiKind } from './kindMeta'
 import { QuickAddBots } from './QuickAddBots'
 import { loginKindOnHost } from '../lib/onboardingActions'
 import { ADD_PROJECT_EVENT } from '../lib/onboarding'
+import { OPEN_ENV_EVENT } from '../lib/envTabs'
+import { TurboEnvMark, TurboPill } from './TurboMarks'
 import { useOnboarding } from '../lib/useOnboarding'
 import { UpdateAllBanner } from './UpdateAllBanner'
 import { ApiModelFields } from './ModelPicker'
@@ -1322,8 +1324,13 @@ export function Sidebar() {
 
   useEffect(() => {
     const onAdd = () => setOpen('project')
+    const onEnv = () => setOpen('env')
     window.addEventListener(ADD_PROJECT_EVENT, onAdd)
-    return () => window.removeEventListener(ADD_PROJECT_EVENT, onAdd)
+    window.addEventListener(OPEN_ENV_EVENT, onEnv)
+    return () => {
+      window.removeEventListener(ADD_PROJECT_EVENT, onAdd)
+      window.removeEventListener(OPEN_ENV_EVENT, onEnv)
+    }
   }, [])
 
   const botSheetProject = botFormFor ? projects.find((p) => p.id === botFormFor) : null
@@ -1343,6 +1350,7 @@ export function Sidebar() {
             {phone ? <UpdateQuotaChip /> : null}
           </div>
           <div className="head-brand-meta">
+            <TurboPill />
             <span className="head-deploy">
               <DeployNowBadge />
               <DeployWaitChip />
@@ -1625,6 +1633,7 @@ export function Sidebar() {
           onClick={() => setOpen('env')}
         >
           <GearIcon /> {t('環境設定')}
+          <TurboEnvMark />
           <span className="disclosure-note env-note">
             <span className="env-note-part">{hosts.length === 0 ? t('本機') : t('本機 + {n}', { n: hosts.length })}</span>
             {hostsDown > 0 ? <span className="env-note-part">{t('・ {n} 未連線', { n: hostsDown }).trim()}</span> : null}

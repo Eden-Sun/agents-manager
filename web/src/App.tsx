@@ -27,6 +27,7 @@ import { MobilePreview } from './components/MobilePreview'
 import { MobileScreenshot } from './components/MobileScreenshot'
 import { PreviewColumn } from './components/PreviewColumn'
 import { Sidebar } from './components/Sidebar'
+import { TurboGlobal } from './components/TurboMarks'
 import { screenTitle, useDrawerRoute } from './store/routeSync'
 import { useStore } from './store/store'
 import { useBlockedPrefetch } from './hooks/useBlockedPrefetch'
@@ -353,6 +354,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <TurboGlobal />
       <aside
         ref={sidebarRef}
         className={`sidebar${drawer ? ' open' : ''}`}

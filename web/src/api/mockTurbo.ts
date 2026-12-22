@@ -35,7 +35,8 @@ export class MockTurbo {
     const effective = want ? 'fable' : bot.model
     const settled: BotTurbo | null = want ? 'switched' : this.enabled ? 'excluded' : null
     const run = this.runOf(botId)
-    if (run && (this.applied.has(run) && run.runtime_model === 'fable') !== want) {
+    if (!run) return { effective_model: effective, turbo: null }
+    if ((this.applied.has(run) && run.runtime_model === 'fable') !== want) {
       if (run.agent_status !== 'idle') return { effective_model: effective, turbo: 'waiting' }
       run.runtime_model = effective
       if (want) this.applied.add(run)

@@ -50,11 +50,118 @@
 
 .model-tag-turbo {
   margin-left: 3px;
-  color: var(--accent);
+  color: var(--turbo);
   font-weight: 700;
   flex: none;
 }
 
 .model-tag-turbo.waiting {
   color: var(--warn);
+}
+
+:root {
+  --turbo: #7c3aed;
+  --turbo-text: #ffffff;
+  --turbo-soft: #efe7fe;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --turbo: #b79cff;
+    --turbo-text: #14101f;
+    --turbo-soft: #2e2648;
+  }
+}
+
+:root[data-theme="dark"] {
+  --turbo: #b79cff;
+  --turbo-text: #14101f;
+  --turbo-soft: #2e2648;
+}
+
+.turbo-accent {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--turbo);
+  z-index: 2100;
+  pointer-events: none;
+}
+
+.turbo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  padding: 2px 6px;
+  border: 1px solid var(--turbo);
+  border-radius: 999px;
+  background: var(--turbo);
+  color: var(--turbo-text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.turbo-pill-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  height: 1.4em;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.turbo-pill.returning {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.turbo-pill:focus-visible {
+  outline: 2px solid var(--turbo);
+  outline-offset: 2px;
+}
+
+.turbo-bolt {
+  fill: currentColor;
+  flex: none;
+}
+
+.turbo-chip {
+  display: inline-block;
+  flex: none;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--turbo-soft);
+  color: var(--turbo);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.env-nav-meta.turbo {
+  color: var(--turbo);
+}
+
+.mobile-bot-version .turbo-pill {
+  flex: none;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+@media (min-width: 1025px) {
+  .main-head .turbo-pill {
+    display: none;
+  }
+}
+
+.head-brand-meta:has(> .turbo-pill) {
+  flex: 0 999 auto;
 }

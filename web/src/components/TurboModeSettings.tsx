@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchTurboSettings, updateTurboSettings, type TurboSettings } from '../api/turboMode'
+import { updateTurboSettings } from '../api/turboMode'
+import { loadTurboMode, publishTurboMode, useTurboMode } from '../store/turboMode'
 import { ApiError } from '../api/types'
 import { useT } from '../lib/i18n'
 import { useStore } from '../store/store'
@@ -14,8 +15,7 @@ export function TurboModeSettings() {
   const botIdentities = useStore((s) =>
     s.bots.flatMap((b) => (b.kind === 'claude' && b.identity ? [b.identity] : [])).join('\n'),
   )
-  const botStates = useStore((s) => s.bots.map((b) => b.turbo ?? '').join(','))
-  const [settings, setSettings] = useState<TurboSettings | null>(null)
+  const settings = useTurboMode((s) => s.settings)
   const [unsupported, setUnsupported] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
@@ -23,25 +23,25 @@ export function TurboModeSettings() {
 
   const load = useCallback(() => {
     setLoadErr(null)
-    fetchTurboSettings().then(setSettings, (e: unknown) => {
+    loadTurboMode().catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 404) setUnsupported(true)
       else setLoadErr(e instanceof Error ? e.message : String(e))
     })
   }, [])
 
-  useEffect(load, [load, botStates])
+  useEffect(load, [load])
 
   const save = async (partial: { enabled?: boolean; skip_identities?: string[] }) => {
     const before = settings
     if (!before) return
-    setSettings({ ...before, ...partial })
+    publishTurboMode({ ...before, ...partial })
     setBusy(true)
     setMsg(null)
     try {
-      setSettings(await updateTurboSettings(partial))
+      publishTurboMode(await updateTurboSettings(partial))
       void refreshState()
     } catch (e) {
-      setSettings(before)
+      publishTurboMode(before)
       setMsg(e instanceof Error ? e.message : t('操作失敗'))
     } finally {
       setBusy(false)

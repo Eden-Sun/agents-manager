@@ -512,4 +512,10 @@ export default {
   '極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用': 'Turbo mode is off: restarts back to its own model when idle and keeps the conversation',
   '極速待切換': 'Turbo pending',
   '待換回原模型': 'Returning to own model',
+  '極速': 'Turbo',
+  '極速模式開啟中': 'Turbo mode is on',
+  '極速模式開啟中：已切換 {switched} 顆、等待中 {waiting} 顆。點一下開啟設定': 'Turbo mode is on: {switched} switched, {waiting} waiting. Click to open the settings',
+  '極速模式已關：還有 {n} 顆等著換回原本的模型。點一下開啟設定': { one: 'Turbo mode is off: {n} bot is still waiting to return to its own model. Click to open the settings', other: 'Turbo mode is off: {n} bots are still waiting to return to their own model. Click to open the settings' },
+  '換回中 {n}': 'Returning {n}',
+  '極速模式：這個帳號有 {n} 顆 bot 用 Fable': { one: 'Turbo mode: {n} bot on this account runs on Fable', other: 'Turbo mode: {n} bots on this account run on Fable' },
 } satisfies Dict

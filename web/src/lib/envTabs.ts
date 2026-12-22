@@ -24,7 +24,7 @@ export const ENV_TABS: readonly EnvTabMeta[] = [
 
 export interface EnvTabBadge {
   text: string
-  tone?: 'bad' | 'warn' | 'dim'
+  tone?: 'bad' | 'warn' | 'dim' | 'turbo'
 }
 
 export type EnvTabBadges = Partial<Record<EnvTabId, EnvTabBadge | null>>
@@ -54,6 +54,13 @@ export function rememberTab(id: EnvTabId): void {
     }
   } catch {
   }
+}
+
+export const OPEN_ENV_EVENT = 'am:open-env'
+
+export function openEnvTab(id: EnvTabId): void {
+  rememberTab(id)
+  window.dispatchEvent(new Event(OPEN_ENV_EVENT))
 }
 
 export function clearRememberedTab(): void {

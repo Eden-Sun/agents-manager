@@ -1,4 +1,5 @@
 import { turboApplies } from '../lib/turbo'
+import { TurboPill } from './TurboMarks'
 import { SendQueuedNowButton, SupplementSendNow } from './SendQueuedNowButton'
 import { QueuedInsertButton } from './QueuedInsertButton'
 import { MessageLedgerBar } from './MessageLedgerBar'
@@ -1652,6 +1653,7 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             {phone ? <BotSwitcher botId={botId} name={bot.name} /> : <BotNameField botId={botId} name={bot.name} />}
             {}
             {phone ? <UpdateQuotaChip /> : null}
+            {phone ? null : <TurboPill short beforeOpen={onOpenSidebar} />}
             {}
             <PrimaryStar botId={botId} />
             <button
@@ -1683,11 +1685,13 @@ export function ChatPanel({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           {}
           {phone ? (
             <div className="mobile-bot-version" title={t('{kind} · {version}', { kind: bot.kind, version: statusInfo?.version ?? t('版本未回報') })}>
+              <TurboPill short beforeOpen={onOpenSidebar} />
               <span className={`mobile-kind-icon ${bot.kind}${codexFast ? ' fast' : ''}`} role="img" aria-label={codexFast ? t('{kind}（fast）', { kind: KIND_LABEL[bot.kind] }) : KIND_LABEL[bot.kind]}><KindIcon kind={bot.kind} />{codexFast ? <FastBolt /> : null}</span>
               {bot.model || statusInfo?.model_name ? (
                 <span className="mobile-bot-model">
-                  {shortModel(bot.kind, bot.model ?? statusInfo?.model_name ?? null)}
+                  {shortModel(bot.kind, turboShown ? (bot.effective_model ?? null) : (bot.model ?? statusInfo?.model_name ?? null))}
                   {headerEffort ? ` · ${headerEffortLabel(headerEffort)}` : ''}
+                  {turboShown ? <span className="model-tag-turbo">{t('極速')}</span> : null}
                 </span>
               ) : null}
               {apiBot ? <ApiBalanceInline /> : null}

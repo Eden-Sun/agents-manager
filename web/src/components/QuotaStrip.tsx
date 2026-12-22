@@ -7,12 +7,13 @@ import { claudeGptPool, type ClaudeGptPool, type PoolTag, type PoolWindow } from
 import { QUOTA_FIT_START, nextQuotaFit, withFreshNeed } from '../lib/quotaLayout'
 import type { QuotaFitState } from '../lib/quotaLayout'
 import { measureQuotaAvail, measureQuotaRow } from '../lib/quotaMeasure'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { BotKind, Identity, KindQuota, QuotaLimitHit, QuotaMap, QuotaResetCredits, QuotaWindow } from '../api/types'
 import { BOT_KINDS, LOCAL_HOST, quotaKey } from '../api/types'
 import { identityPrefKey, kindPrefKey } from '../api'
 import { identitiesOfHost, identityStatusOfHost, quotaClaimantsOf, toolsOfHost, useStore } from '../store/store'
 import { useT } from '../lib/i18n'
+import { TurboFableMark } from './TurboMarks'
 import { PHONE_QUERY, useMediaQuery } from '../hooks/useMediaQuery'
 import './mobileQuota.css'
 import { claudePoolWeeklyRemainingOf, isQuotaExhausted, quotaEntryKey, quotaPoolKey, setQuotaExhausted, useExhaustedQuota, weeklyIncreased, weeklyRemainingOf } from '../store/quotaExhausted'
@@ -651,6 +652,7 @@ function Gauge({
         <span className={`quota-window-name${soon ? ' soon' : ''}${w.staleAt ? ' carried' : ''}`} title={rowTitle}>
           {displayName}
           {w.staleAt ? <StaleWindowMark at={w.staleAt} name={w.name} now={now} /> : null}
+          {w.name === 'F' ? <TurboFableMark host={host} entryKey={entry.fullKey} /> : null}
           {w.pool && w.name === 'G' && entry.kind === 'agy' ? (
             <span className="quota-agy-head">
               <span aria-hidden="true" className="quota-kind-icon">
@@ -1257,9 +1259,11 @@ function PopWindow({
   now,
   hit,
   updatedAt,
+  extra,
 }: {
   icon: string
   name: string
+  extra?: ReactNode
   win: WindowName
   w: QuotaWindow | null | undefined
   now: number
@@ -1280,6 +1284,7 @@ function PopWindow({
           {icon}
         </span>
         {scaledWindowName(name, scale.unit)}
+        {extra}
       </span>
       <Bar
         pct={pct}
@@ -1457,7 +1462,7 @@ function PopRow({ entry, host, onMove, moveUpDisabled, moveDownDisabled, pinned 
             <PopWindow icon="⏱" name="5h" win="5h" w={q?.five_hour} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
           )}
           <PopWindow icon="📅" name={weekLabel(entry.kind)} win="7d" w={q?.seven_day} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
-          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} />
+          <PopWindow icon="✦" name="Fable" win="F" w={q?.fable} now={now} hit={Boolean(q?.limit_hit)} updatedAt={q?.updated_at} extra={<TurboFableMark host={host} entryKey={entry.fullKey} />} />
           <PopLimitHit hit={q?.limit_hit} />
           <PopResetCredits credits={q?.reset_credits} now={now} />
         </>

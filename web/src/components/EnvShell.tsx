@@ -31,6 +31,7 @@ import { LanguageToggle } from './LanguageToggle'
 import { PushSettings } from './PushSettings'
 import { TimeZoneSettings } from './TimeZoneSettings'
 import { TurboModeSettings } from './TurboModeSettings'
+import { useTurboOn } from '../store/turboMode'
 import './envShell.css'
 
 export function EnvShell() {
@@ -43,6 +44,7 @@ export function EnvShell() {
   void disabledKinds
 
   const onboarding = useOnboarding()
+  const turboOn = useTurboOn()
 
   const [integrationSnap, setIntegrationSnap] = useState<IntegrationHost[] | null>(null)
 
@@ -98,6 +100,7 @@ export function EnvShell() {
     setup: onboarding.needed && onboarding.pending > 0 ? { text: t('{n} 待處理', { n: onboarding.pending }), tone: 'warn' } : null,
     hosts: hostsDown > 0 ? { text: t('{n} 未連線', { n: hostsDown }), tone: 'bad' } : null,
     updates: updatesCount > 0 ? { text: t('{n} 可更新', { n: updatesCount }), tone: 'warn' } : null,
+    identities: turboOn ? { text: t('極速'), tone: 'turbo' } : null,
   }
 
   const [activeTab, setActiveTab] = useState<EnvTabId>(() => resolveInitialEnvTab(badges, getRememberedTab()))
