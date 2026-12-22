@@ -2,6 +2,7 @@ import { effortLabel } from '../api/types.ts'
 import { canonicalIdentity, defaultIdentityName } from './defaultIdentity.ts'
 import type { Bot, Run } from '../api/types.ts'
 import { modelMatches } from './modelMatches.ts'
+import { turboApplies } from './turbo.ts'
 
 export interface RuntimeDriftField {
   field: 'model' | 'effort' | 'fast' | 'identity'
@@ -66,16 +67,19 @@ export function runtimeDrift(bot: Bot | null, run: Run | null): RuntimeDriftFiel
   if (!bot || !run || !runtimeKnown(run)) return []
   const out: RuntimeDriftField[] = []
   const defaultsStay = (configured: string | null | undefined) => (configured ?? null) === null && !bot.needs_restart
-  if (run.runtime_model !== null && !defaultsStay(bot.model) && !sameModel(run.runtime_model, bot.model)) {
+  const model = bot.effective_model ?? bot.model
+  const waiting = bot.turbo === 'waiting'
+  if (!waiting && run.runtime_model !== null && !defaultsStay(model) && !sameModel(run.runtime_model, model)) {
     out.push({
       field: 'model',
       label: '模型',
       running: run.runtime_model ?? NONE,
-      configured: bot.model ?? NONE,
+      configured: model ?? NONE,
     })
   }
   const effort = runningEffort(run.runtime_effort)
-  if (run.runtime_effort !== null && !defaultsStay(bot.effort) && effort !== (bot.effort ?? null)) {
+  const effortPinned = turboApplies(bot) && (bot.effort ?? null) === null
+  if (!waiting && !effortPinned && run.runtime_effort !== null && !defaultsStay(bot.effort) && effort !== (bot.effort ?? null)) {
     out.push({
       field: 'effort',
       label: '強度',

@@ -5,6 +5,7 @@ import * as api from '../api'
 import { isChildBot } from '../lib/updateBatch'
 import { driftLine, isFastOnlyDrift, runtimeDrift } from '../lib/runtimeDrift'
 import { useT } from '../lib/i18n'
+import { turboApplies } from '../lib/turbo'
 
 export function RuntimeDriftBadge({ botId }: { botId: string }) {
   const t = useT()
@@ -20,7 +21,25 @@ export function RuntimeDriftBadge({ botId }: { botId: string }) {
   const [applying, setApplying] = useState(false)
 
   const drift = runtimeDrift(bot, run)
-  const unlisted = Boolean(bot?.needs_restart) && !drift.length
+  const waiting = bot?.turbo === 'waiting'
+  const unlisted = Boolean(bot?.needs_restart) && !drift.length && !waiting
+  if (bot && waiting && !drift.length) {
+    const on = turboApplies(bot)
+    return (
+      <span
+        className="update-badge drift-badge passive"
+        aria-label={on ? t('極速待切換') : t('待換回原模型')}
+        title={
+          on
+            ? t('極速模式：閒置時會自動重啟換成 Fable，對話接著用')
+            : t('極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用')
+        }
+      >
+        <span aria-hidden="true">⟳</span>
+        <span className="update-badge-text"> {on ? t('極速待切換') : t('待換回原模型')}</span>
+      </span>
+    )
+  }
   if (!bot || (!drift.length && !unlisted)) return null
 
   const busy = run?.agent_status === 'working' || run?.agent_status === 'blocked'

@@ -310,6 +310,8 @@ export interface Bot {
   low_priority?: LowPriorityState | null
   needs_restart: boolean
   live_apply_deferred?: boolean
+  effective_model?: string | null
+  turbo?: BotTurbo | null
   cwd: string | null
   share_profile: ShareProfile | null
   share_enabled: boolean
@@ -323,6 +325,8 @@ export interface Bot {
 }
 
 export type BotManagedBy = 'user' | 'child'
+
+export type BotTurbo = 'switched' | 'waiting' | 'excluded'
 
 export interface Identity {
   name: string

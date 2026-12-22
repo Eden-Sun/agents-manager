@@ -1,4 +1,5 @@
 
+import { turboPatch } from '../lib/turbo.ts'
 import type {
   LedgerItem,
   ReplyQuote,
@@ -374,6 +375,7 @@ export function toBot(v: unknown, projectId?: string): Bot | null {
     primary: bool(pick(v, 'primary')),
     needs_restart: bool(pick(v, 'needs_restart')),
     live_apply_deferred: bool(pick(v, 'live_apply_deferred')),
+    ...turboPatch(v),
     primary_position: (() => {
       const n = pick(v, 'primary_position')
       return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0
@@ -452,6 +454,7 @@ export function mergeBotPatch(bot: Bot, v: Record<string, unknown>): Bot {
   if ('live_apply_deferred' in v) next.live_apply_deferred = bool(pick(v, 'live_apply_deferred'))
   if ('share_enabled' in v) next.share_enabled = bool(pick(v, 'share_enabled'))
   if ('auto_low_priority' in v) next.auto_low_priority = typeof v.auto_low_priority === 'boolean' ? v.auto_low_priority : undefined
+  Object.assign(next, turboPatch(v))
   return next
 }
 

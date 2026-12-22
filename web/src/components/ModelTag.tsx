@@ -8,6 +8,8 @@ import { effortLabel, effortShort } from '../api/types'
 import { agyEffort, shortModel } from '../lib/shortModel'
 import { driftFieldsLabel, driftTitle, runningFast, runtimeDrift, runtimeSettingsKnown } from '../lib/runtimeDrift'
 import { useT } from '../lib/i18n'
+import { turboApplies } from '../lib/turbo'
+import './turboMode.css'
 
 export function ModelTag({
   botId,
@@ -34,7 +36,11 @@ export function ModelTag({
 
   const drift = runtimeDrift(bot, run)
   const live = runtimeSettingsKnown(run)
-  const runningModel = live ? run!.runtime_model : bot.model
+  const runningModel = live ? run!.runtime_model : (bot.effective_model ?? bot.model)
+  const turbo = turboApplies(bot)
+  const waiting = bot.turbo === 'waiting'
+  const turboMark = waiting ? (turbo ? t('待極速') : t('待換回')) : turbo ? t('極速') : null
+  const waitingLine = turbo ? t('極速模式：閒置時會自動重啟換成 Fable，對話接著用') : t('極速模式已關：閒置時會自動重啟換回原本的模型，對話接著用')
   const effort = reported?.effort ?? (live ? run!.runtime_effort : bot.effort) ?? agyEffort(bot.kind, runningModel)
   const chipExtra = effort ? effortLabel(effort) : ''
   const shownExtra = effort ? (short ? effortShort(effort) : chipExtra) : ''
@@ -50,7 +56,9 @@ export function ModelTag({
   if (!shown && !chipExtra) return fallback
 
   const modelDesc = runningModel ?? (shown ? t('CLI 預設，實際載入 {shown}', { shown }) : t('（CLI 預設）'))
-  const title = `${t('模型：{model}', { model: modelDesc })}${detail ? ` · ${detail}` : ''}`
+  const base = `${t('模型：{model}', { model: modelDesc })}${detail ? ` · ${detail}` : ''}`
+  const origin = turbo ? `${base}\n${t('極速模式：原本的模型是 {model}，關閉後換回', { model: bot.model ?? t('CLI 預設') })}` : base
+  const title = waiting ? `${origin}\n${waitingLine}` : origin
   const restartLabel = t('需重啟才生效：{fields}', { fields: driftFieldsLabel(drift) })
 
   return (
@@ -65,6 +73,9 @@ export function ModelTag({
         {}
         {shownExtra ? <span className="model-tag-extra">{shownExtra}</span> : null}
       </span>
+      {turboMark ? (
+        <span className={`model-tag-turbo${waiting ? ' waiting' : ''}`}>{turboMark}</span>
+      ) : null}
       {drift.length ? (
         <span className="model-tag-stale" aria-label={restartLabel}>
           ⟳{driftFieldsLabel(drift, short || drift.length > 1)}

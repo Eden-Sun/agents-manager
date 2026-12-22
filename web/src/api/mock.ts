@@ -21,6 +21,7 @@ import { later, sleep } from './mockClock'
 import { MockServerDrafts } from './mockServerDrafts'
 import { MockServerSchedules } from './mockServerSchedules'
 import { MockRemoteCargo } from './mockRemoteCargo'
+import { MockTurbo } from './mockTurbo'
 import { MockIntegrationUpdates } from './mockIntegrationUpdates'
 import type { HttpMethod, SocketHandlers, Transport, UploadOptions } from './transport'
 import { MockComposerDrafts } from './mockComposerDraft'
@@ -707,6 +708,7 @@ export class MockTransport implements Transport {
   readonly integrationUpdates = new MockIntegrationUpdates()
   externalAccess = false
   autoUpdate = { claude: false, codex: true, agy: false, grok: false }
+  readonly turbo = new MockTurbo(() => this.bots, (id) => this.activeRun(id))
   stopHooks: { host: string; identity: string | null; codex_home: string; status: string; kill_guard: string }[] = [
     { host: 'local', identity: null, codex_home: '/home/me/.codex', status: 'trusted', kill_guard: 'trusted' },
     { host: 'm4p', identity: null, codex_home: '/Users/me/.codex', status: 'untrusted', kill_guard: 'not_installed' },
@@ -1395,6 +1397,12 @@ export class MockTransport implements Transport {
     if (method === 'PUT' && rawPath === '/settings/auto-update') {
       for (const k of ['claude', 'codex', 'agy', 'grok'] as const) if (typeof b[k] === 'boolean') this.autoUpdate[k] = b[k]
       return { ...this.autoUpdate }
+    }
+    if (method === 'GET' && rawPath === '/settings/turbo') return this.turbo.settings()
+    if (method === 'PUT' && rawPath === '/settings/turbo') {
+      const out = this.turbo.update(b)
+      for (const bot of this.bots) if (this.activeRun(bot.id)) this.emitBotStatus(bot.id)
+      return out
     }
     if (method === 'GET' && rawPath === '/codex/stop-hook') return { enabled: true, entries: this.stopHooks }
     if (method === 'POST' && rawPath === '/codex/stop-hook/trust') {
@@ -2609,6 +2617,7 @@ export class MockTransport implements Transport {
     const host = hostName ? this.hosts.find((h) => h.name === hostName) : undefined
     this.emit('bot_status', {
       bot_id: botId,
+      ...this.turbo.view(botId),
       run: this.activeRun(botId) ?? null,
       connected: host ? host.connected : this.connected,
       ...(hostName ? { host: hostName } : {}),
@@ -2714,6 +2723,7 @@ export class MockTransport implements Transport {
           .filter((b) => b.project_id === p.id)
           .map((b) => {
             const run = this.activeRun(b.id) ?? null
+            const turbo = this.turbo.view(b.id)
             return {
               id: b.id,
               project_id: b.project_id,
@@ -2727,6 +2737,7 @@ export class MockTransport implements Transport {
               manager_use: b.manager_use ?? true,
               ...this.lowPriorityDemo(b),
               cluster: this.clusterOf(b),
+              ...turbo,
               model: b.model,
               effort: b.effort,
               fast: b.fast === 1,
@@ -2748,7 +2759,7 @@ export class MockTransport implements Transport {
               needs_restart:
                 run !== null &&
                 !this.deferredLive.has(b.id) &&
-                (run.runtime_model !== b.model ||
+                (run.runtime_model !== turbo.effective_model ||
                   run.runtime_effort !== b.effort ||
                   run.runtime_fast !== (b.fast === 1) ||
                   (run.runtime_identity !== null && (run.runtime_identity || null) !== b.identity)),

@@ -7,6 +7,7 @@ import { projectHostName, useStore } from '../store/store'
 import { canonicalModel, quotaKey } from '../api/types'
 import { resendTarget } from '../lib/resendTarget'
 import { modelAtCapacity } from '../lib/modelCapacity'
+import { turboApplies } from '../lib/turbo'
 import './turnErrorBadge.css'
 
 const opusId = () => canonicalModel('claude', 'opus')
@@ -27,7 +28,11 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
     return q.limit_hit?.until ?? (/fable/i.test(notice ?? '') ? q.fable?.resets_at : q.five_hour?.resets_at) ?? null
   })
   const currentModel = useStore((s) => s.bots.find((b) => b.id === botId)?.model ?? null)
-  const isOpus = currentModel === opusId() || currentModel === 'opus'
+  const turbo = useStore((s) => {
+    const bot = s.bots.find((b) => b.id === botId)
+    return turboApplies(bot) || bot?.turbo === 'waiting'
+  })
+  const isOpus = !turbo && (currentModel === opusId() || currentModel === 'opus')
   const patchBot = useStore((s) => s.patchBot)
   const resendFields = useStore(useShallow((s) => {
     const target = resendTarget(s.messages[botId] ?? [])
@@ -128,7 +133,9 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
     >
       {quotaLimit ? (
         <p className="turn-error-why">
-          {resetsAt
+          {turbo
+            ? t('這一回合根本沒跑：{quotaName} 額度已用盡，claude 直接拒絕。重送沒有用——等額度重置，或到環境設定關掉極速模式。', { quotaName })
+            : resetsAt
             ? t('這一回合根本沒跑：{quotaName} 額度已用盡，claude 直接拒絕。重送沒有用——等 {time} 重置，或先換一個模型繼續。', {
                 quotaName,
                 time: fmtDateTime(new Date(resetsAt), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
@@ -145,7 +152,7 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
       {}
       <pre className="turn-error-raw">{notice}</pre>
       <div className="turn-error-act">
-        {quotaLimit ? (
+        {quotaLimit && !turbo ? (
           <button
             type="button"
             className="btn primary"
@@ -173,7 +180,9 @@ export function TurnErrorBadge({ botId }: { botId: string }) {
             !target
               ? t('這個對話裡沒有可以重送的訊息')
               : quotaLimit && !isOpus && !resetPassed(resetsAt)
-                ? t('額度還沒重置，重送只會再被拒絕一次；先換模型')
+                ? turbo
+                  ? t('額度還沒重置，重送只會再被拒絕一次')
+                  : t('額度還沒重置，重送只會再被拒絕一次；先換模型')
               : busy
                 ? t('它正在忙，等這一輪停下來再重送')
                 : t('重送：{preview}', { preview: Array.from(target.text).slice(0, 60).join('') || t('（{n} 個附件）', { n: target.attachments.length }) })

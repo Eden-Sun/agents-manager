@@ -1,3 +1,4 @@
+import { turboApplies } from '../lib/turbo'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { isApiKind } from './kindMeta'
 import type { PatchBotInput } from '../api/types'
@@ -450,6 +451,7 @@ export function BotSettingsPanel({ botId }: { botId: string }) {
             </label>
           ) : null}
           <ApiModelFields
+            fieldLabel={turboApplies(bot) ? t('原本的模型（關閉極速模式後使用）') : undefined}
             kind={bot.kind}
             host={host}
             identity={form.identity || null}
