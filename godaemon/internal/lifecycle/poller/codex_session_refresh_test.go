@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,18 +293,99 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
 	for range codexIdleBindKeep + 1 {
-		if !binds.due(db.NewULID(), 0) {
+		if !binds.due(db.NewULID(), 0, codexIdleSeen{}) {
 			t.Fatal("first attempt throttled")
 		}
 	}
-	later := ports.MonoTime(CodexIdleBindEvery)
-	if !binds.due("fresh", later) {
+	later := ports.MonoTime(2 * CodexIdleBindMax)
+	if !binds.due("fresh", later, codexIdleSeen{}) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	if len(binds.runs) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.runs))
 	}
-	if binds.due("fresh", later+1) {
+	if binds.due("fresh", later+1, codexIdleSeen{}) {
 		t.Fatal("fresh run not throttled")
+	}
+}
+
+func (f *refreshFixture) attemptsAfter(binds *CodexIdleBinds, wait time.Duration) {
+	f.t.Helper()
+	before := f.fake.gets
+	f.clock.Advance(wait - time.Second)
+	f.idle(binds)
+	if f.fake.gets != before {
+		f.t.Fatalf("retried before %v", wait)
+	}
+	f.clock.Advance(time.Second)
+	f.idle(binds)
+	if f.fake.gets != before+1 {
+		f.t.Fatalf("not retried after %v", wait)
+	}
+}
+
+func newUnprovenIdleFixture(t *testing.T) (*refreshFixture, *CodexIdleBinds) {
+	f := newRefreshFixture(t, false)
+	f.exec("DELETE FROM turns WHERE run_id=?", f.run)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	f.idle(binds)
+	return f, binds
+}
+
+func TestAnIdleCodexBindBacksOffUpToTheCap(t *testing.T) {
+	f, binds := newUnprovenIdleFixture(t)
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute} {
+		f.attemptsAfter(binds, wait)
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsOnATurnOrAnAgentChange(t *testing.T) {
+	cases := map[string]func(f *refreshFixture){
+		"turn": func(f *refreshFixture) { f.aTurn(f.bot, f.run, "in_flight") },
+		"status": func(f *refreshFixture) {
+			f.exec("UPDATE runs SET agent_status='working', agent_status_since=? WHERE id=?", db.Now(), f.run)
+		},
+		"title":    func(f *refreshFixture) { f.exec("UPDATE runs SET agent_title='new' WHERE id=?", f.run) },
+		"terminal": func(f *refreshFixture) { f.exec("UPDATE runs SET terminal_id='other' WHERE id=?", f.run) },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, binds := newUnprovenIdleFixture(t)
+			for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute} {
+				f.t = t
+				f.attemptsAfter(binds, wait)
+			}
+			change(f)
+			f.attemptsAfter(binds, CodexIdleBindEvery)
+			f.attemptsAfter(binds, 2*CodexIdleBindEvery)
+		})
+	}
+}
+
+func TestAnIdleCodexBindLogsOnlyStateChanges(t *testing.T) {
+	var out bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	f, binds := newUnprovenIdleFixture(t)
+	for range 4 {
+		f.clock.Advance(CodexIdleBindMax)
+		f.idle(binds)
+	}
+	f.exec("UPDATE runs SET agent_title='new' WHERE id=?", f.run)
+	f.clock.Advance(CodexIdleBindMax)
+	f.idle(binds)
+	if n := strings.Count(out.String(), "codex native session idle bind"); n != 1 {
+		t.Fatalf("misses logged %d times: %s", n, out.String())
+	}
+	kind := "id"
+	f.fake.agent.AgentSession = &ports.HerdrAgentSession{Kind: &kind, Value: refreshSession}
+	f.clock.Advance(CodexIdleBindMax)
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound")
+	}
+	if n := strings.Count(out.String(), "codex native session idle bind"); n != 2 || !strings.Contains(out.String(), "reason=bound") {
+		t.Fatalf("bound not logged once: %s", out.String())
 	}
 }
