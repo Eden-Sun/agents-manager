@@ -260,7 +260,7 @@ func (s *Store) setInner(host, base string, q Quota, fence *Fence) bool {
 }
 
 func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time) {
-	if q.Fable == nil {
+	if q.Fable == nil && !fableDropped(q.Source, prev.Fable, fresh, now) {
 		q.Fable = prev.Fable.Clone()
 	}
 	if q.ArgonWeekly == nil && q.Source != "agy-usage" {
@@ -301,6 +301,20 @@ func (s *Store) inheritLocked(q *Quota, prev Quota, fresh *Quota, now time.Time)
 			q.LimitHit = &h
 		}
 	}
+}
+
+func fableDropped(source string, old *Window, fresh *Quota, now time.Time) bool {
+	if source != claudeUsageSource || fresh.SevenDay == nil || old == nil {
+		return false
+	}
+	if old.ResetsAt != nil {
+		return AlreadyPast(old.ResetsAt, now)
+	}
+	if old.ObservedAt == nil {
+		return false
+	}
+	observed, ok := ParseUTC(*old.ObservedAt)
+	return ok && now.Sub(observed) >= SevenDayLen
 }
 
 func (s *Store) recalibrateAndExpireLocked(key string, q *Quota, fresh *Quota, bringsOwnHit bool, now time.Time) {

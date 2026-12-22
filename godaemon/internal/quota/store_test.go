@@ -427,6 +427,55 @@ func TestAStatuslineReadingKeepsTheProbesFableWindow(t *testing.T) {
 	equal(t, got.Fable.UsedPct, 66.0, "the Fable window the statusLine cannot see survives")
 }
 
+func TestAClaudeUsageReportWithoutFableDropsOnlyAnExpiredFableWindow(t *testing.T) {
+	aged := func(age time.Duration) *Window {
+		w := wnd(43, nil)
+		w.ObservedAt = strp(stampIn(-age))
+		return w
+	}
+	cases := []struct {
+		name   string
+		old    *Window
+		source string
+		seven  *Window
+		kept   bool
+	}{
+		{"reset passed", wnd(43, strp(stampIn(-time.Hour))), "claude-usage", wnd(21, nil), false},
+		{"no reset, a week old", aged(SevenDayLen), "claude-usage", wnd(21, nil), false},
+		{"reset ahead", wnd(43, strp(stampIn(time.Hour))), "claude-usage", wnd(21, nil), true},
+		{"no reset, recent", aged(time.Hour), "claude-usage", wnd(21, nil), true},
+		{"statusline", wnd(43, strp(stampIn(-time.Hour))), "statusline", wnd(21, nil), true},
+		{"partial report", wnd(43, strp(stampIn(-time.Hour))), "claude-usage", nil, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			key := QuotaKey(LocalHost, "claude:cc1")
+			e.s.Set(LocalHost, "claude:cc1", Quota{SevenDay: wnd(20, nil), Fable: c.old, UpdatedAt: NowString(), Source: "claude-usage"})
+			var emitted Quota
+			e.s.emit = func(_ string, payload map[string]any) {
+				raw, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var event struct {
+					Quota Quota `json:"quota"`
+				}
+				if err := json.Unmarshal(raw, &event); err != nil {
+					t.Fatal(err)
+				}
+				emitted = event.Quota
+			}
+			e.s.Set(LocalHost, "claude:cc1", Quota{FiveHour: wnd(11, nil), SevenDay: c.seven, UpdatedAt: NowString(), Source: c.source})
+			restarted := e.restart()
+			e.loadCache(t, restarted)
+			equal(t, e.get(t, key).Fable != nil, c.kept, "memory")
+			equal(t, e.get2(t, restarted, key).Fable != nil, c.kept, "cache row")
+			equal(t, emitted.Fable != nil, c.kept, "event")
+		})
+	}
+}
+
 func TestAgyUsageWithoutArgonClearsStaleArgonWeeklyWhileLimitHitKeepsIt(t *testing.T) {
 	e := newTestEnv(t)
 	argon := Window{
