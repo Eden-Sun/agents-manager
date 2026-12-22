@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { updateTurboSettings } from '../api/turboMode'
 import { loadTurboMode, publishTurboMode, useTurboMode } from '../store/turboMode'
-import { ApiError } from '../api/types'
+import { ApiError, LOCAL_HOST } from '../api/types'
 import { useT } from '../lib/i18n'
+import { quotaBaseKey, sharesBareQuotaKey } from '../store/quotaLookup'
 import { useStore } from '../store/store'
 import './turboMode.css'
 
@@ -11,6 +12,7 @@ const DEFAULT_ACCOUNT = 'default'
 export function TurboModeSettings() {
   const t = useT()
   const identities = useStore((s) => s.identities)
+  const quota = useStore((s) => s.quota)
   const refreshState = useStore((s) => s.refreshState)
   const botIdentities = useStore((s) =>
     s.bots.flatMap((b) => (b.kind === 'claude' && b.identity ? [b.identity] : [])).join('\n'),
@@ -51,16 +53,27 @@ export function TurboModeSettings() {
   if (unsupported) return null
 
   const skipped = settings?.skip_identities ?? []
-  const names = [
+  const all = [
     ...new Set([
       ...identities.filter((i) => i.kind === 'claude').map((i) => i.name),
       ...botIdentities.split('\n'),
       ...skipped,
     ]),
   ].filter((name) => name && name !== DEFAULT_ACCOUNT)
+  const shared = all.filter(
+    (name) =>
+      quotaBaseKey(quota, LOCAL_HOST, 'claude', name, identities) === 'claude' ||
+      identities.some((i) => i.name === name && i.kind === 'claude' && sharesBareQuotaKey(i)),
+  )
+  const names = all.filter((name) => !shared.includes(name))
+  const inDefault = (name: string) => name === DEFAULT_ACCOUNT || shared.includes(name)
   const counts = settings?.counts ?? null
   const skip = (name: string, on: boolean) =>
     void save({ skip_identities: on ? [...skipped, name] : skipped.filter((x) => x !== name) })
+  const skipDefault = (on: boolean) => {
+    const rest = skipped.filter((x) => !inDefault(x))
+    void save({ skip_identities: on ? [...rest, DEFAULT_ACCOUNT] : rest })
+  }
 
   return (
     <section className="turbo-settings" aria-label={t('極速模式')}>
@@ -81,8 +94,8 @@ export function TurboModeSettings() {
       <fieldset className="turbo-settings-skip" disabled={busy || !settings}>
         <legend>{t('不套用的帳號')}</legend>
         <label className="turbo-settings-check">
-          <input type="checkbox" checked={skipped.includes(DEFAULT_ACCOUNT)} onChange={(e) => skip(DEFAULT_ACCOUNT, e.target.checked)} />
-          <span>{t('預設帳號（未指定身份）')}</span>
+          <input type="checkbox" checked={skipped.some(inDefault)} onChange={(e) => skipDefault(e.target.checked)} />
+          <span>{shared.length > 0 ? t('預設帳號（含 {names}）', { names: shared.join(t('、')) }) : t('預設帳號')}</span>
         </label>
         {names.map((name) => (
           <label key={name} className="turbo-settings-check">

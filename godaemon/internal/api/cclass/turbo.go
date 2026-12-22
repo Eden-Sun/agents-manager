@@ -32,7 +32,7 @@ func getTurbo(ctx context.Context, q request) (any, error) {
 		return nil, err
 	}
 	out := turboSettings{Enabled: cfg.Turbo.Enabled, Model: turbo.Model, SkipIdentities: []string{}}
-	out.SkipIdentities = append(out.SkipIdentities, cfg.Turbo.SkipIdentities...)
+	out.SkipIdentities = append(out.SkipIdentities, skipAccounts(ctx, q.rt, cfg.Turbo.SkipIdentities)...)
 	if q.rt.Turbo != nil {
 		if out.Counts, err = q.rt.Turbo.Counts(ctx); err != nil {
 			return nil, up(err)
@@ -49,12 +49,16 @@ func putTurbo(ctx context.Context, q request) (any, error) {
 	if err := axumjson.Body(q.Request, &input); err != nil {
 		return nil, err
 	}
+	var skip []string
+	if input.SkipIdentities != nil {
+		skip = skipAccounts(ctx, q.rt, identityNames(*input.SkipIdentities))
+	}
 	if err := updateConfig(ctx, q.rt, func(cfg *config.Config) error {
 		if input.Enabled != nil {
 			cfg.Turbo.Enabled = *input.Enabled
 		}
 		if input.SkipIdentities != nil {
-			cfg.Turbo.SkipIdentities = identityNames(*input.SkipIdentities)
+			cfg.Turbo.SkipIdentities = skip
 		}
 		return nil
 	}); err != nil {
@@ -64,6 +68,13 @@ func putTurbo(ctx context.Context, q request) (any, error) {
 		q.rt.Turbo.Changed()
 	}
 	return getTurbo(ctx, q)
+}
+
+func skipAccounts(ctx context.Context, rt *Runtime, names []string) []string {
+	if rt.TurboSkip == nil || len(names) == 0 {
+		return names
+	}
+	return rt.TurboSkip(ctx, names)
 }
 
 func identityNames(in []string) []string {

@@ -72,6 +72,7 @@ type Runtime struct {
 	Emit       func(kind string, payload map[string]any)
 	External   ExternalAccess
 	Turbo      turbo.Applier
+	TurboSkip  func(ctx context.Context, names []string) []string
 	Due        DueRestarter
 	Shells     HostShells
 	Stream     http.Handler

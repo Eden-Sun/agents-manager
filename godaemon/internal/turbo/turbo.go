@@ -3,8 +3,10 @@ package turbo
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
 )
 
@@ -58,6 +60,42 @@ func IdentityName(identity *string) string {
 		return DefaultIdentity
 	}
 	return *identity
+}
+
+func AccountName(identity *string, identities []quota.IdentityCfg) string {
+	name := DefaultIdentity
+	if identity != nil && strings.TrimSpace(*identity) != "" {
+		name = strings.TrimSpace(*identity)
+	}
+	if name != DefaultIdentity && quota.IdentitySharesDefaultIn(Kind, name, identities) {
+		return DefaultIdentity
+	}
+	return name
+}
+
+func SkipAccounts(skip []string, hosts ...[]quota.IdentityCfg) []string {
+	out := []string{}
+	for _, name := range skip {
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		shares, own := false, false
+		for _, identities := range hosts {
+			switch {
+			case quota.IdentitySharesDefaultIn(Kind, name, identities):
+				shares = true
+			case slices.ContainsFunc(identities, func(i quota.IdentityCfg) bool { return i.Name == name }):
+				own = true
+			}
+		}
+		if shares && !own {
+			name = DefaultIdentity
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func Decide(cfg config.TurboCfg, in Input) Decision {

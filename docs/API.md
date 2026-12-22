@@ -2890,7 +2890,8 @@ WS（每則帶 `update_id`／`host`／`session`／`target_version`／`manual_upg
 - `GET /api/state` 的 bot、`bot_status` 事件與 `bot_changed` 的 `patch` 帶 `effective_model`（下次啟動用的模型，`null`＝CLI 自己決定）與 `turbo`（`"switched"`｜`"waiting"`｜`"excluded"`｜`null`；沒在執行、或模式關閉且沒有待換回的 bot 是 `null`）。
 - 模式套用中的 bot，`PATCH /api/bots/{id}` 改 `model` 只存檔、不當場套用（回應沒有 `live_apply`）。
 - `PUT` 兩欄皆可省；`skip_identities` 整份取代（去空白、去重）。
-- 生效對象：`kind` 正好是 `claude` 的頂層 bot（不含總管／應答、子 agent、`skip_identities` 內的身分）。啟動參數用 `--model fable` 並一律帶 `--effort`（`bots.effort`，否則上一個 run 回報的 effort，否則原模型的預設）；`[1m]`、額度判斷與 `policy_drift` 依 fable 計算。`bots.model`／`bots.effort` 與 `AM_MODEL`／`AM_EFFORT` 不變。
+- `skip_identities` 比的是**帳號**，不是身份名稱（#2797）：沒有 `CLAUDE_CONFIG_DIR` 的身份（例 `cc0`）與未指定身份的 bot 同用預設帳號，規則同額度 key（`quota.IdentitySharesDefault`，依 bot 所在主機的身份表，含偵測到的身份）。`PUT` 把這種名稱存成 `default`（不重複）；已存的舊名稱在判斷與 `GET` 回應裡也當成 `default`（`GET` 不改寫 config）。同名身份在別台主機有自己的設定目錄時保留原名，逐台判斷。讀不到某台主機的身份表時，該主機照名稱比對。
+- 生效對象：`kind` 正好是 `claude` 的頂層 bot（不含總管／應答、子 agent、帳號列在 `skip_identities` 的 bot）。啟動參數用 `--model fable` 並一律帶 `--effort`（`bots.effort`，否則上一個 run 回報的 effort，否則原模型的預設）；`[1m]`、額度判斷與 `policy_drift` 依 fable 計算。`bots.model`／`bots.effort` 與 `AM_MODEL`／`AM_EFFORT` 不變。
 - 自己的模型已是 Fable（`fable`、`claude-fable-*`，含 `[1m]`）的 bot 不套用，啟動參數與 revision 不變。讀不到原模型的預設 effort 時，這次照原模型啟動並記 warning。
 
 ### 12.7 安裝 CLI `POST /api/hosts/{name}/tools/install`

@@ -64,6 +64,15 @@ func IdentitySharesDefault(kind string, env map[string]string) bool {
 	return len(env) == 0
 }
 
+func IdentitySharesDefaultIn(kind, name string, identities []IdentityCfg) bool {
+	for _, i := range identities {
+		if i.Name == name {
+			return i.Kind != kind || IdentitySharesDefault(kind, i.Env)
+		}
+	}
+	return false
+}
+
 func QuotaBaseDefaultAware(kind string, identity *string, sharesDefault bool) string {
 	if trimmed(identity) != "" && sharesDefault {
 		return kind

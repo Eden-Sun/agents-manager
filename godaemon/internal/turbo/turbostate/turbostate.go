@@ -7,6 +7,7 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
 
@@ -19,6 +20,7 @@ const (
 type Source struct {
 	Config        func() (config.TurboCfg, error)
 	DefaultEffort func(ctx context.Context, bot db.Bot) (string, error)
+	Identities    func(ctx context.Context, host string) ([]quota.IdentityCfg, error)
 }
 
 var current atomic.Pointer[Source]
@@ -79,6 +81,19 @@ func input(ctx context.Context, q db.CoreConn, bot db.Bot) (config.TurboCfg, tur
 	cfg, err := src.Config()
 	if err != nil || !cfg.Enabled || bot.Kind != turbo.Kind {
 		return cfg, in, err
+	}
+	if len(cfg.SkipIdentities) > 0 && src.Identities != nil {
+		host, err := db.BotHost(ctx, q, bot.ID)
+		if err != nil {
+			return cfg, in, err
+		}
+		if identities, err := src.Identities(ctx, host); err != nil {
+			slog.Debug("turbo: identities unreadable; matching skip_identities by name", "bot", bot.ID, "host", host, "error", err)
+		} else {
+			account := turbo.AccountName(bot.Identity, identities)
+			in.Identity = &account
+			cfg.SkipIdentities = turbo.SkipAccounts(cfg.SkipIdentities, identities)
+		}
 	}
 	supervisor, err := first(ctx, q, sqlSupervisor, bot.ID, bot.ID)
 	if err != nil {

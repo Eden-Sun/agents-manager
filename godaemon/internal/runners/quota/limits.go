@@ -82,16 +82,5 @@ func BaseFromIdentities(kind string, identity *string, identities []qm.IdentityC
 	if idn == "" {
 		return kind
 	}
-	shares := false
-	for _, i := range identities {
-		if i.Name == idn {
-			if i.Kind != kind {
-				shares = true
-			} else {
-				shares = qm.IdentitySharesDefault(kind, i.Env)
-			}
-			break
-		}
-	}
-	return qm.QuotaBaseDefaultAware(kind, &idn, shares)
+	return qm.QuotaBaseDefaultAware(kind, &idn, qm.IdentitySharesDefaultIn(kind, idn, identities))
 }

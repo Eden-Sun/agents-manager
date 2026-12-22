@@ -1,9 +1,11 @@
 package turbo
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 )
 
 func str(s string) *string { return &s }
@@ -69,6 +71,45 @@ func TestDecideLeavesABotThatIsAlreadyOnFable(t *testing.T) {
 		d := Decide(cfg, Input{Kind: Kind, Model: str(model), DefaultEffort: "high"})
 		if d.Applies == already || (d.Reason == ReasonAlready) != already {
 			t.Errorf("%q: %+v, want already=%v", model, d, already)
+		}
+	}
+}
+
+func TestAccountNameAndSkipAccountsFoldIdentitiesThatShareTheDefault(t *testing.T) {
+	local := []quota.IdentityCfg{
+		{Name: "cc0", Kind: "claude", Env: map[string]string{}},
+		{Name: "cc1", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-cc1"}},
+		{Name: "co1", Kind: "codex", Env: map[string]string{"CODEX_HOME": "~/.codex-1"}},
+	}
+	for _, c := range []struct {
+		identity *string
+		want     string
+	}{
+		{nil, "default"}, {str(""), "default"}, {str(" cc0 "), "default"}, {str("cc1"), "cc1"}, {str("co1"), "default"}, {str("unknown"), "unknown"},
+	} {
+		if got := AccountName(c.identity, local); got != c.want {
+			t.Errorf("AccountName(%v) = %q, want %q", c.identity, got, c.want)
+		}
+	}
+	if got := AccountName(str("cc0"), nil); got != "cc0" {
+		t.Errorf("without identities the name stays: %q", got)
+	}
+	ownElsewhere := []quota.IdentityCfg{{Name: "cc0", Kind: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude-cc0"}}}
+	for _, c := range []struct {
+		name  string
+		skip  []string
+		hosts [][]quota.IdentityCfg
+		want  []string
+	}{
+		{"a sharing identity becomes default", []string{"cc0"}, [][]quota.IdentityCfg{local}, []string{"default"}},
+		{"no duplicates", []string{" cc0 ", "default", "cc1", "", "cc1"}, [][]quota.IdentityCfg{local}, []string{"default", "cc1"}},
+		{"its own account on another host keeps the name", []string{"cc0"}, [][]quota.IdentityCfg{local, ownElsewhere}, []string{"cc0"}},
+		{"unknown names stay", []string{"gone"}, [][]quota.IdentityCfg{local}, []string{"gone"}},
+		{"no hosts", []string{"cc0"}, nil, []string{"cc0"}},
+		{"empty", nil, [][]quota.IdentityCfg{local}, []string{}},
+	} {
+		if got := SkipAccounts(c.skip, c.hosts...); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

@@ -3,8 +3,11 @@ package cclass
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/quota"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
 
@@ -34,5 +37,46 @@ func TestTurboSettingsKeepTheFieldsThePutLeavesOut(t *testing.T) {
 	expect(http.MethodPut, `{"skip_identities":[]}`, `{"enabled":true,"model":"fable","skip_identities":[],"counts":{"switched":3,"waiting":2,"excluded":4}}`)
 	if port.changed != 2 {
 		t.Fatalf("changed = %d, want one per PUT", port.changed)
+	}
+}
+
+func TestTurboSkipIdentitiesAreStoredAndReturnedByAccount(t *testing.T) {
+	e := newEnv(t)
+	e.rt.TurboSkip = func(_ context.Context, names []string) []string {
+		return turbo.SkipAccounts(names, []quota.IdentityCfg{{Name: "cc0", Kind: "claude", Env: map[string]string{}}})
+	}
+	e.routed()
+	stored := func() []string {
+		t.Helper()
+		cfg, err := e.rt.Config.Fresh(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Turbo.SkipIdentities
+	}
+	const counts = `,"counts":{"switched":0,"waiting":0,"excluded":0}}`
+	w := send(http.MethodPut, "/api/settings/turbo", `{"skip_identities":["cc0","cc1","default"]}`, userHeaders())
+	if want := `{"enabled":false,"model":"fable","skip_identities":["default","cc1"]` + counts; w.Code != http.StatusOK || w.Body.String() != want {
+		t.Fatalf("PUT = %d %s, want %s", w.Code, w.Body, want)
+	}
+	if got := stored(); !slices.Equal(got, []string{"default", "cc1"}) {
+		t.Fatalf("stored %v", got)
+	}
+	if err := e.rt.Config.Update(e.ctx, func(cfg *config.Config) error {
+		cfg.Turbo.SkipIdentities = []string{"cc0"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w = send(http.MethodGet, "/api/settings/turbo", "", userHeaders())
+	if want := `{"enabled":false,"model":"fable","skip_identities":["default"]` + counts; w.Code != http.StatusOK || w.Body.String() != want {
+		t.Fatalf("GET = %d %s, want %s", w.Code, w.Body, want)
+	}
+	if got := stored(); !slices.Equal(got, []string{"cc0"}) {
+		t.Fatalf("a GET rewrote the stored list: %v", got)
+	}
+	w = send(http.MethodPut, "/api/settings/turbo", `{"enabled":true}`, userHeaders())
+	if got := stored(); w.Code != http.StatusOK || !slices.Equal(got, []string{"cc0"}) {
+		t.Fatalf("a PUT without skip_identities rewrote the stored list: %d %v", w.Code, got)
 	}
 }
