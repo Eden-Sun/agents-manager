@@ -12,9 +12,9 @@ bunx vite                       # 5173，proxy 到真 daemon（127.0.0.1:7788）
 VITE_MOCK=1 bunx vite           # 記憶體假 daemon，不需要 daemon 與 herdr
 VITE_DAEMON=http://127.0.0.1:9999 bunx vite   # 指到別的 daemon
 
-bunx tsc --noEmit -p tsconfig.app.json   # 真的檢查型別（只寫 --noEmit 什麼都不檢查）
+bun run typecheck               # 型別檢查（app 與 vite config），用 TypeScript 7 原生版；`typescript` 6 只留給 i18nScan.ts 的 JS API
 bunx oxlint src
-bun run build                   # tsc -b && vite build → web/dist，release daemon 用 rust-embed 內嵌
+bun run build                   # typecheck && vite build → web/dist，release daemon 用 rust-embed 內嵌
 bun test                        # 單元測試（見下：走 bunfig.toml 的 preload）
 ```
 
@@ -167,7 +167,7 @@ t.x('或改用 {cmd} 開發', { cmd: <code>VITE_MOCK=1</code> })   // 句子裡�
 | `updates` | 更新／安裝／部署：\*UpdateChip、Update\*、Deploy\*、\*InstallChip、環境準備、EnvShell、`store/*Update*` | 48 | 851（已含範本，實際更少） |
 | `core` | `store/store.ts`（notify 文字）、`api/*`、`schedules/*`、`share/*`（公開分享頁，自己的入口）、`App.tsx`、任務／issue／git 列、Modal／ConfirmDialog、其餘小檔 | 38 | 680 |
 
-每個區塊做完的驗收：`bun scripts/i18n-report.ts --area <區塊>` 剩 0（或只剩 `src/i18n/ignore.json` 登記的）；`bun test src/lib/i18n`（字典與原始碼對帳）；`bunx tsc -p tsconfig.app.json --noEmit`；`bunx oxlint src`；`CHECK_MAX_LOAD=40 scripts/check.sh changed`；英文畫面用 `VITE_MOCK=1 bunx vite --port <自己的>` 開 `/?lang=en` 以 agent-browser 走過自己的畫面，`__amI18n.missing()` 應為空。
+每個區塊做完的驗收：`bun scripts/i18n-report.ts --area <區塊>` 剩 0（或只剩 `src/i18n/ignore.json` 登記的）；`bun test src/lib/i18n`（字典與原始碼對帳）；`bun run typecheck`；`bunx oxlint src`；`CHECK_MAX_LOAD=40 scripts/check.sh changed`；英文畫面用 `VITE_MOCK=1 bunx vite --port <自己的>` 開 `/?lang=en` 以 agent-browser 走過自己的畫面，`__amI18n.missing()` 應為空。
 
 ## 靜態資產傳輸：壓縮、快取、拆包
 

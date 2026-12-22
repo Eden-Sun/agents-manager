@@ -68,8 +68,8 @@ web_build() {
     (cd web && bunx vite build)
 }
 web_verify() {
-    step "web: tsc -b（app 與 vite config，一次檢查）"
-    (cd web && bunx tsc -b)
+    step "web: typecheck（TypeScript 7，app 與 vite config 一次檢查）"
+    (cd web && bun run typecheck)
     step "web: oxlint src"
     (cd web && bunx oxlint src)
     step "web: bun test（scripts/web-test-shards.sh：N 個 shard 平行，CHECK_WEB_SHARDS=1 退回單程序）"

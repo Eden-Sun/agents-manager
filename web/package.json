@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "typecheck": "bun node_modules/typescript7/bin/tsc -b",
+    "build": "bun run typecheck && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "i18n": "bun scripts/i18n-report.ts"
@@ -31,6 +32,7 @@
     "happy-dom": "^20.14.5",
     "oxlint": "1.96.0",
     "typescript": "~6.0.2",
+    "typescript7": "npm:typescript@7.1.2",
     "vite": "8.4.1"
   }
 }
