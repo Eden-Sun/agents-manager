@@ -38,7 +38,8 @@
   background: var(--bg-sunken);
 }
 
-.project-schedule-item.off {
+.project-schedule-item.off > :not(.project-schedule-side),
+.project-schedule-item.off .head-menu-btn {
   opacity: 0.55;
 }
 

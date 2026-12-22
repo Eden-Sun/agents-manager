@@ -1,7 +1,7 @@
 import test, { after, afterEach, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
+import { click, fakeApi, mount, settle, setupDom, teardownDom, unmountAll } from '../testing/domHarness'
 import { ProjectSchedules } from './ProjectSchedules'
 
 before(setupDom)
@@ -42,6 +42,21 @@ test('四種狀態：成功（綠）／失敗（紅）／從未執行（灰）�
   assert.ok(off.classList.contains('off'), '停用整張淡化')
   assert.ok(off.querySelector('.project-schedule-dot.off'), '停用＝空心點')
   assert.match(off.textContent ?? '', /已停用 · 原訂每天 18:01–18:05/)
+})
+
+test('停用卡片的淡化不包住 ⋯ 選單：整張卡不設 opacity，選單浮層才不會被下一張卡蓋住', async () => {
+  const css = readFileSync(new URL('./schedules.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /\.project-schedule-item\.off\s*[,{]/, '整張卡淡化會把選單困在卡片的 stacking context 裡')
+  assert.match(css, /\.project-schedule-item\.off > :not\(\.project-schedule-side\),\s*\.project-schedule-item\.off \.head-menu-btn\s*\{\s*opacity:/)
+  const [off] = await rows([{ ...base, id: 'd', code: 'S4', name: '停用的', enabled: false, last: null }, { ...base, id: 'e', code: 'S5', name: '下一張', last: null }])
+  const btn = off.querySelector<HTMLButtonElement>('.head-menu-btn')
+  assert.ok(btn)
+  await click(btn)
+  const pop = off.querySelector<HTMLElement>('.head-menu-pop')
+  assert.ok(pop)
+  assert.equal(pop.querySelectorAll('[role="menuitem"]').length, 3)
+  assert.equal(pop.closest('.project-schedule-item > *'), off.querySelector(':scope > .project-schedule-side'))
+  assert.equal(pop.closest('.head-menu-btn'), null)
 })
 
 test('執行中：現在一行顯示已進行時間；等待 Bot 忙碌中顯示等待', async () => {
