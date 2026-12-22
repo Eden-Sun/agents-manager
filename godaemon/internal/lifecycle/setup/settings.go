@@ -86,6 +86,12 @@ func ClaudeSettings(hookCmd, statusline string, wantsRemote, autoApprove bool, t
 	return settings
 }
 
+func withRoleConnectors(settings map[string]any, bot db.Bot) {
+	if bot.Role != nil && (*bot.Role == "manager" || *bot.Role == "specialist") {
+		settings["disableClaudeAiConnectors"] = false
+	}
+}
+
 func botAcceptsEdits(bot db.Bot) bool {
 	args := botArgs(bot)
 	for i, a := range args {
@@ -145,6 +151,7 @@ func remoteClaudeSettings(p RemoteHookPaths, bot db.Bot, timeZone string, interr
 	cmd := shellJoin([]string{p.HookSH, "claude", bot.ID, RemoteTokenSlot})
 	statusline := shellJoin([]string{p.HookSH, "statusline", bot.ID, RemoteTokenSlot})
 	settings := ClaudeSettings(cmd, statusline, wantsRemoteControl(bot), bot.AutoApprove != 0, timeZone)
+	withRoleConnectors(settings, bot)
 	withAcceptEditsMvAllow(settings, bot)
 	withKillGuard(settings, RemoteKillGuardCmd(p.KillGuard, "claude"))
 	if interrupt {
