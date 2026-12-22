@@ -37,6 +37,7 @@ type Config struct {
 	Agents        AgentsConfig     `toml:"agents"`
 	Codex         CodexCfg         `toml:"codex"`
 	Claude        ClaudeCfg        `toml:"claude"`
+	Turbo         TurboCfg         `toml:"turbo"`
 	Updates       UpdatesCfg       `toml:"updates"`
 	Quota         QuotaCfg         `toml:"quota"`
 	Build         BuildCfg         `toml:"build"`
@@ -106,6 +107,11 @@ type CodexCfg struct {
 
 type ClaudeCfg struct {
 	ExcludeDynamicSystemPrompt bool `toml:"exclude_dynamic_system_prompt"`
+}
+
+type TurboCfg struct {
+	Enabled        bool     `toml:"enabled"`
+	SkipIdentities []string `toml:"skip_identities"`
 }
 
 type UpdatesCfg struct {

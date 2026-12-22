@@ -21,6 +21,7 @@ var (
 		"updates": {"auto": true},
 		"codex":   {"instant_interrupt": true, "stop_hook": true},
 		"claude":  {"exclude_dynamic_system_prompt": true},
+		"turbo":   {"enabled": true, "skip_identities": true},
 		"judge": {"enabled": true, "projects": true, "key_file": true, "endpoint": true, "model": true,
 			"timeout_ms": true, "max_per_hour": true, "translate_min_probability": true},
 		"release_triage": {"publish": true, "gh_bin": true, "repo": true, "project_ids": true},
@@ -116,6 +117,7 @@ type ownedDoc struct {
 	Codex      *CodexCfg              `toml:"codex,omitempty"`
 	Claude     *ClaudeCfg             `toml:"claude,omitempty"`
 	Updates    *UpdatesCfg            `toml:"updates,omitempty"`
+	Turbo      *TurboCfg              `toml:"turbo,omitempty"`
 }
 
 type judgeDoc struct {
@@ -174,7 +176,8 @@ func ownedView(c Config, seen []byte) ownedDoc {
 		Changelog: unlessDefault(c.ChangelogTranslate, d.ChangelogTranslate),
 		ClaudeAPI: claudeAPIDocOf(c.ClaudeAPI, d.ClaudeAPI), OpenAIAPI: openAIAPIDocOf(c.OpenAIAPI, d.OpenAIAPI),
 		GeminiAPI: geminiAPIDocOf(c.GeminiAPI, d.GeminiAPI),
-		MuseAPI:   museAPIDocOf(c.MuseAPI, d.MuseAPI)}
+		MuseAPI:   museAPIDocOf(c.MuseAPI, d.MuseAPI),
+		Turbo:     unlessDefault(c.Turbo, d.Turbo)}
 	if len(c.Updates.Auto) > 0 {
 		doc.Updates = &c.Updates
 	}
@@ -208,6 +211,7 @@ func unowned(c Config) Config {
 	c.Judge, c.ReleaseTriage = JudgeCfg{}, ReleaseTriageCfg{}
 	c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI = ChangelogTranslateCfg{}, ClaudeAPICfg{}, OpenAICfg{}, GeminiCfg{}
 	c.MuseAPI = MuseAPICfg{}
+	c.Turbo = TurboCfg{}
 	return c
 }
 
@@ -218,6 +222,7 @@ func withUnownedOf(from, c Config) Config {
 	from.Judge, from.ReleaseTriage = c.Judge, c.ReleaseTriage
 	from.ChangelogTranslate, from.ClaudeAPI, from.OpenAIAPI, from.GeminiAPI = c.ChangelogTranslate, c.ClaudeAPI, c.OpenAIAPI, c.GeminiAPI
 	from.MuseAPI = c.MuseAPI
+	from.Turbo = c.Turbo
 	return from
 }
 func render(base, undoFrom, seen []byte, next Config) ([]byte, error) {

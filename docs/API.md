@@ -174,11 +174,13 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | HEAD | `/api/settings/time-zone` | 同 GET |
 | GET | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回 `{"claude":false,"codex":false,"agy":false,"grok":false}` |
 | GET | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；回目前狀態與已綁定的外部網址 |
+| GET | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 → 403 `user_only`；回極速模式設定與計數（§12.7e） |
 | GET | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only`；回 `{"enabled":false,"entries":[{"host":"local","identity":null,"codex_home":"…","status":"untrusted","kill_guard":"untrusted","kill_guard_policy_change_available":false}]}`，`status`（Stop hook）與 `kill_guard`（廣域 kill 守門 `PreToolUse`，SPEC §4.4c）∈ `not_installed`／`untrusted`／`hash_mismatch`／`trusted`／`unavailable`（讀不到或逾時 8 秒）；`kill_guard` 不受 `enabled` 影響，`kill_guard_policy_change_available` 表示可透過再次信任套用該主機 Codex 版本支援的守門政策 |
 | HEAD | `/api/codex/stop-hook` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only` |
 | POST | `/api/codex/stop-hook/trust` | User，或 `[agents] fleet_operators` 列名的頂層 bot（使用者 2026-11-18 授權代為確認）；其他 Bot 與 AGM role 均 → 403 `user_only`；body `{"host":"local","identity":null}`；同一次安裝並信任 AG Man 的廣域 kill 守門（`PreToolUse`，matcher `Bash`，鍵 `…:pre_tool_use:<組>:0`；遠端順手寫 `kill-guard.sh`）與 Stop handler（#1989）：先備份 `config.toml`（`config.toml.am-bak-<秒>`）、寫精確 `trusted_hash`，再原子寫入 `hooks.json`。Codex ≥0.173.0 的廣域 kill 守門用 `onFailure: block`，舊版維持原格式。政策變更時先信任新位置，再把舊組留空並在尾端加入新組。其他 hook 與其信任不動；同一 (host, CODEX_HOME) 序列化。成功回該筆 entry（`status`、`kill_guard` 皆 `trusted`）；設定檔壞掉或寫入後未確認信任 → 409 `stop_hook_not_trustable`；未知 host／身份 → 404 |
 | HEAD | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
 | HEAD | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限 |
+| HEAD | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 → 403 `user_only` |
 | GET | `/api/push/subscriptions` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | GET | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | POST | `/api/push/presence` | User-only；Bot 與 AGM role 均 403 `user_only` |
@@ -507,6 +509,7 @@ A 組與 `git/push` 標「待裁示」的原因：這幾支唯一的呼叫端是
 | PUT | `/api/settings/time-zone` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"time_zone":"America/New_York"}`，寫入 `[agents] user_time_zone`；不合法的 IANA 名稱回 400 `{"error":"bad_time_zone"}`；回同 GET 形狀。新啟動的 bot 套用 |
 | PUT | `/api/settings/auto-update` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"codex":true}`（部分欄位可），更新 `[updates] auto`；回同 GET 形狀 |
 | PUT | `/api/settings/external-access` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 無權限；body `{"enabled":true}` 或 `{"enabled":false}`，開啟限本機 |
+| PUT | `/api/settings/turbo` | User-only；Bot 與 AGM role 均 403 `user_only`；body `{"enabled":true,"skip_identities":["x"]}`（兩欄皆可省），寫 `[turbo]`；回同 GET 形狀 |
 | PUT | `/api/push/settings` | User-only；Bot 與 AGM role 均 403 `user_only` |
 | PUT | `/api/build/remote` | User-only；一般 Bot → 403 `user_only`；已登記 AGM 角色略過共用 fence，仍受既有路由／資源權限限制 |
 | PUT | `/api/drafts/{key}` | User-only；Bot 與 AGM role 均 → 403 `user_only`；Service 依明列 path scope（本路徑未授權） |
@@ -2878,6 +2881,13 @@ WS（每則帶 `update_id`／`host`／`session`／`target_version`／`manual_upg
 - 409：`not_installed`（沒裝的只有 `grok`、`antigravity-cli` 且那台那家工具探測已登入時才裝；沒登入的 409 帶 `logged_in:false` 與寫明原因的 `message`；`claude`、`codex` 沒裝一律 409）、`already_current`、`state_unknown`（還沒巡過這台）、`install_in_progress`（同一台同時只跑一個）；都帶寫好的 `message`。
 - 裝完重讀狀態失敗（ssh 逾時等）時仍是 200，但 `state`、`integration` 是 `null`、多一個 `reread_error`（原因）：不拿裝之前的舊資料當結果。
 - 502：指令失敗（訊息尾段含輸出）；快照不動。`state` 不是 `current` 時裝完仍落後，由畫面講清楚。
+
+### 12.7e 極速模式 `GET`／`PUT /api/settings/turbo`
+
+設定存 config.toml `[turbo] enabled = false`、`skip_identities = []`（預設帳號寫 `default`）。
+
+- 回應：`{"enabled":true,"model":"fable","skip_identities":["x"],"counts":{"switched":3,"waiting":2,"excluded":4}}`。`counts` 只算執行中的 bot；關閉時 `waiting` 是尚未換回的 bot。
+- `PUT` 兩欄皆可省；`skip_identities` 整份取代（去空白、去重）。
 
 ### 12.7 安裝 CLI `POST /api/hosts/{name}/tools/install`
 `{ "kind": "claude"|"codex"|"grok", "via_bot_id"?: "01M1…", "install_id"?: "<每次請求唯一 ID>" }`。agy 不走這條（`POST /api/hosts/{name}/agy/install`），`kind` 不是這三家 400。User 或已登記 AGM 角色可呼叫（一般 Bot → 403 `user_only`）。

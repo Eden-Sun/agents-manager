@@ -96,6 +96,7 @@ GET /api/search/messages access=user+bot child=role_required group=core agm_gate
 GET /api/session access=self child=served group=core
 GET /api/settings/auto-update access=user child=refused group=cclass bot=user_only
 GET /api/settings/external-access access=user child=refused group=cclass bot=user_only
+GET /api/settings/turbo access=user child=refused group=cclass bot=user_only
 GET /api/settings/time-zone access=user+bot child=served group=cclass
 GET /api/spawn-authority access=user+bot child=refused
 GET /api/state access=user+bot child=served group=core
@@ -294,6 +295,7 @@ PUT /api/push/settings access=user child=refused group=misc-writes bot=user_only
 PUT /api/quota/reset-credit/snooze access=user child=refused group=quota bot=user_only
 PUT /api/settings/auto-update access=user child=refused group=cclass bot=user_only
 PUT /api/settings/external-access access=user child=refused group=cclass bot=user_only
+PUT /api/settings/turbo access=user child=refused group=cclass bot=user_only
 PUT /api/settings/time-zone access=user child=refused group=cclass bot=user_only
 PUT /api/supervisor/handoff access=user+bot child=refused group=supervisor agm_gated
 PUT /api/supervisor/persona access=user+bot child=refused group=supervisor agm_gated

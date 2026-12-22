@@ -10,6 +10,8 @@ var botRoutePolicies = []routePolicy{
 	{"PUT", "/api/settings/time-zone", policyUserOnly},
 	{"GET", "/api/settings/auto-update", policyUserOnly},
 	{"PUT", "/api/settings/auto-update", policyUserOnly},
+	{"GET", "/api/settings/turbo", policyUserOnly},
+	{"PUT", "/api/settings/turbo", policyUserOnly},
 	{"GET", "/api/settings/external-access", policyUserOnly},
 	{"PUT", "/api/settings/external-access", policyUserOnly},
 	{"GET", "/api/bots/update-restart", policyUserOnly},

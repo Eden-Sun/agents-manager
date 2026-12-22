@@ -19,6 +19,8 @@ func init() {
 	routeWrite(http.MethodPut, "/api/settings/time-zone", deps.UserOnly, putTimeZone)
 	routeGet("/api/settings/auto-update", deps.UserOnly, getAutoUpdate)
 	routeWrite(http.MethodPut, "/api/settings/auto-update", deps.UserOnly, putAutoUpdate)
+	routeGet("/api/settings/turbo", deps.UserOnly, getTurbo)
+	routeWrite(http.MethodPut, "/api/settings/turbo", deps.UserOnly, putTurbo)
 	routeGet("/api/settings/external-access", deps.UserOnly, getExternalAccess)
 	routeWrite(http.MethodPut, "/api/settings/external-access", deps.UserOnly, putExternalAccess)
 }
