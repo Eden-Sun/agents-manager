@@ -313,7 +313,7 @@ another root.
 
 - **Absolute-path invocations** (`/bin/launchctl`): they bypass PATH and shell function lookup, so all three layers miss
   them. **Never call a destructive command by absolute path**; if you must choose one, go through an indirection variable
-  such as `LAUNCHCTL_BIN=` pointing at a stand-in (`daemon-swap_test.sh` does this).
+  such as `LAUNCHCTL_BIN=` pointing at a stand-in (the `daemon-swap*_test.sh` suites do this).
 - **Non-shell child processes** (Python `subprocess`, `Bun.spawn`, anything using `execvp`): layers 2 and 3 protect the
   *shell's* command lookup, and `execvp` never goes through the shell, so only the PATH layer applies. Measured: with a
   complete PATH it blocks, with an overridden PATH Python and Bun both slip through (`FileNotFoundError` /
@@ -359,7 +359,7 @@ The step of the automatic deploy that replaces the binary: take the restart wind
 restart → verify → write `.built`. It used to be a throwaway script written per run by the build child; on 2026-09-20 one
 such script hard-coded `user_version` as 10 (that batch moved to 11), judged the swap failed, rolled back, the old binary
 was blocked by the version gate, and the daemon was down for 33 seconds. So it is under version control and its behaviour
-is pinned by `daemon-swap_test.sh`:
+is pinned by `daemon-swap_test.sh`, `daemon-swap-probe_test.sh` and `daemon-swap-roster_test.sh` (shared helpers: `daemon-swap-testlib.sh`):
 
 - The expected schema version is read from the checkout's `SCHEMA_HISTORY`, never hard-coded; unreadable means abort.
 - Before restoring the DB in a rollback, stop the daemon and remove `-wal`/`-shm`; after restoring, self-check
@@ -849,7 +849,7 @@ only open files under `target/` count, since someone is always working there); i
 Each round writes one line to `supervisor/AGM/disk-gc.log` (MB freed, what was skipped and why). `/tmp` leaks are handled by
 `sweep_stale_tmp` in `ubuntu-ci.sh` and are not duplicated here.
 
-Isolated test: `bash scripts/ops/disk-gc_test.sh` (HOME pointed at a temp directory, old files made with `touch -d`, fake
+Isolated tests: `bash scripts/ops/disk-gc_test.sh` and `bash scripts/ops/disk-gc-worktree_test.sh` (HOME pointed at a temp directory, old files made with `touch -d`, fake
 `df` and `agm`; it never touches the real caches). Install (**needs AGM approval**):
 
 ```sh

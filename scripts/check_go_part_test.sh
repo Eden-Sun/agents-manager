@@ -29,8 +29,8 @@ run_check() {
 
 run_check go
 want_head=$'gofmt -l .\ngo vet ./...\nstaticcheck ./...\nexhaustive ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...\ngo build ./...\ngo vet ./...'
-if [ "$(head -10 "$tmp/calls.log")" != "$want_head" ]; then
-    printf 'FAIL: check.sh go 的呼叫順序不對：\n%s\n' "$(head -10 "$tmp/calls.log")" >&2
+if [ "$(head -1 "$tmp/calls.log")" != 'gofmt -l .' ] || [ "$(head -10 "$tmp/calls.log" | LC_ALL=C sort)" != "$(printf '%s\n' "$want_head" | LC_ALL=C sort)" ]; then
+    printf 'FAIL: check.sh go 的靜態檢查呼叫不對（gofmt 要先，其餘九個都要在 go test 之前）：\n%s\n' "$(head -10 "$tmp/calls.log")" >&2
     fail=1
 fi
 if ! grep -q '^go list ./cmd/agents-managerd-go/' "$tmp/calls.log" || ! grep -q '^go list ./\.\.\.$' "$tmp/calls.log" || ! grep -q 'test -list' "$tmp/calls.log"; then
@@ -64,8 +64,7 @@ if grep -q '^go vet' "$tmp/calls.log" 2>/dev/null; then
 fi
 rm -f "$tmp/gofmt.out" "$tmp/calls.log"
 run_check go
-want_after_gofmt=$'gofmt -l .\ngo vet ./...'
-if [ "$(cat "$tmp/calls.log" | head -2)" != "$want_after_gofmt" ]; then
+if [ "$(head -1 "$tmp/calls.log")" != 'gofmt -l .' ] || ! grep -qx 'go vet ./...' "$tmp/calls.log"; then
     echo "FAIL: 格式乾淨時 gofmt 應先於 go vet 執行" >&2
     fail=1
 fi
@@ -98,6 +97,41 @@ restore_fakes() {
         chmod +x "$tmp/fake/$t"
     done
 }
+break_fake() {
+    printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\necho "%s-output-marker"\nexit 1\n' "$1" "$tmp" "$1" >"$tmp/fake/$1"
+    chmod +x "$tmp/fake/$1"
+}
+other_static_ran() {
+    [ "$(grep -cx 'go vet ./...' "$tmp/calls.log")" = 4 ] && [ "$(grep -cx 'go build ./...' "$tmp/calls.log")" = 3 ] &&
+        grep -qx 'exhaustive ./...' "$tmp/calls.log" && grep -qx 'staticcheck ./...' "$tmp/calls.log"
+}
+
+restore_fakes
+break_fake staticcheck
+rm -f "$tmp/calls.log"
+run_check go
+if [ "$rc" = 0 ] || ! other_static_ran || ! grep -q '^staticcheck-output-marker$' "$tmp/out.log" ||
+    [ "$(grep '靜態檢查失敗' "$tmp/out.log")" != '!! go 靜態檢查失敗：staticcheck ./...' ] || grep -q '^go test' "$tmp/calls.log"; then
+    printf 'FAIL: staticcheck 失敗要點名它、其餘靜態檢查照跑、不跑 go test，rc=%s\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+if [ "$(grep -A1 '^==> go: staticcheck' "$tmp/out.log" | tail -1)" != 'staticcheck-output-marker' ]; then
+    echo "FAIL: 失敗步驟的輸出要在它自己的步驟標題底下" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+
+restore_fakes
+break_fake staticcheck
+break_fake exhaustive
+rm -f "$tmp/calls.log"
+run_check go
+if [ "$rc" = 0 ] || [ "$(grep -c '靜態檢查失敗' "$tmp/out.log")" != 2 ] || ! grep -qx '!! go 靜態檢查失敗：exhaustive ./...' "$tmp/out.log"; then
+    printf 'FAIL: 兩個靜態檢查都失敗要兩個都點名，rc=%s\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
 go_test_line() {
     grep '^go test' "$tmp/calls.log" | tail -1
 }
