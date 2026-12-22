@@ -207,6 +207,7 @@ type StartOpts struct {
 	RefuseBackgroundJobs bool    `json:"refuse_background_jobs"`
 	ResumeSession        *string `json:"resume_session"`
 	ExpectedRestartRun   *string `json:"expected_restart_run,omitempty"`
+	RequireEmptyComposer bool    `json:"require_empty_composer,omitempty"`
 }
 
 type QueueClass string

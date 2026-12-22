@@ -25,6 +25,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/intents"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/lcaux"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
 )
 
 const (
@@ -72,6 +73,7 @@ type core struct {
 	turns      *eventbus.TurnBus
 	holds      *intents.Holds
 	claudeLive *claudelive.Baselines
+	turbo      *turboapply.Applier
 	bgCounts   *lcaux.BackgroundCounts
 	deny       *denyPort
 	shadowRoot string

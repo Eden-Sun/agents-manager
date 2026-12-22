@@ -250,6 +250,10 @@ func (s apiStateSources) BotConnected(ctx context.Context, bot db.Bot, host stri
 	return botstatus.ConnectedIn(ctx, hosts, session, host)
 }
 
+func (s apiStateSources) Turbo(ctx context.Context, bot db.Bot, run *db.Run) (any, any) {
+	return s.c.turboView(ctx, bot, run)
+}
+
 func (s apiStateSources) RunValue(ctx context.Context, bot db.Bot, run *db.Run, last *cacheclock.LastTurn) (any, error) {
 	if err := s.refuse(); err != nil {
 		return nil, err

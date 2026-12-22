@@ -83,6 +83,8 @@ type Service struct {
 	watching []ports.RunID
 
 	spawn func(ctx context.Context, name string, fn func(ctx context.Context))
+
+	composerCheck func(ctx context.Context, run db.Run, bot db.Bot) string
 }
 
 func New(d Deps) (*Service, error) {

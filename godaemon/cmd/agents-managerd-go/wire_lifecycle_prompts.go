@@ -111,7 +111,7 @@ func wireLifecyclePrompts(c *core) error {
 			c.loops[i].restartable = true
 		}
 	}
-	return nil
+	return wireTurboApply(c)
 }
 
 func (p promptsWiring) retainRuns(active []string) {

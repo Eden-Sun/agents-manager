@@ -324,3 +324,21 @@ func TestClaudeAPIBotPatchRefusesFastOnOpus56(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAModelPatchWhileTurboHoldsTheModelOnlySaves(t *testing.T) {
+	e := newCoreEnv(t)
+	e.userBot("b1", "alfa")
+	e.running("b1")
+	e.patch.holdModel = true
+	e.patch.outcome = LiveOutcome{Kind: LiveApplied}
+	out, err := e.patchAs(user, "b1", `{"model":"claude-opus-4-1"}`)
+	if err != nil || out["needs_restart"] != false || out["live_apply"] != nil || len(e.patch.applied) != 0 {
+		t.Fatalf("%v %v %v", out, e.patch.applied, err)
+	}
+	if len(e.cfg.botPatches) != 1 {
+		t.Fatalf("the model is still saved: %v", e.cfg.botPatches)
+	}
+	if _, err := e.patchAs(user, "b1", `{"effort":"high"}`); err != nil || len(e.patch.applied) != 1 || e.patch.applied[0][0] != "effort" {
+		t.Fatalf("%v %v", e.patch.applied, err)
+	}
+}

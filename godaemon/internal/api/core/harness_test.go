@@ -568,6 +568,7 @@ func (f *fakeConfig) PatchBot(_ context.Context, id string, p BotPatch) error {
 }
 
 type fakePatching struct {
+	holdModel bool
 	real      *auth.Resolver
 	fleet     map[string]bool
 	stampErr  error
@@ -586,6 +587,8 @@ func (f *fakePatching) FleetOperatorOver(ctx context.Context, caller string, tar
 	}
 	return f.fleet[caller], nil
 }
+
+func (f *fakePatching) HoldsLiveModel(context.Context, string) bool { return f.holdModel }
 
 func (f *fakePatching) ModelOnlyPatch(ctx context.Context, caller, target string) (bool, error) {
 	if f.real != nil {

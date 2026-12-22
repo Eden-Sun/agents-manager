@@ -64,6 +64,24 @@ func (s *Service) busyReasonLocked(ctx context.Context, botID ports.BotID, refus
 	return nil, nil
 }
 
+func (s *Service) SetComposerCheck(check func(ctx context.Context, run db.Run, bot db.Bot) string) {
+	s.composerCheck = check
+}
+
+func (s *Service) composerHeldLocked(ctx context.Context, bot db.Bot) (string, error) {
+	run, err := activeRun(ctx, s, bot.ID)
+	if err != nil {
+		return "", up(err)
+	}
+	if run == nil {
+		return "not_running", nil
+	}
+	if s.composerCheck == nil {
+		return "composer_unchecked", nil
+	}
+	return s.composerCheck(ctx, *run, bot), nil
+}
+
 func (s *Service) RestartBotWith(ctx context.Context, botID ports.BotID, opts ports.StartOpts) (ports.RunID, error) {
 	return s.restartWithAuthority(ctx, botID, opts, nil)
 }
@@ -151,6 +169,15 @@ func (s *Service) restartWithAuthority(ctx context.Context, botID ports.BotID, o
 		}
 		if why != nil {
 			return "", notIdle(botID, *why)
+		}
+	}
+	if opts.RequireEmptyComposer {
+		why, err := s.composerHeldLocked(ctx, *bot)
+		if err != nil {
+			return "", err
+		}
+		if why != "" {
+			return "", notIdle(botID, why)
 		}
 	}
 	if opts.ResumeNative && opts.ResumeRequired {

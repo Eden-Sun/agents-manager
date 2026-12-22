@@ -553,6 +553,7 @@ func wireEvents(c *core) error {
 			LimitHits:  c.events.status.LimitHits,
 			Hosts:      c.rt.HostRuntime,
 			Events:     c.bus,
+			Turbo:      c.turboView,
 		})
 	}
 	if c.events.project == nil || len(c.events.openInputs()) > 0 {

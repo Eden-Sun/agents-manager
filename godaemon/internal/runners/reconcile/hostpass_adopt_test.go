@@ -1110,3 +1110,30 @@ func TestNativeClaudeChildStaysClaudeAfterAdoptionAndReconcile(t *testing.T) {
 		t.Fatalf("native claude child changed kind on a later pass: %+v", got)
 	}
 }
+
+func TestAChildOfATurboParentDoesNotSaveFableAsItsModel(t *testing.T) {
+	for _, c := range []struct {
+		name, rev, want string
+	}{{"parent launched by turbo", "abc.turbo", "<nil>"}, {"parent not in turbo", "abc", "fable"}} {
+		t.Run(c.name, func(t *testing.T) {
+			pe := newPassEnv(t)
+			_, root := pe.herdr.workspace()
+			kidPane := pe.herdr.split(root)
+			parent, parentAgent := pe.parentAt("alfa", root)
+			pe.exec("UPDATE runs SET policy_rev=? WHERE bot_id=?", c.rev, parent)
+			pe.herdr.setAgents(agent(parentAgent, root, "idle"), agent(parentAgent+"-lastq", kidPane, "idle"))
+			pe.herdr.argv(root.id, 1, "claude", "--model", "fable")
+			pe.herdr.argv(kidPane.id, 2, "claude", "--model", "fable")
+			pe.hints.claim(parent, kidPane.id)
+			pe.mustReconcile()
+			kid := pe.kidsOf(parent)[0]
+			got := "<nil>"
+			if kid.Model != nil {
+				got = *kid.Model
+			}
+			if got != c.want {
+				t.Fatal(got)
+			}
+		})
+	}
+}

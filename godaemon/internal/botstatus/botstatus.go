@@ -43,7 +43,10 @@ type Deps struct {
 	LimitHits  LimitHits
 	Hosts      ports.HostRuntime
 	Events     Emitter
+	Turbo      TurboView
 }
+
+type TurboView func(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
 
 type Projector struct {
 	d Deps
@@ -104,14 +107,18 @@ func (p *Projector) Payload(ctx context.Context, botID ports.BotID) (map[string]
 		return nil, false, err
 	}
 	bot := *r.bot
-	return map[string]any{
+	out := map[string]any{
 		"bot_id":        bot.ID,
 		"limit_hit":     LimitHitJSON(ctx, p.d.LimitHits, bot),
 		"run":           p.runJSON(ctx, bot, r),
 		"host":          r.host,
 		"herdr_session": optional(bot.HerdrSession),
 		"connected":     p.connected(ctx, bot, r.host),
-	}, true, nil
+	}
+	if p.d.Turbo != nil {
+		out["effective_model"], out["turbo"] = p.d.Turbo(ctx, bot, r.run)
+	}
+	return out, true, nil
 }
 
 func (p *Projector) runJSON(ctx context.Context, bot db.Bot, r rows) any {

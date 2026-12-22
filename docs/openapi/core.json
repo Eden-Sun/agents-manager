@@ -1607,6 +1607,24 @@
               "null"
             ]
           },
+          "effective_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turbo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "switched",
+              "waiting",
+              "excluded",
+              null
+            ]
+          },
           "effort": {
             "type": [
               "string",
@@ -1884,6 +1902,7 @@
           "create_request_id",
           "cwd",
           "daemon_url_pending",
+          "effective_model",
           "effort",
           "env",
           "fast",
@@ -1919,6 +1938,7 @@
           "share_enabled",
           "share_profile",
           "track",
+          "turbo",
           "unread"
         ],
         "additionalProperties": false
@@ -1978,6 +1998,24 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "effective_model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turbo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "switched",
+              "waiting",
+              "excluded",
+              null
             ]
           },
           "effort": {
@@ -2194,6 +2232,7 @@
           "cluster",
           "cwd",
           "daemon_url_pending",
+          "effective_model",
           "effort",
           "fast",
           "id",
@@ -2222,7 +2261,8 @@
           "scheduled",
           "share_enabled",
           "share_profile",
-          "track"
+          "track",
+          "turbo"
         ],
         "additionalProperties": false
       },

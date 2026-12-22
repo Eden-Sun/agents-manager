@@ -39,4 +39,7 @@ var lifeLoops = map[string]string{
 	"keep-warm":          "W1E",
 	"codex-live":         "W1B",
 	"meta-api-autostop":  "W1A",
+	"turbo-apply":        "turbo",
+	"turbo-host-events":  "turbo",
+	"turbo-turn-events":  "turbo",
 }

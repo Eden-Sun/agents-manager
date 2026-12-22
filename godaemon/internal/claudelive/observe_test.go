@@ -330,3 +330,21 @@ func TestAFreshRunStopsBeingFreshOnceASwitchIsAdopted(t *testing.T) {
 		t.Fatal("採用過切換之後就不是 fresh")
 	}
 }
+
+func TestAChildLaunchedByTurboNeverSavesFableAsItsOwnModel(t *testing.T) {
+	const fable = "❯ /model fable\n  ⎿  Set model to Fable 5.2 and saved as your default for new sessions\n"
+	for _, c := range []struct {
+		name, rev string
+		kept      bool
+	}{{"turbo", "abc.turbo", true}, {"own choice", "abc", false}} {
+		w, b, ctx := newWorld(), NewBaselines(), context.Background()
+		w.bot("kid", "child", p("claude-opus-5-5"), nil)
+		run := w.run("r1", "kid")
+		w.runs["r1"].PolicyRev = p(c.rev)
+		w.screens["kid"] = fable
+		b.Observe(ctx, w, run, fable)
+		if got := *w.bots["kid"].Model; (got == "claude-opus-5-5") != c.kept {
+			t.Fatal(c.name, got)
+		}
+	}
+}

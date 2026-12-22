@@ -55,6 +55,7 @@ type Sources interface {
 	Deferred(botID string) bool
 	LowPriority(botID string) any
 	ClusterNames(projectID string, bots []db.Bot, runs map[string]db.Run) map[string]string
+	Turbo(ctx context.Context, bot db.Bot, run *db.Run) (effectiveModel, state any)
 	GitHub(ctx context.Context, projectID string) any
 	Top(ctx context.Context) (Top, error)
 }
@@ -359,7 +360,10 @@ func (b Builder) botJSON(ctx context.Context, in botInputs) (map[string]any, err
 	if in.cfg.AutoLowPriority != nil {
 		autoLow = in.cfg.AutoLowPriority(bot.ID, bot.Role)
 	}
+	effectiveModel, turboState := src.Turbo(ctx, bot, run)
 	return map[string]any{
+		"effective_model":     effectiveModel,
+		"turbo":               turboState,
 		"id":                  bot.ID,
 		"project_id":          bot.ProjectID,
 		"name":                name,

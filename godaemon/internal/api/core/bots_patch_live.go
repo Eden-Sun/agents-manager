@@ -54,6 +54,10 @@ func liveFields(kind string, b *botPatch) []string {
 	return []string{}
 }
 
+type liveModelHolder interface {
+	HoldsLiveModel(ctx context.Context, botID string) bool
+}
+
 func botAndRun(ctx context.Context, s *db.CoreStore, id string) (*db.Bot, *db.Run, error) {
 	bot, err := botByID(ctx, s, id)
 	if err != nil {
@@ -73,6 +77,10 @@ func (rt *Runtime) staleOrUnknown(ctx context.Context, id string) bool {
 
 func finishPatch(ctx context.Context, rt *Runtime, id, kind string, b *botPatch, needsRestart bool, prePatchRev *string) (map[string]any, error) {
 	fields := liveFields(kind, b)
+	if h, ok := rt.Patching.(liveModelHolder); ok && slices.Contains(fields, "model") && h.HoldsLiveModel(ctx, id) {
+		fields = slices.DeleteFunc(fields, func(f string) bool { return f == "model" })
+		needsRestart = needsRestart && len(fields) > 0
+	}
 	var live *LiveOutcome
 	interrupted := false
 	var baseline, target string

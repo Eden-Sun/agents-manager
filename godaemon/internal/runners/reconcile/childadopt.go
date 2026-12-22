@@ -13,6 +13,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/lifecycle/live"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/runaux"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/supervisorinbox"
 )
 
@@ -34,6 +35,7 @@ const (
 	sqlRevokeCred       = "UPDATE child_credentials SET state='revoked' WHERE spawn_id=? AND state='pending'"
 	sqlProjectManager   = "SELECT id FROM bots WHERE project_id=? AND role='manager' AND managed_by='user' AND deleted_at IS NULL LIMIT 1"
 	sqlAgyRuntimeModel  = "UPDATE runs SET runtime_model = ? WHERE bot_id = ? AND state IN ('starting','running') AND runtime_model IS NULL"
+	sqlTurboParentRun   = "SELECT 1 FROM runs WHERE bot_id = ? AND state IN ('starting','running','stopping') AND policy_rev LIKE ? LIMIT 1"
 	sqlChildModel       = "UPDATE bots SET model = COALESCE(?, model), effort = CASE WHEN ? = 1 AND EXISTS ( SELECT 1 FROM runs WHERE runs.bot_id = bots.id AND runs.state IN ('starting','running','stopping') AND runs.runtime_effort IS NOT NULL ) THEN effort ELSE COALESCE(?, effort) END, fast = CASE WHEN kind = 'codex' AND EXISTS ( SELECT 1 FROM runs WHERE runs.bot_id = bots.id AND runs.state IN ('starting','running','stopping') AND runs.runtime_fast IS NOT NULL ) THEN fast ELSE COALESCE(?, fast) END WHERE id = ?"
 
 	msgIsolatedChild    = "隔離實例不認領既有子 agent（`%s` 的 hook 指向別的資料目錄）；請在這顆 daemon 底下重開"
@@ -632,7 +634,7 @@ func (h *HostPass) syncPaneModel(ctx context.Context, host string, c passClient,
 		})
 	}
 	var modelArg, effortArg *string
-	if model != "" && bot.Model == nil {
+	if model != "" && bot.Model == nil && !h.modelFromTurboParent(ctx, bot, model) {
 		modelArg = &model
 	}
 	if effort != "" && wantEffort {
@@ -654,4 +656,24 @@ func (h *HostPass) syncPaneModel(ctx context.Context, host string, c passClient,
 	}
 	slog.Info("reconcile: read the child's model off its argv", "bot", bot.Name, "pane", agent.PaneID)
 	emit(ctx, h.deps.Events, "bot_changed", map[string]any{"bot_id": bot.ID})
+}
+
+func (h *HostPass) modelFromTurboParent(ctx context.Context, bot db.Bot, model string) bool {
+	if bot.ParentBotID == nil || !turboapply.IsTurboModel(model) {
+		return false
+	}
+	found := false
+	if err := h.read(func(q db.CoreConn) error {
+		rows, err := q.QueryContext(ctx, sqlTurboParentRun, *bot.ParentBotID, "%"+turboapply.LaunchMark)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		found = rows.Next()
+		return rows.Err()
+	}); err != nil {
+		slog.Warn("cannot tell whether the parent runs in turbo mode; child model left unset", "bot", bot.Name, "error", err)
+		return true
+	}
+	return found
 }

@@ -272,3 +272,18 @@ func TestScheduleDoesNothingWithoutADeferredApply(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestADeferredModelSwitchIsDroppedWhileTheModelIsHeld(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newService(t)
+	s.SetModelHeld(func(context.Context, string) bool { return true })
+	s.Defer("held-only", []string{"model"}, "r0", "r1", false)
+	if _, ran := s.ApplyOnce(context.Background(), "held-only"); !ran || f.applied() != 0 || s.IsDeferred("held-only") {
+		t.Fatal(ran, f.applied(), s.IsDeferred("held-only"))
+	}
+	s.Defer("held-mixed", []string{"model", "effort"}, "r0", "r1", false)
+	s.ApplyOnce(context.Background(), "held-mixed")
+	if f.applied() != 1 || !slices.Equal(f.calls[0].Fields, []string{"effort"}) {
+		t.Fatal(f.calls)
+	}
+}

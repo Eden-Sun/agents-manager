@@ -47,6 +47,8 @@ type inFlight struct {
 }
 
 type Service struct {
+	modelHeld func(ctx context.Context, botID string) bool
+
 	d        Deps
 	mu       sync.Mutex
 	gen      uint64
@@ -192,6 +194,16 @@ func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApply
 	}
 	defer s.finish(botID, gen)
 	fields := slices.Clone(queued.Fields)
+	if s.modelHeld != nil && slices.Contains(fields, "model") && s.modelHeld(ctx, botID) {
+		fields = slices.DeleteFunc(fields, func(f string) bool { return f == "model" })
+		if len(fields) == 0 {
+			s.finish(botID, gen)
+			if err := s.d.Events.Emit(ctx, "bot_changed", map[string]any{"bot_id": botID}); err != nil {
+				slog.Warn("could not emit bot_changed", "bot", botID, "error", err)
+			}
+			return prompt.LiveApplyOutcome{Kind: prompt.LiveFailed, Reason: "turbo_holds_model"}, true
+		}
+	}
 	outcome := s.d.Apply.ApplyLiveSettingWithRevision(ctx, botID, fields, queued.BaselineRev, queued.TargetRev)
 	busy := outcome.Kind == prompt.LiveFailed && IsBusyReason(outcome.Reason)
 	switch {
@@ -213,6 +225,10 @@ func (s *Service) ApplyOnce(ctx context.Context, botID string) (prompt.LiveApply
 		s.Schedule(ctx, botID)
 	}
 	return outcome, true
+}
+
+func (s *Service) SetModelHeld(held func(ctx context.Context, botID string) bool) {
+	s.modelHeld = held
 }
 
 func missing(vs ...any) bool {

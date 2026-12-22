@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runners/turboapply"
 )
 
 type Baselines struct {
@@ -117,6 +118,9 @@ func (b *Baselines) Observe(ctx context.Context, d ObserveDeps, run db.Run, scre
 	var botModel, botEffort *string
 	if child {
 		botModel = differs(seen.Model, bot.Model)
+		if botModel != nil && turboapply.FromLaunch(*cur, *botModel) {
+			botModel = nil
+		}
 		if seen.Effort != nil && *seen.Effort != CLIDefaultEffort {
 			botEffort = differs(seen.Effort, bot.Effort)
 		}

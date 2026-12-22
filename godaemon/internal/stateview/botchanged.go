@@ -130,7 +130,10 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 			cluster = c
 		}
 	}
+	effectiveModel, turboState := src.Turbo(ctx, *bot, run)
 	patch := map[string]any{
+		"effective_model":     effectiveModel,
+		"turbo":               turboState,
 		"name":                name,
 		"role":                optStr(bot.Role),
 		"track":               optStr(bot.Track),
