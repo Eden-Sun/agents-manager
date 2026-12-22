@@ -582,7 +582,9 @@ if [ "${rc}" = 0 ]; then
     esac
     if [ "${mode}" != docs_only ] && [ "${AGM_CI_PREBUILT_POPULATE:-1}" != 0 ] && [ -x scripts/ops/go-daemon-build.sh ]; then
         printf '\n==> [ubuntu-ci] populate prebuilt daemon cache（失敗不影響 CI 結果）\n' >> "${log}"
-        bounded "${log}" bash scripts/ops/go-daemon-build.sh --build-web --require-clean \
+        go_bin="${GO_BIN:-${HOME}/.local/go/bin/go}"
+        [ -x "${go_bin}" ] || go_bin=go
+        bounded "${log}" env GO_BIN="${go_bin}" bash scripts/ops/go-daemon-build.sh --build-web --require-clean \
             || printf '==> [ubuntu-ci] prebuilt cache populate 跳過或失敗（不影響 CI 結果）\n' >> "${log}"
     fi
 else
