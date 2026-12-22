@@ -11,11 +11,12 @@ import (
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/runtimeoverlay"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/turbo"
 )
 
 const (
-	LaunchMark      = ".turbo"
+	LaunchMark      = runtimeoverlay.TurboRevSuffix
 	Debounce        = 10 * time.Second
 	Sweep           = 60 * time.Second
 	PerHost         = 2
@@ -86,16 +87,13 @@ func IsTurboModel(model string) bool {
 	return strings.Contains(strings.ToLower(model), turbo.Model)
 }
 
-func pending(bot db.Bot, run db.Run, d turbo.Decision) bool {
-	if d.Applies && !Launched(run) {
-		return bot.Model == nil || *bot.Model != d.Model
-	}
-	return !d.Applies && Launched(run)
+func pending(run db.Run, d turbo.Decision) bool {
+	return d.Applies != Launched(run)
 }
 
-func state(enabled bool, bot db.Bot, run db.Run, d turbo.Decision) string {
+func state(enabled bool, run db.Run, d turbo.Decision) string {
 	switch {
-	case pending(bot, run, d):
+	case pending(run, d):
 		return StateWaiting
 	case !enabled:
 		return ""
@@ -123,7 +121,7 @@ func (a *Applier) View(ctx context.Context, bot db.Bot, run *db.Run) (effective,
 		effective = d.Model
 	}
 	if run != nil && run.State == "running" {
-		if s := state(enabled, bot, *run, d); s != "" {
+		if s := state(enabled, *run, d); s != "" {
 			turboState = s
 		}
 	}
@@ -145,7 +143,7 @@ func (a *Applier) Counts(ctx context.Context) (turbo.Counts, error) {
 		if err != nil {
 			return out, err
 		}
-		switch state(enabled, e.Bot, e.Run, d) {
+		switch state(enabled, e.Run, d) {
 		case StateSwitched:
 			out.Switched++
 		case StateWaiting:
@@ -229,7 +227,7 @@ func (a *Applier) Pass(ctx context.Context) {
 			slog.Warn("turbo: cannot decide", "bot", e.Bot.ID, "error", err)
 			continue
 		}
-		if !pending(e.Bot, e.Run, d) {
+		if !pending(e.Run, d) {
 			a.settled(e.Bot.ID)
 			continue
 		}
@@ -360,7 +358,7 @@ func (a *Applier) stillPending(ctx context.Context, botID string) bool {
 			continue
 		}
 		d, err := a.d.Decide(ctx, e.Bot)
-		return err == nil && e.Run.PolicyRev != nil && pending(e.Bot, e.Run, d)
+		return err == nil && e.Run.PolicyRev != nil && pending(e.Run, d)
 	}
 	return false
 }

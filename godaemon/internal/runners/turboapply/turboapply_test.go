@@ -350,17 +350,14 @@ func TestARestartThatChangesNothingIsGivenUp(t *testing.T) {
 	want(t, w.restarts, "a", "a", "a")
 }
 
-func TestABotAlreadyConfiguredForFableIsNotRestarted(t *testing.T) {
+func TestABotTheModeLeavesAloneIsNotRestarted(t *testing.T) {
 	w := newWorld("a")
-	model := turbo.Model
-	b := w.bots["a"]
-	b.Model = &model
-	w.bots["a"] = b
+	w.excluded["a"] = true
 	a := w.applier(t)
 	w.toggle(a, true)
 	w.pass(a)
 	want(t, w.restarts)
-	if c := counts(t, a); c != (turbo.Counts{Switched: 1}) {
+	if c := counts(t, a); c != (turbo.Counts{Excluded: 1}) {
 		t.Fatal(c)
 	}
 }

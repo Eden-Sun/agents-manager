@@ -2887,6 +2887,8 @@ WS（每則帶 `update_id`／`host`／`session`／`target_version`／`manual_upg
 設定存 config.toml `[turbo] enabled = false`、`skip_identities = []`（預設帳號寫 `default`）。
 
 - 回應：`{"enabled":true,"model":"fable","skip_identities":["x"],"counts":{"switched":3,"waiting":2,"excluded":4}}`。`counts` 只算執行中的 bot；關閉時 `waiting` 是尚未換回的 bot。
+- `GET /api/state` 的 bot、`bot_status` 事件與 `bot_changed` 的 `patch` 帶 `effective_model`（下次啟動用的模型，`null`＝CLI 自己決定）與 `turbo`（`"switched"`｜`"waiting"`｜`"excluded"`｜`null`；沒在執行、或模式關閉且沒有待換回的 bot 是 `null`）。
+- 模式套用中的 bot，`PATCH /api/bots/{id}` 改 `model` 只存檔、不當場套用（回應沒有 `live_apply`）。
 - `PUT` 兩欄皆可省；`skip_identities` 整份取代（去空白、去重）。
 - 生效對象：`kind` 正好是 `claude` 的頂層 bot（不含總管／應答、子 agent、`skip_identities` 內的身分）。啟動參數用 `--model fable` 並一律帶 `--effort`（`bots.effort`，否則上一個 run 回報的 effort，否則原模型的預設）；`[1m]`、額度判斷與 `policy_drift` 依 fable 計算。`bots.model`／`bots.effort` 與 `AM_MODEL`／`AM_EFFORT` 不變。
 - 自己的模型已是 Fable（`fable`、`claude-fable-*`，含 `[1m]`）的 bot 不套用，啟動參數與 revision 不變。讀不到原模型的預設 effort 時，這次照原模型啟動並記 warning。
