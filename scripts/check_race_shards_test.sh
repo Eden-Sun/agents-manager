@@ -89,5 +89,61 @@ run_check
 [ "$rc" != 0 ] || bad "go test -list 失敗時要失敗"
 grep -q 'go test -list' "$tmp/out.log" || bad "list 失敗要說明"
 
+rm "$tmp/fail_list"
+. "$ROOT/scripts/race-shards.sh"
+[ -s "$RACE_WEIGHTS_FILE" ] || bad "checked-in 的權重檔不存在或是空的：$RACE_WEIGHTS_FILE"
+mod=github.com/x/godaemon
+printf '%s\n' "$mod/internal/a" "$mod/internal/slow" "$mod/internal/b" "$mod/internal/slower" >"$tmp/pkgs"
+LC_ALL=C sort "$tmp/list.txt" >"$tmp/sorted"
+split_all() {
+    local s
+    for s in 0 1 2 3; do race_shard_names "$tmp/sorted" "$s" 4; done
+}
+: >"$tmp/w.empty"
+printf 'pkg 99 internal/gone\ntest 99 TestGone\n' >"$tmp/w.stale"
+for w in missing empty stale; do
+    RACE_WEIGHTS_FILE="$tmp/w.$w"
+    got="$(race_order_packages "$mod" <"$tmp/pkgs")"
+    [ "$got" = "$(cat "$tmp/pkgs")" ] || bad "權重檔 ${w}：套件要照原順序且一個不少，got：${got}"
+    got="$(split_all | LC_ALL=C sort)"
+    [ "$got" = "$(cat "$tmp/sorted")" ] || bad "權重檔 ${w}：4 片併集要剛好是完整清單，got：${got}"
+done
+printf 'pkg 20 internal/slow\npkg 90 internal/slower\npkg 80 internal/gone\ntest 100 TestAlpha\n' >"$tmp/w.good"
+RACE_WEIGHTS_FILE="$tmp/w.good"
+got="$(race_order_packages "$mod" <"$tmp/pkgs" | sed "s#$mod/internal/##" | paste -sd ' ' -)"
+[ "$got" = "slower slow a b" ] || bad "套件要慢的先、其餘照原順序：${got}"
+[ "$(race_shard_names "$tmp/sorted" 0 4)" = TestAlpha ] || bad "最重的測試要自己佔一片"
+sizes="$(for s in 1 2 3; do race_shard_names "$tmp/sorted" "$s" 4 | grep -c .; done | paste -sd ' ' -)"
+[ "$sizes" = "3 2 2" ] || bad "權重檔沒列到的測試要用相同的預設權重平均分到其餘片：${sizes}"
+got="$(split_all | LC_ALL=C sort)"
+[ "$got" = "$(cat "$tmp/sorted")" ] || bad "有權重時 4 片併集要剛好是完整清單：${got}"
+
+for broken in drop dup; do
+    rm -f "$tmp/calls.log"
+    rc=0
+    (
+        if [ "$broken" = drop ]; then
+            race_shard_names() { if [ "$2" = 0 ]; then echo TestAlpha; fi; }
+        else
+            race_shard_names() { cat "$1"; }
+        fi
+        gorun() { PATH="$tmp/fake:$PATH" "$@"; }
+        run_go_race_tests ./...
+    ) >"$tmp/out.log" 2>&1 || rc=$?
+    [ "$rc" != 0 ] || bad "分片併集不等於清單（${broken}）要失敗"
+    grep -q '有漏或重複' "$tmp/out.log" || bad "分片併集錯誤（${broken}）要說明原因"
+    if grep -q '^test -race' "$tmp/calls.log"; then bad "分片併集錯誤（${broken}）時不可開始跑測試"; fi
+done
+
+rm -f "$tmp/calls.log"
+rc=0
+(
+    race_order_packages() { head -n 1; }
+    gorun() { PATH="$tmp/fake:$PATH" "$@"; }
+    run_go_race_tests ./...
+) >"$tmp/out.log" 2>&1 || rc=$?
+[ "$rc" = 0 ] || { bad "套件排序壞掉時照原順序跑，rc=${rc}"; cat "$tmp/out.log" >&2; }
+grep '^test -race -count=1 -timeout 20m github' "$tmp/calls.log" | grep -q 'internal/a .*internal/b$' || bad "套件排序壞掉時每個套件仍要跑到"
+
 if [ "$fail" = 0 ]; then echo "check_race_shards_test: ok"; fi
 exit "$fail"

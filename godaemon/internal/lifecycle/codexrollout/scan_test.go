@@ -404,6 +404,7 @@ func TestMacosLocalCodexRolloutExtractedPredicatesMatchOriginalInlineConditions(
 }
 
 func TestMacosLocalCodexRolloutShortSuffixAndOldTailProduceIdenticalReplies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mfs := newMemRolloutFS()
 	clk := portstest.NewFakeClock(1000)
@@ -852,6 +853,7 @@ func TestMacosLocalCodexRolloutSealedProofOffsetsCountRawBytes(t *testing.T) {
 }
 
 func TestMacosLocalCodexRolloutPendingSecondAndThirdPollsReadOnlyDeltaOverlapAndPrefixAnchor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mfs := newMemRolloutFS()
 	clk := portstest.NewFakeClock(1000)
@@ -902,6 +904,7 @@ func TestMacosLocalCodexRolloutPendingSecondAndThirdPollsReadOnlyDeltaOverlapAnd
 }
 
 func TestMacosLocalCodexRolloutPendingCompletionAppendReadsExactIntervalUnion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mfs := newMemRolloutFS()
 	clk := portstest.NewFakeClock(1000)

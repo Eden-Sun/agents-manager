@@ -51,6 +51,10 @@ GOBIN="$HOME/go/bin" go install github.com/nishanths/exhaustive/cmd/exhaustive@v
 - `go build -o <檔>` 與 profile 類旗標不進沙箱，維持直接在本機執行。
 - 實測（16 核、62 GB）：一份整套測試 358 秒、2.0 GB；三份同時 385 秒、各約 2.0 GB。
 
+### `-race` 的分片與順序
+
+`scripts/race-shards.sh` 把 `cmd/agents-managerd-go` 分成 4 片，和「其餘套件」那一個 `go test` 同時跑。`scripts/race-weights.tsv` 是實測秒數（`pkg <秒> <套件相對路徑>`、`test <秒> <測試名>`）：4 片用「秒數長的先放進目前最空的那片」分配，沒列到的測試算 0.2 秒；其餘套件照秒數由慢到快傳給 `go test -p`（它照引數順序開跑），沒列到的排在後面、維持原順序。權重檔過期、空白或不存在只會讓分配變差，不會漏測：4 片併集必須剛好等於 `go test -list`，否則直接失敗。只列套件約 15 秒以上、測試約 1 秒以上的；明顯失衡時照最新的 `ubuntu-ci` 完整 log 更新。
+
 ### `-race` 不檢查 SQLite 函式庫
 
 `-race` 會把 `modernc.org/sqlite`（C 轉成的 Go）也加上檢查，資料庫多的測試因此慢約 6 倍。`scripts/race-shards.sh` 的 `RACE_GOFLAGS`、`.github/workflows/ci.yml` 與本機沙箱的 `go-shim-local.sh` 都以 `GOFLAGS` 關掉 `modernc.org/...` 的 race 與 checkptr，只留驅動層 `modernc.org/sqlite` 本身；我們自己的程式與其他依賴照常檢查。三處的值要一致，否則編譯快取不共用。自己設了 `GOFLAGS` 就以自己的為準；要連 SQLite 一起檢查時用 `GOFLAGS=-mod=readonly`。
