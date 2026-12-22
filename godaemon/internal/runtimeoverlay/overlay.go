@@ -20,6 +20,7 @@ const (
 	autoCompactEnv    = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 	agyAutoCompactEnv = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
 	longContext       = "[1m]"
+	TurboRevSuffix    = ".turbo"
 )
 
 type Apply int
@@ -84,17 +85,17 @@ func Resolve(bot db.Bot, rolePolicy map[string]any, isShareBot bool) (runtimepol
 }
 
 func PolicyRevOf(eff runtimepolicy.Effective, decision turbo.Decision) (string, error) {
-	fields := []any{
+	canon, err := serdejson.MarshalString([]any{
 		eff.ContextTokens, eff.KeepWarm, eff.KeepWarmAfterMin, eff.HotCompactAfterMin, eff.HotCompactMinPct, eff.WebSearch, eff.WebFetch,
-	}
-	if decision.Applies {
-		fields = append(fields, decision.Model)
-	}
-	canon, err := serdejson.MarshalString(fields)
+	})
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%016x", launchrev.FNV1a64(canon)), nil
+	rev := fmt.Sprintf("%016x", launchrev.FNV1a64(canon))
+	if decision.Applies {
+		rev += TurboRevSuffix
+	}
+	return rev, nil
 }
 
 func launchParams(kind, model string, tokens uint32) (string, map[string]string, []string) {

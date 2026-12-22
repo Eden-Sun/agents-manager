@@ -123,8 +123,12 @@ func TestPolicyRevMovesOnlyForTheBotsTurboChanges(t *testing.T) {
 	on := revs()
 	eligible := map[string]bool{"set": true, "ran": true, "new": true, "auto": true, "long": true}
 	for _, id := range ids {
-		if (on[id] != off[id]) != eligible[id] {
-			t.Errorf("%s: off %s on %s", id, off[id], on[id])
+		want := off[id]
+		if eligible[id] {
+			want += ".turbo"
+		}
+		if on[id] != want {
+			t.Errorf("%s: on = %s, want %s", id, on[id], want)
 		}
 	}
 	cfg.SkipIdentities = []string{"cc1"}
@@ -148,6 +152,21 @@ func TestTheQuotaGateJudgesTheModelTheBotWillRun(t *testing.T) {
 		withBot(t, store, id, func(_ db.CoreConn, b db.Bot) { bot = b })
 		if got := text(runquota.RunningModel(context.Background(), store, bot)); got != want {
 			t.Errorf("%s is gated as %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestPolicyRevMarksATurboLaunchWithASuffix(t *testing.T) {
+	eff, _ := Resolve(db.Bot{Kind: "claude"}, nil, false)
+	for _, c := range []struct {
+		decision turbo.Decision
+		want     string
+	}{
+		{turbo.Decision{Reason: turbo.ReasonOff}, "8992ed21ed5474a3"},
+		{turbo.Decision{Applies: true, Model: turbo.Model}, "8992ed21ed5474a3.turbo"},
+	} {
+		if got, err := PolicyRevOf(eff, c.decision); err != nil || got != c.want {
+			t.Errorf("PolicyRevOf(%+v) = %q, %v; want %q", c.decision, got, err, c.want)
 		}
 	}
 }
