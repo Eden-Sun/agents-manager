@@ -1,6 +1,8 @@
 #!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/ops-test-guard.sh"
+ops_test_guard
 PASS=0
 FAIL=0
 . "$HERE/disk-gc-testlib.sh"

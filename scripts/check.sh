@@ -134,8 +134,8 @@ check_ops() {
         echo "destructive-canary arm 失敗：護欄沒有裝起來，不能在沒有保護的情況下跑 ops 測試" >&2
         exit 1
     fi
-    local tests=() slowest=(scripts/ops/release-triage-kick_test.sh scripts/ops/disk-gc-worktree_test.sh scripts/ops/cutover-to-host_test.sh
-        scripts/ops/disk-gc_test.sh scripts/ops/daemon-update-kick_test.sh scripts/ops/daemon-swap-roster_test.sh
+    local tests=() slowest=(scripts/ops/release-triage-kick_test.sh scripts/ops/cutover-to-host_test.sh
+        scripts/ops/daemon-update-kick_test.sh scripts/ops/daemon-swap-roster_test.sh
         scripts/ops/daemon-swap_test.sh scripts/ops/daemon-swap-probe_test.sh scripts/ops/ubuntu-ci_test.sh
         scripts/agm_test.py scripts/ops/project-transfer_test.sh scripts/ops/dev-server-kick_test.sh
         scripts/ops/daemon-guard_test.sh scripts/ops/ci-watch-kick_test.sh)

@@ -29,7 +29,7 @@ is_other_db() {
 check_scripts() {
     local root=$1 bad=0 f hit lineno line stripped m
     while IFS= read -r f; do
-        case "${f}" in *_test.sh|*_test.py) continue ;; esac
+        case "${f}" in *_test.sh|*_test.py|*-testlib.sh) continue ;; esac
         [ -f "${root}/${f}" ] || continue
         while IFS= read -r hit; do
             lineno=${hit%%:*}
