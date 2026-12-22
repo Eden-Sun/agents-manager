@@ -257,7 +257,7 @@ for want in 'remote go vet ./...' 'remote staticcheck ./...' 'remote exhaustive 
     grep -qxF "$want" "$tmp/calls.log" || bad "遠端要跑：$want"
 done
 [ "$(grep -c '^remote go build' "$tmp/calls.log")" = 3 ] || bad "三平台 build 都要走遠端"
-[ "$(grep -c '^remote go test.*-run ' "$tmp/calls.log")" = 4 ] || bad "遠端 cmd/agents-managerd-go 要分 4 片：$(grep '^remote go test' "$tmp/calls.log")"
+[ "$(grep -c '^remote go test.*-run ' "$tmp/calls.log")" = 5 ] || bad "遠端 cmd/agents-managerd-go 要分 5 片：$(grep '^remote go test' "$tmp/calls.log")"
 grep '^remote go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -q -- '-timeout 20m' || bad "遠端其餘套件要帶 -timeout 20m"
 grep '^remote go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -q '/cmd/agents-managerd-go' && bad "遠端其餘套件不可含 cmd/agents-managerd-go"
 if grep -q '^local go \(vet\|build\|test\)' "$tmp/calls.log"; then bad "走遠端時本機不應再跑 vet／build／test"; fi
@@ -270,8 +270,8 @@ done
 gr env FAKE_SSH_FAIL=1 bash scripts/check.sh go
 [ "$rc" = 0 ] || { bad "連不上時要退回本機並成功，rc=$rc"; cat "$tmp/out" "$tmp/err" >&2; }
 grep -q '退回本機' "$tmp/out" || bad "連不上要印一行退回本機的說明"
-[ "$(grep -c '^local go test.*-run ' "$tmp/calls.log")" = 4 ] || bad "退回本機 cmd/agents-managerd-go 要分 4 片：$(grep '^local go test' "$tmp/calls.log")"
-grep '^local go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -qx 'local go test -race -count=1 -timeout 20m github.com/Eden-Sun/agents-manager/godaemon/internal/a' || bad "退回本機其餘套件要跑 go test（不含主套件）"
+[ "$(grep -c '^local go test.*-run ' "$tmp/calls.log")" = 5 ] || bad "退回本機 cmd/agents-managerd-go 要分 5 片：$(grep '^local go test' "$tmp/calls.log")"
+grep '^local go test -race' "$tmp/calls.log" | grep -v -- '-run ' | grep -qx 'local go test -race -count=1 -timeout 20m \(-p=16 \)\{0,1\}github.com/Eden-Sun/agents-manager/godaemon/internal/a' || bad "退回本機其餘套件要跑 go test（不含主套件）"
 if grep -q '^remote' "$tmp/calls.log"; then bad "連不上時不應碰遠端"; fi
 
 if [ "$fail" = 0 ]; then echo "go-remote_test: ok"; fi
