@@ -46,7 +46,10 @@ scripts/ops/claude-release-kick.sh|ops
 scripts/ops/daemon-boot.sh|ops
 scripts/ops/daemon-update-kick.sh|ops
 scripts/ops/dev-server-kick.ts|ops
+scripts/ops/daemon-swap.sh|ops
+scripts/ops/daemon-swap-testlib.sh|ops
 scripts/ops/disk-gc.sh|ops
+scripts/ops/disk-gc-testlib.sh|ops
 scripts/ops/herdr-full-restart.sh|ops
 scripts/ops/herdr-lan-check.sh|ops
 scripts/ops/herdr-update-kick.sh|ops

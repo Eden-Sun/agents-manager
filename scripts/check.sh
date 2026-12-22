@@ -134,7 +134,11 @@ check_ops() {
         echo "destructive-canary arm 失敗：護欄沒有裝起來，不能在沒有保護的情況下跑 ops 測試" >&2
         exit 1
     fi
-    local tests=() slowest=(scripts/ops/daemon-swap_test.sh scripts/ops/disk-gc_test.sh scripts/ops/release-triage-kick_test.sh)
+    local tests=() slowest=(scripts/ops/release-triage-kick_test.sh scripts/ops/disk-gc-worktree_test.sh scripts/ops/cutover-to-host_test.sh
+        scripts/ops/disk-gc_test.sh scripts/ops/daemon-update-kick_test.sh scripts/ops/daemon-swap-roster_test.sh
+        scripts/ops/daemon-swap_test.sh scripts/ops/daemon-swap-probe_test.sh scripts/ops/ubuntu-ci_test.sh
+        scripts/agm_test.py scripts/ops/project-transfer_test.sh scripts/ops/dev-server-kick_test.sh
+        scripts/ops/daemon-guard_test.sh scripts/ops/ci-watch-kick_test.sh)
     for t in "${slowest[@]}" scripts/*_test.sh scripts/ops/*_test.sh scripts/agm_test.py; do
         [ -f "$t" ] || continue
         case " ${tests[*]:-} " in *" $t "*) continue ;; esac
@@ -215,6 +219,47 @@ EOF
     bash "$ROOT/scripts/go-remote.sh" --no-sync sh -c "$script" _ "${sc:-v0.8.2}" "${ex:-v0.18.0}"
 }
 
+go_cross() {
+    gorun env GOOS="$1" CGO_ENABLED=0 go build ./... &&
+        gorun env GOOS="$1" CGO_ENABLED=0 go vet ./...
+}
+
+go_logged() {
+    local out="$1" rc=0
+    shift
+    ("$@") >"$out.log" 2>&1 || rc=$?
+    echo "$rc" >"$out.rc"
+}
+
+go_static_parallel() {
+    local dir i goos
+    local -a names=("go vet ./..." "staticcheck ./..." "exhaustive ./...") failed=() oses=(linux darwin windows)
+    for goos in "${oses[@]}"; do
+        names+=("GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./...")
+    done
+    dir="$(mktemp -d "${TMPDIR:-/tmp}/am-go-static.XXXXXX")"
+    go_logged "$dir/0" gorun go vet ./... &
+    go_logged "$dir/1" gorun staticcheck ./... &
+    go_logged "$dir/2" gorun exhaustive ./... &
+    {
+        i=3
+        for goos in "${oses[@]}"; do
+            go_logged "$dir/$i" go_cross "$goos"
+            i=$((i + 1))
+        done
+    } &
+    wait
+    for i in "${!names[@]}"; do
+        step "go: ${names[$i]}"
+        cat "$dir/$i.log" || true
+        [ "$(cat "$dir/$i.rc" 2>/dev/null)" = 0 ] || failed+=("${names[$i]}")
+    done
+    /bin/rm -rf "$dir"
+    [ "${#failed[@]}" -eq 0 ] && return 0
+    printf '!! go 靜態檢查失敗：%s\n' "${failed[@]}" >&2
+    return 1
+}
+
 check_go() {
     local mode="${1:-strict}" files="${2:-}" t d remote=0
     local -a targets tools=(go gofmt staticcheck exhaustive)
@@ -253,17 +298,20 @@ check_go() {
     else
         gorun() { (cd godaemon && "$@"); }
     fi
-    step "go: go vet ./..."
-    gorun go vet ./...
-    step "go: staticcheck ./..."
-    gorun staticcheck ./...
-    step "go: exhaustive ./..."
-    gorun exhaustive ./...
-    for goos in linux darwin windows; do
-        step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
-        gorun env GOOS="$goos" CGO_ENABLED=0 go build ./...
-        gorun env GOOS="$goos" CGO_ENABLED=0 go vet ./...
-    done
+    if [ "$remote" = 1 ]; then
+        step "go: go vet ./..."
+        gorun go vet ./...
+        step "go: staticcheck ./..."
+        gorun staticcheck ./...
+        step "go: exhaustive ./..."
+        gorun exhaustive ./...
+        for goos in linux darwin windows; do
+            step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
+            go_cross "$goos"
+        done
+    else
+        go_static_parallel || return 1
+    fi
     local pkgs="./..."
     if [ -n "$files" ]; then
         pkgs="$(printf '%s\n' "$files" | bash "$ROOT/scripts/check-go-affected.sh")"

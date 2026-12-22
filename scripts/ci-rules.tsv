@@ -42,7 +42,10 @@ scripts/ops/daemon-start.py|ops|-|__all__
 scripts/ops/daemon-boot.sh|ops|-|scripts/ops/daemon-boot_test.sh
 scripts/ops/daemon-update-kick.sh|ops|-|scripts/ops/daemon-update-kick_test.sh
 scripts/ops/dev-server-kick.ts|ops|-|scripts/ops/dev-server-kick_test.sh
-scripts/ops/disk-gc.sh|ops|-|scripts/ops/disk-gc_test.sh
+scripts/ops/daemon-swap.sh|ops|-|scripts/ops/daemon-swap_test.sh,scripts/ops/daemon-swap-probe_test.sh,scripts/ops/daemon-swap-roster_test.sh
+scripts/ops/daemon-swap-testlib.sh|ops|-|scripts/ops/daemon-swap_test.sh,scripts/ops/daemon-swap-probe_test.sh,scripts/ops/daemon-swap-roster_test.sh
+scripts/ops/disk-gc.sh|ops|-|scripts/ops/disk-gc_test.sh,scripts/ops/disk-gc-worktree_test.sh
+scripts/ops/disk-gc-testlib.sh|ops|-|scripts/ops/disk-gc_test.sh,scripts/ops/disk-gc-worktree_test.sh
 scripts/ops/herdr-full-restart.sh|ops|-|scripts/ops/herdr-full-restart_test.sh
 scripts/ops/herdr-lan-check.sh|ops|-|scripts/ops/herdr-lan-check_test.sh
 scripts/ops/herdr-update-kick.sh|ops|-|scripts/ops/herdr-update-kick_test.sh

@@ -22,6 +22,14 @@ check "$(printf '%s\nscripts/ops/cutover-to-host_test.sh\n' "$guards" | sort)" s
 check "$(printf '%s\nscripts/ops/build-web-bundle_test.sh\n' "$guards" | sort)" scripts/ops/build-web-bundle.py
 check "$(printf '%s\nscripts/ops/browser-gc-linux_test.sh\n' "$guards" | sort)" scripts/ops/browser_gc_linux_test.py
 check "$(printf '%s\nscripts/ops/destructive-canary_test.sh\n' "$guards" | sort)" scripts/ops/canary-baseline.tsv
+swap_suites="$(printf 'scripts/ops/%s_test.sh\n' daemon-swap daemon-swap-probe daemon-swap-roster)"
+for path in scripts/ops/daemon-swap.sh scripts/ops/daemon-swap-testlib.sh; do
+    check "$(printf '%s\n%s\n' "$guards" "$swap_suites" | LC_ALL=C sort)" "$path"
+done
+gc_suites="$(printf 'scripts/ops/%s_test.sh\n' disk-gc disk-gc-worktree)"
+for path in scripts/ops/disk-gc.sh scripts/ops/disk-gc-testlib.sh; do
+    check "$(printf '%s\n%s\n' "$guards" "$gc_suites" | LC_ALL=C sort)" "$path"
+done
 for path in scripts/check.sh scripts/ops/destructive-canary.sh scripts/ops/install-manifest.tsv scripts/ops/daemon-start.py scripts/ops/unknown.sh scripts/ci-ops-tests.py scripts/ci-changed-parts.sh scripts/ops/README.md scripts/ops/launchd/com.agm.outbox-gc.plist scripts/ops/systemd/com.agm.outbox-gc.service; do
     check __all__ "$path"
 done
