@@ -23,7 +23,10 @@ fi
 
 awk -v cores="$cores" -v busy="$load" 'BEGIN {
     jobs = int(cores - busy)
-    if (jobs < 1) jobs = 1
+    least = int(cores / 4)
+    if (least > 4) least = 4
+    if (least < 1) least = 1
+    if (jobs < least) jobs = least
     if (jobs > 8) jobs = 8
     print jobs
 }'

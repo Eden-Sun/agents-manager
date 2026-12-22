@@ -14,8 +14,13 @@ expect_jobs() {
 expect_jobs 16 0 8
 expect_jobs 16 7.9 8
 expect_jobs 16 9 7
-expect_jobs 16 15.9 1
-expect_jobs 16 24 1
+expect_jobs 16 13 4
+expect_jobs 16 15.9 4
+expect_jobs 16 24 4
+expect_jobs 64 90 4
+expect_jobs 8 24 2
+expect_jobs 4 24 1
+expect_jobs 2 24 1
 expect_jobs 1 0 1
 expect_jobs 64 0 8
-echo 'check-ops-jobs: 7 load-aware concurrency cases passed'
+echo 'check-ops-jobs: 12 load-aware concurrency cases passed'
