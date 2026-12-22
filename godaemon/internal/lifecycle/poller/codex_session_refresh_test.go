@@ -1,8 +1,11 @@
 package poller
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -290,18 +293,104 @@ func TestAnIdleCodexBindIsThrottledPerRun(t *testing.T) {
 func TestIdleCodexBindThrottlePrunesStaleRuns(t *testing.T) {
 	binds := NewCodexIdleBinds()
 	for range codexIdleBindKeep + 1 {
-		if !binds.due(db.NewULID(), 0) {
+		if !binds.due(db.NewULID(), "", 0) {
 			t.Fatal("first attempt throttled")
 		}
 	}
-	later := ports.MonoTime(CodexIdleBindEvery)
-	if !binds.due("fresh", later) {
+	later := ports.MonoTime(2 * CodexIdleBindMax)
+	if !binds.due("fresh", "", later) {
 		t.Fatal("fresh run throttled")
 	}
-	if len(binds.last) != 1 {
-		t.Fatalf("stale entries kept: %d", len(binds.last))
+	if len(binds.runs) != 1 {
+		t.Fatalf("stale entries kept: %d", len(binds.runs))
 	}
-	if binds.due("fresh", later+1) {
+	if binds.due("fresh", "", later+1) {
 		t.Fatal("fresh run not throttled")
+	}
+}
+
+func (f *refreshFixture) asksAfter(binds *CodexIdleBinds, wait time.Duration) {
+	f.t.Helper()
+	before := f.fake.gets
+	f.clock.Advance(wait - time.Millisecond)
+	f.idle(binds)
+	if f.fake.gets != before {
+		f.t.Fatalf("asked before %v", wait)
+	}
+	f.clock.Advance(time.Millisecond)
+	f.idle(binds)
+	if f.fake.gets != before+1 {
+		f.t.Fatalf("not asked after %v", wait)
+	}
+}
+
+func TestAnIdleCodexBindBacksOffUpToTheCap(t *testing.T) {
+	f := newRefreshFixture(t, false)
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	f.idle(binds)
+	for _, wait := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute} {
+		f.asksAfter(binds, wait)
+	}
+}
+
+func TestAnIdleCodexBindBackoffResetsOnATurnOrAPaneChange(t *testing.T) {
+	cases := map[string]func(f *refreshFixture, binds *CodexIdleBinds){
+		"turn_started": func(f *refreshFixture, binds *CodexIdleBinds) { binds.ObserveStatus(f.run, "working") },
+		"agent_status": func(f *refreshFixture, _ *CodexIdleBinds) {
+			f.exec("UPDATE runs SET agent_status='blocked' WHERE id=?", f.run)
+		},
+		"pane": func(f *refreshFixture, _ *CodexIdleBinds) {
+			f.exec("UPDATE runs SET pane_id='moved' WHERE id=?", f.run)
+		},
+		"terminal": func(f *refreshFixture, _ *CodexIdleBinds) {
+			f.exec("UPDATE runs SET terminal_id='replaced' WHERE id=?", f.run)
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newRefreshFixture(t, false)
+			f.t = t
+			f.fake.agent.AgentSession = nil
+			binds := NewCodexIdleBinds()
+			f.idle(binds)
+			f.asksAfter(binds, 30*time.Second)
+			f.asksAfter(binds, time.Minute)
+			change(f, binds)
+			before := f.fake.gets
+			f.idle(binds)
+			if name != "pane" && name != "terminal" && f.fake.gets != before {
+				t.Fatal("reset skipped the minimum interval")
+			}
+			f.asksAfter(binds, 30*time.Second)
+			f.asksAfter(binds, 30*time.Second)
+			f.asksAfter(binds, time.Minute)
+		})
+	}
+}
+
+func TestAnIdleCodexBindLogsOnlyStateChanges(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	f := newRefreshFixture(t, false)
+	session := f.fake.agent.AgentSession
+	f.fake.agent.AgentSession = nil
+	binds := NewCodexIdleBinds()
+	for range 4 {
+		f.idle(binds)
+		f.clock.Advance(CodexIdleBindMax)
+	}
+	binds.ObserveStatus(f.run, "working")
+	f.idle(binds)
+	f.clock.Advance(CodexIdleBindMax)
+	f.fake.agent.AgentSession = session
+	if _, ok := f.idle(binds); !ok {
+		t.Fatal("not bound")
+	}
+	out := buf.String()
+	if strings.Count(out, "codex native session idle bind") != 2 || strings.Count(out, "reason=not_proven") != 1 || strings.Count(out, "reason=bound") != 1 {
+		t.Fatalf("log: %s", out)
 	}
 }
