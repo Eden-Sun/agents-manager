@@ -104,6 +104,13 @@ if [ "$rc" != 0 ] || ! grep -qx 'go: 略過（缺 go）' "$tmp/out.log" || [ -e 
 fi
 mv "$tmp/fake/go.keep" "$tmp/fake/go"
 
+run_check bogus-mode
+if [ "$rc" != 2 ] || ! grep -q 'web-bundle' "$tmp/out.log" || ! grep -q 'web-verify' "$tmp/out.log" || ! grep -q 'default' "$tmp/out.log" || ! grep -q 'ops \[<base> <main> \[<head>\]\]' "$tmp/out.log"; then
+    printf 'FAIL: 不認得的模式應 rc=2 並列出全部模式，實際 rc=%s：\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+
 restore_fakes() {
     for t in staticcheck exhaustive; do
         printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\n' "$t" "$tmp" >"$tmp/fake/$t"

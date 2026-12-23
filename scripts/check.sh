@@ -427,5 +427,19 @@ case "${1:-default}" in
         check_web
         check_go lenient
         ;;
-    *) echo "用法：scripts/check.sh [changed [base]|web|ob|ops|go [lenient]|all]" >&2; exit 2 ;;
+    *)
+        cat >&2 <<'USAGE'
+用法：scripts/check.sh [模式]
+  changed [base]                 只驗相對 base（預設 origin/main）改到的部分
+  web                            web：install、typecheck、oxlint、bun test、vite build
+  web-bundle                     只跑 web 的 install 與 vite build
+  web-verify                     只跑 web 的 typecheck、oxlint、bun test（不 install、不 build）
+  ob                             OB 腳本測試
+  ops [<base> <main> [<head>]]   ops 腳本測試；給了 ref 就只跑那段差異碰到的
+  go [strict|lenient] [檔案清單] Go：gofmt、vet、staticcheck、exhaustive、三平台 build、go test -race
+  default                        不帶模式時：ob、ops、web、go lenient
+  all                            同 default
+USAGE
+        exit 2
+        ;;
 esac
