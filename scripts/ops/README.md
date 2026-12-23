@@ -830,22 +830,23 @@ temp directory; they never kill processes, close panes or touch the real outbox 
 
 ## disk-gc.sh (issue #835, Linux)
 
-Reclaims build caches and raises an alert when disk usage is high. Nothing used to reclaim disk on a schedule: the daemon's
-`select_gc` only runs when `[build.remote] enabled`, and each worktree's `target/` kept piling up.
+Caps the Go build caches, removes merged worktrees and raises an alert when disk usage is high.
 `com.agm.disk-gc.timer` (`OnActiveSec=600s`, `OnUnitActiveSec=3600s`, hourly) runs `bin/disk-gc.sh`; systemd only, **no
-launchd plist** (macOS is a separate matter).
+launchd plist** (the script picks `~/Library/Caches/go-build` on macOS, but that path is not verified on a Mac).
 
 | Step | Target | Rule (overridable via env) |
 | --- | --- | --- |
-| (b) | `target/*/incremental/*` of the main tree, every worktree registered in `git worktree list` (including ones like `~/project/agm-*` outside `.claude/worktrees`, plus unregistered `.claude/worktrees/*`), and the ubuntu-ci resident clone (`${AGM_CI_ROOT:-~/.cache/agents-manager/ci}/repo`) | Subdirectories with mtime older than `DISK_GC_INCREMENTAL_DAYS` (2) days are deleted |
-| (c) | Each worktree's `target/` (**not the main tree, not ubuntu-ci's clone**) | If the newest `target/*/.fingerprint` (and its first level) is older than `DISK_GC_TARGET_DAYS` (7) days → delete the whole `target/`; with no `.fingerprint` at all, make no judgement. ubuntu-ci's `target/` is a warm cache and is never deleted |
-| (f) | Size caps: ubuntu-ci's `ci/repo/target` (`DISK_GC_CI_TARGET_MB`, 25600) and `deploy-checkout/target` (`DISK_GC_DEPLOY_TARGET_MB`, 15360; `AGM_DEPLOY_CHECKOUT`) | Only while holding that build's lock: ubuntu-ci's `ci/lock` flock (refreshes `running-since` so CI does not report itself hung), or the deploy kick's `daemon-update.lock.guard` flock **and** a fresh `daemon-update.lock/` owned by disk-gc; also skipped when a process has its cwd or an open file under `target/`. Over the cap → delete `target/*/incremental` and `target/*/*/incremental`; still over → delete the whole `target/` (next build is a full rebuild). One log line with before/after MB and the reason; `0` disables a cap |
-| (d) | The disk holding `$HOME` | Usage ≥ `DISK_GC_ALERT_PCT` (85) or free space < `DISK_GC_ALERT_FREE_GB` (20) → `agm ops-alert --source disk-gc --reason disk_low` |
+| Go caches | Each directory in `DISK_GC_GO_CACHES` (colon-separated; default: the Go build cache `~/.cache/go-build` and the sandbox cache `~/.cache/agents-manager/go-local/gocache`) | Measured at most once every `DISK_GC_GO_CACHE_EVERY_MIN` (360) minutes. Only when a cache is larger than `DISK_GC_GO_CACHE_MB` (61440, i.e. 60 GB; `0` disables): delete entry files under its two-hex-digit subdirectories that have not been used for `DISK_GC_GO_CACHE_DAYS` (2) days; if it is still over the cap, delete those unused for 1 day. Entries used within the last day are never deleted, so a build in progress loses nothing it has just written (Go itself and the sandbox shim trim by the same mtime rule, with longer and equal ages). Skipped while `~/.cache/agents-manager/deploy-building` is younger than 30 minutes. One log line with before/after MB |
+| Worktrees | Registered worktrees under `.claude/worktrees/` | Removed with `git worktree remove` when clean, merged into `origin/main`, not locked, without an open issue claim, without a process inside, and idle for `WORKTREE_GC_AGE_SECS` (86400) |
+| Alert | The disk holding `$HOME` | Usage ≥ `DISK_GC_ALERT_PCT` (85) or free space < `DISK_GC_ALERT_FREE_GB` (20) → `agm ops-alert --source disk-gc --reason disk_low`; the detail names the Go caches and `.claude/worktrees` as the places to look |
 
-Safety: it deletes only those explicit paths; a path containing `..`, outside `$HOME`, with any symlink along the way, or
-whose real location does not match abandons the whole step; after `cd` it deletes with relative paths only. A worktree with
-a process whose cwd is inside, or a process holding a file open under `target/`, is left entirely alone (for the main tree
-only open files under `target/` count, since someone is always working there); if `/proc` is unreadable, nothing is deleted.
+The script no longer touches any `target/` directory or `~/.cache/agents-manager/remote-cargo`: those rules matched Cargo
+output only, and Go builds create none of it.
+
+Safety: a cache path containing `..`, outside `$HOME`, with any symlink along the way, or whose real location does not
+match is skipped; so is a directory without Go's own cache `README`. Only regular files directly inside `[0-9a-f][0-9a-f]/`
+are deleted; `README`, `trim.txt`, symlinked subdirectories and everything else are left alone. Worktree removal still
+needs `/proc` to prove no process is inside; if `/proc` is unreadable, no worktree is removed.
 Each round writes one line to `supervisor/AGM/disk-gc.log` (MB freed, what was skipped and why). `/tmp` leaks are handled by
 `sweep_stale_tmp` in `ubuntu-ci.sh` and are not duplicated here.
 
@@ -1037,8 +1038,8 @@ Locally, agents wrap up with `scripts/check.sh changed`, which runs only the web
 own `daemon-update.lock` (`${AGM_CI_DEPLOY_DIR:-$AGM_DIR}`, default `~/.config/agents-manager/supervisor/AGM`; owner pid alive).
 While a deploy holds it and is still building, the part waits and prints one line (`CI 讓路`), then continues when the binary
 is built. `ob`, `ops` and `web` never wait. The kick writes `swap` to `daemon-update.lock/phase` once the binary is built, so
-waiting for the restart window and the swap itself do not hold CI back; a lock without that file (an older kick, or disk-gc
-trimming the deploy target) counts as building. The wait is bounded by `AGM_CI_DEPLOY_WAIT` seconds (default `1800`, `0` =
+waiting for the restart window and the swap itself do not hold CI back; a lock without that file (an older kick) counts as
+building. The wait is bounded by `AGM_CI_DEPLOY_WAIT` seconds (default `1800`, `0` =
 never yield); on timeout it prints the reason and runs anyway. A stale lock whose owner is dead is not waited for, and no new
 lock is created. A CI round already running a build when a deploy starts is never killed. `AGM_CI_DEPLOY_POLL` (default 10 s)
 is the poll step.

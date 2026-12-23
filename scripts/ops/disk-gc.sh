@@ -7,20 +7,21 @@ AGM_REPO="${AGM_REPO:-$HOME/project/agents-manager}"
 AGM="${AGM_BIN:-$DIR/bin/agm}"
 DF="${DF_BIN:-df}"
 GIT="${DISK_GC_GIT:-git}"
-CI_ROOT="${AGM_CI_ROOT:-$HOME/.cache/agents-manager/ci}"
-REMOTE_DAYS="${DISK_GC_REMOTE_CARGO_DAYS:-7}"
-INC_DAYS="${DISK_GC_INCREMENTAL_DAYS:-2}"
-POOL_HOURS="${DISK_GC_POOL_INCREMENTAL_HOURS:-6}"
-TARGET_DAYS="${DISK_GC_TARGET_DAYS:-7}"
 ALERT_PCT="${DISK_GC_ALERT_PCT:-85}"
 ALERT_FREE_GB="${DISK_GC_ALERT_FREE_GB:-20}"
-DEPLOY="${AGM_DEPLOY_CHECKOUT:-$HOME/.cache/agents-manager/deploy-checkout}"
-KICK_DIR="${DISK_GC_KICK_DIR:-$DIR}"
-CI_CAP_MB="${DISK_GC_CI_TARGET_MB:-25600}"
-DEPLOY_CAP_MB="${DISK_GC_DEPLOY_TARGET_MB:-15360}"
-for v in REMOTE_DAYS INC_DAYS TARGET_DAYS POOL_HOURS ALERT_PCT ALERT_FREE_GB CI_CAP_MB DEPLOY_CAP_MB; do
+GO_CACHE_MB="${DISK_GC_GO_CACHE_MB:-61440}"
+GO_CACHE_DAYS="${DISK_GC_GO_CACHE_DAYS:-2}"
+GO_CACHE_EVERY_MIN="${DISK_GC_GO_CACHE_EVERY_MIN:-360}"
+for v in ALERT_PCT ALERT_FREE_GB GO_CACHE_MB GO_CACHE_DAYS GO_CACHE_EVERY_MIN; do
   case "${!v}" in ''|*[!0-9]*) echo "disk-gc: ${v} 不是數字（${!v}）" >&2; exit 2 ;; esac
 done
+case "$(uname -s)" in
+  Darwin) GO_BUILD_CACHE="$HOME/Library/Caches/go-build" ;;
+  *) GO_BUILD_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/go-build" ;;
+esac
+GO_CACHES="${DISK_GC_GO_CACHES:-$GO_BUILD_CACHE:$HOME/.cache/agents-manager/go-local/gocache}"
+GO_CACHE_STAMP="$DIR/disk-gc.go-cache.stamp"
+DEPLOY_BUILDING="${DISK_GC_DEPLOY_BUILDING:-$HOME/.cache/agents-manager/deploy-building}"
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -65,192 +66,37 @@ under() {
   awk -v d="$2" '$0 == d || index($0, d "/") == 1 { f = 1; exit } END { exit !f }' "$1"
 }
 kb_of() { du -sk -- "$1" 2>/dev/null | awk '{print $1}'; }
-remove() {
-  local kb
-  [ ! -L "$1" ] && [ -e "$1" ] || return 1
-  kb=$(kb_of "$1"); kb=${kb:-0}
-  rm -rf -- "$1" || return 1
-  FREED_KB=$((FREED_KB + kb))
+trim_go_cache() {
+  local c="${1%/}" cap_kb=$((GO_CACHE_MB * 1024)) kb0 kb1 days
+  [ -e "$c" ] || [ -L "$c" ] || return 0
+  if ! safe_dir "$c"; then skip "${c}（路徑不符預期或含 symlink）"; return 0; fi
+  if ! grep -q 'Go build system' "$c/README" 2>/dev/null; then skip "${c}（沒有 Go 快取的 README，不當成 Go 快取）"; return 0; fi
+  kb0=$(kb_of "$c"); kb0=${kb0:-0}
+  [ "$kb0" -gt "$cap_kb" ] || return 0
+  kb1=$kb0
+  for days in "$GO_CACHE_DAYS" 1; do
+    [ "$days" -ge 1 ] || continue
+    find "$c"/[0-9a-f][0-9a-f] -mindepth 1 -maxdepth 1 -type f -mmin +$((days * 1440)) -delete 2>/dev/null
+    kb1=$(kb_of "$c"); kb1=${kb1:-0}
+    [ "$kb1" -gt "$cap_kb" ] || break
+  done
+  [ "$kb1" -lt "$kb0" ] && FREED_KB=$((FREED_KB + kb0 - kb1))
+  log "修剪 Go 快取 ${c}：$((kb0 / 1024)) MB → $((kb1 / 1024)) MB（上限 ${GO_CACHE_MB} MB；只刪至少 1 天沒用到的項目）"
+  [ "$kb1" -gt "$cap_kb" ] && skip "${c}（剩下的都是 1 天內用過的，仍超過上限 ${GO_CACHE_MB} MB）"
+  return 0
 }
 
-if [ "$PROC_OK" != 1 ]; then
-  log "讀不到 /proc，無法確認有沒有行程在用，這輪不刪任何東西"
-  skip "沒有 /proc"
-else
-  RC="$HOME/.cache/agents-manager/remote-cargo"
-  has_daemon() {
-    local file
-    for file in "$1"/release/agents-managerd{,-go}{,.bak*,.prev*}; do
-      if [ -e "$file" ] || [ -L "$file" ]; then return 0; fi
-    done
-    return 1
-  }
-
-  if [ -e "$RC" ] || [ -L "$RC" ]; then
-    if safe_dir "$RC" && cd "$RC" 2>/dev/null; then
-      while IFS= read -r -d '' d; do
-        name="${d#./}"
-        if under "$CWDS" "$(phys "$RC/$name")" || under "$FDS" "$(phys "$RC/$name")"; then skip "remote-cargo/${name}（有行程在用）"; continue; fi
-        protected=0
-        for target in "$d"/target "$d"/shared*/target; do
-          if has_daemon "$target"; then protected=1; break; fi
-        done
-        if [ "$protected" = 1 ]; then skip "remote-cargo/$name (daemon)"; continue; fi
-        remove "./$name" || skip "remote-cargo/${name}（刪除失敗）"
-      done < <(find . -mindepth 1 -maxdepth 1 -type d -mmin +$((REMOTE_DAYS * 1440)) -print0 2>/dev/null)
-    else
-      skip "remote-cargo（路徑不符預期或含 symlink，整步放棄）"
-    fi
+if [ "$GO_CACHE_MB" -gt 0 ]; then
+  if [ -n "$(find "$DEPLOY_BUILDING" -mmin -30 2>/dev/null)" ]; then
+    skip "Go 快取（正式版建置中）"
+  elif [ -z "$(find "$GO_CACHE_STAMP" -mmin -"$GO_CACHE_EVERY_MIN" 2>/dev/null)" ]; then
+    : > "$GO_CACHE_STAMP" 2>/dev/null || true
+    while IFS= read -r c; do
+      [ -n "$c" ] && trim_go_cache "$c"
+    done <<EOF_GO
+$(printf '%s\n' "$GO_CACHES" | tr ':' '\n')
+EOF_GO
   fi
-
-  if [ -d "$RC" ] && [ ! -L "$RC" ] && safe_dir "$RC" && cd "$RC" 2>/dev/null; then
-    for h in ./*/; do
-      h="${h%/}"; [ -d "$h" ] && [ ! -L "$h" ] || continue
-      for s in "$h"/shared*; do
-        [ -e "$s" ] || [ -L "$s" ] || continue
-        if [ -L "$s" ] || ! safe_dir "$RC/${s#./}"; then skip "remote-cargo/${s#./}（路徑不符預期或含 symlink）"; continue; fi
-        [ -d "$s" ] || continue
-        for pr in "$s"/target/*; do
-          [ -d "$pr" ] && [ ! -L "$pr" ] || continue
-          inc="$pr/incremental"
-          [ -d "$inc" ] && [ ! -L "$inc" ] || continue
-          while IFS= read -r -d '' x; do
-            name="${x#./}"
-            if under "$CWDS" "$(phys "$RC/$name")" || under "$FDS" "$(phys "$RC/$name")"; then skip "remote-cargo/${name}（有行程在用）"; continue; fi
-            recent=$(find "$x" -mmin -$((POOL_HOURS * 60)) -print -quit 2>/dev/null); rc=$?
-            if [ -n "$recent" ] || [ "$rc" -ne 0 ]; then continue; fi
-            remove "$x" || skip "remote-cargo/${name}（刪除失敗）"
-          done < <(find "$inc" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
-        done
-      done
-    done
-  fi
-
-  gc_tree() {
-    local tree="$1" kind="$2" prof inc profname
-    [ -e "$tree/target" ] || return 0
-    if ! safe_dir "$tree" || ! safe_dir "$tree/target"; then skip "${tree}（路徑不符預期或含 symlink）"; return 0; fi
-    if [ "$kind" = worktree ] && under "$CWDS" "$(phys "$tree")"; then skip "${tree}（有行程的 cwd 在底下）"; return 0; fi
-    if under "$FDS" "$(phys "$tree/target")"; then skip "${tree}（target/ 底下有行程開著檔）"; return 0; fi
-    cd "$tree/target" || return 0
-    [ "$(pwd -P)" = "$HOME_REAL${tree#"$HOME"}/target" ] || { skip "${tree}（實際位置不符）"; return 0; }
-    if [ "$kind" = worktree ]; then
-      local have=0 recent=0 unreadable=0 fp out rc
-      for fp in ./*/.fingerprint; do
-        [ -d "$fp" ] && [ ! -L "$fp" ] || continue
-        have=1
-        out=$(find "$fp" -maxdepth 2 -mmin -$((TARGET_DAYS * 1440)) -print -quit 2>/dev/null); rc=$?
-        if [ -n "$out" ]; then recent=1
-        elif [ "$rc" -ne 0 ]; then unreadable=1
-        fi
-      done
-      if [ "$unreadable" = 1 ]; then
-        skip "${tree}/target（.fingerprint 讀不完，不能證明久沒用，整棵保留）"
-      elif [ "$have" = 1 ] && [ "$recent" = 0 ]; then
-        cd "$tree" || return 0
-        has_daemon ./target && { skip "$tree/target (daemon)"; return 0; }
-        remove ./target || skip "${tree}/target（刪除失敗）"
-        return 0
-      fi
-    fi
-    for prof in ./*/; do
-      profname="${prof%/}"
-      [ -d "$profname" ] && [ ! -L "$profname" ] || continue
-      inc="$profname/incremental"
-      [ -d "$inc" ] && [ ! -L "$inc" ] || continue
-      while IFS= read -r -d '' x; do
-        remove "$x" || skip "${tree}/target/${x#./}（刪除失敗）"
-      done < <(find "$inc" -mindepth 1 -maxdepth 1 -type d -mmin +$((INC_DAYS * 1440)) -print0 2>/dev/null)
-    done
-  }
-
-  if safe_dir "$AGM_REPO"; then
-    gc_tree "${AGM_REPO%/}" main
-    GT_DONE=""
-    if WTS=$("$GIT" -C "$AGM_REPO" worktree list --porcelain 2>/dev/null); then
-      while IFS= read -r line; do
-        case "$line" in "worktree "*) ;; *) continue ;; esac
-        w="${line#worktree }"
-        [ "$w" = "${AGM_REPO%/}" ] && continue
-        GT_DONE="${GT_DONE}${w}
-"
-        gc_tree "$w" worktree
-      done <<EOF_WTS
-$WTS
-EOF_WTS
-    else
-      skip "git worktree list 失敗，只掃 .claude/worktrees"
-    fi
-    WT="${AGM_REPO%/}/.claude/worktrees"
-    if [ -e "$WT" ] || [ -L "$WT" ]; then
-      if safe_dir "$WT"; then
-        for w in "$WT"/*; do
-          [ -d "$w" ] && [ ! -L "$w" ] || continue
-          printf '%s\n' "$GT_DONE" | grep -qxF "$w" && continue
-          gc_tree "$w" worktree
-        done
-      else
-        skip "${WT}（路徑不符預期或含 symlink）"
-      fi
-    fi
-  else
-    skip "${AGM_REPO}（路徑不符預期，整步放棄）"
-  fi
-  CI_REPO="${CI_ROOT}/repo"
-  if [ -e "$CI_REPO" ] || [ -L "$CI_REPO" ]; then
-    gc_tree "$CI_REPO" main
-  fi
-
-  over_cap() {
-    local kb
-    [ "$2" -gt 0 ] && [ -d "$1/target" ] && [ ! -L "$1/target" ] || return 1
-    kb=$(kb_of "$1/target"); [ "${kb:-0}" -gt $(($2 * 1024)) ]
-  }
-  cap_tree() {
-    local tree="$1" cap_mb="$2" t="$1/target" kb0 kb1 why inc
-    if ! safe_dir "$tree" || ! safe_dir "$t"; then skip "${t}（路徑不符預期或含 symlink）"; return 0; fi
-    if under "$CWDS" "$(phys "$t")" || under "$FDS" "$(phys "$t")"; then skip "${t}（有行程在用）"; return 0; fi
-    kb0=$(kb_of "$t"); kb0=${kb0:-0}
-    [ "$kb0" -gt $((cap_mb * 1024)) ] || return 0
-    for inc in "$t"/*/incremental "$t"/*/*/incremental; do
-      [ -d "$inc" ] && [ ! -L "$inc" ] || continue
-      remove "$inc" || skip "${inc}（刪除失敗）"
-    done
-    why="超過上限 ${cap_mb} MB：刪 incremental"
-    kb1=$(kb_of "$t"); kb1=${kb1:-0}
-    if [ "$kb1" -gt $((cap_mb * 1024)) ]; then
-      has_daemon "$t" && { skip "$t (daemon)"; return 0; }
-      if remove "$t"; then why="${why}；仍超過：刪整個 target"; kb1=0; else skip "${t}（刪除失敗）"; fi
-    fi
-    log "修剪 ${t}：$((kb0 / 1024)) MB → $((kb1 / 1024)) MB（${why}）"
-  }
-  if over_cap "$CI_REPO" "$CI_CAP_MB"; then
-    if [ ! -L "${CI_ROOT}/lock" ] && exec 7>>"${CI_ROOT}/lock" && flock -n 7; then
-      date +%s > "${CI_ROOT}/running-since" 2>/dev/null
-      cap_tree "$CI_REPO" "$CI_CAP_MB"
-      exec 7>&-
-    else
-      exec 7>&- 2>/dev/null
-      skip "${CI_REPO}/target（ubuntu-ci 正在跑，拿不到 ${CI_ROOT}/lock）"
-    fi
-  fi
-  if over_cap "$DEPLOY" "$DEPLOY_CAP_MB"; then
-    KLOCK="$KICK_DIR/daemon-update.lock"
-    if [ -d "$KICK_DIR" ] && [ ! -L "$KLOCK.guard" ] && exec 8>>"$KLOCK.guard" && flock -n 8; then
-      if mkdir "$KLOCK" 2>/dev/null; then
-        echo "$$ $(date +%s)" > "$KLOCK/owner"
-        cap_tree "$DEPLOY" "$DEPLOY_CAP_MB"
-        rm -rf "$KLOCK"
-      else
-        skip "${DEPLOY}/target（部署正在建置，${KLOCK} 存在）"
-      fi
-      exec 8>&-
-    else
-      exec 8>&- 2>/dev/null
-      skip "${DEPLOY}/target（部署正在建置，拿不到 ${KLOCK}.guard）"
-    fi
-  fi
-  cd / || true
 fi
 
 WT_AGE_SECS="${WORKTREE_GC_AGE_SECS:-86400}"
@@ -352,7 +198,7 @@ if [ -n "$line" ]; then
   case "$avail_kb$pct" in *[!0-9]*|'') log "df 輸出看不懂：$line"; exit 0 ;; esac
   free_gb=$((avail_kb / 1048576))
   if [ "$pct" -ge "$ALERT_PCT" ] || [ "$free_gb" -lt "$ALERT_FREE_GB" ]; then
-    detail="${HOME} 所在磁碟使用率 ${pct}%、剩 ${free_gb} GB（門檻 ${ALERT_PCT}%／${ALERT_FREE_GB} GB）；這輪釋放 ${freed_mb} MB。到 agm-host 查 ~/.cache/agents-manager/remote-cargo 與各 worktree 的 target/"
+    detail="${HOME} 所在磁碟使用率 ${pct}%、剩 ${free_gb} GB（門檻 ${ALERT_PCT}%／${ALERT_FREE_GB} GB）；這輪釋放 ${freed_mb} MB。先看 Go 編譯快取（$(printf '%s' "$GO_CACHES" | tr ':' ' ')）與 .claude/worktrees 的大小"
     log "ALERT disk_low：$detail"
     if [ -x "$AGM" ] || command -v "$AGM" >/dev/null 2>&1; then
       "$AGM" --compact ops-alert --source disk-gc --reason disk_low --detail "$detail" >> "$LOG" 2>&1 || log "推 ops-alert 失敗，只留在這份 log"

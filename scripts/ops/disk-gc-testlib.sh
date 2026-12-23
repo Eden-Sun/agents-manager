@@ -14,13 +14,13 @@ setup() {
   AGM_DIR="$HOME/.config/agents-manager/supervisor/AGM"
   FIX="$ROOT/fix"; BIN="$ROOT/fakebin"
   REPO="$HOME/project/agents-manager"
-  mkdir -p "$AGM_DIR/bin" "$HOME/.cache/agents-manager" "$REPO/target/debug" "$REPO/.claude/worktrees" "$FIX" "$BIN"
+  mkdir -p "$AGM_DIR/bin" "$HOME/.cache/agents-manager" "$REPO/.claude/worktrees" "$FIX" "$BIN"
   git -C "$REPO" init -q -b main
   git -C "$REPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   git -C "$REPO" update-ref refs/remotes/origin/main HEAD
   cp "$HERE/disk-gc.sh" "$AGM_DIR/bin/disk-gc.sh"
   LOG="$AGM_DIR/disk-gc.log"; : > "$LOG"
-  RC="$HOME/.cache/agents-manager/remote-cargo"
+  GOC="$HOME/.cache/go-build"
   : > "$FIX/agm.log"
   cat > "$BIN/agm" <<STUB
 #!/bin/bash
@@ -44,11 +44,15 @@ if touch -d '30 days ago' "$(mktemp)" 2>/dev/null; then
 else
   old() { touch -t "$(date -v-30d +%Y%m%d%H%M)" "$@"; }
 fi
-mk_target() {
-  local t="$1"
-  mkdir -p "$t/target/debug/incremental/oldcrate-aaa" "$t/target/debug/incremental/newcrate-bbb" "$t/target/debug/.fingerprint"
-  echo x > "$t/target/debug/incremental/oldcrate-aaa/f"; echo x > "$t/target/debug/incremental/newcrate-bbb/f"
-  old "$t/target/debug/incremental/oldcrate-aaa"
-  if [ "${2:-no}" = yes ]; then old "$t/target/debug/.fingerprint"; fi
+hours_old() {
+  local h="$1"; shift
+  touch -d "${h} hours ago" "$@" 2>/dev/null || touch -t "$(date -v-"${h}"H +%Y%m%d%H%M)" "$@"
 }
+mk_go_cache() {
+  local c="$1"
+  mkdir -p "$c/00" "$c/ab" "$c/ff"
+  printf 'This directory holds cached build artifacts from the Go build system.\n' > "$c/README"
+  : > "$c/trim.txt"
+}
+blob() { mkdir -p "${1%/*}"; head -c $(($2 * 1024)) /dev/zero > "$1"; }
 run() { PATH="$BIN:${AM_CANARY_DIR:+$AM_CANARY_DIR:}/usr/bin:/bin" AGM_REPO="$REPO" DF_BIN="$BIN/df" AGM_BIN="$BIN/agm" DISK_GC_GH_BIN="$BIN/gh-none" DISK_GC_LOG="$LOG" bash "$AGM_DIR/bin/disk-gc.sh" >/dev/null 2>&1; echo $?; }
