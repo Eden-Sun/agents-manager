@@ -35,6 +35,12 @@ func (u *Unhandled) Seen() []string {
 	return append([]string(nil), u.seen...)
 }
 
+func (u *Unhandled) Reset() {
+	u.mu.Lock()
+	u.seen = nil
+	u.mu.Unlock()
+}
+
 func Live(t testing.TB, d deps.Deps) *Unhandled {
 	t.Helper()
 	u := &Unhandled{}
