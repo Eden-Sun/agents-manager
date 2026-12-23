@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/c7"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"

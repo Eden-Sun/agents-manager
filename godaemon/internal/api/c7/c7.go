@@ -12,13 +12,6 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
 )
 
-type draft struct {
-	Key       string `json:"key"`
-	Text      string `json:"text"`
-	Rev       int64  `json:"rev"`
-	UpdatedAt string `json:"updated_at"`
-}
-
 type intent struct {
 	ID          string  `json:"id"`
 	Kind        string  `json:"kind"`
@@ -36,27 +29,8 @@ type intent struct {
 }
 
 func init() {
-	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(drafts))
 	deps.Route("/api/intents", deps.UserOnly, http.HandlerFunc(intents))
 	deps.Route("/api/panes", deps.UserOnly|deps.LiveService, http.HandlerFunc(panes))
-}
-
-func drafts(w http.ResponseWriter, r *http.Request) {
-	d, ok := bound(w)
-	if !ok {
-		return
-	}
-	rows, err := listRows(r.Context(), d, `SELECT key, text, rev, updated_at FROM composer_drafts WHERE text <> '' ORDER BY key`,
-		func(rows *sql.Rows) (draft, error) {
-			var v draft
-			err := rows.Scan(db.StrictDests(&v.Key, &v.Text, &v.Rev, &v.UpdatedAt)...)
-			return v, err
-		})
-	if err != nil {
-		writeUpstream(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"drafts": rows})
 }
 
 func intents(w http.ResponseWriter, r *http.Request) {
