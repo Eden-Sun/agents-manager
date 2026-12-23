@@ -13,7 +13,16 @@ const (
 	policyUserOrAgm
 	policyUserOrSameProjectBot
 	policyManagerAnswer
+	policyAnyBot
+	policyAgmRole
+	policyServiceOnly
+	policyUIOnly
+	policyAgmGate
 )
+
+func (p policy) appliesToChildren() bool {
+	return p == policyUserOnly || p == policyUserOrAgm || p == policyUserOrSameProjectBot || p == policyManagerAnswer
+}
 
 type routePolicy struct {
 	method  string
@@ -39,6 +48,18 @@ func policyFor(method string, u *url.URL) (policy, bool) {
 	return 0, false
 }
 
+func HasBotVerdict(method, pattern string) bool {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	for _, rp := range botRoutePolicies {
+		if rp.method == method && rp.pattern == pattern {
+			return true
+		}
+	}
+	return false
+}
+
 func BotRoutePolicy(method, pattern string) string {
 	for _, rp := range botRoutePolicies {
 		if rp.method != method || rp.pattern != pattern {
@@ -53,6 +74,15 @@ func BotRoutePolicy(method, pattern string) string {
 			return "user_or_same_project_bot"
 		case policyManagerAnswer:
 			return "manager_answer"
+		case policyAnyBot:
+			return "any_bot"
+		case policyAgmRole:
+			return "agm_role"
+		case policyServiceOnly:
+			return "service_only"
+		case policyUIOnly:
+			return "ui_only"
+		case policyAgmGate:
 		}
 	}
 	return ""

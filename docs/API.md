@@ -78,6 +78,22 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 
 `service-tokens/daemon-swap.token` 與 `service-tokens/herdr-upgrade.token` 在 daemon 資料目錄建立，目錄 `0700`、檔案 `0600`；重啟不改 token。維運腳本只能讀自己的 token 檔，header 值不可放進 argv 或 log。`/api/capabilities` 含 `service_principals` 時，client 缺少 service token 應停止並修復檔案，不得再退回 User bootstrap。
 
+### Bot principal 的路由裁決
+
+每條 Bot principal 進得來的路由（`deps.UserAndBot`／`UserBotAndService`）在 `godaemon/internal/auth/policy_table.go` 都有一列裁決，中介層在 handler 之前判定，被拒絕時不讀 body。沒有列的路由不收 Bot（`403 user_only`），新增路由要先在表裡登記：
+
+| 裁決 | 誰能過 | 拒絕回應 |
+|---|---|---|
+| `any_bot` | 任何已驗證 Bot；路徑資源範圍與 handler 自己的規則照常套用 | 無 |
+| `user_or_same_project_bot`、`manager_answer` | 表列的同專案／管理者條件 | `403 user_only` |
+| `user_or_agm` | AGM 角色與表列例外 | `403 user_only` |
+| `agm_role` | AGM 角色 | `403 role_required` |
+| `ui_only` | 沒有 Bot 能過（立即部署、CLI／herdr／integration 更新、一條龍更新） | `403 {"reason":"ui_only"}` |
+| `service_only` | 沒有 Bot 能過，只收列明的 Service principal | `403 {"reason":"service_only","service":…}` |
+| `user_only` | 沒有 Bot 能過（表列的派工者／管理者例外除外） | `403 user_only` |
+
+AGM 角色閘涵蓋的 `/api/supervisor…` 與搜尋路由在同一張表記為 `policyAgmGate`：路徑資源範圍判完後才檢查角色，一般 Bot 回 `403 role_required`。
+
 ### Bot principal 的路徑資源範圍
 
 `/api` 的 Bot principal 只可沿已驗證 bot 的資源樹存取路徑資源。路徑中的 `%XX` 先解碼再做範圍查詢；被拒絕回 `403 bot_resource_scope`，未知資源仍由原 handler 回 404。例外：巡檢（patrol）角色可對任何頂層 bot 打 `POST /api/bots/{id}/restart`、`/start`（child 與其他操作仍限自己的樹）。expert 專案的 manager 可對同專案成員打 `/start`、`/restart`，對執行者另可 `/stop` 與 `DELETE`（顧問只有 User 收）（角色改了要重啟才套用；child 不能原地重啟，`PUT .../role` 對執行中的 child 直接套用並回 `needs_restart:false`；遠端或 expert 的 `agm bot start|restart|stop|restore` 走 `AM_DAEMON_URL`）。User principal 維持原行為。
@@ -2163,7 +2179,7 @@ claude-api bot 有未退役對話時改 `model`：回應 `needs_restart:false` �
 
 ### 10.3d herdr 維護狀態 `/api/supervisor/herdr-maintenance`（SPEC §6.5.2）
 - `GET` → `{"active":bool,"window":{"opened_at","until","opened_by","reason"}|null,"max_minutes":30}`；過了 `until` 的窗口在讀取當下自動結束。
-- `POST …/open` body `{"minutes"?:1..30（預設 30）,"reason":"必填"}` → `{"active":true,"window"}`。**只有 AGM 角色**（`X-AM-Bot-Id`＋該 bot 的 `X-AM-Bot-Token`）：其他呼叫端 `403 herdr_maintenance_forbidden`；已經開著 `409`；分鐘數越界或沒有理由 400。
+- `POST …/open` body `{"minutes"?:1..30（預設 30）,"reason":"必填"}` → `{"active":true,"window"}`。**只有 AGM 角色**（`X-AM-Bot-Id`＋該 bot 的 `X-AM-Bot-Token`）：一般 Bot `403 role_required`，沒有 Bot 身份的呼叫端 `403 herdr_maintenance_forbidden`；已經開著 `409`；分鐘數越界或沒有理由 400。
 - `POST …/end` body `{"reason"?}` → `{"active":false,"closed":true,"retired_children":["<name>",…]}`；沒開著回 `{"closed":false}`。同樣只有 AGM 角色。
   讀窗口與關窗之間被另一扇取代（#1171）：**不關新的那扇**，回 409 `conflict`、`reason: "herdr_maintenance_superseded"`，`window` 是現在這扇（要結束新窗口再呼叫一次）；不回 `active:false`。兩個 `end` 同時關同一扇，只有一個回 `closed:true`。
 - 開、關、逾時都寫 `supervisor_notes`（`herdr_maintenance_start`／`_end`／`_expired`）。

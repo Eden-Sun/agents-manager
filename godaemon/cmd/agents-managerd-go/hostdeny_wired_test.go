@@ -327,13 +327,13 @@ func TestHostUpdateRoutesRefuseBotAndServiceBeforeAnySideEffectWhenWired(t *test
 	}
 }
 
-func TestHostUpdateRoutesParseTheBodyBeforeRefusingABot(t *testing.T) {
+func TestHostUpdateRoutesRefuseABotBeforeReadingTheBody(t *testing.T) {
 	e := hdSetup(t)
 	for _, c := range hdWiredRoutes {
 		before := e.state()
 		r := e.send(c.route, `{"kind":`, hdBot)
-		if r.code != http.StatusBadRequest || !strings.Contains(r.body, "Failed to parse the request body as JSON") {
-			t.Errorf("%s as bot with a broken body: want the body error 400 first, got %d %s", c.route, r.code, r.body)
+		if r.code != http.StatusForbidden || hdBodyJSON(t, r.body)["reason"] != "ui_only" {
+			t.Errorf("%s as bot with a broken body: want 403 reason ui_only from the policy table, got %d %s", c.route, r.code, r.body)
 		}
 		if len(r.upstream) != 0 || len(r.calls) != 0 {
 			t.Errorf("%s as bot with a broken body: forwarded=%v replacement calls=%v", c.route, r.upstream, r.calls)

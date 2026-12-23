@@ -380,7 +380,9 @@ func TestHerdrMaintenanceOnlyAnAgmRoleCanOpenOrEndAWindow(t *testing.T) {
 	plain := http.Header{}
 	plain.Set("X-AM-Bot-Id", hmPlainBot)
 	plain.Set("X-AM-Bot-Token", hmPlainToken)
-	forbidden("a plain bot opening", f.serve(http.MethodPost, hmOpenPath, plain, body))
+	if w := f.serve(http.MethodPost, hmOpenPath, plain, body); w.Code != http.StatusForbidden || hmBody(t, w)["reason"] != "role_required" {
+		t.Fatalf("a plain bot opening = %d %s, want 403 role_required from the policy table", w.Code, w.Body)
+	}
 
 	forged := f.agm()
 	forged.Set("X-AM-Bot-Token", "guess")
@@ -399,7 +401,9 @@ func TestHerdrMaintenanceOnlyAnAgmRoleCanOpenOrEndAWindow(t *testing.T) {
 
 	f.mustOpen(10)
 	forbidden("user without a bot identity ending", f.end(hmUser()))
-	forbidden("a plain bot ending", f.end(plain))
+	if w := f.end(plain); w.Code != http.StatusForbidden || hmBody(t, w)["reason"] != "role_required" {
+		t.Fatalf("a plain bot ending = %d %s, want 403 role_required from the policy table", w.Code, w.Body)
+	}
 	if w := f.end(forged); w.Code != http.StatusUnauthorized {
 		t.Fatalf("ending with a wrong bot token = %d %s", w.Code, w.Body)
 	}
