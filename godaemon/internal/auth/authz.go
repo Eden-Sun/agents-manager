@@ -15,6 +15,7 @@ import (
 const expertNoChild = "專家模式沒有 child：用 agm peers 找同專案的頂層執行者／顧問，以 herdr agent prompt bot:<id> --expect-result 派工；管理者缺人手用 agm hire 增聘執行者。"
 
 func (rv Resolver) Authorize(r *http.Request) (Principal, *Rejection) {
+	rv = rv.perRequest()
 	escaped := r.URL.EscapedPath()
 	if r.Method == http.MethodPost && voiceTranscriptionPath(escaped) && (rv.bodyRejectsVoice(r.Header)) {
 		return Principal{}, userOnly()
@@ -46,6 +47,7 @@ func voiceTranscriptionPath(escaped string) bool {
 }
 
 func (rv Resolver) Check(p Principal, r *http.Request) *Rejection {
+	rv = rv.perRequest()
 	method := r.Method
 	escaped := r.URL.EscapedPath()
 	if p.Kind != User && uiOnlyPath(escaped) {

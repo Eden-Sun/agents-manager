@@ -57,6 +57,7 @@ type Resolver struct {
 	ServiceTokens  map[string]Token
 	FleetOperators func(ctx context.Context) []string
 	Child          ChildAuthenticator
+	memo           *requestMemo
 }
 
 func LoadUIToken(dataDir string) (string, error) {

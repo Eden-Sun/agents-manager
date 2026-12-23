@@ -28,7 +28,52 @@ type projectRow struct {
 	deputyBotID sql.NullString
 }
 
+type requestMemo struct {
+	bots  map[string]memoBot
+	roles map[string]string
+}
+
+type memoBot struct {
+	row   botRow
+	found bool
+}
+
+func (rv Resolver) perRequest() Resolver {
+	if rv.memo == nil {
+		rv.memo = &requestMemo{bots: map[string]memoBot{}, roles: map[string]string{}}
+	}
+	return rv
+}
+
 func (rv Resolver) bot(id string) (botRow, bool, error) {
+	if rv.memo == nil {
+		return rv.readBot(id)
+	}
+	if m, ok := rv.memo.bots[id]; ok {
+		return m.row, m.found, nil
+	}
+	b, found, err := rv.readBot(id)
+	if err == nil {
+		rv.memo.bots[id] = memoBot{row: b, found: found}
+	}
+	return b, found, err
+}
+
+func (rv Resolver) roleOf(id string) (string, error) {
+	if rv.memo == nil {
+		return rv.readRole(id)
+	}
+	if role, ok := rv.memo.roles[id]; ok {
+		return role, nil
+	}
+	role, err := rv.readRole(id)
+	if err == nil {
+		rv.memo.roles[id] = role
+	}
+	return role, err
+}
+
+func (rv Resolver) readBot(id string) (botRow, bool, error) {
 	var b botRow
 	err := rv.DB.QueryRow(
 		`SELECT id, name, project_id, managed_by, parent_bot_id, deleted_at, role, manager_use, hook_token FROM bots WHERE id = ?`,
@@ -64,7 +109,7 @@ func (rv Resolver) isShareBot(id string) (bool, error) {
 	return err == nil, err
 }
 
-func (rv Resolver) roleOf(id string) (string, error) {
+func (rv Resolver) readRole(id string) (string, error) {
 	var patrol sql.NullString
 	err := rv.DB.QueryRow(`SELECT bot_id FROM supervisors WHERE id = ?`, supervisorID).Scan(db.StrictDests(&patrol)...)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
