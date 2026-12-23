@@ -80,7 +80,7 @@ Service token 由 daemon 在資料目錄建立於 `service-tokens/`（目錄 `07
 
 ### Bot principal 的路由裁決
 
-每條 Bot principal 進得來的路由（`deps.UserAndBot`／`UserBotAndService`）在 `godaemon/internal/auth/policy_table.go` 都有一列裁決，中介層在 handler 之前判定，被拒絕時不讀 body：
+每條 Bot principal 進得來的路由（`deps.UserAndBot`／`UserBotAndService`）在 `godaemon/internal/auth/policy_table.go` 都有一列裁決，中介層在 handler 之前判定，被拒絕時不讀 body。沒有列的路由不收 Bot（`403 user_only`），新增路由要先在表裡登記：
 
 | 裁決 | 誰能過 | 拒絕回應 |
 |---|---|---|

@@ -273,6 +273,7 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 	recordRoute(method, pattern, group, access)
 
 	rule := childRuleFor(method, pattern)
+	botVerdict := auth.HasBotVerdict(method, pattern)
 	routes.Register(method, pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d := current.Load()
 		if d == nil || d.Upstream == nil {
@@ -307,7 +308,7 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 				h.ServeHTTP(w, r)
 				return
 			}
-			auth.Middleware(resolverFor(d, child))(gate(access, rule, d.Live, h)).ServeHTTP(w, r)
+			auth.Middleware(resolverFor(d, child))(gate(access, rule, d.Live, botVerdict, h)).ServeHTTP(w, r)
 		}
 		whileReadable(d, w, r, func(d Deps) {
 			if !write {
@@ -319,18 +320,23 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 	}))
 }
 
-func gate(a Access, child childRule, live bool, h http.Handler) http.Handler {
+func gate(a Access, child childRule, live, botVerdict bool, h http.Handler) http.Handler {
 	kinds := []auth.Kind{auth.User}
 	if live && a&LiveService != 0 {
 		kinds = append(kinds, auth.Service)
 	}
 	switch a &^ LiveService {
 	case UserAndBot:
-		kinds = append(kinds, auth.Bot)
+		if botVerdict {
+			kinds = append(kinds, auth.Bot)
+		}
 	case UserBotAndService:
-		kinds = append(kinds, auth.Bot, auth.Service)
+		kinds = append(kinds, auth.Service)
+		if botVerdict {
+			kinds = append(kinds, auth.Bot)
+		}
 	case UserAndProxiedBot:
-		if live {
+		if live && botVerdict {
 			kinds = append(kinds, auth.Bot)
 		}
 	case UserOnly, SelfAuthenticated, LiveService:

@@ -28,7 +28,7 @@ func (g *frontgateGate) Enter(context.Context) (func(), bool) {
 var frontgateBotRuns int
 
 func init() {
-	deps.Route("/test/frontgate-bot", deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	deps.Route("/api/identity-prefs", deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		frontgateBotRuns++
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -42,7 +42,7 @@ INSERT INTO bots(id,project_id,name,kind,hook_token,created_at) VALUES('b1','p1'
 }
 
 func frontgateBot(token string) int {
-	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7791/test/frontgate-bot", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7791/api/identity-prefs", nil)
 	r.Host = "127.0.0.1:7791"
 	r.Header.Set("X-AM-Bot-Id", "b1")
 	r.Header.Set("X-AM-Bot-Token", token)
@@ -66,5 +66,38 @@ func TestAfterTheGateSwapsTheIdentityCheckUsesTheNewestPool(t *testing.T) {
 	g.onEnter = nil
 	if code := frontgateBot("tok-old"); code == http.StatusOK || frontgateBotRuns != 1 {
 		t.Fatalf("the old credential must be refused after the swap: got %d, handler ran %d times", code, frontgateBotRuns)
+	}
+}
+
+var noVerdictRuns int
+
+func init() {
+	deps.Route("/test/no-bot-verdict", deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		noVerdictRuns++
+		w.WriteHeader(http.StatusOK)
+	}))
+}
+
+func TestARouteWithoutAPolicyTableRowRefusesABot(t *testing.T) {
+	deps.Configure(deps.Deps{DB: frontgateDB(t, "tok"), UIToken: auth.Fixed(routeToken), Upstream: &rust{ready: true}, Gate: &frontgateGate{}})
+	t.Cleanup(deps.Reset)
+	noVerdictRuns = 0
+	send := func(set func(http.Header)) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7791/test/no-bot-verdict", nil)
+		r.Host = "127.0.0.1:7791"
+		set(r.Header)
+		w := httptest.NewRecorder()
+		routes.Handler(http.NotFoundHandler()).ServeHTTP(w, r)
+		return w
+	}
+	bot := send(func(h http.Header) {
+		h.Set("X-AM-Bot-Id", "b1")
+		h.Set("X-AM-Bot-Token", "tok")
+	})
+	if bot.Code != http.StatusForbidden || noVerdictRuns != 0 {
+		t.Fatalf("a bot on a route with no verdict: got %d %s, handler ran %d times; want 403 and no run", bot.Code, bot.Body, noVerdictRuns)
+	}
+	if user := send(func(h http.Header) { h.Set("X-AM-Token", routeToken) }); user.Code != http.StatusOK || noVerdictRuns != 1 {
+		t.Fatalf("the user on the same route: got %d %s, handler ran %d times; want 200 and one run", user.Code, user.Body, noVerdictRuns)
 	}
 }
