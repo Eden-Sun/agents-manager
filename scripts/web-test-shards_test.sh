@@ -29,7 +29,7 @@ case "$MOCK_MODE" in
 esac
 echo "(mock) shard $i attempt $attempt"
 if [ "$rc" -ne 0 ]; then
-    echo "(fail) mock shard $i"
+    echo "(fail) mock shard $i [12.50ms]"
 fi
 echo "Ran 2 tests across 1 files."
 exit "$rc"
@@ -40,7 +40,7 @@ run() {
     local mode="$1" name="$2"
     export MOCK_MODE="$mode" MOCK_DIR="$tmp/$name"
     mkdir -p "$MOCK_DIR"
-    PATH="$tmp/bin:$PATH" CHECK_WEB_SHARDS=2 bash "$script" > "$tmp/$name.out" 2> "$tmp/$name.err"
+    PATH="$tmp/bin:$PATH" CHECK_WEB_SHARDS=2 WEB_FLAKE_LOG="$tmp/flakes.tsv" WEB_FLAKE_FAIL_AFTER="${FLAKE_FAIL_AFTER:-0}" bash "$script" > "$tmp/$name.out" 2> "$tmp/$name.err"
     echo "$?" > "$tmp/$name.rc"
 }
 
@@ -75,10 +75,24 @@ expect "initial-fail stderr 點名 shard 1" "$(grep -q '!! shard 1 平行跑時�
 expect "initial-fail shard 1 跑兩次、shard 2 跑一次" "$([ "$(calls_of initfail 1)" = 2 ] && [ "$(calls_of initfail 2)" = 1 ] && echo 0 || echo 1)"
 expect "initial-fail 重跑的 bun argv 仍精確 --shard=1/2" "$(grep -cxF '[--shard=1/2]' "$tmp/initfail/argv.log" | grep -qx 2 && argv_exact initfail && echo 0 || echo 1)"
 
+expect "initial-fail 彙總不把重跑那次重複算進去" "$(grep -q '==> bun test：2 個 shard，共 4 條、2 檔' "$tmp/initfail.out" && echo 0 || echo 1)"
+expect "initial-fail flake 紀錄一行：shard 與測試名（不含耗時）" "$([ "$(wc -l < "$tmp/flakes.tsv" | tr -d ' ')" = 1 ] && [ "$(cut -f3,4 "$tmp/flakes.tsv")" = "$(printf '1/2\tmock shard 1')" ] && echo 0 || echo 1)"
+expect "initial-fail stderr 點名 flake 的測試與第幾次" "$(grep -q '!! flake：mock shard 1（shard 1/2；近 7 天第 1 次' "$tmp/initfail.err" && echo 0 || echo 1)"
+
+run initfail initfail2
+expect "同一條再 flake：預設仍 rc=0，次數累計到 2" "$([ "$(cat "$tmp/initfail2.rc")" = 0 ] && grep -q '近 7 天第 2 次' "$tmp/initfail2.err" && echo 0 || echo 1)"
+FLAKE_FAIL_AFTER=3 run initfail initfail3
+expect "WEB_FLAKE_FAIL_AFTER=3：第三次 flake 轉紅並點名" "$([ "$(cat "$tmp/initfail3.rc")" = 1 ] && grep -q '已 flake 滿 3 次，不再當成綠燈：mock shard 1' "$tmp/initfail3.err" && ! grep -q '重跑仍紅' "$tmp/initfail3.err" && echo 0 || echo 1)"
+printf '%s\t%s\t1/2\tmock shard 1\n' "$(( $(date +%s) - 30 * 86400 ))" old > "$tmp/flakes.tsv"
+FLAKE_FAIL_AFTER=2 run initfail initfail4
+expect "超過 7 天的舊紀錄不算次數" "$([ "$(cat "$tmp/initfail4.rc")" = 0 ] && grep -q '近 7 天第 1 次' "$tmp/initfail4.err" && echo 0 || echo 1)"
+rm -f "$tmp/flakes.tsv"
+
 run persistent persistent
 expect "persistent-fail rc=1" "$([ "$(cat "$tmp/persistent.rc")" = 1 ] && echo 0 || echo 1)"
 expect "persistent-fail stderr 點名仍紅 shard" "$(grep -q '重跑仍紅的 shard：1' "$tmp/persistent.err" && echo 0 || echo 1)"
 expect "persistent-fail shard 1 跑兩次" "$([ "$(calls_of persistent 1)" = 2 ] && echo 0 || echo 1)"
+expect "persistent-fail 不寫 flake 紀錄（那是真的紅）" "$([ ! -e "$tmp/flakes.tsv" ] && echo 0 || echo 1)"
 expect "persistent-fail bun argv 精確 --shard=i/2" "$(argv_exact persistent && echo 0 || echo 1)"
 
 if [ "$failures" -ne 0 ]; then
