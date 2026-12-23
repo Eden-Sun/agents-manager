@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/httpx"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/ports"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/serdejson"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/share/admin"
@@ -134,23 +135,7 @@ func authorityHost(authority string) string {
 			return asciiLower(host)
 		}
 	}
-	host := a
-	if i := strings.LastIndex(a, ":"); i >= 0 {
-		tail := a[i+1:]
-		if tail != "" && allDigits(tail) {
-			host = a[:i]
-		}
-	}
-	return asciiLower(trimRust(host))
-}
-
-func allDigits(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
+	return asciiLower(trimRust(httpx.StripPort(a)))
 }
 
 func asciiLower(s string) string {
@@ -288,10 +273,10 @@ func (p *Portal) securityHeaders(next http.Handler) http.Handler {
 		}
 		badHost := false
 		if r.Host != "" {
-			badHost = !validHeaderText(r.Host) || !shareHostAllowed(r.Host, configured)
+			badHost = !httpx.HeaderTextOK(r.Host) || !shareHostAllowed(r.Host, configured)
 		}
 		if !badHost {
-			if origins, ok := r.Header["Origin"]; ok && len(origins) > 0 && validHeaderText(origins[0]) {
+			if origins, ok := r.Header["Origin"]; ok && len(origins) > 0 && httpx.HeaderTextOK(origins[0]) {
 				origin := origins[0]
 				rest, ok := strings.CutPrefix(origin, "http://")
 				if !ok {
@@ -312,16 +297,6 @@ func (p *Portal) securityHeaders(next http.Handler) http.Handler {
 			hw.WriteHeader(http.StatusOK)
 		}
 	})
-}
-
-func validHeaderText(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c != '\t' && (c < 0x20 || c > 0x7e) {
-			return false
-		}
-	}
-	return true
 }
 
 type lookupErr int
