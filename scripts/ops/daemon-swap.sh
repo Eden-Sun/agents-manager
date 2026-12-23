@@ -420,7 +420,7 @@ stop_daemon() {
         "$AGM_REPO/target/release/agents-managerd" "$AGM_REPO/target/release/agents-managerd-go" \
         ${AM_GO_BIN:+"$AM_GO_BIN"} || return 1
     kill -TERM "$pid" 2>/dev/null
-    while [ $j -lt ${DAEMON_STOP_WAIT_SECS:-60} ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 1; j=$((j + 1)); done
+    while [ $j -lt $((${DAEMON_STOP_WAIT_SECS:-60} * 5)) ]; do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.2; j=$((j + 1)); done
     kill -KILL "$pid" 2>/dev/null; sleep 1
     j=0
     while [ $j -lt 5 ]; do
@@ -1209,7 +1209,8 @@ if [ "$DEST" != "$OLD_DEST" ] && ! write_selector_engine "$TARGET_ENGINE"; then
 fi
 ACTIVE_ENGINE="$TARGET_ENGINE"
 start "$TARGET_ENGINE"
-sleep 2
+j=0
+while [ $j -lt 10 ]; do api /api/session && break; sleep 0.2; j=$((j + 1)); done
 NEWPID=$(dpid)
 log "new pid $NEWPID engine=$TARGET_ENGINE binary=$(date -r "$DEST" '+%F %T' 2>/dev/null)"
 
