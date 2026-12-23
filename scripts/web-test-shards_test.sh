@@ -40,7 +40,7 @@ run() {
     local mode="$1" name="$2"
     export MOCK_MODE="$mode" MOCK_DIR="$tmp/$name"
     mkdir -p "$MOCK_DIR"
-    PATH="$tmp/bin:$PATH" CHECK_WEB_SHARDS=2 WEB_FLAKE_LOG="$tmp/flakes.tsv" WEB_FLAKE_FAIL_AFTER="${FLAKE_FAIL_AFTER:-0}" bash "$script" > "$tmp/$name.out" 2> "$tmp/$name.err"
+    env -u WEB_FLAKE_FAIL_AFTER ${FLAKE_FAIL_AFTER:+WEB_FLAKE_FAIL_AFTER="$FLAKE_FAIL_AFTER"} PATH="$tmp/bin:$PATH" CHECK_WEB_SHARDS=2 WEB_FLAKE_LOG="$tmp/flakes.tsv" bash "$script" > "$tmp/$name.out" 2> "$tmp/$name.err"
     echo "$?" > "$tmp/$name.rc"
 }
 
@@ -80,9 +80,11 @@ expect "initial-fail flake 紀錄一行：shard 與測試名（不含耗時）" 
 expect "initial-fail stderr 點名 flake 的測試與第幾次" "$(grep -q '!! flake：mock shard 1（shard 1/2；近 7 天第 1 次' "$tmp/initfail.err" && echo 0 || echo 1)"
 
 run initfail initfail2
-expect "同一條再 flake：預設仍 rc=0，次數累計到 2" "$([ "$(cat "$tmp/initfail2.rc")" = 0 ] && grep -q '近 7 天第 2 次' "$tmp/initfail2.err" && echo 0 || echo 1)"
-FLAKE_FAIL_AFTER=3 run initfail initfail3
-expect "WEB_FLAKE_FAIL_AFTER=3：第三次 flake 轉紅並點名" "$([ "$(cat "$tmp/initfail3.rc")" = 1 ] && grep -q '已 flake 滿 3 次，不再當成綠燈：mock shard 1' "$tmp/initfail3.err" && ! grep -q '重跑仍紅' "$tmp/initfail3.err" && echo 0 || echo 1)"
+expect "同一條再 flake：第二次仍 rc=0，次數累計到 2" "$([ "$(cat "$tmp/initfail2.rc")" = 0 ] && grep -q '近 7 天第 2 次' "$tmp/initfail2.err" && echo 0 || echo 1)"
+run initfail initfail3
+expect "預設（3）：第三次 flake 轉紅並點名" "$([ "$(cat "$tmp/initfail3.rc")" = 1 ] && grep -q '已 flake 滿 3 次，不再當成綠燈：mock shard 1' "$tmp/initfail3.err" && ! grep -q '重跑仍紅' "$tmp/initfail3.err" && echo 0 || echo 1)"
+FLAKE_FAIL_AFTER=0 run initfail initfail0
+expect "WEB_FLAKE_FAIL_AFTER=0：關掉轉紅，第四次仍 rc=0" "$([ "$(cat "$tmp/initfail0.rc")" = 0 ] && grep -q '近 7 天第 4 次' "$tmp/initfail0.err" && echo 0 || echo 1)"
 printf '%s\t%s\t1/2\tmock shard 1\n' "$(( $(date +%s) - 30 * 86400 ))" old > "$tmp/flakes.tsv"
 FLAKE_FAIL_AFTER=2 run initfail initfail4
 expect "超過 7 天的舊紀錄不算次數" "$([ "$(cat "$tmp/initfail4.rc")" = 0 ] && grep -q '近 7 天第 1 次' "$tmp/initfail4.err" && echo 0 || echo 1)"
