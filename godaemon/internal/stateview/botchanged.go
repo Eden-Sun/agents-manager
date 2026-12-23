@@ -22,6 +22,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	projRuns := map[string]db.Run{}
 	var recorded string
 	hasRev := false
+	shareBot := false
 	err := b.Store.Read(func(q db.CoreConn) error {
 		var err error
 		bot, err = db.Fetch[db.Bot](ctx, q, botID)
@@ -34,6 +35,9 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		}
 		run, err = db.ActiveRun(ctx, q, bot.ID)
 		if err != nil {
+			return err
+		}
+		if shareBot, err = db.IsShareBot(ctx, q, bot.ID); err != nil {
 			return err
 		}
 		if run != nil {
@@ -88,11 +92,10 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 	if err != nil {
 		sharing = map[string]bool{}
 	}
-	isShare := sharing[bot.ID]
 	rolePolicy := RolePolicy(*p)
 	policyDrift := false
 	if hasRev {
-		if now, known := src.PolicyRevNow(*bot, rolePolicy, isShare); known {
+		if now, known := src.PolicyRevNow(*bot, rolePolicy, shareBot); known {
 			policyDrift = now != recorded
 		}
 	}
@@ -160,7 +163,7 @@ func (b Builder) BotChangedPayload(ctx context.Context, botID string) (map[strin
 		"needs_restart":       run != nil && src.LaunchStale(*bot, *run) && !deferred,
 		"live_apply_deferred": deferred,
 		"cluster":             cluster,
-		"share_enabled":       isShare,
+		"share_enabled":       sharing[bot.ID],
 	}
 	if cfg, cfgErr := src.Config(ctx); cfgErr == nil && cfg.AutoLowPriority != nil {
 		patch["auto_low_priority"] = cfg.AutoLowPriority(bot.ID, bot.Role)
