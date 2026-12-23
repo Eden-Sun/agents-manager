@@ -64,36 +64,6 @@ Go daemon（`godaemon/`，執行檔 `agents-managerd-go`，由 `cmd/agents-manag
 
 接線由 `cmd/agents-managerd-go/cmds_<套件>.go` 匯入套件完成。`p2_routes_<領域>_test.go` 的表（`p2_wiring_test.go` 合併成 `p2Groups`，同一群組可分散在多個領域檔）是群組與路由的清單：新增寫入路由沒列進去、群組名不一致，測試都會失敗；測試掃不出漏列的 `GET`，新增時要手動加進表。同一條路由登記兩次在啟動時 panic。新路由另須在 `internal/auth/policy_table.go` 登記 bot principal 的准駁。
 
-### 回應比對工具（cutover-diff，歷史）
-
-比對對象同樣是 Rust，只作紀錄。
-
-`godaemon/cmd/cutover-diff` 對切換方案 1A＋1B＋1C 的 25 條唯讀 GET，依「Rust → Go → Rust」各打一次並比對。只送 `GET`、只連 loopback、不跟隨 redirect、不用環境變數的 proxy。
-
-```sh
-cd godaemon && go build -o /tmp/cutover-diff ./cmd/cutover-diff
-/tmp/cutover-diff --rust http://127.0.0.1:<Rust port> --go http://127.0.0.1:<Go port> \
-  --data-dir <資料目錄> [--routes 1A,/api/drafts] [--samples 5] [--json-out report.json]
-```
-
-- 憑證從 `--data-dir` 的 `ui-token` 讀。報告只寫路由、次數、欄位路徑、型別與長度；id 用 `bot#1` 這類代號，`fields.go` 沒列的欄位名寫成 `<key#1>`（路由多了新欄位要補進去）。
-- 樣本的 id 只從 Rust 取（`/api/state`、`evidence` 與清單路由）。對話只取已有訊息的 bot：Rust 讀到沒有對話的 bot 時會替它建一列，工具避開這種。
-- 結束碼：`0` 全部通過，`1` 有任何一項不通過，`2` 參數或檔案有問題。`--max-duration`（預設 15 分）用完時，沒跑完的路由標 `incomplete`，不算通過。
-
-| 欄位 | 意思 | 通過 |
-|---|---|---|
-| `same`／`semantic_same` | 逐位元組相同／只有空白、鍵序、跳脫或數字寫法不同 | 是 |
-| `diff` | 兩次 Rust 相同而 Go 不同（狀態碼、`Content-Type`、本文） | 否 |
-| `unstable` | 兩次 Rust 自己不同，重試 3 次仍在變 | 否 |
-| `not_served_by_go` | Go 那份沒有 `X-AM-Served-By: go` | 否 |
-| `forwarded` | Go 的 handler 本來就把這種請求轉 Rust（例如 1B 的 supervisor 路由沒有憑證或憑證錯誤），只確認回應相同 | 不計 |
-| `errors` | 連線失敗、逾時、Rust 回 5xx、憑證被拒 | 否 |
-| `no_sample` | 沒有任何一個真實樣本得到 200 | 否 |
-| `no_go_sample` | 有真實樣本得到 200，但沒有一個是 Go 自己回的（例如全部 `forwarded`）；`go_samples` 是 Go 自己回的樣本數 | 否 |
-| `empty_data` | 有樣本，但清單都是空的；只提醒 | 是 |
-
-原本的隔離環境腳本 `run-isolated.sh`（起測試用 Rust 與 Go、灌 `isolated-seed.sql`）靠 Go 的前門模式，已和前門模式一起移除。
-
 ## 接手的共通規則（live 模式）
 
 - 沒有 Rust 行程可轉發。已登記的路由若仍走到 `Upstream`（handler 裡留下的 `deps.Proxy` 分支、沒接線的依賴），回 502 `{"error":"not_handled_in_go","method":…,"path":…}`，並記一行 warning（方法＋路徑，不含查詢字串；同一條每分鐘最多一行，附上被略過的次數）。完全沒登記的 `/api/*` 路由仍回 404 `{"error":"not_found","what":"route"}`。
