@@ -130,9 +130,29 @@ type Download struct {
 	Len    uint64
 	Inline bool
 	Body   io.ReadCloser
+
+	Partial       bool
+	Unsatisfiable bool
+	Start         uint64
+	Size          uint64
+	Modified      string
 }
 
+var errRetryWhole = errors.New("outbox remote: serve the whole file instead")
+
 func File(ctx context.Context, t *Target, requested string, inline bool) (*Download, error) {
+	return open(ctx, t, requested, inline, nil, "")
+}
+
+func FileRange(ctx context.Context, t *Target, requested string, inline bool, spec outbox.RangeSpec, ifRange string) (*Download, error) {
+	d, err := open(ctx, t, requested, inline, &spec, ifRange)
+	if errors.Is(err, errRetryWhole) {
+		return File(ctx, t, requested, inline)
+	}
+	return d, err
+}
+
+func open(ctx context.Context, t *Target, requested string, inline bool, spec *outbox.RangeSpec, ifRange string) (*Download, error) {
 	host := t.Conn.Name()
 	if !t.Conn.IsConnected() {
 		return nil, unreachable(host)
@@ -142,7 +162,11 @@ func File(ctx context.Context, t *Target, requested string, inline bool) (*Downl
 		return nil, notFound("file")
 	}
 	release := acquire(ctx, host)
-	stream, err := t.Conn.Stream(ctx, FileScript(t.Dir, name), []byte{})
+	script := FileScript(t.Dir, name)
+	if spec != nil {
+		script = RangeScript(t.Dir, name, *spec)
+	}
+	stream, err := t.Conn.Stream(ctx, script, []byte{})
 	if err != nil {
 		release()
 		return nil, unreachable(host)
@@ -166,6 +190,9 @@ func File(ctx context.Context, t *Target, requested string, inline bool) (*Downl
 		if r.err != nil {
 			stream.Close()
 			release()
+			if spec != nil && errors.Is(r.err, errProtocol) {
+				return nil, errRetryWhole
+			}
 			return nil, unreachable(host)
 		}
 		opening = r.o
@@ -184,6 +211,12 @@ func File(ctx context.Context, t *Target, requested string, inline bool) (*Downl
 		release()
 		return nil, conflict("file_too_large", map[string]any{"reason": "file_too_large", "size": opening.Len, "max": uint64(outbox.MaxBytes)})
 	case OpeningFile:
+	case OpeningRange:
+		if spec == nil {
+			stream.Close()
+			release()
+			return nil, unreachable(host)
+		}
 	}
 	if outbox.ContentIsWithheld(opening.Head) {
 		stream.Close()
@@ -191,6 +224,35 @@ func File(ctx context.Context, t *Target, requested string, inline bool) (*Downl
 		return nil, notFound("file")
 	}
 	download := path.Base(name)
+	if opening.Kind == OpeningRange {
+		modified := time.Unix(int64(opening.Modified), 0).UTC().Format(http.TimeFormat)
+		start, length, kind := spec.Resolve(int64(opening.Len))
+		agrees := kind == outbox.RangeOK && opening.Count > 0 && uint64(start) == opening.Start && uint64(length) == opening.Count
+		if kind == outbox.RangeUnsatisfiable && opening.Count == 0 {
+			stream.Close()
+			release()
+			return &Download{Name: download, Size: opening.Len, Modified: modified, Unsatisfiable: true, Body: http.NoBody}, nil
+		}
+		if !agrees || (ifRange != "" && ifRange != modified) {
+			stream.Close()
+			release()
+			return nil, errRetryWhole
+		}
+		var head []byte
+		if held := uint64(len(opening.Head)); opening.Start < held {
+			head = opening.Head[opening.Start:min(opening.Start+opening.Count, held)]
+		}
+		return &Download{
+			Name:     download,
+			Len:      opening.Count,
+			Inline:   inline && outbox.IsInlineAllowed(download),
+			Body:     newExactBody(head, br, stream, opening.Count, fileIdleTimeout, release),
+			Partial:  true,
+			Start:    opening.Start,
+			Size:     opening.Len,
+			Modified: modified,
+		}, nil
+	}
 	return &Download{
 		Name:   download,
 		Len:    opening.Len,
@@ -309,6 +371,22 @@ func (b *exactBody) Close() error {
 func (d *Download) Write(w http.ResponseWriter) error {
 	defer d.Body.Close()
 	h := w.Header()
+	if d.Unsatisfiable {
+		h.Set("Accept-Ranges", "bytes")
+		h.Set("Last-Modified", d.Modified)
+		h.Set("Content-Range", "bytes */"+strconv.FormatUint(d.Size, 10))
+		h.Set("Cache-Control", "private, no-store")
+		h.Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return nil
+	}
+	status := http.StatusOK
+	if d.Partial {
+		status = http.StatusPartialContent
+		h.Set("Accept-Ranges", "bytes")
+		h.Set("Last-Modified", d.Modified)
+		h.Set("Content-Range", "bytes "+strconv.FormatUint(d.Start, 10)+"-"+strconv.FormatUint(d.Start+d.Len-1, 10)+"/"+strconv.FormatUint(d.Size, 10))
+	}
 	h.Set("Content-Type", outbox.MimeOf(d.Name))
 	h.Set("Content-Disposition", outbox.ContentDisposition(d.Name, d.Inline))
 	h.Set("Content-Length", strconv.FormatUint(d.Len, 10))
@@ -317,7 +395,7 @@ func (d *Download) Write(w http.ResponseWriter) error {
 	if d.Inline {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	}
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 	_, err := io.Copy(w, d.Body)
 	return err
 }

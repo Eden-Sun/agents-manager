@@ -157,7 +157,12 @@ func fileLive(w http.ResponseWriter, r *http.Request, d deps.Deps, env outboxrem
 		return
 	}
 	if target != nil {
-		dl, err := outboxremote.File(r.Context(), target, requested, inline)
+		var dl *outboxremote.Download
+		if spec, ok := outbox.ParseRangeSpec(r.Header.Get("Range")); ok {
+			dl, err = outboxremote.FileRange(r.Context(), target, requested, inline, spec, r.Header.Get("If-Range"))
+		} else {
+			dl, err = outboxremote.File(r.Context(), target, requested, inline)
+		}
 		if err != nil {
 			writeRemoteErr(w, err)
 			return

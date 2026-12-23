@@ -345,6 +345,60 @@ func FileScript(dir, name string) string {
 }
 
 func FileScriptRaceWithLsof(dir, name, gap, afterPathChecks, lsofPath string) string {
+	return fileScript(dir, name, gap, afterPathChecks, lsofPath, `printf 'AM_OUTBOX_FILE %s\n' "$sz"
+if [ "$sz" -gt 0 ]; then head -c "$sz" <&3; fi`)
+}
+
+func RangeScript(dir, name string, spec outbox.RangeSpec) string {
+	return RangeScriptRace(dir, name, spec, "", defaultLsof)
+}
+
+func RangeScriptRace(dir, name string, spec outbox.RangeSpec, afterProbe, lsofPath string) string {
+	bound := func(v, most int64) string {
+		if v < 0 {
+			return ""
+		}
+		return strconv.FormatInt(min(v, most), 10)
+	}
+	return fileScript(dir, name, "", "", lsofPath, `if [ -n "$G" ]; then
+  mt=$(stat -L -c '%Y' /dev/fd/3 2>/dev/null)
+else
+  mt=$(stat -L -f '%m' /dev/fd/3 2>/dev/null)
+fi
+case "$mt" in ''|*[!0-9]*) printf 'AM_OUTBOX_MISSING\n'; exit 0;; esac
+A=`+bound(spec.First, outbox.MaxBytes+1)+`
+B=`+bound(spec.Last, outbox.MaxBytes)+`
+hl=$sz
+if [ "$hl" -gt 64 ]; then hl=64; fi
+off=0
+len=0
+if [ -z "$A" ]; then
+  if [ "$B" -gt 0 ] && [ "$sz" -gt 0 ]; then
+    len=$B
+    if [ "$len" -gt "$sz" ]; then len=$sz; fi
+    off=$((sz - len))
+  fi
+elif [ "$A" -lt "$sz" ]; then
+  off=$A
+  end=$((sz - 1))
+  if [ -n "$B" ] && [ "$B" -lt "$end" ]; then end=$B; fi
+  len=$((end - off + 1))
+fi
+printf 'AM_OUTBOX_RANGE %s %s %s %s\n' "$sz" "$mt" "$off" "$len"
+`+afterProbe+`
+if [ "$hl" -gt 0 ]; then dd bs=64 count=1 <&3; fi
+from=$off
+if [ "$from" -lt "$hl" ]; then from=$hl; fi
+n=$((off + len - from))
+if [ "$n" -gt 0 ]; then
+  rel=$((from - hl))
+  q=$((rel / 65536))
+  if [ "$q" -gt 0 ]; then dd bs=65536 count="$q" of=/dev/null <&3; fi
+  dd bs=65536 <&3 | tail -c +$((rel % 65536 + 1)) | head -c "$n"
+fi`)
+}
+
+func fileScript(dir, name, gap, afterPathChecks, lsofPath, emit string) string {
 	return "D=" + hosts.SHQuote(dir) + "\n" + DirectoryIdentityHelpers() + `
 if ! am_enter_dir; then printf 'AM_OUTBOX_MISSING\n'; exit 0; fi
 F=./` + hosts.SHQuote(name) + `
@@ -370,8 +424,7 @@ else
 fi
 case "$sz" in ''|*[!0-9]*) printf 'AM_OUTBOX_MISSING\n'; exit 0;; esac
 if [ "$sz" -gt ` + strconv.FormatUint(outbox.MaxBytes, 10) + ` ]; then printf 'AM_OUTBOX_TOO_LARGE %s\n' "$sz"; exit 0; fi
-printf 'AM_OUTBOX_FILE %s\n' "$sz"
-if [ "$sz" -gt 0 ]; then head -c "$sz" <&3; fi
+` + emit + `
 exit 0
 } 2>/dev/null 3< "$F" || printf 'AM_OUTBOX_MISSING\n'
 `
@@ -383,12 +436,17 @@ const (
 	OpeningMissing OpeningKind = iota
 	OpeningTooLarge
 	OpeningFile
+	OpeningRange
 )
 
 type Opening struct {
 	Kind OpeningKind
 	Len  uint64
 	Head []byte
+
+	Modified uint64
+	Start    uint64
+	Count    uint64
 }
 
 func digits(s string) (uint64, bool) {
@@ -430,6 +488,26 @@ func ReadOpening(r *bufio.Reader) (Opening, error) {
 			return Opening{}, errProtocol
 		}
 		return Opening{Kind: OpeningTooLarge, Len: v}, nil
+	}
+	if n, ok := strings.CutPrefix(s, "AM_OUTBOX_RANGE "); ok {
+		f := strings.Split(n, " ")
+		if len(f) != 4 {
+			return Opening{}, errProtocol
+		}
+		var v [4]uint64
+		for i, part := range f {
+			if v[i], ok = digits(part); !ok {
+				return Opening{}, errProtocol
+			}
+		}
+		if v[0] > outbox.MaxBytes || v[2] > v[0] || v[3] > v[0]-v[2] {
+			return Opening{}, errProtocol
+		}
+		head := make([]byte, min(v[0], 64))
+		if _, err := io.ReadFull(r, head); err != nil {
+			return Opening{}, err
+		}
+		return Opening{Kind: OpeningRange, Len: v[0], Head: head, Modified: v[1], Start: v[2], Count: v[3]}, nil
 	}
 	n, ok := strings.CutPrefix(s, "AM_OUTBOX_FILE ")
 	if !ok {
