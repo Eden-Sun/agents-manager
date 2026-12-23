@@ -10,6 +10,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/config"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/memproc"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -35,9 +36,7 @@ func (liveKeys) ReadKey(context.Context, string) (string, error) { return "", er
 func liveFixture(t *testing.T) (fx, *liveMem, *modelsContractFake) {
 	t.Helper()
 	_, ro := testdb.Fresh(t, seed)
-	t.Setenv(deps.P2GroupsEnv, group)
-	deps.Configure(deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken), Standalone: true, Live: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	forwarded := depstest.Live(t, deps.Deps{DB: ro, UIToken: auth.Fixed(uiToken)})
 	mem := &liveMem{}
 	fake := &modelsContractFake{cache: map[string]map[string]any{}}
 	current.Store(&Runtime{
@@ -49,8 +48,7 @@ func liveFixture(t *testing.T) (fx, *liveMem, *modelsContractFake) {
 			HasRole: func(context.Context, string) (bool, error) { return false, nil }},
 	})
 	t.Cleanup(Reset)
-	var forwarded []string
-	return fx{t: t, handler: routes.Handler(http.NotFoundHandler()), forwarded: &forwarded}, mem, fake
+	return fx{t: t, handler: routes.Handler(http.NotFoundHandler()), forwarded: forwarded}, mem, fake
 }
 
 func TestLiveMiscReadsReadQueriesLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
