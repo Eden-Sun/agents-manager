@@ -25,9 +25,9 @@ func (standaloneChildAuth) AuthenticateChild(_ context.Context, spawnID, token s
 }
 
 func init() {
-	deps.RouteGroup("/api/supervisor/approvals", "sa-sup", deps.UserAndProxiedBot, served)
+	deps.RouteGroup("/api/supervisor/approvals", "sa-sup", deps.UserAndBot, served)
 	deps.RouteWrite(http.MethodPost, "/api/pane-authorize", "sa-panes", deps.UserAndBot, served)
-	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "sa-misc", deps.UserAndProxiedBot, served)
+	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "sa-misc", deps.UserAndBot, served)
 	deps.RouteGroup("/api/quota", "sa-quota", deps.UserAndBot, served)
 	deps.RouteGroup("/api/models", "sa-misc", deps.UserAndBot, served)
 	deps.RouteGroup("/api/integration-updates", "sa-herdr", deps.UserAndBot, served)
@@ -62,10 +62,10 @@ INSERT INTO supervisors (id, bot_id, project_id, created_at, updated_at) VALUES 
 	}
 
 	if w := do("GET", "/api/supervisor/approvals", "X-AM-Bot-Id", "bot-agm", "X-AM-Bot-Token", "tok-agm"); w.Code != http.StatusOK {
-		t.Fatalf("standalone AGM on UserAndProxiedBot: want 200, got %d %s", w.Code, w.Body)
+		t.Fatalf("standalone AGM on a user_or_agm route: want 200, got %d %s", w.Code, w.Body)
 	}
 	if w := do("GET", "/api/supervisor/approvals", "X-AM-Bot-Id", "bot-plain", "X-AM-Bot-Token", "tok-plain"); w.Code != http.StatusForbidden {
-		t.Fatalf("standalone plain bot on UserAndProxiedBot: want 403, got %d %s", w.Code, w.Body)
+		t.Fatalf("standalone plain bot on a user_or_agm route: want 403, got %d %s", w.Code, w.Body)
 	}
 	if w := do("POST", "/api/fs/dirs", "X-AM-Bot-Id", "bot-plain", "X-AM-Bot-Token", "tok-plain"); w.Code != http.StatusForbidden {
 		t.Fatalf("standalone plain bot on UserOnly write: want 403, got %d %s", w.Code, w.Body)

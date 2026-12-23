@@ -25,8 +25,8 @@ var served = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 func init() {
 	deps.Route("/test/read", deps.UserOnly, served)
-	deps.Route("/test/read-proxied", deps.UserAndProxiedBot, served)
-	deps.RouteWrite(http.MethodPost, "/test/write", "testgroup", deps.UserAndProxiedBot, served)
+	deps.Route("/test/read-proxied", deps.UserAndBot, served)
+	deps.RouteWrite(http.MethodPost, "/test/write", "testgroup", deps.UserAndBot, served)
 }
 
 type rust struct {
@@ -90,14 +90,16 @@ func TestBrowserOriginAndLanHostAreServedByGo(t *testing.T) {
 	}
 }
 
-func TestWriteRouteForwardsWithoutProbingWhenOffOrNotAUser(t *testing.T) {
+func TestWriteRouteForwardsWhenItsGroupIsOffAndAnswersAWrongTokenItself(t *testing.T) {
 	up := &rust{ready: true}
 	configure(t, up)
 	t.Setenv(deps.P2GroupsEnv, "other")
 	send("POST", "/test/write", "127.0.0.1")
 	t.Setenv(deps.P2GroupsEnv, "testgroup")
-	send("POST", "/test/write", "127.0.0.1", "X-AM-Token", "wrong")
-	if strings.Join(up.seen, ",") != "POST /test/write,POST /test/write" {
+	if w := send("POST", "/test/write", "127.0.0.1", "X-AM-Token", "wrong"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("a wrong token on a served write = %d %s, want 401", w.Code, w.Body)
+	}
+	if strings.Join(up.seen, ",") != "POST /test/write" {
 		t.Fatal(up.seen)
 	}
 }

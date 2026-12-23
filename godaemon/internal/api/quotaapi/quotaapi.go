@@ -91,7 +91,7 @@ func Reset() { current.Store(nil) }
 
 func init() {
 	deps.RouteGroup("/api/quota", readGroup, deps.UserAndBot, serve(always, getQuota))
-	deps.RouteWrite(http.MethodPost, "/api/quota/probe", writeGroup, deps.UserAndProxiedBot, serve(
+	deps.RouteWrite(http.MethodPost, "/api/quota/probe", writeGroup, deps.UserAndBot, serve(
 		func(rt *Runtime) bool { return rt.Probe != nil }, probeQuota))
 	deps.RouteWrite(http.MethodPost, "/api/quota/reset-credit/use", writeGroup, deps.UserOnly, serve(
 		func(rt *Runtime) bool { return rt.Redeem != nil }, useResetCredit))

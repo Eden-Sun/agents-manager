@@ -108,8 +108,8 @@ func TestWritesThroughTheShadowAPIStayInTheShadowRoot(t *testing.T) {
 			t.Fatalf("PUT %s = %d %v", x.path, code, out)
 		}
 	}
-	if code, out := daemonCall(t, h, http.MethodPut, "/api/drafts/bot:b1", nil, map[string]any{"text": "no token"}); code != http.StatusServiceUnavailable || out["reason"] != shadowNoUpstream {
-		t.Errorf("a write without the shadow token = %d %v", code, out)
+	if code, out := daemonCall(t, h, http.MethodPut, "/api/drafts/bot:b1", nil, map[string]any{"text": "no token"}); code != http.StatusUnauthorized {
+		t.Errorf("a write without the shadow token = %d %v, want 401", code, out)
 	}
 	var draft string
 	if err := c.conn.QueryRow("SELECT text FROM composer_drafts WHERE key = 'bot:b1'").Scan(&draft); err != nil || draft != "from the shadow" {

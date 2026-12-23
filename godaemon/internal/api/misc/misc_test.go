@@ -109,10 +109,10 @@ func TestPutModelModeReturnsDeprecatedConflictAndProxiesNonUserOrBadJSON(t *test
 		headers []string
 		want    int
 	}{
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}, http.StatusTeapot},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "tok"}, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}, http.StatusUnauthorized},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Service-Id", "daemon-swap", "X-AM-Service-Token", "tok"}, http.StatusUnauthorized},
 		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "", "X-AM-Child-Spawn-Id", "c1", "X-AM-Child-Token", "tok"}, http.StatusForbidden},
-		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "wrong"}, http.StatusTeapot},
+		{`{"mode":"claude_codex"}`, []string{"X-AM-Token", "wrong"}, http.StatusUnauthorized},
 		{`{"mode":"claude_codex"}`, []string{"Content-Type", "text/plain"}, http.StatusTeapot},
 		{`{`, nil, http.StatusTeapot},
 		{`{"a":1}{}`, nil, http.StatusTeapot},
@@ -785,9 +785,6 @@ func TestGroupSwitchAndNonLocalOrNonUserForwardToRust(t *testing.T) {
 		{http.MethodPost, "/api/fs/dirs", `{"name":null}`, nil},
 		{http.MethodPost, "/api/fs/dirs", `{}`, nil},
 		{http.MethodPost, "/api/fs/dirs", `{"name":"x","name":"y"}`, nil},
-		{http.MethodGet, "/api/fs/dirs", "", []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}},
-		{http.MethodPost, "/api/fs/dirs", `{"name":"x"}`, []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}},
-		{http.MethodGet, "/api/attachments/a1", "", []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}},
 		{http.MethodPost, "/api/fs/dirs", `{"name":"x"}`, []string{"Content-Type", "text/plain"}},
 	}
 	for i, c := range remoteCases {
@@ -801,6 +798,15 @@ func TestGroupSwitchAndNonLocalOrNonUserForwardToRust(t *testing.T) {
 	}
 	if len(*f.forwarded) != len(remoteCases) {
 		t.Fatalf("forwarded=%d want %d", len(*f.forwarded), len(remoteCases))
+	}
+	unknownBot := []string{"X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok"}
+	for _, c := range [][3]string{{http.MethodGet, "/api/fs/dirs", ""}, {http.MethodPost, "/api/fs/dirs", `{"name":"x"}`}, {http.MethodGet, "/api/attachments/a1", ""}} {
+		if w := f.doRaw(c[0], c[1], c[2], unknownBot...); w.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s with a bot identity that does not resolve: code=%d want 401", c[0], c[1], w.Code)
+		}
+	}
+	if len(*f.forwarded) != len(remoteCases) {
+		t.Fatalf("a refused bot was forwarded: %v", (*f.forwarded)[len(remoteCases):])
 	}
 }
 

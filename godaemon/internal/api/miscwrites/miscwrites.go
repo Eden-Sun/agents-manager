@@ -51,19 +51,19 @@ func init() {
 	deps.RouteWrite(http.MethodPut, "/api/push/settings", group, deps.UserOnly, push(putPushSettings))
 	deps.RouteWrite(http.MethodPost, "/api/push/presence", group, deps.UserOnly, push(postPresence))
 
-	deps.RouteWrite(http.MethodPut, "/api/judge/settings", group, deps.UserAndProxiedBot, serve(
+	deps.RouteWrite(http.MethodPut, "/api/judge/settings", group, deps.UserAndBot, serve(
 		func(rt *Runtime) bool { return rt.Judge != nil }, putJudgeSettings))
 	deps.RouteWrite(http.MethodPost, "/api/judge/collision-check", group, deps.UserAndBot, serve(
 		func(rt *Runtime) bool { return rt.Collision != nil }, postCollisionCheck))
 
-	deps.RouteWrite(http.MethodPost, "/api/mem/processes/kill", group, deps.UserAndProxiedBot, serve(
+	deps.RouteWrite(http.MethodPost, "/api/mem/processes/kill", group, deps.UserAndBot, serve(
 		func(rt *Runtime) bool { return rt.Mem != nil }, killProcess))
 	deps.RouteGroup("/api/mem/processes/pane", group, deps.UserOnly, serve(
 		func(rt *Runtime) bool { return rt.Mem != nil }, panePreview))
 
 	stop := func(rt *Runtime) bool { return rt.StopHook != nil }
-	deps.RouteGroup("/api/codex/stop-hook", group, deps.UserAndProxiedBot, serve(stop, stopHookReport))
-	deps.RouteWrite(http.MethodPost, "/api/codex/stop-hook/trust", group, deps.UserAndProxiedBot, serve(stop, stopHookTrust))
+	deps.RouteGroup("/api/codex/stop-hook", group, deps.UserAndBot, serve(stop, stopHookReport))
+	deps.RouteWrite(http.MethodPost, "/api/codex/stop-hook/trust", group, deps.UserAndBot, serve(stop, stopHookTrust))
 }
 
 type response struct {

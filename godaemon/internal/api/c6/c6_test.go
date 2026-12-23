@@ -278,16 +278,16 @@ func TestAssignmentDetailCarriesItsReviewsAndUnknownIsNotFound(t *testing.T) {
 	}
 }
 
-func TestEveryC6RouteForwardsBotsAndAnonymousToRust(t *testing.T) {
+func TestEveryC6RouteRefusesPlainBotsAndAnonymousItself(t *testing.T) {
 	_ = chain(t, openSeeded(t, ""))
 	deps.Configure(deps.Deps{DB: deps.DB(), UIToken: auth.Fixed(uiToken), Upstream: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(299) })})
 	h := routes.Handler(http.NotFoundHandler())
 	for _, path := range []string{"/api/supervisor/approvals", "/api/supervisor/leases", "/api/supervisor/incidents", "/api/supervisor/evidence?q=x", "/api/supervisor/assignments", "/api/supervisor/assignments/s1"} {
-		if rec := do(h, path, asBot); rec.Code != 299 {
-			t.Errorf("%s bot = %d, want forwarded to Rust", path, rec.Code)
+		if rec := do(h, path, asBot); rec.Code != http.StatusForbidden {
+			t.Errorf("%s plain bot = %d, want 403 from Go", path, rec.Code)
 		}
-		if rec := do(h, path, nil); rec.Code != 299 {
-			t.Errorf("%s anonymous = %d, want forwarded to Rust", path, rec.Code)
+		if rec := do(h, path, nil); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s anonymous = %d, want 401 from Go", path, rec.Code)
 		}
 		if rec := do(h, path, asUser); rec.Code == 299 {
 			t.Errorf("%s user must be served by Go", path)

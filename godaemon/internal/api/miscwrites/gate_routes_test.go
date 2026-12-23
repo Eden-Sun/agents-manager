@@ -106,8 +106,8 @@ func TestKillRouteByIdentity(t *testing.T) {
 	const path = "/api/mem/processes/kill"
 	const body = `{"host":"local","pid":404}`
 	g := newGateRig(t)
-	if w := g.send(http.MethodPost, path, body, botID); w.Code != http.StatusTeapot || len(*g.forwards) != 1 || (*g.forwards)[0] != "POST "+path || g.exec.kills != 0 {
-		t.Fatalf("a bot's kill is forwarded to Rust once and never runs here: status=%d forwards=%v exec=%d", w.Code, *g.forwards, g.exec.kills)
+	if w := g.send(http.MethodPost, path, body, botID); w.Code != http.StatusUnauthorized || len(*g.forwards) != 0 || g.exec.kills != 0 {
+		t.Fatalf("a bot identity that does not resolve is refused by Go and sends no signal: status=%d forwards=%v exec=%d", w.Code, *g.forwards, g.exec.kills)
 	}
 	g = newGateRig(t)
 	if w := g.send(http.MethodPost, path, body, childID); w.Code != http.StatusForbidden || len(*g.forwards) != 0 || g.exec.kills != 0 {
@@ -123,11 +123,11 @@ func TestJudgeSettingsRouteByIdentity(t *testing.T) {
 	const path = "/api/judge/settings"
 	const body = `{"token":"sk-route-key","projects":["b"]}`
 	g := newGateRig(t)
-	if w := g.send(http.MethodPut, path, body, botID); w.Code != http.StatusTeapot || len(*g.forwards) != 1 || (*g.forwards)[0] != "PUT "+path {
-		t.Fatalf("a bot's settings write is forwarded to Rust once: status=%d forwards=%v", w.Code, *g.forwards)
+	if w := g.send(http.MethodPut, path, body, botID); w.Code != http.StatusUnauthorized || len(*g.forwards) != 0 {
+		t.Fatalf("a bot identity that does not resolve is refused by Go: status=%d forwards=%v", w.Code, *g.forwards)
 	}
 	if g.judge.cfg.cfg.Judge.Projects[0] != "a" {
-		t.Fatal("a forwarded bot write must not change the settings here")
+		t.Fatal("a refused bot write must not change the settings here")
 	}
 	if _, err := g.judge.files.ReadFile(context.Background(), judgeKeyPath, 4096); err == nil {
 		t.Fatal("a forwarded bot write must not write the key here")

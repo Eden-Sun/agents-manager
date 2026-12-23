@@ -85,7 +85,7 @@ func init() {
 		"/api/identities/{name}/agy-kickstart": {param: "name", read: readKickstart, plan: agyKickstart},
 		"/api/kinds/{kind}/disabled":           {param: "kind", read: readKindDisable, plan: kindDisabled},
 	} {
-		deps.RouteWrite(http.MethodPut, pattern, "prefs", deps.UserAndProxiedBot, ep)
+		deps.RouteWrite(http.MethodPut, pattern, "prefs", deps.UserAndBot, ep)
 	}
 }
 

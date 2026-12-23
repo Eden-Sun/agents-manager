@@ -38,7 +38,7 @@ type rewindIn struct {
 }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/rewind", "rewind", deps.UserAndProxiedBot, http.HandlerFunc(serve))
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/rewind", "rewind", deps.UserAndBot, http.HandlerFunc(serve))
 }
 
 func serve(w http.ResponseWriter, r *http.Request) {

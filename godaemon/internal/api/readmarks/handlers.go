@@ -136,5 +136,5 @@ func serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func init() {
-	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/read", "readmarks", deps.UserAndProxiedBot, http.HandlerFunc(serve))
+	deps.RouteWrite(http.MethodPost, "/api/bots/{id}/read", "readmarks", deps.UserAndBot, http.HandlerFunc(serve))
 }

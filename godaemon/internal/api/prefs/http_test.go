@@ -212,7 +212,8 @@ func TestWhatGoCannotReproduceGoesToRust(t *testing.T) {
 	want(t, code, http.StatusUnsupportedMediaType)
 	want(t, len(*f.forwarded), 0)
 	code, _ = f.do("kinds/grok/disabled", `{"disabled":true}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "t")
-	want(t, code, http.StatusTeapot)
+	want(t, code, http.StatusUnauthorized)
+	want(t, len(*f.forwarded), 0)
 	want(t, len(f.rows(identities))+len(f.rows(kinds))+len(*f.events), 0)
 }
 

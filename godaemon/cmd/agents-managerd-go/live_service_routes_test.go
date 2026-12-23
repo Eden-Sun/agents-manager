@@ -83,7 +83,7 @@ func TestShadowMaintenanceServiceRoutes(t *testing.T) {
 		id, path string
 		want     int
 	}{
-		{"daemon-swap", "/api/supervisor/leases", 503},
+		{"daemon-swap", "/api/supervisor/leases", 403},
 		{"herdr-upgrade", "/api/capabilities", 403},
 		{"herdr-upgrade", "/api/panes", 403},
 	} {

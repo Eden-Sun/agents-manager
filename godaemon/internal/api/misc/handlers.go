@@ -357,8 +357,8 @@ func getAttachment(w http.ResponseWriter, r *http.Request, d deps.Deps) {
 }
 
 func init() {
-	deps.RouteWrite(http.MethodPut, "/api/model-mode", "misc", deps.UserAndProxiedBot, serve(putModelMode))
-	deps.RouteGroup("/api/fs/dirs", "misc", deps.UserAndProxiedBot, serve(listDirs))
-	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "misc", deps.UserAndProxiedBot, serve(makeDir))
-	deps.RouteGroup("/api/attachments/{id}", "misc", deps.UserAndProxiedBot, serve(getAttachment))
+	deps.RouteWrite(http.MethodPut, "/api/model-mode", "misc", deps.UserAndBot, serve(putModelMode))
+	deps.RouteGroup("/api/fs/dirs", "misc", deps.UserAndBot, serve(listDirs))
+	deps.RouteWrite(http.MethodPost, "/api/fs/dirs", "misc", deps.UserAndBot, serve(makeDir))
+	deps.RouteGroup("/api/attachments/{id}", "misc", deps.UserAndBot, serve(getAttachment))
 }

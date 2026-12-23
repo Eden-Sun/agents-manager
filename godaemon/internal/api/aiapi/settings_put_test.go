@@ -597,9 +597,11 @@ func TestABotCannotChangeAnyOfThem(t *testing.T) {
 	if len(g.toRust) != 0 {
 		t.Errorf("sent to Rust: %v", g.toRust)
 	}
-	g.call(http.MethodPut, claudeSettingsPath, `{"enabled":true,"token":"`+newSecret+`"}`, asBot)
-	if want := []string{"PUT " + claudeSettingsPath}; !reflect.DeepEqual(g.toRust, want) {
-		t.Errorf("sent to Rust: %v, want %v so Rust decides who may", g.toRust, want)
+	if got := g.call(http.MethodPut, claudeSettingsPath, `{"enabled":true,"token":"`+newSecret+`"}`, asBot); got.code != http.StatusForbidden {
+		t.Errorf("PUT %s as a bot = %d %s, want 403", claudeSettingsPath, got.code, got.raw)
+	}
+	if len(g.toRust) != 0 {
+		t.Errorf("sent to Rust: %v", g.toRust)
 	}
 	if now := g.read(g.configPath()); now != before {
 		t.Errorf("config.toml changed:\n%s", now)

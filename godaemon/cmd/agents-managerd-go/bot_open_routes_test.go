@@ -13,7 +13,7 @@ func TestEveryBotReachableRouteHasATableVerdict(t *testing.T) {
 	newLiveAuthzFixture(t)
 	var open []string
 	for _, r := range deps.RouteTable() {
-		if base := r.Access &^ deps.LiveService; base != deps.UserAndBot && base != deps.UserBotAndService && base != deps.UserAndProxiedBot {
+		if base := r.Access &^ deps.LiveService; base != deps.UserAndBot && base != deps.UserBotAndService {
 			continue
 		}
 		if auth.HasBotVerdict(r.Method, r.Pattern) {

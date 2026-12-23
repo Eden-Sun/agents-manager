@@ -80,8 +80,8 @@ func TestBodyRejectionsPrecedeTheHandler(t *testing.T) {
 			t.Errorf("413: content-type=%q body=%s", w.Header().Get("Content-Type"), w.Body)
 		}
 	}
-	if upstreamCalls != 1 {
-		t.Errorf("upstream requests=%d want=%d", upstreamCalls, 1)
+	if upstreamCalls != 0 {
+		t.Errorf("upstream requests=%d want=%d", upstreamCalls, 0)
 	}
 	if len(events) != 0 {
 		t.Errorf("rejected requests emitted %v", events)

@@ -402,7 +402,7 @@ func TestForwardsWhatGoCannotReproduceAndWritesNothing(t *testing.T) {
 	}
 	answered("content type", "/api/drafts/bot:b1", good, 415, "Content-Type", "text/plain")
 	answered("non utf8 key", "/api/drafts/bot:%ff", good, 400)
-	check("bot caller", "/api/drafts/bot:b1", good, "X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok")
+	answered("bot identity that does not resolve", "/api/drafts/bot:b1", good, http.StatusUnauthorized, "X-AM-Token", "", "X-AM-Bot-Id", "b1", "X-AM-Bot-Token", "tok")
 	deps.SetEmitter(nil)
 	check("no emitter", "/api/drafts/bot:b1", good)
 	t.Setenv("AM_GO_P2_GROUPS", "lineage")

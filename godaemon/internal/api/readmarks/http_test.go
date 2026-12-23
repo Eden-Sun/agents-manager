@@ -333,7 +333,7 @@ func TestWhatGoCannotReproduceIsForwardedUntouched(t *testing.T) {
 		}
 	}
 	code, _ := f.do("b", `{}`, "X-AM-Token", "", "X-AM-Bot-Id", "b", "X-AM-Bot-Token", "tok")
-	if code != http.StatusTeapot || len(*f.sent) != 1 || (*f.sent)[0] != "POST /api/bots/b/read {}" {
+	if code != http.StatusForbidden || len(*f.sent) != 0 {
 		t.Fatal(code, *f.sent)
 	}
 	if got := f.kinds(); got != "" {

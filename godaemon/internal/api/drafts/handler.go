@@ -87,5 +87,5 @@ func validate(key, text, clientID string) *apierr.Error {
 
 func init() {
 	deps.Route("/api/drafts", deps.UserOnly, http.HandlerFunc(list))
-	deps.RouteWrite(http.MethodPut, "/api/drafts/{key}", "drafts", deps.UserAndProxiedBot, http.HandlerFunc(put))
+	deps.RouteWrite(http.MethodPut, "/api/drafts/{key}", "drafts", deps.UserAndBot, http.HandlerFunc(put))
 }

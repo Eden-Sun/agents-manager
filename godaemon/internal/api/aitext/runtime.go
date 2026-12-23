@@ -47,7 +47,7 @@ func init() {
 type handlerFunc func(rt *Runtime, user bool, w http.ResponseWriter, r *http.Request)
 
 func route(pattern string, h handlerFunc) {
-	deps.RouteWrite(http.MethodPost, pattern, group, deps.UserAndProxiedBot, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	deps.RouteWrite(http.MethodPost, pattern, group, deps.UserAndBot, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rt := current.Load()
 		if rt == nil {
 			deps.Proxy(w, r)

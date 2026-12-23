@@ -64,9 +64,9 @@ func init() {
 	write := func(method, pattern string, access deps.Access, h handler) {
 		deps.RouteWrite(method, pattern, Group, access, serve(h))
 	}
-	get("/api/claude-api/settings", deps.UserAndProxiedBot, claudeSettings)
-	write(http.MethodPut, "/api/claude-api/settings", deps.UserAndProxiedBot, putClaudeSettings)
-	get("/api/claude-api/ledger", deps.UserAndProxiedBot, claudeLedger)
+	get("/api/claude-api/settings", deps.UserAndBot, claudeSettings)
+	write(http.MethodPut, "/api/claude-api/settings", deps.UserAndBot, putClaudeSettings)
+	get("/api/claude-api/ledger", deps.UserAndBot, claudeLedger)
 	get("/api/claude-api/cap", deps.UserOnly, claudeCap)
 	write(http.MethodPut, "/api/claude-api/cap", deps.UserOnly, putClaudeCap)
 	get("/api/claude-api/balance", deps.UserOnly, claudeBalance)
@@ -87,8 +87,8 @@ func init() {
 	write(http.MethodPut, "/api/voice-output/settings", deps.UserOnly, putVoiceOutputSettings)
 	get("/api/changelog/translation", deps.UserOnly, getTranslation)
 	write(http.MethodPost, "/api/changelog/translation", deps.UserOnly, postTranslation)
-	get("/api/claude-update/review", deps.UserAndProxiedBot, getReview)
-	write(http.MethodPost, "/api/claude-update/review", deps.UserAndProxiedBot, postReview)
+	get("/api/claude-update/review", deps.UserAndBot, getReview)
+	write(http.MethodPost, "/api/claude-update/review", deps.UserAndBot, postReview)
 }
 
 var errOnlyRustKnows = errors.New("the answer lives in the Rust process")

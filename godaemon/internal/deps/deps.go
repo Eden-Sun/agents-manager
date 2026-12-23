@@ -33,7 +33,6 @@ type Access int
 const (
 	UserOnly Access = iota
 	UserAndBot
-	UserAndProxiedBot
 	SelfAuthenticated
 	UserBotAndService
 	LiveService Access = 1 << 8
@@ -293,7 +292,7 @@ func register(method, pattern, group string, write bool, access Access, h http.H
 			}
 			rule = childServed
 		}
-		if !servedByGo(method, pattern, group) || forwardToRust(*d, a, r, child != nil && rule != childToRust) {
+		if !servedByGo(method, pattern, group) || forwardToRust(r, child != nil && rule != childToRust) {
 			d.Upstream.ServeHTTP(w, r)
 			return
 		}
@@ -335,10 +334,6 @@ func gate(a Access, child childRule, live, botVerdict bool, h http.Handler) http
 		if botVerdict {
 			kinds = append(kinds, auth.Bot)
 		}
-	case UserAndProxiedBot:
-		if live && botVerdict {
-			kinds = append(kinds, auth.Bot)
-		}
 	case UserOnly, SelfAuthenticated, LiveService:
 	}
 	if child == childServed {
@@ -347,9 +342,6 @@ func gate(a Access, child childRule, live, botVerdict bool, h http.Handler) http
 	return auth.Require(kinds...)(h)
 }
 
-func forwardToRust(d Deps, a Access, r *http.Request, childHere bool) bool {
-	if auth.CarriesChildCredentials(r.Header) {
-		return !childHere
-	}
-	return !d.Live && a == UserAndProxiedBot && !auth.IsUserRequest(r.Header, d.UIToken)
+func forwardToRust(r *http.Request, childHere bool) bool {
+	return auth.CarriesChildCredentials(r.Header) && !childHere
 }

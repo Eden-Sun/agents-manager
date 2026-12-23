@@ -15,8 +15,8 @@ const (
 
 func init() {
 	deps.RouteGroup("/api/models", group, deps.UserAndBot, http.HandlerFunc(models))
-	deps.RouteGroup("/api/judge/settings", group, deps.UserAndProxiedBot, serve(judgeSettings))
-	deps.RouteGroup("/api/judge/shadow", group, deps.UserAndProxiedBot, serve(judgeShadow))
+	deps.RouteGroup("/api/judge/settings", group, deps.UserAndBot, serve(judgeSettings))
+	deps.RouteGroup("/api/judge/shadow", group, deps.UserAndBot, serve(judgeShadow))
 	deps.RouteGroup("/api/mem", group, deps.UserOnly, serve(memSnapshot))
 	deps.RouteGroup("/api/mem/processes", group, deps.UserOnly, http.HandlerFunc(memProcesses))
 	deps.RouteGroup("/api/push/vapid-key", group, deps.UserOnly, http.HandlerFunc(vapidKey))

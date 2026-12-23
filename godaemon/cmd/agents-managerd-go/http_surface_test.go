@@ -146,8 +146,6 @@ func accessName(a deps.Access) string {
 		name = "user"
 	case deps.UserAndBot:
 		name = "user+bot"
-	case deps.UserAndProxiedBot:
-		name = "user+proxied_bot"
 	case deps.SelfAuthenticated:
 		name = "self"
 	case deps.UserBotAndService:

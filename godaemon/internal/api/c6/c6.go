@@ -28,12 +28,12 @@ var assignmentStates = []string{"queued", "delivered", "unknown", "awaiting_revi
 const evidenceContentLimit = 16000
 
 func init() {
-	deps.Route("/api/supervisor/approvals", deps.UserAndProxiedBot, http.HandlerFunc(approvals))
-	deps.Route("/api/supervisor/leases", deps.UserAndProxiedBot|deps.LiveService, http.HandlerFunc(leases))
-	deps.Route("/api/supervisor/incidents", deps.UserAndProxiedBot, http.HandlerFunc(incidents))
-	deps.Route("/api/supervisor/evidence", deps.UserAndProxiedBot, http.HandlerFunc(evidence))
-	deps.Route("/api/supervisor/assignments", deps.UserAndProxiedBot, http.HandlerFunc(assignmentList))
-	deps.Route("/api/supervisor/assignments/{id}", deps.UserAndProxiedBot, http.HandlerFunc(assignmentDetail))
+	deps.Route("/api/supervisor/approvals", deps.UserAndBot, http.HandlerFunc(approvals))
+	deps.Route("/api/supervisor/leases", deps.UserAndBot|deps.LiveService, http.HandlerFunc(leases))
+	deps.Route("/api/supervisor/incidents", deps.UserAndBot, http.HandlerFunc(incidents))
+	deps.Route("/api/supervisor/evidence", deps.UserAndBot, http.HandlerFunc(evidence))
+	deps.Route("/api/supervisor/assignments", deps.UserAndBot, http.HandlerFunc(assignmentList))
+	deps.Route("/api/supervisor/assignments/{id}", deps.UserAndBot, http.HandlerFunc(assignmentDetail))
 }
 
 type approval struct {

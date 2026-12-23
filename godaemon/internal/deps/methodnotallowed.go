@@ -38,7 +38,7 @@ func handleMethodMismatch(w http.ResponseWriter, r *http.Request, pattern string
 	access := accessFor(entries, method)
 	child := wiredChildAuth()
 	rule := childRuleFor(method, pattern)
-	if forwardToRust(*d, access, r, child != nil && rule != childToRust) {
+	if forwardToRust(r, child != nil && rule != childToRust) {
 		d.Upstream.ServeHTTP(w, r)
 		return true
 	}

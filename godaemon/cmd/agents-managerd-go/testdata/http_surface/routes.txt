@@ -11,7 +11,7 @@ DELETE /api/projects/{id} access=user+bot child=refused group=core bot=user_or_a
 DELETE /api/push/subscriptions access=user child=refused group=misc-writes bot=user_only
 DELETE /api/quota/reset-credit/snooze access=user child=refused group=quota bot=user_only
 DELETE /api/schedules/{id} access=user child=refused group=schedules bot=user_only
-GET /api/attachments/{id} access=user+proxied_bot child=refused group=misc bot=user_only
+GET /api/attachments/{id} access=user+bot child=refused group=misc bot=user_only
 GET /api/bots/update-restart access=user child=refused bot=user_only
 GET /api/bots/{id}/answer-prompt access=user+bot child=to_rust group=core bot=manager_answer
 GET /api/bots/{id}/api-usage access=user child=refused group=core bot=user_only
@@ -36,13 +36,13 @@ GET /api/changelog access=user child=to_rust group=updates-read bot=user_only
 GET /api/changelog/translation access=user child=to_rust group=ai-api bot=user_only
 GET /api/claude-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/claude-api/cap access=user child=to_rust group=ai-api bot=user_only
-GET /api/claude-api/ledger access=user+proxied_bot child=to_rust group=ai-api bot=user_or_agm
-GET /api/claude-api/settings access=user+proxied_bot child=to_rust group=ai-api bot=user_or_agm
-GET /api/claude-update/review access=user+proxied_bot child=to_rust group=ai-api bot=user_or_agm
-GET /api/codex/stop-hook access=user+proxied_bot child=refused group=misc-writes bot=user_only
+GET /api/claude-api/ledger access=user+bot child=to_rust group=ai-api bot=user_or_agm
+GET /api/claude-api/settings access=user+bot child=to_rust group=ai-api bot=user_or_agm
+GET /api/claude-update/review access=user+bot child=to_rust group=ai-api bot=user_or_agm
+GET /api/codex/stop-hook access=user+bot child=refused group=misc-writes bot=user_only
 GET /api/deploy/status access=user+bot child=refused group=deploy bot=user_only
 GET /api/drafts access=user child=refused bot=user_only
-GET /api/fs/dirs access=user+proxied_bot child=refused group=misc bot=user_only
+GET /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 GET /api/gemini-api/balance access=user child=to_rust group=ai-api bot=user_only
 GET /api/gemini-api/settings access=user child=to_rust group=ai-api bot=user_only
 GET /api/healthz access=self child=served group=core
@@ -57,8 +57,8 @@ GET /api/hosts/{name}/shells/{pane_id}/terminal access=user child=refused group=
 GET /api/identity-prefs access=user+bot child=served bot=any_bot
 GET /api/integration-updates access=user+bot child=to_rust group=hostherdr bot=any_bot
 GET /api/intents access=user child=refused bot=user_only
-GET /api/judge/settings access=user+proxied_bot child=to_rust group=misc-reads bot=user_or_agm
-GET /api/judge/shadow access=user+proxied_bot child=to_rust group=misc-reads bot=user_or_agm
+GET /api/judge/settings access=user+bot child=to_rust group=misc-reads bot=user_or_agm
+GET /api/judge/shadow access=user+bot child=to_rust group=misc-reads bot=user_or_agm
 GET /api/kind-prefs access=user+bot child=served bot=any_bot
 GET /api/mem access=user child=to_rust group=misc-reads bot=user_only
 GET /api/mem/processes access=user child=to_rust group=misc-reads bot=user_only
@@ -100,18 +100,18 @@ GET /api/settings/turbo access=user child=refused group=cclass bot=user_only
 GET /api/spawn-authority access=user+bot child=refused bot=any_bot
 GET /api/state access=user+bot child=served group=core bot=any_bot
 GET /api/supervisor access=user+bot+service child=role_required group=supervisor agm_gated
-GET /api/supervisor/approvals access=user+proxied_bot child=role_required agm_gated
-GET /api/supervisor/assignments access=user+proxied_bot child=role_required agm_gated
-GET /api/supervisor/assignments/{id} access=user+proxied_bot child=role_required agm_gated
+GET /api/supervisor/approvals access=user+bot child=role_required agm_gated
+GET /api/supervisor/assignments access=user+bot child=role_required agm_gated
+GET /api/supervisor/assignments/{id} access=user+bot child=role_required agm_gated
 GET /api/supervisor/build-inputs access=user+bot child=role_required group=supervisor agm_gated
 GET /api/supervisor/cli access=user+bot child=role_required group=supervisor agm_gated
-GET /api/supervisor/evidence access=user+proxied_bot child=role_required agm_gated
+GET /api/supervisor/evidence access=user+bot child=role_required agm_gated
 GET /api/supervisor/handoff access=user+bot child=role_required group=supervisor agm_gated
 GET /api/supervisor/health access=user+bot+service child=role_required group=supervisor agm_gated
 GET /api/supervisor/herdr-maintenance access=user+bot child=role_required group=herdr-maintenance agm_gated
 GET /api/supervisor/inbox access=user+bot child=role_required group=supervisor agm_gated
-GET /api/supervisor/incidents access=user+proxied_bot child=role_required agm_gated
-GET /api/supervisor/leases access=user+proxied_bot+live_service child=role_required agm_gated
+GET /api/supervisor/incidents access=user+bot child=role_required agm_gated
+GET /api/supervisor/leases access=user+bot+live_service child=role_required agm_gated
 GET /api/supervisor/maintenance/safety access=user+bot+service child=role_required group=supervisor agm_gated
 GET /api/supervisor/persona access=user+bot child=role_required group=supervisor agm_gated
 GET /api/supervisor/responder access=user+bot child=role_required group=supervisor agm_gated
@@ -149,11 +149,11 @@ POST /api/bots/{id}/preview access=user+bot child=refused group=preview bot=user
 POST /api/bots/{id}/preview/ticket access=user child=refused group=preview bot=user_only
 POST /api/bots/{id}/promote access=user+bot child=refused group=cclass bot=user_or_agm
 POST /api/bots/{id}/prompt access=user+bot child=to_rust group=core bot=any_bot
-POST /api/bots/{id}/read access=user+proxied_bot child=refused group=readmarks bot=user_only
+POST /api/bots/{id}/read access=user+bot child=refused group=readmarks bot=user_only
 POST /api/bots/{id}/recheck-status access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/restart access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/restore access=user+bot child=refused group=bot-ops bot=user_or_agm
-POST /api/bots/{id}/rewind access=user+proxied_bot child=refused group=rewind bot=user_or_agm
+POST /api/bots/{id}/rewind access=user+bot child=refused group=rewind bot=user_or_agm
 POST /api/bots/{id}/send-queued-now access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/share access=user child=refused group=share
 POST /api/bots/{id}/share/rotate access=user child=refused group=share
@@ -161,14 +161,14 @@ POST /api/bots/{id}/start access=user+bot child=refused group=core bot=user_or_a
 POST /api/bots/{id}/stop access=user+bot child=refused group=core bot=user_or_agm
 POST /api/bots/{id}/suggestion/accept access=user child=refused group=core bot=user_only
 POST /api/bots/{id}/text access=user child=refused group=core bot=user_only
-POST /api/bots/{id}/voice/transcriptions access=user+proxied_bot child=refused group=ai-text bot=user_only
+POST /api/bots/{id}/voice/transcriptions access=user+bot child=refused group=ai-text bot=user_only
 POST /api/changelog/translation access=user child=refused group=ai-api bot=user_only
-POST /api/claude-update/review access=user+proxied_bot child=refused group=ai-api bot=user_or_agm
-POST /api/codex/stop-hook/trust access=user+proxied_bot child=refused group=misc-writes bot=user_only
+POST /api/claude-update/review access=user+bot child=refused group=ai-api bot=user_or_agm
+POST /api/codex/stop-hook/trust access=user+bot child=refused group=misc-writes bot=user_only
 POST /api/deploy/now access=user+bot child=refused group=deploy bot=ui_only
 POST /api/deploy/wait/dismiss access=user+bot child=refused group=deploy bot=user_only
 POST /api/deploy/wait/escalate access=user+bot child=refused group=deploy bot=user_only
-POST /api/fs/dirs access=user+proxied_bot child=refused group=misc bot=user_only
+POST /api/fs/dirs access=user+bot child=refused group=misc bot=user_only
 POST /api/hosts access=user+bot child=refused group=hostcrud bot=user_or_agm
 POST /api/hosts/{name}/agy/install access=user child=refused group=hostchain bot=user_or_agm
 POST /api/hosts/{name}/agy/logout access=user+bot child=refused group=hostlogin bot=user_or_agm
@@ -194,10 +194,10 @@ POST /api/hosts/{name}/tools/install access=user+bot child=refused group=hostlog
 POST /api/hosts/{name}/tools/refresh access=user child=refused group=hostcrud bot=user_or_agm
 POST /api/identities access=user+bot child=refused group=hostidentity bot=user_or_agm
 POST /api/judge/collision-check access=user+bot child=refused group=misc-writes bot=any_bot
-POST /api/mem/processes/kill access=user+proxied_bot child=refused group=misc-writes bot=user_or_agm
-POST /api/messages/{id}/speech access=user+proxied_bot child=refused group=ai-text bot=user_only
-POST /api/messages/{id}/translate access=user+proxied_bot child=refused group=ai-text bot=user_only
-POST /api/messages/{id}/translate-report access=user+proxied_bot child=refused group=ai-text bot=user_only
+POST /api/mem/processes/kill access=user+bot child=refused group=misc-writes bot=user_or_agm
+POST /api/messages/{id}/speech access=user+bot child=refused group=ai-text bot=user_only
+POST /api/messages/{id}/translate access=user+bot child=refused group=ai-text bot=user_only
+POST /api/messages/{id}/translate-report access=user+bot child=refused group=ai-text bot=user_only
 POST /api/meta-proxy/v1/messages access=self child=refused group=ai-api
 POST /api/meta-proxy/v1/messages/count_tokens access=self child=refused group=ai-api
 POST /api/order access=user+bot child=refused group=cclass bot=user_or_agm
@@ -205,7 +205,7 @@ POST /api/pane-authorize access=user+bot child=to_rust group=panes bot=any_bot
 POST /api/panes/{id}/adopt access=user child=refused group=panes bot=user_only
 POST /api/panes/{id}/close access=user child=refused group=panes bot=user_only
 POST /api/panes/{id}/focus access=user child=refused group=panes bot=user_only
-POST /api/pending-questions/translate access=user+proxied_bot child=refused group=ai-text bot=user_only
+POST /api/pending-questions/translate access=user+bot child=refused group=ai-text bot=user_only
 POST /api/projects access=user+bot child=refused group=core bot=user_or_agm
 POST /api/projects/{id}/bots access=user+bot child=refused group=core bot=user_or_agm
 POST /api/projects/{id}/git/commit access=user+bot child=refused group=projgit bot=user_or_agm
@@ -224,7 +224,7 @@ POST /api/projects/{id}/schedules/rebind access=user child=refused group=schedul
 POST /api/push/presence access=user child=refused group=misc-writes bot=user_only
 POST /api/push/subscriptions access=user child=refused group=misc-writes bot=user_only
 POST /api/push/test access=user child=refused group=misc-writes bot=user_only
-POST /api/quota/probe access=user+proxied_bot child=refused group=quota bot=user_or_agm
+POST /api/quota/probe access=user+bot child=refused group=quota bot=user_or_agm
 POST /api/quota/reset-credit/use access=user child=refused group=quota bot=user_only
 POST /api/release-triage/auto access=user+bot child=refused group=release-triage bot=user_or_agm
 POST /api/release-triage/dispatched access=user+bot child=refused group=release-triage bot=user_or_agm
@@ -274,15 +274,15 @@ PUT /api/bots/{id}/base-snapshot access=user+bot child=refused group=schedules b
 PUT /api/bots/{id}/role access=user+bot child=refused group=bot-ops bot=any_bot
 PUT /api/claude-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/claude-api/cap access=user child=refused group=ai-api bot=user_only
-PUT /api/claude-api/settings access=user+proxied_bot child=refused group=ai-api bot=user_or_agm
-PUT /api/drafts/{key} access=user+proxied_bot child=refused group=drafts bot=user_only
+PUT /api/claude-api/settings access=user+bot child=refused group=ai-api bot=user_or_agm
+PUT /api/drafts/{key} access=user+bot child=refused group=drafts bot=user_only
 PUT /api/gemini-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/gemini-api/settings access=user child=refused group=ai-api bot=user_only
-PUT /api/identities/{name}/agy-kickstart access=user+proxied_bot child=refused group=prefs bot=user_only
-PUT /api/identities/{name}/disabled access=user+proxied_bot child=refused group=prefs bot=user_only
-PUT /api/judge/settings access=user+proxied_bot child=refused group=misc-writes bot=user_or_agm
-PUT /api/kinds/{kind}/disabled access=user+proxied_bot child=refused group=prefs bot=user_only
-PUT /api/model-mode access=user+proxied_bot child=refused group=misc bot=user_only
+PUT /api/identities/{name}/agy-kickstart access=user+bot child=refused group=prefs bot=user_only
+PUT /api/identities/{name}/disabled access=user+bot child=refused group=prefs bot=user_only
+PUT /api/judge/settings access=user+bot child=refused group=misc-writes bot=user_or_agm
+PUT /api/kinds/{kind}/disabled access=user+bot child=refused group=prefs bot=user_only
+PUT /api/model-mode access=user+bot child=refused group=misc bot=user_only
 PUT /api/muse-api/settings access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/balance-anchor access=user child=refused group=ai-api bot=user_only
 PUT /api/openai-api/settings access=user child=refused group=ai-api bot=user_only
