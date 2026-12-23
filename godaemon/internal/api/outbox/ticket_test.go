@@ -12,7 +12,7 @@ import (
 )
 
 func TestOutboxTicketInlinePdf(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	if err := os.WriteFile(filepath.Join(d, "report.pdf"), []byte("%PDF-1.4 fake"), 0o644); err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestOutboxTicketInlinePdf(t *testing.T) {
 	w := httptest.NewRecorder()
 	f.handler.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
-		t.Fatalf("ticket code=%d body=%s forwarded=%d", w.Code, w.Body.String(), *f.forwarded)
+		t.Fatalf("ticket code=%d body=%s forwarded=%d", w.Code, w.Body.String(), len(f.forwarded.Seen()))
 	}
 	var out struct {
 		URL string `json:"url"`
@@ -58,7 +58,7 @@ func TestOutboxTicketInlinePdf(t *testing.T) {
 }
 
 func TestOutboxTicketMissingAndBadBody(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	f.outbox("b1")
 	for _, body := range []string{`{"name":"missing.pdf","inline":true}`, `{}`, `{"name":1}`} {
 		req := httptest.NewRequest(http.MethodPost, "/api/bots/b1/outbox/ticket", strings.NewReader(body))
@@ -73,7 +73,7 @@ func TestOutboxTicketMissingAndBadBody(t *testing.T) {
 }
 
 func TestOutboxTicketAttachmentEveryType(t *testing.T) {
-	f := setup(t, "outbox")
+	f := setup(t)
 	d := f.outbox("b1")
 	files := map[string]string{
 		"budget.xlsx": "PK\x03\x04 xlsx",

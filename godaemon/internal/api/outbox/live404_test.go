@@ -15,6 +15,7 @@ import (
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/db"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/outbox"
 	outboxremote "github.com/Eden-Sun/agents-manager/godaemon/internal/outbox/remote"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
@@ -78,14 +79,11 @@ func setupLive(t *testing.T) liveFx {
 	if err := os.WriteFile(agy, []byte("png"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AM_GO_P2_GROUPS", "outbox")
 	t.Setenv("HOME", t.TempDir())
-	deps.Configure(deps.Deps{DB: ro, LiveStore: store, DataDir: dataDir, UIToken: auth.Fixed(token), Live: true, Upstream: http.NotFoundHandler()})
+	unhandled := depstest.Live(t, deps.Deps{DB: ro, LiveStore: store, DataDir: dataDir, UIToken: auth.Fixed(token)})
 	apioutbox.ConfigureRemote(liveEnv{ro: ro})
 	t.Cleanup(apioutbox.ResetRemote)
-	t.Cleanup(deps.Reset)
-	forwarded := 0
-	return liveFx{fx{t, dataDir, project, routes.Handler(http.NotFoundHandler()), &forwarded}, store, agy}
+	return liveFx{fx{t, dataDir, project, routes.Handler(http.NotFoundHandler()), unhandled}, store, agy}
 }
 
 func (f liveFx) want(method, target string, status int) map[string]any {
