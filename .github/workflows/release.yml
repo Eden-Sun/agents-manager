@@ -1,5 +1,6 @@
 # 預編譯的 agents-managerd（UI 已嵌入）：推 v* tag 時建四個平台並發 GitHub Release（說明取自 docs/releases/<tag>.md）；
 # 手動觸發只建 artifact、不發 release（用來先試建置）。
+# 推 tag 時先等該 commit 的 ubuntu-ci commit status 轉綠（最多 60 分鐘）才建置與發佈；紅的或一直沒有就失敗。
 name: Release
 
 on:
@@ -11,7 +12,40 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      statuses: read
+    steps:
+      - name: Require a green ubuntu-ci status on the tagged commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deadline=$(( $(date +%s) + 3600 ))
+          while :; do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '[.statuses[] | select(.context == "ubuntu-ci")][0].state // "missing"')
+            case "$state" in
+              success)
+                echo "ubuntu-ci is green on $GITHUB_SHA"
+                exit 0
+                ;;
+              failure | error)
+                echo "::error::ubuntu-ci is $state on $GITHUB_SHA: a release is not published from a red commit"
+                exit 1
+                ;;
+            esac
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::ubuntu-ci is still $state on $GITHUB_SHA after 60 minutes: tag a commit that ubuntu-ci has tested, or re-run this job once it is green"
+              exit 1
+            fi
+            echo "ubuntu-ci is $state on $GITHUB_SHA, waiting"
+            sleep 60
+          done
+
   build:
+    needs: gate
     strategy:
       fail-fast: false
       matrix:
