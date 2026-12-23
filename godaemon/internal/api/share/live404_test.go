@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 )
 
 type brokenBody struct{}
@@ -17,12 +18,14 @@ func (brokenBody) Close() error { return nil }
 func TestAnUnreadableShareBodyIsRefusedLikeAxumInsteadOfAnsweringNotFound(t *testing.T) {
 	base := "https://box.tail.ts.net"
 	newShareEnv(t, &base)
-	deps.Configure(deps.Deps{Live: true, Standalone: true, Upstream: http.NotFoundHandler()})
-	t.Cleanup(deps.Reset)
+	unhandled := depstest.Live(t, deps.Deps{})
 	r := shareRequest(http.MethodPost, "pub", "", "application/json")
 	r.Body = brokenBody{}
 	code, out := serveJSON(t, serve(postShare), r)
 	if code != http.StatusBadRequest || out["message"] != "Failed to buffer the request body: error reading a body from connection" {
 		t.Fatalf("code %d body %v", code, out)
+	}
+	if seen := unhandled.Seen(); len(seen) != 0 {
+		t.Fatalf("requests that reached no Go handler: %v", seen)
 	}
 }
