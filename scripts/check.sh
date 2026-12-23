@@ -231,28 +231,52 @@ go_logged() {
     echo "$rc" >"$out.rc"
 }
 
-go_static_parallel() {
-    local dir i goos
-    local -a names=("go vet ./..." "staticcheck ./..." "exhaustive ./...") failed=() oses=(linux darwin windows)
-    for goos in "${oses[@]}"; do
-        names+=("GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./...")
+GO_MISSING_TOOLS=" "
+go_static_names=("go vet ./..." "staticcheck ./..." "exhaustive ./..." "GOOS=linux CGO_ENABLED=0 go build ./... 與 go vet ./..." "GOOS=darwin CGO_ENABLED=0 go build ./... 與 go vet ./..." "GOOS=windows CGO_ENABLED=0 go build ./... 與 go vet ./...")
+
+go_linter() {
+    case "$GO_MISSING_TOOLS" in
+        *" $1 "*) echo "go: 略過（缺 $1）" ;;
+        *) gorun "$@" ;;
+    esac
+}
+
+go_static_step() {
+    case "$1" in
+        0) gorun go vet ./... ;;
+        1) go_linter staticcheck ./... ;;
+        2) go_linter exhaustive ./... ;;
+        3) go_cross linux ;;
+        4) go_cross darwin ;;
+        5) go_cross windows ;;
+    esac
+}
+
+go_static_serial() {
+    local i
+    for i in "${!go_static_names[@]}"; do
+        step "go: ${go_static_names[$i]}"
+        go_static_step "$i" || return "$?"
     done
+}
+
+go_static_parallel() {
+    local dir i
+    local -a failed=()
     dir="$(mktemp -d "${TMPDIR:-/tmp}/am-go-static.XXXXXX")"
-    go_logged "$dir/0" gorun go vet ./... &
-    go_logged "$dir/1" gorun staticcheck ./... &
-    go_logged "$dir/2" gorun exhaustive ./... &
+    go_logged "$dir/0" go_static_step 0 &
+    go_logged "$dir/1" go_static_step 1 &
+    go_logged "$dir/2" go_static_step 2 &
     {
-        i=3
-        for goos in "${oses[@]}"; do
-            go_logged "$dir/$i" go_cross "$goos"
-            i=$((i + 1))
+        for i in 3 4 5; do
+            go_logged "$dir/$i" go_static_step "$i"
         done
     } &
     wait
-    for i in "${!names[@]}"; do
-        step "go: ${names[$i]}"
+    for i in "${!go_static_names[@]}"; do
+        step "go: ${go_static_names[$i]}"
         cat "$dir/$i.log" || true
-        [ "$(cat "$dir/$i.rc" 2>/dev/null)" = 0 ] || failed+=("${names[$i]}")
+        [ "$(cat "$dir/$i.rc" 2>/dev/null)" = 0 ] || failed+=("${go_static_names[$i]}")
     done
     /bin/rm -rf "$dir"
     [ "${#failed[@]}" -eq 0 ] && return 0
@@ -270,26 +294,37 @@ check_go() {
         remote=1
         tools=(go gofmt)
     fi
+    GO_MISSING_TOOLS=" "
     for t in "${tools[@]}"; do
         if ! command -v "$t" >/dev/null 2>&1; then
-            if [ "$mode" = lenient ]; then
-                echo "go: 略過（缺 ${t}）" >&2
+            if [ "$mode" = lenient ] && [ "$t" = go ]; then
+                echo "go: 略過（缺 go）" >&2
                 return 0
+            fi
+            if [ "$mode" = lenient ]; then
+                echo "go: 缺 ${t}，只略過這一項，其餘 Go 檢查照跑" >&2
+                GO_MISSING_TOOLS="${GO_MISSING_TOOLS}${t} "
+                continue
             fi
             echo "go: 缺 ${t}（安裝與釘住版本見 docs/BUILD-CACHE.md「Go（遷移中）」）" >&2
             return 2
         fi
     done
-    step "go: gofmt -l ./...（列出未格式化的檔案就失敗）"
-    (
-        cd godaemon
-        unformatted="$(gofmt -l .)"
-        if [ -n "$unformatted" ]; then
-            printf '%s\n' "$unformatted" >&2
-            echo "go: 以上檔案未 gofmt，請執行 cd godaemon && gofmt -w ." >&2
-            exit 1
-        fi
-    ) || return "$?"
+    case "$GO_MISSING_TOOLS" in
+        *" gofmt "*) ;;
+        *)
+            step "go: gofmt -l ./...（列出未格式化的檔案就失敗）"
+            (
+                cd godaemon
+                unformatted="$(gofmt -l .)"
+                if [ -n "$unformatted" ]; then
+                    printf '%s\n' "$unformatted" >&2
+                    echo "go: 以上檔案未 gofmt，請執行 cd godaemon && gofmt -w ." >&2
+                    exit 1
+                fi
+            ) || return "$?"
+            ;;
+    esac
     if [ "$remote" = 1 ]; then
         step "go: 同步工作樹到遠端建置機，確認 staticcheck／exhaustive 版本"
         bash "$ROOT/scripts/go-remote.sh" --sync-only
@@ -299,16 +334,7 @@ check_go() {
         gorun() { (cd godaemon && "$@"); }
     fi
     if [ "$remote" = 1 ]; then
-        step "go: go vet ./..."
-        gorun go vet ./...
-        step "go: staticcheck ./..."
-        gorun staticcheck ./...
-        step "go: exhaustive ./..."
-        gorun exhaustive ./...
-        for goos in linux darwin windows; do
-            step "go: GOOS=${goos} CGO_ENABLED=0 go build ./... 與 go vet ./..."
-            go_cross "$goos"
-        done
+        go_static_serial || return "$?"
     else
         go_static_parallel || return 1
     fi

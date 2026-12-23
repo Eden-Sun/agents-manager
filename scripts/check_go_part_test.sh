@@ -81,15 +81,28 @@ if [ -e "$tmp/calls.log" ]; then
 fi
 
 run_check go lenient
-if [ "$rc" != 0 ] || ! grep -qx 'go: 略過（缺 staticcheck）' "$tmp/out.log"; then
-    printf 'FAIL: lenient（full／default 模式）缺 staticcheck 應印「go: 略過（缺 staticcheck）」並 rc=0，實際 rc=%s：\n' "$rc" >&2
+if [ "$rc" != 0 ] || ! grep -qx 'go: 缺 staticcheck，只略過這一項，其餘 Go 檢查照跑' "$tmp/out.log" || ! grep -qx 'go: 略過（缺 staticcheck）' "$tmp/out.log"; then
+    printf 'FAIL: lenient（full／default 模式）缺 staticcheck 應只略過 staticcheck 並 rc=0，實際 rc=%s：\n' "$rc" >&2
     cat "$tmp/out.log" >&2
     fail=1
 fi
-if [ -e "$tmp/calls.log" ]; then
-    echo "FAIL: lenient 缺工具時不應跑任何 go 指令" >&2
+if grep -q '^staticcheck' "$tmp/calls.log" || [ "$(head -1 "$tmp/calls.log")" != 'gofmt -l .' ] ||
+    [ "$(grep -cx 'go vet ./...' "$tmp/calls.log")" != 4 ] || [ "$(grep -cx 'go build ./...' "$tmp/calls.log")" != 3 ] ||
+    ! grep -qx 'exhaustive ./...' "$tmp/calls.log" || [ "$(grep -c -- '-run ' "$tmp/calls.log")" != 5 ]; then
+    echo "FAIL: lenient 缺一個 linter 時，gofmt、vet、exhaustive、三平台 build 與 go test 都要照跑：" >&2
+    cat "$tmp/calls.log" >&2
     fail=1
 fi
+
+mv "$tmp/fake/go" "$tmp/fake/go.keep"
+rm -f "$tmp/calls.log"
+run_check go lenient
+if [ "$rc" != 0 ] || ! grep -qx 'go: 略過（缺 go）' "$tmp/out.log" || [ -e "$tmp/calls.log" ]; then
+    printf 'FAIL: lenient 連 go 都沒有時才整段略過，實際 rc=%s：\n' "$rc" >&2
+    cat "$tmp/out.log" >&2
+    fail=1
+fi
+mv "$tmp/fake/go.keep" "$tmp/fake/go"
 
 restore_fakes() {
     for t in staticcheck exhaustive; do
