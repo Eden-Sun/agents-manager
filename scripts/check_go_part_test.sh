@@ -24,7 +24,7 @@ chmod +x "$tmp/fake/go"
 printf '#!/bin/sh\necho "gofmt $*" >> "%s/calls.log"\n[ -f "%s/gofmt.out" ] && cat "%s/gofmt.out"\nexit 0\n' "$tmp" "$tmp" "$tmp" >"$tmp/fake/gofmt"
 run_check() {
     rc=0
-    env -u AGM_GO_REMOTE AGM_GO_REMOTE_ENV=/dev/null PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" "$BASH" "$ROOT/scripts/check.sh" "$@" >"$tmp/out.log" 2>&1 || rc=$?
+    env PATH="$tmp/fake:${AM_CANARY_DIR:+$AM_CANARY_DIR:}$sysbin" HOME="$tmp/home" "$BASH" "$ROOT/scripts/check.sh" "$@" >"$tmp/out.log" 2>&1 || rc=$?
 }
 
 run_check go

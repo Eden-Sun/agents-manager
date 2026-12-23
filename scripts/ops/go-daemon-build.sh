@@ -5,7 +5,6 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "${SELF_DIR}/../.." && pwd)"
 OUT=""
 BUILD_WEB=0
-REMOTE=0
 REQUIRE_CLEAN=0
 GO_BIN="${GO_BIN:-go}"
 BUN_BIN="${BUN_BIN:-bun}"
@@ -18,7 +17,7 @@ GO_PREWARM_PID=""
 
 usage() {
     cat >&2 <<'EOF'
-usage: go-daemon-build.sh [--repo <dir>] [--out <path>] [--build-web] [--remote] [--require-clean] [--goos <os>] [--goarch <arch>]
+usage: go-daemon-build.sh [--repo <dir>] [--out <path>] [--build-web] [--require-clean] [--goos <os>] [--goarch <arch>]
 EOF
 }
 
@@ -126,7 +125,6 @@ can_run_local() {
     esac
     if [ -n "${TARGET_GOOS}" ] && [ "${TARGET_GOOS}" != "${host_os}" ]; then return 1; fi
     if [ -n "${TARGET_GOARCH}" ] && [ "${TARGET_GOARCH}" != "${host_arch}" ]; then return 1; fi
-    if [ "${REMOTE}" = 1 ] && [ -z "${TARGET_GOOS}" ] && [ "${host_os}" != linux ]; then return 1; fi
     return 0
 }
 
@@ -156,7 +154,6 @@ while [ "$#" -gt 0 ]; do
         --repo) require_value "$@"; REPO="$2"; shift 2 ;;
         --out) require_value "$@"; OUT="$2"; shift 2 ;;
         --build-web) BUILD_WEB=1; shift ;;
-        --remote) REMOTE=1; shift ;;
         --require-clean) REQUIRE_CLEAN=1; shift ;;
         --goos) require_value "$@"; TARGET_GOOS="$2"; shift 2 ;;
         --goarch) require_value "$@"; TARGET_GOARCH="$2"; shift 2 ;;
@@ -250,13 +247,11 @@ if [ "${BUILD_WEB}" = 1 ]; then
     if [ "${stamp_ok}" = 1 ]; then
         printf 'go-daemon-build: web/ 未變動（tree %.12s）且 dist 內容與建置器版本相符，沿用現有 web/dist\n' "${web_tree}" >&2
     else
-        if [ "${REMOTE}" = 0 ]; then
-            (
-                cd "${REPO}/godaemon"
-                GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" "${GO_BIN}" build ./internal/... >/dev/null 2>&1 || true
-            ) &
-            GO_PREWARM_PID=$!
-        fi
+        (
+            cd "${REPO}/godaemon"
+            GOOS="${TARGET_GOOS}" GOARCH="${TARGET_GOARCH}" "${GO_BIN}" build ./internal/... >/dev/null 2>&1 || true
+        ) &
+        GO_PREWARM_PID=$!
         (
             if ! command -v node >/dev/null 2>&1; then
                 bun_path="$(type -P "$BUN_BIN")" || {
@@ -391,30 +386,12 @@ OUT_DIR="$(dirname "${OUT}")"
 mkdir -p "${OUT_DIR}"
 STAGE_TMP="$(mktemp "${OUT}.tmp.XXXXXX")"
 
-if [ "${REMOTE}" = 1 ]; then
-    GO_REMOTE_SCRIPT="${SELF_DIR}/../go-remote.sh"
-    [ -x "${GO_REMOTE_SCRIPT}" ] || GO_REMOTE_SCRIPT="${REPO}/scripts/go-remote.sh"
-    [ -r "${GO_REMOTE_SCRIPT}" ] || {
-        echo "go-daemon-build: 找不到 ${GO_REMOTE_SCRIPT}" >&2
-        exit 2
-    }
-    REMOTE_CMD='set -eu; '
-    if [ -n "${TARGET_GOOS}" ]; then
-        REMOTE_CMD="${REMOTE_CMD}export GOOS=$(printf '%q' "${TARGET_GOOS}"); "
-    fi
-    if [ -n "${TARGET_GOARCH}" ]; then
-        REMOTE_CMD="${REMOTE_CMD}export GOARCH=$(printf '%q' "${TARGET_GOARCH}"); "
-    fi
-    REMOTE_CMD="${REMOTE_CMD}out=.agm-go-build-out.\$\$; trap 'rm -f \"\${out}\"' EXIT; go build -ldflags $(printf '%q' "${LDFLAGS}") -o \"\${out}\" ./cmd/agents-managerd-go >&2; cat \"\${out}\""
-    (cd "${REPO}" && bash "${GO_REMOTE_SCRIPT}" sh -c "${REMOTE_CMD}") > "${STAGE_TMP}"
-else
-    (
-        cd "${REPO}/godaemon"
-        if [ -n "${TARGET_GOOS}" ]; then export GOOS="${TARGET_GOOS}"; fi
-        if [ -n "${TARGET_GOARCH}" ]; then export GOARCH="${TARGET_GOARCH}"; fi
-        "${GO_BIN}" build -ldflags "${LDFLAGS}" -o "${STAGE_TMP}" ./cmd/agents-managerd-go
-    )
-fi
+(
+    cd "${REPO}/godaemon"
+    if [ -n "${TARGET_GOOS}" ]; then export GOOS="${TARGET_GOOS}"; fi
+    if [ -n "${TARGET_GOARCH}" ]; then export GOARCH="${TARGET_GOARCH}"; fi
+    "${GO_BIN}" build -ldflags "${LDFLAGS}" -o "${STAGE_TMP}" ./cmd/agents-managerd-go
+)
 
 [ -s "${STAGE_TMP}" ] || {
     echo "go-daemon-build: 建置產物為空 ${STAGE_TMP}" >&2

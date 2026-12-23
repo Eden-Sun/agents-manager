@@ -109,30 +109,6 @@ equals "髒樹一般建置成功但標記 -dirty" "0" "${rc}"
 equals "髒樹產物 --version 帶 -dirty" "agents-managerd-go go1.27.4 ${SHA}-dirty" "$("${OUT}" --version)"
 
 setup_repo "${REPO}"
-cat > "${REPO}/scripts/go-remote.sh" <<STUB
-#!/bin/bash
-set -eu
-if [ "\$1" = sh ] && [ "\$2" = -c ]; then
-    cd "${REPO}/godaemon"
-    PATH="${TMP}/bin:\$PATH" bash -c "\$3"
-fi
-STUB
-chmod +x "${REPO}/scripts/go-remote.sh"
-git -C "${REPO}" add scripts/go-remote.sh
-git -C "${REPO}" commit -qm add-remote-stub
-mkdir -p "${REPO}/web/dist/assets"
-printf '<html><script src="/assets/app.js"></script></html>\n' > "${REPO}/web/dist/index.html"
-printf 'console.log("remote");\n' > "${REPO}/web/dist/assets/app.js"
-touch -t 202601020000 "${REPO}/web/index.html" "${REPO}/web/src/main.tsx"
-touch -t 202601030000 "${REPO}/web/dist/index.html"
-SHA_REMOTE="$(git -C "${REPO}" rev-parse HEAD)"
-OUT_REMOTE="${TMP}/out-remote/agents-managerd-go"
-rc=0
-bash "${REPO}/scripts/ops/go-daemon-build.sh" --repo "${REPO}" --out "${OUT_REMOTE}" --remote --require-clean >/dev/null 2>"${TMP}/err" || rc=$?
-equals "--remote 建置取回產物成功" "0" "${rc}"
-equals "--remote 產物帶入正確 SHA" "agents-managerd-go go1.27.4 ${SHA_REMOTE}" "$("${OUT_REMOTE}" --version)"
-
-setup_repo "${REPO}"
 cp "$HERE/build-web-bundle.py" "${REPO}/scripts/ops/"
 for tool in cat chmod dirname git grep head ln mkdir mktemp mv python3 rmdir sed tr uname; do
     ln -s "$(command -v "$tool")" "${TMP}/bin/$tool"
