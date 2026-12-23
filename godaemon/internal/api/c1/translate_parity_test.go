@@ -61,7 +61,7 @@ func TestTranslateRecordsMatchRustCacheJSON(t *testing.T) {
 			}
 		})
 	}
-	if sp.hits != 0 {
+	if len(sp.Seen()) != 0 {
 		t.Fatal("translation records must be served by Go")
 	}
 }
@@ -71,8 +71,8 @@ func TestMessageTranslateRecordMatchesRustCacheJSON(t *testing.T) {
 	writeCache(t, dir, "m1", translationFixtureContent, translationCacheFixture)
 	const want = `{"message_id":"m1","record":{"at":"2026-01-01T03:00:00.000Z","attempts":[{"checks":{"score":0.91},"cost_usd":1e-6,"has_text":true,"jev_prob":0.12345678901234568,"model":"a","text":"舊譯文"},{"cost_usd":0.000188,"model":"m","same_as_final":true}],"bot_id":"root","check_failed":false,"cost_usd":0.000189,"effort":null,"jev_prob":0.91,"local_checks":{"japanese_output":false,"markdown_structure":false,"partially_untranslated":false,"untranslated":false},"low_confidence":false,"message_id":"m1","model":"m","notes":[],"project_id":"p1","prompt_version":"4","reject_detail":null,"rejected":null,"retried":true,"source":"Hello there, this message needs a translation.","status":"done","translation":"測試譯文"}}`
 	rec := get(h, "/api/messages/m1/translate-record", user)
-	if rec.Code != http.StatusOK || rec.Body.String() != want || sp.hits != 0 {
-		t.Fatalf("Rust body mismatch, status %d, proxied %d\n got %s\nwant %s", rec.Code, sp.hits, rec.Body.String(), want)
+	if rec.Code != http.StatusOK || rec.Body.String() != want || len(sp.Seen()) != 0 {
+		t.Fatalf("Rust body mismatch, status %d, proxied %d\n got %s\nwant %s", rec.Code, len(sp.Seen()), rec.Body.String(), want)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestTranslateRecordsKeepRustDirectoryOrderAcrossTimestampTies(t *testing.T)
 			}
 		})
 	}
-	if sp.hits != 0 {
+	if len(sp.Seen()) != 0 {
 		t.Fatal("translation records must be served by Go")
 	}
 }

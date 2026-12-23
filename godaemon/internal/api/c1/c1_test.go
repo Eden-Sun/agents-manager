@@ -14,6 +14,7 @@ import (
 	_ "github.com/Eden-Sun/agents-manager/godaemon/internal/api/releasetriage"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/auth"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps"
+	"github.com/Eden-Sun/agents-manager/godaemon/internal/deps/depstest"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/msgtranslate"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/routes"
 	"github.com/Eden-Sun/agents-manager/godaemon/internal/testdb"
@@ -21,13 +22,7 @@ import (
 
 const uiTok = "ui-token-for-c1-tests-0123456789abcdef"
 
-type spy struct{ hits int }
-
-func (s *spy) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	s.hits++
-	w.WriteHeader(http.StatusTeapot)
-	_, _ = w.Write([]byte("rust"))
-}
+type spy = depstest.Unhandled
 
 func seed(responder string) string {
 	role := ""
@@ -56,8 +51,7 @@ INSERT INTO release_triage (kind, version, status, entries_json, issue_numbers_j
 func serve(t *testing.T, responder string) (string, *spy, http.Handler) {
 	t.Helper()
 	dir, ro := testdb.Fresh(t, seed(responder))
-	sp := &spy{}
-	deps.Configure(deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiTok), Upstream: sp})
+	sp := depstest.Live(t, deps.Deps{DB: ro, DataDir: dir, UIToken: auth.Fixed(uiTok)})
 	return dir, sp, routes.Handler(sp)
 }
 
@@ -123,8 +117,8 @@ func TestReleaseTriageUserReadsTheWholeLedgerWithConfig(t *testing.T) {
 	if row["verdicts"] != nil || row["publish_error"] != nil {
 		t.Fatalf("NULL columns must be null: %v", row)
 	}
-	if sp.hits != 0 {
-		t.Fatalf("user read must not reach Rust, hits = %d", sp.hits)
+	if len(sp.Seen()) != 0 {
+		t.Fatalf("user read must not reach Rust, hits = %d", len(sp.Seen()))
 	}
 }
 
@@ -157,11 +151,11 @@ func TestBotWithNoOwnedRowsGetsAnEmptyArrayNotNull(t *testing.T) {
 	}
 }
 
-func TestBotFallsBackToRustWhenTheRoleRowsAreNotThereYet(t *testing.T) {
+func TestBotIsNotServedWhenTheRoleRowsAreNotThereYet(t *testing.T) {
 	_, sp, h := serve(t, "")
 	rec := get(h, "/api/release-triage", root)
-	if rec.Code != http.StatusTeapot || sp.hits != 1 {
-		t.Fatalf("status %d hits %d; the Rust daemon inserts the missing rows, so the request must be proxied", rec.Code, sp.hits)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"error":"not_handled_in_go"`) || len(sp.Seen()) != 1 {
+		t.Fatalf("status %d %s unhandled %v", rec.Code, rec.Body.String(), sp.Seen())
 	}
 }
 
@@ -170,17 +164,16 @@ func TestReleaseTriageNeedsACredential(t *testing.T) {
 	if rec := get(h, "/api/release-triage", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status %d", rec.Code)
 	}
-	if sp.hits != 0 {
+	if len(sp.Seen()) != 0 {
 		t.Fatal("an unauthenticated request must not be proxied")
 	}
 }
 
-func TestSecureWithoutStateProxiesToRust(t *testing.T) {
-	sp := &spy{}
-	deps.Configure(deps.Deps{Upstream: sp})
+func TestSecureWithoutStateIsNotServed(t *testing.T) {
+	sp := depstest.Live(t, deps.Deps{})
 	rec := get(routes.Handler(sp), "/api/release-triage", user)
-	if rec.Code != http.StatusTeapot || sp.hits != 1 {
-		t.Fatalf("status %d hits %d", rec.Code, sp.hits)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), `"error":"not_handled_in_go"`) || len(sp.Seen()) != 1 {
+		t.Fatalf("status %d %s unhandled %v", rec.Code, rec.Body.String(), sp.Seen())
 	}
 }
 
@@ -238,7 +231,7 @@ func TestTranslateRecordIsUserOnly(t *testing.T) {
 	if rec.Code != http.StatusForbidden || rec.Body.String() != `{"error":"forbidden","reason":"user_only"}` {
 		t.Fatalf("status %d body %q", rec.Code, rec.Body.String())
 	}
-	if sp.hits != 0 {
+	if len(sp.Seen()) != 0 {
 		t.Fatal("a rejected bot must not be proxied")
 	}
 }
@@ -299,8 +292,8 @@ func TestTranslateRecordsWithABadLimitIsRejectedByGo(t *testing.T) {
 	dir, sp, h := serve(t, "other")
 	seedRecords(t, dir)
 	rec := get(h, "/api/translate-records?limit=abc", user)
-	if rec.Code != http.StatusBadRequest || sp.hits != 0 {
-		t.Fatalf("status %d hits %d; Go owns the error body for a bad query", rec.Code, sp.hits)
+	if rec.Code != http.StatusBadRequest || len(sp.Seen()) != 0 {
+		t.Fatalf("status %d hits %d; Go owns the error body for a bad query", rec.Code, len(sp.Seen()))
 	}
 	if rec.Body.String() != `{"error":"bad_request","message":"Failed to deserialize query string: limit: invalid digit found in string"}` {
 		t.Fatalf("body = %s", rec.Body.String())
@@ -324,17 +317,16 @@ func TestLiveReadOnlySmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sp := &spy{}
-	st := deps.Deps{DataDir: dir, UIToken: auth.Fixed(token), Upstream: sp}
+	st := deps.Deps{DataDir: dir, UIToken: auth.Fixed(token)}
 	ro, err := openRO(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	st.DB = ro
-	deps.Configure(st)
+	sp := depstest.Live(t, st)
 	rec := get(routes.Handler(sp), "/api/release-triage", map[string]string{"X-AM-Token": token})
-	if rec.Code != http.StatusOK || sp.hits != 0 {
-		t.Fatalf("status %d hits %d", rec.Code, sp.hits)
+	if rec.Code != http.StatusOK || len(sp.Seen()) != 0 {
+		t.Fatalf("status %d hits %d", rec.Code, len(sp.Seen()))
 	}
 	if !json.Valid(rec.Body.Bytes()) {
 		t.Fatal("body is not JSON")
@@ -348,7 +340,7 @@ func TestTranslateRecordPathUTF8AfterAuthorization(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || decode(t, rec)["message"] != "Invalid URL: Invalid UTF-8 in `id`" {
 		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := get(h, path, root); rec.Code != http.StatusForbidden || sp.hits != 0 {
-		t.Fatalf("bot: %d %s, forwarded %d", rec.Code, rec.Body.String(), sp.hits)
+	if rec := get(h, path, root); rec.Code != http.StatusForbidden || len(sp.Seen()) != 0 {
+		t.Fatalf("bot: %d %s, forwarded %d", rec.Code, rec.Body.String(), len(sp.Seen()))
 	}
 }
